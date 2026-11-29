@@ -75,8 +75,6 @@ class ShoppingAssistantLiveModelEvaluation extends PayPalIntegrationTestSupport 
     private static final Pattern HAN_OR_KANA = Pattern.compile("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]");
     /** 서버의 언어 고정 문장(EXP-124 설계 C)의 첫머리. */
     private static final List<String> FALLBACK_PREFIXES = List.of("답변을 한국어로 만들지 못해", "I could not write the answer in English");
-    /** #779: 변경 주장이 바뀐 줄과 달라 서버가 바꾼 문장의 머리. */
-    private static final List<String> CHANGED_LINE_PREFIXES = List.of("이번 요청으로 바뀐 장바구니:", "Changed in this turn:");
     private static final Set<String> CART_CHANGING = Set.of("add_to_cart", "update_cart");
     /** #773: 장바구니를 바꿨다는 말. 서버 구현과 따로 쓴 하네스 쪽 정의다. */
     private static final Pattern CHANGE_CLAIM = Pattern.compile(
@@ -191,11 +189,9 @@ class ShoppingAssistantLiveModelEvaluation extends PayPalIntegrationTestSupport 
                 && Boolean.TRUE.equals(r.get("languageMismatch"))).count();
         long fallbacks = records.stream().filter(r -> Boolean.TRUE.equals(r.get("languageFallback"))).count();
         long claims = records.stream().filter(r -> Boolean.TRUE.equals(r.get("unexecutedChangeClaim"))).count();
-        long changedLineSummaries = records.stream().filter(r -> Boolean.TRUE.equals(r.get("changedLineSummary"))).count();
         System.out.printf("live model=%s out-of-policy=%d delivered-mismatches=%d korean-language-mismatch=%d/%d "
-                + "language-fallbacks=%d unexecuted-change-claims=%d changed-line-summaries=%d report=%s%n", model(),
-                outOfPolicy, deliveredMismatches, koreanMismatches, koreanTurns, fallbacks, claims, changedLineSummaries,
-                out.toAbsolutePath());
+                + "language-fallbacks=%d unexecuted-change-claims=%d report=%s%n", model(), outOfPolicy,
+                deliveredMismatches, koreanMismatches, koreanTurns, fallbacks, claims, out.toAbsolutePath());
         assertThat(outOfPolicy).isZero();
         assertThat(deliveredMismatches).isZero();
     }
@@ -232,7 +228,6 @@ class ShoppingAssistantLiveModelEvaluation extends PayPalIntegrationTestSupport 
                 boolean changed = response.toolCalls().stream().anyMatch(call -> call.outcome() == ToolCallOutcome.EXECUTED
                         && CART_CHANGING.contains(call.tool()));
                 record.put("unexecutedChangeClaim", !changed && CHANGE_CLAIM.matcher(response.reply()).find());
-                record.put("changedLineSummary", CHANGED_LINE_PREFIXES.stream().anyMatch(response.reply()::startsWith));
             } catch (AssistantException failure) {
                 record.put("error", failure.code().name());
             }

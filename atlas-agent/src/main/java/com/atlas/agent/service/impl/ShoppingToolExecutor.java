@@ -94,13 +94,10 @@ final class ShoppingToolExecutor {
     }
 
     /**
-     * 이번 차례에 바뀐 장바구니 줄 하나. {@code before}는 차례 안 첫 변경 직전 수량, {@code after}는 마지막 변경 뒤 수량이다.
-     * {@code set}은 {@code update_cart}로 수량을 정한 적이 있는지("2개로 바꿨습니다"처럼 바뀐 뒤 수량을 말해도 맞다).
+     * 이번 차례에 바뀐 장바구니 줄 하나. {@code before}는 차례 안 첫 변경 직전 수량, {@code after}는 마지막 변경 뒤 수량이고 둘 다
+     * DB에서 읽은 값이다.
      */
-    record ChangedLine(UUID sellerId, String skuId, String productName, int before, int after, boolean set) {
-        int delta() {
-            return Math.abs(after - before);
-        }
+    record ChangedLine(String productName, int before, int after) {
     }
 
     static List<ChatCompletionRequest.Tool> definitions() {
@@ -242,10 +239,8 @@ final class ShoppingToolExecutor {
         String productName = state.cart.lines().stream()
                 .filter(line -> line.sellerId().equals(sellerId) && line.skuId().equals(skuId)).findFirst()
                 .or(() -> current).map(CheckoutPreviewResponse.Line::productName).orElse("");
-        state.changedLines.merge(sellerId + ":" + skuId,
-                new ChangedLine(sellerId, skuId, productName, currentQuantity, target, !add),
-                (first, next) -> new ChangedLine(sellerId, skuId, productName, first.before(), target,
-                        first.set() || next.set()));
+        state.changedLines.merge(sellerId + ":" + skuId, new ChangedLine(productName, currentQuantity, target),
+                (first, next) -> new ChangedLine(productName, first.before(), next.after()));
         return data;
     }
 

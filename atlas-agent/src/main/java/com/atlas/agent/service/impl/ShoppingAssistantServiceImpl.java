@@ -202,16 +202,6 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                 turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
             }
             List<JsonNode> toolResults = toolResults(history, turn);
-            if (!replaced && cartChanged && !ReplyCartLineGuard.matches(reply, state.changedLines.values(),
-                    state.cart, toolResults)) {
-                // 변경 도구는 성공했지만 변경 주장 문장이 바뀐 줄과 다른 상품이나 수량을 말한 차례(#779, EXP-125 FD1).
-                // 모델 문장에 정정 요약을 덧붙이면 틀린 문장이 남으므로 서버가 만든 바뀐 줄 요약으로 바꾼다.
-                reply = ServerStateReply.changedCartLines(language, state.changedLines.values(), state.cart,
-                        caps.find(buyerRef).orElse(null), refused);
-                replaced = true;
-                turn.removeLast();
-                turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
-            }
             Set<Long> amounts = new HashSet<>();
             Set<String> names = new HashSet<>();
             for (JsonNode result : toolResults) {
@@ -238,8 +228,6 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                     if (retried.message().toolCalls().isEmpty() && content != null && !content.isBlank()
                             && ReplyLanguageGuard.matches(language, content, names)
                             && (cartChanged || !ServerStateReply.claimsCartChange(content))
-                            && (!cartChanged || ReplyCartLineGuard.matches(content, state.changedLines.values(),
-                                    state.cart, toolResults))
                             && ReplyAmountGuard.matchesServer(content, amounts, state.approvalUrl)) {
                         reply = content;
                         turn.removeLast();
@@ -247,6 +235,14 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                     }
                 }
             }
+        }
+        if (!state.changedLines.isEmpty()) {
+            // 변경 도구가 성공한 차례에는 어떤 문장이 가든 그 뒤에 DB에서 읽은 바뀐 줄 한 줄을 붙인다(#779). 모델 문장의 상품명·수량을
+            // 판정하지 않는다: 한국어 낱말 대조는 색·동의어·조사·단위(켤레·개)에서 틀리고, 판매자 설명 낱말이 대체를 일으킨다.
+            // 저장하는 문장에도 붙여 다음 차례 문맥이 구매자가 본 것과 같게 한다.
+            reply = reply + "\n" + ServerStateReply.changedLinesNote(language, state.changedLines.values(), state.cart);
+            ChatCompletionRequest.Message last = turn.removeLast();
+            turn.add(ChatCompletionRequest.Message.assistant(reply, last.toolCalls()));
         }
         long total = save(conversationId, buyerRef, created, turn, turnTokens);
         return new AssistantTurnResponse(conversationId, reply, replaced, summaries, state.cart,

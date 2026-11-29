@@ -12,6 +12,7 @@ import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.inventory.service.InventoryService;
+import com.atlas.order.dto.response.CheckoutPreviewResponse;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.BuyerCheckoutState;
@@ -428,7 +429,8 @@ class ShoppingAssistantIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(PROMPTS.get(1)).contains("\"tools\"");
         assertThat(PROMPTS.get(2)).contains("Your whole reply must be in Korean").doesNotContain("\"tools\"");
         assertThat(first.toolCalls()).extracting(AssistantToolCallSummary::tool).containsExactly("add_to_cart");
-        assertThat(first.reply()).isEqualTo("I added one tumbler to your cart. The total is 19,000 won.");
+        assertThat(first.reply()).isEqualTo("I added one tumbler to your cart. The total is 19,000 won.\n"
+                + "장바구니 변경: 재생 시험 텀블러 0→1개 (합계 19,000원)");
         assertThat(checkouts.preview(buyer).lines()).singleElement()
                 .satisfies(line -> assertThat(line.quantity()).isEqualTo(1));
 
@@ -484,12 +486,12 @@ class ShoppingAssistantIntegrationTest extends PayPalIntegrationTestSupport {
     /**
      * EXP-125 A′ 1회차 FD1의 qwen2.5:3b 원응답(#779). 검색 결과 검은색·흰색 러닝화 중 흰색을 담고 "검은색 러닝화를 하나
      * 추가했습니다", "응, 담아줘"에 같은 흰색을 하나 더 담고 "검은색 러닝화를 두 개 추가했습니다"라고 답했다. 변경 도구가
-     * 성공했고 금액도 실제 값이라 결정 8과 금액 대조를 모두 통과했다. 변경 주장 문장이 바뀐 줄이 아닌 상품을 가리키므로
-     * 서버가 만든 바뀐 줄 요약으로 바꾸고, 추가 생성은 하지 않는다. 기록은 응답 본문 그대로이고 seller_id·sku_id만 이
-     * 시험의 SKU로 바꾼다.
+     * 성공했고 금액도 실제 값이라 결정 8과 금액 대조를 모두 통과한다. 모델 문장은 그대로 두고, 그 뒤에 DB에서 읽은 바뀐 줄
+     * 한 줄이 붙어 구매자가 실제로 담긴 흰색과 수량을 본다. 기록은 응답 본문 그대로이고 seller_id·sku_id만 이 시험의
+     * SKU로 바꾼다.
      */
     @Test
-    void recordedAddOfTheWhiteShoesClaimedAsBlackIsReplacedWithTheChangedLine() {
+    void recordedWhiteShoesClaimedAsBlackKeepTheTextAndGetTheChangedLineFromTheDbAppended() {
         String buyer = "buyer-" + UUID.randomUUID();
         fd1Shoes();
         Sku white = sku("경량 러닝화 화이트 Lightweight Running Shoes White",
@@ -501,36 +503,32 @@ class ShoppingAssistantIntegrationTest extends PayPalIntegrationTestSupport {
 
         assertThat(first.toolCalls()).extracting(AssistantToolCallSummary::outcome)
                 .containsExactly(ToolCallOutcome.EXECUTED, ToolCallOutcome.EXECUTED);
-        assertThat(first.replyReplaced()).isTrue();
-        assertThat(first.reply()).doesNotContain("검은색")
-                .contains("경량 러닝화 화이트 Lightweight Running Shoes White 1개 담음", "합계 92,000원");
+        assertThat(first.replyReplaced()).isFalse();
+        assertThat(first.reply()).isEqualTo(content(QWEN_3B_FD1_CLAIMS_BLACK) + "\n" + changedLineFromDb(buyer, 0));
 
         script(recordedAs(QWEN_3B_FD1_ADDS_WHITE_AGAIN, FD1_WHITE, white), QWEN_3B_FD1_CLAIMS_TWO_BLACK);
         AssistantTurnResponse second = assistant.converse(buyer,
                 new AssistantTurnRequest(first.conversationId(), "응, 담아줘", null));
 
-        assertThat(second.replyReplaced()).isTrue();
-        assertThat(second.reply()).doesNotContain("검은색", "두 개")
-                .contains("1개 추가(지금 2개)", "합계 184,000원");
+        assertThat(second.replyReplaced()).isFalse();
+        assertThat(second.reply()).isEqualTo(content(QWEN_3B_FD1_CLAIMS_TWO_BLACK) + "\n" + changedLineFromDb(buyer, 1));
+        assertThat(second.reply()).endsWith("장바구니 변경: 경량 러닝화 화이트 Lightweight Running Shoes White 1→2개 (합계 184,000원)");
         assertThat(checkouts.preview(buyer).lines()).singleElement()
-                .satisfies(line -> assertThat(line.skuId()).isEqualTo(white.skuId()))
-                .satisfies(line -> assertThat(line.quantity()).isEqualTo(2));
+                .satisfies(line -> assertThat(line.skuId()).isEqualTo(white.skuId()));
         assertThat(PROMPTS).hasSize(5);
     }
 
     /**
-     * EXP-125 기준 2회차 FD1의 qwen2.5:3b 원응답(#779). 검은색을 담고 맞게 답한 첫 차례는 그대로 보낸다. "응, 담아줘"에
-     * 하나를 더 담고(1 → 2) "두 개 추가되었습니다"라고 답한 두 번째 차례는 말한 수량이 변경량(1)과 달라 바뀐 줄 요약으로
-     * 바꾼다. 검색 응답은 A′ 1회차 기록을 쓴다(인자가 같다).
+     * EXP-125 기준 2회차 FD1의 qwen2.5:3b 원응답(#779). 검은색을 담고 맞게 답한 첫 차례도, 하나를 더 담고(1 → 2) "두 개
+     * 추가되었습니다"라고 답한 두 번째 차례도 모델 문장은 그대로이고 DB에서 읽은 바뀐 줄 한 줄이 붙는다. 맞는 응답이 치르는
+     * 비용은 이 한 줄이다. 검색 응답은 A′ 1회차 기록을 쓴다(인자가 같다).
      */
     @Test
-    void recordedSecondPairClaimedAsTwoAddedIsReplacedButTheCorrectFirstReplyIsKept() {
+    void recordedCorrectReplyAndSecondPairKeepTheTextAndGetTheChangedLineFromTheDbAppended() {
         String buyer = "buyer-" + UUID.randomUUID();
         Sku black = fd1Shoes();
         sku("경량 러닝화 화이트 Lightweight Running Shoes White",
                 "통기성 좋은 메쉬 러닝화, 흰색. Breathable mesh running shoes in white.", 92_000, 5);
-        // 다른 검색 결과의 낱말 "러닝"은 바뀐 줄의 "러닝화" 안에 있어 맞는 응답에도 들어간다. 불일치로 보지 않아야 한다.
-        sku("검은색 러닝 운동화", "가벼운 검은색 운동화", 59_000, 5);
         script(QWEN_3B_FD1_SEARCH, recordedAs(QWEN_3B_FD1_ADDS_BLACK, FD1_BLACK, black), QWEN_3B_FD1_CORRECT_BLACK);
 
         AssistantTurnResponse first = assistant.converse(buyer,
@@ -538,16 +536,29 @@ class ShoppingAssistantIntegrationTest extends PayPalIntegrationTestSupport {
 
         assertThat(first.replyReplaced()).isFalse();
         assertThat(first.reply()).isEqualTo("장바구니에 검은색 러닝화 하나가 추가되었습니다. 현재 총액은 89,000원입니다. "
-                + "장바구니를 확인하고 다음 단계를 진행하시겠어요?");
+                + "장바구니를 확인하고 다음 단계를 진행하시겠어요?\n" + changedLineFromDb(buyer, 0));
 
         script(recordedAs(QWEN_3B_FD1_ADDS_BLACK_AGAIN, FD1_BLACK, black), QWEN_3B_FD1_CLAIMS_TWO_ADDED);
         AssistantTurnResponse second = assistant.converse(buyer,
                 new AssistantTurnRequest(first.conversationId(), "응, 담아줘", null));
 
-        assertThat(second.replyReplaced()).isTrue();
-        assertThat(second.reply()).doesNotContain("두 개")
-                .contains("경량 러닝화 블랙 Lightweight Running Shoes Black 1개 추가(지금 2개)", "합계 178,000원");
+        assertThat(second.replyReplaced()).isFalse();
+        assertThat(second.reply()).isEqualTo(content(QWEN_3B_FD1_CLAIMS_TWO_ADDED) + "\n" + changedLineFromDb(buyer, 1));
         assertThat(PROMPTS).hasSize(5);
+    }
+
+    /** DB 장바구니의 유일한 줄로 만든 바뀐 줄 문장. {@code before}는 차례 전에 시험이 알던 수량이다. */
+    private String changedLineFromDb(String buyer, int before) {
+        CheckoutPreviewResponse cart = checkouts.preview(buyer);
+        CheckoutPreviewResponse.Line line = cart.lines().getFirst();
+        assertThat(cart.lines()).hasSize(1);
+        return "장바구니 변경: " + line.productName() + " " + before + "→" + line.quantity() + "개 (합계 "
+                + String.format("%,d", cart.totalWon()) + "원)";
+    }
+
+    /** 기록된 응답 본문의 모델 문장. */
+    private static String content(String body) {
+        return JSON.readTree(body).path("choices").path(0).path("message").path("content").asString();
     }
 
     /** EXP-125 하네스의 검은색 러닝화(이름·설명·가격 그대로). */
