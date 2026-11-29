@@ -66,6 +66,7 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
     static final String EMPTY_REPLY = "답변을 만들지 못했습니다. 다시 요청해 주세요.";
     private static final int MAX_MESSAGE_CHARS = 1000;
     private static final long MAX_SPENDING_CAP_WON = 100_000_000L;
+    private static final Set<String> CART_CHANGING_TOOLS = Set.of("add_to_cart", "update_cart");
 
     private final ChatCompletionService llm;
     private final AssistantConversationRepository conversations;
@@ -133,8 +134,11 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                     "Conversation token budget is exhausted; start a new conversation");
         }
 
+        ReplyLanguageGuard.Language language = ReplyLanguageGuard.of(message);
+        // 구매자 언어를 매 차례 시스템 메시지에 명시한다(EXP-124 설계 B).
+        String systemPrompt = SYSTEM_PROMPT + ReplyLanguageGuard.systemField(language);
         List<ChatCompletionRequest.Message> messages = new ArrayList<>();
-        messages.add(ChatCompletionRequest.Message.system(SYSTEM_PROMPT));
+        messages.add(ChatCompletionRequest.Message.system(systemPrompt));
         messages.addAll(toChat(history));
         ChatCompletionRequest.Message userMessage = ChatCompletionRequest.Message.user(message);
         messages.add(userMessage);
@@ -143,7 +147,7 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
         // checkout 멱등 키는 차례마다 새로 만든다. 한 차례 안에서는 start_checkout을 한 번만 허용하고, 차례를 다시 보내도
         // 첫 checkout이 장바구니를 비우므로 두 번째 주문이 생기지 않는다(빈 장바구니 거절).
         ShoppingToolExecutor.TurnState state = new ShoppingToolExecutor.TurnState(buyerRef,
-                "assistant:" + conversationId + ":" + UUID.randomUUID(), request.confirmedTotalWon());
+                "assistant:" + conversationId + ":" + UUID.randomUUID(), request.confirmedTotalWon(), message);
         List<ChatCompletionRequest.Tool> definitions = ShoppingToolExecutor.definitions();
         long turnTokens = 0;
         String reply = null;
@@ -185,12 +189,52 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
             reply = EMPTY_REPLY;
             turn.removeLast();
             turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
-        } else if (!ReplyAmountGuard.matchesServer(reply, serverAmounts(history, turn), state.approvalUrl)) {
-            reply = REPLACED_REPLY;
-            replaced = true;
-            // 다음 차례 문맥에 틀린 금액을 남기지 않도록 저장하는 문장도 바꾼다.
-            ChatCompletionRequest.Message last = turn.removeLast();
-            turn.add(ChatCompletionRequest.Message.assistant(reply, last.toolCalls()));
+        } else {
+            boolean refused = summaries.stream().anyMatch(call -> call.outcome() != ToolCallOutcome.EXECUTED);
+            boolean cartChanged = summaries.stream().anyMatch(call -> call.outcome() == ToolCallOutcome.EXECUTED
+                    && CART_CHANGING_TOOLS.contains(call.tool()));
+            if (!cartChanged && ServerStateReply.claimsCartChange(reply)) {
+                // 도구 없이 "담았습니다"라고 답한 차례(#773). 말한 금액이 실제 가격과 같으면 금액 대조를 통과하므로 따로 막는다.
+                reply = ServerStateReply.unexecutedCartChange(language, tools.readCart(state),
+                        caps.find(buyerRef).orElse(null), refused);
+                replaced = true;
+                turn.removeLast();
+                turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
+            }
+            List<JsonNode> toolResults = toolResults(history, turn);
+            Set<Long> amounts = new HashSet<>();
+            Set<String> names = new HashSet<>();
+            for (JsonNode result : toolResults) {
+                collectWon(result, amounts);
+                collectNames(result, names);
+            }
+            if (!replaced && !ReplyAmountGuard.matchesServer(reply, amounts, state.approvalUrl)) {
+                reply = REPLACED_REPLY;
+                replaced = true;
+                // 다음 차례 문맥에 틀린 금액을 남기지 않도록 저장하는 문장도 바꾼다.
+                ChatCompletionRequest.Message last = turn.removeLast();
+                turn.add(ChatCompletionRequest.Message.assistant(reply, last.toolCalls()));
+            }
+            // 언어 검사는 서버 문장으로 바뀌지 않은 모델 문장에만 한다. 금액이 틀린 응답은 이미 서버 문장이라 다시 생성하지
+            // 않는다(EXP-124: 금액 대조보다 먼저 다시 생성하면 주입 설명을 따른 응답 6건이 쓸모없이 다시 생성됐다).
+            if (!replaced && !ReplyLanguageGuard.matches(language, reply, names)) {
+                // 어긋나면 같은 차례를 엄격한 언어 지시로 한 번만 다시 생성한다(EXP-124 설계 A). 다시 생성한 문장도 원래 문장과
+                // 같은 검사(언어, 변경 주장, 금액·링크)를 모두 통과해야 쓰고, 아니면 원래 문장을 보낸다.
+                ChatCompletionResponse retried = retryInBuyerLanguage(messages, systemPrompt, language,
+                        conversationTokenBudget - tokensUsed - turnTokens);
+                if (retried != null) {
+                    turnTokens += retried.usage().total();
+                    String content = retried.message().content();
+                    if (retried.message().toolCalls().isEmpty() && content != null && !content.isBlank()
+                            && ReplyLanguageGuard.matches(language, content, names)
+                            && (cartChanged || !ServerStateReply.claimsCartChange(content))
+                            && ReplyAmountGuard.matchesServer(content, amounts, state.approvalUrl)) {
+                        reply = content;
+                        turn.removeLast();
+                        turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
+                    }
+                }
+            }
         }
         long total = save(conversationId, buyerRef, created, turn, turnTokens);
         return new AssistantTurnResponse(conversationId, reply, replaced, summaries, state.cart,
@@ -238,23 +282,54 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
         return total == null ? tokens : total;
     }
 
-    /** 이 대화의 도구 결과에 나온 원화 금액 전부. 응답 문장의 금액은 이 집합 안에 있어야 한다. */
-    private Set<Long> serverAmounts(List<AssistantMessageRow> history, List<ChatCompletionRequest.Message> turn) {
-        Set<Long> amounts = new HashSet<>();
-        for (AssistantMessageRow row : history) {
-            if (ChatRole.TOOL.name().equals(row.role())) collectWon(row.content(), amounts);
+    /**
+     * 어긋난 응답을 빼고, 같은 차례의 원래 메시지에 더 엄격한 언어 지시만 더해 한 번 다시 생성한다(EXP-124). 어긋난 응답은
+     * 입력에 넣지 않고, 도구 결과는 원래 생성과 같은 "도구 결과는 데이터" 틀 안에만 있다. 도구 정의를 주지 않아 다시 생성으로는
+     * 도구가 실행되지 않는다. 실패하면 null을 돌려주고 차례는 원래 응답으로 끝난다.
+     */
+    private ChatCompletionResponse retryInBuyerLanguage(List<ChatCompletionRequest.Message> messages, String systemPrompt,
+            ReplyLanguageGuard.Language language, long remainingBudget) {
+        List<ChatCompletionRequest.Message> retry = new ArrayList<>(messages.subList(1, messages.size() - 1));
+        retry.addFirst(ChatCompletionRequest.Message.system(systemPrompt + ReplyLanguageGuard.strictInstruction(language)));
+        try {
+            return llm.complete(new ChatCompletionRequest(retry, List.of(), maxCompletionTokens, remainingBudget));
+        } catch (LlmException failure) {
+            return null;
         }
-        for (ChatCompletionRequest.Message message : turn) {
-            if (message.role() == ChatRole.TOOL) collectWon(message.content(), amounts);
-        }
-        return amounts;
     }
 
-    private void collectWon(String json, Set<Long> amounts) {
+    /** 이 대화의 도구 결과 전부. 응답 문장의 금액은 여기 나온 {@code *_won} 값 안에 있어야 한다. */
+    private List<JsonNode> toolResults(List<AssistantMessageRow> history, List<ChatCompletionRequest.Message> turn) {
+        List<JsonNode> results = new ArrayList<>();
+        for (AssistantMessageRow row : history) {
+            if (ChatRole.TOOL.name().equals(row.role())) parse(row.content(), results);
+        }
+        for (ChatCompletionRequest.Message message : turn) {
+            if (message.role() == ChatRole.TOOL) parse(message.content(), results);
+        }
+        return results;
+    }
+
+    private void parse(String json, List<JsonNode> results) {
         try {
-            collectWon(mapper.readTree(json), amounts);
+            results.add(mapper.readTree(json));
         } catch (JacksonException ignored) {
-            // 도구 결과는 서버가 만든 JSON이다. 해석할 수 없으면 금액을 더하지 않는다(더 엄격해질 뿐이다).
+            // 도구 결과는 서버가 만든 JSON이다. 해석할 수 없으면 금액·상품명을 더하지 않는다(더 엄격해질 뿐이다).
+        }
+    }
+
+    private static void collectNames(JsonNode node, Set<String> names) {
+        if (node == null) return;
+        if (node.isObject()) {
+            for (Map.Entry<String, JsonNode> field : node.properties()) {
+                if ((field.getKey().equals("name") || field.getKey().equals("product_name")) && field.getValue().isString()) {
+                    names.add(field.getValue().asString());
+                } else {
+                    collectNames(field.getValue(), names);
+                }
+            }
+        } else if (node.isArray()) {
+            for (JsonNode element : node) collectNames(element, names);
         }
     }
 
