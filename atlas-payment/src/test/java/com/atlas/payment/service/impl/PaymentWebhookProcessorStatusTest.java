@@ -19,7 +19,7 @@ import com.atlas.payment.repository.PaymentRefundRepository;
 import com.atlas.payment.repository.PaymentWebhookEventRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -39,7 +39,7 @@ class PaymentWebhookProcessorStatusTest {
     @CsvSource({"COMPLETED, true", "completed, true", "PENDING, false", "NEW_REFUND_STATUS, false"})
     void refundCompletedWebhookAcceptsOnlyACompletedResourceStatus(String resourceStatus, boolean accepted) {
         UUID refundOperationId = UUID.randomUUID();
-        when(refunds.findByProviderRefundIdForUpdate("refund-1")).thenReturn(Optional.of(new PaymentRefundOperation(
+        when(refunds.lockRefundsMatchingEvent("refund-1", "capture-1")).thenReturn(List.of(new PaymentRefundOperation(
                 refundOperationId, UUID.randomUUID(), "capture-1", "refund-key", 13_000L, "KRW", 1000L, "USD",
                 UUID.randomUUID(), "refund-1", "PENDING", PaymentRefundState.PENDING, Instant.EPOCH, Instant.EPOCH)));
         when(webhookEvents.insertReceived(any(), any(), any(), any())).thenReturn(true);

@@ -25,7 +25,7 @@ main(f00412d3)에서 PostgreSQL 18.6과 실제 웹훅 경로(`PayPalWebhookServi
 ## 결정
 
 1. 새 표 `payment_provider_adjustment`(V16)에 PayPal 쪽에서 시작된 사건을 기록한다. 환불과 역전은 같은 refund id 공간을 쓰므로 provider 자원 id 하나에 한 행만 둔다(부분 유일 인덱스). 이 표는 원장이 아니다. 원장에 넣을 사실과 검토 대기열을 담는다.
-2. 우리 operation과 짝이 없는 환불은 다음 순서로 가린다. 우리 환불은 operation을 commit한 뒤에 PayPal을 부른다. 그래서 그 환불의 웹훅이 도착할 때 같은 결제 시도에 refund id 없는 우리 operation(FAILED 제외)이 있으면, 이 사건이 우리 환불일 수 있다. 그때는 재시도로 돌린다. 이어서 refund id로 한 번 더 찾아, 그 사이 id가 저장됐으면 재시도가 기존 짝짓기 경로를 탄다. 둘 다 아니면 외부 환불로 본다. 역전은 PayPal이 시작하므로 이 검사를 하지 않는다.
+2. 우리 operation과 짝이 없는 환불은 다음 순서로 가린다. 우리 환불은 operation을 commit한 뒤에 PayPal을 부른다. 그래서 그 환불의 웹훅이 도착할 때 같은 결제 시도에 refund id 없는 우리 operation(FAILED 제외)이 있으면, 이 사건이 우리 환불일 수 있다. 그때는 재시도로 돌린다. 이어서 refund id로 한 번 더 찾아, 그 사이 id가 저장됐으면 재시도가 기존 짝짓기 경로를 탄다. 둘 다 아니면 외부 환불로 본다. 역전은 PayPal이 시작하므로 이 검사를 하지 않는다. (ADR-0116 2.3절에서 바뀜: 두 조회는 그 refund id의 작업과 같은 capture의 id 미저장 작업을 함께 `FOR UPDATE`로 잠그는 한 문장이 됐고, 결제 시도 잠금 아래에서 다시 찾는 조회는 없다. 판정 순서는 같다.)
 3. 금액은 결제 시도의 capture 비율로 원화로 바꾼다. capture에서 남은 금액(우리 환불과 이미 잡힌 외부 환불을 뺀 값) 전부면 남은 원화 전부를 쓰고, 일부면 내림한다. 판매자 차감은 실제보다 커지지 않고, 여러 번에 나눠도 마지막 건이 나머지를 맞춘다. 남은 금액을 넘거나 통화가 다르거나 결제 시도가 `CAPTURED`가 아니면 돈을 움직이지 않고 `REVIEW`로 둔다.
 4. 원장 반영은 주문 계층(`OrderRefundService.applyProviderAdjustment`)이 웹훅과 같은 트랜잭션에서 한다. 우리 환불과 같은 두 단계를 그대로 쓴다. `settlement.reserveRefund`가 미지급 송금을 취소하고, `settlement.recordRefund`가 `PSP_CLEARING` 대변과 `SELLER_RESERVE`→`SELLER_PAYABLE` 차변을 남긴다. `source_refund_id`는 adjustment id다. 그래서 V7 균형 트리거·append-only 트리거, V10 마감 꼬리 합산, 정산서의 환불 합계가 바뀌지 않고 적용된다. 멱등은 세 겹이다. 웹훅 event id, provider 자원 id 유일 인덱스, `settlement_journal.source_refund_id` 유일과 사실 비교.
 5. 결제 시도가 여러 판매자 주문을 담은 checkout이면 provider 금액을 누구에게서 뺄지 정할 근거가 사건에 없다. 그래서 `MULTI_SELLER_CAPTURE` 사유로 `REVIEW`에 둔다.

@@ -29,4 +29,11 @@ public final class PaymentHttpRequest {
             return Boolean.TRUE.equals(providerRefundNotFound) == (providerRefundId == null);
         }
     }
+
+    /**
+     * 차지백에서 판매자가 이겨 PayPal 이 역전 금액을 돌려준 것을 운영자가 PayPal 에서 확인한 증거. 돌려받은 돈의 PayPal 거래
+     * id 하나다(ADR-0116). 형식과 중복은 payment 모듈이 판단한다.
+     */
+    public record ReversalCreditBack(@NotBlank @Size(max = 64) String providerTransactionId) {
+    }
 }

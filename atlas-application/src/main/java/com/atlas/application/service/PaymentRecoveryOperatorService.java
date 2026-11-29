@@ -4,6 +4,7 @@ import com.atlas.application.dto.request.PaymentHttpRequest;
 import com.atlas.application.dto.response.PaymentHttpResponse;
 import com.atlas.order.dto.response.RefundResponse;
 import com.atlas.order.service.OrderRefundService;
+import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
 import com.atlas.payment.dto.response.PaymentRecoveryResponse;
 import com.atlas.application.exception.ApplicationException.Code;
 import com.atlas.application.exception.ApplicationException;
@@ -69,6 +70,16 @@ public class PaymentRecoveryOperatorService {
         if (request == null) throw new ApplicationException(Code.INVALID_REQUEST, "Refund resolution is required");
         payments.resolveExpiredRefund(refundOperationId, request.outcome(), request.providerRefundId(), actor);
         return orderRefunds.reconcilePayPalRefund(refundOperationId);
+    }
+
+    /**
+     * 차지백에서 판매자가 이겨 PayPal 이 돌려준 역전 금액을 판매자에게 다시 넣는다(ADR-0116). 기록·감사 행·원장 반영은
+     * 주문 계층의 한 트랜잭션이고, 같은 거래 id 의 재요청은 같은 재입금을 돌려준다.
+     */
+    public PaymentProviderAdjustmentResponse creditBackReversal(UUID reversalAdjustmentId, String actor,
+            PaymentHttpRequest.ReversalCreditBack request) {
+        if (request == null) throw new ApplicationException(Code.INVALID_REQUEST, "Credit-back evidence is required");
+        return orderRefunds.creditBackProviderReversal(reversalAdjustmentId, request.providerTransactionId(), actor);
     }
 
     private static void validate(UUID recoveryJobId, String idempotencyKey, String actor, String reason) {
