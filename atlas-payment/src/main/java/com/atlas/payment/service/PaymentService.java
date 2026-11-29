@@ -107,4 +107,9 @@ public interface PaymentService {
     void markProviderAdjustmentPosted(UUID adjustmentId);
     /** 자동으로 판매자에게 귀속할 수 없을 때 돈을 움직이지 않고 운영자 검토로 넘긴다. */
     void markProviderAdjustmentForReview(UUID adjustmentId, String reason);
+    /**
+     * 차지백에서 판매자가 이겨 PayPal 이 돌려준 역전 금액을 운영자가 확인한 PayPal 거래 id 로 기록한다(ADR-0116).
+     * 재입금 행({@code CREDIT_BACK}, {@code POSTING})의 id 를 돌려주고, 원장 반영은 호출자가 같은 트랜잭션에서 한다.
+     */
+    UUID recordReversalCreditBack(UUID reversalAdjustmentId, String providerTransactionId, String actor);
 }

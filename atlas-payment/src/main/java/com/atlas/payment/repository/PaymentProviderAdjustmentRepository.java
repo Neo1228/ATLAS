@@ -24,7 +24,8 @@ public class PaymentProviderAdjustmentRepository {
             resultSet.getObject("attempt_id", UUID.class),
             resultSet.getObject("amount_won", Long.class),
             ProviderAdjustmentStatus.valueOf(resultSet.getString("status")),
-            resultSet.getString("review_reason"));
+            resultSet.getString("review_reason"),
+            resultSet.getObject("credited_adjustment_id", UUID.class));
 
     private final JdbcTemplate jdbc;
 
@@ -44,6 +45,47 @@ public class PaymentProviderAdjustmentRepository {
     public Optional<ProviderAdjustment> findById(UUID adjustmentId) {
         return jdbc.query("SELECT * FROM payment_provider_adjustment WHERE adjustment_id = ?",
                 ROW_MAPPER, adjustmentId).stream().findFirst();
+    }
+
+    public Optional<ProviderAdjustment> findByIdForUpdate(UUID adjustmentId) {
+        return jdbc.query("SELECT * FROM payment_provider_adjustment WHERE adjustment_id = ? FOR UPDATE",
+                ROW_MAPPER, adjustmentId).stream().findFirst();
+    }
+
+    /** 운영자가 낸 PayPal 거래 id 로 이미 기록한 재입금. 같은 id 의 재요청을 같은 결과로 돌려주는 데 쓴다. */
+    public Optional<ProviderAdjustment> findCreditBackForUpdate(String providerTransactionId) {
+        return jdbc.query("""
+                SELECT * FROM payment_provider_adjustment
+                WHERE kind = 'CREDIT_BACK' AND provider_resource_id = ?
+                FOR UPDATE
+                """, ROW_MAPPER, providerTransactionId).stream().findFirst();
+    }
+
+    /** 이 역전을 되돌린 재입금(역전 하나에 하나, 유일 인덱스 payment_provider_adjustment_credit_back_once). */
+    public Optional<ProviderAdjustment> findCreditBackOf(UUID reversalAdjustmentId) {
+        return jdbc.query("SELECT * FROM payment_provider_adjustment WHERE credited_adjustment_id = ?",
+                ROW_MAPPER, reversalAdjustmentId).stream().findFirst();
+    }
+
+    /**
+     * 역전 한 건을 되돌리는 재입금을 기록한다. 결제 시도·capture·금액은 역전 행에서 그대로 옮겨 판매자에게 다시 넣는
+     * 금액이 뺀 금액과 같게 한다. 같은 거래 id 나 같은 역전의 재입금이 이미 있으면 기록하지 않고 false.
+     */
+    public boolean insertCreditBack(UUID adjustmentId, UUID reversalAdjustmentId, String providerTransactionId,
+            String eventId, Instant now) {
+        return jdbc.update("""
+                INSERT INTO payment_provider_adjustment (
+                    adjustment_id, kind, provider_resource_id, attempt_id, capture_id,
+                    provider_amount_minor, provider_currency, amount_won, provider_status,
+                    status, credited_adjustment_id, first_event_id, last_event_id, created_at, updated_at)
+                SELECT ?, 'CREDIT_BACK', ?, reversal.attempt_id, reversal.capture_id,
+                       reversal.provider_amount_minor, reversal.provider_currency, reversal.amount_won,
+                       'OPERATOR_CONFIRMED', 'POSTING', reversal.adjustment_id, ?, ?, ?, ?
+                FROM payment_provider_adjustment reversal
+                WHERE reversal.adjustment_id = ? AND reversal.kind = 'REVERSAL' AND reversal.status = 'POSTED'
+                ON CONFLICT DO NOTHING
+                """, adjustmentId, providerTransactionId, eventId, eventId, Timestamp.from(now), Timestamp.from(now),
+                reversalAdjustmentId) == 1;
     }
 
     /** 환불·역전 한 건을 기록한다. 같은 refund id 가 이미 있으면 기록하지 않고 false. */
@@ -131,13 +173,55 @@ public class PaymentProviderAdjustmentRepository {
                 """, providerStatus, eventId, Timestamp.from(now), adjustmentId);
     }
 
-    /** PayPal 이 시작한 capture 역전 중 원장에 넣은(넣는 중인) 금액 합. 분쟁 차감이 같은 돈을 두 번 빼지 않게 쓴다. */
+    /**
+     * PayPal 이 시작한 capture 역전 중 원장에 넣은(넣는 중인) 금액에서 되돌린(재입금한) 금액을 뺀 합. 분쟁 차감이 같은 돈을
+     * 두 번 빼지 않게 하고, 판매자 승소로 끝난 분쟁에 아직 돌려받지 않은 역전이 있는지 본다(ADR-0116).
+     */
     public long reversedMinorForAttempt(UUID attemptId) {
         Long minor = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(provider_amount_minor), 0) FROM payment_provider_adjustment
-                WHERE attempt_id = ? AND kind = 'REVERSAL' AND status IN ('POSTING', 'POSTED')
+                SELECT COALESCE(SUM(CASE WHEN kind = 'CREDIT_BACK' THEN -provider_amount_minor
+                                         ELSE provider_amount_minor END), 0)
+                FROM payment_provider_adjustment
+                WHERE attempt_id = ? AND kind IN ('REVERSAL', 'CREDIT_BACK') AND status IN ('POSTING', 'POSTED')
                 """, Long.class, attemptId);
         return minor == null ? 0 : minor;
+    }
+
+    /**
+     * 차감 없이 끝난({@code CLOSED}) 분쟁을 재입금 확인 검토로 보낸다. 역전으로 판매자 몫이 이미 빠져 분쟁 생성 때 보류할
+     * 몫이 없던 차지백은 {@code CLOSED}로 시작하므로, 판매자 승소 결과가 그 행을 움직여야 한다(ADR-0116).
+     */
+    public boolean reviewClosedDispute(UUID adjustmentId, String reviewReason, String providerStatus, String eventId,
+            Instant now) {
+        return jdbc.update("""
+                UPDATE payment_provider_adjustment
+                SET status = 'REVIEW', review_reason = ?, provider_status = ?, last_event_id = ?, updated_at = ?
+                WHERE adjustment_id = ? AND kind = 'DISPUTE' AND status = 'CLOSED'
+                """, reviewReason, providerStatus, eventId, Timestamp.from(now), adjustmentId) == 1;
+    }
+
+    /** 재입금으로 돌려받지 않은 역전이 남지 않으면, 그 결제 시도의 재입금 확인 검토를 닫는다. */
+    public int closeCreditBackReviews(UUID attemptId, String reviewReason, Instant now) {
+        return jdbc.update("""
+                UPDATE payment_provider_adjustment SET status = 'CLOSED', review_reason = NULL, updated_at = ?
+                WHERE attempt_id = ? AND kind = 'DISPUTE' AND status = 'REVIEW' AND review_reason = ?
+                """, Timestamp.from(now), attemptId, reviewReason);
+    }
+
+    /** 운영자 재입금 감사 행(V9 규약: 자유 텍스트 없이 id·금액·증거만). */
+    public void recordCreditBackAudit(UUID creditBackId, UUID reversalAdjustmentId, UUID attemptId,
+            String providerTransactionId, String actor, Instant occurredAt) {
+        jdbc.update("""
+                INSERT INTO domain_audit_event(occurred_at, source_table, source_id, event_type, aggregate_type,
+                                               aggregate_id, actor, payload)
+                SELECT ?, 'payment_provider_adjustment', ?, 'PAYMENT_REVERSAL_CREDITED_BACK_BY_OPERATOR',
+                       'payment_provider_adjustment', ?, ?,
+                       jsonb_build_object('credit_back_adjustment_id', ?::text, 'reversal_adjustment_id', ?::text,
+                                          'attempt_id', ?::text, 'evidence', ?::text, 'amount_won', amount_won)
+                FROM payment_provider_adjustment WHERE adjustment_id = ?
+                """, Timestamp.from(occurredAt), creditBackId.toString(), reversalAdjustmentId.toString(), actor,
+                creditBackId.toString(), reversalAdjustmentId.toString(), attemptId.toString(), providerTransactionId,
+                creditBackId);
     }
 
     /** 이 결제 시도에 판매자 패소로 차감한 분쟁이 있는가. */

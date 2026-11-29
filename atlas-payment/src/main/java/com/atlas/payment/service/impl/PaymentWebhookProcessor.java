@@ -204,6 +204,11 @@ public final class PaymentWebhookProcessor {
         adjustments.markForReview(Objects.requireNonNull(adjustmentId), reason, clock.instant());
     }
 
+    UUID recordReversalCreditBack(UUID reversalAdjustmentId, String providerTransactionId, String actor) {
+        return Objects.requireNonNull(transactions.execute(status ->
+                adjustments.recordCreditBack(reversalAdjustmentId, providerTransactionId, actor, clock.instant())));
+    }
+
     private PaymentWebhookResponse rejectedWebhook(PaymentWebhookEventResponse event, Instant now) {
         if (!webhookEvents.insertReceived(event.eventId(), event.eventType(), event.resourceId(), now)) {
             return new PaymentWebhookResponse(true, true, null, null, null, false);

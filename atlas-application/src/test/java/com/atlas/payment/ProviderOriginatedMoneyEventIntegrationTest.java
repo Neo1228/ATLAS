@@ -2,6 +2,7 @@ package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.atlas.application.service.PayPalWebhookService;
 import com.atlas.application.service.payout.DisputePayoutHold;
@@ -18,7 +19,15 @@ import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
+import com.atlas.payment.exception.PaymentException;
+import com.atlas.payment.model.ProviderAdjustmentStatus;
+import com.atlas.settlement.dto.request.SellerSettlementStatementRequest;
+import com.atlas.settlement.dto.response.PayoutResponse;
+import com.atlas.settlement.dto.response.SellerSettlementStatementResponse;
+import com.atlas.settlement.model.SettlementStatementEntryType;
+import com.atlas.settlement.service.SettlementBalanceCheckpointService;
 import com.atlas.settlement.service.SettlementPayoutService;
+import com.atlas.settlement.service.SettlementService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -71,6 +80,8 @@ class ProviderOriginatedMoneyEventIntegrationTest extends PayPalIntegrationTestS
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SettlementPayoutService payouts;
     @Autowired private DisputePayoutHold disputeHold;
+    @Autowired private SettlementBalanceCheckpointService checkpoints;
+    @Autowired private SettlementService settlementStatements;
 
     @Test
     void dashboardRefundDebitsSellerOnceAcrossDuplicateDeliveries() {
@@ -315,6 +326,95 @@ class ProviderOriginatedMoneyEventIntegrationTest extends PayPalIntegrationTestS
         assertThat(adjustmentStatus(unknownId)).isEqualTo("REVIEW");
         assertThat(providerRefundJournals(paid.orderId())).isEmpty();
         assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before);
+    }
+
+    /**
+     * 차지백: PayPal 이 capture 를 역전해 판매자 몫을 이미 뺐고, 분쟁이 판매자 승소로 끝났다. 외부 분쟁에서 판매자가 이기면
+     * 카드사가 역전 금액을 되돌리지만(PayPal disputes overview) REST 웹훅에는 "역전 취소" 사건이 없다. 그래서 자동으로
+     * 돌려주지 않고 운영자 검토로 보낸다(수정 전에는 {@code CLOSED}로 끝나 신호가 없었다).
+     */
+    @Test
+    void sellerWonChargebackGoesToOperatorReviewAndOneCreditBackRestoresTheReversedShare() {
+        Paid paid = paidOrder(10_000);
+        long before = sellerHeldWon(paid.sellerId());
+        PayoutResponse.Summary summaryBefore = payouts.summary(paid.sellerId());
+        String reversalId = "REV-" + UUID.randomUUID();
+        String disputeId = "PP-D-" + UUID.randomUUID();
+        webhooks.handle(SIGNATURE, refundEvent("PAYMENT.CAPTURE.REVERSED", reversalId, paid.captureId(),
+                paid.providerAmount()).replace("@EVENT@", "WH-" + UUID.randomUUID()));
+        webhooks.handle(SIGNATURE, disputeEvent("CUSTOMER.DISPUTE.CREATED", disputeId, "OPEN", paid,
+                paid.providerAmount(), null, null));
+        webhooks.handle(SIGNATURE, disputeEvent("CUSTOMER.DISPUTE.RESOLVED", disputeId, "RESOLVED", paid,
+                paid.providerAmount(), "RESOLVED_SELLER_FAVOUR", null));
+
+        assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before - paid.totalWon());
+        assertThat(jdbc.queryForMap("""
+                SELECT status, review_reason FROM payment_provider_adjustment WHERE provider_resource_id = ?
+                """, disputeId)).containsEntry("status", "REVIEW")
+                .containsEntry("review_reason", "REVERSAL_CREDIT_BACK_CHECK");
+
+        // 역전 항목을 잔액 마감(V10) 아래로 넣은 뒤 재입금한다. 잔액 읽기는 마감 행 + 꼬리(재입금 항목)다.
+        checkpoints.foldOnce(100_000, Duration.ZERO);
+        checkpoints.foldOnce(100_000, Duration.ZERO);
+        UUID reversal = adjustmentId(reversalId);
+        String returnedFunds = "CB-" + UUID.randomUUID();
+        var creditBack = refunds.creditBackProviderReversal(reversal, returnedFunds, "operator-account");
+        assertThat(creditBack.status()).isEqualTo(ProviderAdjustmentStatus.POSTED);
+        assertThat(refunds.creditBackProviderReversal(reversal, returnedFunds, "operator-account").adjustmentId())
+                .as("같은 거래 id 재요청").isEqualTo(creditBack.adjustmentId());
+
+        assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before);
+        PayoutResponse.Summary summaryAfter = payouts.summary(paid.sellerId());
+        assertThat(summaryAfter.availablePayoutAmountWon()).isEqualTo(summaryBefore.availablePayoutAmountWon());
+        assertThat(summaryAfter.reserveAmountWon()).isEqualTo(summaryBefore.reserveAmountWon());
+        // 재입금 분개는 역전 분개 항목을 차변·대변만 바꾼 사본 한 벌이다(균형은 V7 지연 트리거가 커밋 때 확인했다).
+        assertThat(journalEntries("source_credit_back_id", creditBack.adjustmentId()))
+                .isEqualTo(journalEntries("source_refund_id", reversal).stream().map(entry -> Map.of(
+                        "account_code", entry.get("account_code"), "amount_won", entry.get("amount_won"),
+                        "entry_side", "DEBIT".equals(entry.get("entry_side")) ? "CREDIT" : "DEBIT")).toList());
+        assertThat(adjustmentStatus(disputeId)).isEqualTo("CLOSED");
+        var statement = settlementStatements.getSellerStatement(new SellerSettlementStatementRequest(
+                paid.sellerId(), Instant.now().minus(Duration.ofDays(1)), Instant.now().plus(Duration.ofDays(1)),
+                100, null));
+        assertThat(statement.items()).extracting(SellerSettlementStatementResponse.Entry::type,
+                SellerSettlementStatementResponse.Entry::signedAmountWon).containsExactlyInAnyOrder(
+                tuple(SettlementStatementEntryType.CHECKOUT_ALLOCATION, paid.totalWon()),
+                tuple(SettlementStatementEntryType.REFUND_REVERSAL, -paid.totalWon()),
+                tuple(SettlementStatementEntryType.CREDIT_BACK, paid.totalWon()));
+        assertThat(statement.totals().refundReversalAmountWon()).isZero();
+
+        // 다른 거래로 같은 역전을 다시 되돌리거나, 쓴 거래 id 를 다른 역전에 쓰지 못한다.
+        assertThatThrownBy(() -> refunds.creditBackProviderReversal(reversal, "CB-" + UUID.randomUUID(), "operator"))
+                .isInstanceOfSatisfying(PaymentException.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo(PaymentException.Code.CONFLICT));
+        Paid other = paidOrder(10_000);
+        String otherReversal = "REV-" + UUID.randomUUID();
+        webhooks.handle(SIGNATURE, refundEvent("PAYMENT.CAPTURE.REVERSED", otherReversal, other.captureId(),
+                other.providerAmount()).replace("@EVENT@", "WH-" + UUID.randomUUID()));
+        assertThatThrownBy(() -> refunds.creditBackProviderReversal(adjustmentId(otherReversal), returnedFunds,
+                "operator")).isInstanceOfSatisfying(PaymentException.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo(PaymentException.Code.CONFLICT));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM settlement_journal WHERE source_credit_back_id IS NOT NULL"
+                + " AND source_order_id IN (?, ?)", Integer.class, paid.orderId(), other.orderId())).isEqualTo(1);
+
+        // 돌려받은 capture 는 다시 우리 환불의 남은 금액이다.
+        assertThat(refunds.refund(new OrderRequest.Refund(paid.sellerId(), paid.orderId(), "after-credit-back",
+                List.of(new OrderRequest.Refund.Item(paid.orderItemId(), 1)))).paymentStatus())
+                .isEqualTo(OrderRefundPaymentStatus.COMPLETED);
+        assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before - paid.totalWon());
+    }
+
+    private UUID adjustmentId(String providerResourceId) {
+        return jdbc.queryForObject("SELECT adjustment_id FROM payment_provider_adjustment WHERE provider_resource_id = ?",
+                UUID.class, providerResourceId);
+    }
+
+    private List<Map<String, Object>> journalEntries(String sourceColumn, UUID sourceId) {
+        return jdbc.queryForList("""
+                SELECT e.account_code, e.entry_side, e.amount_won FROM settlement_entry e
+                JOIN settlement_journal j ON j.journal_id = e.journal_id
+                WHERE j.%s = ? ORDER BY e.account_code, e.entry_side
+                """.formatted(sourceColumn), sourceId);
     }
 
     @Test

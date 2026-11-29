@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.UUID;
 import org.springframework.util.IdGenerator;
 
@@ -46,6 +47,19 @@ final class ProviderAdjustmentRecorder {
      */
     private static final Set<String> SELLER_KEEPS = Set.of(
             "RESOLVED_SELLER_FAVOUR", "RESOLVED_WITH_PAYOUT", "CANCELED_BY_BUYER", "NONE", "DENIED");
+    /**
+     * 판매자 돈이 빠지지 않는 결과 중 이미 역전으로 뺀 돈이 판매자에게 돌아갔을 수 있는 것. 외부 분쟁(차지백)에서 판매자가
+     * 이기면 카드사가 역전 금액을 되돌리고(PayPal disputes overview), 구매자 취소·PayPal 보호·기각도 판매자 몫을 남긴다.
+     * {@code NONE}은 같은 거래의 새 분쟁으로 결정 없이 닫힌 것이라 돈의 행방이 새 분쟁으로 넘어간다(ADR-0116).
+     */
+    private static final Set<String> MAY_RETURN_REVERSED_MONEY = Set.of(
+            "RESOLVED_SELLER_FAVOUR", "RESOLVED_WITH_PAYOUT", "CANCELED_BY_BUYER", "DENIED");
+    /** 판매자 승소 분쟁의 capture 에 돌려받지 않은 역전이 있다. 운영자가 PayPal 에서 재입금을 확인한다(ADR-0116). */
+    static final String CREDIT_BACK_CHECK = "REVERSAL_CREDIT_BACK_CHECK";
+    private static final String OPERATOR_EVENT = "OPERATOR_CREDIT_BACK";
+    private static final Pattern PROVIDER_TRANSACTION_ID =
+            Pattern.compile("[A-Za-z0-9-]{1,64}");
+    private static final int MAX_ACTOR_LENGTH = 128;
     private static final PaymentWebhookResponse ACKNOWLEDGED =
             new PaymentWebhookResponse(false, true, null, null, null, false);
 
@@ -166,7 +180,12 @@ final class ProviderAdjustmentRecorder {
                     .orElseThrow(() -> new IllegalStateException("Dispute adjustment disappeared")).adjustmentId();
             if (!adjustments.updateHeldDispute(adjustmentId, next.providerMinor(), next.currency(), next.amountWon(),
                     event.resourceStatus(), next.status(), next.reviewReason(), event.eventId(), now)) {
-                adjustments.touchDispute(adjustmentId, event.resourceStatus(), event.eventId(), now);
+                // 차지백은 역전이 먼저 판매자 몫을 빼서 분쟁 생성 때 보류할 몫이 없어 CLOSED 로 시작한다. 그 분쟁의 판매자
+                // 승소 결과만은 끝난 행을 재입금 확인 검토로 옮긴다. 그 밖의 늦은 사건은 마지막 provider 상태만 남긴다.
+                if (!(CREDIT_BACK_CHECK.equals(next.reviewReason()) && adjustments.reviewClosedDispute(adjustmentId,
+                        CREDIT_BACK_CHECK, event.resourceStatus(), event.eventId(), now))) {
+                    adjustments.touchDispute(adjustmentId, event.resourceStatus(), event.eventId(), now);
+                }
                 webhookEvents.markProcessed(event.eventId(), now);
                 return ACKNOWLEDGED;
             }
@@ -219,6 +238,13 @@ final class ProviderAdjustmentRecorder {
                     event.resourceCurrency());
         }
         if (SELLER_KEEPS.contains(outcome)) {
+            if (MAY_RETURN_REVERSED_MONEY.contains(outcome)
+                    && adjustments.reversedMinorForAttempt(attempt.getAttemptId()) > 0) {
+                // 역전으로 뺀 판매자 몫이 돌아갔을 수 있다. REST 웹훅에 "역전 취소" 사건이 없어 금액과 시점을 알 수
+                // 없으므로 자동으로 넣지 않고 운영자가 PayPal 거래로 확인해 재입금한다(ADR-0116).
+                return DisputeState.review(CREDIT_BACK_CHECK, minorUnits(event.resourceAmount()),
+                        event.resourceCurrency());
+            }
             return new DisputeState(ProviderAdjustmentStatus.CLOSED, minorUnits(event.resourceAmount()),
                     event.resourceCurrency(), null, null);
         }
@@ -259,7 +285,66 @@ final class ProviderAdjustmentRecorder {
                 : attempts.findById(adjustment.attemptId()).orElse(null);
         return new PaymentProviderAdjustmentResponse(adjustment.adjustmentId(), adjustment.kind(),
                 adjustment.status(), attempt == null ? null : attempt.getOrderId(),
-                attempt == null ? null : attempt.getCheckoutId(), adjustment.amountWon());
+                attempt == null ? null : attempt.getCheckoutId(), adjustment.amountWon(),
+                adjustment.creditedAdjustmentId());
+    }
+
+    /**
+     * 운영자가 PayPal 에서 확인한 재입금 거래로 역전 한 건을 되돌린다(ADR-0116). 원장에 넣은({@code POSTED}) 역전만 받는다.
+     * 같은 거래 id 의 재요청은 같은 재입금을 돌려주고, 다른 역전에 쓴 거래 id 나 이미 다른 거래로 되돌린 역전은
+     * {@code CONFLICT}다. 웹훅의 환불·역전·분쟁 경로와 같은 순서(결제 시도 → adjustment)로 잠근다. 원장 반영은
+     * 호출자(주문 계층)가 같은 트랜잭션에서 한다.
+     */
+    UUID recordCreditBack(UUID reversalAdjustmentId, String providerTransactionId, String actor, Instant now) {
+        if (reversalAdjustmentId == null) throw invalid("Reversal adjustment id is required");
+        if (providerTransactionId == null || !PROVIDER_TRANSACTION_ID.matcher(providerTransactionId).matches()) {
+            throw invalid("The PayPal transaction id of the returned funds is required");
+        }
+        if (actor == null || actor.isBlank() || actor.length() > MAX_ACTOR_LENGTH) {
+            throw invalid("Operator identity is required");
+        }
+        ProviderAdjustment reversal = adjustments.findById(reversalAdjustmentId)
+                .orElseThrow(() -> new PaymentException(PaymentException.Code.NOT_FOUND,
+                        "Provider adjustment not found"));
+        if (reversal.kind() != ProviderAdjustmentKind.REVERSAL || reversal.attemptId() == null) {
+            throw conflict("Only a PayPal capture reversal can be credited back");
+        }
+        attempts.findWithLockByAttemptId(reversal.attemptId())
+                .orElseThrow(() -> new IllegalStateException("Payment attempt of the reversal disappeared"));
+        reversal = adjustments.findByIdForUpdate(reversalAdjustmentId)
+                .orElseThrow(() -> new IllegalStateException("Reversal adjustment disappeared"));
+        Optional<ProviderAdjustment> sameEvidence = adjustments.findCreditBackForUpdate(providerTransactionId);
+        if (sameEvidence.isPresent()) {
+            if (reversalAdjustmentId.equals(sameEvidence.get().creditedAdjustmentId())) {
+                return sameEvidence.get().adjustmentId();
+            }
+            throw conflict("PayPal transaction id is already recorded for another reversal");
+        }
+        if (adjustments.findCreditBackOf(reversalAdjustmentId).isPresent()) {
+            throw conflict("Reversal is already credited back with another PayPal transaction");
+        }
+        if (reversal.status() != ProviderAdjustmentStatus.POSTED) {
+            throw conflict("Only a reversal already debited from the seller can be credited back");
+        }
+        UUID creditBackId = ids.generateId();
+        if (!adjustments.insertCreditBack(creditBackId, reversalAdjustmentId, providerTransactionId, OPERATOR_EVENT,
+                now)) {
+            throw conflict("Reversal credit-back was recorded concurrently");
+        }
+        adjustments.recordCreditBackAudit(creditBackId, reversalAdjustmentId, reversal.attemptId(),
+                providerTransactionId, actor.trim(), now);
+        if (adjustments.reversedMinorForAttempt(reversal.attemptId()) <= 0) {
+            adjustments.closeCreditBackReviews(reversal.attemptId(), CREDIT_BACK_CHECK, now);
+        }
+        return creditBackId;
+    }
+
+    private static PaymentException invalid(String message) {
+        return new PaymentException(PaymentException.Code.INVALID_REQUEST, message);
+    }
+
+    private static PaymentException conflict(String message) {
+        return new PaymentException(PaymentException.Code.CONFLICT, message);
     }
 
     List<PaymentDisputeHoldResponse> heldDisputes() {

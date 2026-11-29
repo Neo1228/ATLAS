@@ -105,7 +105,7 @@ public class PaymentRefundRepository {
      * ({@code ProviderAdjustmentRecorder})이 둘 다 이 값을 빼므로 한쪽이 다른 쪽을 모르고 capture를 넘겨 환불하지 않는다.
      * 두 표의 원화·센트는 방향이 다르게 환산된다(ADR-0113 "환불 합"): 우리 환불은 원화가 기준이고 센트는 누적 원화를
      * HALF_UP 한 값, provider 사건은 센트가 기준이고 원화는 capture 비율로 내린 값이다. 어느 쪽이든 각 행의 원화·센트는
-     * 같은 사건의 두 표현이라 그대로 더한다.
+     * 같은 사건의 두 표현이라 그대로 더한다. 역전을 되돌린 재입금(ADR-0116)은 capture 에 그 금액을 다시 남기므로 뺀다.
      */
     public RefundedTotals refundedTotalsForAttempt(UUID attemptId) {
         return jdbc.queryForObject("""
@@ -115,8 +115,10 @@ public class PaymentRefundRepository {
                     SELECT provider_amount_minor, amount_won FROM payment_refund_operation
                     WHERE attempt_id = ? AND refund_state <> 'FAILED'
                     UNION ALL
-                    SELECT provider_amount_minor, amount_won FROM payment_provider_adjustment
-                    WHERE attempt_id = ? AND kind IN ('REFUND', 'REVERSAL', 'DISPUTE')
+                    SELECT CASE WHEN kind = 'CREDIT_BACK' THEN -provider_amount_minor ELSE provider_amount_minor END,
+                           CASE WHEN kind = 'CREDIT_BACK' THEN -amount_won ELSE amount_won END
+                    FROM payment_provider_adjustment
+                    WHERE attempt_id = ? AND kind IN ('REFUND', 'REVERSAL', 'DISPUTE', 'CREDIT_BACK')
                       AND status IN ('POSTING', 'POSTED')
                 ) refunded
                 """, (resultSet, rowNumber) -> new RefundedTotals(

@@ -7,6 +7,7 @@ import com.atlas.account.dto.request.AccountRequest;
 import com.atlas.account.dto.response.AccountResponse;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountService;
+import com.atlas.application.service.PayPalWebhookService;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -20,12 +21,19 @@ import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderRefundService;
+import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
 import com.bastiaanjansen.otp.TOTPGenerator;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +62,11 @@ import tools.jackson.databind.json.JsonMapper;
 class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport {
     private static final String PASSWORD = "long-enough-password-123";
     private static final String NOT_FOUND = "{\"outcome\":\"FAILED\",\"providerRefundNotFound\":true}";
+    /** 경합 회차. 한 회차가 주문·결제·환불을 새로 만든다. */
+    private static final int RACE_ROUNDS = 50;
+    private static final PaymentWebhookSignatureRequest SIGNATURE = new PaymentWebhookSignatureRequest(
+            "SHA256withRSA", "https://local.test/cert", "tx-refund-race", "signature-local",
+            "2026-11-29T00:00:00Z");
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
@@ -88,6 +101,8 @@ class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport 
     @Autowired private CartCheckoutService checkouts;
     @Autowired private CheckoutPaymentService checkoutPayments;
     @Autowired private OrderRefundService refunds;
+
+    @Autowired private PayPalWebhookService webhooks;
 
     private final AtomicInteger origins = new AtomicInteger();
 
@@ -176,6 +191,85 @@ class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport 
         assertThat(resolve(session(withoutMfa), stuck, NOT_FOUND).getStatus()).as("MFA 없는 운영자 세션").isEqualTo(403);
         assertThat(jdbc.queryForObject("SELECT refund_state FROM payment_refund_operation WHERE refund_operation_id = ?",
                 String.class, stuck.operationId())).isEqualTo("UNKNOWN");
+
+        // 역전 재입금(ADR-0116)도 같은 지급 운영자 경계(계정 JWT + MFA) 안에 있다.
+        String creditBack = "/api/internal/payment/provider-adjustments/" + UUID.randomUUID() + "/credit-back";
+        String evidence = "{\"providerTransactionId\":\"CB-1\"}";
+        assertThat(mockMvc.perform(post(creditBack).contentType(MediaType.APPLICATION_JSON).content(evidence))
+                .andReturn().getResponse().getStatus()).as("역전 재입금 무인증").isEqualTo(401);
+        assertThat(mockMvc.perform(post(creditBack).header("Authorization", "Bearer " + session(withoutMfa).token())
+                .contentType(MediaType.APPLICATION_JSON).content(evidence))
+                .andReturn().getResponse().getStatus()).as("역전 재입금 MFA 없는 운영자 세션").isEqualTo(403);
+    }
+
+    /**
+     * 운영자 종료와 같은 환불의 PayPal 웹훅({@code PAYMENT.CAPTURE.REFUNDED})이 동시에 들어와도 환불 분개는 한 번이고 끝
+     * 상태는 하나다. 응답을 잃어 refund id 를 모르는 환불(짝수 회차)과 id 는 받았지만 결과를 모르는 환불(홀수 회차)을
+     * 번갈아 쓴다. 웹훅이 재시도로 돌아간 회차는 재시도 대기열처럼 한 번 더 보낸다.
+     */
+    @Test
+    void operatorResolutionAndRefundWebhookRacingOnOneRefundPostOnceAndEndInOneState() throws Exception {
+        Operator operator = operator();
+        ExecutorService racers = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < RACE_ROUNDS; round++) {
+                Paid paid = paidOrder(10_000);
+                Stuck stuck = stuckRefund(paid, "race-" + round);
+                String paypalRefundId = stubRefundIdForRequest(stuck.providerRequestId());
+                if (round % 2 == 1) {
+                    jdbc.update("UPDATE payment_refund_operation SET provider_refund_id = ? WHERE refund_operation_id = ?",
+                            paypalRefundId, stuck.operationId());
+                }
+                long before = sellerHeldWon(paid.sellerId());
+                String event = refundWebhook(stuck, paypalRefundId);
+                CountDownLatch start = new CountDownLatch(1);
+                Future<Integer> operatorCall = racers.submit(() -> {
+                    start.await();
+                    return resolve(operator, stuck, completed(paypalRefundId)).getStatus();
+                });
+                Future<Boolean> webhookCall = racers.submit(() -> {
+                    start.await();
+                    webhooks.handle(SIGNATURE, event.replace("@EVENT@", "WH-" + UUID.randomUUID()));
+                    return true;
+                });
+                start.countDown();
+                String label = "회차 " + round;
+                assertThat(operatorCall.get(60, TimeUnit.SECONDS)).as(label).isIn(200, 409);
+                assertThat(webhookCall.get(60, TimeUnit.SECONDS)).as(label).isTrue();
+                webhooks.handle(SIGNATURE, event.replace("@EVENT@", "WH-" + UUID.randomUUID()));
+
+                assertThat(refundJournals(stuck.refundId())).as(label).isEqualTo(1);
+                assertThat(sellerHeldWon(paid.sellerId())).as(label).isEqualTo(before - stuck.amountWon());
+                assertThat(jdbc.queryForObject("""
+                        SELECT COUNT(*) FROM payment_provider_adjustment WHERE provider_resource_id = ?
+                        """, Integer.class, paypalRefundId)).as(label).isZero();
+                assertThat(jdbc.queryForMap("""
+                        SELECT operation.refund_state, request.payment_refund_status
+                        FROM payment_refund_operation operation
+                        JOIN order_refund_request request ON request.payment_refund_operation_id = operation.refund_operation_id
+                        WHERE operation.refund_operation_id = ?
+                        """, stuck.operationId())).as(label)
+                        .containsEntry("refund_state", "COMPLETED").containsEntry("payment_refund_status", "COMPLETED");
+            }
+        } finally {
+            racers.shutdownNow();
+        }
+    }
+
+    /** PayPal 공식 명세(payments_payment_v2.json)의 PAYMENT.CAPTURE.REFUNDED 예시 모양. */
+    private String refundWebhook(Stuck stuck, String paypalRefundId) {
+        Map<String, Object> facts = jdbc.queryForMap("""
+                SELECT attempt.provider_capture_id, operation.provider_amount_minor
+                FROM payment_refund_operation operation
+                JOIN payment_attempt attempt ON attempt.attempt_id = operation.attempt_id
+                WHERE operation.refund_operation_id = ?
+                """, stuck.operationId());
+        return """
+                {"id":"@EVENT@","event_type":"PAYMENT.CAPTURE.REFUNDED","resource_type":"refund",
+                 "resource":{"id":"%s","status":"COMPLETED","amount":{"value":"%s","currency_code":"USD"},
+                  "links":[{"href":"https://api.paypal.com/v2/payments/captures/%s","rel":"up","method":"GET"}]}}
+                """.formatted(paypalRefundId, BigDecimal.valueOf((Long) facts.get("provider_amount_minor"), 2)
+                .toPlainString(), facts.get("provider_capture_id"));
     }
 
     private static String completed(String providerRefundId) {

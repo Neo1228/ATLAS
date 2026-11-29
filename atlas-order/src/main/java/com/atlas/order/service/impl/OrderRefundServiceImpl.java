@@ -29,6 +29,7 @@ import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
 import com.atlas.payment.dto.response.PaymentRefundResponse;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentRefundState;
+import com.atlas.payment.model.ProviderAdjustmentKind;
 import com.atlas.payment.model.ProviderAdjustmentStatus;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.settlement.service.SettlementService;
@@ -403,6 +404,13 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 return;
             }
             PurchaseOrder order = owners.getFirst();
+            if (adjustment.kind() == ProviderAdjustmentKind.CREDIT_BACK) {
+                // 되돌리는 역전의 환불 분개를 반대 방향으로 옮긴다. 그 분개의 원천 id 가 역전 adjustment id 다.
+                settlement.recordCreditBack(new SettlementPostingRequest.CreditBack(order.orderId(), adjustmentId,
+                        adjustment.creditedAdjustmentId(), order.sellerId(), adjustment.amountWon()));
+                payments.markProviderAdjustmentPosted(adjustmentId);
+                return;
+            }
             // 우리 환불과 같은 분개를 쓴다: 예약이 미지급 송금을 취소하고, 기록이 보류금 먼저 차감한다(V7 균형).
             SettlementPostingRequest.Refund posting = new SettlementPostingRequest.Refund(
                     order.orderId(), adjustmentId, order.sellerId(), adjustment.amountWon());
@@ -413,18 +421,33 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     }
 
     @Override
+    public PaymentProviderAdjustmentResponse creditBackProviderReversal(UUID reversalAdjustmentId,
+            String providerTransactionId, String actor) {
+        return Objects.requireNonNull(transactions.execute(transaction -> {
+            UUID creditBackId = payments.recordReversalCreditBack(reversalAdjustmentId, providerTransactionId, actor);
+            applyProviderAdjustment(creditBackId);
+            PaymentProviderAdjustmentResponse creditBack = payments.findProviderAdjustment(creditBackId);
+            if (creditBack.status() != ProviderAdjustmentStatus.POSTED) {
+                // 역전이 원장에 들어간 이상 주인 주문은 하나다. 여기 오면 원장과 adjustment 가 어긋난 것이라 되돌린다.
+                throw conflict("Reversal credit-back could not be posted to the seller ledger");
+            }
+            return creditBack;
+        }));
+    }
+
+    /**
+     * 진행 중 분쟁을 한 번 읽고, 그 주인 주문 중 이 판매자 것인지는 한 문장으로 거른다(ADR-0116 측정: 분쟁마다 주문을
+     * 따로 찾으면 송금 worker 한 시도의 문장 수가 진행 중 분쟁 수에 비례했다).
+     */
+    @Override
     public long disputeHoldWon(UUID sellerId) {
         if (sellerId == null) throw invalidRequest("Seller is required");
-        long heldWon = 0;
-        for (PaymentDisputeHoldResponse hold : payments.heldDisputes()) {
-            List<PurchaseOrder> owners = hold.orderId() != null
-                    ? orders.findById(hold.orderId()).map(List::of).orElse(List.of())
-                    : orders.findAllByCheckoutIdOrderBySellerIdAsc(hold.checkoutId());
-            if (owners.stream().anyMatch(order -> sellerId.equals(order.sellerId()))) {
-                heldWon = Math.addExact(heldWon, hold.amountWon());
-            }
-        }
-        return heldWon;
+        List<PaymentDisputeHoldResponse> holds = payments.heldDisputes();
+        if (holds.isEmpty()) return 0;
+        return refunds.heldWonOwnedBySeller(sellerId,
+                holds.stream().map(PaymentDisputeHoldResponse::orderId).toArray(UUID[]::new),
+                holds.stream().map(PaymentDisputeHoldResponse::checkoutId).toArray(UUID[]::new),
+                holds.stream().mapToLong(PaymentDisputeHoldResponse::amountWon).toArray());
     }
 
     private RefundResponse.Refund finalizeRefund(RefundRecord reserved, PaymentRefundResponse payment) {
