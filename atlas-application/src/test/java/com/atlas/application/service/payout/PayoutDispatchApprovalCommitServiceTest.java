@@ -23,6 +23,7 @@ import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -30,6 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InOrder;
 
@@ -49,7 +51,8 @@ class PayoutDispatchApprovalCommitServiceTest {
     private final PayoutOperatorActionStore actions = mock(PayoutOperatorActionStore.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final PayoutDispatchApprovalCommitService service = new PayoutDispatchApprovalCommitService(
-            payouts, profiles, cipher, dispatches, actions, clock);
+            payouts, profiles, cipher, dispatches, actions,
+            new PayoutDispatchAgeLimits(Duration.ofDays(29), Duration.ofDays(60), Duration.ofDays(60)), clock);
 
     private final UUID payoutId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
@@ -347,6 +350,79 @@ class PayoutDispatchApprovalCommitServiceTest {
         verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
     }
 
+    /**
+     * PayPal에 넘긴 적 없는 지급의 나이는 승인 때 고정한 환율 스냅샷의 나이다. max-hold-age(60일)를 넘긴 지급을 다시 넣으면
+     * 낡은 스냅샷으로 송금하게 되므로 거절하고, 운영자를 NOT_PAID 종료와 새 지급 요청으로 안내한다(ADR-0030, ADR-0118 결정 7).
+     */
+    @Test
+    void requeueNeedsReviewRefusesUnsentDispatchWhoseFxSnapshotIsPastTheHoldAgeLimit() {
+        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.NEEDS_REVIEW));
+        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha(),
+                NOW.minus(Duration.ofDays(61)), null, null)));
+
+        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
+                .isInstanceOfSatisfying(SettlementException.class, e -> {
+                    assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT);
+                    assertThat(e.getMessage()).contains("FX snapshot", "NOT_PAID", "new payout");
+                });
+
+        verify(dispatches, never()).requeueNeedsReview(any());
+        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
+    }
+
+    /** 넘기기 전 지급은 29일 창이 아니라 60일 한도 안이면 requeue된다(PayPal이 본 적 없음). */
+    @Test
+    void requeueNeedsReviewRequeuesUnsentDispatchPastTheSenderBatchWindowButWithinTheHoldAgeLimit() {
+        PayoutResponse.SellerPayout review = payout(SettlementPayoutState.NEEDS_REVIEW);
+        when(payouts.find(payoutId)).thenReturn(review);
+        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha(),
+                NOW.minus(Duration.ofDays(40)), null, null)));
+        when(dispatches.requeueNeedsReview(payoutId)).thenReturn(true);
+        when(actions.record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON, NOW)).thenReturn(true);
+
+        assertThat(service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON)).isSameAs(review);
+
+        verify(dispatches).requeueNeedsReview(payoutId);
+        verify(actions).record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON, NOW);
+    }
+
+    /**
+     * PayPal이 봤을 수 있는 지급(생성 요청 직전 시각이 있거나 배치가 있음)은 sender_batch_id 창의 나이를 지키므로, 한도에
+     * 닿았으면 requeue가 곧바로 검토로 돌아갈 뿐이라 거절한다. 감사 행도 남기지 않는다.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "29, false",
+            "60, true"})
+    void requeueNeedsReviewRefusesAgeExpiredDispatchThatMayHaveReachedPayPal(long ageDays, boolean hasBatch) {
+        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.NEEDS_REVIEW));
+        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha(),
+                NOW.minus(Duration.ofDays(ageDays)), hasBatch ? "PAYOUT-BATCH-1" : null, NOW.minus(Duration.ofDays(1)))));
+
+        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
+                .isInstanceOfSatisfying(SettlementException.class, e -> {
+                    assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT);
+                    assertThat(e.getMessage()).contains("may have reached PayPal", "resolve-provider-review");
+                });
+
+        verify(dispatches, never()).requeueNeedsReview(any());
+        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
+    }
+
+    /** 넘겼을 수 있어도 한도 전이면 지금처럼 requeue된다(시도 한도로 검토에 간 UNKNOWN 지급). */
+    @Test
+    void requeueNeedsReviewStillRequeuesDispatchThatMayHaveReachedPayPalWithinItsAgeLimit() {
+        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.NEEDS_REVIEW));
+        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha(),
+                NOW.minus(Duration.ofDays(28)), null, NOW.minus(Duration.ofDays(28)))));
+        when(dispatches.requeueNeedsReview(payoutId)).thenReturn(true);
+        when(actions.record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON, NOW)).thenReturn(true);
+
+        service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON);
+
+        verify(dispatches).requeueNeedsReview(payoutId);
+    }
+
     @Test
     void requeueNeedsReviewRejectsWhenDispatchHasNoRecord() {
         when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.NEEDS_REVIEW));
@@ -508,9 +584,15 @@ class PayoutDispatchApprovalCommitServiceTest {
     }
 
     private PayoutDispatchRecord dispatchRecord(PayoutDispatchState status, String payloadSha256) {
+        return dispatchRecord(status, payloadSha256, NOW, null, null);
+    }
+
+    private PayoutDispatchRecord dispatchRecord(PayoutDispatchState status, String payloadSha256,
+            Instant firstEnqueuedAt, String providerBatchId, Instant providerHandoffAt) {
         return new PayoutDispatchRecord(payoutId, 3, CIPHERTEXT, "US", "USD", AMOUNT_WON, 9_500L,
                 new BigDecimal("1368.421000"), "BOK_ECOS", LocalDate.parse("2026-11-21"), AMOUNT_WON + 10, 10,
                 null, null, null, "batch-1", "item-1", "request-1", payloadSha256,
-                null, null, null, null, status, NOW, NOW, 0, null, null, null, null);
+                providerBatchId, null, null, null, status, NOW, firstEnqueuedAt, 0, null, null, null, null,
+                providerHandoffAt);
     }
 }

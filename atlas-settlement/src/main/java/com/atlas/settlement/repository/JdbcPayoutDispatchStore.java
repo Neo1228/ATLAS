@@ -121,9 +121,21 @@ public class JdbcPayoutDispatchStore implements PayoutDispatchStore {
                 """, payoutId) == 1;
     }
 
+    /** 임대 조건을 걸지 않는다. 임대를 잃은 worker도 PayPal에 보내기 전에 이 값을 커밋해야 하기 때문이다. */
+    @Transactional
+    @Override
+    public void recordProviderHandoff(UUID payoutId) {
+        jdbc.update("""
+                UPDATE settlement_payout_dispatch_outbox
+                SET provider_handoff_at = COALESCE(provider_handoff_at, now()), updated_at = now()
+                WHERE payout_id = ?
+                """, payoutId);
+    }
+
     @Transactional
     @Override
     public boolean requeueNeedsReview(UUID payoutId) {
+        // first_enqueued_at은 승인 시각이자 환율 스냅샷의 나이 기준이라 다시 쓰지 않는다(ADR-0030, ADR-0118 결정 7).
         return jdbc.update("""
                 UPDATE settlement_payout_dispatch_outbox
                 SET status = CASE WHEN provider_batch_id IS NULL THEN 'PENDING' ELSE 'WAITING_PROVIDER' END,
@@ -209,6 +221,8 @@ public class JdbcPayoutDispatchStore implements PayoutDispatchStore {
                 rs.getTimestamp("first_enqueued_at").toInstant(), rs.getInt("attempt_count"),
                 rs.getTimestamp("last_attempt_at") == null ? null : rs.getTimestamp("last_attempt_at").toInstant(),
                 rs.getString("last_error_code"), rs.getObject("lease_token", UUID.class),
-                rs.getTimestamp("lease_until") == null ? null : rs.getTimestamp("lease_until").toInstant());
+                rs.getTimestamp("lease_until") == null ? null : rs.getTimestamp("lease_until").toInstant(),
+                rs.getTimestamp("provider_handoff_at") == null ? null
+                        : rs.getTimestamp("provider_handoff_at").toInstant());
     }
 }
