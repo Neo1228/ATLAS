@@ -161,10 +161,8 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     private void pollWhileHeld(UUID payoutId, String reason) {
-        Instant lastPoll = null;
         for (int poll = 1; poll <= POLLS_WHILE_HELD; poll++) {
             makeDue(payoutId);
-            lastPoll = Instant.now();
             worker.dispatchDue();
         }
         PayoutDispatchRecord record = dispatches.find(payoutId).orElseThrow();
@@ -172,8 +170,11 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(record.lastErrorCode()).isEqualTo(reason);
         assertThat(record.attemptCount()).as("보류는 송금 시도로 세지 않는다").isZero();
         // worker 간격(초 단위)마다 다시 청구하는 바쁜 폴링이 아니고, 간격에는 상한(기본 1시간)이 있다.
-        assertThat(Duration.between(lastPoll, record.availableAt()))
-                .as("다음 확인까지").isBetween(Duration.ofSeconds(30), Duration.ofHours(1));
+        // available_at은 DB 시계로 정해지므로 남은 시간도 DB 시계로 잰다(호스트와 컨테이너 시계 차이를 피함).
+        double secondsUntilRecheck = jdbc.queryForObject("""
+                SELECT EXTRACT(EPOCH FROM available_at - now()) FROM settlement_payout_dispatch_outbox WHERE payout_id = ?
+                """, Double.class, payoutId);
+        assertThat(secondsUntilRecheck).as("다음 확인까지 남은 초").isBetween(30.0, 3600.0);
         assertThat(payouts.find(payoutId).state()).isEqualTo(SettlementPayoutState.APPROVED);
         assertThat(PAYOUT_CREATES.get()).as("보류 중 PayPal 송금 요청").isZero();
     }
