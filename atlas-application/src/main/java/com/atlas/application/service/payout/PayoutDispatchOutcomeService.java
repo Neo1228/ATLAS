@@ -69,6 +69,12 @@ public class PayoutDispatchOutcomeService {
         return true;
     }
 
+    /** 보류로 보내지 않은 행을 시도 횟수를 쓰지 않고 미룬다. 지급 상태는 바꾸지 않는다(ADR-0118). */
+    @Transactional
+    public boolean held(PayoutDispatchRecord r, Duration delay, String holdCode) {
+        return repository.deferHeld(r, delay, holdCode);
+    }
+
     @Transactional
     public boolean accepted(PayoutDispatchRecord r, String batchId, String batchStatus, String itemId,
             String itemStatus, Long feeMinor, Long feeWon, Duration delay) {
