@@ -20,6 +20,12 @@ public interface PayoutDispatchStore {
 
     boolean reschedule(PayoutDispatchRecord r, Duration delay, String safeCode, PayoutDispatchState resultingStatus);
 
+    /**
+     * 보류(PayoutHoldCheck) 때문에 보내지 않은 행을 PENDING으로 돌린다. 청구가 올린 시도 횟수를 되돌려, 보류가 송금
+     * 시도 한도를 쓰지 않게 한다(ADR-0118). PayPal 배치가 아직 없는 행만 대상이다.
+     */
+    boolean deferHeld(PayoutDispatchRecord r, Duration delay, String holdCode);
+
     boolean transition(PayoutDispatchRecord r, PayoutDispatchState status, String safeCode);
 
     boolean cancelPending(UUID payoutId);
