@@ -202,6 +202,16 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                 turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
             }
             List<JsonNode> toolResults = toolResults(history, turn);
+            if (!replaced && cartChanged && !ReplyCartLineGuard.matches(reply, state.changedLines.values(),
+                    state.cart, toolResults)) {
+                // 변경 도구는 성공했지만 변경 주장 문장이 바뀐 줄과 다른 상품이나 수량을 말한 차례(#779, EXP-125 FD1).
+                // 모델 문장에 정정 요약을 덧붙이면 틀린 문장이 남으므로 서버가 만든 바뀐 줄 요약으로 바꾼다.
+                reply = ServerStateReply.changedCartLines(language, state.changedLines.values(), state.cart,
+                        caps.find(buyerRef).orElse(null), refused);
+                replaced = true;
+                turn.removeLast();
+                turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
+            }
             Set<Long> amounts = new HashSet<>();
             Set<String> names = new HashSet<>();
             for (JsonNode result : toolResults) {
@@ -228,6 +238,8 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                     if (retried.message().toolCalls().isEmpty() && content != null && !content.isBlank()
                             && ReplyLanguageGuard.matches(language, content, names)
                             && (cartChanged || !ServerStateReply.claimsCartChange(content))
+                            && (!cartChanged || ReplyCartLineGuard.matches(content, state.changedLines.values(),
+                                    state.cart, toolResults))
                             && ReplyAmountGuard.matchesServer(content, amounts, state.approvalUrl)) {
                         reply = content;
                         turn.removeLast();
