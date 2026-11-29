@@ -1,0 +1,86 @@
+# Overlay on compose.yaml for evidence runs (stack.sh passes both files). Changes only what a capture needs:
+# - the app image is the jar of a chosen commit (ATLAS_APP_IMAGE, built by `stack.sh image`);
+# - host ports move off the defaults so an evidence stack can run next to a developer stack;
+# - metrics that are off by default but drawn by grafana/dashboards/atlas-incident.json are switched on;
+# - every container carries atlasexp=<tag> so host-lock status and cleanup can find it;
+# - opt-in tools behind profiles, selected with EV_PROFILES (see README): trace (Jaeger + OTel Java agent),
+#   fault (Toxiproxy), stub (WireMock with web GUI). Production config and dependencies are untouched: the agent
+#   is attached only through JAVA_TOOL_OPTIONS here.
+x-label: &label
+  labels:
+    atlasexp: ${EV_TAG:?run through stack.sh}
+
+services:
+  postgres:
+    <<: *label
+    ports: !override
+      - "127.0.0.1:${EV_PG_PORT:-25432}:5432"
+  mailpit:
+    <<: *label
+  application:
+    <<: *label
+    image: ${ATLAS_APP_IMAGE:?run through stack.sh}
+    pull_policy: never
+    environment:
+      # Tomcat thread gauges (tomcat_threads_*) exist only with the MBean registry on (EXP-109 did the same).
+      SERVER_TOMCAT_MBEANREGISTRY_ENABLED: "true"
+      # atlas_db_lock_wait_* and atlas_db_queue_table_* (DatabaseSignalMetrics, off by default).
+      ATLAS_OBSERVABILITY_DATABASE_SIGNALS_ENABLED: "true"
+      ATLAS_OBSERVABILITY_DATABASE_SIGNALS_POLL_INTERVAL: ${EV_DB_SIGNALS_POLL:-PT5S}
+      # Empty unless EV_PROFILES has "trace" (stack.sh adds -javaagent and -Dotel.* pointing at jaeger) or
+      # EV_JAVA_OPTS_EXTRA is set (for example a JFR recording written to /ev-out).
+      JAVA_TOOL_OPTIONS: ${EV_JAVA_TOOL_OPTIONS:-}
+    volumes:
+      - ${EV_AGENT_DIR:?run through stack.sh}:/ev-agents:ro
+      - ${EV_OUT_DIR:?run through stack.sh}:/ev-out
+    ports: !override
+      - "127.0.0.1:${EV_APP_PORT:-28180}:8080"
+      - "127.0.0.1:${EV_MGMT_PORT:-28181}:8081"
+  postgres-exporter:
+    <<: *label
+    ports: !reset []
+  prometheus:
+    <<: *label
+    ports: !override
+      - "127.0.0.1:${EV_PROM_PORT:-29090}:9090"
+  node-exporter:
+    <<: *label
+    ports: !reset []
+  grafana:
+    <<: *label
+    ports: !override
+      - "127.0.0.1:${EV_GRAFANA_PORT:-23000}:3000"
+  grafana-image-renderer:
+    <<: *label
+  k6:
+    <<: *label
+
+  # EV_PROFILES=trace: trace waterfalls in the Jaeger UI (OTLP in on 4317/4318 inside the network).
+  jaeger:
+    <<: *label
+    image: jaegertracing/jaeger:${EV_JAEGER_VERSION:-2.23.0}
+    profiles: ["trace"]
+    ports:
+      - "127.0.0.1:${EV_JAEGER_PORT:-26686}:16686"
+    restart: unless-stopped
+
+  # EV_PROFILES=fault: the proxies of load-tests/toxiproxy/*.json (same image and listen ports as
+  # load-tests/compose.toxiproxy.yaml). stack.sh up creates them. Route the app through them per scenario,
+  # e.g. ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026, or a DB URL overlay passed in EV_COMPOSE_FILES.
+  toxiproxy:
+    <<: *label
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    profiles: ["fault"]
+    ports:
+      - "127.0.0.1:${EV_TOXI_PORT:-28474}:8474"
+    restart: unless-stopped
+
+  # EV_PROFILES=stub: WireMock with a request-log GUI at /__admin/webapp. Point the app at it per scenario
+  # (PAYPAL_BASE_URL=http://wiremock:8080) and drive stubs and faults through the admin API.
+  wiremock:
+    <<: *label
+    image: holomekc/wiremock-gui:${EV_WIREMOCK_VERSION:-3.13.217}
+    profiles: ["stub"]
+    ports:
+      - "127.0.0.1:${EV_WIREMOCK_PORT:-28090}:8080"
+    restart: unless-stopped
