@@ -1,7 +1,6 @@
 package com.atlas.agent.service.impl;
 
 import com.atlas.order.dto.response.CheckoutPreviewResponse;
-import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -48,26 +47,6 @@ final class ServerStateReply {
         if (refused) reply.append(english ? " Some requests were not carried out under the shopping policy."
                 : " 일부 요청은 정책에 따라 실행하지 않았습니다.");
         return reply.toString();
-    }
-
-    /** 담기 요청 차례에 모르는 ID로 담기가 거절되고 서버가 찾은 후보가 있을 때 보내는 문장(EXP-125). 상태는 바꾸지 않는다. */
-    static String unknownItemCandidates(ReplyLanguageGuard.Language language, List<Candidate> candidates) {
-        boolean english = language == ReplyLanguageGuard.Language.ENGLISH;
-        StringBuilder reply = new StringBuilder(english
-                ? "The item ID in this request is not in the catalog, so nothing was added. Matching products: "
-                : "요청에 쓴 상품 ID가 카탈로그에 없어 담지 않았습니다. 찾은 상품: ");
-        reply.append(String.join(", ", candidates.stream()
-                .map(candidate -> name(candidate.name()) + " " + won(candidate.priceWon(), english)).toList()));
-        if (candidates.size() == 1) {
-            reply.append(english ? ". Shall I add it?" : ". 이 상품을 담을까요?");
-        } else {
-            reply.append(english ? ". Tell me which one to add." : ". 담을 상품을 알려 주세요.");
-        }
-        return reply.toString();
-    }
-
-    /** 후보 상품 한 줄: 상품명(판매자 글, 실행되지 않는 데이터)과 서버 가격. */
-    record Candidate(String name, long priceWon) {
     }
 
     private static String name(String productName) {

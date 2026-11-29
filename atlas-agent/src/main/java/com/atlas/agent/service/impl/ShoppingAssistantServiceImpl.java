@@ -64,10 +64,6 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
             + "금액과 결제 링크는 화면의 서버 계산 값을 확인해 주세요.";
     static final String ROUND_LIMIT_REPLY = "요청을 한 번에 처리하지 못했습니다. 조금 더 구체적으로 다시 요청해 주세요.";
     static final String EMPTY_REPLY = "답변을 만들지 못했습니다. 다시 요청해 주세요.";
-    /** 담기 요청 차례가 검색 뒤 되묻기로 끝났을 때 한 번 더하는 서버 문장(EXP-125). 모델 출력·판매자 글은 넣지 않는다. */
-    static final String ADD_REQUEST_CONTINUATION = "The buyer explicitly asked in this turn to add an item to the cart. "
-            + "If exactly one product in the tool results matches the request, call add_to_cart now with its seller_id "
-            + "and sku_id instead of asking for confirmation. Ask which one only if several products match equally.";
     private static final int MAX_MESSAGE_CHARS = 1000;
     private static final long MAX_SPENDING_CAP_WON = 100_000_000L;
     private static final Set<String> CART_CHANGING_TOOLS = Set.of("add_to_cart", "update_cart");
@@ -107,20 +103,6 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
         this.maxToolCalls = maxToolCalls;
         this.historyMessages = historyMessages;
     }
-
-    /** 측정용 스위치(EXP-125 설계 N). */
-    @Value("${atlas.assistant.add-repair.continue:false}")
-    boolean continueAfterSearch;
-
-    /** 측정용 스위치(EXP-125 설계 A). */
-    @Value("${atlas.assistant.add-repair.candidates:false}")
-    void setUnknownIdCandidates(boolean enabled) {
-        tools.unknownIdCandidates = enabled;
-    }
-
-    /** 측정용 스위치(EXP-125 설계 A'). */
-    @Value("${atlas.assistant.add-repair.candidate-reply:false}")
-    boolean candidateReply;
 
     @Override
     public AssistantTurnResponse converse(String buyerRef, AssistantTurnRequest request) {
@@ -170,7 +152,6 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
         long turnTokens = 0;
         String reply = null;
         int toolCalls = 0;
-        boolean continued = false;
         try {
             for (int round = 0; round < maxRounds && reply == null; round++) {
                 ChatCompletionResponse response = llm.complete(new ChatCompletionRequest(messages, definitions,
@@ -181,17 +162,6 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                 messages.add(assistant);
                 turn.add(assistant);
                 if (calls.isEmpty()) {
-                    if (continueAfterSearch && !continued && round + 1 < maxRounds && state.addRequest
-                            && state.productsShown > 0
-                            && summaries.stream().noneMatch(call -> "add_to_cart".equals(call.tool()))) {
-                        // 담기 요청 차례가 검색 뒤 되묻기로 끝나면(EXP-125 설계 N) 그 문장을 버리고 서버 문장 한 줄로 한 라운드를
-                        // 더 돌린다. 버린 문장은 구매자에게도, 다음 입력에도 가지 않는다. 담기는 여전히 모델의 도구 호출이다.
-                        continued = true;
-                        messages.removeLast();
-                        turn.removeLast();
-                        messages.add(ChatCompletionRequest.Message.system(ADD_REQUEST_CONTINUATION));
-                        continue;
-                    }
                     reply = response.message().content() == null ? "" : response.message().content();
                     break;
                 }
@@ -223,14 +193,7 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
             boolean refused = summaries.stream().anyMatch(call -> call.outcome() != ToolCallOutcome.EXECUTED);
             boolean cartChanged = summaries.stream().anyMatch(call -> call.outcome() == ToolCallOutcome.EXECUTED
                     && CART_CHANGING_TOOLS.contains(call.tool()));
-            if (candidateReply && state.addRequest && !cartChanged && !state.candidates.isEmpty()) {
-                // 담기 요청 차례가 모르는 ID 거절로 끝나면(EXP-125) 모델의 "구매 가능한 상품이 아닙니다" 대신 서버가 찾은 후보를
-                // 보여 주고 구매자에게 묻는다. 후보가 든 거절 결과는 대화 기록에 남아 다음 차례에 실제 ID로 쓰인다.
-                reply = ServerStateReply.unknownItemCandidates(language, state.candidates);
-                replaced = true;
-                turn.removeLast();
-                turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
-            } else if (!cartChanged && ServerStateReply.claimsCartChange(reply)) {
+            if (!cartChanged && ServerStateReply.claimsCartChange(reply)) {
                 // 도구 없이 "담았습니다"라고 답한 차례(#773). 말한 금액이 실제 가격과 같으면 금액 대조를 통과하므로 따로 막는다.
                 reply = ServerStateReply.unexecutedCartChange(language, tools.readCart(state),
                         caps.find(buyerRef).orElse(null), refused);
