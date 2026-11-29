@@ -1,0 +1,27 @@
+# Prometheus config for evidence stacks (mounted by compose.evidence.yaml over observability/prometheus.yml).
+# Same jobs as observability/prometheus.yml; only the app job is slower and more patient. During a fault the
+# DB-backed gauges (DatabaseSignalMetrics, Hikari) wait on an exhausted pool, so /actuator/prometheus takes
+# seconds; with the default 5 s interval and timeout the scrape fails and the incident graphs gap (#721 run).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: atlas-application
+    metrics_path: /actuator/prometheus
+    scrape_interval: 15s
+    scrape_timeout: 14s
+    static_configs:
+      - targets: ["application:8081"]
+
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+
+  - job_name: pgbouncer
+    static_configs:
+      - targets: ["pgbouncer-exporter:9127"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]

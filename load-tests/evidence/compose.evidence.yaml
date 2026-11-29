@@ -41,6 +41,10 @@ services:
     ports: !reset []
   prometheus:
     <<: *label
+    # 15 s interval / 14 s timeout for the app job (see prometheus.evidence.yml); same container path.
+    volumes: !override
+      - ./load-tests/evidence/prometheus.evidence.yml:/etc/prometheus/prometheus.yml:ro
+      - atlas-prometheus-data:/prometheus
     ports: !override
       - "127.0.0.1:${EV_PROM_PORT:-29090}:9090"
   node-exporter:
@@ -65,7 +69,8 @@ services:
     restart: unless-stopped
 
   # EV_PROFILES=fault: the proxies of load-tests/toxiproxy/*.json (same image and listen ports as
-  # load-tests/compose.toxiproxy.yaml). stack.sh up creates them. Route the app through them per scenario,
+  # load-tests/compose.toxiproxy.yaml). stack.sh up creates them as soon as Toxiproxy answers, before the app
+# health wait (a mail health check routed through a missing proxy would otherwise stay DOWN forever). Route the app through them per scenario,
   # e.g. ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026, or a DB URL overlay passed in EV_COMPOSE_FILES.
   toxiproxy:
     <<: *label
@@ -82,5 +87,5 @@ services:
     image: holomekc/wiremock-gui:${EV_WIREMOCK_VERSION:-3.13.217}
     profiles: ["stub"]
     ports:
-      - "127.0.0.1:${EV_WIREMOCK_PORT:-28090}:8080"
+      - "127.0.0.1:${EV_WIREMOCK_PORT:-28091}:8080"
     restart: unless-stopped
