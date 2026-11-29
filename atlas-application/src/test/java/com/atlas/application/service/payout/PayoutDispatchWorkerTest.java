@@ -52,26 +52,75 @@ class PayoutDispatchWorkerTest {
             ? Optional.of("SELLER_ACCOUNT_DISABLED") : Optional.empty();
     private final PayoutDispatchWorker worker = new PayoutDispatchWorker(repository, outcomes, payouts, provider,
             cipher, new PayoutFxConversionService(), List.of(hold), Clock.fixed(NOW, ZoneOffset.UTC),
-            new SimpleMeterRegistry(), 1, Duration.ofSeconds(60), 8, Duration.ofDays(29), Duration.ofDays(60));
+            new SimpleMeterRegistry(), 1, Duration.ofSeconds(60), 8, Duration.ofDays(29), Duration.ofDays(60),
+            Duration.ofHours(1), Duration.ofDays(60));
     private final UUID payoutId = UUID.randomUUID();
 
     @BeforeEach
     void payoutBelongsToSeller() {
-        when(payouts.find(payoutId)).thenReturn(new PayoutResponse.SellerPayout(payoutId, UUID.randomUUID(), NOW, NOW,
-                1_000, 0, SettlementPayoutState.APPROVED, NOW, null, null, null));
+        payoutIn(SettlementPayoutState.APPROVED);
     }
 
+    /**
+     * PayPal에 한 번도 넘기지 않은 지급은 보류가 sender_batch_id 창(29일)보다 길어도 검토로 가지 않고, 시도 횟수와 무관한
+     * 재확인 간격(보류 나이의 10%, 최대 1시간)으로 미뤄진다(ADR-0118).
+     */
     @Test
-    void disabledSellerPayoutIsHeldWithoutReachingProviderOrChangingPayoutState() {
-        PayoutDispatchRecord record = leasedRecord();
+    void disabledSellerPayoutIsHeldPastTheSenderBatchWindowWithoutReachingProviderOrChangingPayoutState() {
+        PayoutDispatchRecord record = leasedRecord(NOW.minus(Duration.ofDays(40)));
         when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
         when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(1, 0, 0, 0, 0, 0));
         sellerDisabled.set(true);
 
         worker.dispatchDue();
 
-        verify(outcomes).retry(eq(record), any(Duration.class), eq("SELLER_ACCOUNT_DISABLED"));
+        // 40일 된 보류는 간격 상한(1시간, 지급마다 80~120%)으로 다시 본다.
+        verify(outcomes).held(eq(record), argThat(delay -> delay.compareTo(Duration.ofMinutes(48)) >= 0
+                && delay.compareTo(Duration.ofMinutes(72)) <= 0), eq("SELLER_ACCOUNT_DISABLED"));
+        verify(outcomes, never()).retry(any(), any(), any());
+        verify(outcomes, never()).review(any(), any());
         verify(payouts, never()).beginDispatch(any());
+        verify(provider, never()).createBatch(any());
+    }
+
+    /**
+     * 넘기기 전(APPROVED) 지급은 max-hold-age에서, PayPal에 닿았을 수 있는 지급은 보류 중이어도 sender_batch_id 창
+     * (max-unknown-age)에서 검토로 간다.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            "APPROVED, 60, MAX_HOLD_AGE",
+            "UNKNOWN, 29, MAX_ATTEMPTS_OR_AGE"})
+    void heldPayoutIsReviewedAtTheAgeLimitThatMatchesWhetherPayPalMayHaveSeenIt(SettlementPayoutState state,
+            long ageDays, String code) {
+        payoutIn(state);
+        PayoutDispatchRecord record = leasedRecord(NOW.minus(Duration.ofDays(ageDays)));
+        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
+        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(1, 0, 0, 0, 0, 0));
+        when(payouts.beginDispatch(payoutId)).thenReturn(true);
+        when(outcomes.review(record, code)).thenReturn(true);
+        sellerDisabled.set(true);
+
+        worker.dispatchDue();
+
+        verify(outcomes).review(record, code);
+        verify(outcomes, never()).held(any(), any(), any());
+        verify(provider, never()).createBatch(any());
+    }
+
+    @Test
+    void cancelledPayoutIsNotHeldButClosedEvenWhileTheSellerIsSuspended() {
+        payoutIn(SettlementPayoutState.CANCELLED);
+        PayoutDispatchRecord record = leasedRecord();
+        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
+        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(0, 0, 0, 0, 0, 0));
+        when(payouts.beginDispatch(payoutId)).thenReturn(false);
+        sellerDisabled.set(true);
+
+        worker.dispatchDue();
+
+        verify(outcomes).cancel(record);
+        verify(outcomes, never()).held(any(), any(), any());
         verify(provider, never()).createBatch(any());
     }
 
@@ -300,11 +349,21 @@ class PayoutDispatchWorkerTest {
         }
     }
 
+    private void payoutIn(SettlementPayoutState state) {
+        when(payouts.find(payoutId)).thenReturn(new PayoutResponse.SellerPayout(payoutId, UUID.randomUUID(), NOW, NOW,
+                1_000, 0, state, NOW, null, null, null));
+    }
+
     private PayoutDispatchRecord leasedRecord() {
+        return leasedRecord(NOW);
+    }
+
+    private PayoutDispatchRecord leasedRecord(Instant firstEnqueuedAt) {
         return new PayoutDispatchRecord(payoutId, 1, cipher.encrypt("seller@example.test"), "US", "USD",
                 10_000, 730, new BigDecimal("1371.25000000"), "BOK_ECOS", LocalDate.parse("2026-11-21"),
                 10_011, 11, null, null, null, "sender-batch", "sender-item", "request-id", "0".repeat(64),
-                null, null, null, null, PayoutDispatchState.LEASED, NOW, NOW, 1, NOW, null, UUID.randomUUID(), NOW.plusSeconds(60));
+                null, null, null, null, PayoutDispatchState.LEASED, NOW, firstEnqueuedAt, 1, NOW, null,
+                UUID.randomUUID(), NOW.plusSeconds(60));
     }
 
     private static PayPalPayoutBatchResponse batch(String batchStatus, List<PayPalPayoutBatchResponse.Item> items) {
