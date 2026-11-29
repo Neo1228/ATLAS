@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -51,9 +52,10 @@ class PayoutDispatchWorkerTest {
     private final PayoutHoldCheck hold = seller -> sellerDisabled.get()
             ? Optional.of("SELLER_ACCOUNT_DISABLED") : Optional.empty();
     private final PayoutDispatchWorker worker = new PayoutDispatchWorker(repository, outcomes, payouts, provider,
-            cipher, new PayoutFxConversionService(), List.of(hold), Clock.fixed(NOW, ZoneOffset.UTC),
-            new SimpleMeterRegistry(), 1, Duration.ofSeconds(60), 8, Duration.ofDays(29), Duration.ofDays(60),
-            Duration.ofHours(1), Duration.ofDays(60));
+            cipher, new PayoutFxConversionService(), List.of(hold),
+            new PayoutDispatchAgeLimits(Duration.ofDays(29), Duration.ofDays(60), Duration.ofDays(60)),
+            Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), 1, Duration.ofSeconds(60), 8,
+            Duration.ofHours(1));
     private final UUID payoutId = UUID.randomUUID();
 
     @BeforeEach
@@ -84,17 +86,20 @@ class PayoutDispatchWorkerTest {
     }
 
     /**
-     * 넘기기 전(APPROVED) 지급은 max-hold-age에서, PayPal에 닿았을 수 있는 지급은 보류 중이어도 sender_batch_id 창
-     * (max-unknown-age)에서 검토로 간다.
+     * PayPal 생성 요청 직전 시각(provider_handoff_at)이 없는 지급은 max-hold-age에서, 그 시각이 있는 지급은 보류 중이어도
+     * sender_batch_id 창(max-unknown-age)에서 검토로 간다. 지급 상태는 판단에 쓰지 않는다(ADR-0118 결정 3, 7).
      */
     @ParameterizedTest
     @CsvSource({
-            "APPROVED, 60, MAX_HOLD_AGE",
-            "UNKNOWN, 29, MAX_ATTEMPTS_OR_AGE"})
+            "APPROVED, false, 60, MAX_HOLD_AGE",
+            "NEEDS_REVIEW, false, 60, MAX_HOLD_AGE",
+            "UNKNOWN, true, 29, MAX_ATTEMPTS_OR_AGE",
+            "NEEDS_REVIEW, true, 29, MAX_ATTEMPTS_OR_AGE"})
     void heldPayoutIsReviewedAtTheAgeLimitThatMatchesWhetherPayPalMayHaveSeenIt(SettlementPayoutState state,
-            long ageDays, String code) {
+            boolean handedOff, long ageDays, String code) {
         payoutIn(state);
-        PayoutDispatchRecord record = leasedRecord(NOW.minus(Duration.ofDays(ageDays)));
+        PayoutDispatchRecord record = leasedRecord(NOW.minus(Duration.ofDays(ageDays)),
+                handedOff ? NOW.minus(Duration.ofDays(ageDays)) : null);
         when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
         when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(1, 0, 0, 0, 0, 0));
         when(payouts.beginDispatch(payoutId)).thenReturn(true);
@@ -105,6 +110,25 @@ class PayoutDispatchWorkerTest {
 
         verify(outcomes).review(record, code);
         verify(outcomes, never()).held(any(), any(), any());
+        verify(provider, never()).createBatch(any());
+    }
+
+    /**
+     * 나이로 검토에 갔다가 운영자가 다시 넣은 지급은 지급 상태가 NEEDS_REVIEW로 남는다. PayPal에 넘긴 적이 없으면 보류가
+     * 29일을 넘어도 검토로 돌아가지 않고 미뤄진다(이슈 #787).
+     */
+    @Test
+    void requeuedPayoutThatNeverReachedPayPalKeepsTheHoldAgeLimitWhileItsPayoutIsInReview() {
+        payoutIn(SettlementPayoutState.NEEDS_REVIEW);
+        PayoutDispatchRecord record = leasedRecord(NOW.minus(Duration.ofDays(40)));
+        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
+        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(1, 0, 0, 0, 0, 0));
+        sellerDisabled.set(true);
+
+        worker.dispatchDue();
+
+        verify(outcomes).held(eq(record), any(Duration.class), eq("SELLER_ACCOUNT_DISABLED"));
+        verify(outcomes, never()).review(any(), any());
         verify(provider, never()).createBatch(any());
     }
 
@@ -143,6 +167,27 @@ class PayoutDispatchWorkerTest {
                         && request.requestId().equals("request-id")));
         verify(outcomes).accepted(eq(record), eq("provider-batch"), eq("PENDING"), isNull(), isNull(),
                 isNull(), isNull(), any(Duration.class));
+        // PayPal이 sender_batch_id를 보기 전에 handoff 시각이 커밋돼야 requeue가 나이를 새로 쓰지 않는다(ADR-0118 결정 7).
+        var order = inOrder(payouts, repository, provider);
+        order.verify(payouts).beginDispatch(payoutId);
+        order.verify(repository).recordProviderHandoff(payoutId);
+        order.verify(provider).createBatch(any());
+    }
+
+    @Test
+    void handoffIsNotRecordedForHeldOrCancelledPayouts() {
+        PayoutDispatchRecord record = leasedRecord();
+        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
+        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(1, 0, 0, 0, 0, 0));
+        when(payouts.beginDispatch(payoutId)).thenReturn(false);
+
+        sellerDisabled.set(true);
+        worker.dispatchDue();
+        sellerDisabled.set(false);
+        worker.dispatchDue();
+
+        verify(outcomes).cancel(record);
+        verify(repository, never()).recordProviderHandoff(any());
     }
 
     @Test
@@ -359,11 +404,15 @@ class PayoutDispatchWorkerTest {
     }
 
     private PayoutDispatchRecord leasedRecord(Instant firstEnqueuedAt) {
+        return leasedRecord(firstEnqueuedAt, null);
+    }
+
+    private PayoutDispatchRecord leasedRecord(Instant firstEnqueuedAt, Instant providerHandoffAt) {
         return new PayoutDispatchRecord(payoutId, 1, cipher.encrypt("seller@example.test"), "US", "USD",
                 10_000, 730, new BigDecimal("1371.25000000"), "BOK_ECOS", LocalDate.parse("2026-11-21"),
                 10_011, 11, null, null, null, "sender-batch", "sender-item", "request-id", "0".repeat(64),
                 null, null, null, null, PayoutDispatchState.LEASED, NOW, firstEnqueuedAt, 1, NOW, null,
-                UUID.randomUUID(), NOW.plusSeconds(60));
+                UUID.randomUUID(), NOW.plusSeconds(60), providerHandoffAt);
     }
 
     private static PayPalPayoutBatchResponse batch(String batchStatus, List<PayPalPayoutBatchResponse.Item> items) {
