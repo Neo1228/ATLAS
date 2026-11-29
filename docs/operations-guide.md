@@ -56,7 +56,7 @@ Buyer 상품 목록은 `minPriceWon`/`maxPriceWon`으로 SKU 유효 가격 범�
 - 결제 완료 주문 찾기: `GET /api/internal/accounts/{accountId}/sellers/{sellerId}/orders`(운영자 Basic 인증, `limit`·`cursor`). 환불: `POST .../orders/{orderId}/refund`에 `Idempotency-Key` 헤더. 남은 수량 전부를 Seller 환불과 같은 경로로 돌려주고 PayPal 환불 결과를 응답에 담는다. 같은 key 재시도는 같은 환불을 돌려준다. 계정이 활성이면 409, 출고가 시작된 주문은 409("Refunds not allowed after shipment begins")다. 출고 시작 주문은 아직 운영자 경로가 없다.
 - 지급: 승인은 원래 계정 `ACTIVE`를 요구한다. 승인된 지급은 송금 worker가 PayPal을 부르기 전에 다시 확인하고, 막혀 있으면 outbox를 미룬다(보류 계약 `PayoutHoldCheck`, `last_error_code = 'SELLER_ACCOUNT_DISABLED'`, 진행 중 분쟁이면 `OPEN_DISPUTE`(ADR-0115), 지표 `payout.dispatch.outcomes{result=held}`). 보류는 송금 시도로 세지 않으며, 해제되면 다음 확인에서 운영자 조치 없이 나간다(ADR-0118, 아래 "보류된 지급"). 수동 지급 경로는 막지 않는다(운영자 판단 경로).
 
-## Buyer checkout 보유 상한 (ADR-0113)
+## Buyer checkout 보유 상한 (ADR-0113, ADR-0117)
 
 한 Buyer가 결제하지 않은 checkout으로 재고를 오래 잡지 못하게 서버가 cart 잠금 아래에서 확인한다. 기본값은 `CartCheckoutServiceImpl` 생성자의 `@Value`에 있고 Compose는 같은 값을 환경 변수로 넘긴다.
 
@@ -66,11 +66,32 @@ Buyer 상품 목록은 `minPriceWon`/`maxPriceWon`으로 SKU 유효 가격 범�
 | `atlas.checkout-buyer-limit.reserved-units` | `50` | `ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS` | 400 `INVALID_REQUEST`(미결 checkout 예약 수량 + 이번 cart 수량) |
 | `atlas.checkout-buyer-limit.expired-hold-cooldown` | `PT30M` | `ATLAS_CHECKOUT_BUYER_LIMIT_EXPIRED_HOLD_COOLDOWN` | 409 `CONFLICT`(이 구간 안에 만료시킨 hold와 같은 SKU) |
 | `atlas.checkout-buyer-limit.cancelled-hold-budget` | `PT5M` | `ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET` | 409 `CONFLICT`(위 구간 안에 취소한 hold들이 같은 SKU를 잡은 시간 합이 이 값 이상, ADR-0115 3절) |
+| `atlas.checkout-buyer-limit.sku-hold-budget` | `PT15M` | `ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET` | 409 `CONFLICT`(SKU 미결제 보유 예산, ADR-0117. 아래 설명) |
+| `atlas.checkout-buyer-limit.sku-hold-budget-window` | `PT2H` | `ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET_WINDOW` | 예산을 세는 구간. 쿨다운 구간 이하이면 예산 검사가 꺼진다 |
 
 - 같은 Idempotency-Key 재시도는 모든 상한보다 먼저 기존 checkout을 돌려준다.
 - 쿨다운 두 계기(만료, 취소 보유 시간 합)는 같은 구간(`expired-hold-cooldown`)을 쓴다. 빠르게 취소하고 다시 사는 흐름은 합이 5분 미만이면 막히지 않는다. PayPal 화면에서 5분 넘게 머문 뒤 취소한 Buyer는 같은 SKU를 30분 동안 다시 잡지 못한다.
-- 되돌리기: 상한을 크게 올리면 코드를 되돌리지 않고 검사를 사실상 끈다. 쿨다운은 `expired-hold-cooldown=PT0S`면 만료·취소 둘 다 꺼지고, 취소만 풀려면 `cancelled-hold-budget`을 크게(예: `PT24H`) 둔다. 부하 하네스는 아래 "부하·성능 검증"의 Buyer 미결 checkout 상한 항목대로 값을 올린다.
-- 다시 볼 신호: 409(미결 checkout)가 하루 checkout 시도의 1%를 넘거나 "이전 checkout 때문에 주문할 수 없다"는 민원, 쿨다운 409 민원(만료·취소), 400(수량 상한)이 대량 구매 Buyer에게서 나올 때. 거절 사유는 응답 메시지(`Buyer cancelled unpaid holds of SKU ...`, 만료 쿨다운 메시지)로 구분한다.
+- SKU 미결제 보유 예산(ADR-0117): Buyer별 쿨다운은 식별자마다 따로 걸려, 계정 4개가 window(10분)씩 돌아가며 잡으면 쿨다운(30분)이 끝난 첫 계정이 다시 잡는다(EXP-127). 그래서 SKU마다 지난 2시간 동안 결제하지 않고 끝난(만료·취소) hold의 `수량 × 보유 초`를 모든 Buyer에 걸쳐 더하고, 그 합이 `재고 × 15분` 이상이면 그 2시간 안에 그 SKU의 hold를 결제하지 않고 놓은 Buyer(만료 1번, 또는 취소 보유 합 5분 이상)의 새 hold를 409로 막는다. 재고는 지금 판매 가능 수량 + checkout이 잡은 수량이다. 처음 사는 Buyer와 짧게 취소한 Buyer는 막히지 않는다. 재고가 많은 SKU는 같은 보유량이 재고 대비 작아 예산에 닿지 않는다.
+- 되돌리기: 상한을 크게 올리면 코드를 되돌리지 않고 검사를 사실상 끈다. 쿨다운은 `expired-hold-cooldown=PT0S`면 만료·취소·SKU 예산 셋 다 꺼지고, 취소만 풀려면 `cancelled-hold-budget`을 크게(예: `PT24H`) 둔다. SKU 예산만 끄려면 `sku-hold-budget-window=PT0S`(쿨다운 구간 이하)로 둔다. V20 인덱스는 남아도 된다. 부하 하네스는 아래 "부하·성능 검증"의 Buyer 미결 checkout 상한 항목대로 값을 올린다(쿨다운 `PT0S`가 예산도 끈다).
+- 다시 볼 신호: 409(미결 checkout)가 하루 checkout 시도의 1%를 넘거나 "이전 checkout 때문에 주문할 수 없다"는 민원, 쿨다운 409 민원(만료·취소), SKU 예산 409 민원, 400(수량 상한)이 대량 구매 Buyer에게서 나올 때. 409 수는 `http_server_requests{uri="/api/buyers/{buyerRef}/cart/checkout",status="409"}`로 본다. 응답 본문은 모든 409에 같은 `code`(`CONFLICT`)와 같은 한국어 `detail`을 주고 내부 사유 문장(`OrderException` 메시지)은 응답에도 로그에도 남기지 않는다(`GlobalExceptionHandler`). 그래서 어떤 상한에 걸렸는지는 응답으로 구분할 수 없고, 아래 질의와 Buyer의 최근 checkout 상태로 판단한다.
+- 독점 의심 SKU 찾기: 아래 질의는 지난 2시간 동안 결제하지 않고 끝난 hold를 SKU별로 더해 재고 대비 몇 분어치인지 보여 준다(`unpaid_stock_minutes`가 15 이상이면 예산이 걸린 상태, `buyers`는 그 hold를 만든 Buyer 수). 2시간 10분마다 새 계정을 13개 이상 쓰는 hoarder는 이 검사로도 계속 잡을 수 있으므로(계정마다 window 한 번), 그런 SKU는 캠페인 대기열(ADR-0088, 상품 `ONLINE_STORE` 채널 끄기 + SKU admission policy + Campaign)로 옮긴다. 대기열은 구매자당 live ticket 1개, ticket당 1개라 hoarder가 계정 수보다 많이 잡지 못한다(EXP-127 (a)).
+
+```sql
+SELECT item.seller_id, item.sku_id, count(DISTINCT checkout.buyer_ref) AS buyers,
+       round(sum(item.quantity * extract(epoch FROM CASE WHEN checkout.state = 'CANCELLED'
+             THEN coalesce(checkout.cancellation_requested_at, checkout.updated_at)
+             ELSE purchase.checkout_expires_at END - checkout.created_at))
+             / 60 / greatest(1, max(pool.stock)), 1) AS unpaid_stock_minutes
+FROM buyer_checkout checkout
+JOIN purchase_order purchase ON purchase.checkout_id = checkout.checkout_id
+JOIN order_item item ON item.order_id = purchase.order_id
+LEFT JOIN (SELECT seller_id, sku_id, sum(available + reserved) AS stock FROM inventory_pool GROUP BY 1, 2) pool
+       ON pool.seller_id = item.seller_id AND pool.sku_id = item.sku_id
+WHERE checkout.state IN ('EXPIRED', 'CANCELLED') AND checkout.created_at > now() - interval '130 minutes'
+GROUP BY item.seller_id, item.sku_id
+ORDER BY unpaid_stock_minutes DESC
+LIMIT 20;
+```
 
 ## 통합 감사·도메인 이벤트 로그 (V9 `domain_audit_event`, ADR-0102)
 
