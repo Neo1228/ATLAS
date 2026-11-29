@@ -236,6 +236,14 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                 }
             }
         }
+        if (!state.changedLines.isEmpty()) {
+            // 변경 도구가 성공한 차례에는 어떤 문장이 가든 그 뒤에 DB에서 읽은 바뀐 줄 한 줄을 붙인다(#779). 모델 문장의 상품명·수량을
+            // 판정하지 않는다: 한국어 낱말 대조는 색·동의어·조사·단위(켤레·개)에서 틀리고, 판매자 설명 낱말이 대체를 일으킨다.
+            // 저장하는 문장에도 붙여 다음 차례 문맥이 구매자가 본 것과 같게 한다.
+            reply = reply + "\n" + ServerStateReply.changedLinesNote(language, state.changedLines.values(), state.cart);
+            ChatCompletionRequest.Message last = turn.removeLast();
+            turn.add(ChatCompletionRequest.Message.assistant(reply, last.toolCalls()));
+        }
         long total = save(conversationId, buyerRef, created, turn, turnTokens);
         return new AssistantTurnResponse(conversationId, reply, replaced, summaries, state.cart,
                 caps.find(buyerRef).orElse(null), state.checkoutId, state.approvalUrl, total, conversationTokenBudget);
