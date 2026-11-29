@@ -87,6 +87,8 @@ final class ShoppingToolExecutor {
         final String productQuery;
         /** 이번 차례 검색·상품 조회가 돌려준 상품 수. */
         int productsShown;
+        /** 마지막으로 모르는 ID 거절에 붙인 후보(EXP-125). */
+        List<ServerStateReply.Candidate> candidates = List.of();
         CheckoutPreviewResponse cart;
         UUID checkoutId;
         String approvalUrl;
@@ -195,14 +197,19 @@ final class ShoppingToolExecutor {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("refused", reason);
         if (state.productQuery.isEmpty()) return data;
-        List<Map<String, Object>> found;
+        List<CatalogResponse.ProductListing> listings;
         try {
-            found = products.searchProducts(clean(state.productQuery, MAX_QUERY_LENGTH), null, null,
-                    UNKNOWN_ID_CANDIDATES).items().stream()
-                    .map(listing -> product(listing, SEARCH_DESCRIPTION_CHARS)).toList();
+            listings = products.searchProducts(clean(state.productQuery, MAX_QUERY_LENGTH), null, null,
+                    UNKNOWN_ID_CANDIDATES).items();
         } catch (CatalogException exception) {
             return data;
         }
+        List<Map<String, Object>> found = listings.stream()
+                .map(listing -> product(listing, SEARCH_DESCRIPTION_CHARS)).toList();
+        state.candidates = listings.stream().filter(listing -> !listing.variants().isEmpty())
+                .map(listing -> new ServerStateReply.Candidate(clean(listing.product().name(), 120),
+                        listing.variants().getFirst().effectivePriceWon()))
+                .toList();
         state.productsShown += found.size();
         if (!found.isEmpty()) {
             data.put("candidates", found);

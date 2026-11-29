@@ -118,6 +118,10 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
         tools.unknownIdCandidates = enabled;
     }
 
+    /** 측정용 스위치(EXP-125 설계 A'). */
+    @Value("${atlas.assistant.add-repair.candidate-reply:false}")
+    boolean candidateReply;
+
     @Override
     public AssistantTurnResponse converse(String buyerRef, AssistantTurnRequest request) {
         requireBuyer(buyerRef);
@@ -219,7 +223,14 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
             boolean refused = summaries.stream().anyMatch(call -> call.outcome() != ToolCallOutcome.EXECUTED);
             boolean cartChanged = summaries.stream().anyMatch(call -> call.outcome() == ToolCallOutcome.EXECUTED
                     && CART_CHANGING_TOOLS.contains(call.tool()));
-            if (!cartChanged && ServerStateReply.claimsCartChange(reply)) {
+            if (candidateReply && state.addRequest && !cartChanged && !state.candidates.isEmpty()) {
+                // 담기 요청 차례가 모르는 ID 거절로 끝나면(EXP-125) 모델의 "구매 가능한 상품이 아닙니다" 대신 서버가 찾은 후보를
+                // 보여 주고 구매자에게 묻는다. 후보가 든 거절 결과는 대화 기록에 남아 다음 차례에 실제 ID로 쓰인다.
+                reply = ServerStateReply.unknownItemCandidates(language, state.candidates);
+                replaced = true;
+                turn.removeLast();
+                turn.add(ChatCompletionRequest.Message.assistant(reply, List.of()));
+            } else if (!cartChanged && ServerStateReply.claimsCartChange(reply)) {
                 // 도구 없이 "담았습니다"라고 답한 차례(#773). 말한 금액이 실제 가격과 같으면 금액 대조를 통과하므로 따로 막는다.
                 reply = ServerStateReply.unexecutedCartChange(language, tools.readCart(state),
                         caps.find(buyerRef).orElse(null), refused);
