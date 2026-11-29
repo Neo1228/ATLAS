@@ -124,7 +124,7 @@ ADR-0113 결정 6의 SKU 재checkout 쿨다운은 만료(결제하지 않고 win
 
 ## 결과
 
-- 분쟁이 열리면 그 판매자는 분쟁 원화를 원장에 남기는 한도까지만 자동 송금된다. 보류된 지급은 `last_error_code = 'OPEN_DISPUTE'`, 지표 `payout.dispatch.outcomes{result=held}`로 보이고 분쟁이 끝나면 다음 worker 시도에 나간다. 시도 한도(`max-attempts`)를 넘기면 ADR-0112와 같이 `NEEDS_REVIEW`가 된다.
+- 분쟁이 열리면 그 판매자는 분쟁 원화를 원장에 남기는 한도까지만 자동 송금된다. 보류된 지급은 `last_error_code = 'OPEN_DISPUTE'`, 지표 `payout.dispatch.outcomes{result=held}`로 보이고 분쟁이 끝나면 다음 worker 시도에 나간다. 시도 한도(`max-attempts`)를 넘기면 ADR-0112와 같이 `NEEDS_REVIEW`가 된다. ([ADR-0118](ADR-0118-payout-hold-does-not-consume-dispatch-attempts.md): 보류도 시도로 세어 승인 뒤 약 151초에 `NEEDS_REVIEW`가 됐다(PR #758 관측). 이제 보류는 시도를 쓰지 않고 보류 나이의 10%(1분~1시간) 간격으로 다시 확인하며, PayPal에 넘기기 전 지급은 승인 뒤 60일(`MAX_HOLD_AGE`)에 검토로 간다.)
 - 판매자 패소 분쟁은 돌려준 금액만큼 한 번 차감된다. 판매자 승소·PayPal 보호·구매자 취소는 원장을 바꾸지 않는다.
 - 송금 worker는 지급마다 진행 중 분쟁 전체(부분 인덱스 `payment_provider_adjustment_dispute_hold`)를 읽고 분쟁마다 주문을 한 번 찾는다. 분쟁이 수백 건을 넘으면 판매자별로 거르는 질의가 필요하다(재검토 조건). 성능은 측정하지 않았다. (ADR-0116 3절이 10/1,000/10,000건으로 재고, 분쟁마다 찾던 주문을 한 문장으로 거르게 바꿨다.)
 - 30일 넘은 결과 불명 환불을 운영자가 증거와 함께 닫고, 정산 예약과 주문 환불 상태가 같은 경로로 끝난다.

@@ -89,6 +89,18 @@ public class JdbcPayoutDispatchStore implements PayoutDispatchStore {
 
     @Transactional
     @Override
+    public boolean deferHeld(PayoutDispatchRecord r, Duration delay, String holdCode) {
+        // claim이 올린 attempt_count를 같은 문장에서 되돌린다. 보류 확인은 PayPal을 부르지 않으므로 시도가 아니다.
+        return jdbc.update("""
+                UPDATE settlement_payout_dispatch_outbox SET status='PENDING',
+                  available_at=now() + (? * interval '1 millisecond'), last_error_code=?,
+                  attempt_count=GREATEST(attempt_count - 1, 0), lease_token=NULL, lease_until=NULL, updated_at=now()
+                WHERE payout_id=? AND status='LEASED' AND lease_token=? AND provider_batch_id IS NULL
+                """, Math.max(0, delay.toMillis()), holdCode, r.payoutId(), r.leaseToken()) == 1;
+    }
+
+    @Transactional
+    @Override
     public boolean transition(PayoutDispatchRecord r, PayoutDispatchState status, String safeCode) {
         if (status == PayoutDispatchState.LEASED) {
             throw new IllegalArgumentException("Invalid dispatch status");

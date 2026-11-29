@@ -264,6 +264,10 @@ atlas:
           max-attempts: ${ATLAS_PAYPAL_PAYOUT_WORKER_MAX_ATTEMPTS:8}
           max-unknown-age: ${ATLAS_PAYPAL_PAYOUT_WORKER_MAX_UNKNOWN_AGE:P29D}
           max-waiting-age: ${ATLAS_PAYPAL_PAYOUT_WORKER_MAX_WAITING_AGE:P60D}
+          # 보류(분쟁·계정 정지) 중인 지급은 시도 횟수를 쓰지 않고, 승인 뒤 나이의 10%(최소 1분, 최대 이 값) 뒤에 다시 본다. ADR-0118.
+          hold-recheck-max-interval: ${ATLAS_PAYPAL_PAYOUT_WORKER_HOLD_RECHECK_MAX_INTERVAL:PT1H}
+          # PayPal에 한 번도 넘기지 않은(지급 APPROVED) 행이 승인 뒤 이만큼 지나면 NEEDS_REVIEW(MAX_HOLD_AGE). ADR-0118.
+          max-hold-age: ${ATLAS_PAYPAL_PAYOUT_WORKER_MAX_HOLD_AGE:P60D}
   settlement:
     payout:
       operator:
