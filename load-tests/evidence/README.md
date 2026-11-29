@@ -25,7 +25,20 @@ load-tests/evidence/stack.sh down before
 ```
 
 - `up <tag> <commit>`: `<commit>`을 임시 worktree에서 `bootJar`로 빌드해 `atlas-application:ev-<sha12>` 이미지를 만들고(있으면 재사용), compose 프로젝트 `atlas-ev-<tag>`로 `observability` profile을 띄운 뒤 actuator와 Grafana 준비까지 기다린다. 대시보드·provisioning·compose 파일은 이 checkout의 것이고 앱 이미지만 `<commit>`의 것이다. 오래된 commit의 앱이 지금 `compose.yaml`에 없는 환경 변수를 요구하면 `ENV_FILE`이나 `EV_COMPOSE_FILES`로 넣는다.
-- 기본 포트(모두 127.0.0.1): API 28180, actuator 28181, Grafana 23000, Prometheus 29090, PostgreSQL 25432, Jaeger 26686, Toxiproxy API 28474, WireMock 28090. 두 스택을 동시에 띄울 때는 `EV_APP_PORT`, `EV_MGMT_PORT`, `EV_GRAFANA_PORT`, `EV_PROM_PORT`, `EV_PG_PORT`, `EV_JAEGER_PORT`, `EV_TOXI_PORT`, `EV_WIREMOCK_PORT`를 바꾼다. 모든 하위 명령에 같은 환경을 준다.
+- 기본 포트(모두 127.0.0.1): API 28180, actuator 28181, Grafana 23000, Prometheus 29090, PostgreSQL 25432, Jaeger 26686, Toxiproxy API 28474, WireMock 28091. 두 스택을 동시에 띄울 때는 아래 표처럼 스택마다 1000 단위 기준값(base, 예: 31000)을 정해 끝 세 자리(suffix)를 더한 값을 모든 변수에 준다. suffix가 서로 겹치지 않아야 하므로 WireMock은 Prometheus(090)와 겹치지 않게 091이다. 모든 하위 명령에 같은 환경을 준다.
+
+  | 변수 | 기본값 | suffix | base 31000일 때 |
+  |---|---|---|---|
+  | `EV_GRAFANA_PORT` | 23000 | 000 | 31000 |
+  | `EV_PROM_PORT` | 29090 | 090 | 31090 |
+  | `EV_WIREMOCK_PORT` | 28091 | 091 | 31091 |
+  | `EV_APP_PORT` | 28180 | 180 | 31180 |
+  | `EV_MGMT_PORT` | 28181 | 181 | 31181 |
+  | `EV_PG_PORT` | 25432 | 432 | 31432 |
+  | `EV_TOXI_PORT` | 28474 | 474 | 31474 |
+  | `EV_JAEGER_PORT` | 26686 | 686 | 31686 |
+
+- Prometheus는 `prometheus.evidence.yml`을 쓴다. 앱 job만 수집 주기 15초, timeout 14초다. 장애 중에는 DB 기반 gauge가 고갈된 pool을 기다려 `/actuator/prometheus`가 수 초 걸리므로 기본 5초로는 수집이 실패해 그래프가 끊긴다(#721 측정). 나머지 job은 `observability/prometheus.yml`과 같다.
 - 캐시(`ATLAS_EVIDENCE_CACHE`, 기본 `~/.cache/atlas-evidence`, 저장소 밖): `agents/`(OTel agent), `out/<tag>/`(앱 컨테이너의 `/ev-out`, JFR 기록 등), pev2 자산.
 - overlay가 켜는 것: `server.tomcat.mbeanregistry.enabled`(Tomcat 스레드 지표), `atlas.observability.database-signals.enabled`(락 대기·큐 테이블 지표, 5초 주기). 운영 설정 파일은 바꾸지 않는다.
 - Colima는 홈 디렉터리만 VM에 공유한다. `/tmp` 아래 worktree에서 `up`하면 bind mount가 실패하므로 홈 아래 checkout에서 실행한다(스크립트가 먼저 거부한다).
@@ -36,7 +49,7 @@ load-tests/evidence/stack.sh down before
 | profile | 추가되는 것 | 비고 |
 | --- | --- | --- |
 | `trace` | Jaeger 2.23.0 UI, 앱에 OpenTelemetry Java agent | 아래 "trace profile" 참고 |
-| `fault` | Toxiproxy 2.12.0과 `load-tests/toxiproxy/*.json`의 proxy | `up`이 `configure-proxies.sh`로 proxy를 만든다. 앱을 proxy로 돌리는 배선(예: `ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026`)은 시나리오가 정한다 |
+| `fault` | Toxiproxy 2.12.0과 `load-tests/toxiproxy/*.json`의 proxy | `up`이 Toxiproxy가 응답하자마자, 앱 health를 기다리기 전에 `configure-proxies.sh`로 proxy를 만든다(SMTP를 proxy로 돌리면 proxy가 없는 동안 mail health가 DOWN이다). 앱을 proxy로 돌리는 배선(예: `ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026`)은 시나리오가 정한다 |
 | `stub` | WireMock GUI(`holomekc/wiremock-gui:3.13.217`) | 요청 기록 화면 `/__admin/webapp`. `PAYPAL_BASE_URL=http://wiremock:8080`으로 앱을 돌리고 stub·fault는 admin API로 건다 |
 
 trace profile:
@@ -102,7 +115,7 @@ load-tests/evidence/explain-visual.sh plan.json out/plan-before.png q.sql "수�
 
 직접 그린 SVG·HTML 대신 실제 도구를 캡처한다. 이메일, 토큰, 계정 id, 홈 경로는 게시 전에 가린다.
 
-- `capture-url.sh <url> <out.png> [width] [height]`: 루프백 URL(`http://127.0.0.1:<port>/...`, `localhost`, `file://`)만 받아 새 브라우저 프로필로 찍는다(기본 1600×1000). 예: Jaeger trace `http://127.0.0.1:26686/trace/<traceId>`, WireMock `http://127.0.0.1:28090/__admin/webapp`. 로그인이 필요한 외부 화면(PayPal Sandbox)은 사용자의 Chrome으로 찍는다.
+- `capture-url.sh <url> <out.png> [width] [height]`: 루프백 URL(`http://127.0.0.1:<port>/...`, `localhost`, `file://`)만 받아 새 브라우저 프로필로 찍는다(기본 1600×1000). 예: Jaeger trace `http://127.0.0.1:26686/trace/<traceId>`, WireMock `http://127.0.0.1:28091/__admin/webapp`. 로그인이 필요한 외부 화면(PayPal Sandbox)은 사용자의 Chrome으로 찍는다.
 
 호스트 도구(2026-11-29 `brew`로 설치해 확인한 버전):
 
