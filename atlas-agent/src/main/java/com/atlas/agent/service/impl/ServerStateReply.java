@@ -1,12 +1,15 @@
 package com.atlas.agent.service.impl;
 
 import com.atlas.order.dto.response.CheckoutPreviewResponse;
+import java.util.Collection;
 import java.util.regex.Pattern;
 
 /**
  * 응답이 장바구니를 바꿨다고 말하는데 그 차례에 성공한 변경 도구가 없을 때(#773) 모델 문장 대신 보내는, 서버가 읽은
  * 장바구니만 담은 문장. #748 리허설에서 qwen2.5:3b가 도구 없이 "I have added ... The total is 59,000원"이라고 답했고,
  * 금액이 실제 가격과 같아 금액 대조로는 잡지 못했다. 모델 출력이나 판매자 설명을 새 생성에 넣지 않는다(EXP-122).
+ *
+ * 변경 도구가 성공한 차례에는 모델 문장 뒤에 바뀐 줄을 서버 값으로 적은 한 줄을 붙인다(#779).
  *
  * <p>상품명은 판매자 글이지만 화면의 장바구니에도 그대로 나오는 값이고, 실행되지 않는 데이터로만 쓴다.
  */
@@ -47,6 +50,20 @@ final class ServerStateReply {
         if (refused) reply.append(english ? " Some requests were not carried out under the shopping policy."
                 : " 일부 요청은 정책에 따라 실행하지 않았습니다.");
         return reply.toString();
+    }
+
+    /**
+     * 변경 도구가 성공한 차례에 모델 문장 뒤에 붙이는 한 줄(#779). 모델이 다른 상품이나 수량을 말해도(EXP-125 FD1: 흰색을 담고
+     * "검은색 러닝화를 하나 추가했습니다") 구매자가 바로 옆에서 실제 변경을 본다. 값은 모두 {@code changeCart}가 DB에서 읽은
+     * 줄(처음 수량 → 마지막 수량)과 마지막으로 읽은 장바구니 합계다. 모델 인자나 모델 문장은 쓰지 않는다.
+     */
+    static String changedLinesNote(ReplyLanguageGuard.Language language,
+            Collection<ShoppingToolExecutor.ChangedLine> changes, CheckoutPreviewResponse cart) {
+        boolean english = language == ReplyLanguageGuard.Language.ENGLISH;
+        String lines = String.join(", ", changes.stream().map(change -> name(change.productName()) + " "
+                + change.before() + "→" + change.after() + (english ? "" : "개")).toList());
+        return (english ? "Cart change: " : "장바구니 변경: ") + lines
+                + (english ? " (total " : " (합계 ") + won(cart.totalWon(), english) + ")";
     }
 
     private static String name(String productName) {
