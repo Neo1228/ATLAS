@@ -5,6 +5,7 @@ import com.atlas.payment.model.PaymentRefundState;
 import com.atlas.payment.persistence.projection.RefundedTotals;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -64,14 +65,6 @@ public class PaymentRefundRepository {
                 WHERE attempt_id = ? AND idempotency_key = ?
                 FOR UPDATE
                 """, attemptId, idempotencyKey);
-    }
-
-    public Optional<PaymentRefundOperation> findByProviderRefundIdForUpdate(String providerRefundId) {
-        return queryOne("""
-                SELECT * FROM payment_refund_operation
-                WHERE provider_refund_id = ?
-                FOR UPDATE
-                """, providerRefundId);
     }
 
     public Optional<PaymentRefundOperation> findByOperationIdForUpdate(UUID refundOperationId) {
@@ -137,17 +130,22 @@ public class PaymentRefundRepository {
     }
 
     /**
-     * PayPal 에 보냈을 수 있지만 refund id 를 아직 저장하지 못한 우리 환불이 있는가. operation 은 PayPal 호출 전에
-     * commit 되므로, 그 호출이 만든 refund 의 웹훅이 도착할 때는 이 행이 반드시 보인다.
+     * 환불 웹훅 하나가 가리킬 수 있는 우리 환불 작업을 한 문장으로 잠근다(ADR-0116 2절): 그 refund id 를 가진 작업과,
+     * 같은 capture 에서 아직 refund id 를 저장하지 못한 작업(FAILED 제외). 우리 환불은 작업을 commit 한 뒤 PayPal 을
+     * 부르므로, 사건이 우리 환불이면 그 작업은 둘 중 하나로 반드시 보인다.
+     *
+     * <p>운영자 종료나 PayPal 응답 기록이 그 행을 쥐고 있으면 기다렸다가, 커밋된 새 행으로 조건을 다시 본다(READ COMMITTED 의
+     * {@code FOR UPDATE} 재확인). 그래서 id 를 저장하는 쪽과 이 조회가 같은 행에서 줄을 서고, 두 번째로 다시 찾는 조회가
+     * 필요 없다. 여러 행은 작업 id 순으로 잠근다.
      */
-    public boolean hasProviderRefundInFlight(UUID attemptId) {
-        Boolean exists = jdbc.queryForObject("""
-                SELECT EXISTS (
-                    SELECT 1 FROM payment_refund_operation
-                    WHERE attempt_id = ? AND refund_state <> 'FAILED' AND provider_refund_id IS NULL
-                )
-                """, Boolean.class, attemptId);
-        return Boolean.TRUE.equals(exists);
+    public List<PaymentRefundOperation> lockRefundsMatchingEvent(String providerRefundId, String captureId) {
+        return jdbc.query("""
+                SELECT * FROM payment_refund_operation
+                WHERE provider_refund_id = ?
+                   OR (capture_id = ? AND provider_refund_id IS NULL AND refund_state <> 'FAILED')
+                ORDER BY refund_operation_id
+                FOR UPDATE
+                """, ROW_MAPPER, providerRefundId, captureId);
     }
 
     /**

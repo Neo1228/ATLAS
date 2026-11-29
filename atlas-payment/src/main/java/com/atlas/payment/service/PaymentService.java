@@ -88,6 +88,10 @@ public interface PaymentService {
     void markRefundApplied(UUID refundOperationId);
     PaymentRefundResponse refundOrder(UUID orderId, String idempotencyKey, long amountWon);
     PaymentRefundResponse refundCheckout(UUID checkoutId, String idempotencyKey, long amountWon);
+    /**
+     * 환불 작업 행을 {@code FOR UPDATE}로 잠가 읽는다. 호출자 트랜잭션 안에서 부르면 그 잠금이 커밋까지 남는다. 주문 계층은
+     * 주문 환불 요청 행을 잠그거나 고치기 전에 이것을 먼저 부른다(환불 작업 → 주문 환불 요청 → 주문, ADR-0116 2절).
+     */
     PaymentRefundResponse findRefundOperation(UUID refundOperationId);
     /**
      * provider 재전송 기한(ADR-0108)이 지나 결과 불명으로 멈춘 환불을 운영자가 provider에서 확인한 결과로 닫는다.

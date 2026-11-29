@@ -1,9 +1,9 @@
-# ADR-0116: 차지백 판매자 승소는 운영자가 확인한 재입금으로 되돌리고, 운영자 환불 종료와 웹훅의 경합을 시험으로 고정하며, 송금 worker 분쟁 보류 판정은 한 문장으로 거른다
+# ADR-0116: 차지백 판매자 승소는 운영자가 확인한 재입금으로 되돌리고, 운영자 환불 종료와 웹훅은 환불 작업 행부터 같은 순서로 잠그며, 송금 worker 분쟁 보류 판정은 한 문장으로 거른다
 
 - 상태: Accepted(사용자 지시 "막힌 돈 경계 셋을 닫고 스스로 고른다"에 따른 에이전트 결정. 사용자 승인 여부는 확인하지 못함)
 - 날짜: 2026-11-29
 - 관련 결정: [ADR-0111](ADR-0111-provider-originated-refunds-and-disputes.md)(provider 발 환불·역전), [ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md)(분쟁 보류·운영자 환불 종료), [ADR-0112](ADR-0112-seller-suspension-stops-sales-and-holds-payouts.md)(단일 보류 계약 `PayoutHoldCheck`), [ADR-0100](ADR-0100-settlement-ledger-guards.md)(V7 균형·추가 전용), [ADR-0104](ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)(V10 잔액 마감), [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md)(지급 운영자 계정·MFA)
-- 근거: 이슈 [#766](https://github.com/Neo1228/ATLAS/issues/766), 회귀 시험 `ProviderOriginatedMoneyEventIntegrationTest.sellerWonChargebackGoesToOperatorReviewAndOneCreditBackRestoresTheReversedShare`, `ExpiredRefundOperatorIntegrationTest.operatorResolutionAndRefundWebhookRacingOnOneRefundPostOnceAndEndInOneState`, D-198
+- 근거: 이슈 [#766](https://github.com/Neo1228/ATLAS/issues/766), 회귀 시험 `ProviderOriginatedMoneyEventIntegrationTest.sellerWonChargebackGoesToOperatorReviewAndOneCreditBackRestoresTheReversedShare`, `ExpiredRefundOperatorIntegrationTest.operatorResolutionAndRefundWebhookQueueOnTheRefundOperationRow`, `ExpiredRefundOperatorIntegrationTest.refundApplicationHoldsTheRefundOperationRowBeforeTheRefundRequestRow`, CI [run 46252568574](https://github.com/Neo1228/ATLAS/actions/runs/46252568574)의 교착, D-198
 
 ## 1. 차지백 판매자 승소 뒤 재입금
 
@@ -68,22 +68,79 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 
 ## 2. 운영자 `resolve-expired`와 환불 웹훅의 경합
 
-### 2.1 시험
+### 2.1 CI에서 난 503
 
-`operatorResolutionAndRefundWebhookRacingOnOneRefundPostOnceAndEndInOneState`. 회차마다 새 주문을 결제하고, PayPal 응답이 끊겨 결과를 모르는 환불을 30일 넘긴 뒤(ADR-0108), 두 스레드가 latch 하나에서 동시에 출발한다. 하나는 운영자 `resolve-expired`(COMPLETED, 그 refund id)를 실제 HTTP 경계(MFA 운영자 세션)로 부르고, 하나는 같은 refund id의 `PAYMENT.CAPTURE.REFUNDED` 웹훅을 `PayPalWebhookService.handle`로 넣는다. 짝수 회차는 refund id를 모르는 환불, 홀수 회차는 id는 받았지만 결과를 모르는 환불이다. 웹훅이 재시도로 돌아간 회차를 위해 재시도 대기열처럼 같은 사건을 한 번 더 보낸다. 50회차 모두 다음을 단정한다: 운영자 응답 200 또는 409, 웹훅 예외 없음, 그 환불의 환불 분개 1건, 판매자 몫이 환불 원화만큼 한 번 줄어듦, 같은 refund id의 provider 발 adjustment 0건, 환불 작업 `COMPLETED`와 주문 환불 `COMPLETED`.
+이 PR의 첫 CI([run 46252568574](https://github.com/Neo1228/ATLAS/actions/runs/46252568574), `Application tests (2/4)`)에서 50회차 latch 시험 `operatorResolutionAndRefundWebhookRacingOnOneRefundPostOnceAndEndInOneState`가 8회차에 운영자 응답 503으로 실패했다. 로컬에서는 50회차가 통과했었다. 503은 `GlobalExceptionHandler.capacityUnavailable`이 `PessimisticLockingFailureException`에 주는 응답이고, 같은 시험 결과 XML에 남은 원인은 PostgreSQL 교착(40P01)이다.
 
-### 2.2 결과와 결정
+- 운영자 쪽(롤백됨): `OrderRefundRepository.updatePaymentStatus`의 `UPDATE order_refund_request SET payment_refund_status = ...`가 FK 검사로 `payment_refund_operation` 행을 `FOR KEY SHARE`로 잠그려다 기다렸다.
+- 웹훅 쪽: 주문 계층 반영의 첫 문장 `SELECT refund_id FROM order_refund_request ... FOR UPDATE`에서 기다렸다.
 
-- 수정 전 코드(main a9fb4183)에서 통과했다(50/50회차). 고칠 결함은 재현되지 않았다. 시험은 회귀 시험으로 남긴다.
-- 막는 장치는 이미 있던 것이다. 두 경로가 결제 시도 → 환불 작업 순서로 잠그고(ADR-0115 2.2절 결정 4의 잠금), 짝이 없는 웹훅은 결제 시도 잠금 아래에서 refund id를 다시 찾는다(ADR-0111 결정 2). 원장 반영은 주문 환불 상태의 조건부 갱신과 `source_refund_id` 유일로 한 번이다.
-- 변이 시험은 아래 표다. 살아남은 변이는 이 시험이 그 장치를 지키지 못한다는 뜻이라 그대로 적는다.
+### 2.2 결정적 재현과 수정 전 잠금 순서
+
+시험이 따로 연 연결 셋으로 행을 쥐어 두 경로를 한 단계씩 세웠다(일회성 시험, 커밋하지 않음). 각 트랜잭션의 잠금 문장은 `log_statement=all` 서버 로그에서, 쥔 행은 `pgrowlocks`로 확인했다.
+
+| 경로 | 트랜잭션 | 잠그는 순서 |
+|---|---|---|
+| 운영자 1단계(`PaymentRefundWorkflow.resolveExpiredRefund`) | ① | 환불 작업 `FOR UPDATE` → 커밋 |
+| | ② | 결제 시도 `FOR NO KEY UPDATE` → 환불 작업 `FOR UPDATE` → 환불 작업 갱신 → 복구 job 갱신 → 감사 행 → 커밋 |
+| 운영자 2단계(`OrderRefundServiceImpl.reconcilePayPalRefund`) | ③ | 주문 환불 요청 `FOR UPDATE` → 커밋 |
+| | ④ | 환불 작업 `FOR UPDATE` → 커밋 |
+| | ⑤ | 주문 환불 요청 갱신(작업 연결) → 주문 환불 요청 갱신(상태. FK 검사로 주문·환불 작업 `FOR KEY SHARE`) → 주문 `FOR NO KEY UPDATE` → 재고·원장 → 환불 작업 `FOR UPDATE` → 복구 job |
+| 웹훅(짝 있음, 한 트랜잭션) | | 환불 작업 `FOR UPDATE` → 웹훅 사건 → 환불 작업 갱신 → 복구 job 갱신 → 주문 환불 요청 `FOR UPDATE` → 이후 ⑤와 같은 순서 |
+
+⑤는 주문 환불 요청 → 환불 작업이고 웹훅은 환불 작업 → 주문 환불 요청이다. ⑤의 두 번째 갱신이 키가 같은데도 FK를 검사하는 것은 같은 트랜잭션이 바로 앞 문장에서 그 행을 고쳤기 때문이다. PostgreSQL은 고치는 행 버전이 현재 트랜잭션의 것이면 키 비교 없이 FK 검사를 한다(REL_18_STABLE [`ri_triggers.c`](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/adt/ri_triggers.c)의 `RI_FKey_fk_upd_check_required`, "If the original row was inserted by our own transaction, we must fire the trigger whether or not the keys are equal").
+
+재현 단계는 다음과 같다.
+
+1. 주문 환불 요청 행을 쥐고 운영자 요청을 보낸다. 1단계가 커밋되고 운영자가 ③에서 선다.
+2. 환불 작업 행을 쥐고 1의 행을 놓는다. 운영자가 ③을 마치고 ④에서 선다. 주문 환불 요청 행과 복구 job 행을 다시 쥔다.
+3. 웹훅을 보낸다. 웹훅이 환불 작업 행에서 운영자 뒤에 선다.
+4. 환불 작업 행을 놓는다. 운영자는 ④를 마치고 ⑤의 첫 갱신에서 서고, 웹훅은 환불 작업 행을 쥔 채 복구 job에서 선다.
+5. 주문 환불 요청 행을 놓는다. 운영자가 그 행을 쥐고(`No Key Update`) 환불 작업 FK 검사에서 웹훅을 기다린다.
+6. 복구 job 행을 놓는다. 웹훅이 주문 환불 요청 행을 기다려 교착이다.
+
+`deadlock_timeout` 1초 뒤 운영자 트랜잭션이 40P01로 롤백돼 HTTP 503이 됐고, 웹훅은 반영을 마쳐 분개는 1건이었다. 서버 로그의 두 대기 문장이 CI와 같다. 실제 경합에서는 ④가 끝난 뒤 ⑤가 FK 검사에 닿기 전에 웹훅이 환불 작업 행을 잡아야 해서 드물다(로컬 50회차 0건, CI 50회차 중 1건).
+
+### 2.3 결정: 환불 작업 행 → 주문 환불 요청 행 → 주문 행
+
+1. **주문 계층 반영은 환불 작업 행을 먼저 잠근다.** `OrderRefundServiceImpl.finalizeRefund`(운영자 2단계, 복구 worker, 판매자 환불 마무리, 웹훅 반영)는 한 트랜잭션에서 `PaymentService.findRefundOperation`(환불 작업 `FOR UPDATE`)을 먼저 부르고 그다음 주문 환불 요청 행을 잠근다. 웹훅은 환불 작업 행을 쥔 채 같은 트랜잭션에서 여기로 오므로 두 경로의 순서가 같아진다. 예전 ③·④·⑤는 이 트랜잭션 하나가 됐다.
+2. **웹훅의 짝짓기는 잠그는 한 문장이다.** `PaymentRefundRepository.lockRefundsMatchingEvent`가 그 refund id를 가진 작업과 같은 capture에서 id를 아직 저장하지 못한 작업(FAILED 제외)을 `FOR UPDATE`로 함께 잠근다. 다른 트랜잭션이 그 행을 쥐고 있으면 기다렸다가 커밋된 새 행으로 조건을 다시 본다(READ COMMITTED). 짝이 있으면 짝짓기, id 미저장 작업만 있으면 재시도, 둘 다 없으면 PayPal 쪽 환불로 기록한다. ADR-0111 결정 2의 판정 순서는 그대로이고, 잠그지 않은 첫 조회 뒤 결제 시도 잠금 아래에서 refund id로 다시 찾던 두 번째 조회는 없앴다.
+3. **운영자 1단계는 환불 작업 행을 잠근 뒤 판단하고, 결제 시도 행은 잠그지 않는다.** 웹훅과 줄을 서는 곳이 환불 작업 행이라(2의 문장이 운영자가 닫는 작업을 함께 잠근다) 결제 시도 잠금은 하는 일이 없다. 예전 ①도 없앴다. PayPal 응답 기록(`executeRefundOperation`)은 원래 환불 작업 행만 잠근다.
+4. **환불 행을 잠그는 경로는 결제 시도 행을 주문 행보다 먼저 잡지 않는다.** 결제 반영(`OrderServiceImpl.applyPayment`)이 주문 행 → 결제 시도 행(`markOwnerApplied`) 순서다(2.4 첫 줄).
+
+### 2.4 대안과 기각 이유
+
+| 안 | 근거 | 결정 |
+|---|---|---|
+| 결제 시도 행을 공통 첫 잠금으로(결제 시도 → 환불 작업 → 주문 환불 요청 → 주문) | 웹훅과 주문 계층 반영이 결제 시도 행을 쥔 채 주문 행을 잡는다. `applyPayment`는 주문 행 → 결제 시도 행이라 같은 주문의 capture 재반영(중복 `PAYMENT.CAPTURE.COMPLETED`, 복구 worker)과 새 순환이 생긴다 | ✗ 기각 |
+| 주문 계층 반영의 순서만 고치고 웹훅의 재확인은 둠 | CI 교착은 없어지지만 짝짓기가 잠그지 않은 첫 조회와 재확인 두 번에 기대는 구조가 남는다. 이전 판에서 재확인을 지워도 50회차 시험이 통과했다 | ✗ 기각 |
+| 웹훅의 주문 계층 반영을 결제 트랜잭션 밖으로 나눔 | 웹훅 실패의 의미(롤백 뒤 PayPal 재전송)가 복구 worker 적용으로 바뀐다. 순서만 맞추면 필요 없다 | ✗ 기각 |
+| 40P01을 받아 재시도 | 503은 이미 재시도해도 안전한 응답이지만 교착 자체가 남는다 | ✗ 기각 |
+| 2.3 | 결정적 재현의 잠금 순서가 없어지고 아래 변이가 모두 잡힌다 | ✓ 채택 |
+
+### 2.5 시험과 변이
+
+결정적 시험 둘은 시험이 따로 연 연결로 한 행을 쥐고, 경합하는 경로를 그 행 앞에 하나씩 세운다. 섰는지는 그 연결 뒤에 기다리는 연결 수(`pg_blocking_pids`)로 확인하고, 서기 전에 경로가 끝나면 실패다. 그다음 행을 놓으면 먼저 선 경로가 먼저 진행한다(PostgreSQL 행 잠금 대기열).
+
+- `operatorResolutionAndRefundWebhookQueueOnTheRefundOperationRow`: 환불 작업 행을 쥔다. id를 모르는 환불에 운영자 → 웹훅 순으로 세우면, 운영자가 섰을 때 작업은 아직 `UNKNOWN`이고 놓은 뒤 운영자 200, 웹훅은 운영자가 저장한 id로 짝을 찾는다. id를 아는 환불에 웹훅 → 운영자 순으로 세우면 운영자 409, 운영자 종료 감사 행 0건이다.
+- `refundApplicationHoldsTheRefundOperationRowBeforeTheRefundRequestRow`: 운영자 1단계만 커밋한 상태(CI 교착 시점)에서 주문 환불 요청 행을 쥐고 주문 계층 반영을 세운다. 그동안 반영이 환불 작업 행을 쥐고 있어야 한다(다른 연결의 `FOR UPDATE NOWAIT`가 55P03). 웹훅은 환불 작업 행에서 반영 뒤에 선다.
+- 둘 다 끝에 분개 1건, 판매자 몫 한 번 감소, 같은 refund id의 PayPal 쪽 adjustment 0건, 작업·주문 환불 `COMPLETED`를 본다. 50회차 latch 시험은 보조로 남긴다.
+
+| 코드 | 결과 |
+|---|---|
+| 수정 전(0bffb033) | 결정적 시험 둘 다 실패. 반영이 주문 환불 요청 행을 기다리는 동안 환불 작업 행을 쥐지 않았다(CI 교착 순서). id를 모르는 환불의 웹훅은 환불 작업 행에서 줄을 서지 않고 끝났다(결제 시도 잠금 아래 재확인에 기댐) |
+| 수정 뒤 | 둘 다 통과. 시험 클래스(7개)를 10회 연속 돌려 모두 통과했다(결정적 시험 각 10회, latch 500회차, 같은 호스트의 다른 스택으로 load1 12~19) |
+
+변이는 수정 뒤 코드에 하나씩 넣고 결정적 시험과 ADR-0111의 순차 시험 `refundWebhookForOurOwnUnpricedRefundIsNotPostedAsProviderOriginated`를 돌렸다(실행 기록은 커밋하지 않음).
 
 | 없앤 것 | 결과 |
 |---|---|
-| 짝 없는 웹훅이 결제 시도 잠금 아래에서 refund id를 다시 찾는 검사(ADR-0111 결정 2) | 살아남음. 운영자가 커밋한 뒤 웹훅이 잠금을 얻으면서도 첫 조회는 커밋 전에 끝나는 창이 필요한데, latch 출발만으로는 50회차에서 그 순서가 나오지 않았다. 이 검사는 ADR-0111의 `refundWebhookForOurOwnUnpricedRefundIsNotPostedAsProviderOriginated`가 순차로 지킨다 |
-| 운영자 경로의 결제 시도 잠금 | 살아남음. 운영자는 환불 작업을 "id 없음·미확정"에서 "id 있음·완료"로 한 문장에 바꾸고, 웹훅은 "미확정 작업 있음" 다음에 "id 있음"을 보므로 어느 시점에 읽어도 재시도로 간다. 이 경합에서 그 잠금은 정확성에 필요하지 않다 |
+| 웹훅 짝짓기 문장의 "같은 capture의 id 미저장 작업" 조건(refund id로만 잠금. 예전 재확인을 지운 것과 같은 창) | ✓ 잡힘. 웹훅이 줄을 서지 않고 끝남. 순차 시험에서 우리 환불이 PayPal 쪽 환불로 1건 기록됨 |
+| 웹훅이 id 미저장 작업을 보고 재시도로 돌리는 분기 | ✓ 잡힘. 순차 시험에서 PayPal 쪽 환불 1건(결정적 시험은 통과) |
+| 운영자가 환불 작업 행을 잠근 뒤 판단하는 것(잠그지 않고 읽은 값으로 판단하고 쓰기 직전에만 잠금) | ✓ 잡힘. 웹훅이 먼저 닫은 환불에 운영자 200(기대 409) |
+| 주문 계층 반영의 잠금 순서(주문 환불 요청 행을 먼저) | ✓ 잡힘. 반영이 주문 환불 요청 행을 기다리는 동안 환불 작업 행을 쥐지 않음 |
 
-위 두 장치를 이 시험이 지키지 못한다는 뜻이다. 결제 시도 행을 시험이 먼저 잠가 두 스레드를 같은 잠금 뒤에 줄 세우는 방식(`BuyerFlowIntegrationTest`의 잠금 대기 패턴)이면 첫 변이를 잡을 수 있다. 이 PR에는 넣지 않았다(재검토 조건).
+이전 판에서 살아남은 두 변이는 이렇게 닫았다. 웹훅의 재확인은 구조에서 없어졌고, 같은 창을 다시 여는 변이(첫 줄)가 잡힌다. 운영자의 결제 시도 잠금은 하는 일이 없어 지웠고, 운영자가 웹훅과 줄을 서는 잠금을 지우는 변이(셋째 줄)가 잡힌다.
 
 ## 3. 송금 worker의 진행 중 분쟁 읽기 비용
 
@@ -109,7 +166,7 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 ## 결과
 
 - 판매자 승소 차지백은 `REVIEW`(`REVERSAL_CREDIT_BACK_CHECK`)로 보이고, 운영자가 PayPal 거래 id로 재입금하면 판매자 몫이 역전 전과 같아진다. 같은 id 재요청은 같은 결과, 다른 id나 다른 역전은 409다.
-- 운영자 환불 종료와 웹훅이 같은 환불을 동시에 닫아도 분개 1건·끝 상태 하나임을 50회차 시험이 지킨다.
+- 운영자 환불 종료, 복구 worker, 판매자 환불 마무리와 웹훅이 모두 환불 작업 행 → 주문 환불 요청 행 → 주문 행 순서로 잠가, 같은 환불을 동시에 닫아도 서로의 행을 쥔 채 기다리지 않는다(CI의 40P01·503). 결정적 시험 둘이 그 순서와 분개 1건·끝 상태 하나를, 50회차 latch 시험이 그 밖의 엇갈림을 본다.
 - 송금 worker 한 시도의 분쟁 보류 판정은 진행 중 분쟁 수와 무관하게 7문장이다. 진행 중 분쟁 읽기 하나는 여전히 분쟁 수에 비례한다(10,000건에서 14~29 ms).
 
 ## 롤백
@@ -122,5 +179,5 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 - PayPal 문서에 역전 취소 REST 사건이 생기거나 `CUSTOMER.DISPUTE.RESOLVED` 본문에 `fund_movements`가 실리는 것을 실제 payload로 확인하면: 그 사건으로 재입금을 자동화한다.
 - `REVERSAL_CREDIT_BACK_CHECK` 검토가 한 달에 5건을 넘으면: IPN `Canceled_Reversal` 수신이나 PayPal 거래 검색 API 대조를 다시 잰다.
 - 역전 일부만 돌아온 사례가 1건이라도 확인되면: 부분 재입금(금액 증거)을 받는다.
-- 웹훅·운영자 경합 경로의 잠금이나 검사를 바꾸면: 시험이 결제 시도 행을 먼저 잠가 두 스레드를 줄 세우게 고쳐 위 변이 1을 잡게 한다.
+- 환불 작업 행이나 주문 환불 요청 행을 잠그는 경로를 새로 만들면: 2.3의 순서(환불 작업 → 주문 환불 요청 → 주문, 결제 시도 행은 주문 행보다 먼저 잡지 않음)를 2.5의 방식(시험 연결이 행을 쥐고 경로를 세운다)으로 시험한다. 40P01이 한 번이라도 다시 보이면 그 두 문장을 2.2처럼 결정적으로 재현한다.
 - 진행 중 분쟁이 10,000건을 넘거나 `heldDisputes` 한 번이 100 ms를 넘으면: 진행 중 분쟁에 판매자 소유를 따로 기록하는 표를 잰다.

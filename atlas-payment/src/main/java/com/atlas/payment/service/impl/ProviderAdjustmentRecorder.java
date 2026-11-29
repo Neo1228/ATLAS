@@ -93,19 +93,15 @@ final class ProviderAdjustmentRecorder {
     /**
      * 우리 refund operation 과 provider refund id 로 짝지어지지 않은 환불({@code REFUND}) 또는 역전({@code REVERSAL}).
      * capture 를 우리 결제 시도로 찾지 못하면 이전처럼 재시도로 돌려 운영자 dead letter 로 보낸다.
+     *
+     * <p>환불은 호출자가 그 refund id 의 작업과 같은 capture 의 미확정 작업을 한 문장으로 잠가 둘 다 없다고 본 뒤에만
+     * 부른다(ADR-0116 2절). id 를 저장하는 쪽도 그 행을 먼저 잠그므로 여기서 다시 찾지 않는다.
      */
     PaymentWebhookResponse recordMoney(PaymentWebhookEventResponse event, ProviderAdjustmentKind kind, Instant now) {
         if (event.resourceId() == null || event.relatedCaptureId() == null) return RETRY;
         Optional<PaymentAttempt> mapped = attempts.findWithLockByProviderCaptureId(event.relatedCaptureId());
         if (mapped.isEmpty()) return RETRY;
         PaymentAttempt attempt = mapped.get();
-        // 우리 환불은 operation 을 commit 한 뒤 PayPal 을 부르므로, 응답을 잃어 id 를 못 저장한 환불이 있으면 이 사건이
-        // 그 환불일 수 있다. 그 사이 id 가 저장됐으면 재시도가 기존 짝짓기 경로를 탄다. 역전은 PayPal 이 시작하므로 해당 없다.
-        if (kind == ProviderAdjustmentKind.REFUND
-                && (refunds.hasProviderRefundInFlight(attempt.getAttemptId())
-                || refunds.findByProviderRefundIdForUpdate(event.resourceId()).isPresent())) {
-            return RETRY;
-        }
         if (!webhookEvents.insertReceived(event.eventId(), event.eventType(), event.resourceId(), now)) {
             return DUPLICATE;
         }

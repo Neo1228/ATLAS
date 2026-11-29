@@ -48,6 +48,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -229,7 +230,10 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             }
             throw exception;
         }
-        return finalizeRefund(reserved, payment);
+        if (payment == null || payment.refundOperationId() == null) {
+            throw conflict("PayPal refund facts do not match the order refund request");
+        }
+        return finalizeRefund(payment.refundOperationId(), () -> reserved);
     }
 
     private RefundRecord reserveRefund(OrderRequest.Refund request, UUID returnId) {
@@ -381,11 +385,9 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     @Override
     public RefundResponse.Refund reconcilePayPalRefund(UUID paymentOperationId) {
         if (paymentOperationId == null) throw invalidRequest("Payment refund operation id is required");
-        RefundRecord reserved = Objects.requireNonNull(transactions.execute(transaction ->
-                refunds.findByPaymentOperationId(paymentOperationId)
-                        .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND,
-                                "Order refund request not found"))));
-        return finalizeRefund(reserved, payments.findRefundOperation(paymentOperationId));
+        return finalizeRefund(paymentOperationId, () -> refunds.findByPaymentOperationId(paymentOperationId)
+                .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND,
+                        "Order refund request not found")));
     }
 
     @Override
@@ -450,16 +452,21 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 holds.stream().mapToLong(PaymentDisputeHoldResponse::amountWon).toArray());
     }
 
-    private RefundResponse.Refund finalizeRefund(RefundRecord reserved, PaymentRefundResponse payment) {
-        if (payment == null || payment.refundOperationId() == null
-                || payment.amountWon() != reserved.recordedAmountWon()
-                || !"KRW".equals(payment.currency())) {
-            throw conflict("PayPal refund facts do not match the order refund request");
-        }
-        OrderRefundPaymentStatus nextStatus = refundStatus(payment.status());
+    /**
+     * PayPal 결과를 주문 환불 요청과 원장에 반영한다. 환불 작업 행 → 주문 환불 요청 행 → 주문 행 순서로 잠근다(ADR-0116
+     * 2절). 웹훅은 환불 작업 행을 쥔 채 같은 트랜잭션에서 여기로 온다. 여기서 환불 요청 행을 먼저 잡으면, 그 행 갱신의 FK
+     * 검사가 환불 작업 행을 {@code FOR KEY SHARE}로 기다리는 사이 웹훅이 환불 요청 행을 기다려 교착(40P01)이 된다(CI 재현).
+     */
+    private RefundResponse.Refund finalizeRefund(UUID paymentOperationId, Supplier<RefundRecord> reservedRequest) {
         RefundResponse.Refund applied = Objects.requireNonNull(transactions.execute(transaction -> {
-            refunds.linkPaymentOperation(reserved.refundId(), payment.refundOperationId());
-            boolean changed = refunds.updatePaymentStatus(reserved.refundId(), nextStatus);
+            PaymentRefundResponse payment = payments.findRefundOperation(paymentOperationId);
+            RefundRecord reserved = reservedRequest.get();
+            if (payment == null || payment.amountWon() != reserved.recordedAmountWon()
+                    || !"KRW".equals(payment.currency())) {
+                throw conflict("PayPal refund facts do not match the order refund request");
+            }
+            refunds.linkPaymentOperation(reserved.refundId(), paymentOperationId);
+            boolean changed = refunds.updatePaymentStatus(reserved.refundId(), refundStatus(payment.status()));
             OrderRefundPaymentStatus currentStatus = refunds.paymentStatus(reserved.refundId());
             RefundRecord current = refunds.findByRefundId(reserved.refundId())
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND,
@@ -470,15 +477,14 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 settlement.releaseRefundReservation(new SettlementPostingRequest.Refund(
                         current.orderId(), current.refundId(), current.sellerId(), current.recordedAmountWon()));
             }
-            if ((currentStatus == OrderRefundPaymentStatus.COMPLETED
-                    || currentStatus == OrderRefundPaymentStatus.FAILED)
-                    && payment.refundOperationId() != null) {
-                payments.markRefundApplied(payment.refundOperationId());
+            if (currentStatus == OrderRefundPaymentStatus.COMPLETED
+                    || currentStatus == OrderRefundPaymentStatus.FAILED) {
+                payments.markRefundApplied(paymentOperationId);
             }
             RefundRecord updated = refunds.findByRefundId(reserved.refundId()).orElse(current);
             return response(updated, currentStatus, payment.providerRefundId());
         }));
-        if (restockService.isPresent()) restockService.get().dispatch(reserved.refundId());
+        if (restockService.isPresent()) restockService.get().dispatch(applied.refundId());
         return applied;
     }
 
