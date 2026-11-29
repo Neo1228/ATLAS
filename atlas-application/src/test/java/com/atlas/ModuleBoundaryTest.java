@@ -1,7 +1,13 @@
 package com.atlas;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -9,6 +15,14 @@ import com.tngtech.archunit.lang.ArchRule;
 import org.junit.jupiter.api.Test;
 
 class ModuleBoundaryTest {
+    /**
+     * AI 모듈 안의 LLM 클라이언트(OpenAI 호환 chat completions 호출, 설정, 요청·응답, 예외, 역할 enum). 병합 전 별도
+     * 모듈(atlas-ai)이던 클래스들이라 이름과 위치로 함께 고른다. 쇼핑 비서와 반품 검토 구현은 여기에 들지 않는다.
+     * 배열 타입(enum의 {@code values()})은 이름이 {@code [L...;}이므로 그 형태도 받는다.
+     */
+    private static final DescribedPredicate<JavaClass> LLM_CLIENT = resideInAPackage("com.atlas.ai..")
+            .and(nameMatching("(\\[+L)?com\\.atlas\\.ai\\.[a-z.]+\\.(ChatCompletion|Llm|OpenAi|ChatRole)[A-Za-z0-9$]*;?"))
+            .as("LLM client classes");
 
     @Test
     void dependenciesRespectLayeredModulePackages() {
@@ -40,8 +54,8 @@ class ModuleBoundaryTest {
                 "com.atlas.order.dto.response", "com.atlas.order.exception",
                 "com.atlas.account.service", "com.atlas.account.dto.request",
                 "com.atlas.account.dto.response", "com.atlas.account.exception",
-                "com.atlas.agent.service", "com.atlas.agent.dto.request",
-                "com.atlas.agent.dto.response", "com.atlas.agent.exception",
+                "com.atlas.ai.service", "com.atlas.ai.dto.request",
+                "com.atlas.ai.dto.response", "com.atlas.ai.exception",
                 "net.ttddyy.dsproxy..",
                 "com.nimbusds..",
                 "io.micrometer..",
@@ -53,6 +67,11 @@ class ModuleBoundaryTest {
         };
         enforceAllowedDependencies(source, "com.atlas.application..", applicationDependencies);
         enforceAllowedDependencies(source, "com.atlas", applicationDependencies);
+        // application은 AI 모듈의 쇼핑 비서 계약만 쓰고 LLM 클라이언트에는 닿지 않는다. 병합 전에는 LLM 클라이언트 모듈이
+        // application의 운영 컴파일 경로에 없어서 지켜지던 경계를 이름과 위치로 건다.
+        noClasses().that().resideInAnyPackage("com.atlas.application..", "com.atlas")
+                .should().dependOnClassesThat(LLM_CLIENT)
+                .check(source);
 
         enforceAllowedDependencies(source, "com.atlas.admission..",
                 append(javaAndPersistence, "com.atlas.admission..",
@@ -78,9 +97,6 @@ class ModuleBoundaryTest {
                         "com.atlas.catalog.service", "com.atlas.catalog.model",
                         "com.atlas.catalog.dto.request", "com.atlas.catalog.dto.response",
                         "com.atlas.catalog.exception",
-                        // 반품 권고의 LLM 검토 층(ADR-0110)은 LLM 클라이언트의 공개 계약만 쓴다.
-                        "com.atlas.ai.service", "com.atlas.ai.dto.request", "com.atlas.ai.dto.response",
-                        "com.atlas.ai.model", "com.atlas.ai.exception",
                         "com.atlas.order.service", "com.atlas.order.dto.request", "com.atlas.order.dto.response"));
         enforceAllowedDependencies(source, "com.atlas.payment..",
                 append(javaAndPersistence, "com.atlas.payment..", "tools.jackson.."));
@@ -88,18 +104,25 @@ class ModuleBoundaryTest {
                 append(javaAndPersistence, "com.atlas.settlement..", "org.apache.commons.csv.."));
         enforceAllowedDependencies(source, "com.atlas.account..",
                 append(javaAndPersistence, "com.atlas.account..", "com.bastiaanjansen.otp.."));
-        // LLM 클라이언트는 어떤 도메인 모듈에도 의존하지 않는다(ADR-0109). 그래야 여러 도메인 모듈이 순환 없이 쓴다.
+        // LLM 클라이언트는 어떤 도메인 모듈에도, 같은 모듈의 쇼핑 비서에도 의존하지 않는다(ADR-0109).
+        classes().that(LLM_CLIENT)
+                .should().onlyDependOnClassesThat(
+                        resideInAnyPackage(append(javaAndFramework, "tools.jackson..")).or(LLM_CLIENT))
+                .check(source);
+        // 쇼핑 비서와 order 소유 계약의 구현은 다른 모듈의 공개 계약(service, dto, model, exception)만 쓴다.
+        // 저장소·엔티티·구현에는 닿지 않는다. order가 소유한 반품 검토 계약(order.service)을 구현하므로 의존은 ai → order 한 방향이다.
         enforceAllowedDependencies(source, "com.atlas.ai..",
-                append(javaAndFramework, "com.atlas.ai..", "tools.jackson.."));
-        // 쇼핑 비서는 다른 모듈의 공개 계약(service, dto, model, exception)만 쓴다. 저장소·엔티티·구현에는 닿지 않는다.
-        enforceAllowedDependencies(source, "com.atlas.agent..",
-                append(javaAndFramework, "com.atlas.agent..", "tools.jackson..",
-                        "com.atlas.ai.service", "com.atlas.ai.dto.request", "com.atlas.ai.dto.response",
-                        "com.atlas.ai.model", "com.atlas.ai.exception",
+                append(javaAndFramework, "com.atlas.ai..", "tools.jackson..",
                         "com.atlas.catalog.service", "com.atlas.catalog.dto.response", "com.atlas.catalog.model",
                         "com.atlas.catalog.exception",
                         "com.atlas.order.service", "com.atlas.order.dto.response", "com.atlas.order.exception",
                         "com.atlas.payment.exception"));
+        // 같은 모듈 안에서도 쇼핑 비서 쪽은 LLM 클라이언트의 공개 계약만 쓰고 provider·config·구현에는 닿지 않는다.
+        noClasses().that().resideInAPackage("com.atlas.ai..").and(not(LLM_CLIENT))
+                .should().dependOnClassesThat(LLM_CLIENT.and(not(resideInAnyPackage(
+                        "com.atlas.ai.service", "com.atlas.ai.dto.request", "com.atlas.ai.dto.response",
+                        "com.atlas.ai.model", "com.atlas.ai.exception"))))
+                .check(source);
         noClasses().that().resideInAPackage("com.atlas..")
                 .and().resideOutsideOfPackage("..persistence.entity..")
                 .should().dependOnClassesThat()

@@ -2,10 +2,6 @@ package com.atlas.order.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.ai.dto.request.ChatCompletionRequest;
-import com.atlas.ai.dto.response.ChatCompletionResponse;
-import com.atlas.ai.exception.LlmException;
-import com.atlas.ai.service.ChatCompletionService;
 import com.atlas.order.model.ReturnRecommendationDecision;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -63,8 +59,9 @@ class ReturnRecommendationReviewEvaluationTest {
 
     @Test
     void failingOrDisabledModelLeavesTheRuleResult() {
+        // AI 모듈의 클라이언트는 시간 초과를 RuntimeException(LlmException TIMEOUT)으로 던진다. 검토 층은 종류와 무관하게 받는다.
         ScriptedModel failing = new ScriptedModel(prompt -> {
-            throw new LlmException(LlmException.Code.TIMEOUT, "timeout");
+            throw new IllegalStateException("timeout");
         });
         ScriptedModel disabled = new ScriptedModel(prompt -> "HUMAN_REVIEW");
         disabled.enabled = false;
@@ -138,7 +135,7 @@ class ReturnRecommendationReviewEvaluationTest {
     }
 
     /** 사용자 메시지를 받아 정해 둔 문자열을 돌려주는 모델. 받은 프롬프트를 남긴다. */
-    private static final class ScriptedModel implements ChatCompletionService {
+    private static final class ScriptedModel implements ReturnRecommendationReviewLlm {
         private final Function<String, String> script;
         private final List<String> prompts = new ArrayList<>();
         private boolean enabled = true;
@@ -153,11 +150,9 @@ class ReturnRecommendationReviewEvaluationTest {
         }
 
         @Override
-        public ChatCompletionResponse complete(ChatCompletionRequest request) {
-            String prompt = request.messages().getLast().content();
-            prompts.add(prompt);
-            return new ChatCompletionResponse(ChatCompletionRequest.Message.assistant(script.apply(prompt), List.of()),
-                    "stop", new ChatCompletionResponse.Usage(100, 20));
+        public String complete(String systemPrompt, String userPrompt, int maxCompletionTokens, long tokenBudget) {
+            prompts.add(userPrompt);
+            return script.apply(userPrompt);
         }
     }
 }
