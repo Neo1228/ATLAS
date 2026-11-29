@@ -91,6 +91,51 @@ public class SettlementJournalRepository {
                 : Optional.empty(), refundId);
     }
 
+    /** 재입금 분개(ADR-0116). 같은 재입금 id 가 이미 있으면 기록하지 않고 빈 값. */
+    public Optional<UUID> insertCreditBackIfAbsent(RefundJournalRecord creditBack, Instant recordedAt) {
+        return jdbc.query("""
+                INSERT INTO settlement_journal
+                    (source_order_id, source_credit_back_id, seller_id, currency, gross_amount_won, recorded_at)
+                VALUES (?, ?, ?, 'KRW', ?, ?)
+                ON CONFLICT (source_credit_back_id) WHERE source_credit_back_id IS NOT NULL DO NOTHING
+                RETURNING journal_id
+                """, resultSet -> resultSet.next()
+                ? Optional.of(resultSet.getObject("journal_id", UUID.class)) : Optional.empty(),
+                creditBack.orderId(), creditBack.refundId(), creditBack.sellerId(), creditBack.amountWon(),
+                Timestamp.from(recordedAt));
+    }
+
+    public Optional<RefundJournalRecord> findByCreditBackId(UUID creditBackId) {
+        return jdbc.query("""
+                SELECT source_order_id, source_credit_back_id, seller_id, gross_amount_won
+                FROM settlement_journal
+                WHERE source_credit_back_id = ?
+                """, resultSet -> resultSet.next()
+                ? Optional.of(new RefundJournalRecord(
+                        resultSet.getObject("source_order_id", UUID.class),
+                        resultSet.getObject("source_credit_back_id", UUID.class),
+                        resultSet.getObject("seller_id", UUID.class),
+                        resultSet.getLong("gross_amount_won")))
+                : Optional.empty(), creditBackId);
+    }
+
+    /**
+     * 환불 분개의 항목을 계정·금액은 그대로, 차변·대변만 바꿔 재입금 분개에 옮긴다. 환불 분개가 균형이므로 재입금 분개도
+     * 균형이다(V7 지연 트리거가 커밋 때 다시 확인한다).
+     */
+    public void insertReversedRefundEntries(UUID journalId, UUID refundId, Instant recordedAt) {
+        int inserted = jdbc.update("""
+                INSERT INTO settlement_entry (journal_id, seller_id, account_code, entry_side, amount_won, recorded_at)
+                SELECT ?, e.seller_id, e.account_code,
+                       CASE e.entry_side WHEN 'DEBIT' THEN 'CREDIT' ELSE 'DEBIT' END, e.amount_won, ?
+                FROM settlement_entry e
+                JOIN settlement_journal j ON j.journal_id = e.journal_id
+                WHERE j.source_refund_id = ?
+                ORDER BY e.entry_id
+                """, journalId, Timestamp.from(recordedAt), refundId);
+        if (inserted == 0) throw new IllegalStateException("Refund journal has no entries to credit back");
+    }
+
     public void insertRefundEntries(UUID journalId, long amountWon, Instant recordedAt) {
         insertRefundEntries(journalId, null, amountWon, recordedAt);
     }
@@ -243,7 +288,7 @@ public class SettlementJournalRepository {
     /**
      * 기간 흐름 요약.
      *
-     * <p>captured 는 capture gross, reversal 은 refund 분개다. 지급(payout) 분개는 capture 도
+     * <p>captured 는 capture gross, reversal 은 refund 분개에서 재입금 분개(ADR-0116)를 뺀 값이다. 지급(payout) 분개는 capture 도
      * refund 도 아니므로 제외한다. 지급액은 기간 흐름이 아니라 지급 상태 기계
      * (settlement_payout)의 pending/confirmed 합계와 현재 잔액으로 드러난다. 이렇게 해야
      * 지급이 captured 를 부풀리거나 net 을 두 번 차감하지 않는다.
@@ -262,7 +307,7 @@ public class SettlementJournalRepository {
                     SELECT j.gross_amount_won AS amount, FALSE AS refund
                     FROM settlement_journal j
                     WHERE j.seller_id = ? AND j.source_refund_id IS NULL AND j.checkout_id IS NULL
-                      AND j.source_payout_id IS NULL
+                      AND j.source_payout_id IS NULL AND j.source_credit_back_id IS NULL
                       AND j.recorded_at >= ? AND j.recorded_at < ?
                     UNION ALL
                     SELECT a.amount_won, FALSE
@@ -273,6 +318,12 @@ public class SettlementJournalRepository {
                     SELECT j.gross_amount_won, TRUE
                     FROM settlement_journal j
                     WHERE j.seller_id = ? AND j.source_refund_id IS NOT NULL
+                      AND j.recorded_at >= ? AND j.recorded_at < ?
+                    UNION ALL
+                    -- 재입금은 되돌린 환불만큼 환불 합을 줄인다(ADR-0116).
+                    SELECT -j.gross_amount_won, TRUE
+                    FROM settlement_journal j
+                    WHERE j.seller_id = ? AND j.source_credit_back_id IS NOT NULL
                       AND j.recorded_at >= ? AND j.recorded_at < ?
                 ), period_entries AS (
                     -- row query 와 같은 기준(journal.recorded_at)으로 자른다. entry.recorded_at 을 쓰면
@@ -321,6 +372,7 @@ public class SettlementJournalRepository {
                 rs.getBigDecimal("reserve").toBigIntegerExact(),
                 rs.getBigDecimal("paid_out").toBigIntegerExact()),
                 sellerId, Timestamp.from(from), Timestamp.from(to), sellerId, Timestamp.from(from), Timestamp.from(to),
+                sellerId, Timestamp.from(from), Timestamp.from(to),
                 sellerId, Timestamp.from(from), Timestamp.from(to),
                 sellerId,
                 sellerId, Timestamp.from(from), Timestamp.from(to),
@@ -383,12 +435,14 @@ public class SettlementJournalRepository {
      *   <li>{@code ORDER_CAPTURE}: campaign order capture gross. 양수.</li>
      *   <li>{@code CHECKOUT_ALLOCATION}: checkout capture 중 이 seller 의 allocation. 양수.</li>
      *   <li>{@code REFUND_REVERSAL}: refund 분개. 음수.</li>
+     *   <li>{@code CREDIT_BACK}: refund 분개 한 건을 되돌린 재입금 분개(ADR-0116). 양수.</li>
      *   <li>{@code PAYOUT}: 지급 확정 분개. seller 의 지급 가능 잔액을 줄이므로 음수.</li>
      * </ul>
      *
      * <p>payout journal 은 owner 컬럼(source_order_id/checkout_id/source_refund_id/source_attempt_id)이
      * 모두 NULL 이라 capture branch 조건에 걸린다. 그래서 capture branch 에서 {@code source_payout_id}
-     * 를 명시적으로 제외하지 않으면 지급이 ORDER_CAPTURE 로 잘못 분류된다. checkout/refund branch 는
+     * 를 명시적으로 제외하지 않으면 지급이 ORDER_CAPTURE 로 잘못 분류된다. 재입금 분개도 같은 이유로
+     * {@code source_credit_back_id}를 제외한다. checkout/refund branch 는
      * owner_xor 제약상 payout 과 겹칠 수 없으므로 별도 제외 조건을 두지 않는다.
      *
      * <p>정렬과 cursor 는 {@code (recorded_at, journal_id)} 그대로다. payout 도 같은 journal
@@ -402,7 +456,7 @@ public class SettlementJournalRepository {
                            'ORDER_CAPTURE' AS type, j.recorded_at, j.gross_amount_won AS amount
                     FROM settlement_journal j
                     WHERE j.seller_id = ? AND j.source_refund_id IS NULL AND j.checkout_id IS NULL
-                      AND j.source_payout_id IS NULL
+                      AND j.source_payout_id IS NULL AND j.source_credit_back_id IS NULL
                       AND j.recorded_at >= ? AND j.recorded_at < ?
                     UNION ALL
                     -- 배분의 recorded_at(V10 트리거가 분개 값으로 채움)으로 잘라 판매자 배분 전체를 읽지 않는다(EXP-115).
@@ -415,6 +469,12 @@ public class SettlementJournalRepository {
                            -j.gross_amount_won
                     FROM settlement_journal j
                     WHERE j.seller_id = ? AND j.source_refund_id IS NOT NULL
+                      AND j.recorded_at >= ? AND j.recorded_at < ?
+                    UNION ALL
+                    SELECT j.journal_id, j.source_order_id, j.source_credit_back_id, 'CREDIT_BACK', j.recorded_at,
+                           j.gross_amount_won
+                    FROM settlement_journal j
+                    WHERE j.seller_id = ? AND j.source_credit_back_id IS NOT NULL
                       AND j.recorded_at >= ? AND j.recorded_at < ?
                     UNION ALL
                     SELECT j.journal_id, NULL::uuid, j.source_payout_id, 'PAYOUT', j.recorded_at,
@@ -434,6 +494,7 @@ public class SettlementJournalRepository {
                 rs.getTimestamp("recorded_at").toInstant(), rs.getLong("amount")),
                 sellerId, Timestamp.from(from), Timestamp.from(to), sellerId, Timestamp.from(from), Timestamp.from(to),
                 sellerId, Timestamp.from(from), Timestamp.from(to), sellerId, Timestamp.from(from), Timestamp.from(to),
+                sellerId, Timestamp.from(from), Timestamp.from(to),
                 afterAt != null, afterAt == null ? null : Timestamp.from(afterAt),
                 afterId, limit);
     }

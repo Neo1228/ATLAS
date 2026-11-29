@@ -6,9 +6,11 @@ import com.atlas.order.persistence.projection.RefundRecord;
 import com.atlas.order.persistence.projection.RefundSummary;
 import com.atlas.order.model.OrderRefundStatus;
 import com.atlas.order.model.OrderRefundPaymentStatus;
+import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -271,6 +273,35 @@ public class OrderRefundRepository {
                 refund_status = EXCLUDED.refund_status,
                 updated_at = EXCLUDED.updated_at
                 """, orderId, sellerId, recordedAmountWon, status.name(), Timestamp.from(updatedAt));
+    }
+
+    /**
+     * 진행 중 분쟁(주인 주문 또는 checkout, 보류 원화) 중 이 판매자의 주문에 걸린 것의 원화 합(ADR-0115·0116). 여러
+     * 판매자 checkout 의 분쟁은 담긴 판매자 모두에게 센다. 분쟁마다 주문 기본 키나 {@code (checkout_id, seller_id)} 유일
+     * 인덱스 한 번을 찾고, 왕복은 분쟁 수와 무관하게 한 번이다.
+     */
+    public long heldWonOwnedBySeller(UUID sellerId, UUID[] orderIds, UUID[] checkoutIds, long[] amountsWon) {
+        if (orderIds.length != checkoutIds.length || orderIds.length != amountsWon.length) {
+            throw new IllegalArgumentException("Held dispute columns must have the same length");
+        }
+        Long[] amounts = Arrays.stream(amountsWon).boxed().toArray(Long[]::new);
+        Long held = jdbc.query(connection -> {
+            PreparedStatement statement = connection.prepareStatement("""
+                    SELECT COALESCE(SUM(held.amount_won), 0)::bigint
+                    FROM unnest(?::uuid[], ?::uuid[], ?::bigint[]) AS held(order_id, checkout_id, amount_won)
+                    WHERE EXISTS (SELECT 1 FROM purchase_order o
+                                  WHERE o.order_id = held.order_id AND o.seller_id = ?)
+                       OR EXISTS (SELECT 1 FROM purchase_order o
+                                  WHERE o.checkout_id = held.checkout_id AND o.seller_id = ?)
+                    """);
+            statement.setArray(1, connection.createArrayOf("uuid", orderIds));
+            statement.setArray(2, connection.createArrayOf("uuid", checkoutIds));
+            statement.setArray(3, connection.createArrayOf("bigint", amounts));
+            statement.setObject(4, sellerId);
+            statement.setObject(5, sellerId);
+            return statement;
+        }, resultSet -> resultSet.next() ? resultSet.getLong(1) : 0L);
+        return held == null ? 0 : held;
     }
 
     private List<RefundItem> findItems(UUID refundId) {

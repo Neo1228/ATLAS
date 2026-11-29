@@ -194,6 +194,42 @@ public class SettlementServiceImpl implements SettlementService {
         }
     }
 
+    /**
+     * 재입금(ADR-0116). 되돌리는 환불 분개의 항목을 반대 방향으로 그대로 옮긴 새 분개를 남긴다. 그 역전이 보류금에서 뺀 몫은
+     * 보류금으로, 지급 가능액에서 뺀 몫은 지급 가능액으로 돌아간다. 원래 분개는 바꾸지 않으므로 V7 추가 전용·균형 트리거가
+     * 그대로 지키고, 잔액 읽기는 새 항목을 V10 마감 꼬리로 더한다. 같은 재입금 id 의 재요청은 사실이 같으면 아무것도 하지
+     * 않는다. 환불 예약을 쓰지 않는다: 판매자 몫이 늘어나는 방향이라 미지급 송금을 취소할 일이 없다.
+     */
+    @Override
+    @Transactional
+    public void recordCreditBack(SettlementPostingRequest.CreditBack request) {
+        if (request == null || request.orderId() == null || request.creditBackId() == null
+                || request.reversedRefundId() == null || request.sellerId() == null || request.amountWon() <= 0) {
+            throw invalid("Credit-back posting facts are invalid");
+        }
+        journals.lockSellerPayouts(request.sellerId());
+        RefundJournalRecord reversed = journals.findByRefundId(request.reversedRefundId())
+                .orElseThrow(() -> conflict("Credited-back refund journal was not found"));
+        if (!reversed.equals(new RefundJournalRecord(request.orderId(), request.reversedRefundId(),
+                request.sellerId(), request.amountWon()))) {
+            throw conflict("Credit-back facts do not match the refund journal");
+        }
+        // 재입금 분개의 사실은 환불 분개와 같은 모양(주문, 원천 id, 판매자, 금액)이다. 원천 id 가 재입금 id 다.
+        RefundJournalRecord facts = new RefundJournalRecord(
+                request.orderId(), request.creditBackId(), request.sellerId(), request.amountWon());
+        Instant recordedAt = clock.instant();
+        Optional<UUID> journalId = journals.insertCreditBackIfAbsent(facts, recordedAt);
+        if (journalId.isPresent()) {
+            journals.insertReversedRefundEntries(journalId.get(), request.reversedRefundId(), recordedAt);
+            return;
+        }
+        RefundJournalRecord existing = journals.findByCreditBackId(request.creditBackId())
+                .orElseThrow(() -> new IllegalStateException("Credit-back journal conflict disappeared"));
+        if (!existing.equals(facts)) {
+            throw conflict("Credit-back was posted with different facts");
+        }
+    }
+
     private static void validateRefundReservation(
             RefundReservation reservation, SettlementPostingRequest.Refund request) {
         if (!reservation.refundId().equals(request.refundId()) || !reservation.orderId().equals(request.orderId())

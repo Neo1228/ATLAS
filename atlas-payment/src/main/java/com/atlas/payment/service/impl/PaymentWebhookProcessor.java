@@ -136,10 +136,21 @@ public final class PaymentWebhookProcessor {
                 if (event.resourceId() == null) {
                     return new PaymentWebhookResponse(false, false, null, null, null, false, true);
                 }
-                var operation = refunds.findByProviderRefundIdForUpdate(event.resourceId());
+                // 환불 작업 행을 먼저 잠근다(ADR-0116 2절: 환불 작업 → 주문 환불 요청 → 주문). 이 refund id 의 작업과 같은
+                // capture 의 미확정 작업을 한 문장으로 잠그므로, 운영자 종료나 PayPal 응답 기록이 id 를 저장하는 것과 이 판정이
+                // 그 행에서 줄을 선다. 주문 계층 반영도 이 행을 먼저 잡아, 서로의 행을 쥔 채 기다리지 않는다(40P01).
+                List<PaymentRefundOperation> candidates =
+                        refunds.lockRefundsMatchingEvent(event.resourceId(), event.relatedCaptureId());
+                Optional<PaymentRefundOperation> operation = candidates.stream()
+                        .filter(candidate -> event.resourceId().equals(candidate.providerRefundId()))
+                        .findFirst();
                 if (operation.isEmpty()) {
-                    // 우리 operation 과 짝이 없는 환불: PayPal 대시보드 등에서 낸 환불이거나, 우리 환불의 id 를 아직
-                    // 저장하지 못한 경우다. 둘을 가르고 앞의 것은 판매자 원장 차감 대상으로 기록한다(ADR-0111).
+                    // 짝이 없다. 같은 capture 에 id 를 아직 저장하지 못한 우리 환불이 있으면 이 사건이 그 환불일 수 있어
+                    // 재시도로 돌린다(id 가 저장되면 재시도가 짝짓기를 탄다). 없으면 PayPal 대시보드 등에서 낸 환불로 보고
+                    // 판매자 원장 차감 대상으로 기록한다(ADR-0111).
+                    if (!candidates.isEmpty()) {
+                        return new PaymentWebhookResponse(false, false, null, null, null, false, true);
+                    }
                     return adjustments.recordMoney(event, ProviderAdjustmentKind.REFUND, now);
                 }
                 PaymentRefundOperation current = operation.get();
@@ -202,6 +213,11 @@ public final class PaymentWebhookProcessor {
 
     void markProviderAdjustmentForReview(UUID adjustmentId, String reason) {
         adjustments.markForReview(Objects.requireNonNull(adjustmentId), reason, clock.instant());
+    }
+
+    UUID recordReversalCreditBack(UUID reversalAdjustmentId, String providerTransactionId, String actor) {
+        return Objects.requireNonNull(transactions.execute(status ->
+                adjustments.recordCreditBack(reversalAdjustmentId, providerTransactionId, actor, clock.instant())));
     }
 
     private PaymentWebhookResponse rejectedWebhook(PaymentWebhookEventResponse event, Instant now) {
