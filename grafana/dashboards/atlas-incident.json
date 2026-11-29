@@ -103,7 +103,8 @@
             "spanNulls": false,
             "axisLabel": ""
           },
-          "min": 0
+          "min": 0,
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -305,7 +306,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "sum by (pool) (increase(hikaricp_connections_timeout_total[1m]))",
+          "expr": "(sum by (pool) (increase(hikaricp_connections_timeout_total[1m]))) or on() vector(0)",
           "legendFormat": "timeouts/min {{pool}}"
         }
       ]
