@@ -126,7 +126,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "sum by (uri, status) (rate(http_server_requests_seconds_count{status=~\"5..\", uri!~\"/actuator.*\", uri=~\"$uri\"}[1m]))",
+          "expr": "(sum by (uri, status) (rate(http_server_requests_seconds_count{status=~\"5..\", uri!~\"/actuator.*\", uri=~\"$uri\"}[1m]))) or on() label_replace(label_replace(vector(0), \"uri\", \"all routes\", \"\", \"\"), \"status\", \"5xx\", \"\", \"\")",
           "legendFormat": "{{uri}} {{status}}"
         }
       ]
@@ -696,7 +696,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "sum(rate(atlas_payment_paypal_bulkhead_rejected_total[1m]))",
+          "expr": "(sum(rate(atlas_payment_paypal_bulkhead_rejected_total[1m]))) or on() vector(0)",
           "legendFormat": "bulkhead rejected"
         }
       ]
@@ -770,7 +770,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "max by (wait_event) (atlas_db_lock_wait_sessions)",
+          "expr": "(max by (wait_event) (atlas_db_lock_wait_sessions)) or on() label_replace(vector(0), \"wait_event\", \"none\", \"\", \"\")",
           "legendFormat": "sessions {{wait_event}}"
         },
         {
@@ -779,7 +779,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "max by (wait_event) (atlas_db_lock_wait_oldest_seconds)",
+          "expr": "(max by (wait_event) (atlas_db_lock_wait_oldest_seconds)) or on() label_replace(vector(0), \"wait_event\", \"none\", \"\", \"\")",
           "legendFormat": "oldest {{wait_event}}"
         }
       ]
