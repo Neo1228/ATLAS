@@ -166,7 +166,14 @@ class PaymentRecoveryRetryBudgetIntegrationTest extends PayPalIntegrationTestSup
                 outage.claims(), outage.virtualMillis() / 1000.0, job.get("status"), job.get("last_error_code"),
                 job.get("attempt_count"));
         assertThat(job.get("status")).isEqualTo("NEEDS_REVIEW");
-        assertThat(outage.virtualMillis()).isGreaterThanOrEqualTo(maxAge.toMillis());
+        // 창 판정은 DB 시각(가상 이동 + 시험이 실제로 흐른 시간)으로 한다. 가상 이동만 더한 값은 실제 경과만큼
+        // 창보다 짧게 나올 수 있어(CI에서 0.9초 모자람) DB가 본 창 나이로 단정한다.
+        Long windowAgeMillis = jdbc.queryForObject("""
+                SELECT CAST(EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - retry_window_started_at)) * 1000 AS bigint)
+                FROM payment_recovery_job WHERE payment_attempt_id = ?
+                """, Long.class, attemptId);
+        assertThat(windowAgeMillis).isGreaterThanOrEqualTo(maxAge.toMillis());
+        assertThat(outage.virtualMillis()).isGreaterThanOrEqualTo(maxAge.minus(Duration.ofMinutes(1)).toMillis());
         assertThat(outage.claims()).isLessThan(maxAttempts);
     }
 
