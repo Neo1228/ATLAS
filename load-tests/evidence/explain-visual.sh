@@ -69,6 +69,8 @@ page = f"""<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <title>{html.escape(title or 'EXPLAIN')}</title>
 <style>{asset('bootstrap.min.css')}</style><style>{asset('pev2.css')}</style>
+<style>.capture svg rect, .capture svg foreignObject {{ transition: none !important; }}</style>
+<script>if (new URLSearchParams(location.search).has("capture")) document.documentElement.classList.add("capture");</script>
 <script>{asset('vue.global.prod.js')}</script><script>{asset('pev2.umd.js')}</script>
 </head><body>
 <div id="app" class="d-flex flex-column vh-100"><pev2 :plan-source="plan" :plan-query="query" :plan-comment="comment"></pev2></div>
@@ -79,6 +81,11 @@ Vue.createApp({{ data() {{ return {{ plan: {js(json.dumps(parsed, indent=2))}, q
 open(os.path.join(work, "index.html"), "w", encoding="utf-8").write(page)
 PY
 
-ev_screenshot "file://$work/index.html" "$out" "${EXPLAIN_WIDTH:-1600}" "${EXPLAIN_HEIGHT:-1000}"
+# pev2 moves node boxes into place with a CSS transition (pev2.css: `.ready rect, .ready foreignObject
+# {transition: all .2s}`) in the same tick it lays the tree out, while edges (paths) jump straight to their final
+# place. Headless Chrome's --screenshot does not wait for CSS transitions, so a capture could land mid-animation:
+# boxes still piled where they started, edges already final, shown as overlapping nodes (most visibly with a CTE
+# subplan box, #776). `?capture` turns those transitions off for the screenshot only; EXPLAIN_HTML still animates.
+ev_screenshot "file://$work/index.html?capture" "$out" "${EXPLAIN_WIDTH:-1600}" "${EXPLAIN_HEIGHT:-1000}"
 if [[ -n "${EXPLAIN_HTML:-}" ]]; then cp "$work/index.html" "$EXPLAIN_HTML"; fi
 echo "$out"
