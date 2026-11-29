@@ -544,6 +544,11 @@ public class PaymentServiceImpl implements PaymentService {
         webhookProcessor.markProviderAdjustmentForReview(adjustmentId, reason);
     }
 
+    @Override
+    public UUID recordReversalCreditBack(UUID reversalAdjustmentId, String providerTransactionId, String actor) {
+        return webhookProcessor.recordReversalCreditBack(reversalAdjustmentId, providerTransactionId, actor);
+    }
+
     private record PhaseStart(PaymentAttempt attempt, PaymentRequest request,
             PaymentPhase phase, String requestId) {}
 

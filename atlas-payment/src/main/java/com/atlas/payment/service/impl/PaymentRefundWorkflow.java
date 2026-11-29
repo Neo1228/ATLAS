@@ -278,14 +278,10 @@ public final class PaymentRefundWorkflow {
             String providerRefundId, String actor) {
         validateResolution(refundOperationId, outcome, providerRefundId, actor);
         String evidence = outcome == PaymentRefundState.COMPLETED ? providerRefundId : PROVIDER_REFUND_NOT_FOUND;
-        UUID attemptId = Objects.requireNonNull(transactions.execute(status ->
-                refunds.findByOperationIdForUpdate(refundOperationId)
-                        .orElseThrow(() -> notFound("Refund operation not found")).attemptId()));
         PaymentRefundOperation resolved = Objects.requireNonNull(transactions.execute(status -> {
-            // 웹훅이 PayPal 쪽 환불을 기록하는 경로와 같은 순서(결제 시도 → 환불 작업)로 잠근다. 그래야 같은 refund id 가
-            // 그 경로와 이 경로에서 동시에 원장에 들어가지 못하고 교착도 없다.
-            repository.findWithLockByAttemptId(attemptId)
-                    .orElseThrow(() -> notFound("Payment attempt for refund was not found"));
+            // 환불 작업 행을 먼저 잠그고 그 아래에서 판단한다(ADR-0116 2절: 환불 작업 → 주문 환불 요청 → 주문). 같은 환불의
+            // 웹훅도 이 행(그 refund id 의 작업이나 같은 capture 의 미확정 작업)을 먼저 잠그므로, 웹훅의 짝짓기 판정과 여기서
+            // refund id 를 저장하는 것이 이 행에서 줄을 선다. 그래서 결제 시도 행은 잠그지 않는다.
             PaymentRefundOperation operation = refunds.findByOperationIdForUpdate(refundOperationId)
                     .orElseThrow(() -> notFound("Refund operation not found"));
             if (operation.state() == PaymentRefundState.COMPLETED || operation.state() == PaymentRefundState.FAILED) {

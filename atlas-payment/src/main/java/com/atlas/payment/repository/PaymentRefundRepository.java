@@ -5,6 +5,7 @@ import com.atlas.payment.model.PaymentRefundState;
 import com.atlas.payment.persistence.projection.RefundedTotals;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -66,14 +67,6 @@ public class PaymentRefundRepository {
                 """, attemptId, idempotencyKey);
     }
 
-    public Optional<PaymentRefundOperation> findByProviderRefundIdForUpdate(String providerRefundId) {
-        return queryOne("""
-                SELECT * FROM payment_refund_operation
-                WHERE provider_refund_id = ?
-                FOR UPDATE
-                """, providerRefundId);
-    }
-
     public Optional<PaymentRefundOperation> findByOperationIdForUpdate(UUID refundOperationId) {
         return queryOne("""
                 SELECT * FROM payment_refund_operation
@@ -105,7 +98,7 @@ public class PaymentRefundRepository {
      * ({@code ProviderAdjustmentRecorder})이 둘 다 이 값을 빼므로 한쪽이 다른 쪽을 모르고 capture를 넘겨 환불하지 않는다.
      * 두 표의 원화·센트는 방향이 다르게 환산된다(ADR-0113 "환불 합"): 우리 환불은 원화가 기준이고 센트는 누적 원화를
      * HALF_UP 한 값, provider 사건은 센트가 기준이고 원화는 capture 비율로 내린 값이다. 어느 쪽이든 각 행의 원화·센트는
-     * 같은 사건의 두 표현이라 그대로 더한다.
+     * 같은 사건의 두 표현이라 그대로 더한다. 역전을 되돌린 재입금(ADR-0116)은 capture 에 그 금액을 다시 남기므로 뺀다.
      */
     public RefundedTotals refundedTotalsForAttempt(UUID attemptId) {
         return jdbc.queryForObject("""
@@ -115,8 +108,10 @@ public class PaymentRefundRepository {
                     SELECT provider_amount_minor, amount_won FROM payment_refund_operation
                     WHERE attempt_id = ? AND refund_state <> 'FAILED'
                     UNION ALL
-                    SELECT provider_amount_minor, amount_won FROM payment_provider_adjustment
-                    WHERE attempt_id = ? AND kind IN ('REFUND', 'REVERSAL', 'DISPUTE')
+                    SELECT CASE WHEN kind = 'CREDIT_BACK' THEN -provider_amount_minor ELSE provider_amount_minor END,
+                           CASE WHEN kind = 'CREDIT_BACK' THEN -amount_won ELSE amount_won END
+                    FROM payment_provider_adjustment
+                    WHERE attempt_id = ? AND kind IN ('REFUND', 'REVERSAL', 'DISPUTE', 'CREDIT_BACK')
                       AND status IN ('POSTING', 'POSTED')
                 ) refunded
                 """, (resultSet, rowNumber) -> new RefundedTotals(
@@ -135,17 +130,22 @@ public class PaymentRefundRepository {
     }
 
     /**
-     * PayPal 에 보냈을 수 있지만 refund id 를 아직 저장하지 못한 우리 환불이 있는가. operation 은 PayPal 호출 전에
-     * commit 되므로, 그 호출이 만든 refund 의 웹훅이 도착할 때는 이 행이 반드시 보인다.
+     * 환불 웹훅 하나가 가리킬 수 있는 우리 환불 작업을 한 문장으로 잠근다(ADR-0116 2절): 그 refund id 를 가진 작업과,
+     * 같은 capture 에서 아직 refund id 를 저장하지 못한 작업(FAILED 제외). 우리 환불은 작업을 commit 한 뒤 PayPal 을
+     * 부르므로, 사건이 우리 환불이면 그 작업은 둘 중 하나로 반드시 보인다.
+     *
+     * <p>운영자 종료나 PayPal 응답 기록이 그 행을 쥐고 있으면 기다렸다가, 커밋된 새 행으로 조건을 다시 본다(READ COMMITTED 의
+     * {@code FOR UPDATE} 재확인). 그래서 id 를 저장하는 쪽과 이 조회가 같은 행에서 줄을 서고, 두 번째로 다시 찾는 조회가
+     * 필요 없다. 여러 행은 작업 id 순으로 잠근다.
      */
-    public boolean hasProviderRefundInFlight(UUID attemptId) {
-        Boolean exists = jdbc.queryForObject("""
-                SELECT EXISTS (
-                    SELECT 1 FROM payment_refund_operation
-                    WHERE attempt_id = ? AND refund_state <> 'FAILED' AND provider_refund_id IS NULL
-                )
-                """, Boolean.class, attemptId);
-        return Boolean.TRUE.equals(exists);
+    public List<PaymentRefundOperation> lockRefundsMatchingEvent(String providerRefundId, String captureId) {
+        return jdbc.query("""
+                SELECT * FROM payment_refund_operation
+                WHERE provider_refund_id = ?
+                   OR (capture_id = ? AND provider_refund_id IS NULL AND refund_state <> 'FAILED')
+                ORDER BY refund_operation_id
+                FOR UPDATE
+                """, ROW_MAPPER, providerRefundId, captureId);
     }
 
     /**

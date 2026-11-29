@@ -2,6 +2,7 @@ package com.atlas.order.service;
 
 import com.atlas.order.dto.response.RefundResponse;
 import com.atlas.order.dto.request.OrderRequest;
+import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
 import java.util.UUID;
 
 public interface OrderRefundService {
@@ -20,8 +21,15 @@ public interface OrderRefundService {
     /**
      * PayPal 쪽에서 시작된 환불·역전을 판매자 원장에서 차감한다(ADR-0111). 결제 시도가 한 판매자 주문에만
      * 속하면 기존 환불 분개(보류금 먼저, 그다음 지급 가능액)를 쓰고, 여러 판매자에 걸치면 돈을 움직이지 않고 검토로 넘긴다.
+     * 재입금({@code CREDIT_BACK})은 되돌리는 역전의 환불 분개를 반대 방향으로 옮긴다(ADR-0116).
      */
     void applyProviderAdjustment(UUID adjustmentId);
+    /**
+     * 차지백에서 판매자가 이겨 PayPal 이 돌려준 역전 금액을 운영자가 확인한 PayPal 거래 id 로 판매자에게 다시 넣는다
+     * (ADR-0116). 기록과 원장 반영이 한 트랜잭션이고, 같은 거래 id 의 재요청은 같은 재입금을 돌려준다.
+     */
+    PaymentProviderAdjustmentResponse creditBackProviderReversal(UUID reversalAdjustmentId,
+            String providerTransactionId, String actor);
     /**
      * 이 판매자의 송금에서 남겨 둬야 할 진행 중 분쟁 원화 합(ADR-0115). 분쟁 결제 시도가 여러 판매자 주문을 담았으면
      * 누구 몫인지 정할 근거가 없어 담긴 판매자 모두에게 분쟁 금액 전부를 센다.

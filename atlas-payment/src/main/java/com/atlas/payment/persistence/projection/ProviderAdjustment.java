@@ -4,6 +4,7 @@ import com.atlas.payment.model.ProviderAdjustmentKind;
 import com.atlas.payment.model.ProviderAdjustmentStatus;
 import java.util.UUID;
 
+/** {@code creditedAdjustmentId}는 재입금({@code CREDIT_BACK}) 행이 되돌리는 역전 행이고, 다른 종류는 null 이다. */
 public record ProviderAdjustment(
         UUID adjustmentId,
         ProviderAdjustmentKind kind,
@@ -11,5 +12,6 @@ public record ProviderAdjustment(
         UUID attemptId,
         Long amountWon,
         ProviderAdjustmentStatus status,
-        String reviewReason) {
+        String reviewReason,
+        UUID creditedAdjustmentId) {
 }

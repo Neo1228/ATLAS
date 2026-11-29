@@ -13,5 +13,7 @@ public enum SettlementStatementEntryType {
     ORDER_CAPTURE,
     CHECKOUT_ALLOCATION,
     REFUND_REVERSAL,
+    /** 환불 분개 한 건(차지백 역전)을 되돌린 재입금(ADR-0116). 판매자 몫이 늘어나므로 signed amount 가 양수다. */
+    CREDIT_BACK,
     PAYOUT
 }
