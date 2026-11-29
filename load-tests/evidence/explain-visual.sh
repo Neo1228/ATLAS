@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Turns EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) output into a PNG with pev2 (dalibo), rendered locally:
+# a standalone HTML page loads pinned npm assets from a local cache and headless Chrome screenshots it.
+# The plan never leaves the machine (no explain.dalibo.com or any other site); a CSP blocks remote loads.
+#
+#   explain-visual.sh <plan.json> <out.png> [query.sql|-] [title]
+#
+# Env: EXPLAIN_WIDTH (1600), EXPLAIN_HEIGHT (1000), CHROME (Chrome/Chromium binary),
+#      ATLAS_EVIDENCE_CACHE (~/.cache/atlas-evidence; assets are downloaded once and integrity-checked).
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+ev_need curl python3 openssl tar
+
+[[ $# -ge 2 && $# -le 4 ]] || ev_die "usage: explain-visual.sh <plan.json> <out.png> [query.sql|-] [title]"
+plan="$1" out="$2" query="${3:--}" title="${4:-}"
+[[ -f "$plan" ]] || ev_die "no such plan file: $plan"
+[[ "$query" == "-" || -f "$query" ]] || ev_die "no such query file: $query"
+
+chrome="${CHROME:-}"
+if [[ -z "$chrome" ]]; then
+  for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" google-chrome chromium chromium-browser; do
+    if command -v "$c" >/dev/null 2>&1 || [[ -x "$c" ]]; then chrome="$c"; break; fi
+  done
+fi
+[[ -n "$chrome" ]] || ev_die "Chrome/Chromium not found; set CHROME"
+
+# name|version|npm integrity|file inside the package
+assets=(
+  "pev2|1.25.0|sha512-Znxamm312oKWK/1q6XexHUn/a4UkquWh24Pii5VFOcoh2iMOBmrnCi88y4KMQAYhdjOJDC4Zfq3aGUoH34hEUA==|dist/pev2.umd.js dist/pev2.css"
+  "vue|3.5.46|sha512-0kW5CgfjMPBqmH158049SaE1muufp+K/ZyrwvSEwrwYky6QB7zL2y8kXfruneKb9O12eh0xAJL6CVSpzb9o0Kg==|dist/vue.global.prod.js"
+  "bootstrap|5.3.9|sha512-20cU0rcfw8WdxtVbmfU+xT2EjvVTw9Ror/h1Qvd7DXCujRg8OO9mdBCsmTHdJFf3BuadmBNJtgIuUXsBqSkk/w==|dist/css/bootstrap.min.css"
+)
+cache="${ATLAS_EVIDENCE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/atlas-evidence}"
+work="$(mktemp -d "${TMPDIR:-/tmp}/atlas-explain.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+for entry in "${assets[@]}"; do
+  IFS='|' read -r name version integrity files <<<"$entry"
+  dir="$cache/$name-$version"
+  if [[ ! -f "$dir/.ok" ]]; then
+    mkdir -p "$dir"
+    tgz="$dir/package.tgz"
+    curl -fsSL --max-time 120 -o "$tgz" "https://registry.npmjs.org/$name/-/$name-$version.tgz" \
+      || ev_die "cannot download $name@$version from the npm registry"
+    actual="sha512-$(openssl dgst -sha512 -binary "$tgz" | openssl base64 -A)"
+    [[ "$actual" == "$integrity" ]] || { rm -f "$tgz"; ev_die "integrity mismatch for $name@$version"; }
+    tar -xzf "$tgz" -C "$dir"
+    rm -f "$tgz"
+    touch "$dir/.ok"
+  fi
+  for f in $files; do cp "$dir/package/$f" "$work/"; done
+done
+
+python3 - "$plan" "$query" "$title" "$work/index.html" <<'PY'
+import html, json, sys
+plan_path, query_path, title, out = sys.argv[1:]
+raw = open(plan_path, encoding="utf-8").read()
+try:
+    parsed = json.loads(raw)
+except ValueError as error:
+    sys.exit(f"plan is not JSON (use EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) and psql -XAt): {error}")
+if isinstance(parsed, dict):
+    parsed = [parsed]
+if not (isinstance(parsed, list) and parsed and isinstance(parsed[0], dict) and "Plan" in parsed[0]):
+    sys.exit("plan JSON has no top-level Plan node")
+query = "" if query_path == "-" else open(query_path, encoding="utf-8").read()
+def js(value):
+    return json.dumps(value).replace("</", "<\\/")
+page = f"""<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'unsafe-inline' 'unsafe-eval'; style-src file: 'unsafe-inline'; img-src file: data:; font-src file: data:">
+<title>{html.escape(title or 'EXPLAIN')}</title>
+<link rel="stylesheet" href="bootstrap.min.css"><link rel="stylesheet" href="pev2.css">
+<script src="vue.global.prod.js"></script><script src="pev2.umd.js"></script>
+</head><body>
+<div id="app" class="d-flex flex-column vh-100"><pev2 :plan-source="plan" :plan-query="query" :plan-comment="comment"></pev2></div>
+<script>
+Vue.createApp({{ data() {{ return {{ plan: {js(json.dumps(parsed, indent=2))}, query: {js(query)}, comment: {js(title)} }}; }} }})
+  .component("pev2", pev2.Plan).mount("#app");
+</script></body></html>"""
+open(out, "w", encoding="utf-8").write(page)
+PY
+
+mkdir -p "$(dirname "$out")"
+out_abs="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+"$chrome" --headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
+  --disable-background-networking --disable-extensions --disable-sync --user-data-dir="$work/profile" \
+  --window-size="${EXPLAIN_WIDTH:-1600},${EXPLAIN_HEIGHT:-1000}" --virtual-time-budget=15000 \
+  --screenshot="$out_abs" "file://$work/index.html" >/dev/null 2>&1 \
+  || ev_die "headless Chrome failed"
+[[ -s "$out_abs" ]] || ev_die "no screenshot written"
+echo "$out"

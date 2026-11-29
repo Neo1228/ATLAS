@@ -241,6 +241,7 @@ Location A/B API는 각각 `http://127.0.0.1:8090`·`http://127.0.0.1:8091`이�
 ## 부하·성능 검증
 
 - k6 시나리오: [`load-tests/`](../load-tests/)
+- PR 관측 근거(지정 commit 스택 기동, 장애 구간 Grafana 주석, 단일 패널 캡처, 로컬 pev2 실행 계획 이미지, `evidence` 브랜치 게시, 기존 PR 본문 덧붙이기): [`load-tests/evidence/`](../load-tests/evidence/README.md). 사고 대시보드는 [`atlas-incident.json`](../grafana/dashboards/atlas-incident.json)
 - 기본 동작: 실제 API로 checkout 예약·도메인 상태 검증, 외부 payment provider 호출 0건
 - PayPal Sandbox: [buyer-checkout](../load-tests/buyer-checkout.js)의 `paypal-sandbox-order-smoke`는 order 1회 생성, `paypal-sandbox-verify`는 수동 Buyer approval 뒤 `CAPTURED`·`PAID` 확인. Gate4 smoke도 1회만 허용; 기본 부하의 PSP 호출 0건
 - Coupon redemption: coupon cap 경합 검증만 수행. 결제 부하와 분리
