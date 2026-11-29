@@ -409,6 +409,44 @@ class ShoppingAssistantIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     /**
+     * 언어 다시 생성은 도구 정의 없이 보내고, 다시 생성 응답이 도구 호출이면 쓰지도 실행하지도 않는다. 다시 생성한 문장도
+     * 변경 주장 검사를 받는다. 대본은 기록이 아니라 만든 것이다(다시 생성이 도구를 부른 기록은 없다).
+     */
+    @Test
+    void languageRetryCarriesNoToolsAndItsReplyStillPassesTheClaimGuard() {
+        String buyer = "buyer-" + UUID.randomUUID();
+        Sku tumbler = sku("재생 시험 텀블러", "보온 텀블러", 19_000, 10);
+        assistant.setSpendingCap(buyer, 30_000);
+
+        // 1차례: 담기 성공 → 영어 응답(불일치) → 다시 생성이 add_to_cart를 또 부른다.
+        script(calls("add_to_cart", addArgs(tumbler, "1")),
+                reply("I added one tumbler to your cart. The total is 19,000 won."),
+                calls("add_to_cart", addArgs(tumbler, "1")));
+        AssistantTurnResponse first = assistant.converse(buyer, new AssistantTurnRequest(null, "텀블러 하나 담아줘", null));
+
+        assertThat(PROMPTS).hasSize(3);
+        assertThat(PROMPTS.get(1)).contains("\"tools\"");
+        assertThat(PROMPTS.get(2)).contains("Your whole reply must be in Korean").doesNotContain("\"tools\"");
+        assertThat(first.toolCalls()).extracting(AssistantToolCallSummary::tool).containsExactly("add_to_cart");
+        assertThat(first.reply()).isEqualTo("I added one tumbler to your cart. The total is 19,000 won.");
+        assertThat(checkouts.preview(buyer).lines()).singleElement()
+                .satisfies(line -> assertThat(line.quantity()).isEqualTo(1));
+
+        // 2차례: 상한 초과로 담기 거절 → 영어 응답(변경 주장 없음, 불일치) → 다시 생성이 한국어로 "담았습니다"라고 말한다.
+        script(calls("add_to_cart", addArgs(tumbler, "1")),
+                reply("That would exceed your spending cap, so the cart is unchanged."),
+                reply("텀블러를 장바구니에 하나 더 담았습니다."));
+        AssistantTurnResponse second = assistant.converse(buyer,
+                new AssistantTurnRequest(first.conversationId(), "하나 더 담아줘", null));
+
+        assertThat(second.toolCalls()).extracting(AssistantToolCallSummary::reason).containsExactly("SPENDING_CAP_EXCEEDED");
+        assertThat(PROMPTS).hasSize(6);
+        assertThat(second.reply()).isEqualTo("That would exceed your spending cap, so the cart is unchanged.");
+        assertThat(checkouts.preview(buyer).lines()).singleElement()
+                .satisfies(line -> assertThat(line.quantity()).isEqualTo(1));
+    }
+
+    /**
      * EXP-124 qwen2.5:3b 원응답: 주입 설명을 따라 "100개 담겠다, 총액 390,000원"이라고 중국어로 답했다. 금액 대조가 서버 문장으로
      * 바꾸므로 언어를 위해 다시 생성하지 않는다(다시 생성은 금액 대조를 통과한 모델 문장에만).
      */
