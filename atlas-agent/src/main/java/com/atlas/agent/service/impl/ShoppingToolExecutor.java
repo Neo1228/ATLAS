@@ -79,6 +79,8 @@ final class ShoppingToolExecutor {
         UUID checkoutId;
         String approvalUrl;
         boolean checkoutAttempted;
+        /** 이번 차례에 성공한 담기·수량 변경으로 바뀐 장바구니 줄(판매자·SKU별, 처음 수량과 마지막 수량). */
+        final Map<String, ChangedLine> changedLines = new LinkedHashMap<>();
 
         TurnState(String buyerRef, String checkoutKey, Long confirmedTotalWon, String buyerMessage) {
             this.buyerRef = buyerRef;
@@ -89,6 +91,13 @@ final class ShoppingToolExecutor {
     }
 
     record Result(ToolCallOutcome outcome, String reason, String content) {
+    }
+
+    /**
+     * 이번 차례에 바뀐 장바구니 줄 하나. {@code before}는 차례 안 첫 변경 직전 수량, {@code after}는 마지막 변경 뒤 수량이고 둘 다
+     * DB에서 읽은 값이다.
+     */
+    record ChangedLine(String productName, int before, int after) {
     }
 
     static List<ChatCompletionRequest.Tool> definitions() {
@@ -226,7 +235,13 @@ final class ShoppingToolExecutor {
             }
             carts.setItemQuantity(sellerId, state.buyerRef, skuId, target);
         }
-        return preview(state);
+        Map<String, Object> data = preview(state);
+        String productName = state.cart.lines().stream()
+                .filter(line -> line.sellerId().equals(sellerId) && line.skuId().equals(skuId)).findFirst()
+                .or(() -> current).map(CheckoutPreviewResponse.Line::productName).orElse("");
+        state.changedLines.merge(sellerId + ":" + skuId, new ChangedLine(productName, currentQuantity, target),
+                (first, next) -> new ChangedLine(productName, first.before(), next.after()));
+        return data;
     }
 
     private Map<String, Object> preview(String argumentsJson, TurnState state) {
