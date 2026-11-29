@@ -264,7 +264,10 @@ class CheckoutBuyerHoldLimitIntegrationTest extends PayPalIntegrationTestSupport
                 .isEqualTo(BuyerCheckoutState.RESERVED);
     }
 
-    /** 예산은 재고 대비다. 재고 100개 SKU에서 같은 계정 돌리기(5개씩)는 예산에 닿지 않아 Buyer별 쿨다운만 남는다. */
+    /**
+     * 예산은 재고 대비다. 재고 100개 SKU에서 같은 계정 돌리기(5개씩)는 예산에 닿지 않아 Buyer별 쿨다운만 남는다.
+     * 다른 Buyer가 지금 잡고 있는 수량(90개)도 재고로 센다. 판매 가능 수량(10개)만 재고로 보면 예산에 닿는다.
+     */
     @Test
     void theSameTurnsOnAWellStockedSkuStayWithinTheBudget() {
         Sku sku = sku("turns-stocked", 100);
@@ -273,6 +276,12 @@ class CheckoutBuyerHoldLimitIntegrationTest extends PayPalIntegrationTestSupport
             String account = "stocked-hoarder-" + turn + "-" + UUID.randomUUID();
             accounts.add(account);
             expiredWholeStockHold(sku, account, Duration.ofMinutes(41 - 10L * turn));
+        }
+        for (int buyer = 0; buyer < 2; buyer++) {
+            String holder = "stocked-holder-" + buyer + "-" + UUID.randomUUID();
+            carts.setItemQuantity(sku.sellerId(), holder, sku.skuId(), 45);
+            assertThat(checkouts.checkout(holder, "holder-" + UUID.randomUUID()).state())
+                    .isEqualTo(BuyerCheckoutState.RESERVED);
         }
 
         String first = accounts.getFirst();
