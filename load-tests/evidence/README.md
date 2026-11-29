@@ -8,7 +8,8 @@ PR과 이슈 본문에 장애 구간과 수정 효과를 실제 도구 화면(Gr
 | `compose.evidence.yaml` | `compose.yaml` 위 overlay: 앱 이미지, 겹치지 않는 포트, 기본 꺼진 지표 켜기, `atlasexp` 라벨, 선택 도구(profile) |
 | `annotate.sh` | Grafana 영역 주석(태그 `fault`)으로 장애 주입 구간 표시 |
 | `render-panel.sh` | grafana-image-renderer로 패널 하나를 고정 크기 PNG로 캡처 |
-| `explain-visual.sh` | `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 로컬 pev2 + headless Chrome으로 PNG 변환 |
+| `explain-visual.sh` | `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 로컬 독립 HTML(pev2) + headless Chrome으로 PNG 변환 |
+| `capture-url.sh` | 스택의 로컬 도구 화면(Jaeger trace, WireMock 요청 기록, Mailpit 등)을 headless Chrome으로 캡처 |
 | `publish.sh` | `evidence` 브랜치에 이미지 커밋·push, 마크다운 이미지 줄 출력 |
 | `append-pr-section.sh` | 기존(닫힌 PR 포함) PR 본문 끝에 절 하나만 안전하게 덧붙임 |
 | [`grafana/dashboards/atlas-incident.json`](../../grafana/dashboards/atlas-incident.json) | 패널마다 질문 하나인 사고 대시보드(uid `atlas-incident-local`) |
@@ -24,7 +25,8 @@ load-tests/evidence/stack.sh down before
 ```
 
 - `up <tag> <commit>`: `<commit>`을 임시 worktree에서 `bootJar`로 빌드해 `atlas-application:ev-<sha12>` 이미지를 만들고(있으면 재사용), compose 프로젝트 `atlas-ev-<tag>`로 `observability` profile을 띄운 뒤 actuator와 Grafana 준비까지 기다린다. 대시보드·provisioning·compose 파일은 이 checkout의 것이고 앱 이미지만 `<commit>`의 것이다. 오래된 commit의 앱이 지금 `compose.yaml`에 없는 환경 변수를 요구하면 `ENV_FILE`이나 `EV_COMPOSE_FILES`로 넣는다.
-- 기본 포트(모두 127.0.0.1): API 28180, actuator 28181, Grafana 23000, Prometheus 29090, PostgreSQL 25432, Jaeger 26686, Toxiproxy API 28474. 두 스택을 동시에 띄울 때는 `EV_APP_PORT`, `EV_MGMT_PORT`, `EV_GRAFANA_PORT`, `EV_PROM_PORT`, `EV_PG_PORT`, `EV_JAEGER_PORT`, `EV_TOXI_PORT`를 바꾼다. 모든 하위 명령에 같은 환경을 준다.
+- 기본 포트(모두 127.0.0.1): API 28180, actuator 28181, Grafana 23000, Prometheus 29090, PostgreSQL 25432, Jaeger 26686, Toxiproxy API 28474, WireMock 28090. 두 스택을 동시에 띄울 때는 `EV_APP_PORT`, `EV_MGMT_PORT`, `EV_GRAFANA_PORT`, `EV_PROM_PORT`, `EV_PG_PORT`, `EV_JAEGER_PORT`, `EV_TOXI_PORT`, `EV_WIREMOCK_PORT`를 바꾼다. 모든 하위 명령에 같은 환경을 준다.
+- 캐시(`ATLAS_EVIDENCE_CACHE`, 기본 `~/.cache/atlas-evidence`, 저장소 밖): `agents/`(OTel agent), `out/<tag>/`(앱 컨테이너의 `/ev-out`, JFR 기록 등), pev2 자산.
 - overlay가 켜는 것: `server.tomcat.mbeanregistry.enabled`(Tomcat 스레드 지표), `atlas.observability.database-signals.enabled`(락 대기·큐 테이블 지표, 5초 주기). 운영 설정 파일은 바꾸지 않는다.
 - Colima는 홈 디렉터리만 VM에 공유한다. `/tmp` 아래 worktree에서 `up`하면 bind mount가 실패하므로 홈 아래 checkout에서 실행한다(스크립트가 먼저 거부한다).
 - 컨테이너에는 `atlasexp=<tag>` 라벨이 붙는다. 시간에 민감한 측정은 호스트 잠금을 잡고 돌리고, 끝나면 `down`으로 볼륨까지 지운다.
@@ -33,8 +35,18 @@ load-tests/evidence/stack.sh down before
 
 | profile | 추가되는 것 | 비고 |
 | --- | --- | --- |
-| `trace` | Jaeger UI, 앱에 OpenTelemetry Java agent | agent는 overlay의 `JAVA_TOOL_OPTIONS`로만 붙는다. 버전·SHA-256 고정, 캐시에 한 번 내려받음. trace만 내보내고 지표는 Micrometer 그대로 |
-| `fault` | Toxiproxy와 `load-tests/toxiproxy/*.json`의 proxy | `up`이 `configure-proxies.sh`로 proxy를 만든다. 앱을 proxy로 돌리는 배선(예: `ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026`)은 시나리오가 정한다 |
+| `trace` | Jaeger 2.23.0 UI, 앱에 OpenTelemetry Java agent | 아래 "trace profile" 참고 |
+| `fault` | Toxiproxy 2.12.0과 `load-tests/toxiproxy/*.json`의 proxy | `up`이 `configure-proxies.sh`로 proxy를 만든다. 앱을 proxy로 돌리는 배선(예: `ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026`)은 시나리오가 정한다 |
+| `stub` | WireMock GUI(`holomekc/wiremock-gui:3.13.217`) | 요청 기록 화면 `/__admin/webapp`. `PAYPAL_BASE_URL=http://wiremock:8080`으로 앱을 돌리고 stub·fault는 admin API로 건다 |
+
+trace profile:
+
+- agent: `opentelemetry-javaagent.jar` v2.34.0, SHA-256 `da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d`. `up`이 GitHub release에서 `agents/`로 한 번 내려받고 해시가 다르면 거부한다.
+- 붙이는 방법: overlay의 `JAVA_TOOL_OPTIONS`로만 붙인다. 앱의 운영 설정과 의존성은 그대로이므로 수정 전 commit에도 같은 방식으로 붙는다.
+- 켜는 계측: `-Dotel.instrumentation.jdbc-datasource.enabled=true`(요청 안의 `DataSource#getConnection`, 즉 Hikari 대기 span), `-Dotel.instrumentation.methods.include=$EV_OTEL_METHODS`(기본 `JavaMailSenderImpl[send]`, `ChatCompletionServiceImpl[complete]`, `ShoppingToolExecutor[execute]`; 그 commit에 없는 클래스는 무시된다). trace만 내보내고 지표·로그 exporter는 끈다(대시보드는 Micrometer 그대로).
+- 2026-11-29 스모크(Spring Boot 4.1.2, Tomcat 11, a9fb4183): `GET /api/products` 한 요청의 trace에 server span(`tomcat-10.0` 계측)과 JDBC `SELECT` client span이 나타났다. `HikariDataSource.getConnection` span은 worker(`PaymentRecoveryWorker.poll` 등)와 `/actuator/prometheus` trace에만 있었고 이 요청 trace에는 없었다(원인은 확정하지 못함). 요청 안의 연결 대기를 보여야 하는 시나리오는 먼저 확인한다.
+
+JFR 같은 JVM 옵션은 `EV_JAVA_OPTS_EXTRA='-XX:StartFlightRecording=filename=/ev-out/app.jfr,settings=profile'`로 더하고, 결과는 `out/<tag>/`에서 `jfr view`나 JDK Mission Control로 연다.
 
 시나리오 전용 배선은 overlay 파일로 만들고 `EV_COMPOSE_FILES=a.yaml:b.yaml`로 마지막에 얹는다. 기타 compose 명령은 `stack.sh compose <tag> <args...>`로 같은 프로젝트에 보낸다.
 
@@ -84,11 +96,24 @@ load-tests/evidence/render-panel.sh atlas-incident-local 8 "$T0" "$T1" out/paypa
 load-tests/evidence/explain-visual.sh plan.json out/plan-before.png q.sql "수정 전: 판매자 원장 합계"
 ```
 
-- `explain-visual.sh <plan.json> <out.png> [query.sql|-] [title]`: 고정 버전 pev2·Vue·Bootstrap npm 패키지를 캐시(`ATLAS_EVIDENCE_CACHE`, 기본 `~/.cache/atlas-evidence`)에 한 번 내려받아 integrity를 확인하고, 그 파일만 읽는 HTML(CSP로 외부 요청 차단)을 headless Chrome으로 찍는다. 계획은 외부 사이트에 올리지 않는다. `EXPLAIN_WIDTH`(1600), `EXPLAIN_HEIGHT`(1000), `CHROME`.
+- `explain-visual.sh <plan.json> <out.png> [query.sql|-] [title]`: 고정 버전 npm 패키지(pev2 1.25.0, Vue 3.5.46, Bootstrap 5.3.9)를 캐시에 한 번 내려받아 integrity를 확인하고, 자산과 계획을 한 파일에 넣은 독립 HTML(CSP로 네트워크·파일 읽기 차단)을 headless Chrome으로 찍는다. 계획은 외부 사이트에 올리지 않는다. `EXPLAIN_WIDTH`(1600), `EXPLAIN_HEIGHT`(1000), `CHROME`, `EXPLAIN_HTML`(독립 HTML도 남길 경로).
 
 ## 5. 다른 도구 화면
 
-직접 그린 SVG·HTML 대신 실제 도구를 캡처한다. 터미널은 녹화기(`vhs` 또는 `asciinema` + `agg`)로 GIF를 만들고, 트레이스는 `trace` profile의 Jaeger UI, 외부 화면(PayPal Sandbox 등)은 Chrome으로 찍는다. 이메일, 토큰, 계정 id, 홈 경로는 게시 전에 가린다.
+직접 그린 SVG·HTML 대신 실제 도구를 캡처한다. 이메일, 토큰, 계정 id, 홈 경로는 게시 전에 가린다.
+
+- `capture-url.sh <url> <out.png> [width] [height]`: 루프백 URL(`http://127.0.0.1:<port>/...`, `localhost`, `file://`)만 받아 새 브라우저 프로필로 찍는다(기본 1600×1000). 예: Jaeger trace `http://127.0.0.1:26686/trace/<traceId>`, WireMock `http://127.0.0.1:28090/__admin/webapp`. 로그인이 필요한 외부 화면(PayPal Sandbox)은 사용자의 Chrome으로 찍는다.
+
+호스트 도구(2026-11-29 `brew`로 설치해 확인한 버전):
+
+| 도구 | 버전 | 쓰임 |
+| --- | --- | --- |
+| `vhs` (+ `ttyd`) | 0.12.1 (ttyd 1.7.7) | `.tape` 스크립트로 터미널 세션을 GIF로 녹화 |
+| `mitmproxy` cask (`mitmweb`) | 12.3.1 | reverse 모드로 외부 호출(PayPal, LLM) 앞에 두고 flow 목록 캡처. Authorization, 토큰, payer email은 가린다 |
+| `pg_activity` | 3.6.2 | 차단·대기 세션 화면(`vhs`로 녹화). `libpq`의 `psql` 필요 |
+| `libpq` (keg-only) | 19.0 | `PATH="$(brew --prefix libpq)/bin:$PATH"`. 예: `pg_activity -h 127.0.0.1 -p 25432 -U atlas -d atlas` |
+
+이미 있는 도구: JDK 25의 JFR과 `jfr`, Toxiproxy, Mailpit, Grafana(알림·state timeline), k6 web dashboard(`K6_WEB_DASHBOARD_EXPORT`로 HTML 저장 후 `capture-url.sh file://...`), Chrome. 선택: `brew install --cask jdk-mission-control`.
 
 ## 6. 게시
 
@@ -116,5 +141,5 @@ load-tests/evidence/append-pr-section.sh 721 section.md
 
 ## 알려진 한계
 
-- 2026-11-29 스모크에서 PostgreSQL 컨테이너를 60초 멈추자 그 구간에 앱 스크레이프가 시간 초과(`up=0`)로 빠졌다. DB를 멈추는 장애에서는 패널 선이 끊기므로 그 구간 값은 캡처로 주장하지 않는다.
+- 2026-11-29 스모크에서 PostgreSQL 컨테이너를 60초 멈추자 그 구간에 앱 스크레이프가 시간 초과(`up=0`)로 빠졌다. DB를 멈추는 장애에서는 gauge 패널 선이 끊기므로 그 구간 값은 캡처로 주장하지 않는다. `rate`·`histogram_quantile` 패널(1, 2, 6, 8, 10)은 1분 창이라 스크레이프가 빠진 뒤에도 장애 전 표본으로 선이 잠시 이어진다.
 - 단일 호스트, 합성 부하. 캡처는 시나리오 설명용이며 용량 주장의 근거가 아니다. 수치는 EXP 마크다운 표가 정본이다.

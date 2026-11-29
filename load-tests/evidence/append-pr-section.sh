@@ -23,8 +23,9 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/atlas-pr-$pr.XXXXXX")"
 echo "work dir: $work" >&2
 
 fetch_body() {
-  gh pr view "$pr" --repo "$repo" --json body \
-    | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["body"])' >"$1"
+  local json
+  json="$(gh pr view "$pr" --repo "$repo" --json body)" || ev_die "cannot read PR #$pr in $repo"
+  python3 -c 'import json, sys; sys.stdout.write(json.loads(sys.argv[1])["body"])' "$json" >"$1"
 }
 fetch_body "$work/old.md"
 

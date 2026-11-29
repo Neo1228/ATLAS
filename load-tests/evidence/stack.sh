@@ -10,8 +10,10 @@
 #   stack.sh ps <tag> | down <tag>       list | stop and delete containers and volumes of the project
 #
 # Env: JAVA_HOME (JDK 25 for the build); ports EV_APP_PORT 28180, EV_MGMT_PORT 28181, EV_GRAFANA_PORT 23000,
-#      EV_PROM_PORT 29090, EV_PG_PORT 25432, EV_JAEGER_PORT 26686, EV_TOXI_PORT 28474 (change them to run two
-#      stacks at once); EV_PROFILES opt-in tools: "trace" (Jaeger + OTel Java agent), "fault" (Toxiproxy);
+#      EV_PROM_PORT 29090, EV_PG_PORT 25432, EV_JAEGER_PORT 26686, EV_TOXI_PORT 28474, EV_WIREMOCK_PORT 28090
+#      (change them to run two stacks at once); EV_PROFILES opt-in tools: "trace" (Jaeger + OTel Java agent),
+#      "fault" (Toxiproxy), "stub" (WireMock GUI); EV_OTEL_METHODS (methods.include list for "trace");
+#      EV_JAVA_OPTS_EXTRA more JVM flags for the app (e.g. -XX:StartFlightRecording=filename=/ev-out/app.jfr);
 #      EV_COMPOSE_FILES extra overlays, ':'-separated, applied last (scenario-specific wiring);
 #      ENV_FILE optional --env-file (e.g. .env.local; never printed). Use the same env for every subcommand.
 set -euo pipefail
@@ -23,6 +25,9 @@ OTEL_AGENT_SHA256=da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac850955
 cache="${ATLAS_EVIDENCE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/atlas-evidence}"
 export EV_AGENT_DIR="$cache/agents"
 mkdir -p "$EV_AGENT_DIR"
+# Methods traced as internal spans when "trace" is on (SMTP send, LLM call, assistant tool call); classes that do
+# not exist at the chosen commit are ignored by the agent.
+: "${EV_OTEL_METHODS:=org.springframework.mail.javamail.JavaMailSenderImpl[send];com.atlas.ai.service.impl.ChatCompletionServiceImpl[complete];com.atlas.agent.service.impl.ShoppingToolExecutor[execute]}"
 read -r -a profiles <<<"${EV_PROFILES:-}"
 
 cmd="${1:-}"
@@ -71,9 +76,12 @@ otel_agent() {
     mv "$jar.part" "$jar"
   fi
   # Traces only; metrics stay on Micrometer/Prometheus so dashboards do not change when tracing is on.
+  # jdbc-datasource adds DataSource#getConnection spans, i.e. the Hikari wait inside a request.
   echo "-javaagent:/ev-agents/$(basename "$jar") -Dotel.service.name=atlas-application" \
     "-Dotel.exporter.otlp.endpoint=http://jaeger:4318 -Dotel.exporter.otlp.protocol=http/protobuf" \
-    "-Dotel.metrics.exporter=none -Dotel.logs.exporter=none"
+    "-Dotel.metrics.exporter=none -Dotel.logs.exporter=none" \
+    "-Dotel.instrumentation.jdbc-datasource.enabled=true" \
+    "-Dotel.instrumentation.methods.include=$EV_OTEL_METHODS"
 }
 
 compose() {
@@ -88,7 +96,9 @@ compose() {
   [[ -n "${ENV_FILE:-}" ]] && args+=(--env-file "$ENV_FILE")
   args+=(--profile observability)
   for p in ${profiles[@]+"${profiles[@]}"}; do args+=(--profile "$p"); done
-  EV_TAG="$tag" ATLAS_APP_IMAGE="${ATLAS_APP_IMAGE:-atlas-application:local}" docker compose "${args[@]}" "$@"
+  EV_OUT_DIR="$cache/out/$tag"
+  mkdir -p "$EV_OUT_DIR"
+  EV_TAG="$tag" EV_OUT_DIR="$EV_OUT_DIR" ATLAS_APP_IMAGE="${ATLAS_APP_IMAGE:-atlas-application:local}" docker compose "${args[@]}" "$@"
 }
 
 wait_http() {
@@ -114,7 +124,9 @@ case "$cmd" in
     fi
     ATLAS_APP_IMAGE="$(image_for "$2")"
     export ATLAS_APP_IMAGE
-    if has_profile trace; then EV_JAVA_TOOL_OPTIONS="$(otel_agent)"; export EV_JAVA_TOOL_OPTIONS; fi
+    EV_JAVA_TOOL_OPTIONS="${EV_JAVA_OPTS_EXTRA:-}"
+    if has_profile trace; then EV_JAVA_TOOL_OPTIONS="$(otel_agent) $EV_JAVA_TOOL_OPTIONS"; fi
+    export EV_JAVA_TOOL_OPTIONS
     compose "$1" up -d --no-build >&2
     wait_http "http://127.0.0.1:${EV_MGMT_PORT:-28181}/actuator/health" "application"
     wait_http "$GRAFANA_URL/api/health" "grafana"
@@ -129,6 +141,8 @@ case "$cmd" in
     echo "grafana    $GRAFANA_URL/d/atlas-incident-local"
     if has_profile trace; then echo "jaeger     http://127.0.0.1:${EV_JAEGER_PORT:-26686}"; fi
     if has_profile fault; then echo "toxiproxy  http://127.0.0.1:${EV_TOXI_PORT:-28474}"; fi
+    if has_profile stub; then echo "wiremock   http://127.0.0.1:${EV_WIREMOCK_PORT:-28090}/__admin/webapp"; fi
+    echo "out dir    $cache/out/$1 (container /ev-out)"
     ;;
   k6)
     [[ $# -ge 2 ]] || ev_die "usage: stack.sh k6 <tag> <script.js> [k6 run args]"

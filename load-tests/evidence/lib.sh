@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared helpers for load-tests/evidence/*.sh. Source it; do not run it.
 # Defaults match compose.evidence.yaml so every script talks to the same stack.
 
@@ -47,4 +48,27 @@ PY
 
 ev_grafana_curl() {
   curl -fsS --max-time "${EV_CURL_TIMEOUT:-90}" -u "${GRAFANA_USER}:${GRAFANA_PASSWORD}" "$@"
+}
+
+# Headless Chrome screenshot of a URL at a fixed viewport: ev_screenshot <url> <out.png> <width> <height>.
+# Fresh throwaway profile each time, so no cookies or logins of the user's browser are used.
+ev_screenshot() {
+  local url="$1" out="$2" width="$3" height="$4" chrome="${CHROME:-}" c profile out_abs
+  if [[ -z "$chrome" ]]; then
+    for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" google-chrome chromium chromium-browser; do
+      if command -v "$c" >/dev/null 2>&1 || [[ -x "$c" ]]; then chrome="$c"; break; fi
+    done
+  fi
+  [[ -n "$chrome" ]] || ev_die "Chrome/Chromium not found; set CHROME"
+  mkdir -p "$(dirname "$out")"
+  out_abs="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+  profile="$(mktemp -d "${TMPDIR:-/tmp}/atlas-chrome.XXXXXX")"
+  local rc=0
+  "$chrome" --headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
+    --disable-background-networking --disable-extensions --disable-sync --user-data-dir="$profile" \
+    --blink-settings=preferredColorScheme=1 \
+    --window-size="$width,$height" --virtual-time-budget="${EV_CHROME_BUDGET_MS:-15000}" \
+    --screenshot="$out_abs" "$url" >/dev/null 2>&1 || rc=$?
+  rm -rf "$profile"
+  (( rc == 0 )) && [[ -s "$out_abs" ]] || ev_die "headless Chrome failed for $url"
 }

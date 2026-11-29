@@ -4,7 +4,8 @@
 # - metrics that are off by default but drawn by grafana/dashboards/atlas-incident.json are switched on;
 # - every container carries atlasexp=<tag> so host-lock status and cleanup can find it;
 # - opt-in tools behind profiles, selected with EV_PROFILES (see README): trace (Jaeger + OTel Java agent),
-#   fault (Toxiproxy). Production config is untouched: the agent is attached only through JAVA_TOOL_OPTIONS here.
+#   fault (Toxiproxy), stub (WireMock with web GUI). Production config and dependencies are untouched: the agent
+#   is attached only through JAVA_TOOL_OPTIONS here.
 x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
@@ -26,10 +27,12 @@ services:
       # atlas_db_lock_wait_* and atlas_db_queue_table_* (DatabaseSignalMetrics, off by default).
       ATLAS_OBSERVABILITY_DATABASE_SIGNALS_ENABLED: "true"
       ATLAS_OBSERVABILITY_DATABASE_SIGNALS_POLL_INTERVAL: ${EV_DB_SIGNALS_POLL:-PT5S}
-      # Empty unless EV_PROFILES has "trace": then stack.sh sets -javaagent plus -Dotel.* pointing at jaeger.
+      # Empty unless EV_PROFILES has "trace" (stack.sh adds -javaagent and -Dotel.* pointing at jaeger) or
+      # EV_JAVA_OPTS_EXTRA is set (for example a JFR recording written to /ev-out).
       JAVA_TOOL_OPTIONS: ${EV_JAVA_TOOL_OPTIONS:-}
     volumes:
       - ${EV_AGENT_DIR:?run through stack.sh}:/ev-agents:ro
+      - ${EV_OUT_DIR:?run through stack.sh}:/ev-out
     ports: !override
       - "127.0.0.1:${EV_APP_PORT:-28180}:8080"
       - "127.0.0.1:${EV_MGMT_PORT:-28181}:8081"
@@ -70,4 +73,14 @@ services:
     profiles: ["fault"]
     ports:
       - "127.0.0.1:${EV_TOXI_PORT:-28474}:8474"
+    restart: unless-stopped
+
+  # EV_PROFILES=stub: WireMock with a request-log GUI at /__admin/webapp. Point the app at it per scenario
+  # (PAYPAL_BASE_URL=http://wiremock:8080) and drive stubs and faults through the admin API.
+  wiremock:
+    <<: *label
+    image: holomekc/wiremock-gui:${EV_WIREMOCK_VERSION:-3.13.217}
+    profiles: ["stub"]
+    ports:
+      - "127.0.0.1:${EV_WIREMOCK_PORT:-28090}:8080"
     restart: unless-stopped

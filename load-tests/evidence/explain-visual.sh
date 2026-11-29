@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Turns EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) output into a PNG with pev2 (dalibo), rendered locally:
-# a standalone HTML page loads pinned npm assets from a local cache and headless Chrome screenshots it.
-# The plan never leaves the machine (no explain.dalibo.com or any other site); a CSP blocks remote loads.
+# pinned npm assets (cached, integrity-checked) are inlined with the plan into one standalone HTML file and
+# headless Chrome screenshots it. The plan never leaves the machine (no explain.dalibo.com or any other site);
+# the page's CSP allows no network or file loads.
 #
 #   explain-visual.sh <plan.json> <out.png> [query.sql|-] [title]
 #
-# Env: EXPLAIN_WIDTH (1600), EXPLAIN_HEIGHT (1000), CHROME (Chrome/Chromium binary),
+# Env: EXPLAIN_WIDTH (1600), EXPLAIN_HEIGHT (1000), CHROME (Chrome/Chromium binary), EXPLAIN_HTML (also keep
+#      the standalone HTML at this path, for opening the interactive plan later),
 #      ATLAS_EVIDENCE_CACHE (~/.cache/atlas-evidence; assets are downloaded once and integrity-checked).
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -15,14 +17,6 @@ ev_need curl python3 openssl tar
 plan="$1" out="$2" query="${3:--}" title="${4:-}"
 [[ -f "$plan" ]] || ev_die "no such plan file: $plan"
 [[ "$query" == "-" || -f "$query" ]] || ev_die "no such query file: $query"
-
-chrome="${CHROME:-}"
-if [[ -z "$chrome" ]]; then
-  for c in "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" google-chrome chromium chromium-browser; do
-    if command -v "$c" >/dev/null 2>&1 || [[ -x "$c" ]]; then chrome="$c"; break; fi
-  done
-fi
-[[ -n "$chrome" ]] || ev_die "Chrome/Chromium not found; set CHROME"
 
 # name|version|npm integrity|file inside the package
 assets=(
@@ -51,9 +45,9 @@ for entry in "${assets[@]}"; do
   for f in $files; do cp "$dir/package/$f" "$work/"; done
 done
 
-python3 - "$plan" "$query" "$title" "$work/index.html" <<'PY'
-import html, json, sys
-plan_path, query_path, title, out = sys.argv[1:]
+python3 - "$plan" "$query" "$title" "$work" <<'PY'
+import html, json, os, sys
+plan_path, query_path, title, work = sys.argv[1:]
 raw = open(plan_path, encoding="utf-8").read()
 try:
     parsed = json.loads(raw)
@@ -66,27 +60,25 @@ if not (isinstance(parsed, list) and parsed and isinstance(parsed[0], dict) and 
 query = "" if query_path == "-" else open(query_path, encoding="utf-8").read()
 def js(value):
     return json.dumps(value).replace("</", "<\\/")
+def asset(name):
+    text = open(os.path.join(work, name), encoding="utf-8").read()
+    return text.replace("</script", "<\\/script").replace("</style", "<\\/style")
+# One self-contained file: assets inlined, so the page needs no file or network access (CSP allows neither).
 page = f"""<!doctype html>
 <html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'unsafe-inline' 'unsafe-eval'; style-src file: 'unsafe-inline'; img-src file: data:; font-src file: data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <title>{html.escape(title or 'EXPLAIN')}</title>
-<link rel="stylesheet" href="bootstrap.min.css"><link rel="stylesheet" href="pev2.css">
-<script src="vue.global.prod.js"></script><script src="pev2.umd.js"></script>
+<style>{asset('bootstrap.min.css')}</style><style>{asset('pev2.css')}</style>
+<script>{asset('vue.global.prod.js')}</script><script>{asset('pev2.umd.js')}</script>
 </head><body>
 <div id="app" class="d-flex flex-column vh-100"><pev2 :plan-source="plan" :plan-query="query" :plan-comment="comment"></pev2></div>
 <script>
 Vue.createApp({{ data() {{ return {{ plan: {js(json.dumps(parsed, indent=2))}, query: {js(query)}, comment: {js(title)} }}; }} }})
   .component("pev2", pev2.Plan).mount("#app");
 </script></body></html>"""
-open(out, "w", encoding="utf-8").write(page)
+open(os.path.join(work, "index.html"), "w", encoding="utf-8").write(page)
 PY
 
-mkdir -p "$(dirname "$out")"
-out_abs="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
-"$chrome" --headless=new --disable-gpu --hide-scrollbars --no-first-run --no-default-browser-check \
-  --disable-background-networking --disable-extensions --disable-sync --user-data-dir="$work/profile" \
-  --window-size="${EXPLAIN_WIDTH:-1600},${EXPLAIN_HEIGHT:-1000}" --virtual-time-budget=15000 \
-  --screenshot="$out_abs" "file://$work/index.html" >/dev/null 2>&1 \
-  || ev_die "headless Chrome failed"
-[[ -s "$out_abs" ]] || ev_die "no screenshot written"
+ev_screenshot "file://$work/index.html" "$out" "${EXPLAIN_WIDTH:-1600}" "${EXPLAIN_HEIGHT:-1000}"
+if [[ -n "${EXPLAIN_HTML:-}" ]]; then cp "$work/index.html" "$EXPLAIN_HTML"; fi
 echo "$out"
