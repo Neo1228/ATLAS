@@ -109,7 +109,7 @@ load-tests/evidence/render-panel.sh atlas-incident-local 8 "$T0" "$T1" out/paypa
 load-tests/evidence/explain-visual.sh plan.json out/plan-before.png q.sql "수정 전: 판매자 원장 합계"
 ```
 
-- `explain-visual.sh <plan.json> <out.png> [query.sql|-] [title]`: 고정 버전 npm 패키지(pev2 1.25.0, Vue 3.5.46, Bootstrap 5.3.9)를 캐시에 한 번 내려받아 integrity를 확인하고, 자산과 계획을 한 파일에 넣은 독립 HTML(CSP로 네트워크·파일 읽기 차단)을 headless Chrome으로 찍는다. 계획은 외부 사이트에 올리지 않는다. `EXPLAIN_WIDTH`(1600), `EXPLAIN_HEIGHT`(1000), `CHROME`, `EXPLAIN_HTML`(독립 HTML도 남길 경로).
+- `explain-visual.sh <plan.json> <out.png> [query.sql|-] [title]`: 고정 버전 npm 패키지(pev2 1.25.0, Vue 3.5.46, Bootstrap 5.3.9)를 캐시에 한 번 내려받아 integrity를 확인하고, 자산과 계획을 한 파일에 넣은 독립 HTML(CSP로 네트워크·파일 읽기 차단)을 headless Chrome으로 찍는다. 계획은 외부 사이트에 올리지 않는다. 찍을 때는 pev2가 노드 상자를 제자리로 옮기는 CSS 애니메이션(0.2초)을 끈다. 켜 두면 애니메이션 도중에 찍혀 노드가 겹쳐 보이는 경우가 있었다(#776). `EXPLAIN_HTML`로 남긴 파일을 열면 애니메이션은 그대로 동작한다. `EXPLAIN_WIDTH`(1600), `EXPLAIN_HEIGHT`(1000), `CHROME`, `EXPLAIN_HTML`(독립 HTML도 남길 경로).
 
 ## 5. 다른 도구 화면
 
