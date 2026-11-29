@@ -29,16 +29,19 @@ public class PayoutDispatchApprovalCommitService {
     private final PayoutRecipientCipher cipher;
     private final PayoutDispatchStore dispatches;
     private final PayoutOperatorActionStore actions;
+    private final PayoutDispatchAgeLimits ageLimits;
     private final Clock clock;
 
     public PayoutDispatchApprovalCommitService(SettlementPayoutService payouts,
             SellerPayoutProfileService profiles, PayoutRecipientCipher cipher,
-            PayoutDispatchStore dispatches, PayoutOperatorActionStore actions, Clock clock) {
+            PayoutDispatchStore dispatches, PayoutOperatorActionStore actions, PayoutDispatchAgeLimits ageLimits,
+            Clock clock) {
         this.payouts = Objects.requireNonNull(payouts);
         this.profiles = Objects.requireNonNull(profiles);
         this.cipher = Objects.requireNonNull(cipher);
         this.dispatches = Objects.requireNonNull(dispatches);
         this.actions = Objects.requireNonNull(actions);
+        this.ageLimits = Objects.requireNonNull(ageLimits);
         this.clock = Objects.requireNonNull(clock);
     }
 
@@ -113,6 +116,20 @@ public class PayoutDispatchApprovalCommitService {
         if (record.status() == PayoutDispatchState.NEEDS_REVIEW) {
             if (payout.state() != SettlementPayoutState.NEEDS_REVIEW) {
                 throw conflict("Payout state does not permit provider requeue");
+            }
+            // requeue는 나이 기준 시각(first_enqueued_at)을 새로 쓰지 않는다. 한도에 이미 닿은 행은 다시 넣어도 다음 청구에서
+            // 곧바로 검토로 돌아올 뿐이므로, 어느 한도인지 밝혀 거절한다(ADR-0118 결정 7).
+            boolean beforeHandoff = !record.mayHaveReachedProvider();
+            if (ageLimits.exceeded(record, beforeHandoff, clock.instant())) {
+                if (beforeHandoff) {
+                    // 넘기기 전 지급의 나이는 승인 때 고정한 환율 스냅샷의 나이다. 재시도는 저장된 같은 스냅샷만 쓴다(ADR-0030).
+                    throw conflict("Payout FX snapshot is older than the unsent payout age limit (max-hold-age); "
+                            + "requeue would dispatch a stale snapshot. Use resolve-provider-review NOT_PAID and "
+                            + "request a new payout");
+                }
+                throw conflict("Payout may have reached PayPal and is past its age limit (sender_batch_id "
+                        + "duplicate window); requeue cannot restart its age. Check the PayPal batch and use "
+                        + "resolve-provider-review");
             }
             if (dispatches.requeueNeedsReview(payoutId)) {
                 recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_REQUEUED, actor, reason);

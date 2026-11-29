@@ -51,19 +51,18 @@ public class PayoutDispatchWorker {
     private final MeterRegistry metrics;
     private final AtomicReference<PayoutDispatchMetrics> metricSnapshot;
     private final int batchSize;
-    private final Duration leaseDuration, maxUnknownAge, maxWaitingAge, holdRecheckMaxInterval, maxHoldAge;
+    private final Duration leaseDuration, holdRecheckMaxInterval;
+    private final PayoutDispatchAgeLimits ageLimits;
     private final int maxAttempts;
 
     public PayoutDispatchWorker(PayoutDispatchStore repository, PayoutDispatchOutcomeService outcomes,
             SettlementPayoutService payouts, PayPalPayoutsProvider provider, PayoutRecipientCipher cipher,
-            PayoutFxConversionService conversions, List<PayoutHoldCheck> holds, Clock clock, MeterRegistry metrics,
+            PayoutFxConversionService conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgeLimits ageLimits,
+            Clock clock, MeterRegistry metrics,
             @Value("${atlas.payment.paypal.payouts.worker.batch-size:1}") int batchSize,
             @Value("${atlas.payment.paypal.payouts.worker.lease-duration:PT60S}") Duration leaseDuration,
             @Value("${atlas.payment.paypal.payouts.worker.max-attempts:8}") int maxAttempts,
-            @Value("${atlas.payment.paypal.payouts.worker.max-unknown-age:P29D}") Duration maxUnknownAge,
-            @Value("${atlas.payment.paypal.payouts.worker.max-waiting-age:P60D}") Duration maxWaitingAge,
-            @Value("${atlas.payment.paypal.payouts.worker.hold-recheck-max-interval:PT1H}") Duration holdRecheckMaxInterval,
-            @Value("${atlas.payment.paypal.payouts.worker.max-hold-age:P60D}") Duration maxHoldAge) {
+            @Value("${atlas.payment.paypal.payouts.worker.hold-recheck-max-interval:PT1H}") Duration holdRecheckMaxInterval) {
         this.repository = Objects.requireNonNull(repository);
         this.outcomes = Objects.requireNonNull(outcomes);
         this.payouts = Objects.requireNonNull(payouts);
@@ -71,22 +70,17 @@ public class PayoutDispatchWorker {
         this.cipher = Objects.requireNonNull(cipher);
         this.conversions = Objects.requireNonNull(conversions);
         this.holds = List.copyOf(holds);
+        this.ageLimits = Objects.requireNonNull(ageLimits);
         this.clock = Objects.requireNonNull(clock);
         this.metrics = Objects.requireNonNull(metrics);
         if (batchSize <= 0 || maxAttempts <= 0 || leaseDuration.isNegative() || leaseDuration.isZero()
-                || maxUnknownAge.isNegative() || maxUnknownAge.isZero()
-                || maxWaitingAge.isNegative() || maxWaitingAge.isZero()
-                || holdRecheckMaxInterval.isNegative() || holdRecheckMaxInterval.isZero()
-                || maxHoldAge.isNegative() || maxHoldAge.isZero()) {
+                || holdRecheckMaxInterval.isNegative() || holdRecheckMaxInterval.isZero()) {
             throw new IllegalArgumentException("Payout worker limits and durations must be positive");
         }
         this.batchSize = batchSize;
         this.leaseDuration = leaseDuration;
         this.maxAttempts = maxAttempts;
-        this.maxUnknownAge = maxUnknownAge;
-        this.maxWaitingAge = maxWaitingAge;
         this.holdRecheckMaxInterval = holdRecheckMaxInterval;
-        this.maxHoldAge = maxHoldAge;
         metricSnapshot = new AtomicReference<>(new PayoutDispatchMetrics(0, 0, 0, 0, 0, 0));
         metrics.gauge("payout.dispatch.backlog", metricSnapshot, value -> value.get().backlog());
         metrics.gauge("payout.dispatch.leased", metricSnapshot, value -> value.get().leased());
@@ -123,14 +117,14 @@ public class PayoutDispatchWorker {
     }
 
     private void process(PayoutDispatchRecord r) {
-        // 지급이 아직 APPROVED이면 beginDispatch가 한 번도 성공하지 않았고 PayPal은 이 sender_batch_id를 본 적이 없다.
-        // 그때만 PayPal 중복 방지 창(30일)에 묶인 max-unknown-age 대신 max-hold-age를 쓴다(ADR-0118).
-        boolean beforeHandoff = false;
+        // PayPal 생성 요청 직전 시각(provider_handoff_at)이 없으면 PayPal은 이 sender_batch_id를 본 적이 없다.
+        // 그때만 PayPal 중복 방지 창(30일)에 묶인 max-unknown-age 대신 max-hold-age를 쓴다(ADR-0118 결정 3, 7).
+        // 지급 상태로는 판단하지 않는다. 나이 검토 직전의 취소 fence와 운영자 requeue가 송금 없이 상태를 옮긴다.
+        boolean beforeHandoff = r.providerHandoffAt() == null;
         try {
             PayPalPayoutBatchResponse batch;
             if (r.providerBatchId() == null) {
                 PayoutResponse.SellerPayout payout = payouts.find(r.payoutId());
-                beforeHandoff = payout.state() == SettlementPayoutState.APPROVED;
                 if (expireIfDue(r, beforeHandoff)) return;
                 // 보류 사유(PayoutHoldCheck: 계정 정지·폐쇄, 분쟁)가 있으면 PayPal을 부르지 않고 시도 횟수도 쓰지 않은 채
                 // holdDelay 뒤에 다시 본다. 지급 상태는 바꾸지 않아 사유가 풀리면 그다음 확인에서 나간다.
@@ -140,9 +134,11 @@ public class PayoutDispatchWorker {
                     if (outcomes.held(r, holdDelay(r), hold.get())) outcome("held");
                     return;
                 }
-                beforeHandoff = false;
                 // Linearization fence prevents a payout already cancelled from reaching PayPal.
                 if (!payouts.beginDispatch(r.payoutId())) { outcomes.cancel(r); outcome("cancelled"); return; }
+                // 생성 요청 전에 handoff 시각을 커밋한다. 이 문장이 실패하면 아래 요청은 나가지 않는다.
+                beforeHandoff = false;
+                repository.recordProviderHandoff(r.payoutId());
                 String recipient = cipher.decrypt(r.recipientEmailCiphertext());
                 PayPalPayoutRequest request = new PayPalPayoutRequest(r.senderBatchId(), r.senderItemId(),
                         r.paypalRequestId(), recipient, r.providerAmountMinor(), "USD");
@@ -313,14 +309,14 @@ public class PayoutDispatchWorker {
             outcomes.cancel(r);
             outcome("cancelled");
         } else {
-            review(r, beforeHandoff && age(r).compareTo(maxHoldAge) >= 0 ? "MAX_HOLD_AGE" : "MAX_ATTEMPTS_OR_AGE");
+            boolean holdAge = beforeHandoff && ageLimits.exceeded(r, true, clock.instant());
+            review(r, holdAge ? "MAX_HOLD_AGE" : "MAX_ATTEMPTS_OR_AGE");
         }
         return true;
     }
 
     private boolean expired(PayoutDispatchRecord r, boolean beforeHandoff) {
-        Duration maxAge = r.providerBatchId() != null ? maxWaitingAge : beforeHandoff ? maxHoldAge : maxUnknownAge;
-        return age(r).compareTo(maxAge) >= 0
+        return ageLimits.exceeded(r, beforeHandoff, clock.instant())
                 || (r.providerBatchId() == null && r.attemptCount() >= maxAttempts);
     }
 

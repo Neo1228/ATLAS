@@ -349,6 +349,6 @@ class PayoutDispatchOutcomeServiceTest {
                 10_000, 730, new BigDecimal("1371.25000000"), "BOK_ECOS", LocalDate.parse("2026-11-21"),
                 10_011, 11, null, null, null, "sender-batch", "sender-item", "request-id", "0".repeat(64),
                 providerBatchId, null, null, null, PayoutDispatchState.LEASED, NOW, NOW, 1, NOW, null, UUID.randomUUID(),
-                NOW.plusSeconds(60));
+                NOW.plusSeconds(60), null);
     }
 }

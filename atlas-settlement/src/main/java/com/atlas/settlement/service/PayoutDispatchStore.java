@@ -30,6 +30,17 @@ public interface PayoutDispatchStore {
 
     boolean cancelPending(UUID payoutId);
 
+    /**
+     * PayPal 생성 요청 직전 시각을 남긴다. worker는 이것이 커밋된 뒤에만 createBatch를 부르므로, 값이 없는 행은
+     * PayPal이 sender_batch_id를 본 적이 없다(ADR-0118 결정 7). 처음 시각을 유지한다.
+     */
+    void recordProviderHandoff(UUID payoutId);
+
+    /**
+     * 검토 중인 행을 다시 대기시키고 시도 횟수를 0으로 되돌린다. 나이 기준 시각(first_enqueued_at)은 바꾸지 않는다.
+     * 넘기기 전 행에서는 승인 때 고정한 환율 스냅샷의 나이이고(ADR-0030), 넘겼을 수 있는 행에서는 sender_batch_id
+     * 30일 창의 시작이다(ADR-0118 결정 7).
+     */
     boolean requeueNeedsReview(UUID payoutId);
 
     boolean resolveNeedsReview(UUID payoutId, PayoutDispatchState result, String batchId, String itemId, Long feeMinor, Long feeWon, String safeCode);
