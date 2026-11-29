@@ -23,6 +23,19 @@ class ModuleBoundaryTest {
     private static final DescribedPredicate<JavaClass> LLM_CLIENT = resideInAPackage("com.atlas.ai..")
             .and(nameMatching("(\\[+L)?com\\.atlas\\.ai\\.[a-z.]+\\.(ChatCompletion|Llm|OpenAi|ChatRole)[A-Za-z0-9$]*;?"))
             .as("LLM client classes");
+    /**
+     * application이 쓸 수 있는 AI 모듈 클래스의 허용 목록(쇼핑 비서의 공개 계약). 중첩 타입과 배열도 받는다. 여기에 없는
+     * {@code com.atlas.ai..} 클래스는 이름과 무관하게 application에서 쓸 수 없다. 새 클래스를 application에 노출하려면 이
+     * 목록에 직접 더해야 한다.
+     */
+    private static final DescribedPredicate<JavaClass> SHOPPING_ASSISTANT_SURFACE = resideInAPackage("com.atlas.ai..")
+            .and(nameMatching("(\\[+L)?com\\.atlas\\.ai\\.("
+            + "service\\.ShoppingAssistantService"
+            + "|dto\\.request\\.AssistantTurnRequest"
+            + "|dto\\.response\\.(AssistantToolCallSummary|AssistantToolResponse|AssistantTurnResponse|SpendingCapResponse)"
+            + "|exception\\.AssistantException"
+            + ")(\\$[A-Za-z0-9$]*)?;?"))
+            .as("shopping assistant surface of atlas-ai");
 
     @Test
     void dependenciesRespectLayeredModulePackages() {
@@ -65,13 +78,13 @@ class ModuleBoundaryTest {
             "org.apache.kafka..", "tools.jackson..",
                 "java..", "javax..", "jakarta..", "org.springframework..", "org.slf4j.."
         };
+        // application은 AI 모듈의 쇼핑 비서 계약(허용 목록)만 쓴다. LLM 클라이언트를 포함한 그 밖의 AI 모듈 클래스는 이름과
+        // 무관하게 쓸 수 없다. 병합 전에는 LLM 클라이언트 모듈이 application의 운영 컴파일 경로에 없어서 지켜지던 경계다.
+        noClasses().that().resideInAnyPackage("com.atlas.application..", "com.atlas")
+                .should().dependOnClassesThat(resideInAPackage("com.atlas.ai..").and(not(SHOPPING_ASSISTANT_SURFACE)))
+                .check(source);
         enforceAllowedDependencies(source, "com.atlas.application..", applicationDependencies);
         enforceAllowedDependencies(source, "com.atlas", applicationDependencies);
-        // application은 AI 모듈의 쇼핑 비서 계약만 쓰고 LLM 클라이언트에는 닿지 않는다. 병합 전에는 LLM 클라이언트 모듈이
-        // application의 운영 컴파일 경로에 없어서 지켜지던 경계를 이름과 위치로 건다.
-        noClasses().that().resideInAnyPackage("com.atlas.application..", "com.atlas")
-                .should().dependOnClassesThat(LLM_CLIENT)
-                .check(source);
 
         enforceAllowedDependencies(source, "com.atlas.admission..",
                 append(javaAndPersistence, "com.atlas.admission..",
