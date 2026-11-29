@@ -153,62 +153,87 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
     /**
      * 공개 구매 가능 상품의 관련도 검색(ADR-0109, EXP-120). V14의 {@code catalog_search_terms}가 조사와 요청 동사를 떼고
      * {@code catalog_search_grams}가 한글 2-gram·영숫자 3-gram을 만든다. 검색어 n-gram n개 중 40% 이상({@code min_hits}
-     * = ⌈2n/5⌉)이 상품명·설명에 있어야 후보가 되고, 상품명 겹침에 2배 가중을 둔 겹침 수로 정렬한다. 동점은 이름이 짧은(더
-     * 구체적인) 상품이 앞선다. 검색어 n-gram은 MATERIALIZED로 한 번만 계산한다(일반 계획에서 행마다 다시 계산하지 않게).
+     * = ⌈2n/5⌉)이 상품명·설명에 있어야 후보가 되고, 상품명 겹침에 2배 가중을 둔 겹침 수({@code score})로 정렬한다. 동점은
+     * 이름이 짧은(더 구체적인) 상품이 앞선다. 검색어 n-gram은 MATERIALIZED로 한 번만 계산한다.
      *
-     * <p>후보 탐색(EXP-123): {@code min_hits}개 이상 겹치는 상품은 비둘기집 원리로 아무 {@code n - min_hits + 1}개
-     * n-gram 중 하나를 반드시 가진다. 그래서 GIN 조회는 전체 n-gram이 아니라 {@code pg_stats}의 원소 빈도로 고른 가장
-     * 드문 {@code n - min_hits + 1}개({@code probe})로만 한다. 결과 집합은 빈도와 무관하게 전체 n-gram 조회와 같고,
-     * 통계가 낡거나 없으면(ANALYZE 전) 덜 줄일 뿐이다. 빈도 목록에 없는 n-gram은 목록 최소 빈도보다 드물다고 보고 먼저 고른다.
+     * <p>찾는 순서(EXP-126). 단계 1은 검색어 n-gram을 모두 가진 상품({@code @>}, GIN 교집합)만 점수를 매긴다. 그 밖의 상품은
+     * 겹침이 n - 1 이하이고 이름 겹침은 전체 겹침 이하라 점수가 3(n - 1) 이하이므로, 단계 1의 {@code limit}번째 점수가
+     * 그보다 크면 단계 1의 상위 {@code limit}개가 곧 전체 순위다. 아니면 단계 2가 EXP-123의 비둘기집 probe로 찾는다:
+     * {@code min_hits}개 이상 겹치는 상품은 {@code pg_stats} 빈도로 고른 가장 드문 {@code n - min_hits + 1}개 n-gram 중
+     * 하나를 반드시 가진다(통계가 없으면 덜 줄일 뿐 결과는 같다).
+     *
+     * <p>단계 2를 건너뛰는 것은 바깥 {@code LIMIT}이 {@code level}을 바깥으로 한 LATERAL nested loop에서 단계 1의 행을
+     * {@code limit}개 받으면 더 읽지 않는 데 기댄다. 단계 1이 끝나지 않으면 그 행은 모두 걸러지므로 결과는 언제나 한 단계의
+     * 것이다. 재귀 CTE로 쓰면 계획 비용이 재귀 10회로 추정돼 JIT가 켜졌다(EXP-126). 판매 채널·가격 조건은 점수로 정렬한
+     * 뒤 위에서부터 {@code limit}개가 찰 때까지만 본다. 이름이 검색어 n-gram을 모두 가지면 점수는 3n이라 세지 않는다.
+     * 결과는 모든 n-gram으로 후보를 찾는 원래 식과 같아야 하고, {@code ProductSearchRelevanceIntegrationTest}가 대조한다.
      */
     @Query(value = """
             WITH q AS MATERIALIZED (
-                SELECT grams, (2 * cardinality(grams) + 4) / 5 AS min_hits
+                SELECT grams, cardinality(grams) AS n, (2 * cardinality(grams) + 4) / 5 AS min_hits
                 FROM (SELECT catalog_search_grams(catalog_search_terms(CAST(:query AS text))) AS grams) t
             ),
-            probe AS MATERIALIZED (
-                SELECT COALESCE(array_agg(r.g), '{}') AS grams
-                FROM (
-                    SELECT g
-                    FROM q CROSS JOIN unnest(q.grams) AS g
-                    LEFT JOIN (
-                        SELECT e.elem, e.freq
-                        FROM pg_stats s
-                        CROSS JOIN unnest(CAST(CAST(s.most_common_elems AS text) AS text[]),
-                                          s.most_common_elem_freqs) AS e(elem, freq)
-                        WHERE s.schemaname = current_schema() AND s.tablename = 'product'
-                            AND s.attname = 'search_grams' AND NOT s.inherited
-                    ) f ON f.elem = g
-                    ORDER BY f.freq NULLS FIRST, g
-                    LIMIT (SELECT cardinality(grams) - min_hits + 1 FROM q)
-                ) r
-            ),
-            candidate AS (
-                SELECT p.product_id, p.seller_id, p.primary_category_id, p.name, p.description, p.status,
-                       cardinality(p.search_name_grams) AS name_size,
-                       (SELECT count(*) FROM unnest(q.grams) g WHERE g = ANY (p.search_grams)) AS hits,
-                       (SELECT count(*) FROM unnest(q.grams) g WHERE g = ANY (p.search_name_grams)) AS name_hits,
-                       q.min_hits
-                FROM product p CROSS JOIN q CROSS JOIN probe
-                WHERE p.search_grams && probe.grams
-                    AND p.status = 'ACTIVE'
-                    AND EXISTS (SELECT 1 FROM product_channel_availability c
-                        WHERE c.product_id = p.product_id AND c.sales_channel = 'ONLINE_STORE' AND c.available = TRUE)
-                    AND (CAST(:minPriceWon AS bigint) IS NULL AND CAST(:maxPriceWon AS bigint) IS NULL
-                        OR EXISTS (
-                            SELECT 1 FROM seller_sku sku
-                            WHERE sku.product_id = p.product_id
-                              AND (CASE WHEN sku.sale_price_won IS NOT NULL
-                                             AND sku.sale_starts_at <= CAST(:asOf AS timestamptz)
-                                             AND CAST(:asOf AS timestamptz) < sku.sale_ends_at
-                                        THEN sku.sale_price_won ELSE sku.price_won END)
-                                  BETWEEN COALESCE(CAST(:minPriceWon AS bigint), 0)
-                                      AND COALESCE(CAST(:maxPriceWon AS bigint), 9223372036854775807)))
+            level AS MATERIALIZED (
+                SELECT h.step, h.hits_needed, q.grams, h.step = 2 OR q.n = q.min_hits AS final,
+                       CASE WHEN h.step = 1 THEN q.grams END AS required,
+                       CASE WHEN h.step = 2 THEN ARRAY(
+                           SELECT g
+                           FROM unnest(q.grams) AS g
+                           LEFT JOIN (
+                               SELECT e.elem, e.freq
+                               FROM pg_stats s
+                               CROSS JOIN unnest(CAST(CAST(s.most_common_elems AS text) AS text[]),
+                                                 s.most_common_elem_freqs) AS e(elem, freq)
+                               WHERE s.schemaname = current_schema() AND s.tablename = 'product'
+                                   AND s.attname = 'search_grams' AND NOT s.inherited
+                           ) f ON f.elem = g
+                           ORDER BY f.freq NULLS FIRST, g
+                           LIMIT q.n - q.min_hits + 1) END AS probe
+                FROM q CROSS JOIN LATERAL (VALUES (1, q.n), (2, q.min_hits)) AS h(step, hits_needed)
+                WHERE q.n > 0 AND (h.step = 2 OR q.n > q.min_hits)
+                ORDER BY h.step
             )
-            SELECT product_id, seller_id, primary_category_id, name, description, status
-            FROM candidate
-            WHERE hits >= min_hits
-            ORDER BY 2 * name_hits + hits DESC, name_size, product_id
+            SELECT page.product_id, page.seller_id, page.primary_category_id, page.name, page.description, page.status
+            FROM level l
+            CROSS JOIN LATERAL (
+                SELECT r.product_id, r.seller_id, r.primary_category_id, r.name, r.description, r.status,
+                       count(*) OVER () AS found, min(y.score) OVER () AS last_score
+                FROM (
+                    SELECT x.product_id, x.name_size, x.score
+                    FROM (
+                        SELECT p.product_id, cardinality(p.search_name_grams) AS name_size,
+                               CASE WHEN p.search_name_grams @> l.grams THEN 3 * cardinality(l.grams)
+                                    ELSE 2 * m.name_hits + m.hits END AS score
+                        FROM product p
+                        CROSS JOIN LATERAL (
+                            SELECT count(*) FILTER (WHERE g = ANY (p.search_grams)) AS hits,
+                                   count(*) FILTER (WHERE g = ANY (p.search_name_grams)) AS name_hits
+                            FROM unnest(l.grams) AS g
+                            WHERE NOT p.search_name_grams @> l.grams
+                        ) m
+                        WHERE (p.search_grams @> l.required OR p.search_grams && l.probe)
+                            AND p.status = 'ACTIVE'
+                            AND (p.search_name_grams @> l.grams OR m.hits >= l.hits_needed)
+                        ORDER BY score DESC, name_size, p.product_id
+                    ) x
+                    WHERE (SELECT c.available FROM product_channel_availability c
+                               WHERE c.product_id = x.product_id AND c.sales_channel = 'ONLINE_STORE')
+                        AND (CAST(:minPriceWon AS bigint) IS NULL AND CAST(:maxPriceWon AS bigint) IS NULL
+                            OR EXISTS (
+                                SELECT 1 FROM seller_sku sku
+                                WHERE sku.product_id = x.product_id
+                                  AND (CASE WHEN sku.sale_price_won IS NOT NULL
+                                                 AND sku.sale_starts_at <= CAST(:asOf AS timestamptz)
+                                                 AND CAST(:asOf AS timestamptz) < sku.sale_ends_at
+                                            THEN sku.sale_price_won ELSE sku.price_won END)
+                                      BETWEEN COALESCE(CAST(:minPriceWon AS bigint), 0)
+                                          AND COALESCE(CAST(:maxPriceWon AS bigint), 9223372036854775807)))
+                    LIMIT :limit
+                ) y
+                JOIN product r ON r.product_id = y.product_id
+                ORDER BY y.score DESC, y.name_size, y.product_id
+            ) page
+            WHERE l.final OR page.found = :limit AND page.last_score > 3 * (l.hits_needed - 1)
             LIMIT :limit
             """, nativeQuery = true)
     List<Product> searchPublic(@Param("query") String query, @Param("minPriceWon") Long minPriceWon,
