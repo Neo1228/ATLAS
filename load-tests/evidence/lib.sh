@@ -39,7 +39,10 @@ if re.fullmatch(r"\d{13}", v):
     print(int(v)); sys.exit(0)
 if re.fullmatch(r"\d{9,10}", v):
     print(int(v) * 1000); sys.exit(0)
-d = datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
+try:
+    d = datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
+except ValueError:
+    sys.exit(1)
 if d.tzinfo is None:
     d = d.astimezone()
 print(int(d.timestamp() * 1000))
