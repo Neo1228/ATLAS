@@ -17,7 +17,10 @@ import com.atlas.settlement.repository.JdbcSellerPayoutProfileStore;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SellerPayoutProfileStore;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -26,11 +29,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StreamUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -42,6 +47,7 @@ class PayoutStoreIntegrationTest {
     private static final Instant SUBMITTED_AT = Instant.parse("2026-03-01T09:00:00Z");
     private static final Instant VERIFIED_AT = Instant.parse("2026-03-01T10:30:00Z");
     private static final String OUTBOX = "settlement_payout_dispatch_outbox";
+    private static final String HANDOFF_MIGRATION = "V21__payout_dispatch_provider_handoff.sql";
     private static final Duration LEASE = Duration.ofMinutes(5);
 
     @Container
@@ -61,6 +67,9 @@ class PayoutStoreIntegrationTest {
         admin.execute("DROP SCHEMA public CASCADE");
         admin.execute("CREATE SCHEMA public");
         admin.execute(BaselineSchema.script());
+        // 이 outbox 저장소가 읽는 열을 더한 이후 마이그레이션. 전체 Flyway를 쓰지 않는 것은 V11의 TRUNCATE 거절
+        // 트리거가 clearRows를 막기 때문이다.
+        admin.execute(migration(HANDOFF_MIGRATION));
     }
 
     @BeforeEach
@@ -564,6 +573,72 @@ class PayoutStoreIntegrationTest {
         assertThat(requeued.attemptCount()).isZero();
     }
 
+    /**
+     * requeue는 나이 기준 시각을 바꾸지 않는다. 넘기기 전 행에서는 승인 때 고정한 환율 스냅샷의 나이이고(ADR-0030),
+     * handoff 시각이나 배치가 있는 행에서는 sender_batch_id 30일 창의 시작이다(ADR-0118 결정 7).
+     */
+    @Test
+    void requeueNeedsReviewKeepsTheAgeOfEveryRow() {
+        UUID unsent = enqueuePending();
+        UUID handedOff = enqueuePending();
+        dispatches.recordProviderHandoff(handedOff);
+        UUID withBatch = enqueuePending();
+        jdbc.update("UPDATE " + OUTBOX + " SET provider_batch_id = 'BATCH-9' WHERE payout_id = ?", withBatch);
+        for (UUID payoutId : List.of(unsent, handedOff, withBatch)) {
+            setFirstEnqueuedAt(payoutId, "-20 days");
+            parkInReview(payoutId, 1);
+
+            assertThat(dispatches.requeueNeedsReview(payoutId)).isTrue();
+
+            assertThat(ageSeconds(payoutId)).as("requeue 뒤 나이(초)").isGreaterThan(Duration.ofDays(19).toSeconds());
+        }
+        assertThat(dispatches.find(unsent).orElseThrow().mayHaveReachedProvider()).isFalse();
+    }
+
+    /** handoff 시각은 처음 값을 유지한다. 다시 기록해도 늦춰지지 않는다. */
+    @Test
+    void recordProviderHandoffKeepsTheFirstHandoffTime() {
+        UUID payoutId = enqueuePending();
+        assertThat(dispatches.find(payoutId).orElseThrow().providerHandoffAt()).isNull();
+        jdbc.update("UPDATE " + OUTBOX + " SET provider_handoff_at = now() - interval '3 days' WHERE payout_id = ?",
+                payoutId);
+
+        dispatches.recordProviderHandoff(payoutId);
+
+        Double handoffAgeSeconds = jdbc.queryForObject("SELECT EXTRACT(EPOCH FROM now() - provider_handoff_at) FROM "
+                + OUTBOX + " WHERE payout_id = ?", Double.class, payoutId);
+        assertThat(handoffAgeSeconds).isGreaterThan(Duration.ofDays(2).toSeconds());
+    }
+
+    /**
+     * V21 이전 행은 넘긴 적 없다고 증명되는 행(지급이 APPROVED, 또는 배치 없이 MAX_HOLD_AGE로 검토 중)만 비워 두고,
+     * 나머지는 PayPal에 넘겼을 수 있는 것으로 채운다.
+     */
+    @Test
+    void handoffMigrationMarksOnlyRowsThatMayHaveReachedPayPal() {
+        UUID approved = enqueuePending();
+        UUID holdAgeReview = enqueuePending();
+        UUID unknown = enqueuePending();
+        UUID attemptsReview = enqueuePending();
+        jdbc.update("UPDATE settlement_payout SET state = 'NEEDS_REVIEW' WHERE payout_id IN (?, ?)",
+                holdAgeReview, attemptsReview);
+        jdbc.update("UPDATE settlement_payout SET state = 'UNKNOWN' WHERE payout_id = ?", unknown);
+        jdbc.update("UPDATE " + OUTBOX + " SET status = 'NEEDS_REVIEW', last_error_code = 'MAX_HOLD_AGE'"
+                + " WHERE payout_id = ?", holdAgeReview);
+        parkInReview(attemptsReview, 8);
+        try {
+            jdbc.execute("ALTER TABLE " + OUTBOX + " DROP COLUMN provider_handoff_at");
+            jdbc.execute(migration(HANDOFF_MIGRATION));
+        } finally {
+            jdbc.execute("ALTER TABLE " + OUTBOX + " ADD COLUMN IF NOT EXISTS provider_handoff_at timestamptz");
+        }
+
+        assertThat(dispatches.find(approved).orElseThrow().mayHaveReachedProvider()).isFalse();
+        assertThat(dispatches.find(holdAgeReview).orElseThrow().mayHaveReachedProvider()).isFalse();
+        assertThat(dispatches.find(unknown).orElseThrow().mayHaveReachedProvider()).isTrue();
+        assertThat(dispatches.find(attemptsReview).orElseThrow().mayHaveReachedProvider()).isTrue();
+    }
+
     @Test
     void requeueNeedsReviewIgnoresRowsThatAreNotInReview() {
         UUID pending = enqueuePending();
@@ -773,6 +848,19 @@ class PayoutStoreIntegrationTest {
     private void setFirstEnqueuedAt(UUID payoutId, String interval) {
         jdbc.update("UPDATE " + OUTBOX + " SET first_enqueued_at = now() + ?::interval WHERE payout_id = ?",
                 interval, payoutId);
+    }
+
+    private double ageSeconds(UUID payoutId) {
+        return jdbc.queryForObject("SELECT EXTRACT(EPOCH FROM now() - first_enqueued_at) FROM " + OUTBOX
+                + " WHERE payout_id = ?", Double.class, payoutId);
+    }
+
+    private static String migration(String file) {
+        try (var input = new ClassPathResource("db/migration/" + file).getInputStream()) {
+            return StreamUtils.copyToString(input, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private void forceStatus(UUID payoutId, String status) {

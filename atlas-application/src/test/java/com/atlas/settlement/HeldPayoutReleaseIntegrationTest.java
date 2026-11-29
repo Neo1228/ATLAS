@@ -1,6 +1,7 @@
 package com.atlas.settlement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.account.service.AccountService;
 import com.atlas.application.service.PayPalWebhookService;
@@ -18,6 +19,7 @@ import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
 import com.atlas.settlement.dto.response.PayoutResponse;
+import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.SettlementPayoutState;
@@ -29,7 +31,9 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import okhttp3.mockwebserver.Dispatcher;
@@ -71,6 +75,9 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
             "SHA256withRSA", "https://local.test/cert", "tx-held-payout", "signature-local",
             "2026-11-30T00:00:00Z");
     private static final AtomicInteger PAYOUT_CREATES = new AtomicInteger();
+    /** 참이면 PayPal 생성 요청이 결과를 모르는 500으로 끝난다. 요청은 PayPal에 닿은 것으로 센다. */
+    private static final AtomicBoolean CREATE_FAILS = new AtomicBoolean();
+    private static final AtomicReference<String> LAST_CREATE_BODY = new AtomicReference<>();
     private static Dispatcher originalDispatcher;
 
     @DynamicPropertySource
@@ -112,6 +119,10 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
                     public MockResponse dispatch(RecordedRequest request) throws InterruptedException {
                         String path = request.getPath() == null ? "" : request.getPath().split("\\?", 2)[0];
                         if (path.equals("/v1/payments/payouts") && "POST".equals(request.getMethod())) {
+                            if (CREATE_FAILS.get()) {
+                                PAYOUT_CREATES.incrementAndGet();
+                                return new MockResponse().setResponseCode(500);
+                            }
                             return createdBatch(request.getBody().clone().readUtf8());
                         }
                         return originalDispatcher.dispatch(request);
@@ -120,6 +131,7 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
             }
         }
         PAYOUT_CREATES.set(0);
+        CREATE_FAILS.set(false);
     }
 
     @AfterAll
@@ -160,6 +172,125 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
         assertSentExactlyOnce(payoutId);
     }
 
+    /**
+     * 이슈 #787: 보류가 길어져 나이 한도(MAX_HOLD_AGE, 60일)로 검토에 간, PayPal에 한 번도 넘기지 않은 지급. 그 나이는 승인 때
+     * 고정한 환율 스냅샷의 나이라 requeue가 새로 쓰지 않는다(ADR-0030 재시도는 같은 스냅샷). 61일째 requeue는 낡은 스냅샷으로
+     * 송금하게 되므로 분명한 오류로 거절한다. 보류가 풀려도 PayPal 요청은 0건이다. 수정 전에는 requeue가 받아들여지고
+     * 다음 청구에서 곧바로 검토로 돌아갔다.
+     */
+    @Test
+    void requeueAtDay61OfUnsentHeldPayoutIsRefusedSoTheStaleFxSnapshotIsNeverDispatched() {
+        Seller seller = sellerWithPaidOrder();
+        UUID payoutId = approvedPayoutOfEverything(seller);
+        accounts.suspendAccount(seller.accountId(), "held payout test", "test-operator", "suspend-" + payoutId);
+        makeDue(payoutId);
+        worker.dispatchDue();
+        ageBy(payoutId, Duration.ofDays(61));
+        makeDue(payoutId);
+        worker.dispatchDue();
+        PayoutDispatchRecord reviewed = dispatches.find(payoutId).orElseThrow();
+        assertThat(reviewed.status()).isEqualTo(PayoutDispatchState.NEEDS_REVIEW);
+        assertThat(reviewed.lastErrorCode()).isEqualTo("MAX_HOLD_AGE");
+        assertThat(payouts.find(payoutId).state()).isEqualTo(SettlementPayoutState.NEEDS_REVIEW);
+        accounts.releaseAccount(seller.accountId(), "held payout test", "test-operator", "release-" + payoutId);
+
+        assertThatThrownBy(() -> approvals.requeueNeedsReview(payoutId, "requeue-" + payoutId, "review-operator",
+                "dispute closed"))
+                .isInstanceOfSatisfying(SettlementException.class, e -> {
+                    assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT);
+                    assertThat(e.getMessage()).contains("FX snapshot", "NOT_PAID", "new payout");
+                });
+
+        for (int poll = 1; poll <= 3; poll++) {
+            makeDue(payoutId);
+            worker.dispatchDue();
+        }
+        PayoutDispatchRecord after = dispatches.find(payoutId).orElseThrow();
+        assertThat(after.status()).isEqualTo(PayoutDispatchState.NEEDS_REVIEW);
+        assertThat(after.firstEnqueuedAt()).as("스냅샷 나이 기준").isEqualTo(reviewed.firstEnqueuedAt());
+        assertThat(requeueActions(payoutId)).as("운영자 감사 행").isZero();
+        assertThat(PAYOUT_CREATES.get()).as("낡은 스냅샷의 PayPal 송금 요청").isZero();
+    }
+
+    /**
+     * 이슈 #787: PayPal에 넘긴 적 없는 지급이 스냅샷 나이 60일 안에서 검토에 갔으면(예: #786 이전에 보류가 시도 한도를 써서
+     * 검토에 간 행) requeue가 받아들여지고, 지급 상태가 NEEDS_REVIEW여도 29일 창이 아니라 60일 한도로 보류를 기다린다.
+     * 풀리면 승인 때 저장한 같은 USD 금액으로 한 번 송금된다. 수정 전에는 requeue 다음 청구에서 29일 한도로 검토에 갔다.
+     */
+    @Test
+    void unsentPayoutRequeuedAtDay40WaitsOutTheHoldAndIsSentOnceWithTheStoredSnapshot() {
+        Seller seller = sellerWithPaidOrder();
+        UUID payoutId = approvedPayoutOfEverything(seller);
+        accounts.suspendAccount(seller.accountId(), "held payout test", "test-operator", "suspend-" + payoutId);
+        makeDue(payoutId);
+        worker.dispatchDue();
+        ageBy(payoutId, Duration.ofDays(40));
+        jdbc.update("""
+                UPDATE settlement_payout_dispatch_outbox SET status = 'NEEDS_REVIEW', attempt_count = 8,
+                    last_error_code = 'MAX_ATTEMPTS_OR_AGE' WHERE payout_id = ?
+                """, payoutId);
+        jdbc.update("""
+                UPDATE settlement_payout SET state = 'NEEDS_REVIEW', failure_code = 'MAX_ATTEMPTS_OR_AGE'
+                WHERE payout_id = ?
+                """, payoutId);
+        long storedUsdCents = dispatches.find(payoutId).orElseThrow().providerAmountMinor();
+
+        approvals.requeueNeedsReview(payoutId, "requeue-" + payoutId, "review-operator", "hold is temporary");
+
+        assertThat(dispatches.find(payoutId).orElseThrow().status()).isEqualTo(PayoutDispatchState.PENDING);
+        assertThat(ageSecondsByDbClock(payoutId)).as("requeue 뒤 스냅샷 나이(초)")
+                .isGreaterThan(Duration.ofDays(39).toSeconds());
+        assertThat(requeueActions(payoutId)).as("운영자 감사 행").isEqualTo(1);
+        for (int poll = 1; poll <= 3; poll++) {
+            makeDue(payoutId);
+            worker.dispatchDue();
+        }
+        PayoutDispatchRecord stillHeld = dispatches.find(payoutId).orElseThrow();
+        assertThat(stillHeld.status()).as("requeue 뒤 보류 중 dispatch").isEqualTo(PayoutDispatchState.PENDING);
+        assertThat(stillHeld.lastErrorCode()).isEqualTo("SELLER_ACCOUNT_DISABLED");
+        assertThat(PAYOUT_CREATES.get()).as("보류 중 PayPal 송금 요청").isZero();
+
+        accounts.releaseAccount(seller.accountId(), "held payout test", "test-operator", "release-" + payoutId);
+        assertSentExactlyOnce(payoutId);
+        assertThat(text(LAST_CREATE_BODY.get(), "value")).as("송금 USD 금액")
+                .isEqualTo(BigDecimal.valueOf(storedUsdCents, 2).toPlainString());
+    }
+
+    /**
+     * 이슈 #787: 생성 요청이 PayPal에 닿았을 수 있는 지급은 sender_batch_id 30일 창 때문에 나이를 새로 쓰지 않는다. 29일
+     * 한도로 검토에 간 뒤의 requeue는 곧바로 검토로 돌아갈 뿐이므로 분명한 오류로 거절하고, 행·나이·감사 기록을 그대로 둔다.
+     */
+    @Test
+    void requeueOfAgeExpiredPayoutThatMayHaveReachedPayPalIsRefusedAndKeepsItsAge() {
+        Seller seller = sellerWithPaidOrder();
+        UUID payoutId = approvedPayoutOfEverything(seller);
+        CREATE_FAILS.set(true);
+        makeDue(payoutId);
+        worker.dispatchDue();
+        assertThat(PAYOUT_CREATES.get()).as("결과를 모르는 생성 요청").isPositive();
+        assertThat(dispatches.find(payoutId).orElseThrow().providerBatchId()).isNull();
+        ageBy(payoutId, Duration.ofDays(30));
+        makeDue(payoutId);
+        worker.dispatchDue();
+        PayoutDispatchRecord reviewed = dispatches.find(payoutId).orElseThrow();
+        assertThat(reviewed.status()).isEqualTo(PayoutDispatchState.NEEDS_REVIEW);
+        assertThat(reviewed.lastErrorCode()).isEqualTo("MAX_ATTEMPTS_OR_AGE");
+        int createsBeforeRequeue = PAYOUT_CREATES.get();
+
+        assertThatThrownBy(() -> approvals.requeueNeedsReview(payoutId, "requeue-" + payoutId, "review-operator",
+                "try again"))
+                .isInstanceOfSatisfying(SettlementException.class, e -> {
+                    assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT);
+                    assertThat(e.getMessage()).contains("may have reached PayPal", "resolve-provider-review");
+                });
+
+        PayoutDispatchRecord after = dispatches.find(payoutId).orElseThrow();
+        assertThat(after.status()).isEqualTo(PayoutDispatchState.NEEDS_REVIEW);
+        assertThat(after.firstEnqueuedAt()).isEqualTo(reviewed.firstEnqueuedAt());
+        assertThat(requeueActions(payoutId)).as("운영자 감사 행").isZero();
+        assertThat(PAYOUT_CREATES.get()).isEqualTo(createsBeforeRequeue);
+    }
+
     private void pollWhileHeld(UUID payoutId, String reason) {
         for (int poll = 1; poll <= POLLS_WHILE_HELD; poll++) {
             makeDue(payoutId);
@@ -195,6 +326,27 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
                 UPDATE settlement_payout_dispatch_outbox SET available_at = now()
                 WHERE payout_id = ? AND status IN ('PENDING', 'WAITING_PROVIDER')
                 """, payoutId);
+    }
+
+    /** 승인 뒤 그만큼 시간이 흐른 것처럼 나이 기준 시각을 당긴다. */
+    private void ageBy(UUID payoutId, Duration age) {
+        jdbc.update("""
+                UPDATE settlement_payout_dispatch_outbox
+                SET first_enqueued_at = first_enqueued_at - (? * interval '1 second') WHERE payout_id = ?
+                """, age.toSeconds(), payoutId);
+    }
+
+    private double ageSecondsByDbClock(UUID payoutId) {
+        return jdbc.queryForObject("""
+                SELECT EXTRACT(EPOCH FROM now() - first_enqueued_at) FROM settlement_payout_dispatch_outbox
+                WHERE payout_id = ?
+                """, Double.class, payoutId);
+    }
+
+    private int requeueActions(UUID payoutId) {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM settlement_payout_operator_action WHERE payout_id = ? AND action = 'PAYOUT_REQUEUED'
+                """, Integer.class, payoutId);
     }
 
     private Seller sellerWithPaidOrder() {
@@ -253,6 +405,7 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
     /** 생성 즉시 항목이 SUCCESS인 배치(PR #758 증거 스택의 WireMock stub과 같은 모양). */
     private static MockResponse createdBatch(String body) {
         PAYOUT_CREATES.incrementAndGet();
+        LAST_CREATE_BODY.set(body);
         String batchId = "PAYOUT" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         return new MockResponse().setResponseCode(201).addHeader("Content-Type", "application/json").setBody(
                 "{\"batch_header\":{\"payout_batch_id\":\"" + batchId + "\",\"batch_status\":\"SUCCESS\","

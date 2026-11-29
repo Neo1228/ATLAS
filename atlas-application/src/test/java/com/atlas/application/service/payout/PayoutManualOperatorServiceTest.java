@@ -99,7 +99,7 @@ class PayoutManualOperatorServiceTest {
         return new PayoutDispatchRecord(payoutId, 1, "v2:active:encrypted", "US", "USD",
                 10_000, 730, new BigDecimal("1371.25000000"), "BOK_ECOS", LocalDate.parse("2026-11-21"),
                 10_011, 11, null, null, null, "sender-batch", "sender-item", "request-id", "0".repeat(64),
-                null, null, null, null, PayoutDispatchState.NEEDS_REVIEW, NOW, NOW, 8, NOW, "MAX_ATTEMPTS_OR_AGE", null, null);
+                null, null, null, null, PayoutDispatchState.NEEDS_REVIEW, NOW, NOW, 8, NOW, "MAX_ATTEMPTS_OR_AGE", null, null, null);
     }
 
     private PayoutResponse.SellerPayout response(SettlementPayoutState state) {
