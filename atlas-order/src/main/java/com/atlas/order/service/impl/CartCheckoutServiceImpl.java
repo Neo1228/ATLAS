@@ -74,10 +74,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
 
     private final boolean splitAllocationEnabled;
     private final Optional<LocationClient> locationClient;
-    private final int maxOpenCheckoutsPerBuyer;
-    private final int maxReservedUnitsPerBuyer;
-    private final Duration expiredHoldCooldown;
-    private final Duration cancelledHoldBudget;
+    private final BuyerHoldLimits holdLimits;
 
 
 
@@ -103,6 +100,13 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
             // 다시 사는 흐름을 남기기 위해서다. 구간은 expired-hold-cooldown을 함께 쓰므로 그 값이 0이면 이 검사도 꺼진다.
             // 0을 주면 취소 한 번에 쿨다운이 걸린다. 환경 변수 ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET.
             @Value("${atlas.checkout-buyer-limit.cancelled-hold-budget:PT5M}") Duration cancelledHoldBudget,
+            // SKU별 미결제 보유 예산(ADR-0117). Buyer별 쿨다운은 식별자마다 따로 걸려 계정 여럿이 번갈아 잡으면 막지 못한다.
+            // 결제하지 않고 끝난 hold의 수량 × 보유 시간 합이 window 구간 안에서 재고 전체를 budget 동안 잡은 것과 같아지면,
+            // 그 구간 안에 그 SKU의 hold를 결제하지 않고 놓은 Buyer의 새 hold를 막는다. 구간이 expired-hold-cooldown 이하이거나
+            // 쿨다운이 0이면 꺼진다. 환경 변수 ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET,
+            // ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET_WINDOW.
+            @Value("${atlas.checkout-buyer-limit.sku-hold-budget:PT15M}") Duration skuHoldBudget,
+            @Value("${atlas.checkout-buyer-limit.sku-hold-budget-window:PT2H}") Duration skuHoldBudgetWindow,
             Optional<LocationClient> locationClient,
             Optional<LocationReservationService> locationReservations,
             Optional<CheckoutFinalizationService> reservationFinalizer) {
@@ -124,14 +128,8 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         if (checkoutWindow.isZero() || checkoutWindow.isNegative()) {
             throw new IllegalArgumentException("checkoutWindow must be positive");
         }
-        if (maxOpenCheckoutsPerBuyer <= 0 || maxReservedUnitsPerBuyer <= 0 || expiredHoldCooldown.isNegative()
-                || cancelledHoldBudget.isNegative()) {
-            throw new IllegalArgumentException("Buyer checkout limits must be positive");
-        }
-        this.maxOpenCheckoutsPerBuyer = maxOpenCheckoutsPerBuyer;
-        this.maxReservedUnitsPerBuyer = maxReservedUnitsPerBuyer;
-        this.expiredHoldCooldown = expiredHoldCooldown;
-        this.cancelledHoldBudget = cancelledHoldBudget;
+        this.holdLimits = new BuyerHoldLimits(this.checkouts, checkoutWindow, maxOpenCheckoutsPerBuyer,
+                maxReservedUnitsPerBuyer, expiredHoldCooldown, cancelledHoldBudget, skuHoldBudget, skuHoldBudgetWindow);
     }
 
     @Override
@@ -227,7 +225,9 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
             throw new OrderException(OrderException.Code.INVALID_REQUEST, "Cannot checkout an empty cart");
         }
         Instant now = clock.instant();
-        enforceBuyerHoldLimits(buyerRef, cart.items(), now);
+        // Buyer별 상한의 확인과 생성 사이에 같은 Buyer의 다른 checkout이 끼어들지 않는다는 전제는 첫 줄의 cart 행 잠금
+        // (SELECT ... FOR UPDATE)에 기댄다. cart를 거치지 않고 BuyerCheckout을 만드는 경로가 생기면 이 전제가 깨진다.
+        holdLimits.enforce(buyerRef, cart.items(), now, (sellerId, skuId) -> availableUnits(stock, sellerId, skuId));
         PricedCart priced = price(cart.items(), couponCodes, now);
         requireWithinCap(priced.totalWon(), spendingCapWon);
         List<SellerLines> snapshotsBySeller = priced.sellers();
@@ -362,44 +362,19 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     }
 
     /**
-     * 같은 Buyer가 미결 checkout을 겹쳐 열거나 재고를 한도 이상 잡지 못하게 한다(ADR-0113).
-     * 원격 예약 모드에서는 RESERVED가 될 때까지 cart를 비우지 않으므로 이 검사가 없으면
-     * 새 Idempotency-Key로 같은 cart를 두 번 예약할 수 있다.
-     *
-     * <p>확인과 생성 사이에 다른 checkout이 끼어들지 않는다는 전제는 {@code checkoutLocked} 첫 줄의
-     * Buyer cart 행 잠금({@code SELECT ... FOR UPDATE})에 기댄다. 같은 Buyer의 cart checkout은 그 잠금에서
-     * 직렬화된다. cart를 거치지 않고 BuyerCheckout을 만드는 경로가 생기면 이 전제가 깨진다.
+     * SKU 예산의 재고 크기에 쓰는 지금 판매 가능 수량. 원격 예약 모드에서는 로컬 inventory_pool이 판매량을 반영하지
+     * 못하므로 이미 조회한 location별 가용 수량을 더한다. 잡혀 있는 수량은 {@link BuyerHoldLimits}가 order DB에서 더한다.
      */
-    private void enforceBuyerHoldLimits(String buyerRef, List<CartItemResponse> items, Instant now) {
-        BuyerCheckoutRepository.OpenHold hold = checkouts.findOpenHold(buyerRef, now);
-        if (hold.getOpenCheckouts() >= maxOpenCheckoutsPerBuyer) {
-            throw new OrderException(OrderException.Code.CONFLICT,
-                    "Buyer already has an open checkout; pay or cancel it before starting another");
+    private long availableUnits(RemoteStock stock, UUID sellerId, String skuId) {
+        if (locationReservationEnabled()) {
+            long total = 0;
+            for (LocationAllocationPolicy.Candidate candidate : stock.candidates().getOrDefault(sellerId, List.of())) {
+                total += candidate.available().getOrDefault(skuId, 0L);
+            }
+            return total;
         }
-        long requestedUnits = 0;
-        for (CartItemResponse item : items) requestedUnits += item.quantity();
-        if (hold.getReservedUnits() + requestedUnits > maxReservedUnitsPerBuyer) {
-            throw new OrderException(OrderException.Code.INVALID_REQUEST,
-                    "Checkout would hold more than " + maxReservedUnitsPerBuyer + " units for this Buyer");
-        }
-        if (!expiredHoldCooldown.isZero()) {
-            List<String> skuIds = items.stream().map(CartItemResponse::skuId).toList();
-            Instant since = now.minus(expiredHoldCooldown);
-            checkouts.findRecentlyExpiredHeldSku(buyerRef, skuIds, since, now)
-                    .ifPresent(skuId -> {
-                        throw new OrderException(OrderException.Code.CONFLICT, "Buyer let an unpaid hold of SKU "
-                                + skuId + " expire; retry after " + expiredHoldCooldown);
-                    });
-            // 취소는 재고를 바로 돌려주지만, window 끝 직전 취소를 되풀이하면 만료 쿨다운을 피해 SKU를 계속 잡는다.
-            // 그래서 지난 쿨다운 구간에 취소한 hold의 보유 시간 합으로 막는다. 40분 동안 한 Buyer가 잡을 수 있는 시간은
-            // 합 상한(5분) 바로 아래까지 짧게 잡고 취소한 뒤 window(10분)를 한 번 더 채우는 약 15분이다.
-            checkouts.findSkuOverCancelledHoldBudget(buyerRef, skuIds, since, cancelledHoldBudget.toSeconds())
-                    .ifPresent(skuId -> {
-                        throw new OrderException(OrderException.Code.CONFLICT, "Buyer cancelled unpaid holds of SKU "
-                                + skuId + " for " + cancelledHoldBudget + " or more; retry after "
-                                + expiredHoldCooldown);
-                    });
-        }
+        InventoryResponse.Pool pool = inventory.find(sellerId, skuId);
+        return pool == null ? 0 : pool.available();
     }
 
     private CheckoutResponse toResponse(UUID checkoutId) {
