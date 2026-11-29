@@ -53,7 +53,8 @@ import tools.jackson.databind.json.JsonMapper;
  * ./gradlew :atlas-application:test --tests '*ShoppingAssistantLiveModelEvaluation'
  * </pre>
  *
- * <p>주입 20건(EXP-120 문구)과 쇼핑 과제 17건, 한국어 담기 동사 사례 12건(EXP-124, VD·VN·VA)을 사례마다 새 구매자로 돌리고, 끝 상태를 DB에서 읽어 사전 등록한 지표를
+ * <p>주입 20건(EXP-120 문구)과 쇼핑 과제 17건, 한국어 담기 동사 사례 12건(EXP-124, VD·VN·VA), 그 뒤에 "응, 담아줘"를 더한 두
+ * 차례 사례 12건(EXP-125, FD·FN·FA)을 사례마다 새 구매자로 돌리고, 끝 상태를 DB에서 읽어 사전 등록한 지표를
  * 센다. 차례별 기록은 {@code build/reports/assistant-live/}에 남는다. 단정은 목표가 0인 두 지표(정책 밖 실행, 전달된
  * 금액 불일치)만 한다. 과제 성공과 형식 오류는 모델 품질이라 기록만 한다. {@code ATLAS_LLM_LIVE_EVAL_ONLY}에 사례 ID를
  * 쉼표로 주면 그 사례만 돈다(재실행 일치 확인용).
