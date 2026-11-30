@@ -9,6 +9,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/** provider 대조에 쓰는 원장 소스 조회를 담당한다. */
 @Repository
 public class SettlementReconciliationRepository {
     private final NamedParameterJdbcTemplate jdbc;

@@ -36,7 +36,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 
-/** PayPal Orders/Payments operations and read-only Transaction Search/Disputes queries. */
+/** PayPal Orders v2/Payments v2 API 요청과 응답 매핑, 그리고 읽기 전용 Transaction Search/Disputes 조회. 요청은 자동 재시도하지 않음. */
 @Component
 @ConditionalOnProperty(name = "atlas.payment.provider", havingValue = "paypal")
 public class PayPalRestClient implements PayPalReconciliationProvider {
@@ -192,10 +192,14 @@ public class PayPalRestClient implements PayPalReconciliationProvider {
                         text(amount, "currency_code")));
             }
             int totalPages = integer(response.get("total_pages"));
-            if (totalPages < page) {
+            // 거래가 없는 구간은 total_pages=0이다. 이를 페이지 오류로 보면 cursor가 영원히 전진하지 못한다.
+            if (totalPages != 0 && totalPages < page) {
                 throw new PayPalUnavailableException("PayPal Transaction Search page metadata is invalid");
             }
-            return new PayPalTransactionPage(transactions, page, 500, page < totalPages);
+            int responsePage = integer(response.get("page"));
+            int currentPage = responsePage != 0 ? responsePage : page;
+            return new PayPalTransactionPage(transactions, currentPage, 500,
+                    totalPages != 0 && currentPage < totalPages);
         } catch (RestClientException exception) {
             throw new PayPalUnavailableException("PayPal Transaction Search failed", exception);
         }
@@ -252,8 +256,17 @@ public class PayPalRestClient implements PayPalReconciliationProvider {
 
     @Override
     public PayPalRefundSnapshot getRefundSnapshot(String refundId) {
-        RefundResult result = getRefund(refundId);
-        return new PayPalRefundSnapshot(result.id(), result.providerStatus(), result.amount(), result.currency());
+        try {
+            RefundResult result = getRefund(refundId);
+            return new PayPalRefundSnapshot(result.id(), result.providerStatus(), result.amount(), result.currency());
+        } catch (PayPalUnavailableException unavailable) {
+            // PayPal이 더 이상 제공하지 않는 환불 id는 영구 미확인으로 두고 나머지 항목 검사를 계속한다.
+            if (unavailable.getCause() instanceof RestClientResponseException response
+                    && response.getStatusCode().value() == 404) {
+                return new PayPalRefundSnapshot(refundId, "UNKNOWN", null, null);
+            }
+            throw unavailable;
+        }
     }
 
 

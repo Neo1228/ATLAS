@@ -42,17 +42,7 @@ class PayPalReconciliationCheckpointRepositoryIntegrationTest {
 
     @BeforeEach
     void createCheckpointSchemaAndCleanRows() {
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS payment_provider_reconciliation_checkpoint (
-                    job_key varchar(64) PRIMARY KEY,
-                    last_successful_at timestamp with time zone,
-                    last_completed_at timestamp with time zone,
-                    lease_token uuid,
-                    lease_until timestamp with time zone,
-                    updated_at timestamp with time zone NOT NULL,
-                    CHECK ((lease_token IS NULL) = (lease_until IS NULL))
-                )
-                """);
+        // 스키마는 Flyway V23이 만든다. 시험이 자체 DDL을 정의하면 migration 결함을 가린다.
         jdbc.update("DELETE FROM payment_provider_reconciliation_checkpoint WHERE job_key LIKE 'test-%'");
         secondInstance = new PayPalReconciliationCheckpointRepository(jdbc);
     }

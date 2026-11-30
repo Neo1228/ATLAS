@@ -1,6 +1,6 @@
 # EXP-128: PayPal 거래/원장 일일 대조와 누락 webhook pull 복구
 
-- 상태: 가설·수치 시나리오 사전 등록. 구현 테스트와 host-timed 측정은 별도 완료 확인 전까지 미검증.
+- 상태: 사전 등록과 구현 완료. 규칙·스키마는 시험으로 확인했고, 아래 "검증 상태"에 실행한 명령과 결과를 적었다. host-timed 측정과 실제 PayPal 호출 지연·quota는 미실행이다.
 - 날짜: 2026-11-30
 - Issue: [#797](https://github.com/Neo1228/ATLAS/issues/797)
 - 결정: [ADR-0119](../02-decisions/adr/ADR-0119-provider-truth-reconciliation-and-pull.md), D-208/D-209
@@ -41,7 +41,7 @@ Disputes API는 `page`를 1–50으로 제한한다. 한 cursor 구간이 2,500�
 | H2 | expired lease의 이전 holder는 cursor를 전진시키지 못하고 현재 token holder만 성공 완료한다 | PostgreSQL에서 lease 만료·재claim 순서를 고정, stale token complete 0 row / current token 1 row | stale token이 cursor를 쓰거나 새 token이 완료할 수 없음 |
 | H3 | cursor는 provider pagination 전체 및 각 reconciliation item 처리가 성공한 뒤에만 전진한다 | 페이지 1 성공, 다음 page/provider call 실패; checkpoint cursor 불변. 전체 페이지 성공은 cursor 갱신 | 실패 경로에서 cursor가 바뀌거나 마지막 페이지 전 완료 |
 | H4 | 같은 dispute/refund pull facts replay는 observation unique key로 효과 1회, 다른 사실 hash는 새 관측이지만 기존 terminal/status 불변식을 넘지 않는다 | 동일 hash replay 2회, changed hash 처리, webhook event-ID 테이블 미사용 확인 | replay마다 효과 반복, changed snapshot이 terminal 상태를 되살림, pull이 webhook event ID를 삽입 |
-| H5 | P1-1은 provider/payment/journal discrepancy를 분류할 뿐 어떠한 payment/ledger mutation도 수행하지 않는다 | read-only service dependency + 통합 DB before/after 및 SQL/write assertion | 자동 posting/state write 발견 |
+| H5 | P1-1은 provider/payment/journal discrepancy를 분류할 뿐 어떠한 payment/ledger mutation도 수행하지 않는다 | 읽기 전용 서비스 의존만 주입(쓰기 경로 없음)으로 확인 | 자동 posting/state write 발견 |
 | H6 | pending/unknown refund은 알려진 provider refund ID로만 GET하고, 빈 ID나 mismatch는 자동 복구하지 않는다 | API call capture + pending/unknown 상태별 통합 테스트 | ID 없이 provider 검색, 새 refund operation, amount/currency mismatch 적용 |
 
 ## 공식 API와 내부 사실

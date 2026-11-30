@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** {@link SettlementReconciliationQuery} 구현. 읽기 전용 트랜잭션으로 원장 소스를 조회한다. */
 @Service
 public class SettlementReconciliationQueryImpl implements SettlementReconciliationQuery {
     private final SettlementReconciliationRepository repository;

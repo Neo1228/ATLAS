@@ -9,7 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Shared DB checkpoint and lease; a JVM scheduler never owns global reconciliation state. */
+/** 공유 DB checkpoint와 lease. JVM 스케줄러는 전역 대조 상태를 소유하지 않는다. */
 @Repository
 public class PayPalReconciliationCheckpointRepository {
     private static final String CLAIM = """
@@ -52,6 +52,15 @@ public class PayPalReconciliationCheckpointRepository {
                 WHERE job_key = ?
                 """, (resultSet, rowNumber) -> resultSet.getTimestamp(1), jobKey);
         return values.stream().filter(Objects::nonNull).map(Timestamp::toInstant).findFirst();
+    }
+
+    /** 한 윈도우를 끝낼 때마다 cursor만 전진시킨다. lease는 유지해 다음 윈도우를 같은 소유자가 이어간다. */
+    public boolean advance(String jobKey, UUID leaseToken, Instant completedThrough) {
+        return jdbc.update("""
+                UPDATE payment_provider_reconciliation_checkpoint
+                SET last_successful_at = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE job_key = ? AND lease_token = ? AND lease_until > CURRENT_TIMESTAMP
+                """, Timestamp.from(completedThrough), jobKey, leaseToken) == 1;
     }
 
     public boolean complete(String jobKey, UUID leaseToken, Instant completedThrough) {
