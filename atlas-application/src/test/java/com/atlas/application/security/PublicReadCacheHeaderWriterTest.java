@@ -32,6 +32,38 @@ class PublicReadCacheHeaderWriterTest {
     }
 
     @Test
+    void publicSearchIsCacheableWithOnlyItsOwnParameters() {
+        // 검색은 상세 정규식 ^/api/products/[^/]+$ 과 경로가 겹친다. 전용 분기가 없으면
+        // q 파라미터 때문에 no-store 가 되어 가장 비싼 공개 읽기가 캐시에서 빠진다(EXP-139).
+        MockHttpServletRequest query = get("/api/products/search");
+        query.setParameter("q", "atlas");
+        assertThat(PublicReadCacheHeaderWriter.isPublicRead(query)).isTrue();
+
+        MockHttpServletRequest filtered = get("/api/products/search");
+        filtered.setParameter("q", "atlas");
+        filtered.setParameter("minPriceWon", "1000");
+        filtered.setParameter("maxPriceWon", "5000");
+        filtered.setParameter("limit", "5");
+        assertThat(PublicReadCacheHeaderWriter.isPublicRead(filtered)).isTrue();
+
+        MockHttpServletRequest unknown = get("/api/products/search");
+        unknown.setParameter("q", "atlas");
+        unknown.setParameter("cacheProbe", "random-value");
+        assertThat(PublicReadCacheHeaderWriter.isPublicRead(unknown)).isFalse();
+    }
+
+    @Test
+    void publicSearchResponseGetsSharedCachePolicy() {
+        MockHttpServletRequest request = get("/api/products/search");
+        request.setParameter("q", "atlas");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        new PublicReadCacheHeaderWriter().writeHeaders(request, response);
+
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("public, max-age=0, s-maxage=1");
+    }
+
+    @Test
     void userScopedReadsAreNotCacheable() {
         // 구매자·판매자·주문·인증은 사용자별 데이터이므로 공유 캐시에 남으면 안 된다.
         assertThat(PublicReadCacheHeaderWriter.isPublicRead(
