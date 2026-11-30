@@ -88,10 +88,14 @@ services:
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.17.1
     profiles: ["observability"]
+    command:
+      - --extend.query-path=/etc/postgres_exporter/queries.yml
     environment:
       DATA_SOURCE_URI: postgres:5432/atlas?sslmode=disable
       DATA_SOURCE_USER: atlas
       DATA_SOURCE_PASS: ${ATLAS_DB_PASSWORD:-atlas-local-only}
+    volumes:
+      - ./observability/postgres-exporter-queries.yml:/etc/postgres_exporter/queries.yml:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -109,6 +113,7 @@ services:
       - --storage.tsdb.retention.time=${ATLAS_PROMETHEUS_RETENTION:-30d}
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
       - atlas-prometheus-data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
