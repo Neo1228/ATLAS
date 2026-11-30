@@ -117,7 +117,7 @@ flowchart TD
 
 | 지점 | 인스턴스 사이 장치 | 분류 |
 |---|---|---|
-| 주문·checkout 만료 sweep (`ScheduledExpiryMetricsWorker.java:46`, `:51`, `ExpirySweepLockRepository.java:43-63`) | session advisory try-lock, 행마다 잠금 + 상태 재확인 | 안전. 배포 전제: transaction pooling 금지(아래 B절) |
+| 주문·checkout 만료 sweep (`ScheduledExpiryMetricsWorker.java:46`, `:51`, `ExpirySweepLockRepository.java:43-63`) | session advisory try-lock, 행마다 잠금 + 상태 재확인 | **조건부.** PgBouncer `pool_mode=transaction`에서 상호 배제를 잃는다(H5a: 겹침 15~24, 끝난 뒤 남은 advisory lock 1). H5가 transaction 범위 lock으로 교체했다. pooler를 transaction 모드로 쓸 때 session lock 경로를 쓰지 않는다 |
 | 결제 복구 claim (`PaymentRecoveryRepository.java:164-200`, `:191`) | `FOR UPDATE SKIP LOCKED`, lease 60초, 펜스(`:510`) | 안전(PayPal 요청 id 멱등 전제) |
 | 결제 복구 소진 표시 (`PaymentRecoveryRepository.java:493-508`) | 잠금 없는 조건부 UPDATE를 인스턴스마다 매 초 | 성능 저하 |
 | PayPal 웹훅 재시도 (`PayPalWebhookRetryRepository.java:51-100`) | `SKIP LOCKED` + lease 펜스 | 안전 |
@@ -293,4 +293,4 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 | A-N1-fix, A-N3-fix | 회차마다 10. CPU 추정 8.9~11.5(1대), 5.5~16.7(3대) |
 | A-ok | 현행 성공 15·거절 0, 수정 성공 10·거절 5(거절 응답 최대 110~173 ms), 카운터 0 |
 | P-N1-base, P-N2-base, P-N2-fix | 모드마다 100회 중 역전 0 |
-| J-N2 | 401 7·7·14 |
+| J-N2 | 401 7·7·14 (아래 확정 표의 같은 칸과 같은 회차 값. 오염 창과 잠금 아래 재실행이 같은 방향이라 두 표에 모두 남긴다) |
