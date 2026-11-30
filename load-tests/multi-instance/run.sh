@@ -20,8 +20,9 @@ case "$ARM" in
 esac
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-ROOT=${ATLAS_REPO:-/Users/mz01-juwannam/Documents/ATLAS}
-JDK25=${JDK25_HOME:-/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home}
+ROOT=${ATLAS_REPO:-$(cd "$HERE/../.." && pwd)}
+JDK25=${JDK25_HOME:-$(/usr/libexec/java_home -v 25 2>/dev/null || true)}
+[[ -n $JDK25 ]] || { echo "JDK 25 required: set JDK25_HOME" >&2; exit 2; }
 export JAVA_HOME="$JDK25"
 export PATH="$JAVA_HOME/bin:$PATH"
 
@@ -45,8 +46,8 @@ JARS="$HERE/jars"
 mkdir -p "$LOG" "$PRIVATE" "$JARS"
 chmod 700 "$PRIVATE"
 
-if [[ -n ${DOCKER_HOST:-} ]]; then :; elif [[ -S /Users/mz01-juwannam/.colima/default/docker.sock ]]; then
-  export DOCKER_HOST=unix:///Users/mz01-juwannam/.colima/default/docker.sock
+if [[ -z ${DOCKER_HOST:-} && -S "$HOME/.colima/default/docker.sock" ]]; then
+  export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 fi
 
 compose() { docker compose -p "$PROJECT" -f "$HERE/compose.yml" "$@"; }

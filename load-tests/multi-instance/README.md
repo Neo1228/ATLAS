@@ -39,7 +39,7 @@ load-tests/multi-instance/run.sh before
 load-tests/multi-instance/run.sh after
 ```
 
-이미 빌드한 jar를 재사용하려면 `ATLAS_JAR_BEFORE`, `ATLAS_JAR_AFTER`에 경로를
+JDK 25가 필요하다(`JDK25_HOME` 또는 macOS `java_home -v 25`). 이미 빌드한 jar를 재사용하려면 `ATLAS_JAR_BEFORE`, `ATLAS_JAR_AFTER`에 경로를
 지정한다. 작업 디렉터리는 `ATLAS_CAPTURE_WORK`(기본 `~/.cache/atlas-capture-2jvm`)에
 만들어지고 jar·로그·결과 JSON이 그 아래에 남는다. 결과 JSON은 저장소에 넣지 않는다.
 
