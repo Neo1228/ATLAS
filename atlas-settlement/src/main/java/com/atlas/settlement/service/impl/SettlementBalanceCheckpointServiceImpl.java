@@ -57,6 +57,11 @@ public class SettlementBalanceCheckpointServiceImpl implements SettlementBalance
         return false;
     }
 
+    @Override
+    public long cursorLagSeconds() {
+        return checkpoints.cursorLagSeconds();
+    }
+
     /** PostgreSQL 은 UUID 를 부호 없는 바이트 순서로 비교한다. Java UUID.compareTo 는 부호 있는 long 비교라 따로 센다. */
     private static int compareUnsigned(UUID left, UUID right) {
         int high = Long.compareUnsigned(left.getMostSignificantBits(), right.getMostSignificantBits());

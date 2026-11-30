@@ -15,4 +15,10 @@ public interface SettlementBalanceCheckpointService {
      * @return 이번 마감이 maxEntries 에서 끊겨 지금 더 옮길 항목이 남았으면 true
      */
     boolean foldOnce(int maxEntries, Duration safetyLag);
+
+    /**
+     * 마감 커서가 현재 시각보다 얼마나 뒤처졌는지(초). 정상이면 안전 지연(기본 5분) 근처다. 옛 xid를 기다리는 동안
+     * 커서가 멈춰 이 값이 자란다(EXP-142). 아직 마감한 적이 없으면 0.
+     */
+    long cursorLagSeconds();
 }
