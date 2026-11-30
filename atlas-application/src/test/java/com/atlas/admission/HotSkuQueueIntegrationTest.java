@@ -128,6 +128,24 @@ class HotSkuQueueIntegrationTest {
     }
 
     @Test
+    void anotherBuyerCannotUseTheTicket() {
+        HotSku hot = hotSku(100, 1);
+        String ticketOwner = "hot-owner-" + UUID.randomUUID();
+        AdmissionResponse.SellerSkuQueueTicket ticket = join(hot, ticketOwner);
+        String otherBuyer = "hot-thief-" + UUID.randomUUID();
+        carts.setItemQuantity(hot.sellerId(), otherBuyer, hot.skuId(), 1);
+
+        assertThatThrownBy(() -> checkouts.checkout(otherBuyer, key(), List.of(),
+                ticket.ticketId().toString()))
+                .isInstanceOfSatisfying(AdmissionException.class,
+                        exception -> assertThat(exception.code())
+                                .isEqualTo(AdmissionException.Code.TICKET_NOT_FOUND));
+        assertThat(buyerCheckoutCount(otherBuyer)).isZero();
+        assertThat(admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), ticket.ticketId()).status())
+                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
+    }
+
+    @Test
     void joinRejectsTicketsThatCannotBeServedWithinTheTicketTtl() {
         HotSku hot = hotSku(100, 2);
         for (int index = 0; index < 4; index++) {

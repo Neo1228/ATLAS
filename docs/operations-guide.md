@@ -593,7 +593,7 @@ curl -X PUT "$BASE/api/sellers/$SELLER_ID/skus/$SKU_ID/admission-policy/hot" \
   -H 'Content-Type: application/json' -d '{"hotSku":true}'
 ```
 
-2. 구매자는 Seller-SKU queue에 들어간다. `Idempotency-Key`는 같은 구매자·SKU에서 재시도에 같은 ticket을 돌려준다.
+1. 구매자는 Seller-SKU queue에 들어간다. `Idempotency-Key`는 같은 구매자·SKU에서 재시도에 같은 ticket을 돌려준다.
 
 ```sh
 curl -X POST "$BASE/api/skus/$SELLER_ID/$SKU_ID/queue-tickets" \
@@ -603,8 +603,8 @@ curl -X POST "$BASE/api/skus/$SELLER_ID/$SKU_ID/queue-tickets" \
 
 응답은 `ticketId`, `status`, `position`, `waitingAhead`, `estimatedWaitSeconds`, `retryAfterSeconds`다. `estimatedWaitSeconds`는 `ceil(position / K) × TTL` 상한이지 확정 시간이 아니다.
 
-3. `GET /api/skus/{sellerId}/{skuId}/queue-tickets/{ticketId}`로 상태를 확인한다. `retryAfterSeconds`보다 자주 조회하지 않는다. 조회는 상태를 바꾸지 않는다.
-4. 장바구니 checkout에 ticket을 넘긴다. `X-Atlas-Queue-Ticket` header가 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치·`Retry-After`), slot을 쥐었으면 진행한다.
+1. `GET /api/skus/{sellerId}/{skuId}/queue-tickets/{ticketId}`로 상태를 확인한다. `retryAfterSeconds`보다 자주 조회하지 않는다. 조회는 상태를 바꾸지 않는다.
+1. 장바구니 checkout에 ticket을 넘긴다. `X-Atlas-Queue-Ticket` header가 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치·`Retry-After`), slot을 쥐었으면 진행한다.
 
 ```sh
 curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
