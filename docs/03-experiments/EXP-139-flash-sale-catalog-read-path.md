@@ -1,6 +1,6 @@
 # EXP-139: 플래시 세일 읽기 폭주에서 카탈로그 읽기 경로가 어디서 포화되고, 어떤 수단이 가장 싸게 목표를 넘는가
 
-- 상태: ✓ 사전 등록 완료(측정 전)
+- 상태: ✓ 사전 등록 완료; 본 부하 측정은 실행하지 못했다(호스트 잠금 창 미도달, 아래 "결과"와 "한계")
 - 날짜: 2026-11-30
 - 관련: [#820](https://github.com/Neo1228/ATLAS/issues/820), [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0053](../02-decisions/adr/ADR-0053-shared-infra-adoption-gates.md), [ADR-0125](../02-decisions/adr/ADR-0125-public-search-shared-cache.md), D-215, [EXP-035](EXP-035-single-node-limit-and-horizontal-scaling.md), [EXP-038](EXP-038-scale-out-limits-and-infra.md), [EXP-126](EXP-126-product-search-common-gram-top-tier.md), [EXP-135](EXP-135-product-search-http-mixed-load.md)
 
@@ -63,15 +63,31 @@
 
 ## 결과
 
-(측정 후 채운다.)
+본 부하 측정은 실행하지 못했다. 사전 등록 뒤 두 번의 시도가 있었다.
+
+1. 첫 시도: 스택을 잠금 밖에서 띄운 채 arm을 돌렸고, 창의 load1이 4.90 → 11.54로 올라 오염 기준(load1 > 8)을 넘었다. 이 창의 지연·처리량 수치는 폐기한다. 1,000 rps에서 1대 직접 arm이 60,000 요청 중 28,751건만 완료하고 31,252건을 드롭했으며 PostgreSQL 컨테이너 CPU가 200%(2코어 상한)에 붙었다는 사실은 방향만 보여 주고, 근거로 쓰지 않는다.
+2. 이후 호스트 잠금 대기열이 이어져 스케줄된 창(01:45–02:00)에 도달하지 못했다. 측정 예산이 소진되어 본 run을 마감한다.
+
+측정 대신 남긴 것은 **캐시 계약의 단일 요청 실측**이다(부하·지연 주장 아님). 같은 스택(수정 전 이미지 `ev-8b7d47b79e3a`)에서:
+
+```text
+GET /api/products/search?q=100&limit=5   -> Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+                                            X-Cache-Status: MISS
+GET /api/products?limit=1               -> Cache-Control: public, max-age=0, s-maxage=1
+                                            X-Cache-Status: MISS then HIT
+```
+
+즉 검색만 공유 캐시에서 빠지는 것은 확인했고, 1,000 rps 폭주에서 그것이 목표를 넘는지는 **미측정**이다.
 
 ## 판정
 
-(측정 후 채운다.)
+- ✓ 확인: 수정 전 검색 응답은 `no-store`이고 엣지 캐시가 저장하지 않는다(MISS). 같은 조건의 목록은 `public, s-maxage=1`로 HIT한다. 검색을 공개 캐시 allowlist에 넣는 변경의 회귀 테스트는 수정 전 2건 실패, 수정 후 0건 실패다.
+- ✗ 미확인: H1~H4(1대 포화, 2대 처리량, 수정 전/후 목표 충족)는 실행하지 못했다. 이 EXP만으로 어떤 arm도 채택·기각하지 않는다.
 
 ## 한계
 
-(측정 후 채운다.)
+- 수치가 없으므로 ADR-0125의 부하 근거는 아직 비어 있다. 검색 캐시가 목표(p95 ≤ 100 ms, 오류 < 0.1%, PostgreSQL CPU < 70%)를 만족하는지는 이 문서로 주장하지 않는다.
+- 하네스는 준비되어 있다(2 인스턴스 밸런서, 2 vCPU/2 GiB cgroup, 캐시 상태 route별 카운터). 다음 창에서 `A2 → A3 → A4`만 돌리면 된다.
 
 ## 재현
 
