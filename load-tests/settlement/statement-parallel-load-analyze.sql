@@ -102,13 +102,13 @@ WITH w AS (
 )
 SELECT scale, kind,
        count(*) FILTER (WHERE clean_pair) AS clean_pairs,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY writer_p95_ratio) FILTER (WHERE clean_pair)::numeric, 3) AS clean_w_p95,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY tps_ratio) FILTER (WHERE clean_pair)::numeric, 3) AS clean_tps,
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY writer_p95_ratio) FILTER (WHERE clean_pair))::numeric, 3) AS clean_w_p95,
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY tps_ratio) FILTER (WHERE clean_pair))::numeric, 3) AS clean_tps,
        count(*) FILTER (WHERE pair_valid) AS pair_valid_pairs,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY writer_p95_ratio) FILTER (WHERE pair_valid)::numeric, 3) AS pv_w_p95,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY tps_ratio) FILTER (WHERE pair_valid)::numeric, 3) AS pv_tps,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY lock_ratio) FILTER (WHERE pair_valid)::numeric, 3) AS pv_lock,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY reader_ratio) FILTER (WHERE pair_valid)::numeric, 3) AS pv_reader
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY writer_p95_ratio) FILTER (WHERE pair_valid))::numeric, 3) AS pv_w_p95,
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY tps_ratio) FILTER (WHERE pair_valid))::numeric, 3) AS pv_tps,
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY lock_ratio) FILTER (WHERE pair_valid))::numeric, 3) AS pv_lock,
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY reader_ratio) FILTER (WHERE pair_valid))::numeric, 3) AS pv_reader
   FROM pairs
  GROUP BY scale, kind
  ORDER BY scale, kind;
