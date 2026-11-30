@@ -157,13 +157,16 @@ do_up() {
   local from to scale seller
   to=$(date -u +%Y-%m-%dT%H:%M:%SZ); from=$(date -u -v-${WINDOW_DAYS}d +%Y-%m-%dT%H:%M:%SZ)
   : > "$OUT/explain.txt"
-  docker cp "$SQL_DIR/statement-parallel-load-queries.sql" "$CONTAINER:/tmp/sl-queries.sql" >/dev/null
-  docker cp "$SQL_DIR/statement-parallel-load-explain.sql" "$CONTAINER:/tmp/sl-explain.sql" >/dev/null
+  docker cp "$SQL_DIR/statement-parallel-load-queries.sql" \
+    "$CONTAINER:/tmp/statement-parallel-load-queries.sql" >/dev/null
+  docker cp "$SQL_DIR/statement-parallel-load-explain.sql" \
+    "$CONTAINER:/tmp/statement-parallel-load-explain.sql" >/dev/null
   for scale in 100k 1m; do
     case "$scale" in 100k) seller="$SELLER_A" ;; *) seller="$SELLER_B" ;; esac
     {
       echo "### seller=$scale window=${WINDOW_DAYS}d"
-      PSQL -tA -v seller="$seller" -v from="$from" -v to="$to" -f /tmp/sl-explain.sql
+      PSQL -tA -v seller="$seller" -v from="$from" -v to="$to" \
+        -f /tmp/statement-parallel-load-explain.sql || echo "(explain 실패: 위 오류)"
     } >> "$OUT/explain.txt" 2>&1
   done
   { grep -cE 'Gather|Parallel' "$OUT/explain.txt" || true; } | sed 's/^/parallel node lines: /'
@@ -188,8 +191,10 @@ do_cells() {
                     ramp_seconds,writers,readers,window_days)
                  VALUES ('$cell','$cell_arm','$kind','$parallel','$scale',$round,'$start','$until_',
                     $RAMP,$W,$R,$WINDOW_DAYS)" >/dev/null
-          PSQLT "INSERT INTO probe_gate(cell, load1_start, load1_end, other_stack, clean)
-                 VALUES ('$cell','$(load1)','','$(other_stack)', false)
+          local l1_start other_start
+          l1_start=$(load1); other_start=$(other_stack)
+          PSQLT "INSERT INTO probe_gate(cell, load1_start, load1_end, load_start, other_stack, clean, pair_valid)
+                 VALUES ('$cell','$l1_start','', $(echo "$l1_start" | awk '{print $1}'), '$other_start', false, false)
                  ON CONFLICT (cell) DO NOTHING" >/dev/null
 
           say "cell $cell (W=$W R=$R ${CELL}s ramp=${RAMP}s, parallel=$parallel) load $(load1)"
@@ -213,7 +218,9 @@ do_cells() {
           awk -v l="$l1_end" 'BEGIN{split(l,a," "); for(i=1;i<=3;i++) if (a[i]+0 > 8) exit 1}' || clean=false
           [ -z "$other_end" ] || clean=false
           wal1=$(PSQLT "select pg_current_wal_lsn()")
-          PSQLT "UPDATE probe_gate SET load1_end = '$l1_end', other_stack = '$other_end', clean = $clean,
+          PSQLT "UPDATE probe_gate SET load1_end = '$l1_end',
+                        load_end = $(echo "$l1_end" | awk '{print $1}'),
+                        other_stack = '$other_end', clean = $clean,
                         wal_bytes = pg_wal_lsn_diff('$wal1', '$wal0')::bigint WHERE cell = '$cell'" >/dev/null
           PSQLT "UPDATE probe_cell c SET wall_seconds = (
                      SELECT extract(epoch FROM (max(r.ts) - min(r.ts)))
@@ -231,6 +238,13 @@ do_cells() {
           PSQLT "VACUUM (ANALYZE) settlement_journal" >/dev/null
           PSQL -c "CALL fold_seed()" >/dev/null
           local expect_j=$((JA + JB + BG_S * BG_J))
+          PSQLT "UPDATE probe_gate g SET pair_valid = (
+                     g.other_stack = '' AND (
+                       SELECT max(x) <= 1.2 * min(x) FROM (
+                         SELECT greatest(a.load_start, a.load_end) AS x FROM probe_gate a
+                          WHERE a.cell IN ('${scale}-${kind}-A-r${round}', '${scale}-${kind}-B-r${round}')
+                       ) y))
+                 WHERE g.cell = '$cell'" >/dev/null
           [ "$(PSQLT 'select count(*) from settlement_journal')" -eq "$expect_j" ] \
             || { echo "원장 원복 실패(분개 $(PSQLT 'select count(*) from settlement_journal') / $expect_j)"; exit 1; }
         done
