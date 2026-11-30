@@ -31,8 +31,10 @@ class InventoryStockBucketMigrationTest {
         String schema = "bucket_migration_" + UUID.randomUUID().toString().replace("-", "");
         new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
                 POSTGRES.getPassword())).execute("CREATE SCHEMA " + schema);
+        String url = POSTGRES.getJdbcUrl();
         JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
-                POSTGRES.getJdbcUrl() + "?currentSchema=" + schema, POSTGRES.getUsername(), POSTGRES.getPassword()));
+                url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema,
+                POSTGRES.getUsername(), POSTGRES.getPassword()));
         migrateTo("4", schema);
 
         jdbc.update("""

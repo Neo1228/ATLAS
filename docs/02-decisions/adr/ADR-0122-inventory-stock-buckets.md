@@ -11,12 +11,12 @@ SKU 하나의 `inventory_location_stock` 행은 조건부 UPDATE 하나만 동�
 
 ## 결정
 
-1. 재고를 `inventory_location_stock_bucket` 8행으로 나눈다(V26). PK는 `(fulfillment_location_id, seller_id, sku_id, bucket_no)`이고, 버킷마다 `initial_capacity = available + reserved + claimed`를 CHECK로 강제한다.
+1. 재고를 `inventory_location_stock_bucket` 8행으로 나눈다(V26). 판매 가능 수량이 버킷 수보다 작으면 한 줄 예약이 조각에 걸리지 않도록 bucket 0에 모은다. PK는 `(fulfillment_location_id, seller_id, sku_id, bucket_no)`이고, 버킷마다 `initial_capacity = available + reserved + claimed`를 CHECK로 강제한다.
 2. 예약은 `idempotency key + seller + sku`의 해시로 시작 버킷을 정하고, 그 버킷이 부족하면 다음 버킷으로 넘어가며 **최대 8회**까지만 시도한다. 성공한 버킷 번호를 `inventory_reservation_item.bucket_no`에 남긴다.
 3. claim·release·expiry·restore·restock은 item이 가리키는 같은 버킷만 되돌린다. 다른 버킷을 건드리지 않으므로 보존식은 버킷별로 성립하고, 전체 합은 기존과 같다.
 4. `/availability`·`findStock`은 `inventory_location_stock`이라는 이름의 **뷰**(버킷 합계)를 읽는다. 응답 형식·값은 바뀌지 않는다. 기존 테이블은 이 뷰로 대체한다.
 5. 버킷 수 8은 마이그레이션과 `InventoryReservationRepository.BUCKET_COUNT` 두 곳에 있다. 바꿀 때는 둘을 함께 바꾼다. 새 환경 변수나 설정 키는 만들지 않는다.
-6. 버킷 사이 재고를 옮기는 재분배는 하지 않는다. 한 버킷이 비면 예약이 다른 버킷을 찾는 것으로 충분하고, 재분배는 쓰기 경합을 다시 만든다.
+6. 버킷 사이 재고를 옮기는 재분배는 하지 않는다. 그래서 한 줄 예약 수량이 버킷 하나의 판매 가능 수량(`capacity/8` 이상일 때)을 넘으면 재고가 남아 있어도 거절될 수 있다(초과 판매는 아니다). 한 버킷이 비면 예약이 다른 버킷을 찾는 것으로 충분하고, 재분배는 쓰기 경합을 다시 만든다.
 
 ## 왜 이 방식인가
 

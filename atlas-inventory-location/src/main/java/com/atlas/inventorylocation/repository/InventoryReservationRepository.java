@@ -37,7 +37,10 @@ public class InventoryReservationRepository {
      */
     public int setInitialCapacity(UUID locationId, UUID sellerId, String skuId, long capacity) {
         for (int bucket = 0; bucket < BUCKET_COUNT; bucket++) {
-            long available = capacity / BUCKET_COUNT + (bucket < capacity % BUCKET_COUNT ? 1 : 0);
+            // 버킷 수보다 작은 재고는 나누면 한 줄 예약도 조각에 걸리므로 bucket 0에 모은다.
+            long available = capacity < BUCKET_COUNT
+                    ? (bucket == 0 ? capacity : 0)
+                    : capacity / BUCKET_COUNT + (bucket < capacity % BUCKET_COUNT ? 1 : 0);
             int updated = jdbc.update("""
                     INSERT INTO inventory_location_stock_bucket
                         (fulfillment_location_id, seller_id, sku_id, bucket_no, initial_capacity,
