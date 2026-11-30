@@ -1,41 +1,45 @@
 package com.atlas.payment.provider.paypal;
 
-import java.math.BigDecimal;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import com.atlas.payment.exception.PaymentException;
-import com.atlas.payment.dto.response.PaymentWebhookEventResponse;
 import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
+import com.atlas.payment.dto.response.PaymentWebhookEventResponse;
+import com.atlas.payment.exception.PaymentException;
+import com.atlas.payment.provider.PayPalReconciliationProvider;
+import com.atlas.payment.provider.PayPalReconciliationProvider.PayPalDisputePage;
+import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
-    /** PayPal Orders v2/Payments v2 API 요청과 응답 매핑. 요청은 자동 재시도하지 않음. */
+
+/** PayPal Orders/Payments operations and read-only Transaction Search/Disputes queries. */
 @Component
 @ConditionalOnProperty(name = "atlas.payment.provider", havingValue = "paypal")
-public class PayPalRestClient {
+public class PayPalRestClient implements PayPalReconciliationProvider {
     private static final String REQUEST_ID = "PayPal-Request-Id";
     private static final String PREFER = "Prefer";
     private static final String REGISTRATION_ID = "paypal";
@@ -163,6 +167,95 @@ public class PayPalRestClient {
             throw new PayPalUnavailableException("PayPal refund lookup failed", exception);
         }
     }
+    @Override
+    public PayPalTransactionPage searchTransactions(Instant start, Instant end, int page) {
+        if (start == null || end == null || !start.isBefore(end) || page < 1
+                || Duration.between(start, end).compareTo(Duration.ofDays(31)) > 0) {
+            throw new IllegalArgumentException("Transaction Search requires a valid range of at most 31 days and page");
+        }
+        try {
+            Map<String, Object> response = bulkhead.call(() -> api().get().uri(uriBuilder -> uriBuilder
+                    .path("/v1/reporting/transactions")
+                    .queryParam("start_date", start.toString())
+                    .queryParam("end_date", end.toString())
+                    .queryParam("page_size", 500)
+                    .queryParam("page", page)
+                    .queryParam("fields", "transaction_info")
+                    .build()).retrieve().body(mapType()));
+            List<PayPalTransactionPage.PayPalTransactionRecord> transactions = new ArrayList<>();
+            for (Map<String, Object> detail : mapList(response.get("transaction_details"))) {
+                Map<String, Object> info = map(detail.get("transaction_info"));
+                Map<String, Object> amount = map(info.get("transaction_amount"));
+                transactions.add(new PayPalTransactionPage.PayPalTransactionRecord(
+                        text(info, "transaction_id"), text(info, "transaction_status"),
+                        text(info, "transaction_event_code"), decimal(amount, "value"),
+                        text(amount, "currency_code")));
+            }
+            int totalPages = integer(response.get("total_pages"));
+            if (totalPages < page) {
+                throw new PayPalUnavailableException("PayPal Transaction Search page metadata is invalid");
+            }
+            return new PayPalTransactionPage(transactions, page, 500, page < totalPages);
+        } catch (RestClientException exception) {
+            throw new PayPalUnavailableException("PayPal Transaction Search failed", exception);
+        }
+    }
+
+    @Override
+    public PayPalDisputePage listDisputes(Instant updatedAfter, Instant updatedBefore, int page) {
+        if (updatedAfter == null || updatedBefore == null || !updatedAfter.isBefore(updatedBefore)
+                || page < 1 || page > 50) {
+            throw new IllegalArgumentException("Disputes API requires a valid date range and page 1-50");
+        }
+        try {
+            Map<String, Object> response = bulkhead.call(() -> api().get().uri(uriBuilder -> uriBuilder
+                    .path("/v1/customer/disputes")
+                    .queryParam("update_time_after", updatedAfter.toString())
+                    .queryParam("update_time_before", updatedBefore.toString())
+                    .queryParam("page_size", 50)
+                    .queryParam("page", page)
+                    .build()).retrieve().body(mapType()));
+            List<String> disputeIds = mapList(response.get("items")).stream()
+                    .map(item -> text(item, "dispute_id"))
+                    .filter(id -> id != null && !id.isBlank())
+                    .toList();
+            return new PayPalDisputePage(disputeIds, page, hasNextPage(response));
+        } catch (RestClientException exception) {
+            throw new PayPalUnavailableException("PayPal disputes listing failed", exception);
+        }
+    }
+
+    @Override
+    public PayPalDisputeSnapshot getDispute(String disputeId) {
+        if (disputeId == null || disputeId.isBlank()) {
+            throw new IllegalArgumentException("PayPal dispute ID is required");
+        }
+        try {
+            Map<String, Object> response = bulkhead.call(() -> api().get()
+                    .uri("/v1/customer/disputes/{id}", disputeId).retrieve().body(mapType()));
+            List<Map<String, Object>> transactions = mapList(response.get("disputed_transactions"));
+            Map<String, Object> disputed = transactions.size() == 1 ? transactions.getFirst() : Map.of();
+            Map<String, Object> sellerAmount = map(disputed.get("seller_transaction_amount"));
+            Map<String, Object> disputeAmount = map(response.get("dispute_amount"));
+            Map<String, Object> outcome = map(response.get("dispute_outcome"));
+            Map<String, Object> refunded = map(outcome.get("amount_refunded"));
+            return new PayPalDisputeSnapshot(text(response, "dispute_id"), text(response, "status"),
+                    text(response, "dispute_life_cycle_stage"), instant(response, "update_time"),
+                    text(disputed, "seller_transaction_id"), decimal(sellerAmount, "value"),
+                    text(sellerAmount, "currency_code"), decimal(disputeAmount, "value"),
+                    text(disputeAmount, "currency_code"), text(outcome, "outcome_code"),
+                    decimal(refunded, "value"), text(refunded, "currency_code"));
+        } catch (RestClientException exception) {
+            throw new PayPalUnavailableException("PayPal dispute lookup failed", exception);
+        }
+    }
+
+    @Override
+    public PayPalRefundSnapshot getRefundSnapshot(String refundId) {
+        RefundResult result = getRefund(refundId);
+        return new PayPalRefundSnapshot(result.id(), result.providerStatus(), result.amount(), result.currency());
+    }
+
 
     public WebhookVerificationResult verifyWebhook(PaymentWebhookSignatureRequest signature, String eventJson) {
         if (!properties.credentialsConfigured() || !properties.webhookConfigured()) {
@@ -463,6 +556,42 @@ public class PayPalRestClient {
     private static String text(Map<String, Object> response, String key) {
         Object value = response == null ? null : response.get(key);
         return value instanceof String text ? text : null;
+    }
+
+    private static boolean hasNextPage(Map<String, Object> response) {
+        return mapList(response.get("links")).stream()
+                .anyMatch(link -> "next".equalsIgnoreCase(text(link, "rel")));
+    }
+
+    private static List<Map<String, Object>> mapList(Object value) {
+        if (!(value instanceof List<?> values)) return List.of();
+        return values.stream().filter(Map.class::isInstance).map(item -> castMap((Map<?, ?>) item)).toList();
+    }
+
+    private static Map<String, Object> map(Object value) {
+        return value instanceof Map<?, ?> result ? castMap(result) : Map.of();
+    }
+
+    private static BigDecimal decimal(Map<String, Object> value, String key) {
+        String text = text(value, key);
+        if (text == null) return null;
+        try {
+            return new BigDecimal(text);
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
+    }
+
+    private static int integer(Object value) {
+        if (value instanceof Number number) return number.intValue();
+        if (value instanceof String text) {
+            try {
+                return Integer.parseInt(text);
+            } catch (NumberFormatException invalid) {
+                return 0;
+            }
+        }
+        return 0;
     }
 
     @SuppressWarnings("unchecked")
