@@ -4,6 +4,7 @@ import com.atlas.payment.persistence.projection.PayPalReportMatchFacts;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.Objects;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -18,7 +19,8 @@ public class PayPalReportMatchRepository {
                    state = 'CAPTURED' AS confirmed,
                    provider_capture_id AS capture_id,
                    provider_amount_minor,
-                   provider_currency
+                   provider_currency,
+                   attempt_id AS ledger_source_id
             FROM payment_attempt
             WHERE provider_capture_id IN (:recordIds)
             UNION ALL
@@ -27,9 +29,20 @@ public class PayPalReportMatchRepository {
                    refund_state = 'COMPLETED' AS confirmed,
                    capture_id,
                    provider_amount_minor,
-                   provider_currency
+                   provider_currency,
+                   refund_operation_id AS ledger_source_id
             FROM payment_refund_operation
             WHERE provider_refund_id IN (:recordIds)
+            UNION ALL
+            SELECT provider_resource_id AS record_id,
+                   'REFUND' AS match_kind,
+                   status IN ('POSTING', 'POSTED') AS confirmed,
+                   capture_id,
+                   provider_amount_minor,
+                   provider_currency,
+                   adjustment_id AS ledger_source_id
+            FROM payment_provider_adjustment
+            WHERE provider_resource_id IN (:recordIds) AND kind IN ('REFUND', 'REVERSAL')
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -50,6 +63,7 @@ public class PayPalReportMatchRepository {
                 new PayPalReportMatchFacts(resultSet.getString("record_id"), resultSet.getString("match_kind"),
                         resultSet.getBoolean("confirmed"), resultSet.getString("capture_id"),
                         resultSet.getObject("provider_amount_minor", Long.class),
-                        resultSet.getString("provider_currency")));
+                        resultSet.getString("provider_currency"),
+                        resultSet.getObject("ledger_source_id", UUID.class)));
     }
 }
