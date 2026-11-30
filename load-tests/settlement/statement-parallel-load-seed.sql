@@ -85,10 +85,11 @@ SELECT j.journal_id, j.seller_id, v.account_code, v.entry_side, v.amount_won, j.
 
 INSERT INTO settlement_seller_allocation
     (journal_id, order_id, seller_id, amount_won, allocation_ordinal, recorded_at)
-SELECT j.journal_id, md5(:'tag' || '-bgao-' || j.journal_id::text)::uuid, j.seller_id,
+SELECT j.journal_id, md5(:'tag' || '-bgao-' || j.journal_id::text)::uuid, b.seller,
        j.gross_amount_won, 0, j.recorded_at
   FROM settlement_journal j
-  JOIN (SELECT md5(:'tag' || '-bgj-' || s || '-' || g)::uuid AS journal_id FROM seeded_bg) b USING (journal_id)
+  JOIN (SELECT md5(:'tag' || '-bgj-' || s || '-' || g)::uuid AS journal_id,
+               md5(:'tag' || '-bgs-' || s)::uuid AS seller FROM seeded_bg) b USING (journal_id)
  WHERE j.checkout_id IS NOT NULL;
 
 RESET session_replication_role;
