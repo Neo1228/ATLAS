@@ -82,9 +82,16 @@ public class AccountOwnershipInterceptor implements HandlerInterceptor {
         }
 
         String ticketValue = variables.get("ticketId");
+        String queueTicketValue = variables.get("queueTicketId");
         String campaignValue = variables.get("campaignId");
         if (ticketValue != null && campaignValue != null) {
             AdmissionResponse.QueueTicket ticket = admission.find(parseUuid(campaignValue), parseUuid(ticketValue));
+            if (!accounts.ownsBuyer(accountId, ticket.buyerRef())) throw notOwned();
+        } else if (queueTicketValue != null && sellerId != null && variables.get("queueSkuId") != null) {
+            // Campaign이 없는 Seller-SKU 범위 hot queue ticket(ADR-0124). 경로의 sellerId는 판매 대상이고,
+            // 소유 경계는 ticket의 buyerRef다.
+            AdmissionResponse.SellerSkuQueueTicket ticket = admission.findSellerSkuTicket(
+                    sellerId, variables.get("queueSkuId"), parseUuid(queueTicketValue));
             if (!accounts.ownsBuyer(accountId, ticket.buyerRef())) throw notOwned();
         } else if (campaignValue != null && isCampaignManagement(request, routePattern)) {
             AdmissionResponse.Campaign campaign = campaigns.find(parseUuid(campaignValue));

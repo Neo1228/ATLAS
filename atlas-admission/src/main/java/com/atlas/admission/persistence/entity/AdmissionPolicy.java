@@ -24,6 +24,10 @@ public class AdmissionPolicy {
     @Column(name = "max_active_checkouts", nullable = false)
     private int maxActiveCheckouts;
 
+    /** true면 Campaign 없이 장바구니 checkout도 이 Seller-SKU의 admission ticket을 요구한다(ADR-0124). */
+    @Column(name = "hot_sku", nullable = false)
+    private boolean hotSku;
+
     protected AdmissionPolicy() {
     }
 
@@ -49,6 +53,14 @@ public class AdmissionPolicy {
     public void setMaxActiveCheckouts(int maxActiveCheckouts) {
         if (maxActiveCheckouts < 1) throw new IllegalArgumentException("maxActiveCheckouts must be positive");
         this.maxActiveCheckouts = maxActiveCheckouts;
+    }
+
+    public boolean isHotSku() {
+        return hotSku;
+    }
+
+    public void setHotSku(boolean hotSku) {
+        this.hotSku = hotSku;
     }
 
     public static class AdmissionPolicyId implements Serializable {

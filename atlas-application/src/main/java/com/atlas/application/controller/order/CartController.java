@@ -59,11 +59,13 @@ public class CartController {
     @PostMapping("/checkout")
     public CheckoutResponse checkout(@PathVariable String buyerRef,
                                      @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                     @RequestHeader(value = "X-Atlas-Queue-Ticket", required = false)
+                                             String queueTicketId,
                                      @Valid @RequestBody(required = false) OrderHttpRequest.CartCheckout request) {
         List<SellerCouponRequest> coupons = request == null || request.sellerCoupons() == null
                 ? List.of()
                 : request.sellerCoupons().stream()
                         .map(item -> new SellerCouponRequest(item.sellerId(), item.code())).toList();
-        return checkout.checkout(buyerRef, idempotencyKey, coupons);
+        return checkout.checkout(buyerRef, idempotencyKey, coupons, queueTicketId);
     }
 }
