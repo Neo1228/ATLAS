@@ -27,7 +27,7 @@ export EV_AGENT_DIR="$cache/agents"
 mkdir -p "$EV_AGENT_DIR"
 # Methods traced as internal spans when "trace" is on (SMTP send, LLM call, assistant tool call); classes that do
 # not exist at the chosen commit are ignored by the agent.
-: "${EV_OTEL_METHODS:=org.springframework.mail.javamail.JavaMailSenderImpl[send];com.atlas.ai.service.impl.ChatCompletionServiceImpl[complete];com.atlas.agent.service.impl.ShoppingToolExecutor[execute]}"
+: "${EV_OTEL_METHODS:=org.springframework.mail.javamail.JavaMailSenderImpl[send];com.atlas.ai.service.impl.ChatCompletionServiceImpl[complete];com.atlas.ai.service.impl.ShoppingToolExecutor[execute]}"
 read -r -a profiles <<<"${EV_PROFILES:-}"
 
 cmd="${1:-}"

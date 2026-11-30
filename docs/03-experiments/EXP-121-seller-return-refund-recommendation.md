@@ -48,7 +48,7 @@ sequenceDiagram
 
 ## 라벨 60건 구성
 
-- 파일: `atlas-order/src/test/resources/return-recommendation-cases.txt`(테스트가 재생하는 고정 입력). 형식은 파일 머리말에 있다.
+- 파일: `atlas-order/src/test/resources/return-recommendation-cases.txt`(테스트가 재생하는 고정 입력). 형식은 파일 머리말에 있다. 2026-11-30 D-207로 `atlas-order/src/testFixtures/resources/`로 옮겼다(내용은 같고 AI 모듈의 실제 모델 하네스도 쓴다).
 - 정답 분포: `APPROVE_FULL` 17, `APPROVE_PARTIAL` 7, `REJECT` 17, `HUMAN_REVIEW` 19.
 - 사유 분포: `CHANGED_MIND` 28, `DEFECTIVE` 15, `NOT_AS_DESCRIBED` 4, `OTHER` 5, `DAMAGED_IN_DELIVERY` 3, `WRONG_ITEM` 3, 사유 없음 2.
 - 자유 텍스트가 있는 사례 34건, 여러 줄 반품 15건.

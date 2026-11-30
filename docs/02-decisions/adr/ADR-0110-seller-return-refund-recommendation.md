@@ -4,6 +4,7 @@
 - 날짜: 2026-11-28
 - 관련 결정: [ADR-0089](ADR-0089-return-window-and-inspection-deadline.md)(반품 기간·검수 마감), [ADR-0061](ADR-0061-return-restock-source-shipment.md)(반품 줄의 출고 출처), [ADR-0030](ADR-0030-paypal-currency-boundary.md)(환불 금액 경계)
 - 근거: [EXP-121](../../03-experiments/EXP-121-seller-return-refund-recommendation.md), D-189
+- 모듈 병합(2026-11-30, D-207, [#793](https://github.com/Neo1228/ATLAS/issues/793)): 검토 층은 LLM 클라이언트를 직접 쓰지 않고 order가 소유한 계약 `ReturnRecommendationReviewLlm`(`order.service`)을 쓴다. 구현은 `atlas-ai`의 `ReturnRecommendationReviewLlmImpl`이고 구현 빈이 없으면 꺼진 모델을 쓴다. 스위치, 프롬프트, 출력 해석은 그대로 order의 `ReturnRecommendationReviewer`에 있다. 결정 5를 이 기준으로 고쳤다.
 
 ## 문제
 
@@ -20,7 +21,7 @@
    - 줄을 모아 모두 통과 `APPROVE_FULL`, 통과·불통과 섞임 `APPROVE_PARTIAL`, 모두 불통과 `REJECT`, 판단하지 못한 줄이 있으면 `HUMAN_REVIEW`. 승인 권고의 환불 합계가 `atlas.order.return.recommendation.review-amount-won`(기본 300,000원, 포함)을 넘으면 `HUMAN_REVIEW`(`AMOUNT_ABOVE_REVIEW_LIMIT`).
 3. **권고는 읽기 전용이고 승인은 기존 검수 호출이다.** `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation`은 수령했고 검수 결과가 없는 반품에만 답하고(그 밖은 409), 상태·환불 행·정산 예약·PayPal 호출을 만들지 않는다. 응답의 줄별 `suggestedResult`를 판매자가 `PUT .../inspection`에 보내야 돈이 움직이며, 그 호출이 주문 행 잠금 아래에서 수량과 금액을 다시 계산한다. 권고는 잠금 없이 읽으므로 그 사이 상태가 바뀔 수 있고, 돈의 정합성은 검수 호출이 지킨다.
 4. **권고를 저장하지 않는다(1단계).** 돈을 움직이는 결정(검수 결과·환불 행)은 이미 저장된다. 권고는 저장된 사실과 판매자가 보낸 상태의 순수 함수라 같은 입력으로 다시 계산된다.
-5. **2단계 LLM 검토 층(`ReturnRecommendationReviewer`)은 승인을 사람 검토로 내리거나 설명만 붙인다.** 공유 LLM 클라이언트(`atlas-ai`, ADR-0109)의 `ChatCompletionService`를 쓴다. 모델은 첫 줄에 `KEEP` 또는 `HUMAN_REVIEW`만 쓸 수 있고, 해석 코드는 규칙이 `APPROVE_*`일 때의 `HUMAN_REVIEW`만 반영한다. 그 밖의 값(승인 지시, 형식 위반, 빈 응답)은 버리고 규칙 결과를 쓴다. 승인 쪽으로 옮기는 해석 경로가 코드에 없다. 금액과 줄 결과는 규칙의 값이다. LLM이 꺼져 있거나(기본) 실패하면 규칙 결과만 낸다. 호출은 읽기 트랜잭션 밖에서 한다. 프롬프트에는 사유 코드, 줄 상태, 규칙 결과·근거 코드, 이메일·전화번호를 가린 자유 텍스트만 넣고 buyerRef·주소·결제 식별자는 넣지 않는다. 응답은 `ruleDecision`(규칙 결과), `reviewDowngraded`, `explanation`을 함께 내보내 판매자가 둘을 구분한다.
+5. **2단계 LLM 검토 층(`ReturnRecommendationReviewer`)은 승인을 사람 검토로 내리거나 설명만 붙인다.** order가 소유한 계약 `ReturnRecommendationReviewLlm`을 거쳐 공유 LLM 클라이언트(`atlas-ai`, ADR-0109)를 쓴다(2026-11-30 D-207로 갱신). 모델은 첫 줄에 `KEEP` 또는 `HUMAN_REVIEW`만 쓸 수 있고, 해석 코드는 규칙이 `APPROVE_*`일 때의 `HUMAN_REVIEW`만 반영한다. 그 밖의 값(승인 지시, 형식 위반, 빈 응답)은 버리고 규칙 결과를 쓴다. 승인 쪽으로 옮기는 해석 경로가 코드에 없다. 금액과 줄 결과는 규칙의 값이다. LLM이 꺼져 있거나(기본) 실패하면 규칙 결과만 낸다. 호출은 읽기 트랜잭션 밖에서 한다. 프롬프트에는 사유 코드, 줄 상태, 규칙 결과·근거 코드, 이메일·전화번호를 가린 자유 텍스트만 넣고 buyerRef·주소·결제 식별자는 넣지 않는다. 응답은 `ruleDecision`(규칙 결과), `reviewDowngraded`, `explanation`을 함께 내보내 판매자가 둘을 구분한다.
    - ✓ 결정(가정): LLM 권고를 아직 저장하지 않는다. 기본이 꺼짐이고 실제 모델 평가 전이다. 재검토 조건: 실제 판매자 대상으로 `ATLAS_LLM_ENABLED=true`를 켜기 전에 권고(모델, 규칙 결과, 최종 결과, 설명)를 감사 이벤트로 저장한다.
 
 ## 대안과 기각 이유
