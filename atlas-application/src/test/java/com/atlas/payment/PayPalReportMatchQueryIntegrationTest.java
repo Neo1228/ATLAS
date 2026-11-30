@@ -46,17 +46,21 @@ class PayPalReportMatchQueryIntegrationTest extends PayPalIntegrationTestSupport
         String pendingRefundId = "pending-refund-" + UUID.randomUUID();
         UUID attemptId = insertAttempt(captureId, "CAPTURED", 10_000L);
         UUID pendingAttemptId = insertAttempt(pendingCaptureId, "UNKNOWN", 2_000L);
-        insertRefund(attemptId, captureId, refundId, 1_000L, "COMPLETED");
-        insertRefund(pendingAttemptId, pendingCaptureId, pendingRefundId, 500L, "PENDING");
+        UUID refundOperationId = insertRefund(attemptId, captureId, refundId, 1_000L, "COMPLETED");
+        UUID pendingRefundOperationId = insertRefund(pendingAttemptId, pendingCaptureId, pendingRefundId, 500L, "PENDING");
 
         List<PayPalReportMatchResponse.Candidate> result = matchQuery.findByRecordIds(
                 Set.of(captureId, pendingCaptureId, refundId, pendingRefundId, "not-found"));
 
         assertThat(result).containsExactlyInAnyOrder(
-                new PayPalReportMatchResponse.Candidate(captureId, PayPalReportMatchResponse.Kind.CAPTURE, true, captureId, 10_000L, "USD"),
-                new PayPalReportMatchResponse.Candidate(pendingCaptureId, PayPalReportMatchResponse.Kind.CAPTURE, false, pendingCaptureId, 2_000L, "USD"),
-                new PayPalReportMatchResponse.Candidate(refundId, PayPalReportMatchResponse.Kind.REFUND, true, captureId, 1_000L, "USD"),
-                new PayPalReportMatchResponse.Candidate(pendingRefundId, PayPalReportMatchResponse.Kind.REFUND, false, pendingCaptureId, 500L, "USD"));
+                new PayPalReportMatchResponse.Candidate(captureId, PayPalReportMatchResponse.Kind.CAPTURE,
+                        true, captureId, 10_000L, "USD", attemptId),
+                new PayPalReportMatchResponse.Candidate(pendingCaptureId, PayPalReportMatchResponse.Kind.CAPTURE,
+                        false, pendingCaptureId, 2_000L, "USD", pendingAttemptId),
+                new PayPalReportMatchResponse.Candidate(refundId, PayPalReportMatchResponse.Kind.REFUND,
+                        true, captureId, 1_000L, "USD", refundOperationId),
+                new PayPalReportMatchResponse.Candidate(pendingRefundId, PayPalReportMatchResponse.Kind.REFUND,
+                        false, pendingCaptureId, 500L, "USD", pendingRefundOperationId));
     }
 
     private UUID insertAttempt(String captureId, String state, long providerAmountMinor) {
@@ -71,16 +75,18 @@ class PayPalReportMatchQueryIntegrationTest extends PayPalIntegrationTestSupport
         return attemptId;
     }
 
-    private void insertRefund(UUID attemptId, String captureId, String refundId,
+    private UUID insertRefund(UUID attemptId, String captureId, String refundId,
             long providerAmountMinor, String state) {
+        UUID refundOperationId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO payment_refund_operation
                     (refund_operation_id, attempt_id, capture_id, idempotency_key, amount_won, currency,
                      provider_amount_minor, provider_currency, provider_request_id, provider_refund_id,
                      provider_status, refund_state, created_at, updated_at)
                 VALUES (?, ?, ?, ?, 1000, 'KRW', ?, 'USD', ?, ?, ?, ?, now(), now())
-                """, UUID.randomUUID(), attemptId, captureId, "key-" + UUID.randomUUID(),
+                """, refundOperationId, attemptId, captureId, "key-" + UUID.randomUUID(),
                 providerAmountMinor, UUID.randomUUID(), refundId, state,
                 "COMPLETED".equals(state) ? "COMPLETED" : "PENDING");
+        return refundOperationId;
     }
 }

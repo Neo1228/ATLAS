@@ -27,7 +27,9 @@ public class PayPalReportMatchQueryImpl implements PayPalReportMatchQuery {
     }
 
     private static PayPalReportMatchResponse.Candidate toCandidate(PayPalReportMatchFacts facts) {
-        return new PayPalReportMatchResponse.Candidate(facts.recordId(), PayPalReportMatchResponse.Kind.valueOf(facts.matchKind()), facts.confirmed(), facts.captureId(),
-                facts.providerAmountMinor(), facts.providerCurrency());
+        return new PayPalReportMatchResponse.Candidate(
+                facts.recordId(), PayPalReportMatchResponse.Kind.valueOf(facts.matchKind()),
+                facts.confirmed(), facts.captureId(), facts.providerAmountMinor(), facts.providerCurrency(),
+                facts.ledgerSourceId());
     }
 }
