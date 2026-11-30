@@ -16,7 +16,7 @@ ADR-0120의 provider phase claim(#798)은 같은 결제 시도의 authorize·cap
 | H2 (AFTER) | #798 claim이 있는 jar 두 대에서는 첫 인스턴스가 claim을 쥔 동안 두 번째가 provider를 호출하지 않아 request ID당 capture 호출이 정확히 1건, 합계 100건이다 | 합계가 100이 아니거나, 2건 이상인 ID가 있거나, 최종 상태 위반이 1건 이상이면 실패 |
 | H3 (정합성) | 두 arm 모두 결제 `CAPTURED`인데 checkout·자식 주문이 `PAID`가 아닌 경우가 0건이다 | 1건 이상 |
 
-측정은 각 arm 1회, 100 operation이다. 수치는 건수이며 latency는 참고값이다.
+측정은 BEFORE 1회, AFTER 2회(재현 확인), 각 100 operation이다. 표는 AFTER 두 번째 회차이며 두 회차 모두 capture 100건이었다. 수치는 건수이며 latency는 참고값이다.
 
 ## 방법
 
@@ -31,7 +31,7 @@ ADR-0120의 provider phase claim(#798)은 같은 결제 시도의 authorize·cap
 
 ## 결과
 
-n = 100, 각 arm 1회. 호스트 전체 측정 잠금 아래에서 실행했고, arm 시작·끝 load1은 12 미만이었다(아래).
+n = 100. BEFORE 1회, AFTER 2회. 호스트 전체 측정 잠금 아래에서 실행했고, arm 시작·끝 load1은 12 미만이었다(아래). 표는 AFTER 두 번째 회차다.
 
 | 지표 | BEFORE(claim revert) | AFTER(#798) |
 |---|---|---|
@@ -64,7 +64,7 @@ n = 100, 각 arm 1회. 호스트 전체 측정 잠금 아래에서 실행했고,
 ## 한계와 운영 적용 범위
 
 - stub은 loopback이며 실제 PayPal Sandbox의 멱등·금전 동작을 재현하지 않는다. 이 실험은 호출 수와 최종 상태만 세고, 실제 자금 이동은 다루지 않는다.
-- 각 arm 1회다. BEFORE의 중복은 확률적이므로 100건이면 재현 실패로 보고 재실행한다. 이번 BEFORE는 96/100이 중복이었다.
+- BEFORE 1회, AFTER 2회다. BEFORE의 중복은 확률적이므로 100건이면 재현 실패로 보고 재실행한다. 이번 BEFORE는 96/100이 중복이었다. AFTER 두 회차는 모두 capture 100건·ID별 1건이었다.
 - authorize 호출은 claim으로 줄지 않는다. ADR-0120 결정 6의 한계대로 `completeApproval`의 GET·authorize가 중복될 수 있으며, 이 EXP는 그 호출 수를 줄이는 변경을 하지 않았다.
 - 두 JVM은 같은 호스트·같은 PostgreSQL을 쓴다. 네트워크 분리, rolling upgrade, old/new jar 혼합 구간은 다루지 않는다.
 - 다른 측정 스택이 함께 도는 동안에는 load1을 기록하고, 12를 넘거나 라벨 스택이 있으면 오염으로 표시해 1회 재실행한다.
