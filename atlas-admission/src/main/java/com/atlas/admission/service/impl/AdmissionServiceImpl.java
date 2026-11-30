@@ -148,6 +148,206 @@ public class AdmissionServiceImpl implements AdmissionService {
 
     }
 
+    @Override
+    @Transactional
+    public void markHotSku(UUID sellerId, String skuId, boolean hotSku) {
+        if (sellerId == null || blank(skuId)) {
+            throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST, "Seller and SKU are required");
+        }
+        AdmissionPolicy policy = policies.findBySellerIdAndSkuId(sellerId, skuId)
+                .orElseThrow(() -> new AdmissionException(AdmissionException.Code.INVALID_REQUEST,
+                        "Seller-SKU admission policy is not configured: " + skuId));
+        policy.setHotSku(hotSku);
+        policies.save(policy);
+    }
+
+    @Override
+    @Transactional
+    public AdmissionResponse.SellerSkuQueueTicket joinSellerSkuQueue(AdmissionRequest.JoinSellerSkuQueue request) {
+        if (request == null || request.sellerId() == null || blank(request.skuId())
+                || request.skuId().length() > 128 || blank(request.buyerRef()) || request.buyerRef().length() > 256
+                || blank(request.idempotencyKey()) || request.idempotencyKey().length() > 256) {
+            throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST, "Invalid Seller-SKU queue join request");
+        }
+        AdmissionResponse.SellerSkuQueueTicket prior = findHotByKey(request);
+        if (prior != null) return replayHotPrior(prior, request);
+        AdmissionPolicy policy = requireHotPolicy(request.sellerId(), request.skuId());
+        requireHotSellerSku(request.sellerId(), request.skuId());
+        queueRepository.createCounterIfAbsent(request.sellerId(), request.skuId());
+        if (!lockCounter(request.sellerId(), request.skuId())) {
+            throw new IllegalStateException("Admission counter initialization failed");
+        }
+        Instant now = clock.instant();
+        expireDueTicketsForSellerSku(request.sellerId(), request.skuId(), now);
+        AdmissionResponse.SellerSkuQueueTicket concurrentPrior = findHotByKey(request);
+        if (concurrentPrior != null) return replayHotPrior(concurrentPrior, request);
+        if (limits.maxLiveTicketsPerBuyer() > 0 && queueRepository.countLiveTickets(
+                request.sellerId(), request.skuId(), request.buyerRef()) >= limits.maxLiveTicketsPerBuyer()) {
+            throw new AdmissionException(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
+                    "Buyer already holds a live ticket for this Seller-SKU: " + request.skuId());
+        }
+        long sequence = queueRepository.incrementSequence(request.sellerId(), request.skuId());
+        long active = tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(request.sellerId(), request.skuId());
+        boolean slot = active < policy.getMaxActiveCheckouts();
+        Duration ttl = limits.defaultTicketTtl();
+        Instant expiresAt = now.plus(ttl);
+        if (!slot) {
+            long ahead = queueRepository.countWaitingAhead(request.sellerId(), request.skuId(), sequence);
+            long position = ahead + 1;
+            long estimate = estimateWaitSeconds(position, policy.getMaxActiveCheckouts(), ttl);
+            if (estimate > ttl.toSeconds()) {
+                // TTL 안에 승격될 수 없는 대기 ticket은 조회·만료 비용만 만든다. ticket을 발급하지 않고 되돌린다.
+                throw new AdmissionException(AdmissionException.Code.QUEUE_FULL,
+                        "Hot SKU queue cannot serve another ticket within the ticket TTL; retry after "
+                                + ttl.toSeconds() + "s", ttl.toSeconds());
+            }
+        }
+        QueueTicket ticket = tickets.save(new QueueTicket(null, request.sellerId(), request.skuId(),
+                request.buyerRef(), request.idempotencyKey(), sequence,
+                slot ? TicketStatus.CHECKOUT_ACTIVE : TicketStatus.WAITING,
+                expiresAt, now, slot ? now : null, slot));
+        return toSellerSkuResponse(ticket, policy);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AdmissionResponse.SellerSkuQueueTicket findSellerSkuTicket(UUID sellerId, String skuId, UUID ticketId) {
+        QueueTicket ticket = requireHotTicket(sellerId, skuId, ticketId);
+        return toSellerSkuResponse(ticket, requirePolicy(sellerId, skuId));
+    }
+
+    @Override
+    @Transactional
+    public AdmissionResponse.SellerSkuQueueTicket requireSellerSkuCheckoutSlot(
+            UUID sellerId, String skuId, UUID ticketId, String buyerRef) {
+        QueueTicket ticket = requireHotTicket(sellerId, skuId, ticketId);
+        if (blank(buyerRef) || !ticket.getBuyerRef().equals(buyerRef)) throw hotTicketNotFound(ticketId);
+        if (!lockCounter(sellerId, skuId)) throw hotTicketNotFound(ticketId);
+        expireDueTicketsForSellerSku(sellerId, skuId, clock.instant());
+        ticket = requireHotTicket(sellerId, skuId, ticketId);
+        AdmissionPolicy policy = requirePolicy(sellerId, skuId);
+        if (ticket.getStatus() == TicketStatus.WAITING) {
+            AdmissionResponse.SellerSkuQueueTicket waiting = toSellerSkuResponse(ticket, policy);
+            throw new AdmissionException(AdmissionException.Code.QUEUE_WAITING,
+                    "Queue ticket is still waiting at position " + waiting.position(),
+                    waiting.retryAfterSeconds());
+        }
+        if (!ticket.isCheckoutSlotHeld() || (ticket.getStatus() != TicketStatus.CHECKOUT_ACTIVE
+                && ticket.getStatus() != TicketStatus.CHECKOUT_STARTED)) {
+            throw new AdmissionException(AdmissionException.Code.CHECKOUT_SLOT_UNAVAILABLE,
+                    "Ticket does not hold an available checkout slot: " + ticketId);
+        }
+        if (ticket.getStatus() == TicketStatus.CHECKOUT_ACTIVE) {
+            tickets.markHotSkuCheckoutStarted(ticketId, TicketStatus.CHECKOUT_STARTED, clock.instant());
+        }
+        return toSellerSkuResponse(requireHotTicket(sellerId, skuId, ticketId), policy);
+    }
+
+    @Override
+    @Transactional
+    public AdmissionResponse.SellerSkuQueueTicket releaseSellerSkuCheckoutSlot(
+            UUID ticketId, CheckoutSlotReleaseReason reason) {
+        if (ticketId == null || reason == null) {
+            throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST, "Ticket and release reason are required");
+        }
+        QueueTicket ticket = tickets.findById(ticketId)
+                .filter(found -> found.getCampaignId() == null)
+                .orElseThrow(() -> hotTicketNotFound(ticketId));
+        if (!lockCounter(ticket.getSellerId(), ticket.getSkuId())) throw hotTicketNotFound(ticketId);
+        expireDueTicketsForSellerSku(ticket.getSellerId(), ticket.getSkuId(), clock.instant());
+        ticket = tickets.findById(ticketId).filter(found -> found.getCampaignId() == null)
+                .orElseThrow(() -> hotTicketNotFound(ticketId));
+        if (!ticket.isCheckoutSlotHeld()) {
+            return toSellerSkuResponse(ticket, requirePolicy(ticket.getSellerId(), ticket.getSkuId()));
+        }
+        TicketStatus status = switch (reason) {
+            case INITIAL_AUTHORIZE_SUBMITTED -> TicketStatus.CHECKOUT_SUBMITTED;
+            case CHECKOUT_WINDOW_EXPIRED -> TicketStatus.EXPIRED;
+            case INVENTORY_UNAVAILABLE, BUYER_CANCELLED, PRODUCT_NOT_ORDERABLE -> TicketStatus.CHECKOUT_FAILED;
+        };
+        tickets.releaseHotSkuSlot(ticketId, status);
+        promote(ticket.getSellerId(), ticket.getSkuId());
+        return toSellerSkuResponse(tickets.findById(ticketId).orElseThrow(() -> hotTicketNotFound(ticketId)),
+                requirePolicy(ticket.getSellerId(), ticket.getSkuId()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isHotSku(UUID sellerId, String skuId) {
+        if (sellerId == null || blank(skuId)) return false;
+        return policies.findBySellerIdAndSkuId(sellerId, skuId).map(AdmissionPolicy::isHotSku).orElse(false);
+    }
+
+    private AdmissionPolicy requireHotPolicy(UUID sellerId, String skuId) {
+        AdmissionPolicy policy = policies.findBySellerIdAndSkuId(sellerId, skuId)
+                .orElseThrow(() -> new AdmissionException(AdmissionException.Code.INVALID_REQUEST,
+                        "Seller-SKU admission policy is not configured: " + skuId));
+        if (!policy.isHotSku()) {
+            throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST,
+                    "Seller-SKU is not marked hot: " + skuId);
+        }
+        return policy;
+    }
+
+    private void requireHotSellerSku(UUID sellerId, String skuId) {
+        if (sellerSkus.findOrderableSellerSku(sellerId, skuId, ProductSalesChannel.ONLINE_STORE) == null) {
+            throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST,
+                    "Seller-SKU is not orderable in the online store: " + skuId);
+        }
+    }
+
+    private AdmissionResponse.SellerSkuQueueTicket findHotByKey(AdmissionRequest.JoinSellerSkuQueue request) {
+        return tickets.findBySellerIdAndSkuIdAndIdempotencyKeyAndCampaignIdIsNull(
+                        request.sellerId(), request.skuId(), request.idempotencyKey())
+                .map(ticket -> toSellerSkuResponse(ticket, requireHotPolicy(request.sellerId(), request.skuId())))
+                .orElse(null);
+    }
+
+    private AdmissionResponse.SellerSkuQueueTicket replayHotPrior(
+            AdmissionResponse.SellerSkuQueueTicket prior, AdmissionRequest.JoinSellerSkuQueue request) {
+        if (!prior.buyerRef().equals(request.buyerRef())) {
+            throw new AdmissionException(AdmissionException.Code.IDEMPOTENCY_PAYLOAD_MISMATCH,
+                    "Idempotency key was already used with a different payload: " + request.skuId()
+                            + "/" + request.idempotencyKey());
+        }
+        return prior;
+    }
+
+    private QueueTicket requireHotTicket(UUID sellerId, String skuId, UUID ticketId) {
+        if (sellerId == null || blank(skuId) || ticketId == null) throw hotTicketNotFound(ticketId);
+        return tickets.findBySellerIdAndSkuIdAndTicketId(sellerId, skuId, ticketId)
+                .filter(ticket -> ticket.getCampaignId() == null)
+                .orElseThrow(() -> hotTicketNotFound(ticketId));
+    }
+
+    private static AdmissionException hotTicketNotFound(UUID ticketId) {
+        return new AdmissionException(AdmissionException.Code.TICKET_NOT_FOUND,
+                "Hot SKU queue ticket not found: " + ticketId);
+    }
+
+    private AdmissionResponse.SellerSkuQueueTicket toSellerSkuResponse(QueueTicket ticket, AdmissionPolicy policy) {
+        if (ticket.getStatus() != TicketStatus.WAITING) {
+            return new AdmissionResponse.SellerSkuQueueTicket(ticket.getTicketId(), ticket.getSellerId(),
+                    ticket.getSkuId(), ticket.getBuyerRef(), ticket.getSequence(), ticket.getStatus(),
+                    ticket.getExpiresAt(), ticket.isCheckoutSlotHeld(), 0, 0, 0, 0);
+        }
+        long ahead = queueRepository.countWaitingAhead(ticket.getSellerId(), ticket.getSkuId(), ticket.getSequence());
+        long position = ahead + 1;
+        long estimate = estimateWaitSeconds(position, policy.getMaxActiveCheckouts(), limits.defaultTicketTtl());
+        long retryAfter = Math.min(30, Math.max(2, Math.ceilDiv(estimate, 4)));
+        return new AdmissionResponse.SellerSkuQueueTicket(ticket.getTicketId(), ticket.getSellerId(),
+                ticket.getSkuId(), ticket.getBuyerRef(), ticket.getSequence(), ticket.getStatus(),
+                ticket.getExpiresAt(), ticket.isCheckoutSlotHeld(), position, ahead, estimate, retryAfter);
+    }
+
+    /**
+     * 현재 K와 ticket TTL로 계산한 대기 시간 상한. slot 하나가 TTL 안에 반드시 끝난다는 보장만 쓰므로
+     * 실제 대기보다 크거나 같다(하한이 아니라 상한). 확정 시간으로 표현하지 않는다(ADR-0124).
+     */
+    private static long estimateWaitSeconds(long position, int maxActiveCheckouts, Duration ticketTtl) {
+        return Math.ceilDiv(position, (long) maxActiveCheckouts) * ticketTtl.toSeconds();
+    }
+
     private AdmissionResponse.QueueTicket replayPrior(AdmissionResponse.QueueTicket prior, AdmissionRequest.JoinQueue request) {
         requireSamePayload(prior, request);
         queueRepository.createCounterIfAbsent(prior.sellerId(), prior.skuId());

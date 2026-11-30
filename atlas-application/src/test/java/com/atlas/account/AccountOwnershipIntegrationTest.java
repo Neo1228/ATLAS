@@ -82,6 +82,8 @@ class AccountOwnershipIntegrationTest {
             "DELETE /api/auth/sessions/{familyId}", "POST /api/auth/mfa/enroll", "POST /api/auth/mfa/enable",
             "POST /api/auth/mfa/disable",
             "POST /api/sellers", "POST /api/campaigns", "POST /api/campaigns/{campaignId}/tickets",
+            // hot SKU 대기열 join은 경로에 buyerRef가 없고 컨트롤러가 JWT 계정의 buyerRef 소유를 확인한다(ADR-0124).
+            "POST /api/skus/{sellerId}/{skuId}/queue-tickets",
             // 쇼핑 비서 도구 목록(ADR-0109). 정적 목록이라 소유할 자원이 없다.
             "GET /api/assistant/tools");
 
@@ -121,10 +123,10 @@ class AccountOwnershipIntegrationTest {
             if (kind(route) == Kind.UNCLASSIFIED) unclassified.add(route.key());
         }
         assertThat(unclassified).as("소유 검증 규칙도 공개·principal 지정 목록도 아닌 라우트").isEmpty();
-        assertThat(seen).hasSize(103);
-        // 69개 ownership, 10개 principal-scoped, 17개 명시 공개 route로 모두 분류한다.
-        assertThat(routes().stream().filter(r -> kind(r) == Kind.OWNERSHIP)).hasSize(74);
-        assertThat(routes().stream().filter(r -> kind(r) == Kind.PRINCIPAL_SCOPED)).hasSize(11);
+        assertThat(seen).hasSize(106);
+        // 76개 ownership, 12개 principal-scoped, 18개 명시 공개 route로 모두 분류한다.
+        assertThat(routes().stream().filter(r -> kind(r) == Kind.OWNERSHIP)).hasSize(76);
+        assertThat(routes().stream().filter(r -> kind(r) == Kind.PRINCIPAL_SCOPED)).hasSize(12);
         assertThat(routes().stream().filter(r -> kind(r) == Kind.PUBLIC)).hasSize(18);
         // 목록이 썩지 않게: 허용 목록의 모든 항목은 실제 라우트여야 한다.
         for (Set<String> declared : List.of(PUBLIC_AUTH, PUBLIC_CATALOG, PUBLIC_PROVIDER, PRINCIPAL_SCOPED)) {
@@ -146,7 +148,7 @@ class AccountOwnershipIntegrationTest {
                 rejected++;
             }
         }
-        assertThat(rejected).isEqualTo(85);
+        assertThat(rejected).isEqualTo(88);
         assertThat(open).isEqualTo(PUBLIC_AUTH.size() + PUBLIC_CATALOG.size() + PUBLIC_PROVIDER.size());
     }
 
@@ -320,6 +322,7 @@ class AccountOwnershipIntegrationTest {
         boolean owned = variables.contains("buyerRef") || route.pattern().startsWith("/api/sellers/")
                 || variables.contains("checkoutId") || variables.contains("orderId")
                 || (variables.contains("ticketId") && variables.contains("campaignId"))
+                || variables.contains("queueTicketId")
                 || ("POST".equals(route.method()) && "/api/campaigns/{campaignId}/open".equals(route.pattern()));
         return owned ? Kind.OWNERSHIP : Kind.UNCLASSIFIED;
     }
@@ -370,7 +373,7 @@ class AccountOwnershipIntegrationTest {
 
     private record Fixture(String tokenA, String tokenB, String tokenC, String refA, String sellerB, String sellerC,
             String productB, String skuB, String categoryB, String couponB, String campaignOpen, String campaignClosed,
-            String ticketA, String checkoutA, String orderA) {
+            String ticketA, String queueSkuId, String queueTicketId, String checkoutA, String orderA) {
         Map<String, String> variables() {
             Map<String, String> values = new HashMap<>();
             values.put("buyerRef", refA);
@@ -381,6 +384,8 @@ class AccountOwnershipIntegrationTest {
             values.put("code", couponB);
             values.put("campaignId", campaignOpen);
             values.put("ticketId", ticketA);
+            values.put("queueSkuId", queueSkuId);
+            values.put("queueTicketId", queueTicketId);
             values.put("checkoutId", checkoutA);
             values.put("orderId", orderA);
             return values;
@@ -426,8 +431,20 @@ class AccountOwnershipIntegrationTest {
                     .andExpect(status().is2xxSuccessful()).andReturn().getResponse().getContentAsString();
             String checkoutA = JsonPath.read(body, "$.checkoutId");
             String orderA = JsonPath.read(body, "$.orders[0].orderId");
+            String queueSkuId = "own-hot-" + UUID.randomUUID();
+            String hotProduct = json(tokenB, post("/api/sellers/" + sellerB + "/products"),
+                    "{\"name\":\"B hot product\",\"description\":\"owned by B\"}", "$.productId");
+            json(tokenB, post("/api/sellers/" + sellerB + "/products/" + hotProduct + "/skus"),
+                    "{\"skuId\":\"" + queueSkuId + "\",\"priceWon\":100,\"initialStock\":5}", "$.skuId");
+            json(tokenB, put("/api/sellers/" + sellerB + "/skus/" + queueSkuId + "/admission-policy"),
+                    "{\"maxActiveCheckouts\":2}", null);
+            json(tokenB, put("/api/sellers/" + sellerB + "/skus/" + queueSkuId + "/admission-policy/hot"),
+                    "{\"hotSku\":true}", null);
+            String queueTicketId = json(tokenA, post("/api/skus/" + sellerB + "/" + queueSkuId + "/queue-tickets")
+                            .header("Idempotency-Key", "hot-join-" + UUID.randomUUID()),
+                    "{\"buyerRef\":\"" + refA + "\"}", "$.ticketId");
             return new Fixture(tokenA, tokenB, tokenC, refA, sellerB, sellerC, productB, skuB, categoryB, couponCode,
-                    campaignOpen, campaignClosed, ticketA, checkoutA, orderA);
+                    campaignOpen, campaignClosed, ticketA, queueSkuId, queueTicketId, checkoutA, orderA);
         }
 
         private String newAccount() {
