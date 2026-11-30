@@ -10,8 +10,8 @@
 
 ## 시나리오 (수치 가정)
 
-- 문서화된 판매자 규모(EXP-115): 핫 판매자 A = `settlement_entry` 100,000행(분개 25,000건), EXP-114 비율 capture 75% / checkout 18% / refund 6% / payout 1%.
-- 스트레스 상한: 판매자 B = 항목 1,000,000행(분개 250,000건), 같은 비율.
+- 문서화된 판매자 규모(EXP-115의 100k/1m 관례는 분개 수다): 핫 판매자 A = 분개 100,000건(`settlement_entry` 392,000행), 판매자 B = 분개 1,000,000건(항목 3,920,000행). 비율은 EXP-114와 같이 capture 75% / checkout 18% / refund 6% / payout 1%.
+- 원장에는 배경 판매자 4,000명 × 분개 250건(항목 1,000,000행)을 함께 넣는다. 판매자가 둘뿐이면 계획기가 `seller_id = ?` 선택도를 실제(수천 판매자)와 다르게 잡아 병렬 계획을 과대평가할 수 있어서다. 합계 분개 1,510,000건, 항목 8,320,000행.
 - 조회 부하: 같은 판매자에 동시 정산서 요청 4개. 요청 1회 = `REPEATABLE READ READ ONLY` 트랜잭션 안에서 앱과 같은 순서로 `sellerStatementTotals` → `sellerBalance` → `sellerStatementRows`(첫 페이지, limit 101).
 - 쓰기 부하: 같은 판매자에 동시 capture 기록 4개. 1회 = `pg_advisory_xact_lock('settlement-payout:'||seller)` → 분개 1 + `PSP_CLEARING` 항목 → 잔액 읽기(마감 + 꼬리) → `SELLER_RESERVE`·`SELLER_PAYABLE` 항목 2 → COMMIT(EXP-133 드라이버와 같은 순서, capture 모양).
 - 호스트: PostgreSQL 18.6 컨테이너, `--cpus 2 --memory 6g --shm-size 1g`, `shared_buffers=2GB`, `max_wal_size=8GB`, `checkpoint_timeout=30min`, `track_io_timing=on`. 셀 앞 `CHECKPOINT`, 셀 뒤 그 셀이 쓴 행 삭제 + `VACUUM`.
@@ -21,7 +21,7 @@
 - A(기본): 독자 세션 `max_parallel_workers_per_gather` 기본값(2).
 - B(병렬 끔): 독자 트랜잭션 안에서만 `SET LOCAL max_parallel_workers_per_gather = 0`.
 - 셀: 2초 램프 + 12초 측정. 라운드마다 A→B, B→A를 번갈아 5쌍(총 10셀). 판정은 깨끗한 쌍 ≥3개로 한다.
-- 셀 이름: `100k-A`/`100k-B`(판매자 A, 4독자·4쓰기), `1m-A`/`1m-B`(판매자 B), `100k-readA`/`100k-readB`(독자만, 4독자), `1m-readA`/`1m-readB`(독자만). 독자만 셀은 H3(수정 비용)을 잰다.
+- 셀 이름: `<규모>-mix-<arm>-r<라운드>`(4독자·4쓰기), `<규모>-read-<arm>-r<라운드>`(독자만). 규모는 `100k`(판매자 A)·`1m`(판매자 B)다. 독자만 셀은 H3(수정 비용)을 잰다.
 - 오염: 창 시작·끝 load1 > 8 또는 다른 `atlasexp` 라벨 스택이 떠 있으면 그 쌍을 판정에서 뺀다.
 
 ## 사전 등록한 가설과 수치 반증 조건
@@ -48,10 +48,10 @@
 
 하네스: `load-tests/settlement/statement-parallel-load.sh` (+ `statement-parallel-load-driver.sql`, `statement-parallel-load-explain.sql`). EXP-133의 `ledger-lock-wait.sh`와 같은 컨테이너·시드·셀 규약을 쓰되, 독자를 잔액 문장 하나가 아니라 **정산서 요청 전체**(세 문장 트랜잭션)로 바꾸고 arm을 병렬 GUC로 바꿨다.
 
-- 원장 시드: 판매자 A·B에 EXP-114 비율로 분개·항목·배분을 넣는다(checkout 분개는 `seller_id` NULL + 배분 행, 나머지는 `seller_id` 지정). `session_replication_role = replica`로 적재한다.
+- 원장 시드: 판매자 A·B와 배경 판매자에 EXP-114 비율로 분개·항목·배분을 넣는다(checkout 분개는 `seller_id` NULL + 배분 행, 나머지는 `seller_id` 지정). `session_replication_role = replica`로 적재하고, 적재 뒤 차대 불균형 0건과 판매자별 항목 수를 확인한다.
 - 정확성(시간 측정 밖): 두 판매자의 30일·전체·400~370일 전 기간에 대해 세 문장 출력과 행 수를 A/B arm에서 비교해 같은지 확인하고, 원장 차대 균형을 확인한다.
 - 계획 증거: `statement-parallel-load-explain.sql`이 두 판매자 × 세 문장 × (기본, 병렬 끔)의 `EXPLAIN (ANALYZE, BUFFERS)`를 남긴다. 병렬 노드 수, 계획 시간, 버퍼를 이 문서 표로 옮긴다.
-- 지표: 쓰기 tps, p50·p95·p99(`total_ms`), `lock_wait_ms` 분포, 독자 문장별 ms와 요청 전체 ms, 셀별 WAL 바이트.
+- 지표: 쓰기 tps, p50·p95·p99(`total_ms`), `lock_wait_ms` 분포, 독자 문장별 ms와 요청 전체 ms, 셀별 WAL 바이트. tps 분모는 램프를 포함한 셀 벽시계라 두 arm 모두 같은 방식으로 낮게 잡히고, 판정에 쓰는 것은 arm 간 비다.
 
 ## 결과
 
