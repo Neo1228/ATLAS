@@ -159,7 +159,7 @@ public class PaymentProviderAdjustmentRepository {
         return jdbc.update("""
                 UPDATE payment_provider_adjustment
                 SET provider_amount_minor = ?, provider_currency = ?, amount_won = ?, provider_status = ?,
-                    status = ?, review_reason = ?, last_event_id = ?, updated_at = ?
+                status = ?, review_reason = ?, last_event_id = COALESCE(?, last_event_id), updated_at = ?
                 WHERE adjustment_id = ? AND status = 'HOLD'
                 """, providerAmountMinor, providerCurrency, amountWon, providerStatus, status.name(), reviewReason,
                 eventId, Timestamp.from(now), adjustmentId) == 1;
@@ -168,7 +168,8 @@ public class PaymentProviderAdjustmentRepository {
     /** 끝난 분쟁에 늦게 온 사건은 마지막 provider 상태만 남긴다. */
     public void touchDispute(UUID adjustmentId, String providerStatus, String eventId, Instant now) {
         jdbc.update("""
-                UPDATE payment_provider_adjustment SET provider_status = ?, last_event_id = ?, updated_at = ?
+                UPDATE payment_provider_adjustment SET provider_status = ?,
+                    last_event_id = COALESCE(?, last_event_id), updated_at = ?
                 WHERE adjustment_id = ?
                 """, providerStatus, eventId, Timestamp.from(now), adjustmentId);
     }
@@ -195,7 +196,8 @@ public class PaymentProviderAdjustmentRepository {
             Instant now) {
         return jdbc.update("""
                 UPDATE payment_provider_adjustment
-                SET status = 'REVIEW', review_reason = ?, provider_status = ?, last_event_id = ?, updated_at = ?
+                SET status = 'REVIEW', review_reason = ?, provider_status = ?,
+                    last_event_id = COALESCE(?, last_event_id), updated_at = ?
                 WHERE adjustment_id = ? AND kind = 'DISPUTE' AND status = 'CLOSED'
                 """, reviewReason, providerStatus, eventId, Timestamp.from(now), adjustmentId) == 1;
     }

@@ -161,6 +161,18 @@ public class PaymentRefundRepository {
         return Boolean.TRUE.equals(exists);
     }
 
+    /** Bounded read-only candidate scan; rows without a provider refund ID remain visible for manual recovery. */
+    public List<PaymentRefundOperation> listPendingForProviderReconciliation(UUID afterOperationId, int limit) {
+        if (limit < 1 || limit > 500) throw new IllegalArgumentException("limit must be between 1 and 500");
+        return jdbc.query("""
+                SELECT * FROM payment_refund_operation
+                WHERE refund_state IN ('PENDING', 'UNKNOWN')
+                  AND (?::uuid IS NULL OR refund_operation_id > ?)
+                ORDER BY refund_operation_id
+                LIMIT ?
+                """, ROW_MAPPER, afterOperationId, afterOperationId, limit);
+    }
+
     /**
      * 운영자가 결과 불명 환불을 닫은 사실을 {@code domain_audit_event}에 남긴다. 상태 변경과 같은 트랜잭션에서 부른다.
      * payload 에는 자유 텍스트를 넣지 않고 결과와 증거(PayPal refund id 또는 {@code NOT_FOUND})만 둔다(V9 규약).

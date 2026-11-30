@@ -12,6 +12,7 @@ import com.atlas.payment.persistence.entity.PaymentAttempt;
 import com.atlas.payment.persistence.projection.ProviderAdjustment;
 import com.atlas.payment.persistence.projection.RefundedTotals;
 import com.atlas.payment.provider.paypal.PayPalRefundStatus;
+import com.atlas.payment.provider.paypal.PayPalDisputeSnapshot;
 import com.atlas.payment.repository.PaymentAttemptRepository;
 import com.atlas.payment.repository.PaymentProviderAdjustmentRepository;
 import com.atlas.payment.repository.PaymentRefundRepository;
@@ -154,72 +155,83 @@ final class ProviderAdjustmentRecorder {
      * <p>재시도 대기열은 분쟁 결과 필드를 싣지 않으므로 이 경로는 자원 id 가 없을 때 말고는 재시도로 돌리지 않는다.
      */
     PaymentWebhookResponse recordDispute(PaymentWebhookEventResponse event, Instant now) {
-        if (event.resourceId() == null) return RETRY;
-        // 같은 capture 의 환불·역전 사건과 같은 순서(결제 시도 → adjustment)로 잠가 남은 금액 계산을 직렬화한다.
-        Optional<PaymentAttempt> attempt = event.relatedCaptureId() == null ? Optional.empty()
-                : attempts.findWithLockByProviderCaptureId(event.relatedCaptureId());
-        if (!webhookEvents.insertReceived(event.eventId(), event.eventType(), event.resourceId(), now)) {
+        DisputeFacts facts = new DisputeFacts(event.eventType(), event.resourceId(), event.resourceStatus(),
+                event.relatedCaptureId(), event.resourceAmount(), event.resourceCurrency(), null, null,
+                event.disputeOutcomeCode(), event.disputeRefundedAmount(), event.disputeRefundedCurrency(),
+                "CUSTOMER.DISPUTE.RESOLVED".equals(event.eventType())
+                        || "RESOLVED".equals(event.resourceStatus()), false);
+        return recordDisputeFacts(facts, event.eventId(), now);
+    }
+
+    PaymentWebhookResponse recordDisputePull(PayPalDisputeSnapshot snapshot, Instant now) {
+        if (snapshot.disputeId() == null || snapshot.disputeId().isBlank()) return RETRY;
+        DisputeFacts facts = new DisputeFacts(null, snapshot.disputeId(), snapshot.status(),
+                snapshot.sellerTransactionId(), snapshot.disputeAmount(), snapshot.disputeCurrency(),
+                snapshot.sellerTransactionAmount(), snapshot.sellerTransactionCurrency(), snapshot.outcomeCode(),
+                snapshot.amountRefunded(), snapshot.refundedCurrency(),
+                "RESOLVED".equalsIgnoreCase(snapshot.status()), true);
+        return recordDisputeFacts(facts, null, now);
+    }
+
+    private PaymentWebhookResponse recordDisputeFacts(DisputeFacts event, String webhookEventId, Instant now) {
+        // A pull snapshot has its own durable observation key and never enters webhook event-ID deduplication.
+        Optional<PaymentAttempt> attempt = event.captureId() == null ? Optional.empty()
+                : attempts.findWithLockByProviderCaptureId(event.captureId());
+        if (webhookEventId != null
+                && !webhookEvents.insertReceived(webhookEventId, event.eventType(), event.disputeId(), now)) {
             return DUPLICATE;
         }
-        Long disputedMinor = minorUnits(event.resourceAmount());
-        DisputeState next = attempt.map(found -> isResolved(event) ? resolve(found, event) : hold(found, event))
-                .orElse(DisputeState.review("DISPUTE_NEEDS_OPERATOR", disputedMinor, event.resourceCurrency()));
-        Optional<ProviderAdjustment> existing = adjustments.findDisputeForUpdate(event.resourceId());
+        Long disputedMinor = minorUnits(event.amount());
+        DisputeState next = event.pullSnapshot() && attempt.filter(found -> !matchesCapture(found, event)).isPresent()
+                ? DisputeState.review("DISPUTE_CAPTURE_FACT_MISMATCH", disputedMinor, event.currency())
+                : attempt.map(found -> event.resolved() ? resolve(found, event) : hold(found, event))
+                        .orElse(DisputeState.review("DISPUTE_NEEDS_OPERATOR", disputedMinor, event.currency()));
+        Optional<ProviderAdjustment> existing = adjustments.findDisputeForUpdate(event.disputeId());
         UUID adjustmentId = existing.map(ProviderAdjustment::adjustmentId).orElseGet(ids::generateId);
-        boolean inserted = existing.isEmpty() && adjustments.insertDispute(adjustmentId, event.resourceId(),
-                attempt.map(PaymentAttempt::getAttemptId).orElse(null), event.relatedCaptureId(),
-                next.providerMinor(), next.currency(), next.amountWon(), event.resourceStatus(), next.status(),
-                next.reviewReason(), event.eventId(), now);
+        boolean inserted = existing.isEmpty() && adjustments.insertDispute(adjustmentId, event.disputeId(),
+                attempt.map(PaymentAttempt::getAttemptId).orElse(null), event.captureId(),
+                next.providerMinor(), next.currency(), next.amountWon(), event.status(), next.status(),
+                next.reviewReason(), webhookEventId, now);
         if (!inserted) {
-            // 이미 있는 분쟁(또는 동시에 먼저 기록된 분쟁). 진행 중일 때만 다음 상태로 옮긴다.
-            adjustmentId = existing.or(() -> adjustments.findDisputeForUpdate(event.resourceId()))
+            adjustmentId = existing.or(() -> adjustments.findDisputeForUpdate(event.disputeId()))
                     .orElseThrow(() -> new IllegalStateException("Dispute adjustment disappeared")).adjustmentId();
             if (!adjustments.updateHeldDispute(adjustmentId, next.providerMinor(), next.currency(), next.amountWon(),
-                    event.resourceStatus(), next.status(), next.reviewReason(), event.eventId(), now)) {
-                // 차지백은 역전이 먼저 판매자 몫을 빼서 분쟁 생성 때 보류할 몫이 없어 CLOSED 로 시작한다. 그 분쟁의 판매자
-                // 승소 결과만은 끝난 행을 재입금 확인 검토로 옮긴다. 그 밖의 늦은 사건은 마지막 provider 상태만 남긴다.
+                    event.status(), next.status(), next.reviewReason(), webhookEventId, now)) {
                 if (!(CREDIT_BACK_CHECK.equals(next.reviewReason()) && adjustments.reviewClosedDispute(adjustmentId,
-                        CREDIT_BACK_CHECK, event.resourceStatus(), event.eventId(), now))) {
-                    adjustments.touchDispute(adjustmentId, event.resourceStatus(), event.eventId(), now);
+                        CREDIT_BACK_CHECK, event.status(), webhookEventId, now))) {
+                    adjustments.touchDispute(adjustmentId, event.status(), webhookEventId, now);
                 }
-                webhookEvents.markProcessed(event.eventId(), now);
+                if (webhookEventId != null) webhookEvents.markProcessed(webhookEventId, now);
                 return ACKNOWLEDGED;
             }
         }
-        webhookEvents.markProcessed(event.eventId(), now);
+        if (webhookEventId != null) webhookEvents.markProcessed(webhookEventId, now);
         return next.status() == ProviderAdjustmentStatus.POSTING
                 ? PaymentWebhookResponse.providerAdjustment(adjustmentId) : ACKNOWLEDGED;
-    }
-
-    private static boolean isResolved(PaymentWebhookEventResponse event) {
-        return "CUSTOMER.DISPUTE.RESOLVED".equals(event.eventType()) || "RESOLVED".equals(event.resourceStatus());
     }
 
     /**
      * 진행 중 분쟁의 보류 원화. 분쟁 금액을 capture 비율로 올림해 판매자에게 남길 몫이 모자라지 않게 하고, capture 남은
      * 원화를 넘기지 않는다. 금액·통화를 읽지 못하면 남은 원화 전부를 보류한다.
      */
-    private DisputeState hold(PaymentAttempt attempt, PaymentWebhookEventResponse event) {
-        Long disputedMinor = minorUnits(event.resourceAmount());
+    private DisputeState hold(PaymentAttempt attempt, DisputeFacts event) {
+        Long disputedMinor = minorUnits(event.amount());
         if (!isPriced(attempt)) return DisputeState.review("DISPUTE_NEEDS_OPERATOR", disputedMinor,
-                event.resourceCurrency());
+                event.currency());
         RefundedTotals refunded = refunds.refundedTotalsForAttempt(attempt.getAttemptId());
         long remainingWon = attempt.getTotalWon() - refunded.amountWon();
         if (remainingWon <= 0) {
-            // 돌려줄 capture 가 남지 않았다. 분쟁에 져도 더 뺄 돈이 없으므로 보류하지 않는다.
-            return new DisputeState(ProviderAdjustmentStatus.CLOSED, disputedMinor, event.resourceCurrency(), null,
-                    null);
+            return new DisputeState(ProviderAdjustmentStatus.CLOSED, disputedMinor, event.currency(), null, null);
         }
         long holdWon = remainingWon;
         if (disputedMinor != null && disputedMinor > 0
-                && attempt.getProviderCurrency().equalsIgnoreCase(event.resourceCurrency())) {
+                && attempt.getProviderCurrency().equalsIgnoreCase(event.currency())) {
             holdWon = Math.min(remainingWon, BigDecimal.valueOf(disputedMinor)
                     .multiply(BigDecimal.valueOf(attempt.getTotalWon()))
                     .divide(BigDecimal.valueOf(attempt.getProviderAmountMinor()), 0, RoundingMode.CEILING)
                     .longValueExact());
         }
-        return new DisputeState(ProviderAdjustmentStatus.HOLD, disputedMinor, event.resourceCurrency(), holdWon,
-                null);
+        return new DisputeState(ProviderAdjustmentStatus.HOLD, disputedMinor, event.currency(), holdWon, null);
     }
 
     /**
@@ -227,26 +239,21 @@ final class ProviderAdjustmentRecorder {
      * 끝난 것이라 판매자 돈이 빠지지 않는다. 차감액은 구매자에게 돌려준 금액에서 이미 원장에 넣은 capture 역전을 빼고
      * capture 남은 금액으로 자른다. 역전이 분쟁의 돈을 먼저 옮겼으면 같은 돈을 두 번 빼지 않는다.
      */
-    private DisputeState resolve(PaymentAttempt attempt, PaymentWebhookEventResponse event) {
-        String outcome = event.disputeOutcomeCode();
+    private DisputeState resolve(PaymentAttempt attempt, DisputeFacts event) {
+        String outcome = event.outcomeCode();
         if (outcome == null || !SELLER_KEEPS.contains(outcome) && !SELLER_LOSES.equals(outcome)) {
-            return DisputeState.review("DISPUTE_OUTCOME_UNKNOWN", minorUnits(event.resourceAmount()),
-                    event.resourceCurrency());
+            return DisputeState.review("DISPUTE_OUTCOME_UNKNOWN", minorUnits(event.amount()), event.currency());
         }
         if (SELLER_KEEPS.contains(outcome)) {
             if (MAY_RETURN_REVERSED_MONEY.contains(outcome)
                     && adjustments.reversedMinorForAttempt(attempt.getAttemptId()) > 0) {
-                // 역전으로 뺀 판매자 몫이 돌아갔을 수 있다. REST 웹훅에 "역전 취소" 사건이 없어 금액과 시점을 알 수
-                // 없으므로 자동으로 넣지 않고 운영자가 PayPal 거래로 확인해 재입금한다(ADR-0116).
-                return DisputeState.review(CREDIT_BACK_CHECK, minorUnits(event.resourceAmount()),
-                        event.resourceCurrency());
+                return DisputeState.review(CREDIT_BACK_CHECK, minorUnits(event.amount()), event.currency());
             }
-            return new DisputeState(ProviderAdjustmentStatus.CLOSED, minorUnits(event.resourceAmount()),
-                    event.resourceCurrency(), null, null);
+            return new DisputeState(ProviderAdjustmentStatus.CLOSED, minorUnits(event.amount()),
+                    event.currency(), null, null);
         }
-        Long refundedMinor = minorUnits(event.disputeRefundedAmount());
-        String currency = event.disputeRefundedCurrency() != null ? event.disputeRefundedCurrency()
-                : event.resourceCurrency();
+        Long refundedMinor = minorUnits(event.refundedAmount());
+        String currency = event.refundedCurrency() != null ? event.refundedCurrency() : event.currency();
         if (!isPriced(attempt)) return DisputeState.review("DISPUTE_NEEDS_OPERATOR", refundedMinor, currency);
         if (refundedMinor == null || refundedMinor <= 0 || !attempt.getProviderCurrency().equalsIgnoreCase(currency)) {
             return DisputeState.review("DISPUTE_LOSS_AMOUNT_UNKNOWN", refundedMinor, currency);
@@ -266,6 +273,13 @@ final class ProviderAdjustmentRecorder {
                         .longValueExact());
         if (amountWon <= 0) return new DisputeState(ProviderAdjustmentStatus.CLOSED, refundedMinor, currency, null, null);
         return new DisputeState(ProviderAdjustmentStatus.POSTING, debitMinor, currency, amountWon, null);
+    }
+
+    private static boolean matchesCapture(PaymentAttempt attempt, DisputeFacts event) {
+        Long providerAmount = minorUnits(event.sellerTransactionAmount());
+        return providerAmount != null && providerAmount.equals(attempt.getProviderAmountMinor())
+                && attempt.getProviderCurrency() != null && event.sellerTransactionCurrency() != null
+                && attempt.getProviderCurrency().equalsIgnoreCase(event.sellerTransactionCurrency());
     }
 
     private static boolean isPriced(PaymentAttempt attempt) {
@@ -401,6 +415,11 @@ final class ProviderAdjustmentRecorder {
             return null;
         }
     }
+
+    private record DisputeFacts(String eventType, String disputeId, String status, String captureId,
+            BigDecimal amount, String currency, BigDecimal sellerTransactionAmount, String sellerTransactionCurrency,
+            String outcomeCode, BigDecimal refundedAmount, String refundedCurrency, boolean resolved,
+            boolean pullSnapshot) { }
 
     private record DisputeState(ProviderAdjustmentStatus status, Long providerMinor, String currency, Long amountWon,
             String reviewReason) {

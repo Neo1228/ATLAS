@@ -110,7 +110,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
-                Integer.class, schema)).isEqualTo(84); // 애플리케이션 테이블 83개(V5 payout_operator_account, V9 account_notification_outbox·domain_audit_event, V10 settlement_seller_balance_checkpoint·settlement_balance_checkpoint_cursor, V14 assistant_spending_cap·assistant_conversation·assistant_message, V16 payment_provider_adjustment 포함)와 Flyway 이력 테이블
+                Integer.class, schema)).isEqualTo(86); // 애플리케이션 테이블 85개(V5·V9·V10·V14·V16과 V22 payment_attempt claim 열, V23 payment_provider_reconciliation_checkpoint·payment_provider_pull_observation 포함)와 Flyway 이력 테이블
     }
 
     @Test
