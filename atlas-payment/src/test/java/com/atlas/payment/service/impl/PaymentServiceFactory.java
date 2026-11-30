@@ -18,6 +18,8 @@ import org.springframework.util.JdkIdGenerator;
 final class PaymentServiceFactory {
     private static final Duration RECOVERY_INITIAL_DELAY = Duration.ofSeconds(30);
     private static final Duration APPROVAL_TTL = Duration.ofMinutes(30);
+    private static final Duration PROVIDER_CONNECT_TIMEOUT = Duration.ofSeconds(2);
+    private static final Duration PROVIDER_READ_TIMEOUT = Duration.ofSeconds(10);
 
     private PaymentServiceFactory() {
     }
@@ -35,6 +37,7 @@ final class PaymentServiceFactory {
                 webhookEvents, recovery, mock(PaymentProviderAdjustmentRepository.class), transactions, psp, ids,
                 Clock.systemUTC());
         return new PaymentServiceImpl(attempts, recovery, transactionManager, psp, fxConversionService, locks,
-                refundWorkflow, webhookProcessor, ids, Clock.systemUTC(), publicBaseUrl, RECOVERY_INITIAL_DELAY, APPROVAL_TTL);
+                refundWorkflow, webhookProcessor, ids, Clock.systemUTC(), publicBaseUrl, RECOVERY_INITIAL_DELAY, APPROVAL_TTL,
+                PROVIDER_CONNECT_TIMEOUT, PROVIDER_READ_TIMEOUT);
     }
 }

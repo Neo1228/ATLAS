@@ -828,7 +828,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
 
 
     @Test
-    void captureReservationArbitratesAcrossServiceInstancesAndProtectsSuccessFromStaleRetry() throws Exception {
+    void captureClaimLetsOnlyOneInstanceCallPayPalAndKeepsTerminalState() throws Exception {
         UUID orderId = UUID.randomUUID();
         BigDecimal amountWon = BigDecimal.valueOf(12900);
         BarrierPaymentProvider barrier = new BarrierPaymentProvider(paymentProvider);
@@ -851,26 +851,97 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
             assertThat(voidAttempt.state()).isEqualTo(PaymentState.CAPTURE_PENDING);
             assertThat(barrier.voidCalls.get()).isZero();
 
-            Future<PaymentResponse> samePhaseRetry = executor.submit(
-                    () -> second.reconcile(orderId, "capture-retry-" + orderId));
-            assertThat(barrier.bothCaptureCallsStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            // 다른 인스턴스의 같은 phase 요청은 DB claim이 살아 있는 동안 provider를 다시 부르지 않는다.
+            PaymentResponse samePhaseRetry = second.reconcile(orderId, "capture-retry-" + orderId);
+            assertThat(samePhaseRetry.state()).isEqualTo(PaymentState.CAPTURE_PENDING);
+            assertThat(barrier.captureCalls.get())
+                    .as("one active claim must let only the first instance reach PayPal")
+                    .isEqualTo(1);
             Future<PaymentState> observed = executor.submit(() -> new TransactionTemplate(transactionManager)
                     .execute(status -> paymentAttempts.findWithLockByOrderId(orderId).orElseThrow()).getState());
             assertThat(observed.get(5, TimeUnit.SECONDS)).isEqualTo(PaymentState.CAPTURE_PENDING);
 
             barrier.releaseFirstCapture.countDown();
             assertThat(capture.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.CAPTURED);
-            barrier.releaseSecondCapture.countDown();
-            assertThat(samePhaseRetry.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.CAPTURED);
-            assertThat(barrier.captureRequestIds).hasSize(2).allMatch(barrier.captureRequestIds.get(0)::equals);
+
+            // 성공이 확정된 뒤의 재시도는 terminal 상태를 그대로 돌려주고 provider를 부르지 않는다.
+            assertThat(second.reconcile(orderId, "capture-after-" + orderId).state())
+                    .isEqualTo(PaymentState.CAPTURED);
+            assertThat(barrier.captureCalls.get()).isEqualTo(1);
+            assertThat(barrier.captureRequestIds).hasSize(1);
             assertThat(barrier.voidCalls.get()).isZero();
         } finally {
             barrier.releaseFirstCapture.countDown();
-            barrier.releaseSecondCapture.countDown();
             executor.shutdownNow();
             executor.awaitTermination(5, TimeUnit.SECONDS);
         }
     }
+
+    @Test
+    void lateCaptureResultFromExpiredClaimIsRejectedByTokenFence() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        StaleCaptureProvider provider = new StaleCaptureProvider(paymentProvider);
+        PaymentServiceImpl first = paymentService(provider);
+        PaymentServiceImpl second = paymentService(provider);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            PaymentResponse pending = first.submitInitial(orderId, BigDecimal.valueOf(12900));
+            PaymentResponse authorized = first.completeApproval(orderId, pending.providerOrderId());
+            assertThat(authorized.state()).isEqualTo(PaymentState.AUTHORIZED);
+
+            Future<PaymentResponse> lateResponse = executor.submit(
+                    () -> first.reconcile(orderId, "capture-late-" + orderId));
+            assertThat(provider.firstCaptureStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // provider 응답보다 claim lease가 먼저 만료된 상황을 만든다.
+            assertThat(jdbc.update("""
+                    UPDATE payment_attempt SET provider_call_claim_until = clock_timestamp() - interval '1 second'
+                    WHERE attempt_id = ?
+                    """, authorized.attemptId())).isEqualTo(1);
+
+            // 두 번째 owner는 provider 확정 전(PENDING)이라 terminal이 아니다.
+            // 따라서 첫 호출의 늦은 CAPTURED를 막을 수 있는 것은 claim token fence뿐이다.
+            assertThat(second.reconcile(orderId, "capture-new-" + orderId).state())
+                    .isEqualTo(PaymentState.CAPTURE_PENDING);
+            assertThat(provider.captureCalls.get()).isEqualTo(2);
+            assertThat(storedCaptureId(authorized.attemptId())).isNull();
+
+            provider.releaseFirstCapture.countDown();
+            assertThat(lateResponse.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.CAPTURE_PENDING);
+            assertThat(storedCaptureId(authorized.attemptId())).isNull();
+        } finally {
+            provider.releaseFirstCapture.countDown();
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void expiredApprovalSweepDoesNotVoidWhileAnotherInstanceOwnsTheClaim() {
+        UUID orderId = UUID.randomUUID();
+        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(12900));
+        assertThat(pending.state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+        PaymentAttempt attempt = paymentAttempts.findByOrderId(orderId).orElseThrow();
+        // 다른 인스턴스가 지금 /authorize를 호출 중인 상태를 만든다.
+        assertThat(jdbc.update("""
+                UPDATE payment_attempt
+                SET provider_call_claim_token = ?, provider_call_claim_until = clock_timestamp() + interval '30 seconds'
+                WHERE attempt_id = ?
+                """, UUID.randomUUID(), attempt.getAttemptId())).isEqualTo(1);
+
+        PaymentResponse resolved = payments.resolveExpiredApproval(attempt.getAttemptId(), "expired-approval");
+
+        // pending은 "승인 전"의 증거가 아니므로 VOIDED로 닫지 않는다. 그 authorization을 잃으면 void할 id도 잃는다.
+        assertThat(resolved.state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+        assertThat(paymentAttempts.findByOrderId(orderId).orElseThrow().getState())
+                .isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+    }
+
+    private String storedCaptureId(UUID attemptId) {
+        return jdbc.queryForObject(
+                "SELECT provider_capture_id FROM payment_attempt WHERE attempt_id = ?", String.class, attemptId);
+    }
+
     private static String captureWebhook(String eventId, String providerOrderId, String captureId,
             String amount, String currency) {
         return "{\"id\":\"" + eventId
@@ -918,12 +989,63 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         return null;
     }
 
+    /** 첫 capture 호출을 붙잡아 두고, 두 호출에 서로 다른 capture id를 돌려줘 늦은 응답의 덮어쓰기를 관측한다. */
+    private static final class StaleCaptureProvider implements PaymentProvider {
+        private final PaymentProvider delegate;
+        private final CountDownLatch firstCaptureStarted = new CountDownLatch(1);
+        private final CountDownLatch releaseFirstCapture = new CountDownLatch(1);
+        private final AtomicInteger captureCalls = new AtomicInteger();
+        private final String olderCaptureId = "capture-old-" + UUID.randomUUID();
+
+        private StaleCaptureProvider(PaymentProvider delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public String providerCurrency() { return delegate.providerCurrency(); }
+
+        @Override
+        public boolean requiresFxSnapshot() { return delegate.requiresFxSnapshot(); }
+
+        @Override
+        public PaymentProviderResponse perform(PaymentRequest request) {
+            if (request.operation() != PaymentOperation.CAPTURE) return delegate.perform(request);
+            int call = captureCalls.incrementAndGet();
+            if (call == 1) {
+                firstCaptureStarted.countDown();
+                BarrierPaymentProvider.await(releaseFirstCapture);
+                return new PaymentProviderResponse(PaymentProviderResponse.Outcome.CAPTURED,
+                        request.providerOrderId(), request.providerAuthorizationId(), olderCaptureId, null);
+            }
+            return new PaymentProviderResponse(PaymentProviderResponse.Outcome.PENDING,
+                    request.providerOrderId(), request.providerAuthorizationId(), null, null);
+        }
+
+        @Override
+        public PaymentProviderResponse completeApproval(PaymentRequest request, String returnedProviderOrderId) {
+            return delegate.completeApproval(request, returnedProviderOrderId);
+        }
+
+        @Override
+        public PaymentRefundProviderResponse refund(PaymentRefundRequest request) {
+            return delegate.refund(request);
+        }
+
+        @Override
+        public PaymentRefundProviderResponse getRefund(String refundId) {
+            return delegate.getRefund(refundId);
+        }
+
+        @Override
+        public PaymentWebhookEventResponse verifyWebhook(PaymentWebhookSignatureRequest signature, String rawBody) {
+            return delegate.verifyWebhook(signature, rawBody);
+        }
+    }
+
     private static final class BarrierPaymentProvider implements PaymentProvider {
         private final PaymentProvider delegate;
         private final CountDownLatch firstCaptureStarted = new CountDownLatch(1);
-        private final CountDownLatch bothCaptureCallsStarted = new CountDownLatch(2);
         private final CountDownLatch releaseFirstCapture = new CountDownLatch(1);
-        private final CountDownLatch releaseSecondCapture = new CountDownLatch(1);
         private final AtomicInteger captureCalls = new AtomicInteger();
         private final AtomicInteger voidCalls = new AtomicInteger();
         private final List<String> captureRequestIds = new CopyOnWriteArrayList<>();
@@ -942,14 +1064,9 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
             if (request.operation() == PaymentOperation.CAPTURE) {
                 int call = captureCalls.incrementAndGet();
                 captureRequestIds.add(request.captureRequestId());
-                bothCaptureCallsStarted.countDown();
                 if (call == 1) {
                     firstCaptureStarted.countDown();
                     await(releaseFirstCapture);
-                } else if (call == 2) {
-                    await(releaseSecondCapture);
-                    throw new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE,
-                            "Simulated stale capture retry failure");
                 }
             } else if (request.operation() == PaymentOperation.VOID) {
                 voidCalls.incrementAndGet();
@@ -1049,7 +1166,8 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 String publicBaseUrl, CountDownLatch webhookLockAttempted,
                 AtomicReference<Thread> webhookLockThread) {
             super(attempts, recovery, transactionManager, provider, fxConversionService, locks, refundWorkflow,
-                    webhookProcessor, ids, Clock.systemUTC(), publicBaseUrl, Duration.ofSeconds(30), Duration.ofMinutes(30));
+                    webhookProcessor, ids, Clock.systemUTC(), publicBaseUrl, Duration.ofSeconds(30), Duration.ofMinutes(30),
+                    Duration.ofSeconds(2), Duration.ofSeconds(10));
             this.webhookLockAttempted = webhookLockAttempted;
             this.webhookLockThread = webhookLockThread;
         }
@@ -1303,6 +1421,6 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 Clock.systemUTC());
         return new PaymentServiceImpl(paymentAttempts, paymentRecovery, transactionManager, provider,
                 fxConversionService, locks, refundWorkflow, webhookProcessor, ids, Clock.systemUTC(), publicBaseUrl, recoveryDelay,
-                Duration.ofMinutes(30));
+                Duration.ofMinutes(30), Duration.ofSeconds(2), Duration.ofSeconds(10));
     }
 }

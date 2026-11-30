@@ -67,6 +67,11 @@ public class PaymentAttempt {
     /** PayPal 이 알려 준 authorization 만료 시각(29일). 응답에 없으면 null. */
     @Column(name = "authorization_expires_at")
     @Getter private Instant authorizationExpiresAt;
+    /** provider 단계를 실행 중인 인스턴스의 lease token과 만료 시각. 둘은 항상 함께 있거나 함께 null이다. */
+    @Column(name = "provider_call_claim_token")
+    @Getter private UUID providerCallClaimToken;
+    @Column(name = "provider_call_claim_until")
+    @Getter private Instant providerCallClaimUntil;
 
     protected PaymentAttempt() { }
 
@@ -108,6 +113,13 @@ public class PaymentAttempt {
     /** 승인 대기 deadline. 지나면 worker가 실제 provider 상태를 조회해 확정한다. */
     public void setApprovalExpiresAt(Instant value) { this.approvalExpiresAt = value; }
     public void setAuthorizationExpiresAt(Instant value) { this.authorizationExpiresAt = value; }
+    public void setProviderCallClaim(UUID token, Instant until) {
+        if ((token == null) != (until == null)) {
+            throw new IllegalArgumentException("Provider call claim token and expiry must be set together");
+        }
+        this.providerCallClaimToken = token;
+        this.providerCallClaimUntil = until;
+    }
     public boolean hasFxSnapshot() {
         return providerAmountMinor != null && providerAmountMinor > 0
                 && "USD".equals(providerCurrency) && fxRateWonPerUsd != null

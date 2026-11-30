@@ -2,6 +2,7 @@ package com.atlas.payment.repository;
 
 import com.atlas.payment.persistence.entity.PaymentAttempt;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -46,6 +47,11 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select attempt from PaymentAttempt attempt where attempt.attemptId = :attemptId")
     Optional<PaymentAttempt> findWithLockByAttemptId(@Param("attemptId") UUID attemptId);
+    /**
+     * DB 시계. 인스턴스 간 claim 만료 판정이 노드 시계 차이에 좌우되지 않게 한다(ADR-0120).
+     */
+    @Query(value = "SELECT clock_timestamp()", nativeQuery = true)
+    Instant databaseNow();
     Optional<PaymentAttempt> findByProviderOrderId(String providerOrderId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select attempt from PaymentAttempt attempt where attempt.providerOrderId = :providerOrderId")
