@@ -242,13 +242,13 @@ do_cells() {
           PSQLT "VACUUM (ANALYZE) settlement_journal" >/dev/null
           PSQL -c "CALL fold_seed()" >/dev/null
           local expect_j=$((JA + JB + BG_S * BG_J))
+          # 라운드 두 arm이 모두 끝난 뒤 두 행을 함께 다시 계산한다(A가 B보다 먼저 끝나도 정확하게).
           PSQLT "UPDATE probe_gate g SET pair_valid = (
-                     g.other_stack = '' AND (
-                       SELECT max(x) <= 1.2 * min(x) FROM (
-                         SELECT greatest(a.load_start, a.load_end) AS x FROM probe_gate a
-                          WHERE a.cell IN ('${scale}-${kind}-A-r${round}', '${scale}-${kind}-B-r${round}')
-                       ) y))
-                 WHERE g.cell = '$cell'" >/dev/null
+                     SELECT count(*) = 2 AND bool_and(other_stack = '')
+                            AND max(greatest(load_start, load_end)) <= 1.2 * min(greatest(load_start, load_end))
+                       FROM probe_gate
+                      WHERE cell IN ('${scale}-${kind}-A-r${round}', '${scale}-${kind}-B-r${round}'))
+                 WHERE g.cell IN ('${scale}-${kind}-A-r${round}', '${scale}-${kind}-B-r${round}')" >/dev/null
           [ "$(PSQLT 'select count(*) from settlement_journal')" -eq "$expect_j" ] \
             || { echo "원장 원복 실패(분개 $(PSQLT 'select count(*) from settlement_journal') / $expect_j)"; exit 1; }
         done
