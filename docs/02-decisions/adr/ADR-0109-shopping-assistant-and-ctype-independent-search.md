@@ -5,6 +5,7 @@
 - 관련 결정: [ADR-0030](ADR-0030-paypal-currency-boundary.md)(PayPal 통화 경계), [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md)(계층 패키지 어휘)
 - 근거: [EXP-120](../../03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md), 이슈 [#736](https://github.com/Neo1228/ATLAS/issues/736), [EXP-123](../../03-experiments/EXP-123-product-search-candidate-pruning-at-scale.md)(규모 측정과 후보 탐색, 2026-11-29 갱신, 이슈 [#759](https://github.com/Neo1228/ATLAS/issues/759)), [EXP-126](../../03-experiments/EXP-126-product-search-common-gram-top-tier.md)(단계 탐색, 2026-11-30 갱신, 이슈 [#784](https://github.com/Neo1228/ATLAS/issues/784))
 - 이름 변경(D-197, [#761](https://github.com/Neo1228/ATLAS/issues/761)): 모듈 `atlas-llm`은 `atlas-ai`로, `atlas-assistant`는 `atlas-agent`로 바뀌었다(패키지도 `com.atlas.ai`, `com.atlas.agent`). 이 문서는 새 이름으로 고쳤다. 설정 키 `atlas.llm.*`와 환경 변수 `ATLAS_LLM_*`는 설정 대상인 LLM 엔드포인트를 가리키는 운영 계약이라 그대로 둔다.
+- 모듈 병합(2026-11-30, D-207, [#793](https://github.com/Neo1228/ATLAS/issues/793)): 쇼핑 비서 모듈을 `atlas-ai`(`com.atlas.ai`) 하나로 합쳤다. 쇼핑 비서는 같은 모듈의 `service`·`service.impl`·`repository`·`persistence.projection`에, LLM 클라이언트는 `provider`·`config`와 `ChatCompletion*`·`LlmException`·`ChatRole`에 있다. order가 LLM 클라이언트를 직접 쓰던 의존은 order가 소유한 반품 검토 계약(`ReturnRecommendationReviewLlm`)을 AI 모듈이 구현하는 것으로 바꿔 의존이 ai → order 한 방향이다. 결정 2의 모듈 위치, 결정 3, 순서도, 대안 표의 모듈 행을 이 기준으로 고쳤다. 설정 키, 환경 변수, 클래스 이름 `ShoppingAssistant*`, 경로는 그대로다.
 
 ## 문제
 
@@ -27,8 +28,8 @@
    - 설정: `ATLAS_LLM_ENABLED`(기본 false), `ATLAS_LLM_BASE_URL`, `ATLAS_LLM_MODEL`, `ATLAS_LLM_API_KEY`(선택, 헤더에만 쓰고 로그·예외에 남기지 않음), 연결 2초, 응답 30초, 시도 2회.
    - 재시도: 연결 실패·연결 시간 초과·429·502·503·504만. 응답 시간 초과는 공급자가 이미 처리·과금했을 수 있어 재시도하지 않는다.
    - 예산: 호출자가 대화별 남은 토큰을 넘기면 0 이하일 때 호출하지 않고 `max_tokens`를 남은 토큰으로 줄인다. 공급자가 `usage`를 보내지 않으면 프롬프트 문자 수 + `max_tokens`로 과대 추정한다. 프롬프트 토큰은 호출 전에 모르므로 상한은 호출 한 번의 프롬프트만큼 넘을 수 있다.
-   - 모듈 위치: 도메인 모듈에 의존하지 않으므로 `atlas-order`(반품 판정 보조 같은 다음 AI 기능)와 `atlas-agent`가 순환 없이 함께 쓴다. `ModuleBoundaryTest`가 `com.atlas.ai..`의 의존을 Java·Spring·Jackson으로 묶는다.
-3. **쇼핑 비서는 새 모듈 `atlas-agent`에 둔다.** catalog 검색, order 장바구니·checkout, llm을 함께 쓰는 기능이고 대화·상한 테이블을 소유한다. `atlas-order`에 넣으면 order가 LLM 대화 상태와 프롬프트까지 소유하고, `atlas-application`에 넣으면 SQL과 도메인 규칙이 진입점 모듈로 들어간다. `ModuleBoundaryTest`는 이 모듈이 다른 모듈의 `service`·`dto`·`model`·`exception`만 쓰게 묶는다.
+   - 모듈 위치(2026-11-30 D-207로 갱신): 쇼핑 비서와 같은 `atlas-ai` 모듈에 두되 LLM 클라이언트 클래스는 도메인 모듈과 쇼핑 비서에 의존하지 않는다. `ModuleBoundaryTest`가 이 클래스들을 이름과 위치로 골라 의존을 Java·Spring·Jackson으로 묶는다. order의 반품 검토는 order가 소유한 계약을 거쳐 이 클라이언트를 쓴다.
+3. **쇼핑 비서는 AI 모듈 `atlas-ai`에 둔다(2026-11-30 D-207로 갱신).** catalog 검색, order 장바구니·checkout, llm을 함께 쓰는 기능이고 대화·상한 테이블을 소유한다. `atlas-order`에 넣으면 order가 LLM 대화 상태와 프롬프트까지 소유하고, `atlas-application`에 넣으면 SQL과 도메인 규칙이 진입점 모듈로 들어간다. `ModuleBoundaryTest`는 이 모듈이 다른 모듈의 `service`·`dto`·`model`·`exception`만 쓰게 묶는다.
 4. **도구는 6개이고 모두 서버가 다시 검증한다.** `search_products`, `get_product`, `add_to_cart`, `update_cart`, `preview_checkout`, `start_checkout`.
    - 구매자는 HTTP 경로 `/api/buyers/{buyerRef}/assistant/...`에서 정하고 `AccountOwnershipInterceptor`가 인증 주체 소유를 확인한다. 도구 인자로는 구매자를 받지 않는다.
    - 인자는 JSON Schema를 모델에 주되 믿지 않는다. 서버가 모르는 키(`price_won`, `buyer_ref` 등), 정수가 아닌 수량, 범위 밖 값(수량 1~10), UUID·SKU 형식 위반을 거절한다. 가격은 인자로 받지 않고 판매 가능한 SKU에서 다시 읽는다.
@@ -43,7 +44,7 @@
 ```mermaid
 sequenceDiagram
     participant B as 구매자 앱
-    participant A as atlas-agent
+    participant A as atlas-ai(쇼핑 비서)
     participant L as LLM(OpenAI 호환)
     participant O as atlas-order
     participant P as PayPal
@@ -72,7 +73,7 @@ sequenceDiagram
 | 검색: n-gram, 패딩 없음 | 영어 오타 recall 1.00 → 0.75 | ✗ 기각 |
 | 검색: n-gram + 정규화(출시안) | 두 ctype에서 recall@5 0.956, nDCG@5 0.771 | ✓ 채택 |
 | LLM: SDK 의존 추가 | 엔드포인트 하나. HTTP·JSON·재시도 경로가 둘이 됨 | ✗ 기각 |
-| LLM 클라이언트를 `atlas-agent` 안에 | order의 다음 AI 기능이 assistant에 의존하면 assistant → order → assistant 순환 | ✗ 기각 |
+| LLM 클라이언트를 쇼핑 비서 모듈 안에 | order의 다음 AI 기능이 assistant에 의존하면 assistant → order → assistant 순환. 2026-11-30 D-207: order가 반품 검토 계약을 소유하고 AI 모듈이 구현해 순환 없이 합쳤다 | ✓ 채택(D-207) |
 | 비서를 `atlas-order`·`atlas-application`에 | 위 결정 3 | ✗ 기각 |
 | 무상태 대화(클라이언트가 기록 전송) | 위 결정 7 | ✗ 기각 |
 | 상한 검사를 도구에만 | 미리보기와 checkout 사이 가격 상승을 놓침(EXP-120 변이 M1) | ✗ 기각 |
