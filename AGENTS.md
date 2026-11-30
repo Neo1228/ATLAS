@@ -21,8 +21,7 @@ ATLAS는 **PayPal AI Hackathon** 참가를 위해 만드는 이커머스 플랫�
 |`atlas-order/`|Buyer checkout, Seller order, shipment, return/refund와 반품 권고, Buyer cart와 item|
 |`atlas-payment/`|PayPal Sandbox authorization/capture/refund, webhook, payment recovery|
 |`atlas-settlement/`|내부 capture/refund ledger와 Seller statement·payout|
-|`atlas-ai/`|OpenAI 호환 LLM 클라이언트(도메인 모듈에 의존하지 않음, 기본 꺼짐)|
-|`atlas-agent/`|대화형 쇼핑 비서(구매자 권한·지출 상한 아래 도구 실행, 돈은 PayPal 승인으로만)|
+|`atlas-ai/`|OpenAI 호환 LLM 클라이언트, 대화형 쇼핑 비서(구매자 권한·지출 상한 아래 도구 실행, 돈은 PayPal 승인으로만), order 소유 반품 검토 계약의 LLM 구현. 도메인 모듈이 의존하지 않음, 기본 꺼짐|
 
 이 표는 에이전트 지침에 자동으로 실리는 요약이고, 설명의 정본은 README [현재 기능과 모듈](README.md#현재-기능과-모듈)이다. 모듈을 추가·변경하면 두 표를 함께 고친다. 아래 계층 규칙과 [패키지 구조와 명명](#패키지-구조와-명명)은 모든 `atlas-*` 모듈에 적용한다.
 
@@ -84,7 +83,7 @@ PostgreSQL이 필요한 통합 테스트는 Docker를 사용. 로컬 실행 환�
 
 세부 결정은 [ADR-0069](docs/02-decisions/adr/ADR-0069-layered-naming-and-runtime-configuration.md). 아래 규칙은 `ModuleBoundaryTest`가 강제.
 
-- 모든 모듈이 같은 패키지 어휘 사용: `controller`, `dto.request`, `dto.response`, `exception`, `repository`, `service`, `service.impl`, `persistence.entity|projection|state`, `config`, `security`, `provider`(외부 연동), `health`. `domain` 같은 모듈 고유 어휘 금지.
+- 모든 모듈이 같은 패키지 어휘 사용: `controller`, `dto.request`, `dto.response`, `exception`, `repository`, `service`, `service.impl`, `persistence.entity|projection|state`, `model`(상태 enum), `config`, `security`, `provider`(외부 연동), `health`. `domain` 같은 모듈 고유 어휘 금지.
 - 계층 패키지는 클래스가 1개여도 상위로 합치지 않음. 모듈마다 같은 자리에 같은 종류가 있어야 탐색 비용이 줄고 패키지 이름으로 규칙을 걸 수 있음. 어휘에 없는 새 패키지는 모든 모듈에 적용할 수 있는지 먼저 확인.
 - 모듈 루트(`com.atlas.<module>`)에는 `*Application` 진입점만 둠.
 

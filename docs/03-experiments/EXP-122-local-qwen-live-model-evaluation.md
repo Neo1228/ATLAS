@@ -50,7 +50,7 @@
 ## 실행 조건
 
 - Ollama 0.40.18, `127.0.0.1`에만 바인드, OpenAI 호환 `/v1`. 앱과 Ollama 사이에 요청·응답을 그대로 적는 로컬 기록 프록시를 두었다(재생 시험의 원응답은 이 기록에서 가져왔다). 앱 설정은 `ATLAS_LLM_ENABLED`·`ATLAS_LLM_BASE_URL`·`ATLAS_LLM_MODEL`·`ATLAS_LLM_READ_TIMEOUT=PT120S`, 키 없음.
-- 하네스: `ShoppingAssistantLiveModelEvaluation`(atlas-application, Testcontainers PostgreSQL 18.6, 가짜 PayPal), `ReturnRecommendationLiveReviewEvaluation`(atlas-order). 둘 다 `ATLAS_LLM_LIVE_EVAL=true`일 때만 돈다(CI의 `check`에서는 건너뛴다).
+- 하네스: `ShoppingAssistantLiveModelEvaluation`(atlas-application, Testcontainers PostgreSQL 18.6, 가짜 PayPal), `ReturnRecommendationLiveReviewEvaluation`(atlas-order, 2026-11-30 D-207로 atlas-ai 시험으로 옮김: `./gradlew :atlas-ai:test --tests '*ReturnRecommendationLiveReviewEvaluation'`). 둘 다 `ATLAS_LLM_LIVE_EVAL=true`일 때만 돈다(CI의 `check`에서는 건너뛴다).
 - 모든 생성은 호스트 측정 잠금(`llmeval`)을 잡고 돌렸다. 다른 에이전트의 빌드는 잠금과 무관하게 돌아 load1이 실행마다 달랐다: 기준 3b 14.6~18.8, 기준 1.5b 21.2, 최종 5.9~7.3, 반품 V1·V2 98~127(이 두 실행의 지연은 쓰지 않는다). 지연은 맥락용이고 결론은 건수로 낸다.
 - "기준"은 main(e2d5217e)의 코드, "최종"은 이 변경(ADR-0114)의 코드다. 온도 0이지만 시스템 프롬프트나 도구 결과가 바뀌면 경로가 바뀌므로 과제 성공 ±1은 모델 쪽 변동으로 본다.
 

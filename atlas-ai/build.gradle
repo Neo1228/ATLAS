@@ -1,6 +1,14 @@
-// OpenAI 호환 chat completions 클라이언트(ADR-0109). 도메인 모듈에 의존하지 않으므로
-// 쇼핑 비서(atlas-agent)와 다른 AI 기능(예: order의 반품 판정 보조)이 순환 없이 함께 쓴다.
+// AI 모듈(ADR-0109): OpenAI 호환 chat completions 클라이언트(provider), 대화형 쇼핑 비서(service),
+// order가 소유한 반품 권고 검토 계약의 LLM 구현. 쇼핑 비서가 catalog 검색, order 장바구니·checkout을 구매자 권한으로
+// 묶으므로 이 모듈이 도메인 모듈에 의존하고, 이 모듈에 의존하는 도메인 모듈은 없다(application만 HTTP로 노출한다).
+// LLM 클라이언트 클래스가 도메인 모듈과 쇼핑 비서에 닿지 않는 것은 ModuleBoundaryTest가 이름과 위치로 강제한다.
 dependencies {
+    implementation project(':atlas-catalog')
+    implementation project(':atlas-order')
+    implementation project(':atlas-payment')
     implementation 'org.springframework.boot:spring-boot-starter-restclient'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-json'
+    // 반품 권고 검토의 실제 모델 하네스(ReturnRecommendationLiveReviewEvaluation, EXP-122)가 order의 라벨 60건을 쓴다.
+    testImplementation testFixtures(project(':atlas-order'))
 }

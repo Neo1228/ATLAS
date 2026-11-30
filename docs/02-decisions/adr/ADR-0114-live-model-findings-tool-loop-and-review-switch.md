@@ -4,6 +4,7 @@
 - 날짜: 2026-11-29
 - 관련 결정: [ADR-0109](ADR-0109-shopping-assistant-and-ctype-independent-search.md)(쇼핑 비서 도구 정책), [ADR-0110](ADR-0110-seller-return-refund-recommendation.md) 결정 5(반품 LLM 검토 층)
 - 근거: 이슈 [#752](https://github.com/Neo1228/ATLAS/issues/752)·[#764](https://github.com/Neo1228/ATLAS/issues/764)·[#773](https://github.com/Neo1228/ATLAS/issues/773)·[#775](https://github.com/Neo1228/ATLAS/issues/775)·[#779](https://github.com/Neo1228/ATLAS/issues/779), [EXP-122](../../03-experiments/EXP-122-local-qwen-live-model-evaluation.md), [EXP-124](../../03-experiments/EXP-124-assistant-reply-language-without-extra-generation.md)(결정 3 갱신, 결정 8·9), [EXP-125](../../03-experiments/EXP-125-assistant-korean-add-request-repair.md)(결정 10·11), 재생 시험 `ShoppingAssistantIntegrationTest.recorded*`(9건), `ReturnRecommendationReviewEvaluationTest.recordedDowngradeOfAnApprovalWithoutBuyerTextIsNotApplied`·`reviewSwitchOffNeverCallsTheSharedModel`
+- 모듈 병합(2026-11-30, D-207, [#793](https://github.com/Neo1228/ATLAS/issues/793)): 쇼핑 비서가 `atlas-ai` 모듈로 합쳐졌다(패키지 `com.atlas.ai`). 반품 검토 스위치 `atlas.order.return.recommendation.llm-review-enabled`(`ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED`, 기본 꺼짐)는 그대로 order의 `ReturnRecommendationReviewer`에 있고, 모델 호출만 order가 소유한 계약 `ReturnRecommendationReviewLlm`을 거친다. 이 문서의 결정은 바뀌지 않는다.
 
 ## 문제
 

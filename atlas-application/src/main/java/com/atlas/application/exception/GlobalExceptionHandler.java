@@ -1,9 +1,9 @@
 package com.atlas.application.exception;
 
 import com.atlas.account.exception.AccountException;
-import com.atlas.agent.exception.AssistantException;
 import com.atlas.admission.exception.AdmissionException;
 import com.atlas.admission.exception.CampaignException;
+import com.atlas.ai.exception.AssistantException;
 import com.atlas.catalog.exception.CatalogException;
 import com.atlas.inventory.exception.InventoryException;
 import com.atlas.order.exception.CartException;

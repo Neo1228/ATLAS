@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.atlas.ai.service.impl.ReturnRecommendationReviewLlmImpl;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -157,6 +158,8 @@ class ReturnRecommendationIntegrationTest extends PayPalIntegrationTestSupport {
                     .andExpect(jsonPath("$.reviewDowngraded").value(false))
                     .andExpect(jsonPath("$.explanation").doesNotExist());
         }
+        // 검토 층은 AI 모듈의 구현을 주입받는다(D-207). 구현 빈이 빠지면 스위치를 켜도 꺼진 모델을 쓰므로 여기서 확인한다.
+        assertThat(reviewer.llm()).isInstanceOf(ReturnRecommendationReviewLlmImpl.class);
         assertThat(count("SELECT COUNT(*) FROM order_refund_request WHERE order_id = ?", fixture.orderId())).isZero();
         assertThat(count("SELECT COUNT(*) FROM settlement_refund_reservation WHERE order_id = ?", fixture.orderId()))
                 .isZero();
