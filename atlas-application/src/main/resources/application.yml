@@ -116,6 +116,15 @@ atlas:
       issuer: ${ATLAS_JWT_ISSUER:http://127.0.0.1:8080}
       audience: ${ATLAS_JWT_AUDIENCE:atlas-api}
   checkout-window: PT10M
+  # 상위 path 에 하이픈(checkout-buyer-limit)이 있어 환경 변수 relaxed binding 이 닿지 않는다.
+  # 운영 가이드와 compose 가 약속하는 값이므로 여기서 명시적으로 연결한다(ADR-0127).
+  checkout-buyer-limit:
+    open-checkouts: ${ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS:1}
+    reserved-units: ${ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS:50}
+    expired-hold-cooldown: ${ATLAS_CHECKOUT_BUYER_LIMIT_EXPIRED_HOLD_COOLDOWN:PT30M}
+    cancelled-hold-budget: ${ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET:PT5M}
+    sku-hold-budget: ${ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET:PT15M}
+    sku-hold-budget-window: ${ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET_WINDOW:PT2H}
   # 인증 시도 제한. 창 안에서 검증까지 간 시도(실패와 검증 중인 예약)가 한도에 닿으면 비밀번호 검증(PBKDF2, 수십 ms CPU)
   # 전에 거절한다. 예약은 검증 전에 한 문장으로 잡는다(EXP-118, ADR-0107).
   auth:
@@ -124,11 +133,17 @@ atlas:
       subject-limit: ${ATLAS_AUTH_THROTTLE_SUBJECT_LIMIT:10}
       origin-limit: ${ATLAS_AUTH_THROTTLE_ORIGIN_LIMIT:60}
       retention: ${ATLAS_AUTH_THROTTLE_RETENTION:PT24H}
-      purge-batch-size: ${ATLAS_AUTH_THROTTLE_PURGE_BATCH_SIZE:500}
-      purge-initial-delay: ${ATLAS_AUTH_THROTTLE_PURGE_INITIAL_DELAY:PT5M}
-      purge-interval: ${ATLAS_AUTH_THROTTLE_PURGE_INTERVAL:PT10M}
+      purge-batch-size: 500
+      purge-initial-delay: PT5M
+      purge-interval: PT10M
   # 인증 메일 outbox(ADR-0102, EXP-113). 기본으로 켜져 요청 transaction에 전달 의도만 기록하고 전용 worker가 보낸다.
   # false는 되돌림 스위치다: 커밋 뒤 요청 스레드에서 (연결 반환 뒤) 보내고 실패는 로그만 남아 종료·SMTP 오류 때 메일을 잃는다.
+  llm:
+    # base-url·api-key·read-timeout은 하이픈 때문에 환경 변수 relaxed binding이 닿지 않아 여기서 명시적으로 연결한다.
+    # enabled·model은 하이픈이 없어 환경 변수(ATLAS_LLM_ENABLED, ATLAS_LLM_MODEL)가 그대로 닿는다.
+    base-url: ${ATLAS_LLM_BASE_URL:}
+    api-key: ${ATLAS_LLM_API_KEY:}
+    read-timeout: ${ATLAS_LLM_READ_TIMEOUT:PT30S}
   account:
     notification:
       outbox:
@@ -140,9 +155,15 @@ atlas:
         max-backoff: ${ATLAS_ACCOUNT_NOTIFICATION_MAX_BACKOFF:PT5M}
         max-attempts: ${ATLAS_ACCOUNT_NOTIFICATION_MAX_ATTEMPTS:10}
       worker:
-        initial-delay: ${ATLAS_ACCOUNT_NOTIFICATION_INITIAL_DELAY:PT1S}
-        poll-interval: ${ATLAS_ACCOUNT_NOTIFICATION_POLL_INTERVAL:PT1S}
-        batch-size: ${ATLAS_ACCOUNT_NOTIFICATION_BATCH_SIZE:20}
+        initial-delay: PT1S
+        poll-interval: PT1S
+        batch-size: 20
+    mail:
+      # 가입 확인·비밀번호 재설정 링크의 기준 URL. 외부 주소는 HTTPS여야 한다(docs/operations-guide.md).
+      public-base-url: ${ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL:http://localhost:8080}
+    mfa:
+      # TOTP secret 암호화 키(base64 32 byte). 비어 있으면 MFA 등록이 실패한다.
+      encryption-key: ${ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY:}
   admission:
     expiry-poll-interval: PT1S
     expiry-sweep-batch-size: ${ATLAS_ADMISSION_EXPIRY_SWEEP_BATCH_SIZE:100}
@@ -166,9 +187,9 @@ atlas:
     tombstone:
       purge-enabled: ${ATLAS_ADMISSION_TOMBSTONE_PURGE_ENABLED:true}
       retention: ${ATLAS_ADMISSION_TOMBSTONE_RETENTION:P30D}
-      purge-batch-size: ${ATLAS_ADMISSION_TOMBSTONE_PURGE_BATCH_SIZE:500}
-      purge-initial-delay: ${ATLAS_ADMISSION_TOMBSTONE_PURGE_INITIAL_DELAY:PT5M}
-      purge-interval: ${ATLAS_ADMISSION_TOMBSTONE_PURGE_INTERVAL:PT10M}
+      purge-batch-size: 500
+      purge-initial-delay: PT5M
+      purge-interval: PT10M
   orders:
     expiry-poll-interval: PT1S
     expiry-sweep-batch-size: ${ATLAS_ORDERS_EXPIRY_SWEEP_BATCH_SIZE:100}
@@ -247,8 +268,8 @@ atlas:
           # Canonical location: the worker used to read atlas.paypal.*, which nothing
           # declared, so these values could not be overridden in a deployment.
           enabled: ${ATLAS_PAYPAL_WEBHOOK_RETRY_ENABLED:true}
-          poll-interval: ${ATLAS_PAYPAL_WEBHOOK_RETRY_POLL_INTERVAL:PT1S}
-          initial-delay: ${ATLAS_PAYPAL_WEBHOOK_RETRY_INITIAL_DELAY:PT1S}
+          poll-interval: PT1S
+          initial-delay: PT1S
       payouts:
         enabled: ${ATLAS_PAYPAL_PAYOUTS_ENABLED:false}
         supported-countries: ${ATLAS_PAYPAL_PAYOUT_SUPPORTED_COUNTRIES:US}
@@ -291,10 +312,10 @@ atlas:
     balance-checkpoint:
       # 판매자 잔액 마감(ADR-0104, 운영 가이드 "판매자 잔액 마감" 절). 끄면 잔액은 정확하지만 마감 이후 이력을 모두 읽는다.
       enabled: ${ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_ENABLED:true}
-      initial-delay: ${ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_INITIAL_DELAY:PT30S}
-      poll-interval: ${ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_POLL_INTERVAL:PT10S}
-      batch-size: ${ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_BATCH_SIZE:50000}
-      max-batches-per-run: ${ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_MAX_BATCHES_PER_RUN:20}
+      initial-delay: PT30S
+      poll-interval: PT10S
+      batch-size: 50000
+      max-batches-per-run: 20
       safety-lag: ${ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_SAFETY_LAG:PT5M}
     report:
       operator:
@@ -311,9 +332,11 @@ atlas:
     connect-timeout: 250ms
     read-timeout: PT2S
     recovery:
-      poll-interval: PT1S
+      # 하이픈이 들어간 상위 path(order-inventory-reservation)는 환경 변수 relaxed binding이 닿지 않는다.
+      # 운영/부하 하네스가 바꾸는 값이므로 여기서 명시적으로 연결한다.
+      poll-interval: ${ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_POLL_INTERVAL:PT1S}
       worker-enabled: true
-      batch-size: 100
+      batch-size: ${ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_BATCH_SIZE:100}
       # Lease half-life must exceed connect/read timeouts plus the configured one-second safety margin.
       lease-duration: PT30S
       base-backoff: PT1S

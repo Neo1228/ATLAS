@@ -1,6 +1,3 @@
-server:
-  address: ${ATLAS_SERVER_ADDRESS:127.0.0.1}
-
 management:
   server:
     address: ${MANAGEMENT_SERVER_ADDRESS:127.0.0.1}
