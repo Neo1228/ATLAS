@@ -40,16 +40,15 @@ const SEARCH_QUERIES = Array.from({ length: 20 }, (_, i) => String(100 + i));
 
 const ROUTE_NAMES = ['detail', 'search', 'listing'];
 const LATENCY = Object.fromEntries(ROUTE_NAMES.map((r) => [r, new Trend(`${PREFIX}_${r}_latency`, true)]));
-const CACHE = {
-  HIT: new Counter(`${PREFIX}_cache_hit`),
-  MISS: new Counter(`${PREFIX}_cache_miss`),
-  BYPASS: new Counter(`${PREFIX}_cache_bypass`),
-  NONE: new Counter(`${PREFIX}_cache_header_absent`),
-  EXPIRED: new Counter(`${PREFIX}_cache_expired`),
-  STALE: new Counter(`${PREFIX}_cache_stale`),
-  UPDATING: new Counter(`${PREFIX}_cache_updating`),
-  REVALIDATED: new Counter(`${PREFIX}_cache_revalidated`),
-};
+// One counter per (status, route) instead of one tagged counter: k6's JSON
+// summary only carries tagged submetrics for thresholded metrics, and the raw
+// HIT/MISS split per route is the structural evidence for this experiment.
+const CACHE = {};
+for (const route of ROUTE_NAMES) {
+  for (const status of ['hit', 'miss', 'bypass', 'expired', 'stale', 'updating', 'revalidated', 'absent']) {
+    CACHE[`${route}_${status}`] = new Counter(`${PREFIX}_cache_${status}_${route}`);
+  }
+}
 const FAILED_ROUTE = new Counter(`${PREFIX}_route_failed`);
 
 export const options = {
@@ -107,11 +106,7 @@ export function handleSummary(data) {
 }
 
 function recordCache(res, route) {
-  const status = res.headers['X-Cache-Status'] || res.headers['x-cache-status'];
-  if (!status) {
-    CACHE.NONE.add(1, { route });
-    return;
-  }
-  const key = status.toUpperCase();
-  if (CACHE[key]) CACHE[key].add(1, { route });
+  const raw = res.headers['X-Cache-Status'] || res.headers['x-cache-status'];
+  const key = `${route}_${raw ? raw.toLowerCase() : 'absent'}`;
+  if (CACHE[key]) CACHE[key].add(1);
 }

@@ -51,7 +51,7 @@ services:
     labels:
       atlasexp: ${EV_TAG:?run through stack.sh}
     volumes:
-      - ./load-tests/traffic-read/nginx-lb.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./load-tests/traffic-read/nginx-lb.conf:/etc/nginx/nginx.conf:ro
     ports:
       - "127.0.0.1:28192:8080"
     depends_on:
