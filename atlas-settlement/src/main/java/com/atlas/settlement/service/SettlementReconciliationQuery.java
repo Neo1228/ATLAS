@@ -4,7 +4,7 @@ import java.util.Collection;
 import java.util.Set;
 import java.util.UUID;
 
-/** Read-only ledger source lookup for provider reconciliation. */
+/** provider 대조용 읽기 전용 원장 소스 조회. */
 public interface SettlementReconciliationQuery {
     Set<UUID> captureSourcesWithJournal(Collection<UUID> attemptIds);
 

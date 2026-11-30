@@ -38,7 +38,7 @@
    - 적용은 기존 도메인 경로를 그대로 쓴다. 완료/실패 환불은 `OrderRefundService.reconcilePayPalRefund`, 분쟁은 `ProviderAdjustmentRecorder`와 `applyProviderAdjustment`다. webhook이 왔을 때와 같은 불변식·같은 분개를 쓰며, 새 posting 규칙을 만들지 않는다. 연결할 capture가 없거나 사실이 어긋난 분쟁은 `REVIEW`로 남긴다(`ProviderAdjustmentRecorder.java:183-186`).
 4. **pull 관측 멱등성은 webhook event ID와 분리한다.** pull은 `payment_provider_pull_observation`에 `(resource_type, provider_resource_id, facts_hash)`를 남기고, 같은 facts hash의 재적용은 효과 0회다. facts hash는 64자리 소문자 hex만 받는다. pull 경로는 webhook event-ID 테이블에 삽입하지 않고 event ID를 합성하지도 않는다(`ProviderAdjustmentRecorder.java:174-181`). 같은 자원의 facts가 바뀌면 새 관측이 생기지만 terminal 상태(`COMPLETED`, `FAILED`)는 되살리지 않는다(`PayPalPullReconciliationServiceImpl.java:68-72`).
 5. **실행 소유권은 공유 DB lease와 checkpoint가 갖는다.** JVM scheduler는 전역 상태를 소유하지 않는다. claim은 `INSERT ... ON CONFLICT DO UPDATE ... WHERE lease 만료 AND last_completed_at < now - 24시간`이고, lease 60초를 페이지·dispute마다 renew하며, `complete`는 `WHERE job_key = ? AND lease_token = ? AND lease_until > CURRENT_TIMESTAMP` 조건부 UPDATE로 cursor(`last_successful_at`)와 lease 해제를 한 문장에 쓴다(`PayPalReconciliationCheckpointRepository.java:15-72`). 이전 holder의 token은 cursor를 쓸 수 없고, 실패하면 `release`만 하고 cursor는 그대로다.
-6. **cursor는 모든 페이지와 모든 항목이 성공한 뒤에만 전진한다.** Transaction Search는 `hasMore`가 false가 될 때까지, Disputes는 page cap과 ID 일치를 통과할 때까지, refund는 남은 후보가 없을 때까지 진행한 뒤에만 `complete`를 부른다(`PayPalTransactionReconciliationService.java:43-58`, `PayPalReconciliationWorker.java:125-198`). page 계약 위반(page 번호 불일치, page size 500 아님), dispute ID 불일치, 50페이지 초과, 179일보다 오래된 cursor gap은 모두 fail closed다.
+6. **cursor는 윈도우의 모든 페이지와 모든 항목이 성공한 뒤에만 전진한다.** Transaction Search는 `hasMore`가 false가 될 때까지, Disputes는 page cap과 ID 일치를 통과할 때까지, refund는 남은 후보가 없을 때까지 진행한 뒤에만 `complete`를 부른다. 거래 대조는 일별 윈도우를 끝낼 때마다 `advance`로 `last_successful_at`을 전진시키고(실행당 최대 31개 윈도우), 남은 윈도우가 없으면 `complete`로 lease를 닫는다(`PayPalTransactionReconciliationService.java:43-58`, `PayPalReconciliationWorker.java:125-198`). page 계약 위반(page 번호 불일치, page size 500 아님), dispute ID 불일치, 50페이지 초과, 179일보다 오래된 cursor gap은 모두 fail closed다.
 7. **두 job은 서로 다른 키를 쓴다.** 거래 대조는 `paypal-transactions-daily`, 분쟁·환불은 `paypal-disputes-refunds`다. lease가 하나여도 job별 checkpoint가 따로 있어 한쪽 실패가 다른 쪽 cursor를 막지 않는다.
 8. **설정 경계는 기존과 같다.** worker는 `atlas.payment.provider=paypal`일 때만 빈으로 등록되고, 설정 키는 늘리지 않는다. 스키마 객체(`payment_provider_reconciliation_checkpoint`, `payment_provider_pull_observation`)는 이 결정의 일부이며 V23 마이그레이션이 만든다.
 
@@ -79,7 +79,7 @@ ADR-0053의 gate 문구와 lease 패턴 근거는 `ADR-0053:21-22,76-95`에 있�
 - 코드·시험은 전체 `clean check`(호스트 측정 lock 아래, no-cache)로 검증했다. 다만 host-timed 부하 측정, PayPal 실호출 지연·quota 측정, PostgreSQL 경합 실측은 하지 않았다. 시나리오 수치는 계획 입력이다.
 - 스키마 객체 두 개는 `V23__payment_provider_reconciliation_checkpoint_and_pull_observation.sql`이 만든다. V23 적용 뒤 기동과 통합 시험이 같은 스키마를 본다. V23 이전 상태에서 새 jar를 띄우면 Flyway가 V23을 적용하므로 별도 수동 작업은 없다.
 - 거래 대조의 차이는 로그에만 남는다. 운영자가 조회할 수 있는 표나 metric은 아직 없다.
-- 거래 대조는 실행 1회에 하루만 전진한다(`fixedDelay` 24시간). 오래 멈추면 따라잡는 데 며칠이 걸리고, checkpoint가 없을 때 시작점은 어제 00:00 UTC라 그 이전 이력은 대조하지 않는다.
+- 거래 대조는 실행 1회에 최대 31일까지 따라잡는다(일별 윈도우마다 `advance`). 31일을 넘는 공백은 다음 실행(24시간 뒤)이 이어서 처리하며, checkpoint가 없을 때 시작점은 어제 00:00 UTC라 그 이전 이력은 대조하지 않는다.
 - 20,000 captures/day와 0.1% loss는 계획 입력이다. 실제 webhook 유실률, PayPal 응답 지연, quota는 측정하지 않았다.
 - pull 복구는 webhook과 같은 도메인 경로를 쓰므로 완료 환불은 원장에 반영된다. 이는 "누락 webhook을 되돌린다"는 뜻이며, 대조 결과로 새 분개를 만드는 것과 다르다.
 
@@ -98,4 +98,4 @@ ADR-0053의 gate 문구와 lease 패턴 근거는 `ADR-0053:21-22,76-95`에 있�
 - 가장 오래된 due 작업이 15분간 60초를 넘고 원인이 PostgreSQL 큐 폴링/락으로 측정될 때: ADR-0053의 broker gate를 다시 검토한다.
 - 운영자가 대조 차이를 조회·처리할 화면이나 표를 요구할 때: discrepancy를 영속화하고 검토 흐름을 붙인다. 지금은 로그 100건 제한이다.
 - pull로 적용한 환불·분쟁이 webhook과 다른 결과를 내거나, 같은 사실이 두 번 반영되는 사례가 관측될 때: 관측 키와 도메인 경로의 경계를 다시 본다.
-- checkpoint가 하루보다 오래 뒤처져 따라잡기가 운영 부담이 될 때: 실행당 창 수를 늘리거나 별도 backfill을 둔다.
+- checkpoint가 31일보다 오래 뒤처져 한 실행으로 수렴하지 않거나 따라잡기가 운영 부담이 될 때: 실행당 창 수를 늘리거나 별도 backfill을 둔다.
