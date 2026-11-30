@@ -6,7 +6,7 @@ import com.atlas.payment.provider.paypal.PayPalRefundSnapshot;
 import java.util.List;
 import java.util.UUID;
 
-/** Applies provider pull observations through payment domain validation with pull-only idempotency keys. */
+/** pull 전용 idempotency key로 provider pull 관측을 payment 도메인 검증을 거쳐 적용한다. */
 public interface PayPalPullReconciliationService {
     List<RefundCandidate> pendingRefunds(UUID afterOperationId, int limit);
 

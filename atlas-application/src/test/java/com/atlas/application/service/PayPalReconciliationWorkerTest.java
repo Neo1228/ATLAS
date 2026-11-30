@@ -39,6 +39,7 @@ class PayPalReconciliationWorkerTest {
         when(checkpoints.claim(eq("paypal-transactions-daily"), any(UUID.class))).thenReturn(true);
         when(checkpoints.lastSuccessfulAt("paypal-transactions-daily")).thenReturn(Optional.empty());
         when(checkpoints.renew(eq("paypal-transactions-daily"), any(UUID.class))).thenReturn(true);
+        when(checkpoints.advance(eq("paypal-transactions-daily"), any(UUID.class), any(Instant.class))).thenReturn(true);
         when(paypal.searchTransactions(any(), any(), eq(1)))
                 .thenReturn(new PayPalTransactionPage(List.of(), 1, 500, true));
         when(paypal.searchTransactions(any(), any(), eq(2))).thenThrow(new IllegalStateException("provider unavailable"));
@@ -57,6 +58,7 @@ class PayPalReconciliationWorkerTest {
         when(checkpoints.claim(eq("paypal-transactions-daily"), any(UUID.class))).thenReturn(true);
         when(checkpoints.lastSuccessfulAt("paypal-transactions-daily")).thenReturn(Optional.empty());
         when(checkpoints.renew(eq("paypal-transactions-daily"), any(UUID.class))).thenReturn(true);
+        when(checkpoints.advance(eq("paypal-transactions-daily"), any(UUID.class), any(Instant.class))).thenReturn(true);
         when(paypal.searchTransactions(any(), any(), eq(1)))
                 .thenReturn(new PayPalTransactionPage(List.of(), 1, 500, true));
         when(paypal.searchTransactions(any(), any(), eq(2)))

@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** PayPal pull reconciliation is read-only for provider/payment/ledger discrepancies and lease-fenced across instances. */
+/** PayPal pull 대조는 provider/payment/ledger 불일치에 대해 읽기 전용이고 인스턴스 간 lease로 펜스된다. */
 @Component
 @ConditionalOnProperty(name = "atlas.payment.provider", havingValue = "paypal")
 public class PayPalReconciliationWorker {
@@ -40,6 +40,8 @@ public class PayPalReconciliationWorker {
     private static final String DISPUTES_JOB = "paypal-disputes-refunds";
     private static final Duration DISPUTE_OVERLAP = Duration.ofMinutes(5);
     private static final int REFUND_PAGE_SIZE = 500;
+    /** 한 번의 실행에서 따라잡는 최대 일수. 오래 멈춘 뒤 폭주하지 않게 제한한다. */
+    private static final int MAX_TRANSACTION_WINDOWS = 31;
 
     private final PayPalReconciliationCheckpointRepository checkpoints;
     private final PayPalTransactionReconciliationService transactions;
@@ -77,21 +79,31 @@ public class PayPalReconciliationWorker {
                 checkpoints.release(TRANSACTIONS_JOB, token);
                 return;
             }
-            var result = transactions.reconcile(start, end, () -> renew(TRANSACTIONS_JOB, token));
-            if (!checkpoints.complete(TRANSACTIONS_JOB, token, end)) {
-                throw new IllegalStateException("PayPal transaction reconciliation lease was lost");
+            int windows = 0;
+            while (!end.isAfter(now) && windows < MAX_TRANSACTION_WINDOWS) {
+                var result = transactions.reconcile(start, end, () -> renew(TRANSACTIONS_JOB, token));
+                log.info("PayPal transaction reconciliation window completed: windowStart={}, windowEnd={}, pages={}, providerRows={}, matched={}, unmatched={}, mismatched={}",
+                        start, end, result.pages(), result.providerRows(), result.matchedRows(), result.unmatchedRows(),
+                        result.mismatchedRows());
+                result.rows().stream()
+                        .filter(row -> row.disposition() != PayPalTransactionReconciliationService.Disposition.MATCHED)
+                        .limit(100)
+                        .forEach(row -> log.warn("PayPal transaction discrepancy: transactionId={}, disposition={}, reason={}",
+                                row.transactionId(), row.disposition(), row.reason()));
+                if (result.unmatchedRows() + result.mismatchedRows() > 100) {
+                    log.warn("PayPal transaction discrepancy details truncated: total={}, emitted=100",
+                            result.unmatchedRows() + result.mismatchedRows());
+                }
+                // 윈도우마다 cursor를 전진시켜 오래 멈춘 뒤에도 backlog가 줄어들게 한다.
+                if (!checkpoints.advance(TRANSACTIONS_JOB, token, end)) {
+                    throw new IllegalStateException("PayPal transaction reconciliation lease was lost");
+                }
+                start = end;
+                end = start.plus(1, ChronoUnit.DAYS);
+                windows++;
             }
-            log.info("PayPal transaction reconciliation completed: pages={}, providerRows={}, matched={}, unmatched={}, mismatched={}",
-                    result.pages(), result.providerRows(), result.matchedRows(), result.unmatchedRows(),
-                    result.mismatchedRows());
-            result.rows().stream()
-                    .filter(row -> row.disposition() != PayPalTransactionReconciliationService.Disposition.MATCHED)
-                    .limit(100)
-                    .forEach(row -> log.warn("PayPal transaction discrepancy: transactionId={}, disposition={}, reason={}",
-                            row.transactionId(), row.disposition(), row.reason()));
-            if (result.unmatchedRows() + result.mismatchedRows() > 100) {
-                log.warn("PayPal transaction discrepancy details truncated: total={}, emitted=100",
-                        result.unmatchedRows() + result.mismatchedRows());
+            if (!checkpoints.complete(TRANSACTIONS_JOB, token, start)) {
+                throw new IllegalStateException("PayPal transaction reconciliation lease was lost");
             }
         } catch (RuntimeException failure) {
             checkpoints.release(TRANSACTIONS_JOB, token);
@@ -127,9 +139,6 @@ public class PayPalReconciliationWorker {
     private void reconcileDisputes(Instant start, Instant end, UUID token) {
         int pageNumber = 1;
         while (true) {
-            if (pageNumber > 50) {
-                throw new IllegalStateException("PayPal disputes page limit exceeded; cursor remains unchanged");
-            }
             PayPalDisputePage page = paypal.listDisputes(start, end, pageNumber);
             if (page.page() != pageNumber) throw new IllegalStateException("PayPal disputes page mismatch");
             for (String disputeId : page.disputeIds()) {
@@ -161,6 +170,8 @@ public class PayPalReconciliationWorker {
                 afterOperationId = candidate.operationId();
                 if (candidate.providerRefundId() == null || candidate.providerRefundId().isBlank()) continue;
                 PayPalRefundSnapshot snapshot = paypal.getRefundSnapshot(candidate.providerRefundId());
+                // 항목마다 lease를 갱신한다. 한 페이지(최대 500건)를 다 돈 뒤에만 갱신하면 60초 lease가 먼저 끝난다.
+                renew(DISPUTES_JOB, token);
                 if (!candidate.providerRefundId().equals(snapshot.refundId())) continue;
                 applyRefund(candidate.operationId(), snapshot);
                 inspected++;

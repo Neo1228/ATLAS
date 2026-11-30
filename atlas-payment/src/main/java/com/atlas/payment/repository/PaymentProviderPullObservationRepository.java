@@ -6,7 +6,7 @@ import java.util.Objects;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Persists pull snapshot identity separately from PayPal webhook event IDs. */
+/** pull 스냅샷 식별자를 PayPal webhook 이벤트 ID와 분리해 저장한다. */
 @Repository
 public class PaymentProviderPullObservationRepository {
     private final JdbcTemplate jdbc;
