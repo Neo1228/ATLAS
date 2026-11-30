@@ -18,8 +18,8 @@ CREATE UNLOGGED TABLE IF NOT EXISTS probe_cell (
     wall_seconds double precision, writers int, readers int, window_days int
 );
 CREATE UNLOGGED TABLE IF NOT EXISTS probe_gate (
-    cell text PRIMARY KEY, load1_start text, load1_end text, other_stack text, clean boolean,
-    wal_bytes bigint
+    cell text PRIMARY KEY, load1_start text, load1_end text, load_start numeric, load_end numeric,
+    other_stack text, clean boolean, pair_valid boolean, wal_bytes bigint
 );
 CREATE UNLOGGED TABLE IF NOT EXISTS probe_seed (max_entry_id uuid, seller_a uuid, seller_b uuid);
 

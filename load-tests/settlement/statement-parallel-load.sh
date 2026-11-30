@@ -33,6 +33,7 @@ RAMP=${RAMP:-2}          # 셀 앞 미측정 초
 ROUNDS=${ROUNDS:-4}      # A/B 쌍 수
 WINDOW_DAYS=${WINDOW_DAYS:-30}
 CELLSET=${CELLSET:-mix,read}
+DEADLINE=${DEADLINE:-0}  # epoch 초. 이 시각을 넘으면 새 셀을 시작하지 않는다(잠금 창 종료 보호)
 SELLER_A=${SELLER_A:-00000000-0000-0000-0000-0000000000a1}
 SELLER_B=${SELLER_B:-00000000-0000-0000-0000-0000000000a2}
 SECONDS=0
@@ -181,6 +182,9 @@ do_cells() {
       for round in $(seq 1 "$ROUNDS"); do
         if [ $((round % 2)) -eq 1 ]; then arm_order="A B"; else arm_order="B A"; fi
         for cell_arm in $arm_order; do
+          if [ "$DEADLINE" -gt 0 ] && [ "$(date +%s)" -ge "$DEADLINE" ]; then
+            say "deadline 도달: 남은 셀을 시작하지 않는다"; break 4
+          fi
           cell="${scale}-${kind}-${cell_arm}-r${round}"
           start=$(PSQLT "select clock_timestamp() + interval '${RAMP} seconds'")
           until_=$(PSQLT "select '$start'::timestamptz + interval '${CELL} seconds'")
