@@ -18,7 +18,7 @@ ATLAS는 단일 모듈러 모놀리스로 시작했습니다. EXP-037/038에서 
 | 만료 sweep | advisory lock으로 1개만 수행 | 없음(중복 조회 제거됨) | 안전 |
 | payment recovery | lease + `SKIP LOCKED`, `PROVIDER`/`APPLY` stage | 없음(중복 호출은 provider request-id, 중복 owner 적용은 업무 키로 흡수) | 안전 |
 | webhook retry | `SKIP LOCKED` + lease | 없음 | 안전 |
-| **owner 단위 직렬화** | `OwnerLockRegistry` = JVM 전역 `synchronized` | **인스턴스 간 무효** | 주의 |
+| **owner 단위 직렬화** | `OwnerLockRegistry`는 JVM-local 효율 장치, payment provider mutation phase에는 V22 DB claim | 같은 attempt의 새 jar 요청은 `payment_attempt` claim 아래 한 번만 provider를 부름. mixed old/new 배포 구간은 PayPal idempotency가 금전 효과를 보호 | 주의·세부는 [ADR-0120](adr/ADR-0120-provider-phase-claims-across-instances.md) |
 | **admission sweep cursor** | 인메모리 `expiryCursor` | replica마다 다른 위치에서 스캔 | 주의(효율만) |
 | **벽시계 직접 사용** | `Instant.now()` 다수 | 노드 간 시계 차이 | 주의 |
 | **통화 가정** | KRW↔USD 하드코딩 | 다통화 확장 시 재설계 | 제약 |
@@ -44,18 +44,18 @@ synchronized (entry) { return action.get(); }
 
 | 경로 | 인메모리 락 | DB 락 | 판정 |
 | --- | --- | --- | --- |
-| 결제 제출 `submitPayment` | 있음 | `lockOrder` = `PESSIMISTIC_WRITE` (L173) | 상태 전이는 안전, provider 중복 호출 가능 |
-| 결제 대조 `reconcilePayment` | 있음 | `lockOrder` 호출 있음(L307) | 위와 같음 |
-| 주문 취소 `cancel` | 있음 | `lockOrder` 호출 있음(L279) | 위와 같음 |
+| 결제 제출 `submitPayment` | 있음 | 주문 행 잠금과 [payment attempt provider-phase claim](adr/ADR-0120-provider-phase-claims-across-instances.md) | 상태 전이는 안전하고, 새 jar의 동시 provider mutation phase는 DB claim이 한 번으로 제한 |
+| 결제 대조 `reconcilePayment` | 있음 | 주문 행 잠금과 같은 attempt claim | claim 활성 중 다른 요청은 진행 상태를 돌려주며 provider를 다시 부르지 않음 |
+| 주문 취소 `cancel` | 있음 | `lockOrder`와 provider phase claim | 취소·capture 결과는 기존 상태 전이 계약을 따르고, claim 소유자만 provider 결과를 반영 |
 | 주문 만료 sweep | 없음(advisory lock) | 조건부 `UPDATE` + `PESSIMISTIC_WRITE` | 안전 |
 
-즉 **중복 상태 전이는 DB 락과 조건부 갱신이 막고**, 남는 것은 **중복 provider 호출과 그로 인한 락 대기**입니다. provider 호출은 고정 request-id(`phaseRequestId`)로 멱등이므로 금전 사고로 이어지지는 않습니다.
+즉 상태 전이는 DB 락과 조건부 갱신이 지키고, 같은 JVM의 `OwnerLockRegistry`는 경합을 줄이는 효율 장치로 남는다. provider mutation 중복 호출은 [ADR-0120](adr/ADR-0120-provider-phase-claims-across-instances.md)의 DB claim으로 새 jar replica 간 차단하며, PayPal request ID는 만료·rolling 배포 구간의 보조 안전장치다.
 
 ### 다중 인스턴스에서 달라지는 것
 
 한 인스턴스에서는 두 번째 요청이 인메모리 락에서 대기 후 즉시 반환됩니다. 여러 인스턴스에서는 두 요청 모두 DB까지 내려가 `PESSIMISTIC_WRITE` 경쟁과 재시도를 유발합니다. 부하가 늘면 지연이 늘고, 드물게 `CONFLICT` 응답이 사용자에게 보일 수 있습니다.
 
-**도입 검토 방향(지금 하지 않음):** `pg_advisory_xact_lock`을 owner 키에 걸어 인메모리 락을 대체하거나, 조건부 `UPDATE … WHERE state = expected`로 전이를 명시합니다. 다만 락 대기가 커넥션을 점유하므로 **2대 이상에서 경쟁 빈도를 먼저 측정**해야 합니다. 현재 측정에서 이 경쟁은 드롭의 주원인이 아니었습니다.
+**후속(2026-11-30):** `PaymentServiceImpl.reservePhase`가 payment attempt 행 lock 아래 DB 시각으로 phase claim을 저장한다. provider HTTP는 commit 뒤 실행되고 finalize는 claim token을 확인한다(EXP-129). Redis lock은 추가하지 않는다. configured provider call이 lease 산식을 넘거나 전체 replica 업그레이드 뒤에도 동일 operation call이 중복되면 재검토한다.
 
 ## 2. admission sweep cursor는 replica별로 다르다
 
@@ -168,3 +168,11 @@ read replica 도입 시 **read-after-write 경로는 절대 replica로 보내지
 - 다중 인스턴스 경합은 이후 [EXP-118](../03-experiments/EXP-118-multi-instance-assumption-audit.md)에서 실제 bootJar 인스턴스 2~3대와 PostgreSQL 하나로 셌습니다(인증 주체 한도, 다른 인스턴스의 결제 스냅숏, 임시 JWT 키, 만료 sweep 잠금과 transaction pooler, V10 rolling 배포). 그 결과의 결정은 [ADR-0107](adr/ADR-0107-multi-instance-shared-state-guards.md)과 [D-186](../00-governance/decision-log.md)에 있습니다. 위 1절의 owner 락 분류는 이 문서의 코드 읽기 그대로이고, 결제 경로의 판정은 EXP-118 P칸을 따릅니다.
 - "안전"으로 분류한 항목도 DB predicate에 의존하므로, 새 상태 전이를 추가할 때 그 predicate를 유지해야 합니다.
 - 이 문서는 결정 기록이 아니라 **점검 기록**입니다. 실제 도입은 각 항목의 측정 근거가 생긴 뒤 별도 ADR로 진행합니다.
+
+## 10. EXP-118 이후 운영 코드 재검사 (2026-11-30)
+
+`EXP-118` 문서가 마지막으로 바뀐 commit `f00412d3`부터 현재 `origin/main`까지 운영 Java diff를 다시 검색했습니다. 변경된 production Java 파일은 111개였습니다. 추가된 `synchronized`, `ConcurrentHashMap`, `ConcurrentLinkedQueue`, `Atomic*`, `volatile`, `@Scheduled`, `SseEmitter`, static mutable collection 후보는 0개였고, 정적 상수 검색 결과 4곳은 모두 `Set.of(...)`입니다: `ShoppingAssistantServiceImpl`, `InventoryLocationServiceTokenFilter`, `ProviderAdjustmentRecorder` 2곳. 따라서 이 diff에서 새 JVM-local correctness lock이나 work queue는 확인되지 않았습니다.
+
+기존 `AdmissionServiceImpl.expiryCursor`는 replica마다 due-ticket candidate 조회를 반복할 수 있는 효율 비용으로 남습니다. 쓰기는 `FOR UPDATE SKIP LOCKED`와 조건부 상태 전이가 지키므로 새 correctness 결함 근거는 없습니다. Inventory-location expiry worker도 같은 `SKIP LOCKED` 계약입니다. 세 인스턴스가 같은 due-ticket set을 처리할 때 후보 조회 행 수와 실제 상태 전이를 나눠 세는 시나리오에서 조회 비용이 운영 예산을 넘는 증거가 생기면 cursor 공유/질의 변경을 다시 비교합니다.
+
+이 재검사는 정적 diff 분류이며 부하 측정이 아닙니다. 이번 라운드의 코드 변경은 실제로 중복 provider call을 재현한 `OwnerLockRegistry` 결제 경로에 한정했고, 나머지 per-instance metric·log throttle은 EXP-118의 효율 분류를 유지합니다.

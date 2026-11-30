@@ -50,6 +50,10 @@ app이 한 대라는 가정이 JVM 잠금·메모리 상태·스케줄 작업·�
 - 의존: 이 흡수는 PayPal이 그 id를 아직 기억할 때만 성립한다. 중복은 원 요청이 진행 중(`CAPTURE_PENDING`)일 때 나가므로 원 요청과의 간격이 capture 응답 시간 이내라 어떤 문서상 보관 기간(6시간~45일)보다도 짧다. capture는 전액에 `final_capture: true`라 보관 기간이 지난 뒤 다시 보내도 `AUTHORIZATION_ALREADY_CAPTURED`로 거절된다(PayPal Payments v2 `x-errors`). 중복을 줄이는 guard(단계 예약 시 인스턴스 사이 claim)는 호출 수만 줄이고 돈의 정합성은 바꾸지 않아 두지 않는다.
 - 보관 기간보다 늦게 같은 id로 다시 보내는 경로와 엔드포인트별 보관 기간은 ADR-0108에 있다. 그중 돈이 두 번 움직일 수 있는 것은 환불뿐이고, 첫 요청 뒤 30일이 지나면 다시 보내지 않는다.
 
+## 후속 결정 (2026-11-30)
+
+EXP-118의 측정 당시에는 중복 provider call을 PayPal idempotency에 맡기고 별도 claim guard를 두지 않았다. 이후 사용자 요청에 따라 [D-210](../../00-governance/decision-log.md)과 [ADR-0120](ADR-0120-provider-phase-claims-across-instances.md)을 채택해, 새 jar는 `payment_attempt` DB claim으로 같은 attempt의 provider mutation phase를 한 인스턴스만 실행한다. 이는 당시의 "호출 수만 줄이고 정합성은 바꾸지 않는다"는 guard 기각을 대체하며, PayPal request ID는 만료된 claim·응답 불명·혼합 rolling 배포 구간에서 금전 효과를 보호하는 보조 장치로 유지한다.
+
 ## 롤백
 
 - 네 변경 모두 스키마를 바꾸지 않는다. 이전 jar로 다시 배포하면 된다. 되돌린 동안에는 위 "문제"의 세 결함이 다시 생기고, transaction mode pooler 뒤에서는 만료 sweep이 겹치거나 멈춘다.

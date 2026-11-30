@@ -2,6 +2,10 @@ package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
 import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.admission.dto.response.AdmissionResponse;
@@ -11,7 +15,24 @@ import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.order.service.OrderService;
+import com.atlas.payment.dto.response.PaymentProviderResponse;
+import com.atlas.payment.dto.response.PaymentResponse;
+import com.atlas.payment.model.PaymentPhase;
+import com.atlas.payment.model.PaymentState;
+import com.atlas.payment.persistence.entity.PaymentAttempt;
+import com.atlas.payment.provider.PaymentProvider;
+import com.atlas.payment.repository.PaymentAttemptRepository;
+import com.atlas.payment.repository.PaymentRecoveryRepository;
+import com.atlas.payment.service.PaymentService;
+import com.atlas.payment.service.impl.FxConversionService;
+import com.atlas.payment.service.impl.OwnerLockRegistry;
+import com.atlas.payment.service.impl.PaymentRefundWorkflow;
+import com.atlas.payment.service.impl.PaymentServiceImpl;
+import com.atlas.payment.service.impl.PaymentWebhookProcessor;
 import java.time.Duration;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +42,15 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.util.JdkIdGenerator;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -68,6 +92,14 @@ class CrossInstancePaymentRaceTest extends PayPalIntegrationTestSupport {
     @Autowired private SellerService sellers;
     @Autowired private ProductService products;
 
+    @Autowired private PaymentService payments;
+    @Autowired private PaymentAttemptRepository paymentAttempts;
+    @Autowired private PaymentRecoveryRepository recovery;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private FxConversionService fxConversionService;
+    @Autowired private PaymentRefundWorkflow refundWorkflow;
+    @Autowired private PaymentWebhookProcessor webhookProcessor;
+
     @Test
     void concurrentPaymentSubmissionCreatesOneAttemptAndOneProviderOrder() throws Exception {
         UUID orderId = createReservedOrder();
@@ -105,6 +137,89 @@ class CrossInstancePaymentRaceTest extends PayPalIntegrationTestSupport {
         assertThat(providerOrdersFinal)
                 .as("provider create-order calls for one order under concurrency; calls=%s", calls)
                 .isEqualTo(1);
+    }
+
+    @Test
+    void separateInstanceLocksAllowOnlyOneCaptureCall() throws Exception {
+        UUID orderId = createAuthorizedAttempt();
+
+        CountDownLatch firstCallEntered = new CountDownLatch(1);
+        CountDownLatch releaseFirstCall = new CountDownLatch(1);
+        AtomicInteger providerCalls = new AtomicInteger();
+        PaymentProvider provider = mock(PaymentProvider.class);
+        when(provider.providerCurrency()).thenReturn("KRW");
+        when(provider.perform(any())).thenAnswer(invocation -> {
+            if (providerCalls.incrementAndGet() == 1) {
+                firstCallEntered.countDown();
+                assertThat(releaseFirstCall.await(10, TimeUnit.SECONDS)).isTrue();
+            }
+            return new PaymentProviderResponse(PaymentProviderResponse.Outcome.CAPTURED,
+                    null, null, "provider-capture-" + UUID.randomUUID(), null);
+        });
+
+        // JVM 사이의 메모리 분리를 위해 lock registry만 나누고 PostgreSQL과 provider는 공유한다.
+        PaymentServiceImpl firstInstance = newPaymentService(provider);
+        PaymentServiceImpl secondInstance = newPaymentService(provider);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<PaymentResponse> first = executor.submit(() -> firstInstance.reconcile(orderId, "first-capture"));
+            boolean firstCallStarted = firstCallEntered.await(10, TimeUnit.SECONDS);
+            assertThat(firstCallStarted).isTrue();
+
+            secondInstance.reconcile(orderId, "second-capture");
+
+            assertThat(providerCalls.get())
+                    .as("a second JVM must not call the provider while the first phase claim is active")
+                    .isEqualTo(1);
+            releaseFirstCall.countDown();
+            first.get(10, TimeUnit.SECONDS);
+        } finally {
+            releaseFirstCall.countDown();
+        }
+    }
+
+    @Test
+    void expiredProviderCallClaimCanBeReclaimed() {
+        UUID orderId = createAuthorizedAttempt();
+        PaymentAttempt attempt = paymentAttempts.findByOrderId(orderId).orElseThrow();
+        attempt.setProviderCallClaim(UUID.randomUUID(), Instant.parse("2000-01-01T00:00:00Z"));
+        paymentAttempts.saveAndFlush(attempt);
+
+        AtomicInteger providerCalls = new AtomicInteger();
+        PaymentProvider provider = mock(PaymentProvider.class);
+        when(provider.providerCurrency()).thenReturn("KRW");
+        when(provider.perform(any())).thenAnswer(invocation -> {
+            providerCalls.incrementAndGet();
+            return new PaymentProviderResponse(PaymentProviderResponse.Outcome.CAPTURED,
+                    null, null, "provider-capture-" + UUID.randomUUID(), null);
+        });
+
+        PaymentResponse response = newPaymentService(provider).reconcile(orderId, "expired-claim-retry");
+
+        assertThat(response.state()).isEqualTo(PaymentState.CAPTURED);
+        assertThat(providerCalls.get()).isEqualTo(1);
+        assertThat(paymentAttempts.findByOrderId(orderId).orElseThrow().getProviderCallClaimToken()).isNull();
+    }
+
+    private UUID createAuthorizedAttempt() {
+        UUID orderId = createReservedOrder();
+        payments.prepareInitial(orderId, new BigDecimal("17200"));
+        PaymentAttempt attempt = paymentAttempts.findByOrderId(orderId).orElseThrow();
+        attempt.setState(PaymentState.AUTHORIZED);
+        attempt.setPaymentPhase(PaymentPhase.CAPTURE);
+        attempt.setAuthorizationActive(true);
+        String providerId = attempt.getAttemptId().toString();
+        attempt.setProviderOrderId("provider-order-" + providerId);
+        attempt.setProviderAuthorizationId("provider-auth-" + providerId);
+        paymentAttempts.saveAndFlush(attempt);
+        return orderId;
+    }
+
+    private PaymentServiceImpl newPaymentService(PaymentProvider provider) {
+        OwnerLockRegistry instanceLocks = new OwnerLockRegistry();
+        return new PaymentServiceImpl(paymentAttempts, recovery, transactionManager, provider, fxConversionService,
+                instanceLocks, refundWorkflow, webhookProcessor, new JdkIdGenerator(), Clock.systemUTC(),
+                "http://127.0.0.1:8080", Duration.ofSeconds(30), Duration.ofMinutes(30),
+                Duration.ofSeconds(2), Duration.ofSeconds(10));
     }
 
     private int jdbcAttemptCount(UUID orderId) {

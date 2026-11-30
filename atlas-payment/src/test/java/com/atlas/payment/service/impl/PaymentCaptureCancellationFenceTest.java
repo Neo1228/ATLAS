@@ -16,6 +16,7 @@ import com.atlas.payment.repository.PaymentAttemptRepository;
 import com.atlas.payment.repository.PaymentRecoveryRepository;
 import com.atlas.payment.repository.PaymentRefundRepository;
 import com.atlas.payment.repository.PaymentWebhookEventRepository;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,7 @@ class PaymentCaptureCancellationFenceTest {
                     state, PaymentPhase.CAPTURE, true);
             attempt.setTotalWon(1_000);
             PaymentAttemptRepository repository = mock(PaymentAttemptRepository.class);
+            when(repository.databaseNow()).thenReturn(Instant.EPOCH);
             when(repository.findWithLockByCheckoutId(checkoutId)).thenReturn(Optional.of(attempt));
             when(repository.findByCheckoutId(checkoutId)).thenReturn(Optional.of(attempt));
             when(repository.findWithLockByAttemptId(attempt.getAttemptId())).thenReturn(Optional.of(attempt));
