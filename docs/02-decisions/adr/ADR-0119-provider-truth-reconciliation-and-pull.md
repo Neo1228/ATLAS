@@ -40,7 +40,7 @@
 5. **실행 소유권은 공유 DB lease와 checkpoint가 갖는다.** JVM scheduler는 전역 상태를 소유하지 않는다. claim은 `INSERT ... ON CONFLICT DO UPDATE ... WHERE lease 만료 AND last_completed_at < now - 24시간`이고, lease 60초를 페이지·dispute마다 renew하며, `complete`는 `WHERE job_key = ? AND lease_token = ? AND lease_until > CURRENT_TIMESTAMP` 조건부 UPDATE로 cursor(`last_successful_at`)와 lease 해제를 한 문장에 쓴다(`PayPalReconciliationCheckpointRepository.java:15-72`). 이전 holder의 token은 cursor를 쓸 수 없고, 실패하면 `release`만 하고 cursor는 그대로다.
 6. **cursor는 모든 페이지와 모든 항목이 성공한 뒤에만 전진한다.** Transaction Search는 `hasMore`가 false가 될 때까지, Disputes는 page cap과 ID 일치를 통과할 때까지, refund는 남은 후보가 없을 때까지 진행한 뒤에만 `complete`를 부른다(`PayPalTransactionReconciliationService.java:43-58`, `PayPalReconciliationWorker.java:125-198`). page 계약 위반(page 번호 불일치, page size 500 아님), dispute ID 불일치, 50페이지 초과, 179일보다 오래된 cursor gap은 모두 fail closed다.
 7. **두 job은 서로 다른 키를 쓴다.** 거래 대조는 `paypal-transactions-daily`, 분쟁·환불은 `paypal-disputes-refunds`다. lease가 하나여도 job별 checkpoint가 따로 있어 한쪽 실패가 다른 쪽 cursor를 막지 않는다.
-8. **설정 경계는 기존과 같다.** worker는 `atlas.payment.provider=paypal`일 때만 빈으로 등록되고, 별도 설정 키·마이그레이션 동작을 새로 만들지 않는다. 스키마 객체(`payment_provider_reconciliation_checkpoint`, `payment_provider_pull_observation`)는 이 결정의 일부이며, Flyway 버전은 아직 브랜치에 없다(아래 한계).
+8. **설정 경계는 기존과 같다.** worker는 `atlas.payment.provider=paypal`일 때만 빈으로 등록되고, 설정 키는 늘리지 않는다. 스키마 객체(`payment_provider_reconciliation_checkpoint`, `payment_provider_pull_observation`)는 이 결정의 일부이며 V23 마이그레이션이 만든다.
 
 ## 호출량 산정
 
@@ -76,8 +76,8 @@ ADR-0053의 gate 문구와 lease 패턴 근거는 `ADR-0053:21-22,76-95`에 있�
 
 ## 검증 상태와 한계
 
-- 이 세션에서는 Gradle·Docker 측정을 실행하지 않았다(호스트 측정 lock을 다른 작업이 소유). 시험 4개는 브랜치에 있으나 통과를 확인하지 못했다. host-timed 측정과 PostgreSQL 경합/호출량 실측도 없다.
-- 스키마 객체 두 개를 참조하지만 `atlas-application/src/main/resources/db/migration`에 해당 Flyway 버전이 없다(현재 최신 V21). 통합 시험이 테이블을 직접 만들기 때문에 초록이어도 실제 기동은 실패한다. 마이그레이션은 이 ADR 범위 밖이며 별도 작업이 필요하다.
+- 코드·시험은 전체 `clean check`(호스트 측정 lock 아래, no-cache)로 검증했다. 다만 host-timed 부하 측정, PayPal 실호출 지연·quota 측정, PostgreSQL 경합 실측은 하지 않았다. 시나리오 수치는 계획 입력이다.
+- 스키마 객체 두 개는 `V23__payment_provider_reconciliation_checkpoint_and_pull_observation.sql`이 만든다. V23 적용 뒤 기동과 통합 시험이 같은 스키마를 본다. V23 이전 상태에서 새 jar를 띄우면 Flyway가 V23을 적용하므로 별도 수동 작업은 없다.
 - 거래 대조의 차이는 로그에만 남는다. 운영자가 조회할 수 있는 표나 metric은 아직 없다.
 - 거래 대조는 실행 1회에 하루만 전진한다(`fixedDelay` 24시간). 오래 멈추면 따라잡는 데 며칠이 걸리고, checkpoint가 없을 때 시작점은 어제 00:00 UTC라 그 이전 이력은 대조하지 않는다.
 - 20,000 captures/day와 0.1% loss는 계획 입력이다. 실제 webhook 유실률, PayPal 응답 지연, quota는 측정하지 않았다.

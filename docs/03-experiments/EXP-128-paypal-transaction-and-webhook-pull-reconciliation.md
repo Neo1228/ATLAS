@@ -69,5 +69,5 @@ Disputes API는 `page`를 1–50으로 제한한다. 한 cursor 구간이 2,500�
 
 - host-timed 측정: 미실행. 부모가 측정 lock을 소유 중이므로 실행하지 않는다.
 - PostgreSQL contention/호출량 실측: 미실행.
-- 테스트: 브랜치에 시험 4개를 추가했으나 이 세션에서 실행하지 않았다. 결과가 확인되기 전에는 통과/개선 주장을 하지 않는다.
+- 테스트: 이 브랜치에서 실행해 통과를 확인했다. `:atlas-application:test --tests '*Reconciliation*'` 27건(기존 잔액 보고서 시험 포함) 0 failures, `:atlas-payment:test --rerun-tasks --tests '*Reconciliation*'` 통과, 전체 `clean check`(no-cache, 호스트 잠금, `6b2f9ad2`) 227 test classes·1,381 tests·fail 0. 호출 지연·PayPal quota·PostgreSQL 경합의 host-timed 측정은 하지 않았고, 20,000건/일과 유실률 0.1%는 계획 입력이다.
 - 원자료/실행 log: 저장소에 추가하지 않고 저장소 밖에만 둔다.
