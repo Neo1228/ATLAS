@@ -49,6 +49,7 @@
 - rolling upgrade 중 이전 jar는 새 claim 열을 무시할 수 있다. 혼합 배포 구간의 중복 provider 호출은 완전히 차단된다고 주장하지 않으며, 기존 PayPal idempotency가 효과를 보호한다. claim 기반 호출 수 보장은 모든 app replica가 새 jar로 올라간 뒤 성립한다.
 - V22는 nullable 열과 pair-check constraint만 추가한다. 이전 jar는 새 열을 무시하며, rollback은 이전 애플리케이션 jar로 가능하고 열은 제거하지 않는다.
 - 남은 비대칭: `withOwnerLock`은 `performPhase` 전체를 감싸므로 **같은 인스턴스**의 중복 요청은 JVM 모니터에서 provider 응답(최대 read timeout 10초)까지 Tomcat 스레드를 붙잡고, **다른 인스턴스**의 중복 요청은 claim에서 즉시 진행 상태를 받는다. correctness는 claim이 지키므로 이 차이는 지연·스레드 점유 문제다. 한 결제 시도에 20개 중복이 같은 인스턴스에 몰리면 스레드 19개가 최대 10초 묶인다. 락 순서(EXP-105 변이 시험)를 건드리지 않고 `withOwnerLock` 범위만 provider 호출 밖으로 줄이는 후속 작업으로 분리한다. claim 도입으로 같은 인스턴스 중복이 5초 안에 두 번 관측되면 그때 재검토한다.
+- 승인 대기 worker의 동작: claim이 살아 있는 동안 `resolveExpiredApproval`은 pending을 돌려주므로 worker는 `waitForBuyer`로 job을 `WAITING_FOR_BUYER`에 두고, 다음 poll의 `resumeExpiredApprovalWaits`가 deadline 경과로 다시 `PENDING`에 올린다. claim 만료(최대 41초)까지 1초 간격으로 같은 job을 재청구한다. 정확성 손상은 없고 `waitForBuyer`는 `attempt_count`를 쓰지 않지만, `claimNextDue(1, …)` 단일 슬롯에서 그 job이 다른 복구를 잠시 앞지를 수 있다. 이 루프를 버그로 오진하지 않도록 여기에 적는다.
 
 ## 재검토 조건
 
