@@ -73,9 +73,10 @@ SELECT md5(:'tag' || '-bgj-' || b.s || '-' || b.g)::uuid,
 
 INSERT INTO settlement_entry
     (journal_id, seller_id, account_code, entry_side, amount_won, recorded_at)
-SELECT j.journal_id, j.seller_id, v.account_code, v.entry_side, v.amount_won, j.recorded_at
+SELECT j.journal_id, b.seller, v.account_code, v.entry_side, v.amount_won, j.recorded_at
   FROM settlement_journal j
-  JOIN (SELECT md5(:'tag' || '-bgj-' || s || '-' || g)::uuid AS journal_id FROM seeded_bg) b USING (journal_id)
+  JOIN (SELECT md5(:'tag' || '-bgj-' || s || '-' || g)::uuid AS journal_id,
+               md5(:'tag' || '-bgs-' || s)::uuid AS seller FROM seeded_bg) b USING (journal_id)
   CROSS JOIN LATERAL (VALUES
         ('PSP_CLEARING',   'DEBIT',  j.gross_amount_won),
         ('SELLER_PAYABLE', 'CREDIT', j.gross_amount_won - j.fee_amount_won - j.reserve_amount_won),
