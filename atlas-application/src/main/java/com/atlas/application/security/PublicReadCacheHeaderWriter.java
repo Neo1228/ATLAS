@@ -57,7 +57,7 @@ public class PublicReadCacheHeaderWriter implements HeaderWriter {
     /**
      * 공개 읽기 경로인지 판정합니다.
      *
-     * <p>GET 만 대상으로 합니다. 목록·상세·리뷰·캠페인이 여기 해당하며,
+     * <p>GET 만 대상으로 합니다. 목록·검색·상세·리뷰·캠페인이 여기 해당하며,
      * 인증이 필요한 쓰기·사용자별 경로는 제외됩니다.
      */
     static boolean isPublicRead(HttpServletRequest request) {
@@ -74,6 +74,13 @@ public class PublicReadCacheHeaderWriter implements HeaderWriter {
         if (path.equals("/api/products")) {
             return parameters.stream().allMatch(Set.of(
                     "sellerId", "query", "categoryId", "minPriceWon", "maxPriceWon", "limit", "cursor")::contains);
+        }
+        // 검색(ADR-0109)은 목록과 같은 공개 데이터를 같은 1초 상한으로 돌려준다.
+        // 이 분기가 없으면 위의 상세 정규식(^/api/products/[^/]+$)에 걸려 q 파라미터
+        // 때문에 no-store 가 되고, 가장 비싼 읽기 경로만 공유 캐시에서 빠진다(EXP-139).
+        if (path.equals("/api/products/search")) {
+            return parameters.stream().allMatch(Set.of(
+                    "q", "minPriceWon", "maxPriceWon", "limit")::contains);
         }
         if (path.matches("^/api/products/[^/]+/reviews$")) {
             return parameters.stream().allMatch(Set.of("limit", "offset")::contains);
