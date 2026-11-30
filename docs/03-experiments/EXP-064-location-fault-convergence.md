@@ -50,24 +50,26 @@ flowchart TD
 
 ## 감사가 실제로 결함을 포착하는가 (음성 대조군)
 
-통과만 하는 테스트는 감사가 결함을 볼 수 있는지 알려 주지 않는다. 그래서 "취소가 location에 적용되지 않았는데 성공 응답을 받는" 결함을 일부러 주입했다. 같은 seed 5개에서 감사는 주인 없는 예약 5건을 탐지했다(5회 반복 실행에서 3~8건, 실행마다 다르다. 스레드 순서에 따라 달라지는 값이라 크기에 의미를 두지 않는다).
+통과만 하는 테스트로는 감사의 결함 포착 여부 확인 불가. 그래서 "취소가 location에 적용되지 않았는데 성공 응답을 받는" 결함을 의도적으로 주입. 같은 seed 5개에서 감사는 주인 없는 예약 5건을 탐지(5회 반복 실행에서 3~8건, 실행마다 상이. 스레드 순서에 따라 달라지는 값이라 크기는 참고 대상 아님).
 
 ## 하네스 제약: 요청 유실의 구현
 
-`MockWebServer`(okhttp3 4.12.0)의 `DISCONNECT_AT_START`는 연결을 받는 시점에 한 번만 평가되고 `dispatch()`가 돌려주는 값에서는 무시되어 빈 200 응답이 나간다. 따라서 이 실험에서 "요청 유실"은 요청을 읽되 적용하지 않고 응답 없이 연결을 끊는 정책(`DISCONNECT_AFTER_REQUEST`)으로 구현했다. 위 음성 대조군(적용되지 않은 취소에 성공 응답을 주는 결함)은 감사가 이 상태를 탐지하는지 확인하는 용도다.
+`MockWebServer`(okhttp3 4.12.0)의 `DISCONNECT_AT_START`는 연결을 받는 시점에 한 번만 평가되고 `dispatch()`가 돌려주는 값에서는 무시되어 빈 200 응답 발생. 따라서 이 실험에서 "요청 유실"은 요청을 읽되 적용하지 않고 응답 없이 연결을 끊는 정책(`DISCONNECT_AFTER_REQUEST`)으로 구현. 위 음성 대조군(적용되지 않은 취소에 성공 응답을 주는 결함)은 감사의 이 상태 탐지 확인 용도.
 
 ## 이 결과가 증명하는 것과 아닌 것
 
 - 증명한 것: 계약을 지키는 location을 상대로, 요청 유실·응답 유실·503이 섞인 100건과 같은 조건 5개 seed에서 coordinator가 모든 workflow를 종료, 주문과 location의 상태 어긋남 0건. 지속 장애에서는 workflow가 `NEEDS_REVIEW`로 노출.
 - 증명하지 못한 것:
-  - 실제 location 서비스(`InventoryReservationServiceImpl`)와의 연동. 모델과 서비스가 같은 규칙을 지키는지는 코드를 읽어 맞췄을 뿐이다.
-  - 네트워크 분리, PostgreSQL 장애·failover, coordinator 프로세스 종료. [EXP-053](EXP-053-inventory-location-failure-load.md)이 JVM 재시작을 1회 다뤘을 뿐이다.
-  - 기본 backoff(1초~1분)에서의 수렴 시간. 위 시간은 축소한 값이다.
-  - 장애율의 대표성. 8%·5%·12%는 임의로 정한 값이며 실제 장애 분포가 아니다.
-  - 실패한 주문 수가 장애 때문인지 재고 부족 때문인지는 분리하지 않았다(`FAILED` 38~45건에는 둘이 섞여 있다. 재고 40에 주문 100건).
-- 이 실험은 새로운 결함을 찾지 못했다. 그것이 결함이 없다는 증거는 아니다. 장애 조합을 늘리고 실제 location 서비스를 붙이는 실험이 다음 단계다.
+  - 실제 location 서비스(`InventoryReservationServiceImpl`)와의 연동. 모델과 서비스의 규칙 일치는 코드를 읽어 맞춘 수준.
+  - 네트워크 분리, PostgreSQL 장애·failover, coordinator 프로세스 종료. [EXP-053](EXP-053-inventory-location-failure-load.md)이 JVM 재시작을 1회 다룬 수준.
+  - 기본 backoff(1초~1분)에서의 수렴 시간. 위 시간은 축소 값.
+  - 장애율의 대표성. 8%·5%·12%는 임의로 정한 값이며 실제 장애 분포와 무관.
+  - 실패한 주문 수가 장애 때문인지 재고 부족 때문인지는 미분리(`FAILED` 38~45건에는 둘 혼재. 재고 40에 주문 100건).
+- 이 실험에서 새로운 결함은 미발견. 결함 부재 증거로는 불충분. 장애 조합 확대와 실제 location 서비스 연동 실험이 다음 단계.
 
 ## 재현
+
+도구 캡처: 미제작. Testcontainers·MockWebServer 로그와 표준 출력만 보존.
 
 ```sh
 ./gradlew :atlas-application:test --tests com.atlas.order.LocationFaultConvergenceIntegrationTest

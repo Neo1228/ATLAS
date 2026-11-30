@@ -73,14 +73,14 @@ flowchart TD
 
 공통: 같은 호스트, PostgreSQL 18.6 컨테이너 1개(라벨 `atlasexp=mia`, `max_connections=300`), JDK 25, bootJar 프로세스(인스턴스마다 Tomcat 40·Hikari 10 기본값, `-Xmx512m`), Python 표준 라이브러리로 쓴 round-robin reverse proxy(요청마다 다음 인스턴스, 응답에 처리 인스턴스 기재). 서명 비밀은 H4 외에는 모든 인스턴스가 동일. 계수 run은 호스트 잠금(`measure-lock.sh`) 아래에서 돌리고 run마다 `load1` 기록. 결론은 시간이 아니라 건수 기준.
 
-- **A칸(H1).** 회차마다 새 이메일 1개에 오답 로그인 90건을 barrier로 동시에 보낸다. `X-Forwarded-For`를 9개 출처에 10건씩 나눠 출처 한도(60)가 묶이지 않게 한다(첫 계수 전 추가: 출처 주소를 묶음마다 새로 뽑아 회차·칸 사이에도 한도가 쌓이지 않게 하고, 기록하지 않는 예열 회차 1회를 먼저 돈다). 통과 수 = 회차 뒤 `auth_subject_bucket`의 해당 주체 값. 현행 코드는 통과한 시도마다 실패 1을 기록하고(모든 비밀번호가 틀림), 수정 코드는 통과한 시도마다 1을 예약하므로 두 경우 모두 "검증까지 간 시도 수"다. 칸마다 n = 5.
-- **P칸(H2).** 로컬 PayPal·환율 stub(OAuth, 주문 생성·조회, authorize, capture, `PayPal-Request-Id` 멱등). 회차마다 장바구니 → checkout → 결제 제출 → stub에서 구매자 승인 → 같은 checkout에 대해 두 요청을 barrier로 동시에 보낸다. 모드 `double-return`(반환 GET 둘), `return-plus-reconcile`(반환 GET + reconcile POST). proxy가 번갈아 보내므로 두 요청이 다른 인스턴스로 간 회차만 센다(처리 인스턴스를 응답에서 확인). stub 지연: authorize 30 ms ± 20 ms, capture 20 ms ± 20 ms(균등). 결제 복구 worker는 켠 채 5초 정착 뒤 DB에서 결제 시도 상태와 checkout·자식 주문 상태를 읽는다. 위반 = 결제 `CAPTURED`인데 checkout이나 자식 주문이 `PAID`가 아님. 칸·모드마다 n = 100.
-- **R칸(H3).** H3a·H3b: new jar(이 브랜치, V13 포함)가 migration을 적용한 DB에서 old jar를 기동하고 P칸 happy path 10회를 돌린다. R-mix는 old jar 1대 + new jar 1대를 proxy 뒤에 두고 P칸을 100회 돈다. H3c(R-V10): 회차마다 빈 DB `atlas_roll`에 V9 jar를 띄워 V9까지 적용하고, proxy(두 인스턴스, 기동 전인 쪽은 건너뜀)로 `double-return` 40회를 돌리는 도중 12초 뒤 V10 jar를 같은 DB로 기동한다. 트래픽이 끝나면 V9 jar를 재기동하고 V9 jar에만 10회를 더 보낸다. n = 3.
-- **J칸(H4).** 서명 비밀 없이 `ATLAS_JWT_ALLOW_EPHEMERAL_KEY=true`로 2대를 띄우고, 가입·로그인 뒤 인증이 필요한 GET 20건을 proxy로 보내 401 수를 센다. n = 3.
-- **A-ok칸(H1d).** 회차마다 새 계정 1개를 가입·이메일 확인한 뒤 올바른 비밀번호 로그인 15건을 barrier로 동시에 proxy(인스턴스 3대)로 보낸다. 출처는 15개로 나눈다. 성공·거절 수와 회차 뒤 카운터를 센다. jar마다 n = 5.
-- **A-crash칸(H1e).** 인스턴스 1대, 이 칸만 창 `PT60S`. 새 계정 X·Y에 오답 5건씩을 함께 보내고 50 ms 뒤 `kill -9`(첫 계수 전 25 ms에서 바꿈: 건조 실행에서 25 ms면 예약이 1~2건만 잡혔다). 유령 = 저장값 − 실제로 받은 401 수. 재기동 뒤 X는 올바른 비밀번호로 로그인한 뒤 카운터를, Y는 kill 뒤 62초를 기다려 오답 1회 뒤 카운터를 읽는다. jar마다 n = 3.
-- **S칸(H5).** 현행 jar와 이 브랜치 jar에서 꺼낸 실제 `ExpirySweepLockRepository`를 인스턴스 3개 몫(각자 Hikari 10)으로 만들어 같은 workflow에 50~75 ms마다 `runExclusive`를 부른다. sweep 본문은 같은 풀의 다른 연결로 `pg_sleep(0.02)`를 한다(행별 transaction 자리). 겹침(실행 중인데 또 시작), 건너뜀, 오류, 실행 사이 최장 공백, 끝난 뒤 서버의 advisory lock 수, `pg_stat_activity`에서 xid를 가진 idle in transaction 표본 수를 센다. pooler는 PgBouncer 1.24.1(`pool_mode=transaction`, `default_pool_size=5`, `max_prepared_statements=200`). 칸마다 30초 × 3회.
-- **A-cost·A-ok-retry칸(H1f, 첫 계수 전 추가).** `fix3`은 이 브랜치 코드(G1 fencing 포함), `fixb`는 `fix3`에 "예약이 거절되면 200 ms 쉬고 한 번 더 예약"만 더한 실험 jar다(저장소에 넣지 않는다). A-cost: 인스턴스 1대, 새 주체에 오답 90건을 동시에 보내는 동안 같은 인스턴스의 `/actuator/health`를 20 ms 간격으로 부르고, 묶음 첫 요청부터 마지막 응답 사이에 걸친 탐침의 p50·p99·최대와 검증 수(저장값)를 센다. 예열 1회 뒤 n = 5. A-ok는 위와 같고, A-ok-retry는 401을 받은 요청이 250 ms 뒤 한 번 다시 로그인한다. jar마다 n = 5. 같은 잠금 보유 안에서 PostgreSQL을 새로 만든 뒤 돈다.
+- **A칸(H1).** 회차마다 새 이메일 1개에 오답 로그인 90건을 barrier로 동시 전송. `X-Forwarded-For`를 9개 출처에 10건씩 나눠 출처 한도(60)와의 충돌 방지(첫 계수 전 추가: 출처 주소를 묶음마다 새로 뽑아 회차·칸 사이의 한도 누적 방지, 기록하지 않는 예열 회차 1회 선행). 통과 수 = 회차 뒤 `auth_subject_bucket`의 해당 주체 값. 현행 코드는 통과한 시도마다 실패 1을 기록하고(모든 비밀번호가 틀림), 수정 코드는 통과한 시도마다 1을 예약하므로 두 경우 모두 "검증까지 간 시도 수". 칸마다 n = 5.
+- **P칸(H2).** 로컬 PayPal·환율 stub(OAuth, 주문 생성·조회, authorize, capture, `PayPal-Request-Id` 멱등). 회차마다 장바구니 → checkout → 결제 제출 → stub에서 구매자 승인 → 같은 checkout의 두 요청을 barrier로 동시 전송. 모드 `double-return`(반환 GET 둘), `return-plus-reconcile`(반환 GET + reconcile POST). proxy가 번갈아 보내므로 두 요청이 다른 인스턴스로 간 회차만 계수(처리 인스턴스는 응답에서 확인). stub 지연: authorize 30 ms ± 20 ms, capture 20 ms ± 20 ms(균등). 결제 복구 worker는 켠 채 5초 정착 뒤 DB에서 결제 시도 상태와 checkout·자식 주문 상태 판독. 위반 = 결제 `CAPTURED`인데 checkout이나 자식 주문이 `PAID`가 아닌 상태. 칸·모드마다 n = 100.
+- **R칸(H3).** H3a·H3b: new jar(이 브랜치, V13 포함)가 migration을 적용한 DB에서 old jar를 기동하고 P칸 happy path 10회 실행. R-mix는 old jar 1대 + new jar 1대를 proxy 뒤에 두고 P칸 100회 실행. H3c(R-V10): 회차마다 빈 DB `atlas_roll`에 V9 jar를 띄워 V9까지 적용하고, proxy(두 인스턴스, 기동 전인 쪽은 건너뜀)로 `double-return` 40회를 돌리는 도중 12초 뒤 V10 jar를 같은 DB로 기동. 트래픽이 끝나면 V9 jar를 재기동하고 V9 jar에만 10회 추가. n = 3.
+- **J칸(H4).** 서명 비밀 없이 `ATLAS_JWT_ALLOW_EPHEMERAL_KEY=true`로 2대를 띄우고, 가입·로그인 뒤 인증이 필요한 GET 20건을 proxy로 보내 401 계수. n = 3.
+- **A-ok칸(H1d).** 회차마다 새 계정 1개를 가입·이메일 확인한 뒤 올바른 비밀번호 로그인 15건을 barrier로 동시에 proxy(인스턴스 3대)로 전송. 출처 15개 분할. 성공·거절 수와 회차 뒤 카운터 계수. jar마다 n = 5.
+- **A-crash칸(H1e).** 인스턴스 1대, 이 칸만 창 `PT60S`. 새 계정 X·Y에 오답 5건씩을 함께 보내고 50 ms 뒤 `kill -9`(첫 계수 전 25 ms에서 바꿈: 건조 실행에서 25 ms면 예약이 1~2건만 잡혔다). 유령 = 저장값 − 실제로 받은 401 수. 재기동 뒤 X는 올바른 비밀번호로 로그인한 뒤 카운터를, Y는 kill 뒤 62초를 기다려 오답 1회 뒤 카운터를 판독. jar마다 n = 3.
+- **S칸(H5).** 현행 jar와 이 브랜치 jar에서 꺼낸 실제 `ExpirySweepLockRepository`를 인스턴스 3개 몫(각자 Hikari 10)으로 만들어 같은 workflow에 50~75 ms마다 `runExclusive` 호출. sweep 본문은 같은 풀의 다른 연결로 `pg_sleep(0.02)` 수행(행별 transaction 자리). 겹침(실행 중인데 또 시작), 건너뜀, 오류, 실행 사이 최장 공백, 끝난 뒤 서버의 advisory lock 수, `pg_stat_activity`에서 xid를 가진 idle in transaction 표본 수 계수. pooler는 PgBouncer 1.24.1(`pool_mode=transaction`, `default_pool_size=5`, `max_prepared_statements=200`). 칸마다 30초 × 3회.
+- **A-cost·A-ok-retry칸(H1f, 첫 계수 전 추가).** `fix3`은 이 브랜치 코드(G1 fencing 포함), `fixb`는 `fix3`에 "예약이 거절되면 200 ms 쉬고 한 번 더 예약"만 더한 실험 jar(저장소 미포함). A-cost: 인스턴스 1대, 새 주체에 오답 90건을 동시에 보내는 동안 같은 인스턴스의 `/actuator/health`를 20 ms 간격으로 부르고, 묶음 첫 요청부터 마지막 응답 사이에 걸친 탐침의 p50·p99·최대와 검증 수(저장값) 계수. 예열 1회 뒤 n = 5. A-ok는 위와 같고, A-ok-retry는 401을 받은 요청이 250 ms 뒤 한 번 다시 재로그인. jar마다 n = 5. 같은 잠금 보유 안에서 PostgreSQL을 새로 만든 뒤 실행.
 
 시간 예산: 계수 run 합계 90분. 넘으면 우선순위가 낮은 칸(J, R-mix의 V13 없는 칸)부터 범위 밖 결정으로 종료.
 
@@ -88,12 +88,12 @@ flowchart TD
 
 분류: **안전**(이유가 DB 쪽 장치), **정합성 결함**(돈·재고·권한·데이터 불변식이 깨지거나 멱등으로 흡수되지 않는 외부 부작용), **성능 저하**(효율·지표·부하·한도가 N배). 찾은 방법: `rg`로 `synchronized|ReentrantLock|Semaphore|ConcurrentHashMap|Atomic*|volatile|@Scheduled|CommandLineRunner|ApplicationRunner|@PostConstruct|@EventListener|Files\.|Instant\.now|clock\.instant` 를 `atlas-*/src/main` 전체에서 찾고 호출부 판독. 줄 번호 37개는 원문과 재대조.
 
-### JVM 안의 잠금
+### JVM 안의 잠금 지점
 
 | 지점 | 무엇을 지키나 | 인스턴스가 여럿이면 | 분류 |
 |---|---|---|---|
 | `atlas-order/.../OrderServiceImpl.java:55`, `:591`, `OwnerLockRegistry.java:8-33` | 단일 판매자 주문의 결제 제출·대조·취소 직렬화 | 다른 JVM 차단 불가. 상태 전이는 `lockOrder`(`OrderRepository.java:25` PESSIMISTIC_WRITE)가 지키지만 `applyPayment`(`:417-456`)가 잠금 밖 스냅숏으로 상태 결정 | 정합성 결함(H2) |
-| `atlas-payment/.../PaymentServiceImpl.java:169`, `:802`, `PaymentRefundWorkflow.java:266`, `PaymentWebhookProcessor.java:190` | 결제 단계 예약·PayPal 호출·확정 직렬화 | 결제 행은 안전: 예약은 행 잠금(`:520-564`), 확정은 단계·요청 id 펜스(`:585-587`), 웹훅은 `ON CONFLICT (event_id) DO NOTHING`(`PaymentWebhookEventRepository.java:21`). 남는 것은 같은 `PayPal-Request-Id`의 중복 호출 | 성능 저하(외부 호출 중복). 결과 반영은 위 행의 결함 |
+| `atlas-payment/.../PaymentServiceImpl.java:169`, `:802`, `PaymentRefundWorkflow.java:266`, `PaymentWebhookProcessor.java:190` | 결제 단계 예약·PayPal 호출·확정 직렬화 | 결제 행은 안전: 예약은 행 잠금(`:520-564`), 확정은 단계·요청 id 펜스(`:585-587`), 웹훅은 `ON CONFLICT (event_id) DO NOTHING`(`PaymentWebhookEventRepository.java:21`). 남는 지점은 같은 `PayPal-Request-Id`의 중복 호출 | 성능 저하(외부 호출 중복). 결과 반영은 위 행의 결함 |
 | `atlas-admission/.../AdmissionServiceImpl.java:56`, `:239-300` (`synchronized` + 메모리 cursor) | 만료 sweep 한 번에 하나, 다음 tick 위치 | 인스턴스마다 매 초 후보 조회. 판매자 SKU 카운터는 `FOR UPDATE SKIP LOCKED`(`QueueRepository.java:78`), 표 갱신은 상태 조건부 | 성능 저하(distributed-readiness 2절과 같음) |
 | `atlas-application/.../RedisStockAdmissionControl.java:215`, `:234` | Redis 시드·연결 초기화 | 인스턴스 사이는 `SET NX`(`:225`) 담당 | 안전 |
 | `atlas-payment/.../CachingExchangeRateProvider.java:50-57` | 환율 단일 비행·캐시 | 외부 호출 N배(실패 backoff로 상한). 금액은 결제 시도마다 행 잠금 아래 첫 값으로 고정(`PaymentServiceImpl.java:451-461`) | 성능 저하(ADR-0051·0053이 이미 정함) |
@@ -101,7 +101,7 @@ flowchart TD
 
 ### 메모리 상태·캐시·한도
 
-| 지점 | 쓰임 | 인스턴스가 여럿이면 | 분류 |
+| 지점 | 용도 | 인스턴스가 여럿이면 | 분류 |
 |---|---|---|---|
 | `atlas-account/.../AuthAttemptLimiterImpl.java:56-68`, `AccountServiceImpl.java:191-209`, `:298-308` | 인증 주체 한도(로그인·MFA) | 카운터는 DB에서 합산되지만 읽고 판단한 뒤 검증 후 기록해서 동시 시도의 한도 초과. 동시 처리 상한이 인스턴스 수에 비례 | 정합성 결함(H1) |
 | `atlas-account/.../AuthThrottleRepository.java:40-58` | 인증 출처 한도 | 원자적 upsert | 안전 |
@@ -126,7 +126,7 @@ flowchart TD
 | 판매자 잔액 마감 (`SettlementBalanceCheckpointRepository.java:37`) | 커서 행 `SKIP LOCKED` | 안전 |
 | location 예약·재입고·checkout 마무리 (`LocationReservationRepository.java:197-215`, `LocationRestockRepository.java:47-60`, `CheckoutFinalizationServiceImpl.java:189-210`) | `SKIP LOCKED` + lease, 마무리는 잠금 없는 조회 후 행 잠금 + 상태 재확인 | 안전(마무리 조회는 N배). location 쓰기 fencing은 EXP-117 G1 |
 | 예약 이벤트 relay (`ReservationEventRepository.java:76`, `:96`) | lease + 펜스 전진. lease 만료 뒤 재전송은 `event-id` 헤더 기반 consumer 필터 | 안전(ADR-0067) |
-| 원장 점검·DB 신호·지급 위험·반품 검수 지표 (`LedgerAuditMetrics.java:40`, `DatabaseSignalMetrics.java:55`, `PayoutRiskMetrics.java:32`, `ReturnInspectionMetrics.java:26`) | 없음. 모든 인스턴스가 읽기 질의 실행 | 성능 저하(읽기 N배) |
+| 원장 점검·DB 신호·지급 위험·반품 검수 지표 (`LedgerAuditMetrics.java:40`, `DatabaseSignalMetrics.java:55`, `PayoutRiskMetrics.java:32`, `ReturnInspectionMetrics.java:26`) | 장치 0곳. 모든 인스턴스가 읽기 질의 실행 | 성능 저하(읽기 N배) |
 | 인증 카운터·admission tombstone 정리 (`AuthThrottleRepository.java:82-100`, `QueueRepository.java:124-140`) | 정리는 정확성과 무관, tombstone은 `SKIP LOCKED` | 안전 |
 | location 서비스 예약 만료 (`atlas-inventory-location/.../InventoryReservationRepository.java:84-88`) | `SKIP LOCKED` + 조건부 전이 | 안전 |
 
@@ -183,11 +183,19 @@ flowchart TD
 | P-N1-base(H2b) | 100 × 2모드 | `double-return`·`return-plus-reconcile` 모두 역전 0, 오류 0, 최종 `PAID·PAID·CAPTURED` 100 | ✓ H2b 섬 |
 | P-N2-base(H2a) | 100 × 2모드 | 두 요청이 다른 인스턴스로 간 회차 100·100, 역전 0·0, 오류 0. stub의 capture 호출 113·112건(요청 id 100개) | ✗ H2a 반증 |
 | P-N2-fix(H2c) | 100 × 2모드 | 다른 인스턴스 회차 100·100, 역전 0·0, 오류 0. capture 호출 126·110건(요청 id 100개) | ✓ H2c 섬 |
-| J-N2-ephemeral(H4) | 3 | 401 7·7·14건. 401은 모두 로그인하지 않은 인스턴스에서 났고, 로그인한 인스턴스로 간 요청은 인증을 통과했다(대상이 없어 404) | ✓ H4 섬 |
+| J-N2-ephemeral(H4) | 3 | 401 7·7·14건. 401은 모두 로그인하지 않은 인스턴스에서 났고, 로그인한 인스턴스로 간 요청은 인증 통과(대상이 없어 404) | ✓ H4 섬 |
 
 A칸의 독립 신호. CPU 신호는 현행 jar 칸에서 추정이 저장값의 89~110%(A-N1-base 41.8~46.1 대 40~48, A-N3-base 84.4~99.0 대 89~90)라 유효. 수정 jar 칸의 추정은 모두 20 이하라 H1c 반증 조건 미충족. 지연 간격 신호는 현행 jar 칸에서 느린 묶음 수와 저장값의 차가 −15~42(A-N1-base)와 −5~−1(A-N3-base)로 2를 넘는 회차가 있어 사전 규칙대로 미사용.
 
 P칸의 해석. 다른 인스턴스로 간 400회(현행 200, 수정 200)에서 결제 결과 역전은 0회. 역전에는 B가 A의 capture 진행 중에 `CAPTURE_PENDING`을 읽고 A가 `PAID`를 커밋한 뒤에 써야 하는데, stub 지연(capture 20 ± 20 ms)과 실제 요청 경로에서는 그 순서 미출현. 반면 같은 장면을 순서를 고정해 만든 PostgreSQL 시험 2개(`staleApprovalSnapshotFromAnotherInstanceDoesNotUndoAPaid*`)는 재조회를 빼면 `PAYMENT_PENDING`으로 실패하고 넣으면 통과(아래 변이 표). 그래서 재조회 수정은 남기고(스키마 변경 없음, 이미 잡는 행 잠금 아래 읽기 1회), 판정 규칙대로 V13 DB 가드는 미생성. 다른 JVM 사이의 중복 PayPal capture 호출(요청 id 100개에 110~126건)은 `PayPal-Request-Id` 멱등이 흡수, 1대에서는 100건.
+
+실제 인스턴스 3대 캡처(#734, 같은 이메일에 오답 90건 동시):
+
+| 수정 전 `44044a29` | 수정 후 `f00412d3` |
+|---|---|
+| ![auth-bucket-old](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-734/auth-bucket-old.png) | ![auth-bucket-new](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-734/auth-bucket-new.png) |
+
+*도구: psql로 본 `auth_subject_bucket.failures`(검증까지 간 시도 수) 표, nginx 뒤 app 3대(`172.30.0.8/.9/.11`). 창: 새 이메일 하나에 오답 90건을 barrier로 동시 전송. 수정 전 2 → 19 → 76 → 89로 한도 10 초과, 수정 뒤 1 → 10에서 정지. 한계: 노트북 한 대, 이 표는 한 회차이고, 이 문서 표의 회차별 값(1대 40~48, 3대 89~90, 수정 10)이 정본.*
 
 ### H1f: 진행 중 예약 거절의 대안 비교
 
@@ -203,7 +211,7 @@ P칸의 해석. 다른 인스턴스로 간 400회(현행 200, 수정 200)에서 
 
 탐침은 묶음 첫 요청부터 마지막 응답 사이에 걸친 것만 세서 묶음마다 3~7개. 그래서 p99는 사실상 그 묶음의 최댓값. `fixb`는 탐침 중앙값을 낮췄지만(거절 80건이 한꺼번에 처리되지 않고 200 ms 뒤로 밀림) 꼬리를 늘렸고, 묶음이 끝날 때까지 2.3배. 거절된 오답도 모두 200 ms를 기다렸다가 재거절.
 
-판정: H1f의 반증 조건 넷 모두 나오지 않았다(`fixb` A-ok 회차마다 15건 성공, 탐침 p99 중앙값 +215 ms로 50 ms 초과, `fix3` 재시도가 회차마다 거절 5건을 모두 풂, 어느 칸이든 검증 10). ✓ H1f 섬. 사전 규칙대로 대안 b(서버 재예약)를 채택하지 않고 대안 a를 채택한다. 한도만큼의 시도가 한 주체에 대해 동시에 검증 중일 때만 그다음 올바른 로그인이 401로 거절되고, 검증 중이던 시도가 성공하면 카운터가 지워져 다음 시도는 통과한다. 오답 예약은 성공이 지우기 전까지 남으므로, 한 주체에 한도만큼 오답이 쌓인 공격 중에는 대안 b의 재예약도 다시 거절된다(코드상, 이 칸에서 따로 재지 않음). 즉 대안 b가 살리는 것은 올바른 로그인끼리만 몰린 경우뿐이다. ADR-0048의 순서(추측 방어와 검증 전의 싼 거절이 가용성보다 먼저)와도 맞다. 시험 `correctLoginRefusedOnlyBecauseOthersAreStillBeingVerifiedSucceedsOnceTheyFinish`가 이 동작을 고정한다(변이 2개 모두 실패, 아래 변이 표).
+판정: H1f의 반증 조건 넷 모두 미출현(`fixb` A-ok 회차마다 15건 성공, 탐침 p99 중앙값 +215 ms로 50 ms 초과, `fix3` 재시도가 회차마다 거절 5건을 모두 풂, 어느 칸이든 검증 10). ✓ H1f 섬. 사전 규칙대로 대안 b(서버 재예약)를 채택하지 않고 대안 a 채택. 한도만큼의 시도가 한 주체의 동시 검증 중일 때만 그다음 올바른 로그인이 401로 거절되고, 검증 중이던 시도가 성공하면 카운터가 지워져 다음 시도는 통과. 오답 예약은 성공이 지우기 전까지 남으므로, 한 주체에 한도만큼 오답이 쌓인 공격 중에는 대안 b의 재예약도 다시 거절(코드상, 이 칸에서 따로 재지 않음). 즉 대안 b의 구제 범위는 올바른 로그인끼리만 몰린 경우뿐. ADR-0048의 순서(추측 방어와 검증 전의 싼 거절이 가용성보다 먼저)와도 부합. 시험 `correctLoginRefusedOnlyBecauseOthersAreStillBeingVerifiedSucceedsOnceTheyFinish`가 이 동작을 고정(변이 2개 모두 실패, 아래 변이 표).
 
 ### 잠금 아래 계수: 2부(A-crash, R-V10, S)
 
@@ -212,7 +220,7 @@ P칸의 해석. 다른 인스턴스로 간 400회(현행 200, 수정 200)에서 
 | 칸 | n | 결과 | 판정 |
 |---|---|---|---|
 | A-crash, 현행 jar(H1e) | 3 | 회차마다 X·Y 각 5건 중 받은 401 0, kill 뒤 저장값 0, 유령 0. 재기동 뒤 X 올바른 로그인 200, 카운터 0. Y는 창(60초) 뒤 오답 1회에 카운터 1 | ✓ H1e 섬 |
-| A-crash, 수정 jar(H1e) | 3 | 회차마다 받은 401 0, kill 뒤 저장값 5·5, 유령 5·5(보낸 5건 모두 검증 중이었음). X 올바른 로그인 200 뒤 카운터 0, Y 창 뒤 오답 1회에 카운터 1 | ✓ H1e 섬, 판정 규칙대로 예약 만료를 두지 않음 |
+| A-crash, 수정 jar(H1e) | 3 | 회차마다 받은 401 0, kill 뒤 저장값 5·5, 유령 5·5(보낸 5건 모두 검증 중이었음). X 올바른 로그인 200 뒤 카운터 0, Y 창 뒤 오답 1회에 카운터 1 | ✓ H1e 섬, 판정 규칙대로 예약 만료 미부여 |
 | R-V10(H3c) | 3 | V10 jar 기동 8·9·7초, migration 오류 0, V9 jar 로그 오류 0, V9 jar 재기동 성공, Flyway 1~10. 트래픽 40회(다른 인스턴스로 간 회차 8·6·6) 오류 0, 역전 0, 재기동 뒤 10회 오류 0, 역전 0 | ✓ H3c 섬 |
 | S-pgb-session(H5a) | 3 | 실행 273·362·435, 겹침 15·19·24, 최장 공백 6469·1783·2472 ms, 끝난 뒤 서버에 남은 advisory lock 1·1·1, 오류 0 | ✓ H5a 섬(현행 session lock은 transaction pooling 뒤에서 안전하지 않음) |
 | S-pgb-xact(H5b) | 3 | 실행 612·607·627, 겹침 0, 남은 lock 0, 오류 0, idle in transaction 표본 156·150·154 중 xid 보유 0, 최장 공백 314·209·206 ms | ✓ H5b 섬 |
@@ -238,7 +246,7 @@ EXP-117 G1 담당(TxBacklog)이 실제 `LocationReservationServiceImpl` 두 개(
 | 고친 뒤 | 이 브랜치 | `LocationReservationServiceIntegrationTest` 19/19, `LocationFaultConvergenceIntegrationTest` 9/9, `RemoteReservationCheckoutIntegrationTest` 16/16 |
 | 변이 | 펜스 결과 무시(`if (false & !finish(...))`) | 1/1 실패, 같은 메시지 |
 
-I3을 채택하지 않은 이유(인계 그대로, 다시 재지 않음): 위치 TTL이 2분 안에 예약을 지우고 재고는 보존된다. order 쪽 수정(실패 키 취소나 tombstone)은 품절 실패마다 위치 호출이 하나 늘어난다. 재검토: `inventory.reservation-ttl`이 2분을 넘거나 위치 만료 worker가 꺼지거나 밀릴 때, 운영에서 `FAILED` workflow 키의 위치 `RESERVED` 행이 보일 때, 품절 때 위치 요청 대기가 coordinator read timeout을 넘을 때, 위치 서비스가 `INSUFFICIENT_STOCK` 키를 롤백 대신 tombstone으로 남길 수 있게 될 때.
+I3을 채택하지 않은 이유(인계 그대로, 다시 재지 않음): 위치 TTL이 2분 안에 예약을 지우고 재고는 보존. order 쪽 수정(실패 키 취소나 tombstone)은 품절 실패마다 위치 호출이 하나 증가. 재검토: `inventory.reservation-ttl`이 2분을 넘거나 위치 만료 worker가 꺼지거나 밀릴 때, 운영에서 `FAILED` workflow 키의 위치 `RESERVED` 행이 보일 때, 품절 때 위치 요청 대기가 coordinator read timeout을 넘을 때, 위치 서비스가 `INSUFFICIENT_STOCK` 키를 롤백 대신 tombstone으로 남기는 시점.
 
 ### PgBouncer 기능 확인 (계수 칸 밖, H5 판정 보조)
 
@@ -255,7 +263,7 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 
 ### 변이 시험과 현행 코드 실행
 
-변이마다 소스를 고쳐 해당 시험만 돌리고 파일을 바이트 그대로 되돌렸다(되돌림 확인 9/9, 현행 코드 실행 포함). PostgreSQL 18.6 Testcontainers.
+변이마다 소스를 고쳐 해당 시험만 돌리고 파일을 바이트 그대로 복원(되돌림 확인 9/9, 현행 코드 실행 포함). PostgreSQL 18.6 Testcontainers.
 
 | 변이 | 시험 | 결과 |
 |---|---|---|
@@ -266,7 +274,7 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 | checkout 경로 재조회 제거 | `staleApprovalSnapshotFromAnotherInstanceDoesNotUndoAPaidCheckout` | 실패: expected PAID but was PAYMENT_PENDING |
 | claim이 펜스 결과 무시 | `claimWhoseLeaseWasTakenByACancellationIsNotReportedAsClaimed` | 실패: expected REJECTED but was CLAIMED |
 | sweep 락을 잡은 직후 commit(락이 sweep 전에 풀림) | `concurrentSweepOfTheSameWorkflowIsSkippedWhileAnotherRunsOutsideAnyTransaction` | 실패: 빈 Optional 기대, 2 |
-| sweep 락 연결을 autocommit으로 둠 | `JdbcExpirySweepLockRepositoryTest` 2개 | 실패 2/2(rollback이 25P01로 실패). 상호 배제 변이로는 위 행을 쓴다 |
+| sweep 락 연결을 autocommit 설정 | `JdbcExpirySweepLockRepositoryTest` 2개 | 실패 2/2(rollback이 25P01로 실패). 상호 배제 변이로는 위 행 사용 |
 | 예약 SQL `failures < ?` → `<= ?` | `correctLoginRefusedOnlyBecauseOthersAreStillBeingVerifiedSucceedsOnceTheyFinish`(H1f 선택 a의 시험) | 실패: 거절을 기대했으나 통과 |
 | 로그인 성공 뒤 `resetSubject` 제거 | 같은 시험 | 실패: expected 0 but was 1 |
 
@@ -276,7 +284,7 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 
 ### 오염된 첫 1부 실행 (잠금 없이, 판정에 쓰지 않음)
 
-01:12:17~01:20:13에 1부가 잠금 없이 돌았다. 잠금 대기 반복문만 끝나고 구동 스크립트는 계속 돌았기 때문이다(그 뒤 스크립트는 잠금을 실제로 쥐지 않으면 멈추도록 고쳤다). 그 시간은 다른 에이전트의 잠금(`exp117h10`) 창이었고 그 에이전트의 컨테이너가 떠 있었으며 load1은 6.8~12.4였다. 건수는 위 잠금 아래 재실행과 같은 방향이지만 판정에는 재실행 값만 쓴다. 같은 창의 다른 에이전트 측정도 오염됐을 수 있어 그 에이전트에게 알렸다.
+01:12:17~01:20:13에 1부가 잠금 없이 실행. 잠금 대기 반복문만 끝나고 구동 스크립트는 계속 실행(그 뒤 스크립트는 잠금을 실제로 쥐지 않으면 멈추도록 수정). 그 시간은 다른 에이전트의 잠금(`exp117h10`) 창이었고 그 에이전트의 컨테이너가 떠 있었으며 load1은 6.8~12.4. 건수는 위 잠금 아래 재실행과 같은 방향이지만 판정에는 재실행 값만 사용. 같은 창의 다른 에이전트 측정도 오염 가능성이 있어 그 에이전트에게 통보.
 
 | 칸 | 오염된 실행의 결과 |
 |---|---|
