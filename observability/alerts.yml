@@ -1,0 +1,68 @@
+groups:
+  - name: atlas-http-slo
+    interval: 15s
+    rules:
+      - record: atlas:http_availability:ratio5m
+        expr: |
+          sum(rate(http_server_requests_seconds_count{uri!~"/actuator.*",status!~"5.."}[5m]))
+          /
+          sum(rate(http_server_requests_seconds_count{uri!~"/actuator.*"}[5m]))
+      - record: atlas:http_availability:ratio30d
+        expr: |
+          sum(increase(http_server_requests_seconds_count{uri!~"/actuator.*",status!~"5.."}[30d]))
+          /
+          sum(increase(http_server_requests_seconds_count{uri!~"/actuator.*"}[30d]))
+      - alert: AtlasAvailabilitySLOBurn
+        expr: atlas:http_availability:ratio5m < 0.999
+        for: 2m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "ATLAS HTTP availability is below the 99.9% SLO"
+          description: "5-minute availability is {{ $value | humanizePercentage }}; objective is 99.9% over 30 days."
+      - alert: AtlasApplicationTargetDown
+        expr: up{job="atlas-application"} == 0
+        for: 2m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "ATLAS application metrics target is unavailable"
+          description: "Prometheus has failed to scrape the application for at least 2 minutes."
+      - alert: AtlasPostgresExporterDown
+        expr: up{job="postgres"} == 0
+        for: 2m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: postgres
+        annotations:
+          summary: "PostgreSQL exporter target is unavailable"
+          description: "Prometheus has failed to scrape postgres-exporter for at least 2 minutes."
+
+  - name: postgres-syncrep
+    interval: 15s
+    rules:
+      - alert: AtlasSyncStandbyCountLow
+        expr: sync_replication_configured == 1 and sync_replication_synchronous_standby_count < 2
+        for: 1m
+        keep_firing_for: 2m
+        labels:
+          severity: page
+          service: postgres
+        annotations:
+          summary: "Fewer than 2 synchronous PostgreSQL standbys are available"
+          description: "The SyncRep drill requires both configured standbys; current synchronous count is {{ $value }}."
+      - alert: AtlasSyncReplicationLagHigh
+        expr: sync_replication_configured == 1 and sync_replication_max_replay_lag_bytes > 1048576
+        for: 2m
+        keep_firing_for: 2m
+        labels:
+          severity: page
+          service: postgres
+        annotations:
+          summary: "PostgreSQL synchronous standby replay lag exceeds 1 MiB"
+          description: "The largest replay lag is {{ $value | humanize1024 }}B; investigation threshold is 1 MiB."

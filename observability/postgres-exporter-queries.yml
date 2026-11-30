@@ -1,0 +1,17 @@
+sync_replication:
+  query: |
+    SELECT
+      CASE WHEN current_setting('synchronous_standby_names') = '' THEN 0 ELSE 1 END::double precision AS configured,
+      COUNT(*) FILTER (WHERE sync_state = 'sync')::double precision AS synchronous_standby_count,
+      COALESCE(MAX(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)), 0)::double precision AS max_replay_lag_bytes
+    FROM pg_stat_replication
+  metrics:
+    - configured:
+        usage: "GAUGE"
+        description: "1 when synchronous_standby_names is configured on this primary"
+    - synchronous_standby_count:
+        usage: "GAUGE"
+        description: "Number of connected standbys in synchronous state"
+    - max_replay_lag_bytes:
+        usage: "GAUGE"
+        description: "Maximum primary WAL bytes not yet replayed by a standby"
