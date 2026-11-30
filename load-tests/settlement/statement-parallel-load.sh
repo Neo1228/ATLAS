@@ -159,15 +159,15 @@ do_up() {
   to=$(date -u +%Y-%m-%dT%H:%M:%SZ); from=$(date -u -v-${WINDOW_DAYS}d +%Y-%m-%dT%H:%M:%SZ)
   : > "$OUT/explain.txt"
   docker cp "$SQL_DIR/statement-parallel-load-queries.sql" \
-    "$CONTAINER:/tmp/statement-parallel-load-queries.sql" >/dev/null
+    "$CONTAINER:/root/statement-parallel-load-queries.sql" >/dev/null
   docker cp "$SQL_DIR/statement-parallel-load-explain.sql" \
-    "$CONTAINER:/tmp/statement-parallel-load-explain.sql" >/dev/null
+    "$CONTAINER:/root/statement-parallel-load-explain.sql" >/dev/null
   for scale in 100k 1m; do
     case "$scale" in 100k) seller="$SELLER_A" ;; *) seller="$SELLER_B" ;; esac
     {
       echo "### seller=$scale window=${WINDOW_DAYS}d"
       PSQL -tA -v seller="$seller" -v from="$from" -v to="$to" \
-        -f /tmp/statement-parallel-load-explain.sql || echo "(explain 실패: 위 오류)"
+        -f /root/statement-parallel-load-explain.sql || echo "(explain 실패: 위 오류)"
     } >> "$OUT/explain.txt" 2>&1
   done
   { grep -cE 'Gather|Parallel' "$OUT/explain.txt" || true; } | sed 's/^/parallel node lines: /'
