@@ -113,7 +113,7 @@ class CheckoutBehaviorTest {
                 mock(OrderItemRepository.class), mock(OrderService.class), transactionManager(),
                 fixedClock(), Duration.ofMinutes(10), false, 1, 50, Duration.ofMinutes(30), Duration.ofMinutes(5),
                 Duration.ofMinutes(15), Duration.ofHours(2),
-                Optional.empty(), Optional.empty(), Optional.empty());
+                Optional.empty(), Optional.empty(), Optional.empty(), mock(AdmissionService.class));
         String keyAcceptedByCreateButNotByReconcile = "k".repeat(222);
 
         OrderException exception = assertThrows(OrderException.class,

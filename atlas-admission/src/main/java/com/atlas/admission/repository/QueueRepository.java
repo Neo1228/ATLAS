@@ -116,6 +116,19 @@ public class QueueRepository {
     }
 
     /**
+     * 이 ticket보다 앞서 대기 중인 수. Campaign과 무관하게 Seller-SKU 전역 FIFO(sequence)이고
+     * {@code admission_ticket_fifo_idx}(seller_id, sku_id, sequence WHERE status='WAITING')의 범위 읽기로 끝난다.
+     * 대기 위치는 확정 시간이 아니라 현재 queue 깊이를 보여 주는 값이다(ADR-0124, EXP-138).
+     */
+    public long countWaitingAhead(UUID sellerId, String skuId, long sequence) {
+        entityManager.flush();
+        Long count = jdbc.queryForObject("SELECT count(*) FROM admission_ticket WHERE seller_id = ? AND sku_id = ? "
+                + "AND status = 'WAITING' AND sequence < ?",
+                Long.class, sellerId, skuId, sequence);
+        return count == null ? 0 : count;
+    }
+
+    /**
      * 주문이 가리키지 않는 오래된 종료 ticket을 지운다. 후보는 {@code admission_ticket_tombstone_idx} 순서(created_at)로
      * 최대 limit개를 읽고(checkout이 시작된 ticket은 인덱스에 없어 건너뛴다. 영영 못 지우는 행이 앞쪽에 쌓여도 읽기가 늘지 않는다), {@code FOR UPDATE SKIP LOCKED}라 다른 인스턴스의 같은 작업을 기다리지 않는다.
      * {@code NOT EXISTS (purchase_order)}는 마이그레이션 전에 시작된
