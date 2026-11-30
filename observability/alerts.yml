@@ -66,3 +66,19 @@ groups:
         annotations:
           summary: "PostgreSQL synchronous standby replay lag exceeds 1 MiB"
           description: "The largest replay lag is {{ $value | humanize1024 }}B; investigation threshold is 1 MiB."
+
+  - name: settlement-balance-checkpoint
+    interval: 15s
+    rules:
+      # EXP-142: pending 경계가 끝나지 않아 마감이 멈춘 것은 실패 카운터에 안 잡힌다. 커서 지연은 안전 지연(기본 5분)
+      # 근처가 정상이고, 옛 xid를 가진 트랜잭션이 열려 있는 동안 자란다. 10분 초과 15분 지속은 ADR-0104 재검토 조건이다.
+      - alert: AtlasSettlementBalanceCheckpointStalled
+        expr: max by (job) (atlas_settlement_balance_checkpoint_cursor_lag_seconds) > 600
+        for: 15m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "Seller balance checkpoint cursor is more than 10 minutes behind"
+          description: "Cursor lag is {{ $value }} seconds and has stayed above 600 seconds for 15 minutes. A transaction holding an old xid (possibly idle in transaction) stops the checkpoint; balances stay correct but the unaggregated tail grows. Find it with pg_stat_activity backend_xid/xact_start (operations guide, seller balance checkpoint)."
