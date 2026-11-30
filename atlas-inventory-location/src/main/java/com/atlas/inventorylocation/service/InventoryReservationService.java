@@ -86,6 +86,7 @@ public class InventoryReservationService {
         List<LocationReservationItemRecord> items = normalize(request.items());
         Instant now = clock.instant();
         UUID reservationId = UUID.randomUUID();
+        Map<String, Integer> reservedBuckets = new TreeMap<>();
         int inserted = repository.insertReservation(reservationId, fulfillmentLocationId, request.orderId(),
                 idempotencyKey, now, now.plus(reservationTtl));
         if (inserted == 0) {
@@ -100,7 +101,7 @@ public class InventoryReservationService {
                 throw new InventoryLocationException(InventoryLocationException.Code.RESERVATION_CANCELLED,
                         "Reservation key was cancelled before or after reserve");
             }
-            if (!prior.items().equals(items)) {
+            if (!sameItems(prior.items(), items)) {
                 throw new InventoryLocationException(InventoryLocationException.Code.IDEMPOTENCY_CONFLICT,
                         "Idempotency key was used for different reservation facts");
             }
@@ -108,13 +109,17 @@ public class InventoryReservationService {
         }
 
         for (LocationReservationItemRecord item : items) {
-            if (repository.reserveAvailable(fulfillmentLocationId, item.sellerId(), item.skuId(), item.quantity()) != 1) {
+            Integer bucket = repository.reserveAvailable(fulfillmentLocationId, item.sellerId(), item.skuId(),
+                    item.quantity(), bucketSelectionKey(idempotencyKey, item));
+            if (bucket == null) {
                 throw new InventoryLocationException(InventoryLocationException.Code.INSUFFICIENT_STOCK,
                         "Insufficient available stock for SKU " + item.skuId());
             }
+            reservedBuckets.put(item.sellerId() + ":" + item.skuId(), bucket);
         }
         for (LocationReservationItemRecord item : items) {
-            repository.insertItem(reservationId, item.sellerId(), item.skuId(), item.quantity());
+            repository.insertItem(reservationId, item.sellerId(), item.skuId(),
+                    reservedBuckets.get(item.sellerId() + ":" + item.skuId()), item.quantity());
         }
         LocationReservationRecord created = repository.find(fulfillmentLocationId, reservationId);
         if (created == null) throw new IllegalStateException("Created reservation disappeared");
@@ -155,7 +160,7 @@ public class InventoryReservationService {
             throw invalidState("Claimed stock cannot be cancelled; use the refund workflow");
         }
         for (LocationReservationItemRecord item : reservation.items()) {
-            if (repository.releaseReserved(fulfillmentLocationId, item.sellerId(), item.skuId(), item.quantity()) != 1) {
+            if (repository.releaseReserved(fulfillmentLocationId, item.sellerId(), item.skuId(), item.bucketNo(), item.quantity()) != 1) {
                 throw new IllegalStateException("Reserved stock is inconsistent with its reservation");
             }
         }
@@ -185,7 +190,7 @@ public class InventoryReservationService {
                     "Reservation has expired");
         }
         for (LocationReservationItemRecord item : reservation.items()) {
-            if (repository.claimReserved(fulfillmentLocationId, item.sellerId(), item.skuId(), item.quantity()) != 1) {
+            if (repository.claimReserved(fulfillmentLocationId, item.sellerId(), item.skuId(), item.bucketNo(), item.quantity()) != 1) {
                 throw new IllegalStateException("Reserved stock is inconsistent with its reservation");
             }
         }
@@ -211,7 +216,7 @@ public class InventoryReservationService {
             }
         }
         for (LocationReservationItemRecord item : reservation.items()) {
-            if (repository.restoreClaimed(fulfillmentLocationId, item.sellerId(), item.skuId(), item.quantity()) != 1) {
+            if (repository.restoreClaimed(fulfillmentLocationId, item.sellerId(), item.skuId(), item.bucketNo(), item.quantity()) != 1) {
                 throw new IllegalStateException("Claimed stock is inconsistent with its reservation");
             }
         }
@@ -253,7 +258,7 @@ public class InventoryReservationService {
             if (already + item.quantity() > soldItem.quantity()) {
                 throw invalidState("Restock quantity exceeds the sold quantity");
             }
-            if (repository.restoreClaimed(fulfillmentLocationId, item.sellerId(), item.skuId(), item.quantity()) != 1) {
+            if (repository.restoreClaimed(fulfillmentLocationId, item.sellerId(), item.skuId(), item.bucketNo(), item.quantity()) != 1) {
                 throw new IllegalStateException("Claimed stock is inconsistent with its reservation");
             }
             repository.insertRestock(restockKey, reservationId, item.sellerId(), item.skuId(), item.quantity(), now);
@@ -281,7 +286,7 @@ public class InventoryReservationService {
             throw invalidState("Only reserved stock can be released");
         }
         for (LocationReservationItemRecord item : reservation.items()) {
-            if (repository.releaseReserved(fulfillmentLocationId, item.sellerId(), item.skuId(), item.quantity()) != 1) {
+            if (repository.releaseReserved(fulfillmentLocationId, item.sellerId(), item.skuId(), item.bucketNo(), item.quantity()) != 1) {
                 throw new IllegalStateException("Reserved stock is inconsistent with its reservation");
             }
         }
@@ -297,7 +302,7 @@ public class InventoryReservationService {
         for (LocationReservationRecord reservation : due) {
             for (LocationReservationItemRecord item : reservation.items()) {
                 if (repository.releaseReserved(reservation.fulfillmentLocationId(), item.sellerId(), item.skuId(),
-                        item.quantity()) != 1) {
+                        item.bucketNo(), item.quantity()) != 1) {
                     throw new IllegalStateException("Reserved stock is inconsistent with an expired reservation");
                 }
             }
@@ -316,6 +321,14 @@ public class InventoryReservationService {
         if (repository.transitionReserved(reservationId, status) != 1) {
             throw new IllegalStateException("Reservation state changed while locked");
         }
+    }
+
+    /**
+     * 같은 요청이 같은 버킷에서 시작하게 idempotency key와 SKU로 시작 버킷을 정한다. 재시도는 예약 재생으로
+     * 끝나 버킷이 바뀌지 않고, 서로 다른 요청은 SKU와 키 값으로 버킷에 흩어진다.
+     */
+    private static String bucketSelectionKey(String idempotencyKey, LocationReservationItemRecord item) {
+        return idempotencyKey + ':' + item.sellerId() + ':' + item.skuId();
     }
 
     private List<LocationReservationItemRecord> normalize(List<Item> requestedItems) {
