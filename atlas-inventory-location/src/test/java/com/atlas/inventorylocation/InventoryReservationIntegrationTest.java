@@ -12,16 +12,12 @@ import com.atlas.inventorylocation.dto.request.LocationRequest;
 import com.atlas.inventorylocation.dto.response.LocationResponse;
 import com.atlas.inventorylocation.exception.InventoryLocationException;
 import com.atlas.inventorylocation.model.LocationReservationStatus;
-import com.atlas.inventorylocation.repository.InventoryReservationRepository;
 import com.atlas.inventorylocation.service.InventoryReservationService;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -73,8 +69,6 @@ class InventoryReservationIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
-    private InventoryReservationRepository repository;
-    @Autowired
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -82,7 +76,7 @@ class InventoryReservationIntegrationTest {
         jdbc.update("DELETE FROM inventory_reservation_restock");
         jdbc.update("DELETE FROM inventory_reservation_item");
         jdbc.update("DELETE FROM inventory_reservation");
-        jdbc.update("DELETE FROM inventory_location_stock_bucket");
+        jdbc.update("DELETE FROM inventory_location_stock");
     }
 
     @Test
@@ -432,178 +426,6 @@ class InventoryReservationIntegrationTest {
                         UUID.randomUUID(), SELLER_ID, "unseeded-sku")
                         .header("X-Atlas-Service-Token", SERVICE_TOKEN))
                 .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void stockIsSplitAcrossEightBucketsAndReserveKeepsTheAggregateViewIdentical() {
-        seedStock("bucket-view-sku", 1000);
-        assertThat(bucketRowCount("bucket-view-sku")).isEqualTo(8);
-        assertThat(bucketSum("bucket-view-sku", "available_quantity")).isEqualTo(1000);
-
-        for (int i = 0; i < 100; i++) {
-            inventory.reserve(FULFILLMENT_LOCATION_ID, "bucket-view-" + i,
-                    request(UUID.randomUUID(), new Item(SELLER_ID, "bucket-view-sku", 1)));
-        }
-
-        assertThat(bucketSum("bucket-view-sku", "available_quantity")).isEqualTo(900);
-        assertThat(bucketSum("bucket-view-sku", "reserved_quantity")).isEqualTo(100);
-        var stock = inventory.findStock(FULFILLMENT_LOCATION_ID, SELLER_ID, "bucket-view-sku");
-        assertThat(stock.available()).isEqualTo(900);
-        assertThat(stock.reserved()).isEqualTo(100);
-        assertThat(stock.claimed()).isZero();
-        assertThat(stock.initialCapacity()).isEqualTo(1000);
-        assertThat(inventory.availableStock(FULFILLMENT_LOCATION_ID, SELLER_ID, "bucket-view-sku")).isEqualTo(900);
-        assertThat(jdbc.queryForObject("""
-                SELECT count(DISTINCT bucket_no) FROM inventory_reservation_item
-                WHERE seller_id = ? AND sku_id = 'bucket-view-sku'
-                """, Integer.class, SELLER_ID)).isGreaterThan(1);
-    }
-
-    @Test
-    void reserveFallsBackToAnotherBucketWhenTheChosenBucketIsEmpty() {
-        seedStock("fallback-sku", 1);
-        String spreadKey = "fallback-probe";
-        for (int probe = 0; InventoryReservationRepository.startBucket(spreadKey) == 0; probe++) {
-            spreadKey = "fallback-probe-" + probe;
-        }
-        assertThat(InventoryReservationRepository.startBucket(spreadKey)).isNotZero();
-
-        assertThat(repository.reserveAvailable(FULFILLMENT_LOCATION_ID, SELLER_ID, "fallback-sku", 1, spreadKey))
-                .isZero();
-        assertThat(repository.reserveAvailable(FULFILLMENT_LOCATION_ID, SELLER_ID, "fallback-sku", 1, spreadKey))
-                .isNull();
-    }
-
-    @Test
-    void releaseReturnsUnitsToTheBucketThatReservedThem() {
-        seedStock("bucket-carry-sku", 80);
-        LocationResponse.Reservation reservation = inventory.reserve(FULFILLMENT_LOCATION_ID,
-                "bucket-carry-" + UUID.randomUUID(), request(UUID.randomUUID(), new Item(SELLER_ID, "bucket-carry-sku", 1)));
-        int bucket = bucketOf(reservation.reservationId());
-        assertThat(bucketAvailable("bucket-carry-sku", bucket)).isEqualTo(9);
-
-        inventory.release(FULFILLMENT_LOCATION_ID, reservation.reservationId());
-
-        assertThat(bucketAvailable("bucket-carry-sku", bucket)).isEqualTo(10);
-        assertThat(bucketSum("bucket-carry-sku", "available_quantity")).isEqualTo(80);
-        assertThat(bucketSum("bucket-carry-sku", "reserved_quantity")).isZero();
-        for (int other = 0; other < InventoryReservationRepository.BUCKET_COUNT; other++) {
-            if (other != bucket) assertThat(bucketAvailable("bucket-carry-sku", other)).isEqualTo(10);
-        }
-    }
-
-    @Test
-    void resetIsRejectedWhenAnyBucketHoldsReservedOrClaimedUnits() {
-        seedStock("reset-bucket-sku", 8);
-        inventory.reserve(FULFILLMENT_LOCATION_ID, "reset-bucket-" + UUID.randomUUID(),
-                request(UUID.randomUUID(), new Item(SELLER_ID, "reset-bucket-sku", 1)));
-
-        assertThatThrownBy(() -> seedStock("reset-bucket-sku", 8))
-                .isInstanceOfSatisfying(InventoryLocationException.class, exception ->
-                        assertThat(exception.code()).isEqualTo(InventoryLocationException.Code.INVALID_STATE));
-        assertThat(bucketSum("reset-bucket-sku", "available_quantity")).isEqualTo(7);
-        assertThat(bucketSum("reset-bucket-sku", "reserved_quantity")).isEqualTo(1);
-    }
-
-    @Test
-    void oneThousandRandomStockStatesKeepTheAggregateEqualToTheBucketSum() {
-        seedStock("fuzz-bucket-sku", 400);
-        Map<UUID, LocationReservationStatus> statuses = new HashMap<>();
-        List<UUID> reservationIds = new ArrayList<>();
-        Random random = new Random(803L);
-        for (int step = 0; step < 1000; step++) {
-            int operation = random.nextInt(5);
-            List<UUID> reserved = reservationIds.stream()
-                    .filter(id -> statuses.get(id) == LocationReservationStatus.RESERVED).toList();
-            List<UUID> claimed = reservationIds.stream()
-                    .filter(id -> statuses.get(id) == LocationReservationStatus.CLAIMED).toList();
-            if (operation == 0 || reserved.isEmpty()) {
-                try {
-                    LocationResponse.Reservation created = inventory.reserve(FULFILLMENT_LOCATION_ID,
-                            "fuzz-" + step, request(UUID.randomUUID(), new Item(SELLER_ID, "fuzz-bucket-sku", 1)));
-                    reservationIds.add(created.reservationId());
-                    statuses.put(created.reservationId(), LocationReservationStatus.RESERVED);
-                } catch (InventoryLocationException exception) {
-                    assertThat(exception.code()).isEqualTo(InventoryLocationException.Code.INSUFFICIENT_STOCK);
-                }
-            } else if (operation == 1) {
-                UUID id = reserved.get(random.nextInt(reserved.size()));
-                inventory.release(FULFILLMENT_LOCATION_ID, id);
-                statuses.put(id, LocationReservationStatus.RELEASED);
-            } else if (operation == 2) {
-                UUID id = reserved.get(random.nextInt(reserved.size()));
-                inventory.claim(FULFILLMENT_LOCATION_ID, id);
-                statuses.put(id, LocationReservationStatus.CLAIMED);
-            } else if (operation == 3 && !claimed.isEmpty()) {
-                UUID id = claimed.get(random.nextInt(claimed.size()));
-                inventory.restore(FULFILLMENT_LOCATION_ID, id);
-                statuses.put(id, LocationReservationStatus.RELEASED);
-            } else {
-                UUID id = reserved.get(random.nextInt(reserved.size()));
-                jdbc.update("UPDATE inventory_reservation SET expires_at = ? WHERE reservation_id = ?",
-                        Timestamp.from(Instant.now().minus(Duration.ofSeconds(1))), id);
-                inventory.expireDue(100);
-                statuses.put(id, LocationReservationStatus.EXPIRED);
-            }
-            assertAggregateMatchesBuckets("fuzz-bucket-sku");
-        }
-    }
-
-    private void assertAggregateMatchesBuckets(String skuId) {
-        List<Map<String, Object>> buckets = jdbc.queryForList("""
-                SELECT bucket_no, initial_capacity, available_quantity, reserved_quantity, claimed_quantity
-                FROM inventory_location_stock_bucket
-                WHERE fulfillment_location_id = ? AND seller_id = ? AND sku_id = ? ORDER BY bucket_no
-                """, FULFILLMENT_LOCATION_ID, SELLER_ID, skuId);
-        long initial = 0;
-        long available = 0;
-        long reserved = 0;
-        long claimed = 0;
-        for (Map<String, Object> bucket : buckets) {
-            long bucketInitial = ((Number) bucket.get("initial_capacity")).longValue();
-            long bucketAvailable = ((Number) bucket.get("available_quantity")).longValue();
-            long bucketReserved = ((Number) bucket.get("reserved_quantity")).longValue();
-            long bucketClaimed = ((Number) bucket.get("claimed_quantity")).longValue();
-            assertThat(bucketAvailable).isGreaterThanOrEqualTo(0);
-            assertThat(bucketAvailable + bucketReserved + bucketClaimed).isEqualTo(bucketInitial);
-            initial += bucketInitial;
-            available += bucketAvailable;
-            reserved += bucketReserved;
-            claimed += bucketClaimed;
-        }
-        var stock = inventory.findStock(FULFILLMENT_LOCATION_ID, SELLER_ID, skuId);
-        assertThat(stock.initialCapacity()).isEqualTo(initial);
-        assertThat(stock.available()).isEqualTo(available);
-        assertThat(stock.reserved()).isEqualTo(reserved);
-        assertThat(stock.claimed()).isEqualTo(claimed);
-        assertThat(inventory.availableStock(FULFILLMENT_LOCATION_ID, SELLER_ID, skuId)).isEqualTo(available);
-    }
-
-    private int bucketRowCount(String skuId) {
-        return jdbc.queryForObject("""
-                SELECT count(*) FROM inventory_location_stock_bucket
-                WHERE fulfillment_location_id = ? AND seller_id = ? AND sku_id = ?
-                """, Integer.class, FULFILLMENT_LOCATION_ID, SELLER_ID, skuId);
-    }
-
-    private long bucketSum(String skuId, String column) {
-        Long sum = jdbc.queryForObject("SELECT COALESCE(SUM(" + column + "), 0) FROM inventory_location_stock_bucket"
-                + " WHERE fulfillment_location_id = ? AND seller_id = ? AND sku_id = ?", Long.class,
-                FULFILLMENT_LOCATION_ID, SELLER_ID, skuId);
-        return sum == null ? 0 : sum;
-    }
-
-    private long bucketAvailable(String skuId, int bucket) {
-        Long available = jdbc.queryForObject("""
-                SELECT available_quantity FROM inventory_location_stock_bucket
-                WHERE fulfillment_location_id = ? AND seller_id = ? AND sku_id = ? AND bucket_no = ?
-                """, Long.class, FULFILLMENT_LOCATION_ID, SELLER_ID, skuId, bucket);
-        return available == null ? 0 : available;
-    }
-
-    private int bucketOf(UUID reservationId) {
-        return jdbc.queryForObject("SELECT bucket_no FROM inventory_reservation_item WHERE reservation_id = ?",
-                Integer.class, reservationId);
     }
 
     private LocationRequest.Reservation request(UUID orderId, Item... items) {
