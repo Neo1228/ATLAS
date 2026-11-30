@@ -361,17 +361,23 @@ public class AdmissionServiceImpl implements AdmissionService {
         if (slots <= 0) return;
         List<UUID> waiting = tickets.findWaitingForSellerSku(sellerId, skuId, TicketStatus.WAITING, now, PageRequest.of(0, slots));
         // 승격된 ticket의 checkout 창은 slot 획득 시점부터 시작합니다. join 즉시 slot을 얻은 ticket과 같이
-        // Campaign ticket TTL을 쓰며, 전역 FIFO는 여러 Campaign ticket을 섞어 승격하므로 ticket별 Campaign 값을 씁니다.
+        // Campaign ticket은 Campaign TTL을, Campaign 없는 hot SKU ticket은 admission 기본 TTL을 씁니다.
         Map<UUID, Duration> checkoutSlotWindows = new HashMap<>();
         for (UUID ticketId : waiting) {
-            Duration checkoutSlotWindow = checkoutSlotWindows.computeIfAbsent(requireWaitingTicketCampaignId(ticketId),
-                    campaignId -> campaigns.find(campaignId).queueTicketTtl());
+            QueueTicket waitingTicket = requireWaitingTicket(ticketId);
+            Duration checkoutSlotWindow;
+            if (waitingTicket.getCampaignId() == null) {
+                checkoutSlotWindow = limits.defaultTicketTtl();
+            } else {
+                checkoutSlotWindow = checkoutSlotWindows.computeIfAbsent(waitingTicket.getCampaignId(),
+                        campaignId -> campaigns.find(campaignId).queueTicketTtl());
+            }
             queueRepository.activateWaitingTicket(ticketId, now, checkoutSlotWindow);
         }
     }
 
-    private UUID requireWaitingTicketCampaignId(UUID ticketId) {
-        return tickets.findById(ticketId).map(QueueTicket::getCampaignId)
+    private QueueTicket requireWaitingTicket(UUID ticketId) {
+        return tickets.findById(ticketId)
                 .orElseThrow(() -> new IllegalStateException("Waiting ticket disappeared during promotion: " + ticketId));
     }
 

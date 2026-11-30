@@ -107,6 +107,7 @@ public class GlobalExceptionHandler {
                 case TICKET_NOT_FOUND -> response(HttpStatus.NOT_FOUND, "TICKET_NOT_FOUND", admission.getMessage());
                 case CHECKOUT_SLOT_UNAVAILABLE, IDEMPOTENCY_PAYLOAD_MISMATCH, LIVE_TICKET_LIMIT_REACHED ->
                         response(HttpStatus.CONFLICT, "CONFLICT", admission.getMessage());
+                case QUEUE_FULL, QUEUE_REQUIRED, QUEUE_WAITING -> queueResponse(admission);
                 case INVALID_REQUEST -> response(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", admission.getMessage());
             };
         }
@@ -175,6 +176,24 @@ public class GlobalExceptionHandler {
             };
         }
         return internalError(exception);
+    }
+
+    /**
+     * hot SKU 대기열 응답. 대기 중이거나 대기열이 가득 찬 요청은 서버가 처리할 수 없는 것이 아니라 지금 처리하면
+     * 안 되는 것이므로 429로 알리고 {@code Retry-After}로 재시도 간격을 준다(ADR-0124). ticket이 필요한데 없는
+     * 요청도 같은 계약이다. 폴링 클라이언트는 이 값보다 자주 조회하지 않는다.
+     */
+    private static ResponseEntity<ProblemDetail> queueResponse(AdmissionException exception) {
+        String code = switch (exception.code()) {
+            case QUEUE_FULL -> "QUEUE_FULL";
+            case QUEUE_REQUIRED -> "QUEUE_REQUIRED";
+            default -> "QUEUE_WAITING";
+        };
+        long retryAfter = exception.retryAfterSeconds() > 0 ? exception.retryAfterSeconds() : 5;
+        ResponseEntity<ProblemDetail> base = response(HttpStatus.TOO_MANY_REQUESTS, code, null);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter))
+                .body(base.getBody());
     }
 
     /**
@@ -283,6 +302,9 @@ public class GlobalExceptionHandler {
             case "SEPARATION_OF_DUTIES" -> "이전 단계를 수행한 운영자는 이 단계를 수행할 수 없습니다. 다른 운영자가 처리해 주세요.";
             case "INTERNAL_ERROR" -> "서버에서 요청을 처리하지 못했습니다. 요청 ID를 고객 지원에 전달해 주세요.";
             case "SERVICE_UNAVAILABLE" -> "서버가 일시적으로 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+            case "QUEUE_REQUIRED" -> "이 상품은 대기열 입장권이 필요합니다. 대기열에 입장한 뒤 다시 시도해 주세요.";
+            case "QUEUE_WAITING" -> "대기 중입니다. 안내된 재시도 간격 뒤에 대기 순번을 확인해 주세요.";
+            case "QUEUE_FULL" -> "지금은 대기열이 가득 찼습니다. 안내된 시간 뒤에 다시 입장해 주세요.";
             default -> switch (status.value()) {
                 case 400 -> "요청 정보를 확인해 주세요.";
                 case 401 -> "인증이 필요합니다.";

@@ -580,6 +580,42 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 
 위 결과는 모두 **단일 호스트 탐색적 측정**이며 운영 처리량·SLO·용량 보장이 아니다. Redis 지연·장애 격리는 같은 호스트 안 container 사이의 조건에서만 관찰했다.
 
+## 재고가 적은 핫 SKU admission queue (선택)
+
+판매자가 SKU를 hot으로 표시하면 일반 상점 장바구니 checkout도 Campaign과 같은 Seller-SKU FIFO queue·checkout slot을 쓴다. 새 인프라나 새 환경 변수는 없고, K(`max-active-checkouts`)와 ticket TTL은 기존 `atlas.admission.*` 값을 그대로 쓴다([ADR-0124](02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md), [EXP-138](03-experiments/EXP-138-hot-sku-admission-queue-and-waiting-ux.md)).
+
+1. 판매자는 기존 정책을 먼저 설정하고 hot을 켠다.
+
+```sh
+curl -X PUT "$BASE/api/sellers/$SELLER_ID/skus/$SKU_ID/admission-policy" \
+  -H 'Content-Type: application/json' -d '{"maxActiveCheckouts":10}'
+curl -X PUT "$BASE/api/sellers/$SELLER_ID/skus/$SKU_ID/admission-policy/hot" \
+  -H 'Content-Type: application/json' -d '{"hotSku":true}'
+```
+
+2. 구매자는 Seller-SKU queue에 들어간다. `Idempotency-Key`는 같은 구매자·SKU에서 재시도에 같은 ticket을 돌려준다.
+
+```sh
+curl -X POST "$BASE/api/skus/$SELLER_ID/$SKU_ID/queue-tickets" \
+  -H "Authorization: Bearer $BUYER_TOKEN" -H "Idempotency-Key: $KEY" \
+  -H 'Content-Type: application/json' -d '{"buyerRef":"'"$BUYER_REF"'"}'
+```
+
+응답은 `ticketId`, `status`, `position`, `waitingAhead`, `estimatedWaitSeconds`, `retryAfterSeconds`다. `estimatedWaitSeconds`는 `ceil(position / K) × TTL` 상한이지 확정 시간이 아니다.
+
+3. `GET /api/skus/{sellerId}/{skuId}/queue-tickets/{ticketId}`로 상태를 확인한다. `retryAfterSeconds`보다 자주 조회하지 않는다. 조회는 상태를 바꾸지 않는다.
+4. 장바구니 checkout에 ticket을 넘긴다. `X-Atlas-Queue-Ticket` header가 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치·`Retry-After`), slot을 쥐었으면 진행한다.
+
+```sh
+curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
+  -H "Idempotency-Key: $CHECKOUT_KEY" -H "X-Atlas-Queue-Ticket: $TICKET_ID" \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+- TTL 안에 승격될 수 없는 join은 ticket을 만들지 않고 `429 QUEUE_FULL`과 `Retry-After: TTL`을 돌려준다. 대기 ticket은 K개까지만 발급되므로 50,000명이 와도 50,000개 ticket·폴러를 만들지 않는다.
+- 한 장바구니에 hot SKU가 둘 이상이면 400이다. checkout이 실패하면 ticket 상태 변경도 같은 트랜잭션에서 롤백돼 slot을 잃지 않는다.
+- hot을 끄면 새 join만 막고, 이미 발급된 ticket은 TTL까지 checkout에 쓸 수 있다.
+
 ## 이벤트 로그와 Kafka relay (선택)
 
 예약 workflow의 상태 전이는 baseline(`V1__baseline.sql`)의 trigger가 `order_inventory_event`에 남긴다. 외부 consumer가 필요할 때만 relay를 켠다([ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md)). 환경 변수 이름은 `atlas.order-inventory-reservation.event-relay.*` 속성에서 위와 같은 규칙으로 만든다.
