@@ -18,7 +18,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class InventoryReservationRepository {
     /**
-     * SKU 하나의 재고를 나누는 버킷 수. V5 마이그레이션이 이 수만큼 행을 만들고 뷰로 합계를 돌려준다.
+     * SKU 하나의 재고를 나누는 버킷 수. V26 마이그레이션이 이 수만큼 행을 만들고 뷰로 합계를 돌려준다.
      * 바꾸려면 마이그레이션과 이 값을 함께 바꾼다.
      */
     public static final int BUCKET_COUNT = 8;

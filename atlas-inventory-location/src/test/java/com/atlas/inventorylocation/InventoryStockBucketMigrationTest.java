@@ -15,8 +15,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * V5 마이그레이션이 이미 재고·예약이 있는 V4 스키마를 8개 버킷으로 옮기면서 합계를 바꾸지 않는지 확인한다.
- * 빈 데이터베이스로 V1~V5를 한 번에 돌리는 통합 테스트로는 이 backfill을 재현할 수 없어 V4에서 멈춰 seed한다.
+ * V26 마이그레이션이 이미 재고·예약이 있는 V4 스키마를 8개 버킷으로 옮기면서 합계를 바꾸지 않는지 확인한다.
+ * 빈 데이터베이스로 V1~V26을 한 번에 돌리는 통합 테스트로는 이 backfill을 재현할 수 없어 V4에서 멈춰 seed한다.
  */
 @Testcontainers
 class InventoryStockBucketMigrationTest {

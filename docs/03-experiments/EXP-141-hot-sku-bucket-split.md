@@ -26,7 +26,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 
 ## 방법
 
-- 구현: `atlas-inventory-location`의 재고를 `inventory_location_stock_bucket` 8행으로 나눈다(V5). 예약은 idempotency key·SKU로 시작 버킷을 정하고, 부족하면 버킷을 한 바퀴(8회)까지만 대체한다. 예약 item이 버킷 번호를 가져 claim·release·expiry·restore가 같은 버킷을 되돌린다. `/availability`·`findStock`은 버킷 합계 뷰를 읽어 응답을 바꾸지 않는다.
+- 구현: `atlas-inventory-location`의 재고를 `inventory_location_stock_bucket` 8행으로 나눈다(V26). 예약은 idempotency key·SKU로 시작 버킷을 정하고, 부족하면 버킷을 한 바퀴(8회)까지만 대체한다. 예약 item이 버킷 번호를 가져 claim·release·expiry·restore가 같은 버킷을 되돌린다. `/availability`·`findStock`은 버킷 합계 뷰를 읽어 응답을 바꾸지 않는다.
 - 하네스: EXP-131의 2,000/s 팔은 k6 요약 없이 14초쯤에 끝났다. 그때 k6 컨테이너 RSS가 918MiB/1GiB였고(EXP-131 실행 산출물 `docker-stats.log`), 하네스는 k6에 1g 한도를 준 상태에서 3,000 VU까지 만들도록 선언하고 있었다. 이번 실행은 k6 한도를 3g로 올리고 k6 컨테이너의 `OOMKilled`·`ExitCode`를 `k6-container.txt`에 남긴다. 앱·DB 자원 한도와 부하 조건은 바꾸지 않는다.
 - 스택: 하네스 compose 그대로. 앱 1대(3 CPU/2g), 위치 서비스 1대(1 CPU/1g), 주문 DB·위치 DB 각 1대, k6 1대(1 CPU/3g).
 - 호스트: 측정 잠금 아래 실행. 시작·끝 load1과 같은 시간 다른 실험 스택 유무를 기록한다.
