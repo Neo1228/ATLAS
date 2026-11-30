@@ -140,7 +140,10 @@ services:
       - ./hot-sku-coordinator.js:/scenario.js:ro
       - ${RESULTS_DIR:?Set RESULTS_DIR}:/results
     cpus: ${K6_CPUS:-1}
-    mem_limit: 1g
+    # 시나리오가 3,000 VU까지 만들 수 있는데 1g에서는 2,000/s 팔이 14초쯤에 요약 없이 끝났다.
+    # 그때 k6 RSS가 918MiB/1GiB였다(EXP-131). VU 메모리를 담을 수 있게 3g를 기본으로 둔다.
+    # K6_MEM_LIMIT=1g로 낮추면 그 실패를 재현해 OOMKilled를 확인할 수 있다.
+    mem_limit: ${K6_MEM_LIMIT:-3g}
 
 volumes:
   order-data:

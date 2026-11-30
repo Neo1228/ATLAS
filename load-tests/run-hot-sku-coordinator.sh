@@ -120,11 +120,14 @@ snapshot() {
 }
 
 run_k6() {
-  local run_id="$1" rate="$2" length="$3" summary="$4" log="$5"
-  dc run --rm --no-deps -T \
+  local run_id="$1" rate="$2" length="$3" summary="$4" log="$5" name="$6"
+  dc run --no-deps -T --name "$name" \
     -e RUN_ID="$run_id" -e RATE="$rate" -e DURATION="$length" \
     -e STOCK="$stock" -e SUMMARY_FILE="/results/$summary" \
     k6 run /scenario.js >"$log" 2>&1 || true
+  # k6가 요약 없이 끝날 때 원인을 남긴다. OOM으로 죽으면 OOMKilled=true, ExitCode=137이다.
+  docker inspect --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' "$name" \
+    >> "$(dirname "$log")/k6-container.txt" 2>/dev/null || true
 }
 
 sample_loop() {
@@ -153,7 +156,8 @@ for rate in $rates; do
 
   # Warm-up on a different SKU: JIT, connection pools, Hibernate/JDBC caches.
   warm_id="$(uuidgen | tr 'A-Z' 'a-z')"
-  run_k6 "$warm_id" "$warmup_rate" "$warmup_duration" "rate-$rate/warmup.json" "$run_dir/k6-warmup.log"
+  run_k6 "$warm_id" "$warmup_rate" "$warmup_duration" "rate-$rate/warmup.json" "$run_dir/k6-warmup.log" \
+    "$project-k6-warm-$rate"
 
   # Idle background cost (recovery pollers etc.) so it can be subtracted from the measured window.
   snapshot idle-start "$run_dir/idle-start.txt"
@@ -171,7 +175,8 @@ for rate in $rates; do
     ( sleep "$redis_kill_after"; python3 -c 'import time; print(time.time())' > "$run_dir/redis-stop-epoch.txt"; dc stop -t 1 redis >/dev/null 2>&1 ) &
     killer_pid=$!
   fi
-  run_k6 "$run_id" "$rate" "$duration" "rate-$rate/summary.json" "$run_dir/k6.log"
+  run_k6 "$run_id" "$rate" "$duration" "rate-$rate/summary.json" "$run_dir/k6.log" \
+    "$project-k6-run-$rate"
   if [[ -n "$killer_pid" ]]; then wait "$killer_pid" 2>/dev/null || true; fi
   k6_end="$(python3 -c 'import time; print(time.time())')"
   rm -f "$flag"; wait "$sampler_pid" 2>/dev/null || true; sampler_pid=""
