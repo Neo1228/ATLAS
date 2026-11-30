@@ -1,4 +1,4 @@
-# EXP-119: PayPal-Request-Id 보관 기간보다 늦은 재시도가 돈을 두 번 움직이는지 확인한다
+# EXP-119: PayPal-Request-Id 보관 기간보다 늦은 재시도의 돈 이중 이동 여부 확인
 
 - 상태: ✓ 완료. 가설과 반증 조건은 첫 실행 전에 커밋했다(`3d7ed7de`). 결과: H1 ✓(현행 코드 3/3에서 부분 환불이 두 번 나감), H2 ✓(수정 뒤 3/3에서 추가 POST 0건), H3 ✓(30일 안 재시도는 같은 키로 완료 3/3). 결정은 [ADR-0108](../02-decisions/adr/ADR-0108-paypal-request-id-reuse-limit.md).
 - 날짜: 2026-11-28
@@ -6,11 +6,29 @@
 
 ## 문제 한 문장
 
-결제와 환불 재시도는 처음 만든 `PayPal-Request-Id`를 계속 쓰는데, PayPal이 그 키를 잊은 뒤에 같은 요청을 다시 보내면 돈이 한 번 더 움직이는 엔드포인트가 있는지 확인한 적이 없다.
+결제와 환불 재시도는 처음 만든 `PayPal-Request-Id`를 계속 쓰는데, PayPal이 그 키를 잊은 뒤 같은 요청을 다시 보내면 돈이 한 번 더 움직이는 엔드포인트가 있는지 미확인.
+
+```mermaid
+sequenceDiagram
+    participant W as 환불 worker
+    participant S as PayPal stub
+    W->>S: 환불 POST 1회(0.09, PayPal-Request-Id)
+    S-->>W: stub 기록 후 응답 없이 연결 끊김
+    Note over W: 결과 UNKNOWN
+    Note over W,S: created_at 46일 앞으로 이동 + forgetRefundRequestIds()
+    alt 현행 코드(나이 상한 없음)
+        W->>S: 같은 키로 환불 재요청
+        S-->>W: 두 번째 환불 처리
+        Note over W,S: stub 환불 누계 0.18
+    else 수정 코드(작업 나이 30일 이상)
+        Note over W: 46일 ≥ 30일, 재전송 없음
+        Note over W,S: 결과 UNKNOWN, stub 환불 누계 0.09
+    end
+```
 
 ## 가설과 반증 조건 (첫 실행 전에 커밋)
 
-코드 읽기로 고른 위험 경로: 환불 POST(`/v2/payments/captures/{id}/refund`)는 금액을 명시해 보내고, 결과가 `UNKNOWN`이고 PayPal 환불 id가 없으면 같은 키로 다시 보낸다. 다시 보내는 경로(같은 멱등 키로 환불 재요청, 운영자 재큐)에 나이 상한이 없다.
+코드 읽기로 고른 위험 경로: 환불 POST(`/v2/payments/captures/{id}/refund`)는 금액 명시 전송, 결과 `UNKNOWN`에 PayPal 환불 id 부재 시 같은 키 재전송. 재전송 경로(같은 멱등 키로 환불 재요청, 운영자 재큐)에 나이 상한 부재.
 
 칸 하나: 2개 주문 품목 중 1개 부분 환불. 첫 POST는 stub이 기록한 뒤 응답 없이 끊는다(`UNKNOWN`). 환불 작업 행의 `created_at`을 46일 앞으로 옮기고 stub이 그 키를 잊게 한다(PayPal의 45일 보관 끝을 흉내). 같은 멱등 키로 환불을 다시 요청한다. 센 값: stub이 받은 환불 POST 수와 stub의 환불 누계(첫 환불 금액의 배수). n = 3(시험을 3번 실행).
 
@@ -20,9 +38,9 @@
 
 ## 문서 확인 (요약)
 
-엔드포인트별 보관 기간, 만료 뒤 응답, 인용과 URL은 ADR-0108 표가 정본이다. 요약: Orders v2 주문 생성·authorize·capture는 6시간(최대 72시간, PayPal GitHub OpenAPI 2.32. 개발자 사이트 현행 2.36에서는 문장이 빠짐), capture refund는 45일(API requests 페이지), Payments v2 authorization capture·void는 문서에 값이 없다. 만료 뒤 같은 키에 대한 응답은 어느 문서에도 없다. 돈이 두 번 움직일 수 있는 엔드포인트는 금액을 명시한 refund뿐이다(authorize는 주문당 하나 `ORDER_ALREADY_AUTHORIZED`, capture는 `final_capture: true`라 `AUTHORIZATION_ALREADY_CAPTURED`, void는 돈을 움직이지 않음).
+엔드포인트별 보관 기간, 만료 뒤 응답, 인용과 URL의 정본은 ADR-0108 표. 요약: Orders v2 주문 생성·authorize·capture 6시간(최대 72시간, PayPal GitHub OpenAPI 2.32. 개발자 사이트 현행 2.36에서 문장 누락), capture refund 45일(API requests 페이지), Payments v2 authorization capture·void는 문서상 값 부재. 만료 뒤 같은 키의 응답은 어느 문서에도 미기재. 돈이 두 번 움직이는 엔드포인트는 금액 명시 refund뿐(authorize는 주문당 하나 `ORDER_ALREADY_AUTHORIZED`, capture는 `final_capture: true`라 `AUTHORIZATION_ALREADY_CAPTURED`, void는 돈 이동 없는 경로).
 
-코드 경로(같은 키를 다시 보내는 곳과 최대 나이)도 ADR-0108 표에 있다. refund에는 나이 상한 없는 경로가 둘(같은 멱등 키 재요청, 운영자 재큐 뒤 worker) 있었다.
+코드 경로(같은 키 재전송 지점과 최대 나이)도 ADR-0108 표. refund의 나이 상한 없는 경로는 둘(같은 멱등 키 재요청, 운영자 재큐 뒤 worker).
 
 ## 방법
 
@@ -45,7 +63,7 @@
 | 변이 | 새 시험 결과 |
 |---|---|
 | 상한 검사 제거(= 현행 코드) | 실패, 0.18 (H1) |
-| workflow가 첫 요청 시각 대신 현재 시각을 넘김 | 실패, 0.18 |
+| workflow의 첫 요청 시각 대신 현재 시각 전달 | 실패, 0.18 |
 | 상한 30일 → 50일 | 실패, 0.18 |
 
 ## 주장 표
@@ -59,6 +77,6 @@
 
 ## 한계
 
-- stub의 키 망각은 실제 PayPal 동작이 아니라 "만료 뒤 같은 키는 새 요청"이라는 보수적 가정이다.
-- 결제 시도 쪽 엔드포인트의 만료 뒤 응답은 문서 인용만 있고 재현하지 않았다. 우선순위(돈이 두 번 움직일 수 있는 경로만 재현)에 따른 범위 밖 결정이다. 재검토 조건은 ADR-0108에 있다.
-- 원자료(gradle 로그, 시험 결과 XML)는 커밋하지 않는다. 표의 수가 정본이다.
+- stub의 키 망각은 실제 PayPal 동작이 아닌 "만료 뒤 같은 키는 새 요청"이라는 보수적 가정.
+- 결제 시도 쪽 엔드포인트의 만료 뒤 응답은 문서 인용뿐, 미재현. 우선순위(돈이 두 번 움직이는 경로만 재현)에 따른 범위 밖 결정. 재검토 조건은 ADR-0108.
+- 원자료(gradle 로그, 시험 결과 XML)는 미커밋. 표의 수가 정본.
