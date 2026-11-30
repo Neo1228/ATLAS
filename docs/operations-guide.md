@@ -741,3 +741,54 @@ Admission `WAITING`/`CHECKOUT_ACTIVE` ticket은 1초 poll에서 `(expires_at, ti
 ## `pg_wal` 볼륨이 가득 찰 때
 
 order DB의 `pg_wal`이 별도 볼륨이고 그 볼륨이 가득 차면 PostgreSQL은 WAL 세그먼트(16MB) 경계를 넘는 쓰기에서 `PANIC: could not write to file "pg_wal/...": No space left on device`로 서버를 종료합니다([EXP-095](03-experiments/EXP-095-fault-injection-deep-cells.md), 로컬 128MiB ext4 볼륨, 경계를 넘은 10/10). 증상은 application의 order DB 연결 실패(5xx)와 DB 로그의 `PANIC`·`No space left`입니다. 복구는 공간 확보뿐입니다: `pg_wal`의 채움 원인을 지우거나 볼륨을 늘리고, 컨테이너가 종료돼 있으면 한 번 시작합니다(`redo`가 끝나고 1~2초 안에 연결을 받았고 `pg_resetwal`은 필요 없었습니다). 재시작 정책(`restart: unless-stopped`)이 있으면 채움이 이어지는 동안 DB가 재시작을 되풀이하며(30초에 8번) 공간을 확보하면 사람 없이 6~9초 안에 복구됩니다. 두 경우 모두 응답받은 예약 유실과 중복 예약은 0이었습니다. 알람은 `pg_wal` 볼륨 사용률(가득 차기 전)과 DB 컨테이너 재시작 횟수에 거는 것이 좋습니다. 이것은 인프라 책임이며 application 설정으로 막을 수 없습니다.
+
+## 운영 경보·복제 장애 조치·원격 PITR 훈련
+
+범위: 로컬/검증 Compose profile의 수치 경보 및 복구 훈련 절차. production SLO로 승인된 값이 아니며, [ADR-0121](02-decisions/adr/ADR-0121-ops-resilience-slos-and-recovery.md)과 [EXP-130](03-experiments/EXP-130-ops-resilience.md)의 acceptance 목표다. production 기본 설정과 환경 변수는 변경하지 않는다.
+
+## 경보 확인
+
+1. `docker compose --profile observability up -d`로 이미 있는 관측 profile을 올린다. 서비스 기본 Compose profile과 application settings는 바꾸지 않는다.
+2. Grafana `ATLAS reliability SLO` 대시보드에서 30일 availability(목표 99.9%), 5분 SLI, `ALERTS{alertstate="firing"}`을 본다. 첫 30일 데이터가 없는 SLI는 빈 값이다.
+3. `./observability/test-alert-rules.sh`는 실제로 target을 중지하지 않는 deterministic Prometheus rule fixture다. Alert condition은 SLO <99.9% for 2m, app/exporter scrape down for 2m, SyncRep synchronous standby count <2 for 1m, synchronous replication replay lag >1 MiB for 2m이다. Resolve는 rule별 `keep_firing_for`(HTTP 5m, SyncRep 2m)를 거친다.
+4. 실제 stack fault injection은 담당자가 공유 측정 잠금을 받은 경우에만 실행한다. fault start/end, alert state timestamp, load1 및 다른 label stack 여부를 기록한다. 사용자에게 영향을 주는 production stack에서는 하지 않는다.
+
+## SyncRep failover drill (측정 승인 필요)
+
+1. 격리된 PostgreSQL 18.6 test stack에서 primary 1개와 synchronous standby 2개를 준비한다. 두 standby가 `pg_stat_replication`에서 `state='streaming'`, `sync_state='sync'`인지 확인한다. 기대 설정은 `synchronous_standby_names='FIRST 2 (standby_a,standby_b)'`, `synchronous_commit=on`이다. PostgreSQL 기본 Compose service는 변경하지 않는다.
+2. 1,000건의 고유 ledger marker를 초당 20건으로 쓰고, 클라이언트가 각 commit 성공을 확인한 ID 목록과 기준 timestamp를 보관한다.
+3. 공유 measure lock 승인 후 primary를 종료하고 standby를 promote한다. RTO는 primary fault timestamp부터 새 primary에서 첫 성공한 read/write까지다. RPO는 primary가 성공을 응답한 marker 중 승격 후 누락된 marker 수다. 목표는 RTO ≤30s, RPO=0.
+4. 승격된 노드와 복제 peer 역할을 확인하고, 새 primary의 ledger를 ID set 및 [ledger audit SQL](../atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql) 9개 invariant로 검사한다. audit 위반은 0건이어야 한다.
+5. replication state가 2로 복귀하는지, 경보가 firing→resolved로 전환하는지 확인한다. 장애 상태를 reset한 뒤에만 다음 run을 시작한다. 미측정 run을 pass로 쓰지 않는다.
+
+## Off-host backup/PITR drill (외부 대상 확인 전 금지)
+
+현재 저장소에 원격 백업 endpoint 설정은 없다. **같은 VM, bind mount, Docker named volume, 같은 host의 MinIO를 off-host라고 부르지 않는다.** 먼저 운영자에게 별도 failure-domain target, endpoint/account/region, 외부 비용/보존 한도, 비밀을 repo에 넣지 않는 workload identity 또는 secret mount 방식을 받아야 한다. 이 입력으로 ADR-0053의 숫자 비용·benefit을 승인하기 전에는 storage provider를 고르거나 stack을 추가하지 않는다.
+
+또한 [ADR-0100](02-decisions/adr/ADR-0100-settlement-ledger-guards.md)은 pgBackRest/WAL-G 도구 비용 비교 시점을 PayPal live 결제 전 또는 원장 분개 2,000,000건 초과로 정했다. EXP-111의 222,000건은 합성 데이터이며 실제 production row count를 조회하지 않았다. 이 사전 gate를 만족했다고 추정하지 말고, target·사용량·비용 근거로 다시 판정한다.
+
+승인된 target을 받은 뒤에만 별도 격리된 backup/restore stack을 만든다.
+
+### 운영자에게 요청할 입력
+
+아래 항목의 **식별자와 정책만** 제공한다. 비밀 값은 채팅·issue·저장소에 보내지 않는다.
+
+- 기존 대상 유형과 endpoint 식별자: managed bucket의 provider/account/region/bucket, 또는 remote POSIX/SSH host와 경로.
+- 별도 failure domain 증거: DB VM/계정/region과 backup target이 공유하지 않는 장애 도메인, 그리고 검증 방법.
+- 인증 주입 방법: workload identity, 단기 자격 증명 또는 repo 밖 secret mount 중 승인된 수단과 test VM에서의 접근 허가.
+- 보존 기간(일), 보존할 base backup 수, 월 저장·요청·egress 비용 상한과 통화, 비용 승인자.
+- 현재 workload로 추정한 WAL bytes/day 또는 이를 안전하게 측정할 소유자와 승인된 측정 창.
+
+선택지는 (A) 이미 운영 중인 managed object-storage endpoint를 pgBackRest/WAL-G repository로 쓰는 안, (B) 기존 별도 host의 POSIX/SSH repository를 pgBackRest remote repository로 쓰는 안, (C) 입력·수치 gate 전까지 보류하는 안이다. A/B 어느 쪽도 사전 선택하지 않는다. C는 host loss 보호를 충족하지 않으며 P1-5를 완료로 표시하지 않는다.
+
+1. 대상과 DB가 다른 failure domain임을 증명하고, target 접근·쓰기·읽기 권한을 secret 값 노출 없이 확인한다.
+2. 1,000 ledger rows를 20 rows/s로 넣고, base backup과 연속 WAL archive를 target에 전송한다. 목표 archive cadence ≤45s와 전달 지연 ≤15s를 각각 기록한다.
+3. 복구 기준 시각 뒤에 합성 데이터 변경과 ledger 손상을 주입하고, primary 복구 절차를 시작한다. RPO = 마지막으로 복구 가능한 ledger write와 fault 사이의 시차. RTO = restore 시작부터 promotion, read/write readiness 및 audit 종료까지다. 목표 RPO ≤60s, RTO ≤120s.
+4. 복원 후 ledger audit SQL 9개 invariant 각각 0건, ID/hash와 기준 시각 행 수 일치를 확인한다. audit 실패면 app traffic을 열지 않는다.
+5. 원자료는 저장소 밖에 보관하고 집계값만 EXP-130에 남긴다. Target 분리 증거나 실제 archive 전달 시각이 없으면 off-host/PITR 완료로 표시하지 않는다.
+
+## 중단·되돌림
+
+- 실험용 standby/restore container는 전용 Compose project label로만 띄우고, drill 종료 후 해당 project만 내린다. 기존 사용자 stack/container는 이름으로 중지하지 않는다.
+- Alert threshold가 가짜 firing 또는 false resolve를 일으키면 sample fixture를 고치고 `promtool test rules`로 재확인한다. 임의로 production 설정을 바꾸지 않는다.
+- 원격 backup 비용/retention이 gate를 통과하지 못하면 off-host infra를 만들지 않고 명시적 미완료 상태를 유지한다.
