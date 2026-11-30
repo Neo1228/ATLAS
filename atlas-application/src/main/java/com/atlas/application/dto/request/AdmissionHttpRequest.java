@@ -25,4 +25,12 @@ public final class AdmissionHttpRequest {
             @NotBlank @Size(max = 128) String skuId,
             @NotBlank @Size(max = 256) String buyerRef) {
     }
+
+    /** hot 표시 전환. */
+    public record MarkHotSku(@NotNull Boolean hotSku) {
+    }
+
+    /** Campaign 없이 Seller-SKU 대기열에 들어갈 때의 구매자 참조. */
+    public record JoinSellerSkuQueue(@NotBlank @Size(max = 256) String buyerRef) {
+    }
 }

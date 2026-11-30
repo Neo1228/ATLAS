@@ -29,6 +29,9 @@ import com.atlas.order.repository.BuyerCheckoutRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CartCheckoutService;
+import com.atlas.admission.exception.AdmissionException;
+import com.atlas.admission.model.CheckoutSlotReleaseReason;
+import com.atlas.admission.service.AdmissionService;
 import com.atlas.order.service.CheckoutFinalizationService;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.LocationReservationService;
@@ -71,6 +74,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     private final Duration checkoutWindow;
     private final Optional<LocationReservationService> locationReservations;
     private final Optional<CheckoutFinalizationService> reservationFinalizer;
+    private final AdmissionService admission;
 
     private final boolean splitAllocationEnabled;
     private final Optional<LocationClient> locationClient;
@@ -109,10 +113,12 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
             @Value("${atlas.checkout-buyer-limit.sku-hold-budget-window:PT2H}") Duration skuHoldBudgetWindow,
             Optional<LocationClient> locationClient,
             Optional<LocationReservationService> locationReservations,
-            Optional<CheckoutFinalizationService> reservationFinalizer) {
+            Optional<CheckoutFinalizationService> reservationFinalizer,
+            AdmissionService admission) {
         this.locationClient = locationClient;
         this.locationReservations = locationReservations;
         this.reservationFinalizer = reservationFinalizer;
+        this.admission = Objects.requireNonNull(admission);
         this.carts = Objects.requireNonNull(carts);
         this.sellerSkus = Objects.requireNonNull(sellerSkus);
         this.sellerCoupons = Objects.requireNonNull(sellerCoupons);
@@ -140,7 +146,13 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     @Override
     public CheckoutResponse checkout(String buyerRef, String idempotencyKey,
                                      List<SellerCouponRequest> selections) {
-        return checkout(buyerRef, idempotencyKey, selections, null);
+        return checkout(buyerRef, idempotencyKey, selections, null, null);
+    }
+
+    @Override
+    public CheckoutResponse checkout(String buyerRef, String idempotencyKey,
+                                     List<SellerCouponRequest> selections, String queueTicketId) {
+        return checkout(buyerRef, idempotencyKey, selections, queueTicketId, null);
     }
 
     @Override
@@ -148,7 +160,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         if (spendingCapWon <= 0) {
             throw new OrderException(OrderException.Code.INVALID_REQUEST, "Spending cap must be positive");
         }
-        return checkout(buyerRef, idempotencyKey, List.of(), spendingCapWon);
+        return checkout(buyerRef, idempotencyKey, List.of(), null, spendingCapWon);
     }
 
     @Override
@@ -175,14 +187,15 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     }
 
     private CheckoutResponse checkout(String buyerRef, String idempotencyKey,
-                                      List<SellerCouponRequest> selections, Long spendingCapWon) {
+                                      List<SellerCouponRequest> selections, String queueTicketId,
+                                      Long spendingCapWon) {
         validate(buyerRef, idempotencyKey);
         Map<UUID, String> couponCodes = normalizeCouponSelections(selections);
         UUID checkoutId;
         RemoteStock stock = locationReservationEnabled() ? remoteCandidates(buyerRef) : RemoteStock.NONE;
         try {
             checkoutId = transactions.execute(status ->
-                    checkoutLocked(buyerRef, idempotencyKey, couponCodes, stock, spendingCapWon));
+                    checkoutLocked(buyerRef, idempotencyKey, couponCodes, stock, queueTicketId, spendingCapWon));
         } catch (ArithmeticException overflow) {
             // 단가에는 상한이 없으므로 Buyer 예약 수량 상한 안에서도 가격 × 수량이 long 을 넘칠 수 있다.
             // 이것은 클라이언트가 만든 입력 오류이며 500 이 아니라 400 이어야 한다.
@@ -200,7 +213,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     }
 
     private UUID checkoutLocked(String buyerRef, String idempotencyKey, Map<UUID, String> couponCodes,
-                                RemoteStock stock, Long spendingCapWon) {
+                                RemoteStock stock, String queueTicketId, Long spendingCapWon) {
         CartResponse cart = carts.lockForCheckout(buyerRef);
         BuyerCheckout existing = checkouts.findByBuyerRefAndIdempotencyKey(buyerRef, idempotencyKey)
                 .orElse(null);
@@ -224,6 +237,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         if (cart.items().isEmpty()) {
             throw new OrderException(OrderException.Code.INVALID_REQUEST, "Cannot checkout an empty cart");
         }
+        UUID hotSkuTicketId = requireHotSkuTicket(buyerRef, cart.items(), queueTicketId);
         Instant now = clock.instant();
         // Buyer별 상한의 확인과 생성 사이에 같은 Buyer의 다른 checkout이 끼어들지 않는다는 전제는 첫 줄의 cart 행 잠금
         // (SELECT ... FOR UPDATE)에 기댄다. cart를 거치지 않고 BuyerCheckout을 만드는 경로가 생기면 이 전제가 깨진다.
@@ -307,8 +321,49 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         if (!locationReservationEnabled()) {
             carts.clearForCheckout(buyerRef);
         }
+        if (hotSkuTicketId != null) {
+            admission.releaseSellerSkuCheckoutSlot(hotSkuTicketId,
+                    CheckoutSlotReleaseReason.INITIAL_AUTHORIZE_SUBMITTED);
+        }
         return checkoutId;
     }
+
+    /**
+     * 장바구니의 hot Seller-SKU(ADR-0124)에 대해 admission ticket을 확인한다. hot SKU가 없으면 null이다.
+     * 한 장바구니에 hot SKU가 둘 이상이면 ticket 하나로 어느 SKU의 slot인지 모호하므로 거절한다(가장 작은 규칙).
+     * ticket이 없으면 QUEUE_REQUIRED, 아직 대기 중이면 QUEUE_WAITING(위치·재시도 힌트)을 던진다.
+     * 이 메서드가 CHECKOUT_STARTED로 바꾼 ticket은 checkout transaction이 성공할 때만 CHECKOUT_SUBMITTED가 된다.
+     */
+    private UUID requireHotSkuTicket(String buyerRef, List<CartItemResponse> items, String queueTicketId) {
+        Set<HotSellerSku> hotSellerSkus = new TreeSet<>(Comparator.comparing(HotSellerSku::sellerId)
+                .thenComparing(HotSellerSku::skuId));
+        for (CartItemResponse item : items) {
+            if (admission.isHotSku(item.sellerId(), item.skuId())) {
+                hotSellerSkus.add(new HotSellerSku(item.sellerId(), item.skuId()));
+            }
+        }
+        if (hotSellerSkus.isEmpty()) return null;
+        if (hotSellerSkus.size() > 1) {
+            throw new OrderException(OrderException.Code.INVALID_REQUEST,
+                    "A cart may contain only one hot Seller-SKU per checkout");
+        }
+        HotSellerSku hot = hotSellerSkus.iterator().next();
+        if (queueTicketId == null || queueTicketId.isBlank()) {
+            throw new AdmissionException(AdmissionException.Code.QUEUE_REQUIRED,
+                    "Hot Seller-SKU checkout requires a queue ticket: " + hot.skuId(), 5);
+        }
+        UUID ticketId;
+        try {
+            ticketId = UUID.fromString(queueTicketId.trim());
+        } catch (IllegalArgumentException invalid) {
+            throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST,
+                    "Queue ticket ID is invalid: " + queueTicketId);
+        }
+        admission.requireSellerSkuCheckoutSlot(hot.sellerId(), hot.skuId(), ticketId, buyerRef);
+        return ticketId;
+    }
+
+    private record HotSellerSku(UUID sellerId, String skuId) { }
 
     /**
      * 장바구니를 현재 판매 가능한 SKU 가격으로 계산한다. checkout과 미리보기가 같은 계산을 쓰므로
