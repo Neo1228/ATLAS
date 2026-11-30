@@ -1,0 +1,105 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+# This is a deterministic fault injection at the Prometheus rule-evaluation layer:
+# sustained 5xx traffic and a stopped application target exercise alert transitions.
+tests:
+  - name: availability SLO alert fires and resolves after clean traffic
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{status="200",uri="/api/orders"}'
+        values: '0+55x20'
+      - series: 'http_server_requests_seconds_count{status="500",uri="/api/orders"}'
+        values: '0+5x5 25x15'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: AtlasAvailabilitySLOBurn
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasAvailabilitySLOBurn
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "ATLAS HTTP availability is below the 99.9% SLO"
+              description: "5-minute availability is 95.65%; objective is 99.9% over 30 days."
+      - eval_time: 13m
+        alertname: AtlasAvailabilitySLOBurn
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasAvailabilitySLOBurn
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "ATLAS HTTP availability is below the 99.9% SLO"
+              description: "5-minute availability is 97.78%; objective is 99.9% over 30 days."
+      - eval_time: 15m
+        alertname: AtlasAvailabilitySLOBurn
+        exp_alerts: []
+
+  - name: target outage fires after 2m and resolves 5m after recovery
+    interval: 1m
+    input_series:
+      - series: 'up{job="atlas-application",instance="application:8081"}'
+        values: '1 1 0 0 0 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AtlasApplicationTargetDown
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasApplicationTargetDown
+              instance: application:8081
+              job: atlas-application
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "ATLAS application metrics target is unavailable"
+              description: "Prometheus has failed to scrape the application for at least 2 minutes."
+      - eval_time: 9m
+        alertname: AtlasApplicationTargetDown
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasApplicationTargetDown
+              instance: application:8081
+              job: atlas-application
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "ATLAS application metrics target is unavailable"
+              description: "Prometheus has failed to scrape the application for at least 2 minutes."
+      - eval_time: 10m
+        alertname: AtlasApplicationTargetDown
+        exp_alerts: []
+
+  - name: SyncRep standby-count fault fires and resolves after both recover
+    interval: 1m
+    input_series:
+      - series: 'sync_replication_configured'
+        values: '1 1 1 1 1 1 1 1 1'
+      - series: 'sync_replication_synchronous_standby_count'
+        values: '2 2 1 1 1 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AtlasSyncStandbyCountLow
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasSyncStandbyCountLow
+              severity: page
+              service: postgres
+            exp_annotations:
+              summary: "Fewer than 2 synchronous PostgreSQL standbys are available"
+              description: "The SyncRep drill requires both configured standbys; current synchronous count is 1."
+      - eval_time: 6m
+        alertname: AtlasSyncStandbyCountLow
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasSyncStandbyCountLow
+              severity: page
+              service: postgres
+            exp_annotations:
+              summary: "Fewer than 2 synchronous PostgreSQL standbys are available"
+              description: "The SyncRep drill requires both configured standbys; current synchronous count is 1."
+      - eval_time: 7m
+        alertname: AtlasSyncStandbyCountLow
+        exp_alerts: []
