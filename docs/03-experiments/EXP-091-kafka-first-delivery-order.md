@@ -240,6 +240,23 @@ sequenceDiagram
 
 도구 캡처: [PR #660의 evidence 브랜치](https://github.com/Neo1228/ATLAS/tree/evidence)(2026-12-01 확인 시 `pr-660/` 디렉터리 미게시, 화면 캡처 0건).
 
+## 2026-12-01 재현 시도와 차이 분석
+
+원래 캠페인 조건(부하·pause·producer 설정)에 맞춘 `RelayOrderRepro` `none` 조건 재실행.
+
+- 조건: broker `apache/kafka:3.9.1` 단일 KRaft, 토픽 3 파티션, producer `acks=all`·idempotence·delivery 10초·request 5초·linger 5ms·max.in.flight 5, relay 묶음 500, 초당 20 workflow(v1, 1초 뒤 v2), 부하 10초 뒤 `docker pause` 20초, 시행 18개가 pause 공유, 6 phase.
+- 호스트 부하: 원 캠페인 load1 20~30. 이번에는 인위적 CPU 부하로 1분 load1 12.99에서 시작해 실행 중 20~36 구간 형성(원래 범위 이상).
+- 결과: 108 시행-phase에서 위반 0, phase별 중복 412~434건·유실 0. 95% 상한 약 2.8%(rule of three). 같은 날 음성 대조군(`reverse`) 120/120 검출.
+
+### 차이 원인
+
+1. 확인: 144회 비교의 11/144는 재현기 `none` 모드가 아니라 운영 publisher 클래스(`real` 모드) 실행. `real` 모드 구동 스크립트는 저장소에 없어 이번에 재실행 불가. `none` 모드는 relay 루프를 메모리 이벤트 로그 위에서 흉내 내므로 같은 조건이라도 다른 층의 측정.
+2. 확인: 이 재현기는 producer를 시행마다 고정. 실제 스택의 2/35는 앱 2대·lease·DB cursor가 있고, 실패한 묶음을 든 producer가 lease를 놓은 뒤 다른 replica가 cursor부터 이어 보내는 경로 존재. 이 경로의 부재로 epoch 증가와 교차 producer 순서 역전이 생길 조건 미형성.
+3. 추정: 호스트 부하의 성질 차이(원 캠페인 I/O·스케줄링 압력, 이번 CPU spin). load1은 더 높지만 pause/unpause와 delivery timeout이 겹치는 시각 분포는 미확인.
+4. 확인: 이번 결과는 `none` 모드의 위반 확률 ≤2.8% 상한이며, 원래 관측(3/16, 11/144)의 반증 근거로는 부적합.
+
+정본은 아래 표(운영 클래스 11/144, 실제 스택 2/35) 유지. `none` 모드 0/108은 재현기 단순화로 미재현으로 기록.
+
 ## 이 결과가 증명하는 것과 아닌 것
 
 - 증명한 것: 이 스택에서 broker pause 뒤 relay 묶음 하나가 한 파티션에 producer batch 여럿으로 걸린 상태에서 실패하면, 높은 버전이 낮은 버전보다 먼저 첫 전달되는 일이 약 6~8%의 시행-단계(한 단계 안에서 workflow의 약 1~2%)에서 일어나고, 묶음을 batch 하나 크기의 덩어리로 나눠 하나씩 끝내면 운영 클래스 144 시행-단계에서 0(95% 상한 2.1%).
