@@ -21,8 +21,8 @@ SELECT s.journal_id,
        s.gross,
        s.gross * 3 / 100,
        s.gross * 5 / 100,
-       now() - ((s.g * 7919) % 730) * interval '1 day' - ((s.g * 13) % 1440) * interval '1 minute'
-  FROM (SELECT journal_id, g, 10000 + (g * 7919) % 190000 AS gross FROM seeded_journal) s;
+       now() - ((s.g::bigint * 7919) % 730) * interval '1 day' - ((s.g * 13) % 1440) * interval '1 minute'
+  FROM (SELECT journal_id, g, 10000 + (g::bigint * 7919) % 190000 AS gross FROM seeded_journal) s;
 
 INSERT INTO settlement_entry
     (journal_id, seller_id, account_code, entry_side, amount_won, recorded_at)
