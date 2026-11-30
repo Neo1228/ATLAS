@@ -1,0 +1,57 @@
+{
+  "uid": "atlas-reliability-local",
+  "title": "ATLAS reliability SLO",
+  "tags": ["atlas", "reliability", "slo"],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "15s",
+  "time": { "from": "now-30d", "to": "now" },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP availability (30 days; objective 99.9%)",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 0.999 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "values": false }, "orientation": "auto", "textMode": "auto", "colorMode": "value", "graphMode": "area", "justifyMode": "auto" },
+      "targets": [{ "expr": "atlas:http_availability:ratio30d", "refId": "A", "legendFormat": "30d availability" }]
+    },
+    {
+      "id": 2,
+      "title": "HTTP availability (5 minutes; alert below 99.9% for 2m)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 8, "y": 0, "w": 16, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [{ "expr": "atlas:http_availability:ratio5m", "refId": "A", "legendFormat": "5m availability" }]
+    },
+    {
+      "id": 3,
+      "title": "Firing reliability alerts",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 0, "y": 6, "w": 24, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0, "max": 1 }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [{ "expr": "ALERTS{alertstate=\"firing\",service=~\"atlas-application|postgres\"}", "refId": "A", "legendFormat": "{{alertname}}: {{service}}" }]
+    }
+  ]
+}
