@@ -225,27 +225,7 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
         // 그 세션의 xact_start 를 볼 수 없음)로 마감이 여러 번 돈다. 그 항목은 커서 아래로 들어가면 안 된다.
         try (Connection writer = DriverManager.getConnection(POSTGRES.getJdbcUrl(), WRITER_ROLE, PROBE_PASSWORD)) {
             writer.setAutoCommit(false);
-            UUID uncommitted;
-            try (var statement = writer.prepareStatement("""
-                    WITH j AS (
-                        INSERT INTO settlement_journal (source_order_id, source_attempt_id, seller_id, currency,
-                            gross_amount_won, recorded_at)
-                        VALUES (gen_random_uuid(), gen_random_uuid(), ?, 'KRW', 7000, now()) RETURNING journal_id),
-                    e AS (
-                        INSERT INTO settlement_entry (journal_id, seller_id, account_code, entry_side, amount_won,
-                            recorded_at)
-                        SELECT journal_id, ?, x.account_code, x.side, 7000, now() FROM j
-                        CROSS JOIN (VALUES ('PSP_CLEARING', 'DEBIT'), ('SELLER_PAYABLE', 'CREDIT')) x(account_code, side)
-                        RETURNING entry_id)
-                    SELECT entry_id FROM e ORDER BY entry_id LIMIT 1
-                    """)) {
-                statement.setObject(1, seller);
-                statement.setObject(2, seller);
-                try (var result = statement.executeQuery()) {
-                    result.next();
-                    uncommitted = result.getObject(1, UUID.class);
-                }
-            }
+            UUID uncommitted = insertUncommittedBalancedEntry(writer, seller);
             awaitClockPast(uncommitted);
             settlement.recordCapture(new SettlementPostingRequest.Capture(UUID.randomUUID(), UUID.randomUUID(), seller, 11_000));
             for (int round = 0; round < 4; round++) {
@@ -256,6 +236,40 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
             writer.commit();
         }
         foldAll();
+        assertThat(balance(seller)).isEqualTo(ledgerSum(seller));
+        assertThat(jdbc.queryForObject("SELECT payable_won FROM settlement_seller_balance_checkpoint WHERE seller_id = ?",
+                Long.class, seller)).isEqualTo(ledgerSum(seller).get(0));
+    }
+
+    @Test
+    void reportedCursorLagGrowsWhileAnOldXidIsUnsettledAndReturnsAfterCommit() throws Exception {
+        probeRoles();
+        UUID seller = seller();
+        settlement.recordCapture(new SettlementPostingRequest.Capture(UUID.randomUUID(), UUID.randomUUID(), seller, 30_000));
+        foldAll();
+        long settledLag = checkpoints.cursorLagSeconds();
+
+        try (Connection writer = DriverManager.getConnection(POSTGRES.getJdbcUrl(), WRITER_ROLE, PROBE_PASSWORD)) {
+            writer.setAutoCommit(false);
+            UUID uncommitted = insertUncommittedBalancedEntry(writer, seller);
+            awaitClockPast(uncommitted);
+            for (int round = 0; round < 4; round++) {
+                foldOnceAs(FOLD_ROLE);
+            }
+            // 커서를 멈춘 상태는 예외가 아니라 pending 미정착이다. 이때 지연이 자라야 운영이 경보할 수 있다.
+            assertThat(jdbc.queryForObject("""
+                    SELECT pending_xid IS NOT NULL AND pg_snapshot_xmin(pg_current_snapshot()) > pending_xid
+                    FROM settlement_balance_checkpoint_cursor
+                    """, Boolean.class)).as("pending stays unsettled while the old xid is open").isFalse();
+            Thread.sleep(1_200);
+            long stalledLag = checkpoints.cursorLagSeconds();
+            assertThat(stalledLag).isGreaterThanOrEqualTo(1L);
+            assertThat(stalledLag).isGreaterThan(settledLag);
+            writer.commit();
+        }
+
+        foldAll();
+        assertThat(checkpoints.cursorLagSeconds()).isLessThan(2L);
         assertThat(balance(seller)).isEqualTo(ledgerSum(seller));
         assertThat(jdbc.queryForObject("SELECT payable_won FROM settlement_seller_balance_checkpoint WHERE seller_id = ?",
                 Long.class, seller)).isEqualTo(ledgerSum(seller).get(0));
@@ -360,6 +374,30 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
         });
         assertThat(jdbc.queryForObject("SELECT to_regclass('settlement_seller_balance_checkpoint') IS NOT NULL",
                 Boolean.class)).isTrue();
+    }
+
+    /** 마감 역할이 아닌 쓰기 연결에서 커밋하지 않은 균형 항목 한 쌍을 넣고 그 첫 항목 id를 돌려준다. */
+    private UUID insertUncommittedBalancedEntry(Connection writer, UUID seller) throws Exception {
+        try (var statement = writer.prepareStatement("""
+                WITH j AS (
+                    INSERT INTO settlement_journal (source_order_id, source_attempt_id, seller_id, currency,
+                        gross_amount_won, recorded_at)
+                    VALUES (gen_random_uuid(), gen_random_uuid(), ?, 'KRW', 7000, now()) RETURNING journal_id),
+                e AS (
+                    INSERT INTO settlement_entry (journal_id, seller_id, account_code, entry_side, amount_won,
+                        recorded_at)
+                    SELECT journal_id, ?, x.account_code, x.side, 7000, now() FROM j
+                    CROSS JOIN (VALUES ('PSP_CLEARING', 'DEBIT'), ('SELLER_PAYABLE', 'CREDIT')) x(account_code, side)
+                    RETURNING entry_id)
+                SELECT entry_id FROM e ORDER BY entry_id LIMIT 1
+                """)) {
+            statement.setObject(1, seller);
+            statement.setObject(2, seller);
+            try (var result = statement.executeQuery()) {
+                result.next();
+                return result.getObject(1, UUID.class);
+            }
+        }
     }
 
     /** 마감이 이 호출 시각 전에 커밋된 항목을 모두 접을 때까지 마감을 돌린다(시간 상한 안에서 조건을 기다림). */

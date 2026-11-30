@@ -15,12 +15,16 @@ import org.springframework.stereotype.Component;
 /**
  * 판매자 잔액 마감을 주기적으로 앞으로 옮긴다(ADR-0104). 마감이 멈춰도 잔액은 정확하다(꼬리를 더 읽을 뿐). 그래서 실패는
  * 기록만 하고 다음 주기에 다시 한다. 한 주기에 batch 를 여러 번 돌려 배포 직후 이력 전체를 따라잡는다.
+ *
+ * <p>pending 경계가 끝나지 않아 마감이 멈추는 것은 실패가 아니라 정상 반환이므로 실패 카운터가 오르지 않는다. 그 상태를
+ * 운영에서 볼 수 있게 커서 지연(초)을 게이지로 낸다(EXP-142). 경보 임계는 observability/alerts.yml 이다.
  */
 @Component
 @ConditionalOnProperty(name = "atlas.settlement.balance-checkpoint.enabled", havingValue = "true", matchIfMissing = true)
 public class SettlementBalanceCheckpointWorker {
     private static final Logger LOGGER = LoggerFactory.getLogger(SettlementBalanceCheckpointWorker.class);
     private static final long FAILURE_LOG_INTERVAL_NANOS = Duration.ofMinutes(5).toNanos();
+    static final String CURSOR_LAG_METRIC = "atlas.settlement.balance_checkpoint.cursor_lag_seconds";
 
     private final SettlementBalanceCheckpointService checkpoints;
     private final MeterRegistry meters;
@@ -28,6 +32,7 @@ public class SettlementBalanceCheckpointWorker {
     private final int maxBatchesPerRun;
     private final Duration safetyLag;
     private final AtomicLong lastFailureLogNanos = new AtomicLong();
+    private final AtomicLong cursorLagSeconds;
 
     public SettlementBalanceCheckpointWorker(
             SettlementBalanceCheckpointService checkpoints,
@@ -46,6 +51,7 @@ public class SettlementBalanceCheckpointWorker {
         this.batchSize = batchSize;
         this.maxBatchesPerRun = maxBatchesPerRun;
         this.safetyLag = safetyLag;
+        this.cursorLagSeconds = meters.gauge(CURSOR_LAG_METRIC, new AtomicLong(), AtomicLong::get);
     }
 
     @Scheduled(
@@ -53,6 +59,7 @@ public class SettlementBalanceCheckpointWorker {
             fixedDelayString = "${atlas.settlement.balance-checkpoint.poll-interval:PT10S}")
     public void fold() {
         try {
+            cursorLagSeconds.set(checkpoints.cursorLagSeconds());
             for (int batch = 0; batch < maxBatchesPerRun; batch++) {
                 if (!checkpoints.foldOnce(batchSize, safetyLag)) {
                     return;

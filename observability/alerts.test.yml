@@ -103,3 +103,38 @@ tests:
       - eval_time: 7m
         alertname: AtlasSyncStandbyCountLow
         exp_alerts: []
+
+  - name: seller balance checkpoint stall fires after 15m above 10m lag and keeps firing 5m
+    interval: 1m
+    input_series:
+      - series: 'atlas_settlement_balance_checkpoint_cursor_lag_seconds{job="atlas-application",instance="application:8081"}'
+        values: '300 300 601 601 601 601 601 601 601 601 601 601 601 601 601 601 601 601 601 601 300 300 300 300 300 300 300 300'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: AtlasSettlementBalanceCheckpointStalled
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: AtlasSettlementBalanceCheckpointStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasSettlementBalanceCheckpointStalled
+              job: atlas-application
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "Seller balance checkpoint cursor is more than 10 minutes behind"
+              description: "Cursor lag is 601 seconds and has stayed above 600 seconds for 15 minutes. A transaction holding an old xid (possibly idle in transaction) stops the checkpoint; balances stay correct but the unaggregated tail grows. Find it with pg_stat_activity backend_xid/xact_start (operations guide, seller balance checkpoint)."
+      - eval_time: 22m
+        alertname: AtlasSettlementBalanceCheckpointStalled
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasSettlementBalanceCheckpointStalled
+              job: atlas-application
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "Seller balance checkpoint cursor is more than 10 minutes behind"
+              description: "Cursor lag is 601 seconds and has stayed above 600 seconds for 15 minutes. A transaction holding an old xid (possibly idle in transaction) stops the checkpoint; balances stay correct but the unaggregated tail grows. Find it with pg_stat_activity backend_xid/xact_start (operations guide, seller balance checkpoint)."
+      - eval_time: 26m
+        alertname: AtlasSettlementBalanceCheckpointStalled
+        exp_alerts: []

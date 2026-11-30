@@ -101,6 +101,18 @@ public class SettlementBalanceCheckpointRepository {
         jdbc.update("UPDATE settlement_balance_checkpoint_cursor SET entry_id = ?, folded_at = now()", to);
     }
 
+    /**
+     * 커서가 현재 시각보다 얼마나 뒤처졌는지(초). 정상이면 안전 지연(기본 5분) 근처다. pending 경계가 끝나지 않아
+     * 커서가 멈추면 이 값이 자란다. 아직 마감한 적이 없으면(커서 0) uuid 추출이 NULL이라 0을 돌려준다.
+     */
+    public long cursorLagSeconds() {
+        Long lag = jdbc.queryForObject("""
+                SELECT COALESCE(EXTRACT(EPOCH FROM now() - uuid_extract_timestamp(entry_id)), 0)::bigint
+                FROM settlement_balance_checkpoint_cursor
+                """, Long.class);
+        return lag == null ? 0 : lag;
+    }
+
     /** 이 시각에 만들어질 수 있는 가장 작은 UUIDv7(밀리초 이하 비트와 난수 비트가 0). */
     public static UUID uuidV7Floor(Instant at) {
         long millis = at.toEpochMilli();
