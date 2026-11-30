@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.IdGenerator;
 
+/** pull 전용 idempotency key로 provider pull 관측을 payment 도메인 검증을 거쳐 적용하는 서비스 구현. */
 @Service
 public class PayPalPullReconciliationServiceImpl implements PayPalPullReconciliationService {
     private final PaymentRefundRepository refunds;

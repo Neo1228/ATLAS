@@ -18,7 +18,7 @@ import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-/** Compares provider facts with payment and journal facts; it is intentionally read-only. */
+/** provider 사실을 payment·journal 사실과 비교한다. 의도적으로 읽기 전용이다. */
 @Service
 @ConditionalOnProperty(name = "atlas.payment.provider", havingValue = "paypal")
 public class PayPalTransactionReconciliationService {
