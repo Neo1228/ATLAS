@@ -59,12 +59,14 @@
 
 1. `postgres:18.6` 컨테이너(`atlasexp=lt`)에 V1~V24 마이그레이션을 순서대로 적용.
 2. fixture: 판매자 1명, 분개 50,000 + 항목 100,000을 id를 40~30분 전으로 두고 삽입. V7 원장 트리거는 fixture 적재 동안만 `session_replication_role=replica`로 생략(측정 대상은 마감 커서이고 원장 무결성은 EXP-111·EXP-115의 범위).
-3. 마감을 여러 번 돌려 커서를 `now() - 5분`까지 이동. 이어서 현재 시각 항목 3,000건을 넣어 꼬리 기준선 생성.
+3. 마감을 여러 번 돌려 커서를 `now() - 5분`까지 이동한 뒤, 현재 시각 항목 3,000건을 넣어 꼬리 기준선 생성.
 4. 초당 10건 쓰기(`CALL` 절차, 회차마다 커밋)·초당 1회 마감(`exp142_fold_once`, 서비스의 `foldOnce` 문장 그대로)·초당 1회 표본을 각각 별도 세션으로 실행.
    - 표본 항목: 커서 id·커서 지연(초)·꼬리 건수(`entry_id >= cursor`)·`pending_settled`·hold 세션의 `backend_xid` 유무·전체 항목 수
 5. 표본이 안정된 뒤 `BEGIN; INSERT INTO exp142_hold_probe ...; SELECT pg_sleep(120); COMMIT;`을 `application_name=exp142_hold`로 기동하고 `backend_xid`가 채워진 것을 확인. 정지 창은 그 시점부터 120초, H1은 앞 60초, H4는 120초 전체.
-6. 커밋 뒤 60초를 더 표본해 H2 확인. 이어서 `BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM settlement_entry; SELECT pg_sleep(60); COMMIT;`을 60초 기동해 H3 측정.
-7. 모든 시각 측정은 `bash .omp/scripts/measure-lock.sh acquire lt 40` 아래에서 수행. 시작·끝 load1과 다른 `atlasexp` 라벨 스택 유무를 기록하고, load1 > 8이거나 다른 라벨 스택이 있으면 그 창을 오염으로 표시.
+6. 커밋 뒤 60초를 더 표본해 H2를 확인한 뒤, `BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM settlement_entry; SELECT pg_sleep(60); COMMIT;`을 60초 기동해 H3 측정.
+7. 모든 시각 측정은 `bash .omp/scripts/measure-lock.sh acquire lt 40` 아래에서 수행.
+   - 시작·끝 load1과 다른 `atlasexp` 라벨 스택 유무 기록
+   - load1 > 8이거나 다른 라벨 스택이 있으면 그 창을 오염으로 표시
 
 ### 측정 환경
 
@@ -134,7 +136,8 @@
 
 **xid를 가진 트랜잭션 하나로 마감 커서가 119.1초 정지하고 꼬리가 커밋 수만큼 1:1 성장. 이 정지는 실패 카운터·로그를 남기지 않아 최소 가드(게이지+경보) 채택.**
 
-1. **정지는 xid 수명 전체.** hold가 xid를 받은 뒤 첫 마감이 새 pending(`pending_xid` > hold xid)을 남기고, 그다음 마감부터 `pg_snapshot_xmin`이 hold xid를 넘지 못해 커서가 정지.
+1. **정지는 xid 수명 전체**: hold가 xid를 받은 뒤 첫 마감이 새 pending(`pending_xid` > hold xid)을 남기는 지점.
+   - 그다음 마감부터 `pg_snapshot_xmin`이 hold xid를 넘지 못해 커서가 정지
    - 119.1초 동안 커서는 한 번도 움직이지 않았고, 정지 표본 109개가 모두 미정착
 2. **꼬리는 커밋 항목과 1:1로 성장.** 정지 중 커밋된 항목은 전부 커서 위에 잔존(H1·H4 비 1.000, 오차 0건).
    - 꼬리 = (안전 지연 + 정지 시간) × 쓰기 속도 → 정지가 무기한이면 꼬리도 무기한
@@ -198,7 +201,9 @@
 1. `postgres:18.6` 컨테이너(`atlasexp=lt`)에 V1~V24를 적용.
 1. fixture: 판매자 1명, 분개 50,000 + 항목 100,000을 `session_replication_role=replica`로 삽입.
    - id는 `now() - 40분`부터 12ms 간격으로 생성. 마감 8회로 커서를 `now() - 5분`까지 이동(지연 300.12초, 꼬리 0 확인)
-1. 현재 시각 항목 3,000건 삽입 → 쓰기 10회/초(회차당 분개 1 + 항목 2, 회차마다 커밋)·마감 1회/초·1초 표본을 각각 별도 세션으로 실행. 표본 SQL:
+1. 현재 시각 항목 3,000건 삽입 뒤 쓰기 10회/초(회차당 분개 1 + 항목 2, 회차마다 커밋)·마감 1회/초·1초 표본을 각각 별도 세션으로 실행.
+
+표본 SQL:
 
 ```sql
 SELECT clock_timestamp(), entry_id,
@@ -209,4 +214,4 @@ SELECT clock_timestamp(), entry_id,
 FROM settlement_balance_checkpoint_cursor c;
 ```
 
-1. `BEGIN; INSERT INTO exp142_hold_probe(ts) VALUES (now()); SELECT pg_sleep(120); COMMIT;`을 `application_name=exp142_hold`로 기동하고 `backend_xid`가 채워진 것을 확인. 커밋 뒤 60초를 더 표본한 다음, `BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM settlement_entry; SELECT pg_sleep(60); COMMIT;`을 60초 기동.
+1. `BEGIN; INSERT INTO exp142_hold_probe(ts) VALUES (now()); SELECT pg_sleep(120); COMMIT;`을 `application_name=exp142_hold`로 기동해 `backend_xid`가 채워진 것을 확인한 뒤, 커밋 뒤 60초를 더 표본하고 `BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM settlement_entry; SELECT pg_sleep(60); COMMIT;`을 60초 기동.

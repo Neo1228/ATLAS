@@ -11,9 +11,11 @@
 
 ## 문제
 
-- ADR-0120의 provider phase claim(#798)은 같은 결제 시도의 authorize·capture를 PostgreSQL claim으로 인스턴스 간 한 번만 실행
-- EXP-129는 두 `PaymentServiceImpl` 인스턴스를 한 JVM 안에서 띄워 provider 호출 1회를 확인했지만, 실제 OS process 두 개·공유 PostgreSQL·bootJar 배포 조건의 호출 수는 미재측정
-- EXP-118 P-N2의 유일한 교차 프로세스 수치는 claim 이전 코드에서 100 request ID당 capture 113·112건이었고, 두 요청의 도착 순서에 따라 중복이 사라져 재현이 약한 상태
+- ADR-0120의 provider phase claim(#798): authorize·capture를 claim으로 인스턴스 간 한 번 실행
+- EXP-129는 두 `PaymentServiceImpl` 인스턴스를 한 JVM 안에서 띄워 provider 호출 1회를 확인
+- 실제 OS process 두 개·공유 PostgreSQL·bootJar 배포 조건의 호출 수는 미재측정
+- EXP-118 P-N2의 유일한 교차 프로세스 수치는 claim 이전 코드에서 100 request ID당 capture 113·112건
+- 두 요청의 도착 순서에 따라 중복이 사라져 재현이 약한 상태
 
 ## 측정 조건
 
@@ -32,7 +34,8 @@
 - 같은 호스트에 PostgreSQL 18.6 컨테이너 1개(`127.0.0.1:18632`)와 Mailpit을 띄우고, bootJar JVM 두 개를 host process로 실행
   - A는 `127.0.0.1:18681`, B는 `127.0.0.1:18682`이며 같은 DB·같은 JWT 서명 비밀 사용
 - PayPal은 loopback counting stub(`127.0.0.1:18699`)만 사용. 실 Sandbox·외부 네트워크 0건
-  - stub 제공 endpoint: create order·order GET·authorize·authorization capture·OAuth token·BOK ECOS 환율
+  - stub 제공 endpoint(결제): create order, order GET, authorize, authorization capture
+  - stub 제공 endpoint(보조): OAuth token, BOK ECOS 환율
   - 모든 authorize·capture HTTP 호출을 `PayPal-Request-Id`별로 기록
 - stub 지연은 authorize 50 ms, capture 80 ms로 고정. 두 반환 요청이 겹치는 창을 일정하게 만들기 위해서
 - `driver.py` 1회 절차:
@@ -46,7 +49,7 @@
 
 ## 결과
 
-n = 100. BEFORE 1회, AFTER 2회. 호스트 전체 측정 잠금 아래에서 실행했고, arm 시작·끝 load1은 12 미만(아래). 표는 AFTER 두 번째 회차.
+n = 100, BEFORE 1회·AFTER 2회. 호스트 전체 측정 잠금 아래에서 실행했고 arm 시작·끝 load1은 12 미만(아래)이며, 표는 AFTER 두 번째 회차.
 
 | 지표 | BEFORE(claim revert) | AFTER(#798) |
 |---|---|---|
@@ -71,7 +74,8 @@ n = 100. BEFORE 1회, AFTER 2회. 호스트 전체 측정 잠금 아래에서 �
 ### 해석
 
 - **BEFORE 재현.** 100 request ID 중 96개가 capture를 2번 호출 → 합계 196건
-  - barrier와 고정 stub 지연으로 두 반환 요청이 겹치는 창을 일정하게 만들어 EXP-118 P-N2의 113·112건보다 중복이 선명(EXP-118은 도착 순서에 따라 중복 소멸)
+  - barrier와 고정 stub 지연으로 두 반환 요청이 겹치는 창을 일정하게 구성
+  - 따라서 EXP-118 P-N2의 113·112건보다 중복이 선명(EXP-118은 도착 순서에 따라 중복 소멸)
   - 4개 ID는 두 요청이 겹치지 않아 1건
 - **AFTER 정확히 100건.** 모든 ID가 capture를 정확히 1번 호출, extra·unexpected 호출 0건, 최종 상태 위반 0건
   - 실제 OS process 두 개와 공유 PostgreSQL에서 claim이 capture 중복을 차단함을 확인
