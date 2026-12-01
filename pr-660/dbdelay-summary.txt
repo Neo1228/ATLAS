@@ -1,0 +1,7 @@
+EXP-143 DB claim 지연·고부하 조건 (before arm, pause 20 s)
+host load1 per phase: dbdelay1 38.98/61.20/72.00, dbdelay2 49.78/71.80/81.07
+claim latency: dbdelay1 uniform-squared 1~5 ms (median 2, p95 5), dbdelay2 fixed 5 ms
+before-dbdelay1: steps=24 violations=0 duplicates=10044 lost=0 events=58044 failed_attempts=48 failed_dur=10001~10026ms max_send_gap=567ms gaps_ge_1000=0
+before-dbdelay2: steps=24 violations=0 duplicates=9710 lost=0 events=57710 failed_attempts=48 failed_dur=10000~10032ms max_send_gap=1092ms gaps_ge_1000=5
+combined: 48 trial-steps, 0 reversals, 0 lost; 95% upper bound 3/48 = 6.25%
+label: DB-delay/high-load condition did not reproduce; original 20 s condition stays 미재현.
