@@ -7,7 +7,8 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 - 범위: 한정 판매 외 일반 거래 포함
 
 > [!IMPORTANT]
-> PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env로컬 산출물`에 보관. Spring 애플리케이션은 OS 환경 변수만 읽고 `.env로컬 산출물` 자동 로드 미지원.
+> PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env로컬 산출물`에 보관.
+> OS 환경 변수만 읽는 Spring 애플리케이션은 `.env로컬 산출물` 자동 로드 미지원.
 
 ![ATLAS 실행 구조](docs/images/architecture.png)
 
@@ -16,7 +17,8 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 - 본체(파랑): application, 주 PostgreSQL, 개발용 메일 서버. 모듈 7개가 한 프로세스에서 실행
 - 선택 영역(회색): 재고 예약, 결제, Redis, Kafka. 설정으로만 동작하며 기본값은 비활성
 - 기동 대상: 기본은 PostgreSQL. application·메일 서버는 `observability`·`loadtest`·`edge-cache` 프로파일, 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일에서 기동
-- 아이콘: Spring·Redis는 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus·Grafana는 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) Excalidraw 라이브러리([excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw). 각 제품 상표는 소유자 귀속
+- 아이콘: Spring·Redis는 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus·Grafana는 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) 라이브러리
+- 아이콘 라이선스: [excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw. 각 제품 상표는 소유자 귀속
 
 ## 현재 기능과 모듈
 
@@ -62,7 +64,8 @@ PayPal API 호출은 DB transaction 밖에서 수행. 확인된 응답만 주문
 
 ## 로컬 개발
 
-필요 도구: JDK 25와 Docker Compose. PostgreSQL 18.6은 `compose.yaml`로 실행. 환경 변수 예시는 [.env.example](.env.example). 저장소 root에서 다음 순서로 준비:
+필요 도구는 JDK 25와 Docker Compose이고, PostgreSQL 18.6은 `compose.yaml`로 실행.
+환경 변수 예시는 [.env.example](.env.example). 저장소 root에서 다음 순서로 준비:
 
 ```sh
 export JAVA_HOME="<JDK 25 home>"
