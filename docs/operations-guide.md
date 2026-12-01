@@ -616,7 +616,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 
 `paypal-sandbox-order-smoke`는 order를 1회 생성. approval URL은 `PAYPAL_SHOW_APPROVAL_URL=true`일 때만 출력되는 일회용 민감 링크라 로컬 외부 로그, PR에 복사 금지.
 
-1. 출력된 approval URL을 브라우저에서 열고 Sandbox Buyer로 승인. PayPal return은 loopback `127.0.0.1:18080`의 ATLAS app으로 돌아오며, 실제 Sandbox authorization/capture 진행
+1. 출력된 approval URL을 브라우저에서 열고 Sandbox Buyer로 승인. PayPal return은 loopback `127.0.0.1:18080`의 ATLAS app으로 돌아오며, 실제 Sandbox authorization/capture를 진행한다.
 2. 출력된 checkout ID를 사용해 capture 결과 확인
 
 PayPal Sandbox order 생성:
@@ -1076,7 +1076,7 @@ curl -X POST "$BASE/api/skus/$SELLER_ID/$SKU_ID/queue-tickets" \
 - `estimatedWaitSeconds`: `ceil(position / K) × TTL` 상한. 확정 시간 미해당
 
 1. `GET /api/skus/{sellerId}/{skuId}/queue-tickets/{ticketId}`로 상태를 확인하되 `retryAfterSeconds`보다 자주 조회하지 않고, 조회는 상태 미변경.
-1. 장바구니 checkout에 ticket 전달. `X-Atlas-Queue-Ticket` header가 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치, `Retry-After`), slot을 쥐었으면 진행.
+1. 장바구니 checkout에 ticket 전달. `X-Atlas-Queue-Ticket` header가 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치, `Retry-After`), slot을 쥐었으면 진행한다.
 
 ```sh
 curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
