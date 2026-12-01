@@ -28,8 +28,8 @@
 
 `application.yml`·`compose.yaml`·`.env.example` 은 운영자가 환경마다 바꾸는 환경 변수의 약속. 그런데 Spring 의 환경 변수 relaxed binding 은 **점만 밑줄로** 변환. 설정 키에 하이픈이 있으면 환경 변수 이름이 그 키에 미도달.
 
-- `atlas.llm.base-url` ← `ATLAS_LLM_BASE_URL` 은 미도달(점 변환 결과가 `atlas.llm.base.url`).
-- Spring 은 이때 조용히 무시. 기동 오류·경고 0건.
+- `atlas.llm.base-url` ← `ATLAS_LLM_BASE_URL` 은 미도달(점 변환 결과가 `atlas.llm.base.url`)
+- Spring 은 이때 조용히 무시. 기동 오류·경고 0건
 
 그래서 `application.yml` 의 `${KEY:기본값}` 매핑이 유일한 연결 지점. 매핑이 없으면 문서와 launch 파일이 약속한 키가 죽은 키로 전락. 2026-11-30 `8b7d47b7` 정적 대조에서 13개가 이 상태였고, 그중 `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY` 처럼 보안 기능을 끄는 키도 포함.
 
@@ -57,8 +57,8 @@
 
 | 키 | 위치 | 근거 |
 |---|---|---|
-| `server.address`(중복) | `application-observability.yml`(삭제) | `application.yml:2` 와 같은 키·같은 값. profile 파일이 base 를 덮어쓰지 않고 같은 값을 한 번 더 선언했을 뿐. |
-| `ATLAS_AUTH_THROTTLE_PURGE_BATCH_SIZE` | yml → `500` | 저장소 어디서도 참조 0건(정적 대조). 내부 purge 값. |
+| `server.address`(중복) | `application-observability.yml`(삭제) | `application.yml:2` 와 같은 키·같은 값. profile 파일이 base 를 덮어쓰지 않고 같은 값을 한 번 더 선언했을 뿐 |
+| `ATLAS_AUTH_THROTTLE_PURGE_BATCH_SIZE` | yml → `500` | 저장소 어디서도 참조 0건(정적 대조). 내부 purge 값 |
 | `ATLAS_AUTH_THROTTLE_PURGE_INITIAL_DELAY` | yml → `PT5M` | 동일 |
 | `ATLAS_AUTH_THROTTLE_PURGE_INTERVAL` | yml → `PT10M` | 동일 |
 | `ATLAS_ACCOUNT_NOTIFICATION_INITIAL_DELAY` | yml → `PT1S` | 동일 |
@@ -108,14 +108,14 @@
 
 | 대안 | 판단 |
 |---|---|
-| **하이픈 있는 설정 키를 전부 하이픈 없는 이름으로 개명** | 코드·테스트·문서를 넓게 건드리고 이번 목적(키 정리)보다 위험 우위. yml 매핑은 저장소가 이미 쓰는 방식(`webhook-retry` 주석). |
-| **죽은 키를 문서에서만 지우기** | `run.sh` 와 compose 는 계속 값을 넘기고 효과 0건. 테스트로 고정하지 않으면 재발. |
-| **내부 스케줄 값도 env 로 유지** | 아무도 바꾸지 않는 값이 설정 표면을 넓히고, "바꿀 수 있다"는 잘못된 신호 제공. |
+| **하이픈 있는 설정 키를 전부 하이픈 없는 이름으로 개명** | 코드·테스트·문서를 넓게 건드리고 이번 목적(키 정리)보다 위험 우위. yml 매핑은 저장소가 이미 쓰는 방식(`webhook-retry` 주석) |
+| **죽은 키를 문서에서만 지우기** | `run.sh` 와 compose 는 계속 값을 넘기고 효과 0건. 테스트로 고정하지 않으면 재발 |
+| **내부 스케줄 값도 env 로 유지** | 아무도 바꾸지 않는 값이 설정 표면을 넓히고, "바꿀 수 있다"는 잘못된 신호 제공 |
 
 ## 재검토 조건
 
-- 새 설정 키가 하이픈을 포함하면 `ConfigEnvVarReachabilityTest` 가 실패. 이때는 `${KEY:기본값}` 매핑 병행 추가.
-- 내부 상수를 운영에서 바꿔야 하는 근거(장애·측정)가 생기면 그때 env 키와 yml 매핑 병행 추가와 이 ADR 갱신.
+- 새 설정 키가 하이픈을 포함하면 `ConfigEnvVarReachabilityTest` 가 실패. 이때는 `${KEY:기본값}` 매핑 병행 추가
+- 내부 상수를 운영에서 바꿔야 하는 근거(장애·측정)가 생기면 그때 env 키와 yml 매핑 병행 추가와 이 ADR 갱신
 
 ## 참고 자료
 

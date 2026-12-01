@@ -11,9 +11,9 @@
 
 ## 문제
 
-- ADR-0120의 provider phase claim(#798)은 같은 결제 시도의 authorize·capture를 PostgreSQL claim으로 인스턴스 간 한 번만 실행.
-- EXP-129는 두 `PaymentServiceImpl` 인스턴스를 한 JVM 안에서 띄워 provider 호출 1회를 확인했지만, 실제 OS process 두 개·공유 PostgreSQL·bootJar 배포 조건의 호출 수는 미재측정.
-- EXP-118 P-N2의 유일한 교차 프로세스 수치는 claim 이전 코드에서 100 request ID당 capture 113·112건이었고, 두 요청의 도착 순서에 따라 중복이 사라져 재현이 약한 상태.
+- ADR-0120의 provider phase claim(#798)은 같은 결제 시도의 authorize·capture를 PostgreSQL claim으로 인스턴스 간 한 번만 실행
+- EXP-129는 두 `PaymentServiceImpl` 인스턴스를 한 JVM 안에서 띄워 provider 호출 1회를 확인했지만, 실제 OS process 두 개·공유 PostgreSQL·bootJar 배포 조건의 호출 수는 미재측정
+- EXP-118 P-N2의 유일한 교차 프로세스 수치는 claim 이전 코드에서 100 request ID당 capture 113·112건이었고, 두 요청의 도착 순서에 따라 중복이 사라져 재현이 약한 상태
 
 ## 측정 조건
 
@@ -29,20 +29,20 @@
 
 ### 방법
 
-- 같은 호스트에 PostgreSQL 18.6 컨테이너 1개(`127.0.0.1:18632`)와 Mailpit을 띄우고, bootJar JVM 두 개를 host process로 실행.
-  - A는 `127.0.0.1:18681`, B는 `127.0.0.1:18682`이며 같은 DB·같은 JWT 서명 비밀 사용.
-- PayPal은 loopback counting stub(`127.0.0.1:18699`)만 사용. 실 Sandbox·외부 네트워크 0건.
-  - stub 제공 endpoint: create order·order GET·authorize·authorization capture·OAuth token·BOK ECOS 환율.
-  - 모든 authorize·capture HTTP 호출을 `PayPal-Request-Id`별로 기록.
-- stub 지연은 authorize 50 ms, capture 80 ms로 고정. 두 반환 요청이 겹치는 창을 일정하게 만들기 위해서.
+- 같은 호스트에 PostgreSQL 18.6 컨테이너 1개(`127.0.0.1:18632`)와 Mailpit을 띄우고, bootJar JVM 두 개를 host process로 실행
+  - A는 `127.0.0.1:18681`, B는 `127.0.0.1:18682`이며 같은 DB·같은 JWT 서명 비밀 사용
+- PayPal은 loopback counting stub(`127.0.0.1:18699`)만 사용. 실 Sandbox·외부 네트워크 0건
+  - stub 제공 endpoint: create order·order GET·authorize·authorization capture·OAuth token·BOK ECOS 환율
+  - 모든 authorize·capture HTTP 호출을 `PayPal-Request-Id`별로 기록
+- stub 지연은 authorize 50 ms, capture 80 ms로 고정. 두 반환 요청이 겹치는 창을 일정하게 만들기 위해서
 - `driver.py` 1회 절차:
   - 판매자 1명·SKU 1개(재고 120)·구매자 1명 생성 → 100회 반복
   - 장바구니 담기 → checkout → `POST /payment`(PayPal create-order)
   - 같은 checkout의 `GET /payment/return?token=...`을 두 스레드가 barrier로 동시에, 하나는 A, 하나는 B로 전송
-- capture request ID는 `UUID.nameUUIDFromBytes(attemptId + ":capture")`로 계산해 stub이 기록한 `PayPal-Request-Id`와 정확히 비교. 합계뿐 아니라 ID별 0/1/2건 분포, 기대 ID 밖 호출, 최종 상태를 집계.
-- 각 arm은 100 operation이 끝난 뒤 5초 정착하고 checkout 100개와 stub `/__stats` 독취. 측정은 호스트 전체 잠금 아래에서 한 arm씩 실행하고, 시작·끝 load1을 기록.
-- BEFORE jar는 `git archive HEAD`에 #798 코드 diff의 reverse를 적용해 생성, AFTER jar는 HEAD에서 생성. 저장소 코드는 불변.
-- 실행: `load-tests/multi-instance/run.sh before`와 `... after`. 준비된 jar를 재사용할 때는 `ATLAS_JAR_BEFORE`·`ATLAS_JAR_AFTER`를 지정.
+- capture request ID는 `UUID.nameUUIDFromBytes(attemptId + ":capture")`로 계산해 stub이 기록한 `PayPal-Request-Id`와 정확히 비교. 합계뿐 아니라 ID별 0/1/2건 분포, 기대 ID 밖 호출, 최종 상태를 집계
+- 각 arm은 100 operation이 끝난 뒤 5초 정착하고 checkout 100개와 stub `/__stats` 독취. 측정은 호스트 전체 잠금 아래에서 한 arm씩 실행하고, 시작·끝 load1을 기록
+- BEFORE jar는 `git archive HEAD`에 #798 코드 diff의 reverse를 적용해 생성, AFTER jar는 HEAD에서 생성. 저장소 코드는 불변
+- 실행: `load-tests/multi-instance/run.sh before`와 `... after`. 준비된 jar를 재사용할 때는 `ATLAS_JAR_BEFORE`·`ATLAS_JAR_AFTER`를 지정
 
 ## 결과
 
@@ -70,21 +70,21 @@ n = 100. BEFORE 1회, AFTER 2회. 호스트 전체 측정 잠금 아래에서 �
 
 ### 해석
 
-- **BEFORE 재현.** 100 request ID 중 96개가 capture를 2번 호출 → 합계 196건.
-  - barrier와 고정 stub 지연으로 두 반환 요청이 겹치는 창을 일정하게 만들어 EXP-118 P-N2의 113·112건보다 중복이 선명(EXP-118은 도착 순서에 따라 중복 소멸).
-  - 4개 ID는 두 요청이 겹치지 않아 1건.
-- **AFTER 정확히 100건.** 모든 ID가 capture를 정확히 1번 호출, extra·unexpected 호출 0건, 최종 상태 위반 0건.
-  - 실제 OS process 두 개와 공유 PostgreSQL에서 claim이 capture 중복을 차단함을 확인.
-  - EXP-129가 한 JVM 안에서 확인한 1회 호출을 배포 형태로 옮긴 결과.
-- **authorize 호출은 두 arm 모두 약 2배.** AFTER에서도 199건(99개 ID가 2건).
-  - `completeApproval`은 `reservePhase`로 claim을 잡지 않고 PayPal GET·authorize를 호출.
-  - ADR-0120 결정 6: "조회 호출 자체는 중복될 수 있고 ADR은 조회 횟수 단일화를 주장하지 않는다".
-  - 같은 `PayPal-Request-Id`라 금전 효과는 멱등으로 흡수되지만, 이 실험의 claim 효과는 capture 호출 수에서만 관측.
-  - authorize까지 1회로 줄이는 작업은 이 EXP 범위 밖.
-- **최종 상태 역전은 두 arm 모두 0건.** EXP-118 H2a가 실제 인스턴스에서 재현되지 않았던 것과 일치.
-  - 이 실험은 호출 수를 세는 correctness 실험이며 latency·throughput 성능 수치는 주장 범위 밖.
-- 두 arm의 p50/p95 차이는 유의미한 성능 주장 범위 밖.
-  - AFTER의 두 번째 요청은 claim에서 진행 중 상태를 받지만, capture 1회와 정착 시간이 지배 → 비슷한 분포.
+- **BEFORE 재현.** 100 request ID 중 96개가 capture를 2번 호출 → 합계 196건
+  - barrier와 고정 stub 지연으로 두 반환 요청이 겹치는 창을 일정하게 만들어 EXP-118 P-N2의 113·112건보다 중복이 선명(EXP-118은 도착 순서에 따라 중복 소멸)
+  - 4개 ID는 두 요청이 겹치지 않아 1건
+- **AFTER 정확히 100건.** 모든 ID가 capture를 정확히 1번 호출, extra·unexpected 호출 0건, 최종 상태 위반 0건
+  - 실제 OS process 두 개와 공유 PostgreSQL에서 claim이 capture 중복을 차단함을 확인
+  - EXP-129가 한 JVM 안에서 확인한 1회 호출을 배포 형태로 옮긴 결과
+- **authorize 호출은 두 arm 모두 약 2배.** AFTER에서도 199건(99개 ID가 2건)
+  - `completeApproval`은 `reservePhase`로 claim을 잡지 않고 PayPal GET·authorize를 호출
+  - ADR-0120 결정 6: "조회 호출 자체는 중복될 수 있고 ADR은 조회 횟수 단일화를 주장하지 않는다"
+  - 같은 `PayPal-Request-Id`라 금전 효과는 멱등으로 흡수되지만, 이 실험의 claim 효과는 capture 호출 수에서만 관측
+  - authorize까지 1회로 줄이는 작업은 이 EXP 범위 밖
+- **최종 상태 역전은 두 arm 모두 0건.** EXP-118 H2a가 실제 인스턴스에서 재현되지 않았던 것과 일치
+  - 이 실험은 호출 수를 세는 correctness 실험이며 latency·throughput 성능 수치는 주장 범위 밖
+- 두 arm의 p50/p95 차이는 유의미한 성능 주장 범위 밖
+  - AFTER의 두 번째 요청은 claim에서 진행 중 상태를 받지만, capture 1회와 정착 시간이 지배 → 비슷한 분포
 
 ## 판단
 
@@ -92,20 +92,20 @@ n = 100. BEFORE 1회, AFTER 2회. 호스트 전체 측정 잠금 아래에서 �
 
 ## 한계
 
-- stub은 loopback이며 실제 PayPal Sandbox의 멱등·금전 동작은 재현 범위 밖. 이 실험은 호출 수와 최종 상태만 세고, 실제 자금 이동은 범위 밖.
-- BEFORE 1회, AFTER 2회. BEFORE의 중복은 확률적이므로 100건이면 재현 실패로 보고 재실행.
-  - 이번 BEFORE는 96/100이 중복. AFTER 두 회차는 모두 capture 100건·ID별 1건.
-- authorize 호출은 claim으로 줄지 않는 경로. ADR-0120 결정 6의 한계대로 `completeApproval`의 GET·authorize 중복 가능성이 있으며, 이 EXP는 그 호출 수를 줄이는 변경 0건.
-- 두 JVM은 같은 호스트·같은 PostgreSQL 사용. 네트워크 분리, rolling upgrade, old/new jar 혼합 구간은 범위 밖.
-- 다른 측정 스택이 함께 도는 동안에는 load1을 기록하고, 12를 넘거나 라벨 스택이 있으면 오염으로 표시해 1회 재실행.
+- stub은 loopback이며 실제 PayPal Sandbox의 멱등·금전 동작은 재현 범위 밖. 이 실험은 호출 수와 최종 상태만 세고, 실제 자금 이동은 범위 밖
+- BEFORE 1회, AFTER 2회. BEFORE의 중복은 확률적이므로 100건이면 재현 실패로 보고 재실행
+  - 이번 BEFORE는 96/100이 중복. AFTER 두 회차는 모두 capture 100건·ID별 1건
+- authorize 호출은 claim으로 줄지 않는 경로. ADR-0120 결정 6의 한계대로 `completeApproval`의 GET·authorize 중복 가능성이 있으며, 이 EXP는 그 호출 수를 줄이는 변경 0건
+- 두 JVM은 같은 호스트·같은 PostgreSQL 사용. 네트워크 분리, rolling upgrade, old/new jar 혼합 구간은 범위 밖
+- 다른 측정 스택이 함께 도는 동안에는 load1을 기록하고, 12를 넘거나 라벨 스택이 있으면 오염으로 표시해 1회 재실행
 
 ## 재현
 
-- 하네스: `load-tests/multi-instance/`의 `run.sh`·`driver.py`·`paypal-stub-counting.py`·`compose.yml`·`README.md`.
-- jar: 측정 시점 main `06a635fc`의 AFTER, 같은 커밋에 #798 코드 diff를 revert한 BEFORE.
+- 하네스: `load-tests/multi-instance/`의 `run.sh`·`driver.py`·`paypal-stub-counting.py`·`compose.yml`·`README.md`
+- jar: 측정 시점 main `06a635fc`의 AFTER, 같은 커밋에 #798 코드 diff를 revert한 BEFORE
 - 환경 변수:
   - `ATLAS_CAPTURE_WORK`: 작업 디렉터리
   - `ATLAS_JAR_BEFORE`·`ATLAS_JAR_AFTER`: jar 재사용
   - `N`: 기본 100
   - `SETTLE_MS`: 기본 5000
-- 원자료(operation별 JSON)는 저장소 미포함. 위 표의 열과 n, 생성 방법은 이 문서와 하네스 README에 기록.
+- 원자료(operation별 JSON)는 저장소 미포함. 위 표의 열과 n, 생성 방법은 이 문서와 하네스 README에 기록
