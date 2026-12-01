@@ -196,6 +196,9 @@ EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch wor
 | --- | --- | --- |
 | 실제 스택에서 수정 후 `pause20` 35회 역행 0 | AFTER 0/35(상한 3/35 = 8.6%), 분류 레코드 74,807 | confirmed(로컬, n 소규모) |
 | 실제 스택에서 수정 전 코드가 역행을 재현 | BEFORE 2/35(키 40개), 두 스택에서 | confirmed(로컬) |
+| 실제 publisher 클래스 재현기: 원래 20초 조건 미재현 | before 0/32(상한 9.4%), 스윕 포함 0/48(상한 6.25%), after 0/24 | confirmed(로컬, n 소규모) |
+| DB claim 지연·고부하 조건에서도 미재현 | before 0/48, send 간격 1 s 이상 5회에서도 역행 0 | confirmed(로컬, 오염 조건) |
+| `kafka-clients` 4.1.2에서도 미재현 | before 0/24(클라이언트 4.1.2), 4.2.2 0/32와 별도 집계 | confirmed(로컬, n 소규모) |
 | 실제 stack fix effect | BEFORE 2/35 vs AFTER 0/35, Fisher p=0.49; pooled EXP-091 repro 13/179 vs 0/179 p=0.0002 | 결정: 실제 stack alone measured null; rule-of-three after upper bound 8.6%, required n/arm≈150–159 for 95% power at p=6.5–6.9%, ≈182 at observed 5.7%; pooled evidence is supportive, not a substitute |
 | 정상 부하에서 relay 처리량·배출 시간이 동일 | 39.9 대 39.9 이벤트/초, 배출 0.27 대 0.28초, 각 n=35 | confirmed(로컬, 맥락) |
 | 포화 backlog 배출 처리량 | 같은 stack 하네스, 초당 250 workflow, BEFORE·AFTER 각 n=6(교차 블록), G14 | 측정(로컬): 중앙값 비 1.003, 정확 Mann-Whitney p=0.94, 부트스트랩 95% 구간 0.31~2.39. 0.8 미만 배제 불가(결정, G14) |
@@ -338,12 +341,47 @@ pause 길이 스윕(before, `poll`, 조건마다 8 시행-단계):
   "원래 20초 조건 재현"이라고 쓰지 않는다. `before` 0이면 아래 차이 표에 두 번째 차이 검사(실패)로 적는다.
 - 오염 표시: load1 ≥ 20은 규칙상 오염 조건이다. 모든 행에 단계별 load1을 병기하고 원래 조건과 섞어 집계하지 않는다.
 
+### client 라이브러리 버전 차이 결과 (2026-12-01)
+
+앱 jar의 `kafka-clients`는 4.2.2이고, 이 저장소 Gradle 캐시에는 4.1.2가 있다. 클라이언트의 batch 재배치와 epoch 처리가
+버전에 따라 다를 수 있어, 같은 하네스에서 4.1.2를 클래스패스 맨 앞에 두고 `before` 팔을 돌렸다(claim 지연·부하 주입 없음).
+
+| 클라이언트 | 조건 | 시행-단계 | 역행 | 중복 | 누락 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `kafka-clients` 4.1.2 | `pause20`, 주입 없음 | 24 | **0** | 6,316 | 0 |
+| `kafka-clients` 4.2.2 (jar 기본) | `pause20`, 주입 없음 | 32 | **0** | 8,530 | 0 |
+
+- 실행 시작 줄이 실제 로드 버전을 찍는다(`clients=4.1.2` 확인). 4.1.2에서도 역행 0, 95% 상한 12.5%.
+- 클라이언트 버전 차이도 비재현의 원인이 아니다. 두 버전 결과를 합치면 0/56이지만 버전이 다른 조건이므로
+  원래 조건의 상한은 4.2.2의 0/32(9.4%)를 쓴다.
+
+### DB 지연·고부하 조건 결과 (2026-12-01)
+
+사전 등록한 두 번째 차이 검사. `before`(수정 전 클래스)만 돌렸고, claim에 지연을 넣고 CPU 스피너 16개로 부하를 올렸다.
+
+| 조건 | 시행-단계 | 역행 | 중복 | 누락 | 단계별 load1 | 실패 시도 | `send` 호출 간 최대 간격 |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | --- |
+| claim 1~5 ms(`u^2`, 중앙값 2 ms) | 24 | **0** | 10,044 | 0 | 38.98, 61.20, 72.00 | 48 | 최대 567 ms, 1 s 이상 0건 |
+| claim 5 ms 고정 | 24 | **0** | 9,710 | 0 | 49.78, 71.80, 81.07 | 48 | 최대 1,092 ms, 1 s 이상 5건 |
+| 합계 | 48 | **0** (95% 상한 3/48 = 6.25%) | | 0 | | 96 | |
+
+- 반증 조건(24단계에서 역행 0)이 충족됐다. **"claim 경로와 호스트 부하가 비재현의 원인"이라는 가설은 지지되지 않았다.**
+  라벨은 "DB 지연·고부하 조건에서도 미재현"이고, 원래 20초 조건의 재현이 아니다.
+- 두 조건 모두 실패한 시도 48건이 10.000~10.032초에 끝났다(모든 batch가 함께 만료). `send` 호출 간 최대 간격은
+  중앙값 0 ms, p95 0 ms였고, 두 번째 조건에서만 1초 이상 간격이 5회 나왔다. 그 5회에서도 역행은 나오지 않았다.
+  즉 이 하네스는 시도 안에서 v1과 v2가 서로 다른 만료 시각의 producer batch로 갈라지는 경계를 거의 만들지 못한다.
+- 부하 목표는 20~30이었으나 스피너 16개가 실제로는 load1 39~81을 만들었다(목표보다 높음). 공유 호스트이고 규칙상
+  오염 조건이므로 원래 조건의 0/32와 섞어 집계하지 않았다.
+- 남은 차이: PostgreSQL 읽기 트랜잭션과 cursor 갱신, 앱 2대의 JVM·스케줄러, 실제 토픽의 파티션별 batch 분포.
+  이 재현기는 그 층을 갖지 않는다.
+
 ### 실제 2/35·11/144와의 차이(재현 불가 사유)
 
 1. DB 없음: 실제 스택의 relay는 PostgreSQL에서 page를 읽는다. DB 대기와 paging 때문에 한 시도의 `send` 호출이 긴 벽시계 구간에
    흩어지고, producer batch마다 만료 시각이 어긋난다. 이 재현기의 claim은 메모리 복사라 마이크로초 단위다.
+   이 차이는 위 "DB 지연·고부하 조건 결과"에서 claim 지연 1~5 ms와 5 ms 고정으로 시험했고, before 0/48로 재현되지 않았다.
 2. 호스트 부하: EXP-091·EXP-100 캠페인은 load average 20~30에서 돌았고 이 실행은 3~8이었다. append가 느릴수록 한 시도 안의
-   batch 생성 시각 간격이 벌어져 부분 만료 경쟁이 커진다.
+   batch 생성 시각 간격이 벌어져 부분 만료 경쟁이 커진다. CPU 스피너로 load1 39~81을 만든 위 조건에서도 before 0/48이었다.
 3. 원 구동 스크립트 부재: EXP-091 `real` 모드의 스크립트는 저장소에 없어 batch 모양과 claim 주기를 줄 단위로 비교할 수 없다.
    11/144를 이 재현기로 반박하거나 재현했다고 쓸 수 없다.
 
@@ -370,7 +408,17 @@ ARM=before ROUND=full20a TRIALS=8 PHASES=2 BATCH_MODE=full \
 # 음성 대조군: 브로커에 v2 다음 v1을 5건 직접 주입해 감사가 5건을 세는지 확인
 ARM=negctl ROUND=c1 TRIALS=1 PHASES=1 LOAD_SECONDS=10 NEG_KEYS=5 \
   load-tests/kafka-outage/real-mode/run-real-mode.sh
+# DB claim 지연(1~5 ms) + CPU 스피너 16개(오염 조건)
+ARM=before ROUND=dbdelay1 TRIALS=8 PHASES=3 CLAIM_LATENCY_MS=1,5 CPU_STRESS=16 SEND_TRACE=1 \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+# 같은 조건의 고정 5 ms 변이
+ARM=before ROUND=dbdelay2 TRIALS=8 PHASES=3 CLAIM_FIXED_MS=5 CPU_STRESS=16 SEND_TRACE=1 \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+# 다른 kafka-clients(4.1.2)를 클래스패스 앞에 두고 원래 조건
+ARM=before ROUND=cl412 TRIALS=8 PHASES=3 KAFKA_CLIENTS_JAR=<kafka-clients-4.1.2.jar 경로> SEND_TRACE=1 \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
 ```
 
 도구 캡처: [evidence 브랜치 `pr-660/`](https://github.com/Neo1228/ATLAS/tree/evidence/pr-660)
-(`pr660-real-publisher.gif`: before 팔 pause20 실행과 steps 표, `steps-before.tsv`, `steps-after.tsv`, `offset-dump.txt`).
+(`pr660-real-publisher.gif`: before 팔 pause20 실행과 steps 표, `steps-before.tsv`, `steps-after.tsv`, `offset-dump.txt`,
+`dbdelay-summary.txt`: DB 지연·고부하 조건의 단계별 표와 시도 간격).

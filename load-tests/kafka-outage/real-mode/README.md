@@ -38,6 +38,8 @@
 - `CLAIM_LATENCY_MS=a,b`: claim마다 a~b ms 지연을 넣는다. 표본은 `a + (b-a)u^2`(u 균등)이라 중앙값 `a+0.25(b-a)`,
   p95 `a+0.9(b-a)`다. `1,5`면 중앙값 2 ms, p95 5 ms(20만 회 모의: 평균 2.30, 중앙값 2, p95 5).
   `CLAIM_FIXED_MS=5`면 고정 5 ms.
+- `KAFKA_CLIENTS_JAR=<경로>`: 다른 `kafka-clients` jar를 클래스패스 맨 앞에 둔다(예: 4.1.2). 실행 시작 줄이
+  실제 로드 버전을 `clients=`로 찍는다.
 - `SEND_TRACE=1`: publisher는 그대로 두고 `KafkaTemplate.send` 호출 간 최대 간격(ms)을 시도마다
   `attempts-<arm>.tsv`의 `max_send_gap_ms`에 남긴다. 이 값이 키의 v1·v2가 다른 batch로 갈라지는 데 필요한
   간격에 못 미치면 부분 만료 경쟁이 생길 수 없다.
