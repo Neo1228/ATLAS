@@ -1,4 +1,4 @@
-# ADR-0073: 앱 테스트 shard가 매 실행 받던 의존성을 verify 캐시에 넣어 Maven Central 429 노출을 없앤다
+# ADR-0073: shard 의존성 verify 캐시 반입
 
 - 상태: 채택(제안 PR, 병합은 통합 담당)
 - 날짜: 2026-11-24
@@ -7,62 +7,121 @@
 
 ## 문제
 
-앱 테스트 shard 4개가 매 실행 같은 jar 5개를 Maven Central에서 다시 받아서(실행당 요청 20건), 샤딩 이후 전체 검사 118건 중 3건이 HTTP 429로 실패했다(샤딩 이전 단일 job 124건은 0건). 이 3건은 재실행이 가린 3건을 빠뜨린 값이고 [EXP-097](../../03-experiments/EXP-097-ci-observation.md)이 같은 창에서 6건(전체 검사 시도 116건 중)으로 정정했다. 결정의 근거는 약해지지 않고 문제의 크기가 커진다.
+- 앱 테스트 shard 4개: 매 실행마다 같은 jar 5개를 Maven Central에서 재수신
+  - 실행당 jar 요청 20건
+- 샤딩 이후 전체 검사 118건 중 HTTP 429 실패 3건
+  - 샤딩 이전 단일 job 124건: 429 실패 0건
+- 위 3건: 재실행이 가린 3건 누락 값
+  - [EXP-097](../../03-experiments/EXP-097-ci-observation.md) 같은 창 정정: 전체 검사 시도 116건 중 6건
+- 결정 근거: 약화 0건, 문제 크기 확대
 
 ## 결정
 
-1. **`verify`의 Gradle 호출에 `resolveTestRuntimeClasspath`를 더한다.** `.github/gradle/resolve-test-runtime-classpaths.init.gradle`(CI 전용 init script)이 프로젝트마다 `testRuntimeClasspath`를 해석해 jar까지 받는다. main push의 `verify`가 저장하는 Gradle 캐시에 shard가 쓰는 jar가 들어가고, shard는 캐시를 읽기만 하는 지금 구조를 그대로 둔다.
-2. **shard가 Maven Central에서 새로 받은 jar 수를 요약에 남긴다**(`DOWNLOADED_JARS n`). 이 값은 shard가 도는 PR 실행의 요약에서만 나온다(#613 뒤 main push는 `app-tests`를 건너뛰므로 push에는 이 값이 없다). 캐시가 데워진 뒤 PR이 `build.gradle*`, `settings.gradle*`, `gradle/**`를 바꾸지 않았는데 0이 아니면 캐시에 shard 의존성이 빠졌다는 신호이니 캐시 키, 복원 로그, 직전 main push `verify`의 캐시 저장을 조사한다. 의존성을 바꾼 PR이나 그 변경을 담은 main push의 캐시 저장이 끝나기 전에 시작한 PR은 0이 아니어도 정당할 수 있다. 이 구조적 결함이 하루 넘게 보이지 않았던 것을 막기 위한 것이다. 이 값을 읽는 자동 장치는 만들지 않았다.
-3. **`docs-lint.yml`의 `PR checklist`를 열린 PR에서만 실행하고, 본문 검사 실패 메시지를 check annotation(`::error`)으로 낸다.** 병합된 PR의 `edited` 이벤트에서 `Invalid revision range`로 실패한 4건을 없애고, 작성 실수 11건이 "exit code 1"만 보이던 것을 고친다. 필수 체크 이름(`Markdown lint`, `PR checklist`, `Java 25 and PostgreSQL integration checks`)은 바꾸지 않는다. 닫힌 PR에서 `PR checklist`가 건너뛰어진 상태가 되지만 닫힌 PR은 병합 대상이 아니다.
+1. **`verify`의 Gradle 호출에 `resolveTestRuntimeClasspath` 추가**
+   - `.github/gradle/resolve-test-runtime-classpaths.init.gradle`(CI 전용 init script): 프로젝트마다 `testRuntimeClasspath` 해석, jar 수신
+   - main push의 `verify`가 저장하는 Gradle 캐시에 shard용 jar 포함
+   - shard: 캐시 읽기 전용 구조 유지
+2. **shard의 Maven Central 신규 jar 수를 요약에 기록**(`DOWNLOADED_JARS n`)
+   - 값 노출 범위: shard 실행 PR 요약만(#613 뒤 main push는 `app-tests` 생략, push 값 0건)
+   - 경보 조건: 캐시 예열 뒤 PR의 `build.gradle*`, `settings.gradle*`, `gradle/**` 무변경 상태에서 0 아닌 값
+     - 조사 대상: 캐시 키, 복원 로그, 직전 main push `verify`의 캐시 저장
+   - 정당한 0 아닌 값: 의존성 변경 PR, 해당 변경 포함 main push의 캐시 저장 완료 전 PR
+   - 목적: 하루 넘게 드러나지 않은 구조 결함 방지
+   - 자동 판독 장치: 미구현
+3. **`docs-lint.yml`의 `PR checklist`를 열린 PR에서만 실행, 본문 검사 실패를 check annotation(`::error`)으로 출력**
+   - 병합된 PR `edited` 이벤트의 `Invalid revision range` 실패 4건 제거
+   - 작성 실수 11건의 "exit code 1" 단일 노출 개선
+   - 필수 체크 이름(`Markdown lint`, `PR checklist`, `Java 25 and PostgreSQL integration checks`) 유지
+   - 닫힌 PR의 `PR checklist`: 생략 상태(병합 대상 아님)
 
 ## 대안과 버린 이유
 
-[EXP-075의 대안 비교](../../03-experiments/EXP-075-ci-pipeline-reliability.md#대안-비교)가 근거와 함께 적었다. 요약:
-
-- 저장소 미러: 외부 서비스가 둘째 신뢰 근원이 되고 이 저장소는 의존성 검증 메타데이터가 없다
-- Gradle 재시도 상향: Sonatype이 재시도 확대를 권하지 않고, 속성이 Gradle 문서에 없으며 효과를 검증할 수 없다
-- 한 job이 빌드해 공유: shard의 컴파일은 이미 캐시 적중이고 test 밖의 반복 작업이 job 합계의 8% 이하다
-- shard도 캐시를 쓴다: 의존성 항목이 늘어 캐시 한도를 잠식한다(setup-gradle 문서가 경고)
+- 근거: [EXP-075의 대안 비교](../../03-experiments/EXP-075-ci-pipeline-reliability.md#대안-비교)
+- 요약
+  - 저장소 미러: 외부 서비스가 둘째 신뢰 근원, 이 저장소에 의존성 검증 메타데이터 0건
+  - Gradle 재시도 상향: Sonatype의 재시도 확대 비권장, 속성의 Gradle 문서 미기재, 효과 검증 불가
+  - 한 job 빌드 공유: shard 컴파일은 이미 캐시 적중, test 밖 반복 작업이 job 합계의 8% 이하
+  - shard 캐시 사용: 의존성 항목 증가로 캐시 한도 잠식(setup-gradle 문서 경고)
 
 ## 결과
 
-측정 조건과 표본은 EXP-075에 있다. 여기에는 결정에 쓴 숫자만 옮긴다.
-
-- shard가 새로 받는 jar: 변경 전 shard-job 12개 모두 5개, 변경 후(캐시가 데워진 뒤) 12개 모두 0개
-- 429에 노출되는 jar 요청: 실행당 20건에서 0건(정상 경로). 429 자체를 없애지는 못한다
-- 시간 단축은 주장하지 않는다. 개선 추정치(shard당 수 초)가 실행 편차(성공 실행 62건 표준편차 0.95분)보다 훨씬 작다
-
-운영 변경 그대로의 측정(draft PR #603, 재실행 3회): 12개 shard-job 모두 0개, job 합계 11.37, 11.25, 9.77분. 같은 날 변경 없는 성공 실행 62건의 중앙값 11.74분(표준편차 0.95분)과 구분되지 않는다.
+- 측정 조건과 표본: EXP-075
+- 아래 수치: 결정에 사용한 값만
+- shard 신규 수신 jar: 변경 전 shard-job 12개 모두 5개 → 변경 후(캐시 예열) 12개 모두 0개
+- 429 노출 jar 요청: 실행당 20건 → 0건(정상 경로), 429 자체 제거는 미해당
+- 시간 단축: 미주장
+  - 개선 추정치(shard당 수 초)가 실행 편차(성공 실행 62건 표준편차 0.95분)보다 훨씬 작은 수준
+- 운영 변경 그대로 측정: draft PR #603, 재실행 3회
+  - shard-job 12개: 신규 jar 0개
+  - job 합계: 11.37, 11.25, 9.77분
+  - 같은 날 무변경 성공 실행 62건 중앙값 11.74분(표준편차 0.95분)과 구분 불가
 
 ## main push 실행의 역할과 병합 흐름별 설계
 
-지금 push 실행은 두 가지 일을 한다. 섞어 두면 어느 쪽이 필요한지 판단하기 어렵다.
+- 현 push 실행의 역할 2가지, 혼재 시 필요 역할 판단 곤란
 
 | 역할 | 하는 job | 이유 |
 | --- | --- | --- |
-| R1. main의 Gradle 캐시 갱신 | `verify` | PR은 캐시를 읽기만 하므로(`cache-read-only: ${{ github.event_name == 'pull_request' }}`) **main push가 캐시를 쓰는 유일한 지점**이다 |
-| R2. 병합 결과의 통합 검증 | `app-tests`(shard 4개) | 병합 결과가 PR에서 테스트한 트리와 다를 때를 잡는다 |
+| R1. main의 Gradle 캐시 갱신 | `verify` | PR은 캐시 읽기 전용(`cache-read-only: ${{ github.event_name == 'pull_request' }}`) → **main push가 캐시 쓰기 유일 지점** |
+| R2. 병합 결과의 통합 검증 | `app-tests`(shard 4개) | 병합 결과와 PR 테스트 트리의 차이 포착 |
 
-- **보호 규칙 `strict: true`(최신 main 기준 필수)를 유지하고 squash만 허용하는 경우**: 병합 결과 트리는 PR에서 테스트한 트리와 같다. R2는 중복이다. 샤딩 이후 main push 실패 4건(전체 검사 51건 중)은 429 2건과 `LocationFaultConvergenceIntegrationTest`(타이밍 의존, 원인 미확정) 1건 실패가 2건이었다. 병합 결과의 결정적 결함으로 확인된 건은 이 표본에 없다(표본이 작아 일반화하지 않는다). 이 경우 push 실행에서 `app-tests`에 `if: github.event_name == 'pull_request'`를 더하면 push는 `verify` 하나(약 1분)로 R1을 하고, push 한 번당 job 합계가 약 12분에서 약 1분이 된다. 공개 저장소라 표준 러너 사용량은 무료([GitHub 문서](https://docs.github.com/en/billing/managing-billing-for-your-products/about-billing-for-github-actions))이므로 이득은 비용이 아니라 거짓 경보(위 4건)와 429 노출을 줄이는 것이다
-- **`strict`를 끄는 경우**: 두 PR이 각각 통과해도 병합 결과가 처음 합쳐지는 곳이 main push다. R2가 필요하다. 지금 workflow를 그대로 둔다
-- **적용(2026-11-24): `strict`를 유지하고 push 실행에서 `app-tests`를 건너뛴다.** 병합 흐름은 바꾸지 않았다. 근거:
-  - 최근 300개 Backend CI 실행에서 main push 103회 중 8회가 실패했다(성공 91, 취소 4). 그중 확인한 원인은 Maven Central HTTP 429 2건과 간헐 테스트 `LocationFaultConvergenceIntegrationTest` 실패 여러 건이다. `strict` + squash에서 push 트리는 PR 트리와 같으므로 이 실패들은 코드가 아니라 같은 트리의 재실행 잡음이다
-  - 건너뛰면 push 실행의 job 합계가 약 11분에서 약 1분(`verify`)으로 줄고, 의미 없는 실패 노출이 사라진다. 이 줄어드는 양은 계산한 것이고 건너뛴 뒤의 실측은 아직 없다
-  - 판정 job은 push에서만 `app-tests`의 `skipped`를 허용한다. PR에서 `skipped`는 실패다(48개 입력 조합을 직접 실행해 기대와 일치함을 확인)
-- **이 정책의 전제와 위험**: 전제는 보호 규칙 `strict: true`와 squash 병합만 허용이다. 이 중 하나라도 바뀌면 병합 결과가 처음 합쳐지는 곳이 main push이므로 push의 `app-tests`를 되살려야 한다(`app-tests`의 `if`에서 `&& github.event_name == 'pull_request'`를 지운다). 보호 규칙을 바꾸는 사람이 이 문서를 보지 못하면 조용히 검증이 사라지는 위험이 있고, 이것을 자동으로 막는 장치는 만들지 않았다
-- 되돌리는 법: 위 한 줄을 지운다. 판정 job의 `skipped` 허용은 그대로 두어도 해롭지 않다(PR에서는 계속 `success`가 필요하다)
+- **보호 규칙 `strict: true` 유지 + squash 전용 병합**
+  - 병합 결과 트리: PR 테스트 트리와 동일
+  - R2: 중복
+  - 샤딩 이후 main push 실패 4건(전체 검사 51건 중)
+    - Maven Central HTTP 429 2건, `LocationFaultConvergenceIntegrationTest` 타이밍 의존 실패 2건(원인 미확정)
+  - 병합 결과의 결정적 결함 확인 건: 표본 내 0건(표본 소규모, 일반화 배제)
+  - push 실행의 `app-tests`에 `if: github.event_name == 'pull_request'` 추가 시
+    - push는 `verify` 하나(약 1분)로 R1 담당
+    - push 1회당 job 합계: 약 12분 → 약 1분
+  - 공개 저장소 표준 러너 사용: 무료([GitHub 문서](https://docs.github.com/en/billing/managing-billing-for-your-products/about-billing-for-github-actions))
+    - 이득: 비용이 아니라 거짓 경보(위 4건)와 429 노출 감소
+- **`strict` 해제 경우**
+  - 두 PR 각각 통과해도 최초 병합 지점은 main push
+  - R2 필수
+  - 현 workflow 유지
+- **적용(2026-11-24): `strict` 유지, push 실행에서 `app-tests` 생략**
+  - 병합 흐름: 무변경
+  - 근거 1: 최근 300개 Backend CI 실행 중 main push 103회, 실패 8회(성공 91, 취소 4)
+    - 확인 원인: Maven Central HTTP 429 2건, 간헐 테스트 `LocationFaultConvergenceIntegrationTest` 실패 다수
+    - `strict` + squash의 push 트리 = PR 트리 → 코드 아닌 동일 트리 재실행 잡음
+  - 근거 2: 생략 시 push job 합계 약 11분 → 약 1분(`verify`), 무의미 실패 노출 소멸
+    - 감소량: 계산값, 생략 후 실측 0건
+  - 근거 3: 판정 job의 push 한정 `app-tests` `skipped` 허용
+    - PR의 `skipped`: 실패(48개 입력 조합 직접 실행, 기대 일치 확인)
+- **정책 전제와 위험**
+  - 전제: 보호 규칙 `strict: true` + squash 병합 전용
+  - 전제 변경 시: 병합 결과 최초 결합 지점이 main push → push의 `app-tests` 복원 대상
+    - `app-tests`의 `if`에서 `&& github.event_name == 'pull_request'` 삭제
+  - 위험: 보호 규칙 변경자의 이 문서 미열람 시 검증 소멸, 자동 차단 장치 0건
+- **되돌리는 법**: 위 한 줄 삭제
+  - 판정 job의 `skipped` 허용 유지(PR은 계속 `success` 필수)
 
 ## 실패 경로와 롤백
 
-- **캐시가 오염되거나 깨지면**: Gradle이 jar를 다시 받는다. 이 변경 이전과 같은 상태이고 PR 실행 shard 요약의 `DOWNLOADED_JARS`가 5로 돌아간다. 캐시 항목은 브랜치 범위라 PR이 main 캐시를 오염시킬 수 없다
-- **init script가 깨지면**(Gradle 업그레이드 등): `verify`가 실패해 `Java 25 and PostgreSQL integration checks`가 빨개진다. 조용히 지나가지 않는다
-- **의존성을 바꾼 PR**: 캐시 미적중이라 `verify`와 shard가 각자 새 jar를 받는다. 429 위험이 남는다. 이때는 재실행하면 된다
-- **병합 직후 첫 main push**가 캐시를 쓸 때까지는 효과가 없다
-- **롤백**: 이 PR을 되돌린다(워크플로 2개와 init script 파일 1개). 서버 쪽 상태가 없고 캐시 항목은 시간이 지나면 밀려난다
+- **캐시 오염·손상**: Gradle의 jar 재수신
+  - 변경 이전과 동일 상태, PR 실행 shard 요약의 `DOWNLOADED_JARS` 5로 복귀
+  - 캐시 항목: 브랜치 범위, PR의 main 캐시 오염 불가
+- **init script 손상**(Gradle 업그레이드 등): `verify` 실패, `Java 25 and PostgreSQL integration checks` 실패 표시
+  - 조용한 통과 0건
+- **의존성 변경 PR**: 캐시 미적중, `verify`와 shard의 개별 jar 수신
+  - 429 위험 잔존, 재실행으로 대응
+- **병합 직후 첫 main push**: 캐시 사용 전까지 효과 0건
+- **롤백**: 이 PR revert(워크플로 2개, init script 1개)
+  - 서버 측 상태 0건, 캐시 항목은 시간 경과로 밀려남
 
 ## 한계
 
-- 429가 왜 났는지(어느 VM이 왜 차단됐는지)는 설명하지 못했다. 이 변경은 원인이 아니라 노출을 줄인다
-- main push에는 `DOWNLOADED_JARS`가 없고 되살리지 않았다. [EXP-097 후속 점검](../../03-experiments/EXP-097-ci-observation.md#후속-점검653-downloaded_jars-신호를-어디서-읽는가)에서 PR 신호가 차가운 캐시를 5로 읽었고(shard job 24개 중 8개) 따뜻한 PR shard 44개는 모두 0이었다. push 시점 대용 지표 둘은 대조를 통과하지 못해 push 신호가 PR 신호에 더하는 정보는 확인하지 못했다. `verify`는 shard의 의존성을 직접 해석하므로 push 시점의 값이 shard의 누락을 읽는다는 보장도 없다(추정). 누락은 캐시 저장이 깨진 push 다음 PR의 shard에서 보이고, 피해(shard의 429 노출)가 나는 곳도 같은 shard다
-- 변경 후 측정은 반복 3회, shard-job 12개다. 실패율은 429가 샤딩 이후 2.5%(3/118, EXP-097 정정 뒤 6건)로 드물어서 이 표본으로 줄었다고 말할 수 없다. 줄인 것은 jar 요청 수(20 → 0)이고 이것은 직접 셌다
-- 캐시를 데우는 임시 설정(`cache-read-only: false`)으로 PR 실행에서 측정했다. 운영 경로(main push가 쓰고 PR이 읽음)의 전체 사슬은 병합 뒤 첫 push와 그다음 PR에서 확인해야 한다
+- 429 원인(어느 VM의 차단 사유): 미규명
+  - 이 변경: 원인 제거가 아니라 노출 감소
+- main push의 `DOWNLOADED_JARS`: 0건, 복원 0건
+  - [EXP-097 후속 점검](../../03-experiments/EXP-097-ci-observation.md#후속-점검653-downloaded_jars-신호를-어디서-읽는가): PR 신호가 차가운 캐시를 5로 판독(shard job 24개 중 8개)
+  - 따뜻한 PR shard 44개: 모두 0
+  - push 시점 대용 지표 2개: 대조 미통과 → push 신호의 추가 정보 미확인
+  - `verify`의 shard 의존성 직접 해석: push 시점 값의 shard 누락 판독 보장 0건(추정)
+  - 누락 노출 지점: 캐시 저장이 깨진 push 다음 PR shard, 피해(shard 429 노출) 지점도 동일 shard
+- 변경 후 측정: 반복 3회, shard-job 12개
+  - 실패율: 429가 샤딩 이후 2.5%(3/118, EXP-097 정정 뒤 6건)로 희소 → 표본 기준 감소 단정 불가
+  - 감소 확인 항목: jar 요청 수(20 → 0), 직접 집계
+- 캐시 예열 임시 설정(`cache-read-only: false`)으로 PR 실행 측정
+  - 운영 경로(main push 쓰기, PR 읽기) 전체 사슬: 병합 뒤 첫 push와 그다음 PR에서 확인 대상
