@@ -1,4 +1,4 @@
-# EXP-133: 원장 잔액 집계의 같은 판매자 쓰기 대기 유발 여부 V10 전후 측정
+# EXP-133: 원장 쓰기 대기 V10 전후 측정
 
 - 상태: ✓ 완료
 - 날짜: 2026-11-30
@@ -21,7 +21,7 @@ ADR-0104는 집계를 쓰기 경로 밖 마감 행 + 꼬리로 이전. 그러나
 측정 전에 고정. 하나라도 성립하면 "집계가 판매자 쓰기 대기를 만든다"가 반증.
 
 - C1: 무경합 보정에서 A0(이력 SUM) 잔액 1회 p50이 Ae(마감+꼬리)의 2배 이상이고, A0 쓰기 창에서 `balance_ms / hold_ms ≥ 0.5`
-- C2: 같은 K·W·창·리더 없음에서 `lock_wait_ms` p50의 Ae/A0 비가 0.5 이하
+- C2: 같은 K, W, 창, 리더 없음에서 `lock_wait_ms` p50의 Ae/A0 비가 0.5 이하
 - C3: A0의 `lock_wait_ms` p50이 보정된 A0 `balance_ms` p50의 0.5배 이상
 - R1: 어떤 대기 샘플의 blocker도 리더 PID가 아닌 writer
 - R2: 같은 arm에서 리더 있음/없음 `total_ms` p95 비 ≥ 1.10이면 "잠금 없이 지연"으로 기록
@@ -36,7 +36,7 @@ ADR-0104는 집계를 쓰기 경로 밖 마감 행 + 꼬리로 이전. 그러나
 
 ### 방법
 
-- 하네스: `load-tests/settlement/ledger-lock-wait.sh` (파생 `-driver.sql`·`-seed.sql`·`-check.sql`·`-explain.sql`·`-analyze.sql`)
+- 하네스: `load-tests/settlement/ledger-lock-wait.sh` (파생 `-driver.sql` / `-seed.sql` / `-check.sql` / `-explain.sql` / `-analyze.sql`)
 - 한 판매자에게 K=392,000 항목(분개 98,000 × 4계정) 시드 → 같은 판매자에 W=4 writer, 셀마다 리더 부착
 
 쓰기 1회는 생산 `recordRefund`와 같은 순서:
@@ -100,7 +100,7 @@ arm은 잔액 문장만 교체.
 - 처리량 19.1 → 282.2 tps(14.8배)
 - total p95 171.89 → 13.56 ms(12.7배)
 - A0의 대기 110.94 ms는 보정된 잔액 비용 41.49 ms의 **2.67배**(C3). W=4 큐에서 자기 앞선 write가 쌓인 값
-- C1·C2·C3 모두 성립 → "집계는 같은 판매자 쓰기 대기를 더하지 않는다"가 반증. A0 설계에서는 더했고, V10은 그 대기를 14배 감소
+- C1, C2, C3 모두 성립 → "집계는 같은 판매자 쓰기 대기를 더하지 않는다"가 반증. A0 설계에서는 더했고, V10은 그 대기를 14배 감소
 
 대기 샘플(`pg_locks.waitstart` + `pg_stat_activity` + `pg_blocking_pids`, 100 ms, 총 2,413행):
 
@@ -150,7 +150,7 @@ arm은 잔액 문장만 교체.
 
 | 게이트 | 결과 |
 |---|---|
-| G1 마감+꼬리 = 원장 | 통과: payable·reserve·fee 세 값 모두 일치(9,465,239,980) |
+| G1 마감+꼬리 = 원장 | 통과: payable, reserve, fee 세 값 모두 일치(9,465,239,980) |
 | G2 보정 비 ≥ 2 | 통과 592.7 |
 | G3 Ae 꼬리 과성장 | 통과: Ae bal p50 2.26 ms = A0의 6.3% |
 | G4 advisory 외 대기 | 통과: 전부 advisory |
@@ -187,7 +187,7 @@ G0은 문자 그대로는 실패.
 
 ## 한계
 
-- 단일 호스트·2 vCPU cgroup·반복 1회. 절대 지연은 이 환경의 값이고, 결론은 같은 조건의 전후 비와 임계 구역 몫으로 도출
+- 단일 호스트, 2 vCPU cgroup, 반복 1회. 절대 지연은 이 환경의 값이고, 결론은 같은 조건의 전후 비와 임계 구역 몫으로 도출
 - 판매자가 1명뿐이라 A0 계획이 Parallel Scan, 운영은 판매자 인덱스로 1/N 독취
 - A0 보정 41.49 ms는 EXP-114가 39.2만 건에서 잰 191 ms보다 **더 작은 값**
   - 따라서 하네스의 A0 비용은 운영보다 낮은 쪽(대기 14배 차이는 보수적)
@@ -199,7 +199,7 @@ G0은 문자 그대로는 실패.
 - 셀 안에서 마감을 돌리지 않으므로 Ae 꼬리는 셀이 쓴 만큼 성장(1b: 1.68 → 2.31 ms, 이후 2.70 ms)
 - 생산의 10초 주기 worker보다 불리한 조건
 - G0 발동(위). 쓰기 경로 구성 요소의 차이는 0.05~0.17 ms로 경로 변경의 증거가 아니라고 판단했지만, 규칙 사후 면제 0건
-- 게이트웨이·앱·커넥션 풀을 거치지 않고 SQL만 측정. API 왕복·풀 대기는 범위 밖
+- 게이트웨이, 앱, 커넥션 풀을 거치지 않고 SQL만 측정. API 왕복, 풀 대기는 범위 밖
 
 ## 재현
 
@@ -210,7 +210,7 @@ K=392000 W=4 CELL=12 RAMP=2 READERS=2 CALIB=25 CELLSET=6 \
   ./load-tests/settlement/ledger-lock-wait.sh all
 ```
 
-- `up` 수행 항목: V1~V10 적용·시드(392,000항목)·마감 1회·`check.sql`(마감+꼬리=원장)·`explain.txt`·보정 50회. `all`이 6셀과 분석 표를 출력
+- `up` 수행 항목: V1~V10 적용 / 시드(392,000항목) / 마감 1회 / `check.sql`(마감+꼬리=원장) / `explain.txt` / 보정 50회. `all`이 6셀과 분석 표를 출력
 - 하네스 파일: `load-tests/settlement/ledger-lock-wait{,-driver,-seed,-check,-explain,-analyze}.sql|sh`. 원자료(`writes.csv`, `wait_samples.csv`)는 `/tmp`에만 두고 미커밋
 - 이 문서의 수치는 위 명령 1회 실행의 출력. 재실행 시 `balance_ms` p50과 `lock_wait_ms` p50의 **비**를 확인
 
