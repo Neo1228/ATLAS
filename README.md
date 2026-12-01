@@ -8,7 +8,7 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 
 > [!IMPORTANT]
 > PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env로컬 산출물`에 보관.
-> OS 환경 변수만 읽는 Spring 애플리케이션은 `.env로컬 산출물` 자동 로드 미지원.
+> OS 환경 변수만 읽는 Spring 애플리케이션은 `.env로컬 산출물` 자동 로드 미지원한다.
 
 ![ATLAS 실행 구조](docs/images/architecture.png)
 
@@ -111,7 +111,7 @@ DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.
 
 키 없이 로컬 Ollama Qwen으로 비서 실행.
 
-쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen 실행 순서. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`, `BUYER_REF`는 로그인 응답의 `accessToken`, `buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증복구)). 실제 모델 평가 결과와 한계는 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md)에 존재.
+쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen 실행 순서. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`, `BUYER_REF`는 로그인 응답의 `accessToken`, `buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증복구)). 실제 모델 평가 결과와 한계는 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md)에 존재한다.
 
 ```sh
 OLLAMA_HOST=127.0.0.1:11434 ollama serve &   # 이 기기에서만 듣는다
