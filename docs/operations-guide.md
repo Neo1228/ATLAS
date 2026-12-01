@@ -192,7 +192,7 @@ UPDATE payout_operator_account SET revoked_at = now() WHERE account_id = '<opera
 
 ### 독립 inventory-location 실행
 
-분리된 inventory runtime은 기존 `atlas-application`과 독립 실행. 필요 도구는 JDK 25와 Docker Compose이며, Compose가 `build/libs`의 JAR을 bind mount하므로 아래 `bootJar` 단계를 먼저 실행해야 . location A/B는 PostgreSQL을 각각 사용. coordinator PostgreSQL과 loopback-only Mailpit SMTP는 추적되는 [`load-tests/compose-order-coordinator.yaml`](../load-tests/compose-order-coordinator.yaml)에서 함께 제공. Compose 정의는 저장소에 두고, service token 같은 비밀값을 담는 `inventory.env`만 git-ignore된 `.local`에 유지. 기존 root `postgres` volume은 사용하지 않으며 internal API와 모든 host port는 loopback에만 bind.
+분리된 inventory runtime은 기존 `atlas-application`과 독립 실행. 필요 도구는 JDK 25와 Docker Compose이며, Compose가 `build/libs`의 JAR을 bind mount하므로 아래 `bootJar` 단계 선실행 필요. location A/B는 PostgreSQL을 각각 사용. coordinator PostgreSQL과 loopback-only Mailpit SMTP는 추적되는 [`load-tests/compose-order-coordinator.yaml`](../load-tests/compose-order-coordinator.yaml)에서 함께 제공. Compose 정의는 저장소에 두고, service token 같은 비밀값을 담는 `inventory.env`만 git-ignore된 `.local`에 유지. 기존 root `postgres` volume은 사용하지 않으며 internal API와 모든 host port는 loopback에만 bind.
 
 ```sh
 mkdir -p .local/distributed-fulfillment
@@ -228,7 +228,7 @@ docker compose --env-file .local/distributed-fulfillment/inventory.env \
   -p atlas-inventory -f load-tests/compose-inventory-location.yaml -f load-tests/compose-order-coordinator.yaml up -d --wait --force-recreate
 ```
 
-분리된 inventory runtime을 사용하는 order-side coordinator API는 선택형. Internal service token은 `.local` env에만 보관. 기본 feature flag가 꺼져 있으면 Buyer cart checkout은 monolith inventory path를 사용하며, flag를 켜면 아래와 같이 remote reservation workflow에 연결. Internal coordinator route는 remote reservation·location별 상태·부분 실패 보상·재조정을 별도로 검증하는 경계.
+분리된 inventory runtime을 사용하는 order-side coordinator API는 선택형. Internal service token은 git-ignore된 로컬 env 파일에만 보관. 기본 feature flag가 꺼져 있으면 Buyer cart checkout은 monolith inventory path를 사용하며, flag를 켜면 아래와 같이 remote reservation workflow에 연결. Internal coordinator route는 remote reservation·location별 상태·부분 실패 보상·재조정을 별도로 검증하는 경계.
 
 ```sh
 set -a
@@ -262,7 +262,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s TRANSPORT_RETRIES=1 ./load-tests/run-distributed-coordinator.sh
 ```
 
-Location A/B API는 각각 `http://127.0.0.1:8090`·`http://127.0.0.1:8091`. K6 scenario·runner와 Compose 정의는 추적되는 `load-tests/`에 두고, 실행 JSON과 service token만 git-ignore된 `.local/distributed-fulfillment/`에 보관. Inventory 경계와 수치는 [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md)·[EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md), coordinator/lease 정책은 [ADR-0060](02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md)·[ADR-0064](02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md) 참조.
+Location A/B API는 각각 `http://127.0.0.1:8090`·`http://127.0.0.1:8091`. K6 scenario·runner와 Compose 정의는 추적되는 `load-tests/`에 두고, 실행 JSON과 service token만 git-ignore된 로컬 산출물 디렉터리에 보관. Inventory 경계와 수치는 [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md)·[EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md), coordinator/lease 정책은 [ADR-0060](02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md)·[ADR-0064](02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md) 참조.
 
 느린 SQL 감지는 Java `DataSource` decorator로 선택 활성화.
 
@@ -555,7 +555,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 - 같은 세션 교차 비교(EXP-062·063)에서 precheck와 Redis gate의 처리량은 1,000/s와 보강 jar의 2,000/s에서 run 간 잡음(A/A 대조 4.2%) 안. EXP-062의 Redis 팔 2회(1,501/s, 1,683/s)는 `fail_open`을 동반했으나, 보강 jar에서는 13회 모두 `fail_open` 0회라 미재현(원인 미확정).
 - EXP-062·063은 Apple M3 Pro, Colima VM 8 vCPU에서 컨테이너 CPU 한도 합이 vCPU를 넘는 과할당 조건. 모든 구성요소가 한 호스트에 존재.
 
-재현에는 Docker, JDK 25, `python3`가 필요하고 두 JAR을 먼저 만필요(compose가 `build/libs`의 JAR bind mount 필요). 스크립트는 격리된 임시 container/network만 쓰며 종료 시 정리. 결과는 git-ignore된 `.local/` 아래에만 쓰므로 저장소에서 원본 결과를 내려받을 수 부재.
+재현에는 Docker, JDK 25, `python3`가 필요하고 두 JAR 선생성 필요(compose가 `build/libs`의 JAR bind mount 필요). 스크립트는 격리된 임시 container/network만 쓰며 종료 시 정리. 결과는 git-ignore된 `.local/` 아래에만 쓰므로 저장소에서 원본 결과를 내려받을 수 부재.
 
 ```sh
 ./gradlew --no-daemon :atlas-inventory-location:bootJar :atlas-application:bootJar
@@ -637,7 +637,7 @@ curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
 
 DB 안 consumer는 `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 아래만 읽는 cursor를 사용. 장기 트랜잭션이 consumer를 멈추게 하는지는 `atlas.order.inventory.event.relay.stalled_seconds`로 보고, relay 진행은 `atlas.order.inventory.event.relay.lag_events`·`published`·`failed`로 확인. 정확성은 `load-tests/event-log-gap-check.sh`로 확인. 쓰기 8개가 400건씩 총 3,200건을 쓴 1회 실행에서 현행 방식(`event_seq > cursor`)은 1,013건을 놓쳤고  xmin 안전 방식의 누락 0건([EXP-061](03-experiments/EXP-061-event-log-fanout-and-replay.md)).
 
-측정은 아래 스크립트로 재현. 결과는 git-ignore된 `.local/` 아래에만 기록.
+측정은 아래 스크립트로 재현. 결과는 git-ignore된 로컬 산출물 디렉터리에만 기록.
 
 ```sh
 # 이벤트 로그 fan-out·replay. 기본값은 RATE=500, DURATION=60(초 단위 정수), CONSUMERS=3, BATCH=500, POLL_MS=200이다.
