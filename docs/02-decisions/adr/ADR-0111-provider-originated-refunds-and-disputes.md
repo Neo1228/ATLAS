@@ -1,75 +1,137 @@
-# ADR-0111: PayPal 쪽에서 시작된 환불·capture 역전은 기존 환불 분개로 판매자에게서 차감하고, 분쟁·capture 거절은 돈을 움직이지 않고 검토로 둔다
+# ADR-0111: PayPal 기원 환불과 분쟁 기록
 
-- 상태: Accepted(사용자 지시 "핵심 문제를 제대로 고치고 최선안을 스스로 고른다"에 따른 에이전트 결정. 사용자 승인 여부는 확인하지 못함)
+- 상태: Accepted — 사용자 지시 "핵심 문제를 제대로 고치고 최선안을 스스로 고른다"에 따른 에이전트 결정
+  - 사용자 승인: 미확인
 - 날짜: 2026-11-28
-- 관련 결정: [ADR-0011](ADR-0011-gross-capture-settlement-ledger.md)(capture 총액 원장), [ADR-0032](ADR-0032-paypal-webhook-retry-queue.md)(웹훅 재시도), [ADR-0052](ADR-0052-settlement-fee-reserve-payout.md)(보류금 먼저 차감), [ADR-0100](ADR-0100-settlement-ledger-guards.md)(V7 균형, append-only), [ADR-0104](ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)(V10 잔액 마감)
-- 근거: 이슈 [#741](https://github.com/Neo1228/ATLAS/issues/741), `ProviderOriginatedMoneyEventIntegrationTest`(수정 전 main에서 4건 실패, 수정 뒤 4건 통과)
+- 관련 결정 5건
+  - [ADR-0011](ADR-0011-gross-capture-settlement-ledger.md): capture 총액 원장
+  - [ADR-0032](ADR-0032-paypal-webhook-retry-queue.md): 웹훅 재시도
+  - [ADR-0052](ADR-0052-settlement-fee-reserve-payout.md): 보류금 먼저 차감
+  - [ADR-0100](ADR-0100-settlement-ledger-guards.md): V7 균형과 append-only
+  - [ADR-0104](ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md): V10 잔액 마감
+- 근거: 이슈 [#741](https://github.com/Neo1228/ATLAS/issues/741), `ProviderOriginatedMoneyEventIntegrationTest`(수정 전 main 4건 실패, 수정 뒤 4건 통과)
 
 ## 문제
 
-웹훅 처리는 우리가 시작한 capture와 환불만 다뤘다. PayPal 대시보드에서 낸 환불은 `payment_refund_operation`에 같은 refund id가 없어서 재시도 대기열로 갔다가 운영자 dead letter로 끝났다. capture 역전(`PAYMENT.CAPTURE.REVERSED`), capture 거절(`PAYMENT.CAPTURE.DENIED`), 분쟁(`CUSTOMER.DISPUTE.*`)은 처리 완료로 표시만 되고 아무 효과가 없었다. 그래서 구매자 돈은 PayPal에서 돌아가는데 판매자 지급 가능액(`SELLER_PAYABLE`)은 줄지 않았다. 보류율과 수수료율 기본값이 0 bps이고 지급 가능액은 capture 때 쌓이므로, 그 차액은 고스란히 플랫폼 손실이 된다.
-
-main(f00412d3)에서 PostgreSQL 18.6과 실제 웹훅 경로(`PayPalWebhookService.handle`)로 재현했다. 대시보드 전액 환불은 환불 분개 0건이었고, 부분 환불 뒤 나머지 역전도 0건이었다. 분쟁은 아무 기록도 남지 않았다.
+- 웹훅 처리 범위: 우리가 시작한 capture와 환불만
+- PayPal 대시보드 환불: `payment_refund_operation`에 같은 refund id 부재
+  - 경로: 재시도 대기열을 거쳐 운영자 dead letter로 종결
+- `PAYMENT.CAPTURE.REVERSED`와 `PAYMENT.CAPTURE.DENIED`, `CUSTOMER.DISPUTE.*`: 처리 완료 표시만, 효과 0건
+- 결과: 구매자 돈은 PayPal에서 반환, 판매자 지급 가능액(`SELLER_PAYABLE`)은 미감소
+- 손실 구조: 보류율과 수수료율 기본값 0 bps, 지급 가능액은 capture 때 적립 → 차액이 플랫폼 손실
+- 재현 환경: main(f00412d3), PostgreSQL 18.6, 실제 웹훅 경로 `PayPalWebhookService.handle`
+  - 대시보드 전액 환불: 환불 분개 0건
+  - 부분 환불 뒤 나머지 역전: 0건
+  - 분쟁: 기록 0건
 
 ## PayPal 문서로 확인한 사건의 뜻
 
 | 사건 | 공식 설명 | 자원 | 출처 |
 |---|---|---|---|
-| `PAYMENT.CAPTURE.REFUNDED` | "A merchant refunds a payment capture." | refund. capture는 `links[rel=up]`의 `/v2/payments/captures/{id}`로만 가리킨다(`capture_id` 필드 없음) | [Webhook event names](https://developer.paypal.com/api/rest/webhooks/event-names/), [payments_payment_v2.json](https://raw.githubusercontent.com/paypal/paypal-rest-api-specifications/main/openapi/payments_payment_v2.json)의 `capture_refunded` 예시와 `refund` 스키마 |
-| `PAYMENT.CAPTURE.REVERSED` | "PayPal reverses a payment capture." 관련 메서드는 "Refund captured payment" | 위 문서는 refund 자원으로 안내한다. 명세에 payload 예시는 없다 | 같은 문서 |
+| `PAYMENT.CAPTURE.REFUNDED` | "A merchant refunds a payment capture." | refund, capture는 `links[rel=up]`의 `/v2/payments/captures/{id}`로만 지시, `capture_id` 필드 부재 | [Webhook event names](https://developer.paypal.com/api/rest/webhooks/event-names/), [payments_payment_v2.json](https://raw.githubusercontent.com/paypal/paypal-rest-api-specifications/main/openapi/payments_payment_v2.json)의 `capture_refunded` 예시와 `refund` 스키마 |
+| `PAYMENT.CAPTURE.REVERSED` | "PayPal reverses a payment capture." | 위 문서는 refund 자원으로 안내, 명세에 payload 예시 부재 | 같은 문서 |
 | `PAYMENT.CAPTURE.DENIED` | "A payment capture is denied." | capture | 같은 문서 |
-| `CUSTOMER.DISPUTE.CREATED/UPDATED/RESOLVED` | 분쟁 생성, 갱신, 해결 | dispute. `dispute_id`, `dispute_amount`, `disputed_transactions[].seller_transaction_id`. 결과 코드에 `RESOLVED_BUYER_FAVOUR`, `RESOLVED_SELLER_FAVOUR`, `RESOLVED_WITH_PAYOUT`(PayPal 보호로 해결) 등이 있다 | [customer_disputes_v1.json](https://raw.githubusercontent.com/paypal/paypal-rest-api-specifications/main/openapi/customer_disputes_v1.json) |
+| `CUSTOMER.DISPUTE.CREATED/UPDATED/RESOLVED` | 분쟁 생성과 갱신, 해결 | dispute, `dispute_id`, `dispute_amount`, `disputed_transactions[].seller_transaction_id`, 결과 코드는 `RESOLVED_BUYER_FAVOUR`와 `RESOLVED_SELLER_FAVOUR`, `RESOLVED_WITH_PAYOUT`(PayPal 보호로 해결) | [customer_disputes_v1.json](https://raw.githubusercontent.com/paypal/paypal-rest-api-specifications/main/openapi/customer_disputes_v1.json) |
 
-분쟁 결과 코드만으로는 판매자 계정에서 돈이 빠졌는지 정할 수 없다. `RESOLVED_WITH_PAYOUT`은 PayPal 보호로 끝난 경우다. 그래서 분쟁 사건으로는 돈을 움직이지 않는다. 판매자 계정의 돈이 움직이면 PayPal은 capture 역전이나 환불을 별도 사건으로 보내고, 원장은 그 사건으로 움직인다. 분쟁 결과가 언제나 역전 사건으로 이어진다는 문장은 위 문서에서 찾지 못했다. 그래서 분쟁 행을 검토 대기로 남겨 운영자가 대조하게 한다.
+- 분쟁 결과 코드만으로 판매자 계정 차감 여부 판정 불가
+- `RESOLVED_WITH_PAYOUT`: PayPal 보호로 종결된 경우
+- 따라서 분쟁 사건으로 돈을 움직이지 않는 원칙
+- `PAYMENT.CAPTURE.REVERSED` 관련 메서드: Refund captured payment
+- 판매자 계정 자금 이동 시: PayPal이 capture 역전이나 환불을 별도 사건으로 전송, 원장은 그 사건으로 이동
+- 문서 확인 결과: 분쟁 결과가 항상 역전 사건으로 이어진다는 문장 미확인
+- 운영 처리: 분쟁 행을 검토 대기로 남기고 운영자가 대조
 
 ## 결정
 
-1. 새 표 `payment_provider_adjustment`(V16)에 PayPal 쪽에서 시작된 사건을 기록한다. 환불과 역전은 같은 refund id 공간을 쓰므로 provider 자원 id 하나에 한 행만 둔다(부분 유일 인덱스). 이 표는 원장이 아니다. 원장에 넣을 사실과 검토 대기열을 담는다.
-2. 우리 operation과 짝이 없는 환불은 다음 순서로 가린다. 우리 환불은 operation을 commit한 뒤에 PayPal을 부른다. 그래서 그 환불의 웹훅이 도착할 때 같은 결제 시도에 refund id 없는 우리 operation(FAILED 제외)이 있으면, 이 사건이 우리 환불일 수 있다. 그때는 재시도로 돌린다. 이어서 refund id로 한 번 더 찾아, 그 사이 id가 저장됐으면 재시도가 기존 짝짓기 경로를 탄다. 둘 다 아니면 외부 환불로 본다. 역전은 PayPal이 시작하므로 이 검사를 하지 않는다. (ADR-0116 2.3절에서 바뀜: 두 조회는 그 refund id의 작업과 같은 capture의 id 미저장 작업을 함께 `FOR UPDATE`로 잠그는 한 문장이 됐고, 결제 시도 잠금 아래에서 다시 찾는 조회는 없다. 판정 순서는 같다.)
-3. 금액은 결제 시도의 capture 비율로 원화로 바꾼다. capture에서 남은 금액(우리 환불과 이미 잡힌 외부 환불을 뺀 값) 전부면 남은 원화 전부를 쓰고, 일부면 내림한다. 판매자 차감은 실제보다 커지지 않고, 여러 번에 나눠도 마지막 건이 나머지를 맞춘다. 남은 금액을 넘거나 통화가 다르거나 결제 시도가 `CAPTURED`가 아니면 돈을 움직이지 않고 `REVIEW`로 둔다.
-4. 원장 반영은 주문 계층(`OrderRefundService.applyProviderAdjustment`)이 웹훅과 같은 트랜잭션에서 한다. 우리 환불과 같은 두 단계를 그대로 쓴다. `settlement.reserveRefund`가 미지급 송금을 취소하고, `settlement.recordRefund`가 `PSP_CLEARING` 대변과 `SELLER_RESERVE`→`SELLER_PAYABLE` 차변을 남긴다. `source_refund_id`는 adjustment id다. 그래서 V7 균형 트리거, append-only 트리거, V10 마감 꼬리 합산, 정산서의 환불 합계가 바뀌지 않고 적용된다. 멱등은 세 겹이다. 웹훅 event id, provider 자원 id 유일 인덱스, `settlement_journal.source_refund_id` 유일과 사실 비교
-5. 결제 시도가 여러 판매자 주문을 담은 checkout이면 provider 금액을 누구에게서 뺄지 정할 근거가 사건에 없다. 그래서 `MULTI_SELLER_CAPTURE` 사유로 `REVIEW`에 둔다.
-6. 분쟁과 capture 거절은 `REVIEW`로 기록하고 돈을 움직이지 않는다. 같은 분쟁의 후속 사건은 마지막 provider 상태만 갱신한다. (분쟁 부분은 [ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 1절이 대체했다: 진행 중에는 분쟁 금액만큼 송금을 보류하고, `RESOLVED_BUYER_FAVOUR`일 때만 돌려준 금액을 차감한다.)
-7. capture를 우리 결제 시도로 찾지 못하는 환불, 역전은 이전처럼 재시도 뒤 운영자 dead letter로 보낸다(ADR-0032)
+1. 새 표 `payment_provider_adjustment`(V16)에 PayPal 기원 사건 기록
+   - 환불과 역전: 같은 refund id 공간 → provider 자원 id 하나당 1행(부분 유일 인덱스)
+   - 성격: 원장이 아니라 원장 반영 사실과 검토 대기열 보관
+2. 우리 operation과 짝 없는 환불의 판별 순서
+   - 전제: 우리 환불은 operation commit 뒤 PayPal 호출
+   - 1단계: 웹훅 도착 시 같은 결제 시도에 refund id 없는 우리 operation(FAILED 제외) 존재 시 우리 환불 가능성으로 보고 재시도
+   - 2단계: refund id 재조회, 그 사이 id 저장 시 재시도가 기존 짝짓기 경로 사용
+   - 3단계: 둘 다 아니면 외부 환불로 판정
+   - 역전: PayPal 시작이므로 이 검사 미적용
+   - ADR-0116 2.3절 변경: 두 조회를 같은 capture의 id 미저장 작업과 그 refund id 작업을 함께 `FOR UPDATE`로 잠그는 한 문장으로 통합
+     - 결제 시도 잠금 아래 재조회: 0건
+     - 판정 순서: 동일
+3. 금액 환산
+   - 기준: 결제 시도의 capture 비율로 원화 변환
+   - 전액 조건: capture 남은 금액(우리 환불과 기존 외부 환불 차감) 전부면 남은 원화 전부 사용
+   - 일부: 내림
+   - 효과: 판매자 차감이 실제보다 커지지 않음, 분할 시 마지막 건이 나머지 정합
+   - `REVIEW` 조건 3건: 남은 금액 초과, 통화 불일치, 결제 시도가 `CAPTURED` 아님
+     - 조치: 돈을 움직이지 않고 `REVIEW` 기록
+4. 원장 반영
+   - 주체: 주문 계층 `OrderRefundService.applyProviderAdjustment`, 웹훅과 같은 트랜잭션
+   - 단계: 우리 환불과 같은 두 단계
+   - `settlement.reserveRefund`: 미지급 송금 취소
+   - `settlement.recordRefund`: `PSP_CLEARING` 대변과 `SELLER_RESERVE`→`SELLER_PAYABLE` 차변
+   - `source_refund_id`: adjustment id
+   - 자동 적용: V7 균형 트리거와 append-only 트리거, V10 마감 꼬리 합산, 정산서 환불 합계에 무변경 적용
+   - 멱등 3겹: 웹훅 event id, provider 자원 id 유일 인덱스, `settlement_journal.source_refund_id` 유일과 사실 비교
+5. 다중 판매자 checkout
+   - 판정 근거: provider 금액 차감 대상 판매자를 정할 근거 0건
+   - 조치: `MULTI_SELLER_CAPTURE` 사유로 `REVIEW` 기록
+6. 분쟁과 capture 거절
+   - 처리: `REVIEW` 기록, 돈 미이동
+   - 후속 사건: 마지막 provider 상태만 갱신
+   - [ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 1절 대체: 진행 중 분쟁 금액만큼 송금 보류, `RESOLVED_BUYER_FAVOUR`일 때만 반환 금액 차감
+7. 미매칭 사건
+   - 대상: capture를 우리 결제 시도로 찾지 못하는 환불과 역전
+   - 처리: 이전처럼 재시도 뒤 운영자 dead letter(ADR-0032)
 
 ## 대안과 기각 이유
 
 | 안 | 근거 | 결정 |
 |---|---|---|
-| 외부 환불을 `payment_refund_operation`에 넣고 기존 `reconcilePayPalRefund`로 반영 | 그 경로는 `order_refund_request`(품목, 수량)를 전제한다. 외부 환불에는 품목이 없고, 재고 복원이나 반품 상태를 꾸며 내야 한다 | ✗ 기각 |
-| 응답이 끊긴 우리 환불과 외부 환불을 `custom_id`로 가르기(환불 요청에 우리 id를 실음) | 공식 `refund` 스키마에 `custom_id`가 있다. 하지만 배포 전에 낸 환불에는 이 값이 없고, 대시보드 환불에 값이 비어 있다는 보장을 문서에서 찾지 못했다. 2번의 순서 논리는 payload에 기대지 않는다 | ✗ 기각 |
-| 분쟁 생성 때 판매자 지급을 보류하거나 보류금으로 옮김 | 결과 코드만으로 판매자 차감 여부가 정해지지 않는다(`RESOLVED_WITH_PAYOUT`). 돈을 움직이는 결정은 역전 사건이 확정한다 | ✗ 기각 |
-| 여러 판매자 capture의 부분 환불을 배분액 비율로 나눔 | 어느 판매자의 상품이 환불됐는지 사건에 없다. 비율 배분은 다른 판매자에게 손실을 넘길 수 있다 | ✗ 기각(검토로 보냄) |
-| 위 1~7 | `ProviderOriginatedMoneyEventIntegrationTest` 4건, 아래 변이 시험 | ✓ 채택 |
+| 외부 환불을 `payment_refund_operation`에 넣고 `reconcilePayPalRefund`로 반영 | 그 경로는 `order_refund_request`(품목, 수량) 전제, 외부 환불에는 품목 부재 | ✗ 기각 |
+| 응답이 끊긴 우리 환불과 외부 환불을 `custom_id`로 구분 | 공식 `refund` 스키마에 `custom_id` 존재, 배포 전 환불에는 값 부재 | ✗ 기각 |
+| 분쟁 생성 때 판매자 지급 보류 또는 보류금 이동 | 결과 코드만으로 판매자 차감 여부 미정(`RESOLVED_WITH_PAYOUT`), 돈을 움직이는 결정은 역전 사건이 확정 | ✗ 기각 |
+| 다중 판매자 capture 부분 환불을 배분액 비율로 분할 | 환불된 판매자 상품이 사건에 없음, 비율 배분은 다른 판매자에게 손실 전가 | ✗ 기각(검토로 보냄) |
+| 위 1~7 | `ProviderOriginatedMoneyEventIntegrationTest` 4건과 아래 변이 시험 | ✓ 채택 |
+
+- 외부 환불의 기존 경로 기각 보강: 재고 복원과 반품 상태를 꾸며 내야 함
+- `custom_id` 기각 보강: 대시보드 환불의 값 부재 보장 미확인, 2번 순서 논리는 payload 비의존
 
 ## 변이 시험
 
-새 가드를 하나씩 없애고 같은 시험 클래스를 돌렸다.
+- 방식: 새 가드를 하나씩 없애고 같은 시험 클래스 실행
 
 | 없앤 것 | 결과 |
 |---|---|
-| id 없는 우리 operation이 있으면 재시도로 돌리는 검사 | ✓ 잡힘. 응답을 잃은 우리 환불이 외부 환불로 1건 기록됨 |
-| capture 남은 금액 전부면 남은 원화 전부를 쓰는 규칙 | ✓ 잡힘. 부분 환불과 역전의 합이 capture 원화보다 1원 작음(9,998원) |
-| refund 자원의 `links[rel=up]`에서 capture id를 읽는 파싱 | ✓ 잡힘. 환불 분개 0건(main과 같음) |
-| 분쟁을 검토 경로로 보내는 분기 | ✓ 잡힘. 분쟁이 금전 경로로 감 |
-| provider id 조회 하나만, 또는 유일 인덱스 하나만 | 살아남음. 같은 종류의 중복은 `(kind, provider_resource_id)` 유일 인덱스가, 전액 중복은 남은 금액 검사가 막는다 |
-| provider id 조회와 두 유일 인덱스를 모두 | ✓ 잡힘. 같은 부분 환불이 두 번 차감됨(합 6,692원, 기대 9,999원) |
+| id 없는 우리 operation이 있으면 재시도로 돌리는 검사 | ✓ 잡힘, 응답을 잃은 우리 환불이 외부 환불로 1건 기록 |
+| capture 남은 금액 전부면 남은 원화 전부를 쓰는 규칙 | ✓ 잡힘, 부분 환불과 역전의 합이 capture 원화보다 1원 부족(9,998원) |
+| refund 자원의 `links[rel=up]`에서 capture id를 읽는 파싱 | ✓ 잡힘, 환불 분개 0건(main과 같음) |
+| 분쟁을 검토 경로로 보내는 분기 | ✓ 잡힘, 분쟁이 금전 경로로 이동 |
+| provider id 조회 하나만, 또는 유일 인덱스 하나만 | 살아남음, 같은 종류 중복은 `(kind, provider_resource_id)` 유일 인덱스가 차단, 전액 중복은 남은 금액 검사가 차단 |
+| provider id 조회와 두 유일 인덱스를 모두 | ✓ 잡힘, 같은 부분 환불이 두 번 차감(합 6,692원, 기대 9,999원) |
 
 ## 결과
 
-- 대시보드 전액 환불은 판매자 몫(`SELLER_PAYABLE`+`SELLER_RESERVE`)에서 capture 원화만큼 한 번 빠진다. 같은 refund id를 두 번 받아도 한 번이다
-- 부분 환불 뒤 나머지 역전의 합은 capture 원화와 같다
-- 분쟁 생성은 원장을 바꾸지 않고 `REVIEW` 행 하나를 남긴다
-- 응답을 잃은 우리 환불의 웹훅은 외부 환불로 기록되지 않는다. 우리 환불이 확정된 뒤 환불 분개는 1건이다
-- 주문 화면의 환불 상태와 환불 요약은 외부 환불을 모른다. 운영 화면과 지표는 이 PR에 넣지 않았다. `REVIEW` 행은 `payment_provider_adjustment_review` 인덱스로 찾는다
+- 대시보드 전액 환불: 판매자 몫(`SELLER_PAYABLE`+`SELLER_RESERVE`)에서 capture 원화만큼 1회 차감
+  - 같은 refund id 2회 수신에도 1회
+- 부분 환불 뒤 나머지 역전의 합: capture 원화와 동일
+- 분쟁 생성: 원장 무변경, `REVIEW` 행 1건
+- 응답을 잃은 우리 환불의 웹훅: 외부 환불로 미기록
+  - 우리 환불 확정 뒤 환불 분개: 1건
+- 주문 화면: 환불 상태와 환불 요약이 외부 환불을 모름
+  - 운영 화면과 지표: 이 PR에 미포함
+  - `REVIEW` 행 조회: `payment_provider_adjustment_review` 인덱스
 
 ## 롤백
 
-- V16은 새 표 하나만 만든다. 이전 jar로 돌아가면 새 표에 아무도 쓰지 않고, 외부 사건은 예전처럼 dead letter나 무효과 처리로 돌아간다. 이미 남긴 환불 분개는 V7 append-only라 지우지 않는다. 되돌릴 때는 반대 분개를 운영자가 남긴다
+- V16: 새 표 하나만 생성
+- 이전 jar: 새 표 미사용, 외부 사건은 예전처럼 dead letter나 무효과 처리로 복귀
+- 기존 환불 분개: V7 append-only라 미삭제
+  - 되돌릴 때: 반대 분개를 운영자가 기록
 
 ## 재검토 조건
 
-- `REVIEW` 행 중 `MULTI_SELLER_CAPTURE`가 한 달에 1건을 넘으면 품목 단위 배분 규칙을 정한다
-- 운영에서 `PAYMENT.CAPTURE.REVERSED` payload가 refund 자원이 아닌 모양(예: `links[rel=up]` 없음)으로 오면 그 사건이 dead letter로 가므로, 실제 payload로 파싱을 고친다
-- 분쟁이 판매자 패소로 끝났는데 역전, 환불 사건이 오지 않은 사례가 1건이라도 확인되면 분쟁 결과로 원장을 움직이는 규칙을 다시 정한다
-- 응답을 잃은 우리 환불이 `PENDING`/`UNKNOWN`으로 웹훅 재시도 창(ADR-0032)보다 오래 남아 외부 환불이 dead letter로 간 사례가 생기면, 환불 요청에 `custom_id`를 실어 가르는 안을 다시 잰다
+- `REVIEW` 행 중 `MULTI_SELLER_CAPTURE`가 한 달 1건 초과 시: 품목 단위 배분 규칙 결정
+- `PAYMENT.CAPTURE.REVERSED` payload가 refund 자원이 아닌 모양(예: `links[rel=up]` 부재)으로 도착하는 경우
+  - 결과: 해당 사건이 dead letter로 이동
+  - 대응: 실제 payload로 파싱 수정
+- 분쟁 판매자 패소 종결인데 역전과 환불 사건 부재 사례 1건 이상 확인 시: 분쟁 결과로 원장을 움직이는 규칙 재결정
+- 응답을 잃은 우리 환불이 `PENDING`/`UNKNOWN`으로 웹훅 재시도 창(ADR-0032)보다 오래 남은 사례 발생 시
+  - 외부 환불이 dead letter로 간 경우: 환불 요청에 `custom_id`를 실어 구분하는 안 재측정
