@@ -13,7 +13,7 @@
 #   DOCKER_HOST=... ./run.sh all       # up + explain + cells
 #   DOCKER_HOST=... ./run.sh down
 #
-# knobs: JOURNALS=98000 BG_SELLERS=5000 BG_JOURNALS=200
+# knobs: SCALE=392k|9.7m TAIL_ROWS JOURNALS=98000 BG_SELLERS=5000 BG_JOURNALS=200 BG_JOURNALS_TOTAL=1336220
 #        BT=60 BW=30 AT=150 AW=80   (pgbench -t: before W1, before W4, after W1, after W4)
 set -euo pipefail
 
@@ -23,10 +23,14 @@ IMAGE=${IMAGE:-postgres:18.6}
 REPO=${REPO:-$(git rev-parse --show-toplevel)}
 SQL_DIR=${SQL_DIR:-$REPO/load-tests/settlement/ledger-driver}
 OUT=${OUT:-${TMPDIR:-/tmp}/atlas-ledger-driver}
-TARGET=${TARGET:-00000000-0000-0000-0000-00000000aa00}
-JOURNALS=${JOURNALS:-98000}
+SCALE=${SCALE:-392k}                      # 392k | 9.7m
+NINE=${NINE:-$([ "$SCALE" = 9.7m ] && echo 1 || echo 0)}
+TAIL_ROWS=${TAIL_ROWS:-$([ "$SCALE" = 9.7m ] && echo 200 || echo 1200)}
+TARGET=${TARGET:-$([ "$SCALE" = 9.7m ] && echo 00000000-0000-0000-0000-000001000000 || echo 00000000-0000-0000-0000-00000000aa00)}
+JOURNALS=${JOURNALS:-98000}                # 392k: 대상 판매자 분개 수
 BG_SELLERS=${BG_SELLERS:-5000}
-BG_JOURNALS=${BG_JOURNALS:-200}
+BG_JOURNALS=${BG_JOURNALS:-200}            # 392k: 배경 판매자당 분개 수
+BG_JOURNALS_TOTAL=${BG_JOURNALS_TOTAL:-1336220}  # 9.7m: 배경 분개 합계(Zipf)
 ANCHOR=${ANCHOR:-2026-11-30T00:00:00Z}
 BT=${BT:-60}    # before W=1 트랜잭션 수(클라이언트당)
 BW=${BW:-30}    # before W=4
@@ -79,9 +83,10 @@ do_up() {
   wait_ready
   say "schema"
   PSQL < "$SQL_DIR/schema.sql"
-  say "seed journals=$JOURNALS + bg ${BG_SELLERS}x${BG_JOURNALS}  load1=$(load1)"
-  PSQL -v target="$TARGET" -v journals="$JOURNALS" -v bg_sellers="$BG_SELLERS" \
-       -v bg_journals="$BG_JOURNALS" -v anchor="$ANCHOR" < "$SQL_DIR/seed.sql" | tee "$OUT/seed.txt"
+  say "seed scale=$SCALE target=$TARGET tail=$TAIL_ROWS bg=${BG_SELLERS}x${BG_JOURNALS}($BG_JOURNALS_TOTAL)  load1=$(load1)"
+  PSQL -v nine="$NINE" -v scale="$SCALE" -v target="$TARGET" -v journals="$JOURNALS" -v bg_sellers="$BG_SELLERS" \
+       -v bg_journals="$BG_JOURNALS" -v bg_journals_total="$BG_JOURNALS_TOTAL" \
+       -v tail_rows="$TAIL_ROWS" -v anchor="$ANCHOR" < "$SQL_DIR/seed.sql" | tee "$OUT/seed.txt"
   say "indexes + VACUUM ANALYZE"
   PSQL < "$SQL_DIR/indexes.sql"
   PSQLT "VACUUM (ANALYZE) settlement_entry" >/dev/null
@@ -153,9 +158,9 @@ do_cells() {
       printf '%-8s %2s %6s %9s %8s %8s %12s %12s %s\n' \
         "$arm" "$w" "$n" "${tps:--}" "$p50" "$p95" "$l1b" "$l1a" "${ost:-none}" | tee -a "$OUT/cells.txt"
       echo "  p99=$p99 ms  report=$rep log=$log"
-      PSQLT "SELECT 'tail_rows_after_cell=' || count(*) FROM settlement_entry WHERE entry_id >= (SELECT cursor FROM driver_state)"
+      PSQLT "SELECT 'tail_rows_after_cell=' || count(*) FROM settlement_entry WHERE entry_id >= (SELECT cursor FROM driver_state WHERE seller_id = '$TARGET')"
       PSQLT "SELECT 'refund_entries_below_cursor=' || count(*) FROM settlement_entry
-              WHERE entry_id < (SELECT cursor FROM driver_state)
+              WHERE entry_id < (SELECT cursor FROM driver_state WHERE seller_id = '$TARGET')
                 AND journal_id IN (SELECT journal_id FROM settlement_journal WHERE source_refund_id IS NOT NULL)"
     done
   done

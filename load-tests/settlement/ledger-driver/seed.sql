@@ -1,22 +1,80 @@
--- 대상 판매자 392,000 항목(98,000 capture 분개 x 4계정) + 배경 원장. 결정적이다:
--- 같은 변수로 두 번 실행하면 행 수·id·cursor가 같다(recorded_at 기준 고정 앵커, md5로 만든 id,
--- 행 번호로 만든 entry_id). 배경 판매자는 대상 판매자가 표의 일부가 되게 해 계획기 선택도와
--- 힙 산개 모양을 EXP-114 데이터에 가깝게 만든다. 배경 분개는 모두 capture 모양이다(측정 대상이 아님).
+-- 원장 시드. scale=392k는 EXP-144 첫 측정(판매자 항목 392,000건 + 배경 4,000,000건),
+-- scale=9.7m은 EXP-114 데이터 규모(목표 판매자 4명 + Zipf 배경, 항목 약 970만 건)를 만든다.
+-- 결정적이다: 난수를 쓰지 않고, 기록 시각은 고정 앵커에서 흩어지며, 분개 id는 md5(seq),
+-- 항목 id는 앵커 시각 48비트 + 행 번호다. 같은 변수로 두 번 시드하면 행 수·id·커서가 같다.
 --
--- psql 변수: target(판매자 uuid), journals(대상 분개 수), bg_sellers, bg_journals, anchor(timestamptz).
--- entry_id는 uuidv7 자리에 앵커 시각의 48비트 + 행 번호를 넣어 만든다. recorded_at 순서로 증가하므로
--- 마감 커서(entry_id 경계)와 recorded_at 순서가 같다. 환불 쓰기는 실제 기본값(settlement_entry_next_id)을
--- 쓰므로 새 항목 id는 지금 시각이라 모든 시드 id보다 크다(구동기가 끝에 검사한다).
+-- 대상 판매자(9.7m): EXP-114와 같은 분개 수(980/9,800/98,000/980,000)를 4계정 capture로 넣어
+-- 항목 3,920/39,200/392,000/3,920,000이 된다. 배경은 Zipf s=1.1(EXP-114 생성기와 같은 식)이고
+-- 모두 capture 모양이다. 그래서 분개 수(2.4M)는 EXP-114(2.1M)보다 많지만 항목 수는 970만으로 맞춘다
+-- (EXP-114는 checkout·refund·payout 분개가 4개가 아닌 항목을 만들어 평균 4.6개다. README 참고).
+--
+-- psql 변수: scale(392k|9.7m), anchor, tail_rows, target·journals(392k), bg_sellers,
+--             bg_journals(392k), bg_journals_total(9.7m).
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
 SET synchronous_commit = off;
 SET work_mem = '256MB';
--- 시드는 분개와 항목을 여러 문장으로 나눠 넣는다. V7의 지연 균형 트리거는 분개 INSERT 문장이 끝날 때
+-- 시드는 분개와 항목을 여러 문장으로 나눠 넣는다. V7 지연 균형 트리거는 분개 INSERT 문장이 끝날 때
 -- 항목이 아직 없어 실패하므로 적재 동안만 replica 역할로 끈다. 원장 무결성은 verify.sql의 차대 검사가 본다.
 SET session_replication_role = replica;
 
+\if :{?nine}
+\else
+  \set nine 0
+\endif
+
+CREATE TEMP TABLE gen_raw (
+    seller_id uuid NOT NULL,
+    k integer NOT NULL,
+    recorded_at timestamp with time zone NOT NULL,
+    gross bigint NOT NULL
+);
+
+\if :nine
+-- 대상 판매자 4명: 980 / 9,800 / 98,000 / 980,000 분개(항목 3,920 / 39,200 / 392,000 / 3,920,000).
+INSERT INTO gen_raw (seller_id, k, recorded_at, gross)
+SELECT t.seller, i,
+       :'anchor'::timestamptz - ((t.off + i - 1) % 730) * interval '1 day'
+                             - (((t.off + i) * 37) % 1440) * interval '1 minute',
+       10000 + ((t.off + i)::bigint * 7919) % 190000
+  FROM (VALUES
+        ('00000000-0000-0000-0000-000000001000'::uuid, 980, 0),
+        ('00000000-0000-0000-0000-000000010000'::uuid, 9800, 980),
+        ('00000000-0000-0000-0000-000000100000'::uuid, 98000, 10780),
+        ('00000000-0000-0000-0000-000001000000'::uuid, 980000, 108780)
+       ) AS t(seller, n, off)
+ CROSS JOIN LATERAL generate_series(1, t.n) i;
+-- 배경 판매자: Zipf s=1.1, 합계 분개 수를 :bg_journals_total에 맞춘다(반올림 오차 몇 건).
+CREATE TEMP TABLE gen_bg AS
+WITH z AS (SELECT g, 1.0 / power(g, 1.1) AS w FROM generate_series(1, :bg_sellers) g),
+     s AS (SELECT sum(w) AS tw FROM z)
+SELECT ('10000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid AS seller_id,
+       greatest(1, round(:bg_journals_total * w / tw))::int AS n, g
+  FROM z, s;
+INSERT INTO gen_raw (seller_id, k, recorded_at, gross)
+SELECT b.seller_id, j,
+       :'anchor'::timestamptz - ((b.g * 13 + j * 37) % 730) * interval '1 day'
+                             - ((j * 11 + b.g) % 1440) * interval '1 minute',
+       10000 + (b.g::bigint * 7919 + j::bigint * 104729) % 190000
+  FROM gen_bg b CROSS JOIN LATERAL generate_series(1, b.n) j;
+\else
+-- 392k: 대상 판매자 한 명(:journals 분개) + 배경 5,000명 × :bg_journals(균등).
+INSERT INTO gen_raw (seller_id, k, recorded_at, gross)
+SELECT :'target'::uuid, i,
+       :'anchor'::timestamptz - ((i - 1) % 730) * interval '1 day'
+                             - ((i * 37) % 1440) * interval '1 minute',
+       10000 + (i::bigint * 7919) % 190000
+  FROM generate_series(1, :journals) i;
+INSERT INTO gen_raw (seller_id, k, recorded_at, gross)
+SELECT ('10000000-0000-0000-0000-' || lpad(s::text, 12, '0'))::uuid, j,
+       :'anchor'::timestamptz - ((s * 13 + j * 37) % 730) * interval '1 day'
+                             - ((j * 11 + s) % 1440) * interval '1 minute',
+       10000 + (s::bigint * 7919 + j::bigint * 104729) % 190000
+  FROM generate_series(1, :bg_sellers) s, generate_series(1, :bg_journals) j;
+\endif
+
 CREATE TEMP TABLE gen_journal (
-    seq integer PRIMARY KEY,
+    seq bigint PRIMARY KEY,
     journal_id uuid NOT NULL,
     seller_id uuid NOT NULL,
     gross bigint NOT NULL,
@@ -26,23 +84,10 @@ CREATE TEMP TABLE gen_journal (
 );
 
 INSERT INTO gen_journal (seq, journal_id, seller_id, gross, fee, reserve, recorded_at)
-SELECT q.seq, md5('ledger-driver-j-' || q.seq)::uuid, q.seller_id,
-       q.gross, q.gross * 3 / 100, q.gross * 5 / 100, q.recorded_at
-  FROM (
-        SELECT i AS seq,
-               :'target'::uuid AS seller_id,
-               10000 + (i * 7919) % 190000 AS gross,
-               :'anchor'::timestamptz - ((i - 1) % 730) * interval '1 day'
-                                     - ((i * 37) % 1440) * interval '1 minute' AS recorded_at
-          FROM generate_series(1, :journals) i
-        UNION ALL
-        SELECT :journals + (s - 1) * :bg_journals + j AS seq,
-               ('00000000-0000-0000-0000-' || lpad(s::text, 12, '0'))::uuid,
-               10000 + (s * 7919 + j * 104729) % 190000,
-               :'anchor'::timestamptz - ((s * 13 + j * 37) % 730) * interval '1 day'
-                                     - ((j * 11 + s) % 1440) * interval '1 minute'
-          FROM generate_series(1, :bg_sellers) s, generate_series(1, :bg_journals) j
-       ) q;
+SELECT row_number() OVER (ORDER BY g.recorded_at, g.seller_id, g.k),
+       md5('ledger-driver-j-' || g.seller_id || '-' || g.k)::uuid,
+       g.seller_id, g.gross, g.gross * 3 / 100, g.gross * 5 / 100, g.recorded_at
+  FROM gen_raw g;
 
 INSERT INTO settlement_journal
     (journal_id, source_order_id, source_attempt_id, source_refund_id, seller_id, checkout_id,
@@ -65,15 +110,21 @@ SELECT ('01a229c0-5400-7000-8000-'
         (4, 'SELLER_RESERVE', 'CREDIT', g.reserve)
   ) AS a(ord, account_code, entry_side, amount_won);
 
--- 마감 커서: 표의 마지막 1,200개 항목을 꼬리로 남긴다. 나머지(전 이력)는 마감 행이 접는다.
+-- 마감 커서: 표의 마지막 :tail_rows개 항목을 꼬리로 남긴다. 나머지(전 이력)는 판매자별 마감 행이 접는다.
 INSERT INTO driver_state (seller_id, cursor, tail_rows, target_entries, total_entries)
-SELECT :'target'::uuid, e.entry_id,
-       (SELECT count(*) FROM settlement_entry WHERE entry_id >= e.entry_id),
-       (SELECT count(*) FROM settlement_entry WHERE seller_id = :'target'::uuid),
+SELECT s.seller_id, c.entry_id, :tail_rows,
+       (SELECT count(*) FROM settlement_entry e WHERE e.seller_id = s.seller_id),
        (SELECT count(*) FROM settlement_entry)
-  FROM (SELECT entry_id FROM settlement_entry ORDER BY entry_id DESC OFFSET 1199 LIMIT 1) e;
+  FROM (SELECT DISTINCT seller_id FROM gen_raw
+         WHERE seller_id IN ('00000000-0000-0000-0000-000000001000',
+                             '00000000-0000-0000-0000-000000010000',
+                             '00000000-0000-0000-0000-000000100000',
+                             '00000000-0000-0000-0000-000001000000',
+                             :'target'::uuid)) AS s
+ CROSS JOIN (SELECT entry_id FROM settlement_entry
+              ORDER BY entry_id DESC OFFSET (:tail_rows - 1) LIMIT 1) AS c;
 
--- 마감 행 = 커서 아래 대상 판매자 항목의 계정별 합. V10 worker가 하는 일과 같은 계산이다.
+-- 마감 행 = 커서 아래 판매자 항목의 계정별 합. V10 worker가 하는 일과 같은 계산이다.
 CREATE FUNCTION driver_fold_checkpoint(p_seller uuid) RETURNS void
     LANGUAGE plpgsql
     AS $$
@@ -105,6 +156,5 @@ BEGIN
 END;
 $$;
 
-SELECT driver_fold_checkpoint(:'target'::uuid);
+SELECT driver_fold_checkpoint(seller_id) FROM driver_state;
 RESET session_replication_role;
-
