@@ -26,16 +26,33 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 
 | 모듈 디렉터리 | 책임 |
 |---|---|
-| `atlas-application/` | Spring Boot 실행, HTTP API/controller, 보안, 공통 오류, scheduler 설정, Flyway migration |
-| `atlas-account/` | Buyer account, Seller profile, JWT access token과 rotating refresh session, family 기반 즉시 revoke 및 기기별 session 관리 |
+| `atlas-application/` | Spring Boot 실행, HTTP API, 보안, 공통 오류, Flyway migration |
+| `atlas-account/` | Buyer account, Seller profile, JWT와 refresh session revoke |
 | `atlas-catalog/` | Seller, Product, category, SKU, 가격, 판매 상태와 channel별 판매 가능 여부 |
-| `atlas-admission/` | FIFO queue, ticket, checkout slot과 queue policy, Campaign과 구매 자격 |
-| `atlas-inventory/` | Stock pool, reservation, fulfillment location, capacity 조정과 transfer |
-| `atlas-inventory-location/` | Inventory bounded context의 독립 Spring Boot runtime. process당 fulfillment location 하나와 별도 PostgreSQL을 사용하며 예약, claim, release, 만료를 처리 |
-| `atlas-order/` | Seller별 주문, 항목, Buyer 주문 내역(cursor), 배송, 반품, 환불, Buyer cart와 cart item |
-| `atlas-payment/` | PayPal Sandbox authorization/capture/refund, webhook과 payment recovery |
+| `atlas-admission/` | FIFO queue와 ticket, checkout slot, Campaign 자격 |
+| `atlas-inventory/` | Stock pool, reservation, fulfillment location, transfer |
+| `atlas-inventory-location/` | 독립 Spring Boot runtime, process당 location 1개와 별도 PostgreSQL |
+| `atlas-order/` | Seller별 주문, 배송, 반품, 환불, Buyer cart |
+| `atlas-payment/` | PayPal authorization/capture/refund, webhook, recovery |
 | `atlas-settlement/` | Capture/refund 내부 ledger, Seller별 allocation과 statement |
-| `atlas-ai/` | AI 기능. OpenAI 호환 chat completions 클라이언트(`provider`, tool calling, 시간 제한, 재시도, 대화별 토큰 예산), 대화형 쇼핑 비서(상품 검색, 장바구니, checkout 도구를 구매자 권한과 구매자 지출 상한 아래 실행하고, 결제는 기존 PayPal 승인 링크로만 시작, [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)), order가 소유한 반품 권고 검토 계약의 LLM 구현. 도메인 모듈은 이 모듈 비의존. 기본 비활성 |
+| `atlas-ai/` | 쇼핑 비서와 반품 권고 LLM, 기본 비활성 |
+
+모듈별 생략한 책임.
+
+- `atlas-application/`: scheduler 설정
+- `atlas-account/`: family 기반 즉시 revoke, 기기별 session 관리
+- `atlas-admission/`: queue policy, Campaign 구매 자격
+- `atlas-inventory/`: capacity 조정
+- `atlas-inventory-location/`: 예약, claim, release, 만료 관리
+- `atlas-order/`: Buyer 주문 내역(cursor), Buyer cart item
+- `atlas-payment/`: PayPal Sandbox 결제, payment recovery
+- `atlas-ai/` 세부는 아래 목록
+
+- 클라이언트: OpenAI 호환 chat completions(`provider`, tool calling)
+- 클라이언트 한도: 시간 제한, 재시도, 대화별 토큰 예산
+- 쇼핑 비서: 상품 검색, 장바구니, checkout 도구를 구매자 권한과 지출 상한 아래 실행
+  - 결제는 기존 PayPal 승인 링크로만 시작([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))
+- 반품 권고: order가 소유한 검토 계약의 LLM 구현. 도메인 모듈은 이 모듈 비의존
 
 상품 관련도 검색 `GET /api/products/search`는 한국어(조사, 오타 포함)와 영어를 찾고 LLM 없이 동작(라벨 질의 64건 recall@5 0.956, [EXP-120](docs/03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md)).
 
@@ -139,12 +156,16 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 | 기능 요구사항, 불변조건, 미결정 정책 | [요구사항 인덱스](docs/01-requirements/requirements-index.md) |
 | 승인된 결정과 현재 상태 | [결정 로그](docs/00-governance/decision-log.md) |
 | 설계 결정과 근거 | [설계 결정 기록(ADR)](docs/02-decisions/adr/) |
-| PayPal 결제 통화, FX 스냅샷 | [ADR-0030](docs/02-decisions/adr/ADR-0030-paypal-currency-boundary.md) |
-| AI 비서, 반품 권고 | [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md), 실제 모델 평가 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md) |
+| PayPal 결제 통화, FX 스냅샷 | ADR-0030 |
+| AI 비서, 반품 권고 | ADR-0109, ADR-0110, EXP-122 |
 | 성능, 장애 가설, workload와 측정 결과 | [실험 기록](docs/03-experiments/) |
 | 코드 규칙, 테스트, GitHub Markdown 작성법 | [저장소 작업 규칙](AGENTS.md) |
 | 외부 참고자료와 적용 한계 | [참고 자료 목록](docs/00-governance/reference-register.md) |
 | 기능별 API 동작과 운영 절차 | [기능 상세와 운영 가이드](docs/operations-guide.md) |
+
+- 통화 경계: [ADR-0030](docs/02-decisions/adr/ADR-0030-paypal-currency-boundary.md)
+- AI 비서: [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)
+- 모델 평가: [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md)
 
 ## 분산 이행 단계별 근거
 
@@ -154,14 +175,39 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 - 한계: 실험은 모두 로컬 단일 호스트 탐색적 측정. 운영 보장 대상 제외
 - 원본: 측정값, 조건, 한계를 단계별로 적은 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조
 
-| 단계 | 상태 | 근거 문서 |
-| --- | --- | --- |
-| 1. 단일 모놀리스 기준선 | 검증 완료 | [ADR-0058](docs/02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md) |
-| 2. 재고 잠금 전략 선택 | 검증 완료 | [EXP-055](docs/03-experiments/EXP-055-stock-lock-strategy-comparison.md) |
-| 3. 독립 재고 위치 서비스 | 검증 완료 | [ADR-0059](docs/02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md) |
-| 4. 주문 재고 예약 workflow와 복구 | 검증 완료 | [ADR-0060](docs/02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0062](docs/02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [ADR-0063](docs/02-decisions/adr/ADR-0063-order-inventory-write-batching.md), [ADR-0064](docs/02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md), [EXP-056](docs/03-experiments/EXP-056-order-inventory-recovery-capacity.md), [EXP-057](docs/03-experiments/EXP-057-checkout-recovery-index.md), [EXP-058](docs/03-experiments/EXP-058-order-reservation-submit-capacity.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-064](docs/03-experiments/EXP-064-location-fault-convergence.md), [EXP-065](docs/03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](docs/03-experiments/EXP-066-db-outage-convergence.md) |
-| 4a. 핫 SKU admission gate (선택) | 부분 | [ADR-0066](docs/02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](docs/03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md) |
-| 5. 독립 결제 서비스 | 부분 | [ADR-0038](docs/02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](docs/02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](docs/03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md), [EXP-077](docs/03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](docs/03-experiments/EXP-081-paypal-double-vs-sandbox.md) |
-| 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) | [ADR-0067](docs/02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](docs/03-experiments/EXP-061-event-log-fanout-and-replay.md), [EXP-067](docs/03-experiments/EXP-067-event-consumer-contract.md), [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md), [EXP-078](docs/03-experiments/EXP-078-relay-lease-length.md) |
-| 7. 부분 이행, 부분 환불 | 부분 | [ADR-0061](docs/02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](docs/03-experiments/EXP-054-location-split-allocation.md) |
-| 8. 장애 주입 | 부분 | [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-070](docs/03-experiments/EXP-070-real-stack-fault-injection.md), [EXP-071](docs/03-experiments/EXP-071-production-like-fault-injection.md), [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md) |
+| 단계 | 상태 |
+|---|---|
+| 1. 단일 모놀리스 기준선 | 검증 완료 |
+| 2. 재고 잠금 전략 선택 | 검증 완료 |
+| 3. 독립 재고 위치 서비스 | 검증 완료 |
+| 4. 주문 재고 예약 workflow와 복구 | 검증 완료 |
+| 4a. 핫 SKU admission gate (선택) | 부분 |
+| 5. 독립 결제 서비스 | 부분 |
+| 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
+| 7. 부분 이행, 부분 환불 | 부분 |
+| 8. 장애 주입 | 부분 |
+
+단계별 근거 문서.
+
+- 1단계 단일 모놀리스 기준선: [ADR-0058](docs/02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md)
+- 2단계 재고 잠금 전략 선택: [EXP-055](docs/03-experiments/EXP-055-stock-lock-strategy-comparison.md)
+- 3단계 독립 재고 위치 서비스: [ADR-0059](docs/02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md)
+- 4단계 주문 재고 예약 workflow와 복구
+  - [ADR-0060](docs/02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0062](docs/02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [ADR-0063](docs/02-decisions/adr/ADR-0063-order-inventory-write-batching.md)
+  - [ADR-0064](docs/02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md), [EXP-056](docs/03-experiments/EXP-056-order-inventory-recovery-capacity.md), [EXP-057](docs/03-experiments/EXP-057-checkout-recovery-index.md)
+  - [EXP-058](docs/03-experiments/EXP-058-order-reservation-submit-capacity.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-064](docs/03-experiments/EXP-064-location-fault-convergence.md)
+  - [EXP-065](docs/03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](docs/03-experiments/EXP-066-db-outage-convergence.md)
+- 4a단계 핫 SKU admission gate (선택)
+  - [ADR-0066](docs/02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](docs/03-experiments/EXP-062-admission-gate-paired-comparison.md)
+  - [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)
+- 5단계 독립 결제 서비스
+  - [ADR-0038](docs/02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](docs/02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](docs/03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md)
+  - [EXP-077](docs/03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](docs/03-experiments/EXP-081-paypal-double-vs-sandbox.md)
+- 6단계 이벤트 로그와 broker
+  - [ADR-0067](docs/02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](docs/03-experiments/EXP-061-event-log-fanout-and-replay.md), [EXP-067](docs/03-experiments/EXP-067-event-consumer-contract.md)
+  - [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md), [EXP-078](docs/03-experiments/EXP-078-relay-lease-length.md)
+- 7단계 부분 이행, 부분 환불: [ADR-0061](docs/02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](docs/03-experiments/EXP-054-location-split-allocation.md)
+- 8단계 장애 주입
+  - [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md)
+  - [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-070](docs/03-experiments/EXP-070-real-stack-fault-injection.md), [EXP-071](docs/03-experiments/EXP-071-production-like-fault-injection.md)
+  - [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md)
