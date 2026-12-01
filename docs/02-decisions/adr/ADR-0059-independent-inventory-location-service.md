@@ -34,11 +34,11 @@
 
 | 대안 | 선택 또는 제외 근거 |
 |---|---|
-| 기존 modular monolith과 공유 PostgreSQL만 유지 | Stage 1/2에 충분하고 기준선으로 재사용한다. 하지만 독립 DB/process 장애와 remote-response-loss 정합성은 보여주지 못한다. |
-| 같은 PostgreSQL 안에 location schema만 분리 | 코드 경계는 만들 수 있지만 DB 장애·connection pool·resource pressure를 location별로 분리하지 못한다. |
-| 별도 service/DB와 row-level guarded update | location process/database 장애를 실제로 재현하고, 마지막 재고 경쟁의 승자를 DB invariant로 증명할 수 있어 선택한다. |
-| cache GET/DECR로 재고 예약 | read와 decrement 사이 경쟁으로 oversell이 가능하다. Alibaba Cloud hot-spot 글의 e-commerce 사례를 참고해 단일 guarded update와 보존 불변식을 기준으로 삼는다. |
-| Seata TCC를 즉시 도입 | TCC의 retry/idempotency·compensation 요구를 참고하되, 현재 한 location의 로컬 reserve/claim/release 상태에는 별도 transaction framework보다 명시적 DB 상태 전이가 단순하다. Cross-service coordinator가 필요해지면 다시 비교한다. |
+| 기존 modular monolith과 공유 PostgreSQL만 유지 | Stage 1/2에 충분하고 기준선으로 재사용한다. 하지만 독립 DB/process 장애와 remote-response-loss 정합성은 보여주지 못한다 |
+| 같은 PostgreSQL 안에 location schema만 분리 | 코드 경계는 만들 수 있지만 DB 장애·connection pool·resource pressure를 location별로 분리하지 못한다 |
+| 별도 service/DB와 row-level guarded update | location process/database 장애를 실제로 재현하고, 마지막 재고 경쟁의 승자를 DB invariant로 증명할 수 있어 선택한다 |
+| cache GET/DECR로 재고 예약 | read와 decrement 사이 경쟁으로 oversell이 가능하다. Alibaba Cloud hot-spot 글의 e-commerce 사례를 참고해 단일 guarded update와 보존 불변식을 기준으로 삼는다 |
+| Seata TCC를 즉시 도입 | TCC의 retry/idempotency·compensation 요구를 참고하되, 현재 한 location의 로컬 reserve/claim/release 상태에는 별도 transaction framework보다 명시적 DB 상태 전이가 단순하다. Cross-service coordinator가 필요해지면 다시 비교한다 |
 
 ## 실패 시나리오와 검증 결과
 

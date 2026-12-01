@@ -12,11 +12,11 @@
 
 | 근거 | 확인된 사실 | 이 결정에서 주장하지 않는 것 |
 |---|---|---|
-| 현재 저장소 | 기본 Compose는 PostgreSQL 18.6 단일 DB와 opt-in observability profile이다. Prometheus/Grafana/exporter가 있으나 rule file은 없었다. tracked 설정/문서에서 pgBackRest, WAL-G, 원격 POSIX/SSH, bucket destination을 찾지 못했다. 비밀 값은 읽거나 출력하지 않았다. | 별도 off-host target이 운영자 머신에 없다고 단정하지 않는다. 저장소에 설정 근거가 없다는 뜻이다. |
-| EXP-111 | 294 MB DB에 333 MB base backup, 50 WAL segment/784 MB, PITR promotion 4.21 s, audit 9개 0건. 훈련은 단일 호스트/같은 VM volume, PITR n=1이었다. | 이 RPO/RTO를 off-host 서비스 수준으로 일반화하지 않는다. 약 1.117 GB는 해당 합성 훈련 payload이지 가격이나 운영 WAL/day가 아니다. |
-| 이번 alert fixture | Prometheus `promtool test rules`가 5xx SLO fault, target down, SyncRep count <2에서 firing/resolution을 성공적으로 재생했다. | 실제 Compose target 장애나 PostgreSQL failover의 end-to-end 실측이라고 주장하지 않는다. |
-| PostgreSQL 18 공식 문서 | 연속 archive PITR은 base backup과 필요한 WAL의 연속 구간을 요구한다. Archive 실패/지연 감시가 필요하며 `archive_timeout`은 일반적으로 1분 정도가 합리적 예시다. | 60초 목표만으로 off-host RPO가 보장된다고 보지 않는다. archive 전달 지연을 더해야 한다. |
-| ADR-0100 기존 tool gate | pgBackRest/WAL-G 비용은 PayPal live 시작 전 또는 분개 2,000,000건 초과 시 비교하기로 했다. | EXP-111 합성 222,000 분개는 2M의 11.1%이고 actual production row count는 이번 작업에서 조회하지 않았다. 기존 threshold를 이미 만족했다고 주장하지 않는다. |
+| 현재 저장소 | 기본 Compose는 PostgreSQL 18.6 단일 DB와 opt-in observability profile이다. Prometheus/Grafana/exporter가 있으나 rule file은 없었다. tracked 설정/문서에서 pgBackRest, WAL-G, 원격 POSIX/SSH, bucket destination을 찾지 못했다. 비밀 값은 읽거나 출력하지 않았다 | 별도 off-host target이 운영자 머신에 없다고 단정하지 않는다. 저장소에 설정 근거가 없다는 뜻이다 |
+| EXP-111 | 294 MB DB에 333 MB base backup, 50 WAL segment/784 MB, PITR promotion 4.21 s, audit 9개 0건. 훈련은 단일 호스트/같은 VM volume, PITR n=1이었다 | 이 RPO/RTO를 off-host 서비스 수준으로 일반화하지 않는다. 약 1.117 GB는 해당 합성 훈련 payload이지 가격이나 운영 WAL/day가 아니다 |
+| 이번 alert fixture | Prometheus `promtool test rules`가 5xx SLO fault, target down, SyncRep count <2에서 firing/resolution을 성공적으로 재생했다 | 실제 Compose target 장애나 PostgreSQL failover의 end-to-end 실측이라고 주장하지 않는다 |
+| PostgreSQL 18 공식 문서 | 연속 archive PITR은 base backup과 필요한 WAL의 연속 구간을 요구한다. Archive 실패/지연 감시가 필요하며 `archive_timeout`은 일반적으로 1분 정도가 합리적 예시다 | 60초 목표만으로 off-host RPO가 보장된다고 보지 않는다. archive 전달 지연을 더해야 한다 |
+| ADR-0100 기존 tool gate | pgBackRest/WAL-G 비용은 PayPal live 시작 전 또는 분개 2,000,000건 초과 시 비교하기로 했다 | EXP-111 합성 222,000 분개는 2M의 11.1%이고 actual production row count는 이번 작업에서 조회하지 않았다. 기존 threshold를 이미 만족했다고 주장하지 않는다 |
 
 ## 결정
 
@@ -34,14 +34,14 @@
 
 | 대안 | 판단 |
 |---|---|
-| 이미 있는 Prometheus/Grafana를 사용하고 `promtool` fixture로 rule 전이를 재현 | ✓ 채택. 새 service/env 없이 객관적인 임계와 상태 전이를 검증한다. Fixture 검증과 live Compose failure는 구분한다. |
-| 현재처럼 rule 없이 dashboard만 유지 | ✗ 기각. 수치 SLO 임계와 firing/resolution 조건이 없고 incident 판단이 패널 관찰에 의존한다. |
-| Redis/Kafka/외부 락을 추가 | ✗ 기각. ADR-0053의 quota/queue/lock latency와 connection-pool 수치 조건이 이 운영 경보 요구에 적용되지 않거나 충족되지 않았다. |
-| 임의의 MinIO/container volume을 'off-host'라고 부름 | ✗ 기각. 같은 VM/container host loss가 base backup과 WAL archive를 함께 없앨 수 있어 failure domain 분리를 증명하지 않는다. |
-| 지금 S3/GCS/Azure 또는 pgBackRest/WAL-G를 선택 | ✗ 보류. endpoint, 실제 예상 WAL/일, retention, 요금 및 auth boundary가 없다. 숫자 비용/이득 없이 infra 추가를 금지한다. |
-| 이미 운영 중인 managed object storage(S3/GCS/Azure)를 pgBackRest/WAL-G가 지원하는 remote repository로 사용 | 후보만 기록. 필요한 월 용량 = `base backup bytes × retained base copies + measured WAL bytes/day × retention days`; 현재 333 MB base/784 MB 단일 로컬 WAL run은 production rate가 아니다. endpoint, 측정된 rate, retention, 단가, egress, 자격 증명 방식이 없어 아직 cost/benefit이 수치가 아니다; 선택하거나 구축하지 않는다. |
-| pgBackRest remote repository를 지원하는 기존 remote POSIX/SSH repository host | 후보만 기록. 별도로 입증된 failure domain에 있는 host, network reachability, 운영자 소유 capacity/backup rotation, secret 처리가 필요하다; host cost와 달성한 transfer/RPO는 미지다. 같은 수치 gate 없이 선택하지 않는다. |
-| 원격 대상 선택 보류 | ✓ 현행. host-loss backup 보호가 미증명으로 남는다; P1-5 충족으로 세지 않는다. |
+| 이미 있는 Prometheus/Grafana를 사용하고 `promtool` fixture로 rule 전이를 재현 | ✓ 채택. 새 service/env 없이 객관적인 임계와 상태 전이를 검증한다. Fixture 검증과 live Compose failure는 구분한다 |
+| 현재처럼 rule 없이 dashboard만 유지 | ✗ 기각. 수치 SLO 임계와 firing/resolution 조건이 없고 incident 판단이 패널 관찰에 의존한다 |
+| Redis/Kafka/외부 락을 추가 | ✗ 기각. ADR-0053의 quota/queue/lock latency와 connection-pool 수치 조건이 이 운영 경보 요구에 적용되지 않거나 충족되지 않았다 |
+| 임의의 MinIO/container volume을 'off-host'라고 부름 | ✗ 기각. 같은 VM/container host loss가 base backup과 WAL archive를 함께 없앨 수 있어 failure domain 분리를 증명하지 않는다 |
+| 지금 S3/GCS/Azure 또는 pgBackRest/WAL-G를 선택 | ✗ 보류. endpoint, 실제 예상 WAL/일, retention, 요금 및 auth boundary가 없다. 숫자 비용/이득 없이 infra 추가를 금지한다 |
+| 이미 운영 중인 managed object storage(S3/GCS/Azure)를 pgBackRest/WAL-G가 지원하는 remote repository로 사용 | 후보만 기록. 필요한 월 용량 = `base backup bytes × retained base copies + measured WAL bytes/day × retention days`; 현재 333 MB base/784 MB 단일 로컬 WAL run은 production rate가 아니다. endpoint, 측정된 rate, retention, 단가, egress, 자격 증명 방식이 없어 아직 cost/benefit이 수치가 아니다; 선택하거나 구축하지 않는다 |
+| pgBackRest remote repository를 지원하는 기존 remote POSIX/SSH repository host | 후보만 기록. 별도로 입증된 failure domain에 있는 host, network reachability, 운영자 소유 capacity/backup rotation, secret 처리가 필요하다; host cost와 달성한 transfer/RPO는 미지다. 같은 수치 gate 없이 선택하지 않는다 |
+| 원격 대상 선택 보류 | ✓ 현행. host-loss backup 보호가 미증명으로 남는다; P1-5 충족으로 세지 않는다 |
 
 ## 검토 조건
 

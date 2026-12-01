@@ -72,7 +72,7 @@ sequenceDiagram
 
 | Webhook 조건 | 처리 | 결과 |
 |---|---|---|
-| Provider resource가 아직 local operation에 연결되지 않음 | 검증된 event의 최소 정규화 필드를 retry queue에 저장하고 제한된 backoff로 재시도. Queue 저장 실패 시 provider redelivery에 의존. | 저장 성공 `204`, 저장 실패 `5xx` |
+| Provider resource가 아직 local operation에 연결되지 않음 | 검증된 event의 최소 정규화 필드를 retry queue에 저장하고 제한된 backoff로 재시도. Queue 저장 실패 시 provider redelivery에 의존 | 저장 성공 `204`, 저장 실패 `5xx` |
 | 연결된 resource의 amount·currency·status·order·capture ID가 다름 | Order와 ledger를 변경하지 않고 event를 `FAILED`로 기록해 재시도 중단 | `204` |
 | 이미 처리된 event ID | Unique event ID와 row lock으로 중복 effect 방지 | 중복으로 판정 |
 

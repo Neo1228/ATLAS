@@ -21,12 +21,12 @@
 
 | 선택 | 검토한 대안과 판단 | 근거·한계 |
 |---|---|---|
-| Java 25 LTS | Java는 사용자가 선택했고 전체 source/test가 Java입니다. 현재 Java 25 전용 문법 요구는 없습니다. Kotlin은 nullability와 간결한 문법이 장점이나 stdlib/reflection, Spring `all-open`, Jackson module, 혼합 언어 규칙을 추가합니다. Java 유지; Kotlin은 새 기능 요구가 있을 때 제한된 pilot으로 재검토. | Oracle 지원 기간은 vendor별 차이 (REF-059). Spring Boot의 Kotlin 지원은 추가 plugin/dependency 필요 (REF-076). Android 전환·도입 안내 자료는 backend 생산성·결함률 비교가 아님 (REF-074/075). |
-| Spring Boot 4.1.2 + MVC | Boot 3.5.16도 Java 25 지원. 현재 JDBC/JPA 같은 blocking I/O에는 MVC를 사용합니다. Quarkus는 cold-start·idle-memory 목표가 생기면, WebFlux는 non-blocking 부하가 확인되면 같은 workload로 비교합니다. | 지원 정보 (REF-060/082/083). Quarkus 단일 embedded-ML service 비교는 재현 가능한 ATLAS benchmark가 아님 (REF-079). Startup·memory·p99 실측 없음. |
-| PostgreSQL 18.6 | PostgreSQL 17.11·MySQL도 가능한 RDBMS입니다. 현재 코드는 advisory/row lock과 PostgreSQL 전용 migration/index 의미를 사용합니다. Redis만으로 예약 상태를 관리하면 주문·원장과 원자 경계가 갈라집니다. | 버전 지원 정책 (REF-061). Shopify Redis→MySQL 사례는 자체 workload이며 PostgreSQL 비교나 ATLAS 목표가 아님 (REF-070). ATLAS DB 성능 비교 미실행. |
-| Gradle Wrapper 9.8.2 | Gradle은 사용자 선택. Wrapper와 SHA pin으로 버전 고정. Maven은 lifecycle·convention 예측성이 장점; Gradle은 DSL·cache·병렬화 유연성과 build-logic 복잡도를 함께 고려. 기존 build는 작고, 속도 비교는 없음. | 두 도구 모두 Boot 4.1.2 지원 (REF-060/062/086). 비교 글은 통제 실험이 아님 (REF-078). 취향만으로 전환하지 않음. |
-| JPA CRUD + PostgreSQL 전용 SQL | 초기에는 모든 persistence를 SQL로 처리했습니다. 일반 CRUD에 JPA를 적용하기로 후속 결정 ([ADR-0004](ADR-0004-jpa-and-sql-boundary.md)). PostgreSQL lock·atomic SQL은 JDBC/native query로 유지. Flyway가 DDL을 관리. | Spring JDBC·JPA lock 자료 (REF-056/057/072/073/097). 성능 우위 실측 없음. |
-| PostgreSQL 통합 test | Testcontainers로 실제 PostgreSQL 동작을 확인. H2/embedded DB는 `pg_advisory_xact_lock` 등 PostgreSQL 고유 동작을 대체하지 않음. | Testcontainers 및 PostgreSQL 문서 (REF-056/057/065). 운영 환경 검증은 아님. |
+| Java 25 LTS | Java는 사용자가 선택했고 전체 source/test가 Java입니다. 현재 Java 25 전용 문법 요구는 없습니다. Kotlin은 nullability와 간결한 문법이 장점이나 stdlib/reflection, Spring `all-open`, Jackson module, 혼합 언어 규칙을 추가합니다. Java 유지; Kotlin은 새 기능 요구가 있을 때 제한된 pilot으로 재검토 | Oracle 지원 기간은 vendor별 차이 (REF-059). Spring Boot의 Kotlin 지원은 추가 plugin/dependency 필요 (REF-076). Android 전환·도입 안내 자료는 backend 생산성·결함률 비교가 아님 (REF-074/075) |
+| Spring Boot 4.1.2 + MVC | Boot 3.5.16도 Java 25 지원. 현재 JDBC/JPA 같은 blocking I/O에는 MVC를 사용합니다. Quarkus는 cold-start·idle-memory 목표가 생기면, WebFlux는 non-blocking 부하가 확인되면 같은 workload로 비교합니다 | 지원 정보 (REF-060/082/083). Quarkus 단일 embedded-ML service 비교는 재현 가능한 ATLAS benchmark가 아님 (REF-079). Startup·memory·p99 실측 없음 |
+| PostgreSQL 18.6 | PostgreSQL 17.11·MySQL도 가능한 RDBMS입니다. 현재 코드는 advisory/row lock과 PostgreSQL 전용 migration/index 의미를 사용합니다. Redis만으로 예약 상태를 관리하면 주문·원장과 원자 경계가 갈라집니다 | 버전 지원 정책 (REF-061). Shopify Redis→MySQL 사례는 자체 workload이며 PostgreSQL 비교나 ATLAS 목표가 아님 (REF-070). ATLAS DB 성능 비교 미실행 |
+| Gradle Wrapper 9.8.2 | Gradle은 사용자 선택. Wrapper와 SHA pin으로 버전 고정. Maven은 lifecycle·convention 예측성이 장점; Gradle은 DSL·cache·병렬화 유연성과 build-logic 복잡도를 함께 고려. 기존 build는 작고, 속도 비교는 없음 | 두 도구 모두 Boot 4.1.2 지원 (REF-060/062/086). 비교 글은 통제 실험이 아님 (REF-078). 취향만으로 전환하지 않음 |
+| JPA CRUD + PostgreSQL 전용 SQL | 초기에는 모든 persistence를 SQL로 처리했습니다. 일반 CRUD에 JPA를 적용하기로 후속 결정 ([ADR-0004](ADR-0004-jpa-and-sql-boundary.md)). PostgreSQL lock·atomic SQL은 JDBC/native query로 유지. Flyway가 DDL을 관리 | Spring JDBC·JPA lock 자료 (REF-056/057/072/073/097). 성능 우위 실측 없음 |
+| PostgreSQL 통합 test | Testcontainers로 실제 PostgreSQL 동작을 확인. H2/embedded DB는 `pg_advisory_xact_lock` 등 PostgreSQL 고유 동작을 대체하지 않음 | Testcontainers 및 PostgreSQL 문서 (REF-056/057/065). 운영 환경 검증은 아님 |
 
 ## 공통 처리 기준
 
