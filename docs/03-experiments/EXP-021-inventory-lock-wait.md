@@ -4,12 +4,14 @@
 
 ## 목적과 범위
 
-요청 시작 barrier만으로는 PostgreSQL 내부 대기를 증명할 수 없음. 실제 blocker가 보유한 `inventory_pool` 행 때문에 `reserveAll`의 location-selector `SELECT ... FOR UPDATE OF pool`이 대기하는지 DB metadata로 확인하고, blocker 해제 후 예약 원자성과 capacity 보존을 검증.
+요청 시작 barrier만으로는 PostgreSQL 내부 대기를 증명하지 못한다.
+실제 blocker가 보유한 `inventory_pool` 행 때문에 `reserveAll`의 location-selector `SELECT ... FOR UPDATE OF pool`이 대기하는지 DB metadata로 확인하고,
+blocker 해제 후 예약 원자성과 capacity 보존을 검증한다.
 
 - 소스에서 확인한 대기 지점: [`LocationRepository.select`](../../atlas-inventory/src/main/java/com/atlas/inventory/repository/LocationRepository.java)(옛 이름 `JdbcLocationRepository`) → `SELECT ... FOR UPDATE OF pool`
-- 호출 순서: `reserveAll`은 seller/location 선택을 마친 뒤 stock mutation을 수행
+- 호출 순서: `reserveAll`은 seller/location 선택을 마친 뒤 stock mutation 실행
 - 테스트: [`InventoryLockWaitIntegrationTest`](../../atlas-application/src/test/java/com/atlas/inventory/InventoryLockWaitIntegrationTest.java)
-- 선행 근거: [EXP-019](EXP-019-inventory-batch-lock-order.md)는 요청 시작 barrier만 기록하며 DB lock wait는 관측하지 않음
+- 선행 근거: [EXP-019](EXP-019-inventory-batch-lock-order.md)는 요청 시작 barrier만 기록하며 DB lock wait는 미관측
 
 ## 환경·데이터·workload
 
@@ -39,10 +41,13 @@
 
 ## 해석과 한계
 
-단일 blocker와 한 번의 serial batch에 대한 lock-wait 관측. 이 보고서는 TPS/RPS, latency, connection capacity, deadlock rate를 측정하지 않음. 100ms polling은 이 test의 관측 주기이며 service setting이 아님. `pg_blocking_pids`를 고빈도 polling하면 lock-manager shared state에 접근이 늘어날 수 있음.
+- 단일 blocker와 한 번의 serial batch lock-wait 관측
+- 이 보고서는 TPS/RPS, latency, connection capacity, deadlock rate 미측정
+- 100ms polling은 이 test의 관측 주기이며 service setting 미해당
+- `pg_blocking_pids` 고빈도 polling은 lock-manager shared state 접근 증가
 
 ## 참고 자료
 
-- [PostgreSQL — `pg_blocking_pids`](https://www.postgresql.org/docs/current/functions-info.html): lock 대기 backend의 blocker PID 확인. 고빈도 호출은 lock manager 상태에 영향을 줄 수 있음
+- [PostgreSQL — `pg_blocking_pids`](https://www.postgresql.org/docs/current/functions-info.html): lock 대기 backend의 blocker PID 확인. 고빈도 호출은 lock manager 상태에 영향
 - [Shopify Engineering — Inventory reservations](https://shopify.engineering/scaling-inventory-reservations): MySQL 기반 사례. lock ordering, connection visibility 관점만 참고; DB 설계나 수치는 적용하지 않음
 - [Alibaba Cloud — PostgreSQL dispatch lock conflicts](https://www.alibabacloud.com/blog/postgresql-best-practices-overcoming-ride-hailing-conflicts-arising-in-a-trip-dispatch-system_597194): 다른 도메인의 lock-conflict 사례. synthetic TPS 수치는 본 프로젝트 기준으로 일반화하지 않음

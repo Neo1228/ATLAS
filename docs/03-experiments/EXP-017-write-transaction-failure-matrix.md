@@ -45,7 +45,7 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ### 검증 결과
 
 - Gradle `check` + `bootJar`: 성공
-- 40 test suites ,  201 tests ,  0 failure ,  0 error ,  0 skipped
+- 40 test suites / 201 tests / 0 failure / 0 error / 0 skipped
 - Testcontainers PostgreSQL 18.6
 
 ## 해석과 한계
@@ -53,5 +53,5 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 - 테스트는 같은 JVM의 두 worker를 사용. multi-process/instance 조정 증거가 아님
 - `pg_locks` / `pg_stat_activity` wait snapshot, lock wait duration, deadlock rate, throughput 미측정
 - Cart checkout의 PostgreSQL transaction, idempotency와 Inventory invariant 검증. Campaign expiry race와 refund-failure recovery는 본 실험의 변경 경로가 아님
-- 해당 run의 전체 회귀 결과: 40 suites ,  201 tests ,  실패 0 ,  오류 0 ,  skipped 0. 개별 시나리오의 metric을 새로 측정한 결과는 아님
-- 이 시나리오는 deadlock rate나 throughput을 측정하지 않음. 추가 튜닝 전에는 별도 scenario와 before/after measurement 필요
+- 해당 run의 전체 회귀 결과: 40 suites / 201 tests / 실패 0 / 오류 0 / skipped 0. 개별 시나리오의 metric을 새로 측정한 결과는 아님
+- 이 시나리오는 deadlock rate나 throughput을 측정하지 않음. 추가 튜닝 전에는 별도 scenario와 before/after measurement가 선행 조건

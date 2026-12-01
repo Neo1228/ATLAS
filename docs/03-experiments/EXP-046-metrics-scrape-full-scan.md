@@ -39,11 +39,14 @@ Gauge.builder("...oldest_due_age_seconds", recovery, PaymentRecoveryService::old
 
 세 가지가 겹친다.
 
-1. **`payment_recovery_job` 은 append-only 다.** `markApplied` 는 `status = 'COMPLETED'` 로 바꿀 뿐 행을 지우지 않는다. 테이블은 성공한 결제 수만큼 영원히 커진다.
-2. **`COMPLETED` 와 `work_stage` 조합에는 인덱스가 없다.** `V38` 은 `PENDING` due job 과 `NEEDS_REVIEW` 만 인덱싱한다. 따라서 16개 중 상당수가 순차 스캔이다.
-3. **`/actuator/prometheus` 는 `permitAll` 이다.** `ApiSecurityConfiguration` 이 인증 없이 노출한다. 누구나 스크레이프 빈도를 조절해 DB 부하를 유발할 수 있다.
+1. **`payment_recovery_job` 은 append-only 다.** `markApplied` 는 `status = 'COMPLETED'` 로
+   바꿀 뿐 행을 지우지 않는다. 테이블은 성공한 결제 수만큼 영원히 커진다.
+2. **`COMPLETED` 와 `work_stage` 조합에는 인덱스가 없다.** `V38` 은 `PENDING` due job 과
+   `NEEDS_REVIEW` 만 인덱싱한다. 따라서 16개 중 상당수가 순차 스캔이다.
+3. **`/actuator/prometheus` 는 `permitAll` 이다.** `ApiSecurityConfiguration` 이 인증 없이
+   노출한다. 누구나 스크레이프 빈도를 조절해 DB 부하를 유발한다.
 
-즉 **업무가 성공할수록 관측 비용이 커지고, 그 비용을 외부에서 임의로 증폭할 수 있는** 구조였다.
+즉 **업무가 성공할수록 관측 비용이 커지고, 그 비용을 외부에서 임의로 증폭 가능한** 구조였다.
 
 ## 수정
 
@@ -83,7 +86,7 @@ Gauge 는 이제 `PaymentRecoveryService` 를 참조하고, 값 읽기는 캐시
 
 ## 한계 (정직하게)
 
-1. **실측 스크레이프 부하를 재지 않았다.** 이 문서의 근거는 코드 감사와 쿼리 수 계산이다. `payment_recovery_job` 에 대량 행을 넣고 스크레이프 지연을 측정하는 것이 다음 단계다.
+1. **실측 스크레이프 부하를 재지 않았다.** 이 문서의 근거는 코드 감사와 쿼리 수 계산이다. `payment_recovery_job` 에 대량 행을 넣고 스크레이프 지연을 측정하는 일이 다음 단계다.
 2. **5초 staleness 를 도입했다.** 운영 대시보드가 최대 5초 낡은 값을 본다. 알람 임계값 판정에는 영향이 없지만, 즉시성이 필요한 조회는 별도 경로를 써야 한다.
 3. **`/actuator/prometheus` 는 여전히 비인증이다.** 관측 스크레이퍼와의 계약이 있어 이번에 바꾸지 않았다. 다만 캐시 덕에 스크레이프 폭주가 DB 로 증폭되지는 않는다. 인증, 네트워크 제한은 별도 보안 작업이다.
 4. **`COMPLETED` 인덱스는 추가하지 않았다.** 단일 GROUP BY 는 여전히 스캔이지만, 5초당 1회로 빈도가 고정됐다. 테이블이 수백만 행이 되면 부분 인덱스나 카운터 테이블이 필요하다.
