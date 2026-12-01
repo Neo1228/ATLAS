@@ -1,6 +1,7 @@
 # EXP-130: 운영 SLO 경보·동기 복제 장애 조치·원격 PITR 복구의 수치 검증
 
-- 상태: 사전 등록 완료. Prometheus 규칙 고정 입력 시험은 확인. SyncRep 장애 조치의 호스트 시간 측정과 실제 off-host 백업/PITR 측정은 미수행
+- 상태: 사전 등록 완료, Prometheus 규칙 고정 입력 시험 확인
+  - 미수행: SyncRep 장애 조치 호스트 시간 측정, 실제 off-host 백업/PITR 측정
 - 날짜: 2026-11-30
 - 관련:
   - [#796](https://github.com/Neo1228/ATLAS/issues/796)
@@ -55,10 +56,12 @@
   - 이는 결정적 규칙 엔진 고정 입력이며, Compose에서 실제 장애를 주입한 전 구간 발화 증거가 아닌 입력
 - `observability/test-exporter-query.sh`: PostgreSQL 18.6 + postgres-exporter v0.17.1 컨테이너에서 실제 `/metrics`를 읽어 `sync_replication_configured=0`, `sync_replication_synchronous_standby_count=0`, `sync_replication_max_replay_lag_bytes=0` 확인
   - 초기 초안은 `pg_sync_replication_*` 이름을 가정해 경보가 절대 발화하지 않았는데, 이 실행으로 실제 이름이 `sync_replication_*`임을 확인해 규칙과 시험을 수정
-  - 저장소가 Docker 공유 경로 밖일 때 bind mount가 디렉터리로 만들어지는 문제 → `docker create`→`docker cp`→`docker start`로 전환
+  - 문제: 저장소가 Docker 공유 경로 밖일 때 bind mount가 디렉터리로 생성 → `docker create`·`docker cp`·`docker start` 순차 실행으로 전환
   - exporter 이미지가 비루트로 실행돼 컨테이너의 임시 디렉터리에 써야 했던 제약
 - 단일 노드 기본 스택에서 `synchronous_standby_names`가 비어 있을 때 경보가 상시 발화하지 않도록 `sync_replication_configured == 1` 조건 추가
-- `observability/test-alert-rules.sh` 실행 결과: `SUCCESS`, `7 rules found`. 주입 시계열로 가용성 소진, 애플리케이션 메트릭 수집 중단, SyncRep standby 수의 발화와 해제 확인. 이 검사는 규칙 문법과 합성 상태 전이만 대상
+- `observability/test-alert-rules.sh` 실행 결과: `SUCCESS`, `7 rules found`
+  - 주입 시계열로 가용성 소진, 애플리케이션 메트릭 수집 중단, SyncRep standby 수의 발화와 해제 확인
+  - 검사 범위: 규칙 문법과 합성 상태 전이만
 - **미실행:**
   - SyncRep 2-standby 승격 RTO/RPO 측정, 원격 PITR 복구 측정
   - 원격 failure domain 대상이 없어 미실행. 필요한 입력은 ADR-0121과 runbook에 기록
@@ -83,7 +86,7 @@
 1. `observability/test-alert-rules.sh`는 Prometheus v3.5.0 `promtool`로 규칙 문법과 합성 장애 상태 전이를 검사. 이것은 호스트 성능 측정 범위 밖.
 2. SyncRep run 절차:
    - lock 획득 직후/종료 직전에 `measure-lock.sh status` 결과를 기록
-   - 양 standby 동기 상태 확인 후 1,000건 쓰기 → 주 노드 종료 → standby promotion → 승인 ID·row hash 대조
+   - 양 standby 동기 상태 확인 후 1,000건 쓰기 → 주 노드 종료·standby promotion·승인 ID·row hash 대조
    - load1 >8 또는 다른 stack 동시 실행이면 시간 수치는 오염으로 표시하고 RTO 집계에서 제외
 3. PITR run 절차:
    - lock 상태와 load1를 기록
@@ -108,7 +111,9 @@
   - 이 payload 크기는 비용이 아닌 로컬 시험 부피 → 실제 production WAL/일·보존 기간·대상 단가·네트워크 지연과 무관
   - 따라서 신규 object store의 numeric cost/benefit은 아직 미증명이고 선택·도입 0건
 - 추가 선행 gate는 [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md). pgBackRest/WAL-G 도입은 PayPal live 결제 시작 전 또는 원장 분개 2,000,000건 초과 시 비용을 다시 비교하도록 정해진 상태
-- EXP-111의 합성 복원 데이터는 분개 222,000건(그 gate의 11.1%)이며 실제 운영 분개 수는 이 작업에서 미조회. 저장소의 PayPal 흐름은 Sandbox 전제. 이 수치만으로 도구 도입 선행 gate 통과 판정 불가
+- EXP-111의 합성 복원 데이터는 분개 222,000건(그 gate의 11.1%), 실제 운영 분개 수는 이 작업에서 미조회
+- 저장소의 PayPal 흐름은 Sandbox 전제
+- 이 수치만으로 도구 도입 선행 gate 통과 판정 불가
 - PostgreSQL 18 문서: base backup과 그 시점 이후의 연속 WAL archive가 함께 있어야 PITR 가능. archive 명령 성공을 감시하고 지연이 커지면 데이터 손실 가능성과 `pg_wal` 용량 위험 발생
   - [pgBackRest configuration reference](https://pgbackrest.org/configuration.html): 별도 repository host와 repository type 설정 제공
   - [WAL-G PostgreSQL guide](https://wal-g.readthedocs.io/PostgreSQL/): backup push/fetch와 remote backup 경로 문서화

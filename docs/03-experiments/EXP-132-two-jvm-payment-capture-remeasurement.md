@@ -37,7 +37,7 @@
 - stub 지연은 authorize 50 ms, capture 80 ms로 고정. 두 반환 요청이 겹치는 창을 일정하게 만들기 위해서
 - `driver.py` 1회 절차:
   - 판매자 1명·SKU 1개(재고 120)·구매자 1명 생성 → 100회 반복
-  - 장바구니 담기 → checkout → `POST /payment`(PayPal create-order)
+  - 장바구니 담기 → checkout의 `POST /payment`(PayPal create-order)
   - 같은 checkout의 `GET /payment/return?token=...`을 두 스레드가 barrier로 동시에, 하나는 A, 하나는 B로 전송
 - capture request ID는 `UUID.nameUUIDFromBytes(attemptId + ":capture")`로 계산해 stub이 기록한 `PayPal-Request-Id`와 정확히 비교. 합계뿐 아니라 ID별 0/1/2건 분포, 기대 ID 밖 호출, 최종 상태를 집계
 - 각 arm은 100 operation이 끝난 뒤 5초 정착하고 checkout 100개와 stub `/__stats` 독취. 측정은 호스트 전체 잠금 아래에서 한 arm씩 실행하고, 시작·끝 load1을 기록
