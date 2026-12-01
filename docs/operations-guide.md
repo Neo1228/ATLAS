@@ -1044,7 +1044,7 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 | `APP_POOL_SIZE` | `10` | 애플리케이션 Hikari 최대 pool 크기 |
 | `OUT` | 로컬 산출물 디렉터리(타임스탬프별 하위 경로) | 결과 디렉터리 |
 
-- `APP_POOL_SIZE`는 `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`를 덮어쓴다
+- `APP_POOL_SIZE`는 `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`보다 우선
 - `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`과 `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`은 미설정 시 애플리케이션 기본값(`PT0.2S`, `PT2S`)을 쓰고 환경에 설정하면 Redis gate로 전달
 
 위 결과는 모두 **단일 호스트 탐색적 측정**이며 운영 처리량, SLO, 용량 보장이 미해당. Redis 지연, 장애 격리는 같은 호스트 안 container 사이의 조건에서만 관찰.
@@ -1372,7 +1372,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 측정값과 조건: 위 3개 클래스 31건 통과, 성능 수치 미측정
   - 한계: PayPal unknown-result 복구와 capture 전 claim은 테스트로 검증
     - 독립 결제 서비스는 미구현
-    - 결제는 여전히 같은 애플리케이션, DB 안에 남아 있다
+    - 결제는 여전히 같은 애플리케이션, DB 안에 잔류
 - 6단계 이벤트 로그와 broker
   - 근거
     - [ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](03-experiments/EXP-061-event-log-fanout-and-replay.md), [EXP-067](03-experiments/EXP-067-event-consumer-contract.md)
@@ -1384,7 +1384,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - cursor 손실 재현은 3,200건 중 현행 방식 1,013건 누락, xmin 안전 방식 0건
   - 한계: 현재 측정 workload는 PostgreSQL 로그만으로 충분
     - 독립 consumer 경로 검증을 위해 Kafka relay를 옵트인으로 구현
-    - 기본 실행에는 Kafka 불필요, 외부 consumer 요구가 없으면 relay를 켤 이유도 없다
+    - 기본 실행에는 Kafka 불필요, 외부 consumer 요구가 없으면 relay 활성화 불필요
     - 앱 경로의 trigger 오버헤드와 실제 payload 크기 미측정(조건, 한계는 ADR-0067)
 - 7단계 부분 이행, 부분 환불
   - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md)
@@ -1393,8 +1393,8 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 측정값과 조건: location 3곳, SKU A 70, B 65, 주문 70건(결정적 입력 1회)
     - 단일 location만 허용하면 30건, 분할을 허용하면 65건 수락(분할 주문 35건), 초과 판매 0
   - 한계: 위치 분할 할당과 반품 재입고의 원 shipment 추적까지만 근거
-    - location별 부분 취소와 부분 환불은 근거가 없다
-    - 배송비와 출고 용량은 입력에 없다
+    - location별 부분 취소와 부분 환불은 근거 부재
+    - 배송비와 출고 용량은 입력에 부재
 - 8단계 장애 주입
   - 근거
     - [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)
@@ -1405,7 +1405,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - JVM 강제 종료 뒤 `RESERVED` 수렴은 10초, 1초 해상도, 1회(EXP-053)
     - Redis 중지(1,000/s)에서 breaker가 없으면 355/s(n=1), 있으면 707~730/s(n=2), 오버셀 미관측
   - 한계: Toxiproxy 지연, 중단과 Redis 중지를 단일 호스트에서 탐색적으로 주입
-    - 정기 자동 회귀나 다중 호스트 카오스 시험은 없다
+    - 정기 자동 회귀나 다중 호스트 카오스 시험은 미실시
     - Redis 복구 뒤 breaker가 닫히는 동작은 미측정
 
 ## 다중 인스턴스·rolling 배포 전제
@@ -1467,10 +1467,10 @@ Admission ticket 만료는 keyset cursor bounded sweep.
 - 대상: Admission `WAITING`/`CHECKOUT_ACTIVE` ticket. 1초 poll에서 `(expires_at, ticket_id)` keyset으로 due row를 이어 읽기
 - 제한: `ATLAS_ADMISSION_EXPIRY_SWEEP_BATCH_SIZE`(기본 100, 후보 window 2×), `ATLAS_ADMISSION_EXPIRY_SWEEP_TIME_BUDGET`(기본 `PT2S`, 정수초만 허용)
 - 진전 보장: candidate query timeout 후 성공한 page는 deadline이 지나도 첫 pair를 처리/skip해 cursor를 전진
-- 소요: 이때 pair transaction의 정수초 timeout 때문에 tick은 budget보다 최대 약 1초 더 걸린다
+- 소요: 이때 pair transaction의 정수초 timeout 때문에 tick은 budget보다 최대 약 1초 더 소요
 - 오류: query timeout/error는 cursor를 보존해 다음 tick에 재시도. WARN은 분당 1회로 제한
 - 잠금: counter가 다른 instance에 잠겨 있으면 `SKIP LOCKED`로 기다리지 않고 cursor 전진
-- 인덱스: V41 composite index가 first/cursor read에 정렬된 index scan을 쓴다
+- 인덱스: V41 composite index가 first/cursor read에 정렬된 index scan 사용
 - 근거: 세부 한계와 측정은 [ADR-0041](02-decisions/adr/ADR-0041-bounded-admission-expiry-sweep.md), [EXP-029](03-experiments/EXP-029-admission-expiry-candidates.md) 기록
 
 ## `pg_wal` 볼륨이 가득 찰 때
