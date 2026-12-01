@@ -1,28 +1,50 @@
 # ADR-0023: Seller SKU 기간 한정 판매가
 
-- 상태: ✓ 구현, JDK 25/Testcontainers full Gradle check 통과 (42 suites, 207 tests, 0 failures/errors/skips); [PR #184](https://github.com/Neo1228/ATLAS/pull/184)
+- 상태: 구현
 - 결정: D-078
 - 요구사항: FR-014
 - 추적: [Issue #183](https://github.com/Neo1228/ATLAS/issues/183), [PR #184](https://github.com/Neo1228/ATLAS/pull/184)
-- 기존 범위: [ADR-0008](ADR-0008-catalog-cart-order-boundaries.md)는 당시 promotion, 가격 이력을 미지원으로 기록. 본 ADR은 SKU 가격에 제한된 판매가 규칙을 추가하며 전체 가격 이력이나 할인 엔진을 도입하지 않음
+- 검증: JDK 25, Testcontainers full Gradle check 통과
+- 결과: 42 suites, 207 tests, 0 failures/errors/skips
+- 기존 범위: [ADR-0008](ADR-0008-catalog-cart-order-boundaries.md)는 당시 promotion, 가격 이력 미지원 기록
+- 본 ADR: SKU 가격에 제한된 판매가 규칙 추가
+- 전체 가격 이력과 할인 엔진은 미도입
 
 ## 배경
 
-`SellerSku`가 정가를 소유하고, Cart는 안내 가격을 표시하며 Checkout에서 Catalog의 현재 가격을 다시 확인. `OrderItem`에는 구매 시점의 단가 snapshot 저장. Seller 운영 할인이나 기간 한정 판매가는 미지원.
+`SellerSku`가 정가 소유, Cart는 안내 가격 표시, Checkout에서 Catalog의 현재 가격 재확인. `OrderItem`에는 구매 시점 단가 snapshot 저장. Seller 운영 할인과 기간 한정 판매가는 미지원.
 
-일반적인 할인 엔진은 상품, 주문, 배송 discount 조합, 다중 할인 우선순위, 주문 단위 할인 allocation, partial refund 시 금액 배분까지 포함. 현재 필요한 범위를 넘어서는 복잡도와 금전 정책 미정.
+- 일반 할인 엔진 범위
+  - 상품, 주문, 배송 discount 조합
+  - 다중 할인 우선순위, 주문 단위 할인 allocation
+  - partial refund 금액 배분
+- 현재 필요 범위 초과, 금전 정책 미정
 
 ## 결정
 
-- `SellerSku`마다 한 건의 sale-price window 저장. 정가는 유지하고 sale price와 `[startsAt, endsAt)` 구간 추가
-- 유효 조건: `0 < salePriceWon < regularPriceWon`; `startsAt < endsAt`. 시작 시각 포함, 종료 시각 제외
-- 한 SKU에 동시에 한 window만 허용. Seller의 새 설정은 기존 window 교체 또는 취소
-- Seller-funded 단가 할인. 한 SKU의 effective price는 `startsAt <= pricingAt < endsAt`일 때 sale price, 그 외 정가
-- V1은 `ONLINE_STORE`와 `CAMPAIGN`에 같은 SellerSku effective price 적용. Channel별 가격 차등 없음
-- Coupon code, 주문 단위 discount, stacking, platform-funded discount, 배송비, 세금 계산, 전체 price history는 범위에서 제외
-- 후속 결정: SellerOrder coupon은 [ADR-0024](ADR-0024-seller-coupon-allocation.md)에서 별도 범위로 추가. SKU sale-price 규칙과 coupon no-stacking은 유지
-- Cart 조회는 현재 effective price를 안내. Checkout은 모든 line에 하나의 `pricingAt`을 적용해 Catalog 가격을 재확인하고 `OrderItem`에 실제 단가 snapshot 저장
-- Settlement capture와 refund는 기존 OrderItem snapshot 기준. Promotion 변경, 만료는 이미 생성된 주문의 가격에 영향 없음
+- `SellerSku`마다 sale-price window 1건 저장
+- 정가 유지, sale price와 `[startsAt, endsAt)` 구간 추가
+- 유효 조건
+  - `0 < salePriceWon < regularPriceWon`
+  - `startsAt < endsAt`
+  - 시작 시각 포함, 종료 시각 제외
+- 한 SKU에 동시 window 1건만 허용
+- Seller의 새 설정: 기존 window 교체 또는 취소
+- Seller-funded 단가 할인
+- effective price: `startsAt <= pricingAt < endsAt`이면 sale price, 그 외 정가
+- V1은 `ONLINE_STORE`와 `CAMPAIGN`에 같은 SellerSku effective price 적용
+- Channel별 가격 차등 미적용
+- 범위 제외
+  - Coupon code, 주문 단위 discount
+  - stacking, platform-funded discount
+  - 배송비, 세금 계산, 전체 price history
+- 후속 결정: SellerOrder coupon은 [ADR-0024](ADR-0024-seller-coupon-allocation.md)에서 별도 범위 추가
+- SKU sale-price 규칙과 coupon no-stacking 유지
+- Cart 조회: 현재 effective price 안내
+- Checkout: 모든 line에 하나의 `pricingAt` 적용, Catalog 가격 재확인
+- `OrderItem`에 실제 단가 snapshot 저장
+- Settlement capture와 refund: 기존 OrderItem snapshot 기준
+- Promotion 변경, 만료는 기존 주문 가격에 무영향
 
 ## 흐름
 
@@ -45,20 +67,42 @@ sequenceDiagram
 
 ## 근거와 대안
 
-- Coupon/stacking engine: 상품, 주문, 배송 간 결합과 부분 환불 allocation 제공 가능. 할인 우선순위, 동일 주문 분배, 쿠폰 재사용/반환 정책이 추가로 필요하므로 후속 범위
-- Channel별 promotion: 판매 채널별 가격 제어 가능. 동일 SKU의 buyer 가격과 seller 관리 복잡도가 증가하므로 보류
-- 즉시 sale price만 지원: 기간 경계가 단순하지만 예약된 promotion을 지원하지 못함. 한 window만 허용해 제한된 시간 정책을 선택
+- Coupon/stacking engine
+  - 상품, 주문, 배송 간 결합과 부분 환불 allocation 제공 가능성
+  - 할인 우선순위, 동일 주문 분배, 쿠폰 재사용/반환 정책 추가 필요성
+  - 후속 범위
+- Channel별 promotion
+  - 판매 채널별 가격 제어 수단
+  - buyer 가격과 seller 관리 복잡도 증가로 보류
+- 즉시 sale price 단독 범위
+  - 기간 경계 단순, 예약 promotion 제외
+  - window 1건 제한으로 제한된 시간 정책 선택
 
 ## 결과와 한계
 
-- Catalog가 정가와 sale window의 단일 소유자. Order, Settlement는 effective price 계산을 복제하지 않고 snapshot만 사용
-- Base price 변경으로 기존 sale price가 정가 이상이 되는 경우 해당 변경을 거부. Seller가 sale window를 먼저 취소, 수정해야 함
-- 시간 경계, 다중 line 일관 가격, cart 조회와 checkout 재가격, 기존 주문 refund/settlement 보존을 PostgreSQL 통합 테스트로 검증
-- Buyer별 coupon eligibility, platform-funded discount, external promotion 연동, channel별 가격 정책과 price history는 별도 결정 필요. Coupon allocation은 [ADR-0024](ADR-0024-seller-coupon-allocation.md) 기준
-- Catalog는 PostgreSQL에 price window를 저장. Checkout에서 적용 가격을 OrderItem snapshot으로 보존
+- Catalog: 정가와 sale window의 단일 소유자
+- Order, Settlement: effective price 계산 미복제, snapshot만 사용
+- Base price 변경으로 기존 sale price가 정가 이상이면 해당 변경 거부
+- Seller의 sale window 선취소, 수정 필수
+- 검증 범위
+  - 시간 경계, 다중 line 일관 가격
+  - cart 조회와 checkout 재가격
+  - 기존 주문 refund/settlement 보존
+- 검증 수단: PostgreSQL 통합 테스트
+- 별도 결정 대상
+  - Buyer별 coupon eligibility
+  - platform-funded discount, external promotion 연동
+  - channel별 가격 정책과 price history
+- Coupon allocation 기준: [ADR-0024](ADR-0024-seller-coupon-allocation.md)
+- Catalog: PostgreSQL에 price window 저장
+- Checkout: 적용 가격을 OrderItem snapshot으로 보존
 
 ## 참고 자료
 
-- [Taobao Open Platform — 주문 금액 구성](https://developer.alibaba.com/docs/doc.htm?articleId=108471&docType=1&treeId=796): 상품별 할인과 주문 단위 할인/주문 금액 구분. V1을 SKU 단위 할인으로 제한하는 비교 기준
-- [Shopify — Discount combinations](https://help.shopify.com/en/manual/discounts/discount-combinations): 상품, 주문, 배송 할인 조합 및 제한. Stacking 제외 근거
-- [「退一件，到底该退多少钱？」](https://www.woshipm.com/operate/6414206.html): user-contributed product analysis. Order-level discount allocation과 coupon lifecycle이 partial refund에 미치는 영향의 보조 사례; 기술 규칙의 단독 근거로 사용하지 않음
+- [Taobao Open Platform — 주문 금액 구성](https://developer.alibaba.com/docs/doc.htm?articleId=108471&docType=1&treeId=796): 상품별 할인과 주문 단위 할인 구분
+  - V1을 SKU 단위 할인으로 제한하는 비교 기준
+- [Shopify — Discount combinations](https://help.shopify.com/en/manual/discounts/discount-combinations): 상품, 주문, 배송 할인 조합 및 제한
+  - Stacking 제외 근거
+- [「退一件，到底该退多少钱？」](https://www.woshipm.com/operate/6414206.html): user-contributed product analysis
+  - Order-level discount allocation과 coupon lifecycle의 partial refund 영향 보조 사례
+  - 기술 규칙의 단독 근거로 미사용

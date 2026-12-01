@@ -7,35 +7,56 @@
 
 ## 맥락
 
-PayPal Balance Reconciliation report는 D-085의 report-only 계약에 따라 읽고 대사한다. 기존 계산은 업로드 요청 동안만 결과를 반환해 과거 run과 예외 disposition을 추적하지 못했다.
-
-report 자체만으로는 receipt evidence를 확정하지 못한다. D-087의 provider ID와 amount/currency 검증은 유지해야 한다.
-
-운영자는 반복 업로드의 중복을 식별하고, 이전 결과를 재현하며, 예외 검토 의견을 감사 가능한 형태로 기록할 필요가 있다. 이 목적은 내부 재무 상태를 자동 정정하거나 bank settlement 정책(Q-006)을 결정하는 것과 분리한다.
+- PayPal Balance Reconciliation report: D-085 report-only 계약에 따른 읽기·대사
+- 기존 계산: 업로드 요청 동안만 결과 반환, 과거 run·예외 disposition 추적 불가
+- report 단독: receipt evidence 확정 불가
+- D-087 provider ID와 amount/currency 검증 유지 필수
+- 운영자 요구
+  - 반복 업로드 중복 식별
+  - 이전 결과 재현
+  - 예외 검토 의견의 감사 가능 기록
+- 목적 분리: 내부 재무 상태 자동 정정, bank settlement 정책(Q-006) 결정과 무관
 
 ## 결정
 
-1. **Fingerprint 단위 멱등성**: 업로드 bytes의 SHA-256을 고유 식별자로 쓴다. 같은 fingerprint는 기존 run과 저장된 결과를 반환하며 새로운 run을 만들지 않는다.
-   기존 결과는 현재 provider 상태로 재계산하지 않는다.
-2. **안전한 사실만 영속화**: run timestamp/format/집계와 파서가 허용한 행별 사실을 저장한다.
-   행별 사실은 ID/분류/통화/gross/fee/net/transfer ID, 대사 상태, 사유 코드다.
-   원본 CSV와 파일명, 헤더는 저장하지 않는다. 인증 정보와 고객 PII, 원시 오류도 저장하지 않는다. 행 결과는 삽입 후 수정하거나 삭제하지 않으며 truncate도 하지 않는다.
-3. **감사 전용 disposition**: `CONFIRMED_EXTERNAL`, `DEFERRED`, `NEEDS_REVIEW`는 승인된 operator의 판단 이력이다. `Idempotency-Key`와 요청 payload가 일치하는 재시도만 기존 결과를 반환한다.
-   키 재사용으로 payload가 달라지면 충돌을 반환한다. 이력도 append-only다.
-4. **격리된 operator 조회**: D-086의 기본 비활성 HTTP Basic 경계와 `SETTLEMENT_REPORT_OPERATOR` 전용 역할을 재사용한다.
-   조회는 제한된 페이지와 허용 목록 DTO를 쓴다. report/run/row/disposition API는 원본 파일이나 provider/payment 상세를 노출하지 않는다.
-5. **재무 상태 불변**: upload와 deduplication, read, disposition 경로는 settlement journal을 쓰지 않는다. payment/refund/order/inventory/FX 상태도 쓰지 않는다.
-   `CONFIRMED_EXTERNAL`은 외부 증빙에 붙이는 operator 표기일 뿐이다. 내부 결제와 원장 posting, bank receipt의 증명이 아니다.
-6. **대사 판정 경계 유지**: D-085/D-087의 exact provider-ID mapping과 amount/currency 검증만 `MATCHED`를 뒷받침한다. Top-level ID, fuzzy, amount-only match는 허용하지 않는다.
-   Q-006의 bank reconciliation과 ledger 정정 정책은 이 ADR에서 결정하지 않는다.
+1. **Fingerprint 단위 멱등성**
+   - 업로드 bytes SHA-256: 고유 식별자
+   - 같은 fingerprint: 기존 run과 저장 결과 반환, 신규 run 미생성
+   - 기존 결과: 현재 provider 상태로 미재계산
+2. **안전한 사실만 영속화**
+   - 저장: run timestamp/format/집계, 파서 허용 행별 사실
+   - 행별 사실: ID/분류/통화/gross/fee/net/transfer ID, 대사 상태, 사유 코드
+   - 미저장: 원본 CSV, 파일명, 헤더
+   - 미저장: 인증 정보, 고객 PII, 원시 오류
+   - 행 결과: 삽입 후 수정, 삭제, truncate 금지
+3. **감사 전용 disposition**
+   - `CONFIRMED_EXTERNAL`, `DEFERRED`, `NEEDS_REVIEW`: 승인 operator 판단 이력
+   - `Idempotency-Key`와 요청 payload 일치 재시도: 기존 결과 반환
+   - 키 재사용, payload 불일치: 충돌 반환
+   - 이력: append-only
+4. **격리된 operator 조회**
+   - D-086 기본 비활성 HTTP Basic 경계, `SETTLEMENT_REPORT_OPERATOR` 전용 역할 재사용
+   - 조회: 제한 페이지, 허용 목록 DTO
+   - report/run/row/disposition API: 원본 파일, provider/payment 상세 미노출
+5. **재무 상태 불변**
+   - upload, deduplication, read, disposition 경로: settlement journal 미기록
+   - payment/refund/order/inventory/FX 상태 미기록
+   - `CONFIRMED_EXTERNAL`: 외부 증빙 operator 표기
+   - 내부 결제, 원장 posting, bank receipt 증명 미해당
+6. **대사 판정 경계 유지**
+   - `MATCHED` 근거: D-085/D-087 exact provider-ID mapping, amount/currency 검증
+   - Top-level ID, fuzzy, amount-only match: 미허용
+   - Q-006 bank reconciliation·ledger 정정 정책: 이 ADR 결정 범위 밖
 
 ## 결과
 
-SHA-256 제약과 DB transaction이 경합 생성을 제한한다.
-
-- 미완료 disposition 수는 아직 disposition 이력이 없는 예외 행을 센다. `DEFERRED`와 `NEEDS_REVIEW`는 별도 미해결 disposition으로 이력을 보존하며, 추후 새 키의 disposition 이벤트로 상태를 바꾼다
-- 원본 report를 보존하지 않으므로 이후 변경으로 과거 행을 다시 해석하지 못한다. raw financial report를 장기 저장하지 않는 최소 보존 선택이다
-- 향후 bank statement 자동 매칭과 FX snapshot, journal posting/정정은 Q-006의 별도 결정 없이 추가하지 않는다
+- SHA-256 제약과 DB transaction: 경합 생성 제한
+- 미완료 disposition 수: disposition 이력 없는 예외 행 count
+- `DEFERRED`, `NEEDS_REVIEW`: 별도 미해결 disposition 이력 보존
+- 추후 새 키의 disposition 이벤트로 상태 변경
+- 원본 report 미보존 → 이후 변경으로 과거 행 재해석 불가
+- raw financial report 장기 미저장: 최소 보존 선택
+- 향후 bank statement 자동 매칭, FX snapshot, journal posting/정정: Q-006 별도 결정 전 미추가
 
 ## 데이터 흐름
 
@@ -52,8 +73,12 @@ flowchart LR
 
 ## 검증
 
-V34 PostgreSQL 통합 테스트는 run/count 제약과 행·disposition 외래 키를 검증한다. immutable trigger와 truncation 방지도 확인한다.
-
-Workflow 테스트는 중복 fingerprint replay와 동시 업로드, disposition 멱등성/충돌을 다룬다. 제한된 예외 검색과 redaction, operator 인증도 같은 테스트 범위다.
-
-재무 상태 write 경로는 설계에서 제외했고 Q-006은 명시적 정책 경계로 남는다.
+- V34 PostgreSQL 통합 테스트
+  - run/count 제약, 행·disposition 외래 키
+  - immutable trigger, truncation 방지
+- Workflow 테스트
+  - 중복 fingerprint replay, 동시 업로드
+  - disposition 멱등성/충돌
+  - 제한 예외 검색, redaction, operator 인증
+- 재무 상태 write 경로: 설계 제외
+- Q-006: 명시적 정책 경계로 유지
