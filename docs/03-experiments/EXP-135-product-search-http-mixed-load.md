@@ -1,4 +1,4 @@
-# EXP-135: 상품 검색 SQL 이득의 HTTP 부하·동시 상품 변경 조건 유지 여부 측정
+# EXP-135: 검색 SQL 이득 HTTP 부하 측정
 
 - 상태: ✓ 완료(단일 호스트 1회, 체크리스트 기준 C급)
 - 날짜: 2026-11-30
@@ -23,12 +23,12 @@
 
 | arm | 검색 | 쓰기 | 목적 |
 |---|---|---|---|
-| warm | 25 rps, 8 s | 0 | JVM·서버 준비 문장·계획 warm(표 제외) |
+| warm | 25 rps, 8 s | 0 | JVM, 서버 준비 문장, 계획 warm(표 제외) |
 | A `search` | 25 rps, 30 s | 0 | HTTP 검색 기준선 |
 | B `mix` | 25 rps, 30 s | 25 unit/s, 30 s | 동시 상품 상태·SKU 가격 변경 |
 
 - 카탈로그: EXP-123/126과 같은 시드 파일(`atlas-application/src/test/resources/search/product-search-relevance.sql`, `load-tests/catalog-search/product-search-scale.sql`)로 합성 10만 + 고정 120개
-- 질의: `search_fixture_query`의 64개 라벨 질의, `limit=5`, 가격 조건 0건 — EXP-126의 DB p50/p95와 같은 질의 집합·규모·limit
+- 질의: `search_fixture_query`의 64개 라벨 질의 / `limit=5` / 가격 조건 0건 — EXP-126의 DB p50/p95와 같은 질의 집합 / 규모 / limit
 - 쓰기: 상품 쓰기 엔드포인트가 JWT를 요구하므로(`ApiSecurityConfiguration.java:63-72`), 앱이 내는 것과 같은 단일 행 UPDATE를 psql 한 세션에서 실행
   - 짝수 unit: `seller_sku.price_won` 변경
   - 홀수 unit: `product.status`와 `product_listing_projection` 상태·`updated_at` 변경
@@ -41,8 +41,10 @@
 
 | 가설 | 반증 기준(하나라도 해당하면 기각) |
 |---|---|
-| H1. EXP-126의 SQL 이득이 HTTP에서도 잔존 | A p95 ≥ 130 ms(같은 10만에서 A2의 DB-only p95 129.6 ms). 이 기준은 "HTTP에서도 A2의 SQL 단독보다 빠르다"는 보수적 형태이고, A2도 앱·일반 계획에서 더 느려지므로 진짜 비교 기준은 더 높은 값. 반증은 "HTTP 이득을 주장할 수 없다"는 뜻 |
+| H1. EXP-126의 SQL 이득이 HTTP에서도 잔존 | A p95 ≥ 130 ms. A2 DB-only p95 129.6 ms의 보수적 기준 |
 | H2. 동시 쓰기의 그 이득 억제 0건 | B p95 > 1.5 × A p95 **그리고** B−A > 30 ms. 또는 B 오류율 ≥ 0.1% |
+
+- H1 기준은 "HTTP에서도 A2의 SQL 단독보다 빠르다"는 보수적 형태이고, A2도 앱·일반 계획에서 더 느려지므로 진짜 비교 기준은 더 높은 값이다. 반증은 "HTTP 이득을 주장할 수 없다"는 뜻
 
 보조 판정:
 
@@ -52,13 +54,13 @@
 
 ### 측정 절차
 
-- 한 시간 창 안에서 호스트 전체 측정 잠금(`.omp/scripts/measure-lock.sh`)을 잡고 스택 기동·시드·arm·teardown을 모두 그 안에서 수행. 창의 시작과 끝에 load1과 라벨 붙은 다른 evidence 스택 유무를 기록
+- 한 시간 창 안에서 호스트 전체 측정 잠금(`.omp/scripts/measure-lock.sh`)을 잡고 스택 기동, 시드, arm, teardown을 모두 그 안에서 수행. 창의 시작과 끝에 load1과 라벨 붙은 다른 evidence 스택 유무를 기록
 - 시드 뒤 `VACUUM ANALYZE product, product_channel_availability, seller_sku, product_listing_projection`
 - k6는 앱과 같은 Docker VM 안에서 실행. 25 rps에서 `dropped_iterations`가 0인지로 생성기 유지 여부를 확인
 
 #### 환경
 
-- 호스트: Apple M3 Pro, 11 vCPU, 18 GiB. Colima VM 8 vCPU, 12.9 GiB(앱·DB·k6·관측이 같은 VM)
+- 호스트: Apple M3 Pro / 11 vCPU / 18 GiB. Colima VM 8 vCPU, 12.9 GiB(앱 / DB / k6 / 관측이 같은 VM)
 - 커밋: `bb2f5233`(origin/main, 앱 이미지 `atlas-application:ev-bb2f52332c49`)
 - 앱: Spring Boot, JDK 25 빌드, Tomcat max 스레드 40(`application.yml:10`), Hikari 풀 10(설정에 `maximum-pool-size` 없음 → 기본값)
 - DB·도구: PostgreSQL 18.6, Grafana k6 2.3.0(compose 고정)
@@ -100,7 +102,7 @@
 - F1 HTTP 이득 상한 ✓: A p95 78.3 ms < 130 ms(A2의 DB-only p95 129.6 ms). H1 반증 실패
 - F2 쓰기 간섭 ✓: B p95 67.7 ms ≤ 1.5 × A 117.4 ms이고 차이 -10.6 ms(< 30 ms 조건도 미충족), B 오류율 0%
 - F3 오류율 ✓: A 0% / B 0%
-- F4 쓰기 유효성 ✓: 변경 750 unit(기대 750, sku 375 · product 375 · projection 361)
+- F4 쓰기 유효성 ✓: 변경 750 unit(기대 750, sku 375 ,  product 375 ,  projection 361)
 - F5 검색 부하 유효성 ✓: A 751/750, B 751/750, dropped 0
 - F6 해석 불가(차이 15 ms 미만): p95 차이 -10.6 ms라 쓰기 간섭의 크기는 이 창에서 미해석
 
@@ -112,17 +114,17 @@
 
 ## 사전 등록과 달라진 점
 
-0건. 사전 등록한 arm·rate·window·판정 기준 그대로 실행.
+0건. 사전 등록한 arm, rate, window, 판정 기준 그대로 실행.
 
 ## 한계
 
-- arm 순서가 A → B로 고정이라 A가 JIT·계획 워밍의 잔여 비용을 더 부담. B가 A보다 10.6 ms 빨랐던 원인은 이 순서 효과와 구분 불가(ABBA·A/A 대조 0건)
+- arm 순서가 A → B로 고정이라 A가 JIT, 계획 워밍의 잔여 비용을 더 부담. B가 A보다 10.6 ms 빨랐던 원인은 이 순서 효과와 구분 불가(ABBA, A/A 대조 0건)
 - 단일 호스트 1회, 창당 750표본
-- 이 문서의 절대 지연과 p99는 **체크리스트 기준 C급**(단일 호스트·1회), 반복·A/A 대조로 잡음 폭 미측정
+- 이 문서의 절대 지연과 p99는 **체크리스트 기준 C급**(단일 호스트, 1회), 반복, A/A 대조로 잡음 폭 미측정
 - A/B 차이 15 ms 미만은 미해석
 - 측정 창 30초, warm 8초
 - `experiment-checklist.md` 권장 30~60초 warm·60~120초 창보다 짧은 편
-- JIT·계획·버퍼가 완전히 데워지지 않았을 가능성
+- JIT, 계획, 버퍼가 완전히 데워지지 않았을 가능성
 - 쓰기는 앱 미경유(psql 한 세션). 검색 arm의 HTTP 경로는 그대로지만 쓰기 쪽 Tomcat/Hikari 경합은 누락
   - 25 unit/s × ~5 ms = 0.125 커넥션초/s → Hikari 풀 10의 1.25%(한 커넥션의 12.5%)
   - Tomcat 40스레드의 0.3%는 설정값 계산일 뿐 미실측
@@ -152,5 +154,7 @@
 |---|---|---|
 | HTTP 검색 p95는 이 창에서 78.3 ms였고 A2의 DB-only p95(129.6 ms) 미만 | arm A 751 요청, dropped 0, 오류 0%(같은 창) | 중간(체크리스트 C급, 단일 호스트 1회) |
 | 동시 상품/SKU 변경(25 unit/s)은 이 창에서 검색 p95 1.5배 초과 상승 0건 | A 78.3 → B 67.7 ms(차이 -10.6 ms), 오류 0%, dropped 0 | 중간(체크리스트 C급, 1회, 15 ms 미만 차이 미해석) |
-| 요청당 쿼리는 EXP-126이 잰 `searchPublic` 외에 2개 추가 | `ProductServiceImpl.java:290` → `:319` `findPage`, `:328` `sellerSkus`; 응답 상위 5건 기준 | 상(코드) |
+| 요청당 쿼리는 EXP-126이 잰 `searchPublic` 외에 2개 추가 | `findPage` `:319`, `sellerSkus` `:328` 추가 | 상(코드) |
 | 동시 쓰기에서 이름 변경(GIN 갱신)의 영향은 이 하네스 미측정 | 쓰기 SQL에 이름 변경 없음, 공개 쓰기 경로 0건 | 상(범위) |
+
+- 요청당 쿼리 근거: `ProductServiceImpl.java:290` → `:319` `findPage`, `:328` `sellerSkus`이고 응답 상위 5건 기준이다

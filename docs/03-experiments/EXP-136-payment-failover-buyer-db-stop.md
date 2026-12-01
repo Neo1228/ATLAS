@@ -1,4 +1,4 @@
-# EXP-136: 결제 성공 뒤 buyer DB 정지·재기동 시 원장·재고의 단일 확정 여부 확인
+# EXP-136: buyer DB 정지 결제 확정
 
 - 상태: ✓ 완료, `authorized` arm 1회 통과(21/21)
 - 범위 밖 미실행: `capture-before-ledger`·`claim-before-commit`
@@ -8,14 +8,14 @@
   - [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [EXP-129](EXP-129-payment-provider-phase-claim-multi-instance.md)
   - [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), [EXP-117](EXP-117-distributed-upgrade-candidates-reproduction.md)
 
-**결론: `authorized` arm 21/21 PASS, 자동 복구 수렴 39.95초·실패 0건. capture HTTP 2회·money effect 1회·원장 1건·예약 CLAIMED 1행.**
+**결론: `authorized` arm 21/21 PASS / 자동 복구 수렴 39.95초 / 실패 0건. capture HTTP 2회, money effect 1회, 원장 1건, 예약 CLAIMED 1행.**
 
 ## 문제
 
 - ADR-0120: `payment_attempt`의 PostgreSQL claim으로 provider 단계 중복 실행 차단
 - `settlement_journal`: checkout·attempt unique 제약으로 capture 원장 중복 차단
 - inventory-location 예약: `(fulfillment_location_id, idempotency_key)` unique와 상태 전이로 재시도 흡수
-- 그러나 한 구매자의 checkout·PayPal capture·재고 claim·원장 적용 구간에서 buyer-side PostgreSQL을 정지·재기동했을 때
+- 그러나 구매자의 checkout/PayPal capture/재고 claim/원장 적용 구간에서 buyer-side PostgreSQL을 정지 후 재기동했을 때
 - 이 세 장치가 함께 수렴하는지 확인한 하네스는 0건
 
 이 실험은 결제 성공을 전제로, `order-postgres`만 정지. location DB와 PayPal 스텁은 생존. 질문은 하나. **정지 지점 이후 복구가 주문 PAID 1회, capture 원장 1건, 재고 예약 CLAIMED(또는 RELEASED) 1건으로 수렴하는가.**
@@ -26,10 +26,14 @@
 
 | # | 가설 | 반증 조건 |
 |---|---|---|
-| H1 | `authorized` 지점(승인 커밋, capture 요청 in-flight, 재고 claim 완료)에서 DB를 멈췄다 재기동하면 주문·checkout은 정확히 한 번 PAID | PAID 행 0개 또는 2개, 중복 `purchase_order`, 중복 `payment_attempt` |
-| H2 | 같은 정지에서 capture는 provider money effect 1회, buyer DB capture id 1개, 원장 journal 1건·PSP_CLEARING DEBIT 1건으로 일치 | `provider_capture_id` 2개 이상, journal 0/2건, 차변≠대변 |
-| H3 | 같은 정지에서 location 예약은 정확히 1행 CLAIMED이고, buyer-side workflow/command도 1회 CLAIMED이며, PAID 주문에 비-CLAIMED 예약 잔존 0건 | 예약 2행, 상태 불일치, 고아 RESERVED/RELEASED/EXPIRED |
-| H4 | 정지 동안의 실패는 payment recovery와 inventory recovery가 흡수하며, 모든 recovery job COMPLETED 종료 | NEEDS_REVIEW/PENDING 잔류, 수동 reconcile 없이는 수렴 불가 |
+| H1 | `authorized` 지점에서 DB 정지 후 재기동하면 한 번 PAID | PAID 행 0개 또는 2개, 중복 `purchase_order`, 중복 `payment_attempt` |
+| H2 | capture는 money effect 1, capture id 1, 원장 1건으로 일치 | `provider_capture_id` 2개 이상, journal 0/2건, 차변≠대변 |
+| H3 | location 예약 1행 CLAIMED, buyer command도 1회, 잔존 0건 | 예약 2행, 상태 불일치, 고아 RESERVED/RELEASED/EXPIRED |
+| H4 | 실패는 payment·inventory recovery가 흡수, 모두 COMPLETED | NEEDS_REVIEW/PENDING 잔류, 수동 reconcile 없이는 수렴 불가 |
+
+- H1 지점: 승인 커밋, capture 요청 in-flight, 재고 claim 완료
+- H2 상세: buyer DB capture id 1개, 저널과 PSP_CLEARING DEBIT 각 1건
+- H3 상세: buyer-side workflow/command도 1회 CLAIMED이고, PAID 주문에 비-CLAIMED 예약 잔존 0건
 
 `authorized` arm은 위 H1–H4를 한 번에 반증 가능한 가장 이른 지점. `capture-before-ledger`는 H2만, `claim-before-commit`은 H3만 더 좁게 겨냥.
 
@@ -48,7 +52,7 @@ docker
   mailpit                          가입 메일 인증
 ```
 
-- 구매자 1명·판매자 1명·SKU 1개·location 1개, 수량 1, 가격 10,000 KRW
+- 구매자 1명 / 판매자 1명 / SKU 1개 / location 1개 / 수량 1, 가격 10,000 KRW
 - PayPal 스텁은 create/get/authorize/capture만 구현하고, capture는 authorization id당 하나를 반환
   - `GET order`는 authorize 전 `APPROVED`, 뒤 `COMPLETED`
   - 구매자 승인 UI 모사 0건(승인 완료로 간주)
@@ -67,8 +71,8 @@ docker
 | point | 정지 직전 관찰 | 증명하는 것 | 이 arm이 증명하지 않는 것 |
 |---|---|---|---|
 | `authorized` | authorization 커밋, capture 요청 stub hold, 재고 claim 완료 | authorization·claim 생존, capture 재시도 1 money effect, 원장 1건 | capture 자체의 timeout/응답 유실 |
-| `capture-before-ledger` | `CAPTURED` 커밋, 정산 insert transaction 열림, claim/command CLAIMED | capture 뒤 원장 적용 전 DB 정지에서 원장 exactly-once | provider 응답 유실, 원장 write 이후 crash |
-| `claim-before-commit` | location DB CLAIMED, buyer-side command/workflow commit 전, payment AUTHORIZED | 원격 claim과 buyer-side 기록의 split에서 예약 재사용·고아 방지 | 반대 split(location DB 유실), capture 이후 claim 실패 |
+| `capture-before-ledger` | `CAPTURED` 커밋, 정산 insert 열림, claim/command CLAIMED | capture 뒤 원장 적용 전 DB 정지에서 원장 exactly-once | provider 응답 유실, 원장 write 이후 crash |
+| `claim-before-commit` | location DB CLAIMED, buyer commit 전, payment AUTHORIZED | 원격 claim과 buyer-side 기록의 split에서 예약 재사용·고아 방지 | 반대 split(location DB 유실), capture 이후 claim 실패 |
 
 ## 불변식과 정확한 SQL
 
@@ -78,7 +82,7 @@ docker
 |---|---|---|
 | O1 | checkout PAID 1회, buyer의 PAID checkout 1회 | `1 / 1` |
 | O2 | 판매자 주문 1건, PAID 1건, distinct order 1 | `1 / 1 / 1` |
-| O3 | payment attempt 1건, CAPTURED 1건, provider capture id 1개, live claim 0 | `1 / 1 / 1 / 1 / 0` |
+| O3 | attempt 1, CAPTURED 1, capture id 1, live claim 0 | `1 / 1 / 1 / 1 / 0` |
 | O4 | capture journal 1건 | `1` |
 | O5 | PSP_CLEARING DEBIT 1건 | `1` |
 | O6 | 그 금액 = checkout total | `total_won` |
@@ -198,7 +202,7 @@ S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provid
 |---|---|---|---|
 | O1 checkout PAID / buyer PAID checkout | `1\|1` | `1\|1` | ✓ |
 | O2 주문 / PAID / distinct order | `1\|1\|1` | `1\|1\|1` | ✓ |
-| O3 attempt / CAPTURED / capture id / capture id 보유 / live claim | `1\|1\|1\|1\|0` | `1\|1\|1\|1\|0` | ✓ |
+| O3 attempt / CAPTURED / capture id / 보유 / live claim | `1\|1\|1\|1\|0` | `1\|1\|1\|1\|0` | ✓ |
 | O4 capture journal | `1` | `1` | ✓ |
 | O5 PSP_CLEARING DEBIT | `1` | `1` | ✓ |
 | O6 capture 금액 = total | `10000` | `10000` | ✓ |
@@ -222,7 +226,7 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 ## 판단
 
-**`authorized` arm에서 정지 후 복구가 주문 PAID 1회·capture 원장 1건·예약 CLAIMED 1행으로 일치(H1–H4 반증 실패)**
+**`authorized` arm에서 정지 후 복구가 주문 PAID 1회, capture 원장 1건, 예약 CLAIMED 1행으로 일치(H1–H4 반증 실패)**
 
 - 자동 복구 39.95초, 실패 0건
 
@@ -236,7 +240,7 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 1. 승인 URL이 `?token=`을 포함하지 않아 하네스가 PayPal order id 파싱에 실패해, 스텁 승인 링크를 `?token=<order_id>`로 수정.
 2. PayPal 클라이언트가 create-order 본문을 chunked transfer로 보내 스텁이 금액을 `0.00`으로 독취. 스텁이 chunked body를 읽도록 수정.
-3. 불변식 SQL이 여러 값을 `||`로 한 컬럼에 합쳤는데 하네스가 컬럼을 나눠 읽어 `ledger_balanced`·`recovery_jobs_settled`·`stock_conserved`에서 `int()` 파싱이 실패. `split('|')`로 수정, L4는 boolean text를 `t/f`로 고정.
+3. 불변식 SQL이 여러 값을 `||`로 한 컬럼에 합쳤는데 하네스가 컬럼을 나눠 읽어 `ledger_balanced`, `recovery_jobs_settled`, `stock_conserved`에서 `int()` 파싱이 실패. `split('|')`로 수정, L4는 boolean text를 `t/f`로 고정.
 
 위 결함들은 최종 실행 전에 수정됐고, 최종 실행은 21/21 PASS.
 
@@ -246,7 +250,7 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
   - half-open TCP, iptables DROP, DNS 실패는 범위 밖
   - Toxiproxy(`EV_PROFILES=fault`)가 별도 도구
 - **provider timeout·응답 유실**: 스텁은 즉시 완전한 응답 제공. capture 응답 유실, claim 만료 뒤 늦은 응답, 422/decline은 범위 밖
-- **실제 replica failover**: streaming replica·동기 정족수·promotion·WAL replay는 미시험. `stop -t 2`는 fast shutdown이며, 필요하면 다음 start가 WAL 재생 가능하지만 이는 failover와 무관
+- **실제 replica failover**: streaming replica / 동기 정족수 / promotion / WAL replay는 미시험. `stop -t 2`는 fast shutdown이며, 필요하면 다음 start가 WAL 재생 가능하지만 이는 failover와 무관
 - **JVM kill/pause**: 앱 프로세스는 미종료. `load-tests/fault-injection`의 `app-kill`/`app-pause`가 별도 arm
 - **다중 인스턴스 claim 경합**: ADR-0120/EXP-129의 주제. 이 arm은 앱 1대, 요청 1건
 - **location service/DB 장애**: location은 arm 동안 생존. capture 이후 claim이 PENDING으로 남는 경로는 이 실험 미생성
@@ -260,5 +264,5 @@ load-tests/payment-failover/run.sh authorized
 ```
 
 - measure lock: `.omp/scripts/measure-lock.sh acquire <tag> 15` → arm, 이어 `release`
-- 결과는 run.sh가 출력하는 임시 디렉터리의 `result.json`·`meta.txt`·`app.log`·`location.log`·`paypal-stub.log`에 존재. 저장소에는 집계 표만 기록
+- 결과는 run.sh가 출력하는 임시 디렉터리의 `result.json` / `meta.txt` / `app.log` / `location.log` / `paypal-stub.log`에 존재. 저장소에는 집계 표만 기록
 - `authorized` arm의 reproduction은 `run.sh authorized` 한 줄. `capture-before-ledger`와 `claim-before-commit`은 같은 스크립트의 인자로 실행

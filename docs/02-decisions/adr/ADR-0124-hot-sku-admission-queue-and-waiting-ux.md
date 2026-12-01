@@ -1,4 +1,4 @@
-# ADR-0124: 재고가 적은 핫 SKU의 기존 admission queue 편입과 대기열 길이 TTL 제한
+# ADR-0124: 핫 SKU admission queue 편입
 
 - 상태: Accepted(판매자가 hot으로 표시한 SKU만; 축소 측정)
 - 날짜: 2026-11-30
@@ -21,10 +21,10 @@
    - 표시가 없으면 장바구니 경로는 지금과 완전히 동일. 재고 수량 자동 판정 미적용
    - 재고 조회는 경로마다 다른 캐시·원격 값을 쓰므로 "재고 100 이하"를 게이트 조건으로 삼으면 같은 SKU가 인스턴스마다 다르게 라우팅
    - 따라서 판매자 의도를 정본으로 설정
-2. **기존 queue를 Campaign 없이 재사용.** 새 표·새 큐·Redis 미생성.
-   - 재사용 대상: `admission_counter`·Seller-SKU 전역 FIFO·`admission_ticket`·checkout slot·만료 sweep·tombstone 정리
+2. **기존 queue를 Campaign 없이 재사용.** 새 표, 새 큐, Redis 미생성.
+   - 재사용 대상: `admission_counter` / Seller-SKU 전역 FIFO / `admission_ticket` / checkout slot / 만료 sweep / tombstone 정리
    - `admission_ticket.campaign_id`를 NULL로 허용 → Campaign 없는 ticket의 멱등 키는 `(seller_id, sku_id, idempotency_key)` unique
-   - Campaign ticket의 키·TTL·FK 의미는 불변
+   - Campaign ticket의 키, TTL, FK 의미는 불변
 3. **대기열 길이를 TTL로 제한.**
    - slot이 없고 `ceil((앞선 대기 + 1) / K) × TTL > TTL`이면 ticket을 만들지 않고 `429 QUEUE_FULL` + `Retry-After: TTL`을 반환
    - 즉 대기 ticket은 `K`개까지만 발급. 50,000명이 와도 50,000개 ticket과 50,000명 폴러는 0건
@@ -35,7 +35,7 @@
    - `estimatedWaitSeconds`는 확정 시간이 아니라 "slot이 TTL 안에 반드시 끝난다"는 보장만 쓴 상한
    - 클라이언트는 `Retry-After`보다 자주 조회하지 않는 계약이고, 조회 `GET`은 side effect 0건
 5. **장바구니 계약.**
-   - hot SKU가 든 장바구니 checkout은 `X-Atlas-Queue-Ticket` 헤더 필수. 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치·재시도 힌트), slot을 쥐었으면 진행
+   - hot SKU가 든 장바구니 checkout은 `X-Atlas-Queue-Ticket` 헤더 필수. 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치·재시도 힌트), slot을 쥐었으면 통과
    - 한 장바구니에 hot SKU가 둘 이상이면 ticket 하나로 SKU 특정 불가 → 400으로 거절(가장 작은 규칙 적용)
    - checkout이 실패하면 같은 트랜잭션에서 ticket 상태 변경도 롤백 → slot 미소모. 성공하면 `CHECKOUT_SUBMITTED`로 전환하고 다음 대기 ticket을 승격
 6. **새 인프라·설정 0건.**
@@ -48,7 +48,7 @@
 
 - Campaign 경로는 Seller-SKU별 FIFO ticket과 제한된 checkout slot(K)으로 동시 진입을 차단
 - 일반 상점(`ONLINE_STORE`)의 장바구니 checkout에는 같은 보호가 없는 상태
-- 재고 100인 SKU에 2,000 checkout/s가 도착하면 승인 불가능한 요청도 `buyer_checkout`·`purchase_order`·`inventory_reservation` 트랜잭션을 만들고 재고 행 잠금을 기다린 뒤 409로 종료
+- 재고 100인 SKU에 2,000 checkout/s가 도착하면 승인 불가능한 요청도 `buyer_checkout`, `purchase_order`, `inventory_reservation` 트랜잭션을 만들고 재고 행 잠금을 기다린 뒤 409로 종료
   - ADR-0066이 같은 구조를 주문 workflow에서 측정: 거절 주문당 약 5.6~5.9 transaction
 - 구매자는 실패 이유와 기다릴 위치를 모르고 즉시 재시도
 - 기존 ticket 조회는 Seller-SKU 전역 `sequence`만 반환
@@ -57,7 +57,7 @@
 
 ### 확인한 근거와 수치
 
-EXP-138의 표가 정본. 요약(구매자 200명·재고 100·K=10, 4회, 단일 호스트):
+EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, 단일 호스트):
 
 | 항목 | gate 미적용 | hot queue | 판정 |
 |---|---:|---:|---|
@@ -77,16 +77,21 @@ EXP-138의 표가 정본. 요약(구매자 200명·재고 100·K=10, 4회, 단�
 
 | 대안 | 판단 |
 |---|---|
-| Redis 재고 gate(ADR-0066) 단독 | ✗ 거절 비용은 줄지만 대기 상태·위치·재시도 계약이 없고, ADR-0066 측정에서 2,000/s 처리량이 precheck와 구분되지 않은 상태. 이번 요구는 "대기 UX"를 포함 |
-| Campaign 자동 생성 후 기존 join API 사용 | ✗ Campaign은 판매자의 판매 기획·TTL·오픈 상태를 가진 별도 수명주기. 일반 상점 SKU를 위해 자동으로 열면 판매자 의도와 감사 기록이 흐려지고, `CAMPAIGN` 채널 가용성도 함께 변경 필요 |
-| hot SKU ticket 무제한 발급과 위치·ETA 노출 | ✗ 50,000 대기 × 1초 폴링은 O(N²) 조회가 되고, TTL 2분·K 50이면 99% 이상이 승격 전에 만료. 만료될 ticket에 순번 약속 불가 |
-| 매 폴링마다 `count(*)`로 정확 위치 계산 | △ 미채택. 위치는 join·조회 시 한 번 세고, `Retry-After`로 폴링을 제한. 대기 ticket 수 자체를 K로 묶어 count 비용도 K 범위로 제한 |
-| 클라이언트(프런트)의 순서 결정 | ✗ 서버가 강제하지 않으면 새로고침·다중 탭·직접 API 호출로 우회 가능 |
+| Redis 재고 gate(ADR-0066) 단독 | ✗ 대기 상태, 위치, 재시도 계약 부재 |
+| Campaign 자동 생성 후 기존 join API 사용 | ✗ 판매 기획, TTL, 오픈 상태의 별도 수명주기 |
+| hot SKU ticket 무제한 발급과 위치, ETA 노출 | ✗ O(N²) 조회, 승격 전 만료 |
+| 매 폴링마다 `count(*)`로 정확 위치 계산 | △ 미채택. join·조회 시 한 번 세고 폴링 제한 |
+| 클라이언트(프런트)의 순서 결정 | ✗ 서버가 강제하지 않으면 새로고침, 다중 탭, 직접 API 호출로 우회 가능 |
+
+- Redis gate 단독: 2,000/s 처리량이 precheck와 구분되지 않았고, 이번 요구는 "대기 UX"를 포함
+- Campaign 자동 생성: 일반 상점 SKU를 위해 열면 판매자 의도와 감사 기록이 흐려지고, `CAMPAIGN` 채널 가용성도 함께 바꿔야 한다
+- 무제한 ticket: 50,000 대기 × 1초 폴링은 O(N²) 조회가 되고, TTL 2분, K 50이면 99% 이상이 승격 전에 만료. 만료될 ticket에 순번 약속 불가
+- 매 폴링 count(*): 대기 ticket 수 자체를 K로 묶어 count 비용도 K 범위로 제한
 
 ## 검증
 
 - `HotSkuQueueIntegrationTest` 시나리오:
-  - ticket 없는 hot SKU checkout → 429 `QUEUE_REQUIRED`, `buyer_checkout`·`purchase_order`·`inventory_reservation` 행 0건
+  - ticket 없는 hot SKU checkout → 429 `QUEUE_REQUIRED`, `buyer_checkout`, `purchase_order`, `inventory_reservation` 행 0건
   - 대기 ticket → `QUEUE_WAITING`과 위치 수신
   - slot ticket → checkout 성공, 다음 대기 ticket 승격
   - TTL 안에 승격 불가한 join → ticket 미생성
@@ -100,13 +105,13 @@ EXP-138의 표가 정본. 요약(구매자 200명·재고 100·K=10, 4회, 단�
 - 운영에서 대기 p95가 `estimatedWaitSeconds`의 50%를 넘으면 TTL/K를 다시 고르거나 실제 승격 간격 기반 추정으로 전환
 - 운영에서 hot 표시 누락이 반복되면 판매자 UI·알림으로 보완
 - 여러 hot SKU를 한 번에 사는 흐름이 필요해지면 ticket 목록을 받는 계약으로 확장
-- `QUEUE_FULL` 비율이 높으면 K/TTL 상향 또는 입장 전 대기 페이지 필요
+- `QUEUE_FULL` 비율이 높으면 K/TTL 상향 또는 입장 전 대기 페이지로 대응
 - 50,000명·2,000/s를 직접 재현하면 이 결정의 수치를 재측정
 
 ## 한계
 
-- 측정은 단일 호스트·축소 동시성(구매자 200명, PostgreSQL 18.6 Testcontainers), `50,000`명·`2,000/s` 직접 재현 미실행
-- 처리량 주장은 하지 않고 행·트랜잭션·버퍼 수로만 서술
+- 측정은 단일 호스트, 축소 동시성(구매자 200명 / PostgreSQL 18.6 Testcontainers), `50,000`명, `2,000/s` 직접 재현 미실행
+- 처리량 주장은 하지 않고 행, 트랜잭션, 버퍼 수로만 서술
 - `estimatedWaitSeconds`는 상한이지 정확한 예측이 아닌 값. 실제 slot 점유 시간 분포는 미측정
 - 판매자가 hot을 켜지 않으면 보호 0건. 자동 재고 기반 라우팅 미적용(결정 1의 이유)
 - 한 장바구니에 hot SKU 하나만 허용
