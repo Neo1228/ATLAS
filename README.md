@@ -7,7 +7,7 @@ ATLAS는 **PayPal AI Hackathon 참가용 이커머스 플랫폼**. 상품 탐색
 
 ![ATLAS 실행 구조](docs/images/architecture.png)
 
-로컬 compose 기준 실행 구조다. 파란 영역은 ATLAS 본체(application, 주 PostgreSQL, 개발용 메일 서버)이고, 모듈 7개가 한 프로세스에서 실행된다(그림 이후 추가한 `atlas-ai`도 같은 프로세스이고 기본 꺼짐이다). 회색 영역(재고 예약, 결제, Redis와 Kafka)은 설정을 켜야 동작하며 기본은 꺼져 있다. compose에서 기본으로 뜨는 것은 PostgreSQL뿐이고, application과 메일 서버는 `observability`, `loadtest`, `edge-cache` 프로파일에서 뜬다. 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일이다. Spring, Redis 아이콘은 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus, Grafana 아이콘은 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) Excalidraw 라이브러리의 것이다([excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw). 각 제품의 상표는 소유자에게 있다.
+로컬 compose 기준 실행 구조. 파란 영역은 ATLAS 본체(application, 주 PostgreSQL, 개발용 메일 서버)이고, 모듈 7개가 한 프로세스에서 실행. 회색 영역(재고 예약, 결제, Redis와 Kafka)은 설정으로만 동작, 기본값은 비활성. compose의 기본 기동 대상은 PostgreSQL뿐이고, application과 메일 서버는 `observability`, `loadtest`, `edge-cache` 프로파일에서 기동. 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일. Spring, Redis 아이콘은 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus, Grafana 아이콘은 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) Excalidraw 라이브러리의 것이다([excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw). 각 제품의 상표는 소유자에게 귀속.
 
 ## 현재 기능과 모듈
 
@@ -22,11 +22,11 @@ ATLAS는 **PayPal AI Hackathon 참가용 이커머스 플랫폼**. 상품 탐색
 | `atlas-order/` | Seller별 주문·항목, Buyer 주문 내역(cursor), 배송·반품·환불, Buyer cart와 cart item |
 | `atlas-payment/` | PayPal Sandbox authorization/capture/refund, webhook과 payment recovery |
 | `atlas-settlement/` | Capture/refund 내부 ledger, Seller별 allocation과 statement |
-| `atlas-ai/` | AI 기능. OpenAI 호환 chat completions 클라이언트(`provider`, tool calling, 시간 제한, 재시도, 대화별 토큰 예산), 대화형 쇼핑 비서(상품 검색·장바구니·checkout 도구를 구매자 권한과 구매자 지출 상한 아래 실행하고, 결제는 기존 PayPal 승인 링크로만 시작, [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)), order가 소유한 반품 권고 검토 계약의 LLM 구현. 도메인 모듈은 이 모듈에 의존하지 않는다. 기본 꺼짐 |
+| `atlas-ai/` | AI 기능. OpenAI 호환 chat completions 클라이언트(`provider`, tool calling, 시간 제한, 재시도, 대화별 토큰 예산), 대화형 쇼핑 비서(상품 검색·장바구니·checkout 도구를 구매자 권한과 구매자 지출 상한 아래 실행하고, 결제는 기존 PayPal 승인 링크로만 시작, [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)), order가 소유한 반품 권고 검토 계약의 LLM 구현. 도메인 모듈은 이 모듈 비의존. 기본 비활성 |
 
-상품 관련도 검색 `GET /api/products/search`는 한국어(조사·오타 포함)와 영어를 찾고 LLM 없이 동작한다(라벨 질의 64건 recall@5 0.956, [EXP-120](docs/03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md)).
+상품 관련도 검색 `GET /api/products/search`는 한국어(조사·오타 포함)와 영어를 찾고 LLM 없이 동작(라벨 질의 64건 recall@5 0.956, [EXP-120](docs/03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md)).
 
-각 기능의 API 동작과 운영 절차는 [기능 상세와 운영 가이드](docs/operations-guide.md)에 있다.
+각 기능의 API 동작과 운영 절차는 [기능 상세와 운영 가이드](docs/operations-guide.md) 참조.
 
 ## 구매 흐름과 아키텍처
 
@@ -66,13 +66,13 @@ docker compose up -d --wait postgres
 ./gradlew :atlas-application:bootRun
 ```
 
-DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.sql` 하나로 시작한다. 아직 배포하지 않아 이전 증분 마이그레이션(V1~V75)을 같은 최종 스키마를 만드는 기준 마이그레이션으로 대체했다. 이전 버전으로 만든 로컬 DB는 Flyway 이력이 맞지 않으므로 `docker compose down -v`로 볼륨을 지우고 다시 올린다. 이후 변경은 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가한다.
+DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.sql` 하나로 시작. 아직 배포하지 않아 이전 증분 마이그레이션(V1~V75)을 같은 최종 스키마를 만드는 기준 마이그레이션으로 대체. 이전 버전으로 만든 로컬 DB는 Flyway 이력이 맞지 않으므로 `docker compose down -v`로 볼륨 삭제 후 재기동. 이후 변경은 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가.
 
-선택 구성(PayPal Payouts, 독립 inventory-location 실행, 부하 측정, 핫 SKU gate, Kafka relay)의 설정과 절차는 [운영 가이드](docs/operations-guide.md)로 옮겼다.
+선택 구성(PayPal Payouts, 독립 inventory-location 실행, 부하 측정, 핫 SKU gate, Kafka relay)의 설정과 절차는 [운영 가이드](docs/operations-guide.md)로 이전.
 
 ### 로컬 Qwen으로 쇼핑 비서 실행
 
-쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 쓴다. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen으로 돌리는 순서다. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`·`BUYER_REF`는 로그인 응답의 `accessToken`·`buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증복구)). 실제 모델 평가 결과와 한계는 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md)에 있다.
+쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen 실행 순서. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`·`BUYER_REF`는 로그인 응답의 `accessToken`·`buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증복구)). 실제 모델 평가 결과와 한계는 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md)에 존재.
 
 ```sh
 OLLAMA_HOST=127.0.0.1:11434 ollama serve &   # 이 기기에서만 듣는다
@@ -85,10 +85,10 @@ curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authoriz
   -H 'Content-Type: application/json' -d '{"message": "요가 매트 2개 담아줘"}'
 ```
 
-- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행·거절과 사유)가 정본이다. 결제는 앱이 보여 준 `cart.totalWon`을 구매자가 확인해 다음 차례에 `"confirmedTotalWon"`으로 보내야 `start_checkout`이 PayPal 승인 링크를 만든다. 상한이 없으면 결제를 시작하지 않는다.
-- 환율 공급자 기본값 `bok-ecos`는 `BOK_ECOS_API_KEY`가 없으면 환율을 읽지 못하고, `start_checkout`이 `PAYMENT_PROVIDER_UNAVAILABLE`로 실패한다(#748 관측). key 없이 데모하려면 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`를 위 `bootRun`과 같은 shell에 넣는다.
-- 판매자 반품 권고 `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation` `{"items": [{"orderItemId": "<uuid>", "condition": "OPENED"}]}`는 LLM 없이 결정 규칙으로 답한다([ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)). LLM 검토 층은 `ATLAS_LLM_ENABLED`와 따로 `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`로 켠다. qwen2.5 3b·1.5b는 평가를 통과하지 못해 켜지 않는다([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md)).
-- 되돌리기: `ATLAS_LLM_ENABLED=false`로 재시작한다(대화 API는 503 `ASSISTANT_DISABLED`, 검색과 반품 권고는 그대로). 끝나면 `ollama stop qwen2.5:3b`와 `ollama serve`를 멈춘다.
+- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행·거절과 사유)가 정본. 결제는 앱이 보여 준 `cart.totalWon`을 구매자가 확인해 다음 차례에 `"confirmedTotalWon"`으로 보내야 `start_checkout`의 PayPal 승인 링크 생성. 상한이 없으면 결제를 미시작.
+- 환율 공급자 기본값 `bok-ecos`는 `BOK_ECOS_API_KEY`가 없으면 환율을 읽지 못하고, `start_checkout`이 `PAYMENT_PROVIDER_UNAVAILABLE`로 실패(#748 관측). key 없이 데모하려면 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`를 위 `bootRun`과 같은 shell에 추가.
+- 판매자 반품 권고 `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation` `{"items": [{"orderItemId": "<uuid>", "condition": "OPENED"}]}`는 LLM 없이 결정 규칙으로 응답([ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)). LLM 검토 층은 `ATLAS_LLM_ENABLED`와 따로 `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`로 활성. qwen2.5 3b·1.5b는 평가 미통과로 미활성([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md)).
+- 되돌리기: `ATLAS_LLM_ENABLED=false`로 재시작(대화 API는 503 `ASSISTANT_DISABLED`, 검색과 반품 권고는 그대로). 끝나면 `ollama stop qwen2.5:3b`와 `ollama serve` 중지.
 
 ### 검증
 
@@ -112,13 +112,13 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 | PayPal 결제 통화·FX 스냅샷 | [ADR-0030](docs/02-decisions/adr/ADR-0030-paypal-currency-boundary.md) |
 | AI 비서·반품 권고 | [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md), 실제 모델 평가 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md) |
 | 성능·장애 가설, workload와 측정 결과 | [실험 기록](docs/03-experiments/) |
-| 코드 규칙·테스트·GitHub Markdown 작성법 | [저장소 작업 지침](AGENTS.md) |
+| 코드 규칙·테스트·GitHub Markdown 작성법 | [저장소 작업 규칙](AGENTS.md) |
 | 외부 참고자료와 적용 한계 | [참고 자료 목록](docs/00-governance/reference-register.md) |
 | 기능별 API 동작과 운영 절차 | [기능 상세와 운영 가이드](docs/operations-guide.md) |
 
 ## 분산 이행 단계별 근거
 
-주문·재고·결제를 분산 구성으로 옮기는 8단계(4단계의 hot SKU gate는 4a로 따로 적었다)별로 어떤 근거가 있는지다. 상태는 `검증됨`(근거 문서와 테스트·실험이 있음), `부분`(일부만 근거가 있음), `미구현`이다. 실험은 모두 로컬 단일 호스트의 탐색적 측정이라 운영 보장이 아니다. 측정값과 조건, 한계를 단계별로 적은 원본 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거)에 있다.
+주문·재고·결제를 분산 구성으로 옮기는 8단계(4단계의 hot SKU gate는 4a로 따로 적었다)별로 어떤 근거가 있는지 여부. 상태는 `검증됨`(근거 문서와 테스트·실험이 있음), `부분`(일부만 근거가 있음), `미구현`. 실험은 모두 로컬 단일 호스트의 탐색적 측정이라 운영 보장 대상 제외. 측정값과 조건, 한계를 단계별로 적은 원본 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조.
 
 | 단계 | 상태 | 근거 문서 |
 | --- | --- | --- |
