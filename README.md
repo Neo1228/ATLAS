@@ -111,7 +111,7 @@ DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.
 
 키 없이 로컬 Ollama Qwen으로 비서 실행.
 
-쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용 가능하다. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen 실행 순서. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`, `BUYER_REF`는 로그인 응답의 `accessToken`, `buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증)).
+쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용 가능. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen 실행 순서. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`, `BUYER_REF`는 로그인 응답의 `accessToken`, `buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증)).
 
 ```sh
 OLLAMA_HOST=127.0.0.1:11434 ollama serve &   # 이 기기에서만 듣는다
