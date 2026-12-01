@@ -112,10 +112,10 @@
 
 | 항목 | A3 2대 직접 | A4 2대 + 엣지 캐시 |
 |---|---|---|
-| HTTP p95 | ![a3-http-latency](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a3-http-latency.png) | ![a4-http-latency](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a4-http-latency.png) |
-| 초당 요청 | ![a3-http-rps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a3-http-rps.png) | ![a4-http-rps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a4-http-rps.png) |
-| PostgreSQL 트랜잭션 | ![a3-db-transactions](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a3-db-transactions.png) | ![a4-db-transactions](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a4-db-transactions.png) |
-| k6 요약 | ![a3-k6-summary](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a3-k6-summary.png) | ![a4-k6-summary](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a4-k6-summary.png) |
+| HTTP p95 | ![a3-http-latency](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a3-http-latency.png) | ![a4-http-latency](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a4-http-latency.png) |
+| 초당 요청 | ![a3-http-rps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a3-http-rps.png) | ![a4-http-rps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a4-http-rps.png) |
+| PostgreSQL 트랜잭션 | ![a3-db-transactions](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a3-db-transactions.png) | ![a4-db-transactions](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a4-db-transactions.png) |
+| k6 요약 | ![a3-k6-summary](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a3-k6-summary.png) | ![a4-k6-summary](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a4-k6-summary.png) |
 
 *캡처 조건: 앱 지표는 `application` 한 대만 스크레이프하므로 초당 요청 패널은 실제 원본 도달의 약 절반이다. 1분 `rate` 창이라 구간 시작·끝에서 값이 0→안정값으로 올라가고, 부하가 멈춘 뒤 표본이 줄면 p95가 튄다. 이 패널은 서버 측 처리 시간이고 클라이언트 지연은 k6 요약이 정본이다. PostgreSQL 프로세스 CPU는 스택의 Prometheus에 메트릭이 없어(postgres-exporter 기본 collector와 node-exporter 모두 호스트·카운터 단위) 표의 값은 `docker stats` 3초 표본 13개(A3)·12개(A4)의 평균/최대이고, Grafana에는 트랜잭션 패널을 넣었다.*
 
@@ -156,7 +156,7 @@ load-tests/evidence/stack.sh k6 tr traffic-read/flash-read.js \
 ```
 
 - 클린 창은 `.omp/scripts/measure-lock.sh`를 쥔 채 스택 기동·시드·arm을 모두 하고, arm 시작마다 load1 < 8과 다른 `atlasexp` 라벨 스택이 없음을 확인한다. A4는 A3가 남긴 load1이 8 아래로 내려온 뒤 시작한다.
-- 패널은 `load-tests/evidence/render-panel.sh atlas-capacity-local {1,2,9} <시작-20초> <종료+20초> <png>`로, k6 요약은 k6 stdout의 JSON 한 줄을 HTML로 옮겨 `capture-url.sh file://…`로 찍었다. 이미지는 evidence 브랜치 `pr-PRNUM/`에 있다.
+- 패널은 `load-tests/evidence/render-panel.sh atlas-capacity-local {1,2,9} <시작-20초> <종료+20초> <png>`로, k6 요약은 k6 stdout의 JSON 한 줄을 HTML로 옮겨 `capture-url.sh file://…`로 찍었다. 이미지는 evidence 브랜치 `pr-846/`에 있다.
 
 ## 주장 표
 
