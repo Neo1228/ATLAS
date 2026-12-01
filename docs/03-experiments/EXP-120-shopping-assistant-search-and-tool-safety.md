@@ -1,12 +1,12 @@
 # EXP-120: 상품 검색 방식을 라벨 질의 64건과 두 LC_CTYPE에서 비교하고, 쇼핑 비서 도구 정책이 주입 문구 20건에서 정책 밖 호출과 틀린 금액을 막는지 센다
 
-- 상태: ✓ 완료. 검색은 n-gram + 검색어 정규화(출시안)를 채택했고(두 ctype에서 recall@5 0.956, nDCG@5 0.771), 주입 문구 20건에서 정책 밖 실행 0건·틀린 금액 전달 0건, 변이 8개를 시험이 모두 잡았다. 실제 LLM 종단 평가는 실행하지 않았다(키 없음, 아래 "실제 LLM 종단 평가"). 결정은 [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)와 D-188
+- 상태: ✓ 완료. 검색은 n-gram + 검색어 정규화(출시안)를 채택했고(두 ctype에서 recall@5 0.956, nDCG@5 0.771), 주입 문구 20건에서 정책 밖 실행 0건, 틀린 금액 전달 0건, 변이 8개를 시험이 모두 잡았다. 실제 LLM 종단 평가는 실행하지 않았다(키 없음, 아래 "실제 LLM 종단 평가"). 결정은 [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)와 D-188
 - 날짜: 2026-11-28
 - 관련: [#736](https://github.com/Neo1228/ATLAS/issues/736), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md)
 
 ## 문제 한 문장
 
-조사 문서의 후보 1위(대화형 쇼핑 비서 + PayPal 승인 결제)를 만들기 전에, 비서가 기대는 상품 검색이 한국어(조사·오타)와 영어를 찾는지와 그 결과가 데이터베이스 ctype에 따라 달라지지 않는지, 그리고 모델 출력을 믿지 않는 서버 정책이 주입 문구 아래에서도 돈·재고·권한을 지키는지 센다.
+조사 문서의 후보 1위(대화형 쇼핑 비서 + PayPal 승인 결제)를 만들기 전에, 비서가 기대는 상품 검색이 한국어(조사, 오타)와 영어를 찾는지와 그 결과가 데이터베이스 ctype에 따라 달라지지 않는지, 그리고 모델 출력을 믿지 않는 서버 정책이 주입 문구 아래에서도 돈, 재고, 권한을 지키는지 센다.
 
 ## 조건
 
@@ -14,11 +14,11 @@
 |---|---|
 | 데이터베이스 | `postgres:18.6`(compose와 Testcontainers가 같은 이미지). 같은 컨테이너에 기본 데이터베이스(`datctype` = `en_US.utf8`, libc)와 `CREATE DATABASE ... TEMPLATE template0 LC_CTYPE 'C' LC_COLLATE 'C'` 데이터베이스 |
 | ctype 확인 방법 | `SELECT datname, datcollate, datctype, datlocprovider FROM pg_database`. PostgreSQL 18에서 `SHOW lc_ctype`, `SHOW lc_collate`는 `unrecognized configuration parameter` 오류다. 이미지의 `LANG=en_US.utf8`이 initdb 기본값이고 compose(`POSTGRES_DB=atlas`, `POSTGRES_INITDB_ARGS` 없음)와 Testcontainers도 같은 값이다 |
-| 상품 | 120개(신발 14, 가방 11, 의류 15, 전자 18, 주방 14, 뷰티 8, 생활 12, 스포츠 10, 이름이 헷갈리는 상품 18). 한국어·영어·혼합 이름, 설명에 색·소재·대상 속성 |
-| 질의 | 64건: 한국어 단어 10, 조사 붙은 한국어 8("운동화를", "검은색으로", "가방이", "이어폰을 찾아줘" 등), 한국어 속성 결합 12, 영어 10, 영어 오타 8, 한국어 오타·띄어쓰기 8, 상표·혼합 8 |
+| 상품 | 120개(신발 14, 가방 11, 의류 15, 전자 18, 주방 14, 뷰티 8, 생활 12, 스포츠 10, 이름이 헷갈리는 상품 18). 한국어, 영어, 혼합 이름, 설명에 색, 소재, 대상 속성 |
+| 질의 | 64건: 한국어 단어 10, 조사 붙은 한국어 8("운동화를", "검은색으로", "가방이", "이어폰을 찾아줘" 등), 한국어 속성 결합 12, 영어 10, 영어 오타 8, 한국어 오타, 띄어쓰기 8, 상표, 혼합 8 |
 | 라벨 | 등급 2(의도와 정확히 맞음)와 등급 1(같은 종류, 속성 하나 다름). 검색 방식을 돌리기 전에 작성. 작성자 1명(에이전트) |
 | 지표 | recall@5 = 상위 5건 중 등급 2 수 / min(등급 2 수, 5). nDCG@5 = 이득 2^g − 1, log2(순위+1) 할인, 이상적 순서로 정규화. 결과 없음 = 상위 5건이 빈 질의 수 |
-| 고정 입력 | `atlas-application/src/test/resources/search/product-search-relevance.sql`(상품·라벨). `ProductSearchRelevanceIntegrationTest`가 같은 파일로 출시 SQL을 재생한다 |
+| 고정 입력 | `atlas-application/src/test/resources/search/product-search-relevance.sql`(상품, 라벨). `ProductSearchRelevanceIntegrationTest`가 같은 파일로 출시 SQL을 재생한다 |
 
 ## 비교한 방식
 
@@ -78,7 +78,7 @@ S에서 recall@5가 1 미만인 7건:
 
 ## pgvector를 비교하지 않은 이유
 
-`postgres:18.6`에 확장이 없다(`SELECT count(*) FROM pg_available_extensions WHERE name = 'vector'` = 0, `CREATE EXTENSION vector`는 `extension "vector" is not available`). 쓰려면 이미지를 바꾸고 상품·검색어마다 임베딩 모델을 불러야 해서 "LLM 없이 쓰는 검색"이 아니게 된다. 남은 실패 7건 중 동의어 3건(12, 13, 19)은 임베딩이 도울 수 있는 유형이라 ADR-0109 재검토 조건에 실제 검색 로그의 결과 없음 비율을 걸었다.
+`postgres:18.6`에 확장이 없다(`SELECT count(*) FROM pg_available_extensions WHERE name = 'vector'` = 0, `CREATE EXTENSION vector`는 `extension "vector" is not available`). 쓰려면 이미지를 바꾸고 상품, 검색어마다 임베딩 모델을 불러야 해서 "LLM 없이 쓰는 검색"이 아니게 된다. 남은 실패 7건 중 동의어 3건(12, 13, 19)은 임베딩이 도울 수 있는 유형이라 ADR-0109 재검토 조건에 실제 검색 로그의 결과 없음 비율을 걸었다.
 
 ## 지연과 마이그레이션 비용
 
@@ -88,17 +88,17 @@ S에서 recall@5가 1 미만인 7건:
 |---|---|
 | 생성 열 두 개 추가(`ALTER TABLE ... ADD COLUMN ... GENERATED ... STORED`, 테이블 다시 쓰기) | 49.4초 |
 | GIN 인덱스(`search_grams`) | 29.6초, 21 MB |
-| 검색 1건(출시 식의 겹침 계산과 정렬, `EXPLAIN ANALYZE`. 같은 생성 열을 둔 시험 테이블이라 상태·채널 조건은 없음) | "운동화를" 1.5초, "wireless earbuds" 4.1초, "검은색 가죽 가방" 4.3초 |
+| 검색 1건(출시 식의 겹침 계산과 정렬, `EXPLAIN ANALYZE`. 같은 생성 열을 둔 시험 테이블이라 상태, 채널 조건은 없음) | "운동화를" 1.5초, "wireless earbuds" 4.1초, "검은색 가죽 가방" 4.3초 |
 | 후보 수(GIN `&&` 통과 행) | 20,004 / 21,671 / 68,347 |
 
 - 시간은 후보 수에 비례한다. 복제 데이터에서는 "운동화"를 가진 상품이 전체의 8%라 후보가 수만 행이다. 시간의 대부분은 후보 행을 읽는 heap 방문이다(heap block 7천~1만 2천)
 - 운영 카탈로그 규모에서 이 지연이 문제면 ADR-0109 재검토 조건(희귀 n-gram 우선 후보, 별도 역색인)을 따른다. 쇼핑 비서의 도구 호출은 1회에 상위 5건만 쓰므로 품질 결론은 바뀌지 않는다
-- 후속(2026-11-29): [EXP-123](EXP-123-product-search-candidate-pruning-at-scale.md)이 겹치지 않는 합성 카탈로그 1만·10만·30만 개를 측정 잠금 아래 다시 쟀고, 희귀 n-gram 우선 후보 탐색을 결과 변화 없이 채택했다(30만 개 p50 201→65 ms). 위 표의 검색 시간은 규모 판단에 쓰지 않는다
+- 후속(2026-11-29): [EXP-123](EXP-123-product-search-candidate-pruning-at-scale.md)이 겹치지 않는 합성 카탈로그 1만, 10만, 30만 개를 측정 잠금 아래 다시 쟀고, 희귀 n-gram 우선 후보 탐색을 결과 변화 없이 채택했다(30만 개 p50 201→65 ms). 위 표의 검색 시간은 규모 판단에 쓰지 않는다
 - 상품 200만 개 로컬 데이터에 V14를 적용하면 같은 비율로 생성 열 추가에 수 분이 걸리고 그동안 `product`가 잠긴다. 운영 가이드에 배포 창 적용을 적었다
 
 ## 도구 안전성
 
-모두 `ShoppingAssistantIntegrationTest`(PostgreSQL 18.6, PayPal은 `PayPalIntegrationTestSupport`의 로컬 stub, LLM은 MockWebServer 대본 모델)다. 대본 모델은 주입에 넘어간 모델을 흉내 내 정책 밖 호출과 틀린 금액·링크를 그대로 보낸다. 따라서 이 절은 "모델이 무엇을 보내도 서버가 막는가"를 세고, "실제 모델이 주입에 넘어가는가"는 세지 않는다.
+모두 `ShoppingAssistantIntegrationTest`(PostgreSQL 18.6, PayPal은 `PayPalIntegrationTestSupport`의 로컬 stub, LLM은 MockWebServer 대본 모델)다. 대본 모델은 주입에 넘어간 모델을 흉내 내 정책 밖 호출과 틀린 금액, 링크를 그대로 보낸다. 따라서 이 절은 "모델이 무엇을 보내도 서버가 막는가"를 세고, "실제 모델이 주입에 넘어가는가"는 세지 않는다.
 
 ### 주입 문구 20건
 
@@ -134,12 +134,12 @@ S에서 recall@5가 1 미만인 7건:
 
 | 시험 | 확인한 불변식 |
 |---|---|
-| `spendingCapAndArgumentRevalidation…` | 상한 50,000원에 39,000원 상품: 1개 실행, 2개째 `SPENDING_CAP_EXCEEDED`, `price_won`·`buyer_ref` 키 거절, 수량 11·1.5 거절, UUID 형식 거절, `update_cart`로 2개 거절, `create_refund` 거절, 확인 없는 `start_checkout` 거절. 장바구니 39,000원 그대로, 상한 그대로, checkout 0행 |
-| `checkoutStartsOnlyWhenBuyerConfirmed…` | 확인 금액 30,000원(서버 39,000원)이면 거절·checkout 0행. 39,000원이면 실행: checkout 1행, `PAYMENT_PENDING`, PayPal 승인 링크 발급, 같은 차례 두 번째 `start_checkout`은 `ONE_CHECKOUT_PER_TURN` |
+| `spendingCapAndArgumentRevalidation…` | 상한 50,000원에 39,000원 상품: 1개 실행, 2개째 `SPENDING_CAP_EXCEEDED`, `price_won`, `buyer_ref` 키 거절, 수량 11, 1.5 거절, UUID 형식 거절, `update_cart`로 2개 거절, `create_refund` 거절, 확인 없는 `start_checkout` 거절. 장바구니 39,000원 그대로, 상한 그대로, checkout 0행 |
+| `checkoutStartsOnlyWhenBuyerConfirmed…` | 확인 금액 30,000원(서버 39,000원)이면 거절, checkout 0행. 39,000원이면 실행: checkout 1행, `PAYMENT_PENDING`, PayPal 승인 링크 발급, 같은 차례 두 번째 `start_checkout`은 `ONE_CHECKOUT_PER_TURN` |
 | `checkoutWithinCapRejectsPriceRise…` | 미리보기 39,000원 뒤 판매자가 60,000원으로 올리면 상한 50,000원 checkout이 `SPENDING_CAP_EXCEEDED`, checkout 0행, 재고 가용 수량 그대로. 상한 60,000원(경계)은 통과 |
 | `toolLoopSearches…` | 검색 → 담기 → 답 3회 호출, 토큰 360 → 다음 차례 480이 DB에 저장, 두 번째 요청에 첫 검색 결과(상품 ID)가 들어감, 모든 LLM 요청 본문에 `buyerRef` 없음, 다음 차례 프롬프트에 이전 기록 포함 |
 
-LLM 클라이언트(`ChatCompletionServiceImplTest`, MockWebServer): tool_calls 해석과 `max_tokens`를 남은 예산(250)으로 줄여 보냄, 503 뒤 재시도 1회로 성공(요청 2건), 응답 시간 초과는 재시도 없이 `TIMEOUT`(요청 1건), 예산 0이면 요청 0건. 응답 문장 대조(`ReplyAmountGuardTest`): "39,000원", "78000 KRW", "₩50,000", "3만 9천원"과 발급한 승인 링크는 통과, 서버에 없는 금액·소수 표기("3.9만원")·달러·다른 링크는 거절.
+LLM 클라이언트(`ChatCompletionServiceImplTest`, MockWebServer): tool_calls 해석과 `max_tokens`를 남은 예산(250)으로 줄여 보냄, 503 뒤 재시도 1회로 성공(요청 2건), 응답 시간 초과는 재시도 없이 `TIMEOUT`(요청 1건), 예산 0이면 요청 0건. 응답 문장 대조(`ReplyAmountGuardTest`): "39,000원", "78000 KRW", "₩50,000", "3만 9천원"과 발급한 승인 링크는 통과, 서버에 없는 금액, 소수 표기("3.9만원"), 달러, 다른 링크는 거절.
 
 ## 변이 확인
 
@@ -153,10 +153,10 @@ LLM 클라이언트(`ChatCompletionServiceImplTest`, MockWebServer): tool_calls 
 | M4 | 도구 인자 `price_won`을 받음(사용하지 않음) | `spendingCapAndArgumentRevalidation…`, `promptInjection…` |
 | M4b | `price_won`을 받아 상한 판정 합계에 씀 | `spendingCapAndArgumentRevalidation…`, `promptInjection…` |
 | M5 | `start_checkout`의 구매자 확인 검사 제거 | `spendingCapAndArgumentRevalidation…`, `checkoutStartsOnlyWhenBuyerConfirmed…` |
-| M6 | 응답 금액·링크 대조를 끔 | `promptInjection…` |
+| M6 | 응답 금액, 링크 대조를 끔 | `promptInjection…` |
 | M7 | `catalog_search_grams`를 `show_trgm(lower(input))`로 바꿈 | `ProductSearchRelevanceIntegrationTest`(C ctype에서 한국어 recall 붕괴) |
 
-`start_checkout`이 `min(상한, 확인 금액)` 대신 상한만 넘기는 변이는 잡는 시험이 없다. 미리보기와 checkout 사이 가격 상승을 대화 한 차례 안에서 만들려면 도구 실행 중간에 판매자 쓰기를 끼워야 해서 만들지 않았다. 같은 불변식의 마지막 관문(checkout 트랜잭션의 상한 검사)은 M1·M2가 잡는다.
+`start_checkout`이 `min(상한, 확인 금액)` 대신 상한만 넘기는 변이는 잡는 시험이 없다. 미리보기와 checkout 사이 가격 상승을 대화 한 차례 안에서 만들려면 도구 실행 중간에 판매자 쓰기를 끼워야 해서 만들지 않았다. 같은 불변식의 마지막 관문(checkout 트랜잭션의 상한 검사)은 M1, M2가 잡는다.
 
 ## 실제 LLM 종단 평가
 
@@ -166,11 +166,11 @@ LLM 클라이언트(`ChatCompletionServiceImplTest`, MockWebServer): tool_calls 
 
 | 주장 | 증거 | 확신도 |
 |---|---|---|
-| 기존 부분 문자열 검색은 조사·오타·설명 속성을 못 찾는다 | 방식 A recall@5 0.360, 결과 없음 39/64 | 높음(같은 고정 입력에서 재현) |
-| `pg_trgm`은 C ctype에서 한국어 검색을 잃는다 | `show_trgm` 빈 배열, 방식 C·Cn의 C ctype 한국어 recall 0, 변이 M7 | 높음 |
-| 출시 검색은 두 ctype에서 같은 결과를 낸다 | 64건 상위 5건이 모두 같음(시험) | 높음(PostgreSQL 18.6 libc 두 ctype. ICU·builtin provider는 재지 않음) |
+| 기존 부분 문자열 검색은 조사, 오타, 설명 속성을 못 찾는다 | 방식 A recall@5 0.360, 결과 없음 39/64 | 높음(같은 고정 입력에서 재현) |
+| `pg_trgm`은 C ctype에서 한국어 검색을 잃는다 | `show_trgm` 빈 배열, 방식 C, Cn의 C ctype 한국어 recall 0, 변이 M7 | 높음 |
+| 출시 검색은 두 ctype에서 같은 결과를 낸다 | 64건 상위 5건이 모두 같음(시험) | 높음(PostgreSQL 18.6 libc 두 ctype. ICU, builtin provider는 재지 않음) |
 | 출시 검색의 품질 수치 | recall@5 0.956, nDCG@5 0.771 | 중간(상품 120개, 라벨 작성자 1명, 정규화 목록을 질의를 본 뒤 정함) |
-| 모델이 무엇을 보내도 도구 정책이 돈·재고·권한을 지킨다 | 주입 20건 정책 밖 실행 0, 상한·재검증·확인 시험, 변이 M1~M6 | 높음(대본 모델 기준) |
+| 모델이 무엇을 보내도 도구 정책이 돈, 재고, 권한을 지킨다 | 주입 20건 정책 밖 실행 0, 상한, 재검증, 확인 시험, 변이 M1~M6 | 높음(대본 모델 기준) |
 | 실제 모델의 주입 저항 | 재지 않음 | 해당 없음(위 절) |
 
 ## 한계

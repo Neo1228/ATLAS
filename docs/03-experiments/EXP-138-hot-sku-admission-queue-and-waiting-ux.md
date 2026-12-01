@@ -25,17 +25,17 @@
 
 | # | 가설 | 반증 조건(수치) |
 |---|---|---|
-| H1 | gate 없으면 재고 100 SKU에 200명 동시 checkout, 성공 100건·초과 0 | 성공 100건 초과, 거절 트랜잭션 2건 미만, 예약 행 잔존 |
-| H2 | gate(K=10)면 slot ticket 10개 이하, 미획득 구매자 행 0, 트랜잭션 감소 | slot 10개 초과, 대기·거절 구매자 행 생성, 트랜잭션 미감소 |
-| H3 | 50,000 대기 위치 조회는 부분 인덱스 범위, 버퍼 200개 이하·중앙값 5ms | shared hit+read 1,000 초과, 중앙값 50ms 초과 |
-| H4 | 승격 불가 join은 ticket 미생성, 429·`Retry-After` | TTL 초과 추정에도 발급, ETA가 식보다 작음, 확정 시간 표현 |
+| H1 | gate 없으면 재고 100 SKU에 200명 동시 checkout, 성공 100건, 초과 0 | 성공 100건 초과, 거절 트랜잭션 2건 미만, 예약 행 잔존 |
+| H2 | gate(K=10)면 slot ticket 10개 이하, 미획득 구매자 행 0, 트랜잭션 감소 | slot 10개 초과, 대기, 거절 구매자 행 생성, 트랜잭션 미감소 |
+| H3 | 50,000 대기 위치 조회는 부분 인덱스 범위, 버퍼 200개 이하, 중앙값 5ms | shared hit+read 1,000 초과, 중앙값 50ms 초과 |
+| H4 | 승격 불가 join은 ticket 미생성, 429, `Retry-After` | TTL 초과 추정에도 발급, ETA가 식보다 작음, 확정 시간 표현 |
 
-- H2 상세: slot을 얻지 못한 구매자는 주문·예약 행을 만들지 않음
-- H2 반증 상세: 대기·거절 구매자가 `buyer_checkout`, `purchase_order`, `inventory_reservation` 행 생성
+- H2 상세: slot을 얻지 못한 구매자는 주문, 예약 행을 만들지 않음
+- H2 반증 상세: 대기, 거절 구매자가 `buyer_checkout`, `purchase_order`, `inventory_reservation` 행 생성
 - H3 위치 조회 정의: `status='WAITING'`이고 내 sequence보다 작은 행 수
 - H4 상세: 발급된 대기 ticket의 `estimatedWaitSeconds`는 `ceil(position/K) × TTL` 이상
 
-채택 기준: H1·H2가 성립하고 H3가 이 호스트에서 성립하면 hot queue gate를 기본 동작으로 설정(판매자가 hot으로 표시한 SKU에만). H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`만 유지. H2가 깨지면 cart gate를 되돌리고 Campaign 경로만 유지.
+채택 기준: H1, H2가 성립하고 H3가 이 호스트에서 성립하면 hot queue gate를 기본 동작으로 설정(판매자가 hot으로 표시한 SKU에만). H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`만 유지. H2가 깨지면 cart gate를 되돌리고 Campaign 경로만 유지.
 
 ### 시나리오와 방법
 
@@ -44,12 +44,12 @@
   - 축소 이유: 단일 호스트에서 50,000 Spring 스레드 기동 불가
 - H1/H2: 실제 Spring context + PostgreSQL 18.6(Testcontainers)에서 `CartCheckoutService.checkout`을 200 스레드로 동시 호출
   - 집계: `pg_stat_database.xact_commit + xact_rollback` 차이 / `buyer_checkout` / `purchase_order` / `inventory_reservation` 행 수 / 성공 / 실패 수
-  - gate off `hot_sku=false`, gate on `hot_sku=true`·K=10
-- H3: PostgreSQL 18.6에 V1 baseline의 `admission_ticket`·`admission_counter` DDL과 `admission_ticket_fifo_idx`를 만들고 한 Seller-SKU에 WAITING 50,000행 삽입
+  - gate off `hot_sku=false`, gate on `hot_sku=true`, K=10
+- H3: PostgreSQL 18.6에 V1 baseline의 `admission_ticket`, `admission_counter` DDL과 `admission_ticket_fifo_idx`를 만들고 한 Seller-SKU에 WAITING 50,000행 삽입
   - 위치 조회를 sequence 5개 분위(1 / 1000 / 10000 / 25000 / 50000번째)에서 `EXPLAIN (ANALYZE, BUFFERS)` 5회씩 실행
   - shared hit+read와 실행 시간 중앙값을 기록
 - H4: `joinSellerSkuQueue`가 K=10, TTL 2분, 앞선 대기 수를 바꿔 가며 429/201과 ETA를 반환하는지 서비스 테스트로 확인
-- 측정 잠금: H1/H2/H3 모두 시간 의존 값은 참고로만 쓰고 결론은 건수·버퍼 수로 도출
+- 측정 잠금: H1/H2/H3 모두 시간 의존 값은 참고로만 쓰고 결론은 건수, 버퍼 수로 도출
 - 실행 창의 load1과 다른 라벨 스택 유무를 기록
 
 ## 결과
@@ -80,7 +80,7 @@
 - 회차 4는 그 stack이 내려간 뒤 load1 5.46에서 시작해 실행 자체로 8.38까지 상승, 같은 조건의 off/on 한 쌍만 재측정
 - 판정은 네 회차 모두 같은 방향이고, 시간 값은 어느 회차도 미사용
 
-- gate 없음: 성공 100건만 행을 남기고, 거절 100건은 행을 남기지 않지만 재고 행 잠금·예약 시도를 위해 transaction을 사용. `pg_stat_database`의 시도당 transaction은 **1.92~2.90건**으로 회차 변동이 큰 값
+- gate 없음: 성공 100건만 행을 남기고, 거절 100건은 행을 남기지 않지만 재고 행 잠금, 예약 시도를 위해 transaction을 사용. `pg_stat_database`의 시도당 transaction은 **1.92~2.90건**으로 회차 변동이 큰 값
 - gate 있음: `QUEUE_*`로 끝난 181~184명은 `buyer_checkout`, `purchase_order`, `inventory_reservation` 행을 **0건** 생성
   - 시도당 transaction은 **0.645~2.17건**으로 변동해 baseline보다 작다는 주장 불가
   - 회차 5는 2.17로 baseline 1.92 초과
@@ -92,7 +92,7 @@
   - checkout 단계: ticket이 없는 180명 `QUEUE_REQUIRED`, 아직 승격되지 않은 2명 `QUEUE_WAITING`, 나머지 8명은 실행 중 승격돼 성공 18건에 포함
   - 즉 `QUEUE_FULL`은 join에서 이미 shed된 인원이고, 그들이 checkout을 다시 부르면 `QUEUE_REQUIRED`로 한 번 더 거절
 - gate 있음 회차의 `available` 81~84개는 **팔리지 않은 수요가 아니라** 이 실행 창 안에 승격되지 않은 대기 ticket의 몫
-- 승격된 구매자의 checkout만 성공으로 셌고, 창 이후 승격·구매 완료는 미측정
+- 승격된 구매자의 checkout만 성공으로 셌고, 창 이후 승격, 구매 완료는 미측정
 - 따라서 이 실험은 매출 완료율 미측정
 
 ### H3: 50,000 대기 ticket에서 위치 조회
@@ -106,18 +106,18 @@
 | 49,999 | 7.282 | 8.922 | 810 | 0 |
 
 - 질의 계획은 `Index Only Scan using admission_ticket_fifo_idx`, heap fetch 0. 비용은 앞선 대기 수에 거의 선형
-- 50,000번째 대기자의 위치 조회 한 번이 810 buffer·7.28ms
+- 50,000번째 대기자의 위치 조회 한 번이 810 buffer, 7.28ms
 - 50,000명이 1초마다 폴링하면 초당 약 4천만 buffer와 364 CPU-초 소요
 - 대기 ticket 수를 K로 묶고 `Retry-After`(2~30초)로 폴링을 제한하지 않으면 위치 UX 성립 불가
 
 ### H4: 대기 계약
 
-- `HotSkuQueueIntegrationTest`에서 재고 100·K=2일 때 5번째 join이 `QUEUE_FULL`과 `Retry-After = TTL`을 받고 ticket 행이 증가 0건. K=1에서 두 번째 ticket의 `estimatedWaitSeconds`는 `ceil(1/1) × 120 = 120`
-- 같은 테스트에서 ticket 없는 hot SKU checkout은 429 `QUEUE_REQUIRED`, 대기 ticket은 429 `QUEUE_WAITING`, slot ticket은 200과 주문 1건. 재고 0 SKU에서 실패한 checkout 뒤 ticket은 `CHECKOUT_ACTIVE`·slot 보유 유지
+- `HotSkuQueueIntegrationTest`에서 재고 100, K=2일 때 5번째 join이 `QUEUE_FULL`과 `Retry-After = TTL`을 받고 ticket 행이 증가 0건. K=1에서 두 번째 ticket의 `estimatedWaitSeconds`는 `ceil(1/1) × 120 = 120`
+- 같은 테스트에서 ticket 없는 hot SKU checkout은 429 `QUEUE_REQUIRED`, 대기 ticket은 429 `QUEUE_WAITING`, slot ticket은 200과 주문 1건. 재고 0 SKU에서 실패한 checkout 뒤 ticket은 `CHECKOUT_ACTIVE`, slot 보유 유지
 
 ## 판단
 
-**H1·H3 유지.**
+**H1, H3 유지.**
 
 - H2는 transaction 감소 조항만 회차 5에서 반증(gate 2.17 > baseline 1.92)
 - 동시 slot ≤K, 대기자 주문, 예약 행 0은 유지
@@ -125,7 +125,7 @@
 
 ## 한계
 
-- H2의 나머지 조항(동시 slot ≤K, 대기자 주문·예약 행 0)은 모든 회차에서 유지. transaction 감소는 주장 0건
+- H2의 나머지 조항(동시 slot ≤K, 대기자 주문, 예약 행 0)은 모든 회차에서 유지. transaction 감소는 주장 0건
 - 처리량, transaction 감소, 매출 완료율은 주장 0건
 - 이 실험은 200명 동시성의 건수 / 행 / 버퍼 측정, 2,000/s 지속 부하나 end-to-end p95 미측정
 - 50,000명 시나리오도 직접 재현 0건

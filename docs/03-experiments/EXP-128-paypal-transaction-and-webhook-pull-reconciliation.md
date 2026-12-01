@@ -1,6 +1,6 @@
 # EXP-128: PayPal 거래/원장 일일 대조와 누락 webhook pull 복구
 
-- 상태: 사전 등록과 구현 완료. 규칙·스키마는 시험으로 확인했고, 아래 "검증 상태"에 실행한 명령과 결과를 적었다. host-timed 측정과 실제 PayPal 호출 지연·quota는 미실행이다
+- 상태: 사전 등록과 구현 완료. 규칙, 스키마는 시험으로 확인했고, 아래 "검증 상태"에 실행한 명령과 결과를 적었다. host-timed 측정과 실제 PayPal 호출 지연, quota는 미실행이다
 - 날짜: 2026-11-30
 - Issue: [#797](https://github.com/Neo1228/ATLAS/issues/797)
 - 결정: [ADR-0119](../02-decisions/adr/ADR-0119-provider-truth-reconciliation-and-pull.md), D-208/D-209
@@ -38,7 +38,7 @@ Disputes API는 `page`를 1–50으로 제한한다. 한 cursor 구간이 2,500�
 | ID | 가설 | 검증 방법 | 반증 조건 |
 |---|---|---|---|
 | H1 | 2 app instance는 동일한 due reconciliation job을 한 번만 소유한다 | PostgreSQL에서 독립 repository/worker 두 개의 barrier 동시 claim; 1 winner, 1 loser | 둘 다 claim 성공 |
-| H2 | expired lease의 이전 holder는 cursor를 전진시키지 못하고 현재 token holder만 성공 완료한다 | PostgreSQL에서 lease 만료·재claim 순서를 고정, stale token complete 0 row / current token 1 row | stale token이 cursor를 쓰거나 새 token이 완료할 수 없음 |
+| H2 | expired lease의 이전 holder는 cursor를 전진시키지 못하고 현재 token holder만 성공 완료한다 | PostgreSQL에서 lease 만료, 재claim 순서를 고정, stale token complete 0 row / current token 1 row | stale token이 cursor를 쓰거나 새 token이 완료할 수 없음 |
 | H3 | cursor는 provider pagination 전체 및 각 reconciliation item 처리가 성공한 뒤에만 전진한다 | 페이지 1 성공, 다음 page/provider call 실패; checkpoint cursor 불변. 전체 페이지 성공은 cursor 갱신 | 실패 경로에서 cursor가 바뀌거나 마지막 페이지 전 완료 |
 | H4 | 같은 dispute/refund pull facts replay는 observation unique key로 효과 1회, 다른 사실 hash는 새 관측이지만 기존 terminal/status 불변식을 넘지 않는다 | 동일 hash replay 2회, changed hash 처리, webhook event-ID 테이블 미사용 확인 | replay마다 효과 반복, changed snapshot이 terminal 상태를 되살림, pull이 webhook event ID를 삽입 |
 | H5 | P1-1은 provider/payment/journal discrepancy를 분류할 뿐 어떠한 payment/ledger mutation도 수행하지 않는다 | 읽기 전용 서비스 의존만 주입(쓰기 경로 없음)으로 확인 | 자동 posting/state write 발견 |
@@ -61,7 +61,7 @@ Disputes API는 `page`를 1–50으로 제한한다. 한 cursor 구간이 2,500�
 | PostgreSQL shared checkpoint + lease + pull-observation unique key | 기본 40 Transaction Search pages/day; 추가 `ceil(D/50)+D+U`; 2 instances 모두 claim을 시도해도 winner만 provider call | DB clock lease, token 조건부 renew/complete, observation insert와 domain effect를 같은 DB transaction. 중복 read는 가능하지만 stale owner는 cursor를 쓸 수 없고 동일 facts는 1회 적용 | 기존 DB만 필요. lease가 만료되면 다음 instance가 재수행; cursor는 전체 성공 뒤만 전진. DB 장애 시 fail closed. 새 migration/table과 retention/보존 설계는 필요 | 채택 후보. 이 경로의 병목 측정 없이 추가 infra 도입 안 함 |
 | Redis distributed lock/cache | PayPal 호출량을 줄이지 않음(동일 40+...), 최소 2 lock attempts/job/run; renewal/fencing 추가. DB cursor/observation은 여전히 필요 | Redis lock 단독으로 DB commit/cursor를 fencing 못 함; DB에 token 확인을 중복 구현해야 함. Redis 장애면 DB가 정상이어도 작업 중단 | Redis 이미 존재하나 dependency, lease expiry, network partition, token lifecycle 추가. 실제 reconciliation 경합/DB 병목 계수 없음 | ADR-0053 외부 lock gate 미충족. 기각 |
 | Kafka/RabbitMQ | 최소 40 page event/day (가정상 평균 0.00046 msg/s) + dispute/refund 결과; PayPal API 호출은 그대로 | DB→broker dual-write/outbox 필요; consumer dedupe/offset/replay/DLQ 필요. polling checkpoint를 대체하지 않음 | topic/partition/retention/lag/consumer 운영비와 broker 장애/재처리 복잡도. 독립 fan-out subscriber 요구 없음 | ADR-0053 broker gate 미충족. 기각 |
-| 새 scheduler/lock 서비스 | provider request 수는 동일; 2 worker 상태/lease call 별도 | 여전히 DB cursor/event atomicity를 위해 DB fencing이 필요 | 새 서비스의 배포·가용성·알림·secret 등 비용. 비용 금액은 견적/계측 자료가 없어 미정 | 기각 |
+| 새 scheduler/lock 서비스 | provider request 수는 동일; 2 worker 상태/lease call 별도 | 여전히 DB cursor/event atomicity를 위해 DB fencing이 필요 | 새 서비스의 배포, 가용성, 알림, secret 등 비용. 비용 금액은 견적/계측 자료가 없어 미정 | 기각 |
 
 이 표의 호출 수는 scenario arithmetic이며 이 브랜치의 실측 성능 주장이 아니다. 기존 근거: ADR-0053/EXP-041의 FX cache cold window는 2 replica에서 2 provider calls/60초(약 0.033/s)로 기록됐고, 그 경로의 quota/고부하 동작은 측정되지 않았다. ADR-0053이 정한 broker 재검토 기준은 가장 오래된 due job이 15분간 60초 초과이며 DB queue/lock이 원인임이 측정될 때이고, 외부 lock 기준은 두 instance same-owner 대기와 latency budget/connection occupancy 악화가 A/B로 확인될 때다. 현재 P1 poll은 40 API pages/day 계산상 0.00046 request/s 평균인 저빈도 batch이지만, 이는 실제 API response latency/DB contention 측정이 아니다. 해당 신규 작업이 이 gate를 통과했다는 주장은 하지 않는다.
 
@@ -69,5 +69,5 @@ Disputes API는 `page`를 1–50으로 제한한다. 한 cursor 구간이 2,500�
 
 - host-timed 측정: 미실행. 부모가 측정 lock을 소유 중이므로 실행하지 않는다
 - PostgreSQL contention/호출량 실측: 미실행
-- 테스트: 이 브랜치에서 실행해 통과를 확인했다. `:atlas-application:test --tests '*Reconciliation*'` 27건(기존 잔액 보고서 시험 포함) 0 failures, `:atlas-payment:test --rerun-tasks --tests '*Reconciliation*'` 통과, 전체 `clean check`(no-cache, 호스트 잠금, `6b2f9ad2`) 227 test classes·1,381 tests·fail 0. 호출 지연·PayPal quota·PostgreSQL 경합의 host-timed 측정은 하지 않았고, 20,000건/일과 유실률 0.1%는 계획 입력이다
+- 테스트: 이 브랜치에서 실행해 통과를 확인했다. `:atlas-application:test --tests '*Reconciliation*'` 27건(기존 잔액 보고서 시험 포함) 0 failures, `:atlas-payment:test --rerun-tasks --tests '*Reconciliation*'` 통과, 전체 `clean check`(no-cache, 호스트 잠금, `6b2f9ad2`) 227 test classes, 1,381 tests, fail 0. 호출 지연, PayPal quota, PostgreSQL 경합의 host-timed 측정은 하지 않았고, 20,000건/일과 유실률 0.1%는 계획 입력이다
 - 원자료/실행 log: 저장소에 추가하지 않고 저장소 밖에만 둔다

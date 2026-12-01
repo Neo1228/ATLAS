@@ -10,7 +10,7 @@
 
 ## 결정
 
-**결론: 설정 키 도달 보장·내부 값 상수화. 수정 전 환경 변수 121/23/42 → 119/23/42, 제거 16(중복 1 포함), 배선 13.**
+**결론: 설정 키 도달 보장, 내부 값 상수화. 수정 전 환경 변수 121/23/42 → 119/23/42, 제거 16(중복 1 포함), 배선 13.**
 
 1. **환경 변수는 설정 키에 닿아야 한다**: 설정 키 경로에 하이픈이 있으면 `application.yml` 에 `${ENV_KEY:기본값}` 매핑이 필수이고, 매핑 없는 하이픈 키 추가는 금지.
 2. **같은 키를 두 파일에 두지 않는다.** profile 파일은 base 와 다른 값만 선언.
@@ -19,12 +19,12 @@
    - 문서, launch, 하네스 어디서도 바꾸지 않는 값은 yml 리터럴로 두고 환경 변수 미생성
    - 값 변경 시 설정 파일 수정 PR 제출
 4. **금전, 보안, 운영 결정은 유지한다.** 아래 항목은 환경 변수로 유지.
-   - 수수료·적립률
+   - 수수료, 적립률
    - 운영자 자격 증명, MFA/JWT 키
    - 보존 기간, FX staleness
-   - 커넥션 풀·Tomcat 용량
+   - 커넥션 풀, Tomcat 용량
    - 검사 영업일/영업 시간대
-5. **죽은 키는 고치거나 지운다.** 문서·launch 가 약속하면 배선해 유지, 아무도 약속하지 않으면 삭제.
+5. **죽은 키는 고치거나 지운다.** 문서, launch 가 약속하면 배선해 유지, 아무도 약속하지 않으면 삭제.
 6. **회귀 테스트로 고정한다.** `ConfigEnvVarReachabilityTest` 가 compose `application` 환경 변수와 `.env.example` 키의 설정 키 도달 여부 검사.
 
 ## 근거
@@ -32,7 +32,7 @@
 `application.yml`, `compose.yaml`, `.env.example` 은 운영자가 환경마다 바꾸는 환경 변수의 약속. 그런데 Spring 의 환경 변수 relaxed binding 은 **점만 밑줄로** 변환. 설정 키에 하이픈이 있으면 환경 변수 이름이 그 키에 미도달.
 
 - `atlas.llm.base-url` ← `ATLAS_LLM_BASE_URL` 은 미도달(점 변환 결과가 `atlas.llm.base.url`)
-- Spring 은 이때 조용히 무시. 기동 오류·경고 0건
+- Spring 은 이때 조용히 무시. 기동 오류, 경고 0건
 
 그래서 `application.yml` 의 `${KEY:기본값}` 매핑이 유일한 연결 지점. 매핑이 없으면 문서와 launch 파일이 약속한 키가 죽은 키로 전락. 2026-11-30 `8b7d47b7` 정적 대조에서 13개가 이 상태였고, 그중 `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY` 처럼 보안 기능을 끄는 키도 포함.
 
@@ -64,7 +64,7 @@
 
 | 키 | 위치 | 근거 |
 |---|---|---|
-| `server.address`(중복) | `application-observability.yml`(삭제) | `application.yml:2`와 같은 키·같은 값 |
+| `server.address`(중복) | `application-observability.yml`(삭제) | `application.yml:2`와 같은 키, 같은 값 |
 | `ATLAS_AUTH_THROTTLE_PURGE_BATCH_SIZE` | yml → `500` | 저장소 어디서도 참조 0건(정적 대조). 내부 purge 값 |
 | `ATLAS_AUTH_THROTTLE_PURGE_INITIAL_DELAY` | yml → `PT5M` | 동일 |
 | `ATLAS_AUTH_THROTTLE_PURGE_INTERVAL` | yml → `PT10M` | 동일 |
@@ -87,14 +87,14 @@
 
 | 키 | yml 매핑 | 이유 |
 |---|---|---|
-| `ATLAS_LLM_BASE_URL` | `atlas.llm.base-url: ${ATLAS_LLM_BASE_URL:}` | 쇼핑 비서·반품 검토 모델 endpoint 는 환경마다 상이 |
+| `ATLAS_LLM_BASE_URL` | `atlas.llm.base-url: ${ATLAS_LLM_BASE_URL:}` | 쇼핑 비서, 반품 검토 모델 endpoint 는 환경마다 상이 |
 | `ATLAS_LLM_API_KEY` | `atlas.llm.api-key: ${ATLAS_LLM_API_KEY:}` | 비밀 값 |
 | `ATLAS_LLM_READ_TIMEOUT` | `atlas.llm.read-timeout: ${ATLAS_LLM_READ_TIMEOUT:PT30S}` | 로컬 모델 첫 호출은 30 s 초과 |
 | `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL` | `atlas.account.mail.public-base-url` | 메일 링크 기준 URL 은 배포마다 상이 |
 | `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY` | `atlas.account.mfa.encryption-key: ${...:}` | 보안 키. 죽어 있으면 MFA 등록 실패 |
 | `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_POLL_INTERVAL` | `recovery.poll-interval: ${...:PT1S}` | `run.sh` 가 결제 failover 실험에서 0.5 s 로 하향 |
 | `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_BATCH_SIZE` | `recovery.batch-size: ${...:100}` | 위와 같은 worker 묶음 크기 |
-| `ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS` | `atlas.checkout-buyer-limit.open-checkouts: ${...:1}` | 운영 가이드·compose 가 약속하는 미결 checkout 상한(ADR-0113) |
+| `ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS` | `atlas.checkout-buyer-limit.open-checkouts: ${...:1}` | 운영 가이드, compose 가 약속하는 미결 checkout 상한(ADR-0113) |
 | `ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS` | `reserved-units: ${...:50}` | 위와 같은 상한의 예약 수량 합 |
 | `ATLAS_CHECKOUT_BUYER_LIMIT_EXPIRED_HOLD_COOLDOWN` | `expired-hold-cooldown: ${...:PT30M}` | 위와 같은 쿨다운(ADR-0113 결정 6) |
 | `ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET` | `cancelled-hold-budget: ${...:PT5M}` | 취소 hold 예산(ADR-0115) |
@@ -108,10 +108,10 @@
 | 키 | 이유 |
 |---|---|
 | 정산 요율 상수 | 금전 |
-| 운영자 자격 증명 4종 | 보안·지급 자격 증명 |
-| JWT 서명·발급자 | 보안 |
+| 운영자 자격 증명 4종 | 보안, 지급 자격 증명 |
+| JWT 서명, 발급자 | 보안 |
 | 보존 정책 상수 | 데이터 보존 정책 |
-| Tomcat, DB, HTTP, FX | 용량·타임아웃 운영 판단 |
+| Tomcat, DB, HTTP, FX | 용량, 타임아웃 운영 판단 |
 | 반품 영업일, 시간대 | 영업일, 시간대 정책 |
 | 잔액 체크포인트 스위치 | 끄고 켜는 운영 스위치와 지연 허용 |
 
@@ -120,10 +120,10 @@
   - `ATLAS_PAYMENT_RECOVERY_OPERATOR_USERNAME/PASSWORD`
   - `ATLAS_SETTLEMENT_REPORT_OPERATOR_*`, `ATLAS_SETTLEMENT_PAYOUT_OPERATOR_*`
   - `ATLAS_PAYPAL_PAYOUT_RECIPIENT_*`
-- JWT 서명·발급자: `ATLAS_JWT_SIGNING_SECRET`, `ATLAS_JWT_ALLOW_EPHEMERAL_KEY`, `ATLAS_JWT_ISSUER/AUDIENCE`
+- JWT 서명, 발급자: `ATLAS_JWT_SIGNING_SECRET`, `ATLAS_JWT_ALLOW_EPHEMERAL_KEY`, `ATLAS_JWT_ISSUER/AUDIENCE`
 - 보존 정책 상수: `ATLAS_AUTH_THROTTLE_RETENTION`, `ATLAS_ADMISSION_TOMBSTONE_RETENTION`
 - Tomcat / DB / HTTP / FX: `ATLAS_TOMCAT_*`, `ATLAS_DB_VALIDATION_TIMEOUT_MS`, `ATLAS_HTTP_*`, `ATLAS_PAYMENT_FX_*`
-- 반품 영업일·시간대: `ATLAS_ORDER_RETURN_INSPECTION_BUSINESS_DAYS`, `ATLAS_ORDER_RETURN_BUSINESS_ZONE`
+- 반품 영업일, 시간대: `ATLAS_ORDER_RETURN_INSPECTION_BUSINESS_DAYS`, `ATLAS_ORDER_RETURN_BUSINESS_ZONE`
 - 잔액 체크포인트 스위치: `ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_ENABLED`, `..._SAFETY_LAG`
 
 ## 대안
@@ -139,7 +139,7 @@
 ## 재검토 조건
 
 - 새 설정 키가 하이픈을 포함하면 `ConfigEnvVarReachabilityTest` 가 실패. 이때는 `${KEY:기본값}` 매핑 병행 추가
-- 내부 상수를 운영에서 바꿔야 하는 근거(장애·측정)가 생기면 그때 env 키와 yml 매핑 병행 추가와 이 ADR 갱신
+- 내부 상수를 운영에서 바꿔야 하는 근거(장애, 측정)가 생기면 그때 env 키와 yml 매핑 병행 추가와 이 ADR 갱신
 
 ## 참고 자료
 

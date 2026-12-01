@@ -5,15 +5,15 @@
 - 날짜: 2026-11-23(결과 파일 시각 02:52~03:39와 06:54~07:13)
 - 관련: [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-053](EXP-053-inventory-location-failure-load.md), [ADR-0053](../02-decisions/adr/ADR-0053-shared-infra-adoption-gates.md)(도입 조건)
 
-> 해석 주의(2026-11-23, [ADR-0068](../02-decisions/adr/ADR-0068-external-research-direction-review.md)): 기준선과 gate는 서로 다른 시각에 돌린 실행이고, 도착률당 기준선은 1~3회, gate는 1~2회다. 기준선의 반복 변동만으로도 1,000/s에서 383.0~525.0(최대/최소 1.37배), 2,000/s에서 456.0~1,041.9(2.28배)라 퍼센트 개선과 절대 처리량은 근거로 쓰지 않는다. 방어 가능한 결론은 "거절 주문이 durable 쓰기를 만든다"와 "그 쓰기를 없애면 포화 지점이 크게 밀린다"는 자릿수 수준이다. 같은 세션 짝 반복 비교와 gate 변형(Redis·precheck) 비교는 [EXP-062](EXP-062-admission-gate-paired-comparison.md)와 [EXP-063](EXP-063-redis-gate-failopen-and-paired-rerun.md)에서 했다.
+> 해석 주의(2026-11-23, [ADR-0068](../02-decisions/adr/ADR-0068-external-research-direction-review.md)): 기준선과 gate는 서로 다른 시각에 돌린 실행이고, 도착률당 기준선은 1~3회, gate는 1~2회다. 기준선의 반복 변동만으로도 1,000/s에서 383.0~525.0(최대/최소 1.37배), 2,000/s에서 456.0~1,041.9(2.28배)라 퍼센트 개선과 절대 처리량은 근거로 쓰지 않는다. 방어 가능한 결론은 "거절 주문이 durable 쓰기를 만든다"와 "그 쓰기를 없애면 포화 지점이 크게 밀린다"는 자릿수 수준이다. 같은 세션 짝 반복 비교와 gate 변형(Redis, precheck) 비교는 [EXP-062](EXP-062-admission-gate-paired-comparison.md)와 [EXP-063](EXP-063-redis-gate-failopen-and-paired-rerun.md)에서 했다.
 
 ## 환경과 입력
 
-- 격리된 새 Compose 프로젝트(측정 때마다 생성·삭제). 컨테이너 CPU/메모리 한도: application 3 CPU/2 GiB(Hikari 최대 10), order PostgreSQL 2 CPU/2 GiB, inventory-location 1 CPU/1 GiB(Hikari 20)와 전용 PostgreSQL 1 CPU/1 GiB, k6 1 CPU/1 GiB, Redis 7.4 1 CPU/512 MiB(영속화 끔, gate를 켠 실행에만 기동), order-mailpit 0.25 CPU. JDK 25, PostgreSQL 18.6. 모든 구성요소가 한 호스트에 있다. Docker VM의 vCPU는 이 실험에서 따로 기록하지 않았고, 같은 날 같은 머신에서 돌린 [EXP-062](EXP-062-admission-gate-paired-comparison.md)는 8 vCPU였다. 한도 합은 Redis를 뺀 구성에서 8.25, Redis를 포함하면 9.25 CPU다
-- 입력: 위치 1개, 재고 100인 SKU, 주문 1건=SKU 1줄. 워밍업 100/s × 10초 뒤 도착률 100/300/500/1,000/2,000 주문/초를 20초 동안 건다(constant-arrival-rate, k6 VU 300~3,000). 같은 입력으로 gate를 끈 기준선과 켠 실행을 비교했다. 기준선은 run1·run2·base3, 2,000/s는 run1·base3·run3-2000이다. run3-2000은 gate 설정을 기록하지 않았지만 주문당 DB tx가 기준선과 같아(5.78) 기준선으로 분류했다. gate는 Redis(gate1·gate2)와 precheck(precheck1·precheck2), 같은 날 스윕의 Redis(redis3)다
+- 격리된 새 Compose 프로젝트(측정 때마다 생성, 삭제). 컨테이너 CPU/메모리 한도: application 3 CPU/2 GiB(Hikari 최대 10), order PostgreSQL 2 CPU/2 GiB, inventory-location 1 CPU/1 GiB(Hikari 20)와 전용 PostgreSQL 1 CPU/1 GiB, k6 1 CPU/1 GiB, Redis 7.4 1 CPU/512 MiB(영속화 끔, gate를 켠 실행에만 기동), order-mailpit 0.25 CPU. JDK 25, PostgreSQL 18.6. 모든 구성요소가 한 호스트에 있다. Docker VM의 vCPU는 이 실험에서 따로 기록하지 않았고, 같은 날 같은 머신에서 돌린 [EXP-062](EXP-062-admission-gate-paired-comparison.md)는 8 vCPU였다. 한도 합은 Redis를 뺀 구성에서 8.25, Redis를 포함하면 9.25 CPU다
+- 입력: 위치 1개, 재고 100인 SKU, 주문 1건=SKU 1줄. 워밍업 100/s × 10초 뒤 도착률 100/300/500/1,000/2,000 주문/초를 20초 동안 건다(constant-arrival-rate, k6 VU 300~3,000). 같은 입력으로 gate를 끈 기준선과 켠 실행을 비교했다. 기준선은 run1, run2, base3, 2,000/s는 run1, base3, run3-2000이다. run3-2000은 gate 설정을 기록하지 않았지만 주문당 DB tx가 기준선과 같아(5.78) 기준선으로 분류했다. gate는 Redis(gate1, gate2)와 precheck(precheck1, precheck2), 같은 날 스윕의 Redis(redis3)다
 - 지표 정의: `dropped`는 도착률×20초(예: 1,000/s는 20,000건) 가운데 VU가 모자라 시작하지 못한 반복 수다. `completed/s`는 완료한 반복 수를 k6 전체 실행 시간(종료 대기 포함)으로 나눈 값이다. 주문당 DB tx는 order DB의 트랜잭션 증가량에서 유휴 시간분을 뺀 뒤 주문 수로 나눈 값이다
 - 기준선은 [ADR-0046](../02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md)의 원칙(원격 호출을 DB 트랜잭션 밖에서 실행)을 그대로 따르는 현재 구현이다
-- 재현: `load-tests/run-hot-sku-coordinator.sh`(gate는 `GATE=redis` 또는 `GATE=precheck`). 결과 원본은 `로컬 산출물 디렉터리/hot-sku-coordinator/`에 있고 git에서 제외되어 저장소만으로는 재현·검증할 수 없다
+- 재현: `load-tests/run-hot-sku-coordinator.sh`(gate는 `GATE=redis` 또는 `GATE=precheck`). 결과 원본은 `로컬 산출물 디렉터리/hot-sku-coordinator/`에 있고 git에서 제외되어 저장소만으로는 재현, 검증할 수 없다
 
 ## 결과
 
@@ -65,7 +65,7 @@ Redis gate를 켠 실행(도착률당 n=2, 20초 측정, gate1 / gate2).
 | breaker 적용(down2 / down3) | 2 | 23.0 / 22.7 | 707 / 730 | 3,774 / 3,472 | 8,562 / 8,861 | 595 / 626 | 없음 |
 
 - breaker 없이는 중지 후 완료 속도가 189/s였다. 기준선의 completed/s(383.0~525.0)는 전체 실행 시간 기준이라 산출 방식이 달라 대략적인 비교에만 쓰며, 그 범위보다 낮다. 요청마다 죽은 Redis의 command timeout(200ms)을 기다리는 것이 원인이라는 해석은 **추정**이다(계측으로 분리하지 않았다). breaker(기본 cool-down 2초) 뒤에는 595~626/s로 올라갔지만 gate가 정상일 때의 991.3~992.2/s에는 못 미쳤다
-- 즉 Redis 장애 시 안전성(오버셀 없음, 201·409 외 응답 0건)은 유지되지만 처리량은 gate가 정상일 때로 돌아가지 않는다. 복구 후 breaker가 닫히는 동작은 측정하지 못했다. breaker 없음은 n=1, 적용은 n=2라 두 구성의 차이는 크기가 아니라 방향만 본다
+- 즉 Redis 장애 시 안전성(오버셀 없음, 201, 409 외 응답 0건)은 유지되지만 처리량은 gate가 정상일 때로 돌아가지 않는다. 복구 후 breaker가 닫히는 동작은 측정하지 못했다. breaker 없음은 n=1, 적용은 n=2라 두 구성의 차이는 크기가 아니라 방향만 본다
 
 ## 이 결과가 증명하는 것과 아닌 것
 

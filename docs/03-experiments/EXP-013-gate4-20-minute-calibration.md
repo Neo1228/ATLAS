@@ -4,7 +4,7 @@
 
 ## 목적과 범위
 
-- 1× 균일 arrival rate의 10분 run 두 개에서 Buyer flow 오류와 inventory invariant 비교: 제약 없는 baseline, inventory 10%·K=1 queue saturation
+- 1× 균일 arrival rate의 10분 run 두 개에서 Buyer flow 오류와 inventory invariant 비교: 제약 없는 baseline, inventory 10%, K=1 queue saturation
 - PayPal integration 이전의 local workflow 실험. Provider network latency는 포함하지 않음. 현재 payment contract는 [D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md) 참고
 
 ## 환경·데이터·workload

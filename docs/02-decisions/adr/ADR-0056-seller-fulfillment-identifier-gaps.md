@@ -7,7 +7,7 @@
 
 ## 배경
 
-DB 성능·동시성 작업을 마친 뒤 **제품과 API 표면**을 점검했다. 성능이 아니라 "고객이 실제로 흐름을 완주할 수 있는가"를 봤다.
+DB 성능, 동시성 작업을 마친 뒤 **제품과 API 표면**을 점검했다. 성능이 아니라 "고객이 실제로 흐름을 완주할 수 있는가"를 봤다.
 
 발견은 세 가지였고, 모두 성능과 무관한 **계약 공백**이다.
 
@@ -90,7 +90,7 @@ String returnPath = attempt.getCheckoutId() == null
 |---|---|
 | orderItemId 누락 | `OrderItemResponse` 에 `orderItemId` 추가 |
 | 판매자 목록 부재 | `GET /api/sellers/{sellerId}/orders` (keyset), V55 인덱스 |
-| 지급 전이 불가 | 운영자 API 4개 + 별도 Basic 인증·역할 |
+| 지급 전이 불가 | 운영자 API 4개 + 별도 Basic 인증, 역할 |
 | 환불 실패 오기록 | `paymentStatus == FAILED` 면 `CONFLICT` 로 남겨 재시도 가능하게 |
 | 리다이렉트 401 | 주문형 return/cancel 경로도 `permitAll` |
 
@@ -98,7 +98,7 @@ String returnPath = attempt.getCheckoutId() == null
 
 판매자가 자기 지급을 "송금 완료"로 표시할 수 있으면 안 된다. 이 전이는 **외부 송금 결과와 결합되는 운영 절차**다. 기존 `PaymentRecoveryOperatorController` 와 같은 패턴(Basic 인증, 별도 역할, `ConditionalOnProperty`)을 따랐다.
 
-실제 송금 주체·주기는 여전히 정해지지 않았다. 이 API 는 **운영자가 외부 송금을 마친 뒤 결과를 기록하는 경로**이며, 송금 자체를 수행하지 않는다.
+실제 송금 주체, 주기는 여전히 정해지지 않았다. 이 API 는 **운영자가 외부 송금을 마친 뒤 결과를 기록하는 경로**이며, 송금 자체를 수행하지 않는다.
 
 ## 소유권
 
@@ -115,7 +115,7 @@ String returnPath = attempt.getCheckoutId() == null
 
 - 같은 "내 것이 아님" 응답이 경로에 따라 403/404/409 로 다르다
 - 페이지네이션 방언이 다섯 가지다 (의도된 구분이 섞여 있어 일괄 변경은 위험)
-- 장바구니 수량·항목 수 상한이 없다 (오버플로는 400 으로 막았지만 근본 상한은 업무 정책 결정이 필요)
+- 장바구니 수량, 항목 수 상한이 없다 (오버플로는 400 으로 막았지만 근본 상한은 업무 정책 결정이 필요)
 - PayPal 토큰 경로 외 다른 외부 호출의 타임아웃 감사
 
 이들은 **측정이나 정책 결정이 선행돼야** 하므로 별도로 다룬다.

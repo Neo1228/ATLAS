@@ -17,7 +17,7 @@
 | 하지 않는 일 | 차이 |
 | --- | --- |
 | PostgreSQL 이벤트 로그, DB 트랜잭션, DB cursor | 메모리 `List`로 대체. lease 경합은 앱 2대와 같은 규칙이지만 DB 락은 아니다 |
-| 앱 기동·스프링 컨텍스트 | publisher를 생성자로 직접 만든다 |
+| 앱 기동, 스프링 컨텍스트 | publisher를 생성자로 직접 만든다 |
 | 토픽 밖 계약(소비자 적용) | 토픽 기록 순서만 잰다 |
 
 ## 팔(arm)은 클래스패스가 정한다
@@ -41,7 +41,7 @@
 - `KAFKA_CLIENTS_JAR=<경로>`: 다른 `kafka-clients` jar를 클래스패스 맨 앞에 둔다(예: 4.1.2). 실행 시작 줄이
   실제 로드 버전을 `clients=`로 찍는다.
 - `SEND_TRACE=1`: publisher는 그대로 두고 `KafkaTemplate.send` 호출 간 최대 간격(ms)을 시도마다
-  `attempts-<arm>.tsv`의 `max_send_gap_ms`에 남긴다. 이 값이 키의 v1·v2가 다른 batch로 갈라지는 데 필요한
+  `attempts-<arm>.tsv`의 `max_send_gap_ms`에 남긴다. 이 값이 키의 v1, v2가 다른 batch로 갈라지는 데 필요한
   간격에 못 미치면 부분 만료 경쟁이 생길 수 없다.
 - `CPU_STRESS=18`: `yes` 스피너 18개로 호스트 load1을 올린다(원 캠페인의 공유 호스트 부하 20~30을 흉내). 이 조건은
   규칙상 오염 조건이므로 결과에 `load1`을 함께 적고 원래 조건과 구분한다.
@@ -63,7 +63,7 @@ ARM=before ROUND=dbdelay1 TRIALS=8 PHASES=3 CLAIM_LATENCY_MS=1,5 CPU_STRESS=18 \
 ```
 
 부하 조건(기본값): 초당 20 workflow, workflow마다 v1과 1초 뒤 v2(시행당 이벤트 2,000), 묶음 500, replica 2,
-토픽 파티션 3·복제 1, 장애는 부하 10초 뒤 시작. `PAUSE_SCHEDULE`은 단계마다 다른 장애 길이를 주므로
+토픽 파티션 3, 복제 1, 장애는 부하 10초 뒤 시작. `PAUSE_SCHEDULE`은 단계마다 다른 장애 길이를 주므로
 한 라운드에서 pause 길이를 훑는다.
 
 출력(저장소 밖, `OUT`):
@@ -76,7 +76,7 @@ ARM=before ROUND=dbdelay1 TRIALS=8 PHASES=3 CLAIM_LATENCY_MS=1,5 CPU_STRESS=18 \
 ## 판정
 
 - 위반 = 같은 키(workflowId)의 높은 버전 레코드가 낮은 버전의 **첫 전달**보다 앞선 offset에 있는 경우
-  토픽을 파티션·offset 순서로 읽어 센다(파티션 안 순서가 broker 기록 순서).
-- 단계(step) = 시행 하나가 겪은 장애 한 번. 서로 다른 토픽·producer지만 같은 broker와 같은 장애 시각을 공유하므로
+  토픽을 파티션, offset 순서로 읽어 센다(파티션 안 순서가 broker 기록 순서).
+- 단계(step) = 시행 하나가 겪은 장애 한 번. 서로 다른 토픽, producer지만 같은 broker와 같은 장애 시각을 공유하므로
   독립 단위는 시행과 라운드 사이다. 라운드 단위 집계를 병기한다.
 - `before`가 0이면 재현 실패다. 같은 라운드에서 장애 길이를 바꿔도 0이면 그 조건 집합의 상한(3/n)만 주장한다

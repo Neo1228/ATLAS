@@ -1,6 +1,6 @@
 # EXP-023: Coupon redemption cap 동시성 검증
 
-- 상태: 측정 결과 보존 · 현재 JWT API와 provider 동작을 반영하지 않은 기존 run
+- 상태: 측정 결과 보존 ,  현재 JWT API와 provider 동작을 반영하지 않은 기존 run
 - 관련 작업: [Issue #189](https://github.com/Neo1228/ATLAS/issues/189), [ADR-0025](../02-decisions/adr/ADR-0025-limited-coupon-redemption.md)
 
 > [!WARNING]
@@ -9,7 +9,7 @@
 ## 목적과 범위
 
 - 같은 capped Coupon을 여러 checkout이 동시에 사용해도 `reserved_count + redeemed_count`가 `max_redemptions`를 넘지 않는가?
-- PSP pending/unknown 상태에서 reservation을 유지하고, capture·definitive non-capture 결과에 따라 정확히 소비·반환하는가?
+- PSP pending/unknown 상태에서 reservation을 유지하고, capture, definitive non-capture 결과에 따라 정확히 소비, 반환하는가?
 - 제한 없는 Coupon 대비 counter/ledger 쓰기 비용을 local에서 관찰할 수 있는가?
 
 - [Meituan: InnoDB lock 범위](https://tech.meituan.com/2014/08/20/innodb-lock.html): indexed predicate를 사용해 lock 범위를 줄이는 방향
@@ -20,10 +20,10 @@
 
 | 항목 | 값 |
 |---|---|
-| Host | macOS 27.2 arm64 · 11 logical CPU · 18 GiB RAM |
-| Container/runtime | Colima 0.10.3 · Docker Server 29.5.2 · JDK 25.0.5 |
-| Stack | PostgreSQL 18.6 · k6 2.3.0 · Prometheus 3.5.0 · Grafana 12.1.1 · postgres-exporter 0.17.1 |
-| Fixture | Seller 1곳 · SKU 1개 · 단가 1,000 KRW · seller-funded coupon 100 KRW |
+| Host | macOS 27.2 arm64 ,  11 logical CPU ,  18 GiB RAM |
+| Container/runtime | Colima 0.10.3 ,  Docker Server 29.5.2 ,  JDK 25.0.5 |
+| Stack | PostgreSQL 18.6 ,  k6 2.3.0 ,  Prometheus 3.5.0 ,  Grafana 12.1.1 ,  postgres-exporter 0.17.1 |
+| Fixture | Seller 1곳 ,  SKU 1개 ,  단가 1,000 KRW ,  seller-funded coupon 100 KRW |
 | A/B | 32 VU × 4 iteration/VU = 128 distinct Buyer checkout/capture attempts; unlimited vs `maxRedemptions=128` |
 | Saturation | 32 VU × 4 iteration/VU; `maxRedemptions=100`; 128 attempts expected |
 
@@ -33,7 +33,7 @@ Unlimited와 cap=128 profile은 각각 128건 checkout/capture 성공. Capacity 
 ## 재현 방법
 
 - Script: [`load-tests/coupon-redemption.js`](../../load-tests/coupon-redemption.js)
-- Profile: 32 VU × 4 iterations; unlimited, cap=128, saturation cap=100. Fixture price 1,000 KRW·discount 100 KRW
+- Profile: 32 VU × 4 iterations; unlimited, cap=128, saturation cap=100. Fixture price 1,000 KRW, discount 100 KRW
 - Current Seller/API requests require JWT; script update is prerequisite for another run
 
 ## 결과

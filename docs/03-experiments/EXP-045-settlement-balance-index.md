@@ -2,7 +2,7 @@
 
 **추적 이슈:** [#434](https://github.com/Neo1228/ATLAS/issues/434)
 
-**상태:** 실측 완료 · 로컬, PostgreSQL 18.6
+**상태:** 실측 완료 ,  로컬, PostgreSQL 18.6
 
 ## 왜 이 실험을 했는가
 
@@ -44,7 +44,7 @@ Aggregate  (cost=2993.51..2993.52 rows=1) (actual time=9.770..9.774 rows=1)
 
 ## 왜 문제가 심각한가
 
-Seq Scan 은 테이블 크기에 선형이다. 원장은 **줄어들지 않는다.** 모든 판매자의 모든 capture·refund·payout 이 영원히 누적된다.
+Seq Scan 은 테이블 크기에 선형이다. 원장은 **줄어들지 않는다.** 모든 판매자의 모든 capture, refund, payout 이 영원히 누적된다.
 
 따라서:
 
@@ -58,13 +58,13 @@ Seq Scan 은 테이블 크기에 선형이다. 원장은 **줄어들지 않는�
 
 V53 마이그레이션으로 `(seller_id, account_code, entry_side)` 인덱스를 추가했다.
 
-세 컬럼을 모두 담은 이유: `sellerBalance` 의 `WHERE` 는 `seller_id` 이고, `CASE` 가 `account_code`·`entry_side` 로 분기한다. 세 컬럼이 인덱스에 있으면 Index Only Scan 이 가능해 heap 접근이 사라진다.
+세 컬럼을 모두 담은 이유: `sellerBalance` 의 `WHERE` 는 `seller_id` 이고, `CASE` 가 `account_code`, `entry_side` 로 분기한다. 세 컬럼이 인덱스에 있으면 Index Only Scan 이 가능해 heap 접근이 사라진다.
 
 ## 한계 (정직하게)
 
 1. **집계 자체는 여전히 선형이다.** 인덱스를 타도 판매자의 entry 수에 비례한다. 판매자당 수십만 건이 되면 여전히 느려진다. 그 경우 증분 잔액 테이블(rollup)이 필요하다.
-2. **측정 규모가 4,600행이다.** 46만·460만 행에서의 실측은 하지 않았다. "선형"이라는 구조적 판단과 4,600행 실측만 근거다.
-3. **로컬 단일 노드다.** 캐시가 데워진 상태(`shared hit`)이며, 콜드 캐시·디스크 IO 는 다르다.
+2. **측정 규모가 4,600행이다.** 46만, 460만 행에서의 실측은 하지 않았다. "선형"이라는 구조적 판단과 4,600행 실측만 근거다.
+3. **로컬 단일 노드다.** 캐시가 데워진 상태(`shared hit`)이며, 콜드 캐시, 디스크 IO 는 다르다.
 4. **일반 `CREATE INDEX` 를 썼다.** 저장소 기존 마이그레이션(V39/V41/V42)과 같은 방식이다. 운영에서 무중단이 요구되면 `CONCURRENTLY` 로 분리해야 한다.
 
 ## 후속 후보

@@ -1,8 +1,8 @@
 # EXP-033: existing PostgreSQL/Hikari capacity probe
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary·EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
 
-**상태:** Two remote 4-vCPU synthetic runs complete · no production capacity/SLO claim
+**상태:** Two remote 4-vCPU synthetic runs complete ,  no production capacity/SLO claim
 
 ## 목적과 경계
 

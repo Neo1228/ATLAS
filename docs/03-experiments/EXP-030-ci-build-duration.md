@@ -1,6 +1,6 @@
 # EXP-030: Backend CI / Gradle build duration
 
-**상태:** 로컬 실측 · GitHub Actions step 측정 · 운영 SLA 아님
+**상태:** 로컬 실측 ,  GitHub Actions step 측정 ,  운영 SLA 아님
 
 ## 목적과 범위
 
@@ -39,7 +39,7 @@
 | `:atlas-application:compileTestJava` | 2.431s |
 | `:atlas-application:compileJava` | 1.460s |
 
-즉 설정·컴파일 최적화 여지는 작고, `:atlas-application:test`가 사실상 전부다. 이 모듈은 테스트 302개 중 39개가 Testcontainers를 쓰고 23개가 각기 다른 `@DynamicPropertySource` 조합으로 Spring context를 띄운다.
+즉 설정, 컴파일 최적화 여지는 작고, `:atlas-application:test`가 사실상 전부다. 이 모듈은 테스트 302개 중 39개가 Testcontainers를 쓰고 23개가 각기 다른 `@DynamicPropertySource` 조합으로 Spring context를 띄운다.
 
 ### Fork 병렬화 A/B (동일 머신, 전체 `check` 재실행)
 
@@ -55,7 +55,7 @@
 
 ## 해석과 한계
 
-- 병목은 테스트 실행이며, 두 fork만으로도 측정된 이득의 대부분을 얻는다. 설정·컴파일·캐시 계층은 1~2초 수준이라 손댈 근거가 약하다
+- 병목은 테스트 실행이며, 두 fork만으로도 측정된 이득의 대부분을 얻는다. 설정, 컴파일, 캐시 계층은 1~2초 수준이라 손댈 근거가 약하다
 - 남은 시간은 Spring context 기동(23개 조합)과 Testcontainers 시작 비용이다. 이를 더 줄이려면 context/DynamicPropertySource 공유, 컨테이너 재사용 같은 테스트 구조 변경이 필요하고, 테스트 격리를 깨뜨릴 위험이 있어 별도 근거가 필요하다
 - 로컬 측정은 11 vCPU 머신이고 GitHub Actions runner의 CPU/IO 특성이 다르다. 따라서 위 배수는 CI에서 그대로 재현된다고 주장하지 않으며, PR의 CI run에서 별도로 확인한다
 - CI run wall-clock에는 queue 대기 시간이 포함될 수 있다

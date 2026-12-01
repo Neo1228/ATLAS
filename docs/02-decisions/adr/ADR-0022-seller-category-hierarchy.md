@@ -1,10 +1,10 @@
 # ADR-0022: Seller 상품 분류 계층과 하위 탐색
 
-- 상태: 계층 결정 유지·Product 단일 Category 연결은 D-083으로 대체
+- 상태: 계층 결정 유지, Product 단일 Category 연결은 D-083으로 대체
 - 결정: [D-077](../../00-governance/decision-log.md)
 - 추적: [Issue #168](https://github.com/Neo1228/ATLAS/issues/168), [PR #169](https://github.com/Neo1228/ATLAS/pull/169)
 - 요구사항: [FR-012 / BR-012 / INV-009 / Q-010](../../01-requirements/requirements-index.md)
-- 대체 범위: [D-074 / ADR-0019](ADR-0019-seller-product-categories.md)의 flat-only 분류 모델. Seller 소유권·계층·V18 데이터 보존 유지; Product Category cardinality는 [D-083](../../00-governance/decision-log.md)으로 대체
+- 대체 범위: [D-074 / ADR-0019](ADR-0019-seller-product-categories.md)의 flat-only 분류 모델. Seller 소유권, 계층, V18 데이터 보존 유지; Product Category cardinality는 [D-083](../../00-governance/decision-log.md)으로 대체
 
 ## 배경
 
@@ -24,10 +24,10 @@ D-074의 flat category는 Seller별 분류와 상품 필터를 제공하지만, 
 
 | 대안 | 판단 |
 |---|---|
-| Flat category 유지 | 구조는 가장 단순하지만 상·하위 탐색 요구를 충족하지 못함 |
-| Seller-owned single-parent tree | 기존 소유권·단일 Category 모델을 유지하며 storefront 분류 확장; cycle 검사와 recursive query 비용 발생 |
-| Global taxonomy·Seller mapping | 공통 marketplace 탐색에 유리하지만 taxonomy owner·mapping·변경 정책 미정. 후속 결정 |
-| Closure table·materialized path | subtree read를 빠르게 만들 수 있지만 중복 관계와 write 동기화 필요. query evidence 전 도입하지 않음 |
+| Flat category 유지 | 구조는 가장 단순하지만 상, 하위 탐색 요구를 충족하지 못함 |
+| Seller-owned single-parent tree | 기존 소유권, 단일 Category 모델을 유지하며 storefront 분류 확장; cycle 검사와 recursive query 비용 발생 |
+| Global taxonomy, Seller mapping | 공통 marketplace 탐색에 유리하지만 taxonomy owner, mapping, 변경 정책 미정. 후속 결정 |
+| Closure table, materialized path | subtree read를 빠르게 만들 수 있지만 중복 관계와 write 동기화 필요. query evidence 전 도입하지 않음 |
 | Seller row lock | 같은 Seller의 parent 변경을 직렬화하는 단순한 correctness guard. 동시성 비용은 실제 contention 측정 뒤 재검토 |
 
 ## 결과와 한계
@@ -41,23 +41,23 @@ D-074의 flat category는 Seller별 분류와 상품 필터를 제공하지만, 
 ## 검증
 
 - PostgreSQL Testcontainers: V19→V20 upgrade와 기존 Category/Product 보존, same-Seller FK, cross-Seller/self parent 거절
-- Catalog integration: 동시 반대 방향 move에서 하나만 commit, subtree pagination, cursor v4/legacy 호환성, public·Seller visibility
+- Catalog integration: 동시 반대 방향 move에서 하나만 commit, subtree pagination, cursor v4/legacy 호환성, public, Seller visibility
 - 결합 검증: `./gradlew --no-daemon --rerun-tasks check :atlas-application:bootJar`
-- 결과: 40 suites, 200 tests, 0 failures/errors/skips; `bootJar` 성공. 동시성 correctness 확인이며 부하·성능 benchmark는 아님
+- 결과: 40 suites, 200 tests, 0 failures/errors/skips; `bootJar` 성공. 동시성 correctness 확인이며 부하, 성능 benchmark는 아님
 
 ## 참고 자료
 
-- [REF-119 / REF-120](../../00-governance/reference-register.md): Meituan·Shopify 분류 사례. 문제 맥락만 참고; global taxonomy·NLP/CV/VLM·외부 규모를 ATLAS 설계 근거로 일반화하지 않음
+- [REF-119 / REF-120](../../00-governance/reference-register.md): Meituan, Shopify 분류 사례. 문제 맥락만 참고; global taxonomy, NLP/CV/VLM, 외부 규모를 ATLAS 설계 근거로 일반화하지 않음
 
 ## D-083 — 다중 category assignment
 
 - Product는 같은 Seller의 Category 하나 이상에 연결. `UNCATEGORIZED`는 root이자 단독 지정 category
 - `product.primary_category_id` non-null same-Seller composite FK로 Product별 Category 보장. 추가 연결은 `product_category_assignment`의 `(seller_id, product_id, category_id)` composite PK와 same-Seller FK로 저장
-- 생성 요청의 `categoryIds` 누락·빈 목록은 Seller의 `UNCATEGORIZED`로 지정. 수정 요청은 비어 있지 않은 `categoryIds` 목록으로 기존 연결 전체 교체
+- 생성 요청의 `categoryIds` 누락, 빈 목록은 Seller의 `UNCATEGORIZED`로 지정. 수정 요청은 비어 있지 않은 `categoryIds` 목록으로 기존 연결 전체 교체
 - 수정 집합에 현재 primary가 남아 있으면 primary를 유지. 제거되면 UUID 오름차순 첫 Category를 primary로 승격; request 순서나 정렬 결과만으로 기존 primary 변경 금지
 - Category-set replacement는 seller-scoped Product row에 `PESSIMISTIC_WRITE` lock을 잡고 primary와 additional assignment 전체 교체를 같은 transaction에서 직렬화
-- Null·중복 ID와 `UNCATEGORIZED` 혼합은 `INVALID_REQUEST`; 다른 Seller의 Category ID는 `NOT_FOUND`
-- 응답 `categoryIds`는 UUID 오름차순. Category filter는 선택 node와 descendants에 primary·additional 연결이 있는 Product를 중복 없이 반환. Seller scope·visibility·name query·UUID order·cursor v4 유지
+- Null, 중복 ID와 `UNCATEGORIZED` 혼합은 `INVALID_REQUEST`; 다른 Seller의 Category ID는 `NOT_FOUND`
+- 응답 `categoryIds`는 UUID 오름차순. Category filter는 선택 node와 descendants에 primary, additional 연결이 있는 Product를 중복 없이 반환. Seller scope, visibility, name query, UUID order, cursor v4 유지
 - API 수정 경로는 `PUT /api/sellers/{sellerId}/products/{productId}/categories`. 이전 singular `categoryId` 계약의 호환 경로 미제공
 - V29는 기존 `category_id`를 `primary_category_id`로 rename하고 additional assignment table 생성. 기존 Product 연결과 same-Seller FK 보존
 - `:atlas-catalog:test`와 `:atlas-application:compileTestJava` 통과. 신규 PostgreSQL Testcontainers 검증은 Docker provider 초기화 실패로 미완료

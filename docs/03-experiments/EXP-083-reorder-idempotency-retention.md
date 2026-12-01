@@ -1,6 +1,6 @@
 # EXP-083: Reorder idempotency record 크기·증가·조회 측정
 
-**상태:** 로컬 합성 데이터 측정 · 운영 규모/부하 근거 아님 · 연결: [Q-012](../01-requirements/requirements-index.md#assumptions-and-open-questions), [ADR-0077](../02-decisions/adr/ADR-0077-keep-reorder-idempotency-records.md), [Issue #620](https://github.com/Neo1228/ATLAS/issues/620)
+**상태:** 로컬 합성 데이터 측정 ,  운영 규모/부하 근거 아님 ,  연결: [Q-012](../01-requirements/requirements-index.md#assumptions-and-open-questions), [ADR-0077](../02-decisions/adr/ADR-0077-keep-reorder-idempotency-records.md), [Issue #620](https://github.com/Neo1228/ATLAS/issues/620)
 
 ## 목적과 범위
 
@@ -18,12 +18,12 @@
 
 ## 환경·데이터·workload
 
-- macOS arm64 · Colima Docker: PostgreSQL 18.6 image `postgres:18.6`(`PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on aarch64`), 일회용 container 하나(실험 뒤 제거), 설정 override 없음(`shared_buffers=128MB`, `full_page_writes=on`, `wal_compression=off`, `checkpoint_timeout=5min`)
-- 스키마: `V1__baseline.sql` 전체를 적용한 DB에서 `CREATE TABLE m (LIKE order_reorder_request INCLUDING ALL)`로 컬럼·PK가 같은 복제 테이블을 만들어 측정했습니다. FK는 저장 크기를 바꾸지 않아 복제하지 않았습니다
+- macOS arm64 ,  Colima Docker: PostgreSQL 18.6 image `postgres:18.6`(`PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on aarch64`), 일회용 container 하나(실험 뒤 제거), 설정 override 없음(`shared_buffers=128MB`, `full_page_writes=on`, `wal_compression=off`, `checkpoint_timeout=5min`)
+- 스키마: `V1__baseline.sql` 전체를 적용한 DB에서 `CREATE TABLE m (LIKE order_reorder_request INCLUDING ALL)`로 컬럼, PK가 같은 복제 테이블을 만들어 측정했습니다. FK는 저장 크기를 바꾸지 않아 복제하지 않았습니다
 - 데이터 profile 두 가지. `seller_id`는 1개 고정, `source_order_id`는 무작위 uuid, `confirm_merge`는 10%만 true, `created_at`은 1초 간격
   - typical: `buyer_ref`와 `idempotency_key`를 36자 UUID 문자열로 생성한 로컬 profile이다. 실제 길이 분포는 **외부 차단**: production에서 `SELECT length(buyer_ref), length(idempotency_key), count(*) FROM order_reorder_request GROUP BY 1, 2 ORDER BY 1, 2` 집계가 필요하다. V1은 길이별 용량을 확정하지 않고 profile 범위만 근거로 삼는다
   - maxlen: 둘 다 252자(상한 256자에 가까운 값)인 로컬 경계 profile이다. production에서 이 길이가 나타나는지는 **외부 차단**이며, 위 집계 결과가 없으면 maxlen profile을 전형값으로 취급하지 않는다
-- 크기 측정은 `VACUUM (ANALYZE)` 뒤 `pg_relation_size`, `pg_indexes_size`, `pg_total_relation_size`로 읽었다. 기존 1천·1만·10만·100만 행의 profile별 n=1 측정 뒤 typical 100만 행을 추가 n=3으로 반복해 입력 생성 변동을 측정했다(결과는 아래 EXP-105 종결 결과). 나머지 행 수와 maxlen 반복 여부는 결정: 범위 밖; 용량 판단은 100만·1천만 typical 직접 측정으로 닫고, 재검토 조건은 maxlen profile이 production p95 입력으로 확인될 때다
+- 크기 측정은 `VACUUM (ANALYZE)` 뒤 `pg_relation_size`, `pg_indexes_size`, `pg_total_relation_size`로 읽었다. 기존 1천, 1만, 10만, 100만 행의 profile별 n=1 측정 뒤 typical 100만 행을 추가 n=3으로 반복해 입력 생성 변동을 측정했다(결과는 아래 EXP-105 종결 결과). 나머지 행 수와 maxlen 반복 여부는 결정: 범위 밖; 용량 판단은 100만, 1천만 typical 직접 측정으로 닫고, 재검토 조건은 maxlen profile이 production p95 입력으로 확인될 때다
 - 재현: [EXP-083-reorder-idempotency-retention.sql](EXP-083-reorder-idempotency-retention.sql)
 
 ## 결과
@@ -70,7 +70,7 @@ index 없는 경우의 데이터 배치는 만료 대상(오래된 행)이 heap 
 
 ### 정리 뒤 같은 key 재요청 (측정, 로컬 통합 테스트, n = 1, 커밋하지 않은 임시 확인)
 
-`BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge`(Testcontainers PostgreSQL 18.6)에 임시로 다음을 더해 실행하고 되돌렸습니다. 같은 key 재시도 뒤 Cart 수량은 5입니다. 이때 `DELETE FROM order_reorder_request WHERE idempotency_key = ?`로 record를 지우고 같은 key·같은 본문으로 다시 요청하면 **HTTP 200이고 같은 SKU 수량이 7**이 되었습니다(Reorder가 Cart에 한 번 더 합산됨). 새 Order가 만들어지는 것이 아니라 Cart 수량이 중복 합산되는 실패입니다. 명령: `./gradlew :atlas-application:test --tests 'com.atlas.BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge'` → BUILD SUCCESSFUL.
+`BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge`(Testcontainers PostgreSQL 18.6)에 임시로 다음을 더해 실행하고 되돌렸습니다. 같은 key 재시도 뒤 Cart 수량은 5입니다. 이때 `DELETE FROM order_reorder_request WHERE idempotency_key = ?`로 record를 지우고 같은 key, 같은 본문으로 다시 요청하면 **HTTP 200이고 같은 SKU 수량이 7**이 되었습니다(Reorder가 Cart에 한 번 더 합산됨). 새 Order가 만들어지는 것이 아니라 Cart 수량이 중복 합산되는 실패입니다. 명령: `./gradlew :atlas-application:test --tests 'com.atlas.BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge'` → BUILD SUCCESSFUL.
 
 ## 외삽과 후속 측정
 
@@ -81,21 +81,21 @@ index 없는 경우의 데이터 배치는 만료 대상(오래된 행)이 heap 
 
 - 이 측정은 합성 데이터와 한 대의 로컬 container에서 얻었습니다. 운영 규모, 지연, 장애 비용의 근거가 아닙니다
 - 행당 크기는 입력 길이와 함께 달라진다. Typical 1천만 행의 직접 측정은 아래에 기록한다; 100만 행 이전의 기존 측정값도 삭제하지 않는다
-- bloat·autovacuum·복제 지연은 **외부 차단**: production `pg_stat_user_tables`의 `n_live_tup`, `n_dead_tup`, `autovacuum_count`, `last_autovacuum` 및 `pg_stat_replication`의 `write_lag`, `flush_lag`, `replay_lag`가 필요하다. 저장소에서 `git grep -n -E 'DELETE FROM order_reorder_request|UPDATE order_reorder_request' -- '*.java' '*.sql'` 결과는 0건이다. V1은 append-only로 영구 보존한다; 재검토 조건은 production에서 `n_dead_tup > 0` 또는 `replay_lag`가 운영 SLO를 초과할 때다
+- bloat, autovacuum, 복제 지연은 **외부 차단**: production `pg_stat_user_tables`의 `n_live_tup`, `n_dead_tup`, `autovacuum_count`, `last_autovacuum` 및 `pg_stat_replication`의 `write_lag`, `flush_lag`, `replay_lag`가 필요하다. 저장소에서 `git grep -n -E 'DELETE FROM order_reorder_request|UPDATE order_reorder_request' -- '*.java' '*.sql'` 결과는 0건이다. V1은 append-only로 영구 보존한다; 재검토 조건은 production에서 `n_dead_tup > 0` 또는 `replay_lag`가 운영 SLO를 초과할 때다
 - 재시도 창은 **외부 차단**: 입력은 API 계약에 승인된 `Idempotency-Key` 재시도 기간과 만료 키 처리 규칙이다. 저장소 검색에서 Reorder TTL 설정은 0건이고, record 삭제 뒤 같은 key 요청이 Cart를 다시 합산한 n=1 측정(line 71)이 있다. V1은 record를 영구 보존하고 TTL 정리를 하지 않는다; 재검토 조건은 계약에 유효 기간과 만료 뒤 거절 동작이 모두 명시될 때다
 - 요청 빈도 제한은 **결정: 범위 밖, 배포별 proxy 정책**이다. 저장소 검색 `git grep -n -i -E 'limit_req|limit_conn|rate.?limit|request.rate|bucket4j' -- config compose.yaml load-tests`에서 0건이며, ADR-0048은 인증 경로에 한해 proxy limiter 부재를 기록한다. Reorder 전용 애플리케이션 limiter도 없다. 대안인 앱 내 고정 한도는 배포별 budget 없이 정하지 않는다; 재검토 조건은 production ingress가 Reorder route budget을 정하거나 해당 route의 429 rate-limit count가 1건 이상일 때다
 
 ## EXP-105 종결 결과
 
-재실행 표기: 아래 측정은 이 에이전트가 같은 SQL(`EXP-083-reorder-idempotency-retention.sql`, `postgres:18.6` 일회용 컨테이너, `V1__baseline.sql` 적용)로 직접 실행했다. 컨테이너·볼륨은 `atlasexp=t5db` 라벨을 붙이고 끝에 지웠다. 도구 설치 0건. 원자료(psql 출력)는 저장소에 올리지 않았고 집계 값은 아래 표가 전부다. 호스트는 다른 실험과 공유(load average 13~19)였으므로 크기(바이트)만 결론에 쓰고 시간은 맥락으로 둔다.
+재실행 표기: 아래 측정은 이 에이전트가 같은 SQL(`EXP-083-reorder-idempotency-retention.sql`, `postgres:18.6` 일회용 컨테이너, `V1__baseline.sql` 적용)로 직접 실행했다. 컨테이너, 볼륨은 `atlasexp=t5db` 라벨을 붙이고 끝에 지웠다. 도구 설치 0건. 원자료(psql 출력)는 저장소에 올리지 않았고 집계 값은 아래 표가 전부다. 호스트는 다른 실험과 공유(load average 13~19)였으므로 크기(바이트)만 결론에 쓰고 시간은 맥락으로 둔다.
 
 | 항목 | 유형 | 결과 |
 | --- | --- | --- |
 | G12 typical 1천만 행 크기와 선형 외삽 | 실행함(1) | 측정 3,104,980,992 B, 외삽 3,099,197,440 B 대비 +0.19% |
 | 100만 행 typical 반복(입력 생성 변동) | 실행함(1) | 4회 추가, 합계 309,960,704~310,312,960 B(원래 측정 309,919,744 B 포함 5회 범위 0.13%) |
 | 요청당 WAL의 FPI 해석 | 실행함(1) | 아래 |
-| maxlen 반복·1천만 행 | 결정(2) | 위 측정 방법 절과 외삽 절의 결정 |
-| 운영 길이 분포, 재시도 창, bloat·복제 지연 | 외부 차단(3) | 위 외삽 절의 외부 차단 문장(필요한 입력과 V1 동작을 적음) |
+| maxlen 반복, 1천만 행 | 결정(2) | 위 측정 방법 절과 외삽 절의 결정 |
+| 운영 길이 분포, 재시도 창, bloat, 복제 지연 | 외부 차단(3) | 위 외삽 절의 외부 차단 문장(필요한 입력과 V1 동작을 적음) |
 
 ### G12: 1천만 행 직접 측정
 
@@ -117,4 +117,4 @@ index 없는 경우의 데이터 배치는 만료 대상(오래된 행)이 heap 
 | 1 | 28,613,656 B | 1,731,329 B | 26,741,176 B | 93.5% | 15,090 | 5,723 B | 346 B |
 | 2 | 28,870,936 B | 1,783,702 B | 26,945,128 B | 93.3% | 15,101 | 5,774 B | 357 B |
 
-해석: 원래 문서의 요청당 WAL 5.7 KB·4.4 KB는 거의 전부(93%) full page image다. 무작위 key라 요청마다 다른 index leaf page를 `CHECKPOINT` 이후 처음 건드리기 때문이라는 설명과 맞는다. 레코드 자체는 요청당 약 350 B(요청당 WAL 레코드 3개)다. 원래 문서의 두 번째 측정(4.4 KB)이 첫 측정보다 작았던 이유(체크포인트 없이 이어 실행해 이미 dirty인 page가 늘어난 것)는 이번 두 회가 모두 `CHECKPOINT` 직후라 재현하지 않았다. 결정: "체크포인트 없이 이어 실행하면 FPI가 줄어든다"는 부분은 이 측정으로 확인하지 않았고 주장하지 않는다. 재검토 조건: 복제 지연·WAL 증가가 운영 지표로 문제가 될 때(위 외부 차단 항목의 입력이 생길 때).
+해석: 원래 문서의 요청당 WAL 5.7 KB, 4.4 KB는 거의 전부(93%) full page image다. 무작위 key라 요청마다 다른 index leaf page를 `CHECKPOINT` 이후 처음 건드리기 때문이라는 설명과 맞는다. 레코드 자체는 요청당 약 350 B(요청당 WAL 레코드 3개)다. 원래 문서의 두 번째 측정(4.4 KB)이 첫 측정보다 작았던 이유(체크포인트 없이 이어 실행해 이미 dirty인 page가 늘어난 것)는 이번 두 회가 모두 `CHECKPOINT` 직후라 재현하지 않았다. 결정: "체크포인트 없이 이어 실행하면 FPI가 줄어든다"는 부분은 이 측정으로 확인하지 않았고 주장하지 않는다. 재검토 조건: 복제 지연, WAL 증가가 운영 지표로 문제가 될 때(위 외부 차단 항목의 입력이 생길 때).

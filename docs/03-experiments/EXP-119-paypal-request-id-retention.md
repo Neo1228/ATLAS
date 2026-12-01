@@ -38,13 +38,13 @@ sequenceDiagram
 
 ## 문서 확인 (요약)
 
-엔드포인트별 보관 기간, 만료 뒤 응답, 인용과 URL의 정본은 ADR-0108 표. 요약: Orders v2 주문 생성·authorize·capture 6시간(최대 72시간, PayPal GitHub OpenAPI 2.32. 개발자 사이트 현행 2.36에서 문장 누락), capture refund 45일(API requests 페이지), Payments v2 authorization capture·void는 문서상 값 부재. 만료 뒤 같은 키의 응답은 어느 문서에도 미기재. 돈이 두 번 움직이는 엔드포인트는 금액 명시 refund뿐(authorize는 주문당 하나 `ORDER_ALREADY_AUTHORIZED`, capture는 `final_capture: true`라 `AUTHORIZATION_ALREADY_CAPTURED`, void는 돈 이동 없는 경로).
+엔드포인트별 보관 기간, 만료 뒤 응답, 인용과 URL의 정본은 ADR-0108 표. 요약: Orders v2 주문 생성, authorize, capture 6시간(최대 72시간, PayPal GitHub OpenAPI 2.32. 개발자 사이트 현행 2.36에서 문장 누락), capture refund 45일(API requests 페이지), Payments v2 authorization capture, void는 문서상 값 부재. 만료 뒤 같은 키의 응답은 어느 문서에도 미기재. 돈이 두 번 움직이는 엔드포인트는 금액 명시 refund뿐(authorize는 주문당 하나 `ORDER_ALREADY_AUTHORIZED`, capture는 `final_capture: true`라 `AUTHORIZATION_ALREADY_CAPTURED`, void는 돈 이동 없는 경로).
 
 코드 경로(같은 키 재전송 지점과 최대 나이)도 ADR-0108 표. refund의 나이 상한 없는 경로는 둘(같은 멱등 키 재요청, 운영자 재큐 뒤 worker).
 
 ## 방법
 
-- stub: 통합 시험의 PayPal stub(`PayPalIntegrationTestSupport`, MockWebServer). 환불은 `PayPal-Request-Id`마다 한 번만 처리, capture별 환불 누계 초과 시 `REFUND_AMOUNT_EXCEEDED`·`CAPTURE_FULLY_REFUNDED`로 거절. 보관 기간 끝은 `forgetRefundRequestIds()`(키 기억만 삭제, 누계 유지)로 흉내
+- stub: 통합 시험의 PayPal stub(`PayPalIntegrationTestSupport`, MockWebServer). 환불은 `PayPal-Request-Id`마다 한 번만 처리, capture별 환불 누계 초과 시 `REFUND_AMOUNT_EXCEEDED`, `CAPTURE_FULLY_REFUNDED`로 거절. 보관 기간 끝은 `forgetRefundRequestIds()`(키 기억만 삭제, 누계 유지)로 흉내
 - 칸: 시험 `OrderRefundLifecycleIntegrationTest.unknownRefundOlderThanPayPalRequestIdRetentionIsNotResent`. 수량 2 주문(단가 125원)에서 1개 환불(stub 환불 금액 0.09 USD). 첫 POST는 stub 처리 뒤 연결 종료. 작업 행 `created_at`을 46일 앞으로 이동, 키 망각 뒤 같은 멱등 키로 환불 재요청. 센 값: stub 환불 누계, 환불 POST 수(`providerCalls`)
 - 실행: `./gradlew :atlas-application:test --tests '<시험>' --rerun` 3번. 수가 결정적이라 호스트 잠금 없이 실행(시간 값 미사용)
 
@@ -52,8 +52,8 @@ sequenceDiagram
 
 | 칸 | 코드 | n | stub 환불 누계(첫 환불 0.09) | 결과 | 판정 |
 |---|---|---|---|---|---|
-| H1 | 현행(`f00412d3` + 시험) | 3 | 0.18·0.18·0.18 | 3/3 실패: "expected: 0.09 but was: 0.18" | ✓ H1 섬 |
-| H2 | 수정 | 3 | 0.09·0.09·0.09, 추가 POST 0, `PayPal refund was not resent` 로그 1건씩 | 3/3 통과 | ✓ H2 섬 |
+| H1 | 현행(`f00412d3` + 시험) | 3 | 0.18, 0.18, 0.18 | 3/3 실패: "expected: 0.09 but was: 0.18" | ✓ H1 섬 |
+| H2 | 수정 | 3 | 0.09, 0.09, 0.09, 추가 POST 0, `PayPal refund was not resent` 로그 1건씩 | 3/3 통과 | ✓ H2 섬 |
 | H3 | 수정 | 3 | 기존 시험 `lostRefundResponseStaysUnknownAndSameKeyReplayReusesProviderRequestId` | 3/3 통과 | ✓ H3 섬 |
 
 사전 등록과 다른 점: 첫 H1 3회는 시험 fixture를 수량 1 주문으로 잘못 만들어 전액 환불로 처리. 그때 두 번째 POST는 stub의 `CAPTURE_FULLY_REFUNDED`(422) 거절로 3/3 모두 누계 1배. 사전 등록 칸(부분 환불)과 다르므로 판정 제외, fixture를 수량 2로 수정한 뒤 위 3회 실행. 이 3회는 "전액 환불은 PayPal의 잔액 검사가 두 번째 환불을 막는다"는 문서 내용과 일치.
@@ -64,7 +64,7 @@ sequenceDiagram
 |---|---|
 | ![wiremock-journal-old](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-742/wiremock-journal-old.png) | ![wiremock-journal-new](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-742/wiremock-journal-new.png) |
 
-*도구: WireMock GUI(`holomekc/wiremock-gui:3.13.217`) 요청 기록과 psql. 창: 주문 20,000원(14.29 USD, 환율 stub 1,400), 1개 부분 환불 7.14 USD, 환불 작업 `created_at` 46일 이동 뒤 같은 `Idempotency-Key` 재요청, 결제 복구 worker 정지. 수정 전 같은 capture의 환불 POST 2건(status 200은 연결을 끊은 첫 요청, 201은 재전송), 수정 뒤 1건. 한계: 이 캡처의 금액은 7.14 USD로, 이 문서 결과 표의 0.09 USD·n = 3과 다른 수동 스택 실행. 판정의 정본은 위 표.*
+*도구: WireMock GUI(`holomekc/wiremock-gui:3.13.217`) 요청 기록과 psql. 창: 주문 20,000원(14.29 USD, 환율 stub 1,400), 1개 부분 환불 7.14 USD, 환불 작업 `created_at` 46일 이동 뒤 같은 `Idempotency-Key` 재요청, 결제 복구 worker 정지. 수정 전 같은 capture의 환불 POST 2건(status 200은 연결을 끊은 첫 요청, 201은 재전송), 수정 뒤 1건. 한계: 이 캡처의 금액은 7.14 USD로, 이 문서 결과 표의 0.09 USD, n = 3과 다른 수동 스택 실행. 판정의 정본은 위 표.*
 
 ## 변이 확인
 
@@ -80,7 +80,7 @@ sequenceDiagram
 |---|---|---|
 | PayPal이 키를 잊은 뒤 같은 키로 부분 환불 재전송 시 돈이 두 번 나가는 경로 | stub 재현 3/3. PayPal 문서의 만료 뒤 동작 미기재. 실제 PayPal에서는 45일 대기 필요로 미재현 | 중간(stub 모델과 보수적 가정) |
 | 수정 뒤 첫 요청에서 30일 지난 환불의 재전송 차단 | H2 3/3, 변이 3개 모두 실패 | 높음 수준 |
-| 결제 시도 쪽 재전송(authorize·capture·void)의 만료 뒤 돈 이중 이동 미발생 | PayPal 오류 목록 인용(ADR-0108 표)과 `final_capture: true` 코드 읽기. 미측정 | 중간(문서 근거) |
+| 결제 시도 쪽 재전송(authorize, capture, void)의 만료 뒤 돈 이중 이동 미발생 | PayPal 오류 목록 인용(ADR-0108 표)과 `final_capture: true` 코드 읽기. 미측정 | 중간(문서 근거) |
 | EXP-118의 중복 capture 호출 10~26%는 다른 JVM의 두 요청이 같은 `CAPTURE_PENDING`에서 capture를 예약한 결과 | 코드 읽기(`OwnerLockRegistry`는 JVM 안, `canExecutePhase`가 `CAPTURE_PENDING` 허용)와 1대 100건 대 2대 110~126건 | 중간(이 실험에서 미재측정) |
 
 ## 한계

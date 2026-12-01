@@ -11,7 +11,7 @@
 
 ## 환경과 방법
 
-- 환경: Apple 실리콘 Mac, Colima Docker VM, JDK 25.0.5.1, PostgreSQL 18.6(Testcontainers), Toxiproxy 2.12.0. 호스트 CPU·메모리 상세는 기록하지 않았다. 이 실험은 처리량이 아니라 상태 수렴을 보므로 시간 값은 참고용이다
+- 환경: Apple 실리콘 Mac, Colima Docker VM, JDK 25.0.5.1, PostgreSQL 18.6(Testcontainers), Toxiproxy 2.12.0. 호스트 CPU, 메모리 상세는 기록하지 않았다. 이 실험은 처리량이 아니라 상태 수렴을 보므로 시간 값은 참고용이다
 - 구성: 애플리케이션 JDBC → Toxiproxy → PostgreSQL. Toxiproxy의 프록시를 `enabled=false`로 바꾸면 listen 소켓을 닫고 열린 연결을 모두 끊는다. 다시 켜면 새 연결이 맺어진다. PostgreSQL 자체는 계속 살아 있어 이미 커밋된 데이터는 그대로이고 커밋 중이던 트랜잭션만 결과를 알 수 없다
 - location은 [EXP-064](EXP-064-location-fault-convergence.md)와 같은 메모리 모델(계약을 따르는 `MockWebServer`). location별 재고 40, 주문 80건이 각각 두 location에 1개씩 요구한다. 동시 12스레드로 `submit`한다
 - 장애: 별도 스레드가 80~300ms(`80 + random(220)`, seed 5)마다 프록시를 켰다 껐다 한다. 한 조건은 location 장애 없음, 다른 조건은 EXP-064와 같은 location 장애 폭풍(seed 31, 32)을 함께 넣는다. 장애 중에도 복구 worker(`recoverDue`)를 20회 돌린다
@@ -26,7 +26,7 @@
 | DB 끊김 횟수 / 전환 횟수 | 5 / 10 | 8 / 16 |
 | 장애 구간 길이 | 2,156ms | 3,523ms |
 | `submit`이 응답을 돌려준 주문 / 그중 `RESERVED` | 61 / 38 | 60 / 24 |
-| 호출자에게 예외로 전달된 횟수(`submit`·`recoverDue`) | 26 | 38 |
+| 호출자에게 예외로 전달된 횟수(`submit`, `recoverDue`) | 26 | 38 |
 | 장애 종료 뒤 복구 라운드 / 시간 | 135 / 4,459ms | 149 / 5,150ms |
 | `NEEDS_REVIEW` | 0 | 0 |
 | 최종 상태 | `RESERVED` 40, `FAILED` 37 | `RESERVED` 40, `FAILED` 33 |
@@ -71,10 +71,10 @@
 
 | 필요 | 도구 | 현재 상태 |
 | --- | --- | --- |
-| TCP 수준 연결 끊김·지연 | Toxiproxy 2.12.0 | 사용 중([EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), 이 실험). 프록시 `enabled` 토글로 끊김, toxic으로 지연·reset |
-| 컨테이너 kill·pause·stop·rm, 지연·손실(netem), CPU·메모리 스트레스 | Pumba(`alexei-led/pumba`) | **설치하지 않았고 실행하지 않았다.** README는 Docker, containerd, Podman 컨테이너를 대상으로 `kill`, `stop`, `pause`, `rm`, `netem delay`·`loss`, `stress`를 제공한다고 적는다. Colima Docker VM에서 `tc netem`이 동작하는지는 특권 컨테이너(`alpine` + `iproute2`)로 `tc qdisc add dev lo root netem delay 1ms`가 성공하는 것까지만 확인했다 |
+| TCP 수준 연결 끊김, 지연 | Toxiproxy 2.12.0 | 사용 중([EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), 이 실험). 프록시 `enabled` 토글로 끊김, toxic으로 지연, reset |
+| 컨테이너 kill, pause, stop, rm, 지연, 손실(netem), CPU, 메모리 스트레스 | Pumba(`alexei-led/pumba`) | **설치하지 않았고 실행하지 않았다.** README는 Docker, containerd, Podman 컨테이너를 대상으로 `kill`, `stop`, `pause`, `rm`, `netem delay`, `loss`, `stress`를 제공한다고 적는다. Colima Docker VM에서 `tc netem`이 동작하는지는 특권 컨테이너(`alpine` + `iproute2`)로 `tc qdisc add dev lo root netem delay 1ms`가 성공하는 것까지만 확인했다 |
 | Kubernetes 장애 주입 | Chaos Mesh | 이 저장소는 Kubernetes 없이 Docker Compose로 실행하므로 대상이 아니다. Chaos Mesh가 Kubernetes 전용이라는 점은 이 세션에서 다시 확인하지 않은 일반 지식이다 |
-| 스레드 덤프·JFR | `jcmd`, `jstack`, `jfr`, `jhsdb`(JDK 25.0.5.1에 포함) | 사용 가능함을 확인했다. 이번 실험에서는 멈춤(hang)이 관찰되지 않아 실제로 쓰지 않았다 |
+| 스레드 덤프, JFR | `jcmd`, `jstack`, `jfr`, `jhsdb`(JDK 25.0.5.1에 포함) | 사용 가능함을 확인했다. 이번 실험에서는 멈춤(hang)이 관찰되지 않아 실제로 쓰지 않았다 |
 
 다음에 hang이 관찰되면 정할 절차(아직 실행하지 않은 계획): 테스트 JVM이 설정한 시간 안에 끝나지 않을 때 `jcmd <pid> Thread.print`로 스레드 덤프를 5초 간격 3회 남기고, 풀 고갈이면 `Hikari` 메트릭(active, pending)과 함께 기록한다. 이 절차가 필요한 경우가 생기기 전까지는 도구를 추가하지 않는다.
 

@@ -2,13 +2,13 @@
 
 **추적 이슈:** [#434](https://github.com/Neo1228/ATLAS/issues/434)
 
-**상태:** 실측 완료 · 로컬, PostgreSQL 18.6 컨테이너
+**상태:** 실측 완료 ,  로컬, PostgreSQL 18.6 컨테이너
 
 ## 왜 이 실험을 했는가
 
 기존 crash 테스트는 두 종류뿐이었다. 하나는 Mockito spy 로 예외를 주입하는 것이고(`PaymentWorkflowCrashWindowIntegrationTest`), 다른 하나는 PayPal 응답 유실이다. **어느 것도 "commit 전에 DB 연결이 사라지면 디스크에 무엇이 남는가"를 보여주지 않는다.**
 
-이 질문이 중요한 이유는 원장이 두 테이블로 나뉘어 있기 때문이다. `settlement_journal`(분개 헤더)과 `settlement_entry`(차변·대변 줄)가 따로 INSERT 된다. 연결이 그 사이에 끊기면 **journal 만 남고 entry 가 없는 "고아 분개"** 가 생길 수 있고, 그러면 statement 가 차변 합 ≠ 대변 합인 분개를 읽는다.
+이 질문이 중요한 이유는 원장이 두 테이블로 나뉘어 있기 때문이다. `settlement_journal`(분개 헤더)과 `settlement_entry`(차변, 대변 줄)가 따로 INSERT 된다. 연결이 그 사이에 끊기면 **journal 만 남고 entry 가 없는 "고아 분개"** 가 생길 수 있고, 그러면 statement 가 차변 합 ≠ 대변 합인 분개를 읽는다.
 
 기존 문서(`docs/02-decisions/distributed-readiness.md`)와 EXP-017/042 는 동시성과 PayPal 장애는 다뤘지만, **DB 연결 손실**은 다루지 않았다.
 
@@ -56,6 +56,6 @@ Testcontainers PostgreSQL 18.6 에서, 진행 중인 transaction 의 백엔드 P
 
 ## 한계
 
-- 로컬 Testcontainers 단일 노드다. 네트워크 파티션·복제 지연·failover 는 다루지 않는다
+- 로컬 Testcontainers 단일 노드다. 네트워크 파티션, 복제 지연, failover 는 다루지 않는다
 - `pg_terminate_backend` 는 서버 측 종료다. 클라이언트 소켓만 끊기는 경우(`reset_peer`)는 Toxiproxy 가 필요하며, 이 실험에서는 다루지 않았다
 - 이 실험이 Toxiproxy 도입을 정당화하지는 않는다. `pg_terminate_backend` 로 같은 질문에 답할 수 있음을 확인했으므로, **별도 프록시 인프라 없이 결정적 테스트가 가능하다.**

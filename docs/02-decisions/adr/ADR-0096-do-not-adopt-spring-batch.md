@@ -7,7 +7,7 @@
 
 ## 문제
 
-Spring Batch를 도입하면 이점이 있는 곳이 있는가? 후보는 두 부류다. ① `@Scheduled` 메서드 15개(13개 클래스, 2026-11-26 `git grep` 기준). ② PayPal 잔액 보고서 가져오기(CSV 최대 10 MiB·10,000행). 새 dependency는 필요성과 대안을 확인해야 한다(`AGENTS.md`).
+Spring Batch를 도입하면 이점이 있는 곳이 있는가? 후보는 두 부류다. ① `@Scheduled` 메서드 15개(13개 클래스, 2026-11-26 `git grep` 기준). ② PayPal 잔액 보고서 가져오기(CSV 최대 10 MiB, 10,000행). 새 dependency는 필요성과 대안을 확인해야 한다(`AGENTS.md`).
 
 ## 결정
 
@@ -18,7 +18,7 @@ Spring Batch를 도입하면 이점이 있는 곳이 있는가? 후보는 두 �
 | 부류 | 작업 | 이미 하는 방식 | Batch가 더하는 것 | 판단 |
 |---|---|---|---|---|
 | lease/claim 폴링 | `PaymentRecoveryWorker`, `PayPalWebhookRetryWorker`, `PayoutDispatchWorker`, `ReservationEventWorker`, `LocationReservationWorker`, `LocationRestockWorker`(6개) | 행 단위 claim과 lease, 같은 DB에서 여러 인스턴스가 경쟁해도 한 행은 한 번만 | 없음. 끝나지 않는 큐 소비라 "작업 인스턴스가 끝나면 재시작"이라는 모델이 맞지 않는다 | 해당 없음 |
-| 만료·정리 sweep | `AdmissionTombstoneMaintenanceWorker`, `AuthThrottleMaintenanceWorker`, `InventoryReservationExpiryWorker`, `CheckoutFinalizationWorker` | 제한된 batch 크기, `SKIP LOCKED`, 지표 | 이력 테이블뿐. 한 번의 sweep이 몇 ms~초이고 다음 주기가 같은 일을 다시 한다 | 해당 없음 |
+| 만료, 정리 sweep | `AdmissionTombstoneMaintenanceWorker`, `AuthThrottleMaintenanceWorker`, `InventoryReservationExpiryWorker`, `CheckoutFinalizationWorker` | 제한된 batch 크기, `SKIP LOCKED`, 지표 | 이력 테이블뿐. 한 번의 sweep이 몇 ms~초이고 다음 주기가 같은 일을 다시 한다 | 해당 없음 |
 | 지표 gauge | `ScheduledExpiryMetricsWorker`, `ReturnInspectionMetrics`, `PayoutRiskMetrics` | 주기적 count 질의 | 없음 | 해당 없음 |
 | 유한 데이터셋 가져오기 | 잔액 보고서(`PayPalBalanceReportRunIngestionService`) | 보고서 SHA-256으로 중복 방지, 메모리 안 파싱 후 **한 트랜잭션**으로 저장(`createRunIfAbsent`) | 청크 재시작, skip | 아래 측정 |
 
@@ -47,7 +47,7 @@ Spring Batch를 도입하면 이점이 있는 곳이 있는가? 후보는 두 �
 
 ## 결과와 한계
 
-- 재검토 조건(하나라도 측정으로 확인되면): ① 한 번의 작업이 10분을 넘거나 그 실패 뒤 재실행 비용이 업무상 허용되지 않는 데이터셋이 생긴다(예: 판매자 수만 명 정산서 일괄 생성). ② 보고서 한도(10,000행·10 MiB)를 크게 올리는 요구가 생긴다. ③ 작업 실행 이력과 재시작을 운영자가 화면으로 요구한다
+- 재검토 조건(하나라도 측정으로 확인되면): ① 한 번의 작업이 10분을 넘거나 그 실패 뒤 재실행 비용이 업무상 허용되지 않는 데이터셋이 생긴다(예: 판매자 수만 명 정산서 일괄 생성). ② 보고서 한도(10,000행, 10 MiB)를 크게 올리는 요구가 생긴다. ③ 작업 실행 이력과 재시작을 운영자가 화면으로 요구한다
 - 한계: 이 판단은 단일 DB, 합성 CSV(전부 `Sale`, 일치 후보는 mock), PayPal 실제 보고서가 아닌 데이터의 측정에 기댄다. Spring Batch 6의 동작(재시작, 자원 없는 저장소)은 공식 문서 요약 수준으로만 확인했고 직접 시험하지 않았다. Spring Boot 4.1.2와의 호환 조합도 시험하지 않았다
 - 사용자 승인: 이 ADR은 에이전트가 근거를 정리한 제안이며 사용자 승인은 확인되지 않았다
 

@@ -17,13 +17,13 @@ broker가 20초 멈췄다 풀린 뒤 같은 workflow의 높은 `aggregateVersion
 
 ## 근거
 
-[EXP-091](../../03-experiments/EXP-091-kafka-first-delivery-order.md): 운영 클래스를 같은 재현기·같은 부하에서 교차 라운드로 비교했다. 수정 전 11/144, 수정 후 0/144(95% 상한 2.1%, Fisher p=0.0008, 탐색). 대안은 막지 못했다: `max.in.flight=1` 3/108, producer 교체 10/108, replica 1대 14/108(원래 설정 14/216). 변이 시험: 덩어리 상한 제거와 덩어리 사이 ack 대기 제거 모두 `KafkaReservationEventPublisherTest`가 실패한다.
+[EXP-091](../../03-experiments/EXP-091-kafka-first-delivery-order.md): 운영 클래스를 같은 재현기, 같은 부하에서 교차 라운드로 비교했다. 수정 전 11/144, 수정 후 0/144(95% 상한 2.1%, Fisher p=0.0008, 탐색). 대안은 막지 못했다: `max.in.flight=1` 3/108, producer 교체 10/108, replica 1대 14/108(원래 설정 14/216). 변이 시험: 덩어리 상한 제거와 덩어리 사이 ack 대기 제거 모두 `KafkaReservationEventPublisherTest`가 실패한다.
 
 ## 가정
 
 - 가정 1: 현재 부하(초당 40건)에서 relay 묶음은 대부분 한 덩어리이므로 처리량 영향이 작다. 측정하지 않았다(처리량 한계 시험 없음)
 - 가정 2: 이벤트 payload는 수백 바이트이므로 64KB 덩어리(추정 오버헤드 128바이트/레코드)는 파티션 하나에 몰려도 128KB batch 하나에 담긴다. payload가 크게 늘면 이 가정이 깨지므로 덩어리 크기를 같이 본다
-- 가정 3: 재현기(DB 없음, 메모리 이벤트 로그)의 결과가 실제 앱과 DB에서도 같다. 같은 publisher·producer 설정 클래스를 썼지만 실제 스택 반복은 하지 않았다
+- 가정 3: 재현기(DB 없음, 메모리 이벤트 로그)의 결과가 실제 앱과 DB에서도 같다. 같은 publisher, producer 설정 클래스를 썼지만 실제 스택 반복은 하지 않았다
 
 ## 한계
 
@@ -43,4 +43,4 @@ broker가 20초 멈췄다 풀린 뒤 같은 workflow의 높은 `aggregateVersion
 
 ## 실패 경로와 되돌리기
 
-되돌리기는 이 PR의 revert다(migration·기능 플래그 없음). `lease-duration` 검사도 함께 되돌아가며 운영 설정 변경은 없다. 재현기에서 `fix` 클래스를 `base` 클래스로 교체한 교차 라운드가 되돌리기 동작을 확인했고(위반 재발) git revert 배포 자체는 시험하지 않았다. 탐지: 재현기의 위반 감사(`load-tests/kafka-outage/RelayOrderRepro.java`), relay lag·failed counter.
+되돌리기는 이 PR의 revert다(migration, 기능 플래그 없음). `lease-duration` 검사도 함께 되돌아가며 운영 설정 변경은 없다. 재현기에서 `fix` 클래스를 `base` 클래스로 교체한 교차 라운드가 되돌리기 동작을 확인했고(위반 재발) git revert 배포 자체는 시험하지 않았다. 탐지: 재현기의 위반 감사(`load-tests/kafka-outage/RelayOrderRepro.java`), relay lag, failed counter.

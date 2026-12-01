@@ -17,16 +17,16 @@ EXP-015의 100k p95는 global 20.433 ms, broad 19.699 ms, needle 17.937 ms입니
 
 ## 결정
 
-V40에서 `product_listing_sort_idx` B-tree를 `product`에 생성합니다. Index key는 query의 `seller_sort_key`, `product_sort_key` 표현식과 **순서·collation까지 동일**합니다.
+V40에서 `product_listing_sort_idx` B-tree를 `product`에 생성합니다. Index key는 query의 `seller_sort_key`, `product_sort_key` 표현식과 **순서, collation까지 동일**합니다.
 
 이 선택은 query의 order/cursor 계약을 그대로 두고 PostgreSQL이 ordered index scan으로 `LIMIT`에 도달하도록 합니다. Seller-scoped listing은 V7 `product_seller_idx`를 계속 사용합니다. Keyword, category, channel, price semantics는 바꾸지 않습니다.
 
 ## 대안과 절충
 
 - **Raw `(seller_id, product_id)` index만 사용:** existing `product_seller_idx`가 이미 있으나 transformed Java UUID order와 표현식이 다르므로 global sort에 직접 쓸 수 없습니다
-- **UUID order를 바꿔 raw UUID B-tree 사용:** cursor ordering contract가 바뀌고 기존 clients/cursors·tests에 영향을 주므로 선택하지 않습니다
+- **UUID order를 바꿔 raw UUID B-tree 사용:** cursor ordering contract가 바뀌고 기존 clients/cursors, tests에 영향을 주므로 선택하지 않습니다
 - **Materialized/generated sort-key columns:** 쓰기 경로와 schema를 넓히고 key derivation을 DB에 복제해야 합니다. Exact expression index로 같은 결과를 낮은 변경량으로 얻으므로 우선 선택하지 않습니다
-- **Substring search index:** `position(:keyword in lower(name))`는 trigram/substring access path가 아니며, 별도 search design·write cost가 필요합니다. 이번 변경은 정렬 bottleneck만 해결합니다
+- **Substring search index:** `position(:keyword in lower(name))`는 trigram/substring access path가 아니며, 별도 search design, write cost가 필요합니다. 이번 변경은 정렬 bottleneck만 해결합니다
 
 Expression index는 product insert 및 seller/product key 변경 시 유지비와 cache/storage 비용을 추가합니다. 100k synthetic products에서 측정된 index size는 9,352 kB였습니다. Insert/write amplification은 별도로 측정하지 않았으므로 운영 write 비용 수치를 주장하지 않습니다. Migration은 regular `CREATE INDEX`이며 대형 production table에서는 build/lock 영향과 배포 시간을 사전에 평가해야 합니다.
 
@@ -48,7 +48,7 @@ EXP-028의 100k product synthetic workload, 단일 PostgreSQL 18.6 session, warm
 
 V40 적용 직후 seller-scoped listing이 같은 query를 공유한다는 점이 문제가 되었습니다. seller scope에서는 `seller_sort_key`가 상수인데도 `ORDER BY p.seller_sort_key, p.product_sort_key`가 그대로 남아, leading key가 `seller_sort_key`인 V40 index를 `seller_id = ?` equality와 결합할 수 없었습니다.
 
-로컬 합성 측정(100 seller · 100k Product · warm cache · first page):
+로컬 합성 측정(100 seller ,  100k Product ,  warm cache ,  first page):
 
 | seller-scoped first page | plan | time |
 | --- | --- | ---: |

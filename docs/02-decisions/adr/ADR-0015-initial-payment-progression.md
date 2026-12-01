@@ -19,8 +19,8 @@
 
 - 당시 provider adapter는 PostgreSQL에 operation phase, `requestId`, 결과 상태를 저장
 - 같은 `(phase, requestId, idempotencyKey)` 재요청은 기존 결과 replay. 다음 scripted result는 새 key에서만 진행
-- 외부 operation result를 먼저 저장하고, Order·Inventory·Settlement·Fulfillment 변경은 별도 업무 transaction에서 수행
-- `reconcile`·`cancel`은 idempotent key로 보호. 입력 key 최대 길이 221자; 내부 suffix를 포함한 저장 컬럼은 `VARCHAR(255)`
+- 외부 operation result를 먼저 저장하고, Order, Inventory, Settlement, Fulfillment 변경은 별도 업무 transaction에서 수행
+- `reconcile`, `cancel`은 idempotent key로 보호. 입력 key 최대 길이 221자; 내부 suffix를 포함한 저장 컬럼은 `VARCHAR(255)`
 - 별도 polling worker는 도입하지 않고 명시적 reconciliation 사용
 
 ## 근거와 결과
@@ -29,7 +29,7 @@
 
 ## 후속 결정
 
-D-081에서 PayPal Sandbox authorization/capture/void/refund와 확인된 provider result 반영을 승인·구현. Current idempotency, webhook, timeout/unknown-result recovery는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md)과 [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조.
+D-081에서 PayPal Sandbox authorization/capture/void/refund와 확인된 provider result 반영을 승인, 구현. Current idempotency, webhook, timeout/unknown-result recovery는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md)과 [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조.
 
 ## 관련 자료
 
