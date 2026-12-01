@@ -1,0 +1,32 @@
+EXP-143 / EXP-100 재실행: 실제 publisher 클래스 재현기 출력 (2026-12-01)
+
+팔 구분(실행 시작 줄):
+  before: CHUNK_BYTES=false  producer={batch.size=null(기본 16KB), linger.ms=5}
+  after : CHUNK_BYTES=true   producer={batch.size=131072, linger.ms=1000}
+
+1) 음성 대조군: 브로커에 v2 다음 v1을 직접 주입한 5건 중 5건을 감사가 검출했다.
+   (감사 함수가 살아 있음을 보이는 대조. 아래 원 캠페인 조건의 0은 미검출이 아니다.)
+
+draw trial1 step 1 key 3f6e9012-b356-4507-bf67-6aab0f9dc188
+  delivery order: p0@147 seq=401 v=2 (step 1) -> p0@148 seq=402 v=1 (step 1)
+partition eventSeq decreases (trial1):
+  p0 decreases=1 offset=142 385->385
+  p2 decreases=1 offset=117 386->383
+
+2) 원래 조건(pause 20초, poll 모양, before): 32 시행-단계 중 역행 0, 누락 0.
+   장애는 실제로 전달 실패를 만들었다: 중복 8,530건(재전송). violations=0.
+   파티션별 eventSeq 감소 구간은 0건이라 덤프할 역행 구간이 없다.
+
+3) pause 길이 스윕(before, 조건마다 8 시행-단계):
+   pause10  violations=0 duplicates=64
+   pause15  violations=0 duplicates=64
+   pause18  violations=0 duplicates=54
+   pause20  violations=0 duplicates=2106
+   pause22  violations=0 duplicates=3370
+   pause25  violations=0 duplicates=3358
+
+4) full 묶음 모드(before, 500건이 모일 때만 전송, pause 20초): 16 시행-단계 역행 0, 중복 4,000.
+5) after(main, pause 20초, poll): 24 시행-단계 역행 0, 누락 0, 중복 480.
+
+해석과 한계는 docs/03-experiments/EXP-100-kafka-first-delivery-fix-real-stack.md의
+"재실행: 실제 publisher 클래스 재현기" 절에 있다.
