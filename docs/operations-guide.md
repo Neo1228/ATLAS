@@ -616,7 +616,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 
 `paypal-sandbox-order-smoke`는 order를 1회 생성. approval URL은 `PAYPAL_SHOW_APPROVAL_URL=true`일 때만 출력되는 일회용 민감 링크라 로컬 외부 로그, PR에 복사 금지.
 
-1. 출력된 approval URL을 브라우저에서 열고 Sandbox Buyer로 승인. PayPal return은 loopback `127.0.0.1:18080`의 ATLAS app으로 돌아오며, 실제 Sandbox authorization/capture를 수행한다.
+1. 출력된 approval URL을 브라우저에서 열고 Sandbox Buyer로 승인. PayPal return은 loopback `127.0.0.1:18080`의 ATLAS app으로 돌아오며, 실제 Sandbox authorization/capture 단계.
 2. 출력된 checkout ID를 사용해 capture 결과 확인
 
 PayPal Sandbox order 생성:
@@ -930,7 +930,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 
 보상 재시도를 모두 쓴 예약 workflow(`recovery.max-attempts`, 기본 8회)는 `NEEDS_REVIEW` 상태. 원격 재고가 `CLAIMED`로 남은 건은 TTL이 풀어 주지 않으므로 아래 gauge로 먼저 확인.
 
-지표 이름은 접두사 `atlas.order.inventory.`를 생략한다.
+지표 이름은 접두사 `atlas.order.inventory.`를 생략.
 
 | 지표 | 의미 |
 |---|---|
@@ -956,7 +956,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 - 경계: gate는 거절 비용을 앞으로 옮길 뿐. 재고 정합성의 정본은 계속 inventory-location의 조건부 UPDATE
 - 기본값: 모두 비활성
 
-환경 변수 이름은 `atlas.order-inventory-reservation.admission-gate.*` 속성에서 `.`과 `-`를 `_`로 바꾸고 대문자로 쓴 것. 아래 표는 접두사 `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_`를 생략한다.
+환경 변수 이름은 `atlas.order-inventory-reservation.admission-gate.*` 속성에서 `.`과 `-`를 `_`로 바꾸고 대문자로 쓴 것. 아래 표는 접두사 `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_`를 생략.
 
 | 이름 | 기본값 | 의미 |
 |---|---|---|
@@ -1076,7 +1076,7 @@ curl -X POST "$BASE/api/skus/$SELLER_ID/$SKU_ID/queue-tickets" \
 - `estimatedWaitSeconds`: `ceil(position / K) × TTL` 상한. 확정 시간 미해당
 
 1. `GET /api/skus/{sellerId}/{skuId}/queue-tickets/{ticketId}`로 상태를 확인하되 `retryAfterSeconds`보다 자주 조회하지 않고, 조회는 상태 미변경.
-1. 장바구니 checkout에 ticket 전달. `X-Atlas-Queue-Ticket` header가 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치, `Retry-After`), slot을 쥐었으면 진행한다.
+1. 장바구니 checkout에 ticket 전달. `X-Atlas-Queue-Ticket` header가 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치, `Retry-After`), slot 확보 시 통과.
 
 ```sh
 curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
@@ -1090,7 +1090,7 @@ curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
 
 ## 이벤트 로그와 Kafka relay (선택)
 
-예약 workflow의 상태 전이는 baseline(`V1__baseline.sql`)의 trigger가 `order_inventory_event`에 기록. 외부 consumer가 필요할 때만 relay 활성([ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md)). 환경 변수 이름은 `atlas.order-inventory-reservation.event-relay.*` 속성에서 위와 같은 규칙으로 생성. 아래 표는 접두사 `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_`를 생략한다.
+예약 workflow의 상태 전이는 baseline(`V1__baseline.sql`)의 trigger가 `order_inventory_event`에 기록. 외부 consumer가 필요할 때만 relay 활성([ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md)). 환경 변수 이름은 `atlas.order-inventory-reservation.event-relay.*` 속성에서 위와 같은 규칙으로 생성. 아래 표는 접두사 `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_`를 생략.
 
 | 이름 | 기본값 | 의미 |
 |---|---|---|
