@@ -42,6 +42,7 @@ batch_mode="${BATCH_MODE:-poll}"
 claim_latency="${CLAIM_LATENCY_MS:-}"
 claim_fixed="${CLAIM_FIXED_MS:-}"
 cpu_stress="${CPU_STRESS:-0}"
+kafka_clients_jar="${KAFKA_CLIENTS_JAR:-}"
 run_id="${RUN_ID:-}"
 drain="${DRAIN_S:-90}"
 port="${PORT:-19093}"
@@ -79,6 +80,11 @@ if [ "$arm" = "before" ]; then
     "$overlay/src/com/atlas/application/service/impl/KafkaReservationEventPublisher.java" \
     "$overlay/src/com/atlas/application/config/ReservationEventConfiguration.java"
   classpath="$overlay/cls:$classpath"
+fi
+
+if [ -n "$kafka_clients_jar" ]; then
+  [ -f "$kafka_clients_jar" ] || { echo "KAFKA_CLIENTS_JAR not found: $kafka_clients_jar" >&2; exit 2; }
+  classpath="$kafka_clients_jar:$classpath"
 fi
 
 mkdir -p "$work/driver" "$out"
