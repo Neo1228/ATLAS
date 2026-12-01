@@ -210,7 +210,7 @@
 
 측정에 쓴 하네스·원자료는 저장소 미업로드.
 
-- 마감 문장은 `SettlementBalanceCheckpointRepository`(`pending` / `recordPending` / `batchEnd` / `fold` / `advanceCursor`)와 `SettlementBalanceCheckpointServiceImpl.foldOnce`에 그대로 있다
+- 마감 문장은 `SettlementBalanceCheckpointRepository`(`pending` / `recordPending` / `batchEnd` / `fold` / `advanceCursor`)와 `SettlementBalanceCheckpointServiceImpl.foldOnce`에 그대로 유지
 - 하네스는 그 문장을 한 plpgsql 함수(`exp142_fold_once(interval '5 minutes')`)로 옮겨 1회/초 호출한 것
 
 1. `postgres:18.6` 컨테이너(`atlasexp=lt`)에 V1~V24를 적용.

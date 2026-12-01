@@ -49,7 +49,7 @@
 
 #### 채택 규칙 (측정 전 고정)
 
-- 실제 임베딩으로 라벨 64건 품질이 기준선을 넘어야 한다
+- 실제 임베딩으로 라벨 64건 품질의 기준선 통과
 - 임베딩 생성 + ANN + 필터를 포함한 종단 p95가 200 ms 이하
 - 저장·색인 비용이 정당화될 때만 API에 연결
 - 임베딩 공급자가 없으면 합성 벡터로 비용만 재고 API 연결 전에 중단
@@ -164,8 +164,8 @@ HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 
 2. 임베딩 공급자가 없어 recall@10·nDCG@10 미측정. 기존 n-gram은 라벨 64건 recall@5 0.956, nDCG@5 0.771이고 10만 상품 p95 49.9 ms. 품질 근거 없는 대체 불가.
 3. 저장은 DB 202 → 590 MB(2.9배), HNSW 생성 36~124초, 1만 벡터 삽입 3.3배이고 이 비용을 정당화할 측정된 병목 0건.
 4. 필터 ANN은 11% 선택도에서 상위 10건 중 4건만 반환
-   - 실제 검색은 상태, 채널, 가격 필터를 항상 걸므로 iterative scan이나 ef_search를 상향한다
-   - 그 비용과 정확도 trade-off는 별도로 측정한다
+   - 실제 검색은 상태, 채널, 가격 필터를 항상 걸므로 iterative scan이나 ef_search 상향
+   - 그 비용과 정확도 trade-off는 별도 측정
 5. ANN의 DB 시간 이득(3.5 ms → 0.1 ms)은 질의당 임베딩 호출이 더해지면 소멸 가능하고, 그 호출 지연은 미측정.
 
 - ADR-0053의 "측정된 병목에만 인프라를 추가한다" 기준도 미충족
@@ -202,4 +202,4 @@ HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 
 5. 질의 64개는 `bench_vec`에 넣고 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 5바퀴 돌려 `Execution Time`을 수집. 정확한 top-10은 `enable_indexscan=off`, `enable_bitmapscan=off`로 같은 질의를 돌려 비교.
 6. 필터는 `product.status='ACTIVE'`, `product_channel_availability`의 `ONLINE_STORE` 가용, `seller_sku.price_won >= 90000`을 사용하고 가격은 상품별 1행 `10000 + abs(hashtext(product_id::text)) % 90001`원.
 
-측정에 쓴 일회성 스크립트와 원자료는 저장소 미업로드. 위 SQL로 같은 표를 재생성 가능한다.
+측정에 쓴 일회성 스크립트와 원자료는 저장소 미업로드. 위 SQL로 같은 표를 재생성할 수 있다.
