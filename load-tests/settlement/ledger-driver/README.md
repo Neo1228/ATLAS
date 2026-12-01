@@ -57,9 +57,20 @@ OUT=~/atlas-ledger-driver ./$D/run.sh cells
 `run.sh`가 출력하는 `cells.txt` 열은 `arm W n tps p50_ms p95_ms load1_before load1_after other_stack`이다(`n`은 트랜잭션 수).
 p50·p95는 pgbench `--log`의 트랜잭션 지연(µs)을 정렬해 계산한다.
 
-조정 변수(기본값): `JOURNALS=98000 BG_SELLERS=5000 BG_JOURNALS=200 BT=60 BW=30 AT=150 AW=80`.
+조정 변수(기본값): `SCALE=392k TAIL_ROWS JOURNALS=98000 BG_SELLERS=5000 BG_JOURNALS=200 BG_JOURNALS_TOTAL=1336220 BT=60 BW=30 AT=150 AW=80`.
 `BT`/`BW`/`AT`/`AW`는 pgbench `-t`(클라이언트당 트랜잭션 수)다. before는 한 트랜잭션이 수십~수백 ms라
 60/30으로 p95 표본을 확보하고, after는 꼬리 성장을 묶으려고 150/80으로 둔다(트랜잭션당 꼬리 3행).
+
+## 규모 두 가지
+
+`SCALE=392k`(기본)는 판매자 항목 392,000건 + 배경 4,000,000건이고, `SCALE=9.7m`은 EXP-114 데이터 규모다:
+대상 판매자 4명(분개 980/9,800/98,000/980,000 → 항목 3,920/39,200/392,000/3,920,000)과
+배경 판매자 5,000명(Zipf s=1.1, 합계 1,336,220 분개). 9.7m의 배경 분개는 모두 capture 모양이라
+분개 수(약 2.42M)가 EXP-114(2.11M)보다 많고 항목 수는 9,700,000으로 맞춘다. EXP-114는 checkout·refund·payout
+분개가 4개가 아닌 항목을 만들어 평균 4.6개였기 때문이다.
+
+`TAIL_ROWS`(392k 기본 1,200, 9.7m 기본 200)가 꼬리 크기, `BG_JOURNALS_TOTAL`이 9.7m 배경 분개 합계다.
+9.7m 셀은 대상 판매자를 `TARGET=00000000-0000-0000-0000-000001000000`(1m)로 두고 잰다.
 
 ## 데이터
 
