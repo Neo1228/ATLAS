@@ -2,8 +2,8 @@
 
 ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 
-- 흐름: 상품 탐색·장바구니·PayPal 결제 → 주문 이행·정산
-- 정합성: 결제·재고·원장 데이터 정합성까지 포함
+- 흐름: 상품 탐색, 장바구니, PayPal 결제 → 주문 이행, 정산
+- 정합성: 결제, 재고, 원장 데이터 정합성까지 포함
 - 범위: 한정 판매 외 일반 거래 포함
 
 > [!IMPORTANT]
@@ -16,8 +16,8 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 
 - 본체(파랑): application, 주 PostgreSQL, 개발용 메일 서버. 모듈 7개가 한 프로세스에서 실행
 - 선택 영역(회색): 재고 예약, 결제, Redis, Kafka. 설정으로만 동작하며 기본값은 비활성
-- 기동 대상: 기본은 PostgreSQL. application·메일 서버는 `observability`·`loadtest`·`edge-cache` 프로파일, 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일에서 기동
-- 아이콘: Spring·Redis는 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus·Grafana는 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) 라이브러리
+- 기동 대상: 기본은 PostgreSQL. application, 메일 서버는 `observability`, `loadtest`, `edge-cache` 프로파일, 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일에서 기동
+- 아이콘: Spring, Redis는 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus, Grafana는 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) 라이브러리
 - 아이콘 라이선스: [excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw. 각 제품 상표는 소유자 귀속
 
 ## 현재 기능과 모듈
@@ -26,18 +26,18 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 
 | 모듈 디렉터리 | 책임 |
 |---|---|
-| `atlas-application/` | Spring Boot 실행, HTTP API/controller, 보안·공통 오류·scheduler 설정, Flyway migration |
+| `atlas-application/` | Spring Boot 실행, HTTP API/controller, 보안, 공통 오류, scheduler 설정, Flyway migration |
 | `atlas-account/` | Buyer account, Seller profile, JWT access token과 rotating refresh session, family 기반 즉시 revoke 및 기기별 session 관리 |
-| `atlas-catalog/` | Seller, Product·category·SKU, 가격, 판매 상태와 channel별 판매 가능 여부 |
+| `atlas-catalog/` | Seller, Product, category, SKU, 가격, 판매 상태와 channel별 판매 가능 여부 |
 | `atlas-admission/` | FIFO queue, ticket, checkout slot과 queue policy, Campaign과 구매 자격 |
 | `atlas-inventory/` | Stock pool, reservation, fulfillment location, capacity 조정과 transfer |
-| `atlas-inventory-location/` | Inventory bounded context의 독립 Spring Boot runtime. process당 fulfillment location 하나와 별도 PostgreSQL을 사용하며 예약·claim·release·만료를 처리 |
-| `atlas-order/` | Seller별 주문·항목, Buyer 주문 내역(cursor), 배송·반품·환불, Buyer cart와 cart item |
+| `atlas-inventory-location/` | Inventory bounded context의 독립 Spring Boot runtime. process당 fulfillment location 하나와 별도 PostgreSQL을 사용하며 예약, claim, release, 만료를 처리 |
+| `atlas-order/` | Seller별 주문, 항목, Buyer 주문 내역(cursor), 배송, 반품, 환불, Buyer cart와 cart item |
 | `atlas-payment/` | PayPal Sandbox authorization/capture/refund, webhook과 payment recovery |
 | `atlas-settlement/` | Capture/refund 내부 ledger, Seller별 allocation과 statement |
-| `atlas-ai/` | AI 기능. OpenAI 호환 chat completions 클라이언트(`provider`, tool calling, 시간 제한, 재시도, 대화별 토큰 예산), 대화형 쇼핑 비서(상품 검색·장바구니·checkout 도구를 구매자 권한과 구매자 지출 상한 아래 실행하고, 결제는 기존 PayPal 승인 링크로만 시작, [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)), order가 소유한 반품 권고 검토 계약의 LLM 구현. 도메인 모듈은 이 모듈 비의존. 기본 비활성 |
+| `atlas-ai/` | AI 기능. OpenAI 호환 chat completions 클라이언트(`provider`, tool calling, 시간 제한, 재시도, 대화별 토큰 예산), 대화형 쇼핑 비서(상품 검색, 장바구니, checkout 도구를 구매자 권한과 구매자 지출 상한 아래 실행하고, 결제는 기존 PayPal 승인 링크로만 시작, [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)), order가 소유한 반품 권고 검토 계약의 LLM 구현. 도메인 모듈은 이 모듈 비의존. 기본 비활성 |
 
-상품 관련도 검색 `GET /api/products/search`는 한국어(조사·오타 포함)와 영어를 찾고 LLM 없이 동작(라벨 질의 64건 recall@5 0.956, [EXP-120](docs/03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md)).
+상품 관련도 검색 `GET /api/products/search`는 한국어(조사, 오타 포함)와 영어를 찾고 LLM 없이 동작(라벨 질의 64건 recall@5 0.956, [EXP-120](docs/03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md)).
 
 각 기능의 API 동작과 운영 절차는 [기능 상세와 운영 가이드](docs/operations-guide.md) 참조.
 
@@ -54,13 +54,13 @@ flowchart LR
     Checkout --> Payment[PayPal Sandbox]
     Payment -->|확인된 capture| Order[Seller별 주문]
     Order --> Ledger[내부 정산 ledger]
-    Order --> Fulfillment[배송·반품]
-    Fulfillment -->|검수 결과| Refund[환불·재고 반영]
+    Order --> Fulfillment[배송, 반품]
+    Fulfillment -->|검수 결과| Refund[환불, 재고 반영]
     Account[JWT account principal] -. 소유자 검증 .-> Cart
     Account -. 소유자 검증 .-> Checkout
 ```
 
-PayPal API 호출은 DB transaction 밖에서 수행. 확인된 응답만 주문·재고·ledger 상태에 반영하며, 결과가 불명확하면 기존 attempt 확인 시점까지 재고 hold 유지.
+PayPal API 호출은 DB transaction 밖에서 수행. 확인된 응답만 주문, 재고, ledger 상태에 반영하며, 결과가 불명확하면 기존 attempt 확인 시점까지 재고 hold 유지.
 
 ## 로컬 개발
 
@@ -86,7 +86,7 @@ DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.
 - 이전 버전 로컬 DB: Flyway 이력 불일치 → `docker compose down -v`로 볼륨 삭제 후 재기동
 - 이후 변경: 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가
 
-선택 구성: PayPal Payouts·독립 inventory-location 실행·부하 측정·핫 SKU gate·Kafka relay.
+선택 구성: PayPal Payouts, 독립 inventory-location 실행, 부하 측정, 핫 SKU gate, Kafka relay.
 
 설정과 절차는 [운영 가이드](docs/operations-guide.md) 참조.
 
@@ -94,7 +94,7 @@ DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.
 
 키 없이 로컬 Ollama Qwen으로 비서 실행.
 
-쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen 실행 순서. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`·`BUYER_REF`는 로그인 응답의 `accessToken`·`buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증복구)). 실제 모델 평가 결과와 한계는 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md)에 존재.
+쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen 실행 순서. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`, `BUYER_REF`는 로그인 응답의 `accessToken`, `buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증복구)). 실제 모델 평가 결과와 한계는 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md)에 존재.
 
 ```sh
 OLLAMA_HOST=127.0.0.1:11434 ollama serve &   # 이 기기에서만 듣는다
@@ -107,13 +107,13 @@ curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authoriz
   -H 'Content-Type: application/json' -d '{"message": "요가 매트 2개 담아줘"}'
 ```
 
-- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행·거절과 사유)가 정본
+- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행, 거절과 사유)가 정본
   - 결제는 앱이 보여 준 `cart.totalWon`을 구매자가 확인해 다음 차례에 `"confirmedTotalWon"`으로 보내야 `start_checkout`의 PayPal 승인 링크 생성
   - 상한이 없으면 결제를 미시작
 - 환율 공급자 기본값 `bok-ecos`는 `BOK_ECOS_API_KEY`가 없으면 환율을 읽지 못하고, `start_checkout`이 `PAYMENT_PROVIDER_UNAVAILABLE`로 실패(#748 관측). key 없이 데모하려면 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`를 위 `bootRun`과 같은 shell에 추가
 - 판매자 반품 권고 `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation` `{"items": [{"orderItemId": "<uuid>", "condition": "OPENED"}]}`는 LLM 없이 결정 규칙으로 응답([ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md))
   - LLM 검토 층은 `ATLAS_LLM_ENABLED`와 따로 `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`로 활성
-  - qwen2.5 3b·1.5b는 평가 미통과로 미활성([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md))
+  - qwen2.5 3b, 1.5b는 평가 미통과로 미활성([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md))
 - 되돌리기: `ATLAS_LLM_ENABLED=false`로 재시작(대화 API는 503 `ASSISTANT_DISABLED`, 검색과 반품 권고는 그대로). 끝나면 `ollama stop qwen2.5:3b`와 `ollama serve` 중지
 
 ### 검증
@@ -128,7 +128,7 @@ git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 Docker context에서 `DOCKER_HOST`를 설정하고 `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` 사용. 기기별 socket path 고정 금지.
 
 > [!WARNING]
-> V6 migration은 빈 데이터베이스에서 시작하는 경우만 지원. 기존 application table에 행이 있으면 DDL 전 중단. 자동 변환·backfill 미지원. 상세 기준은 [ADR-0006](docs/02-decisions/adr/ADR-0006-v6-clean-start.md) 참고.
+> V6 migration은 빈 데이터베이스에서 시작하는 경우만 지원. 기존 application table에 행이 있으면 DDL 전 중단. 자동 변환, backfill 미지원. 상세 기준은 [ADR-0006](docs/02-decisions/adr/ADR-0006-v6-clean-start.md) 참고.
 
 ## 문서 지도
 
@@ -136,13 +136,13 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 
 | 확인할 내용 | 정본 |
 |---|---|
-| 기능 요구사항·불변조건·미결정 정책 | [요구사항 인덱스](docs/01-requirements/requirements-index.md) |
+| 기능 요구사항, 불변조건, 미결정 정책 | [요구사항 인덱스](docs/01-requirements/requirements-index.md) |
 | 승인된 결정과 현재 상태 | [결정 로그](docs/00-governance/decision-log.md) |
 | 설계 결정과 근거 | [설계 결정 기록(ADR)](docs/02-decisions/adr/) |
-| PayPal 결제 통화·FX 스냅샷 | [ADR-0030](docs/02-decisions/adr/ADR-0030-paypal-currency-boundary.md) |
-| AI 비서·반품 권고 | [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md), 실제 모델 평가 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md) |
-| 성능·장애 가설, workload와 측정 결과 | [실험 기록](docs/03-experiments/) |
-| 코드 규칙·테스트·GitHub Markdown 작성법 | [저장소 작업 규칙](AGENTS.md) |
+| PayPal 결제 통화, FX 스냅샷 | [ADR-0030](docs/02-decisions/adr/ADR-0030-paypal-currency-boundary.md) |
+| AI 비서, 반품 권고 | [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md), 실제 모델 평가 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md) |
+| 성능, 장애 가설, workload와 측정 결과 | [실험 기록](docs/03-experiments/) |
+| 코드 규칙, 테스트, GitHub Markdown 작성법 | [저장소 작업 규칙](AGENTS.md) |
 | 외부 참고자료와 적용 한계 | [참고 자료 목록](docs/00-governance/reference-register.md) |
 | 기능별 API 동작과 운영 절차 | [기능 상세와 운영 가이드](docs/operations-guide.md) |
 
@@ -150,9 +150,9 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 
 분산 이행 8단계별 근거 상태. 4단계의 hot SKU gate는 4a로 분리.
 
-- 상태: `검증 완료`(근거 문서·테스트·실험 존재), `부분`(일부만 근거), `미구현`
+- 상태: `검증 완료`(근거 문서, 테스트, 실험 존재), `부분`(일부만 근거), `미구현`
 - 한계: 실험은 모두 로컬 단일 호스트 탐색적 측정. 운영 보장 대상 제외
-- 원본: 측정값·조건·한계를 단계별로 적은 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조
+- 원본: 측정값, 조건, 한계를 단계별로 적은 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조
 
 | 단계 | 상태 | 근거 문서 |
 | --- | --- | --- |
@@ -163,5 +163,5 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 | 4a. 핫 SKU admission gate (선택) | 부분 | [ADR-0066](docs/02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](docs/03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md) |
 | 5. 독립 결제 서비스 | 부분 | [ADR-0038](docs/02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](docs/02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](docs/03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md), [EXP-077](docs/03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](docs/03-experiments/EXP-081-paypal-double-vs-sandbox.md) |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) | [ADR-0067](docs/02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](docs/03-experiments/EXP-061-event-log-fanout-and-replay.md), [EXP-067](docs/03-experiments/EXP-067-event-consumer-contract.md), [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md), [EXP-078](docs/03-experiments/EXP-078-relay-lease-length.md) |
-| 7. 부분 이행·부분 환불 | 부분 | [ADR-0061](docs/02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](docs/03-experiments/EXP-054-location-split-allocation.md) |
+| 7. 부분 이행, 부분 환불 | 부분 | [ADR-0061](docs/02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](docs/03-experiments/EXP-054-location-split-allocation.md) |
 | 8. 장애 주입 | 부분 | [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-070](docs/03-experiments/EXP-070-real-stack-fault-injection.md), [EXP-071](docs/03-experiments/EXP-071-production-like-fault-injection.md), [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md) |
