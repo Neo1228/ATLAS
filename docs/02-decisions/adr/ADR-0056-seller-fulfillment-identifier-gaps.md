@@ -1,4 +1,4 @@
-# ADR-0056: 판매자 이행 흐름의 식별자 공백을 API 계약으로 메운다
+# ADR-0056: 판매자 이행 식별자 공백과 API 계약
 
 - 상태: Accepted
 - 날짜: 2026-11-20
@@ -11,7 +11,7 @@ DB 성능, 동시성 작업을 마친 뒤 **제품과 API 표면**을 점검했�
 
 발견은 세 가지였고, 모두 성능과 무관한 **계약 공백**이다.
 
-## 1. 판매자가 orderId·orderItemId 를 알 수 없다
+## 1. 판매자 orderId·orderItemId 미제공
 
 모든 이행 API 가 이 식별자를 요구한다.
 
@@ -23,8 +23,8 @@ DB 성능, 동시성 작업을 마친 뒤 **제품과 API 표면**을 점검했�
 
 그런데:
 
-- `OrderItemResponse` 에 **`orderItemId` 가 없었다**
-- **판매자 주문 목록 API 가 없었다** (구매자 목록만 존재)
+- `OrderItemResponse` 에 **`orderItemId` 부재**
+- **판매자 주문 목록 API 부재** (구매자 목록만 존재)
 
 증거는 명확하다. 이 저장소의 통합 테스트 3곳이 이 값을 **JDBC 로 직접 조회**하고 있었다.
 
@@ -33,9 +33,9 @@ DB 성능, 동시성 작업을 마친 뒤 **제품과 API 표면**을 점검했�
 jdbc.queryForObject("SELECT order_item_id FROM order_item WHERE order_id=?", UUID.class, ...);
 ```
 
-테스트가 우회한다는 것은 API 로는 불가능하다는 뜻이다. 판매자는 HTTP 만으로 **첫 이행 호출조차 만들 수 없었다.**
+테스트가 우회한다는 점은 API 로는 불가능하다는 뜻이다. 판매자는 HTTP 만으로 **첫 이행 호출조차 불가능했다.**
 
-## 2. 지급이 REQUESTED 에 영구히 머문다
+## 2. 지급 REQUESTED 영구 잔류
 
 `SettlementPayoutService` 는 `approve`/`markSent`/`confirm`/`fail` 을 구현했지만, **컨트롤러가 하나도 노출하지 않았다.**
 
@@ -50,7 +50,7 @@ available = balance.payableAmountWon − payouts.pendingAmount(sellerId)
 
 `SellerPayoutController` 의 javadoc 은 이 누락을 인정하고 있었다("지급 실행 주체가 정해지면 추가한다"). 인정은 했지만 **돈이 묶이는 결과**는 남아 있었다.
 
-## 3. 환불 실패가 "환불 완료"로 기록된다
+## 3. 환불 실패의 "환불 완료" 기록
 
 `OrderReturnServiceImpl` 은 검수 성공 후 provider 환불 결과를 **확인하지 않고** 반품을 `REFUND_RECORDED` 로 확정했다.
 
@@ -63,10 +63,10 @@ OrderReturnStatus status = ... : OrderReturnStatus.REFUND_RECORDED;
 provider 환불이 `FAILED` 면:
 
 - 판매자 화면: "환불 완료"
-- 구매자: **돈을 받지 못함**
-- 재시도: `executeRefundOperation` 이 terminal `FAILED` 를 보고 즉시 반환하므로 **자동 재시도도 없음**
+- 구매자: **돈 미수령**
+- 재시도: `executeRefundOperation` 이 terminal `FAILED` 를 보고 즉시 반환하므로 **자동 재시도 부재**
 
-이는 **금전 상태에 대한 거짓**이다.
+이는 **금전 상태와 다른 거짓 기록**이다.
 
 ## 4. 캠페인 주문의 PayPal 리다이렉트가 401
 
@@ -96,7 +96,7 @@ String returnPath = attempt.getCheckoutId() == null
 
 ### 지급 전이를 판매자 API 가 아니라 운영자 API 로 둔 이유
 
-판매자가 자기 지급을 "송금 완료"로 표시할 수 있으면 안 된다. 이 전이는 **외부 송금 결과와 결합되는 운영 절차**다. 기존 `PaymentRecoveryOperatorController` 와 같은 패턴(Basic 인증, 별도 역할, `ConditionalOnProperty`)을 따랐다.
+판매자가 자기 지급을 "송금 완료"로 표시해서는 안 된다. 이 전이는 **외부 송금 결과와 결합되는 운영 절차**다. 기존 `PaymentRecoveryOperatorController` 와 같은 패턴(Basic 인증, 별도 역할, `ConditionalOnProperty`)을 따랐다.
 
 실제 송금 주체, 주기는 여전히 정해지지 않았다. 이 API 는 **운영자가 외부 송금을 마친 뒤 결과를 기록하는 경로**이며, 송금 자체를 수행하지 않는다.
 
@@ -113,9 +113,9 @@ String returnPath = attempt.getCheckoutId() == null
 
 이 ADR 은 발견된 네 가지만 다룬다. 조사에서 나온 나머지는 **아직 고치지 않았다**:
 
-- 같은 "내 것이 아님" 응답이 경로에 따라 403/404/409 로 다르다
-- 페이지네이션 방언이 다섯 가지다 (의도된 구분이 섞여 있어 일괄 변경은 위험)
-- 장바구니 수량, 항목 수 상한이 없다 (오버플로는 400 으로 막았지만 근본 상한은 업무 정책 결정이 필요)
+- 같은 "내 것이 아님" 응답도 경로별 403/404/409 상이
+- 페이지네이션 방언 다섯 종 (의도된 구분이 섞여 일괄 변경은 위험)
+- 장바구니 수량과 항목 수 상한 부재 (오버플로는 400 으로 막았지만 근본 상한은 업무 정책 결정 선행)
 - PayPal 토큰 경로 외 다른 외부 호출의 타임아웃 감사
 
 이들은 **측정이나 정책 결정이 선행돼야** 하므로 별도로 다룬다.

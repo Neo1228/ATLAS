@@ -4,7 +4,8 @@
 
 ## 목적과 범위
 
-서로 다른 Order가 두 Seller-SKU를 반대 입력 순서로 동시에 예약할 때 deadlock 없이 atomic reservation과 inventory conservation을 유지하는지 검증.
+서로 다른 Order가 두 Seller-SKU를 반대 입력 순서로 동시에 예약할 때 deadlock 없이
+atomic reservation과 inventory conservation을 유지하는지 검증.
 
 ## 환경·데이터·workload
 
@@ -24,7 +25,7 @@
 | 각 pool | `available=0`, `reserved=1`, `claimed=0` |
 | Capacity invariant | `available + reserved + claimed = initialCapacity` 통과 |
 | Deadlock/timeout | 미발생 |
-| 전체 Gradle `check` + `bootJar` | 성공 ,  40 suites ,  202 tests ,  0 failure/error/skip ,  53 actionable tasks |
+| 전체 Gradle `check` + `bootJar` | 성공 / 40 suites / 202 tests / 0 failure/error/skip / 53 tasks |
 
 ## 재현 방법
 
@@ -40,7 +41,7 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
 
 - Runtime: Java 25 ,  Colima Docker context ,  PostgreSQL 18.6
-- Test XML: 40 suites ,  202 tests ,  0 failure ,  0 error ,  0 skipped
+- Test XML: 40 suites / 202 tests / 0 failure / 0 error / 0 skipped
 - `bootJar`: 성공
 
 ## 해석과 한계
