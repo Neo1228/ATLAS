@@ -7,13 +7,13 @@
 
 ## 배경
 
-DB 성능, 동시성 작업을 마친 뒤 **제품과 API 표면**을 점검했다. 성능이 아니라 "고객이 실제로 흐름을 완주할 수 있는가"를 봤다.
+DB 성능, 동시성 작업 완료 후 **제품과 API 표면** 점검. 성능이 아니라 "고객의 흐름 완주 가능성" 관점.
 
-발견은 세 가지였고, 모두 성능과 무관한 **계약 공백**이다.
+발견 3건, 모두 성능과 무관한 **계약 공백**.
 
 ## 1. 판매자 orderId·orderItemId 미제공
 
-모든 이행 API 가 이 식별자를 요구한다.
+모든 이행 API가 이 식별자 요구.
 
 | 엔드포인트 | 요구 식별자 |
 |---|---|
@@ -23,36 +23,36 @@ DB 성능, 동시성 작업을 마친 뒤 **제품과 API 표면**을 점검했�
 
 그런데:
 
-- `OrderItemResponse` 에 **`orderItemId` 부재**
-- **판매자 주문 목록 API 부재** (구매자 목록만 존재)
+- `OrderItemResponse`에 **`orderItemId` 부재**
+- **판매자 주문 목록 API 부재**(구매자 목록만 존재)
 
-증거는 명확하다. 이 저장소의 통합 테스트 3곳이 이 값을 **JDBC 로 직접 조회**하고 있었다.
+증거 명확. 이 저장소 통합 테스트 3곳의 이 값 **JDBC 직접 조회**.
 
 ```java
 // LocationRoutedCheckoutIntegrationTest.java:270
 jdbc.queryForObject("SELECT order_item_id FROM order_item WHERE order_id=?", UUID.class, ...);
 ```
 
-테스트가 우회한다는 점은 API 로는 불가능하다는 뜻이다. 판매자는 HTTP 만으로 **첫 이행 호출조차 불가능했다.**
+테스트 우회 = API 불가능 의미. 판매자는 HTTP만으로 **첫 이행 호출조차 불가능**.
 
 ## 2. 지급 REQUESTED 영구 잔류
 
-`SettlementPayoutService` 는 `approve`/`markSent`/`confirm`/`fail` 을 구현했지만, **컨트롤러가 하나도 노출하지 않았다.**
+`SettlementPayoutService`: `approve`/`markSent`/`confirm`/`fail` 구현, **컨트롤러 노출 0건**.
 
-그런데 지급 가능 잔액은 이렇게 계산된다:
+지급 가능 잔액 계산:
 
 ```java
 available = balance.payableAmountWon − payouts.pendingAmount(sellerId)
 // pendingAmount = SUM(REQUESTED, APPROVED, SENT)
 ```
 
-따라서 요청된 지급이 영원히 `REQUESTED` 면, 그 판매자의 **잔액이 영구히 줄어든 채로 묶인다.** 돈은 지급 불가능한 상태가 된다.
+요청 지급의 영구 `REQUESTED` 잔류 시 해당 판매자 **잔액 영구 감소·묶임**. 돈의 지급 불가 상태 전환.
 
-`SellerPayoutController` 의 javadoc 은 이 누락을 인정하고 있었다("지급 실행 주체가 정해지면 추가한다"). 인정은 했지만 **돈이 묶이는 결과**는 남아 있었다.
+`SellerPayoutController` javadoc의 누락 인정("지급 실행 주체 확정 시 추가"). 인정에도 **돈 묶임 결과** 잔존.
 
 ## 3. 환불 실패의 "환불 완료" 기록
 
-`OrderReturnServiceImpl` 은 검수 성공 후 provider 환불 결과를 **확인하지 않고** 반품을 `REFUND_RECORDED` 로 확정했다.
+`OrderReturnServiceImpl`: 검수 성공 후 provider 환불 결과 **미확인**, 반품 `REFUND_RECORDED` 확정.
 
 ```java
 OrderRefundResponse refund = refunds.processInspectedReturnRefund(returnId);
@@ -60,17 +60,17 @@ OrderRefundResponse refund = refunds.processInspectedReturnRefund(returnId);
 OrderReturnStatus status = ... : OrderReturnStatus.REFUND_RECORDED;
 ```
 
-provider 환불이 `FAILED` 면:
+provider 환불 `FAILED` 시:
 
 - 판매자 화면: "환불 완료"
 - 구매자: **돈 미수령**
-- 재시도: `executeRefundOperation` 이 terminal `FAILED` 를 보고 즉시 반환하므로 **자동 재시도 부재**
+- 재시도: `executeRefundOperation`의 terminal `FAILED` 즉시 반환으로 **자동 재시도 부재**
 
-이는 **금전 상태와 다른 거짓 기록**이다.
+**금전 상태와 다른 거짓 기록**.
 
 ## 4. 캠페인 주문의 PayPal 리다이렉트가 401
 
-`PaymentServiceImpl` 은 주문형과 checkout형의 return URL 을 모두 만든다.
+`PaymentServiceImpl`: 주문형과 checkout형 return URL 모두 생성.
 
 ```java
 String returnPath = attempt.getCheckoutId() == null
@@ -78,44 +78,44 @@ String returnPath = attempt.getCheckoutId() == null
     : "/api/checkouts/" + ownerText + "/payment/return";
 ```
 
-보안 설정은 **checkout 경로만** `permitAll` 이었다.
+보안 설정은 **checkout 경로만** `permitAll`.
 
-구매자는 PayPal 승인을 마친 뒤 브라우저 리다이렉트에서 **401** 을 받는다. 결제는 provider 에서 성사됐지만 우리 쪽 완료 처리가 인증에 막힌다.
+구매자는 PayPal 승인 완료 후 브라우저 리다이렉트에서 **401** 수신. provider 결제 성사, 우리 완료 처리는 인증 차단.
 
 ## 결정
 
-네 가지를 모두 고친다.
+네 가지 모두 수정.
 
 | 결함 | 수정 |
 |---|---|
 | orderItemId 누락 | `OrderItemResponse` 에 `orderItemId` 추가 |
 | 판매자 목록 부재 | `GET /api/sellers/{sellerId}/orders` (keyset), V55 인덱스 |
 | 지급 전이 불가 | 운영자 API 4개 + 별도 Basic 인증, 역할 |
-| 환불 실패 오기록 | `paymentStatus == FAILED` 면 `CONFLICT` 로 남겨 재시도 가능하게 |
+| 환불 실패 오기록 | `paymentStatus == FAILED` 시 `CONFLICT` 기록, 재시도 가능 |
 | 리다이렉트 401 | 주문형 return/cancel 경로도 `permitAll` |
 
 ### 지급 전이를 판매자 API 가 아니라 운영자 API 로 둔 이유
 
-판매자가 자기 지급을 "송금 완료"로 표시해서는 안 된다. 이 전이는 **외부 송금 결과와 결합되는 운영 절차**다. 기존 `PaymentRecoveryOperatorController` 와 같은 패턴(Basic 인증, 별도 역할, `ConditionalOnProperty`)을 따랐다.
+판매자의 자기 지급 "송금 완료" 표시 배제. 이 전이는 **외부 송금 결과와 결합되는 운영 절차**. 기존 `PaymentRecoveryOperatorController` 패턴(Basic 인증, 별도 역할, `ConditionalOnProperty`) 준수.
 
-실제 송금 주체, 주기는 여전히 정해지지 않았다. 이 API 는 **운영자가 외부 송금을 마친 뒤 결과를 기록하는 경로**이며, 송금 자체를 수행하지 않는다.
+실제 송금 주체, 주기 미정. 이 API는 **운영자의 외부 송금 완료 후 결과 기록 경로**, 송금 자체 미수행.
 
 ## 소유권
 
-새 판매자 목록 엔드포인트는 `/api/sellers/**` 경로이므로 기존 `AccountOwnershipInterceptor` 가 `ownsSeller` 로 자동 검증한다. 별도 코드를 추가하지 않았고, 다른 판매자의 주문이 섞이지 않음을 테스트로 고정했다.
+새 판매자 목록 엔드포인트는 `/api/sellers/**` 경로, 기존 `AccountOwnershipInterceptor`의 `ownsSeller` 자동 검증. 별도 코드 미추가, 타 판매자 주문 비혼입 테스트 고정.
 
 ## 검증
 
-- `SellerOrderDiscoveryIntegrationTest`: 판매자 목록으로 `orderId` 발견 → 상세에서 `orderItemId` 획득, 그리고 다른 판매자 주문 비노출
-- `CheckoutAmountOverflowIntegrationTest`: 금액 오버플로가 500 이 아니라 400 (별도 PR #437)
+- `SellerOrderDiscoveryIntegrationTest`: 판매자 목록 `orderId` 발견 → 상세 `orderItemId` 획득, 타 판매자 주문 비노출
+- `CheckoutAmountOverflowIntegrationTest`: 금액 오버플로 500이 아닌 400(별도 PR #437)
 
 ## 남은 공백 (정직하게)
 
-이 ADR 은 발견된 네 가지만 다룬다. 조사에서 나온 나머지는 **아직 고치지 않았다**:
+이 ADR은 발견 4건만 처리. 조사 나머지는 **미수정**:
 
 - 같은 "내 것이 아님" 응답도 경로별 403/404/409 상이
-- 페이지네이션 방언 다섯 종 (의도된 구분이 섞여 일괄 변경은 위험)
-- 장바구니 수량과 항목 수 상한 부재 (오버플로는 400 으로 막았지만 근본 상한은 업무 정책 결정 선행)
-- PayPal 토큰 경로 외 다른 외부 호출의 타임아웃 감사
+- 페이지네이션 방언 다섯 종(의도 구분 혼재, 일괄 변경 위험)
+- 장바구니 수량과 항목 수 상한 부재(오버플로 400 차단, 근본 상한은 업무 정책 결정 선행)
+- PayPal 토큰 경로 외 타 외부 호출 타임아웃 감사
 
-이들은 **측정이나 정책 결정이 선행돼야** 하므로 별도로 다룬다.
+이들은 **측정 또는 정책 결정 선행** 대상, 별도 트랙.
