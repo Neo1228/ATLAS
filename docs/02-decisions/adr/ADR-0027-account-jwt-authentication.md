@@ -1,6 +1,6 @@
 # ADR-0027: Buyer·Seller 계정 인증과 JWT session
 
-- 상태: ✓ D-082 결정, D-084 구현·PostgreSQL 통합 검증 완료. 외부 SMTP 전달과 운영 signing-key rotation은 [ADR-0093](ADR-0093-fr018-account-authentication-verification.md)의 별도 Live gate.
+- 상태: ✓ D-082 결정, D-084 구현·PostgreSQL 통합 검증 완료. 외부 SMTP 전달과 운영 signing-key rotation은 ADR-0093(문서 미작성: EXP-095에 ADR-0093 번호를 쓰지 않았다고 기록)의 별도 Live gate.
 - 날짜: 2026-11-10
 - 결정 ID: [D-082](../../00-governance/decision-log.md), [D-084](../../00-governance/decision-log.md)
 - 관련 요구사항: [FR-018/BR-018/INV-015/Q-007](../../01-requirements/requirements-index.md)
@@ -65,7 +65,7 @@ sequenceDiagram
 ## 검증
 
 - Registration/login: duplicate normalized email, invalid password, generic unknown-account response, disabled account.
-- JWT: wrong signature/algorithm/issuer/audience, expired token, missing claims, 10-minute lifetime (`AccountJwtConfigurationTest`); HMAC algorithm allow-list와 60-second timestamp-skew 경계는 같은 테스트가 고정한다. 운영 signing-key rotation은 V1에서 수행하지 않고 [ADR-0093](ADR-0093-fr018-account-authentication-verification.md)의 Live gate로 결정.
+- JWT: wrong signature/algorithm/issuer/audience, expired token, missing claims, 10-minute lifetime (`AccountJwtConfigurationTest`); HMAC algorithm allow-list와 60-second timestamp-skew 경계는 같은 테스트가 고정한다. 운영 signing-key rotation은 V1에서 수행하지 않고 ADR-0093(문서 미작성: EXP-095에 ADR-0093 번호를 쓰지 않았다고 기록)의 Live gate로 결정.
 - Refresh: single-use rotation, concurrent refresh race, replay-family revoke, 7-day token·30-day family boundary, expired/revoked session, logout (`AccountAuthenticationIntegrationTest`, `AccountCredentialLifecycleIntegrationTest`).
 - Ownership: Buyer A→Buyer B cart/order/checkout/return/shipment denial; Seller A→Seller B product/inventory/coupon/order/settlement denial. 매핑된 계정 API route 전수 분류와 cross-account 거절은 `AccountOwnershipIntegrationTest`가 확인한다.
 - Security boundary: anonymous protected endpoint denied; explicitly public catalog/login/callback/webhook routes still obey route-specific validation; authenticated principal cannot bypass ownership. Operator 계정 정지 controller는 feature flag가 꺼져 있으면 등록되지 않고, 켜지면 별도 HTTP Basic chain을 쓴다.
