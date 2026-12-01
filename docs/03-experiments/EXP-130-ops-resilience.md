@@ -14,8 +14,10 @@
 
 ## 문제
 
-- Compose에는 PostgreSQL 18.6, Prometheus 3.5.0, Grafana 12.1.1, postgres-exporter 0.17.1이 있지만 Prometheus alert rule 파일은 0건
-- EXP-111은 단일 호스트에서 PITR와 원장 무결성을 검증했으나, WAL archive가 PostgreSQL과 같은 VM 볼륨이라 호스트 유실 보호를 입증하지 못했고 SyncRep 장애 전환도 미측정
+- Compose 구성: PostgreSQL 18.6·Prometheus 3.5.0·Grafana 12.1.1·postgres-exporter 0.17.1
+- 그러나 Prometheus alert rule 파일은 0건
+- EXP-111은 단일 호스트에서 PITR와 원장 무결성을 검증
+- 그러나 WAL archive가 PostgreSQL과 같은 VM 볼륨이라 호스트 유실 보호를 입증하지 못했고 SyncRep 장애 전환도 미측정
 - 이 실험: 운영 지표와 두 가지 복구 경로의 RPO/RTO를 분리해 판정
 
 ## 측정 조건
@@ -83,7 +85,7 @@
 
 ## 재현 및 측정 절차
 
-1. `observability/test-alert-rules.sh`는 Prometheus v3.5.0 `promtool`로 규칙 문법과 합성 장애 상태 전이를 검사. 이것은 호스트 성능 측정 범위 밖.
+1. `observability/test-alert-rules.sh`는 Prometheus v3.5.0 `promtool`로 규칙 문법과 합성 장애 상태 전이만 검사하며, 호스트 성능 측정 범위 밖.
 2. SyncRep run 절차:
    - lock 획득 직후/종료 직전에 `measure-lock.sh status` 결과를 기록
    - 양 standby 동기 상태 확인 후 1,000건 쓰기 → 주 노드 종료·standby promotion·승인 ID·row hash 대조
