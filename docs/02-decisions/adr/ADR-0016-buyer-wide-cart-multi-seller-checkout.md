@@ -8,8 +8,7 @@
 
 ## 배경
 
-ATLAS의 목표는 한정판매 기능에 한정되지 않는 이커머스 플랫폼. 기존 [D-060](../../00-governance/decision-log.md)은 첫 일반 구매 시나리오를 단일 Seller Cart, Order로 제한했으나,
-Buyer가 여러 Seller의 상품을 한 Cart에서 한 번에 구매하는 흐름으로 범위 확장.
+ATLAS의 목표는 한정판매 기능에 한정되지 않는 이커머스 플랫폼. 기존 [D-060](../../00-governance/decision-log.md)은 첫 일반 구매 시나리오를 단일 Seller Cart, Order로 제한했으나 Buyer가 여러 Seller의 상품을 한 Cart에서 한 번에 구매하는 흐름으로 범위 확장.
 
 Seller별 재고, 주문 이후 처리는 독립적으로 유지하면서 Buyer 관점의 checkout과 결제 결과는 하나로 다루는 요구.
 
@@ -37,7 +36,7 @@ Seller별 재고, 주문 이후 처리는 독립적으로 유지하면서 Buyer 
   - `PENDING`/`UNKNOWN`은 같은 attempt로 재조정하며 결과 확정 전 reservation 유지
   - Capture journal에는 checkout gross 1건 기록. Seller payable은 하위 Order별 allocation으로 배분하며 합계는 checkout total과 일치
   - PayPal HTTP call은 DB transaction 밖에서 수행. 확인된 provider 결과만 내부 상태에 반영 ([D-081](../../00-governance/decision-log.md), [ADR-0026](ADR-0026-paypal-sandbox-payments.md))
-  - Cancellation과 confirmed capture가 경합하면 capture가 우선하며 settlement, inventory claim, `PAID` 반영. Checkout-level compensation 없음; SellerOrder 환불은 별도 흐름
+  - Cancellation과 confirmed capture가 경합하면 capture가 우선하며 settlement, inventory claim, `PAID` 반영. Checkout-level compensation 부재; SellerOrder 환불은 별도 흐름
 - **Fulfillment와 return**
   - fulfillment는 Seller별 하위 Order당 1건
   - Return 접수는 해당 Order의 `DELIVERED` 이후에만 허용
@@ -69,20 +68,20 @@ flowchart TD
 - Seller별 reservation 중 하나라도 실패하면 전체 checkout transaction rollback
 - Capture 결과가 미확정이면 모든 Seller Order의 재고 hold 유지
 - PSP capture 이후 settlement/fulfillment 저장 실패 시 후속 DB 작업 rollback; 동일 attempt 재조정으로 적용
-- Return 검수 결과는 Seller별 하위 Order에 귀속. 실제 carrier, PSP API 연동 없음
+- Return 검수 결과는 Seller별 하위 Order에 귀속. 실제 carrier, PSP API 연동 부재
 
 ## 결과와 한계
 
 - 단일 Seller Cart, Order에서 Buyer-wide Cart, Seller별 Order로 범위 변경. [ADR-0008](ADR-0008-catalog-cart-order-boundaries.md)의 모듈 소유권과 단순 계층을 유지
 - 기존 모듈 소유권과 계층을 유지하며 이 흐름 전용 모듈, 추상화 계층, 별도 배포 단위는 미추가
-- V14는 Buyer-wide Cart, Checkout의 clean-start migration, V15는 return case, item schema 추가. 기존 checkout data mapping/backfill은 지원하지 않음
+- V14는 Buyer-wide Cart, Checkout의 clean-start migration, V15는 return case, item schema 추가. 기존 checkout data mapping/backfill 미지원
 - 검수 결과는 OrderItem 단위. Return 기간은 숫자로 정하지 않으며, failed item의 write-off, 재검수는 비범위
 - 운영 트래픽, SLO, capacity와 무관
 
 ## 판단 근거
 
-- [Meituan: Trade System Design Practice](https://tech.meituan.com/2024/05/09/DDD-Practice-Trading-System.html) — 거래 lifecycle과 업무 경계 비교에 한정. 구현, 구조, 규모를 복제하지 않음
-- [Shopify Engineering: Deconstructing the Monolith](https://shopify.engineering/shopify-monolith) — 모듈화된 단일 시스템 운영 사례. Shopify의 규모, 팀 구조, 기술 구성을 ATLAS의 용량 근거로 사용하지 않음
+- [Meituan: Trade System Design Practice](https://tech.meituan.com/2024/05/09/DDD-Practice-Trading-System.html) — 거래 lifecycle과 업무 경계 비교에 한정. 구현, 구조, 규모 복제 배제
+- [Shopify Engineering: Deconstructing the Monolith](https://shopify.engineering/shopify-monolith) — 모듈화된 단일 시스템 운영 사례. Shopify의 규모, 팀 구조, 기술 구성을 ATLAS의 용량 근거로 미사용
 
 ## 재검토 조건
 
