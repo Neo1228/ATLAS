@@ -27,9 +27,12 @@ python3 load-tests/catalog-search/variants/extract-S.py > load-tests/catalog-sea
 ## 측정 준비
 
 - 카탈로그 생성기: [`../product-search-scale.sql`](../product-search-scale.sql)(EXP-123과 같은 생성기)
-- `bench.sql`은 `bench_query` 테이블을 읽고, `A1F.sql`은 `bench_gram_freq`를 읽는다. 원본 실험의 `fixture-load.sql`(`bench_query`, `search_fixture_query`, `bench_gram_freq` 생성)은 이 이관에 포함하지 않았다.
-- 변형 SQL은 명명 매개변수(`:query`, `:minPriceWon`, `:maxPriceWon`, `:asOf`, `:limit`)를 쓴다. `bench.sql`의 `bench_sql(v)`가 이를 `$1..$5`로 바꾸므로, 먼저 `bench_variant`에 변형을 등록해야 한다. 원본 실험은 `variants.sql` 한 파일에서 `INSERT INTO bench_variant VALUES ('A0', $s$...$s$)`로 등록했고 그 파일은 이 이관 범위가 아니다. **이 PR은 등록 스크립트를 만들지 않았고 측정도 실행하지 않았다.**
-- 등록 뒤 `SELECT bench_run('<tag>', 'S', 5);`가 질의마다 상위 5건과 `EXPLAIN (ANALYZE, BUFFERS)` 결과를 `bench_result`, `bench_top`에 남긴다.
+- `bench.sql`은 `bench_query`, `A1F.sql`은 `bench_gram_freq` 읽기, 원본 `fixture-load.sql`의 세 테이블 생성은 이관 제외
+- 변형 SQL 등록
+- 등록 뒤 `SELECT bench_run('<tag>', 'S', 5)` 실행, 질의별 상위 5건 및 `EXPLAIN (ANALYZE, BUFFERS)` 결과를 `bench_result`와 `bench_top`에 기록
+  - `bench.sql`의 `bench_sql(v)`가 `$1..$5`로 변환하므로 `bench_variant` 선등록
+  - 원본 `variants.sql`의 `INSERT INTO bench_variant` 등록은 이관 범위 제외
+- 등록 뒤 `SELECT bench_run('<tag>', 'S', 5)`가 질의별 상위 5건과 `EXPLAIN (ANALYZE, BUFFERS)` 결과를 `bench_result`, `bench_top`에 기록
 
 ## 원자료
 
