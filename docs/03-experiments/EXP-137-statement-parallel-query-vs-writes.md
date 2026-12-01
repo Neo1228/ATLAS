@@ -39,8 +39,12 @@
 | 배경 4,000명 | 1,000,000 | 1,000,000 |
 | 합계 | 1,510,000 | 8,320,000 |
 
-- 조회 부하: 같은 판매자에 동시 정산서 요청 4개. 요청 1회 = `REPEATABLE READ READ ONLY` 트랜잭션 안에서 앱과 같은 순서로 `sellerStatementTotals` → `sellerBalance` → `sellerStatementRows`(첫 페이지, limit 101)
-- 쓰기 부하: 같은 판매자에 동시 capture 기록 4개. 1회 = `pg_advisory_xact_lock('settlement-payout:'||seller)` → 분개 1 + `PSP_CLEARING` 항목 → 잔액 읽기(마감 + 꼬리) → `SELLER_RESERVE`·`SELLER_PAYABLE` 항목 2 → COMMIT(EXP-133 드라이버와 같은 순서, capture 모양)
+- 조회 부하: 같은 판매자에 동시 정산서 요청 4개
+- 요청 1회 = `REPEATABLE READ READ ONLY` 트랜잭션 안에서 앱과 같은 순서로 `sellerStatementTotals` → `sellerBalance`, 이어 `sellerStatementRows`(첫 페이지, limit 101)
+- 쓰기 부하: 같은 판매자에 동시 capture 기록 4개
+- 1회 = `pg_advisory_xact_lock('settlement-payout:'||seller)` → 분개 1 + `PSP_CLEARING` 항목
+  - 이어 잔액 읽기(마감 + 꼬리) → `SELLER_RESERVE`·`SELLER_PAYABLE` 항목 2
+  - 이어 COMMIT(EXP-133 드라이버와 같은 순서, capture 모양)
 - 호스트: PostgreSQL 18.6 컨테이너, `--cpus 2 --memory 6g --shm-size 1g`
   - GUC: `shared_buffers=2GB`, `max_wal_size=8GB`, `checkpoint_timeout=30min`, `track_io_timing=on`
   - 셀 앞 `CHECKPOINT`, 셀 뒤 그 셀이 쓴 행 삭제 + `VACUUM`
@@ -49,8 +53,11 @@
 
 - A(기본): 독자 세션 `max_parallel_workers_per_gather` 기본값(2)
 - B(병렬 비활성): 독자 트랜잭션 안에서만 `SET LOCAL max_parallel_workers_per_gather = 0`
-- 셀: 2초 램프 + 10초 측정. 라운드마다 A→B, B→A를 번갈아 4쌍(총 8셀/종류). 판정은 유효 쌍 ≥3개. 등록 뒤 잠금 창 제약 때문에 5쌍에서 4쌍으로 축소(아래 한계)
-- 셀 이름: `<규모>-mix-<arm>-r<라운드>`(4독자·4쓰기), `<규모>-read-<arm>-r<라운드>`(독자만). 규모는 `100k`(판매자 A)·`1m`(판매자 B). 독자만 셀은 H3(수정 비용) 측정
+- 셀: 2초 램프 + 10초 측정
+- 라운드마다 AB·BA 순서를 번갈아 4쌍(총 8셀/종류)
+- 판정은 유효 쌍 ≥3개, 등록 뒤 잠금 창 제약 때문에 5쌍에서 4쌍으로 축소(아래 한계)
+- 셀 이름: `<규모>-mix-<arm>-r<라운드>`(4독자·4쓰기), `<규모>-read-<arm>-r<라운드>`(독자만)
+- 규모는 `100k`(판매자 A)·`1m`(판매자 B), 독자만 셀은 H3(수정 비용) 측정
 - 오염: 창 시작·끝 load1 > 8 또는 다른 `atlasexp` 라벨 스택이 떠 있으면 그 쌍을 판정에서 제외
 - 추가 사전 등록(측정 전, 00:05):
   - 호스트가 이미 load1 > 8인 시간대에는 clean 쌍 미발생
@@ -223,7 +230,8 @@
 
 ## 한계
 
-- 등록과 다른 점: 잠금 창 제약으로 셀 12초→10초, 쌍 5→4로 축소. 판정에 쓴 clean 쌍은 종류·규모마다 4쌍
+- 등록과 다른 점: 잠금 창 제약으로 셀 12초에서 10초로, 쌍 5에서 4로 축소
+- 판정에 쓴 clean 쌍은 종류·규모마다 4쌍
 - 하네스는 정산서 요청의 세 문장(합계·잔액·행)만 실행. `SettlementServiceImpl`이 이어서 부르는 지급 대기·확정 합계 두 문장은 판매자 인덱스 단일 표 조회라 미포함
 - 쓰기는 생산 `recordRefund` 모양(판매자 advisory 락 + 잔액 읽기 + 항목 3). capture 모양(락 없음)은 미측정
 - 시드는 EXP-114·115와 같은 금액·날짜 식이지만 `recorded_at` 순서로 정렬 삽입 0건(EXP-114는 정렬 삽입). 인덱스 단편화가 달라 절대 시간은 EXP-115와 직접 비교 제외
