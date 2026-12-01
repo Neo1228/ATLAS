@@ -6,12 +6,12 @@
 
 ## 배경
 
-EXP-014는 격리된 로컬 PostgreSQL 18.6에서 측정했습니다. 전략별 부모 100,000개와 자식 200,000개로 삽입 및 집합 기반 조회를 각각 5회 반복했습니다.
-
-- UUIDv7 부모 PK 인덱스는 UUIDv4보다 27.9% 작았습니다(3178496 대 4407296 bytes)
-- 부모 삽입 p50은 거의 동일(211.49 대 212.64 ms)
-- 합산 삽입 rows/s p50도 거의 동일(183,503.1 대 184,479.5)
-- BIGINT+UUIDv7 조합은 UUID만 쓴 방식보다 전체 저장 공간, 처리량에서 뚜렷한 이점을 보이지 않았습니다
+- EXP-014: 격리된 로컬 PostgreSQL 18.6 측정
+- 전략별 부모 100,000개와 자식 200,000개로 삽입 및 집합 기반 조회 각 5회 반복
+- UUIDv7 부모 PK 인덱스: UUIDv4보다 27.9% 축소 (3178496 대 4407296 bytes)
+- 부모 삽입 p50 거의 동일 (211.49 대 212.64 ms)
+- 합산 삽입 rows/s p50 거의 동일 (183,503.1 대 184,479.5)
+- BIGINT+UUIDv7 조합: UUID 단독 대비 전체 저장 공간, 처리량의 뚜렷한 이점 부재
 - ID 생성과 commit 시간은 측정 범위 외
 
 ## 결정
@@ -24,18 +24,22 @@ EXP-014는 격리된 로컬 PostgreSQL 18.6에서 측정했습니다. 전략별 
 
 ## 판단 근거
 
-선택은 소유자 결정이다. 근거는 로컬 측정의 UUIDv7 PK index 크기 이점, 거의 동일한 insert 결과, BIGINT hybrid의 측정상 이점 부재다. 이는 production 성능 우위의 증명이 아니다.
+- 선택은 소유자 결정
+- 근거: 로컬 측정의 UUIDv7 PK index 크기 이점, 거의 동일한 insert 결과, BIGINT hybrid의 측정상 이점 부재
+- production 성능 우위 증명 미해당
 
 ## 결과와 한계
 
-Hibernate 7.4.13.Final의 UUID `VERSION_7` generation style은 `@Incubating`이다.
-Full Testcontainers/PostgreSQL suite에서 version 7을 검증했다. 대상은 Seller/Campaign/Ticket/Order 및 PaymentAttempt `order_id` primary key다.
-PaymentAttempt의 별도 unique non-PK `attempt_id`는 UUIDv4로 유지한다.
+- Hibernate 7.4.13.Final의 UUID `VERSION_7` generation style: `@Incubating`
+- Full Testcontainers/PostgreSQL suite에서 version 7 검증
+- 검증 대상: Seller/Campaign/Ticket/Order 및 PaymentAttempt `order_id` primary key
+- PaymentAttempt의 별도 unique non-PK `attempt_id`는 UUIDv4 유지
 
-- EXP-014는 생성 비용을 제외했으며, 측정은 단일 세션의 작은 합성 workload다. Raw timing 편차와 같은 host의 Docker workload에 따른 resource contention 불확실성이 있다
-- Set-based 조회는 parent sequential scan을 사용해 point lookup latency를 입증하지 않는다
-- 동시 부하, 큰 working set, WAL/checkpoint 지속 부하 및 실제 application ID-generation 비용은 측정하지 않았다
-- 별도 검증 전까지 production 성능, 용량 주장 배제
+- EXP-014는 생성 비용 제외, 단일 세션의 작은 합성 workload
+- Raw timing 편차와 같은 host Docker workload resource contention 불확실성 잔존
+- Set-based 조회는 parent sequential scan 사용, point lookup latency 입증 미해당
+- 동시 부하, 큰 working set, WAL/checkpoint 지속 부하 및 실제 application ID-generation 비용 미측정
+- 별도 검증 전 production 성능, 용량 주장 배제
 
 ## 관련 자료
 
