@@ -32,7 +32,7 @@ V39 이전 상태는 "index 없음"이 아니라 **V28의 `settlement_seller_all
 | **V39 이전 실제 상태**: V28 allocation index만 존재 | **27.333 ms ,  8,257 shared hit** |
 | V39 적용: journal seller index 추가 | **7.004 ms ,  2,006 shared hit** |
 
-checkout allocation branch 단독(참고): index 없음 6.774 ms → V28 적용 3.357 ms.
+checkout allocation branch 단독(참고): index 없음 6.774 ms → V28 적용 3.357 ms
 
 V39 적용 후 plan 변화는 branch 1, 3에 국한됩니다.
 

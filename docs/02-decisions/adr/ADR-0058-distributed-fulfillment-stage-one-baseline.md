@@ -7,11 +7,11 @@
 
 ## 문제
 
-제안 프로젝트 1단계: 주문 제출부터 재고 예약/결제/출고/배송/취소/환불까지 상태·불변식 검증.
+제안 프로젝트 1단계: 주문 제출부터 재고 예약/결제/출고/배송/취소/환불까지 상태·불변식 검증
 
-ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 규칙 중복과 기존 동작 차이 검증 난이도 상승.
+ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 규칙 중복과 기존 동작 차이 검증 난이도 상승
 
-반대로 현행 기능 존재만으로 분산 환경 장애 복구 검증 간주 배제.
+반대로 현행 기능 존재만으로 분산 환경 장애 복구 검증 간주 배제
 
 ## 확인한 사실
 
@@ -25,17 +25,17 @@ ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 �
 
 ## 결정
 
-1. 1단계: 현행 PostgreSQL 기반 애플리케이션의 정상/실패 경로 기준선, 누락 정책·불변식 발견 시에만 구현.
-2. 검증 경계: BuyerCheckout 전체가 아닌 SellerOrder 단위.
+1. 1단계: 현행 PostgreSQL 기반 애플리케이션의 정상/실패 경로 기준선, 누락 정책·불변식 발견 시에만 구현
+2. 검증 경계: BuyerCheckout 전체가 아닌 SellerOrder 단위
    - 한 SellerOrder 전 품목: persisted fulfillment location 단일 사용
    - multi-seller checkout의 seller별 주문: location 상이 허용
-3. 흐름(주문 생성/재고 예약/결제/출고와 배송/취소와 환불): 기존 구현·테스트 재사용.
-4. 경쟁 재고 예약과 요청 멱등성: 기존 구현·테스트 재사용.
+3. 흐름(주문 생성/재고 예약/결제/출고와 배송/취소와 환불): 기존 구현·테스트 재사용
+4. 경쟁 재고 예약과 요청 멱등성: 기존 구현·테스트 재사용
    - Refund provider 응답 유실: worker 재조회/재시도와 owner 적용 검증 회귀 테스트만 추가
    - 추가 구현: 테스트 확인 결함 시에만
-5. 1단계 범위 제외: 독립 inventory service, 별도 database, broker, Saga framework. 독립 transaction boundary·부분 실패 필요 다음 단계 설계는 별도 결정 기록.
-6. 통합 테스트: JDK 25 + 현재 Docker context Testcontainers socket 설정 실행, 다음 단계 전 대상 테스트 결과 기록.
-7. `PaymentWorkflowCrashWindowIntegrationTest.lostRefundResponseIsRecoveredAndAppliedExactlyOnce`: provider refund 성공 후 응답 유실 시 같은 provider request ID 재시도, 재고 복원·정산 reversal 각 1회 적용 검증.
+5. 1단계 범위 제외: 독립 inventory service, 별도 database, broker, Saga framework. 독립 transaction boundary·부분 실패 필요 다음 단계 설계는 별도 결정 기록
+6. 통합 테스트: JDK 25 + 현재 Docker context Testcontainers socket 설정 실행, 다음 단계 전 대상 테스트 결과 기록
+7. `PaymentWorkflowCrashWindowIntegrationTest.lostRefundResponseIsRecoveredAndAppliedExactlyOnce`: provider refund 성공 후 응답 유실 시 같은 provider request ID 재시도, 재고 복원·정산 reversal 각 1회 적용 검증
 
 ## 대안과 trade-off
 
@@ -47,18 +47,18 @@ ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 �
 
 ## 검증 및 완료 기준
 
-6개 대상 클래스: Java 25 + Colima Testcontainers 환경 두 시점 실행. 두 결과 모두 기능 회귀 결과, 부하 성능 지표 아님.
+6개 대상 클래스: Java 25 + Colima Testcontainers 환경 두 시점 실행. 두 결과 모두 기능 회귀 결과, 부하 성능 지표 아님
 
 | 시점 | 코드 상태 | 통과 테스트 수 | test case 시간 합계(JUnit XML) |
 | --- | --- | ---: | ---: |
 | 2026-11-20 (최초 기준선) | main 병합, id 재번호 전 | 83 (failure/error/skipped 0) | 26.834초 |
 | 2026-11-23 (현재 기준선) | main 병합, 재번호, 테스트 정리 후, 전체 `clean check`(no-cache) 중 실행 | 90 (failure/error/skipped 0) | 19.701초 |
 
-두 시점은 코드·실행 환경 상이로 83/90, 두 시간 합계 상호 비교 배제. 증가분 7개의 변경 출처는 시점별 클래스별 수 미기록으로 분리 불가.
+두 시점은 코드·실행 환경 상이로 83/90, 두 시간 합계 상호 비교 배제. 증가분 7개의 변경 출처는 시점별 클래스별 수 미기록으로 분리 불가
 
-최초 기준선(83, 26.834초)은 당시 근거만, 현재 값은 아래 표 기준.
+최초 기준선(83, 26.834초)은 당시 근거만, 현재 값은 아래 표 기준
 
-최초 기준선 이후 변경점. 6개 클래스 이름·실행 명령 동일.
+최초 기준선 이후 변경점. 6개 클래스 이름·실행 명령 동일
 
 - main 18개 commit 병합
 - Flyway/ADR/EXP/decision-log id: main 번호 뒤 재번호
@@ -82,7 +82,7 @@ ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 �
 | `BuyerFlowIntegrationTest` | 50 |
 | `PaymentWorkflowCrashWindowIntegrationTest` | 3 |
 
-같은 2026-11-23 no-cache `clean check` 전체: 11개 모듈 **746개 테스트**, skipped/failure/error 0.
+같은 2026-11-23 no-cache `clean check` 전체: 11개 모듈 **746개 테스트**, skipped/failure/error 0
 
 모듈별 테스트 수(합 746):
 
@@ -91,7 +91,7 @@ ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 �
 - `atlas-inventory` 5, `atlas-inventory-location` 20, `atlas-order` 48
 - `atlas-payment` 38, `atlas-settlement` 26
 
-이 ADR 이후 분산 이행 단계(ADR-0059~0064) 추가/변경 테스트 클래스의 같은 실행 기준 수. 위 6개 클래스와 별개, 단일 실행 기준 수로 이후 변경 여지.
+이 ADR 이후 분산 이행 단계(ADR-0059~0064) 추가/변경 테스트 클래스의 같은 실행 기준 수. 위 6개 클래스와 별개, 단일 실행 기준 수로 이후 변경 여지
 
 | 클래스 | 테스트 수 | 관련 ADR |
 | --- | ---: | --- |
@@ -105,7 +105,7 @@ ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 �
 | `CheckoutCancelWithoutAttemptIntegrationTest` | 3 | ADR-0060 |
 | `CheckoutCaptureFencePostgresIntegrationTest` | 4 | ADR-0060 |
 
-이전 ADR 본문의 다른 테스트 수(예: 604, 이후 제거 probe)는 해당 시점 값, 현재 값 아님. 현재 코드 통과 여부는 최신 `./gradlew clean check` 재확인 대상.
+이전 ADR 본문의 다른 테스트 수(예: 604, 이후 제거 probe)는 해당 시점 값, 현재 값 아님. 현재 코드 통과 여부는 최신 `./gradlew clean check` 재확인 대상
 
 ```sh
 export JAVA_HOME="$(brew --prefix openjdk@25)"
@@ -125,7 +125,7 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 - `lostRefundResponseIsRecoveredAndAppliedExactlyOnce` 검증: PSP refund 처리 후 응답 유실로 결과 `UNKNOWN` 동안 재고·정산 효과 미적용
 - Recovery worker: 같은 provider request ID 결과 재확인 후 재고 복원·refund journal 각 1회 적용
 
-6개 클래스 결과: 기존 단일 애플리케이션/PostgreSQL 경로 1단계 회귀 기준선. 별도 창고 DB, 브로커, 독립 시스템 장애 복구·성능 목표 미증명.
+6개 클래스 결과: 기존 단일 애플리케이션/PostgreSQL 경로 1단계 회귀 기준선. 별도 창고 DB, 브로커, 독립 시스템 장애 복구·성능 목표 미증명
 
 ## 재검토 조건
 

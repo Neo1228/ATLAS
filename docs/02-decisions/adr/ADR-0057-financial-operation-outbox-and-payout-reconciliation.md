@@ -16,13 +16,13 @@
 - `pendingAmount()`: `FAILED` 예약액 제외
 - 위험 경로: 외부 송금 후 응답 모호 시 실패 처리 → 같은 payable 새 지급 재예약 여지
 
-새 PostgreSQL 통합 회귀 테스트 `sentPayoutCannotBeFailedWithoutProviderEvidence` 선추가.
+새 PostgreSQL 통합 회귀 테스트 `sentPayoutCannotBeFailedWithoutProviderEvidence` 선추가
 
 - 변경 전 실제 PostgreSQL: 기대 conflict 미발생으로 실패
 - `SENT → FAILED` 차단 후 13개 PostgreSQL integration tests 통과
 - 포함 범위: payout reservation, same-period replay, 기존 pre-send 실패 재시도
 
-실제 중복 송금 발생 주장이 아니라 상태 기계 허용 잠재 위험의 재현.
+실제 중복 송금 발생 주장이 아니라 상태 기계 허용 잠재 위험의 재현
 
 ## 결정
 

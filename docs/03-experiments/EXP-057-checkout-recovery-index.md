@@ -14,7 +14,7 @@
 
 측정에 쓴 `BuyerCheckoutRecoveryIndexMigrationIntegrationTest`는 일회성 탐색 test였고 저장소에 보존하지 않았다. 이 test는 PostgreSQL 18.6 Testcontainers에서 100,000 checkout을 생성한다.
 
-분포: `RESERVATION_PENDING` 100건과 `CANCEL_PENDING` 50,000건, `PAID` 49,900건.
+분포: `RESERVATION_PENDING` 100건과 `CANCEL_PENDING` 50,000건, `PAID` 49,900건
 각 취소 checkout에 remote `purchase_order`를 연결한다. `ANALYZE` 뒤 finalizer 예약 query와 취소 age query에 `EXPLAIN (ANALYZE, BUFFERS)`를 실행한다.
 
 예약 query는 V73 index 적용 전후를 비교한다. 취소 age query는 V74 timestamp migration 뒤 age index를 뺀 상태와 적용 상태를 비교한다.

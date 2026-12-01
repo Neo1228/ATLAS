@@ -24,7 +24,7 @@
 | Repeats | 4 ,  3 focused runs + final full-suite run ,  profile당 10/100/300 due tickets |
 | Observer | `pg_stat_activity` + `pg_blocking_pids`; 100 ms polling |
 
-각 profile은 새 Seller/SKU/Campaign과 due ticket rows를 생성. Scheduler는 빈 DB 상태에서 초기 scan을 마친 뒤 테스트에서 정지; 실제 `expireDueTickets()` method를 두 context에서 barrier 동시 호출. 한 counter row를 blocker connection이 잠그고, direct waiter와 pending invocation 수를 관찰한 뒤 blocker 해제.
+각 profile은 새 Seller/SKU/Campaign과 due ticket rows를 생성. Scheduler는 빈 DB 상태에서 초기 scan을 마친 뒤 테스트에서 정지; 실제 `expireDueTickets()` method를 두 context에서 barrier 동시 호출. 한 counter row를 blocker connection이 잠그고, direct waiter와 pending invocation 수를 관찰한 뒤 blocker 해제
 
 ### 재현 방법
 
@@ -43,11 +43,11 @@
 | 1 | 1/3 | 1 | `[0, 505, 505]` ,  `[0, 500, 500]` |
 | 3 | 3/3 | 3 | `[1, 0, 0]` ,  `[0, 0, 0]` |
 
-500 ms는 blocker 관찰을 위한 test synchronization window. 운영 latency 목표나 scheduler lag SLO가 아님. 실제 application `taskScheduler`의 core pool size 3도 테스트에서 확인.
+500 ms는 blocker 관찰을 위한 test synchronization window. 운영 latency 목표나 scheduler lag SLO가 아님. 실제 application `taskScheduler`의 core pool size 3도 테스트에서 확인
 
 ### Multi-context Admission profile
 
-단위는 observer가 waiter를 처음 발견한 시점의 `query_start` 경과 시간(ms). 각 profile 4회 모두 direct waiter 1개와 `transactionid` event 확인; 두 context invocation 모두 blocker 해제 전 미완료.
+단위는 observer가 waiter를 처음 발견한 시점의 `query_start` 경과 시간(ms). 각 profile 4회 모두 direct waiter 1개와 `transactionid` event 확인; 두 context invocation 모두 blocker 해제 전 미완료
 
 | Due ticket rows | Query elapsed samples (ms, n=4) | Changed rows | Poll interval |
 |---:|---|---:|---:|
@@ -55,7 +55,7 @@
 | 100 | 12.391 ,  104.070 ,  104.856 ,  103.610 | 4회 모두 100 | 100 ms |
 | 300 | 104.210 ,  102.412 ,  108.265 ,  101.105 | 4회 모두 300 | 100 ms |
 
-각 run에서 해당 campaign의 due ticket이 전부 `EXPIRED`, `checkout_slot_held=false`; Seller-SKU sequence 값 불변. Concurrent invocations는 한 번만 상태를 변경.
+각 run에서 해당 campaign의 due ticket이 전부 `EXPIRED`, `checkout_slot_held=false`; Seller-SKU sequence 값 불변. Concurrent invocations는 한 번만 상태를 변경
 
 - 전체 검증: `./gradlew --no-daemon clean check :atlas-application:bootJar` 성공 ,  59 test suites ,  277 tests ,  failure/error/skip 0
 
@@ -77,4 +77,4 @@
 
 ## Security and ownership follow-up
 
-HMAC signatures must be compared with `MessageDigest.isEqual` to avoid timing-sensitive comparisons. Omission of `/api/sellers/{sellerId}` from a purchase target must fail closed; never infer or accept an implicit seller.
+HMAC signatures must be compared with `MessageDigest.isEqual` to avoid timing-sensitive comparisons. Omission of `/api/sellers/{sellerId}` from a purchase target must fail closed; never infer or accept an implicit seller

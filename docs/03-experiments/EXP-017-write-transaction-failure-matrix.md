@@ -30,7 +30,7 @@
 | `available + reserved + claimed` 보존 | 통과 |
 | 기존 late-line / cross-Seller rollback | 기존 테스트 유지 및 전체 회귀 통과 |
 
-동일 key 재시도에서 checkout, order, reservation을 중복 생성하지 않고 응답과 inventory invariant를 보존. Lock-wait 시간은 측정하지 않음.
+동일 key 재시도에서 checkout, order, reservation을 중복 생성하지 않고 응답과 inventory invariant를 보존. Lock-wait 시간은 측정하지 않음
 
 ## 재현 방법
 

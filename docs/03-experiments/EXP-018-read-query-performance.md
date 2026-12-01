@@ -1,12 +1,12 @@
 # EXP-018: 상품·정산 조회 계획 기준선
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문)
 
 **상태:** PostgreSQL 18.6 격리 DB에서 합성 10k, 100k row dataset의 `EXPLAIN ANALYZE` 완료
 
 ## 목적과 범위
 
-실험 당시 main commit `f0dca97874079461aa5d4ebfe5e5b0289acbc4ad`의 상품 목록, 하위 분류 조회와 정산 명세 집계, 페이지 SQL을 격리된 PostgreSQL에서 실행. Query plan, actual row, shared buffer와 실행시간 기록; HTTP API latency, RPS/TPS, 동시부하는 측정 범위 제외.
+실험 당시 main commit `f0dca97874079461aa5d4ebfe5e5b0289acbc4ad`의 상품 목록, 하위 분류 조회와 정산 명세 집계, 페이지 SQL을 격리된 PostgreSQL에서 실행. Query plan, actual row, shared buffer와 실행시간 기록; HTTP API latency, RPS/TPS, 동시부하는 측정 범위 제외
 
 ## 환경·데이터·workload
 
@@ -34,7 +34,7 @@
 | Settlement totals, full period | 2.589 [2.572–2.631] | 21.108 [20.495–38.064] |
 | Settlement page, full period | 2.059 [2.037–2.065] | 20.434 [18.510–23.028] |
 
-100k Settlement narrow 10-second period (10 rows of Seller1's 1,000): totals 18.450 ms [17.397–34.476], page 17.148 ms [16.473–17.272]; page returned 10 rows.
+100k Settlement narrow 10-second period (10 rows of Seller1's 1,000): totals 18.450 ms [17.397–34.476], page 17.148 ms [16.473–17.272]; page returned 10 rows
 
 ### Query plan 결과
 
@@ -45,7 +45,7 @@
 
 ### 인덱스 후보 비교
 
-Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-only fixture, serial warm-cache query 3회. 실제 API, 동시성, cold-cache 비교 미수행.
+Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-only fixture, serial warm-cache query 3회. 실제 API, 동시성, cold-cache 비교 미수행
 
 | 후보 | 범위 | 중앙값 전 → 후 | 계획 변화 / 저장 공간 |
 |---|---|---:|---|
@@ -55,9 +55,9 @@ Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-onl
 | 동일 | 10초 window page | 15.693 → 0.055 ms (−99.6%) | 10 rows 반환. 3,976 KiB |
 | 두 후보 index | Full-period totals/page | 19.742 / 18.807 ms | Planner가 time-key index를 선택하지 않고 Journal sequential scan 유지 |
 
-재현 가능한 run 및 plan-node 요약: ``index-candidate-ab.json``. 후보 index read A/B는 disposable DB에서만 수행. 10초/100k (0.01%)의 강한 selectivity에서 큰 차이 확인. Full-period allocation index 읽기 개선은 synthetic A/B 결과; write 비용은 아래 별도 측정.
+재현 가능한 run 및 plan-node 요약: ``index-candidate-ab.json``. 후보 index read A/B는 disposable DB에서만 수행. 10초/100k (0.01%)의 강한 selectivity에서 큰 차이 확인. Full-period allocation index 읽기 개선은 synthetic A/B 결과; write 비용은 아래 별도 측정
 
-**V28 migration:** `settlement_seller_allocation(seller_id, journal_id)` B-tree lookup index 추가.
+**V28 migration:** `settlement_seller_allocation(seller_id, journal_id)` B-tree lookup index 추가
 
 - Read A/B: Seller 선택도 1% (`1,000/100,000`)에서 totals, page SQL 실행시간 합 43.778 → 40.601 ms (−3.177 ms, −7.3%). Allocation scan은 100k rows 전체 scan에서 1k matches bitmap scan으로 전환
 - Write A/B: allocation 100k건 단일 insert에서 arm median 240.331 [210.628–379.020] → 354.606 [296.626–465.204] ms. Median 차이 +114.275 ms (+47.5%); paired median 차이 +95.080 ms/100k (+0.9508 μs/allocation), 5개 paired delta 모두 양수
@@ -68,16 +68,16 @@ Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-onl
 
 ### Allocation index write-cost A/B
 
-[`EXP-018-allocation-index-write-cost.sql`](EXP-018-allocation-index-write-cost.sql)로 100k logged target rows에 단일 `INSERT SELECT` 실행. 두 arm 모두 primary key, seller unique, ordinal unique, check constraint 적용; candidate arm에만 `(seller_id, journal_id)` index 추가. 100 Sellers, 각 1,000 allocations, UUIDv7 IDs, unlogged seed, 5회 serial 실행, PostgreSQL 18.6 image defaults. Foreign key와 parent-table write는 제외.
+[`EXP-018-allocation-index-write-cost.sql`](EXP-018-allocation-index-write-cost.sql)로 100k logged target rows에 단일 `INSERT SELECT` 실행. 두 arm 모두 primary key, seller unique, ordinal unique, check constraint 적용; candidate arm에만 `(seller_id, journal_id)` index 추가. 100 Sellers, 각 1,000 allocations, UUIDv7 IDs, unlogged seed, 5회 serial 실행, PostgreSQL 18.6 image defaults. Foreign key와 parent-table write는 제외
 
 | Arm | 실행시간 median [range] ms | WAL bytes/100k | Candidate index size |
 |---|---:|---:|---:|
 | Baseline | 240.331 [210.628–379.020] | 38,600,443 | — |
 | Candidate | 354.606 [296.626–465.204] | 51,360,745 | 8,462,336 bytes (8,264 KiB) |
 
-반복별 원자료: ``allocation-index-write-cost.json``. 실행시간 범위 일부 겹침이나 5개 paired delta 모두 양수; 단일 synthetic table insert 결과이며 API latency나 전체 checkout/capture transaction 비용으로 일반화 금지. WAL 차이는 5회 모두 동일한 12,760,302 bytes.
+반복별 원자료: ``allocation-index-write-cost.json``. 실행시간 범위 일부 겹침이나 5개 paired delta 모두 양수; 단일 synthetic table insert 결과이며 API latency나 전체 checkout/capture transaction 비용으로 일반화 금지. WAL 차이는 5회 모두 동일한 12,760,302 bytes
 
-**결론:** `recorded_at` index는 짧은 기간 조회의 후보 가설. V28 allocation index는 synthetic read/write tradeoff를 근거로 이 변경에 포함. 실제 production R/W 비율과 application-level 증분 비용 미측정으로 production performance gain 주장은 미해당. Post-merge 검증은 실제 R/W, WAL, 저장 공간, cache, 동시성 비용 확인.
+**결론:** `recorded_at` index는 짧은 기간 조회의 후보 가설. V28 allocation index는 synthetic read/write tradeoff를 근거로 이 변경에 포함. 실제 production R/W 비율과 application-level 증분 비용 미측정으로 production performance gain 주장은 미해당. Post-merge 검증은 실제 R/W, WAL, 저장 공간, cache, 동시성 비용 확인
 
 ## 해석과 한계
 
@@ -97,11 +97,11 @@ Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-onl
 - ``results/exp-018/``: per-run EXPLAIN JSON, 10k/100k 요약, narrow-period 요약
 - Historical comparison: [EXP-015](EXP-015-catalog-listing-performance.md), [EXP-016](EXP-016-buyer-checkout-comparison.md)
 
-Seed script는 허용된 두 크기의 fresh V1–V20 PostgreSQL schema에서 검증. 10k → Product 10k / journal 10k / entry 20k; 100k → Product 100k / journal 100k / entry 200k. 모두 합성 fixture 검증.
+Seed script는 허용된 두 크기의 fresh V1–V20 PostgreSQL schema에서 검증. 10k → Product 10k / journal 10k / entry 20k; 100k → Product 100k / journal 100k / entry 200k. 모두 합성 fixture 검증
 
 ### 재현 절차
 
-각 dataset size는 별도 fresh DB에서 실행. Seed가 `atlas_query_evidence`가 아닌 DB 또는 이전 EXP-018 rows가 있으면 중단.
+각 dataset size는 별도 fresh DB에서 실행. Seed가 `atlas_query_evidence`가 아닌 DB 또는 이전 EXP-018 rows가 있으면 중단
 
 ```sh
 ./gradlew --no-daemon :atlas-application:bootJar
@@ -122,14 +122,14 @@ docker cp docs/03-experiments/EXP-018-read-query-performance-explain.sql \
 # Stop only atlas-query-evidence-pg after exporting result files.
 ```
 
-애플리케이션은 Flyway 적용을 위해 별도 terminal에서 실행. Migration 완료 뒤 같은 disposable DB에서 seed/query 실행; HTTP traffic 0건.
+애플리케이션은 Flyway 적용을 위해 별도 terminal에서 실행. Migration 완료 뒤 같은 disposable DB에서 seed/query 실행; HTTP traffic 0건
 
-`dataset_size=10000` and `100000` require separate fresh database instances. Use a unique container/port per parallel run. No Docker volume or default `atlas` database.
+`dataset_size=10000` and `100000` require separate fresh database instances. Use a unique container/port per parallel run. No Docker volume or default `atlas` database
 
 ## 후속 검증 후보
 
 1. Catalog global listing: 100k Product의 no-keyword median 221.708 ms, `broad` 210.852 ms(10%), `needle` 209.526 ms(1%). 세 plan 모두 Product, `product_channel_availability` Seq Scan과 sort. 1% 검색어는 1,000/100,000 row 일치, 99,000 row 불일치이며, 현행 전체 스캔의 감소 가능성은 후보 index로 검증 필요.
    - Keyset order 후보: 현행 signed UUID sort-key와 같은 expression B-tree. No-keyword 첫 페이지, 후속 cursor, seller/category 범위별 plan, 반환 순서 동등성, index size와 Product insert/update 비용 비교
    - Keyword 후보: `lower(name)` 기반 `pg_trgm` GIN. 현행 `position()` predicate는 후보 index 활용 불가. Literal substring semantics 보존을 위한 `%`, `_` escape, 3자 미만 keyword fallback, 검색 결과 순서와 write cost 검증 필요
-2. Settlement 10초 기간에서 rows scanned vs returned, Planner estimate, `recorded_at`/Seller selectivity 측정.
-3. V28 post-merge 검증: 실제 statement read 수 `R`, allocation insert 수 `W`와 application-level 증분 비용 측정. Synthetic time-only 임계값은 약 1 statement read / 3,341 allocation writes; WAL, 저장 공간, cache, 동시성, migration lock duration 별도 반영.
+2. Settlement 10초 기간에서 rows scanned vs returned, Planner estimate, `recorded_at`/Seller selectivity 측정
+3. V28 post-merge 검증: 실제 statement read 수 `R`, allocation insert 수 `W`와 application-level 증분 비용 측정. Synthetic time-only 임계값은 약 1 statement read / 3,341 allocation writes; WAL, 저장 공간, cache, 동시성, migration lock duration 별도 반영

@@ -12,7 +12,7 @@
 
 ## 배경
 
-`SellerSku`가 정가 소유, Cart는 안내 가격 표시, Checkout에서 Catalog의 현재 가격 재확인. `OrderItem`에는 구매 시점 단가 snapshot 저장. Seller 운영 할인과 기간 한정 판매가는 미지원.
+`SellerSku`가 정가 소유, Cart는 안내 가격 표시, Checkout에서 Catalog의 현재 가격 재확인. `OrderItem`에는 구매 시점 단가 snapshot 저장. Seller 운영 할인과 기간 한정 판매가는 미지원
 
 - 일반 할인 엔진 범위
   - 상품, 주문, 배송 discount 조합

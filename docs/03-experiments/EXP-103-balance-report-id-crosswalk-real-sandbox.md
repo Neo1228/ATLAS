@@ -43,7 +43,7 @@ Q-006은 "실 merchant report 확인 대기"라는 모호한 상태(◐)로 남�
 
 1. H1이 참이고 H3, H4가 참: Q-006을 `✓ V1`로 바꾸고 ID 대조 규칙의 근거를 실제 Sandbox 거래 레코드로 적는다.
 2. H2가 참: CSV 형식은 문서, 샘플 근거로 두고, "첫 실제 merchant 보고서를 dry-run으로 매처에 넣어 모든 행이 `MATCHED`이거나 이유가 설명됨"을 기준으로 하는 Live gate를 만든다.
-3. H6, H7이 반증되면 코드를 고친다(테스트가 변이 검증에서 실패해야 한다).
+3. H6, H7이 반증되면 코드를 고친다(테스트가 변이 검증에서 실패해야 한다)
 4. H1이 반증되면 필요한 외부 입력(권한)을 적고 V1은 그 없이 위 2의 상태로 진행한다.
 
 ## 환경과 방법
@@ -99,7 +99,7 @@ Q-006은 "실 merchant report 확인 대기"라는 모호한 상태(◐)로 남�
 | 음성 통제: 가짜 capture ID 7 + Order ID 7과 일치 (H5) | 0 / 14 |
 | authorization ID가 `transaction_id`로 나타남 | 0 / 7(대신 `T0006` 기록의 `paypal_reference_id`가 authorization ID와 7 / 7 같다, 유형 `TXN`) |
 
-H3 **참**(기존 109 / 109 + 새 7 / 7), H4 **참**(기존 5 / 5 + 새 8 / 8), H5 **참**(0 일치). 규칙 3: 0 반증 건수이므로 109건에 대해 "한 건도 어긋나지 않았다"이고, 이 Sandbox 앱 1개에서의 관측이다(모든 merchant 설정 증명 아님).
+H3 **참**(기존 109 / 109 + 새 7 / 7), H4 **참**(기존 5 / 5 + 새 8 / 8), H5 **참**(0 일치). 규칙 3: 0 반증 건수이므로 109건에 대해 "한 건도 어긋나지 않았다"이고, 이 Sandbox 앱 1개에서의 관측이다(모든 merchant 설정 증명 아님)
 
 ### H6, H7: 공식 샘플 CSV와 파서
 
@@ -111,7 +111,7 @@ H3 **참**(기존 109 / 109 + 새 7 / 7), H4 **참**(기존 5 / 5 + 새 8 / 8), 
 | 서비스 결과(모든 ID에 확정 CAPTURE 후보를 준 적대적 입력) | 해당 없음 | `Sale` 18 → `MATCHED` 18. `Refund/Referenced` 3, `Refund/Non-Referenced` 14 → `MISMATCH`(`PROVIDER_ID_TYPE_CONFLICT`). `Fees` 4 → `UNMATCHED`(`UNSUPPORTED_PROVIDER_RECORD_TYPE`). `DUPLICATE` 0 |
 | 공식 샘플의 Referenced Refund 3건 | | 부모(Related Record ID)가 같은 파일의 `Sale` 3 / 3, 총액 음수 3 / 3 |
 
-H6 **반증**(수정 전: 샘플 전체를 거절하고 수수료, 순액 열 이름이 공식과 다르다. 기대는 "읽기 성공, non-null > 0"이었다). 수정했다. H7 **참**: 적대적 후보에서도 `Sale`이 아닌 행은 `MATCHED`가 되지 않았다(0 / 21; `Sale` 18건의 `MATCHED`는 후보 금액을 행 값으로 만든 구성상의 결과다).
+H6 **반증**(수정 전: 샘플 전체를 거절하고 수수료, 순액 열 이름이 공식과 다르다. 기대는 "읽기 성공, non-null > 0"이었다). 수정했다. H7 **참**: 적대적 후보에서도 `Sale`이 아닌 행은 `MATCHED`가 되지 않았다(0 / 21; `Sale` 18건의 `MATCHED`는 후보 금액을 행 값으로 만든 구성상의 결과다)
 
 ### 수정과 검증
 
@@ -198,6 +198,6 @@ H6 **반증**(수정 전: 샘플 전체를 거절하고 수수료, 순액 열 �
 | 파서가 공식 샘플 39행을 읽고 `Sale` 외 행은 `MATCHED`가 아니다(수정 전 파서는 거절) | 공식 샘플(REF-124)을 다시 내려받아 현재 파서, 서비스에 넣고(모든 ID에 확정 `CAPTURE` 후보를 주는 적대적 입력), 같은 입력을 #675의 파서 hunk를 되돌린 파서에도 넣음 | 현재 파서: 39행 읽음, 수수료 non-null 35, 순액 non-null 35, `Related Record ID` 3, `Original Record ID` 0, `Record ID`가 빈 행 4(`Fees/Scheme Fees`). 서비스: `Sale` 18 → `MATCHED`, `Refund/Referenced` 3과 `Refund/Non-Referenced` 14 → `MISMATCH`(`PROVIDER_ID_TYPE_CONFLICT`), `Fees/Scheme Fees` 4 → `UNMATCHED`(`UNSUPPORTED_PROVIDER_RECORD_TYPE`). `Sale`이 아닌 행의 `MATCHED` 0/21. 파서 hunk를 되돌린 파서: 샘플 전체를 `SettlementException`("PayPal Balance report is invalid or unsupported")으로 거절. 복원 뒤 `cmp` 일치. 샘플 파일 자체: `Record ID` 35건, `Related Record ID` 3건 모두 `[0-9A-Z]{17}`, `Referenced` 환불 3건의 부모가 같은 파일의 `Sale`(3/3), 총액 음수 3/3 | 재현 ✓(숫자가 문서와 모두 같다) |
 | 변이 6건이 각각 대상 시험을 실패시킨다(서비스 단위 1, 통합 1) | #675의 파서, 행 hunk를 되돌리거나 아래 변이를 넣고 `PayPalBalanceReport*` 22개를 실행. 기준선 22/22 통과 | 파서 hunk 되돌림: 2건 실패(`readsOfficialColumnNamesAndLeavesNonReferencedRefundAndFeeRowsUnmatched`, `persistsFeeRowsWithoutRecordIdOrGrossAndRestoresThemOnReplay`). 행 hunk(빈 `recordId` 다시 거절): 1건(통합). 서비스의 빈 ID `DUPLICATE` 묶음: 2건. 순액 열 별칭 제거: 1건(서비스 단위). 수수료 열 별칭 제거: 1건(서비스 단위). `reconcilable` 항상 참: 2건. 예전 규칙 조건식: 2건. #675 운영 코드 hunk 전체 되돌림: 2건. 모든 변이에서 `cmp` 일치 | 재현 ✓(8회). 문서의 "19개"는 당시 개수이고 #695 이후 같은 클래스 묶음은 22개다 |
 
-호출 횟수(Sandbox REST, 이 문서 몫): 토큰 요청 33(모두 200), `GET /v1/reporting/transactions` 139(첫 폴링 시작 1건은 빈 창이라 404 `start_date`, 나머지 200), `GET /v2/payments/captures/{id}` 실제 60과 가짜 228, `GET /v2/payments/refunds/{id}` 32, 경로 탐색 8, `POST /v2/checkout/orders` 6(3개는 승인하지 않고 쓰지 않음), 주문 capture 3(201), 환불 2(201). 이 문서와 EXP-102를 합친 전체는 526번이다. 구매자 승인은 REST가 아니라 헤드리스 브라우저 세션 3번으로 했다. 만든 Sandbox 데이터: capture 3건과 환불 2건(각 USD 0.50), 쓰지 않은 주문 3건.
+호출 횟수(Sandbox REST, 이 문서 몫): 토큰 요청 33(모두 200), `GET /v1/reporting/transactions` 139(첫 폴링 시작 1건은 빈 창이라 404 `start_date`, 나머지 200), `GET /v2/payments/captures/{id}` 실제 60과 가짜 228, `GET /v2/payments/refunds/{id}` 32, 경로 탐색 8, `POST /v2/checkout/orders` 6(3개는 승인하지 않고 쓰지 않음), 주문 capture 3(201), 환불 2(201). 이 문서와 EXP-102를 합친 전체는 526번이다. 구매자 승인은 REST가 아니라 헤드리스 브라우저 세션 3번으로 했다. 만든 Sandbox 데이터: capture 3건과 환불 2건(각 USD 0.50), 쓰지 않은 주문 3건
 
-재실행으로 문장을 고친 곳: 없다(위 표의 모든 판정이 기존 문장과 모순되지 않는다. 133건 등 개수는 "그 시점의 값"으로 읽으면 된다). 재현하지 못한 것: 없다. 다시 실행하지 못한 것: 처음 109건 전수 조회(이번에는 139건 중 30건 표본)와 지연의 분포(이번 1회, 5건).
+재실행으로 문장을 고친 곳: 없다(위 표의 모든 판정이 기존 문장과 모순되지 않는다. 133건 등 개수는 "그 시점의 값"으로 읽으면 된다). 재현하지 못한 것: 없다. 다시 실행하지 못한 것: 처음 109건 전수 조회(이번에는 139건 중 30건 표본)와 지연의 분포(이번 1회, 5건)

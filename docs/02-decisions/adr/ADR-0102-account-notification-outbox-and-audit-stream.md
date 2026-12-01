@@ -9,7 +9,7 @@
 
 이메일 확인, 비밀번호 재설정 메일은 계정 transaction이 커밋된 뒤 `afterCommit` 콜백에서 요청 스레드가 SMTP로 보내고, 실패는 WARN 한 줄로 삼킨다. JavaMail timeout 설정이 없어 SMTP가 멈추면 무기한 기다린다. 평문 토큰은 메모리에만 있어 전송이 실패하면 시스템이 같은 메일을 다시 만들 수 없다.
 
-측정(EXP-113)에서 확인한 것: 커밋 직후 `kill -9`에서 커밋된 메일 30/30 유실, SMTP 오류 30초 동안 요청한 메일 60/60 유실(재시도 없음), SMTP 정지 시 메일 요청 10건이 Hikari 연결 10개를 모두 쥐어(Spring `afterCommit`은 연결 반환 전에 실행된다) 무관한 `GET /api/products`까지 10/10 503.
+측정(EXP-113)에서 확인한 것: 커밋 직후 `kill -9`에서 커밋된 메일 30/30 유실, SMTP 오류 30초 동안 요청한 메일 60/60 유실(재시도 없음), SMTP 정지 시 메일 요청 10건이 Hikari 연결 10개를 모두 쥐어(Spring `afterCommit`은 연결 반환 전에 실행된다) 무관한 `GET /api/products`까지 10/10 503
 
 ## 결정
 
@@ -17,7 +17,7 @@
 2. **되돌림 경로와 SMTP timeout**: 플래그 `false`는 되돌림 스위치다. 이때는 `TransactionTemplate.execute`가 끝나 DB 연결을 돌려준 뒤 같은 요청 스레드에서 보내고 실패는 WARN 한 줄이다(풀 고갈은 없고 유실은 남는다). JavaMail 연결, 읽기, 쓰기 timeout 5초(`spring.mail.properties`)는 두 경로 모두의 기본값이다.
 3. **토큰 저장**: outbox에는 토큰, 토큰 해시, 암호문, 수신 주소를 두지 않는다(참조 방식). worker가 전송 직전에 토큰을 발급하고 해시만 `account_action_token`에 쓴다. 암호화 저장은 키 관리와 "DB 사본 + 키 유출 시 살아 있는 재설정 링크 복원" 위험을 더하고, 참조 방식의 비용(응답 유실 뒤 재전송 시 앞 메일의 토큰 무효)은 사용자가 재요청할 때와 같은 동작이라 받아들인다.
 4. **쓰지 않는 것**: `@TransactionalEventListener(AFTER_COMMIT)` + `@Async`는 쓰지 않는다.
-5. **통합 감사, 도메인 이벤트 로그(항상 켜짐)**: V9의 `domain_audit_event`(추가 전용)에 운영자 조치 6개 테이블의 `AFTER INSERT` 트리거가 같은 transaction에서 한 행씩 쓴다. 원장 분개와 재고 조정, 이동은 대상이 아니다. 행위자, 집계(대상), 이벤트 종류, `tx_id`를 열로 두고 `payload`에서 자유 문자열 `reason`과 멱등 키, 요청 해시는 뺀다. 아래 절 참조.
+5. **통합 감사, 도메인 이벤트 로그(항상 켜짐)**: V9의 `domain_audit_event`(추가 전용)에 운영자 조치 6개 테이블의 `AFTER INSERT` 트리거가 같은 transaction에서 한 행씩 쓴다. 원장 분개와 재고 조정, 이동은 대상이 아니다. 행위자, 집계(대상), 이벤트 종류, `tx_id`를 열로 두고 `payload`에서 자유 문자열 `reason`과 멱등 키, 요청 해시는 뺀다. 아래 절 참조
 
 ## 근거 (EXP-113, 단일 호스트, PostgreSQL 18.6, 가짜 SMTP)
 

@@ -9,9 +9,9 @@
 
 ## 배경
 
-`atlas-settlement`은 capture journal, BuyerCheckout의 Seller별 allocation, 배송 전 local refund reversal을 기록하지만 Seller 명세 조회 경로 부재. Multi-Seller checkout의 gross를 Seller별로 중복 계산하지 않으며, 보존된 posting fact를 읽는 경로 요건.
+`atlas-settlement`은 capture journal, BuyerCheckout의 Seller별 allocation, 배송 전 local refund reversal을 기록하지만 Seller 명세 조회 경로 부재. Multi-Seller checkout의 gross를 Seller별로 중복 계산하지 않으며, 보존된 posting fact를 읽는 경로 요건
 
-ATLAS는 local ledger simulation. PSP evidence 대조, Seller 지급, 실제 자금 이동과 무관.
+ATLAS는 local ledger simulation. PSP evidence 대조, Seller 지급, 실제 자금 이동과 무관
 
 ## 결정
 

@@ -35,7 +35,7 @@
 - H2 상세: buyer DB capture id 1개, 저널과 PSP_CLEARING DEBIT 각 1건
 - H3 상세: buyer-side workflow/command도 1회 CLAIMED이고, PAID 주문에 비-CLAIMED 예약 잔존 0건
 
-`authorized` arm은 위 H1–H4를 한 번에 반증 가능한 가장 이른 지점. `capture-before-ledger`는 H2만, `claim-before-commit`은 H3만 더 좁게 겨냥.
+`authorized` arm은 위 H1–H4를 한 번에 반증 가능한 가장 이른 지점. `capture-before-ledger`는 H2만, `claim-before-commit`은 H3만 더 좁게 겨냥
 
 ### 방법
 
@@ -76,7 +76,7 @@ docker
 
 ## 불변식과 정확한 SQL
 
-값은 복구 수렴 뒤 독취. `run.sh`는 서버가 만든 UUID/문자열을 literal로 치환.
+값은 복구 수렴 뒤 독취. `run.sh`는 서버가 만든 UUID/문자열을 literal로 치환
 
 | id | 불변식 | 기대 |
 |---|---|---|
@@ -180,7 +180,7 @@ SELECT count(*) FROM inventory_reservation
 WHERE order_id = :order_id AND status IN ('RESERVED', 'EXPIRED', 'RELEASED', 'CANCELLED');
 ```
 
-S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provider_capture_id`, `authorization_id`를 비교하고, S2는 `capture_http_calls`를 기록. A1은 구매자 토큰으로 `GET /api/checkouts/{id}`를 독취하며, SQL은 `harness.py`가 실행해 `result.json`에 같은 문자열을 기록.
+S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provider_capture_id`, `authorization_id`를 비교하고, S2는 `capture_http_calls`를 기록. A1은 구매자 토큰으로 `GET /api/checkouts/{id}`를 독취하며, SQL은 `harness.py`가 실행해 `result.json`에 같은 문자열을 기록
 
 ## 결과
 
@@ -222,7 +222,7 @@ S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provid
 | S2 capture HTTP 호출 계수 | `>=1` | `2` | ✓ (중복 호출 2, money effect 1) |
 | A1 공개 checkout 응답 | `PAID\|CAPTURED\|PAID` | `PAID\|CAPTURED\|PAID` | ✓ |
 
-S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 capture id를 받았다는 뜻. O3의 `count(DISTINCT provider_capture_id)=1`과 함께 ADR-0120이 말한 “호출 중복은 가능하지만 금전 효과는 하나”를 이 arm에서 관측. 호출 수 1의 불변식 주장 0건.
+S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 capture id를 받았다는 뜻. O3의 `count(DISTINCT provider_capture_id)=1`과 함께 ADR-0120이 말한 “호출 중복은 가능하지만 금전 효과는 하나”를 이 arm에서 관측. 호출 수 1의 불변식 주장 0건
 
 ## 판단
 
@@ -236,13 +236,13 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 ### 실행 중 수정한 하네스 결함
 
-최종 측정 전에 하네스 자체 결함 세 건을 실행 로그로 확인해 수정. 이는 응용 결함이 아니며 최종 실행 결과에는 미포함.
+최종 측정 전에 하네스 자체 결함 세 건을 실행 로그로 확인해 수정. 이는 응용 결함이 아니며 최종 실행 결과에는 미포함
 
-1. 승인 URL이 `?token=`을 포함하지 않아 하네스가 PayPal order id 파싱에 실패해, 스텁 승인 링크를 `?token=<order_id>`로 수정.
-2. PayPal 클라이언트가 create-order 본문을 chunked transfer로 보내 스텁이 금액을 `0.00`으로 독취. 스텁이 chunked body를 읽도록 수정.
-3. 불변식 SQL이 여러 값을 `||`로 한 컬럼에 합쳤는데 하네스가 컬럼을 나눠 읽어 `ledger_balanced`, `recovery_jobs_settled`, `stock_conserved`에서 `int()` 파싱이 실패. `split('|')`로 수정, L4는 boolean text를 `t/f`로 고정.
+1. 승인 URL이 `?token=`을 포함하지 않아 하네스가 PayPal order id 파싱에 실패해, 스텁 승인 링크를 `?token=<order_id>`로 수정
+2. PayPal 클라이언트가 create-order 본문을 chunked transfer로 보내 스텁이 금액을 `0.00`으로 독취, 스텁이 chunked body를 읽도록 수정
+3. 불변식 SQL이 여러 값을 `||`로 한 컬럼에 합쳤는데 하네스가 컬럼을 나눠 읽어 `ledger_balanced`, `recovery_jobs_settled`, `stock_conserved`에서 `int()` 파싱이 실패. `split('|')`로 수정, L4는 boolean text를 `t/f`로 고정
 
-위 결함들은 최종 실행 전에 수정됐고, 최종 실행은 21/21 PASS.
+위 결함들은 최종 실행 전에 수정됐고, 최종 실행은 21/21 PASS
 
 ## 한계
 
