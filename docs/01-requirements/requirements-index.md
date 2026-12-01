@@ -61,9 +61,10 @@ ATLAS의 기능·비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 ### 목적과 장기 범위 — 목표 확정, 후속 업무 상세·순서 미정
 
-- 목적: **PayPal AI Hackathon** 참가를 위해 full e-commerce platform의 Catalog·구매·결제·fulfillment 흐름과 transaction 정합성을 구현·검증
-- 현재 구현: Catalog/category/channel availability, Buyer-wide Cart와 multi-Seller Order, Campaign admission, location inventory
-- 현재 구현(계속): PayPal Sandbox, account/JWT, shipment/return, internal settlement ledger와 statement
+- 목적: **PayPal AI Hackathon** 참가용 full e-commerce platform. Catalog·구매·결제·fulfillment 흐름과 transaction 정합성까지 구현·검증
+- 현재 구현: Catalog/category/channel availability, Buyer-wide Cart와 multi-Seller Order
+- 현재 구현(계속): Campaign admission, location inventory, PayPal Sandbox, account/JWT
+- 현재 구현(계속): shipment/return, internal settlement ledger와 statement
 - 상세 계약: 아래 FR/BR/INV 항목
 - 미정 정책과 확장 순서: [Q-002](#assumptions-and-open-questions), [Q-003](#assumptions-and-open-questions), [Q-006](#assumptions-and-open-questions), [Q-010](#assumptions-and-open-questions)
 
@@ -118,8 +119,10 @@ ATLAS의 기능·비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 - Gross는 Cart checkout의 전체 Seller OrderItem snapshot 합계 또는 Campaign OrderItem snapshot 합계. KRW 금액만 사용
 - Source facts는 `attemptId`; Cart checkout은 `checkoutId`와 각 Seller Order allocation도 기록. 같은 attempt·동일 facts replay는 no-op, 다른 payload는 conflict
-- Ledger row는 capture 시점의 internal clearing receivable과 Seller payable 기록이며 provider/bank statement 대조 결과와 별개
-- 같은 transaction 기록: journal entry·Seller allocation·`PAID` PurchaseOrder·재고 claim·초기 fulfillment row
+- Ledger row는 capture 시점의 internal clearing receivable과 Seller payable 기록
+- 구분: provider/bank statement 대조 결과와 별개
+- 같은 transaction 기록: journal entry·Seller allocation·`PAID` PurchaseOrder
+- 같은 transaction 기록(계속): 재고 claim·초기 fulfillment row
 - PaymentAttempt `CAPTURED`: provider 응답 확인 후 commit. 후속 실패는 같은 attempt로 재조정
 - 실행 범위: PayPal Sandbox capture/refund는 [D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md)
 - 미정: provider/bank reconciliation, fee, reserve, 회계 정정 정책은 Q-006에서 결정
