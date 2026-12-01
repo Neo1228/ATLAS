@@ -6,7 +6,8 @@
 
 ## 목적과 범위
 
-- D-067/ADR-0012의 pagination, listing-order 계약에서 Seller/global query plan을 10k, 100k synthetic Product rows로 비교
+- D-067/ADR-0012의 pagination, listing-order 계약에서 Seller/global query plan 비교
+- dataset: 10k, 100k synthetic Product rows
 - 동일 PostgreSQL 18.6, JDK 25, 4-vCPU Colima profile에서 10k 후 100k dataset 측정
 - GitHub Issue [#132](https://github.com/Neo1228/ATLAS/issues/132)와 PR에 기록
 
@@ -21,7 +22,7 @@
 - ID, 검색 label deterministic. `needle`은 `broad`의 subset
 - API request: global listing, Seller listing, `broad`, `needle`
 - k6: 각 scenario당 100 serial requests × 4 scenarios = 400 requests/run
-- VU 1, concurrency 없음. Dataset별 correctness warm-up 1회, 측정 3회
+- VU 1, concurrency 0건. Dataset별 correctness warm-up 1회, 측정 3회
 - 모든 run의 2,800 k6 checks 통과, HTTP failure rate 0
 - 요청당 `limit=100`; cursor token이 마지막 item을 인코딩하는지 및 Java UUID natural order 검사
 - Trend는 scenario별 HTTP request duration. 표의 값은 각 run p50/p95/p99의 **3회 median**; percentile을 합쳐 재계산한 pooled 값 아님
@@ -32,13 +33,17 @@
 - Application bootJar SHA-256: `e1ea12758aaae5978fbcbe21054e14b98a060685cde23cc6bbcaeb8fbc3d91b3`
 - Host: macOS 27.2, arm64, 11 logical CPUs, 18 GiB RAM
 - Colima `catxi-resilience`: 4 vCPU, 6 GiB RAM, 60 GiB disk; Docker Engine 29.5.2
-- PostgreSQL 18.6. Settings: `shared_buffers=163848kB`, `work_mem=4096kB`, `effective_cache_size=5242888kB`, `max_parallel_workers_per_gather=2`, `max_parallel_workers=8`, `random_page_cost=4`, `jit=on`
+- PostgreSQL 18.6. Settings: `shared_buffers=163848kB`, `work_mem=4096kB`, `effective_cache_size=5242888kB`
+- `max_parallel_workers_per_gather=2`, `max_parallel_workers=8`, `random_page_cost=4`, `jit=on`
 - Java: Temurin/Homebrew 25.0.5.0.3
 - Images: `postgres:18.6` `sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81`; `grafana/k6:2.3.0` `sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8`; `eclipse-temurin:25-jre` `sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0`
-- Database: disposable container, database name `atlas_catalog_perf`, anonymous volume, private Docker network. Default `atlas` database/container/volume untouched
+- Database: disposable container, database name `atlas_catalog_perf`, anonymous volume, private Docker network
+- Default `atlas` database/container/volume untouched
 - Seed time: 10k initial seed 0.54s; 100k expansion from 10k to 100k 5.13s. Expansion time includes upsert of the existing 10k rows
 - 100k run1 sample at ~1s: PostgreSQL 65.93% CPU / 212.8 MiB; app 0.28% CPU / 448.1 MiB. Single snapshot, not peak or continuous telemetry
-- Seed row-count assertions and `ANALYZE` completed before measurements. Exact database counts: 100k products, 100 sellers, 200k Seller-SKUs, 10k/1k broad/needle matches
+- Seed row-count assertions and `ANALYZE` before measurements
+- Exact counts: 100k products, 100 sellers, 200k Seller-SKUs
+- 10k/1k broad/needle matches
 
 ## 재현 방법
 
@@ -67,13 +72,16 @@ docker --context "$CTX" exec -i "$DB" psql -U atlas -d atlas_catalog_perf \
 # Set product_count=100000 only for the separate 100k run.
 ```
 
-Run k6 on the private Docker network; capture each run JSON under `results/exp-015/`. Use `--summary-trend-stats='avg,min,med,max,p(90),p(95),p(99)'`. Stop only the named experiment app/database containers and remove the experiment network; no volume-prune command.
+Run k6 on the private Docker network; capture each run JSON under `results/exp-015/`.
+Use `--summary-trend-stats='avg,min,med,max,p(90),p(95),p(99)'`.
+Stop only the named experiment app/database containers. Remove the experiment network; no volume-prune command.
 
 ## 결과
 
 단위는 ms. 같은 synthetic dataset, 환경에서 각 run은 400 request. Query timing과 row/plan 동작 비교.
 
-각 dataset/run은 400 requests, 2,800/2,800 checks 통과, HTTP failure 0.
+- 각 dataset/run은 400 requests
+- 2,800/2,800 checks 통과, HTTP failure 0
 
 | Products | Scenario | p50 | p95 | p99 |
 |---:|---|---:|---:|---:|
@@ -87,7 +95,9 @@ Run k6 on the private Docker network; capture each run JSON under `results/exp-0
 | 100,000 | Search `needle` (1%) | 16.162 | 17.937 | 18.503 |
 
 - Each raw k6 summary: ``results/exp-015/``; one JSON per dataset/run
-- Cursor verification failed before measurement because k6 `b64decode` returns an `ArrayBuffer`; the test harness now converts those bytes before comparing the decoded UUIDs. Re-run after the fix: all 28 checks per request passed
+- Cursor verification failed before measurement because k6 `b64decode` returns an `ArrayBuffer`
+- Test harness converts those bytes before comparing decoded UUIDs
+- Re-run after fix: all 28 checks per request passed
 - Request rate from one VU is not interpreted as RPS capacity
 
 ### Query plan 결과
@@ -106,18 +116,26 @@ Run k6 on the private Docker network; capture each run JSON under `results/exp-0
 | 100,000 | `needle` | Parallel Seq Scan, 1 worker + top-N heapsort (69 KB) | 101 | 15.244 | 2,038 / 0 |
 
 - 모든 query의 shared read blocks `0`: cache-warm runs; cold-start latency 아님
-- Sort는 메모리 사용, disk spill 없음
+- Sort는 메모리 사용, disk spill 0건
 - Seller filter는 `product_seller_idx` 사용. Global, substring search는 expression sort key와 `position()` 조건으로 Seq Scan + sort
 - 100k search의 planner estimate와 actual matches 차이: `broad` 10,000, `needle` 1,000 actual. `position(lower(name))` 선택도 추정의 후속 검토 근거; 단독으로 index 추가를 정당화하지 않음
 - Raw plan JSON: ``results/exp-015/``
 
 ### 관측성 및 수집 지표
 
-- 이 one-VU run에는 Prometheus/Grafana/Tempo/Alloy를 사용하지 않음
-- k6 per-scenario metric, PostgreSQL `EXPLAIN`/buffer와 Docker CPU/RAM snapshot으로 제한된 query 가설 확인. Application tracing/pool instrumentation이 없어 HTTP와 SQL latency correlation은 분리할 수 없음
-- JVM saturation, pool wait, DB lock/IO wait 또는 trace-correlated latency가 필요한 후속 test에는 Prometheus/Grafana/Tempo/Alloy 검토. Dashboard, query/trace output, scrape interval, resource limits, retention, image digest와 commit을 실험 기록에 보관
+- 이 one-VU run은 Prometheus/Grafana/Tempo/Alloy 미사용
+- k6 per-scenario metric, PostgreSQL `EXPLAIN`/buffer, Docker CPU/RAM snapshot으로 제한된 query 가설 확인
+- Application tracing/pool instrumentation 부재로 HTTP와 SQL latency correlation 분리 불가
+- JVM saturation, pool wait, DB lock/IO wait는 Prometheus/Grafana/Tempo/Alloy 검토
+- trace-correlated latency도 같은 도구로 검토
+- 실험 기록 보관: dashboard, query/trace output, scrape interval, resource limits
+- retention, image digest, commit도 보관
 
 ## 해석과 한계
 
-- Warm-cache, one-VU synthetic run에서 Product 수 10배 증가 시 global/search p50은 약 5ms에서 16–18ms로 증가; Seller-scoped read는 약 3ms 유지. Global/search plan은 더 많은 row를 scan/sort하고 Seller filter는 B-tree 사용. 이 결과만으로 index/migration 변경하지 않음
+- Warm-cache, one-VU synthetic run
+- Product 수 10배 증가 시 global/search p50은 약 5ms에서 16–18ms로 증가
+- Seller-scoped read는 약 3ms 유지
+- Global/search plan은 더 많은 row를 scan/sort, Seller filter는 B-tree 사용
+- 이 결과만으로 index/migration 변경 미적용
 - [D-067, ADR-0012](../02-decisions/adr/ADR-0012-catalog-listing-order.md) ,  [REF-115](../00-governance/reference-register.md) ,  [EXP-014](EXP-014-id-strategy-comparison.md)
