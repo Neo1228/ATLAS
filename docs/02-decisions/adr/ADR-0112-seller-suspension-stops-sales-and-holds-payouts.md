@@ -12,10 +12,7 @@
 
 - 변경 범위: 운영자 정지(`suspendAccount`)와 본인 폐쇄(`closeAccount`)는 `user_account.status`를 `DISABLED`로 변경, refresh 세션과 MFA challenge만 폐기
 - 미열람 모듈: catalog와 admission, order는 계정 상태 미열람(main `f00412d3` `git grep`)
-- 결과 3건
-  1. 정지 Seller 상품의 계속 checkout과 결제, 회귀 시험 main 실패("정지 뒤 checkout이 예외 없이 성공")
-  2. `PAID` 주문 취소·환불 경로가 Seller JWT 필요 경로뿐, 정지 Seller는 로그인 불가 → 구매자와 운영자 모두 환불 수단 0건
-  3. 지급 승인은 `requireActiveRecipient`가 계정 `ACTIVE` 확인으로 차단, 승인된 지급을 PayPal로 보내는 worker는 계정 재확인 0건 → 승인 뒤 정지 Seller에도 송금
+- 결과 3건 1. 정지 Seller 상품의 계속 checkout과 결제, 회귀 시험 main 실패("정지 뒤 checkout이 예외 없이 성공") 2. `PAID` 주문 취소·환불 경로가 Seller JWT 필요 경로뿐, 정지 Seller는 로그인 불가 → 구매자와 운영자 모두 환불 수단 0건 3. 지급 승인은 `requireActiveRecipient`가 계정 `ACTIVE` 확인으로 차단, 승인된 지급을 PayPal로 보내는 worker는 계정 재확인 0건 → 승인 뒤 정지 Seller에도 송금
 
 ## 결정
 

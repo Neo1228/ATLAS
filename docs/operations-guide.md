@@ -738,10 +738,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 - 차지백 재입금 처리(ADR-0116, V19)
   - 트리거: 역전(`PAYMENT.CAPTURE.REVERSED`)으로 판매자 몫이 빠진 capture의 분쟁이 판매자 몫을 남기는 결과로 끝나면(`RESOLVED_SELLER_FAVOUR`, `RESOLVED_WITH_PAYOUT`, `CANCELED_BY_BUYER`, `DENIED`) 분쟁 행 `REVIEW`(`REVERSAL_CREDIT_BACK_CHECK`)
   - 자동 미반환: PayPal REST 웹훅에는 역전 취소 사건 부재
-  - 절차
-    1. PayPal 거래 내역에서 그 capture의 돌아온 돈(역전 취소) 거래 탐색
-    2. 같은 결제 시도의 역전 행 id를 조회한다: `SELECT adjustment_id, amount_won FROM payment_provider_adjustment WHERE attempt_id = <분쟁 행의 attempt_id> AND kind = 'REVERSAL' AND status = 'POSTED'`.
-    3. `POST /api/internal/payment/provider-adjustments/{역전 adjustment_id}/credit-back` 본문 `{"providerTransactionId":"<그 거래 id>"}` 호출
+  - 절차 1. PayPal 거래 내역에서 그 capture의 돌아온 돈(역전 취소) 거래 탐색 2. 같은 결제 시도의 역전 행 id를 조회한다: `SELECT adjustment_id, amount_won FROM payment_provider_adjustment WHERE attempt_id = <분쟁 행의 attempt_id> AND kind = 'REVERSAL' AND status = 'POSTED'`. 3. `POST /api/internal/payment/provider-adjustments/{역전 adjustment_id}/credit-back` 본문 `{"providerTransactionId":"<그 거래 id>"}` 호출
   - 경계: 지급 운영자 경계(계정 JWT, `payout_operator_account`, MFA 세션)와 `atlas.settlement.payout.operator.enabled`
   - 결과: 재입금 분개(`settlement_journal.source_credit_back_id`), 판매자 정산서 `CREDIT_BACK` 행, 감사 행 `PAYMENT_REVERSAL_CREDITED_BACK_BY_OPERATOR`. 되돌리지 않은 역전이 남지 않으면 검토 행 `CLOSED`
   - 멱등: 같은 거래 id 재요청은 같은 결과. 다른 역전에 쓴 거래 id, 이미 되돌린 역전, 원장에 들어가지 않은 역전은 409

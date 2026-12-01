@@ -131,12 +131,8 @@
 - 제약: join은 counter 행 잠금 유지 상태로 실행, 한 Seller-SKU 약 70/s(사실 7) → 잠금 안 `(seller_id, sku_id, buyer_ref)` 집계가 느리면 상한 처리량 감소
 - 인덱스: 현재 `(seller_id, sku_id, sequence)` → buyer 필터가 해당 Seller-SKU의 모든 ticket 스캔
 - 필요 인덱스: 부분 인덱스 `(seller_id, sku_id, buyer_ref) WHERE status IN (live 3종)`, 마이그레이션과 잠금 안 비용 측정 동반 필요 → "작고 검증 가능한 변경" 범위 밖
-- **후속 작업 단위**
-  1. 속성 `atlas.admission.max-live-tickets-per-buyer`(기본 1) 추가, `AdmissionException.Code`에 상한 초과 코드 추가(409 매핑)
-  2. 마이그레이션으로 위 부분 인덱스 추가
-  3. `join`의 live 수 검사 위치: counter 잠금 안, 만료 처리 뒤, 순번 증가 전
-     - 멱등 replay: 검사 앞에서 반환
-  4. PostgreSQL 통합 테스트(변경 전 실패, 변경 후 통과)와 EXP-090 Part A harness로 상한 처리량 재측정
+- **후속 작업 단위** 1. 속성 `atlas.admission.max-live-tickets-per-buyer`(기본 1) 추가, `AdmissionException.Code`에 상한 초과 코드 추가(409 매핑) 2. 마이그레이션으로 위 부분 인덱스 추가 3. `join`의 live 수 검사 위치: counter 잠금 안, 만료 처리 뒤, 순번 증가 전
+     - 멱등 replay: 검사 앞에서 반환 4. PostgreSQL 통합 테스트(변경 전 실패, 변경 후 통과)와 EXP-090 Part A harness로 상한 처리량 재측정
 
 ### 13번: tombstone
 

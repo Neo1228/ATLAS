@@ -25,8 +25,7 @@
 - 앱은 기존 데이터 자동 삭제나 조용한 초기화 미수행
 - D-049의 도메인 결정 유지
   - Seller-SKU 소유권, Campaign 간 공유 재고, 전역 FIFO/K
-  - Campaign별 TTL, idempotency 범위 등
-  commas 5 → S2. Split:
+  - Campaign별 TTL, idempotency 범위 등 commas 5 → S2. Split:
   - Seller-SKU 소유권과 Campaign 간 공유 재고, 전역 FIFO/K 유지
   - Campaign별 TTL, idempotency 범위 등 D-049의 도메인 결정 유지
 

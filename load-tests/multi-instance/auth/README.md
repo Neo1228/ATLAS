@@ -76,14 +76,11 @@ python3 "$ATLAS_REPO/load-tests/multi-instance/auth/jwt_cell.py" \
 
 ## 이관하지 않은 것
 
-- `app.sh`, `env.sh`, `pg.sh`, `paypal.env`: 원본 하네스의 앱 기동, 환경, DB 준비 스크립트. `auth_crash.py`는 이 중
-  `app.sh`와 `paypal.env`가 이 디렉터리에 있어야 한다. 없으면 A-crash는 기동 단계에서 실패한다.
+- `app.sh`, `env.sh`, `pg.sh`, `paypal.env`: 원본 하네스의 앱 기동, 환경, DB 준비 스크립트. `auth_crash.py`는 이 중 `app.sh`와 `paypal.env`가 이 디렉터리에 있어야 한다. 없으면 A-crash는 기동 단계에서 실패한다.
 - `cpu.py`: `auth_burst.py --pids`의 CPU 계측(macOS `proc_pid_rusage`). 없으면 `--pids`를 쓰지 않는 실행만 된다
-- 원자료: 회차별 JSON, TSV, 앱 로그. `docs/03-experiments/experiment-checklist.md` 정책에 따라 커밋하지 않는다
-  그래서 EXP-118의 2-JVM 호출 수(113/112 등)는 이 저장소만으로 재계산할 수 없고, 스크립트로 다시 재는 것만 가능하다.
+- 원자료: 회차별 JSON, TSV, 앱 로그. `docs/03-experiments/experiment-checklist.md` 정책에 따라 커밋하지 않는다 그래서 EXP-118의 2-JVM 호출 수(113/112 등)는 이 저장소만으로 재계산할 수 없고, 스크립트로 다시 재는 것만 가능하다.
 
 ## 한계
 
 - 이 PR은 스크립트를 실행하지 않았다. 명령은 원본 스크립트의 인자와 EXP-118 문서의 포트, 부하 조건에서 옮겼다
-- 컨테이너 이름 `atlasexp-mia-pg`와 DB `atlas`는 원본 그대로다. 다른 이름을 쓰면 `--db`(checkout_race)나
-  `MIA_DB_NAME`으로 바꾼다.
+- 컨테이너 이름 `atlasexp-mia-pg`와 DB `atlas`는 원본 그대로다. 다른 이름을 쓰면 `--db`(checkout_race)나 `MIA_DB_NAME`으로 바꾼다.

@@ -69,11 +69,7 @@
 
 ## 결과와 한계
 
-- 재검토 조건(하나라도 측정 확인 시)
-  1. 운영 `tomcat.threads.busy` 35 이상 10초 초과 유지, PayPal p95 3초 이상 → 상한 on(권장 20~30)
-  2. 상한 on 뒤 `atlas.payment.paypal.bulkhead.rejected` 평상시 호출의 0.5% 초과 → 상한 상향
-  3. 위치 호출의 요청 스레드 점유 시간이 읽기 상한(2초) 근접, 도착률 20/s 초과 → 위치 상한 도입(두 번째 사본, 공유 위치 결정)
-  4. PayPal 지연 3초 초과 장기 지속 운영 데이터 → breaker 재비교(점진 복구 필수, ADR-0055)
+- 재검토 조건(하나라도 측정 확인 시) 1. 운영 `tomcat.threads.busy` 35 이상 10초 초과 유지, PayPal p95 3초 이상 → 상한 on(권장 20~30) 2. 상한 on 뒤 `atlas.payment.paypal.bulkhead.rejected` 평상시 호출의 0.5% 초과 → 상한 상향 3. 위치 호출의 요청 스레드 점유 시간이 읽기 상한(2초) 근접, 도착률 20/s 초과 → 위치 상한 도입(두 번째 사본, 공유 위치 결정) 4. PayPal 지연 3초 초과 장기 지속 운영 데이터 → breaker 재비교(점진 복구 필수, ADR-0055)
 - 한계: 가짜 PayPal의 용량 제한 부재, breaker 대상 되돌아온 폭주 진동 미생성
   - 웹훅 검증 경로 대표 사용, 구매자 `POST /payment` 부하 미경유(같은 `PayPalRestClient`)
   - 호스트 공유, 시간 값은 맥락

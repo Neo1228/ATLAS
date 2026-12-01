@@ -76,11 +76,7 @@
   - 속성: `atlas.order.return.inspection-deadline`(`P7D`로 달력일 근사)
   - 초과 시: 운영자 알림만(자동 환불 없음)
 - **write-off 제외 근거**: 별도 손실 처리와 회계는 Live 정산 gate와 함께
-- **순서(구현은 이 ADR 범위 밖)**
-  1. 반품 기간, 검수 기한 속성과 기한 검사(상태 전이 테스트)
-  2. Live 지급 gate(ADR-0078) 완료 후
-  3. 판매량 축적 후 ranking
-  4. Seller 둘 이상의 동일 상품 판매 시작 시 global taxonomy
+- **순서(구현은 이 ADR 범위 밖)** 1. 반품 기간, 검수 기한 속성과 기한 검사(상태 전이 테스트) 2. Live 지급 gate(ADR-0078) 완료 후 3. 판매량 축적 후 ranking 4. Seller 둘 이상의 동일 상품 판매 시작 시 global taxonomy
   - 기준: 돈과 재고 관련 항목 선행, 노출 개선 후행
 - 7일과 5영업일: 근거 정책이 아닌 가정, 실제 Seller·소비자 정책(법정 청약 철회 기간 등) 미확인, feature-config라 코드 변경 없이 조정
 - **바꿀 조건**: 법무·정책 확정, 실제 반품 사례의 기한 초과 빈발
@@ -100,16 +96,9 @@
     - 출처: ADR-0078 gate 6 "앱 상한을 둘지, 값"의 초안
   - 성격: 근거 정책이 아닌 **가정**, PayPal 수수료(일반적으로 변동 2%, 상한 있음)와의 비율 미검토
   - 속성 이름(후속): `atlas.settlement.payout.minimum-amount`, `...max-amount-per-payout`, `...min-interval`
-- **maker-checker 구현 선행 조건**
-  1. 운영자 사람별 신원(IdP 또는 gateway의 principal 1인 보장)
-  2. 그 신원의 `verified_by`와 승인자 actor 기록
-  3. 이후 `PayoutDispatchApprovalService.approve`의 프로필 `verified_by`와 승인자 비교(같으면 거절)
+- **maker-checker 구현 선행 조건** 1. 운영자 사람별 신원(IdP 또는 gateway의 principal 1인 보장) 2. 그 신원의 `verified_by`와 승인자 actor 기록 3. 이후 `PayoutDispatchApprovalService.approve`의 프로필 `verified_by`와 승인자 비교(같으면 거절)
   - 현재: 신원 1개, 비교 시 모든 승인 거절(ADR-0078 결정 2), 미구현
-- **구현 계획(순서)**
-  1. IdP/gateway 결정(앱 밖)
-  2. 운영자 chain을 JWT/OIDC principal로 전환, `ROLE_SETTLEMENT_PAYOUT_OPERATOR`를 claim에서 판독
-  3. 승인 시 `verified_by ≠ approver` 검사와 PostgreSQL 통합 테스트(변경 전 실패, 변경 후 통과)
-  4. Live 값 속성 도입
+- **구현 계획(순서)** 1. IdP/gateway 결정(앱 밖) 2. 운영자 chain을 JWT/OIDC principal로 전환, `ROLE_SETTLEMENT_PAYOUT_OPERATOR`를 claim에서 판독 3. 승인 시 `verified_by ≠ approver` 검사와 PostgreSQL 통합 테스트(변경 전 실패, 변경 후 통과) 4. Live 값 속성 도입
 - **바꿀 조건**: Live gate 1, 2 폐쇄
 - **되돌리기**: 미해당(코드 변경 0건)
 

@@ -8,10 +8,8 @@ instance로 확인한 EXP-129와 달리, 이 하네스는 bootJar 프로세스 �
 ## 불변식
 
 - 같은 `payment_attempt`의 capture는 `PayPal-Request-Id`가 하나다
-- BEFORE(main에서 #798 코드를 revert): 두 인스턴스가 각자 authorize, capture를
-  호출해 request ID당 capture 호출이 2건이 될 수 있다.
-- AFTER(#798 claim): claim이 살아 있는 동안 두 번째 인스턴스는 provider를 호출하지
-  않아 request ID당 capture 호출이 정확히 1건이다.
+- BEFORE(main에서 #798 코드를 revert): 두 인스턴스가 각자 authorize, capture를 호출해 request ID당 capture 호출이 2건이 될 수 있다.
+- AFTER(#798 claim): claim이 살아 있는 동안 두 번째 인스턴스는 provider를 호출하지 않아 request ID당 capture 호출이 정확히 1건이다.
 
 ## 프로세스·포트
 
@@ -84,13 +82,8 @@ stub 지연은 authorize 50 ms, capture 80 ms로 고정해 두 요청이 겹치�
 
 ## 한계
 
-- stub은 loopback이며 실제 PayPal의 멱등, 샌드박스 동작을 재현하지 않는다. 금전
-  효과는 `PayPal-Request-Id` 멱등에 기대고, 이 하네스는 호출 수만 센다.
-- 1회 반복이다. 같은 request ID에 2건이 나오는 것은 확률적이므로 BEFORE가 100건이면
-  재현 실패로 보고 재실행한다.
-- 두 JVM은 같은 호스트, 같은 PostgreSQL을 쓴다. 네트워크 분리, rolling upgrade는
-  다루지 않는다.
-- 다른 측정 스택이 함께 돌면 load1을 기록하고 12를 넘거나 라벨 스택이 있으면
-  오염으로 표시해 1회 재실행한다.
-- claim은 capture 단계에서 관측된다. `completeApproval`의 authorize 호출은 같은
-  request ID로 중복될 수 있고(ADR-0120 결정 6), stub은 authorize 호출도 별도로 센다.
+- stub은 loopback이며 실제 PayPal의 멱등, 샌드박스 동작을 재현하지 않는다. 금전 효과는 `PayPal-Request-Id` 멱등에 기대고, 이 하네스는 호출 수만 센다.
+- 1회 반복이다. 같은 request ID에 2건이 나오는 것은 확률적이므로 BEFORE가 100건이면 재현 실패로 보고 재실행한다.
+- 두 JVM은 같은 호스트, 같은 PostgreSQL을 쓴다. 네트워크 분리, rolling upgrade는 다루지 않는다.
+- 다른 측정 스택이 함께 돌면 load1을 기록하고 12를 넘거나 라벨 스택이 있으면 오염으로 표시해 1회 재실행한다.
+- claim은 capture 단계에서 관측된다. `completeApproval`의 authorize 호출은 같은 request ID로 중복될 수 있고(ADR-0120 결정 6), stub은 authorize 호출도 별도로 센다.

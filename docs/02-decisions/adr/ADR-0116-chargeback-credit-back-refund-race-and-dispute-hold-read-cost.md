@@ -56,9 +56,7 @@
   - 검색어 2: `REINSTAT`, `RETURN`, `ADJUST`
   - 검색 결과: `PAYMENT.CAPTURE.REVERSED`, `PAYMENT.SALE.REVERSED`, `CHECKOUT.PAYMENT-APPROVAL.REVERSED`
     - 그 밖에 구독, 청구서, 주문, 지급 항목 취소
-- 차지백 판매자 승소(외부 분쟁) 원문
-  "If resolved in the merchant's favor, the bank or card issuer reverses the
-  transaction amount."
+- 차지백 판매자 승소(외부 분쟁) 원문 "If resolved in the merchant's favor, the bank or card issuer reverses the transaction amount."
 - 같은 문서의 다음 동작: "Updates dispute status and notifies the merchant."
 - 분쟁 결과 코드 5개
   - `RESOLVED_SELLER_FAVOUR`("resolved in the merchant's favor"), `RESOLVED_WITH_PAYOUT`
@@ -68,10 +66,7 @@
   - `type`: DEBIT, CREDIT
   - `reason`: `DISPUTE_SETTLEMENT`, `REVERSED_TRANSACTION_FEE` 등
   - `CUSTOMER.DISPUTE.RESOLVED` 웹훅 본문 실림 근거: 명세의 예시와 문장 0건
-- 예전 IPN 표시 `payment_status = Canceled_Reversal`
-  "A reversal has been canceled. For example, you won a dispute with the
-  customer, and the funds for the transaction that was reversed have been
-  returned to you."
+- 예전 IPN 표시 `payment_status = Canceled_Reversal` "A reversal has been canceled. For example, you won a dispute with the customer, and the funds for the transaction that was reversed have been returned to you."
 - ATLAS 수신 경로: IPN 미수신, REST 웹훅(`/v1/notifications/verify-webhook-signature`)만(`git grep -i ipn` 0건)
 
 - 판단: REST 웹훅에 역전 취소와 반환 사건 0건
@@ -194,9 +189,7 @@
 - ⑤의 두 번째 갱신: 키 동일에도 FK 검사, 같은 트랜잭션이 직전 문장에서 그 행 수정
 - 이유: 수정한 행 버전이 현재 트랜잭션 소유면 PostgreSQL은 키 비교 없이 FK 검사
   - 출처: REL_18_STABLE [`ri_triggers.c`](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/adt/ri_triggers.c)의 `RI_FKey_fk_upd_check_required`
-  - 원문
-    "If the original row was inserted by our own transaction, we must fire the
-    trigger whether or not the keys are equal"
+  - 원문 "If the original row was inserted by our own transaction, we must fire the trigger whether or not the keys are equal"
 
 - 재현 단계
 

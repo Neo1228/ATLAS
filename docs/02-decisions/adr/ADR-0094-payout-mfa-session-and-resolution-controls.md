@@ -105,9 +105,7 @@
   - 실제 Sandbox 앱 전체 지급: 15/15 기대 종결 상태
 - 이 ADR의 범위 밖: 두 운영자 공모, 운영자 account 탈취 후 사용(MFA 통과 세션 내 행동), Live
 - V6 변경: column 추가, trigger function 교체만. 기존 row 미갱신
-- 되돌림 절차
-  1. 애플리케이션 코드의 V6 이전 복귀, flag off, 운영자 경로 폐쇄
-  2. `refresh_token_family.mfa_verified_at` 제거, V5 trigger function body 복원
+- 되돌림 절차 1. 애플리케이션 코드의 V6 이전 복귀, flag off, 운영자 경로 폐쇄 2. `refresh_token_family.mfa_verified_at` 제거, V5 trigger function body 복원
   - V6 column 제거 상태의 V6 코드 실행: operator query 실패, schema downgrade 전 code rollback 필수
 - Payout provider feature flag와 worker flag 기본값 `false`
   - 실제 Sandbox credential: repository와 workflow에 미저장

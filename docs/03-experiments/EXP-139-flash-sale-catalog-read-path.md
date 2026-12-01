@@ -243,5 +243,4 @@ load-tests/evidence/stack.sh k6 tr traffic-read/flash-read.js \
 
 - A3 상세: PostgreSQL 최대 235.1%, 앱 CPU 각 2코어의 약 45%
 - A4 상세: PostgreSQL 평균 20.8%
-- 재측정 상세: 같은 하네스, 시드, 부하로 방향과 판정 동일
- 상(절차 비교) |
+- 재측정 상세: 같은 하네스, 시드, 부하로 방향과 판정 동일 상(절차 비교) |

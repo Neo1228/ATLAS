@@ -40,10 +40,8 @@
 
 - 보류 문장: "PayPal holds the disputed payment until resolution."
 - 생성 문장: "Creates a case for the dispute and holds the disputed payment."
-- 구매자 승소 문장
-  "If resolved in the buyer's favor, PayPal refunds the transaction amount."
-- 판매자 승소 문장
-  "If resolved in the merchant's favor, PayPal releases the hold on the transaction amount."
+- 구매자 승소 문장 "If resolved in the buyer's favor, PayPal refunds the transaction amount."
+- 판매자 승소 문장 "If resolved in the merchant's favor, PayPal releases the hold on the transaction amount."
 - `dispute_outcome.outcome_code` 값
   - `RESOLVED_BUYER_FAVOUR`("resolved in the customer's favor")
   - `RESOLVED_SELLER_FAVOUR`, `RESOLVED_WITH_PAYOUT`("PayPal provided the merchant or customer with protection")
