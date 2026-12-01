@@ -61,7 +61,7 @@
 ### 방법
 
 1. `postgres:18.6` 컨테이너(`atlasexp=lt`)에 V1~V24 마이그레이션을 순서대로 적용.
-2. fixture: 판매자 1명, 분개 50,000 + 항목 100,000을 id를 40~30분 전으로 두고 삽입. V7 원장 트리거는 fixture 적재 동안만 `session_replication_role=replica`로 생략(측정 대상은 마감 커서이고 원장 무결성은 EXP-111, EXP-115의 범위).
+2. fixture: 판매자 1명과 분개 50,000 및 항목 100,000을 id를 40~30분 전으로 두고 삽입. V7 원장 트리거는 fixture 적재 동안만 `session_replication_role=replica`로 생략(측정 대상은 마감 커서, 원장 무결성은 EXP-111과 EXP-115의 범위).
 3. 마감을 여러 번 돌려 커서를 `now() - 5분`까지 이동한 뒤, 현재 시각 항목 3,000건을 넣어 꼬리 기준선 생성.
 4. 초당 10건 쓰기(`CALL` 절차, 회차마다 커밋) / 초당 1회 마감(`exp142_fold_once`, 서비스의 `foldOnce` 문장 그대로) / 초당 1회 표본을 각각 별도 세션으로 실행.
    - 표본 항목: 커서 id / 커서 지연(초) / 꼬리 건수(`entry_id >= cursor`) / `pending_settled` / hold 세션의 `backend_xid` 유무 / 전체 항목 수

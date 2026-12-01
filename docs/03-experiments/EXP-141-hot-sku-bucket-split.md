@@ -49,7 +49,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
   - EXP-131의 2,000/s 팔은 k6 요약 없이 14초쯤에 종료. 그때 k6 컨테이너 RSS 918MiB/1GiB(EXP-131 실행 산출물 `docker-stats.log`)
   - 하네스는 k6에 1g 한도를 준 상태에서 3,000 VU까지 만들도록 선언
   - 이번 실행은 k6 한도를 3g로 올리고 `OOMKilled`, `ExitCode`를 `k6-container.txt`에 기록. 앱, DB 자원 한도와 부하 조건은 불변
-- 스택: 하네스 compose 그대로. 앱 1대(3 CPU/2g), 위치 서비스 1대(1 CPU/1g), 주문 DB, 위치 DB 각 1대, k6 1대(1 CPU/3g)
+- 스택: 하네스 compose 그대로. 앱 1대(3 CPU/2g) / 위치 서비스 1대(1 CPU/1g) / 주문 DB와 위치 DB 각 1대 / k6 1대(1 CPU/3g)
 - 호스트: 측정 잠금 아래 실행. 시작, 끝 load1과 같은 시간 다른 실험 스택 유무를 기록
 - 수치는 k6 `summary.json`과 `report.json`에서 도출. 결론은 완료율, dropped, 지연, 재고 불변식
 

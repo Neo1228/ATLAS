@@ -30,12 +30,13 @@
 | H3 | 50,000 대기 위치 조회는 부분 인덱스 범위, 버퍼 200개 이하, 중앙값 5ms | shared hit+read 1,000 초과, 중앙값 50ms 초과 |
 | H4 | 승격 불가 join은 ticket 미생성, 429, `Retry-After` | TTL 초과 추정에도 발급, ETA가 식보다 작음, 확정 시간 표현 |
 
-- H2 상세: slot을 얻지 못한 구매자는 주문, 예약 행을 만들지 않음
+- H2 상세: slot을 얻지 못한 구매자는 주문, 예약 행 미생성
 - H2 반증 상세: 대기, 거절 구매자가 `buyer_checkout`, `purchase_order`, `inventory_reservation` 행 생성
 - H3 위치 조회 정의: `status='WAITING'`이고 내 sequence보다 작은 행 수
 - H4 상세: 발급된 대기 ticket의 `estimatedWaitSeconds`는 `ceil(position/K) × TTL` 이상
 
-채택 기준: H1, H2가 성립하고 H3가 이 호스트에서 성립하면 hot queue gate를 기본 동작으로 설정(판매자가 hot으로 표시한 SKU에만). H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`만 유지. H2가 깨지면 cart gate를 되돌리고 Campaign 경로만 유지.
+채택 기준: H1, H2가 성립하고 H3가 이 호스트에서 성립하면 hot queue gate를 기본 동작으로 설정(판매자가 hot으로 표시한 SKU에만).
+H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`만 유지. H2가 깨지면 cart gate를 되돌리고 Campaign 경로만 유지.
 
 ### 시나리오와 방법
 

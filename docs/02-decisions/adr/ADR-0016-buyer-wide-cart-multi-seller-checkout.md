@@ -8,9 +8,10 @@
 
 ## 배경
 
-ATLAS의 목표는 한정판매 기능에 한정되지 않는 이커머스 플랫폼. 기존 [D-060](../../00-governance/decision-log.md)은 첫 일반 구매 시나리오를 단일 Seller Cart, Order로 제한했으나, Buyer가 여러 Seller의 상품을 한 Cart에서 한 번에 구매하는 흐름으로 범위 확장.
+ATLAS의 목표는 한정판매 기능에 한정되지 않는 이커머스 플랫폼. 기존 [D-060](../../00-governance/decision-log.md)은 첫 일반 구매 시나리오를 단일 Seller Cart, Order로 제한했으나,
+Buyer가 여러 Seller의 상품을 한 Cart에서 한 번에 구매하는 흐름으로 범위 확장.
 
-Seller별 재고, 주문 이후 처리는 독립적으로 유지하면서 Buyer 관점의 checkout과 결제 결과는 하나로 다룰 필요.
+Seller별 재고, 주문 이후 처리는 독립적으로 유지하면서 Buyer 관점의 checkout과 결제 결과는 하나로 다루는 요구.
 
 ## 근거와 대안
 
@@ -18,7 +19,7 @@ Seller별 재고, 주문 이후 처리는 독립적으로 유지하면서 Buyer 
 |---|---|---|
 | Seller마다 Cart와 checkout 분리 | 기존 모델 재사용, 실패 범위 단순 | Buyer의 한 번의 구매 행위가 Seller 수만큼 분리 |
 | Buyer-wide Cart와 Seller별 독립 결제 | Seller별 상태 격리 | 일부 Seller만 결제되는 partial success와 추가 보상 규칙 필요 |
-| Buyer-wide Cart, 부모 Checkout, Seller별 하위 Order — 선택 | Buyer 결제는 하나, 주문, 이행, 정산 배분은 Seller별 유지 | 단일 PostgreSQL transaction 내 다수 재고 reservation과 parent/child 상태 일관성 필요 |
+| Buyer-wide Cart, 부모 Checkout, Seller별 하위 Order — 선택 | Buyer 결제는 하나, 주문, 이행, 정산 배분은 Seller별 유지 | 단일 PostgreSQL transaction 내 재고 reservation과 parent/child 일관성 |
 
 ## 결정
 
@@ -29,7 +30,7 @@ Seller별 재고, 주문 이후 처리는 독립적으로 유지하면서 Buyer 
 - **Checkout과 주문**
   - `BuyerCheckout` 1건과 Seller별 `PurchaseOrder` 1건씩 생성
   - 각 OrderItem에 상품명, SKU, KRW 단가, 수량 snapshot
-  - 모든 Seller/SKU reservation과 Cart 비우기를 하나의 PostgreSQL transaction으로 처리
+  - 모든 Seller/SKU reservation과 Cart 비우기를 하나의 PostgreSQL transaction에 포함
   - 한 line이라도 재고 부족 시 Checkout, 하위 Order, reservation, Cart 변경 전체 rollback
 - **결제와 settlement**
   - BuyerCheckout당 PayPal payment attempt 하나와 capture lifecycle 하나
@@ -73,10 +74,10 @@ flowchart TD
 ## 결과와 한계
 
 - 단일 Seller Cart, Order에서 Buyer-wide Cart, Seller별 Order로 범위 변경. [ADR-0008](ADR-0008-catalog-cart-order-boundaries.md)의 모듈 소유권과 단순 계층을 유지
-- 기존 모듈 소유권과 계층을 유지. 이 흐름 전용 모듈, 추상화 계층, 별도 배포 단위는 추가하지 않음
+- 기존 모듈 소유권과 계층을 유지하며 이 흐름 전용 모듈, 추상화 계층, 별도 배포 단위는 미추가
 - V14는 Buyer-wide Cart, Checkout의 clean-start migration, V15는 return case, item schema 추가. 기존 checkout data mapping/backfill은 지원하지 않음
 - 검수 결과는 OrderItem 단위. Return 기간은 숫자로 정하지 않으며, failed item의 write-off, 재검수는 비범위
-- 운영 트래픽, SLO, capacity를 의미하지 않음
+- 운영 트래픽, SLO, capacity와 무관
 
 ## 판단 근거
 
