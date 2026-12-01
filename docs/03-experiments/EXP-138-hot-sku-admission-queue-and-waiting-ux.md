@@ -84,7 +84,9 @@
   - join 단계: `QUEUE_FULL` 180건, 대기 ticket 발급 10건(그중 `WAITING` 10건)
   - checkout 단계: ticket이 없는 180명 `QUEUE_REQUIRED`, 아직 승격되지 않은 2명 `QUEUE_WAITING`, 나머지 8명은 실행 중 승격돼 성공 18건에 포함
   - 즉 `QUEUE_FULL`은 join에서 이미 shed된 인원이고, 그들이 checkout을 다시 부르면 `QUEUE_REQUIRED`로 한 번 더 거절
-- gate 있음 회차의 `available` 81~84개는 **팔리지 않은 수요가 아니라** 이 실행 창 안에 승격되지 않은 대기 ticket의 몫. 승격된 구매자의 checkout만 성공으로 셌고, 창 이후 승격·구매 완료는 미측정. 따라서 이 실험은 매출 완료율 미측정
+- gate 있음 회차의 `available` 81~84개는 **팔리지 않은 수요가 아니라** 이 실행 창 안에 승격되지 않은 대기 ticket의 몫
+- 승격된 구매자의 checkout만 성공으로 셌고, 창 이후 승격·구매 완료는 미측정
+- 따라서 이 실험은 매출 완료율 미측정
 
 ### H3: 50,000 대기 ticket에서 위치 조회
 
@@ -112,9 +114,13 @@
 ## 한계
 
 - H2의 나머지 조항(동시 slot ≤K, 대기자 주문·예약 행 0)은 모든 회차에서 유지. transaction 감소는 주장 0건
-- 처리량·transaction 감소·매출 완료율은 주장 0건. 이 실험은 200명 동시성의 건수·행·버퍼 측정이고, 2,000/s 지속 부하나 end-to-end p95는 미측정. 50,000명 시나리오도 직접 재현 0건
+- 처리량·transaction 감소·매출 완료율은 주장 0건
+- 이 실험은 200명 동시성의 건수·행·버퍼 측정, 2,000/s 지속 부하나 end-to-end p95 미측정
+- 50,000명 시나리오도 직접 재현 0건
 - gate의 transaction에는 join(멱등 확인·counter 잠금·ticket 삽입)이 포함. 순수 checkout만 비교하면 차이는 더 크지만, 구매자 입장의 비용은 표의 값
-- Testcontainers 경로는 local inventory pool 사용. location 예약 모드의 거절 비용(ADR-0066: 주문당 5.6~5.9 transaction)과 같은 절대값과 무관. 비율과 행 수만 이 결정의 근거로 사용
+- Testcontainers 경로는 local inventory pool 사용
+- location 예약 모드의 거절 비용(ADR-0066: 주문당 5.6~5.9 transaction)과 같은 절대값과 무관
+- 비율과 행 수만 이 결정의 근거로 사용
 - H3의 표는 합성 50,000행과 같은 DDL·부분 인덱스로 만든 것이며, 실제 운영 표의 bloat·동시 쓰기·VACUUM 상태 미반영. 위치 조회는 읽기 전용이고 `Retry-After`로 호출 빈도를 제한한다는 전제 아래에서만 이 비용이 허용
 - 429로 shed된 구매자의 재시도율·이탈·매출 영향은 미측정. K/TTL 기본값(50/120초)에서 대기 ticket은 최대 100개이고, 그보다 많은 구매자는 `QUEUE_FULL` 수신
 - `estimatedWaitSeconds`는 TTL을 slot 서비스 시간의 상한으로 쓰는 보수적 추정. 실제 slot 점유 시간 분포는 미측정

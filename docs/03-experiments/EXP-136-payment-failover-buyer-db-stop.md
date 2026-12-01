@@ -1,6 +1,7 @@
 # EXP-136: 결제 성공 뒤 buyer DB 정지·재기동 시 원장·재고의 단일 확정 여부 확인
 
-- 상태: ✓ 완료. `authorized` arm 1회 통과(21/21). `capture-before-ledger`·`claim-before-commit`은 범위 밖으로 미실행
+- 상태: ✓ 완료, `authorized` arm 1회 통과(21/21)
+- 범위 밖 미실행: `capture-before-ledger`·`claim-before-commit`
 - 날짜: 2026-11-30
 - 관련:
   - [#807](https://github.com/Neo1228/ATLAS/issues/807)
@@ -14,7 +15,7 @@
 - ADR-0120: `payment_attempt`의 PostgreSQL claim으로 provider 단계 중복 실행 차단
 - `settlement_journal`: checkout·attempt unique 제약으로 capture 원장 중복 차단
 - inventory-location 예약: `(fulfillment_location_id, idempotency_key)` unique와 상태 전이로 재시도 흡수
-- 그러나 한 구매자의 checkout → PayPal capture → 재고 claim → 원장 적용 구간에서 buyer-side PostgreSQL을 정지·재기동했을 때 이 세 장치가 함께 수렴하는지 확인한 하네스는 0건
+- 그러나 한 구매자의 checkout·PayPal capture·재고 claim·원장 적용 구간에서 buyer-side PostgreSQL을 정지·재기동했을 때 이 세 장치가 함께 수렴하는지 확인한 하네스는 0건
 
 이 실험은 결제 성공을 전제로, `order-postgres`만 정지. location DB와 PayPal 스텁은 생존. 질문은 하나. **정지 지점 이후 복구가 주문 PAID 1회, capture 원장 1건, 재고 예약 CLAIMED(또는 RELEASED) 1건으로 수렴하는가.**
 
@@ -52,8 +53,9 @@ docker
   - 구매자 승인 UI 모사 0건(승인 완료로 간주)
 - 앱은 원격 재고 예약 모드(`atlas.order-inventory-reservation.enabled=true`)로 기동
   - checkout → location RESERVED 생성
-  - 결제 return → `reconcileCheckoutAuthorization` → `claimBeforeCapture`(location CLAIMED) → `reconcileCheckout(...:capture)`
-- 장애는 `docker compose stop -t 2 order-postgres` 후 `start`. JVM은 미종료. 따라서 in-memory owner lock과 Hikari pool은 유지되고, 애플리케이션 경계(provider 호출 vs DB commit)만 관찰
+  - 결제 return → `reconcileCheckoutAuthorization`, 이어 `claimBeforeCapture`(location CLAIMED), `reconcileCheckout(...:capture)`
+- 장애는 `docker compose stop -t 2 order-postgres` 후 `start`, JVM은 미종료
+- 따라서 in-memory owner lock과 Hikari pool은 유지되고, 애플리케이션 경계(provider 호출 vs DB commit)만 관찰
 - PayPal connect/read는 production 기본값 2s/10s이고 claim lease는 ADR-0120의 41s. payment recovery poll은 0.5s, lease 10s, inventory recovery lease 8s로 arm 시간을 제한
 - `authorized` arm은 스텁이 capture 요청을 붙잡은 동안 buyer DB를 멈추고, 그 다음 capture 응답을 해제. DB가 죽은 상태에서 provider capture가 성공하고, buyer DB는 그 결과를 기록하지 못하는 창을 생성
 - `capture-before-ledger`와 `claim-before-commit`은 buyer DB에만 5초 `pg_sleep` trigger를 설치해 이미 존재하는 transaction 창을 확장. 장애 자체는 container stop이며 trigger는 응용 코드 불변
@@ -177,14 +179,18 @@ S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provid
 
 ## 결과
 
-- 실행: `load-tests/payment-failover/run.sh authorized` 1회, run id `pf-222651-56778`. JDK 25.0.5.1. 실행에 쓴 prebuilt jar는 `atlas-application.jar` sha256 `357e61e6…`, `atlas-inventory-location.jar` sha256 `391120aa…`. 브랜치 기준 커밋은 `bb2f5233`; jar의 빌드 시점 트리는 별도 확인 0건, hash만 기록
+- 실행: `load-tests/payment-failover/run.sh authorized` 1회, run id `pf-222651-56778`, JDK 25.0.5.1
+- prebuilt jar: `atlas-application.jar` sha256 `357e61e6…`, `atlas-inventory-location.jar` sha256 `391120aa…`
+- 브랜치 기준 커밋 `bb2f5233`, jar 빌드 시점 트리는 별도 확인 0건, hash만 기록
 - measure lock: arm 시작 전 `held by payfail until 22:30:08`, load1 `4.88 5.45 5.94`; teardown 뒤 load1 `6.46 5.73 6.00`. 다른 labelled stack 0건
 - 정지 전 fence:
   - `payment_attempt=CAPTURE_PENDING`, `provider_authorization_id=AUTH-…`, `provider_capture_id` 0건
   - claim token 존재, `settlement_journal=0`
   - command `CLAIMED`, location `CLAIMED`, checkout `PAYMENT_PENDING`
   - capture 요청은 스텁에 hold된 상태
-- 복구: 자동 recovery 도달. `recovery_seconds=39.95`, `recovery_mode=automatic`. 수동 `POST /reconcile` 호출 0건. 전체 arm wall time 약 63초(스택 기동·정리 포함)
+- 복구: 자동 recovery 도달, `recovery_seconds=39.95`, `recovery_mode=automatic`
+- 수동 `POST /reconcile` 호출 0건
+- 전체 arm wall time 약 63초(스택 기동·정리 포함)
 - 결과: 21/21 PASS, 실패 0
 
 | id | 기대 | 관측 | 판정 |
@@ -233,7 +239,9 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 ## 한계
 
-- **네트워크 분할·패킷 손실**: container stop은 connection refused. half-open TCP, iptables DROP, DNS 실패는 범위 밖. Toxiproxy(`EV_PROFILES=fault`)가 별도 도구
+- **네트워크 분할·패킷 손실**: container stop은 connection refused
+  - half-open TCP, iptables DROP, DNS 실패는 범위 밖
+  - Toxiproxy(`EV_PROFILES=fault`)가 별도 도구
 - **provider timeout·응답 유실**: 스텁은 즉시 완전한 응답 제공. capture 응답 유실, claim 만료 뒤 늦은 응답, 422/decline은 범위 밖
 - **실제 replica failover**: streaming replica·동기 정족수·promotion·WAL replay는 미시험. `stop -t 2`는 fast shutdown이며, 필요하면 다음 start가 WAL 재생 가능하지만 이는 failover와 무관
 - **JVM kill/pause**: 앱 프로세스는 미종료. `load-tests/fault-injection`의 `app-kill`/`app-pause`가 별도 arm
@@ -248,6 +256,6 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 load-tests/payment-failover/run.sh authorized
 ```
 
-- measure lock: `.omp/scripts/measure-lock.sh acquire <tag> 15` → arm → `release`
+- measure lock: `.omp/scripts/measure-lock.sh acquire <tag> 15` → arm, 이어 `release`
 - 결과는 run.sh가 출력하는 임시 디렉터리의 `result.json`·`meta.txt`·`app.log`·`location.log`·`paypal-stub.log`에 존재. 저장소에는 집계 표만 기록
 - `authorized` arm의 reproduction은 `run.sh authorized` 한 줄. `capture-before-ledger`와 `claim-before-commit`은 같은 스크립트의 인자로 실행
