@@ -283,13 +283,15 @@
 ```text
 The following table lists countries eligible for payouts and their available feature sets:
 ```
+
 - `currency-conversion`의 `South Korea`
   - 원문
 
 ```text
 Currency conversion is not available for payouts to the following countries and regions
 ```
-  - 위치: Asia 목록 내부, 수취 통화 자동 환전이며 발송 가능성과 다른 문장
+
+- 위치: Asia 목록 내부, 수취 통화 자동 환전이며 발송 가능성과 다른 문장
 - 후보 PayPal 본사 페이지 6개: `paypal.com/us|kr/business/payouts-api`, `/kr/business`, `/us/cshelp/article/...help250`, `/us|kr/webapps/mpp/country-worldwide`
 - 접근 결과: `urllib` 6/6 HTTP 403, 헤드리스 Chromium 4/4 HTTP 403, 읽기 실패
 - 판정: H6 기대값 0 일치(표 행 0, 발송 국가 명시 문장 0)
