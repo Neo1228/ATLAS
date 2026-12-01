@@ -33,7 +33,10 @@
 
 `load-tests/settlement/ledger-driver/`에 커밋. 파일별 역할은 그 디렉터리의 `README.md`에 기록. 요점:
 
-- **데이터가 결정적이다.** 난수 0건. `recorded_at`은 고정 앵커 `2026-11-30T00:00:00Z`에서 730일 안에 결정적으로 분산, `journal_id`는 `md5(seq)`, `entry_id`는 앵커 시각 48비트 + 행 번호. 같은 변수로 두 번 시드하면 행 수·id·커서가 동일
+- **데이터가 결정적이다**: 난수 0건
+  - `recorded_at`은 고정 앵커 `2026-11-30T00:00:00Z`에서 730일 안에 결정적으로 분산
+  - `journal_id`는 `md5(seq)`, `entry_id`는 앵커 시각 48비트 + 행 번호
+  - 같은 변수로 두 번 시드하면 행 수·id·커서가 동일
 - **before 문장**은 `SettlementJournalRepository.sellerBalance`(V10 이전)를, **after 문장**은 V10 이후 `sellerBalance`(마감 행 + 커서 이후 꼬리, 커서는 리터럴)를 그대로 이전. 트랜잭션 앞에는 `pg_advisory_xact_lock(hashtextextended('settlement-payout:' || seller, 0))`이 존재
 - **배경 원장**은 대상 판매자가 표의 약 9%가 되게 삽입(판매자 5,000명 × capture 분개 200건). 대상 판매자만 있으면 계획기가 순차 스캔을 고르고 힙이 시간순으로 붙어 있어 EXP-114 데이터와 모양이 상이
 - **시드 검사 3종**(`verify.sql`): 분개별 차대 불균형 0, 항목 없는 분개 0, 마감 + 꼬리 = 전체 이력(판매자·계정별) 0
@@ -49,13 +52,16 @@ OUT=~/atlas-ledger-driver ./$D/run.sh cells
 ./$D/run.sh down
 ```
 
-측정은 호스트 잠금(`.omp/scripts/measure-lock.sh acquire ledgerdriver 45`)을 쥔 구간에서만 실행. 컨테이너는
-`postgres:18.6`, `--cpus 4 --memory 6g --shm-size 1g`.
-`checkpoint_timeout=30min`, `track_io_timing=on` 하나. 셀마다 load1(전/후)과 다른 라벨 컨테이너를 기록. 실행한 스크립트는 커밋한 파일과 바이트 동일(같은 파일을 복사해 `SQL_DIR`만 지정).
+- 측정은 호스트 잠금(`.omp/scripts/measure-lock.sh acquire ledgerdriver 45`)을 쥔 구간에서만 실행
+- 컨테이너: `postgres:18.6`, `--cpus 4 --memory 6g --shm-size 1g`
+- GUC: `checkpoint_timeout=30min`, `track_io_timing=on` 하나
+- 셀마다 load1(전/후)과 다른 라벨 컨테이너 기록
+- 실행한 스크립트는 커밋한 파일과 바이트 동일(같은 파일을 복사해 `SQL_DIR`만 지정)
 
 ## 데이터와 조건 (측정 조건)
 
-- 호스트: Apple M3 Pro(Mac15,6), 11 CPU, 18 GiB. Colima VM 8 vCPU·12 GiB. 컨테이너 `--cpus 4 --memory 6g --shm-size 1g`
+- 호스트: Apple M3 Pro(Mac15,6), 11 CPU, 18 GiB
+- Colima VM 8 vCPU·12 GiB, 컨테이너 `--cpus 4 --memory 6g --shm-size 1g`
 - 이미지/설정: `postgres:18.6`, `shared_buffers=2GB`, `max_wal_size=8GB`
   - 기타 GUC: `checkpoint_timeout=30min`, `track_io_timing=on`
   - 컨테이너는 하나만 기동. 시작 시 다른 `atlasexp` 컨테이너 0, 셀마다 다른 라벨 컨테이너 `none`
@@ -79,7 +85,9 @@ OUT=~/atlas-ledger-driver ./$D/run.sh cells
   - PLATFORM_FEE 대변 308,597,520
   - SELLER_RESERVE 대변 514,363,500
   - SELLER_PAYABLE 대변 9,465,239,980
-- load1: 7.32(시작) → 8.84(`VACUUM ANALYZE` 직후) → 셀 6.55~8.84. 첫 회차의 before 칸 두 개는 8.84·8.78(자체 기준 8 초과), 두 번째 회차는 7.69·7.56·6.78·6.55. 버퍼 수는 부하와 무관한 값이라 방향 판정에는 두 회차를 함께 사용
+- load1: 7.32(시작) → 8.84(`VACUUM ANALYZE` 직후), 이어 셀 6.55~8.84
+- 첫 회차의 칸 두 개는 8.84·8.78(자체 기준 8 초과), 두 번째 회차는 7.69·7.56·6.78·6.55
+- 버퍼 수는 부하와 무관한 값이라 방향 판정에는 두 회차를 함께 사용
 
 ## 결과
 
@@ -112,7 +120,8 @@ W는 같은 판매자를 동시에 환불하는 클라이언트 수. 락이 트�
     - 392,000 인덱스 행, 61,888 힙 블록
   - after: 28버퍼 독취(꼬리 1,200행 중 대상 116행)
   - 버퍼 비 2,224배
-  - 트랜잭션 p50 비는 W=1에서 123~128배(73~80 → 0.60 ms), W=4에서 112~119배(288~307 → 2.57~2.58 ms)
+  - 트랜잭션 p50 비: W=1 123~128배(73~80 → 0.60 ms)
+  - W=4 112~119배(288~307 → 2.57~2.58 ms)
 - **W=4는 두 arm 모두 대기열 측정.** before W=4 p50(288~307 ms)은 W=1의 약 4배로, 4개 클라이언트가 advisory 락 뒤에서 대기한 값. after도 W=1의 약 4배(2.57 ms)
   - 처리량은 before 9.5~13.0 tps, after 1,118~1,471 tps로 100배 이상 격차
 - **EXP-115와 같은 자리의 값.** EXP-115 R100k(A0, 9.7M행 표)는 p50 368.231 ms·버퍼 71,888. 이 실험의 392k 판매자는 p50 73~80 ms·버퍼 62,277 → 버퍼는 같은 자릿수
@@ -177,7 +186,9 @@ W는 같은 판매자를 동시에 환불하는 클라이언트 수. 락이 트�
 - **꼬리가 칸 안에서 성장.** 마감 worker를 칸 안에서 돌리지 않아 after의 꼬리가 W=1 450행, W=4 960행 증가 → 첫 회차 after W=1 p95(2.643 ms)는 꼬리 성장 포함
   - 운영은 10초 주기 worker가 꼬리를 안전 지연 + 2주기로 묶는 구조
 - **첫 회차 before 칸의 load1이 8.84.** 자체 오염 기준(load1 > 8)을 초과해 두 번째 회차(6.55~7.69)를 같은 표에 함께 배치. 두 회차의 p50 차이는 9%(W=1)였고 방향은 동일
-- **EXPLAIN 212 ms와 pgbench p50 73~80 ms의 차이**는 같은 문장·같은 버퍼에서 나온 값. EXPLAIN은 병렬 워커 2로 실행됐고 pgbench 칸은 그 세션의 계획으로 60회 실행한 p50. 절대 시간은 계획·동시 실행에 민감하다는 뜻으로만 해석
+- **EXPLAIN 212 ms와 pgbench p50 73~80 ms의 차이**는 같은 문장·같은 버퍼에서 나온 값
+- EXPLAIN은 병렬 워커 2로 실행됐고 pgbench 칸은 그 세션의 계획으로 60회 실행한 p50
+- 절대 시간은 계획·동시 실행에 민감하다는 뜻으로만 해석
 
 ## 주장 표
 

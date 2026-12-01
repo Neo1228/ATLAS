@@ -17,7 +17,9 @@ SKU 하나의 재고 행은 동시에 한 트랜잭션만 갱신 가능. 기존 
 ## 측정 조건
 
 - 하네스: `load-tests/run-hot-sku-coordinator.sh` (기존 재사용, 새 스크립트 0건). `RATES="500 1000 2000" DURATION=20s STOCK=100`
-- 스택: 하네스 compose 그대로. 앱 1대, `atlas-inventory-location` 1대, 위치 DB 1개, 주문 DB 1개. 재고 100개 SKU에 단일 수량 주문을 constant-arrival로 전송(대부분 409)
+- 스택: 하네스 compose 그대로
+  - 구성: 앱 1대, `atlas-inventory-location` 1대, 위치 DB 1개, 주문 DB 1개
+- 재고 100개 SKU에 단일 수량 주문을 constant-arrival로 전송(대부분 409)
 - 호스트: 측정 잠금 아래 실행, 시작 load1 3.85. 같은 시간 다른 실험 스택 0건
 - 수치는 `report.json`(완료율·dropped·예약 수·지연)에서 독취. 시간은 참고값이고 결론은 건수로 도출
 
