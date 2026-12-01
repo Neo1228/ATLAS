@@ -1,6 +1,6 @@
-# ADR-0054: 秒杀 경합은 인프라가 아니라 중복 직렬화를 제거해 해결한다
+# ADR-0054: 秒杀 경합 원인은 중복 직렬화
 
-- 상태: Accepted — 실측 근거 있음
+- 상태: Accepted — 실측 근거 보유
 - 날짜: 2026-11-20
 - 관련: [EXP-042](../../03-experiments/EXP-042-db-concurrency-guard-audit.md), [EXP-044](../../03-experiments/EXP-044-flash-sale-inventory-contention.md), [ADR-0053](ADR-0053-shared-infra-adoption-gates.md)
 - 추적: [#434](https://github.com/Neo1228/ATLAS/issues/434)
@@ -36,12 +36,12 @@ ADR-0053 은 공유 캐시, 브로커, 외부 락을 "측정된 병목이 없다
 
 1, 2번은 불필요했다.
 
-- pool 은 SKU 등록 시 이미 생성된다 (`ProductServiceImpl.registerSku` → `createInventoryPool` → `ensurePool`)
+- pool 은 SKU 등록 시 이미 생성. `ProductServiceImpl.registerSku`가 `createInventoryPool`, `ensurePool` 호출
 - 재고 정확성은 `stock.reserve` 의 조건부 UPDATE(`WHERE available >= ?`)가 보장한다. 후보 선택이 낡아도 0 행이 돌아오고 호출자는 품절로 처리한다
 
 ## 결정
 
-`select` 를 **읽기 전용**으로 바꾼다. 중복 쓰기와 중복 배타 락을 제거한다. 호출자 transaction 안에서 실행되므로 선택과 차감의 원자성은 유지된다.
+`select` 를 **읽기 전용**으로 바꾸고 중복 쓰기와 중복 배타 락을 제거한다. 호출자 transaction 안에서 실행되므로 선택과 차감의 원자성은 유지된다.
 
 ## 결과
 
@@ -58,9 +58,9 @@ ADR-0053 은 공유 캐시, 브로커, 외부 락을 "측정된 병목이 없다
 
 **측정된 병목이 "인프라 부족"이 아니라 "중복 락"이었다.** 원인을 제거하니 인프라 추가 없이 40~175% 개선됐다. 여기서 Redis, Kafka, 외부 락을 먼저 넣었다면:
 
-- 락 대기는 그대로 남았을 것이다. 외부 락도 같은 SKU 를 직렬화해야 한다
-- dual-write, 캐시 정합성이라는 새 문제가 생겼을 것이다
-- 개선의 원인을 잘못 귀속시켜, 다음 병목에서 같은 실수를 반복했을 것이다
+- 락 대기 그대로 잔존. 외부 락도 같은 SKU 직렬화 대상
+- dual-write, 캐시 정합성이라는 새 문제 발생
+- 개선 원인 오귀속으로 다음 병목에서 같은 실수 반복
 
 ADR-0053 의 결론은 **유지되지만 근거가 강화된다**: 이제 "저부하라서 필요 없다"가 아니라 "극한에서도 병목이 인프라가 아니었다"이다.
 
@@ -69,7 +69,7 @@ ADR-0053 의 결론은 **유지되지만 근거가 강화된다**: 이제 "저�
 1. **핫로우는 여전히 직렬화된다.** 조건부 UPDATE 는 단일 행 배타 락이 본질이다. 제거한 것은 중복 직렬화다. 128 동시 p50 183ms 는 여전히 높다.
 2. **단일 행 상한이 있다.** 로컬 약 600–900 tps. 이 이상은 재고 분할(버킷), 사전 예약 토큰, 대기 없는 실패(`pg_try_advisory_xact_lock`)가 필요하다.
 3. **HTTP 계층 미포함.** Tomcat, 필터, 직렬화 비용이 빠져 실제 API p95 는 더 높다.
-4. **단일 노드, 단일 실행.** 네트워크, 복제, 다중 replica, 반복 분산을 측정하지 않았다.
+4. **단일 노드와 단일 실행.** 네트워크와 복제, 다중 replica, 반복 분산을 측정하지 않았다.
 
 ## 다음 병목 (측정으로 확인된 것)
 
@@ -87,6 +87,6 @@ ADR-0053 의 결론은 **유지되지만 근거가 강화된다**: 이제 "저�
 
 | 사례 | 관찰 | 시사 |
 |---|---|---|
-| Flipkart Big Billion Days 준비 | 락 경합이 CPU 보다 먼저 스레드를 고갈 → 5xx, CrashLoop. bounded gate + 429 로 해결 | 동시성 상한 필요 |
-| Alibaba PostgreSQL 秒杀 | 실패 구매자가 불필요하게 락을 대기. `pg_try_advisory_xact_lock` 으로 즉시 실패 | 대기 없는 실패 검토 |
+| Flipkart Big Billion Days 준비 | CPU보다 먼저 스레드 고갈 → 5xx, CrashLoop. bounded gate와 429로 해결 | 동시성 상한 필요 |
+| Alibaba PostgreSQL 秒杀 | 실패 구매자의 락 대기. `pg_try_advisory_xact_lock`으로 즉시 실패 | 대기 없는 실패 검토 |
 | Alibaba RDS | 활성 세션 14,700, CPU 포화. SQL throttling 으로 복구 | statement timeout 필수 |

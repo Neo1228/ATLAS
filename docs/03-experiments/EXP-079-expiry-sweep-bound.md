@@ -1,12 +1,16 @@
 # EXP-079: 만료 sweep 상한 적용 전후 비교
 
-- 이전 번호: EXP-026. 같은 번호를 쓰는 문서가 둘이어서 나중에 만든 이 문서의 번호를 바꿨다([#618](https://github.com/Neo1228/ATLAS/issues/618)). 이전 Issue와 PR 본문에서 EXP-026로 인용한 곳이 이 문서를 뜻할 수 있다
+- 이전 번호: EXP-026
+  - 같은 번호 문서가 둘이라 나중에 만든 이 문서의 번호를 변경([#618](https://github.com/Neo1228/ATLAS/issues/618))
+  - 이전 Issue와 PR 본문의 EXP-026 인용 일부는 이 문서 지칭
 
 **상태:** 로컬 합성 데이터 측정 ,  운영 부하/SLA 근거 아님
 
 ## 목적과 범위
 
-`expireDueOrders`/`expireDueCheckouts`는 매 tick(기본 `PT1S`)마다 만료 후보 전체를 조회한 뒤 후보별로 개별 transaction을 열었다. 후보 조회에 상한이 없어 backlog가 커지면 한 tick이 공유 scheduler thread를 무기한 점유한다. 이 실험은 후보 조회에 `Limit` 상한을 적용했을 때의 비용 차이만 측정한다. 후보 1건당 transaction 비용은 ADR-0031의 기존 측정(만료 주문 300건 중앙값 ≈ 5.225 s)을 인용하며 재측정하지 않는다.
+`expireDueOrders`/`expireDueCheckouts`는 매 tick(기본 `PT1S`)마다 만료 후보 전체를 조회했다. 후보별 transaction은 개별로 열었다.
+후보 조회에 상한이 없어 backlog가 커지면 한 tick이 공유 scheduler thread를 무기한 점유한다.
+이 실험은 후보 조회에 `Limit` 상한을 적용했을 때의 비용 차이만 측정한다. 후보 1건당 transaction 비용은 ADR-0031의 기존 측정(만료 주문 300건 중앙값 ≈ 5.225 s)을 인용하며 재측정하지 않는다.
 
 ## 환경·데이터·workload
 
@@ -28,8 +32,11 @@
 ## 해석과 한계
 
 - 후보 조회 비용은 backlog에 비례하고, 상한을 두면 batch 크기에 비례한다. 60,000행 기준 약 160배 차이이며, 이는 이 합성 데이터 크기에서의 값이다
-- 위 값은 **후보 조회만** 측정한 것이다. 실제 tick 시간의 대부분은 후보별 개별 transaction(잠금, 상태 전이, 재고 해제)이며, 그 비용은 ADR-0031의 300건 ≈ 5.225 s 측정을 참고한다. 따라서 상한의 실제 효과는 "한 tick의 작업량이 batch/time budget으로 잘린다"는 구조적 보장이지, 위 배수만큼 tick이 빨라진다는 주장이 아니다
-- 단일 세션, warm cache 측정이며, 동시 부하, cold cache, 운영 규모로 일반화하지 않는다
+- 위 값은 **후보 조회만** 측정한 것
+  - 실제 tick 시간의 대부분은 후보별 개별 transaction(잠금, 상태 전이, 재고 해제)
+  - 그 비용은 ADR-0031의 300건 ≈ 5.225 s 측정 참고
+  - 상한의 실제 효과는 "한 tick의 작업량이 batch/time budget으로 잘린다"는 구조적 보장이지, 위 배수만큼 tick이 빨라진다는 주장 대상 아님
+- 단일 세션과 warm cache 측정이며 동시 부하, cold cache, 운영 규모로 일반화 불가
 
 ## 재현
 
