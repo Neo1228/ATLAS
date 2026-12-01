@@ -56,7 +56,7 @@
 ### 확인된 결과
 
 - `observability/alerts.yml` 정의:
-  - 30일, 5분 availability rule, 99.9% 임계, 2분 지속 발화, 5분 유지 해제
+  - 30일 / 5분 availability rule / 99.9% 임계 / 2분 지속 발화 / 5분 유지 해제
   - application/exporter down 경보
   - SyncRep 대기 수, 1 MiB lag 경보
 - Grafana dashboard: 30일/5분 availability와 `ALERTS` 발화 시계열 표시. Prometheus/Grafana 기존 observability profile에만 연결, production application 기본값은 불변
@@ -81,7 +81,7 @@
 **H1과 H2는 고정 입력 수준에서 지지, H3와 H4는 미측정으로 판정 불가, H5는 기존 Compose 확장만으로 지지.**
 
 - H1, H2: 실제 target 중단 전 구간 발화는 미검증 → 완전 판정 유보
-- H3, H4: 목표 수치(RPO=0, RTO ≤30초, RPO ≤60초, RTO ≤120초)만 사전 등록 상태
+- H3, H4: 목표 수치(RPO=0 / RTO ≤30초 / RPO ≤60초 / RTO ≤120초)만 사전 등록 상태
 
 ## 한계
 
@@ -113,7 +113,7 @@
   - Redis 기준: 검증된 ECOS quota 80% 또는 429
   - broker 기준: 가장 오래된 due job >60초가 15분 지속되고 DB queue 원인
   - 외부 lock 기준: 2개 이상 replica의 same-owner DB 대기가 latency 예산 초과와 pool 점유 악화를 유발하고 A/B가 둘 다 개선
-- 원격 백업은 보안, 내구성 요구상 다른 failure domain을 요구한다
+- 원격 백업은 보안과 내구성 요구상 다른 failure domain이 전제
   - repo의 추적된 Compose/config/문서에서 기존 remote backup destination 미발견
   - pgBackRest / WAL-G / S3/GCS/Azure / remote POSIX/SSH 설정도 미발견. 비밀 값은 열람과 출력 0건
 - EXP-111의 기준 데이터: DB 294 MB, base backup 333 MB, WAL segment 50개 784 MB. 같은 VM 저장소의 단일 복원 훈련

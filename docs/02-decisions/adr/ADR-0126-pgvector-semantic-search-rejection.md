@@ -52,8 +52,8 @@
 - 기존 이미지: `pg_available_extensions`에 `vector`가 0행이고 `CREATE EXTENSION vector`가 `extension "vector" is not available`로 실패
 - 후보 이미지: `pgvector/pgvector:pg18`, 기존 18.6과 마이너 버전 차이
 - EXP-140 저장: 10만 100,120 × 384차원, 카탈로그 DB는 202 MB에서 590 MB로 증가
-- EXP-140 생성, 쓰기: 군집 36초, 난수 124초(load1 9.91), 삽입은 색인 없음 3.5초, HNSW 11.5초(3.3배)
-- EXP-140 질의: 깨끗한 창(load1 6.5~7.0), top-10 기준, HNSW ef_search 40, 기존 n-gram top-5
+- EXP-140 생성과 쓰기: 군집 36초 / 난수 124초(load1 9.91) / 삽입은 색인 없음 3.5초 / HNSW 11.5초(3.3배)
+- EXP-140 질의: 깨끗한 창(load1 6.5~7.0)에서 top-10 기준, HNSW ef_search 40과 기존 n-gram top-5 비교
 - EXP-140 필터: 상태/채널/가격 ≥ 9만원(통과율 11.0%) 필터에서 `LIMIT 10` 기준, `hnsw.iterative_scan='relaxed_order'`는 10행을 채우지만 p95가 0.9 → 2.6 ms로 증가
 - 임베딩 공급자: `atlas-ai`에는 채팅 클라이언트만 존재, 호스트에 `OPENAI_API_KEY`가 없고 `OPENAI_BASE_URL`의 `/embeddings`는 401, 로컬 Ollama에는 `qwen2.5` 생성 모델뿐
 - 품질: 사전 등록 지표 미계산, 합성 벡터 관련도 대체 미실행, ANN 회수율(ef_search 40) 60/64는 근사 오차일 뿐 의미 품질과 무관
