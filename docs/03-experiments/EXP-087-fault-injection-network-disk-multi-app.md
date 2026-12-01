@@ -74,7 +74,7 @@ EXP-085는 "증명하지 못한 것"에 이 장애들을 남겼다. 그리고 �
 
 ### 2. 네트워크(분리·지연·손실)
 
-방법: 분리는 Toxiproxy(`timeout=0` toxic, 양방향)를 application과 location B 사이에 두었다. 연결은 열리지만 응답이 없는 블랙홀이다. `docker network disconnect`는 location B와 그 DB의 연결까지 끊고 재연결에서 IP가 바뀔 수 있어 DNS 효과와 섞이므로 쓰지 않았다. 지연, 손실은 `tc netem` 사이드카(`ghcr.io/alexei-led/pumba-alpine-nettools`, `NET_ADMIN`, 실행마다 시작하고 `--rm`)를 application과 location B 컨테이너의 네트워크 네임스페이스에 붙여 서로의 IP로 가는 패킷에만 적용했다(prio qdisc + u32 필터, 실행마다 `netem-*.txt`에 `tc qdisc show` 증거). 파라미터: `net-delay` = `delay 300ms 50ms`(양방향이라 왕복 약 600ms), `net-loss` = `loss 30% delay 20ms`(양방향). Pumba 자체는 Docker 소켓 마운트가 필요해 쓰지 않았다(같은 `tc netem`).
+방법: 분리는 Toxiproxy(`timeout=0` toxic, 양방향)를 application과 location B 사이에 두었다. 연결은 열리지만 응답이 없는 블랙홀이다. `docker network disconnect`는 location B와 그 DB의 연결까지 끊고 재연결에서 IP가 바뀔 수 있어 DNS 효과와 섞이므로 쓰지 않았다. 지연, 손실은 `tc netem` 사이드카(`ghcr.io/alexei-led/pumba-alpine-nettools`, `NET_ADMIN`, 실행마다 시작하고 `--rm`)를 application과 location B 컨테이너의 네트워크 네임스페이스에 붙여 서로의 IP로 가는 패킷에만 적용했다(prio qdisc + u32 필터, 실행마다 `netem-*.txt`에 `tc qdisc show` 증거). 파라미터: `net-delay` = `delay 300ms 50ms`(양방향이라 왕복 약 600ms), `net-loss` = `loss 30% delay 20ms`(양방향). Pumba 자체는 Docker 소켓 마운트가 필요해 쓰지 않았다(같은 `tc netem`)
 
 | 조건 | 0 | 201 | 202 | 500 | 503 | 응답은 실패인데 DB는 RESERVED | 최대 지연 s | 요청 발송이 예정보다 늦은 최대 s | 수렴 s(부하 종료 뒤) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -110,7 +110,7 @@ EXP-085는 "증명하지 못한 것"에 이 장애들을 남겼다. 그리고 �
 
 ### 3. 디스크 가득 참 (order DB 데이터 볼륨)
 
-방법: order DB 데이터 볼륨을 `size=128m` tmpfs 볼륨(`compose.disk-full.yaml`)으로 바꾸고, 장애 시각에 `dd`로 남은 공간을 모두 채워(`df` 100%, 0KB 남음) 6초 유지한 뒤 채움 파일을 지웠다. 호스트 디스크는 건드리지 않는다. 한계: tmpfs는 컨테이너가 멈추면 내용이 사라진다. 5회 모두 PostgreSQL이 종료되지 않아 이 한계에 걸리지 않았다. 5회 모두 장애 전 `df`는 53%, 해제 뒤 53%.
+방법: order DB 데이터 볼륨을 `size=128m` tmpfs 볼륨(`compose.disk-full.yaml`)으로 바꾸고, 장애 시각에 `dd`로 남은 공간을 모두 채워(`df` 100%, 0KB 남음) 6초 유지한 뒤 채움 파일을 지웠다. 호스트 디스크는 건드리지 않는다. 한계: tmpfs는 컨테이너가 멈추면 내용이 사라진다. 5회 모두 PostgreSQL이 종료되지 않아 이 한계에 걸리지 않았다. 5회 모두 장애 전 `df`는 53%, 해제 뒤 53%
 
 - order DB 로그에 `could not extend file ...: No space left on device` 212~237줄(5/5), `PANIC` 0줄, 서버 재시작, 크래시 복구(`redo starts at`) 0/5. PostgreSQL은 `ERROR`만 내며 계속 떠 있었고 공간을 풀자 재시작 없이 회복했다(장애 종료 뒤 첫 `201`까지 0~0.02초)
 - 클라이언트는 장애 구간 요청을 `503` 212~237건으로 받았다(`500` 0). `201`을 받은 응답은 모두 `RESERVED`로 남았다. 응답은 실패인데 DB는 `RESERVED`인 요청이 0~3건 있었다
@@ -132,7 +132,7 @@ EXP-085는 "증명하지 못한 것"에 이 장애들을 남겼다. 그리고 �
 
 ### 5. 같은 idempotency key 재시도
 
-key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempotency_key`의 유일 제약이다. 저장은 `INSERT ... ON CONFLICT DO NOTHING` 뒤 기존 행을 읽는다. 처음 만든 요청은 `201`, 이미 `RESERVED`인 key의 재요청은 `200`(replayed), 진행 중이면 `202`, 같은 key에 다른 주문, allocation이면 `409`다. 방법(하네스 `replay`): 장애, 부하가 끝나면 application이 healthy가 될 때까지 기다린 뒤(재시작하면 공개 포트가 바뀔 수 있어 주소를 다시 구한다), `200/201/202`를 받지 못한 요청을 같은 key로 1초 간격(최대 60초) 다시 보내 `200`/`201`을 받을 때까지 반복하고, 이어서 560개 key 전부를 한 번 더 보낸다. 새 불변식 둘: `retry_resolved`(재시도 대상이 모두 `200`/`201`로 해소), `replay_idempotent`(전체 재전송 `201` 0건, 본문 모두 `RESERVED`, 그리고 `201`로 해소된 요청의 workflow 행이 재시도 1초 넘게 전에 이미 있던 경우 0건).
+key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempotency_key`의 유일 제약이다. 저장은 `INSERT ... ON CONFLICT DO NOTHING` 뒤 기존 행을 읽는다. 처음 만든 요청은 `201`, 이미 `RESERVED`인 key의 재요청은 `200`(replayed), 진행 중이면 `202`, 같은 key에 다른 주문, allocation이면 `409`다. 방법(하네스 `replay`): 장애, 부하가 끝나면 application이 healthy가 될 때까지 기다린 뒤(재시작하면 공개 포트가 바뀔 수 있어 주소를 다시 구한다), `200/201/202`를 받지 못한 요청을 같은 key로 1초 간격(최대 60초) 다시 보내 `200`/`201`을 받을 때까지 반복하고, 이어서 560개 key 전부를 한 번 더 보낸다. 새 불변식 둘: `retry_resolved`(재시도 대상이 모두 `200`/`201`로 해소), `replay_idempotent`(전체 재전송 `201` 0건, 본문 모두 `RESERVED`, 그리고 `201`로 해소된 요청의 workflow 행이 재시도 1초 넘게 전에 이미 있던 경우 0건)
 
 | 조건 | n | 유실 0 | 수 일치 | 중복 없음 | 수렴 | 4개 모두 | 재시도 불변식 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -159,7 +159,7 @@ key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempoten
 
 ### 6. 이상 징후 1: 20초 수렴 꼬리는 lease다
 
-장치: 부하 직후 첫 조회에서 비종결 workflow의 `lease_until`, `next_attempt_at`을 DB 시계 기준 남은 시간으로 기록한다(`tail_probe`). 어떤 행을 lease에 "걸렸다"고 부르는 기준은 lease 길이에서 남은 시간을 뺀 값이 3초를 넘는 것(몇 초 전에 잡힌 lease이고 worker가 방금 잡은 정상 처리가 아님)이다. 그런 행이 있으면 "최장 `lease_until`에 수렴한다"는 예측과 실제 수렴을 비교한다. lease는 `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_LEASE_DURATION`(compose의 `RECOVERY_LEASE`)로 바꿨다. 같은 `app-cpu-throttle`을 lease 30, 15, 10초로, `order-db-restart`를 30, 10초로 각 n=5.
+장치: 부하 직후 첫 조회에서 비종결 workflow의 `lease_until`, `next_attempt_at`을 DB 시계 기준 남은 시간으로 기록한다(`tail_probe`). 어떤 행을 lease에 "걸렸다"고 부르는 기준은 lease 길이에서 남은 시간을 뺀 값이 3초를 넘는 것(몇 초 전에 잡힌 lease이고 worker가 방금 잡은 정상 처리가 아님)이다. 그런 행이 있으면 "최장 `lease_until`에 수렴한다"는 예측과 실제 수렴을 비교한다. lease는 `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_LEASE_DURATION`(compose의 `RECOVERY_LEASE`)로 바꿨다. 같은 `app-cpu-throttle`을 lease 30, 15, 10초로, `order-db-restart`를 30, 10초로 각 n=5
 
 | 조건 | n | 유실 0 | 수 일치 | 중복 없음 | 수렴 | 4개 모두 | 재시도 불변식 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -202,7 +202,7 @@ key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempoten
 
 ### 7. 이상 징후 2: EXP-070의 10초 DNS 지연
 
-두 단계로 가렸다. (가) JVM만 분리한 프로브(`DnsCacheProbe.java`, `dns-cache-probe.sh`): 컨테이너 이름을 한 번 조회해 JVM 주소 캐시를 채우고, 정해진 시간 조용히 있다가 대상 컨테이너를 내리는 순간부터 100ms마다 다시 조회한다(대상이 다시 떠 있어도 얼마나 주소를 못 얻는지 잰다). Docker 내장 DNS는 컨테이너가 죽은 짧은 동안(`ttl0` 프로브에서 `unknown` 2회, 최대 132ms 경과까지)  이름을 `NXDOMAIN`으로 돌려준다(별도 확인: `getent hosts`가 `kill`, `stop` 직후 `NXDOMAIN`). (나) 전체 스택(application) 하네스: `IDLE_BEFORE_LOAD`로 부하 전에 40초 조용히 있게 한 뒤 `FAULT_FOR=0` `kill`, 접속 대상, 부정 TTL, 조작 방식을 바꿈.
+두 단계로 가렸다. (가) JVM만 분리한 프로브(`DnsCacheProbe.java`, `dns-cache-probe.sh`): 컨테이너 이름을 한 번 조회해 JVM 주소 캐시를 채우고, 정해진 시간 조용히 있다가 대상 컨테이너를 내리는 순간부터 100ms마다 다시 조회한다(대상이 다시 떠 있어도 얼마나 주소를 못 얻는지 잰다). Docker 내장 DNS는 컨테이너가 죽은 짧은 동안(`ttl0` 프로브에서 `unknown` 2회, 최대 132ms 경과까지)  이름을 `NXDOMAIN`으로 돌려준다(별도 확인: `getent hosts`가 `kill`, `stop` 직후 `NXDOMAIN`). (나) 전체 스택(application) 하네스: `IDLE_BEFORE_LOAD`로 부하 전에 40초 조용히 있게 한 뒤 `FAULT_FOR=0` `kill`, 접속 대상, 부정 TTL, 조작 방식을 바꿈
 
 | 조건(JVM 프로브, 주소 조회 100ms 간격) | n | 대상이 다시 떠도 주소를 얻지 못한 시간 s(각 실행) |
 | --- | --- | --- |
@@ -246,10 +246,10 @@ key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempoten
 ## 편차(계획과 다르게 한 것)
 
 1. 첫 매트릭스는 `app-oom+retry`가 연결 거절만 반복해 쓰지 못했고 "행이 있었는데 201" 판정도 틀려 하네스를 고쳐 재전송 3조건을 다시 돌렸다(5절). 고친 판정은 결과를 본 뒤에 정한 것이다.
-2. `net-delay`는 가설 문장의 "SYN이 connect-timeout을 넘기므로" 같은 연결 수준 해석을 검증하지 않았다(`201`, `202` 개수만 비교).
+2. `net-delay`는 가설 문장의 "SYN이 connect-timeout을 넘기므로" 같은 연결 수준 해석을 검증하지 않았다(`201`, `202` 개수만 비교)
 3. `LOAD_THREADS` 옵션은 장애 구간에 클라이언트가 스레드로 묶이는 것을 보고 나서 추가했으나 이번 집계는 모두 기본 64를 썼다.
-4. 조건별 연속 실행이라 시간대 효과가 조건과 섞인다(무작위화하지 않음).
-5. 신규 하네스 코드(Toxiproxy, netem 사이드카, tmpfs, app2, replay, tail probe)는 장애가 실제로 주입됐는지를 아래 증거로 확인했다: 분리, 지연, 손실은 `toxiproxy`/`tc qdisc show` 출력과 응답 형태 변화, 디스크는 `df` 100%와 로그의 ENOSPC 줄, 2대는 인스턴스별 280/280 요청 수, 재시도는 `replay.jsonl`. 감사가 위반을 잡아내는지는 이번에도 음성 대조군으로 시험하지 않았다(EXP-085 한계 그대로).
+4. 조건별 연속 실행이라 시간대 효과가 조건과 섞인다(무작위화하지 않음)
+5. 신규 하네스 코드(Toxiproxy, netem 사이드카, tmpfs, app2, replay, tail probe)는 장애가 실제로 주입됐는지를 아래 증거로 확인했다: 분리, 지연, 손실은 `toxiproxy`/`tc qdisc show` 출력과 응답 형태 변화, 디스크는 `df` 100%와 로그의 ENOSPC 줄, 2대는 인스턴스별 280/280 요청 수, 재시도는 `replay.jsonl`. 감사가 위반을 잡아내는지는 이번에도 음성 대조군으로 시험하지 않았다(EXP-085 한계 그대로)
 
 ## 이 결과가 증명하는 것과 아닌 것
 

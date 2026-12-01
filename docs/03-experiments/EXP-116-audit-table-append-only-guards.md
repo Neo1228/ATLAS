@@ -12,7 +12,7 @@
 
 대상은 문서(요구사항, ADR, 결정 로그, 운영 가이드)가 추가 전용, 불변, 감사 행이라고 쓰는 테이블 전부다. `docs/`에서 `append-only|추가 전용|immutable|감사 행`을 찾아 테이블에 대응시켰다. 독립 실행 모듈 `atlas-inventory-location`의 마이그레이션 4개에는 그런 서술도 트리거도 없다.
 
-사용처는 운영 코드(`atlas-*/src/main/**`, 마이그레이션 제외)에서 센다. 이 저장소는 JPA 엔터티가 0개(`@Entity|@Table(` 0건)라 SQL 문자열이 유일한 쓰기 경로다. 문자열이 여러 줄에 걸친 경우도 세려고 파일 전체에 정규식 `\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?)\s+(ONLY\s+)?<테이블>\b`를 적용했고, 한 줄 검색 `git grep -hPi '<같은 정규식>' -- 'atlas-*/src/main/**' ':!**/db/migration/**' | wc -l`과 16개 테이블 모두 같은 수가 나왔다. `INSERT ... ON CONFLICT ... DO UPDATE`(upsert)는 운영 코드에 13줄 있고 모두 대상 밖 테이블(`order_inventory_event_cursor`, `seller_payout_profile` 등)이다. 대상 테이블을 부모로 두는 `ON DELETE|UPDATE CASCADE|SET NULL` 외래 키는 0개다(마이그레이션의 21개 모두 다른 테이블). 대상 테이블에 `FOR UPDATE|SHARE`를 거는 운영 질의도 없다(대상 테이블을 읽는 파일의 잠금 4건은 `inventory_pool`, `paypal_webhook_retry`, `payment_recovery_job` 두 건에 건다).
+사용처는 운영 코드(`atlas-*/src/main/**`, 마이그레이션 제외)에서 센다. 이 저장소는 JPA 엔터티가 0개(`@Entity|@Table(` 0건)라 SQL 문자열이 유일한 쓰기 경로다. 문자열이 여러 줄에 걸친 경우도 세려고 파일 전체에 정규식 `\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?)\s+(ONLY\s+)?<테이블>\b`를 적용했고, 한 줄 검색 `git grep -hPi '<같은 정규식>' -- 'atlas-*/src/main/**' ':!**/db/migration/**' | wc -l`과 16개 테이블 모두 같은 수가 나왔다. `INSERT ... ON CONFLICT ... DO UPDATE`(upsert)는 운영 코드에 13줄 있고 모두 대상 밖 테이블(`order_inventory_event_cursor`, `seller_payout_profile` 등)이다. 대상 테이블을 부모로 두는 `ON DELETE|UPDATE CASCADE|SET NULL` 외래 키는 0개다(마이그레이션의 21개 모두 다른 테이블). 대상 테이블에 `FOR UPDATE|SHARE`를 거는 운영 질의도 없다(대상 테이블을 읽는 파일의 잠금 4건은 `inventory_pool`, `paypal_webhook_retry`, `payment_recovery_job` 두 건에 건다)
 
 | 테이블 | 추가 전용이라고 쓰는 문서 | V10까지의 가드: 행 UPDATE, DELETE / TRUNCATE | 운영 UPDATE | 운영 DELETE | 운영 TRUNCATE | 시험의 정리 DELETE | 처리 |
 |---|---|---|---|---|---|---|---|
@@ -65,7 +65,7 @@
 | H5 | `inventory_capacity_adjustment` 조정 CTE도 H4와 같은 임계 안이다 | H4와 같음(그 표는 A2만) |
 | H6 | 변이 4종이 각각 시험에서 잡힌다: M1 V11에서 한 테이블의 행 트리거 삭제, M2 한 테이블의 TRUNCATE 트리거 삭제, M3 역할 스크립트 회수 목록에서 한 테이블 삭제, M4 롤백 스크립트에서 `DROP TRIGGER` 한 줄 삭제 | 변이를 넣고도 해당 시험이 통과 |
 
-p99와 WAL B/건은 맥락으로만 적고 판정에 쓰지 않는다(EXP-111과 같은 규칙).
+p99와 WAL B/건은 맥락으로만 적고 판정에 쓰지 않는다(EXP-111과 같은 규칙)
 
 ## 결과
 

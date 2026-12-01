@@ -11,11 +11,11 @@
 
 ## 결정
 
-1. **판매자 잔액 = 마감 행 + 꼬리(EXP-115 Ae).** `settlement_seller_balance_checkpoint`(판매자별 지급 가능, 보류, 수수료)는 커서(`entry_id`) 아래 항목의 합이고, `SettlementBalanceCheckpointWorker`가 쓰기 경로 밖에서 10초마다 커서를 옮긴다. 잔액 읽기는 마감 행과 커서를 한 문장에서 읽고, 그 커서 이후 항목을 커서를 리터럴로 넣은 두 번째 문장으로 더한다. 항목 기록 문장, 인덱스, 잠금은 V10 전과 같고, 항목 id 기본값만 xid를 먼저 받는 `settlement_entry_next_id()`로 바뀐다. 커서 경계는 DB 역할과 무관한 트랜잭션 번호로 정한다: 마감 한 번이 (그 트랜잭션 시작 시각 − 안전 지연의 UUIDv7 하한, 자기 xid)를 pending으로 남기고, 다음 마감은 `pg_snapshot_xmin(pg_current_snapshot())`이 그 xid를 넘었을 때만 커서를 pending까지 옮긴다. 그래서 어느 역할의 늦은 커밋도 커서 아래로 들어가지 않는다(시험 2건, 변이 M7, M9, M10). 처음 설계(`pg_stat_activity`의 `xact_start`)는 비슈퍼유저 역할이 다른 역할 세션의 시작 시각을 볼 수 없어 5분 안전 지연에만 기댔고, 첫 쓰기가 항목인 트랜잭션은 id 시계를 읽은 뒤에 xid를 받아 어느 역할에서도 틈이 있었다(EXP-115 "추가 사전 등록").
+1. **판매자 잔액 = 마감 행 + 꼬리(EXP-115 Ae).** `settlement_seller_balance_checkpoint`(판매자별 지급 가능, 보류, 수수료)는 커서(`entry_id`) 아래 항목의 합이고, `SettlementBalanceCheckpointWorker`가 쓰기 경로 밖에서 10초마다 커서를 옮긴다. 잔액 읽기는 마감 행과 커서를 한 문장에서 읽고, 그 커서 이후 항목을 커서를 리터럴로 넣은 두 번째 문장으로 더한다. 항목 기록 문장, 인덱스, 잠금은 V10 전과 같고, 항목 id 기본값만 xid를 먼저 받는 `settlement_entry_next_id()`로 바뀐다. 커서 경계는 DB 역할과 무관한 트랜잭션 번호로 정한다: 마감 한 번이 (그 트랜잭션 시작 시각 − 안전 지연의 UUIDv7 하한, 자기 xid)를 pending으로 남기고, 다음 마감은 `pg_snapshot_xmin(pg_current_snapshot())`이 그 xid를 넘었을 때만 커서를 pending까지 옮긴다. 그래서 어느 역할의 늦은 커밋도 커서 아래로 들어가지 않는다(시험 2건, 변이 M7, M9, M10). 처음 설계(`pg_stat_activity`의 `xact_start`)는 비슈퍼유저 역할이 다른 역할 세션의 시작 시각을 볼 수 없어 5분 안전 지연에만 기댔고, 첫 쓰기가 항목인 트랜잭션은 id 시계를 읽은 뒤에 xid를 받아 어느 역할에서도 틈이 있었다(EXP-115 "추가 사전 등록")
 2. **정산서 기간 읽기(Ac).** checkout 배분에 그 분개의 `recorded_at`을 BEFORE INSERT 트리거가 채우고(앱이 넘긴 값도 덮음), 배분 인덱스를 `(seller_id, recorded_at, journal_id)`로 바꾼다. 30일 합계의 수수료, 보류는 기간 안 판매자 분개(분개, 배분 인덱스)에서 `journal_id`로 항목을 찾는다.
-3. **기각:** A1 덮는 인덱스, Aa INCLUDE 없는 키 인덱스, Ab 계정별 부분 인덱스, Ad 같은 트랜잭션 판매자 잔액 행, Ad16 16칸 잔액 행은 사전 등록한 쓰기 예산(같은 창 쌍의 p50 비 ≤ 1.10, 처리량 비 ≥ 0.90)을 넘었다(EXP-115 표). Ad, Ad16은 같은 판매자 동시 쓰기와 판매자 20명 checkout에서 잔액 행 경합으로 처리량이 줄었다. 시간 분할(`settlement_entry` 기간 분할)은 고유 보장 약화와 V7 트리거 재구성 비용 때문에 하지 않는다(Ae가 같은 목적을 쓰기 비용 없이 달성).
+3. **기각:** A1 덮는 인덱스, Aa INCLUDE 없는 키 인덱스, Ab 계정별 부분 인덱스, Ad 같은 트랜잭션 판매자 잔액 행, Ad16 16칸 잔액 행은 사전 등록한 쓰기 예산(같은 창 쌍의 p50 비 ≤ 1.10, 처리량 비 ≥ 0.90)을 넘었다(EXP-115 표). Ad, Ad16은 같은 판매자 동시 쓰기와 판매자 20명 checkout에서 잔액 행 경합으로 처리량이 줄었다. 시간 분할(`settlement_entry` 기간 분할)은 고유 보장 약화와 V7 트리거 재구성 비용 때문에 하지 않는다(Ae가 같은 목적을 쓰기 비용 없이 달성)
 4. **원장 점검 3개 추가:** `ENTRY_SELLER_OUTSIDE_JOURNAL`(정산서 기간 합계가 기대는 규칙), `ALLOCATION_RECORDED_AT_MISMATCH`, `BALANCE_CHECKPOINT_DRIFT`.
-5. **정산서 세션의 병렬 질의 제한:** EXP-115 H8 판정에 따른다(EXP-115 "H8" 절).
+5. **정산서 세션의 병렬 질의 제한:** EXP-115 H8 판정에 따른다(EXP-115 "H8" 절)
 
 ## 대안과 기각 이유
 

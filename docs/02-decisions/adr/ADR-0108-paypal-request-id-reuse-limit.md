@@ -20,9 +20,9 @@
 | `POST /v2/payments/authorizations/{id}/void` | 문서에 값이 없다(위와 같은 문장) | `PREVIOUSLY_VOIDED`, `PREVIOUSLY_CAPTURED` | ✗ 아니다. void는 돈을 움직이지 않고 `PREVIOUSLY_VOIDED`는 완료로 다룬다 |
 | `POST /v2/payments/captures/{id}/refund` | 45일: "The user can make the call again with the same ID in the `PayPal-Request-Id` header for up to 45 days."(API requests 페이지의 refund 예) | 문서에 없다. 남은 환불 가능 금액이 모자랄 때만 `REFUND_AMOUNT_EXCEEDED`, `CAPTURE_FULLY_REFUNDED`로 거절한다 | ✓ 그렇다. ATLAS는 금액을 명시해 보내므로 부분 환불은 남은 금액 안에서 새 환불이 될 수 있다(EXP-119 H1, 키를 잊는 stub에서 3/3) |
 
-공통 문장: "You can retry idempotent calls that fail with network timeouts or HTTP `5xx` status codes for as long as the server stores the ID.", "when you omit the `PayPal-Request-Id` header from a request, PayPal duplicates the request."([Idempotency](https://developer.paypal.com/api/rest/reference/idempotency/), 2026-08-11 갱신). 보관 기간이 지난 키가 "헤더를 빼고 보낸 요청"처럼 다뤄진다는 문장은 없다. 이 ADR은 그렇게 다뤄질 수 있다고 보수적으로 가정한다. 실제 PayPal에서 45일 뒤 재전송은 재현하지 않았다(sandbox에서 45일을 기다려야 한다).
+공통 문장: "You can retry idempotent calls that fail with network timeouts or HTTP `5xx` status codes for as long as the server stores the ID.", "when you omit the `PayPal-Request-Id` header from a request, PayPal duplicates the request."([Idempotency](https://developer.paypal.com/api/rest/reference/idempotency/), 2026-08-11 갱신). 보관 기간이 지난 키가 "헤더를 빼고 보낸 요청"처럼 다뤄진다는 문장은 없다. 이 ADR은 그렇게 다뤄질 수 있다고 보수적으로 가정한다. 실제 PayPal에서 45일 뒤 재전송은 재현하지 않았다(sandbox에서 45일을 기다려야 한다)
 
-출처 URL: [API requests](https://developer.paypal.com/api/rest/requests/#paypal-request-id), [Idempotency](https://developer.paypal.com/api/rest/reference/idempotency/), [Orders v2 schema(개발자 사이트)](https://developer.paypal.com/api/orders/v2/schema.json), [Payments v2 schema(개발자 사이트, `x-errors`)](https://developer.paypal.com/api/payments/v2/schema.json), [Orders v2 OpenAPI(GitHub)](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/checkout_orders_v2.json), [Orders v2 error messages](https://developer.paypal.com/api/orders/v2/error-messages), 엔드포인트 페이지 [orders-create](https://developer.paypal.com/api/orders/v2/orders-create/), [authorizations-capture](https://developer.paypal.com/api/payments/v2/authorizations-capture/), [authorizations-void](https://developer.paypal.com/api/payments/v2/authorizations-void/), [captures-refund](https://developer.paypal.com/api/payments/v2/captures-refund/).
+출처 URL: [API requests](https://developer.paypal.com/api/rest/requests/#paypal-request-id), [Idempotency](https://developer.paypal.com/api/rest/reference/idempotency/), [Orders v2 schema(개발자 사이트)](https://developer.paypal.com/api/orders/v2/schema.json), [Payments v2 schema(개발자 사이트, `x-errors`)](https://developer.paypal.com/api/payments/v2/schema.json), [Orders v2 OpenAPI(GitHub)](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/checkout_orders_v2.json), [Orders v2 error messages](https://developer.paypal.com/api/orders/v2/error-messages), 엔드포인트 페이지 [orders-create](https://developer.paypal.com/api/orders/v2/orders-create/), [authorizations-capture](https://developer.paypal.com/api/payments/v2/authorizations-capture/), [authorizations-void](https://developer.paypal.com/api/payments/v2/authorizations-void/), [captures-refund](https://developer.paypal.com/api/payments/v2/captures-refund/)
 
 ## 같은 id를 다시 보내는 경로와 최대 나이 (현재 기본값)
 
@@ -38,8 +38,8 @@
 
 ## 결정
 
-1. `PayPalPaymentProvider.refund`는 환불 작업의 첫 요청 시각(`payment_refund_operation.created_at`)에서 30일(`REFUND_REQUEST_ID_REUSE_LIMIT`)이 지났으면 PayPal을 부르지 않고 결과 불명(`UNKNOWN`)을 돌려준다. 작업 상태는 그대로 남고(`updateResult`의 `COALESCE`), 복구 worker는 창 끝에 `NEEDS_REVIEW`로 넘긴다. 운영자는 PayPal에서 capture의 환불을 확인한다(운영 가이드).
-2. 보관 기간이라는 PayPal 사실과 그 상한은 PayPal 어댑터 한 곳에 둔다. 환불 workflow는 첫 요청 시각만 넘긴다(`PaymentRefundRequest.firstRequestedAt`).
+1. `PayPalPaymentProvider.refund`는 환불 작업의 첫 요청 시각(`payment_refund_operation.created_at`)에서 30일(`REFUND_REQUEST_ID_REUSE_LIMIT`)이 지났으면 PayPal을 부르지 않고 결과 불명(`UNKNOWN`)을 돌려준다. 작업 상태는 그대로 남고(`updateResult`의 `COALESCE`), 복구 worker는 창 끝에 `NEEDS_REVIEW`로 넘긴다. 운영자는 PayPal에서 capture의 환불을 확인한다(운영 가이드)
+2. 보관 기간이라는 PayPal 사실과 그 상한은 PayPal 어댑터 한 곳에 둔다. 환불 workflow는 첫 요청 시각만 넘긴다(`PaymentRefundRequest.firstRequestedAt`)
 3. 결제 시도 쪽 POST(주문 생성, authorize, capture, void)에는 상한을 두지 않는다. 위 표대로 문서가 말하는 응답이 돈을 두 번 움직이지 않고, capture는 `final_capture: true`로 보낸다.
 
 ## 대안과 기각 이유

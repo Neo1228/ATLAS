@@ -15,32 +15,32 @@
 1. **환경 변수의 설정 키 도달**
    - 하이픈 설정 키 경로: `application.yml`의 `${ENV_KEY:기본값}` 매핑 필수
    - 매핑 없는 하이픈 키 추가 금지
-2. **같은 키의 단일 파일 선언.** profile 파일은 base 와 다른 값만 선언.
+2. **같은 키의 단일 파일 선언.** profile 파일은 base 와 다른 값만 선언
 3. **운영자가 환경마다 바꾸지 않는 값의 상수화**
    - 대상: 내부 worker의 poll 간격, 초기 지연, purge 배치 크기
    - 문서, launch, 하네스 어디서도 바꾸지 않는 값은 yml 리터럴로 두고 환경 변수 미생성
    - 값 변경 시 설정 파일 수정 PR 제출
-4. **금전, 보안, 운영 결정 유지.** 아래 항목은 환경 변수로 유지.
+4. **금전, 보안, 운영 결정 유지.** 아래 항목은 환경 변수로 유지
    - 수수료, 적립률
    - 운영자 자격 증명, MFA/JWT 키
    - 보존 기간, FX staleness
    - 커넥션 풀, Tomcat 용량
    - 검사 영업일/영업 시간대
-5. **죽은 키의 수정 또는 삭제.** 문서, launch 가 약속하면 배선해 유지, 아무도 약속하지 않으면 삭제.
-6. **회귀 테스트 고정.** `ConfigEnvVarReachabilityTest` 가 compose `application` 환경 변수와 `.env.example` 키의 설정 키 도달 여부 검사.
+5. **죽은 키의 수정 또는 삭제.** 문서, launch 가 약속하면 배선해 유지, 아무도 약속하지 않으면 삭제
+6. **회귀 테스트 고정.** `ConfigEnvVarReachabilityTest` 가 compose `application` 환경 변수와 `.env.example` 키의 설정 키 도달 여부 검사
 
 ## 근거
 
-`application.yml`, `compose.yaml`, `.env.example` 은 운영자가 환경마다 바꾸는 환경 변수의 약속. 그런데 Spring 의 환경 변수 relaxed binding 은 **점만 밑줄로** 변환. 설정 키에 하이픈이 있으면 환경 변수 이름이 그 키에 미도달.
+`application.yml`, `compose.yaml`, `.env.example` 은 운영자가 환경마다 바꾸는 환경 변수의 약속. 그런데 Spring 의 환경 변수 relaxed binding 은 **점만 밑줄로** 변환. 설정 키에 하이픈이 있으면 환경 변수 이름이 그 키에 미도달
 
 - `atlas.llm.base-url` ← `ATLAS_LLM_BASE_URL` 은 미도달(점 변환 결과가 `atlas.llm.base.url`)
 - Spring 은 이때 조용히 무시. 기동 오류, 경고 0건
 
-그래서 `application.yml` 의 `${KEY:기본값}` 매핑이 유일한 연결 지점. 매핑이 없으면 문서와 launch 파일이 약속한 키가 죽은 키로 전락. 2026-11-30 `8b7d47b7` 정적 대조에서 13개가 이 상태였고, 그중 `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY` 처럼 보안 기능을 끄는 키도 포함.
+그래서 `application.yml` 의 `${KEY:기본값}` 매핑이 유일한 연결 지점. 매핑이 없으면 문서와 launch 파일이 약속한 키가 죽은 키로 전락. 2026-11-30 `8b7d47b7` 정적 대조에서 13개가 이 상태였고, 그중 `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY` 처럼 보안 기능을 끄는 키도 포함
 
 ### 확인한 근거와 수치
 
-방법: 저장소 전체에서 `${ENV_KEY:...}` 형태의 사용처와 설정 키 사용처(`@Value`, `@ConditionalOnProperty`, `application*.yml` 키)를 모아 대조. 판정 기준은 "환경 변수 이름을 점만 밑줄로 바꾼 문자열과 실제 설정 키의 일치 여부, 또는 `${KEY:...}` 매핑 존재 여부".
+방법: 저장소 전체에서 `${ENV_KEY:...}` 형태의 사용처와 설정 키 사용처(`@Value`, `@ConditionalOnProperty`, `application*.yml` 키)를 모아 대조. 판정 기준은 "환경 변수 이름을 점만 밑줄로 바꾼 문자열과 실제 설정 키의 일치 여부, 또는 `${KEY:...}` 매핑 존재 여부"
 
 | 죽은 키(문서/launch 약속) | 약속 위치 | 실제 설정 키 | 판정 |
 |---|---|---|---|
@@ -56,9 +56,9 @@
 - `atlas.account.mfa.encryption-key` 근거: `AccountMfaSecretProtector.java:21`
 - `atlas.order-inventory-reservation.recovery.poll-interval` 근거: `LocationRestockWorker.java:42` 등 3곳
 
-한편 어떤 문서와 launch 파일도 참조하지 않는 내부 스케줄과 배치 env 15개가 yml 에 잔존(예: `ATLAS_AUTH_THROTTLE_PURGE_INTERVAL`, `ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_POLL_INTERVAL`). 이 값들은 환경마다 달라질 이유가 없고, 바꾸는 운영자도 부재.
+한편 어떤 문서와 launch 파일도 참조하지 않는 내부 스케줄과 배치 env 15개가 yml 에 잔존(예: `ATLAS_AUTH_THROTTLE_PURGE_INTERVAL`, `ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_POLL_INTERVAL`). 이 값들은 환경마다 달라질 이유가 없고, 바꾸는 운영자도 부재
 
-수치: 수정 전 `application.yml` 이 참조하는 환경 변수 이름 121개, `compose.yaml` 의 `application` 서비스 환경 변수 23개, `.env.example` 키 42개이고 수정 후 각각 119 / 23 / 42. 제거 16(중복 1 포함), 배선 13.
+수치: 수정 전 `application.yml` 이 참조하는 환경 변수 이름 121개, `compose.yaml` 의 `application` 서비스 환경 변수 23개, `.env.example` 키 42개이고 수정 후 각각 119 / 23 / 42. 제거 16(중복 1 포함), 배선 13
 
 ## 결과
 

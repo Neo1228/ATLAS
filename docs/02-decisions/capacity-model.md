@@ -53,7 +53,7 @@ C_typical  = λ_peak × L_p50      (하한, 여유 계산용)
 
 ## 4. 노드/코어 산정
 
-코어당 처리량 `TPC`는 실측으로만 얻습니다. 측정된 (사용률, 처리량) 쌍에 선형 회귀를 적용해 목표 사용률에서의 TPC를 구합니다. 이는 Uber가 capacity recommendation engine에서 쓰는 방식과 같은 형태입니다(아래 참고).
+코어당 처리량 `TPC`는 실측으로만 얻습니다. 측정된 (사용률, 처리량) 쌍에 선형 회귀를 적용해 목표 사용률에서의 TPC를 구합니다. 이는 Uber가 capacity recommendation engine에서 쓰는 방식과 같은 형태입니다(아래 참고)
 
 ```text
 Cores_total     = λ_peak / (TPC × U)

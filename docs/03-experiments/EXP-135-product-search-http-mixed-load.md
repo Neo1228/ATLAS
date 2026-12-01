@@ -17,7 +17,7 @@
 
 ## 측정 조건
 
-측정 전에 연 이슈 #809에 arm과 반증 기준을 고정. 지표나 판정 기준의 결과 뒤 변경 0건.
+측정 전에 연 이슈 #809에 arm과 반증 기준을 고정. 지표나 판정 기준의 결과 뒤 변경 0건
 
 ### arm과 파라미터
 
@@ -114,7 +114,7 @@
 
 ## 사전 등록과 달라진 점
 
-0건. 사전 등록한 arm, rate, window, 판정 기준 그대로 실행.
+0건. 사전 등록한 arm, rate, window, 판정 기준 그대로 실행
 
 ## 한계
 
@@ -139,14 +139,14 @@
 
 ## 재현
 
-1. `load-tests/evidence/stack.sh up <tag> <commit>`로 스택 기동(앱 이미지는 커밋별 캐시).
+1. `load-tests/evidence/stack.sh up <tag> <commit>`로 스택 기동(앱 이미지는 커밋별 캐시)
 2. 같은 psql 세션에서 고정 입력과 규모 시드를 잇달아 실행: `atlas-application/src/test/resources/search/product-search-relevance.sql` + `load-tests/catalog-search/product-search-scale.sql`(`-v n=100000`), 이어서 `VACUUM ANALYZE product, product_channel_availability, seller_sku, product_listing_projection`.
-3. 보조 시드: 고정 120 상품과 쓰기풀 200 상품에 SKU 1개씩, 채널 available 상품 전체에 `product_listing_projection` 행.
-4. 검색 부하는 `load-tests/catalog-search/mix.js`(이 PR)를 `-e QUERIES_JSON=<64개 질의>` `-e RATE=25 -e DURATION=30s -e LIMIT=5`로 세 번(warm 8 s, A, B) 실행.
+3. 보조 시드: 고정 120 상품과 쓰기풀 200 상품에 SKU 1개씩, 채널 available 상품 전체에 `product_listing_projection` 행
+4. 검색 부하는 `load-tests/catalog-search/mix.js`(이 PR)를 `-e QUERIES_JSON=<64개 질의>` `-e RATE=25 -e DURATION=30s -e LIMIT=5`로 세 번(warm 8 s, A, B) 실행
 5. 쓰기 arm B는 같은 30초 동안 psql 한 세션에서 750 unit을 실행: 짝수 unit `UPDATE seller_sku SET price_won = ... WHERE seller_id = '<시드 셀러>' AND sku_id = 'mix-<i>'`, 홀수 unit `UPDATE product SET status = CASE WHEN status='ACTIVE' THEN 'INACTIVE' ELSE 'ACTIVE' END WHERE product_id = md5('catalog:'||i)::uuid`와 `UPDATE product_listing_projection SET status = (SELECT status FROM product WHERE product_id = ...), updated_at = now() WHERE product_id = ...`, 각 unit 뒤 `pg_sleep(1/25)`.
-6. arm 앞뒤로 `SELECT pg_stat_force_next_flush()` 뒤 1초 대기하고 `pg_stat_user_tables`의 `seller_sku`/`product`/`product_listing_projection` `n_tup_upd+n_tup_ins+n_tup_del`을 읽어 델타 산출.
+6. arm 앞뒤로 `SELECT pg_stat_force_next_flush()` 뒤 1초 대기하고 `pg_stat_user_tables`의 `seller_sku`/`product`/`product_listing_projection` `n_tup_upd+n_tup_ins+n_tup_del`을 읽어 델타 산출
 
-구동 스크립트와 원자료 로그는 일회성이라 저장소 미보관(규칙 `experiment-artifacts.md`). 위 절차와 `mix.js`로 재현.
+구동 스크립트와 원자료 로그는 일회성이라 저장소 미보관(규칙 `experiment-artifacts.md`). 위 절차와 `mix.js`로 재현
 
 ## 주장 표
 

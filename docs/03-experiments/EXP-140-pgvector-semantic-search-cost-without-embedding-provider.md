@@ -56,9 +56,9 @@
 
 ### 방법
 
-1. `postgres:18.6` 컨테이너와 `pgvector/pgvector:pg18` 컨테이너를 각각 기동(둘 다 `atlasexp=ss` 라벨, 종료 시 `-v` 제거).
-2. 두 컨테이너에 V1~V24 마이그레이션을 순서대로 적용하고, 고정 입력 `product-search-relevance.sql`과 `load-tests/catalog-search/product-search-scale.sql`(`n=100000`)로 같은 100,120행 카탈로그를 생성한 뒤 `VACUUM ANALYZE`로 측정.
-3. 기준선: `ProductRepository.searchPublic`의 현행 SQL을 `bench_variant`에 넣고 `bench_run`/`bench_report`로 라벨 64건 × 5바퀴 측정(EXP-123/EXP-126과 같은 하네스).
+1. `postgres:18.6` 컨테이너와 `pgvector/pgvector:pg18` 컨테이너를 각각 기동(둘 다 `atlasexp=ss` 라벨, 종료 시 `-v` 제거)
+2. 두 컨테이너에 V1~V24 마이그레이션을 순서대로 적용하고, 고정 입력 `product-search-relevance.sql`과 `load-tests/catalog-search/product-search-scale.sql`(`n=100000`)로 같은 100,120행 카탈로그를 생성한 뒤 `VACUUM ANALYZE`로 측정
+3. 기준선: `ProductRepository.searchPublic`의 현행 SQL을 `bench_variant`에 넣고 `bench_run`/`bench_report`로 라벨 64건 × 5바퀴 측정(EXP-123/EXP-126과 같은 하네스)
 4. pgvector: 같은 100,120개 상품에 384차원 합성 단위 벡터를 붙인 `product_vector` 생성. 벡터는 `md5(product_id || 차원)`으로 만든 결정적 난수를 정규화한 것으로, 의미 0건. 실측 항목:
    - `vector(384)` 열과 HNSW(`m=16`, `ef_construction=64`, cosine) 색인의 크기와 생성 시간
    - IVFFlat(`lists=100`, cosine) 색인의 크기와 생성 시간
@@ -66,8 +66,8 @@
    - 같은 질의의 exact scan 시간(비교용)
    - 색인 유무에 따른 1만 행 추가 삽입 시간
    - `status='ACTIVE'`, 채널, 가격 필터를 붙였을 때 상위 10건의 유효 결과 수
-5. 모든 시간 측정은 `bash .omp/scripts/measure-lock.sh acquire ss 40`을 잡고 실행하며, 시작, 끝 load1과 다른 라벨 스택 유무를 기록. load1 > 8이거나 다른 라벨 스택이 있으면 그 창은 오염으로 표시.
-6. 품질: 임베딩 공급자를 먼저 탐색(저장소 설정, 호스트의 로컬 모델). 없으면 합성 벡터로 관련도를 계산하지 않고 "품질 측정 불가"로 기록.
+5. 모든 시간 측정은 `bash .omp/scripts/measure-lock.sh acquire ss 40`을 잡고 실행하며, 시작, 끝 load1과 다른 라벨 스택 유무를 기록. load1 > 8이거나 다른 라벨 스택이 있으면 그 창은 오염으로 표시
+6. 품질: 임베딩 공급자를 먼저 탐색(저장소 설정, 호스트의 로컬 모델). 없으면 합성 벡터로 관련도를 계산하지 않고 "품질 측정 불가"로 기록
 
 ### 측정 환경
 
@@ -102,7 +102,7 @@
 
 ### 확장 가용성(H1)
 
-기존 이미지에서 `SELECT count(*) FROM pg_available_extensions WHERE name='vector'`는 **0행**이고 `CREATE EXTENSION vector`는 `ERROR: extension "vector" is not available`로 실패. pgvector 이미지에는 0.8.7이 있었고 `CREATE EXTENSION`이 성공. 기존 이미지를 쓰려면 이미지 교체가 필요(서버 마이너 버전도 18.6 → 18.7로 변경).
+기존 이미지에서 `SELECT count(*) FROM pg_available_extensions WHERE name='vector'`는 **0행**이고 `CREATE EXTENSION vector`는 `ERROR: extension "vector" is not available`로 실패. pgvector 이미지에는 0.8.7이 있었고 `CREATE EXTENSION`이 성공. 기존 이미지를 쓰려면 이미지 교체가 필요(서버 마이너 버전도 18.6 → 18.7로 변경)
 
 ### 저장, 생성, 질의 비용(H2, H3)
 
@@ -121,11 +121,11 @@
 | IVFFlat top-10, probes 10 | p50 2.9 ms, p95 6.5 ms | 난수 벡터, 오염 창 |
 | 기존 n-gram top-5, 64×5 | p50 **3.5 ms**, p95 **49.9 ms** | 깨끗한 창, 상위 5건 64/64 동일 |
 
-HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 ef_search 40 **60/64**, ef_search 100 **62/64**. 이는 색인 근사 오차일 뿐 의미 관련도와 무관.
+HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 ef_search 40 **60/64**, ef_search 100 **62/64**. 이는 색인 근사 오차일 뿐 의미 관련도와 무관
 
 ### 필터가 붙은 ANN(H4)
 
-상품 검색은 상태, 판매 채널, 가격 조건을 함께 적용. pgvector는 색인으로 후보를 고른 뒤 필터를 적용하므로, 선택도가 낮은 필터에서는 `LIMIT 10` 충족 불가.
+상품 검색은 상태, 판매 채널, 가격 조건을 함께 적용. pgvector는 색인으로 후보를 고른 뒤 필터를 적용하므로, 선택도가 낮은 필터에서는 `LIMIT 10` 충족 불가
 
 | 질의 | 반환 행 평균 | p50 ms | p95 ms | 정확한 필터 top-10과 중복 |
 |---|---|---|---|---|
@@ -138,13 +138,13 @@ HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 
 
 ### 품질(H5)
 
-의미 품질 지표는 라벨 64건의 **recall@10과 nDCG@10**(relevant=2, partial=1)으로 사전 등록. 임베딩 공급자가 없어 값 계산 불가.
+의미 품질 지표는 라벨 64건의 **recall@10과 nDCG@10**(relevant=2, partial=1)으로 사전 등록. 임베딩 공급자가 없어 값 계산 불가
 
 - 저장소 설정에 임베딩 모델, 엔드포인트 키 0건. `atlas-ai`는 채팅 클라이언트(`OpenAiChatClient`)뿐
 - 호스트에 `OPENAI_API_KEY`가 없고, `OPENAI_BASE_URL`(로컬 8787)의 `/embeddings`는 `401 invalid_api_key`를 반환
 - 로컬 Ollama에는 `qwen2.5` 생성 모델만 있고 임베딩 모델 0건
 
-따라서 합성 벡터로 관련도를 계산하지 않았고, 의미 품질 값은 **0건**. 기존 n-gram 기준선은 recall@5 0.956, nDCG@5 0.771이고, 10만 상품 임베딩 생성 비용과 질의당 임베딩 지연도 미측정.
+따라서 합성 벡터로 관련도를 계산하지 않았고, 의미 품질 값은 **0건**. 기존 n-gram 기준선은 recall@5 0.956, nDCG@5 0.771이고, 10만 상품 임베딩 생성 비용과 질의당 임베딩 지연도 미측정
 
 ### 가설 판정
 
@@ -160,13 +160,13 @@ HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 
 
 **pgvector 미채택(보류). 사전 채택 규칙의 세 조건 중 의미 품질, 종단 지연 미측정, 비용은 기준선 초과.**
 
-1. 기존 `postgres:18.6` 이미지에 확장이 없어 이미지 교체가 필요하고, 서버 마이너 버전도 변경.
-2. 임베딩 공급자가 없어 recall@10, nDCG@10 미측정. 기존 n-gram은 라벨 64건 recall@5 0.956, nDCG@5 0.771이고 10만 상품 p95 49.9 ms. 품질 근거 없는 대체 불가.
-3. 저장은 DB 202 → 590 MB(2.9배), HNSW 생성 36~124초, 1만 벡터 삽입 3.3배이고 이 비용을 정당화할 측정된 병목 0건.
+1. 기존 `postgres:18.6` 이미지에 확장이 없어 이미지 교체가 필요하고, 서버 마이너 버전도 변경
+2. 임베딩 공급자가 없어 recall@10, nDCG@10 미측정. 기존 n-gram은 라벨 64건 recall@5 0.956, nDCG@5 0.771이고 10만 상품 p95 49.9 ms. 품질 근거 없는 대체 불가
+3. 저장은 DB 202 → 590 MB(2.9배), HNSW 생성 36~124초, 1만 벡터 삽입 3.3배이고 이 비용을 정당화할 측정된 병목 0건
 4. 필터 ANN은 11% 선택도에서 상위 10건 중 4건만 반환
    - 실제 검색은 상태, 채널, 가격 필터를 항상 걸므로 iterative scan이나 ef_search 상향
    - 그 비용과 정확도 trade-off는 별도 측정
-5. ANN의 DB 시간 이득(3.5 ms → 0.1 ms)은 질의당 임베딩 호출이 더해지면 소멸 가능하고, 그 호출 지연은 미측정.
+5. ANN의 DB 시간 이득(3.5 ms → 0.1 ms)은 질의당 임베딩 호출이 더해지면 소멸 가능하고, 그 호출 지연은 미측정
 
 - ADR-0053의 "측정된 병목에만 인프라를 추가한다" 기준도 미충족
   - 색인을 추가해도 남는 병목이 측정되지 않았고, 임베딩 공급자라는 새 외부 의존성, 비용, 장애 지점 발생
@@ -195,11 +195,11 @@ HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 
 
 ## 재현
 
-1. 두 컨테이너를 기동: `docker run -d --name pg18 -e POSTGRES_PASSWORD=... -p 55432:5432 postgres:18.6 -c shared_buffers=512MB -c work_mem=16MB`, 같은 명령으로 `pgvector/pgvector:pg18`을 55433에.
+1. 두 컨테이너를 기동: `docker run -d --name pg18 -e POSTGRES_PASSWORD=... -p 55432:5432 postgres:18.6 -c shared_buffers=512MB -c work_mem=16MB`, 같은 명령으로 `pgvector/pgvector:pg18`을 55433에
 2. V1~V24를 순서대로 적용한 뒤 고정 입력과 생성기를 한 세션에서 실행: `psql -v n=100000 -f atlas-application/src/test/resources/search/product-search-relevance.sql -f load-tests/catalog-search/product-search-scale.sql`, 이어서 `VACUUM ANALYZE product; VACUUM ANALYZE product_channel_availability;`.
-3. 기준선은 `bench_variant`에 `searchPublic` 문자열을 넣고 `bench_run`/`bench_report`(EXP-123 하네스)로 64건 × 5바퀴.
+3. 기준선은 `bench_variant`에 `searchPublic` 문자열을 넣고 `bench_run`/`bench_report`(EXP-123 하네스)로 64건 × 5바퀴
 4. 벡터는 `product_vector(product_id uuid PRIMARY KEY, embedding vector(384))`에 `md5(product_id || ':' || g)` 난수 384개를 넣어 생성하고, HNSW는 `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops) WITH (m=16, ef_construction=64)`, IVFFlat은 `lists=100`.
-5. 질의 64개는 `bench_vec`에 넣고 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 5바퀴 돌려 `Execution Time`을 수집. 정확한 top-10은 `enable_indexscan=off`, `enable_bitmapscan=off`로 같은 질의를 돌려 비교.
-6. 필터는 `product.status='ACTIVE'`, `product_channel_availability`의 `ONLINE_STORE` 가용, `seller_sku.price_won >= 90000`을 사용하고 가격은 상품별 1행 `10000 + abs(hashtext(product_id::text)) % 90001`원.
+5. 질의 64개는 `bench_vec`에 넣고 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 5바퀴 돌려 `Execution Time`을 수집. 정확한 top-10은 `enable_indexscan=off`, `enable_bitmapscan=off`로 같은 질의를 돌려 비교
+6. 필터는 `product.status='ACTIVE'`, `product_channel_availability`의 `ONLINE_STORE` 가용, `seller_sku.price_won >= 90000`을 사용하고 가격은 상품별 1행 `10000 + abs(hashtext(product_id::text)) % 90001`원
 
 측정에 쓴 일회성 스크립트와 원자료는 저장소 미업로드. 위 SQL로 같은 표를 재생성한다.

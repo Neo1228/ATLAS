@@ -6,7 +6,7 @@
 
 ## 문제 한 문장
 
-결제와 환불 재시도는 처음 만든 `PayPal-Request-Id`를 계속 쓰는데, PayPal이 그 키를 잊은 뒤 같은 요청을 다시 보내면 돈이 한 번 더 움직이는 엔드포인트가 있는지 미확인.
+결제와 환불 재시도는 처음 만든 `PayPal-Request-Id`를 계속 쓰는데, PayPal이 그 키를 잊은 뒤 같은 요청을 다시 보내면 돈이 한 번 더 움직이는 엔드포인트가 있는지 미확인
 
 ```mermaid
 sequenceDiagram
@@ -28,9 +28,9 @@ sequenceDiagram
 
 ## 가설과 반증 조건 (첫 실행 전에 커밋)
 
-코드 읽기로 고른 위험 경로: 환불 POST(`/v2/payments/captures/{id}/refund`)는 금액 명시 전송, 결과 `UNKNOWN`에 PayPal 환불 id 부재 시 같은 키 재전송. 재전송 경로(같은 멱등 키로 환불 재요청, 운영자 재큐)에 나이 상한 부재.
+코드 읽기로 고른 위험 경로: 환불 POST(`/v2/payments/captures/{id}/refund`)는 금액 명시 전송, 결과 `UNKNOWN`에 PayPal 환불 id 부재 시 같은 키 재전송. 재전송 경로(같은 멱등 키로 환불 재요청, 운영자 재큐)에 나이 상한 부재
 
-칸 하나: 2개 주문 품목 중 1개 부분 환불. 첫 POST는 stub 기록 뒤 응답 없이 연결 종료(`UNKNOWN`). 환불 작업 행의 `created_at`을 46일 앞으로 이동, stub의 해당 키 망각(PayPal의 45일 보관 끝 흉내). 같은 멱등 키로 환불 재요청. 센 값: stub이 받은 환불 POST 수와 stub의 환불 누계(첫 환불 금액의 배수). n = 3(시험을 3번 실행).
+칸 하나: 2개 주문 품목 중 1개 부분 환불. 첫 POST는 stub 기록 뒤 응답 없이 연결 종료(`UNKNOWN`). 환불 작업 행의 `created_at`을 46일 앞으로 이동, stub의 해당 키 망각(PayPal의 45일 보관 끝 흉내). 같은 멱등 키로 환불 재요청. 센 값: stub이 받은 환불 POST 수와 stub의 환불 누계(첫 환불 금액의 배수). n = 3(시험을 3번 실행)
 
 - **H1(현행 코드).** 재요청 시 POST 한 건 추가, stub의 환불 누계는 첫 금액의 2배. 반증: 3회 중 한 번이라도 POST 1건 또는 누계 1배
 - **H2(수정 코드: 작업 나이 30일 이상 시 재전송 없이 `UNKNOWN` 유지).** 같은 칸에서 추가 POST 0건, 누계 1배, 결과 `UNKNOWN`. 반증: 3회 중 한 번이라도 POST 2건 또는 누계 2배
@@ -38,9 +38,9 @@ sequenceDiagram
 
 ## 문서 확인 (요약)
 
-엔드포인트별 보관 기간, 만료 뒤 응답, 인용과 URL의 정본은 ADR-0108 표. 요약: Orders v2 주문 생성, authorize, capture 6시간(최대 72시간, PayPal GitHub OpenAPI 2.32. 개발자 사이트 현행 2.36에서 문장 누락), capture refund 45일(API requests 페이지), Payments v2 authorization capture, void는 문서상 값 부재. 만료 뒤 같은 키의 응답은 어느 문서에도 미기재. 돈이 두 번 움직이는 엔드포인트는 금액 명시 refund뿐(authorize는 주문당 하나 `ORDER_ALREADY_AUTHORIZED`, capture는 `final_capture: true`라 `AUTHORIZATION_ALREADY_CAPTURED`, void는 돈 이동 없는 경로).
+엔드포인트별 보관 기간, 만료 뒤 응답, 인용과 URL의 정본은 ADR-0108 표. 요약: Orders v2 주문 생성, authorize, capture 6시간(최대 72시간, PayPal GitHub OpenAPI 2.32. 개발자 사이트 현행 2.36에서 문장 누락), capture refund 45일(API requests 페이지), Payments v2 authorization capture, void는 문서상 값 부재. 만료 뒤 같은 키의 응답은 어느 문서에도 미기재. 돈이 두 번 움직이는 엔드포인트는 금액 명시 refund뿐(authorize는 주문당 하나 `ORDER_ALREADY_AUTHORIZED`, capture는 `final_capture: true`라 `AUTHORIZATION_ALREADY_CAPTURED`, void는 돈 이동 없는 경로)
 
-코드 경로(같은 키 재전송 지점과 최대 나이)도 ADR-0108 표. refund의 나이 상한 없는 경로는 둘(같은 멱등 키 재요청, 운영자 재큐 뒤 worker).
+코드 경로(같은 키 재전송 지점과 최대 나이)도 ADR-0108 표. refund의 나이 상한 없는 경로는 둘(같은 멱등 키 재요청, 운영자 재큐 뒤 worker)
 
 ## 방법
 
@@ -56,7 +56,7 @@ sequenceDiagram
 | H2 | 수정 | 3 | 0.09, 0.09, 0.09, 추가 POST 0, `PayPal refund was not resent` 로그 1건씩 | 3/3 통과 | ✓ H2 섬 |
 | H3 | 수정 | 3 | 기존 시험 `lostRefundResponseStaysUnknownAndSameKeyReplayReusesProviderRequestId` | 3/3 통과 | ✓ H3 섬 |
 
-사전 등록과 다른 점: 첫 H1 3회는 시험 fixture를 수량 1 주문으로 잘못 만들어 전액 환불로 처리. 그때 두 번째 POST는 stub의 `CAPTURE_FULLY_REFUNDED`(422) 거절로 3/3 모두 누계 1배. 사전 등록 칸(부분 환불)과 다르므로 판정 제외, fixture를 수량 2로 수정한 뒤 위 3회 실행. 이 3회는 "전액 환불은 PayPal의 잔액 검사가 두 번째 환불을 막는다"는 문서 내용과 일치.
+사전 등록과 다른 점: 첫 H1 3회는 시험 fixture를 수량 1 주문으로 잘못 만들어 전액 환불로 처리. 그때 두 번째 POST는 stub의 `CAPTURE_FULLY_REFUNDED`(422) 거절로 3/3 모두 누계 1배. 사전 등록 칸(부분 환불)과 다르므로 판정 제외, fixture를 수량 2로 수정한 뒤 위 3회 실행. 이 3회는 "전액 환불은 PayPal의 잔액 검사가 두 번째 환불을 막는다"는 문서 내용과 일치
 
 실제 스택 캡처(#742, WireMock GUI 요청 기록을 `capture/refund`로 거른 Matched 화면):
 

@@ -14,11 +14,11 @@ Admission의 K와 ticket TTL은 기본값도 상한도 없어 "요청이 준 값
 
 1. **[코드 읽기]** K는 `seller_sku_admission_policy.max_active_checkouts`(CHECK > 0)로 Seller가 Seller-SKU별로 주고, ticket TTL은 Campaign 생성 요청의 `queueTicketTtlSeconds`(양수)다. 이 PR 전에는 둘 다 필수 값이고 상한이 없었다.
 2. **[측정 ,  가정 기반]** EXP-086은 구매자 300명, 재고 60 모형(도착 30초 균등, 시작 전 포기 10%, 시작 후 포기 20%, T1 중앙값 10초, T2 중앙값 30초 — 모두 가정)에서 K 5~100 × TTL 30~300초를 칸당 5개 시드로 돌렸다. oversell, K 초과, 순번 위반은 154회 모두 0이다.
-3. **[코드 읽기]** `join`은 인증된 JWT의 account에서 `requireOwnBuyerRef`로 Buyer를 확인하고(`AdmissionController:38-39`), `GET /tickets/{id}`는 `AccountOwnershipInterceptor:84-88`이 소유를 검사한다. 같은 Seller-SKU, buyerRef의 ticket 수를 제한하는 코드는 없다(유일 제약은 `(campaign_id, idempotency_key)`와 `(seller_id, sku_id, sequence)`).
+3. **[코드 읽기]** `join`은 인증된 JWT의 account에서 `requireOwnBuyerRef`로 Buyer를 확인하고(`AdmissionController:38-39`), `GET /tickets/{id}`는 `AccountOwnershipInterceptor:84-88`이 소유를 검사한다. 같은 Seller-SKU, buyerRef의 ticket 수를 제한하는 코드는 없다(유일 제약은 `(campaign_id, idempotency_key)`와 `(seller_id, sku_id, sequence)`)
 4. **[코드 읽기]** `AdmissionResponse.QueueTicket`은 9개 필드(`ticketId, campaignId, sellerId, skuId, buyerRef, sequence, status, expiresAt, checkoutSlotHeld`)다.
-5. **[코드 읽기]** admission 모듈에는 ticket 삭제 쿼리가 없다. 주문 조회는 CAMPAIGN 주문마다 `admission.find(campaignId, ticketId)`를 부르고(`OrderServiceImpl:536,558`), 주문 수명 주기는 `releaseCheckoutSlot`을 부른다(`:422,480,488`). 그래서 주문이 가리키는 ticket 행을 지우면 주문 조회가 `TICKET_NOT_FOUND`가 된다(호출 경로를 읽은 것이며 삭제 후 조회를 실행해 보지는 않았다).
+5. **[코드 읽기]** admission 모듈에는 ticket 삭제 쿼리가 없다. 주문 조회는 CAMPAIGN 주문마다 `admission.find(campaignId, ticketId)`를 부르고(`OrderServiceImpl:536,558`), 주문 수명 주기는 `releaseCheckoutSlot`을 부른다(`:422,480,488`). 그래서 주문이 가리키는 ticket 행을 지우면 주문 조회가 `TICKET_NOT_FOUND`가 된다(호출 경로를 읽은 것이며 삭제 후 조회를 실행해 보지는 않았다)
 6. **[측정 ,  EXP-090]** ticket 행은 인덱스까지 약 473 B(1,000,000행, n=3). 정리 문장은 새 인덱스 없이는 정상 상태마다 표 전체를 훑어 550k행에서 1.4~1.8초, 부분 인덱스가 있으면 0.4~10 ms다.
-7. **[측정 ,  EXP-090]** DB에 `lock_timeout`이 없어 잠금 대기는 `statement_timeout` 30초까지 간다. JdbcTemplate 경로 55P03은 `UncategorizedSQLException`, JPA 경로는 `CannotAcquireLockException`, 교착은 `PessimisticLockingFailureException`으로 올라오고, `GlobalExceptionHandler`에 잠금 처리가 없어 500이 된다(핸들러를 읽은 것). 한 Seller-SKU에 join 30 스레드를 몰면 지연 p99 1.36초, 최대 1.89초, 처리량 약 70/s다(공유 호스트, 풀 10).
+7. **[측정 ,  EXP-090]** DB에 `lock_timeout`이 없어 잠금 대기는 `statement_timeout` 30초까지 간다. JdbcTemplate 경로 55P03은 `UncategorizedSQLException`, JPA 경로는 `CannotAcquireLockException`, 교착은 `PessimisticLockingFailureException`으로 올라오고, `GlobalExceptionHandler`에 잠금 처리가 없어 500이 된다(핸들러를 읽은 것). 한 Seller-SKU에 join 30 스레드를 몰면 지연 p99 1.36초, 최대 1.89초, 처리량 약 70/s다(공유 호스트, 풀 10)
 
 ## 대안
 
@@ -41,7 +41,7 @@ K, TTL 기본값 후보(EXP-086 주 격자 평균 [최소-최대], 구매자 300
 
 ## 결정
 
-값 표. 모든 값은 환경 변수로 덮을 수 있다(속성 이름과 환경 변수는 `application.yml` 참조).
+값 표. 모든 값은 환경 변수로 덮을 수 있다(속성 이름과 환경 변수는 `application.yml` 참조)
 
 | # | 값 | 결정 | 위치와 상태 |
 |---|---|---|---|
@@ -63,10 +63,10 @@ K, TTL 기본값 후보(EXP-086 주 격자 평균 [최소-최대], 구매자 300
 
 같은 구매자가 서로 다른 Idempotency-Key로 join을 반복하면 지금은 ticket과 K slot을 여러 개 잡는다(사실 3). 이것이 bot 방어에서 요청률보다 먼저 막아야 할 불변식이다. 그러나 join은 counter 행 잠금을 쥔 채 실행되고 한 Seller-SKU가 약 70/s이므로(사실 7), 잠금 안에서 `(seller_id, sku_id, buyer_ref)`를 세는 쿼리가 느리면 곧 상한 처리량이 줄어든다. 현재 인덱스는 `(seller_id, sku_id, sequence)`라 buyer 필터가 해당 Seller-SKU의 모든 ticket을 훑는다. 필요한 부분 인덱스 `(seller_id, sku_id, buyer_ref) WHERE status IN (live 3종)`는 마이그레이션과 잠금 안 비용 측정이 함께 필요해 "작고 검증 가능한 변경"이 아니다. 후속 작업 단위:
 
-1. 속성 `atlas.admission.max-live-tickets-per-buyer`(기본 1) 추가, `AdmissionException.Code`에 상한 초과 코드 추가(409 매핑).
-2. 마이그레이션으로 위 부분 인덱스 추가.
-3. `join`의 counter 잠금 안, 만료 처리 뒤, 순번 증가 전에 live 수 검사. 멱등 replay는 검사 앞에서 반환.
-4. PostgreSQL 통합 테스트(변경 전 실패, 변경 후 통과)와 EXP-090 Part A harness로 상한 처리량 재측정.
+1. 속성 `atlas.admission.max-live-tickets-per-buyer`(기본 1) 추가, `AdmissionException.Code`에 상한 초과 코드 추가(409 매핑)
+2. 마이그레이션으로 위 부분 인덱스 추가
+3. `join`의 counter 잠금 안, 만료 처리 뒤, 순번 증가 전에 live 수 검사. 멱등 replay는 검사 앞에서 반환
+4. PostgreSQL 통합 테스트(변경 전 실패, 변경 후 통과)와 EXP-090 Part A harness로 상한 처리량 재측정
 
 ### 13번: tombstone
 

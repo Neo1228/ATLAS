@@ -73,13 +73,13 @@
 
 ## 환경
 
-macOS arm64, Colima Docker VM(8 CPU)을 다른 에이전트 여섯 개가 같이 썼다. 실행 전 `uptime` 1, 5, 15분 load average: Part A 두 번째 실행 시작 17.8, 26.0, 39.4, 끝 13.7, 16.4, 22.2, Part B, C 시작 17.8, 92.6, 92.1, 끝 36.0, 30.5, 42.6. 부하가 매우 높았으므로 **시간은 맥락이고 결론은 buffer 수, 개수, 불변식에 둔다.** PostgreSQL 18.6 image 기본 설정, `jit=off`로 고정. 스키마는 V1~V3 적용 뒤(전)와 V4(후)이고 앱은 실제 `AdmissionServiceImpl`, JPA, JdbcTemplate(Hikari 풀 10).
+macOS arm64, Colima Docker VM(8 CPU)을 다른 에이전트 여섯 개가 같이 썼다. 실행 전 `uptime` 1, 5, 15분 load average: Part A 두 번째 실행 시작 17.8, 26.0, 39.4, 끝 13.7, 16.4, 22.2, Part B, C 시작 17.8, 92.6, 92.1, 끝 36.0, 30.5, 42.6. 부하가 매우 높았으므로 **시간은 맥락이고 결론은 buffer 수, 개수, 불변식에 둔다.** PostgreSQL 18.6 image 기본 설정, `jit=off`로 고정. 스키마는 V1~V3 적용 뒤(전)와 V4(후)이고 앱은 실제 `AdmissionServiceImpl`, JPA, JdbcTemplate(Hikari 풀 10)
 
 ## 결과
 
 ### H1·H1-음성: 인덱스가 있으면 정리 문장이 표 크기와 무관하다 (확정, 음성 대조군 작동)
 
-정리 문장은 출하하는 모양(`NOT EXISTS (purchase_order)` + `FOR UPDATE SKIP LOCKED` + `LIMIT 500`)이다. 합성 데이터는 EXPIRED 80%, CHECKOUT_FAILED 10%, SUBMITTED 10%를 90일에 고르게 두었고 주문은 SUBMITTED 전부와 EXPIRED의 5%(전체 15%)를 가리킨다. cutoff는 30일. 모든 칸 n=5(buffer는 결정적이라 5회가 같거나 거의 같다). 표는 shared hit+read의 최소~최대와 시간 최소/중앙/최대(ms).
+정리 문장은 출하하는 모양(`NOT EXISTS (purchase_order)` + `FOR UPDATE SKIP LOCKED` + `LIMIT 500`)이다. 합성 데이터는 EXPIRED 80%, CHECKOUT_FAILED 10%, SUBMITTED 10%를 90일에 고르게 두었고 주문은 SUBMITTED 전부와 EXPIRED의 5%(전체 15%)를 가리킨다. cutoff는 30일. 모든 칸 n=5(buffer는 결정적이라 5회가 같거나 거의 같다). 표는 shared hit+read의 최소~최대와 시간 최소/중앙/최대(ms)
 
 | 표 크기 | 상태 | 인덱스 없음 buffer | 인덱스 없음 시간 | **V4 인덱스(MARK)** buffer | MARK 시간 |
 |---|---|---:|---|---:|---|
@@ -98,7 +98,7 @@ macOS arm64, Colima Docker VM(8 CPU)을 다른 에이전트 여섯 개가 같이
 
 ### H2: 주문이 가리켜 못 지우는 오래된 행이 쌓이면 읽기가 그 수에 비례한다 (확정) → MARK 선택
 
-1,000,000행 표에서 정리할 행이 없는 정상 상태(A2)에, 영영 못 지우는 오래된 행(주문이 가리키는 EXPIRED) P개를 인덱스 앞쪽에 더하며 센다. n=5. 셋을 같은 데이터에서 비교한다. TI = 조건이 `status`뿐인 인덱스, CURSOR = TI + 지난 위치 이후만 읽는 keyset(상태 필요), **MARK = `checkout_started_at IS NULL` 조건이 붙은 인덱스(채택)**.
+1,000,000행 표에서 정리할 행이 없는 정상 상태(A2)에, 영영 못 지우는 오래된 행(주문이 가리키는 EXPIRED) P개를 인덱스 앞쪽에 더하며 센다. n=5. 셋을 같은 데이터에서 비교한다. TI = 조건이 `status`뿐인 인덱스, CURSOR = TI + 지난 위치 이후만 읽는 keyset(상태 필요), **MARK = `checkout_started_at IS NULL` 조건이 붙은 인덱스(채택)**
 
 | P | TI buffer | TI 시간(중앙, ms) | CURSOR buffer | **MARK buffer** | MARK 시간(중앙) |
 |---:|---:|---:|---:|---:|---:|
@@ -114,7 +114,7 @@ macOS arm64, Colima Docker VM(8 CPU)을 다른 에이전트 여섯 개가 같이
 
 ### H3: batch 상한이 잠금·WAL·시간을 batch에 묶는다 (부분 확정, WAL 비율 기준은 기각)
 
-1,000,000행, 인덱스 있음, `CHECKPOINT` 뒤 실제 commit한 한 문장. 순서를 `100 500 5000 5000 500 100 …`로 교차해 batch당 n=5. 삭제 행 수는 모든 실행에서 batch와 정확히 같다(100/500/5,000).
+1,000,000행, 인덱스 있음, `CHECKPOINT` 뒤 실제 commit한 한 문장. 순서를 `100 500 5000 5000 500 100 …`로 교차해 batch당 n=5. 삭제 행 수는 모든 실행에서 batch와 정확히 같다(100/500/5,000)
 
 | batch | 시간 min/중앙/max (ms) | WAL bytes min/중앙/max | WAL/행 중앙 |
 |---:|---|---|---:|
@@ -132,7 +132,7 @@ macOS arm64, Colima Docker VM(8 CPU)을 다른 에이전트 여섯 개가 같이
 
 ### H5·H5-음성: live 검사 문장은 인덱스가 있으면 ticket 수와 무관하다 (확정, 음성 대조군 작동)
 
-`EXPLAIN (ANALYZE, BUFFERS)`로 한 Seller-SKU의 종료 ticket 0, 50,000, 500,000개와 live 50개를 두고 구매자(없음 / live)로 검사 문장을 잰다(결정적이라 n=1씩).
+`EXPLAIN (ANALYZE, BUFFERS)`로 한 Seller-SKU의 종료 ticket 0, 50,000, 500,000개와 live 50개를 두고 구매자(없음 / live)로 검사 문장을 잰다(결정적이라 n=1씩)
 
 | 종료 ticket | 인덱스 있음 buffer | 인덱스 없음 buffer | 인덱스 없음 시간 |
 |---:|---:|---:|---:|
@@ -144,7 +144,7 @@ H5(≤ 8 buffer, 비율 ≤ 2) 통과. 음성 대조군: 인덱스 없음이 50,
 
 ### H6·H6-음성·H11: join 지연 비용 (크기 주장 안 함: 결정, 아래 EXP-105 종결 결과 G8·G9)
 
-한 Seller-SKU에 30 스레드, 스레드당 30 join(+실행 전 4회 워밍업은 버림), 같은 Seller-SKU에 종료 ticket 50,000을 선적재, 서로 다른 구매자. 조건당 n=5회 실행, 조건 순서는 실행마다 섞음. 25회 실행 모두 같은 JVM, 같은 컨테이너(첫 전체 워밍업 1회 버림). 아래는 실행 5회의 최소/중앙/최대(ms).
+한 Seller-SKU에 30 스레드, 스레드당 30 join(+실행 전 4회 워밍업은 버림), 같은 Seller-SKU에 종료 ticket 50,000을 선적재, 서로 다른 구매자. 조건당 n=5회 실행, 조건 순서는 실행마다 섞음. 25회 실행 모두 같은 JVM, 같은 컨테이너(첫 전체 워밍업 1회 버림). 아래는 실행 5회의 최소/중앙/최대(ms)
 
 | 조건 | p50 | p95 | p99 | 오류 |
 |---|---|---|---|---:|
@@ -161,7 +161,7 @@ H5(≤ 8 buffer, 비율 ≤ 2) 통과. 음성 대조군: 인덱스 없음이 50,
 
 ### H7·H7-음성: 규칙이 한 구매자의 동시 join이 live 2개를 갖는 것을 막는다 (확정, 음성 대조군 작동)
 
-한 구매자가 서로 다른 Idempotency-Key로 16 스레드 동시 join, 200회 반복(회마다 새 구매자).
+한 구매자가 서로 다른 Idempotency-Key로 16 스레드 동시 join, 200회 반복(회마다 새 구매자)
 
 | 조건 | live=1 회차 | live≥2 회차 | 결과 분포(3,200 join) |
 |---|---:|---:|---|
@@ -180,11 +180,11 @@ H5(≤ 8 buffer, 비율 ≤ 2) 통과. 음성 대조군: 인덱스 없음이 50,
 
 ### H9·H9-음성: 정리는 주문이 가리키는 ticket을 지우지 않는다 (확정, 음성 대조군 작동)
 
-1,000,000행(주문 150,000개), batch 5,000으로 끝까지 비웠다. 안전 문장: 삭제 566,684행, 주문이 가리키는 ticket이 사라진 주문 **0개**. `NOT EXISTS`를 뺀 변형: 삭제 600,018행, 사라진 주문 **33,334개**(≥ 1 작동).
+1,000,000행(주문 150,000개), batch 5,000으로 끝까지 비웠다. 안전 문장: 삭제 566,684행, 주문이 가리키는 ticket이 사라진 주문 **0개**. `NOT EXISTS`를 뺀 변형: 삭제 600,018행, 사라진 주문 **33,334개**(≥ 1 작동)
 
 ### H10: 두 인스턴스가 동시에 정리해도 중복·오류가 없다 (확정, 약한 증거)
 
-100,000행에서 연결 2개가 같은 후보를 batch 500으로 비우는 일을 20회, `SKIP LOCKED`와 그것을 뺀 변형 각각. 두 변형 모두 20회 전부 삭제 합 = 후보 수(56,667~56,669), 남은 후보 0, 오류 0, 교착 0. 실패율 상한 3/20 = 15%라 **강한 증거가 아니다.** `SKIP LOCKED`를 뺀 변형도 통과했으므로 이 측정은 `SKIP LOCKED`의 필요를 증명하지 않는다. `SKIP LOCKED`는 admission 기존 코드(`tryLockCounter`)와 같은 관례이며 다른 인스턴스를 기다려 풀을 쓰지 않게 하는 구조적 이점으로 둔다(시간 중앙 995 대 1,458 ms는 맥락).
+100,000행에서 연결 2개가 같은 후보를 batch 500으로 비우는 일을 20회, `SKIP LOCKED`와 그것을 뺀 변형 각각. 두 변형 모두 20회 전부 삭제 합 = 후보 수(56,667~56,669), 남은 후보 0, 오류 0, 교착 0. 실패율 상한 3/20 = 15%라 **강한 증거가 아니다.** `SKIP LOCKED`를 뺀 변형도 통과했으므로 이 측정은 `SKIP LOCKED`의 필요를 증명하지 않는다. `SKIP LOCKED`는 admission 기존 코드(`tryLockCounter`)와 같은 관례이며 다른 인스턴스를 기다려 풀을 쓰지 않게 하는 구조적 이점으로 둔다(시간 중앙 995 대 1,458 ms는 맥락)
 
 ## 교란 요인과 배제
 
@@ -201,7 +201,7 @@ H5(≤ 8 buffer, 비율 ≤ 2) 통과. 음성 대조군: 인덱스 없음이 50,
 | 합성 분포 | A1, A2, H2 | 분포를 가정으로 표시, 인덱스 없음 대조군으로 O(표) 확인 | 실제 상태 분포, P는 모름 |
 | harness 버그 | 전체 | 각 가설에 음성 대조군, 의심스러운 값(5M A2a)을 추적해 원인 발견 | H11 오류 1건은 원인 미확정 |
 
-내려간 층: 앱 지연 → PostgreSQL(`EXPLAIN (ANALYZE, BUFFERS)`, WAL 위치 차)에서 멈췄다. buffer 수가 모든 결론을 설명했고 네트워크, OS, 컨테이너 층으로 내려갈 증거가 없었다. H6의 변동은 호스트 부하로 설명되며, 12회 재측정에서 블록 시작 시점 load average가 20.2~64.0이었다(G8). 그 아래 층(호스트 CPU 경합의 원인 분해)은 내려가지 않는다(결정: 호스트 부하가 폭을 만드는 것까지가 이 실험의 질문이고, 재검토 조건은 G8).
+내려간 층: 앱 지연 → PostgreSQL(`EXPLAIN (ANALYZE, BUFFERS)`, WAL 위치 차)에서 멈췄다. buffer 수가 모든 결론을 설명했고 네트워크, OS, 컨테이너 층으로 내려갈 증거가 없었다. H6의 변동은 호스트 부하로 설명되며, 12회 재측정에서 블록 시작 시점 load average가 20.2~64.0이었다(G8). 그 아래 층(호스트 CPU 경합의 원인 분해)은 내려가지 않는다(결정: 호스트 부하가 폭을 만드는 것까지가 이 실험의 질문이고, 재검토 조건은 G8)
 
 ## 대안 비교 (결과로 확정)
 
@@ -230,19 +230,19 @@ H5(≤ 8 buffer, 비율 ≤ 2) 통과. 음성 대조군: 인덱스 없음이 50,
 
 ## 되돌리기 시연 (실제 실행)
 
-이전 jar(`origin/main` `82345acd`)와 새 jar를 각각 `bootJar`로 만들고 같은 PostgreSQL 18.6 컨테이너 하나에서 순서대로 띄웠다(`ATLAS_DB_URL`로 연결, 앱 기동 완료는 `Started AtlasApplication` 로그로 확인).
+이전 jar(`origin/main` `82345acd`)와 새 jar를 각각 `bootJar`로 만들고 같은 PostgreSQL 18.6 컨테이너 하나에서 순서대로 띄웠다(`ATLAS_DB_URL`로 연결, 앱 기동 완료는 `Started AtlasApplication` 로그로 확인)
 
 1. 이전 jar가 빈 DB를 만든다: Flyway `1,2,3 성공`.
 2. 오래된 종료 ticket 3개(주문 없음 2, 주문 있음 1)를 넣는다.
-3. 새 jar + `ATLAS_ADMISSION_TOMBSTONE_PURGE_ENABLED=false`(정리 간격 PT2S): Flyway `1,2,3,4 성공`, 12초 뒤 ticket 3개 그대로, 새 열 1개, 인덱스 2개 생성, backfill로 주문이 가리키는 ticket 1개가 `checkout_started_at`을 가짐(시드가 V4보다 앞이라 기대한 결과).
-4. 같은 DB, 새 jar, 속성 기본값(켬): 12초 뒤 ticket 1개(주문이 가리키는 것의 순번 3만 남음).
-5. **이전 jar를 V4가 적용된 DB에 다시 띄움:** 기동 완료, Flyway 경고 `Schema "public" has a version (4) that is newer than the latest available migration`만 나오고 계속 동작한다(n=1).
+3. 새 jar + `ATLAS_ADMISSION_TOMBSTONE_PURGE_ENABLED=false`(정리 간격 PT2S): Flyway `1,2,3,4 성공`, 12초 뒤 ticket 3개 그대로, 새 열 1개, 인덱스 2개 생성, backfill로 주문이 가리키는 ticket 1개가 `checkout_started_at`을 가짐(시드가 V4보다 앞이라 기대한 결과)
+4. 같은 DB, 새 jar, 속성 기본값(켬): 12초 뒤 ticket 1개(주문이 가리키는 것의 순번 3만 남음)
+5. **이전 jar를 V4가 적용된 DB에 다시 띄움:** 기동 완료, Flyway 경고 `Schema "public" has a version (4) that is newer than the latest available migration`만 나오고 계속 동작한다(n=1)
 
-롤백 절차: `ATLAS_ADMISSION_TOMBSTONE_PURGE_ENABLED=false`와 `ATLAS_ADMISSION_MAX_LIVE_TICKETS_PER_BUYER=0` 또는 이전 jar 재배포. V4는 데이터와 제약을 바꾸지 않으므로 되돌리지 않는다. **지운 ticket은 되살릴 수 없다**(정리를 켠 뒤에는 롤백으로 복구되지 않는다). 시연하지 않은 것: 큰 표에서 `CONCURRENTLY` 경로, 두 인스턴스를 실제 앱으로 동시에 띄우는 정리.
+롤백 절차: `ATLAS_ADMISSION_TOMBSTONE_PURGE_ENABLED=false`와 `ATLAS_ADMISSION_MAX_LIVE_TICKETS_PER_BUYER=0` 또는 이전 jar 재배포. V4는 데이터와 제약을 바꾸지 않으므로 되돌리지 않는다. **지운 ticket은 되살릴 수 없다**(정리를 켠 뒤에는 롤백으로 복구되지 않는다). 시연하지 않은 것: 큰 표에서 `CONCURRENTLY` 경로, 두 인스턴스를 실제 앱으로 동시에 띄우는 정리
 
 ## 변이 검증 (새 테스트가 깨지는지)
 
-각 변이는 소스를 한 군데 고치고 해당 통합 테스트만 실행한 뒤 원본으로 복원하고 `cmp`(파일 비교)로 같음을 확인했다(7건 모두 복원 일치).
+각 변이는 소스를 한 군데 고치고 해당 통합 테스트만 실행한 뒤 원본으로 복원하고 `cmp`(파일 비교)로 같음을 확인했다(7건 모두 복원 일치)
 
 | # | 변이 | 실패한 테스트 |
 |---|---|---|
@@ -254,7 +254,7 @@ H5(≤ 8 buffer, 비율 ≤ 2) 통과. 음성 대조군: 인덱스 없음이 50,
 | M6 | live 검사를 끔 | `concurrentJoinsByOneBuyer…`, `replayingTheSameIdempotencyKey…` |
 | M7 | live 검사를 counter 잠금 앞으로 이동 | `concurrentJoinsByOneBuyerCreateExactlyOneLiveTicket` |
 
-M2는 테스트 데이터에 `checkout_started_at`이 있고 주문이 없는 행(`checkoutStarted`)을 둬서 잡힌다. M7은 8 스레드 1회이므로 이 경쟁을 항상 잡는다는 뜻이 아니다(재현은 200/200인 음성 대조군이 아니라 테스트 1회). 새 테스트 5건(`AdmissionLiveTicketIntegrationTest` 3, `AdmissionTombstonePurgeIntegrationTest` 2)은 추가했고 삭제한 테스트는 없다. 이 두 클래스는 각각 컨테이너 하나를 쓴다(기존 admission 통합 테스트와 같은 패턴).
+M2는 테스트 데이터에 `checkout_started_at`이 있고 주문이 없는 행(`checkoutStarted`)을 둬서 잡힌다. M7은 8 스레드 1회이므로 이 경쟁을 항상 잡는다는 뜻이 아니다(재현은 200/200인 음성 대조군이 아니라 테스트 1회). 새 테스트 5건(`AdmissionLiveTicketIntegrationTest` 3, `AdmissionTombstonePurgeIntegrationTest` 2)은 추가했고 삭제한 테스트는 없다. 이 두 클래스는 각각 컨테이너 하나를 쓴다(기존 admission 통합 테스트와 같은 패턴)
 
 ## 삭제한 파일의 내용 (저장소에 두지 않은 harness)
 
@@ -305,9 +305,9 @@ M2는 테스트 데이터에 `checkout_started_at`이 있고 주문이 없는 �
 
 ### G8: 대조군 폭을 줄여 H6을 다시 쟀다
 
-재실행 표기: G8, G9의 12회 계측 실행(약 57분, 240블록)은 이전 에이전트가 실행한 것이고, 이 에이전트는 그 원시 출력을 같은 분석 스크립트로 다시 집계해 표의 값이 재현됨을 확인했다(`cmp` 일치). 계측 실행 자체의 재실행은 하지 않았다: local-only(이전 에이전트 보고). G10은 이전 에이전트가 만든 SQL 출력을 이 에이전트가 다시 분석했고 SQL 실행 자체는 다시 하지 않았다: local-only(이전 에이전트 보고).
+재실행 표기: G8, G9의 12회 계측 실행(약 57분, 240블록)은 이전 에이전트가 실행한 것이고, 이 에이전트는 그 원시 출력을 같은 분석 스크립트로 다시 집계해 표의 값이 재현됨을 확인했다(`cmp` 일치). 계측 실행 자체의 재실행은 하지 않았다: local-only(이전 에이전트 보고). G10은 이전 에이전트가 만든 SQL 출력을 이 에이전트가 다시 분석했고 SQL 실행 자체는 다시 하지 않았다: local-only(이전 에이전트 보고)
 
-같은 계측 코드에 인덱스 조건(`control+index`)을 더해 같은 실행 안에서 `rule+index`와 짝을 만들었다. 실행 12회, 실행마다 조건 5개(`control`, `control+index`, `rule+index`, `rule+index+purge`, `rule-noindex`)를 번갈아 4블록씩 돌렸고(블록당 join 150건, 30 스레드, 선적재 50,000, 풀 10), 조건당 실행당 600 join이다. 블록 시작 시점 load average는 20.2~64.0이었다(맥락).
+같은 계측 코드에 인덱스 조건(`control+index`)을 더해 같은 실행 안에서 `rule+index`와 짝을 만들었다. 실행 12회, 실행마다 조건 5개(`control`, `control+index`, `rule+index`, `rule+index+purge`, `rule-noindex`)를 번갈아 4블록씩 돌렸고(블록당 join 150건, 30 스레드, 선적재 50,000, 풀 10), 조건당 실행당 600 join이다. 블록 시작 시점 load average는 20.2~64.0이었다(맥락)
 
 | 지표 | 값 |
 | --- | --- |
@@ -319,15 +319,15 @@ M2는 테스트 데이터에 `checkout_started_at`이 있고 주문이 없는 �
 | 원래 H6 대조(`rule+index / control` 인덱스 없음) p50, p99 | 1.09 (0.48~2.41), 1.24 (0.66~2.02) |
 | 인덱스 없는 규칙 `rule-noindex / control` p50, p99 (음성 대조군) | 1.56 (0.65~3.67), 1.72 (0.87~4.60), 1 초과 10/12 |
 
-해석: 사전 등록한 반증 조건(대조군 폭 10% 이하)은 만족하지 못했다(폭 206~279%). 쌍 비율의 중앙값은 1.02~1.05이고 절반 안팎의 실행이 1을 넘으므로(6/12, 7/12) 규칙 때문의 증가가 보이지 않지만, 범위가 0.5~2.6배라 "+10% 이하"도 증명하지 못한다. 음성 대조군(인덱스 없는 규칙)은 10/12에서 1을 넘어 검출기가 반응한다. 결정(유형 2): join 지연 비율은 이 호스트에서 주장하지 않는다. 규칙의 DB 쪽 비용은 H5(검사 문장 1~2 buffer, 결정적)로만 주장한다. 대안: 코어를 고정한 전용 호스트에서 재측정. 재검토 조건: 대조군 실행 간 폭이 10% 이하로 n≥10을 채우는 호스트가 생기거나, 운영 join p99가 규칙 배포 뒤 20% 넘게 오를 때.
+해석: 사전 등록한 반증 조건(대조군 폭 10% 이하)은 만족하지 못했다(폭 206~279%). 쌍 비율의 중앙값은 1.02~1.05이고 절반 안팎의 실행이 1을 넘으므로(6/12, 7/12) 규칙 때문의 증가가 보이지 않지만, 범위가 0.5~2.6배라 "+10% 이하"도 증명하지 못한다. 음성 대조군(인덱스 없는 규칙)은 10/12에서 1을 넘어 검출기가 반응한다. 결정(유형 2): join 지연 비율은 이 호스트에서 주장하지 않는다. 규칙의 DB 쪽 비용은 H5(검사 문장 1~2 buffer, 결정적)로만 주장한다. 대안: 코어를 고정한 전용 호스트에서 재측정. 재검토 조건: 대조군 실행 간 폭이 10% 이하로 n≥10을 채우는 호스트가 생기거나, 운영 join p99가 규칙 배포 뒤 20% 넘게 오를 때
 
 ### G9: 정리 loop를 켠 join의 오류 유형
 
-12회 실행에서 오류 유형을 기록했다. join 오류는 `rule-noindex` 10건, `rule+index` 6건, `control+index` 2건, `rule+index+purge` 1건이고 모두 `CannotCreateTransactionException`(SQLState 없음, 풀에서 연결을 얻지 못함: 풀 10에 스레드 30)이다. 정리 loop가 없는 조건에서도 같은 유형이 나왔고, `lock_timeout`(55P03)은 조건당 약 7,200 join 중 0건이다(규칙 3: 상한 약 0.04%). 정리 loop 조건은 876회 호출로 438,000행을 지웠고 오류 1건이었다. 가설(오류 유형은 `lock_timeout`)은 반증됐고 오류는 풀 대기다. 정리가 join 지연을 키우지 않는다는 주장은 G8과 같은 이유로 하지 않는다(결정).
+12회 실행에서 오류 유형을 기록했다. join 오류는 `rule-noindex` 10건, `rule+index` 6건, `control+index` 2건, `rule+index+purge` 1건이고 모두 `CannotCreateTransactionException`(SQLState 없음, 풀에서 연결을 얻지 못함: 풀 10에 스레드 30)이다. 정리 loop가 없는 조건에서도 같은 유형이 나왔고, `lock_timeout`(55P03)은 조건당 약 7,200 join 중 0건이다(규칙 3: 상한 약 0.04%). 정리 loop 조건은 876회 호출로 438,000행을 지웠고 오류 1건이었다. 가설(오류 유형은 `lock_timeout`)은 반증됐고 오류는 풀 대기다. 정리가 join 지연을 키우지 않는다는 주장은 G8과 같은 이유로 하지 않는다(결정)
 
 ### G10: WAL 행당 비율의 분해 (`CHECKPOINT` 직후 첫 실행과 이후 실행)
 
-1,000,000행, 인덱스 있음, `autovacuum=off`, `jit=off`. 한 번 `CHECKPOINT` 직후 첫 실행("cold")과 같은 데이터에서 `CHECKPOINT` 없이 이어 돌린 실행("warm")을 batch 100, 500, 5,000에서 각 n=5로 `pg_get_wal_stats`로 분해했다(전체 이미지 FPI와 그 밖의 레코드).
+1,000,000행, 인덱스 있음, `autovacuum=off`, `jit=off`. 한 번 `CHECKPOINT` 직후 첫 실행("cold")과 같은 데이터에서 `CHECKPOINT` 없이 이어 돌린 실행("warm")을 batch 100, 500, 5,000에서 각 n=5로 `pg_get_wal_stats`로 분해했다(전체 이미지 FPI와 그 밖의 레코드)
 
 | 측정 직전 상태 | batch | WAL/행 중앙(최소~최대) | 최대/최소 | FPI 비중 중앙 | FPI 제외 WAL/행 중앙 |
 | --- | --- | --- | --- | --- | --- |

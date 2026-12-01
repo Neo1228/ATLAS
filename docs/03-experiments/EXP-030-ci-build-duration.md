@@ -51,7 +51,7 @@
 
 \* forks=4는 `:atlas-application:test`만 측정한 값(180s→118.87s)이며, forks=2 대비 추가 이득은 약 4초에 그쳤다. 수익 체감이 뚜렷해 CI 기본값은 2로 정했다.
 
-`:atlas-application:test` 단독: forks=1 **180s**, forks=2 **123s**, forks=4 **118.9s**.
+`:atlas-application:test` 단독: forks=1 **180s**, forks=2 **123s**, forks=4 **118.9s**
 
 ## 해석과 한계
 

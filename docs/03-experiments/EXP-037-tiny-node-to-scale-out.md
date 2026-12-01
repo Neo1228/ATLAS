@@ -1,6 +1,6 @@
 # EXP-037: 아주 작은 단일 노드에서 시작해 한계를 찾고 스케일 아웃으로 해결
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문)
 
 **추적 이슈:** [#346](https://github.com/Neo1228/ATLAS/issues/346)
 
@@ -22,7 +22,7 @@ EXP-035는 앱, DB 각 2 vCPU로 시작했습니다. 그 조건에서 10 it/s(60
 | `shared_buffers` | 256MB | **96MB** | RDS 기본 |
 | Tomcat 스레드 | 64 | **32** | — |
 
-AWS `t4g.small`은 **2 GiB / baseline 24%**(2 CPU credits/h, 최대 576)입니다. 즉 지속 가능한 연산은 0.24 vCPU 수준입니다. 이번 앱 컨테이너는 1.0 vCPU로 그보다 4배 넉넉하지만, 2 vCPU보다는 확실히 작아 **한계가 먼저 나타납니다**.
+AWS `t4g.small`은 **2 GiB / baseline 24%**(2 CPU credits/h, 최대 576)입니다. 즉 지속 가능한 연산은 0.24 vCPU 수준입니다. 이번 앱 컨테이너는 1.0 vCPU로 그보다 4배 넉넉하지만, 2 vCPU보다는 확실히 작아 **한계가 먼저 나타납니다**
 
 ## 실험 순서
 
@@ -72,7 +72,7 @@ AWS `t4g.small`은 **2 GiB / baseline 24%**(2 CPU credits/h, 최대 576)입니�
 
 ### 단계 1 — tiny 단일 노드 (앱 1 vCPU/1 GiB, PG 1 vCPU/1 GiB) · 측정 완료
 
-2M 상품 / 4M SKU, 120초, 여정 시나리오(읽기 다수 + 장바구니 6% + checkout).
+2M 상품 / 4M SKU, 120초, 여정 시나리오(읽기 다수 + 장바구니 6% + checkout)
 
 | Offered it/s | 완료/계획 | 드롭 | p95 (ms) | 측정 실패 | App CPU mean | PG CPU mean |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

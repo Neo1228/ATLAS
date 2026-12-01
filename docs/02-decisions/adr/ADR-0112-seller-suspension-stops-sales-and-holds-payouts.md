@@ -15,7 +15,7 @@
 
 ## 결정
 
-1. **판정은 한 곳이다.** `AccountService.isSellerAccountDisabled(sellerId)`가 `seller_account`에 연결된 계정의 `status = 'DISABLED'`를 본다. 정지와 폐쇄는 같은 값을 쓰므로 둘 다 걸린다. `seller_account.seller_id`는 unique라 Seller 하나에 계정은 하나다. 연결된 계정이 없는 Seller는 막지 않는다(정지할 계정이 없다).
+1. **판정은 한 곳이다.** `AccountService.isSellerAccountDisabled(sellerId)`가 `seller_account`에 연결된 계정의 `status = 'DISABLED'`를 본다. 정지와 폐쇄는 같은 값을 쓰므로 둘 다 걸린다. `seller_account.seller_id`는 unique라 Seller 하나에 계정은 하나다. 연결된 계정이 없는 Seller는 막지 않는다(정지할 계정이 없다)
 2. **catalog가 포트를 갖고 application이 잇는다.** catalog는 account에 의존하지 않는다(`ModuleBoundaryTest`). `com.atlas.catalog.service.SellerAccountStanding`을 두고 application의 `AccountSellerAccountStanding`이 1번 판정으로 구현한다.
    판매 경로(admission, order)가 모두 catalog에 의존하므로 catalog에 둔다. `order.service.LocationClient`를 application이 구현하는 형태와 같다.
 3. **판매는 서버 checkout에서 막는다.**

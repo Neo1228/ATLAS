@@ -8,9 +8,9 @@
 
 ## 배경
 
-ADR-0053: 캐시, 브로커, 외부 락을 "측정된 병목 부재" 이유로 보류. 다만 그 측정들은 **저부하** 조건. "대충 맞다"는 가정 위 인프라 불필요 결론은 방법론적 결함.
+ADR-0053: 캐시, 브로커, 외부 락을 "측정된 병목 부재" 이유로 보류. 다만 그 측정들은 **저부하** 조건. "대충 맞다"는 가정 위 인프라 불필요 결론은 방법론적 결함
 
-이 ADR은 극한 부하 가정의 재질문: **무엇이 먼저 무너지는가?** 외부 사례(인도, 중국 하이퍼스케일) 근거의 경계 설정.
+이 ADR은 극한 부하 가정의 재질문: **무엇이 먼저 무너지는가?** 외부 사례(인도, 중국 하이퍼스케일) 근거의 경계 설정
 
 ## 확인된 결함과 근거
 
@@ -25,34 +25,34 @@ ADR-0053: 캐시, 브로커, 외부 락을 "측정된 병목 부재" 이유로 �
 
 ## 핵심 통찰: "실패 배출 속도"
 
-핵심 계산: **대기 상한 = 실패 배출 속도**.
+핵심 계산: **대기 상한 = 실패 배출 속도**
 
 ```text
 배출 가능 rps = Tomcat 스레드 수 / connection-timeout(초)
 200 스레드 / 5초 = 40 rps
 ```
 
-5초 상한에서 40 rps 초과 굶는 요청 유입 시 Tomcat accept queue(기본 100) 충전, **503이 아닌 TCP reset** 송출. 클라이언트 재시도 → 증폭.
+5초 상한에서 40 rps 초과 굶는 요청 유입 시 Tomcat accept queue(기본 100) 충전, **503이 아닌 TCP reset** 송출. 클라이언트 재시도 → 증폭
 
-500 ms 하향 시 같은 200 스레드로 400 rps까지 정상 503 반환. 스레드 40 축소 시 40/0.5 = **80 rps** 정상 거절 능력 유지, 스레드 낭비 제거.
+500 ms 하향 시 같은 200 스레드로 400 rps까지 정상 503 반환. 스레드 40 축소 시 40/0.5 = **80 rps** 정상 거절 능력 유지, 스레드 낭비 제거
 
 ## 결정
 
 ### 1) 스레드와 커넥션 정합 (인프라 아님, 설정)
 
-Tomcat `max-threads: 40`(Hikari 10 × 4).
+Tomcat `max-threads: 40`(Hikari 10 × 4)
 
-근거: [HikariCP pool sizing](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing) — "작은 풀 포화와 스레드 대기", 4코어+1디스크 9~10. [PostgreSQL wiki](https://wiki.postgresql.org/wiki/Number_Of_Database_Connections) — TPS ~50 커넥션 정점 후 하락.
+근거: [HikariCP pool sizing](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing) — "작은 풀 포화와 스레드 대기", 4코어+1디스크 9~10. [PostgreSQL wiki](https://wiki.postgresql.org/wiki/Number_Of_Database_Connections) — TPS ~50 커넥션 정점 후 하락
 
-**ATLAS Hikari 10은 이미 올바른 값.** 잘못된 것은 반대편(스레드 200).
+**ATLAS Hikari 10은 이미 올바른 값.** 잘못된 것은 반대편(스레드 200)
 
 ### 2) 커넥션 대기 상한을 500ms 로 (인프라 아님, 설정)
 
-위 "배출 속도" 계산 근거. 정상 DB 작업 수 ms이므로 500 ms 대기는 이미 과부하 신호.
+위 "배출 속도" 계산 근거. 정상 DB 작업 수 ms이므로 500 ms 대기는 이미 과부하 신호
 
 ### 3) 서버 측 타임아웃 (인프라 아님, 설정)
 
-`statement_timeout=30s`, `idle_in_transaction_session_timeout=60s`를 JDBC URL options로 적용. `query-timeout`의 JPA 경로 미적용 때문.
+`statement_timeout=30s`, `idle_in_transaction_session_timeout=60s`를 JDBC URL options로 적용. `query-timeout`의 JPA 경로 미적용 때문
 
 ### 4) 중복 직렬화 제거 (ADR-0054)
 
@@ -60,7 +60,7 @@ Tomcat `max-threads: 40`(Hikari 10 × 4).
 
 ## 인프라는 왜 아직 도입하지 않는가
 
-세 후보 모두 **측정 임계값 미도달**.
+세 후보 모두 **측정 임계값 미도달**
 
 | 후보 | 임계값 | 현재 상태 | 판정 |
 |---|---|---|---|
@@ -68,15 +68,15 @@ Tomcat `max-threads: 40`(Hikari 10 × 4).
 | 메시지 브로커 | due job 나이 60초 초과 15분 | 복구 큐 정상 | 미도달 |
 | 외부 락 | 2대 이상 same-owner 대기가 latency 예산 초과 | DB 방어선 작동 (동시 8건 → attempt 1개) | 미도달 |
 
-**경계 설정으로 40~175% 개선 선확보.** 인프라 선도입 시 개선 원인 오귀속.
+**경계 설정으로 40~175% 개선 선확보.** 인프라 선도입 시 개선 원인 오귀속
 
 ## 인프라가 필요해질 조건 (구체적으로)
 
 ### 재고 버킷 (분할)
 
-Alibaba 分桶 사례: SKU 1개를 N개 버킷으로 분할, 쓰기 경합 분산.
+Alibaba 分桶 사례: SKU 1개를 N개 버킷으로 분할, 쓰기 경합 분산
 
-**ATLAS 현재 상한:** 단일 행 조건부 UPDATE 로컬 약 600~900 tps(EXP-044). Alibaba 단일 행 MySQL UPDATE **~500 tps**.
+**ATLAS 현재 상한:** 단일 행 조건부 UPDATE 로컬 약 600~900 tps(EXP-044). Alibaba 단일 행 MySQL UPDATE **~500 tps**
 
 **도입 조건:** 특정 SKU 피크 쓰기 **지속 500 tps 초과**, 매출 손실 연결 시. 버킷의 신규 문제:
 
@@ -86,21 +86,21 @@ Alibaba 分桶 사례: SKU 1개를 N개 버킷으로 분할, 쓰기 경합 분�
 
 ### Redis 사전 차감
 
-JD 사례: Redis 예약 쓰기 수신, DB 회계만. 불변식 `DB.available == Redis.available + Redis.reserved` 대조 작업 확인.
+JD 사례: Redis 예약 쓰기 수신, DB 회계만. 불변식 `DB.available == Redis.available + Redis.reserved` 대조 작업 확인
 
-**도입 조건:** 버킷으로도 부족 시. **대조 작업과 보상 체인** 필수, JD도 "단기 일관성 희생" 명시.
+**도입 조건:** 버킷으로도 부족 시. **대조 작업과 보상 체인** 필수, JD도 "단기 일관성 희생" 명시
 
 ### 서킷 브레이커
 
-**주의:** Zalando 사례 — 단순 half-open 서킷 브레이커는 **닫힘 순간 모든 대기 트래픽 동시 도착**으로 재개방(3초 주기 진동). 1분 평균 CPU로 미검출.
+**주의:** Zalando 사례 — 단순 half-open 서킷 브레이커는 **닫힘 순간 모든 대기 트래픽 동시 도착**으로 재개방(3초 주기 진동). 1분 평균 CPU로 미검출
 
-**도입 조건:** PayPal 장애 빈발 + **점진 복구**(33%/67%/100%)와 사전 스케일 동시 설계 시.
+**도입 조건:** PayPal 장애 빈발 + **점진 복구**(33%/67%/100%)와 사전 스케일 동시 설계 시
 
 ### 재시도 정책
 
-현재 PayPal 호출 자동 재시도 부재(`PayPalRestClient` 주석). **AWS 원칙 일치**: 재시도는 한 계층, 멱등 연산만.
+현재 PayPal 호출 자동 재시도 부재(`PayPalRestClient` 주석). **AWS 원칙 일치**: 재시도는 한 계층, 멱등 연산만
 
-**도입 조건:** 재시도 추가 시 full jitter(base 50~100 ms, cap 2 s), 재시도 예산 10%, 총 예산 10초. 다계층 재시도 시 3^5 = 243배 증폭.
+**도입 조건:** 재시도 추가 시 full jitter(base 50~100 ms, cap 2 s), 재시도 예산 10%, 총 예산 10초. 다계층 재시도 시 3^5 = 243배 증폭
 
 ## 측정하지 못한 것 (정직하게)
 
@@ -123,11 +123,11 @@ JD 사례: Redis 예약 쓰기 수신, DB 회계만. 불변식 `DB.available == 
 
 ## 결제 정합성: exactly-once 부재
 
-외부 사례 조사 최일관 결론. Razorpay, PhonePe, Paytm, Alipay(Antom) **모두** 같은 구조.
+외부 사례 조사 최일관 결론. Razorpay, PhonePe, Paytm, Alipay(Antom) **모두** 같은 구조
 
 > **at-least-once 전달 + 멱등 키 + 권위 있는 상태 조회 + T+n 명세 대조**
 
-exactly-once 제공처 부재. "provider 성공, 클라이언트 실패 관측" 창은 **프로토콜이 아니라 대조 작업으로** 종결.
+exactly-once 제공처 부재. "provider 성공, 클라이언트 실패 관측" 창은 **프로토콜이 아니라 대조 작업으로** 종결
 
 ### ATLAS 의 현재 상태
 
@@ -138,7 +138,7 @@ exactly-once 제공처 부재. "provider 성공, 클라이언트 실패 관측" 
 | 권위 있는 상태 조회 | **적용** (reconcile, `AUTHORIZATION_PENDING`/`UNKNOWN`) |
 | T+n 명세 대조 | **부분 적용** (`PayPalBalanceReport*` 수집, 로컬 원장 diff와 보정 경로 부재) |
 
-ATLAS는 4개 중 3개 기확보. 빠진 것은 **명세 대조 diff와 보정**.
+ATLAS는 4개 중 3개 기확보. 빠진 것은 **명세 대조 diff와 보정**
 
 ### 다음에 만들 것 (우선순위)
 
@@ -153,10 +153,10 @@ ATLAS는 4개 중 3개 기확보. 빠진 것은 **명세 대조 diff와 보정**
 
 > 상태 조회 API가 진실의 원천, 콜백은 편의이며 미도착 가능. **최종 결과 수신 전 주문 실패 표시 금지, 같은 주문 새 결제 요청 금지.**
 
-폴링 스케줄: 요청 성공 후 ~5초, 3~5초 간격, 만료 시점 최종 확인, 이후 **15분 간격 백그라운드 대조**(영원 폴링 없음).
+폴링 스케줄: 요청 성공 후 ~5초, 3~5초 간격, 만료 시점 최종 확인, 이후 **15분 간격 백그라운드 대조**(영원 폴링 없음)
 
 ### GitHub 사례의 교훈
 
-조사 최대 단일 숫자는 처리량이 아니라 **GitHub 웹훅 20만 건 유실**. 큐 TTL < 장애 시간으로 손실.
+조사 최대 단일 숫자는 처리량이 아니라 **GitHub 웹훅 20만 건 유실**. 큐 TTL < 장애 시간으로 손실
 
-> ATLAS가 post-commit 작업 큐 추가 시 TTL 기준은 정상 지연이 아니라 **감당 가능한 최악 장애 시간**.
+> ATLAS가 post-commit 작업 큐 추가 시 TTL 기준은 정상 지연이 아니라 **감당 가능한 최악 장애 시간**

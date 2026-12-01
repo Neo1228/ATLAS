@@ -68,8 +68,8 @@
 
 ## 되돌리기
 
-1. flag: `ATLAS_SETTLEMENT_PAYOUT_OPERATOR_IDENTITY=shared-credential`로 재기동하면 기존 동작이다(통합 테스트로 확인).
-2. migration: V5는 추가만 한다. 되돌림은 EXP-096의 `undo.sql`(DROP INDEX, TRIGGER 2, FUNCTION 2, TABLE). 실행해 기존 행 해시가 V5 전, 되돌림 후 같음을 확인했다(EXP-096).
+1. flag: `ATLAS_SETTLEMENT_PAYOUT_OPERATOR_IDENTITY=shared-credential`로 재기동하면 기존 동작이다(통합 테스트로 확인)
+2. migration: V5는 추가만 한다. 되돌림은 EXP-096의 `undo.sql`(DROP INDEX, TRIGGER 2, FUNCTION 2, TABLE). 실행해 기존 행 해시가 V5 전, 되돌림 후 같음을 확인했다(EXP-096)
 3. 코드만 되돌리고 migration은 두면: 기준 커밋의 코드는 동시 승인에서 진 쪽이 `PAYOUT_APPROVED`를 한 번 더 쓰려다 부분 unique 인덱스에 걸려 오류가 난다(중복 행 대신 실패). 안전한 방향이지만 시끄러우므로 코드를 되돌릴 때는 `undo.sql`(EXP-096)도 함께 실행한다. 기준 커밋의 Java 코드를 V5 스키마에서 실행해 보지는 않았다. SQL 수준에서 기존 actor 문자열의 감사 행 INSERT가 V5 이후에도 통과함만 확인했다.
 
 ## 배포 전 점검 (사전 부검에서 나온 항목)

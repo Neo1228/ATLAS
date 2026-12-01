@@ -108,4 +108,4 @@
 
 ## 참고 자료
 
-[REF-059~086](../../00-governance/reference-register.md)에서 버전 지원 정보, 실무자 migration/benchmark 사례, 출처 편향, ATLAS 적용 범위 구분.
+[REF-059~086](../../00-governance/reference-register.md)에서 버전 지원 정보, 실무자 migration/benchmark 사례, 출처 편향, ATLAS 적용 범위 구분

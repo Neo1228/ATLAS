@@ -64,7 +64,7 @@ flowchart LR
 | Payment | PayPal Sandbox authorization/capture/refund, webhook | provider 경계와 상태는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조 |
 
 > [!NOTE]
-> 이 ADR은 초기 modular-monolith와 transaction 경계 결정 기록.
+> 이 ADR은 초기 modular-monolith와 transaction 경계 결정 기록
 > 현재 관련 계약은 [ADR-0019](ADR-0019-seller-product-categories.md), [ADR-0027](ADR-0027-account-jwt-authentication.md), [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0020](ADR-0020-seller-settlement-statement.md)에서 구체화
 
 ```mermaid

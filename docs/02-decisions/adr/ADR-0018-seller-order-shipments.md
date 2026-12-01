@@ -7,9 +7,9 @@
 
 ## 배경
 
-현재 `PurchaseOrder`당 `OrderFulfillment` 한 건과 주문 단위 상태만 보유. Package, tracking reference, OrderItem별 출고 수량 부재. 여러 package 분할 출고 시 초과 출고, 환불 경합, return eligibility 표현 불가.
+현재 `PurchaseOrder`당 `OrderFulfillment` 한 건과 주문 단위 상태만 보유. Package, tracking reference, OrderItem별 출고 수량 부재. 여러 package 분할 출고 시 초과 출고, 환불 경합, return eligibility 표현 불가
 
-Pre-shipment direct refund는 `UNFULFILLED`/`IN_PROGRESS` 상태에서 허용. Return은 Seller 수령과 검수 후 처리이며 이미 배송된 수량의 refund/restock 대상. 두 흐름은 새 shipment 모델에서도 구분 요건.
+Pre-shipment direct refund는 `UNFULFILLED`/`IN_PROGRESS` 상태에서 허용. Return은 Seller 수령과 검수 후 처리이며 이미 배송된 수량의 refund/restock 대상. 두 흐름은 새 shipment 모델에서도 구분 요건
 
 ## 결정
 

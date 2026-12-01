@@ -17,7 +17,7 @@
 ## 방법
 
 1. 클래스별 테스트 메서드 이름과 SUT를 나열하고, 같은 SUT 메서드를 같은 단정 의도로 확인하는 쌍을 찾았습니다.
-2. 테스트당 `verify`, `times`, `never` 밀도를 계산해 목 호출 횟수를 고정하는 클래스를 골랐습니다(상위: `CheckoutBehaviorTest` 4.2, `OrderReturnServiceImplTest` 4.0, `PayPalWebhookServiceTest` 3.5건/테스트).
+2. 테스트당 `verify`, `times`, `never` 밀도를 계산해 목 호출 횟수를 고정하는 클래스를 골랐습니다(상위: `CheckoutBehaviorTest` 4.2, `OrderReturnServiceImplTest` 4.0, `PayPalWebhookServiceTest` 3.5건/테스트)
 3. 후보마다 본문을 읽고, 덮는 테스트가 실제 PostgreSQL 통합 테스트인지 확인했습니다.
 4. 삭제 대상 테스트가 지키던 동작을 깨는 변이(mutation)를 본문에 넣고, 삭제 대상과 덮는 테스트가 모두 실패하는지 실행했습니다.
 
@@ -57,7 +57,7 @@
 
 ## EXP-105 종결 결과
 
-재실행 표기: 변이 3종과 무변경 대조(PayPalWebhookServiceTest 3/3 등)와 롤백 드릴은 이전 에이전트가 보고한 값이며 이 에이전트는 다시 실행하지 않았다: local-only(이전 에이전트 보고).
+재실행 표기: 변이 3종과 무변경 대조(PayPalWebhookServiceTest 3/3 등)와 롤백 드릴은 이전 에이전트가 보고한 값이며 이 에이전트는 다시 실행하지 않았다: local-only(이전 에이전트 보고)
 
 이 문서의 인벤토리 삼각형은 1건이었다: 후보표의 체크아웃 재조정 잠금 경계 주장. 결정: 변이로 검증한 유일한 단정이므로 테스트를 유지한다. 기존 테스트 3건만 실행했으며 신규 `check` 테스트는 없고, production 코드도 바꾸지 않았다.
 

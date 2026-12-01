@@ -9,7 +9,7 @@
 
 ## 배경
 
-D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller storefront의 상위 분류 기반 하위 상품 탐색은 미지원. Global taxonomy owner와 공통 분류 기준은 미정, Seller 분류만 확장.
+D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller storefront의 상위 분류 기반 하위 상품 탐색은 미지원. Global taxonomy owner와 공통 분류 기준은 미정, Seller 분류만 확장
 
 ## 결정
 

@@ -132,7 +132,7 @@
 1. `app-cpu`가 아무 영향을 주지 못해(H5) 실행 뒤에 `app-cpu-throttle`을 추가했다. 이 조건에는 사전 가설이 없다. 결과: `503` 59~86건, 요청 최대 지연 3.3~4.1초, 응답은 실패인데 DB는 `RESERVED`인 요청 20~38건, 불변식은 유지됐다. 같은 이유로 `order-db-kill` 즉시 시작도 H10 확인용으로 실행 뒤에 추가했다.
 2. 본 실행 전에 조건별 n=1 시험 실행을 한 번 했다. 시험에서 하네스 오류 3개를 고쳤다: 컨테이너 조회가 종료된 컨테이너를 빼던 것(`docker compose ps -a`로 변경), OOM 판정이 재시작 정책 때문에 `State.OOMKilled`가 지워져 `docker events`로 바꾼 것, 정상 종료 후 수렴 시간 측정에 환경 스냅샷 시간이 섞이던 것. 시험 결과는 집계에 넣지 않았다.
 3. 조건별 5회 연속 실행이라 시간대 효과(공유 머신 부하 변동)가 조건과 섞인다. 무작위화하지 않았다.
-4. EXP-070과 같지 않은 점: 컨테이너 자원 한도 있음(application 2 CPU, 1 GiB 등), location을 `restart` 정책 없이 러너가 시작, application만 `restart: unless-stopped`, Python 부하 생성기(EXP-070은 도구 미공개), 매 실행 새 스택.
+4. EXP-070과 같지 않은 점: 컨테이너 자원 한도 있음(application 2 CPU, 1 GiB 등), location을 `restart` 정책 없이 러너가 시작, application만 `restart: unless-stopped`, Python 부하 생성기(EXP-070은 도구 미공개), 매 실행 새 스택
 
 ## 이 결과가 증명하는 것과 아닌 것
 

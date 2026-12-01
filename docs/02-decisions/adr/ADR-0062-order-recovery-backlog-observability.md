@@ -36,11 +36,11 @@ finalizer는 매 poll `RESERVATION_PENDING` checkout을 `created_at` 순서로 b
 - Scrape마다 무제한 `COUNT(*)`를 실행하는 queue-size gauge는 backlog가 커지면 observability query 부하이므로 추가하지 않는다
 - `CANCEL_PENDING` age에 `updated_at` 사용: retry가 값을 초기화해 오래된 작업을 숨기므로 거절
 
-같은 PostgreSQL host에서 단독 test와 전체 clean check로 두 번 실행했다. 각 access path는 warm-up 1회 뒤 `EXPLAIN (ANALYZE, BUFFERS)` 5회의 Execution Time median을 기록했다([EXP-057](../../03-experiments/EXP-057-checkout-recovery-index.md)).
+같은 PostgreSQL host에서 단독 test와 전체 clean check로 두 번 실행했다. 각 access path는 warm-up 1회 뒤 `EXPLAIN (ANALYZE, BUFFERS)` 5회의 Execution Time median을 기록했다([EXP-057](../../03-experiments/EXP-057-checkout-recovery-index.md))
 
-V73 index는 `RESERVATION_PENDING` 조회를 4.174에서 0.049 ms(단독), 4.367에서 0.056 ms(전체 check)로 낮췄다(78.0–85.2배).
+V73 index는 `RESERVATION_PENDING` 조회를 4.174에서 0.049 ms(단독), 4.367에서 0.056 ms(전체 check)로 낮췄다(78.0–85.2배)
 
-V74 migration index가 선택된 취소 age query는 20.163에서 19.114 ms였다. 다른 run에서 같은 query가 20.941에서 18.315 ms로 낮아졌다(5.2–12.5%).
+V74 migration index가 선택된 취소 age query는 20.163에서 19.114 ms였다. 다른 run에서 같은 query가 20.941에서 18.315 ms로 낮아졌다(5.2–12.5%)
 
 100,000행 synthetic checkout 기준의 로컬 관측이며 production SLO가 아니다.
 

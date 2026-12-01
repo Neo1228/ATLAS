@@ -43,7 +43,7 @@ A3와 측정 구동기는 저장소에 올리지 않는다(실험 전용 패치)
 | C5 응답 유실 후 종료(A2) | SMTP `acklost`. 가입 5건, 첫 메일이 기록되면 `kill -9`, `ok`로 재기동 120초 | 5 | 수신자별 메일 수(중복), 최신 토큰 확인 성공, 앞 토큰 거절 |
 | C6 SMTP 지연 | SMTP `slow`, 가입 20건(c = 4) | 20 | 요청 지연 p50/p95, 전달 건수 |
 
-반복: 칸, 안마다 n = 3 run(C5는 A2만 n = 3). 안 순서는 칸마다 고정(A0, A1, A2, A3).
+반복: 칸, 안마다 n = 3 run(C5는 A2만 n = 3). 안 순서는 칸마다 고정(A0, A1, A2, A3)
 
 감사 스트림(3.3): 감사, 행동 기록 테이블을 전수 조사(열, 불변 보호, 쓰는 곳, 읽는 곳, 색인)하고, 요구사항, ADR, 운영 문서, 컨트롤러에서 여러 테이블을 가로지르는 감사 질의 요구를 찾는다. 요구가 있으면 현재 테이블로 그 질의를 쓸 수 있는지와 비용을 재고, 없으면 만들지 않고 재검토 조건을 둔다.
 
@@ -244,7 +244,7 @@ A0, A1, A3 각 3 run은 모두 상태 202, 장애 중 전달 0, 복구 뒤 30초
 | A3 | 2 | 202: 20 | 50.7 | 60.7 | 10.0 | 20 | 20 |
 | A3 | 3 | 202: 20 | 52.1 | 58.4 | 10.0 | 20 | 20 |
 
-A0, A1, A1b는 가입 한 건이 SMTP 왕복 7번(약 7.1초)을 요청 스레드에서 기다렸다. A2는 요청이 빠르지만 worker가 한 통씩 보내 10초 창 안 전달은 1통이고, SMTP가 정상으로 돌아온 뒤 모두 전달됐다. A3는 창 안에 20통을 모두 보냈다(스레드 20개).
+A0, A1, A1b는 가입 한 건이 SMTP 왕복 7번(약 7.1초)을 요청 스레드에서 기다렸다. A2는 요청이 빠르지만 worker가 한 통씩 보내 10초 창 안 전달은 1통이고, SMTP가 정상으로 돌아온 뒤 모두 전달됐다. A3는 창 안에 20통을 모두 보냈다(스레드 20개)
 
 ### 감사·분석 스트림 (리뷰 3.3, H11)
 
@@ -272,7 +272,7 @@ A0, A1, A1b는 가입 한 건이 SMTP 왕복 7번(약 7.1초)을 요청 스레�
 - `order_inventory_event`는 예약 workflow 상태 전이만 기록하고 결제 확정, 환불, 지급 상태는 기록하지 않는다(트리거 함수가 `'RESERVATION_' || workflow_state`만 쓴다)
 - 부수 발견: 문서가 추가 전용이라고 쓰는 `inventory_capacity_adjustment`와 운영자 조치 테이블 4개에 UPDATE, DELETE 가드가 없다. 이 PR의 범위가 아니므로 후속 이슈 [#720](https://github.com/Neo1228/ATLAS/issues/720)으로 남겼다
 
-판정: H11은 문서 기준으로 성립했다. 그 뒤 사용자 지시로 통합 로그를 도입했다(아래 H14~H18).
+판정: H11은 문서 기준으로 성립했다. 그 뒤 사용자 지시로 통합 로그를 도입했다(아래 H14~H18)
 
 ### 감사 로그 (H14~H18)
 
@@ -285,7 +285,7 @@ A0, A1, A1b는 가입 한 건이 SMTP 왕복 7번(약 7.1초)을 요청 스레�
 | 2 | 0.105 / 0.183 | 0.142 / 0.413 | +0.037 | 8,115 / 5,430 | 6.18 / 5.82 |
 | 3 | 0.103 / 0.157 | 0.140 / 0.253 | +0.037 | 8,761 / 6,103 | 6.22 / 5.65 |
 
-트리거 있는 쪽의 INSERT 180,951건에 로그 행 180,951건(정확히 한 건씩). 단일 INSERT만 하는 극단 부하라 처리량 차이(19~33%)는 상한으로 읽는다. 실제 쓰기 경로는 분개 하나에 항목 여러 행과 다른 갱신이 함께라 비율은 더 작다(재지 않음).
+트리거 있는 쪽의 INSERT 180,951건에 로그 행 180,951건(정확히 한 건씩). 단일 INSERT만 하는 극단 부하라 처리량 차이(19~33%)는 상한으로 읽는다. 실제 쓰기 경로는 분개 하나에 항목 여러 행과 다른 갱신이 함께라 비율은 더 작다(재지 않음)
 
 - H17 행위자별 조치 질의(테이블당 20만 행, 행위자 1,000명, 최근 100건, 6회 중 첫 회 제외 중앙값):
 
@@ -297,7 +297,7 @@ A0, A1, A1b는 가입 한 건이 SMTP 왕복 7번(약 7.1초)을 요청 스레�
 
 ### A1b 커밋 직후 종료·SMTP 오류 (H19·H20, 2026-11-27 14:24~14:28)
 
-jar는 커밋 428c8d4f의 bootJar(outbox 꺼짐, 연결 반환 뒤 전송). 잠금 `notify` 아래, run마다 load1 4.04~6.50, 다른 라벨 컨테이너는 `eps-pg` 1개(앞 측정과 같은 조건).
+jar는 커밋 428c8d4f의 bootJar(outbox 꺼짐, 연결 반환 뒤 전송). 잠금 `notify` 아래, run마다 load1 4.04~6.50, 다른 라벨 컨테이너는 `eps-pg` 1개(앞 측정과 같은 조건)
 
 | 칸 | run | 커밋 | 종료 시 SMTP 연결 | 장애 중 전달 | 재기동, 복구 뒤 전달 | 유실 | 요청 p50 / p95 ms |
 |---|---|---|---|---|---|---|---|
@@ -321,7 +321,7 @@ V9까지 적용한 같은 DB에서 `CapacityAdjustmentRepository.record`의 SQL�
 | `(tx_id)` 색인 뺌 | 1 | 0.202 / 0.301 | 1.442 / 2.097 | +0.099 ms(+49.0%) | +45.4% | 2,276 / 4,630 | 3,379 / 2,291 | 8.10~9.76 |
 | `(tx_id)` 색인 뺌 | 8 | 1.279 / 1.412 | 10.837 / 13.715 | +0.133 ms(+10.4%) | +26.6% | 3,366 / 4,336 | 4,056 / 3,620 | 12.72~13.31(오염) |
 
-run별 값(트리거 무 → 유, p50 / p99 ms): 기본 c = 1은 0.123 / 0.368 → 0.154 / 0.604, 0.129 / 0.481 → 0.168 / 0.872, 0.129 / 0.417 → 0.153 / 0.437. 기본 c = 8은 0.267 / 0.738 → 0.346 / 1.849, 0.323 / 1.686 → 0.454 / 6.735, 0.302 / 0.926 → 0.449 / 2.188. 트리거 켠 run의 로그 행 수는 처리 건수와 run마다 같았다(예: 55,098건에 55,098행).
+run별 값(트리거 무 → 유, p50 / p99 ms): 기본 c = 1은 0.123 / 0.368 → 0.154 / 0.604, 0.129 / 0.481 → 0.168 / 0.872, 0.129 / 0.417 → 0.153 / 0.437. 기본 c = 8은 0.267 / 0.738 → 0.346 / 1.849, 0.323 / 1.686 → 0.454 / 6.735, 0.302 / 0.926 → 0.449 / 2.188. 트리거 켠 run의 로그 행 수는 처리 건수와 run마다 같았다(예: 55,098건에 55,098행)
 
 - 기본 색인 창에서 c = 1의 p50은 임계 안(+19.4%, +0.025 ms)이지만 p99가 +44.8%, c = 8은 p50 +48.7%, p99 +136.3%로 H21이 반증됐다. 로그 행은 jsonb payload와 색인 4개(PK uuidv7 포함)를 더 쓰므로 WAL이 건당 2.3~2.4배다
 - 사전 등록대로 `(tx_id)` 색인을 빼고 다시 쟀다. 이 창은 다른 작업으로 기준선 자체가 느려졌고(트리거 없는 p50 0.129 → 0.202 ms) c = 8은 load1 > 12라 오염으로 표시한다. 깨끗한 c = 1에서도 p50 +49.0%, p99 +45.4%로 여전히 반증이다. 색인 하나로는 비용이 줄지 않았다
@@ -345,7 +345,7 @@ run별 값(트리거 무 → 유, p50 / p99 ms): 기본 c = 1은 0.123 / 0.368 �
 | MD2 `AccountServiceImpl`의 설정 없음 기본값을 `false`로 | outbox 시험 2건 실패 |
 | MD3 worker의 `matchIfMissing = true` 제거 | `outboxAndItsWorkerAreOnWithoutAnyFlag` 실패 |
 
-변이 없는 기준 실행은 모두 통과했다. MD1~MD3은 파일 사본으로 되돌렸다(작업 트리에 커밋하지 않은 변경이 있어 `git checkout`을 쓰지 않음).
+변이 없는 기준 실행은 모두 통과했다. MD1~MD3은 파일 사본으로 되돌렸다(작업 트리에 커밋하지 않은 변경이 있어 `git checkout`을 쓰지 않음)
 
 ## 사전 등록 규칙 평가
 
@@ -382,7 +382,7 @@ run별 값(트리거 무 → 유, p50 / p99 ms): 기본 c = 1은 0.123 / 0.368 �
 
 ## 사후 정정: 원장 분개 제외 (부모 검토, 2026-11-27)
 
-등록한 설계 D1의 대상 9개 중 `settlement_journal`을 뺐다. 원장은 V7로 이미 추가 전용이고 돈의 정본이며, 로그가 답할 질문(운영자별, 대상별 조치)에 분개 행이 필요 없다. 시험의 capture 매핑 시험은 지웠다. 이때 "H16의 행당 비용을 나머지 8개에 그대로 읽는다"고 썼으나, 실제 판매자 쓰기 경로로 다시 잰 H21에서 비율이 임계를 넘어 그 추론을 철회하고 재고 2개도 뺐다(위 H21).
+등록한 설계 D1의 대상 9개 중 `settlement_journal`을 뺐다. 원장은 V7로 이미 추가 전용이고 돈의 정본이며, 로그가 답할 질문(운영자별, 대상별 조치)에 분개 행이 필요 없다. 시험의 capture 매핑 시험은 지웠다. 이때 "H16의 행당 비용을 나머지 8개에 그대로 읽는다"고 썼으나, 실제 판매자 쓰기 경로로 다시 잰 H21에서 비율이 임계를 넘어 그 추론을 철회하고 재고 2개도 뺐다(위 H21)
 
 ## 결정 (ADR-0102, D-181)
 
@@ -453,7 +453,7 @@ async def handle(reader, writer):
 
 ### A3 패치(실험 전용, `origin/main` 위)
 
-`AccountServiceImpl.sendAfterCommit`을 `events.publishEvent(new AccountEmailRequested(delivery))`로 바꾸고(`ApplicationEventPublisher` 생성자 주입), 아래 리스너를 더했다. 실행기는 따로 정의하지 않았다(기본 동작 측정).
+`AccountServiceImpl.sendAfterCommit`을 `events.publishEvent(new AccountEmailRequested(delivery))`로 바꾸고(`ApplicationEventPublisher` 생성자 주입), 아래 리스너를 더했다. 실행기는 따로 정의하지 않았다(기본 동작 측정)
 
 ```java
 @Configuration
@@ -474,7 +474,7 @@ public class AccountEmailEventListener {
 
 ### 트리거 비용 측정(`audit_cost.sh`)
 
-같은 DB에 `sj_plain.settlement_journal`, `sj_audit.settlement_journal`(`LIKE public.settlement_journal INCLUDING DEFAULTS`)과 각 스키마의 `domain_audit_event`(`INCLUDING ALL`)를 만들고 `sj_audit`에만 `record_domain_audit_event` 트리거를 걸었다. pgbench 스크립트는 `INSERT INTO settlement_journal(source_order_id, source_attempt_id, seller_id, gross_amount_won, recorded_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 10000, now());` 한 줄, `PGOPTIONS='-c search_path=<스키마>,public' pgbench -n -c 1 -T 10 --log`, 로그 3열(마이크로초)의 중앙값, 95번째 값.
+같은 DB에 `sj_plain.settlement_journal`, `sj_audit.settlement_journal`(`LIKE public.settlement_journal INCLUDING DEFAULTS`)과 각 스키마의 `domain_audit_event`(`INCLUDING ALL`)를 만들고 `sj_audit`에만 `record_domain_audit_event` 트리거를 걸었다. pgbench 스크립트는 `INSERT INTO settlement_journal(source_order_id, source_attempt_id, seller_id, gross_amount_won, recorded_at) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 10000, now());` 한 줄, `PGOPTIONS='-c search_path=<스키마>,public' pgbench -n -c 1 -T 10 --log`, 로그 3열(마이크로초)의 중앙값, 95번째 값
 
 ### 재고 조정 트리거 비용 측정(`inv_cost.sh`)
 

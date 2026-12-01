@@ -13,7 +13,7 @@
 
 ## 문제
 
-SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는 경로는 이 호스트에서 offered 1,000/s일 때 완료 772.7/s에서 정체([EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md)). 2,000/s 요구는 그 한계의 2.6배. 재고를 8개 버킷 행으로 나누면 행 경합이 8분의 1로 줄어 기준을 넘는지 확인.
+SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는 경로는 이 호스트에서 offered 1,000/s일 때 완료 772.7/s에서 정체([EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md)). 2,000/s 요구는 그 한계의 2.6배. 재고를 8개 버킷 행으로 나누면 행 경합이 8분의 1로 줄어 기준을 넘는지 확인
 
 ## 측정 조건
 
@@ -36,7 +36,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 - 재고 보존 검증: k6 teardown INVARIANT
 - 버킷 팔 보존 상세: capacityConserved true, notOversold true
 
-하나라도 미달이면 버킷 동작을 기본값으로 미적용(옵트인 플래그로 두거나 폐기). 기준 확인 뒤 임계값, 부하 조건 변경 판정 0건.
+하나라도 미달이면 버킷 동작을 기본값으로 미적용(옵트인 플래그로 두거나 폐기). 기준 확인 뒤 임계값, 부하 조건 변경 판정 0건
 
 ### 방법
 

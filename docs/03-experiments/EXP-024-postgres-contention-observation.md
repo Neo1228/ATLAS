@@ -5,7 +5,7 @@
 
 ## 질문과 범위
 
-Admission expiry, inventory batch reservation, coupon reservation에서 의도한 PostgreSQL row contention이 실제 blocker/waiter 관계로 나타나는지 확인. 이 실험은 throughput, API latency, 용량 한계 산정이나 운영 설정 변경을 목적으로 하지 않음.
+Admission expiry, inventory batch reservation, coupon reservation에서 의도한 PostgreSQL row contention이 실제 blocker/waiter 관계로 나타나는지 확인. 이 실험은 throughput, API latency, 용량 한계 산정이나 운영 설정 변경을 목적으로 하지 않음
 
 - Admission: 서로 다른 Seller-SKU counter를 처리하는 expiry sweep
 - Inventory: 2개 pool을 선택하는 `reserveAll` batch
@@ -33,7 +33,7 @@ Admission expiry, inventory batch reservation, coupon reservation에서 의도�
 
 ## 관측 결과
 
-`query elapsed`는 observer가 waiter를 처음 발견한 시점의 `clock_timestamp() - query_start`. Statement가 시작된 뒤 lock 대기 전까지의 시간도 포함하므로 정확한 lock-held duration이나 endpoint latency가 아님.
+`query elapsed`는 observer가 waiter를 처음 발견한 시점의 `clock_timestamp() - query_start`. Statement가 시작된 뒤 lock 대기 전까지의 시간도 포함하므로 정확한 lock-held duration이나 endpoint latency가 아님
 
 | 경로 | 관측값 (ms, 4회) | 대기 이벤트 | 상태 불변조건 |
 |---|---:|---|---|
@@ -48,11 +48,11 @@ Admission expiry, inventory batch reservation, coupon reservation에서 의도�
 
 ## 해석과 다음 판단
 
-현재 증거는 테스트가 row contention과 transaction 결과를 관측할 수 있음을 보여줌. 네 번의 sampled query age만으로 p95, RPS/TPS, connection-pool 한계, index 변경 또는 인프라 도입을 정당화하지 않음. 다음 성능 비교는 최신 JWT/API 계약을 반영하는 [Issue #248](https://github.com/Neo1228/ATLAS/issues/248)의 k6 workload가 준비된 뒤 별도 통제 환경에서 수행.
+현재 증거는 테스트가 row contention과 transaction 결과를 관측할 수 있음을 보여줌. 네 번의 sampled query age만으로 p95, RPS/TPS, connection-pool 한계, index 변경 또는 인프라 도입을 정당화하지 않음. 다음 성능 비교는 최신 JWT/API 계약을 반영하는 [Issue #248](https://github.com/Neo1228/ATLAS/issues/248)의 k6 workload가 준비된 뒤 별도 통제 환경에서 수행
 
 - `pg_blocking_pids`는 blocker backend를 확인하는 데 사용. [PostgreSQL — System Information Functions](https://www.postgresql.org/docs/current/functions-info.html)
 - 이전 inventory lock-wait 시나리오: [EXP-021](EXP-021-inventory-lock-wait.md)
 
 ## Security and ownership follow-up
 
-HMAC signatures must be compared with `MessageDigest.isEqual` to avoid timing-sensitive comparisons. Omission of `/api/sellers/{sellerId}` from a purchase target must fail closed; never infer or accept an implicit seller.
+HMAC signatures must be compared with `MessageDigest.isEqual` to avoid timing-sensitive comparisons. Omission of `/api/sellers/{sellerId}` from a purchase target must fail closed; never infer or accept an implicit seller

@@ -11,7 +11,7 @@
 
 `PAYMENT.CAPTURE.REVERSED`는 판매자 몫을 환불 분개로 뺀다(ADR-0111). 카드사 차지백에서 판매자가 이겨 그 돈이 돌아와도 원장에는 되돌리는 길이 없었다. 신호도 없었다. 차지백은 역전이 먼저 판매자 몫을 빼므로 분쟁 생성 때 보류할 몫이 남지 않아 분쟁 행이 `CLOSED`로 시작하고, 판매자 승소 결과는 끝난 행을 바꾸지 않았다.
 
-main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. 전액 역전, 분쟁 생성, `RESOLVED_SELLER_FAVOUR` 해결 순서로 보내면 판매자 몫은 capture 원화만큼 빠진 채이고 분쟁 행은 `status = CLOSED`, `review_reason = null`이다(회귀 시험이 `REVIEW` 기대에서 실패).
+main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. 전액 역전, 분쟁 생성, `RESOLVED_SELLER_FAVOUR` 해결 순서로 보내면 판매자 몫은 capture 원화만큼 빠진 채이고 분쟁 행은 `status = CLOSED`, `review_reason = null`이다(회귀 시험이 `REVIEW` 기대에서 실패)
 
 ### 1.2 PayPal 문서로 확인한 사실
 
@@ -35,7 +35,7 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 3. **원장은 역전 분개의 반대 사본이다(V19).** `payment_provider_adjustment`에 재입금 행(`kind = CREDIT_BACK`, `credited_adjustment_id` = 역전 행)을 두고, `settlement_journal`에 다섯째 모양(`source_order_id` + `source_credit_back_id`)을 더한다. 항목은 역전의 환불 분개 항목을 계정, 금액 그대로 두고 차변, 대변만 바꿔 옮긴다. 그래서 역전이 보류금에서 뺀 몫은 보류금으로, 지급 가능액에서 뺀 몫은 지급 가능액으로 돌아가고, 분개는 균형이다(V7 지연 트리거가 커밋 때 확인). 원래 분개는 바꾸지 않는다(V7 추가 전용). 잔액 읽기는 새 항목을 V10 마감 꼬리로 더한다. 시험은 역전 항목을 마감 아래로 접은 뒤 재입금해 마감 행 + 꼬리로 읽은 지급 가능액, 보류금이 역전 전과 같음을 본다.
 4. **멱등은 provider id 하나와 역전 하나다.** 같은 거래 id의 재요청은 같은 재입금을 돌려준다(`(kind, provider_resource_id)` 유일 인덱스). 다른 역전에 이미 쓴 거래 id, 이미 다른 거래로 되돌린 역전은 409다(부분 유일 인덱스 `payment_provider_adjustment_credit_back_once`와 코드 검사). 원장 분개는 `source_credit_back_id` 유일 인덱스로 한 번이다. 기록, 감사 행, 원장 반영은 주문 계층의 한 트랜잭션이고, 웹훅과 같은 순서(결제 시도 → adjustment)로 잠근다.
 5. **capture 남은 금액에서 재입금을 뺀다.** `refundedTotalsForAttempt`와 분쟁 패소 차감의 "이미 넣은 역전"(`reversedMinorForAttempt`)이 재입금을 뺀 순 역전을 쓴다. 돌아온 capture는 다시 우리 환불의 대상이다.
-6. **재입금은 역전 전액이다.** 일부만 돌아온 경우는 받지 않는다. 그 경우는 운영 가이드의 원장 정정 절차로 남긴다(재검토 조건).
+6. **재입금은 역전 전액이다.** 일부만 돌아온 경우는 받지 않는다. 그 경우는 운영 가이드의 원장 정정 절차로 남긴다(재검토 조건)
 7. 감사 행 `PAYMENT_REVERSAL_CREDITED_BACK_BY_OPERATOR`(actor = 운영자 계정 id, payload `credit_back_adjustment_id`, `reversal_adjustment_id`, `attempt_id`, `evidence`(거래 id), `amount_won`). 판매자 정산서에는 `CREDIT_BACK` 행(양수)이 생기고 기간 환불 합(`refundReversalAmountWon`)은 재입금만큼 줄어든다. 재입금이 끝나 되돌리지 않은 역전이 남지 않으면 그 capture의 `REVERSAL_CREDIT_BACK_CHECK` 검토를 `CLOSED`로 닫는다.
 
 ### 1.4 대안과 기각 이유
@@ -52,7 +52,7 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 
 ### 1.5 변이 시험
 
-변이를 하나씩 넣고 회귀 시험을 돌렸다(실행 기록은 커밋하지 않음).
+변이를 하나씩 넣고 회귀 시험을 돌렸다(실행 기록은 커밋하지 않음)
 
 | 없앤 것 | 결과 |
 |---|---|
@@ -88,7 +88,7 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 | | ⑤ | 주문 환불 요청 갱신(작업 연결) → 주문 환불 요청 갱신(상태. FK 검사로 주문, 환불 작업 `FOR KEY SHARE`) → 주문 `FOR NO KEY UPDATE` → 재고, 원장 → 환불 작업 `FOR UPDATE` → 복구 job |
 | 웹훅(짝 있음, 한 트랜잭션) | | 환불 작업 `FOR UPDATE` → 웹훅 사건 → 환불 작업 갱신 → 복구 job 갱신 → 주문 환불 요청 `FOR UPDATE` → 이후 ⑤와 같은 순서 |
 
-⑤는 주문 환불 요청 → 환불 작업이고 웹훅은 환불 작업 → 주문 환불 요청이다. ⑤의 두 번째 갱신이 키가 같은데도 FK를 검사하는 것은 같은 트랜잭션이 바로 앞 문장에서 그 행을 고쳤기 때문이다. PostgreSQL은 고치는 행 버전이 현재 트랜잭션의 것이면 키 비교 없이 FK 검사를 한다(REL_18_STABLE [`ri_triggers.c`](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/adt/ri_triggers.c)의 `RI_FKey_fk_upd_check_required`, "If the original row was inserted by our own transaction, we must fire the trigger whether or not the keys are equal").
+⑤는 주문 환불 요청 → 환불 작업이고 웹훅은 환불 작업 → 주문 환불 요청이다. ⑤의 두 번째 갱신이 키가 같은데도 FK를 검사하는 것은 같은 트랜잭션이 바로 앞 문장에서 그 행을 고쳤기 때문이다. PostgreSQL은 고치는 행 버전이 현재 트랜잭션의 것이면 키 비교 없이 FK 검사를 한다(REL_18_STABLE [`ri_triggers.c`](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/utils/adt/ri_triggers.c)의 `RI_FKey_fk_upd_check_required`, "If the original row was inserted by our own transaction, we must fire the trigger whether or not the keys are equal")
 
 재현 단계는 다음과 같다.
 
@@ -99,14 +99,14 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 5. 주문 환불 요청 행을 놓는다. 운영자가 그 행을 쥐고(`No Key Update`) 환불 작업 FK 검사에서 웹훅을 기다린다.
 6. 복구 job 행을 놓는다. 웹훅이 주문 환불 요청 행을 기다려 교착이다.
 
-`deadlock_timeout` 1초 뒤 운영자 트랜잭션이 40P01로 롤백돼 HTTP 503이 됐고, 웹훅은 반영을 마쳐 분개는 1건이었다. 서버 로그의 두 대기 문장이 CI와 같다. 실제 경합에서는 ④가 끝난 뒤 ⑤가 FK 검사에 닿기 전에 웹훅이 환불 작업 행을 잡아야 해서 드물다(로컬 50회차 0건, CI 50회차 중 1건).
+`deadlock_timeout` 1초 뒤 운영자 트랜잭션이 40P01로 롤백돼 HTTP 503이 됐고, 웹훅은 반영을 마쳐 분개는 1건이었다. 서버 로그의 두 대기 문장이 CI와 같다. 실제 경합에서는 ④가 끝난 뒤 ⑤가 FK 검사에 닿기 전에 웹훅이 환불 작업 행을 잡아야 해서 드물다(로컬 50회차 0건, CI 50회차 중 1건)
 
 ### 2.3 결정: 환불 작업 행 → 주문 환불 요청 행 → 주문 행
 
 1. **주문 계층 반영은 환불 작업 행을 먼저 잠근다.** `OrderRefundServiceImpl.finalizeRefund`(운영자 2단계, 복구 worker, 판매자 환불 마무리, 웹훅 반영)는 한 트랜잭션에서 `PaymentService.findRefundOperation`(환불 작업 `FOR UPDATE`)을 먼저 부르고 그다음 주문 환불 요청 행을 잠근다. 웹훅은 환불 작업 행을 쥔 채 같은 트랜잭션에서 여기로 오므로 두 경로의 순서가 같아진다. 예전 ③, ④, ⑤는 이 트랜잭션 하나가 됐다.
 2. **웹훅의 짝짓기는 잠그는 한 문장이다.** `PaymentRefundRepository.lockRefundsMatchingEvent`가 그 refund id를 가진 작업과 같은 capture에서 id를 아직 저장하지 못한 작업(FAILED 제외)을 `FOR UPDATE`로 함께 잠근다. 다른 트랜잭션이 그 행을 쥐고 있으면 기다렸다가 커밋된 새 행으로 조건을 다시 본다(READ COMMITTED). 짝이 있으면 짝짓기, id 미저장 작업만 있으면 재시도, 둘 다 없으면 PayPal 쪽 환불로 기록한다. ADR-0111 결정 2의 판정 순서는 그대로이고, 잠그지 않은 첫 조회 뒤 결제 시도 잠금 아래에서 refund id로 다시 찾던 두 번째 조회는 없앴다.
 3. **운영자 1단계는 환불 작업 행을 잠근 뒤 판단하고, 결제 시도 행은 잠그지 않는다.** 웹훅과 줄을 서는 곳이 환불 작업 행이라(2의 문장이 운영자가 닫는 작업을 함께 잠근다) 결제 시도 잠금은 하는 일이 없다. 예전 ①도 없앴다. PayPal 응답 기록(`executeRefundOperation`)은 원래 환불 작업 행만 잠근다.
-4. **환불 행을 잠그는 경로는 결제 시도 행을 주문 행보다 먼저 잡지 않는다.** 결제 반영(`OrderServiceImpl.applyPayment`)이 주문 행 → 결제 시도 행(`markOwnerApplied`) 순서다(2.4 첫 줄).
+4. **환불 행을 잠그는 경로는 결제 시도 행을 주문 행보다 먼저 잡지 않는다.** 결제 반영(`OrderServiceImpl.applyPayment`)이 주문 행 → 결제 시도 행(`markOwnerApplied`) 순서다(2.4 첫 줄)
 
 ### 2.4 대안과 기각 이유
 
@@ -120,7 +120,7 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 
 ### 2.5 시험과 변이
 
-결정적 시험 둘은 시험이 따로 연 연결로 한 행을 쥐고, 경합하는 경로를 그 행 앞에 하나씩 세운다. 섰는지는 그 연결 뒤에 기다리는 연결 수(`pg_blocking_pids`)로 확인하고, 서기 전에 경로가 끝나면 실패다. 그다음 행을 놓으면 먼저 선 경로가 먼저 진행한다(PostgreSQL 행 잠금 대기열).
+결정적 시험 둘은 시험이 따로 연 연결로 한 행을 쥐고, 경합하는 경로를 그 행 앞에 하나씩 세운다. 섰는지는 그 연결 뒤에 기다리는 연결 수(`pg_blocking_pids`)로 확인하고, 서기 전에 경로가 끝나면 실패다. 그다음 행을 놓으면 먼저 선 경로가 먼저 진행한다(PostgreSQL 행 잠금 대기열)
 
 - `operatorResolutionAndRefundWebhookQueueOnTheRefundOperationRow`: 환불 작업 행을 쥔다. id를 모르는 환불에 운영자 → 웹훅 순으로 세우면, 운영자가 섰을 때 작업은 아직 `UNKNOWN`이고 놓은 뒤 운영자 200, 웹훅은 운영자가 저장한 id로 짝을 찾는다. id를 아는 환불에 웹훅 → 운영자 순으로 세우면 운영자 409, 운영자 종료 감사 행 0건이다
 - `refundApplicationHoldsTheRefundOperationRowBeforeTheRefundRequestRow`: 운영자 1단계만 커밋한 상태(CI 교착 시점)에서 주문 환불 요청 행을 쥐고 주문 계층 반영을 세운다. 그동안 반영이 환불 작업 행을 쥐고 있어야 한다(다른 연결의 `FOR UPDATE NOWAIT`가 55P03). 웹훅은 환불 작업 행에서 반영 뒤에 선다
@@ -131,7 +131,7 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 | 수정 전(0bffb033) | 결정적 시험 둘 다 실패. 반영이 주문 환불 요청 행을 기다리는 동안 환불 작업 행을 쥐지 않았다(CI 교착 순서). id를 모르는 환불의 웹훅은 환불 작업 행에서 줄을 서지 않고 끝났다(결제 시도 잠금 아래 재확인에 기댐) |
 | 수정 뒤 | 둘 다 통과. 시험 클래스(7개)를 10회 연속 돌려 모두 통과했다(결정적 시험 각 10회, latch 500회차, 같은 호스트의 다른 스택으로 load1 12~19) |
 
-변이는 수정 뒤 코드에 하나씩 넣고 결정적 시험과 ADR-0111의 순차 시험 `refundWebhookForOurOwnUnpricedRefundIsNotPostedAsProviderOriginated`를 돌렸다(실행 기록은 커밋하지 않음).
+변이는 수정 뒤 코드에 하나씩 넣고 결정적 시험과 ADR-0111의 순차 시험 `refundWebhookForOurOwnUnpricedRefundIsNotPostedAsProviderOriginated`를 돌렸다(실행 기록은 커밋하지 않음)
 
 | 없앤 것 | 결과 |
 |---|---|
@@ -160,7 +160,7 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 
 ### 3.2 결정
 
-1. `OrderRefundServiceImpl.disputeHoldWon`은 진행 중 분쟁을 한 번 읽고, 그 주인(주문 또는 checkout) 중 이 판매자의 것인지는 `OrderRefundRepository.heldWonOwnedBySeller` 한 문장(`unnest` 배열 + `EXISTS` 두 개)으로 거른다. 결과(보류 원화 합, 여러 판매자 checkout은 담긴 판매자 모두에게 셈)는 바뀌지 않는다. 기존 분쟁 보류 시험이 그대로 통과하고, checkout 주인 조건을 깨는 변이를 잡는다(1.5절 표).
+1. `OrderRefundServiceImpl.disputeHoldWon`은 진행 중 분쟁을 한 번 읽고, 그 주인(주문 또는 checkout) 중 이 판매자의 것인지는 `OrderRefundRepository.heldWonOwnedBySeller` 한 문장(`unnest` 배열 + `EXISTS` 두 개)으로 거른다. 결과(보류 원화 합, 여러 판매자 checkout은 담긴 판매자 모두에게 셈)는 바뀌지 않는다. 기존 분쟁 보류 시험이 그대로 통과하고, checkout 주인 조건을 깨는 변이를 잡는다(1.5절 표)
 2. **V19에 색인을 더하지 않는다.** 각 조회는 이미 인덱스를 썼고 늘어난 것은 왕복 수였다. 판매자로 거르는 색인은 `payment_provider_adjustment`에 판매자 열이 없어(여러 판매자 checkout의 분쟁은 판매자 여럿) 만들 수 없다.
 
 ## 결과
