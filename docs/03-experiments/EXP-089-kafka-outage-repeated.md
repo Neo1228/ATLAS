@@ -158,7 +158,7 @@ CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 
 ## 삭제한 파일의 내용
 
-[EXP-091](EXP-091-kafka-first-delivery-order.md)의 PR이 `EXP-089-evidence/`의 파일 4개(JSON 3, txt 1, 합 약 2.6KB)를 저장소에서 지웠다. 결과 파일을 저장소에 두지 않는 방침 때문이고, 증거가 되는 값은 아래 표에 옮겼다. 위반 3건은 모두 `pause20`(부하 10초 뒤 broker `docker pause` 20초), relay 묶음 기본값(batch 500 이상, send-timeout PT10S, lease PT30S), workflow 1,000개(이벤트 2,000건)다. 열 의미: 토픽 사본 = 토픽에 실린 메시지 수, 고유 = `(workflowId, aggregateVersion)` 종류 수, 중복 = 사본 − 고유, 위반 = 키별 첫 전달 순서 위반 수(`outage_audit.py`의 `first_delivery_violations`), 높은 버전 뒤 재전달 = 이미 높은 버전을 받은 키에 낮은 버전이 다시 실린 수. 모든 실행에서 누락 0, 예상 밖 메시지 0, 파티션 변경 0, 최종 lag 0, 판정 `passed=false`(위반 때문).
+[EXP-091](EXP-091-kafka-first-delivery-order.md)의 PR이 `EXP-089-evidence/`의 파일 4개(JSON 3, txt 1, 합 약 2.6KB)를 저장소에서 지웠다. 결과 파일을 저장소에 두지 않는 방침 때문이고, 증거가 되는 값은 아래 표에 옮겼다. 위반 3건은 모두 `pause20`(부하 10초 뒤 broker `docker pause` 20초), relay 묶음 기본값(batch 500 이상, send-timeout PT10S, lease PT30S), workflow 1,000개(이벤트 2,000건)다. 열 의미: 토픽 사본 = 토픽에 실린 메시지 수, 고유 = `(workflowId, aggregateVersion)` 종류 수, 중복 = 사본 − 고유, 위반 = 키별 첫 전달 순서 위반 수(`outage_audit.py`의 `first_delivery_violations`), 높은 버전 뒤 재전달 = 이미 높은 버전을 받은 키에 낮은 버전이 다시 실린 수. 모든 실행에서 누락 0, 예상 밖 메시지 0, 파티션 변경 0, 최종 lag 0, 판정 `passed=false`(위반 때문)
 
 | 증거 | run_id | 조건 | 토픽 사본 / 고유 | 중복 | 중복 키 / 최대 사본 | 위반 | 높은 버전 뒤 재전달 | 최대 lag | 장애 길이(s) | 소진(s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -191,9 +191,9 @@ CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 
 ### delay2s 지터 A/B (G15, 실행함)
 
-가설(EXP-105 사전 등록 G15): 지터 500 ms가 produce 요청을 `request.timeout.ms` 5초 밖으로 밀어 낸 것이 delay2s 중복의 원인이다. 반증 조건: 지터 0에서도 같은 중복.
+가설(EXP-105 사전 등록 G15): 지터 500 ms가 produce 요청을 `request.timeout.ms` 5초 밖으로 밀어 낸 것이 delay2s 중복의 원인이다. 반증 조건: 지터 0에서도 같은 중복
 
-방법: 수정 전 코드(EXP-089 당시 relay) jar, 같은 compose, `delay2s` 조건(`tc netem delay 2000ms`, 지터 0 또는 500 ms)을 블록당 5회, 블록 순서 지터 0, 500, 500, 0(교차). `NETEM_JITTER_MS`를 하네스에 매개변수로 추가했다(기본 500, 원래 동작). 적용 확인: 블록마다 첫 실행의 `tc qdisc show`가 `delay 2s`(지터 0)와 `delay 2s 500ms`(지터 500)로 찍혔다. 부하 초당 20 workflow, 이벤트 2,000건/회, 호스트 load 18~36(맥락일 뿐 결론은 개수로 낸다).
+방법: 수정 전 코드(EXP-089 당시 relay) jar, 같은 compose, `delay2s` 조건(`tc netem delay 2000ms`, 지터 0 또는 500 ms)을 블록당 5회, 블록 순서 지터 0, 500, 500, 0(교차). `NETEM_JITTER_MS`를 하네스에 매개변수로 추가했다(기본 500, 원래 동작). 적용 확인: 블록마다 첫 실행의 `tc qdisc show`가 `delay 2s`(지터 0)와 `delay 2s 500ms`(지터 500)로 찍혔다. 부하 초당 20 workflow, 이벤트 2,000건/회, 호스트 load 18~36(맥락일 뿐 결론은 개수로 낸다)
 
 | 지터 | 회 수 | 중복이 있는 회 | 그 회의 중복 건수 | 최대 사본 | 누락 | 첫 전달 위반 | 판정 `passed` |
 | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -62,7 +62,7 @@ Q-013은 PayPal Payouts의 상인 권한, funding source, 수취 국가, 통화 
 ## 결정
 
 1. **(a)를 V1 범위로 채택한다.** 운영자 maker-checker와 MFA는 V1 Sandbox에서 **의도적으로 없는 통제**이고, 이 문서와 코드 옆 Javadoc이 그 사실을 적는다. 근거: V1은 feature flag가 꺼진 Sandbox이며 Live 자격 증명을 쓰지 않는다. 움직이는 돈이 없으므로 위협은 "Sandbox 오염"이고, 이를 막으려고 신원 모델을 바꾸는 비용이 위협보다 크다. 이 판단은 Live가 열리는 순간 무효가 된다. 그래서 gate를 문서에 적는다.
-2. **(b)는 구현하지 않는다.** 단일 신원에서는 의미가 없거나(전부 거절) 신원 모델 변경이 선행돼야 한다. 사람별 신원이 생기면 승인 전에 `verified_by`와 비교하는 한 줄 검사와 PostgreSQL 통합 테스트로 구현한다(gate 7).
+2. **(b)는 구현하지 않는다.** 단일 신원에서는 의미가 없거나(전부 거절) 신원 모델 변경이 선행돼야 한다. 사람별 신원이 생기면 승인 전에 `verified_by`와 비교하는 한 줄 검사와 PostgreSQL 통합 테스트로 구현한다(gate 7)
 3. **MFA는 (c-2)로 정한다.** MFA와 사람별 신원은 앱이 아니라 IdP나 gateway 책임이다. 앱이 기대는 전제(인증된 principal 이름이 사람 한 명을 가리킨다)는 `SettlementPayoutOperatorSecurityConfiguration` 클래스 Javadoc에 적었다.
 4. **코드 변경은 테스트 1개로 한정한다.** 사실상 지급 승인과 프로필 검증의 유일한 관문인 운영자 인증 경계에 테스트가 없었다. `PayoutOperatorSecurityTest`가 두 불변식을 지킨다. (1) 자격 증명이 없거나 틀리면 401이고 어떤 서비스도 호출되지 않는다. (2) 감사 actor는 요청 본문이 아니라 인증 principal이다. 운영 코드의 동작은 바꾸지 않았고, Javadoc 한 블록만 추가했다.
 

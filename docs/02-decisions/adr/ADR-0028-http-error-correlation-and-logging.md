@@ -28,7 +28,7 @@
 - 사용자 제공 ID의 canonical 채택은 upstream 검증과 trust boundary 요구로 제외
 - 모든 도메인 예외의 ERROR 기록은 예상 가능한 4xx 충돌의 오류 경보 오염과 중복 로그 유발로 제외
 
-MDC context 전파 범위는 동기 HTTP 요청. 비동기 executor 또는 provider 작업의 context 전파 필요성은 실측, 검증 뒤 별도 결정. 분산 tracing과 새 logging framework는 현재 범위 외.
+MDC context 전파 범위는 동기 HTTP 요청. 비동기 executor 또는 provider 작업의 context 전파 필요성은 실측, 검증 뒤 별도 결정. 분산 tracing과 새 logging framework는 현재 범위 외
 
 ## 검증
 

@@ -1,6 +1,6 @@
 # EXP-013: Gate 4 20분 로컬 보정
 
-**상태:** 완료(보고서 전용). **추적:** [이슈 #81](https://github.com/Neo1228/ATLAS/issues/81).
+**상태:** 완료(보고서 전용). **추적:** [이슈 #81](https://github.com/Neo1228/ATLAS/issues/81)
 
 ## 목적과 범위
 

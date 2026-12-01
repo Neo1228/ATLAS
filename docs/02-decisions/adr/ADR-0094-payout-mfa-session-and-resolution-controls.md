@@ -21,7 +21,7 @@ ADR-0092는 운영자를 account JWT로 식별하고 TOTP 등록을 요구하지
 ## 결정
 
 1. **MFA 사용을 현재 enrollment generation에 묶는다(V6).** `refresh_token_family.mfa_verified_at`을 추가한다. 비밀번호만으로 발급된 family는 NULL이고, TOTP 또는 일회용 recovery code로 MFA challenge를 완료한 family만 발급 시각을 기록한다. `PayoutOperatorAuthenticationConverter`는 JWT `sid` family와 현재 `account_mfa_secret.enabled_at`을 함께 읽고 `family.mfa_verified_at >= mfa.enabled_at`일 때만 운영자 권한을 준다. Refresh는 같은 family와 표식을 이어 간다. 이미 존재하던 session은 `NULL`이라 거절되며 새 MFA challenge가 필요하다.
-2. **Family 생성 시각만으로 MFA를 추론하지 않는다.** MFA disable/re-enrollment는 새 `enabled_at`을 만든다. 이전 enrollment에서 MFA를 거친 session은 새 enrollment 시각보다 오래되어야 하고, 새 enrollment의 TOTP challenge를 마친 session만 통과한다(H4b, EXP-102).
+2. **Family 생성 시각만으로 MFA를 추론하지 않는다.** MFA disable/re-enrollment는 새 `enabled_at`을 만든다. 이전 enrollment에서 MFA를 거친 session은 새 enrollment 시각보다 오래되어야 하고, 새 enrollment의 TOTP challenge를 마친 session만 통과한다(H4b, EXP-102)
 3. **money-moving payout 조치의 4-eyes를 PostgreSQL trigger로 강제한다(V6).**
 
    | 조치 | 구분 | 4-eyes 규칙 | 이유 |

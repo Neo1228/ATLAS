@@ -1,15 +1,15 @@
 # EXP-016: Buyer checkout 판매자 분할 비교
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문)
 
 **상태:** benchmark 기록 ,  JWT enforcement 이전 실행
 
 > [!WARNING]
-> 현재 Seller API는 JWT를 요구합니다. 이 k6 setup은 Bearer token을 보내지 않으므로 account/Seller onboarding을 현재 인증 계약에 맞춘 뒤 재실행해야 합니다. 기존 결과는 당시 구현 기준으로 보존.
+> 현재 Seller API는 JWT를 요구합니다. 이 k6 setup은 Bearer token을 보내지 않으므로 account/Seller onboarding을 현재 인증 계약에 맞춘 뒤 재실행해야 합니다. 기존 결과는 당시 구현 기준으로 보존
 
 ## 목적과 범위
 
-동일한 두 Cart line이 한 SellerOrder로 합쳐지는 경로(A)와 서로 다른 SellerOrder 두 개로 분리되는 경로(B)를 비교. HTTP request RPS, 완료된 checkout session TPS/latency, JVM과 PostgreSQL 지표를 수집. Q-008의 `2.78 sessions/s`는 합성 arrival input이며 운영 traffic 수요나 capacity로 해석하지 않음.
+동일한 두 Cart line이 한 SellerOrder로 합쳐지는 경로(A)와 서로 다른 SellerOrder 두 개로 분리되는 경로(B)를 비교. HTTP request RPS, 완료된 checkout session TPS/latency, JVM과 PostgreSQL 지표를 수집. Q-008의 `2.78 sessions/s`는 합성 arrival input이며 운영 traffic 수요나 capacity로 해석하지 않음
 
 ## 환경·데이터·workload
 
@@ -118,7 +118,7 @@ docker compose --profile observability --profile loadtest run --rm k6 run \
 - 기본 120초 pilot: `ceil((278 / 100) × 120) = 334`개/SKU. 60초 calibration: 167개/SKU
 - 각 session은 SKU별 1개씩 소비. Checkout 총액은 `2 × UNIT_PRICE_WON`
 
-Timed workload는 4 HTTP request: Cart line 추가 2회, `POST /api/buyers/{buyerRef}/cart/checkout`, 응답의 checkoutId로 `POST /api/checkouts/{checkoutId}/payment`. 각 iteration은 고유 buyerRef/idempotency key 사용. A는 child order 1개, B는 2개 생성 확인. 당시 deterministic payment test adapter의 `paymentState=CAPTURED`만 완료로 계산.
+Timed workload는 4 HTTP request: Cart line 추가 2회, `POST /api/buyers/{buyerRef}/cart/checkout`, 응답의 checkoutId로 `POST /api/checkouts/{checkoutId}/payment`. 각 iteration은 고유 buyerRef/idempotency key 사용. A는 child order 1개, B는 2개 생성 확인. 당시 deterministic payment test adapter의 `paymentState=CAPTURED`만 완료로 계산
 
 Seeded rows는 DB에 지속되고 API 삭제 endpoint가 없다. 각 controlled run 사이에는 해당 EXP-016 Compose project만 제거하고 `--volumes`로 PostgreSQL state를 초기화한 뒤 migrations를 다시 적용한다. 매 run은 새 RUN_ID와 동일한 fresh schema/seed policy를 사용한다.
 
@@ -137,7 +137,7 @@ Seeded rows는 DB에 지속되고 API 삭제 endpoint가 없다. 각 controlled 
 
 ### Controlled 결과 — fresh DB, local synthetic workload
 
-세 run마다 profile별 DB를 초기화. 각 run은 120초, `2.78 sessions/s`, fixed `1 VU`, line 2개, 동일 KRW total, SKU당 initial stock 334. Stock은 `ceil(2.78 × 120)`으로 산정.
+세 run마다 profile별 DB를 초기화. 각 run은 120초, `2.78 sessions/s`, fixed `1 VU`, line 2개, 동일 KRW total, SKU당 initial stock 334. Stock은 `ceil(2.78 × 120)`으로 산정
 
 | Profile | Sessions | HTTP RPS median [min–max] | Checkout TPS median [min–max] | 오류/dropped |
 |---|---:|---:|---:|---:|
@@ -149,13 +149,13 @@ Seeded rows는 DB에 지속되고 API 삭제 endpoint가 없다. 각 controlled 
 | one-seller | 30.5 [28–31] | 47 [46–48] | 59.67 [59.35–68.72] |
 | two-seller | 30 [30–32] | 50 [48–54.7] | 59.68 [59.01–68.68] |
 
-two-seller p95 중앙값은 3ms(약 6.4%) 높았으나 run ranges overlap. p99 중앙값은 사실상 동일; p99는 334 samples/run 수준의 descriptive value. 이 결과는 Seller split의 안정적인 latency 증가를 입증하지 않음. Arrival rate는 test input으로 고정했으므로 처리 용량을 의미하지 않음.
+two-seller p95 중앙값은 3ms(약 6.4%) 높았으나 run ranges overlap. p99 중앙값은 사실상 동일; p99는 334 samples/run 수준의 descriptive value. 이 결과는 Seller split의 안정적인 latency 증가를 입증하지 않음. Arrival rate는 test input으로 고정했으므로 처리 용량을 의미하지 않음
 
 - k6 controlled run JSON: `A1`, `A2`, `A3`; `B1`, `B2`, `B3`
 
 ### 상태 무결성 smoke
 
-성능 비교와 분리한 5초 검증. Profile마다 fresh DB에서 14 sessions를 실행했으며 error/dropped `0`. 이 smoke의 latency는 A/B 비교에 사용하지 않음.
+성능 비교와 분리한 5초 검증. Profile마다 fresh DB에서 14 sessions를 실행했으며 error/dropped `0`. 이 smoke의 latency는 A/B 비교에 사용하지 않음
 
 - **one-seller:** 14 checkout / 14 PurchaseOrder / 28 OrderItem. Inventory pool `2/2` 보존, capacity `28 = 28`, 모두 claimed. Payment capture `14/14`; journal balance, gross allocation `14/14`
 - **two-seller:** 14 checkout / 28 PurchaseOrder / 28 OrderItem. Inventory pool `2/2` 보존, capacity `28 = 28`, 모두 claimed. Payment capture `14/14`; journal balance, gross allocation `14/14`
@@ -172,7 +172,7 @@ two-seller p95 중앙값은 3ms(약 6.4%) 높았으나 run ranges overlap. p99 �
 | Hikari active connection max | 1 | 1 | 같은 local run profile |
 | PostgreSQL deadlock count | 0 | 0 | fresh DB profile |
 
-Process CPU/JVM heap maxima도 `one-seller`/`two-seller`에 기록. 해당 lookback은 app startup, pilot, idle을 포함하므로 A/B resource 승패 비교에 사용하지 않음. Host settings: 11 logical CPU/18GiB; Docker VM 4 CPU/약 9.7GiB. Compose에 CPU/memory quota는 설정하지 않음.
+Process CPU/JVM heap maxima도 `one-seller`/`two-seller`에 기록. 해당 lookback은 app startup, pilot, idle을 포함하므로 A/B resource 승패 비교에 사용하지 않음. Host settings: 11 logical CPU/18GiB; Docker VM 4 CPU/약 9.7GiB. Compose에 CPU/memory quota는 설정하지 않음
 
 ### 판단과 한계
 

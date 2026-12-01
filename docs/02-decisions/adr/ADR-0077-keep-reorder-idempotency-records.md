@@ -13,7 +13,7 @@ Reorder는 terminal Cart Order의 line을 Buyer의 Cart에 합산하고, 같은 
 
 정리하지 않는다. record를 영구 보존하고 코드는 바꾸지 않는다. 아래 재검토 조건 중 하나가 확인되면 다시 판단한다.
 
-근거는 로컬 측정이다(PostgreSQL 18.6, 100만 행 이하, 합성 데이터. 조건과 한계는 [EXP-083](../../03-experiments/EXP-083-reorder-idempotency-retention.md)).
+근거는 로컬 측정이다(PostgreSQL 18.6, 100만 행 이하, 합성 데이터. 조건과 한계는 [EXP-083](../../03-experiments/EXP-083-reorder-idempotency-retention.md))
 
 | 항목 | 값 |
 | --- | --- |
@@ -32,7 +32,7 @@ Reorder는 terminal Cart Order의 line을 Buyer의 Cart에 합산하고, 같은 
 하나라도 해당하면 정리 정책(TTL 또는 cascade)을 다시 설계한다.
 
 1. `pg_total_relation_size('order_reorder_request')`가 1 GiB에 도달한다. 이 임계값은 측정에서 나온 값이 아니라 점검 시점을 정하는 판단값이다. 측정 환산(추정)으로는 typical 약 350만 행, 상한 근처 key 약 68만 행에 해당한다.
-2. Order 삭제 또는 Buyer 데이터 삭제 기능이 생긴다. 지금 FK `source_order_id`가 삭제를 막고, cascade에는 `source_order_id` index가 필요하다(100만 행에서 31.6 MB, +10.2%).
+2. Order 삭제 또는 Buyer 데이터 삭제 기능이 생긴다. 지금 FK `source_order_id`가 삭제를 막고, cascade에는 `source_order_id` index가 필요하다(100만 행에서 31.6 MB, +10.2%)
 3. `Idempotency-Key` 유효 기간이 API 계약으로 정해진다.
 4. 같은 key 재시도가 Cart를 바꾸지 않는 방식으로 Reorder 효과가 바뀌어 record 없이도 중복 합산이 일어나지 않게 된다. 이때는 정리가 정확성 위험 없이 가능하다.
 

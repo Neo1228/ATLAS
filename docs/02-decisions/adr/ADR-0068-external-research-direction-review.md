@@ -22,7 +22,7 @@ Redis gate와 이벤트 로그를 자체 측정으로 만든 뒤, 약한 곳이 
 - 코드 결함(코드로 확인, 영향 크기는 미측정):
   1. 승인 때 차감한 수량을 예약 실패, 취소, 만료 때 돌려주는 경로가 없다. 5초 TTL 재시드만 치유한다. 그 사이는 과잉 거절(stale-low)이 생기고, 근사값에 기댄 거절이 DB 확정 소진과 같은 409로 나간다.
   2. 재시드가 `availableStock`을 읽는데 "승인됐지만 아직 DB에 없는 건"이 빠져 있어 주기적으로 과다 승인(stale-high)이 생긴다. DB가 거절하므로 안전하지만 낭비다.
-  3. 재고가 큰 SKU에서는 거절이 없어 보호도 없다. 재고 카운팅과 용량 기반 shedding이 섞여 있다([Amazon Builders' Library](https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload), [Stripe](https://stripe.com/blog/rate-limiters)).
+  3. 재고가 큰 SKU에서는 거절이 없어 보호도 없다. 재고 카운팅과 용량 기반 shedding이 섞여 있다([Amazon Builders' Library](https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload), [Stripe](https://stripe.com/blog/rate-limiters))
 - Redis 복제, AOF는 확인된 쓰기도 잃을 수 있다([복제 문서](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/)). 효율 필터로서는 허용되지만 정확성 장치로 쓰면 안 된다([Kleppmann](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html))
 - 더 단순한 후보: 품절 음성 캐시. location이 부족을 알린 SKU만 짧은 TTL로 기억하면 거절 비용(workflow 행, DB 트랜잭션, location 호출)이 모두 사라진다. 음성 캐시 선례: [RFC 2308](https://www.rfc-editor.org/rfc/rfc2308), [RFC 5861](https://www.ietf.org/rfc/rfc5861)
 - 조치(구현 완료): ① 반환 경로 — 예약 실패, 취소 때 `release`, 예약 확정 때 `confirm`(멱등 Lua, 확정된 건은 돌려주지 않음). ② 재시드가 "승인됐지만 예약 전" 수량을 빼도록 pending 계정 추가. ③ gate 거절 메시지를 DB 확정 소진과 구분. ④ Redis 없는 변형(`PrecheckStockAdmissionService`)에 품절 음성 캐시(기본 1초) 추가. 두 방식의 같은 세션 짝 반복 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md))에서 1,000/s는 잡음 안에서 같았고(처리량 비 중앙값 1.007, 팔당 n=6) 2,000/s는 precheck가 더 안정적이어서 기본 gate 후보를 precheck로 정했다. 보강 jar로 다시 비교한 [EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)(2,000/s, 팔당 n=4)에서는 두 방식의 처리량이 구분되지 않았다(중앙값 Redis 1,964/s, precheck 1,974/s)
@@ -32,8 +32,8 @@ Redis gate와 이벤트 로그를 자체 측정으로 만든 뒤, 약한 곳이 
 - 맞는 것: 오케스트레이터 + 내구 workflow 행, 멱등키와 파라미터 불일치 거절, TTL 예약, cancel-before-reserve tombstone([Seata fence](https://seata.apache.org/blog/seata-tcc-fence), [AWS 멱등 API](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)), 외부 호출은 트랜잭션 밖([Brandur 2017-10-27](https://brandur.org/idempotency-keys)), claim을 capture 앞에 두는 pivot 배치([Microsoft Saga 문서](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga)), 같은 행 CAS lease fencing, SKIP LOCKED
 - 공백(우선순위순):
   1. `NEEDS_REVIEW`가 관측되지 않는다. 특히 원격 재고가 CLAIMED로 남으면 TTL이 구하지 못해 영구 차감된다. 결제 쪽에는 운영자 API가 있는데 예약 쪽에는 없다. **이번에 gauge 2개를 추가했다**(`atlas.order.inventory.needs_review`, `..needs_review_claimed`). 운영자 조회, 재시도, 강제 해제 API는 아직 없다.
-  2. cancel이 `INVALID_STATE`로 거절되면 "이미 claim됨"으로 추정해 restore하는 것은 오류 코드로 상태를 추론하는 구조다. location에 상태 의존형 멱등 `release` API를 두는 쪽이 낫다. 단, restore는 결제 쪽 "capture 확정 실패"가 기록된 뒤에만 호출돼야 하며 그 코드는 이번에 읽지 않았다(미확인).
-  3. tombstone 보존, 정리 정책이 없다(location 모듈에 삭제 쿼리가 없음).
+  2. cancel이 `INVALID_STATE`로 거절되면 "이미 claim됨"으로 추정해 restore하는 것은 오류 코드로 상태를 추론하는 구조다. location에 상태 의존형 멱등 `release` API를 두는 쪽이 낫다. 단, restore는 결제 쪽 "capture 확정 실패"가 기록된 뒤에만 호출돼야 하며 그 코드는 이번에 읽지 않았다(미확인)
+  3. tombstone 보존, 정리 정책이 없다(location 모듈에 삭제 쿼리가 없음)
   4. 주문당 DB 트랜잭션 5.6~5.9건([EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md) 기준선 n=3) 가운데 일부만 본질적이다. 외부 호출 수 + 1이 하한에 가깝고, 읽기 트랜잭션이 섞여 있을 가능성이 크다(추정). 읽기와 쓰기를 분리해 재측정하기 전에는 상태 수를 줄이는 리팩터링을 하지 않는다.
 - 방향: 범용 saga 프레임워크는 만들지 않고 현재의 DB lease queue를 더 단단하게 한다. lease 큐가 5개를 넘거나 장기 타이머, 사람 승인, 이력 UI 요구가 겹치면 workflow 엔진을 평가한다(엔진도 상태 전이마다 DB에 쓰므로 처리량 이득은 아니다, [Temporal](https://temporal.io/blog/scaling-temporal-the-basics)). Redis에는 재고 정본을 두지 않고 효율용 필터로만 쓴다(Shopify 사례)
 
@@ -48,11 +48,11 @@ Redis gate와 이벤트 로그를 자체 측정으로 만든 뒤, 약한 곳이 
 
 ## 후속 작업(우선순위)
 
-1. 짝 반복 측정 결과로 ADR-0066 확정 또는 하향(진행 중).
-2. EXP-061를 xmin 안전 cursor와 무손실 단언(16 writer, 롤백, 지연 커밋, consumer 재시작, replay)으로 재검증.
-3. Redis gate를 유지한다면 반환 경로(멱등 INCRBY)나 pending 반영을 추가하고 gate 거절을 "재시도 가능"으로 구분.
+1. 짝 반복 측정 결과로 ADR-0066 확정 또는 하향(진행 중)
+2. EXP-061를 xmin 안전 cursor와 무손실 단언(16 writer, 롤백, 지연 커밋, consumer 재시작, replay)으로 재검증
+3. Redis gate를 유지한다면 반환 경로(멱등 INCRBY)나 pending 반영을 추가하고 gate 거절을 "재시도 가능"으로 구분
 4. 예약 `NEEDS_REVIEW` 운영자 API(구현 완료: 조회와 `release` 재실행, README 참조). location의 상태 의존형 `release` API와 tombstone 정리는 남았다.
-5. 읽기/쓰기 트랜잭션 분리 계측 후 약 5.6~5.9 재해석.
+5. 읽기/쓰기 트랜잭션 분리 계측 후 약 5.6~5.9 재해석
 
 ## 한계
 

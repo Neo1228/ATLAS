@@ -1,12 +1,12 @@
 # EXP-033: existing PostgreSQL/Hikari capacity probe
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문)
 
 **상태:** Two remote 4-vCPU synthetic runs complete ,  no production capacity/SLO claim
 
 ## 목적과 경계
 
-Use existing Compose, k6, Prometheus, and Hikari metrics before changing pool sizing or adding cache infrastructure. Runs were executed on GitHub Actions, not the user's laptop. Workload is the existing one-seller checkout flow; it does **not** measure review/wishlist read QPS or repeated-key cache hit rate.
+Use existing Compose, k6, Prometheus, and Hikari metrics before changing pool sizing or adding cache infrastructure. Runs were executed on GitHub Actions, not the user's laptop. Workload is the existing one-seller checkout flow; it does **not** measure review/wishlist read QPS or repeated-key cache hit rate
 
 ## Environment and method
 
@@ -24,7 +24,7 @@ Use existing Compose, k6, Prometheus, and Hikari metrics before changing pool si
 | 11.12 | 1 / 2 | 33.02 / 32.98 | 1333/1335 → 1334/1335 | 2 → 1 | 18/39/61.68 → 19/41/69 | 0 / 0 |
 | 44.48 | 4 / 6 | 130.49 / 130.25 | 5307/5338 → 5312/5338 | 31 → 26 | 13/31/89 → 16/37/117.78 | 0 / 0 |
 
-VU headroom reduced the high-rate drops from 31 to 26, but **26/5,338 = 0.49%** of planned iterations still dropped. The configured constant-arrival rate was therefore not fully sustained; this run does not establish a clean capacity ceiling.
+VU headroom reduced the high-rate drops from 31 to 26, but **26/5,338 = 0.49%** of planned iterations still dropped. The configured constant-arrival rate was therefore not fully sustained; this run does not establish a clean capacity ceiling
 
 ## Hikari and expiry metrics (adjusted run)
 
@@ -34,11 +34,11 @@ VU headroom reduced the high-rate drops from 31 to 26, but **26/5,338 = 0.49%** 
 | 11.12 | 1 | 1 | 10 | 0 | 0 | 0 / 0 / 0 | 28 / 164 / 167 ms |
 | 44.48 | 1 | 2 | 10 | 0 | 0 | 0 / 0 / 0 | 23 / 190 / 189 ms |
 
-`hikaricp.connections.active` is sampled at 5-second intervals, so brief peaks may be missed. These figures show **no observed Hikari queueing/timeouts in the sampled windows**, including the achieved ~130 HTTP RPS workload; they do not prove that the pool can never saturate. Hikari config was not overridden for this run; runtime metric reports max 10.
+`hikaricp.connections.active` is sampled at 5-second intervals, so brief peaks may be missed. These figures show **no observed Hikari queueing/timeouts in the sampled windows**, including the achieved ~130 HTTP RPS workload; they do not prove that the pool can never saturate. Hikari config was not overridden for this run; runtime metric reports max 10
 
-The run recorded one Prometheus application target (`up=1`) per scenario. Hikari timeouts stayed zero. Expiry workers had no due rows; the `changed{workflow}` counters now appear as explicit zero values. Timer values reflect idle sweeps and are not loaded expiry throughput.
+The run recorded one Prometheus application target (`up=1`) per scenario. Hikari timeouts stayed zero. Expiry workers had no due rows; the `changed{workflow}` counters now appear as explicit zero values. Timer values reflect idle sweeps and are not loaded expiry throughput
 
-The aggregate Prometheus HTTP p95 query mixes setup and all routes; it is not interpreted as a buyer-route SLO. k6 session p95 above is the primary workload measurement.
+The aggregate Prometheus HTTP p95 query mixes setup and all routes; it is not interpreted as a buyer-route SLO. k6 session p95 above is the primary workload measurement
 
 ## Decision and limitations
 

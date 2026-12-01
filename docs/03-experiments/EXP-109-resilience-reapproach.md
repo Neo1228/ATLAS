@@ -193,7 +193,7 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 
 ### 사전 등록 보강 (2026-11-26 23:36, 위치 상한·크기 산정·brownout·연결 거부 칸의 측정 전)
 
-위치 상한 칸(`LOC20c20`, `LOC40c20`, `LOCctlc20`), 크기 산정(`Z5`), `brown`, `refuse`, A6 `cap`, `none`, A2 `cap`은 모두 이 커밋 뒤에 실행한다(실행 시각은 결과 표의 칸 시작 시각이 근거).
+위치 상한 칸(`LOC20c20`, `LOC40c20`, `LOCctlc20`), 크기 산정(`Z5`), `brown`, `refuse`, A6 `cap`, `none`, A2 `cap`은 모두 이 커밋 뒤에 실행한다(실행 시각은 결과 표의 칸 시작 시각이 근거)
 
 | # | 가설 | 반증 조건 | 지표 |
 |---|---|---|---|
@@ -211,7 +211,7 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 1. "현재 옵트인 상한을 유지하고 다른 것은 바꾸지 않는다"가 기본이다. 다른 arm이 이를 이기려면 (가) `step`, `cap`, `hang` 중 두 곳 이상에서 D < 0.05를 유지하고, (나) `none` 대조 칸에서 정상 요청을 거절하지 않고(거절 0, UNKNOWN 증가 ≤ 2%), (다) A1-20 대비 doomed thread-seconds 또는 장애 뒤 복구 초에서 30% 이상 우월해야 한다.
 2. 새 의존성(Resilience4j)은 ADR로 대안을 비교하고 직접 구현이 작으면 직접 구현한다.
 3. 기본값은 동작을 바꾸지 않는다(0 = 꺼짐). 0이 아닌 기본값은 3a, 3b의 정상 in-flight 최댓값에 안전 여유(최소 2배)가 있다는 증거가 있을 때만 정한다.
-4. 요청 스레드 호출만 대상이고 거절은 보내기 전이다. 결제 모듈은 Micrometer에 의존하지 않는다(평범한 훅).
+4. 요청 스레드 호출만 대상이고 거절은 보내기 전이다. 결제 모듈은 Micrometer에 의존하지 않는다(평범한 훅)
 
 ## 대안
 
@@ -230,7 +230,7 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 
 ## 결과
 
-실행: 2026-11-26 20:38 ~ 2026-11-27 03:23 KST, Apple Silicon Mac(Colima VM) 한 대, 호스트 잠금(`measure-lock.sh`)을 쥔 구간에서만 측정했다. 앱은 기준 커밋 bootJar에 실험 arm 한 클래스를 얹은 jar(위치 상한 칸은 이 PR의 운영 코드 jar), PostgreSQL 18.7, JDK 25. 칸마다 새 JVM과 새 데이터베이스(시드 복사). 컨테이너는 잠금을 쥔 동안에만 띄웠다. 총 153칸(구매자 경로 칸 123, 위치 칸 30)을 모두 n=3으로 실행했다. 마지막 보강 묶음(크기 산정, brownout, 연결 거부, A6, A2 `cap`, 위치 30/s, 부족한 3번째 반복)은 2026-11-27 02:19~03:23에 실행했다. 그 뒤 3일째 새벽(03:39~04:00) 후속 보강으로 A3 brownout, A1-20 12/s, 위치 상한 평상시 40/s(거절 계수기 수집)와 장애 40/s 양성 대조를 n=3으로 더 실행했다(앞 두 묶음과 합쳐 위치 상한 칸은 이 후속 실행의 값을 쓴다).
+실행: 2026-11-26 20:38 ~ 2026-11-27 03:23 KST, Apple Silicon Mac(Colima VM) 한 대, 호스트 잠금(`measure-lock.sh`)을 쥔 구간에서만 측정했다. 앱은 기준 커밋 bootJar에 실험 arm 한 클래스를 얹은 jar(위치 상한 칸은 이 PR의 운영 코드 jar), PostgreSQL 18.7, JDK 25. 칸마다 새 JVM과 새 데이터베이스(시드 복사). 컨테이너는 잠금을 쥔 동안에만 띄웠다. 총 153칸(구매자 경로 칸 123, 위치 칸 30)을 모두 n=3으로 실행했다. 마지막 보강 묶음(크기 산정, brownout, 연결 거부, A6, A2 `cap`, 위치 30/s, 부족한 3번째 반복)은 2026-11-27 02:19~03:23에 실행했다. 그 뒤 3일째 새벽(03:39~04:00) 후속 보강으로 A3 brownout, A1-20 12/s, 위치 상한 평상시 40/s(거절 계수기 수집)와 장애 40/s 양성 대조를 n=3으로 더 실행했다(앞 두 묶음과 합쳐 위치 상한 칸은 이 후속 실행의 값을 쓴다)
 
 ### 3a 실제 Sandbox 지연 (총 1,498호출, 연산당 n = 299~300, 시간대 4개)
 
@@ -255,7 +255,7 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 
 ### 3b 구매자 결제 경로, 용량 제한 가짜 서버
 
-열 정의: D = 장애 시작 + 3 s ~ 장애 끝 구간에서 의존성을 쓰지 않는 카탈로그 요청 중 지연 > 1 s 또는 비2xx 비율. PayPal in-flight 최댓값은 요청 스레드가 동시에 PayPal을 기다린 호출 수(arm 카운터, 1 Hz). Tomcat busy 열은 앱에서 지표가 나오지 않은 앞 24칸 안팎에서 `-`다(실행 중간에 `mbeanregistry`를 켜서 고쳤다. 그 칸의 busy는 PayPal in-flight와 D로 갈음했다). 결제 POST는 장애 구간(20 s, 약 160건)의 응답을 `AUTHORIZATION_PENDING`(성공)/`UNKNOWN`/503으로 센 값이고 반복 셋이 `/`로 이어진다. 거절 수와 doomed 스레드 s(예외로 끝난 호출이 스레드를 묶은 시간)는 arm 카운터, 도달 호출은 가짜 서버가 장애 구간에 받은 PayPal 호출 수, 복구 s는 장애 끝 뒤 결제 성공이 90% 이상으로 돌아온 시각. 각 칸 값은 반복 순서대로 `/`로 이어붙였다(n = 반복 수).
+열 정의: D = 장애 시작 + 3 s ~ 장애 끝 구간에서 의존성을 쓰지 않는 카탈로그 요청 중 지연 > 1 s 또는 비2xx 비율. PayPal in-flight 최댓값은 요청 스레드가 동시에 PayPal을 기다린 호출 수(arm 카운터, 1 Hz). Tomcat busy 열은 앱에서 지표가 나오지 않은 앞 24칸 안팎에서 `-`다(실행 중간에 `mbeanregistry`를 켜서 고쳤다. 그 칸의 busy는 PayPal in-flight와 D로 갈음했다). 결제 POST는 장애 구간(20 s, 약 160건)의 응답을 `AUTHORIZATION_PENDING`(성공)/`UNKNOWN`/503으로 센 값이고 반복 셋이 `/`로 이어진다. 거절 수와 doomed 스레드 s(예외로 끝난 호출이 스레드를 묶은 시간)는 arm 카운터, 도달 호출은 가짜 서버가 장애 구간에 받은 PayPal 호출 수, 복구 s는 장애 끝 뒤 결제 성공이 90% 이상으로 돌아온 시각. 각 칸 값은 반복 순서대로 `/`로 이어붙였다(n = 반복 수)
 
 #### 시나리오 `none`
 
@@ -397,12 +397,12 @@ A6 `cap`, `none`(보강 칸): A6 `cap` D = 0 3/3, 성공 결제 33, 58, 59건(A1
 ## 결정
 
 1. PayPal: **ADR-0098의 옵트인 상한을 유지하고 다른 것은 바꾸지 않는다**(기본 0 유지). breaker, 적응형 한도, 읽기 timeout 변경은 도입하지 않는다. 기본값을 켜지 않는 이유: 평상시 in-flight는 도착률 × 평균 지연(8/s에서 평균 약 10, 최댓값 12~16)이고 상한 20은 16/s에서 거절한다. 운영 PayPal의 도착률과 지연을 이 환경에서 측정할 수 없어 안전한 고정값을 정할 근거가 없다.
-2. 위치 서비스: **옵트인 상한을 추가한다**(`atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`, 기본 0). `LocationCallBulkhead`(application 모듈 `service.impl`, 약 35줄)가 요청 스레드 호출만 세고 넘으면 위치 서비스에 보내기 전에 `RETRYABLE_UNKNOWN`(`INVENTORY_BUSY`)으로 거절한다. 복구 worker는 세지도 거절하지도 않는다. 근거: ADR-0099.
+2. 위치 서비스: **옵트인 상한을 추가한다**(`atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`, 기본 0). `LocationCallBulkhead`(application 모듈 `service.impl`, 약 35줄)가 요청 스레드 호출만 세고 넘으면 위치 서비스에 보내기 전에 `RETRYABLE_UNKNOWN`(`INVENTORY_BUSY`)으로 거절한다. 복구 worker는 세지도 거절하지도 않는다. 근거: ADR-0099
 3. 크기 산정 공식: 평상시 in-flight ≈ 호출 도착률 × 평균 지연(PayPal Sandbox 평균 1.24 s: λ = 12/s에서 14.7~16.2, 16/s에서 21.1~22.5로 확인). 상한은 `도착률 × 평균 지연 × 1.5` 이상 Tomcat 최대 스레드(40) 미만으로 둔다(8/s에서 최소 약 15, 12/s에서 약 22). 16/s까지 거절 없이 쓰려면 30이 필요하다.
 
 ## 회귀 시험과 변이 확인
 
-`HttpLocationClientTest`에 1개를 추가했다(MockWebServer, 서블릿 요청은 `RequestContextHolder`로 흉내 낸다). 상한 1에서 한 요청 스레드 호출이 응답을 기다리는 동안 (1) 다른 요청 스레드 호출은 `RETRYABLE_UNKNOWN`/`INVENTORY_BUSY`로 거절되고 서버가 받은 요청이 1건에 그치며, (2) 요청 밖 스레드(복구 worker)는 같은 시점에 위치 서버에 도달해 응답을 받고, (3) 거절 계수기가 1이다. 위치 호출은 HTTP 클라이언트 경계라 AGENTS.md의 기준대로 MockWebServer를 썼다(이 경계에는 PostgreSQL 상태가 없다).
+`HttpLocationClientTest`에 1개를 추가했다(MockWebServer, 서블릿 요청은 `RequestContextHolder`로 흉내 낸다). 상한 1에서 한 요청 스레드 호출이 응답을 기다리는 동안 (1) 다른 요청 스레드 호출은 `RETRYABLE_UNKNOWN`/`INVENTORY_BUSY`로 거절되고 서버가 받은 요청이 1건에 그치며, (2) 요청 밖 스레드(복구 worker)는 같은 시점에 위치 서버에 도달해 응답을 받고, (3) 거절 계수기가 1이다. 위치 호출은 HTTP 클라이언트 경계라 AGENTS.md의 기준대로 MockWebServer를 썼다(이 경계에는 PostgreSQL 상태가 없다)
 
 | 코드 | 결과 |
 |---|---|

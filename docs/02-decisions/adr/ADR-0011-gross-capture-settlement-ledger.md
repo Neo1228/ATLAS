@@ -8,8 +8,8 @@
 
 ## 배경
 
-초기 원장 설계는 `PaymentAttempt`의 AUTHORIZE/CAPTURE/VOID operation 결과 재조정 방식. 현재 provider 연동은 PayPal Sandbox이며 [ADR-0026](ADR-0026-paypal-sandbox-payments.md)에 정의.
-Internal ledger는 확인된 capture/refund 기록. Provider/bank statement reconciliation, fee/reserve와 회계 정정 정책은 [Q-006](../../01-requirements/requirements-index.md#assumptions-and-open-questions)에서 관리.
+초기 원장 설계는 `PaymentAttempt`의 AUTHORIZE/CAPTURE/VOID operation 결과 재조정 방식. 현재 provider 연동은 PayPal Sandbox이며 [ADR-0026](ADR-0026-paypal-sandbox-payments.md)에 정의
+Internal ledger는 확인된 capture/refund 기록. Provider/bank statement reconciliation, fee/reserve와 회계 정정 정책은 [Q-006](../../01-requirements/requirements-index.md#assumptions-and-open-questions)에서 관리
 
 ## 결정
 
@@ -29,7 +29,7 @@ Internal ledger는 확인된 capture/refund 기록. Provider/bank statement reco
 
 ## 현재 경계와 미결 정책
 
-이 원장은 내부 capture receivable/payable 기록이며 PSP 실제 정산 완료 증명과 무관. 아래 항목은 별도 결정 전까지 미구현.
+이 원장은 내부 capture receivable/payable 기록이며 PSP 실제 정산 완료 증명과 무관. 아래 항목은 별도 결정 전까지 미구현
 
 - PSP 거래 증빙의 수집, 대조 및 unmatched/duplicate provider transaction 대응
 - 수수료, 보류금, 순지급액, 지급 일정, 실행, 실제 송금

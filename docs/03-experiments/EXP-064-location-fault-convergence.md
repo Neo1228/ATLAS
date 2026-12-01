@@ -7,7 +7,7 @@
 
 ## 왜 했는가
 
-[EXP-053](EXP-053-inventory-location-failure-load.md)은 응답 유실과 JVM 재시작을 각각 1회 확인. 장애 혼재 시 어긋남 발생 여부, 실패 유형이 겹치는 조합은 미확인. 기존 통합 테스트는 장애 하나를 정해 두고 결과를 확인하는 방식이라, 예상하지 못한 조합은 확인 불가.
+[EXP-053](EXP-053-inventory-location-failure-load.md)은 응답 유실과 JVM 재시작을 각각 1회 확인. 장애 혼재 시 어긋남 발생 여부, 실패 유형이 겹치는 조합은 미확인. 기존 통합 테스트는 장애 하나를 정해 두고 결과를 확인하는 방식이라, 예상하지 못한 조합은 확인 불가
 
 ## 환경과 방법
 
@@ -50,11 +50,11 @@ flowchart TD
 
 ## 감사가 실제로 결함을 포착하는가 (음성 대조군)
 
-통과만 하는 테스트로는 감사의 결함 포착 여부 확인 불가. 그래서 "취소가 location에 적용되지 않았는데 성공 응답을 받는" 결함을 의도적으로 주입. 같은 seed 5개에서 감사는 주인 없는 예약 5건을 탐지(5회 반복 실행에서 3~8건, 실행마다 상이. 스레드 순서에 따라 달라지는 값이라 크기는 참고 대상 아님).
+통과만 하는 테스트로는 감사의 결함 포착 여부 확인 불가. 그래서 "취소가 location에 적용되지 않았는데 성공 응답을 받는" 결함을 의도적으로 주입. 같은 seed 5개에서 감사는 주인 없는 예약 5건을 탐지(5회 반복 실행에서 3~8건, 실행마다 상이. 스레드 순서에 따라 달라지는 값이라 크기는 참고 대상 아님)
 
 ## 하네스 제약: 요청 유실의 구현
 
-`MockWebServer`(okhttp3 4.12.0)의 `DISCONNECT_AT_START`는 연결을 받는 시점에 한 번만 평가되고 `dispatch()`가 돌려주는 값에서는 무시되어 빈 200 응답 발생. 따라서 이 실험에서 "요청 유실"은 요청을 읽되 적용하지 않고 응답 없이 연결을 끊는 정책(`DISCONNECT_AFTER_REQUEST`)으로 구현. 위 음성 대조군(적용되지 않은 취소에 성공 응답을 주는 결함)은 감사의 이 상태 탐지 확인 용도.
+`MockWebServer`(okhttp3 4.12.0)의 `DISCONNECT_AT_START`는 연결을 받는 시점에 한 번만 평가되고 `dispatch()`가 돌려주는 값에서는 무시되어 빈 200 응답 발생. 따라서 이 실험에서 "요청 유실"은 요청을 읽되 적용하지 않고 응답 없이 연결을 끊는 정책(`DISCONNECT_AFTER_REQUEST`)으로 구현. 위 음성 대조군(적용되지 않은 취소에 성공 응답을 주는 결함)은 감사의 이 상태 탐지 확인 용도
 
 ## 이 결과가 증명하는 것과 아닌 것
 
@@ -79,4 +79,4 @@ flowchart TD
 ./gradlew :atlas-application:test --tests com.atlas.order.LocationFaultConvergenceIntegrationTest
 ```
 
-seed별 요약은 `atlas-application/build/fault-convergence/`에 쌓이며 git에서 제외. 위 수치는 2026-11-23 실행의 표준 출력 발췌.
+seed별 요약은 `atlas-application/build/fault-convergence/`에 쌓이며 git에서 제외. 위 수치는 2026-11-23 실행의 표준 출력 발췌

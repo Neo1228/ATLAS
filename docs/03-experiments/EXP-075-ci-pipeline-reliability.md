@@ -9,7 +9,7 @@
 
 ### 1. 429는 3건이었고 shard가 3번으로 몰리지 않았다
 
-`gh run list --workflow backend-ci.yml --limit 300`이 돌려준 실행 300건(2026-11-19 11:39Z~11-24 11:37Z)에서 실패한 13건의 로그를 `gh run view --log-failed`로 분류했다. 아래 표는 job 하나가 120초를 넘고 취소되지 않은 "전체 검사" 실행만 센 값이라 실패가 12건이고, 나머지 1건은 120초 미만에 끝난 단일 job 실행이다(429 아님).
+`gh run list --workflow backend-ci.yml --limit 300`이 돌려준 실행 300건(2026-11-19 11:39Z~11-24 11:37Z)에서 실패한 13건의 로그를 `gh run view --log-failed`로 분류했다. 아래 표는 job 하나가 120초를 넘고 취소되지 않은 "전체 검사" 실행만 센 값이라 실패가 12건이고, 나머지 1건은 120초 미만에 끝난 단일 job 실행이다(429 아님)
 
 | 구조 | 전체 검사 실행 | 429로 실패 | 테스트 실패 등 |
 | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ H4의 근거: [Sonatype의 429 안내](https://central.sonatype.org/faq/429-erro
 
 ### 3. 결함의 구조적 원인은 로그로 확인됐다
 
-429가 "왜 났는가"는 설명하지 못했지만 "왜 노출되는가"는 확인했다. draft PR #598은 테스트 전에 `:atlas-application:testRuntimeClasspath`를 해석하고 `~/.gradle/caches/modules-2/files-2.1`의 jar 수를 전후로 세는 진단 step을 넣었다(저장소에 병합하지 않음).
+429가 "왜 났는가"는 설명하지 못했지만 "왜 노출되는가"는 확인했다. draft PR #598은 테스트 전에 `:atlas-application:testRuntimeClasspath`를 해석하고 `~/.gradle/caches/modules-2/files-2.1`의 jar 수를 전후로 세는 진단 step을 넣었다(저장소에 병합하지 않음)
 
 - shard가 복원한 캐시(`verify`가 저장한 것)에는 jar 242개(150 MB)가 있었다. 해석 뒤에는 247개(162 MB)였다. **새로 받은 5개가 429가 난 5개와 같다.** application 테스트의 런타임 전용 전이 의존성(`kafka-clients`의 snappy, lz4, zstd, `micrometer-registry-prometheus`의 exposition formats)이고, `verify`는 `check -x :atlas-application:test`라 `testRuntimeClasspath`를 해석하지 않는다
 - shard 4개는 캐시를 읽기만 하므로 **모든 실행, 모든 shard가 이 5개를 Maven Central에서 다시 받는다**: 실행당 jar 요청 20건(4 × 5). 12 shard-job(3회 × 4) 전부 5개였다. 해석과 다운로드에 걸린 시간은 중앙값 6.0초(범위 2.8~9.0초, n=12)다
@@ -76,7 +76,7 @@ draft PR #598의 `--profile` 보고서(shard 4개 × 2회 = 8개, `verify` 2개)
 
 ### 6. `docs-lint.yml` 실패는 16건이었고 결함 4건이 섞여 있었다
 
-같은 기간 300건 중 실패 16건은 모두 `PR checklist` job이었다(`Markdown lint`는 0건).
+같은 기간 300건 중 실패 16건은 모두 `PR checklist` job이었다(`Markdown lint`는 0건)
 
 | 원인 | 건수 | 분류 |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ draft PR #598의 `--profile` 보고서(shard 4개 × 2회 = 8개, `verify` 2개)
 | `fixup!` 커밋 제목 | 1 | 작성 실수 |
 | **이미 병합된 PR의 `edited` 이벤트**에서 `fatal: Invalid revision range` | 4 | **워크플로 결함** |
 
-결함 4건(#568, #569, #571, #573)은 모두 이미 병합된 PR이 06:26Z(병합 8~81분 뒤)에 갱신되어(`edited`) 실행됐고 `git log BASE..HEAD`가 `Invalid revision range`로 실패했다. head 커밋이 체크아웃에 없다는 것까지는 로그로 확인했다. 병합 때 head 브랜치가 지워졌기 때문이라는 설명은 정황이다(#573은 병합 2분 뒤 `head_ref_deleted` 이벤트를 확인했고 나머지 3건은 확인하지 않았다). 병합된 PR에 빨간 표시만 남는 소음이고 병합을 막지는 않았다. 또한 작성 실수 12건 중 본문 검사 11건은 `console.error`만 써서 check annotation이 "exit code 1"뿐이었다(메시지는 전체 로그에만 있다).
+결함 4건(#568, #569, #571, #573)은 모두 이미 병합된 PR이 06:26Z(병합 8~81분 뒤)에 갱신되어(`edited`) 실행됐고 `git log BASE..HEAD`가 `Invalid revision range`로 실패했다. head 커밋이 체크아웃에 없다는 것까지는 로그로 확인했다. 병합 때 head 브랜치가 지워졌기 때문이라는 설명은 정황이다(#573은 병합 2분 뒤 `head_ref_deleted` 이벤트를 확인했고 나머지 3건은 확인하지 않았다). 병합된 PR에 빨간 표시만 남는 소음이고 병합을 막지는 않았다. 또한 작성 실수 12건 중 본문 검사 11건은 `console.error`만 써서 check annotation이 "exit code 1"뿐이었다(메시지는 전체 로그에만 있다)
 
 ## 대안 비교
 

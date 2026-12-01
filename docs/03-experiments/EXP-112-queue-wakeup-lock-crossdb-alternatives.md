@@ -45,7 +45,7 @@
 
 ### 측정 지표 (run마다, 테이블별)
 
-`pg_stat_user_tables`의 `n_tup_upd`, `n_tup_hot_upd`, `n_live_tup`, `n_dead_tup`, `autovacuum_count`, `autovacuum_vacuum` 소요 시간(로그), 테이블, 인덱스 크기 증가(`pg_relation_size`), 총 WAL 바이트(`pg_current_wal_lsn` 차와 `pg_stat_wal`), 완료 일감당 WAL, 청구 호출 지연 p50/p95/p99(클라이언트 측정, 호출당), 생성→청구 대기 시간(`now - available_at`), 처리량(청구/s, 완료/s), 호스트 load1.
+`pg_stat_user_tables`의 `n_tup_upd`, `n_tup_hot_upd`, `n_live_tup`, `n_dead_tup`, `autovacuum_count`, `autovacuum_vacuum` 소요 시간(로그), 테이블, 인덱스 크기 증가(`pg_relation_size`), 총 WAL 바이트(`pg_current_wal_lsn` 차와 `pg_stat_wal`), 완료 일감당 WAL, 청구 호출 지연 p50/p95/p99(클라이언트 측정, 호출당), 생성→청구 대기 시간(`now - available_at`), 처리량(청구/s, 완료/s), 호스트 load1
 
 ### 가설과 반증 조건 (실행 전 등록, 실행 뒤에 바꾸지 않는다)
 
@@ -183,7 +183,7 @@ Q9~Q11이 모두 성립하면 인덱스 2개를 V8로 출하한다(데이터를 
 
 ### 쌍 run: A0 대 A5, 같은 창에서 동시에 실행(n=2쌍, 이 뒤 6팔 동시 창 2개가 더해져 깨끗한 쌍은 모두 4개)
 
-두 팔을 같은 호스트 부하 아래 동시에 돌린 run이다. 시작 load1 7.86(1분 평균), 끝 load1 11.64, 보인 라벨은 `queuetx`뿐(오염 기준 미해당). 범위는 두 run의 최소–최대.
+두 팔을 같은 호스트 부하 아래 동시에 돌린 run이다. 시작 load1 7.86(1분 평균), 끝 load1 11.64, 보인 라벨은 `queuetx`뿐(오염 기준 미해당). 범위는 두 run의 최소–최대
 
 | 지표(10분, 워밍업 제외) | A0 현행 | A5 부분 인덱스 2개 |
 |---|---|---|
@@ -236,11 +236,11 @@ Q9~Q11이 모두 성립하면 인덱스 2개를 V8로 출하한다(데이터를 
 | `resume` p50 (ms) | 62.3–72.4 | 67.5–81.4 | 63.2–74.4 | 62.9–74.4 | 58.1–64.8 | 1.2–1.4 |
 | 지급 `claim` p50 (ms) | 44.2–49.4 | 49.3–50.1 | 44.7–56.3 | 47.9–56.9 | 43.1–51.1 | 5.1–5.3 |
 
-같은 창 안에서 A0에 대한 비(창별 값의 최소–최대): 청구 p50은 A1 0.95–1.00, A2 1.00–1.03, A3 0.92–0.94, A4 1.12–1.18, A5 0.91. 청구 p99는 A1 0.77–1.23, A2 0.98–1.11, A3 0.89–0.92, A4 0.83–1.29, A5 0.99–1.41. WAL/일감은 A1 0.98, A2 0.99–1.00, A3 0.99–1.00, A4 1.00–1.01, A5 0.99–1.00. A4의 질의 수 감소는 창 1에서 5.0배(0.0913 → 0.0182), 창 2에서 4.7배(0.0886 → 0.0189), 완료 일감은 36,779 대 37,299(−1.4%), 37,053 대 37,176(−0.3%).
+같은 창 안에서 A0에 대한 비(창별 값의 최소–최대): 청구 p50은 A1 0.95–1.00, A2 1.00–1.03, A3 0.92–0.94, A4 1.12–1.18, A5 0.91. 청구 p99는 A1 0.77–1.23, A2 0.98–1.11, A3 0.89–0.92, A4 0.83–1.29, A5 0.99–1.41. WAL/일감은 A1 0.98, A2 0.99–1.00, A3 0.99–1.00, A4 1.00–1.01, A5 0.99–1.00. A4의 질의 수 감소는 창 1에서 5.0배(0.0913 → 0.0182), 창 2에서 4.7배(0.0886 → 0.0189), 완료 일감은 36,779 대 37,299(−1.4%), 37,053 대 37,176(−0.3%)
 
-창 3(오염: 끝 load1 20.05, 라벨 `eps`, `notify` 컨테이너): 청구 p50이 8.7(A0), 10.0(A5), 8.7(A1), 9.2(A2), 8.9(A3), 10.5(A4) ms, p99가 179.7, 218.7, 193.6, 186.1, 203.1, 258.7 ms로 모든 팔이 5~10배 느려졌다. 서버 쪽 카운터는 깨끗한 창과 같다(HOT 3.3/3.6/3.2/3.2/0.0/2.9%, 죽은 튜플 비율 14.2/14.1/14.3/3.3/14.1/14.1%).
+창 3(오염: 끝 load1 20.05, 라벨 `eps`, `notify` 컨테이너): 청구 p50이 8.7(A0), 10.0(A5), 8.7(A1), 9.2(A2), 8.9(A3), 10.5(A4) ms, p99가 179.7, 218.7, 193.6, 186.1, 203.1, 258.7 ms로 모든 팔이 5~10배 느려졌다. 서버 쪽 카운터는 깨끗한 창과 같다(HOT 3.3/3.6/3.2/3.2/0.0/2.9%, 죽은 튜플 비율 14.2/14.1/14.3/3.3/14.1/14.1%)
 
-창 4(오염: 시작 `measure-lock.sh status`부터 다른 에이전트의 라벨 컨테이너 `eps`, `notify`가 보였고 끝 load1 25.18, 모든 팔 새 컨테이너): 청구 p50이 10.7(A0), 10.9(A5), 9.8(A1), 10.2(A2), 10.0(A3), 13.0(A4) ms, p99가 291.5, 234.6, 235.4, 256.2, 289.5, 339.6 ms. 서버 쪽 카운터는 깨끗한 창과 같은 방향이다: HOT 3.1/3.5/3.0/2.9/0.0/2.8%, WAL 4.61/4.57/4.57/4.61/4.61/4.64 KB/일감, 죽은 튜플 비율 14.1/14.0/14.2/3.3/14.1/14.2%, 표+인덱스 증가 9,904/9,304/19,200/8,776/11,016/11,080 KB, 청구 질의 수/완료 일감 0.07/0.08/0.07/0.07/0.07/0.01, `resume` p50 265.1/6.7/290.5/263.0/269.2/237.7 ms, 지급 `claim` p50 315.0/40.7/337.6/370.2/530.5/379.3 ms.
+창 4(오염: 시작 `measure-lock.sh status`부터 다른 에이전트의 라벨 컨테이너 `eps`, `notify`가 보였고 끝 load1 25.18, 모든 팔 새 컨테이너): 청구 p50이 10.7(A0), 10.9(A5), 9.8(A1), 10.2(A2), 10.0(A3), 13.0(A4) ms, p99가 291.5, 234.6, 235.4, 256.2, 289.5, 339.6 ms. 서버 쪽 카운터는 깨끗한 창과 같은 방향이다: HOT 3.1/3.5/3.0/2.9/0.0/2.8%, WAL 4.61/4.57/4.57/4.61/4.61/4.64 KB/일감, 죽은 튜플 비율 14.1/14.0/14.2/3.3/14.1/14.2%, 표+인덱스 증가 9,904/9,304/19,200/8,776/11,016/11,080 KB, 청구 질의 수/완료 일감 0.07/0.08/0.07/0.07/0.07/0.01, `resume` p50 265.1/6.7/290.5/263.0/269.2/237.7 ms, 지급 `claim` p50 315.0/40.7/337.6/370.2/530.5/379.3 ms
 
 ### Q2 별도 시험: 청구 문장 단독 HOT 비율 (부하와 무관한 개수)
 
@@ -397,7 +397,7 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 
 #### 해시 균일성과 충돌 개수 (3a-3)
 
-템플릿 12개 × 1,000,000개(합 12,000,000개), 서로 다른 키 문자열 수는 템플릿마다 1,000,000(중복 키 0).
+템플릿 12개 × 1,000,000개(합 12,000,000개), 서로 다른 키 문자열 수는 템플릿마다 1,000,000(중복 키 0)
 
 | 템플릿 | n | 서로 다른 키 | 길이 | 하위 32비트 쌍(관측 / 기대) z | 상위 32비트 쌍 z | 64비트 쌍 |
 |---|---:|---:|---|---|---|---:|
@@ -725,7 +725,7 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 
 ### 오염 run 표 (load1 > 12 또는 queuetx 외 라벨 컨테이너가 시작·끝 status에 있음; 헤드라인 수치에 쓰지 않음)
 
-해당 run 없음.
+해당 run 없음
 
 ### 오염 run의 B/A 비율
 
@@ -814,13 +814,13 @@ atlas-prodlike-kafka-1 69.87%
 | 초과 예약 0건 | 방식 B 라운드 6277 중 0건(포기 3건 별도) | 충족 |
 | 새 경로당 재시도 래퍼가 늘지 않음 | 저장소에 `40001` 재시도 인프라 0건. 도입하면 `lockSellerPayouts` 14곳 모두와 응용 계층 바깥 트랜잭션(3개 클래스, `@Transactional` 18개)을 SERIALIZABLE로 바꾸고 각 최외곽에 재시도를 둬야 한다(시제품 43줄 래퍼 1개 + 호출부 변경). 일부만 바꾸면 S3 B2처럼 불변식이 깨진다 | 불충족 |
 
-경쟁 정도별(같은 판매자, 1 / 4 / 16 클라이언트; 32는 이 표 시점에는 B를 돌리지 못했고 아래 "3c 추가 측정"에서 실행(B/A 0.185)) B의 중단/커밋: 0.00회 / 1.30회 / 8.77회. 포기(재시도 10번 소진) 건수: 0 / 116 / 1534(각 칸 요청 2757 / 3557 / 5258건 중). 처리량 B/A: 0.869 / 0.770 / 0.351. B의 p50은 hot 4에서 A보다 낮지만(3.8 대 12.6 ms) p95, p99는 높다(70.1/121.2 대 15.4/17.7 ms; 지연은 커밋된 요청만 센다). 논리적 경쟁이 없는 own 16에서도 B/A 0.219, 중단/커밋 2.02회.
+경쟁 정도별(같은 판매자, 1 / 4 / 16 클라이언트; 32는 이 표 시점에는 B를 돌리지 못했고 아래 "3c 추가 측정"에서 실행(B/A 0.185)) B의 중단/커밋: 0.00회 / 1.30회 / 8.77회. 포기(재시도 10번 소진) 건수: 0 / 116 / 1534(각 칸 요청 2757 / 3557 / 5258건 중). 처리량 B/A: 0.869 / 0.770 / 0.351. B의 p50은 hot 4에서 A보다 낮지만(3.8 대 12.6 ms) p95, p99는 높다(70.1/121.2 대 15.4/17.7 ms; 지연은 커밋된 요청만 센다). 논리적 경쟁이 없는 own 16에서도 B/A 0.219, 중단/커밋 2.02회
 
 **실패 경로(채택했다면)**: 재시도를 소진한 요청은 호출자에게 실패로 올라가고 불변식은 지켜진다(방식 B 초과 0건). 저장소의 `GlobalExceptionHandler`는 `PessimisticLockingFailureException`, `55P03`, `40P01`을 503 + `Retry-After`로 바꾸고 같은 `Idempotency-Key` 재시도를 안전하다고 적고 있다. `40001`이 어느 예외 타입으로 올라오는지는 Spring 경로에서 실행해 확인하지 못했다. 호출자가 재시도하지 않으면 그 요청은 사라진다.
 
-**결정을 뒤집을 작업 부하 성질**: 이 표에서 B가 A에 가장 가까운 칸은 hot 1(B/A 0.869, 중단 0)과 hot 4(0.770)이고(각 n=1) 어느 칸도 0.9에 못 미쳤다. 뒤집으려면 (1) 같은 판매자 동시 요청이 사실상 1개이거나 (2) 가드가 읽는 집합이 인덱스 페이지 범위가 아니라 판매자별 한 행이어서 서로 다른 판매자가 같은 인덱스 페이지를 읽기 락으로 공유하지 않아야 하고 (3) hot 1에서도 보이는 SERIALIZABLE 기록 비용(처리량 0.869배)이 줄어야 한다. (1)이면 락도 경합하지 않아 얻는 것이 없고, (2), (3)은 경로 재설계(읽기 집합 축소)가 먼저다. 이 표의 절제(기간, 키 조회 제거)에서도 own 16 중단이 커밋당 0.17회로 5%를 넘으므로 조회 제거만으로는 모자란다(구조 칸, n=1).
+**결정을 뒤집을 작업 부하 성질**: 이 표에서 B가 A에 가장 가까운 칸은 hot 1(B/A 0.869, 중단 0)과 hot 4(0.770)이고(각 n=1) 어느 칸도 0.9에 못 미쳤다. 뒤집으려면 (1) 같은 판매자 동시 요청이 사실상 1개이거나 (2) 가드가 읽는 집합이 인덱스 페이지 범위가 아니라 판매자별 한 행이어서 서로 다른 판매자가 같은 인덱스 페이지를 읽기 락으로 공유하지 않아야 하고 (3) hot 1에서도 보이는 SERIALIZABLE 기록 비용(처리량 0.869배)이 줄어야 한다. (1)이면 락도 경합하지 않아 얻는 것이 없고, (2), (3)은 경로 재설계(읽기 집합 축소)가 먼저다. 이 표의 절제(기간, 키 조회 제거)에서도 own 16 중단이 커밋당 0.17회로 5%를 넘으므로 조회 제거만으로는 모자란다(구조 칸, n=1)
 
-**되돌리기**: 코드를 바꾸지 않았으므로 되돌릴 것이 없다(이 영역은 측정 결과만 올림).
+**되돌리기**: 코드를 바꾸지 않았으므로 되돌릴 것이 없다(이 영역은 측정 결과만 올림)
 
 ### 삭제한 파일의 내용
 
@@ -966,7 +966,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 ### 오염 run (추가 측정)
 
-해당 run 없음.
+해당 run 없음
 
 | label | 예약/s | 커밋 | 시도 | 40001 | 포기 | load1 시작/끝 | 라벨 시작/끝 | 오염 |
 |---|---|---|---|---|---|---|---|---|
@@ -1012,7 +1012,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 ## 영역 4 결과: 두 DB 원자성, 2PC 시제품 대 현행 workflow (X1~X5)
 
-측정 대상은 order DB(`order_inventory_*` 테이블)와 location DB(`inventory_*` 테이블)에 실제 마이그레이션(order `V1`~`V6`, location `V1`~`V4`)을 적용한 PostgreSQL 18.6 컨테이너 두 개(`max_prepared_transactions=64`, 컨테이너당 2 CPU, 2 GB)다. 현행, 2PC 모두 실제 저장소의 SQL(`INSERT ... ON CONFLICT`, `claim`, `UPDATE ... available_quantity >= ?`, 펜싱 `UPDATE`)을 그대로 복사해 쓰고 HTTP 호출만 같은 프로세스의 DB 왕복으로 대체했다(문서 방법 절의 "HTTP 제외").
+측정 대상은 order DB(`order_inventory_*` 테이블)와 location DB(`inventory_*` 테이블)에 실제 마이그레이션(order `V1`~`V6`, location `V1`~`V4`)을 적용한 PostgreSQL 18.6 컨테이너 두 개(`max_prepared_transactions=64`, 컨테이너당 2 CPU, 2 GB)다. 현행, 2PC 모두 실제 저장소의 SQL(`INSERT ... ON CONFLICT`, `claim`, `UPDATE ... available_quantity >= ?`, 펜싱 `UPDATE`)을 그대로 복사해 쓰고 HTTP 호출만 같은 프로세스의 DB 왕복으로 대체했다(문서 방법 절의 "HTTP 제외")
 
 ### 가설별 결과 (영역 4 결과: 두 DB )
 
@@ -1096,7 +1096,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 | 장애 시 수동 단계 | 자동 복구, `NEEDS_REVIEW` 상태 처리만 코드에 존재 | 고아 발견(`pg_prepared_xacts`) → 결정 로그 조회 → `COMMIT`/`ROLLBACK PREPARED` → vacuum 기준점 확인(4단계, 시제품 기준) |
 | 상태, 보상 코드(실측 행 수) | `LocationReservationServiceImpl` 732행, 보상 메서드 5개 합 70행, 예약 경로 메서드 5개 합 138행, 상태 enum 7개+10개, 관련 토큰 28개 파일 148행(`COMPENSAT` 등), 위치 쪽 `V2` 마이그레이션 tombstone 6행 | 결정 로그 클래스 57행, prepare, finish 보조 25행, `sweep_once` 22행, sweep 프로세스 27행, 코디네이터 결정 17행, 합 148행(운영 하드닝 없는 최소 구현) |
 
-`LocationReservation*`(order, application)와 location 예약 클래스 전체는 11개 파일 1,989행이다(명령: 파일별 `wc -l` 합).
+`LocationReservation*`(order, application)와 location 예약 클래스 전체는 11개 파일 1,989행이다(명령: 파일별 `wc -l` 합)
 
 ### 한계
 
@@ -1148,13 +1148,13 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 구동 스크립트와 원자료(JSON, 로그)는 저장소에 올리지 않았다(실험 산출물 규칙). 이력에서 복원할 파일이 아니라 아래 설명으로 재현한다.
 
-**영역 1 큐 하네스(Python, psycopg3 스레드).** run 하나는 PostgreSQL 18.6 컨테이너 하나(CPU 2, 메모리 2 GB, `shared_preload_libraries=pg_stat_statements`, `log_autovacuum_min_duration=0`)에 V1~V6을 적용한 DB다. 준비 단계에서 FK 3개(`payment_recovery_job`의 시도, 환불 FK, 지급 outbox의 `payout_id` FK)를 하네스 한정으로 떼고, `payment_attempt` 50만 행과 그에 대응하는 완료된 `payment_recovery_job` 50만 행, 완료된 지급 outbox 10만 행을 삽입하고 `VACUUM (ANALYZE)` 후 `pg_stat_reset()`, `pg_stat_statements_reset()`, `CHECKPOINT`한다. 부하 프로세스 6개가 동시에 돌았다: (1) 결제 복구 생애, 도착 포아송 60/s: `enqueueAttempt`(INSERT … ON CONFLICT DO NOTHING) → 50~300 ms 뒤 `markAttemptForApplication` → 20 ms 뒤 `markAttemptApplied`, 3%는 지연 2초 뒤 worker 경로로 간다. (2) 결제 복구 worker 2개: 1초마다 `expireExhausted`, `resumeExpiredApprovalWaits(10)`, `claimNextDue(1)`을 최대 10번(일감이 없으면 중단). 청구한 일감은 200 ms 처리 뒤 80%는 `markForApplication` + `complete`, 나머지는 `reschedule`. (3) workflow: 도착 30/s INSERT, worker 1초마다 `claimNextDue`를 일감이 없을 때까지 최대 100번, 10 ms 처리 뒤 90%는 `RESERVED` → `CLAIMED`, 10%는 `RETRY_PENDING`. (4) webhook: 도착 5/s, worker 1초마다 reaper와 `claimDue`를 최대 10번, 30%는 실패 재예약, 70%는 완료(DELETE). (5) 지급: 도착 2/s, worker 5초마다 `claim(10)`, 증거 기록 뒤 60%는 `WAITING_PROVIDER`, 40%는 `COMPLETED`. (6) 이벤트 릴레이 2개: 0.2초마다 `claimLease` → 이벤트 조회 → `advanceFenced` 또는 `releaseLease`. 쓴 SQL은 저장소의 문장(`PaymentRecoveryRepository`, `LocationReservationRepository`, `PayPalWebhookRetryRepository`, `JdbcPayoutDispatchStore`, `ReservationEventRepository`)을 그대로 옮기고 클라이언트 시각 인자만 서버 시각으로 바꿨다. 호출 지연은 호출 하나를 `time.perf_counter()`로 쟀다. 스냅샷은 워밍업 끝과 run 끝에 `pg_stat_user_tables`(`n_tup_ins/upd/hot_upd/del`, `n_live_tup`, `n_dead_tup`, `autovacuum_count`, 크기), `pg_stat_wal`(`wal_bytes`, `wal_fpi`), 15초마다 죽은 튜플 시계열, 끝에 `pg_stat_statements` 상위 40개. A5는 준비 단계에서 인덱스 2개를 추가한다. 쌍 run은 A0 컨테이너 2개와 A5 컨테이너 2개를 같은 호스트 잠금 보유 중 동시에 시작했다(앞선 동시 3 run이 끝난 컨테이너를 다시 시작해 사용했으므로 이력이 약 57.5만 행으로 자랐다).
+**영역 1 큐 하네스(Python, psycopg3 스레드).** run 하나는 PostgreSQL 18.6 컨테이너 하나(CPU 2, 메모리 2 GB, `shared_preload_libraries=pg_stat_statements`, `log_autovacuum_min_duration=0`)에 V1~V6을 적용한 DB다. 준비 단계에서 FK 3개(`payment_recovery_job`의 시도, 환불 FK, 지급 outbox의 `payout_id` FK)를 하네스 한정으로 떼고, `payment_attempt` 50만 행과 그에 대응하는 완료된 `payment_recovery_job` 50만 행, 완료된 지급 outbox 10만 행을 삽입하고 `VACUUM (ANALYZE)` 후 `pg_stat_reset()`, `pg_stat_statements_reset()`, `CHECKPOINT`한다. 부하 프로세스 6개가 동시에 돌았다: (1) 결제 복구 생애, 도착 포아송 60/s: `enqueueAttempt`(INSERT … ON CONFLICT DO NOTHING) → 50~300 ms 뒤 `markAttemptForApplication` → 20 ms 뒤 `markAttemptApplied`, 3%는 지연 2초 뒤 worker 경로로 간다. (2) 결제 복구 worker 2개: 1초마다 `expireExhausted`, `resumeExpiredApprovalWaits(10)`, `claimNextDue(1)`을 최대 10번(일감이 없으면 중단). 청구한 일감은 200 ms 처리 뒤 80%는 `markForApplication` + `complete`, 나머지는 `reschedule`. (3) workflow: 도착 30/s INSERT, worker 1초마다 `claimNextDue`를 일감이 없을 때까지 최대 100번, 10 ms 처리 뒤 90%는 `RESERVED` → `CLAIMED`, 10%는 `RETRY_PENDING`. (4) webhook: 도착 5/s, worker 1초마다 reaper와 `claimDue`를 최대 10번, 30%는 실패 재예약, 70%는 완료(DELETE). (5) 지급: 도착 2/s, worker 5초마다 `claim(10)`, 증거 기록 뒤 60%는 `WAITING_PROVIDER`, 40%는 `COMPLETED`. (6) 이벤트 릴레이 2개: 0.2초마다 `claimLease` → 이벤트 조회 → `advanceFenced` 또는 `releaseLease`. 쓴 SQL은 저장소의 문장(`PaymentRecoveryRepository`, `LocationReservationRepository`, `PayPalWebhookRetryRepository`, `JdbcPayoutDispatchStore`, `ReservationEventRepository`)을 그대로 옮기고 클라이언트 시각 인자만 서버 시각으로 바꿨다. 호출 지연은 호출 하나를 `time.perf_counter()`로 쟀다. 스냅샷은 워밍업 끝과 run 끝에 `pg_stat_user_tables`(`n_tup_ins/upd/hot_upd/del`, `n_live_tup`, `n_dead_tup`, `autovacuum_count`, 크기), `pg_stat_wal`(`wal_bytes`, `wal_fpi`), 15초마다 죽은 튜플 시계열, 끝에 `pg_stat_statements` 상위 40개. A5는 준비 단계에서 인덱스 2개를 추가한다. 쌍 run은 A0 컨테이너 2개와 A5 컨테이너 2개를 같은 호스트 잠금 보유 중 동시에 시작했다(앞선 동시 3 run이 끝난 컨테이너를 다시 시작해 사용했으므로 이력이 약 57.5만 행으로 자랐다)
 
-**Q2 시험.** 새 컨테이너에 V1~V6, `payment_recovery_job`의 시도 FK 제거, `fillfactor` 100 또는 75 설정, 행 1,500개(`PENDING`, `available_at` 과거) 삽입, `VACUUM`, `pg_stat_reset_single_table_counters`, `claimNextDue(1)` SQL을 일감이 없을 때까지 반복(1,500회), 1.5초 뒤 `n_tup_upd`, `n_tup_hot_upd` 조회. 설정마다 3회.
+**Q2 시험.** 새 컨테이너에 V1~V6, `payment_recovery_job`의 시도 FK 제거, `fillfactor` 100 또는 75 설정, 행 1,500개(`PENDING`, `available_at` 과거) 삽입, `VACUUM`, `pg_stat_reset_single_table_counters`, `claimNextDue(1)` SQL을 일감이 없을 때까지 반복(1,500회), 1.5초 뒤 `n_tup_upd`, `n_tup_hot_upd` 조회. 설정마다 3회
 
-**유휴 앱 시험.** 빌드한 앱 JAR을 JDK 25(`-Xms512m -Xmx1g`)로 호스트에서 실행해 컨테이너 PostgreSQL에 연결(`max_connections=200`, `statement_timeout=30000`, `lock_timeout=5000`, `idle_in_transaction_session_timeout=60000`), 결제 복구 워커, 이벤트 릴레이, 지급 워커를 켜고(`atlas.payment.paypal.payouts.enabled`, `…worker.enabled`, 암호화 키와 PayPal 자격 증명은 형식만 맞춘 더미), 기동 뒤 25초 지나 `pg_stat_statements_reset()` 후 60초 유휴. 시드가 있는 칸은 앱을 한 번 띄워 Flyway를 적용하고 멈춘 뒤 `payment_attempt`와 완료된 복구 일감 50만, 완료된 지급 25만, 완료된 workflow 10만을 삽입하고 `VACUUM ANALYZE`, 다시 기동.
+**유휴 앱 시험.** 빌드한 앱 JAR을 JDK 25(`-Xms512m -Xmx1g`)로 호스트에서 실행해 컨테이너 PostgreSQL에 연결(`max_connections=200`, `statement_timeout=30000`, `lock_timeout=5000`, `idle_in_transaction_session_timeout=60000`), 결제 복구 워커, 이벤트 릴레이, 지급 워커를 켜고(`atlas.payment.paypal.payouts.enabled`, `…worker.enabled`, 암호화 키와 PayPal 자격 증명은 형식만 맞춘 더미), 기동 뒤 25초 지나 `pg_stat_statements_reset()` 후 60초 유휴. 시드가 있는 칸은 앱을 한 번 띄워 Flyway를 적용하고 멈춘 뒤 `payment_attempt`와 완료된 복구 일감 50만, 완료된 지급 25만, 완료된 workflow 10만을 삽입하고 `VACUUM ANALYZE`, 다시 기동
 
-**지급 claim 계획 확대.** 같은 컨테이너에 완료된 지급 outbox를 20만, 100만 행까지 채우고 `ix_settlement_payout_dispatch_leased`를 만들기 전후의 `EXPLAIN (ANALYZE, BUFFERS)`를 읽었다(20만 행 7,402 → 10 블록, 100만 행 36,030 → 11 블록, 인덱스 8 KB).
+**지급 claim 계획 확대.** 같은 컨테이너에 완료된 지급 outbox를 20만, 100만 행까지 채우고 `ix_settlement_payout_dispatch_leased`를 만들기 전후의 `EXPLAIN (ANALYZE, BUFFERS)`를 읽었다(20만 행 7,402 → 10 블록, 100만 행 36,030 → 11 블록, 인덱스 8 KB)
 
 **영역 2.** 컨테이너에 V1~V6을 적용하고 한 프로세스에서 생산자 스레드(도착 5/s 포아송, 삽입 뒤 삽입 시각을 기록)와 워커 스레드(폴링: 주기마다 청구를 비울 때까지 반복, 주기 1 s 또는 0.2 s)를 돌려 청구 시각에서 삽입 시각을 뺐다. run 시작에 `DELETE FROM order_inventory_reservation_workflow`로 비운다. NOTIFY 변형은 삽입과 `pg_notify('wf_due','')`를 한 트랜잭션에 넣고, 리스너 연결 하나를 별도 스레드가 `notifies()`(시간 제한 없음)로 계속 돌며 알림마다 `threading.Event`를 세우고, 워커는 `Event.wait(30)` 뒤 `clear()`하고 청구를 비운다. 유휴 칸은 생산자가 없는 같은 구조로 20초 동안 청구 호출 수만 센다. W4는 `pgbench -n -c {1,8,32} -T 5 -f`로 `BEGIN; INSERT INTO wk(p) VALUES ('x'); END;`와 같은 문장에 `SELECT pg_notify('wk','')`를 더한 스크립트를 3회씩 돌렸고, `LISTEN wk`를 건 psql 연결 하나가 0.2초마다 질의를 보내 알림을 비웠다. 폐기한 첫 하네스는 알림 하나를 받고 `notifies(timeout=30, stop_after=1)` 제너레이터를 닫은 뒤 청구를 비우고 새로 열어, 비우는 동안 도착한 알림이 버려졌다.
 

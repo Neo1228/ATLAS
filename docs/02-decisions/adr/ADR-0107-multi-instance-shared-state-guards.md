@@ -7,7 +7,7 @@
 
 ## 문제
 
-app이 한 대라는 가정이 JVM 잠금, 메모리 상태, 스케줄 작업, 시계, 배포 순서에 흩어져 있었다. EXP-118이 실제 bootJar 인스턴스 2~3대와 PostgreSQL 하나로 세고 시험으로 재현한 결과는 이렇다. 인증 주체 한도는 "읽고 판단한 뒤 검증 후 기록"이라 동시 시도가 한도를 넘었다(한 주체에 오답 90건 동시, 한도 10에 인스턴스 1대 40~48건, 3대 89~90건이 검증까지 감). location claim은 lease 펜스가 0행을 돌려줘도 CLAIMED를 답했다(EXP-117 G1, 순서를 고정한 시험으로 재현). 결제 결과 반영은 잠금 밖에서 읽은 스냅숏을 썼고, 순서를 고정한 시험에서는 그 스냅숏이 `PAID`를 되돌렸지만 현행 jar 2대에서 두 요청을 다른 인스턴스로 보낸 200회(모드마다 100)에서는 한 번도 나지 않았다(H2a 반증). 만료 sweep 잠금은 session advisory lock이라 sizing-envelope가 T2에서 권장한 transaction mode pooler 뒤에서 동작하지 않았다(30초 3회에 겹침 15~24, 끝난 뒤 서버 연결에 남은 lock 1, 최장 공백 최대 6.5초).
+app이 한 대라는 가정이 JVM 잠금, 메모리 상태, 스케줄 작업, 시계, 배포 순서에 흩어져 있었다. EXP-118이 실제 bootJar 인스턴스 2~3대와 PostgreSQL 하나로 세고 시험으로 재현한 결과는 이렇다. 인증 주체 한도는 "읽고 판단한 뒤 검증 후 기록"이라 동시 시도가 한도를 넘었다(한 주체에 오답 90건 동시, 한도 10에 인스턴스 1대 40~48건, 3대 89~90건이 검증까지 감). location claim은 lease 펜스가 0행을 돌려줘도 CLAIMED를 답했다(EXP-117 G1, 순서를 고정한 시험으로 재현). 결제 결과 반영은 잠금 밖에서 읽은 스냅숏을 썼고, 순서를 고정한 시험에서는 그 스냅숏이 `PAID`를 되돌렸지만 현행 jar 2대에서 두 요청을 다른 인스턴스로 보낸 200회(모드마다 100)에서는 한 번도 나지 않았다(H2a 반증). 만료 sweep 잠금은 session advisory lock이라 sizing-envelope가 T2에서 권장한 transaction mode pooler 뒤에서 동작하지 않았다(30초 3회에 겹침 15~24, 끝난 뒤 서버 연결에 남은 lock 1, 최장 공백 최대 6.5초)
 
 ## 결정
 
@@ -17,8 +17,8 @@ app이 한 대라는 가정이 JVM 잠금, 메모리 상태, 스케줄 작업, �
 2. **결제 결과는 checkout(주문) 행 잠금 아래에서 다시 읽는다.** `CheckoutPaymentServiceImpl.applyPaymentResult`와 `OrderServiceImpl.applyPayment`는 호출자가 들고 온 스냅숏 대신 잠금을 잡은 뒤 읽은 결제 상태로 checkout과 주문 상태를 정한다. JVM 안의 `OwnerLockRegistry`는 효율(같은 JVM의 중복 PayPal 호출 감소)로만 남는다.
 3. **lease를 잃은 claim은 기록된 상태로 답한다(EXP-117 G1).** `finish()`가 lease token으로 막힌 기록의 결과를 돌려주고, `claim()`은 CLAIMED를 기록했을 때만 CLAIMED를 답한다. 기록하지 못했으면 workflow를 다시 읽어 취소, 종결은 REJECTED(호출자가 승인을 void), 그 밖은 PENDING으로 답한다. 기존 lease token이 펜스이므로 새 열이나 토큰을 더하지 않는다.
 4. **만료 sweep 잠금은 transaction 범위 advisory lock이다.** 풀에서 따로 받은 연결에 transaction을 열고 `pg_try_advisory_xact_lock`을 잡은 채 sweep을 돌린 뒤 rollback으로 푼다. transaction pooling에서도 잡기부터 풀기까지 같은 서버 연결에 머문다(PgBouncer `pool_mode=transaction` 뒤 30초 3회에 겹침 0, 남은 lock 0, 오류 0. 같은 조건에서 session lock은 겹침 15, 19, 24, 남은 lock 1). 운영 코드의 session 범위 advisory lock은 0곳이 됐다.
-5. **V13은 만들지 않는다.** H2a(다른 인스턴스의 오래된 스냅숏이 `PAID`를 되돌림)가 현행 jar 2대의 200회(모드마다 100)에서 0회라, 사전 등록한 H3b 규칙대로 DB 가드를 만들지 않고 R-mix 칸도 돌리지 않았다. 결정 2의 재조회는 순서를 고정한 시험 2개가 수정 전 실패, 수정 뒤 통과하므로 남긴다(스키마 변경 없음, 이미 잡는 행 잠금 아래 읽기 1회).
-6. **배포 제약은 코드 옆과 운영 가이드에 둔다.** JWT 서명 비밀은 모든 인스턴스가 같다(임시 키는 단일 인스턴스 전용. 임시 키로 2대를 띄우면 인증 GET 20건 중 7, 7, 14건이 401). 노드 시계는 NTP로 맞춘다. 인스턴스별 한도(bulkhead, 캐시)는 클러스터에서 N배다. 게이지는 `max`로 본다. transaction mode pooler를 넣을 때는 시간 제한을 URL `options`에서 DB 역할 설정으로 옮기고 `max_prepared_statements`를 0보다 크게 둔다(sizing-envelope 3.4).
+5. **V13은 만들지 않는다.** H2a(다른 인스턴스의 오래된 스냅숏이 `PAID`를 되돌림)가 현행 jar 2대의 200회(모드마다 100)에서 0회라, 사전 등록한 H3b 규칙대로 DB 가드를 만들지 않고 R-mix 칸도 돌리지 않았다. 결정 2의 재조회는 순서를 고정한 시험 2개가 수정 전 실패, 수정 뒤 통과하므로 남긴다(스키마 변경 없음, 이미 잡는 행 잠금 아래 읽기 1회)
+6. **배포 제약은 코드 옆과 운영 가이드에 둔다.** JWT 서명 비밀은 모든 인스턴스가 같다(임시 키는 단일 인스턴스 전용. 임시 키로 2대를 띄우면 인증 GET 20건 중 7, 7, 14건이 401). 노드 시계는 NTP로 맞춘다. 인스턴스별 한도(bulkhead, 캐시)는 클러스터에서 N배다. 게이지는 `max`로 본다. transaction mode pooler를 넣을 때는 시간 제한을 URL `options`에서 DB 역할 설정으로 옮기고 `max_prepared_statements`를 0보다 크게 둔다(sizing-envelope 3.4)
 
 ## 대안과 기각 이유
 

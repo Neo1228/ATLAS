@@ -21,7 +21,7 @@ Admission expiry worker는 due ticket rows에서 seller-SKU를 읽고 pair별 bu
 | First page, 200 rows | 176.840 ms ,  Parallel Index Scan + Incremental Sort | 2.369 ms ,  ordered Index Scan |
 | Cursor page, 200 rows | 188.910 ms ,  Parallel Index Scan + Incremental Sort | 2.585 ms ,  ordered Index Scan |
 
-V41 index는 **39 MB** for 1,000,000 active rows (including future-expiry rows in the partial index). It replaces the existing V1 expiry index, not an additional index. Candidate query selects seller/SKU from heap for the bounded page; this keeps the index smaller than including those columns.
+V41 index는 **39 MB** for 1,000,000 active rows (including future-expiry rows in the partial index). It replaces the existing V1 expiry index, not an additional index. Candidate query selects seller/SKU from heap for the bounded page; this keeps the index smaller than including those columns
 
 ## Interpretation and limits
 
@@ -32,4 +32,4 @@ V41 index는 **39 MB** for 1,000,000 active rows (including future-expiry rows i
 
 ## Reproduction
 
-`docs/03-experiments/EXP-029-admission-expiry-candidates.sql` builds the synthetic table, applies V41, and runs first/cursor `EXPLAIN (ANALYZE, BUFFERS)` queries.
+`docs/03-experiments/EXP-029-admission-expiry-candidates.sql` builds the synthetic table, applies V41, and runs first/cursor `EXPLAIN (ANALYZE, BUFFERS)` queries

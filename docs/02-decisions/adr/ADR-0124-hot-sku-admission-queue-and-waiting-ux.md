@@ -21,7 +21,7 @@
    - 표시가 없으면 장바구니 경로는 지금과 완전히 동일. 재고 수량 자동 판정 미적용
    - 재고 조회는 경로마다 다른 캐시, 원격 값을 쓰므로 "재고 100 이하"를 게이트 조건으로 삼으면 같은 SKU가 인스턴스마다 다르게 라우팅
    - 따라서 판매자 의도를 정본으로 설정
-2. **기존 queue를 Campaign 없이 재사용.** 새 표, 새 큐, Redis 미생성.
+2. **기존 queue를 Campaign 없이 재사용.** 새 표, 새 큐, Redis 미생성
    - 재사용 대상: `admission_counter` / Seller-SKU 전역 FIFO / `admission_ticket` / checkout slot / 만료 sweep / tombstone 정리
    - `admission_ticket.campaign_id`를 NULL로 허용 → Campaign 없는 ticket의 멱등 키는 `(seller_id, sku_id, idempotency_key)` unique
    - Campaign ticket의 키, TTL, FK 의미는 불변
