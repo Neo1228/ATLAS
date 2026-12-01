@@ -1,81 +1,103 @@
-# EXP-086: Admission K·ticket TTL 민감도와 PayPal AUTHORIZE 유효 기간 대비 repo 창
+# EXP-086: Admission K·TTL과 AUTHORIZE 창
 
-> 정리 안내: 이 실험의 실행 파일(`load-tests/admission-sweep/`, `load-tests/paypal-real-fault/authorization-window.mjs`)은 저장소 오염을 막으려고 삭제했다. 하네스의 동작과 실행 방법은 이 문서 끝 "삭제한 파일의 내용" 절에 적었다. 파일은 커밋 `546d8002` 이후 이력에서 복원할 수 있다.
+> 정리 안내: 실행 파일 삭제(`load-tests/admission-sweep/`, `load-tests/paypal-real-fault/authorization-window.mjs`)
+> 하네스 동작·실행 방법: 문서 끝 "삭제한 파일의 내용" 절
+> 복원: 커밋 `546d8002` 이후 이력
 
-**상태:** 로컬 합성 구매자 모형 ,  실제 서비스와 PostgreSQL 위에서 가상 시계로 실행 ,  건수 기준 결과(시간은 가상 시간) ,  운영 K/TTL 값과 운영 SLO의 근거 아님 ,  연결: [Q-003, Q-004](../01-requirements/requirements-index.md#assumptions-and-open-questions), [D-025~D-030](../00-governance/decision-log.md), [D-145](../00-governance/decision-log.md), [Issue #633](https://github.com/Neo1228/ATLAS/issues/633)
+**상태**
+- 로컬 합성 구매자 모형
+- 실제 서비스·PostgreSQL 위 가상 시계 실행
+- 건수 기준 결과(시간은 가상 시간)
+- 운영 K/TTL·SLO 근거 아님
+- 연결: [Q-003, Q-004](../01-requirements/requirements-index.md#assumptions-and-open-questions), [D-025~D-030](../00-governance/decision-log.md), [D-145](../00-governance/decision-log.md), [Issue #633](https://github.com/Neo1228/ATLAS/issues/633)
 
 ## 질문과 가설 (측정 전에 적음)
 
-Q-003과 Q-004가 열려 있는 이유는 값이 가정이기 때문이다. 이 실험은 repo 안에서 **측정으로 답할 수 있는 질문**만 다루고, 답할 수 없는 것은 아래 "측정하지 않은 것"에 적는다.
+Q-003·Q-004의 미결 이유: 값이 가정이기 때문
+- 이 실험의 범위: repo 안에서 측정으로 답할 수 있는 질문만
+- 측정 불가 항목: 아래 "측정하지 않은 것" 절
 
 | # | 가설 | 틀렸다고 판단하는 기준 |
 |---|---|---|
-| H1 | K가 클수록 접수 주문 수는 늘고, 재고(60)나 구매자가 한계가 되는 K에서 더는 늘지 않는다 | K를 키워도 접수 주문이 단조 증가하지 않음 |
-| H2 | TTL이 길수록 대기 중 만료로 잃는 구매자가 줄고 접수 주문이 늘지만, 시작 전 포기 구매자가 slot을 TTL만큼 붙잡아 낭비가 는다 | TTL을 늘려도 대기 만료가 줄지 않음 |
-| H3 | oversell, K 초과, 순번 위반은 K, TTL과 무관하게 모든 칸에서 0이다(불변식) | 한 칸이라도 0이 아님 |
-| H4 | slot 낭비의 대부분은 TTL이 아니라, 시작 뒤 포기한 buyer가 10분 checkout window 동안 slot과 재고를 잡는 데서 나온다(코드 읽기로 세운 가설: 아래 "코드에서 확인한 사실") | 시작 후 포기율을 0으로 내려도 낭비율이 그대로임 |
-| H5 | PayPal authorization의 유효 기간은 repo의 10분, 30분 창보다 훨씬 길다(문서상 29일, honor 3일) | 문서나 Sandbox 응답이 더 짧음을 보임 |
-| H6 | Sandbox가 돌려주는 `expiration_time`은 `create_time + 29일`이고, honor period는 응답에 필드로 나오지 않는다 | 다른 값이 관찰됨 |
+| H1 | K↑ → 접수↑, 재고·구매자 한계에서 정지 | K↑에도 접수 단조 증가 미관측 |
+| H2 | TTL↑ → 대기 만료↓·접수↑/낭비↑ | TTL↑에도 대기 만료 무감소 |
+| H3 | oversell·K 초과/순번 위반 0(불변식) | 한 칸이라도 0 아님 |
+| H4 | 낭비 대부분은 시작 후 포기(buyer의 10분 window 점유) | 시작 후 포기율 0에서도 낭비율 동일 |
+| H5 | AUTHORIZE 유효 29일·honor 3일 > repo 10분/30분 | 문서/Sandbox 응답이 더 짧은 값 |
+| H6 | `expiration_time = create_time + 29일`, honor 필드 0 | 다른 값 관찰 |
 
 ## 측정하지 않은 것 (처음부터 범위 밖)
 
-- **운영에 쓸 K와 TTL 값.** 구매자 행동(생각 시간, 포기율, 재진입)은 이 repo에 실측이 없어 모형 가정이다. 값을 하나 고르는 근거가 아니라 **값이 결과를 어떻게 움직이는지**만 본다
-- **bot, 인증 정책.** admission은 인증 경계 안에서만 열리고, 이 모형은 구매자를 모두 정상 사용자로 둔다. 로그인 시도 제한은 `atlas.auth.throttle.*`로 별도다
-- **실시간 지연과 처리량.** 공유 머신이고 시계가 가상이라 시간 값은 맥락일 뿐이다
-- **PayPal AUTHORIZE의 운영 분포(p50/p95/p99)와 SLO.** 실제 buyer가 없다. D-030이 요구하는 분포는 여전히 비어 있다
+- **운영 K·TTL 값**: 구매자 행동(생각 시간, 포기율, 재진입)은 repo 실측 0, 모형 가정
+- 값 선택 근거 아님, **값이 결과를 움직이는 방향**만 확인
+- **bot·인증 정책**: admission은 인증 경계 안, 이 모형의 구매자는 전원 정상 사용자
+- 로그인 시도 제한: `atlas.auth.throttle.*` 별도
+- **실시간 지연·처리량**: 공유 머신/가상 시계라 시간 값은 맥락
+- **PayPal AUTHORIZE 운영 분포·SLO**: 실제 buyer 0, D-030 요구 분포는 여전히 공백
 
-이 절의 Q-003 쪽 항목(운영 K, TTL 값, bot, 인증, 실시간 지연)은 "EXP-105 종결 결과"의 범위 결정 표에 이유, 대안, 재검토 조건을 적었다.
+이 절의 Q-003 항목(운영 K/TTL/bot/인증/지연): 이유·대안/재검토 조건은 "EXP-105 종결 결과" 범위 결정 표
 
 ## 코드에서 확인한 사실 (측정 아님)
 
 | 항목 | 값과 동작 | 위치 |
 |---|---|---|
-| K | Seller-SKU별 `maxActiveCheckouts`(정수 1 이상). 기본값 없음, 요청이 값을 준다 | `AdmissionServiceImpl.configureSellerSkuPolicy`, `admission_policy` |
-| ticket TTL | Campaign별 `queueTicketTtlSeconds`(양수). 기본값 없음. 부하 스크립트 값은 `gate4.js`의 7,200초(K=1,667 또는 1)뿐이다 | `CampaignServiceImpl.create`, `load-tests/gate4.js` |
-| TTL의 첫 번째 역할 | `join`한 ticket의 `expires_at = join 시각 + TTL`. WAITING 상태로 TTL이 지나면 EXPIRED, 재진입은 새 key로 전역 대기열 **끝** | `AdmissionServiceImpl.join`, `QueueRepository.expireDueTicketsForSellerSku` |
-| TTL의 두 번째 역할 | 승격되면 `expires_at = slot 획득 시각 + TTL`로 다시 계산. 즉 TTL은 대기 한도이자 "slot을 받은 뒤 checkout을 시작하기까지" 한도다 | `QueueRepository.activateWaitingTicket`, `AdmissionPromotionCheckoutWindowIntegrationTest` |
-| TTL이 닿지 않는 구간 | admission 만료 sweep 대상은 `WAITING`, `CHECKOUT_ACTIVE`뿐이다. `startCheckout` 뒤(`CHECKOUT_STARTED`)의 slot은 첫 AUTHORIZE 제출(`INITIAL_AUTHORIZE_SUBMITTED`) 또는 주문 만료(`CHECKOUT_WINDOW_EXPIRED`, `atlas.checkout-window` 기본 PT10M)에서만 풀린다. TTL이 아니다 | `QueueRepository.findDueTicketCandidates`, `OrderServiceImpl.startCheckout`, `expire`, `application.yml` |
-| 재고 hold | `startCheckout`이 재고를 예약하고, 제출되지 않은 주문은 10분 뒤 sweep이 예약을 반환한다 | `OrderServiceImpl.expire` |
-| 순번 | `admission_counter.last_sequence`를 `FOR UPDATE`로 잠그고 증가. 승격은 `sequence` 순, 만료되지 않은 WAITING만 | `QueueRepository.lockCounter`, `TicketRepository.findWaitingForSellerSku` |
-| 재고 불변식 | DB 제약 `available + reserved + claimed = initial_capacity`, `available >= 0`. 앱이 잘못 예약해도 DB가 거절한다 | `inventory_pool` (V1 baseline) |
+| K | Seller-SKU별 `maxActiveCheckouts`(정수 ≥1), 기본값 없음, 요청 값 | `AdmissionServiceImpl.configureSellerSkuPolicy`, `admission_policy` |
+| ticket TTL | Campaign별 `queueTicketTtlSeconds`(양수), 기본값 없음, 부하 스크립트 `gate4.js` 7,200초 | `CampaignServiceImpl.create`, `load-tests/gate4.js` |
+| TTL 첫 역할 | join ticket `expires_at = join + TTL`, WAITING 만료 시 EXPIRED, 재진입은 전역 대기열 끝 | `AdmissionServiceImpl.join`, `QueueRepository.expireDueTicketsForSellerSku` |
+| TTL 둘째 역할 | 승격 시 `expires_at = slot 획득 + TTL`, 대기 한도 겸 시작 한도 | `QueueRepository.activateWaitingTicket`, `AdmissionPromotionCheckoutWindowIntegrationTest` |
+| TTL 미적용 구간 | sweep 대상 `WAITING`·`CHECKOUT_ACTIVE`뿐, `CHECKOUT_STARTED` slot은 첫 AUTHORIZE 제출/주문 만료에서만 해제 | `QueueRepository.findDueTicketCandidates`, `OrderServiceImpl.startCheckout`, `expire`, `application.yml` |
+| 재고 hold | `startCheckout` 재고 예약, 미제출 주문은 10분 뒤 sweep이 예약 반환 | `OrderServiceImpl.expire` |
+| 순번 | `admission_counter.last_sequence` `FOR UPDATE` 증가, 승격은 `sequence` 순 | `QueueRepository.lockCounter`, `TicketRepository.findWaitingForSellerSku` |
+| 재고 불변식 | DB 제약 `available + reserved + claimed = initial_capacity`, `available >= 0`, 앱 오예약도 DB 거절 | `inventory_pool`(V1 baseline) |
 
 ## 환경과 방법
 
-- 하드웨어: macOS arm64 개발 머신(Colima 8 CPU, 약 12.6 GiB를 다른 작업과 **공유**). 주 격자 시작 때와 민감도 실행 끝에 잰 `uptime`의 1분 load average는 4.95 → 9.14, 다른 에이전트의 Gradle, Testcontainers가 동시에 돌고 있었다. 그래서 `wallSeconds`는 맥락으로만 적고(주 격자 100칸의 합 15.2분, 칸당 최대 18.6초, 가상 시간으로는 칸당 최대 25.9분) 결론은 **건수와 불변식**에만 둔다
-- 소프트웨어: JDK 25, Spring Boot 앱의 실제 `AdmissionService`, `OrderService`(재고 예약, `submitPayment`), `PostgreSQL 18.6`(Testcontainers, 칸마다 새 Seller, SKU, Campaign). PayPal만 로컬 MockWebServer 대역(`PayPalIntegrationTestSupport`)이다. 이 모형은 PayPal 응답 지연을 모사하지 않는다
-- 시계: 앱의 `Clock` 빈을 가상 시계로 바꾸고 1초 tick마다 `expireDueTickets()`와 `expireDueOrders()`를 호출한다(운영 `expiry-poll-interval` PT1S와 같은 주기). 단일 스레드 이산 사건 시뮬레이션이라 같은 시드면 구매자 난수열이 모든 칸에서 같다(짝 비교)
-- 실행: 삭제한 `load-tests/admission-sweep/run.sh`(harness를 test 소스에 임시 복사해 Gradle로 실행하고 지움, 아래 절). 일반 `check`에 들어가지 않는다(저장소 테스트 정리 기준 4번: 실험, 부하는 `check` 밖)
-- 격자: K ∈ {5, 10, 20, 50, 100} × TTL ∈ {30, 60, 120, 300}초 × 시드 5개 = **100회**(칸당 n=5). 민감도: 시작 후 포기율 0%와 5%, K ∈ {5, 20, 50} × TTL ∈ {30, 120, 300} × 시드 3개 = 27회와 27회
-- 산출물: 칸당 JSON 1줄(삭제한 `aggregate.py`가 표로 묶음). 원자료(jsonl)는 저장소에 커밋하지 않고 이 문서의 표가 정본이다(EXP-033과 같은 정책)
+- 하드웨어: macOS arm64 개발 머신(Colima 8 CPU, 약 12.6 GiB 공유)
+  - 1분 load average: 주 격자 시작 4.95 → 민감도 끝 9.14, 다른 에이전트 Gradle·Testcontainers 동시 실행
+  - `wallSeconds`: 맥락으로만 기록(주 격자 100칸 합 15.2분, 칸당 최대 18.6초, 가상 시간 칸당 최대 25.9분)
+  - 결론: **건수와 불변식**만
+- 소프트웨어: JDK 25 / Spring Boot 실제 `AdmissionService`·`OrderService`(재고 예약, `submitPayment`) / `PostgreSQL 18.6`(Testcontainers, 칸마다 새 Seller/SKU/Campaign)
+  - PayPal: 로컬 MockWebServer 대역(`PayPalIntegrationTestSupport`), 응답 지연 미모사
+  - PayPal: 로컬 MockWebServer 대역(`PayPalIntegrationTestSupport`), 응답 지연 미모사
+- 시계: 앱 `Clock` 빈을 가상 시계로 교체, 1초 tick마다 `expireDueTickets()`·`expireDueOrders()`(운영 `expiry-poll-interval` PT1S 동일)
+  - 단일 스레드 이산 사건 시뮬레이션, 같은 시드 = 모든 칸 동일 구매자 난수열(짝 비교)
+- 실행: 삭제한 `load-tests/admission-sweep/run.sh`(harness를 test 소스에 임시 복사, Gradle 실행, 삭제)
+  - 일반 `check` 제외(저장소 테스트 정리 기준 4번: 실험·부하는 `check` 밖)
+- 격자: K ∈ {5/10/20/50/100} × TTL ∈ {30/60/120/300}초 × 시드 5개 = **100회**(칸당 n=5)
+  - 민감도: 시작 후 포기율 0%/5%, K ∈ {5/20/50} × TTL ∈ {30/120/300} × 시드 3개 = 27회/27회
+- 산출물: 칸당 JSON 1줄(삭제한 `aggregate.py`가 표로 묶음)
+  - 원자료(jsonl): 저장소 미커밋, 이 문서 표가 정본(EXP-033과 같은 정책)
 
 ### 구매자 모형 (모두 가정, 값의 출처는 실측이 아님)
 
 | 항목 | 값 | 이유와 성격 |
 |---|---|---|
-| 구매자 N, 재고 S | 300명, 재고 60 | 수요가 재고의 5배인 hot SKU. 가정 |
-| 도착 | 30초 안에 균등(300명을 시드로 뽑아 정렬) | 판매 시작 직후 몰림. 가정 |
-| slot을 받은 뒤 알아차리는 시간 | 승격된 경우 0~2초 균등(2초 polling), join 즉시 승격이면 0 | 프론트 polling 주기 가정 |
-| 생각 시간 T1 (알림 → `startCheckout`) | 로그정규, 중앙값 10초, σ=0.6 (p95 약 27초) | 화면 확인 후 클릭. 가정 |
-| 생각 시간 T2 (예약 → 결제 제출) | 로그정규, 중앙값 30초, σ=0.6 (p95 약 80초) | 주소, 결제 수단 확인. 가정 |
-| 시작 전 포기 | 10% (slot을 받고도 시작하지 않음, 조용히 사라짐) | 가정 |
-| 시작 후 포기 | 20% (예약만 하고 제출하지 않음, 주문은 10분 뒤 만료) | 가정. 민감도로 0%, 5%도 돌림 |
-| 만료 뒤 재진입 | 70% 확률로 새 key 재진입, 최대 2회. 알아차린 뒤 1~3초 | 가정 |
-| 품절 | `startCheckout`에서 재고 예약 실패를 알게 되면 떠남(재시도, 새로고침 없음) | 가정. 한계 절 참고 |
-| 종료 | 모든 구매자가 확정되거나 가상 45분. 시작 후 포기 주문의 10분 만료도 기다림 | |
+| 구매자 N, 재고 S | 300명, 재고 60 | 수요가 재고의 5배인 hot SKU, 가정 |
+| 도착 | 30초 안에 균등(300명을 시드로 뽑아 정렬) | 판매 시작 직후 몰림, 가정 |
+| slot 인지 시간 | 승격 시 0~2초 균등(2초 polling), join 즉시 승격 0 | 프론트 polling 주기 가정 |
+| 생각 시간 T1(알림 → `startCheckout`) | 로그정규, 중앙값 10초, σ=0.6(p95 약 27초) | 화면 확인 후 클릭, 가정 |
+| 생각 시간 T2(예약 → 결제 제출) | 로그정규, 중앙값 30초, σ=0.6(p95 약 80초) | 주소·결제 수단 확인, 가정 |
+| 시작 전 포기 | 10%(slot 수령 후 미시작, 조용히 이탈) | 가정 |
+| 시작 후 포기 | 20%(예약만, 10분 뒤 만료), 민감도 0%·5% | 가정 |
+| 만료 뒤 재진입 | 70% 확률 새 key, 최대 2회, 인지 뒤 1~3초 | 가정 |
+| 품절 | `startCheckout` 재고 예약 실패 시 이탈(재시도·새로고침 0) | 가정, 한계 절 참고 |
+| 종료 | 전 구매자 확정 또는 가상 45분, 시작 후 포기 주문 10분 만료 대기 | |
 
 ### 지표 정의 (칸마다 구매자 300명이 정확히 하나의 최종 상태에 속한다)
 
-- `accepted`: `submitPayment`가 `PAYMENT_PENDING` 이상으로 돌아온 구매자(첫 AUTHORIZE 제출이 일어나 slot이 풀림). capture는 범위 밖이라 PayPal 대역은 "승인 대기"까지만 간다
-- `sold_out`: `startCheckout`에서 재고 예약이 거절됨(`INVENTORY_UNAVAILABLE`)
-- `lost_queue_expired`: 대기 ticket이 TTL로 만료되고 재진입 기회를 다 썼거나 재진입하지 않음
-- `lost_slow_start`: slot을 받았지만 TTL 안에 시작하지 못함(서비스가 `CHECKOUT_SLOT_UNAVAILABLE`로 거절)이고 재진입 기회를 다 씀
-- `abandoned_before_start`, `abandoned_after_start`: 모형이 정한 자발 포기
-- `expiredWaitingTickets`, `expiredHoldingTickets`: DB에서 센 EXPIRED ticket 수(재진입 ticket 포함). 앞은 slot을 받지 못한 채, 뒤는 slot을 받은 뒤 만료
-- `slotWastePercent`: 모든 slot 보유 구간(초) 중 `accepted`로 끝나지 않은 비율(포기, 만료, 품절 확인 포함)
-- `waitToSlotAcceptedP50S/P95S`: `accepted` 구매자의 첫 join부터 최종 slot 획득까지 가상 초(재진입 대기 포함)
-- `queueOrderViolations`: 순번이 더 작은 ticket이 아직 대기 중(만료 전)인데 더 큰 순번이 먼저 slot을 얻은 ticket 쌍의 수. 검사 SQL이 실제로 위반을 잡는지는 합성 행으로 확인했다(위반 2건 주입 → 2 칸 검출, 정상 집합 → 0)
-- `maxSlotsHeld`: 매 tick `checkout_slot_held=true` 행 수의 최대. K를 넘으면 `slotLimitExceeded`
-- `oversell`: `max(reserved+claimed, 살아있는 reservation 수) - S`가 양수이거나 `available < 0`
+- `accepted`: `submitPayment`가 `PAYMENT_PENDING` 이상 반환한 구매자(첫 AUTHORIZE 제출, slot 해제)
+  - capture는 범위 밖, PayPal 대역은 "승인 대기"까지
+- `sold_out`: `startCheckout` 재고 예약 거절(`INVENTORY_UNAVAILABLE`)
+- `lost_queue_expired`: 대기 ticket TTL 만료·재진입 기회 소진/미재진입
+- `lost_slow_start`: slot 수령 후 TTL 내 미시작(`CHECKOUT_SLOT_UNAVAILABLE`)·재진입 기회 소진
+- `abandoned_before_start`·`abandoned_after_start`: 모형 자발 포기
+- `expiredWaitingTickets`·`expiredHoldingTickets`: DB EXPIRED ticket 수(재진입 포함), 앞은 slot 미수령, 뒤는 slot 수령 후 만료
+- `slotWastePercent`: slot 보유 구간(초) 중 `accepted` 미종료 비율(포기·만료/품절 확인 포함)
+- `waitToSlotAcceptedP50S/P95S`: `accepted` 구매자 첫 join → 최종 slot 획득 가상 초(재진입 대기 포함)
+- `queueOrderViolations`: 작은 순번 대기 중 큰 순번 선행 slot 획득 쌍 수
+  - 검사 SQL 유효성: 합성 행 위반 2건 주입 시 2칸 검출, 정상 집합 0
+- `maxSlotsHeld`: tick별 `checkout_slot_held=true` 행 수 최대, K 초과 시 `slotLimitExceeded`
+- `oversell`: `max(reserved+claimed, 살아있는 reservation 수) - S` 양수 또는 `available < 0`
 
 ## 결과 (Q-003)
 
@@ -87,7 +109,13 @@ Q-003과 Q-004가 열려 있는 이유는 값이 가정이기 때문이다. 이 
 | 시작 후 포기 0% | 27 | 0 | 0 | 0 | 0 | 0 |
 | 시작 후 포기 5% | 27 | 0 | 0 | 0 | 0 | 0 |
 
-합계 원자료: 주 격자 `{"oversell": 0, "queueOrderViolations": 0, "slotLimitExceeded": 0, "errors": 0, "unresolved": 0}`, 0% `{"oversell": 0, "queueOrderViolations": 0, "slotLimitExceeded": 0, "errors": 0, "unresolved": 0}`, 5% `{"oversell": 0, "queueOrderViolations": 0, "slotLimitExceeded": 0, "errors": 0, "unresolved": 0}`. 154회 모두 구매자 최종 상태 합이 300이고, 최종 `inventory_pool`의 `available + reserved + claimed`가 60이며 `reserved + claimed`가 살아있는 reservation 수와 같고, 접수 수가 재고(60) 이하다(가장 큰 접수 수는 60, 시작 후 포기 0% 칸. 주 격자는 59). 154회 모두 `maxSlotsHeld`가 K에 도달했고 넘지 않았다(K 한도가 실제로 걸렸다는 뜻이다). **H3은 이 모형 범위에서 지지된다.** 단, oversell은 DB 제약이 막는 불변식이라 K, TTL이 못 깨는 것이 예상된 결과이고, 이 실험의 정보는 K, TTL이 순번과 slot 한도를 깨지 않는다는 쪽이다.
+합계 원자료: 주 격자·0%/5% 각각 `{"oversell": 0, "queueOrderViolations": 0, "slotLimitExceeded": 0, "errors": 0, "unresolved": 0}`
+- 154회 구매자 최종 상태 합 300 / 최종 `inventory_pool`의 `available + reserved + claimed` 60 / `reserved + claimed` = 살아있는 reservation 수
+- 접수 ≤ 재고 60(최대 60, 시작 후 포기 0% 칸, 주 격자 59)
+- 154회 `maxSlotsHeld` K 도달·미초과(K 한도 작동)
+- **H3: 이 모형 범위 지지**
+- 단, oversell은 DB 제약 차단 불변식, K·TTL 미파괴는 예상 결과
+- 이 실험의 정보: K·TTL이 순번/slot 한도 미파괴
 
 ### 접수 주문과 재고 (H1, H2)
 
@@ -317,19 +345,50 @@ slot 낭비 비율(%):
 
 | 가설 | 판정 | 근거 |
 |---|---|---|
-| H1 K↑ → 접수↑, 한계에서 정지 | **부분 지지** | K 5→10→20→50→100에서 접수 평균은 TTL 30초 기준 9.4 → 18.4 → 36.4 → 47.4 → 48.0, TTL 120초 기준 13.0 → 33.0 → 46.2 → 47.6 → 48.0. K 50 이상에서 정지한다. 정지 값 47.6~48.0은 재고 60에서 시작 후 포기 예약(평균 12.0~12.4)을 뺀 값이다. 재고가 아니라 **시작 후 포기가 묶은 예약**이 한계다 |
-| H2 TTL↑ → 대기 만료↓, 접수↑, 낭비↑ | **부분 지지** | K=20에서 대기 만료로 잃은 구매자는 TTL 30 → 60 → 120 → 300초에 249.2 → 226.0 → 181.8 → 97.8명, 접수는 36.4 → 46.2 → 46.2 → 56.2. K 50 이상에서는 TTL 60초부터 접수가 변하지 않는다. 낭비는 늘었다: K=50에서 시작 전 포기가 slot 시간에서 차지하는 비율이 TTL 30 → 60 → 120 → 300초에 5.0% → 11.0% → 21.5% → 41.7% |
-| H3 불변식 0 | **지지** | 위 불변식 표. oversell은 DB 제약이 막는 값이라 정보량이 적고, K 초과와 순번 위반이 0인 것이 이 실험의 정보다 |
-| H4 낭비의 대부분은 시작 후 포기 | **조건부 지지** | 시작 후 포기율을 20% → 0%로 낮추면 K=5, TTL 30초의 낭비가 75.8% → 3.8%, K=20, TTL 30초가 78.4% → 11.4%로 거의 사라진다(주 격자에서 TTL 30초일 때 시작 후 포기가 slot 시간의 53~76%. 이 비교의 20% 행은 시드 1~3 기준). 그러나 TTL 300초이고 K 50 이상이면 시작 전 포기가 붙잡는 slot 시간(41.7~42.2%)이 시작 후 포기(33.9~34.5%)보다 크다. 포기율을 0%로 줄여도 K=50, TTL 300초의 낭비는 81.4%로 남는다. 낭비의 원인은 TTL 구간에 따라 바뀐다 |
+| H1 K↑ → 접수↑·한계 정지 | **부분 지지** | K≥50 정지, 정지 값 = 재고 60 − 시작 후 포기 예약(12.0~12.4), 한계 = 그 예약 |
+| H2 TTL↑ → 대기 만료↓/접수↑/낭비↑ | **부분 지지** | K=20 대기 만료 249.2/97.8명, 접수 36.4/56.2, K≥50 접수 불변 |
+| H3 불변식 0 | **지지** | 위 불변식 표. oversell은 DB 제약 차단, 정보량 소. K 초과·순번 위반 0이 정보 |
+| H4 낭비 대부분 = 시작 후 포기 | **조건부 지지** | 포기 20→0%: K=5 75.8→3.8%, K=20 78.4→11.4% |
+
+H1/H2/H4 상세 수치:
+- H1: TTL 30초 9.4/18.4/36.4/47.4/48.0, TTL 120초 13.0/33.0/46.2/47.6/48.0
+- H2: K=20 대기 만료 TTL 30/60/120/300초 = 249.2/226.0/181.8/97.8명, 접수 = 36.4/46.2/46.2/56.2
+- H2: K=50 시작 전 포기 slot 점유 TTL 30/60/120/300초 = 5.0%/11.0%/21.5%/41.7%
+- H4: TTL 30초 시작 후 포기 slot 점유 53~76%(20% 행 시드 1~3)
+- H4: 시작 전 포기 41.7~42.2% > 시작 후 포기 33.9~34.5%, K=50/TTL 300초 낭비 81.4%
 
 ### Q-003 관찰 (측정된 것과 해석을 구분해 적음)
 
-1. **접수 주문 수만 보면 K를 낮추는 쪽이 더 팔린다(측정). 그러나 비용이 따른다(측정).** K=20, TTL 300초는 접수 56.2로 K=100의 48.0보다 많다. 이유는 시작 후 포기 예약 약 12개가 10분 뒤 재고로 돌아올 때, 느린 대기열에는 아직 대기 중인 구매자가 있고 빠른 대기열은 모두 품절 안내를 받고 이미 떠났기 때문이다(해석: 이 모형은 품절 구매자가 떠난다고 가정한다). 시작 후 포기율이 0%이면 K=20, TTL 120초 이상에서 60/60이 다 팔려 이 효과가 없다. 비용은 대기 p95 686 가상초(K=20, TTL 300초)와 대기 만료로 잃은 구매자 평균 97.8명이다. K=100은 이 구매자를 잃지 않고 품절로 안내한다(`sold_out` 210.2명)
-2. **TTL은 한 값이 두 일을 한다(코드 + 측정).** 대기 한도로서는 클수록, slot을 받고 시작하기까지의 한도로서는 작을수록 낫다. K=50에서 TTL을 30 → 300초로 늘리면 대기 만료는 87.6 → 0명이지만 시작 전 포기가 slot을 붙잡는 비율이 5.0% → 41.7%가 된다. 두 한도를 따로 정할 수 없는 것이 이 구조의 제약이다. 분리가 이득인지는 아래 "EXP-105 종결 결과"에서 시작 한도 분리 에뮬레이션으로 쟀다: 시작 한도 30초이면 K=20, TTL 120초의 대기 만료가 214.7 → 172.3명, slot 낭비가 84.5 → 82.7%로 줄고 `lost_slow_start`가 0 → 4.7명으로 늘며 접수는 42.7 → 45.3으로 방향이 일정하지 않다(n=3). 이득은 낭비와 대기 손실 감소이고 대가는 느린 시작자 손실이다.
-3. **시작 후 slot과 재고는 TTL이 풀지 않는다(코드 읽기 + 측정).** 시작 후 포기율 20%일 때 slot 시간의 34~76%가 10분 window 만료로 끝났다. window 길이와 포기 시 즉시 반환은 "EXP-105 종결 결과"에서 쟀다: K=50, TTL 300초 접수가 window 10분 45.3, 5분 49.3, 2분 56.7이고, 포기 구매자가 취소를 호출하면 60.0(재고 전부)이다(n=3). 서버가 취소 없는 포기를 감지하는 경로는 코드에 없다(결정은 같은 절)
-4. **느린 시작자를 잃는 TTL 하한(측정, 모형 값 의존).** T1 p95가 약 27초인 모형에서 TTL 30초는 `lost_slow_start`가 K 50 이상에서 7.0~10.0명(K 5~20: 0.4~2.2명), TTL 60초는 0~0.2명, 120초 이상은 0명이다. 구매자 시작 시간 분포의 p99 정도는 TTL이 넘어야 한다는 방향만 보인다. 실제 분포가 없어 값은 정하지 않는다.
-5. **K × TTL이 대기 손실을 정한다(측정).** `lost_queue_expired`가 0이 되는 칸은 K=50, TTL 300초와 K=100, TTL 60초 이상뿐이고, K=5는 TTL 300초에서도 평균 263.2/300명을 잃는다. 이 모형에서 K=5~10은 도착 속도(30초 안에 300명)를 받지 못한다.
-6. **순번.** 순번 위반 0과 재진입 ticket(구매자당 최대 2회)이 전역 대기열 끝에 붙는 동작이 함께 확인됐다(재진입 ticket을 포함한 `tickets` 표의 평균 300~645)
+1. **접수: 낮은 K 우세(측정), 비용 동반**
+  - K=20, TTL 300초 접수 56.2 > K=100의 48.0
+  - 원인: 시작 후 포기 예약 약 12개, 10분 뒤 재고 복귀
+  - 느린 대기열은 대기자 잔존, 빠른 대기열은 품절 안내 후 이탈(모형 가정)
+  - 시작 후 포기율 0%: K=20, TTL 120초 이상 60/60, 효과 소멸
+  - 비용: 대기 p95 686 가상초(K=20, TTL 300초), 대기 만료 97.8명
+  - K=100: 손실 0, `sold_out` 210.2명
+2. **TTL: 한 값, 두 한도(코드·측정)**
+  - 대기 한도: 클수록 유리, 시작 한도: 작을수록 유리
+  - K=50 TTL 30/300초: 대기 만료 87.6/0명, 시작 전 포기 slot 점유 5.0%/41.7%
+  - 두 한도 분리 불가: 구조 제약
+  - 시작 한도 30초 분리(n=3), K=20/TTL 120초: 대기 만료 214.7 → 172.3명
+  - 같은 조건: 낭비 84.5/82.7%, `lost_slow_start` 0/4.7명, 접수 42.7/45.3
+  - 이득: 낭비·대기 손실 감소, 대가: 느린 시작자 손실
+3. **시작 후 slot·재고: TTL이 아닌 10분 window(코드/측정)**
+  - 시작 후 포기율 20%: slot 시간의 34~76%가 10분 window 만료로 종료
+  - K=50, TTL 300초 접수: 10분 45.3, 5분 49.3, 2분 56.7
+  - 포기 구매자 취소 호출: 60.0(재고 전부), n=3
+  - 서버의 무취소 포기 감지 경로: 코드 0(결정은 같은 절)
+4. **TTL 하한: 느린 시작자 손실(측정, 모형 의존)**
+  - T1 p95 약 27초 모형, TTL 30초: `lost_slow_start` K≥50 7.0~10.0명, K 5~20 0.4~2.2명
+  - TTL 60초: 0~0.2명, TTL ≥120초: 0명
+  - 방향: 구매자 시작 시간 p99 수준까지 TTL 필요성
+  - 실제 분포 0, 값 미정
+5. **K×TTL: 대기 손실 결정(측정)**
+  - `lost_queue_expired` 0: K=50/TTL 300초, K=100/TTL ≥60초뿐
+  - K=5, TTL 300초: 평균 263.2/300명 손실
+  - K=5~10: 도착 속도(30초 300명) 미소화
+6. **순번: 위반 0, 재진입 ticket 전역 대기열 끝 부착 확인**
+  - 재진입 ticket 포함 `tickets` 평균 300~645
 
 ## Q-004: PayPal AUTHORIZE 사실과 repo 창
 
@@ -338,34 +397,46 @@ slot 낭비 비율(%):
 | 약칭 | 출처 | 연 방법과 상태 |
 |---|---|---|
 | [P1] | [Authorize a payment and capture funds later](https://developer.paypal.com/docs/checkout/standard/customize/authorization/) | HTTP 200, 본문 확인 |
-| [P2] | PayPal Payments API v2 OpenAPI 명세 v2.12([paypal-rest-api-specifications `payments_payment_v2.json`](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/payments_payment_v2.json)) | 원본 JSON을 받아 `reauthorize`, `void`, `authorization` 정의와 예시를 읽음 |
-| [P3] | PayPal Orders API v2 OpenAPI 명세 v2.32([`checkout_orders_v2.json`](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/checkout_orders_v2.json)) | 원본 JSON에서 `authorization.expiration_time` 정의를 읽음 |
+| [P2] | PayPal Payments API v2 OpenAPI 명세 v2.12([paypal-rest-api-specifications `payments_payment_v2.json`](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/payments_payment_v2.json)) | 원본 JSON을 받아 `reauthorize`, `void`, `authorization` 정의·예시 확인 |
+| [P3] | PayPal Orders API v2 OpenAPI 명세 v2.32([`checkout_orders_v2.json`](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/checkout_orders_v2.json)) | 원본 JSON에서 `authorization.expiration_time` 정의 확인 |
 
-**열었지만 본문이 없던 것(not confirmed):** developer.paypal.com의 API 레퍼런스 페이지(`/docs/api/payments/v2/`, `/docs/api/orders/v2/`, `/api/orders/v2/definitions/authorization_status`)와 [P1]이 링크한 honor period 안내(`/docs/checkout/advanced/authorization-honor/`)는 HTTP 200이지만 JavaScript 껍데기만 와서 내용을 읽지 못했다. 이 페이지들의 문장은 인용하지 않았고, 같은 내용은 [P1], [P2]에서 확인한 것만 적는다.
+**열었지만 본문 0(not confirmed)**
+- developer.paypal.com API 레퍼런스 3페이지(`/docs/api/payments/v2/`, `/docs/api/orders/v2/`, `/api/orders/v2/definitions/authorization_status`)
+- [P1] 링크 honor period 안내(`/docs/checkout/advanced/authorization-honor/`)
+- 상태: HTTP 200, JavaScript 껍데기만 수신, 본문 미확인
+- 인용 범위: [P1], [P2] 확인 내용만
 
 ### 문서가 말하는 것
 
 | 사실 | 출처 |
 |---|---|
-| authorization은 자금을 잡아 두고 **29일** 유효하다 | [P1] "An authorization places a hold on the funds and is valid for 29 days." |
-| 성공한 authorization 뒤 **3일 honor period** 안에 capture해야 한다 | [P1] "capture the payment within the 3-day honor period." |
-| 응답의 `expiration_time`은 "authorized payment가 만료되는 날짜와 시각"(RFC 3339)이다. 샘플 응답에도 `expiration_time`과 `void`, `reauthorize` 링크가 있다 | [P2], [P3] `authorization` 정의, [P1] 샘플 |
-| 3일 안에 capture하지 않았다면 reauthorize로 자금 확보를 다시 확인할 수 있다. 29일 안에서 honor period가 끝난 뒤 여러 번 가능하고, reauthorize는 **새 authorization ID**를 만들며 3일 honor period를 다시 시작한다. 27일째 reauthorize하면 honor는 2일뿐이다 | [P1] |
-| 원 authorization 후 30일이 지나면 reauthorize가 아니라 새 authorization을 만들어야 한다 | [P2] reauthorize 설명 |
-| honor period 안의 reauthorize는 422 "Re-authorization is not allowed within the three-day honor period." | [P2] 예시 `authorizations_reauthorize_422_inside_honor_period` |
-| 만료된 authorization의 capture는 422 "The authorization has expired." 예시가 있다 | [P2] 예시 `authorizations_capture_422_expired` |
-| void는 authorization을 취소한다. 완전히 capture된 authorization은 void할 수 없다 | [P2] void 설명 |
-| `authorization.status` 열거값은 CREATED, CAPTURED, DENIED, PARTIALLY_CAPTURED, VOIDED, PENDING이다. **EXPIRED가 없다.** 대신 "authorization이 만료로 void됨" webhook 알림이 정의돼 있다 | [P2] `authorization_status`, webhook `void-expired` |
+| authorization 자금 보류, **29일** 유효 | [P1] "An authorization ... valid for 29 days." |
+| 성공 authorization 뒤 **3일 honor** 내 capture | [P1] "capture the payment within the 3-day honor period." |
+| `expiration_time`: authorized payment 만료 일시(RFC 3339), 샘플에 `void`·`reauthorize` 링크 | [P2], [P3] `authorization` 정의, [P1] 샘플 |
+| 3일 내 미capture 시 reauthorize, 29일 안 반복, 새 ID·honor 3일 재시작 | [P1] |
+| 원 authorization 30일 뒤: reauthorize 불가, 새 authorization 필요 | [P2] reauthorize 설명 |
+| honor 내 reauthorize: 422 `REAUTHORIZATION_TOO_SOON` | [P2] 예시 `authorizations_reauthorize_422_inside_honor_period` |
+| 만료 authorization capture: 422 `expired` | [P2] 예시 `authorizations_capture_422_expired` |
+| void: authorization 취소, 완전 capture된 authorization은 void 불가 | [P2] void 설명 |
+| `status` 6종(CREATED~PENDING), **EXPIRED 없음**, void-expired webhook 별도 | [P2] `authorization_status`, webhook `void-expired` |
+
+- 27일째 reauthorize: honor 2일
 
 ### Sandbox에서 관찰한 것
 
-`load-tests/paypal-real-fault/authorization-window.mjs`(Sandbox 전용, `api-m.sandbox.paypal.com`만 호출, 자격 증명은 `.env로컬 산출물`에서 읽고 출력하지 않음). 흐름: access token → `POST /v2/checkout/orders`(intent AUTHORIZE, USD 1.00) → 이 repo가 이미 쓰는 방식대로 headless 브라우저가 Sandbox buyer 계정으로 승인(사람 개입 없음) → `POST /v2/checkout/orders/{id}/authorize` → 조회, reauthorize, void, 재 void, void 후 capture. 저장한 실행 n=3(앞서 같은 흐름으로 돌린 3회에서도 `expiration_time`이 같았지만 그 원자료는 저장하지 않았다)
+`load-tests/paypal-real-fault/authorization-window.mjs`: Sandbox 전용
+  - 호출 대상: `api-m.sandbox.paypal.com`, 자격 증명 `.env로컬 산출물`(출력 없음)
+  - 흐름 1: access token, `POST /v2/checkout/orders`(intent AUTHORIZE, USD 1.00)
+  - 흐름 2: headless buyer 승인, `/authorize`, 조회, reauthorize
+  - 흐름 2 후속: void, 재void, void 후 capture
+  - 흐름 2 후속: void 후 capture
+  - 실행 n=3, 앞선 3회 포함 `expiration_time` 동일, 앞선 원자료 미저장
 
 | 관찰 | 결과 (n=3, 모두 같음) |
 |---|---|
 | authorize 응답 | HTTP 201, order `COMPLETED`, authorization `CREATED` |
 | `expiration_time − create_time` | **696.00시간 = 29일**(세 번 모두. 예: 생성 `2026-11-25T01:19:22Z`, 만료 `2026-12-24T01:19:22Z`) |
-| authorization 필드 | `amount`, `create_time`, `custom_id`, `expiration_time`, `id`, `links`, `seller_protection`, `status`, `update_time`. **honor period 필드는 없다.** `links` rel은 capture, reauthorize, self, up, void |
+| authorization 필드 | `amount`~`update_time` 9종, honor 필드 0, `links` rel capture/reauthorize/self/up/void |
 | `GET /v2/payments/authorizations/{id}` | 같은 `expiration_time`, 상태 `CREATED` |
 | 생성 직후 reauthorize | 422 `REAUTHORIZATION_TOO_SOON` ([P2]의 "inside honor period"와 같은 상황) |
 | void | 204. 이어서 조회하면 `VOIDED` |
@@ -373,59 +444,108 @@ slot 낭비 비율(%):
 | **새** `PayPal-Request-Id`로 void 재전송 | 422 `PREVIOUSLY_VOIDED` |
 | void 뒤 capture | 422 `AUTHORIZATION_VOIDED` |
 
-**관찰하지 못한 것(not confirmed):** honor period가 끝난 뒤 capture의 결과(3일 대기 필요), 3일 이후 reauthorize 성공 경로, 29일 뒤 만료된 authorization의 `status`와 webhook(29일 대기 필요), Sandbox의 승인 전 order 유효 기간. [P1], [P2]가 말하는 값을 Sandbox가 29일 만료로 보여 주는 것까지만 확인했다.
+**관찰하지 못한 것(not confirmed)**
+- honor 종료 뒤 capture 결과(3일 대기 필요)
+- 3일 이후 reauthorize 성공 경로
+- 29일 만료 authorization의 `status`·webhook(29일 대기 필요)
+- Sandbox 승인 전 order 유효 기간
+- 확인 범위: [P1], [P2] 값과 Sandbox 29일 만료 표시까지
 
 ### repo가 쓰는 창 (코드와 설정 읽기)
 
 | 창 | 기본값 | 시작점 → 끝점 | 위치 |
 |---|---|---|---|
-| ticket TTL | 기본 없음(Campaign 요청 값) | join 또는 slot 획득 → 대기 한도 또는 시작 한도 | `CampaignServiceImpl` |
-| checkout window | `PT10M` | `startCheckout`(재고 예약) → 첫 AUTHORIZE 제출. 못 하면 만료, 재고 반환, slot 반환(D-029, D-030) | `application.yml:105`, `OrderServiceImpl` |
-| approval TTL | `PT30M` | AUTHORIZATION 단계 진입(`AUTHORIZATION_PENDING`, PayPal order 생성 요청 직전에 기록) → 구매자 승인 deadline. deadline 뒤에는 void하지 않고 provider 상태를 먼저 조회([ADR-0047](../02-decisions/adr/ADR-0047-abandoned-approval-deadline.md)) | `application.yml:130`, `PaymentServiceImpl.reservePhase`, `resolveExpiredApproval` |
+| ticket TTL | 기본값 0(Campaign 요청 값) | join 또는 slot 획득 → 대기 한도 또는 시작 한도 | `CampaignServiceImpl` |
+| approval TTL | `PT30M` | AUTHORIZATION 진입 → 구매자 승인 deadline, 이후 provider 상태 조회([ADR-0047](../02-decisions/adr/ADR-0047-abandoned-approval-deadline.md)) | `application.yml:130`, `PaymentServiceImpl.reservePhase`, `resolveExpiredApproval` |
+| checkout window | `PT10M` | `startCheckout` → 첫 AUTHORIZE 제출, 실패 시 만료·재고/slot 반환(D-029, D-030) | `application.yml:105`, `OrderServiceImpl` |
 | recovery window | `max-age PT24H`, `max-attempts 8`, `max-backoff PT15M` | 복구 job의 `retry_window_started_at` → 초과하면 `NEEDS_REVIEW`(운영자) | `application.yml:139-148`, `PaymentRecoveryRepository.expireExhausted` |
 
-PayPal authorization은 구매자 승인 **뒤에** repo가 `/authorize`를 호출해야 생긴다(`resolveExpiredApproval`의 주석). 그래서 10분, 30분 창은 authorization 유효 기간을 소모하지 않는다. authorization이 생긴 뒤에는 `continueCapture`로 같은 흐름 안에서 capture를 이어 가고, 결과를 모를 때(UNKNOWN)만 복구 worker가 같은 attempt로 대조한다. repo 코드는 `expiration_time`을 읽지 않고, reauthorize를 구현하지 않으며, authorization 만료, void webhook(`PAYMENT.AUTHORIZATION.*`)을 처리하지 않는다(`PaymentWebhookProcessor`가 다루는 이벤트는 `PAYMENT.CAPTURE.COMPLETED`와 환불 이벤트뿐, `git grep`으로 확인)
+표 상세: [EXP-090](EXP-090-admission-lock-failure-and-tombstone-size.md) join 1,500건 오류 0, [EXP-092](EXP-092-admission-tombstone-purge-and-live-ticket.md) 2인스턴스 정리 20회 오류 0
+
+PayPal authorization 생성 조건·repo 동작
+- 생성: 구매자 승인 뒤 repo의 `/authorize` 호출(`resolveExpiredApproval` 주석)
+- 10분·30분 창: authorization 생성 전, 유효 기간 소모 0
+- 생성 뒤: `continueCapture` 같은 흐름, UNKNOWN만 복구 worker 동일 attempt 대조
+- repo 미구현: `expiration_time` 미독취, reauthorize 0, 만료·void webhook 미처리
+- `PaymentWebhookProcessor` 처리: `PAYMENT.CAPTURE.COMPLETED`·환불 이벤트뿐(`git grep`)
 
 ### 여유 계산 (문서 값 3일 honor와 29일 유효 대비)
 
 | 비교 | 값 | 근거 |
 |---|---|---|
-| 승인 전 창(10분 + 30분 = 최대 40분) | authorization이 아직 없으므로 honor를 쓰지 않음 | 코드 읽기 |
-| authorize 뒤 capture까지 정상 경로 | 같은 요청 흐름 안(초 단위). 이 실험은 지연을 측정하지 않았다 | 코드 읽기, 측정 없음 |
-| 결과 불명 시 무인 복구가 쓰는 최대 구간 | 복구 window 24시간(재시도 8회, 최대 backoff 15분) → 3일(72시간) honor 대비 **약 48시간 여유** | 설정 읽기. 단 window는 job의 `retry_window_started_at`부터이고 이 값이 `CURRENT_TIMESTAMP`로 갱신되는 곳이 여러 군데라 **authorization 생성 후 절대 상한이라고 증명하지 못했다** |
-| 24시간 뒤 | `NEEDS_REVIEW`. 운영자가 처리해야 하고, repo에는 reauthorize 경로가 없다. 3일을 넘기면 capture가 honor 보장 밖일 수 있다 | [P1]("capture within the 3-day honor period"), repo는 운영자 처리 시한을 코드로 강제하지 않음 |
-| 만료, void된 authorization에 대한 repo 동작 | `voidAuthorization`은 모든 `RestClientException`을 `PayPalUnavailableException`(결과 불명)으로 감싼다. 같은 Request-Id 재전송은 204(재생)라 안전하지만, 새 Request-Id로 void하면 422 `PREVIOUSLY_VOIDED`다 | `PayPalRestClient.voidAuthorization`, 위 Sandbox 관찰. repo는 void에 안정적인 요청 ID를 쓰므로(`stableRequestId`) 재시도는 같은 ID로 나간다. 요청 ID를 잃은 경우의 경로는 실행하지 않았다 |
+| 승인 전 창(10분 + 30분 = 최대 40분) | authorization 없음, honor 미사용 | 코드 읽기 |
+| authorize 뒤 capture 정상 경로 | 같은 요청 흐름 안(초 단위), 지연 미측정 | 코드 읽기, 측정 0 |
+| 결과 불명 시 무인 복구 최대 구간 | 복구 window 24시간(재시도 8회, backoff 최대 15분) → 3일 대비 약 48시간 여유 | 설정 읽기, 절대 상한 미증명(`retry_window_started_at` 갱신 다수) |
+| 24시간 뒤 | `NEEDS_REVIEW`, reauthorize 0, 3일 초과 시 honor 보장 밖 | [P1] "capture ... 3-day honor period" / 코드 강제 0 |
+| 만료·void authorization repo 동작 | `voidAuthorization`: 모든 `RestClientException` → `PayPalUnavailableException`, 같은 Request-Id 204, 새 ID 422 | `PayPalRestClient`, Sandbox 관찰, 요청 ID 상실 경로 미실행 |
 
-**margin 해석:** repo가 소비하는 시간은 "승인 전 40분(honor 밖)"과 "authorize 뒤 초 단위 + 불명 시 최대 24시간 복구 window"다. honor 3일과 비교하면 **정상 경로는 3일에 비해 무시할 수 있고 복구 경로도 24시간으로 3일의 3분의 1**이다. 이 값이 충분한지는 운영자 대응 시간(`NEEDS_REVIEW` 이후)에 달려 있고, 그 시간은 측정하지 못했다.
+**margin 해석**
+- repo 소비 시간: 승인 전 40분(honor 밖), authorize 뒤 초 단위, 불명 시 복구 window 최대 24시간
+- honor 3일 대비: 정상 경로 무시 가능, 복구 경로 24시간 = 3일의 1/3
+- 충분성: 운영자 대응 시간(`NEEDS_REVIEW` 이후) 의존, 해당 시간 미측정
 
 ### Q-004 가설 판정
 
-- **H5 지지(문서 + 코드 읽기).** authorization은 문서상 29일 유효, 3일 honor다. repo의 10분, 30분은 authorization이 생기기 **전** 창이라 honor를 쓰지 않는다. authorize 뒤 정상 경로는 같은 흐름 안의 capture이고, 결과 불명일 때의 복구 window는 24시간이다
-- **H6 지지(Sandbox n=3, 앞선 3회 포함 6회).** `expiration_time = create_time + 696.00시간(29일)`이고 honor period는 응답 필드에 없다. 3일 honor는 [P1], [P2] 문서 값이며 API 응답으로 확인되지 않는다
-- **Q-004가 열려 있는 이유는 창이 짧아서가 아니라 값이 없어서다.** D-030이 요구한 p50/p95/p99(확인된 hold부터 첫 AUTHORIZE 제출까지), 만료, 중단율, hold 점유는 실제 buyer가 없어 측정하지 못했다. 이 실험의 구매자 모형(T1, T2)은 그 분포가 아니라 가정이다
-- **repo의 빈 곳(코드 읽기, 실행하지 않음):** (1) `authorization.expiration_time`을 어디에도 저장, 조회하지 않는다. 승인 후 capture가 막혀 `NEEDS_REVIEW`로 간 attempt가 honor 3일을 넘겼는지 알려 주는 필드가 없다. (2) reauthorize 경로가 없다. (3) authorization 만료, void webhook을 처리하지 않는다. 이 셋이 지금 실제 손실을 만든다고 보여 주는 측정은 없다. 정상 경로는 초 단위로 capture하고 복구는 24시간 window라 발생 조건이 드물다는 것이 코드 읽기의 판단이다
-- **코드는 바꾸지 않았다.** `expiration_time` 저장이나 `NEEDS_REVIEW` 경과 시간 알림은 후속 후보로만 남긴다. 값을 바꾸거나 새 필드를 넣을 만큼 근거(발생 빈도, 운영자 처리 시간)가 없다
+- **H5 지지(문서·코드 읽기)**: authorization 29일 유효, honor 3일, repo 10분/30분은 생성 전 창
+- **H6 지지(Sandbox n=3, 앞선 3회 포함 6회)**: `expiration_time = create_time + 696.00시간(29일)`, honor 응답 필드 0
+- 3일 honor: [P1], [P2] 문서 값, API 응답 미확인
+- **Q-004 미결 이유: 창 길이가 아니라 값 부재**
+- D-030 요구 p50/p95/p99, 만료/중단율/hold 점유: 실제 buyer 0, 미측정
+  - 구매자 모형 T1·T2: 분포 아닌 가정
+- **repo 빈 곳(코드 읽기, 미실행)**
+  - `authorization.expiration_time` 저장·조회 0, honor 3일 경과 필드 0
+  - reauthorize 경로 0
+  - authorization 만료·void webhook 처리 0
+  - 실제 손실 증거 측정 0, 정상 경로 초 단위 capture·복구 24시간 window라 발생 조건 희소(코드 읽기 판단)
+- **코드 변경 0**: `expiration_time` 저장·`NEEDS_REVIEW` 경과 알림은 후속 후보
+  - 근거(발생 빈도·운영자 처리 시간) 부족
 
 ## 해석
 
-- **값을 정하지 않은 이유.** K와 TTL이 결과를 크게 움직이는 구간은 구매자 시작 시간(T1), 제출 시간(T2), 시작 전, 후 포기율, 품절 뒤 구매자 행동에 의존한다. 이 값들은 이 repo에 실측이 없고, 위 표에서 시작 후 포기율 하나만 20% → 0%로 바꿔도 같은 (K, TTL)의 접수가 45.3~45.7에서 60.0으로 바뀐다(K=50). 가정을 바꾸면 순위가 바뀌므로 하나를 고르면 가정을 값으로 굳히는 것이다. 그래서 기본값과 코드는 바꾸지 않는다
-- **이 harness가 주는 것.** 값을 정할 입력(구매자 시간 분포, 포기율)이 생기면 같은 코드로 다시 잴 수 있다. 코드는 입력을 환경 변수로 받는다(`SWEEP_*`, 재진입 확률, 최대 재진입, 생각 시간 중앙값, window, 품절 구매자 재진입, 시작 한도 포함: "삭제한 파일의 내용"의 매개변수 표). 로그정규 σ, polling 주기, 틱은 소스 상수다
-- **바로 쓸 수 있는 설계 정보 세 가지.** (1) 불변식(순번, K 한도, 재고)은 K, TTL을 어떻게 골라도 이 모형에서 깨지지 않는다. 값은 안전이 아니라 손실 구성(대기 만료 대 품절 안내 대 포기)을 정한다. (2) TTL은 대기 한도와 시작 한도를 겸해 두 값을 따로 맞출 수 없다. (3) `startCheckout` 이후의 slot과 재고는 TTL이 아니라 10분 window가 잡고 있다
-- **재현 확인.** 주 격자 100회 전체를 두 번 독립 실행했고(두 번째는 slot 시간을 원인별로 나누는 지표를 추가한 harness), 비교한 지표 15종 × 100칸 = 1,500개 값이 모두 같았다(슬롯 초 합계만 부동소수 합산 순서로 6칸에서 0.01초 차이). 시드가 같으면 구매자 난수열이 같아 결정적이다. 이것은 n=5의 **시드 사이 변동**만 보여 주며 실제 구매자 변동은 아니다
+- **값 미정 이유**
+  - 결과 의존: T1·T2, 시작 전/후 포기율, 품절 뒤 행동
+  - repo 실측 0, 모형 가정
+  - 시작 후 포기율 20/0%: K=50 접수 45.3~45.7/60.0
+  - 가정 변경 시 순위 변경, 단일 값 선택 = 가정 고정
+  - 결론: 기본값·코드 유지
+- **harness 제공 가치**
+  - 입력(구매자 시간 분포·포기율) 확보 시 같은 코드 재측정
+  - 입력: 환경 변수(`SWEEP_*`, 재진입 확률, 최대 재진입)
+  - 입력: 생각 시간 중앙값, window, 품절 재진입, 시작 한도
+  - 소스 상수: 로그정규 σ, polling 주기, 틱
+- **설계 정보 3건**
+  - 불변식(순번·K 한도/재고): K/TTL 선택과 무관, 모형 내 위반 0
+  - 값의 역할: 안전이 아니라 손실 구성(대기 만료 대 품절 안내 대 포기)
+  - TTL: 대기 한도·시작 한도 겸용, 분리 불가
+  - `startCheckout` 이후 slot·재고: TTL이 아닌 10분 window
+- **재현 확인**
+  - 주 격자 100회 2회 독립 실행, 지표 15종×100칸=1,500개 동일
+  - 차이: slot 초 합계 부동소수 순서, 6칸 0.01초
+  - 결정성: 같은 시드 = 같은 구매자 난수열
+  - 범위: n=5 시드 간 변동만, 실제 구매자 변동 아님
 
 ## EXP-105 종결 결과 (Q-003 민감도와 범위 결정)
 
-재실행 표기: 이 절의 민감도 격자(321칸)와 음성 대조(27/27)는 이전 에이전트가 실행, 보고한 값이며 이 에이전트는 다시 돌리지 않았다: local-only(이전 에이전트 보고). Q-004 부분은 이 문서의 다른 담당자가 닫는다.
+재실행 표기: 민감도 321칸·음성 대조 27/27은 이전 에이전트 실행/보고 값, 이 에이전트 재실행 0(local-only)
+Q-004 부분: 이 문서의 다른 담당자 담당
 
-이 절은 위 "한계와 확인하지 못한 것"에 "측정하지 않았다"로 남아 있던 Q-003 쪽 항목을 실행 결과 또는 범위 결정으로 닫는다. Q-004(PayPal authorization 창)는 이 절이 다루지 않는다. 사전 등록 가설은 [EXP-105](EXP-105-experiment-gap-closeout.md)의 **G19**("구매자 모형 가정 하나를 바꿔도 불변식(순번, K 한도, 재고)은 깨지지 않는다", 반증 기준: 불변식 위반)이고, 아래 "품절 구매자 재진입" 실행은 그 안의 "품절 구매자 잔류"에 해당한다. G19에서 등록하지 않았고 결과를 본 뒤 더한 것(사후 추가): 시작 한도 분리 에뮬레이션, 포기 시 취소 호출, 품절 구매자 재진입의 "끈질긴" 변형(재진입 1.0, 최대 60회), 도착 60초, 시작 전 포기 50%(bot 대용), 구매자 600명, 재고 120이다.
+This section: Q-003 잔여 항목을 실행 결과·범위 결정으로 종결
+- Q-004(PayPal authorization 창): 이 절 범위 밖
+- 사전 등록 가설: [EXP-105](EXP-105-experiment-gap-closeout.md) G19(구매자 모형 가정 1개 변경에도 불변식 유지), 반증 기준 불변식 위반
+- 아래 "품절 구매자 재진입": G19의 "품절 구매자 잔류" 해당
+- 사후 추가(G19 미등록, 결과 확인 뒤): 시작 한도 분리, 포기 시 취소
+- 사후 추가: 끈질긴 재진입(1.0·최대 60회), 도착 60초
+- 사후 추가: 시작 전 포기 50%(bot 대용), 구매자 600명, 재고 120
 
 ### 실행한 것
 
-복원한 harness(`load-tests/admission-sweep/`, 커밋 `ac97ec4e`의 파일)에 환경 변수 매개변수를 더해 같은 시드(1~3)와 같은 칸(K ∈ {5, 20, 50} × TTL ∈ {30, 120, 300}초, 27칸)에서 한 번에 한 가정만 바꿨다. 기본값은 원래 동작이다(아래 "삭제한 파일의 내용"의 매개변수 표와 롤백 시연)
+복원 harness(`load-tests/admission-sweep/`, 커밋 `ac97ec4e`) + 환경 변수
+- 시드 1~3, 27칸(K {5/20/50}×TTL {30/120/300}초), 가정 1개씩 변경
+- 기본값: 원래 동작(매개변수 표·롤백 시연 참조)
 
 | 실행 | 바꾼 값 | 칸 수 |
 |---|---|---|
-| 무변경 대조 | 없음(기본값) | 27 |
+| 무변경 대조 | 0(기본값) | 27 |
 | 재진입 확률 0.30 / 0.90 | `SWEEP_REJOIN_PROBABILITY` 0.70 → 0.30, 0.90 | 27, 27 |
 | 생각 시간 2배 | `SWEEP_THINK_START_MEDIAN_S` 10 → 20, `SWEEP_THINK_PAY_MEDIAN_S` 30 → 60 | 27 |
 | window 길이 | `SWEEP_WINDOW_SECONDS` 600 → 120, 300 (앱 설정 `atlas.checkout-window` PT10M → PT2M, PT5M) | 27, 27 |
@@ -437,7 +557,9 @@ PayPal authorization은 구매자 승인 **뒤에** repo가 `/authorize`를 호�
 | 시작 한도 분리 | `SWEEP_START_LIMIT_SECONDS` 0 → 30 (TTL은 대기 한도로만 남김) | 12(같은 부분 격자) |
 | 끈질긴 구매자 | `SWEEP_REJOIN_PROBABILITY` 1.0, `SWEEP_MAX_REJOINS` 60, `SWEEP_SOLDOUT_REJOIN` true 또는 false | 3, 3(K=50, TTL 300초) |
 
-각 실행은 `SWEEP_LABEL=t5s`(컨테이너 라벨 `atlasexp=t5s`)로 PostgreSQL 18.6 컨테이너 1개, 동시에 최대 2개를 썼고 끝나고 지웠다(라벨로 세어 0). 명령 형태는 아래 "재현"과 같다.
+각 실행: `SWEEP_LABEL=t5s`(컨테이너 라벨 `atlasexp=t5s`), PostgreSQL 18.6 컨테이너 1개
+- 동시 최대 2개, 종료 후 삭제(라벨 집계 0)
+- 명령 형태: 아래 "재현" 절
 
 ```sh
 # 예: 재진입 0.30, 같은 칸·같은 시드. 칸마다 JSON 한 줄(원자료는 $TMPDIR에만 두고 커밋하지 않음)
@@ -448,11 +570,28 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 
 ### 통제와 교란 요인
 
-- **무변경 대조(재현).** 기본값 27칸의 접수, 대기 만료, 품절, slot 낭비 평균 4지표 × 9칸 = 36개를 이 문서 "민감도: 시작 후 포기율"의 20%(기준) 행과 소수 첫째 자리까지 비교했고 36개 모두 같았다(차이 0). 같은 시드면 결정적이라는 위 "재현 확인"이 새 환경(다른 호스트 부하, 복원한 harness)에서도 성립한다. 불변식 합계도 27칸 모두 0이다. 대조 뒤에 매개변수(시작 한도, 음성 대조)를 더한 최종 harness 파일로 K ∈ {20, 50} × TTL ∈ {120, 300}초 × 시드 3개 = 12칸을 기본값으로 다시 돌려 첫 대조와 비교했고, 숫자 필드 636개(실행 시간과 slot 초 합계 제외)가 모두 같았다
-- **음성 대조(검출기가 실제로 잡는가).** 재진입 0.30 실행 27칸에 `SWEEP_NEGATIVE_CONTROL=true`를 켜서, 칸마다 slot을 먼저 받은 ticket과 나중에 받은 ticket의 `sequence`를 맞바꾼 뒤 순번 위반 검출 SQL을 다시 돌리고 되돌렸다. 27칸 모두 위반이 1건 이상 검출됐고(최소 1, 최대 231) 0인 칸은 없었다. 같은 칸의 실제 순번 위반은 0이다. K 초과 검출기(`maxSlotsHeld > K`)는 327회 모두에서 `maxSlotsHeld`가 K와 같았다(K보다 작은 칸 0, 큰 칸 0). 검출기가 slot 수를 실제로 세고 K 한도가 실제로 걸렸다는 양성 증거다. oversell 검출기는 음성 대조를 만들지 않기로 했다(결정: 범위 밖). 이유: 위반 상태를 만들려면 DB `CHECK`(`available >= 0`, `available + reserved + claimed = initial_capacity`)를 깨야 해서 서비스 위에서는 만들 수 없는 상태이고, 그 보호가 이 불변식이 정보량이 적은 이유다(위 H3 절). 재검토 조건: `inventory_pool` 제약을 바꾸는 변경이 생기면 합성 행으로 집계식을 다시 확인한다
-- **교란 요인(호스트 부하).** 실행 중 1분 load average는 시작, 끝 기준 12~37(Colima 8 CPU, 다른 에이전트 작업과 공유, 원 실험은 4.95~9.14). 결과는 건수와 가상 시간이라 부하와 무관하며, 무변경 대조가 원 실험보다 높은 부하에서도 36/36 일치한 것이 그 확인이다. `wallSeconds`는 맥락으로도 적지 않는다
-- **표본.** 칸당 시드 n=3, 범위는 최소-최대다. 시드가 같은 칸끼리는 짝 비교다. 불변식은 위반 0이 모든 칸에서 관측됐을 뿐이라 "깨지지 않는다"는 이 모형, 이 격자 안의 관측이다(개별 실행 327회, 끈질긴 변형 6회 포함, 에서 oversell, K 초과, 순번 위반 0건이고 rule of three로 비율 상한은 3/327 ≈ 0.9%). 칸 사이의 작은 차이(예: 45.3과 45.7)는 해석하지 않는다
-- **순위 상관.** 접수 평균 9칸의 순위를 기준과 비교한 Spearman 값이며 n=9라 방향 확인용이다
+- **무변경 대조(재현)**
+  - 기본값 27칸, 접수·대기 만료/품절/낭비 평균 4지표×9칸=36개
+  - 비교: "민감도: 시작 후 포기율" 20%(기준) 행, 소수 첫째 자리, 36/36 동일(차이 0)
+  - 결정성: 새 환경(호스트 부하·복원 harness)에서도 성립, 불변식 합계 27칸 0
+  - 최종 harness 12칸 재실행: 숫자 필드 636개(실행 시간·slot 초 합계 제외) 동일
+- **음성 대조(검출기 유효성)**
+  - 재진입 0.30 27칸, `SWEEP_NEGATIVE_CONTROL=true`, ticket `sequence` 교환 후 검출 SQL 재실행·복원
+  - 결과: 27칸 전부 위반 ≥1(최소 1, 최대 231), 0인 칸 0, 실제 위반 0
+  - K 초과 검출기: 327회 전부 `maxSlotsHeld = K`(K 미만 0, 초과 0)
+  - oversell 음성 대조: 미실시(결정: 범위 밖)
+  - 이유: DB `CHECK`(`available >= 0`, `available + reserved + claimed = initial_capacity`) 위반 필요, 서비스 위 생성 불가
+  - 재검토: `inventory_pool` 제약 변경 시 합성 행으로 집계식 재확인
+- **교란 요인(호스트 부하)**
+  - 1분 load average: 시작·끝 12~37(Colima 8 CPU, 다른 에이전트 공유, 원 실험 4.95~9.14)
+  - 결과: 건수·가상 시간이라 부하 무관, 무변경 대조 36/36 일치가 확인
+  - `wallSeconds`: 맥락으로도 미기록
+- **표본**
+  - 칸당 시드 n=3, 범위 최소-최대, 같은 시드 칸끼리 짝 비교
+  - 불변식: 위반 0 관측, 이 모형·격자 한정(개별 실행 327회, 끈질긴 변형 6회 포함)
+  - rule of three 상한: 3/327 ≈ 0.9%
+  - 칸 간 작은 차이(45.3과 45.7): 미해석
+- **순위 상관**: 접수 평균 9칸 Spearman, n=9, 방향 확인용
 
 ### 결과: 불변식(G19)과 순위
 
@@ -554,12 +693,51 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 
 ### 관찰 (측정과 해석을 구분)
 
-1. **G19 지지(측정, 이 격자, n=3 안).** 무변경 대조와 변형 12종을 합친 321칸에서 oversell, K 초과, 순번 위반, 서비스 오류, 미확정 구매자가 모두 0이고, 끈질긴 변형 6칸도 oversell, K 초과, 순번 위반, 서비스 오류는 0이다(예외 하나: 품절 구매자가 계속 재진입하는 3칸은 45분 horizon 끝에 미확정 구매자가 186~192명 남았다. 불변식이 아니라 horizon 종료이고 관찰 7). 재진입 확률(0.30, 0.90), 생각 시간 2배, window 길이, 포기 시 취소, 품절 구매자 재진입, 시작 한도 분리, 도착 60초, 시작 전 포기 50%, 구매자 600명, 재고 120 어느 것도 불변식을 깨지 못했다. 이 결과는 위 H3과 같은 종류다: 값이 바뀌는 것은 안전이 아니라 손실 구성이다.
-2. **재진입 확률과 생각 시간은 순위를 거의 바꾸지 않는다(측정).** 접수 순위 상관은 재진입 0.30, 0.90에서 1.00, 생각 시간 2배에서 1.00이고, 접수 1위 칸은 모두 K=20, TTL 300초다. 수치는 움직인다: 재진입 0.70 → 0.30에서 K=20, TTL 300초의 접수가 57.3 → 51.3, 대기 만료가 104.0 → 184.0명(K=50, TTL 30초 86.7 → 150.3명)이다. 0.90에서는 K=5, TTL 300초 접수 23.7 → 29.3, K=20, TTL 300초 대기 만료 104.0 → 80.7명이다. K=50은 TTL 120, 300초에서 접수가 45.3으로 변하지 않는다(재고가 아니라 시작 후 포기가 묶은 예약이 한도)
-3. **생각 시간 2배는 위 관찰 4, 5의 값을 바꾼다(측정, 수정).** 위 관찰 5의 "`lost_queue_expired`가 0이 되는 칸은 K=50, TTL 300초와 K=100, TTL 60초 이상뿐"은 모형 기본 시간에서만 성립한다. T1, T2를 2배로 하면 K=50, TTL 300초도 17.7명[12-23]을 잃는다. TTL 30초의 `lost_slow_start`는 K=50에서 6.0 → 26.0명, K=20에서 2.0 → 7.0명으로 늘고, K=20, TTL 30초 접수는 34.3 → 22.7, K=5, TTL 30초 접수는 9.7 → 5.7이다. 즉 TTL 하한(관찰 4)은 T1 분포를 따라 움직인다. 값이 아니라 의존성이 확인됐다.
-4. **window 길이와 포기 시 취소가 접수 상한을 가장 크게 움직인다(측정).** 시작 후 포기가 예약을 10분 잡는 것이 K=50의 접수 한도(45.3)다. window를 5분으로 줄이면 K=50, TTL 300초가 49.3, 2분이면 56.7(TTL 120초 이상에서 같은 값)이 되고, 포기한 구매자가 취소를 호출하면 K=20, TTL 120초 이상과 K=50, TTL 120초 이상의 모든 칸이 60.0(재고 전부)이다. K=5, TTL 300초는 23.7 → 40.3(2분) → 50.0(취소)이다. 접수 순위 상관은 window 2분 0.83, 5분 0.85, 취소 0.77로 낮아지고 접수 1위가 취소 실행에서는 60.0 동률(K=20, TTL 120초 이상, K=50, TTL 120초 이상)이다. 즉 "K=20, TTL 300초가 K=100보다 많이 판다"는 위 관찰 1은 10분 window 가정의 산물이다(window 120초이면 K=20, TTL 120초 59.3과 TTL 300초 59.7이 비슷하다). 취소 실행의 취소 시각은 시작 후 T2 만큼 지난 뒤이고 모든 시작 후 포기가 취소한다고 둔 상한이다(`orders.cancel`을 실제 서비스로 호출했고 27칸에서 서비스 오류 0). 취소를 부르지 않는 포기(탭 닫기)를 서버가 감지하는 코드는 이 repo에 없다(아래 결정)
-5. **시작 한도 분리는 대기 손실과 낭비를 줄이지만 접수를 늘리지 않고 느린 시작자를 잃는다(측정, 에뮬레이션).** 시작 한도 30초(TTL은 대기 한도): K=20, TTL 120초 대기 만료 214.7 → 172.3명, K=20, TTL 300초 104.0 → 67.7명, K=50, TTL 120초 23.0 → 2.3명이고 slot 낭비는 1.1~4.6%p 낮다(예: K=20, TTL 120초 84.5 → 82.7%). 대가는 `lost_slow_start` 0 → 4.7~9.0명이다. 접수는 K=20, TTL 120초 42.7 → 45.3, K=20, TTL 300초 57.3 → 51.3, K=50은 45.3 → 45.0으로 방향이 일정하지 않고 재고(60) 쪽이 아니라 시작 후 포기 예약이 상한이라 접수가 늘지 않는다(해석). 이 분리가 이득인지는 구매자 시작 시간 분포가 있어야 정할 수 있다(값을 정하지 않는다는 위 결론 유지)
-6. **품절 구매자 재진입은 접수를 바꾸지 않고 ticket만 늘린다(측정).** 기본(재진입 확률 0.70, 최대 2회)에서 품절을 알게 된 구매자가 재진입해도 접수는 K=20, TTL 300초 57.3 → 56.0, K=50은 45.3으로 같고 `sold_out`도 같다. 대신 `tickets`가 K=50, TTL 300초 평균 300.0 → 556.3(+256.3), K=50, TTL 120초 +207.4다. 이유(해석): 재진입 횟수가 2회라 구매자가 10분 뒤 돌아오는 예약 반환보다 먼저 포기한다. 끈질긴 변형은 아래 표와 관찰 7이다.
+1. **G19 지지(측정, 이 격자, n=3)**
+  - 무변경 대조 + 변형 12종 = 321칸: oversell·K 초과/순번 위반/서비스 오류/미확정 0
+  - 끈질긴 변형 6칸: 같은 불변식 위반 0
+  - 예외: 품절 구매자 계속 재진입 3칸, 45분 horizon 종료 시 미확정 186~192명(관찰 7)
+  - 변형: 재진입 0.30/0.90, 생각 2배, window/취소/품절 재진입
+  - 변형: 시작 한도, 도착 60초, 시작 전 포기 50%
+  - 변형: 구매자 600, 재고 120. 불변식 위반 0
+  - 해석: 값 변화 = 손실 구성, 안전 아님(H3 동종)
+2. **재진입 확률·생각 시간: 순위 불변(측정)**
+  - 접수 순위 상관: 재진입 0.30·0.90 1.00, 생각 시간 2배 1.00
+  - 접수 1위: 전부 K=20, TTL 300초
+  - 재진입 0.70/0.30: K=20/TTL 300초 접수 57.3/51.3, 대기 만료 104.0/184.0명
+  - K=50/TTL 30초 대기 만료 86.7 → 150.3명
+  - 재진입 0.90: K=5/TTL 300초 접수 23.7/29.3, K=20/TTL 300초 대기 만료 104.0/80.7명
+  - K=50, TTL 120·300초: 접수 45.3 불변(한도 = 시작 후 포기 예약)
+3. **생각 시간 2배: 관찰 4·5 값 변경(측정, 수정)**
+  - 관찰 5의 "`lost_queue_expired` 0 = K=50/TTL 300초, K=100/TTL ≥60초": 기본 시간 한정
+  - T1·T2 2배: K=50/TTL 300초도 17.7명[12-23] 손실
+  - `lost_slow_start` TTL 30초: K=50 6.0/26.0명, K=20 2.0/7.0명
+  - 접수: K=20/TTL 30초 34.3/22.7, K=5/TTL 30초 9.7/5.7
+  - 결론: TTL 하한(관찰 4)은 T1 분포 의존, 값 아닌 의존성 확인
+4. **window·포기 시 취소: 접수 상한 최대 변동(측정)**
+  - K=50 접수 한도 45.3: 시작 후 포기의 10분 예약 점유
+  - window 5분: K=50/TTL 300초 49.3, 2분: 56.7(TTL ≥120초 동일)
+  - 취소 호출: K=20·K=50 TTL ≥120초 전부 60.0(재고 전부)
+  - K=5/TTL 300초: 23.7/40.3(2분)/50.0(취소)
+  - 접수 순위 상관: window 2분 0.83, 5분 0.85, 취소 0.77
+  - 접수 1위(취소): 60.0 동률(K=20·K=50 TTL ≥120초)
+  - 관찰 1의 "K=20/TTL 300초 > K=100": 10분 window 가정 산물
+  - window 120초: K=20/TTL 120초 59.3, TTL 300초 59.7
+  - 취소 시각: 시작 후 T2 경과, 전 시작 후 포기 취소 가정(상한), `orders.cancel` 실호출 27칸 오류 0
+  - 무취소 포기(탭 닫기) 감지 코드: repo 0(아래 결정)
+5. **시작 한도 분리: 대기 손실·낭비 감소, 접수 불변, 느린 시작자 손실(측정/에뮬레이션)**
+  - 시작 한도 30초, TTL은 대기 한도
+  - 대기 만료: K=20/TTL 120초 214.7/172.3명, K=20/TTL 300초 104.0/67.7명, K=50/TTL 120초 23.0/2.3명
+  - slot 낭비: 1.1~4.6%p 감소(예: K=20/TTL 120초 84.5 → 82.7%)
+  - 대가: `lost_slow_start` 0 → 4.7~9.0명
+  - 접수: K=20/TTL 120초 42.7/45.3, K=20/TTL 300초 57.3/51.3, K=50 45.3/45.0(방향 불일정)
+  - 상한: 재고 60 아닌 시작 후 포기 예약, 접수 증가 0(해석)
+  - 판단: 구매자 시작 시간 분포 필요(값 미정 결론 유지)
+6. **품절 재진입: 접수 불변, ticket만 증가(측정)**
+  - 기본(재진입 0.70·최대 2회): K=20/TTL 300초 접수 57.3 → 56.0, K=50 45.3 불변, `sold_out` 불변
+  - `tickets`: K=50/TTL 300초 300.0 → 556.3(+256.3), K=50/TTL 120초 +207.4
+  - 원인(해석): 재진입 2회, 10분 뒤 예약 반환보다 빠른 포기
+  - 끈질긴 변형: 아래 표·관찰 7
 
 | 변형(K=50, TTL 300초, 시드 n=3) | oversell | K 초과 | 순번 위반 | 서비스 오류 | 미확정 구매자(45분 horizon) | accepted | sold_out | lost_queue_expired | tickets | 마지막 접수까지 가상 초 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -567,48 +745,98 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 | 재진입 1.0, 최대 60회, 품절 구매자 이탈 | 0 | 0 | 0 | 0 | 0 | 45.3 [41-50] | 208.3 [203-212] | 0.0 [0-0] | 300.0 [300-300] | 139.2 [124.26-153.28] |
 | 재진입 1.0, 최대 60회, 품절 구매자도 재진입 | 0 | 0 | 0 | 0 | 567 | 60.0 [60-60] | 0.0 [0-0] | 0.0 [0-0] | 9260.7 [9129-9459] | 1649.1 [1290.5-1834.47] |
 
-**관찰 7.** **품절 구매자가 떠나지 않고 계속 재진입하면 접수는 재고 상한까지 오르고 admission 부하가 커진다(측정, 모형 값 의존).** 위 표(K=50, TTL 300초, 시드 n=3)에서 접수는 45.3 → 60.0[60-60], `tickets`는 300.0 → 9,260.7(약 31배), 마지막 접수까지 걸린 가상 시간은 139.2 → 1,649.1초다. 품절 구매자가 10분 뒤 돌아온 예약(시작 후 포기 예약 반환)을 받는 것이 접수 증가의 원인이다(해석, `sold_out`이 0인 것은 이들이 최종 상태가 되지 않아서). 이들은 45분 horizon까지 최종 상태가 되지 않아 칸당 평균 189명(시드 합 567)이 미확정으로 남는다. 대조(재진입 1.0, 최대 60회, 품절 구매자 이탈)는 기본과 칸 단위로 같았다(이 칸에서는 대기 만료와 느린 시작이 0이라 재진입 규칙이 쓰이지 않음). 따라서 접수 증가는 품절 재진입에서만 나온다. 9,260.7 join을 가상 2,700초로 나누면 평균 약 3.4 join/초다. 이 값과 재진입 횟수 60회는 모형 값이고, 위 "품절 구매자가 떠난다"는 가정이 접수와 admission 부하 둘 다를 크게 움직인다는 방향이 결론이다. 실제 새로고침 행동 값은 정하지 않는다(범위 결정 표의 도착, 포기 행과 같은 재검토 조건)
+**관찰 7. 품절 구매자 계속 재진입: 접수 재고 상한, admission 부하 증가(측정, 모형 의존)**
+  - K=50/TTL 300초, n=3: 접수 45.3 → 60.0[60-60]
+  - `tickets`: 300.0 → 9,260.7(약 31배)
+  - 마지막 접수 가상 시간: 139.2 → 1,649.1초
+  - 원인(해석): 10분 뒤 예약 반환 수령, `sold_out` 0은 최종 상태 아님
+  - 미확정: 45분 horizon, 칸당 평균 189명(시드 합 567)
+  - 대조(재진입 1.0·최대 60회/품절 이탈): 기본과 칸 단위 동일(대기 만료/느린 시작 0, 재진입 규칙 미사용)
+  - 결론: 접수 증가는 품절 재진입 단독 효과
+  - 부하: 9,260.7 join / 가상 2,700초 ≈ 3.4 join/s
+  - 값 성격: 재진입 60회·모형 값, 실제 새로고침 행동 미정(범위 결정 표 도착/포기 행과 같은 재검토 조건)
 
-**관찰 8.** **도착, 구매자, 재고 비, 시작 전 포기 50%(bot 대용)의 영향(측정).** 도착 60초 균등은 접수가 기준과 ±2.7 안이고(K=20, TTL 30초 34.3 → 37.0) 접수 1위는 K=20, TTL 300초(55.7, 기준 57.3), 순위 상관 0.95다. 구매자 600명(재고 60)은 접수가 ±3.7 안으로 거의 같고(재고가 60으로 정해져 있어 K=5~20에서는 처리량이 한도) 대기 만료만 K=5~20에서 약 +280~+302명, K=50, TTL 300초 0.0 → 82.0명으로 늘며 순위 상관 0.95다. 재고 120(구매자 300)은 K=50에서 접수가 45.3 → 93.7~94.0으로 늘고 K=5는 그대로라(처리량 한도) 1위가 K=50, TTL 120초(94.0)로 바뀌며 순위 상관 0.87이다. 시작 전 포기 50%는 slot을 잡고 시작하지 않는 구매자가 절반인 경우의 대용인데, K=20, TTL 300초 접수가 57.3 → 33.0, K=5, TTL 300초가 23.7 → 8.7로 줄고 K=50, TTL 300초는 45.3 → 55.0이어서 접수 1위가 K=50, TTL 300초가 되며(순위 상관 0.85) 대기 만료는 K=50, TTL 300초 0.0 → 76.0명이다. 즉 slot 보유자의 절반이 시작하지 않으면 작은 K와 긴 TTL 쪽이 크게 손해이고 큰 K 쪽이 낫다. 이 값(50%)은 모형 값이며 실제 bot 비율이 아니다.
+**관찰 8. 도착·구매자/재고 비/시작 전 포기 50%(bot 대용) 영향(측정)**
+  - 도착 60초: 접수 기준 ±2.7(K=20/TTL 30초 34.3 → 37.0), 1위 K=20/TTL 300초 55.7(기준 57.3), 상관 0.95
+  - 구매자 600명(재고 60): 접수 ±3.7, K=5~20 처리량 한도
+  - 대기 만료 K=5~20 +280~+302명, K=50/TTL 300초 0.0/82.0명, 상관 0.95
+  - 재고 120(구매자 300): K=50 접수 45.3/93.7~94.0, K=5 불변(처리량 한도), 1위 K=50/TTL 120초 94.0, 상관 0.87
+  - 시작 전 포기 50%: K=20/TTL 300초 접수 57.3/33.0, K=5/TTL 300초 23.7/8.7, K=50/TTL 300초 45.3/55.0
+  - 위 조건 1위: K=50/TTL 300초, 상관 0.85, 대기 만료 K=50/TTL 300초 0.0 → 76.0명
+  - 해석: slot 보유자 절반 미시작 시 작은 K·긴 TTL 불리, 큰 K 유리
+  - 값 성격: 50%는 모형 값, 실제 bot 비율 아님
 
 ### 범위 결정 (재측정할 수 없거나 이 모형 밖인 것)
 
-각 항목은 "결정: 범위 밖. 이유, 대안, 재검토 조건" 형식이다. 재검토 조건은 측정할 수 있는 값으로 적었다.
+범위 결정 형식: 결정(범위 밖), 이유, 대안, 재검토 조건
+재검토 조건: 측정 가능한 값
 
 | 항목 | 이유(근거) | 대안(이미 있는 것) | 재검토 조건 |
 |---|---|---|---|
-| 동시 요청, 락 대기, 교착, 다중 인스턴스 | 이 모형은 단일 스레드 이산 사건 시뮬레이션이라 한 번에 한 호출만 낸다. 이 구조에서 동시성 값을 만들려면 모형을 바꿔야 한다 | [EXP-090](EXP-090-admission-lock-failure-and-tombstone-size.md): 잠금 실패 예외 분류(`lock_timeout` 55P03 → 변경 전 500(코드 읽기), 교착 40P01, `statement_timeout` 503)와 한 Seller-SKU join 동시 호출(직렬 300, 동시 10 × 30, 동시 30 × 30, 합 1,500건 오류 0, 30스레드 p99 1,363.9 ms). [EXP-092](EXP-092-admission-tombstone-purge-and-live-ticket.md) H10: 인스턴스 2개 동시 정리 20회 오류 0(상한 3/20 = 15%라 약한 증거) | 동시 스레드 하네스가 한 Seller-SKU에 join ≥ 3,000건을 내고 55P03, 40P01이 1건 이상 나오면 복구 정책을 설계한다(1,500건 오류 0의 rule of three 상한은 0.2%이고, 0.1% 이하를 주장하려면 3,000건에 0건이 필요하다) |
-| Q-003의 "lock timeout/deadlock 복구" 정책 | 복구 정책(재시도 횟수, 대기)은 K, TTL 값이 아니라 락 실패 처리의 결정이다. 이 모형의 입력이 아니다 | EXP-090이 분류와 HTTP 매핑을 측정했다. 이 문서는 이 정책을 정하지 않는다 | 위 행의 조건 |
-| 가상 시계(서비스 시간 0) | 가상 시계가 있어야 45분 시뮬레이션을 칸당 수 초~수십 초에 돌리고 시드 재현이 결정적이다. 시간 값은 모형 시간이라 서버 지연은 0이다 | EXP-090: 직렬 join p50 41.9 ms, p95 125.3 ms, 동시 30스레드 p95 853.2 ms(공유 호스트, 맥락). 모형의 가장 짧은 사람 시간은 T1 중앙값 10초라 p95 853.2 ms는 그 8.5%다 | 실서비스 join p95가 1초(T1 중앙값 10초의 10%)를 넘는 측정이 나오면 서비스 시간을 가상 시계에 넣는다(`Clock` 빈에 호출당 지연 모형 추가) |
-| PayPal은 로컬 대역(접수 = 첫 AUTHORIZE 제출) | 이 모형의 결과 변수는 admission과 재고 예약까지다. 승인 지연, 승인 포기, capture, 복구는 다른 변수이고 PayPal 실제 응답 분포가 없다(D-030 분포는 비어 있다) | T2(예약 → 제출) 값을 2배로 키운 민감도는 위에서 실행했다(관찰 3). 승인 뒤 경로는 [EXP-088](EXP-088-paypal-definitive-rejection-and-authorization-expiry.md) 등 별도 실험이다 | 확인된 hold에서 첫 AUTHORIZE 제출까지의 실측 분포(p50/p95/p99, 구매자 ≥ 300명)가 생기면 `SWEEP_THINK_PAY_MEDIAN_S`와 σ를 그 값으로 두고 같은 harness로 다시 잰다 |
-| bot, 인증, 정책 값 | admission은 인증 경계 안에서만 열리고 이 모형은 구매자를 모두 정상 사용자로 둔다(로그인 시도 제한은 `atlas.auth.throttle.*`로 별도). bot 비율과 행동의 실측이 없다. 인증, 정책 코드 경로는 이 모형의 입력이 아니다 | slot을 잡고 시작하지 않는 구매자 비율을 `SWEEP_ABANDON_BEFORE` 0.10 → 0.50으로 키운 27칸을 실행했다(관찰 8: 불변식 0, K=20, TTL 300초 접수 57.3 → 33.0, 접수 1위가 K=50, TTL 300초로 이동) | 운영 로그에서 시작하지 않는 slot 보유자 비율이 측정되면(예: 판매 시작 후 slot 보유 구간의 5% 이상) 그 값으로 같은 격자를 다시 돈다 |
-| polling 주기(2초), 로그정규 σ=0.6, 알아차림 분포, 틱 1초 | 소스 상수이고 실측이 없다. 도착(60초), 구매자 수(600), 재고(120), 시작 전 포기율(50%)은 위에서 실행했다 | 같은 격자에서 위 변경들이 접수 1위와 불변식에 주는 영향의 크기(순위 상관 0.77~1.00, 불변식 위반 0)를 이미 측정했다 | 프론트 polling 주기가 2초가 아니라 5초 이상으로 정해지거나 T1 분포 측정치의 p95가 27초(σ=0.6 값)와 20% 이상 다르면 소스 상수를 환경 변수로 바꿔 다시 잰다 |
-| 포기를 서버가 감지해 즉시 반환하는 경로 | 이 repo에는 구매자가 취소를 호출하지 않는 포기(탭 닫기)를 감지해 slot과 재고를 돌려주는 코드가 없다(위 취소 실행이 보여 주는 것은 취소를 호출했을 때의 상한). window 만료(`CHECKOUT_WINDOW_EXPIRED`)만 있다 | window를 줄이는 방법(2분 56.7, 5분 49.3)과 취소 호출을 쓰는 방법(60.0)의 효과는 위에서 측정했다. 코드는 바꾸지 않았다 | 실제 구매자의 취소 호출 비율과 window 안 제출 시간 분포(p99)가 측정되면, p99가 2분 안이면 window 축소 후보로 올린다(이 모형에서 window 2분은 시작 후 포기 예약을 5분의 1로 줄여 K=50 접수를 45.3 → 56.7로 올린다) |
-| 운영 K, TTL 값 | 값을 정할 입력(시작 시간, 포기 분포)이 없다. 위 결과에서 순위는 재진입, 생각 시간, 도착에는 안정적이지만 window, 취소 호출, 재고, 시작 전 포기율에는 바뀌므로 한 값을 고르면 가정을 굳히는 것이다 | 기본값과 코드는 바꾸지 않는다(위 "해석"의 결론 유지) | 위 PayPal, 도착 행의 실측이 생기면 이 harness로 격자를 다시 돌린다 |
+| 동시 요청/락 대기/교착/다중 인스턴스 | 단일 스레드 모형, 호출 1개씩 | [EXP-090](EXP-090-admission-lock-failure-and-tombstone-size.md): 55P03/40P01, 1,500건, p99 1,363.9 / [EXP-092](EXP-092-admission-tombstone-purge-and-live-ticket.md): 2인스턴스 20회 오류 0 | join ≥3,000건에서 55P03/40P01 ≥1건 시 복구 정책 설계 |
+| Q-003 락 복구 정책 | 복구 정책(재시도·대기)은 락 실패 처리 결정, K/TTL 입력 아님 | EXP-090 분류/HTTP 매핑 측정, 이 문서 정책 미정 | 위 행 조건 |
+| 가상 시계(서비스 시간 0) | 45분 시뮬레이션·시드 결정성, 시간은 모형 시간 | EXP-090: join p50 41.9/p95 125.3, 30스레드 p95 853.2 ms(8.5%) | 실서비스 join p95 >1초 시 `Clock`에 지연 모형 추가 |
+| PayPal 로컬 대역(접수=첫 AUTHORIZE) | admission/재고 예약까지, 승인/capture/복구 별도, 실제 분포 0(D-030 공백) | T2 2배 민감도 실행(관찰 3), 승인 뒤 경로 [EXP-088](EXP-088-paypal-definitive-rejection-and-authorization-expiry.md) | hold~첫 AUTHORIZE 실측(≥300명) 시 `SWEEP_THINK_PAY_MEDIAN_S`·σ 재측정 |
+| bot·인증/정책 값 | admission은 인증 경계 안, 전 구매자 정상 사용자, bot 실측 0 | `SWEEP_ABANDON_BEFORE` 0.10 → 0.50 27칸(관찰 8: K=20/TTL 300초 57.3 → 33.0, 1위 이동) | 운영 로그 slot 보유자 미시작 비율 5% 이상 시 같은 격자 재실행 |
+| polling 2초·σ=0.6/알아차림/틱 1초 | 소스 상수, 실측 0. 도착 60초/구매자 600/재고 120/시작 전 포기 50%는 실행 | 변경 영향 측정: 순위 상관 0.77~1.00, 불변식 위반 0 | polling ≥5초 또는 T1 p95가 27초와 20% 이상 차이 시 환경 변수화 |
+| 무취소 포기 즉시 반환 경로 | repo에 탭 닫기 감지 코드 0, window 만료(`CHECKOUT_WINDOW_EXPIRED`)만 | window 2분 56.7·5분 49.3, 취소 60.0 측정, 코드 변경 0 | 실제 취소 비율/window 내 제출 p99 측정, p99 <2분이면 window 축소 후보 |
+| 운영 K·TTL 값 | 입력(시작 시간/포기 분포) 0, 순위는 재진입/생각/도착 안정, window/취소/재고/포기에 변동 | 기본값/코드 유지("해석" 결론) | PayPal/도착 실측 확보 시 harness 재실행 |
 
 ### 사용한 도구와 설치
 
-새로 설치한 도구는 없다. 기존 JDK 25, Gradle, Colima Docker, `postgres:18.6` 이미지를 썼고, 문서 lint에 `markdownlint-cli2@0.24.0`을 `npx`로 실행했다(user-space, 문서 형식 검사)
+신규 도구 0, 기존 JDK 25·Gradle/Colima Docker/`postgres:18.6` 사용
+- 문서 lint: `markdownlint-cli2@0.24.0`, `npx`, user-space
 
 ### 롤백 시연 (harness 변경)
 
-harness 변경은 커밋하지 않았으므로(삭제한 파일의 복원본) 변경을 되돌리고 다시 적용하는 것을 실제로 실행했다. 원본 `AdmissionKTtlSweepExperiment.java`(커밋 `ac97ec4e`)와 변경본의 `diff -u`(추가 102줄, 삭제 24줄, 헤더 포함 238줄)를 만들어 `patch -R`로 되돌린 결과가 `cmp`로 원본과 바이트 단위로 같았고, 다시 `patch`로 적용한 결과가 변경본과 `cmp`로 같았다. 변경본의 기본값 동작은 위 "무변경 대조"(36/36 일치)로 확인했다.
+harness 변경: 미커밋(삭제 파일 복원본), 되돌림·재적용 실실행
+- 원본 `AdmissionKTtlSweepExperiment.java`(커밋 `ac97ec4e`) vs 변경본 `diff -u`: 추가 102줄, 삭제 24줄, 헤더 포함 238줄
+- `patch -R` 결과 `cmp` 원본 일치, 재`patch` 결과 변경본 일치
+- 기본값 동작: "무변경 대조" 36/36 일치
 
 ## 한계와 확인하지 못한 것
 
-- **구매자 모형은 전부 가정이다.** N, S, 도착, T1, T2, 시작 전, 후 포기율, 재진입, polling 주기, 품절 구매자의 이탈이 실측이 아니다. 시작 후 포기율(0%, 5%, 20%)에 더해 "EXP-105 종결 결과"에서 재진입 확률(0.30, 0.90), 생각 시간 2배, window 길이, 품절 구매자 재진입의 민감도를 쟀다. 재진입 확률은 접수를 직접 바꾸지만(K=20, TTL 300초 57.3 → 51.3, 재진입 0.30) 순위는 바꾸지 않았고, window와 포기 시 취소는 순위를 바꿨다. 도착(60초), 구매자 600명, 재고 120, 시작 전 포기율 50%도 돌렸다. polling 주기와 σ는 소스 상수라 돌리지 않았다(결정: 범위 밖, 재검토 조건은 같은 절의 범위 결정 표)
-- **단일 Seller-SKU, 단일 스레드.** 동시 요청, 락 대기, 교착, 다중 인스턴스는 이 모형의 범위 밖이다(결정). 잠금 실패 분류와 동시 join 지연은 [EXP-090](EXP-090-admission-lock-failure-and-tombstone-size.md), 두 인스턴스 동시 정리는 [EXP-092](EXP-092-admission-tombstone-purge-and-live-ticket.md)가 쟀다. Q-003의 "lock timeout/deadlock 복구" 정책은 이 실험에서 정하지 않으며, 재검토 조건(한 Seller-SKU join ≥ 3,000건에서 55P03, 40P01 1건 이상)은 "EXP-105 종결 결과"의 범위 결정 표에 있다. 이 결과는 처리량이나 지연 결론이 아니다
-- **가상 시계.** 시간 값(대기 p50, p95, 마지막 접수 시각)은 모형이 정한 가상 초이고 서버 지연을 포함하지 않는다. 서비스 호출이 비용을 갖는 만큼의 시간은 가상 시계에서 0이다(결정: 유지. 근거와 재검토 조건은 "EXP-105 종결 결과"의 범위 결정 표: EXP-090 동시 30스레드 p95 853.2 ms는 T1 중앙값 10초의 8.5%). expiry sweep의 `time-budget`(2초)만 실제 시계를 쓴다
-- **PayPal은 로컬 대역이다.** `submitPayment`는 승인 대기(approval URL 발급)까지만 가고 구매자 승인, capture는 없다. 이 모형의 "접수"는 첫 AUTHORIZE 제출이지 결제 완료가 아니다. 접수 뒤 승인 지연, 승인 포기, 복구는 범위 밖이다(결정. 재검토 조건: 확인된 hold부터 첫 AUTHORIZE 제출까지의 실측 분포가 구매자 300명 이상으로 생기면 `SWEEP_THINK_PAY_MEDIAN_S`에 넣어 다시 잰다. T2 2배 민감도는 "EXP-105 종결 결과"에 있다)
-- **표본.** 칸당 n=5(민감도 n=3)이고 범위는 최소-최대다. 신뢰 구간이 아니며 시드가 같은 칸끼리는 짝 비교다. 칸 사이의 작은 차이(예: 47.4와 48.0)는 해석하지 않는다
-- **bot, 인증, 정책 값.** 결정: 범위 밖(admission은 인증 경계 안, bot 실측 없음). 대용으로 시작 전 포기율 50% 27칸을 실행했고("EXP-105 종결 결과" 관찰 8), 재검토 조건은 같은 절의 범위 결정 표
-- **Sandbox 관찰의 한계.** 3일, 29일 뒤의 동작, 승인 전 order 유효 기간, 같은 `PayPal-Request-Id` 재생의 보존 기간은 확인하지 못했다(not confirmed). PayPal 문서 페이지 중 JavaScript 껍데기만 받은 것은 인용하지 않았다. 문서 내용은 시점이 지나면 바뀔 수 있다(2026-11-25 기준)
-- **repo의 복구 window 24시간이 authorization 생성 후 절대 상한인지는 증명하지 못했다.** `retry_window_started_at`이 여러 곳에서 갱신된다
-- **ADR을 쓰지 않았다.** 값이나 정책을 정하지 않았고 결정 로그 D-145와 이 문서로 충분하다고 판단했다
+- **구매자 모형: 전부 가정**
+  - N·S/도착/T1/T2/시작 전후 포기율/재진입/polling/품절 이탈 실측 0
+  - 민감도: 시작 후 포기 0/5/20%, 재진입 0.30/0.90, 생각 2배/window/품절 재진입
+  - 재진입 확률: 접수 직접 변경(K=20/TTL 300초 57.3 → 51.3), 순위 불변
+  - window·포기 시 취소: 순위 변경
+  - 추가 실행: 도착 60초, 구매자 600, 재고 120, 시작 전 포기 50%
+  - polling·σ: 소스 상수, 미실행(범위 밖, 재검토 조건은 범위 결정 표)
+- **단일 Seller-SKU·단일 스레드**
+  - 동시 요청·락 대기/교착/다중 인스턴스: 범위 밖(결정)
+  - 잠금 실패 분류·동시 join: [EXP-090](EXP-090-admission-lock-failure-and-tombstone-size.md), 2인스턴스 정리: [EXP-092](EXP-092-admission-tombstone-purge-and-live-ticket.md)
+  - Q-003 락 복구 정책: 이 실험 미정, 재검토 조건(join ≥3,000건·55P03/40P01 ≥1건)은 범위 결정 표
+  - 이 결과: 처리량·지연 결론 아님
+- **가상 시계**
+  - 시간 값(대기 p50·p95/마지막 접수): 모형 가상 초, 서버 지연 제외
+  - 서비스 호출 비용 시간: 0(결정: 유지, 근거·재검토는 범위 결정 표)
+  - EXP-090 30스레드 p95 853.2 ms = T1 중앙값 10초의 8.5%
+  - 실제 시계: expiry sweep `time-budget` 2초만
+- **PayPal: 로컬 대역**
+  - `submitPayment`: 승인 대기(approval URL 발급)까지, 구매자 승인·capture 0
+  - 이 모형의 "접수": 첫 AUTHORIZE 제출, 결제 완료 아님
+  - 접수 뒤 승인 지연·포기/복구: 범위 밖(결정)
+  - 재검토: hold~첫 AUTHORIZE 실측 분포(구매자 ≥300명) 시 `SWEEP_THINK_PAY_MEDIAN_S` 재측정, T2 2배는 EXP-105
+- **표본**
+  - 칸당 n=5(민감도 n=3), 범위 최소-최대, 신뢰 구간 아님, 같은 시드 짝 비교
+  - 칸 간 작은 차이(47.4와 48.0): 미해석
+- **bot·인증/정책 값**: 범위 밖(admission 인증 경계 안, bot 실측 0)
+  - 대용: 시작 전 포기 50% 27칸(관찰 8)
+  - 재검토 조건: 범위 결정 표
+- **Sandbox 관찰 한계**
+  - 미확인: 3일·29일 뒤 동작, 승인 전 order 유효 기간, `PayPal-Request-Id` 재생 보존 기간(not confirmed)
+  - JavaScript 껍데기 문서: 인용 0
+  - 문서 내용: 시점 의존(2026-11-25 기준)
+- **복구 window 24시간: authorization 생성 후 절대 상한 미증명**
+  - `retry_window_started_at` 갱신 지점 다수
+- **ADR 미작성**: 값·정책 미정, 결정 로그 D-145/이 문서로 충분(판단)
 
 ## 재현
 
-아래 명령의 `load-tests/admission-sweep/`와 `authorization-window.mjs`는 삭제했다. 실행하려면 먼저 커밋 `546d8002` 이후 이력에서 복원한다(동작은 이 문서 끝 "삭제한 파일의 내용" 절)
+아래 명령의 `load-tests/admission-sweep/`·`authorization-window.mjs`: 삭제
+- 복원: 커밋 `546d8002` 이후 이력
+- 동작: 문서 끝 "삭제한 파일의 내용" 절
 
 ```sh
 export JAVA_HOME=<JDK 25> DOCKER_HOST=<docker socket> TESTCONTAINERS_RYUK_DISABLED=true
@@ -626,19 +854,31 @@ REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 
 ## 삭제한 파일의 내용
 
-이 절은 저장소에서 지운 하네스의 동작을 문서에 직접 옮긴 것이다. 위 본문과 구분하려고 따로 둔다.
+이 절: 저장소에서 삭제한 하네스 동작의 문서 이관
+- 본문과 구분 위해 별도 절
 
-### admission-sweep(`AdmissionKTtlSweepExperiment.java`, `run.sh`, `aggregate.py`)
+### admission-sweep
 
-- 구성: 실제 `AdmissionService`, `OrderService`(재고 예약과 결제 제출), PostgreSQL 18.6(Testcontainers, 라벨 `atlasexp=c2`)을 쓰고 시간만 가상 시계로 돌린다. 시드가 같으면 모든 (K, TTL) 칸이 같은 난수열을 써서 칸끼리 짝 비교가 된다
-- 실행: `run.sh`가 하네스를 `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사하고 `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionKTtlSweepExperiment'`를 실행한 뒤 반드시 복사본을 지운다(일반 `check`에 들어가지 않는다). 출력은 칸당 JSON 한 줄(jsonl)
-- 환경 변수: `SWEEP_KS`, `SWEEP_TTLS`, `SWEEP_SEEDS`, `SWEEP_BUYERS`, `SWEEP_STOCK`, `SWEEP_ARRIVAL_SECONDS`, `SWEEP_ABANDON_BEFORE`(기본 0.10), `SWEEP_ABANDON_AFTER`(기본 0.20), `SWEEP_OUT`
-- 구매자 모형 상수: 재참여 확률 0.70, 최대 재참여 2회, 시작 전 사고 시간 중앙값 10초, 결제 전 사고 시간 중앙값 30초(로그정규 σ=0.6), 대기열 확인 주기 2초, 틱 1초, 주문 창 600초, 관측 한계 45분. 시작하려던 구매자가 START 이벤트에서 실제 서비스 오류를 만나면 `LOST_SLOW_START`로 센다
-- 만료 스케줄러는 끈다: `atlas.admission.expiry-poll-interval`, `atlas.orders.expiry-poll-interval`을 `PT24H`로, 결제 복구 worker와 웹훅 재시도 worker는 `false`로 둔다
+- 구성: 실제 `AdmissionService`·`OrderService`(재고 예약/결제 제출), PostgreSQL 18.6(Testcontainers, 라벨 `atlasexp=c2`)
+  - 시간만 가상 시계, 같은 시드 = 같은 (K, TTL) 난수열, 칸끼리 짝 비교
+- 실행: `run.sh`가 하네스를 `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사
+  - Gradle: `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionKTtlSweepExperiment'`
+  - 종료: 복사본 삭제, 일반 `check` 제외, 출력 칸당 JSON 1줄(jsonl)
+- 환경 변수 기본: `SWEEP_KS`, `SWEEP_TTLS`, `SWEEP_SEEDS`
+- 환경 변수 기본: `SWEEP_BUYERS`, `SWEEP_STOCK`
+- 추가: `SWEEP_ARRIVAL_SECONDS`, `SWEEP_ABANDON_BEFORE`(0.10), `SWEEP_ABANDON_AFTER`(0.20), `SWEEP_OUT`
+- 구매자 모형 상수
+  - 재참여 0.70·최대 2회, 시작 전 중앙값 10초, 결제 전 중앙값 30초(로그정규 σ=0.6)
+  - 대기열 확인 2초, 틱 1초, 주문 창 600초, 관측 한계 45분
+  - START 서비스 오류: `LOST_SLOW_START`
+- 만료 스케줄러: `atlas.admission.expiry-poll-interval`·`atlas.orders.expiry-poll-interval` `PT24H`
+  - 결제 복구·웹훅 재시도 worker: `false`
 
 ### EXP-105에서 추가한 admission-sweep 매개변수
 
-위 admission-sweep 설명에 이어 아래 환경 변수를 더했다. 기본값은 원래 동작이고, 값은 결과 JSON 한 줄에 그대로 기록한다(`rejoinProbability`, `maxRejoins`, `thinkStartMedianS`, `thinkPayMedianS`, `windowSeconds`, `soldOutRejoin`, `abandonCancelShare`, `startLimitSeconds`)
+위 설명에 추가한 환경 변수: 기본값 = 원래 동작
+- 결과 JSON 1줄 기록: `rejoinProbability`, `maxRejoins`, `thinkStartMedianS`, `thinkPayMedianS`
+- 추가 기록: `windowSeconds`, `soldOutRejoin`, `abandonCancelShare`, `startLimitSeconds`
 
 | 환경 변수 | 기본값 | 효과 |
 |---|---|---|
@@ -649,10 +889,12 @@ REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 | `SWEEP_WINDOW_SECONDS` | 600 | 앱 `atlas.checkout-window`(`PT<N>S`)와 harness의 주문 만료 대기를 함께 바꿈 |
 | `SWEEP_SOLDOUT_REJOIN` | false | true이면 품절을 알게 된 구매자가 떠나지 않고 같은 재진입 규칙(확률, 최대 횟수)으로 새 key 재진입 |
 | `SWEEP_ABANDON_CANCEL_SHARE` | 0 | 시작 후 포기 구매자 중 T2 뒤에 `orders.cancel`을 호출하는 비율(slot과 재고가 그 시점에 반환됨) |
-| `SWEEP_START_LIMIT_SECONDS` | 0 | 양수이면 slot 획득 뒤 이 초 안에 시작하지 않은 ticket을 harness가 `releaseCheckoutSlot(CHECKOUT_WINDOW_EXPIRED)`로 반환. 분리 TTL을 에뮬레이션한 것이고 앱 코드에는 이 한도가 없다 |
-| `SWEEP_NEGATIVE_CONTROL` | false | true이면 칸마다 두 ticket의 `sequence`를 맞바꿔 순번 위반 검출기가 잡는 수를 `negativeControlViolations`로 기록하고 되돌림(-1 비활성, -2 대상 쌍 없음) |
+| `SWEEP_START_LIMIT_SECONDS` | 0 | 양수: slot 획득 뒤 제한 초 내 미시작 ticket을 `releaseCheckoutSlot(CHECKOUT_WINDOW_EXPIRED)`로 반환, 분리 TTL 에뮬레이션(앱 한도 0) |
+| `SWEEP_NEGATIVE_CONTROL` | false | true: 칸마다 ticket `sequence` 교환, 검출 수 `negativeControlViolations` 기록 후 복원(-1 비활성, -2 대상 0) |
 | `SWEEP_LABEL` | `c2` | 컨테이너 라벨 `atlasexp=<값>` |
 
-### authorization-window(`load-tests/paypal-real-fault/authorization-window.mjs`)
+### authorization-window
 
-- Sandbox 전용(`api-m.sandbox.paypal.com`만 호출), 자격 증명은 `.env로컬 산출물`에서 읽고 출력하지 않는다. 실행: `REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs`. 흐름은 본문 "Sandbox에서 관찰한 것" 절의 설명과 같다. 결과 파일은 저장하지 않고 본문 표가 정본이다
+- Sandbox 전용: `api-m.sandbox.paypal.com`만 호출, 자격 증명 `.env로컬 산출물`(출력 0)
+  - 실행: `REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs`
+  - 흐름: 본문 "Sandbox에서 관찰한 것" 절, 결과 파일 미저장, 본문 표 정본
