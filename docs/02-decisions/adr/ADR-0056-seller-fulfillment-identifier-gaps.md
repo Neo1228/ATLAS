@@ -66,7 +66,7 @@ provider 환불 `FAILED` 시:
 - 구매자: **돈 미수령**
 - 재시도: `executeRefundOperation`의 terminal `FAILED` 즉시 반환으로 **자동 재시도 부재**
 
-**금전 상태와 다른 거짓 기록**
+### 금전 상태와 다른 거짓 기록
 
 ## 4. 캠페인 주문의 PayPal 리다이렉트가 401
 
