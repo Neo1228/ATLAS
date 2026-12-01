@@ -28,7 +28,7 @@
 | A(핫) | 100,000 | 392,000 |
 | B | 1,000,000 | 3,920,000 |
 
-  - 비율은 EXP-114와 같이 capture 75% / checkout 18% / refund 6% / payout 1%
+- 비율은 EXP-114와 같이 capture 75% / checkout 18% / refund 6% / payout 1%
 - 원장에는 배경 판매자 4,000명 × 분개 250건(항목 1,000,000행)을 함께 삽입.
   - 판매자가 둘뿐이면 계획기가 `seller_id = ?` 선택도를 실제(수천 판매자)와 다르게 잡아 병렬 계획을 과대평가 가능성이 있어서.
   - 합계는 아래 표 참조.
@@ -38,6 +38,7 @@
 | A·B | 1,100,000 | 4,312,000 |
 | 배경 4,000명 | 1,000,000 | 1,000,000 |
 | 합계 | 1,510,000 | 8,320,000 |
+
 - 조회 부하: 같은 판매자에 동시 정산서 요청 4개. 요청 1회 = `REPEATABLE READ READ ONLY` 트랜잭션 안에서 앱과 같은 순서로 `sellerStatementTotals` → `sellerBalance` → `sellerStatementRows`(첫 페이지, limit 101).
 - 쓰기 부하: 같은 판매자에 동시 capture 기록 4개. 1회 = `pg_advisory_xact_lock('settlement-payout:'||seller)` → 분개 1 + `PSP_CLEARING` 항목 → 잔액 읽기(마감 + 꼬리) → `SELLER_RESERVE`·`SELLER_PAYABLE` 항목 2 → COMMIT(EXP-133 드라이버와 같은 순서, capture 모양).
 - 호스트: PostgreSQL 18.6 컨테이너, `--cpus 2 --memory 6g --shm-size 1g`.
@@ -99,6 +100,7 @@
 | B | 1,000,000 | 3,920,000 |
 | 배경 4,000명 | 250 each | 1,000,000 |
 | 합계 | 1,510,000 | 8,320,000 |
+
 - 32셀 모두 `clean`(창 시작·끝 load1 4.36~6.53, 다른 `atlasexp` 라벨 스택 0건).
 - 셀은 2초 램프 + 10초 측정이고 모든 셀에서 독자·쓰기 반복 0 초과.
 

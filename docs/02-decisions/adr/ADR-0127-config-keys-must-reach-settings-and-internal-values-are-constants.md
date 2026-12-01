@@ -24,9 +24,7 @@
 5. **죽은 키는 고치거나 지운다.** 문서·launch 가 약속하면 배선해 유지, 아무도 약속하지 않으면 삭제.
 6. **회귀 테스트로 고정한다.** `ConfigEnvVarReachabilityTest` 가 compose `application` 환경 변수와 `.env.example` 키의 설정 키 도달 여부 검사.
 
-
 ## 근거
-
 
 `application.yml`·`compose.yaml`·`.env.example` 은 운영자가 환경마다 바꾸는 환경 변수의 약속. 그런데 Spring 의 환경 변수 relaxed binding 은 **점만 밑줄로** 변환. 설정 키에 하이픈이 있으면 환경 변수 이름이 그 키에 미도달.
 
@@ -52,7 +50,6 @@
 한편 어떤 문서·launch 파일도 참조하지 않는 내부 스케줄·배치 env 15개가 yml 에 잔존(예: `ATLAS_AUTH_THROTTLE_PURGE_INTERVAL`, `ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_POLL_INTERVAL`). 이 값들은 환경마다 달라질 이유가 없고, 바꾸는 운영자도 부재.
 
 수치: 수정 전 `application.yml` 이 참조하는 환경 변수 이름 121개, `compose.yaml` 의 `application` 서비스 환경 변수 23개, `.env.example` 키 42개. 수정 후 각각 119 / 23 / 42. 제거 16(중복 1 포함), 배선 13.
-
 
 ## 결과
 

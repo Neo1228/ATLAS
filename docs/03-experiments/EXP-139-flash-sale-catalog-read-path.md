@@ -59,7 +59,6 @@
 - PostgreSQL CPU 평균 < 70%(2코어 중)
 - 앱 CPU 평균 < 80%
 
-
 | 가설 | 반증 기준(하나라도 해당하면 기각) |
 |---|---|
 | H1. 엣지 캐시 없는 앱 1대는 이 폭주에서 포화 | A1 완료 요청 ≥ 98%, route p95 ≤ 100 ms, 오류 < 0.1% |
@@ -73,7 +72,7 @@
 - F5 캐시 유효성: 수정 전 검색은 `X-Cache-Status`가 전부 MISS/BYPASS, 수정 후 검색은 HIT > MISS
 - F6 오염: 창 시작·끝 load1 > 8 또는 같은 창의 다른 `atlasexp` 스택이 있으면 오염으로 표시
 
-### 측정 조건
+### 측정 절차
 
 - 호스트 전체 측정 잠금(`.omp/scripts/measure-lock.sh`) 안에서 이미지 빌드·스택 기동·시드·arm·정리를 모두 수행. 창 시작과 끝에 load1과 라벨 붙은 다른 스택을 기록.
 - k6는 앱과 같은 Docker VM 안에서 `constant-arrival-rate`로 실행. `X-Cache-Status`를 route별 카운터로 기록.
