@@ -1,4 +1,4 @@
-# ADR-0052: 정산 원장을 4계정 구조로 확장하고 지급을 상태 기계로 관리한다
+# ADR-0052: 정산 원장 4계정 구조와 지급 상태 기계
 
 - 상태: Accepted — 구현 추적: [#432](https://github.com/Neo1228/ATLAS/issues/432)
 - 날짜: 2026-11-20
@@ -6,7 +6,8 @@
 
 ## 맥락
 
-정산 원장은 capture 와 refund 만 기록했다. `settlement_entry` 는 `PSP_CLEARING`, `SELLER_PAYABLE` 두 계정만 썼고, ADR-0011 이 **"수수료, 보류금, 순지급액, 지급 일정, 실행, 실제 송금"** 을 미구현으로 명시했다. 판매자는 "얼마가 팔렸다(gross)"만 볼 수 있었고 **"수수료를 떼면 얼마를 언제 받는가"** 에 답할 수 없었다.
+정산 원장은 capture 와 refund 만 기록했다. `settlement_entry` 는 `PSP_CLEARING`과 `SELLER_PAYABLE` 두 계정만 썼다. ADR-0011 이 **수수료/보류금/순지급액/지급 일정/실행/실제 송금**을 미구현으로 명시했다.
+판매자는 "얼마가 팔렸다(gross)"만 확인했고 **"수수료를 떼면 얼마를 언제 받는가"**에 답하지 못했다.
 
 ## 결정
 
@@ -34,7 +35,7 @@ SELLER_RESERVE 대변 reserve
 
 수수료율, 보류율은 `atlas.settlement.fee-rate-bps` / `reserve-rate-bps` 로 주입하고, 적용 결과와 **적용 요율**을 `settlement_journal` 에 함께 기록한다. 정책을 바꿔도 과거 분개는 재계산되지 않는다 — 환율 스냅샷(ADR-0030)과 같은 원칙이다.
 
-버림(floor)을 쓴다. 반올림하면 판매자 몫이 gross 를 넘거나 플랫폼이 원 단위 미만을 임의로 가져갈 수 있다.
+버림(floor)을 쓴다. 반올림하면 판매자 몫이 gross 를 넘거나 플랫폼이 원 단위 미만을 임의로 가져갈 여지가 있다.
 
 ### 3. refund 는 보류에서 먼저 차감
 
@@ -46,17 +47,17 @@ SELLER_RESERVE 대변 reserve
 REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
 ```
 
-- `settlement_payout` 이 상태를 소유하고, `(seller_id, period_start, period_end)` unique 로 같은 기간 중복 지급을 막는다
+- `settlement_payout` 이 상태를 소유하고, `(seller_id, period_start, period_end)` unique 로 같은 기간 중복 지급 차단
 - 전이는 **조건부 UPDATE** 로만 한다(`WHERE state = expected`). 두 replica 가 동시에 확정해도 하나만 성공한다
 - 지급 확정 시 `SELLER_PAYABLE` 차변 / `PSP_CLEARING` 대변 분개를 **같은 transaction** 에서 기록한다. 원장 밖 상태로만 두면 statement 잔액이 영원히 줄지 않는다
-- 지급 금액은 호출자가 정하지 않는다. **원장 잔액이 결정**한다(보류 제외)
+- 지급 금액은 호출자 지정 대상 아님. **원장 잔액이 결정**(보류 제외)
 
-### 5. 미확정 지급은 잔액을 예약한다
+### 5. 미확정 지급 잔액 예약
 
 지급 journal 은 확정 시점에만 기록된다. 따라서 확정 전 지급이 잔액을 예약하지 않으면, 서로 다른 기간의 요청이 같은 잔액을 각각 예약해 총 지급액이 잔액을 넘는다.
 
 - `payable = 원장 SELLER_PAYABLE 잔액 − (REQUESTED/APPROVED/SENT 합계)`
-- 같은 seller 의 지급 요청은 `pg_advisory_xact_lock` 으로 직렬화해 잔액 확인과 예약 사이의 경쟁을 막는다
+- 같은 seller 의 지급 요청은 `pg_advisory_xact_lock` 으로 직렬화해 잔액 확인과 예약 사이의 경쟁 차단
 - 같은 (seller, 기간) 또는 같은 idempotency key 재요청은 **잔액 검사보다 먼저** 기존 지급을 돌려준다. 그렇지 않으면 첫 요청이 예약한 잔액 때문에 재요청이 "잔액 없음"으로 실패한다
 
 ## 검증 (실제 PostgreSQL, mock 없음)
@@ -82,13 +83,15 @@ REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
 |---|---|
 | 지급을 원장 밖 상태로만 관리 | statement 잔액이 줄지 않아 "지급했는데 아직 줘야 할 돈"이 남는다 |
 | 수수료를 별도 테이블로 | 복식부기 항등식이 깨지고 잔액 계산이 두 곳으로 갈라진다 |
-| 지급 금액을 호출자가 지정 | 잔액보다 큰 지급을 요청할 수 있다 |
+| 지급 금액을 호출자가 지정 | 잔액 초과 지급 요청 차단 불가 |
 | 지급 전 잔액을 materialized view 로 | 환불, 수수료 변경 시 재계산 시점이 어긋난다. 항상 entry 에서 계산하는 편이 정확하다 |
-| 외부 송금 API 연동 | 송금 주체, 정산 주기가 정해지지 않았다. 이 ADR 은 원장, 상태까지 책임지고, 실제 송금은 별도 경계로 둔다 |
+| 외부 송금 API 연동 | 송금 주체와 정산 주기 미정. 이 ADR은 원장과 상태까지 책임 |
 
 ## 한계
 
-- **실제 송금은 이 결정 당시 구현하지 않았다.** 당시 원장은 provider 송금 결과를 가장하지 않았고 상태 기계만 정의했다. 후속 Sandbox-only provider execution과 reconciliation 계약은 [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)에서 결정하며, Live/production 송금은 별도 출시 gate로 둔다
-- 수수료율, 보류율 기본값은 0 이다(기존 동작 보존). 실제 값을 정하려면 정산 정책 결정이 선행돼야 한다
-- 지급 주기(월/주) 자동화는 없다. 기간은 호출자가 지정한다
+- **실제 송금은 이 결정 당시 미구현.** 당시 원장은 provider 송금 결과를 가장하지 않았고 상태 기계만 정의
+  - 후속 Sandbox-only provider execution과 reconciliation 계약은 [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)에서 결정
+  - Live/production 송금은 별도 출시 gate
+- 수수료율, 보류율 기본값 0(기존 동작 보존). 실제 값 확정에는 정산 정책 결정 선행
+- 지급 주기(월/주) 자동화 0건. 기간은 호출자 지정
 - 과거 checkout journal 의 seller 귀속은 V52 가 `settlement_seller_allocation` 으로 보완하지만, 운영 데이터 규모에서의 성능은 측정하지 않았다

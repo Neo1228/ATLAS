@@ -10,7 +10,9 @@
 - [datasource-proxy 1.10.1](https://central.sonatype.com/artifact/net.ttddyy/datasource-proxy/1.10.1) 사용; 자체 JDBC proxy 구현 회피
 - [`SlowQueryDataSourceConfiguration`](../../atlas-application/src/main/java/com/atlas/application/config/SlowQueryDataSourceConfiguration.java)의 auto-configured `DataSource` 선택적 wrapping
 - `ATLAS_DB_SLOW_QUERY_THRESHOLD_MS` 미설정 시 기존 `DataSource` 유지와 detector 비활성 startup INFO 기록. 설정값은 양의 정수만 허용
-- `afterQuery` callback에서 threshold 이상 JDBC elapsed time에 WARN 기록. HTTP request의 `requestId`, statement count, SHA-256 query fingerprint 포함. SQL text, bind value 기록 0건
+- `afterQuery` callback에서 threshold 이상 JDBC elapsed time에 WARN 기록
+  - HTTP request의 `requestId`, statement count, SHA-256 query fingerprint 포함
+  - SQL text, bind value 기록 0건
 
 ## 측정 조건
 
@@ -39,7 +41,10 @@
 
 - 기록 시점은 SQL 완료 후. 완료 전 query 탐지 범위 외
 - elapsed는 JDBC 호출의 client-side 경과 시간이며 DB server execution time과 구분
-- Query fingerprint는 전체 SQL text의 SHA-256. Prepared statement placeholder 문장은 bind value와 무관하게 같은 fingerprint, SQL text에 직접 넣은 literal은 값마다 다른 fingerprint. SQL text 복원 기능 미지원
+- Query fingerprint는 전체 SQL text의 SHA-256
+  - Prepared statement placeholder 문장은 bind value와 무관하게 같은 fingerprint
+  - SQL text에 직접 넣은 literal은 값마다 다른 fingerprint
+  - SQL text 복원 기능 미지원
 - 알려진 SQL template과 낮은 entropy의 inline literal 조합은 대입 추측으로 literal 복원 가능성 존재. Application SQL의 bind parameter 사용 전제
 - Proxy overhead 별도 A/B workload 미측정. 기본 동작은 threshold 미설정이며 clean performance baseline의 detector 비활성
 - datasource-proxy의 active `SlowQueryListener`는 실행 중 query를 threshold 시점에 감지하지만 query별 scheduled check 추가. 현재는 실제 elapsed 제공과 scheduler overhead가 없는 after-execution callback 선택
