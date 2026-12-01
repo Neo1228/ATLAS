@@ -7,13 +7,13 @@
 
 ## 배경
 
-ADR-0053 은 공유 캐시, 브로커, 외부 락을 "측정된 병목이 없다"는 이유로 도입하지 않기로 했다. 그 판단의 근거였던 EXP-042 는 **최대 32 동시 클라이언트**였다.
+ADR-0053은 공유 캐시, 브로커, 외부 락을 "측정된 병목 부재" 이유로 미도입 결정. 그 판단 근거인 EXP-042는 **최대 32 동시 클라이언트** 조건.
 
-이 ADR 은 그 전제를 검증한다. 소량 재고에 수백 명이 몰리는 秒杀 조건에서 실제로 무엇이 먼저 무너지는가?
+이 ADR은 그 전제 검증. 소량 재고에 수백 명이 몰리는 秒杀 조건의 실제 우선 붕괴 지점 확인.
 
 ## 측정
 
-실서비스 경로(`InventoryService.reserve`, HTTP 계층만 제거)를 Testcontainers PostgreSQL 18.6 에서 호출했다. 재고가 충분한 조건(`hot-row`)으로 품절 fast-fail 효과를 분리했다.
+실서비스 경로(`InventoryService.reserve`, HTTP 계층만 제거)를 Testcontainers PostgreSQL 18.6에서 호출. 재고 충분 조건(`hot-row`)으로 품절 fast-fail 효과 분리.
 
 | 동시 구매자 | tps | p50 | p95 |
 |---:|---:|---:|---:|
@@ -22,26 +22,26 @@ ADR-0053 은 공유 캐시, 브로커, 외부 락을 "측정된 병목이 없다
 | 64 | 408 | 148ms | 177ms |
 | 128 | **460 (정체)** | **264ms** | 311ms |
 
-처리량은 정체되는데 지연은 동시성에 정비례했다. 완전 직렬화다.
+처리량 정체, 지연은 동시성에 정비례. 완전 직렬화.
 
 ## 원인
 
-`JdbcLocationRepository.select` 가 매 예약마다 세 가지를 했다.
+`JdbcLocationRepository.select`가 매 예약마다 세 동작 실행.
 
 1. `INSERT INTO inventory_pool ... ON CONFLICT DO NOTHING` — 쓰기
 2. `SELECT ... FOR UPDATE OF pool` — 배타 락
 3. 후보 location 조회
 
-같은 SKU 의 모든 예약이 2번에서 직렬화됐다. **본 차감 UPDATE 에 도달하기도 전에** 락 대기가 발생했고, 대기 동안 커넥션을 점유했다. Hikari 가 10개이므로 9개가 유휴 대기에 묶여 유효 병렬성은 1이 됐다.
+같은 SKU 모든 예약이 2번에서 직렬화. **본 차감 UPDATE 도달 전** 락 대기 발생, 대기 동안 커넥션 점유. Hikari 10개 중 9개 유휴 대기 → 유효 병렬성 1.
 
-1, 2번은 불필요했다.
+1, 2번은 불필요.
 
-- pool 은 SKU 등록 시 이미 생성. `ProductServiceImpl.registerSku`가 `createInventoryPool`, `ensurePool` 호출
-- 재고 정확성은 `stock.reserve` 의 조건부 UPDATE(`WHERE available >= ?`)가 보장한다. 후보 선택이 낡아도 0 행이 돌아오고 호출자는 품절로 처리한다
+- pool은 SKU 등록 시 생성. `ProductServiceImpl.registerSku`의 `createInventoryPool`, `ensurePool` 호출
+- 재고 정확성은 `stock.reserve` 조건부 UPDATE(`WHERE available >= ?`) 보장. 후보 선택이 낡아도 0 행 반환, 호출자는 품절 판정
 
 ## 결정
 
-`select` 를 **읽기 전용**으로 바꾸고 중복 쓰기와 중복 배타 락을 제거한다. 호출자 transaction 안에서 실행되므로 선택과 차감의 원자성은 유지된다.
+`select` **읽기 전용** 전환, 중복 쓰기와 중복 배타 락 제거. 호출자 transaction 내 실행이므로 선택과 차감 원자성 유지.
 
 ## 결과
 
@@ -52,41 +52,41 @@ ADR-0053 은 공유 캐시, 브로커, 외부 락을 "측정된 병목이 없다
 | flash-sale tps @64 | 675 | 1,855 | +175% |
 | flash-sale p50 @64 | 79ms | 19ms | −76% |
 
-정확성 불변식은 전 구간 유지: 성공 수 = min(시도, 재고), `available ≥ 0`, `available + reserved = 재고`.
+정확성 불변식 전 구간 유지: 성공 수 = min(시도, 재고), `available ≥ 0`, `available + reserved = 재고`.
 
 ## 왜 인프라를 추가하지 않았는가
 
-**측정된 병목이 "인프라 부족"이 아니라 "중복 락"이었다.** 원인을 제거하니 인프라 추가 없이 40~175% 개선됐다. 여기서 Redis, Kafka, 외부 락을 먼저 넣었다면:
+**측정된 병목은 "인프라 부족"이 아니라 "중복 락".** 원인 제거로 인프라 추가 없이 40~175% 개선. Redis, Kafka, 외부 락 선도입 시:
 
-- 락 대기 그대로 잔존. 외부 락도 같은 SKU 직렬화 대상
-- dual-write, 캐시 정합성이라는 새 문제 발생
-- 개선 원인 오귀속으로 다음 병목에서 같은 실수 반복
+- 락 대기 잔존, 외부 락도 같은 SKU 직렬화 대상
+- dual-write, 캐시 정합성 신규 문제 발생
+- 개선 원인 오귀속 → 다음 병목에서 같은 실수 반복
 
-ADR-0053 의 결론은 **유지되지만 근거가 강화된다**: 이제 "저부하라서 필요 없다"가 아니라 "극한에서도 병목이 인프라가 아니었다"이다.
+ADR-0053 결론 **유지, 근거 강화**: "저부하 조건의 불필요"가 아니라 "극한 조건에서도 병목은 인프라 밖".
 
 ## 남은 한계
 
-1. **핫로우는 여전히 직렬화된다.** 조건부 UPDATE 는 단일 행 배타 락이 본질이다. 제거한 것은 중복 직렬화다. 128 동시 p50 183ms 는 여전히 높다.
-2. **단일 행 상한이 있다.** 로컬 약 600–900 tps. 이 이상은 재고 분할(버킷), 사전 예약 토큰, 대기 없는 실패(`pg_try_advisory_xact_lock`)가 필요하다.
-3. **HTTP 계층 미포함.** Tomcat, 필터, 직렬화 비용이 빠져 실제 API p95 는 더 높다.
-4. **단일 노드와 단일 실행.** 네트워크와 복제, 다중 replica, 반복 분산을 측정하지 않았다.
+1. **핫로우 직렬화 잔존.** 조건부 UPDATE의 단일 행 배타 락 본질, 제거 대상은 중복 직렬화. 128 동시 p50 183 ms 여전히 높은 수준
+2. **단일 행 상한 존재.** 로컬 약 600–900 tps. 초과분은 재고 분할(버킷), 사전 예약 토큰, 대기 없는 실패(`pg_try_advisory_xact_lock`) 검토 대상
+3. **HTTP 계층 미포함.** Tomcat, 필터, 직렬화 비용 제외, 실제 API p95 더 높은 수준
+4. **단일 노드와 단일 실행.** 네트워크, 복제, 다중 replica, 반복 분산 미측정
 
 ## 다음 병목 (측정으로 확인된 것)
 
-인프라가 아니라 **경계 설정**이 다음 순서다. 이들은 코드로 존재를 확인했고 아직 고치지 않았다.
+다음 순서는 인프라가 아니라 **경계 설정**. 코드 존재 확인, 미수정 상태.
 
 | 결함 | 영향 |
 |---|---|
-| PayPal HTTP 타임아웃 없음 | 외부 지연 시 스레드, 커넥션 무한 점유 |
-| DB `statement_timeout` 없음 | 느린 쿼리 하나가 커넥션 영구 점유 |
-| Hikari `connection-timeout` 기본 30s | 부하 시 스레드가 30초씩 묶임 |
-| Tomcat 200 : Hikari 10 | 20:1 비율로 스레드 대기 |
-| 요청 단위 admission control 없음 | 100배 부하를 그대로 수용 |
+| PayPal HTTP 타임아웃 부재 | 외부 지연 시 스레드, 커넥션 무한 점유 |
+| DB `statement_timeout` 부재 | 느린 쿼리 1건의 커넥션 영구 점유 |
+| Hikari `connection-timeout` 기본 30 s | 부하 시 스레드 30초 대기 |
+| Tomcat 200 : Hikari 10 | 20:1 비율의 스레드 대기 |
+| 요청 단위 admission control 부재 | 100배 부하 그대로 수용 |
 
 ## 참고 사례
 
 | 사례 | 관찰 | 시사 |
 |---|---|---|
-| Flipkart Big Billion Days 준비 | CPU보다 먼저 스레드 고갈 → 5xx, CrashLoop. bounded gate와 429로 해결 | 동시성 상한 필요 |
-| Alibaba PostgreSQL 秒杀 | 실패 구매자의 락 대기. `pg_try_advisory_xact_lock`으로 즉시 실패 | 대기 없는 실패 검토 |
-| Alibaba RDS | 활성 세션 14,700, CPU 포화. SQL throttling 으로 복구 | statement timeout 필수 |
+| Flipkart Big Billion Days 준비 | CPU보다 스레드 고갈 선행 → 5xx, CrashLoop. bounded gate와 429로 해결 | 동시성 상한 설정 |
+| Alibaba PostgreSQL 秒杀 | 실패 구매자의 락 대기. `pg_try_advisory_xact_lock` 즉시 실패 | 대기 없는 실패 검토 |
+| Alibaba RDS | 활성 세션 14,700, CPU 포화. SQL throttling 복구 | statement timeout 필수 |
