@@ -1,4 +1,4 @@
-# EXP-134: Kafka 소비자 DB commit 직후 SIGKILL 시 같은 그룹 재시작의 부수 효과 중복 여부
+# EXP-134: Kafka SIGKILL 중복 효과
 
 - 상태: ✓ 완료
 - 날짜: 2026-11-30
@@ -25,10 +25,10 @@
 ## 측정 조건
 
 - 하네스: `load-tests/kafka-crash/run-kafka-crash.sh`. 프로브 `load-tests/kafka-crash/KafkaCrashProbe.java`는 `ReservationEventReferenceConsumer.apply`의 트랜잭션을 그대로 옮긴 테스트 전용 구현
-  - 중복 제거 표시·단조 상태·부수 효과를 한 PostgreSQL 트랜잭션에 쓰고 offset은 별도 커밋
+  - 중복 제거 표시, 단조 상태, 부수 효과를 한 PostgreSQL 트랜잭션에 쓰고 offset은 별도 커밋
 - 스택: `load-tests/kafka-outage/compose.yaml`에서 `order-postgres`와 `kafka`만 기동
 - relay와 application JVM은 미기동, 토픽 계약(key=`workflowId`, `event-id` 헤더, `schemaVersion=1`)에 맞춰 프로브가 직접 N건 발행
-- relay 쪽 손실·중복·순서는 EXP-089/091/100의 범위
+- relay 쪽 손실, 중복, 순서는 EXP-089/091/100의 범위
 - 입력: N=20, K=5, 파티션 1개, 반복 1회
   - 첫 소비자는 효과 5건을 각각 커밋한 뒤 마커를 쓰고 commit 없이 대기
   - 하네스가 마커를 보고 `docker kill --signal=KILL`로 종료 → 같은 그룹으로 재시작해 끝까지 읽고 commit
@@ -75,12 +75,12 @@
 ## 한계
 
 - 소비자는 제품 구현이 아니라 `ReservationEventReferenceConsumer.apply`를 옮긴 테스트 전용 프로브, 운영 소비자 0건(ADR-0076)
-- 정본 테스트로 승격하려면 참조 소비자를 별도 프로세스로 띄우는 테스트 진입점 필요
-- 단일 파티션·소비자 1개·N=20·반복 1회. 다중 파티션 리밸런스·소비자 2대·긴 broker 장애·대량 재전달은 범위 밖
+- 정본 테스트로 승격하려면 참조 소비자를 별도 프로세스로 띄우는 테스트 진입점을 둔다
+- 단일 파티션 / 소비자 1개 / N=20 / 반복 1회. 다중 파티션 리밸런스 / 소비자 2대 / 긴 broker 장애 / 대량 재전달은 범위 밖
 - 효과가 DB 밖(HTTP, 다른 저장소)이면 표시와 효과를 한 트랜잭션에 결합 불가
-- 그 경우 재전달 창 K만큼 중복 가능성이 있고, 효과 쪽 키로 따로 멱등성 보장 필요
+- 그 경우 재전달 창 K만큼 중복 가능성이 있고, 효과 쪽 키로 따로 멱등성을 보장한다
 - 이 실험은 그 경우를 증명 범위 밖
-- relay를 거치지 않고 토픽에 직접 발행. relay의 손실·중복·첫 전달 순서는 EXP-089/091/100의 범위
+- relay를 거치지 않고 토픽에 직접 발행. relay의 손실, 중복, 첫 전달 순서는 EXP-089/091/100의 범위
 - 시간 값은 판정에 미사용. 결론은 행 수와 offset, exit code
 
 ## 재현

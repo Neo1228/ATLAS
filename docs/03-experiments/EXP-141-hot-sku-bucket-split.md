@@ -1,4 +1,4 @@
-# EXP-141: 핫 SKU 재고 행 8버킷 분할의 2,000/s 요구 충족 여부 측정
+# EXP-141: 핫 SKU 재고 8버킷 분할 측정
 
 - 상태: ✓ 완료, 사전 기준 미달(부정 결과)
 - 같은 조건의 버킷 없음 대조군도 네 기준 모두 미달
@@ -9,7 +9,7 @@
   - [ADR-0122](../02-decisions/adr/ADR-0122-inventory-stock-buckets.md), [ADR-0054](../02-decisions/adr/ADR-0054-flash-sale-contention-removal.md)
   - [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md)
 
-**결론: 버킷 팔 970.1/s(창 보정 1,006.8/s)·dropped 49.7%·p95 4,115.8 ms로 네 기준 미달. 대조군 602.1/s. 버킷 효과 +368.0/s이나 두 팔 모두 1,900/s 미달.**
+**결론: 버킷 팔 970.1/s(창 보정 1,006.8/s) / dropped 49.7% / p95 4,115.8 ms로 네 기준 미달. 대조군 602.1/s. 버킷 효과 +368.0/s이나 두 팔 모두 1,900/s 미달.**
 
 ## 문제
 
@@ -19,7 +19,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 
 ### 채택 기준 (측정 전에 고정, 결과 확인 뒤 변경 0건)
 
-- 조건: 재고 1,000·구매자 5,000·offered 2,000/s를 60초
+- 조건: 재고 1,000 / 구매자 5,000 / offered 2,000/s를 60초
 - 하네스: `load-tests/run-hot-sku-coordinator.sh`(기존 재사용), `RATES=2000 DURATION=60s STOCK=1000`
 - 구매자는 k6가 반복마다 만드는 고유 주문이고, 동시 VU 상한은 3,000
 
@@ -29,9 +29,12 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 | dropped | ≤ 1% |
 | p95 | ≤ 300 ms |
 | p99 | ≤ 1 s |
-| 재고 보존 | `reserved + claimed = 1,000`, `available = 0`, 초과 판매 0 (k6 teardown INVARIANT) |
+| 재고 보존 | `reserved+claimed=1,000`, `available=0`, 초과 판매 0 |
 | 오류 | Hikari timeout 0, `55P03`·예약 타임아웃 0 |
-| 조회 동일성 | 1,000개 무작위 재고 상태에서 `/availability`·`findStock` 응답이 버킷 합계와 ±0으로 동일 |
+| 조회 동일성 | 1,000개 무작위에서 `/availability`·`findStock`이 합계와 ±0 |
+
+- 재고 보존 검증: k6 teardown INVARIANT
+- 버킷 팔 보존 상세: capacityConserved true, notOversold true
 
 하나라도 미달이면 버킷 동작을 기본값으로 미적용(옵트인 플래그로 두거나 폐기). 기준 확인 뒤 임계값·부하 조건 변경 판정 0건.
 
@@ -40,15 +43,15 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 - 구현(프로토타입, 측정 뒤 제거):
   - `atlas-inventory-location` 재고를 `inventory_location_stock_bucket` 8행으로 분할
   - 예약은 idempotency key·SKU로 시작 버킷을 정하고 부족하면 8회까지 대체
-  - 예약 item이 버킷 번호를 가져 claim·release·expiry·restore가 같은 버킷 복원. `/availability`·`findStock`은 버킷 합계 뷰 독취
-  - 기준 미달로 이 코드는 브랜치에서 제거 → `inventory-location`은 단일 행 경로 유지. 제거 파일: V26 마이그레이션·버킷 repository/service/projection 변경·버킷 테스트 2개
+  - 예약 item이 버킷 번호를 가져 claim / release / expiry / restore가 같은 버킷 복원. `/availability`, `findStock`은 버킷 합계 뷰 독취
+  - 기준 미달로 이 코드는 브랜치에서 제거 → `inventory-location`은 단일 행 경로 유지. 제거 파일: V26 마이그레이션, 버킷 repository/service/projection 변경, 버킷 테스트 2개
 - k6 한도 조정 배경:
   - EXP-131의 2,000/s 팔은 k6 요약 없이 14초쯤에 종료. 그때 k6 컨테이너 RSS 918MiB/1GiB(EXP-131 실행 산출물 `docker-stats.log`)
   - 하네스는 k6에 1g 한도를 준 상태에서 3,000 VU까지 만들도록 선언
-  - 이번 실행은 k6 한도를 3g로 올리고 `OOMKilled`·`ExitCode`를 `k6-container.txt`에 기록. 앱·DB 자원 한도와 부하 조건은 불변
+  - 이번 실행은 k6 한도를 3g로 올리고 `OOMKilled`, `ExitCode`를 `k6-container.txt`에 기록. 앱, DB 자원 한도와 부하 조건은 불변
 - 스택: 하네스 compose 그대로. 앱 1대(3 CPU/2g), 위치 서비스 1대(1 CPU/1g), 주문 DB·위치 DB 각 1대, k6 1대(1 CPU/3g)
 - 호스트: 측정 잠금 아래 실행. 시작·끝 load1과 같은 시간 다른 실험 스택 유무를 기록
-- 수치는 k6 `summary.json`과 `report.json`에서 도출. 결론은 완료율·dropped·지연·재고 불변식
+- 수치는 k6 `summary.json`과 `report.json`에서 도출. 결론은 완료율, dropped, 지연, 재고 불변식
 
 ## 결과
 
@@ -63,7 +66,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 | dropped | ≤ 1% | 59,595건 / 60,405 제출 = 49.7% | 미달 |
 | p95 | ≤ 300 ms | 4,115.8 ms | 미달 |
 | p99 | ≤ 1 s | 4,508.3 ms | 미달 |
-| 재고 보존 | `reserved+claimed=1,000`, `available=0`, 초과 판매 0 | available 0, reserved 1,000, claimed 0, capacityConserved true, notOversold true | 충족 |
+| 재고 보존 | `reserved+claimed=1,000`, `available=0`, 초과 판매 0 | available 0, reserved 1,000, claimed 0 | 충족 |
 | 오류 | Hikari timeout 0, `55P03`·예약 타임아웃 0 | Hikari timeout 0, 앱 ERROR 0줄, 정착 뒤 nonterminal 0 | 충족 |
 
 자원 사용(측정 구간 평균/최대, 컨테이너 한도):
@@ -83,8 +86,8 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 
 ### 버킷 없음 대조군 (2026-12-01)
 
-- 같은 하네스·같은 조건(`RATES=2000 DURATION=60s STOCK=1000`)을 버킷 코드가 없는 `origin/main`(134d625c) 워크트리에서 측정. 스택·자원 한도·k6 3g는 버킷 팔과 동일
-- 12:35–12:50 창에서 측정 잠금(태그 `hscontrol2`) 아래 실행. 시작 load1 3.11·끝 7.61·구간 최대 7.91
+- 같은 하네스, 같은 조건(`RATES=2000 DURATION=60s STOCK=1000`)을 버킷 코드가 없는 `origin/main`(134d625c) 워크트리에서 측정. 스택, 자원 한도, k6 3g는 버킷 팔과 동일
+- 12:35–12:50 창에서 측정 잠금(태그 `hscontrol2`) 아래 실행. 시작 load1 3.11, 끝 7.61, 구간 최대 7.91
 - 시작·끝 시점에 `atlasexp` 라벨 컨테이너 0건, 측정 중에도 외부 `atlasexp` 표본 0(구간 load1 상승은 이 하네스 자신의 스택 몫)
 - 10:16·10:21 재측정은 `RESULTS_DIR` 상대 경로 오류로 k6 `summary.json` 미생성이라 폐기, 이번 창은 절대 경로로 재측정
 
@@ -94,8 +97,11 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 | dropped | ≤ 1% | 81,443건 / 119,998 제출 = 67.9% | 미달 |
 | p95 | ≤ 300 ms | 7,895.7 ms | 미달 |
 | p99 | ≤ 1 s | 8,507.2 ms | 미달 |
-| 재고 보존 | `reserved+claimed=1,000`, `available=0`, 초과 판매 0 | available 0, reserved 1000, claimed 0, capacityConserved true, notOversold true | 충족 |
-| 오류 | Hikari timeout 0, `55P03`·예약 타임아웃 0 | Hikari timeout 4, 503 응답 3건, `55P03`·예약 타임아웃 0, ERROR/Exception 21줄, 정착 뒤 nonterminal 0 | 미달 |
+| 재고 보존 | `reserved+claimed=1,000`, `available=0`, 초과 판매 0 | available 0, reserved 1000, claimed 0 | 충족 |
+| 오류 | Hikari timeout 0, `55P03`, 예약 타임아웃 0 | Hikari timeout 4, 503 3건, ERROR 21줄, nonterminal 0 | 미달 |
+
+- 대조군 보존 상세: capacityConserved true, notOversold true
+- 대조군 오류 상세: `55P03`과 예약 타임아웃 0
 
 자원 사용(측정 구간 평균/최대, 컨테이너 한도):
 
@@ -118,21 +124,21 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 
 ### 해석
 
-- 버킷 팔도 사전 기준 네 개(완료·dropped·p95·p99) 모두 미달. 사전 규칙대로 버킷 동작을 기본값으로 미적용, ADR-0122 미채택
-- 버킷 팔은 재고 보존·초과 판매·Hikari timeout 모두 통과, 2,000/s 팔이 처음으로 요약 생성
+- 버킷 팔도 사전 기준 네 개(완료 / dropped / p95 / p99) 모두 미달. 사전 규칙대로 버킷 동작을 기본값으로 미적용, ADR-0122 미채택
+- 버킷 팔은 재고 보존 / 초과 판매 / Hikari timeout 모두 통과, 2,000/s 팔이 처음으로 요약 생성
   - 행 경합은 더 이상 유일한 한계가 아닌 상태
   - 측정 구간: order-postgres 2코어 한도(최대 199.7%), 앱 3코어 중 최대 2.6코어, 위치 1코어 한도(최대 102.4%)
   - offered 2,000/s에서 거절 주문 1건당 약 5.9 DB 트랜잭션과 위치 호출을 처리하는 총 CPU가 한계
-- EXP-131의 772.7/s는 offered 1,000/s·재고 100·20초 조건이라 이번 두 팔과 직접 비교 불가
-- 이번 짝 비교에서 버킷 없음 대조군도 완료 602.1/s·dropped 67.9%·p95 7,895.7ms로 사전 기준 네 개 모두 미달
+- EXP-131의 772.7/s는 offered 1,000/s, 재고 100, 20초 조건이라 이번 두 팔과 직접 비교 불가
+- 이번 짝 비교에서 버킷 없음 대조군도 완료 602.1/s, dropped 67.9%, p95 7,895.7ms로 사전 기준 네 개 모두 미달
 - 같은 조건에서 버킷 8개 팔은 대조군보다 완료율 +368.0/s(창 보정 +364.2/s) 높았으나 두 팔 모두 기준선 1,900/s 미달
 - 성능 기준 네 개의 판정이 같으므로 버킷 채택을 뒤집을 근거와 무관
 - 짝이 분리하는 것:
   - 같은 2,000/s offered에서 버킷 없음 602.1/s(기준의 32%) → 버킷 8개 970.1/s(61% 상승)
   - 행 경합은 실재하는 한계였지만, 행 경합을 없애도 기준 미달
-  - 한계는 버킷 유무와 무관한 거절 주문 총비용(거절 1건당 약 5.9 DB 트랜잭션·위치 호출)과 order DB 2코어·앱 3코어
+  - 한계는 버킷 유무와 무관한 거절 주문 총비용(거절 1건당 약 5.9 DB 트랜잭션, 위치 호출)과 order DB 2코어, 앱 3코어
   - 대조군은 Hikari pool 10개도 포화돼 503 응답 3건과 Hikari timeout 4건 발생, 버킷 팔은 0건
-- 다음 후보는 2,000/s offered에서 거절 주문의 총비용 감축(예: ADR-0066의 사전 차단). 하네스 자원을 늘려 재측정하면 행 경합이 아닌 자원 한도 측정이 되므로, 목적 확정 필요
+- 다음 후보는 2,000/s offered에서 거절 주문의 총비용 감축(예: ADR-0066의 사전 차단). 하네스 자원을 늘려 재측정하면 행 경합이 아닌 자원 한도 측정이 되므로, 목적을 확정한다
 
 ## 판단
 
@@ -143,7 +149,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 - 팔마다 반복 1회, 짝도 1회라 팔 차이의 신뢰구간 미확인
 - 대조군도 기준을 크게 미달해 "버킷이 기준을 넘게 한다"는 가설은 기각
 - 버킷 효과 크기는 단일 표본 추정값
-- 대조군 측정은 시작 load1 3.11·끝 7.61·구간 최대 7.91, 외부 `atlasexp` 표본 0. load1 상승분에는 이 하네스 자신의 스택이 포함되므로 외부 오염과 무관
+- 대조군 측정은 시작 load1 3.11, 끝 7.61, 구간 최대 7.91, 외부 `atlasexp` 표본 0. load1 상승분에는 이 하네스 자신의 스택이 포함되므로 외부 오염과 무관
 - 하네스는 앱 1대·위치 서비스 1대로, 운영의 다중 인스턴스 구성과 대기 위치가 다를 가능성
 - 버킷 수 8은 이 조건에서 고른 값이 아니라 구현 상수. 다른 재고·도달률에서의 최적 여부는 미측정
 - 버킷 사이 재고는 미재분배, 한 버킷이 비면 대체 탐색이 최대 8행을 독취
