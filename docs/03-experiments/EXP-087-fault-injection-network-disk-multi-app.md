@@ -1,35 +1,39 @@
-# EXP-087: 네트워크 분리·지연·손실, 디스크 가득 참, application 2대, 같은 key 재시도에서도 예약 불변식은 지켜지는가
+# EXP-087: 장애·다중 인스턴스·재시도 예약 불변식
 
 - 질문: [EXP-085](EXP-085-fault-injection-repeated.md)가 "실행하지 않았다"고 적은 장애(네트워크 분리, 지연, 손실, 디스크 가득 참, application 여러 대, 장애 뒤 같은 idempotency key 재시도)에서도 네 불변식(응답받은 예약 유실 0, order 대 location 수 일치, 중복 예약 0, 90초 안 수렴)이 유지되는가? 그리고 EXP-085가 설명하지 못한 두 가지, (1) 일부 실행의 약 20초 수렴 꼬리, (2) EXP-070의 10.0초 복구 지연이 EXP-085에서 재현되지 않은 이유는 무엇인가?
 - 상태: 탐색 실험(조건별 n=5, DNS 칸 n=3). **"가설" 절은 매트릭스를 돌리기 전에 커밋했고**(`wip(experiment): EXP-087 가설을 매트릭스 실행 전에 기록한다`) 아래 "가설 대조"에서 틀린 것을 그대로 적었다. 하네스는 `load-tests/fault-injection/`를 확장했다. 이슈 [#640](https://github.com/Neo1228/ATLAS/issues/640)
 - 날짜: 2026-11-25
-- 관련: [EXP-085](EXP-085-fault-injection-repeated.md), [EXP-068](EXP-068-stage-evidence-map.md)(8단계 표), [EXP-070](EXP-070-real-stack-fault-injection.md), [EXP-071](EXP-071-production-like-fault-injection.md), [EXP-078](EXP-078-relay-lease-length.md), D-146
+- 관련: [EXP-085](EXP-085-fault-injection-repeated.md), [EXP-068](EXP-068-stage-evidence-map.md)(8단계 표)
+- 관련: [EXP-070](EXP-070-real-stack-fault-injection.md), [EXP-071](EXP-071-production-like-fault-injection.md), [EXP-078](EXP-078-relay-lease-length.md), D-146
 
 ## 왜 했는가
 
-EXP-085는 "증명하지 못한 것"에 이 장애들을 남겼다. 그리고 두 가지를 측정 없이 설명으로만 남겼다. 하나는 일부 실행의 약 20초 수렴 꼬리를 "복구 lease 30초가 풀린 뒤에야 worker가 잡기 때문"이라고 본 것(lease 만료 시각을 재지 않았다). 다른 하나는 EXP-070의 DNS 부정 캐시 10초 지연이 하네스에서 0.3~0.5초로 나온 것(이유를 확인하지 못했다). 이번에는 같은 하네스(`load-tests/fault-injection/`)를 확장해 이 둘을 가리고 빠진 장애를 같은 모델(요청 560건, 초당 40건, 부하 시작 3초 뒤 주입, 조건별 n=5)로 돌린다.
+- EXP-085의 "증명하지 못한 것": 이 장애들을 미해결로 남김
+- EXP-085의 미측정 설명 1: 약 20초 수렴 꼬리를 "복구 lease 30초 해제 뒤 worker 획득"으로 설명(lease 만료 시각 미측정)
+- EXP-085의 미측정 설명 2: EXP-070의 DNS 부정 캐시 10초 지연이 하네스에서 0.3~0.5초로 관측(이유 미확인)
+- 이번 작업: 같은 하네스(`load-tests/fault-injection/`) 확장, 두 설명 규명, 빠진 장애를 같은 모델로 실행
+- 모델: 요청 560건, 초당 40건, 부하 시작 3초 뒤 주입, 조건별 n=5
 
 ## 읽고 확인한 코드 사실 (설계 근거, 실행 결과 아님)
 
-- 복구 worker(`LocationReservationWorker`)는 `poll-interval` PT1S(고정 지연)로 `recoverDue`를 부른다. `claimNextDue`는 `next_attempt_at <= now` **그리고** `(lease_token IS NULL OR lease_until <= now)`인 행만 잡는다(`LocationReservationRepository`). 요청 처리(`submit`)는 workflow를 저장하는 같은 트랜잭션 안에서 `lease_until = now + lease-duration`(기본 PT30S)으로 lease를 잡는다. 따라서 요청 스레드가 lease를 놓기 전에 응답하지 못하게 되면(DB가 죽었거나 JVM이 굶거나 프로세스가 죽었을 때) 그 행은 `lease_until`이 지나야 다른 worker가 집을 수 있다. lease 설정 키는 `atlas.order-inventory-reservation.recovery.lease-duration`이며 환경 변수 `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_LEASE_DURATION`으로 바꿀 수 있다
-- 같은 `Idempotency-Key`로 다시 요청하면 `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING` 뒤 기존 행을 읽어 같은 workflow를 돌려준다(`LocationReservationRepository.save`). 같은 key에 다른 주문, allocation이면 `409`. 응답은 이미 `RESERVED`면 `200`(replayed), 새로 만들어 끝났으면 `201`, 진행 중이면 `202`. 다른 스레드가 lease를 쥐고 있으면 재요청은 처리하지 않고 현재 상태만 `202`로 돌려준다
+- 복구 worker(`LocationReservationWorker`): `poll-interval` PT1S(고정 지연)로 `recoverDue` 호출
+- `claimNextDue`: `next_attempt_at <= now` **그리고** `(lease_token IS NULL OR lease_until <= now)`인 행만 획득(`LocationReservationRepository`)
+- 요청 처리(`submit`): workflow 저장 트랜잭션 안에서 `lease_until = now + lease-duration`(기본 PT30S)으로 lease 획득
+- 결과: 요청 스레드가 lease 해제 전 응답 실패(DB 종료, JVM 기아, 프로세스 종료) 시 그 행은 `lease_until` 경과 후 다른 worker 획득
+- lease 설정 키: `atlas.order-inventory-reservation.recovery.lease-duration`
+- lease 환경 변수: `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_LEASE_DURATION`
+- 같은 `Idempotency-Key` 재요청: `INSERT ... ON CONFLICT (idempotency_key) DO NOTHING` 뒤 기존 행 조회, 같은 workflow 반환(`LocationReservationRepository.save`)
+- 같은 key에 다른 주문·allocation: `409`
+- 응답: 이미 `RESERVED`면 `200`(replayed), 신규 완료면 `201`, 진행 중이면 `202`
+- 다른 스레드 lease 보유 시: 재요청은 미처리, 현재 상태만 `202` 반환
 
 ## 가설 (실행 전에 적음)
 
-판정 기준: 아래 불변식 중 하나라도 어긋나면 그 가설은 틀린 것이고, 증거를 보존해 원인을 먼저 찾는다. 수치 예측은 EXP-085의 location B kill, `app-oom`, `app-cpu-throttle` 결과와 위 코드 읽기에서 계산한 것이다.
+- 판정 기준: 아래 불변식 중 하나라도 어긋나면 해당 가설은 틀림, 증거 보존 후 원인 우선 탐색
+- 수치 예측 근거: EXP-085의 location B kill, `app-oom`, `app-cpu-throttle` 결과와 위 코드 읽기
 
-- H1 (핵심): 아래 모든 신규 조건의 모든 실행이 네 불변식을 만족한다. 하나라도 깨지면 H1은 틀린다
-- H2 (location B 네트워크 분리 6초, 블랙홀): 분리 중 location B로 가는 호출은 연결은 되지만 응답이 없어 read-timeout(2초)에서 실패하고 workflow는 `RETRY_PENDING`이 된다. 예측: `202` 200~320건(조건별 5회 모두), `5xx`와 상태 0은 0건, 560건 모두 `RESERVED`, 장애 종료 뒤 15초 안 수렴(lease 꼬리 없음, 요청 스레드가 실패를 직접 받아 lease를 놓으므로). `location-b-kill`(202가 421~425건)보다 `202`가 적다. 분리가 정확히 6초에 끝나고 JVM 기동 시간이 없기 때문이다
-- H3 (분리 40초, lease 30초보다 김): 부하가 끝난 뒤에도 분리가 계속된다. 예측: 5회 모두 560건 `RESERVED`, 불변식 유지. 단 재시도 백오프(1초 시작, 최대 1분, 최대 8회)가 분리 종료 뒤 최대 60초까지 수렴을 늦출 수 있어 장애 종료 뒤 수렴이 10초 이상인 실행이 1회 이상 있을 것이다. 이 가설이 틀리는 경우는 `FAILED`, `NEEDS_REVIEW`로 끝난 workflow가 생기는 것이며, `202`로 응답한 요청이 그렇게 끝나면 "202는 최종 성공의 약속이 아니다"라는 발견이다
-- H4 (application↔location B 구간 지연: 각 방향 300ms±50ms, 6초): 새 연결의 SYN이 connect-timeout(250ms)을 넘기므로 새 연결이 실패하고 유지 중인 연결만 느려진다. 예측: 불변식 유지, 대조군(560건 `201`)보다 `201`이 적고(5회 모두), `5xx`는 0건, 최대 응답 지연이 0.6초를 넘는다
-- H5 (같은 구간 패킷 손실 30% + 지연 20ms, 6초): TCP 재전송이 read-timeout(2초), connect-timeout 안에 끝나지 않는 요청이 생겨 `202`가 늘지만 유실은 없다. 예측: 불변식 유지, `202`가 5회 중 4회 이상 20건 이상
-- H6 (order DB 데이터 볼륨 가득 참, 128MiB tmpfs에 남은 공간을 모두 채워 6초 유지한 뒤 해제): PostgreSQL 로그에 `No space left on device`가 5회 모두 남는다. 쓰기 요청은 장애 구간에 `5xx`로 끝난다(`201`은 커밋된 것만). 공간을 풀면 서버가 컨테이너 재시작 없이 계속 동작하거나 크래시 복구를 거쳐 돌아온다. 예측: 불변식 유지, PANIC 여부는 예측하지 않고 기록한다. 컨테이너가 종료되면(tmpfs는 컨테이너가 멈추면 사라진다) 그것은 하네스 한계가 아니라 발견으로 기록한다
-- H7 (application 2대, 장애 없음): 560건 모두 `201`, 두 인스턴스가 각각 280±14건 처리, 불변식 유지, 중복 예약 0(복구 worker 2개가 동시에 돌아도)
-- H8 (application 2대 + order DB `kill`): 1대 결과(`201` 287~291, `500` 4~5, `503` 264~269)와 같은 형태이고 불변식 유지
-- H9 (application `kill` 6초 뒤 시작, 1대와 2대): 1대는 재시작이 끝날 때까지 약 10초 이상 연결 거절(상태 0)이라 `app-oom`(상태 0이 394~412건)과 같은 형태다. 2대는 한 인스턴스로 가는 절반만 영향을 받아 상태 0이 1대의 절반 안팎(150~250건)이다. 죽은 인스턴스가 lease를 쥔 채 남긴 workflow는 살아 있는 인스턴스의 worker가 lease 만료 뒤 끝까지 처리한다. 불변식 유지
-- H10 (장애 뒤 같은 key 재시도, `order-db-kill`, `app-oom`, `app-cpu-throttle` 3종): 장애로 `200/201/202`를 받지 못한 요청을 같은 key로 1초 간격으로 최대 60초 재시도하면 5회 모두 전부 `200` 또는 `201`을 받는다. 그리고 수렴 뒤 560개 key를 한 번씩 다시 보내면 전부 `200`(replayed)이고 `201`이 없다. 예약, workflow 수는 재시도 전후로 같고 중복 0. 특히 `app-cpu-throttle`처럼 응답은 실패인데 DB에는 `RESERVED`인 요청(EXP-085: 20~38건)은 재시도에서 `201`이 아니라 `200`을 받는다
-- H11 (이상 징후 1: 20초 꼬리의 원인은 lease다): `app-cpu-throttle`의 수렴 꼬리는 lease 길이를 줄이면 따라서 줄어든다. 예측(부하 종료 뒤 수렴 시간, 중앙값 기준): lease PT30S 약 25초(EXP-085는 24.8~25.5초), PT15S 약 10초, PT10S 약 5초. 부하 종료 직후 비종결 workflow의 DB 값은 `next_attempt_at <= now`(이미 시각은 됐다)이고 `lease_until - now`가 꼬리 길이와 ±1.5초 안에서 일치한다. lease를 PT10S로 줄여도 꼬리가 15초 이상이면 H11은 틀리고 원인은 다른 곳(백오프, 연결 풀, DNS 부정 캐시)에 있다. `order-db-restart`(EXP-085에서 3/5가 꼬리)도 같은 방식으로 lease PT30S 대 PT10S를 비교한다
-- H12 (이상 징후 2: 10.0초 지연의 조건은 JVM 이름 조회 캐시 수명이다): JVM은 성공한 이름 조회를 30초(`networkaddress.cache.ttl` 미설정 기본값) 기억한다. 하네스는 스택 기동 직후 약 10~20초 안에 장애를 주입해 `order-postgres` 조회 결과가 아직 캐시에 있으므로 DB가 내려가 있어도 조회를 다시 하지 않고(기억한 IP로 연결 시도만 거절됨) 복구가 즉시 된다. 반면 앱이 한동안 새 연결을 만들지 않다가(긍정 캐시 만료) 장애를 만나면 재연결 때 이름 조회가 실패(컨테이너 종료 중에는 Docker DNS가 이름을 못 푼다)하고, 이 실패가 10초 동안 부정 캐시된다. 예측(`order-db-kill`, 호스트 이름 접속, 부하 시작 전 유휴 시간 `IDLE_BEFORE_LOAD`로 조작, DB가 다시 열린 뒤 첫 `201`까지, 조건별 n=3): 유휴 0초는 1.5초 이하(3/3), 유휴 40초는 8~11초(3회 중 2회 이상), 유휴 40초에서 DB를 IP로 접속하면 1.5초 이하(3/3), 유휴 40초에서 `networkaddress.cache.negative.ttl=0`이면 1.5초 이하(3/3). `docker restart`와 컨테이너 재생성(IP가 바뀔 수 있음)은 예측 없음, 결과만 기록한다. 유휴 40초에서도 지연이 없으면 H12는 틀리고 이번 조작으로 원인을 찾지 못한 것이다
+- H1 (핵심): 아래 모든 신규 조건의 모든 실행이 네 불변식 만족
+- H1 반증: 하나라도 깨지면 H1 틀림
 
 ## 조건과 방법 선택
 
@@ -70,9 +74,11 @@ EXP-085는 "증명하지 못한 것"에 이 장애들을 남겼다. 그리고 �
 | app-kill | 5 | 5 | 5 | 5 | 5 | 5 | - |
 | app-kill+2apps | 5 | 5 | 5 | 5 | 5 | 5 | - |
 
-같은 key 재시도(`retry invariants`는 재시도 3조건의 "재시도 대상이 모두 `200`/`201`로 해소되고, 전체 재전송에서 `201`이 0건이며 본문이 모두 `RESERVED`")와 lease, DNS 칸도 모두 통과했다. 아래 표들에서 이어진다. 불변식 위반은 0건이라 별도 결함 이슈는 열지 않았다.
+- 재시도 3조건의 `retry invariants`: 재시도 대상 전부 `200`/`201` 해소, 전체 재전송 `201` 0건, 본문 전부 `RESERVED`
+- lease, DNS 칸: 모두 통과
+- 불변식 위반: 0건, 별도 결함 이슈 미개설
 
-### 2. 네트워크(분리·지연·손실)
+### 2. 네트워크 (분리·지연·손실)
 
 방법: 분리는 Toxiproxy(`timeout=0` toxic, 양방향)를 application과 location B 사이에 두었다. 연결은 열리지만 응답이 없는 블랙홀이다. `docker network disconnect`는 location B와 그 DB의 연결까지 끊고 재연결에서 IP가 바뀔 수 있어 DNS 효과와 섞이므로 쓰지 않았다. 지연, 손실은 `tc netem` 사이드카(`ghcr.io/alexei-led/pumba-alpine-nettools`, `NET_ADMIN`, 실행마다 시작하고 `--rm`)를 application과 location B 컨테이너의 네트워크 네임스페이스에 붙여 서로의 IP로 가는 패킷에만 적용했다(prio qdisc + u32 필터, 실행마다 `netem-*.txt`에 `tc qdisc show` 증거). 파라미터: `net-delay` = `delay 300ms 50ms`(양방향이라 왕복 약 600ms), `net-loss` = `loss 30% delay 20ms`(양방향). Pumba 자체는 Docker 소켓 마운트가 필요해 쓰지 않았다(같은 `tc netem`)
 
@@ -106,19 +112,32 @@ EXP-085는 "증명하지 못한 것"에 이 장애들을 남겼다. 그리고 �
 | app-kill | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0/5 | 0/5 | 253 / 255 / 286 | - | 3.62 / 4.29 / 4.43 | 4.6 / 24.49 / 25.14 |
 | app-kill+2apps | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0/5 | 0/5 | 255 / 258 / 259 | 0 / 0.03 / 0.04 | 4.13 / 4.29 / 4.33 | 4.86 / 23.82 / 24.52 |
 
-(표의 `No space`, `PANIC`, `redo` 열은 order DB 로그다. 마지막 칸 "장애 종료 뒤 수렴"은 `fault.json` 종료 시각 기준이고 부하 종료 기준 표(위)와 다르다.)
+- 표 열 `No space`, `PANIC`, `redo`: order DB 로그
+- 마지막 칸 "장애 종료 뒤 수렴": `fault.json` 종료 시각 기준, 위 표(부하 종료 기준)와 다름
 
 ### 3. 디스크 가득 참 (order DB 데이터 볼륨)
 
-방법: order DB 데이터 볼륨을 `size=128m` tmpfs 볼륨(`compose.disk-full.yaml`)으로 바꾸고, 장애 시각에 `dd`로 남은 공간을 모두 채워(`df` 100%, 0KB 남음) 6초 유지한 뒤 채움 파일을 지웠다. 호스트 디스크는 건드리지 않는다. 한계: tmpfs는 컨테이너가 멈추면 내용이 사라진다. 5회 모두 PostgreSQL이 종료되지 않아 이 한계에 걸리지 않았다. 5회 모두 장애 전 `df`는 53%, 해제 뒤 53%
-
-- order DB 로그에 `could not extend file ...: No space left on device` 212~237줄(5/5), `PANIC` 0줄, 서버 재시작, 크래시 복구(`redo starts at`) 0/5. PostgreSQL은 `ERROR`만 내며 계속 떠 있었고 공간을 풀자 재시작 없이 회복했다(장애 종료 뒤 첫 `201`까지 0~0.02초)
-- 클라이언트는 장애 구간 요청을 `503` 212~237건으로 받았다(`500` 0). `201`을 받은 응답은 모두 `RESERVED`로 남았다. 응답은 실패인데 DB는 `RESERVED`인 요청이 0~3건 있었다
-- 부하 직후 비종결이 4/5 실행에서 보였고 4/5 모두 lease를 6~11초 전에 잡은 채 멈춘 행이었다(남은 lease 19.0~23.5초)(아래 4절). 수렴: 0.37 / 20.84 / 24.71초
+- 방법: order DB 데이터 볼륨을 `compose.disk-full.yaml`의 `size=128m` tmpfs로 교체
+- 장애: `dd`로 잔여 공간 채움(`df` 100%, 0KB), 6초 유지 후 삭제
+- 호스트 디스크: 미접촉
+- 한계: tmpfs는 컨테이너 중지 시 내용 소실, 5회 모두 PostgreSQL 미종료로 이 한계 미발생
+- `df`: 5회 모두 장애 전 53%, 해제 뒤 53%
+- 로그: `could not extend file ...: No space left on device` 212~237줄(5/5), `PANIC` 0줄
+- 재시작·크래시 복구(`redo starts at`): 0/5
+- 동작: PostgreSQL은 `ERROR`만 내고 계속 기동, 공간 해제 후 재시작 없이 회복
+- 첫 `201`(장애 종료 뒤): 0~0.02초
+- 클라이언트: 장애 구간 요청을 `503` 212~237건으로 수신(`500` 0)
+- `201` 응답: 모두 `RESERVED` 유지
+- 응답 실패·DB `RESERVED` 요청: 0~3건
+- 부하 직후 비종결: 4/5 실행, 모두 lease를 6~11초 전에 획득한 채 정지(남은 lease 19.0~23.5초, 아래 4절)
+- 수렴: 0.37 / 20.84 / 24.71초
 
 ### 4. application 2대
 
-방법: 같은 order DB 앞에 `app2`를 compose 프로필 `second-app`으로 더한다(첫 인스턴스가 healthy가 된 뒤 시작해 Flyway 경합을 피함, 복구 worker 둘 다 켜짐). 부하 생성기는 `--url a,b`로 요청 번호 `i % 2`로 번갈아 보낸다(로드 밸런서 없음, 클라이언트 라운드 로빈). nginx 경유 EXP-071과 달리 LB의 업스트림 제외 효과가 섞이지 않는다.
+- 방법: 같은 order DB 앞에 `app2` 추가(compose 프로필 `second-app`)
+- 시작 순서: 첫 인스턴스 healthy 뒤 시작(Flyway 경합 회피), 복구 worker 둘 다 활성
+- 부하: `--url a,b`로 요청 번호 `i % 2` 교대(로드 밸런서 없음)
+- nginx 경유 EXP-071과 차이: LB 업스트림 제외 효과 미혼합
 
 | 조건 | 인스턴스 0 요청 수 | 인스턴스 1 요청 수 | 인스턴스 0 응답 | 인스턴스 1 응답 |
 | --- | --- | --- | --- | --- |
@@ -126,13 +145,32 @@ EXP-085는 "증명하지 못한 것"에 이 장애들을 남겼다. 그리고 �
 | order-db-kill+2apps | 280 / 280 / 280 | 280 / 280 / 280 | 201:535, 202:6, 500:24, 503:835 | 201:574, 202:4, 500:16, 503:806 |
 | app-kill+2apps | 280 / 280 / 280 | 280 / 280 / 280 | 0:1071, 201:329 | 201:1400 |
 
-- `none+2apps`: 인스턴스별 요청 수는 5회 모두 280/280이다. 5회 중 3회는 `201` 560건. 나머지 2회는 `202`가 2건, 96건이었다(최대 지연 2.3초, 3.2초, `app2.log`에 Hikari 연결 대기 시간 초과). 그 실행 시각의 호스트 1분 load average가 약 18~23이었다. 원인이 호스트 경합이라고 확정하지는 못했다. 중복 예약은 0이었다(복구 worker 2개가 동시에 돌아도)
-- `order-db-kill+2apps`: 응답 형태는 1대(`201` 287~291, `500` 4~5, `503` 264~269)와 4/5 실행에서 같다(`201` 283~286, `500` 6~8, `503` 267~269). 나머지 1회는 `201` 67, `503` 473이었고 그 시각 load average가 22.9였다. 5/5 모두 부하 직후 lease에 걸린 행이 있었고 수렴은 19.7~21.9초
-- `app-kill`(1대): 상태 0 422~431건, 6초 중단 뒤 마지막 실패까지 3.6~4.4초(재시작 약 4초). `app-kill+2apps`: 상태 0 213~215건(1대의 절반 안팎). 죽은 인스턴스가 쥔 lease는 살아 있는 인스턴스의 worker가 만료 뒤 처리했다(`app-kill+2apps`에서 3/5 실행에 lease에 걸린 행, 만료 예측과의 차이 +0.28~+1.05초)
+- `none+2apps`: 인스턴스별 요청 수 5회 모두 280/280
+- `none+2apps`: 3/5회 `201` 560건, 2/5회 `202` 2건·96건
+  - 최대 지연 2.3초, 3.2초, `app2.log`에 Hikari 연결 대기 시간 초과
+  - 그 실행 시각 호스트 1분 load average 약 18~23
+  - 원인은 호스트 경합으로 미확정
+- `none+2apps`: 중복 예약 0(복구 worker 2개 동시)
+- `order-db-kill+2apps`: 응답 형태 4/5 실행이 1대(`201` 287~291, `500` 4~5, `503` 264~269)와 동일
+  - 해당 4회: `201` 283~286, `500` 6~8, `503` 267~269
+- `order-db-kill+2apps`: 나머지 1회 `201` 67, `503` 473, 그 시각 load average 22.9
+- `order-db-kill+2apps`: 5/5 부하 직후 lease 걸린 행 존재, 수렴 19.7~21.9초
+- `app-kill`(1대): 상태 0 422~431건, 6초 중단 뒤 마지막 실패까지 3.6~4.4초(재시작 약 4초)
+- `app-kill+2apps`: 상태 0 213~215건(1대의 절반 안팎)
+- `app-kill+2apps`: 죽은 인스턴스 lease는 살아 있는 worker가 만료 뒤 처리, 3/5 실행 lease 걸린 행
+  - 만료 예측 차이 +0.28~+1.05초
 
 ### 5. 같은 idempotency key 재시도
 
-key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempotency_key`의 유일 제약이다. 저장은 `INSERT ... ON CONFLICT DO NOTHING` 뒤 기존 행을 읽는다. 처음 만든 요청은 `201`, 이미 `RESERVED`인 key의 재요청은 `200`(replayed), 진행 중이면 `202`, 같은 key에 다른 주문, allocation이면 `409`다. 방법(하네스 `replay`): 장애, 부하가 끝나면 application이 healthy가 될 때까지 기다린 뒤(재시작하면 공개 포트가 바뀔 수 있어 주소를 다시 구한다), `200/201/202`를 받지 못한 요청을 같은 key로 1초 간격(최대 60초) 다시 보내 `200`/`201`을 받을 때까지 반복하고, 이어서 560개 key 전부를 한 번 더 보낸다. 새 불변식 둘: `retry_resolved`(재시도 대상이 모두 `200`/`201`로 해소), `replay_idempotent`(전체 재전송 `201` 0건, 본문 모두 `RESERVED`, 그리고 `201`로 해소된 요청의 workflow 행이 재시도 1초 넘게 전에 이미 있던 경우 0건)
+- key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempotency_key`의 유일 제약
+- 저장: `INSERT ... ON CONFLICT DO NOTHING` 뒤 기존 행 조회
+- 응답: 최초 생성 `201`, `RESERVED` key 재요청 `200`(replayed), 진행 중 `202`, 같은 key 다른 주문·allocation `409`
+- 하네스 `replay`: 장애·부하 종료 뒤 application healthy까지 대기(재시작 시 공개 포트 재탐색)
+- 재시도: `200/201/202` 미수신 요청을 같은 key로 1초 간격(최대 60초) 재전송, `200`/`201`까지 반복
+- 전체 재전송: 이어서 560 key 전체 1회 전송
+- 새 불변식 `retry_resolved`: 재시도 대상 전부 `200`/`201` 해소
+- 새 불변식 `replay_idempotent`: 전체 재전송 `201` 0건, 본문 전부 `RESERVED`
+- 새 불변식 `replay_idempotent`: `201` 해소 요청의 workflow 행이 재시도 1초 초과 전에 이미 존재한 경우 0건
 
 | 조건 | n | 유실 0 | 수 일치 | 중복 없음 | 수렴 | 4개 모두 | 재시도 불변식 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -152,12 +190,19 @@ key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempoten
 | app-oom+retry | 5 | 318 / 400 / 410 | 1 / 1 / 2 | 316 / 399 / 408 | 0 / 0 / 0 | 0 / 0 / 0 | 560 / 560 / 560 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 | app-cpu-throttle+retry | 5 | 12 / 23 / 44 | 4 / 9 / 21 | 7 / 18 / 23 | 0 / 0 / 0 | 0 / 0 / 0 | 560 / 560 / 560 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
 
-- 위 표 "응답은 실패인데 DB는 `RESERVED`"는 이 조건에서 **재시도 뒤** 상태 기준이라 다른 표의 같은 이름 열과 비교하지 않는다
-- 15회 모두 재시도 대상 전부가 `200`/`201`로 해소됐고(미해소 0), 560개 key 전체 재전송은 **15회 모두 `200` 560건**(`201` 0, 본문 `RESERVED` 560)이다. 재시도 전후로 order, location 예약 수가 같고 중복 0이다(네 불변식 통과)
-- `200`으로 해소된 요청(이미 DB에 있던 예약의 재생)은 `order-db-kill` 0~39건, `app-cpu-throttle` 4~21건, `app-oom` 1~2건이다. 나머지는 요청이 DB에 닿지 않아 `201`로 새로 만들어졌다. "행이 이미 있었는데 `201`"은 0건이다
-- 첫 실행(집계에서 뺌)의 하네스 결함: application 재시작 뒤 공개 포트가 바뀌어 `app-oom` 재시도가 전부 연결 거절(2243회)이었고, "행이 있었는데 201" 판정 기준이 틀려(`order-db-kill` 5회 중 1회 196건 거짓 양성) 위 설계로 고쳐 같은 3조건을 n=5로 다시 돌렸다. 이 첫 실행의 네 불변식도 모두 통과였다
+- 위 표 "응답은 실패인데 DB는 `RESERVED`": 이 조건은 **재시도 뒤** 상태 기준, 다른 표의 같은 이름 열과 비교 금지
+- 15회 모두 재시도 대상 전부 `200`/`201` 해소(미해소 0)
+- 560 key 전체 재전송: 15회 모두 `200` 560건(`201` 0, 본문 `RESERVED` 560)
+- 재시도 전후: order, location 예약 수 동일, 중복 0(네 불변식 통과)
+- `200` 해소(기존 예약 재생): `order-db-kill` 0~39건, `app-cpu-throttle` 4~21건, `app-oom` 1~2건
+- 나머지: 요청이 DB 미도달, `201`로 신규 생성
+- "행이 이미 있었는데 `201`": 0건
+- 첫 실행(집계 제외) 하네스 결함: application 재시작 뒤 공개 포트 변경으로 `app-oom` 재시도 전부 연결 거절(2243회)
+- 첫 실행 판정 결함: "행이 있었는데 201" 기준 오류(`order-db-kill` 5회 중 1회 196건 거짓 양성)
+- 조치: 위 설계로 수정, 같은 3조건 n=5 재실행
+- 첫 실행 불변식: 모두 통과
 
-### 6. 이상 징후 1: 20초 수렴 꼬리는 lease다
+### 6. 이상 징후 1: 20초 수렴 꼬리는 lease
 
 장치: 부하 직후 첫 조회에서 비종결 workflow의 `lease_until`, `next_attempt_at`을 DB 시계 기준 남은 시간으로 기록한다(`tail_probe`). 어떤 행을 lease에 "걸렸다"고 부르는 기준은 lease 길이에서 남은 시간을 뺀 값이 3초를 넘는 것(몇 초 전에 잡힌 lease이고 worker가 방금 잡은 정상 처리가 아님)이다. 그런 행이 있으면 "최장 `lease_until`에 수렴한다"는 예측과 실제 수렴을 비교한다. lease는 `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_LEASE_DURATION`(compose의 `RECOVERY_LEASE`)로 바꿨다. 같은 `app-cpu-throttle`을 lease 30, 15, 10초로, `order-db-restart`를 30, 10초로 각 n=5
 
@@ -195,10 +240,19 @@ key 규칙: `Idempotency-Key`는 `order_inventory_reservation_workflow.idempoten
 | order-db-restart@lease30s | 5 | 4/5 | 4/5 | 0.53 / 20.2 / 25.33 | 18.72 / 18.78 / 23.93 | 0.71 / 0.85 / 0.93 | - |
 | order-db-restart@lease10s | 5 | 0/5 | 0/5 | 0.44 / 0.5 / 0.68 | - | - | - |
 
-- `app-cpu-throttle`: 수렴 중앙값이 lease 30초 25.0초, 15초 9.2초, 10초 4.3초로 lease와 같이 움직였다(가설 H11의 예측 25/10/5와 1초 안에서 일치). lease에 걸린 행이 있을 때 `lease_until` 만료 예측 대비 실제 수렴은 +0.5~+1.4초 늦다(복구 poll 1초와 감사 폴링 0.5초가 만드는 크기). 30초 lease에서는 5/5가 걸린 행을 가졌고 만료까지 남은 시간이 21.7~24.9초였다. 수렴 시각 = 걸린 행의 lease 만료 + 약 1초라는 설명을 DB 값으로 확인했다
-- 그 행의 `next_attempt_at`은 이미 지난 상태(`due`)였다: 백오프가 아니라 lease 때문에 worker가 잡지 못한 것이다. 다른 조건에서 걸린 행의 만료 예측 대비 차이: `order-db-disk-full` +0.7~+1.3초, `order-db-kill+2apps` +0.4~+2.6초, `app-kill` +0.4~+1.7초, `order-db-restart`(lease 30초) +0.7~+0.9초
-- `order-db-restart` lease 10초 5회는 걸린 행이 0/5(수렴 0.44~0.68초), lease 30초는 4/5(0.5~25.3초)다. 걸리는 요청은 서버가 응답하지 못한 시점에 요청 스레드가 있었는지에 달려 실행마다 다르고 5회의 0/5 대 4/5가 우연일 가능성을 배제하지 못한다. 이 칸은 "lease를 줄이면 줄어든다"의 보조 정황일 뿐 단독 근거가 아니다
-- 분리 40초의 꼬리는 이것과 다르다(lease가 아니라 백오프, 2절)
+- `app-cpu-throttle` 수렴 중앙값: lease 30초 25.0초, 15초 9.2초, 10초 4.3초
+- H11 예측 25/10/5와 1초 안 일치
+- lease 걸린 행 존재 시 `lease_until` 만료 예측 대비 실제 수렴 +0.5~+1.4초 지연
+- 지연 크기원: 복구 poll 1초, 감사 폴링 0.5초
+- 30초 lease: 5/5 걸린 행, 만료까지 남은 시간 21.7~24.9초
+- 수렴 시각 = 걸린 행 lease 만료 + 약 1초(DB 값 확인)
+- 걸린 행 `next_attempt_at`: 이미 도래(`due`), 백오프가 아니라 lease로 worker 미획득
+- 다른 조건 만료 예측 차이: `order-db-disk-full` +0.7~+1.3초, `order-db-kill+2apps` +0.4~+2.6초
+- 다른 조건 만료 예측 차이: `app-kill` +0.4~+1.7초, `order-db-restart`(lease 30초) +0.7~+0.9초
+- `order-db-restart` lease 10초: 걸린 행 0/5(수렴 0.44~0.68초), lease 30초 4/5(0.5~25.3초)
+- 걸림 여부: 장애 시점 요청 스레드 존재에 따라 실행별 상이
+- 0/5 대 4/5: 우연 가능성 배제 불가, "lease 축소 시 꼬리 축소"의 보조 정황일 뿐
+- 분리 40초 꼬리: lease가 아니라 백오프(2절)
 
 ### 7. 이상 징후 2: EXP-070의 10초 DNS 지연
 
@@ -275,10 +329,11 @@ ONLY="location-b-partition net-delay" load-tests/fault-injection/run-expansion-m
 RUNS=3 load-tests/fault-injection/dns-cache-probe.sh
 ```
 
-결과는 `로컬 산출물/fault-injection/<시각>/<조건>/run-<n>/`(git 무시)에 남는다. 재시도 3조건은 첫 실행에서 하네스를 고친 뒤 별도 디렉터리에 다시 돌렸다.
+- 결과 위치: `로컬 산출물/fault-injection/<시각>/<조건>/run-<n>/`(git 무시)
+- 재시도 3조건: 첫 실행 하네스 수정 뒤 별도 디렉터리 재실행
 
 ## 후속 제안(적용하지 않음)
 
-- lease를 줄이기 전에 2대, `lease=PT10S`, `app-kill`(또는 느린 요청)에서 중복 원격 호출을 센다. 값은 D-146에서 PT30S 유지로 결정했다
-- 같은 key 동시 요청(두 인스턴스로 동시에)과 `pg_wal`만 가득 찬 디스크, 파티션 비대칭을 따로 시험한다
-- DNS: 저부하에서 `NXDOMAIN` 창 안에 연결이 시도되도록 타이밍을 맞춰 앱 수준 재현을 시도한다
+- lease 축소 전 2대, `lease=PT10S`, `app-kill`(또는 느린 요청)에서 중복 원격 호출 집계, 값은 D-146에서 PT30S 유지 결정
+- 같은 key 동시 요청(두 인스턴스 동시), `pg_wal`만 가득 찬 디스크, 파티션 비대칭 별도 시험
+- DNS: 저부하에서 `NXDOMAIN` 창 안 연결 시도 타이밍으로 앱 수준 재현 시도

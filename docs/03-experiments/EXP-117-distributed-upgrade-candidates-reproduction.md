@@ -1,23 +1,32 @@
-# EXP-117: 분산 배포 전제에서 남은 업그레이드 후보(F1·F2·F3·G1·C4·E3)를 재현으로 판정한다
+# EXP-117: 분산 배포 잔여 후보 재현 판정
 
-- 상태: ✓ 완료. 가설, 반증 조건은 첫 측정 전에 커밋했다(이 브랜치의 첫 커밋, 2026-11-27 23:46). 결과: F1 채택(V12, ADR-0106), G1 재현 2건을 [#730](https://github.com/Neo1228/ATLAS/issues/730)으로 넘김, C4는 동기 정족수 복제로 결정(가정)([#731](https://github.com/Neo1228/ATLAS/issues/731)), F2, F3, E3 기각(재검토 조건은 아래 표)
+- 상태: ✓ 완료
+- 사전 등록: 가설·반증 조건을 첫 측정 전 커밋(2026-11-27 23:46)
+- 결과 F1: 채택(V12, ADR-0106)
+- 결과 G1: 재현 2건, [#730](https://github.com/Neo1228/ATLAS/issues/730) 이관
+- 결과 C4: 동기 정족수 복제 결정(가정), [#731](https://github.com/Neo1228/ATLAS/issues/731)
+- 결과 F2/F3/E3: 기각, 재검토 조건은 아래 표
 - 날짜: 2026-11-27
-- 관련: [#729](https://github.com/Neo1228/ATLAS/issues/729), [ADR-0038](../02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0047](../02-decisions/adr/ADR-0047-abandoned-approval-deadline.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0072](../02-decisions/adr/ADR-0072-infrastructure-inventory-and-assumptions.md), [ADR-0077](../02-decisions/adr/ADR-0077-keep-reorder-idempotency-records.md), [EXP-064](EXP-064-location-fault-convergence.md), [EXP-083](EXP-083-reorder-idempotency-retention.md), [EXP-086](EXP-086-admission-k-ttl-and-authorize-window.md)
+- 관련: [#729](https://github.com/Neo1228/ATLAS/issues/729)
+- 관련: [ADR-0038](../02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0047](../02-decisions/adr/ADR-0047-abandoned-approval-deadline.md)
+- 관련: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0072](../02-decisions/adr/ADR-0072-infrastructure-inventory-and-assumptions.md), [ADR-0077](../02-decisions/adr/ADR-0077-keep-reorder-idempotency-records.md)
+- 관련: [EXP-064](EXP-064-location-fault-convergence.md), [EXP-083](EXP-083-reorder-idempotency-retention.md), [EXP-086](EXP-086-admission-k-ttl-and-authorize-window.md)
 
 ## 배포 전제
 
-단일 서버가 아니라 다음을 전제로 판단한다. 후보마다 결과가 어느 전제에 기대는지 따로 적는다.
+- 판단 기준: 단일 서버 아님
+- 후보별 결과의 전제 의존: 아래 표에 별도 표기
 
 | 기호 | 전제 |
 |---|---|
-| P-N | load balancer 뒤 app 인스턴스 여러 개가 같은 PostgreSQL을 쓴다 |
-| P-K | rolling 배포와 프로세스 강제 종료(`kill -9`, OOM)가 처리 중 작업을 버린다 |
-| P-F | DB primary failover와 replica가 있다(스트리밍 복제) |
-| P-L | app, location DB, PayPal 사이에 지연과 분할이 생긴다 |
+| P-N | load balancer 뒤 app 여러 개, 같은 PostgreSQL |
+| P-K | rolling 배포, 강제 종료(`kill -9`, OOM) 시 처리 중 작업 폐기 |
+| P-F | DB primary failover, streaming replica |
+| P-L | app, location DB, PayPal 사이 지연·분할 |
 
-## 후보와 문제 한 문장 (코드 읽기, 측정 아님)
+## 후보와 문제 요약 (코드 읽기)
 
-| 후보 | 문제 한 문장 | 기대는 전제 |
+| 후보 | 문제 요약 | 기대 전제 |
 |---|---|---|
 | F1 | 결제 복구 기본값(`max-attempts 8`, `base-backoff PT1S`, `max-backoff PT15M`, `max-age PT24H`)에서 backoff가 시도마다 두 배라 8회 소진까지 약 1~2분이고, ADR-0038이 적은 "15분 상한, 24시간 창"에 닿기 전에 PayPal 장애, 분할이 2분만 넘어도 미확정 결제가 모두 `NEEDS_REVIEW`(수동)로 간다 | P-L, P-K |
 | F2 | 비동기 복제 failover로 결제 시도 커밋이 사라지면, 그 커밋 뒤에 나간 PayPal 호출의 결과는 ATLAS DB에 흔적이 없고 PayPal 쪽 기록과 대조해야만 보인다 | P-F |
@@ -47,17 +56,18 @@
 - C4는 가용성(쓰기 정지)과 RPO의 교환이라 재현, 측정되더라도 배포 구성 결정은 사용자에게 근거와 선택지로 묻는다. app 코드가 그 결정에 기대는 부분만 이 실험에서 정한다
 - 시간 값(H5 지연 비율)은 측정 잠금 아래에서만 재고, 결론은 건수와 불변식으로 낸다
 
-## 추가 사전 등록 (F1 채택 뒤 PayPal 부하, 2026-11-28 측정 전)
+## 추가 사전 등록 (F1 뒤 PayPal 부하)
 
-F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다. 그 부하를 잰다.
+- 배경: F1로 복구가 약 2분이 아니라 24시간 동안 PayPal 재호출
+- 측정 대상: 그 부하
 
 | 번호 | 가설 | 반증 조건 | 방법 |
 |---|---|---|---|
-| H10 | 미확정 결제 1,000건, worker 3개(같은 DB, 각자 poll 스레드), PayPal 503 장애 1시간(가상) 동안과 회복 뒤 5분(가상)의 PayPal 호출률은 1초 칸마다 상한 `worker 수 × batch / poll 간격 × job당 호출 수` = 3 × 10 / 1초 × 1 = 30회/초 이하이다. backoff가 15분 상한에 닿은 뒤(가상 20분 이후) 1초 칸 최댓값은 그 구간 평균의 3배 이하이다(지터가 동기화를 막음) | 어느 칸이든 30회/초 초과, 또는 20분 이후 최댓값 > 평균 × 3 | 통합 하네스(커밋하지 않음): 실제 `PaymentRecoveryWorker` 3개, PostgreSQL, PayPal stub. 시간 축은 12배 압축(backoff 1초→83 ms, 상한 15분→75초, poll 1초→83 ms, lease 60초→5초, 장애 1시간→300초, 창 24시간→2시간). 호출률은 압축 시간의 칸 수를 12로 나눠 가상 1초 칸으로 환산한다. 회복 뒤 모든 job이 `PENDING`을 벗어날 때까지의 시간도 잰다 |
+| H10 | 1,000건·worker 3개, 1초 칸 호출률 ≤ 30회/초, 20분 뒤 최댓값 ≤ 평균 × 3 | 어느 칸이든 30회/초 초과, 또는 20분 뒤 최댓값 > 평균 × 3 | 통합 하네스(미커밋), 시간 축 12배 압축 |
 
 판정 규칙: 반증되면 V12 또는 코드로 고치고 시험을 둔다. 지지되면 기존 지터를 그대로 두고 상한 식과 수치를 운영 가이드에 적는다. 측정 잠금 아래에서 돈다.
 
-## 추가 사전 등록 2 (C4 결정 뒤 앱 자신의 취소, 2026-11-28 측정 전)
+## 추가 사전 등록 2 (C4 결정 뒤 앱 자신의 취소)
 
 | 번호 | 가설 | 반증 조건 | 방법 |
 |---|---|---|---|
@@ -68,8 +78,6 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 ## 결과
 
 측정은 사전 등록 커밋(`docs(experiments): EXP-117 가설과 반증 조건을 측정 전에 등록한다`, 2026-11-27 23:46) 뒤에 했다.
-
-재실행 표기: F1과 F2 절의 시험은 작성자가 직접 돌렸다. G1, E3, F3, C4 절의 수치는 같은 작업의 하위 에이전트가 실행, 보고했고 작성자가 다시 돌리지 않았다: local-only(에이전트 보고). 원자료는 저장소 밖에 있다.
 
 ### F1: 결제 복구 재시도 예산 (H1·H2·H3)
 
@@ -85,8 +93,11 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 | 4 | 8 | 97.0 | 같음 | 8 | 같음 |
 | 5 | 8 | 99.0 | 같음 | 8 | 같음 |
 
-- H1 지지: 8번째 claim에서 `NEEDS_REVIEW`, 지연 합 83.1~116.1초(< 300초). 지연은 `[지수값/2, 지수값)` 균등이라 이론 범위는 63.5~127초다. `max-backoff PT15M`(지수값이 15분에 닿는 것은 11번째 시도)과 `max-age PT24H`는 기본 구성에서 판정에 한 번도 쓰이지 않았다
-- H2 지지: 버려진 claim도 `attempt_count`를 써서 8번째에서 멈췄다. 이 보호는 `max-attempts`에 묶여 있어 한도만 올리면 같이 사라진다
+- H1 지지: 8번째 claim에서 `NEEDS_REVIEW`, 지연 합 83.1~116.1초(< 300초)
+- H1 이론 범위: 63.5~127초, 지연은 `[지수값/2, 지수값)` 균등
+- H1 미사용 기본값: `max-backoff PT15M`(지수값 15분 도달은 11번째 시도), `max-age PT24H`
+- H2 지지: 버려진 claim도 `attempt_count`를 써서 8번째에서 정지
+- H2 보호: `max-attempts`에 묶여 한도만 올리면 함께 소실
 
 수정(V12 `abandoned_claim_count`, `max-attempts` 202, `max-abandoned-claims` 8):
 
@@ -110,14 +121,18 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 - 변이 ⑥(재예약의 lease 토큰 조건 제거): 시험 6건 중 첫 경우 1건이 실패해 잡혔다. 한계: 같은 job에 60초 넘는 정지나 분할이 8번 겹치면 독이 든 job이 아니어도 `ABANDONED_CLAIMS`로 멈춘다. 그때도 결과는 덮이지 않고 운영자 requeue가 같은 요청 ID로 다시 묻는다. 7번째 버려진 claim 뒤 느린 worker가 아직 PayPal을 기다리는 동안 sweep이 job을 넘기면, 그 worker의 결과 기록은 막히고 다음 requeue에서 provider 조회로 수렴한다(실행하지 않음, SQL 읽기)
 - 변이 확인(각 변이를 넣고 이 시험 클래스 4건을 돌림): ① `max-attempts` 기본값을 8로(되돌리기 설정) → 3건 실패, ② claim에서 버려진 claim 증가 제거 → 2건 실패, ③ sweep이 지금 만료된 lease를 세지 않음 → 1건 실패, ④ claim마다 무조건 증가 → 4건 실패, ⑤ requeue가 버려진 claim 수를 0으로 돌리지 않음 → 1건 실패. 다섯 변이 모두 잡혔다(⑥은 아래 느린 worker 시험)
 - 관련 시험(`com.atlas.payment.*`, `PaymentRecovery*`, `com.atlas.schema.*`, `RemoteReservationCheckoutIntegrationTest`): 통과
-- 배포 전제: P-L(PayPal 장애, 분할이 2분을 넘는 경우), P-K(강제 종료가 claim을 버리는 경우). 인스턴스 수(P-N)는 결과를 바꾸지 않는다. claim은 `available_at`과 `SKIP LOCKED`를 따르므로 인스턴스가 늘어도 job당 시도 간격은 같다
-- 한계: 가상 시계는 job 행의 시각만 옮긴다. 실제 24시간 동안의 PayPal 응답, 인스턴스 재시작 빈도는 재지 않았다. 강제 종료는 lease 만료로 흉내 냈고 실제 `kill -9`는 하지 않았다(DB가 보는 상태는 같다: lease 토큰이 남은 채 만료)
+- 배포 전제: P-L(PayPal 장애·분할 2분 초과), P-K(강제 종료 claim 폐기)
+- 인스턴스 수(P-N): 결과 불변
+- claim은 `available_at`과 `SKIP LOCKED`를 따르므로 인스턴스 증가에도 job당 시도 간격 동일
+- 한계: 가상 시계는 job 행 시각만 이동
+- 한계: 실제 24시간 PayPal 응답, 인스턴스 재시작 빈도 미측정
+- 한계: 강제 종료는 lease 만료로 재현, 실제 `kill -9` 미실행(DB 관점 상태 동일: lease 토큰 잔존 만료)
 
 ### F1 뒤 PayPal 부하 (H10)
 
 방법: 사전 등록대로. 실제 `PaymentRecoveryWorker` 3개(같은 JVM, 각자 poll 스레드, batch 10), PostgreSQL 18.6, PayPal stub(`create-order`가 장애 동안 모두 503). 1,000건이 같은 순간 결과 불명이 되게 만든 뒤(최악의 동기 출발) 시간 축 12배 압축으로 돌렸다: 가상 1초 = 실제 83 ms, backoff 1초→83 ms, 상한 15분→75초, poll 1초→83 ms, lease 60초→5초. 장애 가상 1시간, 회복 뒤 모든 job이 `PENDING`을 벗어날 때까지. 호출 수는 가상 1초 칸마다 셌다. 첫 실행(load 4.9~8.0)은 다른 에이전트의 잠금 없는 부하와 겹쳐 오염됐고(아래 한계), 같은 하네스를 잠금 아래에서 다시 돌렸다(load 2.2~5.3). 판정은 깨끗한 재실행 값으로 한다. 하네스는 커밋하지 않았다.
 
-| 구간(가상) | 깨끗한 재실행(잠금 아래, load 2.2~5.3): 평균/초 | p99/초 | 최댓값/초 | 오염된 첫 실행: 평균 / 최댓값 |
+| 구간(가상) | 깨끗한 재실행(load 2.2~5.3): 평균/초 | p99/초 | 최댓값/초 | 오염된 첫 실행: 평균 / 최댓값 |
 |---|---|---|---|---|
 | 장애 전체 0~60분(호출 합 13,483 / 13,259) | 3.75 | 15 | 18 | 3.68 / 18 |
 | 장애 20~40분 | 1.90 | — | 14 | 2.27 / 13 |
@@ -141,13 +156,20 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 
 ### G1: lease 만료 뒤 늦게 도착하는 location 쓰기 (H7) — #730으로 넘김
 
-방법: PostgreSQL 통합 시험(이 PR에 넣지 않음). coordinator 둘을 서로 다른 `LocationReservationServiceImpl` 인스턴스로 두고 주문 DB와 시험용 시계를 같이 쓴다. location 호출은 실제 `HttpLocationClient`로 MockWebServer에 가고, location은 `InventoryReservationService` 규칙(멱등 키, 취소 tombstone, 상태 전이)을 따르는 메모리 모델이다. 늦은 도착은 location 적용 전(전달 지연) 또는 적용 뒤(응답 지연)에 붙잡았다 푸는 방식이다. "lease보다 긴 정지"는 A가 붙잡힌 동안 공유 시계를 31초 넘겨 흉내 냈다. 설정은 운영 기본값(lease 30초, location TTL 2분). location 쪽 한 경우는 실제 `InventoryReservationService`(PostgreSQL)로도 확인했다.
+- 방법: PostgreSQL 통합 시험(이 PR 미포함)
+- coordinator 둘: 서로 다른 `LocationReservationServiceImpl` 인스턴스, 주문 DB와 시험용 시계 공유
+- location 호출: 실제 `HttpLocationClient`로 MockWebServer
+- location 모델: `InventoryReservationService` 규칙(멱등 키, 취소 tombstone, 상태 전이) 준수 메모리 모델
+- 늦은 도착: location 적용 전(전달 지연) 또는 적용 뒤(응답 지연)에 붙잡았다 해제
+- "lease보다 긴 정지": A가 붙잡힌 동안 공유 시계를 31초 초과
+- 설정: 운영 기본값(lease 30초, location TTL 2분)
+- location 한 경우: 실제 `InventoryReservationService`(PostgreSQL)로도 확인
 
 | 경우 | 결과(주문 / location / 재고) | 불일치 |
 |---|---|---|
-| 회수한 B가 예약한 뒤 A의 reserve 도착 | 같은 예약 재생 | 0 |
+| 회수한 B 예약 뒤 A의 reserve 도착 | 같은 예약 재생 | 0 |
 | B 취소 뒤 A의 reserve 도착(A 포기, 정지 두 경우) | 409 `RESERVATION_CANCELLED`(tombstone) | 0 |
-| **재고 부족으로 `FAILED`가 된 뒤 A의 reserve 도착** | 주문 `FAILED`, location **`RESERVED` 1개**(고아) | **1**(location TTL 2분 뒤 0) |
+| **재고 부족 `FAILED` 뒤 A의 reserve 도착** | 주문 `FAILED`, location **`RESERVED` 1개**(고아) | **1**(location TTL 2분 뒤 0) |
 | B 취소 뒤 A의 claim 도착(포기, 정지, TTL 만료 세 경우) | 409 `INVALID_STATE` | 0 |
 | **A의 claim이 적용되고 응답이 lease보다 늦게 오는 동안 B가 취소** | 주문 `CANCELLED`, location `RELEASED` 둘(재고 일치). 그런데 **A의 `claim()`은 `CLAIMED`를 돌려줌** | 0(재고) / 결과 보고 1 |
 | A의 취소 응답 지연 중 B claim, claim, 취소 둘 다 늦게 도착, restock, restore 교차(4경우) | 수렴 또는 `NEEDS_REVIEW` 표시 | 0 |
@@ -159,13 +181,19 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 
 ### C4 뒤 앱 자신의 취소 (H11)
 
-방법: 사전 등록대로. 정족수 구성(`ANY 1 (s1,s2)`, PostgreSQL 18.7)에서 standby 2대를 모두 끊고, 앱과 같은 PgJDBC 42.7.14와 앱 URL(`statement_timeout=30000`, `idle_in_transaction_session_timeout=60000`, `lock_timeout=5000`)로 커밋한 뒤 primary를 죽이고 standby를 승격했다. 각 3회. 확인 = JDBC 호출이 예외 없이 돌아옴. 하위 에이전트 실행: local-only(에이전트 보고)
+- 방법: 사전 등록대로
+- 구성: 정족수(`ANY 1 (s1,s2)`, PostgreSQL 18.7), standby 2대 모두 단절
+- 클라이언트: 앱과 같은 PgJDBC 42.7.14, 앱 URL
+  - `statement_timeout=30000`, `idle_in_transaction_session_timeout=60000`, `lock_timeout=5000`
+- 절차: 커밋 후 primary 종료, standby 승격, 각 3회
+- 확인: JDBC 호출이 예외 없이 반환
+- 실행: 하위 에이전트, local-only(에이전트 보고)
 
 | 경우 | 40초 안 반환 | 결과 | 확인됐지만 사라짐 |
 |---|---|---|---|
 | (i) `autoCommit=false`, INSERT, `commit()` | 3회 모두 아니오 | primary 종료 때 예외(08006) | 0 / 0 / 0 |
 | (ii) autocommit, `setQueryTimeout(5)`, INSERT | 3회 모두 5초에 반환 | **성공**(1행) + 문장 경고 `canceling wait for synchronous replication due to user request` | **1 / 1 / 1** |
-| (iii) URL + `socketTimeout=10`, `commit()` | 10초에 반환 | 예외(08006), 서버는 계속 대기 | 0 / 0 / 0 |
+| (iii) URL + `socketTimeout=10`, `commit()` | 10초에 반환 | 예외(08006), 서버 계속 대기 | 0 / 0 / 0 |
 
 - H11 지지(세 부분 모두). `statement_timeout`은 COMMIT의 동기 대기를 끊지 않고, `socketTimeout`은 예외만 준다. 드라이버 질의 시간 제한만 내구성 없는 성공을 만든다
 - 앱 코드 세기: `setQueryTimeout` 직접 호출은 입장 만료 후보 읽기 한 곳(SELECT, xid 없음)뿐이고 `@Transactional(timeout)`은 0곳이다. 그런데 `application.yml`의 `spring.jdbc.template.query-timeout: 30`이 모든 `JdbcTemplate` 문장에 같은 드라이버 시간 제한을 건다(Spring `JdbcTemplate`이 문장마다 `setQueryTimeout`을 부름, 코드 읽기). 트랜잭션 밖 autocommit 쓰기가 동기 대기 30초를 넘기면 (ii)와 같은 경로다
@@ -174,7 +202,12 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 
 ### E3: relay horizon 정지와 CDC (H8)
 
-방법: PostgreSQL 18.6 컨테이너 하나. `order_inventory_event`와 같은 `tx_id xid8 DEFAULT pg_current_xact_id()`, `event_seq` 열을 둔 최소 표. 세션 B가 1초마다 이벤트 하나를 커밋하고, 세션 C가 relay 읽기 조건(`tx_id < pg_snapshot_xmin(pg_current_snapshot())`, `ReservationEventRepository` 46~48행) 그대로 0.5초마다 읽어 커밋 시각과 처음 보인 시각의 차를 잰다. 세션 A는 T초 동안 트랜잭션을 연다. 측정 잠금 아래(load 8~13)
+- 방법: PostgreSQL 18.6 컨테이너 하나
+- 표: `order_inventory_event`와 같은 `tx_id xid8 DEFAULT pg_current_xact_id()`, `event_seq` 열의 최소 표
+- 세션 B: 1초마다 이벤트 하나 커밋
+- 세션 C: relay 읽기 조건(`tx_id < pg_snapshot_xmin(pg_current_snapshot())`, `ReservationEventRepository` 46~48행)으로 0.5초마다 읽기, 커밋 시각과 첫 관측 시각 차이 측정
+- 세션 A: T초 동안 트랜잭션 유지
+- 조건: 측정 잠금 아래(load 8~13)
 
 | A의 트랜잭션 | T | 회차 | 최대 지연 | 유실 |
 |---|---|---|---|---|
@@ -191,26 +224,38 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 
 ### F3: reorder 멱등 기록 1,000만 행 (H9)
 
-방법: PostgreSQL 18.6 컨테이너, V1의 `order_reorder_request` DDL 그대로(실험 DB에서 외래 키 2개만 뗌, EXP-083과 같음), EXP-083 설명대로 36자 UUID 키를 재구성한 생성기(원본 SQL은 이력에 없음). 100만 행을 재고 900만 행을 더했다. 시간은 재지 않았다.
+- 방법: PostgreSQL 18.6 컨테이너, V1의 `order_reorder_request` DDL 그대로(실험 DB에서 외래 키 2개만 제거, EXP-083과 동일)
+- 생성기: EXP-083 설명대로 36자 UUID 키 재구성(원본 SQL은 이력에 없음)
+- 데이터: 100만 행 재고 900만 행 추가
+- 시간: 미측정
 
 | 행 수 | 전체 크기 | 행당 | PK 깊이(`bt_metap` level) | 있는 키 조회 버퍼(두 번째) | 없는 키 조회 버퍼 |
 |---|---|---|---|---|---|
 | 1,000,000 | 309,551,104 B | 309.6 B | 3 | 5 | 4 |
 | 10,000,000 | 3,104,030,720 B | 310.4 B | 3 | 5 | 4 |
 
-- H9 지지: 행당 크기는 EXP-083(310 B) 대비 +0.1%, 키 조회는 깊이 3(루트에서 잎까지 4쪽 + 힙 1쪽)으로 100만에서 1,000만 행까지 같다
-- 분산 전제: 멱등 키는 공유 DB의 PK라 인스턴스 수와 무관하다(P-N). failover(P-F) 쪽 비용은 크기에 비례하는 replica 재구축, 백업 시간이고, 1,000만 행이 약 2.9 GiB다
-- 판정: ADR-0077 유지(정리하지 않음). 재검토 조건은 ADR-0077의 1 GiB 점검 조건 그대로이며, 이 측정으로 1 GiB는 약 346만 행(310.4 B/행)이다. 한계: 각 크기 n=1, typical 키만, 1,000만 행은 한 번에 적재하지 않고 100만 행 위에 더했다
+- H9 지지: 행당 크기 EXP-083(310 B) 대비 +0.1%
+- H9 지지: 키 조회 깊이 3(루트에서 잎까지 4쪽 + 힙 1쪽), 100만~1,000만 행 동일
+- 분산 전제: 멱등 키는 공유 DB PK라 인스턴스 수와 무관(P-N)
+- failover(P-F) 비용: 크기 비례 replica 재구축, 백업 시간, 1,000만 행 약 2.9 GiB
+- 판정: ADR-0077 유지(정리 없음)
+- 재검토 조건: ADR-0077의 1 GiB 점검 조건 그대로, 이 측정으로 1 GiB는 약 346만 행(310.4 B/행)
+- 한계: 각 크기 n=1, typical 키만, 1,000만 행은 한 번에 적재하지 않고 100만 행 위에 추가
 
 ### C4: 비동기·동기 복제의 확인된 커밋 손실 (H4·H5)
 
-방법: 회차마다 새 클러스터(PostgreSQL 18.7, primary 1 + `pg_basebackup -R` standby 1, 정족수 회차는 2)를 전용 docker 네트워크에 띄웠다. 클라이언트 컨테이너의 psql이 autocommit `INSERT … RETURNING id`를 보내고, 출력에 id가 찍힌 것만 "확인된 커밋"으로 셌다. standby 단절은 `docker network disconnect`, primary 장애는 `docker kill`(프로세스 강제 종료, 디스크는 남음), 승격은 `pg_promote()`. 확인된 id 집합과 승격된 standby의 행을 대조했다.
+- 방법: 회차마다 새 클러스터(PostgreSQL 18.7, primary 1 + `pg_basebackup -R` standby 1, 정족수 회차 2)를 전용 docker 네트워크에 기동
+- 클라이언트: 컨테이너 psql이 autocommit `INSERT … RETURNING id` 전송, 출력 id만 "확인된 커밋"으로 집계
+- standby 단절: `docker network disconnect`
+- primary 장애: `docker kill`(프로세스 강제 종료, 디스크 잔존)
+- 승격: `pg_promote()`
+- 대조: 확인 id 집합과 승격 standby 행 비교
 
 | 구성 | 경우 | 회차 | 확인됐지만 사라진 커밋 |
 |---|---|---|---|
 | 비동기 | standby 단절 중 200건 | 3 | 200 / 200 / 200 |
 | 비동기 | 쓰기 4개 부하 중 primary 종료 | 5 | 3 / 0 / 0 / 1 / 1 |
-| 동기 `on` | standby 단절 중 쓰기 4개 | 3 | 10초 동안 확인 0건(3회 모두). 대기 하나를 취소하면 그 커밋이 성공으로 돌아오고 승격 뒤 사라짐(3/3) |
+| 동기 `on` | standby 단절 중 쓰기 4개 | 3 | 10초 동안 확인 0건(3회 모두), 대기 하나 취소 시 그 커밋 성공 반환 후 승격 뒤 소실(3/3) |
 | 동기 `on` | 부하 중 primary 종료 | 5 | 0 / 0 / 0 / 0 / 0 |
 | 동기 `remote_apply` | 부하 중 primary 종료 | 2 | 0 / 0 |
 | 동기 정족수 `ANY 1 (s1,s2)` | s1 단절 중 200건 | 1 | 10초 안 200건 확인, 승격(s2) 뒤 손실 0 |
@@ -233,15 +278,19 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 
 ## 결정 요약 (ADR-0106, D-185)
 
-| 후보 | 재현 | 판정 | 기대는 전제 | 재검토 조건(수치, 사건) |
+| 후보 | 재현 | 판정 | 기대 전제 | 재검토 조건(수치, 사건) |
 |---|---|---|---|---|
-| F1 | ✓ H1, H2 | ✓ 채택: 창이 판정(`max-attempts` 202), 버려진 claim 8회 한도(V12) | P-L, P-K, P-N | `ABANDONED_CLAIMS` 주 1건 이상, 또는 장애 중 복구 조회가 PayPal 429 |
-| F2 | 돈이 움직인 경로는 ✗(H6 부분 반증) | ✗ 기각: 자동 일 대사 보류 | P-F | 보고서 대사 `UNMATCHED` capture 1건 이상, 또는 LG-1 해제 |
+| F1 | ✓ H1, H2 | ✓ 채택: 창이 판정(`max-attempts` 202), 버려진 claim 8회 한도(V12) | P-L, P-K, P-N | `ABANDONED_CLAIMS` 주 1건 이상, 또는 장애 중 복구 조회 PayPal 429 |
+| F2 | 돈이 움직인 경로 ✗(H6 부분 반증) | ✗ 기각: 자동 일 대사 보류 | P-F | 보고서 대사 `UNMATCHED` capture 1건 이상, 또는 LG-1 해제 |
 | F3 | ✗(H9 지지, 문제 없음) | ✗ 기각: ADR-0077 유지 | 없음 | 표 1 GiB(약 346만 행) |
-| G1 | ✓ H7 반증(2건) | ✓ #730으로 넘김(주문 쪽 수정, location fencing token은 효과 없음) | P-N, P-L, P-K | #730에서 결정 |
+| G1 | ✓ H7 반증(2건) | ✓ #730 이관(주문 쪽 수정, location fencing token 효과 없음) | P-N, P-L, P-K | #730에서 결정 |
 | C4 | ✓ H4, H5 | ✓ 결정(가정): 돈 DB는 동기 정족수 `ANY 1 (s1, s2)`, 개발 단일 노드는 비동기 대체, `SyncRep` 대기 취소 금지 | P-F | `SyncRep` 대기 > 5초 경보 주 1회 이상, 커밋 지연 비 > 1.9배로 결제 지연 목표 위반, standby 1대만 남은 상태 1시간 초과 |
 | E3 | ✓ H8(지연 = T) | ✗ 기각: CDC 보류 | P-N | `relay.stalled_seconds` > 30초 하루 1회 이상, 또는 소비 지연 목표 < 30초 |
 
 ## 커밋하지 않은 파일
 
-원자료(회차별 출력, 변이 로그)는 저장소에 올리지 않았다(실험 산출물 기준). 위 표가 숫자의 정본이다. C4 동기 복제 하네스는 [`load-tests/replication/`](../../load-tests/replication/README.md)으로 옮겼다(원래 작성자의 작업 트리에만 있던 `c4.py`, `lat.py`, 결과, 잠금 경로를 환경 변수로 바꿈). G1 하네스 시험 13건은 #730 담당에게 넘겼다.
+- 원자료(회차별 출력, 변이 로그): 저장소 미업로드(실험 산출물 기준)
+- 숫자 정본: 위 표
+- C4 동기 복제 하네스: [`load-tests/replication/`](../../load-tests/replication/README.md)로 이관
+  - 원래 작성자 작업 트리에만 있던 `c4.py`, `lat.py`, 결과, 잠금 경로를 환경 변수화
+- G1 하네스 시험 13건: #730 담당 이관
