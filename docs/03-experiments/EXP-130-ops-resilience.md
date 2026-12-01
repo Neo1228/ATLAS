@@ -22,7 +22,7 @@
 
 ## 측정 조건
 
-측정은 에이전트 간 공유 호스트 잠금이 풀리고 부모가 명시적으로 측정 창을 부여하기 전에는 미실행. 정합성, 규칙 fixture 검사는 부하 시간 측정이 아니므로 별도 실행 가능. 모든 복구 원자료는 저장소 밖에 보관.
+측정은 에이전트 간 공유 호스트 잠금이 풀리고 부모가 명시적으로 측정 창을 부여하기 전에는 미실행. 정합성, 규칙 fixture 검사는 부하 시간 측정이 아니므로 별도 실행 가능. 모든 복구 원자료는 저장소 밖에 보관
 
 | 시나리오 | 입력, 주입 | 사전 등록 목표 | 판정 |
 |---|---|---|---|
@@ -92,7 +92,7 @@
 
 ## 재현 및 측정 절차
 
-1. `observability/test-alert-rules.sh`는 Prometheus v3.5.0 `promtool`로 규칙 문법과 합성 장애 상태 전이만 검사하며, 호스트 성능 측정 범위 밖.
+1. `observability/test-alert-rules.sh`는 Prometheus v3.5.0 `promtool`로 규칙 문법과 합성 장애 상태 전이만 검사하며, 호스트 성능 측정 범위 밖
 2. SyncRep run 절차:
    - lock 획득 직후/종료 직전에 `measure-lock.sh status` 결과를 기록
    - 양 standby 동기 상태 확인 후 1,000건 쓰기 → 주 노드 종료 / standby promotion / 승인 ID / row hash 대조
@@ -103,7 +103,7 @@
    - archival lag / target timestamp / restore start / promotion / audit end를 수집
    - restore 후 `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`의 9개 invariant 모두 0 필수
    - 저장소 분리 여부를 증명 불가 시 미시작
-4. raw logs/CSV/JSON/실행 결과는 repo 밖에 보관하고, 보고서에는 집계 표만 기록.
+4. raw logs/CSV/JSON/실행 결과는 repo 밖에 보관하고, 보고서에는 집계 표만 기록
 
 ## ADR-0053 인프라 채택 게이트
 

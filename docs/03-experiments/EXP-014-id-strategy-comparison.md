@@ -28,7 +28,7 @@ UUIDv4 값, UUIDv7 값, payload, BIGINT 키 값은 측정 삽입 전에 공유 s
 ## 재현 방법
 
 > [!WARNING]
-> Run from repository root. The SQL script checks `current_database() == 'atlas_id_bench'` and resets only schema `exp014_id_strategy`; confirm the database name before cleanup.
+> Run from repository root. The SQL script checks `current_database() == 'atlas_id_bench'` and resets only schema `exp014_id_strategy`; confirm the database name before cleanup
 
 ```sh
 createdb --template=template0 --encoding=UTF8 atlas_id_bench

@@ -114,7 +114,7 @@
 
 ## 결과
 
-실행: 2026-11-26 16:58~17:55 KST, Apple Silicon Mac(Colima VM) 한 대, 호스트 잠금(`measure-lock.sh`)을 쥔 구간에서만 측정했다. 앱은 기준 커밋 `9a14fe4c` bootJar(비교 칸 A1, A2, A3은 같은 커밋에 임시 bulkhead, breaker를 얹은 jar), PostgreSQL 18.6, JDK 25. 칸마다 `uptime`의 load1을 기록했고 시작 load1 > 12이거나 다른 스택(라벨 있는 컨테이너)과 겹친 칸은 "오염"으로 표시했다. 시작 load1은 2.7~10.0였다. 오염 칸 7개(다른 에이전트의 컨테이너가 겹침)는 포화 칸 3개(`armB2`, `armB3` 반복 2, `loc` 반복 3)를 포함하지만 같은 칸의 오염되지 않은 반복과 같은 방향의 값이라 판정을 바꾸지 않는다: armB2-l8-d10000-r2, armB3-l8-d10000-r2, loc-l40-d2000-r3, locctl-l40-d0-r3, pp-l1-d10000-r1, pp-l2-d10000-r1, pp-l2-d3000-r1.
+실행: 2026-11-26 16:58~17:55 KST, Apple Silicon Mac(Colima VM) 한 대, 호스트 잠금(`measure-lock.sh`)을 쥔 구간에서만 측정했다. 앱은 기준 커밋 `9a14fe4c` bootJar(비교 칸 A1, A2, A3은 같은 커밋에 임시 bulkhead, breaker를 얹은 jar), PostgreSQL 18.6, JDK 25. 칸마다 `uptime`의 load1을 기록했고 시작 load1 > 12이거나 다른 스택(라벨 있는 컨테이너)과 겹친 칸은 "오염"으로 표시했다. 시작 load1은 2.7~10.0였다. 오염 칸 7개(다른 에이전트의 컨테이너가 겹침)는 포화 칸 3개(`armB2`, `armB3` 반복 2, `loc` 반복 3)를 포함하지만 같은 칸의 오염되지 않은 반복과 같은 방향의 값이라 판정을 바꾸지 않는다: armB2-l8-d10000-r2, armB3-l8-d10000-r2, loc-l40-d2000-r3, locctl-l40-d0-r3, pp-l1-d10000-r1, pp-l2-d10000-r1, pp-l2-d3000-r1
 
 ### PayPal 칸 (웹훅 검증 경로, 카탈로그 20/s 병행, 칸당 n=3)
 
@@ -216,7 +216,7 @@
 
 `PayPalBulkheadIntegrationTest`(실제 PostgreSQL 18.6 Testcontainers, 실제 `PayPalRestClient`, 로컬 PayPal 대역, 상한 1) 3개를 추가했다. 불변식은 돈과 상태다.
 
-1. `requestThreadOverTheLimitIsRejectedBeforeSendingAndItsPaymentCanBeRetried`: 상한을 쥔 호출이 있을 때 다른 요청 스레드의 create-order는 PayPal에 도달하지 않고(대역이 받은 create-order 1건) 결제는 `UNKNOWN`이며 주문 ID가 없고, 상한이 풀린 뒤 같은 요청의 재시도가 새 주문을 만든다(2건).
+1. `requestThreadOverTheLimitIsRejectedBeforeSendingAndItsPaymentCanBeRetried`: 상한을 쥔 호출이 있을 때 다른 요청 스레드의 create-order는 PayPal에 도달하지 않고(대역이 받은 create-order 1건) 결제는 `UNKNOWN`이며 주문 ID가 없고, 상한이 풀린 뒤 같은 요청의 재시도가 새 주문을 만든다(2건)
 2. `rejectedCaptureSendsNothingAndTheRetryCapturesExactlyOnce`: authorize된 결제의 capture가 거절되면 PayPal capture 0건, 결제 `UNKNOWN`이고, 재시도 뒤 `CAPTURED`이며 capture가 정확히 1건이다.
 3. `callsFromNonRequestThreadsAreNotLimitedWhileRequestThreadsHoldTheLimit`: 서블릿 요청 밖의 스레드(복구 worker와 같은 조건)는 상한을 쥔 호출이 있어도 PayPal에 도달하고 거절 계수기가 늘지 않는다.
 
@@ -229,7 +229,7 @@
 | M1: worker 스레드도 상한 대상 | 1 실패(3번) |
 | M2: 거절하면서도 호출을 먼저 보냄 | 2 실패(1, 2번) |
 
-변이마다 원본으로 복원한 뒤 `cmp`로 동일함을 확인했다. 기존 `atlas-payment` 시험은 그대로 통과한다(`:atlas-payment:test`).
+변이마다 원본으로 복원한 뒤 `cmp`로 동일함을 확인했다. 기존 `atlas-payment` 시험은 그대로 통과한다(`:atlas-payment:test`)
 
 ## 후속
 

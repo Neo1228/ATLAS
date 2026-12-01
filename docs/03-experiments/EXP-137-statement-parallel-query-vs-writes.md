@@ -67,7 +67,7 @@
 
 ### 사전 등록한 가설과 수치 반증 조건
 
-측정 전에 고정. 판정 규칙은 아래 절에 같이 고정.
+측정 전에 고정. 판정 규칙은 아래 절에 같이 고정
 
 | ID | 가설 | 반증 조건 |
 |---|---|---|
@@ -79,17 +79,17 @@
 
 ### 판정 규칙 (측정 전 고정)
 
-1. H1 ∧ H2 ∧ H3 (∧ H5 확인)이면 `getSellerStatement` 읽기 트랜잭션에 `SET LOCAL max_parallel_workers_per_gather = 0`을 넣는 가장 작은 수정을 하고, 수정 전 실패, 수정 후 통과하는 시험 배치.
-2. H2의 두 비가 모두 1.10 미만이면 수정 0건. 측정값을 신호로, 재검토 조건을 이 문서와 운영 문서에 기록.
-3. 1.10~1.25(p95)/1.20(tps) 사이 중간 구간이면 수정 0건, 경계 신호로 기록.
-4. H1이 반증되면(병렬 계획 0건) 규모와 GUC(`min_parallel_table_scan_size`, `parallel_setup_cost`, `parallel_tuple_cost`)를 함께 적고 코드 변경 없이 종료.
-5. 시간 값은 같은 라운드 안 A/B 쌍 비로만 판정. 절대값은 호스트 공변량 때문에 비교에 미사용.
+1. H1 ∧ H2 ∧ H3 (∧ H5 확인)이면 `getSellerStatement` 읽기 트랜잭션에 `SET LOCAL max_parallel_workers_per_gather = 0`을 넣는 가장 작은 수정을 하고, 수정 전 실패, 수정 후 통과하는 시험 배치
+2. H2의 두 비가 모두 1.10 미만이면 수정 0건. 측정값을 신호로, 재검토 조건을 이 문서와 운영 문서에 기록
+3. 1.10~1.25(p95)/1.20(tps) 사이 중간 구간이면 수정 0건, 경계 신호로 기록
+4. H1이 반증되면(병렬 계획 0건) 규모와 GUC(`min_parallel_table_scan_size`, `parallel_setup_cost`, `parallel_tuple_cost`)를 함께 적고 코드 변경 없이 종료
+5. 시간 값은 같은 라운드 안 A/B 쌍 비로만 판정, 절대값은 호스트 공변량 때문에 비교에 미사용
 
 ### 방법
 
-하네스: `load-tests/settlement/statement-parallel-load.sh` (+ `statement-parallel-load-driver.sql`, `statement-parallel-load-explain.sql`).
+하네스: `load-tests/settlement/statement-parallel-load.sh` (+ `statement-parallel-load-driver.sql`, `statement-parallel-load-explain.sql`)
 
-EXP-133의 `ledger-lock-wait.sh`와 같은 컨테이너, 시드, 셀 규약을 쓰되, 독자를 잔액 문장 하나가 아니라 **정산서 요청 전체**(세 문장 트랜잭션)로 확장. arm은 병렬 GUC로 교체.
+EXP-133의 `ledger-lock-wait.sh`와 같은 컨테이너, 시드, 셀 규약을 쓰되, 독자를 잔액 문장 하나가 아니라 **정산서 요청 전체**(세 문장 트랜잭션)로 확장. arm은 병렬 GUC로 교체
 
 - 원장 시드: 판매자 A/B와 배경 판매자에 EXP-114 비율로 분개/항목/배분을 삽입(checkout 분개는 `seller_id` NULL + 배분 행, 나머지는 `seller_id` 지정). `session_replication_role = replica`로 적재하고, 적재 뒤 차대 불균형 0건과 판매자별 항목 수를 확인
 - 정확성(시간 측정 밖): 두 판매자의 30일, 전체, 400~370일 전 기간의 세 문장 출력과 행 수를 A/B arm에서 비교

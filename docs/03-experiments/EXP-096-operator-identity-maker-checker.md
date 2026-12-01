@@ -89,7 +89,7 @@ Seller 지급 경로의 운영자 인증이 설정값 하나(username, password)
 | A3 Basic 인증을 `user_account` 해시로 검증 | 작음 | 온라인 추측에 한도가 없고 사람이 정한 비밀번호가 기존 32자 무작위 비밀번호보다 약함 | |
 | A4 account JWT + 운영자 권한 표(선택 후보) | 표 1개, 권한 변환기, 운영 절차 | 계정이 buyer 연결을 가져야 로그인됨, 첫 운영자 부여는 DB 작업 | 기존 해시, 로그인 한도, TOTP, 세션 폐기 재사용 |
 
-강제 수단 비교 변형: D0 규칙 없음(음성 대조) / S service 검사(검증자 조회 후 별도 문장으로 INSERT) / C 조건부 SQL(`INSERT ... SELECT ... WHERE NOT EXISTS`) / T trigger(outbox 버전에 묶인 `PROFILE_VERIFIED` 행 조회) / N 현재 profile 행을 읽는 trigger(음성 대조).
+강제 수단 비교 변형: D0 규칙 없음(음성 대조) / S service 검사(검증자 조회 후 별도 문장으로 INSERT) / C 조건부 SQL(`INSERT ... SELECT ... WHERE NOT EXISTS`) / T trigger(outbox 버전에 묶인 `PROFILE_VERIFIED` 행 조회) / N 현재 profile 행을 읽는 trigger(음성 대조)
 
 ## 사전 부검 (이 변경이 운영에서 어떻게 실패할 수 있는가)
 
@@ -294,7 +294,7 @@ E3(기준 커밋 대조)의 탐침과 변이 검증 스크립트는 저장소에
 
 ### SQL 하네스 파일 5개의 내용과 무엇을 확인하는가 (`load-tests/operator-separation/`, 이 PR에서 제외)
 
-실행 흐름(`run.sh`): (1) 컨테이너 `postgres:18.6`을 라벨 `atlasexp=$TAG`로 띄운다(종료 시 `trap`으로 삭제). (2) **A. 되돌리기 훈련**: V1~V4만 적용한 DB `pre`에 `fixtures.sql`과 지급 50건, 기존 actor `legacy-operator`의 승인 감사 50행을 넣고 관련 표 행 해시를 잡는다 → V5 적용 → 해시 비교 → 기존 actor로 승인 감사 INSERT가 통과하는지 → `undo.sql` 실행 → 남은 객체 수와 해시 비교 → V5 재적용 시 trigger 수. (3) **B. 강제 수단 비교**: V1~V5를 적용한 DB `exp`에 `fixtures.sql`+`scenarios.sql`을 넣고 `CALL exp_run('x0'..'x3', $N)`을 실행해 `exp_result`를 TSV로 낸다. (4) **C. 비용과 계획**: 같은 DB에서 `timing.sql`을 실행한다. 환경 변수는 `N`(반복, 기본 200), `TAG`(기본 `h7`), `OUT`(출력 폴더).
+실행 흐름(`run.sh`): (1) 컨테이너 `postgres:18.6`을 라벨 `atlasexp=$TAG`로 띄운다(종료 시 `trap`으로 삭제). (2) **A. 되돌리기 훈련**: V1~V4만 적용한 DB `pre`에 `fixtures.sql`과 지급 50건, 기존 actor `legacy-operator`의 승인 감사 50행을 넣고 관련 표 행 해시를 잡는다 → V5 적용 → 해시 비교 → 기존 actor로 승인 감사 INSERT가 통과하는지 → `undo.sql` 실행 → 남은 객체 수와 해시 비교 → V5 재적용 시 trigger 수. (3) **B. 강제 수단 비교**: V1~V5를 적용한 DB `exp`에 `fixtures.sql`+`scenarios.sql`을 넣고 `CALL exp_run('x0'..'x3', $N)`을 실행해 `exp_result`를 TSV로 낸다. (4) **C. 비용과 계획**: 같은 DB에서 `timing.sql`을 실행한다. 환경 변수는 `N`(반복, 기본 200), `TAG`(기본 `h7`), `OUT`(출력 폴더)
 
 | 파일 | 목적 | 입력 | 기대 결과(실제 결과는 위 결과 절) |
 |---|---|---|---|
@@ -313,9 +313,9 @@ E3(기준 커밋 대조)의 탐침과 변이 검증 스크립트는 저장소에
 | x2 | v3 검증자 B, 현재 행 B / 승인자 B. 승인 트랜잭션이 프로필을 읽은 뒤 다른 연결이 프로필을 v4(`PENDING_REVIEW`)→v5(`ACTIVE`, 검증자 A)로 넘긴다. outbox는 v3 그대로 | 승인 도중 프로필 변경(TOCTOU). 승인자 B는 v3의 검증자다 | 통과(위반) | 거절 | 거절 | 거절 | 통과(위반, 현재 행의 검증자 A만 봄) |
 | x3 | 묶인 검증자 B / 승인자 B, **규칙을 모르는 경로**(S, C의 클라이언트 검사를 거치지 않는 직접 INSERT) | 우회 경로 | 통과(위반) | 통과(위반) | 통과(위반) | 거절 | 거절 |
 
-변형 정의: D0 규칙 없음. S 버전에 묶인 검증자를 별도 문장으로 조회해 같으면 INSERT를 하지 않음(dblink 연결 `a`). C `INSERT ... SELECT ... WHERE NOT (EXISTS 묶인 검증자 = actor)`. T V5의 `enforce_payout_operator_separation()` trigger를 그대로 `exp_action_t`에 붙임. N "그 지급 Seller의 현재 `seller_payout_profile.verified_by` = actor"만 보는 trigger(`exp_enforce_current_row`).
+변형 정의: D0 규칙 없음. S 버전에 묶인 검증자를 별도 문장으로 조회해 같으면 INSERT를 하지 않음(dblink 연결 `a`). C `INSERT ... SELECT ... WHERE NOT (EXISTS 묶인 검증자 = actor)`. T V5의 `enforce_payout_operator_separation()` trigger를 그대로 `exp_action_t`에 붙임. N "그 지급 Seller의 현재 `seller_payout_profile.verified_by` = actor"만 보는 trigger(`exp_enforce_current_row`)
 
-아래는 파일 내용 그대로다(주석 포함).
+아래는 파일 내용 그대로다(주석 포함)
 
 `fixtures.sql`
 

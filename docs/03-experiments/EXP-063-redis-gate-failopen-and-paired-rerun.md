@@ -19,10 +19,10 @@
 - 코드 변경은 하네스뿐이다. `load-tests/compose-hot-sku-coordinator.yaml`과 `load-tests/run-hot-sku-coordinator.sh`에 `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`(기본 PT0.2S)와 `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`(기본 PT2S)을 추가했다. 기본값은 앱 기본값과 같다. 값은 `PT<숫자>[S|M]` 형식만 받고, run마다 `gate-config.txt`에 timeout, cooldown, k6 CPU 한도를 남긴다. `shellcheck -S warning`은 경고 0이다
 - 관측 도구([`load-tests/redis-gate/`](../../load-tests/redis-gate/)): 1초 주기로 앱 `atlas_order_admission_gate_total{result}`(actuator prometheus)와 Redis `INFO commandstats`(eval, exists 호출, usec)를 기록하고, `docker logs -f`로 앱 로그를 받는다. 각 run 뒤에 Redis `SLOWLOG GET 20`과 `INFO commandstats`를 저장한다. 시작 때 `slowlog-log-slower-than`을 2,000µs로 낮췄다(기본 10,000µs)
 - 단계와 실행 순서(실제 큐 순서):
-  1. 진단: Redis, 기본 timeout, k6 CPU 1 — 3회.
-  2. 가설 (a) `COMMAND_TIMEOUT=PT1S`(k6 CPU 1)와 (b) k6 CPU 2(기본 timeout)를 `a b a b a b`로 번갈아 각 3회.
+  1. 진단: Redis, 기본 timeout, k6 CPU 1 — 3회
+  2. 가설 (a) `COMMAND_TIMEOUT=PT1S`(k6 CPU 1)와 (b) k6 CPU 2(기본 timeout)를 `a b a b a b`로 번갈아 각 3회
   3. 짝 비교(k6 CPU 2): `P R R P R P P R`(P=precheck, R=Redis) 각 4회. 이어서 P/P 대조 2회(`p4-aa`). 큐에 함께 들어 있던 항목이라 그대로 보고한다.
-  4. 결함 주입: Redis, `COMMAND_TIMEOUT=PT0.005S`, k6 CPU 2 — 2회 시도, 1회는 k6가 측정 중간에 끝나 요약이 없어 제외(아래).
+  4. 결함 주입: Redis, `COMMAND_TIMEOUT=PT0.005S`, k6 CPU 2 — 2회 시도, 1회는 k6가 측정 중간에 끝나 요약이 없어 제외(아래)
 - 가설 선택: (b)를 3단계에 사용했다. 이유는 (b)의 처리량 범위가 (a)보다 좁고 중앙값이 높기 때문이다. 단, 두 가설 모두 `fail_open`이 0이라 "`fail_open`을 줄였는가"로는 판정할 수 없었다(해석 절 참고)
 
 ## 환경

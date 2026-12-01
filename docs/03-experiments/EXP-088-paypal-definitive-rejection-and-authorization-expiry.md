@@ -57,7 +57,7 @@
 
 ## 결과 3: 변이 검증
 
-규칙을 일부러 깨 해당 테스트가 실패하는지 확인했다(각 1회, 확인 뒤 복원하고 `cmp`로 원본과 같음을 확인).
+규칙을 일부러 깨 해당 테스트가 실패하는지 확인했다(각 1회, 확인 뒤 복원하고 `cmp`로 원본과 같음을 확인)
 
 | 변이 | 실패한 테스트 |
 | --- | --- |
@@ -65,7 +65,7 @@
 | 주문 생성 거절 분류에서 상태 조건(400, 422) 삭제(429도 확정 거절) | `throttledOrderCreationStaysUnknownAndRecoversWithTheSameRequestId`만 |
 | `authorization_expires_at` 기록 줄 삭제 | `authorizationExpirationIsRecordedAndShownInTheReviewList`만 |
 
-앞의 두 변이는 한 번에 같이 넣고 한 번 실행했고 두 테스트가 각자 실패했다(변이와 실패의 대응은 테스트 이름과 규칙으로 판단했다).
+앞의 두 변이는 한 번에 같이 넣고 한 번 실행했고 두 테스트가 각자 실패했다(변이와 실패의 대응은 테스트 이름과 규칙으로 판단했다)
 
 ## 가설 대조
 

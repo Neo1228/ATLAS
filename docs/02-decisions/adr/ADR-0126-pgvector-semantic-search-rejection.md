@@ -13,10 +13,10 @@
 
 ## 결정
 
-**pgvector 기각.** 카탈로그 DB 2.9배(202 → 590 MB), 필터 ANN 평균 4.0행 반환, 임베딩 공급자 0건, 의미 품질 미측정.
+**pgvector 기각.** 카탈로그 DB 2.9배(202 → 590 MB), 필터 ANN 평균 4.0행 반환, 임베딩 공급자 0건, 의미 품질 미측정
 
-1. **pgvector 미채택.** `vector` 확장 / 벡터 열 / HNSW/IVFFlat 색인 / 관련 마이그레이션 / 검색 API 변경 0건. 이 결정으로 바뀌는 코드, 스키마, 설정은 0건.
-2. **기존 n-gram 검색 유지.** `ProductRepository.searchPublic`과 `ProductSearchRelevanceIntegrationTest`의 라벨 64건, recall@5 0.956, nDCG@5 0.771 기준선 유지.
+1. **pgvector 미채택.** `vector` 확장 / 벡터 열 / HNSW/IVFFlat 색인 / 관련 마이그레이션 / 검색 API 변경 0건. 이 결정으로 바뀌는 코드, 스키마, 설정은 0건
+2. **기존 n-gram 검색 유지.** `ProductRepository.searchPublic`과 `ProductSearchRelevanceIntegrationTest`의 라벨 64건, recall@5 0.956, nDCG@5 0.771 기준선 유지
 3. **아래 조건 전부 충족 시에만 재검토.**
    - 측정 가능한 임베딩 공급자 확정: 모델 / 차원 / 한국어 품질 근거 / 호출당 비용 / quota
    - 같은 라벨 64건에서 먼저 잰 n-gram의 recall@10, nDCG@10을 기준선으로 사용

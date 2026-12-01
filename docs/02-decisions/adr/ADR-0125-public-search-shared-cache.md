@@ -30,7 +30,7 @@
    - A3 수치: 완료 40.2%, PostgreSQL 평균 205.6%, 최대 235.1%, 앱 CPU 각 2코어의 약 45%
    - 같은 2대에 캐시를 더한 A4가 목표를 만족(p95 2.0/5.2/7.1 ms, PostgreSQL 평균 20.8%)
    - replica, 증설은 ADR-0053 gate와 별도 측정이 필요한 후속 후보로 유보
-4. **설정과 마이그레이션 미추가**: 새 환경 변수 / config key / Flyway migration 0건, 엣지 캐시는 기존 `edge-cache` profile 유지.
+4. **설정과 마이그레이션 미추가**: 새 환경 변수 / config key / Flyway migration 0건, 엣지 캐시는 기존 `edge-cache` profile 유지
 
 ## 근거
 

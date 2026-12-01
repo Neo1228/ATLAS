@@ -13,7 +13,7 @@ broker가 20초 멈췄다 풀린 뒤 같은 workflow의 높은 `aggregateVersion
 
 1. `KafkaReservationEventPublisher.publish`는 묶음을 64KB(추정 크기) 이하의 덩어리로 나눠 덩어리마다 `flush`하고 모든 ack(또는 실패)를 받은 뒤에 다음 덩어리를 보낸다. 한 덩어리가 실패하면 뒤 덩어리는 보내지 않고 예외를 던져 cursor가 그대로 남는다.
 2. producer `batch.size`는 덩어리의 두 배(128KB), `linger.ms`는 1000으로 둔다. 덩어리는 `flush`로 즉시 나가므로 linger만큼 기다리지 않는다. 덩어리 하나가 파티션마다 producer batch 하나에 담긴다.
-3. 전송 한도(`send-timeout`)는 덩어리 하나에 적용된다. 시한 안에 시작한 마지막 덩어리가 끝나기까지 최악 `send-timeout`의 두 배가 걸리므로 `ReservationEventWorker`는 `lease-duration ≥ 2 × send-timeout + 5초`를 검사한다(기본 PT30S, PT10S는 통과, 환경 변수 기본값은 바뀌지 않음).
+3. 전송 한도(`send-timeout`)는 덩어리 하나에 적용된다. 시한 안에 시작한 마지막 덩어리가 끝나기까지 최악 `send-timeout`의 두 배가 걸리므로 `ReservationEventWorker`는 `lease-duration ≥ 2 × send-timeout + 5초`를 검사한다(기본 PT30S, PT10S는 통과, 환경 변수 기본값은 바뀌지 않음)
 
 ## 근거
 
@@ -43,4 +43,4 @@ broker가 20초 멈췄다 풀린 뒤 같은 workflow의 높은 `aggregateVersion
 
 ## 실패 경로와 되돌리기
 
-되돌리기는 이 PR의 revert다(migration, 기능 플래그 없음). `lease-duration` 검사도 함께 되돌아가며 운영 설정 변경은 없다. 재현기에서 `fix` 클래스를 `base` 클래스로 교체한 교차 라운드가 되돌리기 동작을 확인했고(위반 재발) git revert 배포 자체는 시험하지 않았다. 탐지: 재현기의 위반 감사(`load-tests/kafka-outage/RelayOrderRepro.java`), relay lag, failed counter.
+되돌리기는 이 PR의 revert다(migration, 기능 플래그 없음). `lease-duration` 검사도 함께 되돌아가며 운영 설정 변경은 없다. 재현기에서 `fix` 클래스를 `base` 클래스로 교체한 교차 라운드가 되돌리기 동작을 확인했고(위반 재발) git revert 배포 자체는 시험하지 않았다. 탐지: 재현기의 위반 감사(`load-tests/kafka-outage/RelayOrderRepro.java`), relay lag, failed counter

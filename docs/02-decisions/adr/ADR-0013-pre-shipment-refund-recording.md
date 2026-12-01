@@ -11,7 +11,7 @@
 
 Buyer 부분 수량 환불 시 금액 계산과 재고 복원량의 OrderItem 단위 정합 필요. PayPal refund 결과와 내부 refund record, ledger, inventory 상태의 분리 transaction 경계 간 정합 필요.
 
-초기 D-068 범위: 내부 환불 기록과 reversal journal. PayPal provider 호출과 확인된 결과 반영은 [D-081](../../00-governance/decision-log.md) 및 [ADR-0026](ADR-0026-paypal-sandbox-payments.md)로 확장.
+초기 D-068 범위: 내부 환불 기록과 reversal journal. PayPal provider 호출과 확인된 결과 반영은 [D-081](../../00-governance/decision-log.md) 및 [ADR-0026](ADR-0026-paypal-sandbox-payments.md)로 확장
 
 ## 결정
 

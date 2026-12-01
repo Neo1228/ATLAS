@@ -132,7 +132,7 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 
 ### F2: 3자 대사 (H6)
 
-코드 읽기(실행 아님). `PaymentServiceImpl.completeApprovalForOwner`는 단계 시작(요청 ID 확정, 복구 job 활성화)을 한 트랜잭션으로 커밋한 뒤(170~188행) PayPal을 부르고(192행) 결과를 다른 트랜잭션으로 쓴다. 요청 ID는 결제 시도와 단계에서 정해진다(`phaseRequestId`).
+코드 읽기(실행 아님). `PaymentServiceImpl.completeApprovalForOwner`는 단계 시작(요청 ID 확정, 복구 job 활성화)을 한 트랜잭션으로 커밋한 뒤(170~188행) PayPal을 부르고(192행) 결과를 다른 트랜잭션으로 쓴다. 요청 ID는 결제 시도와 단계에서 정해진다(`phaseRequestId`)
 
 - 비동기 복제 failover는 WAL 꼬리(커밋 접미사)를 잃는다. 결과 기록만 잃으면 남은 단계 시작 행과 복구 job이 같은 요청 ID로 다시 묻고 PayPal은 재생한다. 단계 시작까지 잃으면 행은 `AUTHORIZATION_PENDING`(provider 주문 ID 있음)으로 돌아가고 승인 deadline 뒤 재개가 provider 상태를 먼저 조회한다(ADR-0047). 주문 생성 결과까지 잃으면 ATLAS는 그 provider 주문을 모르지만, 돈을 움직이는 authorize, capture는 ATLAS가 불러야 일어나므로 그 주문에는 돈이 움직이지 않는다(구매자 승인만으로는 authorization이 생기지 않는다. EXP-086)
 - 그래서 H6의 "PayPal에는 있고 ATLAS에는 없다"는 돈이 움직이지 않은 주문에서만 성립한다. 돈이 움직인 거래는 모두 앞선 커밋이 provider 참조를 쥐고 있어 기존 복구가 수렴한다. 남는 틈(예: 버그, 수동 조작)은 기존 잔액 보고서 대사가 `UNMATCHED`(`PROVIDER_CAPTURE_ID_NOT_FOUND`)로 분류한다(`PayPalBalanceReportReconciliationServiceTest.matchesCaptureAndRefundByExactProviderIdsAndTransactionFacts`. 이 브랜치에서 클래스 13건 통과)
@@ -159,7 +159,7 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 
 ### C4 뒤 앱 자신의 취소 (H11)
 
-방법: 사전 등록대로. 정족수 구성(`ANY 1 (s1,s2)`, PostgreSQL 18.7)에서 standby 2대를 모두 끊고, 앱과 같은 PgJDBC 42.7.14와 앱 URL(`statement_timeout=30000`, `idle_in_transaction_session_timeout=60000`, `lock_timeout=5000`)로 커밋한 뒤 primary를 죽이고 standby를 승격했다. 각 3회. 확인 = JDBC 호출이 예외 없이 돌아옴. 하위 에이전트 실행: local-only(에이전트 보고).
+방법: 사전 등록대로. 정족수 구성(`ANY 1 (s1,s2)`, PostgreSQL 18.7)에서 standby 2대를 모두 끊고, 앱과 같은 PgJDBC 42.7.14와 앱 URL(`statement_timeout=30000`, `idle_in_transaction_session_timeout=60000`, `lock_timeout=5000`)로 커밋한 뒤 primary를 죽이고 standby를 승격했다. 각 3회. 확인 = JDBC 호출이 예외 없이 돌아옴. 하위 에이전트 실행: local-only(에이전트 보고)
 
 | 경우 | 40초 안 반환 | 결과 | 확인됐지만 사라짐 |
 |---|---|---|---|
@@ -174,7 +174,7 @@ F1로 복구가 약 2분이 아니라 24시간 동안 PayPal을 다시 부른다
 
 ### E3: relay horizon 정지와 CDC (H8)
 
-방법: PostgreSQL 18.6 컨테이너 하나. `order_inventory_event`와 같은 `tx_id xid8 DEFAULT pg_current_xact_id()`, `event_seq` 열을 둔 최소 표. 세션 B가 1초마다 이벤트 하나를 커밋하고, 세션 C가 relay 읽기 조건(`tx_id < pg_snapshot_xmin(pg_current_snapshot())`, `ReservationEventRepository` 46~48행) 그대로 0.5초마다 읽어 커밋 시각과 처음 보인 시각의 차를 잰다. 세션 A는 T초 동안 트랜잭션을 연다. 측정 잠금 아래(load 8~13).
+방법: PostgreSQL 18.6 컨테이너 하나. `order_inventory_event`와 같은 `tx_id xid8 DEFAULT pg_current_xact_id()`, `event_seq` 열을 둔 최소 표. 세션 B가 1초마다 이벤트 하나를 커밋하고, 세션 C가 relay 읽기 조건(`tx_id < pg_snapshot_xmin(pg_current_snapshot())`, `ReservationEventRepository` 46~48행) 그대로 0.5초마다 읽어 커밋 시각과 처음 보인 시각의 차를 잰다. 세션 A는 T초 동안 트랜잭션을 연다. 측정 잠금 아래(load 8~13)
 
 | A의 트랜잭션 | T | 회차 | 최대 지연 | 유실 |
 |---|---|---|---|---|

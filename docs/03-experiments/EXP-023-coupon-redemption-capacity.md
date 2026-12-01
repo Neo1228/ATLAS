@@ -28,7 +28,7 @@
 | Saturation | 32 VU × 4 iteration/VU; `maxRedemptions=100`; 128 attempts expected |
 
 - 각 run은 별도 Compose project와 고유 Seller/SKU/Coupon 사용. Payment 완료 응답은 test adapter 제공; PayPal endpoint를 호출한 run이 아님
-Unlimited와 cap=128 profile은 각각 128건 checkout/capture 성공. Capacity saturation은 별도 cap=100 profile에서 측정.
+Unlimited와 cap=128 profile은 각각 128건 checkout/capture 성공. Capacity saturation은 별도 cap=100 profile에서 측정
 
 ## 재현 방법
 
@@ -38,7 +38,7 @@ Unlimited와 cap=128 profile은 각각 128건 checkout/capture 성공. Capacity 
 
 ## 결과
 
-단위는 ms. 각 matched run에서 128건 reservation/capture 완료; conflict와 예상 밖 오류는 0건.
+단위는 ms. 각 matched run에서 128건 reservation/capture 완료; conflict와 예상 밖 오류는 0건
 
 | Run | Mode | Checkout p95 | Accepted session p95 | Measured HTTP req/s |
 |---|---|---:|---:|---:|

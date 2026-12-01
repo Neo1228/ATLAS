@@ -36,7 +36,7 @@
 
 ## 결과: 실제 Sandbox와 대역(변경 전)의 차이
 
-판정: **위험** = 대역이 실제와 달라 테스트가 거짓 확신을 줄 수 있음, **무해** = 운영 코드가 그 차이를 읽지 않음.
+판정: **위험** = 대역이 실제와 달라 테스트가 거짓 확신을 줄 수 있음, **무해** = 운영 코드가 그 차이를 읽지 않음
 
 | 번호 | 경우 | 실제 Sandbox(n=1) | 대역(변경 전) | 판정 | 조치 |
 | --- | --- | --- | --- | --- | --- |
@@ -75,7 +75,7 @@
 
 ### 운영 코드의 어긋남 1: 토큰 실패가 장애 예외로 감싸지지 않았다
 
-`PayPalRestClient.api()`는 `RestClientException`만 `PayPalUnavailableException`으로 감쌌다. Spring Security의 토큰 발급 실패는 `RestClientException`이 아니라 `ClientAuthorizationException`으로 올라온다. 운영 클라이언트에 잘못된 client 자격 증명을 주고 **실제 Sandbox 토큰 endpoint**를 호출하자(n=1) 이 예외가 감싸지지 않은 채 나왔다. 로컬 서버가 401, 500, 200(`access_token` 없음)을 줄 때도 같았다(n=3).
+`PayPalRestClient.api()`는 `RestClientException`만 `PayPalUnavailableException`으로 감쌌다. Spring Security의 토큰 발급 실패는 `RestClientException`이 아니라 `ClientAuthorizationException`으로 올라온다. 운영 클라이언트에 잘못된 client 자격 증명을 주고 **실제 Sandbox 토큰 endpoint**를 호출하자(n=1) 이 예외가 감싸지지 않은 채 나왔다. 로컬 서버가 401, 500, 200(`access_token` 없음)을 줄 때도 같았다(n=3)
 
 당시 결제 서비스는 `PAYMENT_PROVIDER_UNAVAILABLE`만 UNKNOWN으로 흡수하므로 이 예외가 UNKNOWN 처리를 건너뛰는 것은 코드 경로 판독이며, `PayPalRestClientFailureTest` 설명은 감싸지 않은 예외가 HTTP 500으로 새는 위험을 기록했다. **결정:** 이 실험은 API/token 예외 경계까지만 다루고 전체 checkout end-to-end는 범위 밖으로 둔다. 대안은 `PayPalRestClientFailureTest` n=5의 wrapper 검증과 기존 recovery 통합 테스트다. OAuth 토큰 발급 경로가 바뀌거나 앱 레벨에서 같은 실패가 재현되면 전체 flow를 검토한다.
 
@@ -85,7 +85,7 @@ webhook 컨트롤러는 서명 헤더 5개가 있기만 하면(빈 값 포함) �
 
 ### 당시 바꾸지 않은 것: 확정 거절(4xx)도 UNKNOWN으로 둠
 
-이 문단은 EXP-081 초기 구현 시점의 상태 기록이다. 당시에는 실제 404/422를 장애 예외로 감싸 결제 시도를 UNKNOWN으로 두고, 복구 worker가 같은 Request-Id로 최대 8회(`atlas.payment.recovery.max-attempts` 기본값) 재시도한 뒤 운영자 검토로 넘겼다. 즉시 replay 응답은 당시 13, 18, 25번에서 같았지만 보존 기간은 별개다. 후속 [EXP-088](EXP-088-paypal-definitive-rejection-and-authorization-expiry.md)과 [ADR-0079](../02-decisions/adr/ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md)은 증거가 있는 일부 issue만 확정 분류하도록 바꿨고, 나머지 4xx는 UNKNOWN으로 남겼다(아래 종결 claims 표).
+이 문단은 EXP-081 초기 구현 시점의 상태 기록이다. 당시에는 실제 404/422를 장애 예외로 감싸 결제 시도를 UNKNOWN으로 두고, 복구 worker가 같은 Request-Id로 최대 8회(`atlas.payment.recovery.max-attempts` 기본값) 재시도한 뒤 운영자 검토로 넘겼다. 즉시 replay 응답은 당시 13, 18, 25번에서 같았지만 보존 기간은 별개다. 후속 [EXP-088](EXP-088-paypal-definitive-rejection-and-authorization-expiry.md)과 [ADR-0079](../02-decisions/adr/ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md)은 증거가 있는 일부 issue만 확정 분류하도록 바꿨고, 나머지 4xx는 UNKNOWN으로 남겼다(아래 종결 claims 표)
 
 ## 고친 것
 

@@ -8,9 +8,9 @@
 
 ## 배경
 
-ATLAS의 목표는 한정판매 기능에 한정되지 않는 이커머스 플랫폼. 기존 [D-060](../../00-governance/decision-log.md)은 첫 일반 구매 시나리오를 단일 Seller Cart, Order로 제한했으나 Buyer가 여러 Seller의 상품을 한 Cart에서 한 번에 구매하는 흐름으로 범위 확장.
+ATLAS의 목표는 한정판매 기능에 한정되지 않는 이커머스 플랫폼. 기존 [D-060](../../00-governance/decision-log.md)은 첫 일반 구매 시나리오를 단일 Seller Cart, Order로 제한했으나 Buyer가 여러 Seller의 상품을 한 Cart에서 한 번에 구매하는 흐름으로 범위 확장
 
-Seller별 재고, 주문 이후 처리는 독립적으로 유지하면서 Buyer 관점의 checkout과 결제 결과는 하나로 다루는 요구.
+Seller별 재고, 주문 이후 처리는 독립적으로 유지하면서 Buyer 관점의 checkout과 결제 결과는 하나로 다루는 요구
 
 ## 근거와 대안
 

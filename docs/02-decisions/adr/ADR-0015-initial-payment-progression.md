@@ -1,7 +1,7 @@
 # ADR-0015: 초기 payment operation 진행
 
 > [!WARNING]
-> 이 ADR은 초기 provider operation 저장 방식의 역사 기록. 현재 결제 흐름은 [ADR-0026 PayPal Sandbox](ADR-0026-paypal-sandbox-payments.md)와 [ADR-0029 recovery contract](ADR-0029-order-payment-recovery-contract.md) 기준.
+> 이 ADR은 초기 provider operation 저장 방식의 역사 기록. 현재 결제 흐름은 [ADR-0026 PayPal Sandbox](ADR-0026-paypal-sandbox-payments.md)와 [ADR-0029 recovery contract](ADR-0029-order-payment-recovery-contract.md) 기준
 
 | 항목 | 내용 |
 |---|---|
@@ -13,8 +13,8 @@
 
 ## 배경
 
-초기 payment flow의 provider operation 결과는 재시도와 order 후속 처리 실패 이후에도 복구 요건.
-같은 operation 재전달의 외부 결과와 내부 side effect 중복 금지. 따라서 operation state와 idempotency key 저장 방식 검토.
+초기 payment flow의 provider operation 결과는 재시도와 order 후속 처리 실패 이후에도 복구 요건
+같은 operation 재전달의 외부 결과와 내부 side effect 중복 금지. 따라서 operation state와 idempotency key 저장 방식 검토
 
 ## 초기 결정
 
@@ -28,12 +28,12 @@
 
 ## 근거와 결과
 
-영속 operation state는 재시도 후 기존 결과 복원. 외부 operation 결과와 내부 업무 효과의 transaction 경계 분리.
-이 결정은 당시 provider adapter의 저장 방식만 설명하며 현재 PayPal provider contract와 무관.
+영속 operation state는 재시도 후 기존 결과 복원. 외부 operation 결과와 내부 업무 효과의 transaction 경계 분리
+이 결정은 당시 provider adapter의 저장 방식만 설명하며 현재 PayPal provider contract와 무관
 
 ## 후속 결정
 
-D-081에서 PayPal Sandbox authorization/capture/void/refund와 확인된 provider result 반영을 승인, 구현. Current idempotency, webhook, timeout/unknown-result recovery는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md)과 [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조.
+D-081에서 PayPal Sandbox authorization/capture/void/refund와 확인된 provider result 반영을 승인, 구현. Current idempotency, webhook, timeout/unknown-result recovery는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md)과 [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조
 
 ## 관련 자료
 

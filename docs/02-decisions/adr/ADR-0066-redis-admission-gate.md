@@ -20,7 +20,7 @@
 2. 구현은 application 모듈의 Redis gate다. SKU별 "허용 가능 수량"을 Redis에 두고 Lua 한 번으로 확인, 차감한다. 여러 SKU는 모두 가능할 때만 차감한다. 같은 요청 key의 재시도는 처음 판정을 그대로 돌려주고 수량을 다시 차감하지 않는다.
 3. **Redis는 정본이 아니다.** 수량은 location의 실제 판매 가능 수량으로 채우고 짧은 TTL(기본 5초)마다 다시 채운다. 최종 판정은 항상 location의 조건부 UPDATE이므로 gate가 틀리거나 비어도 초과 예약은 생기지 않는다.
 4. Redis 오류, 시간 초과는 **거절이 아니라 통과**(fail-open)로 처리한다. 연속 실패가 요청마다 timeout을 기다리지 않도록 최소 circuit breaker(기본 2초)를 둔다.
-5. 새 의존성은 `lettuce-core` 하나다. Spring Data Redis 자동구성을 쓰지 않는다(Redis가 없는 환경에서 actuator health가 영향을 받지 않게 하려는 목적).
+5. 새 의존성은 `lettuce-core` 하나다. Spring Data Redis 자동구성을 쓰지 않는다(Redis가 없는 환경에서 actuator health가 영향을 받지 않게 하려는 목적)
 
 ## 대안과 선택하지 않은 이유
 

@@ -1,12 +1,12 @@
 # EXP-022: 정산 애플리케이션 쓰기 비용 A/B
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문)
 
 **상태:** 역사적 측정 완료 ,  production index 미채택 ,  현재 PayPal order flow와 비교 불가
 
 ## 목적과 범위
 
-`settlement_journal(recorded_at, journal_id)` 후보 index가 기존 checkout capture 쓰기 경로의 latency, WAL, 저장 공간에 미치는 영향 비교.
+`settlement_journal(recorded_at, journal_id)` 후보 index가 기존 checkout capture 쓰기 경로의 latency, WAL, 저장 공간에 미치는 영향 비교
 
 - 실행: baseline/candidate 각 3회 ,  회차별 capture 100건 ,  1 VU
 - 회차 중앙값의 중앙값: 양 arm 모두 **27 ms**
@@ -59,7 +59,7 @@ flowchart LR
 - K6: 회차별 100 operations ,  300 HTTP requests ,  failed rate 0 ,  500/500 checks 통과
 - SQL integrity: 회차별 100 journal ,  200 entry ,  wrong entry-count 0 ,  unbalanced journal 0
 
-\* 100회 표본의 기술 통계. p95는 SLO, capacity 기준이 아님. WAL byte delta는 SQL prepare snapshot 뒤부터 capture 후 snapshot까지 측정. Commit/transaction duration은 직접적, 대칭적인 DB 측정법을 검증하지 못해 **측정 불가**.
+\* 100회 표본의 기술 통계. p95는 SLO, capacity 기준이 아님. WAL byte delta는 SQL prepare snapshot 뒤부터 capture 후 snapshot까지 측정. Commit/transaction duration은 직접적, 대칭적인 DB 측정법을 검증하지 못해 **측정 불가**
 
 ## 제외한 사전 실행
 
@@ -77,14 +77,14 @@ flowchart LR
 ## 재현 방법
 
 > [!NOTE]
-> 이 결과는 이전 checkout/capture 경로의 기록. PayPal provider `PENDING`은 API `AUTHORIZATION_PENDING`으로 매핑되고 checkout은 `PAYMENT_PENDING` 반환. Capture는 Buyer approval 이후; 기존 100-capture workload와 현재 Sandbox order smoke는 직접 비교 불가.
+> 이 결과는 이전 checkout/capture 경로의 기록. PayPal provider `PENDING`은 API `AUTHORIZATION_PENDING`으로 매핑되고 checkout은 `PAYMENT_PENDING` 반환. Capture는 Buyer approval 이후; 기존 100-capture workload와 현재 Sandbox order smoke는 직접 비교 불가
 
 현재 order-submission smoke:
 
 - [buyer-checkout.js](../../load-tests/buyer-checkout.js), [gate4.js](../../load-tests/gate4.js)은 `AUTHORIZATION_PENDING`, `PAYMENT_PENDING`, approval URL 확인
 - Buyer approval, capture, settlement write 미수행. 최신 K6 근거는 [EXP-027](EXP-027-k6-current-auth-and-paypal-order-smoke.md)
 
-아래 원자료는 과거 결과 보존용이며 현재 PayPal 흐름의 재현 가능한 baseline이 아님.
+아래 원자료는 과거 결과 보존용이며 현재 PayPal 흐름의 재현 가능한 baseline이 아님
 
 ## 재현 산출물
 

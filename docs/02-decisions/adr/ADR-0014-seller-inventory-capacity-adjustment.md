@@ -7,7 +7,7 @@
 
 ## 배경
 
-Seller가 재고 수량을 정정할 때 `reserved`와 `claimed` 재고 보호, 재시도와 감사 이력 보존 대상.
+Seller가 재고 수량을 정정할 때 `reserved`와 `claimed` 재고 보호, 재시도와 감사 이력 보존 대상
 
 ## 결정
 

@@ -27,7 +27,7 @@ return new OrderRefundRequest(row.sellerId(), row.orderId(), "return-" + returnI
 }
 ```
 
-payment 계층은 terminal `FAILED` 를 즉시 반환한다(`executeRefundOperation`).
+payment 계층은 terminal `FAILED` 를 즉시 반환한다(`executeRefundOperation`)
 
 ```java
 if (state == COMPLETED || state == FAILED) { markRefundForApplication(...); return; }

@@ -6,7 +6,7 @@
 
 ## 문제 한 문장
 
-Buyer별 쿨다운(만료 30분, 취소 보유 합 5분)은 식별자마다 따로 걸려, 계정 4개가 window(10분)씩 돌아가며 재고 5개 SKU를 잡으면 쿨다운이 끝난 첫 계정이 다시 잡는다(#750 관측: main에서 일반 구매자 hold 11번, `INSUFFICIENT_STOCK` 277번).
+Buyer별 쿨다운(만료 30분, 취소 보유 합 5분)은 식별자마다 따로 걸려, 계정 4개가 window(10분)씩 돌아가며 재고 5개 SKU를 잡으면 쿨다운이 끝난 첫 계정이 다시 잡는다(#750 관측: main에서 일반 구매자 hold 11번, `INSUFFICIENT_STOCK` 277번)
 
 ## 사전 등록
 
@@ -52,9 +52,9 @@ Buyer별 쿨다운(만료 30분, 취소 보유 합 5분)은 식별자마다 따�
 ### 채택 규칙(측정 전 고정)
 
 1. M4(일반 구매자 오차단) > 0인 안은 기본값으로 켜지 않는다.
-2. 남은 안 중 M3(hoarder 보유 몫)이 가장 낮은 안. M1이 기준의 3배 미만이면 제외.
+2. 남은 안 중 M3(hoarder 보유 몫)이 가장 낮은 안. M1이 기준의 3배 미만이면 제외
 3. Seller가 SKU마다 미리 해야 하거나 구매자 흐름을 바꾸는 안은 "모든 SKU 기본 보호"가 아니라 운영자 도구로 분류하고, 기본 보호 안과 함께 문서로 남긴다.
-4. M3 차이가 0.05 이내면 M5(복잡도)가 낮은 안.
+4. M3 차이가 0.05 이내면 M5(복잡도)가 낮은 안
 
 ### 사전 등록 수정(측정 전, 2026-11-30)
 
@@ -86,12 +86,12 @@ Buyer별 쿨다운(만료 30분, 취소 보유 합 5분)은 식별자마다 따�
 
 ### 채택 규칙 적용
 
-1. M4 > 0인 안 없음.
+1. M4 > 0인 안 없음
 2. M3 최저는 (b) 0.312. (a) 0.793은 hoarder가 여전히 재고의 80%를 쥔다.
 3. (a)는 Seller가 SKU마다 미리 상품 `ONLINE_STORE` 채널을 끄고(상품 단위라 같은 상품의 다른 SKU도 꺼진다) Campaign, admission policy를 만들어야 하고, 구매자 흐름이 대기열 참가, 조회, ticket당 1개로 바뀐다. 운영자 도구로 분류하고 운영 가이드에 남긴다.
-4. 해당 없음.
+4. 해당 없음
 
-→ (b) 채택([ADR-0117](../02-decisions/adr/ADR-0117-sku-unpaid-hold-budget-across-accounts.md), D-203).
+→ (b) 채택([ADR-0117](../02-decisions/adr/ADR-0117-sku-unpaid-hold-budget-across-accounts.md), D-203)
 
 ### 복잡도(M5)
 
@@ -112,7 +112,7 @@ Buyer별 쿨다운(만료 30분, 취소 보유 합 5분)은 식별자마다 따�
 
 ### 회귀 시험과 변이
 
-`CheckoutBuyerHoldLimitIntegrationTest`(운영 기본값) 7건 통과. 새 시험 `accountsTakingTurnsCannotKeepALowStockSkuHeldButOtherBuyersStillCan`은 수정 전 코드(36e4c60b)에서 "Expecting code to raise a throwable"로 실패했다. 변이 6개를 하나씩 넣어 모두 실패를 확인했다: 예산 검사 건너뜀, 수량 가중 없음, 재고 무시(분모 1), 짧은 취소도 놓은 Buyer로 셈, order_id 하한을 미래로, 잡힌 수량을 재고에서 뺌(마지막 것은 처음엔 살아남아 재고 100개 시험에 다른 Buyer의 미결 hold 90개를 더해 잡았다).
+`CheckoutBuyerHoldLimitIntegrationTest`(운영 기본값) 7건 통과. 새 시험 `accountsTakingTurnsCannotKeepALowStockSkuHeldButOtherBuyersStillCan`은 수정 전 코드(36e4c60b)에서 "Expecting code to raise a throwable"로 실패했다. 변이 6개를 하나씩 넣어 모두 실패를 확인했다: 예산 검사 건너뜀, 수량 가중 없음, 재고 무시(분모 1), 짧은 취소도 놓은 Buyer로 셈, order_id 하한을 미래로, 잡힌 수량을 재고에서 뺌(마지막 것은 처음엔 살아남아 재고 100개 시험에 다른 Buyer의 미결 hold 90개를 더해 잡았다)
 
 ## 한계
 

@@ -19,7 +19,7 @@
 | C | 스크립트, 원자료의 저장소 부재로 수치 재현 불가 |
 | D | 문서 명령 자체의 실패 |
 
-B+는 구동 스크립트와 SQL의 저장소 이관까지 마친 등급. 원자료와 fixture 부재로 수치 재계산은 불가.
+B+는 구동 스크립트와 SQL의 저장소 이관까지 마친 등급. 원자료와 fixture 부재로 수치 재계산은 불가
 
 ## 대표 실험 9개
 
@@ -29,14 +29,14 @@ B+는 구동 스크립트와 SQL의 저장소 이관까지 마친 등급. 원자
 
 실험: [EXP-115](EXP-115-seller-ledger-scale-hardening-and-growth-table-sweep.md), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md), [EXP-144](EXP-144-exp-115-ledger-driver-rewrite-and-392k-direction.md)
 
-근거: 마감 경계, 첫 쓰기 xid 틈은 `SellerLedgerBoundedReadIntegrationTest`, 마감 불일치 탐지는 `SettlementLedgerAuditIntegrationTest`의 `BALANCE_CHECKPOINT_DRIFT`가 검증.
+근거: 마감 경계, 첫 쓰기 xid 틈은 `SellerLedgerBoundedReadIntegrationTest`, 마감 불일치 탐지는 `SettlementLedgerAuditIntegrationTest`의 `BALANCE_CHECKPOINT_DRIFT`가 검증
 
-2026-12-01에 판매자 락 안 환불 분개 구동기를 [`load-tests/settlement/ledger-driver/`](../../load-tests/settlement/ledger-driver/README.md)로 다시 써서 392k 판매자에서 before/after 방향 재현(EXP-144).
+2026-12-01에 판매자 락 안 환불 분개 구동기를 [`load-tests/settlement/ledger-driver/`](../../load-tests/settlement/ledger-driver/README.md)로 다시 써서 392k 판매자에서 before/after 방향 재현(EXP-144)
 
 같은 구동기의 `SCALE=9.7m`으로 항목 9,699,928행 재생성, 1m 판매자에서 버퍼
-138,571(원 138,633)과 방향 재현.
+138,571(원 138,633)과 방향 재현
 
-p50은 263~614 ms로 원 937.6 ms와 상이.
+p50은 263~614 ms로 원 937.6 ms와 상이
 
 9.7M 원 측정 구동기(`run_cell.sh`, `check_e.sql`, `cleanup.sql`, `restore_e.sql`)는 여전히 이력에 부재
 
@@ -55,9 +55,9 @@ p50은 263~614 ms로 원 937.6 ms와 상이.
 실험: [EXP-126](EXP-126-product-search-common-gram-top-tier.md)
 
 근거: 비교 변형 SQL(A0, A1, A1F,
-A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/variants/`](../../load-tests/catalog-search/variants/README.md)로 이관.
+A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/variants/`](../../load-tests/catalog-search/variants/README.md)로 이관
 
-`S.sql`은 `extract-S.py`로 현재 `ProductRepository.searchPublic`에서 추출.
+`S.sql`은 `extract-S.py`로 현재 `ProductRepository.searchPublic`에서 추출
 
 질의 fixture 생성(`fixture-load.sql`), `bench_variant` 등록 스크립트, 320표본 원자료 부재로 문서 수치 재계산 불가
 
@@ -67,7 +67,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 실험: [EXP-129](EXP-129-payment-provider-phase-claim-multi-instance.md), [EXP-119](EXP-119-paypal-request-id-retention.md)
 
-근거: claim 시험 커밋.
+근거: claim 시험 커밋
 
 문서의 provider 호출 수 원자료 부재
 
@@ -79,9 +79,9 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 근거: 인증 버스트, 크래시, 비용, 결제
 경합, RR 프록시, JWT, PayPal stub 8개를 [`load-tests/multi-instance/auth/`](../../load-tests/multi-instance/auth/README.md)로 이관(원본
-이관, 이 PR 미실행).
+이관, 이 PR 미실행)
 
-실행에는 미이관 `app.sh`, `paypal.env`, `cpu.py` 필요, 113/112 같은 2-JVM 호출 수 원자료는 저장소에 부재.
+실행에는 미이관 `app.sh`, `paypal.env`, `cpu.py` 필요, 113/112 같은 2-JVM 호출 수 원자료는 저장소에 부재
 
 스크립트 재측정만 허용
 
@@ -91,9 +91,9 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 실험: [EXP-051](EXP-051-login-herd-connection-nesting.md)
 
-근거: 시나리오를 [`load-tests/login-herd.js`](../../load-tests/login-herd.js)로 재작성(이 PR 미실행).
+근거: 시나리오를 [`load-tests/login-herd.js`](../../load-tests/login-herd.js)로 재작성(이 PR 미실행)
 
-문서의 성공 수, p50/p95 검증용 원자료 부재.
+문서의 성공 수, p50/p95 검증용 원자료 부재
 
 중첩 연결 원인은 `LoginConnectionPoolIntegrationTest` 2건이 검증
 
@@ -103,10 +103,10 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 실험: [EXP-091](EXP-091-kafka-first-delivery-order.md), [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md)
 
-근거: 재현기, 실 스택 스크립트 커밋.
+근거: 재현기, 실 스택 스크립트 커밋
 
 이슈 #836에서 원래 부하 조건의 `none` 모드 재시도가 108 시행-phase 위반 0(95% 상한 2.8%) 기록, 재현기 단순화로 원 관측 미재현 원인은 문서가
-구분.
+구분
 
 `real` 모드 구동 스크립트, 260,925 분모 생성 분석 스크립트는 이력에 부재로 재계산 불가
 
@@ -116,7 +116,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 실험: [EXP-117](EXP-117-distributed-upgrade-candidates-reproduction.md)
 
-근거: C4 하네스를 [`load-tests/replication/`](../../load-tests/replication/README.md)으로 이관.
+근거: C4 하네스를 [`load-tests/replication/`](../../load-tests/replication/README.md)으로 이관
 
 결정 가드 시험 커밋
 
@@ -126,7 +126,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 실험: [EXP-054](EXP-054-location-split-allocation.md), [EXP-127](EXP-127-multi-account-low-stock-hoarding-mitigations.md)
 
-근거: 분할 출고 시험 커밋.
+근거: 분할 출고 시험 커밋
 
 문서의 gradle 명령 패키지명 오류는 이 문서 작업에서 수정
 
@@ -148,7 +148,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 ### 우선 1 (3~4시간)
 
-격차: EXP-115 9.7M의 시간 값(937.6 ms)은 호스트, 계획, 캐시에 민감해 같은 값으로 미재현(이 호스트 263~614 ms).
+격차: EXP-115 9.7M의 시간 값(937.6 ms)은 호스트, 계획, 캐시에 민감해 같은 값으로 미재현(이 호스트 263~614 ms)
 
 읽는 양(버퍼)과 방향은 재현
 

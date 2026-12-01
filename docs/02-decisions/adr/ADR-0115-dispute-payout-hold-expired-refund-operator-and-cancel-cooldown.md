@@ -9,7 +9,7 @@
 
 ### 1.1 문제
 
-`CUSTOMER.DISPUTE.*`는 `payment_provider_adjustment`에 `REVIEW` 행 하나만 남겼다(ADR-0111 결정 6). 그동안 판매자 송금은 그대로 나갔다. 수정 전 코드에서 분쟁이 열린 판매자의 몫 전부를 지급 요청해도 보류 사유가 비어 있었고(`openDisputeHoldsPayout...` 실패), 판매자 패소로 끝난 분쟁은 원장을 바꾸지 않았다(`lostDispute...` 실패, 상태 `REVIEW`).
+`CUSTOMER.DISPUTE.*`는 `payment_provider_adjustment`에 `REVIEW` 행 하나만 남겼다(ADR-0111 결정 6). 그동안 판매자 송금은 그대로 나갔다. 수정 전 코드에서 분쟁이 열린 판매자의 몫 전부를 지급 요청해도 보류 사유가 비어 있었고(`openDisputeHoldsPayout...` 실패), 판매자 패소로 끝난 분쟁은 원장을 바꾸지 않았다(`lostDispute...` 실패, 상태 `REVIEW`)
 
 ### 1.2 PayPal 문서로 확인한 사실
 
@@ -21,7 +21,7 @@
 | `dispute_outcome.amount_refunded`: "The amount that either the merchant or PayPal refunds the customer." | 같은 명세 |
 | 분쟁 상태: `OPEN`, `WAITING_FOR_BUYER_RESPONSE`, `WAITING_FOR_SELLER_RESPONSE`, `UNDER_REVIEW`, `RESOLVED`, `OTHER` | 같은 명세 |
 
-판단: PayPal이 분쟁 금액을 플랫폼 계정에 묶어 두는 동안 ATLAS가 판매자에게 그 몫까지 송금하면, 구매자 승소 때 차감할 판매자 몫이 남지 않고 손실이 플랫폼으로 넘어간다. 그래서 **보류해야 한다**. 판매자 패소 결과 코드가 하나(`RESOLVED_BUYER_FAVOUR`)로 정해져 있으므로 ADR-0111이 기각한 "결과 코드만으로는 차감 여부를 정할 수 없다"는 `RESOLVED_WITH_PAYOUT`을 차감 대상에서 빼면 풀린다. 분쟁 패소 뒤 PayPal이 capture 역전 사건을 반드시 보내는지는 문서에서 찾지 못했다. 그래서 패소 차감과 역전 사건이 둘 다 와도 같은 돈을 두 번 빼지 않는 규칙이 필요하다(결정 4).
+판단: PayPal이 분쟁 금액을 플랫폼 계정에 묶어 두는 동안 ATLAS가 판매자에게 그 몫까지 송금하면, 구매자 승소 때 차감할 판매자 몫이 남지 않고 손실이 플랫폼으로 넘어간다. 그래서 **보류해야 한다**. 판매자 패소 결과 코드가 하나(`RESOLVED_BUYER_FAVOUR`)로 정해져 있으므로 ADR-0111이 기각한 "결과 코드만으로는 차감 여부를 정할 수 없다"는 `RESOLVED_WITH_PAYOUT`을 차감 대상에서 빼면 풀린다. 분쟁 패소 뒤 PayPal이 capture 역전 사건을 반드시 보내는지는 문서에서 찾지 못했다. 그래서 패소 차감과 역전 사건이 둘 다 와도 같은 돈을 두 번 빼지 않는 규칙이 필요하다(결정 4)
 
 ### 1.3 결정
 

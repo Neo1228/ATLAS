@@ -8,9 +8,9 @@
 
 [ADR-0083](../02-decisions/adr/ADR-0083-admission-operational-values-and-lock-failure.md)이 `lock_timeout` 값과 잠금 실패 응답, tombstone 정리 여부를 정하려면 세 가지를 알아야 한다.
 
-1. PostgreSQL이 낸 잠금 대기 초과(55P03)와 교착(40P01)이 Spring을 거치면 어떤 예외가 되고, 지금 HTTP 응답은 무엇인가.
+1. PostgreSQL이 낸 잠금 대기 초과(55P03)와 교착(40P01)이 Spring을 거치면 어떤 예외가 되고, 지금 HTTP 응답은 무엇인가
 2. 한 Seller-SKU에 join이 몰릴 때 지연은 얼마인가. `lock_timeout`을 그 값보다 크게 잡아야 정상 경합이 503이 되지 않는다.
-3. `admission_ticket` 행 하나는 인덱스까지 몇 바이트이고, 정리하려면 어떤 문장이 얼마나 걸리는가.
+3. `admission_ticket` 행 하나는 인덱스까지 몇 바이트이고, 정리하려면 어떤 문장이 얼마나 걸리는가
 
 예상(코드 읽기에서, 측정 전에는 확인하지 않음): `AccountAuthenticationIntegrationTest`가 JdbcTemplate 경로의 55P03을 `UncategorizedSQLException`으로 단정하므로 JPA 경로와 예외 종류가 다를 것이고, `GlobalExceptionHandler`에는 잠금 계열 예외 처리가 없어(`git grep`으로 `Lock`, `Deadlock` 0건) 둘 다 500일 것이다.
 
@@ -98,7 +98,7 @@ docker rm -f g1-pg
 
 ### G11: 두 앱 인스턴스가 빈 DB에 동시에 기동할 때 Flyway와 `lock_timeout=5000`
 
-가설(G11): 두 인스턴스가 같은 빈 DB에 동시에 기동해도 Flyway의 advisory lock이 마이그레이션을 직렬화하므로 둘 다 기동하고 `flyway_schema_history`는 한 벌이다. 반증 조건: 한쪽이 기동 실패하거나 이력이 중복, 실패 행을 가짐.
+가설(G11): 두 인스턴스가 같은 빈 DB에 동시에 기동해도 Flyway의 advisory lock이 마이그레이션을 직렬화하므로 둘 다 기동하고 `flyway_schema_history`는 한 벌이다. 반증 조건: 한쪽이 기동 실패하거나 이력이 중복, 실패 행을 가짐
 
 방법: 컨테이너 `postgres:18.6` 하나, 반복마다 새 데이터베이스를 만들고 앱 jar(`origin/main`의 `bootJar`)를 두 개 프로세스로 동시에 시작한다. 연결 URL에 `options=-c statement_timeout=30000 -c lock_timeout=5000`(운영과 같은 값)을 붙였다. 서로 다른 포트, `ATLAS_JWT_ALLOW_EPHEMERAL_KEY=true`. 각 반복에서 두 앱 로그의 `Started AtlasApplication` 여부, 종료 뒤 `flyway_schema_history`의 행 수, 최대 `installed_rank`, 실패 행 수, 로그의 `Migrating schema` 건수, 잠금 오류 문구(`55P03`, `lock timeout`, `advisory lock`) 건수를 센다.
 
@@ -110,6 +110,6 @@ docker rm -f g1-pg
 | 4 | 성공 | 성공 | 5 / 5 / 0 | 0 / 5 | 0 / 0 |
 | 5 | 성공 | 성공 | 5 / 5 / 0 | 5 / 0 | 0 / 0 |
 
-결과: 5/5 반복에서 두 앱 모두 기동했고 이력은 5행(V1~V5), 실패 0이며 마이그레이션 로그는 매번 한 앱에만 나왔다(A 3회, B 2회. 앱 A를 먼저 시작했는데도 B가 마이그레이션한 반복이 있어 어느 쪽이 잠금을 얻는지는 고정되지 않는다). 잠금 관련 오류 문구는 0건이다. 가설은 반증되지 않았다(0/5, 상한 3/5 = 60%: 표본이 작다). 반복 시작 후 3초 동안 0.1초 간격 30표본으로 `pg_stat_activity`의 advisory lock 대기를 살폈으나 대기한 세션은 0이었다. 표본 창(3초)이 앱 기동 시간보다 짧아 대기 순간을 놓쳤을 수 있고, 이 관측은 "한 앱만 마이그레이션했다"는 로그 사실로 대체해 읽는다. 앱 종료 코드는 하네스가 자식 프로세스를 `wait`하지 못해 기록되지 않았다(스크립트 결함, 판정에 쓰지 않음).
+결과: 5/5 반복에서 두 앱 모두 기동했고 이력은 5행(V1~V5), 실패 0이며 마이그레이션 로그는 매번 한 앱에만 나왔다(A 3회, B 2회. 앱 A를 먼저 시작했는데도 B가 마이그레이션한 반복이 있어 어느 쪽이 잠금을 얻는지는 고정되지 않는다). 잠금 관련 오류 문구는 0건이다. 가설은 반증되지 않았다(0/5, 상한 3/5 = 60%: 표본이 작다). 반복 시작 후 3초 동안 0.1초 간격 30표본으로 `pg_stat_activity`의 advisory lock 대기를 살폈으나 대기한 세션은 0이었다. 표본 창(3초)이 앱 기동 시간보다 짧아 대기 순간을 놓쳤을 수 있고, 이 관측은 "한 앱만 마이그레이션했다"는 로그 사실로 대체해 읽는다. 앱 종료 코드는 하네스가 자식 프로세스를 `wait`하지 못해 기록되지 않았다(스크립트 결함, 판정에 쓰지 않음)
 
-음성 대조(`lock_timeout=5000`이 Flyway를 깨뜨릴 수 있는가): 이력 표가 있는 DB에서 다른 세션이 `flyway_schema_history`에 `ACCESS EXCLUSIVE` 잠금을 20초 쥐게 하고(`pg_locks`로 잠금 보유 1건 확인) 앱을 기동했다. 앱은 5초 뒤 `canceling statement due to lock timeout`(SQLState 55P03)로 `flywayInitializer` 단계에서 기동에 실패했고 잠금 오류 문구가 9줄 나왔다(n=1, 결정적). 이 대조군이 검출기를 증명한다: Flyway 쪽의 `lock_timeout`은 실제로 기동 실패를 만든다. 결정(유형 2): 운영 설정 `lock_timeout=5000`은 유지한다. 이유: 이력 표를 5초 넘게 잠그는 정상 경로는 두 앱의 동시 기동(위 표)이 아니라 사람이 건 수동 DDL뿐이고, 그 경우 기동 실패는 잘못된 상태로 올라오는 것보다 낫다. 대안: Flyway 연결에만 `lock_timeout`을 0으로 두기. 재검토 조건: 운영 배포에서 55P03으로 기동이 한 번 실패하거나 마이그레이션 중 동시 기동이 필요한 배포 방식이 생길 때.
+음성 대조(`lock_timeout=5000`이 Flyway를 깨뜨릴 수 있는가): 이력 표가 있는 DB에서 다른 세션이 `flyway_schema_history`에 `ACCESS EXCLUSIVE` 잠금을 20초 쥐게 하고(`pg_locks`로 잠금 보유 1건 확인) 앱을 기동했다. 앱은 5초 뒤 `canceling statement due to lock timeout`(SQLState 55P03)로 `flywayInitializer` 단계에서 기동에 실패했고 잠금 오류 문구가 9줄 나왔다(n=1, 결정적). 이 대조군이 검출기를 증명한다: Flyway 쪽의 `lock_timeout`은 실제로 기동 실패를 만든다. 결정(유형 2): 운영 설정 `lock_timeout=5000`은 유지한다. 이유: 이력 표를 5초 넘게 잠그는 정상 경로는 두 앱의 동시 기동(위 표)이 아니라 사람이 건 수동 DDL뿐이고, 그 경우 기동 실패는 잘못된 상태로 올라오는 것보다 낫다. 대안: Flyway 연결에만 `lock_timeout`을 0으로 두기. 재검토 조건: 운영 배포에서 55P03으로 기동이 한 번 실패하거나 마이그레이션 중 동시 기동이 필요한 배포 방식이 생길 때
