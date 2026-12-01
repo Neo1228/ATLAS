@@ -28,6 +28,7 @@
 - 조건: `reserved_count + redeemed_count < max_redemptions`
 - counter update와 redemption row 저장: 같은 transaction
 - 여러 SellerOrder coupon 예약: checkout과 atomic, 하나라도 한도 초과 시 전체 checkout rollback
+
 ### Redemption state
 
 ```mermaid
