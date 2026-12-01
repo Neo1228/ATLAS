@@ -9,7 +9,7 @@
 
 ## 배경
 
-D-074의 flat category는 Seller별 분류와 상품 필터를 제공한다. Seller storefront의 상위 분류 기반 하위 상품 탐색은 미지원. Global taxonomy owner와 공통 분류 기준은 미정, Seller 분류만 확장.
+D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller storefront의 상위 분류 기반 하위 상품 탐색은 미지원. Global taxonomy owner와 공통 분류 기준은 미정, Seller 분류만 확장.
 
 ## 결정
 
@@ -42,7 +42,7 @@ D-074의 flat category는 Seller별 분류와 상품 필터를 제공한다. Sel
 
 | 대안 | 판단 |
 |---|---|
-| Flat category 유지 | 구조는 가장 단순하지만 상, 하위 탐색 요구를 충족하지 못함 |
+| Flat category 유지 | 구조는 가장 단순하지만 상, 하위 탐색 요구 미충족 |
 | Seller-owned single-parent tree | 소유권과 단일 모델 유지, storefront 확장, cycle 검사와 recursive query 비용 |
 | Global taxonomy, Seller mapping | 공통 marketplace 탐색에 유리, taxonomy owner와 변경 정책 미정 |
 | Closure table, materialized path | subtree read는 빠르지만 중복 관계와 write 동기화 필요, query evidence 전 미도입 |
@@ -52,7 +52,7 @@ D-074의 flat category는 Seller별 분류와 상품 필터를 제공한다. Sel
 
 - V20 migration과 Seller parent API 추가
 - `PUT /api/sellers/{sellerId}/product-categories/{categoryId}/parent`로 parent 지정, `DELETE`로 root 복귀
-- Parent 변경은 같은 Seller 단위로 직렬화, DB constraint만으로 다중 노드 cycle을 막지 못함
+- Parent 변경은 같은 Seller 단위로 직렬화, DB constraint만으로 다중 노드 cycle 차단 불가
 - Catalog service transaction 경계를 우회하는 write 금지
 - Recursive subtree listing은 새 query shape
 - `(seller_id, parent_category_id)` index는 추가하지 않음, representative data의 `EXPLAIN (ANALYZE, BUFFERS)`와 관측 결과로 필요성 판단
