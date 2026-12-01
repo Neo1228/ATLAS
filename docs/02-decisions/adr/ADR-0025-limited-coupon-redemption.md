@@ -1,22 +1,33 @@
 # ADR-0025: Limited coupon capacity and redemption lifecycle
 
-- 상태: ✓ 구현, full Gradle check 통과 (42 suites, 218 tests, 0 failures/errors/skips); `bootJar` 성공
+- 상태: ✓ 구현
 - 날짜: 2026-11-09
 - 관련 작업: [Issue #189](https://github.com/Neo1228/ATLAS/issues/189)
 - 선행 결정: [ADR-0024](ADR-0024-seller-coupon-allocation.md)
+- 검증: full Gradle check 통과
+  - 42 suites, 218 tests, 0 failures/errors/skips
+  - `bootJar` 성공
 - 검증 근거: [EXP-023](../../03-experiments/EXP-023-coupon-redemption-capacity.md) — local k6, Prometheus/Grafana/Postgres exporter, measured limitations
 
 ## 배경
 
-ADR-0024의 Seller coupon은 제한 없이 재사용됩니다. Seller가 총 사용 횟수를 제한하려면 단순 카운터만으로 부족합니다. 동시에 진행되는 checkout, PSP의 unknown/pending 결과, 취소, 만료, reconciliation이 같은 redemption을 중복 차감하거나 조기 반환하지 않도록 상태와 transaction 경계를 정해야 합니다.
+- ADR-0024의 Seller coupon은 제한 없이 재사용
+- 총 사용 횟수 제한에는 단순 카운터 부족
+- 동시 checkout과 PSP unknown/pending, 취소, 만료, reconciliation의 위험
+  - 같은 redemption 중복 차감
+  - 조기 반환
+- 상태와 transaction 경계 정의 필수
 
 ## 결정
 
-- `maxRedemptions`는 선택 값. `null`은 ADR-0024의 unlimited 동작 유지, 양수는 Coupon 전체의 global cap
-- Seller-scoped GET reports configured cap and current reserved/redeemed/remaining counts. Unlimited V1 coupons return null usage counts because they do not create redemption ledger rows
-- Per-customer cap은 제외. 현재 `buyerRef`는 인증된 customer identity가 아님
-- Capped Coupon은 SellerOrder 생성 transaction 안에서 PostgreSQL 조건부 `UPDATE`로 한 건 예약. 조건은 `reserved_count + redeemed_count < max_redemptions`; counter update와 redemption row 저장은 같은 transaction
-- 여러 SellerOrder coupon 예약은 checkout과 함께 atomic. 하나라도 한도 초과면 전체 checkout rollback
+- `maxRedemptions`: 선택 값, `null`은 ADR-0024 unlimited 동작 유지, 양수는 Coupon 전체 global cap
+- Seller-scoped GET: configured cap과 current reserved/redeemed/remaining counts 보고
+- Unlimited V1 coupon: usage count null, redemption ledger row 미생성
+- Per-customer cap 제외: 현재 `buyerRef`는 인증 customer identity 미해당
+- Capped Coupon: SellerOrder 생성 transaction 내 PostgreSQL 조건부 `UPDATE`로 1건 예약
+- 조건: `reserved_count + redeemed_count < max_redemptions`
+- counter update와 redemption row 저장: 같은 transaction
+- 여러 SellerOrder coupon 예약: checkout과 atomic, 하나라도 한도 초과 시 전체 checkout rollback
 - Redemption state:
 
   ```mermaid
@@ -43,7 +54,7 @@ ADR-0024의 Seller coupon은 제한 없이 재사용됩니다. Seller가 총 사
 | Capture 때만 cap 차감 | 예약 상태 없음 | 결제 전에 capacity를 초과 예약해 capture 시점에 처리 불가 주문 발생 | 기각 |
 | Checkout에서 즉시 최종 차감 | 구현 단순 | 결제 실패, 취소, unknown 복구가 cap을 과소/과다 계산 | 기각 |
 | Checkout reservation + capture finalization | 초과 발급 차단, 결제 실패, reconciliation을 상태로 표현 | PSP 미확정 동안 capacity가 일시 점유되고 counter/ledger 필요 | 채택 |
-| Per-customer limit | 개인별 반복 사용 제어 | 현재 buyer 식별자는 인증 identity가 아님 | 보류 |
+| Per-customer limit | 개인별 반복 사용 제어 | 현재 buyer 식별자는 인증 identity 미해당 | 보류 |
 | Redis/distributed lock | 여러 DB shard/worker에 확장 가능 | 현재 단일 local PostgreSQL 범위에 불필요한 consistency plane 추가 | 기각 |
 
 ## 판단 근거

@@ -65,9 +65,16 @@ sequenceDiagram
 
 ### 절충과 후속 도입 기준
 
-동기 DB 처리와 provider retry는 운영 인프라가 단순하고 현재 단일 서비스 배포 모델에 맞는다. 그 대가로 request latency가 provider/API/DB 처리 시간에 좌우되고, webhook 처리 실패는 provider retry에 의존한다. 이는 별도의 dispatcher와 queue 운영 부담보다 현재 증거상 낮은 비용으로 선택됐다.
-
-Outbox/worker 또는 durable saga는 다음 증거가 생길 때 별도 ADR로 재평가한다: webhook/provider retry만으로 unresolved operation age/SLO를 만족하지 못함, reconciliation 작업이 지속 누락됨, burst/latency 측정에서 동기 처리 한계가 확인됨, 여러 독립 배포/DB 경계가 생겨 현재 transaction이 원자성을 보장하지 못함. 그때 지표, 장애모드, 복구 운영과 migration plan을 함께 제출한다.
+- 동기 DB 처리·provider retry: 운영 인프라 단순, 현재 단일 서비스 배포 모델 적합
+- 대가: request latency의 provider/API/DB 처리 시간 의존
+- Webhook 처리 실패: provider retry 의존
+- 별도 dispatcher·queue 운영 부담 대비 현재 증거상 낮은 비용 선택
+- Outbox/worker 또는 durable saga 재평가 증거
+  - webhook/provider retry만으로 unresolved operation age/SLO 미충족
+  - reconciliation 작업 지속 누락
+  - burst/latency 측정의 동기 처리 한계 확인
+  - 여러 독립 배포/DB 경계로 현재 transaction 원자성 미보장
+- 재평가 시 지표, 장애모드, 복구 운영, migration plan 동시 제출
 
 ## 검증
 
@@ -111,7 +118,11 @@ sequenceDiagram
 
 - `UNKNOWN`, `AUTHORIZATION_PENDING`, `CAPTURE_PENDING`, `VOID_PENDING`: `WAIT`
 - `CAPTURED`, `VOIDED`: `NO_ACTION`
-- 주문이 `RESERVED`이고 결제가 `NOT_STARTED` 또는 아직 없으며 checkout 만료 시각 전일 때만 `RETRY_PAYMENT`
-- 그 밖의 상태: 자동 재시도를 권하지 않고 `CONTACT_SUPPORT`
-
-주문 ownership은 기존 `/api/orders/{orderId}` 경계에서 검사합니다. 상태 판정은 보수적으로 유지하여 ambiguous provider 결과를 실패나 재시도 가능으로 단정하지 않습니다. [Issue #273](https://github.com/Neo1228/ATLAS/issues/273).
+- `RETRY_PAYMENT` 조건
+  - 주문 `RESERVED`
+  - 결제 `NOT_STARTED` 또는 부재
+  - checkout 만료 시각 전
+- 그 밖의 상태: 자동 재시도 비권장, `CONTACT_SUPPORT`
+- 주문 ownership: 기존 `/api/orders/{orderId}` 경계 검사
+- 상태 판정: 보수 유지, ambiguous provider 결과의 실패·재시도 가능 단정 금지
+- [Issue #273](https://github.com/Neo1228/ATLAS/issues/273)

@@ -1,6 +1,8 @@
 # ADR-0027: Buyer·Seller 계정 인증과 JWT session
 
-- 상태: ✓ D-082 결정, D-084 구현, PostgreSQL 통합 검증 완료. 외부 SMTP 전달과 운영 signing-key rotation은 ADR-0093(문서 미작성: EXP-095에 ADR-0093 번호를 쓰지 않았다고 기록)의 별도 Live gate
+- 상태: ✓ D-082 결정, D-084 구현, PostgreSQL 통합 검증 완료
+- 외부 SMTP 전달, 운영 signing-key rotation: ADR-0093 별도 Live gate
+- ADR-0093 문서 미작성, EXP-095에 번호 미사용 기록
 - 날짜: 2026-11-10
 - 결정 ID: [D-082](../../00-governance/decision-log.md), [D-084](../../00-governance/decision-log.md)
 - 관련 요구사항: [FR-018/BR-018/INV-015/Q-007](../../01-requirements/requirements-index.md)
@@ -35,13 +37,24 @@ ADR-0027 결정 전 baseline:
 
 ## 근거와 대안
 
-- `permitAll` 유지: 다른 사용자 데이터에 대한 임의 ID 접근이 가능해 제외
-- Access JWT만: logout, 강제 revoke가 `exp`까지 지연되어 계정 정지, token 탈취 대응에 부적합
-- Long-lived JWT / refresh token rotation 없음: 탈취된 bearer credential replay window가 길어 제외
-- Cookie session만: 단일 monolith에서는 간결하고 즉시 revoke 가능. 현재 요구는 JWT를 명시하므로 access API에는 JWT를 사용하되 refresh session을 DB에 두어 revoke와 replay detection을 확보. JWT의 완전 무상태성은 비선택
-- Home-grown JWT, password hashing, Spring Security filter: 검증이 불완전해지기 쉬워 제외. Spring Security Resource Server, Nimbus, `PasswordEncoder`, JDK `SecureRandom` 사용
-- BCrypt 기본 72-byte input 한계가 128자 입력 계약과 충돌. 추가 runtime dependency 없이 Spring Security PBKDF2 encoder를 사용해 입력 잘림, 요청 실패 방지. Cost 증가는 실제 local workload 측정 후 검토
-- Buyer persona는 account당 1개, Seller profile은 account당 여러 개 허용. 범용 staff/admin role matrix는 V1 범위 밖으로 결정; payout operator는 [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md)의 per-account 권한이고 나머지 내부 작업은 전용 operator chain을 쓴다. 두 번째 비-payout staff 작업을 열 때 resource별 최소 권한 matrix와 HTTP 통합 테스트를 Live gate로 수용한다
+- `permitAll` 유지: 다른 사용자 데이터 임의 ID 접근 가능, 제외
+- Access JWT만: logout/강제 revoke `exp`까지 지연, 계정 정지·token 탈취 대응 부적합
+- Long-lived JWT / refresh token rotation 없음: 탈취 bearer credential replay window 장기화, 제외
+- Cookie session만: 단일 monolith 간결, 즉시 revoke
+  - 현재 요구: JWT 명시
+  - access API JWT, refresh session DB 저장으로 revoke·replay detection 확보
+  - JWT 완전 무상태성: 비선택
+- Home-grown JWT, password hashing, Spring Security filter: 검증 불완전 가능, 제외
+  - Spring Security Resource Server, Nimbus, `PasswordEncoder`, JDK `SecureRandom` 사용
+- BCrypt 기본 72-byte input 한계: 128자 입력 계약 충돌
+  - 추가 runtime dependency 없이 Spring Security PBKDF2 encoder 사용
+  - 입력 잘림, 요청 실패 방지
+  - Cost 증가: 실제 local workload 측정 후 검토
+- Buyer persona account당 1개, Seller profile account당 여러 개
+- 범용 staff/admin role matrix: V1 범위 밖
+- payout operator: [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md) per-account 권한
+- 나머지 내부 작업: 전용 operator chain
+- 두 번째 비-payout staff 작업: resource별 최소 권한 matrix와 HTTP 통합 테스트를 Live gate 수용
 
 ## 흐름
 
@@ -64,17 +77,38 @@ sequenceDiagram
 
 ## 검증
 
-- Registration/login: duplicate normalized email, invalid password, generic unknown-account response, disabled account
-- JWT: wrong signature/algorithm/issuer/audience, expired token, missing claims, 10-minute lifetime (`AccountJwtConfigurationTest`); HMAC algorithm allow-list와 60-second timestamp-skew 경계는 같은 테스트가 고정한다. 운영 signing-key rotation은 V1에서 수행하지 않고 ADR-0093(문서 미작성: EXP-095에 ADR-0093 번호를 쓰지 않았다고 기록)의 Live gate로 결정
-- Refresh: single-use rotation, concurrent refresh race, replay-family revoke, 7-day token, 30-day family boundary, expired/revoked session, logout (`AccountAuthenticationIntegrationTest`, `AccountCredentialLifecycleIntegrationTest`)
-- Ownership: Buyer A→Buyer B cart/order/checkout/return/shipment denial; Seller A→Seller B product/inventory/coupon/order/settlement denial. 매핑된 계정 API route 전수 분류와 cross-account 거절은 `AccountOwnershipIntegrationTest`가 확인한다
-- Security boundary: anonymous protected endpoint denied; explicitly public catalog/login/callback/webhook routes still obey route-specific validation; authenticated principal cannot bypass ownership. Operator 계정 정지 controller는 feature flag가 꺼져 있으면 등록되지 않고, 켜지면 별도 HTTP Basic chain을 쓴다
-- Testcontainers PostgreSQL for account/session uniqueness, transaction rollback, rotation race, password/action-token expiry, MFA single-use and migration. Application/security dependency boundaries는 ArchUnit으로 확인한다
-- Email verification, password reset, optional TOTP MFA는 D-084에서 구현, 검증 완료; [EXP-101](../../03-experiments/EXP-101-account-authentication-promise-matrix.md)의 sentence-to-assertion matrix 참조
-- Account workflow: [AccountService](../../../atlas-account/src/main/java/com/atlas/account/service/AccountService.java) ,  [AccountController](../../../atlas-application/src/main/java/com/atlas/application/controller/account/AccountController.java)
-- Ownership/schema: [AccountOwnershipInterceptor](../../../atlas-application/src/main/java/com/atlas/application/security/AccountOwnershipInterceptor.java) ,  [V25 account migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/ATLAS-application/src/main/resources/db/migration/V25__account_identity.sql)(#529에서 기준 스키마로 통합되기 전 커밋)
-- Unit tests: [AccountServiceTest](../../../atlas-account/src/test/java/com/atlas/account/service/AccountServiceTest.java) ,  [AccountSecurityConfigurationTest](../../../atlas-account/src/test/java/com/atlas/account/config/AccountSecurityConfigurationTest.java)
-- Security tests: [AccountJwtConfigurationTest](../../../atlas-application/src/test/java/com/atlas/application/config/AccountJwtConfigurationTest.java) ,  [AccountOwnershipInterceptorTest](../../../atlas-application/src/test/java/com/atlas/application/security/AccountOwnershipInterceptorTest.java)
+- Registration/login cases
+  - duplicate normalized email, invalid password
+  - generic unknown-account response, disabled account
+- JWT 검증: wrong signature/algorithm/issuer/audience, expired token, missing claims
+- lifetime 10-minute (`AccountJwtConfigurationTest`)
+- HMAC algorithm allow-list, 60-second timestamp-skew 경계: 같은 테스트 고정
+- 운영 signing-key rotation: V1 미수행, ADR-0093 Live gate
+- ADR-0093 문서 미작성, EXP-095 번호 미사용 기록
+- Refresh 검증
+  - single-use rotation, concurrent refresh race
+  - replay-family revoke, 7-day token, 30-day family boundary
+  - expired/revoked session, logout (`AccountAuthenticationIntegrationTest`, `AccountCredentialLifecycleIntegrationTest`)
+- Ownership 거절
+  - Buyer A→Buyer B: cart/order/checkout/return/shipment
+  - Seller A→Seller B: product/inventory/coupon/order/settlement
+- 매핑된 계정 API route 전수 분류, cross-account 거절: `AccountOwnershipIntegrationTest` 확인
+- Security boundary
+  - anonymous protected endpoint: 거절
+  - explicitly public catalog/login/callback/webhook route: route-specific validation 유지
+  - authenticated principal: ownership 우회 불가
+- Operator 계정 정지 controller: feature flag off 시 미등록, on 시 별도 HTTP Basic chain
+- Testcontainers PostgreSQL 검증
+  - account/session uniqueness, transaction rollback
+  - rotation race, password/action-token expiry
+  - MFA single-use, migration
+- Application/security dependency boundary: ArchUnit 확인
+- Email verification, password reset, optional TOTP MFA: D-084 구현, 검증 완료
+- [EXP-101](../../03-experiments/EXP-101-account-authentication-promise-matrix.md) sentence-to-assertion matrix 참조
+- Account workflow: [AccountService](../../../atlas-account/src/main/java/com/atlas/account/service/AccountService.java), [AccountController](../../../atlas-application/src/main/java/com/atlas/application/controller/account/AccountController.java)
+- Ownership/schema: [AccountOwnershipInterceptor](../../../atlas-application/src/main/java/com/atlas/application/security/AccountOwnershipInterceptor.java), [V25 account migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/ATLAS-application/src/main/resources/db/migration/V25__account_identity.sql) (#529에서 기준 스키마로 통합되기 전 커밋)
+- Unit tests: [AccountServiceTest](../../../atlas-account/src/test/java/com/atlas/account/service/AccountServiceTest.java), [AccountSecurityConfigurationTest](../../../atlas-account/src/test/java/com/atlas/account/config/AccountSecurityConfigurationTest.java)
+- Security tests: [AccountJwtConfigurationTest](../../../atlas-application/src/test/java/com/atlas/application/config/AccountJwtConfigurationTest.java), [AccountOwnershipInterceptorTest](../../../atlas-application/src/test/java/com/atlas/application/security/AccountOwnershipInterceptorTest.java)
 
 ## 참고 자료
 
@@ -83,7 +117,7 @@ sequenceDiagram
 - [Auth0 Token Best Practices](https://auth0.com/docs/secure/tokens/token-best-practices)
 - [OpenReplay — Choosing an Authentication Strategy for a New Web App](https://blog.openreplay.com/authentication-strategy-web-app)
 
-## D-084 — Email verification·password recovery·선택형 TOTP MFA
+## D-084 — Email verification·MFA
 
 - 신규 account는 24시간 유효 email-verification token 소비 전까지 login 불가. Verification, password-reset token 원문은 DB에 저장하지 않으며 SHA-256 hash와 단회 소비 시각만 기록
 - SMTP 전송은 transaction commit 뒤 수행. Delivery 실패는 인증 비밀을 노출하지 않고 일반 응답 유지; 사용자는 verification/reset 요청 재시도 가능

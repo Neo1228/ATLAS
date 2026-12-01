@@ -7,11 +7,15 @@
 
 ## 맥락
 
-PayPal Balance Reconciliation report는 D-085의 report-only 계약에 따라 읽고 대사한다. 기존 계산은 업로드 요청 동안만 결과를 반환해 과거 run과 예외 disposition을 추적하지 못했다.
-
-report 자체만으로는 receipt evidence를 확정하지 못한다. D-087의 provider ID와 amount/currency 검증은 유지해야 한다.
-
-운영자는 반복 업로드의 중복을 식별하고, 이전 결과를 재현하며, 예외 검토 의견을 감사 가능한 형태로 기록할 필요가 있다. 이 목적은 내부 재무 상태를 자동 정정하거나 bank settlement 정책(Q-006)을 결정하는 것과 분리한다.
+- PayPal Balance Reconciliation report: D-085 report-only 계약에 따른 읽기·대사
+- 기존 계산: 업로드 요청 동안만 결과 반환, 과거 run·예외 disposition 추적 불가
+- report 단독: receipt evidence 확정 불가
+- D-087 provider ID와 amount/currency 검증 유지 필수
+- 운영자 요구
+  - 반복 업로드 중복 식별
+  - 이전 결과 재현
+  - 예외 검토 의견의 감사 가능 기록
+- 목적 분리: 내부 재무 상태 자동 정정, bank settlement 정책(Q-006) 결정과 무관
 
 ## 결정
 
@@ -31,11 +35,13 @@ report 자체만으로는 receipt evidence를 확정하지 못한다. D-087의 p
 
 ## 결과
 
-SHA-256 제약과 DB transaction이 경합 생성을 제한한다.
-
-- 미완료 disposition 수는 아직 disposition 이력이 없는 예외 행을 센다. `DEFERRED`와 `NEEDS_REVIEW`는 별도 미해결 disposition으로 이력을 보존하며, 추후 새 키의 disposition 이벤트로 상태를 바꾼다
-- 원본 report를 보존하지 않으므로 이후 변경으로 과거 행을 다시 해석하지 못한다. raw financial report를 장기 저장하지 않는 최소 보존 선택이다
-- 향후 bank statement 자동 매칭과 FX snapshot, journal posting/정정은 Q-006의 별도 결정 없이 추가하지 않는다
+- SHA-256 제약과 DB transaction: 경합 생성 제한
+- 미완료 disposition 수: disposition 이력 없는 예외 행 count
+- `DEFERRED`, `NEEDS_REVIEW`: 별도 미해결 disposition 이력 보존
+- 추후 새 키의 disposition 이벤트로 상태 변경
+- 원본 report 미보존 → 이후 변경으로 과거 행 재해석 불가
+- raw financial report 장기 미저장: 최소 보존 선택
+- 향후 bank statement 자동 매칭, FX snapshot, journal posting/정정: Q-006 별도 결정 전 미추가
 
 ## 데이터 흐름
 
@@ -52,8 +58,12 @@ flowchart LR
 
 ## 검증
 
-V34 PostgreSQL 통합 테스트는 run/count 제약과 행·disposition 외래 키를 검증한다. immutable trigger와 truncation 방지도 확인한다.
-
-Workflow 테스트는 중복 fingerprint replay와 동시 업로드, disposition 멱등성/충돌을 다룬다. 제한된 예외 검색과 redaction, operator 인증도 같은 테스트 범위다.
-
-재무 상태 write 경로는 설계에서 제외했고 Q-006은 명시적 정책 경계로 남는다.
+- V34 PostgreSQL 통합 테스트
+  - run/count 제약, 행·disposition 외래 키
+  - immutable trigger, truncation 방지
+- Workflow 테스트
+  - 중복 fingerprint replay, 동시 업로드
+  - disposition 멱등성/충돌
+  - 제한 예외 검색, redaction, operator 인증
+- 재무 상태 write 경로: 설계 제외
+- Q-006: 명시적 정책 경계로 유지

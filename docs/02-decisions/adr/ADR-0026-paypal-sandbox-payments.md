@@ -10,7 +10,8 @@
 
 ## 배경
 
-PayPal AI Hackathon 결제 흐름에서 PayPal Orders API Sandbox를 사용. Provider operation, order 상태, inventory와 내부 ledger 간 일관성 확보가 핵심 설계 문제.
+- PayPal AI Hackathon 결제 흐름: PayPal Orders API Sandbox 사용
+- 핵심 설계 문제: provider operation, order 상태, inventory, 내부 ledger 간 일관성
 
 ## 결정
 
@@ -24,9 +25,13 @@ PayPal AI Hackathon 결제 흐름에서 PayPal Orders API Sandbox를 사용. Pro
   - `atlas-order`: 구매자 승인/결제 상태와 환불 정책
   - `atlas-settlement`: 확인된 capture/refund의 내부 원장 기록
   - `atlas-application`: HTTP 경로, 설정, Flyway migration
-- PayPal credentials가 없으면 payment request는 `PROVIDER_UNAVAILABLE`로 실패. 비결제 기능은 계속 사용할 수 있음
-- Settlement ledger에는 PayPal에서 확인된 capture/refund만 기록. Ledger entry는 provider-confirmed event에 대응하는 내부 회계 기록
-- `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `BOK_ECOS_API_KEY`는 비밀 저장소나 환경 변수로만 전달. Sandbox URL은 `PAYPAL_BASE_URL`로 구성. GitHub Actions Secret의 로컬 자동 전달 미지원
+- PayPal credentials 부재 시 payment request `PROVIDER_UNAVAILABLE` 실패
+- 비결제 기능: 계속 사용 유지
+- Settlement ledger: PayPal 확인 capture/refund만 기록
+- Ledger entry: provider-confirmed event 대응 내부 회계 기록
+- `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `BOK_ECOS_API_KEY`: 비밀 저장소·환경 변수 전달 전용
+- Sandbox URL: `PAYPAL_BASE_URL` 구성
+- GitHub Actions Secret 로컬 자동 전달 미지원
 
 ## 근거와 대안
 
@@ -72,12 +77,15 @@ sequenceDiagram
 
 | Webhook 조건 | 처리 | 결과 |
 |---|---|---|
-| Provider resource가 아직 local operation에 연결되지 않음 | 검증된 event의 최소 정규화 필드를 retry queue에 저장하고 제한된 backoff로 재시도. Queue 저장 실패 시 provider redelivery에 의존 | 저장 성공 `204`, 저장 실패 `5xx` |
-| 연결된 resource의 amount, currency, status, order, capture ID가 다름 | Order와 ledger를 변경하지 않고 event를 `FAILED`로 기록해 재시도 중단 | `204` |
-| 이미 처리된 event ID | Unique event ID와 row lock으로 중복 effect 방지 | 중복으로 판정 |
+| Provider resource와 local operation 미연결 | 검증 event의 최소 정규화 필드 retry queue 저장, 제한 backoff 재시도 | 저장 성공 `204`, 저장 실패 `5xx` |
+| 연결 resource의 amount, currency, status, order, capture ID 불일치 | Order·ledger 미변경, event `FAILED` 기록, 재시도 중단 | `204` |
+| 이미 처리된 event ID | Unique event ID와 row lock으로 중복 effect 방지 | 중복 판정 |
 
-- correlation을 아직 확인할 수 없는 검증된 webhook 이벤트는 최소 정규화 필드만 queue에 저장하고 유한 횟수 재시도한다([ADR-0032](ADR-0032-paypal-webhook-retry-queue.md), [#277](https://github.com/Neo1228/ATLAS/issues/277)). raw payload와 signature는 저장하지 않으며, 영구적인 amount, currency, order, capture 불일치와 서명 실패는 재시도하지 않는다
-- `PAYPAL_BASE_URL`은 공식 Sandbox hostname과 loopback test host만 허용. 다른 host는 SSRF와 잘못된 provider 설정 방지를 위해 거절
+- correlation 미확인 검증 webhook event: 최소 정규화 필드만 queue 저장, 유한 횟수 재시도 ([ADR-0032](ADR-0032-paypal-webhook-retry-queue.md), [#277](https://github.com/Neo1228/ATLAS/issues/277))
+- raw payload, signature 미저장
+- 영구 amount, currency, order, capture 불일치와 서명 실패: 재시도 배제
+- `PAYPAL_BASE_URL`: 공식 Sandbox hostname, loopback test host만 허용
+- 다른 host: SSRF와 provider 설정 오류 방지로 거절
 
 ## D-085 — Balance report matching without payout proof
 
@@ -88,8 +96,11 @@ sequenceDiagram
 
 ## D-086 — Dedicated read-only operator access
 
-- Account-sensitive report 결과 경로는 `ATLAS_SETTLEMENT_REPORT_OPERATOR_ENABLED=true`일 때만 등록. 전용 stateless HTTP Basic user, 32자 이상 비밀번호와 기존 PBKDF2 encoder 사용; 일반 Buyer/Seller JWT role로 접근 불가
-- 활성화 환경은 external TLS termination, secret vault, rotation, `Authorization` header log redaction을 필수 배포 경계로 관리. 기본 비활성화 상태에서는 operator credential bean과 report route 미등록
+- Account-sensitive report 결과 경로: `ATLAS_SETTLEMENT_REPORT_OPERATOR_ENABLED=true` 시만 등록
+- 전용 stateless HTTP Basic user, 32자 이상 비밀번호, 기존 PBKDF2 encoder
+- 일반 Buyer/Seller JWT role 접근 불가
+- 활성화 환경 필수 배포 경계: external TLS termination, secret vault, rotation, `Authorization` header log redaction
+- 기본 비활성화: operator credential bean, report route 미등록
 
 ## D-087 — Exact provider-ID report reconciliation
 
@@ -100,10 +111,16 @@ sequenceDiagram
 
 ## 참고 자료
 
-- [PayPal Balance Reconciliation report](https://developer.paypal.com/reports/balance) 및 [공개 CSV sample](https://www.paypalobjects.com/ppdevdocs/Sample-Balance%20Report-CCOP.csv): `Record ID`, `Related Record ID`, `Transfer ID`, major-currency amount, negative refund, file/footer contract. 실제 merchant 설정에 따라 sample과 report가 다를 수 있음 ([REF-123/124](../../00-governance/reference-register.md))
-- [Orders v2 capture example](https://developer.paypal.com/api/orders-v2/track-orders/use/)와 [Payments v2 refund details](https://developer.paypal.com/api/payments/v2/refunds-get): order ID와 capture ID 구분, `refund_id`의 PayPal-generated refund identifier 의미. 두 API ID와 Balance report `Record ID` 간 universal crosswalk은 공식 자료에서 확인되지 않음 ([REF-125/126](../../00-governance/reference-register.md))
-- [PayPal Transaction Detail Report](https://developer.paypal.com/reports/transaction-detail/)와 [Disbursement Reconciliation Report](https://developer.paypal.com/platforms/reports/partner-merchant-reconciliation/disbursement-reconciliation-report/): report access와 embedded-integration scope 비교
-
+- [PayPal Balance Reconciliation report](https://developer.paypal.com/reports/balance), [공개 CSV sample](https://www.paypalobjects.com/ppdevdocs/Sample-Balance%20Report-CCOP.csv)
+  - `Record ID`, `Related Record ID`, `Transfer ID`
+  - major-currency amount, negative refund, file/footer contract
+  - 실제 merchant 설정에 따라 sample/report 차이 가능 ([REF-123/124](../../00-governance/reference-register.md))
+- [Orders v2 capture example](https://developer.paypal.com/api/orders-v2/track-orders/use/), [Payments v2 refund details](https://developer.paypal.com/api/payments/v2/refunds-get)
+  - order ID와 capture ID 구분
+  - `refund_id`: PayPal-generated refund identifier
+  - 두 API ID와 Balance report `Record ID` universal crosswalk: 공식 자료 미확인 ([REF-125/126](../../00-governance/reference-register.md))
+- [PayPal Transaction Detail Report](https://developer.paypal.com/reports/transaction-detail/), [Disbursement Reconciliation Report](https://developer.paypal.com/platforms/reports/partner-merchant-reconciliation/disbursement-reconciliation-report/)
+  - report access와 embedded-integration scope 비교
 - [PayPal OAuth 2.0](https://developer.paypal.com/api/rest/authentication/)
 - [PayPal authorization status](https://developer.paypal.com/api/orders/v2/definitions/authorization_status)
 - [PayPal REST API idempotency](https://developer.paypal.com/api/rest/reference/idempotency/)
