@@ -15,19 +15,19 @@ D-030은 checkout 10분을 "운영 TTL 아님"으로, Q-008은 부하 profile을
 |---|---|---|
 | checkout window `PT10M`, approval TTL `PT30M`, 복구 window 24시간(재시도 8회, 최대 backoff 15분) | 설정 읽기 | `application.yml`, EXP-086 |
 | authorization 29일 유효, capture는 3일 honor period 안 권장, Sandbox `expiration_time` = 생성 + 29일(n=3) | 공식 문서 + Sandbox 측정 | EXP-086 |
-| 10분·30분 창은 authorization 생성 전이라 honor를 쓰지 않는다. 24시간 복구 window는 honor 3일보다 약 48시간 짧지만 절대 상한으로 증명하지 못함 | 코드 읽기 | EXP-086 |
+| 10분, 30분 창은 authorization 생성 전이라 honor를 쓰지 않는다. 24시간 복구 window는 honor 3일보다 약 48시간 짧지만 절대 상한으로 증명하지 못함 | 코드 읽기 | EXP-086 |
 | 로컬 합성 AUTHORIZE-capture 지연 분포 | **없음(측정하지 않음)** | |
 | EXP-033(GitHub Actions 4 vCPU/15.6 GiB, 앱 1대): 2.78/11.12/44.48 세션/s, HTTP 약 8.3/33/130 RPS, 세션 p95 57/41/37 ms, p99 71/69/118 ms, 오류 0, 44.48/s에서 드롭 26/5,338(0.49%) | 측정(원격 러너) | EXP-033 |
-| EXP-037(Apple Silicon, Docker VM 8 CPU/13.5 GiB): 앱 1 vCPU는 20 it/s에서 p95 791 ms·드롭 2.1%, 2 vCPU는 20 it/s p95 7 ms·드롭 0%, 40 it/s p95 76 ms·드롭 0.5%, 앱 3 replica는 80 it/s p95 8 ms·드롭 0% | 측정(개발 머신) | EXP-037 |
+| EXP-037(Apple Silicon, Docker VM 8 CPU/13.5 GiB): 앱 1 vCPU는 20 it/s에서 p95 791 ms, 드롭 2.1%, 2 vCPU는 20 it/s p95 7 ms, 드롭 0%, 40 it/s p95 76 ms, 드롭 0.5%, 앱 3 replica는 80 it/s p95 8 ms, 드롭 0% | 측정(개발 머신) | EXP-037 |
 | EXP-038(replica 3, 풀 5, 스텁 결제): 체크아웃 p95 122 ms(PgBouncer 없이)/25.7 ms(PgBouncer, 결제 활성), 결제 제출 p95 20~40.3 ms | 측정, 스텁 PayPal | EXP-038 |
-| EXP-085(앱 1·location 2·PostgreSQL 3, 40 req/s 14초): DB 재시작 뒤 첫 201까지 0.31~0.54초, 응답 유실 요청의 수렴 꼬리 19.5~21.4초(lease 30초와 시간이 맞음, 직접 재지 않음), 응답받은 예약 유실 0 | 측정(공유 Docker VM) | EXP-085 |
+| EXP-085(앱 1, location 2, PostgreSQL 3, 40 req/s 14초): DB 재시작 뒤 첫 201까지 0.31~0.54초, 응답 유실 요청의 수렴 꼬리 19.5~21.4초(lease 30초와 시간이 맞음, 직접 재지 않음), 응답받은 예약 유실 0 | 측정(공유 Docker VM) | EXP-085 |
 | 한 Seller-SKU join 처리량 약 70/s, p99 1.36초, 최대 1.89초(풀 10) | 측정(공유 호스트) | EXP-090 |
 
 ## 결정
 
 ### 1. 시간 값 (Q-004)
 
-| 값 | 결정 | 근거·가정 |
+| 값 | 결정 | 근거, 가정 |
 |---|---|---|
 | checkout hold TTL | **10분 유지**(`atlas.checkout-window`, 연장 없음) | EXP-086: 시작 후 포기가 slot 시간의 34~76%를 10분 window 만료로 차지하나 window를 바꾸는 실험과 포기 시 즉시 반환 경로는 측정하지 않았다. 바꿀 근거가 없으면 유지가 가장 단순하다. 이제 "테스트 window"가 아니라 **V1 운영 값(가정)**이다. T2 p95 약 80초(가정 모형)의 7.5배 |
 | approval TTL | **30분 유지** | authorization 생성 전 구간이라 honor 무관(코드 읽기) |
@@ -38,10 +38,10 @@ D-030은 checkout 10분을 "운영 TTL 아님"으로, Q-008은 부하 profile을
 
 | 지표 | 목표 | 경계 정의 |
 |---|---|---|
-| 정상 경로 AUTHORIZE 제출 → capture 확정 지연 p50 / p95 / p99 | **2초 / 5초 / 10초** | 같은 요청 흐름 안(`continueCapture`), PayPal Sandbox·Live 왕복 포함. 현재 측정 없음(EXP-038은 스텁 왕복 14.6 ms) |
+| 정상 경로 AUTHORIZE 제출 → capture 확정 지연 p50 / p95 / p99 | **2초 / 5초 / 10초** | 같은 요청 흐름 안(`continueCapture`), PayPal Sandbox, Live 왕복 포함. 현재 측정 없음(EXP-038은 스텁 왕복 14.6 ms) |
 | capture 확정 비율(승인 완료 buyer 기준, 결과 불명 복구 포함) | 24시간 안 **99.9%** | 나머지는 `NEEDS_REVIEW`(운영자) |
 | `NEEDS_REVIEW` 운영자 처리 시한 | authorize 후 **48시간** 안 | honor 3일에서 24시간 여유. 코드로 강제하지 않는다 |
-| 오류 예산 | 5xx·시간 초과 **0.5%**(30일) | 아래 3절과 같은 값 |
+| 오류 예산 | 5xx, 시간 초과 **0.5%**(30일) | 아래 3절과 같은 값 |
 
 이 목표들은 Sandbox 측정 하나 없이 정한 가정이다. 실제 지연이 생기면(첫 Sandbox/Live 판매 또는 `load-tests/paypal-real-fault/`) 목표를 측정값 + 여유로 바꾼다.
 
@@ -51,13 +51,13 @@ D-030은 checkout 10분을 "운영 TTL 아님"으로, Q-008은 부하 profile을
 
 | 항목 | 목표(가정) | 연결된 측정 |
 |---|---|---|
-| 지속 처리량 | **전체 도메인 세션 10/s(약 60 HTTP RPS)** | EXP-033 원격 러너 44.48 세션/s(130 RPS), 앱 1대, 오류 0, 드롭 0.49%. EXP-037 2 vCPU 40 it/s 드롭 0.5%. 목표를 측정 최댓값의 약 1/4로 둔 것은 공유 호스트·계획된 여유를 반영한 **판단**이다 |
+| 지속 처리량 | **전체 도메인 세션 10/s(약 60 HTTP RPS)** | EXP-033 원격 러너 44.48 세션/s(130 RPS), 앱 1대, 오류 0, 드롭 0.49%. EXP-037 2 vCPU 40 it/s 드롭 0.5%. 목표를 측정 최댓값의 약 1/4로 둔 것은 공유 호스트, 계획된 여유를 반영한 **판단**이다 |
 | 버스트 | 3배(30/s) 60초 | EXP-037 2 vCPU는 40 it/s를 120초 견딤(드롭 0.5%) |
 | 읽기 p95 / p99 | **100 ms / 300 ms** | EXP-038 목록 13, 검색 9, 상세 6 ms(p95, 측정) |
 | 쓰기(checkout) p95 / p99 | **300 ms / 1,000 ms** | EXP-038 체크아웃 p95 122 ms(PgBouncer 없음), 25.7 ms(있음). 둘 다 스텁 결제 |
 | 결제 제출 p95 | **1.5초**(실제 PayPal 왕복 포함) | 스텁 40.3 ms는 PayPal 지연이 아니다(EXP-038 명시) |
-| 한 Seller-SKU join | **50/s**, p99 2초 | EXP-090 약 70/s·p99 1.36초(공유 호스트) |
-| 오류 예산 | **0.5%**(5xx·시간 초과·드롭, 30일) | EXP-033 드롭 0.49%가 한계 부근이라 목표를 그보다 낮게 두지 않았다 |
+| 한 Seller-SKU join | **50/s**, p99 2초 | EXP-090 약 70/s, p99 1.36초(공유 호스트) |
+| 오류 예산 | **0.5%**(5xx, 시간 초과, 드롭, 30일) | EXP-033 드롭 0.49%가 한계 부근이라 목표를 그보다 낮게 두지 않았다 |
 | 불변식 | oversell 0, 응답받은 예약 유실 0, 중복 예약 0 | EXP-085 45회 모두 0, EXP-086 154회 모두 0 |
 | 장애 복구 | DB 재시작 뒤 **5초 안** 첫 정상 응답, 응답 유실 요청의 수렴 **60초 안** | EXP-085 0.31~0.54초, 꼬리 19.5~25.5초(조건별 n=5, 공유 VM) |
 
@@ -75,4 +75,4 @@ D-030은 checkout 10분을 "운영 TTL 아님"으로, Q-008은 부하 profile을
 
 1. `load-tests/`에서 위 목표 세션률로 단일 노드 한 번 재측정하고 EXP로 남긴다(목표가 측정 위인지 확인).
 2. Sandbox AUTHORIZE→capture 지연을 n≥30으로 재고 2절 목표를 갱신한다.
-3. 코드·설정 변경 없음(이 ADR은 문서만 바꾼다).
+3. 코드, 설정 변경 없음(이 ADR은 문서만 바꾼다).

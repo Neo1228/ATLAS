@@ -1,7 +1,7 @@
 # EXP-136: buyer DB 정지 결제 확정
 
 - 상태: ✓ 완료, `authorized` arm 1회 통과(21/21)
-- 범위 밖 미실행: `capture-before-ledger`·`claim-before-commit`
+- 범위 밖 미실행: `capture-before-ledger`, `claim-before-commit`
 - 날짜: 2026-11-30
 - 관련:
   - [#807](https://github.com/Neo1228/ATLAS/issues/807)
@@ -13,7 +13,7 @@
 ## 문제
 
 - ADR-0120: `payment_attempt`의 PostgreSQL claim으로 provider 단계 중복 실행 차단
-- `settlement_journal`: checkout·attempt unique 제약으로 capture 원장 중복 차단
+- `settlement_journal`: checkout, attempt unique 제약으로 capture 원장 중복 차단
 - inventory-location 예약: `(fulfillment_location_id, idempotency_key)` unique와 상태 전이로 재시도 흡수
 - 그러나 구매자의 checkout/PayPal capture/재고 claim/원장 적용 구간에서 buyer-side PostgreSQL을 정지 후 재기동했을 때
 - 이 세 장치가 함께 수렴하는지 확인한 하네스는 0건
@@ -29,7 +29,7 @@
 | H1 | `authorized` 지점에서 DB 정지 후 재기동하면 한 번 PAID | PAID 행 0개 또는 2개, 중복 `purchase_order`, 중복 `payment_attempt` |
 | H2 | capture는 money effect 1, capture id 1, 원장 1건으로 일치 | `provider_capture_id` 2개 이상, journal 0/2건, 차변≠대변 |
 | H3 | location 예약 1행 CLAIMED, buyer command도 1회, 잔존 0건 | 예약 2행, 상태 불일치, 고아 RESERVED/RELEASED/EXPIRED |
-| H4 | 실패는 payment·inventory recovery가 흡수, 모두 COMPLETED | NEEDS_REVIEW/PENDING 잔류, 수동 reconcile 없이는 수렴 불가 |
+| H4 | 실패는 payment, inventory recovery가 흡수, 모두 COMPLETED | NEEDS_REVIEW/PENDING 잔류, 수동 reconcile 없이는 수렴 불가 |
 
 - H1 지점: 승인 커밋, capture 요청 in-flight, 재고 claim 완료
 - H2 상세: buyer DB capture id 1개, 저널과 PSP_CLEARING DEBIT 각 1건
@@ -64,15 +64,15 @@ docker
 - PayPal connect/read는 production 기본값 2s/10s이고 claim lease는 ADR-0120의 41s. payment recovery poll은 0.5s, lease 10s, inventory recovery lease 8s로 arm 시간을 제한
 - `authorized` arm은 스텁이 capture 요청을 붙잡은 동안 buyer DB를 멈추고, 그 다음 capture 응답을 해제. DB가 죽은 상태에서 provider capture가 성공하고, buyer DB는 그 결과를 기록하지 못하는 창을 생성
 - `capture-before-ledger`와 `claim-before-commit`은 buyer DB에만 5초 `pg_sleep` trigger를 설치해 이미 존재하는 transaction 창을 확장. 장애 자체는 container stop이며 trigger는 응용 코드 불변
-- 호스트 전체 measure lock을 compose/JVM 기동 전에 잡고 teardown 뒤 해제. arm 시작·끝의 load1과 다른 labelled stack 유무를 기록
+- 호스트 전체 measure lock을 compose/JVM 기동 전에 잡고 teardown 뒤 해제. arm 시작, 끝의 load1과 다른 labelled stack 유무를 기록
 
 ## 정지 지점과 각 지점이 증명하는 것
 
 | point | 정지 직전 관찰 | 증명하는 것 | 이 arm이 증명하지 않는 것 |
 |---|---|---|---|
-| `authorized` | authorization 커밋, capture 요청 stub hold, 재고 claim 완료 | authorization·claim 생존, capture 재시도 1 money effect, 원장 1건 | capture 자체의 timeout/응답 유실 |
+| `authorized` | authorization 커밋, capture 요청 stub hold, 재고 claim 완료 | authorization, claim 생존, capture 재시도 1 money effect, 원장 1건 | capture 자체의 timeout/응답 유실 |
 | `capture-before-ledger` | `CAPTURED` 커밋, 정산 insert 열림, claim/command CLAIMED | capture 뒤 원장 적용 전 DB 정지에서 원장 exactly-once | provider 응답 유실, 원장 write 이후 crash |
-| `claim-before-commit` | location DB CLAIMED, buyer commit 전, payment AUTHORIZED | 원격 claim과 buyer-side 기록의 split에서 예약 재사용·고아 방지 | 반대 split(location DB 유실), capture 이후 claim 실패 |
+| `claim-before-commit` | location DB CLAIMED, buyer commit 전, payment AUTHORIZED | 원격 claim과 buyer-side 기록의 split에서 예약 재사용, 고아 방지 | 반대 split(location DB 유실), capture 이후 claim 실패 |
 
 ## 불변식과 정확한 SQL
 
@@ -180,7 +180,7 @@ SELECT count(*) FROM inventory_reservation
 WHERE order_id = :order_id AND status IN ('RESERVED', 'EXPIRED', 'RELEASED', 'CANCELLED');
 ```
 
-S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provider_capture_id`·`authorization_id`를 비교하고, S2는 `capture_http_calls`를 기록. A1은 구매자 토큰으로 `GET /api/checkouts/{id}`를 독취하며, SQL은 `harness.py`가 실행해 `result.json`에 같은 문자열을 기록.
+S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provider_capture_id`, `authorization_id`를 비교하고, S2는 `capture_http_calls`를 기록. A1은 구매자 토큰으로 `GET /api/checkouts/{id}`를 독취하며, SQL은 `harness.py`가 실행해 `result.json`에 같은 문자열을 기록.
 
 ## 결과
 
@@ -195,7 +195,7 @@ S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provid
   - capture 요청은 스텁에 hold된 상태
 - 복구: 자동 recovery 도달, `recovery_seconds=39.95`, `recovery_mode=automatic`
 - 수동 `POST /reconcile` 호출 0건
-- 전체 arm wall time 약 63초(스택 기동·정리 포함)
+- 전체 arm wall time 약 63초(스택 기동, 정리 포함)
 - 결과: 21/21 PASS, 실패 0
 
 | id | 기대 | 관측 | 판정 |
@@ -230,7 +230,7 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 - 자동 복구 39.95초, 실패 0건
 
-- `capture-before-ledger`와 `claim-before-commit`은 미실행 → 해당 지점의 원장·예약 split은 이 결과로 주장 0건
+- `capture-before-ledger`와 `claim-before-commit`은 미실행 → 해당 지점의 원장, 예약 split은 이 결과로 주장 0건
   - 두 arm은 서로 다른 불변식(O4–O8, O9–O10)을 겨냥
   - 공유 measure lock에서 arm마다 최대 5분이 더 필요해 이번 12분 상한 안에 미포함. 미실행 결과를 통과로 미사용
 
@@ -246,15 +246,15 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 ## 한계
 
-- **네트워크 분할·패킷 손실**: container stop은 connection refused
+- **네트워크 분할, 패킷 손실**: container stop은 connection refused
   - half-open TCP, iptables DROP, DNS 실패는 범위 밖
   - Toxiproxy(`EV_PROFILES=fault`)가 별도 도구
-- **provider timeout·응답 유실**: 스텁은 즉시 완전한 응답 제공. capture 응답 유실, claim 만료 뒤 늦은 응답, 422/decline은 범위 밖
+- **provider timeout, 응답 유실**: 스텁은 즉시 완전한 응답 제공. capture 응답 유실, claim 만료 뒤 늦은 응답, 422/decline은 범위 밖
 - **실제 replica failover**: streaming replica / 동기 정족수 / promotion / WAL replay는 미시험. `stop -t 2`는 fast shutdown이며, 필요하면 다음 start가 WAL 재생 가능하지만 이는 failover와 무관
 - **JVM kill/pause**: 앱 프로세스는 미종료. `load-tests/fault-injection`의 `app-kill`/`app-pause`가 별도 arm
 - **다중 인스턴스 claim 경합**: ADR-0120/EXP-129의 주제. 이 arm은 앱 1대, 요청 1건
 - **location service/DB 장애**: location은 arm 동안 생존. capture 이후 claim이 PENDING으로 남는 경로는 이 실험 미생성
-- **부하·Hikari 고갈**: 요청 1건
+- **부하, Hikari 고갈**: 요청 1건
 
 ## 재현
 

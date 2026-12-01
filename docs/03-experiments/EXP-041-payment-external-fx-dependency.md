@@ -2,7 +2,7 @@
 
 **추적 이슈:** [#420](https://github.com/Neo1228/ATLAS/issues/420)
 
-**상태:** 실측 완료 · 로컬, PostgreSQL 18.6 컨테이너 + MockWebServer stub
+**상태:** 실측 완료 ,  로컬, PostgreSQL 18.6 컨테이너 + MockWebServer stub
 
 ## 왜 이 실험을 했는가
 
@@ -31,7 +31,7 @@
 | 결제 3건 | ≥ 3 |
 | 같은 금액 5회 변환 | **5** |
 
-캐시가 없으므로 동일 금액·동일 시점에도 매번 네트워크로 나간다.
+캐시가 없으므로 동일 금액, 동일 시점에도 매번 네트워크로 나간다.
 
 ## 결과 2: 지연 — 외부 지연이 1:1로 결제에 더해진다
 
@@ -63,10 +63,10 @@
 
 ## 한계
 
-- 로컬 단일 호스트 측정이다. 실제 BOK ECOS 지연은 네트워크·해외 구간에 따라 다르며, 이 실험은 **주입한 지연에 대한 민감도**를 보인 것이지 운영 p50 을 주장하지 않는다
-- 외부 API rate limit·429 동작은 측정하지 않았다. 호출 빈도가 1/TTL 로 줄면 위험도 줄지만, 실제 quota 는 별도 확인이 필요하다
+- 로컬 단일 호스트 측정이다. 실제 BOK ECOS 지연은 네트워크, 해외 구간에 따라 다르며, 이 실험은 **주입한 지연에 대한 민감도**를 보인 것이지 운영 p50 을 주장하지 않는다
+- 외부 API rate limit, 429 동작은 측정하지 않았다. 호출 빈도가 1/TTL 로 줄면 위험도 줄지만, 실제 quota 는 별도 확인이 필요하다
 - 캐시는 프로세스 로컬이다. replica 간 값이 최대 TTL 만큼 다를 수 있다. 금전 정합성은 스냅샷 불변성으로 유지되지만, 이 불일치가 운영에서 문제가 되는지는 별도 관측이 필요하다
-- 60초 TTL·10분 max-stale 은 **측정이 아니라 판단**이다. 고시 주기(일 단위)와 결제 실패 허용 시간을 근거로 정했으며, 운영 분포를 보고 조정해야 한다
+- 60초 TTL, 10분 max-stale 은 **측정이 아니라 판단**이다. 고시 주기(일 단위)와 결제 실패 허용 시간을 근거로 정했으며, 운영 분포를 보고 조정해야 한다
 
 ## 결정에 미친 영향
 
@@ -94,7 +94,7 @@ http.client.requests{client.name=localhost, error=none, exception=none,
 - `BokEcosExchangeRateProvider` 가 주입받는 `RestClient.Builder` 는 Spring Boot 가 제공한다
 - Boot 는 micrometer-observation 이 있을 때 `RestClient` 에 자동으로 계측을 붙인다
 
-따라서 외부 호출 수·지연·상태가 이미 `http.client.requests` 로 노출된다. 새 카운터도, 로그 수집기도 필요 없었다.
+따라서 외부 호출 수, 지연, 상태가 이미 `http.client.requests` 로 노출된다. 새 카운터도, 로그 수집기도 필요 없었다.
 
 ### 이번에 바꾼 것
 
@@ -125,7 +125,7 @@ replica 수에 따른 외부 호출 배수를 **실측했다.** 이전 시도는
 
 `PayPalProperties.validateBaseUrl` 은 PayPal base URL 호스트를 `localhost`/`127.0.0.1`/`::1`/sandbox 로만 허용한다. 컨테이너 런타임(Colima VM)은 `--network host` 에서도 네트워크 네임스페이스를 분리해, 컨테이너의 `127.0.0.1` 이 호스트 stub 을 가리키지 않았다.
 
-**해결: 컨테이너를 쓰지 않고 호스트에서 직접 실행했다.** JDK 21 로 `bootJar` 결과물을 실행하고, PayPal stub·ECOS stub·Mailpit·k6 를 모두 호스트에서 돌렸다. 그러면 모든 프로세스가 같은 네임스페이스에서 `127.0.0.1` 을 공유한다.
+**해결: 컨테이너를 쓰지 않고 호스트에서 직접 실행했다.** JDK 21 로 `bootJar` 결과물을 실행하고, PayPal stub, ECOS stub, Mailpit, k6 를 모두 호스트에서 돌렸다. 그러면 모든 프로세스가 같은 네임스페이스에서 `127.0.0.1` 을 공유한다.
 
 ```text
 JDK 21 (host) + atlas-application.jar  :18090 (replica1), :18092 (replica2)
@@ -171,6 +171,6 @@ k6 (host, brew install k6)              : 부하 생성
 
 ### replica 측정의 한계
 
-- 호스트 단일 머신 측정이다. replica 간 네트워크 지연·DB 경쟁은 포함되지 않는다
+- 호스트 단일 머신 측정이다. replica 간 네트워크 지연, DB 경쟁은 포함되지 않는다
 - 결제율이 낮은 조건(vus=1)이었다. 높은 결제율에서 배수가 그대로 유지되는지는 별도 측정이 필요하다
-- 운영 PayPal/ECOS 대신 stub 을 썼다. 지연은 `PAYPAL_STUB_LATENCY_MS`·ECOS stub 으로 조절할 수 있으나, 이번 측정은 기본값(ECOS 80ms)이다
+- 운영 PayPal/ECOS 대신 stub 을 썼다. 지연은 `PAYPAL_STUB_LATENCY_MS`, ECOS stub 으로 조절할 수 있으나, 이번 측정은 기본값(ECOS 80ms)이다

@@ -1,16 +1,16 @@
 # EXP-028: global catalog listing UUID sort-key index
 
-**상태:** PostgreSQL 18.6 local synthetic data 측정 완료 · 운영 SLA 아님
+**상태:** PostgreSQL 18.6 local synthetic data 측정 완료 ,  운영 SLA 아님
 
 ## 목적과 범위
 
 Buyer `GET /api/products`의 global first-page query는 `ProductRepository.findListingPageByScope`에서 seller/product UUID를 sign-bit-transformed hex sort key로 만들고 `ORDER BY seller_sort_key, product_sort_key LIMIT 101`을 수행합니다. 기존 `product_seller_idx (seller_id, product_id)`는 이 global expression order와 맞지 않습니다.
 
-EXP-015의 100k Global plan은 parallel sequential scan + top-N heapsort, 101행 반환 20.652 ms / 2,038 shared-hit blocks였습니다. 이번 실험은 같은 ordering expression에 맞춘 B-tree가 실제 global listing filter와 keyword workloads에서 plan·시간을 바꾸는지 봅니다.
+EXP-015의 100k Global plan은 parallel sequential scan + top-N heapsort, 101행 반환 20.652 ms / 2,038 shared-hit blocks였습니다. 이번 실험은 같은 ordering expression에 맞춘 B-tree가 실제 global listing filter와 keyword workloads에서 plan, 시간을 바꾸는지 봅니다.
 
 ## 환경·데이터·workload
 
-- macOS arm64 · Colima disposable PostgreSQL 18.6 container, 단일 세션, image defaults
+- macOS arm64 ,  Colima disposable PostgreSQL 18.6 container, 단일 세션, image defaults
 - 100,000 Product, 100 Seller; 모든 Product `ACTIVE`, 모두 `ONLINE_STORE` available, Product당 Seller-SKU 1개
 - Keyword distribution: `broad` 10%, `needle` 1%. No category assignment; no price bounds; first page limit 101
 - Exact repository-shaped CTE, UUID expression sort keys, online-channel `EXISTS`, substring `position()` filter, and `LIMIT`

@@ -14,12 +14,12 @@
 
 ## 결정
 
-**판매자가 hot으로 표시한 SKU만 기존 queue로 보호. 대기 ticket은 K개 상한, 위치·재시도 계약 추가, 새 인프라 0건.**
+**판매자가 hot으로 표시한 SKU만 기존 queue로 보호. 대기 ticket은 K개 상한, 위치, 재시도 계약 추가, 새 인프라 0건.**
 
 1. **판매자 표시가 유일한 진입점.**
    - 기존 `PUT /api/sellers/{sellerId}/skus/{skuId}/admission-policy`로 K를 설정한 뒤 `PUT .../admission-policy/hot`으로 `hot_sku=true` 설정
    - 표시가 없으면 장바구니 경로는 지금과 완전히 동일. 재고 수량 자동 판정 미적용
-   - 재고 조회는 경로마다 다른 캐시·원격 값을 쓰므로 "재고 100 이하"를 게이트 조건으로 삼으면 같은 SKU가 인스턴스마다 다르게 라우팅
+   - 재고 조회는 경로마다 다른 캐시, 원격 값을 쓰므로 "재고 100 이하"를 게이트 조건으로 삼으면 같은 SKU가 인스턴스마다 다르게 라우팅
    - 따라서 판매자 의도를 정본으로 설정
 2. **기존 queue를 Campaign 없이 재사용.** 새 표, 새 큐, Redis 미생성.
    - 재사용 대상: `admission_counter` / Seller-SKU 전역 FIFO / `admission_ticket` / checkout slot / 만료 sweep / tombstone 정리
@@ -35,12 +35,12 @@
    - `estimatedWaitSeconds`는 확정 시간이 아니라 "slot이 TTL 안에 반드시 끝난다"는 보장만 쓴 상한
    - 클라이언트는 `Retry-After`보다 자주 조회하지 않는 계약이고, 조회 `GET`은 side effect 0건
 5. **장바구니 계약.**
-   - hot SKU가 든 장바구니 checkout은 `X-Atlas-Queue-Ticket` 헤더 필수. 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치·재시도 힌트), slot을 쥐었으면 통과
+   - hot SKU가 든 장바구니 checkout은 `X-Atlas-Queue-Ticket` 헤더 필수. 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치, 재시도 힌트), slot을 쥐었으면 통과
    - 한 장바구니에 hot SKU가 둘 이상이면 ticket 하나로 SKU 특정 불가 → 400으로 거절(가장 작은 규칙 적용)
    - checkout이 실패하면 같은 트랜잭션에서 ticket 상태 변경도 롤백 → slot 미소모. 성공하면 `CHECKOUT_SUBMITTED`로 전환하고 다음 대기 ticket을 승격
-6. **새 인프라·설정 0건.**
+6. **새 인프라, 설정 0건.**
    - 새 환경 변수/config key 미추가. K와 TTL은 기존 `atlas.admission.*` 값 사용, hot 여부는 DB의 판매자 표시
-   - Redis가 필요한 규모·효과는 ADR-0066이 이미 측정했고 이 경로는 Redis 없이 동작
+   - Redis가 필요한 규모, 효과는 ADR-0066이 이미 측정했고 이 경로는 Redis 없이 동작
 
 ## 근거
 
@@ -66,12 +66,12 @@ EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, �
 | `QUEUE_FULL`(join) | 0 | 180 (분해 회차) | 대기 ticket을 만들지 않고 shed |
 | `QUEUE_REQUIRED`/`QUEUE_WAITING`(checkout) | 0 | 180 / 2 (분해 회차) | ticket 없는 재시도와 미승격 대기 |
 | 시도당 order DB transaction | 1.92~2.90 | 0.645~2.17 | 감소 미확정(회차 변동, 주장하지 않음) |
-| 대기자가 만든 주문·예약 행 | — | 0 | 확인 |
+| 대기자가 만든 주문, 예약 행 | — | 0 | 확인 |
 | 동시 slot 최대 | — | 10/10/10 | K 이하 |
 
 - 남은 재고 81~84개는 팔리지 않은 수요가 아니라 실행 창 안에 승격되지 않은 대기 ticket의 몫. 창 이후 구매 완료는 미측정
-- 50,000 대기 ticket에서 위치 질의는 `Index Only Scan`으로 shared buffer 810·중앙값 7.28ms(앞선 대기 49,999)
-- 50,000명이 1초마다 폴링하면 초당 약 4천만 buffer 필요 → 대기 ticket 수를 K로 묶고 `Retry-After`로 폴링을 제한하는 결정 3·4의 근거
+- 50,000 대기 ticket에서 위치 질의는 `Index Only Scan`으로 shared buffer 810, 중앙값 7.28ms(앞선 대기 49,999)
+- 50,000명이 1초마다 폴링하면 초당 약 4천만 buffer 필요 → 대기 ticket 수를 K로 묶고 `Retry-After`로 폴링을 제한하는 결정 3, 4의 근거
 
 ## 대안
 
@@ -80,7 +80,7 @@ EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, �
 | Redis 재고 gate(ADR-0066) 단독 | ✗ 대기 상태, 위치, 재시도 계약 부재 |
 | Campaign 자동 생성 후 기존 join API 사용 | ✗ 판매 기획, TTL, 오픈 상태의 별도 수명주기 |
 | hot SKU ticket 무제한 발급과 위치, ETA 노출 | ✗ O(N²) 조회, 승격 전 만료 |
-| 매 폴링마다 `count(*)`로 정확 위치 계산 | △ 미채택. join·조회 시 한 번 세고 폴링 제한 |
+| 매 폴링마다 `count(*)`로 정확 위치 계산 | △ 미채택. join, 조회 시 한 번 세고 폴링 제한 |
 | 클라이언트(프런트)의 순서 결정 | ✗ 서버가 강제하지 않으면 새로고침, 다중 탭, 직접 API 호출로 우회 가능 |
 
 - Redis gate 단독: 2,000/s 처리량이 precheck와 구분되지 않았고, 이번 요구는 "대기 UX"를 포함
@@ -103,10 +103,10 @@ EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, �
 ## 재검토 조건
 
 - 운영에서 대기 p95가 `estimatedWaitSeconds`의 50%를 넘으면 TTL/K를 다시 고르거나 실제 승격 간격 기반 추정으로 전환
-- 운영에서 hot 표시 누락이 반복되면 판매자 UI·알림으로 보완
+- 운영에서 hot 표시 누락이 반복되면 판매자 UI, 알림으로 보완
 - 여러 hot SKU를 한 번에 사는 흐름이 필요해지면 ticket 목록을 받는 계약으로 확장
 - `QUEUE_FULL` 비율이 높으면 K/TTL 상향 또는 입장 전 대기 페이지로 대응
-- 50,000명·2,000/s를 직접 재현하면 이 결정의 수치를 재측정
+- 50,000명, 2,000/s를 직접 재현하면 이 결정의 수치를 재측정
 
 ## 한계
 

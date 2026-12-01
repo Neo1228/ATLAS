@@ -9,7 +9,7 @@
 EXP-033은 원격 GitHub Actions 4 vCPU 러너에서 체크아웃 부하를 측정해 약 130 HTTP RPS와 0.49% 드롭을 기록했습니다. 이 결과는 유용했지만 세 가지가 부족했습니다.
 
 1. **자원 귀속 불가.** k6 생성기, 애플리케이션, PostgreSQL, Prometheus가 같은 4 vCPU를 공유했습니다. 드롭이 애플리케이션 CPU 때문인지 생성기 때문인지 알 수 없습니다.
-2. **DB 신호 부재.** Hikari active max 2/10, pending 0만 기록됐고 PostgreSQL CPU·연결·버퍼 지표는 저장되지 않았습니다.
+2. **DB 신호 부재.** Hikari active max 2/10, pending 0만 기록됐고 PostgreSQL CPU, 연결, 버퍼 지표는 저장되지 않았습니다.
 3. **개선 비교 불가.** "무엇을 바꾸면 얼마나 좋아지는가"를 말하려면 동일 조건의 두 측정이 필요합니다.
 
 동시에 로컬 개발 장비(11 CPU / 18 GiB)를 전부 쓰는 측정은 재현이 불가능합니다. 개발자마다 다른 결과가 나오고, 그 수치는 ATLAS가 아니라 그 장비를 설명합니다.
@@ -17,10 +17,10 @@ EXP-033은 원격 GitHub Actions 4 vCPU 러너에서 체크아웃 부하를 측�
 ## 결정
 
 1. **노드 스펙을 명시적으로 고정한다.** `로컬 산출물/compose.capacity-node.yaml`에 애플리케이션 `cpus: 2.0` / `mem_limit: 2g`, PostgreSQL `cpus: 2.0` / `mem_limit: 2g` / `max_connections=60` / `shared_buffers=256MB`를 선언한다. 실험 문서는 이 값을 "노드 스펙"으로 인용한다.
-2. **단일 노드에서 먼저 한계를 재현한다.** 포화 신호(드롭, p95 급증, Hikari pending, PG 연결·버퍼)를 지표로 특정한 뒤에만 확장을 논한다.
+2. **단일 노드에서 먼저 한계를 재현한다.** 포화 신호(드롭, p95 급증, Hikari pending, PG 연결, 버퍼)를 지표로 특정한 뒤에만 확장을 논한다.
 3. **분산 단계는 애플리케이션 replica만 늘린다.** `로컬 산출물/compose.capacity-distributed.yaml`은 동일한 per-container 스펙의 replica 3개를 nginx round-robin 뒤에 둔다. PostgreSQL은 그대로 둔다. 따라서 개선 폭은 "replica 수"에 귀속된다.
 4. **인스턴스별로 scrape한다.** `observability/prometheus-distributed.yml`은 `app-a`/`app-b`/`app-c`를 각각 target으로 등록하고 `instance_name` 라벨을 붙인다. 합산 평균은 포화를 숨기기 때문이다.
-5. **패널 캡처를 코드로 남긴다.** `grafana/dashboards/atlas-capacity.json`과 `scripts/capture-grafana-panels.mjs`(로컬 전용)로 지표별 창을 고정 캡처하고, 창·크기·해시를 `manifest.json`에 기록한다.
+5. **패널 캡처를 코드로 남긴다.** `grafana/dashboards/atlas-capacity.json`과 `scripts/capture-grafana-panels.mjs`(로컬 전용)로 지표별 창을 고정 캡처하고, 창, 크기, 해시를 `manifest.json`에 기록한다.
 
 ## 근거
 
@@ -38,7 +38,7 @@ EXP-033은 원격 GitHub Actions 4 vCPU 러너에서 체크아웃 부하를 측�
 | DB도 함께 확장 | 앱과 DB 중 무엇이 효과를 냈는지 구분 불가 |
 | 캐시/큐/read replica 선도입 | EXP-032에서 필요성 근거가 아직 없음. 원인을 가림 |
 | Hikari pool 확대 | DB 병목 시 대기를 옮길 뿐. 처리량 증가 아님 |
-| 스크린샷 수동 첨부 | 창·크기·버전이 사라져 재현 불가 |
+| 스크린샷 수동 첨부 | 창, 크기, 버전이 사라져 재현 불가 |
 
 ## 결과와 한계
 

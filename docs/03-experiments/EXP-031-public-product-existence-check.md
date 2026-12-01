@@ -1,6 +1,6 @@
 # EXP-031: 공개 상품 존재 확인 비용
 
-**상태:** PostgreSQL 18.6 로컬 합성 측정 · 운영 SLA 아님
+**상태:** PostgreSQL 18.6 로컬 합성 측정 ,  운영 SLA 아님
 
 ## 목적과 범위
 
@@ -26,9 +26,9 @@
 ## 해석과 한계
 
 - SQL 시간만으로 약 4.5배, round trip은 3회 → 1회로 줄었습니다. 절대값이 작은 이유는 두 경로 모두 인덱스 단일 조회이기 때문입니다
-- 이 표에 포함되지 않은 차이가 더 큽니다. 변경 전 경로는 JPA entity hydration, `@ElementCollection` channel map 로딩, SKU 응답 변환·정렬, 카테고리 정렬, 그리고 버려질 `ProductListingResponse` 조립을 수행합니다. 이 실험은 그 JVM/ORM 비용을 측정하지 않았으므로 배수로 주장하지 않습니다
+- 이 표에 포함되지 않은 차이가 더 큽니다. 변경 전 경로는 JPA entity hydration, `@ElementCollection` channel map 로딩, SKU 응답 변환, 정렬, 카테고리 정렬, 그리고 버려질 `ProductListingResponse` 조립을 수행합니다. 이 실험은 그 JVM/ORM 비용을 측정하지 않았으므로 배수로 주장하지 않습니다
 - 리뷰 목록 응답은 여전히 `product_review` 집계(`summary`)와 페이지 조회를 수행합니다. 이 변경은 그 앞단의 불필요한 상세 조립만 제거합니다
-- 로컬 단일 세션 측정이며 HTTP latency·동시 부하·운영 분포로 일반화하지 않습니다
+- 로컬 단일 세션 측정이며 HTTP latency, 동시 부하, 운영 분포로 일반화하지 않습니다
 
 ## 재현
 

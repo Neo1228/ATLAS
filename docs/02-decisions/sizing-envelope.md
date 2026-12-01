@@ -4,7 +4,7 @@
 
 ## 1. 왜 자체 기준이 필요한가
 
-알리바바 Double 11 2020 피크 **583,000 transactions/s** 기록. 초당 주문 58만 건 상당, 단일 PostgreSQL로 불가(샤딩·전용 캐시·전용 큐·전용 검색 계층 전제). ATLAS는 modular monolith 1개 + PostgreSQL 1개로 시작했으므로 같은 숫자를 목표로 잡으면 설계가 아닌 모방.
+알리바바 Double 11 2020 피크 **583,000 transactions/s** 기록. 초당 주문 58만 건 상당, 단일 PostgreSQL로 불가(샤딩, 전용 캐시, 전용 큐, 전용 검색 계층 전제). ATLAS는 modular monolith 1개 + PostgreSQL 1개로 시작했으므로 같은 숫자를 목표로 잡으면 설계가 아닌 모방.
 
 반대로 "로컬에서 130 RPS"를 용량으로 부르면 과소평가. 그 130 RPS는 2 vCPU 컨테이너에서 **PostgreSQL이 이미 2코어를 전부 쓰던** 상태(EXP-035).
 
@@ -14,11 +14,11 @@
 
 | Tier | 의미 | 피크 주문 TPS | 피크 읽기 RPS | 전제 인프라 |
 | --- | --- | ---: | ---: | --- |
-| **T0 로컬 검증** | 개발·회귀 확인 | < 1 | < 50 | 단일 노드, 2 vCPU |
+| **T0 로컬 검증** | 개발, 회귀 확인 | < 1 | < 50 | 단일 노드, 2 vCPU |
 | **T1 초기 상용** | 소규모 셀러 마켓 | 5 | 500 | 앱 2대 + PG 1대(4 vCPU) + pooler |
 | **T2 성장** | 카테고리 확장, 프로모션 | 50 | 5,000 | 앱 4–6대 + PG 8 vCPU + read replica + Redis |
 | **T3 피크 이벤트** | 타임세일, 한정 판매 | 300 | 30,000 | 앱 오토스케일 + PG 16 vCPU + replica 2 + Redis cluster |
-| **T4 참조 상한** | 업계 최상위(모방 대상 아님) | 583,000 | 수백만 | 샤딩·전용 계층 |
+| **T4 참조 상한** | 업계 최상위(모방 대상 아님) | 583,000 | 수백만 | 샤딩, 전용 계층 |
 
 T4는 알리바바 수치를 **경계 표시**로만 사용. ATLAS 로드맵 목표는 **T2 → T3**.
 
@@ -36,7 +36,7 @@ ATLAS 가정(명시적, 측정 아님):
 | 파라미터 | 값 | 근거 |
 | --- | --- | --- |
 | 세션/일 | 2 | 재방문 탐색 패턴 가정 |
-| 요청/세션 | 40 | 목록 6 + 상세·장바구니·주문 흐름 |
+| 요청/세션 | 40 | 목록 6 + 상세, 장바구니, 주문 흐름 |
 | 피크계수 | 5 | 업무 시간 집중 가정. 이벤트 오픈은 별도 |
 | 주문/DAU/일 | 0.02 | 50명 중 1명 구매 가정 |
 
@@ -91,7 +91,7 @@ T3에서 pooler 없이 120 연결 유지 시 PostgreSQL은 연결 관리에 CPU 
 transaction mode 전제([EXP-118](../03-experiments/EXP-118-multi-instance-assumption-audit.md) H5, [ADR-0107](adr/ADR-0107-multi-instance-shared-state-guards.md)). transaction pooling은 서버 연결을 transaction 동안만 고정. ATLAS가 연결에 기대는 세 항목을 PgBouncer 1.24.1(`pool_mode=transaction`) 뒤에서 확인.
 
 1. **session advisory lock.** 운영 코드의 session 범위 advisory lock은 만료 sweep 잠금 1곳뿐, 락 연결의 transaction 안에서 잡는 transaction 범위 lock으로 전환. session lock은 PgBouncer 뒤에서 상호 배제 상실 또는 sweep 정지와 서버 연결 lock 잔존.
-2. **시작 매개변수.** 기본 `ATLAS_DB_URL`은 `options=-c statement_timeout=...`로 시간 제한 세 개 적용. PgBouncer는 이 연결을 `unsupported startup parameter in options: statement_timeout`으로 거절. `track_extra_parameters`에 세 이름을 넣으면 연결은 성립하지만 세 값 모두 `SHOW` 0(미적용). DB 역할에 둔 값(`ALTER ROLE atlas IN DATABASE atlas SET statement_timeout = '30s'` 등)은 `options` 없는 연결에서 PgBouncer 뒤에서도 30s·5s·1min으로 적용. pooler 도입 시 URL에서 `options`를 빼고 역할 설정으로 이전한 뒤 `SHOW`로 확인. `ignore_startup_parameters=options`는 PgBouncer 문서대로 `options` 안의 모르는 매개변수를 무시하므로 역시 시간 제한 누락(미실행).
+2. **시작 매개변수.** 기본 `ATLAS_DB_URL`은 `options=-c statement_timeout=...`로 시간 제한 세 개 적용. PgBouncer는 이 연결을 `unsupported startup parameter in options: statement_timeout`으로 거절. `track_extra_parameters`에 세 이름을 넣으면 연결은 성립하지만 세 값 모두 `SHOW` 0(미적용). DB 역할에 둔 값(`ALTER ROLE atlas IN DATABASE atlas SET statement_timeout = '30s'` 등)은 `options` 없는 연결에서 PgBouncer 뒤에서도 30s, 5s, 1min으로 적용. pooler 도입 시 URL에서 `options`를 빼고 역할 설정으로 이전한 뒤 `SHOW`로 확인. `ignore_startup_parameters=options`는 PgBouncer 문서대로 `options` 안의 모르는 매개변수를 무시하므로 역시 시간 제한 누락(미실행).
 3. **prepared statement.** PgJDBC는 같은 문장 5회째부터 이름 있는 서버 prepared statement 사용. `max_prepared_statements=0`이면 `prepared statement "S_1" does not exist`(SQLSTATE 26000)로 실패, 200(문서 기본값)이면 오류 부재. 0으로 두는 PgBouncer라면 JDBC `prepareThreshold=0` 사용.
 
 ### 3.5 캐시 계층
@@ -102,7 +102,7 @@ transaction mode 전제([EXP-118](../03-experiments/EXP-118-multi-instance-assum
 캐시 필요 조건 = (읽기 RPS_peak × DB 조회 비중 × 평균 DB 시간) > DB 코어 여유
 ```
 
-EXP-035 실측에서 100k 상품 기준 읽기 1건이 PostgreSQL CPU를 약 **0.33 ms** 사용(단일 노드 20 it/s=120 RPS에서 PG 2코어 100% 근사). T2의 5,000 RPS를 캐시 없이 처리하면 **1,650 ms CPU/초 ≈ 1.65 코어**가 목록 조회에만 필요. 여기에 상세·주문까지 더하면 8 vCPU로 부족.
+EXP-035 실측에서 100k 상품 기준 읽기 1건이 PostgreSQL CPU를 약 **0.33 ms** 사용(단일 노드 20 it/s=120 RPS에서 PG 2코어 100% 근사). T2의 5,000 RPS를 캐시 없이 처리하면 **1,650 ms CPU/초 ≈ 1.65 코어**가 목록 조회에만 필요. 여기에 상세, 주문까지 더하면 8 vCPU로 부족.
 
 ATLAS 기준:
 
@@ -110,9 +110,9 @@ ATLAS 기준:
 | --- | --- | --- |
 | T1 | 미사용 | DB 여유 충분 |
 | T2 | 목록 첫 페이지 + 상세 (TTL 짧게) | 위 계산상 DB 코어 부족 |
-| T3 | 위 + 카테고리·가격 필터 결과 | 읽기 폭증 |
+| T3 | 위 + 카테고리, 가격 필터 결과 | 읽기 폭증 |
 
-**중요:** 캐시에는 정합성 계약 필요. ATLAS는 재고·주문·결제 무캐시. 캐시 대상은 **상품 목록/상세의 표시용 데이터**로 한정, TTL·무효화 규칙 문서화.
+**중요:** 캐시에는 정합성 계약 필요. ATLAS는 재고, 주문, 결제 무캐시. 캐시 대상은 **상품 목록/상세의 표시용 데이터**로 한정, TTL, 무효화 규칙 문서화.
 
 ## 4. 외부 사례와의 대응
 
@@ -139,18 +139,18 @@ ATLAS 기준:
 
 ### 5.1 resume 동작
 
-재방문 사용자는 이전 장바구니 승계. 시나리오는 쓰기 전 **기존 장바구니 선조회**, 쓴 뒤 **즉시 재조회로 반영 여부 검증**. 이 read-after-write 검증은 캐시·read replica 도입 시 가장 먼저 깨지는 지점이므로 명시적으로 측정.
+재방문 사용자는 이전 장바구니 승계. 시나리오는 쓰기 전 **기존 장바구니 선조회**, 쓴 뒤 **즉시 재조회로 반영 여부 검증**. 이 read-after-write 검증은 캐시, read replica 도입 시 가장 먼저 깨지는 지점이므로 명시적으로 측정.
 
 ### 5.2 핫키 편중
 
-균등 분포 부하는 실제 프로모션 미반영. 시나리오는 `HOT_SELLER_SHARE`로 일정 비율 세션을 한 셀러에 고정, 락 경쟁·핫 파티션 노출.
+균등 분포 부하는 실제 프로모션 미반영. 시나리오는 `HOT_SELLER_SHARE`로 일정 비율 세션을 한 셀러에 고정, 락 경쟁, 핫 파티션 노출.
 
 ## 6. 인프라 선택의 근거
 
 | 선택 | 근거 수치 | ATLAS 적용 |
 | --- | --- | --- |
 | 캐시 도입 | Facebook NSDI'13: 장애 시 hit rate가 4분 내 35%, 최대 50%까지 회복; 서버 1대 손실을 99% 완화 | 캐시는 **실패 시 origin 보호**까지 설계 대상. hit ratio 단독 판단 금지 |
-| 캐시 워밍 | 동일 논문: 90% hit rate 도달에 수 시간 | 배포·재시작 시 origin 폭주 전제 |
+| 캐시 워밍 | 동일 논문: 90% hit rate 도달에 수 시간 | 배포, 재시작 시 origin 폭주 전제 |
 | read replica | Aurora SIGMOD'17: 1,000→10,000 writes/s에서 lag 2.62→5.38 ms. MySQL은 1초→300초 | replica는 **낙관적 하한**. ATLAS read-after-write 경로는 replica 전송 제외 |
 | replica offload | GitHub freno: replica로 30% 라우팅, 지연 작업은 lag 기반 대기(<600ms p95) | ATLAS read offload 상한은 30% 수준으로 보수적으로 |
 | pooler | PgBouncer 45K→210K q/s, 128 연결 고정, PG CPU 22→97% | 연결 증설이 아니라 **다중화**가 해법 |
@@ -160,5 +160,5 @@ ATLAS 기준:
 
 - 세션/일, 요청/세션, 피크계수는 **가정**, 실제 트래픽 로그로 대체 필요
 - `TPC_ATLAS`는 캐시 없는 단일 측정에서 나온 **하한**
-- AWS 인스턴스 `max_connections` 기본값은 버전·파라미터 그룹에 따라 상이, 배포 시 실제 값 확인 필요
+- AWS 인스턴스 `max_connections` 기본값은 버전, 파라미터 그룹에 따라 상이, 배포 시 실제 값 확인 필요
 - T3의 오토스케일 전제는 이 저장소에 아직 미구현. 이 문서는 **목표 상태** 정의, 도달 여부는 별도 측정으로 확인

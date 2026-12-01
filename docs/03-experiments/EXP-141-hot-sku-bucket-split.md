@@ -30,34 +30,34 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 | p95 | ≤ 300 ms |
 | p99 | ≤ 1 s |
 | 재고 보존 | `reserved+claimed=1,000`, `available=0`, 초과 판매 0 |
-| 오류 | Hikari timeout 0, `55P03`·예약 타임아웃 0 |
-| 조회 동일성 | 1,000개 무작위에서 `/availability`·`findStock`이 합계와 ±0 |
+| 오류 | Hikari timeout 0, `55P03`, 예약 타임아웃 0 |
+| 조회 동일성 | 1,000개 무작위에서 `/availability`, `findStock`이 합계와 ±0 |
 
 - 재고 보존 검증: k6 teardown INVARIANT
 - 버킷 팔 보존 상세: capacityConserved true, notOversold true
 
-하나라도 미달이면 버킷 동작을 기본값으로 미적용(옵트인 플래그로 두거나 폐기). 기준 확인 뒤 임계값·부하 조건 변경 판정 0건.
+하나라도 미달이면 버킷 동작을 기본값으로 미적용(옵트인 플래그로 두거나 폐기). 기준 확인 뒤 임계값, 부하 조건 변경 판정 0건.
 
 ### 방법
 
 - 구현(프로토타입, 측정 뒤 제거):
   - `atlas-inventory-location` 재고를 `inventory_location_stock_bucket` 8행으로 분할
-  - 예약은 idempotency key·SKU로 시작 버킷을 정하고 부족하면 8회까지 대체
+  - 예약은 idempotency key, SKU로 시작 버킷을 정하고 부족하면 8회까지 대체
   - 예약 item이 버킷 번호를 가져 claim / release / expiry / restore가 같은 버킷 복원. `/availability`, `findStock`은 버킷 합계 뷰 독취
   - 기준 미달로 이 코드는 브랜치에서 제거 → `inventory-location`은 단일 행 경로 유지. 제거 파일: V26 마이그레이션, 버킷 repository/service/projection 변경, 버킷 테스트 2개
 - k6 한도 조정 배경:
   - EXP-131의 2,000/s 팔은 k6 요약 없이 14초쯤에 종료. 그때 k6 컨테이너 RSS 918MiB/1GiB(EXP-131 실행 산출물 `docker-stats.log`)
   - 하네스는 k6에 1g 한도를 준 상태에서 3,000 VU까지 만들도록 선언
   - 이번 실행은 k6 한도를 3g로 올리고 `OOMKilled`, `ExitCode`를 `k6-container.txt`에 기록. 앱, DB 자원 한도와 부하 조건은 불변
-- 스택: 하네스 compose 그대로. 앱 1대(3 CPU/2g), 위치 서비스 1대(1 CPU/1g), 주문 DB·위치 DB 각 1대, k6 1대(1 CPU/3g)
-- 호스트: 측정 잠금 아래 실행. 시작·끝 load1과 같은 시간 다른 실험 스택 유무를 기록
+- 스택: 하네스 compose 그대로. 앱 1대(3 CPU/2g), 위치 서비스 1대(1 CPU/1g), 주문 DB, 위치 DB 각 1대, k6 1대(1 CPU/3g)
+- 호스트: 측정 잠금 아래 실행. 시작, 끝 load1과 같은 시간 다른 실험 스택 유무를 기록
 - 수치는 k6 `summary.json`과 `report.json`에서 도출. 결론은 완료율, dropped, 지연, 재고 불변식
 
 ## 결과
 
 - 조건: `RATES=2000 DURATION=60s STOCK=1000`, 하네스 그대로
   - 앱 1대 3 CPU/2g, 위치 1 CPU/1g, 주문 DB 2 CPU, k6 3g
-- 측정 잠금 아래 실행. 시작 load1 3.82·끝 7.33, 같은 시간 다른 `atlasexp` 스택 0건
+- 측정 잠금 아래 실행. 시작 load1 3.82, 끝 7.33, 같은 시간 다른 `atlasexp` 스택 0건
 - k6 컨테이너는 `OOMKilled=false ExitCode=0`으로 종료, 요약 생성
 
 | 지표 | 기준 | 측정 | 판정 |
@@ -67,7 +67,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 | p95 | ≤ 300 ms | 4,115.8 ms | 미달 |
 | p99 | ≤ 1 s | 4,508.3 ms | 미달 |
 | 재고 보존 | `reserved+claimed=1,000`, `available=0`, 초과 판매 0 | available 0, reserved 1,000, claimed 0 | 충족 |
-| 오류 | Hikari timeout 0, `55P03`·예약 타임아웃 0 | Hikari timeout 0, 앱 ERROR 0줄, 정착 뒤 nonterminal 0 | 충족 |
+| 오류 | Hikari timeout 0, `55P03`, 예약 타임아웃 0 | Hikari timeout 0, 앱 ERROR 0줄, 정착 뒤 nonterminal 0 | 충족 |
 
 자원 사용(측정 구간 평균/최대, 컨테이너 한도):
 
@@ -78,7 +78,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 | location | 82.6% | 102.4% | 100% |
 | k6 | 48.1% | 73.3% | — |
 
-- 예약 응답 p95 1,208 ms·거절 응답 p95 4,120 ms
+- 예약 응답 p95 1,208 ms, 거절 응답 p95 4,120 ms
 
 - k6 한도를 3g로 올린 이번 실행은 종료 코드 0으로 요약 생성
   - EXP-131의 2,000/s 팔 미완료 원인을 k6 메모리 한도로 단정하려면 1g에서 `OOMKilled=true`를 직접 잡아야 하는데, 그 실행은 컨테이너를 `--rm`으로 지워 확인 불가
@@ -88,8 +88,8 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 
 - 같은 하네스, 같은 조건(`RATES=2000 DURATION=60s STOCK=1000`)을 버킷 코드가 없는 `origin/main`(134d625c) 워크트리에서 측정. 스택, 자원 한도, k6 3g는 버킷 팔과 동일
 - 12:35–12:50 창에서 측정 잠금(태그 `hscontrol2`) 아래 실행. 시작 load1 3.11, 끝 7.61, 구간 최대 7.91
-- 시작·끝 시점에 `atlasexp` 라벨 컨테이너 0건, 측정 중에도 외부 `atlasexp` 표본 0(구간 load1 상승은 이 하네스 자신의 스택 몫)
-- 10:16·10:21 재측정은 `RESULTS_DIR` 상대 경로 오류로 k6 `summary.json` 미생성이라 폐기, 이번 창은 절대 경로로 재측정
+- 시작, 끝 시점에 `atlasexp` 라벨 컨테이너 0건, 측정 중에도 외부 `atlasexp` 표본 0(구간 load1 상승은 이 하네스 자신의 스택 몫)
+- 10:16, 10:21 재측정은 `RESULTS_DIR` 상대 경로 오류로 k6 `summary.json` 미생성이라 폐기, 이번 창은 절대 경로로 재측정
 
 | 지표 | 기준 | 측정 | 판정 |
 |---|---|---|---|
@@ -112,7 +112,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 | location | 67.5% | 103.2% | 100% |
 | k6 | 56.7% | 99.5% | — |
 
-- k6 웜업·측정 컨테이너 모두 `OOMKilled=false ExitCode=0`으로 종료
+- k6 웜업, 측정 컨테이너 모두 `OOMKilled=false ExitCode=0`으로 종료
 
 | 지표 | 버킷 8개 팔 | 대조군(버킷 없음) | 차이(대조군−버킷) |
 |---|---|---|---|
@@ -142,7 +142,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 
 ## 판단
 
-**버킷 8개 분할로 970.1/s까지 상승(대조군 602.1/s, +368.0/s)했으나 사전 기준 네 개 모두 미달 → ADR-0122 미채택. 새 한계는 주문 DB 2코어·앱 3코어와 거절 주문 총비용.**
+**버킷 8개 분할로 970.1/s까지 상승(대조군 602.1/s, +368.0/s)했으나 사전 기준 네 개 모두 미달 → ADR-0122 미채택. 새 한계는 주문 DB 2코어, 앱 3코어와 거절 주문 총비용.**
 
 ## 한계
 
@@ -150,8 +150,8 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 - 대조군도 기준을 크게 미달해 "버킷이 기준을 넘게 한다"는 가설은 기각
 - 버킷 효과 크기는 단일 표본 추정값
 - 대조군 측정은 시작 load1 3.11, 끝 7.61, 구간 최대 7.91, 외부 `atlasexp` 표본 0. load1 상승분에는 이 하네스 자신의 스택이 포함되므로 외부 오염과 무관
-- 하네스는 앱 1대·위치 서비스 1대로, 운영의 다중 인스턴스 구성과 대기 위치가 다를 가능성
-- 버킷 수 8은 이 조건에서 고른 값이 아니라 구현 상수. 다른 재고·도달률에서의 최적 여부는 미측정
+- 하네스는 앱 1대, 위치 서비스 1대로, 운영의 다중 인스턴스 구성과 대기 위치가 다를 가능성
+- 버킷 수 8은 이 조건에서 고른 값이 아니라 구현 상수. 다른 재고, 도달률에서의 최적 여부는 미측정
 - 버킷 사이 재고는 미재분배, 한 버킷이 비면 대체 탐색이 최대 8행을 독취
 - 한 줄 예약 수량이 버킷 하나의 판매 가능 수량을 넘으면 재고가 남아 있어도 거절 가능(하네스는 1개 단위라 해당 없음)
 - k6 1g에서의 `OOMKilled`를 직접 잡지 못해, EXP-131 2,000/s 팔의 실패 원인은 정황 근거까지

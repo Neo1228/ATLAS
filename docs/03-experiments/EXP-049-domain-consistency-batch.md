@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 1 | 운영자가 지급을 FAILED 로 처리하면 같은 기간을 다시 요청할 수 없다 | V56: 기간 유니크를 `state <> 'FAILED'` 부분 인덱스로 교체. 같은 키 재요청은 FAILED 를 그대로 보여주고, 새 키는 새 지급을 만든다 | `SettlementPayoutFailureRetryIntegrationTest` |
 | 2 | 승격된 대기열 티켓이 가입 시점 만료를 유지해, 오래 기다린 구매자의 슬롯이 즉시 만료된다 | 승격 시 `expires_at = 획득 시각 + 그 티켓 캠페인의 TTL` | `AdmissionPromotionCheckoutWindowIntegrationTest` |
-| 3 | 결제 시도 전 checkout 취소가 `CANCEL_PENDING` 에 영구 정체되고, 이후 reconcile 이 새 PayPal 주문을 만든다 | 결제 시도 행 펜스(`abandonUnstartedCheckout`) 성공 시에만 예약 해제·`CANCELLED` | `CheckoutCancelWithoutAttemptIntegrationTest` |
+| 3 | 결제 시도 전 checkout 취소가 `CANCEL_PENDING` 에 영구 정체되고, 이후 reconcile 이 새 PayPal 주문을 만든다 | 결제 시도 행 펜스(`abandonUnstartedCheckout`) 성공 시에만 예약 해제, `CANCELLED` | `CheckoutCancelWithoutAttemptIntegrationTest` |
 | 4 | FX provider 가 null 을 돌려주면 500 | null 을 캐시하지 않고 `PAYMENT_PROVIDER_UNAVAILABLE`(503) | `FxConversionServiceProviderUnavailableTest` |
 | 5 | 결제 완료 캠페인 주문 취소가 200 no-op | `CONFLICT`(409), 환불 경로 안내 | `PaidOrderCancelContractIntegrationTest` |
 | 6 | 환불 idempotency key 가 전 판매자에 걸쳐 전역 유니크 | V57: `(order_id, idempotency_key)` 유니크. 한 checkout 의 여러 판매자가 같은 키를 써도 payment 계층에서 충돌하지 않도록 provider 키를 `order:<orderId>:<key>` 로 저장 | `OrderRefundLifecycleIntegrationTest#refundIdempotencyKeyIsScopedToOrderSoOtherSellersCanReuseIt` |

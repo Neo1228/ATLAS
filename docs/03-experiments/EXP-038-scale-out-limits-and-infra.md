@@ -1,10 +1,10 @@
 # EXP-038: 스케일 아웃의 다음 한계와 필요한 인프라
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary·EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
 
 **추적 이슈:** [#351](https://github.com/Neo1228/ATLAS/issues/351)
 
-**상태:** 진행 중 · 측정값은 실제 실행 결과만 기록
+**상태:** 진행 중 ,  측정값은 실제 실행 결과만 기록
 
 ## 목적
 
@@ -17,7 +17,7 @@ EXP-037은 앱 2 vCPU replica 3개로 80 it/s(480 HTTP RPS)까지 드롭 0을 �
 | 한계 | 계산 | 예상 발생 지점 |
 | --- | --- | --- |
 | PostgreSQL 연결 | replica당 Hikari 10 × 3 = 30, `max_connections=60` | 6 replica에서 60 도달 |
-| PostgreSQL CPU | EXP-037에서 3 replica·80 it/s에 31% | 약 250 it/s 부근 |
+| PostgreSQL CPU | EXP-037에서 3 replica, 80 it/s에 31% | 약 250 it/s 부근 |
 | 앱 CPU | replica당 약 26 it/s 소화(80 it/s ÷ 3, CPU 39%) | replica 수에 비례해 상승 |
 | 로드밸런서 | nginx worker_connections 4096, keepalive 64 | 훨씬 뒤 |
 | 스케줄러 작업 | replica마다 실행되나 sweep은 advisory lock으로 1개만 | 앱 CPU에 흡수 |
@@ -60,7 +60,7 @@ HikariCP 위키가 제시하는 출발점은 `connections = (core_count × 2) + 
 
 ### 다음 실험: 풀 크기를 공식에 맞춰 재측정
 
-같은 160 it/s에서 `maximumPoolSize`를 10 → 5로 낮추고 결과가 나빠지는지 확인합니다. 나빠지지 않는다면, 남은 지연은 연결 수가 아니라 **연결 획득 자체의 비용**(트랜잭션 경계·풀 대기)이므로 PgBouncer 도입 근거가 됩니다.
+같은 160 it/s에서 `maximumPoolSize`를 10 → 5로 낮추고 결과가 나빠지는지 확인합니다. 나빠지지 않는다면, 남은 지연은 연결 수가 아니라 **연결 획득 자체의 비용**(트랜잭션 경계, 풀 대기)이므로 PgBouncer 도입 근거가 됩니다.
 
 | Offered it/s | Pool | 완료/계획 | 드롭 | p95 (ms) |
 | ---: | ---: | ---: | ---: | ---: |
@@ -112,7 +112,7 @@ HikariCP 위키가 제시하는 출발점은 `connections = (core_count × 2) + 
 - pooler 적용 후 p95 거의 동일 → 연결 획득 비용이 주 원인은 아님
 - 앱 CPU와 PG CPU 모두 천장이 아님
 
-남은 후보는 **개별 요청의 DB 작업량**(쿼리 수·인덱스)과 **1 vCPU PostgreSQL의 처리 상한**입니다. 다음 실험에서 이 둘을 분리해야 합니다.
+남은 후보는 **개별 요청의 DB 작업량**(쿼리 수, 인덱스)과 **1 vCPU PostgreSQL의 처리 상한**입니다. 다음 실험에서 이 둘을 분리해야 합니다.
 
 ### replica를 늘렸을 때
 
@@ -121,7 +121,7 @@ HikariCP 위키가 제시하는 출발점은 `connections = (core_count × 2) + 
 
 ## 전 도메인 시나리오 (결제·이행·정산 포함)
 
-읽기·장바구니만 보던 기존 시나리오를 **플랫폼 전체 슬라이스**로 확장했습니다(`load-tests/full-domain-capacity.js`). 한 iteration은 다음 9단계를 순서대로 수행하고, 각 단계는 이전 단계 성공에 조건부입니다.
+읽기, 장바구니만 보던 기존 시나리오를 **플랫폼 전체 슬라이스**로 확장했습니다(`load-tests/full-domain-capacity.js`). 한 iteration은 다음 9단계를 순서대로 수행하고, 각 단계는 이전 단계 성공에 조건부입니다.
 
 ```text
 목록 → 검색 → 상세 → 장바구니 조회 → 담기 → read-after-write → 체크아웃 → 결제 → 배송 → 정산서 조회
@@ -154,11 +154,11 @@ HikariCP 위키가 제시하는 출발점은 `connections = (core_count × 2) + 
 1. 카탈로그 시드가 `inventory_pool`을 만들지 않았습니다.
 2. V16 마이그레이션은 **당시 존재하던 seller**에게만 DEFAULT location을 만들기 때문에, 스크립트가 나중에 만든 2,000 seller에게는 location이 없었습니다.
 
-이를 시드에 반영해 location → inventory 순서로 생성하도록 고쳤고, 기존 2M 데이터에 4M 재고 풀을 추가하는 데 **74초**가 걸렸습니다. 이 수정 없이는 결제·이행·정산을 **한 번도 측정할 수 없었습니다.**
+이를 시드에 반영해 location → inventory 순서로 생성하도록 고쳤고, 기존 2M 데이터에 4M 재고 풀을 추가하는 데 **74초**가 걸렸습니다. 이 수정 없이는 결제, 이행, 정산을 **한 번도 측정할 수 없었습니다.**
 
 ### 결제 측정의 한계
 
-로컬 스택은 `ATLAS_PAYMENT_PROVIDER=disabled`입니다. 따라서 `/orders/{id}/payment`는 PayPal을 호출하지 않고 로컬 상태 전이만 기록합니다. 이 실험은 **결제 상태 기계·재고 확정·정산 기록 경로**를 측정하며, **PayPal 응답 지연이나 외부 실패율은 측정하지 않습니다.** 이 구분은 의도적이며, 외부 provider 지연은 별도 실험(MockWebServer 또는 Sandbox)이 필요합니다.
+로컬 스택은 `ATLAS_PAYMENT_PROVIDER=disabled`입니다. 따라서 `/orders/{id}/payment`는 PayPal을 호출하지 않고 로컬 상태 전이만 기록합니다. 이 실험은 **결제 상태 기계, 재고 확정, 정산 기록 경로**를 측정하며, **PayPal 응답 지연이나 외부 실패율은 측정하지 않습니다.** 이 구분은 의도적이며, 외부 provider 지연은 별도 실험(MockWebServer 또는 Sandbox)이 필요합니다.
 
 ## 분산 환경: replica 손실과 로드밸런서
 
@@ -175,7 +175,7 @@ HikariCP 위키가 제시하는 출발점은 `connections = (core_count × 2) + 
 
 ### 남은 한계
 
-감지 구간의 실패는 `proxy_next_upstream_tries 3`으로도 완전히 없어지지 않았습니다. 원인은 keepalive 연결 재사용입니다. 이미 열린 연결이 죽은 peer에 물려 있으면 재시도가 새 연결을 만들지 않습니다. 완전 제거에는 `proxy_next_upstream_timeout`·`keepalive` 조정 또는 애플리케이션 측 재시도가 필요하며, 이는 별도 과제로 남깁니다.
+감지 구간의 실패는 `proxy_next_upstream_tries 3`으로도 완전히 없어지지 않았습니다. 원인은 keepalive 연결 재사용입니다. 이미 열린 연결이 죽은 peer에 물려 있으면 재시도가 새 연결을 만들지 않습니다. 완전 제거에는 `proxy_next_upstream_timeout`, `keepalive` 조정 또는 애플리케이션 측 재시도가 필요하며, 이는 별도 과제로 남깁니다.
 
 ### 결제(외부 provider) 경로 측정
 
@@ -185,7 +185,7 @@ PayPal provider를 켜고 로컬 스텁(`load-tests/paypal-stub.py`(로컬 전�
 | --- | --- | --- | --- |
 | 1 | `paypalClientRegistrationRepository` 생성 실패 | base URL `http://paypal-stub:8099`의 host가 allowlist에 없음 | 스텁을 앱과 같은 네트워크 네임스페이스에 두어 `127.0.0.1` 사용 |
 | 2 | 결제가 `NOT_STARTED`로 남음 | PayPal은 USD 결제라 **FX 스냅샷이 선행**해야 하고, `BOK_ECOS_API_KEY`가 비어 있으면 실패 | 스텁에 ECOS 환율 엔드포인트 추가, `ATLAS_PAYMENT_BOK_ECOS_BASE_URL`을 스텁으로 지정 |
-| 3 | provider 로그가 전혀 없음 | `unavailable()`이 cause를 버려 "왜 실패했는지" 알 수 없었음 | stage·failureType·causeType을 WARN으로 남기고 cause를 예외에 보존 |
+| 3 | provider 로그가 전혀 없음 | `unavailable()`이 cause를 버려 "왜 실패했는지" 알 수 없었음 | stage, failureType, causeType을 WARN으로 남기고 cause를 예외에 보존 |
 
 세 번째 항목은 측정 실패가 아니라 **운영 결함**입니다. provider 장애는 결제 서비스에서 UNKNOWN으로 흡수되므로, 로그가 없으면 운영자가 "PayPal 장애"와 "설정 오류"를 구분할 수 없습니다.
 
@@ -208,7 +208,7 @@ PayPal provider를 켜고 로컬 스텁(`load-tests/paypal-stub.py`(로컬 전�
 ### 결제 측정의 남은 한계
 
 - 스텁 지연은 0 ms로 설정했습니다. 실제 provider 지연을 모사하려면 `PAYPAL_STUB_LATENCY_MS`로 고정 지연을 주고 재측정해야 합니다
-- 승인 이후 capture·webhook 경로는 이 시나리오에 포함되지 않았습니다
+- 승인 이후 capture, webhook 경로는 이 시나리오에 포함되지 않았습니다
 - sidecar 네임스페이스는 앱 재생성 시 어긋나므로, 앱을 먼저 띄우고 스텁을 붙이는 순서를 지켜야 합니다
 
 ## 해석 규칙

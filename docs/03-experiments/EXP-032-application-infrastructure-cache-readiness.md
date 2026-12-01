@@ -1,6 +1,6 @@
 # EXP-032: application infrastructure / local-cache readiness
 
-**상태:** 기존 측정 재분석 + local PostgreSQL synthetic query probes · 운영 capacity claim 아님
+**상태:** 기존 측정 재분석 + local PostgreSQL synthetic query probes ,  운영 capacity claim 아님
 
 ## 목적
 

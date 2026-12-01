@@ -2,7 +2,7 @@
 
 - 이전 번호: EXP-026. 같은 번호를 쓰는 문서가 둘이어서 나중에 만든 이 문서의 번호를 바꿨다([#618](https://github.com/Neo1228/ATLAS/issues/618)). 이전 Issue와 PR 본문에서 EXP-026로 인용한 곳이 이 문서를 뜻할 수 있다
 
-**상태:** 로컬 합성 데이터 측정 · 운영 부하/SLA 근거 아님
+**상태:** 로컬 합성 데이터 측정 ,  운영 부하/SLA 근거 아님
 
 ## 목적과 범위
 
@@ -10,7 +10,7 @@
 
 ## 환경·데이터·workload
 
-- macOS arm64 · Colima Docker: PostgreSQL 18.6 image `postgres:18.6`, 단일 세션, image 기본 설정(`-c` override 없음)
+- macOS arm64 ,  Colima Docker: PostgreSQL 18.6 image `postgres:18.6`, 단일 세션, image 기본 설정(`-c` override 없음)
 - `sweep_t` 테이블에 120,000행: 이미 만료된 `RESERVED` 60,000행 + 아직 만료되지 않은 60,000행
 - `CREATE INDEX ... (checkout_expires_at) WHERE state='RESERVED'` — 실제 `purchase_order_expiry_idx`(V3)와 동일한 형태
 - 비교 workload: 같은 후보 조건의 `ORDER BY checkout_expires_at`에 (A) 상한 없음 vs (B) `LIMIT 25`
@@ -28,8 +28,8 @@
 ## 해석과 한계
 
 - 후보 조회 비용은 backlog에 비례하고, 상한을 두면 batch 크기에 비례한다. 60,000행 기준 약 160배 차이이며, 이는 이 합성 데이터 크기에서의 값이다
-- 위 값은 **후보 조회만** 측정한 것이다. 실제 tick 시간의 대부분은 후보별 개별 transaction(잠금·상태 전이·재고 해제)이며, 그 비용은 ADR-0031의 300건 ≈ 5.225 s 측정을 참고한다. 따라서 상한의 실제 효과는 "한 tick의 작업량이 batch/time budget으로 잘린다"는 구조적 보장이지, 위 배수만큼 tick이 빨라진다는 주장이 아니다
-- 단일 세션·warm cache 측정이며, 동시 부하·cold cache·운영 규모로 일반화하지 않는다
+- 위 값은 **후보 조회만** 측정한 것이다. 실제 tick 시간의 대부분은 후보별 개별 transaction(잠금, 상태 전이, 재고 해제)이며, 그 비용은 ADR-0031의 300건 ≈ 5.225 s 측정을 참고한다. 따라서 상한의 실제 효과는 "한 tick의 작업량이 batch/time budget으로 잘린다"는 구조적 보장이지, 위 배수만큼 tick이 빨라진다는 주장이 아니다
+- 단일 세션, warm cache 측정이며, 동시 부하, cold cache, 운영 규모로 일반화하지 않는다
 
 ## 재현
 

@@ -11,7 +11,7 @@
 - 환경: Apple M3 Pro, Docker VM 8 vCPU. 컨테이너 CPU 한도는 app 3, order-postgres 2, **location 2**(EXP-060은 1), location-postgres 1, k6 1, Redis 1. 합계가 VM vCPU를 넘는다(precheck 9.25, Redis 10.25)
 - 입력: 재고 100인 SKU 1개, 워밍업 10초, 측정 30초, 도착률 1,000/s와 2,000/s. 1,000/s는 팔당 6회, 2,000/s는 팔당 3회(남은 블록은 시간 때문에 생략)
 - jar: precheck의 품절 음성 캐시(기본 TTL 1초)가 들어간 빌드다. Redis 팔은 이 시점의 Redis gate(반환 경로 `confirm`/`release` 추가 **이전** 빌드)다
-- 재현: `GATE=precheck|redis RATES=<rate> DURATION=30s LOCATION_CPUS=2 load-tests/run-hot-sku-coordinator.sh`. 결과 원본은 `로컬 산출물 디렉터리/hot-sku-coordinator/paired/<순번>-<팔>-<도착률>/`에 있고 git에서 제외되어 저장소만으로는 재현·검증할 수 없다
+- 재현: `GATE=precheck|redis RATES=<rate> DURATION=30s LOCATION_CPUS=2 load-tests/run-hot-sku-coordinator.sh`. 결과 원본은 `로컬 산출물 디렉터리/hot-sku-coordinator/paired/<순번>-<팔>-<도착률>/`에 있고 git에서 제외되어 저장소만으로는 재현, 검증할 수 없다
 
 ## 결과(중앙값, 괄호는 최소~최대)
 
@@ -30,14 +30,14 @@
 ## 해석
 
 - **1,000/s: 두 방식은 잡음 안에서 같다.** 비 1.007은 위 잡음(4~6%) 안이다. 차이는 처리량이 아니라 비용에서 일관되게 나타났다. Redis는 location 호출이 요청당 0.0082로 precheck의 0.0255보다 낮고 location CPU도 낮다. precheck는 TTL마다 인스턴스당 한 번씩 location을 읽는 대가를 낸다
-- **2,000/s: precheck가 더 안정적이었다.** precheck 5회가 1,894~1,977/s로 좁은 반면 Redis는 1,501~1,944/s로 넓었다. Redis의 낮은 2회(1,501/s, 1,683/s)는 gate `fail_open`(309회, 440회), 앱 ERROR 로그, workflow 행 409·540(정상은 100), k6 CPU 평균 92%·86%를 동반했다. 즉 높은 부하와 CPU 과할당에서 Redis 명령이 시간 초과(기본 200ms)로 통과 처리돼 거절될 주문이 DB까지 내려간 것으로 보인다(원인은 로그와 증상의 일치로 본 추정이며 명령 지연을 따로 재지 않았다). 나머지 1회(1,944/s, fail_open 0)는 precheck와 같은 수준이었다
+- **2,000/s: precheck가 더 안정적이었다.** precheck 5회가 1,894~1,977/s로 좁은 반면 Redis는 1,501~1,944/s로 넓었다. Redis의 낮은 2회(1,501/s, 1,683/s)는 gate `fail_open`(309회, 440회), 앱 ERROR 로그, workflow 행 409, 540(정상은 100), k6 CPU 평균 92%, 86%를 동반했다. 즉 높은 부하와 CPU 과할당에서 Redis 명령이 시간 초과(기본 200ms)로 통과 처리돼 거절될 주문이 DB까지 내려간 것으로 보인다(원인은 로그와 증상의 일치로 본 추정이며 명령 지연을 따로 재지 않았다). 나머지 1회(1,944/s, fail_open 0)는 precheck와 같은 수준이었다
 - 이 결과로 Redis의 구조적 한계를 말할 수는 없다. 그보다 Redis gate가 부하에서 fail-open으로 빠지지 않게 다듬을 과제가 드러났다(아래)
 
 ## 이 실험에서 정해진 것
 
 1. 기본 gate 후보는 **precheck(품절 음성 캐시)** 로 한다. 추가 인프라 없이 같은 효과(거절 주문의 durable 쓰기 제거)를 냈고, 2,000/s에서 더 안정적이었다.
 2. Redis gate는 location 호출을 한 자릿수 배 더 줄이는 이점이 있으므로 인스턴스가 많거나 location 읽기 비용이 클 때를 위한 옵션으로 둔다. 선택 기준은 "TTL마다 인스턴스당 location 읽기 1회"가 문제가 되는 규모다.
-3. Redis gate 보강 과제: ① 부하에서 fail-open이 나는 원인을 명령 지연으로 분리해 재고 timeout·breaker 값을 정한다. ② 반환 경로(`confirm`/`release`)와 pending 반영을 넣은 빌드로 같은 짝 비교를 반복한다. ③ 시계열(5초 버킷)로 fail-open이 시작되는 도착률을 찾는다.
+3. Redis gate 보강 과제: ① 부하에서 fail-open이 나는 원인을 명령 지연으로 분리해 재고 timeout, breaker 값을 정한다. ② 반환 경로(`confirm`/`release`)와 pending 반영을 넣은 빌드로 같은 짝 비교를 반복한다. ③ 시계열(5초 버킷)로 fail-open이 시작되는 도착률을 찾는다.
 
 ## 한계
 
