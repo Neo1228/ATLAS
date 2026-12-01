@@ -43,7 +43,7 @@
   - `recorded_at`은 고정 앵커 `2026-11-30T00:00:00Z`에서 730일 안에 결정적으로 분산
   - `journal_id`는 `md5(seq)`, `entry_id`는 앵커 시각 48비트 + 행 번호
   - 같은 변수로 두 번 시드하면 행 수, id, 커서가 동일
-- **before 문장**은 `SettlementJournalRepository.sellerBalance`(V10 이전)를, **after 문장**은 V10 이후 `sellerBalance`(마감 행 + 커서 이후 꼬리, 커서는 리터럴)를 그대로 이전. 트랜잭션 앞에는 `pg_advisory_xact_lock(hashtextextended('settlement-payout:' || seller, 0))`이 있다
+- **before 문장**은 `SettlementJournalRepository.sellerBalance`(V10 이전)를, **after 문장**은 V10 이후 `sellerBalance`(마감 행 + 커서 이후 꼬리, 커서는 리터럴)를 그대로 이전. 트랜잭션 앞에는 `pg_advisory_xact_lock(hashtextextended('settlement-payout:' || seller, 0))` 호출
 - **배경 원장**은 대상 판매자가 표의 약 9%가 되게 삽입(판매자 5,000명 × capture 분개 200건). 대상 판매자만 있으면 계획기가 순차 스캔을 고르고 힙이 시간순으로 붙어 있어 EXP-114 데이터와 모양이 상이
 - **시드 검사 3종**(`verify.sql`): 분개별 차대 불균형 0, 항목 없는 분개 0, 마감 + 꼬리 = 전체 이력(판매자·계정별) 0
 
