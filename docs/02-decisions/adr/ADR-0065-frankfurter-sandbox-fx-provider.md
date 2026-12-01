@@ -21,9 +21,9 @@
 
 | 대안 | 채택하지 않은 이유 |
 | --- | --- |
-| BOK ECOS만 사용 | API key 발급이 필요해 key 없는 환경에서는 Sandbox 결제 흐름을 돌릴 수 없다. 기본값은 그대로 유지한다. |
-| 고정 환율 상수 | 오래된 값이나 누락을 감지하지 못해 환율 스냅샷 검증(stale/missing fail-closed)을 우회한다. |
-| Frankfurter(ECB 일별 기준환율, key 없음) | 선택. 명시적으로 선택할 때만 쓰고, 유효하지 않거나 7일 넘은 quote는 거부한다. |
+| BOK ECOS만 사용 | API key 발급이 필요해 key 없는 환경에서는 Sandbox 결제 흐름을 돌릴 수 없다. 기본값은 그대로 유지한다 |
+| 고정 환율 상수 | 오래된 값이나 누락을 감지하지 못해 환율 스냅샷 검증(stale/missing fail-closed)을 우회한다 |
+| Frankfurter(ECB 일별 기준환율, key 없음) | 선택. 명시적으로 선택할 때만 쓰고, 유효하지 않거나 7일 넘은 quote는 거부한다 |
 
 ## 결과와 검증
 

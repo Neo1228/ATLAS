@@ -48,9 +48,9 @@
 
 | 대안 | 판단 |
 | --- | --- |
-| Kafka(outbox → relay → topic)를 기본 경로로 | 요구 수준에서는 PostgreSQL로 해결되므로 운영 부담(브로커, 파티션 키 설계, dual-write를 막는 relay, DLQ)을 정당화하지 못한다. partition key는 order 기준이면 SKU 간 순서가, SKU 기준이면 주문 단위 순서가 약해지는 절충이 있어 이 요구에 복잡도를 더한다. 옵트인 relay로만 구현했다. |
-| 기존 `payment_recovery_job`식 큐를 재사용 | 한 행의 상태를 덮어쓰고 완료 처리하는 작업 큐라 이벤트 이력과 aggregate version을 보존하지 못한다. |
-| PostgreSQL 이벤트 로그 + cursor | 선택. 측정 근거가 있고 구현·통합 테스트까지 마쳤다. |
+| Kafka(outbox → relay → topic)를 기본 경로로 | 요구 수준에서는 PostgreSQL로 해결되므로 운영 부담(브로커, 파티션 키 설계, dual-write를 막는 relay, DLQ)을 정당화하지 못한다. partition key는 order 기준이면 SKU 간 순서가, SKU 기준이면 주문 단위 순서가 약해지는 절충이 있어 이 요구에 복잡도를 더한다. 옵트인 relay로만 구현했다 |
+| 기존 `payment_recovery_job`식 큐를 재사용 | 한 행의 상태를 덮어쓰고 완료 처리하는 작업 큐라 이벤트 이력과 aggregate version을 보존하지 못한다 |
+| PostgreSQL 이벤트 로그 + cursor | 선택. 측정 근거가 있고 구현·통합 테스트까지 마쳤다 |
 
 ## Kafka가 필요해지는 조건(다음에 이 결정을 바꾸는 기준)
 

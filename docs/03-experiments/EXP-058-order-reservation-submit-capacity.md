@@ -19,17 +19,17 @@ ADR-0060에서 확인한 order-side DB commit 비용을 줄이기 위해 두 경
 
 | 항목 | 조건 |
 | --- | --- |
-| 호출 | 동기 `LocationReservationService.submit()` 직접 호출. controller·HTTP ingress를 거치지 않는다. |
+| 호출 | 동기 `LocationReservationService.submit()` 직접 호출. controller·HTTP ingress를 거치지 않는다 |
 | 부하 크기 | cell당 workflow 1,000개, 동시 호출 수 1·2·4·8·16·32 |
 | 주문 구성 | SKU line 3개(첫 location 2개, 두 번째 location 1개), location 2개 |
-| remote 호출 | workflow당 2개(location당 1회), cell당 2,000개. MockWebServer 두 인스턴스가 즉시 `RESERVED`를 반환한다. |
+| remote 호출 | workflow당 2개(location당 1회), cell당 2,000개. MockWebServer 두 인스턴스가 즉시 `RESERVED`를 반환한다 |
 | DB | PostgreSQL 18.6 Testcontainers(별도 CPU·메모리 제한 없음) |
 | 반복(n) | 변경 전: cell당 1회. 변경 후: 동시성 1·2·4·8은 각 2회(표는 가장 최근 실행), 16·32는 각 1회 |
-| 유효 조건 | cell에서 workflow 1,000개가 모두 `RESERVED`이고 remote 요청이 2,000개일 때만 결과를 유효하게 본다. |
-| 경과 시간(s) | 호출자 thread가 start barrier를 지난 뒤 첫 submit부터 모든 응답이 끝날 때까지다. 요청 object 생성과 DB 초기화는 제외한다. |
-| 처리량(workflow/s) | 1,000 ÷ 경과 시간이다. 표의 경과 시간은 반올림 값이라 다시 나누면 마지막 자리가 다를 수 있다. |
+| 유효 조건 | cell에서 workflow 1,000개가 모두 `RESERVED`이고 remote 요청이 2,000개일 때만 결과를 유효하게 본다 |
+| 경과 시간(s) | 호출자 thread가 start barrier를 지난 뒤 첫 submit부터 모든 응답이 끝날 때까지다. 요청 object 생성과 DB 초기화는 제외한다 |
+| 처리량(workflow/s) | 1,000 ÷ 경과 시간이다. 표의 경과 시간은 반올림 값이라 다시 나누면 마지막 자리가 다를 수 있다 |
 | p50/p95/p99(ms) | `submit()` 호출 1,000건 각각의 시작–반환 시간에 대한 nearest-rank 백분위 |
-| `xact_commits / workflow` | cell 전후 `pg_stat_database.xact_commit` 증가량 ÷ workflow 수(진단값). DB 전체 transaction counter의 집계이며 정확한 business transaction trace나 성능 gate가 아니다. |
+| `xact_commits / workflow` | cell 전후 `pg_stat_database.xact_commit` 증가량 ÷ workflow 수(진단값). DB 전체 transaction counter의 집계이며 정확한 business transaction trace나 성능 gate가 아니다 |
 
 ## 환경
 
