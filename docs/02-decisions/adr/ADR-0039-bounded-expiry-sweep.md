@@ -6,47 +6,58 @@
 
 ## 맥락
 
-`OrderServiceImpl.expireDueOrders`와 `CheckoutPaymentServiceImpl.expireDueCheckouts`는 `@Scheduled(fixedDelay = PT1S)`로 매 초 실행됩니다. 두 job 모두 **상한 없는** 후보 조회로 시작합니다.
-
-- `OrderRepository.findExpiredOrderIds`: `order by checkoutExpiresAt, orderId`만 있고 `LIMIT`이 없습니다
-- `OrderRepository.findExpiredCheckoutIds`: `select distinct checkoutId … order by checkoutId`이며 `LIMIT`이 없습니다
-
-이후 후보마다 개별 transaction을 열어 row를 잠그고, 상태 전이, 재고 해제, 쿠폰 해제를 수행합니다. 작업량이 backlog에 비례하므로, 만료 시각이 몰리는 구간(플래시 세일 종료, 여러 구매자의 동시 이탈)에서는 한 tick이 공유 scheduler thread를 오래 점유합니다.
-
-ADR-0031은 이미 이 구조의 비용을 측정했습니다: 만료 주문 300건 sweep 중앙값 ≈ 5.225 s, 같은 조건의 admission ticket 300건 ≈ 20.1 ms. 즉 주문 만료 1건당 약 17 ms가 들며, 1,000건 backlog는 단일 thread에서 약 17초입니다. `fixedDelay`는 이전 실행이 끝난 뒤 다음 실행을 예약하므로, backlog가 tick 처리량보다 크면 만료가 영구히 지연됩니다.
-
-만료되지 않은 주문은 재고 reservation을 계속 점유합니다. 따라서 이 지연은 구매자에게 "재고가 있는데 품절"로 보이는 직접적인 고객 불편으로 이어집니다.
+- `OrderServiceImpl.expireDueOrders`, `CheckoutPaymentServiceImpl.expireDueCheckouts`의 `@Scheduled(fixedDelay = PT1S)` 매 초 실행
+- 두 job 모두 상한 없는 후보 조회 시작
+- `OrderRepository.findExpiredOrderIds`: `order by checkoutExpiresAt, orderId`, `LIMIT` 부재
+- `OrderRepository.findExpiredCheckoutIds`: `select distinct checkoutId … order by checkoutId`, `LIMIT` 부재
+- 후보별 개별 transaction의 row lock, 상태 전이, 재고 해제, 쿠폰 해제 실행
+- 작업량의 backlog 비례, 만료 시각 집중 구간(플래시 세일 종료, 여러 구매자 동시 이탈)의 한 tick 공유 scheduler thread 장시간 점유
+- ADR-0031의 비용 측정: 만료 주문 300건 sweep 중앙값 ≈ 5.225 s, admission ticket 300건 ≈ 20.1 ms
+- 주문 만료 1건당 약 17 ms, 1,000건 backlog의 단일 thread 약 17초
+- `fixedDelay`의 이전 실행 종료 후 다음 실행 예약, backlog > tick 처리량 시 만료 영구 지연
+- 미만료 주문의 재고 reservation 계속 점유, 이 지연의 "재고가 있는데 품절" 고객 불편 연결
 
 ## 결정
 
-두 sweep 모두 **후보 조회에 상한**을 두고, 한 tick의 작업량을 batch 크기와 시간 예산으로 제한합니다.
+- 두 sweep의 후보 조회 상한, 한 tick 작업량의 batch 크기, 시간 예산 제한
+- `ORDER BY … LIMIT :batchSize` 후보 조회, batch 기본값 100, 허용 범위 1–1,000
+- 후보 처리 loop의 경과 시간 시간 예산(기본 2초) 초과 시 즉시 중단, 남은 후보 다음 tick 이월
+- 두 상한의 `ExpirySweepPolicy` 값 객체 표현, 설정 키 `atlas.orders.expiry-sweep-batch-size`, `atlas.orders.expiry-sweep-time-budget` 노출
+- 기존 poll 간격, 후보별 개별 transaction, 잠금 순서, 상태 전이 규칙 유지
+- 이 변경은 작업량 상한만 추가
 
-- `ORDER BY … LIMIT :batchSize`로 후보를 조회합니다. batch 기본값은 100, 허용 범위는 1–1,000입니다
-- 후보를 처리하는 loop는 경과 시간이 시간 예산(기본 2초)을 넘으면 즉시 중단합니다. 남은 후보는 다음 tick에서 이어서 처리합니다
-- 두 상한은 `ExpirySweepPolicy` 값 객체로 표현하고, 설정 키 `atlas.orders.expiry-sweep-batch-size`, `atlas.orders.expiry-sweep-time-budget`으로 노출합니다
-- 기존 poll 간격, 후보별 개별 transaction, 잠금 순서, 상태 전이 규칙은 바꾸지 않습니다. 이 변경은 **작업량 상한**만 추가합니다
-
-batch와 시간 예산을 **둘 다** 두는 이유는 서로 다른 실패 모드를 막기 때문입니다. batch만 두면 후보 1건 처리가 비정상적으로 느릴 때(잠금 대기) 한 tick이 여전히 길어지고, 시간 예산만 두면 빠른 환경에서 지나치게 많은 후보를 한 tick에 처리해 다른 scheduler job의 지연을 만들 수 있습니다.
+- batch만 설정 시 후보 1건의 비정상 지연(잠금 대기)에 한 tick 장시간
+- 시간 예산만 설정 시 빠른 환경의 과다 후보 처리, 다른 scheduler job 지연
+- 두 상한 병행의 서로 다른 실패 모드 차단
 
 ## 대안과 절충
 
-- **Set-based 단일 UPDATE:** 후보 전체를 한 SQL로 만료 처리하면 왕복이 줄지만, 후보별로 재고 해제, 쿠폰 해제, admission slot 반환, settlement 같은 다른 모듈 호출이 필요합니다. 금전, 재고 부수 효과를 한 statement로 옮기는 것은 별도 설계가 필요하므로 채택하지 않았습니다
-- **별도 scheduler pool 추가:** thread를 늘리면 한 tick의 길이는 그대로이고, 만료 지연만 다른 job으로 전가됩니다. ADR-0031의 제한된 pool 원칙과 충돌합니다
-- **poll 간격 단축:** 처리량이 아니라 빈도를 늘리므로 backlog가 있을 때 오히려 경합을 키웁니다
-- **전용 작업 큐 도입:** 결제 복구(ADR-0038)와 같은 durable queue로 옮길 수 있지만, 만료는 `checkout_expires_at`이라는 DB 시각 기준의 단순 조건이라 별도 queue의 이점이 작습니다. backlog 관측 결과 필요해지면 재검토합니다
+- **Set-based 단일 UPDATE**: 후보 전체의 단일 SQL 만료 처리, 왕복 감소
+  - 후보별 재고 해제, 쿠폰 해제, admission slot 반환, settlement 등 다른 모듈 호출 수반
+  - 금전, 재고 부수 효과의 한 statement 이전은 별도 설계 필요, 미채택
+- **별도 scheduler pool 추가**: thread 증가 시 tick 길이 동일, 만료 지연의 다른 job 전가
+  - ADR-0031 제한된 pool 원칙 충돌
+- **poll 간격 단축**: 처리량 아닌 빈도 증가, backlog 시 경합 증가
+- **전용 작업 큐 도입**: 결제 복구(ADR-0038)와 같은 durable queue 이전
+  - 만료는 `checkout_expires_at` DB 시각 기준 단순 조건, 별도 queue 이점 미미
+  - backlog 관측 결과 필요 시 재검토
 
-선택한 방식의 비용은 backlog가 클 때 만료가 여러 tick에 걸쳐 진행된다는 점입니다. 대신 한 tick의 최대 지연이 bounded되므로 다른 만료 job과 API thread가 굶지 않습니다.
+- 선택 방식의 비용: backlog 대량 시 만료의 여러 tick 분산
+- 한 tick 최대 지연 bounded, 다른 만료 job, API thread 기아 배제
 
 ## 결과와 한계
 
-- 한 tick의 후보 수는 `batchSize` 이하, 소요 시간은 시간 예산 근처에서 잘립니다. backlog는 tick마다 감소합니다
-- 처리량(초당 만료 건수)은 후보 1건당 transaction 비용에 의해 결정되며, 이 ADR은 그 비용을 줄이지 않습니다. backlog가 지속적으로 유입되면 batch를 키우거나 만료 처리를 별도 경로로 옮기는 후속 작업이 필요합니다
-- 시간 예산은 `System.nanoTime()` 기준이며, 후보 loop 진입 전에만 검사합니다. 후보 1건 처리 시간이 예산보다 길면 그 tick은 예산을 초과할 수 있습니다
-- 측정은 EXP-079의 로컬 합성 데이터 결과이며 운영 부하 근거가 아닙니다
+- 한 tick 후보 수 `batchSize` 이하, 소요 시간 시간 예산 근처 절단, backlog의 tick별 감소
+- 처리량(초당 만료 건수)의 후보 1건당 transaction 비용 결정, 이 ADR의 비용 감소 배제
+- backlog 지속 유입 시 batch 확대, 만료 처리 별도 경로 이전의 후속 작업
+- 시간 예산의 `System.nanoTime()` 기준, 후보 loop 진입 전 검사만
+- 후보 1건 처리 시간이 예산보다 길면 그 tick의 예산 초과
+- 측정은 EXP-079 로컬 합성 데이터 결과, 운영 부하 근거 아님
 
 ## 검증
 
-- `ExpirySweepPolicy` 단위 테스트: batch, 시간 예산 허용 범위와 기본값
-- `CheckoutBehaviorTest`: sweep이 설정된 batch 크기를 후보 조회에 전달하는지 검증
-- `ExpiredOrderSweepIntegrationTest`: PostgreSQL에서 만료 후보 60건을 만들고 batch 25로 조회했을 때 정확히 25건만 반환되는지 검증
-- EXP-079: 만료 60,000행 + 미만료 60,000행에서 후보 조회가 상한 없음 8.842 ms/613 buffers, `LIMIT 25` 0.055 ms/3 buffers
+- `ExpirySweepPolicy` 단위 테스트: batch, 시간 예산 허용 범위, 기본값
+- `CheckoutBehaviorTest`: sweep의 설정 batch 크기 후보 조회 전달 검증
+- `ExpiredOrderSweepIntegrationTest`: PostgreSQL 만료 후보 60건, batch 25 조회 시 정확히 25건 반환 검증
+- EXP-079: 만료 60,000행과 미만료 60,000행
+- 상한 없음 8.842 ms/613 buffers, `LIMIT 25` 0.055 ms/3 buffers

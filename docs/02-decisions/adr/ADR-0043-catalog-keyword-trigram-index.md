@@ -6,33 +6,32 @@
 
 ## 맥락
 
-`GET /api/products`의 키워드 필터는 다음 조건이었습니다.
+- `GET /api/products`의 키워드 필터 조건
 
 ```sql
 AND (CAST(:keyword AS text) = '' OR position(CAST(:keyword AS text) in lower(p.name)) > 0)
 ```
 
-`position()`은 인덱스로 표현되지 않으므로 플래너는 `product_listing_sort_idx`를 정렬 순서로 훑으며 매 행을 `Filter`로 검사합니다. LIMIT 충족까지 멈추지 못합니다.
-
-EXP-036에서 100k 상품, `needle`(10건 매칭) 기준으로 측정했습니다.
-결과는 **409.979 ms, shared hit 92,826과 99,990행 탈락**입니다.
-EXP-035의 읽기 부하에서 이 라우트가 가장 느렸던 이유입니다.
-
-EXP-028/ADR-0040은 정렬, cursor 경로를 이미 최적화했습니다. 남은 병목은 정렬이 아니라 **조건의 형태**였습니다.
+- `position()`의 index 미표현, 플래너의 `product_listing_sort_idx` 정렬 순서 훑기, 매 행 `Filter` 검사
+- LIMIT 충족까지 미정지
+- EXP-036 100k 상품, `needle`(10건 매칭) 기준 측정
+- 결과: 409.979 ms와 shared hit 92,826, 99,990행 탈락
+- EXP-035 읽기 부하 최고 지연 라우트 원인
+- EXP-028/ADR-0040 정렬, cursor 경로 최적화 완료
+- 남은 병목은 정렬 아닌 조건의 형태
 
 ## 결정
 
-1. 조건을 `lower(p.name) LIKE '%' || escaped(keyword) || '%' ESCAPE '\'`로 바꿉니다.
-2. V43에서 `pg_trgm` 확장과 `product_name_trgm_idx` GIN index를 만듭니다.
-3. `%`, `_`, `\`는 이스케이프해 이전과 동일하게 **리터럴**로 매칭합니다.
+1. 조건을 `lower(p.name) LIKE '%' || escaped(keyword) || '%' ESCAPE '\'` 변경
+2. V43 `pg_trgm` 확장, `product_name_trgm_idx` GIN index 생성
+3. `%`, `_`, `\` 이스케이프, 이전과 동일 리터럴 매칭
 
 ## 근거
 
-- `LIKE '%…%'`는 trigram GIN index가 처리하는 대표적 형태입니다. 앞쪽 와일드카드는 trigram에 유리하고, 뒤쪽 와일드카드도 부분 문자열 검색에 그대로 동작합니다
-- 서비스가 이미 키워드를 trim, lowercase 하므로(`ProductServiceImpl.listProductsPageInternal`), `lower(p.name)`과 조합해도 대소문자 의미가 바뀌지 않습니다
-- 선택도가 낮은 키워드(`broad`, `catalog`)에서는 플래너가 기존 정렬 index를 선택했습니다(1.1 ms). 즉 **한쪽으로 고정되지 않습니다**
-
-측정(100k, warm cache):
+- `LIKE '%…%'`의 trigram GIN index 대표 형태. 앞쪽 와일드카드 trigram 유리, 뒤쪽 와일드카드 부분 문자열 검색 동작
+- 서비스의 키워드 trim, lowercase 선행(`ProductServiceImpl.listProductsPageInternal`), `lower(p.name)` 조합 시 대소문자 의미 불변
+- 선택도 낮은 키워드(`broad`, `catalog`) 플래너의 기존 정렬 index 선택(1.1 ms), 한쪽 고정 아님
+- 측정(100k, warm cache):
 
 | 키워드 | 변경 전 | 변경 후 |
 | --- | ---: | ---: |
@@ -43,18 +42,20 @@ EXP-028/ADR-0040은 정렬, cursor 경로를 이미 최적화했습니다. 남�
 
 | 대안 | 기각 이유 |
 | --- | --- |
-| `to_tsvector` 전문 검색 + GIN | 부분 문자열이 아니라 단어 단위라 `size_42`, `100%` 같은 기존 동작이 바뀜. 다국어 형태소 분석도 필요 |
+| `to_tsvector` 전문 검색 + GIN | 단어 단위, `size_42`/`100%` 동작 변경, 형태소 분석 필요 |
 | `lower(name)` B-tree prefix index | 앞쪽 와일드카드 검색 미지원 |
-| 애플리케이션 메모리 캐시 | 100k×2 SKU를 앱에 들고 있어야 하고 무효화, 메모리 비용이 큼. DB 문제를 우회할 뿐 |
-| 그대로 두고 DB만 확장 | 쿼리 형태가 원인인데 자원을 늘리는 접근. EXP-035에서 DB가 이미 병목임을 확인 |
-| 별도 검색 엔진 도입 | 운영 비용, 동기화 실패 모드가 크고, 현재 규모에서 정당화되지 않음 |
+| 애플리케이션 메모리 캐시 | 100k×2 SKU 보유, 무효화/메모리 비용 과다, DB 문제 우회 |
+| 그대로 두고 DB만 확장 | 쿼리 형태 원인, 자원 증설 접근, EXP-035 DB 병목 확인 |
+| 별도 검색 엔진 도입 | 운영 비용, 동기화 실패 모드 과다, 현재 규모 정당화 부재 |
 
 ## 결과와 한계
 
-- **권한**: `CREATE EXTENSION`에는 권한이 필요합니다. 관리형 PostgreSQL에서 애플리케이션 롤이 불가하면 DBA가 V43 이전에 `pg_trgm`을 설치해야 합니다
-- **operator class 스키마**: `gin_trgm_ops`는 확장 소유 스키마 소속
-  - Flyway가 target schema를 `search_path`로 두면 unqualified 이름 해석 불가
-  - V43은 `pg_extension`→`pg_namespace`로 소유 스키마를 조회해 qualify. per-schema migration에서도 동작
-- GIN index는 쓰기 비용과 저장 공간을 늘립니다. 상품명 갱신이 잦아지면 `fastupdate`, `gin_pending_list_limit`을 재검토해야 합니다
-- 1–2글자 키워드는 trigram 선택도가 낮아 index 이득이 줄고 기존 경로로 하락
-- EXPLAIN 수준의 개선이며 HTTP p95 개선은 별도 부하 측정 대상
+- **권한**: `CREATE EXTENSION` 권한 요건
+  - 관리형 PostgreSQL 애플리케이션 롤 불가 시 DBA의 V43 이전 `pg_trgm` 설치
+- **operator class 스키마**: `gin_trgm_ops`의 확장 소유 스키마 소속
+  - Flyway target schema `search_path` 설정 시 unqualified 이름 해석 불가
+  - V43의 `pg_extension`→`pg_namespace` 소유 스키마 조회 qualify, per-schema migration 동작
+- GIN index의 쓰기 비용, 저장 공간 증가
+  - 상품명 갱신 빈도 증가 시 `fastupdate`, `gin_pending_list_limit` 재검토
+- 1–2글자 키워드의 trigram 선택도 저하, index 이득 감소, 기존 경로 하락
+- EXPLAIN 수준 개선, HTTP p95 개선은 별도 부하 측정 대상
