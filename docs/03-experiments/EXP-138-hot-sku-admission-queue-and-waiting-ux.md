@@ -107,7 +107,7 @@
 
 - 질의 계획은 `Index Only Scan using admission_ticket_fifo_idx`, heap fetch 0. 비용은 앞선 대기 수에 거의 선형
 - 50,000번째 대기자의 위치 조회 한 번이 810 buffer·7.28ms
-- 50,000명이 1초마다 폴링하면 초당 약 4천만 buffer와 364 CPU-초가 든다
+- 50,000명이 1초마다 폴링하면 초당 약 4천만 buffer와 364 CPU-초 소요
 - 대기 ticket 수를 K로 묶고 `Retry-After`(2~30초)로 폴링을 제한하지 않으면 위치 UX 성립 불가
 
 ### H4: 대기 계약
