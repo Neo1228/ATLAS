@@ -1,18 +1,47 @@
-# ADR-0125: 공개 검색 응답도 목록·상세와 같은 1초 공유 캐시를 쓰고, 읽기 확장은 replica·앱 증설보다 원본 비용 절감 우선
+# ADR-0125: 공개 검색도 목록·상세와 같은 1초 공유 캐시, 읽기 확장은 원본 비용 절감 우선
 
 - 상태: Accepted(2 인스턴스 arm 클린 창 로컬 측정; 1 인스턴스·수정 전 arm 미실행)
 - 날짜: 2026-11-30
-- 관련: [#820](https://github.com/Neo1228/ATLAS/issues/820), [EXP-139](../../03-experiments/EXP-139-flash-sale-catalog-read-path.md), D-215, [ADR-0109](ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0053](ADR-0053-shared-infra-adoption-gates.md), [EXP-035](../../03-experiments/EXP-035-single-node-limit-and-horizontal-scaling.md), [EXP-038](../../03-experiments/EXP-038-scale-out-limits-and-infra.md)
+- 관련:
+  - [#820](https://github.com/Neo1228/ATLAS/issues/820)
+  - [EXP-139](../../03-experiments/EXP-139-flash-sale-catalog-read-path.md)
+  - [ADR-0109](ADR-0109-shopping-assistant-and-ctype-independent-search.md)
+  - [ADR-0053](ADR-0053-shared-infra-adoption-gates.md)
+  - [EXP-035](../../03-experiments/EXP-035-single-node-limit-and-horizontal-scaling.md)
+  - [EXP-038](../../03-experiments/EXP-038-scale-out-limits-and-infra.md), D-215
 
-**결론: 검색도 1초 공유 캐시 대상. 캐시 없음 24,117/60,000·p95 7.7초 → 캐시 적용 60,003/60,000·p95 2.0/5.2/7.1 ms. replica·앱 증설은 후속.**
+## 결정
 
-## 문제
+**검색도 1초 공유 캐시 대상. replica·앱 증설은 후속.**
 
-공개 카탈로그 읽기에는 이미 두 가지 수단이 적용된 상태. 응답 헤더는 공개 GET 200에 `Cache-Control: public, max-age=0, s-maxage=1`을 주고(#399, #404), 목록은 `product_listing_projection`에서 채널·카테고리를 읽는 구조(V45). 그러나 `PublicReadCacheHeaderWriter`의 공개 경로 판정은 목록·상세·리뷰·캠페인만 나열하고, 검색 엔드포인트(`GET /api/products/search?q=`, #748)는 그 뒤에 추가돼 상세 정규식 `^/api/products/[^/]+$`에 걸리는 상태. 검색은 `q` 파라미터를 갖기 때문에 `no-store`가 되고, 엣지 캐시(`catalog-edge-cache`, 옵트인)를 켜도 검색만은 매 요청이 원본과 PostgreSQL로 전송.
+- 캐시 없음: 완료 24,117/60,000·p95 7.7초
+- 캐시 적용: 완료 60,003/60,000·p95 2.0/5.2/7.1 ms
 
-플래시 세일 읽기 폭주에서 이 빈칸의 크기를 재고, 세 수단(HTTP 캐시/ETag, 투영 읽기, replica·앱 증설)을 같은 조건에서 비교해 가장 싼 수단만 적용.
+1. **공개 검색을 공유 캐시 대상에 포함.**
+   - `isPublicRead`에 검색 전용 분기 → `q`·`minPriceWon`·`maxPriceWon`·`limit`만 허용.
+   - 응답 정책은 목록·상세와 같은 `public, max-age=0, s-maxage=1`.
+   - 인증 헤더·쿠키가 있는 요청, 미지원 파라미터, 4xx/5xx는 지금처럼 `no-store`.
+   - 검색 결과는 사용자별 데이터가 아니며, 시간 경계 판매가는 기존 1초 상한 정책 그대로 적용.
+2. **ETag/304 미도입.** 조건부 GET은 본문 전송만 줄이고 원본의 인가·직렬화·DB 작업은 그대로 → 이 폭주에서 필요한 것은 원본 요청 자체의 제거이고, 1초 공유 TTL과 `proxy_cache_lock`이 그 일을 이미 수행.
+3. **읽기 replica·앱 증설 미선행.**
+   - EXP-035의 3대와 EXP-139의 A3(2대, 캐시 없음): 앱을 늘려도 PostgreSQL이 상한이면 완료율 상승 0건.
+   - A3 수치: 완료 40.2%, PostgreSQL 평균 205.6%·최대 235.1%, 앱 CPU 각 2코어의 약 45%.
+   - 같은 2대에 캐시를 더한 A4가 목표를 만족(p95 2.0/5.2/7.1 ms, PostgreSQL 평균 20.8%).
+   - replica·증설은 ADR-0053 gate와 별도 측정이 필요한 후속 후보로 유보.
+4. **설정·마이그레이션 미추가.** 새 환경 변수·config key·Flyway migration 0건. 엣지 캐시는 기존 `edge-cache` profile 그대로.
 
-## 확인한 근거와 수치
+## 근거
+
+### 문제
+
+- 공개 카탈로그 읽기에는 이미 두 가지 수단이 적용된 상태.
+  - 응답 헤더: 공개 GET 200에 `Cache-Control: public, max-age=0, s-maxage=1`(#399, #404).
+  - 목록: `product_listing_projection`에서 채널·카테고리를 읽는 구조(V45).
+- 그러나 `PublicReadCacheHeaderWriter`의 공개 경로 판정은 목록·상세·리뷰·캠페인만 나열 → 검색 엔드포인트(`GET /api/products/search?q=`, #748)는 그 뒤에 추가돼 상세 정규식 `^/api/products/[^/]+$`에 걸리는 상태.
+- 검색은 `q` 파라미터를 갖기 때문에 `no-store`가 되고, 엣지 캐시(`catalog-edge-cache`, 옵트인)를 켜도 검색만은 매 요청이 원본과 PostgreSQL로 전송.
+- 이 ADR: 플래시 세일 읽기 폭주에서 이 빈칸의 크기를 재고, 세 수단(HTTP 캐시/ETag·투영 읽기·replica·앱 증설)을 같은 조건에서 비교 → 가장 싼 수단만 적용.
+
+### 확인한 근거와 수치
 
 | 근거 | 확인된 사실 | 이 결정에서 주장하지 않는 것 |
 |---|---|---|
@@ -22,14 +51,7 @@
 | EXP-038 (기존) | 목록·검색·상세 p95 13/9/6 ms(각 2,400요청). 고부하 실패 원인은 특정 쿼리가 아니라 Hikari 대기. | 그 부하가 플래시 세일 폭주와 동일 분포 가정 배제. |
 | 캐시 정책 | 앱은 인증·쿠키 요청과 4xx/5xx를 `no-store`로 유지하고, 엣지는 같은 조건을 bypass하며 `proxy_cache_lock`으로 동시 MISS 병합. TTL 1초는 시간 경계 판매가 때문. | 캐시가 로그인 사용자의 읽기를 덮는다는 주장 배제. 그 경로는 계속 원본. |
 
-## 결정
-
-1. **공개 검색을 공유 캐시 대상에 포함.** `isPublicRead`에 검색 전용 분기를 두고 `q`·`minPriceWon`·`maxPriceWon`·`limit`만 허용. 응답 정책은 목록·상세와 같은 `public, max-age=0, s-maxage=1`이고, 인증 헤더·쿠키가 있는 요청, 미지원 파라미터, 4xx/5xx는 지금처럼 `no-store`. 검색 결과는 사용자별 데이터가 아니며, 시간 경계 판매가는 기존 1초 상한 정책 그대로 적용.
-2. **ETag/304 미도입.** 조건부 GET은 본문 전송만 줄이고 원본의 인가·직렬화·DB 작업은 그대로. 이 폭주에서 필요한 것은 원본 요청 자체의 제거이고, 1초 공유 TTL과 `proxy_cache_lock`이 그 일을 이미 수행.
-3. **읽기 replica와 앱 증설을 먼저 추가하지 않는다.** EXP-035의 3대와 EXP-139의 A3(2대, 캐시 없음)에서 앱을 늘려도 PostgreSQL이 상한이면 완료율 상승 0건(A3 완료 40.2%, PostgreSQL 평균 205.6%·최대 235.1%, 앱 CPU 각 2코어의 약 45%). 대신 같은 2대에 캐시를 더한 A4가 목표를 만족(p95 2.0/5.2/7.1 ms, PostgreSQL 평균 20.8%). replica·증설은 ADR-0053 gate와 별도 측정이 필요한 후속 후보로 유보.
-4. **설정·마이그레이션 미추가.** 새 환경 변수·config key·Flyway migration 0건. 엣지 캐시는 기존 `edge-cache` profile 그대로.
-
-## 대안 및 trade-off
+## 대안
 
 | 대안 | 판단 |
 |---|---|
@@ -40,7 +62,7 @@
 | 읽기 replica 추가 | ✗ 보류. 새 인프라이고 ADR-0053 gate(측정된 읽기 핫 경로·비용/이득)를 이 결정에서 통과 실패. 인증 읽기가 계속 원본인 문제는 남지만, 그 전에 원본 비용을 줄이는 순서. |
 | 캐시 TTL 연장(예: 30초) | ✗ 기각. 판매가 경계를 넘는 stale 가격 생성 가능성이 있어 기존 1초 정책 유지. |
 
-## 검토 조건
+## 재검토 조건
 
 - 엣지 캐시 HIT 비율이 검색에서 50% 아래로 떨어지거나, 원본 검색 rps가 검색어 종류 수의 4배를 넘으면 캐시 키·TTL·분포를 재검토.
 - 판매가 경계(세일 시작·종료) 직후 가격 민원이나 잘못된 가격 표시가 관측되면 1초 TTL 정책과 `stale` 금지를 재검토.

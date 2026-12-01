@@ -2,15 +2,19 @@
 
 - 상태: ✓ 완료(기준선만). 버킷 분할·배치 커밋 프로토타입은 미착수.
 - 날짜: 2026-11-30
-- 관련: [#803](https://github.com/Neo1228/ATLAS/issues/803), [ADR-0054](../02-decisions/adr/ADR-0054-flash-sale-contention-removal.md), [EXP-053](EXP-053-inventory-location-failure-load.md), [EXP-055](EXP-055-stock-lock-strategy-comparison.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
+- 관련:
+  - [#803](https://github.com/Neo1228/ATLAS/issues/803)
+  - [ADR-0054](../02-decisions/adr/ADR-0054-flash-sale-contention-removal.md)
+  - [EXP-053](EXP-053-inventory-location-failure-load.md), [EXP-055](EXP-055-stock-lock-strategy-comparison.md)
+  - [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
 **결론: 재고 행 하나의 한계 약 772.7/s, 2,000/s 요구 대비 2.6배 부족. 2,000/s 칸은 요약 미생성으로 결론 제외.**
 
-## 문제 한 문장
+## 문제
 
 SKU 하나의 재고 행은 동시에 한 트랜잭션만 갱신 가능. 기존 측정(ADR-0054 643/s, EXP-053 776/s)이 현재 `main` 코드와 이 호스트에서도 재현되는지, 2,000/s 요구가 실제로 몇 배 초과인지 확인.
 
-## 방법 (측정 조건)
+## 측정 조건
 
 - 하네스: `load-tests/run-hot-sku-coordinator.sh` (기존 재사용, 새 스크립트 0건). `RATES="500 1000 2000" DURATION=20s STOCK=100`.
 - 스택: 하네스 compose 그대로. 앱 1대, `atlas-inventory-location` 1대, 위치 DB 1개, 주문 DB 1개. 재고 100개 SKU에 단일 수량 주문을 constant-arrival로 전송(대부분 409).
@@ -34,7 +38,10 @@ SKU 하나의 재고 행은 동시에 한 트랜잭션만 갱신 가능. 기존 
 - 2,000/s 요구 대비 현재 한계는 **2.6배 부족**(2,000 ÷ 772.7). 앱 인스턴스를 늘려도 같은 행에 대기만 증가.
 - Redis 선차감은 이미 측정되어 효과 0건(ADR-0066: 1,964 vs 1,974/s).
 - 다음 후보는 ①SKU별 버킷 행 ②위치 서비스 단일 writer 배치 커밋. 둘 다 새 인프라 없이 천장 상승이 가능하고, ADR-0066이 "미측정"으로 남긴 부분.
-- 채택 기준(사전 고정): 재고 1,000·구매자 5,000·2,000/s 60초에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300 ms, `reserved+claimed=1,000` 보존, 초과 판매 0. 이 기준 미달이면 버킷·배치를 접고 durable queue 검토.
+- 채택 기준(사전 고정): 재고 1,000·구매자 5,000·2,000/s·60초
+  - 완료 ≥1,900/s, dropped ≤1%, p95 ≤300 ms
+  - `reserved+claimed=1,000` 보존, 초과 판매 0
+  - 이 기준 미달이면 버킷·배치를 접고 durable queue 검토
 
 ## 한계
 

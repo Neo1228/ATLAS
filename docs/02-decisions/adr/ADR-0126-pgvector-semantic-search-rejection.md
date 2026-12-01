@@ -1,16 +1,39 @@
-# ADR-0126: pgvector 의미 검색은 기존 이미지에 확장이 없고 임베딩 공급자가 없어 채택하지 않으며, 공급자와 라벨 품질 측정 뒤에만 재검토
+# ADR-0126: pgvector 의미 검색은 확장·임베딩 공급자 부재로 미채택, 재검토는 품질 측정 뒤에만
 
 - 상태: Accepted — 기각(비용은 측정, 의미 품질은 미측정)
 - 날짜: 2026-11-30
-- 관련: [#818](https://github.com/Neo1228/ATLAS/issues/818), [EXP-140](../../03-experiments/EXP-140-pgvector-semantic-search-cost-without-embedding-provider.md), D-216, [ADR-0109](ADR-0109-shopping-assistant-and-ctype-independent-search.md), [EXP-120](../../03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md), [EXP-123](../../03-experiments/EXP-123-product-search-candidate-pruning-at-scale.md), [EXP-126](../../03-experiments/EXP-126-product-search-common-gram-top-tier.md), [ADR-0053](ADR-0053-shared-infra-adoption-gates.md)
+- 관련:
+  - [#818](https://github.com/Neo1228/ATLAS/issues/818)
+  - [EXP-140](../../03-experiments/EXP-140-pgvector-semantic-search-cost-without-embedding-provider.md)
+  - [ADR-0109](ADR-0109-shopping-assistant-and-ctype-independent-search.md)
+  - [EXP-120](../../03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md)
+  - [EXP-123](../../03-experiments/EXP-123-product-search-candidate-pruning-at-scale.md)
+  - [EXP-126](../../03-experiments/EXP-126-product-search-common-gram-top-tier.md)
+  - [ADR-0053](ADR-0053-shared-infra-adoption-gates.md), D-216
 
-**결론: pgvector 기각. 카탈로그 DB 2.9배(202 → 590 MB), 필터 ANN 평균 4.0행 반환, 임베딩 공급자 0건, 의미 품질 미측정.**
+## 결정
 
-## 문제
+**pgvector 기각.** 카탈로그 DB 2.9배(202 → 590 MB), 필터 ANN 평균 4.0행 반환, 임베딩 공급자 0건, 의미 품질 미측정.
 
-ADR-0109는 pgvector를 "`postgres:18.6` 이미지에 확장이 없고 상품·검색어마다 임베딩 모델 호출이 필요하다"는 구조 논증으로 기각. 그러나 10만 상품에서 pgvector의 저장·색인 생성·질의·필터 비용을 잰 적이 없고, 실제 임베딩이 있을 때 라벨 64건의 의미 품질이 기존 n-gram 검색(recall@5 0.956, nDCG@5 0.771)을 넘는지도 미측정. 시나리오는 플래시 세일 동시 구매자 50,000명, 앱 3대, 검색 300 rps, p95 예산 200 ms.
+1. **pgvector 미채택.** `vector` 확장·벡터 열·HNSW/IVFFlat 색인·관련 마이그레이션·검색 API 변경 0건. 이 결정으로 바뀌는 코드·스키마·설정은 0건.
+2. **기존 n-gram 검색 유지.** `ProductRepository.searchPublic`과 `ProductSearchRelevanceIntegrationTest`의 라벨 64건·recall@5 0.956·nDCG@5 0.771 기준선 유지.
+3. **재검토는 아래 조건 전부 충족 시에만.**
+   - 측정 가능한 임베딩 공급자 확정: 모델·차원·한국어 품질 근거·호출당 비용·quota.
+   - 같은 라벨 64건에서 먼저 잰 n-gram의 recall@10·nDCG@10을 기준선으로 삼고, 벡터 또는 하이브리드가 recall@10에서 기준선 이상, nDCG@10에서 기준선 초과 필요.
+   - 상태·채널·가격 필터를 건 recall@10이 n-gram 이상 필요.
+   - 임베딩 호출을 포함한 종단 p95가 3대·300 rps에서 200 ms 이하 필요.
+   - 카탈로그 DB 증가가 50% 이하이거나, 초과분의 저장·운영 비용을 명시적 승인 필요.
+4. 채택하더라도 n-gram을 대체하지 않고 **하이브리드 후보**로 두고, 장애 시 n-gram으로 롤백 수단 병행 필요. 임베딩 모델·차원·재색인 절차를 함께 기록.
 
-## 확인한 근거와 수치
+## 근거
+
+### 문제
+
+- ADR-0109는 pgvector를 "`postgres:18.6` 이미지에 확장이 없고 상품·검색어마다 임베딩 모델 호출이 필요하다"는 구조 논증으로 기각.
+- 그러나 10만 상품에서 pgvector의 저장·색인 생성·질의·필터 비용을 잰 적이 없고, 실제 임베딩이 있을 때 라벨 64건의 의미 품질이 기존 n-gram 검색(recall@5 0.956, nDCG@5 0.771)을 넘는지도 미측정.
+- 시나리오: 플래시 세일 동시 구매자 50,000명·앱 3대·검색 300 rps, p95 예산 200 ms.
+
+### 확인한 근거와 수치
 
 | 근거 | 확인된 사실 | 이 결정에서 주장하지 않는 것 |
 |---|---|---|
@@ -24,19 +47,16 @@ ADR-0109는 pgvector를 "`postgres:18.6` 이미지에 확장이 없고 상품·�
 | 품질 | 사전 등록 지표 recall@10·nDCG@10은 미계산. 합성 벡터로 관련도 대체 미실행. ANN 색인 회수율(군집 벡터, ef_search 40에서 60/64)은 색인 근사 오차일 뿐 의미 품질과 무관. | 의미 검색이 n-gram보다 좋거나 나쁘다는 주장 배제. |
 | ADR-0053 | 측정된 읽기 병목 없이 확장·이미지·외부 임베딩 의존성을 추가하는 근거 0건. 기존 n-gram은 10만 상품 p95 49.9 ms. | 앞으로도 병목 미발생 주장 배제. |
 
-## 결정
+### 미해결 외부 입력
 
-1. **pgvector 미채택.** `vector` 확장, 벡터 열, HNSW/IVFFlat 색인, 관련 마이그레이션, 검색 API 변경 0건. 이 결정으로 바뀌는 코드·스키마·설정은 0건.
-2. **기존 n-gram 검색 유지.** `ProductRepository.searchPublic`과 `ProductSearchRelevanceIntegrationTest`의 라벨 64건·recall@5 0.956·nDCG@5 0.771 기준선 유지.
-3. **재검토는 아래 조건 전부 충족 시에만.**
-   - 측정 가능한 임베딩 공급자(모델·차원·한국어 품질 근거·호출당 비용·quota) 확정.
-   - 같은 라벨 64건에서 먼저 잰 n-gram의 recall@10·nDCG@10을 기준선으로 삼고, 벡터 또는 하이브리드가 recall@10에서 기준선 이상, nDCG@10에서 기준선 초과 필요.
-   - 상태·채널·가격 필터를 건 recall@10이 n-gram 이상 필요.
-   - 임베딩 호출을 포함한 종단 p95가 3대·300 rps에서 200 ms 이하 필요.
-   - 카탈로그 DB 증가가 50% 이하이거나, 초과분의 저장·운영 비용을 명시적 승인 필요.
-4. 채택하더라도 n-gram을 대체하지 않고 **하이브리드 후보**로 두고, 장애 시 n-gram으로 롤백 수단 병행 필요. 임베딩 모델·차원·재색인 절차를 함께 기록.
+- 임베딩 공급자 선택에 필요한 입력:
+  - 모델·차원, 한국어 품질을 확인할 라벨
+  - 호출당 비용과 quota, 데이터 반출 허용 여부
+  - 장애 시 대체 경로
+- 이미지 교체를 허용하려면 PostgreSQL 마이너 버전 변경(18.6 → 18.7)의 배포·롤백 창과 검증 범위 확정 필요.
+- 이 입력 전에는 pgvector 재측정 미실행.
 
-## 대안 및 trade-off
+## 대안
 
 | 대안 | 판단 |
 |---|---|
@@ -46,9 +66,14 @@ ADR-0109는 pgvector를 "`postgres:18.6` 이미지에 확장이 없고 상품·�
 | HNSW 대신 IVFFlat | ✗ 결정 불변. 생성은 2.6초로 짧고 157 MB로 조금 작지만 질의 p95는 6.5 ms로 HNSW보다 느리고, 확장·이미지 교체·품질 미측정 문제는 동일. |
 | 합성 벡터로 품질을 대신 계산 | ✗ 기각. 의미 관련도의 근거 아님 이 실험은 합성 벡터를 비용 측정에만 사용. |
 
-## 미해결 외부 입력
+## 재검토 조건
 
-임베딩 공급자를 고르려면 운영자가 모델·차원, 한국어 품질을 확인할 라벨, 호출당 비용과 quota, 데이터 반출 허용 여부, 장애 시 대체 경로 확정 필요. 이미지 교체를 허용하려면 PostgreSQL 마이너 버전 변경(18.6 → 18.7)의 배포·롤백 창과 검증 범위 확정 필요. 이 입력 전에는 pgvector 재측정 미실행.
+결정 3의 조건 전부 충족 시에만. 요약:
+
+- 임베딩 공급자 확정 → 같은 라벨 64건에서 n-gram recall@10·nDCG@10 기준선 선행 산출.
+- 필터를 건 recall@10이 n-gram 이상.
+- 종단 p95 200 ms 이하(3대·300 rps).
+- 카탈로그 DB 증가 50% 이하 또는 초과분 비용 승인.
 
 ## 한계
 
