@@ -152,7 +152,7 @@
 FAULTS="order-db-kill app-oom" RUNS=5 load-tests/fault-injection/run-fault-injection.sh
 ```
 
-결과는 `.local/fault-injection/<시각>/<조건>/run-<n>/`(git 무시)에 `requests.jsonl`, `result.json`, `meta.json`, 컨테이너 로그, 실행 전후 `uptime`·`docker stats` 요약이 남고 끝에 조건별 표를 출력한다. jar를 Docker VM이 읽을 수 없는 경로(예: `/tmp`)에 만들면 `APP_JAR`·`LOCATION_JAR`로 읽을 수 있는 경로를 준다. Docker 한 대에서만 확인했다.
+결과는 `로컬 산출물/fault-injection/<시각>/<조건>/run-<n>/`(git 무시)에 `requests.jsonl`, `result.json`, `meta.json`, 컨테이너 로그, 실행 전후 `uptime`·`docker stats` 요약이 남고 끝에 조건별 표를 출력한다. jar를 Docker VM이 읽을 수 없는 경로(예: `$TMPDIR`)에 만들면 `APP_JAR`·`LOCATION_JAR`로 읽을 수 있는 경로를 준다. Docker 한 대에서만 확인했다.
 
 ## 후속 제안(적용하지 않음)
 

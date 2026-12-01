@@ -268,11 +268,11 @@ M7 생존은 유용했다. 앱 수준 테스트에는 "프로필이 다음 버�
 
 ## 재현
 
-SQL 하네스(E1, 되돌리기 훈련, 비용·계획)는 저장소에 넣지 않았다. 아래 "삭제한 파일의 내용" 절의 파일 5개를 한 폴더(예: `/tmp/exp096`)에 같은 이름으로 만들고 실행한다. 선행 조건은 Docker, `psql`이 든 `postgres:18.6` 이미지, 이 저장소의 `atlas-application/src/main/resources/db/migration/V*.sql`이다. `run.sh`는 저장소 루트를 `$HERE/../..`로 찾으므로 저장소 안의 `load-tests/operator-separation/`에 두거나 `ROOT`를 고쳐 쓴다.
+SQL 하네스(E1, 되돌리기 훈련, 비용·계획)는 저장소에 넣지 않았다. 아래 "삭제한 파일의 내용" 절의 파일 5개를 한 폴더(예: `$TMPDIR/exp096`)에 같은 이름으로 만들고 실행한다. 선행 조건은 Docker, `psql`이 든 `postgres:18.6` 이미지, 이 저장소의 `atlas-application/src/main/resources/db/migration/V*.sql`이다. `run.sh`는 저장소 루트를 `$HERE/../..`로 찾으므로 저장소 안의 `load-tests/operator-separation/`에 두거나 `ROOT`를 고쳐 쓴다.
 
 ```sh
-# E1 SQL 수준(컨테이너 1개, 약 1~2분). 원본 출력은 $OUT(기본 /tmp/exp096-out)에 쓴다.
-N=200 TAG=h7 OUT=/tmp/exp096-out ./run.sh
+# E1 SQL 수준(컨테이너 1개, 약 1~2분). 원본 출력은 $OUT(기본 $TMPDIR/exp096-out)에 쓴다.
+N=200 TAG=h7 OUT=$TMPDIR/exp096-out ./run.sh
 
 # E2 앱 수준(Testcontainers). H7_ROUNDS로 동시 승인 라운드 수를 올린다(기본 3).
 H7_ROUNDS=100 ./gradlew --no-build-cache :atlas-application:cleanTest :atlas-application:test \
@@ -283,7 +283,7 @@ E3(기준 커밋 대조)의 탐침과 변이 검증 스크립트는 저장소에
 
 ## 삭제한 파일의 내용 (저장소에 넣지 않은 실험 산출물)
 
-원본 파일은 로컬 `/tmp` 아래에만 있고 커밋하지 않았다. 이 문서가 결과를 다시 읽는 데 필요한 내용 전부다.
+원본 파일은 로컬 `$TMPDIR` 아래에만 있고 커밋하지 않았다. 이 문서가 결과를 다시 읽는 데 필요한 내용 전부다.
 
 ### E3 기준 커밋 탐침(`BaselineSharedCredentialProbeIntegrationTest`, 기준 커밋 worktree에서만 실행)
 
@@ -571,14 +571,14 @@ DROP TABLE payout_operator_account;
 ```bash
 #!/usr/bin/env bash
 # EXP-096 E1 한 줄 실행: load-tests/operator-separation/run.sh
-# 환경 변수: N(시나리오·변형당 반복, 기본 200), TAG(컨테이너 label atlasexp=<TAG>, 기본 h7), OUT(원본 결과 출력 폴더, 기본 /tmp/exp096-out. 저장소에 넣지 않는다)
+# 환경 변수: N(시나리오·변형당 반복, 기본 200), TAG(컨테이너 label atlasexp=<TAG>, 기본 h7), OUT(원본 결과 출력 폴더, 기본 $TMPDIR/exp096-out. 저장소에 넣지 않는다)
 # 컨테이너 1개(postgres:18.6)를 만들고 끝나면 지운다. 이미지 기본 설정이며 값은 맥락이다.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 N="${N:-200}"
 TAG="${TAG:-h7}"
-OUT="${OUT:-/tmp/exp096-out}"
+OUT="${OUT:-$TMPDIR/exp096-out}"
 MIGRATIONS="$ROOT/atlas-application/src/main/resources/db/migration"
 NAME="${TAG}-pg-opsep"
 mkdir -p "$OUT"

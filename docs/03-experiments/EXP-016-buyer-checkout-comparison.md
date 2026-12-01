@@ -160,7 +160,7 @@ two-seller p95 중앙값은 3ms(약 6.4%) 높았으나 run ranges overlap. p99 �
 - **one-seller:** 14 checkout / 14 PurchaseOrder / 28 OrderItem. Inventory pool `2/2` 보존, capacity `28 = 28`, 모두 claimed. Payment capture `14/14`; journal balance·gross allocation `14/14`
 - **two-seller:** 14 checkout / 28 PurchaseOrder / 28 OrderItem. Inventory pool `2/2` 보존, capacity `28 = 28`, 모두 claimed. Payment capture `14/14`; journal balance·gross allocation `14/14`
 - **중복·cardinality:** 두 profile 모두 expected order-count mismatch, duplicate checkout/payment attempt/journal `0`. Checkout당 journal `1건`
-- Read-only query: `check-integrity.sql`. 실행: `docker compose cp docs/03-experiments/results/exp-016/check-integrity.sql postgres:/tmp/check-integrity.sql` 후 `docker compose exec -T postgres psql -U atlas -d atlas -v run_id=<RUN_ID> -v profile=<PROFILE> -f /tmp/check-integrity.sql`
+- Read-only query: `check-integrity.sql`. 실행: `docker compose cp docs/03-experiments/results/exp-016/check-integrity.sql postgres:$TMPDIR/check-integrity.sql` 후 `docker compose exec -T postgres psql -U atlas -d atlas -v run_id=<RUN_ID> -v profile=<PROFILE> -f $TMPDIR/check-integrity.sql`
 - 증거: `A k6`, `A DB 상태`, `B k6`, `B DB 상태`
 
 ### Prometheus snapshot

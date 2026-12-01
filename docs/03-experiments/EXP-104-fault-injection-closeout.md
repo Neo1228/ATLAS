@@ -15,7 +15,7 @@ EXP-095는 `a-ctl-L7`의 "교차 인스턴스 중복 0"을 검증하는 음성 �
 - location 컨테이너의 access log는 Spring Boot `server.tomcat.accesslog` 기본값으로 켜져 있고 `buffered` 기본값은 true라고 읽었다(확인하지 않음: A1이 확인한다). 러너는 `docker logs`를 심은 호출 직후와 감사가 끝난 뒤 두 번 읽는다
 - 정지 없는 대조군 rep-2의 교차 key 23개: location A의 호출 쌍은 첫 호출이 201(서버 처리 1.7~3.0초)이고 약 14초 뒤 다른 인스턴스가 같은 key로 200(재생)이다. 같은 실행의 `lease-claims.json`은 `takeover_claims=0`, claim 779건(workflow 560개)이다. 즉 lease 인수가 아니라 "첫 시도의 결과를 못 받은 뒤 recovery worker가 다시 시도"로 읽힌다(가설 B1). 앱 로그에는 호출 실패 줄이 없어(한 인스턴스에서 Hikari 풀 대기 경고만) 앱 쪽 직접 증거는 없다
 - 앱 설정 기본값: HTTP connect timeout 250ms, read timeout PT2S, 복구 lease 기본 PT30S, 첫 재시도 대기 PT1S, 최대 PT1M(`LocationReservationConfiguration`). 검증 규칙은 `lease/2 > connect + read + 1s`. 앱 1의 location 방향에는 netem 400ms(송신)가 걸리므로 SYN 한 번에 400ms가 더해져 connect timeout 250ms를 넘는다. 이 때문에 앱 1은 netem이 걸린 뒤 새 연결을 만들 수 없을 가능성이 있다(가설 B3 이후 pcap으로 본다)
-- #667의 원래 실패 로그는 `afull_h4.log`·`afull_h4.status`로 /tmp에 남아 있다. 남은 정보는 "테스트 101행 `AssertionFailedError`", "752건 중 1건 실패", 헤드 `7655f063`, 호스트 부하 평균 약 20, 빌드 23분 59초다. 예외 클래스·WARN 줄·XML 결과는 남아 있지 않다
+- #667의 원래 실패 로그는 `afull_h4.log`·`afull_h4.status`로 $TMPDIR에 남아 있다. 남은 정보는 "테스트 101행 `AssertionFailedError`", "752건 중 1건 실패", 헤드 `7655f063`, 호스트 부하 평균 약 20, 빌드 23분 59초다. 예외 클래스·WARN 줄·XML 결과는 남아 있지 않다
 
 ## 가설 (실행 전에 적음)
 
@@ -403,7 +403,7 @@ PT30S, 정지 없음, 앱 2대, 내가 만든 포화: hog 160개(weight 65536) 1
 
 ## 삭제한 파일의 내용
 
-올리지 않은 것(로컬에는 그대로 있음): 실행 원자료(`/tmp` 아래 run별 `result.json`·`calls.json`·`lease-log.json`·`ss-*.txt`·`synrst-*.txt`·access log·`planted.json`)와 A1 측정 스크립트 두 개.
+올리지 않은 것(로컬에는 그대로 있음): 실행 원자료(`$TMPDIR` 아래 run별 `result.json`·`calls.json`·`lease-log.json`·`ss-*.txt`·`synrst-*.txt`·access log·`planted.json`)와 A1 측정 스크립트 두 개.
 
 - A1 측정(`accesslog-probe.sh` + `accesslog_probe.py`, 올리지 않음): 두 location 중 하나(`location-a`와 그 DB)만 띄우고 `SERVER_TOMCAT_ACCESSLOG_BUFFERED`를 `true` 또는 `false`로 준다(compose의 `LOCATION_ACCESSLOG_BUFFERED`). 서로 다른 `Idempotency-Key`로 `POST /internal/v1/fulfillment-locations/<A>/reservations`를 7초 간격 10번 보내고, 호출이 끝난 시각부터 `docker logs <location>`에 그 key가 처음 나타나는 시각을 0.05초 간격으로 읽어 차이를 출력한다. 토큰은 환경변수만 쓴다. 팔마다 compose 프로젝트 하나(`atlasexp=t4` 라벨)를 띄우고 내렸다
 - A3 측정: `origin/main`의 `run-fault-injection.sh` 사본에서 `run_one` 마지막 `dc down` 직전에 `sleep 15; docker logs <location-a|b> > location-<a|b>.late.log` 두 줄만 추가해 `a-ctl-L7`(`APPS=2 LOAD_THREADS=400 LEASE_AUDIT=1 FAULTS=none RECOVERY_LEASE=PT7S APP1_DELAY='delay 400ms' PLANT_DUP=1 RUNS=5`)을 돌리고 `ALOG` 줄 수를 감사 시점 로그와 비교했다
@@ -437,6 +437,6 @@ python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴�
 | `audit_invariants.py selftest`, `closeout_tables.py selftest`가 통과한다 | 두 자체 시험 실행 | 둘 다 `self-test ok` | 재현 ✓ |
 | 판정·분류 규칙 10곳을 깨뜨리면 자체 시험이 10/10 실패한다(빈 key 허용은 처음 살아남았고 `planted.json` 없음 사례를 추가한 뒤 같은 곳을 깨뜨리는 변이로 바꿔 10/10) | 본문이 나열한 10곳(대조군이 `seen_in_log` 무시, 외부 key 목록 무시, `planted.json` 없을 때 처리, 외부 key 이름 기록 중단, 외부 출처 탐지 끔, 엄격 창 집계 끔, 분류 T·R 미부착, 단일 인스턴스 key를 교차로 셈, 이전 토큰 없는 인수를 인수로 셈, 빈 key 허용)에 각각 대응하는 변이를 새로 만들어 적용 | 9곳은 자체 시험이 실패시켰다(대조군 사례 `[0]`, `[1]`, `[2,5]`, `[4]`, 외부 key 0 대 1, 교차 key 3 대 1, 분류 단정, 인수 판정 등). 빈 key 허용의 원래 형태는 살아남았고(`self-test ok`) 이는 감사가 `key in foreign_key_names`도 요구해 동작이 같아서다(동등 변이, 본문 설명과 일치). 그 자리를 대신한 `planted.json` 없음 변이(두 형태)는 실패시켰다. 엄격 창 집계 끔과 `planted` None 비허용 변이는 단정이 아니라 파이썬 예외(`KeyError`, `AttributeError`)로 잡혔다 | 10/10 재현 ✓(두 곳이 예외로만 잡힘, 빈 key 허용의 원래 형태는 본문대로 생존) |
 | (본문에 없는 추가 확인) 시간 필터 마진과 엄격 창 상한 | `since - 0.3`→`since + 0.3`, 엄격 창의 `<= end` 상한 삭제 | 둘 다 자체 시험이 통과했다(생존). 자체 시험 데이터에 그 경계의 호출이 없다. 같은 확인에서 `double 201`의 임계(2→1), 겹침 비교 반전, 분류 5종은 잡혔다(추가 변이 16개 중 14 잡힘, 2 생존) | 새 관측. 문서가 이 두 곳을 지킨다고 쓰지는 않았다. 자체 시험에 경계 사례를 추가하는 후속이 필요하다 |
-| #669 access log 버퍼링 0/10 대 10/10, 음성 대조 5/5 발동, EXP-095 줄 수 하한(5~110줄), 강한 hog 교차 중복 10/10(848 key, T 72%/R 28%), 약한 hog 0, PT15S 12.5~16초 스윕, PT30S, 174 workflow 인수 0 | 원자료(`result.json`, `calls.json`, `lease-log.json`, access log, `planted.json`)와 A1 측정 스크립트 | 다시 실행하지 못했다. `/tmp`와 문서 작업 디렉터리에서 `find -maxdepth 8 -name calls.json -o -name planted.json -o -name lease-log.json`을 돌렸으나 아무것도 나오지 않았고 `accesslog-probe` 스크립트도 없다. 이 실행은 앱 2대·location 2대·PostgreSQL 3개와 hog 컨테이너의 전체 compose 스택이 필요하고 칸 하나가 10~60분이다. `jars`는 `/tmp`에 남아 있으나 이번에 행렬을 돌리지 않았다 | 재현 불가(원자료·스크립트 없음, 스택 실행이 이번 예산 밖). 확신도는 바꾸지 않는다 |
+| #669 access log 버퍼링 0/10 대 10/10, 음성 대조 5/5 발동, EXP-095 줄 수 하한(5~110줄), 강한 hog 교차 중복 10/10(848 key, T 72%/R 28%), 약한 hog 0, PT15S 12.5~16초 스윕, PT30S, 174 workflow 인수 0 | 원자료(`result.json`, `calls.json`, `lease-log.json`, access log, `planted.json`)와 A1 측정 스크립트 | 다시 실행하지 못했다. `$TMPDIR`와 문서 작업 디렉터리에서 `find -maxdepth 8 -name calls.json -o -name planted.json -o -name lease-log.json`을 돌렸으나 아무것도 나오지 않았고 `accesslog-probe` 스크립트도 없다. 이 실행은 앱 2대·location 2대·PostgreSQL 3개와 hog 컨테이너의 전체 compose 스택이 필요하고 칸 하나가 10~60분이다. `jars`는 `$TMPDIR`에 남아 있으나 이번에 행렬을 돌리지 않았다 | 재현 불가(원자료·스크립트 없음, 스택 실행이 이번 예산 밖). 확신도는 바꾸지 않는다 |
 
 재실행으로 문장을 고친 곳: 없다("10/10"은 본문이 나열한 자리에서 정확하다). 추가 변이에서 드러난 두 곳의 자체 시험 공백은 위 표에 적었다.

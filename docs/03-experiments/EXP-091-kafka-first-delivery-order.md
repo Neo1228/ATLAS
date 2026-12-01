@@ -1,7 +1,7 @@
 # EXP-091: broker pause 뒤 같은 키의 높은 버전이 낮은 버전보다 먼저 첫 전달되는 원인은 무엇이고 어디서 막아야 하는가
 
 - 질문: [#644](https://github.com/Neo1228/ATLAS/issues/644)에서 `pause20`을 새 스택에서 처음 도는 실행(run-1)에 한해 같은 workflow의 v2가 v1의 첫 전달보다 앞선 offset에 쌓인 사례(보조 실행 39회 중 3회, 누락 0). 원인(producer, relay, 감사 도구, broker 중 어느 층)은 무엇이고, 가장 단순한 올바른 층에서 어떻게 막는가? 그리고 같은 consumer group의 소비자 둘 사이에 리밸런스가 일어나도 `(workflowId, version)` 단위의 실효 1회 적용이 유지되는가?
-- 상태: 완료(로컬). 가설 절과 "수정 이력"은 실행 전 커밋(git 이력이 증거, 수정 1~5는 해당 캠페인 결과를 보기 전의 커밋). 결과·결론 절은 실행 뒤 추가. 사전 등록한 설계 두 개(음성 대조군, 노출 정의)는 오판이었고 수정 이력에 기록. 원인 메커니즘은 로그와 세그먼트 덤프로 확인, 수정은 운영 코드로 144 시행-단계에서 위반 0. 원자료는 저장소 미보관(`/tmp`, 커밋하지 않음), 집계값과 방법은 이 문서에 기록
+- 상태: 완료(로컬). 가설 절과 "수정 이력"은 실행 전 커밋(git 이력이 증거, 수정 1~5는 해당 캠페인 결과를 보기 전의 커밋). 결과·결론 절은 실행 뒤 추가. 사전 등록한 설계 두 개(음성 대조군, 노출 정의)는 오판이었고 수정 이력에 기록. 원인 메커니즘은 로그와 세그먼트 덤프로 확인, 수정은 운영 코드로 144 시행-단계에서 위반 0. 원자료는 저장소 미보관(`$TMPDIR`, 커밋하지 않음), 집계값과 방법은 이 문서에 기록
 - 날짜: 2026-11-25
 - 관련: [EXP-089](EXP-089-kafka-outage-repeated.md)(발견), [EXP-082](EXP-082-event-consumer-contract.md)(소비자 참조 구현), [EXP-072](EXP-072-kafka-outage-relay.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0082](../02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md)
 
@@ -235,7 +235,7 @@ sequenceDiagram
 
 ## 삭제한 파일의 내용
 
-이 실험의 원자료(시행별 토픽 판독 TSV, producer DEBUG 로그, 세그먼트 덤프 약 8~9MB/라운드)와 재현기 구동 스크립트·분석 스크립트는 저장소 미보관(`/tmp`와 홈 디렉터리 작업 영역 전용). 증거가 되는 집계값은 위 표에 있고, 재현은 `load-tests/kafka-outage/RelayOrderRepro.java`(단일 파일) 머리말의 명령 사용. 사용한 분석: 시행·장애 단계별로 `outage_audit.delivery_order`와 같은 규칙(키별 첫 전달 버전이 엄격히 증가하는가) 적용, 세그먼트 덤프의 batch 헤더(`baseOffset`, `baseSequence`, `producerId`, `producerEpoch`)를 offset으로 토픽 판독과 결합한 분류.
+이 실험의 원자료(시행별 토픽 판독 TSV, producer DEBUG 로그, 세그먼트 덤프 약 8~9MB/라운드)와 재현기 구동 스크립트·분석 스크립트는 저장소 미보관(`$TMPDIR`와 홈 디렉터리 작업 영역 전용). 증거가 되는 집계값은 위 표에 있고, 재현은 `load-tests/kafka-outage/RelayOrderRepro.java`(단일 파일) 머리말의 명령 사용. 사용한 분석: 시행·장애 단계별로 `outage_audit.delivery_order`와 같은 규칙(키별 첫 전달 버전이 엄격히 증가하는가) 적용, 세그먼트 덤프의 batch 헤더(`baseOffset`, `baseSequence`, `producerId`, `producerEpoch`)를 offset으로 토픽 판독과 결합한 분류.
 시험 환경 값: broker `apache/kafka:3.9.1` KRaft 단일 노드(토픽 3 파티션·복제 1), client kafka-clients 4.2.2, producer 설정은 운영과 같음(acks=all, idempotence, delivery.timeout 10초, request.timeout 5초, linger 5ms; `fix`는 batch.size 128KB, linger 1초), 부하 초당 20 workflow(v1, 1초 뒤 v2), 단계당 부하 50초, 부하 10초 뒤 broker `docker pause` 20초, 단계 사이 10초 간격, 라운드마다 broker를 새로 띄움, poll 위상은 시행마다 균등 분산, 컨테이너는 라벨 `atlasexp=h1`로만 만들고 끝나고 0개 확인.
 
 도구 캡처: [PR #660의 evidence 브랜치](https://github.com/Neo1228/ATLAS/tree/evidence)(2026-12-01 확인 시 `pr-660/` 디렉터리 미게시, 화면 캡처 0건).

@@ -18,7 +18,7 @@
 
 ## 측정 도구에 대한 사전 확인 (가설을 시험한 것이 아님)
 
-설계가 가능한지 보려고 `none` 한 번과 보조 점검을 돌렸다. 확인한 것만 적는다: 하네스가 이 worktree에서 기동되는 것(application jar는 Docker VM이 읽는 `$HOME` 아래에 두어야 한다. `/tmp` 아래 jar는 컨테이너 안에서 "Invalid or corrupt jarfile"이었다), location JVM(Tomcat)의 access log를 `docker logs`로 볼 수 있다는 것(pattern에 시작·종료 epoch ms, 메서드, 경로, 상태, `Idempotency-Key` 포함), Colima VM에서 loop 마운트한 ext4 이미지를 bind 볼륨으로 컨테이너에 줄 수 있다는 것(128MiB, `dd`로 가득 채우면 `df` 100%). 이 점검의 결과는 어떤 가설의 증거로도 쓰지 않는다.
+설계가 가능한지 보려고 `none` 한 번과 보조 점검을 돌렸다. 확인한 것만 적는다: 하네스가 이 worktree에서 기동되는 것(application jar는 Docker VM이 읽는 `$HOME` 아래에 두어야 한다. `$TMPDIR` 아래 jar는 컨테이너 안에서 "Invalid or corrupt jarfile"이었다), location JVM(Tomcat)의 access log를 `docker logs`로 볼 수 있다는 것(pattern에 시작·종료 epoch ms, 메서드, 경로, 상태, `Idempotency-Key` 포함), Colima VM에서 loop 마운트한 ext4 이미지를 bind 볼륨으로 컨테이너에 줄 수 있다는 것(128MiB, `dd`로 가득 채우면 `df` 100%). 이 점검의 결과는 어떤 가설의 증거로도 쓰지 않는다.
 
 ## 가설 (실행 전에 적음)
 
@@ -110,7 +110,7 @@
 - 같은 Docker VM을 다른 에이전트가 쓴다. 한 번에 스택 하나만 돌린다(application 1대 6개 컨테이너 + mailpit은 필요할 때만, 2대면 7, Toxiproxy를 더하면 8). 컨테이너·볼륨·네트워크는 모두 `atlasexp=h5` 라벨이며, 실행 뒤 라벨로 0개를 확인한다. loop 마운트·이미지 파일은 Docker 객체가 아니라 별도 확인한다
 - 교란 요인 기록(결과 절에 칸마다 채운다): 캐시 상태(JIT·JVM 워밍업: 모든 칸 같은 워밍업), GC(JVM 로그는 켜지 않았으므로 정지 길이를 GC와 구분하지 못함: `pause` 칸의 "정지"는 외부 `SIGSTOP`이라 GC와 같다고 가정하지 않음), 호스트 부하(앞뒤 `uptime`), 데이터 분포(요청마다 같은 모양), 첫 실행 효과(실행마다 새 스택), 하네스 버그(음성 대조군으로 시험)
 - 내려가는 순서: application 로그·불변식 → 미들웨어(location access log, PostgreSQL 로그·`pg_stat_*`, 풀) → 네트워크(`tcpdump`, `ss`, `iptables` 카운터) → 런타임(스레드 덤프·GC)은 증거가 가리킬 때만 → OS·컨테이너(cgroup, OOM). 멈춘 층과 이유는 결과에 적는다
-- 원자료(로그·JSONL·pcap)는 저장소에 올리지 않고 `/tmp`에 둔다. 이 문서에 조건별 집계 표만 싣는다. 재현은 `load-tests/fault-injection/run-expansion-matrix.sh`의 EXP-095 모드 한 명령이다
+- 원자료(로그·JSONL·pcap)는 저장소에 올리지 않고 `$TMPDIR`에 둔다. 이 문서에 조건별 집계 표만 싣는다. 재현은 `load-tests/fault-injection/run-expansion-matrix.sh`의 EXP-095 모드 한 명령이다
 
 ## 대안 비교 (사전)
 

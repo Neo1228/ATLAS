@@ -82,7 +82,7 @@ HikariCP 위키가 제시하는 출발점은 `connections = (core_count × 2) + 
 
 ### PgBouncer 측정 결과
 
-`.local/compose.capacity-pooler.yaml`(transaction mode, `DEFAULT_POOL_SIZE=24`, `MAX_DB_CONNECTIONS=32`)로 앱을 pooler 경유로 돌리고 같은 160 it/s를 측정했습니다.
+`로컬 산출물/compose.capacity-pooler.yaml`(transaction mode, `DEFAULT_POOL_SIZE=24`, `MAX_DB_CONNECTIONS=32`)로 앱을 pooler 경유로 돌리고 같은 160 it/s를 측정했습니다.
 
 | 구성 | 완료/계획 | 드롭 | p95 (ms) | PG backends |
 | --- | ---: | ---: | ---: | ---: |

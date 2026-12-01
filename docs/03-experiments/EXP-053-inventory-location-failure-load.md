@@ -70,7 +70,7 @@ DB 계측(`pg_stat_database` delta): 수정 전 order당 7.79 transaction·5.70 
 
 - Safety는 test/load 조건에서 확인했고 응답 유실 후 단일 coordinator 재기동의 liveness도 1회 관측했다. Overload liveness와 service-level behavior는 여전히 불충분하다. Single-location 과부하 시 server는 5xx 대신 대기했으며 load generator는 VU 상한에서 drop됐다. Fail-fast, bounded DB lock wait, retry budget, overload metrics는 다음 실험 대상이다
 - Two-location 결과의 큰 tail-latency 차이는 한 번의 synthetic run이다. 다른 load shape, client-side distribution, pool saturation, VM cache/warmness 영향을 배제하지 못했다
-- 2026-11-20 측정의 k6 실행기와 원본 fixture는 `.local` 전용이었다. 현재 사본은 reservation item의 `sellerId`를 누락하고 V65 이전 stock route를 사용하므로 현재 계약의 재현 기준으로 사용할 수 없다
+- 2026-11-20 측정의 k6 실행기와 원본 fixture는 `로컬 산출물` 전용이었다. 현재 사본은 reservation item의 `sellerId`를 누락하고 V65 이전 stock route를 사용하므로 현재 계약의 재현 기준으로 사용할 수 없다
 - V65 seller-scoped 계약을 반영한 추적 시나리오는 [distributed-coordinator.js](../../load-tests/distributed-coordinator.js)다. 현재 seller-scoped stack에서 이 시나리오로 측정한 결과는 [EXP-059](EXP-059-order-reservation-load-and-idempotent-replay.md)(2026-11-22)에 있고, 이 문서의 2026-11-20 수치와 workload·코드가 달라 직접 비교하지 않는다. service-level Testcontainers probe는 [EXP-058](EXP-058-order-reservation-submit-capacity.md)에 기록한다
 - Buyer checkout 통합 경로는 아래의 소규모 단일 실행으로 별도 측정했다. 위 coordinator 단독 결과와 workload가 달라 직접 비교하지 않는다
 
@@ -92,11 +92,11 @@ DB 계측(`pg_stat_database` delta): 수정 전 order당 7.79 transaction·5.70 
 - 원인 분석(가설 → 검증 → 결과): 가설은 "기본 capture 응답에 amount가 없어 ATLAS의 금액 대조가 실패한다"였다. 같은 조건의 Sandbox AUTHORIZE 주문 2건(각 USD 1.00)을 승인·authorize한 뒤 `Prefer` 헤더 유무만 바꿔 capture했다. 두 건 모두 HTTP 201·`COMPLETED`였지만, 헤더가 없으면 응답 key가 `id/links/status`뿐이었고 `Prefer: return=representation`이면 `amount`를 포함했다. 따라서 저장된 금액·통화와 일치할 때만 반영하는 규칙 때문에 완료된 매입이 `UNKNOWN`으로 분류된 것이 확인됐다. 이후 수렴은 같은 attempt의 재대조(주문 조회)로 이뤄진 것으로 보이나 callback 중복 여부는 분리하지 않았다
 - 조치와 재측정: PayPal POST에 `Prefer: return=representation`을 추가하고, 테스트 PayPal stub도 헤더가 없으면 amount 없는 응답을 돌려주도록 바꿨다. 같은 Sandbox 절차로 다시 실행했을 때 승인 callback 응답이 곧바로 `PAID`·`CAPTURED`였다(1회)
 - 환불·원격 재입고: 같은 절차로 결제한 주문에서 Seller가 SKU 1개(10,000원)를 HTTP로 환불했다. PayPal 환불 `COMPLETED`, 주문 환불 `PARTIALLY_RECORDED`, 재입고 의도 `COMPLETED`(1회 시도), 원격 restock ledger 1건·수량 1이었다. 환불한 SKU는 `available 2 / reserved 0 / claimed 0`, 환불하지 않은 SKU는 `available 1 / claimed 1`로 남았다(1회)
-- 한계: 실제 구매자 PayPal 계정 승인, webhook 수신(공개 HTTPS URL 필요), 전체 환불·반품 검수 경로, 매입 거절 응답 형태는 확인하지 않았다. 각 경로는 1회 실행이다. Sandbox 결과는 운영 PayPal의 지연·실패율을 대표하지 않는다. PayPal 게스트 화면의 버튼 구성이 실행마다 달라 Playwright 승인 스크립트는 후보 버튼을 순서대로 찾았다. 실행·승인·환불 스크립트(`run-sandbox.sh`, `refund-sandbox.sh`, `stop-sandbox.sh`, Playwright 승인 helper)는 Git에서 제외된 `.local/distributed-fulfillment/` 아래의 일회성 로컬 도구였고 저장소에 보존하지 않으므로 이 절차는 저장소만으로 재현할 수 없다. 자격 증명은 Git에서 제외된 `.env.local`에 뒀다
+- 한계: 실제 구매자 PayPal 계정 승인, webhook 수신(공개 HTTPS URL 필요), 전체 환불·반품 검수 경로, 매입 거절 응답 형태는 확인하지 않았다. 각 경로는 1회 실행이다. Sandbox 결과는 운영 PayPal의 지연·실패율을 대표하지 않는다. PayPal 게스트 화면의 버튼 구성이 실행마다 달라 Playwright 승인 스크립트는 후보 버튼을 순서대로 찾았다. 실행·승인·환불 스크립트(`run-sandbox.sh`, `refund-sandbox.sh`, `stop-sandbox.sh`, Playwright 승인 helper)는 Git에서 제외된 `로컬 산출물 디렉터리/distributed-fulfillment/` 아래의 일회성 로컬 도구였고 저장소에 보존하지 않으므로 이 절차는 저장소만으로 재현할 수 없다. 자격 증명은 Git에서 제외된 `.env로컬 산출물`에 뒀다
 
 ## 재현
 
-- 이 문서의 수치(2026-11-20 측정) 원본은 k6 summary, 실행 로그, fixture, 실행·승인·환불 스크립트, service token을 포함해 git-ignore된 `.local/distributed-fulfillment/`에만 있다. 이 저장소만으로는 재현할 수 없으며, 조건과 수치는 본문에 옮겨 적은 값이 전부다
+- 이 문서의 수치(2026-11-20 측정) 원본은 k6 summary, 실행 로그, fixture, 실행·승인·환불 스크립트, service token을 포함해 git-ignore된 `로컬 산출물 디렉터리/distributed-fulfillment/`에만 있다. 이 저장소만으로는 재현할 수 없으며, 조건과 수치는 본문에 옮겨 적은 값이 전부다
 - 저장소에 추적하는 도구는 `load-tests/distributed-coordinator.js`(coordinator HTTP API k6 시나리오), `load-tests/run-distributed-coordinator.sh`, Compose 정의 `load-tests/compose-inventory-location.yaml`, `load-tests/compose-order-coordinator.yaml`이다. 이 도구는 V65 seller-scoped 계약을 반영해 이후 고친 것이며 위 표를 낸 실행기와 같지 않다. 현재 stack에서 이 도구로 얻은 결과는 [EXP-059](EXP-059-order-reservation-load-and-idempotent-replay.md)에 있다
 - 저장소 명령으로 다시 실행할 수 있는 것은 안전성 검증이다. `./gradlew :atlas-inventory-location:test --tests 'com.atlas.inventorylocation.InventoryReservationIntegrationTest'`와 `./gradlew :atlas-application:test --tests 'com.atlas.order.LocationReservationServiceIntegrationTest'`이며, JDK 25와 Testcontainers 설정은 [ADR-0058](../02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md)의 명령을 따른다. 2026-11-23 no-cache 실행의 통과 수는 각각 13건과 15건이다
 

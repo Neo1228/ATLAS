@@ -41,7 +41,7 @@ load-tests/evidence/stack.sh down before
 - Prometheus는 `prometheus.evidence.yml`을 쓴다. 앱 job만 수집 주기 15초, timeout 14초다. 장애 중에는 DB 기반 gauge가 고갈된 pool을 기다려 `/actuator/prometheus`가 수 초 걸리므로 기본 5초로는 수집이 실패해 그래프가 끊긴다(#721 측정). 나머지 job은 `observability/prometheus.yml`과 같다
 - 캐시(`ATLAS_EVIDENCE_CACHE`, 기본 `~/.cache/atlas-evidence`, 저장소 밖): `agents/`(OTel agent), `out/<tag>/`(앱 컨테이너의 `/ev-out`, JFR 기록 등), pev2 자산
 - overlay가 켜는 것: `server.tomcat.mbeanregistry.enabled`(Tomcat 스레드 지표), `atlas.observability.database-signals.enabled`(락 대기·큐 테이블 지표, 5초 주기). 운영 설정 파일은 바꾸지 않는다
-- Colima는 홈 디렉터리만 VM에 공유한다. `/tmp` 아래 worktree에서 `up`하면 bind mount가 실패하므로 홈 아래 checkout에서 실행한다(스크립트가 먼저 거부한다)
+- Colima는 홈 디렉터리만 VM에 공유한다. `$TMPDIR` 아래 worktree에서 `up`하면 bind mount가 실패하므로 홈 아래 checkout에서 실행한다(스크립트가 먼저 거부한다)
 - 컨테이너에는 `atlasexp=<tag>` 라벨이 붙는다. 시간에 민감한 측정은 호스트 잠금을 잡고 돌리고, 끝나면 `down`으로 볼륨까지 지운다
 
 선택 도구는 `EV_PROFILES`로 켠다(공백 구분).

@@ -175,7 +175,7 @@ EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch wor
 
 ## 삭제한 파일의 내용
 
-원자료(시행별 `result.json`, `segments.json`, `topic-run.tsv`, `samples.csv`, `segment-records.tsv`, 앱 로그)와 구동·분석 스크립트(블록 교차 구동, 집계, 처리량, 보관 원자료 재분석, 음성 대조군 주입)는 저장소 미업로드(`/tmp`와 홈 작업 영역에만 존재). 재현은 `run-kafka-outage.sh`와 `outage_audit.py`의 매개변수로.
+원자료(시행별 `result.json`, `segments.json`, `topic-run.tsv`, `samples.csv`, `segment-records.tsv`, 앱 로그)와 구동·분석 스크립트(블록 교차 구동, 집계, 처리량, 보관 원자료 재분석, 음성 대조군 주입)는 저장소 미업로드(`$TMPDIR`와 홈 작업 영역에만 존재). 재현은 `run-kafka-outage.sh`와 `outage_audit.py`의 매개변수로.
 
 - 한 블록: `SEGMENTS=1 APP_JAR=<jar> CONDITIONS=pause20 RUNS=5 RELAY_BATCH_SIZE=500 TAG=p4 OUT=<dir> load-tests/kafka-outage/run-kafka-outage.sh`(스택 하나 새로 띄움). 블록 순서는 BEFORE·AFTER를 B A A B A B B A B A A B A B로 교차. BEFORE jar는 `origin/main`에서 `git show d6b4d4ed -- atlas-application/src/main`을 `git apply -R`로 되돌려 `:atlas-application:bootJar`, AFTER jar는 `origin/main` 그대로
 - 집계 열: 시행의 `first_delivery_violations`(역행 키 수, 위반 시행 = 1 이상), `lost`, `passed`, 처리량은 `samples.csv`(1초 간격 `max_seq`, `cursor_seq`, `lag`)에서 부하 시작 5초 뒤부터 부하 종료까지 `cursor_seq`의 증가량÷시간
@@ -273,7 +273,7 @@ EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch wor
 | 커밋된 시험의 통과 | `KafkaReservationEventPublisherTest`와 `ReservationEventConsumerKafkaIntegrationTest`(Testcontainers Kafka `apache/kafka:3.9.1` + PostgreSQL) | 7/7 통과(단위 2, 통합 5), 실패 0, skipped 0 | 재현 ✓ |
 | 수정(덩어리 상한·덩어리 사이 ack 확인)의 첫 전달 역행 차단 | #660 수정의 `atlas-application/src/main` hunk 4개 파일을 모두 되돌려 `git apply -R` 적용 | `KafkaReservationEventPublisherTest`의 2건(`laterChunksAreSentOnlyAfterEarlierChunksAreAcknowledged`, `aFailedChunkStopsTheBatchBeforeAnyLaterChunkIsSent`)이 실패. 소비자 통합 시험 5건은 그대로 통과. 복원 뒤 `cmp` 4개 일치 | 재현 ✓. 단, 소비자 통합 시험은 생산자 쪽 수정 미검증(기준 소비자만 시험). 수정을 지키는 주체는 생산자 단위 시험 2건 |
 | 덩어리 상한 제거와 덩어리 사이 ack 대기 제거는 모두 `KafkaReservationEventPublisherTest`의 실패(ADR-0086) | `chunkBytes + size > CHUNK_BYTES`를 `false`로, `awaitChunk(sends);`를 제거(각 1회) | 둘 다 같은 2건이 실패, 복원 뒤 `cmp` 일치 | 재현 ✓(n=2) |
-| 실제 스택에서 수정 후 `pause20` 35회 역행 0, 수정 전 2/35, 처리량 39.9 대 39.9 이벤트/초, 한 batch 10건 | 이 묶음은 `load-tests/kafka-outage/run-kafka-outage.sh`로 compose 스택(앱 2대, Kafka, PostgreSQL)을 수정 전·후 jar로 각 35회 돌린 것 | 재실행 미실시. 수정 전 2/35는 비율이 낮아 같은 크기로 확인하려면 팔마다 35회씩 필요하고, 문서가 적은 대로 몇 시간짜리 실행이라 호스트 잠금 30분 상한 초과. 시행별 원자료(분류 레코드)는 저장소 미업로드, 이 호스트에서 `/tmp`를 `pause20`으로 검색했을 때 이 실행의 원자료는 미발견(나온 파일은 EXP-089·EXP-091 시기의 요약뿐) | 재현 불가(원자료 없음, 필요한 표본 팔당 35회가 한 번의 잠금 보유에 들지 않음). 위 시험 결과는 이 실행을 대신하지 않으므로 확신도는 "confirmed(로컬, n 소규모)"에서 불변 |
+| 실제 스택에서 수정 후 `pause20` 35회 역행 0, 수정 전 2/35, 처리량 39.9 대 39.9 이벤트/초, 한 batch 10건 | 이 묶음은 `load-tests/kafka-outage/run-kafka-outage.sh`로 compose 스택(앱 2대, Kafka, PostgreSQL)을 수정 전·후 jar로 각 35회 돌린 것 | 재실행 미실시. 수정 전 2/35는 비율이 낮아 같은 크기로 확인하려면 팔마다 35회씩 필요하고, 문서가 적은 대로 몇 시간짜리 실행이라 호스트 잠금 30분 상한 초과. 시행별 원자료(분류 레코드)는 저장소 미업로드, 이 호스트에서 `$TMPDIR`를 `pause20`으로 검색했을 때 이 실행의 원자료는 미발견(나온 파일은 EXP-089·EXP-091 시기의 요약뿐) | 재현 불가(원자료 없음, 필요한 표본 팔당 35회가 한 번의 잠금 보유에 들지 않음). 위 시험 결과는 이 실행을 대신하지 않으므로 확신도는 "confirmed(로컬, n 소규모)"에서 불변 |
 | EXP-091 첫 시행 쏠림: 초기 3/19 대 0/71 초기하분포 p=0.00825, Fisher p=0.0353 | 두 값의 산술 재계산 | 두 값 모두 문서와 동일 | 재현 ✓(계산만, 원자료 미열람) |
 | EXP-091 denominator 260,925 | 원자료 보관본이 필요한 합계 | 재실행 미실시. 이번에 그 보관본 미발견 | 재현 불가(원자료 없음) |
 

@@ -96,9 +96,9 @@ EXP-033은 원격 4 vCPU 러너에서 체크아웃 흐름의 대략적인 상한
 
 ```bash
 # 단일 노드
-docker compose -f compose.yaml -f .local/compose.capacity-node.yaml \
+docker compose -f compose.yaml -f 로컬 산출물/compose.capacity-node.yaml \
   --profile observability --profile loadtest build application
-LOAD_COMPOSE_FILES="compose.yaml .local/compose.capacity-node.yaml" \
+LOAD_COMPOSE_FILES="compose.yaml 로컬 산출물/compose.capacity-node.yaml" \
 LOAD_STACK_SERVICES="application postgres-exporter prometheus grafana grafana-image-renderer" \
 LOAD_WORKLOAD=reads LOAD_PROBE_MODE=matrix LOAD_RATES="5 4;10 8;20 16" \
 LOAD_RUN_PREFIX=exp035single GRAFANA_CAPTURE=1 \

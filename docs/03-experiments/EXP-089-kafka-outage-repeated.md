@@ -149,7 +149,7 @@
 CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 ```
 
-결과는 `.local/kafka-outage/<시각>/<조건>/run-<n>/`(git 제외)에 `result.json`, `samples.csv`, `topic-run.tsv`, 적용 로그 발췌가 남고 `summary.md`로 요약된다. 실행이 끝나면 compose 프로젝트를 라벨로 지운다. 실제 실행 후 `atlasexp=f3` 라벨의 컨테이너·볼륨·네트워크가 0개임을 확인했다. 호스트 부하(`uptime` load average)는 실행 전 13.5(첫 캠페인)에서 5.0(마지막)까지 달랐다.
+결과는 `로컬 산출물/kafka-outage/<시각>/<조건>/run-<n>/`(git 제외)에 `result.json`, `samples.csv`, `topic-run.tsv`, 적용 로그 발췌가 남고 `summary.md`로 요약된다. 실행이 끝나면 compose 프로젝트를 라벨로 지운다. 실제 실행 후 `atlasexp=f3` 라벨의 컨테이너·볼륨·네트워크가 0개임을 확인했다. 호스트 부하(`uptime` load average)는 실행 전 13.5(첫 캠페인)에서 5.0(마지막)까지 달랐다.
 
 ## 후속 제안(적용하지 않음)
 

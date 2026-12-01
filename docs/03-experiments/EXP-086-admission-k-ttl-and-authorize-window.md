@@ -359,7 +359,7 @@ slot 낭비 비율(%):
 
 ### Sandbox에서 관찰한 것
 
-`load-tests/paypal-real-fault/authorization-window.mjs`(Sandbox 전용, `api-m.sandbox.paypal.com`만 호출, 자격 증명은 `.env.local`에서 읽고 출력하지 않음). 흐름: access token → `POST /v2/checkout/orders`(intent AUTHORIZE, USD 1.00) → 이 repo가 이미 쓰는 방식대로 headless 브라우저가 Sandbox buyer 계정으로 승인(사람 개입 없음) → `POST /v2/checkout/orders/{id}/authorize` → 조회, reauthorize, void, 재 void, void 후 capture. 저장한 실행 n=3(앞서 같은 흐름으로 돌린 3회에서도 `expiration_time`이 같았지만 그 원자료는 저장하지 않았다).
+`load-tests/paypal-real-fault/authorization-window.mjs`(Sandbox 전용, `api-m.sandbox.paypal.com`만 호출, 자격 증명은 `.env로컬 산출물`에서 읽고 출력하지 않음). 흐름: access token → `POST /v2/checkout/orders`(intent AUTHORIZE, USD 1.00) → 이 repo가 이미 쓰는 방식대로 headless 브라우저가 Sandbox buyer 계정으로 승인(사람 개입 없음) → `POST /v2/checkout/orders/{id}/authorize` → 조회, reauthorize, void, 재 void, void 후 capture. 저장한 실행 n=3(앞서 같은 흐름으로 돌린 3회에서도 `expiration_time`이 같았지만 그 원자료는 저장하지 않았다).
 
 | 관찰 | 결과 (n=3, 모두 같음) |
 |---|---|
@@ -440,7 +440,7 @@ PayPal authorization은 구매자 승인 **뒤에** repo가 `/authorize`를 호�
 각 실행은 `SWEEP_LABEL=t5s`(컨테이너 라벨 `atlasexp=t5s`)로 PostgreSQL 18.6 컨테이너 1개, 동시에 최대 2개를 썼고 끝나고 지웠다(라벨로 세어 0). 명령 형태는 아래 "재현"과 같다.
 
 ```sh
-# 예: 재진입 0.30, 같은 칸·같은 시드. 칸마다 JSON 한 줄(원자료는 /tmp에만 두고 커밋하지 않음)
+# 예: 재진입 0.30, 같은 칸·같은 시드. 칸마다 JSON 한 줄(원자료는 $TMPDIR에만 두고 커밋하지 않음)
 SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
   SWEEP_KS=5,20,50 SWEEP_TTLS=30,120,300 SWEEP_SEEDS=1,2,3 \
   load-tests/admission-sweep/run.sh <결과 디렉터리>/rej030.jsonl
@@ -614,12 +614,12 @@ harness 변경은 커밋하지 않았으므로(삭제한 파일의 복원본) �
 export JAVA_HOME=<JDK 25> DOCKER_HOST=<docker socket> TESTCONTAINERS_RYUK_DISABLED=true
 # Q-003 주 격자(약 16분, 공유 머신 기준)
 SWEEP_KS=5,10,20,50,100 SWEEP_TTLS=30,60,120,300 SWEEP_SEEDS=1,2,3,4,5 \
-  load-tests/admission-sweep/run.sh /tmp/atlas-c2-results/main.jsonl
+  load-tests/admission-sweep/run.sh $TMPDIR/atlas-...
 # 민감도
 SWEEP_ABANDON_AFTER=0 SWEEP_KS=5,20,50 SWEEP_TTLS=30,120,300 SWEEP_SEEDS=1,2,3 \
-  load-tests/admission-sweep/run.sh /tmp/atlas-c2-results/sens_a2_0.jsonl
-python3 load-tests/admission-sweep/aggregate.py /tmp/atlas-c2-results/main.jsonl
-# Q-004 Sandbox (.env.local 필요, 별도 worktree는 ENV_FILE로 지정)
+  load-tests/admission-sweep/run.sh $TMPDIR/atlas-...
+python3 load-tests/admission-sweep/aggregate.py $TMPDIR/atlas-...
+# Q-004 Sandbox (.env로컬 산출물 필요, 별도 worktree는 ENV_FILE로 지정)
 cd load-tests/paypal-real-fault && npm ci
 REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 ```
@@ -655,4 +655,4 @@ REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 
 ### authorization-window(`load-tests/paypal-real-fault/authorization-window.mjs`)
 
-- Sandbox 전용(`api-m.sandbox.paypal.com`만 호출), 자격 증명은 `.env.local`에서 읽고 출력하지 않는다. 실행: `REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs`. 흐름은 본문 "Sandbox에서 관찰한 것" 절의 설명과 같다. 결과 파일은 저장하지 않고 본문 표가 정본이다
+- Sandbox 전용(`api-m.sandbox.paypal.com`만 호출), 자격 증명은 `.env로컬 산출물`에서 읽고 출력하지 않는다. 실행: `REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs`. 흐름은 본문 "Sandbox에서 관찰한 것" 절의 설명과 같다. 결과 파일은 저장하지 않고 본문 표가 정본이다

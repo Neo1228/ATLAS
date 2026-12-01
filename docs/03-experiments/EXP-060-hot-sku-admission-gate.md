@@ -13,7 +13,7 @@
 - 입력: 위치 1개, 재고 100인 SKU, 주문 1건=SKU 1줄. 워밍업 100/s × 10초 뒤 도착률 100/300/500/1,000/2,000 주문/초를 20초 동안 건다(constant-arrival-rate, k6 VU 300~3,000). 같은 입력으로 gate를 끈 기준선과 켠 실행을 비교했다. 기준선은 run1·run2·base3, 2,000/s는 run1·base3·run3-2000이다. run3-2000은 gate 설정을 기록하지 않았지만 주문당 DB tx가 기준선과 같아(5.78) 기준선으로 분류했다. gate는 Redis(gate1·gate2)와 precheck(precheck1·precheck2), 같은 날 스윕의 Redis(redis3)다
 - 지표 정의: `dropped`는 도착률×20초(예: 1,000/s는 20,000건) 가운데 VU가 모자라 시작하지 못한 반복 수다. `completed/s`는 완료한 반복 수를 k6 전체 실행 시간(종료 대기 포함)으로 나눈 값이다. 주문당 DB tx는 order DB의 트랜잭션 증가량에서 유휴 시간분을 뺀 뒤 주문 수로 나눈 값이다
 - 기준선은 [ADR-0046](../02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md)의 원칙(원격 호출을 DB 트랜잭션 밖에서 실행)을 그대로 따르는 현재 구현이다
-- 재현: `load-tests/run-hot-sku-coordinator.sh`(gate는 `GATE=redis` 또는 `GATE=precheck`). 결과 원본은 `.local/hot-sku-coordinator/`에 있고 git에서 제외되어 저장소만으로는 재현·검증할 수 없다
+- 재현: `load-tests/run-hot-sku-coordinator.sh`(gate는 `GATE=redis` 또는 `GATE=precheck`). 결과 원본은 `로컬 산출물 디렉터리/hot-sku-coordinator/`에 있고 git에서 제외되어 저장소만으로는 재현·검증할 수 없다
 
 ## 결과
 

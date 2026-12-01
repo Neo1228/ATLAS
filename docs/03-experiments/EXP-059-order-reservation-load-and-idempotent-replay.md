@@ -16,7 +16,7 @@
 - 고부하 profile의 k6 container만 4 CPU/6 GiB로 제한했다. Application·PostgreSQL·inventory-location container에는 고정 CPU/memory quota를 두지 않았다. 같은 host/VM의 자원을 공유하므로 결과는 용량 한계나 다른 머신과의 비교가 아니다
 - Scenario: unique `RUN_ID`, seller-scoped stock, workflow당 3 SKU line, location 1개 또는 2개. 2-location profile은 workflow당 두 location API reservation call을 수행한다. Stock conservation과 coordinator DB workflow terminal state를 runner에서 확인했다
 - 실행 도구: [`distributed-coordinator.js`](../../load-tests/distributed-coordinator.js), [`run-distributed-coordinator.sh`](../../load-tests/run-distributed-coordinator.sh)(k6 image 2.3.0 고정). 입력은 환경 변수 `RATE`, `DURATION`, `LOCATIONS`, `MAX_VUS`, `TRANSPORT_RETRIES`로 정한다
-- 반복: 결과 표의 각 행은 1회 실행(n = 1)의 값이다. 표에 쓰지 않은 다른 실행도 `.local`에 남아 있다. 50 order/s는 1회(iterations 251, dropped 0), 250 order/s는 1회(iterations 7,296, dropped 204), 10,000 VU 계열은 3회(iterations 19,105 · 18,656 · 18,784, dropped 10,797 · 11,346 · 11,117)다. 이 실행들은 표에 쓰지 않았고 선택 기준은 기록하지 않았다
+- 반복: 결과 표의 각 행은 1회 실행(n = 1)의 값이다. 표에 쓰지 않은 다른 실행도 `로컬 산출물`에 남아 있다. 50 order/s는 1회(iterations 251, dropped 0), 250 order/s는 1회(iterations 7,296, dropped 204), 10,000 VU 계열은 3회(iterations 19,105 · 18,656 · 18,784, dropped 10,797 · 11,346 · 11,117)다. 이 실행들은 표에 쓰지 않았고 선택 기준은 기록하지 않았다
 - 지표: "설정 arrival"은 k6 constant-arrival-rate 목표다. `iterations.rate`는 k6 summary의 전체 실행·drain 구간 평균이며 설정한 arrival rate와 다르다. "Dropped"는 가용 VU가 없어 k6가 시작하지 못한 `dropped_iterations`다. "HTTP p95/p99"는 k6 `http_req_duration`(ms)이고, "최종 DB workflow"는 runner가 coordinator DB에서 센 workflow row 수와 상태다. 설정 arrival rate, `iterations`, `dropped_iterations`를 함께 해석한다
 
 ## 결과 — 실제 service workload
@@ -30,7 +30,7 @@
 | 1,000/s × 30초 / 1 | 10,000 VU, k6 4 CPU/6 GiB | 22,003 / 363.95/s | 7,899 | 26,803.69 / 27,122.84 ms | 14,681 `RESERVED`, nonterminal 0 |
 | 1,000/s × 30초 / 2 | 10,000 VU, k6 4 CPU/6 GiB | 17,111 / 275.47/s | 12,257 | 33,446.55 / 33,700.99 ms | 13,464 `RESERVED`, nonterminal 0 |
 
-표의 iterations·dropped·p95/p99는 `.local`의 k6 summary와 대조했다. 마지막 열의 DB workflow 수는 runner 출력에서 옮겼고 원본 runner 로그를 보존하지 않아 이 문서 작성 중에는 다시 대조하지 못했다.
+표의 iterations·dropped·p95/p99는 `로컬 산출물`의 k6 summary와 대조했다. 마지막 열의 DB workflow 수는 runner 출력에서 옮겼고 원본 runner 로그를 보존하지 않아 이 문서 작성 중에는 다시 대조하지 못했다.
 
 - 4,000-VU profile은 시작된 요청의 `http_req_failed=0`이었지만 target arrival을 유지하지 못해 dropped iteration이 발생했다. Persist된 workflow는 모두 terminal `RESERVED`였다
 - 10,000-VU two-location profile의 status counter는 HTTP `201=11,948`, `202=873`, status `0=4,280`을 기록했다. Workflow row 13,464개는 응답 `201/202` 12,821개보다 643개 많았다. Request-key별 응답과 DB commit의 상관관계는 수집하지 않았으므로 각 차이를 특정 실패 원인으로 단정할 수 없다. 다만 status 0과 row 차이는 결과가 불명확한 transport window를 보여준다

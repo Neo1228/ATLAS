@@ -76,7 +76,7 @@ Part A의 `load-tests/admission-lock-probe/`는 삭제했다. 실행하려면 �
 
 ```sh
 # Part A (Testcontainers, 약 1~2분)
-load-tests/admission-lock-probe/run.sh /tmp/atlas-admission-lock-probe.txt
+load-tests/admission-lock-probe/run.sh $TMPDIR/atlas-...
 # Part B (컨테이너에는 label을 붙이고 끝나면 지운다)
 docker run --rm -d --label atlasexp=g1 -e POSTGRES_PASSWORD=x --name g1-pg postgres:18.6
 docker exec -i g1-pg psql -U postgres -v ON_ERROR_STOP=1 < docs/03-experiments/EXP-090-admission-lock-failure-and-tombstone-size.sql
@@ -89,7 +89,7 @@ docker rm -f g1-pg
 
 - 목적: 잠금 실패 예외 종류와 한 Seller-SKU join 지연 측정(EXP-090 Part A)
 - 구성: PostgreSQL 18.6 컨테이너를 Testcontainers가 띄운다. 하네스(`AdmissionLockProbeExperiment.java`)는 `check`에 들어가지 않도록 `run.sh`가 `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사해 실행하고 지웠다
-- 실행: `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionLockProbeExperiment'`(JDK 25, `DOCKER_HOST` 필요). 출력 파일은 환경 변수 `PROBE_OUT`, 기본 `/tmp/atlas-admission-lock-probe.txt`
+- 실행: `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionLockProbeExperiment'`(JDK 25, `DOCKER_HOST` 필요). 출력 파일은 환경 변수 `PROBE_OUT`, 기본 `$TMPDIR/atlas-...`
 - 결과 수치와 표본 수는 위 본문 표가 정본이다
 
 ## EXP-105 종결 결과

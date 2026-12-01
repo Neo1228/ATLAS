@@ -9,12 +9,12 @@
 
 비싼 구간의 정체를 스레드 덤프로 확정했다. **끝난 클래스의 Spring 컨텍스트가 캐시에 살아 있고, 그 컨텍스트의 `@Scheduled` 작업이 이미 사라진 컨테이너의 DB에서 Hikari `getConnection`(기본 30초)에 막혀 있다. 테스트 워커는 그 컨텍스트를 일시 정지·퇴출·종료하는 순간 그 작업이 끝나기를 기다린다.** 클래스 종료 때 컨텍스트를 바로 닫는 리스너 하나로 클래스 시간 합이 약 390초에서 225초로, 최대/최소 편차가 0.65초에서 0.15초로 줄었다. 간헐 실패는 로컬에서 재현했고(base 4/900, 수정 0/900), 원인은 **테스트가 한 번만 부르고 끝내는 호출을 실제 호출자는 다시 부른다는 점**이다. 제품 결함인지는 확정하지 못했다(아래).
 
-## 방법: 재현 하네스(저장소 밖 `/tmp/slow`)
+## 방법: 재현 하네스(저장소 밖 `$TMPDIR/slow`)
 
 `:atlas-application:test`를 fork 1개로 돌리면서 같은 시각에 다음을 기록한다. 하네스 자체는 저장소에 넣지 않았다(실험 도구이고 CI에 필요 없다).
 
 - Gradle init script로 클래스 시작·종료 시각(ms), 테스트 JVM(`Gradle Test Executor`)에 `jcmd <pid> Thread.print`를 2초 간격(덤프 자체 0.13~0.27초)으로 수집, `docker ps` 수, load average, PostgreSQL 컨테이너의 `pg_stat_activity`
-- 모든 실행은 전역 잠금(`/tmp/atlas-fullcheck.lockdir`) 아래에서 `--no-build-cache`로 했고 load는 시작→끝으로 기록했다
+- 모든 실행은 전역 잠금(`$TMPDIR/atlas-fullcheck.lockdir`) 아래에서 `--no-build-cache`로 했고 load는 시작→끝으로 기록했다
 - 스레드 이름 집계, Test worker 스택 단계 분류(시간 = 덤프 간격 근사)는 스크립트로 했다
 
 ## 비싼 구간의 정체(스레드 덤프 증거)

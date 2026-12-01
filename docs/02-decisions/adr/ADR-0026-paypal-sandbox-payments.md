@@ -63,7 +63,7 @@ sequenceDiagram
 ## 검증
 
 - HTTP stub contract test는 approval, authorization/capture/void/refund, 중복 request/event, invalid signature, timeout·unknown-result recovery, 중복 ledger posting 방지를 검증
-- Sandbox smoke test는 GitHub Actions Secrets 또는 환경 변수로 credential 전달. `.env.local`은 ignore 대상이며 commit·log 금지
+- Sandbox smoke test는 GitHub Actions Secrets 또는 환경 변수로 credential 전달. `.env로컬 산출물`은 ignore 대상이며 commit·log 금지
 - Webhook signature verification에는 PayPal developer account에 등록한 Sandbox `PAYPAL_WEBHOOK_ID` 필요
 - Protected API는 JWT와 principal/resource ownership을 검증. `buyerRef`·`checkoutId`는 식별자이며 권한 증거가 아님 ([ADR-0027](ADR-0027-account-jwt-authentication.md))
 

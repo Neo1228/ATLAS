@@ -28,7 +28,7 @@
 6. Claim·release는 reservation row lock과 `RESERVED` 조건부 transition으로 직렬화한다. claim/release 경합에서 한 terminal state만 적용된다. 2분 TTL은 로컬 검증용 기본값이며, 만료 sweep은 bounded batch와 `SKIP LOCKED`를 사용하고 다음 poll에서 잠긴 row를 재시도한다.
 7. `/internal/v1/**` API는 32자 이상 service token을 constant-time 비교로 검사한다. Compose host port는 loopback에만 bind한다. 운영 배포에서는 secret manager와 TLS/mTLS ingress로 보강한다. 로컬 token은 운영 credential이 아니다.
 8. Inventory service 자체에는 message broker나 Saga framework를 추가하지 않는다. Order-side durable workflow·partial compensation·restart recovery는 [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md)에 구현·기록했다. Feature flag가 켜지면 Buyer checkout도 원격 reservation·PayPal authorization/capture/claim 흐름에 연결되며, 전체 Buyer 10,000-session/60-minute·2×/4× workload와 production SLO는 별도 미검증이다. Broker는 외부 consumer fan-out·event replay 또는 측정된 DB polling 병목이 생길 때 비교한다.
-9. coordinator 부하 scenario(`load-tests/distributed-coordinator.js`)와 Compose 정의(`load-tests/compose-inventory-location.yaml`)는 저장소에 추적한다. fault-injection fixture와 원본 실행 결과·service token은 git-ignore된 `.local/distributed-fulfillment/`에 두며, GitHub에는 production code, functional regression test, 측정 조건·결과·한계만 기록한다.
+9. coordinator 부하 scenario(`load-tests/distributed-coordinator.js`)와 Compose 정의(`load-tests/compose-inventory-location.yaml`)는 저장소에 추적한다. fault-injection fixture와 원본 실행 결과·service token은 git-ignore된 `로컬 산출물 디렉터리/distributed-fulfillment/`에 두며, GitHub에는 production code, functional regression test, 측정 조건·결과·한계만 기록한다.
 
 ## 대안과 trade-off
 

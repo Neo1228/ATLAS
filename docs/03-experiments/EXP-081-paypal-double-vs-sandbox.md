@@ -12,10 +12,10 @@
 ## 환경과 방법
 
 - 대상: `api-m.sandbox.paypal.com`만. 스크립트가 다른 호스트면 중단하도록 했고 Live endpoint는 호출하지 않았다
-- 자격 증명: git 제외 `.env.local`에서 프로세스 안에서만 읽었고 출력하지 않았다. 구매자 승인은 Sandbox 구매자 계정으로 headless Chromium(Playwright)이 승인 화면을 눌러 수행했다(화면 순서는 EXP-050과 같다). 사람이 개입하지 않았다
+- 자격 증명: git 제외 `.env로컬 산출물`에서 프로세스 안에서만 읽었고 출력하지 않았다. 구매자 승인은 Sandbox 구매자 계정으로 headless Chromium(Playwright)이 승인 화면을 눌러 수행했다(화면 순서는 EXP-050과 같다). 사람이 개입하지 않았다
 - 기존 비교 표본: n=108 HTTP requests(스크립트 n=6회 실행), n=24 주문 생성 호출(재전송 포함), 구매자 승인 주문 n=4(승인 뒤 authorize, capture, refund, void 경로), 운영 Java 클라이언트의 잘못된 client 자격 증명 토큰 요청 n=1. 그 최초 비교는 조건별 n=1이었다. 반복 관측은 아래 `EXP-105 종결 결과`에 별도 집계했으며, 기존 수치는 최초 관측으로 보존한다
 - 기록: 응답 본문은 로컬에만 두었다. 저장소에는 식별자(주문, 승인, capture, refund ID), 구매자와 판매자 정보, `debug_id`, 링크 주소를 문서 예시 값으로 치환한 18건만 올렸다(`atlas-payment/src/test/resources/paypal-sandbox/responses.json`). 치환 뒤 원본 ID, 이메일 문자열이 남지 않았는지 스크립트로 검사했다
-- 하네스(Python 요청 스크립트, Node 승인 스크립트)는 올리지 않았다. 자격 증명과 로컬 `.env.local`에 의존한다. 재현은 [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md)과 같은 방식이다
+- 하네스(Python 요청 스크립트, Node 승인 스크립트)는 올리지 않았다. 자격 증명과 로컬 `.env로컬 산출물`에 의존한다. 재현은 [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md)과 같은 방식이다
 - 응답 지연 시간은 이 실험의 지표로 두지 않았다. 공유 호스트 부하가 섞여 Sandbox 처리 시간과 분리할 수 없기 때문이다. 속도 결론은 내리지 않으며, 재측정 조건은 아래 종결 결과의 confounder 항목에 둔다
 
 ## ATLAS가 부르는 PayPal endpoint(결제)
@@ -127,9 +127,9 @@ webhook 컨트롤러는 서명 헤더 5개가 있기만 하면(빈 값 포함) �
 
 ### 실행 범위와 재현 명령
 
-실행일: 2026-11-26. 이번 종결은 `https://api-m.sandbox.paypal.com`만 호출했다. 자격 증명은 프로세스 안에서 저장소 밖 `.env.local`에서 읽었고, 출력하지 않았다. 응답은 실행 중 status, `name`, `details[].issue`, `status`, JSON 최상위 키만 집계했다. 응답 본문, credentials, account/order/authorization/capture/refund IDs는 이 문서에 넣지 않았다. Node.js `v26.13.1`과 이미 설치된 Playwright `1.64.0`을 사용했다. 도구를 설치하지 않았고 저장소 harness나 workflow를 수정하지 않았다.
+실행일: 2026-11-26. 이번 종결은 `https://api-m.sandbox.paypal.com`만 호출했다. 자격 증명은 프로세스 안에서 저장소 밖 `.env로컬 산출물`에서 읽었고, 출력하지 않았다. 응답은 실행 중 status, `name`, `details[].issue`, `status`, JSON 최상위 키만 집계했다. 응답 본문, credentials, account/order/authorization/capture/refund IDs는 이 문서에 넣지 않았다. Node.js `v26.13.1`과 이미 설치된 Playwright `1.64.0`을 사용했다. 도구를 설치하지 않았고 저장소 harness나 workflow를 수정하지 않았다.
 
-기존 `load-tests/paypal-real-fault/real-flow.mjs`는 앱·DB·Toxiproxy 전용 구성의 통합 장애 runner라서 단건 REST 계약 반복에 재사용하지 않았다. 호출 모양과 입력은 아래 셀 표에 적었으며, probe는 ATLAS식 `POST /v2/checkout/orders` 본문·실제 buyer approval·Payments v2 authorize/capture/refund을 사용했다. 아래 `node <script>` 명령은 각 스크립트와 helper가 놓인 저장소 밖 임시 디렉터리를 현재 작업 디렉터리로 두고 실행했다. 스크립트는 일회성/raw probe라 저장소에 커밋하지 않았다. 명령 인자와 추가 환경변수 override는 없었고, 자격 증명·buyer 입력은 `.env.local`에서 프로세스 안에 읽었다.
+기존 `load-tests/paypal-real-fault/real-flow.mjs`는 앱·DB·Toxiproxy 전용 구성의 통합 장애 runner라서 단건 REST 계약 반복에 재사용하지 않았다. 호출 모양과 입력은 아래 셀 표에 적었으며, probe는 ATLAS식 `POST /v2/checkout/orders` 본문·실제 buyer approval·Payments v2 authorize/capture/refund을 사용했다. 아래 `node <script>` 명령은 각 스크립트와 helper가 놓인 저장소 밖 임시 디렉터리를 현재 작업 디렉터리로 두고 실행했다. 스크립트는 일회성/raw probe라 저장소에 커밋하지 않았다. 명령 인자와 추가 환경변수 override는 없었고, 자격 증명·buyer 입력은 `.env로컬 산출물`에서 프로세스 안에 읽었다.
 
 | 범위 | 실행 명령 | 실행 수 |
 | --- | --- | ---: |

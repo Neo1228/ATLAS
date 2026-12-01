@@ -96,7 +96,7 @@ FR-019, BR-019, Q-013이 `◐`, `△`로 끝나 있다. 이유는 셋이다. 지
 
 ### 실행 환경과 도구
 
-- 앱: `atlas-application.jar`(이 브랜치, `clean` 없이 bootJar), PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0, Mailpit v1.34.0(모두 기존 `compose.toxiproxy.yaml` 이미지, 컨테이너에 `atlasexp=t2` 라벨). 실제 PayPal Sandbox(`api-m.sandbox.paypal.com`)로만 나갔다. Sandbox 자격 증명은 하네스가 `.env.local`에서 프로세스 안에서만 읽었고 출력하지 않았다
+- 앱: `atlas-application.jar`(이 브랜치, `clean` 없이 bootJar), PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0, Mailpit v1.34.0(모두 기존 `compose.toxiproxy.yaml` 이미지, 컨테이너에 `atlasexp=t2` 라벨). 실제 PayPal Sandbox(`api-m.sandbox.paypal.com`)로만 나갔다. Sandbox 자격 증명은 하네스가 `.env로컬 산출물`에서 프로세스 안에서만 읽었고 출력하지 않았다
 - 새로 설치한 도구: 없다. 하네스의 기존 `playwright` Chromium과 Node 내장 `fetch`, Python 표준 라이브러리만 썼다. 공개 환율은 `api.frankfurter.dev`(ECB 기준, 가입 불필요)이며 JVM `hosts` 파일에 이 호스트만 추가로 고정했다
 - 호스트가 공유 환경이라 시간 값은 적지 않는다. 판정은 횟수와 불변식으로 한다
 - 제외한 층: 결제 쪽 FX는 기존 하네스와 같은 합성 값이다. 지급 쪽 FX는 실제 Frankfurter 값(1345.4 KRW/USD, 기준일 2026-11-25)을 지급 스냅샷에 고정했다
@@ -185,7 +185,7 @@ H4b는 사전등록 후 별도로 추가한 가설이다(위 "추가 사전등�
 
 ## 삭제한 파일의 내용
 
-저장소에 올리지 않은 로컬 증거 파일의 집계다(원본은 지우지 않았고 `/tmp` 아래에 있다).
+저장소에 올리지 않은 로컬 증거 파일의 집계다(원본은 지우지 않았고 `$TMPDIR` 아래에 있다).
 
 - 하네스 실행 로그 a1~a7: 결과 JSON 한 줄(지급별 상태, journal 수, 직접 조회 값)과 앱 로그의 WARN 줄. a1은 `sql()` 열 밀림으로 중단, a2는 앱이 지급 거절 사유를 남기지 않아 원인 불명으로 종료, a3는 같은 상태, a4는 사유 로그로 `403 name=NOT_AUTHORIZED issues=[NOT_AUTHORIZED]`를 보여 주었고, a5, a6, a7이 3 SUCCESS 2 UNCLAIMED였다(a6, a7은 재생과 한도 측정을 포함). 원본 결과 JSON은 하네스 `RESULTS_DIR`에만 쓰고 저장소에 두지 않는다
 - 직접 호출 기록: scope 없는 토큰의 scope 문자열은 24개 서비스(`payments/payouts`는 목록에 없음, 그래도 생성 201), scope 요청 토큰은 `openid` 1개. 생성 201 두 건(0.74, 7.44 USD)과 `INSUFFICIENT_FUNDS` 422 한 건의 응답 키 집합

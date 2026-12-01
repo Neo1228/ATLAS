@@ -275,7 +275,7 @@ ONLY="location-b-partition net-delay" load-tests/fault-injection/run-expansion-m
 RUNS=3 load-tests/fault-injection/dns-cache-probe.sh
 ```
 
-결과는 `.local/fault-injection/<시각>/<조건>/run-<n>/`(git 무시)에 남는다. 재시도 3조건은 첫 실행에서 하네스를 고친 뒤 별도 디렉터리에 다시 돌렸다.
+결과는 `로컬 산출물/fault-injection/<시각>/<조건>/run-<n>/`(git 무시)에 남는다. 재시도 3조건은 첫 실행에서 하네스를 고친 뒤 별도 디렉터리에 다시 돌렸다.
 
 ## 후속 제안(적용하지 않음)
 

@@ -113,11 +113,11 @@ ATLAS_DB_URL=jdbc:postgresql://127.0.0.1:55432/atlas_query_evidence \
 ATLAS_DB_USER=atlas ATLAS_DB_PASSWORD=atlas-local-only \
 java -jar atlas-application/build/libs/atlas-application.jar
 docker cp docs/03-experiments/EXP-018-read-query-performance.sql \
-  atlas-query-evidence-pg:/tmp/seed.sql
+  atlas-query-evidence-pg:$TMPDIR/seed.sql
 docker exec atlas-query-evidence-pg psql -v ON_ERROR_STOP=1 \
-  -v dataset_size=100000 -U atlas -d atlas_query_evidence -f /tmp/seed.sql
+  -v dataset_size=100000 -U atlas -d atlas_query_evidence -f $TMPDIR/seed.sql
 docker cp docs/03-experiments/EXP-018-read-query-performance-explain.sql \
-  atlas-query-evidence-pg:/tmp/explain.sql
+  atlas-query-evidence-pg:$TMPDIR/explain.sql
 # Bind the variables documented at the top of explain.sql, then run with psql -f.
 # Stop only atlas-query-evidence-pg after exporting result files.
 ```

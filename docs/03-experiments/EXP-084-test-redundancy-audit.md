@@ -9,7 +9,7 @@
 ## 기준선
 
 - 대상 커밋: `546d8002`(origin/main), 변경 없는 worktree
-- 명령: `./gradlew --no-daemon --console=plain clean check` (`/tmp/afull.sh` 래퍼). 결과 `BUILD SUCCESSFUL`
+- 명령: `./gradlew --no-daemon --console=plain clean check` (`$TMPDIR/afull.sh` 래퍼). 결과 `BUILD SUCCESSFUL`
 - JUnit XML 합계: 클래스 169개, 테스트 999건, 실패 0, 건너뜀 0. 소스에서 센 `@Test`/`@ParameterizedTest`는 926건(파라미터 테스트가 실제 실행 수를 늘림)
 - `atlas-application` 테스트만 이 실행에서 실제로 돌았고(클래스별 시간 합 281초), 나머지 모듈의 `test` 작업은 Gradle 빌드 캐시에서 복원됐습니다(`FROM-CACHE`). 캐시된 모듈의 시간은 이전 실행 값입니다
 - 가장 오래 걸린 클래스(합 281초 중): `LocationFaultConvergenceIntegrationTest` 21.6초, `BuyerFlowIntegrationTest` 19.5초, `PayoutDispatchProviderIntegrationTest` 19.2초, `LocationReservationServiceIntegrationTest` 18.0초. 이 중 중복으로 입증된 것은 없어 모두 유지했습니다

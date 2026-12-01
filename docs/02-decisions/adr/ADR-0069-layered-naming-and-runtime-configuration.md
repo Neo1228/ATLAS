@@ -29,7 +29,7 @@
 - 기존 HTTP 경로, DB 테이블·열, migration 이력, metric 이름과 외부 property 이름은 유지한다. 클래스와 패키지 이름을 바꿔도 외부 계약은 바꾸지 않는다
 - 세 recovery 워커의 개별 poll·batch 설정과 중첩 fallback은 공용 poll 간격·batch 크기로 합친다. 워커별 설정 차이를 뒷받침하는 실험이 없기 때문이다. 공용 값은 운영 부하에 따라 조정할 수 있게 유지한다
 - 비밀값, 배포별 주소, 기능 플래그, 실험에서 실제로 변경한 요청률·재고량·gate 방식·timeout은 설정으로 유지한다. 재고 TTL, 멱등성 보존, timeout·lease처럼 상태 안전성에 영향을 주는 설정은 근거 없이 제거하지 않는다
-- 실행 스크립트와 결과는 `.local/`에 두고, 재현에 필요한 Compose 정의와 관측 도구 코드는 `load-tests/`에 추적한다. git-ignore 영역에만 원본 자료가 남은 EXP-053은 저장소만으로 재현할 수 없다고 밝힌다
+- 실행 스크립트와 결과는 로컬 산출물 디렉터리에 두고, 재현에 필요한 Compose 정의와 관측 도구 코드는 `load-tests/`에 추적한다. git-ignore 영역에만 원본 자료가 남은 EXP-053은 저장소만으로 재현할 수 없다고 밝힌다
 - 추상과 구체의 경계(2026-11-24 추가). 이름을 정할 때 두 가지를 묻는다. 첫째, 내일 기술이나 공급자를 바꾸면 이 이름도 고쳐야 하는가. 둘째, 이 이름은 바깥(다른 모듈이 기대하는 기능)을 설명하는가, 안쪽(구현 기술)을 설명하는가
   - 다른 모듈이 부르는 계약(interface)은 역할 이름으로 짓고 기술명을 넣지 않는다. 기술이 바뀌어도 이름이 유지돼야 하기 때문이다(`StockAdmissionControl`, `PaymentProvider`, `LocationClient`)
   - 구현체는 기술을 앞에 붙여 구체적으로 짓는다(`RedisStockAdmissionControl`, `PrecheckStockAdmissionControl`, `PayPalPaymentProvider`, `HttpLocationClient`). 한 계약에 구현이 둘 이상이면 이름만으로 구분돼야 한다. 구현이 하나뿐이면 `*Impl`을 쓴다

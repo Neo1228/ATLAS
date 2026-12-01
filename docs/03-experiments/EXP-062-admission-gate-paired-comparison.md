@@ -11,7 +11,7 @@
 - 환경: Apple M3 Pro, Docker VM 8 vCPU. 컨테이너 CPU 한도는 app 3, order-postgres 2, **location 2**(EXP-060은 1), location-postgres 1, k6 1, Redis 1. 합계가 VM vCPU를 넘는다(precheck 9.25, Redis 10.25)
 - 입력: 재고 100인 SKU 1개, 워밍업 10초, 측정 30초, 도착률 1,000/s와 2,000/s. 1,000/s는 팔당 6회, 2,000/s는 팔당 3회(남은 블록은 시간 때문에 생략)
 - jar: precheck의 품절 음성 캐시(기본 TTL 1초)가 들어간 빌드다. Redis 팔은 이 시점의 Redis gate(반환 경로 `confirm`/`release` 추가 **이전** 빌드)다
-- 재현: `GATE=precheck|redis RATES=<rate> DURATION=30s LOCATION_CPUS=2 load-tests/run-hot-sku-coordinator.sh`. 결과 원본은 `.local/hot-sku-coordinator/paired/<순번>-<팔>-<도착률>/`에 있고 git에서 제외되어 저장소만으로는 재현·검증할 수 없다
+- 재현: `GATE=precheck|redis RATES=<rate> DURATION=30s LOCATION_CPUS=2 load-tests/run-hot-sku-coordinator.sh`. 결과 원본은 `로컬 산출물 디렉터리/hot-sku-coordinator/paired/<순번>-<팔>-<도착률>/`에 있고 git에서 제외되어 저장소만으로는 재현·검증할 수 없다
 
 ## 결과(중앙값, 괄호는 최소~최대)
 

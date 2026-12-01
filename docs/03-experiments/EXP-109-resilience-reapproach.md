@@ -130,7 +130,7 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 
 ### 3a 실제 Sandbox 지연
 
-- 도구: 로컬 전용 파이썬 클라이언트(저장소에 올리지 않음). Sandbox 자격 증명은 `.env.local`에서 이 프로세스 안에서만 읽고 출력·기록하지 않는다. 연결 하나를 재사용(keep-alive)하며 호출 간격은 최소 1/3 s(≤3 req/s), 순차 실행이다
+- 도구: 로컬 전용 파이썬 클라이언트(저장소에 올리지 않음). Sandbox 자격 증명은 `.env로컬 산출물`에서 이 프로세스 안에서만 읽고 출력·기록하지 않는다. 연결 하나를 재사용(keep-alive)하며 호출 간격은 최소 1/3 s(≤3 req/s), 순차 실행이다
 - 연산 5종: OAuth 토큰 발급, create order(`intent=AUTHORIZE`, 구매자 미승인 상태로만 만든다. 실제 승인·결제가 없다), get order, 미승인 주문의 authorize(422 `ORDER_NOT_APPROVED`가 정상 응답. 요청 스레드가 이 호출의 대기 시간을 겪는 점은 같다), 가짜 서명 웹훅 검증. 구매자 승인이 필요한 authorize 성공·capture·refund는 브라우저 승인 없이 할 수 없어 3a에서 재지 않는다(`load-tests/paypal-real-fault`의 Playwright 흐름이 필요하고 호출 수가 비용이다)
 - 표본: 연산당 시간대 4개 × 75 = 300 (n ≥ 200, 시간대 ≥ 3). 시간대 사이는 약 23분. 각 호출의 시각, 상태 코드, 지연, 예외, load1을 기록한다. 보고: p50/p90/p99/p99.9/max(nearest-rank), 5xx·예외·10 s 초과 건수, 총 호출 수
 - 시간대 1(20:38~20:44)은 사전 등록 전에 이미 보았다(create order에 11.14 s 한 건). 3a는 서술 측정이고 가설 검정이 아니다
@@ -475,7 +475,7 @@ CI에서 한 번 `expected 403 but was 409`(검증자 응답)로 실패했다. �
 
 ### 실제 Sandbox 지연 측정기 (파이썬 약 60줄)
 
-- 자격 증명(`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_BASE_URL`)은 `.env.local`에서 이 프로세스 안에서만 읽고 출력·기록하지 않는다. HTTPS 연결 하나(keep-alive)로 순차 호출하고 호출 시작 간격을 최소 1/3 s로 제한한다(≤3 req/s)
+- 자격 증명(`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_BASE_URL`)은 `.env로컬 산출물`에서 이 프로세스 안에서만 읽고 출력·기록하지 않는다. HTTPS 연결 하나(keep-alive)로 순차 호출하고 호출 시작 간격을 최소 1/3 s로 제한한다(≤3 req/s)
 - 사이클 하나: `POST /v1/oauth2/token`(Basic, `grant_type=client_credentials`) → `POST /v2/checkout/orders`(`intent=AUTHORIZE`, `purchase_units[0].amount` 10.00 USD, `payment_source.paypal.experience_context`의 `return_url`·`cancel_url`·`user_action=PAY_NOW`, 호출마다 새 `PayPal-Request-Id`) → `GET /v2/checkout/orders/{id}` → `POST /v2/checkout/orders/{id}/authorize`(미승인이라 422 `ORDER_NOT_APPROVED`) → `POST /v1/notifications/verify-webhook-signature`(가짜 서명). 시간대 하나 = 75 사이클, 시간대 4개를 약 23~28분 간격으로 실행(총 1,500호출: 연산 5종 × 약 300)
 - 기록 열: 시각(epoch), 시간대, 연산, HTTP 상태(예외면 -1), 지연(s), 오류 문자열, 새 연결 여부, load1. 분석은 nearest-rank 백분위(`v[ceil(p·n)-1]`)와 3 s·5 s·10 s 초과 건수
 - 시도했으나 불가능했던 것: 구매자 승인 없이 authorize 성공·capture를 만드는 방법을 확인했다. 카드 `payment_source`로 주문 생성은 422 `PAYEE_NOT_ENABLED_FOR_CARD_PROCESSING`(Sandbox 가맹점이 카드 처리 미활성), 미승인 주문 authorize는 422 `ORDER_NOT_APPROVED`, 카드 `confirm-payment-source`는 422였다. 구매자 승인은 브라우저가 필요하다(`load-tests/paypal-real-fault`의 Playwright 흐름). 그래서 authorize 성공·capture·refund의 실제 지연은 측정하지 못했다

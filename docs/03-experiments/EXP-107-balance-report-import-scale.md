@@ -62,7 +62,7 @@
 ## 삭제한 파일의 내용
 
 - 임시 측정 클래스 `BalanceReportImportScaleExperiment`(약 130줄)를 `atlas-application/src/test/java/com/atlas/experiment/`에 복사해 한 번 실행하고 지웠다(PR에 올리지 않았다). 로컬 사본은 작성자의 `~/atlas-local-experiment-drivers/`에 있다
-- 동작: Testcontainers PostgreSQL 18.6을 띄우고 `BaselineSchema`를 적용한다. 크기별로 합성 CSV를 만들어 `reconcile`을 두 번 호출하며 시간, 저장 행 수, 힙 차를 기록한다. 실패 주입 단계는 `fail_row_500` 트리거 함수를 만들고 Spring 컨텍스트에서 프록시된 저장소로 2,000행 보고서를 올려 실행 수와 행 수 변화를 센다. 결과는 `/tmp` 파일에 쓴다
+- 동작: Testcontainers PostgreSQL 18.6을 띄우고 `BaselineSchema`를 적용한다. 크기별로 합성 CSV를 만들어 `reconcile`을 두 번 호출하며 시간, 저장 행 수, 힙 차를 기록한다. 실패 주입 단계는 `fail_row_500` 트리거 함수를 만들고 Spring 컨텍스트에서 프록시된 저장소로 2,000행 보고서를 올려 실행 수와 행 수 변화를 센다. 결과는 `$TMPDIR` 파일에 쓴다
 
 ## 주장 표
 

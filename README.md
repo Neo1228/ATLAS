@@ -7,7 +7,7 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 - 범위: 한정 판매 외 일반 거래 포함
 
 > [!IMPORTANT]
-> PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env.local`에 보관. Spring 애플리케이션은 OS 환경 변수만 읽고 `.env.local` 자동 로드 미지원.
+> PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env로컬 산출물`에 보관. Spring 애플리케이션은 OS 환경 변수만 읽고 `.env로컬 산출물` 자동 로드 미지원.
 
 ![ATLAS 실행 구조](docs/images/architecture.png)
 
@@ -67,11 +67,11 @@ PayPal API 호출은 DB transaction 밖에서 수행. 확인된 응답만 주문
 ```sh
 export JAVA_HOME="<JDK 25 home>"
 export PATH="$JAVA_HOME/bin:$PATH"
-if [ ! -f .env.local ]; then cp .env.example .env.local; fi
-chmod 600 .env.local
-# `.env.local`에 SMTP host·발신자와 PayPal Sandbox Business 자격 증명을 설정한다. 환율은 기본 BOK ECOS(API key 필요) 또는 무가입 Frankfurter(`ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`)를 선택한 뒤 현재 shell에 로드한다.
+if [ ! -f .env로컬 산출물 ]; then cp .env.example .env로컬 산출물; fi
+chmod 600 .env로컬 산출물
+# `.env로컬 산출물`에 SMTP host·발신자와 PayPal Sandbox Business 자격 증명을 설정한다. 환율은 기본 BOK ECOS(API key 필요) 또는 무가입 Frankfurter(`ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`)를 선택한 뒤 현재 shell에 로드한다.
 set -a
-. ./.env.local
+. ./.env로컬 산출물
 set +a
 docker compose up -d --wait postgres
 ./gradlew :atlas-application:bootRun

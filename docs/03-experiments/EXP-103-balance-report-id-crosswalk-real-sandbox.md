@@ -48,7 +48,7 @@ Q-006은 "실 merchant report 확인 대기"라는 모호한 상태(◐)로 남�
 
 ## 환경과 방법
 
-- 대상: `api-m.sandbox.paypal.com`과 공식 문서 호스트만. 스크립트는 다른 base URL이면 중단한다. Live endpoint는 부르지 않았다. 자격 증명은 git 제외 `.env.local`에서 프로세스 안에서만 읽었고 출력하거나 문서에 옮기지 않았다
+- 대상: `api-m.sandbox.paypal.com`과 공식 문서 호스트만. 스크립트는 다른 base URL이면 중단한다. Live endpoint는 부르지 않았다. 자격 증명은 git 제외 `.env로컬 산출물`에서 프로세스 안에서만 읽었고 출력하거나 문서에 옮기지 않았다
 - 새 Sandbox 결제: `intent=AUTHORIZE` 주문 생성(ATLAS 본문과 같은 `payment_source.paypal.experience_context`) → Sandbox 구매자 계정으로 headless Chromium이 승인 화면을 눌러 승인(`load-tests/paypal-real-fault/real-flow.mjs`의 화면 순서) → authorize → capture(`final_capture=true`, `Prefer: return=representation`) → refund. 7건(금액 7.01~7.67 USD), 환불 8건(전액 4, 부분 4: 1.00 두 건, 0.50과 0.75). 호출은 모두 2xx(201)였다. 호출 스크립트는 1회용이라 올리지 않았다(`real-flow.mjs`는 ATLAS 앱을 거치는 하네스이고 이 실험은 앱 없이 직접 호출했다)
 - 거래 기록 조회: `GET /v1/reporting/transactions?fields=all&page_size=100`(자격 증명 범위 `uri.paypal.com/services/reporting/search/read` 포함). 응답의 `transaction_info.transaction_id`, `transaction_event_code`, `paypal_reference_id`, `paypal_reference_id_type`, `transaction_amount`를 읽었다
 - 기존 기록: 같은 Sandbox 앱이 이전 실험(EXP-086, EXP-094 등)에서 만든 거래가 30일 창에 133건 색인돼 있다. 이 중 `T0006`(결제 수취) 109건과 `T1107`(환불) 5건을 읽기 전용으로 Payments v2(`GET /v2/payments/captures/{id}`, `GET /v2/payments/refunds/{id}`)와 대조했다. 이 대조는 색인 지연을 피하려고 **사전 등록 뒤에 추가한 보강**이다(아래 교란 요인)
@@ -175,7 +175,7 @@ H6 **반증**(수정 전: 샘플 전체를 거절하고 수수료·순액 열 �
 
 ## 삭제한 파일의 내용
 
-저장소에 올리지 않은 것: 1회용 호출 스크립트(`flow.mjs`, `search.mjs`, `existing.mjs` 등)와 원자료(`raw_flow.json`, `raw_search.json`, `raw_existing30.json`)는 `/tmp` 아래에 로컬로만 있다. 원자료에는 거래 ID, 구매자 정보가 들어 있어 올리지 않는다. 위 표가 집계본이다.
+저장소에 올리지 않은 것: 1회용 호출 스크립트(`flow.mjs`, `search.mjs`, `existing.mjs` 등)와 원자료(`raw_flow.json`, `raw_search.json`, `raw_existing30.json`)는 `$TMPDIR` 아래에 로컬로만 있다. 원자료에는 거래 ID, 구매자 정보가 들어 있어 올리지 않는다. 위 표가 집계본이다.
 
 - 새 결제 호출 순서와 본문: 주문 `{intent: AUTHORIZE, purchase_units: [{reference_id, amount: {currency_code: USD, value}}], payment_source: {paypal: {experience_context: {return_url, cancel_url, user_action: PAY_NOW}}}}` → authorize 본문 `{}` → capture 본문 `{amount, final_capture: true}`와 `Prefer: return=representation` → refund 본문 `{}`(전액) 또는 `{amount}`(부분). 호출마다 새 `PayPal-Request-Id`
 - 거래 기록 조회: `GET /v1/reporting/transactions?start_date=<ISO>&end_date=<ISO>&fields=all&page_size=100&page=<n>`. 날짜 형식 `YYYY-MM-DDTHH:MM:SS-0000`

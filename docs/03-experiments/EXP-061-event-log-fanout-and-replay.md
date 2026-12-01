@@ -52,5 +52,5 @@
 ## 재현
 
 - 정정 재현: `load-tests/event-log-gap-check.sh`(writer 8개 × 400건)
-- lag·fan-out: `RATE=<쓰기/s> DURATION=<초> CONSUMERS=<n> BATCH=<n> POLL_MS=<ms> load-tests/run-event-log-fanout.sh`(기본값 RATE=500, DURATION=60, CONSUMERS=3, BATCH=500, POLL_MS=200). lag 표본과 writer·consumer 로그는 `.local/event-log-fanout/fanout-<시각>/`에 있고 git에서 제외되어 저장소만으로는 재현·검증할 수 없다
+- lag·fan-out: `RATE=<쓰기/s> DURATION=<초> CONSUMERS=<n> BATCH=<n> POLL_MS=<ms> load-tests/run-event-log-fanout.sh`(기본값 RATE=500, DURATION=60, CONSUMERS=3, BATCH=500, POLL_MS=200). lag 표본과 writer·consumer 로그는 `로컬 산출물/event-log-fanout/fanout-<시각>/`에 있고 git에서 제외되어 저장소만으로는 재현·검증할 수 없다
 - 재생 시간과 이벤트당 바이트는 스크립트 표준 출력으로만 확인했고 원본 파일이 없다
