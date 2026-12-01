@@ -70,7 +70,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - 오류
     - `ASSISTANT_DISABLED`: 503, LLM 비활성
     - `ASSISTANT_UNAVAILABLE`: 503, 공급자 장애, 시간 초과
-    - `ASSISTANT_BUDGET_EXHAUSTED`: 409, 새 대화 필요
+    - `ASSISTANT_BUDGET_EXHAUSTED`: 409, 대화 한도 소진
     - `CONVERSATION_NOT_FOUND`: 404, 다른 구매자의 대화도 같은 응답
     - `SPENDING_CAP_EXCEEDED`: 409, checkout 트랜잭션이 상한 초과를 거절
   - 도구 목록: `GET /api/assistant/tools`(인증 필요)가 MCP `tools/list` 모양으로 도구 6개와 입력 스키마 반환. MCP 실행 서버 부재
@@ -85,7 +85,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
 
 - `POST /api/auth/signup`은 검증 메일 전송 요청을 접수하고 `202` 반환
   - 이미 사용 중인 이메일에도 같은 HTTP status/body 반환; SMTP delivery timing 평준화는 미지원
-  - 메일 token 검증 후 `POST /api/auth/verify-email`을 호출해야 login 가능
+  - 메일 token 검증 후 `POST /api/auth/verify-email`을 호출해야 login 허용
 - 같은 응답: `POST /api/auth/email-verification/request`, `/api/auth/password-reset/request`는 account 존재 여부와 무관하게 같은 accepted 응답 반환
 - Reset: `POST /api/auth/password-reset/confirm`에서 수행. 기존 refresh family와 미소비 MFA login challenge 전체 revoke
 - Login: token/challenge 발급 전 account password hash를 row lock 안에서 재검증. 동시 reset으로 생긴 stale credential 사용 방지
@@ -96,7 +96,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - MFA 설정 전 `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY`에 `openssl rand -base64 32`로 생성한 32-byte key 설정; 평문 key, 메일 token은 로그나 저장소에 기록 금지
 - 사용자용 메일 화면 미구현. Client는 메일의 one-time token을 API 요청 body로 전달; token의 URL, access log 기록 금지
 
-### 인증 메일 전달 (SMTP timeout, 알림 outbox 기본, ADR-0102)
+### 인증 메일 전달 (outbox, ADR-0102)
 
 메일 발송은 알림 outbox가 기본, SMTP timeout 5초.
 
@@ -110,7 +110,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - 결과: 커밋 직후 종료와 SMTP 오류 30초에서 잃은 메일 0통(EXP-113 C1 0/60, C3 60/60 전달)
   - 비용: 전달 지연(정상 p95 약 2.4초), SMTP 수신 뒤 완료 기록 전 종료 시 같은 사용자에게 중복 1통(앞 메일 토큰 무효)
   - 재시도: 실패마다 `ATLAS_ACCOUNT_NOTIFICATION_INITIAL_BACKOFF`(5초)에서 두 배씩, `ATLAS_ACCOUNT_NOTIFICATION_MAX_BACKOFF`(5분)에서 정지. `ATLAS_ACCOUNT_NOTIFICATION_MAX_ATTEMPTS`(10)회 실패 시 `status='FAILED'`로 잔존, 사용자 재요청 시 대기 복귀
-  - 임대: `ATLAS_ACCOUNT_NOTIFICATION_LEASE_DURATION`(2분)은 메일 한 통 최대 전송 시간(SMTP timeout 합)보다 긴 값 필요
+  - 임대: `ATLAS_ACCOUNT_NOTIFICATION_LEASE_DURATION`(2분)은 메일 한 통 최대 전송 시간(SMTP timeout 합)보다 길게 설정
     - worker 전송 중 종료 → 임대 만료 뒤 다른 worker가 새 토큰으로 재전송
     - SMTP 수신 뒤 완료 기록 전 종료 → 같은 사용자에게 2통 전달, 앞 메일 토큰 무효(EXP-113 C5)
   - 지표
@@ -148,16 +148,16 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
 - 보류: 송금 시도 미집계. 해제 시 다음 확인에서 운영자 조치 없이 전송(ADR-0118, 아래 "보류된 지급")
 - 수동 지급: 미차단(운영자 판단 경로)
 
-## Buyer checkout 보유 상한 (ADR-0113, ADR-0117)
+## Buyer checkout 보유 상한 (ADR-0113)
 
 한 Buyer의 미결제 checkout 재고 장기 점유 방지를 위해 서버가 cart 잠금 아래에서 확인. 기본값은 `CartCheckoutServiceImpl` 생성자의 `@Value`, Compose는 같은 값을 환경 변수로 전달.
 
 | 키 | 기본값 | 환경 변수 | 넘으면 |
 |---|---|---|---|
 | `atlas.checkout-buyer-limit.open-checkouts` | `1` | `ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS` | 409 `CONFLICT`(열린 checkout을 결제하거나 취소하면 다시 된다) |
-| `atlas.checkout-buyer-limit.reserved-units` | `50` | `ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS` | 400 `INVALID_REQUEST`(미결 checkout 예약 수량 + 이번 cart 수량) |
+| `atlas.checkout-buyer-limit.reserved-units` | `50` | `ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS` | 400 `INVALID_REQUEST`(미결 예약 + 이번 cart 수량) |
 | `atlas.checkout-buyer-limit.expired-hold-cooldown` | `PT30M` | `ATLAS_CHECKOUT_BUYER_LIMIT_EXPIRED_HOLD_COOLDOWN` | 409 `CONFLICT`(이 구간 안에 만료시킨 hold와 같은 SKU) |
-| `atlas.checkout-buyer-limit.cancelled-hold-budget` | `PT5M` | `ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET` | 409 `CONFLICT`(위 구간 안에 취소한 hold들이 같은 SKU를 잡은 시간 합이 이 값 이상, ADR-0115 3절) |
+| `atlas.checkout-buyer-limit.cancelled-hold-budget` | `PT5M` | `ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET` | 409 `CONFLICT`(같은 SKU 취소 보유 시간 합이 이 값 이상, ADR-0115 3절) |
 | `atlas.checkout-buyer-limit.sku-hold-budget` | `PT15M` | `ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET` | 409 `CONFLICT`(SKU 미결제 보유 예산, ADR-0117. 아래 설명) |
 | `atlas.checkout-buyer-limit.sku-hold-budget-window` | `PT2H` | `ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET_WINDOW` | 예산 집계 구간. 쿨다운 구간 이하이면 예산 검사 비활성 |
 
@@ -177,7 +177,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - 전체 해제: `expired-hold-cooldown=PT0S` → 만료, 취소, SKU 예산 셋 다 비활성
   - 취소만 해제: `cancelled-hold-budget`을 크게(예: `PT24H`) 설정
   - SKU 예산만 해제: `sku-hold-budget-window=PT0S`(쿨다운 구간 이하) 설정
-  - 잔존: V20 인덱스 잔존 가능
+  - 잔존: V20 인덱스는 롤백 뒤에도 유지
   - 부하 하네스: 아래 "부하, 성능 검증"의 Buyer 미결 checkout 상한 항목대로 값 상향(쿨다운 `PT0S`가 예산도 비활성)
 - 다시 볼 신호
   - 409(미결 checkout)가 하루 checkout 시도의 1% 초과
@@ -209,7 +209,7 @@ ORDER BY unpaid_stock_minutes DESC
 LIMIT 20;
 ```
 
-## 통합 감사·도메인 이벤트 로그 (V9 `domain_audit_event`, ADR-0102)
+## 통합 감사·도메인 이벤트 로그 (V9, ADR-0102)
 
 운영자 조치를 같은 transaction에서 추가 전용 로그로 기록하며 항상 활성.
 
@@ -247,7 +247,7 @@ LIMIT 20;
     - `seller_payout_profile_action`, `settlement_payout_operator_action`, `order_inventory_event`
   - V1의 행 가드에 TRUNCATE 가드만 더한 2개(메시지는 V1 그대로): `inventory_transfer`(`inventory transfer audit is append-only`), `paypal_webhook_retry_operator_audit`(`operator retry audit rows are immutable`)
   - `paypal_webhook_retry_attempt_history`는 대상 제외. 시도 행이 `CLAIMED`로 들어와 한 번 종결 UPDATE를 수신(V1 트리거가 그 전이만 허용)
-- INSERT 경로에는 미발동. 가장 자주 쓰는 `order_inventory_event`(예약 상태 전이마다)의 INSERT 비용은 EXP-116 H4에 존재
+- INSERT 경로에는 미발동. 가장 자주 쓰는 `order_inventory_event`(예약 상태 전이마다)의 INSERT 비용은 EXP-116 H4에서 측정
 - 적용: 새 이미지를 기동하면 Flyway가 V11을 적용
   - `CREATE TRIGGER`는 테이블마다 `SHARE ROW EXCLUSIVE` 잠금을 잠깐 잡아 그동안 그 테이블의 쓰기가 대기
   - 행을 읽지 않으므로 시간은 행 수와 무관
@@ -308,7 +308,7 @@ CSV 한 파일을 업로드해 report와 capture/refund를 exact ID로 대조하
   - Gross amount와 report에 포함된 fee/net amount도 행 결과에 보존
 - 기본 비활성: Account-sensitive 결과 보호
 - 활성화 설정: `ATLAS_SETTLEMENT_REPORT_OPERATOR_ENABLED=true`, 전용 `ATLAS_SETTLEMENT_REPORT_OPERATOR_USERNAME`, 최소 32-character `ATLAS_SETTLEMENT_REPORT_OPERATOR_PASSWORD`
-- 인증: Stateless HTTP Basic. 외부 TLS ingress, `Authorization` header log redaction, 전용 secret 저장소와 rotation 정책 필요
+- 인증: Stateless HTTP Basic. 외부 TLS ingress, `Authorization` header log redaction, 전용 secret 저장소와 rotation 정책을 적용
 - 미등록: Enabled가 true가 아니면 operator API 미등록
 - 단일 파일 최대 10 MiB, detail 행 최대 10,000개. 분할 생성된 report의 일부 파일만으로는 완전 대사가 불가능하므로 `Total files > 1` 입력 거절
 - 대조 규칙
@@ -338,7 +338,7 @@ CSV 한 파일을 업로드해 report와 capture/refund를 exact ID로 대조하
 
 PayPal Payouts 자동 송금: 구매자 결제와 별도 경로, 기본 비활성.
 
-- 필요
+- 전제 조건
   - Payouts 권한이 있는 Sandbox 앱
   - Seller가 연결한 verified account, operator가 검토한 수취 국가(기본 allowlist `US`)
   - USD 지급 스냅샷, audit reason
@@ -373,12 +373,12 @@ UPDATE payout_operator_account SET revoked_at = now() WHERE account_id = '<opera
   - 수동 지급에서 승인한 사람은 송금 기록 불가
   - 송금을 기록한 사람은 확인 불가
   - 운영자 자신의 account가 수취 account인 프로필은 그 운영자 검증 불가
-- 최소 인원: 소규모 팀이면 운영자를 최소 두 명 부여해야 지급이 진행
+- 최소 인원: 소규모 팀은 운영자 두 명 이상을 배정
 
 - 수용: 운영자 access token은 **MFA challenge(TOTP 또는 recovery code)를 마친 세션에서 발급된 것만**([ADR-0094](02-decisions/adr/ADR-0094-payout-mfa-session-and-resolution-controls.md))
 - 거절: 비밀번호만으로 만든 세션, MFA 재등록 전에 만든 세션은 403
-- V6 적용 직후: 모든 운영자 세션이 한 번 거절되므로 재로그인 후 MFA 수행
-- 4-eyes: 재큐(`requeue`), provider 검토 해소(`resolve-provider-review`), 수동 지급의 송금 없음 확정(`manual-no-transfer`)은 같은 지급의 승인자(또는 송금 기록자)와 다른 운영자만 가능
+- V6 적용 직후: 모든 운영자 세션이 한 번 거절되므로 재로그인 후 MFA 통과
+- 4-eyes: 재큐(`requeue`), provider 검토 해소(`resolve-provider-review`), 수동 지급의 송금 없음 확정(`manual-no-transfer`)은 같은 지급의 승인자(또는 송금 기록자)와 다른 운영자에게만 허용
   - 위반 시 403 `SEPARATION_OF_DUTIES`
 - 단독 가능: 취소와 송금 전 실패 기록
 
@@ -502,7 +502,7 @@ curl -X POST http://127.0.0.1:8082/api/internal/order-inventory/reservations \
 
 - 기본값: `RATE=1000`(order/s), `DURATION=30s`, `LOCATIONS=2`, `MAX_VUS=1000`
 - 부하: order당 SKU line 3개를 location 2개에 나눠 초당 최대 2,000건 remote reservation call 생성
-- token: 두 service token은 각각 32자 이상 필요
+- token: 두 service token은 각각 32자 이상
 - 기록: K6는 unique `RUN_ID`로 seller-scoped stock을 seed. HTTP status별 응답, p95/p99, reserved/pending/rejected 수, stock conservation 기록
 - 대조: `DB_CONTAINER` 설정 시 실제 iteration 수와 DB workflow 수를 대조. backlog가 모두 `RESERVED`로 수렴할 때까지 대기
 - 자원: Dropped iteration은 별도 보고. `K6_CPUS`, `K6_MEMORY`로 부하 생성기 자원 제한
@@ -539,9 +539,9 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 
 ### 부하 측정의 PayPal·ECOS stub
 
-- 전제: `load-tests/`의 PayPal, ECOS stub과 애플리케이션이 **같은 네트워크 네임스페이스** 필요
+- 전제: `load-tests/`의 PayPal, ECOS stub과 애플리케이션은 **같은 네트워크 네임스페이스**
 - 권장: **JVM, stub, k6를 모두 호스트에서** 실행(`k6`는 `brew install k6`). 그러면 검증이 허용하는 `127.0.0.1`이 실제 stub 지시
-- 이유: PayPal base URL 검증이 `localhost`/`127.0.0.1`/`::1`/sandbox만 허용. 컨테이너 안의 `127.0.0.1`이 stub 지시 필요
+- 이유: PayPal base URL 검증이 `localhost`/`127.0.0.1`/`::1`/sandbox만 허용. 컨테이너 안에서는 `127.0.0.1`을 stub 주소로 지정
 - 한계: `--network host`가 호스트 네임스페이스를 공유하지 않는 런타임(예: Colima VM)에서는 컨테이너가 호스트 stub에 도달하지 못해 연결 거부
 
 ## 부하·성능 검증
@@ -881,7 +881,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 #   recovery_target_time = '<사고 직전 시각>'   recovery_target_action = 'promote'
 ```
 
-### 시점 복구(PITR) 뒤 PayPal 대조 (제안 절차, 실제 PayPal과는 대조하지 않았음)
+### 시점 복구(PITR) 뒤 PayPal 대조
 
 복원 시각 T 이후 PayPal에서 일어난 일은 복원된 DB 미인지. **복원 직후 워커를 모두 끈 채로** 시작하고(`ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=false`, `ATLAS_PAYPAL_PAYOUT_WORKER_ENABLED=false`, webhook 재시도 worker 끔) 아래 완료 뒤 활성.
 
@@ -930,10 +930,12 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 
 보상 재시도를 모두 쓴 예약 workflow(`recovery.max-attempts`, 기본 8회)는 `NEEDS_REVIEW` 상태. 원격 재고가 `CLAIMED`로 남은 건은 TTL이 풀어 주지 않으므로 아래 gauge로 먼저 확인.
 
+지표 이름은 접두사 `atlas.order.inventory.`를 생략한다.
+
 | 지표 | 의미 |
 |---|---|
-| `atlas.order.inventory.needs_review{stage="reservation"}` | 사람이 봐야 하는 workflow 수 |
-| `atlas.order.inventory.needs_review_claimed{stage="reservation"}` | 그중 원격 재고가 `CLAIMED`로 남은 수(자동으로 풀리지 않음) |
+| `needs_review{stage="reservation"}` | 사람이 봐야 하는 workflow 수 |
+| `needs_review_claimed{stage="reservation"}` | 그중 원격 재고가 `CLAIMED`로 남은 수(자동 복원 없음) |
 
 내부 API(`X-Atlas-Service-Token` header 필요, 기존 `/api/internal/order-inventory/reservations` 아래):
 
@@ -954,18 +956,23 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 - 경계: gate는 거절 비용을 앞으로 옮길 뿐. 재고 정합성의 정본은 계속 inventory-location의 조건부 UPDATE
 - 기본값: 모두 비활성
 
-환경 변수 이름은 `atlas.order-inventory-reservation.admission-gate.*` 속성에서 `.`과 `-`를 `_`로 바꾸고 대문자로 쓴 것.
+환경 변수 이름은 `atlas.order-inventory-reservation.admission-gate.*` 속성에서 `.`과 `-`를 `_`로 바꾸고 대문자로 쓴 것. 아래 표는 접두사 `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_`를 생략한다.
 
-| 환경 변수 | 기본값 | 의미 |
+| 이름 | 기본값 | 의미 |
 |---|---|---|
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED` | `false` | Redis gate 활성화(`RedisStockAdmissionControl`) |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_REDIS_URI` | 부재(활성화 시 필수) | Redis 접속 URI. 인증 정보는 secret manager나 environment에서만 공급 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT` | `PT0.2S` | Redis 명령 timeout |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_STOCK_TTL` | `PT5S` | SKU별 재고 카운터 key TTL. 만료되면 location의 실제 판매 가능 수량으로 재충전 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_DECISION_TTL` | `PT10M` | 요청별 판정 key TTL. 같은 admission key의 재시도는 재차감 미실행 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN` | `PT2S` | Redis 오류 뒤 gate를 건너뛰는 시간 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_ENABLED` | `false` | Redis 없는 대안 활성화(`PrecheckStockAdmissionControl`) |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_SOLD_OUT_TTL` | `PT1S` | precheck가 품절로 판정한 key를 기억하는 시간. `PT0S`이면 캐시 비활성 |
+| `ENABLED` | `false` | Redis gate 활성화(`RedisStockAdmissionControl`) |
+| `REDIS_URI` | 부재(활성화 시 필수) | Redis 접속 URI. 인증 정보는 secret manager나 environment에서만 공급 |
+| `COMMAND_TIMEOUT` | `PT0.2S` | Redis 명령 timeout |
+| `STOCK_TTL` | `PT5S` | SKU별 재고 카운터 key TTL |
+| `DECISION_TTL` | `PT10M` | 요청별 판정 key TTL |
+| `BREAKER_COOLDOWN` | `PT2S` | Redis 오류 뒤 gate를 건너뛰는 시간 |
+| `PRECHECK_ENABLED` | `false` | Redis 없는 대안 활성화(`PrecheckStockAdmissionControl`) |
+| `PRECHECK_SOLD_OUT_TTL` | `PT1S` | precheck가 품절로 판정한 key를 기억하는 시간 |
+
+- TTL 세부
+  - `STOCK_TTL` 만료 시 location의 실제 판매 가능 수량으로 재충전
+  - `DECISION_TTL` 안의 같은 admission key 재시도는 재차감 미실행
+  - `PRECHECK_SOLD_OUT_TTL`이 `PT0S`이면 캐시 비활성
 
 - Redis 없는 대안: workflow 행 생성 전에 location의 판매 가능 수량을 읽어 요청 수량보다 적으면 거절
   - 기억: 품절로 판정한 key는 `PRECHECK_SOLD_OUT_TTL` 동안 유지. 그 시간에는 location 미재조회
@@ -1005,7 +1012,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 - 교차 비교(EXP-062, 063): 두 방식의 처리량 차이는 run 간 잡음(A/A 대조 4.2%) 안
   - 조건: precheck / Redis gate 1,000/s / 보강 jar 2,000/s
 - 미재현: EXP-062의 Redis 팔 2회(1,501/s, 1,683/s)는 `fail_open`을 동반했으나 보강 jar에서는 13회 모두 `fail_open` 0회(원인 미확정)
-- EXP-062, 063은 Apple M3 Pro, Colima VM 8 vCPU에서 컨테이너 CPU 한도 합이 vCPU를 넘는 과할당 조건. 모든 구성요소가 한 호스트에 존재
+- EXP-062, 063은 Apple M3 Pro, Colima VM 8 vCPU에서 컨테이너 CPU 한도 합이 vCPU를 넘는 과할당 조건. 모든 구성요소가 한 호스트에서 실행
 
 - 재현 도구: Docker, JDK 25, `python3`
 - 선행: 두 JAR 생성(compose가 `build/libs`의 JAR bind mount)
@@ -1034,9 +1041,11 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 | `REDIS_KILL_AFTER` | 부재 | 측정 시작 뒤 Redis를 중지할 시점(정수 초). `GATE=redis`에서만 허용 |
 | `K6_CPUS` | `1` | k6 container CPU 한도 |
 | `LOCATION_CPUS` | `1` | inventory-location container CPU 한도 |
-| `APP_POOL_SIZE` | `10` | 애플리케이션 Hikari 최대 pool 크기(`SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`) |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN` | 설정하지 않으면 애플리케이션 기본값(`PT0.2S`, `PT2S`) | 환경에 설정하면 Redis gate에 그대로 전달 |
+| `APP_POOL_SIZE` | `10` | 애플리케이션 Hikari 최대 pool 크기 |
 | `OUT` | 로컬 산출물 디렉터리(타임스탬프별 하위 경로) | 결과 디렉터리 |
+
+- `APP_POOL_SIZE`는 `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`를 덮어쓴다
+- `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`과 `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`은 미설정 시 애플리케이션 기본값(`PT0.2S`, `PT2S`)을 쓰고 환경에 설정하면 Redis gate로 전달
 
 위 결과는 모두 **단일 호스트 탐색적 측정**이며 운영 처리량, SLO, 용량 보장이 미해당. Redis 지연, 장애 격리는 같은 호스트 안 container 사이의 조건에서만 관찰.
 
@@ -1077,21 +1086,25 @@ curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
 
 - TTL 안에 승격 불가 join은 ticket을 만들지 않고 `429 QUEUE_FULL`과 `Retry-After: TTL`을 반환. 대기 ticket은 K개까지만 발급되므로 50,000명이 와도 50,000개 ticket, 폴러 미생성
 - 한 장바구니에 hot SKU가 둘 이상이면 400. checkout이 실패하면 ticket 상태 변경도 같은 트랜잭션에서 롤백돼 slot 보존
-- hot을 끄면 새 join만 막고, 이미 발급된 ticket은 TTL까지 checkout 사용 가능
+- hot을 끄면 새 join만 막고, 이미 발급된 ticket은 TTL까지 checkout 사용
 
 ## 이벤트 로그와 Kafka relay (선택)
 
-예약 workflow의 상태 전이는 baseline(`V1__baseline.sql`)의 trigger가 `order_inventory_event`에 기록. 외부 consumer가 필요할 때만 relay 활성([ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md)). 환경 변수 이름은 `atlas.order-inventory-reservation.event-relay.*` 속성에서 위와 같은 규칙으로 생성.
+예약 workflow의 상태 전이는 baseline(`V1__baseline.sql`)의 trigger가 `order_inventory_event`에 기록. 외부 consumer가 필요할 때만 relay 활성([ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md)). 환경 변수 이름은 `atlas.order-inventory-reservation.event-relay.*` 속성에서 위와 같은 규칙으로 생성. 아래 표는 접두사 `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_`를 생략한다.
 
-| 환경 변수 | 기본값 | 의미 |
+| 이름 | 기본값 | 의미 |
 |---|---|---|
-| `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_ENABLED` | `false` | relay 활성화 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka 주소 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_TOPIC` | `atlas.order-inventory.events` | Kafka 토픽 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_BATCH_SIZE` | `100` | 한 번에 보내는 이벤트 수. 전송이 실패하면 같은 묶음을 다시 보내므로 broker가 멈춘 구간의 중복 상한([ADR-0082](02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md)) |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_POLL_INTERVAL` | `PT0.2S` | relay poll 간격 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_SEND_TIMEOUT` | `PT10S` | 한 묶음 전송의 한도(1초 이상 5분 이하). 넘기면 cursor를 옮기지 않고 같은 묶음을 다시 전송 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_LEASE_DURATION` | `PT30S` | relay 단일 실행 lease. `SEND_TIMEOUT`의 두 배보다 5초 이상 여유 필요(묶음이 덩어리로 나뉘어 순서대로 전송되므로 최악 소요가 `SEND_TIMEOUT`의 두 배, [ADR-0086](02-decisions/adr/ADR-0086-relay-chunked-send-for-first-delivery-order.md)) |
+| `ENABLED` | `false` | relay 활성화 |
+| `BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka 주소 |
+| `TOPIC` | `atlas.order-inventory.events` | Kafka 토픽 |
+| `BATCH_SIZE` | `100` | 한 번에 보내는 이벤트 수 |
+| `POLL_INTERVAL` | `PT0.2S` | relay poll 간격 |
+| `SEND_TIMEOUT` | `PT10S` | 한 묶음 전송 한도(1초 이상 5분 이하) |
+| `LEASE_DURATION` | `PT30S` | relay 단일 실행 lease |
+
+- `BATCH_SIZE` 중복 상한: 전송이 실패하면 같은 묶음을 다시 보내므로 broker가 멈춘 구간의 중복이 이 값으로 제한([ADR-0082](02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md))
+- `SEND_TIMEOUT` 초과: cursor를 옮기지 않고 같은 묶음을 다시 전송
+- `LEASE_DURATION` 여유: `SEND_TIMEOUT`의 두 배보다 5초 이상 필요. 묶음이 덩어리로 나뉘어 순서대로 전송되므로 최악 소요가 `SEND_TIMEOUT`의 두 배([ADR-0086](02-decisions/adr/ADR-0086-relay-chunked-send-for-first-delivery-order.md))
 
 - cursor: DB 안 consumer는 `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 아래만 읽기
 - 정지 감지: 장기 트랜잭션이 consumer를 멈추게 하는지는 `atlas.order.inventory.event.relay.stalled_seconds`로 판단
@@ -1128,11 +1141,35 @@ payload는 `schemaVersion`으로 버전을 관리.
 
 | 신호 | 지표 | 기본 | 검토 임계 | 검토할 전환 |
 |---|---|---|---|---|
-| 큐 표 팽창(T1) | `atlas.db.queue_table.dead_tuples`, `live_tuples`, `total_bytes`, `seconds_since_vacuum{table}` | 비활성 | 죽은 튜플 비율 `dead/(dead+live)`가 1시간 넘게 0.2 이상(autovacuum 기본 `scale_factor` 0.2를 넘었는데 정리가 안 됨), 또는 live가 그대로인데 `total_bytes`가 주 단위로 계속 증가 | 먼저 그 표의 `autovacuum_vacuum_scale_factor`, `cost_limit` 조정, 다음 분할, 완료분 DROP, 그래도 부족하면 전용 큐 |
-| 청구 지연(T1, T2) | `atlas.queue.claim.duration{queue,outcome}` | 활성(타이머) | `outcome=empty` p95가 100 ms(폴링 간격 1초의 10%)를 15분 넘게 초과 | 큐 표 정리(위), 배치 청구, LISTEN/NOTIFY 깨우기 |
-| relay 정지(T4) | `atlas.order.inventory.event.relay.stalled_seconds`, `lag_events` | relay를 켠 경우 | `stalled_seconds`가 60초(`idle_in_transaction_session_timeout`) 초과 | 붙잡은 세션 확인(아래 질의). 반복되면 CDC나 브로커 |
-| 락 대기(T6, T7) | `atlas.db.lock_wait.sessions`, `oldest_seconds{wait_event}` | 비활성 | `wait_event=advisory`의 `oldest_seconds`가 2.5초(앱 `lock_timeout` 5초의 절반) 이상이 5분에 3번 이상, 또는 55P03 응답 증가 | 판매자 락 안의 작업 줄이기, 예약 원장 분리, 핫 SKU면 Redis gate(ADR-0066) |
-| 판매자 이력 조회(3.2) | 정산서, 지급 화면 라우트의 `http.server.requests` p95, 환불 라우트 p95, 마감 커서 지연(아래 "판매자 잔액 마감" 질의) | 활성 | p95 50 ms 초과, 또는 마감 커서 지연이 10분(안전 지연 5분 + 주기의 여러 배) 초과 | 먼저 마감 worker 상태(실패 카운터, 로그)를 확인. 커서가 도는데도 넘으면 정산서 기간 조건, 배분 인덱스(V10)의 계획을 `EXPLAIN (ANALYZE, BUFFERS)`로 확인(ADR-0104) |
+| 큐 표 팽창(T1) | `atlas.db.queue_table` 4개 | 비활성 | 죽은 비율 0.2 이상 1시간 지속 | autovacuum 조정, 분할, DROP, 전용 큐 |
+| 청구 지연(T1, T2) | `atlas.queue.claim.duration` | 활성(타이머) | `outcome=empty` p95 100 ms, 15분 초과 | 큐 표 정리, 배치 청구, LISTEN/NOTIFY |
+| relay 정지(T4) | relay 정지 게이지 2개 | relay를 켠 경우 | `stalled_seconds` 60초 초과 | 세션 확인, CDC나 브로커 |
+| 락 대기(T6, T7) | `atlas.db.lock_wait` 2개 | 비활성 | advisory 2.5초 이상, 5분에 3번 | 락 작업 축소, 원장 분리, Redis gate |
+| 판매자 이력 조회(3.2) | 정산서, 지급, 환불 라우트 p95, 커서 지연 | 활성 | p95 50 ms 또는 커서 10분 지연 | worker 상태, 기간 조건, 실행 계획 |
+
+신호별 지표 이름, 임계 근거와 전환 상세.
+
+- 큐 표 팽창(T1)
+  - 지표: `atlas.db.queue_table.dead_tuples`, `live_tuples`, `total_bytes`, `seconds_since_vacuum{table}`
+  - 임계: `dead/(dead+live)`가 1시간 넘게 0.2 이상이거나, live가 그대로인데 `total_bytes`가 주 단위로 계속 증가
+  - 기준: 위 0.2는 autovacuum 기본 `scale_factor` 0.2를 넘겼는데 정리가 안 된 상태
+  - 전환: 그 표의 `autovacuum_vacuum_scale_factor`와 `cost_limit` 조정, 다음 분할, 완료분 DROP, 그래도 부족하면 전용 큐
+- 청구 지연(T1, T2)
+  - 지표: `atlas.queue.claim.duration{queue,outcome}`
+  - 임계: `outcome=empty` p95가 100 ms(폴링 간격 1초의 10%)를 15분 넘게 초과
+  - 전환: 큐 표 정리, 배치 청구, LISTEN/NOTIFY 깨우기
+- relay 정지(T4)
+  - 지표: `atlas.order.inventory.event.relay.stalled_seconds`와 `lag_events`
+  - 임계: `stalled_seconds`가 60초(`idle_in_transaction_session_timeout`) 초과
+  - 전환: 붙잡은 세션 확인(아래 질의), 반복되면 CDC나 브로커
+- 락 대기(T6, T7)
+  - 지표: `atlas.db.lock_wait.sessions`와 `oldest_seconds{wait_event}`
+  - 임계: `wait_event=advisory`의 `oldest_seconds`가 2.5초(앱 `lock_timeout` 5초의 절반) 이상인 경우가 5분에 3번 이상이거나 55P03 응답 증가
+  - 전환: 판매자 락 안의 작업 축소, 예약 원장 분리, 핫 SKU면 Redis gate(ADR-0066)
+- 판매자 이력 조회(3.2)
+  - 지표: 정산서와 지급 화면 라우트의 `http.server.requests` p95, 환불 라우트 p95, 마감 커서 지연(아래 "판매자 잔액 마감" 질의)
+  - 임계: p95 50 ms 초과 또는 마감 커서 지연 10분(안전 지연 5분 + 주기의 여러 배) 초과
+  - 전환: 먼저 마감 worker 상태(실패 카운터, 로그) 확인. 커서가 도는데도 넘으면 정산서 기간 조건과 배분 인덱스(V10) 계획을 `EXPLAIN (ANALYZE, BUFFERS)`로 확인(ADR-0104)
 
 쓰기 지연이 오르는데 락 대기 게이지가 0이면 락이 아니라 CPU 경합을 먼저 확인. EXP-114에서 정산서 독자 4개가 쓰기 처리량을 약 90% 줄였고 원인은 독자의 병렬 질의(독자 쪽 `max_parallel_workers_per_gather = 0`에서 쓰기 처리량 3.4배).
 
@@ -1142,7 +1179,9 @@ DB 통계 게이지를 켜는 설정(질의 두 개, 둘 다 통계 뷰만 조�
 |---|---|---|
 | `ATLAS_OBSERVABILITY_DATABASE_SIGNALS_ENABLED` | `false` | 켜기 |
 | `ATLAS_OBSERVABILITY_DATABASE_SIGNALS_POLL_INTERVAL` | `PT30S` | 표본 주기 |
-| `ATLAS_OBSERVABILITY_DATABASE_SIGNALS_QUEUE_TABLES` | `payment_recovery_job,paypal_webhook_retry,settlement_payout_dispatch_outbox,order_inventory_event` | 볼 표 |
+
+- `QUEUE_TABLES` 기본값: `payment_recovery_job,paypal_webhook_retry,settlement_payout_dispatch_outbox,order_inventory_event`
+| `ATLAS_OBSERVABILITY_DATABASE_SIGNALS_QUEUE_TABLES` | 4개 큐 표 목록(아래 값) | 볼 표 |
 
 advisory 락은 판매자 지급, SKU 재고, 구매자 등 7곳이 같은 함수로 잡아 게이지로는 용도 구분 불가. 임계를 넘으면 붙잡은 세션 조회.
 
@@ -1199,7 +1238,7 @@ WHERE w.wait_event_type = 'Lock';
 | `atlas.settlement.balance-checkpoint.poll-interval` | `PT10S` | 주기 |
 | `atlas.settlement.balance-checkpoint.batch-size` | `50000` | 한 트랜잭션이 마감하는 최대 항목 수 |
 | `atlas.settlement.balance-checkpoint.max-batches-per-run` | `20` | 한 주기의 최대 batch 수(따라잡기) |
-| `atlas.settlement.balance-checkpoint.safety-lag` | `PT5M` | 새 pending을 마감 트랜잭션 시작 시각보다 이만큼 앞에 배치. 늦은 커밋은 xid 경계가 막고, 이 값은 DB 서버 시계가 뒤로 움직일 때의 여유 |
+| `atlas.settlement.balance-checkpoint.safety-lag` | `PT5M` | 새 pending을 마감 시작 시각보다 이만큼 앞에 배치. DB 시계 역행 여유 |
 
 상태 확인:
 
@@ -1259,19 +1298,117 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 > - main `d0790ca2`에서 같은 명령으로 측정한 전체는 955건(skipped 0, failures 0, errors 0, 588초).
 > - 모듈별 건수와 근거 열의 클래스별 건수는 746건 시점 값이며 미집계.
 
-| 단계 | 상태 | 근거 | 측정값과 조건 | 한계 |
-|---|---|---|---|---|
-| 1. 단일 모놀리스 기준선 | 검증 완료 | [ADR-0058](02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md), `CartCheckoutService`/`CheckoutPaymentService`/`OrderFulfillmentService`, 테스트 6종(`LocationRoutedCheckoutIntegrationTest` 5, `InventoryConcurrencyIntegrationTest` 3, `OrderShipmentIntegrationTest` 5, `OrderRefundLifecycleIntegrationTest` 24, `BuyerFlowIntegrationTest` 50, `PaymentWorkflowCrashWindowIntegrationTest` 3) | 6개 클래스 실행 90건 통과. 성능 수치 부재. ADR-0058은 2026-11-20 병합 전 83건 통과와 정적 `@Test` 집계 96개를 적었고, 90건과의 차이는 확인하지 못 | 기준선은 단일 PostgreSQL 안의 동작 확인이며 분산 장애 미포함 |
-| 2. 재고 잠금 전략 선택 | 검증 완료 | [EXP-055](03-experiments/EXP-055-stock-lock-strategy-comparison.md), `atlas-inventory-location/src/test/java/com/atlas/inventorylocation/InventoryReservationIntegrationTest.java`(13건) | 재고 2,000에 32 스레드가 100회씩(3,200회) 경쟁, 방식별 n=3. 소요 시간은 조건부 UPDATE 690~1,838 ms, 비관적 잠금 7,166~12,447 ms, 낙관적 잠금 4,283~6,109 ms이고 초과 판매는 0 | 로컬 합성 workload 비교이며 연결 풀 부재. 측정 harness를 저장소에 두지 않아 재현 불가, 운영 처리량 보장 대상 제외 |
-| 3. 독립 재고 위치 서비스 | 검증 완료 | [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md), `InventoryLocationLayerBoundaryTest` 6, `InventoryReservationExpiryWorkerTest` 1 | 1,000/s × 30초, 구성당 1회. location 1개는 24,649건 완료(약 776/s), dropped 5,352, location 2개, DB 2개는 30,001건 완료(약 1,000/s), dropped 0 | 같은 호스트의 container와 Toxiproxy 지연, 중단 주입만 확인했고 실제 네트워크 분리, 다중 호스트 미측정. 두 구성 모두 1회라 방향성 실험 |
-| 4. 주문 재고 예약 workflow와 복구 | 검증 완료 | [ADR-0060](02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0062](02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [ADR-0063](02-decisions/adr/ADR-0063-order-inventory-write-batching.md), [ADR-0064](02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md), [EXP-056](03-experiments/EXP-056-order-inventory-recovery-capacity.md), [EXP-057](03-experiments/EXP-057-checkout-recovery-index.md), [EXP-058](03-experiments/EXP-058-order-reservation-submit-capacity.md), [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), `LocationReservationServiceIntegrationTest` 15, `RemoteReservationCheckoutIntegrationTest` 15, `CheckoutCancelWithoutAttemptIntegrationTest` 3, `CheckoutCaptureFencePostgresIntegrationTest` 4, `SellerSkuGlobalFifoMigrationIntegrationTest` 5, [EXP-064](03-experiments/EXP-064-location-fault-convergence.md), [EXP-065](03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](03-experiments/EXP-066-db-outage-convergence.md) | EXP-056: backlog 1,000건을 poller 32개, batch 50으로 1.290초에 처리(775.00 workflow/s). EXP-058: Testcontainers probe 동시 호출 32에서 528.99 workflow/s(p95 95.49 ms). EXP-059: 250/s × 30초, location 2개에서 iteration 7,329건, dropped 172, p95 1,026.77 ms. 셋 모두 구성당 1회 | 단일 호스트 측정이며 worker 설정값의 운영 기준 제외. EXP-058은 service 메서드를 직접 호출하는 probe라 HTTP, inventory DB가 빠져 EXP-059 값과 비교할 수 부재. 합성 1,000 order/s 목표는 EXP-056에서 77.5%, EXP-058에서 52.9%였고 EXP-059의 1,000/s 실행은 dropped가 14,806~16,637건 |
-| 4a. 핫 SKU admission gate (선택) | 부분 | [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), `RedisStockAdmissionControlTest` 3, `PrecheckStockAdmissionControlTest` 2 | 재고 100인 SKU 1개, 1,000/s. gate 끈 기준선 completed/s 383.0~525.0(n=3, 20초), Redis gate 991.3~992.2(n=2, 20초). 같은 세션 교차 비교(30초)에서 precheck 중앙값 988(n=6)과 Redis gate 996(n=6)은 잡음 안에서 동일 | 기준선과 gate는 세션이 달라 퍼센트 개선을 근거로 미사용. 다수 SKU 분포, 실제 네트워크 지연, Redis 복구 뒤 breaker 동작 미측정 |
-| 5. 독립 결제 서비스 | 부분 | `atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java` 22건(provider 결과 유실 후 같은 request ID로 복구), `atlas-application/src/test/java/com/atlas/payment/PaymentRecoveryIntegrationTest.java` 6건(동시 worker claim과 lease fence), `PaymentWorkflowCrashWindowIntegrationTest` 3건, [ADR-0038](02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md), [EXP-077](03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](03-experiments/EXP-081-paypal-double-vs-sandbox.md) | 위 3개 클래스 31건 통과. 성능 수치 미측정 | PayPal unknown-result 복구와 capture 전 claim은 테스트됐지만 **독립 결제 서비스는 만들지 않았다**. 결제는 여전히 같은 애플리케이션, DB 안에 존재 |
-| 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) | [ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](03-experiments/EXP-061-event-log-fanout-and-replay.md), `ReservationEventKafkaIntegrationTest` 1, `ReservationEventReadIntegrationTest` 1, `ReservationEventTriggerIntegrationTest` 1, [EXP-067](03-experiments/EXP-067-event-consumer-contract.md), [EXP-072](03-experiments/EXP-072-kafka-outage-relay.md), [EXP-078](03-experiments/EXP-078-relay-lease-length.md) | 합성 이벤트, 구성당 1회. 500/s, consumer 3개에서 lag 최대 98건, 10,000/s, consumer 12개(batch 5,000, poll 100 ms)에서 최대 1,229건. cursor 손실 재현은 3,200건 중 현행 방식 1,013건 누락, xmin 안전 방식 0건 | 현재 측정 workload는 PostgreSQL 로그만으로 충분했지만 독립 consumer 경로 검증을 위해 Kafka relay를 옵트인으로 구현. 기본 실행에는 Kafka가 필요하지 않고 외부 consumer 요구가 없으면 relay를 켤 이유도 부재. 앱 경로의 trigger 오버헤드와 실제 payload 크기 미측정(조건, 한계는 ADR-0067) |
-| 7. 부분 이행, 부분 환불 | 부분 | [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md), `SplitAllocationCheckoutIntegrationTest` 2, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2, `LocationReservationServiceIntegrationTest` 분할 주문 반품 3건 | location 3곳, SKU A 70, B 65, 주문 70건(결정적 입력 1회). 단일 location만 허용하면 30건, 분할을 허용하면 65건 수락(분할 주문 35건), 초과 판매 0 | 위치 분할 할당과 반품 재입고의 원 shipment 추적까지만 근거 존재. location별 부분 취소, 부분 환불은 근거가 없고 배송비, 출고 용량은 입력에 부재 |
-| 8. 장애 주입 | 부분 | [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-070](03-experiments/EXP-070-real-stack-fault-injection.md), [EXP-071](03-experiments/EXP-071-production-like-fault-injection.md), [EXP-072](03-experiments/EXP-072-kafka-outage-relay.md) | 응답 유실 replay 1회(20 workflow/s × 5초): proxy가 응답을 폐기한 101건을 같은 key로 재전송했고 workflow 101건이 모두 `RESERVED`(EXP-059). JVM 강제 종료 뒤 `RESERVED` 수렴은 10초, 1초 해상도, 1회(EXP-053). Redis 중지(1,000/s)에서 breaker가 없으면 355/s(n=1), 있으면 707~730/s(n=2), 오버셀 부재(EXP-060) | Toxiproxy 지연, 중단과 Redis 중지를 단일 호스트에서 탐색적으로 주입. 정기 자동 회귀나 다중 호스트 카오스 시험은 없고 Redis 복구 뒤 breaker가 닫히는 동작은 측정하지 못 |
+| 단계 | 상태 |
+|---|---|
+| 1. 단일 모놀리스 기준선 | 검증 완료 |
+| 2. 재고 잠금 전략 선택 | 검증 완료 |
+| 3. 독립 재고 위치 서비스 | 검증 완료 |
+| 4. 주문 재고 예약 workflow와 복구 | 검증 완료 |
+| 4a. 핫 SKU admission gate (선택) | 부분 |
+| 5. 독립 결제 서비스 | 부분 |
+| 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
+| 7. 부분 이행, 부분 환불 | 부분 |
+| 8. 장애 주입 | 부분 |
 
-## 다중 인스턴스·rolling 배포 전제 (EXP-118, ADR-0107)
+단계별 근거, 측정값과 한계.
+
+- 1단계 단일 모놀리스 기준선
+  - 근거: [ADR-0058](02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md), `CartCheckoutService`/`CheckoutPaymentService`/`OrderFulfillmentService`
+  - 테스트 6종
+    - `LocationRoutedCheckoutIntegrationTest` 5, `InventoryConcurrencyIntegrationTest` 3, `OrderShipmentIntegrationTest` 5
+    - `OrderRefundLifecycleIntegrationTest` 24, `BuyerFlowIntegrationTest` 50, `PaymentWorkflowCrashWindowIntegrationTest` 3
+  - 측정값과 조건: 6개 클래스 실행 90건 통과, 성능 수치 미측정
+    - ADR-0058은 2026-11-20 병합 전 83건 통과와 정적 `@Test` 집계 96개를 적었고, 90건과의 차이는 확인하지 못
+  - 한계: 단일 PostgreSQL 안의 동작 확인이며 분산 장애 제외
+- 2단계 재고 잠금 전략 선택
+  - 근거: [EXP-055](03-experiments/EXP-055-stock-lock-strategy-comparison.md)
+    - `atlas-inventory-location/src/test/java/com/atlas/inventorylocation/InventoryReservationIntegrationTest.java`(13건)
+  - 측정값과 조건: 재고 2,000에 32 스레드가 100회씩(3,200회) 경쟁, 방식별 n=3
+    - 조건부 UPDATE 690~1,838 ms
+    - 비관적 잠금 7,166~12,447 ms
+    - 낙관적 잠금 4,283~6,109 ms, 초과 판매 0
+  - 한계: 로컬 합성 workload 비교이며 연결 풀 제외
+    - 측정 harness를 저장소에 두지 않아 재현 불가, 운영 처리량 보장 대상 제외
+- 3단계 독립 재고 위치 서비스
+  - 근거: [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md)
+    - `InventoryLocationLayerBoundaryTest` 6, `InventoryReservationExpiryWorkerTest` 1
+  - 측정값과 조건: 1,000/s × 30초, 구성당 1회
+    - location 1개는 24,649건 완료(약 776/s), dropped 5,352
+    - location 2개와 DB 2개는 30,001건 완료(약 1,000/s), dropped 0
+  - 한계: 같은 호스트의 container와 Toxiproxy 지연, 중단 주입만 확인
+    - 실제 네트워크 분리와 다중 호스트 미측정, 두 구성 모두 1회라 방향성 실험
+- 4단계 주문 재고 예약 workflow와 복구
+  - 근거
+    - [ADR-0060](02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0062](02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [ADR-0063](02-decisions/adr/ADR-0063-order-inventory-write-batching.md), [ADR-0064](02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md)
+    - [EXP-056](03-experiments/EXP-056-order-inventory-recovery-capacity.md), [EXP-057](03-experiments/EXP-057-checkout-recovery-index.md), [EXP-058](03-experiments/EXP-058-order-reservation-submit-capacity.md), [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md)
+    - [EXP-064](03-experiments/EXP-064-location-fault-convergence.md), [EXP-065](03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](03-experiments/EXP-066-db-outage-convergence.md)
+    - `LocationReservationServiceIntegrationTest` 15, `RemoteReservationCheckoutIntegrationTest` 15, `CheckoutCancelWithoutAttemptIntegrationTest` 3
+    - `CheckoutCaptureFencePostgresIntegrationTest` 4, `SellerSkuGlobalFifoMigrationIntegrationTest` 5
+  - 측정값과 조건
+    - EXP-056: backlog 1,000건을 poller 32개, batch 50으로 1.290초에 처리(775.00 workflow/s)
+    - EXP-058: Testcontainers probe 동시 호출 32에서 528.99 workflow/s(p95 95.49 ms)
+    - EXP-059: 250/s × 30초, location 2개에서 iteration 7,329건
+    - 같은 실행에서 dropped 172, p95 1,026.77 ms
+    - 셋 모두 구성당 1회
+  - 한계: 단일 호스트 측정이며 worker 설정값의 운영 기준 제외
+    - EXP-058은 service 메서드를 직접 호출하는 probe라 HTTP, inventory DB가 빠져 EXP-059 값과 비교 불가
+    - 합성 1,000 order/s 목표는 EXP-056에서 77.5%, EXP-058에서 52.9%
+    - EXP-059의 1,000/s 실행은 dropped 14,806~16,637건
+- 4a단계 핫 SKU admission gate (선택)
+  - 근거: [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)
+    - `RedisStockAdmissionControlTest` 3, `PrecheckStockAdmissionControlTest` 2
+  - 측정값과 조건: 재고 100인 SKU 1개, 1,000/s
+    - gate 끈 기준선 completed/s 383.0~525.0(n=3, 20초), Redis gate 991.3~992.2(n=2, 20초)
+    - 같은 세션 교차 비교(30초)에서 precheck 중앙값 988(n=6)과 Redis gate 996(n=6)은 잡음 안에서 동일
+  - 한계: 기준선과 gate는 세션이 달라 퍼센트 개선을 근거로 미사용
+    - 다수 SKU 분포, 실제 네트워크 지연, Redis 복구 뒤 breaker 동작 미측정
+- 5단계 독립 결제 서비스
+  - 근거
+    - `atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java` 22건(provider 결과 유실 후 같은 request ID로 복구)
+    - `atlas-application/src/test/java/com/atlas/payment/PaymentRecoveryIntegrationTest.java` 6건(동시 worker claim과 lease fence)
+    - `PaymentWorkflowCrashWindowIntegrationTest` 3건
+    - [ADR-0038](02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md)
+    - [EXP-077](03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](03-experiments/EXP-081-paypal-double-vs-sandbox.md)
+  - 측정값과 조건: 위 3개 클래스 31건 통과, 성능 수치 미측정
+  - 한계: PayPal unknown-result 복구와 capture 전 claim은 테스트로 검증
+    - 독립 결제 서비스는 미구현
+    - 결제는 여전히 같은 애플리케이션, DB 안에 남아 있다
+- 6단계 이벤트 로그와 broker
+  - 근거
+    - [ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](03-experiments/EXP-061-event-log-fanout-and-replay.md), [EXP-067](03-experiments/EXP-067-event-consumer-contract.md)
+    - [EXP-072](03-experiments/EXP-072-kafka-outage-relay.md), [EXP-078](03-experiments/EXP-078-relay-lease-length.md)
+    - `ReservationEventKafkaIntegrationTest` 1, `ReservationEventReadIntegrationTest` 1, `ReservationEventTriggerIntegrationTest` 1
+  - 측정값과 조건: 합성 이벤트, 구성당 1회
+    - 500/s, consumer 3개에서 lag 최대 98건
+    - 10,000/s와 consumer 12개(batch 5,000; poll 100 ms)에서 최대 1,229건
+    - cursor 손실 재현은 3,200건 중 현행 방식 1,013건 누락, xmin 안전 방식 0건
+  - 한계: 현재 측정 workload는 PostgreSQL 로그만으로 충분
+    - 독립 consumer 경로 검증을 위해 Kafka relay를 옵트인으로 구현
+    - 기본 실행에는 Kafka 불필요, 외부 consumer 요구가 없으면 relay를 켤 이유도 없다
+    - 앱 경로의 trigger 오버헤드와 실제 payload 크기 미측정(조건, 한계는 ADR-0067)
+- 7단계 부분 이행, 부분 환불
+  - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md)
+    - `SplitAllocationCheckoutIntegrationTest` 2, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
+    - `LocationReservationServiceIntegrationTest` 분할 주문 반품 3건
+  - 측정값과 조건: location 3곳, SKU A 70, B 65, 주문 70건(결정적 입력 1회)
+    - 단일 location만 허용하면 30건, 분할을 허용하면 65건 수락(분할 주문 35건), 초과 판매 0
+  - 한계: 위치 분할 할당과 반품 재입고의 원 shipment 추적까지만 근거
+    - location별 부분 취소와 부분 환불은 근거가 없다
+    - 배송비와 출고 용량은 입력에 없다
+- 8단계 장애 주입
+  - 근거
+    - [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)
+    - [EXP-070](03-experiments/EXP-070-real-stack-fault-injection.md), [EXP-071](03-experiments/EXP-071-production-like-fault-injection.md), [EXP-072](03-experiments/EXP-072-kafka-outage-relay.md)
+  - 측정값과 조건
+    - 응답 유실 replay 1회(20 workflow/s × 5초): proxy가 응답을 폐기한 101건을 같은 key로 재전송
+    - workflow 101건이 모두 `RESERVED`(EXP-059)
+    - JVM 강제 종료 뒤 `RESERVED` 수렴은 10초, 1초 해상도, 1회(EXP-053)
+    - Redis 중지(1,000/s)에서 breaker가 없으면 355/s(n=1), 있으면 707~730/s(n=2), 오버셀 미관측
+  - 한계: Toxiproxy 지연, 중단과 Redis 중지를 단일 호스트에서 탐색적으로 주입
+    - 정기 자동 회귀나 다중 호스트 카오스 시험은 없다
+    - Redis 복구 뒤 breaker가 닫히는 동작은 미측정
+
+## 다중 인스턴스·rolling 배포 전제
 
 app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜야 하는 배포 조건과 되돌리는 방법. 전수 조사 표와 측정은 [EXP-118](03-experiments/EXP-118-multi-instance-assumption-audit.md) 참조.
 
@@ -1330,10 +1467,10 @@ Admission ticket 만료는 keyset cursor bounded sweep.
 - 대상: Admission `WAITING`/`CHECKOUT_ACTIVE` ticket. 1초 poll에서 `(expires_at, ticket_id)` keyset으로 due row를 이어 읽기
 - 제한: `ATLAS_ADMISSION_EXPIRY_SWEEP_BATCH_SIZE`(기본 100, 후보 window 2×), `ATLAS_ADMISSION_EXPIRY_SWEEP_TIME_BUDGET`(기본 `PT2S`, 정수초만 허용)
 - 진전 보장: candidate query timeout 후 성공한 page는 deadline이 지나도 첫 pair를 처리/skip해 cursor를 전진
-- 소요: 이때 pair transaction의 정수초 timeout 때문에 tick은 budget보다 최대 약 1초 더 소요 가능
+- 소요: 이때 pair transaction의 정수초 timeout 때문에 tick은 budget보다 최대 약 1초 더 걸린다
 - 오류: query timeout/error는 cursor를 보존해 다음 tick에 재시도. WARN은 분당 1회로 제한
 - 잠금: counter가 다른 instance에 잠겨 있으면 `SKIP LOCKED`로 기다리지 않고 cursor 전진
-- 인덱스: V41 composite index가 first/cursor read를 정렬된 index scan으로 지원
+- 인덱스: V41 composite index가 first/cursor read에 정렬된 index scan을 쓴다
 - 근거: 세부 한계와 측정은 [ADR-0041](02-decisions/adr/ADR-0041-bounded-admission-expiry-sweep.md), [EXP-029](03-experiments/EXP-029-admission-expiry-candidates.md) 기록
 
 ## `pg_wal` 볼륨이 가득 찰 때
@@ -1388,7 +1525,7 @@ Admission ticket 만료는 keyset cursor bounded sweep.
 4. 승격된 노드와 복제 peer 역할을 확인하고, 새 primary의 ledger를 ID set 및 [ledger audit SQL](../atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql) 9개 invariant로 검사. audit 위반 0건일 때만 run 통과 판정.
 5. replication state가 2로 복귀하는지, 경보가 firing→resolved로 전환하는지 확인. 장애 상태를 reset한 뒤에만 다음 run을 시작. 미측정 run을 pass로 미사용.
 
-## Off-host backup/PITR drill (외부 대상 확인 전 금지)
+## Off-host backup/PITR drill
 
 - 현재 상태: 저장소에 원격 백업 endpoint 설정 부재
 - 금지: **같은 VM, bind mount, Docker named volume, 같은 host의 MinIO를 off-host 호칭 금지.**
