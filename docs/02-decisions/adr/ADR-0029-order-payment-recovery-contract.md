@@ -5,37 +5,51 @@
 
 ## 배경
 
-주문, payment provider, inventory, refund, settlement는 서로 다른 상태를 소유한다. 특히 외부 provider timeout은 결제 미실행을 뜻하지 않으며, 여러 모듈의 상태를 하나의 `success/failure` 값으로 축약하면 중복 청구 또는 재고 조기 해제 위험이 있다. 이 문서는 기존 구현과 선행 ADR의 계약을 한곳에서 연결해 설명한다. 현재 구현을 넘어서는 분산 workflow 인프라를 새로 결정하지 않는다.
+- 상태 소유자 분리
+  - 주문, payment provider, inventory
+  - refund, settlement
+- 외부 provider timeout: 결제 미실행 미해당
+- 여러 모듈 상태의 단일 `success/failure` 축약: 중복 청구·재고 조기 해제 위험
+- 이 문서: 기존 구현과 선행 ADR 계약의 단일 연결
+- 현재 구현 초과 분산 workflow 인프라: 신규 결정 미포함
 
-> 결정 범위 업데이트: 당시에는 provider retry와 client replay를 선택했지만 실제 commit 사이 crash window가 확인됐다. 주문, checkout, refund intent의 durable dispatch와 local application은 [ADR-0046](ADR-0046-order-payment-transactional-outbox.md)이 대체한다. 아래 기존 provider idempotency, SSOT, inventory-release 계약은 계속 유효하다.
+> 결정 범위 업데이트: provider retry와 client replay 선택, 실제 commit 사이 crash window 확인
+> 주문, checkout, refund intent의 durable dispatch와 local application은 [ADR-0046](ADR-0046-order-payment-transactional-outbox.md) 대체
+> 아래 기존 provider idempotency, SSOT, inventory-release 계약 유효
 
 ## 현재 계약
 
 | 대상 | 상태/권한 계약 | 근거 |
 |---|---|---|
-| 결제 요청 중복 | 동일 order/checkout payment attempt는 로컬 owner별 1건이다. PayPal create/authorize/capture/void/refund 각 provider operation은 별도 고정 request ID를 재사용해 동일 작업을 replay한다. 새 업무 작업은 새 operation/key를 사용한다 | `PaymentAttemptRepository`, `PaymentServiceImpl`; ADR-0026 |
-| 결제 결과 불명 | `PENDING`/`UNKNOWN`은 완료나 거절이 아니다. 같은 attempt와 provider request ID로 대조/재요청해야 하며, 결과 확인 전 두 번째 결제 attempt를 만들지 않는다 | `PaymentState`, `PaymentServiceImpl`, `OrderServiceImpl`; BR-003/INV-004 |
-| 재고 hold | checkout 시 예약 후 capture 확정 시 claim한다. capture 결과가 불명확하면 reservation은 유지한다. 재고는 definitive non-payment/required void confirmation 뒤에만 반환한다 | `InventoryServiceImpl`, `CheckoutPaymentServiceImpl`, BR-002/BR-003/INV-004 |
-| 금액과 통화 | OrderItem snapshot과 checkout total이 내부 청구 기준. 주문, 원장 금액은 KRW, PayPal provider 경계는 PaymentAttempt에 고정한 ADR-0030의 USD 환율 스냅샷 사용. Capture settlement는 확인된 provider capture를 KRW gross order snapshot 금액으로 기록. Refund는 원 주문 item의 snapshot 할인 배분, 환불 가능 수량과 저장된 동일 FX 스냅샷 사용 | `PurchaseOrder`, `OrderItem`, `PaymentAttempt.totalWon`, `PaymentServiceImpl`, ADR-0011/ADR-0013/ADR-0024/ADR-0030 |
-| 환불 소유권 | Order는 환불 eligibility, item quantity, return inspection 및 고객 노출 상태를 결정한다. Payment은 provider refund operation, provider request/refund ID, pending/unknown/completed/failed 상태를 소유한다. Provider timeout은 환불 완료가 아니다 | `OrderRefundServiceImpl`, `PaymentRefundOperation`, `CheckoutPaymentServiceImpl`, ADR-0013/ADR-0026 |
-| Settlement | Settlement ledger는 capture/refund posting의 회계 기록이며 order/payment operational status의 대체물이 아니다. 동일 posting replay는 facts가 같을 때만 idempotent하다 | `SettlementServiceImpl`, ADR-0011, D-066/D-068 |
-| Checkout expiry | Unsubmitted `RESERVED` checkout만 expiry sweep 대상이다. 이미 provider 작업이 submitted/pending/unknown이면 단순 TTL만으로 inventory를 해제하지 않는다. Fulfillment/shipment state는 payment/order state를 대체하지 않는다 | `OrderServiceImpl`, `CheckoutPaymentServiceImpl`, ADR-0010/ADR-0016; INV-004 |
-| Webhook | Signature verification은 sender authenticity만 보장한다. 이벤트는 local provider operation ID와 stored financial facts에 대조한다. 일시적 resource 미매칭은 retryable이며, local operation과 연결된 영구 facts mismatch는 FAILED로 기록하고 acknowledgement한다. Duplicate event ID는 한 번만 처리한다 | `PayPalWebhookService`, `PaymentServiceImpl`, `PaymentWebhookEventRepository`; ADR-0026 |
+| 결제 요청 중복 | owner별 attempt 1건, operation별 고정 request ID, 신규 작업 새 key | `PaymentAttemptRepository`, `PaymentServiceImpl`; ADR-0026 |
+| 결제 결과 불명 | 완료·거절 미해당, 동일 attempt와 request ID 재대조, 두 번째 attempt 금지 | `PaymentState`, `PaymentServiceImpl`, `OrderServiceImpl`; BR-003/INV-004 |
+| 재고 hold | checkout 예약, capture 확정 시 claim, 불명확 시 유지, non-payment 후 반환 | `InventoryServiceImpl`, `CheckoutPaymentServiceImpl`, BR-002/BR-003/INV-004 |
+| 금액과 통화 | snapshot·checkout total 기준, 원장 KRW, USD FX 스냅샷 | `PurchaseOrder`, `OrderItem`, ADR-0011/ADR-0013/ADR-0024/ADR-0030 |
+| 환불 소유권 | Order: eligibility/quantity/inspection, Payment: refund | `OrderRefundServiceImpl`, `PaymentRefundOperation`, ADR-0013/ADR-0026 |
+| Settlement | capture/refund 회계 기록, operational status 대체 미해당 | `SettlementServiceImpl`, ADR-0011, D-066/D-068 |
+| Checkout expiry | Unsubmitted `RESERVED`만 sweep, submitted/pending/unknown은 TTL 해제 금지 | `OrderServiceImpl`, `CheckoutPaymentServiceImpl`, ADR-0010/ADR-0016 |
+| Webhook | 서명: sender authenticity만, event: ID·facts 대조, duplicate 1회 | `PayPalWebhookService`, `PaymentServiceImpl`; ADR-0026 |
 
 ## 결정
 
-- 각 모듈은 위 표의 자기 상태를 소유한다. 한 모듈의 성공 응답만으로 다른 모듈의 상태가 완료됐다고 해석하지 않는다
-- Request/correlation ID는 진단용이며 idempotency key가 아니다. Idempotency key는 업무 작업의 재전송 식별자이고 provider request ID와 같은 범위의 키가 아니다
-- Caller와 operator에는 pending/unknown을 terminal failure/success로 표시하지 않는다. Reconciliation 결과를 반영한 뒤에만 definitive state를 반환한다
-- Order/payment owner lock은 같은 owner의 상충 작업을 프로세스 안에서 직렬화합니다
-  기존 256개 hash stripe는 다른 owner까지 같은 monitor로 묶어 provider 응답을 기다리게 했습니다.
-  이제 holder/waiter 참조 수를 추적하는 UUID별 registry를 쓰고 마지막 사용 뒤 항목을 회수합니다.
-  같은 owner의 직렬화는 유지합니다.
-- 이 registry는 JVM 내부 owner lock으로, 같은 프로세스의 중복 owner 작업만 직렬화합니다. 여러 instance 간 조정은 하지 않습니다
-- Cross-instance capture/void arbitration은 아래의 PaymentAttempt row lock과 DB 상태 전이를 사용합니다. Provider request ID는 같은 operation의 재전송 식별자이며 서로 다른 phase의 우선순위를 정하지 않습니다
-- 새 `saga`, `outbox`, queue, 분산 lock은 도입하지 않습니다
-  현재 DB transaction, row lock, unique constraint, durable operation row, provider retry ID를 사용합니다.
-  추가 운영 인프라는 장애, 지연 근거가 생길 때 별도 결정합니다.
+- 각 모듈: 위 표의 자기 상태 소유
+- 한 모듈 성공 응답만으로 다른 모듈 상태 완료 해석 금지
+- Request/correlation ID: 진단용, idempotency key 미해당
+- Idempotency key: 업무 작업 재전송 식별자, provider request ID와 범위 분리
+- Caller/operator: pending/unknown을 terminal failure/success로 미표시
+- Reconciliation 결과 반영 후에만 definitive state 반환
+- Order/payment owner lock: 같은 owner 상충 작업의 프로세스 내 직렬화
+  - 기존 256 hash stripe: 다른 owner까지 같은 monitor 묶음, provider 응답 대기
+  - 현행: holder/waiter 참조 수 추적 UUID별 registry, 마지막 사용 뒤 회수
+  - 같은 owner 직렬화 유지
+- Registry: JVM 내부 owner lock, 같은 프로세스 중복 owner 작업만 직렬화
+- 여러 instance 간 조정: 미수행
+- Cross-instance capture/void arbitration: PaymentAttempt row lock과 DB 상태 전이
+- Provider request ID: 같은 operation 재전송 식별자, phase 간 우선순위 미결정
+- 새 `saga`, `outbox`, queue, 분산 lock 미도입
+  - 현행: DB transaction, row lock, unique constraint
+  - durable operation row, provider retry ID
+  - 추가 운영 인프라: 장애·지연 근거 발생 시 별도 결정
 
 ### 반품 검수와 PayPal 환불
 
@@ -52,14 +66,25 @@ sequenceDiagram
     DB-->>API: Commit
 ```
 
-- TX1은 order/return row를 잠그고 검수 결과와 durable refund request를 함께 저장. Provider 응답 전까지 반품 상태는 `RECEIVED`
-- PayPal 호출은 TX1 commit 후 실행. Provider 지연 중 DB lock과 connection을 점유하지 않으며, 후속 DB 실패에도 refund ID 보존
-- 준비 메서드는 `MANDATORY`; 검수 transaction 밖의 호출을 거부해 검수 사실과 refund request의 분리 commit 방지
-- `V15__order_returns.sql`의 `order_return_item_refund` CHECK는 `refund_id`와 `refund_amount_won`을 모두 비우거나 양수 금액과 ID를 함께 저장하도록 강제
-- 첫 flush는 검수 결과만 저장. 준비된 refund ID를 받은 뒤 금액과 ID를 같은 transaction에서 기록
-- `RECEIVED` 상태의 동일 검수 재시도는 저장된 검수 결과와 refund request 재사용. `PENDING`/`UNKNOWN`은 완료로 처리하거나 새 ID로 재호출하지 않고 기존 결제 대사, webhook 경로에서 처리
-- Provider 호출 전 준비된 refund는 같은 검수 요청을 다시 보내 복구. 근거 없이 자동 worker/outbox를 추가하지 않음
-- `REFUND_RECORDED`/`PARTIALLY_RECORDED`는 로컬 refund request와 검수 결과 기록이며 provider 자금 이동 완료를 뜻하지 않음. 별도 `paymentStatus`는 durable refund record의 최신 상태를 반환: 환불 전 `NOT_APPLICABLE`, 이후 `PENDING`/`UNKNOWN`/`COMPLETED`/`FAILED`. Return 상태와 payment 실행 결과를 혼동하지 않음
+- TX1: order/return row 잠금, 검수 결과와 durable refund request 동시 저장
+- Provider 응답 전 반품 상태: `RECEIVED`
+- PayPal 호출: TX1 commit 후 실행
+- Provider 지연 중 DB lock·connection 미점유
+- 후속 DB 실패에도 refund ID 보존
+- 준비 메서드: `MANDATORY`
+- 검수 transaction 밖 호출 거부, 검수 사실·refund request 분리 commit 방지
+- `V15__order_returns.sql`의 `order_return_item_refund` CHECK: `refund_id`/`refund_amount_won` 동시 공백 또는 양수 금액·ID 동시 저장
+- 첫 flush: 검수 결과만 저장
+- 준비된 refund ID 수신 후 금액·ID를 같은 transaction 기록
+- `RECEIVED` 동일 검수 재시도: 저장된 검수 결과·refund request 재사용
+- `PENDING`/`UNKNOWN`: 완료 처리와 새 ID 재호출 금지, 기존 결제 대사, webhook 경로 사용
+- Provider 호출 전 준비 refund: 같은 검수 요청 재전송 복구
+- 근거 없는 자동 worker/outbox: 미추가
+- `REFUND_RECORDED`/`PARTIALLY_RECORDED`: 로컬 refund request·검수 결과 기록, provider 자금 이동 완료 미해당
+- 별도 `paymentStatus`: durable refund record 최신 상태 반환
+  - 환불 전 `NOT_APPLICABLE`
+  - 이후 `PENDING`/`UNKNOWN`/`COMPLETED`/`FAILED`
+- Return 상태·payment 실행 결과 혼동 금지
 
 ## 근거와 대안
 
@@ -78,9 +103,15 @@ sequenceDiagram
 
 ## 검증
 
-- CI PostgreSQL integration tests cover DB transaction/idempotency and capture-vs-void phase arbitration across service instances
-- PayPal contract tests use an HTTP stub. They do not verify provider sandbox delivery, simultaneous requests with the same request ID, or endpoint-specific retention periods
-- This ADR separates the database contract verified by tests from provider behavior that remains unverified; do not claim the latter as established
+- CI PostgreSQL integration tests
+  - DB transaction/idempotency
+  - service instance 간 capture-vs-void phase arbitration
+- PayPal contract tests: HTTP stub 사용
+  - provider sandbox delivery 미검증
+  - same request ID 동시 요청 미검증
+  - endpoint-specific retention period 미검증
+- 이 ADR: tests 검증 DB contract와 미검증 provider behavior 분리
+- 미검증 provider behavior: established 주장 금지
 
 ## 다중 인스턴스 결제 단계 중재
 
@@ -102,20 +133,35 @@ sequenceDiagram
     DB-->>API: 현재 phase와 일치할 때만 결과 반영
 ```
 
-- Capture/void는 `AUTHORIZED` row에서 짧은 transaction과 `PESSIMISTIC_WRITE` lock으로 먼저 선택된 phase를 기록. 반대 phase 요청은 기존 pending 상태를 따르고 상충 PSP 요청을 보내지 않음
-- PSP 호출은 commit 후 실행해 외부 HTTP 동안 DB lock/connection을 점유하지 않음. 결과 반영은 새 transaction에서 row를 reload하고 phase와 stable request ID를 확인. 더 앞선 terminal/advanced state는 늦은 응답으로 덮어쓰지 않음
-- Authorization에는 create-order와 approval-authorize에 서로 다른 request ID가 있으므로 두 operation을 구분
-- Durable retry identity는 기존 pending state, phase, deterministic request ID의 조합. 재시작 후 같은 phase는 같은 ID 사용. 같은 ID의 동시 요청은 provider에서 거부될 수 있으므로 결과를 ambiguity로 처리하고 finalizer는 확인된 선행 성공 상태를 보존
-- PayPal [idempotency 안내](https://developer.paypal.com/reference/guidelines/idempotency)는 중복 제거가 provider의 ID 보유 기간에 한정되며 endpoint별 보존 기간을 해당 API 문서에서 확인해야 한다고 설명. Create/authorize/capture/void의 정확한 보존 기간은 아직 확인되지 않음
-- `PayPalRestClient`는 order/refund 조회는 제공하지만 authorization/capture 상태 조회는 제공하지 않음. Create-order 응답 유실 전에 `providerOrderId`가 저장되지 않았다면 resource ID 조회 불가. 오래된 capture/void `UNKNOWN`도 authorization 상태 확인 필요. 무기한 자동 retry는 안전하다고 주장하지 않음
-- JVM 내부 owner lock은 최적화일 뿐. 구버전은 DB phase arbitration을 지원하지 않으므로 첫 전환 때 기존 결제 인스턴스와 진행 중 owner 작업을 drain. 모든 활성 인스턴스가 새 상태 전이를 지원한 뒤 다중 인스턴스 traffic 허용
-- 구현: [PaymentServiceImpl](../../../atlas-payment/src/main/java/com/atlas/payment/service/impl/PaymentServiceImpl.java) ,  [PaymentAttemptRepository](../../../atlas-payment/src/main/java/com/atlas/payment/repository/PaymentAttemptRepository.java)
+- Capture/void: `AUTHORIZED` row short transaction + `PESSIMISTIC_WRITE` lock, 최초 선택 phase 기록
+- 반대 phase 요청: 기존 pending 상태 준수, 상충 PSP 요청 미전송
+- PSP 호출: commit 후 실행, 외부 HTTP 동안 DB lock/connection 미점유
+- 결과 반영: 새 transaction row reload, phase·stable request ID 확인
+- 더 앞선 terminal/advanced state: 늦은 응답으로 미덮어쓰기
+- Authorization: create-order와 approval-authorize request ID 분리
+- Durable retry identity: 기존 pending state, phase, deterministic request ID 조합
+- 재시작 후 같은 phase: 같은 ID 사용
+- 같은 ID 동시 요청: provider 거부 가능, 결과 ambiguity 판정
+- Finalizer: 확인된 선행 성공 상태 보존
+- PayPal [idempotency 안내](https://developer.paypal.com/reference/guidelines/idempotency): 중복 제거는 provider ID 보유 기간 한정, endpoint별 보존 기간은 API 문서 확인
+- Create/authorize/capture/void 정확한 보존 기간: 미확인
+- `PayPalRestClient`: order/refund 조회 제공, authorization/capture 상태 조회 미제공
+- Create-order 응답 유실 전 `providerOrderId` 미저장 시 resource ID 조회 불가
+- 오래된 capture/void `UNKNOWN`: authorization 상태 확인 대상
+- 무기한 자동 retry 안전성: 미주장
+- JVM 내부 owner lock: 최적화 전용
+- 구버전: DB phase arbitration 미지원
+- 첫 전환: 기존 결제 인스턴스·진행 중 owner 작업 drain
+- 모든 활성 인스턴스 새 상태 전이 지원 후 다중 인스턴스 traffic 허용
+- 구현: [PaymentServiceImpl](../../../atlas-payment/src/main/java/com/atlas/payment/service/impl/PaymentServiceImpl.java), [PaymentAttemptRepository](../../../atlas-payment/src/main/java/com/atlas/payment/repository/PaymentAttemptRepository.java)
 - 동시 capture/void 검증: [PaymentLifecycleIntegrationTest](../../../atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java)
 
 ## 구매자 결제 상태 조회
 
-`GET /api/orders/{orderId}/payment/status`는 소유한 주문의 결제 상태와 안전한 다음 동작만 반환합니다. 이 GET은 결제 시도 생성, provider 호출, reconcile, capture, void를 수행하지 않으며 PayPal ID, payload, credential을 노출하지 않습니다.
-
+- `GET /api/orders/{orderId}/payment/status`: 소유 주문 결제 상태·안전한 다음 동작 반환
+- GET 금지: 결제 시도 생성, provider 호출
+- GET 금지: reconcile, capture, void
+- 미노출: PayPal ID, payload, credential
 - `UNKNOWN`, `AUTHORIZATION_PENDING`, `CAPTURE_PENDING`, `VOID_PENDING`: `WAIT`
 - `CAPTURED`, `VOIDED`: `NO_ACTION`
 - `RETRY_PAYMENT` 조건

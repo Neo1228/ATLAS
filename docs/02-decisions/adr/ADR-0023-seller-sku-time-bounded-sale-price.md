@@ -67,17 +67,35 @@ sequenceDiagram
 
 ## 근거와 대안
 
-- Coupon/stacking engine: 상품, 주문, 배송 간 결합과 부분 환불 allocation 제공 가능. 할인 우선순위, 동일 주문 분배, 쿠폰 재사용/반환 정책이 추가로 필요하므로 후속 범위
-- Channel별 promotion: 판매 채널별 가격 제어 가능. 동일 SKU의 buyer 가격과 seller 관리 복잡도가 증가하므로 보류
-- 즉시 sale price만 지원: 기간 경계가 단순하지만 예약된 promotion을 지원하지 못함. 한 window만 허용해 제한된 시간 정책을 선택
+- Coupon/stacking engine
+  - 상품, 주문, 배송 간 결합과 부분 환불 allocation 제공 가능성
+  - 할인 우선순위, 동일 주문 분배, 쿠폰 재사용/반환 정책 추가 필요성
+  - 후속 범위
+- Channel별 promotion
+  - 판매 채널별 가격 제어 수단
+  - buyer 가격과 seller 관리 복잡도 증가로 보류
+- 즉시 sale price 단독 범위
+  - 기간 경계 단순, 예약 promotion 제외
+  - window 1건 제한으로 제한된 시간 정책 선택
 
 ## 결과와 한계
 
-- Catalog가 정가와 sale window의 단일 소유자. Order, Settlement는 effective price 계산을 복제하지 않고 snapshot만 사용
-- Base price 변경으로 기존 sale price가 정가 이상이 되는 경우 해당 변경을 거부. Seller가 sale window를 먼저 취소, 수정해야 함
-- 시간 경계, 다중 line 일관 가격, cart 조회와 checkout 재가격, 기존 주문 refund/settlement 보존을 PostgreSQL 통합 테스트로 검증
-- Buyer별 coupon eligibility, platform-funded discount, external promotion 연동, channel별 가격 정책과 price history는 별도 결정 필요. Coupon allocation은 [ADR-0024](ADR-0024-seller-coupon-allocation.md) 기준
-- Catalog는 PostgreSQL에 price window를 저장. Checkout에서 적용 가격을 OrderItem snapshot으로 보존
+- Catalog: 정가와 sale window의 단일 소유자
+- Order, Settlement: effective price 계산 미복제, snapshot만 사용
+- Base price 변경으로 기존 sale price가 정가 이상이면 해당 변경 거부
+- Seller의 sale window 선취소, 수정 필수
+- 검증 범위
+  - 시간 경계, 다중 line 일관 가격
+  - cart 조회와 checkout 재가격
+  - 기존 주문 refund/settlement 보존
+- 검증 수단: PostgreSQL 통합 테스트
+- 별도 결정 대상
+  - Buyer별 coupon eligibility
+  - platform-funded discount, external promotion 연동
+  - channel별 가격 정책과 price history
+- Coupon allocation 기준: [ADR-0024](ADR-0024-seller-coupon-allocation.md)
+- Catalog: PostgreSQL에 price window 저장
+- Checkout: 적용 가격을 OrderItem snapshot으로 보존
 
 ## 참고 자료
 

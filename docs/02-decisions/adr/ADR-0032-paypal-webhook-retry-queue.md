@@ -6,7 +6,10 @@
 
 ## 배경
 
-PayPal 웹훅이 로컬 결제 시도와 상관관계를 만들 수 있기 전에 도착할 수 있다. 재시도 가능한 응답은 안전하지만 제공자 전달 일정에 의존하며 복구 기회를 놓칠 수 있다. 원본 웹훅을 저장할 필요는 없으며 서명이나 관련 없는 제공자 데이터를 보관할 위험이 있다. 여러 애플리케이션 인스턴스가 동일한 재시도 작업을 동시에 소유하지 않아야 한다.
+- PayPal webhook: 로컬 결제 시도 상관관계 생성 전 도착 가능성
+- 재시도 가능 응답: 안전, 제공자 전달 일정 의존, 복구 기회 상실 위험
+- 원본 webhook 저장 불필요, 서명·무관 제공자 데이터 보관 위험
+- 여러 애플리케이션 인스턴스의 동일 재시도 작업 동시 소유 금지
 
 ## 결정
 
@@ -41,23 +44,110 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 미완료 PE
 
 ## 제한 및 예외
 
-- worker 최대 시도 횟수는 8회이며, 최초 웹훅 전달은 worker 시도 횟수에 포함하지 않는다
-- batch 크기는 1이다. 느린 이벤트 처리 중 뒤의 이벤트 lease가 만료되는 상황을 방지한다
-- 재시도 간격은 attempt 1부터 1, 2, 4, 8, 16, 32, 64초이며 최대 300초로 제한한다
-- Worker는 기본 활성화되며 `initial delay`와 poll 간격은 각각 1초, lease는 60초이다. 테스트는 `atlas.paypal.webhook-retry.worker.enabled=false`와 `PT24H` 간격을 사용해 background claim을 비활성화한다
-- 처리가 lease보다 오래 걸리면 다른 인스턴스가 같은 이벤트를 claim할 수 있다. owner lock, idempotent 처리 및 lease token fencing으로 중복 부작용과 오래된 queue 갱신을 방지한다. lease heartbeat는 제공하지 않는다
-- 영구 amount/status/currency/provider-id mismatch는 재시도하지 않는다. 재시도 가능한 상관관계 결과만 queue에 넣는다
-- queue에는 정규화한 최소 필드만 보존하며 원본 웹훅 콘텐츠를 보존하지 않는다
-- EXHAUSTED 행은 운영자 확인을 위해 유지한다. 자동 정리 정책은 이 결정에서 도입하지 않는다
+- worker 최대 시도 8회, 최초 webhook 전달은 worker 시도 미포함
+- batch 크기 1, 느린 event 처리 중 뒤 event lease 만료 방지
+- 재시도 간격: attempt 1부터 1, 2, 4초
+- 이어서 8, 16, 32, 64초
+- 최대 300초
+- Worker 기본 활성화
+  - initial delay·poll 간격 각 1초, lease 60초
+  - 테스트: `atlas.paypal.webhook-retry.worker.enabled=false`와 `PT24H` 간격, background claim 비활성화
+- 처리 시간 > lease: 다른 인스턴스의 같은 event claim 가능성
+- owner lock, idempotent 처리, lease token fencing: 중복 부작용·오래된 queue 갱신 방지
+- lease heartbeat: 미제공
+- 영구 amount/status/currency/provider-id mismatch: 재시도 배제
+- 재시도 가능 상관관계 결과만 queue 기록
+- queue: 정규화 최소 필드만 보존, 원본 webhook 콘텐츠 미보존
+- EXHAUSTED 행: 운영자 확인용 유지
+- 자동 정리 정책: 이 결정 미도입
 
 ## 결과
 
-스케줄러 pool은 기존 세 개 expiry 작업과 독립된 webhook retry 작업을 위해 3개에서 4개로 증가한다. 여러 인스턴스의 조정은 PostgreSQL이 담당하며 JVM 내 스케줄링만으로 분산 lock을 대체하지 않는다. 재시도 경로는 이미 검증된 이벤트만 처리하며 provider API operation을 시작하지 않는다.
+- Scheduler pool: 기존 expiry 3개 + 독립 webhook retry 작업, 3개→4개
+- 여러 인스턴스 조정: PostgreSQL 담당
+- JVM 스케줄링만으로 분산 lock 대체 불가
+- 재시도 경로: 이미 검증된 event만 대상
+- provider API operation: 미시작
 
 ## 운영자 EXHAUSTED 조회·재시도 (#279, D-089)
 
-EXHAUSTED는 별도 opt-in HTTP Basic chain으로만 노출한다. chain은 `atlas.payment.webhook-retry.operator.enabled`로 제어하며 `atlas.payment.webhook-retry.operator.username`과 `atlas.payment.webhook-retry.operator.password`를 사용한다. 활성화 시 username이 필요하고 password는 최소 32자여야 한다. 일반 JWT 계정 역할을 확장하지 않는다.
+- EXHAUSTED: 별도 opt-in HTTP Basic chain 전용 노출
+- chain 제어: `atlas.payment.webhook-retry.operator.enabled`
+- credential: `atlas.payment.webhook-retry.operator.username`, `.password`
+  - 활성화 시 username 필수
+  - password 최소 32자
+- 일반 JWT 계정 역할: 미확장
+- GET path: 0부터 시작 page, size 기본 20·최대 100, 읽기 전용 페이지
+- `page * size` offset 최대 10,000
+- 음수 page·초과 offset: 400 거절, 대규모 OFFSET scan 방지
+- 조회 대상: EXHAUSTED 행만
+- 선택 필드: 이벤트 식별, 유형, attempt count, 생성·완료 시각
+- 미조회: payload, resource/provider 식별자
+- 미조회: 오류 문자열, 결제, 환불 상태, 금액
+- POST requeue: EXHAUSTED 행만 재대기
+- 필수: `Idempotency-Key`, 비어 있지 않은 operator reason
+- audit 기록: 요청자 principal, 사유
+- audit 기록: 시각, 키, 불변 audit 행
+- 이벤트당 수동 재시도 최대 3회
+- 같은 키·같은 요청: 큐 행 삭제 뒤에도 기존 성공 재사용
+- 같은 키의 다른 actor/event/reason: 409 거절
+- PENDING, 누락, 제한 초과: 거절
+- 영구 거부 이벤트: queue 미등록
+- EXHAUSTED 행 잠금, 전이, 전역 키 audit, 횟수 증가: 한 transaction
+- 제한 기준: durable audit
+- 초기화 대상: 큐 scheduling 필드만
+- PaymentAttempt/payment/refund/provider 상태: 미기록
+- 응답 202, webhook worker만 재처리
+- 운영자 인증: 이벤트 재처리·외부 provider 호출 권한 미부여
+- operator action 대상: 검증된 큐 이벤트만
+- 처리 책임: 기존 worker 유지
 
 ## 시도별 영속 이력 및 운영자 read model (#281, D-090)
 
-큐 행은 현재 스케줄링 상태이며 성공 시 삭제되고 수동 재시도 시 카운터가 초기화될 수 있으므로 시도 이력의 원본이 아니다. 각 lease 처리 시도를 큐와 독립적으로 영속 보존하고, 큐 삭제나 재등록 이후에도 조회할 수 있어야 한다. 시도 행은 삭제하지 않으며 `CLAIMED`에서 종료 결과로의 조건부 갱신 한 번만 허용한다. 서로 다른 재처리 주기의 시도를 카운터 재사용 때문에 합치지 않는다. 기존 큐 행만으로 과거 시도를 복원하거나 이 기능 도입 전 이력이 완전하다고 주장하지 않는다.
+- 큐 행: 현재 스케줄링 상태, 성공 시 삭제, 수동 재시도 시 counter 초기화
+- 시도 이력 원본: 큐 행 미해당
+- 각 lease 처리 시도: 큐와 독립 영속 보존
+- 큐 삭제·재등록 이후에도 조회 가능 필수
+- 시도 행 삭제 금지
+- `CLAIMED`에서 종료 결과로의 조건부 갱신 1회만 허용
+- 서로 다른 재처리 주기 시도: counter 재사용으로 미합침
+- 기존 큐 행만의 과거 시도 복원: 불가
+- 기능 도입 전 이력 완전성: 미주장
+- V33: lease당 1행 기록
+- 행 필드: 독립 ID, `event_id`, `event_type`, `attempt_number`
+- 추가 필드: `lease_token`, `outcome`, `claimed_at`, nullable `finished_at`
+- 결과 구분
+  - `CLAIMED`, `CORRELATION_MISS`
+  - `TRANSIENT_ERROR`, `PROCESSED`
+  - `PERMANENT_REJECT`, `EXHAUSTED`, `LEASE_EXPIRED`
+- 큐 FK 부재: 큐 삭제 후에도 이력 잔존
+- 행 상태: `CLAIMED` 진입, 종결 UPDATE(`outcome`, `finished_at`) 1회
+- 그 밖의 UPDATE, DELETE, TRUNCATE: V1 trigger 거절
+  - 운영 UPDATE 4건 모두 종결
+  - D-116 "append-only" 표현은 [EXP-116](../../03-experiments/EXP-116-audit-table-append-only-guards.md)에서 정정
+- lease token: 저장 시 상관관계 전용, 운영자 응답 미포함
+- 상세 스키마: [V33 migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/ATLAS-application/src/main/resources/db/migration/V33__paypal_webhook_retry_attempt_history.sql) 참조 (#529에서 기준 스키마로 통합되기 전 커밋)
+- 운영자 read model: [D-089](../../00-governance/decision-log.md#d-089) opt-in 설정, 별도 Basic 인증, `PAYMENT_WEBHOOK_RETRY_OPERATOR` 권한 경계 공유
+- GET 제공: `/api/internal/payment/paypal/webhook-retries` 아래 요약, PENDING 목록, 이벤트별 이력
+- 조회: 큐 claim, lease 갱신, 재시도 미수행
+- 조회: 감사 쓰기, payment/refund/provider 상태 변경 미수행
+- 수동 재시도: 기존 별도 POST, 멱등성, 감사, 횟수 제한 준수
+- 요약: PENDING/EXHAUSTED 수, 각각 가장 오래된 시각, 만료 lease 수, 최근 24시간 시도 결과별 수
+- 24시간 경계·만료 판정: 서버/DB 시계
+- 만료 lease: `lease_until IS NOT NULL AND lease_until < CURRENT_TIMESTAMP`
+- 집계: DB grouped SQL projection, 전체 큐·이력의 애플리케이션 메모리 미적재
+- 각 조회: 시점별 관측값, 동시 worker 중 요청 간 snapshot 일치 미보장
+- PENDING 목록·이벤트별 이력: 제한 페이지 크기, offset 검증 페이지 조회
+- offset 상한: 기존 #279와 같은 10,000
+- 이력 조회: 큐 행 부재 시에도 이벤트 ID 조회 가능, 안정 정렬
+- 이력 부재: 빈 결과, 무제한 목록 반환 금지
+- 응답: 명시적 안전 필드만 투영
+- 시도 이력: 결과, 시각 등 제한
+- 수동 작업 timeline: 명시적 이벤트 분류와 시각만 노출
+- 미노출: 임의 사유, idempotency key, lease token
+- 미노출: 예외 원문, 정규화 provider ID
+- 미노출: webhook payload, 인증 정보
+- 기존 감사 테이블의 사유 보존: read model 공개 허용 미해당
+- 이 결정: 새 운영자 조회·이력 안전 경계
+- retry 정책·결제 확정 규칙: 불변
+- 상세 결정: [D-090](../../00-governance/decision-log.md#d-090), 선행 운영자 작업: [D-089](../../00-governance/decision-log.md#d-089), 구현 범위: [#281](https://github.com/Neo1228/ATLAS/issues/281)

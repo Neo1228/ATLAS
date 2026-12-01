@@ -15,13 +15,20 @@
 
 ## 결정
 
-- PayPal Orders API Sandbox를 결제 provider로 연결. 구매자 승인 후 authorization, capture, void 및 capture refund 지원
-- Order, Settlement 원장은 KRW 유지. PayPal 요청은 [ADR-0030](ADR-0030-paypal-currency-boundary.md)의 PaymentAttempt 고정 FX 스냅샷에 저장된 USD 금액, 통화 사용. Client 입력 금액은 결제 근거에서 제외
-- Provider order/authorization/capture/refund ID와 operation 결과를 저장. HTTP provider 호출은 업무 DB transaction 밖에서 수행
-- PayPal `PayPal-Request-Id`는 각 endpoint의 공식 지원이 확인된 경우에만 사용. 지원하지 않거나 응답이 불명확한 operation은 내부 operation ID와 PayPal resource 상태 조회로 복구. 무조건 재시도 금지
-- Webhook은 PayPal 서명 확인 후 event ID 중복을 제거. Provider 결과 확인 뒤 checkout, coupon, inventory 및 원장 변경 적용
-- 모듈 책임:
-  - `atlas-payment`: PayPal API, provider operation 및 PaymentAttempt 상태
+- PayPal Orders API Sandbox: 결제 provider 연결
+- 구매자 승인 후 authorization, capture, void, capture refund 지원 대상
+- Order, Settlement 원장: KRW 유지
+- PayPal 요청: [ADR-0030](ADR-0030-paypal-currency-boundary.md)의 PaymentAttempt 고정 FX 스냅샷 USD 금액·통화 사용
+- Client 입력 금액: 결제 근거 제외
+- Provider order/authorization/capture/refund ID와 operation 결과 저장
+- HTTP provider 호출: 업무 DB transaction 밖 실행
+- `PayPal-Request-Id`: endpoint 공식 지원 확인 시에만 사용
+- 미지원/불명확 operation: 내부 operation ID와 PayPal resource 상태 조회로 복구
+- 무조건 재시도 금지
+- Webhook: PayPal 서명 확인 후 event ID 중복 제거
+- Provider 결과 확인 뒤 checkout, coupon, inventory, 원장 변경 적용
+- 모듈 책임
+  - `atlas-payment`: PayPal API, provider operation, PaymentAttempt 상태
   - `atlas-order`: 구매자 승인/결제 상태와 환불 정책
   - `atlas-settlement`: 확인된 capture/refund의 내부 원장 기록
   - `atlas-application`: HTTP 경로, 설정, Flyway migration
@@ -35,10 +42,17 @@
 
 ## 근거와 대안
 
-- Runtime payment request는 PayPal Sandbox provider로 처리. HTTP stub은 반복 가능한 contract test에만 사용
-- PayPal call을 Order transaction 안에서 실행하면 network delay가 DB lock을 늘리고, provider 성공 후 local rollback 시 provider, DB 상태가 달라질 수 있음. Provider call은 transaction 밖에서 수행하고 결과를 reconciliation
-- Capture/refund 제출 직후 ledger posting 금지. Provider 상태가 `PENDING`/unknown이면 확인 전까지 hold를 유지해 중복 posting 방지
-- Spring `RestClient`와 Spring Security OAuth2 Client를 사용해 PayPal HTTP 요청과 client-credentials token 수명주기를 처리. SDK 자체 구현이나 token cache 수작업은 피함. Provider interface는 결제 경계 한 곳에만 유지
+- Runtime payment request: PayPal Sandbox provider 사용
+- HTTP stub: 반복 가능한 contract test 전용
+- PayPal call을 Order transaction 안에서 실행 시 위험
+  - network delay로 DB lock 증가
+  - provider 성공 후 local rollback 시 provider/DB 상태 불일치
+- Provider call: transaction 밖 수행, 결과 reconciliation
+- Capture/refund 제출 직후 ledger posting 금지
+- Provider `PENDING`/unknown: 확인 전 hold 유지, 중복 posting 방지
+- Spring `RestClient`, Spring Security OAuth2 Client: PayPal HTTP와 client-credentials token 수명주기 담당
+- SDK 자체 구현, token cache 수작업 배제
+- Provider interface: 결제 경계 1곳에만 유지
 
 ## 흐름과 복구
 
@@ -61,19 +75,27 @@ sequenceDiagram
     A->>P: 서명 확인·resource 상태 조회
 ```
 
-- Timeout/연결 끊김은 성공, 실패로 단정하지 않고 `UNKNOWN` 상태 보존
-- 재조정은 PayPal resource 상태를 조회한 뒤 같은 내부 operation의 결과를 적용. 새로운 operation key로 무조건 다시 결제하지 않음
-- Webhook signature verification은 PayPal API에 위임. Event 처리와 업무 상태 전이는 idempotent
+- Timeout/연결 끊김: 성공·실패 단정 없이 `UNKNOWN` 상태 보존
+- 재조정: PayPal resource 상태 조회 후 같은 내부 operation 결과 적용
+- 새 operation key 무조건 재결제 금지
+- Webhook signature verification: PayPal API 호출
+- Event 처리와 업무 상태 전이: idempotent
 
 ## 검증
 
-- HTTP stub contract test는 approval, authorization/capture/void/refund, 중복 request/event, invalid signature, timeout, unknown-result recovery, 중복 ledger posting 방지를 검증
-- Sandbox smoke test는 GitHub Actions Secrets 또는 환경 변수로 credential 전달. `.env로컬 산출물`은 ignore 대상이며 commit, log 금지
-- Webhook signature verification에는 PayPal developer account에 등록한 Sandbox `PAYPAL_WEBHOOK_ID` 필요
-- Protected API는 JWT와 principal/resource ownership을 검증. `buyerRef`, `checkoutId`는 식별자이며 권한 증거가 아님 ([ADR-0027](ADR-0027-account-jwt-authentication.md))
+- HTTP stub contract test 범위
+  - approval, authorization/capture/void/refund
+  - 중복 request/event, invalid signature
+  - timeout, unknown-result recovery
+  - 중복 ledger posting 방지
+- Sandbox smoke test: GitHub Actions Secrets 또는 환경 변수로 credential 전달
+- `.env` 로컬 산출물: ignore 대상, commit/log 금지
+- Webhook signature verification: PayPal developer account 등록 Sandbox `PAYPAL_WEBHOOK_ID` 필수
+- Protected API: JWT와 principal/resource ownership 검증
+- `buyerRef`, `checkoutId`: 식별자, 권한 증거 미해당 ([ADR-0027](ADR-0027-account-jwt-authentication.md))
 
 > [!NOTE]
-> Webhook signature는 provider payload의 진위를 확인하지만, 해당 event가 local payment 또는 ledger entry에 대응하는지는 별도 확인 필요.
+> Webhook signature는 provider payload 진위만 확인, local payment와 ledger entry 대응 여부는 별도 확인 대상.
 
 | Webhook 조건 | 처리 | 결과 |
 |---|---|---|
@@ -87,14 +109,34 @@ sequenceDiagram
 - `PAYPAL_BASE_URL`: 공식 Sandbox hostname, loopback test host만 허용
 - 다른 host: SSRF와 provider 설정 오류 방지로 거절
 
-## D-085 — Balance report matching without payout proof
+## D-085 — Balance report matching
 
-- PayPal Balance Reconciliation report 선택. 공식 안내상 merchant portal과 SFTP에서 CSV report 제공, `RH`, `RD`, `RF` row type, column-header 기반 parsing, single/multi-file footer, transaction, fee, withdrawal 활동 포함. 구현은 수동 단일 CSV 업로드만 지원하며 10 MiB와 10,000 detail 행을 제한. 행 결과는 Record/Related/Original ID, type/subtype, currency, gross, 제공된 fee/net amount, Transfer ID 보존. 자동 SFTP 수집, multi-file merge, 원본 보존 미지원
-- PayPal 문서는 `Record ID`를 transaction unique ID, `Related Record ID`를 prior transaction reference로 정의하지만 Orders API capture ID와의 직접 mapping을 보장하지 않음. Mapping을 독립적으로 검증하기 전 `Sale`, `Refund`는 모두 `UNMATCHED`와 `PROVIDER_ID_MAPPING_UNVERIFIED`로 응답하며 internal attempt/refund ID나 journal amount를 노출하지 않음. `MATCHED`는 mapping 검증 뒤 별도 결정으로만 허용
-- 현재 처리 가능한 `DUPLICATE`, `MISMATCH`는 Balance report 안에서 같은 Record ID가 반복되거나 보고서 행 사실이 충돌하는 경우에 한정. Gross, 제공된 fee/net 금액 차이도 행 사실 충돌로 분류. Payment, Settlement module 조회나 `REPEATABLE_READ` cross-module snapshot 없음. Report를 통한 payment, FX, order, inventory, settlement mutation 금지
-- `Transfer ID`는 PayPal 문서상 merchant bank statement에 표시되는 transfer identifier이며 별도 bank statement line과의 correlation 후보. PayPal report만으로 은행 계좌의 실제 입금 수령을 증명하지 않으며 응답에 `NOT_VERIFIED_FROM_PAYPAL_REPORT_ALONE` 표시. PayPal Disbursement Reconciliation Report는 embedded integration 범위; Transaction Detail Report 접근, 목적도 별도 문서 기준. 내부 KRW journal은 provider 또는 bank receipt evidence가 아님
+- Balance Reconciliation report 선택
+- 공식 안내: merchant portal과 SFTP CSV, `RH`/`RD`/`RF` row type
+  - column-header 기반 parsing, single/multi-file footer
+  - transaction, fee, withdrawal 활동 포함
+- 구현: 수동 단일 CSV 업로드 단독 경로
+- 제한: 10 MiB, 10,000 detail 행
+- 행 결과 보존: Record/Related/Original ID, type/subtype
+- 금액 보존: currency, gross, 제공 fee/net amount, Transfer ID
+- 미지원: 자동 SFTP 수집, multi-file merge, 원본 보존
+- PayPal 정의: `Record ID` transaction unique ID, `Related Record ID` prior transaction reference
+- Orders API capture ID 직접 mapping 미보장
+- Mapping 독립 검증 전 `Sale`, `Refund`: `UNMATCHED`와 `PROVIDER_ID_MAPPING_UNVERIFIED` 응답
+- internal attempt/refund ID, journal amount 미노출
+- `MATCHED`: mapping 검증 뒤 별도 결정으로만 허용
+- 처리 가능 `DUPLICATE`, `MISMATCH`: Balance report 내 동일 Record ID 반복 또는 행 사실 충돌
+- Gross, 제공 fee/net 금액 차이: 행 사실 충돌 분류
+- Payment, Settlement module 조회, `REPEATABLE_READ` cross-module snapshot 미사용
+- Report 통한 payment, FX, order mutation 금지
+- Report 통한 inventory, settlement mutation 금지
+- `Transfer ID`: merchant bank statement transfer identifier, bank statement line correlation 후보
+- PayPal report만으로 은행 실제 입금 수령 미증명, `NOT_VERIFIED_FROM_PAYPAL_REPORT_ALONE` 표시
+- PayPal Disbursement Reconciliation Report: embedded integration 범위
+- Transaction Detail Report 접근·목적: 별도 문서 기준
+- 내부 KRW journal: provider/bank receipt evidence 미해당
 
-## D-086 — Dedicated read-only operator access
+## D-086 — Read-only operator access
 
 - Account-sensitive report 결과 경로: `ATLAS_SETTLEMENT_REPORT_OPERATOR_ENABLED=true` 시만 등록
 - 전용 stateless HTTP Basic user, 32자 이상 비밀번호, 기존 PBKDF2 encoder
@@ -102,12 +144,31 @@ sequenceDiagram
 - 활성화 환경 필수 배포 경계: external TLS termination, secret vault, rotation, `Authorization` header log redaction
 - 기본 비활성화: operator credential bean, report route 미등록
 
-## D-087 — Exact provider-ID report reconciliation
+## D-087 — Exact provider-ID reconciliation
 
-- Sale rows match only when Balance report `Record ID` exactly equals the persisted PayPal capture ID (`provider_capture_id`), the payment attempt is `CAPTURED`, and report currency/gross amount equal the stored provider currency/amount
-- Refund rows match only when `Record ID` exactly equals the persisted PayPal refund ID (`provider_refund_id`), the refund is `COMPLETED`, `Related Record ID` equals the refund operation’s capture ID and a confirmed persisted capture ID, and currency/negative gross amount equal the stored provider refund facts. Top-level Order ID, fuzzy matching, amount-only matching, and missing parent links never match
-- The Payment-owned query selects only provider record IDs, capture IDs, amounts, currencies, and confirmation booleans in one read-only query. It does not read FX snapshots, settlement journals, or ledger state and cannot mutate payment, inventory, order, settlement, ledger, or payout state. Internal attempt/refund identifiers are not included in the operator response
-- Official sources define each field/ID but do not guarantee a universal Balance `Record ID` crosswalk to Orders/Payments IDs. A `MATCHED` result is therefore an exact row-level equality check plus fact validation, not a claim that every merchant report uses that mapping. Merchant-specific entitlement/version and real report verification are Live gate LG-1 in [ADR-0095](ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md); the ID side of the rule was cross-checked against real Sandbox transaction records ([EXP-103](../../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md)). `Transfer ID` and report rows do not prove bank receipt or execute payouts
+- Sale row match 조건
+  - Balance report `Record ID` = persisted PayPal capture ID (`provider_capture_id`)
+  - payment attempt `CAPTURED`
+  - report currency/gross = stored provider currency/amount
+- Refund row match 조건
+  - `Record ID` = persisted PayPal refund ID (`provider_refund_id`)
+  - refund `COMPLETED`
+  - `Related Record ID` = refund operation capture ID와 confirmed persisted capture ID
+  - currency/negative gross = stored provider refund facts
+- Top-level Order ID, fuzzy matching, amount-only matching, missing parent links: match 불가
+- Payment-owned query 조회 필드
+  - provider record ID, capture ID
+  - amount, currency, confirmation boolean
+- 단일 read-only query
+- FX snapshot, settlement journal, ledger state 미조회
+- payment, inventory, order state mutation 불가
+- settlement, ledger, payout state mutation 불가
+- internal attempt/refund identifier: operator 응답 미포함
+- 공식 출처: field/ID 정의, universal Balance `Record ID` crosswalk 미보장
+- `MATCHED`: exact row-level equality + fact validation, 모든 merchant report mapping 주장 아님
+- Merchant-specific entitlement/version, real report verification: Live gate LG-1 in [ADR-0095](ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)
+- ID rule: real Sandbox transaction records 교차 확인 ([EXP-103](../../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md))
+- `Transfer ID`, report row: bank receipt 미증명, payout 미실행
 
 ## 참고 자료
 
@@ -131,6 +192,12 @@ sequenceDiagram
 - [PayPal Disbursement Reconciliation Report](https://developer.paypal.com/platforms/reports/partner-merchant-reconciliation/disbursement-reconciliation-report/)
 - [Spring Security OAuth2 Client](https://docs.spring.io/spring-security/reference/servlet/oauth2/client/core.html)
 
-## Issue #277: transient webhook correlation
+## Issue #277: transient webhook
 
-서명 검증된 PayPal 웹훅이 일시적으로 상관관계를 만들 수 없는 경우, 정규화한 최소 재시도 레코드를 영속화한 뒤에만 성공 응답한다. 원본 payload나 signature는 저장하지 않는다. 영구 amount, currency, status, provider identifier 불일치는 terminal로 처리하고 queue에 넣지 않는다. 재시도 및 lease 상태 머신은 [ADR-0032](ADR-0032-paypal-webhook-retry-queue.md)에 기록한다. Issue [#277](https://github.com/Neo1228/ATLAS/issues/277).
+- 서명 검증 PayPal webhook의 일시 상관관계 실패 시
+  - 정규화 최소 재시도 레코드 영속화 후 성공 응답
+- 원본 payload, signature 미저장
+- 영구 amount, currency, status 불일치: terminal 처리 대상, queue 제외
+- provider identifier 불일치: 동일 적용
+- 재시도·lease 상태 머신: [ADR-0032](ADR-0032-paypal-webhook-retry-queue.md) 기록
+- Issue [#277](https://github.com/Neo1228/ATLAS/issues/277)

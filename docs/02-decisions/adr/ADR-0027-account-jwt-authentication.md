@@ -1,4 +1,4 @@
-# ADR-0027: Buyer·Seller 계정 인증과 JWT session
+# ADR-0027: 계정 인증과 JWT session
 
 - 상태: ✓ D-082 결정, D-084 구현, PostgreSQL 통합 검증 완료
 - 외부 SMTP 전달, 운영 signing-key rotation: ADR-0093 별도 Live gate
@@ -14,26 +14,74 @@
 ADR-0027 결정 전 baseline:
 
 - API route는 `permitAll`; `buyerRef`와 `sellerId`는 Account, 인증 정보와 연결되지 않은 요청 값
-- Seller는 UUID만 보유. Buyer account, password, login, role, ownership relation은 미구현
+- Seller: UUID만 보유
+- Buyer account, password, login
+- role, ownership relation: 미구현
 - JWT 발급만 추가해도 요청 경로의 타인 ID 미검증 시 IDOR 잔존
 
 ## 결정
 
-- Buyer, Seller를 하나의 Account에 연결하는 first-party identity model. Account는 immutable UUID, normalized unique email, password hash, status를 소유
-- Buyer registration은 account와 Buyer identity를 atomic하게 생성. Account당 Buyer identity 1개. Authenticated account는 Seller onboarding으로 Seller profile을 추가할 수 있으며 account-to-seller relation은 명시적으로 보유; Account당 Seller profile은 여러 개 허용
-- Existing synthetic `buyerRef`, Seller rows의 account 자동 연결 미지원. 신규 Buyer/Seller onboarding만 인증 접근 가능. 기존 Cart/Order/Seller data는 owner claim 경로가 없어 인증 사용자에게 공개하지 않으며, local data cleanup은 별도 수동 작업
-- Login uses email/password. Password hashing uses Spring Security `DelegatingPasswordEncoder` with PBKDF2 v5.8 defaults and supports the 128-character input contract
-- The stored algorithm ID supports a future encoder migration. Unknown email uses a process-generated dummy hash to reduce account-enumeration timing differences
-- Custom cryptography is prohibited. Passwords and tokens must not appear in responses, logs, or errors; login failure uses a generic error
-- Spring Security OAuth2 Resource Server/Nimbus JWT support 사용. Access token은 서명 검증, 고정 algorithm allow-list, `iss`, `aud`, `sub`, `iat`, `exp` 검증. Initial access lifetime 10분; amount는 운영 SLA가 아닌 보수적인 초기 개발 선택. Private signing key는 환경별 ignored local secret file/env로 주입, Git, docs, Actions 일반 log에 기록 금지
-- Refresh token은 고엔트로피 opaque random value. DB에는 token hash, family/session ID, account ID, expiry, consumed/revoked state만 저장. Refresh token은 7일, family absolute expiry는 30일. Refresh 성공 시 매번 rotate. 이전 token 재사용 시 family revoke. Logout은 현재 family revoke
-- 모든 protected controller operation에서 authenticated account와 Buyer/Seller resource owner 일치 검증. Client가 보낸 `buyerRef`, `sellerId`는 principal 증거에서 제외
-- Ownership interceptor의 Seller, Campaign 관리 route 분류 기준은 Spring MVC가 매칭한 route pattern(`HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE`). 원시 request URI 문자열 비교는 servlet context path와 percent-encoded literal segment(예: `/api/%73ellers/...`)로 우회 가능하므로 제외
-- Default deny. 공개 route는 login/register/refresh 및 명시적으로 검토된 catalog browse만. PayPal return/cancel callback과 서명 검증 webhook은 필요한 경로만 anonymous로 허용; provider callback은 내부 persisted state와 signature/provider token 검증을 계속 요구
-- Checkout PayPal cancel URL에 PaymentAttempt의 create-order 요청 ID를 `state` query로 포함. Anonymous cancel callback은 `state`가 저장값과 일치할 때만 checkout 취소 실행. 누락, 불일치는 400 `INVALID_REQUEST`이며 checkout, order, reservation, payment 상태 변경 0건. `state`는 attempt ID 기반 결정적 값이므로 checkoutId와 attemptId를 함께 아는 주체의 재계산 가능; 무작위 nonce, HMAC 전환은 후속 범위
-- 배포 전 생성된 checkout attempt의 cancel URL에는 `state` 부재. 해당 PayPal 취소 redirect는 400이며, reservation은 인증된 `POST /api/checkouts/{checkoutId}/cancel`, reconcile, 승인 완료, 서명 검증 webhook 등 확정 결과 반영 시점까지 유지
-- API는 refresh token을 refresh/logout request body와 token response body로 전달; URL, query, log 금지. Client는 secure storage 사용. Browser storage integration은 V1 범위 밖으로 결정; browser client를 추가할 때 HttpOnly/Secure/SameSite cookie와 CSRF 방어를 함께 수용해야 한다
-- Core authentication/authorization behavior는 stateless access JWT + stateful refresh session. Social login, 외부 IdP는 범위 밖. First-party 계정의 선택형 TOTP MFA는 D-084에서 포함
+- Buyer, Seller를 하나의 Account에 연결하는 first-party identity model
+- Account 소유: immutable UUID, normalized unique email, password hash, status
+- Buyer registration: account와 Buyer identity의 atomic 생성
+- Account당 Buyer identity 1개
+- Authenticated account: Seller onboarding으로 Seller profile 추가
+  - account-to-seller relation 명시 보유
+  - Account당 Seller profile 여러 개 허용
+- Existing synthetic `buyerRef`, Seller row account 자동 연결 미지원
+- 신규 Buyer/Seller onboarding만 인증 접근 허용
+- 기존 Cart/Order/Seller data: owner claim 경로 부재
+  - 인증 사용자 미공개
+  - local data cleanup: 별도 수동 작업
+- Login: email/password
+- Password hashing: Spring Security `DelegatingPasswordEncoder`, PBKDF2 v5.8 default
+- 128자 입력 계약 지원 범위
+- 저장 algorithm ID: 향후 encoder migration 지원 범위
+- Unknown email: process-generated dummy hash로 account-enumeration timing 차이 감소
+- Custom cryptography 금지
+- Password/token: response, log, error 미노출
+- Login failure: generic error
+- Spring Security OAuth2 Resource Server/Nimbus JWT 사용
+- Access token 검증 대상: 서명, 고정 algorithm allow-list
+- Claims: `iss`/`aud`/`sub`/`iat`/`exp`
+- Initial access lifetime 10분, 운영 SLA 아닌 보수적 초기 개발 선택
+- Private signing key: 환경별 ignored local secret file/env 주입
+- Git, docs, Actions 일반 log 기록 금지
+- Refresh token: 고엔트로피 opaque random value
+- DB 저장: token hash, family/session ID
+- account ID, expiry, consumed/revoked state
+- Refresh token 7일, family absolute expiry 30일
+- Refresh 성공 시 매번 rotate
+- 이전 token 재사용 시 family revoke
+- Logout: 현재 family revoke
+- 모든 protected controller operation
+  - authenticated account와 Buyer/Seller resource owner 일치 검증
+- Client `buyerRef`, `sellerId`: principal 증거 제외
+- Ownership interceptor Seller/Campaign route 분류 기준: Spring MVC route pattern (`HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE`)
+- 원시 request URI 문자열 비교: servlet context path와 percent-encoded literal segment 우회 가능, 제외
+  - 예: `/api/%73ellers/...`
+- Default deny
+- 공개 route: login/register/refresh와 명시 검토 catalog browse만
+- PayPal return/cancel callback, 서명 검증 webhook: 필요한 경로만 anonymous 허용
+- Provider callback: 내부 persisted state와 signature/provider token 검증 계속 요구
+- Checkout PayPal cancel URL: PaymentAttempt create-order 요청 ID를 `state` query 포함
+- Anonymous cancel callback: `state` 저장값 일치 시만 checkout 취소 실행
+- 누락/불일치: 400 `INVALID_REQUEST`
+- 상태 변경 0건: checkout, order, reservation, payment
+- `state`: attempt ID 기반 결정적 값
+  - checkoutId+attemptId 아는 주체의 재계산 가능성
+  - 무작위 nonce, HMAC 전환: 후속 범위
+- 배포 전 생성 checkout attempt cancel URL: `state` 부재
+- 해당 PayPal 취소 redirect: 400
+- reservation 유지 시점: 인증된 `POST /api/checkouts/{checkoutId}/cancel`, reconcile, 승인 완료, 서명 검증 webhook 등 확정 결과 반영
+- API refresh token 전달: refresh/logout request body, token response body
+- URL, query, log 금지
+- Client secure storage 사용
+- Browser storage integration: V1 범위 밖
+- browser client 추가 시 HttpOnly/Secure/SameSite cookie와 CSRF 방어 수용 필수
+- Core auth/authz: stateless access JWT + stateful refresh session
+- Social login, 외부 IdP: 범위 밖
+- First-party 계정 선택형 TOTP MFA: D-084 포함
 
 ## 근거와 대안
 
@@ -119,13 +167,36 @@ sequenceDiagram
 
 ## D-084 — Email verification·MFA
 
-- 신규 account는 24시간 유효 email-verification token 소비 전까지 login 불가. Verification, password-reset token 원문은 DB에 저장하지 않으며 SHA-256 hash와 단회 소비 시각만 기록
-- SMTP 전송은 transaction commit 뒤 수행. Delivery 실패는 인증 비밀을 노출하지 않고 일반 응답 유지; 사용자는 verification/reset 요청 재시도 가능
-- Password reset token 유효 기간은 30분. 성공한 reset은 password hash 갱신, 전체 refresh family revoke, 미소비 MFA login challenge revoke를 같은 transaction에서 수행
-- Login은 초기 password 검증 뒤 `user_account`의 현재 hash를 `FOR UPDATE`로 다시 조회, 검증한 뒤 access/refresh token 또는 MFA challenge 발급. Concurrent password reset과 로그인 발급을 account row lock으로 직렬화해 stale password에서 새 credential 발급 방지
-- Buyer, Seller 모든 account에서 TOTP MFA 선택 가능. Enrollment secret은 DB에 AES-GCM ciphertext로 저장하며 32-byte Base64 encryption key는 `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY` 환경 설정으로 제공
-- MFA login challenge 유효 기간은 5분. TOTP time step은 account별 단회 소비; drift 허용은 ±1 step. 복구 코드는 10개 발급, hash 저장, 단회 소비
-- SMTP host, credential과 MFA encryption key는 local environment/deployment secret 관리 대상. Repository, documentation sample, CI log에는 비밀값 미포함
-- Password encoder, access JWT, refresh token rotation/family expiry, resource ownership, PayPal recovery, FX snapshot, KRW ledger, payment idempotency 계약 유지
-- Signup, verification request, password-reset request는 account 존재 여부와 무관하게 동일한 HTTP status/body 반환. SMTP action delivery에 따른 response timing 평준화는 제공하지 않으므로 constant-time 비노출 주장 금지
-- Unit tests는 token replay, expiry, refresh-family/MFA challenge revoke, stale-password login, MFA challenge, recovery-code 소비를 검증. PostgreSQL migration과 실제 transaction 경합 검증은 Testcontainers 통합 테스트 대상
+- 신규 account: 24시간 email-verification token 소비 전 login 불가
+- Verification, password-reset token 원문 DB 미저장, SHA-256 hash와 단회 소비 시각만 기록
+- SMTP 전송: transaction commit 뒤 실행
+- Delivery 실패: 인증 비밀 미노출, 일반 응답 유지
+- 사용자: verification/reset 요청 재시도 허용
+- Password reset token 유효 기간 30분
+- 성공 reset 절차
+  - password hash 갱신
+  - 전체 refresh family revoke
+  - 미소비 MFA login challenge revoke
+  - 같은 transaction
+- Login: 초기 password 검증 뒤 `user_account` 현재 hash `FOR UPDATE` 재조회·검증, access/refresh token 또는 MFA challenge 발급
+- Concurrent password reset과 로그인 발급: account row lock 직렬화
+- 목적: stale password 신규 credential 발급 방지
+- Buyer, Seller 모든 account: TOTP MFA 선택 허용
+- Enrollment secret: DB AES-GCM ciphertext 저장
+- 32-byte Base64 encryption key: `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY` 환경 설정 제공
+- MFA login challenge 유효 기간 5분
+- TOTP time step: account별 단회 소비, drift 허용 ±1 step
+- 복구 코드: 10개 발급, hash 저장, 단회 소비
+- SMTP host, credential, MFA encryption key: local environment/deployment secret 관리 대상
+- Repository, documentation sample, CI log: 비밀값 미포함
+- Password encoder, access JWT, refresh token rotation/family expiry 유지
+- resource ownership, PayPal recovery, FX snapshot 유지
+- KRW ledger, payment idempotency 계약 유지
+- Signup, verification request, password-reset request
+- account 존재 여부 무관, 동일 HTTP status/body 반환
+- SMTP action delivery response timing 평준화 미제공, constant-time 비노출 주장 금지
+- Unit tests
+  - token replay, expiry
+  - refresh-family/MFA challenge revoke, stale-password login
+  - MFA challenge, recovery-code 소비
+- PostgreSQL migration, 실제 transaction 경합 검증: Testcontainers 통합 테스트 대상

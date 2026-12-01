@@ -19,19 +19,34 @@
 
 ## 결정
 
-1. **Fingerprint 단위 멱등성**: 업로드 bytes의 SHA-256을 고유 식별자로 쓴다. 같은 fingerprint는 기존 run과 저장된 결과를 반환하며 새로운 run을 만들지 않는다.
-   기존 결과는 현재 provider 상태로 재계산하지 않는다.
-2. **안전한 사실만 영속화**: run timestamp/format/집계와 파서가 허용한 행별 사실을 저장한다.
-   행별 사실은 ID/분류/통화/gross/fee/net/transfer ID, 대사 상태, 사유 코드다.
-   원본 CSV와 파일명, 헤더는 저장하지 않는다. 인증 정보와 고객 PII, 원시 오류도 저장하지 않는다. 행 결과는 삽입 후 수정하거나 삭제하지 않으며 truncate도 하지 않는다.
-3. **감사 전용 disposition**: `CONFIRMED_EXTERNAL`, `DEFERRED`, `NEEDS_REVIEW`는 승인된 operator의 판단 이력이다. `Idempotency-Key`와 요청 payload가 일치하는 재시도만 기존 결과를 반환한다.
-   키 재사용으로 payload가 달라지면 충돌을 반환한다. 이력도 append-only다.
-4. **격리된 operator 조회**: D-086의 기본 비활성 HTTP Basic 경계와 `SETTLEMENT_REPORT_OPERATOR` 전용 역할을 재사용한다.
-   조회는 제한된 페이지와 허용 목록 DTO를 쓴다. report/run/row/disposition API는 원본 파일이나 provider/payment 상세를 노출하지 않는다.
-5. **재무 상태 불변**: upload와 deduplication, read, disposition 경로는 settlement journal을 쓰지 않는다. payment/refund/order/inventory/FX 상태도 쓰지 않는다.
-   `CONFIRMED_EXTERNAL`은 외부 증빙에 붙이는 operator 표기일 뿐이다. 내부 결제와 원장 posting, bank receipt의 증명이 아니다.
-6. **대사 판정 경계 유지**: D-085/D-087의 exact provider-ID mapping과 amount/currency 검증만 `MATCHED`를 뒷받침한다. Top-level ID, fuzzy, amount-only match는 허용하지 않는다.
-   Q-006의 bank reconciliation과 ledger 정정 정책은 이 ADR에서 결정하지 않는다.
+1. **Fingerprint 단위 멱등성**
+   - 업로드 bytes SHA-256: 고유 식별자
+   - 같은 fingerprint: 기존 run과 저장 결과 반환, 신규 run 미생성
+   - 기존 결과: 현재 provider 상태로 미재계산
+2. **안전한 사실만 영속화**
+   - 저장: run timestamp/format/집계, 파서 허용 행별 사실
+   - 행별 사실: ID/분류/통화/gross/fee/net/transfer ID, 대사 상태, 사유 코드
+   - 미저장: 원본 CSV, 파일명, 헤더
+   - 미저장: 인증 정보, 고객 PII, 원시 오류
+   - 행 결과: 삽입 후 수정, 삭제, truncate 금지
+3. **감사 전용 disposition**
+   - `CONFIRMED_EXTERNAL`, `DEFERRED`, `NEEDS_REVIEW`: 승인 operator 판단 이력
+   - `Idempotency-Key`와 요청 payload 일치 재시도: 기존 결과 반환
+   - 키 재사용, payload 불일치: 충돌 반환
+   - 이력: append-only
+4. **격리된 operator 조회**
+   - D-086 기본 비활성 HTTP Basic 경계, `SETTLEMENT_REPORT_OPERATOR` 전용 역할 재사용
+   - 조회: 제한 페이지, 허용 목록 DTO
+   - report/run/row/disposition API: 원본 파일, provider/payment 상세 미노출
+5. **재무 상태 불변**
+   - upload, deduplication, read, disposition 경로: settlement journal 미기록
+   - payment/refund/order/inventory/FX 상태 미기록
+   - `CONFIRMED_EXTERNAL`: 외부 증빙 operator 표기
+   - 내부 결제, 원장 posting, bank receipt 증명 미해당
+6. **대사 판정 경계 유지**
+   - `MATCHED` 근거: D-085/D-087 exact provider-ID mapping, amount/currency 검증
+   - Top-level ID, fuzzy, amount-only match: 미허용
+   - Q-006 bank reconciliation·ledger 정정 정책: 이 ADR 결정 범위 밖
 
 ## 결과
 

@@ -10,9 +10,9 @@
 
 ## 배경
 
-ADR-0023은 SKU별 sale price와 주문 단가 snapshot을 도입했지만 order-level coupon은 제외했습니다.
-정액 coupon을 추가하면 Seller별 할인 귀속, line별 settlement, partial refund 금액이 하나의 계산 규칙을 공유해야 합니다.
-주문 당시 금액을 다시 계산하지 않으면 coupon 변경 이후에도 환불, 정산 금액이 안정적입니다.
+- ADR-0023은 SKU별 sale price와 주문 단가 snapshot 도입, order-level coupon 제외
+- 정액 coupon 추가 시 Seller별 할인 귀속, line별 settlement, partial refund 금액의 단일 계산 규칙 요구
+- 주문 당시 금액 재계산 생략 시 coupon 변경 이후에도 환불, 정산 금액 안정
 
 ## 결정
 
@@ -46,13 +46,18 @@ ADR-0023은 SKU별 sale price와 주문 단가 snapshot을 도입했지만 order
 
 ## 근거와 대안
 
-- Taobao 주문 금액 문서는 상품별 할인과 주문별 할인 금액을 구분합니다. 할인 유형을 구분하고 SellerOrder 경계를 지키는 기준으로 참고했습니다
-- Shopify의 할인 조합 규칙은 product/order/shipping discount를 독립 정책으로 다룹니다. 조합 정책을 명시하지 않은 채 stacking하지 않는 근거입니다
-- [Woshipm 분석 글](https://www.woshipm.com/operate/6414206.html)은 부분 환불과 coupon 사용 상태를 다룬 사용자 기고 자료입니다. 기술 표준이 아닌 보조 product 사례로만 사용했습니다
-- Proportional allocation은 line별 net amount 합계를 SellerOrder 결제액과 일치시키고 할인 배분을 보존
+- Taobao 주문 금액 문서: 상품별 할인과 주문별 할인 금액 구분
+  - 할인 유형 구분과 SellerOrder 경계 유지의 기준
+- Shopify 할인 조합 규칙: product/order/shipping discount에 독립 정책 적용
+  - 조합 정책 미명시 상태의 stacking 배제 근거
+- [Woshipm 분석 글](https://www.woshipm.com/operate/6414206.html): 부분 환불과 coupon 사용 상태를 다룬 사용자 기고 자료
+  - 기술 표준 아닌 보조 product 사례 전용
+- Proportional allocation: line별 net amount 합계를 SellerOrder 결제액과 일치, 할인 배분 보존
   - 대가: 계산 코드와 snapshot 저장량 증가
-- [SettlementServiceImpl](../../../atlas-settlement/src/main/java/com/atlas/settlement/service/impl/SettlementServiceImpl.java)는 환불 posting 0원을 거절. Coupon allocation은 무료 item unit을 만들지 않음
-- V1은 사용 횟수 제한 없이 재사용 가능. Finite global cap은 [ADR-0025](ADR-0025-limited-coupon-redemption.md)에서 별도 redemption state machine과 함께 추가
+- [SettlementServiceImpl](../../../atlas-settlement/src/main/java/com/atlas/settlement/service/impl/SettlementServiceImpl.java): 환불 posting 0원 거절
+  - Coupon allocation은 무료 item unit 미생성
+- V1은 사용 횟수 제한 없이 재사용 허용
+- Finite global cap은 [ADR-0025](ADR-0025-limited-coupon-redemption.md)에서 별도 redemption state machine과 함께 추가
 
 ## 검증
 
