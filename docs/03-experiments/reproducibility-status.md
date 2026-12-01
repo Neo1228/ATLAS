@@ -5,7 +5,7 @@
   - 등급은 이 문서 갱신 시점(2026-12-01)의 저장소, 검증 기록 기준
 - 목적: 각 대표 수치의 재현 등급 구분 — **clone 후 문서 명령으로** 재측정 가능 / 판정, 정확성만 재현 가능 / 재현 불가. 면접, 리뷰에서 "이 숫자 어떻게 다시 확인하나"에 바로 답할 문서
 - 방법: 정적 판정
-  - `git ls-files`, `git rev-list --all --objects`, `git cat-file`, 상대 링크 검사, 스크립트, 원자료 존재 확인
+  - `git ls-files` / `git rev-list --all --objects` / `git cat-file` / 상대 링크 검사 / 스크립트 / 원자료 존재 확인
   - Docker, Gradle, k6 미실행
 - 원자료 커밋 정책: [실험 체크리스트](experiment-checklist.md) 기준에 따라 원본 덤프 미커밋. 이 문서는 "무엇이 커밋되어 있는가"만 기록
 
@@ -42,9 +42,9 @@
   - 이 PR 미재측정
 - EXP-051의 조건으로 `load-tests/login-herd.js` 재작성, EXP-051에서 링크. **이 PR 미실행**, 문서에 없는 값은 스크립트의 `ASSUMPTIONS`에 기록
 - 2026-12-01: EXP-118 하네스 8개를 [`load-tests/multi-instance/auth/`](../../load-tests/multi-instance/auth/README.md)로 이관
-  - 하드코딩 경로를 `ATLAS_REPO`, `ATLAS_MIA_OUT`로 변경, 앱 기동, DB 준비(`app.sh`, `paypal.env`)와 `cpu.py`는 미이관
+  - 하드코딩 경로를 `ATLAS_REPO` / `ATLAS_MIA_OUT`로 변경, 앱 기동, DB 준비(`app.sh` / `paypal.env`)와 `cpu.py`는 미이관
   - **이 PR 미실행**
-- 2026-12-01: EXP-123, EXP-126 변형 SQL(A0, A1, A1F, A2, B1000)과 `bench.sql`을 [`load-tests/catalog-search/variants/`](../../load-tests/catalog-search/variants/README.md)로 이관, 현재 S를 `extract-S.py`로 추출해 `S.sql`로 고정. 측정 fixture, 등록 스크립트는 이관 범위 밖
+- 2026-12-01: EXP-123 / EXP-126 변형 SQL(A0/A1/A1F/A2/B1000)과 `bench.sql`을 [`load-tests/catalog-search/variants/`](../../load-tests/catalog-search/variants/README.md)로 이관하고, 현재 S를 `extract-S.py`로 추출해 `S.sql`로 고정. 측정 fixture, 등록 스크립트는 이관 범위 밖
 - 2026-12-01: EXP-091, EXP-100 행에 #836의 `none` 모드 재시도 0/108과 미재현 원인 구분 반영. 등급은 B 유지
 
 ## 남은 격차와 가장 작은 수정
