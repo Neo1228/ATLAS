@@ -73,13 +73,13 @@ Batching 전은 cell별 1회, 후 1·2·4·8은 각 2회, 16·32는 각 1회 실
 
 ## 한계와 해석
 
-- probe는 Java service method를 직접 호출한다. Public controller ingress, authentication, HTTP server thread pool 및 실제 inventory DB/network latency를 포함하지 않는다.
-- MockWebServer는 즉시 성공만 반환한다. Timeout, 응답 유실, 재고 부족, retry·compensation, multi-process/replica는 측정하지 않는다.
-- 후행 실행은 1·2·4·8 동시성에서 각 두 번, 16·32에서 각 한 번이다. 문서 표는 두 번 실행한 셀의 가장 최근 결과만 제시하며 신뢰 구간·재현성 분포를 제공하지 않는다.
-- 모든 remote 호출을 끝낸 뒤 local 결과를 batch commit하므로, commit 전 crash 시 같은 idempotency key로 replay한다. Cancellation/lease loss 시 batch의 일부만 남지 않는지는 `LocationReservationServiceIntegrationTest`(`cancellationFencingRollsBackAllBufferedRemoteReservationResults`)로 검증한다. 이 test는 2026-11-23 no-cache 실행에서 15건 중 하나로 통과했다.
-- 기존 local k6 runner(2026-11-20)는 seller-scoped `sellerId`와 V65 stock route를 반영하지 않아 현재 API의 기준 측정으로 사용하지 않는다. 수정한 [distributed coordinator 시나리오](../../load-tests/distributed-coordinator.js)로 현재 seller-scoped stack의 public HTTP API를 측정한 결과는 [EXP-059](EXP-059-order-reservation-load-and-idempotent-replay.md)에 있다. 두 실험은 workload와 경계가 달라 직접 비교하지 않는다.
+- probe는 Java service method를 직접 호출한다. Public controller ingress, authentication, HTTP server thread pool 및 실제 inventory DB/network latency를 포함하지 않는다
+- MockWebServer는 즉시 성공만 반환한다. Timeout, 응답 유실, 재고 부족, retry·compensation, multi-process/replica는 측정하지 않는다
+- 후행 실행은 1·2·4·8 동시성에서 각 두 번, 16·32에서 각 한 번이다. 문서 표는 두 번 실행한 셀의 가장 최근 결과만 제시하며 신뢰 구간·재현성 분포를 제공하지 않는다
+- 모든 remote 호출을 끝낸 뒤 local 결과를 batch commit하므로, commit 전 crash 시 같은 idempotency key로 replay한다. Cancellation/lease loss 시 batch의 일부만 남지 않는지는 `LocationReservationServiceIntegrationTest`(`cancellationFencingRollsBackAllBufferedRemoteReservationResults`)로 검증한다. 이 test는 2026-11-23 no-cache 실행에서 15건 중 하나로 통과했다
+- 기존 local k6 runner(2026-11-20)는 seller-scoped `sellerId`와 V65 stock route를 반영하지 않아 현재 API의 기준 측정으로 사용하지 않는다. 수정한 [distributed coordinator 시나리오](../../load-tests/distributed-coordinator.js)로 현재 seller-scoped stack의 public HTTP API를 측정한 결과는 [EXP-059](EXP-059-order-reservation-load-and-idempotent-replay.md)에 있다. 두 실험은 workload와 경계가 달라 직접 비교하지 않는다
 
 ## 재현
 
-- 재현할 수 없다. 측정 harness `OrderInventoryReservationSubmitCapacityProbeTest`를 저장소에서 제거했고, 원본 stdout도 보존하지 않았다. 표의 수치는 당시 기록을 옮긴 것이다.
-- 같은 질문을 다시 확인하려면 위 입력 조건(cell당 1,000 workflow, 동시 호출 수 1·2·4·8·16·32, location 2개, workflow당 remote 2회, MockWebServer 즉시 응답)으로 probe를 새로 작성해야 한다.
+- 재현할 수 없다. 측정 harness `OrderInventoryReservationSubmitCapacityProbeTest`를 저장소에서 제거했고, 원본 stdout도 보존하지 않았다. 표의 수치는 당시 기록을 옮긴 것이다
+- 같은 질문을 다시 확인하려면 위 입력 조건(cell당 1,000 workflow, 동시 호출 수 1·2·4·8·16·32, location 2개, workflow당 remote 2회, MockWebServer 즉시 응답)으로 probe를 새로 작성해야 한다

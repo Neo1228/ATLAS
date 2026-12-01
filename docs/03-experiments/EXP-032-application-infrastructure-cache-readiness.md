@@ -8,10 +8,10 @@ Redis/Caffeine이나 Hikari pool 변경 전에 현재 ATLAS의 scheduler, dataso
 
 ## 현재 구현 현황
 
-- Repository `application*.yml`에는 `spring.datasource.hikari.*` 명시 설정이 없다. 따라서 **deployment override가 없다는 조건에서만** Hikari defaults가 적용된다: [HikariCP 공식 설정 문서](https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby)의 `maximumPoolSize` default 10, `connectionTimeout` default 30,000 ms. 실제 deployment env/config은 이 repository에서 확인하지 못했다.
-- `SchedulingConfiguration`은 일반 scheduler 4 threads와 payment-recovery 전용 scheduler 1 thread를 둔다. `@Scheduled` worker는 5개이며 admission/order/checkout expiry와 webhook retry는 기본 1초 polling, payment recovery는 초기 지연 뒤 1초 polling이다. 동시에 모두 DB connection 한 개씩 들고 있다고 가정한 보수적 상한은 5/10 connections(50%)이며 실제 동시 점유는 관측하지 않았다.
-- Caffeine, `@Cacheable`, `@CacheEvict` 등 application local-cache 구현은 검색상 0건이다.
-- Actuator와 Prometheus registry는 이미 의존성에 포함된다. `application-observability.yml`은 management를 localhost:8081에 두고 `health,prometheus`만 노출한다. [Spring Boot metrics docs](https://docs.spring.io/spring-boot/reference/actuator/metrics.html)는 datasource pool metrics와 Hikari-specific `hikaricp` prefix를 문서화한다. 새 exporter/service 도입 없이 기존 profile로 `hikaricp.connections.active`, `pending`, `max`, `timeout`과 `http.server.requests`를 측정할 수 있다.
+- Repository `application*.yml`에는 `spring.datasource.hikari.*` 명시 설정이 없다. 따라서 **deployment override가 없다는 조건에서만** Hikari defaults가 적용된다: [HikariCP 공식 설정 문서](https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby)의 `maximumPoolSize` default 10, `connectionTimeout` default 30,000 ms. 실제 deployment env/config은 이 repository에서 확인하지 못했다
+- `SchedulingConfiguration`은 일반 scheduler 4 threads와 payment-recovery 전용 scheduler 1 thread를 둔다. `@Scheduled` worker는 5개이며 admission/order/checkout expiry와 webhook retry는 기본 1초 polling, payment recovery는 초기 지연 뒤 1초 polling이다. 동시에 모두 DB connection 한 개씩 들고 있다고 가정한 보수적 상한은 5/10 connections(50%)이며 실제 동시 점유는 관측하지 않았다
+- Caffeine, `@Cacheable`, `@CacheEvict` 등 application local-cache 구현은 검색상 0건이다
+- Actuator와 Prometheus registry는 이미 의존성에 포함된다. `application-observability.yml`은 management를 localhost:8081에 두고 `health,prometheus`만 노출한다. [Spring Boot metrics docs](https://docs.spring.io/spring-boot/reference/actuator/metrics.html)는 datasource pool metrics와 Hikari-specific `hikaricp` prefix를 문서화한다. 새 exporter/service 도입 없이 기존 profile로 `hikaricp.connections.active`, `pending`, `max`, `timeout`과 `http.server.requests`를 측정할 수 있다
 
 ## 기존 load evidence 재사용
 
@@ -37,18 +37,18 @@ Disposable PostgreSQL 18.6에서 due backlog가 0인 상태를 만들었다: 200
 
 ## Durable resume workflow/cache 경계
 
-- Payment recovery job/lease 상태는 PostgreSQL에 저장되고 worker는 durable due rows를 claim합니다. `PaymentRecoveryWorker`는 `atlas.payment.recovery.duration` timer와 outcome counters를 이미 등록합니다.
-- Admission expiry ticket state도 PostgreSQL source-of-truth입니다. `(expires_at, ticket_id)` progress cursor는 process-local이므로 restart 때 초기화되지만 idempotent expiry가 DB due rows를 다시 scan합니다.
-- Recovery state/lease/결제 상태는 local cache에 두지 않습니다. Cache 후보가 있다면 최종 도메인 전이와 분리된 read-only catalogue projection이어야 합니다.
-- Payment recovery duration/outcome metrics already exist. This follow-up adds expiry `duration`, `runs{workflow,outcome}`, and `changed{workflow}` metrics using the current Prometheus registry. Backlog age and per-pair failure/query-timeout detail remain unmeasured; do not introduce a new monitoring service for those signals.
+- Payment recovery job/lease 상태는 PostgreSQL에 저장되고 worker는 durable due rows를 claim합니다. `PaymentRecoveryWorker`는 `atlas.payment.recovery.duration` timer와 outcome counters를 이미 등록합니다
+- Admission expiry ticket state도 PostgreSQL source-of-truth입니다. `(expires_at, ticket_id)` progress cursor는 process-local이므로 restart 때 초기화되지만 idempotent expiry가 DB due rows를 다시 scan합니다
+- Recovery state/lease/결제 상태는 local cache에 두지 않습니다. Cache 후보가 있다면 최종 도메인 전이와 분리된 read-only catalogue projection이어야 합니다
+- Payment recovery duration/outcome metrics already exist. This follow-up adds expiry `duration`, `runs{workflow,outcome}`, and `changed{workflow}` metrics using the current Prometheus registry. Backlog age and per-pair failure/query-timeout detail remain unmeasured; do not introduce a new monitoring service for those signals
 
 ## Local-cache break-even과 no-go
 
 [EXP-031](EXP-031-public-product-existence-check.md)의 `EXISTS` query는 100k product / 500k SKU synthetic DB에서 SQL **0.064 ms / round trip 1회**였다. SQL server CPU만 계산하면:
 
-- 1,000 cacheable checks/s → 약 `0.064` CPU-seconds/second (= 0.064 core).
-- 4,000 checks/s → 약 `0.256` core.
-- 15,625 checks/s → 약 1 full core (`1 / 0.000064`).
+- 1,000 cacheable checks/s → 약 `0.064` CPU-seconds/second (= 0.064 core)
+- 4,000 checks/s → 약 `0.256` core
+- 15,625 checks/s → 약 1 full core (`1 / 0.000064`)
 
 이 산식은 SQL execution only이며 production DB RTT, ORM/HTTP cost, actual endpoint QPS/hit distribution을 포함하지 않는다. 현재 review/wishlist QPS와 repeated-key hit ratio는 미측정이다. Availability는 `Product.status` 및 `product_channel_availability`에 의해 결정되고 여러 instance 간 invalidation channel도 없다. 따라서 현재 **Caffeine local cache는 no-go**다: 절대 SQL cost는 작고 stale availability/read semantics와 cache invalidation risk를 정량화할 workload evidence가 없다. 상세 product/price cache는 mutable surface가 더 넓어 더더욱 보류한다.
 

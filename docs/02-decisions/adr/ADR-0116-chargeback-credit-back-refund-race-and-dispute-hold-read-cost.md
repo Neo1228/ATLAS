@@ -72,8 +72,8 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 
 이 PR의 첫 CI([run 46252568574](https://github.com/Neo1228/ATLAS/actions/runs/46252568574), `Application tests (2/4)`)에서 50회차 latch 시험 `operatorResolutionAndRefundWebhookRacingOnOneRefundPostOnceAndEndInOneState`가 8회차에 운영자 응답 503으로 실패했다. 로컬에서는 50회차가 통과했었다. 503은 `GlobalExceptionHandler.capacityUnavailable`이 `PessimisticLockingFailureException`에 주는 응답이고, 같은 시험 결과 XML에 남은 원인은 PostgreSQL 교착(40P01)이다.
 
-- 운영자 쪽(롤백됨): `OrderRefundRepository.updatePaymentStatus`의 `UPDATE order_refund_request SET payment_refund_status = ...`가 FK 검사로 `payment_refund_operation` 행을 `FOR KEY SHARE`로 잠그려다 기다렸다.
-- 웹훅 쪽: 주문 계층 반영의 첫 문장 `SELECT refund_id FROM order_refund_request ... FOR UPDATE`에서 기다렸다.
+- 운영자 쪽(롤백됨): `OrderRefundRepository.updatePaymentStatus`의 `UPDATE order_refund_request SET payment_refund_status = ...`가 FK 검사로 `payment_refund_operation` 행을 `FOR KEY SHARE`로 잠그려다 기다렸다
+- 웹훅 쪽: 주문 계층 반영의 첫 문장 `SELECT refund_id FROM order_refund_request ... FOR UPDATE`에서 기다렸다
 
 ### 2.2 결정적 재현과 수정 전 잠금 순서
 
@@ -122,9 +122,9 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 
 결정적 시험 둘은 시험이 따로 연 연결로 한 행을 쥐고, 경합하는 경로를 그 행 앞에 하나씩 세운다. 섰는지는 그 연결 뒤에 기다리는 연결 수(`pg_blocking_pids`)로 확인하고, 서기 전에 경로가 끝나면 실패다. 그다음 행을 놓으면 먼저 선 경로가 먼저 진행한다(PostgreSQL 행 잠금 대기열).
 
-- `operatorResolutionAndRefundWebhookQueueOnTheRefundOperationRow`: 환불 작업 행을 쥔다. id를 모르는 환불에 운영자 → 웹훅 순으로 세우면, 운영자가 섰을 때 작업은 아직 `UNKNOWN`이고 놓은 뒤 운영자 200, 웹훅은 운영자가 저장한 id로 짝을 찾는다. id를 아는 환불에 웹훅 → 운영자 순으로 세우면 운영자 409, 운영자 종료 감사 행 0건이다.
-- `refundApplicationHoldsTheRefundOperationRowBeforeTheRefundRequestRow`: 운영자 1단계만 커밋한 상태(CI 교착 시점)에서 주문 환불 요청 행을 쥐고 주문 계층 반영을 세운다. 그동안 반영이 환불 작업 행을 쥐고 있어야 한다(다른 연결의 `FOR UPDATE NOWAIT`가 55P03). 웹훅은 환불 작업 행에서 반영 뒤에 선다.
-- 둘 다 끝에 분개 1건, 판매자 몫 한 번 감소, 같은 refund id의 PayPal 쪽 adjustment 0건, 작업·주문 환불 `COMPLETED`를 본다. 50회차 latch 시험은 보조로 남긴다.
+- `operatorResolutionAndRefundWebhookQueueOnTheRefundOperationRow`: 환불 작업 행을 쥔다. id를 모르는 환불에 운영자 → 웹훅 순으로 세우면, 운영자가 섰을 때 작업은 아직 `UNKNOWN`이고 놓은 뒤 운영자 200, 웹훅은 운영자가 저장한 id로 짝을 찾는다. id를 아는 환불에 웹훅 → 운영자 순으로 세우면 운영자 409, 운영자 종료 감사 행 0건이다
+- `refundApplicationHoldsTheRefundOperationRowBeforeTheRefundRequestRow`: 운영자 1단계만 커밋한 상태(CI 교착 시점)에서 주문 환불 요청 행을 쥐고 주문 계층 반영을 세운다. 그동안 반영이 환불 작업 행을 쥐고 있어야 한다(다른 연결의 `FOR UPDATE NOWAIT`가 55P03). 웹훅은 환불 작업 행에서 반영 뒤에 선다
+- 둘 다 끝에 분개 1건, 판매자 몫 한 번 감소, 같은 refund id의 PayPal 쪽 adjustment 0건, 작업·주문 환불 `COMPLETED`를 본다. 50회차 latch 시험은 보조로 남긴다
 
 | 코드 | 결과 |
 |---|---|
@@ -154,9 +154,9 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 | 1,000 | 1,000 | 4,305 ms | 7 | 41 ms | 35 |
 | 10,000 | 10,000 | 27,720 ms | 7 | 97 ms | 20,001 |
 
-- 수정 전에는 분쟁마다 주문을 JPA로 한 번씩 찾았다(`findAllByCheckoutIdOrderBySellerIdAsc`). 한 번의 조회는 `purchase_order_checkout_seller_unique` 인덱스로 0.04 ms, 버퍼 3이다. 비용은 색인이 아니라 분쟁 수만큼의 왕복이었다.
-- 진행 중 분쟁 읽기(`heldDisputes`)는 10,000건에서 실행 14~29 ms, 버퍼 960이다. 이 측정 데이터는 모든 adjustment가 `HOLD`라 순차 읽기가 맞는 계획이다. 운영처럼 `HOLD`가 일부면 V18의 부분 인덱스 `payment_provider_adjustment_dispute_hold`가 쓰인다.
-- 수정 뒤 주인 거르기는 한 문장이다. 10,000건에서 버퍼 20,001은 분쟁마다 기본 키나 `(checkout_id, seller_id)` 인덱스를 한 번씩 찾은 값이다(일반 계획). 같은 문장을 판매자 리터럴로 `EXPLAIN`하면 판매자 인덱스로 그 판매자의 주문만 읽어 버퍼 6이다.
+- 수정 전에는 분쟁마다 주문을 JPA로 한 번씩 찾았다(`findAllByCheckoutIdOrderBySellerIdAsc`). 한 번의 조회는 `purchase_order_checkout_seller_unique` 인덱스로 0.04 ms, 버퍼 3이다. 비용은 색인이 아니라 분쟁 수만큼의 왕복이었다
+- 진행 중 분쟁 읽기(`heldDisputes`)는 10,000건에서 실행 14~29 ms, 버퍼 960이다. 이 측정 데이터는 모든 adjustment가 `HOLD`라 순차 읽기가 맞는 계획이다. 운영처럼 `HOLD`가 일부면 V18의 부분 인덱스 `payment_provider_adjustment_dispute_hold`가 쓰인다
+- 수정 뒤 주인 거르기는 한 문장이다. 10,000건에서 버퍼 20,001은 분쟁마다 기본 키나 `(checkout_id, seller_id)` 인덱스를 한 번씩 찾은 값이다(일반 계획). 같은 문장을 판매자 리터럴로 `EXPLAIN`하면 판매자 인덱스로 그 판매자의 주문만 읽어 버퍼 6이다
 
 ### 3.2 결정
 
@@ -165,19 +165,19 @@ main(a9fb4183)에서 PostgreSQL 18.6과 실제 웹훅 경로로 재현했다. �
 
 ## 결과
 
-- 판매자 승소 차지백은 `REVIEW`(`REVERSAL_CREDIT_BACK_CHECK`)로 보이고, 운영자가 PayPal 거래 id로 재입금하면 판매자 몫이 역전 전과 같아진다. 같은 id 재요청은 같은 결과, 다른 id나 다른 역전은 409다.
-- 운영자 환불 종료, 복구 worker, 판매자 환불 마무리와 웹훅이 모두 환불 작업 행 → 주문 환불 요청 행 → 주문 행 순서로 잠가, 같은 환불을 동시에 닫아도 서로의 행을 쥔 채 기다리지 않는다(CI의 40P01·503). 결정적 시험 둘이 그 순서와 분개 1건·끝 상태 하나를, 50회차 latch 시험이 그 밖의 엇갈림을 본다.
-- 송금 worker 한 시도의 분쟁 보류 판정은 진행 중 분쟁 수와 무관하게 7문장이다. 진행 중 분쟁 읽기 하나는 여전히 분쟁 수에 비례한다(10,000건에서 14~29 ms).
+- 판매자 승소 차지백은 `REVIEW`(`REVERSAL_CREDIT_BACK_CHECK`)로 보이고, 운영자가 PayPal 거래 id로 재입금하면 판매자 몫이 역전 전과 같아진다. 같은 id 재요청은 같은 결과, 다른 id나 다른 역전은 409다
+- 운영자 환불 종료, 복구 worker, 판매자 환불 마무리와 웹훅이 모두 환불 작업 행 → 주문 환불 요청 행 → 주문 행 순서로 잠가, 같은 환불을 동시에 닫아도 서로의 행을 쥔 채 기다리지 않는다(CI의 40P01·503). 결정적 시험 둘이 그 순서와 분개 1건·끝 상태 하나를, 50회차 latch 시험이 그 밖의 엇갈림을 본다
+- 송금 worker 한 시도의 분쟁 보류 판정은 진행 중 분쟁 수와 무관하게 7문장이다. 진행 중 분쟁 읽기 하나는 여전히 분쟁 수에 비례한다(10,000건에서 14~29 ms)
 
 ## 롤백
 
-- 코드: 이전 jar로 돌아가도 V19의 열은 nullable이라 읽고 쓸 수 있다. 이전 코드는 `CREDIT_BACK` 행을 `ProviderAdjustmentKind.valueOf`로 읽지 못하지만, 이전 코드가 adjustment 행을 읽는 경로(환불·역전 id 조회, 분쟁 id 조회, 웹훅 결과 id)는 재입금 행에 닿지 않는다. 이전 정산서 질의는 재입금 분개를 `ORDER_CAPTURE`로 잘못 보여 준다(잔액 계산은 항목 합이라 맞다). 되돌린 동안의 재입금은 원장 정정 절차로 한다. 이미 남긴 재입금 분개는 V7 추가 전용이라 지우지 않는다.
-- V19: `credited_adjustment_id`, `source_credit_back_id` 열과 두 유일 인덱스를 더하고, `kind`·`owner_xor`·분쟁 전용 상태 CHECK를 넓힌다. `owner_xor`를 다시 만들 때 `settlement_journal` 전체를 한 번 검사한다(시간은 측정하지 않았다).
+- 코드: 이전 jar로 돌아가도 V19의 열은 nullable이라 읽고 쓸 수 있다. 이전 코드는 `CREDIT_BACK` 행을 `ProviderAdjustmentKind.valueOf`로 읽지 못하지만, 이전 코드가 adjustment 행을 읽는 경로(환불·역전 id 조회, 분쟁 id 조회, 웹훅 결과 id)는 재입금 행에 닿지 않는다. 이전 정산서 질의는 재입금 분개를 `ORDER_CAPTURE`로 잘못 보여 준다(잔액 계산은 항목 합이라 맞다). 되돌린 동안의 재입금은 원장 정정 절차로 한다. 이미 남긴 재입금 분개는 V7 추가 전용이라 지우지 않는다
+- V19: `credited_adjustment_id`, `source_credit_back_id` 열과 두 유일 인덱스를 더하고, `kind`·`owner_xor`·분쟁 전용 상태 CHECK를 넓힌다. `owner_xor`를 다시 만들 때 `settlement_journal` 전체를 한 번 검사한다(시간은 측정하지 않았다)
 
 ## 재검토 조건
 
-- PayPal 문서에 역전 취소 REST 사건이 생기거나 `CUSTOMER.DISPUTE.RESOLVED` 본문에 `fund_movements`가 실리는 것을 실제 payload로 확인하면: 그 사건으로 재입금을 자동화한다.
-- `REVERSAL_CREDIT_BACK_CHECK` 검토가 한 달에 5건을 넘으면: IPN `Canceled_Reversal` 수신이나 PayPal 거래 검색 API 대조를 다시 잰다.
-- 역전 일부만 돌아온 사례가 1건이라도 확인되면: 부분 재입금(금액 증거)을 받는다.
-- 환불 작업 행이나 주문 환불 요청 행을 잠그는 경로를 새로 만들면: 2.3의 순서(환불 작업 → 주문 환불 요청 → 주문, 결제 시도 행은 주문 행보다 먼저 잡지 않음)를 2.5의 방식(시험 연결이 행을 쥐고 경로를 세운다)으로 시험한다. 40P01이 한 번이라도 다시 보이면 그 두 문장을 2.2처럼 결정적으로 재현한다.
-- 진행 중 분쟁이 10,000건을 넘거나 `heldDisputes` 한 번이 100 ms를 넘으면: 진행 중 분쟁에 판매자 소유를 따로 기록하는 표를 잰다.
+- PayPal 문서에 역전 취소 REST 사건이 생기거나 `CUSTOMER.DISPUTE.RESOLVED` 본문에 `fund_movements`가 실리는 것을 실제 payload로 확인하면: 그 사건으로 재입금을 자동화한다
+- `REVERSAL_CREDIT_BACK_CHECK` 검토가 한 달에 5건을 넘으면: IPN `Canceled_Reversal` 수신이나 PayPal 거래 검색 API 대조를 다시 잰다
+- 역전 일부만 돌아온 사례가 1건이라도 확인되면: 부분 재입금(금액 증거)을 받는다
+- 환불 작업 행이나 주문 환불 요청 행을 잠그는 경로를 새로 만들면: 2.3의 순서(환불 작업 → 주문 환불 요청 → 주문, 결제 시도 행은 주문 행보다 먼저 잡지 않음)를 2.5의 방식(시험 연결이 행을 쥐고 경로를 세운다)으로 시험한다. 40P01이 한 번이라도 다시 보이면 그 두 문장을 2.2처럼 결정적으로 재현한다
+- 진행 중 분쟁이 10,000건을 넘거나 `heldDisputes` 한 번이 100 ms를 넘으면: 진행 중 분쟁에 판매자 소유를 따로 기록하는 표를 잰다

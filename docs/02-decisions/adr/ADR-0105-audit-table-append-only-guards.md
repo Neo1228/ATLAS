@@ -12,8 +12,8 @@
 ## 결정
 
 1. **운영 코드의 UPDATE·DELETE·TRUNCATE·upsert 사용처가 0건인 테이블은 V7과 같은 트리거로 막는다(마이그레이션 V11, 기본 켜짐).** 행 단위 `BEFORE UPDATE OR DELETE`와 문장 단위 `BEFORE TRUNCATE`가 SQLSTATE `P0001`로 거절한다.
-   - 새로 가드: `inventory_capacity_adjustment`, `account_suspension_action`, `payment_recovery_operator_action`, `seller_payout_profile_action`, `settlement_payout_operator_action`, `order_inventory_event`. 함수 `reject_append_only_mutation()` 하나를 함께 쓰고 메시지는 `<테이블>_is_append-only`다.
-   - TRUNCATE만 더함: `inventory_transfer`, `paypal_webhook_retry_operator_audit`(V1 행 가드의 함수 재사용, 메시지 그대로).
+   - 새로 가드: `inventory_capacity_adjustment`, `account_suspension_action`, `payment_recovery_operator_action`, `seller_payout_profile_action`, `settlement_payout_operator_action`, `order_inventory_event`. 함수 `reject_append_only_mutation()` 하나를 함께 쓰고 메시지는 `<테이블>_is_append-only`다
+   - TRUNCATE만 더함: `inventory_transfer`, `paypal_webhook_retry_operator_audit`(V1 행 가드의 함수 재사용, 메시지 그대로)
 2. **사용처가 있는 테이블은 가드를 바꾸지 않고 문서를 고친다.** `paypal_webhook_retry_attempt_history`는 "한 번 종결되는 이력"이다(V1 트리거가 `CLAIMED` → 종결 전이만 허용). ADR-0032에 적고 D-116은 소급 수정하지 않는다.
 3. **런타임 역할 회수 목록을 추가 전용 테이블 전부로 넓힌다.** `scripts/db/runtime-role.sql`의 `REVOKE UPDATE, DELETE`가 원장 3개에 더해 감사·이벤트 12개(위 8개, 빠져 있던 `domain_audit_event`, `paypal_balance_report_run`·`_row`·`_disposition`)를 회수한다. 역할 분리 자체는 ADR-0100대로 옵트인이다.
 4. **시험이 이 테이블을 비우는 길은 하나로 둔다.** 원장용 `LedgerTestReset`을 `AppendOnlyTestReset`으로 바꾸고 정리 DELETE 6건을 그리로 옮긴다(한 연결의 `session_replication_role = replica`, 운영 코드는 쓰지 않음).
@@ -43,9 +43,9 @@
 
 ## 롤백
 
-- V11: `scripts/db/rollback/V11__undo_audit_append_only_guards.sql`을 소유 계정으로 한 트랜잭션에서 실행한다. V11의 트리거 14개와 함수 1개만 지우고 V1의 행 가드와 데이터는 남기며, 마지막 줄이 `flyway_schema_history`의 V11 행을 지운다. 시험(`documentedRollbackScriptRemovesOnlyTheV11Guards`)이 이 동작을 확인한다.
-- 역할 회수: 되돌릴 필요가 없다(앱이 UPDATE·DELETE하지 않는다). 되돌리려면 소유 계정으로 해당 테이블에 `GRANT UPDATE, DELETE ... TO atlas_runtime`.
-- 정정이 필요한 감사 행: 소유 계정의 break-glass(한 트랜잭션에서 `DISABLE TRIGGER` → 수정 → `ENABLE TRIGGER`), 운영 가이드의 "감사·이벤트 테이블 추가 전용 가드" 절.
+- V11: `scripts/db/rollback/V11__undo_audit_append_only_guards.sql`을 소유 계정으로 한 트랜잭션에서 실행한다. V11의 트리거 14개와 함수 1개만 지우고 V1의 행 가드와 데이터는 남기며, 마지막 줄이 `flyway_schema_history`의 V11 행을 지운다. 시험(`documentedRollbackScriptRemovesOnlyTheV11Guards`)이 이 동작을 확인한다
+- 역할 회수: 되돌릴 필요가 없다(앱이 UPDATE·DELETE하지 않는다). 되돌리려면 소유 계정으로 해당 테이블에 `GRANT UPDATE, DELETE ... TO atlas_runtime`
+- 정정이 필요한 감사 행: 소유 계정의 break-glass(한 트랜잭션에서 `DISABLE TRIGGER` → 수정 → `ENABLE TRIGGER`), 운영 가이드의 "감사·이벤트 테이블 추가 전용 가드" 절
 
 ## 재검토 조건
 

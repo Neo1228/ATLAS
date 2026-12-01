@@ -46,18 +46,18 @@ SELLER_RESERVE 대변 reserve
 REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
 ```
 
-- `settlement_payout` 이 상태를 소유하고, `(seller_id, period_start, period_end)` unique 로 같은 기간 중복 지급을 막는다.
-- 전이는 **조건부 UPDATE** 로만 한다(`WHERE state = expected`). 두 replica 가 동시에 확정해도 하나만 성공한다.
-- 지급 확정 시 `SELLER_PAYABLE` 차변 / `PSP_CLEARING` 대변 분개를 **같은 transaction** 에서 기록한다. 원장 밖 상태로만 두면 statement 잔액이 영원히 줄지 않는다.
-- 지급 금액은 호출자가 정하지 않는다. **원장 잔액이 결정**한다(보류 제외).
+- `settlement_payout` 이 상태를 소유하고, `(seller_id, period_start, period_end)` unique 로 같은 기간 중복 지급을 막는다
+- 전이는 **조건부 UPDATE** 로만 한다(`WHERE state = expected`). 두 replica 가 동시에 확정해도 하나만 성공한다
+- 지급 확정 시 `SELLER_PAYABLE` 차변 / `PSP_CLEARING` 대변 분개를 **같은 transaction** 에서 기록한다. 원장 밖 상태로만 두면 statement 잔액이 영원히 줄지 않는다
+- 지급 금액은 호출자가 정하지 않는다. **원장 잔액이 결정**한다(보류 제외)
 
 ### 5. 미확정 지급은 잔액을 예약한다
 
 지급 journal 은 확정 시점에만 기록된다. 따라서 확정 전 지급이 잔액을 예약하지 않으면, 서로 다른 기간의 요청이 같은 잔액을 각각 예약해 총 지급액이 잔액을 넘는다.
 
 - `payable = 원장 SELLER_PAYABLE 잔액 − (REQUESTED/APPROVED/SENT 합계)`
-- 같은 seller 의 지급 요청은 `pg_advisory_xact_lock` 으로 직렬화해 잔액 확인과 예약 사이의 경쟁을 막는다.
-- 같은 (seller, 기간) 또는 같은 idempotency key 재요청은 **잔액 검사보다 먼저** 기존 지급을 돌려준다. 그렇지 않으면 첫 요청이 예약한 잔액 때문에 재요청이 "잔액 없음"으로 실패한다.
+- 같은 seller 의 지급 요청은 `pg_advisory_xact_lock` 으로 직렬화해 잔액 확인과 예약 사이의 경쟁을 막는다
+- 같은 (seller, 기간) 또는 같은 idempotency key 재요청은 **잔액 검사보다 먼저** 기존 지급을 돌려준다. 그렇지 않으면 첫 요청이 예약한 잔액 때문에 재요청이 "잔액 없음"으로 실패한다
 
 ## 검증 (실제 PostgreSQL, mock 없음)
 
@@ -88,7 +88,7 @@ REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
 
 ## 한계
 
-- **실제 송금은 이 결정 당시 구현하지 않았다.** 당시 원장은 provider 송금 결과를 가장하지 않았고 상태 기계만 정의했다. 후속 Sandbox-only provider execution과 reconciliation 계약은 [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)에서 결정하며, Live/production 송금은 별도 출시 gate로 둔다.
-- 수수료율·보류율 기본값은 0 이다(기존 동작 보존). 실제 값을 정하려면 정산 정책 결정이 선행돼야 한다.
-- 지급 주기(월/주) 자동화는 없다. 기간은 호출자가 지정한다.
-- 과거 checkout journal 의 seller 귀속은 V52 가 `settlement_seller_allocation` 으로 보완하지만, 운영 데이터 규모에서의 성능은 측정하지 않았다.
+- **실제 송금은 이 결정 당시 구현하지 않았다.** 당시 원장은 provider 송금 결과를 가장하지 않았고 상태 기계만 정의했다. 후속 Sandbox-only provider execution과 reconciliation 계약은 [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)에서 결정하며, Live/production 송금은 별도 출시 gate로 둔다
+- 수수료율·보류율 기본값은 0 이다(기존 동작 보존). 실제 값을 정하려면 정산 정책 결정이 선행돼야 한다
+- 지급 주기(월/주) 자동화는 없다. 기간은 호출자가 지정한다
+- 과거 checkout journal 의 seller 귀속은 V52 가 `settlement_seller_allocation` 으로 보완하지만, 운영 데이터 규모에서의 성능은 측정하지 않았다

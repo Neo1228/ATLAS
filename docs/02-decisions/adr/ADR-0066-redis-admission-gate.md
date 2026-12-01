@@ -1,8 +1,8 @@
 # ADR-0066: 소진된 SKU의 주문을 Redis admission gate에서 싸게 거절한다
 
-- 상태: Accepted(보강 중) — 옵트인(`atlas.order-inventory-reservation.admission-gate.enabled`, 기본 꺼짐). [ADR-0068](ADR-0068-external-research-direction-review.md)의 외부 조사로 반환 경로 부재·근사 카운터 문제와 더 단순한 대안(품절 음성 캐시)이 확인돼, 반환 경로(`release`/`confirm`)와 pending 반영으로 보강했다. 같은 세션 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md))에서 1,000/s는 잡음 안에서 같았고(처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066, 팔당 n=6) 2,000/s는 보강 전 빌드의 Redis 팔이 precheck보다 불안정했다(팔당 n=3). 그래서 **기본 gate 후보는 품절 음성 캐시 precheck**로, Redis gate는 location 읽기를 더 줄여야 하는 규모를 위한 옵션으로 둔다. 보강 jar로 다시 한 짝 비교([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md))에서는 2,000/s 처리량이 구분되지 않았다(중앙값 Redis 1,964/s, precheck 1,974/s, 팔당 n=4).
+- 상태: Accepted(보강 중) — 옵트인(`atlas.order-inventory-reservation.admission-gate.enabled`, 기본 꺼짐). [ADR-0068](ADR-0068-external-research-direction-review.md)의 외부 조사로 반환 경로 부재·근사 카운터 문제와 더 단순한 대안(품절 음성 캐시)이 확인돼, 반환 경로(`release`/`confirm`)와 pending 반영으로 보강했다. 같은 세션 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md))에서 1,000/s는 잡음 안에서 같았고(처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066, 팔당 n=6) 2,000/s는 보강 전 빌드의 Redis 팔이 precheck보다 불안정했다(팔당 n=3). 그래서 **기본 gate 후보는 품절 음성 캐시 precheck**로, Redis gate는 location 읽기를 더 줄여야 하는 규모를 위한 옵션으로 둔다. 보강 jar로 다시 한 짝 비교([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md))에서는 2,000/s 처리량이 구분되지 않았다(중앙값 Redis 1,964/s, precheck 1,974/s, 팔당 n=4)
 - 날짜: 2026-11-23
-- 이름 변경(2026-11-24): 아래 본문의 `StockAdmissionService`, `RedisStockAdmissionService`, `PrecheckStockAdmissionService`는 각각 `StockAdmissionControl`, `RedisStockAdmissionControl`, `PrecheckStockAdmissionControl`로 바뀌었다. 동작과 속성·metric 이름은 그대로다. 근거는 [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md)의 추상과 구체의 경계.
+- 이름 변경(2026-11-24): 아래 본문의 `StockAdmissionService`, `RedisStockAdmissionService`, `PrecheckStockAdmissionService`는 각각 `StockAdmissionControl`, `RedisStockAdmissionControl`, `PrecheckStockAdmissionControl`로 바뀌었다. 동작과 속성·metric 이름은 그대로다. 근거는 [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md)의 추상과 구체의 경계
 - 관련 결정: [ADR-0053](ADR-0053-shared-infra-adoption-gates.md)(공유 인프라 도입 조건), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md)(예약 workflow), [ADR-0046](ADR-0046-order-payment-transactional-outbox.md)
 - 근거 실험: [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)
 
@@ -33,20 +33,20 @@
 
 ## 검증
 
-- `RedisStockAdmissionServiceTest`(실 Redis, 초기 구현의 2건): 동시 1,000건에서 통과가 시드 수량 100을 넘지 않고 시드 조회는 SKU당 1회라는 것, Redis에 접근할 수 없으면 거절하지 않고 통과시키며 breaker가 열린 뒤에는 요청마다 timeout을 기다리지 않는다는 것.
-- `gateRejectionLeavesNoWorkflowRowAndMakesNoRemoteCall`(coordinator 통합): 거절된 요청은 workflow 행도 원격 호출도 만들지 않는다.
-- 부하 결과와 장애 주입(Redis 중지)은 [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md)에 있다. 1,000/s에서 completed/s는 383.0~525.0(기준선 n=3) → 991.3~992.2(Redis gate n=2), 주문당 DB 트랜잭션은 5.75~5.94 → 0.02였고 모든 실행에서 오버셀은 없었다.
+- `RedisStockAdmissionServiceTest`(실 Redis, 초기 구현의 2건): 동시 1,000건에서 통과가 시드 수량 100을 넘지 않고 시드 조회는 SKU당 1회라는 것, Redis에 접근할 수 없으면 거절하지 않고 통과시키며 breaker가 열린 뒤에는 요청마다 timeout을 기다리지 않는다는 것
+- `gateRejectionLeavesNoWorkflowRowAndMakesNoRemoteCall`(coordinator 통합): 거절된 요청은 workflow 행도 원격 호출도 만들지 않는다
+- 부하 결과와 장애 주입(Redis 중지)은 [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md)에 있다. 1,000/s에서 completed/s는 383.0~525.0(기준선 n=3) → 991.3~992.2(Redis gate n=2), 주문당 DB 트랜잭션은 5.75~5.94 → 0.02였고 모든 실행에서 오버셀은 없었다
 
 ## 후속 보강(2026-11-23)
 
-- 반환 경로: 예약 실패·취소 때 `release`, 예약 확정 때 `confirm`을 coordinator가 호출한다(둘 다 멱등 Lua, 확정된 건은 돌려주지 않음). 재시드는 "승인됐지만 예약 전" 수량을 뺀다. `RedisStockAdmissionServiceTest`의 세 번째 테스트가 이 불변식을 확인한다(클래스 합계 3건, `PrecheckStockAdmissionServiceTest` 2건).
-- 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md))에서 보강 전 빌드의 Redis 팔은 2,000/s의 낮은 두 run(1,501/s, 1,683/s)에서 gate `fail_open` 309회·440회를 동반했다. 보강 jar는 2,000/s 30초 run 13회(진단 3, 가설 6, 짝 비교 4. 가설 중 3회는 command timeout 1초)에서 `fail_open`이 0이어서 재현하지 못했다([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)). command timeout을 5ms로 낮춘 결함 주입(n=1)에서는 같은 증상이 나왔다(`fail_open` 10,016회, 268/s). timeout 200ms는 유지를 지지하는 자료만 있고 breaker cool-down은 2초 한 점만 측정해 미결이다. 보강 jar 짝 비교(2,000/s, 팔당 n=4)에서 location 호출은 요청당 Redis 0.0042, precheck 0.0133이었다.
+- 반환 경로: 예약 실패·취소 때 `release`, 예약 확정 때 `confirm`을 coordinator가 호출한다(둘 다 멱등 Lua, 확정된 건은 돌려주지 않음). 재시드는 "승인됐지만 예약 전" 수량을 뺀다. `RedisStockAdmissionServiceTest`의 세 번째 테스트가 이 불변식을 확인한다(클래스 합계 3건, `PrecheckStockAdmissionServiceTest` 2건)
+- 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md))에서 보강 전 빌드의 Redis 팔은 2,000/s의 낮은 두 run(1,501/s, 1,683/s)에서 gate `fail_open` 309회·440회를 동반했다. 보강 jar는 2,000/s 30초 run 13회(진단 3, 가설 6, 짝 비교 4. 가설 중 3회는 command timeout 1초)에서 `fail_open`이 0이어서 재현하지 못했다([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)). command timeout을 5ms로 낮춘 결함 주입(n=1)에서는 같은 증상이 나왔다(`fail_open` 10,016회, 268/s). timeout 200ms는 유지를 지지하는 자료만 있고 breaker cool-down은 2초 한 점만 측정해 미결이다. 보강 jar 짝 비교(2,000/s, 팔당 n=4)에서 location 호출은 요청당 Redis 0.0042, precheck 0.0133이었다
 
 ## 한계와 재검토 조건
 
-- 측정은 단일 호스트이고 조건당 반복이 적다. EXP-060은 기준선 n=3·Redis gate n=2, EXP-062는 팔당 3~6회, EXP-063은 팔당 4회다. Redis가 같은 호스트에 있고 신뢰구간·부호 검정은 하지 않았다.
-- Redis가 죽으면 처리량은 gate가 정상일 때(991.3~992.2/s)로 돌아가지 않는다(1,000/s, 중지 후 완료 속도: breaker 없음 189/s n=1, breaker 적용 595~626/s n=2, [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md)). 복구 후 breaker가 닫히는 동작은 측정하지 않았다.
-- Redis 재시작으로 수량이 사라지면 TTL 이후 location의 실제 수량으로 다시 채워진다. 그 사이의 오거절 가능성은 측정하지 않았다.
-- 단일 Redis 노드를 전제한다. cluster에서는 여러 key를 한 스크립트에서 다루므로 hash tag 설계가 필요하다.
-- "PostgreSQL 내부 최적화로 충분했는가"에 답하지 못했다. 그 비교가 이 결정의 가장 큰 빈칸이다.
-- 운영에서 gate가 fail-open 상태로 지속되는지(`atlas.order.admission.gate{result=fail_open}`)를 관측해 알람 기준을 정해야 한다.
+- 측정은 단일 호스트이고 조건당 반복이 적다. EXP-060은 기준선 n=3·Redis gate n=2, EXP-062는 팔당 3~6회, EXP-063은 팔당 4회다. Redis가 같은 호스트에 있고 신뢰구간·부호 검정은 하지 않았다
+- Redis가 죽으면 처리량은 gate가 정상일 때(991.3~992.2/s)로 돌아가지 않는다(1,000/s, 중지 후 완료 속도: breaker 없음 189/s n=1, breaker 적용 595~626/s n=2, [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md)). 복구 후 breaker가 닫히는 동작은 측정하지 않았다
+- Redis 재시작으로 수량이 사라지면 TTL 이후 location의 실제 수량으로 다시 채워진다. 그 사이의 오거절 가능성은 측정하지 않았다
+- 단일 Redis 노드를 전제한다. cluster에서는 여러 key를 한 스크립트에서 다루므로 hash tag 설계가 필요하다
+- "PostgreSQL 내부 최적화로 충분했는가"에 답하지 못했다. 그 비교가 이 결정의 가장 큰 빈칸이다
+- 운영에서 gate가 fail-open 상태로 지속되는지(`atlas.order.admission.gate{result=fail_open}`)를 관측해 알람 기준을 정해야 한다

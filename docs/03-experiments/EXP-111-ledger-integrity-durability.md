@@ -1,6 +1,6 @@
 # EXP-111: 원장 무결성·역할 분리·백업 복원을 실제 스키마와 실제 서비스 흐름 데이터로 측정하고 출시할 가드를 정한다
 
-- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 비용은 칸마다 깨끗한 run n = 5~8, 복원 훈련은 각 n = 1, 시험과 변이 확인 포함). 가설과 반증 조건은 첫 측정 전 커밋(`504cae77`)으로 고정했고 사전 등록 정정 1건(외래 키)은 첫 비용 측정 전에 기록했다. 실제 PayPal 대조와 호스트 유실 보호는 하지 못했고 `한계`에 이유를 적었다.
+- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 비용은 칸마다 깨끗한 run n = 5~8, 복원 훈련은 각 n = 1, 시험과 변이 확인 포함). 가설과 반증 조건은 첫 측정 전 커밋(`504cae77`)으로 고정했고 사전 등록 정정 1건(외래 키)은 첫 비용 측정 전에 기록했다. 실제 PayPal 대조와 호스트 유실 보호는 하지 못했고 `한계`에 이유를 적었다
 - 날짜: 2026-11-27
 - 관련: [#714](https://github.com/Neo1228/ATLAS/issues/714), [EXP-022](EXP-022-settlement-app-write-cost.md), [EXP-045](EXP-045-settlement-balance-index.md), [EXP-109](EXP-109-resilience-reapproach.md) 후속 R1, [ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md), D-179
 
@@ -10,11 +10,11 @@
 
 ## 코드 읽기 결과 (측정 전, 기준 `origin/main` 8b621e3e)
 
-- 원장 쓰기 경로는 `SettlementJournalRepository`와 `SettlementPayoutServiceImpl.recordPayoutJournal`뿐이고 모두 한 `@Transactional` 안에서 분개 행을 먼저, 항목 행을 뒤에 넣는다. 운영 코드의 원장 `UPDATE`/`DELETE`는 0건.
-- 균형의 뜻은 고전 복식부기와 다르다. 항목은 6개 계정(`PSP_CLEARING`, `SELLER_PAYABLE`, `SELLER_RESERVE`, `PLATFORM_FEE`, `PLATFORM_PAYOUT_FEE`, `PLATFORM_PAYOUT_FX_ROUNDING`)에 방향(DEBIT·CREDIT)과 양수 금액을 쓴다. `PLATFORM_FEE`는 CREDIT만, 지급 수수료·환율 반올림은 DEBIT만 허용한다(CHECK `settlement_entry_account_side`). capture는 `PSP_CLEARING` 차변 = 판매자 지급분 + 수수료 + 보류, 환불은 `PSP_CLEARING` 대변 = `SELLER_RESERVE` 차변 + `SELLER_PAYABLE` 차변, 지급은 `PSP_CLEARING` 대변 = 지급액 + 환율 반올림 + 제공자 수수료. 즉 분개마다 차변 합 = 대변 합이어야 하는 닫힌 구조다. 이 불변식을 강제하는 제약·트리거는 현재 없다.
-- 분개 종류는 `settlement_journal_owner_xor` CHECK가 네 가지(capture, checkout, refund, payout)로 가른다. 정정용 종류는 없다. `PLATFORM_FEE`에는 DEBIT이 허용되지 않아 수수료 항목을 상쇄하는 역분개 행은 현재 CHECK로는 만들 수 없다(가설 H9).
-- 원장 `UPDATE`/`DELETE`/`TRUNCATE`를 쓰는 시험은 세 클래스의 `@BeforeEach` 각 3문장(`SettlementDbFailureAtomicityIntegrationTest`, `SettlementFeeReservePayoutIntegrationTest`, `SettlementPayoutFailureRetryIntegrationTest`)이고, 분개·항목을 원시 SQL로 넣는 시험은 `SettlementDbFailureAtomicityIntegrationTest`와 `SellerStatementIndexIntegrationTest`다(항목 없는 분개를 만든다). 이 시험들은 지연 균형 가드 후보가 깨뜨릴 수 있다.
-- 마이그레이션에 `GRANT`·`REVOKE`·`CREATE ROLE`은 0건. 기본 구성은 앱과 Flyway가 같은 데이터소스 계정(`atlas`)이다. EXP-109 R1은 Flyway가 URL `options`(statement_timeout)를 물려받음을 확인했고 해법으로 `spring.flyway.url`/`user`를 제안했다.
+- 원장 쓰기 경로는 `SettlementJournalRepository`와 `SettlementPayoutServiceImpl.recordPayoutJournal`뿐이고 모두 한 `@Transactional` 안에서 분개 행을 먼저, 항목 행을 뒤에 넣는다. 운영 코드의 원장 `UPDATE`/`DELETE`는 0건
+- 균형의 뜻은 고전 복식부기와 다르다. 항목은 6개 계정(`PSP_CLEARING`, `SELLER_PAYABLE`, `SELLER_RESERVE`, `PLATFORM_FEE`, `PLATFORM_PAYOUT_FEE`, `PLATFORM_PAYOUT_FX_ROUNDING`)에 방향(DEBIT·CREDIT)과 양수 금액을 쓴다. `PLATFORM_FEE`는 CREDIT만, 지급 수수료·환율 반올림은 DEBIT만 허용한다(CHECK `settlement_entry_account_side`). capture는 `PSP_CLEARING` 차변 = 판매자 지급분 + 수수료 + 보류, 환불은 `PSP_CLEARING` 대변 = `SELLER_RESERVE` 차변 + `SELLER_PAYABLE` 차변, 지급은 `PSP_CLEARING` 대변 = 지급액 + 환율 반올림 + 제공자 수수료. 즉 분개마다 차변 합 = 대변 합이어야 하는 닫힌 구조다. 이 불변식을 강제하는 제약·트리거는 현재 없다
+- 분개 종류는 `settlement_journal_owner_xor` CHECK가 네 가지(capture, checkout, refund, payout)로 가른다. 정정용 종류는 없다. `PLATFORM_FEE`에는 DEBIT이 허용되지 않아 수수료 항목을 상쇄하는 역분개 행은 현재 CHECK로는 만들 수 없다(가설 H9)
+- 원장 `UPDATE`/`DELETE`/`TRUNCATE`를 쓰는 시험은 세 클래스의 `@BeforeEach` 각 3문장(`SettlementDbFailureAtomicityIntegrationTest`, `SettlementFeeReservePayoutIntegrationTest`, `SettlementPayoutFailureRetryIntegrationTest`)이고, 분개·항목을 원시 SQL로 넣는 시험은 `SettlementDbFailureAtomicityIntegrationTest`와 `SellerStatementIndexIntegrationTest`다(항목 없는 분개를 만든다). 이 시험들은 지연 균형 가드 후보가 깨뜨릴 수 있다
+- 마이그레이션에 `GRANT`·`REVOKE`·`CREATE ROLE`은 0건. 기본 구성은 앱과 Flyway가 같은 데이터소스 계정(`atlas`)이다. EXP-109 R1은 Flyway가 URL `options`(statement_timeout)를 물려받음을 확인했고 해법으로 `spring.flyway.url`/`user`를 제안했다
 
 ## 측정 방법 (사전 등록)
 
@@ -47,21 +47,21 @@
 
 ## 대안
 
-- A0 유지(탐지·거절 수단 없음). 근거는 이 실험이 H2로 대는 "현재 거절 0".
-- 주기 점검만(탐지 전용, 쓰기 비용 0, 거절 없음). 질의 비용을 측정한다.
-- 역할 분리만(소유자는 우회 가능), 트리거만(소유자가 비활성화 가능). 둘 다 서로의 빈틈이라 조합을 비교한다.
-- 이벤트 소싱·외부 원장 서비스(TigerBeetle 등)는 이번 범위 밖(별도 시스템 도입, 이 저장소의 단일 PostgreSQL 결정과 충돌).
+- A0 유지(탐지·거절 수단 없음). 근거는 이 실험이 H2로 대는 "현재 거절 0"
+- 주기 점검만(탐지 전용, 쓰기 비용 0, 거절 없음). 질의 비용을 측정한다
+- 역할 분리만(소유자는 우회 가능), 트리거만(소유자가 비활성화 가능). 둘 다 서로의 빈틈이라 조합을 비교한다
+- 이벤트 소싱·외부 원장 서비스(TigerBeetle 등)는 이번 범위 밖(별도 시스템 도입, 이 저장소의 단일 PostgreSQL 결정과 충돌)
 
 ## 한계 (실행 전에 알고 있는 것)
 
-- 단일 호스트, Colima VM, Apple Silicon. 지연 절댓값은 맥락용이고 결론은 상대 증가와 건수로 낸다.
-- 비용은 pgbench의 SQL 모양 재현이며 앱 전체 경로(HTTP, 잠금 경합)는 EXP-022 하네스의 몫이다.
-- 외부 PayPal 대사는 Sandbox 보고서가 없어 복원 후 대사 절차는 기존 복구 작업 상태 읽기로 쓴 절차 문서이며 실제 PayPal 대조는 하지 않는다(Live gate LG-1 대기, D-170).
+- 단일 호스트, Colima VM, Apple Silicon. 지연 절댓값은 맥락용이고 결론은 상대 증가와 건수로 낸다
+- 비용은 pgbench의 SQL 모양 재현이며 앱 전체 경로(HTTP, 잠금 경합)는 EXP-022 하네스의 몫이다
+- 외부 PayPal 대사는 Sandbox 보고서가 없어 복원 후 대사 절차는 기존 복구 작업 상태 읽기로 쓴 절차 문서이며 실제 PayPal 대조는 하지 않는다(Live gate LG-1 대기, D-170)
 
 ## 사전 등록 정정 (2026-11-27, 첫 비용 측정 전)
 
-- 사전 등록의 "`settlement_entry`에 외래 키 없음"은 틀렸다. V1이 `settlement_entry.journal_id`와 `settlement_seller_allocation.journal_id`의 외래 키(`settlement_entry_journal_id_fkey`, `settlement_seller_allocation_journal_id_fkey`)를 이미 갖고 있다(V1~V6을 적용한 데이터베이스에서 `pg_constraint` 조회). 그래서 H3c(A2)는 측정 없이 이미 참이고 A2 암(외래 키 추가)은 만들지 않았다. 측정한 A5는 A1+A4, A6은 A1+A3+A4다(사전 등록의 A5·A6에서 A2를 뺀 것). 이슈 #714 본문도 같은 오류를 고쳤다.
-- 사전 등록 뒤에 V7로 실제 구현한 가드는 A6(추가 전용 + 분개 지연 균형 + 항목 지연 균형)이다. 이유는 `해석`에 있다.
+- 사전 등록의 "`settlement_entry`에 외래 키 없음"은 틀렸다. V1이 `settlement_entry.journal_id`와 `settlement_seller_allocation.journal_id`의 외래 키(`settlement_entry_journal_id_fkey`, `settlement_seller_allocation_journal_id_fkey`)를 이미 갖고 있다(V1~V6을 적용한 데이터베이스에서 `pg_constraint` 조회). 그래서 H3c(A2)는 측정 없이 이미 참이고 A2 암(외래 키 추가)은 만들지 않았다. 측정한 A5는 A1+A4, A6은 A1+A3+A4다(사전 등록의 A5·A6에서 A2를 뺀 것). 이슈 #714 본문도 같은 오류를 고쳤다
+- 사전 등록 뒤에 V7로 실제 구현한 가드는 A6(추가 전용 + 분개 지연 균형 + 항목 지연 균형)이다. 이유는 `해석`에 있다
 
 ## 결과
 
@@ -198,9 +198,9 @@ H3a 참(6종 문장 모두 거절, 정상 흐름 거짓 거절 0). H3b 참(불�
 
 기존 시험 영향(사전 등록 반증 조건의 "삭제 3곳 제외 새 실패"): V7을 적용한 채 `com.atlas.settlement.*`, `com.atlas.schema.*`, 새 시험 4개를 돌렸을 때 22개 클래스 128개 시험이 0 실패였다(Gradle 3분 38초). 그 전에 변경이 필요한 곳을 이렇게 찾았다.
 
-- 원장을 비우는 `DELETE FROM settlement_entry/settlement_seller_allocation/settlement_journal` 3문장씩 3개 클래스(`SettlementDbFailureAtomicityIntegrationTest`, `SettlementFeeReservePayoutIntegrationTest`, `SettlementPayoutFailureRetryIntegrationTest`)는 추가 전용 트리거가 막는다. 최소 변경: 세 문장을 시험 지원 클래스 `LedgerTestReset.clearLedger(jdbc)`(EXP-116에서 `AppendOnlyTestReset`으로 이름을 바꿈) 한 호출로 바꾼다. 이 호출은 한 연결에서 `SET session_replication_role = replica`로 트리거를 건너뛰고 자식부터 지운 뒤 `DEFAULT`로 되돌린다(슈퍼유저 연결인 시험 컨테이너에서만 동작, 운영 코드는 쓰지 않음). 운영 규칙을 약하게 하지 않는다: 가드는 그대로이고 시험 연결만 우회한다.
-- 예상하지 못한 3개 시험(`SettlementDbFailureAtomicityIntegrationTest`의 `killingBackendDuringPayoutConfirmLeavesStateAndLedgerConsistent`, `replayingAfterConnectionLossProducesExactlyOneJournal`, `repeatedPayoutConfirmationKeepsOneJournalPerPayout`)가 V7에서 실패했다(`DataIntegrityViolationException`, 줄 142·246). 원시 SQL로 분개를 먼저 autocommit하고 항목을 나중 문장에서 넣기 때문에 지연 균형 트리거가 첫 commit에서 거절한 것이다. 서비스 흐름은 항상 한 transaction이라 같은 일이 없다. 최소 변경: `postCapture` 도우미가 분개와 항목을 한 `TransactionTemplate` 안에서 넣고, 재생 시험의 재시도 INSERT가 분개와 두 항목을 한 transaction에서 `ON CONFLICT`로 넣는다. 시험이 확인하려는 것(재생이 분개 1건만 남김, 확정 후 중복 분개 없음)은 그대로다. 변경 후 4개 시험 모두 통과(`SettlementDbFailureAtomicityIntegrationTest` 4/4).
-- 그 외 원시 SQL로 분개를 넣는 `SellerStatementIndexIntegrationTest`와 `PayoutStoreIntegrationTest`는 V1만 적용한 스키마를 쓰므로 영향이 없다.
+- 원장을 비우는 `DELETE FROM settlement_entry/settlement_seller_allocation/settlement_journal` 3문장씩 3개 클래스(`SettlementDbFailureAtomicityIntegrationTest`, `SettlementFeeReservePayoutIntegrationTest`, `SettlementPayoutFailureRetryIntegrationTest`)는 추가 전용 트리거가 막는다. 최소 변경: 세 문장을 시험 지원 클래스 `LedgerTestReset.clearLedger(jdbc)`(EXP-116에서 `AppendOnlyTestReset`으로 이름을 바꿈) 한 호출로 바꾼다. 이 호출은 한 연결에서 `SET session_replication_role = replica`로 트리거를 건너뛰고 자식부터 지운 뒤 `DEFAULT`로 되돌린다(슈퍼유저 연결인 시험 컨테이너에서만 동작, 운영 코드는 쓰지 않음). 운영 규칙을 약하게 하지 않는다: 가드는 그대로이고 시험 연결만 우회한다
+- 예상하지 못한 3개 시험(`SettlementDbFailureAtomicityIntegrationTest`의 `killingBackendDuringPayoutConfirmLeavesStateAndLedgerConsistent`, `replayingAfterConnectionLossProducesExactlyOneJournal`, `repeatedPayoutConfirmationKeepsOneJournalPerPayout`)가 V7에서 실패했다(`DataIntegrityViolationException`, 줄 142·246). 원시 SQL로 분개를 먼저 autocommit하고 항목을 나중 문장에서 넣기 때문에 지연 균형 트리거가 첫 commit에서 거절한 것이다. 서비스 흐름은 항상 한 transaction이라 같은 일이 없다. 최소 변경: `postCapture` 도우미가 분개와 항목을 한 `TransactionTemplate` 안에서 넣고, 재생 시험의 재시도 INSERT가 분개와 두 항목을 한 transaction에서 `ON CONFLICT`로 넣는다. 시험이 확인하려는 것(재생이 분개 1건만 남김, 확정 후 중복 분개 없음)은 그대로다. 변경 후 4개 시험 모두 통과(`SettlementDbFailureAtomicityIntegrationTest` 4/4)
+- 그 외 원시 SQL로 분개를 넣는 `SellerStatementIndexIntegrationTest`와 `PayoutStoreIntegrationTest`는 V1만 적용한 스키마를 쓰므로 영향이 없다
 
 ### 런타임 역할 분리 (H5, H6)
 
@@ -303,13 +303,13 @@ H6 참(Flyway 전용 연결은 앱 URL 옵션을 물려받지 않는다). EXP-10
 
 ## 해석
 
-- **문제는 "지금 깨짐"이 아니라 "깨져도 모름"이다.** 현재 스키마는 항목 수정·삭제·`TRUNCATE`·불균형 commit을 받아들였고(H2) 서비스 흐름이 만든 데이터에는 위반이 없었다(H1, 분개 7건에서 점검 9개 모두 0, 제한 역할로 돌린 기존 시험 뒤 점검도 위반은 시험 도우미의 합성 데이터 2건뿐). 실제 버그는 찾지 못했다. 가드는 미래의 버그와 수동 SQL에 대한 보험이다.
-- **추가 전용(A1)은 공짜에 가깝다**: INSERT에서는 트리거 함수가 한 번도 불리지 않는다(`pg_stat_user_functions`에 없음). 측정 차이(+0.1%(+0.001 ms), -5.9%(-0.053 ms), -11.1%(-0.074 ms))는 잡음 범위다.
-- **균형 지연 트리거의 비용은 호출 수 × 호출당 인덱스 한 번 읽기다**: V7(A6)의 p50 증가는 W1 0.452 ms(+10.1%(+0.042 ms)), 처리량 -7.2%, W12 0.972 ms(+6.6%(+0.060 ms)), 처리량 +13.0%, W1 c = 4 0.650 ms(-2.7%(-0.018 ms)), 처리량 +2.7%다. 사전 등록 임계(≤ 25%이고 ≤ 0.3 ms) 안이다(`가드 비용`의 판정 표). WAL 레코드는 암과 무관하게 같다.
-- **분개 트리거(A4)만으로는 부족하고 항목 트리거(A3)가 필요한 경우가 있다**(변이 M4): commit된 분개에 나중 transaction이 항목을 더해 불균형을 만드는 경우. 반대로 A3만으로는 항목 없는 분개를 못 막는다(변이 M3). 그래서 둘 다 둔다.
-- **한 가지 예상 밖**: 지연 균형 트리거는 분개와 항목을 같은 transaction에서 쓰도록 강제하므로, 원시 SQL로 분개를 먼저 autocommit하던 시험 도우미 3개가 실패했다(서비스 흐름은 영향 없음). 시험 도우미를 고쳤다.
-- **역할 분리는 코드 변경 없이 된다**: 런타임 역할은 DML만 받아도 앱이 끝까지 동작했고(역할 시험 3개, 기존 시험 157개 중 시험 안 DDL 외 실패 0) Flyway는 `spring.flyway.url/user/password`로 소유 계정을 쓴다(EXP-109 R1의 해법). 소유 계정이 쓰는 `DISABLE TRIGGER`를 막지는 못하므로 break-glass는 소유 계정의 권한이다.
-- **복원은 절차로 증명했다**: 덤프 복원과 PITR 복원 모두 항목 해시와 점검이 일치했다. 시간과 RPO·RTO는 `백업·복원 훈련`의 표다. 같은 VM의 아카이브는 호스트 유실 보호를 증명하지 않는다.
+- **문제는 "지금 깨짐"이 아니라 "깨져도 모름"이다.** 현재 스키마는 항목 수정·삭제·`TRUNCATE`·불균형 commit을 받아들였고(H2) 서비스 흐름이 만든 데이터에는 위반이 없었다(H1, 분개 7건에서 점검 9개 모두 0, 제한 역할로 돌린 기존 시험 뒤 점검도 위반은 시험 도우미의 합성 데이터 2건뿐). 실제 버그는 찾지 못했다. 가드는 미래의 버그와 수동 SQL에 대한 보험이다
+- **추가 전용(A1)은 공짜에 가깝다**: INSERT에서는 트리거 함수가 한 번도 불리지 않는다(`pg_stat_user_functions`에 없음). 측정 차이(+0.1%(+0.001 ms), -5.9%(-0.053 ms), -11.1%(-0.074 ms))는 잡음 범위다
+- **균형 지연 트리거의 비용은 호출 수 × 호출당 인덱스 한 번 읽기다**: V7(A6)의 p50 증가는 W1 0.452 ms(+10.1%(+0.042 ms)), 처리량 -7.2%, W12 0.972 ms(+6.6%(+0.060 ms)), 처리량 +13.0%, W1 c = 4 0.650 ms(-2.7%(-0.018 ms)), 처리량 +2.7%다. 사전 등록 임계(≤ 25%이고 ≤ 0.3 ms) 안이다(`가드 비용`의 판정 표). WAL 레코드는 암과 무관하게 같다
+- **분개 트리거(A4)만으로는 부족하고 항목 트리거(A3)가 필요한 경우가 있다**(변이 M4): commit된 분개에 나중 transaction이 항목을 더해 불균형을 만드는 경우. 반대로 A3만으로는 항목 없는 분개를 못 막는다(변이 M3). 그래서 둘 다 둔다
+- **한 가지 예상 밖**: 지연 균형 트리거는 분개와 항목을 같은 transaction에서 쓰도록 강제하므로, 원시 SQL로 분개를 먼저 autocommit하던 시험 도우미 3개가 실패했다(서비스 흐름은 영향 없음). 시험 도우미를 고쳤다
+- **역할 분리는 코드 변경 없이 된다**: 런타임 역할은 DML만 받아도 앱이 끝까지 동작했고(역할 시험 3개, 기존 시험 157개 중 시험 안 DDL 외 실패 0) Flyway는 `spring.flyway.url/user/password`로 소유 계정을 쓴다(EXP-109 R1의 해법). 소유 계정이 쓰는 `DISABLE TRIGGER`를 막지는 못하므로 break-glass는 소유 계정의 권한이다
+- **복원은 절차로 증명했다**: 덤프 복원과 PITR 복원 모두 항목 해시와 점검이 일치했다. 시간과 RPO·RTO는 `백업·복원 훈련`의 표다. 같은 VM의 아카이브는 호스트 유실 보호를 증명하지 않는다
 
 ## 결정 (ADR-0100, D-179)
 
@@ -334,14 +334,14 @@ H6 참(Flyway 전용 연결은 앱 URL 옵션을 물려받지 않는다). EXP-10
 
 ## 한계
 
-- 단일 호스트(Apple Silicon, Colima VM, 다른 에이전트와 공유). 비용은 pgbench로 SQL 모양을 재현한 것이고 앱 전체 경로(HTTP, 판매자 잠금 경합, Hikari)가 아니다. 지연 절댓값은 맥락용이고 결론은 상대 증가와 건수로 낸다.
-- 비용 표에는 깨끗한 행(전후 `measure-lock.sh status`의 load1 ≤ 12, 다른 라벨 컨테이너 없음)만 넣었다. 처음 90행 중 80행은 다른 에이전트의 스택과 겹쳐 오염돼 뺐고, 잠금 구간에서 다시 채웠다. 칸마다 n을 표에 적었다.
-- 합성 원장은 실제 분포가 아니다(총액 10,000~14,900원, 판매자 200명, 분개당 항목 4개). 점검 시간은 크기 두 점(2.2천, 22.2만 분개)만 있어 선형인지는 모른다.
-- 복원 훈련의 WAL 아카이브는 같은 VM의 Docker 볼륨이다. 절차와 시간, 사고(논리 오류) 직전으로의 복원은 증명하지만 호스트·디스크 유실에 대한 보호는 증명하지 않는다. 그 보호는 아카이브를 다른 저장소에 두어야 성립한다.
-- PayPal 대조 절차는 기존 복구 상태와 대사 기능을 읽고 쓴 제안이다. 실제 PayPal과 대조하지 않았다(Live gate LG-1, D-170). 지급이 복원 시각 앞뒤에 걸친 경우의 PayPal 쪽 멱등 동작은 확인하지 못했다.
-- 모든 시험의 소유 계정은 슈퍼유저(Testcontainers 기본)다. 운영에서 소유 계정이 비슈퍼유저일 때 V7 적용(`CREATE FUNCTION`, `CREATE TRIGGER` 권한)과 `ALTER TABLE ... DISABLE TRIGGER`(테이블 소유자)는 시험하지 않았다.
-- `compose.yaml`로 앱을 띄워 역할 분리를 끝까지 돌리지는 않았다. 설정은 Testcontainers 구성(시험)과 같은 환경 변수로 문서화했다.
-- 이벤트 소싱·외부 원장 서비스(TigerBeetle 등)와 동기 복제는 이번 범위 밖이다(별도 시스템 도입, 단일 PostgreSQL 결정과 충돌). 동기 복제의 RPO 0은 측정하지 않았고 주장하지 않는다.
+- 단일 호스트(Apple Silicon, Colima VM, 다른 에이전트와 공유). 비용은 pgbench로 SQL 모양을 재현한 것이고 앱 전체 경로(HTTP, 판매자 잠금 경합, Hikari)가 아니다. 지연 절댓값은 맥락용이고 결론은 상대 증가와 건수로 낸다
+- 비용 표에는 깨끗한 행(전후 `measure-lock.sh status`의 load1 ≤ 12, 다른 라벨 컨테이너 없음)만 넣었다. 처음 90행 중 80행은 다른 에이전트의 스택과 겹쳐 오염돼 뺐고, 잠금 구간에서 다시 채웠다. 칸마다 n을 표에 적었다
+- 합성 원장은 실제 분포가 아니다(총액 10,000~14,900원, 판매자 200명, 분개당 항목 4개). 점검 시간은 크기 두 점(2.2천, 22.2만 분개)만 있어 선형인지는 모른다
+- 복원 훈련의 WAL 아카이브는 같은 VM의 Docker 볼륨이다. 절차와 시간, 사고(논리 오류) 직전으로의 복원은 증명하지만 호스트·디스크 유실에 대한 보호는 증명하지 않는다. 그 보호는 아카이브를 다른 저장소에 두어야 성립한다
+- PayPal 대조 절차는 기존 복구 상태와 대사 기능을 읽고 쓴 제안이다. 실제 PayPal과 대조하지 않았다(Live gate LG-1, D-170). 지급이 복원 시각 앞뒤에 걸친 경우의 PayPal 쪽 멱등 동작은 확인하지 못했다
+- 모든 시험의 소유 계정은 슈퍼유저(Testcontainers 기본)다. 운영에서 소유 계정이 비슈퍼유저일 때 V7 적용(`CREATE FUNCTION`, `CREATE TRIGGER` 권한)과 `ALTER TABLE ... DISABLE TRIGGER`(테이블 소유자)는 시험하지 않았다
+- `compose.yaml`로 앱을 띄워 역할 분리를 끝까지 돌리지는 않았다. 설정은 Testcontainers 구성(시험)과 같은 환경 변수로 문서화했다
+- 이벤트 소싱·외부 원장 서비스(TigerBeetle 등)와 동기 복제는 이번 범위 밖이다(별도 시스템 도입, 단일 PostgreSQL 결정과 충돌). 동기 복제의 RPO 0은 측정하지 않았고 주장하지 않는다
 
 ## 주장 표
 
@@ -367,22 +367,22 @@ H6 참(Flyway 전용 연결은 앱 URL 옵션을 물려받지 않는다). EXP-10
 
 ### 비용 측정 구동기(`bench`)
 
-- 컨테이너 하나(`postgres:18.6`)에 V1~V6을 적용한 템플릿 데이터베이스 `tpl`을 만들고, run마다 `CREATE DATABASE <암> TEMPLATE tpl`로 새 데이터베이스를 만든 뒤 암의 DDL을 적용한다. 암의 DDL은 V7의 문장과 같다: A1 = 함수 `reject_settlement_ledger_mutation()`과 세 테이블의 행 트리거(`BEFORE DELETE OR UPDATE`)·문 트리거(`BEFORE TRUNCATE`) 6개, A3 = 함수 `assert_settlement_journal_balanced()`와 `settlement_entry`의 `AFTER INSERT ... DEFERRABLE INITIALLY DEFERRED` 제약 트리거, A4 = 같은 함수와 `settlement_journal`의 같은 제약 트리거, A5 = A1 + A4, A6 = A1 + A3 + A4.
-- 한 run: `CHECKPOINT` → 3 s 예열(`pgbench -n -f <워크로드> -c C -j C -T 3`) → `CHECKPOINT` → `pg_current_wal_lsn()` 기록 → `pgbench -n -f <워크로드> -c C -j C -T <T> -l --log-prefix`(컨테이너 안) → `pg_current_wal_lsn()` 기록. 지표: 처리량 = 로그 줄 수 ÷ T, p50·p95 = 로그의 3번째 열(μs) 백분위, 분개당 WAL = `pg_wal_lsn_diff`를 줄 수로 나눈 값. 암 순서는 run마다 시드 고정 난수로 섞었다. run마다 직전과 직후에 `measure-lock.sh status`(load1, 다른 라벨 컨테이너)를 기록했다. 처음 run 1~5(T = 12 s, 예열 3 s)는 다른 에이전트의 라벨 스택이 겹쳐 대부분 오염돼 깨끗한 10행만 남기고, 잠금 구간에서 run 6부터 T = 6 s, 예열 2 s로 채웠다. 잠금 구간 앞부분도 상대 에이전트의 컨테이너 2개가 남아 있어 오염돼 W1(c = 1)에 run 30~33, W12(c = 1)에 run 40~41을 보충했다.
-- 깨끗한 run의 기준: 전후 load1 ≤ 12이고 다른 라벨 컨테이너 없음.
-- W1(capture 모양) 한 transaction: `BEGIN; INSERT INTO settlement_journal (source_order_id, source_attempt_id, seller_id, currency, gross_amount_won, recorded_at, fee_amount_won, reserve_amount_won, fee_rate_bps, reserve_rate_bps) VALUES (gen_random_uuid(), gen_random_uuid(), <판매자>, 'KRW', 10000, now(), 1000, 1000, 1000, 1000) RETURNING journal_id \gset` 다음 `settlement_entry` 4건(`PSP_CLEARING` 차변 10000, `SELLER_PAYABLE` 대변 8000, `PLATFORM_FEE` 대변 1000, `SELLER_RESERVE` 대변 1000) INSERT, `COMMIT;`. W12는 총액 30000의 분개 1건 + 판매자 3명 각각 같은 4건(항목 12건).
-- 고정 건수 WAL 측정: 같은 암·워크로드를 `CHECKPOINT` 뒤 `pgbench -n -f <워크로드> -c 1 -j 1 -t 10000`(W12는 5000)으로 돌리고 시작·끝 LSN 사이를 `pg_get_wal_stats(시작, 끝)`(`CREATE EXTENSION pg_walinspect`)로 읽어 레코드 수, 크기, FPI 크기를 분개 수로 나눴다(부하와 무관). 처음에 쓴 `pg_stat_wal` 방식은 autovacuum 같은 다른 WAL이 섞여 run마다 레코드 수가 흔들려(A6 한 run이 분개당 33.9) 버렸다.
+- 컨테이너 하나(`postgres:18.6`)에 V1~V6을 적용한 템플릿 데이터베이스 `tpl`을 만들고, run마다 `CREATE DATABASE <암> TEMPLATE tpl`로 새 데이터베이스를 만든 뒤 암의 DDL을 적용한다. 암의 DDL은 V7의 문장과 같다: A1 = 함수 `reject_settlement_ledger_mutation()`과 세 테이블의 행 트리거(`BEFORE DELETE OR UPDATE`)·문 트리거(`BEFORE TRUNCATE`) 6개, A3 = 함수 `assert_settlement_journal_balanced()`와 `settlement_entry`의 `AFTER INSERT ... DEFERRABLE INITIALLY DEFERRED` 제약 트리거, A4 = 같은 함수와 `settlement_journal`의 같은 제약 트리거, A5 = A1 + A4, A6 = A1 + A3 + A4
+- 한 run: `CHECKPOINT` → 3 s 예열(`pgbench -n -f <워크로드> -c C -j C -T 3`) → `CHECKPOINT` → `pg_current_wal_lsn()` 기록 → `pgbench -n -f <워크로드> -c C -j C -T <T> -l --log-prefix`(컨테이너 안) → `pg_current_wal_lsn()` 기록. 지표: 처리량 = 로그 줄 수 ÷ T, p50·p95 = 로그의 3번째 열(μs) 백분위, 분개당 WAL = `pg_wal_lsn_diff`를 줄 수로 나눈 값. 암 순서는 run마다 시드 고정 난수로 섞었다. run마다 직전과 직후에 `measure-lock.sh status`(load1, 다른 라벨 컨테이너)를 기록했다. 처음 run 1~5(T = 12 s, 예열 3 s)는 다른 에이전트의 라벨 스택이 겹쳐 대부분 오염돼 깨끗한 10행만 남기고, 잠금 구간에서 run 6부터 T = 6 s, 예열 2 s로 채웠다. 잠금 구간 앞부분도 상대 에이전트의 컨테이너 2개가 남아 있어 오염돼 W1(c = 1)에 run 30~33, W12(c = 1)에 run 40~41을 보충했다
+- 깨끗한 run의 기준: 전후 load1 ≤ 12이고 다른 라벨 컨테이너 없음
+- W1(capture 모양) 한 transaction: `BEGIN; INSERT INTO settlement_journal (source_order_id, source_attempt_id, seller_id, currency, gross_amount_won, recorded_at, fee_amount_won, reserve_amount_won, fee_rate_bps, reserve_rate_bps) VALUES (gen_random_uuid(), gen_random_uuid(), <판매자>, 'KRW', 10000, now(), 1000, 1000, 1000, 1000) RETURNING journal_id \gset` 다음 `settlement_entry` 4건(`PSP_CLEARING` 차변 10000, `SELLER_PAYABLE` 대변 8000, `PLATFORM_FEE` 대변 1000, `SELLER_RESERVE` 대변 1000) INSERT, `COMMIT;`. W12는 총액 30000의 분개 1건 + 판매자 3명 각각 같은 4건(항목 12건)
+- 고정 건수 WAL 측정: 같은 암·워크로드를 `CHECKPOINT` 뒤 `pgbench -n -f <워크로드> -c 1 -j 1 -t 10000`(W12는 5000)으로 돌리고 시작·끝 LSN 사이를 `pg_get_wal_stats(시작, 끝)`(`CREATE EXTENSION pg_walinspect`)로 읽어 레코드 수, 크기, FPI 크기를 분개 수로 나눴다(부하와 무관). 처음에 쓴 `pg_stat_wal` 방식은 autovacuum 같은 다른 WAL이 섞여 run마다 레코드 수가 흔들려(A6 한 run이 분개당 33.9) 버렸다
 
 ### 합성 원장 생성기(`gen_ledger.sql`)와 복원 훈련
 
-- 판매자 200명, capture 분개 N건(항목 4개: 위 W1의 분배, 총액 10,000 + (g mod 50) × 100원, 수수료·보류 10%), 그중 10번째마다 환불 분개 1건(2,000원, 예약 `POSTED`, 항목 2개: `PSP_CLEARING` 대변·`SELLER_PAYABLE` 차변), N/100건의 확정 지급과 지급 분개(항목 4개: 환율 반올림 5, 제공자 수수료 12). V6 스키마에 넣은 뒤 V7을 적용했다(V7 아래에서 분개와 항목을 서로 다른 문장으로 commit하면 지연 균형 트리거가 거절하기 때문). N = 200,000이면 분개 222,000건, 항목 약 848,000건이다.
-- `pg_dump -Fc`/`pg_restore`: `pg_dump -U atlas -Fc -f drill.dump drill`, `pg_restore -U atlas -d restored -j 1|4 --no-owner drill.dump`, 복원 뒤 `ledger-audit.sql`.
-- PITR: 컨테이너를 `archive_mode=on`, `archive_command='test ! -f /archive/%f && cp %p /archive/%f'`, `archive_timeout=60`으로 띄우고, 합성 데이터 적재와 V7 적용 뒤 `pg_basebackup -D /base/data -Fp -X stream -c fast`, 기준 이후 `pgbench`(W1, c=2, 10 s)로 분개를 더하고 기준 시각과 행 수를 기록, 3 s 뒤 사고(`SET LOCAL session_replication_role = replica; DELETE FROM settlement_entry WHERE account_code = 'PLATFORM_FEE' AND amount_won = 1000;`)를 넣고 `pg_switch_wal()`로 아카이브한 다음 서버를 멈추고, 베이스 백업 복사본에 `recovery.signal`과 `restore_command = 'cp /archive/%f %p'`, `recovery_target_time = '<기준 시각>'`, `recovery_target_action = 'promote'`를 주고 새 컨테이너로 시작해 승격(`pg_is_in_recovery()`가 거짓)까지의 시간을 쟀다.
+- 판매자 200명, capture 분개 N건(항목 4개: 위 W1의 분배, 총액 10,000 + (g mod 50) × 100원, 수수료·보류 10%), 그중 10번째마다 환불 분개 1건(2,000원, 예약 `POSTED`, 항목 2개: `PSP_CLEARING` 대변·`SELLER_PAYABLE` 차변), N/100건의 확정 지급과 지급 분개(항목 4개: 환율 반올림 5, 제공자 수수료 12). V6 스키마에 넣은 뒤 V7을 적용했다(V7 아래에서 분개와 항목을 서로 다른 문장으로 commit하면 지연 균형 트리거가 거절하기 때문). N = 200,000이면 분개 222,000건, 항목 약 848,000건이다
+- `pg_dump -Fc`/`pg_restore`: `pg_dump -U atlas -Fc -f drill.dump drill`, `pg_restore -U atlas -d restored -j 1|4 --no-owner drill.dump`, 복원 뒤 `ledger-audit.sql`
+- PITR: 컨테이너를 `archive_mode=on`, `archive_command='test ! -f /archive/%f && cp %p /archive/%f'`, `archive_timeout=60`으로 띄우고, 합성 데이터 적재와 V7 적용 뒤 `pg_basebackup -D /base/data -Fp -X stream -c fast`, 기준 이후 `pgbench`(W1, c=2, 10 s)로 분개를 더하고 기준 시각과 행 수를 기록, 3 s 뒤 사고(`SET LOCAL session_replication_role = replica; DELETE FROM settlement_entry WHERE account_code = 'PLATFORM_FEE' AND amount_won = 1000;`)를 넣고 `pg_switch_wal()`로 아카이브한 다음 서버를 멈추고, 베이스 백업 복사본에 `recovery.signal`과 `restore_command = 'cp /archive/%f %p'`, `recovery_target_time = '<기준 시각>'`, `recovery_target_action = 'promote'`를 주고 새 컨테이너로 시작해 승격(`pg_is_in_recovery()`가 거짓)까지의 시간을 쟀다
 
 ### 기타 일회성 구동
 
-- 변이 구동기: 위 표의 변이 10개를 파일에 적용하고 `fullcheck.sh`로 대상 시험 클래스를 돌려 실패한 시험을 기록한 뒤 파일을 되돌렸다.
-- 제한 역할 실행기: 기존 시험 클래스 13개의 `spring.datasource.username/password`를 런타임 역할로, `spring.flyway.url/user/password`를 소유 계정으로 바꾸고, 속성 등록 직전에 `runtime-role.sql`을 컨테이너에서 실행하고 첫 시험 전에 한 번 더 실행하며(회수 적용), 시험마다 끝난 뒤 `ledger-audit.sql`을 돌려 위반 건수를 출력하게 하는 사본 패치(저장소 밖 작업 사본에서만 적용). 원장을 비우는 시험 3곳은 슈퍼유저 연결의 `session_replication_role = replica`를 쓰는 같은 방식을 썼다.
-- 트리거 함수 통계(`trackfn`): A6 데이터베이스에 `ALTER DATABASE ... SET track_functions = 'all'`을 하고 W1·W12를 `-c 1 -t 20000`으로 돌린 뒤 `pg_stat_user_functions`(호출 수, 총 시간, 호출당 시간)와 항목 4개 분개의 균형 점검 SELECT의 `EXPLAIN (ANALYZE, BUFFERS)`를 읽었다.
-- 위반 데이터 적용 훈련(H8): 합성 원장(N = 2,000)에 위반 2건을 주입하고 사전 점검, V7 적용, 수정 시도, 새 불균형 분개, break-glass 정정, 정정 뒤 점검을 순서대로 실행했다(이 문서의 해당 절이 출력이다).
-- 정정 분개 시제품(`rev`): V7 스키마에 `reverses_journal_id uuid UNIQUE REFERENCES settlement_journal` 열을 더하고 `settlement_journal_owner_xor`와 `settlement_entry_account_side` CHECK를 완화한 뒤, 원 분개의 항목 방향을 뒤집어 같은 transaction에서 넣었다.
+- 변이 구동기: 위 표의 변이 10개를 파일에 적용하고 `fullcheck.sh`로 대상 시험 클래스를 돌려 실패한 시험을 기록한 뒤 파일을 되돌렸다
+- 제한 역할 실행기: 기존 시험 클래스 13개의 `spring.datasource.username/password`를 런타임 역할로, `spring.flyway.url/user/password`를 소유 계정으로 바꾸고, 속성 등록 직전에 `runtime-role.sql`을 컨테이너에서 실행하고 첫 시험 전에 한 번 더 실행하며(회수 적용), 시험마다 끝난 뒤 `ledger-audit.sql`을 돌려 위반 건수를 출력하게 하는 사본 패치(저장소 밖 작업 사본에서만 적용). 원장을 비우는 시험 3곳은 슈퍼유저 연결의 `session_replication_role = replica`를 쓰는 같은 방식을 썼다
+- 트리거 함수 통계(`trackfn`): A6 데이터베이스에 `ALTER DATABASE ... SET track_functions = 'all'`을 하고 W1·W12를 `-c 1 -t 20000`으로 돌린 뒤 `pg_stat_user_functions`(호출 수, 총 시간, 호출당 시간)와 항목 4개 분개의 균형 점검 SELECT의 `EXPLAIN (ANALYZE, BUFFERS)`를 읽었다
+- 위반 데이터 적용 훈련(H8): 합성 원장(N = 2,000)에 위반 2건을 주입하고 사전 점검, V7 적용, 수정 시도, 새 불균형 분개, break-glass 정정, 정정 뒤 점검을 순서대로 실행했다(이 문서의 해당 절이 출력이다)
+- 정정 분개 시제품(`rev`): V7 스키마에 `reverses_journal_id uuid UNIQUE REFERENCES settlement_journal` 열을 더하고 `settlement_journal_owner_xor`와 `settlement_entry_account_side` CHECK를 완화한 뒤, 원 분개의 항목 방향을 뒤집어 같은 transaction에서 넣었다

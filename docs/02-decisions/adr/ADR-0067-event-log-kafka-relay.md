@@ -1,6 +1,6 @@
 # ADR-0067: 독립 consumer를 위한 xmin 안전 이벤트 로그와 Kafka relay
 
-- 상태: Accepted(구현 완료, Kafka relay는 옵트인·기본 꺼짐) — [EXP-061](../../03-experiments/EXP-061-event-log-fanout-and-replay.md)가 무손실을 검증하지 못했다는 지적을 재현으로 확인했고, xmin 안전 로그(V75, 현재는 `V1__baseline.sql`에 합쳐짐)와 lease 기반 Kafka relay를 구현해 통합 테스트 3건으로 확인했다.
+- 상태: Accepted(구현 완료, Kafka relay는 옵트인·기본 꺼짐) — [EXP-061](../../03-experiments/EXP-061-event-log-fanout-and-replay.md)가 무손실을 검증하지 못했다는 지적을 재현으로 확인했고, xmin 안전 로그(V75, 현재는 `V1__baseline.sql`에 합쳐짐)와 lease 기반 Kafka relay를 구현해 통합 테스트 3건으로 확인했다
 - 날짜: 2026-11-23
 - 관련 결정: [ADR-0053](ADR-0053-shared-infra-adoption-gates.md), [ADR-0046](ADR-0046-order-payment-transactional-outbox.md), [ADR-0066](ADR-0066-redis-admission-gate.md)
 - 근거 실험: [EXP-061](../../03-experiments/EXP-061-event-log-fanout-and-replay.md)
@@ -15,12 +15,12 @@
 
 ## 구현(2026-11-23)
 
-- V75(현재는 `V1__baseline.sql`에 합쳐짐): `order_inventory_event`(`tx_id xid8`, 전이마다 trigger가 같은 트랜잭션에서 한 건 기록), `order_inventory_event_cursor`(consumer group별 cursor와 relay lease).
-- 읽기: `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 아래만 `(tx_id, event_seq)` 순으로 읽는다. DB 안 consumer는 이 cursor로, 외부 consumer는 Kafka relay로 받는다.
-- relay(`atlas.order-inventory-reservation.event-relay.enabled`, 기본 꺼짐): lease 선점 → 짧은 읽기 트랜잭션 → **트랜잭션 없이** Kafka 전송(acks=all) → 같은 lease일 때만 cursor 전진. 전송 실패 시 cursor는 그대로라 재시도로 전달되고, 중복은 `event-id`(`workflowId:aggregateVersion`) 헤더로 consumer가 걸러낸다. 키는 workflowId라 workflow 안의 순서가 보존된다. 기본값은 topic `atlas.order-inventory.events`, batch-size 500, poll-interval PT0.2S, send-timeout PT10S, lease-duration PT30S다.
-- 통합 테스트 3건: `ReservationEventReadIntegrationTest`(쓰기 8개 × 40건 = 320건, 커밋 전 0~15ms 임의 지연, 열린 트랜잭션 1개를 둔 채 읽어 `consumed == committed`와 열린 트랜잭션의 행 비노출 확인), `ReservationEventTriggerIntegrationTest`(상태 변화당 정확히 1건, 연속 version), `ReservationEventKafkaIntegrationTest`(`apache/kafka:3.9.1` 컨테이너, 전송 실패 시 cursor 보존과 재시도 전달, stale lease 거부). 이 테스트들은 정정 재현(1,013건 손실)과 같은 조건이 아니다.
-- 알려진 비용: 장기·idle-in-transaction 트랜잭션이 xmin을 붙잡으면 모든 consumer가 멈춘다. gauge `atlas.order.inventory.event.relay.stalled_seconds`/`lag_events`로 보고 `idle_in_transaction_session_timeout`으로 방어한다.
-- 한계: 동일 workflow 이벤트의 순서가 드물게 뒤집힐 수 있다(낮은 xid가 행 잠금을 늦게 얻는 경우). consumer는 `aggregate_version`으로 적용 순서를 맞춘다.
+- V75(현재는 `V1__baseline.sql`에 합쳐짐): `order_inventory_event`(`tx_id xid8`, 전이마다 trigger가 같은 트랜잭션에서 한 건 기록), `order_inventory_event_cursor`(consumer group별 cursor와 relay lease)
+- 읽기: `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 아래만 `(tx_id, event_seq)` 순으로 읽는다. DB 안 consumer는 이 cursor로, 외부 consumer는 Kafka relay로 받는다
+- relay(`atlas.order-inventory-reservation.event-relay.enabled`, 기본 꺼짐): lease 선점 → 짧은 읽기 트랜잭션 → **트랜잭션 없이** Kafka 전송(acks=all) → 같은 lease일 때만 cursor 전진. 전송 실패 시 cursor는 그대로라 재시도로 전달되고, 중복은 `event-id`(`workflowId:aggregateVersion`) 헤더로 consumer가 걸러낸다. 키는 workflowId라 workflow 안의 순서가 보존된다. 기본값은 topic `atlas.order-inventory.events`, batch-size 500, poll-interval PT0.2S, send-timeout PT10S, lease-duration PT30S다
+- 통합 테스트 3건: `ReservationEventReadIntegrationTest`(쓰기 8개 × 40건 = 320건, 커밋 전 0~15ms 임의 지연, 열린 트랜잭션 1개를 둔 채 읽어 `consumed == committed`와 열린 트랜잭션의 행 비노출 확인), `ReservationEventTriggerIntegrationTest`(상태 변화당 정확히 1건, 연속 version), `ReservationEventKafkaIntegrationTest`(`apache/kafka:3.9.1` 컨테이너, 전송 실패 시 cursor 보존과 재시도 전달, stale lease 거부). 이 테스트들은 정정 재현(1,013건 손실)과 같은 조건이 아니다
+- 알려진 비용: 장기·idle-in-transaction 트랜잭션이 xmin을 붙잡으면 모든 consumer가 멈춘다. gauge `atlas.order.inventory.event.relay.stalled_seconds`/`lag_events`로 보고 `idle_in_transaction_session_timeout`으로 방어한다
+- 한계: 동일 workflow 이벤트의 순서가 드물게 뒤집힐 수 있다(낮은 xid가 행 잠금을 늦게 얻는 경우). consumer는 `aggregate_version`으로 적용 순서를 맞춘다
 
 ## 문제
 
@@ -28,21 +28,21 @@
 
 ## 결정
 
-- 독립 offset·재생이 필요한 consumer의 기본 경로는 order DB의 append-only 이벤트 로그(V75 `order_inventory_event`, V11부터 DB가 UPDATE·DELETE·TRUNCATE를 거절: [ADR-0105](ADR-0105-audit-table-append-only-guards.md))와 consumer group별 cursor(`order_inventory_event_cursor`)다. **cursor는 xmin 안전 방식이어야 한다.** 이 로그, trigger, cursor는 구현됐고 위 통합 테스트로 확인했다.
-- Kafka relay는 옵트인(`atlas.order-inventory-reservation.event-relay.enabled`, 기본 꺼짐)으로 구현했다. 소비자가 다른 서비스·DB에 있어 order DB를 직접 읽을 수 없는 경우(아래 조건 1)를 위해 둔 것이고, 기본 구성에는 브로커 의존이 없다.
-- Kafka를 기본 경로로 올리지 않는 근거는 아래 측정이다. 아래 세 조건 중 하나가 측정으로 확인되면 이 결정을 다시 본다.
-- 측정 하네스(`load-tests/run-event-log-fanout.sh`)와 정정 재현(`load-tests/event-log-gap-check.sh`)은 저장소에 둔다.
-- 이 문서의 이전 판은 "Kafka를 도입하지 않고 로그 테이블과 trigger도 만들지 않는다(잠정)"였다. 같은 날 정정과 구현으로 로그·trigger·cursor·옵트인 relay를 갖추도록 바꿨다([decision-log](../../00-governance/decision-log.md) D-132 → D-134).
+- 독립 offset·재생이 필요한 consumer의 기본 경로는 order DB의 append-only 이벤트 로그(V75 `order_inventory_event`, V11부터 DB가 UPDATE·DELETE·TRUNCATE를 거절: [ADR-0105](ADR-0105-audit-table-append-only-guards.md))와 consumer group별 cursor(`order_inventory_event_cursor`)다. **cursor는 xmin 안전 방식이어야 한다.** 이 로그, trigger, cursor는 구현됐고 위 통합 테스트로 확인했다
+- Kafka relay는 옵트인(`atlas.order-inventory-reservation.event-relay.enabled`, 기본 꺼짐)으로 구현했다. 소비자가 다른 서비스·DB에 있어 order DB를 직접 읽을 수 없는 경우(아래 조건 1)를 위해 둔 것이고, 기본 구성에는 브로커 의존이 없다
+- Kafka를 기본 경로로 올리지 않는 근거는 아래 측정이다. 아래 세 조건 중 하나가 측정으로 확인되면 이 결정을 다시 본다
+- 측정 하네스(`load-tests/run-event-log-fanout.sh`)와 정정 재현(`load-tests/event-log-gap-check.sh`)은 저장소에 둔다
+- 이 문서의 이전 판은 "Kafka를 도입하지 않고 로그 테이블과 trigger도 만들지 않는다(잠정)"였다. 같은 날 정정과 구현으로 로그·trigger·cursor·옵트인 relay를 갖추도록 바꿨다([decision-log](../../00-governance/decision-log.md) D-132 → D-134)
 
 ## 근거
 
 [EXP-061](../../03-experiments/EXP-061-event-log-fanout-and-replay.md)(합성 이벤트, 단일 호스트, 구성당 1~2회, 쓰기 pgbench 연결 4개, PostgreSQL 2 CPU/2 GiB):
 
-- 500건/s·consumer 3개(batch 500·poll 200ms)에서 lag 최대는 2회 모두 98건과 104건, 종료 시 lag은 5건과 29건이었다.
-- 10,000건/s·consumer 12개(batch 5,000·poll 100ms)에서 lag 최대는 2회 모두 1,229건과 968건(약 0.12초치 이하), 종료 시 lag은 951건과 90건이었다. 같은 쓰기 속도에서 batch 500·poll 200ms이면 lag이 226,209건까지 늘었다.
-- 중간 측정(5,000건/s 이상)에서 lag이 커진 것은 harness의 소비자 설정 한계였다. 연결당 500건/0.2초 = 2,500건/s가 상한이고, consumer를 3개에서 12개로 늘려도 lag이 75,276건과 76,284건으로 거의 같았다. PostgreSQL 한계가 아니다.
-- 재생은 행 수 기준 약 80만~330만 건/s였다. payload 전송을 뺀 상한 추정이고 원본 출력은 보관하지 않았다.
-- 이 수치는 trigger·앱 경로 오버헤드, Kafka relay의 처리량·지연을 포함하지 않는다.
+- 500건/s·consumer 3개(batch 500·poll 200ms)에서 lag 최대는 2회 모두 98건과 104건, 종료 시 lag은 5건과 29건이었다
+- 10,000건/s·consumer 12개(batch 5,000·poll 100ms)에서 lag 최대는 2회 모두 1,229건과 968건(약 0.12초치 이하), 종료 시 lag은 951건과 90건이었다. 같은 쓰기 속도에서 batch 500·poll 200ms이면 lag이 226,209건까지 늘었다
+- 중간 측정(5,000건/s 이상)에서 lag이 커진 것은 harness의 소비자 설정 한계였다. 연결당 500건/0.2초 = 2,500건/s가 상한이고, consumer를 3개에서 12개로 늘려도 lag이 75,276건과 76,284건으로 거의 같았다. PostgreSQL 한계가 아니다
+- 재생은 행 수 기준 약 80만~330만 건/s였다. payload 전송을 뺀 상한 추정이고 원본 출력은 보관하지 않았다
+- 이 수치는 trigger·앱 경로 오버헤드, Kafka relay의 처리량·지연을 포함하지 않는다
 
 ## 대안과 절충
 

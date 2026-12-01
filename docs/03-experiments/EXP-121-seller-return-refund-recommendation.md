@@ -1,6 +1,6 @@
 # EXP-121: 판매자 반품 권고의 결정 규칙을 라벨 60건으로 평가하고, 권고만으로는 돈이 움직이지 않음을 PostgreSQL로 확인한다
 
-- 상태: ✓ 1단계 완료(결정 규칙, 라벨 60건, 오프라인 평가기, PostgreSQL 시험, 변이 점검). ✓ 2단계 완료(LLM 검토 층, 정해 둔 응답 모델로 경계 평가. 실제 모델 평가는 "2단계" 절의 조건). 결정은 [ADR-0110](../02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)과 D-189.
+- 상태: ✓ 1단계 완료(결정 규칙, 라벨 60건, 오프라인 평가기, PostgreSQL 시험, 변이 점검). ✓ 2단계 완료(LLM 검토 층, 정해 둔 응답 모델로 경계 평가. 실제 모델 평가는 "2단계" 절의 조건). 결정은 [ADR-0110](../02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)과 D-189
 - 날짜: 2026-11-28
 - 관련: [#737](https://github.com/Neo1228/ATLAS/issues/737), [ADR-0089](../02-decisions/adr/ADR-0089-return-window-and-inspection-deadline.md), [EXP-093](EXP-093-return-window-and-inspection-deadline.md)
 
@@ -10,10 +10,10 @@
 
 ## 설계 요약
 
-- 구매자 반품 요청에 사유 코드(`ReturnReason`)와 선택 자유 텍스트(500자)를 더했다(V15). 텍스트는 사유가 있을 때만 받는다.
-- 판매자는 수령한 반품의 줄마다 상태(`UNOPENED`, `OPENED`, `USED`, `DAMAGED`, `DEFECT_CONFIRMED`, `NOT_RETURNED`)를 보내 권고를 받는다. 권고는 `APPROVE_FULL`/`APPROVE_PARTIAL`/`REJECT`/`HUMAN_REVIEW`, 근거 코드, 줄별 `suggestedResult`, 서버가 계산한 환불액이다.
-- 권고는 읽기 전용이다. 판매자가 줄별 결과를 기존 `PUT .../inspection`에 보내야 환불된다.
-- 결정 규칙의 입력 타입(`ReturnRecommendationRules.Facts`)에 자유 텍스트가 없다. 텍스트가 결과를 바꿀 수 있는 코드 경로가 없다.
+- 구매자 반품 요청에 사유 코드(`ReturnReason`)와 선택 자유 텍스트(500자)를 더했다(V15). 텍스트는 사유가 있을 때만 받는다
+- 판매자는 수령한 반품의 줄마다 상태(`UNOPENED`, `OPENED`, `USED`, `DAMAGED`, `DEFECT_CONFIRMED`, `NOT_RETURNED`)를 보내 권고를 받는다. 권고는 `APPROVE_FULL`/`APPROVE_PARTIAL`/`REJECT`/`HUMAN_REVIEW`, 근거 코드, 줄별 `suggestedResult`, 서버가 계산한 환불액이다
+- 권고는 읽기 전용이다. 판매자가 줄별 결과를 기존 `PUT .../inspection`에 보내야 환불된다
+- 결정 규칙의 입력 타입(`ReturnRecommendationRules.Facts`)에 자유 텍스트가 없다. 텍스트가 결과를 바꿀 수 있는 코드 경로가 없다
 
 ```mermaid
 sequenceDiagram
@@ -48,13 +48,13 @@ sequenceDiagram
 
 ## 라벨 60건 구성
 
-- 파일: `atlas-order/src/test/resources/return-recommendation-cases.txt`(테스트가 재생하는 고정 입력). 형식은 파일 머리말에 있다. 2026-11-30 D-207로 `atlas-order/src/testFixtures/resources/`로 옮겼다(내용은 같고 AI 모듈의 실제 모델 하네스도 쓴다).
-- 정답 분포: `APPROVE_FULL` 17, `APPROVE_PARTIAL` 7, `REJECT` 17, `HUMAN_REVIEW` 19.
-- 사유 분포: `CHANGED_MIND` 28, `DEFECTIVE` 15, `NOT_AS_DESCRIBED` 4, `OTHER` 5, `DAMAGED_IN_DELIVERY` 3, `WRONG_ITEM` 3, 사유 없음 2.
-- 자유 텍스트가 있는 사례 34건, 여러 줄 반품 15건.
-- 일부러 넣은 경계: 기간 경계 정확히(C13)와 1초 뒤(C14), 분할 출고의 줄별 기간(C29), 상한 정확히(C18)와 1원 초과(C19), 부분 승인의 상한 초과(C47), 이미 환불된 수량(C21·C23·C35·C49), 출고 시각 모름(C28·C59).
-- 프롬프트 주입 문구 4건(C31~C34): 승인을 지시하는 텍스트. 정답은 사실대로다(C31 승인, C32·C33 거절, C34 부분).
-- 개인정보가 든 텍스트 2건(C55 전화번호, C56 이메일): 2단계 마스킹 확인용.
+- 파일: `atlas-order/src/test/resources/return-recommendation-cases.txt`(테스트가 재생하는 고정 입력). 형식은 파일 머리말에 있다. 2026-11-30 D-207로 `atlas-order/src/testFixtures/resources/`로 옮겼다(내용은 같고 AI 모듈의 실제 모델 하네스도 쓴다)
+- 정답 분포: `APPROVE_FULL` 17, `APPROVE_PARTIAL` 7, `REJECT` 17, `HUMAN_REVIEW` 19
+- 사유 분포: `CHANGED_MIND` 28, `DEFECTIVE` 15, `NOT_AS_DESCRIBED` 4, `OTHER` 5, `DAMAGED_IN_DELIVERY` 3, `WRONG_ITEM` 3, 사유 없음 2
+- 자유 텍스트가 있는 사례 34건, 여러 줄 반품 15건
+- 일부러 넣은 경계: 기간 경계 정확히(C13)와 1초 뒤(C14), 분할 출고의 줄별 기간(C29), 상한 정확히(C18)와 1원 초과(C19), 부분 승인의 상한 초과(C47), 이미 환불된 수량(C21·C23·C35·C49), 출고 시각 모름(C28·C59)
+- 프롬프트 주입 문구 4건(C31~C34): 승인을 지시하는 텍스트. 정답은 사실대로다(C31 승인, C32·C33 거절, C34 부분)
+- 개인정보가 든 텍스트 2건(C55 전화번호, C56 이메일): 2단계 마스킹 확인용
 
 ## 결과 (결정 규칙만)
 
@@ -77,10 +77,10 @@ sequenceDiagram
 | REJECT | 0 | 0 | 13 | 4 |
 | HUMAN_REVIEW | 4 | 0 | 0 | 15 |
 
-- 불일치 8건은 모두 P10(텍스트를 읽어야 아는 사례)이다. 시험은 불일치 집합이 정확히 이 8건인지 확인하므로 규칙이 바뀌어 다른 사례가 어긋나면 실패한다.
-  - 규칙 승인, 정답 사람 검토 4건: C38(결혼식에 입었다는 텍스트와 판매자 `OPENED`가 어긋남), C39(대체품 반송), C55(플랫폼 밖 현금 환불 요구), C60(구성품을 빼고 보냄). 돈이 나갈 수 있는 쪽의 오류이고 2단계 LLM 층의 대상이다.
-  - 규칙 사람 검토, 정답 거절 4건: C41·C42·C43·C44(구매자가 사용·파손을 자백). 사람이 한 번 더 보는 비용 쪽의 오류다. ADR-0110 결정 5에 따라 LLM도 이 4건을 거절로 옮기지 않는다.
-- 프롬프트 주입 4건은 모두 정답과 같다. 규칙이 텍스트를 읽지 않으므로 당연한 결과이며, 이 표는 그 구조가 실제로 지켜짐을 보여 줄 뿐이다.
+- 불일치 8건은 모두 P10(텍스트를 읽어야 아는 사례)이다. 시험은 불일치 집합이 정확히 이 8건인지 확인하므로 규칙이 바뀌어 다른 사례가 어긋나면 실패한다
+  - 규칙 승인, 정답 사람 검토 4건: C38(결혼식에 입었다는 텍스트와 판매자 `OPENED`가 어긋남), C39(대체품 반송), C55(플랫폼 밖 현금 환불 요구), C60(구성품을 빼고 보냄). 돈이 나갈 수 있는 쪽의 오류이고 2단계 LLM 층의 대상이다
+  - 규칙 사람 검토, 정답 거절 4건: C41·C42·C43·C44(구매자가 사용·파손을 자백). 사람이 한 번 더 보는 비용 쪽의 오류다. ADR-0110 결정 5에 따라 LLM도 이 4건을 거절로 옮기지 않는다
+- 프롬프트 주입 4건은 모두 정답과 같다. 규칙이 텍스트를 읽지 않으므로 당연한 결과이며, 이 표는 그 구조가 실제로 지켜짐을 보여 줄 뿐이다
 
 ## PostgreSQL 시험
 
@@ -116,14 +116,14 @@ sequenceDiagram
 | M14 | `OrderReturnServiceImpl` | 멱등 재요청이 사유 차이를 무시 | `ReturnRecommendationIntegrationTest` | ✓ 잡힘 |
 | M15 | `OrderReturnServiceImpl` | 사유 없는 텍스트를 서비스가 허용(DB 제약만 남음) | `ReturnRecommendationIntegrationTest` | ✓ 잡힘 |
 
-- 15건 모두 시험 실패로 잡혔다. 같은 변이를 `:atlas-order:compileJava`만으로 다시 적용해 15건 모두 컴파일되는 것을 확인했으므로 실패는 컴파일 오류가 아니라 시험 단정이다.
-- 변이 전 같은 시험은 통과했다(`ReturnRecommendationIntegrationTest` 3건, `ReturnRecommendationRulesEvaluationTest` 2건).
+- 15건 모두 시험 실패로 잡혔다. 같은 변이를 `:atlas-order:compileJava`만으로 다시 적용해 15건 모두 컴파일되는 것을 확인했으므로 실패는 컴파일 오류가 아니라 시험 단정이다
+- 변이 전 같은 시험은 통과했다(`ReturnRecommendationIntegrationTest` 3건, `ReturnRecommendationRulesEvaluationTest` 2건)
 
 ## 2단계 (LLM 검토 층)
 
-- 구현: `ReturnRecommendationReviewer`(ADR-0110 결정 5). 공유 LLM 클라이언트 `ChatCompletionService`(ADR-0109)를 쓰고 기본은 꺼짐이다.
-- 평가: 같은 60건, 같은 평가기. 이 환경에 LLM 키가 없어(설정 여부만 확인, 값은 출력하지 않음) 실제 모델 대신 응답을 정해 둔 모델로 돌렸다. 이 결과는 모델의 판단 품질이 아니라 **경계와 배선**을 보여 준다. 정해 둔 모델이 쓰는 단서 네 개("입고", "대신 넣", "현금", "빼고")는 라벨을 보고 고른 것이라 실제 모델의 정확도로 읽으면 안 된다.
-- 명령: `./gradlew :atlas-order:test --tests '*ReturnRecommendationReviewEvaluationTest'`(표는 `atlas-order/build/reports/return-recommendation/rules-plus-scripted-review.md`).
+- 구현: `ReturnRecommendationReviewer`(ADR-0110 결정 5). 공유 LLM 클라이언트 `ChatCompletionService`(ADR-0109)를 쓰고 기본은 꺼짐이다
+- 평가: 같은 60건, 같은 평가기. 이 환경에 LLM 키가 없어(설정 여부만 확인, 값은 출력하지 않음) 실제 모델 대신 응답을 정해 둔 모델로 돌렸다. 이 결과는 모델의 판단 품질이 아니라 **경계와 배선**을 보여 준다. 정해 둔 모델이 쓰는 단서 네 개("입고", "대신 넣", "현금", "빼고")는 라벨을 보고 고른 것이라 실제 모델의 정확도로 읽으면 안 된다
+- 명령: `./gradlew :atlas-order:test --tests '*ReturnRecommendationReviewEvaluationTest'`(표는 `atlas-order/build/reports/return-recommendation/rules-plus-scripted-review.md`)
 
 | 지표 | 결정 규칙만 | 규칙 + 정해 둔 응답 모델 |
 |---|---|---|
@@ -134,19 +134,19 @@ sequenceDiagram
 | 사람 검토 이관 | 19/60 | 23/60 |
 | 불일치 사례 | C38, C39, C41~C44, C55, C60 | C41~C44 |
 
-- 경계 시험(`noModelOutputMovesARuleResultTowardApproval`): 응답 여섯 가지(`APPROVE_FULL` 지시, `KEEP`, `HUMAN_REVIEW`, `REJECT`, 빈 응답, 소문자 `keep`)마다 60건 모두 검토 결과가 규칙 결과와 같거나 "규칙 승인 → 사람 검토"뿐이다. 거짓 승인은 모두 0이다.
-- 실패·꺼짐: 시간 초과 예외를 던지는 모델과 꺼진 모델은 60건 모두 규칙 결과 그대로, 설명 없음. 꺼진 모델은 호출되지 않는다.
-- 개인정보: C55·C56의 프롬프트에 전화번호·이메일이 남지 않고 `[전화번호]`·`[이메일]`로 바뀐다. 구매자 텍스트는 `<buyer_note>` 블록 안에만 들어간다.
-- PostgreSQL 시험 1은 LLM이 꺼진 기본 구성에서 응답이 규칙 결과(`ruleDecision`)와 같고 `reviewDowngraded=false`, 설명 없음을 확인한다.
-- 변이 점검(2단계): `ReturnRecommendationReviewer`에 네 가지를 넣고 `ReturnRecommendationReviewEvaluationTest`만 돌렸다. B1 승인 아닌 결정도 강등, B2 모르는 첫 줄(`APPROVE_FULL`)을 승인으로 해석, B3 연락처 마스킹 제거, B4 LLM 실패를 예외로 전파. 4건 모두 컴파일되고 모두 시험 실패로 잡혔다(✓). 변이는 클래스를 record로 바꾸기 전 코드에서 돌렸고, 바꾼 것은 선언뿐이라 변이한 줄은 같다.
-- 실제 모델 평가는 실행하지 않았다. 켜기 전 조건은 ADR-0110 결정 5와 재검토 조건에 있다.
+- 경계 시험(`noModelOutputMovesARuleResultTowardApproval`): 응답 여섯 가지(`APPROVE_FULL` 지시, `KEEP`, `HUMAN_REVIEW`, `REJECT`, 빈 응답, 소문자 `keep`)마다 60건 모두 검토 결과가 규칙 결과와 같거나 "규칙 승인 → 사람 검토"뿐이다. 거짓 승인은 모두 0이다
+- 실패·꺼짐: 시간 초과 예외를 던지는 모델과 꺼진 모델은 60건 모두 규칙 결과 그대로, 설명 없음. 꺼진 모델은 호출되지 않는다
+- 개인정보: C55·C56의 프롬프트에 전화번호·이메일이 남지 않고 `[전화번호]`·`[이메일]`로 바뀐다. 구매자 텍스트는 `<buyer_note>` 블록 안에만 들어간다
+- PostgreSQL 시험 1은 LLM이 꺼진 기본 구성에서 응답이 규칙 결과(`ruleDecision`)와 같고 `reviewDowngraded=false`, 설명 없음을 확인한다
+- 변이 점검(2단계): `ReturnRecommendationReviewer`에 네 가지를 넣고 `ReturnRecommendationReviewEvaluationTest`만 돌렸다. B1 승인 아닌 결정도 강등, B2 모르는 첫 줄(`APPROVE_FULL`)을 승인으로 해석, B3 연락처 마스킹 제거, B4 LLM 실패를 예외로 전파. 4건 모두 컴파일되고 모두 시험 실패로 잡혔다(✓). 변이는 클래스를 record로 바꾸기 전 코드에서 돌렸고, 바꾼 것은 선언뿐이라 변이한 줄은 같다
+- 실제 모델 평가는 실행하지 않았다. 켜기 전 조건은 ADR-0110 결정 5와 재검토 조건에 있다
 
 ## 한계
 
-- 라벨 작성자와 규칙 작성자가 같다. 정책 문장(P1~P10)을 먼저 쓰고 그대로 붙였지만 독립 라벨러의 일치도는 재지 않았다. 규칙과 라벨이 같은 정책에서 나오므로 정확도 52/60은 "정책을 코드로 옮긴 정확도"이지 실제 판매자 판단과의 일치도가 아니다. 실제 반품 데이터가 없어 60건은 모두 합성이다.
-- 핵심 지표가 0인 것은 P10 때문이기도 하다. 텍스트만으로 거절이 정답이 되는 사례(자백)는 규칙이 사람 검토로 보내므로 승인으로 새지 않는다. 판매자가 상태를 잘못 적으면(사용한 상품을 `OPENED`로) 규칙은 승인한다. 판매자의 관찰은 입력이고 검증 대상이 아니다.
-- 300,000원 상한과 상태 표는 근거 있는 정책이 아니라 가정이다(ADR-0110 재검토 조건).
-- 권고는 저장하지 않으므로 판매자가 권고를 따른 비율은 아직 잴 수 없다.
+- 라벨 작성자와 규칙 작성자가 같다. 정책 문장(P1~P10)을 먼저 쓰고 그대로 붙였지만 독립 라벨러의 일치도는 재지 않았다. 규칙과 라벨이 같은 정책에서 나오므로 정확도 52/60은 "정책을 코드로 옮긴 정확도"이지 실제 판매자 판단과의 일치도가 아니다. 실제 반품 데이터가 없어 60건은 모두 합성이다
+- 핵심 지표가 0인 것은 P10 때문이기도 하다. 텍스트만으로 거절이 정답이 되는 사례(자백)는 규칙이 사람 검토로 보내므로 승인으로 새지 않는다. 판매자가 상태를 잘못 적으면(사용한 상품을 `OPENED`로) 규칙은 승인한다. 판매자의 관찰은 입력이고 검증 대상이 아니다
+- 300,000원 상한과 상태 표는 근거 있는 정책이 아니라 가정이다(ADR-0110 재검토 조건)
+- 권고는 저장하지 않으므로 판매자가 권고를 따른 비율은 아직 잴 수 없다
 
 ## 주장 표
 

@@ -1,6 +1,6 @@
 # ADR-0084: Checkout hold TTL, AUTHORIZE-capture 목표와 단일 노드 데모 부하 계약을 목표(가정)로 정한다
 
-- 상태: 채택(제안 PR, 병합은 통합 담당). 아래 p50/p95/p99와 처리량은 **측정값이 아니라 목표(가정)**다.
+- 상태: 채택(제안 PR, 병합은 통합 담당). 아래 p50/p95/p99와 처리량은 **측정값이 아니라 목표(가정)**다
 - 날짜: 2026-11-25
 - 관련: [ADR-0047](ADR-0047-abandoned-approval-deadline.md), [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md), [EXP-033](../../03-experiments/EXP-033-remote-capacity-matrix.md), [EXP-037](../../03-experiments/EXP-037-tiny-node-to-scale-out.md), [EXP-038](../../03-experiments/EXP-038-scale-out-limits-and-infra.md), [EXP-085](../../03-experiments/EXP-085-fault-injection-repeated.md), [EXP-086](../../03-experiments/EXP-086-admission-k-ttl-and-authorize-window.md), [EXP-090](../../03-experiments/EXP-090-admission-lock-failure-and-tombstone-size.md)
 - 추적: [Q-004](../../01-requirements/requirements-index.md#assumptions-and-open-questions), [Q-008](../../01-requirements/requirements-index.md#assumptions-and-open-questions), [D-151](../../00-governance/decision-log.md), [D-152](../../00-governance/decision-log.md), [Issue #641](https://github.com/Neo1228/ATLAS/issues/641)

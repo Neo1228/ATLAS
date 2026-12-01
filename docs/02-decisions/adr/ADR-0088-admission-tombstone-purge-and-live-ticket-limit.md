@@ -1,6 +1,6 @@
 # ADR-0088: Admission 종료 ticket 정리와 구매자별 live ticket 1개 규칙을 구현하고 그 값을 가정으로 적는다
 
-- 상태: 채택(제안 PR, 병합은 통합 담당). 값은 운영 규모와 구매자 행동을 모르는 **가정**이며 아래 "바꿀 조건"이 생기면 다시 정한다.
+- 상태: 채택(제안 PR, 병합은 통합 담당). 값은 운영 규모와 구매자 행동을 모르는 **가정**이며 아래 "바꿀 조건"이 생기면 다시 정한다
 - 날짜: 2026-11-25
 - 관련: [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md), [EXP-079](../../03-experiments/EXP-079-expiry-sweep-bound.md), [EXP-090](../../03-experiments/EXP-090-admission-lock-failure-and-tombstone-size.md), [EXP-092](../../03-experiments/EXP-092-admission-tombstone-purge-and-live-ticket.md)
 - 추적: [Q-003](../../01-requirements/requirements-index.md#assumptions-and-open-questions), [D-158](../../00-governance/decision-log.md), [Issue #648](https://github.com/Neo1228/ATLAS/issues/648)
@@ -54,9 +54,9 @@ ADR-0083은 종료된 ticket(tombstone)의 정리 값과 "같은 Seller-SKU에�
 
 ## 검증
 
-- `AdmissionTombstonePurgeIntegrationTest` 2건(오래된 종료 ticket만 지우고 주문이 가리키는 것·`checkout_started_at`이 있는 것·최근 것·live는 남김, batch 상한 준수), `AdmissionLiveTicketIntegrationTest` 3건(동시 join이 live 1개, 멱등 replay는 거절하지 않음, 이전 ticket이 종료되면 다시 join 가능), `AdmissionLimitsDefaultsTest`(운영 `application.yml`과 코드 기본값 일치)를 추가·확장했다. 삭제한 테스트는 없다.
-- 변이 7건(정리의 `NOT EXISTS`·`checkout_started_at` 조건·batch 상한·상태 조건·retention 방향 제거/반전, live 검사 끄기, 검사를 잠금 앞으로 이동)이 모두 테스트를 실패시키고 복원 일치(EXP-092).
-- 되돌리기 시연: 속성을 끄면 정리가 멈추고, V4가 적용된 DB에 이전 jar를 다시 띄워도 기동한다(EXP-092, n=1).
+- `AdmissionTombstonePurgeIntegrationTest` 2건(오래된 종료 ticket만 지우고 주문이 가리키는 것·`checkout_started_at`이 있는 것·최근 것·live는 남김, batch 상한 준수), `AdmissionLiveTicketIntegrationTest` 3건(동시 join이 live 1개, 멱등 replay는 거절하지 않음, 이전 ticket이 종료되면 다시 join 가능), `AdmissionLimitsDefaultsTest`(운영 `application.yml`과 코드 기본값 일치)를 추가·확장했다. 삭제한 테스트는 없다
+- 변이 7건(정리의 `NOT EXISTS`·`checkout_started_at` 조건·batch 상한·상태 조건·retention 방향 제거/반전, live 검사 끄기, 검사를 잠금 앞으로 이동)이 모두 테스트를 실패시키고 복원 일치(EXP-092)
+- 되돌리기 시연: 속성을 끄면 정리가 멈추고, V4가 적용된 DB에 이전 jar를 다시 띄워도 기동한다(EXP-092, n=1)
 
 ## 한계와 되돌리기
 
@@ -67,5 +67,5 @@ ADR-0083은 종료된 ticket(tombstone)의 정리 값과 "같은 Seller-SKU에�
 | 규칙의 지연 비용 | **확인하지 못함** | 운영에서 join p99·503 비율 증가 | 위 속성 0 |
 | `SKIP LOCKED` 다중 인스턴스 안전 | 20회 0건(상한 15%) | 중복 삭제·오류 관찰 | `PURGE_ENABLED=false` 후 한 인스턴스만 켬 |
 
-- 확인하지 못한 것: H6·H11(위), H11의 오류 1건 원인, 실제 `purchase_order` 쓰기 경로와 정리가 동시에 도는 상태, 큰 운영 DB에서의 V4 적용 시간(5M행 합성 값만 있음).
-- 열 `checkout_started_at`은 `startCheckout`이 쓴다. 마이그레이션 전에 시작된 checkout은 backfill이 채우고, 채우지 못해도 `NOT EXISTS`가 지켜 정확성은 같고 읽기만 늘어난다.
+- 확인하지 못한 것: H6·H11(위), H11의 오류 1건 원인, 실제 `purchase_order` 쓰기 경로와 정리가 동시에 도는 상태, 큰 운영 DB에서의 V4 적용 시간(5M행 합성 값만 있음)
+- 열 `checkout_started_at`은 `startCheckout`이 쓴다. 마이그레이션 전에 시작된 checkout은 backfill이 채우고, 채우지 못해도 `NOT EXISTS`가 지켜 정확성은 같고 읽기만 늘어난다

@@ -164,10 +164,10 @@ read replica 도입 시 **read-after-write 경로는 replica 전송 제외.** `b
 
 ## 9. 이 문서의 한계
 
-- 코드 정적 분석·EXP-037/038 측정 근거, 다중 인스턴스 owner 락 경쟁은 미측정.
-- 다중 인스턴스 경합은 이후 [EXP-118](../03-experiments/EXP-118-multi-instance-assumption-audit.md)에서 실제 bootJar 인스턴스 2~3대와 PostgreSQL 하나로 측정(인증 주체 한도, 다른 인스턴스의 결제 스냅숏, 임시 JWT 키, 만료 sweep 잠금과 transaction pooler, V10 rolling 배포). 그 결과 결정은 [ADR-0107](adr/ADR-0107-multi-instance-shared-state-guards.md)과 [D-186](../00-governance/decision-log.md)에 존재. 위 1절의 owner 락 분류는 이 문서의 코드 읽기 그대로, 결제 경로 판정은 EXP-118 P칸 준수.
-- "안전" 분류 항목도 DB predicate 의존이므로 새 상태 전이 추가 시 그 predicate 유지 필요.
-- 이 문서는 결정 기록이 아닌 **점검 기록**. 실제 도입은 각 항목의 측정 근거 생성 뒤 별도 ADR로 진행.
+- 코드 정적 분석·EXP-037/038 측정 근거, 다중 인스턴스 owner 락 경쟁은 미측정
+- 다중 인스턴스 경합은 이후 [EXP-118](../03-experiments/EXP-118-multi-instance-assumption-audit.md)에서 실제 bootJar 인스턴스 2~3대와 PostgreSQL 하나로 측정(인증 주체 한도, 다른 인스턴스의 결제 스냅숏, 임시 JWT 키, 만료 sweep 잠금과 transaction pooler, V10 rolling 배포). 그 결과 결정은 [ADR-0107](adr/ADR-0107-multi-instance-shared-state-guards.md)과 [D-186](../00-governance/decision-log.md)에 존재. 위 1절의 owner 락 분류는 이 문서의 코드 읽기 그대로, 결제 경로 판정은 EXP-118 P칸 준수
+- "안전" 분류 항목도 DB predicate 의존이므로 새 상태 전이 추가 시 그 predicate 유지 필요
+- 이 문서는 결정 기록이 아닌 **점검 기록**. 실제 도입은 각 항목의 측정 근거 생성 뒤 별도 ADR로 진행
 
 ## 10. EXP-118 이후 운영 코드 재검사 (2026-11-30)
 

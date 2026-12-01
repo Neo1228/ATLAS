@@ -45,9 +45,9 @@
 
 ## 검토 조건
 
-- 30일 rolling availability가 99.9% 목표를 충족하지 못하면 traffic/error class를 분해해 budget burn을 재평가한다.
-- SyncRep 측정에서 RPO>0 또는 RTO>30s이면 failure detection, sync quorum 설정, promotion/reconnect 단계 중 원인을 분해한다. PostgreSQL write availability와 RPO 보장의 trade-off는 그대로 기록한다.
-- 원격 endpoint와 retention/cost 입력을 확보하면 off-host backup tool과 storage 선택을 ADR-0053 gate에 따라 다시 결정한다. 비용 한도나 물리 분리 증명이 없으면 계속 보류한다.
+- 30일 rolling availability가 99.9% 목표를 충족하지 못하면 traffic/error class를 분해해 budget burn을 재평가한다
+- SyncRep 측정에서 RPO>0 또는 RTO>30s이면 failure detection, sync quorum 설정, promotion/reconnect 단계 중 원인을 분해한다. PostgreSQL write availability와 RPO 보장의 trade-off는 그대로 기록한다
+- 원격 endpoint와 retention/cost 입력을 확보하면 off-host backup tool과 storage 선택을 ADR-0053 gate에 따라 다시 결정한다. 비용 한도나 물리 분리 증명이 없으면 계속 보류한다
 
 ## 참고 자료
 

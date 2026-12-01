@@ -22,16 +22,16 @@ ADR-0027은 refresh token family를 DB에서 회전·폐기하지만 access JWT�
 
 ## 절충과 장애 동작
 
-- 완전 stateless JWT보다 매 protected request에 DB read를 추가한다. 즉시 multi-instance revocation consistency를 위해 latency와 DB QPS를 지불하며 cache invalidation complexity를 피한다.
-- 인증 DB lookup이 실패하면 access token을 승인하지 않는다. Service endpoints는 DB 장애 동안 인증 요청이 실패할 수 있으므로 DB pool health·latency와 validation error rate를 관측해야 한다.
-- JWT validation이 통과한 뒤 시작된 in-flight request는 진행할 수 있다. Revocation은 subsequent request에 즉시 적용되며 이미 수행 중인 handler를 취소하지 않는다.
-- Session response에 device label이 없어 사용자는 createdAt/expiry로만 sessions를 구별한다. User-agent/IP를 기록하면 privacy·spoofing·retention 정책이 필요하므로 제외했다.
+- 완전 stateless JWT보다 매 protected request에 DB read를 추가한다. 즉시 multi-instance revocation consistency를 위해 latency와 DB QPS를 지불하며 cache invalidation complexity를 피한다
+- 인증 DB lookup이 실패하면 access token을 승인하지 않는다. Service endpoints는 DB 장애 동안 인증 요청이 실패할 수 있으므로 DB pool health·latency와 validation error rate를 관측해야 한다
+- JWT validation이 통과한 뒤 시작된 in-flight request는 진행할 수 있다. Revocation은 subsequent request에 즉시 적용되며 이미 수행 중인 handler를 취소하지 않는다
+- Session response에 device label이 없어 사용자는 createdAt/expiry로만 sessions를 구별한다. User-agent/IP를 기록하면 privacy·spoofing·retention 정책이 필요하므로 제외했다
 
 ## 검증 근거와 한계
 
-- PostgreSQL integration test는 2,501 family/account seed에서 active-family check와 session-list plan을 확인한다. Local JDK 21 / PostgreSQL 18.6 Testcontainers, warm-up 25회 후 200 access-validation sample은 p50 0.349 ms, p95 0.487 ms였다. Session listing EXPLAIN은 ix_refresh_family_active_account_created Index Only Scan을 사용했고 21 heap fetches를 보였다.
-- 수치는 local container 측정이며 production hardware/connection pool/traffic SLA가 아니다. Protected-request DB QPS는 요청률에 비례한다; production-like load test와 pool capacity 측정은 후속 운영 검증이다.
-- Logout의 sid/refresh-family 불일치 거부, targeted sibling-session revoke의 동시 idempotency, foreign account isolation, password-reset all-family revoke, refresh replay, disabled/missing/malformed session claims 및 paging을 HTTP/JWT/PostgreSQL 통합 검증한다.
+- PostgreSQL integration test는 2,501 family/account seed에서 active-family check와 session-list plan을 확인한다. Local JDK 21 / PostgreSQL 18.6 Testcontainers, warm-up 25회 후 200 access-validation sample은 p50 0.349 ms, p95 0.487 ms였다. Session listing EXPLAIN은 ix_refresh_family_active_account_created Index Only Scan을 사용했고 21 heap fetches를 보였다
+- 수치는 local container 측정이며 production hardware/connection pool/traffic SLA가 아니다. Protected-request DB QPS는 요청률에 비례한다; production-like load test와 pool capacity 측정은 후속 운영 검증이다
+- Logout의 sid/refresh-family 불일치 거부, targeted sibling-session revoke의 동시 idempotency, foreign account isolation, password-reset all-family revoke, refresh replay, disabled/missing/malformed session claims 및 paging을 HTTP/JWT/PostgreSQL 통합 검증한다
 
 ## 데이터 흐름
 

@@ -8,11 +8,11 @@
 
 목표는 기록적인 처리량이 아니라 의도된 정상 부하에서의 신뢰성입니다. 현재 저장소만으로는 실제 운영 트래픽, 제품 SLO, 운영 DB 한계, 온콜 알림 경로를 확정할 수 없습니다. 따라서 측정된 사실과 검증되지 않은 가설을 분리하며, 가용성·지연 SLO를 임의로 만들지 않습니다.
 
-- 이번 작업에서 고부하·로컬 스트레스 테스트를 추가로 실행하지 않습니다. EXP-033의 44.48 sessions/s 결과는 경계 관측일 뿐 운영 목표나 최대 용량 주장이 아닙니다.
-- 기존 저부하 측정과 결정론적 통합/실패 테스트를 우선합니다. 부하 실행이 꼭 필요하면 트래픽 담당자가 대표성을 확인한 경우에만 격리된 remote runner에서 2.78 sessions/s 프로파일을 사용합니다.
-- 지속적인 장애 징후와 하위 시스템 여유가 확인되기 전까지 Hikari pool 크기, retry claim 수, lease 기간, cache 동작, scheduler 주기를 바꾸지 않습니다.
-- 운영 준비가 된 것처럼 보이게 하려고 Redis, broker, Alertmanager, 새 telemetry 서비스를 추가하지 않습니다.
-- 매 poll 또는 매 scrape마다 추가 SQL을 실행하는 metrics는 피하고, 기존 처리 경로에 저카디널리티 metrics만 추가합니다.
+- 이번 작업에서 고부하·로컬 스트레스 테스트를 추가로 실행하지 않습니다. EXP-033의 44.48 sessions/s 결과는 경계 관측일 뿐 운영 목표나 최대 용량 주장이 아닙니다
+- 기존 저부하 측정과 결정론적 통합/실패 테스트를 우선합니다. 부하 실행이 꼭 필요하면 트래픽 담당자가 대표성을 확인한 경우에만 격리된 remote runner에서 2.78 sessions/s 프로파일을 사용합니다
+- 지속적인 장애 징후와 하위 시스템 여유가 확인되기 전까지 Hikari pool 크기, retry claim 수, lease 기간, cache 동작, scheduler 주기를 바꾸지 않습니다
+- 운영 준비가 된 것처럼 보이게 하려고 Redis, broker, Alertmanager, 새 telemetry 서비스를 추가하지 않습니다
+- 매 poll 또는 매 scrape마다 추가 SQL을 실행하는 metrics는 피하고, 기존 처리 경로에 저카디널리티 metrics만 추가합니다
 
 ## 2. 근거 목록: 확인된 사실과 미검증 가설
 
@@ -45,8 +45,8 @@ Alert를 만들거나 운영 준비 완료를 선언하기 전에 서비스/제�
 
 1. 주입된 `MeterRegistry`를 사용해 기존 webhook retry poll의 duration, poll failure, claimed count, 제한된 outcome counter를 기록합니다. label은 고정된 소수의 outcome만 허용하며 event ID, order ID, exception 메시지, URL, 고객 정보를 넣지 않습니다.
 
-- 다음 다섯 가지 metric series를 사용합니다: `atlas.paypal.webhook.retry.runs{outcome=success|failure}`, `atlas.paypal.webhook.retry.claimed`, `atlas.paypal.webhook.retry.outcomes{outcome=accepted|duplicate|rescheduled|rejected|transient_failure|stale_claim|record_failure}`, `atlas.paypal.webhook.retry.duration`, `atlas.paypal.webhook.retry.attempt.duration`.
-- 기존 poll 경로에서만 갱신하며 주기적인 SQL query를 추가하지 않습니다. label에 event/order ID나 exception text를 넣지 않습니다.
+- 다음 다섯 가지 metric series를 사용합니다: `atlas.paypal.webhook.retry.runs{outcome=success|failure}`, `atlas.paypal.webhook.retry.claimed`, `atlas.paypal.webhook.retry.outcomes{outcome=accepted|duplicate|rescheduled|rejected|transient_failure|stale_claim|record_failure}`, `atlas.paypal.webhook.retry.duration`, `atlas.paypal.webhook.retry.attempt.duration`
+- 기존 poll 경로에서만 갱신하며 주기적인 SQL query를 추가하지 않습니다. label에 event/order ID나 exception text를 넣지 않습니다
 
 1. poll마다 또는 scrape마다 별도 query를 추가하지 않습니다. 담당자가 delivery 목표상 backlog age를 요구하는 경우에만 후속 작업으로 검토하며, 먼저 index와 query 비용을 입증합니다.
 1. 다음을 테스트합니다: due event가 없는 poll도 claim 0으로 관측됨, claim 수가 한 번만 증가함, success/duplicate, transient reschedule, permanent rejection, stale lease, repository poll failure가 의도한 outcome으로 기록됨, metrics가 retry/lease 의미를 바꾸지 않음.
@@ -55,10 +55,10 @@ Alert를 만들거나 운영 준비 완료를 선언하기 전에 서비스/제�
 
 ### 단계 C — 필요할 때만 대표 정상 부하 검증
 
-- 격리된 remote runner만 사용하며, 트래픽 담당자가 대표성을 확인한 경우에만 2.78 sessions/s 프로파일을 사용합니다.
-- 기존 120초 프로파일은 smoke/regression check일 뿐 SLO나 용량 보장이 아닙니다. 결과 변동이 크거나 코드 변경의 end-to-end 확인이 필요한 경우에만 반복합니다.
-- HTTP errors/drops/latency, Hikari active/pending/max/timeouts, PostgreSQL connections/CPU/locks, worker outcomes와 oldest-due metrics, Prometheus scrape health를 함께 수집합니다. 표본 누락을 여유로 오해하지 않도록 runner CPU/memory 및 scrape window도 기록합니다.
-- 로컬 자원 사용이 예상 밖으로 증가하면 중단합니다. 로컬 Docker 부하 생성은 필요하지 않습니다.
+- 격리된 remote runner만 사용하며, 트래픽 담당자가 대표성을 확인한 경우에만 2.78 sessions/s 프로파일을 사용합니다
+- 기존 120초 프로파일은 smoke/regression check일 뿐 SLO나 용량 보장이 아닙니다. 결과 변동이 크거나 코드 변경의 end-to-end 확인이 필요한 경우에만 반복합니다
+- HTTP errors/drops/latency, Hikari active/pending/max/timeouts, PostgreSQL connections/CPU/locks, worker outcomes와 oldest-due metrics, Prometheus scrape health를 함께 수집합니다. 표본 누락을 여유로 오해하지 않도록 runner CPU/memory 및 scrape window도 기록합니다
+- 로컬 자원 사용이 예상 밖으로 증가하면 중단합니다. 로컬 Docker 부하 생성은 필요하지 않습니다
 
 ### 단계 D — 실패 복구 및 운영 임계치
 
@@ -73,18 +73,18 @@ Alert를 만들거나 운영 준비 완료를 선언하기 전에 서비스/제�
 
 `PayPalWebhookRetryRepository`는 최대 8회 시도와 60초 lease를 사용하고, claim 시 시도 횟수를 증가시킵니다. `PayPalWebhookRetryWorker`는 `processVerified`를 동기 실행하며 처리 중 lease를 갱신하지 않습니다. 처리 시간이 lease를 넘으면 다른 instance가 같은 이벤트를 다시 claim할 수 있고, 만료된 8번째 lease는 원 worker가 끝나기 전에 `EXHAUSTED`로 바뀔 수 있습니다. 이는 코드에서 확인한 가능성이지 실측 장애는 아닙니다.
 
-- `PaymentServiceImpl`의 capture 반영은 event ID 기반으로 중복 적용을 막지만, `PayPalWebhookService`는 그 transaction 이후 order/checkout reconciliation도 실행합니다. 이 후속 동작의 재실행 안전성은 별도로 검증해야 합니다.
-- 기존 통합 테스트는 만료 lease 재claim, stale owner 차단, 8회 시도 소진을 다룹니다. 아직 처리 중인 handler가 lease 경계를 넘는 다중 instance 시나리오는 검증하지 않습니다.
-- `atlas.paypal.webhook.retry.duration`은 claim query를 포함한 전체 poll 시간을 기록해 lease 사용 구간의 보수적 상한으로 볼 수 있습니다. `atlas.paypal.webhook.retry.attempt.duration`은 claim 결과를 받은 뒤 outcome을 기록할 때까지의 처리 시간을 재지만 claim query 시간은 제외하므로 실제 lease 시간보다 짧을 수 있습니다. 두 지표를 `atlas.paypal.webhook.retry.claimed`와 함께 비교해 60초 경계 위험을 살핍니다. `EXHAUSTED` 건수와 queue age는 현재 worker metrics에 없으며, claim 0이 exhausted row가 없음을 보장하지 않습니다.
-- 60초 sleep이나 부하 테스트 대신 lease timestamp를 통제하는 결정론적 통합 테스트를 추가합니다. Worker A의 처리를 hold하고 lease 만료 후 Worker B가 claim하게 한 뒤 capture/reconciliation의 멱등성, stale owner 차단, 시도 횟수·최종 상태를 확인합니다.
-- 대표 정상 조건에서 poll 시간과 60초 lease 사이의 여유를 확인합니다. 안전한 margin이 측정되기 전에는 lease 연장이나 renewal을 추가하지 않습니다. 초과가 관측되면 multi-instance 실패 의미를 포함해 bounded timeout과 lease renewal을 비교합니다.
+- `PaymentServiceImpl`의 capture 반영은 event ID 기반으로 중복 적용을 막지만, `PayPalWebhookService`는 그 transaction 이후 order/checkout reconciliation도 실행합니다. 이 후속 동작의 재실행 안전성은 별도로 검증해야 합니다
+- 기존 통합 테스트는 만료 lease 재claim, stale owner 차단, 8회 시도 소진을 다룹니다. 아직 처리 중인 handler가 lease 경계를 넘는 다중 instance 시나리오는 검증하지 않습니다
+- `atlas.paypal.webhook.retry.duration`은 claim query를 포함한 전체 poll 시간을 기록해 lease 사용 구간의 보수적 상한으로 볼 수 있습니다. `atlas.paypal.webhook.retry.attempt.duration`은 claim 결과를 받은 뒤 outcome을 기록할 때까지의 처리 시간을 재지만 claim query 시간은 제외하므로 실제 lease 시간보다 짧을 수 있습니다. 두 지표를 `atlas.paypal.webhook.retry.claimed`와 함께 비교해 60초 경계 위험을 살핍니다. `EXHAUSTED` 건수와 queue age는 현재 worker metrics에 없으며, claim 0이 exhausted row가 없음을 보장하지 않습니다
+- 60초 sleep이나 부하 테스트 대신 lease timestamp를 통제하는 결정론적 통합 테스트를 추가합니다. Worker A의 처리를 hold하고 lease 만료 후 Worker B가 claim하게 한 뒤 capture/reconciliation의 멱등성, stale owner 차단, 시도 횟수·최종 상태를 확인합니다
+- 대표 정상 조건에서 poll 시간과 60초 lease 사이의 여유를 확인합니다. 안전한 margin이 측정되기 전에는 lease 연장이나 renewal을 추가하지 않습니다. 초과가 관측되면 multi-instance 실패 의미를 포함해 bounded timeout과 lease renewal을 비교합니다
 
 ## 4. 인프라 및 튜닝을 위한 명시적 결정 기준
 
-- **Hikari 증가:** 정상 부하에서 pending connection/timeout 또는 설정 한도에 근접한 active connection이 지속되고, 측정된 PostgreSQL 여유가 전체 connection 증가를 감당할 때만 검토합니다.
-- **Cache:** 대표 read workload에서 hot-key/query 병목이 확인되고, end-to-end A/B test가 합의된 SLI를 유의미하게 개선하며, memory budget과 freshness/invalidation 조건이 수용될 때만 검토합니다. SQL microbenchmark만으로는 통과할 수 없습니다.
-- **Queue/broker/outbox:** 전달 기한 또는 측정된 durable backlog가 기존 PostgreSQL worker/resend 복구 경로로 충족되지 않을 때만 검토합니다. 먼저 event rate, oldest-age 분포, retention, 실패 모드, 운영 비용을 계량합니다.
-- **새 alerting service:** SLO 임계치, routing, acknowledgement 기대치와 운영 담당자가 확정된 경우에만 도입합니다. Alert route 없이 Prometheus metric만 있는 것은 paging coverage가 아닙니다.
+- **Hikari 증가:** 정상 부하에서 pending connection/timeout 또는 설정 한도에 근접한 active connection이 지속되고, 측정된 PostgreSQL 여유가 전체 connection 증가를 감당할 때만 검토합니다
+- **Cache:** 대표 read workload에서 hot-key/query 병목이 확인되고, end-to-end A/B test가 합의된 SLI를 유의미하게 개선하며, memory budget과 freshness/invalidation 조건이 수용될 때만 검토합니다. SQL microbenchmark만으로는 통과할 수 없습니다
+- **Queue/broker/outbox:** 전달 기한 또는 측정된 durable backlog가 기존 PostgreSQL worker/resend 복구 경로로 충족되지 않을 때만 검토합니다. 먼저 event rate, oldest-age 분포, retention, 실패 모드, 운영 비용을 계량합니다
+- **새 alerting service:** SLO 임계치, routing, acknowledgement 기대치와 운영 담당자가 확정된 경우에만 도입합니다. Alert route 없이 Prometheus metric만 있는 것은 paging coverage가 아닙니다
 
 ## 5. 완료 조건
 

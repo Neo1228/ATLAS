@@ -43,6 +43,6 @@
 
 ## 참고 자료
 
-- [PostgreSQL — `pg_blocking_pids`](https://www.postgresql.org/docs/current/functions-info.html): lock 대기 backend의 blocker PID 확인. 고빈도 호출은 lock manager 상태에 영향을 줄 수 있음.
-- [Shopify Engineering — Inventory reservations](https://shopify.engineering/scaling-inventory-reservations): MySQL 기반 사례. lock ordering·connection visibility 관점만 참고; DB 설계나 수치는 적용하지 않음.
-- [Alibaba Cloud — PostgreSQL dispatch lock conflicts](https://www.alibabacloud.com/blog/postgresql-best-practices-overcoming-ride-hailing-conflicts-arising-in-a-trip-dispatch-system_597194): 다른 도메인의 lock-conflict 사례. synthetic TPS 수치는 본 프로젝트 기준으로 일반화하지 않음.
+- [PostgreSQL — `pg_blocking_pids`](https://www.postgresql.org/docs/current/functions-info.html): lock 대기 backend의 blocker PID 확인. 고빈도 호출은 lock manager 상태에 영향을 줄 수 있음
+- [Shopify Engineering — Inventory reservations](https://shopify.engineering/scaling-inventory-reservations): MySQL 기반 사례. lock ordering·connection visibility 관점만 참고; DB 설계나 수치는 적용하지 않음
+- [Alibaba Cloud — PostgreSQL dispatch lock conflicts](https://www.alibabacloud.com/blog/postgresql-best-practices-overcoming-ride-hailing-conflicts-arising-in-a-trip-dispatch-system_597194): 다른 도메인의 lock-conflict 사례. synthetic TPS 수치는 본 프로젝트 기준으로 일반화하지 않음

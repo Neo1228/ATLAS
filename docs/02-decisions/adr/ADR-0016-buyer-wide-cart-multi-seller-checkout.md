@@ -40,9 +40,9 @@ Seller별 재고·주문 이후 처리는 독립적으로 유지하면서 Buyer 
 - **Fulfillment와 return**
   - fulfillment는 Seller별 하위 Order당 1건
   - Return 접수는 해당 Order의 `DELIVERED` 이후에만 허용
-  - Seller는 반품을 수령한 뒤 각 OrderItem의 검수 결과(`PASSED`/`FAILED`)를 한 번에 기록.
-  - `PASSED` 수량만 PayPal refund 확인 후 재고 복원과 ledger reversal. `FAILED` 수량은 refund/restock 없이 claimed 유지; 재검수 불가.
-  - Partial shipment는 [D-073](../../00-governance/decision-log.md)·[ADR-0018](ADR-0018-seller-order-shipments.md) 기준. Write-off, reinspection, return window는 Q-010에서 결정.
+  - Seller는 반품을 수령한 뒤 각 OrderItem의 검수 결과(`PASSED`/`FAILED`)를 한 번에 기록
+  - `PASSED` 수량만 PayPal refund 확인 후 재고 복원과 ledger reversal. `FAILED` 수량은 refund/restock 없이 claimed 유지; 재검수 불가
+  - Partial shipment는 [D-073](../../00-governance/decision-log.md)·[ADR-0018](ADR-0018-seller-order-shipments.md) 기준. Write-off, reinspection, return window는 Q-010에서 결정
 
 ## 책임과 실패 경계
 
@@ -72,15 +72,15 @@ flowchart TD
 
 ## 결과와 한계
 
-- 단일 Seller Cart·Order에서 Buyer-wide Cart·Seller별 Order로 범위 변경. [ADR-0008](ADR-0008-catalog-cart-order-boundaries.md)의 모듈 소유권과 단순 계층을 유지.
-- 기존 모듈 소유권과 계층을 유지. 이 흐름 전용 모듈·추상화 계층·별도 배포 단위는 추가하지 않음.
-- V14는 Buyer-wide Cart·Checkout의 clean-start migration, V15는 return case·item schema 추가. 기존 checkout data mapping/backfill은 지원하지 않음.
-- 검수 결과는 OrderItem 단위. Return 기간은 숫자로 정하지 않으며, failed item의 write-off·재검수는 비범위.
+- 단일 Seller Cart·Order에서 Buyer-wide Cart·Seller별 Order로 범위 변경. [ADR-0008](ADR-0008-catalog-cart-order-boundaries.md)의 모듈 소유권과 단순 계층을 유지
+- 기존 모듈 소유권과 계층을 유지. 이 흐름 전용 모듈·추상화 계층·별도 배포 단위는 추가하지 않음
+- V14는 Buyer-wide Cart·Checkout의 clean-start migration, V15는 return case·item schema 추가. 기존 checkout data mapping/backfill은 지원하지 않음
+- 검수 결과는 OrderItem 단위. Return 기간은 숫자로 정하지 않으며, failed item의 write-off·재검수는 비범위
 - 운영 트래픽·SLO·capacity를 의미하지 않음
 
 ## 판단 근거
 
-- [Meituan: Trade System Design Practice](https://tech.meituan.com/2024/05/09/DDD-Practice-Trading-System.html) — 거래 lifecycle과 업무 경계 비교에 한정. 구현·구조·규모를 복제하지 않음.
+- [Meituan: Trade System Design Practice](https://tech.meituan.com/2024/05/09/DDD-Practice-Trading-System.html) — 거래 lifecycle과 업무 경계 비교에 한정. 구현·구조·규모를 복제하지 않음
 - [Shopify Engineering: Deconstructing the Monolith](https://shopify.engineering/shopify-monolith) — 모듈화된 단일 시스템 운영 사례. Shopify의 규모·팀 구조·기술 구성을 ATLAS의 용량 근거로 사용하지 않음
 
 ## 재검토 조건

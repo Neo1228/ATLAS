@@ -34,14 +34,14 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 미완료 PE
 
 ## 제한 및 예외
 
-- worker 최대 시도 횟수는 8회이며, 최초 웹훅 전달은 worker 시도 횟수에 포함하지 않는다.
-- batch 크기는 1이다. 느린 이벤트 처리 중 뒤의 이벤트 lease가 만료되는 상황을 방지한다.
-- 재시도 간격은 attempt 1부터 1, 2, 4, 8, 16, 32, 64초이며 최대 300초로 제한한다.
-- Worker는 기본 활성화되며 `initial delay`와 poll 간격은 각각 1초, lease는 60초이다. 테스트는 `atlas.paypal.webhook-retry.worker.enabled=false`와 `PT24H` 간격을 사용해 background claim을 비활성화한다.
-- 처리가 lease보다 오래 걸리면 다른 인스턴스가 같은 이벤트를 claim할 수 있다. owner lock, idempotent 처리 및 lease token fencing으로 중복 부작용과 오래된 queue 갱신을 방지한다. lease heartbeat는 제공하지 않는다.
-- 영구 amount/status/currency/provider-id mismatch는 재시도하지 않는다. 재시도 가능한 상관관계 결과만 queue에 넣는다.
-- queue에는 정규화한 최소 필드만 보존하며 원본 웹훅 콘텐츠를 보존하지 않는다.
-- EXHAUSTED 행은 운영자 확인을 위해 유지한다. 자동 정리 정책은 이 결정에서 도입하지 않는다.
+- worker 최대 시도 횟수는 8회이며, 최초 웹훅 전달은 worker 시도 횟수에 포함하지 않는다
+- batch 크기는 1이다. 느린 이벤트 처리 중 뒤의 이벤트 lease가 만료되는 상황을 방지한다
+- 재시도 간격은 attempt 1부터 1, 2, 4, 8, 16, 32, 64초이며 최대 300초로 제한한다
+- Worker는 기본 활성화되며 `initial delay`와 poll 간격은 각각 1초, lease는 60초이다. 테스트는 `atlas.paypal.webhook-retry.worker.enabled=false`와 `PT24H` 간격을 사용해 background claim을 비활성화한다
+- 처리가 lease보다 오래 걸리면 다른 인스턴스가 같은 이벤트를 claim할 수 있다. owner lock, idempotent 처리 및 lease token fencing으로 중복 부작용과 오래된 queue 갱신을 방지한다. lease heartbeat는 제공하지 않는다
+- 영구 amount/status/currency/provider-id mismatch는 재시도하지 않는다. 재시도 가능한 상관관계 결과만 queue에 넣는다
+- queue에는 정규화한 최소 필드만 보존하며 원본 웹훅 콘텐츠를 보존하지 않는다
+- EXHAUSTED 행은 운영자 확인을 위해 유지한다. 자동 정리 정책은 이 결정에서 도입하지 않는다
 
 ## 결과
 
@@ -65,8 +65,8 @@ V33은 lease당 한 행을 기록한다. 행은 독립 ID, `event_id`, `event_ty
 
 운영자 read model은 기존 [D-089](../../00-governance/decision-log.md#d-089)의 opt-in 설정, 별도 Basic 인증 및 `PAYMENT_WEBHOOK_RETRY_OPERATOR` 권한 경계를 공유한다. `/api/internal/payment/paypal/webhook-retries` 아래에서 요약, PENDING 목록, 이벤트별 이력을 GET으로 제공한다. 조회는 큐 claim·lease 갱신·재시도·감사 쓰기 또는 payment/refund/provider 상태 변경을 하지 않는다. 수동 재시도는 기존 별도 POST와 그 멱등성·감사·횟수 제한을 그대로 따른다.
 
-- 요약은 현재 PENDING/EXHAUSTED 수와 각각 가장 오래된 시각, 만료 lease 수, 최근 24시간의 시도 결과별 수를 제공한다. 24시간 경계와 만료 판정은 서버/DB 시계를 사용하며 만료 lease는 `lease_until IS NOT NULL AND lease_until < CURRENT_TIMESTAMP`이다. 집계는 DB의 grouped SQL projection으로 수행하고 전체 큐나 이력을 애플리케이션 메모리에 적재하지 않는다. 각 조회는 시점별 관측값이며 동시 worker 동작 중 여러 요청 사이의 snapshot 일치를 보장하지 않는다.
-- PENDING 목록과 이벤트별 이력은 모두 제한된 페이지 크기와 offset을 검증하는 페이지 조회로 제공한다. offset 상한은 기존 #279와 같은 10,000이다. 이력은 큐 행이 없어도 이벤트 ID로 조회 가능하며 안정적인 정렬을 사용한다. 이력이 없으면 빈 결과로 처리하고 무제한 목록을 반환하지 않는다.
-- 응답은 운영에 필요한 명시적 안전 필드만 투영한다. 시도 이력은 결과·시각 등으로 제한하고, 수동 작업 timeline은 명시적 이벤트 분류와 시각만 노출한다. 임의 사유, idempotency key, lease token, 예외 원문, 정규화된 provider ID, webhook payload 및 인증 정보는 노출하지 않는다. 기존 감사 테이블에 사유 등이 보존된다는 사실이 read model에서의 공개를 허용하지 않는다.
+- 요약은 현재 PENDING/EXHAUSTED 수와 각각 가장 오래된 시각, 만료 lease 수, 최근 24시간의 시도 결과별 수를 제공한다. 24시간 경계와 만료 판정은 서버/DB 시계를 사용하며 만료 lease는 `lease_until IS NOT NULL AND lease_until < CURRENT_TIMESTAMP`이다. 집계는 DB의 grouped SQL projection으로 수행하고 전체 큐나 이력을 애플리케이션 메모리에 적재하지 않는다. 각 조회는 시점별 관측값이며 동시 worker 동작 중 여러 요청 사이의 snapshot 일치를 보장하지 않는다
+- PENDING 목록과 이벤트별 이력은 모두 제한된 페이지 크기와 offset을 검증하는 페이지 조회로 제공한다. offset 상한은 기존 #279와 같은 10,000이다. 이력은 큐 행이 없어도 이벤트 ID로 조회 가능하며 안정적인 정렬을 사용한다. 이력이 없으면 빈 결과로 처리하고 무제한 목록을 반환하지 않는다
+- 응답은 운영에 필요한 명시적 안전 필드만 투영한다. 시도 이력은 결과·시각 등으로 제한하고, 수동 작업 timeline은 명시적 이벤트 분류와 시각만 노출한다. 임의 사유, idempotency key, lease token, 예외 원문, 정규화된 provider ID, webhook payload 및 인증 정보는 노출하지 않는다. 기존 감사 테이블에 사유 등이 보존된다는 사실이 read model에서의 공개를 허용하지 않는다
 
 이 결정은 새 운영자 조회와 이력의 안전 경계를 정하며 retry 정책이나 결제 확정 규칙을 바꾸지 않는다. 상세 결정은 [D-090](../../00-governance/decision-log.md#d-090), 선행 운영자 작업은 [D-089](../../00-governance/decision-log.md#d-089), 구현 범위는 [#281](https://github.com/Neo1228/ATLAS/issues/281)을 참조한다.

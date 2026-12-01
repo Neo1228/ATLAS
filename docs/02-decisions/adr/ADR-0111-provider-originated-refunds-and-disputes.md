@@ -57,19 +57,19 @@ main(f00412d3)에서 PostgreSQL 18.6과 실제 웹훅 경로(`PayPalWebhookServi
 
 ## 결과
 
-- 대시보드 전액 환불은 판매자 몫(`SELLER_PAYABLE`+`SELLER_RESERVE`)에서 capture 원화만큼 한 번 빠진다. 같은 refund id를 두 번 받아도 한 번이다.
-- 부분 환불 뒤 나머지 역전의 합은 capture 원화와 같다.
-- 분쟁 생성은 원장을 바꾸지 않고 `REVIEW` 행 하나를 남긴다.
-- 응답을 잃은 우리 환불의 웹훅은 외부 환불로 기록되지 않는다. 우리 환불이 확정된 뒤 환불 분개는 1건이다.
-- 주문 화면의 환불 상태와 환불 요약은 외부 환불을 모른다. 운영 화면과 지표는 이 PR에 넣지 않았다. `REVIEW` 행은 `payment_provider_adjustment_review` 인덱스로 찾는다.
+- 대시보드 전액 환불은 판매자 몫(`SELLER_PAYABLE`+`SELLER_RESERVE`)에서 capture 원화만큼 한 번 빠진다. 같은 refund id를 두 번 받아도 한 번이다
+- 부분 환불 뒤 나머지 역전의 합은 capture 원화와 같다
+- 분쟁 생성은 원장을 바꾸지 않고 `REVIEW` 행 하나를 남긴다
+- 응답을 잃은 우리 환불의 웹훅은 외부 환불로 기록되지 않는다. 우리 환불이 확정된 뒤 환불 분개는 1건이다
+- 주문 화면의 환불 상태와 환불 요약은 외부 환불을 모른다. 운영 화면과 지표는 이 PR에 넣지 않았다. `REVIEW` 행은 `payment_provider_adjustment_review` 인덱스로 찾는다
 
 ## 롤백
 
-- V16은 새 표 하나만 만든다. 이전 jar로 돌아가면 새 표에 아무도 쓰지 않고, 외부 사건은 예전처럼 dead letter나 무효과 처리로 돌아간다. 이미 남긴 환불 분개는 V7 append-only라 지우지 않는다. 되돌릴 때는 반대 분개를 운영자가 남긴다.
+- V16은 새 표 하나만 만든다. 이전 jar로 돌아가면 새 표에 아무도 쓰지 않고, 외부 사건은 예전처럼 dead letter나 무효과 처리로 돌아간다. 이미 남긴 환불 분개는 V7 append-only라 지우지 않는다. 되돌릴 때는 반대 분개를 운영자가 남긴다
 
 ## 재검토 조건
 
-- `REVIEW` 행 중 `MULTI_SELLER_CAPTURE`가 한 달에 1건을 넘으면 품목 단위 배분 규칙을 정한다.
-- 운영에서 `PAYMENT.CAPTURE.REVERSED` payload가 refund 자원이 아닌 모양(예: `links[rel=up]` 없음)으로 오면 그 사건이 dead letter로 가므로, 실제 payload로 파싱을 고친다.
-- 분쟁이 판매자 패소로 끝났는데 역전·환불 사건이 오지 않은 사례가 1건이라도 확인되면 분쟁 결과로 원장을 움직이는 규칙을 다시 정한다.
-- 응답을 잃은 우리 환불이 `PENDING`/`UNKNOWN`으로 웹훅 재시도 창(ADR-0032)보다 오래 남아 외부 환불이 dead letter로 간 사례가 생기면, 환불 요청에 `custom_id`를 실어 가르는 안을 다시 잰다.
+- `REVIEW` 행 중 `MULTI_SELLER_CAPTURE`가 한 달에 1건을 넘으면 품목 단위 배분 규칙을 정한다
+- 운영에서 `PAYMENT.CAPTURE.REVERSED` payload가 refund 자원이 아닌 모양(예: `links[rel=up]` 없음)으로 오면 그 사건이 dead letter로 가므로, 실제 payload로 파싱을 고친다
+- 분쟁이 판매자 패소로 끝났는데 역전·환불 사건이 오지 않은 사례가 1건이라도 확인되면 분쟁 결과로 원장을 움직이는 규칙을 다시 정한다
+- 응답을 잃은 우리 환불이 `PENDING`/`UNKNOWN`으로 웹훅 재시도 창(ADR-0032)보다 오래 남아 외부 환불이 dead letter로 간 사례가 생기면, 환불 요청에 `custom_id`를 실어 가르는 안을 다시 잰다

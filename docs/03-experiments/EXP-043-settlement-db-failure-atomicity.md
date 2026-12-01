@@ -35,8 +35,8 @@ Testcontainers PostgreSQL 18.6 에서, 진행 중인 transaction 의 백엔드 P
 ### 증명한 것
 
 - PostgreSQL 은 연결이 끊긴 uncommitted transaction 을 rollback 한다. 따라서 **journal 과 entry 는 함께 있거나 함께 없다.**
-- 지급 상태 전이와 확정 분개가 같은 transaction 이면, 전이만 commit 되고 분개가 없는 상태가 만들어지지 않는다. 이것이 "지급은 CONFIRMED 인데 잔액은 그대로"라는 이중 지급 경로를 막는다.
-- 연결 손실 후 재시도는 unique 제약으로 중복 분개를 만들지 않는다.
+- 지급 상태 전이와 확정 분개가 같은 transaction 이면, 전이만 commit 되고 분개가 없는 상태가 만들어지지 않는다. 이것이 "지급은 CONFIRMED 인데 잔액은 그대로"라는 이중 지급 경로를 막는다
+- 연결 손실 후 재시도는 unique 제약으로 중복 분개를 만들지 않는다
 
 ### 증명하지 못한 것 (정직하게)
 
@@ -56,6 +56,6 @@ Testcontainers PostgreSQL 18.6 에서, 진행 중인 transaction 의 백엔드 P
 
 ## 한계
 
-- 로컬 Testcontainers 단일 노드다. 네트워크 파티션·복제 지연·failover 는 다루지 않는다.
-- `pg_terminate_backend` 는 서버 측 종료다. 클라이언트 소켓만 끊기는 경우(`reset_peer`)는 Toxiproxy 가 필요하며, 이 실험에서는 다루지 않았다.
+- 로컬 Testcontainers 단일 노드다. 네트워크 파티션·복제 지연·failover 는 다루지 않는다
+- `pg_terminate_backend` 는 서버 측 종료다. 클라이언트 소켓만 끊기는 경우(`reset_peer`)는 Toxiproxy 가 필요하며, 이 실험에서는 다루지 않았다
 - 이 실험이 Toxiproxy 도입을 정당화하지는 않는다. `pg_terminate_backend` 로 같은 질문에 답할 수 있음을 확인했으므로, **별도 프록시 인프라 없이 결정적 테스트가 가능하다.**

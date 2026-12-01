@@ -22,10 +22,10 @@ PayPal Balance Reconciliation report는 D-085의 report-only 계약에 따라 �
 
 ## 결과
 
-- SHA-256 unique 제약과 DB transaction으로 동일 report run의 경합 생성도 하나로 제한한다.
-- 미완료 disposition 수는 아직 disposition 이력이 없는 예외 행을 센다. `DEFERRED`와 `NEEDS_REVIEW`는 별도 미해결 disposition으로 이력을 보존하며, 추후 새 키의 disposition 이벤트로 상태를 변경한다.
-- 원본 report를 보존하지 않으므로 이후 parser 변경으로 과거 행을 다시 해석할 수 없다. 이는 raw financial report를 장기 저장하지 않는 최소 보존 선택이다.
-- 향후 bank statement 자동 매칭, FX snapshot, journal posting/정정은 Q-006에 대한 별도 결정·승인 없이 추가하지 않는다.
+- SHA-256 unique 제약과 DB transaction으로 동일 report run의 경합 생성도 하나로 제한한다
+- 미완료 disposition 수는 아직 disposition 이력이 없는 예외 행을 센다. `DEFERRED`와 `NEEDS_REVIEW`는 별도 미해결 disposition으로 이력을 보존하며, 추후 새 키의 disposition 이벤트로 상태를 변경한다
+- 원본 report를 보존하지 않으므로 이후 parser 변경으로 과거 행을 다시 해석할 수 없다. 이는 raw financial report를 장기 저장하지 않는 최소 보존 선택이다
+- 향후 bank statement 자동 매칭, FX snapshot, journal posting/정정은 Q-006에 대한 별도 결정·승인 없이 추가하지 않는다
 
 ## 데이터 흐름
 

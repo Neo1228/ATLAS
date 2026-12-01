@@ -7,7 +7,7 @@ instance로 확인한 EXP-129와 달리, 이 하네스는 bootJar 프로세스 �
 
 ## 불변식
 
-- 같은 `payment_attempt`의 capture는 `PayPal-Request-Id`가 하나다.
+- 같은 `payment_attempt`의 capture는 `PayPal-Request-Id`가 하나다
 - BEFORE(main에서 #798 코드를 revert): 두 인스턴스가 각자 authorize·capture를
   호출해 request ID당 capture 호출이 2건이 될 수 있다.
 - AFTER(#798 claim): claim이 살아 있는 동안 두 번째 인스턴스는 provider를 호출하지

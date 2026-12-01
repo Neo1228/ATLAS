@@ -21,10 +21,10 @@ Issue #795에 시나리오와 성공 기준을 첫 회귀 시험 전에 기록.
 
 ## 방법
 
-- PostgreSQL 18.6 Testcontainers 하나와 같은 DB를 공유하는 `PaymentServiceImpl` 두 인스턴스 구성. 두 인스턴스에는 별개의 `OwnerLockRegistry`를 주입해 cross-JVM 메모리 경계를 결정적으로 모사. 실제 OS process 두 개를 다시 띄우는 실험은 미실시이며, 그 배포 수준의 기존 수치는 EXP-118.
-- 두 번의 동시 capture 요청 중 첫 provider stub을 latch로 멈춰 두 번째 요청 도착 시점에 claim이 살아 있도록 구성. `Thread.sleep`이나 지연값 추정 대신 latch 도착 사용.
-- 별도 복구 시험은 DB claim expiry를 과거 시각으로 만들고 provider 호출, 완료 상태, claim 해제 확인.
-- 이 시험은 호출 수와 상태를 단정하는 correctness 시험. latency·throughput 성능 수치는 미측정.
+- PostgreSQL 18.6 Testcontainers 하나와 같은 DB를 공유하는 `PaymentServiceImpl` 두 인스턴스 구성. 두 인스턴스에는 별개의 `OwnerLockRegistry`를 주입해 cross-JVM 메모리 경계를 결정적으로 모사. 실제 OS process 두 개를 다시 띄우는 실험은 미실시이며, 그 배포 수준의 기존 수치는 EXP-118
+- 두 번의 동시 capture 요청 중 첫 provider stub을 latch로 멈춰 두 번째 요청 도착 시점에 claim이 살아 있도록 구성. `Thread.sleep`이나 지연값 추정 대신 latch 도착 사용
+- 별도 복구 시험은 DB claim expiry를 과거 시각으로 만들고 provider 호출, 완료 상태, claim 해제 확인
+- 이 시험은 호출 수와 상태를 단정하는 correctness 시험. latency·throughput 성능 수치는 미측정
 
 ```mermaid
 sequenceDiagram
@@ -79,7 +79,7 @@ sequenceDiagram
 
 ## 한계와 운영 적용 범위
 
-- 이번 시험의 두 service instance는 한 JVM 안에서 별도 lock registry 보유. 다른 JVM의 독립 메모리 조건은 모사하지만, OS process간 네트워크와 full bootJar 배포는 미재측정. 실제 2-instance 호출 수의 기준은 EXP-118이며, 그 수치의 수정 후 결과 전환 금지.
-- 기존 PayPal `PayPal-Request-Id` idempotency는 claim lease보다 늦게 돌아온 provider 응답, 프로세스 종료, rolling upgrade의 혼합 old/new jar 구간에서 금전 효과를 보호하는 보조 안전장치. Old jar는 V22 열 미인지. 호출 수 보장은 모든 app replica의 claim-capable jar 배포 뒤.
-- 기본 41초 lease가 provider timeout보다 짧거나, OAuth token call 경로의 동일 timeout 미적용 증거 확인 시 lease 산식 재측정. 현재 코드에서는 OAuth token client와 PayPal resource client가 동일한 connect/read 값으로 제한.
-- 운영 호출 중복의 새 계측은 미포함. 같은 operation의 중복이 운영에서 1건이라도 확인되면 해당 request ID, replica 수, call duration과 claim token 상태를 모아 재현.
+- 이번 시험의 두 service instance는 한 JVM 안에서 별도 lock registry 보유. 다른 JVM의 독립 메모리 조건은 모사하지만, OS process간 네트워크와 full bootJar 배포는 미재측정. 실제 2-instance 호출 수의 기준은 EXP-118이며, 그 수치의 수정 후 결과 전환 금지
+- 기존 PayPal `PayPal-Request-Id` idempotency는 claim lease보다 늦게 돌아온 provider 응답, 프로세스 종료, rolling upgrade의 혼합 old/new jar 구간에서 금전 효과를 보호하는 보조 안전장치. Old jar는 V22 열 미인지. 호출 수 보장은 모든 app replica의 claim-capable jar 배포 뒤
+- 기본 41초 lease가 provider timeout보다 짧거나, OAuth token call 경로의 동일 timeout 미적용 증거 확인 시 lease 산식 재측정. 현재 코드에서는 OAuth token client와 PayPal resource client가 동일한 connect/read 값으로 제한
+- 운영 호출 중복의 새 계측은 미포함. 같은 operation의 중복이 운영에서 1건이라도 확인되면 해당 request ID, replica 수, call duration과 claim token 상태를 모아 재현

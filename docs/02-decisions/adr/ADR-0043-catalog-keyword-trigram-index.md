@@ -24,9 +24,9 @@ EXP-028/ADR-0040은 정렬·cursor 경로를 이미 최적화했습니다. 남�
 
 ## 근거
 
-- `LIKE '%…%'`는 trigram GIN index가 처리할 수 있는 대표적 형태입니다. 앞쪽 와일드카드는 trigram에 유리하고, 뒤쪽 와일드카드도 부분 문자열 검색에 그대로 동작합니다.
-- 서비스가 이미 키워드를 trim·lowercase 하므로(`ProductServiceImpl.listProductsPageInternal`), `lower(p.name)`과 조합해도 대소문자 의미가 바뀌지 않습니다.
-- 선택도가 낮은 키워드(`broad`, `catalog`)에서는 플래너가 기존 정렬 index를 선택했습니다(1.1 ms). 즉 **한쪽으로 고정되지 않습니다**.
+- `LIKE '%…%'`는 trigram GIN index가 처리할 수 있는 대표적 형태입니다. 앞쪽 와일드카드는 trigram에 유리하고, 뒤쪽 와일드카드도 부분 문자열 검색에 그대로 동작합니다
+- 서비스가 이미 키워드를 trim·lowercase 하므로(`ProductServiceImpl.listProductsPageInternal`), `lower(p.name)`과 조합해도 대소문자 의미가 바뀌지 않습니다
+- 선택도가 낮은 키워드(`broad`, `catalog`)에서는 플래너가 기존 정렬 index를 선택했습니다(1.1 ms). 즉 **한쪽으로 고정되지 않습니다**
 
 측정(100k, warm cache):
 
@@ -47,8 +47,8 @@ EXP-028/ADR-0040은 정렬·cursor 경로를 이미 최적화했습니다. 남�
 
 ## 결과와 한계
 
-- **권한**: `CREATE EXTENSION`에는 권한이 필요합니다. 관리형 PostgreSQL에서 애플리케이션 롤이 불가하면 DBA가 V43 이전에 `pg_trgm`을 설치해야 합니다.
-- **operator class 스키마**: `gin_trgm_ops`는 확장 소유 스키마에 있습니다. Flyway가 target schema를 `search_path`로 두면 unqualified 이름이 해석되지 않습니다. V43은 `pg_extension`→`pg_namespace`로 소유 스키마를 조회해 qualify 하므로, per-schema migration에서도 동작합니다.
-- GIN index는 쓰기 비용과 저장 공간을 늘립니다. 상품명 갱신이 잦아지면 `fastupdate`·`gin_pending_list_limit`을 재검토해야 합니다.
-- 1–2글자 키워드는 trigram 선택도가 낮아 index 이득이 줄고 기존 경로로 떨어집니다.
-- EXPLAIN 수준의 개선이며 HTTP p95 개선은 별도 부하 측정으로 확인해야 합니다.
+- **권한**: `CREATE EXTENSION`에는 권한이 필요합니다. 관리형 PostgreSQL에서 애플리케이션 롤이 불가하면 DBA가 V43 이전에 `pg_trgm`을 설치해야 합니다
+- **operator class 스키마**: `gin_trgm_ops`는 확장 소유 스키마에 있습니다. Flyway가 target schema를 `search_path`로 두면 unqualified 이름이 해석되지 않습니다. V43은 `pg_extension`→`pg_namespace`로 소유 스키마를 조회해 qualify 하므로, per-schema migration에서도 동작합니다
+- GIN index는 쓰기 비용과 저장 공간을 늘립니다. 상품명 갱신이 잦아지면 `fastupdate`·`gin_pending_list_limit`을 재검토해야 합니다
+- 1–2글자 키워드는 trigram 선택도가 낮아 index 이득이 줄고 기존 경로로 떨어집니다
+- EXPLAIN 수준의 개선이며 HTTP p95 개선은 별도 부하 측정으로 확인해야 합니다
