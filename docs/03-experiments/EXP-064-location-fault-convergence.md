@@ -69,7 +69,11 @@ flowchart TD
 
 ## 재현
 
-도구 캡처: 미제작. Testcontainers·MockWebServer 로그와 표준 출력만 보존.
+실행 캡처: 아래 명령을 그대로 다시 돌린 터미널을 `vhs`로 녹화했다. 명령, Gradle 표준 출력, 테스트가 남긴 `build/fault-convergence/` 요약 파일 출력이 편집 없이 보인다.
+
+![exp-064-location-fault-convergence](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-842/exp-064-location-fault-convergence.gif)
+
+*도구: `vhs` 실제 터미널 녹화(1280×720). 테스트 `com.atlas.order.LocationFaultConvergenceIntegrationTest` 9개(실패 0), JDK 25.0.5.1, Testcontainers `postgres:18.6`, location은 `MockWebServer` 위 메모리 모델. 화면 앞부분에 커밋 `134d625c`, JDK, `uptime`(load1 13.05)이 보이고 마지막에 seed 5개와 지속 장애 요약을 `cat`한다. 보이는 값(dangling=0, orphan_holds=0, recovery_rounds=2, 지속 장애 30건 `NEEDS_REVIEW` 뒤 운영자 해제로 30 `FAILED`, 재고 40/40)은 이 실행의 출력이다. 증명하는 것: 이 명령이 지금 저장소에서 재현되어 클래스 9개 테스트가 통과하고 혼합 장애 뒤 어긋남이 0이라는 것. 증명하지 못하는 것: 위 표의 정본 값(2026-11-23 실행)과 같은 실행이 아니고, 실제 location 서비스가 아니라 메모리 모델이며, load1 13.05에서 잰 실행이라 시간 값은 근거로 쓰지 않는다.*
 
 ```sh
 ./gradlew :atlas-application:test --tests com.atlas.order.LocationFaultConvergenceIntegrationTest
