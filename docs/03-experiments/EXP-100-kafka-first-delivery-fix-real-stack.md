@@ -275,3 +275,88 @@ EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch wor
 | EXP-091 denominator 260,925 | 원자료 보관본이 필요한 합계 | 재실행 미실시. 이번에 그 보관본 미발견 | 재현 불가(원자료 없음) |
 
 재실행으로 문장을 고친 곳: 0곳. 이 문서가 "시험이 수정을 증명한다"고 말하는 곳이 소비자 통합 시험을 가리키지 않는지 확인: 증명 주체는 생산자 단위 시험 2건.
+
+## 재실행: 실제 publisher 클래스 재현기 (EXP-143, [Issue #843](https://github.com/Neo1228/ATLAS/issues/843), 2026-12-01)
+
+[EXP-091](EXP-091-kafka-first-delivery-order.md)의 `real` 모드(운영 `KafkaReservationEventPublisher`와
+`ReservationEventConfiguration` 클래스를 그대로 쓰는 재현)는 구동 스크립트가 저장소에 없어 "재실행 불가"로 기록돼 있었다.
+EXP-143은 그 구동 스크립트를 작성해 같은 층을 다시 쟀다. 하네스: `load-tests/kafka-outage/real-mode/`
+(`RealPublisherRepro.java`, `run-real-mode.sh`).
+
+- 재현하는 것: 운영 publisher 클래스 호출(`publish(List<ReservationEvent>)`), producer 설정(클래스에서 그대로 생성),
+  메모리 이벤트 로그, 0.2초 poll, replica 2대·lease 30초, 묶음 500, 토픽 3 파티션·복제 1, 초당 20 workflow(v1, 1초 뒤 v2).
+- 재현하지 않는 것: PostgreSQL, 앱 JVM, DB cursor와 lease 락. 이 재현기는 EXP-100 본문의 실제 스택(2/35)보다 아래층이고
+  EXP-091 재현기 `none` 모드(relay 루프를 손으로 흉내)보다 위층이다.
+- 팔: `before`는 `d6b4d4ed`(#660)의 부모 커밋에서 꺼낸 두 클래스를 클래스패스 앞에 놓고, `after`는 main의 bootJar 클래스를 쓴다.
+  실행 시작 줄이 실제 로드된 클래스와 producer 설정을 찍는다(`before`: `CHUNK_BYTES=false`, `batch.size` 미설정(기본 16KB),
+  `linger.ms=5`, `after`: `CHUNK_BYTES=true`, `batch.size=131072`, `linger.ms=1000`).
+
+### 재실행 결과 (실제 publisher 클래스 재현기)
+
+broker `apache/kafka:3.9.1` 단일 KRaft, 호스트 load1 3~8(공유 호스트), 시행당 이벤트 2,000, 시행-단계 = 시행 하나가 겪은 장애 한 번.
+`poll`은 relay처럼 지금 있는 만큼(최대 500) 읽어 보내고, `full`은 500건이 모일 때만 보낸다(relay가 밀린 상태의 묶음).
+
+| 조건 | 팔 | 시행-단계 | 역행 시행-단계 | 역행 키 | 중복 | 누락 | passed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `pause20`(원래 조건), `poll` | before | 32 | **0** | 0 | 8,530 | 0 | 32/32 |
+| `pause20`(원래 조건), `poll` | after | 24 | **0** | 0 | 480 | 0 | 24/24 |
+| `pause20`, `full` | before | 16 | 0 | 0 | 4,000 | 0 | 16/16 |
+| `kill20`(`docker kill`, 20초 뒤 `docker start`) | before | 16 | 0 | 0 | 0 | 0 | 무효(장애 미발생: 실패 시도가 없어 중복 0) |
+| 음성 대조군: 브로커에 v2 다음 v1을 직접 주입 | — | 1 | 1 | 5 | 4 | 0 | 기대대로 5건 검출 |
+
+pause 길이 스윕(before, `poll`, 조건마다 8 시행-단계):
+
+| pause | 시행-단계 | 역행 | 중복 | 0건일 때 95% 상한(rule of three) |
+| --- | --- | --- | --- | --- |
+| 10 s | 8 | 0 | 64 | 37.5% |
+| 15 s | 8 | 0 | 64 | 37.5% |
+| 18 s | 8 | 0 | 54 | 37.5% |
+| 20 s | 8 | 0 | 2,106 | 37.5% |
+| 22 s | 8 | 0 | 3,370 | 37.5% |
+| 25 s | 8 | 0 | 3,358 | 37.5% |
+
+- 원래 조건(`pause20`, `poll`)에서 before 32 시행-단계 역행 0: 95% 상한 3/32 = 9.4%. 스윕의 20초 8단계를 합친
+  before 0/48의 상한은 3/48 = 6.25%다. **원 캠페인의 2/35(5.7%)와 EXP-091 `real` 모드 11/144(7.6%)를 이 재현기에서는 재현하지 못했다.**
+  after도 같은 조건에서 0이지만 before가 0이라 대조가 성립하지 않는다(검출기 무반응 상황이 아니라 음성 대조군으로 검출기를 확인했다).
+  after의 중복(시행-단계당 20, before 267)은 덩어리 전송이 실패 시도를 잘게 나눈 결과로 보이나, 이 실행은 대조가 아니므로
+  중복 감소를 수정 효과로 주장하지 않는다.
+- 10~18초에서는 실패 시도가 거의 없다(중복 54~64). 20~25초에서 실패가 많아지지만(중복 2,000~3,400) 순서 역행은 나오지 않았다.
+  즉 이 재현기에서 장애는 전달 실패와 재전송을 만들었고, 순서 역행을 만드는 "부분 만료" 경쟁은 나오지 않았다.
+- 음성 대조군은 같은 감사 함수가 알려진 역행 5건을 5건 모두 세는 것을 보였다. 따라서 위 0은 감사 미검출이 아니다.
+
+### 실제 2/35·11/144와의 차이(재현 불가 사유)
+
+1. DB 없음: 실제 스택의 relay는 PostgreSQL에서 page를 읽는다. DB 대기와 paging 때문에 한 시도의 `send` 호출이 긴 벽시계 구간에
+   흩어지고, producer batch마다 만료 시각이 어긋난다. 이 재현기의 claim은 메모리 복사라 마이크로초 단위다.
+2. 호스트 부하: EXP-091·EXP-100 캠페인은 load average 20~30에서 돌았고 이 실행은 3~8이었다. append가 느릴수록 한 시도 안의
+   batch 생성 시각 간격이 벌어져 부분 만료 경쟁이 커진다.
+3. 원 구동 스크립트 부재: EXP-091 `real` 모드의 스크립트는 저장소에 없어 batch 모양과 claim 주기를 줄 단위로 비교할 수 없다.
+   11/144를 이 재현기로 반박하거나 재현했다고 쓸 수 없다.
+
+결정: 이 재현기는 "실제 publisher 클래스로 원래 20초 조건을 다시 돌렸을 때 역행 0"까지만 주장한다. 원 캠페인 재현 주장은
+EXP-100 본문(실제 스택 BEFORE 2/35)과 EXP-091 `real` 모드(11/144)에 그대로 두고, 이 실행으로 대체하지 않는다.
+재검토 조건: 같은 하네스를 load average 20 이상 호스트에서 다시 돌리거나, DB page 읽기 지연을 흉내 내는 claim 간격을 넣은 뒤
+같은 조건에서 before 1건 이상이 나오면 after를 같은 조건으로 비교한다. 원자료는 저장소 미보관(실행 출력은 로컬에만 두고
+아래 명령으로 재생성).
+
+### 재실행 명령 (EXP-143)
+
+```sh
+# 클래스패스 준비: :atlas-application:bootJar 한 번(JDK 25 toolchain). before 팔은 #660 부모 커밋 소스를 앞에 놓는다.
+ARM=before ROUND=p20a TRIALS=8 PHASES=3 \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+ARM=after  ROUND=p20a TRIALS=8 PHASES=3 \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+# pause 길이 스윕(한 라운드에서 단계마다 다른 길이)
+ARM=before ROUND=sweep2 TRIALS=8 PAUSE_SCHEDULE="10,15,18,20,22,25" \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+# 500건이 모일 때만 전송하는 묶음 모양
+ARM=before ROUND=full20a TRIALS=8 PHASES=2 BATCH_MODE=full \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+# 음성 대조군: 브로커에 v2 다음 v1을 5건 직접 주입해 감사가 5건을 세는지 확인
+ARM=negctl ROUND=c1 TRIALS=1 PHASES=1 LOAD_SECONDS=10 NEG_KEYS=5 \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+```
+
+도구 캡처: [evidence 브랜치 `pr-660/`](https://github.com/Neo1228/ATLAS/tree/evidence/pr-660)
+(`pr660-real-publisher.gif`: before 팔 pause20 실행과 steps 표, `steps-before.tsv`, `steps-after.tsv`, `offset-dump.txt`).
