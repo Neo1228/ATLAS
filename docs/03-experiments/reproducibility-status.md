@@ -2,7 +2,7 @@
 
 - 상태: ✓ 감사·문서화 완료(2026-12-01 등급 갱신). 이 PR에서도 Docker·Gradle·k6 미실행, 수치 미재측정. 등급은 이 문서 갱신 시점(2026-12-01)의 저장소·검증 기록 기준.
 - 목적: 각 대표 수치의 재현 등급 구분 — **clone 후 문서 명령으로** 재측정 가능 / 판정·정확성만 재현 가능 / 재현 불가. 면접·리뷰에서 "이 숫자 어떻게 다시 확인하나"에 바로 답할 문서.
-- 방법: `git ls-files`, `git rev-list --all --objects`, `git cat-file`, 상대 링크 검사, 스크립트·원자료 존재 확인. Docker·Gradle·k6 미실행(정적 판정).
+- 방법: 정적 판정. `git ls-files`·`git rev-list --all --objects`·`git cat-file`, 상대 링크 검사, 스크립트·원자료 존재 확인. Docker·Gradle·k6 미실행.
 - 원자료 커밋 정책: [실험 체크리스트](experiment-checklist.md) 기준에 따라 원본 덤프 미커밋. 이 문서는 "무엇이 커밋되어 있는가"만 기록.
 
 ## 등급

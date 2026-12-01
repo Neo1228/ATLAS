@@ -1,15 +1,26 @@
 # ATLAS
 
-ATLAS는 **PayPal AI Hackathon 참가용 이커머스 플랫폼**. 상품 탐색부터 장바구니, PayPal 결제, 주문 이행과 정산까지 전체 거래 흐름과 데이터 정합성 범위. 한정 판매 외 일반 거래도 포함.
+ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
+
+- 흐름: 상품 탐색 → 장바구니 → PayPal 결제 → 주문 이행 → 정산.
+- 정합성: 결제·재고·원장 데이터 정합성까지 포함.
+- 범위: 한정 판매 외 일반 거래 포함.
 
 > [!IMPORTANT]
 > PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env.local`에 보관. Spring 애플리케이션은 OS 환경 변수만 읽고 `.env.local` 자동 로드 미지원.
 
 ![ATLAS 실행 구조](docs/images/architecture.png)
 
-로컬 compose 기준 실행 구조. 파란 영역은 ATLAS 본체(application, 주 PostgreSQL, 개발용 메일 서버)이고, 모듈 7개가 한 프로세스에서 실행. 회색 영역(재고 예약, 결제, Redis와 Kafka)은 설정으로만 동작, 기본값은 비활성. compose의 기본 기동 대상은 PostgreSQL뿐이고, application과 메일 서버는 `observability`, `loadtest`, `edge-cache` 프로파일에서 기동. 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일. Spring, Redis 아이콘은 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus, Grafana 아이콘은 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) Excalidraw 라이브러리의 것이다([excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw). 각 제품의 상표는 소유자에게 귀속.
+로컬 compose 기준 실행 구조.
+
+- 본체(파랑): application, 주 PostgreSQL, 개발용 메일 서버. 모듈 7개가 한 프로세스에서 실행.
+- 선택 영역(회색): 재고 예약, 결제, Redis, Kafka. 설정으로만 동작하며 기본값은 비활성.
+- 기동 대상: 기본은 PostgreSQL. application·메일 서버는 `observability`·`loadtest`·`edge-cache` 프로파일, 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일에서 기동.
+- 아이콘: Spring·Redis는 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus·Grafana는 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) Excalidraw 라이브러리([excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw). 각 제품 상표는 소유자 귀속.
 
 ## 현재 기능과 모듈
+
+모듈 디렉터리와 책임.
 
 | 모듈 디렉터리 | 책임 |
 |---|---|
@@ -66,11 +77,19 @@ docker compose up -d --wait postgres
 ./gradlew :atlas-application:bootRun
 ```
 
-DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.sql` 하나로 시작. 아직 배포하지 않아 이전 증분 마이그레이션(V1~V75)을 같은 최종 스키마를 만드는 기준 마이그레이션으로 대체. 이전 버전으로 만든 로컬 DB는 Flyway 이력이 맞지 않으므로 `docker compose down -v`로 볼륨 삭제 후 재기동. 이후 변경은 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가.
+DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.sql` 하나로 시작.
 
-선택 구성(PayPal Payouts, 독립 inventory-location 실행, 부하 측정, 핫 SKU gate, Kafka relay)의 설정과 절차는 [운영 가이드](docs/operations-guide.md)로 이전.
+- 이전 증분 마이그레이션(V1~V75): 아직 배포 전이라 같은 최종 스키마를 만드는 기준 마이그레이션으로 대체.
+- 이전 버전 로컬 DB: Flyway 이력 불일치 → `docker compose down -v`로 볼륨 삭제 후 재기동.
+- 이후 변경: 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가.
+
+선택 구성: PayPal Payouts·독립 inventory-location 실행·부하 측정·핫 SKU gate·Kafka relay.
+
+설정과 절차는 [운영 가이드](docs/operations-guide.md) 참조.
 
 ### 로컬 Qwen으로 쇼핑 비서 실행
+
+키 없이 로컬 Ollama Qwen으로 비서 실행.
 
 쇼핑 비서([ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md))는 OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용. 키 없이 로컬 [Ollama](https://ollama.com)의 Qwen 실행 순서. 위 "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`·`BUYER_REF`는 로그인 응답의 `accessToken`·`buyerRef`다([계정 인증](docs/operations-guide.md#계정-인증복구)). 실제 모델 평가 결과와 한계는 [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md)에 존재.
 
@@ -92,6 +111,8 @@ curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authoriz
 
 ### 검증
 
+Gradle check와 markdownlint로 검증.
+
 ```sh
 ./gradlew --no-daemon check :atlas-application:bootJar
 git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
@@ -103,6 +124,8 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 > V6 migration은 빈 데이터베이스에서 시작하는 경우만 지원. 기존 application table에 행이 있으면 DDL 전 중단. 자동 변환·backfill 미지원. 상세 기준은 [ADR-0006](docs/02-decisions/adr/ADR-0006-v6-clean-start.md) 참고.
 
 ## 문서 지도
+
+내용별 정본 문서.
 
 | 확인할 내용 | 정본 |
 |---|---|
@@ -118,16 +141,20 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 
 ## 분산 이행 단계별 근거
 
-주문·재고·결제를 분산 구성으로 옮기는 8단계(4단계의 hot SKU gate는 4a로 따로 적었다)별로 어떤 근거가 있는지 여부. 상태는 `검증됨`(근거 문서와 테스트·실험이 있음), `부분`(일부만 근거가 있음), `미구현`. 실험은 모두 로컬 단일 호스트의 탐색적 측정이라 운영 보장 대상 제외. 측정값과 조건, 한계를 단계별로 적은 원본 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조.
+분산 이행 8단계별 근거 상태. 4단계의 hot SKU gate는 4a로 분리.
+
+- 상태: `검증 완료`(근거 문서·테스트·실험 존재), `부분`(일부만 근거), `미구현`.
+- 한계: 실험은 모두 로컬 단일 호스트 탐색적 측정. 운영 보장 대상 제외.
+- 원본: 측정값·조건·한계를 단계별로 적은 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조.
 
 | 단계 | 상태 | 근거 문서 |
 | --- | --- | --- |
-| 1. 단일 모놀리스 기준선 | 검증됨 | [ADR-0058](docs/02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md) |
-| 2. 재고 잠금 전략 선택 | 검증됨 | [EXP-055](docs/03-experiments/EXP-055-stock-lock-strategy-comparison.md) |
-| 3. 독립 재고 위치 서비스 | 검증됨 | [ADR-0059](docs/02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md) |
-| 4. 주문 재고 예약 workflow와 복구 | 검증됨 | [ADR-0060](docs/02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0062](docs/02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [ADR-0063](docs/02-decisions/adr/ADR-0063-order-inventory-write-batching.md), [ADR-0064](docs/02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md), [EXP-056](docs/03-experiments/EXP-056-order-inventory-recovery-capacity.md), [EXP-057](docs/03-experiments/EXP-057-checkout-recovery-index.md), [EXP-058](docs/03-experiments/EXP-058-order-reservation-submit-capacity.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-064](docs/03-experiments/EXP-064-location-fault-convergence.md), [EXP-065](docs/03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](docs/03-experiments/EXP-066-db-outage-convergence.md) |
+| 1. 단일 모놀리스 기준선 | 검증 완료 | [ADR-0058](docs/02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md) |
+| 2. 재고 잠금 전략 선택 | 검증 완료 | [EXP-055](docs/03-experiments/EXP-055-stock-lock-strategy-comparison.md) |
+| 3. 독립 재고 위치 서비스 | 검증 완료 | [ADR-0059](docs/02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md) |
+| 4. 주문 재고 예약 workflow와 복구 | 검증 완료 | [ADR-0060](docs/02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0062](docs/02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [ADR-0063](docs/02-decisions/adr/ADR-0063-order-inventory-write-batching.md), [ADR-0064](docs/02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md), [EXP-056](docs/03-experiments/EXP-056-order-inventory-recovery-capacity.md), [EXP-057](docs/03-experiments/EXP-057-checkout-recovery-index.md), [EXP-058](docs/03-experiments/EXP-058-order-reservation-submit-capacity.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-064](docs/03-experiments/EXP-064-location-fault-convergence.md), [EXP-065](docs/03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](docs/03-experiments/EXP-066-db-outage-convergence.md) |
 | 4a. 핫 SKU admission gate (선택) | 부분 | [ADR-0066](docs/02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](docs/03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md) |
 | 5. 독립 결제 서비스 | 부분 | [ADR-0038](docs/02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](docs/02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](docs/03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md), [EXP-077](docs/03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](docs/03-experiments/EXP-081-paypal-double-vs-sandbox.md) |
-| 6. 이벤트 로그와 broker | 검증됨(옵트인 relay) | [ADR-0067](docs/02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](docs/03-experiments/EXP-061-event-log-fanout-and-replay.md), [EXP-067](docs/03-experiments/EXP-067-event-consumer-contract.md), [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md), [EXP-078](docs/03-experiments/EXP-078-relay-lease-length.md) |
+| 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) | [ADR-0067](docs/02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](docs/03-experiments/EXP-061-event-log-fanout-and-replay.md), [EXP-067](docs/03-experiments/EXP-067-event-consumer-contract.md), [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md), [EXP-078](docs/03-experiments/EXP-078-relay-lease-length.md) |
 | 7. 부분 이행·부분 환불 | 부분 | [ADR-0061](docs/02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](docs/03-experiments/EXP-054-location-split-allocation.md) |
 | 8. 장애 주입 | 부분 | [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-070](docs/03-experiments/EXP-070-real-stack-fault-injection.md), [EXP-071](docs/03-experiments/EXP-071-production-like-fault-injection.md), [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md) |
