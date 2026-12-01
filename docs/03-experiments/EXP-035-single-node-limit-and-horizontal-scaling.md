@@ -16,10 +16,10 @@ EXP-033은 원격 4 vCPU 러너에서 체크아웃 흐름의 대략적인 상한
 
 ## 왜 이 순서인가
 
-- **먼저 단일 노드**: 분산을 먼저 재면 "replica를 늘렸더니 빨라졌다"만 남고, 무엇이 병목이었는지 알 수 없습니다.
-- **DB는 그대로, 앱만 증설**: 앱과 DB를 동시에 키우면 원인 귀속이 불가능합니다. 이 실험은 application replica 수만 바꿉니다.
-- **per-container 스펙 고정**: 단일 노드 앱은 2 vCPU / 2 GiB, 분산 단계의 각 replica도 동일합니다.
-- **로컬 자원을 전부 쓰지 않음**: 11 CPU / 18 GiB 전체를 쓰면 그 수치는 서비스가 아니라 개발 장비를 설명합니다.
+- **먼저 단일 노드**: 분산을 먼저 재면 "replica를 늘렸더니 빨라졌다"만 남고, 무엇이 병목이었는지 알 수 없습니다
+- **DB는 그대로, 앱만 증설**: 앱과 DB를 동시에 키우면 원인 귀속이 불가능합니다. 이 실험은 application replica 수만 바꿉니다
+- **per-container 스펙 고정**: 단일 노드 앱은 2 vCPU / 2 GiB, 분산 단계의 각 replica도 동일합니다
+- **로컬 자원을 전부 쓰지 않음**: 11 CPU / 18 GiB 전체를 쓰면 그 수치는 서비스가 아니라 개발 장비를 설명합니다
 
 기각한 대안:
 
@@ -96,9 +96,9 @@ EXP-033은 원격 4 vCPU 러너에서 체크아웃 흐름의 대략적인 상한
 
 ```bash
 # 단일 노드
-docker compose -f compose.yaml -f .local/compose.capacity-node.yaml \
+docker compose -f compose.yaml -f 로컬 산출물/compose.capacity-node.yaml \
   --profile observability --profile loadtest build application
-LOAD_COMPOSE_FILES="compose.yaml .local/compose.capacity-node.yaml" \
+LOAD_COMPOSE_FILES="compose.yaml 로컬 산출물/compose.capacity-node.yaml" \
 LOAD_STACK_SERVICES="application postgres-exporter prometheus grafana grafana-image-renderer" \
 LOAD_WORKLOAD=reads LOAD_PROBE_MODE=matrix LOAD_RATES="5 4;10 8;20 16" \
 LOAD_RUN_PREFIX=exp035single GRAFANA_CAPTURE=1 \
@@ -110,12 +110,12 @@ ATLAS_JWT_SIGNING_SECRET=... bash load-tests/run-exp035-single-to-distributed.sh
 
 ## 해석 규칙과 한계
 
-- 드롭이 0이 아니면 그 지점을 **용량 상한으로 부르지 않습니다**. "이 rate에서 지연이 무너지기 시작했다"로만 기록합니다.
-- `rate()` 기반 값은 최소 2회 scrape가 필요합니다. 캡처 창은 부하 구간 + 직전 60초입니다.
-- 컨테이너 CPU는 5초 간격 `docker stats` 샘플이며 순간 최대가 아닙니다. 200%는 2코어 상한에 해당합니다.
-- **시드 타이밍**: 초기 실행에서 시드(약 70만 행)가 첫 rate의 지표 창 안에 들어가 첫 행이 오염됐습니다. 최종 측정은 시드를 각 stack 생성 직후·부하 시작 전에 수행하고, 카탈로그가 비어 있으면 실패하도록 했습니다.
-- 이 결과는 로컬 단일 호스트·고정 스펙의 비교이며, 프로덕션 토폴로지나 SLA가 아닙니다.
-- 로컬 호스트는 다른 프로세스와 자원을 공유합니다. cgroup 제한으로 영향은 줄였지만 완전히 제거하지는 못합니다.
+- 드롭이 0이 아니면 그 지점을 **용량 상한으로 부르지 않습니다**. "이 rate에서 지연이 무너지기 시작했다"로만 기록합니다
+- `rate()` 기반 값은 최소 2회 scrape가 필요합니다. 캡처 창은 부하 구간 + 직전 60초입니다
+- 컨테이너 CPU는 5초 간격 `docker stats` 샘플이며 순간 최대가 아닙니다. 200%는 2코어 상한에 해당합니다
+- **시드 타이밍**: 초기 실행에서 시드(약 70만 행)가 첫 rate의 지표 창 안에 들어가 첫 행이 오염됐습니다. 최종 측정은 시드를 각 stack 생성 직후·부하 시작 전에 수행하고, 카탈로그가 비어 있으면 실패하도록 했습니다
+- 이 결과는 로컬 단일 호스트·고정 스펙의 비교이며, 프로덕션 토폴로지나 SLA가 아닙니다
+- 로컬 호스트는 다른 프로세스와 자원을 공유합니다. cgroup 제한으로 영향은 줄였지만 완전히 제거하지는 못합니다
 
 ## 후속 작업
 

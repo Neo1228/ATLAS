@@ -8,17 +8,17 @@
 
 ## 코드에서 확인한 사실 (실행 전, 코드 읽기)
 
-- 반품 줄마다 `resolveShipment`가 정확히 하나의 DELIVERED 출고를 고른다. 출고 행에는 `delivered_at`이 있고 `status='DELIVERED'`이면 NOT NULL인 CHECK가 있다(`V1__baseline.sql`의 `order_shipment_timestamps_check`). 새 컬럼은 필요 없어 보인다.
-- 수령 시각은 `order_return.received_at`에 이미 저장된다. `receive`는 이미 RECEIVED이면 행을 다시 쓰지 않는다.
-- 요청은 `lockOrder`(행 잠금) 안에서 `clock.instant()`를 읽는다. `Clock`은 `ClockConfiguration`의 `Clock.systemUTC()` 빈이고 통합 테스트는 `@Primary` 조정 가능 Clock을 덮어쓴 선례가 있다(`BuyerFlowIntegrationTest`).
-- 같은 idempotency key의 재전송은 상태 검사보다 먼저 기존 반품을 돌려준다(코드 읽기).
+- 반품 줄마다 `resolveShipment`가 정확히 하나의 DELIVERED 출고를 고른다. 출고 행에는 `delivered_at`이 있고 `status='DELIVERED'`이면 NOT NULL인 CHECK가 있다(`V1__baseline.sql`의 `order_shipment_timestamps_check`). 새 컬럼은 필요 없어 보인다
+- 수령 시각은 `order_return.received_at`에 이미 저장된다. `receive`는 이미 RECEIVED이면 행을 다시 쓰지 않는다
+- 요청은 `lockOrder`(행 잠금) 안에서 `clock.instant()`를 읽는다. `Clock`은 `ClockConfiguration`의 `Clock.systemUTC()` 빈이고 통합 테스트는 `@Primary` 조정 가능 Clock을 덮어쓴 선례가 있다(`BuyerFlowIntegrationTest`)
+- 같은 idempotency key의 재전송은 상태 검사보다 먼저 기존 반품을 돌려준다(코드 읽기)
 
 ## 정의 (실행 전에 고정)
 
-- **반품 기간:** `atlas.order.return.window`(기본 `P7D`, 정확히 168시간). 반품 줄의 출고 `delivered_at`부터 센다. **경계는 포함**이다: `요청 시각 <= delivered_at + window`이면 받는다. 마이크로초 절사된 같은 `now`로 비교한다.
-- **영업일:** 월~금. 공휴일은 **지원하지 않는다**(공휴일이 끼면 마감이 실제보다 빨리 온다 = 알림이 일찍 뜨는 쪽). 날짜는 `atlas.order.return.business-zone`(기본 `Asia/Seoul`)의 달력으로 센다.
-- **검수 마감:** 수령 시각의 현지 날짜에서 N영업일 뒤의 날이 마감일이고, 마감 시각은 마감일 다음 날 00:00(배타적 끝)이다. 수령일이 주말이면 다음 월요일이 1영업일이다. 마감 시각 이후(`now >= dueAt`)이고 상태가 RECEIVED이면 초과다.
-- **초과의 처리:** 표시와 집계 gauge만 한다. 상태를 바꾸지 않고 자동 승인·자동 환불을 하지 않으며 늦은 검수도 막지 않는다.
+- **반품 기간:** `atlas.order.return.window`(기본 `P7D`, 정확히 168시간). 반품 줄의 출고 `delivered_at`부터 센다. **경계는 포함**이다: `요청 시각 <= delivered_at + window`이면 받는다. 마이크로초 절사된 같은 `now`로 비교한다
+- **영업일:** 월~금. 공휴일은 **지원하지 않는다**(공휴일이 끼면 마감이 실제보다 빨리 온다 = 알림이 일찍 뜨는 쪽). 날짜는 `atlas.order.return.business-zone`(기본 `Asia/Seoul`)의 달력으로 센다
+- **검수 마감:** 수령 시각의 현지 날짜에서 N영업일 뒤의 날이 마감일이고, 마감 시각은 마감일 다음 날 00:00(배타적 끝)이다. 수령일이 주말이면 다음 월요일이 1영업일이다. 마감 시각 이후(`now >= dueAt`)이고 상태가 RECEIVED이면 초과다
+- **초과의 처리:** 표시와 집계 gauge만 한다. 상태를 바꾸지 않고 자동 승인·자동 환불을 하지 않으며 늦은 검수도 막지 않는다
 
 ## 가설
 
@@ -42,16 +42,16 @@
 
 ## 통제 (control)
 
-- **변경 없음 통제:** 기간 안 요청(1일)은 기준선과 변경 후 모두 수락되어야 한다. 이것이 깨지면 정상 반품이 막히는 회귀다.
-- **음성 통제(탐지기가 반드시 켜져야 하는 경우):** 기준선에서 H1의 8일·30일·400일 요청이 수락되는 것이 "탐지기가 문제를 본다"는 증거다. 시험 하네스가 거절을 못 보는 버그일 수 있으므로 변경 후에는 같은 시험이 거절을 본다는 것과 기준선에서는 수락을 본다는 것을 둘 다 보인다. 새 시험마다 규칙을 깨뜨려(변이) 실패하는지 확인하고 `cmp`로 복원을 확인한다.
-- **전후 비교:** 같은 시험 본문, 같은 Testcontainers PostgreSQL 이미지(`postgres:18.6`), 같은 결제 가짜(`PayPalIntegrationTestSupport`), 같은 Clock 조작으로 기준선과 변경 후를 잰다. 시간 의존 결과는 모두 조정 가능 Clock으로 만든 값이라 실제 시계와 호스트 부하에 영향을 받지 않는다.
+- **변경 없음 통제:** 기간 안 요청(1일)은 기준선과 변경 후 모두 수락되어야 한다. 이것이 깨지면 정상 반품이 막히는 회귀다
+- **음성 통제(탐지기가 반드시 켜져야 하는 경우):** 기준선에서 H1의 8일·30일·400일 요청이 수락되는 것이 "탐지기가 문제를 본다"는 증거다. 시험 하네스가 거절을 못 보는 버그일 수 있으므로 변경 후에는 같은 시험이 거절을 본다는 것과 기준선에서는 수락을 본다는 것을 둘 다 보인다. 새 시험마다 규칙을 깨뜨려(변이) 실패하는지 확인하고 `cmp`로 복원을 확인한다
+- **전후 비교:** 같은 시험 본문, 같은 Testcontainers PostgreSQL 이미지(`postgres:18.6`), 같은 결제 가짜(`PayPalIntegrationTestSupport`), 같은 Clock 조작으로 기준선과 변경 후를 잰다. 시간 의존 결과는 모두 조정 가능 Clock으로 만든 값이라 실제 시계와 호스트 부하에 영향을 받지 않는다
 
 ## 표본 크기
 
-- 경계·영업일 가설(H2~H5, H8~H11, H13)은 결정적 함수에 대한 지점 시험이다. n은 지점 수이고 "경계에서 한 번 맞았다"가 곧 규칙의 증명은 아니므로, 각 규칙을 깨뜨리는 변이를 두어 해당 시험이 실패함을 확인한다.
-- H6은 결정적 시나리오를 5회 반복한다(잠금 보유 스레드는 `CountDownLatch`로 순서를 고정). 실패 0/5의 위반율 상한은 3/5=60%라서 반복 횟수가 아니라 **변이 시험이 실패함**을 근거로 삼는다.
-- H7은 동시성 확률 시험이라 n=30 라운드(라운드마다 새 주문). 0/30이면 위반율 상한은 3/30=10%이다. 이 시험은 규칙이 동시에도 깨지지 않는다는 증명이 아니라 직렬화가 `lockOrder`(`SELECT ... FOR UPDATE`)에 의존한다는 기존 구조의 확인이다.
-- 시간(ms)은 공유 Mac에서 잰 값이므로 맥락으로만 적고, 결론은 개수와 불변식으로 낸다. 실행 전후에 `uptime`을 기록한다.
+- 경계·영업일 가설(H2~H5, H8~H11, H13)은 결정적 함수에 대한 지점 시험이다. n은 지점 수이고 "경계에서 한 번 맞았다"가 곧 규칙의 증명은 아니므로, 각 규칙을 깨뜨리는 변이를 두어 해당 시험이 실패함을 확인한다
+- H6은 결정적 시나리오를 5회 반복한다(잠금 보유 스레드는 `CountDownLatch`로 순서를 고정). 실패 0/5의 위반율 상한은 3/5=60%라서 반복 횟수가 아니라 **변이 시험이 실패함**을 근거로 삼는다
+- H7은 동시성 확률 시험이라 n=30 라운드(라운드마다 새 주문). 0/30이면 위반율 상한은 3/30=10%이다. 이 시험은 규칙이 동시에도 깨지지 않는다는 증명이 아니라 직렬화가 `lockOrder`(`SELECT ... FOR UPDATE`)에 의존한다는 기존 구조의 확인이다
+- 시간(ms)은 공유 Mac에서 잰 값이므로 맥락으로만 적고, 결론은 개수와 불변식으로 낸다. 실행 전후에 `uptime`을 기록한다
 
 ## 혼란 요인 목록 (사전 작성)
 
@@ -144,24 +144,24 @@ M7·M10의 실패 테스트 수가 1보다 큰 이유는 한 테스트 안의 �
 
 ### 설정 조정·실제 rollback drill
 
-- `ATLAS_ORDER_RETURN_WINDOW=P30D`로 같은 행렬 실행: 1일·6일 23:59:59·7일·7일+1초·8일·30일 정각 수락(6/7), 400일 거절(1/7). 환경변수는 테스트 프로세스에 주입했고, 서비스 재시작이 적용 조건이다.
-- **실제 rollback:** `ATLAS_ORDER_RETURN_WINDOW_ENFORCED=false`로 같은 행렬 실행, Gradle exit 0 및 7/7 수락(400일 포함). 뒤이어 기본값 true로 7일+1초 이후 4/4 거절을 재확인. 영구 통합 시험에서도 동일 fixture에 flag off 수락 → on 거절. 스키마 변경이 없어 down migration은 없다.
+- `ATLAS_ORDER_RETURN_WINDOW=P30D`로 같은 행렬 실행: 1일·6일 23:59:59·7일·7일+1초·8일·30일 정각 수락(6/7), 400일 거절(1/7). 환경변수는 테스트 프로세스에 주입했고, 서비스 재시작이 적용 조건이다
+- **실제 rollback:** `ATLAS_ORDER_RETURN_WINDOW_ENFORCED=false`로 같은 행렬 실행, Gradle exit 0 및 7/7 수락(400일 포함). 뒤이어 기본값 true로 7일+1초 이후 4/4 거절을 재확인. 영구 통합 시험에서도 동일 fixture에 flag off 수락 → on 거절. 스키마 변경이 없어 down migration은 없다
 
 ### 혼란 요인·사전 등록과 달랐던 점·조사 경계
 
-- 같은 코드의 변경 전/후 및 통제/음성 통제, 각 테스트의 신규 주문, DB에 저장된 `delivered_at`, 조정 가능 Clock으로 첫 실행·잔여 fixture·실제 시계를 배제했다. 시간을 성능 주장에 쓰지 않았다. Testcontainers 이미지와 PostgreSQL은 동일했다.
-- 공유 호스트 load average는 위에 기록. 잠금 반복 5회의 실행 전 17.61/76.23/85.92, 후 25.44/57.58/76.84(1/5/15분)로 부하가 높고 흔들렸다. 이 때문에 지연은 비교하지 않고 잠금/결과 개수만 사용했다. host uptime은 작업 전체 전후 모두 약 9일이었다.
-- H6의 최초 통합 실행은 1회였고, 사후 `--rerun` 반복 5회에서 5/5 통과. 같은 host 반복이며 독립 환경 표본이 아니다. 실패 0/5의 95% rule-of-three 상한은 60%.
-- **절차 이탈:** 사전등록에서 “pre-mortem before implementation”을 약속했지만 실제로는 구현 후 위험·감지 표를 ADR-0089에 적었다. 이를 사전 분석이었다고 주장하지 않는다.
-- ADR-0085의 `inspection-deadline: P7D` 대신 `inspection-business-days` 정수로 의미를 명확히 했다. 5영업일은 평일 수령이면 7 calendar days, 토요일이면 6, 일요일이면 5다. ADR-0089에 대안과 근거를 남겼다.
-- 기준선은 service API 경계 행렬이며 HTTP 응답 코드는 변경 후 통합 시험에서 확인했다. 그 행렬은 재고 불변량을 측정하도록 설계되지 않았으므로 재고 효과를 주장하지 않는다. 재검토 조건: 기간 만료의 재고 영향이 의사결정에 필요해지면 별도 DB invariant 시험을 추가한다.
-- **조사 중단 층:** 앱 서비스·응답·PostgreSQL 행 잠금·금전 상태에서 동작을 재현하고 수정했으므로 proxy/network, JVM GC/thread dump, OS/container/cgroup은 조사하지 않기로 결정했다. 재검토 조건: 동일 상태 전이가 수정 후에도 재현되지 않거나 DB 오류가 원인으로 관측되면 하위 계층을 연다.
-- Alertmanager/Prometheus/Grafana를 포함한 tracked alert rule·receiver 정의는 `git grep` 결과 0건이다. 저장소의 `observability/prometheus.yml:5-9`는 scrape만 하고, 애플리케이션은 `ReturnInspectionMetrics.java:23`에서 gauge를 만들며 observability profile(`application-observability.yml:17-18`)에서 Prometheus endpoint를 노출한다. 실제 운영 경보는 외부 차단: 운영자의 Prometheus alert-rule 및 Alertmanager 수신자·라우팅 설정이 필요하다. V1 동작은 gauge 제공뿐이며 개별 경보 로그·수신은 하지 않는다.
-- Testcontainers 컨테이너는 종료 시 정리됐고, 실행 뒤 `atlasexp=h3` label 컨테이너·볼륨·네트워크 0개를 확인했다. 원시 TSV/log/임시 탐침은 커밋하지 않고 이 문서에 집계 결과와 실행 매개변수를 보존했다.
+- 같은 코드의 변경 전/후 및 통제/음성 통제, 각 테스트의 신규 주문, DB에 저장된 `delivered_at`, 조정 가능 Clock으로 첫 실행·잔여 fixture·실제 시계를 배제했다. 시간을 성능 주장에 쓰지 않았다. Testcontainers 이미지와 PostgreSQL은 동일했다
+- 공유 호스트 load average는 위에 기록. 잠금 반복 5회의 실행 전 17.61/76.23/85.92, 후 25.44/57.58/76.84(1/5/15분)로 부하가 높고 흔들렸다. 이 때문에 지연은 비교하지 않고 잠금/결과 개수만 사용했다. host uptime은 작업 전체 전후 모두 약 9일이었다
+- H6의 최초 통합 실행은 1회였고, 사후 `--rerun` 반복 5회에서 5/5 통과. 같은 host 반복이며 독립 환경 표본이 아니다. 실패 0/5의 95% rule-of-three 상한은 60%
+- **절차 이탈:** 사전등록에서 “pre-mortem before implementation”을 약속했지만 실제로는 구현 후 위험·감지 표를 ADR-0089에 적었다. 이를 사전 분석이었다고 주장하지 않는다
+- ADR-0085의 `inspection-deadline: P7D` 대신 `inspection-business-days` 정수로 의미를 명확히 했다. 5영업일은 평일 수령이면 7 calendar days, 토요일이면 6, 일요일이면 5다. ADR-0089에 대안과 근거를 남겼다
+- 기준선은 service API 경계 행렬이며 HTTP 응답 코드는 변경 후 통합 시험에서 확인했다. 그 행렬은 재고 불변량을 측정하도록 설계되지 않았으므로 재고 효과를 주장하지 않는다. 재검토 조건: 기간 만료의 재고 영향이 의사결정에 필요해지면 별도 DB invariant 시험을 추가한다
+- **조사 중단 층:** 앱 서비스·응답·PostgreSQL 행 잠금·금전 상태에서 동작을 재현하고 수정했으므로 proxy/network, JVM GC/thread dump, OS/container/cgroup은 조사하지 않기로 결정했다. 재검토 조건: 동일 상태 전이가 수정 후에도 재현되지 않거나 DB 오류가 원인으로 관측되면 하위 계층을 연다
+- Alertmanager/Prometheus/Grafana를 포함한 tracked alert rule·receiver 정의는 `git grep` 결과 0건이다. 저장소의 `observability/prometheus.yml:5-9`는 scrape만 하고, 애플리케이션은 `ReturnInspectionMetrics.java:23`에서 gauge를 만들며 observability profile(`application-observability.yml:17-18`)에서 Prometheus endpoint를 노출한다. 실제 운영 경보는 외부 차단: 운영자의 Prometheus alert-rule 및 Alertmanager 수신자·라우팅 설정이 필요하다. V1 동작은 gauge 제공뿐이며 개별 경보 로그·수신은 하지 않는다
+- Testcontainers 컨테이너는 종료 시 정리됐고, 실행 뒤 `atlasexp=h3` label 컨테이너·볼륨·네트워크 0개를 확인했다. 원시 TSV/log/임시 탐침은 커밋하지 않고 이 문서에 집계 결과와 실행 매개변수를 보존했다
 
 ### 전체 검증의 실패 추적 (H3 영향 분리)
 
-- 첫 full `clean check`(`head=39b01eaa`)는 exit 1, 전체 1,069 tests 중 `LocationReservationServiceIntegrationTest`의 18개 중 6개 assertion 실패였다. 로그상 실패 메서드는 `renewsLeaseBeforeNextRemoteCallWhenFanoutConsumesHalfTheLease`, `splitOrderRestockBeyondOneLocationsClaimedQuantityLeavesNoRestockRows`, `retryScheduledDuringPollWaitsForTheNextRecoveryPoll`, `splitOrderReturnRestocksEachLocationWithItsOwnQuantitiesExactlyOnce`, `holdTooCloseToExpiryAfterTheNextLocationRespondsIsCompensated`, `recoveryClaimsEachWorkflowImmediatelyBeforeProcessing`이며, XML 결과는 보존되지 않아 실패 원인을 더 분류할 증거가 없다. H3 통합 테스트는 6/6 통과했다.
+- 첫 full `clean check`(`head=39b01eaa`)는 exit 1, 전체 1,069 tests 중 `LocationReservationServiceIntegrationTest`의 18개 중 6개 assertion 실패였다. 로그상 실패 메서드는 `renewsLeaseBeforeNextRemoteCallWhenFanoutConsumesHalfTheLease`, `splitOrderRestockBeyondOneLocationsClaimedQuantityLeavesNoRestockRows`, `retryScheduledDuringPollWaitsForTheNextRecoveryPoll`, `splitOrderReturnRestocksEachLocationWithItsOwnQuantitiesExactlyOnce`, `holdTooCloseToExpiryAfterTheNextLocationRespondsIsCompensated`, `recoveryClaimsEachWorkflowImmediatelyBeforeProcessing`이며, XML 결과는 보존되지 않아 실패 원인을 더 분류할 증거가 없다. H3 통합 테스트는 6/6 통과했다
 
 실패 주장을 최신 clean `origin/main`과 rebased H3 branch에서 분리했다. 같은 호스트·같은 Gradle 명령으로 각 worktree에서 5회씩 실행했고, 실행 순서는 main→H3, H3→main으로 교차했다.
 
@@ -217,17 +217,17 @@ M7·M10의 실패 테스트 수가 1보다 큰 이유는 한 테스트 안의 �
 
 이 절은 H11이 `inconclusive`로 남았던 이유(provider 실패 뒤 재검수를 실행하지 않았다)를 실행으로 닫은 결과다. 본문과 구분하려고 따로 둔다.
 
-- 문제: 반품 검수(`OrderReturnServiceImpl.inspect`)에서 환불을 송금하려는 첫 시도를 provider가 `FAILED`로 돌려주면, 같은 검수를 다시 호출해도 환불이 기록되지 않고 `OrderException`이 났다. 환불 요청 키를 고르는 `OrderRefundServiceImpl`이 재시도 횟수(`-r` 접미사 개수)가 0이면 기본 키를 다시 썼고, 그 키의 기록이 이미 터미널 `FAILED`라서 새 송금 작업이 만들어지지 않았다.
-- 재현(결정적 시험 1건): `OrderReturnWindowIntegrationTest.reinspectionAfterProviderRefundFailureKeepsTheOriginalInspectionDeadline`. 수정 전에는 이 시험이 재검수 호출(318행)에서 `OrderException`으로 실패하고, 수정 후에는 `REFUND_RECORDED`가 되고 `receivedAt`과 `inspectionDueAt`이 첫 시도와 같다. 같은 시험을 수정을 제거한 채 다시 돌려 실패함을 확인했고(변이 1건) 복원은 `cmp`로 바이트 동일을 확인했다.
-- 수정: 가장 최근 시도가 `FAILED`일 때만 다음 회차 키(`-rN+1`)를 만든다. `FAILED`가 아닌 시도(진행 중, 결과 불명, 응답 유실)는 같은 키를 다시 써서 같은 송금 작업을 이어 간다. 그래야 이중 환불이 생기지 않는다.
-- 금전 안전: 새 키를 만드는 조건은 "최근 시도가 영구 실패로 확정됨" 하나뿐이다. 결과 불명 상태에서 새 키를 만들지 않는다.
-- 한계: 시험은 결정적 1건이고 provider는 대역이다. 실제 PayPal Sandbox에서 환불 실패를 유도해 재검수까지 이어 본 실행은 없다. 결과 불명(`UNKNOWN`)에서 재호출이 같은 키를 쓰는지는 기존 시험이 다룬다고 가정하며 이 시험으로 확인하지 않았다.
-- 되돌리기: 이 PR을 되돌리면 이전 키 선택으로 돌아간다(스키마 변경 없음).
+- 문제: 반품 검수(`OrderReturnServiceImpl.inspect`)에서 환불을 송금하려는 첫 시도를 provider가 `FAILED`로 돌려주면, 같은 검수를 다시 호출해도 환불이 기록되지 않고 `OrderException`이 났다. 환불 요청 키를 고르는 `OrderRefundServiceImpl`이 재시도 횟수(`-r` 접미사 개수)가 0이면 기본 키를 다시 썼고, 그 키의 기록이 이미 터미널 `FAILED`라서 새 송금 작업이 만들어지지 않았다
+- 재현(결정적 시험 1건): `OrderReturnWindowIntegrationTest.reinspectionAfterProviderRefundFailureKeepsTheOriginalInspectionDeadline`. 수정 전에는 이 시험이 재검수 호출(318행)에서 `OrderException`으로 실패하고, 수정 후에는 `REFUND_RECORDED`가 되고 `receivedAt`과 `inspectionDueAt`이 첫 시도와 같다. 같은 시험을 수정을 제거한 채 다시 돌려 실패함을 확인했고(변이 1건) 복원은 `cmp`로 바이트 동일을 확인했다
+- 수정: 가장 최근 시도가 `FAILED`일 때만 다음 회차 키(`-rN+1`)를 만든다. `FAILED`가 아닌 시도(진행 중, 결과 불명, 응답 유실)는 같은 키를 다시 써서 같은 송금 작업을 이어 간다. 그래야 이중 환불이 생기지 않는다
+- 금전 안전: 새 키를 만드는 조건은 "최근 시도가 영구 실패로 확정됨" 하나뿐이다. 결과 불명 상태에서 새 키를 만들지 않는다
+- 한계: 시험은 결정적 1건이고 provider는 대역이다. 실제 PayPal Sandbox에서 환불 실패를 유도해 재검수까지 이어 본 실행은 없다. 결과 불명(`UNKNOWN`)에서 재호출이 같은 키를 쓰는지는 기존 시험이 다룬다고 가정하며 이 시험으로 확인하지 않았다
+- 되돌리기: 이 PR을 되돌리면 이전 키 선택으로 돌아간다(스키마 변경 없음)
 
 ## EXP-105 종결 결과
 
-- **G1 — provider 실패 뒤 재검수:** 위 "후속 점검(2026-11-26)" 절이 실행으로 닫았다(#679, D-173). 이 PR은 그 시험을 다시 쓰지 않는다.
-- **G2 — 공휴일:** `git grep -n -E "BusinessDay|BusinessCalendar|holiday|Holiday|isBusinessDay|calendar" -- atlas-order/src/main/java/com/atlas/order atlas-order/src/test/java/com/atlas/order` 결과 달력 주입 지점 0개; `ReturnPolicy.java`는 월~금만 센다. 다음 계산으로 방향을 확인했다. V1은 2026-12-21 월요일 수령·5일 때 12-25를 세어 12-29 00:00 KST에 마감하지만, 같은 날을 휴일로 건너뛰면 12-30 00:00 KST다. V1 표시가 하루 일찍 시작하는 concrete example이며 달력 미도입은 위의 결정으로 종결한다.
+- **G1 — provider 실패 뒤 재검수:** 위 "후속 점검(2026-11-26)" 절이 실행으로 닫았다(#679, D-173). 이 PR은 그 시험을 다시 쓰지 않는다
+- **G2 — 공휴일:** `git grep -n -E "BusinessDay|BusinessCalendar|holiday|Holiday|isBusinessDay|calendar" -- atlas-order/src/main/java/com/atlas/order atlas-order/src/test/java/com/atlas/order` 결과 달력 주입 지점 0개; `ReturnPolicy.java`는 월~금만 센다. 다음 계산으로 방향을 확인했다. V1은 2026-12-21 월요일 수령·5일 때 12-25를 세어 12-29 00:00 KST에 마감하지만, 같은 날을 휴일로 건너뛰면 12-30 00:00 KST다. V1 표시가 하루 일찍 시작하는 concrete example이며 달력 미도입은 위의 결정으로 종결한다
 
   ```bash
   python3 - <<'PY'
@@ -244,11 +244,11 @@ M7·M10의 실패 테스트 수가 1보다 큰 이유는 한 테스트 안의 �
   PY
   ```
 
-- **G3 — 설정·DST 행렬:** `ReturnPolicyTest` 실행에서 UTC·Asia/Seoul·America/New_York × P1H/P7D/P30D 18개 window 시나리오와 영업일 1/5/30 × 두 뉴욕 DST 전환 구간의 수령 시각 8,640개를 확인했다. 각 deadline은 현지 자정, 직전 날짜의 평일 수 N개, overdue `-1초/정각/+1초` 경계를 만족했다. 아래 unit 명령에서 21 tests, 실패 0.
-- **사전 등록 이후 추가 — invalid ZoneId 설정 subclaim:** Spring `business-zone` property conversion이 잘못된 문자열에서 시작을 막는지는 시험하지 않았다. 마감 함수의 시간대 invariant와 다른 입력 검증 경로이고 V1은 운영자가 zone을 바꾸는 기능을 별도로 요구하지 않아, 잘못된 값을 넣은 전체 app-context 시험 대안은 추가하지 않기로 결정했다. 재검토 조건: 운영자 지정 zone 기능을 추가하거나 invalid-zone 때문에 배포가 한 번 차단될 때.
-- **G4 — alert 수신:** `git grep -n -i -E "rule_files|alerting:|alert:|groups:|receivers:|route:|Alertmanager|PrometheusRule" -- observability grafana`는 0줄이다. scrape 설정과 actuator gauge 위치는 claims 표에 적었다. 외부 운영 alert-rule/Alertmanager 수신·라우팅 설정 입력이 없어 실제 수신은 외부 차단; V1은 gauge만 노출한다.
-- **G5 — 법·Seller 정책:** `git grep -n -i -E "반품 기간|5영업일|청약철회|전자상거래법" -- docs/01-requirements docs/02-decisions/adr docs/00-governance`는 13줄이며 기존 문서는 두 값을 가정·feature-config로만 기록한다. 법제처 [전자상거래법 제17조](https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1022341869) 제1항 제1호만 확인했다(서면 수령일부터 7일, 재화 공급이 늦으면 공급일부터 7일); 이는 이 endpoint의 시작 기준·전체 적용 범위·Seller의 5영업일 검수를 승인하지 않는다. 법률 적합성 주장은 범위 밖으로 결정하고 첫 Seller 계약 또는 관할 법무 검토 시 재검토한다.
-- **재현·변이 명령:** 아래 두 명령은 컴파일·Checkstyle도 포함한다. 첫 명령은 PostgreSQL 통합 클래스 7 tests, 둘째는 단위 클래스 21 tests를 실행한다.
+- **G3 — 설정·DST 행렬:** `ReturnPolicyTest` 실행에서 UTC·Asia/Seoul·America/New_York × P1H/P7D/P30D 18개 window 시나리오와 영업일 1/5/30 × 두 뉴욕 DST 전환 구간의 수령 시각 8,640개를 확인했다. 각 deadline은 현지 자정, 직전 날짜의 평일 수 N개, overdue `-1초/정각/+1초` 경계를 만족했다. 아래 unit 명령에서 21 tests, 실패 0
+- **사전 등록 이후 추가 — invalid ZoneId 설정 subclaim:** Spring `business-zone` property conversion이 잘못된 문자열에서 시작을 막는지는 시험하지 않았다. 마감 함수의 시간대 invariant와 다른 입력 검증 경로이고 V1은 운영자가 zone을 바꾸는 기능을 별도로 요구하지 않아, 잘못된 값을 넣은 전체 app-context 시험 대안은 추가하지 않기로 결정했다. 재검토 조건: 운영자 지정 zone 기능을 추가하거나 invalid-zone 때문에 배포가 한 번 차단될 때
+- **G4 — alert 수신:** `git grep -n -i -E "rule_files|alerting:|alert:|groups:|receivers:|route:|Alertmanager|PrometheusRule" -- observability grafana`는 0줄이다. scrape 설정과 actuator gauge 위치는 claims 표에 적었다. 외부 운영 alert-rule/Alertmanager 수신·라우팅 설정 입력이 없어 실제 수신은 외부 차단; V1은 gauge만 노출한다
+- **G5 — 법·Seller 정책:** `git grep -n -i -E "반품 기간|5영업일|청약철회|전자상거래법" -- docs/01-requirements docs/02-decisions/adr docs/00-governance`는 13줄이며 기존 문서는 두 값을 가정·feature-config로만 기록한다. 법제처 [전자상거래법 제17조](https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1022341869) 제1항 제1호만 확인했다(서면 수령일부터 7일, 재화 공급이 늦으면 공급일부터 7일); 이는 이 endpoint의 시작 기준·전체 적용 범위·Seller의 5영업일 검수를 승인하지 않는다. 법률 적합성 주장은 범위 밖으로 결정하고 첫 Seller 계약 또는 관할 법무 검토 시 재검토한다
+- **재현·변이 명령:** 아래 두 명령은 컴파일·Checkstyle도 포함한다. 첫 명령은 PostgreSQL 통합 클래스 7 tests, 둘째는 단위 클래스 21 tests를 실행한다
 
   ```bash
   ./gradlew --no-daemon --console=plain compileJava compileTestJava checkstyleMain checkstyleTest :atlas-application:test --tests 'com.atlas.order.OrderReturnWindowIntegrationTest'
@@ -256,5 +256,5 @@ M7·M10의 실패 테스트 수가 1보다 큰 이유는 한 테스트 안의 �
   ```
 
   단위 시험 쪽은 이 세션에서 다시 실행해 확인했다(2026-11-26): `ReturnPolicyTest` 21/21 통과, 변이 뒤 매번 저장본과 `cmp` 일치. 변이와 결과: 검수 초과 판정을 `now.isAfter(due)`로 바꿈(경계 정각 오판) 21건 중 2건 실패, 검수 마감 계산을 `plusDays(2)`로 바꿈 10건 실패, DST 구간에서 반품 기간을 현지 달력일로 계산(`ZonedDateTime.plusDays`) 4건 실패. 통합 시험 쪽(PostgreSQL 7건과 변이 "실패한 idempotency key 재사용 1/7, dueAt을 현재 시각으로 재계산 2/7, 검수 재시도 때 received_at 재기록 1/7")과 "UTC 자정으로 계산 10/21" 변이는 local-only(이전 에이전트 보고)이며 이 세션에서 다시 실행하지 않았다.
-- **실제 롤백 드릴:** 세 Java 파일(`OrderRefundServiceImpl.java`, `OrderReturnWindowIntegrationTest.java`, `ReturnPolicyTest.java`)의 실제 diff를 scratch copy에 적용하고 `git apply --reverse actual-java.patch`로 되돌린 뒤 다시 적용했다. 순방향 적용·HEAD 복원·최종 재적용 각각 `cmp` 3/3 일치; 작업 worktree는 건드리지 않았다. 명령 형식: `git diff --binary HEAD -- <three files>`, `git apply actual-java.patch`, `git apply --reverse actual-java.patch`, 양방향 `cmp`.
-- **혼란 요인·미실행 범위:** 통합 시험은 PostgreSQL 18.6과 로컬 provider status stub이며 실제 PayPal 계정·운영 receiver 설정을 사용하지 않았다. 시간은 조정 가능 Clock/고정 Instant라 호스트 시계 영향이 없고 DST 행렬은 순수 단위 시험이다. 도구: 일회성 `markdownlint-cli2@0.24.0` (`npx --yes`, Markdown lint); 별도 시스템 도구 설치는 없다. lint 명령 `npx --yes markdownlint-cli2@0.24.0 docs/03-experiments/EXP-093-return-window-and-inspection-deadline.md` 결과 0 issues. 전체 `clean check`는 이 작업에서 재실행하지 않았다(부모가 실행); 운영 데이터 조회·실제 Seller 계약 검토도 범위 밖/외부 입력 차단이다.
+- **실제 롤백 드릴:** 세 Java 파일(`OrderRefundServiceImpl.java`, `OrderReturnWindowIntegrationTest.java`, `ReturnPolicyTest.java`)의 실제 diff를 scratch copy에 적용하고 `git apply --reverse actual-java.patch`로 되돌린 뒤 다시 적용했다. 순방향 적용·HEAD 복원·최종 재적용 각각 `cmp` 3/3 일치; 작업 worktree는 건드리지 않았다. 명령 형식: `git diff --binary HEAD -- <three files>`, `git apply actual-java.patch`, `git apply --reverse actual-java.patch`, 양방향 `cmp`
+- **혼란 요인·미실행 범위:** 통합 시험은 PostgreSQL 18.6과 로컬 provider status stub이며 실제 PayPal 계정·운영 receiver 설정을 사용하지 않았다. 시간은 조정 가능 Clock/고정 Instant라 호스트 시계 영향이 없고 DST 행렬은 순수 단위 시험이다. 도구: 일회성 `markdownlint-cli2@0.24.0` (`npx --yes`, Markdown lint); 별도 시스템 도구 설치는 없다. lint 명령 `npx --yes markdownlint-cli2@0.24.0 docs/03-experiments/EXP-093-return-window-and-inspection-deadline.md` 결과 0 issues. 전체 `clean check`는 이 작업에서 재실행하지 않았다(부모가 실행); 운영 데이터 조회·실제 Seller 계약 검토도 범위 밖/외부 입력 차단이다

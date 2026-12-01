@@ -80,15 +80,15 @@
 
 ## 한계와 해석
 
-- 최종 matrix는 한 JVM 안에서 poller object를 분리하고 `poll()`을 tight loop로 호출한 측정이다. production scheduler의 1초 fixed delay/dispatch, 별도 application process/host, independent connection pool, replica 간 네트워크는 검증하지 않았다.
-- MockWebServer는 실제 inventory service의 network latency, 장애, quota를 재현하지 않는다. 두 location의 즉시 성공 경로만 측정했고 retry/compensation 경로는 포함하지 않았다.
-- 각 최종 설정은 한 번 실행했다. 반복 분포, confidence interval, 개별 workflow p95/p99, 장시간 처리 또는 DB CPU·I/O 포화도를 추정하지 않는다. `elapsedSeconds`는 finite backlog 전체의 drain 시간이며, 첫 OOM timeout 실행은 결과에서 제외했다.
-- 1,000개 backlog는 유한한 drain workload이지 1,000 order/s의 지속 유입률이 아니다. 실제 outage backlog recovery와 운영 capacity를 증명하지 않는다.
-- 이 결과는 현재 호스트·JVM·Docker·DB 구성에 종속된다. 운영 worker 수나 batch 기본값은 변경하지 않았다. Multi-process/replica, 실패 혼합 workload, backlog age와 DB 자원 관측이 남은 검증이다.
-- 처리량(workflow/s)은 backlog 1,000개(300개 표는 300개)를 반올림 전 경과 시간으로 나눈 값이다. 표의 경과 시간으로 다시 나누면 마지막 자리가 다를 수 있다(예: 1,000 ÷ 1.290 = 775.19, 표의 값 775.00).
+- 최종 matrix는 한 JVM 안에서 poller object를 분리하고 `poll()`을 tight loop로 호출한 측정이다. production scheduler의 1초 fixed delay/dispatch, 별도 application process/host, independent connection pool, replica 간 네트워크는 검증하지 않았다
+- MockWebServer는 실제 inventory service의 network latency, 장애, quota를 재현하지 않는다. 두 location의 즉시 성공 경로만 측정했고 retry/compensation 경로는 포함하지 않았다
+- 각 최종 설정은 한 번 실행했다. 반복 분포, confidence interval, 개별 workflow p95/p99, 장시간 처리 또는 DB CPU·I/O 포화도를 추정하지 않는다. `elapsedSeconds`는 finite backlog 전체의 drain 시간이며, 첫 OOM timeout 실행은 결과에서 제외했다
+- 1,000개 backlog는 유한한 drain workload이지 1,000 order/s의 지속 유입률이 아니다. 실제 outage backlog recovery와 운영 capacity를 증명하지 않는다
+- 이 결과는 현재 호스트·JVM·Docker·DB 구성에 종속된다. 운영 worker 수나 batch 기본값은 변경하지 않았다. Multi-process/replica, 실패 혼합 workload, backlog age와 DB 자원 관측이 남은 검증이다
+- 처리량(workflow/s)은 backlog 1,000개(300개 표는 300개)를 반올림 전 경과 시간으로 나눈 값이다. 표의 경과 시간으로 다시 나누면 마지막 자리가 다를 수 있다(예: 1,000 ÷ 1.290 = 775.19, 표의 값 775.00)
 
 ## 재현
 
-- 재현할 수 없다. 측정 harness `OrderInventoryRecoveryCapacityProbeTest`는 opt-in 탐색 probe였고 저장소에서 제거했다. 측정 행은 당시 JUnit XML의 `system-out`에만 있었으며 보존하지 않았다.
-- 같은 질문을 다시 확인하려면 위 입력(PostgreSQL 18.6 Testcontainers, 두 MockWebServer 즉시 성공 응답, workflow당 SKU line 3개, backlog 1,000개, poller object 1·2·4·8·16·32개 × batch 25·50·100·250)으로 probe를 새로 작성해야 한다.
-- 저장소에 남은 관련 회귀는 `LocationReservationServiceIntegrationTest`의 lease·just-in-time claim 검증(2026-11-23 no-cache 실행 15건 통과)이며 처리량을 측정하지 않는다.
+- 재현할 수 없다. 측정 harness `OrderInventoryRecoveryCapacityProbeTest`는 opt-in 탐색 probe였고 저장소에서 제거했다. 측정 행은 당시 JUnit XML의 `system-out`에만 있었으며 보존하지 않았다
+- 같은 질문을 다시 확인하려면 위 입력(PostgreSQL 18.6 Testcontainers, 두 MockWebServer 즉시 성공 응답, workflow당 SKU line 3개, backlog 1,000개, poller object 1·2·4·8·16·32개 × batch 25·50·100·250)으로 probe를 새로 작성해야 한다
+- 저장소에 남은 관련 회귀는 `LocationReservationServiceIntegrationTest`의 lease·just-in-time claim 검증(2026-11-23 no-cache 실행 15건 통과)이며 처리량을 측정하지 않는다

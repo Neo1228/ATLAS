@@ -4,14 +4,14 @@ ATLAS의 기능·비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 표기:
 
-- FR: 기능 요구사항. NFR: 비기능 요구사항. BR: 업무 규칙. INV: 도메인 불변조건.
-- Q: 미결정 질문. D: 결정 로그. ADR: 설계 결정 기록. EXP: 실험 기록.
-- Gate 2: 판매 시작 후 admission부터 결제 결과까지 전체 Buyer 흐름을 검증하는 단계(D-018/D-031).
+- FR: 기능 요구사항. NFR: 비기능 요구사항. BR: 업무 규칙. INV: 도메인 불변조건
+- Q: 미결정 질문. D: 결정 로그. ADR: 설계 결정 기록. EXP: 실험 기록
+- Gate 2: 판매 시작 후 admission부터 결제 결과까지 전체 Buyer 흐름을 검증하는 단계(D-018/D-031)
 
-- 승인 기준: FR-001/FR-002/NFR-002의 Gate 2 Buyer 흐름. Seller-SKU 공유 재고·전역 FIFO는 [D-049](../00-governance/decision-log.md), V6 새로 시작 안전 조건은 [D-055](../00-governance/decision-log.md) 참조.
-- 변경 원칙: Gate 2 기준 소급 변경 금지.
-- D-060의 단일 Seller Cart는 당시 범위 기록. 현재 Buyer-wide Cart·Seller별 주문은 [D-071](../00-governance/decision-log.md) 및 [ADR-0016](../02-decisions/adr/ADR-0016-buyer-wide-cart-multi-seller-checkout.md) 기준. Gate 2 baseline은 과거 검증 기준으로 보존.
-- 미결 정책과 가정은 아래 [Q 목록](#assumptions-and-open-questions)에 기록.
+- 승인 기준: FR-001/FR-002/NFR-002의 Gate 2 Buyer 흐름. Seller-SKU 공유 재고·전역 FIFO는 [D-049](../00-governance/decision-log.md), V6 새로 시작 안전 조건은 [D-055](../00-governance/decision-log.md) 참조
+- 변경 원칙: Gate 2 기준 소급 변경 금지
+- D-060의 단일 Seller Cart는 당시 범위 기록. 현재 Buyer-wide Cart·Seller별 주문은 [D-071](../00-governance/decision-log.md) 및 [ADR-0016](../02-decisions/adr/ADR-0016-buyer-wide-cart-multi-seller-checkout.md) 기준. Gate 2 baseline은 과거 검증 기준으로 보존
+- 미결 정책과 가정은 아래 [Q 목록](#assumptions-and-open-questions)에 기록
 
 | ID | 유형 | 상태 | 요구사항 | 우선순위 | 연결 |
 |---|---|---|---|---|---|
@@ -53,11 +53,11 @@ ATLAS의 기능·비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 ### 목적과 장기 범위 — 목표 확정, 후속 업무 상세·순서 미정
 
-- 목적: **PayPal AI Hackathon** 참가를 위해 full e-commerce platform의 Catalog·구매·결제·fulfillment 흐름과 transaction 정합성을 구현·검증.
-- 현재 구현: Catalog/category/channel availability, Buyer-wide Cart와 multi-Seller Order, Campaign admission, location inventory.
-- 현재 구현(계속): PayPal Sandbox, account/JWT, shipment/return, internal settlement ledger와 statement.
-- 상세 계약: 아래 FR/BR/INV 항목.
-- 미정 정책과 확장 순서: [Q-002](#assumptions-and-open-questions), [Q-003](#assumptions-and-open-questions), [Q-006](#assumptions-and-open-questions), [Q-010](#assumptions-and-open-questions).
+- 목적: **PayPal AI Hackathon** 참가를 위해 full e-commerce platform의 Catalog·구매·결제·fulfillment 흐름과 transaction 정합성을 구현·검증
+- 현재 구현: Catalog/category/channel availability, Buyer-wide Cart와 multi-Seller Order, Campaign admission, location inventory
+- 현재 구현(계속): PayPal Sandbox, account/JWT, shipment/return, internal settlement ledger와 statement
+- 상세 계약: 아래 FR/BR/INV 항목
+- 미정 정책과 확장 순서: [Q-002](#assumptions-and-open-questions), [Q-003](#assumptions-and-open-questions), [Q-006](#assumptions-and-open-questions), [Q-010](#assumptions-and-open-questions)
 
 | 영역 | 대표 흐름 | 구현 상태·남은 정책 |
 |---|---|---|
@@ -69,20 +69,20 @@ ATLAS의 기능·비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 장기 범위와 현재 경계:
 
-- 결제 provider는 PayPal Sandbox; provider operation, order·fulfillment 상태는 분리. 확정 결과만 내부 ledger와 재고에 반영 ([D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0029](../02-decisions/adr/ADR-0029-order-payment-recovery-contract.md)).
+- 결제 provider는 PayPal Sandbox; provider operation, order·fulfillment 상태는 분리. 확정 결과만 내부 ledger와 재고에 반영 ([D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0029](../02-decisions/adr/ADR-0029-order-payment-recovery-contract.md))
 
 확정된 경계:
 
-- `buyerRef`·`sellerId`는 resource ID이며 인증 정보로 사용 금지. Account principal과 Buyer/Seller ownership 검사 ([D-082](../00-governance/decision-log.md), [ADR-0027](../02-decisions/adr/ADR-0027-account-jwt-authentication.md)).
-- 최초 판매 모델은 수량형 SKU. 지정 좌석·시간대 판매는 Q-002/Q-010에서 추가 정책 결정.
-- 성능 profile은 Q-008의 합성 workload와 해당 data shape에 한정해 해석.
+- `buyerRef`·`sellerId`는 resource ID이며 인증 정보로 사용 금지. Account principal과 Buyer/Seller ownership 검사 ([D-082](../00-governance/decision-log.md), [ADR-0027](../02-decisions/adr/ADR-0027-account-jwt-authentication.md))
+- 최초 판매 모델은 수량형 SKU. 지정 좌석·시간대 판매는 Q-002/Q-010에서 추가 정책 결정
+- 성능 profile은 Q-008의 합성 workload와 해당 data shape에 한정해 해석
 
 제안된 성공 기준:
 
-- 정책·불변조건을 검증 가능한 시나리오에 연결.
-- 장애·경합·복구 절차와 한계를 기록.
-- 성능·복구 주장은 환경을 명시한 반복 측정 근거 필수.
-- SLO, RPS, p95/p99 목표는 미정.
+- 정책·불변조건을 검증 가능한 시나리오에 연결
+- 장애·경합·복구 절차와 한계를 기록
+- 성능·복구 주장은 환경을 명시한 반복 측정 근거 필수
+- SLO, RPS, p95/p99 목표는 미정
 
 <a id="assumptions-and-open-questions"></a>
 
@@ -108,13 +108,13 @@ ATLAS의 기능·비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 2026-11-04 D-066에서 capture gross 원장을 승인. 2026-11-06 D-071에서 BuyerCheckout 결제 1회와 SellerOrder별 allocation으로 범위 확장.
 
-- Gross는 Cart checkout의 전체 Seller OrderItem snapshot 합계 또는 Campaign OrderItem snapshot 합계. KRW 금액만 사용.
-- Source facts는 `attemptId`; Cart checkout은 `checkoutId`와 각 Seller Order allocation도 기록. 같은 attempt·동일 facts replay는 no-op, 다른 payload는 conflict.
-- Ledger row는 capture 시점의 internal clearing receivable과 Seller payable 기록이며 provider/bank statement 대조 결과와 별개.
-- 같은 transaction 기록: journal entry·Seller allocation·`PAID` PurchaseOrder·재고 claim·초기 fulfillment row.
-- PaymentAttempt `CAPTURED`: provider 응답 확인 후 commit. 후속 실패는 같은 attempt로 재조정.
-- 실행 범위: PayPal Sandbox capture/refund는 [D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md).
-- 미정: provider/bank reconciliation, fee, reserve, 회계 정정 정책은 Q-006에서 결정.
+- Gross는 Cart checkout의 전체 Seller OrderItem snapshot 합계 또는 Campaign OrderItem snapshot 합계. KRW 금액만 사용
+- Source facts는 `attemptId`; Cart checkout은 `checkoutId`와 각 Seller Order allocation도 기록. 같은 attempt·동일 facts replay는 no-op, 다른 payload는 conflict
+- Ledger row는 capture 시점의 internal clearing receivable과 Seller payable 기록이며 provider/bank statement 대조 결과와 별개
+- 같은 transaction 기록: journal entry·Seller allocation·`PAID` PurchaseOrder·재고 claim·초기 fulfillment row
+- PaymentAttempt `CAPTURED`: provider 응답 확인 후 commit. 후속 실패는 같은 attempt로 재조정
+- 실행 범위: PayPal Sandbox capture/refund는 [D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md)
+- 미정: provider/bank reconciliation, fee, reserve, 회계 정정 정책은 Q-006에서 결정
 
 Q-006 관련 기록:
 
@@ -124,18 +124,18 @@ Q-006 관련 기록:
 
 ### Q-008 부하 계약 — 보고 전용
 
-- 기준 입력: D-033이 승인한 합성 workload 10,000 Buyer session/60분(약 2.8 session/s).
-- 2×·4× 비교 단계는 약 5.6·11.1 session/s. 측정용 workload이며 수요 예측 근거에서 제외. 전체 Buyer 흐름과 mixed arrival distribution 사용.
-- Ingress·completed·dropped session/s와 반복 횟수 기록. 단계별 request RPS도 구분하며, DB QPS는 해당 query 범위를 직접 측정한 경우에만 기록.
-- 완료된 Buyer session만 업무 TPS에 포함. `PENDING`/`UNKNOWN`은 진행 중 또는 backlog로 계산.
+- 기준 입력: D-033이 승인한 합성 workload 10,000 Buyer session/60분(약 2.8 session/s)
+- 2×·4× 비교 단계는 약 5.6·11.1 session/s. 측정용 workload이며 수요 예측 근거에서 제외. 전체 Buyer 흐름과 mixed arrival distribution 사용
+- Ingress·completed·dropped session/s와 반복 횟수 기록. 단계별 request RPS도 구분하며, DB QPS는 해당 query 범위를 직접 측정한 경우에만 기록
+- 완료된 Buyer session만 업무 TPS에 포함. `PENDING`/`UNKNOWN`은 진행 중 또는 backlog로 계산
 - 측정 항목
-  - 지연: p95/p99 경계.
-  - 실패·중단: 오류, 만료·중단.
-  - 부하: 대기열·inventory hold, 자원 포화.
-  - 정합성: oversell invariant.
-  - 위 값은 합격 SLO·처리 용량 목표에서 제외.
-- 미정: burst factor·duration, arrival curve·think time, 단계별 기간.
-- 미정: concurrency, test environment, data shape.
+  - 지연: p95/p99 경계
+  - 실패·중단: 오류, 만료·중단
+  - 부하: 대기열·inventory hold, 자원 포화
+  - 정합성: oversell invariant
+  - 위 값은 합격 SLO·처리 용량 목표에서 제외
+- 미정: burst factor·duration, arrival curve·think time, 단계별 기간
+- 미정: concurrency, test environment, data shape
 
 <a id="business-rules-and-domain-invariants"></a>
 
@@ -254,4 +254,4 @@ stateDiagram-v2
 
 ```
 
-- Buyer 표시 timer는 첫 AUTHORIZE 제출 시점에 종료. 승인 대기 TTL은 `atlas.payment.approval-ttl`(기본 PT30M), 복구 재시도는 24시간 창(`atlas.payment.recovery.max-age`, [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)/D-185)으로 종료. 결제 대조의 SLO 수치는 미정.
+- Buyer 표시 timer는 첫 AUTHORIZE 제출 시점에 종료. 승인 대기 TTL은 `atlas.payment.approval-ttl`(기본 PT30M), 복구 재시도는 24시간 창(`atlas.payment.recovery.max-age`, [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)/D-185)으로 종료. 결제 대조의 SLO 수치는 미정

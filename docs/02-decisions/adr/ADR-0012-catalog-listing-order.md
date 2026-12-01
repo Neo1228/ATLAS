@@ -14,17 +14,17 @@ Q-010은 상품 탐색의 우선순위·세부 기능을 미정으로 둡니다.
 
 ## 결정
 
-- 전체 상품 목록은 `sellerId`, `productId` 순으로 오름차순 반환합니다.
-- Seller별 목록은 `productId` 순으로 오름차순 반환합니다.
-- 각 상품의 Seller-SKU variants는 `skuId`의 사전식 오름차순으로 반환합니다.
-- UUID는 Java의 natural order를, `skuId`는 case-sensitive `String.compareTo` 순서를 사용합니다. 이 순서는 식별자의 재현 가능한 기술 정렬일 뿐 생성 시각, 상품 인기, 판매 우선순위 또는 검색 relevance를 뜻하지 않습니다.
-- HTTP 경로와 응답 구조는 유지하고 Catalog service에서 정렬합니다. Database index나 외부 search library는 추가하지 않습니다.
+- 전체 상품 목록은 `sellerId`, `productId` 순으로 오름차순 반환합니다
+- Seller별 목록은 `productId` 순으로 오름차순 반환합니다
+- 각 상품의 Seller-SKU variants는 `skuId`의 사전식 오름차순으로 반환합니다
+- UUID는 Java의 natural order를, `skuId`는 case-sensitive `String.compareTo` 순서를 사용합니다. 이 순서는 식별자의 재현 가능한 기술 정렬일 뿐 생성 시각, 상품 인기, 판매 우선순위 또는 검색 relevance를 뜻하지 않습니다
+- HTTP 경로와 응답 구조는 유지하고 Catalog service에서 정렬합니다. Database index나 외부 search library는 추가하지 않습니다
 
 ## 근거와 대안
 
-- 정렬 없는 응답은 JPA/PostgreSQL이 보장하지 않는 저장소 순서에 기대어 클라이언트마다 결과가 달라질 수 있습니다.
-- 상품명 정렬은 이름 변경과 대소문자·언어 규칙을 제품 정책으로 정해야 합니다.
-- relevance/merchandising ranking은 사용자 행동·상품 특성·판매 목표를 정해야 하므로 별도 승인 대상입니다. Meituan의 다중 업무 상품 순위 사례(REF-114)는 그런 ranking이 독립된 모델링 과제임을 보여 주지만, ATLAS의 정렬 키를 정해 주지는 않습니다.
+- 정렬 없는 응답은 JPA/PostgreSQL이 보장하지 않는 저장소 순서에 기대어 클라이언트마다 결과가 달라질 수 있습니다
+- 상품명 정렬은 이름 변경과 대소문자·언어 규칙을 제품 정책으로 정해야 합니다
+- relevance/merchandising ranking은 사용자 행동·상품 특성·판매 목표를 정해야 하므로 별도 승인 대상입니다. Meituan의 다중 업무 상품 순위 사례(REF-114)는 그런 ranking이 독립된 모델링 과제임을 보여 주지만, ATLAS의 정렬 키를 정해 주지는 않습니다
 
 ## 현재 구현과 미결 정책
 
@@ -36,10 +36,10 @@ Q-010은 상품 탐색의 우선순위·세부 기능을 미정으로 둡니다.
 
 ## 검증
 
-- 전체 목록은 입력 저장소 순서가 달라도 Seller ID와 Product ID 기준 결과가 동일합니다.
-- Seller별 목록은 Product ID 기준으로 정렬됩니다.
-- 전체·단건 Product 응답의 variants는 SKU ID 기준으로 동일하게 정렬됩니다.
-- 기존 상품 등록·가격 변경·checkout 가격 재검증 계약은 변경하지 않습니다.
+- 전체 목록은 입력 저장소 순서가 달라도 Seller ID와 Product ID 기준 결과가 동일합니다
+- Seller별 목록은 Product ID 기준으로 정렬됩니다
+- 전체·단건 Product 응답의 variants는 SKU ID 기준으로 동일하게 정렬됩니다
+- 기존 상품 등록·가격 변경·checkout 가격 재검증 계약은 변경하지 않습니다
 
 ## 판단 근거
 
@@ -49,9 +49,9 @@ Q-010은 상품 탐색의 우선순위·세부 기능을 미정으로 둡니다.
 
 ## 구현 갱신 (2026-11-05)
 
-- 목록 응답: `{ items, nextCursor }`. DB keyset query에서 `limit + 1`건만 조회하고 현재 페이지의 Seller-SKU만 batch-load.
-- PostgreSQL UUID byte order 대신 두 64-bit 절반의 sign bit를 변환한 정렬 키 사용. D-067의 Java `UUID` natural order와 cursor 순서 일치.
-- 검색은 상품명 literal substring. `%`와 `_`는 wildcard로 해석하지 않음.
-- 페이지 크기: 기본 `10`, 최대 `100`. [REF-115](../../00-governance/reference-register.md)의 Stripe `v1` API 계약 사례만 참고; ATLAS 처리 용량 근거 아님.
-- 계산된 정렬 키에는 전용 index 없음. 현실적인 데이터 크기의 `EXPLAIN`·latency 측정 전까지 성능·용량 주장은 보류.
-- cursor는 마지막 Seller/Product ID의 Base64 표현. 인증·서명 토큰이 아니며, 페이지 이동 중 변경 데이터에 대한 snapshot 일관성은 보장하지 않음.
+- 목록 응답: `{ items, nextCursor }`. DB keyset query에서 `limit + 1`건만 조회하고 현재 페이지의 Seller-SKU만 batch-load
+- PostgreSQL UUID byte order 대신 두 64-bit 절반의 sign bit를 변환한 정렬 키 사용. D-067의 Java `UUID` natural order와 cursor 순서 일치
+- 검색은 상품명 literal substring. `%`와 `_`는 wildcard로 해석하지 않음
+- 페이지 크기: 기본 `10`, 최대 `100`. [REF-115](../../00-governance/reference-register.md)의 Stripe `v1` API 계약 사례만 참고; ATLAS 처리 용량 근거 아님
+- 계산된 정렬 키에는 전용 index 없음. 현실적인 데이터 크기의 `EXPLAIN`·latency 측정 전까지 성능·용량 주장은 보류
+- cursor는 마지막 Seller/Product ID의 Base64 표현. 인증·서명 토큰이 아니며, 페이지 이동 중 변경 데이터에 대한 snapshot 일관성은 보장하지 않음

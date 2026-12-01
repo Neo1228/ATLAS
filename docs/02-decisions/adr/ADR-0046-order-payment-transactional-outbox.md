@@ -8,10 +8,10 @@
 
 주문/checkout/refund 업무 상태와 PayPal side effect는 같은 DB transaction에 넣을 수 없다. 현재 외부 호출은 transaction 밖에서 실행해 DB connection을 provider 지연에 묶지 않지만, 그 사이 프로세스 종료를 복구할 durable workflow가 없다.
 
-- 단일 주문은 `PAYMENT_SUBMITTED`를 commit한 뒤 `payments.submitInitial`을 호출한다 (`OrderServiceImpl.submitPaymentLocked`, 171–197행).
-- buyer-wide checkout은 checkout/order 상태를 commit한 뒤 `payments.submitCheckout`을 호출한다 (`CheckoutPaymentServiceImpl.submit`, 87–126행).
-- 환불 요청은 order-side refund record를 commit한 뒤 `payments.refundOrder/refundCheckout`을 호출한다 (`OrderRefundServiceImpl.refund`, 108–128행).
-- Payment/refund provider terminal 상태와 `payment_recovery_job=COMPLETED`가 order/inventory/settlement transaction보다 먼저 durable할 수 있다. Recovery worker의 terminal shortcut은 owner effects를 적용하지 않고 작업을 닫는다.
+- 단일 주문은 `PAYMENT_SUBMITTED`를 commit한 뒤 `payments.submitInitial`을 호출한다 (`OrderServiceImpl.submitPaymentLocked`, 171–197행)
+- buyer-wide checkout은 checkout/order 상태를 commit한 뒤 `payments.submitCheckout`을 호출한다 (`CheckoutPaymentServiceImpl.submit`, 87–126행)
+- 환불 요청은 order-side refund record를 commit한 뒤 `payments.refundOrder/refundCheckout`을 호출한다 (`OrderRefundServiceImpl.refund`, 108–128행)
+- Payment/refund provider terminal 상태와 `payment_recovery_job=COMPLETED`가 order/inventory/settlement transaction보다 먼저 durable할 수 있다. Recovery worker의 terminal shortcut은 owner effects를 적용하지 않고 작업을 닫는다
 
 이로 인해 결제 시도/환불 operation 없는 pending 업무가 남거나, provider 자금 이동은 완료됐는데 주문·재고·fulfillment·settlement는 미반영될 수 있다. 일반적인 throughput 가정이 아니라 코드의 실제 commit 경계에서 확인한 복구 불능이다.
 
@@ -27,16 +27,16 @@
 
 ## SSOT와 실패 처리
 
-- PayPal에서 실제 승인/청구/환불된 금액과 provider IDs: `payment_attempt` / `payment_refund_operation` 및 검증된 webhook/provider 응답.
-- 주문/checkout/refund 상태와 재고/fulfillment/settlement: 각 도메인 테이블. Settlement source ID와 inventory state transition으로 반복 적용을 멱등하게 유지한다.
-- `payment_recovery_job`: 실행 의도, stage, retry/lease만 기록한다. 업무 사실이나 payment 상태의 대체 SSOT가 아니며 payload에 금액/개인정보를 복제하지 않는다.
-- intent commit 전/rollback: 업무 상태, attempt/operation, job 모두 생성되지 않는다.
-- intent commit 후 PSP 호출 전 종료: `PROVIDER/PENDING` job이 같은 attempt/operation을 dispatch한다.
-- PSP 응답/프로세스 종료 후 local application 전: terminal result는 `APPLY/PENDING`으로 남고 worker가 order/refund effects를 적용한다.
-- local application 중 종료: 업무 effects와 job completion은 한 transaction이므로 모두 rollback된다. 재전달이 같은 provider result와 owner key를 재사용한다.
-- application commit 후 acknowledgement 전에 종료: acknowledgement는 같은 transaction이므로 해당 중간 상태는 없다.
-- timeout/UNKNOWN: 같은 phase/refund의 저장된 PayPal request ID를 조회·재사용한다. Provider의 idempotency 보장 기간을 넘긴 ambiguous operation은 새 side effect를 무작정 보내지 않고 `NEEDS_REVIEW`로 보존한다.
-- Declined payment에 활성 authorization이 남으면 업무 완료로 보지 않는다. 필요한 void를 provider 단계에서 끝낸 뒤 owner application을 완료한다.
+- PayPal에서 실제 승인/청구/환불된 금액과 provider IDs: `payment_attempt` / `payment_refund_operation` 및 검증된 webhook/provider 응답
+- 주문/checkout/refund 상태와 재고/fulfillment/settlement: 각 도메인 테이블. Settlement source ID와 inventory state transition으로 반복 적용을 멱등하게 유지한다
+- `payment_recovery_job`: 실행 의도, stage, retry/lease만 기록한다. 업무 사실이나 payment 상태의 대체 SSOT가 아니며 payload에 금액/개인정보를 복제하지 않는다
+- intent commit 전/rollback: 업무 상태, attempt/operation, job 모두 생성되지 않는다
+- intent commit 후 PSP 호출 전 종료: `PROVIDER/PENDING` job이 같은 attempt/operation을 dispatch한다
+- PSP 응답/프로세스 종료 후 local application 전: terminal result는 `APPLY/PENDING`으로 남고 worker가 order/refund effects를 적용한다
+- local application 중 종료: 업무 effects와 job completion은 한 transaction이므로 모두 rollback된다. 재전달이 같은 provider result와 owner key를 재사용한다
+- application commit 후 acknowledgement 전에 종료: acknowledgement는 같은 transaction이므로 해당 중간 상태는 없다
+- timeout/UNKNOWN: 같은 phase/refund의 저장된 PayPal request ID를 조회·재사용한다. Provider의 idempotency 보장 기간을 넘긴 ambiguous operation은 새 side effect를 무작정 보내지 않고 `NEEDS_REVIEW`로 보존한다
+- Declined payment에 활성 authorization이 남으면 업무 완료로 보지 않는다. 필요한 void를 provider 단계에서 끝낸 뒤 owner application을 완료한다
 
 ## 동시성·확장·운영
 
@@ -50,12 +50,12 @@ DB queue는 bounded batch와 `FOR UPDATE SKIP LOCKED`를 사용해 여러 applic
 
 ## 검증
 
-- Crash injection: order/checkout/refund intent commit 뒤 provider call 전, provider terminal persistence 뒤 local application 전, local application 중간.
-- 구현된 회귀 테스트: `PaymentWorkflowCrashWindowIntegrationTest`가 (1) checkout intent commit 후 provider dispatch 전 종료를 spy로 주입해 durable job이 같은 attempt로 결제를 개시하는지, (2) capture 결과만 저장된 상태에서 worker가 owner 적용(inventory claim, fulfillment 초기화, settlement 1건)을 한 번만 수행하고 job을 `APPLY/COMPLETED`로 닫는지 검증한다. 두 번째 시나리오는 worker를 두 번 더 실행해 중복 side effect가 없음을 확인한다.
-- `PaymentRecoveryIntegrationTest`는 동시 claim fencing, lease 만료 재획득, `WAITING_FOR_BUYER` 전환, operator requeue 상한/멱등을 검증한다.
-- Repeated API/webhook, concurrent replicas, lease expiry/stale worker, provider timeout/UNKNOWN, refund result loss, approval callback race.
-- Declined-with-active-authorization → void, void success → cancellation/inventory release, capture → inventory/fulfillment/settlement, refund → inventory restoration/settlement reversal.
-- 재시작 후 같은 provider operation과 owner transaction으로 수렴하고 settlement/inventory side effect가 중복되지 않는지 확인한다. Stage별 backlog age와 `NEEDS_REVIEW` alert도 확인한다.
+- Crash injection: order/checkout/refund intent commit 뒤 provider call 전, provider terminal persistence 뒤 local application 전, local application 중간
+- 구현된 회귀 테스트: `PaymentWorkflowCrashWindowIntegrationTest`가 (1) checkout intent commit 후 provider dispatch 전 종료를 spy로 주입해 durable job이 같은 attempt로 결제를 개시하는지, (2) capture 결과만 저장된 상태에서 worker가 owner 적용(inventory claim, fulfillment 초기화, settlement 1건)을 한 번만 수행하고 job을 `APPLY/COMPLETED`로 닫는지 검증한다. 두 번째 시나리오는 worker를 두 번 더 실행해 중복 side effect가 없음을 확인한다
+- `PaymentRecoveryIntegrationTest`는 동시 claim fencing, lease 만료 재획득, `WAITING_FOR_BUYER` 전환, operator requeue 상한/멱등을 검증한다
+- Repeated API/webhook, concurrent replicas, lease expiry/stale worker, provider timeout/UNKNOWN, refund result loss, approval callback race
+- Declined-with-active-authorization → void, void success → cancellation/inventory release, capture → inventory/fulfillment/settlement, refund → inventory restoration/settlement reversal
+- 재시작 후 같은 provider operation과 owner transaction으로 수렴하고 settlement/inventory side effect가 중복되지 않는지 확인한다. Stage별 backlog age와 `NEEDS_REVIEW` alert도 확인한다
 
 ## ADR-0029와의 관계
 

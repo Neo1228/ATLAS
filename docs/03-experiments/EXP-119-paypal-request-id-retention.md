@@ -1,6 +1,6 @@
 # EXP-119: PayPal-Request-Id 보관 기간보다 늦은 재시도의 돈 이중 이동 여부 확인
 
-- 상태: ✓ 완료. 가설과 반증 조건은 첫 실행 전 커밋(`3d7ed7de`). 결과: H1 ✓(현행 코드 3/3에서 부분 환불 두 번), H2 ✓(수정 뒤 3/3에서 추가 POST 0건), H3 ✓(30일 안 재시도는 같은 키로 완료 3/3). 결정: [ADR-0108](../02-decisions/adr/ADR-0108-paypal-request-id-reuse-limit.md).
+- 상태: ✓ 완료. 가설과 반증 조건은 첫 실행 전 커밋(`3d7ed7de`). 결과: H1 ✓(현행 코드 3/3에서 부분 환불 두 번), H2 ✓(수정 뒤 3/3에서 추가 POST 0건), H3 ✓(30일 안 재시도는 같은 키로 완료 3/3). 결정: [ADR-0108](../02-decisions/adr/ADR-0108-paypal-request-id-reuse-limit.md)
 - 날짜: 2026-11-28
 - 관련: [#735](https://github.com/Neo1228/ATLAS/issues/735), [EXP-118](EXP-118-multi-instance-assumption-audit.md), [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md), [ADR-0108](../02-decisions/adr/ADR-0108-paypal-request-id-reuse-limit.md)
 
@@ -32,9 +32,9 @@ sequenceDiagram
 
 칸 하나: 2개 주문 품목 중 1개 부분 환불. 첫 POST는 stub 기록 뒤 응답 없이 연결 종료(`UNKNOWN`). 환불 작업 행의 `created_at`을 46일 앞으로 이동, stub의 해당 키 망각(PayPal의 45일 보관 끝 흉내). 같은 멱등 키로 환불 재요청. 센 값: stub이 받은 환불 POST 수와 stub의 환불 누계(첫 환불 금액의 배수). n = 3(시험을 3번 실행).
 
-- **H1(현행 코드).** 재요청 시 POST 한 건 추가, stub의 환불 누계는 첫 금액의 2배. 반증: 3회 중 한 번이라도 POST 1건 또는 누계 1배.
-- **H2(수정 코드: 작업 나이 30일 이상 시 재전송 없이 `UNKNOWN` 유지).** 같은 칸에서 추가 POST 0건, 누계 1배, 결과 `UNKNOWN`. 반증: 3회 중 한 번이라도 POST 2건 또는 누계 2배.
-- **H3(회귀).** 30일보다 젊은 `UNKNOWN` 환불은 지금처럼 같은 키 재전송으로 완료(기존 시험 `lostRefundResponseStaysUnknownAndSameKeyReplayReusesProviderRequestId`). 반증: 수정 뒤 그 시험 실패.
+- **H1(현행 코드).** 재요청 시 POST 한 건 추가, stub의 환불 누계는 첫 금액의 2배. 반증: 3회 중 한 번이라도 POST 1건 또는 누계 1배
+- **H2(수정 코드: 작업 나이 30일 이상 시 재전송 없이 `UNKNOWN` 유지).** 같은 칸에서 추가 POST 0건, 누계 1배, 결과 `UNKNOWN`. 반증: 3회 중 한 번이라도 POST 2건 또는 누계 2배
+- **H3(회귀).** 30일보다 젊은 `UNKNOWN` 환불은 지금처럼 같은 키 재전송으로 완료(기존 시험 `lostRefundResponseStaysUnknownAndSameKeyReplayReusesProviderRequestId`). 반증: 수정 뒤 그 시험 실패
 
 ## 문서 확인 (요약)
 
@@ -44,9 +44,9 @@ sequenceDiagram
 
 ## 방법
 
-- stub: 통합 시험의 PayPal stub(`PayPalIntegrationTestSupport`, MockWebServer). 환불은 `PayPal-Request-Id`마다 한 번만 처리, capture별 환불 누계 초과 시 `REFUND_AMOUNT_EXCEEDED`·`CAPTURE_FULLY_REFUNDED`로 거절. 보관 기간 끝은 `forgetRefundRequestIds()`(키 기억만 삭제, 누계 유지)로 흉내.
-- 칸: 시험 `OrderRefundLifecycleIntegrationTest.unknownRefundOlderThanPayPalRequestIdRetentionIsNotResent`. 수량 2 주문(단가 125원)에서 1개 환불(stub 환불 금액 0.09 USD). 첫 POST는 stub 처리 뒤 연결 종료. 작업 행 `created_at`을 46일 앞으로 이동, 키 망각 뒤 같은 멱등 키로 환불 재요청. 센 값: stub 환불 누계, 환불 POST 수(`providerCalls`).
-- 실행: `./gradlew :atlas-application:test --tests '<시험>' --rerun` 3번. 수가 결정적이라 호스트 잠금 없이 실행(시간 값 미사용).
+- stub: 통합 시험의 PayPal stub(`PayPalIntegrationTestSupport`, MockWebServer). 환불은 `PayPal-Request-Id`마다 한 번만 처리, capture별 환불 누계 초과 시 `REFUND_AMOUNT_EXCEEDED`·`CAPTURE_FULLY_REFUNDED`로 거절. 보관 기간 끝은 `forgetRefundRequestIds()`(키 기억만 삭제, 누계 유지)로 흉내
+- 칸: 시험 `OrderRefundLifecycleIntegrationTest.unknownRefundOlderThanPayPalRequestIdRetentionIsNotResent`. 수량 2 주문(단가 125원)에서 1개 환불(stub 환불 금액 0.09 USD). 첫 POST는 stub 처리 뒤 연결 종료. 작업 행 `created_at`을 46일 앞으로 이동, 키 망각 뒤 같은 멱등 키로 환불 재요청. 센 값: stub 환불 누계, 환불 POST 수(`providerCalls`)
+- 실행: `./gradlew :atlas-application:test --tests '<시험>' --rerun` 3번. 수가 결정적이라 호스트 잠금 없이 실행(시간 값 미사용)
 
 ## 결과
 
@@ -85,6 +85,6 @@ sequenceDiagram
 
 ## 한계
 
-- stub의 키 망각은 실제 PayPal 동작이 아닌 "만료 뒤 같은 키는 새 요청"이라는 보수적 가정.
-- 결제 시도 쪽 엔드포인트의 만료 뒤 응답은 문서 인용뿐, 미재현. 우선순위(돈이 두 번 움직이는 경로만 재현)에 따른 범위 밖 결정. 재검토 조건은 ADR-0108.
-- 원자료(gradle 로그, 시험 결과 XML)는 미커밋. 표의 수가 정본.
+- stub의 키 망각은 실제 PayPal 동작이 아닌 "만료 뒤 같은 키는 새 요청"이라는 보수적 가정
+- 결제 시도 쪽 엔드포인트의 만료 뒤 응답은 문서 인용뿐, 미재현. 우선순위(돈이 두 번 움직이는 경로만 재현)에 따른 범위 밖 결정. 재검토 조건은 ADR-0108
+- 원자료(gradle 로그, 시험 결과 XML)는 미커밋. 표의 수가 정본

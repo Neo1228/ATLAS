@@ -44,19 +44,19 @@ H4의 근거: [Sonatype의 429 안내](https://central.sonatype.org/faq/429-erro
 
 429가 "왜 났는가"는 설명하지 못했지만 "왜 노출되는가"는 확인했다. draft PR #598은 테스트 전에 `:atlas-application:testRuntimeClasspath`를 해석하고 `~/.gradle/caches/modules-2/files-2.1`의 jar 수를 전후로 세는 진단 step을 넣었다(저장소에 병합하지 않음).
 
-- shard가 복원한 캐시(`verify`가 저장한 것)에는 jar 242개(150 MB)가 있었다. 해석 뒤에는 247개(162 MB)였다. **새로 받은 5개가 429가 난 5개와 같다.** application 테스트의 런타임 전용 전이 의존성(`kafka-clients`의 snappy·lz4·zstd, `micrometer-registry-prometheus`의 exposition formats)이고, `verify`는 `check -x :atlas-application:test`라 `testRuntimeClasspath`를 해석하지 않는다.
-- shard 4개는 캐시를 읽기만 하므로 **모든 실행, 모든 shard가 이 5개를 Maven Central에서 다시 받는다**: 실행당 jar 요청 20건(4 × 5). 12 shard-job(3회 × 4) 전부 5개였다. 해석과 다운로드에 걸린 시간은 중앙값 6.0초(범위 2.8~9.0초, n=12)다.
-- 단일 job 구조에서는 같은 job이 이 jar를 받고 main에서 캐시에 저장했으므로 PR은 받지 않았다. 124건에서 429가 0건이었다는 사실과 맞다. 샤딩이 이 의존성의 캐시 소유자를 없앴다는 것이 원인에 가장 가깝다.
-- 이 구조는 [setup-gradle 문서](https://github.com/gradle/actions/blob/ed408507eac070d1f99cc633dbcf757c94c7933a/docs/setup-gradle.md#select-which-jobs-should-write-to-the-cache)가 `cache-read-only` shard의 대가("추가 의존성을 다시 받는다")로 직접 적고 해법으로 "캐시를 쓰는 job에 모든 의존성을 받는 단계를 추가"를 권하는 경우와 같다.
+- shard가 복원한 캐시(`verify`가 저장한 것)에는 jar 242개(150 MB)가 있었다. 해석 뒤에는 247개(162 MB)였다. **새로 받은 5개가 429가 난 5개와 같다.** application 테스트의 런타임 전용 전이 의존성(`kafka-clients`의 snappy·lz4·zstd, `micrometer-registry-prometheus`의 exposition formats)이고, `verify`는 `check -x :atlas-application:test`라 `testRuntimeClasspath`를 해석하지 않는다
+- shard 4개는 캐시를 읽기만 하므로 **모든 실행, 모든 shard가 이 5개를 Maven Central에서 다시 받는다**: 실행당 jar 요청 20건(4 × 5). 12 shard-job(3회 × 4) 전부 5개였다. 해석과 다운로드에 걸린 시간은 중앙값 6.0초(범위 2.8~9.0초, n=12)다
+- 단일 job 구조에서는 같은 job이 이 jar를 받고 main에서 캐시에 저장했으므로 PR은 받지 않았다. 124건에서 429가 0건이었다는 사실과 맞다. 샤딩이 이 의존성의 캐시 소유자를 없앴다는 것이 원인에 가장 가깝다
+- 이 구조는 [setup-gradle 문서](https://github.com/gradle/actions/blob/ed408507eac070d1f99cc633dbcf757c94c7933a/docs/setup-gradle.md#select-which-jobs-should-write-to-the-cache)가 `cache-read-only` shard의 대가("추가 의존성을 다시 받는다")로 직접 적고 해법으로 "캐시를 쓰는 job에 모든 의존성을 받는 단계를 추가"를 권하는 경우와 같다
 
 ### 4. Gradle의 재시도는 이미 있고, 짧다
 
 내가 연 Gradle 사용자 안내서 페이지(build_environment, dependency_resolution 등 5개)에는 이 재시도 속성이 없었다. 9.8.2 배포본의 바이트코드(`ErrorHandlingModuleComponentRepository`, `NetworkingIssueVerifier`)를 `javap`로 읽었다.
 
-- 408과 429는 일시적 오류로 보고 재시도한다.
-- 재시도 횟수는 시스템 속성 `org.gradle.internal.repository.max.tentatives`(기본 3), 첫 대기는 `org.gradle.internal.repository.initial.backoff`(기본 1000ms)이고 대기는 두 배씩 늘어난다. 기본값이면 총 대기가 3초 안팎이다.
-- 횟수를 다 쓰면 그 저장소는 이후 빌드 내내 비활성화된다(`Repository %s is disabled due to earlier error`). 실패 로그에서 이 문구는 보이지 않았다(기본 로그 수준).
-- **이 속성들은 공식 문서에 없다.** 바이트코드에서 찾은 값이라 다음 Gradle 버전에서 바뀔 수 있다.
+- 408과 429는 일시적 오류로 보고 재시도한다
+- 재시도 횟수는 시스템 속성 `org.gradle.internal.repository.max.tentatives`(기본 3), 첫 대기는 `org.gradle.internal.repository.initial.backoff`(기본 1000ms)이고 대기는 두 배씩 늘어난다. 기본값이면 총 대기가 3초 안팎이다
+- 횟수를 다 쓰면 그 저장소는 이후 빌드 내내 비활성화된다(`Repository %s is disabled due to earlier error`). 실패 로그에서 이 문구는 보이지 않았다(기본 로그 수준)
+- **이 속성들은 공식 문서에 없다.** 바이트코드에서 찾은 값이라 다음 Gradle 버전에서 바뀔 수 있다
 
 ### 5. job별로 반복하는 일은 작다(실측)
 
@@ -70,9 +70,9 @@ draft PR #598의 `--profile` 보고서(shard 4개 × 2회 = 8개, `verify` 2개)
 | `:atlas-application:test` | 95.2~147.5(평균 약 125) | (다른 모듈 test 8개, 합 0.5~0.6) |
 | 의존성 해석(configuration별 보고서 합) | 0.5~0.9 | 1.1~1.3 |
 
-- shard의 컴파일 task는 전부 `FROM-CACHE`다(Gradle 요약: task 19개 중 실행 10, 캐시 9). verify에서 다른 모듈의 `test`도 `FROM-CACHE`/`UP-TO-DATE`라 0.1초 안팎이다.
-- shard의 Gradle 시간에서 `test`가 차지하는 비율은 약 94%다(평균 126초 / 134초). job 시간으로 보면 중앙값 162초(2026-11-19~24의 성공 실행 113건 기준, Gradle step 중앙값 148.5초) 중 Gradle 밖의 체크아웃·setup·캐시 복원은 약 13초다.
-- 따라서 **"job마다 같은 의존성 해석·컴파일을 반복한다"는 추정은 크지 않았다**: shard당 test 밖의 Gradle 작업은 평균 약 8.6초(JVM 시작·설정 5.2 + 컴파일·jar 등 3.4)이고, jar 다운로드 약 6초(진단 step 중앙값, 별도 JVM에서 잰 값이라 상한에 가깝다)가 `test` task 시간 안에 섞여 있다. 4 shard 합 약 58초는 job 합계 약 11.7분의 8% 이하다. 한 job이 빌드해 산출물을 공유하는 방식(d)은 줄일 수 있는 양이 이 크기이므로 업로드·다운로드 비용과 복잡도를 감당하지 못한다.
+- shard의 컴파일 task는 전부 `FROM-CACHE`다(Gradle 요약: task 19개 중 실행 10, 캐시 9). verify에서 다른 모듈의 `test`도 `FROM-CACHE`/`UP-TO-DATE`라 0.1초 안팎이다
+- shard의 Gradle 시간에서 `test`가 차지하는 비율은 약 94%다(평균 126초 / 134초). job 시간으로 보면 중앙값 162초(2026-11-19~24의 성공 실행 113건 기준, Gradle step 중앙값 148.5초) 중 Gradle 밖의 체크아웃·setup·캐시 복원은 약 13초다
+- 따라서 **"job마다 같은 의존성 해석·컴파일을 반복한다"는 추정은 크지 않았다**: shard당 test 밖의 Gradle 작업은 평균 약 8.6초(JVM 시작·설정 5.2 + 컴파일·jar 등 3.4)이고, jar 다운로드 약 6초(진단 step 중앙값, 별도 JVM에서 잰 값이라 상한에 가깝다)가 `test` task 시간 안에 섞여 있다. 4 shard 합 약 58초는 job 합계 약 11.7분의 8% 이하다. 한 job이 빌드해 산출물을 공유하는 방식(d)은 줄일 수 있는 양이 이 크기이므로 업로드·다운로드 비용과 복잡도를 감당하지 못한다
 
 ### 6. `docs-lint.yml` 실패는 16건이었고 결함 4건이 섞여 있었다
 
@@ -106,8 +106,8 @@ draft PR #598의 `--profile` 보고서(shard 4개 × 2회 = 8개, `verify` 2개)
 
 ### 측정 조건
 
-- 러너: GitHub 호스티드 `ubuntu-latest`, 2026-11-24 11:46~12:45Z. 같은 PR(draft #598)에서 `gh run rerun`으로 같은 커밋을 반복했다. 진단 step은 전후 모두 같다.
-- 변경 측정은 PR 실행에서도 verify가 캐시를 쓰게 한 임시 설정(`cache-read-only: false`)이다. PR ref 범위에 저장된 캐시를 다음 반복이 읽는다. 운영 설정에는 넣지 않았고 main push에서는 원래 쓰기다. 첫 실행(워밍)은 shard가 verify와 동시에 시작해 캐시가 아직 없으므로 측정에서 뺐다.
+- 러너: GitHub 호스티드 `ubuntu-latest`, 2026-11-24 11:46~12:45Z. 같은 PR(draft #598)에서 `gh run rerun`으로 같은 커밋을 반복했다. 진단 step은 전후 모두 같다
+- 변경 측정은 PR 실행에서도 verify가 캐시를 쓰게 한 임시 설정(`cache-read-only: false`)이다. PR ref 범위에 저장된 캐시를 다음 반복이 읽는다. 운영 설정에는 넣지 않았고 main push에서는 원래 쓰기다. 첫 실행(워밍)은 shard가 verify와 동시에 시작해 캐시가 아직 없으므로 측정에서 뺐다
 
 ### 결과: shard가 Maven Central에서 받는 jar
 
@@ -128,23 +128,23 @@ draft PR #598의 `--profile` 보고서(shard 4개 × 2회 = 8개, `verify` 2개)
 | 변경 후 첫 실행(캐시 없음) | 1 | 4개 shard 모두 5개 | 10.93 | 3.18 |
 | 변경 후 재실행(캐시 있음) | 3 | **12개 shard-job 모두 0개** | 11.37, 11.25, 9.77(중앙값 11.25, 표준편차 0.73) | 3.30, 3.17, 3.10 |
 
-- **job 합계의 차이는 주장하지 않는다.** 변경 후 3회는 변경 없는 62건의 분포 안에 있고, 표본이 3개이며, 개선 추정치(shard당 수 초, 진단 step 중앙값 차이 2.4초 × 4 shard ≈ 10초)는 표준편차(0.95분 = 57초)보다 작다. 진단 PR의 변경 전 3회(11.98, 11.78, 11.30분)와도 구분되지 않는다.
-- `verify` job은 변경 후 재실행에서 33~40초였고 11월 19~24일 성공 실행 113건의 중앙값은 59초지만, 이 PR은 워크플로만 바꿔 Gradle 빌드 캐시가 전부 적중하므로 같은 조건의 비교가 아니다. 이 변경이 `verify`에 더하는 시간(jar 5개를 받는 2~3초)은 따로 분리해 재지 않았다.
-- 4개 shard의 시간 편차(재실행 3회에서 118~182초)는 [EXP-069](EXP-069-ci-shard-imbalance.md)의 주제이고 이 변경과 무관하다.
+- **job 합계의 차이는 주장하지 않는다.** 변경 후 3회는 변경 없는 62건의 분포 안에 있고, 표본이 3개이며, 개선 추정치(shard당 수 초, 진단 step 중앙값 차이 2.4초 × 4 shard ≈ 10초)는 표준편차(0.95분 = 57초)보다 작다. 진단 PR의 변경 전 3회(11.98, 11.78, 11.30분)와도 구분되지 않는다
+- `verify` job은 변경 후 재실행에서 33~40초였고 11월 19~24일 성공 실행 113건의 중앙값은 59초지만, 이 PR은 워크플로만 바꿔 Gradle 빌드 캐시가 전부 적중하므로 같은 조건의 비교가 아니다. 이 변경이 `verify`에 더하는 시간(jar 5개를 받는 2~3초)은 따로 분리해 재지 않았다
+- 4개 shard의 시간 편차(재실행 3회에서 118~182초)는 [EXP-069](EXP-069-ci-shard-imbalance.md)의 주제이고 이 변경과 무관하다
 
 ### docs-lint 수정 확인
 
-- 닫은 PR #603의 제목을 수정하자(`edited`) 수정한 워크플로에서 `PR checklist`가 `skipped`로 끝났다(`Markdown lint`는 `success`).
-- 같은 PR을 다시 열고 본문을 일부러 틀리게 하자 `PR checklist`가 실패했고 check annotation에 `PR 본문 검토 체크리스트: PR 본문에 template 기준 9개 검토 항목을 포함해야 합니다.`가 보였다(수정 전에는 `Process completed with exit code 1`뿐이었다).
-- 병합된 PR에서 `Invalid revision range`가 나던 것을 **같은 방식으로 재현하지는 못했다**(병합된 PR을 만들 수 없는 실험 PR이다). 수정은 그 실패 조건(병합·종료된 PR의 `edited`)에서 job을 건너뛰게 한 것이고, 건너뛰기가 동작함은 위에서 확인했다.
+- 닫은 PR #603의 제목을 수정하자(`edited`) 수정한 워크플로에서 `PR checklist`가 `skipped`로 끝났다(`Markdown lint`는 `success`)
+- 같은 PR을 다시 열고 본문을 일부러 틀리게 하자 `PR checklist`가 실패했고 check annotation에 `PR 본문 검토 체크리스트: PR 본문에 template 기준 9개 검토 항목을 포함해야 합니다.`가 보였다(수정 전에는 `Process completed with exit code 1`뿐이었다)
+- 병합된 PR에서 `Invalid revision range`가 나던 것을 **같은 방식으로 재현하지는 못했다**(병합된 PR을 만들 수 없는 실험 PR이다). 수정은 그 실패 조건(병합·종료된 PR의 `edited`)에서 job을 건너뛰게 한 것이고, 건너뛰기가 동작함은 위에서 확인했다
 
 ## 해석과 한계
 
-- **429의 원인은 설명하지 못했다.** 실패의 직접 원인(Maven Central이 429를 돌려줌)과 노출 구조(shard 4개가 매 실행 같은 jar 5개를 받음)는 확인했다. 그 VM이 왜 차단됐는지는 IP를 못 봐서 확인하지 못했다. "3번 shard"는 표본 3건에서 우연과 구별되지 않았다.
-- 변경은 429를 없애는 것이 아니라 **429에 노출되는 요청을 실행당 20건에서 0건으로 줄인다**(캐시가 데워진 정상 경로). 의존성을 바꾼 PR(캐시 미적중)에서는 verify와 shard가 각자 다시 받으므로 같은 위험이 남는다.
-- 병합 직후 첫 main push 실행이 캐시를 쓰기 전까지는 PR의 shard도 5개를 받는다. 이 변경 자체의 PR 실행에서 요약이 5를 보이는 것이 정상이다.
-- 시간 단축은 주장하지 않는다. 변경 후 job 합계는 표본이 작고(3회) 실행 편차(11월 24일 성공 실행 62건의 중앙값 11.7분, 표준편차 0.95분)가 개선 추정치(shard당 수 초)보다 훨씬 크다.
-- 429가 아닌 테스트 실패는 이 문서의 범위가 아니다. 샤딩 이후 실패 2건은 `LocationFaultConvergenceIntegrationTest` 1건 실패였다(타이밍 의존 테스트).
+- **429의 원인은 설명하지 못했다.** 실패의 직접 원인(Maven Central이 429를 돌려줌)과 노출 구조(shard 4개가 매 실행 같은 jar 5개를 받음)는 확인했다. 그 VM이 왜 차단됐는지는 IP를 못 봐서 확인하지 못했다. "3번 shard"는 표본 3건에서 우연과 구별되지 않았다
+- 변경은 429를 없애는 것이 아니라 **429에 노출되는 요청을 실행당 20건에서 0건으로 줄인다**(캐시가 데워진 정상 경로). 의존성을 바꾼 PR(캐시 미적중)에서는 verify와 shard가 각자 다시 받으므로 같은 위험이 남는다
+- 병합 직후 첫 main push 실행이 캐시를 쓰기 전까지는 PR의 shard도 5개를 받는다. 이 변경 자체의 PR 실행에서 요약이 5를 보이는 것이 정상이다
+- 시간 단축은 주장하지 않는다. 변경 후 job 합계는 표본이 작고(3회) 실행 편차(11월 24일 성공 실행 62건의 중앙값 11.7분, 표준편차 0.95분)가 개선 추정치(shard당 수 초)보다 훨씬 크다
+- 429가 아닌 테스트 실패는 이 문서의 범위가 아니다. 샤딩 이후 실패 2건은 `LocationFaultConvergenceIntegrationTest` 1건 실패였다(타이밍 의존 테스트)
 
 ## 재현
 

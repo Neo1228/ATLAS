@@ -1,6 +1,6 @@
 # EXP-114: 판매자 정산서 조회 투영, 공개 이벤트 계약, EDA 전환 신호를 측정으로 정한다
 
-- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 합성 원장 항목 970만 행, 시간 칸마다 깨끗한 run 5회 또는 5쌍, 정확성·유실 주입·변이 확인 포함). 가설과 반증 조건·판정 규칙은 첫 시간 측정 전에 커밋했다(이 브랜치의 첫 커밋 `docs(experiments): EXP-114 가설과 반증 조건을 측정 전에 등록한다`, 작성 11:46, 첫 시간 측정 11:55). 결과: 조회 투영과 덮는 인덱스 모두 넣지 않음(A1은 H4 쓰기 비용 반증), 공개 계약 버전·계약 시험과 전환 신호 지표를 출시.
+- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 합성 원장 항목 970만 행, 시간 칸마다 깨끗한 run 5회 또는 5쌍, 정확성·유실 주입·변이 확인 포함). 가설과 반증 조건·판정 규칙은 첫 시간 측정 전에 커밋했다(이 브랜치의 첫 커밋 `docs(experiments): EXP-114 가설과 반증 조건을 측정 전에 등록한다`, 작성 11:46, 첫 시간 측정 11:55). 결과: 조회 투영과 덮는 인덱스 모두 넣지 않음(A1은 H4 쓰기 비용 반증), 공개 계약 버전·계약 시험과 전환 신호 지표를 출시
 - 날짜: 2026-11-27
 - 관련: [#719](https://github.com/Neo1228/ATLAS/issues/719), [EXP-045](EXP-045-settlement-balance-index.md), [EXP-080](EXP-080-seller-statement-index.md), [EXP-111](EXP-111-ledger-integrity-durability.md), [EXP-061](EXP-061-event-log-fanout-and-replay.md), [EXP-089](EXP-089-kafka-outage-repeated.md), [EXP-091](EXP-091-kafka-first-delivery-order.md), [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md)
 
@@ -10,14 +10,14 @@
 
 ## 코드 읽기 결과 (측정 전, 기준 `origin/main` d2c8395f)
 
-- 정산서 조회 `SettlementServiceImpl.getSellerStatement`는 `REPEATABLE READ` 읽기 전용 트랜잭션에서 질의 5개를 돈다: 기간 합계(`sellerStatementTotals`, 분개 3갈래 + 항목 합계 + 지급), 현재 잔액(`sellerBalance`, 판매자의 모든 항목), 행 한 페이지(`sellerStatementRows`), 지급 대기·확정 합계 2개(`settlement_payout`).
-- 기간 질의는 `(seller_id, recorded_at, journal_id)` 범위 스캔이라 비용이 기간 안의 행 수에 비례한다(EXP-080). 기간에 상한이 없어(`from`·`to`만 검사) 전체 이력 기간을 주면 이력 전체를 읽는다.
-- `sellerBalance`는 기간과 무관하게 판매자의 모든 `settlement_entry`를 `(seller_id, account_code, entry_side)` 인덱스로 찾아 힙에서 `amount_won`을 읽는다. EXP-045는 이 인덱스로 "Index Only Scan이 가능하다"고 적었지만 `amount_won`이 인덱스에 없어 힙 접근이 남는다(이 실험에서 계획으로 확인한다).
-- 같은 전체 이력 합산이 쓰기 경로에도 있다. `recordRefund`는 `lockSellerPayouts`(판매자 advisory 락) 뒤 `insertRefundEntries` 안에서 `reserveBalance`(판매자의 모든 `SELLER_RESERVE` 항목)를 읽고, 지급 생성의 `payable`은 락 안에서 `sellerBalance`를 읽는다. 그래서 이력이 길수록 판매자 락을 쥐는 시간이 길어진다(EDA 검토 T6의 신호와 같은 지점).
-- 원장은 V7로 추가 전용이고(UPDATE·DELETE·TRUNCATE 거절), 분개 균형은 지연 제약 트리거가 커밋 때 검사한다. 항목의 `recorded_at`은 모든 쓰기 경로에서 분개와 같은 값이다(capture·checkout·refund·payout 모두 같은 `Instant`를 넘긴다). `entry_id`는 DB의 `uuidv7()` 기본값이다.
-- ATLAS 원장에는 계정 잔액 행이 없다(항목 삽입만 하고 잔액은 합산). 그래서 Modern Treasury가 겪은 "핫 계정 잔액 행 경합"(EDA 검토 T5)은 현재 구조에 없고, 같은 트랜잭션 투영(A2)을 넣으면 그 구조가 생긴다.
-- 공개 이벤트: `KafkaReservationEventPublisher.Payload`(필드 8개)가 topic 계약이다. 주석은 "필드 이름을 바꾸면 소비자가 깨진다"고 쓰지만 이를 고정하는 시험이 없다. 참조 소비자(`ReservationEventReferenceConsumer`, 시험 전용)는 `workflowId`·`aggregateVersion`과 헤더 `event-id`만 읽는다. 운영 소비자 0개, relay 기본 비활성.
-- 전환 신호: relay `lag_events`·`stalled_seconds`, 복구·웹훅·지급 큐의 가장 오래된 항목 나이 게이지는 이미 있다. 큐 표의 죽은 튜플·크기, 청구 질의 지연, 락 대기, 원장 삽입 지연, 핫 SKU 경합은 지표가 없다. advisory 락은 7곳(판매자 지급, 재고 SKU, 위치, 용량 조정, 구매자, 주문 환불, 결제 환불)이 같은 `pg_advisory_xact_lock(hashtextextended(?, 0))` 꼴이라 DB 쪽에서 종류를 가를 수 없다.
+- 정산서 조회 `SettlementServiceImpl.getSellerStatement`는 `REPEATABLE READ` 읽기 전용 트랜잭션에서 질의 5개를 돈다: 기간 합계(`sellerStatementTotals`, 분개 3갈래 + 항목 합계 + 지급), 현재 잔액(`sellerBalance`, 판매자의 모든 항목), 행 한 페이지(`sellerStatementRows`), 지급 대기·확정 합계 2개(`settlement_payout`)
+- 기간 질의는 `(seller_id, recorded_at, journal_id)` 범위 스캔이라 비용이 기간 안의 행 수에 비례한다(EXP-080). 기간에 상한이 없어(`from`·`to`만 검사) 전체 이력 기간을 주면 이력 전체를 읽는다
+- `sellerBalance`는 기간과 무관하게 판매자의 모든 `settlement_entry`를 `(seller_id, account_code, entry_side)` 인덱스로 찾아 힙에서 `amount_won`을 읽는다. EXP-045는 이 인덱스로 "Index Only Scan이 가능하다"고 적었지만 `amount_won`이 인덱스에 없어 힙 접근이 남는다(이 실험에서 계획으로 확인한다)
+- 같은 전체 이력 합산이 쓰기 경로에도 있다. `recordRefund`는 `lockSellerPayouts`(판매자 advisory 락) 뒤 `insertRefundEntries` 안에서 `reserveBalance`(판매자의 모든 `SELLER_RESERVE` 항목)를 읽고, 지급 생성의 `payable`은 락 안에서 `sellerBalance`를 읽는다. 그래서 이력이 길수록 판매자 락을 쥐는 시간이 길어진다(EDA 검토 T6의 신호와 같은 지점)
+- 원장은 V7로 추가 전용이고(UPDATE·DELETE·TRUNCATE 거절), 분개 균형은 지연 제약 트리거가 커밋 때 검사한다. 항목의 `recorded_at`은 모든 쓰기 경로에서 분개와 같은 값이다(capture·checkout·refund·payout 모두 같은 `Instant`를 넘긴다). `entry_id`는 DB의 `uuidv7()` 기본값이다
+- ATLAS 원장에는 계정 잔액 행이 없다(항목 삽입만 하고 잔액은 합산). 그래서 Modern Treasury가 겪은 "핫 계정 잔액 행 경합"(EDA 검토 T5)은 현재 구조에 없고, 같은 트랜잭션 투영(A2)을 넣으면 그 구조가 생긴다
+- 공개 이벤트: `KafkaReservationEventPublisher.Payload`(필드 8개)가 topic 계약이다. 주석은 "필드 이름을 바꾸면 소비자가 깨진다"고 쓰지만 이를 고정하는 시험이 없다. 참조 소비자(`ReservationEventReferenceConsumer`, 시험 전용)는 `workflowId`·`aggregateVersion`과 헤더 `event-id`만 읽는다. 운영 소비자 0개, relay 기본 비활성
+- 전환 신호: relay `lag_events`·`stalled_seconds`, 복구·웹훅·지급 큐의 가장 오래된 항목 나이 게이지는 이미 있다. 큐 표의 죽은 튜플·크기, 청구 질의 지연, 락 대기, 원장 삽입 지연, 핫 SKU 경합은 지표가 없다. advisory 락은 7곳(판매자 지급, 재고 SKU, 위치, 용량 조정, 구매자, 주문 환불, 결제 환불)이 같은 `pg_advisory_xact_lock(hashtextextended(?, 0))` 꼴이라 DB 쪽에서 종류를 가를 수 없다
 
 ## 대안
 
@@ -63,21 +63,21 @@ read-after-write 제약: 지급 예약(`payable`)과 환불 분개(`reserveBalan
 
 ## 판정 규칙 (측정 전 고정)
 
-- 기본 경로에 투영(A2·A3)을 넣는 조건: A0(또는 A1이 채택되면 A1)의 `sellerBalance` p95 또는 환불 분개 p95가 N = 10만에서 50 ms를 넘는다. 넘지 않으면 투영은 넣지 않고 A3를 전환안으로 기록하며 그 임계값을 운영 지표로 둔다.
-- A2는 H5의 같은 판매자 처리량 감소가 30% 이상이면 기각한다(T5와 같은 핫 행을 새로 만드는 것).
-- A4는 새로 고침이 10초 이상이거나 돈을 정하는 경로에 쓸 수 없으면(오래된 값) 기각한다.
-- A1은 H4가 서면 V10으로 채택한다(인덱스 교체, 질의 결과 불변).
-- 공개 이벤트: H9가 서면(문제 재현) 계약 시험을 더한다. Kafka는 켜지 않는다.
+- 기본 경로에 투영(A2·A3)을 넣는 조건: A0(또는 A1이 채택되면 A1)의 `sellerBalance` p95 또는 환불 분개 p95가 N = 10만에서 50 ms를 넘는다. 넘지 않으면 투영은 넣지 않고 A3를 전환안으로 기록하며 그 임계값을 운영 지표로 둔다
+- A2는 H5의 같은 판매자 처리량 감소가 30% 이상이면 기각한다(T5와 같은 핫 행을 새로 만드는 것)
+- A4는 새로 고침이 10초 이상이거나 돈을 정하는 경로에 쓸 수 없으면(오래된 값) 기각한다
+- A1은 H4가 서면 V10으로 채택한다(인덱스 교체, 질의 결과 불변)
+- 공개 이벤트: H9가 서면(문제 재현) 계약 시험을 더한다. Kafka는 켜지 않는다
 
 ## 결과
 
 ### 조건과 실행 상태
 
-- 데이터: 분개 2,111,042건, 항목 9,704,275행(2,056 MB), 배분 707,951행. 적재 후 생성기 검사: 불균형 분개 0, 항목 없는 분개 0. 목표 판매자 항목 수 3,920 / 39,200 / 392,000 / 3,920,000(이하 1k / 10k / 100k / 1m).
-- 잠금 구간(`measure-lock.sh`, 태그 `eps`): hold1 11:55~12:16(A0), hold2 13:23~13:47(A1), hold3 13:47~14:22(A2·A3·A4), hold4 14:45~14:58(A0 대 A1 쌍 측정, 14:37~14:44의 첫 시도는 디스크 부족으로 무효), hold5 15:05~15:08(H3 원인 분리, 신호 질의 비용). 각 run의 load1과 다른 라벨 컨테이너는 run 줄마다 적었고 load1 > 12인 run은 `contaminated-load`로 빼고 집계했다.
-- **공변량(사전 등록에 없던 것)**: hold2 동안 라벨 없는 다른 프로젝트의 빌드 컨테이너(`buildx_buildkit_*`)가 약 3.4코어를 썼다(`docker stats`, 13:34). load1 규칙(≤ 12)으로는 깨끗했지만 hold1(load1 3~7)과 같은 조건이 아니다. 그래서 A0(hold1)과 A1(hold2)의 시간 비교는 부하가 섞였고, 판정에는 부하와 무관한 버퍼 수(`EXPLAIN (ANALYZE, BUFFERS)`)와 같은 창에서 번갈아 잰 쌍 측정(hold4)만 쓴다.
-- **하네스 결함 1건**: 첫 칸(A0 `balance-1k` 5회와 `balance-10k` 1회)은 pgbench 트랜잭션 로그 정리가 컨테이너 안에서 globbing되지 않아 앞 칸 로그가 섞였다(`harness-invalid`로 표시하고 뺐다). 고친 뒤의 run은 run마다 로그를 지운다. 처리량(tps)은 pgbench 자체 출력이라 영향이 없다.
-- 시간 칸의 p95는 한 run의 트랜잭션 로그로 계산했다. 1m 판매자 조회처럼 5초 run에 트랜잭션이 몇 건뿐인 칸의 p95는 표본이 작다(n 열 참고).
+- 데이터: 분개 2,111,042건, 항목 9,704,275행(2,056 MB), 배분 707,951행. 적재 후 생성기 검사: 불균형 분개 0, 항목 없는 분개 0. 목표 판매자 항목 수 3,920 / 39,200 / 392,000 / 3,920,000(이하 1k / 10k / 100k / 1m)
+- 잠금 구간(`measure-lock.sh`, 태그 `eps`): hold1 11:55~12:16(A0), hold2 13:23~13:47(A1), hold3 13:47~14:22(A2·A3·A4), hold4 14:45~14:58(A0 대 A1 쌍 측정, 14:37~14:44의 첫 시도는 디스크 부족으로 무효), hold5 15:05~15:08(H3 원인 분리, 신호 질의 비용). 각 run의 load1과 다른 라벨 컨테이너는 run 줄마다 적었고 load1 > 12인 run은 `contaminated-load`로 빼고 집계했다
+- **공변량(사전 등록에 없던 것)**: hold2 동안 라벨 없는 다른 프로젝트의 빌드 컨테이너(`buildx_buildkit_*`)가 약 3.4코어를 썼다(`docker stats`, 13:34). load1 규칙(≤ 12)으로는 깨끗했지만 hold1(load1 3~7)과 같은 조건이 아니다. 그래서 A0(hold1)과 A1(hold2)의 시간 비교는 부하가 섞였고, 판정에는 부하와 무관한 버퍼 수(`EXPLAIN (ANALYZE, BUFFERS)`)와 같은 창에서 번갈아 잰 쌍 측정(hold4)만 쓴다
+- **하네스 결함 1건**: 첫 칸(A0 `balance-1k` 5회와 `balance-10k` 1회)은 pgbench 트랜잭션 로그 정리가 컨테이너 안에서 globbing되지 않아 앞 칸 로그가 섞였다(`harness-invalid`로 표시하고 뺐다). 고친 뒤의 run은 run마다 로그를 지운다. 처리량(tps)은 pgbench 자체 출력이라 영향이 없다
+- 시간 칸의 p95는 한 run의 트랜잭션 로그로 계산했다. 1m 판매자 조회처럼 5초 run에 트랜잭션이 몇 건뿐인 칸의 p95는 표본이 작다(n 열 참고)
 
 ### A0: 현재 비용 (hold1, 칸마다 깨끗한 run 5회, p50은 run별 p50의 중앙값)
 
@@ -203,35 +203,35 @@ A1 후보 코드(덮는 인덱스 마이그레이션, 기간 조건 교체, 원�
 
 ## 사전 등록 규칙 평가
 
-- 투영을 기본 경로에 넣는 조건(A0 잔액 또는 환불 분개 p95 > 50 ms, N = 10만): A0 잔액 p95 270.654 ms, 환불 분개 p95 232.065 ms라 **조건 성립**. 그래서 판정 규칙대로 투영 후보를 비교했고, 같은 원인을 A1이 투영 없이 해결하는지를 먼저 봤다. A1은 환불 분개 p95를 296.979 → 9.920 ms(쌍 측정, 100k)로 내려 조건을 풀었지만 H4(쓰기 비용)가 반증됐다.
-- A2: 같은 판매자 처리량 -66.6%(≥ 30%) → 규칙대로 기각.
-- A4: 새로 고침 16~23 s(≥ 10 s)이고 돈을 정하는 경로에 못 쓴다 → 규칙대로 기각.
-- A1: H4 반증(capture p50 +27% > 15%) → 규칙대로 채택하지 않는다. 읽기 이득(락 안 200 ms)과 쓰기 비용(0.09 ms, 처리량 -31%)의 교환은 사용자 결정으로 #719에 남긴다.
-- 공개 이벤트: H9 성립 → 계약 시험 추가, Kafka는 켜지 않음.
+- 투영을 기본 경로에 넣는 조건(A0 잔액 또는 환불 분개 p95 > 50 ms, N = 10만): A0 잔액 p95 270.654 ms, 환불 분개 p95 232.065 ms라 **조건 성립**. 그래서 판정 규칙대로 투영 후보를 비교했고, 같은 원인을 A1이 투영 없이 해결하는지를 먼저 봤다. A1은 환불 분개 p95를 296.979 → 9.920 ms(쌍 측정, 100k)로 내려 조건을 풀었지만 H4(쓰기 비용)가 반증됐다
+- A2: 같은 판매자 처리량 -66.6%(≥ 30%) → 규칙대로 기각
+- A4: 새로 고침 16~23 s(≥ 10 s)이고 돈을 정하는 경로에 못 쓴다 → 규칙대로 기각
+- A1: H4 반증(capture p50 +27% > 15%) → 규칙대로 채택하지 않는다. 읽기 이득(락 안 200 ms)과 쓰기 비용(0.09 ms, 처리량 -31%)의 교환은 사용자 결정으로 #719에 남긴다
+- 공개 이벤트: H9 성립 → 계약 시험 추가, Kafka는 켜지 않음
 
 ## 해석
 
-- 문제는 "조회가 쓰기와 같은 DB에 있다"가 아니라 "조회가 필요 없는 행과 힙 페이지를 읽는다"였다. 30일 합계가 이력 전체를 읽은 것은 질의 조건의 결함이었고, 잔액은 흩어진 힙을 읽은 것이 비용의 대부분이었다(버퍼가 항목 수와 거의 같음). 덮는 인덱스는 같은 원장 위에서 이를 해결하지만(진실 원천 하나) 중복 제거를 못 받는 큰 인덱스라 모든 항목 삽입이 비싸졌다. 읽기를 줄이는 모든 안이 쓰기 쪽에 비용을 옮겼고(A1 인덱스, A2 핫 행, A3 꼬리 인덱스), 비용이 가장 작은 것은 측정한 범위에서 A1이었다.
-- 투영은 조회를 상수로 만들지만 각자 비용이 측정으로 드러났다. 같은 트랜잭션 투영(A2)은 원장에 없던 핫 행과 교착을 만들었다. 이는 EDA 검토 6절의 Modern Treasury(핫 계정 잔액 행 경합으로 동기·비동기 분기)와 같은 구조이고, 현재 ATLAS 원장에 잔액 행이 없다는 것이 오히려 장점이었다. 비동기 투영(A3)은 정확하게 만들 수 있었지만(활성 트랜잭션을 보는 cursor, 음성 대조에서 단순 cursor는 유실) worker·cursor·대사·꼬리 인덱스를 운영해야 한다.
-- H3(독자가 쓰기를 거의 줄이지 않음)는 크게 빗나갔다. 원인은 락이 아니라 같은 CPU를 쓰는 병렬 조회였다. 판매자 조회가 늘면 쓰기 경로가 느려지는 첫 원인은 이것이고, 이 경우의 처방은 투영보다 조회 비용 자체를 줄이는 것(A1)이거나 조회 전용 연결의 병렬도 제한·읽기 replica다. 이 PR은 처방을 정하지 않고 신호(락 대기 게이지가 0인데 쓰기 지연이 오르면 CPU 경합)를 운영 가이드에 적는다.
-- 공개 계약: 지금은 소비자 0개라 계약 시험의 가치는 "바꾸는 사람이 깨진 것을 아는 것"이다. 버전 필드는 첫 외부 소비자가 생기기 전에 넣어야 비용이 0이다.
+- 문제는 "조회가 쓰기와 같은 DB에 있다"가 아니라 "조회가 필요 없는 행과 힙 페이지를 읽는다"였다. 30일 합계가 이력 전체를 읽은 것은 질의 조건의 결함이었고, 잔액은 흩어진 힙을 읽은 것이 비용의 대부분이었다(버퍼가 항목 수와 거의 같음). 덮는 인덱스는 같은 원장 위에서 이를 해결하지만(진실 원천 하나) 중복 제거를 못 받는 큰 인덱스라 모든 항목 삽입이 비싸졌다. 읽기를 줄이는 모든 안이 쓰기 쪽에 비용을 옮겼고(A1 인덱스, A2 핫 행, A3 꼬리 인덱스), 비용이 가장 작은 것은 측정한 범위에서 A1이었다
+- 투영은 조회를 상수로 만들지만 각자 비용이 측정으로 드러났다. 같은 트랜잭션 투영(A2)은 원장에 없던 핫 행과 교착을 만들었다. 이는 EDA 검토 6절의 Modern Treasury(핫 계정 잔액 행 경합으로 동기·비동기 분기)와 같은 구조이고, 현재 ATLAS 원장에 잔액 행이 없다는 것이 오히려 장점이었다. 비동기 투영(A3)은 정확하게 만들 수 있었지만(활성 트랜잭션을 보는 cursor, 음성 대조에서 단순 cursor는 유실) worker·cursor·대사·꼬리 인덱스를 운영해야 한다
+- H3(독자가 쓰기를 거의 줄이지 않음)는 크게 빗나갔다. 원인은 락이 아니라 같은 CPU를 쓰는 병렬 조회였다. 판매자 조회가 늘면 쓰기 경로가 느려지는 첫 원인은 이것이고, 이 경우의 처방은 투영보다 조회 비용 자체를 줄이는 것(A1)이거나 조회 전용 연결의 병렬도 제한·읽기 replica다. 이 PR은 처방을 정하지 않고 신호(락 대기 게이지가 0인데 쓰기 지연이 오르면 CPU 경합)를 운영 가이드에 적는다
+- 공개 계약: 지금은 소비자 0개라 계약 시험의 가치는 "바꾸는 사람이 깨진 것을 아는 것"이다. 버전 필드는 첫 외부 소비자가 생기기 전에 넣어야 비용이 0이다
 
 ## 결정 (ADR-0103, D-182)
 
-- 조회 투영(A2·A3·A4)과 덮는 인덱스(A1)를 넣지 않는다. 현행(A0)을 유지하고 운영 가이드의 판매자 이력 조회 신호를 재검토 조건으로 둔다. A1의 읽기·쓰기 교환은 #719에서 사용자에게 묻는다.
-- 공개 payload에 `schemaVersion`과 계약 시험. relay는 옵트인 그대로.
-- 청구 지연 타이머(기본 켜짐), DB 통계 게이지(옵트인). 임계값은 운영 가이드 "EDA 전환 신호" 표.
+- 조회 투영(A2·A3·A4)과 덮는 인덱스(A1)를 넣지 않는다. 현행(A0)을 유지하고 운영 가이드의 판매자 이력 조회 신호를 재검토 조건으로 둔다. A1의 읽기·쓰기 교환은 #719에서 사용자에게 묻는다
+- 공개 payload에 `schemaVersion`과 계약 시험. relay는 옵트인 그대로
+- 청구 지연 타이머(기본 켜짐), DB 통계 게이지(옵트인). 임계값은 운영 가이드 "EDA 전환 신호" 표
 
 ## 한계
 
-- 단일 호스트, 합성 분포(판매자 Zipf s = 1.1, 730일 균등, 종류 비율 고정). 운영 분포의 판매자 편중·계절성은 다르다.
-- hold2의 잠금 밖 부하(빌드 컨테이너 약 3.4코어) 때문에 A0 대 A1의 시간 비교 일부는 부하가 섞였다. 판정에는 버퍼 수와 hold4 쌍 측정을 썼다.
-- A2·A3·A4는 A1 인덱스가 있는 상태에서 쟀다(채택 후보 위에서의 추가 비용). A0 인덱스 위의 투영 비용은 재지 않았다.
-- 데운 캐시. 1m 판매자 잔액은 `read` 버퍼가 섞였고 콜드 캐시 지연은 재지 않았다.
-- A2 교착은 pgbench 무작위 흐름(판매자 20명)에서 재현했고 실제 서비스 흐름에서는 재지 않았다. 운영 코드가 배분을 `orderId` 순서로 넣는다는 것은 코드 읽기다.
-- 신호 임계값은 측정이 아니라 설정값(autovacuum 기본 scale factor, `lock_timeout`, `idle_in_transaction_session_timeout`, 폴링 간격)과 외부 사례에서 끌어온 `✓ 결정(가정)`이다.
-- A1의 쓰기 비용은 쌍 측정 5쌍(c = 1, c = 4)뿐이고 원인(인덱스 크기, 중복 제거 없음)은 크기 비교에서 추정했다. WAL 바이트와 페이지 분할은 재지 않았다. INCLUDE 없는 변형과 계정별 부분 인덱스는 재지 않았다(재검토 조건에 넣음).
-- 이 PR은 마이그레이션을 더하지 않는다(배정받은 V10은 쓰지 않음).
+- 단일 호스트, 합성 분포(판매자 Zipf s = 1.1, 730일 균등, 종류 비율 고정). 운영 분포의 판매자 편중·계절성은 다르다
+- hold2의 잠금 밖 부하(빌드 컨테이너 약 3.4코어) 때문에 A0 대 A1의 시간 비교 일부는 부하가 섞였다. 판정에는 버퍼 수와 hold4 쌍 측정을 썼다
+- A2·A3·A4는 A1 인덱스가 있는 상태에서 쟀다(채택 후보 위에서의 추가 비용). A0 인덱스 위의 투영 비용은 재지 않았다
+- 데운 캐시. 1m 판매자 잔액은 `read` 버퍼가 섞였고 콜드 캐시 지연은 재지 않았다
+- A2 교착은 pgbench 무작위 흐름(판매자 20명)에서 재현했고 실제 서비스 흐름에서는 재지 않았다. 운영 코드가 배분을 `orderId` 순서로 넣는다는 것은 코드 읽기다
+- 신호 임계값은 측정이 아니라 설정값(autovacuum 기본 scale factor, `lock_timeout`, `idle_in_transaction_session_timeout`, 폴링 간격)과 외부 사례에서 끌어온 `✓ 결정(가정)`이다
+- A1의 쓰기 비용은 쌍 측정 5쌍(c = 1, c = 4)뿐이고 원인(인덱스 크기, 중복 제거 없음)은 크기 비교에서 추정했다. WAL 바이트와 페이지 분할은 재지 않았다. INCLUDE 없는 변형과 계정별 부분 인덱스는 재지 않았다(재검토 조건에 넣음)
+- 이 PR은 마이그레이션을 더하지 않는다(배정받은 V10은 쓰지 않음)
 
 ## 주장 표
 
@@ -282,20 +282,20 @@ VACUUM (ANALYZE) settlement_journal, settlement_entry, settlement_seller_allocat
 ### 채택하지 않은 A1 후보 코드(작업 중 만들었고 H4 반증으로 지움)
 
 - 마이그레이션(배정 번호 V10으로 만들었던 것, 이 PR은 마이그레이션을 더하지 않음): `CREATE INDEX IF NOT EXISTS settlement_entry_seller_account_recorded_idx ON settlement_entry (seller_id, account_code, recorded_at) INCLUDE (entry_side, amount_won); DROP INDEX IF EXISTS settlement_entry_seller_account_side_idx;`
-- `SettlementJournalRepository.sellerStatementTotals`의 `period_entries`: `FROM settlement_entry e JOIN settlement_journal j USING (journal_id) WHERE e.seller_id = ? AND j.recorded_at >= ? AND j.recorded_at < ?`를 `FROM settlement_entry e WHERE e.seller_id = ? AND e.account_code IN ('PLATFORM_FEE', 'SELLER_RESERVE') AND e.recorded_at >= ? AND e.recorded_at < ?`로(항목과 분개의 `recorded_at`이 같다는 가정, 모든 쓰기 경로가 같은 `Instant`를 넘김).
+- `SettlementJournalRepository.sellerStatementTotals`의 `period_entries`: `FROM settlement_entry e JOIN settlement_journal j USING (journal_id) WHERE e.seller_id = ? AND j.recorded_at >= ? AND j.recorded_at < ?`를 `FROM settlement_entry e WHERE e.seller_id = ? AND e.account_code IN ('PLATFORM_FEE', 'SELLER_RESERVE') AND e.recorded_at >= ? AND e.recorded_at < ?`로(항목과 분개의 `recorded_at`이 같다는 가정, 모든 쓰기 경로가 같은 `Instant`를 넘김)
 - 그 가정을 지키는 원장 점검: `SELECT 'ENTRY_RECORDED_AT_MISMATCH' AS check_name, count(*) AS violations FROM settlement_entry e JOIN settlement_journal j USING (journal_id) WHERE e.recorded_at <> j.recorded_at;`
-- 시험 `SellerLedgerReadIndexIntegrationTest`(3건): 인덱스 정의, 잔액·기간 질의 계획의 인덱스 사용, `[from, to)` 경계(분개·항목을 from, to - 1µs, to, from - 1µs에 넣고 수수료·보류 합이 행 질의와 같은 경계인지).
-- 다시 쓰려면 위 문장으로 다시 만든다(작업 중 커밋은 PR 전에 합쳐 이력에 남지 않는다). 마이그레이션 번호는 그때 비어 있는 번호를 받는다.
+- 시험 `SellerLedgerReadIndexIntegrationTest`(3건): 인덱스 정의, 잔액·기간 질의 계획의 인덱스 사용, `[from, to)` 경계(분개·항목을 from, to - 1µs, to, from - 1µs에 넣고 수수료·보류 합이 행 질의와 같은 경계인지)
+- 다시 쓰려면 위 문장으로 다시 만든다(작업 중 커밋은 PR 전에 합쳐 이력에 남지 않는다). 마이그레이션 번호는 그때 비어 있는 번호를 받는다
 
 ### 측정 구동
 
-- 컨테이너: `postgres:18.6`, `--cpus 2 --memory 6g --shm-size 1g`, `-c shared_buffers=2GB -c max_wal_size=8GB -c checkpoint_timeout=30min -c track_io_timing=on`, 잠금 구간 동안 `docker update --cpus 4`. V1~V7 적용.
-- 칸 하나: `pgbench -n -M prepared -c <c> -j <c> -T <초> -D seller=<uuid> -D from=<시각> -D to=<시각> -f <스크립트> --log`. 결과 열: 암, 칸, run, c, tps, p50 ms, p95 ms(트랜잭션 로그의 지연 열 정렬), 트랜잭션 수, load1(전/후), 다른 라벨 컨테이너, 상태(load1 > 12면 `contaminated-load`).
-- 읽기 스크립트는 `SettlementJournalRepository`의 질의 문장을 그대로(매개변수만 pgbench 변수로) 썼다. 정산서 1회 = `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` + 기간 합계 + 잔액 + 행 21개 + 지급 합계 2개 + `COMMIT`.
-- 쓰기 스크립트: capture = 분개 1(배경 판매자 무작위) + 항목 4(V7 트리거 켬). 같은 판매자 = 1m 판매자 고정. 환불 = `pg_advisory_xact_lock(hashtextextended('settlement-payout:' || seller, 0))` + 보류 잔액 합산 + 분개 1 + 항목 3. 쓰기 칸 사이에 적재 시각 이후 행을 지우고 `VACUUM`(원장 크기 고정, 복제 역할로 V7 트리거 우회).
-- 독자 영향: 정산서 스크립트를 1m 판매자로 c = 4, 14초 백그라운드 실행 2초 뒤 capture c = 4 10초.
-- A2 DDL: `settlement_seller_day_balance(seller_id, account_code, business_day, credit_won, debit_won, entry_count, PK 앞 세 열)` + 항목 `AFTER INSERT ... WHEN (NEW.seller_id IS NOT NULL)` 트리거의 `INSERT ... ON CONFLICT DO UPDATE` 누적.
-- A3 DDL: 같은 모양의 `settlement_seller_rollup`, 단일 행 cursor `settlement_rollup_cursor(entry_id uuid)`, 꼬리 인덱스 `settlement_entry (seller_id, entry_id) INCLUDE (account_code, entry_side, amount_won)`. worker 1회 = `next := uuidv7 하한(least(활성 client 트랜잭션의 min(xact_start), now()) - 1초)`, `entry_id ∈ [prev, next)` 항목을 판매자·계정·일로 접어 upsert, cursor = next(한 트랜잭션). 잔액 = 투영 합 + `entry_id >= cursor` 꼬리 합.
-- A4 DDL: 같은 집계의 materialized view + 고유 인덱스, `REFRESH MATERIALIZED VIEW CONCURRENTLY`.
-- 정확성: 빈 DB에 V1~V7 + A2 + A3(checkout·payout 분개의 외래 키 대상 표를 만들지 않으려고 두 외래 키만 뗌), 무작위 흐름(판매자 20명, capture 60 / checkout 20 / refund 15 / payout 5%)을 c = 4로 2,000건 넣는 동안 worker를 50 ms 간격으로 돌림. 비교 질의: 판매자·계정별 원장 합산 대 A2 합 대 A3(투영 + 꼬리) 합, 일 단위 대사(대변·차변·건수).
-- 쌍 측정(hold4): 같은 잠금 구간에서 인덱스를 A1 → A0 → A1로 바꾸며(만들기 + 지우기 + `VACUUM ANALYZE`) 칸 5개(잔액 1k, capture c = 1, capture c = 4, 환불 100k, 정산서 100k·1m)를 5쌍.
+- 컨테이너: `postgres:18.6`, `--cpus 2 --memory 6g --shm-size 1g`, `-c shared_buffers=2GB -c max_wal_size=8GB -c checkpoint_timeout=30min -c track_io_timing=on`, 잠금 구간 동안 `docker update --cpus 4`. V1~V7 적용
+- 칸 하나: `pgbench -n -M prepared -c <c> -j <c> -T <초> -D seller=<uuid> -D from=<시각> -D to=<시각> -f <스크립트> --log`. 결과 열: 암, 칸, run, c, tps, p50 ms, p95 ms(트랜잭션 로그의 지연 열 정렬), 트랜잭션 수, load1(전/후), 다른 라벨 컨테이너, 상태(load1 > 12면 `contaminated-load`)
+- 읽기 스크립트는 `SettlementJournalRepository`의 질의 문장을 그대로(매개변수만 pgbench 변수로) 썼다. 정산서 1회 = `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY` + 기간 합계 + 잔액 + 행 21개 + 지급 합계 2개 + `COMMIT`
+- 쓰기 스크립트: capture = 분개 1(배경 판매자 무작위) + 항목 4(V7 트리거 켬). 같은 판매자 = 1m 판매자 고정. 환불 = `pg_advisory_xact_lock(hashtextextended('settlement-payout:' || seller, 0))` + 보류 잔액 합산 + 분개 1 + 항목 3. 쓰기 칸 사이에 적재 시각 이후 행을 지우고 `VACUUM`(원장 크기 고정, 복제 역할로 V7 트리거 우회)
+- 독자 영향: 정산서 스크립트를 1m 판매자로 c = 4, 14초 백그라운드 실행 2초 뒤 capture c = 4 10초
+- A2 DDL: `settlement_seller_day_balance(seller_id, account_code, business_day, credit_won, debit_won, entry_count, PK 앞 세 열)` + 항목 `AFTER INSERT ... WHEN (NEW.seller_id IS NOT NULL)` 트리거의 `INSERT ... ON CONFLICT DO UPDATE` 누적
+- A3 DDL: 같은 모양의 `settlement_seller_rollup`, 단일 행 cursor `settlement_rollup_cursor(entry_id uuid)`, 꼬리 인덱스 `settlement_entry (seller_id, entry_id) INCLUDE (account_code, entry_side, amount_won)`. worker 1회 = `next := uuidv7 하한(least(활성 client 트랜잭션의 min(xact_start), now()) - 1초)`, `entry_id ∈ [prev, next)` 항목을 판매자·계정·일로 접어 upsert, cursor = next(한 트랜잭션). 잔액 = 투영 합 + `entry_id >= cursor` 꼬리 합
+- A4 DDL: 같은 집계의 materialized view + 고유 인덱스, `REFRESH MATERIALIZED VIEW CONCURRENTLY`
+- 정확성: 빈 DB에 V1~V7 + A2 + A3(checkout·payout 분개의 외래 키 대상 표를 만들지 않으려고 두 외래 키만 뗌), 무작위 흐름(판매자 20명, capture 60 / checkout 20 / refund 15 / payout 5%)을 c = 4로 2,000건 넣는 동안 worker를 50 ms 간격으로 돌림. 비교 질의: 판매자·계정별 원장 합산 대 A2 합 대 A3(투영 + 꼬리) 합, 일 단위 대사(대변·차변·건수)
+- 쌍 측정(hold4): 같은 잠금 구간에서 인덱스를 A1 → A0 → A1로 바꾸며(만들기 + 지우기 + `VACUUM ANALYZE`) 칸 5개(잔액 1k, capture c = 1, capture c = 4, 환불 100k, 정산서 100k·1m)를 5쌍

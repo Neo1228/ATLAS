@@ -2,21 +2,21 @@
 
 ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 
-- 흐름: 상품 탐색 → 장바구니 → PayPal 결제 → 주문 이행 → 정산.
-- 정합성: 결제·재고·원장 데이터 정합성까지 포함.
-- 범위: 한정 판매 외 일반 거래 포함.
+- 흐름: 상품 탐색 → 장바구니 → PayPal 결제 → 주문 이행 → 정산
+- 정합성: 결제·재고·원장 데이터 정합성까지 포함
+- 범위: 한정 판매 외 일반 거래 포함
 
 > [!IMPORTANT]
-> PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env.local`에 보관. Spring 애플리케이션은 OS 환경 변수만 읽고 `.env.local` 자동 로드 미지원.
+> PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env로컬 산출물`에 보관. Spring 애플리케이션은 OS 환경 변수만 읽고 `.env로컬 산출물` 자동 로드 미지원.
 
 ![ATLAS 실행 구조](docs/images/architecture.png)
 
 로컬 compose 기준 실행 구조.
 
-- 본체(파랑): application, 주 PostgreSQL, 개발용 메일 서버. 모듈 7개가 한 프로세스에서 실행.
-- 선택 영역(회색): 재고 예약, 결제, Redis, Kafka. 설정으로만 동작하며 기본값은 비활성.
-- 기동 대상: 기본은 PostgreSQL. application·메일 서버는 `observability`·`loadtest`·`edge-cache` 프로파일, 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일에서 기동.
-- 아이콘: Spring·Redis는 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus·Grafana는 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) Excalidraw 라이브러리([excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw). 각 제품 상표는 소유자 귀속.
+- 본체(파랑): application, 주 PostgreSQL, 개발용 메일 서버. 모듈 7개가 한 프로세스에서 실행
+- 선택 영역(회색): 재고 예약, 결제, Redis, Kafka. 설정으로만 동작하며 기본값은 비활성
+- 기동 대상: 기본은 PostgreSQL. application·메일 서버는 `observability`·`loadtest`·`edge-cache` 프로파일, 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일에서 기동
+- 아이콘: Spring·Redis는 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus·Grafana는 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) Excalidraw 라이브러리([excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw). 각 제품 상표는 소유자 귀속
 
 ## 현재 기능과 모듈
 
@@ -67,11 +67,11 @@ PayPal API 호출은 DB transaction 밖에서 수행. 확인된 응답만 주문
 ```sh
 export JAVA_HOME="<JDK 25 home>"
 export PATH="$JAVA_HOME/bin:$PATH"
-if [ ! -f .env.local ]; then cp .env.example .env.local; fi
-chmod 600 .env.local
-# `.env.local`에 SMTP host·발신자와 PayPal Sandbox Business 자격 증명을 설정한다. 환율은 기본 BOK ECOS(API key 필요) 또는 무가입 Frankfurter(`ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`)를 선택한 뒤 현재 shell에 로드한다.
+if [ ! -f .env로컬 산출물 ]; then cp .env.example .env로컬 산출물; fi
+chmod 600 .env로컬 산출물
+# `.env로컬 산출물`에 SMTP host·발신자와 PayPal Sandbox Business 자격 증명을 설정한다. 환율은 기본 BOK ECOS(API key 필요) 또는 무가입 Frankfurter(`ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`)를 선택한 뒤 현재 shell에 로드한다.
 set -a
-. ./.env.local
+. ./.env로컬 산출물
 set +a
 docker compose up -d --wait postgres
 ./gradlew :atlas-application:bootRun
@@ -79,9 +79,9 @@ docker compose up -d --wait postgres
 
 DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.sql` 하나로 시작.
 
-- 이전 증분 마이그레이션(V1~V75): 아직 배포 전이라 같은 최종 스키마를 만드는 기준 마이그레이션으로 대체.
-- 이전 버전 로컬 DB: Flyway 이력 불일치 → `docker compose down -v`로 볼륨 삭제 후 재기동.
-- 이후 변경: 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가.
+- 이전 증분 마이그레이션(V1~V75): 아직 배포 전이라 같은 최종 스키마를 만드는 기준 마이그레이션으로 대체
+- 이전 버전 로컬 DB: Flyway 이력 불일치 → `docker compose down -v`로 볼륨 삭제 후 재기동
+- 이후 변경: 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가
 
 선택 구성: PayPal Payouts·독립 inventory-location 실행·부하 측정·핫 SKU gate·Kafka relay.
 
@@ -104,10 +104,10 @@ curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authoriz
   -H 'Content-Type: application/json' -d '{"message": "요가 매트 2개 담아줘"}'
 ```
 
-- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행·거절과 사유)가 정본. 결제는 앱이 보여 준 `cart.totalWon`을 구매자가 확인해 다음 차례에 `"confirmedTotalWon"`으로 보내야 `start_checkout`의 PayPal 승인 링크 생성. 상한이 없으면 결제를 미시작.
-- 환율 공급자 기본값 `bok-ecos`는 `BOK_ECOS_API_KEY`가 없으면 환율을 읽지 못하고, `start_checkout`이 `PAYMENT_PROVIDER_UNAVAILABLE`로 실패(#748 관측). key 없이 데모하려면 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`를 위 `bootRun`과 같은 shell에 추가.
-- 판매자 반품 권고 `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation` `{"items": [{"orderItemId": "<uuid>", "condition": "OPENED"}]}`는 LLM 없이 결정 규칙으로 응답([ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)). LLM 검토 층은 `ATLAS_LLM_ENABLED`와 따로 `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`로 활성. qwen2.5 3b·1.5b는 평가 미통과로 미활성([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md)).
-- 되돌리기: `ATLAS_LLM_ENABLED=false`로 재시작(대화 API는 503 `ASSISTANT_DISABLED`, 검색과 반품 권고는 그대로). 끝나면 `ollama stop qwen2.5:3b`와 `ollama serve` 중지.
+- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행·거절과 사유)가 정본. 결제는 앱이 보여 준 `cart.totalWon`을 구매자가 확인해 다음 차례에 `"confirmedTotalWon"`으로 보내야 `start_checkout`의 PayPal 승인 링크 생성. 상한이 없으면 결제를 미시작
+- 환율 공급자 기본값 `bok-ecos`는 `BOK_ECOS_API_KEY`가 없으면 환율을 읽지 못하고, `start_checkout`이 `PAYMENT_PROVIDER_UNAVAILABLE`로 실패(#748 관측). key 없이 데모하려면 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`를 위 `bootRun`과 같은 shell에 추가
+- 판매자 반품 권고 `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation` `{"items": [{"orderItemId": "<uuid>", "condition": "OPENED"}]}`는 LLM 없이 결정 규칙으로 응답([ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)). LLM 검토 층은 `ATLAS_LLM_ENABLED`와 따로 `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`로 활성. qwen2.5 3b·1.5b는 평가 미통과로 미활성([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md))
+- 되돌리기: `ATLAS_LLM_ENABLED=false`로 재시작(대화 API는 503 `ASSISTANT_DISABLED`, 검색과 반품 권고는 그대로). 끝나면 `ollama stop qwen2.5:3b`와 `ollama serve` 중지
 
 ### 검증
 
@@ -143,9 +143,9 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 
 분산 이행 8단계별 근거 상태. 4단계의 hot SKU gate는 4a로 분리.
 
-- 상태: `검증 완료`(근거 문서·테스트·실험 존재), `부분`(일부만 근거), `미구현`.
-- 한계: 실험은 모두 로컬 단일 호스트 탐색적 측정. 운영 보장 대상 제외.
-- 원본: 측정값·조건·한계를 단계별로 적은 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조.
+- 상태: `검증 완료`(근거 문서·테스트·실험 존재), `부분`(일부만 근거), `미구현`
+- 한계: 실험은 모두 로컬 단일 호스트 탐색적 측정. 운영 보장 대상 제외
+- 원본: 측정값·조건·한계를 단계별로 적은 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조
 
 | 단계 | 상태 | 근거 문서 |
 | --- | --- | --- |

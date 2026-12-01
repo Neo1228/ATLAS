@@ -10,10 +10,10 @@
 
 ## 확인한 사실
 
-- 프로젝트는 `atlas-order`, `atlas-inventory`, `atlas-payment`, `atlas-settlement` 모듈로 주문·재고·결제·정산 책임을 나눈 modular monolith다.
-- 주문 진입은 `CartCheckoutService`/`CheckoutPaymentService`, 이행은 `OrderFulfillmentService`로 구분돼 있다. Seller fulfillment location과 shipment 개념도 이미 존재한다.
-- 기존 통합 테스트에는 `LocationRoutedCheckoutIntegrationTest`, `InventoryConcurrencyIntegrationTest`, `OrderShipmentIntegrationTest`, `OrderRefundLifecycleIntegrationTest`, `BuyerFlowIntegrationTest`, `PaymentWorkflowCrashWindowIntegrationTest`가 있다. 기존 coverage는 주문·위치·동시성·shipment/refund를 다루지만, refund provider 응답 유실 뒤 owner-side 적용을 recovery worker가 마치는 crash-window 회귀 테스트는 없었다.
-- 기본 PATH로 실행되는 JDK는 21.0.13.1이다. Java 25는 `/opt/homebrew/opt/openjdk@25`에 설치되어 있지만 Gradle이 자동 탐지하지 않아 최초 `:atlas-application:test` 시도가 `languageVersion=25` toolchain을 찾지 못하고 테스트 실행 전에 중단됐다. `JAVA_HOME`을 해당 설치 경로로 지정해 재실행한다.
+- 프로젝트는 `atlas-order`, `atlas-inventory`, `atlas-payment`, `atlas-settlement` 모듈로 주문·재고·결제·정산 책임을 나눈 modular monolith다
+- 주문 진입은 `CartCheckoutService`/`CheckoutPaymentService`, 이행은 `OrderFulfillmentService`로 구분돼 있다. Seller fulfillment location과 shipment 개념도 이미 존재한다
+- 기존 통합 테스트에는 `LocationRoutedCheckoutIntegrationTest`, `InventoryConcurrencyIntegrationTest`, `OrderShipmentIntegrationTest`, `OrderRefundLifecycleIntegrationTest`, `BuyerFlowIntegrationTest`, `PaymentWorkflowCrashWindowIntegrationTest`가 있다. 기존 coverage는 주문·위치·동시성·shipment/refund를 다루지만, refund provider 응답 유실 뒤 owner-side 적용을 recovery worker가 마치는 crash-window 회귀 테스트는 없었다
+- 기본 PATH로 실행되는 JDK는 21.0.13.1이다. Java 25는 `/opt/homebrew/opt/openjdk@25`에 설치되어 있지만 Gradle이 자동 탐지하지 않아 최초 `:atlas-application:test` 시도가 `languageVersion=25` toolchain을 찾지 못하고 테스트 실행 전에 중단됐다. `JAVA_HOME`을 해당 설치 경로로 지정해 재실행한다
 
 ## 결정
 
@@ -45,9 +45,9 @@
 
 최초 기준선 이후 바뀐 점은 다음과 같다. 6개 클래스 이름과 실행 명령은 그대로다.
 
-- main의 18개 commit을 병합했고 이 프로젝트의 Flyway·ADR·EXP·decision-log id를 main의 번호 뒤로 재번호했다(Flyway V62~V74, ADR-0058~0064, EXP-053~057, D-124~D-130).
-- 병합 뒤 실패 회귀 테스트로 재현해 고친 결함 3건(claim 응답 유실 뒤 취소, 위치 조회 실패와 재고 0의 구분, restock 늦은 worker 덮어쓰기)이 있다([D-129](../../00-governance/decision-log.md), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md)).
-- 곁가지와 탐색용 test를 정리했다. Buyer NFR 러너·Compose, 운영 jar 안의 loadtest 결제 provider, 일회성 capacity probe·migration plan test를 삭제했다. 삭제한 harness로 얻은 수치는 해당 EXP 문서에 일회성 측정으로만 남아 있다. 6개 대상 클래스는 삭제 대상이 아니다.
+- main의 18개 commit을 병합했고 이 프로젝트의 Flyway·ADR·EXP·decision-log id를 main의 번호 뒤로 재번호했다(Flyway V62~V74, ADR-0058~0064, EXP-053~057, D-124~D-130)
+- 병합 뒤 실패 회귀 테스트로 재현해 고친 결함 3건(claim 응답 유실 뒤 취소, 위치 조회 실패와 재고 0의 구분, restock 늦은 worker 덮어쓰기)이 있다([D-129](../../00-governance/decision-log.md), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md))
+- 곁가지와 탐색용 test를 정리했다. Buyer NFR 러너·Compose, 운영 jar 안의 loadtest 결제 provider, 일회성 capacity probe·migration plan test를 삭제했다. 삭제한 harness로 얻은 수치는 해당 EXP 문서에 일회성 측정으로만 남아 있다. 6개 대상 클래스는 삭제 대상이 아니다
 
 2026-11-23 현재 기준선의 클래스별 테스트 수(JUnit XML, 합계 90)는 다음과 같다.
 
@@ -97,6 +97,6 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 
 ## 재검토 조건
 
-- 기존 테스트가 주문-재고-결제-이행 불변식을 증명하지 못하거나 재현 회귀가 발생하면 1단계 범위에서 테스트와 최소 구현을 추가한다.
-- 독립 창고 장애나 상태 불일치가 단일 저장소 경계에서 재현되지 않는 한 별도 창고 DB 도입을 앞당기지 않는다.
-- 단계별 구현이 기존 프로젝트의 목적과 충돌하거나 제안된 사용자 문제를 보여주지 못하면 프로젝트 방향을 재검토한다.
+- 기존 테스트가 주문-재고-결제-이행 불변식을 증명하지 못하거나 재현 회귀가 발생하면 1단계 범위에서 테스트와 최소 구현을 추가한다
+- 독립 창고 장애나 상태 불일치가 단일 저장소 경계에서 재현되지 않는 한 별도 창고 DB 도입을 앞당기지 않는다
+- 단계별 구현이 기존 프로젝트의 목적과 충돌하거나 제안된 사용자 문제를 보여주지 못하면 프로젝트 방향을 재검토한다

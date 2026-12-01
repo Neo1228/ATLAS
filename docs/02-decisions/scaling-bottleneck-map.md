@@ -193,9 +193,9 @@ pool을 10으로 올린 뒤에도 PostgreSQL이 147–175%이므로, DB 연산�
 
 측정 중 발견한 모니터링 문제입니다.
 
-- Prometheus scrape target이 `app-a/b/c`로 고정되어 **app-d/e는 수집되지 않습니다.** replica를 늘려도 그 replica의 지표는 보이지 않습니다.
-- nginx 에러 로그가 파일로 남지 않아 연결 고갈을 로그로 확인할 수 없었습니다(이번에 `error_log` 추가).
-- PgBouncer 지표는 exporter를 붙인 뒤에야 확보됐습니다(`admin_users` 미지정으로 첫 시도 실패).
+- Prometheus scrape target이 `app-a/b/c`로 고정되어 **app-d/e는 수집되지 않습니다.** replica를 늘려도 그 replica의 지표는 보이지 않습니다
+- nginx 에러 로그가 파일로 남지 않아 연결 고갈을 로그로 확인할 수 없었습니다(이번에 `error_log` 추가)
+- PgBouncer 지표는 exporter를 붙인 뒤에야 확보됐습니다(`admin_users` 미지정으로 첫 시도 실패)
 
 **replica를 늘리는 순간 관측도 함께 늘려야** 확장이 검증됩니다. 그렇지 않으면 "늘렸는데 왜 안 빨라지지"를 진단할 수 없습니다.
 
@@ -207,18 +207,18 @@ ATLAS_POOL_SIZE=5 \
 ATLAS_DB_URL="jdbc:postgresql://pgbouncer:5432/atlas" \
 ATLAS_POOLER_SIZE=48 ATLAS_POOLER_MAX_DB=52 \
 docker compose -f compose.yaml \
-  -f .local/compose.capacity-node.yaml \
-  -f .local/compose.capacity-distributed.yaml \
-  -f .local/compose.capacity-pooler.yaml \
+  -f 로컬 산출물/compose.capacity-node.yaml \
+  -f 로컬 산출물/compose.capacity-distributed.yaml \
+  -f 로컬 산출물/compose.capacity-pooler.yaml \
   --profile observability --profile loadtest up -d
 ```
 
 ## 이 문서의 한계
 
-- 단일 호스트(Docker VM 8 CPU / 13.5 GiB) 측정입니다. 앱·DB·LB·k6가 같은 커널을 공유하므로 절대 수치는 프로덕션과 다릅니다.
-- 2M 상품이라는 합성 데이터이며, 실제 접근 분포(핫키·캐시 적중)와 다릅니다.
-- `docker stats`는 5초 샘플이므로 순간 최대가 아닙니다.
-- 640 it/s의 드롭 68.7%는 **여러 계층이 동시에 포화**된 결과이며, 단일 원인으로 귀속되지 않습니다.
+- 단일 호스트(Docker VM 8 CPU / 13.5 GiB) 측정입니다. 앱·DB·LB·k6가 같은 커널을 공유하므로 절대 수치는 프로덕션과 다릅니다
+- 2M 상품이라는 합성 데이터이며, 실제 접근 분포(핫키·캐시 적중)와 다릅니다
+- `docker stats`는 5초 샘플이므로 순간 최대가 아닙니다
+- 640 it/s의 드롭 68.7%는 **여러 계층이 동시에 포화**된 결과이며, 단일 원인으로 귀속되지 않습니다
 - 데이터셋이 측정 중에 커집니다. 각 부하 실행이 실제 주문·결제를 생성하므로
   `purchase_order` 는 오늘 하루에 4,520 → 10,934 행으로 늘었습니다. 서로 다른 시각의
   처리량을 비교할 때는 이 증가를 교란 변수로 함께 봐야 합니다.

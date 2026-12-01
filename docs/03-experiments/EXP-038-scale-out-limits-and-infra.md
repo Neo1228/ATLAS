@@ -82,7 +82,7 @@ HikariCP 위키가 제시하는 출발점은 `connections = (core_count × 2) + 
 
 ### PgBouncer 측정 결과
 
-`.local/compose.capacity-pooler.yaml`(transaction mode, `DEFAULT_POOL_SIZE=24`, `MAX_DB_CONNECTIONS=32`)로 앱을 pooler 경유로 돌리고 같은 160 it/s를 측정했습니다.
+`로컬 산출물/compose.capacity-pooler.yaml`(transaction mode, `DEFAULT_POOL_SIZE=24`, `MAX_DB_CONNECTIONS=32`)로 앱을 pooler 경유로 돌리고 같은 160 it/s를 측정했습니다.
 
 | 구성 | 완료/계획 | 드롭 | p95 (ms) | PG backends |
 | --- | ---: | ---: | ---: | ---: |
@@ -207,12 +207,12 @@ PayPal provider를 켜고 로컬 스텁(`load-tests/paypal-stub.py`(로컬 전�
 
 ### 결제 측정의 남은 한계
 
-- 스텁 지연은 0 ms로 설정했습니다. 실제 provider 지연을 모사하려면 `PAYPAL_STUB_LATENCY_MS`로 고정 지연을 주고 재측정해야 합니다.
-- 승인 이후 capture·webhook 경로는 이 시나리오에 포함되지 않았습니다.
-- sidecar 네임스페이스는 앱 재생성 시 어긋나므로, 앱을 먼저 띄우고 스텁을 붙이는 순서를 지켜야 합니다.
+- 스텁 지연은 0 ms로 설정했습니다. 실제 provider 지연을 모사하려면 `PAYPAL_STUB_LATENCY_MS`로 고정 지연을 주고 재측정해야 합니다
+- 승인 이후 capture·webhook 경로는 이 시나리오에 포함되지 않았습니다
+- sidecar 네임스페이스는 앱 재생성 시 어긋나므로, 앱을 먼저 띄우고 스텁을 붙이는 순서를 지켜야 합니다
 
 ## 해석 규칙
 
-- 드롭이 0이 아닌 지점을 "용량"이라 부르지 않습니다.
-- 각 확장 단계는 **이전 단계에서 확인된 병목**을 근거로만 진행합니다.
-- 인프라 도입은 측정이 지목한 병목에 대해서만 검토하고, 도입하지 않은 경우 그 이유를 남깁니다.
+- 드롭이 0이 아닌 지점을 "용량"이라 부르지 않습니다
+- 각 확장 단계는 **이전 단계에서 확인된 병목**을 근거로만 진행합니다
+- 인프라 도입은 측정이 지목한 병목에 대해서만 검토하고, 도입하지 않은 경우 그 이유를 남깁니다

@@ -33,9 +33,9 @@
 1. **일일 거래 대조는 읽기 전용이다.** worker가 UTC 하루(`start` = 마지막 성공 시각 또는 어제 00:00, `end = start + 1일`)를 Transaction Search로 전부 읽어 provider 행마다 `MATCHED`/`UNMATCHED`/`MISMATCH`와 사유를 남긴다(`PayPalReconciliationWorker.java:65-100`). 어떤 payment·refund·ledger 행도 이 경로에서 바뀌지 않는다. 차이는 WARN 로그로 최대 100건만 남기고 나머지는 건수로 요약한다. 자동 posting도, 상태 전이도 없다.
 2. **연결은 정확한 provider ID로만 한다.** 한 provider transaction ID에 대한 우리 후보가 정확히 1건일 때만 비교하고, 후보가 없으면 `UNMATCHED: EXACT_PROVIDER_ID_MAPPING_NOT_FOUND`, 2건 이상이면 `MISMATCH: AMBIGUOUS_EXACT_PROVIDER_ID`, 같은 provider ID가 페이지들에서 중복되면 `MISMATCH: DUPLICATE_PROVIDER_TRANSACTION_ID`다. 금액만 같거나 이름이 비슷한 행을 붙이지 않는다. 정확히 연결된 뒤에도 confirmed 상태, amount minor unit, currency가 모두 같아야 하고, ledger source ID가 정산 분개에 실제로 있어야 `MATCHED`다(`PayPalTransactionReconciliationService.java:93-110`).
 3. **누락 webhook 복구는 pull로만 하고, pull도 정확한 ID와 사실 일치를 요구한다.**
-   - Disputes: 최근 179일 창에서 `update_time_after/before`로 목록을 읽고(겹침 5분), dispute마다 details를 조회한다. 응답 `dispute_id`가 요청 ID와 다르면 실패다. page가 50을 넘거나 50페이지 뒤에도 `hasMore`면 cursor를 전진시키지 않고 멈춘다.
-   - Refunds: 로컬에서 `PENDING`/`UNKNOWN`이고 provider refund ID가 이미 알려진 환불만 그 ID로 단건 조회한다. ID가 비었거나 응답 ID가 다르면 건너뛴다. provider amount/currency가 로컬 값과 다르면 적용하지 않는다(`PayPalPullReconciliationServiceImpl.java:55-85`).
-   - 적용은 기존 도메인 경로를 그대로 쓴다. 완료/실패 환불은 `OrderRefundService.reconcilePayPalRefund`, 분쟁은 `ProviderAdjustmentRecorder`와 `applyProviderAdjustment`다. webhook이 왔을 때와 같은 불변식·같은 분개를 쓰며, 새 posting 규칙을 만들지 않는다. 연결할 capture가 없거나 사실이 어긋난 분쟁은 `REVIEW`로 남긴다(`ProviderAdjustmentRecorder.java:183-186`).
+   - Disputes: 최근 179일 창에서 `update_time_after/before`로 목록을 읽고(겹침 5분), dispute마다 details를 조회한다. 응답 `dispute_id`가 요청 ID와 다르면 실패다. page가 50을 넘거나 50페이지 뒤에도 `hasMore`면 cursor를 전진시키지 않고 멈춘다
+   - Refunds: 로컬에서 `PENDING`/`UNKNOWN`이고 provider refund ID가 이미 알려진 환불만 그 ID로 단건 조회한다. ID가 비었거나 응답 ID가 다르면 건너뛴다. provider amount/currency가 로컬 값과 다르면 적용하지 않는다(`PayPalPullReconciliationServiceImpl.java:55-85`)
+   - 적용은 기존 도메인 경로를 그대로 쓴다. 완료/실패 환불은 `OrderRefundService.reconcilePayPalRefund`, 분쟁은 `ProviderAdjustmentRecorder`와 `applyProviderAdjustment`다. webhook이 왔을 때와 같은 불변식·같은 분개를 쓰며, 새 posting 규칙을 만들지 않는다. 연결할 capture가 없거나 사실이 어긋난 분쟁은 `REVIEW`로 남긴다(`ProviderAdjustmentRecorder.java:183-186`)
 4. **pull 관측 멱등성은 webhook event ID와 분리한다.** pull은 `payment_provider_pull_observation`에 `(resource_type, provider_resource_id, facts_hash)`를 남기고, 같은 facts hash의 재적용은 효과 0회다. facts hash는 64자리 소문자 hex만 받는다. pull 경로는 webhook event-ID 테이블에 삽입하지 않고 event ID를 합성하지도 않는다(`ProviderAdjustmentRecorder.java:174-181`). 같은 자원의 facts가 바뀌면 새 관측이 생기지만 terminal 상태(`COMPLETED`, `FAILED`)는 되살리지 않는다(`PayPalPullReconciliationServiceImpl.java:68-72`).
 5. **실행 소유권은 공유 DB lease와 checkpoint가 갖는다.** JVM scheduler는 전역 상태를 소유하지 않는다. claim은 `INSERT ... ON CONFLICT DO UPDATE ... WHERE lease 만료 AND last_completed_at < now - 24시간`이고, lease 60초를 페이지·dispute마다 renew하며, `complete`는 `WHERE job_key = ? AND lease_token = ? AND lease_until > CURRENT_TIMESTAMP` 조건부 UPDATE로 cursor(`last_successful_at`)와 lease 해제를 한 문장에 쓴다(`PayPalReconciliationCheckpointRepository.java:15-72`). 이전 holder의 token은 cursor를 쓸 수 없고, 실패하면 `release`만 하고 cursor는 그대로다.
 6. **cursor는 윈도우의 모든 페이지와 모든 항목이 성공한 뒤에만 전진한다.** Transaction Search는 `hasMore`가 false가 될 때까지, Disputes는 page cap과 ID 일치를 통과할 때까지, refund는 남은 후보가 없을 때까지 진행한 뒤에만 `complete`를 부른다. 거래 대조는 일별 윈도우를 끝낼 때마다 `advance`로 `last_successful_at`을 전진시키고(실행당 최대 31개 윈도우), 남은 윈도우가 없으면 `complete`로 lease를 닫는다(`PayPalTransactionReconciliationService.java:43-58`, `PayPalReconciliationWorker.java:125-198`). page 계약 위반(page 번호 불일치, page size 500 아님), dispute ID 불일치, 50페이지 초과, 179일보다 오래된 cursor gap은 모두 fail closed다.
@@ -52,11 +52,11 @@
 C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 ```
 
-- `R = 20,000`(모두 capture 가정)이면 Transaction Search만 `ceil(20,000/500) = 40` 페이지/일이다.
-- 공유 lease가 없으면 2 instance가 각자 돌아 이 부분이 80회/일이 된다. 결정 5의 lease가 있으면 정상 run은 40회/일이고, 다른 instance는 claim 실패로 호출하지 않는다.
-- 20건이 서로 다른 dispute면 `D = 20`이므로 목록 1페이지 + details 20회가 더해져 61회/일이다. 20건이 모두 알려진 refund ID면 `U = 20`으로 60회/일이다.
-- 61회/일은 평균 `61 / 86,400 ≈ 0.00071` request/s, 60회/일은 `≈ 0.00069` request/s, 40페이지/일은 `≈ 0.00046` request/s다. 이는 산술 평균이며 burst latency나 PayPal quota 검증이 아니다.
-- `D`, `U`, 재시도, 실제 거래 행 수가 달라지면 같은 식으로 다시 계산한다.
+- `R = 20,000`(모두 capture 가정)이면 Transaction Search만 `ceil(20,000/500) = 40` 페이지/일이다
+- 공유 lease가 없으면 2 instance가 각자 돌아 이 부분이 80회/일이 된다. 결정 5의 lease가 있으면 정상 run은 40회/일이고, 다른 instance는 claim 실패로 호출하지 않는다
+- 20건이 서로 다른 dispute면 `D = 20`이므로 목록 1페이지 + details 20회가 더해져 61회/일이다. 20건이 모두 알려진 refund ID면 `U = 20`으로 60회/일이다
+- 61회/일은 평균 `61 / 86,400 ≈ 0.00071` request/s, 60회/일은 `≈ 0.00069` request/s, 40페이지/일은 `≈ 0.00046` request/s다. 이는 산술 평균이며 burst latency나 PayPal quota 검증이 아니다
+- `D`, `U`, 재시도, 실제 거래 행 수가 달라지면 같은 식으로 다시 계산한다
 
 ## 대안과 기각 이유
 
@@ -76,26 +76,26 @@ ADR-0053의 gate 문구와 lease 패턴 근거는 `ADR-0053:21-22,76-95`에 있�
 
 ## 검증 상태와 한계
 
-- 코드·시험은 전체 `clean check`(호스트 측정 lock 아래, no-cache)로 검증했다. 다만 host-timed 부하 측정, PayPal 실호출 지연·quota 측정, PostgreSQL 경합 실측은 하지 않았다. 시나리오 수치는 계획 입력이다.
-- 스키마 객체 두 개는 `V23__payment_provider_reconciliation_checkpoint_and_pull_observation.sql`이 만든다. V23 적용 뒤 기동과 통합 시험이 같은 스키마를 본다. V23 이전 상태에서 새 jar를 띄우면 Flyway가 V23을 적용하므로 별도 수동 작업은 없다.
-- 거래 대조의 차이는 로그에만 남는다. 운영자가 조회할 수 있는 표나 metric은 아직 없다.
-- 거래 대조는 실행 1회에 최대 31일까지 따라잡는다(일별 윈도우마다 `advance`). 31일을 넘는 공백은 다음 실행(24시간 뒤)이 이어서 처리하며, checkpoint가 없을 때 시작점은 어제 00:00 UTC라 그 이전 이력은 대조하지 않는다.
-- 20,000 captures/day와 0.1% loss는 계획 입력이다. 실제 webhook 유실률, PayPal 응답 지연, quota는 측정하지 않았다.
-- pull 복구는 webhook과 같은 도메인 경로를 쓰므로 완료 환불은 원장에 반영된다. 이는 "누락 webhook을 되돌린다"는 뜻이며, 대조 결과로 새 분개를 만드는 것과 다르다.
+- 코드·시험은 전체 `clean check`(호스트 측정 lock 아래, no-cache)로 검증했다. 다만 host-timed 부하 측정, PayPal 실호출 지연·quota 측정, PostgreSQL 경합 실측은 하지 않았다. 시나리오 수치는 계획 입력이다
+- 스키마 객체 두 개는 `V23__payment_provider_reconciliation_checkpoint_and_pull_observation.sql`이 만든다. V23 적용 뒤 기동과 통합 시험이 같은 스키마를 본다. V23 이전 상태에서 새 jar를 띄우면 Flyway가 V23을 적용하므로 별도 수동 작업은 없다
+- 거래 대조의 차이는 로그에만 남는다. 운영자가 조회할 수 있는 표나 metric은 아직 없다
+- 거래 대조는 실행 1회에 최대 31일까지 따라잡는다(일별 윈도우마다 `advance`). 31일을 넘는 공백은 다음 실행(24시간 뒤)이 이어서 처리하며, checkpoint가 없을 때 시작점은 어제 00:00 UTC라 그 이전 이력은 대조하지 않는다
+- 20,000 captures/day와 0.1% loss는 계획 입력이다. 실제 webhook 유실률, PayPal 응답 지연, quota는 측정하지 않았다
+- pull 복구는 webhook과 같은 도메인 경로를 쓰므로 완료 환불은 원장에 반영된다. 이는 "누락 webhook을 되돌린다"는 뜻이며, 대조 결과로 새 분개를 만드는 것과 다르다
 
 ## 롤백
 
-- worker 빈과 두 scheduler를 제거하면 대조·pull 복구가 멈춘다. payment/ledger 코드 경로는 그대로이므로 웹훅 처리에는 영향이 없다.
-- 새 테이블 두 개는 worker 없이도 남아 있을 수 있다. 관측 이력은 감사 자료이므로 지우지 않는다. 되돌린 뒤 다시 켜면 checkpoint의 마지막 성공 시각부터 이어서 진행한다.
-- 설정으로 끄는 스위치는 따로 두지 않았다. 필요하면 `atlas.payment.provider`를 paypal이 아닌 값으로 두어 빈 등록을 막는다.
+- worker 빈과 두 scheduler를 제거하면 대조·pull 복구가 멈춘다. payment/ledger 코드 경로는 그대로이므로 웹훅 처리에는 영향이 없다
+- 새 테이블 두 개는 worker 없이도 남아 있을 수 있다. 관측 이력은 감사 자료이므로 지우지 않는다. 되돌린 뒤 다시 켜면 checkpoint의 마지막 성공 시각부터 이어서 진행한다
+- 설정으로 끄는 스위치는 따로 두지 않았다. 필요하면 `atlas.payment.provider`를 paypal이 아닌 값으로 두어 빈 등록을 막는다
 
 ## 재검토 조건
 
-- webhook 유실률이 0.1% 가정과 크게 다르거나(예: 1% 이상), PayPal quota/응답 지연이 측정되어 일일 호출이 burst로 문제를 만들 때: 창 크기·호출 시각·재시도 정책을 다시 정한다.
-- 하루 provider 행이 100,000건을 넘어 200페이지 이상이 되거나 한 run이 60초 lease renew만으로 끝나지 않을 때: 1일 창을 더 작은 구간으로 나누거나 배치 크기를 조정한다.
-- 변경 dispute가 2,500건(50페이지)을 넘거나 179일보다 오래된 cursor gap이 실제로 생길 때: Disputes API의 대체 경로나 별도 backfill 절차를 검토한다.
-- 2대 이상에서 같은 창의 same-owner 대기가 관측되어 latency 예산 초과나 커넥션 점유 악화가 A/B로 확인될 때: ADR-0053의 외부 lock gate를 다시 검토한다(현재는 DB lease로 충분하다는 전제).
-- 가장 오래된 due 작업이 15분간 60초를 넘고 원인이 PostgreSQL 큐 폴링/락으로 측정될 때: ADR-0053의 broker gate를 다시 검토한다.
-- 운영자가 대조 차이를 조회·처리할 화면이나 표를 요구할 때: discrepancy를 영속화하고 검토 흐름을 붙인다. 지금은 로그 100건 제한이다.
-- pull로 적용한 환불·분쟁이 webhook과 다른 결과를 내거나, 같은 사실이 두 번 반영되는 사례가 관측될 때: 관측 키와 도메인 경로의 경계를 다시 본다.
-- checkpoint가 31일보다 오래 뒤처져 한 실행으로 수렴하지 않거나 따라잡기가 운영 부담이 될 때: 실행당 창 수를 늘리거나 별도 backfill을 둔다.
+- webhook 유실률이 0.1% 가정과 크게 다르거나(예: 1% 이상), PayPal quota/응답 지연이 측정되어 일일 호출이 burst로 문제를 만들 때: 창 크기·호출 시각·재시도 정책을 다시 정한다
+- 하루 provider 행이 100,000건을 넘어 200페이지 이상이 되거나 한 run이 60초 lease renew만으로 끝나지 않을 때: 1일 창을 더 작은 구간으로 나누거나 배치 크기를 조정한다
+- 변경 dispute가 2,500건(50페이지)을 넘거나 179일보다 오래된 cursor gap이 실제로 생길 때: Disputes API의 대체 경로나 별도 backfill 절차를 검토한다
+- 2대 이상에서 같은 창의 same-owner 대기가 관측되어 latency 예산 초과나 커넥션 점유 악화가 A/B로 확인될 때: ADR-0053의 외부 lock gate를 다시 검토한다(현재는 DB lease로 충분하다는 전제)
+- 가장 오래된 due 작업이 15분간 60초를 넘고 원인이 PostgreSQL 큐 폴링/락으로 측정될 때: ADR-0053의 broker gate를 다시 검토한다
+- 운영자가 대조 차이를 조회·처리할 화면이나 표를 요구할 때: discrepancy를 영속화하고 검토 흐름을 붙인다. 지금은 로그 100건 제한이다
+- pull로 적용한 환불·분쟁이 webhook과 다른 결과를 내거나, 같은 사실이 두 번 반영되는 사례가 관측될 때: 관측 키와 도메인 경로의 경계를 다시 본다
+- checkpoint가 31일보다 오래 뒤처져 한 실행으로 수렴하지 않거나 따라잡기가 운영 부담이 될 때: 실행당 창 수를 늘리거나 별도 backfill을 둔다

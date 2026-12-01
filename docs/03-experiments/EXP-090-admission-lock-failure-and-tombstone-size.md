@@ -16,10 +16,10 @@
 
 ## 환경과 방법
 
-- 호스트: macOS 27.2.1 arm64, Colima Docker VM(8 CPU). 다른 에이전트의 Gradle·Testcontainers가 같은 VM에서 동시에 돌았다. 이 문서를 쓰던 시점의 1분·5분·15분 load average는 14.2·15.4·13.5였다(측정 순간의 값이 아니다). 그래서 시간 값은 맥락이고, 결론은 종류와 개수에 둔다.
-- PostgreSQL 18.6(Testcontainers·docker, image 기본 설정), 앱은 실제 `AdmissionServiceImpl`·`CampaignServiceImpl`·JPA·JdbcTemplate. Hikari는 `application.yml` 기본(풀 10, connection-timeout 500 ms)이다.
-- Part A: 삭제한 `load-tests/admission-lock-probe/run.sh`가 harness(`AdmissionLockProbeExperiment.java`)를 test 소스에 임시로 복사해 실행하고 지웠다(아래 절). 한 번 실행(예외 종류는 n=1, 지연은 아래 표본 수). 일반 `check`에 들어가지 않는다.
-- Part B: `EXP-090-admission-lock-failure-and-tombstone-size.sql`을 `postgres:18.6` 컨테이너(image 기본 설정)에서 3회 실행. 매번 테이블을 새로 만든다.
+- 호스트: macOS 27.2.1 arm64, Colima Docker VM(8 CPU). 다른 에이전트의 Gradle·Testcontainers가 같은 VM에서 동시에 돌았다. 이 문서를 쓰던 시점의 1분·5분·15분 load average는 14.2·15.4·13.5였다(측정 순간의 값이 아니다). 그래서 시간 값은 맥락이고, 결론은 종류와 개수에 둔다
+- PostgreSQL 18.6(Testcontainers·docker, image 기본 설정), 앱은 실제 `AdmissionServiceImpl`·`CampaignServiceImpl`·JPA·JdbcTemplate. Hikari는 `application.yml` 기본(풀 10, connection-timeout 500 ms)이다
+- Part A: 삭제한 `load-tests/admission-lock-probe/run.sh`가 harness(`AdmissionLockProbeExperiment.java`)를 test 소스에 임시로 복사해 실행하고 지웠다(아래 절). 한 번 실행(예외 종류는 n=1, 지연은 아래 표본 수). 일반 `check`에 들어가지 않는다
+- Part B: `EXP-090-admission-lock-failure-and-tombstone-size.sql`을 `postgres:18.6` 컨테이너(image 기본 설정)에서 3회 실행. 매번 테이블을 새로 만든다
 
 ## 결과 A: 잠금 실패는 어떤 예외인가 (n=1)
 
@@ -30,9 +30,9 @@
 | 교착(두 Seller-SKU counter를 반대 순서로 잠금) | 한 트랜잭션은 성공, 다른 하나는 `PessimisticLockingFailureException` | 40P01 | 500 |
 | `statement_timeout` | `QueryTimeoutException` | 57014 | 503 + Retry-After (이미 매핑됨) |
 
-- 변경 전 응답은 `GlobalExceptionHandler`를 읽어 정한 것이다. 변경 전 코드에서 실제 HTTP로 재현하지는 않았다. 변경 후에는 `LockFailureMappingIntegrationTest`가 실제 PostgreSQL 예외를 만들어 503을 확인한다(변경 전 핸들러에서의 실패 여부는 PR 본문에 적는다).
-- 교착은 PostgreSQL이 한쪽만 중단했다(`deadlock_timeout`은 기본 1초 설정값이며 소요 시간은 재지 않았다).
-- `join`이 잠금을 쥔 다른 연결 때문에 막혔을 때 `lock_timeout` 500 ms로 끊기기까지 750 ms가 걸렸다(n=1, 트랜잭션 시작·롤백 포함).
+- 변경 전 응답은 `GlobalExceptionHandler`를 읽어 정한 것이다. 변경 전 코드에서 실제 HTTP로 재현하지는 않았다. 변경 후에는 `LockFailureMappingIntegrationTest`가 실제 PostgreSQL 예외를 만들어 503을 확인한다(변경 전 핸들러에서의 실패 여부는 PR 본문에 적는다)
+- 교착은 PostgreSQL이 한쪽만 중단했다(`deadlock_timeout`은 기본 1초 설정값이며 소요 시간은 재지 않았다)
+- `join`이 잠금을 쥔 다른 연결 때문에 막혔을 때 `lock_timeout` 500 ms로 끊기기까지 750 ms가 걸렸다(n=1, 트랜잭션 시작·롤백 포함)
 
 ## 결과 A: 한 Seller-SKU join 지연 (공유 호스트)
 
@@ -42,9 +42,9 @@
 | 동시 10 스레드 × 30 | 300 | 253.5 ms | 715.4 ms | 998.5 ms | 1,435.6 ms | 전체 9.4 s, 약 32/s |
 | 동시 30 스레드 × 30 | 900 | 350.4 ms | 853.2 ms | 1,363.9 ms | 1,885.6 ms | 전체 12.8 s, 약 70/s |
 
-- 세 실행 모두 오류 0건(join 예외 없음).
-- 동시 호출 지연에는 Hikari 풀(10개) 대기와 한 Seller-SKU counter 행 잠금 대기가 함께 들어 있다. 둘을 나누어 재지 않는다(결정). 이유: 위 수치는 `lock_timeout` 하한을 정하는 데만 쓰였고 분해해도 그 결정이 바뀌지 않는다. EXP-092의 12회 재측정(G9)에서 동시 30 스레드의 오류는 전부 풀 대기(`CannotCreateTransactionException`)였고 `lock_timeout` 오류는 0건이어서 풀 대기가 주된 대기임을 간접으로 보인다. 대안: Hikari `pendingThreads`·`usage` 메트릭과 `pg_locks` 대기 시간을 같은 실행에서 기록. 재검토 조건: 운영에서 join p99가 2초를 넘거나 풀 대기 시간 메트릭이 연결 사용 시간의 50%를 넘을 때.
-- join 한 번이 직렬에서도 p50 41.9 ms인 것은 공유 호스트 부하와 매 join의 만료 검사·counter 잠금·삽입이 함께 든 값이다. 원인별 분해는 하지 않는다(결정). 이유: 이 값은 시간이고 호스트 부하가 폭을 만든다(EXP-092 G8: 같은 코드의 실행 간 폭 200% 이상). 대안: 전용 호스트에서 `pg_stat_statements`로 문장별 평균 시간을 분해. 재검토 조건: 부하가 낮은 전용 호스트가 생겨 직렬 p50이 20 ms 아래로 안정되는지 확인할 수 있을 때.
+- 세 실행 모두 오류 0건(join 예외 없음)
+- 동시 호출 지연에는 Hikari 풀(10개) 대기와 한 Seller-SKU counter 행 잠금 대기가 함께 들어 있다. 둘을 나누어 재지 않는다(결정). 이유: 위 수치는 `lock_timeout` 하한을 정하는 데만 쓰였고 분해해도 그 결정이 바뀌지 않는다. EXP-092의 12회 재측정(G9)에서 동시 30 스레드의 오류는 전부 풀 대기(`CannotCreateTransactionException`)였고 `lock_timeout` 오류는 0건이어서 풀 대기가 주된 대기임을 간접으로 보인다. 대안: Hikari `pendingThreads`·`usage` 메트릭과 `pg_locks` 대기 시간을 같은 실행에서 기록. 재검토 조건: 운영에서 join p99가 2초를 넘거나 풀 대기 시간 메트릭이 연결 사용 시간의 50%를 넘을 때
+- join 한 번이 직렬에서도 p50 41.9 ms인 것은 공유 호스트 부하와 매 join의 만료 검사·counter 잠금·삽입이 함께 든 값이다. 원인별 분해는 하지 않는다(결정). 이유: 이 값은 시간이고 호스트 부하가 폭을 만든다(EXP-092 G8: 같은 코드의 실행 간 폭 200% 이상). 대안: 전용 호스트에서 `pg_stat_statements`로 문장별 평균 시간을 분해. 재검토 조건: 부하가 낮은 전용 호스트가 생겨 직렬 p50이 20 ms 아래로 안정되는지 확인할 수 있을 때
 
 ## 결과 B: admission_ticket 크기와 정리 문장 비용 (n=3, 1,000,000행)
 
@@ -59,16 +59,16 @@
 | D: 부분 인덱스 있음, 정리할 행이 없는 정상 상태 | 0.37~10.3 ms | 10~20 buffer |
 | B: 새 인덱스 없음, 정리할 행이 없는 정상 상태 | 1,426~1,822 ms | 549,934행을 모두 필터에서 버린다. 24,272~27,995 buffer read |
 
-- `purchase_order_stub`은 실제 `purchase_order`의 `ticket_id UNIQUE`(FK 없음)와 같은 모양의 5만 행 모의 테이블이다. 실제 `purchase_order`를 쓴 측정이 아니다.
-- 이 스크립트의 첫 판은 같은 트랜잭션 안에서 후보를 지우고 곧바로 쟀다. 지운 행의 dead tuple까지 훑어 정상 상태 비용이 0.64~1.5초로 부풀었다. 지금 판은 지운 뒤 커밋하고 `VACUUM`한 다음 잰다(그 오류와 수정은 이 문서에 남긴다).
+- `purchase_order_stub`은 실제 `purchase_order`의 `ticket_id UNIQUE`(FK 없음)와 같은 모양의 5만 행 모의 테이블이다. 실제 `purchase_order`를 쓴 측정이 아니다
+- 이 스크립트의 첫 판은 같은 트랜잭션 안에서 후보를 지우고 곧바로 쟀다. 지운 행의 dead tuple까지 훑어 정상 상태 비용이 0.64~1.5초로 부풀었다. 지금 판은 지운 뒤 커밋하고 `VACUUM`한 다음 잰다(그 오류와 수정은 이 문서에 남긴다)
 
 ## 해석과 한계
 
-- **예외 종류가 두 갈래(측정).** 55P03은 JdbcTemplate에서는 `UncategorizedSQLException`, JPA에서는 `CannotAcquireLockException`이다. SQLState를 보고 분류하지 않으면 한쪽이 새어 나간다.
-- **한 Seller-SKU의 join 처리량 상한은 약 70/s(이 호스트, 풀 10, 30 호출자).** 최대 지연 1.9초가 `lock_timeout`의 하한 근거다(2초는 이 측정의 최댓값과 가까워 정상 경합이 끊길 수 있고, 5초는 약 2.6배).
-- **행 크기는 약 473 B(측정).** 1 GiB는 약 227만 행이다. EXP-086 주 격자의 구매자 300명이 만드는 ticket 300~645건/판매를 곱하면 대략 3,500~7,500번의 판매다(곱셈이며 실측 운영 값이 아니다).
-- **정리 문장은 새 인덱스 없이는 정상 상태마다 표 전체를 훑는다(측정).** 550k행에서 1.4~1.8초다. 행 수에 비례해 늘 것이라는 외삽은 하지 않았다.
-- 한계: 단일 호스트·공유 VM, Colima 기본 디스크. 합성 데이터(실제 ticket 상태 분포가 아님; 결정: 합성 분포를 유지한다. 필요한 외부 입력은 운영 `admission_ticket`의 상태별 행 수와 `created_at` 분포이고, V1은 행당 크기(약 473 B)만 근거로 삼는다. 재검토 조건: 운영 DB에서 30일 넘은 종료 상태 ticket 비율이 합성 가정(약 45%)과 20%p 넘게 다를 때). 교착은 테스트가 만든 두 행 교착 한 가지다. Flyway와 `lock_timeout`의 상호작용은 아래 "EXP-105 종결 결과"의 G11에서 앱 두 대를 동시에 띄워 실행했다. 원자료는 저장소에 두지 않는다(EXP-033과 같은 정책). 표가 정본이다.
+- **예외 종류가 두 갈래(측정).** 55P03은 JdbcTemplate에서는 `UncategorizedSQLException`, JPA에서는 `CannotAcquireLockException`이다. SQLState를 보고 분류하지 않으면 한쪽이 새어 나간다
+- **한 Seller-SKU의 join 처리량 상한은 약 70/s(이 호스트, 풀 10, 30 호출자).** 최대 지연 1.9초가 `lock_timeout`의 하한 근거다(2초는 이 측정의 최댓값과 가까워 정상 경합이 끊길 수 있고, 5초는 약 2.6배)
+- **행 크기는 약 473 B(측정).** 1 GiB는 약 227만 행이다. EXP-086 주 격자의 구매자 300명이 만드는 ticket 300~645건/판매를 곱하면 대략 3,500~7,500번의 판매다(곱셈이며 실측 운영 값이 아니다)
+- **정리 문장은 새 인덱스 없이는 정상 상태마다 표 전체를 훑는다(측정).** 550k행에서 1.4~1.8초다. 행 수에 비례해 늘 것이라는 외삽은 하지 않았다
+- 한계: 단일 호스트·공유 VM, Colima 기본 디스크. 합성 데이터(실제 ticket 상태 분포가 아님; 결정: 합성 분포를 유지한다. 필요한 외부 입력은 운영 `admission_ticket`의 상태별 행 수와 `created_at` 분포이고, V1은 행당 크기(약 473 B)만 근거로 삼는다. 재검토 조건: 운영 DB에서 30일 넘은 종료 상태 ticket 비율이 합성 가정(약 45%)과 20%p 넘게 다를 때). 교착은 테스트가 만든 두 행 교착 한 가지다. Flyway와 `lock_timeout`의 상호작용은 아래 "EXP-105 종결 결과"의 G11에서 앱 두 대를 동시에 띄워 실행했다. 원자료는 저장소에 두지 않는다(EXP-033과 같은 정책). 표가 정본이다
 
 ## 재현
 
@@ -76,7 +76,7 @@ Part A의 `load-tests/admission-lock-probe/`는 삭제했다. 실행하려면 �
 
 ```sh
 # Part A (Testcontainers, 약 1~2분)
-load-tests/admission-lock-probe/run.sh /tmp/atlas-admission-lock-probe.txt
+load-tests/admission-lock-probe/run.sh $TMPDIR/atlas-...
 # Part B (컨테이너에는 label을 붙이고 끝나면 지운다)
 docker run --rm -d --label atlasexp=g1 -e POSTGRES_PASSWORD=x --name g1-pg postgres:18.6
 docker exec -i g1-pg psql -U postgres -v ON_ERROR_STOP=1 < docs/03-experiments/EXP-090-admission-lock-failure-and-tombstone-size.sql
@@ -87,10 +87,10 @@ docker rm -f g1-pg
 
 이 절은 저장소에서 지운 Part A 하네스의 동작을 문서에 직접 옮긴 것이다. 위 본문과 구분하려고 따로 둔다.
 
-- 목적: 잠금 실패 예외 종류와 한 Seller-SKU join 지연 측정(EXP-090 Part A).
-- 구성: PostgreSQL 18.6 컨테이너를 Testcontainers가 띄운다. 하네스(`AdmissionLockProbeExperiment.java`)는 `check`에 들어가지 않도록 `run.sh`가 `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사해 실행하고 지웠다.
-- 실행: `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionLockProbeExperiment'`(JDK 25, `DOCKER_HOST` 필요). 출력 파일은 환경 변수 `PROBE_OUT`, 기본 `/tmp/atlas-admission-lock-probe.txt`.
-- 결과 수치와 표본 수는 위 본문 표가 정본이다.
+- 목적: 잠금 실패 예외 종류와 한 Seller-SKU join 지연 측정(EXP-090 Part A)
+- 구성: PostgreSQL 18.6 컨테이너를 Testcontainers가 띄운다. 하네스(`AdmissionLockProbeExperiment.java`)는 `check`에 들어가지 않도록 `run.sh`가 `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사해 실행하고 지웠다
+- 실행: `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionLockProbeExperiment'`(JDK 25, `DOCKER_HOST` 필요). 출력 파일은 환경 변수 `PROBE_OUT`, 기본 `$TMPDIR/atlas-...`
+- 결과 수치와 표본 수는 위 본문 표가 정본이다
 
 ## EXP-105 종결 결과
 

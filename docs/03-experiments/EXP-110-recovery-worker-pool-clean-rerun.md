@@ -1,6 +1,6 @@
 # EXP-110: 복구 worker와 Hikari 풀: 깨끗한 창, 실제 복구 일감, 연결 획득 순서로 다시 측정
 
-- 상태: ✓ 완료. 사전 등록은 별도 커밋으로 측정 전에 올렸고(그 뒤 추가 등록 세 번도 해당 수준 측정 전에 커밋), "실행 기록과 편차" 이후가 실행 뒤에 채운 절이다.
+- 상태: ✓ 완료. 사전 등록은 별도 커밋으로 측정 전에 올렸고(그 뒤 추가 등록 세 번도 해당 수준 측정 전에 커밋), "실행 기록과 편차" 이후가 실행 뒤에 채운 절이다
 - 날짜: 2026-11-26
 - 관련: [EXP-106](EXP-106-scheduler-hikari-pool-starvation.md)(같은 질문의 1차 측정), [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [D-174](../00-governance/decision-log.md), [#703](https://github.com/Neo1228/ATLAS/issues/703)
 
@@ -10,19 +10,19 @@ EXP-106은 모든 창이 오염(다른 에이전트의 라벨 스택과 겹침, 
 
 ## 배경 값
 
-- 코드·설정은 EXP-106과 같다: Hikari 풀 10(`maximum-pool-size` 미설정 기본값), `connection-timeout` 500 ms, Tomcat 최대 40, worker 풀 4+1+3+1+1 = 10 스레드. main `201f6361` 기준이며 이 실험은 운영 코드를 바꾸지 않는다(결함이 나오면 예외).
-- HikariCP 7.0.2 `ConcurrentBag`(소스 jar를 읽음): `borrow`는 (a) 스레드 지역 목록, (b) 공유 목록 CAS, (c) 둘 다 실패하면 `waiters`를 올리고 공정 모드 `SynchronousQueue handoffQueue.poll(timeout)`에서 대기한다. `requite`는 상태를 `NOT_IN_USE`로 바꾼 뒤 `waiters > 0`이면 `handoffQueue.offer`로 대기자에게 넘긴다. 따라서 대기자끼리는 FIFO이고, 새로 도착한 스레드가 `setState`와 `offer` 사이에 공유 목록 CAS로 끼어들 수는 있다(barging). 이것은 소스를 읽은 추정이며 H8이 실행으로 검증한다.
-- 실제 일감(`seed.sql`, 창마다 유형당 3000행을 새로 심음): 결제 복구 job(주문이 없는 종료 시도 → 복구가 `OrderException`으로 실패하고 재예약하는 쓰기 경로), 예약 workflow(PENDING + 위치 명령 → 위치 API `reserve` 호출 → RESERVED 쓰기), 재입고(PENDING → 위치 API `restock` 호출 → COMPLETED 쓰기), webhook 재시도(미지원 유형 이벤트). 위치 API는 JVM이 아니라 20 ms 지연을 주는 스텁(`ThreadingHTTPServer`)이 답한다(`HttpLocationClient`가 쓰는 두 경로와 `Idempotency-Key` 헤더 형식만 응답). 체크아웃 완료 worker와 만료 sweep은 심을 수 있는 일감 경로를 구성하지 못해 빈 폴링이다(한계 절에 적는다).
-- 이벤트 릴레이는 켬 조건에서 Kafka 없이(`localhost:9092` 닫힘) 돈다. 예약 workflow가 이벤트를 만들면 릴레이는 발행에 실패한다. 릴레이의 실패는 풀 시간 초과와 섞이므로 worker 실패 집계는 릴레이를 뺀 5개 폴링 worker로 한다. Kafka 발행이 닫힌 포트에서 막히는 시간이 DB 무진행으로 보이지 않도록 켬 조건에 `event-relay.send-timeout=PT1S`(허용 최소값)를 준다(기본 PT10S면 발행 대기만으로 10초 무진행이 생겨 R1이 거짓으로 발동한다). 이 값은 측정 실행 전에 정했다.
+- 코드·설정은 EXP-106과 같다: Hikari 풀 10(`maximum-pool-size` 미설정 기본값), `connection-timeout` 500 ms, Tomcat 최대 40, worker 풀 4+1+3+1+1 = 10 스레드. main `201f6361` 기준이며 이 실험은 운영 코드를 바꾸지 않는다(결함이 나오면 예외)
+- HikariCP 7.0.2 `ConcurrentBag`(소스 jar를 읽음): `borrow`는 (a) 스레드 지역 목록, (b) 공유 목록 CAS, (c) 둘 다 실패하면 `waiters`를 올리고 공정 모드 `SynchronousQueue handoffQueue.poll(timeout)`에서 대기한다. `requite`는 상태를 `NOT_IN_USE`로 바꾼 뒤 `waiters > 0`이면 `handoffQueue.offer`로 대기자에게 넘긴다. 따라서 대기자끼리는 FIFO이고, 새로 도착한 스레드가 `setState`와 `offer` 사이에 공유 목록 CAS로 끼어들 수는 있다(barging). 이것은 소스를 읽은 추정이며 H8이 실행으로 검증한다
+- 실제 일감(`seed.sql`, 창마다 유형당 3000행을 새로 심음): 결제 복구 job(주문이 없는 종료 시도 → 복구가 `OrderException`으로 실패하고 재예약하는 쓰기 경로), 예약 workflow(PENDING + 위치 명령 → 위치 API `reserve` 호출 → RESERVED 쓰기), 재입고(PENDING → 위치 API `restock` 호출 → COMPLETED 쓰기), webhook 재시도(미지원 유형 이벤트). 위치 API는 JVM이 아니라 20 ms 지연을 주는 스텁(`ThreadingHTTPServer`)이 답한다(`HttpLocationClient`가 쓰는 두 경로와 `Idempotency-Key` 헤더 형식만 응답). 체크아웃 완료 worker와 만료 sweep은 심을 수 있는 일감 경로를 구성하지 못해 빈 폴링이다(한계 절에 적는다)
+- 이벤트 릴레이는 켬 조건에서 Kafka 없이(`localhost:9092` 닫힘) 돈다. 예약 workflow가 이벤트를 만들면 릴레이는 발행에 실패한다. 릴레이의 실패는 풀 시간 초과와 섞이므로 worker 실패 집계는 릴레이를 뺀 5개 폴링 worker로 한다. Kafka 발행이 닫힌 포트에서 막히는 시간이 DB 무진행으로 보이지 않도록 켬 조건에 `event-relay.send-timeout=PT1S`(허용 최소값)를 준다(기본 PT10S면 발행 대기만으로 10초 무진행이 생겨 R1이 거짓으로 발동한다). 이 값은 측정 실행 전에 정했다
 
 ## 측정 방법 (사전 등록)
 
-- 대상·부하·표집: EXP-106 프로토콜 B와 같다(앱 jar는 호스트 JVM `-Xms1g -Xmx1g`, PostgreSQL 18.6 컨테이너, 요청은 `GET /api/products?minPriceWon=1500&maxPriceWon=4000&limit=100`, k6 `constant-arrival-rate` 30초, 스크레이프는 창 시작·부하 끝·창 끝 3번, `jcmd Thread.print` 2초마다, 별도 `psql` 연결이 1초마다 `pg_stat_statements.calls`와 행 상태 개수를 읽음). 추가로 행 상태 개수(결제 복구 시도 합, RESERVED workflow 수, COMPLETED 재입고 수, 남은 webhook 수)를 1초마다 읽는다.
-- 조건과 수준: worker 켬·끔 × 60·200 req/s, 켬에만 부하 없음(idle) 창. 창마다 같은 `seed.sql`을 먼저 돌린다(끔 조건에도 심으므로 DB 상태가 같다). JVM은 (반복, 조건)마다 새로 시작하고 10초 워밍업(20 req/s)을 버린다. 조건 순서는 반복마다 번갈아 한다.
-- **깨끗한 창의 정의(실행 전 고정)**: 창 시작 직전의 `measure-lock.sh status`가 잠금 보유자 `PoolStarvation`, `load1 ≤ 12`, 라벨 `atlasexp=pool110` 말고 다른 라벨 컨테이너 0개이고, 창이 끝난 직후의 status에서도 다른 라벨 컨테이너가 0개일 때. 창마다 시작·끝 status 전문, 호스트 `ps` 기준 내 프로세스 밖의 CPU 합(공변량)을 기록한다. 이 정의를 못 지킨 창은 오염이며 머리표 집계에서 빼고 따로 표로 적는다. 깨끗한 창이 칸마다 n = 10에 도달할 때까지, 또는 예산(2026-11-26 23:00)까지 반복을 늘린다. 도달하지 못하면 도달한 n을 그대로 쓴다.
-- 판정에 쓰는 정의: (a) 군별 무진행 = 그 군의 statement 호출 수 또는 행 상태 개수가 늘지 않은 연속 구간(DB 쪽, 풀을 쓰지 않는 연결). (b) 굶음 = 일감 잔량이 있고(심은 행이 남음) 요청 2xx가 같은 구간에 계속되는 동안 10초 이상 이어진 무진행. (c) 포화 창 = `hikaricp.connections.timeout` 증가분 > 0. (d) 요청 영향 = 켬 대 끔 2xx 건수의 중앙값 비와 정확 Mann-Whitney(양측)와 비의 부트스트랩 95% 구간(10000회 재표본).
-- 음성 대조군: 켬 조건에서 `product` 표에 ACCESS EXCLUSIVE 잠금을 22초 잡아 요청이 연결 10개를 점유하게 한다(60 req/s 20초, n = 3, 같은 깨끗한 창 규칙).
-- 연결 획득 순서 실험(H8): 앱과 같은 HikariCP 7.0.2·pgjdbc jar를 앱 jar에서 꺼내 단일 파일 Java 프로그램으로 같은 PostgreSQL에 붙는다(풀 10, 실제 연결). (a) 대기자 순서: 10개 연결을 모두 붙잡고 대기자 30개를 25 ms 간격으로 순서대로 도착시킨 뒤 50 ms마다 하나씩 반납, 연결을 받은 순서가 도착 순서와 같은지, 10회. (b) 끼어들기(barging)와 군 공정성: 50 스레드(worker 모사 10 + 요청 모사 40, 모두 `getConnection` → 5 ms `pg_sleep` → 반납을 반복, 획득 대기 30초)를 20초 돌리며 획득마다 호출 시각·획득 시각을 기록한다. "추월" = 같은 풀에서 먼저 호출했고 아직 기다리는 스레드가 있는데 나중에 호출한 스레드가 먼저 획득한 경우(호출 간격 1 ms 초과만 셈). 5회 반복. (d) 앱과 같은 500 ms 연결 대기 상한: 요청 모사 스레드 40개(`getConnection` → 5 ms `pg_sleep` → 반납을 쉬지 않고 반복)와 worker 모사 스레드 10개(한 번의 폴링 = 위 세 단계 3번 연속, 그 뒤 1초 쉼)를 30초, 5회 돌려 군별 시도당 시간 초과 확률을 센다. 대조로 요청 모사 8개(풀 용량 미만)로 같은 실험을 5회 돌려 시간 초과가 0임을 확인한다(0이 아니면 측정이 무효).
+- 대상·부하·표집: EXP-106 프로토콜 B와 같다(앱 jar는 호스트 JVM `-Xms1g -Xmx1g`, PostgreSQL 18.6 컨테이너, 요청은 `GET /api/products?minPriceWon=1500&maxPriceWon=4000&limit=100`, k6 `constant-arrival-rate` 30초, 스크레이프는 창 시작·부하 끝·창 끝 3번, `jcmd Thread.print` 2초마다, 별도 `psql` 연결이 1초마다 `pg_stat_statements.calls`와 행 상태 개수를 읽음). 추가로 행 상태 개수(결제 복구 시도 합, RESERVED workflow 수, COMPLETED 재입고 수, 남은 webhook 수)를 1초마다 읽는다
+- 조건과 수준: worker 켬·끔 × 60·200 req/s, 켬에만 부하 없음(idle) 창. 창마다 같은 `seed.sql`을 먼저 돌린다(끔 조건에도 심으므로 DB 상태가 같다). JVM은 (반복, 조건)마다 새로 시작하고 10초 워밍업(20 req/s)을 버린다. 조건 순서는 반복마다 번갈아 한다
+- **깨끗한 창의 정의(실행 전 고정)**: 창 시작 직전의 `measure-lock.sh status`가 잠금 보유자 `PoolStarvation`, `load1 ≤ 12`, 라벨 `atlasexp=pool110` 말고 다른 라벨 컨테이너 0개이고, 창이 끝난 직후의 status에서도 다른 라벨 컨테이너가 0개일 때. 창마다 시작·끝 status 전문, 호스트 `ps` 기준 내 프로세스 밖의 CPU 합(공변량)을 기록한다. 이 정의를 못 지킨 창은 오염이며 머리표 집계에서 빼고 따로 표로 적는다. 깨끗한 창이 칸마다 n = 10에 도달할 때까지, 또는 예산(2026-11-26 23:00)까지 반복을 늘린다. 도달하지 못하면 도달한 n을 그대로 쓴다
+- 판정에 쓰는 정의: (a) 군별 무진행 = 그 군의 statement 호출 수 또는 행 상태 개수가 늘지 않은 연속 구간(DB 쪽, 풀을 쓰지 않는 연결). (b) 굶음 = 일감 잔량이 있고(심은 행이 남음) 요청 2xx가 같은 구간에 계속되는 동안 10초 이상 이어진 무진행. (c) 포화 창 = `hikaricp.connections.timeout` 증가분 > 0. (d) 요청 영향 = 켬 대 끔 2xx 건수의 중앙값 비와 정확 Mann-Whitney(양측)와 비의 부트스트랩 95% 구간(10000회 재표본)
+- 음성 대조군: 켬 조건에서 `product` 표에 ACCESS EXCLUSIVE 잠금을 22초 잡아 요청이 연결 10개를 점유하게 한다(60 req/s 20초, n = 3, 같은 깨끗한 창 규칙)
+- 연결 획득 순서 실험(H8): 앱과 같은 HikariCP 7.0.2·pgjdbc jar를 앱 jar에서 꺼내 단일 파일 Java 프로그램으로 같은 PostgreSQL에 붙는다(풀 10, 실제 연결). (a) 대기자 순서: 10개 연결을 모두 붙잡고 대기자 30개를 25 ms 간격으로 순서대로 도착시킨 뒤 50 ms마다 하나씩 반납, 연결을 받은 순서가 도착 순서와 같은지, 10회. (b) 끼어들기(barging)와 군 공정성: 50 스레드(worker 모사 10 + 요청 모사 40, 모두 `getConnection` → 5 ms `pg_sleep` → 반납을 반복, 획득 대기 30초)를 20초 돌리며 획득마다 호출 시각·획득 시각을 기록한다. "추월" = 같은 풀에서 먼저 호출했고 아직 기다리는 스레드가 있는데 나중에 호출한 스레드가 먼저 획득한 경우(호출 간격 1 ms 초과만 셈). 5회 반복. (d) 앱과 같은 500 ms 연결 대기 상한: 요청 모사 스레드 40개(`getConnection` → 5 ms `pg_sleep` → 반납을 쉬지 않고 반복)와 worker 모사 스레드 10개(한 번의 폴링 = 위 세 단계 3번 연속, 그 뒤 1초 쉼)를 30초, 5회 돌려 군별 시도당 시간 초과 확률을 센다. 대조로 요청 모사 8개(풀 용량 미만)로 같은 실험을 5회 돌려 시간 초과가 0임을 확인한다(0이 아니면 측정이 무효)
 
 ## 가설과 반증 조건 (실행 전 등록, 실행 뒤에 바꾸지 않는다)
 
@@ -53,24 +53,24 @@ EXP-106은 모든 창이 오염(다른 에이전트의 라벨 스택과 겹침, 
 
 60·200 req/s 깨끗한 창을 칸마다 4개 돌린 시점의 사실(이 값은 결과 절에도 있다): 호스트가 비어 있으면 200 req/s 30초(6000건)가 풀을 포화시키지 못한다(Hikari 시간 초과 0, 503 0, 켬·끔 2xx 비 1.000). 그래서 R1·H3·H7b가 시험하려던 "포화 중" 조건이 이 두 수준에서는 만들어지지 않았다. 아래는 그 사실을 본 뒤에 정한 추가 등록이며, 위 R1·R2·R2e·H3·H7b 규칙은 바꾸지 않고 포화 수준에 같은 임계로 한 번 더 적용한다.
 
-- 60·200 req/s 칸은 n = 10까지 계속한다(부모 지시로 검증 칸을 줄이지 않음). 이 문서의 앞 판은 "n = 4에서 멈춘다"고 썼으나 철회한다. 첫 구동 구간(n = 4)과 이어 채운 구간을 합쳐 집계한다. 첫 구간의 idle 창 하나는 시드 실패(`seed failed`)로 판정에서 뺐고(깨끗한 idle n = 3), 이어 채우는 구간은 시드를 최대 4번 재시도한다.
-- 포화 수준 "sat": 잠금과 깨끗한 창 규칙 아래에서 worker 끔 JVM으로 400, 800, 1600 req/s 30초를 한 창씩 시험해 Hikari 시간 초과 증가분이 처음으로 100 이상인 가장 낮은 수준을 sat으로 고른다(셋 다 아니면 1600). 그 뒤 sat에서 켬·끔 각 깨끗한 창 n = 10을 목표로 반복하고 예산(2026-11-26 22:55)에 닿으면 도달한 n으로 규칙을 적용한다(R2e는 n < 10이면 평가하지 않음). 두 단계는 한 구동기가 잠금 하에서 이어서 돌린다: sat 탐침과 sat 반복을 먼저, 그 뒤 60·200 req/s 채우기. 시험 창 3개는 판정에 쓰지 않는다.
-- sat 수준에 R1, R2, R2e, H3, H7a, H7b를 위 표 그대로 적용한다(H7b는 sat에서 idle 대비 ≥ 25%, 기준선은 깨끗한 idle 창). 이전 EXP-106의 오염 창 값은 판정에 쓰지 않는다.
-- 같은 문서의 H8b·H8d는 예비 실행으로 발동을 알고 등록했고(위 공개 절), 실제 실행에서도 발동했다. 이 사실이 앱에서 worker가 굶는다는 뜻은 아니며 sat 수준 R1이 그것을 시험한다.
+- 60·200 req/s 칸은 n = 10까지 계속한다(부모 지시로 검증 칸을 줄이지 않음). 이 문서의 앞 판은 "n = 4에서 멈춘다"고 썼으나 철회한다. 첫 구동 구간(n = 4)과 이어 채운 구간을 합쳐 집계한다. 첫 구간의 idle 창 하나는 시드 실패(`seed failed`)로 판정에서 뺐고(깨끗한 idle n = 3), 이어 채우는 구간은 시드를 최대 4번 재시도한다
+- 포화 수준 "sat": 잠금과 깨끗한 창 규칙 아래에서 worker 끔 JVM으로 400, 800, 1600 req/s 30초를 한 창씩 시험해 Hikari 시간 초과 증가분이 처음으로 100 이상인 가장 낮은 수준을 sat으로 고른다(셋 다 아니면 1600). 그 뒤 sat에서 켬·끔 각 깨끗한 창 n = 10을 목표로 반복하고 예산(2026-11-26 22:55)에 닿으면 도달한 n으로 규칙을 적용한다(R2e는 n < 10이면 평가하지 않음). 두 단계는 한 구동기가 잠금 하에서 이어서 돌린다: sat 탐침과 sat 반복을 먼저, 그 뒤 60·200 req/s 채우기. 시험 창 3개는 판정에 쓰지 않는다
+- sat 수준에 R1, R2, R2e, H3, H7a, H7b를 위 표 그대로 적용한다(H7b는 sat에서 idle 대비 ≥ 25%, 기준선은 깨끗한 idle 창). 이전 EXP-106의 오염 창 값은 판정에 쓰지 않는다
+- 같은 문서의 H8b·H8d는 예비 실행으로 발동을 알고 등록했고(위 공개 절), 실제 실행에서도 발동했다. 이 사실이 앱에서 worker가 굶는다는 뜻은 아니며 sat 수준 R1이 그것을 시험한다
 
 ## 두 번째 추가 사전 등록 (sat 수준 5개 창 뒤, "heavy" 수준 측정 전)
 
 sat 탐침 결과(깨끗한 창, 끔 조건): 400·800·1600 req/s를 보내도 앱이 처리한 요청은 약 330~400 req/s에서 포화하고(보낸 만큼 못 받아 k6가 도착을 버림) `hikaricp.connections.timeout`은 세 수준 모두 0이다. 이 요청(가격 필터 목록, 약 88 KB)은 앱 CPU·직렬화가 병목이어서 연결 점유 시간이 짧아 풀이 포화되지 않는다(`pg_stat_statements` 평균 15.7 ms × 약 375 req/s ≈ 연결 6개). 사전 등록한 sat 규칙(첫 100 이상)에 해당 수준이 없어 규칙대로 1600을 sat으로 쓴다(이것은 "요청 과부하이지만 풀 포화는 아님" 칸이고, 그 사실을 결과에 적는다). 풀 포화를 요청 부하만으로 만들 수 있는지 보려고 DB를 더 오래 쥐는 요청을 하나 더 등록한다.
 
-- 수준 "heavy": 요청 `GET /api/products?query=broad&limit=100`(부분 문자열 검색, 40,000개 상품 대상). 끔 조건으로 50, 100, 200, 400 req/s를 한 창씩 시험해 Hikari 시간 초과 증가분이 처음으로 100 이상인 가장 낮은 수준을 heavy로 고른다. 모두 아니면 "요청 부하만으로 풀 포화에 도달하지 못함(호스트·설정에서)"을 결과로 쓰고 heavy 칸은 400 req/s로 같은 규칙을 적용해 돌린다.
-- heavy에서 켬·끔 각 깨끗한 창 n = 10을 목표로 하고 R1, R2, R2e, H3, H7a, H7b를 같은 임계로 적용한다.
-- 실행 순서(잠금 효율): sat 반복 → 60·200 req/s 채우기 → heavy. 잠금 보유 한도(32분) 때문에 재대기가 끼어도 칸을 줄이지 않는다.
+- 수준 "heavy": 요청 `GET /api/products?query=broad&limit=100`(부분 문자열 검색, 40,000개 상품 대상). 끔 조건으로 50, 100, 200, 400 req/s를 한 창씩 시험해 Hikari 시간 초과 증가분이 처음으로 100 이상인 가장 낮은 수준을 heavy로 고른다. 모두 아니면 "요청 부하만으로 풀 포화에 도달하지 못함(호스트·설정에서)"을 결과로 쓰고 heavy 칸은 400 req/s로 같은 규칙을 적용해 돌린다
+- heavy에서 켬·끔 각 깨끗한 창 n = 10을 목표로 하고 R1, R2, R2e, H3, H7a, H7b를 같은 임계로 적용한다
+- 실행 순서(잠금 효율): sat 반복 → 60·200 req/s 채우기 → heavy. 잠금 보유 한도(32분) 때문에 재대기가 끼어도 칸을 줄이지 않는다
 
 ## 통제
 
-- 변경 없음 대조군: worker 끔 조건(같은 JVM 구성·같은 요청·같은 도착률·같은 심은 행).
-- 조건 순서를 반복마다 번갈아 호스트 변화가 한 조건에 몰리지 않게 한다.
-- 음성 대조군은 H5, 순서 실험 안에는 군을 바꾼 대조가 없으므로(H8c는 두 군이 같은 루프) 대칭 구성 자체가 대조다.
+- 변경 없음 대조군: worker 끔 조건(같은 JVM 구성·같은 요청·같은 도착률·같은 심은 행)
+- 조건 순서를 반복마다 번갈아 호스트 변화가 한 조건에 몰리지 않게 한다
+- 음성 대조군은 H5, 순서 실험 안에는 군을 바꾼 대조가 없으므로(H8c는 두 군이 같은 루프) 대칭 구성 자체가 대조다
 
 ## 대안
 
@@ -82,8 +82,8 @@ sat 탐침 결과(깨끗한 창, 끔 조건): 400·800·1600 req/s를 보내도 
 
 ## 사전 부검(pre-mortem)과 되돌리기
 
-- 실패 시나리오: (1) 호스트가 계속 오염 상태여서 깨끗한 창이 n = 10에 못 도달한다 → 도달한 n으로 규칙을 적용하고 구별 못 함으로 쓴다(위 규칙). (2) 시드 일감이 창 안에서 소진돼 진행 0이 굶음처럼 보인다 → 잔량이 0인 구간은 굶음에서 제외하고(정의 b의 "잔량") 소진 시각을 적는다. (3) 결제 복구 job이 실패 경로라 처리량이 일감 처리량이 아니다 → 결제는 시도 횟수 합을 진행으로 쓰고 완료율을 주장하지 않는다.
-- 되돌리기: 문서만의 변경이면 PR revert, 결함 수정이 들어가면 해당 커밋 revert.
+- 실패 시나리오: (1) 호스트가 계속 오염 상태여서 깨끗한 창이 n = 10에 못 도달한다 → 도달한 n으로 규칙을 적용하고 구별 못 함으로 쓴다(위 규칙). (2) 시드 일감이 창 안에서 소진돼 진행 0이 굶음처럼 보인다 → 잔량이 0인 구간은 굶음에서 제외하고(정의 b의 "잔량") 소진 시각을 적는다. (3) 결제 복구 job이 실패 경로라 처리량이 일감 처리량이 아니다 → 결제는 시도 횟수 합을 진행으로 쓰고 완료율을 주장하지 않는다
+- 되돌리기: 문서만의 변경이면 PR revert, 결함 수정이 들어가면 해당 커밋 revert
 
 ## 실행 기록과 편차 (사전 등록과 달라진 점)
 
@@ -185,24 +185,24 @@ sat 탐침 결과(깨끗한 창, 끔 조건): 400·800·1600 req/s를 보내도 
 
 ## 결정
 
-- ✓ 결정(가정): 설정(Hikari 풀 10, `connection-timeout` 500 ms, Tomcat 40, worker 풀 10 스레드)과 코드는 바꾸지 않는다. 근거: 깨끗한 창 41개에서 굶음 0, 요청 2xx 영향 없음(sat 0.977 [0.947, 1.027]), worker 처리량 저하는 CPU 과부하에서만(최저 16%) 나타나고 실패 없이 느려지는 형태다. 발동한 규칙(H3의 기계적 발동, H7b의 sat, H8b·c·d)은 발동으로 기록했고 아래 재검토 조건으로 연결한다. 결함으로 분류한 것이 없어 수정과 회귀 시험은 만들지 않았다(변이 확인 대상 없음). 이 PR에는 컴파일되는 코드 변경이 없어 `fullcheck.sh`를 돌리지 않았다.
-- 재검토 조건(수치, 어느 하나면 같은 하네스를 잠금 아래 load1 ≤ 12·다른 라벨 스택 없음으로 n ≥ 10 다시 돌린다): (1) 깨끗한 창에서 켬의 Hikari 시간 초과 증가분이 창당 100 이상이면서 어떤 worker 군이 10초 이상 무진행, (2) 운영 지표 `atlas.payment.recovery.oldest_due_age_seconds` 또는 `atlas.order.inventory.recovery.oldest_due_age_seconds`가 30초를 60초 넘게 초과, (3) `maximum-pool-size`·Tomcat `threads.max`·worker 풀 크기·`connection-timeout`을 바꾸는 PR, (4) 기존 worker 풀에 새 `@Scheduled` worker 추가, (5) 쓰기 트랜잭션이 요청 경로에서 연결을 오래 쥐는 기능 추가(이 실험이 시험하지 못한 조건).
-- 대안과 비교: worker용 별도 연결 풀이나 우선순위 큐는 H8d의 모형 불이익(약 14배)을 줄이겠지만 앱 창에서 불이익이 실제 굶음으로 나타난 증거가 없어 도입하지 않는다(AGENTS.md: 근거 없는 thread pool·구조 도입 금지).
+- ✓ 결정(가정): 설정(Hikari 풀 10, `connection-timeout` 500 ms, Tomcat 40, worker 풀 10 스레드)과 코드는 바꾸지 않는다. 근거: 깨끗한 창 41개에서 굶음 0, 요청 2xx 영향 없음(sat 0.977 [0.947, 1.027]), worker 처리량 저하는 CPU 과부하에서만(최저 16%) 나타나고 실패 없이 느려지는 형태다. 발동한 규칙(H3의 기계적 발동, H7b의 sat, H8b·c·d)은 발동으로 기록했고 아래 재검토 조건으로 연결한다. 결함으로 분류한 것이 없어 수정과 회귀 시험은 만들지 않았다(변이 확인 대상 없음). 이 PR에는 컴파일되는 코드 변경이 없어 `fullcheck.sh`를 돌리지 않았다
+- 재검토 조건(수치, 어느 하나면 같은 하네스를 잠금 아래 load1 ≤ 12·다른 라벨 스택 없음으로 n ≥ 10 다시 돌린다): (1) 깨끗한 창에서 켬의 Hikari 시간 초과 증가분이 창당 100 이상이면서 어떤 worker 군이 10초 이상 무진행, (2) 운영 지표 `atlas.payment.recovery.oldest_due_age_seconds` 또는 `atlas.order.inventory.recovery.oldest_due_age_seconds`가 30초를 60초 넘게 초과, (3) `maximum-pool-size`·Tomcat `threads.max`·worker 풀 크기·`connection-timeout`을 바꾸는 PR, (4) 기존 worker 풀에 새 `@Scheduled` worker 추가, (5) 쓰기 트랜잭션이 요청 경로에서 연결을 오래 쥐는 기능 추가(이 실험이 시험하지 못한 조건)
+- 대안과 비교: worker용 별도 연결 풀이나 우선순위 큐는 H8d의 모형 불이익(약 14배)을 줄이겠지만 앱 창에서 불이익이 실제 굶음으로 나타난 증거가 없어 도입하지 않는다(AGENTS.md: 근거 없는 thread pool·구조 도입 금지)
 
 ## 한계
 
-- 요청은 인증 없는 읽기(목록 가격 필터 약 88 KB, 부분 문자열 검색 약 88 KB) 두 종류뿐이고 쓰기 트랜잭션으로 연결을 오래 쥐는 요청은 측정하지 않았다. 이 호스트에서는 두 요청 모두 앱 CPU가 풀보다 먼저 포화해 "풀 포화"를 요청 부하로 만들지 못했다. 풀 포화에서의 worker 거동은 음성 대조군(표 잠금)과 모형 하네스(H8)로만 본다.
-- 재고 위치 API는 응답 스텁이고(JVM·DB 없음), 결제 복구 job은 실패 경로(주문 없음)다. 체크아웃 완료 worker와 만료 sweep은 일감 없이 빈 폴링이다.
-- H3의 판정은 "포화 창"의 정의(시간 초과 > 0)를 기계적으로 적용한 것이라 의미가 약하다.
-- H8은 앱이 아니라 같은 HikariCP 버전을 쓰는 모형이다. H8d의 요청 모사는 쉬지 않고 도는 40개로 앱의 Tomcat보다 가혹하다. 기전 문단은 소스를 읽은 추정이다.
-- 대부분의 값이 단일 호스트·단일 실행 세션의 값이라 확신도는 local-only다.
+- 요청은 인증 없는 읽기(목록 가격 필터 약 88 KB, 부분 문자열 검색 약 88 KB) 두 종류뿐이고 쓰기 트랜잭션으로 연결을 오래 쥐는 요청은 측정하지 않았다. 이 호스트에서는 두 요청 모두 앱 CPU가 풀보다 먼저 포화해 "풀 포화"를 요청 부하로 만들지 못했다. 풀 포화에서의 worker 거동은 음성 대조군(표 잠금)과 모형 하네스(H8)로만 본다
+- 재고 위치 API는 응답 스텁이고(JVM·DB 없음), 결제 복구 job은 실패 경로(주문 없음)다. 체크아웃 완료 worker와 만료 sweep은 일감 없이 빈 폴링이다
+- H3의 판정은 "포화 창"의 정의(시간 초과 > 0)를 기계적으로 적용한 것이라 의미가 약하다
+- H8은 앱이 아니라 같은 HikariCP 버전을 쓰는 모형이다. H8d의 요청 모사는 쉬지 않고 도는 40개로 앱의 Tomcat보다 가혹하다. 기전 문단은 소스를 읽은 추정이다
+- 대부분의 값이 단일 호스트·단일 실행 세션의 값이라 확신도는 local-only다
 
 ## 삭제한 파일의 내용
 
 이 PR은 구동·표집·분석 스크립트와 원자료(`*.jsonl`, `*.tsv`, k6 요약·CSV, 앱 로그)를 저장소에 올리지 않는다(`experiment-artifacts.md`). 방법과 정확한 명령은 아래에, 스크립트 본문은 그 뒤에 옮겼다. 본문은 실행에 쓴 파일에서 이 환경의 경로 문자열만 치환한 것이다(`$W2` 작업 폴더, `$W` EXP-106 작업 폴더에서 가져온 `load.js`, `$REPO` 이 저장소의 worktree, `$JDK25_HOME`, `$COLIMA_SOCK`, `$MEASURE_LOCK` 호스트 잠금 스크립트로 이 저장소에 없음). EXP-106의 `load.js`·`sampler_b.py`와 같은 파일을 쓰되 `sampler.py`는 DB 쪽 행 상태 관측을 더한 판이다. 로컬 경로와 계정명이 남지 않았음을 치환 뒤 검색으로 확인했다.
 
-- 환경: 앱 jar는 `./gradlew :atlas-application:bootJar -x test`(main `201f6361`), JDK 25 `-Xms1g -Xmx1g`, PostgreSQL 18.6 컨테이너(`max_connections=200`, `pg_stat_statements`), 카탈로그는 `load-tests/seed-catalog-read.sql`(sellers=100, products_per_seller=400). 구동 순서: `start-pg.sh`, `stub.py`, 그리고 `run_clean.py <out> <HH:MM> fifo,neg,matrix`(첫 구간), `TOPUP=1 python3 run_sat.py <out> <HH:MM>`(sat 탐침·반복과 채우기), `HEAVY_PATHS='/api/products?query=broad&limit=100' SAT_LEVEL=heavy PROBE_RATES=50,100,200,400 python3 run_sat2.py <out> <HH:MM>`(`run_sat2.py`는 `run_sat.py`에서 수준 이름·탐침 목록·채우기 단계를 환경 변수로 바꾼 사본이라 별도로 옮기지 않았다). 분석: `SEEDFAIL=u07-on-idle python3 analyze2.py <out> > x.tsv`, `python3 agg2.py raw1.tsv raw2.tsv raw3.tsv`, 표는 같은 TSV에서 만든 요약이다. 연결 획득 순서 실험은 앱 jar에서 꺼낸 `HikariCP-7.0.2`·`postgresql-42.7.14` jar로 `java -cp <jars>:<classes> Fifo <jdbcUrl> a 10 | b 5 20 | d 5 30 40 | d 5 30 8`.
-- 열 설명(`analyze2.py` TSV): `s200`·`s503`·`to`(클라이언트 5초 시간 초과)·`reset`은 k6 counter, `hk_timeout`은 창 시작·끝 스크레이프의 `hikaricp.connections.timeout` 차, `<worker>:iters/fail/succ`는 `tasks.scheduled.execution` 횟수와 worker 실패 counter 차, `sq:<군>:longest`는 `pg_stat_statements.calls`가 늘지 않은 최장 연속 초, `row:<유형>:per_s`는 행 상태 개수 증가율, `starved_n`은 일감이 남은 채 2xx가 이어진 10초 이상 무진행 구간 수, `http_blocked_mean`·`atlas_blocked_mean`은 덤프당 `HikariPool.getConnection`에 막힌 Tomcat·`atlas-*` 스레드 수 평균, `clean`은 위 깨끗한 창 정의.
+- 환경: 앱 jar는 `./gradlew :atlas-application:bootJar -x test`(main `201f6361`), JDK 25 `-Xms1g -Xmx1g`, PostgreSQL 18.6 컨테이너(`max_connections=200`, `pg_stat_statements`), 카탈로그는 `load-tests/seed-catalog-read.sql`(sellers=100, products_per_seller=400). 구동 순서: `start-pg.sh`, `stub.py`, 그리고 `run_clean.py <out> <HH:MM> fifo,neg,matrix`(첫 구간), `TOPUP=1 python3 run_sat.py <out> <HH:MM>`(sat 탐침·반복과 채우기), `HEAVY_PATHS='/api/products?query=broad&limit=100' SAT_LEVEL=heavy PROBE_RATES=50,100,200,400 python3 run_sat2.py <out> <HH:MM>`(`run_sat2.py`는 `run_sat.py`에서 수준 이름·탐침 목록·채우기 단계를 환경 변수로 바꾼 사본이라 별도로 옮기지 않았다). 분석: `SEEDFAIL=u07-on-idle python3 analyze2.py <out> > x.tsv`, `python3 agg2.py raw1.tsv raw2.tsv raw3.tsv`, 표는 같은 TSV에서 만든 요약이다. 연결 획득 순서 실험은 앱 jar에서 꺼낸 `HikariCP-7.0.2`·`postgresql-42.7.14` jar로 `java -cp <jars>:<classes> Fifo <jdbcUrl> a 10 | b 5 20 | d 5 30 40 | d 5 30 8`
+- 열 설명(`analyze2.py` TSV): `s200`·`s503`·`to`(클라이언트 5초 시간 초과)·`reset`은 k6 counter, `hk_timeout`은 창 시작·끝 스크레이프의 `hikaricp.connections.timeout` 차, `<worker>:iters/fail/succ`는 `tasks.scheduled.execution` 횟수와 worker 실패 counter 차, `sq:<군>:longest`는 `pg_stat_statements.calls`가 늘지 않은 최장 연속 초, `row:<유형>:per_s`는 행 상태 개수 증가율, `starved_n`은 일감이 남은 채 2xx가 이어진 10초 이상 무진행 구간 수, `http_blocked_mean`·`atlas_blocked_mean`은 덤프당 `HikariPool.getConnection`에 막힌 Tomcat·`atlas-*` 스레드 수 평균, `clean`은 위 깨끗한 창 정의
 
 ### 스크립트 본문
 

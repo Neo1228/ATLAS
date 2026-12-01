@@ -36,9 +36,9 @@ F1은 재현됐다. 결제 복구 기본값(시도 8회, backoff 1초부터 두 
 
 ## 결과
 
-- 시험 `PaymentRecoveryRetryBudgetIntegrationTest`(PostgreSQL, 실제 worker, PayPal stub 503, 운영 기본값을 main `application.yml`에서 읽음): 6시간 장애 뒤 회복하면 자동으로 진행, 3일 장애는 창에서 `RECOVERY_WINDOW_EXPIRED`(2회: claim 133·140회, 가상 86,475·86,526초), 버려진 claim 8회에서 `ABANDONED_CLAIMS`, 기록된 재시도는 버려진 claim으로 세지 않음.
-- 버려진 claim은 "lease 60초 안에 결과를 쓰지 못한 claim"이다. 강제 종료뿐 아니라 60초 넘는 GC 정지·DB 분할(인스턴스 여럿)에서도 생긴다. 살아 있는 느린 worker가 나중에 결과를 써도 한 번만 세고, 그 결과는 lease 토큰에 막혀 다시 잡은 인스턴스의 기록을 덮지 않는다(시험으로 확인). 같은 job에 그런 정지가 8번 겹치면 독이 든 job이 아니어도 멈추는 것이 이 한도의 비용이다.
-- 장애가 길면 job마다 PayPal 조회가 7.5~15분에 한 번 이어진다(1,000건이면 초당 약 1~2회).
+- 시험 `PaymentRecoveryRetryBudgetIntegrationTest`(PostgreSQL, 실제 worker, PayPal stub 503, 운영 기본값을 main `application.yml`에서 읽음): 6시간 장애 뒤 회복하면 자동으로 진행, 3일 장애는 창에서 `RECOVERY_WINDOW_EXPIRED`(2회: claim 133·140회, 가상 86,475·86,526초), 버려진 claim 8회에서 `ABANDONED_CLAIMS`, 기록된 재시도는 버려진 claim으로 세지 않음
+- 버려진 claim은 "lease 60초 안에 결과를 쓰지 못한 claim"이다. 강제 종료뿐 아니라 60초 넘는 GC 정지·DB 분할(인스턴스 여럿)에서도 생긴다. 살아 있는 느린 worker가 나중에 결과를 써도 한 번만 세고, 그 결과는 lease 토큰에 막혀 다시 잡은 인스턴스의 기록을 덮지 않는다(시험으로 확인). 같은 job에 그런 정지가 8번 겹치면 독이 든 job이 아니어도 멈추는 것이 이 한도의 비용이다
+- 장애가 길면 job마다 PayPal 조회가 7.5~15분에 한 번 이어진다(1,000건이면 초당 약 1~2회)
 
 ## 사전 등록에서 벗어난 판단
 
@@ -46,10 +46,10 @@ EXP-117 H10의 동기화 부분은 반증됐다(장애 20~40분·40~60분 최댓
 
 ## 롤백
 
-- 값만: `ATLAS_PAYMENT_RECOVERY_MAX_ATTEMPTS=8`이면 예전 동작(약 83~116초에 수작업). 버려진 claim 한도는 그대로 남는다.
-- 코드: 이 변경을 되돌려도 V12 열은 기본값 0이라 예전 코드와 함께 둘 수 있다. 열을 지우려면 새 마이그레이션으로 지운다(적용한 마이그레이션은 고치지 않는다).
+- 값만: `ATLAS_PAYMENT_RECOVERY_MAX_ATTEMPTS=8`이면 예전 동작(약 83~116초에 수작업). 버려진 claim 한도는 그대로 남는다
+- 코드: 이 변경을 되돌려도 V12 열은 기본값 0이라 예전 코드와 함께 둘 수 있다. 열을 지우려면 새 마이그레이션으로 지운다(적용한 마이그레이션은 고치지 않는다)
 
 ## 재검토 조건
 
-- `ABANDONED_CLAIMS`가 한 주에 1건이라도 나오면 그 job의 종료 원인부터 본다. 정상 배포에서 나오면 한도 8과 lease 60초를 다시 잰다.
-- PayPal 장애 중 복구 조회가 PayPal 429를 받으면 15분 상한을 다시 정한다.
+- `ABANDONED_CLAIMS`가 한 주에 1건이라도 나오면 그 job의 종료 원인부터 본다. 정상 배포에서 나오면 한도 8과 lease 60초를 다시 잰다
+- PayPal 장애 중 복구 조회가 PayPal 429를 받으면 15분 상한을 다시 정한다

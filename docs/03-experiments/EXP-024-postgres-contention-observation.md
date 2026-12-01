@@ -41,10 +41,10 @@ Admission expiry, inventory batch reservation, coupon reservation에서 의도�
 | Inventory selector | 93.747 · 100.952 · 96.688 · 103.212 | `transactionid` 4/4 | 대기 중 partial reservation 없음; 해제 후 2건 예약 및 pool capacity 보존 |
 | Coupon reservation | 47.229 · 23.007 · 56.788 · 82.041 | `transactionid` 4/4 | blocker 전 checkout 미완료; 해제 후 reserved count와 redemption ledger 일치, cap 보존 |
 
-- 각 경로의 sample 수는 4. 범위만 기술; percentile·평균·성능 순위 추론 없음.
-- 세 경로 모두 지정 blocker와 waiter PID 관계를 확인하고 blocker 해제 후 invariant 통과.
-- `transactionid`는 PostgreSQL에서 관측된 wait event. 이 결과만으로 lock 경합이 실제 서비스 병목이라고 결론 내릴 수 없음.
-- 전체 검증: `./gradlew --no-daemon clean check :atlas-application:bootJar` 성공 · 57 test suites · 273 tests · failure/error/skip 0.
+- 각 경로의 sample 수는 4. 범위만 기술; percentile·평균·성능 순위 추론 없음
+- 세 경로 모두 지정 blocker와 waiter PID 관계를 확인하고 blocker 해제 후 invariant 통과
+- `transactionid`는 PostgreSQL에서 관측된 wait event. 이 결과만으로 lock 경합이 실제 서비스 병목이라고 결론 내릴 수 없음
+- 전체 검증: `./gradlew --no-daemon clean check :atlas-application:bootJar` 성공 · 57 test suites · 273 tests · failure/error/skip 0
 
 ## 해석과 다음 판단
 

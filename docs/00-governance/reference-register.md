@@ -9,9 +9,9 @@
 
 ## 등록 기준
 
-- 현재 ADR·요구사항·실험에서 인용하는 외부 자료만 수록.
-- 각 항목에 사용 맥락과 적용 한계 기록.
-- REF ID는 재사용하지 않음. 제거한 항목의 번호는 비워 둠.
+- 현재 ADR·요구사항·실험에서 인용하는 외부 자료만 수록
+- 각 항목에 사용 맥락과 적용 한계 기록
+- REF ID는 재사용하지 않음. 제거한 항목의 번호는 비워 둠
 
 | ID | 제목 / 유형 | URL | 확인일 | ATLAS 적용 대상 | 제한점 / 상태 |
 |---|---|---|---|---|---|
@@ -92,26 +92,26 @@ REF-030~086, REF-087/089/092/094/095/096/097/098/099/100/101/102/103/104/105/106
 
 PayPal API·지역·계정·자금 흐름은 구현 시점의 공식 문서로 확인한다.
 
-- Authorization 유효 기간과 honor 기간은 결제 공급자 정책이며 ATLAS inventory TTL과 별개다.
-- Webhook 재전송 기간도 구매자 결제 단계 TTL·API 기한과 별개다.
+- Authorization 유효 기간과 honor 기간은 결제 공급자 정책이며 ATLAS inventory TTL과 별개다
+- Webhook 재전송 기간도 구매자 결제 단계 TTL·API 기한과 별개다
 
 ## 관련 문서
 
-- [ADR-0001](../02-decisions/adr/ADR-0001-architecture-style.md): D-037은 REF-023/050~052, D-038/D-039는 REF-050/053~058, D-040/D-041은 REF-059~067, D-043은 REF-068, Issue #75 검토는 REF-053~055/069~073을 참고한다. [ADR-0002](../02-decisions/adr/ADR-0002-runtime-technology-review.md)는 REF-059~086의 기술 선택 자료를 비교하며 자료별 적용 한계를 유지한다.
-- [EXP-014](../03-experiments/EXP-014-id-strategy-comparison.md)·[ADR-0007](../02-decisions/adr/ADR-0007-uuidv7-identifiers.md): REF-104/105는 UUIDv7 API 계약, REF-106은 다른 부하의 실측, REF-107은 key 크기와 public ID의 절충을 다룬다. 외부 측정은 ATLAS에서 재현되지 않았으며 ATLAS 실측 근거는 EXP-014뿐이다.
-- [요구사항과 미결정 범위](../01-requirements/requirements-index.md#project-context-and-scope): 합성 시나리오만 사용하며 실제 결제·보안·배포·운영 성능은 미승인.
-- [Seller-SKU 결정](../02-decisions/adr/ADR-0005-seller-sku-inventory-global-admission.md): D-049는 REF-023 재고 사례, REF-101 판매 집중 시 재고 처리, REF-102/103 대기열 순서·처리량 절충을 참고. 전역 FIFO/K는 외부 권고가 아니라 소유자 결정.
-- [ADR-0008](../02-decisions/adr/ADR-0008-catalog-cart-order-boundaries.md): D-063은 REF-109~111의 platform-specific Reorder/cancel 사례를 비교해, automatic Cart restore 대신 explicit Reorder와 Cart 충돌 확인을 선택. 사례 자료는 보편 규칙이 아님.
-- [ADR-0010](../02-decisions/adr/ADR-0010-order-fulfillment-lifecycle.md): REF-112는 결제 후 주문 여정, REF-113은 vendor-specific fulfillment 수명주기 사례. 단일 PAID Order당 fulfillment는 D-065 프로젝트 결정.
-- [ADR-0011](../02-decisions/adr/ADR-0011-gross-capture-settlement-ledger.md): D-066은 gross capture 이중기입의 owner decision. REF-027은 PostgreSQL 재시도·멱등 패턴 참고이며 회계 모델 근거는 아님.
-- [ADR-0012](../02-decisions/adr/ADR-0012-catalog-listing-order.md): REF-114는 다중 업무 유형별 상품 relevance ranking 사례이며, ATLAS 목록의 ID 정렬을 정당화하는 일반 규칙은 아님. D-067은 기존 query 응답의 재현성만 규정.
-- [ADR-0013](../02-decisions/adr/ADR-0013-pre-shipment-refund-recording.md): D-068은 OrderItem 환불 eligibility, snapshot 금액, 재고 복원과 ledger reversal을 결정. PayPal provider call과 결과 확인은 [D-081](decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md) 기준.
-- [ADR-0012](../02-decisions/adr/ADR-0012-catalog-listing-order.md): REF-115는 `limit=10` 기본값과 `100` 상한의 API 계약 사례일 뿐, ATLAS의 성능·용량 수치 근거가 아님.
-- [ADR-0014](../02-decisions/adr/ADR-0014-seller-inventory-capacity-adjustment.md): D-069은 재고 capacity 조정, audit, idempotency를 정한 소유자 정책.
-- [ADR-0015 초기 결제 progression](../02-decisions/adr/ADR-0015-initial-payment-progression.md): D-070은 초기 provider operation state·idempotency 기록. 현재 provider contract는 [D-081](decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md)에서 대체.
-- [ADR-0016](../02-decisions/adr/ADR-0016-buyer-wide-cart-multi-seller-checkout.md): REF-116은 business boundary 비교, REF-117은 modular monolith 비교. 기술·규모는 복사하지 않음.
-- [ADR-0018](../02-decisions/adr/ADR-0018-seller-order-shipments.md): REF-112의 Meituan 주문 여정과 REF-118의 전체·분할 출고 contract만 비교. Shipment·refund 경계는 소유자 결정이며 외부 사례의 업무·규모·성능을 일반화하지 않음.
-- [ADR-0019](../02-decisions/adr/ADR-0019-seller-product-categories.md): REF-119/120는 상품명 편차·분류 taxonomy evolution 사례를 제공. Seller-owned category·flat scope·PostgreSQL filtering은 D-074 소유자 결정이며 외부 pipeline/scale을 복사하지 않음.
-- [ADR-0020](../02-decisions/adr/ADR-0020-seller-settlement-statement.md): REF-121은 Seller 명세·대사 업무 흐름만 비교. 내부 ledger view·signed allocation·기간 cursor는 D-075 프로젝트 결정이며 외부 플랫폼 규모·아키텍처를 도입하지 않음.
-- [ADR-0021](../02-decisions/adr/ADR-0021-product-orderability-lifecycle.md): REF-122는 전역 Product status와 sales-channel availability를 분리한 Shopify 동작을 비교하며, ATLAS의 두 구매 channel과 상태 정책을 정하는 보편 사례로 일반화하지 않음.
-- [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md): REF-123/124는 Balance report schema·amount·identifier contract, REF-125는 Orders v2 capture ID 구분, REF-126은 Refund API ID 의미의 근거. 공개 자료는 보편적 Balance Record ID crosswalk이나 실제 merchant entitlement를 보증하지 않는다. ID 쪽은 실제 Sandbox 거래 기록으로 교차 검증했고([EXP-103](../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md)) 실제 보고서 확인은 Live gate LG-1([ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)).
+- [ADR-0001](../02-decisions/adr/ADR-0001-architecture-style.md): D-037은 REF-023/050~052, D-038/D-039는 REF-050/053~058, D-040/D-041은 REF-059~067, D-043은 REF-068, Issue #75 검토는 REF-053~055/069~073을 참고한다. [ADR-0002](../02-decisions/adr/ADR-0002-runtime-technology-review.md)는 REF-059~086의 기술 선택 자료를 비교하며 자료별 적용 한계를 유지한다
+- [EXP-014](../03-experiments/EXP-014-id-strategy-comparison.md)·[ADR-0007](../02-decisions/adr/ADR-0007-uuidv7-identifiers.md): REF-104/105는 UUIDv7 API 계약, REF-106은 다른 부하의 실측, REF-107은 key 크기와 public ID의 절충을 다룬다. 외부 측정은 ATLAS에서 재현되지 않았으며 ATLAS 실측 근거는 EXP-014뿐이다
+- [요구사항과 미결정 범위](../01-requirements/requirements-index.md#project-context-and-scope): 합성 시나리오만 사용하며 실제 결제·보안·배포·운영 성능은 미승인
+- [Seller-SKU 결정](../02-decisions/adr/ADR-0005-seller-sku-inventory-global-admission.md): D-049는 REF-023 재고 사례, REF-101 판매 집중 시 재고 처리, REF-102/103 대기열 순서·처리량 절충을 참고. 전역 FIFO/K는 외부 권고가 아니라 소유자 결정
+- [ADR-0008](../02-decisions/adr/ADR-0008-catalog-cart-order-boundaries.md): D-063은 REF-109~111의 platform-specific Reorder/cancel 사례를 비교해, automatic Cart restore 대신 explicit Reorder와 Cart 충돌 확인을 선택. 사례 자료는 보편 규칙이 아님
+- [ADR-0010](../02-decisions/adr/ADR-0010-order-fulfillment-lifecycle.md): REF-112는 결제 후 주문 여정, REF-113은 vendor-specific fulfillment 수명주기 사례. 단일 PAID Order당 fulfillment는 D-065 프로젝트 결정
+- [ADR-0011](../02-decisions/adr/ADR-0011-gross-capture-settlement-ledger.md): D-066은 gross capture 이중기입의 owner decision. REF-027은 PostgreSQL 재시도·멱등 패턴 참고이며 회계 모델 근거는 아님
+- [ADR-0012](../02-decisions/adr/ADR-0012-catalog-listing-order.md): REF-114는 다중 업무 유형별 상품 relevance ranking 사례이며, ATLAS 목록의 ID 정렬을 정당화하는 일반 규칙은 아님. D-067은 기존 query 응답의 재현성만 규정
+- [ADR-0013](../02-decisions/adr/ADR-0013-pre-shipment-refund-recording.md): D-068은 OrderItem 환불 eligibility, snapshot 금액, 재고 복원과 ledger reversal을 결정. PayPal provider call과 결과 확인은 [D-081](decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md) 기준
+- [ADR-0012](../02-decisions/adr/ADR-0012-catalog-listing-order.md): REF-115는 `limit=10` 기본값과 `100` 상한의 API 계약 사례일 뿐, ATLAS의 성능·용량 수치 근거가 아님
+- [ADR-0014](../02-decisions/adr/ADR-0014-seller-inventory-capacity-adjustment.md): D-069은 재고 capacity 조정, audit, idempotency를 정한 소유자 정책
+- [ADR-0015 초기 결제 progression](../02-decisions/adr/ADR-0015-initial-payment-progression.md): D-070은 초기 provider operation state·idempotency 기록. 현재 provider contract는 [D-081](decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md)에서 대체
+- [ADR-0016](../02-decisions/adr/ADR-0016-buyer-wide-cart-multi-seller-checkout.md): REF-116은 business boundary 비교, REF-117은 modular monolith 비교. 기술·규모는 복사하지 않음
+- [ADR-0018](../02-decisions/adr/ADR-0018-seller-order-shipments.md): REF-112의 Meituan 주문 여정과 REF-118의 전체·분할 출고 contract만 비교. Shipment·refund 경계는 소유자 결정이며 외부 사례의 업무·규모·성능을 일반화하지 않음
+- [ADR-0019](../02-decisions/adr/ADR-0019-seller-product-categories.md): REF-119/120는 상품명 편차·분류 taxonomy evolution 사례를 제공. Seller-owned category·flat scope·PostgreSQL filtering은 D-074 소유자 결정이며 외부 pipeline/scale을 복사하지 않음
+- [ADR-0020](../02-decisions/adr/ADR-0020-seller-settlement-statement.md): REF-121은 Seller 명세·대사 업무 흐름만 비교. 내부 ledger view·signed allocation·기간 cursor는 D-075 프로젝트 결정이며 외부 플랫폼 규모·아키텍처를 도입하지 않음
+- [ADR-0021](../02-decisions/adr/ADR-0021-product-orderability-lifecycle.md): REF-122는 전역 Product status와 sales-channel availability를 분리한 Shopify 동작을 비교하며, ATLAS의 두 구매 channel과 상태 정책을 정하는 보편 사례로 일반화하지 않음
+- [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md): REF-123/124는 Balance report schema·amount·identifier contract, REF-125는 Orders v2 capture ID 구분, REF-126은 Refund API ID 의미의 근거. 공개 자료는 보편적 Balance Record ID crosswalk이나 실제 merchant entitlement를 보증하지 않는다. ID 쪽은 실제 Sandbox 거래 기록으로 교차 검증했고([EXP-103](../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md)) 실제 보고서 확인은 Live gate LG-1([ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md))

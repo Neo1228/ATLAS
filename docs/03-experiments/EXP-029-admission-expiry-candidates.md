@@ -8,11 +8,11 @@ Admission expiry worker는 due ticket rows에서 seller-SKU를 읽고 pair별 bu
 
 ## 환경·데이터·workload
 
-- PostgreSQL 18.6 disposable container, single session, image defaults.
-- `admission_ticket` 1,000,000 rows: 500,000 due (`WAITING`), 500,000 future expiry.
-- Seller 100명 × SKU 10,000 조합; due/future ticket 분포 균등.
-- Candidate page: `status IN ('WAITING','CHECKOUT_ACTIVE')`, `expires_at <= CURRENT_TIMESTAMP`, `ORDER BY expires_at,ticket_id`, `LIMIT 200`.
-- Cursor page는 첫 page의 마지막 `(expires_at,ticket_id)` 이후 tuple comparison을 사용.
+- PostgreSQL 18.6 disposable container, single session, image defaults
+- `admission_ticket` 1,000,000 rows: 500,000 due (`WAITING`), 500,000 future expiry
+- Seller 100명 × SKU 10,000 조합; due/future ticket 분포 균등
+- Candidate page: `status IN ('WAITING','CHECKOUT_ACTIVE')`, `expires_at <= CURRENT_TIMESTAMP`, `ORDER BY expires_at,ticket_id`, `LIMIT 200`
+- Cursor page는 첫 page의 마지막 `(expires_at,ticket_id)` 이후 tuple comparison을 사용
 
 ## 결과
 
@@ -25,10 +25,10 @@ V41 index는 **39 MB** for 1,000,000 active rows (including future-expiry rows i
 
 ## Interpretation and limits
 
-- The old index ordered only by `expires_at`; equal-expiry rows needed `Incremental Sort` by `ticket_id`. The cursor condition also caused the plan to scan/sort a large due range on each page.
-- The composite keyset index orders both filter/cursor columns and lets PostgreSQL stop after 200 rows. This directly enables cursor progression across ticks, including busy pairs.
-- The service deduplicates candidate rows by seller-SKU within each window and advances its process-local cursor to the last consumed ticket. Restart resets the cursor; processing is idempotent, so it starts safely from the beginning.
-- Results are local warm-cache SQL timings, single session, synthetic distribution. Index write amplification, high-concurrency lock waits, production skew, and HTTP latency were not measured.
+- The old index ordered only by `expires_at`; equal-expiry rows needed `Incremental Sort` by `ticket_id`. The cursor condition also caused the plan to scan/sort a large due range on each page
+- The composite keyset index orders both filter/cursor columns and lets PostgreSQL stop after 200 rows. This directly enables cursor progression across ticks, including busy pairs
+- The service deduplicates candidate rows by seller-SKU within each window and advances its process-local cursor to the last consumed ticket. Restart resets the cursor; processing is idempotent, so it starts safely from the beginning
+- Results are local warm-cache SQL timings, single session, synthetic distribution. Index write amplification, high-concurrency lock waits, production skew, and HTTP latency were not measured
 
 ## Reproduction
 
