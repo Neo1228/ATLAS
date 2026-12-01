@@ -4,7 +4,7 @@
 > 하네스 동작·실행 방법: 문서 끝 "삭제한 파일의 내용" 절
 > 복원: 커밋 `546d8002` 이후 이력
 
-**상태**
+상태
 
 - 로컬 합성 구매자 모형
 - 실제 서비스·PostgreSQL 위 가상 시계 실행
@@ -371,6 +371,7 @@ H1/H2/H4 상세 수치:
 - 시작 후 포기율 0%: K=20, TTL 120초 이상 60/60, 효과 소멸
 - 비용: 대기 p95 686 가상초(K=20, TTL 300초), 대기 만료 97.8명
 - K=100: 손실 0, `sold_out` 210.2명
+
 1. **TTL: 한 값, 두 한도(코드·측정)**
 
 - 대기 한도: 클수록 유리, 시작 한도: 작을수록 유리
@@ -379,23 +380,27 @@ H1/H2/H4 상세 수치:
 - 시작 한도 30초 분리(n=3), K=20/TTL 120초: 대기 만료 214.7 → 172.3명
 - 같은 조건: 낭비 84.5/82.7%, `lost_slow_start` 0/4.7명, 접수 42.7/45.3
 - 이득: 낭비·대기 손실 감소, 대가: 느린 시작자 손실
+
 1. **시작 후 slot·재고: TTL이 아닌 10분 window(코드/측정)**
 
 - 시작 후 포기율 20%: slot 시간의 34~76%가 10분 window 만료로 종료
 - K=50, TTL 300초 접수: 10분 45.3, 5분 49.3, 2분 56.7
 - 포기 구매자 취소 호출: 60.0(재고 전부), n=3
 - 서버의 무취소 포기 감지 경로: 코드 0(결정은 같은 절)
+
 1. **TTL 하한: 느린 시작자 손실(측정, 모형 의존)**
 
 - T1 p95 약 27초 모형, TTL 30초: `lost_slow_start` K≥50 7.0~10.0명, K 5~20 0.4~2.2명
 - TTL 60초: 0~0.2명, TTL ≥120초: 0명
 - 방향: 구매자 시작 시간 p99 수준까지 TTL 필요성
 - 실제 분포 0, 값 미정
+
 1. **K×TTL: 대기 손실 결정(측정)**
 
 - `lost_queue_expired` 0: K=50/TTL 300초, K=100/TTL ≥60초뿐
 - K=5, TTL 300초: 평균 263.2/300명 손실
 - K=5~10: 도착 속도(30초 300명) 미소화
+
 1. **순번: 위반 0, 재진입 ticket 전역 대기열 끝 부착 확인**
 
 - 재진입 ticket 포함 `tickets` 평균 300~645
@@ -410,7 +415,7 @@ H1/H2/H4 상세 수치:
 | [P2] | PayPal Payments API v2 OpenAPI 명세 v2.12([paypal-rest-api-specifications `payments_payment_v2.json`](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/payments_payment_v2.json)) | 원본 JSON을 받아 `reauthorize`, `void`, `authorization` 정의·예시 확인 |
 | [P3] | PayPal Orders API v2 OpenAPI 명세 v2.32([`checkout_orders_v2.json`](https://github.com/paypal/paypal-rest-api-specifications/blob/main/openapi/checkout_orders_v2.json)) | 원본 JSON에서 `authorization.expiration_time` 정의 확인 |
 
-**열었지만 본문 0(not confirmed)**
+열었지만 본문 0(not confirmed)
 
 - developer.paypal.com API 레퍼런스 3페이지(`/docs/api/payments/v2/`, `/docs/api/orders/v2/`, `/api/orders/v2/definitions/authorization_status`)
 - [P1] 링크 honor period 안내(`/docs/checkout/advanced/authorization-honor/`)
@@ -456,7 +461,7 @@ H1/H2/H4 상세 수치:
 | **새** `PayPal-Request-Id`로 void 재전송 | 422 `PREVIOUSLY_VOIDED` |
 | void 뒤 capture | 422 `AUTHORIZATION_VOIDED` |
 
-**관찰하지 못한 것(not confirmed)**
+관찰하지 못한 것(not confirmed)
 
 - honor 종료 뒤 capture 결과(3일 대기 필요)
 - 3일 이후 reauthorize 성공 경로
@@ -493,7 +498,7 @@ PayPal authorization 생성 조건·repo 동작
 | 24시간 뒤 | `NEEDS_REVIEW`, reauthorize 0, 3일 초과 시 honor 보장 밖 | [P1] "capture ... 3-day honor period" / 코드 강제 0 |
 | 만료·void authorization repo 동작 | `voidAuthorization`: 모든 `RestClientException` → `PayPalUnavailableException`, 같은 Request-Id 204, 새 ID 422 | `PayPalRestClient`, Sandbox 관찰, 요청 ID 상실 경로 미실행 |
 
-**margin 해석**
+margin 해석
 
 - repo 소비 시간: 승인 전 40분(honor 밖), authorize 뒤 초 단위, 불명 시 복구 window 최대 24시간
 - honor 3일 대비: 정상 경로 무시 가능, 복구 경로 24시간 = 3일의 1/3
@@ -720,6 +725,7 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 - 변형: 시작 한도, 도착 60초, 시작 전 포기 50%
 - 변형: 구매자 600, 재고 120. 불변식 위반 0
 - 해석: 값 변화 = 손실 구성, 안전 아님(H3 동종)
+
 1. **재진입 확률·생각 시간: 순위 불변(측정)**
 
 - 접수 순위 상관: 재진입 0.30·0.90 1.00, 생각 시간 2배 1.00
@@ -728,6 +734,7 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 - K=50/TTL 30초 대기 만료 86.7 → 150.3명
 - 재진입 0.90: K=5/TTL 300초 접수 23.7/29.3, K=20/TTL 300초 대기 만료 104.0/80.7명
 - K=50, TTL 120·300초: 접수 45.3 불변(한도 = 시작 후 포기 예약)
+
 1. **생각 시간 2배: 관찰 4·5 값 변경(측정, 수정)**
 
 - 관찰 5의 "`lost_queue_expired` 0 = K=50/TTL 300초, K=100/TTL ≥60초": 기본 시간 한정
@@ -735,6 +742,7 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 - `lost_slow_start` TTL 30초: K=50 6.0/26.0명, K=20 2.0/7.0명
 - 접수: K=20/TTL 30초 34.3/22.7, K=5/TTL 30초 9.7/5.7
 - 결론: TTL 하한(관찰 4)은 T1 분포 의존, 값 아닌 의존성 확인
+
 1. **window·포기 시 취소: 접수 상한 최대 변동(측정)**
 
 - K=50 접수 한도 45.3: 시작 후 포기의 10분 예약 점유
@@ -747,6 +755,7 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 - window 120초: K=20/TTL 120초 59.3, TTL 300초 59.7
 - 취소 시각: 시작 후 T2 경과, 전 시작 후 포기 취소 가정(상한), `orders.cancel` 실호출 27칸 오류 0
 - 무취소 포기(탭 닫기) 감지 코드: repo 0(아래 결정)
+
 1. **시작 한도 분리: 대기 손실·낭비 감소, 접수 불변, 느린 시작자 손실(측정/에뮬레이션)**
 
 - 시작 한도 30초, TTL은 대기 한도
@@ -756,6 +765,7 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 - 접수: K=20/TTL 120초 42.7/45.3, K=20/TTL 300초 57.3/51.3, K=50 45.3/45.0(방향 불일정)
 - 상한: 재고 60 아닌 시작 후 포기 예약, 접수 증가 0(해석)
 - 판단: 구매자 시작 시간 분포 필요(값 미정 결론 유지)
+
 1. **품절 재진입: 접수 불변, ticket만 증가(측정)**
 
 - 기본(재진입 0.70·최대 2회): K=20/TTL 300초 접수 57.3 → 56.0, K=50 45.3 불변, `sold_out` 불변
@@ -769,7 +779,7 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 | 재진입 1.0, 최대 60회, 품절 구매자 이탈 | 0 | 0 | 0 | 0 | 0 | 45.3 [41-50] | 208.3 [203-212] | 0.0 [0-0] | 300.0 [300-300] | 139.2 [124.26-153.28] |
 | 재진입 1.0, 최대 60회, 품절 구매자도 재진입 | 0 | 0 | 0 | 0 | 567 | 60.0 [60-60] | 0.0 [0-0] | 0.0 [0-0] | 9260.7 [9129-9459] | 1649.1 [1290.5-1834.47] |
 
-**관찰 7. 품절 구매자 계속 재진입: 접수 재고 상한, admission 부하 증가(측정, 모형 의존)**
+관찰 7. 품절 구매자 계속 재진입: 접수 재고 상한, admission 부하 증가(측정, 모형 의존)
 
 - K=50/TTL 300초, n=3: 접수 45.3 → 60.0[60-60]
 - `tickets`: 300.0 → 9,260.7(약 31배)
@@ -781,7 +791,7 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 - 부하: 9,260.7 join / 가상 2,700초 ≈ 3.4 join/s
 - 값 성격: 재진입 60회·모형 값, 실제 새로고침 행동 미정(범위 결정 표 도착/포기 행과 같은 재검토 조건)
 
-**관찰 8. 도착·구매자/재고 비/시작 전 포기 50%(bot 대용) 영향(측정)**
+관찰 8. 도착·구매자/재고 비/시작 전 포기 50%(bot 대용) 영향(측정)
 
 - 도착 60초: 접수 기준 ±2.7(K=20/TTL 30초 34.3 → 37.0), 1위 K=20/TTL 300초 55.7(기준 57.3), 상관 0.95
 - 구매자 600명(재고 60): 접수 ±3.7, K=5~20 처리량 한도
