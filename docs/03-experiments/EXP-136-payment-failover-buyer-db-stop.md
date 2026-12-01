@@ -15,7 +15,8 @@
 - ADR-0120: `payment_attempt`의 PostgreSQL claim으로 provider 단계 중복 실행 차단
 - `settlement_journal`: checkout·attempt unique 제약으로 capture 원장 중복 차단
 - inventory-location 예약: `(fulfillment_location_id, idempotency_key)` unique와 상태 전이로 재시도 흡수
-- 그러나 한 구매자의 checkout·PayPal capture·재고 claim·원장 적용 구간에서 buyer-side PostgreSQL을 정지·재기동했을 때 이 세 장치가 함께 수렴하는지 확인한 하네스는 0건
+- 그러나 한 구매자의 checkout·PayPal capture·재고 claim·원장 적용 구간에서 buyer-side PostgreSQL을 정지·재기동했을 때
+- 이 세 장치가 함께 수렴하는지 확인한 하네스는 0건
 
 이 실험은 결제 성공을 전제로, `order-postgres`만 정지. location DB와 PayPal 스텁은 생존. 질문은 하나. **정지 지점 이후 복구가 주문 PAID 1회, capture 원장 1건, 재고 예약 CLAIMED(또는 RELEASED) 1건으로 수렴하는가.**
 
@@ -48,7 +49,7 @@ docker
 ```
 
 - 구매자 1명·판매자 1명·SKU 1개·location 1개, 수량 1, 가격 10,000 KRW
-- PayPal 스텁은 create/get/authorize/capture만 구현하고 capture는 authorization id당 capture id 하나를 반환
+- PayPal 스텁은 create/get/authorize/capture만 구현하고, capture는 authorization id당 하나를 반환
   - `GET order`는 authorize 전 `APPROVED`, 뒤 `COMPLETED`
   - 구매자 승인 UI 모사 0건(승인 완료로 간주)
 - 앱은 원격 재고 예약 모드(`atlas.order-inventory-reservation.enabled=true`)로 기동
@@ -175,7 +176,7 @@ SELECT count(*) FROM inventory_reservation
 WHERE order_id = :order_id AND status IN ('RESERVED', 'EXPIRED', 'RELEASED', 'CANCELLED');
 ```
 
-S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provider_capture_id`, `authorization_id`를 비교. S2는 `capture_http_calls`를 기록. A1은 구매자 토큰으로 `GET /api/checkouts/{id}`를 독취. SQL은 `harness.py`가 실행하고 `result.json`에 같은 문자열을 기록.
+S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provider_capture_id`·`authorization_id`를 비교하고, S2는 `capture_http_calls`를 기록. A1은 구매자 토큰으로 `GET /api/checkouts/{id}`를 독취하며, SQL은 `harness.py`가 실행해 `result.json`에 같은 문자열을 기록.
 
 ## 결과
 
@@ -221,7 +222,9 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 ## 판단
 
-**`authorized` arm에서 정지 후 복구가 주문 PAID 1회·capture 원장 1건·예약 CLAIMED 1행으로 수렴(H1–H4 반증 실패), 자동 복구 39.95초·실패 0건.**
+**`authorized` arm에서 정지 후 복구가 주문 PAID 1회·capture 원장 1건·예약 CLAIMED 1행으로 일치(H1–H4 반증 실패)**
+
+- 자동 복구 39.95초, 실패 0건
 
 - `capture-before-ledger`와 `claim-before-commit`은 미실행 → 해당 지점의 원장·예약 split은 이 결과로 주장 0건
   - 두 arm은 서로 다른 불변식(O4–O8, O9–O10)을 겨냥
@@ -231,7 +234,7 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 최종 측정 전에 하네스 자체 결함 세 건을 실행 로그로 확인해 수정. 이는 응용 결함이 아니며 최종 실행 결과에는 미포함.
 
-1. 승인 URL이 `?token=`을 포함하지 않아 하네스가 PayPal order id 파싱 실패. 스텁 승인 링크를 `?token=<order_id>`로 수정.
+1. 승인 URL이 `?token=`을 포함하지 않아 하네스가 PayPal order id 파싱에 실패해, 스텁 승인 링크를 `?token=<order_id>`로 수정.
 2. PayPal 클라이언트가 create-order 본문을 chunked transfer로 보내 스텁이 금액을 `0.00`으로 독취. 스텁이 chunked body를 읽도록 수정.
 3. 불변식 SQL이 여러 값을 `||`로 한 컬럼에 합쳤는데 하네스가 컬럼을 나눠 읽어 `ledger_balanced`·`recovery_jobs_settled`·`stock_conserved`에서 `int()` 파싱이 실패. `split('|')`로 수정, L4는 boolean text를 `t/f`로 고정.
 

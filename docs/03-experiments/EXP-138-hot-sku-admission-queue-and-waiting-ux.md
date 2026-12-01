@@ -51,7 +51,8 @@
 
 측정 조건: Apple M3 Pro, Colima VM 8 vCPU, PostgreSQL 18.6 container.
 
-- H1/H2: Spring Boot 전체 context와 Testcontainers에서 구매자 200명·재고 100·K=10·기본 TTL 120초로 gate off/on을 번갈아 3회씩 실행
+- H1/H2: Spring Boot 전체 context와 Testcontainers에서 구매자 200명·재고 100·K=10·기본 TTL 120초 구성
+- gate off/on을 번갈아 3회씩 실행
 - H3: 같은 PostgreSQL 18.6에 `admission_ticket` 50,000 WAITING 행과 `admission_ticket_fifo_idx`를 만들고 위치 질의를 분위마다 5회 실행
 - 실행 창 load1은 8.2~9.5였고 다른 라벨(`tr`) stack이 함께 가동 중 → **시간 값은 결론 미사용, 건수·행·버퍼만 사용.**
 
@@ -76,7 +77,8 @@
 
 - gate 없음: 성공 100건만 행을 남기고, 거절 100건은 행을 남기지 않지만 재고 행 잠금·예약 시도를 위해 transaction을 사용. `pg_stat_database`의 시도당 transaction은 **1.92~2.90건**으로 회차 변동이 큰 값
 - gate 있음: `QUEUE_*`로 끝난 181~184명은 `buyer_checkout`·`purchase_order`·`inventory_reservation` 행을 **0건** 생성
-  - 시도당 transaction은 **0.645~2.17건**으로 변동해 baseline보다 작다는 주장 불가(회차 5는 2.17로 baseline 1.92보다 컸다)
+  - 시도당 transaction은 **0.645~2.17건**으로 변동해 baseline보다 작다는 주장 불가
+  - 회차 5는 2.17로 baseline 1.92 초과
   - ticket 없는 checkout도 gate 확인을 위해 transaction을 열고 롤백하기 때문
 - 동시에 slot을 쥔 ticket은 네 회차 모두 **정확히 10개**. 성공이 16~19건인 것은 실행 중 slot이 반납되며 대기 ticket이 승격됐기 때문이며, K를 넘는 동시 진입은 0건
 - 모든 회차에서 `available + RESERVED/CLAIMED = 100`이고 초과 판매 0건
@@ -99,7 +101,8 @@
 | 49,999 | 7.282 | 8.922 | 810 | 0 |
 
 - 질의 계획은 `Index Only Scan using admission_ticket_fifo_idx`, heap fetch 0. 비용은 앞선 대기 수에 거의 선형
-- 50,000번째 대기자의 위치 조회 한 번이 810 buffer·7.28ms → 50,000명이 1초마다 폴링하면 초당 약 4천만 buffer와 364 CPU-초 필요
+- 50,000번째 대기자의 위치 조회 한 번이 810 buffer·7.28ms
+- 50,000명이 1초마다 폴링하면 초당 약 4천만 buffer와 364 CPU-초 필요
 - 대기 ticket 수를 K로 묶고 `Retry-After`(2~30초)로 폴링을 제한하지 않으면 위치 UX 성립 불가
 
 ### H4: 대기 계약
@@ -109,7 +112,11 @@
 
 ## 판단
 
-**H1·H3 유지. H2는 transaction 감소 조항만 회차 5에서 반증(gate 2.17 > baseline 1.92), 동시 slot ≤K·대기자 주문·예약 행 0은 유지 → 채택 근거는 "재고 경합 동시 도달 K 제한 + 대기자 durable 행 0"으로 한정.**
+**H1·H3 유지.**
+
+- H2는 transaction 감소 조항만 회차 5에서 반증(gate 2.17 > baseline 1.92)
+- 동시 slot ≤K·대기자 주문·예약 행 0은 유지
+- 채택 근거는 "재고 경합 동시 도달 K 제한 + 대기자 durable 행 0"으로 한정
 
 ## 한계
 

@@ -19,7 +19,8 @@
 1. **판매자 표시가 유일한 진입점.**
    - 기존 `PUT /api/sellers/{sellerId}/skus/{skuId}/admission-policy`로 K를 설정한 뒤 `PUT .../admission-policy/hot`으로 `hot_sku=true` 설정
    - 표시가 없으면 장바구니 경로는 지금과 완전히 동일. 재고 수량 자동 판정 미적용
-   - 재고 조회는 경로마다 다른 캐시·원격 값을 쓰므로 "재고 100 이하"를 게이트 조건으로 삼으면 같은 SKU가 인스턴스마다 다르게 라우팅 → 판매자 의도를 정본으로 설정
+   - 재고 조회는 경로마다 다른 캐시·원격 값을 쓰므로 "재고 100 이하"를 게이트 조건으로 삼으면 같은 SKU가 인스턴스마다 다르게 라우팅
+   - 따라서 판매자 의도를 정본으로 설정
 2. **기존 queue를 Campaign 없이 재사용.** 새 표·새 큐·Redis 미생성.
    - 재사용 대상: `admission_counter`·Seller-SKU 전역 FIFO·`admission_ticket`·checkout slot·만료 sweep·tombstone 정리
    - `admission_ticket.campaign_id`를 NULL로 허용 → Campaign 없는 ticket의 멱등 키는 `(seller_id, sku_id, idempotency_key)` unique
@@ -45,11 +46,13 @@
 
 ### 문제
 
-- Campaign 경로는 Seller-SKU별 FIFO ticket과 제한된 checkout slot(K)으로 동시 진입을 차단 → 일반 상점(`ONLINE_STORE`)의 장바구니 checkout에는 같은 보호가 없는 상태
+- Campaign 경로는 Seller-SKU별 FIFO ticket과 제한된 checkout slot(K)으로 동시 진입을 차단
+- 일반 상점(`ONLINE_STORE`)의 장바구니 checkout에는 같은 보호가 없는 상태
 - 재고 100인 SKU에 2,000 checkout/s가 도착하면 승인 불가능한 요청도 `buyer_checkout`·`purchase_order`·`inventory_reservation` 트랜잭션을 만들고 재고 행 잠금을 기다린 뒤 409로 종료
   - ADR-0066이 같은 구조를 주문 workflow에서 측정: 거절 주문당 약 5.6~5.9 transaction
 - 구매자는 실패 이유와 기다릴 위치를 모르고 즉시 재시도
-- 기존 ticket 조회는 Seller-SKU 전역 `sequence`만 반환 → 대기자 50,000명이 1초마다 조회하면 조회 부하 50,000/s, "내 앞에 몇 명인가" 질의는 대기 수에 비례해 증가
+- 기존 ticket 조회는 Seller-SKU 전역 `sequence`만 반환
+- 대기자 50,000명이 1초마다 조회하면 조회 부하 50,000/s이고, "내 앞에 몇 명인가" 질의는 대기 수에 비례해 증가
 - 위치를 알려 주더라도 이 대기열을 TTL 안에 비우지 못하면 정확한 ETA 약속 불가
 
 ### 확인한 근거와 수치
