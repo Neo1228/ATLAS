@@ -1,6 +1,6 @@
 # EXP-139: 플래시 세일 읽기 폭주에서 카탈로그 읽기 경로가 어디서 포화되고, 어떤 수단이 가장 싸게 목표를 넘는가
 
-- 상태: ✓ 2 인스턴스 arm 측정 완료(load1 > 8 오염 표시). 1 인스턴스·수정 전 엣지 arm은 미실행.
+- 상태: ✓ 2 인스턴스 arm 클린 창 재측정 완료(arm 시작 load1 < 8). 1 인스턴스·수정 전 엣지 arm은 미실행.
 - 날짜: 2026-11-30
 - 관련: [#820](https://github.com/Neo1228/ATLAS/issues/820), [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0053](../02-decisions/adr/ADR-0053-shared-infra-adoption-gates.md), [ADR-0125](../02-decisions/adr/ADR-0125-public-search-shared-cache.md), D-215, [EXP-035](EXP-035-single-node-limit-and-horizontal-scaling.md), [EXP-038](EXP-038-scale-out-limits-and-infra.md), [EXP-126](EXP-126-product-search-common-gram-top-tier.md), [EXP-135](EXP-135-product-search-http-mixed-load.md)
 
@@ -87,16 +87,51 @@
 - b1: 앱 두 대가 각각 2코어의 약 55%만 쓰는데도 PostgreSQL이 192%/207%로 상한에 붙어 42%만 완료됐다. 앱을 2대로 늘려도 DB가 그대로면 처리량이 늘지 않는다는 것을 같은 창에서 보여 준다.
 - b2: 검색 HIT 17,074 대 MISS 20(99.8%), 상세 HIT 35,182 대 MISS 20. 원본 검색은 초당 약 0.3건 수준으로 줄었고 PostgreSQL CPU 평균 38%다.
 
+### 클린 창 재측정 (2026-12-01 10:10–10:16, 앱 이미지 `ev-134d625cf869`)
+
+위 2대 창은 arm 종료 load1 10.43/8.67로 오염 기준(> 8)을 넘었다. 같은 하네스·같은 시드에서 **arm 시작 load1 < 8**을 강제해 두 arm을 다시 쟀다. 이 절의 수치가 2대 arm의 정본이며, 위 "2 인스턴스 창"은 오염 창의 참고 기록으로만 남긴다. 이슈 [#841](https://github.com/Neo1228/ATLAS/issues/841). arm 이름 A3·A4는 이 재측정의 2대 arm(각각 캐시 없음·엣지 캐시)이고, 위 사전 등록 표의 1대 A3(`edge-before`)·A4(`edge-after`)와 다른 arm이다.
+
+| arm | 완료/계획 | 드롭 | p95 상세/검색/목록 ms | 오류% | PostgreSQL CPU 평균/최대 | 앱 CPU 평균(2대 각) |
+|---|---:|---:|---|---:|---|---|
+| A3 2대 직접 | 24,117/60,000 | 35,885 | 7,745 / 7,733 / 8,095 | 4.60 | 205.6 / 235.1% (2코어 상한) | 89%, 86% |
+| A4 2대 + 엣지 캐시 | 60,003/60,000 | 0 | 2.0 / 5.2 / 7.1 | 0.042 | 20.8 / 109.3% | 6%, 7% |
+
+캐시 상태(k6 `X-Cache-Status` 카운터):
+
+| arm | 상세 HIT/MISS/EXPIRED | 검색 HIT/MISS/EXPIRED | 목록 HIT/MISS/EXPIRED |
+|---|---|---|---|
+| A3 직접 | 헤더 없음 14,476 | 헤더 없음 7,288 | 헤더 없음 2,352 |
+| A4 엣지 | 35,329 / 20 / 774 | 17,115 / 20 / 848 | 5,623 / 0 / 273 |
+
+- 창 상태: 스택 기동 10:00:38 load1 7.89 → A3 시작 10:10:06 load1 7.67 → A3 종료 10:11:13 load1 44.41(A3 자신이 낸 부하) → A4 시작 10:14:53 load1 6.65 → A4 종료 10:15:54 load1 6.18 → 창 종료 10:16:33 load1 5.59. 다른 `atlasexp` 라벨 스택은 없었다. A4는 A3가 남긴 load1이 8 아래로 내려온 뒤(20초 간격 11회 확인 뒤 6.65) 시작했다.
+- A3: 앱 두 대가 각각 2코어의 약 45%를 쓰는데도 PostgreSQL이 평균 205.6%·최대 235.1%로 2코어 상한에 붙어 40.2%만 완료됐다. 오류 4.60%, 클라이언트 p95 7.7~8.1초. 앱을 2대로 늘려도 DB가 그대로면 처리량이 늘지 않는다는 것을 클린 창에서 다시 확인했다.
+- A4: 검색 HIT 17,115 대 MISS 20(99.8%)·상세 HIT 35,329 대 MISS 20. 검색 원본 도달은 MISS+EXPIRED 868건/60초(약 14.5/s)다. 클라이언트 p95 2.0/5.2/7.1 ms, 오류 0.042%, PostgreSQL CPU 평균 20.8%(최대 109.3%는 1초 TTL 만료 버스트). 사전 등록 목표를 만족한다.
+- 오염 창과 비교: b1 25,355 대 A3 24,117, b2 60,001 대 A4 60,003. 방향과 판정은 같고 값은 조금 다르다. 이후 인용은 이 절의 클린 창 수치를 쓴다.
+
+관측 캡처(Grafana `atlas-capacity-local`, 각 arm 시작 20초 전~종료 20초 후, x축 UTC=KST−9시간):
+
+| 항목 | A3 2대 직접 | A4 2대 + 엣지 캐시 |
+|---|---|---|
+| HTTP p95 | ![a3-http-latency](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a3-http-latency.png) | ![a4-http-latency](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a4-http-latency.png) |
+| 초당 요청 | ![a3-http-rps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a3-http-rps.png) | ![a4-http-rps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a4-http-rps.png) |
+| PostgreSQL 트랜잭션 | ![a3-db-transactions](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a3-db-transactions.png) | ![a4-db-transactions](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a4-db-transactions.png) |
+| k6 요약 | ![a3-k6-summary](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a3-k6-summary.png) | ![a4-k6-summary](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-PRNUM/a4-k6-summary.png) |
+
+*캡처 조건: 앱 지표는 `application` 한 대만 스크레이프하므로 초당 요청 패널은 실제 원본 도달의 약 절반이다. 1분 `rate` 창이라 구간 시작·끝에서 값이 0→안정값으로 올라가고, 부하가 멈춘 뒤 표본이 줄면 p95가 튄다. 이 패널은 서버 측 처리 시간이고 클라이언트 지연은 k6 요약이 정본이다. PostgreSQL 프로세스 CPU는 스택의 Prometheus에 메트릭이 없어(postgres-exporter 기본 collector와 node-exporter 모두 호스트·카운터 단위) 표의 값은 `docker stats` 3초 표본 13개(A3)·12개(A4)의 평균/최대이고, Grafana에는 트랜잭션 패널을 넣었다.*
+
 ## 판정
 
-- `✗` H2(앱 2대가 DB를 그대로 둔 채 처리량을 올린다): b1에서 완료 42%, PostgreSQL 192%로 상한. 앱 CPU는 각 55%로 여유가 있었다. 기각.
-- `✓` 사전 등록 목표(2대 + 엣지 캐시): b2에서 p95 상세 1.7 ms·검색 5.5 ms·목록 8.3 ms(≤ 100 ms), 오류 0.013%(< 0.1%), PostgreSQL CPU 평균 38%(< 70%). 목표 충족. 단 load1 > 8 오염 창이므로 수치는 건수·비율과 함께만 인용한다.
+- `✗` H2(앱 2대가 DB를 그대로 둔 채 처리량을 올린다): 클린 창 A3에서 완료 24,117/60,000(40.2%), PostgreSQL 평균 205.6%·최대 235.1%로 2코어 상한. 앱 CPU는 각 2코어의 약 45%로 여유가 있었다. 기각.
+- `✓` 사전 등록 목표(2대 + 엣지 캐시): 클린 창 A4에서 p95 상세 2.0 ms·검색 5.2 ms·목록 7.1 ms(≤ 100 ms), 오류 0.042%(< 0.1%), PostgreSQL CPU 평균 20.8%(< 70%). 목표 충족. arm 시작 load1 6.65, 창 종료 load1 5.59로 오염 표시가 없다.
 - `✗` H1(1대 직접 포화)·H3(수정 전 엣지)·H4(1대 + 엣지 수정 후)는 이 창에서 재지 않았다. 검색 캐시 계약 자체는 단일 요청에서 확인했다(수정 전 검색 `no-store`/MISS, 목록 `public`/HIT).
+- 오염 창(b1·b2)의 판정과 클린 창(A3·A4)의 판정은 결론이 같다. 수치가 조금 다르므로 인용은 클린 창을 쓴다.
 
 ## 한계
 
-- 오염 창(load1 8.67–10.43)이라 지연을 SLA로 일반화하지 않는다. 반복은 1회다.
-- 1 인스턴스와 수정 전 엣지 arm은 실행하지 못해 2대 이득의 직접 비교(1대 vs 2대)는 EXP-035와 b1의 자원 사용률로만 뒷받침된다.
+- 반복 1회다. A4는 A3 다음에 돌아 JIT·PostgreSQL 버퍼 예열 이득을 받았고, 엣지 캐시는 차가운 상태에서 시작했다(순서 편향).
+- A3 종료 load1 44.41은 A3 자신이 낸 부하이지 다른 스택의 오염이 아니다. 오염 판단은 arm 시작 load1(7.67/6.65)과 창 종료(5.59)로 한다.
+- 클라이언트 지연은 k6가, 패널 지연은 앱 서버 측이 재서 값이 다르다. PostgreSQL 프로세스 CPU는 Prometheus에 메트릭이 없어 `docker stats` 3초 표본으로 적었고, Grafana 패널은 앱 A(`application`)만 스크레이프한다.
+- 1 인스턴스와 수정 전 엣지 arm은 실행하지 못해 2대 이득의 직접 비교(1대 vs 2대)는 EXP-035와 A3의 자원 사용률로만 뒷받침된다.
 - 검색 HIT 비율은 검색어 20개·상세 상품 20개에 몰린 합성 분포다. 운영 검색어 분포의 HIT 비율은 미측정이다.
 
 ## 재현
@@ -110,8 +145,24 @@ load-tests/evidence/stack.sh psql tr -v sellers=500 -v products_per_seller=200 <
 load-tests/evidence/stack.sh psql tr < load-tests/traffic-read/seed-projection.sql
 load-tests/evidence/stack.sh k6 tr traffic-read/flash-read.js \
   -e BASE_URL=http://application:8080 -e RATE=1000 -e DURATION=60s -e VUS=1000
+
+# 2대 arm(A3 직접, A4 엣지): 위와 같은 스택에서 10초 워밍 뒤 arm마다 60초
+load-tests/evidence/stack.sh k6 tr traffic-read/flash-read.js \
+  -e BASE_URL=http://flash-lb:8080 -e RATE=1000 -e DURATION=10s -e VUS=1000
+load-tests/evidence/stack.sh k6 tr traffic-read/flash-read.js \
+  -e BASE_URL=http://flash-lb:8080 -e RATE=1000 -e DURATION=60s -e VUS=1000          # A3
+load-tests/evidence/stack.sh k6 tr traffic-read/flash-read.js \
+  -e BASE_URL=http://catalog-edge-cache:8080 -e RATE=1000 -e DURATION=60s -e VUS=1000  # A4
 ```
+
+- 클린 창은 `.omp/scripts/measure-lock.sh`를 쥔 채 스택 기동·시드·arm을 모두 하고, arm 시작마다 load1 < 8과 다른 `atlasexp` 라벨 스택이 없음을 확인한다. A4는 A3가 남긴 load1이 8 아래로 내려온 뒤 시작한다.
+- 패널은 `load-tests/evidence/render-panel.sh atlas-capacity-local {1,2,9} <시작-20초> <종료+20초> <png>`로, k6 요약은 k6 stdout의 JSON 한 줄을 HTML로 옮겨 `capture-url.sh file://…`로 찍었다. 이미지는 evidence 브랜치 `pr-PRNUM/`에 있다.
 
 ## 주장 표
 
-(측정 후 채운다.)
+| 주장 | 근거 | 확신도 |
+|---|---|---|
+| 앱 2대를 캐시 없이 두면 이 폭주에서 PostgreSQL이 상한이고 완료율이 40%대다 | 클린 창 A3 24,117/60,000(40.2%), PostgreSQL 평균 205.6%·최대 235.1%, 앱 CPU 각 2코어의 약 45% | 중간(합성 카탈로그, 단일 호스트, 1회) |
+| 같은 2대에 기존 엣지 캐시를 앞에 두면 사전 등록 목표를 만족한다 | A4 60,003/60,000, p95 2.0/5.2/7.1 ms, 오류 0.042%, PostgreSQL 평균 20.8% | 중간(1회, A3 뒤 순서 편향) |
+| 공개 검색도 공유 캐시에서 흡수된다 | 검색 HIT 17,115/MISS 20(99.8%), 원본 검색 도달 MISS+EXPIRED 868건/60초 | 중간(합성 검색어 20개 분포) |
+| 클린 창 수치가 오염 창 수치를 대체한다 | 같은 하네스·시드·부하로 재측정, 방향과 판정 동일(24,117 대 25,355; 60,003 대 60,001) | 높음(절차 비교) |
