@@ -22,9 +22,9 @@
 
 | 대안 | 결정 |
 |---|---|
-| workflow location 순서대로 환불 수량을 greedily 분배 | 거절. 실제 배송 위치와 다른 재고를 늘릴 수 있다. |
-| 모든 클라이언트에 shipment ID를 필수로 요구 | 거절. single-shipment 기존 요청의 하위 호환을 불필요하게 깨뜨린다. |
-| ID 생략 시 shipment를 임의 선택 | 거절. 여러 출처가 가능하면 정확성을 증명할 수 없다. |
+| workflow location 순서대로 환불 수량을 greedily 분배 | 거절. 실제 배송 위치와 다른 재고를 늘릴 수 있다 |
+| 모든 클라이언트에 shipment ID를 필수로 요구 | 거절. single-shipment 기존 요청의 하위 호환을 불필요하게 깨뜨린다 |
+| ID 생략 시 shipment를 임의 선택 | 거절. 여러 출처가 가능하면 정확성을 증명할 수 없다 |
 
 ## 검증과 한계
 

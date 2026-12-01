@@ -87,11 +87,11 @@ DISPATCHING/SENT/UNKNOWN/UNCLAIMED/NEEDS_REVIEW → FAILED only after provider o
 
 | 대안 | 결정 |
 |---|---|
-| 기존 수동 `SENT`/`CONFIRMED` 표시 유지 | 구현은 단순하지만 provider evidence·idempotency가 없어 ambiguous send 뒤 재예약 위험이 남아 기각. Provider 미지원 profile에는 별도 audit된 manual route를 유지할 수 있음. |
-| Seller API controller에서 PayPal POST 동기 실행 | DB commit/HTTP timeout 경계와 재기동 복구를 보장하지 못해 기각. |
-| Capture/refund/payout recovery queue를 즉시 하나로 합침 | 검증된 payment recovery와 module ownership/FK를 바꾸는 비용이 큼. Semantics를 맞추되 물리 queue 통합은 증거가 생길 때까지 기각. |
-| Kafka/Redis/SQS를 먼저 추가 | payout 처리량·backlog 기준이 없고 ledger/outbox atomicity를 더 어렵게 하므로 후순위. |
-| PayPal의 local currency conversion을 가정 | South Korea conversion exclusion과 recipient country/currency 부재를 무시하게 되어 기각. |
+| 기존 수동 `SENT`/`CONFIRMED` 표시 유지 | 구현은 단순하지만 provider evidence·idempotency가 없어 ambiguous send 뒤 재예약 위험이 남아 기각. Provider 미지원 profile에는 별도 audit된 manual route를 유지할 수 있음 |
+| Seller API controller에서 PayPal POST 동기 실행 | DB commit/HTTP timeout 경계와 재기동 복구를 보장하지 못해 기각 |
+| Capture/refund/payout recovery queue를 즉시 하나로 합침 | 검증된 payment recovery와 module ownership/FK를 바꾸는 비용이 큼. Semantics를 맞추되 물리 queue 통합은 증거가 생길 때까지 기각 |
+| Kafka/Redis/SQS를 먼저 추가 | payout 처리량·backlog 기준이 없고 ledger/outbox atomicity를 더 어렵게 하므로 후순위 |
+| PayPal의 local currency conversion을 가정 | South Korea conversion exclusion과 recipient country/currency 부재를 무시하게 되어 기각 |
 
 ## 결과, 한계, 되돌리기
 
