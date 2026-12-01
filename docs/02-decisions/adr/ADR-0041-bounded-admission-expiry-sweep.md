@@ -6,7 +6,7 @@
 
 ## 맥락
 
-Order/checkout expiry는 ADR-0039에서 batch와 시간 예산으로 제한됐지만 admission queue expiry(`AdmissionServiceImpl.expireDueTickets`)는 모든 due seller ID를 조회한 뒤 seller마다 due SKU를 추가 조회하고 pair마다 `REQUIRES_NEW` transaction으로 counter lock·bulk expiry·FIFO promotion을 수행했습니다. Candidate list와 transaction fan-out에 상한이 없고, 여러 application instance가 같은 counter lock에서 blocking 대기할 수 있었습니다.
+Order/checkout expiry는 ADR-0039에서 batch와 시간 예산으로 제한됐지만 admission queue expiry(`AdmissionServiceImpl.expireDueTickets`)는 모든 due seller ID를 조회한 뒤 seller마다 due SKU를 추가 조회하고 pair마다 `REQUIRES_NEW` transaction으로 counter lock, bulk expiry, FIFO promotion을 수행했습니다. Candidate list와 transaction fan-out에 상한이 없고, 여러 application instance가 같은 counter lock에서 blocking 대기할 수 있었습니다.
 
 V1 partial index `admission_ticket_expiry_idx (expires_at)`는 만료 시각 조회는 지원하지만 `(expires_at, ticket_id)` cursor tie-break가 없어 ordered pagination에 incremental sort가 필요했습니다.
 
@@ -25,7 +25,7 @@ V1 partial index `admission_ticket_expiry_idx (expires_at)`는 만료 시각 조
 - Batch 기본값 100, time budget 기본값 PT2S. Budget은 **1초 이상의 정수 초**만 허용합니다. Spring/JDBC transaction/query timeout API의 초 단위 resolution보다 작은 설정은 실제 bound와 다르게 적용될 수 있어 거부합니다
 - Candidate query에는 configured time budget의 JDBC statement timeout을 적용합니다. Query 성공 후 deadline이 이미 지났더라도 첫 candidate pair는 처리/skip해 cursor를 진전시킵니다. 그렇지 않으면 느리지만 성공하는 동일 첫 page가 매 tick deadline을 소진해 영구 반복될 수 있습니다
 - 첫 pair와 이후 pair의 `REQUIRES_NEW` transaction timeout은 각 실행 시점의 **남은 deadline seconds**를 기준으로 설정하고, 정수초 resolution 때문에 최소 1초를 보장합니다. Deadline이 지난 뒤 시작한 첫 pair는 최대 1초 transaction timeout을 받고, 이후 pair는 시작하지 않습니다. 따라서 tick은 configured budget에 최대 약 1초의 pair-timeout allowance와 commit/scheduler overhead가 더해질 수 있습니다; PT2S가 모든 경우의 strict wall-clock ceiling이라는 뜻은 아닙니다
-- 다른 instance가 counter row를 점유하면 `FOR UPDATE SKIP LOCKED`로 기다리지 않고 pair를 건너뛰며 cursor를 진행합니다. Missing counter·pair-specific transaction failure는 해당 pair만 로그하고 batch의 나머지를 계속 처리합니다
+- 다른 instance가 counter row를 점유하면 `FOR UPDATE SKIP LOCKED`로 기다리지 않고 pair를 건너뛰며 cursor를 진행합니다. Missing counter, pair-specific transaction failure는 해당 pair만 로그하고 batch의 나머지를 계속 처리합니다
 - Candidate query가 statement timeout/error로 실패하면 결과가 없으므로 cursor를 변경하지 않고 다음 tick에서 재시도합니다. 반복 failure의 WARN은 instance당 최대 1분에 한 번 출력해 1초 polling에 비례한 로그 flood를 막습니다. DB가 candidate 한 row도 timeout 내 읽지 못하는 동안에는 안전한 cursor advance가 불가능하므로 expiry progress는 query 회복까지 정지할 수 있습니다
 
 각 pair의 기존 counter row serialization, bulk expiry update, FIFO promotion 순서는 유지합니다.

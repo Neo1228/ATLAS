@@ -2,7 +2,7 @@
 
 **추적 이슈:** [#434](https://github.com/Neo1228/ATLAS/issues/434)
 
-**상태:** 실측 완료 · 로컬, PostgreSQL 18.6
+**상태:** 실측 완료 ,  로컬, PostgreSQL 18.6
 
 ## 왜 이 실험을 했는가
 
@@ -72,4 +72,4 @@ CREATE INDEX paypal_webhook_retry_history_recorded_idx
 
 ## 후속 후보
 
-`paypal_webhook_retry` 의 `COUNT(*) FILTER` 집계도 단일 `GROUP BY state` 로 바꾸고, 완료·소진 행 아카이빙 정책을 정하는 것이 다음 단계다.
+`paypal_webhook_retry` 의 `COUNT(*) FILTER` 집계도 단일 `GROUP BY state` 로 바꾸고, 완료, 소진 행 아카이빙 정책을 정하는 것이 다음 단계다.

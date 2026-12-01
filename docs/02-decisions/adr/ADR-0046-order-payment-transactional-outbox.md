@@ -13,7 +13,7 @@
 - 환불 요청은 order-side refund record를 commit한 뒤 `payments.refundOrder/refundCheckout`을 호출한다 (`OrderRefundServiceImpl.refund`, 108–128행)
 - Payment/refund provider terminal 상태와 `payment_recovery_job=COMPLETED`가 order/inventory/settlement transaction보다 먼저 durable할 수 있다. Recovery worker의 terminal shortcut은 owner effects를 적용하지 않고 작업을 닫는다
 
-이로 인해 결제 시도/환불 operation 없는 pending 업무가 남거나, provider 자금 이동은 완료됐는데 주문·재고·fulfillment·settlement는 미반영될 수 있다. 일반적인 throughput 가정이 아니라 코드의 실제 commit 경계에서 확인한 복구 불능이다.
+이로 인해 결제 시도/환불 operation 없는 pending 업무가 남거나, provider 자금 이동은 완료됐는데 주문, 재고, fulfillment, settlement는 미반영될 수 있다. 일반적인 throughput 가정이 아니라 코드의 실제 commit 경계에서 확인한 복구 불능이다.
 
 ## 결정
 
@@ -35,7 +35,7 @@
 - PSP 응답/프로세스 종료 후 local application 전: terminal result는 `APPLY/PENDING`으로 남고 worker가 order/refund effects를 적용한다
 - local application 중 종료: 업무 effects와 job completion은 한 transaction이므로 모두 rollback된다. 재전달이 같은 provider result와 owner key를 재사용한다
 - application commit 후 acknowledgement 전에 종료: acknowledgement는 같은 transaction이므로 해당 중간 상태는 없다
-- timeout/UNKNOWN: 같은 phase/refund의 저장된 PayPal request ID를 조회·재사용한다. Provider의 idempotency 보장 기간을 넘긴 ambiguous operation은 새 side effect를 무작정 보내지 않고 `NEEDS_REVIEW`로 보존한다
+- timeout/UNKNOWN: 같은 phase/refund의 저장된 PayPal request ID를 조회, 재사용한다. Provider의 idempotency 보장 기간을 넘긴 ambiguous operation은 새 side effect를 무작정 보내지 않고 `NEEDS_REVIEW`로 보존한다
 - Declined payment에 활성 authorization이 남으면 업무 완료로 보지 않는다. 필요한 void를 provider 단계에서 끝낸 뒤 owner application을 완료한다
 
 ## 동시성·확장·운영

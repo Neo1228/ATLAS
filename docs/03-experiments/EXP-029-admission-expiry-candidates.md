@@ -1,6 +1,6 @@
 # EXP-029: admission expiry keyset candidate index
 
-**상태:** PostgreSQL 18.6 local synthetic query 측정 · 운영 SLA 아님
+**상태:** PostgreSQL 18.6 local synthetic query 측정 ,  운영 SLA 아님
 
 ## 목적과 범위
 
@@ -18,8 +18,8 @@ Admission expiry worker는 due ticket rows에서 seller-SKU를 읽고 pair별 bu
 
 | Candidate page | V1 timestamp-only index | V41 `(expires_at,ticket_id)` index |
 |---|---:|---:|
-| First page, 200 rows | 176.840 ms · Parallel Index Scan + Incremental Sort | 2.369 ms · ordered Index Scan |
-| Cursor page, 200 rows | 188.910 ms · Parallel Index Scan + Incremental Sort | 2.585 ms · ordered Index Scan |
+| First page, 200 rows | 176.840 ms ,  Parallel Index Scan + Incremental Sort | 2.369 ms ,  ordered Index Scan |
+| Cursor page, 200 rows | 188.910 ms ,  Parallel Index Scan + Incremental Sort | 2.585 ms ,  ordered Index Scan |
 
 V41 index는 **39 MB** for 1,000,000 active rows (including future-expiry rows in the partial index). It replaces the existing V1 expiry index, not an additional index. Candidate query selects seller/SKU from heap for the bounded page; this keeps the index smaller than including those columns.
 

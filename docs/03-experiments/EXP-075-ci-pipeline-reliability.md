@@ -1,6 +1,6 @@
 # EXP-075: CI 의존성 다운로드 429는 어디서 오고 job마다 반복되는 일은 얼마인가
 
-- 질문: main push CI가 테스트가 아니라 Maven Central HTTP 429로 두 번 실패했고 두 번 다 `Application tests (3/4)` 한 shard였다. 왜 그 shard였고, 같은 일이 구조적으로 반복되는가? job 합계 약 11분 중 job마다 반복하는 의존성 해석·컴파일은 실제로 얼마인가?
+- 질문: main push CI가 테스트가 아니라 Maven Central HTTP 429로 두 번 실패했고 두 번 다 `Application tests (3/4)` 한 shard였다. 왜 그 shard였고, 같은 일이 구조적으로 반복되는가? job 합계 약 11분 중 job마다 반복하는 의존성 해석, 컴파일은 실제로 얼마인가?
 - 상태: GitHub 실행 로그 분석과 draft PR(#598, #603)의 실제 CI 측정. **확정한 것, 표본이 작은 것, 확인하지 못한 것을 구분해 적었다.**
 - 날짜: 2026-11-24
 - 관련: [ADR-0073](../02-decisions/adr/ADR-0073-ci-dependency-cache-warming.md), [ADR-0070](../02-decisions/adr/ADR-0070-parallel-backend-ci.md), [EXP-030](EXP-030-ci-build-duration.md), [EXP-069](EXP-069-ci-shard-imbalance.md), [Issue #600](https://github.com/Neo1228/ATLAS/issues/600)
@@ -16,7 +16,7 @@
 | 단일 job(ADR-0070 이전) | 124 | **0** | 7 |
 | 샤딩(ADR-0070 이후) | 118 | **3**(2.5%) | 2 |
 
-> **정정(2026-11-25, [EXP-097](EXP-097-ci-observation.md) Q3):** 이 절의 "429 3건"과 위 표의 3/118은 재실행이 가린 실행 3건을 빠뜨린 값이다. 같은 창(11-24T11:37Z까지)에서 EXP-097이 모든 시도를 세어 전체 검사 시도 116건 중 429 실패 6건으로 정정했다. 본문 숫자는 당시 측정 그대로 두고 이 안내로 고친다. 아래 3건의 jar·시간 분석은 그대로 유효하며 "3번 shard" 판단(표본 3건, 우연과 구별 안 됨)은 EXP-097에서 429가 shard 3번만이 아니라 app1, app3, app4에서 났다는 점에서 더 약해진다.
+> **정정(2026-11-25, [EXP-097](EXP-097-ci-observation.md) Q3):** 이 절의 "429 3건"과 위 표의 3/118은 재실행이 가린 실행 3건을 빠뜨린 값이다. 같은 창(11-24T11:37Z까지)에서 EXP-097이 모든 시도를 세어 전체 검사 시도 116건 중 429 실패 6건으로 정정했다. 본문 숫자는 당시 측정 그대로 두고 이 안내로 고친다. 아래 3건의 jar, 시간 분석은 그대로 유효하며 "3번 shard" 판단(표본 3건, 우연과 구별 안 됨)은 EXP-097에서 429가 shard 3번만이 아니라 app1, app3, app4에서 났다는 점에서 더 약해진다.
 
 샤딩 이후 429 3건은 다음과 같다. 세 번 모두 `Received status code 429 from server: Too Many Requests`가 같은 jar 5개에서 났고(`lz4-java-1.11.2`, `zstd-jni-1.5.6-10`, `prometheus-metrics-exposition-formats-1.7.0`, `prometheus-metrics-exposition-textformats-1.7.0`, `snappy-java-1.1.10.7`), Gradle은 17~32초 만에 `BUILD FAILED`로 끝났다.
 
@@ -32,19 +32,19 @@
 
 | 가설 | 검증 | 결과 |
 | --- | --- | --- |
-| H1. shard마다 캐시 키·복원된 캐시가 다르다 | 실패한 3번과 성공한 4번 shard 로그의 `Cache hit for restore-key`를 비교 | **기각.** 둘 다 같은 `verify[...]-241f9802...` 항목을 복원했다. shard의 정확한 키(`app-tests[...]-<sha>`)는 어떤 job도 저장하지 않으므로(shard는 읽기 전용) 항상 다른 job(`verify`)의 항목으로 대체된다 |
+| H1. shard마다 캐시 키, 복원된 캐시가 다르다 | 실패한 3번과 성공한 4번 shard 로그의 `Cache hit for restore-key`를 비교 | **기각.** 둘 다 같은 `verify[...]-241f9802...` 항목을 복원했다. shard의 정확한 키(`app-tests[...]-<sha>`)는 어떤 job도 저장하지 않으므로(shard는 읽기 전용) 항상 다른 job(`verify`)의 항목으로 대체된다 |
 | H2. 시작 시각이 달랐다 | 같은 실행의 job `started_at` | **기각.** 3번 shard는 다른 shard와 같은 초에 시작했다(05:05:23~24, 07:01:22) |
 | H3. shard마다 받는 jar가 다르다 | draft PR #598에서 shard 4개가 테스트 전에 새로 받은 jar를 센 값 | **기각.** 12 shard-job 모두 같은 5개(위 목록)를 받았다 |
 | H4. Maven Central이 egress IP 단위로 일시 차단한다 | Sonatype 공식 FAQ | **정황은 맞고 검증하지 못했다.** 아래 참조 |
 | H5. 우연 | 위 확률 | **배제하지 못했다.** 표본이 3건이다 |
 
-H4의 근거: [Sonatype의 429 안내](https://central.sonatype.org/faq/429-error/)는 한도를 "조직·네트워크·CI 인프라의 합산 트래픽"으로 매기고 초기 차단은 의도적으로 짧다고 쓴다. [공유 egress 안내](https://central.sonatype.org/faq/429-shared-egress/)는 호스티드 CI가 여러 조직과 같은 IP를 쓰면 개별 사용량이 합리적이어도 한도에 걸릴 수 있다고 쓴다. 이 저장소는 GitHub 호스티드 러너를 쓰므로 4개 VM이 같은 초에 시작해도 VM마다 다른 출구 IP와 그 IP의 현재 상태를 만난다고 보는 것이 가장 단순한 설명이다. 러너 IP는 로그에 남지 않아 **이것을 직접 확인하지는 못했다.** 3건이 약 13시간 반 안에 몰려 있다는 사실(11-23 17:46~11-24 07:01)은 시간 단위 차단과 맞지만 표본이 3건이라 증거로 부족하다.
+H4의 근거: [Sonatype의 429 안내](https://central.sonatype.org/faq/429-error/)는 한도를 "조직, 네트워크, CI 인프라의 합산 트래픽"으로 매기고 초기 차단은 의도적으로 짧다고 쓴다. [공유 egress 안내](https://central.sonatype.org/faq/429-shared-egress/)는 호스티드 CI가 여러 조직과 같은 IP를 쓰면 개별 사용량이 합리적이어도 한도에 걸릴 수 있다고 쓴다. 이 저장소는 GitHub 호스티드 러너를 쓰므로 4개 VM이 같은 초에 시작해도 VM마다 다른 출구 IP와 그 IP의 현재 상태를 만난다고 보는 것이 가장 단순한 설명이다. 러너 IP는 로그에 남지 않아 **이것을 직접 확인하지는 못했다.** 3건이 약 13시간 반 안에 몰려 있다는 사실(11-23 17:46~11-24 07:01)은 시간 단위 차단과 맞지만 표본이 3건이라 증거로 부족하다.
 
 ### 3. 결함의 구조적 원인은 로그로 확인됐다
 
 429가 "왜 났는가"는 설명하지 못했지만 "왜 노출되는가"는 확인했다. draft PR #598은 테스트 전에 `:atlas-application:testRuntimeClasspath`를 해석하고 `~/.gradle/caches/modules-2/files-2.1`의 jar 수를 전후로 세는 진단 step을 넣었다(저장소에 병합하지 않음).
 
-- shard가 복원한 캐시(`verify`가 저장한 것)에는 jar 242개(150 MB)가 있었다. 해석 뒤에는 247개(162 MB)였다. **새로 받은 5개가 429가 난 5개와 같다.** application 테스트의 런타임 전용 전이 의존성(`kafka-clients`의 snappy·lz4·zstd, `micrometer-registry-prometheus`의 exposition formats)이고, `verify`는 `check -x :atlas-application:test`라 `testRuntimeClasspath`를 해석하지 않는다
+- shard가 복원한 캐시(`verify`가 저장한 것)에는 jar 242개(150 MB)가 있었다. 해석 뒤에는 247개(162 MB)였다. **새로 받은 5개가 429가 난 5개와 같다.** application 테스트의 런타임 전용 전이 의존성(`kafka-clients`의 snappy, lz4, zstd, `micrometer-registry-prometheus`의 exposition formats)이고, `verify`는 `check -x :atlas-application:test`라 `testRuntimeClasspath`를 해석하지 않는다
 - shard 4개는 캐시를 읽기만 하므로 **모든 실행, 모든 shard가 이 5개를 Maven Central에서 다시 받는다**: 실행당 jar 요청 20건(4 × 5). 12 shard-job(3회 × 4) 전부 5개였다. 해석과 다운로드에 걸린 시간은 중앙값 6.0초(범위 2.8~9.0초, n=12)다
 - 단일 job 구조에서는 같은 job이 이 jar를 받고 main에서 캐시에 저장했으므로 PR은 받지 않았다. 124건에서 429가 0건이었다는 사실과 맞다. 샤딩이 이 의존성의 캐시 소유자를 없앴다는 것이 원인에 가장 가깝다
 - 이 구조는 [setup-gradle 문서](https://github.com/gradle/actions/blob/ed408507eac070d1f99cc633dbcf757c94c7933a/docs/setup-gradle.md#select-which-jobs-should-write-to-the-cache)가 `cache-read-only` shard의 대가("추가 의존성을 다시 받는다")로 직접 적고 해법으로 "캐시를 쓰는 job에 모든 의존성을 받는 단계를 추가"를 권하는 경우와 같다
@@ -66,13 +66,13 @@ draft PR #598의 `--profile` 보고서(shard 4개 × 2회 = 8개, `verify` 2개)
 | --- | --- | --- |
 | Gradle 총 시간 | 100.6~156.2(평균 약 134) | 10.6, 16.9 |
 | JVM 시작 + 설정 | 3.5~5.9 | 6.3~8.8 |
-| `test` 외 task 합(컴파일·jar 포함) | 2.4~4.0(평균 3.4) | 4.7, 5.8 |
+| `test` 외 task 합(컴파일, jar 포함) | 2.4~4.0(평균 3.4) | 4.7, 5.8 |
 | `:atlas-application:test` | 95.2~147.5(평균 약 125) | (다른 모듈 test 8개, 합 0.5~0.6) |
 | 의존성 해석(configuration별 보고서 합) | 0.5~0.9 | 1.1~1.3 |
 
 - shard의 컴파일 task는 전부 `FROM-CACHE`다(Gradle 요약: task 19개 중 실행 10, 캐시 9). verify에서 다른 모듈의 `test`도 `FROM-CACHE`/`UP-TO-DATE`라 0.1초 안팎이다
-- shard의 Gradle 시간에서 `test`가 차지하는 비율은 약 94%다(평균 126초 / 134초). job 시간으로 보면 중앙값 162초(2026-11-19~24의 성공 실행 113건 기준, Gradle step 중앙값 148.5초) 중 Gradle 밖의 체크아웃·setup·캐시 복원은 약 13초다
-- 따라서 **"job마다 같은 의존성 해석·컴파일을 반복한다"는 추정은 크지 않았다**: shard당 test 밖의 Gradle 작업은 평균 약 8.6초(JVM 시작·설정 5.2 + 컴파일·jar 등 3.4)이고, jar 다운로드 약 6초(진단 step 중앙값, 별도 JVM에서 잰 값이라 상한에 가깝다)가 `test` task 시간 안에 섞여 있다. 4 shard 합 약 58초는 job 합계 약 11.7분의 8% 이하다. 한 job이 빌드해 산출물을 공유하는 방식(d)은 줄일 수 있는 양이 이 크기이므로 업로드·다운로드 비용과 복잡도를 감당하지 못한다
+- shard의 Gradle 시간에서 `test`가 차지하는 비율은 약 94%다(평균 126초 / 134초). job 시간으로 보면 중앙값 162초(2026-11-19~24의 성공 실행 113건 기준, Gradle step 중앙값 148.5초) 중 Gradle 밖의 체크아웃, setup, 캐시 복원은 약 13초다
+- 따라서 **"job마다 같은 의존성 해석, 컴파일을 반복한다"는 추정은 크지 않았다**: shard당 test 밖의 Gradle 작업은 평균 약 8.6초(JVM 시작, 설정 5.2 + 컴파일, jar 등 3.4)이고, jar 다운로드 약 6초(진단 step 중앙값, 별도 JVM에서 잰 값이라 상한에 가깝다)가 `test` task 시간 안에 섞여 있다. 4 shard 합 약 58초는 job 합계 약 11.7분의 8% 이하다. 한 job이 빌드해 산출물을 공유하는 방식(d)은 줄일 수 있는 양이 이 크기이므로 업로드, 다운로드 비용과 복잡도를 감당하지 못한다
 
 ### 6. `docs-lint.yml` 실패는 16건이었고 결함 4건이 섞여 있었다
 
@@ -80,7 +80,7 @@ draft PR #598의 `--profile` 보고서(shard 4개 × 2회 = 8개, `verify` 2개)
 
 | 원인 | 건수 | 분류 |
 | --- | --- | --- |
-| PR 본문의 "요구사항·결정·규칙 ID" 칸 | 10 | 작성 실수(검사가 의도대로 막음) |
+| PR 본문의 "요구사항, 결정, 규칙 ID" 칸 | 10 | 작성 실수(검사가 의도대로 막음) |
 | PR 본문의 Issues 형식 | 1 | 작성 실수 |
 | `fixup!` 커밋 제목 | 1 | 작성 실수 |
 | **이미 병합된 PR의 `edited` 이벤트**에서 `fatal: Invalid revision range` | 4 | **워크플로 결함** |
@@ -136,7 +136,7 @@ draft PR #598의 `--profile` 보고서(shard 4개 × 2회 = 8개, `verify` 2개)
 
 - 닫은 PR #603의 제목을 수정하자(`edited`) 수정한 워크플로에서 `PR checklist`가 `skipped`로 끝났다(`Markdown lint`는 `success`)
 - 같은 PR을 다시 열고 본문을 일부러 틀리게 하자 `PR checklist`가 실패했고 check annotation에 `PR 본문 검토 체크리스트: PR 본문에 template 기준 9개 검토 항목을 포함해야 합니다.`가 보였다(수정 전에는 `Process completed with exit code 1`뿐이었다)
-- 병합된 PR에서 `Invalid revision range`가 나던 것을 **같은 방식으로 재현하지는 못했다**(병합된 PR을 만들 수 없는 실험 PR이다). 수정은 그 실패 조건(병합·종료된 PR의 `edited`)에서 job을 건너뛰게 한 것이고, 건너뛰기가 동작함은 위에서 확인했다
+- 병합된 PR에서 `Invalid revision range`가 나던 것을 **같은 방식으로 재현하지는 못했다**(병합된 PR을 만들 수 없는 실험 PR이다). 수정은 그 실패 조건(병합, 종료된 PR의 `edited`)에서 job을 건너뛰게 한 것이고, 건너뛰기가 동작함은 위에서 확인했다
 
 ## 해석과 한계
 

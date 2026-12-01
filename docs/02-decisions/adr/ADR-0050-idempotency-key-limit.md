@@ -25,7 +25,7 @@ checkout 생성 상한을 **221자**로 낮춘다. 세 진입점이 `CheckoutIde
 221자는 **ADR-0015가 정한 값**이며 임의의 숫자가 아니다. 내부 suffix(`:void`, `:cancel-reconcile` 등)를 붙여도 `VARCHAR(255)` 컬럼에 들어가도록 34자를 남긴 값이다.
 
 - 256으로 통일하면 suffix 여유가 사라져 컬럼 폭과 충돌한다
-- reconcile·cancel·payment 세 경로를 함께 256으로 올려야 하고, 컬럼 폭도 넓혀야 한다
+- reconcile, cancel, payment 세 경로를 함께 256으로 올려야 하고, 컬럼 폭도 넓혀야 한다
 - 낮추는 방향은 이미 세 경로가 합의한 값에 하나를 맞추는 일이다
 
 ## 처음 세운 가설이 틀렸던 기록
@@ -42,7 +42,7 @@ checkout 생성 상한을 **221자**로 낮춘다. 세 진입점이 `CheckoutIde
 
 | 상황 | 동작 |
 | --- | --- |
-| 221자 이하 | 생성·reconcile·cancel 모두 통과 |
+| 221자 이하 | 생성, reconcile, cancel 모두 통과 |
 | 222자 이상 | 생성 시점에 400 `INVALID_REQUEST` |
 | 기존 222~256자 키로 만들어진 checkout | 이 변경 후에도 reconcile 은 221자 제한으로 막힌다 → 배포 전 확인 필요 |
 

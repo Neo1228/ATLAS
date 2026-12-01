@@ -1,6 +1,6 @@
 # ADR-0025: Limited coupon capacity and redemption lifecycle
 
-- 상태: ✓ 구현·full Gradle check 통과 (42 suites, 218 tests, 0 failures/errors/skips); `bootJar` 성공
+- 상태: ✓ 구현, full Gradle check 통과 (42 suites, 218 tests, 0 failures/errors/skips); `bootJar` 성공
 - 날짜: 2026-11-09
 - 관련 작업: [Issue #189](https://github.com/Neo1228/ATLAS/issues/189)
 - 선행 결정: [ADR-0024](ADR-0024-seller-coupon-allocation.md)
@@ -8,7 +8,7 @@
 
 ## 배경
 
-ADR-0024의 Seller coupon은 제한 없이 재사용됩니다. Seller가 총 사용 횟수를 제한하려면 단순 카운터만으로 부족합니다. 동시에 진행되는 checkout, PSP의 unknown/pending 결과, 취소·만료·reconciliation이 같은 redemption을 중복 차감하거나 조기 반환하지 않도록 상태와 transaction 경계를 정해야 합니다.
+ADR-0024의 Seller coupon은 제한 없이 재사용됩니다. Seller가 총 사용 횟수를 제한하려면 단순 카운터만으로 부족합니다. 동시에 진행되는 checkout, PSP의 unknown/pending 결과, 취소, 만료, reconciliation이 같은 redemption을 중복 차감하거나 조기 반환하지 않도록 상태와 transaction 경계를 정해야 합니다.
 
 ## 결정
 
@@ -41,8 +41,8 @@ ADR-0024의 Seller coupon은 제한 없이 재사용됩니다. Seller가 총 사
 | 안 | 이점 | 위험/비용 | 결정 |
 |---|---|---|---|
 | Capture 때만 cap 차감 | 예약 상태 없음 | 결제 전에 capacity를 초과 예약해 capture 시점에 처리 불가 주문 발생 | 기각 |
-| Checkout에서 즉시 최종 차감 | 구현 단순 | 결제 실패·취소·unknown 복구가 cap을 과소/과다 계산 | 기각 |
-| Checkout reservation + capture finalization | 초과 발급 차단, 결제 실패·reconciliation을 상태로 표현 | PSP 미확정 동안 capacity가 일시 점유되고 counter/ledger 필요 | 채택 |
+| Checkout에서 즉시 최종 차감 | 구현 단순 | 결제 실패, 취소, unknown 복구가 cap을 과소/과다 계산 | 기각 |
+| Checkout reservation + capture finalization | 초과 발급 차단, 결제 실패, reconciliation을 상태로 표현 | PSP 미확정 동안 capacity가 일시 점유되고 counter/ledger 필요 | 채택 |
 | Per-customer limit | 개인별 반복 사용 제어 | 현재 buyer 식별자는 인증 identity가 아님 | 보류 |
 | Redis/distributed lock | 여러 DB shard/worker에 확장 가능 | 현재 단일 local PostgreSQL 범위에 불필요한 consistency plane 추가 | 기각 |
 
@@ -58,7 +58,7 @@ ADR-0024의 Seller coupon은 제한 없이 재사용됩니다. Seller가 총 사
 ## 검증
 
 - Concurrent checkout은 cap보다 많은 reservation을 허용하지 않음; counter와 ledger row 수 일치
-- Multi-seller checkout의 한 coupon이 거절되면 주문·cart clear·inventory·다른 coupon counter 모두 rollback
+- Multi-seller checkout의 한 coupon이 거절되면 주문, cart clear, inventory, 다른 coupon counter 모두 rollback
 - Capture, definitive decline/void, cancel, expiry, pending/unknown, reconciliation별 counter transition
 - PSP outcome이 unknown이면 예약 유지; capture 후 refund는 redeemed count 유지
 - Same idempotency key, duplicate capture/reconcile, repeated release에서 중복 변경 없음

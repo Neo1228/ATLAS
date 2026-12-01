@@ -8,7 +8,7 @@ instance로 확인한 EXP-129와 달리, 이 하네스는 bootJar 프로세스 �
 ## 불변식
 
 - 같은 `payment_attempt`의 capture는 `PayPal-Request-Id`가 하나다
-- BEFORE(main에서 #798 코드를 revert): 두 인스턴스가 각자 authorize·capture를
+- BEFORE(main에서 #798 코드를 revert): 두 인스턴스가 각자 authorize, capture를
   호출해 request ID당 capture 호출이 2건이 될 수 있다.
 - AFTER(#798 claim): claim이 살아 있는 동안 두 번째 인스턴스는 provider를 호출하지
   않아 request ID당 capture 호출이 정확히 1건이다.
@@ -21,7 +21,7 @@ instance로 확인한 EXP-129와 달리, 이 하네스는 bootJar 프로세스 �
 | Mailpit (container) | `127.0.0.1:18625` HTTP, `18626` SMTP | 가입 메일 확인용 |
 | JVM A (bootJar host process) | `127.0.0.1:18681` | actuator 같은 포트 |
 | JVM B (bootJar host process) | `127.0.0.1:18682` | 별도 PID |
-| PayPal·BOK ECOS stub | `127.0.0.1:18699` | 호출 수 계수 |
+| PayPal, BOK ECOS stub | `127.0.0.1:18699` | 호출 수 계수 |
 
 두 JVM은 같은 `ATLAS_JWT_SIGNING_SECRET`, 같은 `ATLAS_DB_URL`, 다른
 `ATLAS_SERVER_PORT`를 받는다. PayPal은 `PAYPAL_BASE_URL=http://127.0.0.1:18699`,
@@ -41,7 +41,7 @@ load-tests/multi-instance/run.sh after
 
 JDK 25가 필요하다(`JDK25_HOME` 또는 macOS `java_home -v 25`). 이미 빌드한 jar를 재사용하려면 `ATLAS_JAR_BEFORE`, `ATLAS_JAR_AFTER`에 경로를
 지정한다. 작업 디렉터리는 `ATLAS_CAPTURE_WORK`(기본 `~/.cache/atlas-capture-2jvm`)에
-만들어지고 jar·로그·결과 JSON이 그 아래에 남는다. 결과 JSON은 저장소에 넣지 않는다.
+만들어지고 jar, 로그, 결과 JSON이 그 아래에 남는다. 결과 JSON은 저장소에 넣지 않는다.
 
 BEFORE jar는 `git archive HEAD`에 #798 코드 diff의 reverse를 적용해 만든다. 저장소
 파일은 건드리지 않는다. `run.sh`는 HEAD에 `8a592d24`가 조상인지 확인하고, revert한
@@ -49,7 +49,7 @@ BEFORE jar는 `git archive HEAD`에 #798 코드 diff의 reverse를 적용해 만
 
 ## workload
 
-`driver.py`가 판매자 1명·SKU 1개(재고 120)·구매자 1명을 만든 뒤 100회 반복한다.
+`driver.py`가 판매자 1명, SKU 1개(재고 120), 구매자 1명을 만든 뒤 100회 반복한다.
 
 1. 장바구니에 SKU 1개 담기
 2. checkout 생성
@@ -84,11 +84,11 @@ stub 지연은 authorize 50 ms, capture 80 ms로 고정해 두 요청이 겹치�
 
 ## 한계
 
-- stub은 loopback이며 실제 PayPal의 멱등·샌드박스 동작을 재현하지 않는다. 금전
+- stub은 loopback이며 실제 PayPal의 멱등, 샌드박스 동작을 재현하지 않는다. 금전
   효과는 `PayPal-Request-Id` 멱등에 기대고, 이 하네스는 호출 수만 센다.
 - 1회 반복이다. 같은 request ID에 2건이 나오는 것은 확률적이므로 BEFORE가 100건이면
   재현 실패로 보고 재실행한다.
-- 두 JVM은 같은 호스트·같은 PostgreSQL을 쓴다. 네트워크 분리·rolling upgrade는
+- 두 JVM은 같은 호스트, 같은 PostgreSQL을 쓴다. 네트워크 분리, rolling upgrade는
   다루지 않는다.
 - 다른 측정 스택이 함께 돌면 load1을 기록하고 12를 넘거나 라벨 스택이 있으면
   오염으로 표시해 1회 재실행한다.

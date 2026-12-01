@@ -7,7 +7,7 @@
 
 ## 맥락
 
-Buyer catalog browse는 category·keyword·bounded cursor를 제공하지만 가격 범위가 없다. ProductListingResponse는 한 상품의 여러 Seller SKU variant를 반환하고 SKU는 regular price와 기간 한정 sale price를 가질 수 있다. ProductService의 effectivePriceAt 규칙과 다른 가격 계산을 filter에서 사용하면 search result와 표시 가격이 다를 수 있다. 또 결과를 페이지 조회 후 메모리에서 거르면 page에 누락·빈 결과가 생긴다.
+Buyer catalog browse는 category, keyword, bounded cursor를 제공하지만 가격 범위가 없다. ProductListingResponse는 한 상품의 여러 Seller SKU variant를 반환하고 SKU는 regular price와 기간 한정 sale price를 가질 수 있다. ProductService의 effectivePriceAt 규칙과 다른 가격 계산을 filter에서 사용하면 search result와 표시 가격이 다를 수 있다. 또 결과를 페이지 조회 후 메모리에서 거르면 page에 누락, 빈 결과가 생긴다.
 
 ## 결정
 

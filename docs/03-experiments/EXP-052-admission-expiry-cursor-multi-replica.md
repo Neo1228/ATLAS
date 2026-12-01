@@ -1,6 +1,6 @@
 # EXP-052: admission 만료 sweep의 process 로컬 cursor를 replica N개에서 측정
 
-**상태:** 로컬 단일 호스트 실측 · 운영 코드 변경 없음 · 적용 조건 기록
+**상태:** 로컬 단일 호스트 실측 ,  운영 코드 변경 없음 ,  적용 조건 기록
 
 ## 목적
 
@@ -10,7 +10,7 @@
 
 - sweep은 `fixedDelay` 1초마다 돌고, 한 tick에 서로 다른 seller-SKU 최대 100개(후보 창 200행, 시간 예산 2초)를 처리한다
 - cursor는 메모리 필드이며 창이 비었거나 짧을 때만 처음으로 돌아간다. 후보 조회는 잠금 없는 SELECT이고, 키별로 `FOR UPDATE SKIP LOCKED`로 잠근다. 다른 곳이 잡고 있는 키는 처리하지 않고 지나가며 100개 한도에는 포함된다
-- 만료 UPDATE는 아직 `WAITING`·`CHECKOUT_ACTIVE`인 행만 건드리고 counter 잠금 아래에서 실행된다
+- 만료 UPDATE는 아직 `WAITING`, `CHECKOUT_ACTIVE`인 행만 건드리고 counter 잠금 아래에서 실행된다
 - `join`, `startCheckout`, `releaseCheckoutSlot`은 요청 경로에서 해당 키의 만료 대상 티켓을 직접 만료한다
 
 ## 방법
@@ -51,8 +51,8 @@
 | 3 | FREE 250ms | 4 | 1,029 | 0 | 0 |
 
 - 비우는 데 걸리는 tick이 인스턴스 수에 거의 반비례하고(LOCKSTEP 10, 6, 4), 중복 claim은 0.5~3%였다. 굶주림 시나리오에서는 가장 오래된 키가 모두 두 번째 tick에 처리됐다
-- 계획이 중요했다. 처음 버전(단순 join)은 20만 키·40만 만료 티켓에서 431ms(hash join과 정렬)였고, `WITH ... AS MATERIALIZED (... ORDER BY expires_at, ticket_id LIMIT 200)` 형태는 `admission_ticket_expiry_idx`를 따라가 0.16ms였다
-- 채택 전에 확인할 것: 키 40개·키당 티켓 40개 형태가 1 tick에 끝난 것은 프로토타입이 한 키의 만료 대상을 한 문장으로 모두 만료하기 때문이며 claim 효과가 아니다. 이 처리량은 트랜잭션 크기를 제한(`LIMIT` 또는 반복)해야 하고, 카운터 행이 없는 키(MISSING)를 join이 조용히 건너뛰는 동작은 측정하지 못했다
+- 계획이 중요했다. 처음 버전(단순 join)은 20만 키, 40만 만료 티켓에서 431ms(hash join과 정렬)였고, `WITH ... AS MATERIALIZED (... ORDER BY expires_at, ticket_id LIMIT 200)` 형태는 `admission_ticket_expiry_idx`를 따라가 0.16ms였다
+- 채택 전에 확인할 것: 키 40개, 키당 티켓 40개 형태가 1 tick에 끝난 것은 프로토타입이 한 키의 만료 대상을 한 문장으로 모두 만료하기 때문이며 claim 효과가 아니다. 이 처리량은 트랜잭션 크기를 제한(`LIMIT` 또는 반복)해야 하고, 카운터 행이 없는 키(MISSING)를 join이 조용히 건너뛰는 동작은 측정하지 못했다
 
 ## 판단: 운영 코드는 바꾸지 않는다
 
@@ -62,7 +62,7 @@
 | 지금 고쳐야 하나 | 현재 요구에서는 아니다 | 낭비가 병목이 되는 조건은 한 tick에 서로 다른 seller-SKU 100개 이상이 동시에 만료 대상일 때다. 이 서비스의 핵심 시나리오인 한정 판매는 소수 SKU에 대기열이 몰려 키 수가 적다 |
 | 언제 고쳐야 하나 | 아래 조건 중 하나일 때 | (1) 동시에 만료 대상인 distinct seller-SKU가 tick당 100을 반복해서 넘는다. (2) 운영 지표에서 만료 지연(가장 오래된 만료 대상의 나이)이 계속 늘고 replica를 늘려도 줄지 않는다. (3) 요청 경로 밖에서 키 잠금을 쥔 채 만료하지 않고 롤백하는 보유자가 확인된다 |
 
-- 관측할 지표: `ScheduledExpiryMetricsWorker`의 admission sweep 실행 시간·변경 건수와, 가장 오래된 만료 대상의 나이(현재 지표에 없음, 필요 시 추가)
+- 관측할 지표: `ScheduledExpiryMetricsWorker`의 admission sweep 실행 시간, 변경 건수와, 가장 오래된 만료 대상의 나이(현재 지표에 없음, 필요 시 추가)
 - 적용한다면 claim 방식(위 프로토타입)을 쓰되 키별 만료의 트랜잭션 크기 상한, MISSING 카운터 처리, 위 쿼리 형태를 함께 검증해야 한다. 새 테이블과 Redis는 필요 없다
 
 ## 한계 (정직하게)

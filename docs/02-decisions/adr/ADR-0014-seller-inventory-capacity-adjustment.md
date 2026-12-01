@@ -7,7 +7,7 @@
 
 ## 배경
 
-Seller가 재고 수량을 정정할 때 `reserved`와 `claimed` 재고를 보호하고, 재시도·감사 이력을 보존해야 함.
+Seller가 재고 수량을 정정할 때 `reserved`와 `claimed` 재고를 보호하고, 재시도, 감사 이력을 보존해야 함.
 
 ## 결정
 
@@ -15,18 +15,18 @@ Seller가 재고 수량을 정정할 때 `reserved`와 `claimed` 재고를 보�
 - `delta < 0`: `available`에서만 감소. 감소 후 `available >= 0` 유지
 - `reserved`와 `claimed`는 조정하지 않음. 보존식 `initialCapacity = available + reserved + claimed` 유지
 - 요청은 SKU, signed delta, reason, `Idempotency-Key`로 구성
-- 동일 key·동일 요청은 기존 결과 재응답. 동일 key·다른 요청은 conflict
-- pool 변경과 append-only adjustment audit를 PostgreSQL transaction 하나로 처리. audit 행의 UPDATE·DELETE·TRUNCATE는 V11 트리거가 거절한다([ADR-0105](ADR-0105-audit-table-append-only-guards.md))
+- 동일 key, 동일 요청은 기존 결과 재응답. 동일 key, 다른 요청은 conflict
+- pool 변경과 append-only adjustment audit를 PostgreSQL transaction 하나로 처리. audit 행의 UPDATE, DELETE, TRUNCATE는 V11 트리거가 거절한다([ADR-0105](ADR-0105-audit-table-append-only-guards.md))
 
 ## 근거와 대안
 
-- 수량 전체 덮어쓰기는 예약·판매 완료 수량을 덮어쓸 수 있어 제외
-- 별도 event store나 event sourcing은 현재 요구에 불필요한 운영·모델 복잡도를 추가하므로 제외
-- 기존 Inventory와 PostgreSQL transaction을 재사용해 원자성·멱등성·이력을 확보
+- 수량 전체 덮어쓰기는 예약, 판매 완료 수량을 덮어쓸 수 있어 제외
+- 별도 event store나 event sourcing은 현재 요구에 불필요한 운영, 모델 복잡도를 추가하므로 제외
+- 기존 Inventory와 PostgreSQL transaction을 재사용해 원자성, 멱등성, 이력을 확보
 
 ## 결과와 한계
 
-- 가용 재고보다 큰 감소는 거부. 예약·판매 완료 수량의 취소나 복구는 별도 업무 흐름
+- 가용 재고보다 큰 감소는 거부. 예약, 판매 완료 수량의 취소나 복구는 별도 업무 흐름
 - Seller 소유권은 application layer에서 Account principal로 검증 ([ADR-0027](ADR-0027-account-jwt-authentication.md)). Location routing과 stock transfer는 [ADR-0017](ADR-0017-seller-fulfillment-locations.md) 기준 적용
 - 기본 API는 `DEFAULT` sentinel을 advisory lock scope로 사용합니다
 - 위치 API는 seller-scoped `location_code`를 확인해 DEFAULT에는 같은 sentinel을,

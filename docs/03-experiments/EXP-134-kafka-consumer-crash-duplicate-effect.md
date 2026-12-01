@@ -8,7 +8,7 @@
   - [EXP-082](EXP-082-event-consumer-contract.md), [EXP-089](EXP-089-kafka-outage-repeated.md)
   - [EXP-091](EXP-091-kafka-first-delivery-order.md), [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md)
 
-**결론: `dedupe` arm 중복 효과 0건(재전달 20건·건너뜀 5건), `nodedupe` 대조군 중복 5건. 멱등 키가 효과 중복을 제거.**
+**결론: `dedupe` arm 중복 효과 0건(재전달 20건, 건너뜀 5건), `nodedupe` 대조군 중복 5건. 멱등 키가 효과 중복을 제거.**
 
 ## 문제
 

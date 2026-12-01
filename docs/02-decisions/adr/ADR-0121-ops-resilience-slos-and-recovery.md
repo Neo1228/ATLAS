@@ -20,15 +20,15 @@
 
 ## 결정
 
-1. **관측 목표**: HTTP 가용성 SLI는 성공 요청 수/전체 요청 수로 정의한다. 목표는 30일 rolling ≥99.9%다. 5분 SLI가 99.9% 미만인 상태가 2분 지속되면 availability burn 경보를 내고, 조건 회복 뒤 5분 유지 후 resolve한다. 앱 scrape down과 postgres-exporter scrape down도 2분 뒤 경보한다. Grafana는 30일·5분 SLI와 firing alert 상태를 표시한다. 초기 30일 데이터가 부족하면 SLI는 no data다.
-2. **SyncRep 경보·검증 목표**: 테스트 시나리오는 primary 1개 + synchronous standby 2개(`FIRST 2`, `synchronous_commit=on`)로 고정한다. exporter가 보고하는 동기 standby 수 <2는 1분 뒤 경보하며, 두 standby 복귀 2분 뒤 resolve한다. 최대 replay lag >1 MiB가 2분 지속되면 경보한다. failover acceptance는 1,000 acknowledged ledger writes를 20 writes/s로 넣은 뒤 primary를 잃고 RTO ≤30s/RPO=0 acknowledged writes다. 이는 아직 측정 전 목표다.
+1. **관측 목표**: HTTP 가용성 SLI는 성공 요청 수/전체 요청 수로 정의한다. 목표는 30일 rolling ≥99.9%다. 5분 SLI가 99.9% 미만인 상태가 2분 지속되면 availability burn 경보를 내고, 조건 회복 뒤 5분 유지 후 resolve한다. 앱 scrape down과 postgres-exporter scrape down도 2분 뒤 경보한다. Grafana는 30일, 5분 SLI와 firing alert 상태를 표시한다. 초기 30일 데이터가 부족하면 SLI는 no data다.
+2. **SyncRep 경보, 검증 목표**: 테스트 시나리오는 primary 1개 + synchronous standby 2개(`FIRST 2`, `synchronous_commit=on`)로 고정한다. exporter가 보고하는 동기 standby 수 <2는 1분 뒤 경보하며, 두 standby 복귀 2분 뒤 resolve한다. 최대 replay lag >1 MiB가 2분 지속되면 경보한다. failover acceptance는 1,000 acknowledged ledger writes를 20 writes/s로 넣은 뒤 primary를 잃고 RTO ≤30s/RPO=0 acknowledged writes다. 이는 아직 측정 전 목표다.
 3. **복구 목표**: 별도 failure-domain 저장 대상에만 off-host/PITR으로 인정한다. 테스트에선 archive cadence ≤45s, 원격 전달 ≤15s, RPO ≤60s, promotion 및 ledger audit 완료까지 RTO ≤120s, 복원 후 audit 위반 0건을 목표로 한다. EXP-111과 같은 VM volume은 논리 PITR만 증명하며 host loss backup으로 판정하지 않는다.
 4. **production 기본값**: 신규 application env/config key와 migration은 추가하지 않는다. Alert rule/Prometheus wiring/exporter query는 기존 opt-in observability profile에 한정한다. 서비스 기본 동작과 production DB 설정은 유지한다.
-5. **새 인프라 판정**: Redis, broker, 외부 락은 ADR-0053 threshold를 만족하지 않았고 이번 범위에 불필요하다. Object storage 또한 선택하지 않는다. 저장소에는 endpoint·retention·수요·가격·egress 근거가 없으며, EXP-111의 333 MB base/784 MB WAL은 단 한 번의 로컬 합성 run이다. 따라서 새 object-store의 월 비용/용량과 host-loss benefit을 수치로 비교할 수 없다. ADR-0100은 pgBackRest/WAL-G 도구 비용 비교를 PayPal live 시작 전 또는 원장 분개 2,000,000건 초과 시로 미룬다. EXP-111 합성 데이터는 222,000 분개였고 실제 production row count는 읽지 않았다. PostgreSQL 문서의 `pg_basebackup`/WAL archive 요구와 pgBackRest의 remote repository host/repository type, WAL-G의 backup push/fetch는 기능 대안 조사에만 사용한다; 둘 중 하나를 채택하지 않는다.
+5. **새 인프라 판정**: Redis, broker, 외부 락은 ADR-0053 threshold를 만족하지 않았고 이번 범위에 불필요하다. Object storage 또한 선택하지 않는다. 저장소에는 endpoint, retention, 수요, 가격, egress 근거가 없으며, EXP-111의 333 MB base/784 MB WAL은 단 한 번의 로컬 합성 run이다. 따라서 새 object-store의 월 비용/용량과 host-loss benefit을 수치로 비교할 수 없다. ADR-0100은 pgBackRest/WAL-G 도구 비용 비교를 PayPal live 시작 전 또는 원장 분개 2,000,000건 초과 시로 미룬다. EXP-111 합성 데이터는 222,000 분개였고 실제 production row count는 읽지 않았다. PostgreSQL 문서의 `pg_basebackup`/WAL archive 요구와 pgBackRest의 remote repository host/repository type, WAL-G의 backup push/fetch는 기능 대안 조사에만 사용한다; 둘 중 하나를 채택하지 않는다.
 
 ## 미해결 외부 입력
 
-원격 저장 경로를 구성하거나 복구 수치를 주장하기 전에 운영자는 기존 managed object-storage bucket 또는 SSH/remote POSIX endpoint를 지정해야 한다. 함께 필요한 것은 account/region/endpoint, test DB 호스트와 별도 failure-domain임을 입증할 근거, repo에 비밀을 저장하지 않는 workload identity/secret mount, 보존 기간, 월 저장·요청·egress 비용 상한, 비용 승인자다. 이 입력으로 ADR-0053의 numeric cost/benefit을 산정하기 전에는 새 object-store를 고르거나 추가하지 않고 off-host drill을 완료로 표시하지 않는다.
+원격 저장 경로를 구성하거나 복구 수치를 주장하기 전에 운영자는 기존 managed object-storage bucket 또는 SSH/remote POSIX endpoint를 지정해야 한다. 함께 필요한 것은 account/region/endpoint, test DB 호스트와 별도 failure-domain임을 입증할 근거, repo에 비밀을 저장하지 않는 workload identity/secret mount, 보존 기간, 월 저장, 요청, egress 비용 상한, 비용 승인자다. 이 입력으로 ADR-0053의 numeric cost/benefit을 산정하기 전에는 새 object-store를 고르거나 추가하지 않고 off-host drill을 완료로 표시하지 않는다.
 
 ## 대안 및 trade-off
 
