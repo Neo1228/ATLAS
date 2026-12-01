@@ -15,18 +15,18 @@ Q-013은 PayPal Payouts의 상인 권한·funding source, 수취 국가·통화 
 
 | 통제 | 있나 | 근거 |
 | --- | --- | --- |
-| 지급 경로 기본 비활성 | 있음 | `application.yml:171`(`ATLAS_PAYPAL_PAYOUTS_ENABLED:false`), `:177` worker `false`, `:188` operator `false`. 컨트롤러 3개가 `@ConditionalOnProperty`로 켜진 경우에만 등록된다(`PayPalPayoutOperatorController:26-27`). |
-| 운영자 경로 인증 | 있음 | `SettlementPayoutOperatorSecurityConfiguration:25-57`. `/api/internal/settlement/payouts/**`, `payout-profiles/**`만 `ROLE_SETTLEMENT_PAYOUT_OPERATOR` + HTTP Basic, 세션 없음. username이 비었거나 비밀번호가 32자 미만이면 기동 실패(`:38-41`). |
-| Seller와 운영자의 분리(maker와 checker) | 있음 | 프로필은 Seller가 만들고(`SellerPayoutProfileService.configure:45-86`, `PROFILE_SUBMITTED`) 운영자가 검증한다(`verify:89-138`). 지급은 Seller가 요청하고(`SellerPayoutController:30,56`, `REQUESTED`) 운영자가 승인한다(`PayoutDispatchApprovalService.approve:51-94`). 두 쪽은 다른 URL 공간이고 운영자 chain의 `securityMatcher`는 internal 경로만 잡는다. Seller JWT chain 쪽은 이번 조사에서 읽지 않았다(ADR-0027 참조). |
-| 프로필 검증 증거 | 있음(형식만) | `verify`는 `profileVersion` 일치, `PENDING_REVIEW` 상태, 증거 참조 `[A-Za-z0-9][A-Za-z0-9._:/-]{0,499}`, 연결 계정의 이메일 인증을 요구한다. DB는 `ACTIVE`이면 `verified_at`·`verified_by`가 있어야 한다(`V1__baseline.sql:1164`, `seller_payout_profile_verification_check`). 증거 참조는 검토 내용을 담지 않는 문자열 토큰이다. |
-| 감사 행과 멱등성 | 있음 | `seller_payout_profile_action`(`V1:1172-1184`, unique `(seller_id, idempotency_key)`)과 `settlement_payout_operator_action`(`V1:1344-1353`, unique `(payout_id, idempotency_key)`)에 actor·reason·요청 해시가 남는다. 상태 전이와 outbox intent와 감사 행은 한 트랜잭션이다(`PayoutDispatchApprovalCommitService.approve:45-79`). action 값은 V2 CHECK로 닫혀 있다. |
-| 감사 actor가 인증 principal에서 온다 | 있음, 이번에 테스트 추가 | `PayPalPayoutOperatorController:43-44`, `SettlementPayoutProfileOperatorController`. 요청 본문에는 `reason`·`evidenceReference`만 있고 actor는 없다. |
-| 운영자 인증 경계의 테스트 | 없었음, 이번에 추가 | `git grep "settlement.payout.operator\|SETTLEMENT_PAYOUT_OPERATOR"`가 테스트 파일에서 0건이었다. 형제 chain(`PayPalReportOperatorSecurityTest`)에는 있다. |
-| 사람별 운영자 신원 | 없음 | 운영자는 설정값 하나(username, password)이고 `InMemoryUserDetailsManager`에 사용자 1명만 만든다(`:42-45`). 감사 행의 actor는 모든 운영자에게 같은 문자열이다. |
-| 운영자 간 maker-checker | 없음 | 승인(`PayoutDispatchApprovalService.approve`)은 프로필 검증자(`verified_by`)를 읽지 않는다. `ActiveRecipient`에 검증자 필드가 없다. 검증자와 승인자가 같은 사람이어도 막을 수단이 없고, 신원이 하나라 구분할 수도 없다. |
-| MFA | 없음 | HTTP Basic 단일 비밀번호. |
-| 지급 일정 | 정의 없음 | 지급은 Seller 요청으로만 생긴다. 지급을 만드는 `@Scheduled`는 없다(`@Scheduled`는 `PayoutDispatchWorker`의 outbox 폴링과 `PayoutRiskMetrics`뿐). |
-| 건당 한도, provider 잔액 사전 확인 | 찾지 못함 | `atlas-payment/src/main`과 `service/payout`에서 `insufficient`, 건당 상한 관련 코드를 찾지 못했다(git grep). 읽지 않은 경로에 있을 가능성은 배제하지 못한다. |
+| 지급 경로 기본 비활성 | 있음 | `application.yml:171`(`ATLAS_PAYPAL_PAYOUTS_ENABLED:false`), `:177` worker `false`, `:188` operator `false`. 컨트롤러 3개가 `@ConditionalOnProperty`로 켜진 경우에만 등록된다(`PayPalPayoutOperatorController:26-27`) |
+| 운영자 경로 인증 | 있음 | `SettlementPayoutOperatorSecurityConfiguration:25-57`. `/api/internal/settlement/payouts/**`, `payout-profiles/**`만 `ROLE_SETTLEMENT_PAYOUT_OPERATOR` + HTTP Basic, 세션 없음. username이 비었거나 비밀번호가 32자 미만이면 기동 실패(`:38-41`) |
+| Seller와 운영자의 분리(maker와 checker) | 있음 | 프로필은 Seller가 만들고(`SellerPayoutProfileService.configure:45-86`, `PROFILE_SUBMITTED`) 운영자가 검증한다(`verify:89-138`). 지급은 Seller가 요청하고(`SellerPayoutController:30,56`, `REQUESTED`) 운영자가 승인한다(`PayoutDispatchApprovalService.approve:51-94`). 두 쪽은 다른 URL 공간이고 운영자 chain의 `securityMatcher`는 internal 경로만 잡는다. Seller JWT chain 쪽은 이번 조사에서 읽지 않았다(ADR-0027 참조) |
+| 프로필 검증 증거 | 있음(형식만) | `verify`는 `profileVersion` 일치, `PENDING_REVIEW` 상태, 증거 참조 `[A-Za-z0-9][A-Za-z0-9._:/-]{0,499}`, 연결 계정의 이메일 인증을 요구한다. DB는 `ACTIVE`이면 `verified_at`·`verified_by`가 있어야 한다(`V1__baseline.sql:1164`, `seller_payout_profile_verification_check`). 증거 참조는 검토 내용을 담지 않는 문자열 토큰이다 |
+| 감사 행과 멱등성 | 있음 | `seller_payout_profile_action`(`V1:1172-1184`, unique `(seller_id, idempotency_key)`)과 `settlement_payout_operator_action`(`V1:1344-1353`, unique `(payout_id, idempotency_key)`)에 actor·reason·요청 해시가 남는다. 상태 전이와 outbox intent와 감사 행은 한 트랜잭션이다(`PayoutDispatchApprovalCommitService.approve:45-79`). action 값은 V2 CHECK로 닫혀 있다 |
+| 감사 actor가 인증 principal에서 온다 | 있음, 이번에 테스트 추가 | `PayPalPayoutOperatorController:43-44`, `SettlementPayoutProfileOperatorController`. 요청 본문에는 `reason`·`evidenceReference`만 있고 actor는 없다 |
+| 운영자 인증 경계의 테스트 | 없었음, 이번에 추가 | `git grep "settlement.payout.operator\|SETTLEMENT_PAYOUT_OPERATOR"`가 테스트 파일에서 0건이었다. 형제 chain(`PayPalReportOperatorSecurityTest`)에는 있다 |
+| 사람별 운영자 신원 | 없음 | 운영자는 설정값 하나(username, password)이고 `InMemoryUserDetailsManager`에 사용자 1명만 만든다(`:42-45`). 감사 행의 actor는 모든 운영자에게 같은 문자열이다 |
+| 운영자 간 maker-checker | 없음 | 승인(`PayoutDispatchApprovalService.approve`)은 프로필 검증자(`verified_by`)를 읽지 않는다. `ActiveRecipient`에 검증자 필드가 없다. 검증자와 승인자가 같은 사람이어도 막을 수단이 없고, 신원이 하나라 구분할 수도 없다 |
+| MFA | 없음 | HTTP Basic 단일 비밀번호 |
+| 지급 일정 | 정의 없음 | 지급은 Seller 요청으로만 생긴다. 지급을 만드는 `@Scheduled`는 없다(`@Scheduled`는 `PayoutDispatchWorker`의 outbox 폴링과 `PayoutRiskMetrics`뿐) |
+| 건당 한도, provider 잔액 사전 확인 | 찾지 못함 | `atlas-payment/src/main`과 `service/payout`에서 `insufficient`, 건당 상한 관련 코드를 찾지 못했다(git grep). 읽지 않은 경로에 있을 가능성은 배제하지 못한다 |
 
 정리하면 "Seller가 만들고 운영자가 승인한다"는 두 주체 분리는 이미 구조로 강제된다. 없는 것은 운영자끼리의 분리, 사람별 신원, MFA다. 셋은 같은 뿌리를 가진다. 운영자 신원이 하나뿐이다.
 
@@ -36,13 +36,13 @@ Q-013은 PayPal Payouts의 상인 권한·funding source, 수취 국가·통화 
 
 | 주제 | 확인한 내용 | 출처 |
 | --- | --- | --- |
-| 상인 권한 | Live에서 Payouts를 쓰려면 검증된 PayPal Business 계정이 필요하다. 신원 확인, 이메일 확인, 은행 계좌 또는 카드 연결을 마치고 **PayPal 지원에 Payouts 활성화를 요청**해야 한다. | [Set up accounts and environment for payouts](https://developer.paypal.com/payouts/use-payouts/set-up) (Last updated: September 10, 2026) |
-| Funding | 계정에 충분한 잔액이 있어야 한다. 자금 연결, 잔액 이체, auto-funding을 안내한다. 수수료는 **송금하는 통화**의 잔액에서 금액과 함께 차감된다. | 같은 페이지, [Fees and transaction limits](https://developer.paypal.com/payouts/fees) (Last updated: October 14, 2026) |
-| Provider fee | 송금자가 낸다. 비율은 보내는 국가와 국내/국제 구분에 따라 다르고 상한이 있으며 일반적으로 변동 수수료 2%라고 적혀 있다. 통화 변환이 필요하면 추가 수수료가 붙는다. 계약별 정확한 요율은 이 페이지가 아니라 Merchant Fees 페이지를 가리킨다(열지 않았다). | Fees 페이지 |
-| 건당 한도 | USD는 등록 수취인 60,000, 미등록 수취인 20,000(건당). 한 배치의 총액에는 상한이 없다. | Fees 페이지 |
+| 상인 권한 | Live에서 Payouts를 쓰려면 검증된 PayPal Business 계정이 필요하다. 신원 확인, 이메일 확인, 은행 계좌 또는 카드 연결을 마치고 **PayPal 지원에 Payouts 활성화를 요청**해야 한다 | [Set up accounts and environment for payouts](https://developer.paypal.com/payouts/use-payouts/set-up) (Last updated: September 10, 2026) |
+| Funding | 계정에 충분한 잔액이 있어야 한다. 자금 연결, 잔액 이체, auto-funding을 안내한다. 수수료는 **송금하는 통화**의 잔액에서 금액과 함께 차감된다 | 같은 페이지, [Fees and transaction limits](https://developer.paypal.com/payouts/fees) (Last updated: October 14, 2026) |
+| Provider fee | 송금자가 낸다. 비율은 보내는 국가와 국내/국제 구분에 따라 다르고 상한이 있으며 일반적으로 변동 수수료 2%라고 적혀 있다. 통화 변환이 필요하면 추가 수수료가 붙는다. 계약별 정확한 요율은 이 페이지가 아니라 Merchant Fees 페이지를 가리킨다(열지 않았다) | Fees 페이지 |
+| 건당 한도 | USD는 등록 수취인 60,000, 미등록 수취인 20,000(건당). 한 배치의 총액에는 상한이 없다 | Fees 페이지 |
 | 수취 국가 | 지원 국가 표는 국가별 기능 집합(Send/receive/withdraw 등)을 적는다. 이 표에서 국가 코드가 붙은 행을 세면 92행이고, 같은 문서군의 개요는 96개국이라고 적는다. 차이는 원인을 확인하지 못했다. **이 표에 South Korea 행은 없다.** | [Countries and supported features](https://developer.paypal.com/payouts/supported-features) |
-| 통화 변환 | South Korea는 통화 변환이 불가능한 국가 목록(Asia)에 있다. ADR-0057의 같은 주장을 현재 페이지로 다시 확인했다. | [Currency conversion](https://developer.paypal.com/payouts/currency-conversion) (Last updated: October 14, 2026) |
-| API 사전 조건 | 사전 조건으로 sandbox 설정, Business 계정 설정, 계정 funding을 든다. 멱등성은 `PayPal-Request-Id` 헤더와 `sender_batch_id`로 처리한다. | [Use Payouts API](https://developer.paypal.com/docs/payouts/standard/integrate-api) (Last updated: September 10, 2026) |
+| 통화 변환 | South Korea는 통화 변환이 불가능한 국가 목록(Asia)에 있다. ADR-0057의 같은 주장을 현재 페이지로 다시 확인했다 | [Currency conversion](https://developer.paypal.com/payouts/currency-conversion) (Last updated: October 14, 2026) |
+| API 사전 조건 | 사전 조건으로 sandbox 설정, Business 계정 설정, 계정 funding을 든다. 멱등성은 `PayPal-Request-Id` 헤더와 `sender_batch_id`로 처리한다 | [Use Payouts API](https://developer.paypal.com/docs/payouts/standard/integrate-api) (Last updated: September 10, 2026) |
 
 확인하지 못했던 것의 현재 상태(2026-11-26, [EXP-102](../../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md)):
 
@@ -54,10 +54,10 @@ Q-013은 PayPal Payouts의 상인 권한·funding source, 수취 국가·통화 
 
 | 안 | 내용 | 얻는 것 | 잃는 것 |
 | --- | --- | --- | --- |
-| (a) 현 상태를 V1 Sandbox 한계로 명시 + production gate | 코드는 바꾸지 않고 위 사실과 gate 체크리스트를 문서로 고정한다. 인증 경계가 깨지는 회귀만 테스트로 막는다. | 변경이 작고 거짓 안전감이 없다. Live 전에 무엇이 없는지 한곳에서 보인다. | 운영자 간 분리는 코드로 강제되지 않는다. Live 전 gate가 사람의 절차에 의존한다. |
-| (b) 코드에 maker-checker 강제(승인자 ≠ 프로필 검증자) | `approve`에서 `verified_by`와 actor를 비교해 같으면 거절한다. | 같은 사람이 검증과 승인을 하는 경로를 막는다. | 신원이 하나라 **현재 설정에서는 모든 승인이 거절된다.** 쓰려면 운영자 설정을 사용자 목록과 역할로 바꿔야 한다(설정 형식, 역할 2개, 기동 검증, 문서 변경). DB 수준 보호는 `seller_payout_profile.verified_by`와 `settlement_payout_operator_action.actor`가 다른 테이블이라 CHECK로 못 쓰고 trigger가 필요해 싸지 않다. 그 위에서도 비밀번호 공유와 MFA 부재는 그대로다. 이 비용은 구현해서 잰 값이 아니라 코드를 읽은 추정이다. |
-| (c-1) MFA를 ATLAS에 구현(TOTP 등) | Basic chain에 2차 인증을 붙인다. | 앱 하나로 완결. | 인증, 등록, 복구, 분실 절차를 앱이 떠안는다. 운영자 인증은 인프라 계층의 책임이고 앱은 결과(principal)만 받아야 한다. 인증 로직이 둘이 되면 SSOT가 깨진다. |
-| (c-2) MFA와 사람별 신원은 IdP 또는 gateway가 맡는다 | 앱은 인증된 principal 이름을 감사 actor로 받는다(지금 구조와 같다). | 앱 코드가 늘지 않는다. 사람별 신원이 생기면 (b)가 싸진다. | IdP나 gateway를 도입하고 운영해야 한다. 이 저장소에는 아직 없다. |
+| (a) 현 상태를 V1 Sandbox 한계로 명시 + production gate | 코드는 바꾸지 않고 위 사실과 gate 체크리스트를 문서로 고정한다. 인증 경계가 깨지는 회귀만 테스트로 막는다 | 변경이 작고 거짓 안전감이 없다. Live 전에 무엇이 없는지 한곳에서 보인다 | 운영자 간 분리는 코드로 강제되지 않는다. Live 전 gate가 사람의 절차에 의존한다 |
+| (b) 코드에 maker-checker 강제(승인자 ≠ 프로필 검증자) | `approve`에서 `verified_by`와 actor를 비교해 같으면 거절한다 | 같은 사람이 검증과 승인을 하는 경로를 막는다 | 신원이 하나라 **현재 설정에서는 모든 승인이 거절된다.** 쓰려면 운영자 설정을 사용자 목록과 역할로 바꿔야 한다(설정 형식, 역할 2개, 기동 검증, 문서 변경). DB 수준 보호는 `seller_payout_profile.verified_by`와 `settlement_payout_operator_action.actor`가 다른 테이블이라 CHECK로 못 쓰고 trigger가 필요해 싸지 않다. 그 위에서도 비밀번호 공유와 MFA 부재는 그대로다. 이 비용은 구현해서 잰 값이 아니라 코드를 읽은 추정이다 |
+| (c-1) MFA를 ATLAS에 구현(TOTP 등) | Basic chain에 2차 인증을 붙인다 | 앱 하나로 완결 | 인증, 등록, 복구, 분실 절차를 앱이 떠안는다. 운영자 인증은 인프라 계층의 책임이고 앱은 결과(principal)만 받아야 한다. 인증 로직이 둘이 되면 SSOT가 깨진다 |
+| (c-2) MFA와 사람별 신원은 IdP 또는 gateway가 맡는다 | 앱은 인증된 principal 이름을 감사 actor로 받는다(지금 구조와 같다) | 앱 코드가 늘지 않는다. 사람별 신원이 생기면 (b)가 싸진다 | IdP나 gateway를 도입하고 운영해야 한다. 이 저장소에는 아직 없다 |
 
 ## 결정
 
