@@ -4,13 +4,21 @@ ATLAS의 기능·비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 표기:
 
-- FR: 기능 요구사항. NFR: 비기능 요구사항. BR: 업무 규칙. INV: 도메인 불변조건
-- Q: 미결정 질문. D: 결정 로그. ADR: 설계 결정 기록. EXP: 실험 기록
+- FR: 기능 요구사항
+- NFR: 비기능 요구사항
+- BR: 업무 규칙
+- INV: 도메인 불변조건
+- Q: 미결정 질문
+- D: 결정 로그
+- ADR: 설계 결정 기록
+- EXP: 실험 기록
 - Gate 2: 판매 시작 후 admission부터 결제 결과까지 전체 Buyer 흐름을 검증하는 단계(D-018/D-031)
 
 - 승인 기준: FR-001/FR-002/NFR-002의 Gate 2 Buyer 흐름. Seller-SKU 공유 재고·전역 FIFO는 [D-049](../00-governance/decision-log.md), V6 새로 시작 안전 조건은 [D-055](../00-governance/decision-log.md) 참조
 - 변경 원칙: Gate 2 기준 소급 변경 금지
-- D-060의 단일 Seller Cart는 당시 범위 기록. 현재 Buyer-wide Cart·Seller별 주문은 [D-071](../00-governance/decision-log.md) 및 [ADR-0016](../02-decisions/adr/ADR-0016-buyer-wide-cart-multi-seller-checkout.md) 기준. Gate 2 baseline은 과거 검증 기준으로 보존
+- D-060의 단일 Seller Cart는 당시 범위 기록
+  - 현재 Buyer-wide Cart·Seller별 주문은 [D-071](../00-governance/decision-log.md) 및 [ADR-0016](../02-decisions/adr/ADR-0016-buyer-wide-cart-multi-seller-checkout.md) 기준
+  - Gate 2 baseline은 과거 검증 기준으로 보존
 - 미결 정책과 가정은 아래 [Q 목록](#assumptions-and-open-questions)에 기록
 
 | ID | 유형 | 상태 | 요구사항 | 우선순위 | 연결 |
@@ -125,7 +133,9 @@ Q-006 관련 기록:
 ### Q-008 부하 계약 — 보고 전용
 
 - 기준 입력: D-033이 승인한 합성 workload 10,000 Buyer session/60분(약 2.8 session/s)
-- 2×·4× 비교 단계는 약 5.6·11.1 session/s. 측정용 workload이며 수요 예측 근거에서 제외. 전체 Buyer 흐름과 mixed arrival distribution 사용
+- 2×·4× 비교 단계는 약 5.6·11.1 session/s
+  - 측정용 workload이며 수요 예측 근거에서 제외
+  - 전체 Buyer 흐름과 mixed arrival distribution 사용
 - Ingress·completed·dropped session/s와 반복 횟수 기록. 단계별 request RPS도 구분하며, DB QPS는 해당 query 범위를 직접 측정한 경우에만 기록
 - 완료된 Buyer session만 업무 TPS에 포함. `PENDING`/`UNKNOWN`은 진행 중 또는 backlog로 계산
 - 측정 항목
@@ -254,4 +264,6 @@ stateDiagram-v2
 
 ```
 
-- Buyer 표시 timer는 첫 AUTHORIZE 제출 시점에 종료. 승인 대기 TTL은 `atlas.payment.approval-ttl`(기본 PT30M), 복구 재시도는 24시간 창(`atlas.payment.recovery.max-age`, [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)/D-185)으로 종료. 결제 대조의 SLO 수치는 미정
+- Buyer 표시 timer는 첫 AUTHORIZE 제출 시점에 종료
+  - 승인 대기 TTL은 `atlas.payment.approval-ttl`(기본 PT30M), 복구 재시도는 24시간 창(`atlas.payment.recovery.max-age`, [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)/D-185)으로 종료
+  - 결제 대조의 SLO 수치는 미정
