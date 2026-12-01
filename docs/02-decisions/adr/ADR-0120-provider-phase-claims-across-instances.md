@@ -1,10 +1,13 @@
 # ADR-0120: 인스턴스 간 provider 단계 claim
+
 - 상태: 결정(가정)
 - 날짜: 2026-11-30
 - 이슈: [Issue #795](https://github.com/Neo1228/ATLAS/issues/795)
 - 실험: [EXP-129](../../03-experiments/EXP-129-payment-provider-phase-claim-multi-instance.md)
 - 관련 결정: [ADR-0107](ADR-0107-multi-instance-shared-state-guards.md), [ADR-0106](ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)
+
 ## 문제
+
 - 원 제목 요지: 결제 provider 단계 동시 실행은 PostgreSQL claim으로 인스턴스 간 차단
 - `OwnerLockRegistry`: JVM 내부만 유효
 - 현재 payment phase: 짧은 DB transaction에서 `payment_attempt` 잠금, `*_PENDING` 전환, transaction 종료 뒤 PayPal 호출
@@ -12,7 +15,9 @@
 - EXP-118 bootJar 2-instance run: request ID 100개당 capture 호출 110~126건
 - 1 instance: 100건
 - PayPal 고정 request ID: 금전 효과 흡수, 중복 HTTP 호출과 부하 잔존
+
 ## 결정
+
 1. `payment_attempt` 행에 nullable `provider_call_claim_token`, `provider_call_claim_until` 추가(V22)
    - 신규 상태 소유자: 영속 DB
 2. `reservePhase` 절차
@@ -37,7 +42,9 @@
    - `completeApproval`: PayPal order GET 조회로 claim 미획득
    - 다른 인스턴스의 claim 보유: `finalizePhase`가 상태 미기록, 현재 상태 반환
    - 조회 호출 중복 가능, 이 ADR은 조회 횟수 단일화 주장 0건
+
 ## 대안과 절충
+
 | 대안 | 근거 | 결정 |
 |---|---|---|
 | JVM `OwnerLockRegistry` 유지 | EXP-118 2 instances 100개 operation에 110~126 provider calls | 기각: 다른 JVM 직렬화 불가 |
@@ -48,7 +55,9 @@
 | Redis distributed lock(계속) | ADR-0053 별도 Redis 도입 gate 통과 근거 0건 | 기각 |
 | PostgreSQL claim + provider HTTP outside transaction | 짧은 transaction의 claim·상태 저장, provider 호출 외부 실행 | 채택 |
 | PostgreSQL claim + provider HTTP outside transaction(계속) | 만료 claim으로 종료 후 복구 | 채택 |
+
 ### 정량 비교 (확인한 설정값 기준)
+
 - 전제: 앱 3대, Tomcat 스레드 40, Hikari 기본 풀 10
 - 전제: `connection-timeout` 500ms, `lock_timeout` 5초, `statement_timeout` 30초
 - 전제: PayPal connect 2초, read 10초
@@ -82,7 +91,9 @@
   - 이 claim의 DB 병목 측정 0건
 - Kafka keyed 단일 소비 기각 이유: 동기 API 계약 위반, exactly-once 외부 효과 불가
 - JVM `synchronized` 실측: EXP-118 2대에서 100개 operation당 110~126 provider calls
+
 ## 결과와 위험
+
 - 두 개 이상 JVM의 같은 payment attempt 동시 처리: 살아 있는 claim 동안 provider phase 단일 owner
   - 확인 범위: lock registry 분리 service instance 2개
   - 미재측정: 실제 OS process 2대의 호출 수(EXP-129 한계)
@@ -116,7 +127,9 @@
   - 정확성 손상 0건, `waitForBuyer`는 `attempt_count` 미기록
   - 부작용: `claimNextDue(1, …)` 단일 슬롯에서 해당 job이 다른 복구를 잠시 선점
   - 기록 목적: 이 루프의 버그 오진 방지
+
 ## 재검토 조건
+
 1. 두 독립 JVM/lock registry, 같은 DB, 같은 operation provider call count 1 초과
    - 조치: claim/lease 경계 재검토
 2. provider call 생존 시간 `3 × (connect timeout + read timeout) + 5s` 초과: lease 조정과 timeout 통합시험 추가

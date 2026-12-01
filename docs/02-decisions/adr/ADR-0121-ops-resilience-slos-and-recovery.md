@@ -1,4 +1,5 @@
 # ADR-0121: SLO 경보와 복구 목표, 원격 백업 보류
+
 - 상태: Accepted(목표와 로컬 검증 경계, 실측 미완료, 원격 대상 미선택)
 - 날짜: 2026-11-30
 - 이슈: [#796](https://github.com/Neo1228/ATLAS/issues/796)
@@ -6,14 +7,18 @@
 - 운영 절차: [운영 절차](../../operations-guide.md#운영-경보복제-장애-조치원격-pitr-훈련)
 - 관련 결정: D-211, [ADR-0053](ADR-0053-shared-infra-adoption-gates.md), [ADR-0072](ADR-0072-infrastructure-inventory-and-assumptions.md)
 - 관련 결정: [ADR-0100](ADR-0100-settlement-ledger-guards.md), [ADR-0106](ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)
+
 ## 문제
+
 - 원 제목 요지: 관측 SLO는 수치 경보, 복구 목표는 실제 장애 훈련 판정, 원격 백업 인프라는 근거 확보 전 미추가
 - `compose.yaml` `observability` profile: PostgreSQL 18.6, Prometheus 3.5.0, Grafana 12.1.1, exporters 제공
 - `observability/`: Prometheus alert rules 0건
 - EXP-111: `pg_dump`/PITR 복원 뒤 원장 hash와 audit invariant 9개 일치
 - EXP-111 한계: WAL 파일이 PostgreSQL과 같은 VM volume, 물리 host loss 미방어
 - 동기 복제 failover: 미측정
+
 ## 확인한 근거와 수치
+
 | 근거 | 확인된 사실 | 이 결정에서 주장하지 않는 것 |
 |---|---|---|
 | 현재 저장소 | 기본 Compose: PostgreSQL 18.6 단일 DB, observability opt-in | 별도 off-host target 부재 단정 0건 |
@@ -30,7 +35,9 @@
 | PostgreSQL 18 문서(계속) | archive 실패·지연 감시 대상, `archive_timeout` 예시 1분 | archive 전달 지연 가산 |
 | ADR-0100 tool gate | pgBackRest/WAL-G 비용 비교 시점: PayPal live 전 또는 분개 2,000,000건 초과 | 기존 threshold 충족 주장 0건 |
 | ADR-0100 tool gate(계속) | EXP-111 합성 222,000 분개 = 2M의 11.1% | production row count 미조회 |
+
 ## 결정
+
 1. **관측 목표**
    - HTTP 가용성 SLI: 성공 요청 수/전체 요청 수
    - 목표: 30일 rolling ≥99.9%
@@ -70,7 +77,9 @@
    - 기능 대안 조사에만 사용: pgBackRest remote repository host/repository type
    - 기능 대안 조사에만 사용: WAL-G backup push/fetch
    - 채택: 0건
+
 ## 미해결 외부 입력
+
 - 전제: 원격 저장 경로 구성 또는 복구 수치 주장 전 운영자 입력
   - 대상: managed object-storage bucket 또는 SSH/remote POSIX endpoint 지정
 - 입력 항목: account/region/endpoint
@@ -81,7 +90,9 @@
 - 입력 항목: 비용 승인자
 - 위 입력의 ADR-0053 numeric cost/benefit 산정 전: 새 object-store 선택·추가 0건
 - 같은 구간: off-host drill 완료 표시 0건
+
 ## 대안 및 trade-off
+
 | 대안 | 판단 |
 |---|---|
 | 기존 Prometheus/Grafana + `promtool` fixture rule 전이 재현 | ✓ 채택: 새 service/env 0건, 객관 임계와 상태 전이 검증 |
@@ -103,14 +114,18 @@
 | 기존 remote POSIX/SSH repository host(계속) | 후보 기록: host cost와 달성 transfer/RPO 미지 |
 | 기존 remote POSIX/SSH repository host(계속) | 후보 기록: 같은 수치 gate 없는 선택 0건 |
 | 원격 대상 선택 보류 | ✓ 현행: host-loss backup 보호 미증명, P1-5 충족 집계 0건 |
+
 ## 검토 조건
+
 - 30일 rolling availability 99.9% 미달: traffic/error class 분해, budget burn 재평가
 - SyncRep 측정 RPO>0 또는 RTO>30s: 원인 분해
   - 대상: failure detection, sync quorum 설정, promotion/reconnect 단계
   - 기록: PostgreSQL write availability와 RPO 보장 trade-off 유지
 - 원격 endpoint와 retention/cost 입력 확보: off-host backup tool과 storage 선택을 ADR-0053 gate로 재결정
   - 비용 한도 또는 물리 분리 증명 부재: 계속 보류
+
 ## 참고 자료
+
 - PostgreSQL 18, [Continuous Archiving and Point-in-Time Recovery](https://www.postgresql.org/docs/18/continuous-archiving.html)
 - pgBackRest, [Configuration Reference](https://pgbackrest.org/configuration.html)
 - WAL-G, [PostgreSQL guide](https://wal-g.readthedocs.io/PostgreSQL/)

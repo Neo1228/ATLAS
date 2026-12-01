@@ -1,4 +1,5 @@
 # ADR-0119: PayPal 대조와 누락 webhook pull 복구
+
 - 상태: Accepted(에이전트 결정, 사용자 승인 기록 미확인)
 - 날짜: 2026-11-30
 - 이슈: [#797](https://github.com/Neo1228/ATLAS/issues/797)
@@ -15,7 +16,9 @@
   - repository와 client: `PayPalReconciliationCheckpointRepository`, `PaymentProviderPullObservationRepository`, `PayPalRestClient`
   - 시험: `PayPalTransactionReconciliationServiceTest`, `PayPalReconciliationWorkerTest`
   - 시험: `PayPalReconciliationCheckpointRepositoryIntegrationTest`, `PayPalRestClientReconciliationTest`(이 세션 미실행)
+
 ## 문제
+
 - 원 제목 요지: PayPal provider 사실은 정확한 ID로만 읽기 대조, 누락 webhook은 공유 DB lease 아래 pull 복구
 - 원 제목 요지: 대조 결과 원장 자동 posting 금지
 - webhook 수신 대상: PayPal capture, refund, dispute 사실
@@ -29,7 +32,9 @@
 - 자동 posting 위험: 사람 확인 대상 차이의 코드 임의 보충
 - 2 instance 같은 날짜 창 동시 실행: provider 호출 2배
   - 위험: 늦게 끝난 쪽의 처리 완료 사실 재적용
+
 ## 확인한 사실
+
 | 사실 | 출처 |
 |---|---|
 | Transaction Search: `GET /v1/reporting/transactions`, `start_date`/`end_date` 필수, 최대 31일, `page_size` 최대 500 | [PayPal Transaction Search API](https://developer.paypal.com/api/transaction-search/v1/), `PayPalRestClient.java:171-190` |
@@ -48,7 +53,9 @@
 | pull 관측: `(resource_type, provider_resource_id, facts_hash)` unique, `ON CONFLICT DO NOTHING` 삽입 | `PaymentProviderPullObservationRepository.java:18-27` |
 | pull 관측: webhook event-ID 테이블 미사용 | `ProviderAdjustmentRecorder.java:174-181` |
 | 2 instance, 공유 lease 부재: 40회/일 → 80회/일 | EXP-128 호출량 모델 |
+
 ## 결정
+
 1. **일일 거래 대조: 읽기 전용**
    - worker: UTC 하루를 Transaction Search로 전량 읽기
      - `start` = 마지막 성공 시각 또는 어제 00:00
@@ -111,7 +118,9 @@
    - 설정 키 추가: 0건
    - 스키마 객체: `payment_provider_reconciliation_checkpoint`, `payment_provider_pull_observation`
    - 두 객체 생성: V23 마이그레이션
+
 ## 호출량 산정
+
 - 시나리오 입력: 하루 capture 20,000건, webhook loss 0.1%, app instance 2대
 - 0.1%: 계획 입력, 관측값 미해당
 - 누락 예상: `20,000 × 0.001 = 20건/일`
@@ -119,9 +128,11 @@
 - `D`: cursor 구간 변경 dispute 수
 - `U`: provider refund ID 기지 PENDING/UNKNOWN 로컬 환불 수
 - 일일 provider 호출: 아래 식
+
 ```text
 C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 ```
+
 - `R = 20,000`(모두 capture 가정): Transaction Search `ceil(20,000/500) = 40` 페이지/일
 - 공유 lease 부재: 2 instance 각자 실행으로 80회/일
 - 결정 5의 lease: 정상 run 40회/일, 다른 instance는 claim 실패로 호출 0회
@@ -132,7 +143,9 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 - 40페이지/일: `≈ 0.00046` request/s
 - 위 값: 산술 평균, burst latency와 PayPal quota 검증 범위 밖
 - `D`, `U`, 재시도, 실제 거래 행 수 변경: 같은 식 재계산
+
 ## 대안과 기각 이유
+
 | 안 | 근거 | 결정 |
 |---|---|---|
 | ID 일치 + confirmed + amount/currency + ledger source | crosswalk 미보장(ADR-0026), 틀린 연결의 타 주문 상태 변경 | ✓ 채택(결정 2) |
@@ -158,9 +171,12 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 | 새 scheduler/lock 서비스(계속) | cursor/관측 원자성에 DB fencing 필요, 비용 견적과 계측 자료 0건 | ✗ 기각 |
 | JVM 로컬 scheduler 1 instance 가정 | 배포, 재시작, 확장에서 instance 수 보장 불가 | ✗ 기각 |
 | JVM 로컬 scheduler 1 instance 가정(계속) | 2대 시 같은 창 2회 실행(80 pages/day), 저장소는 다중 instance 전제(ADR-0107) | ✗ 기각 |
+
 - ADR-0053 gate 문구와 lease 패턴 근거: `ADR-0053:21-22,76-95`
 - 이 ADR: 새 인프라 도입 주장 0건
+
 ## 검증 상태와 한계
+
 - 코드와 시험: 전체 `clean check` 검증(호스트 측정 lock 아래, no-cache)
 - 미실시: host-timed 부하 측정, PayPal 실호출 지연, quota 측정, PostgreSQL 경합 실측
   - 시나리오 수치: 계획 입력
@@ -176,7 +192,9 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
   - 실제 webhook 유실률, PayPal 응답 지연, quota: 미측정
 - pull 복구 도메인 경로: webhook과 동일, 완료 환불 원장 반영
   - 의미: "누락 webhook을 되돌린다", 대조 결과 새 분개 생성과 구분
+
 ## 롤백
+
 - worker 빈과 두 scheduler 제거: 대조와 pull 복구 중단
   - payment/ledger 코드 경로 불변, webhook 처리 영향 0건
 - 새 테이블 2개: worker 없이 잔존 여지
@@ -184,7 +202,9 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
   - 재가동: checkpoint 마지막 성공 시각부터 재개
 - 설정 스위치: 별도 0건
   - 차단 방법: `atlas.payment.provider`를 paypal 외 값으로 설정, 빈 등록 차단
+
 ## 재검토 조건
+
 - 트리거: webhook 유실률 0.1% 가정과 큰 차이(예: 1% 이상)
 - 트리거: PayPal quota/응답 지연 측정, 일일 호출 burst 문제
   - 조치: 창 크기, 호출 시각, 재시도 정책 재결정

@@ -106,18 +106,19 @@
 search_products  get_product  add_to_cart  update_cart  preview_checkout  start_checkout
 ```
 
-   - 구매자: HTTP 경로 `/api/buyers/{buyerRef}/assistant/...`에서 결정
-     - `AccountOwnershipInterceptor`: 인증 주체 소유 확인
-     - 도구 인자 구매자 수신: 0건
-   - 인자: JSON Schema를 모델에 제공하되 신뢰 0건
-     - 거절 1: 서버 미지 키(`price_won`, `buyer_ref` 등), 비정수 수량
-     - 거절 2: 범위 밖 값(수량 1~10), UUID, SKU 형식 위반
-     - 가격: 인자 수신 0건, 판매 가능 SKU에서 재독
-   - 공개 판매(`ONLINE_STORE`) 불가 SKU: 거절
-     - 캠페인 대기열 전용 SKU 해당 → 비서의 admission 대기열 우회 0건
-   - 돈 이동 도구(capture, refund), 상한 변경 도구: 0건
-   - 상한: 차례당 도구 호출 8회, 모델 호출 5회
-5. **구매자 지출 상한과 구매자 확인**
+- 구매자: HTTP 경로 `/api/buyers/{buyerRef}/assistant/...`에서 결정
+  - `AccountOwnershipInterceptor`: 인증 주체 소유 확인
+  - 도구 인자 구매자 수신: 0건
+- 인자: JSON Schema를 모델에 제공하되 신뢰 0건
+  - 거절 1: 서버 미지 키(`price_won`, `buyer_ref` 등), 비정수 수량
+  - 거절 2: 범위 밖 값(수량 1~10), UUID, SKU 형식 위반
+  - 가격: 인자 수신 0건, 판매 가능 SKU에서 재독
+- 공개 판매(`ONLINE_STORE`) 불가 SKU: 거절
+  - 캠페인 대기열 전용 SKU 해당 → 비서의 admission 대기열 우회 0건
+- 돈 이동 도구(capture, refund), 상한 변경 도구: 0건
+- 상한: 차례당 도구 호출 8회, 모델 호출 5회
+
+1. **구매자 지출 상한과 구매자 확인**
    - 상한 설정: 구매자 HTTP(`PUT .../assistant/spending-cap`, 1~1억 원)만
    - 도구 호출 거절: 장바구니 증가로 합계가 상한 초과 시
      - 기준: 미리보기 검사라 같은 구매자 동시 요청·일반 장바구니 API 변경은 미차단
@@ -129,23 +130,23 @@ search_products  get_product  add_to_cart  update_cart  preview_checkout  start_
      - 초과: 주문·재고 예약 0건, `SPENDING_CAP_EXCEEDED`(409)
      - 통과: 기존 `CheckoutPaymentService.submit`의 PayPal Orders v2 주문 생성, 승인 링크 반환
    - 결제: 구매자 PayPal 승인 뒤 기존 흐름(authorize, capture)만
-6. **응답 금액·링크: 서버 값 대조**
+2. **응답 금액·링크: 서버 값 대조**
    - 대상: 모델 문장의 통화 표시 금액
      - 표기 예 1: "39,000원", "₩39,000"
      - 표기 예 2: "39000 KRW", "3만 9천원"
    - 교체 조건: 이 대화 도구 결과 `*_won` 값 부재, 달러 표기, 이번 차례 발급 링크 이외 URL
    - 교체: 문장 전체를 서버 문장으로, `replyReplaced=true` 통지
    - 정본: 응답 구조화 필드(`cart`, `paymentApprovalUrl`)
-7. **대화 기록: 서버 저장(V14 `assistant_conversation`, `assistant_message`)**
+3. **대화 기록: 서버 저장(V14 `assistant_conversation`, `assistant_message`)**
    - 무상태 방식 기각 근거: 클라이언트의 이전 도구 결과(가격)·assistant 메시지 위조
      - 대화별 토큰 상한: 새 기록으로 초기화 여지
    - 실패 차례 토큰: 저장
    - 모델 전송 기록: 최근 40개
-8. **MCP: 도구 목록만 같은 모양**
+4. **MCP: 도구 목록만 같은 모양**
    - `GET /api/assistant/tools`: MCP `tools/list` Tool 객체 모양(`name`, `description`, `inputSchema`) 반환
    - MCP 서버(JSON-RPC 실행 경로): 0건
    - 근거: 소비자 0건, 실행 경로 추가 시 4~6 정책·구매자 인증을 두 곳에서 유지
-9. **개인정보**
+5. **개인정보**
    - 프롬프트: `buyerRef`, 주소, 이메일 미포함
      - 검증: `ShoppingAssistantIntegrationTest`가 모든 LLM 요청 본문의 `buyerRef` 부재 확인
    - 구매자 직접 작성 내용: 공급자 전달 그대로
