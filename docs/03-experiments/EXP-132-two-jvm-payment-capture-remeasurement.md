@@ -1,4 +1,4 @@
-# EXP-132: 실제 JVM 2대에서 결제 capture 중복 호출 재측정
+# EXP-132: JVM 2대 capture 중복 재측정
 
 - 상태: ✓ 완료
 - 날짜: 2026-11-30
@@ -7,13 +7,13 @@
   - [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md)
   - [EXP-118](EXP-118-multi-instance-assumption-audit.md), [EXP-129](EXP-129-payment-provider-phase-claim-multi-instance.md)
 
-**결론: BEFORE capture 196건(96/100 ID 중복) → AFTER 100건(ID별 정확히 1건). OS process 2개·공유 PostgreSQL·bootJar 조건에서 claim 효과 확인. authorize 중복은 범위 밖.**
+**결론: BEFORE capture 196건(96/100 ID 중복) → AFTER 100건(ID별 정확히 1건). OS process 2개, 공유 PostgreSQL, bootJar 조건에서 claim 효과 확인. authorize 중복은 범위 밖.**
 
 ## 문제
 
 - ADR-0120의 provider phase claim(#798): authorize·capture를 claim으로 인스턴스 간 한 번 실행
 - EXP-129는 두 `PaymentServiceImpl` 인스턴스를 한 JVM 안에서 띄워 provider 호출 1회를 확인
-- 실제 OS process 두 개·공유 PostgreSQL·bootJar 배포 조건의 호출 수는 미재측정
+- 실제 OS process 두 개, 공유 PostgreSQL, bootJar 배포 조건의 호출 수는 미재측정
 - EXP-118 P-N2의 유일한 교차 프로세스 수치는 claim 이전 코드에서 100 request ID당 capture 113·112건
 - 두 요청의 도착 순서에 따라 중복이 사라져 재현이 약한 상태
 
@@ -23,9 +23,12 @@
 
 | 구분 | 사전 조건 / 예측 | 반증 조건 |
 |---|---|---|
-| H1 (BEFORE) | main에서 #798 코드를 revert한 jar 두 대에 같은 checkout의 반환 요청을 barrier로 동시에 보내면, 두 인스턴스가 각자 capture를 호출해 100 request ID당 capture 호출이 101건 이상 | capture 호출이 100건 이하이면 재현 실패(도착 순서 문제)로 보고 재실행 |
-| H2 (AFTER) | #798 claim이 있는 jar 두 대에서는 첫 인스턴스가 claim을 쥔 동안 두 번째가 provider를 호출하지 않아 request ID당 capture 호출이 정확히 1건, 합계 100건 | 합계가 100이 아니거나, 2건 이상인 ID가 있거나, 최종 상태 위반이 1건 이상이면 실패 |
+| H1 (BEFORE) | revert jar 두 대에 같은 반환 요청을 동시에 보내면 100 ID당 capture 101건 | capture 호출이 100건 이하이면 재현 실패(도착 순서 문제)로 보고 재실행 |
+| H2 (AFTER) | claim jar 두 대에서 request ID당 capture 1건, 합계 100건 | 합계가 100이 아니거나, 2건 이상인 ID가 있거나, 최종 상태 위반이 1건 이상이면 실패 |
 | H3 (정합성) | 두 arm 모두 결제 `CAPTURED`인데 checkout·자식 주문이 `PAID`가 아닌 경우 0건 | 1건 이상 |
+
+- H1: `main`에서 #798 코드를 revert한 jar 두 대에 barrier로 동시에 보내면 두 인스턴스가 각자 capture를 호출한다
+- H2: 첫 인스턴스가 claim을 쥔 동안 두 번째는 provider를 호출하지 않는다
 
 측정은 BEFORE 1회, AFTER 2회(재현 확인), 각 100 operation. 표는 AFTER 두 번째 회차이며 두 회차 모두 capture 100건. 수치는 건수이며 latency는 참고값.
 
@@ -39,7 +42,7 @@
   - 모든 authorize·capture HTTP 호출을 `PayPal-Request-Id`별로 기록
 - stub 지연은 authorize 50 ms, capture 80 ms로 고정. 두 반환 요청이 겹치는 창을 일정하게 만들기 위해서
 - `driver.py` 1회 절차:
-  - 판매자 1명·SKU 1개(재고 120)·구매자 1명 생성 → 100회 반복
+  - 판매자 1명, SKU 1개(재고 120), 구매자 1명 생성 → 100회 반복
   - 장바구니 담기 → checkout의 `POST /payment`(PayPal create-order)
   - 같은 checkout의 `GET /payment/return?token=...`을 두 스레드가 barrier로 동시에, 하나는 A, 하나는 B로 전송
 - capture request ID는 `UUID.nameUUIDFromBytes(attemptId + ":capture")`로 계산해 stub이 기록한 `PayPal-Request-Id`와 정확히 비교. 합계뿐 아니라 ID별 0/1/2건 분포, 기대 ID 밖 호출, 최종 상태를 집계
@@ -49,7 +52,7 @@
 
 ## 결과
 
-n = 100, BEFORE 1회·AFTER 2회. 호스트 전체 측정 잠금 아래에서 실행했고 arm 시작·끝 load1은 12 미만(아래)이며, 표는 AFTER 두 번째 회차.
+n = 100 / BEFORE 1회 / AFTER 2회. 호스트 전체 측정 잠금 아래에서 실행했고 arm 시작, 끝 load1은 12 미만(아래)이며, 표는 AFTER 두 번째 회차.
 
 | 지표 | BEFORE(claim revert) | AFTER(#798) |
 |---|---|---|
@@ -105,7 +108,7 @@ n = 100, BEFORE 1회·AFTER 2회. 호스트 전체 측정 잠금 아래에서 �
 
 ## 재현
 
-- 하네스: `load-tests/multi-instance/`의 `run.sh`·`driver.py`·`paypal-stub-counting.py`·`compose.yml`·`README.md`
+- 하네스: `load-tests/multi-instance/`의 `run.sh` / `driver.py` / `paypal-stub-counting.py` / `compose.yml` / `README.md`
 - jar: 측정 시점 main `06a635fc`의 AFTER, 같은 커밋에 #798 코드 diff를 revert한 BEFORE
 - 환경 변수:
   - `ATLAS_CAPTURE_WORK`: 작업 디렉터리
