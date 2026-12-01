@@ -2,7 +2,7 @@
 
 ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 
-- 흐름: 상품 탐색 → 장바구니 → PayPal 결제 → 주문 이행 → 정산
+- 흐름: 상품 탐색·장바구니·PayPal 결제 → 주문 이행·정산
 - 정합성: 결제·재고·원장 데이터 정합성까지 포함
 - 범위: 한정 판매 외 일반 거래 포함
 
@@ -104,9 +104,13 @@ curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authoriz
   -H 'Content-Type: application/json' -d '{"message": "요가 매트 2개 담아줘"}'
 ```
 
-- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행·거절과 사유)가 정본. 결제는 앱이 보여 준 `cart.totalWon`을 구매자가 확인해 다음 차례에 `"confirmedTotalWon"`으로 보내야 `start_checkout`의 PayPal 승인 링크 생성. 상한이 없으면 결제를 미시작
+- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행·거절과 사유)가 정본
+  - 결제는 앱이 보여 준 `cart.totalWon`을 구매자가 확인해 다음 차례에 `"confirmedTotalWon"`으로 보내야 `start_checkout`의 PayPal 승인 링크 생성
+  - 상한이 없으면 결제를 미시작
 - 환율 공급자 기본값 `bok-ecos`는 `BOK_ECOS_API_KEY`가 없으면 환율을 읽지 못하고, `start_checkout`이 `PAYMENT_PROVIDER_UNAVAILABLE`로 실패(#748 관측). key 없이 데모하려면 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`를 위 `bootRun`과 같은 shell에 추가
-- 판매자 반품 권고 `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation` `{"items": [{"orderItemId": "<uuid>", "condition": "OPENED"}]}`는 LLM 없이 결정 규칙으로 응답([ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)). LLM 검토 층은 `ATLAS_LLM_ENABLED`와 따로 `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`로 활성. qwen2.5 3b·1.5b는 평가 미통과로 미활성([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md))
+- 판매자 반품 권고 `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation` `{"items": [{"orderItemId": "<uuid>", "condition": "OPENED"}]}`는 LLM 없이 결정 규칙으로 응답([ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md))
+  - LLM 검토 층은 `ATLAS_LLM_ENABLED`와 따로 `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`로 활성
+  - qwen2.5 3b·1.5b는 평가 미통과로 미활성([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md))
 - 되돌리기: `ATLAS_LLM_ENABLED=false`로 재시작(대화 API는 503 `ASSISTANT_DISABLED`, 검색과 반품 권고는 그대로). 끝나면 `ollama stop qwen2.5:3b`와 `ollama serve` 중지
 
 ### 검증
