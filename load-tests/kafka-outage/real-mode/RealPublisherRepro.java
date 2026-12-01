@@ -60,6 +60,12 @@ public final class RealPublisherRepro {
      * 두 모드 모두 publisher 호출은 같은 클래스·같은 producer 설정이다.
      */
     static final String BATCH_MODE = strEnv("BATCH_MODE", "poll");
+    /**
+     * claim(=DB 읽기) 지연 주입. `CLAIM_LATENCY_MS=a,b`면 a~b ms를 u^2로 편향해 뽑는다(중앙값 a+0.25(b-a),
+     * p95 a+0.9(b-a)). 실제 relay는 cursor 페이지를 PostgreSQL에서 읽는다. `CLAIM_FIXED_MS`가 있으면 고정 지연.
+     */
+    static final double[] CLAIM_LATENCY = latency();
+    static final int CLAIM_FIXED_MS = intEnv("CLAIM_FIXED_MS", -1);
     /** 음성 대조군으로 직접 싣는 역행 키 수(0이면 없음). */
     static final int NEG_KEYS = intEnv("NEG_KEYS", 0);
     static final long POLL_MS = 200;
@@ -187,7 +193,10 @@ public final class RealPublisherRepro {
         for (int i = 0; i < TRIALS; i++) trials.add(new Trial("trial" + (i + 1)));
         System.out.println("arm=" + ARM + " run=" + RUN_ID + " publisher=" + armIdentity() + " trials=" + TRIALS + " phases=" + PHASES_ACTUAL
                 + " batch=" + BATCH + " replicas=" + REPLICAS + " rate=" + RATE + "/s fault=" + FAULT_MODE + " schedule="
-                + java.util.Arrays.toString(SCHEDULE != null ? SCHEDULE : new int[] {PAUSE_S}));
+                + java.util.Arrays.toString(SCHEDULE != null ? SCHEDULE : new int[] {PAUSE_S})
+                + " claimLatency=" + (CLAIM_FIXED_MS >= 0 ? CLAIM_FIXED_MS + "ms fixed"
+                        : CLAIM_LATENCY == null ? "none"
+                                : CLAIM_LATENCY[0] + "~" + CLAIM_LATENCY[1] + "ms u^2"));
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", BOOTSTRAP))) {
             List<NewTopic> topics = new ArrayList<>();
             for (Trial t : trials) topics.add(new NewTopic(t.topic, PARTITIONS, (short) 1));
@@ -448,6 +457,22 @@ public final class RealPublisherRepro {
     static String conditionOf(int phase) {
         int seconds = SCHEDULE != null ? SCHEDULE[phase - 1] : PAUSE_S;
         return FAULT_MODE + seconds;
+    }
+
+    static double[] latency() {
+        String text = System.getenv("CLAIM_LATENCY_MS");
+        if (text == null || text.isBlank()) return null;
+        String[] parts = text.split(",");
+        return new double[] {Double.parseDouble(parts[0].trim()),
+                Double.parseDouble(parts.length > 1 ? parts[1].trim() : parts[0].trim())};
+    }
+
+    /** 한 claim의 지연(ms). 고정값이 있으면 고정, 아니면 u^2 편향 구간 표본. */
+    static long claimLatencyMs() {
+        if (CLAIM_FIXED_MS >= 0) return CLAIM_FIXED_MS;
+        if (CLAIM_LATENCY == null) return 0;
+        double u = Math.random();
+        return Math.round(CLAIM_LATENCY[0] + (CLAIM_LATENCY[1] - CLAIM_LATENCY[0]) * u * u);
     }
 
     static int[] schedule() {

@@ -30,6 +30,16 @@
 `before`는 `CHUNK_BYTES=false`, `batch.size=null`(기본 16KB), `linger.ms=5`, `after`는 `CHUNK_BYTES=true`,
 `batch.size=131072`, `linger.ms=1000`이어야 한다.
 
+## DB 읽기 지연과 호스트 부하 (선택)
+
+이 재현기의 claim은 메모리 복사라 실제 relay의 PostgreSQL page 읽기(ms 단위, 지터)보다 훨씬 빠르다. 두 차이를
+조건으로 재현하려면 다음 두 변수를 쓴다.
+
+- `CLAIM_LATENCY_MS=2,5`: claim마다 2~5 ms 지연을 넣는다. 표본은 `u^2` 편향이라 중앙값 약 2.0 ms, p95 약 4.6 ms다.
+  `CLAIM_FIXED_MS=5`면 고정 5 ms.
+- `CPU_STRESS=18`: `yes` 스피너 18개로 호스트 load1을 올린다(원 캠페인의 공유 호스트 부하 20~30을 흉내). 이 조건은
+  규칙상 오염 조건이므로 결과에 `load1`을 함께 적고 원래 조건과 구분한다.
+
 ## 실행
 
 ```sh
@@ -40,6 +50,9 @@ ARM=after  ROUND=sweep1 TRIALS=8 PAUSE_SCHEDULE="10,15,18,20,22,25" \
   load-tests/kafka-outage/real-mode/run-real-mode.sh
 # kill 변이: 같은 부하에서 docker kill 뒤 20초 있다 start
 ARM=before ROUND=kill1 TRIALS=8 PHASES=2 FAULT_MODE=kill PAUSE_S=20 \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+# DB claim 지연 + 높은 호스트 부하(오염 조건)
+ARM=before ROUND=dbdelay1 TRIALS=8 PHASES=3 CLAIM_LATENCY_MS=2,5 CPU_STRESS=18 \
   load-tests/kafka-outage/real-mode/run-real-mode.sh
 ```
 

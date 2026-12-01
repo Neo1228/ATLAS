@@ -39,6 +39,9 @@ pause_seconds="${PAUSE_S:-20}"
 pause_schedule="${PAUSE_SCHEDULE:-}"
 fault_mode="${FAULT_MODE:-pause}"
 batch_mode="${BATCH_MODE:-poll}"
+claim_latency="${CLAIM_LATENCY_MS:-}"
+claim_fixed="${CLAIM_FIXED_MS:-}"
+cpu_stress="${CPU_STRESS:-0}"
 run_id="${RUN_ID:-}"
 drain="${DRAIN_S:-90}"
 port="${PORT:-19093}"
@@ -81,7 +84,11 @@ fi
 mkdir -p "$work/driver" "$out"
 "$javac_bin" -nowarn -cp "$classpath" -d "$work/driver" "$here/RealPublisherRepro.java"
 
+stress_pids=()
 cleanup() {
+  for pid in "${stress_pids[@]:-}"; do
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  done
   docker rm -f "$container" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -104,12 +111,20 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 
+if [ "$cpu_stress" -gt 0 ]; then
+  for _ in $(seq 1 "$cpu_stress"); do
+    yes > /dev/null &
+    stress_pids+=("$!")
+  done
+  echo "cpu stress: $cpu_stress processes (host load1 before: $(sysctl -n vm.loadavg))"
+fi
+
 echo "arm=$arm round=$round port=$port trials=$trials phases=$phases load1=$(sysctl -n vm.loadavg)"
 
 ARM="$arm" ROUND="$round" TRIALS="$trials" PHASES="$phases" BATCH="$batch" REPLICAS="$replicas" RATE="$rate" \
   LOAD_SECONDS="$load_seconds" PAUSE_AFTER_S="$pause_after" PAUSE_S="$pause_seconds" \
   PAUSE_SCHEDULE="$pause_schedule" FAULT_MODE="$fault_mode" BATCH_MODE="$batch_mode" RUN_ID="$run_id" \
-  DRAIN_S="$drain" \
+  CLAIM_LATENCY_MS="$claim_latency" CLAIM_FIXED_MS="$claim_fixed" DRAIN_S="$drain" \
   BOOTSTRAP="localhost:$port" KAFKA_CONTAINER="$container" OUT="$out" \
   "$java_bin" -cp "$work/driver:$classpath" RealPublisherRepro | tee "$out/stdout-$arm-$round.log"
 
