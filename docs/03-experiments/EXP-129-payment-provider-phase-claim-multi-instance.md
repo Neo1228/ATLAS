@@ -14,7 +14,7 @@ Issue #795에 시나리오와 성공 기준을 첫 회귀 시험 전에 기록.
 
 | 구분 | 사전 조건 / 예측 | 반증 조건 |
 |---|---|---|
-| 기준 근거 | EXP-118 실제 bootJar 2-instance 실험에서 100 request ID당 capture 호출 113·112건(base)과 126·110건(fix), 1 instance는 100건 | 이 값은 과거의 cross-process workload 근거이며 이번 통합시험 수치로 재해석 금지 |
+| 기준 근거 | EXP-118 실제 bootJar 2-instance 실험에서 100 request ID당 capture 호출 113, 112건(base)과 126, 110건(fix), 1 instance는 100건 | 이 값은 과거의 cross-process workload 근거이며 이번 통합시험 수치로 재해석 금지 |
 | H1 수정 전 | 한 attempt를 두 독립 lock registry가 같은 PostgreSQL을 공유하면서 동시에 처리하고 첫 provider 호출을 멈추면 두 번째 provider 호출도 시작 | 수정 전 provider call count가 1이면 재현 실패 |
 | H2 수정 후 | 첫 provider call 중 살아 있는 DB claim이 있으면 두 번째 service instance는 진행 중 결제 상태를 반환하고 provider call count는 1 | provider call count가 2 이상이거나 두 번째 호출이 provider를 실행하면 실패 |
 | H3 복구 | claim expiry가 지난 attempt는 새 owner가 다시 claim해 provider call 1회로 끝내고, 완료 뒤 claim token 해제 | 재claim 불가, 상태 terminal 미수렴, token 잔류 |
@@ -24,7 +24,7 @@ Issue #795에 시나리오와 성공 기준을 첫 회귀 시험 전에 기록.
 - PostgreSQL 18.6 Testcontainers 하나와 같은 DB를 공유하는 `PaymentServiceImpl` 두 인스턴스 구성. 두 인스턴스에는 별개의 `OwnerLockRegistry`를 주입해 cross-JVM 메모리 경계를 결정적으로 모사. 실제 OS process 두 개를 다시 띄우는 실험은 미실시이며, 그 배포 수준의 기존 수치는 EXP-118
 - 두 번의 동시 capture 요청 중 첫 provider stub을 latch로 멈춰 두 번째 요청 도착 시점에 claim이 살아 있도록 구성. `Thread.sleep`이나 지연값 추정 대신 latch 도착 사용
 - 별도 복구 시험은 DB claim expiry를 과거 시각으로 만들고 provider 호출, 완료 상태, claim 해제 확인
-- 이 시험은 호출 수와 상태를 단정하는 correctness 시험. latency·throughput 성능 수치는 미측정
+- 이 시험은 호출 수와 상태를 단정하는 correctness 시험. latency, throughput 성능 수치는 미측정
 
 ```mermaid
 sequenceDiagram
@@ -65,7 +65,7 @@ sequenceDiagram
 | 기존 인스턴스 간 중재 시험(`PaymentLifecycleIntegrationTest.captureClaimLetsOnlyOneInstanceCallPayPalAndKeepsTerminalState`) | 같은 capture를 두 인스턴스가 각각 호출해 provider capture 2회를 전제로 한 시험 | 새 불변식으로 고쳐 통과: claim이 살아 있는 동안 capture 1회, 두 번째 요청은 `CAPTURE_PENDING`, 성공 확정 뒤 재시도도 provider를 부르지 않고 `CAPTURED` |
 | 만료된 claim의 늦은 provider 응답(`lateCaptureResultFromExpiredClaimIsRejectedByTokenFence`) | token fence가 없으면 늦은 CAPTURED가 상태와 capture id를 기록 | claim을 중간에 만료시켜 두 번째 인스턴스가 `CAPTURE_PENDING`(terminal 아님)까지만 진행하게 하고, 첫 호출의 늦은 응답 뒤에도 상태가 `CAPTURE_PENDING`, capture id가 null임을 확인. terminal 단락이 아니라 token fence만 차단 가능한 구성 |
 | 승인 만료 sweep과 진행 중 claim(`expiredApprovalSweepDoesNotVoidWhileAnotherInstanceOwnsTheClaim`) | claim이 없던 시절에는 pending이 곧 '승인 전'이라 VOIDED 종료 허용 | 다른 인스턴스가 claim을 쥔 동안 `resolveExpiredApproval`은 VOIDED로 닫지 않고 `AUTHORIZATION_PENDING` 유지 |
-| 실행 결과 | 수정 전 재현 1건 | `CrossInstancePaymentRaceTest` 3 tests와 `PaymentLifecycleIntegrationTest` 전체가 0 failures, 0 errors. Active-claim guard를 변이로 제거하면 기대 1·실제 2로 실패했고, token fence를 제거하면 늦은 응답 시험이 `expected CAPTURE_PENDING but was CAPTURED`로 실패했으며, 원복 뒤 재실행을 통과 |
+| 실행 결과 | 수정 전 재현 1건 | `CrossInstancePaymentRaceTest` 3 tests와 `PaymentLifecycleIntegrationTest` 전체가 0 failures, 0 errors. Active-claim guard를 변이로 제거하면 기대 1, 실제 2로 실패했고, token fence를 제거하면 늦은 응답 시험이 `expected CAPTURE_PENDING but was CAPTURED`로 실패했으며, 원복 뒤 재실행을 통과 |
 
 실제 JVM 2대 실행 캡처(#798 뒤 EXP-132 재측정, `load-tests/multi-instance/run.sh`를 `vhs`로 녹화한 마지막 프레임):
 
@@ -73,9 +73,9 @@ sequenceDiagram
 |---|---|
 | ![BEFORE capture 196](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-798/before-last.png) | ![AFTER capture 100](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-798/after-last.png) |
 
-*도구: 실제 2대 실행 세션의 `vhs` 프레임(verdict 포함). 창: N=100, JVM 2대, 로컬 PayPal 계수 스텁, 실제 Sandbox 자금 이동 없음, BEFORE 1회·AFTER 2회. BEFORE는 capture 196건·ID당 0/1/≥2 = 0/4/96, AFTER는 100건·0/100/0. 한계: 이 캡처는 EXP-132의 별도 실행이고, 이 문서 표의 값은 통합시험의 provider call count와 EXP-118의 113·112/126·110이므로 캡처 수치를 이 문서 판정으로 재해석 금지.*
+*도구: 실제 2대 실행 세션의 `vhs` 프레임(verdict 포함). 창: N=100, JVM 2대, 로컬 PayPal 계수 스텁, 실제 Sandbox 자금 이동 없음, BEFORE 1회, AFTER 2회. BEFORE는 capture 196건, ID당 0/1/≥2 = 0/4/96, AFTER는 100건, 0/100/0. 한계: 이 캡처는 EXP-132의 별도 실행이고, 이 문서 표의 값은 통합시험의 provider call count와 EXP-118의 113, 112/126, 110이므로 캡처 수치를 이 문서 판정으로 재해석 금지.*
 
-수정 후에는 `payment_attempt` 행 잠금과 `clock_timestamp()`로 claim owner를 정하고, PayPal token·resource HTTP 호출 모두 기존 connect/read timeout 사용. 기본값 connect 2초/read 10초일 때 claim expiry는 `3 × (2+10) + 5 = 41초`(token 1회 + resource 최대 2회). provider HTTP는 claim 저장 transaction 종료 뒤 실행. finalize는 같은 claim token일 때만 상태를 쓰고 token 해제.
+수정 후에는 `payment_attempt` 행 잠금과 `clock_timestamp()`로 claim owner를 정하고, PayPal token, resource HTTP 호출 모두 기존 connect/read timeout 사용. 기본값 connect 2초/read 10초일 때 claim expiry는 `3 × (2+10) + 5 = 41초`(token 1회 + resource 최대 2회). provider HTTP는 claim 저장 transaction 종료 뒤 실행. finalize는 같은 claim token일 때만 상태를 쓰고 token 해제.
 
 ## 한계와 운영 적용 범위
 

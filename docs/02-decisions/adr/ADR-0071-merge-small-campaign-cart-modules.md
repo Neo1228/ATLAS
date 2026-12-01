@@ -1,6 +1,6 @@
 # ADR-0071: 작은 campaign·cart 모듈을 admission·order로 합친다
 
-- 상태: Accepted(구현·검증 완료)
+- 상태: Accepted(구현, 검증 완료)
 - 날짜: 2026-11-24
 - 관련 결정: [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md), [ADR-0059](ADR-0059-independent-inventory-location-service.md)
 - 추적: [Issue #526](https://github.com/Neo1228/ATLAS/issues/526)
@@ -17,7 +17,7 @@ Gradle 모듈 11개 중 `campaign`(클래스 8개)과 `cart`(클래스 10개)는
 |---|---|---|
 | main 클래스 | 8 | 10 |
 | 소유 테이블 | 1 | 2 |
-| 리소스·마이그레이션 | 없음 | 없음 |
+| 리소스, 마이그레이션 | 없음 | 없음 |
 | Gradle 의존 | catalog | catalog |
 | 가져다 쓰는 모듈 | admission, application | order, application |
 | 바꾼 커밋 | 9 | 7 |

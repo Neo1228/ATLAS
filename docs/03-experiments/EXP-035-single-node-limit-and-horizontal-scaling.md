@@ -1,6 +1,6 @@
 # EXP-035: 단일 노드 한계와 분산 확장 비교
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary·EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
 
 **추적 이슈:** [#342](https://github.com/Neo1228/ATLAS/issues/342)
 
@@ -25,7 +25,7 @@ EXP-033은 원격 4 vCPU 러너에서 체크아웃 흐름의 대략적인 상한
 
 | 대안 | 기각 이유 |
 | --- | --- |
-| 로컬 맥 전체 자원 사용 | 재현 불가. 다른 장비·다른 날의 결과와 비교 불가 |
+| 로컬 맥 전체 자원 사용 | 재현 불가. 다른 장비, 다른 날의 결과와 비교 불가 |
 | Redis 캐시 먼저 | EXP-032에서 필요성 근거 부족. 인프라부터 늘리면 원인을 가림 |
 | Kafka/외부 큐 먼저 | DB claim이 병목이라는 측정이 없음 |
 | DB read replica 먼저 | 읽기 병목 증거가 없고 replica lag 실패 모드가 추가됨 |
@@ -40,7 +40,7 @@ EXP-033은 원격 4 vCPU 러너에서 체크아웃 흐름의 대략적인 상한
 | PostgreSQL | `postgres:18.6`, `cpus: 2.0`, `mem_limit: 2g`, `max_connections=60`, `shared_buffers=256MB` |
 | 분산 단계 | 동일 스펙 replica 3개 + nginx round-robin, PostgreSQL은 그대로 |
 | 관측 | Prometheus 5 s scrape, 인스턴스별 target(`instance_name`), Grafana 12.1.1 + image renderer |
-| 데이터셋 | seller 200 · product 100,000 · SKU 200,000 · ONLINE_STORE 100,000 |
+| 데이터셋 | seller 200 ,  product 100,000 ,  SKU 200,000 ,  ONLINE_STORE 100,000 |
 | 시드 | `load-tests/seed-catalog-read.sql` (stack 재생성마다 1회) |
 | 시나리오 | `load-tests/catalog-read-capacity.js` — 1 iteration = 6 GET |
 
@@ -48,7 +48,7 @@ EXP-033은 원격 4 vCPU 러너에서 체크아웃 흐름의 대략적인 상한
 
 ## 결과
 
-원자료: ``results/exp-035/exp-035-summary.json``. 패널 캡처는 각 실행 디렉터리의 `manifest.json`(창·크기·SHA-256)으로 추적합니다.
+원자료: ``results/exp-035/exp-035-summary.json``. 패널 캡처는 각 실행 디렉터리의 `manifest.json`(창, 크기, SHA-256)으로 추적합니다.
 
 ### 단일 노드 (2 vCPU / 2 GiB 앱 1대)
 
@@ -88,7 +88,7 @@ EXP-033은 원격 4 vCPU 러너에서 체크아웃 흐름의 대략적인 상한
 
 1. **DB가 이미 포화**: 단일 노드에서 PG CPU가 200%(2코어 상한)였습니다. replica를 늘려도 총 DB 용량은 그대로입니다.
 2. **연결 경쟁 증가**: backend 12 → 32. 각 replica의 Hikari pool이 같은 `max_connections=60` 예산을 나눠 쓰므로 개별 요청의 대기 시간이 늘어납니다.
-3. **백그라운드 작업 중복**: `@Scheduled` expiry sweep이 replica마다 실행됩니다. `expiry_runs`가 분산 r10·r20에서 174·162로 감소한 것은 scheduler thread가 밀렸다는 신호입니다.
+3. **백그라운드 작업 중복**: `@Scheduled` expiry sweep이 replica마다 실행됩니다. `expiry_runs`가 분산 r10, r20에서 174, 162로 감소한 것은 scheduler thread가 밀렸다는 신호입니다.
 
 이 중 3번은 분산 환경에서 반드시 다뤄야 할 설계 문제입니다. 현재 구조는 **다중 인스턴스에서 백그라운드 작업이 중복 실행**되며, DB 기반 lease로 일부 완화되지만 모든 sweep이 그런 것은 아닙니다.
 
@@ -113,8 +113,8 @@ ATLAS_JWT_SIGNING_SECRET=... bash load-tests/run-exp035-single-to-distributed.sh
 - 드롭이 0이 아니면 그 지점을 **용량 상한으로 부르지 않습니다**. "이 rate에서 지연이 무너지기 시작했다"로만 기록합니다
 - `rate()` 기반 값은 최소 2회 scrape가 필요합니다. 캡처 창은 부하 구간 + 직전 60초입니다
 - 컨테이너 CPU는 5초 간격 `docker stats` 샘플이며 순간 최대가 아닙니다. 200%는 2코어 상한에 해당합니다
-- **시드 타이밍**: 초기 실행에서 시드(약 70만 행)가 첫 rate의 지표 창 안에 들어가 첫 행이 오염됐습니다. 최종 측정은 시드를 각 stack 생성 직후·부하 시작 전에 수행하고, 카탈로그가 비어 있으면 실패하도록 했습니다
-- 이 결과는 로컬 단일 호스트·고정 스펙의 비교이며, 프로덕션 토폴로지나 SLA가 아닙니다
+- **시드 타이밍**: 초기 실행에서 시드(약 70만 행)가 첫 rate의 지표 창 안에 들어가 첫 행이 오염됐습니다. 최종 측정은 시드를 각 stack 생성 직후, 부하 시작 전에 수행하고, 카탈로그가 비어 있으면 실패하도록 했습니다
+- 이 결과는 로컬 단일 호스트, 고정 스펙의 비교이며, 프로덕션 토폴로지나 SLA가 아닙니다
 - 로컬 호스트는 다른 프로세스와 자원을 공유합니다. cgroup 제한으로 영향은 줄였지만 완전히 제거하지는 못합니다
 
 ## 후속 작업

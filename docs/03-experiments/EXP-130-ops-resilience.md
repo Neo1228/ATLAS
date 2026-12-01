@@ -22,9 +22,9 @@
 
 ## 측정 조건
 
-측정은 에이전트 간 공유 호스트 잠금이 풀리고 부모가 명시적으로 측정 창을 부여하기 전에는 미실행. 정합성·규칙 fixture 검사는 부하 시간 측정이 아니므로 별도 실행 가능. 모든 복구 원자료는 저장소 밖에 보관.
+측정은 에이전트 간 공유 호스트 잠금이 풀리고 부모가 명시적으로 측정 창을 부여하기 전에는 미실행. 정합성, 규칙 fixture 검사는 부하 시간 측정이 아니므로 별도 실행 가능. 모든 복구 원자료는 저장소 밖에 보관.
 
-| 시나리오 | 입력·주입 | 사전 등록 목표 | 판정 |
+| 시나리오 | 입력, 주입 | 사전 등록 목표 | 판정 |
 |---|---|---|---|
 | HTTP availability SLO | 60 요청/분, 10분. 5xx 5건/분 장애 주입, 정상 요청 복귀 | 30일 ≥99.9%, 2분 발화, 5분 해제 | 실패 시 `ALERTS` 전이 시각 기록 |
 | SyncRep 장애 전환 | PostgreSQL 18.6 + 동기 standby 2, 원장 쓰기 1,000건 20건/초 | RPO=0, RTO ≤30초, standby <2면 1분 뒤 발화 | 승인 ID 1,000개 대조, 누락 0건 필수 |
@@ -35,7 +35,7 @@
 - SyncRep 상세: `FIRST 2`와 `synchronous_commit=on`, 고유 ID가 있는 원장 쓰기를 승인 확인한 뒤 주 노드 종료, 수 복구 뒤 2분 유지 후 해제
 - SyncRep 판정: DB 장애 조치와 수치는 측정 잠금 대기
 - PITR 상세: 합성 ledger 1,000건을 20건/초로 쓰고, 확인된 PITR 시각 이후 파괴적 변경을 주입. 계획상 archive switch ≤45초, 원격 저장 완료 지연 ≤15초
-- PITR 판정: RTO는 복원 시작부터 읽기·쓰기 가능한 승격과 audit 종료까지 별도 기록, 같은 VM bind/named volume은 실패
+- PITR 판정: RTO는 복원 시작부터 읽기, 쓰기 가능한 승격과 audit 종료까지 별도 기록, 같은 VM bind/named volume은 실패
 
 - 이 수치는 실험 목표이며 production SLA나 달성 결과가 아닌 값
 - 30일 availability는 HTTP request counter의 30일 rolling 비율이고, 5분 rule은 빠른 burn 감지
@@ -47,7 +47,7 @@
 
 | # | 가설 | 반증 조건 | 지표 |
 |---|---|---|---|
-| H1 | 5xx 장애에서 2분 내 발화, 복귀 뒤 5분 유지 후 해제 | 한 상태가 예상 시각 범위를 벗어나거나 정상 트래픽에서 발화 | SLI, alert state·시각 |
+| H1 | 5xx 장애에서 2분 내 발화, 복귀 뒤 5분 유지 후 해제 | 한 상태가 예상 시각 범위를 벗어나거나 정상 트래픽에서 발화 | SLI, alert state, 시각 |
 | H2 | 동기 standby 2 미만이면 1분 뒤 경보, 복구 뒤 2분 유지 후 해제 | count 0/1 장애가 탐지되지 않거나 복구 뒤 경보가 잔존 | 동기 standby count, alert state |
 | H3 | 동기 commit은 승인 write 0건 손실, 30초 내 새 primary 재개 | 확인한 승인 ID 1개 이상 누락 또는 RTO >30초 | 승인 ID 수, 누락 ID, primary/standby 상태, RTO |
 | H4 | WAL archive는 PITR 시각 60초 내 복구, 120초 내 audit 0건 | target 장애 격리 실패, RPO >60초, RTO >120초, audit 위반 1건 이상 | archive 완료 지연, 복구 target, row/hash, audit, RPO/RTO |
@@ -56,9 +56,9 @@
 ### 확인된 결과
 
 - `observability/alerts.yml` 정의:
-  - 30일·5분 availability rule, 99.9% 임계, 2분 지속 발화, 5분 유지 해제
+  - 30일, 5분 availability rule, 99.9% 임계, 2분 지속 발화, 5분 유지 해제
   - application/exporter down 경보
-  - SyncRep 대기 수·1 MiB lag 경보
+  - SyncRep 대기 수, 1 MiB lag 경보
 - Grafana dashboard: 30일/5분 availability와 `ALERTS` 발화 시계열 표시. Prometheus/Grafana 기존 observability profile에만 연결, production application 기본값은 불변
 - `observability/test-alert-rules.sh`: Prometheus 3.5.0 `promtool test rules` 결과 `SUCCESS`
   - 주입한 5xx 시계열, 애플리케이션 메트릭 중단, SyncRep standby 수 부족 각각에서 발화와 해제 검증
@@ -80,15 +80,15 @@
 
 **H1과 H2는 고정 입력 수준에서 지지, H3와 H4는 미측정으로 판정 불가, H5는 기존 Compose 확장만으로 지지.**
 
-- H1·H2: 실제 target 중단 전 구간 발화는 미검증 → 완전 판정 유보
-- H3·H4: 목표 수치(RPO=0, RTO ≤30초, RPO ≤60초, RTO ≤120초)만 사전 등록 상태
+- H1, H2: 실제 target 중단 전 구간 발화는 미검증 → 완전 판정 유보
+- H3, H4: 목표 수치(RPO=0, RTO ≤30초, RPO ≤60초, RTO ≤120초)만 사전 등록 상태
 
 ## 한계
 
-- 발화·해제 검증은 `promtool` 결정적 시계열 주입이며 실제 Compose 장애 주입이 아닌 고정 입력
+- 발화, 해제 검증은 `promtool` 결정적 시계열 주입이며 실제 Compose 장애 주입이 아닌 고정 입력
 - SyncRep 승격과 원격 PITR은 미측정. RPO/RTO 수치는 사전 등록 목표일 뿐 실측값이 아닌 값
 - 원격 저장 대상, 비밀 주입 방식, 비용 상한 입력 전에는 off-host 복구 완료 표기 불가
-- EXP-111의 payload 수치는 로컬 시험 부피이며 production 비용·지연의 근거와 무관
+- EXP-111의 payload 수치는 로컬 시험 부피이며 production 비용, 지연의 근거와 무관
 
 ## 재현 및 측정 절차
 
@@ -109,16 +109,16 @@
 
 - Compose 구성: PostgreSQL 18.6 / Prometheus / Grafana / node-exporter / postgres-exporter
 - HTTP / DB 상태 관측은 이를 확장해 수행하고 Redis / Kafka / 분산 락 / 신규 production service는 미추가
-- ADR-0053 기준별 상태: 이번 작업에서 미측정·미적용
+- ADR-0053 기준별 상태: 이번 작업에서 미측정, 미적용
   - Redis 기준: 검증된 ECOS quota 80% 또는 429
   - broker 기준: 가장 오래된 due job >60초가 15분 지속되고 DB queue 원인
   - 외부 lock 기준: 2개 이상 replica의 same-owner DB 대기가 latency 예산 초과와 pool 점유 악화를 유발하고 A/B가 둘 다 개선
-- 원격 백업은 보안·내구성 요구상 다른 failure domain을 요구한다
+- 원격 백업은 보안, 내구성 요구상 다른 failure domain을 요구한다
   - repo의 추적된 Compose/config/문서에서 기존 remote backup destination 미발견
   - pgBackRest / WAL-G / S3/GCS/Azure / remote POSIX/SSH 설정도 미발견. 비밀 값은 열람과 출력 0건
 - EXP-111의 기준 데이터: DB 294 MB, base backup 333 MB, WAL segment 50개 784 MB. 같은 VM 저장소의 단일 복원 훈련
   - 이 payload 크기는 비용이 아닌 로컬 시험 부피 → 실제 production WAL/일, 보존 기간, 대상 단가, 네트워크 지연과 무관
-  - 따라서 신규 object store의 numeric cost/benefit은 아직 미증명이고 선택·도입 0건
+  - 따라서 신규 object store의 numeric cost/benefit은 아직 미증명이고 선택, 도입 0건
 - 추가 선행 gate는 [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md). pgBackRest/WAL-G 도입은 PayPal live 결제 시작 전 또는 원장 분개 2,000,000건 초과 시 비용을 다시 비교하도록 정해진 상태
 - EXP-111의 합성 복원 데이터는 분개 222,000건(그 gate의 11.1%), 실제 운영 분개 수는 이 작업에서 미조회
 - 저장소의 PayPal 흐름은 Sandbox 전제

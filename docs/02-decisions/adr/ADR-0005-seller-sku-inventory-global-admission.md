@@ -7,8 +7,8 @@
 - 관련 요구사항: [FR-001/FR-004](../../01-requirements/requirements-index.md)
 - 추적: [Issue #89](https://github.com/Neo1228/ATLAS/issues/89), [PR #90](https://github.com/Neo1228/ATLAS/pull/90)
 
-> 기존 데이터 전환 방식은 [D-055](../../00-governance/decision-log.md)·[ADR-0006](ADR-0006-v6-clean-start.md)에서 대체했습니다. Seller-SKU 소유권, 공유 재고, 전역 FIFO/K, Campaign 호환성 결정은 계속 유효합니다.
-> Catalog·Cart·Order 확장에 따라 모듈 책임, Seller-SKU 등록 경로, K policy 소유는 [D-061](../../00-governance/decision-log.md)·[ADR-0008](ADR-0008-catalog-cart-order-boundaries.md)에서 대체했습니다. 아래 내용은 D-049 당시 결정을 보존하며 현재 구현의 모듈 구조를 설명하지 않습니다.
+> 기존 데이터 전환 방식은 [D-055](../../00-governance/decision-log.md), [ADR-0006](ADR-0006-v6-clean-start.md)에서 대체했습니다. Seller-SKU 소유권, 공유 재고, 전역 FIFO/K, Campaign 호환성 결정은 계속 유효합니다.
+> Catalog, Cart, Order 확장에 따라 모듈 책임, Seller-SKU 등록 경로, K policy 소유는 [D-061](../../00-governance/decision-log.md), [ADR-0008](ADR-0008-catalog-cart-order-boundaries.md)에서 대체했습니다. 아래 내용은 D-049 당시 결정을 보존하며 현재 구현의 모듈 구조를 설명하지 않습니다.
 
 ## 배경
 
@@ -18,15 +18,15 @@
 
 - 로컬 시나리오만 포함. Cloud 배포, 운영 처리 용량, 부하 시험 제외
 - Seller/SKU 식별자와 재고를 Campaign마다 중복 생성하지 않음
-- 재고 보존, 주문 idempotency, 결제 hold·복구 유지
-- 추가 Gradle module·framework·authentication은 현재 필요하지 않음
-- 기존 Campaign data migration은 별도 [D-055](../../00-governance/decision-log.md) 결정에 따름. 이 ADR의 당시 migration 금지·보존 방향은 대체됨
+- 재고 보존, 주문 idempotency, 결제 hold, 복구 유지
+- 추가 Gradle module, framework, authentication은 현재 필요하지 않음
+- 기존 Campaign data migration은 별도 [D-055](../../00-governance/decision-log.md) 결정에 따름. 이 ADR의 당시 migration 금지, 보존 방향은 대체됨
 
 ## 근거와 대안
 
 ### A. Campaign별 stock과 queue 유지
 
-현재 모델과 변경량이 최소다. 같은 실제 Seller-SKU가 여러 Campaign에 등록되면 재고가 중복·분리되어 공유 판매 계약을 표현하지 못한다.
+현재 모델과 변경량이 최소다. 같은 실제 Seller-SKU가 여러 Campaign에 등록되면 재고가 중복, 분리되어 공유 판매 계약을 표현하지 못한다.
 
 ### B. Seller-SKU stock, Campaign별 queue
 
@@ -34,7 +34,7 @@ Oversell은 막을 수 있으나 Owner가 선택한 Campaign 간 global FIFO를 
 
 ### C. Seller-SKU shared stock과 global FIFO — 선택
 
-하나의 `(sellerId, skuId)` inventory pool, sequence counter, lock, active K와 FIFO를 공유합니다. Campaign은 판매 상태·ticket TTL·ticket attribution을 유지합니다.
+하나의 `(sellerId, skuId)` inventory pool, sequence counter, lock, active K와 FIFO를 공유합니다. Campaign은 판매 상태, ticket TTL, ticket attribution을 유지합니다.
 
 ## 결정
 
@@ -77,26 +77,26 @@ flowchart LR
 
 - Campaign 간 동시 주문은 하나의 Seller-SKU 재고 잔량을 사용하며 conditional stock update로 oversell을 방지합니다
 - Admission counter/sequence/hold slot 수/만료/승격의 기준을 Seller-SKU로 통일합니다. Slot release 시 다음 전역 FIFO ticket을 승격합니다
-- Campaign별 FIFO보다 transaction lock 범위가 넓어져 같은 Seller-SKU 진입이 직렬화됩니다. 이는 correctness test 대상이며 처리량·용량 주장이 아닙니다
+- Campaign별 FIFO보다 transaction lock 범위가 넓어져 같은 Seller-SKU 진입이 직렬화됩니다. 이는 correctness test 대상이며 처리량, 용량 주장이 아닙니다
 - 동일 idempotency key의 중복 진입은 counter row lock 뒤에도 재조회합니다. 잠금 전 조회와 잠금 획득 사이에 같은 요청이 들어올 수 있어, 재조회 없이는 유니크 제약 위반이 정상 재생 응답 대신 발생할 수 있습니다. 기존 Seller-SKU counter 잠금을 재사용하며 새 잠금이나 트랜잭션 기법을 추가하지 않습니다. 동시 요청은 하나의 ticket/sequence를 반환해야 합니다
-- 당시 D-049에서는 Campaign.inventoryCapacity와 Campaign maxActiveCheckouts를 제거하고 Seller-SKU 등록에 initialStock·K를 연결. 현재 K policy 소유는 D-061/ADR-0008에서 Admission으로 조정
-- 기존 mapping template은 사용하지 않습니다. V6는 기존 데이터를 변환·보존하지 않으며 새로 시작하는 조건은 [ADR-0006](ADR-0006-v6-clean-start.md)에 따릅니다
+- 당시 D-049에서는 Campaign.inventoryCapacity와 Campaign maxActiveCheckouts를 제거하고 Seller-SKU 등록에 initialStock, K를 연결. 현재 K policy 소유는 D-061/ADR-0008에서 Admission으로 조정
+- 기존 mapping template은 사용하지 않습니다. V6는 기존 데이터를 변환, 보존하지 않으며 새로 시작하는 조건은 [ADR-0006](ADR-0006-v6-clean-start.md)에 따릅니다
 
 ## 검증
 
 - PostgreSQL/Testcontainers에서 두 Campaign의 동시 진입이 전역 순번/K/FIFO를 공유하는지 확인
 - Campaign 간 reserve/claim/release 뒤에도 재고 보존식이 유지되는지 확인
-- V6 빈 DB 시작과 데이터가 있는 DB의 fail-safe는 [D-055](../../00-governance/decision-log.md)·[ADR-0006](ADR-0006-v6-clean-start.md) 기준으로 검증. 기존 data mapping/aggregate test는 요구하지 않음
+- V6 빈 DB 시작과 데이터가 있는 DB의 fail-safe는 [D-055](../../00-governance/decision-log.md), [ADR-0006](ADR-0006-v6-clean-start.md) 기준으로 검증. 기존 data mapping/aggregate test는 요구하지 않음
 - `./gradlew --no-daemon check :atlas-application:bootJar` 통과. 부하 시험은 하지 않음
 
 ## 재검토 조건
 
 - `sellerId`의 의미는 인증, Tenant 격리, Seller membership 요구가 승인될 때 재검토
-- 위치·채널별 재고, 다수량 구매, 재입고·조정, 환불·claim 후 재고 정책이 승인되면 Inventory model 재검토
+- 위치, 채널별 재고, 다수량 구매, 재입고, 조정, 환불, claim 후 재고 정책이 승인되면 Inventory model 재검토
 - 측정된 로컬 병목이나 운영 환경이 생긴 뒤 queue key/K/lock 재검토. 현재 결과는 처리 용량 주장이 아님
 
 ## 참고 자료
 
-- [REF-023](../../00-governance/reference-register.md): Shopify의 예약·claim 일관성 사례. MySQL·location·대규모 운영 구조를 그대로 가져오지 않음
-- [REF-101](../../00-governance/reference-register.md): Alibaba Cloud Community의 Redis Snap-Up 사례에서 재고 차감 시점과 timeout release 절충을 살펴봄. Redis 구조·규모 수치는 적용하지 않음
-- [REF-102/103](../../00-governance/reference-register.md): Meituan 대기열 모델 글에서 순서·병렬 처리 절충을 참고. Campaign 간 전역 FIFO/K는 외부 권고가 아니라 소유자 결정
+- [REF-023](../../00-governance/reference-register.md): Shopify의 예약, claim 일관성 사례. MySQL, location, 대규모 운영 구조를 그대로 가져오지 않음
+- [REF-101](../../00-governance/reference-register.md): Alibaba Cloud Community의 Redis Snap-Up 사례에서 재고 차감 시점과 timeout release 절충을 살펴봄. Redis 구조, 규모 수치는 적용하지 않음
+- [REF-102/103](../../00-governance/reference-register.md): Meituan 대기열 모델 글에서 순서, 병렬 처리 절충을 참고. Campaign 간 전역 FIFO/K는 외부 권고가 아니라 소유자 결정

@@ -7,14 +7,14 @@
 | 기호 | 의미 | 단위 |
 | --- | --- | --- |
 | `DAU` | 일 활성 사용자 | 명 |
-| `S` | 사용자 1명당 하루 세션 수 | 세션/명·일 |
+| `S` | 사용자 1명당 하루 세션 수 | 세션/명, 일 |
 | `R` | 세션 1회당 API 요청 수 | 요청/세션 |
 | `P` | 피크 집중 계수 = 피크 1시간 요청량 / 하루 평균 1시간 요청량 | 배 |
 | `L` | 평균 요청 지연 | 초 |
 | `C` | 동시 처리 중인 요청 수 (in-flight) | 개 |
 | `c` | 인스턴스당 vCPU | 개 |
 | `U` | 목표 CPU 사용률 | 비율 |
-| `TPC` | 코어당 처리량 (throughput per core) | req/s·core |
+| `TPC` | 코어당 처리량 (throughput per core) | req/s, core |
 
 ## 2. 부하 산정
 
@@ -68,13 +68,13 @@ DB_connections_peak = Σ(instance_pool_max) + exporter + 운영 접속
 DB_connections_peak ≤ max_connections × safety_factor
 ```
 
-Hikari 기본 `maximumPoolSize`는 10입니다(`EXP-032`에 기록). 따라서 app replica `N`개면 최대 `10N`입니다. PostgreSQL `max_connections`가 60이고 exporter·psql·마이그레이션을 위해 일부를 남겨야 한다면, 안전 상한은 대략 `(60 - 8) / 10 ≈ 5` replica입니다.
+Hikari 기본 `maximumPoolSize`는 10입니다(`EXP-032`에 기록). 따라서 app replica `N`개면 최대 `10N`입니다. PostgreSQL `max_connections`가 60이고 exporter, psql, 마이그레이션을 위해 일부를 남겨야 한다면, 안전 상한은 대략 `(60 - 8) / 10 ≈ 5` replica입니다.
 
 중요한 점: **pool을 키우는 것은 처리량을 늘리지 않습니다.** DB가 병목이면 대기만 옮깁니다. 반대로 pool이 너무 작으면 CPU가 남아도 요청이 큐에서 기다립니다. 그래서 pool 크기는 `hikaricp_connections_pending`, `hikaricp_connections_acquire_seconds`, `hikaricp_connections_timeout_total`로 판단합니다.
 
 ## 6. 트랜잭션 (TPS)은 별도로 센다
 
-읽기 요청과 쓰기 트랜잭션은 자원을 다르게 씁니다. 읽기는 DB 연결을 잠깐 빌리고, 쓰기는 락·WAL·fsync를 유발합니다.
+읽기 요청과 쓰기 트랜잭션은 자원을 다르게 씁니다. 읽기는 DB 연결을 잠깐 빌리고, 쓰기는 락, WAL, fsync를 유발합니다.
 
 ```text
 TPS_avg  = DAU × orders_per_user_per_day / 86,400
@@ -91,7 +91,7 @@ EXP-033의 체크아웃 시나리오에서 세션 1회는 주문 1건을 만들�
 hit_ratio = blks_hit / (blks_hit + blks_read)
 ```
 
-히트율이 높고 CPU가 낮으면 캐시 도입은 효과가 없습니다. 히트율이 낮고 `blks_read`가 지속되면 인덱스·workload shape·`shared_buffers`를 먼저 봅니다. Redis를 먼저 넣는 것은 이 진단을 건너뛰는 일입니다.
+히트율이 높고 CPU가 낮으면 캐시 도입은 효과가 없습니다. 히트율이 낮고 `blks_read`가 지속되면 인덱스, workload shape, `shared_buffers`를 먼저 봅니다. Redis를 먼저 넣는 것은 이 진단을 건너뛰는 일입니다.
 
 ## 8. 시나리오 계산 (가정 명시)
 
@@ -113,14 +113,14 @@ hit_ratio = blks_hit / (blks_hit + blks_read)
 | Uber, [capacity recommendation engine](https://www.uber.com/blog/capacity-recommendation-engine/) | 사용률–TPC 선형 회귀, 목표 사용률 0.7 예시, `Cores_total = RPS_target / TPC_target` 형태 |
 | Uber, [database overload](https://www.uber.com/blog/from-static-rate-limiting-to-intelligent-load-management/) | QPS 기반 제한의 한계를 인정하고 **동시성(in-flight)** 을 주 신호로 사용. Little's Law를 명시적으로 인용 |
 | Google SRE Workbook, [capacity planning](https://sre.google/workbook/data-processing/) | 피크 시간 CPU 50% 목표라는 구체적 여유 정책 |
-| Facebook, [throughput autoscaling](https://engineering.fb.com/2020/09/14/networking-traffic/throughput-autoscaling/) | 처리량 기반 오토스케일과 작은 단계·watchdog로 급격한 변동 억제 |
-| Shopify, [BFCM readiness](https://shopify.engineering/bfcm-readiness-2025) | 피크 이벤트 전 load test·game day를 반복하고 병목을 미리 제거 |
+| Facebook, [throughput autoscaling](https://engineering.fb.com/2020/09/14/networking-traffic/throughput-autoscaling/) | 처리량 기반 오토스케일과 작은 단계, watchdog로 급격한 변동 억제 |
+| Shopify, [BFCM readiness](https://shopify.engineering/bfcm-readiness-2025) | 피크 이벤트 전 load test, game day를 반복하고 병목을 미리 제거 |
 
 공통점은 **측정 → 병목 특정 → 그 병목만 제거**입니다. 인프라를 먼저 늘리는 접근은 어느 사례에도 없습니다.
 
 ## 10. 이 모델의 한계
 
 - `P`, `S`, `R`은 서비스마다 다르며 ATLAS의 실제 트래픽 로그가 없으므로 **가정**입니다
-- `TPC`는 하드웨어·JVM·워크로드에 따라 달라집니다. EXP-035에서 단일 노드와 분산 노드의 TPC를 각각 측정합니다
+- `TPC`는 하드웨어, JVM, 워크로드에 따라 달라집니다. EXP-035에서 단일 노드와 분산 노드의 TPC를 각각 측정합니다
 - Little's Law는 안정 상태에서만 성립합니다. 부하가 급변하는 순간에는 순간 in-flight가 계산보다 커질 수 있습니다
 - 이 모델은 비용(예: replica 시간당 비용)을 포함하지 않습니다. 실제 의사결정에는 비용 대비 효과가 필요합니다

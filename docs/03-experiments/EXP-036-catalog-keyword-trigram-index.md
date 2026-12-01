@@ -43,7 +43,7 @@ Execution Time: 409.979 ms
            || '%' ESCAPE '\')
    ```
 
-   `LIKE`는 `pg_trgm` GIN index로 처리할 수 있습니다. 서비스가 키워드를 이미 trim·lowercase 하므로(`ProductServiceImpl`) 의미는 동일합니다. `%`, `_`, `\`는 이스케이프해 **리터럴로** 매칭되도록 유지했습니다. 이전 `position()` 동작과 같습니다.
+   `LIKE`는 `pg_trgm` GIN index로 처리할 수 있습니다. 서비스가 키워드를 이미 trim, lowercase 하므로(`ProductServiceImpl`) 의미는 동일합니다. `%`, `_`, `\`는 이스케이프해 **리터럴로** 매칭되도록 유지했습니다. 이전 `position()` 동작과 같습니다.
 
 2. V43에서 `pg_trgm` 확장과 GIN index를 추가합니다.
 

@@ -17,16 +17,16 @@ relay는 broker가 응답만 멈추면(`pause`) 한 묶음을 기록한 뒤 실�
 
 ## 근거
 
-[EXP-089](../../03-experiments/EXP-089-kafka-outage-repeated.md) 결과 3(같은 하네스·호스트, 조건마다 n=5, 호스트 부하는 같지 않음):
+[EXP-089](../../03-experiments/EXP-089-kafka-outage-repeated.md) 결과 3(같은 하네스, 호스트, 조건마다 n=5, 호스트 부하는 같지 않음):
 
-- `pause20` 중복 평균 181 → 71.8(순열 검정 단측 p=0.048), `pause45` 202.4 → 104.4(p=0.024). batch 100에서 `pause`·`delay6s`의 중복 최대는 108~110으로 batch 크기에 가깝다. 누락과 순서는 모든 설정에서 바뀌지 않았다
+- `pause20` 중복 평균 181 → 71.8(순열 검정 단측 p=0.048), `pause45` 202.4 → 104.4(p=0.024). batch 100에서 `pause`, `delay6s`의 중복 최대는 108~110으로 batch 크기에 가깝다. 누락과 순서는 모든 설정에서 바뀌지 않았다
 - `pause45` 앱 로그 줄 수 중앙값: batch 500에서 1,801, batch 100에서 518, listener를 끈 뒤 57. 레코드별 ERROR 줄은 426 → 110 → 0
 - 소진 시간(맥락용)은 설정과 관계없이 0.5~2.7초다
 
 ## 가정
 
-- 가정 1: 소비자가 중복을 `eventId`·`aggregateVersion`으로 걸러내므로 중복 건수는 정확성이 아니라 부하와 소음의 문제다(ADR-0067). 이 가정이 틀리면(중복을 거르지 못하는 소비자) 중복 감소는 더 중요해지고 값을 더 낮출 이유가 된다
-- 가정 2: 묶음이 작아지면 DB 읽기·lease 왕복이 늘지만 relay가 초당 수천 건을 나르는 수준은 아니다. 처리량은 이 실험에서 한계까지 재지 않았다(부하 초당 40건)
+- 가정 1: 소비자가 중복을 `eventId`, `aggregateVersion`으로 걸러내므로 중복 건수는 정확성이 아니라 부하와 소음의 문제다(ADR-0067). 이 가정이 틀리면(중복을 거르지 못하는 소비자) 중복 감소는 더 중요해지고 값을 더 낮출 이유가 된다
+- 가정 2: 묶음이 작아지면 DB 읽기, lease 왕복이 늘지만 relay가 초당 수천 건을 나르는 수준은 아니다. 처리량은 이 실험에서 한계까지 재지 않았다(부하 초당 40건)
 - 가정 3: 운영에서 Kafka 장애 알림은 counter와 WARN이 맡는다. 레코드별 payload ERROR를 보는 곳이 없다고 보았다(저장소 검색에서 이 로그를 참조하는 곳은 없음)
 
 ## 대안과 버린 이유
@@ -47,5 +47,5 @@ relay는 broker가 응답만 멈추면(`pause`) 한 묶음을 기록한 뒤 실�
 
 ## 실패 경로와 되돌리기
 
-- 되돌리기: 환경 변수 `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_BATCH_SIZE=500`으로 즉시, 또는 이 커밋을 되돌린다. 스키마·API 변경은 없다
-- listener를 끈 뒤 전송 실패를 알아차릴 수 없다면(counter·WARN이 수집되지 않는 환경) `ProducerListener` 지정 코드를 지운다
+- 되돌리기: 환경 변수 `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_BATCH_SIZE=500`으로 즉시, 또는 이 커밋을 되돌린다. 스키마, API 변경은 없다
+- listener를 끈 뒤 전송 실패를 알아차릴 수 없다면(counter, WARN이 수집되지 않는 환경) `ProducerListener` 지정 코드를 지운다

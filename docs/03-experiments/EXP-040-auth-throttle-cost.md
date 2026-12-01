@@ -2,7 +2,7 @@
 
 **추적 이슈:** [#413](https://github.com/Neo1228/ATLAS/issues/413)
 
-**상태:** 실측 완료 · PostgreSQL 18.6 컨테이너, 로컬 단일 호스트
+**상태:** 실측 완료 ,  PostgreSQL 18.6 컨테이너, 로컬 단일 호스트
 
 ## 왜 이 실험을 했는가
 
@@ -17,7 +17,7 @@ PR #414에서 인증 경로에 DB 기반 시도 제한을 넣으면서, ADR-0048
 
 - 실제 `V49` 스키마와 같은 두 테이블(`auth_subject_bucket`, `auth_origin_bucket`)을 별도 DB에 생성
 - 프로덕션 SQL을 그대로 사용: `isOverSubjectLimit` 조회 + `consumeOrigin` upsert + `recordSubjectFailure` upsert
-- **측정 A (서버 내부 비용)**: `DO` 블록으로 2000회 반복, 3라운드. 네트워크·commit 제외
+- **측정 A (서버 내부 비용)**: `DO` 블록으로 2000회 반복, 3라운드. 네트워크, commit 제외
 - **측정 B (앱 경로 근사)**: `BEGIN … COMMIT` 쌍 2개(= `REQUIRES_NEW` 2회)를 200회 실행, 3라운드. 같은 호스트에서 클라이언트 실행
 - 매 라운드 테이블 `TRUNCATE` 후 시작
 - 내구성 설정 명시: `synchronous_commit=on`, `fsync=on`

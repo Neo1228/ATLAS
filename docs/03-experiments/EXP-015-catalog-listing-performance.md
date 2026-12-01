@@ -1,13 +1,13 @@
 # EXP-015: 상품 목록 조회 성능 기준선
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary·EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
 
-**상태:** 10k·100k synthetic dataset 실측 완료 · PostgreSQL 18.6 · 4-vCPU Colima profile
+**상태:** 10k, 100k synthetic dataset 실측 완료 ,  PostgreSQL 18.6 ,  4-vCPU Colima profile
 
 ## 목적과 범위
 
-- D-067/ADR-0012의 pagination·listing-order 계약에서 Seller/global query plan을 10k·100k synthetic Product rows로 비교
-- 동일 PostgreSQL 18.6·JDK 25·4-vCPU Colima profile에서 10k 후 100k dataset 측정
+- D-067/ADR-0012의 pagination, listing-order 계약에서 Seller/global query plan을 10k, 100k synthetic Product rows로 비교
+- 동일 PostgreSQL 18.6, JDK 25, 4-vCPU Colima profile에서 10k 후 100k dataset 측정
 - GitHub Issue [#132](https://github.com/Neo1228/ATLAS/issues/132)와 PR에 기록
 
 ### 데이터 형태와 조회 경로
@@ -18,7 +18,7 @@
 | 100,000 | 100 | 200,000 | 10,000 (10%) | 1,000 (1%) | 100 |
 
 - Seller별 동일 분배, 상품별 SKU 2개
-- ID·검색 label deterministic. `needle`은 `broad`의 subset
+- ID, 검색 label deterministic. `needle`은 `broad`의 subset
 - API request: global listing, Seller listing, `broad`, `needle`
 - k6: 각 scenario당 100 serial requests × 4 scenarios = 400 requests/run
 - VU 1, concurrency 없음. Dataset별 correctness warm-up 1회, 측정 3회
@@ -43,7 +43,7 @@
 ## 재현 방법
 
 > [!WARNING]
-> SQL은 격리된 `atlas_catalog_perf` database에서 실행. 기존 `atlas` database에 연결하거나 schema를 지우지 않으며, 명령의 Docker context·container name을 실험별로 고유하게 유지.
+> SQL은 격리된 `atlas_catalog_perf` database에서 실행. 기존 `atlas` database에 연결하거나 schema를 지우지 않으며, 명령의 Docker context, container name을 실험별로 고유하게 유지.
 
 ```sh
 export CTX=colima-catxi-resilience
@@ -71,7 +71,7 @@ Run k6 on the private Docker network; capture each run JSON under `results/exp-0
 
 ## 결과
 
-단위는 ms. 같은 synthetic dataset·환경에서 각 run은 400 request. Query timing과 row/plan 동작 비교.
+단위는 ms. 같은 synthetic dataset, 환경에서 각 run은 400 request. Query timing과 row/plan 동작 비교.
 
 각 dataset/run은 400 requests, 2,800/2,800 checks 통과, HTTP failure 0.
 
@@ -92,7 +92,7 @@ Run k6 on the private Docker network; capture each run JSON under `results/exp-0
 
 ### Query plan 결과
 
-`EXP-015-catalog-listing-performance-explain.sql`로 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` 실행. Predicate·order는 `ProductRepository.findListingPage`와 동일; API limit 100은 DB fetch limit 101.
+`EXP-015-catalog-listing-performance-explain.sql`로 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` 실행. Predicate, order는 `ProductRepository.findListingPage`와 동일; API limit 100은 DB fetch limit 101.
 
 | Products | Scenario | Access / sort | Actual rows returned | Execution ms | Shared hit / read blocks |
 |---:|---|---|---:|---:|---:|
@@ -107,7 +107,7 @@ Run k6 on the private Docker network; capture each run JSON under `results/exp-0
 
 - 모든 query의 shared read blocks `0`: cache-warm runs; cold-start latency 아님
 - Sort는 메모리 사용, disk spill 없음
-- Seller filter는 `product_seller_idx` 사용. Global·substring search는 expression sort key와 `position()` 조건으로 Seq Scan + sort
+- Seller filter는 `product_seller_idx` 사용. Global, substring search는 expression sort key와 `position()` 조건으로 Seq Scan + sort
 - 100k search의 planner estimate와 actual matches 차이: `broad` 10,000, `needle` 1,000 actual. `position(lower(name))` 선택도 추정의 후속 검토 근거; 단독으로 index 추가를 정당화하지 않음
 - Raw plan JSON: ``results/exp-015/``
 
@@ -120,4 +120,4 @@ Run k6 on the private Docker network; capture each run JSON under `results/exp-0
 ## 해석과 한계
 
 - Warm-cache, one-VU synthetic run에서 Product 수 10배 증가 시 global/search p50은 약 5ms에서 16–18ms로 증가; Seller-scoped read는 약 3ms 유지. Global/search plan은 더 많은 row를 scan/sort하고 Seller filter는 B-tree 사용. 이 결과만으로 index/migration 변경하지 않음
-- [D-067·ADR-0012](../02-decisions/adr/ADR-0012-catalog-listing-order.md) · [REF-115](../00-governance/reference-register.md) · [EXP-014](EXP-014-id-strategy-comparison.md)
+- [D-067, ADR-0012](../02-decisions/adr/ADR-0012-catalog-listing-order.md) ,  [REF-115](../00-governance/reference-register.md) ,  [EXP-014](EXP-014-id-strategy-comparison.md)
