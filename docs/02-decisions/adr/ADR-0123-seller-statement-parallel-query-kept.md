@@ -24,7 +24,7 @@
   - 잔액: `sellerBalance`
   - 행 첫 페이지: `sellerStatementRows`
 - ADR-0104 → 합계, 잔액을 마감(checkpoint) + 꼬리로 축소, 배분에 `recorded_at` 인덱스 추가
-- 남은 질문: 그 문장들이 PostgreSQL 병렬 계획을 쓸 때 같은 판매자의 원장 쓰기(판매자 advisory 락 + 잔액 읽기)를 유의하게 늦추는가
+- 남은 질문: 같은 판매자의 원장 쓰기(advisory 락 + 잔액 읽기)가 병렬 계획에서 유의하게 지연되는지 여부
 - ADR-0104 5항 → 이 판정을 EXP-115 H8에 위임. H8은 오염된 쌍 때문에 미결
 
 ### 측정

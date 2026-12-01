@@ -28,7 +28,7 @@
 3. **대기열 길이를 TTL로 제한.**
    - slot이 없고 `ceil((앞선 대기 + 1) / K) × TTL > TTL`이면 ticket을 만들지 않고 `429 QUEUE_FULL` + `Retry-After: TTL`을 반환
    - 즉 대기 ticket은 `K`개까지만 발급. 50,000명이 와도 50,000개 ticket과 50,000명 폴러는 0건
-4. **대기 UX는 추정임을 드러낸다.** ticket 응답 필드:
+4. **대기 UX의 추정 노출.** ticket 응답 필드:
    - `position`(1부터), `waitingAhead`
    - `estimatedWaitSeconds = ceil(position/K) × TTL`(상한)
    - `retryAfterSeconds = clamp(ceil(estimated/4), 2, 30)`
@@ -84,7 +84,7 @@ EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, �
 | 클라이언트(프런트)의 순서 결정 | ✗ 서버가 강제하지 않으면 새로고침, 다중 탭, 직접 API 호출로 우회 가능 |
 
 - Redis gate 단독: 2,000/s 처리량이 precheck와 구분되지 않았고, 이번 요구는 "대기 UX"를 포함
-- Campaign 자동 생성: 일반 상점 SKU를 위해 열면 판매자 의도와 감사 기록이 흐려지고, `CAMPAIGN` 채널 가용성도 함께 바꿔야 한다
+- Campaign 자동 생성: 일반 상점 SKU를 위해 열면 판매자 의도와 감사 기록 흐려짐, `CAMPAIGN` 채널 가용성 변경 동반
 - 무제한 ticket: 50,000 대기 × 1초 폴링은 O(N²) 조회가 되고, TTL 2분, K 50이면 99% 이상이 승격 전에 만료. 만료될 ticket에 순번 약속 불가
 - 매 폴링 count(*): 대기 ticket 수 자체를 K로 묶어 count 비용도 K 범위로 제한
 
