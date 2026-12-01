@@ -202,4 +202,4 @@ HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 
 5. 질의 64개는 `bench_vec`에 넣고 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 5바퀴 돌려 `Execution Time`을 수집. 정확한 top-10은 `enable_indexscan=off`, `enable_bitmapscan=off`로 같은 질의를 돌려 비교.
 6. 필터는 `product.status='ACTIVE'`, `product_channel_availability`의 `ONLINE_STORE` 가용, `seller_sku.price_won >= 90000`을 사용하고 가격은 상품별 1행 `10000 + abs(hashtext(product_id::text)) % 90001`원.
 
-측정에 쓴 일회성 스크립트와 원자료는 저장소 미업로드. 위 SQL로 같은 표를 재생성할 수 있다.
+측정에 쓴 일회성 스크립트와 원자료는 저장소 미업로드. 위 SQL로 같은 표를 재생성한다.

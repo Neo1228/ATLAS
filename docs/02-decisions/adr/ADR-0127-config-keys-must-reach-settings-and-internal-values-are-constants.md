@@ -81,7 +81,7 @@
 | `ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_BATCH_SIZE` | yml → `50000` | 동일 |
 | `ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_MAX_BATCHES_PER_RUN` | yml → `20` | 동일 |
 
-- `server.address`: profile 파일이 base를 덮어쓰지 않고 같은 값을 한 번 더 선언했을 뿐이다
+- `server.address`: profile 파일이 base를 덮어쓰지 않고 같은 값을 한 번 더 동일 값 재선언
 
 ### 배선한 키 (13개, 키는 유지)
 
@@ -108,7 +108,7 @@
 | 키 | 이유 |
 |---|---|
 | 정산 요율 상수 | 금전 |
-| 운영자 자격 증명 4묶음 | 보안·지급 자격 증명 |
+| 운영자 자격 증명 4종 | 보안·지급 자격 증명 |
 | JWT 서명·발급자 | 보안 |
 | 보존 정책 상수 | 데이터 보존 정책 |
 | Tomcat, DB, HTTP, FX | 용량·타임아웃 운영 판단 |
