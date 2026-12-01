@@ -11,7 +11,7 @@ Q-006의 대사 규칙(`Sale: Record ID == provider_capture_id`, `Refund: Record
 
 ## 결정
 
-1. **ID 규칙의 근거를 실제 Sandbox 거래 기록으로 교차 검증한 것까지로 닫는다.** Transaction Search(`GET /v1/reporting/transactions`)가 돌려주는 `transaction_id`가 Payments v2의 capture ID, refund ID와 같고, 환불 기록의 `paypal_reference_id`(`paypal_reference_id_type=TXN`)가 원 capture ID와 같음을 확인했다([EXP-103](../../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md)의 집계 표). Balance report의 `Record ID`, `Related Record ID` 정의("거래 고유 ID", "환불이 가리키는 원 판매 거래 ID")와 의미가 같다. 두 산출물의 ID가 같다는 PayPal의 보증은 여전히 없으므로, 이 확인은 규칙의 ID 쪽 근거이고 실제 보고서 확인을 대신하지 않는다(결정 3).
+1. **ID 규칙의 근거를 실제 Sandbox 거래 기록으로 교차 검증한 것까지로 닫는다.** Transaction Search(`GET /v1/reporting/transactions`)가 돌려주는 `transaction_id`가 Payments v2의 capture ID, refund ID와 같고, 환불 기록의 `paypal_reference_id`(`paypal_reference_id_type=TXN`)가 원 capture ID와 같음을 확인했다([EXP-103](../../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md)의 집계 표). Balance report의 `Record ID`, `Related Record ID` 정의("거래 고유 ID", "환불이 가리키는 원 판매 거래 ID")와 의미가 같다. 두 산출물의 ID가 같다는 PayPal의 보증은 여전히 없으므로, 이 확인은 규칙의 ID 쪽 근거이고 실제 보고서 확인을 대신하지 않는다(결정 3)
 2. **파서를 공식 열 구성에 맞춘다(코드 변경).** 공식 샘플 CSV 전체를 파서에 넣었더니 수정 전에는 보고서 전체가 거절됐다. 원인은 `Fees/Scheme Fees` 행의 `Record ID`와 `Gross Transaction Amount`가 비어 있는 것이다. 또 순액, 수수료를 문서에 없는 열 이름(`Net amount`, `Total fees net billed`)에서만 읽어 공식 열(`Net Transaction Amount`, `Total Net Fees`)은 항상 null이었다. 수정: 공식 열 이름도 읽는다. Record ID, 총액이 비어도 되는 것은 `Sale`, `Refund`가 아닌 종류뿐이고 그 행은 `UNMATCHED`로 남는다. 빈 Record ID는 서로 `DUPLICATE`로 묶지 않는다. `Sale`, `Refund`의 ID, 총액 필수 규칙은 그대로다.
 3. **실제 merchant Balance report 확인은 Live gate LG-1로 분리한다.** 이 저장소의 Sandbox 자격 증명으로는 Balance Reconciliation CSV 자체를 받을 수 없음을 확인했다(외부 차단, EXP-103 "결과"). V1은 CSV 없이 exact-ID 규칙(불확실하면 `UNMATCHED`, 충돌이면 `MISMATCH`, fuzzy 매칭 없음)으로 동작한다.
 
@@ -45,4 +45,4 @@ Q-006의 대사 규칙(`Sale: Record ID == provider_capture_id`, `Refund: Record
 
 ## 되돌리기
 
-코드 변경은 커밋 하나(`git revert`)로 되돌린다. 되돌림 훈련 결과는 EXP-103 "되돌리기 훈련"에 적었다. DB 스키마 변경은 없다(`record_id`는 이미 `NOT NULL`이고 빈 문자열을 받고, `gross_amount`는 이미 nullable이다).
+코드 변경은 커밋 하나(`git revert`)로 되돌린다. 되돌림 훈련 결과는 EXP-103 "되돌리기 훈련"에 적었다. DB 스키마 변경은 없다(`record_id`는 이미 `NOT NULL`이고 빈 문자열을 받고, `gross_amount`는 이미 nullable이다)

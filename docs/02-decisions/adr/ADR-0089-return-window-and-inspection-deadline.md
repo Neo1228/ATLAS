@@ -35,7 +35,7 @@ ADR-0085는 반품 기간 7일과 검수 기한 5영업일을 정했지만 코�
 2. **검수 마감.** 수령 시각(`received_at`)의 `atlas.order.return.business-zone`(기본 `Asia/Seoul`) 달력 날짜에서 `atlas.order.return.inspection-business-days`(기본 5)영업일 뒤가 마감일이고, 마감 시각은 마감일 다음 날 00:00(**배타적 끝**)이다. 영업일은 월~금이고 **공휴일은 지원하지 않는다**(공휴일이 끼면 마감이 실제보다 빨리 와서 알림이 일찍 뜬다). 수령일이 주말이면 다음 월요일이 1영업일이다. 마감 시각 정각부터 초과다. 기준은 수령 시각이라 환불 송금 실패 뒤 재검수를 해도 마감은 리셋되지 않는다.
 3. **초과의 처리는 표시와 집계뿐이다.** 판매자 반품 목록 응답에 `inspectionDueAt`과 `inspectionOverdue`(RECEIVED이고 마감 이후일 때만 true)를 더하고, 운영자용 gauge `order.return.inspection_overdue_count`(label 없음, 1분 주기)로 건수를 낸다. **상태를 바꾸지 않고, 자동 승인, 자동 환불을 만들지 않으며, 늦은 검수도 막지 않고, 늦게 검수해도 환불 금액은 같다.** 자동 승인이나 자동 환불은 이 ADR 밖이며, 하려면 별도 ADR에 사람의 결정 기록(누가 어떤 근거로)을 먼저 남겨야 한다.
 4. **설정은 범위를 검증하는 record다**(`ReturnPolicy`, `AdmissionLimits`와 같은 패턴). 기간 PT1H~P365D, 영업일 1~30, 시간대 필수. 범위를 벗어나면 시작이 실패한다. 기간 검사를 끄는 롤백 스위치 `atlas.order.return.window-enforced`(기본 true)가 있고, 끈 상태에서도 값 범위는 검증한다(다시 켤 때 시작이 실패하지 않게). 속성은 시작 시 한 번 읽으므로 바꾸려면 재배포(재시작)가 필요하다. 기본 yml 값과 코드 상수가 같은지는 `ReturnPolicyDefaultsTest`가 확인한다.
-5. **migration은 만들지 않는다.** 필요한 컬럼이 이미 있다(위 사실).
+5. **migration은 만들지 않는다.** 필요한 컬럼이 이미 있다(위 사실)
 
 ## 알려진 한계 (결정하지 않은 것)
 
@@ -47,7 +47,7 @@ ADR-0085는 반품 기간 7일과 검수 기한 5영업일을 정했지만 코�
 
 ## 검증
 
-[EXP-093](../../03-experiments/EXP-093-return-window-and-inspection-deadline.md): 기준선, 변경 후 같은 시험, 규칙 12개 변이로 시험이 깨짐을 확인, 경계 동시 경합 n=30, 롤백 드릴. 영구 시험은 `ReturnPolicyTest`(경계, 영업일, 범위), `OrderReturnWindowIntegrationTest`(PostgreSQL, 경계 -1초, 정확히, +1초, HTTP 409 코드, 분할 출고, 같은 key 재전송, 잠금 대기 중 시계 경계, 초과 표시, 늦은 검수, 롤백).
+[EXP-093](../../03-experiments/EXP-093-return-window-and-inspection-deadline.md): 기준선, 변경 후 같은 시험, 규칙 12개 변이로 시험이 깨짐을 확인, 경계 동시 경합 n=30, 롤백 드릴. 영구 시험은 `ReturnPolicyTest`(경계, 영업일, 범위), `OrderReturnWindowIntegrationTest`(PostgreSQL, 경계 -1초, 정확히, +1초, HTTP 409 코드, 분할 출고, 같은 key 재전송, 잠금 대기 중 시계 경계, 초과 표시, 늦은 검수, 롤백)
 
 ## 위험과 감지
 

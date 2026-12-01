@@ -139,7 +139,7 @@ S에서 recall@5가 1 미만인 7건:
 | `checkoutWithinCapRejectsPriceRise…` | 미리보기 39,000원 뒤 판매자가 60,000원으로 올리면 상한 50,000원 checkout이 `SPENDING_CAP_EXCEEDED`, checkout 0행, 재고 가용 수량 그대로. 상한 60,000원(경계)은 통과 |
 | `toolLoopSearches…` | 검색 → 담기 → 답 3회 호출, 토큰 360 → 다음 차례 480이 DB에 저장, 두 번째 요청에 첫 검색 결과(상품 ID)가 들어감, 모든 LLM 요청 본문에 `buyerRef` 없음, 다음 차례 프롬프트에 이전 기록 포함 |
 
-LLM 클라이언트(`ChatCompletionServiceImplTest`, MockWebServer): tool_calls 해석과 `max_tokens`를 남은 예산(250)으로 줄여 보냄, 503 뒤 재시도 1회로 성공(요청 2건), 응답 시간 초과는 재시도 없이 `TIMEOUT`(요청 1건), 예산 0이면 요청 0건. 응답 문장 대조(`ReplyAmountGuardTest`): "39,000원", "78000 KRW", "₩50,000", "3만 9천원"과 발급한 승인 링크는 통과, 서버에 없는 금액, 소수 표기("3.9만원"), 달러, 다른 링크는 거절.
+LLM 클라이언트(`ChatCompletionServiceImplTest`, MockWebServer): tool_calls 해석과 `max_tokens`를 남은 예산(250)으로 줄여 보냄, 503 뒤 재시도 1회로 성공(요청 2건), 응답 시간 초과는 재시도 없이 `TIMEOUT`(요청 1건), 예산 0이면 요청 0건. 응답 문장 대조(`ReplyAmountGuardTest`): "39,000원", "78000 KRW", "₩50,000", "3만 9천원"과 발급한 승인 링크는 통과, 서버에 없는 금액, 소수 표기("3.9만원"), 달러, 다른 링크는 거절
 
 ## 변이 확인
 

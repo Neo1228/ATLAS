@@ -63,7 +63,7 @@
 2. **관찰 효과를 줄이는 프로토콜 B를 더했다.** 프로토콜 A(1 Hz 스크레이프 + 2초 `jcmd`)의 풀 점유가 요청, worker를 흔들 수 있어, B는 스크레이프를 창 시작, 부하 끝, 창 끝 세 번만 하고(`jcmd`와 DB 쪽 관측은 그대로) mid와 high만 돈다. 1차 결과는 B다.
 3. **호스트 잠금.** 처음 실행(A, B 일부)은 호스트 잠금 없이 다른 에이전트의 장애 실험(5개 라벨 스택, load1 15~58)과 겹쳐 돌았다. 부모 지시로 잠금(`measure-lock.sh`)을 잡고 B를 새로 돌렸다. 잠금 없이 돈 A는 전 창 오염으로 표시하고 "이전 실행" 표에만 쓴다. 그 사이에 돈 B 두 번(표집기 `dump_loop` 오류로 덤프가 없는 6개 창, 잠금 없이 load1 29~58에서 멈춘 9개 창)은 표에 넣지 않았다.
 4. **A 표집기가 `psql` 관찰자를 남겼다(내 버그).** `pgs.sql`(`\watch 1`)을 돌리는 `psql`을 창이 끝날 때 `docker exec` 클라이언트만 종료하고 컨테이너 안 `psql`은 남겨, A가 끝났을 때 유휴 관찰 연결이 38개 있었다(`pg_terminate_backend`로 정리). 관찰자는 초당 한 번 짧은 질의를 한다. 창이 뒤로 갈수록 DB 쪽 잔부하가 누적됐으므로 A의 DB 쪽 값은 반복 간 비교에 쓰지 않는다. 이후 `application_name`으로 정리하는 줄을 추가했고 B는 그 판으로 돈다.
-5. `idle`과 `low` 창은 A에만 있다(잠금 하 재측정은 시간 예산으로 하지 않았다). A의 `idle`은 worker 켬 조건에만 있다(끔은 빈 창).
+5. `idle`과 `low` 창은 A에만 있다(잠금 하 재측정은 시간 예산으로 하지 않았다). A의 `idle`은 worker 켬 조건에만 있다(끔은 빈 창)
 
 ## 결과
 
@@ -226,7 +226,7 @@
 
 ## 삭제한 파일의 내용
 
-이 PR은 구동, 표집, 분석 스크립트를 저장소에 올리지 않는다(`experiment-artifacts.md`: 일회성 실험 구동 파일). 아래에 방법, 정확한 명령, 열 설명, 스크립트 본문을 옮겨 적는다. 원자료(`*.jsonl`, `*.tsv`, k6 요약, CSV, 앱 로그)는 저장소 밖에 있고 올리지 않았다. 스크립트는 작업 폴더에서 가져오며 경로는 `$W`(작업 폴더), `$REPO`(이 저장소의 worktree), `$JDK25_HOME`, `$COLIMA_SOCK`, `$MEASURE_LOCK`(호스트 잠금 스크립트, 이 저장소에 없음)으로 바꿨다. 본문은 실행에 쓴 파일에서 이 환경의 경로 문자열만 치환한 것이고, 다른 변경은 없다(`make_appendix.py`가 치환 규칙 5개만 적용하고 로컬 경로, 계정명이 남지 않았음을 확인했다).
+이 PR은 구동, 표집, 분석 스크립트를 저장소에 올리지 않는다(`experiment-artifacts.md`: 일회성 실험 구동 파일). 아래에 방법, 정확한 명령, 열 설명, 스크립트 본문을 옮겨 적는다. 원자료(`*.jsonl`, `*.tsv`, k6 요약, CSV, 앱 로그)는 저장소 밖에 있고 올리지 않았다. 스크립트는 작업 폴더에서 가져오며 경로는 `$W`(작업 폴더), `$REPO`(이 저장소의 worktree), `$JDK25_HOME`, `$COLIMA_SOCK`, `$MEASURE_LOCK`(호스트 잠금 스크립트, 이 저장소에 없음)으로 바꿨다. 본문은 실행에 쓴 파일에서 이 환경의 경로 문자열만 치환한 것이고, 다른 변경은 없다(`make_appendix.py`가 치환 규칙 5개만 적용하고 로컬 경로, 계정명이 남지 않았음을 확인했다)
 
 ### 환경과 정확한 명령
 
@@ -240,7 +240,7 @@
 
 ### `start-pg.sh`
 
-PostgreSQL 18.6 컨테이너 기동.
+PostgreSQL 18.6 컨테이너 기동
 
 ```bash
 #!/bin/bash
@@ -323,7 +323,7 @@ export default function () {
 
 ### `pgs.sql`
 
-DB 쪽 진행 관측: 1초마다 worker 표별 statement 호출 수(`pg_stat_statements.calls`).
+DB 쪽 진행 관측: 1초마다 worker 표별 statement 호출 수(`pg_stat_statements.calls`)
 
 ```sql
 \pset footer off
@@ -333,7 +333,7 @@ select extract(epoch from clock_timestamp())::numeric(16,3) as t, grp, sum(calls
 
 ### `sampler.py`
 
-프로토콜 A 표집기: 1 Hz Prometheus 필터 스크레이프 + 2초마다 `jcmd Thread.print` + `pgs.sql`.
+프로토콜 A 표집기: 1 Hz Prometheus 필터 스크레이프 + 2초마다 `jcmd Thread.print` + `pgs.sql`
 
 ```python
 #!/usr/bin/env python3
@@ -531,7 +531,7 @@ subprocess.run(['docker', 'exec', 'atlasexp-pool-pg', 'psql', '-U', 'atlas', '-d
 
 ### `run_matrix.py`
 
-프로토콜 A 구동기: 조건 × 수준 × 반복.
+프로토콜 A 구동기: 조건 × 수준 × 반복
 
 ```python
 #!/usr/bin/env python3
@@ -589,7 +589,7 @@ print('MATRIX DONE', flush=True)
 
 ### `run_matrix_b.py`
 
-프로토콜 B 구동기: `run_matrix.py`에서 수준을 mid, high로 줄이고 idle 창을 빼고 표집기를 바꾼 사본.
+프로토콜 B 구동기: `run_matrix.py`에서 수준을 mid, high로 줄이고 idle 창을 빼고 표집기를 바꾼 사본
 
 ```python
 #!/usr/bin/env python3
@@ -649,7 +649,7 @@ print('MATRIX DONE', flush=True)
 
 ### `chain2.sh`
 
-(잠금 없이) 음성 대조군 뒤 프로토콜 A 행렬을 잇는 래퍼.
+(잠금 없이) 음성 대조군 뒤 프로토콜 A 행렬을 잇는 래퍼
 
 ```bash
 #!/bin/bash
@@ -660,7 +660,7 @@ DUR=30 python3 run_matrix.py 5 $W/raw2 > $W/matrix.out 2>&1
 
 ### `chain3.sh`
 
-잠금을 잡고 음성 대조군과 프로토콜 B 행렬을 돌리는 래퍼(1차 결과).
+잠금을 잡고 음성 대조군과 프로토콜 B 행렬을 돌리는 래퍼(1차 결과)
 
 ```bash
 #!/bin/bash
@@ -676,7 +676,7 @@ echo LOCKRELEASED
 
 ### `chain4.sh`
 
-잠금을 다시 잡고 초점 실행을 돌리는 래퍼.
+잠금을 다시 잡고 초점 실행을 돌리는 래퍼
 
 ```bash
 #!/bin/bash
@@ -696,7 +696,7 @@ echo CHAIN4DONE
 
 ### `focus_run.py`
 
-초점 실행: 200 req/s 켬 조건 30초, k6 요청 단위 CSV 출력.
+초점 실행: 200 req/s 켬 조건 30초, k6 요청 단위 CSV 출력
 
 ```python
 #!/usr/bin/env python3
@@ -783,7 +783,7 @@ for ln in open(f'{raw}/windows.jsonl'):
 
 ### `neg_control.py`
 
-음성 대조군 구동기(`product` 표에 ACCESS EXCLUSIVE 잠금).
+음성 대조군 구동기(`product` 표에 ACCESS EXCLUSIVE 잠금)
 
 ```python
 #!/usr/bin/env python3
@@ -828,7 +828,7 @@ print('NEG DONE', flush=True)
 
 ### `analyze.py`
 
-창별 집계(TSV).
+창별 집계(TSV)
 
 ```python
 #!/usr/bin/env python3
@@ -1039,7 +1039,7 @@ for r in rows:
 
 ### `agg.py`
 
-수준, 조건별 중앙값, 범위와 정확 Mann-Whitney.
+수준, 조건별 중앙값, 범위와 정확 Mann-Whitney
 
 ```python
 #!/usr/bin/env python3
@@ -1091,7 +1091,7 @@ for level in ('low', 'mid', 'high', 'mid/B', 'high/B'):
 
 ### `report.py`
 
-머리표 요약표.
+머리표 요약표
 
 ```python
 #!/usr/bin/env python3
@@ -1134,7 +1134,7 @@ for (arm, level, proto), rs in sorted(G.items(), key=lambda kv: (order.get(kv[0]
 
 ### `scrape_stats.py`
 
-창마다 스크레이프 시도, 실패, 소요(관찰 효과 점검).
+창마다 스크레이프 시도, 실패, 소요(관찰 효과 점검)
 
 ```python
 #!/usr/bin/env python3

@@ -1,12 +1,12 @@
 # EXP-020: 정산 인덱스 선택도·비용 A/B
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문)
 
 **상태:** 측정 완료 ,  production index 채택 없음 ,  local-only synthetic experiment
 
 ## 목적과 범위
 
-`settlement_journal(recorded_at, journal_id)` 후보 B-tree가 Seller statement의 좁은, 넓은 기간 조회와 write cost에 미치는 영향 확인.
+`settlement_journal(recorded_at, journal_id)` 후보 B-tree가 Seller statement의 좁은, 넓은 기간 조회와 write cost에 미치는 영향 확인
 
 - 10초–1,000초 window: SQL plan과 serial API median 개선
 - 전체 기간: planner가 후보 index 미선택. Totals/API median은 오히려 증가
@@ -38,7 +38,7 @@
 
 ### Query plan
 
-`EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` ,  각 range/query 3회 ,  median (ms). Page limit 100.
+`EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` ,  각 range/query 3회 ,  median (ms). Page limit 100
 
 | Half-open range | Seller 1 행 | Totals baseline → candidate | Page baseline → candidate | Plan 관찰 |
 |---|---:|---:|---:|---|
@@ -54,7 +54,7 @@
 
 ### API 결과
 
-각 arm/window 1 VU × 20 serial requests ,  0.5초 pacing. HTTP 200 ,  response assertions 통과 ,  latency threshold 없음. Median과 범위(ms).
+각 arm/window 1 VU × 20 serial requests ,  0.5초 pacing. HTTP 200 ,  response assertions 통과 ,  latency threshold 없음. Median과 범위(ms)
 
 | Range | Baseline | Candidate | Median 변화 |
 |---|---:|---:|---:|
@@ -63,7 +63,7 @@
 | 1,000초 | 33.177 `[23.384–42.788]` | 22.511 `[13.621–30.447]` | −32.1% |
 | 전체 | 33.301 `[25.453–49.712]` | 38.302 `[28.758–43.148]` | +15.0% |
 
-Twenty samples/window은 기술 통계용. p95/SLO/처리용량/사용자 수로 해석 금지.
+Twenty samples/window은 기술 통계용. p95/SLO/처리용량/사용자 수로 해석 금지
 
 ### Write/storage
 

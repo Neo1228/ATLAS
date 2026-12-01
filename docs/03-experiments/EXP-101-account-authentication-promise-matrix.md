@@ -153,7 +153,7 @@ H8은 Node/JVM warmup 이후 한 번에 3 조건을 매 round 순서를 섞어 �
 
 > 검증 범위 안내(2026-11-26): 아래 변이 18건과 H8 타이밍 측정은 이 PR 작업을 처음 수행한 에이전트가 실행한 결과를 그대로 옮긴 것이다. 작업을 이어받아 직접 다시 실행해 확인한 것은 다음뿐이다: (1) 신규, 수정 테스트 28건(lifecycle 9, ownership 7, JWT 12) 통과, (2) 운영자 컨트롤러의 `@ConditionalOnProperty`를 제거하면 `disabledAccountOperatorRouteCannotBeReachedWithABuyerToken`를 포함해 3건이 실패하고 복원하면 통과(보안 결함의 회귀 시험이 실제로 결함을 잡음), (3) 라우트 분류 수 96, 69, 10, 17과 비공개 79를 실제 handler mapping과 정적 어노테이션 집계로 다시 센 값. 이 과정에서 에이전트가 쓴 98, 71, 81이 기능 플래그(`atlas.payment.paypal.payouts.enabled=true`)를 켠 구성의 수였음을 확인해 기본 구성 수치로 고쳤다. 변이 18건과 H8의 n=400은 2026-11-26에 같은 스크립트와 같은 설계로 다시 실행했고 결과는 아래 `재실행 결과` 절에 있다(변이 17건이 대상 시험을 실패시켰고 1건은 본문이 적은 대로 통과, H8 결정 유지). 이 문단의 "재실행하지 않은" 서술은 그 이전 상태의 기록이다.
 
-18개 신규 테스트 method 모두 자신의 주장을 깨는 targeted mutation에서 실패하고(재실행 결과: 변이 18건 중 17건이 대상 시험을 실패시켰고, 도달할 수 없는 `consumeRefreshSession` `false` 분기를 지우는 1건은 아래 서술대로 통과했다), 코드는 매 mutation 뒤 원본 bytes와 `cmp`로 같음을 확인해 복원했다. 7d/24h/30m/5m boundary, replay/reuse family revoke, reset, challenge revoke, TOTP step, recovery consume, enumeration response, JWT algorithm/timestamp, route classification/default-deny, buyer ownership/owner positive control, body seller ID, nested product scope가 해당 테스트를 깨뜨렸다. `consumeRefreshSession`의 `false` 분기에서만 revoke를 제거한 mutant는 실패하지 않았다: `findRefreshSessionForUpdate`가 `FOR UPDATE`로 먼저 직렬화하므로 해당 race는 consumed-token branch에 도달한다. 그 reachable branch의 revoke를 제거한 mutant에서는 concurrent test가 실패했다. Operator endpoint는 실제 rollback drill로 flag guard 제거 → Buyer JWT `204` 및 regression failure; guard 복구 → test pass, `cmp` identical. H8 negative control은 dummy PBKDF2 skip → effect가 noise threshold를 넘어 검출; 원본 복구 후 SHA-256 `9f01dbc8f78a79f299e397468b2801263f9d296143f5a5e861efbab2abdb683d`로 byte-identical 확인.
+18개 신규 테스트 method 모두 자신의 주장을 깨는 targeted mutation에서 실패하고(재실행 결과: 변이 18건 중 17건이 대상 시험을 실패시켰고, 도달할 수 없는 `consumeRefreshSession` `false` 분기를 지우는 1건은 아래 서술대로 통과했다), 코드는 매 mutation 뒤 원본 bytes와 `cmp`로 같음을 확인해 복원했다. 7d/24h/30m/5m boundary, replay/reuse family revoke, reset, challenge revoke, TOTP step, recovery consume, enumeration response, JWT algorithm/timestamp, route classification/default-deny, buyer ownership/owner positive control, body seller ID, nested product scope가 해당 테스트를 깨뜨렸다. `consumeRefreshSession`의 `false` 분기에서만 revoke를 제거한 mutant는 실패하지 않았다: `findRefreshSessionForUpdate`가 `FOR UPDATE`로 먼저 직렬화하므로 해당 race는 consumed-token branch에 도달한다. 그 reachable branch의 revoke를 제거한 mutant에서는 concurrent test가 실패했다. Operator endpoint는 실제 rollback drill로 flag guard 제거 → Buyer JWT `204` 및 regression failure; guard 복구 → test pass, `cmp` identical. H8 negative control은 dummy PBKDF2 skip → effect가 noise threshold를 넘어 검출; 원본 복구 후 SHA-256 `9f01dbc8f78a79f299e397468b2801263f9d296143f5a5e861efbab2abdb683d`로 byte-identical 확인
 
 | 주장 | 증거 | 확신도 |
 | --- | --- | --- |
@@ -212,11 +212,11 @@ H8은 Node/JVM warmup 이후 한 번에 3 조건을 매 round 순서를 섞어 �
 | M05b | 이메일 인증 24시간: Java 비교(`!isBefore`→`isAfter`)와 SQL 조건(`expires_at > ?`→`>=`)을 둘 다 포함 비교로 | 1 | `emailVerificationTokenExpiresAtTwentyFourHoursAndLoginStaysBlockedUntilItIsConsumed` | 일치 |
 | M06b | 재설정 30분: Java 비교와 SQL 조건을 둘 다 포함 비교로 | 1 | `passwordResetTokenExpiresAtThirtyMinutesAndSuccessRevokesEverySession` | 일치 |
 
-해석: 문서가 말한 "경계에서 정확히 거절"은 두 방어 중 어느 하나만 남아도 지켜지는 불변식이며, 시험은 둘 다 무너졌을 때만 잡는다. 시험이 헐겁다는 뜻이 아니라 방어가 둘이라는 뜻이다. refresh의 7일 경계는 SQL 조건이 없어 Java 비교 하나만 바꿔도 잡힌다(M01).
+해석: 문서가 말한 "경계에서 정확히 거절"은 두 방어 중 어느 하나만 남아도 지켜지는 불변식이며, 시험은 둘 다 무너졌을 때만 잡는다. 시험이 헐겁다는 뜻이 아니라 방어가 둘이라는 뜻이다. refresh의 7일 경계는 SQL 조건이 없어 Java 비교 하나만 바꿔도 잡힌다(M01)
 
 ### 새로 만든 추가 변이(소유·MFA·JWT·재설정)
 
-원래 18건에 없던 변이를 더해 시험이 약속을 지키는지 한 번 더 확인했다(한 번에 하나, 해당 시험 클래스, 복원 뒤 `cmp`).
+원래 18건에 없던 변이를 더해 시험이 약속을 지키는지 한 번 더 확인했다(한 번에 하나, 해당 시험 클래스, 복원 뒤 `cmp`)
 
 | 번호 | 변이 | 실패한 시험 수 | 실패한 시험 | `cmp` |
 | --- | --- | --- | --- | --- |
@@ -252,7 +252,7 @@ H8은 Node/JVM warmup 이후 한 번에 3 조건을 매 round 순서를 섞어 �
 | 이번 재실행, 더미 hash 계산을 건너뛰는 변이 | 2.909ms | 37.976ms | 37.894ms | −35.114ms | 0.077 | −0.001ms | 0.820ms | 2.459ms | 2.44e−132 | 0.000 |
 | 문서 원본, 같은 변이 | 16.831ms | 84.381ms | 84.954ms | −64.011ms | 0.199 | −0.820ms | 11.360ms | 34.081ms | 1.42e−125 | 0.013 |
 
-원본 CSV(수정 전 조건과 변이 쪽 각각 조건 3개 × n=400 행, 열: round 번호, 조건, 지연 ms)가 이 호스트의 작업 폴더에 남아 있어 같은 분석을 다시 돌렸고 문서 원본의 값(126.125, 136.077, 136.687, −8.876, 0.927, 32.137, 96.411, 0.000643, 0.430과 변이 쪽 값)이 소수점까지 그대로 나왔다(분석 계산 재현 ✓).
+원본 CSV(수정 전 조건과 변이 쪽 각각 조건 3개 × n=400 행, 열: round 번호, 조건, 지연 ms)가 이 호스트의 작업 폴더에 남아 있어 같은 분석을 다시 돌렸고 문서 원본의 값(126.125, 136.077, 136.687, −8.876, 0.927, 32.137, 96.411, 0.000643, 0.430과 변이 쪽 값)이 소수점까지 그대로 나왔다(분석 계산 재현 ✓)
 
 판정: 절대 지연은 호스트 부하에 따라 3배 이상 달랐다(이번 37ms 대 원본 126ms). 중앙값 차이는 이번 재실행에서 −0.670ms(U가 K보다 1.6% 빠름)로 원본(−8.876ms, 7.3%)보다 작지만 방향은 같다. 사전 등록 규칙의 기준은 "효과가 대조군 3×MAD보다 작은가"이고 이번에도 |−0.670|ms < 2.318ms로 충족한다(원본도 충족). 통계적으로는 두 조건이 구별된다(p=1.28e−13, AUC 0.349). 더미 hash 계산을 건너뛰면 차이가 3×MAD를 크게 넘어 탐지기가 울린다(−35.114ms ≫ 2.459ms). 따라서 "constant-time은 주장하지 않는다(ADR-0085 유지), status/body 동일만 계약"이라는 결정은 이번 재실행에서도 그대로 유지된다. 재현하지 못한 것: 원본의 절대값(126ms)이다. 원본이 부하가 높은 호스트에서 잰 값이었음을 문서가 이미 밝혔고, 이번에는 같은 코드가 3분의 1 시간에 돈다.
 
@@ -264,7 +264,7 @@ H8은 Node/JVM warmup 이후 한 번에 3 조건을 매 round 순서를 섞어 �
 | `atlas-application`의 `com.atlas.account.*`와 JWT 시험 | 위 3개 + `AccountAuthenticationIntegrationTest`(12), `AuthAttemptLimiterIntegrationTest`(8), `AccountSuspensionOperatorIntegrationTest`(1), `LoginConnectionPoolIntegrationTest`(2) | 51/51 통과 |
 | `atlas-account` 모듈 | `AccountServiceTest`(23), `AccountSecurityConfigurationTest`(1), `AccountMfaSecretProtectorTest`(3), `SmtpAccountEmailSenderTest`(2) | 29/29 통과 |
 
-합계 80/80 통과, 실패 0, skipped 0(`--no-build-cache cleanTest`, 캐시 재생 0건).
+합계 80/80 통과, 실패 0, skipped 0(`--no-build-cache cleanTest`, 캐시 재생 0건)
 
 ### 그 밖의 주장
 

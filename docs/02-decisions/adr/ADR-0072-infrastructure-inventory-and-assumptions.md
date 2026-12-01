@@ -39,7 +39,7 @@ compose 파일 5개의 서비스는 26개이고 이미지는 13종이다. 이 �
 | 실험 문서 55개 중 "CPU" 단어로 호스트 자원을 서술한 것 | 32개(`vCPU`, `GiB`로 구체적 수치를 적은 것은 24개) | 나머지 23개에는 호스트 자원 서술이 없다. 계산만 하는 실험은 해당 없을 수 있다 |
 | `node-exporter`를 다루는 ADR/EXP | 0개 | compose에는 있으나 도입 이유가 기록돼 있지 않다 |
 
-문서에 언급되지 않은 18개: `grafana/dashboards/atlas-checkout.json`, `grafana/provisioning/dashboards/provider.yml`, `grafana/provisioning/datasources/prometheus.yml`, `load-tests/catalog-listing.js`, `load-tests/hot-sku-coordinator-report.py`, `load-tests/hot-sku-coordinator.js`, `load-tests/paypal-real-fault/package-lock.json`, `load-tests/paypal-real-fault/package.json`, `load-tests/redis-gate/queue.sh`, `load-tests/settlement-statement.js`, `load-tests/toxiproxy/paypal-capture-proxy.json`, `load-tests/toxiproxy/paypal-latency-250ms.json`, `load-tests/toxiproxy/paypal-proxy.json`, `load-tests/toxiproxy/postgres-proxy.json`, `load-tests/toxiproxy/postgres-reset.json`, `load-tests/toxiproxy/smtp-proxy.json`, `observability/prometheus.yml`, `scripts/verify-edge-cache.sh`.
+문서에 언급되지 않은 18개: `grafana/dashboards/atlas-checkout.json`, `grafana/provisioning/dashboards/provider.yml`, `grafana/provisioning/datasources/prometheus.yml`, `load-tests/catalog-listing.js`, `load-tests/hot-sku-coordinator-report.py`, `load-tests/hot-sku-coordinator.js`, `load-tests/paypal-real-fault/package-lock.json`, `load-tests/paypal-real-fault/package.json`, `load-tests/redis-gate/queue.sh`, `load-tests/settlement-statement.js`, `load-tests/toxiproxy/paypal-capture-proxy.json`, `load-tests/toxiproxy/paypal-latency-250ms.json`, `load-tests/toxiproxy/paypal-proxy.json`, `load-tests/toxiproxy/postgres-proxy.json`, `load-tests/toxiproxy/postgres-reset.json`, `load-tests/toxiproxy/smtp-proxy.json`, `observability/prometheus.yml`, `scripts/verify-edge-cache.sh`
 
 이 표의 "문서 미언급 18개"는 이 ADR이 병합되기 전 기준이다. 병합된 뒤에는 이 문서가 18개 파일명을 나열하므로 같은 방법으로 다시 세면 0개가 된다. 이것은 문서화가 이루어졌다는 뜻이 아니라 목록이 이 문서에만 있다는 뜻이므로(다른 문서에서 한 번도 언급되지 않음), 재측정할 때는 이 ADR을 제외하고 센다.
 
@@ -52,11 +52,11 @@ compose 파일 5개의 서비스는 26개이고 이미지는 13종이다. 이 �
 
 main은 가볍게 유지한다. 다음 조건에 하나라도 해당하면 코드는 저장소에 올리지 않고, 결과와 가정, 파라미터를 문서에 남긴다.
 
-1. 실행하려면 추가 컨테이너나 외부 도구가 필요하고 CI에서 불안정할 수 있다(예: DB 끊김 주입).
+1. 실행하려면 추가 컨테이너나 외부 도구가 필요하고 CI에서 불안정할 수 있다(예: DB 끊김 주입)
 2. 일회성 측정이 목적이고 회귀를 막는 테스트가 아니다.
 3. 결과가 호스트 자원에 크게 의존해 CI runner에서 같은 값을 기대할 수 없다.
 
-반대로 다음은 저장소에 둔다: 불변식을 지키는지를 빠르게(수 초) 결정적으로 확인하는 테스트, 그리고 재현 절차가 문서에 있는 부하 스크립트.
+반대로 다음은 저장소에 둔다: 불변식을 지키는지를 빠르게(수 초) 결정적으로 확인하는 테스트, 그리고 재현 절차가 문서에 있는 부하 스크립트
 
 이 기준을 적용한 사례: [EXP-066](../../03-experiments/EXP-066-db-outage-convergence.md)의 하네스(759줄)는 올리지 않았다. 저장소 밖에 보관하고 로컬 `exclude`로만 가린다. 문서는 "저장소만으로 재현되지 않는다"를 명시한다.
 

@@ -35,7 +35,7 @@
 
 `submit` 은 checkout 잠금을 놓은 뒤 provider 를 호출한다. 그래서 취소 시점에 시도가 NOT_STARTED 로 보여도 곧 캡처된다. 그때 예약을 풀면 **결제는 성사됐는데 재고는 풀린 상태**가 된다.
 
-해결은 checkout 이 아니라 **결제 시도 행에 펜스**.
+해결은 checkout 이 아니라 **결제 시도 행에 펜스**
 
 ```mermaid
 sequenceDiagram

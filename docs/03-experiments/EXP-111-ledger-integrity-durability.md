@@ -21,8 +21,8 @@
 공통: PostgreSQL 18.6 Testcontainers 또는 임시 컨테이너, 마이그레이션 V1~V6(가드 후보는 시험 암 DDL) 적용, JDK 25. 비용 측정은 호스트 잠금(`measure-lock.sh`)을 쥔 구간에서만 하고 run마다 잠금 상태(부하 load1, 다른 라벨 컨테이너)를 적는다. load1 > 12이거나 다른 라벨 스택이 있으면 오염으로 표시하고 머리 수치에서 뺀다. 정합성(통과, 실패) 확인은 부하와 무관하므로 `nice` 한 번에 하나씩 돌린다.
 
 1. 불변식 질의 세트(읽기 전용): I1 분개별 차변 합 = 대변 합, I2 분개, 판매자별 균형, I3 항목 없는 분개, I4 분개 없는 항목, I5 capture 분개의 수수료, 보류 스냅샷 열 = 해당 계정 항목, I6 지급 분개 = 지급 행(금액, 환율 반올림, 수수료, 상태 CONFIRMED 단 한 건), I7 환불 예약(POSTED) = 환불 분개 1:1, I8 checkout 분개의 `settlement_seller_allocation` 합 = 분개 총액, I9 같은 (분개, 계정, 판매자) 중복 없음(고유 인덱스가 이미 막음, 확인용). 데이터는 실제 서비스를 통해 만든다(capture, checkout capture, 전액 환불, 부분 환불 2회, 보류 소진 환불, 지급 요청, 확정, 실패 재시도). 음성 대조군은 위반을 하나씩 주입하고 해당 질의만 잡는지 본다.
-2. 가드 후보(암): A0 현재(V6), A1 추가 전용 트리거(UPDATE, DELETE 행 트리거 + TRUNCATE 문 트리거, 원장 3개 테이블), A2 외래 키(`settlement_entry`, `settlement_seller_allocation` → `settlement_journal`), A3 지연 균형 제약 트리거(항목 `AFTER INSERT`, 항목마다), A4 지연 균형 제약 트리거(분개 `AFTER INSERT`, 분개마다, 항목 ≥ 1 포함), A5 = A1+A2+A4, A6 = A1+A2+A3+A4. 작업 부하는 pgbench 사용자 스크립트(컨테이너 안): W1 capture 모양(분개 1 + 항목 4, 한 transaction), W3 checkout 3 판매자(분개 1 + 항목 12 + 할당 3). 동시성 c=1(지연)과 c=4(처리량). 암마다 새 데이터베이스(템플릿 복사), 암 순서는 run마다 섞고, run당 12 s, n = 5. 지표는 pgbench의 transaction 수, 지연 평균, p50, p95(`-l` 로그), run 전후 `pg_current_wal_lsn` 차이를 transaction 수로 나눈 분개당 WAL 바이트. 측정 전 `CHECKPOINT`.
-3. 역할 분리: 런타임 역할 `atlas_runtime`(비소유, LOGIN)과 소유 역할(Flyway)을 나누고 원장 3개 테이블에서 UPDATE, DELETE, TRUNCATE를 회수한다. PostgreSQL 시험으로 거절 SQLSTATE와 소유자의 마이그레이션 성공, 런타임의 트리거 비활성화 거절을 본다. 기존 원장 통합 시험 클래스를 제한 역할로 실행한다(데이터소스 사용자만 바꾼 사본, 삭제 3곳은 소유 계정 연결로 대체).
+2. 가드 후보(암): A0 현재(V6), A1 추가 전용 트리거(UPDATE, DELETE 행 트리거 + TRUNCATE 문 트리거, 원장 3개 테이블), A2 외래 키(`settlement_entry`, `settlement_seller_allocation` → `settlement_journal`), A3 지연 균형 제약 트리거(항목 `AFTER INSERT`, 항목마다), A4 지연 균형 제약 트리거(분개 `AFTER INSERT`, 분개마다, 항목 ≥ 1 포함), A5 = A1+A2+A4, A6 = A1+A2+A3+A4. 작업 부하는 pgbench 사용자 스크립트(컨테이너 안): W1 capture 모양(분개 1 + 항목 4, 한 transaction), W3 checkout 3 판매자(분개 1 + 항목 12 + 할당 3). 동시성 c=1(지연)과 c=4(처리량). 암마다 새 데이터베이스(템플릿 복사), 암 순서는 run마다 섞고, run당 12 s, n = 5. 지표는 pgbench의 transaction 수, 지연 평균, p50, p95(`-l` 로그), run 전후 `pg_current_wal_lsn` 차이를 transaction 수로 나눈 분개당 WAL 바이트. 측정 전 `CHECKPOINT`
+3. 역할 분리: 런타임 역할 `atlas_runtime`(비소유, LOGIN)과 소유 역할(Flyway)을 나누고 원장 3개 테이블에서 UPDATE, DELETE, TRUNCATE를 회수한다. PostgreSQL 시험으로 거절 SQLSTATE와 소유자의 마이그레이션 성공, 런타임의 트리거 비활성화 거절을 본다. 기존 원장 통합 시험 클래스를 제한 역할로 실행한다(데이터소스 사용자만 바꾼 사본, 삭제 3곳은 소유 계정 연결로 대체)
 4. 백업, 복원: 실제 흐름 데이터에 규모 증식(분개 20만 건)을 더한 컨테이너에서 `pg_dump -Fc` 크기, 덤프 시간, `pg_restore` 시간, `pg_basebackup` + WAL 아카이브 + `recovery_target_time` PITR 복원 시간과 복원 후 불변식 질의. 사고(삭제 문장)를 주입하고 그 직전 시각으로 되돌린다.
 5. 기존 데이터에 적용할 때의 안전성: 위반 행을 가진 DB에 트리거, 외래 키를 적용해 무엇이 거절되고 무엇이 통과하는지, 사전 점검 질의가 그 위반을 지목하는지 본다.
 
@@ -65,11 +65,11 @@
 
 ## 결과
 
-공통 조건: PostgreSQL 18.6(`postgres:18.6`, Colima VM), V1~V6은 저장소 마이그레이션 파일을 `psql`로 순서대로 적용했고(H2, H8, 비용, 복원), 시험(IT)은 Flyway가 적용한다. JDK 25.
+공통 조건: PostgreSQL 18.6(`postgres:18.6`, Colima VM), V1~V6은 저장소 마이그레이션 파일을 `psql`로 순서대로 적용했고(H2, H8, 비용, 복원), 시험(IT)은 Flyway가 적용한다. JDK 25
 
 ### 현재 스키마(A0)가 받아들이는 것 (H2, H9)
 
-앱 계정(소유자)으로 V6 스키마에 정상 분개 1건(항목 4개)을 넣은 뒤 실행했다. n = 문장당 1회(결정적).
+앱 계정(소유자)으로 V6 스키마에 정상 분개 1건(항목 4개)을 넣은 뒤 실행했다. n = 문장당 1회(결정적)
 
 | 문장 | 결과 |
 |---|---|
@@ -151,7 +151,7 @@ V6 스키마에 합성 원장(분개 2,221건, 항목 8,480건)을 넣고 위반
 | A5 = A1 + A4 | 임계 이내(세 칸 모두) |
 | A6 = A1 + A3 + A4(V7) | 임계 이내(세 칸 모두) |
 
-행마다 도는 A3가 분개마다 도는 A4보다 크다는 가설: p50 중앙값 W1c1: A3 0.439 ms 대 A4 0.419 ms, W12c1: A3 0.962 ms 대 A4 0.895 ms, W1c4: A3 0.670 ms 대 A4 0.632 ms. 세 칸 모두 A3 > A4(가설 참).
+행마다 도는 A3가 분개마다 도는 A4보다 크다는 가설: p50 중앙값 W1c1: A3 0.439 ms 대 A4 0.419 ms, W12c1: A3 0.962 ms 대 A4 0.895 ms, W1c4: A3 0.670 ms 대 A4 0.632 ms. 세 칸 모두 A3 > A4(가설 참)
 
 #### 원인 추적: 트리거가 얼마나 도는가
 
@@ -179,7 +179,7 @@ A6(V7)에 `track_functions = 'all'`을 켜고 20,000 transaction을 돌렸다(`p
 | A5 | 3 | 55.57 | 5745 |
 | A6 | 3 | 55.51 | 5740 |
 
-표 위쪽 LSN 차 기반 WAL 열은 `CHECKPOINT` 직후라 전체 페이지 이미지(FPI)가 섞여 run마다 크게 흔들린다(A1이 +30%로 보이는 것은 이 잡음이다). `pg_walinspect`로 FPI를 빼면 WAL은 암과 무관하게 같다: W1 2306~2309 B/분개(레코드 23.2), W12 5740~5746 B/분개(레코드 55.5). 균형 점검은 읽기뿐이고 추가 전용 트리거는 INSERT에서 불리지 않으므로 WAL 비용은 0이다(H4의 WAL 조건 참).
+표 위쪽 LSN 차 기반 WAL 열은 `CHECKPOINT` 직후라 전체 페이지 이미지(FPI)가 섞여 run마다 크게 흔들린다(A1이 +30%로 보이는 것은 이 잡음이다). `pg_walinspect`로 FPI를 빼면 WAL은 암과 무관하게 같다: W1 2306~2309 B/분개(레코드 23.2), W12 5740~5746 B/분개(레코드 55.5). 균형 점검은 읽기뿐이고 추가 전용 트리거는 INSERT에서 불리지 않으므로 WAL 비용은 0이다(H4의 WAL 조건 참)
 
 ### V7 가드가 막는 것과 막지 않는 것 (H3a, H3b, H3c)
 
@@ -213,9 +213,9 @@ H3a 참(6종 문장 모두 거절, 정상 흐름 거짓 거절 0). H3b 참(불�
 | 이전에 잘못 부여된 `UPDATE`, `DELETE`, `TRUNCATE`를 스크립트 재실행이 회수 | 재실행 뒤 거절(멱등 수렴) |
 | 데이터소스 URL에 `statement_timeout=1500`을 주고 Flyway에 3 s `pg_sleep` 마이그레이션(V99) | 성공(`flyway_schema_history`에 7과 99), 런타임 연결은 `SHOW statement_timeout` = 1500ms, 모든 공개 테이블의 소유자는 `atlas` |
 
-H6 참(Flyway 전용 연결은 앱 URL 옵션을 물려받지 않는다). EXP-109 R1이 "물려받는다"(1.5 s 한도로 3 s 마이그레이션이 취소됨, n=1)를 보였고 이 시험이 그 해법(`spring.flyway.url/user`)을 확인한다(n=1, 결정적).
+H6 참(Flyway 전용 연결은 앱 URL 옵션을 물려받지 않는다). EXP-109 R1이 "물려받는다"(1.5 s 한도로 3 s 마이그레이션이 취소됨, n=1)를 보였고 이 시험이 그 해법(`spring.flyway.url/user`)을 확인한다(n=1, 결정적)
 
-기존 원장 통합 시험을 제한 역할로 돌린 결과(시험 클래스 사본에서 데이터소스, Flyway 속성만 바꿈, 구동 방법은 `삭제한 파일의 내용`): 13개 클래스 157개 시험이 실패 0개로 통과했다. 시험 뒤 점검 157개 시점 중 위반이 있는 시점은 2개다. 첫 실행(시험 안 DDL까지 런타임 연결로 실행)에서는 시험 안의 DDL(`CREATE FUNCTION/TRIGGER`, `ALTER TABLE ... DISABLE TRIGGER`)이 소유자만 할 수 있는 문장이라 권한 거절(`BadSqlGrammarException`)로 5개 시험이 실패했다(두 번의 첫 실행에서 확인, 한 번은 중간에 종료돼 모든 클래스를 돌지 못함): PayoutOperatorMakerCheckerIntegrationTest.withTheRuleDisabledTheSameOperatorFlowSucceeds; SettlementLedgerIntegrationTest.failedSecondEntryRollsBackOrderAndLedgerThenReconciliationRetries; BuyerFlowIntegrationTest.fulfillmentInsertFailureRollsBackCapturedOrderAndInventoryThenReconciles; OrderRefundLifecycleIntegrationTest.settlementFailureRollsBackRefundStateInventoryAndReversalBeforeRetry; OrderRefundLifecycleIntegrationTest.settlementFailureRollsBackRefundFinalizationAndRetainsPreparedInspectionForRetry. 이 DDL 문장 18줄(4개 클래스)만 소유 계정 연결로 바꾼 사본에서는 13개 클래스 모두 통과한다. 즉 앱의 DML 경로는 런타임 역할로 끝까지 동작하고, 실패는 시험이 DDL로 장애를 주입하는 방식뿐이었다(런타임 역할이 트리거를 만들지 못하는 것은 의도한 거절이다).
+기존 원장 통합 시험을 제한 역할로 돌린 결과(시험 클래스 사본에서 데이터소스, Flyway 속성만 바꿈, 구동 방법은 `삭제한 파일의 내용`): 13개 클래스 157개 시험이 실패 0개로 통과했다. 시험 뒤 점검 157개 시점 중 위반이 있는 시점은 2개다. 첫 실행(시험 안 DDL까지 런타임 연결로 실행)에서는 시험 안의 DDL(`CREATE FUNCTION/TRIGGER`, `ALTER TABLE ... DISABLE TRIGGER`)이 소유자만 할 수 있는 문장이라 권한 거절(`BadSqlGrammarException`)로 5개 시험이 실패했다(두 번의 첫 실행에서 확인, 한 번은 중간에 종료돼 모든 클래스를 돌지 못함): PayoutOperatorMakerCheckerIntegrationTest.withTheRuleDisabledTheSameOperatorFlowSucceeds; SettlementLedgerIntegrationTest.failedSecondEntryRollsBackOrderAndLedgerThenReconciliationRetries; BuyerFlowIntegrationTest.fulfillmentInsertFailureRollsBackCapturedOrderAndInventoryThenReconciles; OrderRefundLifecycleIntegrationTest.settlementFailureRollsBackRefundStateInventoryAndReversalBeforeRetry; OrderRefundLifecycleIntegrationTest.settlementFailureRollsBackRefundFinalizationAndRetainsPreparedInspectionForRetry. 이 DDL 문장 18줄(4개 클래스)만 소유 계정 연결로 바꾼 사본에서는 13개 클래스 모두 통과한다. 즉 앱의 DML 경로는 런타임 역할로 끝까지 동작하고, 실패는 시험이 DDL로 장애를 주입하는 방식뿐이었다(런타임 역할이 트리거를 만들지 못하는 것은 의도한 거절이다)
 
 ### 변이 확인 (가드·스크립트·점검 질의가 시험으로 지켜지는가)
 
@@ -313,10 +313,10 @@ H6 참(Flyway 전용 연결은 앱 URL 옵션을 물려받지 않는다). EXP-10
 
 ## 결정 (ADR-0100, D-179)
 
-1. V7(추가 전용 + 분개, 항목 지연 균형)을 **기본 켜짐**으로 출시한다. 근거: H3(거절, 거짓 거절 0), H4(임계 이내), 기존 시험 통과, 변이 9/10(첫 실행), 롤백 스크립트와 시험.
-2. 불변식 점검과 Micrometer 게이지는 **옵트인**(기본 꺼짐)으로 출시한다. 점검 시간(22.2만 분개, n = 5): 중앙값 2.1 s.
-3. 런타임 역할 분리는 스크립트와 시험으로 출시하고 **켜는 것은 배포가 정한다**(옵트인).
-4. 정정은 break-glass로 하고 **역분개 분개는 만들지 않는다**(시제품 증거).
+1. V7(추가 전용 + 분개, 항목 지연 균형)을 **기본 켜짐**으로 출시한다. 근거: H3(거절, 거짓 거절 0), H4(임계 이내), 기존 시험 통과, 변이 9/10(첫 실행), 롤백 스크립트와 시험
+2. 불변식 점검과 Micrometer 게이지는 **옵트인**(기본 꺼짐)으로 출시한다. 점검 시간(22.2만 분개, n = 5): 중앙값 2.1 s
+3. 런타임 역할 분리는 스크립트와 시험으로 출시하고 **켜는 것은 배포가 정한다**(옵트인)
+4. 정정은 break-glass로 하고 **역분개 분개는 만들지 않는다**(시제품 증거)
 5. 백업, 복원은 절차와 목표 표로 둔다. 가정 목표: RPO ≤ 24 h(야간 `pg_dump`), RTO ≤ 30분(22.2만 분개 복원 2.41 s의 여유), WAL 아카이브는 도입하지 않고 재검토 조건에 둔다.
 
 롤백(V7): 소유 계정으로 `scripts/db/rollback/V7__undo_settlement_ledger_guards.sql`. 시험과 변이 M9가 스크립트를 지킨다. 기존 데이터 적용 순서와 정정, 역할, 복원 절차는 `docs/operations-guide.md`의 "원장 무결성, 런타임 역할, 백업과 복원" 절이다.

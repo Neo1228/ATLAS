@@ -113,7 +113,7 @@ REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 
 ### 측정 중 발견한 결함
 
-장애 없는 기준선에서도 return 응답이 `UNKNOWN`(5.4s, 6.0s)이었고 `PAID`는 복구 worker를 거쳐 최대 25초 뒤에 됐다. 같은 authorization에 부분 capture 두 번을 보내 확인했다. `Prefer` 헤더가 없으면 capture 응답에는 `id, links, status`만 있고 `amount`가 없다. ATLAS의 금액 검증이 이 응답을 실패로 판정했다. `Prefer: return=representation`으로 고쳤고, 이후 return 응답은 `CAPTURED`(4.5s, 4.8s), `PAID` 수렴은 0.1s 이내였다. 테스트 stub은 항상 전체 응답을 줘서 이 결함을 재현하지 못했다. stub이 PayPal 기본 응답을 따르도록 바꾸자 헤더를 뺀 코드에서 95건 중 22건이 실패했다([#444](https://github.com/Neo1228/ATLAS/issues/444)).
+장애 없는 기준선에서도 return 응답이 `UNKNOWN`(5.4s, 6.0s)이었고 `PAID`는 복구 worker를 거쳐 최대 25초 뒤에 됐다. 같은 authorization에 부분 capture 두 번을 보내 확인했다. `Prefer` 헤더가 없으면 capture 응답에는 `id, links, status`만 있고 `amount`가 없다. ATLAS의 금액 검증이 이 응답을 실패로 판정했다. `Prefer: return=representation`으로 고쳤고, 이후 return 응답은 `CAPTURED`(4.5s, 4.8s), `PAID` 수렴은 0.1s 이내였다. 테스트 stub은 항상 전체 응답을 줘서 이 결함을 재현하지 못했다. stub이 PayPal 기본 응답을 따르도록 바꾸자 헤더를 뺀 코드에서 95건 중 22건이 실패했다([#444](https://github.com/Neo1228/ATLAS/issues/444))
 
 ### 결과 (2026-11-20, 조건별 checkout 3건, 상품 조회 10 rps 동시)
 
@@ -148,13 +148,13 @@ Testcontainers PostgreSQL 18.6과 Toxiproxy 2.12.0을 격리된 network로 실�
 
 ### Capture-only cold TLS diagnostic (2026-11-22, worker off, n=5 per condition)
 
-공유 connection pool warmup이 없던 초기 진단에서 capture proxy의 downstream `reset_peer`와 `latency=3000ms`를 새 TLS 연결에 각각 적용했다. 두 조건 모두 return은 5/5 HTTP 200 `PAYMENT_UNKNOWN`; callback 직후 direct PayPal capture는 각각 0/5, ATLAS는 `PAYMENT_UNKNOWN`/journal 0, recovery job은 `PENDING`, attempt 0, `due=false`, `leased=false`였다. Worker를 끈 상태에서 buyer reconcile 후 5/5가 `PAID`, PayPal capture 1건, journal 1건으로 수렴했고 불변식을 만족했다(catalog p95 각각 12ms, 36ms, 실패 0).
+공유 connection pool warmup이 없던 초기 진단에서 capture proxy의 downstream `reset_peer`와 `latency=3000ms`를 새 TLS 연결에 각각 적용했다. 두 조건 모두 return은 5/5 HTTP 200 `PAYMENT_UNKNOWN`; callback 직후 direct PayPal capture는 각각 0/5, ATLAS는 `PAYMENT_UNKNOWN`/journal 0, recovery job은 `PENDING`, attempt 0, `due=false`, `leased=false`였다. Worker를 끈 상태에서 buyer reconcile 후 5/5가 `PAID`, PayPal capture 1건, journal 1건으로 수렴했고 불변식을 만족했다(catalog p95 각각 12ms, 36ms, 실패 0)
 
 이는 upstream capture가 성공한 뒤 응답만 유실된 증거가 아니다. Toxiproxy TLS tunnel의 cold-connection fault가 POST보다 먼저 handshake를 끊었을 가능성과 일치한다. 이 결과로 #448을 capture-response-loss 검증 완료라고 해석하지 않았으며, 이후 shared JDK `HttpClient`의 fault-free capture warmup 뒤에 측정 toxic을 적용하는 방식으로 보강했다.
 
 ### Capture POST response-loss after TLS warmup (2026-11-22, n=3, recovery worker off)
 
-`capture-response-lost` applies downstream latency 12s, exceeding the PayPal client’s 10s read timeout. Before each measured checkout, the harness completes one fault-free capture through the same capture listener/shared JDK `HttpClient` pool; that warmup is validated and reported separately, not counted in n. No TLS termination or certificate bypass is used. The worker is disabled so the immediate post-callback snapshot cannot be advanced by asynchronous recovery.
+`capture-response-lost` applies downstream latency 12s, exceeding the PayPal client’s 10s read timeout. Before each measured checkout, the harness completes one fault-free capture through the same capture listener/shared JDK `HttpClient` pool; that warmup is validated and reported separately, not counted in n. No TLS termination or certificate bypass is used. The worker is disabled so the immediate post-callback snapshot cannot be advanced by asynchronous recovery
 
 | 관측 구간 | 결과 |
 |---|---|

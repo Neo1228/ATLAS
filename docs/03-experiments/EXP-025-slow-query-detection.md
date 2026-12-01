@@ -24,7 +24,7 @@
 | Slow query | Prepared statement `SELECT pg_sleep(?)`, bind value `0.4` seconds |
 | Logger | `WARN` ,  `slow_sql requestId=... datasource=... elapsed_ms=... success=... statement_count=... statement_fingerprint=...` |
 
-200 ms와 0.4 s는 logger 분기와 bind-value 미노출 검증용 synthetic values. Service latency target, 운영 threshold와 무관.
+200 ms와 0.4 s는 logger 분기와 bind-value 미노출 검증용 synthetic values. Service latency target, 운영 threshold와 무관
 
 ## 결과
 

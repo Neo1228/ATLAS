@@ -65,7 +65,7 @@ sequenceDiagram
 ## 현재 적용 범위와 연관 결정
 
 > [!NOTE]
-> 이 ADR은 Fulfillment 상태와 Order/Payment 상태 분리의 초기 기준. Shipment, location, return, identity는 후속 결정으로 확장.
+> 이 ADR은 Fulfillment 상태와 Order/Payment 상태 분리의 초기 기준. Shipment, location, return, identity는 후속 결정으로 확장
 
 | 흐름 | 현재 기준 |
 |---|---|

@@ -7,11 +7,11 @@
 
 ## 문제 한 문장
 
-`aggregateVersion`을 확인하지 않는 소비자는 broker가 20초 멈춘 뒤 같은 workflow의 v1이 v2보다 늦게 도착하면 상태가 거꾸로 가는 상황(원래 관측 3/39 = 7.7%, 재현기 25/360 = 6.9%). 이 위반을 없앤 수정은 재현기(DB 없음, lease 없음)에서만 0/144로 확인됐고 실제 앱 경로, 처리량, 한 batch 안의 10건 이탈은 미측정.
+`aggregateVersion`을 확인하지 않는 소비자는 broker가 20초 멈춘 뒤 같은 workflow의 v1이 v2보다 늦게 도착하면 상태가 거꾸로 가는 상황(원래 관측 3/39 = 7.7%, 재현기 25/360 = 6.9%). 이 위반을 없앤 수정은 재현기(DB 없음, lease 없음)에서만 0/144로 확인됐고 실제 앱 경로, 처리량, 한 batch 안의 10건 이탈은 미측정
 
 ## 가설 (실행 전에 적음)
 
-모든 시행은 broker를 20초 멈추는 `pause20` 한 번. "기준선 비율" p_ref는 EXP-091의 운영 클래스 수정 전 값과 R2 값을 합친 25/360 = 6.9%(가장 낮게 잡으면 14/216 = 6.5%).
+모든 시행은 broker를 20초 멈추는 `pause20` 한 번. "기준선 비율" p_ref는 EXP-091의 운영 클래스 수정 전 값과 R2 값을 합친 25/360 = 6.9%(가장 낮게 잡으면 14/216 = 6.5%)
 
 | 번호 | 가설 | 반증 조건(falsifier) | 지표, 기대값 | 이 결과가 정하는 결정 |
 | --- | --- | --- | --- | --- |
@@ -96,7 +96,7 @@ flowchart LR
 
 ## 결과
 
-모든 수치는 로컬 단일 Docker 호스트(Colima 8 CPU, 다른 작업이 동시에 돌아 load average 최대 약 200)의 결과. 시간 값은 맥락이고 판정은 개수와 불변식. 용어: 시행 = 한 스택 안의 `pause20` 한 번(장애 중 relay의 실제 시도, 실패), 블록 = 새로 띄운 스택 하나(시행 5회).
+모든 수치는 로컬 단일 Docker 호스트(Colima 8 CPU, 다른 작업이 동시에 돌아 load average 최대 약 200)의 결과. 시간 값은 맥락이고 판정은 개수와 불변식. 용어: 시행 = 한 스택 안의 `pause20` 한 번(장애 중 relay의 실제 시도, 실패), 블록 = 새로 띄운 스택 하나(시행 5회)
 
 ### 1. 첫 전달 역행(H1, H2)
 
@@ -117,7 +117,7 @@ flowchart LR
 | BEFORE | 76,539 | 0 | 0 | 20 | 20 | 0 | 0 | 0 |
 | AFTER | 74,807 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-역행 두 시행 중 하나(블록 06)는 20키 전부 같은 producer의 뒤 batch(replica 한 대 안), 다른 하나(블록 07)는 20키 전부 다른 producer(두 replica 사이)에서 나온 사례. 둘 다 토픽 판독의 단조 구간이 파티션마다 3개(앞 구간, 첫 실패 시도의 일부가 기록된 구간, 뒤 구간). 이는 EXP-091의 메커니즘(실패한 시도 안에서 앞뒤만 기록되고 재시도가 중간을 다시 보냄)과 같은 모양이고, 두 replica가 서로 겹쳐서 생긴다는 HC는 계속 기각되며 replica 사이에서도 일어난다는 점을 보강.
+역행 두 시행 중 하나(블록 06)는 20키 전부 같은 producer의 뒤 batch(replica 한 대 안), 다른 하나(블록 07)는 20키 전부 다른 producer(두 replica 사이)에서 나온 사례. 둘 다 토픽 판독의 단조 구간이 파티션마다 3개(앞 구간, 첫 실패 시도의 일부가 기록된 구간, 뒤 구간). 이는 EXP-091의 메커니즘(실패한 시도 안에서 앞뒤만 기록되고 재시도가 중간을 다시 보냄)과 같은 모양이고, 두 replica가 서로 겹쳐서 생긴다는 HC는 계속 기각되며 replica 사이에서도 일어난다는 점을 보강
 
 ### 3. 불변식(H4)
 
@@ -135,7 +135,7 @@ flowchart LR
 | BEFORE | 35 | 39.9 | 38.3~43.8 | 39.8 | 8 | 692 | 1,296 | 0.27 |
 | AFTER | 35 | 39.9 | 21.3~45.2 | 39.8 | 8 | 696 | 1,629 | 0.28 |
 
-초당 40 event 부하(운영 SLO 대응은 미측정이라 가정하지 않음)에서 relay는 부하를 그대로 따라가고(기울기 = 생산 속도) 장애 뒤 밀린 이벤트를 1초 안에 배출. 두 빌드의 값 동일. **포화 backlog-drain 처리량은 아래 "EXP-105 종결 결과"의 G14에서 측정(AFTER/BEFORE 중앙값 비 1.00, 구간이 넓어 0.8 미만 배제 불가).** 정상 부하의 동일성은 "덩어리 왕복이 정상 부하에서 병목이 아니라는 점"만 시사.
+초당 40 event 부하(운영 SLO 대응은 미측정이라 가정하지 않음)에서 relay는 부하를 그대로 따라가고(기울기 = 생산 속도) 장애 뒤 밀린 이벤트를 1초 안에 배출. 두 빌드의 값 동일. **포화 backlog-drain 처리량은 아래 "EXP-105 종결 결과"의 G14에서 측정(AFTER/BEFORE 중앙값 비 1.00, 구간이 넓어 0.8 미만 배제 불가).** 정상 부하의 동일성은 "덩어리 왕복이 정상 부하에서 병목이 아니라는 점"만 시사
 
 ### 5. 한 batch 안 10건 (H6)
 
@@ -154,12 +154,12 @@ flowchart LR
 | 장애 없음 `control` | 연기 시험 AFTER n=1 뒤, 아래 G14b에서 BEFORE, AFTER 각 n=5 | 실행: 10/10 누락 0, 중복 0, 역행 0, `passed` 10/10 |
 | 되돌리기 시험 | `origin/main`에서 `git revert d6b4d4ed`(충돌은 `decision-log.md`뿐, 문서)로 별도 worktree에서 `bootJar` 후 클래스 디렉터리를 수동 되돌린 BEFORE jar와 비교 | `com/atlas/application`과 `application.yml` 차이 0건(`diff -rq` 무출력). revert 한 번으로 BEFORE와 같은 jar |
 
-되돌리기 jar로 `pause20` 미실행(위 비교로 BEFORE와의 동일성 확인, BEFORE는 실측).
+되돌리기 jar로 `pause20` 미실행(위 비교로 BEFORE와의 동일성 확인, BEFORE는 실측)
 
 ### 7. 상수 결정(H7)
 
 - 실제 AFTER 스택의 레코드 크기: payload 값 285~289바이트(표본 400건 중 288 183, 287 166, 289 33, 286 14, 285 4), key 36바이트. batch 평균 약 397바이트/레코드(전 batch 2,057개 8,316건 평균, 헤더 포함). 코드의 추정은 payload 길이 + 128 = 약 417바이트, 실제(약 397)보다 5% 큰 값: 추정이 안전 쪽
-더 작거나 큰 덩어리의 처리량 비용은 이 비교에서 미측정. 결정: 64KB/128KB 상수 유지(실제 레코드 추정 417B가 관측 397B보다 5% 여유, 실제 AFTER 불변식 위반 0). 대안은 여러 chunk/batch 크기 sweep이며 현재 목적은 순서 회귀라 비용, 호스트를 통제하는 추가 축은 미도입. 재검토 조건: 포화 처리량 AFTER/BEFORE ratio <0.8 또는 운영 처리량의 20% 이상 저하가 확인되면 chunk-size sweep 실행.
+더 작거나 큰 덩어리의 처리량 비용은 이 비교에서 미측정. 결정: 64KB/128KB 상수 유지(실제 레코드 추정 417B가 관측 397B보다 5% 여유, 실제 AFTER 불변식 위반 0). 대안은 여러 chunk/batch 크기 sweep이며 현재 목적은 순서 회귀라 비용, 호스트를 통제하는 추가 축은 미도입. 재검토 조건: 포화 처리량 AFTER/BEFORE ratio <0.8 또는 운영 처리량의 20% 이상 저하가 확인되면 chunk-size sweep 실행
 
 ## 대안 비교
 
@@ -171,11 +171,11 @@ flowchart LR
 
 ## 사전 부검과 되돌리기
 
-EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch worktree에서 실행: `git revert --no-commit e0a2660a`는 깨끗하게 적용, 6개 touched paths가 parent commit과 일치(신규 EXP-100 삭제 포함), `bash -n` 통과, 이후 `git reset --hard HEAD`로 복원해 `git diff --quiet origin/main` 통과. 하네스 매개변수 변경(`NETEM_JITTER_MS`, `FAULT_LENGTH`, `SAMPLE_INTERVAL`)의 restore/cmp drill은 아래 "EXP-105 종결 결과"에 기록.
+EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch worktree에서 실행: `git revert --no-commit e0a2660a`는 깨끗하게 적용, 6개 touched paths가 parent commit과 일치(신규 EXP-100 삭제 포함), `bash -n` 통과, 이후 `git reset --hard HEAD`로 복원해 `git diff --quiet origin/main` 통과. 하네스 매개변수 변경(`NETEM_JITTER_MS`, `FAULT_LENGTH`, `SAMPLE_INTERVAL`)의 restore/cmp drill은 아래 "EXP-105 종결 결과"에 기록
 
 ## 삭제한 파일의 내용
 
-원자료(시행별 `result.json`, `segments.json`, `topic-run.tsv`, `samples.csv`, `segment-records.tsv`, 앱 로그)와 구동, 분석 스크립트(블록 교차 구동, 집계, 처리량, 보관 원자료 재분석, 음성 대조군 주입)는 저장소 미업로드(`$TMPDIR`와 홈 작업 영역에만 존재). 재현은 `run-kafka-outage.sh`와 `outage_audit.py`의 매개변수로.
+원자료(시행별 `result.json`, `segments.json`, `topic-run.tsv`, `samples.csv`, `segment-records.tsv`, 앱 로그)와 구동, 분석 스크립트(블록 교차 구동, 집계, 처리량, 보관 원자료 재분석, 음성 대조군 주입)는 저장소 미업로드(`$TMPDIR`와 홈 작업 영역에만 존재). 재현은 `run-kafka-outage.sh`와 `outage_audit.py`의 매개변수로
 
 - 한 블록: `SEGMENTS=1 APP_JAR=<jar> CONDITIONS=pause20 RUNS=5 RELAY_BATCH_SIZE=500 TAG=p4 OUT=<dir> load-tests/kafka-outage/run-kafka-outage.sh`(스택 하나 새로 띄움). 블록 순서는 BEFORE, AFTER를 B A A B A B B A B A A B A B로 교차. BEFORE jar는 `origin/main`에서 `git show d6b4d4ed -- atlas-application/src/main`을 `git apply -R`로 되돌려 `:atlas-application:bootJar`, AFTER jar는 `origin/main` 그대로
 - 집계 열: 시행의 `first_delivery_violations`(역행 키 수, 위반 시행 = 1 이상), `lost`, `passed`, 처리량은 `samples.csv`(1초 간격 `max_seq`, `cursor_seq`, `lag`)에서 부하 시작 5초 뒤부터 부하 종료까지 `cursor_seq`의 증가량÷시간
@@ -183,7 +183,7 @@ EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch wor
 - 보관 원자료 재분석(H6): 라운드마다 `dumplog.txt`의 batch 범위와 `*.topic.tsv`를 결합해 같은 batch 안 이웃 레코드의 `eventSeq` 감소를 집계. 출력 요약: 라운드별 레코드 수 `c2A1` 232,701 ,  `c2A2` 236,770 ,  `c2A3` 301,061 ,  `c2B1~3` 234,715 ,  245,256 ,  236,421 ,  `c3` 8 라운드 75,958~163,747 ,  `main1~3` 127,080~131,290 ,  `ctl1` 24,000 ,  `rsmoke` 4,326, 모드별 감소 `R1` 4 ,  `R2` 4 ,  `R2mif1` 2(모두 `c2A3`)
 - 10건 분해(표본): `R1-t13` 구간 (2694~2751, 11개)+(2260~2334, 31개), `R1-t20` (2268~2342, 24개)+(2268~2269, 2개), `R2-t10` 파티션 0 (3652~3752, 32개)+(3256~3267, 4개) 등 모두 2구간
 
-도구 캡처: [PR #660의 evidence 브랜치](https://github.com/Neo1228/ATLAS/tree/evidence)(2026-12-01 확인 시 `pr-660/` 디렉터리 미게시, 화면 캡처 0건).
+도구 캡처: [PR #660의 evidence 브랜치](https://github.com/Neo1228/ATLAS/tree/evidence)(2026-12-01 확인 시 `pr-660/` 디렉터리 미게시, 화면 캡처 0건)
 
 ## 이 결과가 증명하는 것과 아닌 것
 
@@ -220,7 +220,7 @@ EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch wor
 
 ## EXP-105 종결 결과
 
-이 절은 EXP-100이 "측정하지 않았다"로 남긴 항목을 같은 하네스(`load-tests/kafka-outage/`)로 실행해 닫은 결과. 본문의 35+35 시행 값은 불변. 도구 설치 0건(이미 있는 Docker Compose 스택과 파이썬 표준 라이브러리만 사용). 원자료는 저장소 미업로드.
+이 절은 EXP-100이 "측정하지 않았다"로 남긴 항목을 같은 하네스(`load-tests/kafka-outage/`)로 실행해 닫은 결과. 본문의 35+35 시행 값은 불변. 도구 설치 0건(이미 있는 Docker Compose 스택과 파이썬 표준 라이브러리만 사용). 원자료는 저장소 미업로드
 
 | 항목 | 유형 | 한 줄 결과 |
 | --- | --- | --- |
@@ -234,39 +234,39 @@ EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch wor
 
 ### G14: 포화 backlog 배출 처리량
 
-방법: 하네스에 `FAULT_LENGTH`(조건 공통 장애 길이)와 `SAMPLE_INTERVAL`(표본 간격) 매개변수 추가(기본은 원래 동작). 조건 `pause45`, `FAULT_LENGTH=120`(120초 동안 broker `docker pause`), 초당 250 workflow(이벤트 500/s, 시행당 75,000 이벤트), `SAMPLE_INTERVAL=0.25`, `RELAY_BATCH_SIZE=500`, 스택당 2시행, 블록 순서 B A A B(첫 캠페인) 뒤 보충 A B A. 첫 캠페인의 A3 스택은 앱이 3분 안에 healthy가 되지 않아(`application not healthy after 3m0s`, compose 기동 실패 1건) 시행이 없고, 그 자리를 보충 블록으로 대체. 결과 지표: 복구 시점 backlog(lag 약 37,000~64,500 이벤트)에서 복구 뒤 cursor가 처음 움직인 때부터 lag가 2초분(생산 속도의 2배) 이하가 될 때까지의 평균 처리량(`samples.csv`의 `cursor_seq` 증가÷시간, 생산분 포함). BEFORE jar는 #660의 main 변경을 되돌린 것, AFTER는 main(본문과 동일).
+방법: 하네스에 `FAULT_LENGTH`(조건 공통 장애 길이)와 `SAMPLE_INTERVAL`(표본 간격) 매개변수 추가(기본은 원래 동작). 조건 `pause45`, `FAULT_LENGTH=120`(120초 동안 broker `docker pause`), 초당 250 workflow(이벤트 500/s, 시행당 75,000 이벤트), `SAMPLE_INTERVAL=0.25`, `RELAY_BATCH_SIZE=500`, 스택당 2시행, 블록 순서 B A A B(첫 캠페인) 뒤 보충 A B A. 첫 캠페인의 A3 스택은 앱이 3분 안에 healthy가 되지 않아(`application not healthy after 3m0s`, compose 기동 실패 1건) 시행이 없고, 그 자리를 보충 블록으로 대체. 결과 지표: 복구 시점 backlog(lag 약 37,000~64,500 이벤트)에서 복구 뒤 cursor가 처음 움직인 때부터 lag가 2초분(생산 속도의 2배) 이하가 될 때까지의 평균 처리량(`samples.csv`의 `cursor_seq` 증가÷시간, 생산분 포함). BEFORE jar는 #660의 main 변경을 되돌린 것, AFTER는 main(본문과 동일)
 
 | 팔 | 시행 | 처리량 이벤트/s(시행별, 블록 순) | 중앙값 | 최소~최대 | 중복 중앙값 | 첫 전달 역행 |
 | --- | --- | --- | --- | --- | --- | --- |
 | BEFORE | 6 | 2,816, 1,653, 4,154, 5,406, 7,509, 18,500 | 4,780 | 1,653~18,500 | 284 | 0 |
 | AFTER | 6 | 2,035, 2,995, 6,882, 2,666, 8,103, 6,590 | 4,793 | 2,035~8,103 | 206 | 0 |
 
-판정(H5, 사전 등록 기준 AFTER 중앙값 < 0.8 x BEFORE 중앙값이면 반증): 중앙값 비 4,793/4,780 = 1.003이라 반증 미해당. 그러나 시행 간 변동이 10배 이상(공유 호스트, 블록 첫 시행 시작 시점 load1 8~32)이라 정확 Mann-Whitney(양측) p = 0.94, 중앙값 비의 부트스트랩 95% 구간(20,000회, 팔 내 복원 추출) 0.31~2.39이고 0.8 미만일 확률은 0.38. 민감도: 생산기 틱 지연 1초 초과 시행을 빼면 5,406 대 6,736(비 1.25), 읽기 미완료 2시행을 빼면 4,154 대 6,590(비 1.59). 어느 제외 기준에서도 0.8 아래로 내려가지 않지만 구간 광범위. 이 값은 속도가 아니라 방향의 맥락 자료이고 결론은 개수로: `passed`는 12시행 중 10건. 실패 2시행(`A4` 2번째, `A5` 2번째)은 `topic_read_complete=false`(감사 도구의 토픽 읽기 90초 제한에 걸림)로 `lost` 11,514와 25,993, 같은 시행의 `final_cursor == final_max_seq`, `final_lag = 0`, DB 이벤트 75,000. 즉 relay의 이벤트 유실이 아니라 감사의 읽기가 끝나기 전에 집계한 도구 한계(BEFORE 1건, AFTER 1건). 이 두 시행은 처리량 표에 포함, 위 민감도에서 별도 제외.
+판정(H5, 사전 등록 기준 AFTER 중앙값 < 0.8 x BEFORE 중앙값이면 반증): 중앙값 비 4,793/4,780 = 1.003이라 반증 미해당. 그러나 시행 간 변동이 10배 이상(공유 호스트, 블록 첫 시행 시작 시점 load1 8~32)이라 정확 Mann-Whitney(양측) p = 0.94, 중앙값 비의 부트스트랩 95% 구간(20,000회, 팔 내 복원 추출) 0.31~2.39이고 0.8 미만일 확률은 0.38. 민감도: 생산기 틱 지연 1초 초과 시행을 빼면 5,406 대 6,736(비 1.25), 읽기 미완료 2시행을 빼면 4,154 대 6,590(비 1.59). 어느 제외 기준에서도 0.8 아래로 내려가지 않지만 구간 광범위. 이 값은 속도가 아니라 방향의 맥락 자료이고 결론은 개수로: `passed`는 12시행 중 10건. 실패 2시행(`A4` 2번째, `A5` 2번째)은 `topic_read_complete=false`(감사 도구의 토픽 읽기 90초 제한에 걸림)로 `lost` 11,514와 25,993, 같은 시행의 `final_cursor == final_max_seq`, `final_lag = 0`, DB 이벤트 75,000. 즉 relay의 이벤트 유실이 아니라 감사의 읽기가 끝나기 전에 집계한 도구 한계(BEFORE 1건, AFTER 1건). 이 두 시행은 처리량 표에 포함, 위 민감도에서 별도 제외
 
-결정(유형 2): 덩어리 전송이 포화 처리량을 해치지 않는다는 방향은 보이나(비 1.00, 두 제외 기준에서 1.25, 1.59) 이 호스트의 변동으로 0.8 미만 통계적 배제 불가. 따라서 "해치지 않는다"를 확인으로 쓰지 않고 "측정한 12시행에서 0.8 미만 신호 없음"으로 기록. 64KB/128KB 상수 유지. 다른 덩어리 크기의 처리량 비용(상수 sweep)은 미측정. 이유: 비 1.00에서 상수를 바꿔 얻을 이득이 없고 변동이 큰 호스트에서 sweep은 구별력 0. 대안: 부하가 낮은 전용 호스트에서 BEFORE/AFTER 각 n≥20 교차. 재검토 조건: 부하가 낮은 호스트에서 AFTER/BEFORE 중앙값 비가 0.8 미만이거나, 운영 relay 처리량이 배포 전보다 20% 넘게 떨어질 때.
+결정(유형 2): 덩어리 전송이 포화 처리량을 해치지 않는다는 방향은 보이나(비 1.00, 두 제외 기준에서 1.25, 1.59) 이 호스트의 변동으로 0.8 미만 통계적 배제 불가. 따라서 "해치지 않는다"를 확인으로 쓰지 않고 "측정한 12시행에서 0.8 미만 신호 없음"으로 기록. 64KB/128KB 상수 유지. 다른 덩어리 크기의 처리량 비용(상수 sweep)은 미측정. 이유: 비 1.00에서 상수를 바꿔 얻을 이득이 없고 변동이 큰 호스트에서 sweep은 구별력 0. 대안: 부하가 낮은 전용 호스트에서 BEFORE/AFTER 각 n≥20 교차. 재검토 조건: 부하가 낮은 호스트에서 AFTER/BEFORE 중앙값 비가 0.8 미만이거나, 운영 relay 처리량이 배포 전보다 20% 넘게 떨어질 때
 
 ### G14b: 반복 장애 없음 `control`
 
-`RATE=20 CONDITIONS=control RUNS=5`, 새 스택에서 BEFORE jar와 AFTER jar 각 5회(시행당 이벤트 2,000, 배출 대기 90초).
+`RATE=20 CONDITIONS=control RUNS=5`, 새 스택에서 BEFORE jar와 AFTER jar 각 5회(시행당 이벤트 2,000, 배출 대기 90초)
 
 | 팔 | 시행 | 누락 | 중복 | 첫 전달 역행 | `passed` | 배출 시간(복구 뒤 초) 중앙값(최대) |
 | --- | --- | --- | --- | --- | --- | --- |
 | BEFORE | 5 | 0 | 0 | 0 | 5/5 | 1.9 (23.7) |
 | AFTER | 5 | 0 | 0 | 0 | 5/5 | 1.6 (2.6) |
 
-장애가 없으면 두 빌드 모두 누락, 중복, 역행이 없고 `passed`. BEFORE 시행 하나의 배출 23.7초는 같은 호스트의 부하 때문으로 보이며(시행 순서, load 외에는 기록 없음, 원인 미주장) 판정과 무관.
+장애가 없으면 두 빌드 모두 누락, 중복, 역행이 없고 `passed`. BEFORE 시행 하나의 배출 23.7초는 같은 호스트의 부하 때문으로 보이며(시행 순서, load 외에는 기록 없음, 원인 미주장) 판정과 무관
 
 ### G14c: 운영 기본 batch 100
 
-`RELAY_BATCH_SIZE=100`(환경 변수 적용은 스택의 `relay-env.txt`에서 `...RELAY_BATCH_SIZE=100`으로 확인), 나머지는 G14와 동일. AFTER 2시행: 처리량 3,793, 2,422 이벤트/s(중앙 3,108), 중복 200, 197, 역행 0, 누락 0, `passed` 2/2. batch 500 AFTER 중앙값 4,793/s와 같은 범위이나 n=2라 100 대 500의 차이 크기는 미주장(결정, 재검토 조건: 운영 기본 batch를 바꾸거나 처리량 SLO를 정할 때 같은 부하에서 100/500 각 n≥6 교차).
+`RELAY_BATCH_SIZE=100`(환경 변수 적용은 스택의 `relay-env.txt`에서 `...RELAY_BATCH_SIZE=100`으로 확인), 나머지는 G14와 동일. AFTER 2시행: 처리량 3,793, 2,422 이벤트/s(중앙 3,108), 중복 200, 197, 역행 0, 누락 0, `passed` 2/2. batch 500 AFTER 중앙값 4,793/s와 같은 범위이나 n=2라 100 대 500의 차이 크기는 미주장(결정, 재검토 조건: 운영 기본 batch를 바꾸거나 처리량 SLO를 정할 때 같은 부하에서 100/500 각 n≥6 교차)
 
 ### 되돌리기 드릴(하네스 매개변수)
 
-`git diff HEAD -- load-tests/kafka-outage/run-kafka-outage.sh`로 얻은 패치를 임시 복사본에서 `git apply --reverse`한 결과가 `HEAD`의 파일과 `cmp` 일치, 다시 적용한 결과가 현재 파일과 `cmp` 일치(2/2). `bash -n` 통과. 기본값 동일성: `NETEM_JITTER_MS` 미지정이면 netem 명령이 변경 전과 같은 `delay 2000ms 500ms`로 전개(문자열 전개 확인).
+`git diff HEAD -- load-tests/kafka-outage/run-kafka-outage.sh`로 얻은 패치를 임시 복사본에서 `git apply --reverse`한 결과가 `HEAD`의 파일과 `cmp` 일치, 다시 적용한 결과가 현재 파일과 `cmp` 일치(2/2). `bash -n` 통과. 기본값 동일성: `NETEM_JITTER_MS` 미지정이면 netem 명령이 변경 전과 같은 `delay 2000ms 500ms`로 전개(문자열 전개 확인)
 
 ## 재실행 결과 (2026-11-26, [Issue #707](https://github.com/Neo1228/ATLAS/issues/707))
 
-주장 표 중 근거가 로컬 전용이던 항목 재실행. 커밋된 시험은 `origin/main` 위에서 재실행, 수정 hunk는 한 번에 하나씩 되돌리거나 지운 뒤 대상 클래스를 돌리고 `git show origin/main:<경로> | cmp`로 복원 확인.
+주장 표 중 근거가 로컬 전용이던 항목 재실행. 커밋된 시험은 `origin/main` 위에서 재실행, 수정 hunk는 한 번에 하나씩 되돌리거나 지운 뒤 대상 클래스를 돌리고 `git show origin/main:<경로> | cmp`로 복원 확인
 
 | 주장 | 다시 실행한 것 | 관측(n) | 판정 |
 | --- | --- | --- | --- |
@@ -277,27 +277,27 @@ EXP-100 포함 변경 묶음의 revert/restore drill을 별도 clean scratch wor
 | EXP-091 첫 시행 쏠림: 초기 3/19 대 0/71 초기하분포 p=0.00825, Fisher p=0.0353 | 두 값의 산술 재계산 | 두 값 모두 문서와 동일 | 재현 ✓(계산만, 원자료 미열람) |
 | EXP-091 denominator 260,925 | 원자료 보관본이 필요한 합계 | 재실행 미실시. 이번에 그 보관본 미발견 | 재현 불가(원자료 없음) |
 
-재실행으로 문장을 고친 곳: 0곳. 이 문서가 "시험이 수정을 증명한다"고 말하는 곳이 소비자 통합 시험을 가리키지 않는지 확인: 증명 주체는 생산자 단위 시험 2건.
+재실행으로 문장을 고친 곳: 0곳. 이 문서가 "시험이 수정을 증명한다"고 말하는 곳이 소비자 통합 시험을 가리키지 않는지 확인: 증명 주체는 생산자 단위 시험 2건
 
 ## 재실행: 실제 publisher 클래스 재현기 (EXP-143, [Issue #843](https://github.com/Neo1228/ATLAS/issues/843), 2026-12-01)
 
 [EXP-091](EXP-091-kafka-first-delivery-order.md)의 `real` 모드(운영 `KafkaReservationEventPublisher`와
 `ReservationEventConfiguration` 클래스를 그대로 쓰는 재현)는 구동 스크립트가 저장소에 없어 "재실행 불가"로 기록돼 있었다.
 EXP-143은 그 구동 스크립트를 작성해 같은 층을 다시 쟀다. 하네스: `load-tests/kafka-outage/real-mode/`
-(`RealPublisherRepro.java`, `run-real-mode.sh`).
+(`RealPublisherRepro.java`, `run-real-mode.sh`)
 
 - 재현하는 것: 운영 publisher 클래스 호출(`publish(List<ReservationEvent>)`), producer 설정(클래스에서 그대로 생성),
-  메모리 이벤트 로그, 0.2초 poll, replica 2대, lease 30초, 묶음 500, 토픽 3 파티션, 복제 1, 초당 20 workflow(v1, 1초 뒤 v2).
+  메모리 이벤트 로그, 0.2초 poll, replica 2대, lease 30초, 묶음 500, 토픽 3 파티션, 복제 1, 초당 20 workflow(v1, 1초 뒤 v2)
 - 재현하지 않는 것: PostgreSQL, 앱 JVM, DB cursor와 lease 락. 이 재현기는 EXP-100 본문의 실제 스택(2/35)보다 아래층이고
   EXP-091 재현기 `none` 모드(relay 루프를 손으로 흉내)보다 위층이다.
 - 팔: `before`는 `d6b4d4ed`(#660)의 부모 커밋에서 꺼낸 두 클래스를 클래스패스 앞에 놓고, `after`는 main의 bootJar 클래스를 쓴다
   실행 시작 줄이 실제 로드된 클래스와 producer 설정을 찍는다(`before`: `CHUNK_BYTES=false`, `batch.size` 미설정(기본 16KB),
-  `linger.ms=5`, `after`: `CHUNK_BYTES=true`, `batch.size=131072`, `linger.ms=1000`).
+  `linger.ms=5`, `after`: `CHUNK_BYTES=true`, `batch.size=131072`, `linger.ms=1000`)
 
 ### 재실행 결과 (실제 publisher 클래스 재현기)
 
-broker `apache/kafka:3.9.1` 단일 KRaft, 호스트 load1 3~8(공유 호스트), 시행당 이벤트 2,000, 시행-단계 = 시행 하나가 겪은 장애 한 번.
-`poll`은 relay처럼 지금 있는 만큼(최대 500) 읽어 보내고, `full`은 500건이 모일 때만 보낸다(relay가 밀린 상태의 묶음).
+broker `apache/kafka:3.9.1` 단일 KRaft, 호스트 load1 3~8(공유 호스트), 시행당 이벤트 2,000, 시행-단계 = 시행 하나가 겪은 장애 한 번
+`poll`은 relay처럼 지금 있는 만큼(최대 500) 읽어 보내고, `full`은 500건이 모일 때만 보낸다(relay가 밀린 상태의 묶음)
 
 | 조건 | 팔 | 시행-단계 | 역행 시행-단계 | 역행 키 | 중복 | 누락 | passed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -320,7 +320,7 @@ pause 길이 스윕(before, `poll`, 조건마다 8 시행-단계):
 
 - 원래 조건(`pause20`, `poll`)에서 before 32 시행-단계 역행 0: 95% 상한 3/32 = 9.4%. 스윕의 20초 8단계를 합친
   before 0/48의 상한은 3/48 = 6.25%다. **원 캠페인의 2/35(5.7%)와 EXP-091 `real` 모드 11/144(7.6%)를 이 재현기에서는 재현하지 못했다.**
-  after도 같은 조건에서 0이지만 before가 0이라 대조가 성립하지 않는다(검출기 무반응 상황이 아니라 음성 대조군으로 검출기를 확인했다).
+  after도 같은 조건에서 0이지만 before가 0이라 대조가 성립하지 않는다(검출기 무반응 상황이 아니라 음성 대조군으로 검출기를 확인했다)
   after의 중복(시행-단계당 20, before 267)은 덩어리 전송이 실패 시도를 잘게 나눈 결과로 보이나, 이 실행은 대조가 아니므로
   중복 감소를 수정 효과로 주장하지 않는다.
 - 10~18초에서는 실패 시도가 거의 없다(중복 54~64). 20~25초에서 실패가 많아지지만(중복 2,000~3,400) 순서 역행은 나오지 않았다
@@ -344,7 +344,7 @@ pause 길이 스윕(before, `poll`, 조건마다 8 시행-단계):
 ### client 라이브러리 버전 차이 결과 (2026-12-01)
 
 앱 jar의 `kafka-clients`는 4.2.2이고, 이 저장소 Gradle 캐시에는 4.1.2가 있다. 클라이언트의 batch 재배치와 epoch 처리가
-버전에 따라 다를 수 있어, 같은 하네스에서 4.1.2를 클래스패스 맨 앞에 두고 `before` 팔을 돌렸다(claim 지연, 부하 주입 없음).
+버전에 따라 다를 수 있어, 같은 하네스에서 4.1.2를 클래스패스 맨 앞에 두고 `before` 팔을 돌렸다(claim 지연, 부하 주입 없음)
 
 | 클라이언트 | 조건 | 시행-단계 | 역행 | 중복 | 누락 |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -389,7 +389,7 @@ pause 길이 스윕(before, `poll`, 조건마다 8 시행-단계):
 EXP-100 본문(실제 스택 BEFORE 2/35)과 EXP-091 `real` 모드(11/144)에 그대로 두고, 이 실행으로 대체하지 않는다.
 재검토 조건: 같은 하네스를 load average 20 이상 호스트에서 다시 돌리거나, DB page 읽기 지연을 흉내 내는 claim 간격을 넣은 뒤
 같은 조건에서 before 1건 이상이 나오면 after를 같은 조건으로 비교한다. 원자료는 저장소 미보관(실행 출력은 로컬에만 두고
-아래 명령으로 재생성).
+아래 명령으로 재생성)
 
 ### 재실행 명령 (EXP-143)
 
@@ -421,4 +421,4 @@ ARM=before ROUND=cl412 TRIALS=8 PHASES=3 KAFKA_CLIENTS_JAR=<kafka-clients-4.1.2.
 
 도구 캡처: [evidence 브랜치 `pr-660/`](https://github.com/Neo1228/ATLAS/tree/evidence/pr-660)
 (`pr660-real-publisher.gif`: before 팔 pause20 실행과 steps 표, `steps-before.tsv`, `steps-after.tsv`, `offset-dump.txt`,
-`dbdelay-summary.txt`: DB 지연, 고부하 조건의 단계별 표와 시도 간격).
+`dbdelay-summary.txt`: DB 지연, 고부하 조건의 단계별 표와 시도 간격)

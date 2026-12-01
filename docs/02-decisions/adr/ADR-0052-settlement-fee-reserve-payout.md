@@ -30,7 +30,7 @@ PLATFORM_FEE   대변 fee
 SELLER_RESERVE 대변 reserve
 ```
 
-차변 합 = 대변 합 = gross. 금액 0 계정은 entry 미생성 → 요율 0이면 기존 2계정 구조와 동일(`SettlementZeroRateIntegrationTest` 고정).
+차변 합 = 대변 합 = gross. 금액 0 계정은 entry 미생성 → 요율 0이면 기존 2계정 구조와 동일(`SettlementZeroRateIntegrationTest` 고정)
 
 ### 2. 정책은 capture 시점에 스냅샷
 
@@ -66,7 +66,7 @@ REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
 
 ## 검증 (실제 PostgreSQL, mock 없음)
 
-`SettlementFeeReservePayoutIntegrationTest`: 실제 분개 기록, 합계 직접 계산.
+`SettlementFeeReservePayoutIntegrationTest`: 실제 분개 기록, 합계 직접 계산
 
 | 시나리오 | 검증 내용 |
 |---|---|
@@ -79,7 +79,7 @@ REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
 | 잔액 예약 | 다른 기간 요청의 같은 잔액 이중 예약 불가, 동시 요청도 1건 |
 | 0% 요율 | 기존 두 계정 구조 유지(회귀) |
 
-`SettlementPolicyTest`: 반올림 경계·정책 검증 고정.
+`SettlementPolicyTest`: 반올림 경계·정책 검증 고정
 
 ## 대안과 trade-off
 

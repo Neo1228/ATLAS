@@ -9,7 +9,7 @@
 
 송금 worker(`PayoutDispatchWorker`)는 outbox 행을 청구할 때 `attempt_count`를 1 올린다. 보류 판정(`PayoutHoldCheck`)이 사유를 돌려주면 PayPal을 부르지 않고 행을 미루지만, 그 청구도 시도 한 번으로 남았다. 미루는 간격은 실패 재시도와 같은 1, 2, 4, … 초였다. 그래서 기본 시도 한도 8(`max-attempts`)이면 보류된 지급이 승인 뒤 약 151초에 `NEEDS_REVIEW`(`MAX_ATTEMPTS_OR_AGE`)가 됐다(PR #758 표: +141초 시도 7, +151초 시도 8에서 `NEEDS_REVIEW`). 그 뒤 판매자가 이기거나 정지가 풀려도 운영자가 requeue하기 전에는 송금되지 않았다.
 
-수정 전 코드에서 회귀 시험 2건이 모두 실패한다(`expected: PENDING but was: NEEDS_REVIEW`, 분쟁과 정지 모두). 돈이 잘못 나가는 문제는 아니다. 보류 중에도, 검토로 넘어간 뒤에도 PayPal 호출은 0건이었다(PR #758).
+수정 전 코드에서 회귀 시험 2건이 모두 실패한다(`expected: PENDING but was: NEEDS_REVIEW`, 분쟁과 정지 모두). 돈이 잘못 나가는 문제는 아니다. 보류 중에도, 검토로 넘어간 뒤에도 PayPal 호출은 0건이었다(PR #758)
 
 나이 한도에도 같은 종류의 공백이 있었다. PayPal 배치가 없는 행은 승인 뒤 29일(`max-unknown-age`)이 지나면 검토로 갔다. 이 29일은 PayPal이 같은 `sender_batch_id`를 30일 동안 중복으로 거절하는 창에서 나왔다(ADR-0057). 결과를 모르는 생성 요청을 그 창 밖에서 다시 보내면 두 번 송금될 수 있기 때문이다. 그런데 보류된 지급은 PayPal에 한 번도 가지 않았을 수 있고, PayPal 분쟁은 아래처럼 29일보다 길 수 있다.
 
@@ -28,7 +28,7 @@
 
 ## 결정
 
-1. **보류는 시도가 아니다.** worker가 보류 사유를 받으면 `PayoutDispatchOutcomeService.held` → `PayoutDispatchStore.deferHeld`가 행을 `PENDING`으로 돌린다. 같은 UPDATE가 청구 때 올린 `attempt_count`를 1 되돌린다. 조건은 `status='LEASED' AND lease_token=? AND provider_batch_id IS NULL`이다. `last_error_code`에는 보류 사유를 남긴다. 실패 재시도(`retry`)와 달리 지급 상태를 바꾸지 않는다(`markProviderUnknown`을 부르지 않음).
+1. **보류는 시도가 아니다.** worker가 보류 사유를 받으면 `PayoutDispatchOutcomeService.held` → `PayoutDispatchStore.deferHeld`가 행을 `PENDING`으로 돌린다. 같은 UPDATE가 청구 때 올린 `attempt_count`를 1 되돌린다. 조건은 `status='LEASED' AND lease_token=? AND provider_batch_id IS NULL`이다. `last_error_code`에는 보류 사유를 남긴다. 실패 재시도(`retry`)와 달리 지급 상태를 바꾸지 않는다(`markProviderUnknown`을 부르지 않음)
 2. **다시 확인하는 간격은 시도 횟수가 아니라 보류 나이에 비례한다.** 승인 뒤 지난 시간의 10%이고, 최소 1분, 최대 `hold-recheck-max-interval`(기본 `PT1H`)이다. 지급마다 80~120%로 흩는다(기존 backoff와 같은 지급 id 해시). 보류 한 건의 확인 빈도는 다음과 같다.
    - 처음 10분: 1분(48~72초)마다, 10번
    - 10분부터 10시간까지: 간격이 1분에서 1시간으로 늘어난다. 이 구간에서 약 41번 확인한다
@@ -36,13 +36,13 @@
    - 흩기를 빼고 센 누적 확인 수: 1시간 28번, 1일 66번, 3일 114번, 30일 762번, 60일 1,482번
    - 확인 한 번의 DB 작업: 청구 UPDATE 1, 지급 조회 1, 보류 판정(계정 정지 1문장, 분쟁 7문장), `deferHeld` UPDATE 1. 분쟁 판정 문장 수는 ADR-0116에서 잰 값이고, 나머지는 코드를 읽어 센 값이다
    - 풀린 뒤 송금까지 걸리는 시간: 그 시점 간격 이하. 즉 72초, 보류 시간의 12%, 72분 중 해당하는 값에 worker 간격 5초를 더한다
-3. **보류는 PayPal에 넘기기 전에만 판단하고, 나이 한도는 PayPal이 그 지급을 봤을 수 있는지로 고른다.** 배치가 없는 행을 처리할 때 worker는 먼저 지급을 읽는다. 넘기기 전인지는 outbox의 `provider_handoff_at`이 비었는지로 본다(결정 7, #787 전에는 지급 상태 `APPROVED`).
+3. **보류는 PayPal에 넘기기 전에만 판단하고, 나이 한도는 PayPal이 그 지급을 봤을 수 있는지로 고른다.** 배치가 없는 행을 처리할 때 worker는 먼저 지급을 읽는다. 넘기기 전인지는 outbox의 `provider_handoff_at`이 비었는지로 본다(결정 7, #787 전에는 지급 상태 `APPROVED`)
    - 넘기기 전: 승인 뒤 `max-hold-age`(기본 `P60D`)가 지나면 `NEEDS_REVIEW`(`MAX_HOLD_AGE`)
    - 그 밖: 지금처럼 승인 뒤 `max-unknown-age`(29일)가 지나면 `NEEDS_REVIEW`(`MAX_ATTEMPTS_OR_AGE`)
    - 시도 한도(`max-attempts`)는 실제 송금 시도와 오류만 센다. 확인 중 DB 오류(`DISPATCH_ERROR`)가 나면, 그 오류가 handoff 시각을 남기기 전에 났을 때만 60일 한도로 판단한다
 4. **취소된 지급은 보류하지 않는다.** 보류 중 지급이 취소됐으면 미루지 않고 기존 fence(`beginDispatch`가 false)로 outbox를 `CANCELLED`로 닫는다. 수정 전에는 보류가 이어지는 동안 취소된 행이 계속 다시 확인됐다.
-5. **분쟁과 정지는 같은 길이다.** worker는 사유 코드를 구분하지 않는다. 새 보류 이유도 `PayoutHoldCheck` 빈 하나만 더하면 같은 규칙을 따른다(ADR-0112 결정 5 유지).
-6. 결정 1~5는 마이그레이션을 만들지 않는다. 기존 `attempt_count`, `available_at`, `first_enqueued_at`과 지급 상태만 쓴다. 결정 7은 열 하나를 더한다(V21).
+5. **분쟁과 정지는 같은 길이다.** worker는 사유 코드를 구분하지 않는다. 새 보류 이유도 `PayoutHoldCheck` 빈 하나만 더하면 같은 규칙을 따른다(ADR-0112 결정 5 유지)
+6. 결정 1~5는 마이그레이션을 만들지 않는다. 기존 `attempt_count`, `available_at`, `first_enqueued_at`과 지급 상태만 쓴다. 결정 7은 열 하나를 더한다(V21)
 7. **운영자 requeue는 나이 기준 시각을 바꾸지 않고, 한도에 이미 닿은 지급은 어느 한도인지 밝혀 거절한다(#787).** 수정 전에는 나이로 검토에 간 지급(`MAX_HOLD_AGE`, 나이로 생긴 `MAX_ATTEMPTS_OR_AGE`)의 requeue가 받아들여지고 다음 청구에서 곧바로 검토로 돌아갔다. requeue 뒤 지급 상태가 `NEEDS_REVIEW`여서 넘기기 전 지급에도 29일 한도가 걸렸다.
    - **handoff 시각**: worker는 `beginDispatch` 다음, `createBatch` 전에 `provider_handoff_at`을 커밋한다(`COALESCE`로 처음 시각 유지, 임대 조건 없음). 값이 비어 있으면 PayPal은 그 `sender_batch_id`를 본 적이 없다. 지급 상태로는 알 수 없다. 나이 한도 검토 직전의 취소 fence가 송금 없이 지급을 `DISPATCHING`으로 옮기고, 재시도 가능 오류(`PROVIDER_RETRYABLE`)는 생성 요청을 보낸 뒤에도 지급을 `DISPATCHING`에 두므로, `NEEDS_REVIEW`가 된 뒤에는 둘이 구별되지 않는다. `provider_batch_id IS NULL`도 같은 이유로 근거가 되지 못한다. V21이 열을 더하고 기존 행을 채운다. 넘긴 적 없다고 증명되는 행(지급 `APPROVED`, 배치 없이 `MAX_HOLD_AGE`로 검토 중)만 비워 두고 나머지는 넘겼을 수 있는 것으로 본다
    - **넘기기 전 지급**: `first_enqueued_at`(승인 시각)은 승인 때 고정한 환율 스냅샷(`fx_rate_won_per_usd`, `provider_amount_minor`, `provider_debit_book_value_won`, `request_payload_sha256`)의 나이다. ADR-0030은 재시도에 저장된 같은 스냅샷을 쓰게 하므로, requeue가 나이를 새로 쓰면 60일 넘은 스냅샷으로 송금하게 된다. 그래서 `max-hold-age`에 닿은 지급의 requeue는 409로 거절한다("Payout FX snapshot is older than the unsent payout age limit …; Use resolve-provider-review NOT_PAID and request a new payout"). 운영자는 `NOT_PAID`로 닫고 판매자가 새 지급을 요청한다. 새 승인이 그날의 환율, 현재 수취인 프로필, 4-eyes를 다시 거친다. 한도 안이면(예: #786 이전에 보류가 시도 한도를 써서 검토에 간 행) 지금처럼 다시 대기하고, 지급 상태가 `NEEDS_REVIEW`여도 60일 한도로 보류를 기다린다
@@ -82,7 +82,7 @@
 | 보류 간격의 상한 없앰 | ✓ 잡힘. 40일 된 보류의 간격이 48~72분 범위 밖(약 4일) |
 | `deferHeld`의 `provider_batch_id IS NULL` 조건 없앰 | ✗ 살아남음. worker는 배치가 없는 행에만 `held`를 부르므로 이 조건은 다른 호출자를 막는 방어선이다. 시험이 지나가는 경로가 없고, 구현 세부를 고정하는 시험은 더하지 않았다 |
 
-이슈 #787(결정 7)도 같은 방식으로 한 부분씩 되돌리고 위 시험과 `PayoutStoreIntegrationTest`, `PayoutDispatchApprovalCommitServiceTest`를 돌렸다(9개 모두 잡힘).
+이슈 #787(결정 7)도 같은 방식으로 한 부분씩 되돌리고 위 시험과 `PayoutStoreIntegrationTest`, `PayoutDispatchApprovalCommitServiceTest`를 돌렸다(9개 모두 잡힘)
 
 | 되돌린 것 | 결과 |
 |---|---|

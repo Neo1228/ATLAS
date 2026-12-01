@@ -12,16 +12,16 @@ ADR-0083은 종료된 ticket(tombstone)의 정리 값과 Seller-SKU당 구매자
 - 주문 조회가 ticket을 읽어 status만 보고 지우면 `TICKET_NOT_FOUND` 위험
 - counter 잠금 안 buyer 집계 비용은 미측정
 
-그 사이 ticket은 행당 약 473 B로 증가했다. 같은 구매자가 Idempotency-Key만 바꿔 동시 join하면 ticket이 여러 개 생긴다. 측정: 한 구매자 16 스레드 동시 join 200/200회 모두 ticket 2개 이상(EXP-092 H7).
+그 사이 ticket은 행당 약 473 B로 증가했다. 같은 구매자가 Idempotency-Key만 바꿔 동시 join하면 ticket이 여러 개 생긴다. 측정: 한 구매자 16 스레드 동시 join 200/200회 모두 ticket 2개 이상(EXP-092 H7)
 
 ## 사실 (라벨: 측정 / 코드 읽기 / 가정)
 
 1. **[코드 읽기]** 주문 조회는 CAMPAIGN 주문마다 `admission.find`를 부르고(`OrderServiceImpl`), 주문은 영구 보존이라 이 읽기의 시간 창에 끝이 없다. `purchase_order.ticket_id`는 UNIQUE이고 FK가 없다. 주문은 `startCheckout`과 같은 transaction에서 만들어진다.
-2. **[측정]** 정리 문장은 인덱스가 없으면 정상 상태마다 표 전체를 읽는다: 5,000,000행에서 101,247 buffer(1.1~3.1초). 조건 인덱스가 있으면 3~4 buffer(EXP-092 H1).
-3. **[측정]** `status`만 조건인 인덱스는 주문이 가리켜 영영 못 지우는 오래된 행(P)이 쌓이면 P에 비례해 읽는다: P=100,000에서 500,780 buffer. `checkout_started_at IS NULL` 조건을 더하면 P와 무관하게 3 buffer(H2).
-4. **[측정]** live 검사 문장은 인덱스가 있으면 종료 ticket 500,000개에서도 1~2 buffer, 없으면 14,624 buffer(H5).
-5. **[측정]** 검사를 counter 잠금 안에서 하면 한 구매자 16 스레드 동시 join이 200/200회 live 1개로 끝난다(나머지 409). 규칙이 없으면 200/200회 live≥2(H7).
-6. **[측정, 판단 불가]** 규칙이 join 지연(p50, p99)에 더하는 비율은 대조군의 실행 간 폭이 48%라 정하지 못했다(H6). 정리 loop를 같이 돌릴 때의 join 지연도 동일(H11).
+2. **[측정]** 정리 문장은 인덱스가 없으면 정상 상태마다 표 전체를 읽는다: 5,000,000행에서 101,247 buffer(1.1~3.1초). 조건 인덱스가 있으면 3~4 buffer(EXP-092 H1)
+3. **[측정]** `status`만 조건인 인덱스는 주문이 가리켜 영영 못 지우는 오래된 행(P)이 쌓이면 P에 비례해 읽는다: P=100,000에서 500,780 buffer. `checkout_started_at IS NULL` 조건을 더하면 P와 무관하게 3 buffer(H2)
+4. **[측정]** live 검사 문장은 인덱스가 있으면 종료 ticket 500,000개에서도 1~2 buffer, 없으면 14,624 buffer(H5)
+5. **[측정]** 검사를 counter 잠금 안에서 하면 한 구매자 16 스레드 동시 join이 200/200회 live 1개로 끝난다(나머지 409). 규칙이 없으면 200/200회 live≥2(H7)
+6. **[측정, 판단 불가]** 규칙이 join 지연(p50, p99)에 더하는 비율은 대조군의 실행 간 폭이 48%라 정하지 못했다(H6). 정리 loop를 같이 돌릴 때의 join 지연도 동일(H11)
 
 ## 대안
 
@@ -51,9 +51,9 @@ ADR-0083은 종료된 ticket(tombstone)의 정리 값과 Seller-SKU당 구매자
 | 9 | live 검사 위치 | counter 잠금 안, 순번 증가 전 | `AdmissionServiceImpl.join`. 변이(검사를 잠금 앞으로)로 통합 테스트 실패 확인 |
 | 10 | 스키마(V4) | `checkout_started_at` 열 + backfill, 부분 인덱스 2개. 제약 없음 | `V4__admission_ticket_tombstone_and_live_indexes.sql` |
 
-**"live"로 세는 상태:** `WAITING`, `CHECKOUT_ACTIVE`, `CHECKOUT_STARTED`(slot 보유 또는 대기 ticket).
+**"live"로 세는 상태:** `WAITING`, `CHECKOUT_ACTIVE`, `CHECKOUT_STARTED`(slot 보유 또는 대기 ticket)
 
-결제 제출(`CHECKOUT_SUBMITTED`), 만료·실패(`EXPIRED`, `CHECKOUT_FAILED`) 후에는 live가 아니므로 같은 Seller-SKU 재join 허용.
+결제 제출(`CHECKOUT_SUBMITTED`), 만료·실패(`EXPIRED`, `CHECKOUT_FAILED`) 후에는 live가 아니므로 같은 Seller-SKU 재join 허용
 
 그래서 "앞선 주문의 결제 미해결 중 같은 SKU 재구매" 정상 흐름은 막지 않는다. 첫 주문 결제 제출 후 두 번째 ticket 수령으로 처리한다.
 

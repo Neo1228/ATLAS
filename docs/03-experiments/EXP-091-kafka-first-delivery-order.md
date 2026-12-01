@@ -7,7 +7,7 @@
 
 ## 문제 (한 문장)
 
-relay가 보낸 이벤트를 `aggregateVersion` 없이 도착 순서대로 적용하는 소비자는, broker가 20초 멈췄다 풀린 뒤 상태를 거꾸로 되돌릴 가능성에 노출. 관측 빈도는 보조 실행 39회 중 3회(7.7%), 한 실행의 workflow 1,000개 중 14~20개(1.4~2%) 영향, 누락 0. 원인 층은 미확정인 채 `aggregateVersion` 검사에만 의존(수치는 모두 [EXP-089](EXP-089-kafka-outage-repeated.md)에서, "첫 실행에서만"이라는 패턴은 사후 발견).
+relay가 보낸 이벤트를 `aggregateVersion` 없이 도착 순서대로 적용하는 소비자는, broker가 20초 멈췄다 풀린 뒤 상태를 거꾸로 되돌릴 가능성에 노출. 관측 빈도는 보조 실행 39회 중 3회(7.7%), 한 실행의 workflow 1,000개 중 14~20개(1.4~2%) 영향, 누락 0. 원인 층은 미확정인 채 `aggregateVersion` 검사에만 의존(수치는 모두 [EXP-089](EXP-089-kafka-outage-repeated.md)에서, "첫 실행에서만"이라는 패턴은 사후 발견)
 
 ## 기존 증거의 재검산 (EXP-105)
 
@@ -17,7 +17,7 @@ relay가 보낸 이벤트를 `aggregateVersion` 없이 도착 순서대로 적�
 
 ## 가설 (실행 전에 적음)
 
-각 가설에는 틀렸다고 판정할 관측(반증 조건)을 함께 기록. 판정에는 개수와 불변식만 사용, 시간 값은 맥락 전용.
+각 가설에는 틀렸다고 판정할 관측(반증 조건)을 함께 기록. 판정에는 개수와 불변식만 사용, 시간 값은 맥락 전용
 
 | 가설 | 내용 | 반증 조건 | 지표 | 기대 | 결정에 미치는 영향 |
 | --- | --- | --- | --- | --- | --- |
@@ -28,13 +28,13 @@ relay가 보낸 이벤트를 `aggregateVersion` 없이 도착 순서대로 적�
 | HE | relay의 cursor 전진, 재읽기 로직(DB 쪽)이 순서가 어긋난 묶음을 만드는 경우(예: 건너뛰고 읽음) | producer API 호출 순서(`send` 호출 전 순서)를 기록했을 때 위반 구간이 호출 순서에서도 이미 거꾸로인 경우. 반대로 호출 순서는 키별로 단조인데 로그 순서만 거꾸로면 relay 논리는 무죄 | `send` 호출 시점 순서의 키별 단조성 위반 수 | 0(호출 순서는 단조) | 맞으면(호출 순서 위반이 있으면) relay 쪽 수정이 우선 |
 | HG | (스모크 실행의 producer 로그에서 나온 가설, 수정 이력 2) 부분 만료 경쟁. 실패한 시도의 묶음이 파티션마다 producer batch 여러 개로 나뉘면 batch마다 `delivery.timeout.ms`가 따로 흐르는 구조. 전송 중이던 앞 batch는 broker가 돌아온 뒤 늦게 기록되고, 중간 batch는 만료돼 버려지고, 더 늦게 만든 뒤 batch는 broker가 돌아온 시점에 아직 살아 있어 전송되는 경로. idempotence는 sequence 단위로만 빈틈을 막고 레코드 단위로는 막지 못하는 한계(만료로 epoch가 오르면 sequence가 0부터 재시작). 그래서 시도의 앞과 뒤만 기록되고 낮은 버전이 있는 중간이 빠지며, 이어지는 재시도가 중간을 다시 보내면 뒤쪽 v2가 중간 v1보다 먼저 첫 전달되는 경로 | (1) replica 1대(`R1`)에서 위반이 0이면 기각(producer 하나로 충분하다는 예측). (2) 파티션당 batch가 하나뿐인 `R2b100`(묶음 100건 약 11KB < `batch.size` 16KB)이 `R2`와 같은 빈도로 위반하면 기각. (3) pause 길이를 15, 25초로 바꿔도 20초와 같은 빈도면 기각(예측은 위반이 두 번째 시도의 batch 만료 시각과 unpause가 겹치는 20초 부근에서만 나옴). (4) 위반 구간 세그먼트 덤프에서 앞부분과 뒷부분이 같은 producerId, epoch의 연속 baseSequence이면 기각(예측은 epoch가 다르거나 baseSequence가 0으로 되돌아감) | 위반 시행 수(조건, pause 길이별), 위반 구간의 producerId, epoch, baseSequence | `R1`은 `R2`와 같다, `R2b100`은 0, pause 15, 25초는 0, 덤프에서 epoch 변화 | 맞으면 수정은 "한 시도가 파티션당 producer batch 하나를 넘지 않게 나눠 보내고 앞 묶음이 끝난 뒤 다음을 보낸다"(F3) 또는 "실패 시 producer를 닫는다"(F2)이며, `max.in.flight=1`(F1)은 차단 실패 예측 |
 
-가설은 서로 배타적이지 않은 목록. 반증 조건이 맞으면 해당 가설은 기각, 둘 이상이 같이 맞아 보이면 세그먼트 덤프의 producerId, epoch, baseSequence로 구분. 원인이 이 목록에 없으면 "원인 미확정"으로 기록.
+가설은 서로 배타적이지 않은 목록. 반증 조건이 맞으면 해당 가설은 기각, 둘 이상이 같이 맞아 보이면 세그먼트 덤프의 producerId, epoch, baseSequence로 구분. 원인이 이 목록에 없으면 "원인 미확정"으로 기록
 
 ## 설계
 
 ### 재현기 (결정적 재현이 아니라 고빈도 재현)
 
-실제 relay 경로(DB, lease, 앱 두 대)는 실행 한 번이 스택 기동까지 합쳐 수 분이라 위반 빈도 0.2 수준의 사건을 여러 번 보기에 비싼 경로. 같은 층(producer와 broker)만 떼어 낸 재현기(Java 단일 파일, 저장소 `load-tests/kafka-outage/` 아래) 사용. 재현기는 relay의 읽기→전송→대기→cursor 전진 루프를 메모리 이벤트 로그 위에서 그대로 재현.
+실제 relay 경로(DB, lease, 앱 두 대)는 실행 한 번이 스택 기동까지 합쳐 수 분이라 위반 빈도 0.2 수준의 사건을 여러 번 보기에 비싼 경로. 같은 층(producer와 broker)만 떼어 낸 재현기(Java 단일 파일, 저장소 `load-tests/kafka-outage/` 아래) 사용. 재현기는 relay의 읽기→전송→대기→cursor 전진 루프를 메모리 이벤트 로그 위에서 그대로 재현
 
 - producer 설정: `ReservationEventConfiguration`과 같은 값 그대로(acks=all, idempotence, delivery.timeout 10초, request.timeout 5초, linger 5ms, max.in.flight 기본 5)
 - relay 루프: 0.2초 간격 poll, 묶음 500, 전송 후 `allOf.get(11초)`, 실패하면 lease를 풀고 다음 poll에서 replica 중 하나가 무작위 획득(replica 1대 조건은 항상 같은 producer)
@@ -75,11 +75,11 @@ relay가 보낸 이벤트를 `aggregateVersion` 없이 도착 순서대로 적�
 
 ### 층별 조사 순서
 
-앱 로그, relay 시도 기록 → producer debug 로그(epoch, sequence, batch id) → broker 로그, 세그먼트 덤프 → 필요하면 tcpdump → 그 아래(런타임 thread dump, GC, cgroup)는 증거가 거기를 가리킬 때만. 멈춘 층과 이유는 결과에 기록.
+앱 로그, relay 시도 기록 → producer debug 로그(epoch, sequence, batch id) → broker 로그, 세그먼트 덤프 → 필요하면 tcpdump → 그 아래(런타임 thread dump, GC, cgroup)는 증거가 거기를 가리킬 때만. 멈춘 층과 이유는 결과에 기록
 
 ### 소비자 리밸런스(두 번째 질문)
 
-EXP-082의 시험용 참조 소비자(`ReservationEventReferenceConsumer`)를 확장해 같은 group에 소비자 둘을 두고, 전달 도중 하나를 죽이거나 하나를 추가하는 구성. 불변식: (a) 모든 `(workflowId, version)`의 최종 적용, (b) 어떤 workflow도 낮은 버전이 높은 버전 뒤에 적용되지 않는 순서, (c) 같은 `(workflowId, version)`의 1회 적용(한계: 적용 기록과 offset commit이 한 트랜잭션이라는 전제). 반복 n≥5, 가설 HF는 "리밸런스를 가로질러도 위 세 불변식이 유지된다"이고 반증 조건은 하나라도 어긋난 시행. 첫 전달 역행이 있는 입력(합성)에서도 같은 불변식 유지 여부 확인.
+EXP-082의 시험용 참조 소비자(`ReservationEventReferenceConsumer`)를 확장해 같은 group에 소비자 둘을 두고, 전달 도중 하나를 죽이거나 하나를 추가하는 구성. 불변식: (a) 모든 `(workflowId, version)`의 최종 적용, (b) 어떤 workflow도 낮은 버전이 높은 버전 뒤에 적용되지 않는 순서, (c) 같은 `(workflowId, version)`의 1회 적용(한계: 적용 기록과 offset commit이 한 트랜잭션이라는 전제). 반복 n≥5, 가설 HF는 "리밸런스를 가로질러도 위 세 불변식이 유지된다"이고 반증 조건은 하나라도 어긋난 시행. 첫 전달 역행이 있는 입력(합성)에서도 같은 불변식 유지 여부 확인
 
 ## 사전 위험과 중단 조건
 
@@ -117,7 +117,7 @@ sequenceDiagram
 
 ## 결과
 
-모든 수치는 로컬 단일 Docker 호스트(Colima, 다른 실험이 동시에 돌아 `uptime` load average 20~30, 시간 값은 맥락용)의 재현기 실행. 재현기는 relay의 전송 루프를 메모리 이벤트 로그 위에서 흉내 내며(DB, lease는 같은 규칙, 단일 파일 `load-tests/kafka-outage/RelayOrderRepro.java`), `real` 모드는 운영 `KafkaReservationEventPublisher`, `ReservationEventConfiguration` 클래스를 그대로 사용. 용어: **시행-단계** = 시행 하나가 겪은 장애(pause 20초) 한 번. 위반 = 키별 첫 전달 순서 위반이 1건 이상인 시행-단계. 토픽은 시행마다 따로(3 파티션), broker 하나를 시행들이 공유하고 pause 시각은 동일.
+모든 수치는 로컬 단일 Docker 호스트(Colima, 다른 실험이 동시에 돌아 `uptime` load average 20~30, 시간 값은 맥락용)의 재현기 실행. 재현기는 relay의 전송 루프를 메모리 이벤트 로그 위에서 흉내 내며(DB, lease는 같은 규칙, 단일 파일 `load-tests/kafka-outage/RelayOrderRepro.java`), `real` 모드는 운영 `KafkaReservationEventPublisher`, `ReservationEventConfiguration` 클래스를 그대로 사용. 용어: **시행-단계** = 시행 하나가 겪은 장애(pause 20초) 한 번. 위반 = 키별 첫 전달 순서 위반이 1건 이상인 시행-단계. 토픽은 시행마다 따로(3 파티션), broker 하나를 시행들이 공유하고 pause 시각은 동일
 
 ### 1. 재현과 대조군
 
@@ -150,12 +150,12 @@ sequenceDiagram
 
 한 위반 시행의 producer DEBUG 로그, 같은 시행의 broker 세그먼트 덤프(`kafka-dump-log.sh`: batch마다 producerId, epoch, baseSequence), relay 시도 기록을 맞춘 결과:
 
-1. relay가 500건 묶음을 보내면 producer는 한 파티션에 batch를 여러 개(16KB `batch.size`, linger 5ms) 만들어 `max.in.flight=5`로 동시 전송.
-2. broker가 pause되면 요청 시한(5초)에 연결이 끊기고(`Disconnecting ... due to request timeout`) batch가 큐에서 재정렬되며(`Reordered incoming batch`) 재시도. `delivery.timeout.ms`(10초)는 **batch마다 생성 시각 기준**. unpause가 이 시한 근처에서 오면 먼저 만들어진 batch는 만료, 폐기, 나중에 만든 batch는 아직 생존.
-3. 만료로 producer는 `No inflight batches remaining ... Going to bump epoch and reset sequence numbers`로 epoch 상향과 sequence 0부터 재부여. 살아남은 뒤 batch가 broker에 먼저 기록(`ProduceResponse returned SUCCEEDED ... after batch ... had already been FAILED`는 스모크에서 관찰).
-4. relay는 시도 전체를 실패로 보고 같은 묶음 재전송. 다시 보낸 묶음은 처음부터이므로 이미 기록된 뒤쪽 v2 다음에 앞쪽 v1(첫 전달 순서 역행). 이슈 #644의 형태(offset 133~157에 seq 387~415와 764~798, 그다음 offset 158에서 387부터 다시)와 일치. 위반 시행 하나의 batch 목록에서도 같은 형태: 한 파티션에서 epoch 1의 batch 뒤에 baseSequence 0의 epoch 2 batch(seq 673~777)가 먼저 오고 그다음에 같은 relay 시도의 앞부분(seq 376~)을 다시 보낸 batch.
+1. relay가 500건 묶음을 보내면 producer는 한 파티션에 batch를 여러 개(16KB `batch.size`, linger 5ms) 만들어 `max.in.flight=5`로 동시 전송
+2. broker가 pause되면 요청 시한(5초)에 연결이 끊기고(`Disconnecting ... due to request timeout`) batch가 큐에서 재정렬되며(`Reordered incoming batch`) 재시도. `delivery.timeout.ms`(10초)는 **batch마다 생성 시각 기준**. unpause가 이 시한 근처에서 오면 먼저 만들어진 batch는 만료, 폐기, 나중에 만든 batch는 아직 생존
+3. 만료로 producer는 `No inflight batches remaining ... Going to bump epoch and reset sequence numbers`로 epoch 상향과 sequence 0부터 재부여. 살아남은 뒤 batch가 broker에 먼저 기록(`ProduceResponse returned SUCCEEDED ... after batch ... had already been FAILED`는 스모크에서 관찰)
+4. relay는 시도 전체를 실패로 보고 같은 묶음 재전송. 다시 보낸 묶음은 처음부터이므로 이미 기록된 뒤쪽 v2 다음에 앞쪽 v1(첫 전달 순서 역행). 이슈 #644의 형태(offset 133~157에 seq 387~415와 764~798, 그다음 offset 158에서 387부터 다시)와 일치. 위반 시행 하나의 batch 목록에서도 같은 형태: 한 파티션에서 epoch 1의 batch 뒤에 baseSequence 0의 epoch 2 batch(seq 673~777)가 먼저 오고 그다음에 같은 relay 시도의 앞부분(seq 376~)을 다시 보낸 batch
 
-원래 집계 범위는 325키였고 19키는 dump 미분류. EXP-105가 보관된 토픽 TSV와 `dumplog.txt`를 다시 대조: 325는 `c2A1`, `c2A3`, `c2B1`, `c2B2`, `main3`의 비-NEG 라운드에서 재현, 원문이 쓴 “스모크와 캠페인 1~2의 모든 라운드”는 이 표본 범위보다 넓어 정정. `smoke1`은 19건 모두 첫 전달 역행이지만 `dumplog.txt`가 71바이트 오류 문구뿐이라 batch 분류 불가.
+원래 집계 범위는 325키였고 19키는 dump 미분류. EXP-105가 보관된 토픽 TSV와 `dumplog.txt`를 다시 대조: 325는 `c2A1`, `c2A3`, `c2B1`, `c2B2`, `main3`의 비-NEG 라운드에서 재현, 원문이 쓴 “스모크와 캠페인 1~2의 모든 라운드”는 이 표본 범위보다 넓어 정정. `smoke1`은 19건 모두 첫 전달 역행이지만 `dumplog.txt`가 71바이트 오류 문구뿐이라 batch 분류 불가
 
 | 분류 | 키 수(전체 325) |
 | --- | --- |
@@ -165,15 +165,15 @@ sequenceDiagram
 | 높은 버전 batch가 epoch 0 | 15 |
 | 낮은 버전 batch의 epoch가 더 높은 경우 | 59 |
 
-재검산 결과: 지정된 다섯 라운드에서 덤프로 분류된 325키의 287(88.3%)은 높은 버전 batch가 epoch 증가 직후(`epoch>0`, `baseSequence=0`), 181(56%)은 같은 producerId, 15는 높은 버전 batch `epoch=0`, 59는 낮은 버전 batch의 epoch가 더 높은 상태. 따라서 부분 만료, epoch 증가 메커니즘의 큰 줄기는 지지, batch별 시한이 앞 batch만 만료시킨 정확한 시간 경로는 스모크 DEBUG 1회에서만 관찰. 결정: 시간 경로 세부는 현재 근거로 일반화 보류. 대안은 위반별 DEBUG timestamp 대조, 재검토 조건은 향후 위반 1건 이상에서 해당 timestamp와 dump를 함께 보존하는 경우. 전체 보관 archive에는 비-NEG 역행 648건, 629건은 dump batch에 연결, 19건은 `smoke1` dump 부재로 미연결. batch 내 `eventSeq` 감소 10건은 260,925 batches가 아니라 아래의 여섯 모드 합계 기준.
+재검산 결과: 지정된 다섯 라운드에서 덤프로 분류된 325키의 287(88.3%)은 높은 버전 batch가 epoch 증가 직후(`epoch>0`, `baseSequence=0`), 181(56%)은 같은 producerId, 15는 높은 버전 batch `epoch=0`, 59는 낮은 버전 batch의 epoch가 더 높은 상태. 따라서 부분 만료, epoch 증가 메커니즘의 큰 줄기는 지지, batch별 시한이 앞 batch만 만료시킨 정확한 시간 경로는 스모크 DEBUG 1회에서만 관찰. 결정: 시간 경로 세부는 현재 근거로 일반화 보류. 대안은 위반별 DEBUG timestamp 대조, 재검토 조건은 향후 위반 1건 이상에서 해당 timestamp와 dump를 함께 보존하는 경우. 전체 보관 archive에는 비-NEG 역행 648건, 629건은 dump batch에 연결, 19건은 `smoke1` dump 부재로 미연결. batch 내 `eventSeq` 감소 10건은 260,925 batches가 아니라 아래의 여섯 모드 합계 기준
 
 ### 4. 수정 (F3, 이 PR)
 
-`KafkaReservationEventPublisher.publish`가 묶음을 64KB 이하의 덩어리로 나눠 덩어리마다 `flush`하고 모든 ack(또는 실패)를 받은 뒤 다음 덩어리 전송. producer `batch.size`는 덩어리의 두 배(128KB), linger는 1초(덩어리는 flush가 즉시 내보냄)로 해 덩어리 하나가 파티션마다 batch 하나에 담기는 구성. 한 파티션에 batch가 하나만 걸려 있으면 그 batch는 기록되거나 폐기되는 둘뿐이라 "뒤만 기록되는" 경우 부재. 전송 한도(`send-timeout`)는 묶음 전체의 한도에서 덩어리 한 개의 한도로 바뀌어 최악 소요가 2배가 되므로 `ReservationEventWorker`의 lease 검사를 `send-timeout`×2+5초로 상향(기본 PT30S ≥ 25초라 통과, 운영 설정 무변경).
+`KafkaReservationEventPublisher.publish`가 묶음을 64KB 이하의 덩어리로 나눠 덩어리마다 `flush`하고 모든 ack(또는 실패)를 받은 뒤 다음 덩어리 전송. producer `batch.size`는 덩어리의 두 배(128KB), linger는 1초(덩어리는 flush가 즉시 내보냄)로 해 덩어리 하나가 파티션마다 batch 하나에 담기는 구성. 한 파티션에 batch가 하나만 걸려 있으면 그 batch는 기록되거나 폐기되는 둘뿐이라 "뒤만 기록되는" 경우 부재. 전송 한도(`send-timeout`)는 묶음 전체의 한도에서 덩어리 한 개의 한도로 바뀌어 최악 소요가 2배가 되므로 `ReservationEventWorker`의 lease 검사를 `send-timeout`×2+5초로 상향(기본 PT30S ≥ 25초라 통과, 운영 설정 무변경)
 
 ### 5. 조사한 층과 멈춘 이유
 
-앱(relay 시도 기록) → producer debug 로그(epoch, sequence, batch 재정렬) → broker 세그먼트 덤프(batch 순서, producerId, epoch, baseSequence) 까지 확인. tcpdump, thread dump, GC, cgroup은 미조사: 덤프가 순서 역행이 broker에 기록되는 시점에 이미 생김을 보였고(broker가 요청 순서대로 기록한 결과), 수정이 그 층(producer batch 수)에서 위반을 없앴기 때문.
+앱(relay 시도 기록) → producer debug 로그(epoch, sequence, batch 재정렬) → broker 세그먼트 덤프(batch 순서, producerId, epoch, baseSequence) 까지 확인. tcpdump, thread dump, GC, cgroup은 미조사: 덤프가 순서 역행이 broker에 기록되는 시점에 이미 생김을 보였고(broker가 요청 순서대로 기록한 결과), 수정이 그 층(producer batch 수)에서 위반을 없앴기 때문
 
 ### 6. 가설 판정
 
@@ -199,7 +199,7 @@ sequenceDiagram
 | **F3 덩어리 전송(채택)** | 코드 40줄, lease 규칙 ×2 | 묶음 전체가 아니라 덩어리마다 ack를 기다려 왕복 증가. 최악 소요 2배(lease 검사로 반영) | 운영 클래스 11/144 → 0/144 |
 | 소비자 쪽 단독 차단(ADR-0087) | 소비자별 | 소비자 측 의무이고 relay가 순서를 보장하지 않는 구조 | EXP-082와 아래 리밸런스 시험, **F3와 함께 채택** |
 
-반대 입장의 최대 강도(F0): ADR-0067이 이미 소비자에게 `aggregateVersion` 정렬을 요구했고 누락이 없으므로 relay 변경 불필요. 이를 기각한 이유는 (1) 보장 범위가 소비자 구현이 아니라 relay의 문서화된 계약(키별 순서, 클래스 javadoc "같은 파티션에서 순서가 유지된다")과 실제의 불일치라는 점, (2) 수정 비용이 작고 위반 0을 144 시행-단계에서 확인했다는 점. 그래도 소비자 규칙(ADR-0087)은 유지: 재시작, 재분배, 중복은 relay 순서와 무관하게 존재.
+반대 입장의 최대 강도(F0): ADR-0067이 이미 소비자에게 `aggregateVersion` 정렬을 요구했고 누락이 없으므로 relay 변경 불필요. 이를 기각한 이유는 (1) 보장 범위가 소비자 구현이 아니라 relay의 문서화된 계약(키별 순서, 클래스 javadoc "같은 파티션에서 순서가 유지된다")과 실제의 불일치라는 점, (2) 수정 비용이 작고 위반 0을 144 시행-단계에서 확인했다는 점. 그래도 소비자 규칙(ADR-0087)은 유지: 재시작, 재분배, 중복은 relay 순서와 무관하게 존재
 
 ### 8. 사전 부검: production 실패 형태
 
@@ -212,7 +212,7 @@ sequenceDiagram
 
 ### 9. 소비자 그룹 리밸런스 (두 번째 질문)
 
-테스트 전용 참조 소비자(`ReservationEventReferenceConsumer`, [EXP-082](EXP-082-event-consumer-contract.md))를 확장: 상태를 더 높은 `aggregateVersion`으로만 상향(`reservation_event_state`, 조건부 UPSERT), 이미 지난 낮은 버전은 부수 효과 없이 통과. 새 통합 시험 `rebalanceWithACrashedInstanceAndInvertedFirstDeliveryKeepsStateMonotonicAndEffectsOnce`: 합성 토픽(파티션 3, workflow 30개: 홀수 번째는 v2를 v1보다 먼저 싣고, 앞 10개는 통째로 한 번 더 실음), 같은 group의 소비자 A가 먼저 일부 적용(commit 없음), B 합류로 파티션 분할 뒤 A가 그룹에서 나가지 않은 채 종료(세션 6초), B가 모든 파티션을 이어받아 끝까지 읽는 구성. 단언: 모든 workflow의 최종 상태가 v2, 효과 행이 `(workflowId, version)`마다 정확히 하나(낮은 버전이 높은 버전 뒤에 도착한 경우는 효과 없음), 건너뛴 stale 전달 수가 역행 workflow 수와 동일, commit이 토픽 끝까지 도달.
+테스트 전용 참조 소비자(`ReservationEventReferenceConsumer`, [EXP-082](EXP-082-event-consumer-contract.md))를 확장: 상태를 더 높은 `aggregateVersion`으로만 상향(`reservation_event_state`, 조건부 UPSERT), 이미 지난 낮은 버전은 부수 효과 없이 통과. 새 통합 시험 `rebalanceWithACrashedInstanceAndInvertedFirstDeliveryKeepsStateMonotonicAndEffectsOnce`: 합성 토픽(파티션 3, workflow 30개: 홀수 번째는 v2를 v1보다 먼저 싣고, 앞 10개는 통째로 한 번 더 실음), 같은 group의 소비자 A가 먼저 일부 적용(commit 없음), B 합류로 파티션 분할 뒤 A가 그룹에서 나가지 않은 채 종료(세션 6초), B가 모든 파티션을 이어받아 끝까지 읽는 구성. 단언: 모든 workflow의 최종 상태가 v2, 효과 행이 `(workflowId, version)`마다 정확히 하나(낮은 버전이 높은 버전 뒤에 도착한 경우는 효과 없음), 건너뛴 stale 전달 수가 역행 workflow 수와 동일, commit이 토픽 끝까지 도달
 
 | 실행 | 결과 | 비고 |
 | --- | --- | --- |
@@ -220,7 +220,7 @@ sequenceDiagram
 | 고친 시험 7회 연속 | 7 통과 | 같은 코드. 시간(17~47초)은 맥락용 |
 | 변이: 상태 조건부 UPSERT에서 `WHERE aggregate_version <` 제거 | 시험 실패(원본 복원 후 `cmp` 일치) | 단언이 실제로 상태 역행 검출 |
 
-한계: 소비자 인스턴스 2개, 죽는 1회, 파티션 3개, 이벤트 60건대. 적용 표시, 상태, 효과가 한 DB 트랜잭션인 경우만 대상. 효과가 DB 밖(HTTP 호출 등)이면 이 결과는 성립 범위 밖. n=7(연속 통과)이므로 실패 확률의 95% 상한은 3/7=43%로 매우 느슨(결정적 시험이라 확률 주장이 아니라 시나리오 확인).
+한계: 소비자 인스턴스 2개, 죽는 1회, 파티션 3개, 이벤트 60건대. 적용 표시, 상태, 효과가 한 DB 트랜잭션인 경우만 대상. 효과가 DB 밖(HTTP 호출 등)이면 이 결과는 성립 범위 밖. n=7(연속 통과)이므로 실패 확률의 95% 상한은 3/7=43%로 매우 느슨(결정적 시험이라 확률 주장이 아니라 시나리오 확인)
 
 ### 10. 변이 검증과 되돌리기 시험
 
@@ -235,14 +235,14 @@ sequenceDiagram
 
 ## 삭제한 파일의 내용
 
-이 실험의 원자료(시행별 토픽 판독 TSV, producer DEBUG 로그, 세그먼트 덤프 약 8~9MB/라운드)와 재현기 구동 스크립트, 분석 스크립트는 저장소 미보관(`$TMPDIR`와 홈 디렉터리 작업 영역 전용). 증거가 되는 집계값은 위 표에 있고, 재현은 `load-tests/kafka-outage/RelayOrderRepro.java`(단일 파일) 머리말의 명령 사용. 사용한 분석: 시행, 장애 단계별로 `outage_audit.delivery_order`와 같은 규칙(키별 첫 전달 버전이 엄격히 증가하는가) 적용, 세그먼트 덤프의 batch 헤더(`baseOffset`, `baseSequence`, `producerId`, `producerEpoch`)를 offset으로 토픽 판독과 결합한 분류.
-시험 환경 값: broker `apache/kafka:3.9.1` KRaft 단일 노드(토픽 3 파티션, 복제 1), client kafka-clients 4.2.2, producer 설정은 운영과 같음(acks=all, idempotence, delivery.timeout 10초, request.timeout 5초, linger 5ms; `fix`는 batch.size 128KB, linger 1초), 부하 초당 20 workflow(v1, 1초 뒤 v2), 단계당 부하 50초, 부하 10초 뒤 broker `docker pause` 20초, 단계 사이 10초 간격, 라운드마다 broker를 새로 띄움, poll 위상은 시행마다 균등 분산, 컨테이너는 라벨 `atlasexp=h1`로만 만들고 끝나고 0개 확인.
+이 실험의 원자료(시행별 토픽 판독 TSV, producer DEBUG 로그, 세그먼트 덤프 약 8~9MB/라운드)와 재현기 구동 스크립트, 분석 스크립트는 저장소 미보관(`$TMPDIR`와 홈 디렉터리 작업 영역 전용). 증거가 되는 집계값은 위 표에 있고, 재현은 `load-tests/kafka-outage/RelayOrderRepro.java`(단일 파일) 머리말의 명령 사용. 사용한 분석: 시행, 장애 단계별로 `outage_audit.delivery_order`와 같은 규칙(키별 첫 전달 버전이 엄격히 증가하는가) 적용, 세그먼트 덤프의 batch 헤더(`baseOffset`, `baseSequence`, `producerId`, `producerEpoch`)를 offset으로 토픽 판독과 결합한 분류
+시험 환경 값: broker `apache/kafka:3.9.1` KRaft 단일 노드(토픽 3 파티션, 복제 1), client kafka-clients 4.2.2, producer 설정은 운영과 같음(acks=all, idempotence, delivery.timeout 10초, request.timeout 5초, linger 5ms; `fix`는 batch.size 128KB, linger 1초), 부하 초당 20 workflow(v1, 1초 뒤 v2), 단계당 부하 50초, 부하 10초 뒤 broker `docker pause` 20초, 단계 사이 10초 간격, 라운드마다 broker를 새로 띄움, poll 위상은 시행마다 균등 분산, 컨테이너는 라벨 `atlasexp=h1`로만 만들고 끝나고 0개 확인
 
-도구 캡처: [PR #660의 evidence 브랜치](https://github.com/Neo1228/ATLAS/tree/evidence)(2026-12-01 확인 시 `pr-660/` 디렉터리 미게시, 화면 캡처 0건).
+도구 캡처: [PR #660의 evidence 브랜치](https://github.com/Neo1228/ATLAS/tree/evidence)(2026-12-01 확인 시 `pr-660/` 디렉터리 미게시, 화면 캡처 0건)
 
 ## 2026-12-01 재현 시도와 차이 분석
 
-원래 캠페인 조건(부하, pause, producer 설정)에 맞춘 `RelayOrderRepro` `none` 조건 재실행.
+원래 캠페인 조건(부하, pause, producer 설정)에 맞춘 `RelayOrderRepro` `none` 조건 재실행
 
 - 조건: broker `apache/kafka:3.9.1` 단일 KRaft, 토픽 3 파티션, producer `acks=all`, idempotence, delivery 10초, request 5초, linger 5ms, max.in.flight 5, relay 묶음 500, 초당 20 workflow(v1, 1초 뒤 v2), 부하 10초 뒤 `docker pause` 20초, 시행 18개가 pause 공유, 6 phase
 - 호스트 부하: 원 캠페인 load1 20~30. 이번에는 인위적 CPU 부하로 1분 load1 12.99에서 시작해 실행 중 20~36 구간 형성(원래 범위 이상)
@@ -250,12 +250,12 @@ sequenceDiagram
 
 ### 차이 원인
 
-1. 확인: 144회 비교의 11/144는 재현기 `none` 모드가 아니라 운영 publisher 클래스(`real` 모드) 실행. `real` 모드 구동 스크립트는 저장소에 없어 이번에 재실행 불가. `none` 모드는 relay 루프를 메모리 이벤트 로그 위에서 흉내 내므로 같은 조건이라도 다른 층의 측정.
-2. 확인: 이 재현기는 producer를 시행마다 고정. 실제 스택의 2/35는 앱 2대, lease, DB cursor가 있고, 실패한 묶음을 든 producer가 lease를 놓은 뒤 다른 replica가 cursor부터 이어 보내는 경로 존재. 이 경로의 부재로 epoch 증가와 교차 producer 순서 역전이 생길 조건 미형성.
-3. 추정: 호스트 부하의 성질 차이(원 캠페인 I/O, 스케줄링 압력, 이번 CPU spin). load1은 더 높지만 pause/unpause와 delivery timeout이 겹치는 시각 분포는 미확인.
-4. 확인: 이번 결과는 `none` 모드의 위반 확률 ≤2.8% 상한이며, 원래 관측(3/16, 11/144)의 반증 근거로는 부적합.
+1. 확인: 144회 비교의 11/144는 재현기 `none` 모드가 아니라 운영 publisher 클래스(`real` 모드) 실행. `real` 모드 구동 스크립트는 저장소에 없어 이번에 재실행 불가. `none` 모드는 relay 루프를 메모리 이벤트 로그 위에서 흉내 내므로 같은 조건이라도 다른 층의 측정
+2. 확인: 이 재현기는 producer를 시행마다 고정. 실제 스택의 2/35는 앱 2대, lease, DB cursor가 있고, 실패한 묶음을 든 producer가 lease를 놓은 뒤 다른 replica가 cursor부터 이어 보내는 경로 존재. 이 경로의 부재로 epoch 증가와 교차 producer 순서 역전이 생길 조건 미형성
+3. 추정: 호스트 부하의 성질 차이(원 캠페인 I/O, 스케줄링 압력, 이번 CPU spin). load1은 더 높지만 pause/unpause와 delivery timeout이 겹치는 시각 분포는 미확인
+4. 확인: 이번 결과는 `none` 모드의 위반 확률 ≤2.8% 상한이며, 원래 관측(3/16, 11/144)의 반증 근거로는 부적합
 
-정본은 아래 표(운영 클래스 11/144, 실제 스택 2/35) 유지. `none` 모드 0/108은 재현기 단순화로 미재현으로 기록.
+정본은 아래 표(운영 클래스 11/144, 실제 스택 2/35) 유지. `none` 모드 0/108은 재현기 단순화로 미재현으로 기록
 
 ## 이 결과가 증명하는 것과 아닌 것
 
@@ -285,25 +285,25 @@ sequenceDiagram
 
 ## EXP-105 종결 결과
 
-재실행 표기: 보관 원자료 재분석(분모 260,925, 325키 분류 재현)은 이전 에이전트 보고 값이며 이 에이전트는 원자료를 다시 읽지 않은 상태: local-only(이전 에이전트 보고). 이 에이전트가 직접 다시 계산한 것은 아래 G16의 초기하 확률과 Fisher p(0.0082, 0.0353).
+재실행 표기: 보관 원자료 재분석(분모 260,925, 325키 분류 재현)은 이전 에이전트 보고 값이며 이 에이전트는 원자료를 다시 읽지 않은 상태: local-only(이전 에이전트 보고). 이 에이전트가 직접 다시 계산한 것은 아래 G16의 초기하 확률과 Fisher p(0.0082, 0.0353)
 
 ### 1. 재현 가능한 dump 분류와 분모
 
-실행함: 보관한 `dumplog.txt`, `*.topic.tsv`, `*.attempts.tsv`를 입력으로, 토픽 offset에서 첫 v1/v2를 고르고 세그먼트 batch의 `[baseOffset,lastOffset]`와 producerId/epoch/baseSequence를 결합. 보관 archive 전체는 2,788,082 records, 468,193 batches. 비-NEG 첫 전달 역행 648건 중 629건은 dump batch 확인, 19건은 모두 `smoke1`. `smoke1/dumplog.txt`는 71 bytes(“Dumping” 오류 문구)여서 그 19건의 batch 분류 불가. 결정: 19건의 batch 상세는 과거 원자료 부재로 범위 밖; 대안은 새 실행에서 broker dump 경로 확인, 재검토 조건은 향후 1건이라도 dump 미연결이면 dump 설정을 고친 뒤 재실행.
+실행함: 보관한 `dumplog.txt`, `*.topic.tsv`, `*.attempts.tsv`를 입력으로, 토픽 offset에서 첫 v1/v2를 고르고 세그먼트 batch의 `[baseOffset,lastOffset]`와 producerId/epoch/baseSequence를 결합. 보관 archive 전체는 2,788,082 records, 468,193 batches. 비-NEG 첫 전달 역행 648건 중 629건은 dump batch 확인, 19건은 모두 `smoke1`. `smoke1/dumplog.txt`는 71 bytes(“Dumping” 오류 문구)여서 그 19건의 batch 분류 불가. 결정: 19건의 batch 상세는 과거 원자료 부재로 범위 밖; 대안은 새 실행에서 broker dump 경로 확인, 재검토 조건은 향후 1건이라도 dump 미연결이면 dump 설정을 고친 뒤 재실행
 
-원래 325키의 분류표는 다섯 라운드(`c2A1`, `c2A3`, `c2B1`, `c2B2`, `main3`)에서 재현: 287/325(88.3%) 높은 버전 batch가 epoch 증가 후 첫 batch, 181/325(55.7%) 동일 producerId, 15건은 높은 batch epoch 0, 59건은 낮은 batch의 epoch가 더 높은 상태. 원문 “스모크와 캠페인 1~2의 모든 라운드”는 이 다섯 파일의 범위와 불일치하므로 위와 같이 정정; 전체 archive 집계는 629 found + 19 no-dump.
+원래 325키의 분류표는 다섯 라운드(`c2A1`, `c2A3`, `c2B1`, `c2B2`, `main3`)에서 재현: 287/325(88.3%) 높은 버전 batch가 epoch 증가 후 첫 batch, 181/325(55.7%) 동일 producerId, 15건은 높은 batch epoch 0, 59건은 낮은 batch의 epoch가 더 높은 상태. 원문 “스모크와 캠페인 1~2의 모든 라운드”는 이 다섯 파일의 범위와 불일치하므로 위와 같이 정정; 전체 archive 집계는 629 found + 19 no-dump
 
-batch 내 `eventSeq` 감소 분모는 **전체 archive 468,193 batch가 아니라 여섯 사전 수정 mode의 260,925 batch**: `R1` 36,565 + `R2` 85,194 + `R2mif1` 45,530 + `R2chunk` 38,343 + `R2reset` 37,810 + `R2b100` 17,483 = 260,925. 10건/260,925 = **0.00383%**이고, 10건은 모두 `c2A3`의 R1 4, R2 4, R2mif1 2. 원래 분모는 여섯 mode의 batch 합으로 재현되며 전체 archive 분모 오독 방지를 위해 정정.
+batch 내 `eventSeq` 감소 분모는 **전체 archive 468,193 batch가 아니라 여섯 사전 수정 mode의 260,925 batch**: `R1` 36,565 + `R2` 85,194 + `R2mif1` 45,530 + `R2chunk` 38,343 + `R2reset` 37,810 + `R2b100` 17,483 = 260,925. 10건/260,925 = **0.00383%**이고, 10건은 모두 `c2A3`의 R1 4, R2 4, R2mif1 2. 원래 분모는 여섯 mode의 batch 합으로 재현되며 전체 archive 분모 오독 방지를 위해 정정
 
-집계 절차(실제 명령/입력): `nice python3 recount.py`로 archive round의 `dumplog.txt`에서 mode별 batch header `count`를 합산하고, `nice python3 viol5.py`로 같은 root의 `*.topic.tsv`와 dump offset을 결합; 입력 root는 위 round 디렉터리, 각 trial의 `dumplog.txt`, topic TSV, attempts TSV. 첫 명령은 batch header의 `count`로 mode별 batch/record 합산, 두 번째는 같은 batch offset에서 이웃 `eventSeq` 감소 집계. 260,925용 입력 mode 목록은 위 6개이며 NEG, Rreal, R2nofault, Rfix 등 나머지 모드는 제외. 325 분류 재현 입력은 위에 적은 5개 round, 19건은 `smoke1`. 분석 스크립트는 일회용으로 저장소 미등록.
+집계 절차(실제 명령/입력): `nice python3 recount.py`로 archive round의 `dumplog.txt`에서 mode별 batch header `count`를 합산하고, `nice python3 viol5.py`로 같은 root의 `*.topic.tsv`와 dump offset을 결합; 입력 root는 위 round 디렉터리, 각 trial의 `dumplog.txt`, topic TSV, attempts TSV. 첫 명령은 batch header의 `count`로 mode별 batch/record 합산, 두 번째는 같은 batch offset에서 이웃 `eventSeq` 감소 집계. 260,925용 입력 mode 목록은 위 6개이며 NEG, Rreal, R2nofault, Rfix 등 나머지 모드는 제외. 325 분류 재현 입력은 위에 적은 5개 round, 19건은 `smoke1`. 분석 스크립트는 일회용으로 저장소 미등록
 
 ### 2. “첫 실행만” 가설 G16
 
-실행함: 원래 3/3 first-run concentration의 확률은 90 duplicate-runs 중 19 first-runs일 때 초기하 `C(19,3)/C(90,3)=0.00825` (이항 근사 `(19/90)^3=0.00941`). 다만 사후 패턴 선택. 재현기 자료는 캠페인 2 9/180 대 32/360(p=0.1225), 캠페인 3 base 0/48 대 11/96(p=0.0161, 반대 방향), EXP-100 BEFORE 2/7 대 0/28(p=0.0353, 탐색). 캠페인 2, 3을 단순 합산한 first 9/228 대 later 43/456는 양측 Fisher p=0.0094이며 첫-run rate가 더 낮은 방향이고, EXP-100 추가 합산은 스택, 실험 단위 차이로 주 판정 미사용. 결정: “cold producer 때문에 새 stack 첫 장애에서만 난다”는 일반 규칙 미채택, producer warm-up 미추가. 대안은 fresh stack별 first/second `pause20` 짝비교. 재검토 조건: 독립 fresh stack 20개 이상에서 first-run 비율이 later-run보다 높고, 사전등록 Fisher p<0.05이면 재평가.
+실행함: 원래 3/3 first-run concentration의 확률은 90 duplicate-runs 중 19 first-runs일 때 초기하 `C(19,3)/C(90,3)=0.00825` (이항 근사 `(19/90)^3=0.00941`). 다만 사후 패턴 선택. 재현기 자료는 캠페인 2 9/180 대 32/360(p=0.1225), 캠페인 3 base 0/48 대 11/96(p=0.0161, 반대 방향), EXP-100 BEFORE 2/7 대 0/28(p=0.0353, 탐색). 캠페인 2, 3을 단순 합산한 first 9/228 대 later 43/456는 양측 Fisher p=0.0094이며 첫-run rate가 더 낮은 방향이고, EXP-100 추가 합산은 스택, 실험 단위 차이로 주 판정 미사용. 결정: “cold producer 때문에 새 stack 첫 장애에서만 난다”는 일반 규칙 미채택, producer warm-up 미추가. 대안은 fresh stack별 first/second `pause20` 짝비교. 재검토 조건: 독립 fresh stack 20개 이상에서 first-run 비율이 later-run보다 높고, 사전등록 Fisher p<0.05이면 재평가
 
 ### 3. 실제 스택 처리량 연결
 
-실행함: 실제 PostgreSQL, Kafka, 앱 2대, lease 경로의 saturation 측정과 64KB chunk throughput 결과는 [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md)의 `EXP-105 종결 결과` 참조. 이 문서의 이전 “측정하지 않음” 문장은 해당 결과 링크로 종결. 결정: 64KB 이외의 chunk 크기 비용은 동일 backlog, rate, host 조건의 비교 부재로 미변경. 재검토 조건: saturation AFTER/BEFORE ratio <0.8이거나 chunk 변경 후 동일 조건의 throughput가 20% 이상 감소하면 chunk 크기 비교.
+실행함: 실제 PostgreSQL, Kafka, 앱 2대, lease 경로의 saturation 측정과 64KB chunk throughput 결과는 [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md)의 `EXP-105 종결 결과` 참조. 이 문서의 이전 “측정하지 않음” 문장은 해당 결과 링크로 종결. 결정: 64KB 이외의 chunk 크기 비용은 동일 backlog, rate, host 조건의 비교 부재로 미변경. 재검토 조건: saturation AFTER/BEFORE ratio <0.8이거나 chunk 변경 후 동일 조건의 throughput가 20% 이상 감소하면 chunk 크기 비교
 
 ### 4. 명령과 실행 범위
 

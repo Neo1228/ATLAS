@@ -36,4 +36,4 @@
 
 ## 재현
 
-`docs/03-experiments/EXP-031-public-product-existence-check.sql`.
+`docs/03-experiments/EXP-031-public-product-existence-check.sql`

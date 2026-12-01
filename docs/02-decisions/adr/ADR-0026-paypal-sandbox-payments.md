@@ -95,7 +95,7 @@ sequenceDiagram
 - `buyerRef`, `checkoutId`: 식별자, 권한 증거 미해당 ([ADR-0027](ADR-0027-account-jwt-authentication.md))
 
 > [!NOTE]
-> Webhook signature는 provider payload 진위만 확인, local payment와 ledger entry 대응 여부는 별도 확인 대상.
+> Webhook signature는 provider payload 진위만 확인, local payment와 ledger entry 대응 여부는 별도 확인 대상
 
 | Webhook 조건 | 처리 | 결과 |
 |---|---|---|

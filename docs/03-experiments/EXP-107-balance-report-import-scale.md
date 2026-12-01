@@ -44,7 +44,7 @@
 | 행 수(`paypal_balance_report_row`) | 16,009 | 16,009 |
 | 던져진 예외 | | `UncategorizedSQLException` |
 
-저장소가 프록시임을 확인했다(`AopUtils.isAopProxy` true).
+저장소가 프록시임을 확인했다(`AopUtils.isAopProxy` true)
 
 ## 해석
 

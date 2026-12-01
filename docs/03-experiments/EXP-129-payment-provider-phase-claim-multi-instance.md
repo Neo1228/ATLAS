@@ -6,11 +6,11 @@
 
 ## 문제 한 문장
 
-JVM 내부 `OwnerLockRegistry`는 다른 JVM을 막지 못하므로 같은 `CAPTURE_PENDING` payment attempt를 동시에 읽은 두 인스턴스의 같은 provider capture 요청 전송 가능성.
+JVM 내부 `OwnerLockRegistry`는 다른 JVM을 막지 못하므로 같은 `CAPTURE_PENDING` payment attempt를 동시에 읽은 두 인스턴스의 같은 provider capture 요청 전송 가능성
 
 ## 사전 등록과 가설
 
-Issue #795에 시나리오와 성공 기준을 첫 회귀 시험 전에 기록.
+Issue #795에 시나리오와 성공 기준을 첫 회귀 시험 전에 기록
 
 | 구분 | 사전 조건 / 예측 | 반증 조건 |
 |---|---|---|
@@ -75,7 +75,7 @@ sequenceDiagram
 
 *도구: 실제 2대 실행 세션의 `vhs` 프레임(verdict 포함). 창: N=100, JVM 2대, 로컬 PayPal 계수 스텁, 실제 Sandbox 자금 이동 없음, BEFORE 1회, AFTER 2회. BEFORE는 capture 196건, ID당 0/1/≥2 = 0/4/96, AFTER는 100건, 0/100/0. 한계: 이 캡처는 EXP-132의 별도 실행이고, 이 문서 표의 값은 통합시험의 provider call count와 EXP-118의 113, 112/126, 110이므로 캡처 수치를 이 문서 판정으로 재해석 금지.*
 
-수정 후에는 `payment_attempt` 행 잠금과 `clock_timestamp()`로 claim owner를 정하고, PayPal token, resource HTTP 호출 모두 기존 connect/read timeout 사용. 기본값 connect 2초/read 10초일 때 claim expiry는 `3 × (2+10) + 5 = 41초`(token 1회 + resource 최대 2회). provider HTTP는 claim 저장 transaction 종료 뒤 실행. finalize는 같은 claim token일 때만 상태를 쓰고 token 해제.
+수정 후에는 `payment_attempt` 행 잠금과 `clock_timestamp()`로 claim owner를 정하고, PayPal token, resource HTTP 호출 모두 기존 connect/read timeout 사용. 기본값 connect 2초/read 10초일 때 claim expiry는 `3 × (2+10) + 5 = 41초`(token 1회 + resource 최대 2회). provider HTTP는 claim 저장 transaction 종료 뒤 실행. finalize는 같은 claim token일 때만 상태를 쓰고 token 해제
 
 ## 한계와 운영 적용 범위
 

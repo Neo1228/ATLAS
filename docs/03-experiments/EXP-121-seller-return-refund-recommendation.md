@@ -58,7 +58,7 @@ sequenceDiagram
 
 ## 결과 (결정 규칙만)
 
-명령: `./gradlew :atlas-order:test --tests '*ReturnRecommendationRulesEvaluationTest'`. 시험이 `atlas-order/build/reports/return-recommendation/rules.md`에 아래 표를 쓴다(저장소에 올리지 않음).
+명령: `./gradlew :atlas-order:test --tests '*ReturnRecommendationRulesEvaluationTest'`. 시험이 `atlas-order/build/reports/return-recommendation/rules.md`에 아래 표를 쓴다(저장소에 올리지 않음)
 
 | 지표 | 값 |
 |---|---|
@@ -84,7 +84,7 @@ sequenceDiagram
 
 ## PostgreSQL 시험
 
-`ReturnRecommendationIntegrationTest`(Testcontainers `postgres:18.6`, PayPal은 MockWebServer).
+`ReturnRecommendationIntegrationTest`(Testcontainers `postgres:18.6`, PayPal은 MockWebServer)
 
 | 시험 | 확인하는 불변식 |
 |---|---|

@@ -47,7 +47,7 @@
 
 ### 요청당 증가 (측정, typical, n = 5,000)
 
-typical 100만 행 테이블에서 `CHECKPOINT` 뒤 `pgbench -n -t 5000 -c 1`로 단일 행 `INSERT`를 5,000번 실행했습니다(트랜잭션 5,000개, 실패 0).
+typical 100만 행 테이블에서 `CHECKPOINT` 뒤 `pgbench -n -t 5000 -c 1`로 단일 행 `INSERT`를 5,000번 실행했습니다(트랜잭션 5,000개, 실패 0)
 
 - 저장 증가: `pg_total_relation_size`가 1,581,056 B 늘었습니다. 요청당 316.2 B이고 위 표의 행당 합계와 일치합니다
 - WAL: LSN 차이가 28,662,032 B(요청당 약 5.7 KB). 바로 이어 5,000건을 더 넣었을 때 21,926,944 B(요청당 약 4.4 KB). 무작위 key라 요청마다 서로 다른 index leaf page를 건드려 full page image가 대부분이라고 해석합니다. 이 해석은 `pg_walinspect`로 분해해 확인했습니다(아래 EXP-105 종결 결과: FPI 93%)
@@ -70,7 +70,7 @@ index 없는 경우의 데이터 배치는 만료 대상(오래된 행)이 heap 
 
 ### 정리 뒤 같은 key 재요청 (측정, 로컬 통합 테스트, n = 1, 커밋하지 않은 임시 확인)
 
-`BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge`(Testcontainers PostgreSQL 18.6)에 임시로 다음을 더해 실행하고 되돌렸습니다. 같은 key 재시도 뒤 Cart 수량은 5입니다. 이때 `DELETE FROM order_reorder_request WHERE idempotency_key = ?`로 record를 지우고 같은 key, 같은 본문으로 다시 요청하면 **HTTP 200이고 같은 SKU 수량이 7**이 되었습니다(Reorder가 Cart에 한 번 더 합산됨). 새 Order가 만들어지는 것이 아니라 Cart 수량이 중복 합산되는 실패입니다. 명령: `./gradlew :atlas-application:test --tests 'com.atlas.BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge'` → BUILD SUCCESSFUL.
+`BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge`(Testcontainers PostgreSQL 18.6)에 임시로 다음을 더해 실행하고 되돌렸습니다. 같은 key 재시도 뒤 Cart 수량은 5입니다. 이때 `DELETE FROM order_reorder_request WHERE idempotency_key = ?`로 record를 지우고 같은 key, 같은 본문으로 다시 요청하면 **HTTP 200이고 같은 SKU 수량이 7**이 되었습니다(Reorder가 Cart에 한 번 더 합산됨). 새 Order가 만들어지는 것이 아니라 Cart 수량이 중복 합산되는 실패입니다. 명령: `./gradlew :atlas-application:test --tests 'com.atlas.BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge'` → BUILD SUCCESSFUL
 
 ## 외삽과 후속 측정
 
@@ -99,7 +99,7 @@ index 없는 경우의 데이터 배치는 만료 대상(오래된 행)이 heap 
 
 ### G12: 1천만 행 직접 측정
 
-가설(G12): 100만 행 이후 선형 외삽(1천만 행 typical 약 3.1 GB)이 실제 측정과 ±15% 안이다. 반증 조건: 오차 15% 초과.
+가설(G12): 100만 행 이후 선형 외삽(1천만 행 typical 약 3.1 GB)이 실제 측정과 ±15% 안이다. 반증 조건: 오차 15% 초과
 
 | 행 수 | heap | PK index | 합계(`pg_total_relation_size`) | 행당 합계 | `created_at` index | `source_order_id` index |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -117,4 +117,4 @@ index 없는 경우의 데이터 배치는 만료 대상(오래된 행)이 heap 
 | 1 | 28,613,656 B | 1,731,329 B | 26,741,176 B | 93.5% | 15,090 | 5,723 B | 346 B |
 | 2 | 28,870,936 B | 1,783,702 B | 26,945,128 B | 93.3% | 15,101 | 5,774 B | 357 B |
 
-해석: 원래 문서의 요청당 WAL 5.7 KB, 4.4 KB는 거의 전부(93%) full page image다. 무작위 key라 요청마다 다른 index leaf page를 `CHECKPOINT` 이후 처음 건드리기 때문이라는 설명과 맞는다. 레코드 자체는 요청당 약 350 B(요청당 WAL 레코드 3개)다. 원래 문서의 두 번째 측정(4.4 KB)이 첫 측정보다 작았던 이유(체크포인트 없이 이어 실행해 이미 dirty인 page가 늘어난 것)는 이번 두 회가 모두 `CHECKPOINT` 직후라 재현하지 않았다. 결정: "체크포인트 없이 이어 실행하면 FPI가 줄어든다"는 부분은 이 측정으로 확인하지 않았고 주장하지 않는다. 재검토 조건: 복제 지연, WAL 증가가 운영 지표로 문제가 될 때(위 외부 차단 항목의 입력이 생길 때).
+해석: 원래 문서의 요청당 WAL 5.7 KB, 4.4 KB는 거의 전부(93%) full page image다. 무작위 key라 요청마다 다른 index leaf page를 `CHECKPOINT` 이후 처음 건드리기 때문이라는 설명과 맞는다. 레코드 자체는 요청당 약 350 B(요청당 WAL 레코드 3개)다. 원래 문서의 두 번째 측정(4.4 KB)이 첫 측정보다 작았던 이유(체크포인트 없이 이어 실행해 이미 dirty인 page가 늘어난 것)는 이번 두 회가 모두 `CHECKPOINT` 직후라 재현하지 않았다. 결정: "체크포인트 없이 이어 실행하면 FPI가 줄어든다"는 부분은 이 측정으로 확인하지 않았고 주장하지 않는다. 재검토 조건: 복제 지연, WAL 증가가 운영 지표로 문제가 될 때(위 외부 차단 항목의 입력이 생길 때)

@@ -21,7 +21,7 @@
 
 ### 사전 등록과 가설
 
-측정 전에 고정. 수치는 이 문서의 표가 정본.
+측정 전에 고정. 수치는 이 문서의 표가 정본
 
 | # | 가설 | 반증 조건(수치) |
 |---|---|---|
@@ -35,8 +35,8 @@
 - H3 위치 조회 정의: `status='WAITING'`이고 내 sequence보다 작은 행 수
 - H4 상세: 발급된 대기 ticket의 `estimatedWaitSeconds`는 `ceil(position/K) × TTL` 이상
 
-채택 기준: H1, H2가 성립하고 H3가 이 호스트에서 성립하면 hot queue gate를 기본 동작으로 설정(판매자가 hot으로 표시한 SKU에만).
-H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`만 유지. H2가 깨지면 cart gate를 되돌리고 Campaign 경로만 유지.
+채택 기준: H1, H2가 성립하고 H3가 이 호스트에서 성립하면 hot queue gate를 기본 동작으로 설정(판매자가 hot으로 표시한 SKU에만)
+H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`만 유지. H2가 깨지면 cart gate를 되돌리고 Campaign 경로만 유지
 
 ### 시나리오와 방법
 
@@ -55,7 +55,7 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
 
 ## 결과
 
-측정 조건: Apple M3 Pro, Colima VM 8 vCPU, PostgreSQL 18.6 container.
+측정 조건: Apple M3 Pro, Colima VM 8 vCPU, PostgreSQL 18.6 container
 
 - H1/H2: Spring Boot 전체 context와 Testcontainers에서 구매자 200명, 재고 100, K=10, 기본 TTL 120초 구성
 - gate off/on을 번갈아 3회씩 실행

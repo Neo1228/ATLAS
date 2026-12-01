@@ -30,7 +30,7 @@
 - H1: `main`에서 #798 코드를 revert한 jar 두 대에 barrier로 동시에 보내면 두 인스턴스가 각자 capture를 호출한다
 - H2: 첫 인스턴스가 claim을 쥔 동안 두 번째는 provider를 호출하지 않는다
 
-측정은 BEFORE 1회, AFTER 2회(재현 확인), 각 100 operation. 표는 AFTER 두 번째 회차이며 두 회차 모두 capture 100건. 수치는 건수이며 latency는 참고값.
+측정은 BEFORE 1회, AFTER 2회(재현 확인), 각 100 operation. 표는 AFTER 두 번째 회차이며 두 회차 모두 capture 100건. 수치는 건수이며 latency는 참고값
 
 ### 방법
 
@@ -52,7 +52,7 @@
 
 ## 결과
 
-n = 100 / BEFORE 1회 / AFTER 2회. 호스트 전체 측정 잠금 아래에서 실행했고 arm 시작, 끝 load1은 12 미만(아래)이며, 표는 AFTER 두 번째 회차.
+n = 100 / BEFORE 1회 / AFTER 2회. 호스트 전체 측정 잠금 아래에서 실행했고 arm 시작, 끝 load1은 12 미만(아래)이며, 표는 AFTER 두 번째 회차
 
 | 지표 | BEFORE(claim revert) | AFTER(#798) |
 |---|---|---|

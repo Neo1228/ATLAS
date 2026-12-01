@@ -1,6 +1,6 @@
 # EXP-015: 상품 목록 조회 성능 기준선
 
-> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문).
+> **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본이다. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성하며 저장소에 커밋하지 않는다(용량과 노이즈 때문)
 
 **상태:** 10k, 100k synthetic dataset 실측 완료 ,  PostgreSQL 18.6 ,  4-vCPU Colima profile
 
@@ -48,7 +48,7 @@
 ## 재현 방법
 
 > [!WARNING]
-> SQL은 격리된 `atlas_catalog_perf` database에서 실행. 기존 `atlas` database에 연결하거나 schema를 지우지 않으며, 명령의 Docker context, container name을 실험별로 고유하게 유지.
+> SQL은 격리된 `atlas_catalog_perf` database에서 실행. 기존 `atlas` database에 연결하거나 schema를 지우지 않으며, 명령의 Docker context, container name을 실험별로 고유하게 유지
 
 ```sh
 export CTX=colima-catxi-resilience
@@ -72,13 +72,13 @@ docker --context "$CTX" exec -i "$DB" psql -U atlas -d atlas_catalog_perf \
 # Set product_count=100000 only for the separate 100k run.
 ```
 
-Run k6 on the private Docker network; capture each run JSON under `results/exp-015/`.
-Use `--summary-trend-stats='avg,min,med,max,p(90),p(95),p(99)'`.
-Stop only the named experiment app/database containers. Remove the experiment network; no volume-prune command.
+Run k6 on the private Docker network; capture each run JSON under `results/exp-015/`
+Use `--summary-trend-stats='avg,min,med,max,p(90),p(95),p(99)'`
+Stop only the named experiment app/database containers. Remove the experiment network; no volume-prune command
 
 ## 결과
 
-단위는 ms. 같은 synthetic dataset, 환경에서 각 run은 400 request. Query timing과 row/plan 동작 비교.
+단위는 ms. 같은 synthetic dataset, 환경에서 각 run은 400 request. Query timing과 row/plan 동작 비교
 
 - 각 dataset/run은 400 requests
 - 2,800/2,800 checks 통과, HTTP failure 0
@@ -102,7 +102,7 @@ Stop only the named experiment app/database containers. Remove the experiment ne
 
 ### Query plan 결과
 
-`EXP-015-catalog-listing-performance-explain.sql`로 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` 실행. Predicate, order는 `ProductRepository.findListingPage`와 동일; API limit 100은 DB fetch limit 101.
+`EXP-015-catalog-listing-performance-explain.sql`로 `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` 실행. Predicate, order는 `ProductRepository.findListingPage`와 동일; API limit 100은 DB fetch limit 101
 
 | Products | Scenario | Access / sort | Actual rows returned | Execution ms | Shared hit / read blocks |
 |---:|---|---|---:|---:|---:|

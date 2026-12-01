@@ -83,7 +83,7 @@ EXP-042 는 "DB 가 동시성을 이미 막으니 외부 락, 큐가 필요 없�
 | flash-sale p50 @64 | 79ms | **19ms** | **−76%** |
 | flash-sale tps @32 | 595 | **934** | +57% |
 
-정확성 불변식은 전 구간에서 유지됐다: 성공 수 = min(시도, 재고), `available ≥ 0`, `available + reserved = 재고`.
+정확성 불변식은 전 구간에서 유지됐다: 성공 수 = min(시도, 재고), `available ≥ 0`, `available + reserved = 재고`
 
 ## 남은 한계 (정직하게)
 

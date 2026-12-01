@@ -56,11 +56,11 @@ Disposable PostgreSQL 18.6에서 due backlog가 0인 상태를 만들었다: 200
 
 ## 다음 도입 gate (새 infra 없이 먼저 측정)
 
-1. The remote checkout capacity matrix is complete; see [EXP-033](EXP-033-remote-capacity-matrix.md) and its raw JSON summaries. At the achieved ~130 HTTP RPS, Hikari sampled active max was 2/10 with pending/timeouts 0; the top offer still dropped 26/5,338 iterations, so do not infer a throughput ceiling or change the pool.
-2. Local-cache evaluation still needs a separate read-heavy review/wishlist workload with hot-key distribution and request QPS. The checkout workload cannot establish cache hit ratio, staleness tolerance, or invalidation behavior.
-3. Pool-change gate: sustained `hikaricp.connections.pending > 0` or acquire timeout plus DB CPU/`max_connections` headroom; size via Little's Law `required connections ≈ DB arrival rate × connection hold time`. Include up to five concurrent scheduled workers in the estimate but do not treat them as a fixed reserved allocation.
-4. Local-cache gate: measure endpoint QPS, hot-key hit ratio, DB RTT, and stale-read tolerance; compare cache on/off under the same read workload. Adopt only with repeatable p95/connection-pressure or DB CPU improvement and valid invalidation semantics.
-5. Consider Redis/Kafka only if a demonstrated shared-cache/queue requirement remains after using PostgreSQL, existing Hikari, and the current Prometheus exporter. The remote run provides no such evidence.
+1. The remote checkout capacity matrix is complete; see [EXP-033](EXP-033-remote-capacity-matrix.md) and its raw JSON summaries. At the achieved ~130 HTTP RPS, Hikari sampled active max was 2/10 with pending/timeouts 0; the top offer still dropped 26/5,338 iterations, so do not infer a throughput ceiling or change the pool
+2. Local-cache evaluation still needs a separate read-heavy review/wishlist workload with hot-key distribution and request QPS. The checkout workload cannot establish cache hit ratio, staleness tolerance, or invalidation behavior
+3. Pool-change gate: sustained `hikaricp.connections.pending > 0` or acquire timeout plus DB CPU/`max_connections` headroom; size via Little's Law `required connections ≈ DB arrival rate × connection hold time`. Include up to five concurrent scheduled workers in the estimate but do not treat them as a fixed reserved allocation
+4. Local-cache gate: measure endpoint QPS, hot-key hit ratio, DB RTT, and stale-read tolerance; compare cache on/off under the same read workload. Adopt only with repeatable p95/connection-pressure or DB CPU improvement and valid invalidation semantics
+5. Consider Redis/Kafka only if a demonstrated shared-cache/queue requirement remains after using PostgreSQL, existing Hikari, and the current Prometheus exporter. The remote run provides no such evidence
 
 ## 재현 SQL
 

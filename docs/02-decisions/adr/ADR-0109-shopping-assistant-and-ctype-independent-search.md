@@ -30,7 +30,7 @@
    - 예산: 호출자가 대화별 남은 토큰을 넘기면 0 이하일 때 호출하지 않고 `max_tokens`를 남은 토큰으로 줄인다. 공급자가 `usage`를 보내지 않으면 프롬프트 문자 수 + `max_tokens`로 과대 추정한다. 프롬프트 토큰은 호출 전에 모르므로 상한은 호출 한 번의 프롬프트만큼 넘을 수 있다
    - 모듈 위치(2026-11-30 D-207로 갱신): 쇼핑 비서와 같은 `atlas-ai` 모듈에 두되 LLM 클라이언트 클래스는 도메인 모듈과 쇼핑 비서에 의존하지 않는다. `ModuleBoundaryTest`가 이 클래스들을 이름과 위치로 골라 의존을 Java, Spring, Jackson으로 묶는다. order의 반품 검토는 order가 소유한 계약을 거쳐 이 클라이언트를 쓴다
 3. **쇼핑 비서는 AI 모듈 `atlas-ai`에 둔다(2026-11-30 D-207로 갱신).** catalog 검색, order 장바구니, checkout, llm을 함께 쓰는 기능이고 대화, 상한 테이블을 소유한다. `atlas-order`에 넣으면 order가 LLM 대화 상태와 프롬프트까지 소유하고, `atlas-application`에 넣으면 SQL과 도메인 규칙이 진입점 모듈로 들어간다. `ModuleBoundaryTest`는 이 모듈이 다른 모듈의 `service`, `dto`, `model`, `exception`만 쓰게 묶는다.
-4. **도구는 6개이고 모두 서버가 다시 검증한다.** `search_products`, `get_product`, `add_to_cart`, `update_cart`, `preview_checkout`, `start_checkout`.
+4. **도구는 6개이고 모두 서버가 다시 검증한다.** `search_products`, `get_product`, `add_to_cart`, `update_cart`, `preview_checkout`, `start_checkout`
    - 구매자는 HTTP 경로 `/api/buyers/{buyerRef}/assistant/...`에서 정하고 `AccountOwnershipInterceptor`가 인증 주체 소유를 확인한다. 도구 인자로는 구매자를 받지 않는다
    - 인자는 JSON Schema를 모델에 주되 믿지 않는다. 서버가 모르는 키(`price_won`, `buyer_ref` 등), 정수가 아닌 수량, 범위 밖 값(수량 1~10), UUID, SKU 형식 위반을 거절한다. 가격은 인자로 받지 않고 판매 가능한 SKU에서 다시 읽는다
    - 공개 판매(`ONLINE_STORE`)로 주문할 수 없는 SKU는 거절한다. 캠페인 대기열로만 파는 SKU가 여기에 걸리므로 비서가 admission 대기열을 우회하지 못한다

@@ -8,9 +8,9 @@
 
 ## 배경
 
-Catalog는 Seller, Product, Seller-SKU 소유. Product listing은 상품명 substring 검색과 Seller filter, UUID keyset pagination 지원. 카테고리 분류 부재.
+Catalog는 Seller, Product, Seller-SKU 소유. Product listing은 상품명 substring 검색과 Seller filter, UUID keyset pagination 지원. 카테고리 분류 부재
 
-D-067/ADR-0012는 목록 정렬만 규정. 이 ADR은 Seller-owned category filter를 추가하며, Product, Category 관계는 Catalog 소유. Global taxonomy와 multi-category 연결은 Q-010에서 정책 결정.
+D-067/ADR-0012는 목록 정렬만 규정. 이 ADR은 Seller-owned category filter를 추가하며, Product, Category 관계는 Catalog 소유. Global taxonomy와 multi-category 연결은 Q-010에서 정책 결정
 
 ## 결정
 
@@ -58,7 +58,7 @@ D-067/ADR-0012는 목록 정렬만 규정. 이 ADR은 Seller-owned category filt
 | PostgreSQL listing query + filter index | Elasticsearch, recommendation, ML ranking | 정확도·지연 한계 입증 데이터 없음, equality predicate에 composite index 적용 |
 | legacy v1 + category v2 cursor | 모든 cursor를 v2로 강제 전환 | category 없는 기존 페이지 재개를 유지하면서 새 filter를 payload에 명시 |
 
-composite index는 query-shape 결정이며, 측정된 성능 향상 주장과 무관.
+composite index는 query-shape 결정이며, 측정된 성능 향상 주장과 무관
 
 ## 결과와 한계
 

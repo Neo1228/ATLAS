@@ -16,7 +16,7 @@ PR과 이슈 본문에 장애 구간과 수정 효과를 실제 도구 화면(Gr
 
 ## 1. 스택 기동
 
-필요 도구: Docker(Compose v2.24 이상, `!override` 사용), JDK 25(`JAVA_HOME`), git, curl, python3, Chrome(EXPLAIN 이미지), gh, node(본문 덧붙이기).
+필요 도구: Docker(Compose v2.24 이상, `!override` 사용), JDK 25(`JAVA_HOME`), git, curl, python3, Chrome(EXPLAIN 이미지), gh, node(본문 덧붙이기)
 
 ```sh
 export JAVA_HOME=<JDK 25 경로>
@@ -44,7 +44,7 @@ load-tests/evidence/stack.sh down before
 - Colima는 홈 디렉터리만 VM에 공유한다. `$TMPDIR` 아래 worktree에서 `up`하면 bind mount가 실패하므로 홈 아래 checkout에서 실행한다(스크립트가 먼저 거부한다)
 - 컨테이너에는 `atlasexp=<tag>` 라벨이 붙는다. 시간에 민감한 측정은 호스트 잠금을 잡고 돌리고, 끝나면 `down`으로 볼륨까지 지운다
 
-선택 도구는 `EV_PROFILES`로 켠다(공백 구분).
+선택 도구는 `EV_PROFILES`로 켠다(공백 구분)
 
 | profile | 추가되는 것 | 비고 |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ load-tests/evidence/render-panel.sh atlas-incident-local 8 "$T0" "$T1" out/paypa
 | 10 | 큐 claim 시간 | `atlas_queue_claim_duration` 평균과 max(histogram 없음) |
 | 11 | 측정 호스트가 과부하였는가 | `node_load1`과 코어 수 |
 
-대시보드 변수: `uri`(route 정규식, 기본 `.*`), `paypal_host`(PayPal 호스트 정규식, 기본 `.*paypal.*`; stub이나 proxy를 쓰면 바꾼다). 지표가 없는 구성(PayPal 비활성 등)에서는 해당 패널이 빈다. 선의 끊김은 Prometheus가 그 구간에 표본을 받지 못했다는 뜻이다(선을 잇지 않는다).
+대시보드 변수: `uri`(route 정규식, 기본 `.*`), `paypal_host`(PayPal 호스트 정규식, 기본 `.*paypal.*`; stub이나 proxy를 쓰면 바꾼다). 지표가 없는 구성(PayPal 비활성 등)에서는 해당 패널이 빈다. 선의 끊김은 Prometheus가 그 구간에 표본을 받지 못했다는 뜻이다(선을 잇지 않는다)
 
 ## 4. 실행 계획 이미지
 
@@ -126,7 +126,7 @@ load-tests/evidence/explain-visual.sh plan.json out/plan-before.png q.sql "수�
 | `pg_activity` | 3.6.2 | 차단, 대기 세션 화면(`vhs`로 녹화). `libpq`의 `psql` 필요 |
 | `libpq` (keg-only) | 19.0 | `PATH="$(brew --prefix libpq)/bin:$PATH"`. 예: `pg_activity -h 127.0.0.1 -p 25432 -U atlas -d atlas` |
 
-이미 있는 도구: JDK 25의 JFR과 `jfr`, Toxiproxy, Mailpit, Grafana(알림, state timeline), k6 web dashboard(`K6_WEB_DASHBOARD_EXPORT`로 HTML 저장 후 `capture-url.sh file://...`), Chrome. 선택: `brew install --cask jdk-mission-control`.
+이미 있는 도구: JDK 25의 JFR과 `jfr`, Toxiproxy, Mailpit, Grafana(알림, state timeline), k6 web dashboard(`K6_WEB_DASHBOARD_EXPORT`로 HTML 저장 후 `capture-url.sh file://...`), Chrome. 선택: `brew install --cask jdk-mission-control`
 
 ## 6. 게시
 

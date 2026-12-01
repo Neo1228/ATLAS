@@ -22,7 +22,7 @@
 
 ## 가설과 반증 조건
 
-모든 가설은 실제 Sandbox(`api-m.sandbox.paypal.com`)에서만 측정한다. "유발 방법"은 서로 다른 입력 변이를 뜻한다(같은 변이 반복은 n으로 세지 않는다).
+모든 가설은 실제 Sandbox(`api-m.sandbox.paypal.com`)에서만 측정한다. "유발 방법"은 서로 다른 입력 변이를 뜻한다(같은 변이 반복은 n으로 세지 않는다)
 
 | 번호 | 가설 | 지표 | 기대값 | 반증 조건(이 관측이 나오면 가설이 틀림) | 결정 |
 | --- | --- | --- | --- | --- | --- |
@@ -60,12 +60,12 @@
 
 ### 음성 사냥 목록 (H4)
 
-1. 같은 authorization에 다른 Request-Id로 capture 두 번째 호출(EXP-081에서 `AUTHORIZATION_ALREADY_CAPTURED`).
-2. capture된 authorization을 void(`PREVIOUSLY_CAPTURED`).
-3. 이미 authorize된 주문에 다른 Request-Id로 authorize(`ORDER_ALREADY_AUTHORIZED`).
-4. 일부 capture(`final_capture=false`) 뒤 남은 부분을 void하고, 처음 capture와 같은 Request-Id로 capture를 재시도: 재생(2xx)인지 422인지, 422이면 주문 조회에 capture가 있는지.
-5. capture와 void를 동시에 호출(레이스): 둘 다 성공하는가, 둘 다 실패하면서 돈이 잡히는가.
-6. void된 authorization의 capture를 같은 Request-Id로 재시도(첫 호출이 이미 422): 재생인가.
+1. 같은 authorization에 다른 Request-Id로 capture 두 번째 호출(EXP-081에서 `AUTHORIZATION_ALREADY_CAPTURED`)
+2. capture된 authorization을 void(`PREVIOUSLY_CAPTURED`)
+3. 이미 authorize된 주문에 다른 Request-Id로 authorize(`ORDER_ALREADY_AUTHORIZED`)
+4. 일부 capture(`final_capture=false`) 뒤 남은 부분을 void하고, 처음 capture와 같은 Request-Id로 capture를 재시도: 재생(2xx)인지 422인지, 422이면 주문 조회에 capture가 있는지
+5. capture와 void를 동시에 호출(레이스): 둘 다 성공하는가, 둘 다 실패하면서 돈이 잡히는가
+6. void된 authorization의 capture를 같은 Request-Id로 재시도(첫 호출이 이미 422): 재생인가
 
 ## 통제
 
@@ -115,7 +115,7 @@
 
 ### H1: 주문 생성 400·422는 주문을 만들지 않았다 (판정: 관측 범위에서 확인, 증명은 아님)
 
-변이마다 3회씩 실제 Sandbox에 `PayPal-Request-Id` 새 값으로 보냈다. 공통 본문은 운영과 같은 모양(`intent=AUTHORIZE`, `purchase_units[0]`에 `reference_id`, `amount`, `custom_id`, `payment_source.paypal.experience_context`)이고 변이만 바꿨다. T15를 뺀 14개 변이 모두 4xx였고(5xx, 429 0건) 응답 본문 키 집합은 모두 `debug_id, details, links, message, name`이다(`id`, `status`, 승인 링크 없음).
+변이마다 3회씩 실제 Sandbox에 `PayPal-Request-Id` 새 값으로 보냈다. 공통 본문은 운영과 같은 모양(`intent=AUTHORIZE`, `purchase_units[0]`에 `reference_id`, `amount`, `custom_id`, `payment_source.paypal.experience_context`)이고 변이만 바꿨다. T15를 뺀 14개 변이 모두 4xx였고(5xx, 429 0건) 응답 본문 키 집합은 모두 `debug_id, details, links, message, name`이다(`id`, `status`, 승인 링크 없음)
 
 | 변이 | 본문 변이 내용 | 상태 | `details[0].issue` | n | 같은 Request-Id, 같은 본문 재전송 | 같은 Request-Id, 교정 본문 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -148,7 +148,7 @@
 
 ### H2: void된 authorization의 capture는 422 `AUTHORIZATION_VOIDED`이고 조회는 `VOIDED`·capture 0 (판정: 확인)
 
-authorization 8개(각각 구매자 승인 후 authorize, 만료 시각은 모두 생성 +696.00시간), 각각 void(204 8/8) 뒤에 capture 변이 2개씩, 변이별 4회.
+authorization 8개(각각 구매자 승인 후 authorize, 만료 시각은 모두 생성 +696.00시간), 각각 void(204 8/8) 뒤에 capture 변이 2개씩, 변이별 4회
 
 | capture 변이 | n | 상태, 이슈 | 직후 주문 조회 `authorizations[0].status` | 조회의 `captures` 개수 | 같은 Request-Id 재전송 |
 | --- | --- | --- | --- | --- | --- |
@@ -198,7 +198,7 @@ authorization 8개(각각 구매자 승인 후 authorize, 만료 시각은 모�
 
 ### H7·H8: webhook (판정: H7 부분 확인, H8 확인)
 
-webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공개 HTTPS 주소를 얻고, 같은 앱의 Sandbox에 `PAYMENT.AUTHORIZATION.CREATED`, `PAYMENT.AUTHORIZATION.VOIDED`, `PAYMENT.CAPTURE.COMPLETED`를 구독하는 임시 webhook을 등록했다. authorization 두 개(A, B)를 만들어 A는 void, B는 capture하고, PayPal 시뮬레이터(`simulate-event`)로 `PAYMENT.AUTHORIZATION.VOIDED`도 한 번 보냈다. 끝에 webhook을 삭제했다(204). 도착한 본문마다 운영 `PayPalRestClient.verifyWebhook`과 같은 요청 모양으로 `verify-webhook-signature`를 호출하고, 본문을 한 글자 바꾼 복사본도 호출했다(음성 통제).
+webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공개 HTTPS 주소를 얻고, 같은 앱의 Sandbox에 `PAYMENT.AUTHORIZATION.CREATED`, `PAYMENT.AUTHORIZATION.VOIDED`, `PAYMENT.CAPTURE.COMPLETED`를 구독하는 임시 webhook을 등록했다. authorization 두 개(A, B)를 만들어 A는 void, B는 capture하고, PayPal 시뮬레이터(`simulate-event`)로 `PAYMENT.AUTHORIZATION.VOIDED`도 한 번 보냈다. 끝에 webhook을 삭제했다(204). 도착한 본문마다 운영 `PayPalRestClient.verifyWebhook`과 같은 요청 모양으로 `verify-webhook-signature`를 호출하고, 본문을 한 글자 바꾼 복사본도 호출했다(음성 통제)
 
 - 하네스 결함 1건: 첫 실행에서 터널 주소를 잡는 정규식이 안내 문구의 `admin로컬 산출물host.run`을 잡아 PayPal이 엉뚱한 곳으로 보냈고 도착 0건이었다. 같은 실행의 터널 양성 대조(공개 주소로 직접 POST가 로컬에 닿는가)가 "닿지 않음"이라 이 결과는 분모에서 뺐다. 정규식을 고치고 양성 대조를 실패 시 중단으로 바꾼 뒤 3회 실행했다
 - 3회 실행(터널 양성 대조 통과) 관측:
@@ -241,7 +241,7 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 
 ## 변이 검증 (규칙을 깨면 테스트가 실패하는가)
 
-운영 코드에 변이 하나씩 넣고 새 테스트(`PayPalRejectionReplayTest`, `PaymentWebhookProcessorAuthorizationEventTest`)를 돌린 뒤 원본을 복원하고 `cmp`로 일치를 확인했다. 변이 전 기준선은 통과.
+운영 코드에 변이 하나씩 넣고 새 테스트(`PayPalRejectionReplayTest`, `PaymentWebhookProcessorAuthorizationEventTest`)를 돌린 뒤 원본을 복원하고 `cmp`로 일치를 확인했다. 변이 전 기준선은 통과
 
 | 변이 | 실패한 테스트 | 복원(`cmp`) |
 | --- | --- | --- |
@@ -336,15 +336,15 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 
 ### 기본 요청 본문 (주문 생성, 운영과 같은 모양)
 
-`POST /v2/checkout/orders` 본문: `intent=AUTHORIZE`, `purchase_units=[{reference_id:"h4", custom_id:<표식>, amount:{currency_code:"USD", value:"1.00"}}]`, `payment_source.paypal.experience_context={return_url:"http://127.0.0.1:18981/return", cancel_url:".../cancel", user_action:"PAY_NOW"}`. `<표식>`은 거절 호출이면 `h4-bad-<변이>-<반복>`, 교정 호출이면 `h4-fix-<변이>-<반복>`.
+`POST /v2/checkout/orders` 본문: `intent=AUTHORIZE`, `purchase_units=[{reference_id:"h4", custom_id:<표식>, amount:{currency_code:"USD", value:"1.00"}}]`, `payment_source.paypal.experience_context={return_url:"http://127.0.0.1:18981/return", cancel_url:".../cancel", user_action:"PAY_NOW"}`. `<표식>`은 거절 호출이면 `h4-bad-<변이>-<반복>`, 교정 호출이면 `h4-fix-<변이>-<반복>`
 
 ### H1·H1b: 변이별 호출 순서와 비존재 판별
 
 변이마다 3회, 순서는 섞어서 다음을 수행했다.
 
-1. 변이 본문으로 `POST /v2/checkout/orders`(새 Request-Id R). 4xx이고 5xx, 429가 아니면 계속.
-2. 같은 R, 같은 변이 본문으로 재전송(H1b).
-3. 같은 R, **교정 본문**(위 기본 본문, `custom_id=h4-fix-...`, 모의 헤더 없음)으로 재전송.
+1. 변이 본문으로 `POST /v2/checkout/orders`(새 Request-Id R). 4xx이고 5xx, 429가 아니면 계속
+2. 같은 R, 같은 변이 본문으로 재전송(H1b)
+3. 같은 R, **교정 본문**(위 기본 본문, `custom_id=h4-fix-...`, 모의 헤더 없음)으로 재전송
 4. 3에서 돌아온 주문 ID로 `GET /v2/checkout/orders/{id}`를 호출해 `purchase_units[0].custom_id`를 읽는다.
 5. `custom_id`가 `h4-fix-...`이면 "교정 본문의 새 주문", `h4-bad-...`이면 "반례(거절 호출이 주문을 만들었음)"로 분류한다.
 
@@ -376,9 +376,9 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 
 authorization 하나(`AUTHORIZE` 주문 1.00 USD, 구매자 승인, `POST /v2/checkout/orders/{id}/authorize` 201 `CREATED`, 만료 시각은 생성 +696.00시간) 마다 순서대로:
 
-1. `POST /v2/payments/authorizations/{id}/void`(Request-Id V) → 204. 직후 `GET /v2/checkout/orders/{order}`로 `authorizations[0].status`, `captures` 개수 기록(전부 `VOIDED`, 0).
-2. capture 변이 2개(인스턴스 번호로 4개 변이에서 순환 배정, 변이당 4회): (a) `{amount:{USD,"1.00"}, final_capture:true}` + `Prefer: return=representation`, (b) `{amount:{USD,"0.50"}, final_capture:false}` + `Prefer`, (c) 전액 본문 `Prefer` 없음, (d) 본문 `{}` + `Prefer`. 각 호출 직후 주문 조회. (a), (b)는 같은 Request-Id로 한 번 더 재전송. 결과: 16/16 422 `AUTHORIZATION_VOIDED`, 조회 `VOIDED`, captures 0, 재전송 8/8 같은 422.
-3. void를 새 Request-Id로 두 번 → 16/16 422 `PREVIOUSLY_VOIDED`(`field=authorization_id`, `location=path`). 같은 V로 재전송 → 204 8/8. `GET /v2/payments/authorizations/{id}` → `VOIDED` 8/8.
+1. `POST /v2/payments/authorizations/{id}/void`(Request-Id V) → 204. 직후 `GET /v2/checkout/orders/{order}`로 `authorizations[0].status`, `captures` 개수 기록(전부 `VOIDED`, 0)
+2. capture 변이 2개(인스턴스 번호로 4개 변이에서 순환 배정, 변이당 4회): (a) `{amount:{USD,"1.00"}, final_capture:true}` + `Prefer: return=representation`, (b) `{amount:{USD,"0.50"}, final_capture:false}` + `Prefer`, (c) 전액 본문 `Prefer` 없음, (d) 본문 `{}` + `Prefer`. 각 호출 직후 주문 조회. (a), (b)는 같은 Request-Id로 한 번 더 재전송. 결과: 16/16 422 `AUTHORIZATION_VOIDED`, 조회 `VOIDED`, captures 0, 재전송 8/8 같은 422
+3. void를 새 Request-Id로 두 번 → 16/16 422 `PREVIOUSLY_VOIDED`(`field=authorization_id`, `location=path`). 같은 V로 재전송 → 204 8/8. `GET /v2/payments/authorizations/{id}` → `VOIDED` 8/8
 
 ### H4: 음성 사냥
 
@@ -393,7 +393,7 @@ authorization 하나(`AUTHORIZE` 주문 1.00 USD, 구매자 승인, `POST /v2/ch
 
 ### H6: 모의 헤더
 
-authorize한 authorization 2개에 capture(전액, `Prefer`)를 헤더 `PayPal-Mock-Response: {"mock_application_codes":"<코드>"}`와 함께 보냈다. `AUTHORIZATION_EXPIRED`, `AUTHORIZATION_VOIDED`, `AUTHORIZATION_ALREADY_CAPTURED` → 각 422 같은 이슈(`AUTHORIZATION_EXPIRED` 설명 "An expired authorization cannot be captured."). `PREVIOUSLY_VOIDED`, `INSTRUMENT_DECLINED` → 각 403 빈 본문. void에 `PREVIOUSLY_VOIDED` → 422. 그 뒤 주문 조회는 authorization `CREATED`, 만료 29일 뒤, 헤더 없는 capture는 201 `COMPLETED`(2/2).
+authorize한 authorization 2개에 capture(전액, `Prefer`)를 헤더 `PayPal-Mock-Response: {"mock_application_codes":"<코드>"}`와 함께 보냈다. `AUTHORIZATION_EXPIRED`, `AUTHORIZATION_VOIDED`, `AUTHORIZATION_ALREADY_CAPTURED` → 각 422 같은 이슈(`AUTHORIZATION_EXPIRED` 설명 "An expired authorization cannot be captured."). `PREVIOUSLY_VOIDED`, `INSTRUMENT_DECLINED` → 각 403 빈 본문. void에 `PREVIOUSLY_VOIDED` → 422. 그 뒤 주문 조회는 authorization `CREATED`, 만료 29일 뒤, 헤더 없는 capture는 201 `COMPLETED`(2/2)
 
 ### webhook 관측 도구 (저장소에 없음)
 

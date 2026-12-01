@@ -39,7 +39,7 @@
 | PayPal 요청 | 0 |
 
 > [!NOTE]
-> 1초 correctness smoke 결과. 지속 부하, 용량, RPS/TPS 성능 비교 또는 SLO 근거 미해당. `completed checkout / 설정 window`는 이 실행의 단순 비율이며 안정 처리량으로 해석 금지. Issue #254/PR #262의 Sandbox E2E는 별도 실행 근거.
+> 1초 correctness smoke 결과. 지속 부하, 용량, RPS/TPS 성능 비교 또는 SLO 근거 미해당. `completed checkout / 설정 window`는 이 실행의 단순 비율이며 안정 처리량으로 해석 금지. Issue #254/PR #262의 Sandbox E2E는 별도 실행 근거
 
 ### 관찰 및 수정
 

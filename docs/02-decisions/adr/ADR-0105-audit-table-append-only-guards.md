@@ -7,7 +7,7 @@
 
 ## 문제
 
-요구사항과 ADR이 추가 전용이라고 쓰는 감사, 이벤트 테이블 16개 가운데 6개는 DB가 UPDATE, DELETE, TRUNCATE를 전혀 막지 않았고, 2개는 행 가드만 있고 TRUNCATE는 막지 않았다(EXP-116 조사 표). 결함이나 수동 SQL이 감사 행을 고치거나 지워도 남는 흔적이 없다. 반대로 문서가 "append-only"라고 쓴 `paypal_webhook_retry_attempt_history`는 운영 코드가 시도 행을 한 번 종결 UPDATE한다(4건).
+요구사항과 ADR이 추가 전용이라고 쓰는 감사, 이벤트 테이블 16개 가운데 6개는 DB가 UPDATE, DELETE, TRUNCATE를 전혀 막지 않았고, 2개는 행 가드만 있고 TRUNCATE는 막지 않았다(EXP-116 조사 표). 결함이나 수동 SQL이 감사 행을 고치거나 지워도 남는 흔적이 없다. 반대로 문서가 "append-only"라고 쓴 `paypal_webhook_retry_attempt_history`는 운영 코드가 시도 행을 한 번 종결 UPDATE한다(4건)
 
 ## 결정
 
@@ -16,7 +16,7 @@
    - TRUNCATE만 더함: `inventory_transfer`, `paypal_webhook_retry_operator_audit`(V1 행 가드의 함수 재사용, 메시지 그대로)
 2. **사용처가 있는 테이블은 가드를 바꾸지 않고 문서를 고친다.** `paypal_webhook_retry_attempt_history`는 "한 번 종결되는 이력"이다(V1 트리거가 `CLAIMED` → 종결 전이만 허용). ADR-0032에 적고 D-116은 소급 수정하지 않는다.
 3. **런타임 역할 회수 목록을 추가 전용 테이블 전부로 넓힌다.** `scripts/db/runtime-role.sql`의 `REVOKE UPDATE, DELETE`가 원장 3개에 더해 감사, 이벤트 12개(위 8개, 빠져 있던 `domain_audit_event`, `paypal_balance_report_run`, `_row`, `_disposition`)를 회수한다. 역할 분리 자체는 ADR-0100대로 옵트인이다.
-4. **시험이 이 테이블을 비우는 길은 하나로 둔다.** 원장용 `LedgerTestReset`을 `AppendOnlyTestReset`으로 바꾸고 정리 DELETE 6건을 그리로 옮긴다(한 연결의 `session_replication_role = replica`, 운영 코드는 쓰지 않음).
+4. **시험이 이 테이블을 비우는 길은 하나로 둔다.** 원장용 `LedgerTestReset`을 `AppendOnlyTestReset`으로 바꾸고 정리 DELETE 6건을 그리로 옮긴다(한 연결의 `session_replication_role = replica`, 운영 코드는 쓰지 않음)
 
 기본값 규칙: 가드는 운영 코드가 하지 않는 문장만 거절하므로 기본 켜짐이 서비스 흐름을 바꾸지 않는다. 비용(INSERT 경로)은 아래 근거와 같다.
 
