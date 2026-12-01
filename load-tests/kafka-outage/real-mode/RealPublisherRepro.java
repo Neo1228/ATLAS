@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -38,6 +39,9 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.ProducerListener;
+import org.springframework.kafka.support.SendResult;
+import org.apache.kafka.clients.producer.ProducerRecord;
 
 public final class RealPublisherRepro {
     static final int PARTITIONS = 3;
@@ -66,6 +70,12 @@ public final class RealPublisherRepro {
      */
     static final double[] CLAIM_LATENCY = latency();
     static final int CLAIM_FIXED_MS = intEnv("CLAIM_FIXED_MS", -1);
+    /**
+     * SEND_TRACE=1이면 `KafkaTemplate.send` 호출 간 최대 간격을 시도마다 기록한다. publisher 클래스는 그대로 두고
+     * 템플릿만 감싼다. 이 값이 키의 v1·v2가 다른 batch로 갈라지는 데 필요한 간격(초 단위)에 못 미치면
+     * 부분 만료 경쟁이 생길 수 없다는 뜻이다.
+     */
+    static final boolean SEND_TRACE = "1".equals(System.getenv("SEND_TRACE"));
     /** 음성 대조군으로 직접 싣는 역행 키 수(0이면 없음). */
     static final int NEG_KEYS = intEnv("NEG_KEYS", 0);
     static final long POLL_MS = 200;
@@ -81,12 +91,43 @@ public final class RealPublisherRepro {
 
     record Event(long seq, UUID workflow, int version) {}
 
+    /** publisher가 부르는 send의 호출 간격만 재는 템플릿. 전송 동작은 부모와 같다. */
+    static final class TracingTemplate extends KafkaTemplate<String, String> {
+        private long lastNanos;
+        private volatile long maxGapMs;
+
+        TracingTemplate(DefaultKafkaProducerFactory<String, String> factory) {
+            super(factory);
+            setProducerListener(new ProducerListener<>() {
+            });
+        }
+
+        @Override
+        public CompletableFuture<SendResult<String, String>> send(ProducerRecord<String, String> record) {
+            long now = System.nanoTime();
+            long previous = lastNanos;
+            lastNanos = now;
+            if (previous != 0) maxGapMs = Math.max(maxGapMs, (now - previous) / 1_000_000);
+            return super.send(record);
+        }
+
+        void resetGap() {
+            lastNanos = 0;
+            maxGapMs = 0;
+        }
+
+        long maxGapMs() {
+            return maxGapMs;
+        }
+    }
+
     /** 한 시행: 메모리 이벤트 로그, cursor, lease, replica마다 운영 publisher 인스턴스(앱 인스턴스 하나에 대응). */
     static final class Trial {
         final String id, topic;
         final List<Event> log = new ArrayList<>();
         final Map<UUID, Integer> phaseOf = new HashMap<>();
         final List<ReservationEventPublisher> publishers = new ArrayList<>();
+        final List<TracingTemplate> templates = new ArrayList<>();
         final List<String> attempts = new ArrayList<>();
         final AtomicBoolean running = new AtomicBoolean(true);
         long cursor;
@@ -128,20 +169,23 @@ public final class RealPublisherRepro {
             return cursor == log.size();
         }
 
-        synchronized String attempt(int replica, int count, boolean ok, long startedAtMs) {
+        synchronized String attempt(int replica, int count, boolean ok, long startedAtMs, long maxSendGapMs) {
             String row = id + "\t" + replica + "\t" + (++attemptNo) + "\t" + count + "\t" + (ok ? "ok" : "failed") + "\t"
-                    + startedAtMs + "\t" + (System.currentTimeMillis() - startedAtMs);
+                    + startedAtMs + "\t" + (System.currentTimeMillis() - startedAtMs) + "\t" + maxSendGapMs;
             attempts.add(row);
             return row;
         }
     }
 
     /** 한 replica(= 앱 인스턴스 하나)의 운영 publisher. 수정 전/후 클래스는 run-real-mode.sh의 클래스패스가 고른다. */
-    static ReservationEventPublisher publisher(String topic) {
+    static ReservationEventPublisher publisher(String topic, Trial trial) {
         ReservationEventConfiguration configuration = new ReservationEventConfiguration();
         DefaultKafkaProducerFactory<String, String> factory =
                 configuration.reservationEventProducerFactory(BOOTSTRAP, SEND_TIMEOUT);
-        KafkaTemplate<String, String> template = configuration.reservationEventKafkaTemplate(factory);
+        KafkaTemplate<String, String> template = SEND_TRACE
+                ? new TracingTemplate(factory)
+                : configuration.reservationEventKafkaTemplate(factory);
+        if (template instanceof TracingTemplate tracing) trial.templates.add(tracing);
         return new KafkaReservationEventPublisher(template, topic, SEND_TIMEOUT);
     }
 
@@ -163,13 +207,19 @@ public final class RealPublisherRepro {
                 while (trial.running.get() && (batch = trial.claimAndRead()) != null) {
                     long startedAtMs = System.currentTimeMillis();
                     boolean ok;
+                    TracingTemplate tracing = null;
+                    if (!trial.templates.isEmpty()) {
+                        tracing = trial.templates.get(replica);
+                        tracing.resetGap();
+                    }
                     try {
                         trial.publishers.get(replica).publish(toEvents(batch));
                         ok = true;
                     } catch (RuntimeException failure) {
                         ok = false;
                     }
-                    trial.attempt(replica, batch.size(), ok, startedAtMs);
+                    trial.attempt(replica, batch.size(), ok, startedAtMs,
+                            tracing == null ? -1 : tracing.maxGapMs());
                     if (!ok) {
                         trial.release();
                         break;
@@ -204,7 +254,7 @@ public final class RealPublisherRepro {
         }
         for (Trial t : trials) {
             for (int r = 0; r < REPLICAS; r++) {
-                t.publishers.add(publisher(t.topic));
+                t.publishers.add(publisher(t.topic, t));
                 int replica = r;
                 Thread thread = new Thread(() -> relay(t, replica), "relay-" + t.id + "-" + r);
                 thread.setDaemon(true);
@@ -292,7 +342,8 @@ public final class RealPublisherRepro {
             }
         }
         Files.writeString(OUT.resolve("steps-" + ARM + ".tsv"), table.toString(), StandardCharsets.UTF_8);
-        StringBuilder attempts = new StringBuilder("trial\treplica\tattempt\tcount\tresult\tstarted_at_ms\tduration_ms\n");
+        StringBuilder attempts =
+                new StringBuilder("trial\treplica\tattempt\tcount\tresult\tstarted_at_ms\tduration_ms\tmax_send_gap_ms\n");
         for (Trial t : trials) for (String row : t.attempts) attempts.append(row).append('\n');
         Files.writeString(OUT.resolve("attempts-" + ARM + ".tsv"), attempts.toString(), StandardCharsets.UTF_8);
         if (!draws.isEmpty()) Files.writeString(OUT.resolve("draws-" + ARM + ".txt"), String.join("\n", draws) + "\n");
