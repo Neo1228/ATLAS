@@ -249,7 +249,7 @@ curl -X POST http://127.0.0.1:8082/api/internal/order-inventory/reservations \
   -d '{"orderId":"00000000-0000-0000-0000-000000000101","allocations":[{"fulfillmentLocationId":"00000000-0000-0000-0000-000000000001","items":[{"sellerId":"00000000-0000-0000-0000-000000000011","skuId":"SKU-A","quantity":1}]},{"fulfillmentLocationId":"00000000-0000-0000-0000-000000000002","items":[{"sellerId":"00000000-0000-0000-0000-000000000012","skuId":"SKU-B","quantity":1}]}]}'
 ```
 
-저장소에 추적되는 [`load-tests/distributed-coordinator.js`](../load-tests/distributed-coordinator.js) profile은 기본값이 `RATE=1000`(order/s), `DURATION=30s`, `LOCATIONS=2`, `MAX_VUS=1000`. order당 SKU line 3개를 location 2개에 나누므로 초당 최대 2,000건의 remote reservation call을 생성. 두 service token은 각각 32자 이상이어야 . K6는 unique `RUN_ID`로 seller-scoped stock을 seed하고 HTTP status별 응답, p95/p99, reserved/pending/rejected 수, stock conservation을 기록. `DB_CONTAINER`를 설정하면 실제 iteration 수와 DB workflow 수를 대조하고, backlog가 모두 `RESERVED`로 수렴할 때까지 대기. Dropped iteration은 별도로 보고하며 `K6_CPUS`·`K6_MEMORY`로 부하 생성기 자원 제한 가능. 합성 profile이며 production capacity·SLO 대상 제외. 측정 결과는 [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md)에 있고, JSON은 `.local/distributed-fulfillment/k6/`에만 잔존.
+저장소에 추적되는 [`load-tests/distributed-coordinator.js`](../load-tests/distributed-coordinator.js) profile은 기본값이 `RATE=1000`(order/s), `DURATION=30s`, `LOCATIONS=2`, `MAX_VUS=1000`. order당 SKU line 3개를 location 2개에 나누므로 초당 최대 2,000건의 remote reservation call을 생성. 두 service token은 각각 32자 이상 필요. K6는 unique `RUN_ID`로 seller-scoped stock을 seed하고 HTTP status별 응답, p95/p99, reserved/pending/rejected 수, stock conservation을 기록. `DB_CONTAINER`를 설정하면 실제 iteration 수와 DB workflow 수를 대조하고, backlog가 모두 `RESERVED`로 수렴할 때까지 대기. Dropped iteration은 별도로 보고하며 `K6_CPUS`·`K6_MEMORY`로 부하 생성기 자원 제한 가능. 합성 profile이며 production capacity·SLO 대상 제외. 측정 결과는 [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md)에 있고, JSON은 git-ignore된 로컬 산출물 디렉터리에만 잔존.
 
 `TRANSPORT_RETRIES=1`을 별도 실행에 지정하면 HTTP status 0 또는 5xx 뒤에 같은 요청 본문과 `Idempotency-Key`로 최대 한 번 재시도. 최대 2회까지 설정 가능, 기본값 0, 기본 capacity profile 결과와 분리해 해석. 재시도 횟수·회복 여부·status별 응답을 요약에 기록해 응답 유실 후에도 workflow가 단일 건으로 수렴하는지 확인.
 
@@ -555,7 +555,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 - 같은 세션 교차 비교(EXP-062·063)에서 precheck와 Redis gate의 처리량은 1,000/s와 보강 jar의 2,000/s에서 run 간 잡음(A/A 대조 4.2%) 안. EXP-062의 Redis 팔 2회(1,501/s, 1,683/s)는 `fail_open`을 동반했으나, 보강 jar에서는 13회 모두 `fail_open` 0회라 미재현(원인 미확정).
 - EXP-062·063은 Apple M3 Pro, Colima VM 8 vCPU에서 컨테이너 CPU 한도 합이 vCPU를 넘는 과할당 조건. 모든 구성요소가 한 호스트에 존재.
 
-재현에는 Docker, JDK 25, `python3`가 필요하고 두 JAR 선생성 필요(compose가 `build/libs`의 JAR bind mount 필요). 스크립트는 격리된 임시 container/network만 쓰며 종료 시 정리. 결과는 git-ignore된 `.local/` 아래에만 쓰므로 저장소에서 원본 결과를 내려받을 수 부재.
+재현에는 Docker, JDK 25, `python3`가 필요하고 두 JAR 선생성 필요(compose가 `build/libs`의 JAR bind mount 필요). 스크립트는 격리된 임시 container/network만 쓰며 종료 시 정리. 결과는 git-ignore된 로컬 산출물 디렉터리에만 쓰므로 저장소에서 원본 결과를 내려받을 수 부재.
 
 ```sh
 ./gradlew --no-daemon :atlas-inventory-location:bootJar :atlas-application:bootJar
@@ -581,7 +581,7 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 | `LOCATION_CPUS` | `1` | inventory-location container CPU 한도 |
 | `APP_POOL_SIZE` | `10` | 애플리케이션 Hikari 최대 pool 크기(`SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`) |
 | `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN` | 설정하지 않으면 애플리케이션 기본값(`PT0.2S`, `PT2S`) | 환경에 설정하면 Redis gate에 그대로 전달 |
-| `OUT` | `.local/hot-sku-coordinator/<timestamp>` | 결과 디렉터리 |
+| `OUT` | 로컬 산출물 디렉터리(타임스탬프별 하위 경로) | 결과 디렉터리 |
 
 위 결과는 모두 **단일 호스트 탐색적 측정**이며 운영 처리량·SLO·용량 보장이 미해당. Redis 지연·장애 격리는 같은 호스트 안 container 사이의 조건에서만 관찰.
 
