@@ -16,7 +16,7 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**.
 
 - 본체(파랑): application, 주 PostgreSQL, 개발용 메일 서버. 모듈 7개가 한 프로세스에서 실행
 - 선택 영역(회색): 재고 예약, 결제, Redis, Kafka. 설정으로만 동작하며 기본값은 비활성
-- 기동 대상: 기본은 PostgreSQL. application, 메일 서버는 `observability`, `loadtest`, `edge-cache` 프로파일, 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일에서 기동
+- 기동 대상: 기본은 PostgreSQL. application과 메일 서버는 `observability` / `loadtest` / `edge-cache` 프로파일에서 기동, 카탈로그 캐시는 `edge-cache`, 초록 영역은 `observability` 프로파일
 - 아이콘: Spring, Redis는 [Technology Logos](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/maeddes/technology-logos.excalidrawlib)(maeddes), Prometheus, Grafana는 [Redis Grafana](https://github.com/excalidraw/excalidraw-libraries/blob/297a349eaff859e678f78d4dbc8e68df5fce42e5/libraries/mikhailredis/redis-grafana.excalidrawlib)(mikhailredis) 라이브러리
 - 아이콘 라이선스: [excalidraw-libraries](https://github.com/excalidraw/excalidraw-libraries), MIT, Copyright (c) 2020 Excalidraw. 각 제품 상표는 소유자 귀속
 
@@ -86,7 +86,7 @@ DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.
 - 이전 버전 로컬 DB: Flyway 이력 불일치 → `docker compose down -v`로 볼륨 삭제 후 재기동
 - 이후 변경: 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가
 
-선택 구성: PayPal Payouts, 독립 inventory-location 실행, 부하 측정, 핫 SKU gate, Kafka relay.
+선택 구성: PayPal Payouts / 독립 inventory-location 실행 / 부하 측정 / 핫 SKU gate / Kafka relay.
 
 설정과 절차는 [운영 가이드](docs/operations-guide.md) 참조.
 
@@ -150,7 +150,7 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 
 분산 이행 8단계별 근거 상태. 4단계의 hot SKU gate는 4a로 분리.
 
-- 상태: `검증 완료`(근거 문서, 테스트, 실험 존재), `부분`(일부만 근거), `미구현`
+- 상태: `검증 완료`(근거 문서와 테스트, 실험 존재) / `부분`(일부만 근거) / `미구현`
 - 한계: 실험은 모두 로컬 단일 호스트 탐색적 측정. 운영 보장 대상 제외
 - 원본: 측정값, 조건, 한계를 단계별로 적은 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조
 

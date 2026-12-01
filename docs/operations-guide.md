@@ -1,13 +1,13 @@
 # 기능 상세와 운영 가이드
 
-ATLAS 기능별 API 동작, 설정 키, 장애 대응, 복구 절차를 모은 운영 문서. 로컬 실행이나 운영 중 특정 동작의 확인, 조정 방법을 찾는 독자 기준.
+ATLAS의 기능별 API 동작과 설정 키, 장애 대응과 복구 절차를 모은 운영 문서. 로컬 실행이나 운영 중 특정 동작의 확인, 조정 방법을 찾는 독자 기준.
 
 표기:
 
 - ADR(설계 결정 기록), EXP(실험 기록), D-번호(결정 로그 항목)
 - SLO(서비스 수준 목표), RPO/RTO(복구 시점, 시간 목표)
 
-[README](../README.md)에서 옮긴 기능, 운영 절차 모음. 실행에 필요한 최소 절차는 README에 남기고, 기능별 API 동작, 설정, 장애 대응은 이 문서에 기록하되 상대 링크 기준 경로는 `docs/`.
+[README](../README.md)에서 옮긴 기능과 운영 절차 모음. 실행에 필요한 최소 절차는 README에 남기고, 기능별 API 동작과 설정, 장애 대응은 이 문서에 기록하되 상대 링크 기준 경로는 `docs/`.
 
 ## 기능 상세 (API 동작)
 
@@ -15,7 +15,7 @@ Buyer, Seller API의 동작과 접근 조건.
 
 Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 Campaign, cart 주문 요약을 keyset cursor로 조회. 기본 limit 10, 최대 100; 상세는 `GET /api/orders/{orderId}`.
 
-- Buyer 관심 상품 목록은 `GET /api/buyers/{buyerRef}/wishlist`로 페이지 조회, `POST`/`DELETE /api/buyers/{buyerRef}/wishlist/products/{productId}`로 멱등 저장, 삭제. 본인 계정만 접근, 장바구니, 재고 예약과 분리
+- Buyer 관심 상품 목록은 `GET /api/buyers/{buyerRef}/wishlist`로 페이지 조회하고 `POST`/`DELETE /api/buyers/{buyerRef}/wishlist/products/{productId}`로 멱등 저장, 삭제. 본인 계정만 접근, 장바구니와 재고 예약에서 분리
 - Verified buyer 상품 리뷰는 배송 완료된 본인 주문 상품에만 작성 가능: `POST /api/buyers/{buyerRef}/reviews`; 공개 평점, 리뷰 페이지는 `GET /api/products/{productId}/reviews`
 - 반품은 배송 완료 후 구매자 요청, Seller 수령, 검수
   - 구매자는 `GET /api/buyers/{buyerRef}/orders/{orderId}/returns`로 자신의 주문 반품 목록, 단계별 상태 조회(`returnId` 없이)
@@ -55,13 +55,13 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - 선택: `ATLAS_LLM_API_KEY`(필요한 공급자만)
   - key는 `.env로컬 산출물`에만 두고 커밋, 로그 금지. 활성 상태에서 base URL, model 부재 시 기동 실패
   - 조정 값(기본)
-    - 연결: `atlas.llm.connect-timeout`(PT2S), `atlas.llm.read-timeout`(PT30S), `atlas.llm.max-attempts`(2, 연결 실패, 429, 502, 503, 504만 재시도)
+    - 연결: `atlas.llm.connect-timeout`(PT2S) / `atlas.llm.read-timeout`(PT30S) / `atlas.llm.max-attempts`(2, 재시도 대상은 연결 실패와 429/502/503/504)
     - 대화: `atlas.assistant.conversation-token-budget`(30000, 대화별), `atlas.assistant.max-completion-tokens`(600)
     - 실행: `atlas.assistant.max-rounds`(5), `atlas.assistant.max-tool-calls`(8), `atlas.assistant.history-messages`(40)
   - 비용 상한: 토큰 상한 × 모델 단가로 환산(대화당 최대 = 예산 + 호출 1회 프롬프트)
   - 구매자 API(본인 `buyerRef`만): `PUT /api/buyers/{buyerRef}/assistant/spending-cap` `{"capWon": 1~100000000}`, `GET`, `DELETE` 같은 경로. 상한 부재 시 비서의 checkout 미시작
   - 대화: `POST /api/buyers/{buyerRef}/assistant/turns` `{"conversationId": null|<uuid>, "message": "...", "confirmedTotalWon": <선택>}`
-    - 응답의 `cart`(서버 계산 장바구니), `paymentApprovalUrl`(PayPal 승인 링크), `toolCalls`(도구별 `EXECUTED`, `REFUSED`, `FAILED`와 사유), `replyReplaced`가 정본
+    - 응답의 `cart`(서버 계산 장바구니) / `paymentApprovalUrl`(PayPal 승인 링크) / `toolCalls`(도구별 `EXECUTED` / `REFUSED` / `FAILED`와 사유) / `replyReplaced`가 정본
     - 앱은 금액을 `reply` 문장이 아닌 `cart.totalWon`으로 표시
   - 결제 시작 순서: 합계 표시, 구매자 확인, `confirmedTotalWon` 전송, `start_checkout`
     - 구매자 확인: 비서가 `preview_checkout`으로 `cart.totalWon`을 표시하면 앱이 구매자에게 확인받고 다음 차례 요청에 `confirmedTotalWon` 전송
@@ -100,7 +100,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
 
 메일 발송은 알림 outbox가 기본, SMTP timeout 5초.
 
-- SMTP 연결, 읽기, 쓰기 timeout은 기본 5초(`ATLAS_SMTP_CONNECT_TIMEOUT_MS`, `ATLAS_SMTP_READ_TIMEOUT_MS`, `ATLAS_SMTP_WRITE_TIMEOUT_MS`)
+- SMTP 연결/읽기/쓰기 timeout은 기본 5초(`ATLAS_SMTP_CONNECT_TIMEOUT_MS`, `ATLAS_SMTP_READ_TIMEOUT_MS`, `ATLAS_SMTP_WRITE_TIMEOUT_MS`)
   - 이전에는 설정 부재로 무한 대기
   - 0은 무한이므로 미사용
 - 기본(`ATLAS_ACCOUNT_NOTIFICATION_OUTBOX_ENABLED=true`, 설정하지 않아도 켜짐)
@@ -129,7 +129,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
 
 ## Seller 계정 정지·폐쇄의 판매·환불·지급 효과 (ADR-0112)
 
-정지, 폐쇄는 판매, 결제 제출, 지급 송금을 막고, 완료 주문은 운영자 환불 경로로 반환.
+정지와 폐쇄는 판매, 결제 제출과 지급 송금을 막고, 완료 주문은 운영자 환불 경로로 반환.
 
 - 정지(`POST /api/internal/accounts/{accountId}/suspension`)나 본인 폐쇄로 Seller에 연결된 계정이 `DISABLED`가 되면 즉시 적용
   - 새 checkout은 `409 PRODUCT_NOT_ORDERABLE`, 정지 전 생성 checkout의 결제 제출은 `409 CONFLICT`(예약은 checkout 만료 sweep이 해제)
@@ -222,10 +222,10 @@ LIMIT 20;
 - 예외 하나: 정지 Seller 주문의 운영자 환불은 `order_refund_request`가 Seller 환불과 같은 표라 트리거 미적용
   - 기록: 환불 예약과 같은 transaction에서 `event_type = 'ORDER_REFUND_BY_OPERATOR'`(`aggregate_type = 'order'`)로 직접 한 행(ADR-0112)
 - 열
-  - 시각, 원본: `occurred_at`(원본 `created_at`), `source_table`, `source_id`(원본 행), `tx_id`
+  - 시각, 원본: `occurred_at`(원본 `created_at`) / `source_table` / `source_id`(원본 행) / `tx_id`
   - 사건: `event_type`(예: `ACCOUNT_SUSPEND`, `PAYOUT_<action>`, `BALANCE_REPORT_<disposition>`)
   - 대상: `aggregate_type`, `aggregate_id`(예: `payout`/지급 ID, `account`/계정 ID)
-  - 행위자, 본문: `actor`(원본에 없으면 NULL), `payload`(원본 행에서 `reason`, `idempotency_key`, `request_facts_sha256`를 뺀 jsonb)
+  - 행위자, 본문: `actor`(원본에 없으면 NULL) / `payload`(원본 행에서 `reason` / `idempotency_key` / `request_facts_sha256`를 뺀 jsonb)
 - 운영자별 조치: `SELECT occurred_at, event_type, aggregate_type, aggregate_id FROM domain_audit_event WHERE actor = '<account id>' ORDER BY occurred_at DESC LIMIT 100;`
 - 대상별 이력: `SELECT occurred_at, event_type, actor FROM domain_audit_event WHERE aggregate_type = 'payout' AND aggregate_id = '<payout id>' ORDER BY occurred_at;` 사유 원문은 `source_table`, `source_id`로 원본에서 조회
 - 소비자 연결 시 ADR-0067과 같이 `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 범위까지만 읽어 커밋 순서 역전 회피
@@ -239,7 +239,7 @@ LIMIT 20;
 감사, 이벤트 8개 테이블을 DB 트리거가 보호하며 항상 활성.
 
 - 항상 활성
-  - 운영 코드가 UPDATE, DELETE, TRUNCATE하지 않는(사용처 0건, EXP-116) 감사, 이벤트 테이블 8개를 V7 원장과 같은 방식으로 DB가 보호
+  - 운영 코드가 UPDATE/DELETE/TRUNCATE하지 않는(사용처 0건, EXP-116) 감사, 이벤트 테이블 8개를 V7 원장처럼 DB가 보호
   - 행 단위 `BEFORE UPDATE OR DELETE`와 문장 단위 `BEFORE TRUNCATE` 트리거가 SQLSTATE `P0001`로 거절
   - 슈퍼유저, 소유 계정도 동일
   - 새로 가드한 6개(`<테이블>_is_append-only`)
@@ -256,7 +256,7 @@ LIMIT 20;
 - 정정(break-glass): 감사 행은 고치지 않는 원칙
   - 꼭 필요하면 소유 계정으로 한 트랜잭션에서 `ALTER TABLE <테이블> DISABLE TRIGGER <테이블>_append_only;` 실행, 수정, `ENABLE TRIGGER`, `COMMIT`(원장 정정 절과 같은 순서)
   - 사유와 문장을 변경 기록에 기록
-- 런타임 역할 분리(옵트인)를 쓰면 V11 적용 뒤 `scripts/db/runtime-role.sql`을 다시 실행. 이 스크립트가 원장 3개와 감사, 이벤트 12개(위 8개, `domain_audit_event`, `paypal_balance_report_run`, `_row`, `_disposition`)의 UPDATE, DELETE를 런타임 역할에서 회수
+- 런타임 역할 분리(옵트인)를 쓰면 V11 적용 뒤 `scripts/db/runtime-role.sql`을 다시 실행. 이 스크립트가 원장 3개와 감사 및 이벤트 12개(위 8개 / `domain_audit_event` / `paypal_balance_report_run` / `_row` / `_disposition`)의 UPDATE/DELETE를 런타임 역할에서 회수
 - 롤백: `psql -v ON_ERROR_STOP=1 -1 -f scripts/db/rollback/V11__undo_audit_append_only_guards.sql`(소유 계정)
   - 범위: V11의 트리거 14개와 함수 1개만 삭제. V1의 행 가드와 데이터는 기록
   - 재적용: 마지막 줄이 `flyway_schema_history`의 V11 행을 지워 같은 이미지가 다시 V11을 적용
@@ -269,11 +269,11 @@ LIMIT 20;
 권고는 읽기 전용이며 돈 이동과 무관. 기본은 결정 규칙.
 
 - 요청 본문
-  - `reason`: `CHANGED_MIND`, `DEFECTIVE`, `DAMAGED_IN_DELIVERY`, `WRONG_ITEM`, `NOT_AS_DESCRIBED`, `OTHER` 중 하나
+  - `reason`: `CHANGED_MIND` / `DEFECTIVE` / `DAMAGED_IN_DELIVERY` / `WRONG_ITEM` / `NOT_AS_DESCRIBED` / `OTHER` 중 하나
   - `note`: 선택, 500자 이하. `reason`이 있을 때만 수신(없으면 400, DB 제약 `order_return_reason_note_check`도 차단)
 - 멱등: 같은 `Idempotency-Key` 재요청은 사유, 텍스트까지 동일 요구. 다르면 409
 - 판매자 권고 요청: `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation`에 줄마다 상태 하나씩 전송(`{"items":[{"orderItemId":"…","condition":"OPENED"}]}`)
-  - 상태: `UNOPENED`, `OPENED`, `USED`, `DAMAGED`, `DEFECT_CONFIRMED`, `NOT_RETURNED`
+  - 상태: `UNOPENED` / `OPENED` / `USED` / `DAMAGED` / `DEFECT_CONFIRMED` / `NOT_RETURNED`
   - 거절: 수령 전이거나 검수 결과가 이미 있으면 409
 - 응답 필드
   - 결정: `decision`(`APPROVE_FULL`/`APPROVE_PARTIAL`/`REJECT`/`HUMAN_REVIEW`), 근거 코드 `reasons`
@@ -304,7 +304,7 @@ CSV 한 파일을 업로드해 report와 capture/refund를 exact ID로 대조하
 
 - PayPal merchant portal에서 내려받은 Balance Reconciliation report CSV의 단일 파일 업로드 지원. 공식 [Balance report 문서](https://developer.paypal.com/reports/balance)와 [공개 CSV sample](https://www.paypalobjects.com/ppdevdocs/Sample-Balance%20Report-CCOP.csv) 기준의 header-driven parsing
 - `POST /api/internal/settlement/paypal/balance-report/reconciliation`의 multipart `report` 필드로 업로드
-  - 응답에 report SHA-256, 행별 `MATCHED`, `UNMATCHED`, `DUPLICATE`, `MISMATCH`, PayPal `Transfer ID` 참조 포함
+  - 응답에 report SHA-256, 행별 `MATCHED` / `UNMATCHED` / `DUPLICATE` / `MISMATCH`, PayPal `Transfer ID` 참조 포함
   - Gross amount와 report에 포함된 fee/net amount도 행 결과에 보존
 - 기본 비활성: Account-sensitive 결과 보호
 - 활성화 설정: `ATLAS_SETTLEMENT_REPORT_OPERATOR_ENABLED=true`, 전용 `ATLAS_SETTLEMENT_REPORT_OPERATOR_USERNAME`, 최소 32-character `ATLAS_SETTLEMENT_REPORT_OPERATOR_PASSWORD`
@@ -754,7 +754,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 
 ## 결제 DB 복제 (C4, ADR-0106)
 
-결제 시도, 복구 job, 원장이 있는 DB는 동기 정족수 복제를 전제(`✓ 결정(가정)`, [ADR-0106](02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), 측정은 [EXP-117](03-experiments/EXP-117-distributed-upgrade-candidates-reproduction.md) C4 절).
+결제 시도와 복구 job, 원장이 있는 DB는 동기 정족수 복제를 전제(`✓ 결정(가정)`, [ADR-0106](02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), 측정은 [EXP-117](03-experiments/EXP-117-distributed-upgrade-candidates-reproduction.md) C4 절).
 
 - 구성: standby 2대(`s1`, `s2`). primary에 `synchronous_standby_names = 'ANY 1 (s1, s2)'`, `synchronous_commit = on`
 - 가용성: standby 1대가 끊겨도 쓰기 계속. 커밋은 남은 1대가 받은 뒤 확인
@@ -950,7 +950,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 - 기준선: PostgreSQL만 쓰는 구성은 500/s까지 dropped 0으로 요청률 추종
 - 한계: 1,000/s에서 completed/s 383.0~525.0(n=3)으로 하락. 거절 주문당 order DB transaction은 약 5.6~5.9개
 - 대응: workflow 생성 전에 요청을 앞단에서 거절하는 선택 기능
-- 근거: 측정 요약은 아래 표, 조건, 해석 한계는 [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), 결정은 [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md)
+- 근거: 측정 요약은 아래 표, 조건과 해석 한계는 [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md) / [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md) / [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), 결정은 [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md)
 - 경계: gate는 거절 비용을 앞으로 옮길 뿐. 재고 정합성의 정본은 계속 inventory-location의 조건부 UPDATE
 - 기본값: 모두 비활성
 
@@ -1003,7 +1003,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
   - 기준선의 1,000/s 반복 범위 자체가 383.0~525.0
   - 방어 가능한 결론은 "거절 주문이 durable 쓰기를 만든다"와 "그 쓰기를 없애면 포화 지점이 크게 밀린다"는 자릿수 수준
 - 교차 비교(EXP-062, 063): 두 방식의 처리량 차이는 run 간 잡음(A/A 대조 4.2%) 안
-  - 조건: precheck, Redis gate 1,000/s, 보강 jar 2,000/s
+  - 조건: precheck / Redis gate 1,000/s / 보강 jar 2,000/s
 - 미재현: EXP-062의 Redis 팔 2회(1,501/s, 1,683/s)는 `fail_open`을 동반했으나 보강 jar에서는 13회 모두 `fail_open` 0회(원인 미확정)
 - EXP-062, 063은 Apple M3 Pro, Colima VM 8 vCPU에서 컨테이너 CPU 한도 합이 vCPU를 넘는 과할당 조건. 모든 구성요소가 한 호스트에 존재
 
@@ -1062,7 +1062,7 @@ curl -X POST "$BASE/api/skus/$SELLER_ID/$SKU_ID/queue-tickets" \
 ```
 
 - 응답
-  - 식별, 상태: `ticketId`, `status`, `position`, `waitingAhead`
+  - 식별, 상태: `ticketId` / `status` / `position` / `waitingAhead`
   - 대기: `estimatedWaitSeconds`, `retryAfterSeconds`
 - `estimatedWaitSeconds`: `ceil(position / K) × TTL` 상한. 확정 시간 미해당
 
@@ -1239,7 +1239,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 
 주문, 재고, 결제를 분산 구성으로 옮기는 8단계 각각의 근거와 남은 공백. 4단계의 hot SKU gate는 4a로 분리.
 
-- 상태: `검증 완료`(근거 문서, 테스트, 실험 존재), `부분`(일부만 근거), `미구현`
+- 상태: `검증 완료`(근거 문서와 테스트, 실험 존재) / `부분`(일부만 근거) / `미구현`
 - 해석: 실험은 모두 로컬 단일 호스트의 탐색적 측정이라 운영 보장 대상 제외. 수치는 각 문서의 조건(workload, n, 환경)과 함께 해석
 
 테스트 baseline: `./gradlew clean check --no-build-cache --rerun-tasks --no-daemon` 기준 746건.
@@ -1286,11 +1286,11 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
   - prepared statements: PgBouncer `max_prepared_statements`를 0보다 크게 유지. 0이면 PgJDBC가 `prepared statement "S_1" does not exist`로 실패
   - 근거: [sizing-envelope](02-decisions/sizing-envelope.md) 3.4, EXP-118 H5
 - **노드 시계: NTP 동기화.**
-  - 앱 시계 사용: 표 만료, 주문 만료, location 예약, 계정 토큰 기한, location workflow lease. 다른 인스턴스의 앱 시계로 비교하므로 시계 차이만큼 이르거나 늦게 만료
+  - 앱 시계 사용: 표 만료 / 주문 만료 / location 예약 / 계정 토큰 기한 / location workflow lease. 다른 인스턴스의 앱 시계로 비교하므로 시계 차이만큼 이르거나 늦게 만료
   - 위험: location claim이 시계 차이나 프로세스 정지로 lease를 잃어도 기록하지 못한 CLAIMED 미처리(EXP-117 G1, ADR-0107)
   - 예외: lease(결제 복구, 웹훅 재시도, 지급 dispatch)는 DB 시계라 영향 부재
 - **인스턴스별 한도는 클러스터에서 N배다.** `ATLAS_PAYPAL_BULKHEAD_MAX_CONCURRENT_CALLS`, `ATLAS_ORDER_INVENTORY_RESERVATION_BULKHEAD_MAX_CONCURRENT_CALLS`, 품절 음성 캐시, 환율 캐시는 인스턴스마다 따로 집계. 외부 quota를 지키려면 설정값을 전체 ÷ 인스턴스 수로 배분
-- **게이지는 `sum`이 아니라 `max`로 본다.** `atlas.account.notification.*`, `atlas.db.*`, `settlement.ledger.audit.*`, 지급 위험, 반품 검수 게이지는 인스턴스마다 같은 DB 전체 값 산출
+- **게이지는 `sum`이 아니라 `max`로 본다.** `atlas.account.notification.*` / `atlas.db.*` / `settlement.ledger.audit.*` / 지급 위험 / 반품 검수 게이지는 인스턴스마다 같은 DB 전체 값 산출
 - **rolling 순서.**
   - 수신: 새 jar가 기동하며 migration을 적용하는 동안 old jar는 계속 요청을 수신
   - 호환: Flyway는 old jar가 모르는 새 migration을 무시하므로 old jar 재기동도 정상
@@ -1411,7 +1411,7 @@ Admission ticket 만료는 keyset cursor bounded sweep.
 - 기존 대상 유형과 endpoint 식별자: managed bucket의 provider/account/region/bucket. remote POSIX/SSH는 host와 경로
 - 별도 failure domain 증거: DB VM/계정/region과 backup target이 공유하지 않는 장애 도메인, 그리고 검증 방법
 - 인증 주입 방법: workload identity, 단기 자격 증명 또는 repo 밖 secret mount 중 승인된 수단과 test VM에서의 접근 허가
-- 보존 기간(일), 보존할 base backup 수, 월 저장, 요청, egress 비용 상한과 통화, 비용 승인자
+- 보존 기간(일) / 보존할 base backup 수 / 월 저장 / 요청 / egress 비용 상한과 통화 / 비용 승인자
 - 현재 workload로 추정한 WAL bytes/day 또는 이를 안전하게 측정할 소유자와 승인된 측정 창
 
 - 선택지

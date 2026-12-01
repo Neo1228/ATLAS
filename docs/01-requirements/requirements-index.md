@@ -61,7 +61,7 @@ ATLAS의 기능, 비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 ### 목적과 장기 범위 — 목표 확정, 후속 업무 상세·순서 미정
 
-- 목적: **PayPal AI Hackathon** 참가용 full e-commerce platform. Catalog, 구매, 결제, fulfillment 흐름과 transaction 정합성까지 구현, 검증
+- 목적: **PayPal AI Hackathon** 참가용 full e-commerce platform. Catalog / 구매 / 결제 / fulfillment 흐름과 transaction 정합성까지 구현하고 검증
 - 현재 구현: Catalog/category/channel availability, Buyer-wide Cart와 multi-Seller Order
 - 현재 구현(계속): Campaign admission, location inventory, PayPal Sandbox, account/JWT
 - 현재 구현(계속): shipment/return, internal settlement ledger와 statement
@@ -78,7 +78,7 @@ ATLAS의 기능, 비기능 요구사항과 업무 규칙, 미결정 질문을 �
 
 장기 범위와 현재 경계:
 
-- 결제 provider는 PayPal Sandbox; provider operation, order, fulfillment 상태는 분리. 확정 결과만 내부 ledger와 재고에 반영 ([D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0029](../02-decisions/adr/ADR-0029-order-payment-recovery-contract.md))
+- 결제 provider는 PayPal Sandbox; provider operation / order / fulfillment 상태는 분리. 확정 결과만 내부 ledger와 재고에 반영 ([D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0029](../02-decisions/adr/ADR-0029-order-payment-recovery-contract.md))
 
 확정된 경계:
 
@@ -147,7 +147,7 @@ Q-006 관련 기록:
   - 부하: 대기열, inventory hold, 자원 포화
   - 정합성: oversell invariant
   - 위 값은 합격 SLO, 처리 용량 목표에서 제외
-- 미정: burst factor, duration, arrival curve, think time, 단계별 기간
+- 미정: burst factor / duration / arrival curve / think time / 단계별 기간
 - 미정: concurrency, test environment, data shape
 
 <a id="business-rules-and-domain-invariants"></a>
