@@ -61,7 +61,8 @@
 - 오염: 창 시작·끝 load1 > 8 또는 다른 `atlasexp` 라벨 스택이 떠 있으면 그 쌍을 판정에서 제외
 - 추가 사전 등록(측정 전, 00:05):
   - 호스트가 이미 load1 > 8인 시간대에는 clean 쌍 미발생
-  - 같은 라운드의 A·B 셀은 번갈아 돌아 공변량이 상쇄되고 판정은 절대값이 아니라 쌍 비 → **다른 라벨 스택이 없고 같은 라운드 두 셀의 load1 최대값 비가 1.2 이하**이면 `pair_valid` 쌍으로 판정에 사용
+  - 같은 라운드의 A·B 셀은 번갈아 돌아 공변량이 상쇄되고, 판정은 절대값이 아니라 쌍 비
+  - **다른 라벨 스택이 없고 같은 라운드 두 셀의 load1 최대값 비가 1.2 이하**이면 `pair_valid` 쌍으로 판정에 사용
   - 표에는 clean과 pair_valid를 나눠 적고, 결론에 어느 기준의 쌍 수를 썼는지 명시
 
 ### 사전 등록한 가설과 수치 반증 조건
@@ -86,10 +87,13 @@
 
 ### 방법
 
-하네스: `load-tests/settlement/statement-parallel-load.sh` (+ `statement-parallel-load-driver.sql`, `statement-parallel-load-explain.sql`). EXP-133의 `ledger-lock-wait.sh`와 같은 컨테이너·시드·셀 규약을 쓰되, 독자를 잔액 문장 하나가 아니라 **정산서 요청 전체**(세 문장 트랜잭션)로 바꾸고 arm을 병렬 GUC로 교체.
+하네스: `load-tests/settlement/statement-parallel-load.sh` (+ `statement-parallel-load-driver.sql`, `statement-parallel-load-explain.sql`).
+
+EXP-133의 `ledger-lock-wait.sh`와 같은 컨테이너·시드·셀 규약을 쓰되, 독자를 잔액 문장 하나가 아니라 **정산서 요청 전체**(세 문장 트랜잭션)로 확장. arm은 병렬 GUC로 교체.
 
 - 원장 시드: 판매자 A·B와 배경 판매자에 EXP-114 비율로 분개·항목·배분을 삽입(checkout 분개는 `seller_id` NULL + 배분 행, 나머지는 `seller_id` 지정). `session_replication_role = replica`로 적재하고, 적재 뒤 차대 불균형 0건과 판매자별 항목 수를 확인
-- 정확성(시간 측정 밖): 두 판매자의 30일·전체·400~370일 전 기간의 세 문장 출력과 행 수를 A/B arm에서 비교해 동일 여부를 확인하고, 원장 차대 균형을 확인
+- 정확성(시간 측정 밖): 두 판매자의 30일·전체·400~370일 전 기간의 세 문장 출력과 행 수를 A/B arm에서 비교
+- 이어 원장 차대 균형 확인
 - 계획 증거: `statement-parallel-load-explain.sql`이 두 판매자 × 세 문장 × (기본, 병렬 비활성)의 `EXPLAIN (ANALYZE, BUFFERS)` 기록. 병렬 노드 수, 계획 시간, 버퍼를 이 문서 표로 이전
 - 지표:
   - 쓰기 tps, p50·p95·p99(`total_ms`), `lock_wait_ms` 분포
@@ -222,7 +226,8 @@
 
 **H1·H3·H4 지지, H2 반증 → `max_parallel_workers_per_gather = 0` 미적용, 코드 변경 0건.**
 
-- H2 수치: 쓰기 p95 A/B 0.986(100k)·0.994(1m), tps B/A 0.966·0.961로 모두 1.10 미만, 락 대기 p95 A/B 1.000·0.991
+- H2 수치: 쓰기 p95 A/B 0.986(100k)·0.994(1m), tps B/A 0.966·0.961로 모두 1.10 미만
+- 락 대기 p95 A/B 1.000·0.991
 
 - **추가 관찰(판정 미사용):** 정산서 합계 문장의 단일 실행은 병렬 계획에서 더 느린 값(1m 858 대 644 ms)
 - 4독자 셀의 요청 p95에는 드러나지 않았고, 이번 결정은 쓰기 손실 여부라서 판정에서 제외
