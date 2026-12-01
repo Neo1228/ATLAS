@@ -241,7 +241,8 @@ public final class RealPublisherRepro {
         Files.createDirectories(OUT);
         List<Trial> trials = new ArrayList<>();
         for (int i = 0; i < TRIALS; i++) trials.add(new Trial("trial" + (i + 1)));
-        System.out.println("arm=" + ARM + " run=" + RUN_ID + " publisher=" + armIdentity() + " trials=" + TRIALS + " phases=" + PHASES_ACTUAL
+        System.out.println("arm=" + ARM + " run=" + RUN_ID + " clients="
+                + org.apache.kafka.common.utils.AppInfoParser.getVersion() + " publisher=" + armIdentity() + " trials=" + TRIALS + " phases=" + PHASES_ACTUAL
                 + " batch=" + BATCH + " replicas=" + REPLICAS + " rate=" + RATE + "/s fault=" + FAULT_MODE + " schedule="
                 + java.util.Arrays.toString(SCHEDULE != null ? SCHEDULE : new int[] {PAUSE_S})
                 + " claimLatency=" + (CLAIM_FIXED_MS >= 0 ? CLAIM_FIXED_MS + "ms fixed"
