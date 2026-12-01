@@ -48,9 +48,9 @@
 
 ## 롤백
 
-- V7: `scripts/db/rollback/V7__undo_settlement_ledger_guards.sql`을 소유 계정으로 한 트랜잭션에서 실행한다(트리거 8개와 함수 2개를 지우고 데이터는 건드리지 않으며 마지막 줄이 `flyway_schema_history`의 V7 행을 지운다). 시험(`documentedRollbackScriptRestoresThePreV7Behavior`)이 실행 뒤 수정과 불균형 commit이 다시 가능함을 확인하고, 변이(M9)가 스크립트의 한 줄이 빠지면 시험이 실패함을 보였다. 앱을 V7 이전 이미지로 되돌리는 경우 Flyway 11 기본 `ignoreMigrationPatterns=*:future`가 V7 이력을 경고로 넘긴다.
-- 점검: `ATLAS_SETTLEMENT_LEDGER_AUDIT_ENABLED=false`(기본).
-- 역할 분리: 앱 계정을 소유 계정으로 되돌리고 `SPRING_FLYWAY_*`를 지운 뒤 `DROP OWNED BY atlas_runtime; DROP ROLE atlas_runtime;`.
+- V7: `scripts/db/rollback/V7__undo_settlement_ledger_guards.sql`을 소유 계정으로 한 트랜잭션에서 실행한다(트리거 8개와 함수 2개를 지우고 데이터는 건드리지 않으며 마지막 줄이 `flyway_schema_history`의 V7 행을 지운다). 시험(`documentedRollbackScriptRestoresThePreV7Behavior`)이 실행 뒤 수정과 불균형 commit이 다시 가능함을 확인하고, 변이(M9)가 스크립트의 한 줄이 빠지면 시험이 실패함을 보였다. 앱을 V7 이전 이미지로 되돌리는 경우 Flyway 11 기본 `ignoreMigrationPatterns=*:future`가 V7 이력을 경고로 넘긴다
+- 점검: `ATLAS_SETTLEMENT_LEDGER_AUDIT_ENABLED=false`(기본)
+- 역할 분리: 앱 계정을 소유 계정으로 되돌리고 `SPRING_FLYWAY_*`를 지운 뒤 `DROP OWNED BY atlas_runtime; DROP ROLE atlas_runtime;`
 
 ## 재검토 조건
 

@@ -34,17 +34,17 @@
 
 ## 통제와 교란 요인 계획
 
-- 대조군: (가) 변경 없음(규칙 끔, 인덱스 없음), (나) 음성 대조군(위 `-음성`·`-변이`), (다) 같은 컨테이너·같은 데이터·같은 부하의 전후 비교. 표는 매번 새로 만들지 않고 `BEGIN … ROLLBACK`으로 같은 데이터를 반복한다.
-- 공유 호스트: 실행 전후 `uptime`과 `docker stats`를 남기고, 시간은 맥락으로만 쓴다. 한 번만 제어할 수 없는 교란은 "교란 요인" 표에 남긴다.
-- 알려진 교란 후보와 배제 방법(결과에 채운다): shared buffers 상태(cold는 컨테이너 재시작 직후 1회로 따로 적음, 결론은 hit+read 합), autovacuum·hint bit(VACUUM 뒤 측정), 플래너 통계(ANALYZE 뒤 측정), JIT(꺼서 고정), Hikari 풀 대기와 counter 잠금 대기가 섞이는 문제(EXP-090과 같아 분리하지 않음), GC(JVM 한 개 안에서 조건을 번갈아 돌림), 측정 하네스 버그(음성 대조군으로 증명).
-- 내려갈 층: 앱 지연 → PostgreSQL(`EXPLAIN`, `pg_stat_*`, WAL 위치) 까지. 증거가 가리키지 않으면 네트워크·OS 층으로 내려가지 않는다. 멈춘 층과 이유를 결과에 적는다.
+- 대조군: (가) 변경 없음(규칙 끔, 인덱스 없음), (나) 음성 대조군(위 `-음성`·`-변이`), (다) 같은 컨테이너·같은 데이터·같은 부하의 전후 비교. 표는 매번 새로 만들지 않고 `BEGIN … ROLLBACK`으로 같은 데이터를 반복한다
+- 공유 호스트: 실행 전후 `uptime`과 `docker stats`를 남기고, 시간은 맥락으로만 쓴다. 한 번만 제어할 수 없는 교란은 "교란 요인" 표에 남긴다
+- 알려진 교란 후보와 배제 방법(결과에 채운다): shared buffers 상태(cold는 컨테이너 재시작 직후 1회로 따로 적음, 결론은 hit+read 합), autovacuum·hint bit(VACUUM 뒤 측정), 플래너 통계(ANALYZE 뒤 측정), JIT(꺼서 고정), Hikari 풀 대기와 counter 잠금 대기가 섞이는 문제(EXP-090과 같아 분리하지 않음), GC(JVM 한 개 안에서 조건을 번갈아 돌림), 측정 하네스 버그(음성 대조군으로 증명)
+- 내려갈 층: 앱 지연 → PostgreSQL(`EXPLAIN`, `pg_stat_*`, WAL 위치) 까지. 증거가 가리키지 않으면 네트워크·OS 층으로 내려가지 않는다. 멈춘 층과 이유를 결과에 적는다
 
 ## 교차 모듈 사실 (코드 읽기, 실행 전)
 
 - 주문 조회(`OrderServiceImpl`)는 CAMPAIGN 주문마다 `admission.find(campaignId, ticketId)`를 부르고, ticket이 없으면 `TICKET_NOT_FOUND`다. 주문은 영구 보존이라 이 읽기의 시간 창에는 끝이 없다: **보존 기간을 reader 창보다 길게 잡는 방식은 성립하지 않는다.**
-- `releaseCheckoutSlot`이 주문 상태에 따라 ticket을 `EXPIRED`(결제 창 만료) 또는 `CHECKOUT_FAILED`(재고 없음·구매자 취소·판매 불가)로 만든다. 즉 주문이 가리키는 ticket도 종료 상태가 된다.
-- `purchase_order.ticket_id`는 `UNIQUE`(`purchase_order_ticket_unique`)이고 FK가 없다.
-- 주문은 `startCheckout` 직후 같은 transaction에서 만들어진다.
+- `releaseCheckoutSlot`이 주문 상태에 따라 ticket을 `EXPIRED`(결제 창 만료) 또는 `CHECKOUT_FAILED`(재고 없음·구매자 취소·판매 불가)로 만든다. 즉 주문이 가리키는 ticket도 종료 상태가 된다
+- `purchase_order.ticket_id`는 `UNIQUE`(`purchase_order_ticket_unique`)이고 FK가 없다
+- 주문은 `startCheckout` 직후 같은 transaction에서 만들어진다
 
 ## 대안 (초안; 결과로 보강한다)
 
@@ -64,12 +64,12 @@
 
 ## 사전 등록과 달라진 점 (정직한 기록)
 
-- **산출물 위치를 바꿨다.** 사전 등록은 `load-tests/admission-tombstone/`에 harness를 두는 것으로 적었다. 실행 뒤 저장소에는 이 문서, ADR-0088, 재현용 SQL 하나(`EXP-092-admission-tombstone-purge.sql`), 코드와 통합 테스트만 두기로 했다. harness(합성 적재 SQL, 단계 스크립트, 계측 Java)는 저장소에 없고 아래 "삭제한 파일의 내용"에 방법·변수·명령을 옮겼다.
-- **첫 Part A 실행의 harness 오류.** cutoff를 문장마다 `now()`에서 새로 계산해, 5,000,000행 실행 중(수 분) 표의 행이 cutoff를 넘어 "정리할 행이 없는 정상 상태"에 후보 수백 행이 생겼다(5M A2a에서 buffer 1,349~1,499, 1M에서 22~25). 음성 대조군이 아니라 **정상 상태 값이 이상하게 크게 나와서** 알아챘다. cutoff를 단계별로 고정해 전체를 다시 돌렸고 아래 표는 두 번째 실행이다.
-- **H2의 결정 규칙(1)이 발동했다.** P=100,000에서 500,780 buffer라 완화책 두 개를 같은 데이터로 재서 하나를 골랐다(MARK).
-- **H6·H11은 이 호스트에서 크기를 주장하지 않기로 결정했다.** 대조군의 실행 간 폭이 사전 등록한 10%를 크게 넘었다. 같은 조건을 12회로 늘려 다시 쟀지만 폭이 줄지 않았고, 결정과 재검토 조건은 아래 "EXP-105 종결 결과"의 G8에 있다.
-- H3의 WAL/행 비율 기준은 지켜지지 않았다(아래).
-- 시간 값 표본은 H1~H4 조건당 n=5(H3은 batch당 n=5, 실행 순서 교차), H6은 조건당 5회 실행 × 900 join. `control-b`(대조군 반복)는 첫 실행 뒤에 추가하려다 harness만 고치고 다시 돌리지 않았다.
+- **산출물 위치를 바꿨다.** 사전 등록은 `load-tests/admission-tombstone/`에 harness를 두는 것으로 적었다. 실행 뒤 저장소에는 이 문서, ADR-0088, 재현용 SQL 하나(`EXP-092-admission-tombstone-purge.sql`), 코드와 통합 테스트만 두기로 했다. harness(합성 적재 SQL, 단계 스크립트, 계측 Java)는 저장소에 없고 아래 "삭제한 파일의 내용"에 방법·변수·명령을 옮겼다
+- **첫 Part A 실행의 harness 오류.** cutoff를 문장마다 `now()`에서 새로 계산해, 5,000,000행 실행 중(수 분) 표의 행이 cutoff를 넘어 "정리할 행이 없는 정상 상태"에 후보 수백 행이 생겼다(5M A2a에서 buffer 1,349~1,499, 1M에서 22~25). 음성 대조군이 아니라 **정상 상태 값이 이상하게 크게 나와서** 알아챘다. cutoff를 단계별로 고정해 전체를 다시 돌렸고 아래 표는 두 번째 실행이다
+- **H2의 결정 규칙(1)이 발동했다.** P=100,000에서 500,780 buffer라 완화책 두 개를 같은 데이터로 재서 하나를 골랐다(MARK)
+- **H6·H11은 이 호스트에서 크기를 주장하지 않기로 결정했다.** 대조군의 실행 간 폭이 사전 등록한 10%를 크게 넘었다. 같은 조건을 12회로 늘려 다시 쟀지만 폭이 줄지 않았고, 결정과 재검토 조건은 아래 "EXP-105 종결 결과"의 G8에 있다
+- H3의 WAL/행 비율 기준은 지켜지지 않았다(아래)
+- 시간 값 표본은 H1~H4 조건당 n=5(H3은 batch당 n=5, 실행 순서 교차), H6은 조건당 5회 실행 × 900 join. `control-b`(대조군 반복)는 첫 실행 뒤에 추가하려다 harness만 고치고 다시 돌리지 않았다
 
 ## 환경
 
@@ -90,11 +90,11 @@ macOS arm64, Colima Docker VM(8 CPU)을 다른 에이전트 여섯 개가 같이
 | 5,000,000 | A1 | 120,205 | 7,586/9,608/10,855 | 4,633~5,145(TI) | 8.8/15.9/325(TI) |
 | 5,000,000 | A2 | 101,247 | 1,074/1,315/3,097 | **3** | 0.1/0.3/0.5 |
 
-- H1 판정: MARK는 A2에서 100k→5M(50배)에서 4→3 buffer라 최대/최소 비율 ≤ 2 기준을 통과한다. A1은 batch 500에 비례하는 4,000~5,200 buffer로 표 크기와 무관하다(5M/100k 비율 1.14).
-- **음성 대조군 작동:** 인덱스 없음 A2의 buffer가 100k 1,969 → 1M 19,614 → 5M 101,247이다(1M/100k = 9.96 ≥ 5, 5M/100k = 51). 하네스가 O(표)를 잡는다.
-- 인덱스 크기: 부분 인덱스 3.5 MB(100k) / 34.8 MB(1M) / 173.8 MB(5M). 생성 시간(일반 `CREATE INDEX`, 쓰기 차단): 5M에서 9.0~12.5초, 1M에서 1.1~2.5초(n=1, 맥락).
-- 표 크기: 표 15/153/791 MB, 인덱스 합 20/207/1,038 MB(행당 약 0.5 KB, EXP-090과 같은 수준).
-- cold(컨테이너 재시작 직후 1회, 인덱스 없음 A1): 100k 5,760 buffer 473 ms, 1M 26,318 buffer 1,963 ms, 5M 120,717 buffer 24,145 ms. 결론에는 쓰지 않는다.
+- H1 판정: MARK는 A2에서 100k→5M(50배)에서 4→3 buffer라 최대/최소 비율 ≤ 2 기준을 통과한다. A1은 batch 500에 비례하는 4,000~5,200 buffer로 표 크기와 무관하다(5M/100k 비율 1.14)
+- **음성 대조군 작동:** 인덱스 없음 A2의 buffer가 100k 1,969 → 1M 19,614 → 5M 101,247이다(1M/100k = 9.96 ≥ 5, 5M/100k = 51). 하네스가 O(표)를 잡는다
+- 인덱스 크기: 부분 인덱스 3.5 MB(100k) / 34.8 MB(1M) / 173.8 MB(5M). 생성 시간(일반 `CREATE INDEX`, 쓰기 차단): 5M에서 9.0~12.5초, 1M에서 1.1~2.5초(n=1, 맥락)
+- 표 크기: 표 15/153/791 MB, 인덱스 합 20/207/1,038 MB(행당 약 0.5 KB, EXP-090과 같은 수준)
+- cold(컨테이너 재시작 직후 1회, 인덱스 없음 A1): 100k 5,760 buffer 473 ms, 1M 26,318 buffer 1,963 ms, 5M 120,717 buffer 24,145 ms. 결론에는 쓰지 않는다
 
 ### H2: 주문이 가리켜 못 지우는 오래된 행이 쌓이면 읽기가 그 수에 비례한다 (확정) → MARK 선택
 
@@ -107,10 +107,10 @@ macOS arm64, Colima Docker VM(8 CPU)을 다른 에이전트 여섯 개가 같이
 | 10,000 | 50,053 | 32.7 | 9 | 3 | 0.2 |
 | 100,000 | **500,780** | 437.7 | 9 | **3** | 0.2 |
 
-- 반증 조건(≤ 5배)을 넘었다: P=100,000에서 TI는 P=0의 167,000배 buffer를 읽는다. 사전 등록한 결정 규칙(1)(50,000 buffer 초과)이 발동했다.
-- 후보가 있을 때(A1p: 보호 행 뒤에 지울 500행)도 MARK 4,590~5,173으로 P와 무관하고 TI는 P=100,000에서 505,052~505,635다.
-- CURSOR도 O(batch)지만 위치를 기억할 상태가 필요하다(재시작하면 처음부터, 인스턴스마다 따로). MARK는 열 하나와 `startCheckout`에서 값을 쓰는 한 줄이고 상태가 없다. AGENTS.md가 "숨은 mutable singleton state"를 금지하므로 MARK를 골랐다.
-- 한계: P는 "주문이 가리키는 30일 넘은 EXPIRED·CHECKOUT_FAILED ticket" 수이고 실제 값은 모른다(가정). P=100,000은 아주 큰 가정이며 P=10,000에서도 한 번에 32.7 ms(중앙)라 MARK가 없어도 급하지는 않다. 그래도 사전 등록한 규칙을 따랐다.
+- 반증 조건(≤ 5배)을 넘었다: P=100,000에서 TI는 P=0의 167,000배 buffer를 읽는다. 사전 등록한 결정 규칙(1)(50,000 buffer 초과)이 발동했다
+- 후보가 있을 때(A1p: 보호 행 뒤에 지울 500행)도 MARK 4,590~5,173으로 P와 무관하고 TI는 P=100,000에서 505,052~505,635다
+- CURSOR도 O(batch)지만 위치를 기억할 상태가 필요하다(재시작하면 처음부터, 인스턴스마다 따로). MARK는 열 하나와 `startCheckout`에서 값을 쓰는 한 줄이고 상태가 없다. AGENTS.md가 "숨은 mutable singleton state"를 금지하므로 MARK를 골랐다
+- 한계: P는 "주문이 가리키는 30일 넘은 EXPIRED·CHECKOUT_FAILED ticket" 수이고 실제 값은 모른다(가정). P=100,000은 아주 큰 가정이며 P=10,000에서도 한 번에 32.7 ms(중앙)라 MARK가 없어도 급하지는 않다. 그래도 사전 등록한 규칙을 따랐다
 
 ### H3: batch 상한이 잠금·WAL·시간을 batch에 묶는다 (부분 확정, WAL 비율 기준은 기각)
 
@@ -122,9 +122,9 @@ macOS arm64, Colima Docker VM(8 CPU)을 다른 에이전트 여섯 개가 같이
 | 500 | 32/56/122 | 186,552 / 198,264 / 1,322,128 | 397 |
 | 5,000 | 339/373/597 | 1,540,496 / 1,630,616 / 2,675,896 | 326 |
 
-- 시간 비(5,000/500 중앙) 6.6 ≤ 15 통과, 잠긴 행 = batch(`LIMIT`가 `FOR UPDATE` 후보를 묶음).
-- **WAL/행 최대/최소 ≤ 1.5 기준은 어긋났다**(중앙값만 봐도 1,711 대 326). `CHECKPOINT` 직후 첫 접촉의 full page image 때문이라는 설명은 아래 "EXP-105 종결 결과"의 G10에서 분해해 확인했다(batch 500 이상). 총 WAL은 batch에 따라 100 → 5,000에서 약 10배(중앙 171 KB → 1.63 MB)이므로 "batch가 한 transaction의 WAL을 묶는다"는 주장만 남기고 "행당 일정하다"는 주장은 하지 않는다.
-- 기본값 500·상한 5,000(워커 검증)은 이 표로 정한 것이 아니라 ADR-0083이 미리 정한 값(EXP-079 관례)이며, 이 측정은 그 값이 모순되지 않음을 보인다.
+- 시간 비(5,000/500 중앙) 6.6 ≤ 15 통과, 잠긴 행 = batch(`LIMIT`가 `FOR UPDATE` 후보를 묶음)
+- **WAL/행 최대/최소 ≤ 1.5 기준은 어긋났다**(중앙값만 봐도 1,711 대 326). `CHECKPOINT` 직후 첫 접촉의 full page image 때문이라는 설명은 아래 "EXP-105 종결 결과"의 G10에서 분해해 확인했다(batch 500 이상). 총 WAL은 batch에 따라 100 → 5,000에서 약 10배(중앙 171 KB → 1.63 MB)이므로 "batch가 한 transaction의 WAL을 묶는다"는 주장만 남기고 "행당 일정하다"는 주장은 하지 않는다
+- 기본값 500·상한 5,000(워커 검증)은 이 표로 정한 것이 아니라 ADR-0083이 미리 정한 값(EXP-079 관례)이며, 이 측정은 그 값이 모순되지 않음을 보인다
 
 ### H4: 정리 인덱스가 만료 UPDATE에 더하는 비용 (확정)
 
@@ -154,10 +154,10 @@ H5(≤ 8 buffer, 비율 ≤ 2) 통과. 음성 대조군: 인덱스 없음이 50,
 | 유일 인덱스만(검사 없음) | 253 / 337 / 503 | 518 / 1,337 / 2,068 | 729 / 2,040 / 3,351 | 0 |
 | 규칙 + 인덱스 + 정리 loop(H11) | 441 / 868 / 1,111 | 785 / 2,210 / 9,957 | 1,235 / 3,609 / 17,058 | 1 |
 
-- **결정: 크기를 주장하지 않는다.** 사전 등록한 조건: 대조군의 실행 간 폭((최대-최소)/중앙값)이 10%를 넘으면 크기를 주장하지 않는다. 대조군 p50 폭 48%, p99 폭 115%다. 중앙값끼리는 규칙+인덱스가 p50 +20%, p99 +98%지만 범위가 겹치고(예: 규칙+인덱스 p50 최소 326이 대조군 최대 424보다 작다) 부하(load average 17.8~92.6)가 높아 "X%만 더한다"는 주장을 하지 않는다. 조건 순서는 실행마다 섞었고 아래 교란 요인 표에 한계를 적었다.
-- H6-음성: 인덱스 없는 규칙의 p50 중앙은 대조군의 +74%(기대 ≥ +50%)로 중앙값에서는 작동하나 범위가 겹친다. **H5가 buffer로 같은 사실을 결정적으로 보이므로 V4 인덱스의 필요성은 H5가 근거**다.
-- DB 쪽 추가 비용은 H5로 결정적이다: 검사 문장 1~2 buffer, 0.02~0.04 ms. 앱에서는 문장 하나(왕복 한 번)가 counter 잠금 보유 시간에 더해진다. 그 왕복의 실제 값은 이 측정에서 분리되지 않았다.
-- H11: 정리 loop(batch 500, 50 ms 간격, 별도 Seller-SKU의 150,000행)와 같이 돌린 join의 p99는 3,609 ms(중앙)로 규칙+인덱스 2,683보다 높지만 대조군 폭 때문에 크기를 주장하지 않는다. 오류 1건은 그 실행에서 유형을 기록하지 않아 그 건 자체는 복원할 수 없다(결정: 복원하지 않는다). 대신 유형 기록 코드를 넣고 12회로 다시 돌렸다. 같은 조건의 오류 유형은 전부 풀 대기(`CannotCreateTransactionException`)였고 `lock_timeout`(55P03)은 0건이다(아래 EXP-105 종결 결과 G9).
+- **결정: 크기를 주장하지 않는다.** 사전 등록한 조건: 대조군의 실행 간 폭((최대-최소)/중앙값)이 10%를 넘으면 크기를 주장하지 않는다. 대조군 p50 폭 48%, p99 폭 115%다. 중앙값끼리는 규칙+인덱스가 p50 +20%, p99 +98%지만 범위가 겹치고(예: 규칙+인덱스 p50 최소 326이 대조군 최대 424보다 작다) 부하(load average 17.8~92.6)가 높아 "X%만 더한다"는 주장을 하지 않는다. 조건 순서는 실행마다 섞었고 아래 교란 요인 표에 한계를 적었다
+- H6-음성: 인덱스 없는 규칙의 p50 중앙은 대조군의 +74%(기대 ≥ +50%)로 중앙값에서는 작동하나 범위가 겹친다. **H5가 buffer로 같은 사실을 결정적으로 보이므로 V4 인덱스의 필요성은 H5가 근거**다
+- DB 쪽 추가 비용은 H5로 결정적이다: 검사 문장 1~2 buffer, 0.02~0.04 ms. 앱에서는 문장 하나(왕복 한 번)가 counter 잠금 보유 시간에 더해진다. 그 왕복의 실제 값은 이 측정에서 분리되지 않았다
+- H11: 정리 loop(batch 500, 50 ms 간격, 별도 Seller-SKU의 150,000행)와 같이 돌린 join의 p99는 3,609 ms(중앙)로 규칙+인덱스 2,683보다 높지만 대조군 폭 때문에 크기를 주장하지 않는다. 오류 1건은 그 실행에서 유형을 기록하지 않아 그 건 자체는 복원할 수 없다(결정: 복원하지 않는다). 대신 유형 기록 코드를 넣고 12회로 다시 돌렸다. 같은 조건의 오류 유형은 전부 풀 대기(`CannotCreateTransactionException`)였고 `lock_timeout`(55P03)은 0건이다(아래 EXP-105 종결 결과 G9)
 
 ### H7·H7-음성: 규칙이 한 구매자의 동시 join이 live 2개를 갖는 것을 막는다 (확정, 음성 대조군 작동)
 
@@ -169,10 +169,10 @@ H5(≤ 8 buffer, 비율 ≤ 2) 통과. 음성 대조군: 인덱스 없음이 50,
 | 규칙 끔(음성 대조군) | 0 | **200** | ok 3,200 |
 | 유일 부분 인덱스만 | 200 | 0 | ok 200, `DataIntegrityViolationException` 3,000 |
 
-- 0/200 실패: 실패율 상한 3/200 = 1.5%(95%, rule of three).
-- 음성 대조군은 200/200에서 live≥2(기대 ≥ 95%)로 작동한다. 규칙이 없으면 한 구매자가 한 번의 동시 요청으로 ticket 16개(이 실험의 스레드 수)를 잡았다.
-- 유일 인덱스만 두면 중복은 막지만 위반이 `DataIntegrityViolationException`으로 올라와 지금 `GlobalExceptionHandler`에서 409가 아니라 500이 된다(핸들러를 읽은 것이며 HTTP로 재현하지는 않았다).
-- **H7-변이(검사를 counter 잠금 앞으로 이동):** harness로 200회 돌리지 않았다. 대신 통합 테스트(8 스레드 1회)에 같은 변이를 넣어 테스트가 실패함을 확인했다(아래 변이 표 M7, n=1). 이 변이가 harness 200회에서 중복을 만드는지는 확인하지 않았다.
+- 0/200 실패: 실패율 상한 3/200 = 1.5%(95%, rule of three)
+- 음성 대조군은 200/200에서 live≥2(기대 ≥ 95%)로 작동한다. 규칙이 없으면 한 구매자가 한 번의 동시 요청으로 ticket 16개(이 실험의 스레드 수)를 잡았다
+- 유일 인덱스만 두면 중복은 막지만 위반이 `DataIntegrityViolationException`으로 올라와 지금 `GlobalExceptionHandler`에서 409가 아니라 500이 된다(핸들러를 읽은 것이며 HTTP로 재현하지는 않았다)
+- **H7-변이(검사를 counter 잠금 앞으로 이동):** harness로 200회 돌리지 않았다. 대신 통합 테스트(8 스레드 1회)에 같은 변이를 넣어 테스트가 실패함을 확인했다(아래 변이 표 M7, n=1). 이 변이가 harness 200회에서 중복을 만드는지는 확인하지 않았다
 
 ### H8: 유일 부분 인덱스는 기존 중복이 있으면 생성에 실패한다 (확정)
 
@@ -260,11 +260,11 @@ M2는 테스트 데이터에 `checkout_started_at`이 있고 주문이 없는 �
 
 저장소에는 재현용 SQL 하나만 두었다. 나머지는 이 실험을 돌린 로컬 스크립트이며 방법은 다음과 같다.
 
-- **합성 적재(`gen.sql`, psql 변수 n):** V1~V3 스키마에서 `session_replication_role=replica`로 FK를 끄고 `admission_ticket`을 n행 넣는다. `created_at`은 `now()-90일`부터 `now()`까지 고르게, `expires_at`은 `created_at+2분`, 상태는 `g % 10 < 8` EXPIRED / `= 8` CHECKOUT_FAILED / `= 9` CHECKOUT_SUBMITTED, `sku_id='sku-'||(g%200)`, `buyer_ref='buyer-'||g`, `idempotency_key='key-'||g`. 주문(`purchase_order`)은 SUBMITTED 전부와 `sequence % 20 = 0`인 EXPIRED에 한 개씩(전체의 15%).
-- **Part A 단계 스크립트(`run-purge-plan.sh`):** 컨테이너 `postgres:18.6`(label `atlasexp=h2`)에 `probe` 데이터베이스를 V1~V3으로 만들고 단계마다 `CREATE DATABASE … TEMPLATE probe`로 새 데이터베이스를 만든다. `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 `BEGIN … ROLLBACK` 안에서 실행해 `Execution Time`과 최상위 `Shared Hit/Read Blocks`와 사용한 인덱스 이름을 한 줄로 기록한다. 단계: `sizes`(100k·1M·5M, 인덱스 없음 → 인덱스 → 정상 상태 → MARK, 조건마다 n=5), `h2`(1M 복제본에 P=0·1k·10k·100k를 더하며 TI·CURSOR·MARK), `h3`(batch 100·500·5,000 교차, 실제 commit, 앞에서 `CHECKPOINT`, `pg_current_wal_lsn()` 차이와 삭제 행 수), `h4`(1,000행 만료 UPDATE, 인덱스 있음·없음 실행마다 순서 교체), `h8`, `h9`(정리 loop를 `DO` 블록으로 batch마다 commit, `NOT EXISTS` 없는 변형은 음성 대조군), `h10`(연결 2개 동시, 20회). 모든 단계는 cutoff를 단계별로 한 번만 계산한다. 명령: `TAG=h2 run-purge-plan.sh /tmp/출력` (환경 변수 `SIZES`, `REPS`, `BASE_N`, `STEPS`). 결과는 `단계 DB 변형 반복 ms hit read 인덱스` 열의 TSV(`results.tsv`)이고 이 문서의 표는 그 최소/중앙/최대와 buffer 범위다.
-- **계측 Java(`LiveTicketProbeExperiment`):** 임시로 `atlas-application/src/test/java/com/atlas/experiment/`에 복사해 Gradle로 한 번 실행하고 지운다. 실제 `AdmissionServiceImpl`을 `AdmissionLimits`(`maxLiveTicketsPerBuyer` 0 또는 1)로 직접 조립해 조건을 바꾼다. 조건: control(규칙 끔, 인덱스 없음), 규칙+V4 인덱스, 규칙+인덱스 없음, 유일 부분 인덱스만, 규칙+인덱스+정리 loop. 인덱스는 조건마다 `DROP/CREATE INDEX`로 바꾸고 조건 순서는 시드를 고정해 섞는다. 실행 한 번의 흐름: 새 Seller-SKU를 만들고 종료 ticket 50,000개를 `INSERT … generate_series`로 넣고 `ANALYZE`, 스레드 30개 × 4번 워밍업(버림), 스레드 30개 × 30번 join을 시간 재고, `VACUUM`으로 정리. 경쟁 단계는 구매자 하나·키 서로 다름·16 스레드·`CountDownLatch`로 동시에 출발, 구매자마다 live ticket 수를 센다. 환경 변수 `PROBE_RUNS=5 PROBE_PRELOAD=50000 PROBE_RACES=200 PROBE_PARTS=check,perf,race`.
-- **되돌리기 시연 스크립트:** 위 "되돌리기 시연"의 5단계를 `java -jar`와 `docker exec psql`로 자동화한 것이다.
-- **로컬 원자료:** Part A 두 번째 실행 `results.tsv` 279줄, Part B·C `probe.txt`는 `/tmp`에만 있다. 저장소에는 두지 않으며 위 표가 정본이다.
+- **합성 적재(`gen.sql`, psql 변수 n):** V1~V3 스키마에서 `session_replication_role=replica`로 FK를 끄고 `admission_ticket`을 n행 넣는다. `created_at`은 `now()-90일`부터 `now()`까지 고르게, `expires_at`은 `created_at+2분`, 상태는 `g % 10 < 8` EXPIRED / `= 8` CHECKOUT_FAILED / `= 9` CHECKOUT_SUBMITTED, `sku_id='sku-'||(g%200)`, `buyer_ref='buyer-'||g`, `idempotency_key='key-'||g`. 주문(`purchase_order`)은 SUBMITTED 전부와 `sequence % 20 = 0`인 EXPIRED에 한 개씩(전체의 15%)
+- **Part A 단계 스크립트(`run-purge-plan.sh`):** 컨테이너 `postgres:18.6`(label `atlasexp=h2`)에 `probe` 데이터베이스를 V1~V3으로 만들고 단계마다 `CREATE DATABASE … TEMPLATE probe`로 새 데이터베이스를 만든다. `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 `BEGIN … ROLLBACK` 안에서 실행해 `Execution Time`과 최상위 `Shared Hit/Read Blocks`와 사용한 인덱스 이름을 한 줄로 기록한다. 단계: `sizes`(100k·1M·5M, 인덱스 없음 → 인덱스 → 정상 상태 → MARK, 조건마다 n=5), `h2`(1M 복제본에 P=0·1k·10k·100k를 더하며 TI·CURSOR·MARK), `h3`(batch 100·500·5,000 교차, 실제 commit, 앞에서 `CHECKPOINT`, `pg_current_wal_lsn()` 차이와 삭제 행 수), `h4`(1,000행 만료 UPDATE, 인덱스 있음·없음 실행마다 순서 교체), `h8`, `h9`(정리 loop를 `DO` 블록으로 batch마다 commit, `NOT EXISTS` 없는 변형은 음성 대조군), `h10`(연결 2개 동시, 20회). 모든 단계는 cutoff를 단계별로 한 번만 계산한다. 명령: `TAG=h2 run-purge-plan.sh /tmp/출력` (환경 변수 `SIZES`, `REPS`, `BASE_N`, `STEPS`). 결과는 `단계 DB 변형 반복 ms hit read 인덱스` 열의 TSV(`results.tsv`)이고 이 문서의 표는 그 최소/중앙/최대와 buffer 범위다
+- **계측 Java(`LiveTicketProbeExperiment`):** 임시로 `atlas-application/src/test/java/com/atlas/experiment/`에 복사해 Gradle로 한 번 실행하고 지운다. 실제 `AdmissionServiceImpl`을 `AdmissionLimits`(`maxLiveTicketsPerBuyer` 0 또는 1)로 직접 조립해 조건을 바꾼다. 조건: control(규칙 끔, 인덱스 없음), 규칙+V4 인덱스, 규칙+인덱스 없음, 유일 부분 인덱스만, 규칙+인덱스+정리 loop. 인덱스는 조건마다 `DROP/CREATE INDEX`로 바꾸고 조건 순서는 시드를 고정해 섞는다. 실행 한 번의 흐름: 새 Seller-SKU를 만들고 종료 ticket 50,000개를 `INSERT … generate_series`로 넣고 `ANALYZE`, 스레드 30개 × 4번 워밍업(버림), 스레드 30개 × 30번 join을 시간 재고, `VACUUM`으로 정리. 경쟁 단계는 구매자 하나·키 서로 다름·16 스레드·`CountDownLatch`로 동시에 출발, 구매자마다 live ticket 수를 센다. 환경 변수 `PROBE_RUNS=5 PROBE_PRELOAD=50000 PROBE_RACES=200 PROBE_PARTS=check,perf,race`
+- **되돌리기 시연 스크립트:** 위 "되돌리기 시연"의 5단계를 `java -jar`와 `docker exec psql`로 자동화한 것이다
+- **로컬 원자료:** Part A 두 번째 실행 `results.tsv` 279줄, Part B·C `probe.txt`는 `/tmp`에만 있다. 저장소에는 두지 않으며 위 표가 정본이다
 
 ## 한계
 

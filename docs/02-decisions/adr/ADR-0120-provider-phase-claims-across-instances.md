@@ -43,13 +43,13 @@
 
 ## 결과와 위험
 
-- 두 개 이상의 JVM이 같은 payment attempt를 동시에 처리해도 살아 있는 claim 동안 provider phase를 한 owner만 실행한다. 이 문장은 lock registry를 분리한 service instance 두 개로 확인했고, 실제 OS process 2대의 호출 수는 아직 재측정하지 않았다(EXP-129 한계).
-- 중복 요청은 진행 중 상태(`CAPTURE_PENDING` 등)를 반환할 수 있어, 호출자가 즉시 최종 상태 대신 기존 pending contract를 볼 수 있다.
-- Provider timeout보다 오래 걸리는 호출이 claim 만료를 넘으면 새 owner가 재시도해 HTTP 호출이 겹칠 수 있다. 기본 HTTP timeout 기준 41초 lease와 기존 30초 recovery initial delay를 사용한다. 안정된 PayPal request ID가 금전 중복을 막지만 중복 호출 수는 늘 수 있다. configured call limit 안에서도 claim 만료 후 중복이 생기거나 production에서 같은 operation provider call이 두 번 이상 관측되면 timeout·lease 관계와 token call 경계를 다시 측정한다.
-- rolling upgrade 중 이전 jar는 새 claim 열을 무시할 수 있다. 혼합 배포 구간의 중복 provider 호출은 완전히 차단된다고 주장하지 않으며, 기존 PayPal idempotency가 효과를 보호한다. claim 기반 호출 수 보장은 모든 app replica가 새 jar로 올라간 뒤 성립한다.
-- V22는 nullable 열과 pair-check constraint만 추가한다. 이전 jar는 새 열을 무시하며, rollback은 이전 애플리케이션 jar로 가능하고 열은 제거하지 않는다.
-- 남은 비대칭: `withOwnerLock`은 `performPhase` 전체를 감싸므로 **같은 인스턴스**의 중복 요청은 JVM 모니터에서 provider 응답(최대 read timeout 10초)까지 Tomcat 스레드를 붙잡고, **다른 인스턴스**의 중복 요청은 claim에서 즉시 진행 상태를 받는다. correctness는 claim이 지키므로 이 차이는 지연·스레드 점유 문제다. 한 결제 시도에 20개 중복이 같은 인스턴스에 몰리면 스레드 19개가 최대 10초 묶인다. 락 순서(EXP-105 변이 시험)를 건드리지 않고 `withOwnerLock` 범위만 provider 호출 밖으로 줄이는 후속 작업으로 분리한다. claim 도입으로 같은 인스턴스 중복이 5초 안에 두 번 관측되면 그때 재검토한다.
-- 승인 대기 worker의 동작: claim이 살아 있는 동안 `resolveExpiredApproval`은 pending을 돌려주므로 worker는 `waitForBuyer`로 job을 `WAITING_FOR_BUYER`에 두고, 다음 poll의 `resumeExpiredApprovalWaits`가 deadline 경과로 다시 `PENDING`에 올린다. claim 만료(최대 41초)까지 1초 간격으로 같은 job을 재청구한다. 정확성 손상은 없고 `waitForBuyer`는 `attempt_count`를 쓰지 않지만, `claimNextDue(1, …)` 단일 슬롯에서 그 job이 다른 복구를 잠시 앞지를 수 있다. 이 루프를 버그로 오진하지 않도록 여기에 적는다.
+- 두 개 이상의 JVM이 같은 payment attempt를 동시에 처리해도 살아 있는 claim 동안 provider phase를 한 owner만 실행한다. 이 문장은 lock registry를 분리한 service instance 두 개로 확인했고, 실제 OS process 2대의 호출 수는 아직 재측정하지 않았다(EXP-129 한계)
+- 중복 요청은 진행 중 상태(`CAPTURE_PENDING` 등)를 반환할 수 있어, 호출자가 즉시 최종 상태 대신 기존 pending contract를 볼 수 있다
+- Provider timeout보다 오래 걸리는 호출이 claim 만료를 넘으면 새 owner가 재시도해 HTTP 호출이 겹칠 수 있다. 기본 HTTP timeout 기준 41초 lease와 기존 30초 recovery initial delay를 사용한다. 안정된 PayPal request ID가 금전 중복을 막지만 중복 호출 수는 늘 수 있다. configured call limit 안에서도 claim 만료 후 중복이 생기거나 production에서 같은 operation provider call이 두 번 이상 관측되면 timeout·lease 관계와 token call 경계를 다시 측정한다
+- rolling upgrade 중 이전 jar는 새 claim 열을 무시할 수 있다. 혼합 배포 구간의 중복 provider 호출은 완전히 차단된다고 주장하지 않으며, 기존 PayPal idempotency가 효과를 보호한다. claim 기반 호출 수 보장은 모든 app replica가 새 jar로 올라간 뒤 성립한다
+- V22는 nullable 열과 pair-check constraint만 추가한다. 이전 jar는 새 열을 무시하며, rollback은 이전 애플리케이션 jar로 가능하고 열은 제거하지 않는다
+- 남은 비대칭: `withOwnerLock`은 `performPhase` 전체를 감싸므로 **같은 인스턴스**의 중복 요청은 JVM 모니터에서 provider 응답(최대 read timeout 10초)까지 Tomcat 스레드를 붙잡고, **다른 인스턴스**의 중복 요청은 claim에서 즉시 진행 상태를 받는다. correctness는 claim이 지키므로 이 차이는 지연·스레드 점유 문제다. 한 결제 시도에 20개 중복이 같은 인스턴스에 몰리면 스레드 19개가 최대 10초 묶인다. 락 순서(EXP-105 변이 시험)를 건드리지 않고 `withOwnerLock` 범위만 provider 호출 밖으로 줄이는 후속 작업으로 분리한다. claim 도입으로 같은 인스턴스 중복이 5초 안에 두 번 관측되면 그때 재검토한다
+- 승인 대기 worker의 동작: claim이 살아 있는 동안 `resolveExpiredApproval`은 pending을 돌려주므로 worker는 `waitForBuyer`로 job을 `WAITING_FOR_BUYER`에 두고, 다음 poll의 `resumeExpiredApprovalWaits`가 deadline 경과로 다시 `PENDING`에 올린다. claim 만료(최대 41초)까지 1초 간격으로 같은 job을 재청구한다. 정확성 손상은 없고 `waitForBuyer`는 `attempt_count`를 쓰지 않지만, `claimNextDue(1, …)` 단일 슬롯에서 그 job이 다른 복구를 잠시 앞지를 수 있다. 이 루프를 버그로 오진하지 않도록 여기에 적는다
 
 ## 재검토 조건
 

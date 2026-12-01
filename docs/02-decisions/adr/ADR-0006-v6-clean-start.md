@@ -3,9 +3,9 @@
 - 상태: ✓ 확정
 - 날짜: 2026-11-03
 - 담당: 프로젝트 책임자
-- 관련 결정: [D-055](../../00-governance/decision-log.md). D-049의 Seller-SKU 소유권·공유 재고·전역 FIFO/K 유지.
+- 관련 결정: [D-055](../../00-governance/decision-log.md). D-049의 Seller-SKU 소유권·공유 재고·전역 FIFO/K 유지
 - 관련 요구사항: [FR-004](../../01-requirements/requirements-index.md)
-- 대체 범위: ADR-0005의 기존 데이터 전환 방법만. 나머지 도메인 결정은 유지.
+- 대체 범위: ADR-0005의 기존 데이터 전환 방법만. 나머지 도메인 결정은 유지
 
 ## 배경
 
@@ -13,11 +13,11 @@ ADR-0005의 초기 데이터 전환안은 V1–V5 Campaign 데이터를 Seller-S
 
 ## 결정
 
-- V1–V5의 application table에 행이 하나라도 있으면 V6는 DDL 전에 실패합니다. 실패 시 기존 데이터와 schema를 변경하지 않습니다.
-- 기존 application table이 비어 있으면 V1–V5 schema를 제거하고 현재 Seller-SKU schema를 새로 만듭니다.
-- 기존 data mapping, aggregate, backfill, 보존은 하지 않습니다.
-- 기존 local data가 필요하면 애플리케이션 밖에서 명시적으로 보관·초기화한 뒤 빈 DB에서 시작합니다. 앱은 기존 데이터를 자동 삭제하거나 조용히 초기화하지 않습니다.
-- Seller-SKU 소유권, Campaign 간 공유 재고, 전역 FIFO/K, Campaign별 TTL·idempotency 범위 등 D-049의 도메인 결정은 유지합니다.
+- V1–V5의 application table에 행이 하나라도 있으면 V6는 DDL 전에 실패합니다. 실패 시 기존 데이터와 schema를 변경하지 않습니다
+- 기존 application table이 비어 있으면 V1–V5 schema를 제거하고 현재 Seller-SKU schema를 새로 만듭니다
+- 기존 data mapping, aggregate, backfill, 보존은 하지 않습니다
+- 기존 local data가 필요하면 애플리케이션 밖에서 명시적으로 보관·초기화한 뒤 빈 DB에서 시작합니다. 앱은 기존 데이터를 자동 삭제하거나 조용히 초기화하지 않습니다
+- Seller-SKU 소유권, Campaign 간 공유 재고, 전역 FIFO/K, Campaign별 TTL·idempotency 범위 등 D-049의 도메인 결정은 유지합니다
 
 ## 결과와 한계
 

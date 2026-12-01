@@ -45,8 +45,8 @@ compose 파일 5개의 서비스는 26개이고 이미지는 13종이다. 이 �
 
 ## 확인된 불일치
 
-- `observability/prometheus.yml`은 `pgbouncer-exporter:9127`을 scrape 대상으로 두지만 어떤 compose에도 `pgbouncer-exporter` 서비스가 없다. 기록된 PgBouncer 관련 실험(EXP-037~039)의 실행 스크립트는 `.gitignore`에 있어 저장소에 없다. 이 설정으로 `observability` profile을 켜면 이 대상은 항상 내려간 상태로 보인다. 지금은 코드를 바꾸지 않고 여기에 기록한다.
-- 같은 증상의 문서 쪽 원인: `.gitignore`가 `load-tests/run-exp03[5-9]-*.sh`와 `load-tests/*single-to-distributed*.sh`를 제외하므로 EXP-035~039의 재현 스크립트는 저장소에 없다. 해당 실험 문서가 이를 명시하는지는 이 감사에서 확인하지 않았다.
+- `observability/prometheus.yml`은 `pgbouncer-exporter:9127`을 scrape 대상으로 두지만 어떤 compose에도 `pgbouncer-exporter` 서비스가 없다. 기록된 PgBouncer 관련 실험(EXP-037~039)의 실행 스크립트는 `.gitignore`에 있어 저장소에 없다. 이 설정으로 `observability` profile을 켜면 이 대상은 항상 내려간 상태로 보인다. 지금은 코드를 바꾸지 않고 여기에 기록한다
+- 같은 증상의 문서 쪽 원인: `.gitignore`가 `load-tests/run-exp03[5-9]-*.sh`와 `load-tests/*single-to-distributed*.sh`를 제외하므로 EXP-035~039의 재현 스크립트는 저장소에 없다. 해당 실험 문서가 이를 명시하는지는 이 감사에서 확인하지 않았다
 
 ## 올릴 것과 로컬에 둘 것의 기준
 

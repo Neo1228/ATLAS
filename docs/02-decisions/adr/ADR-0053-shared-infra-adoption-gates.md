@@ -137,10 +137,10 @@ DB 방어선이 실제로 작동한다: order/payment row lock, `PESSIMISTIC_WRI
 
 ## 이 ADR 이 답하지 않는 것
 
-- **quota·운영 호출률**: 측정되지 않았다. 임계값 1 은 지금 평가 불가다.
-- **복구 큐 나이**: 대표 부하에서 측정되지 않았다.
-- **다중 replica same-owner 경합**: 측정되지 않았다.
-- **DB 연결/commit 결과**: EXP-043의 `pg_terminate_backend`가 settlement application transaction의 rollback 원자성을 검증한다. EXP-050의 Testcontainers Toxiproxy probe는 두 관련 행을 쓰는 JDBC transaction에서 downstream COMMIT acknowledgment 지연과 upstream pre-commit reset을 구분해 관측하고 idempotent replay를 검증한다. 둘은 서비스 경계와 transport 경계의 별도 근거이며 Toxiproxy는 test-only다(D-122).
+- **quota·운영 호출률**: 측정되지 않았다. 임계값 1 은 지금 평가 불가다
+- **복구 큐 나이**: 대표 부하에서 측정되지 않았다
+- **다중 replica same-owner 경합**: 측정되지 않았다
+- **DB 연결/commit 결과**: EXP-043의 `pg_terminate_backend`가 settlement application transaction의 rollback 원자성을 검증한다. EXP-050의 Testcontainers Toxiproxy probe는 두 관련 행을 쓰는 JDBC transaction에서 downstream COMMIT acknowledgment 지연과 upstream pre-commit reset을 구분해 관측하고 idempotent replay를 검증한다. 둘은 서비스 경계와 transport 경계의 별도 근거이며 Toxiproxy는 test-only다(D-122)
 
 ## 결과
 

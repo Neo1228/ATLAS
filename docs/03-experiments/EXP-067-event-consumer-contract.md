@@ -1,7 +1,7 @@
 # EXP-067: DB 안 이벤트 소비자가 기댈 수 있는 성질은 실제로 성립하는가
 
 - 질문: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)은 중복 제거와 적용 순서를 소비자 책임으로 두었다. 소비자가 그 책임을 지려면 읽기 순서, 재읽기 동일성, cursor 단조 증가, 소비자 그룹별 독립이 성립해야 한다. 성립하는가?
-- 상태: 확인 완료. 결정적 통합 테스트이며 저장소에 둔다(PostgreSQL 컨테이너 1개, 약 9초).
+- 상태: 확인 완료. 결정적 통합 테스트이며 저장소에 둔다(PostgreSQL 컨테이너 1개, 약 9초)
 - 날짜: 2026-11-24
 - 관련: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](EXP-061-event-log-fanout-and-replay.md), 테스트 `ReservationEventConsumerContractIntegrationTest`
 
@@ -11,8 +11,8 @@
 
 ## 방법
 
-- PostgreSQL 18.6 하나에 Flyway 마이그레이션을 적용하고 workflow 6개를 만든 뒤 상태를 바꿔 이벤트를 쌓는다.
-- 확인한 성질: (1) `readEvents`의 결과가 `event_seq` 증가 순서다. (2) `advance` 전에 같은 그룹이 다시 읽으면 같은 묶음을 받는다. (3) `advance` 뒤 다음 묶음은 cursor 이후부터 시작하고 이미 받은 이벤트가 다시 오지 않는다. (4) 오래된 이벤트로 `advance`를 다시 호출해도 cursor가 뒤로 가지 않는다. (5) 소비자 그룹마다 cursor가 독립이어서 느린 그룹은 모든 이벤트를 그대로 본다.
+- PostgreSQL 18.6 하나에 Flyway 마이그레이션을 적용하고 workflow 6개를 만든 뒤 상태를 바꿔 이벤트를 쌓는다
+- 확인한 성질: (1) `readEvents`의 결과가 `event_seq` 증가 순서다. (2) `advance` 전에 같은 그룹이 다시 읽으면 같은 묶음을 받는다. (3) `advance` 뒤 다음 묶음은 cursor 이후부터 시작하고 이미 받은 이벤트가 다시 오지 않는다. (4) 오래된 이벤트로 `advance`를 다시 호출해도 cursor가 뒤로 가지 않는다. (5) 소비자 그룹마다 cursor가 독립이어서 느린 그룹은 모든 이벤트를 그대로 본다
 
 ## 결과
 
@@ -34,12 +34,12 @@
 
 ## 이 결과가 증명하는 것과 아닌 것
 
-- 증명한 것: 위 조건에서 DB 안 소비자가 순서, 재읽기, 단조 cursor, 그룹 독립에 기댈 수 있다.
+- 증명한 것: 위 조건에서 DB 안 소비자가 순서, 재읽기, 단조 cursor, 그룹 독립에 기댈 수 있다
 - 증명하지 못한 것:
-  - **중복 제거**: 같은 `event-id`가 두 번 전달되는 경우(Kafka 최소 한 번 전달)는 다루지 않았다. 이 테스트는 DB 안 소비자만 본다. 중복 처리는 여전히 소비자 구현의 책임이며 저장소에는 소비자 구현이 없다.
-  - 서로 다른 workflow 이벤트 사이의 전역 순서. `(tx_id, event_seq)` 순서가 커밋 순서와 일치한다는 점은 [EXP-061](EXP-061-event-log-fanout-and-replay.md)과 `ReservationEventReadIntegrationTest`가 다룬다. ADR-0067이 밝힌 대로 같은 workflow 안에서도 드물게 뒤집힐 수 있어 소비자는 `aggregate_version`으로 맞춰야 하는데, 이 뒤집힘을 일으키는 입력은 만들지 않았다.
-  - 동시에 여러 소비자 프로세스가 같은 그룹을 읽는 경우. 이 테스트는 단일 스레드다.
-  - 소비자가 처리하다 죽었을 때 `advance` 이전 재시작. 같은 묶음을 다시 받는다는 성질(재읽기 동일성)만 확인했다.
+  - **중복 제거**: 같은 `event-id`가 두 번 전달되는 경우(Kafka 최소 한 번 전달)는 다루지 않았다. 이 테스트는 DB 안 소비자만 본다. 중복 처리는 여전히 소비자 구현의 책임이며 저장소에는 소비자 구현이 없다
+  - 서로 다른 workflow 이벤트 사이의 전역 순서. `(tx_id, event_seq)` 순서가 커밋 순서와 일치한다는 점은 [EXP-061](EXP-061-event-log-fanout-and-replay.md)과 `ReservationEventReadIntegrationTest`가 다룬다. ADR-0067이 밝힌 대로 같은 workflow 안에서도 드물게 뒤집힐 수 있어 소비자는 `aggregate_version`으로 맞춰야 하는데, 이 뒤집힘을 일으키는 입력은 만들지 않았다
+  - 동시에 여러 소비자 프로세스가 같은 그룹을 읽는 경우. 이 테스트는 단일 스레드다
+  - 소비자가 처리하다 죽었을 때 `advance` 이전 재시작. 같은 묶음을 다시 받는다는 성질(재읽기 동일성)만 확인했다
 
 ## 재현
 

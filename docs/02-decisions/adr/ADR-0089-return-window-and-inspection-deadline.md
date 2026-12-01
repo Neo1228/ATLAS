@@ -1,6 +1,6 @@
 # ADR-0089: 반품 요청 기간과 검수 마감을 설정으로 강제하고, 초과는 표시와 집계로만 알린다
 
-- 상태: 채택(제안 PR, 병합은 통합 담당). 7일·5영업일은 **가정**이며 아래 "바꿀 조건"이 생기면 다시 정한다.
+- 상태: 채택(제안 PR, 병합은 통합 담당). 7일·5영업일은 **가정**이며 아래 "바꿀 조건"이 생기면 다시 정한다
 - 날짜: 2026-11-25
 - 관련: [ADR-0085](ADR-0085-v1-scope-channel-operator-and-payout-decisions.md), [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md)(설정 record 패턴), [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md), [EXP-068](../../03-experiments/EXP-068-stage-evidence-map.md), [EXP-093](../../03-experiments/EXP-093-return-window-and-inspection-deadline.md)
 - 추적: [Q-010](../../01-requirements/requirements-index.md#assumptions-and-open-questions), [D-155](../../00-governance/decision-log.md), [D-159](../../00-governance/decision-log.md), [Issue #649](https://github.com/Neo1228/ATLAS/issues/649)
@@ -11,10 +11,10 @@ ADR-0085는 반품 기간 7일과 검수 기한 5영업일을 정했지만 코�
 
 ## 사실 (라벨: 측정 / 코드 읽기 / 가정)
 
-- **측정(로컬·결정적):** 기준선 수락 7/7, 변경 후 수락 3/7(1일·6일 23:59:59·7일 정확히)과 거절 4/4(7일+1초 이후), 거절 뒤 `order_return` 행 0([EXP-093](../../03-experiments/EXP-093-return-window-and-inspection-deadline.md)).
+- **측정(로컬·결정적):** 기준선 수락 7/7, 변경 후 수락 3/7(1일·6일 23:59:59·7일 정확히)과 거절 4/4(7일+1초 이후), 거절 뒤 `order_return` 행 0([EXP-093](../../03-experiments/EXP-093-return-window-and-inspection-deadline.md))
 - **코드 읽기:** 반품 줄마다 `resolveShipment`가 정확히 하나의 배송 완료 출고를 고르고, 출고 행 `delivered_at`은 `status='DELIVERED'`이면 NOT NULL이다(`order_shipment_timestamps_check`). 수령 시각 `order_return.received_at`은 이미 저장된다. 그래서 **새 컬럼과 migration은 필요 없다.**
-- **코드 읽기:** 주문 전체 `fulfillment`가 DELIVERED여야 반품을 받는다(기존 규칙). 분할 출고 주문은 마지막 출고가 도착해야 반품이 열린다.
-- **가정:** 7일과 5영업일은 외부 정책·법정 청약 철회 기간 근거를 확인하지 못했다(ADR-0085와 같다). 공휴일 달력은 없다. 기준 시간대 Asia/Seoul은 통화가 원화이고 환율 공급자가 이미 한국 달력을 쓰는 점에 기댄 가정이다.
+- **코드 읽기:** 주문 전체 `fulfillment`가 DELIVERED여야 반품을 받는다(기존 규칙). 분할 출고 주문은 마지막 출고가 도착해야 반품이 열린다
+- **가정:** 7일과 5영업일은 외부 정책·법정 청약 철회 기간 근거를 확인하지 못했다(ADR-0085와 같다). 공휴일 달력은 없다. 기준 시간대 Asia/Seoul은 통화가 원화이고 환율 공급자가 이미 한국 달력을 쓰는 점에 기댄 가정이다
 
 ## 대안
 
@@ -39,11 +39,11 @@ ADR-0085는 반품 기간 7일과 검수 기한 5영업일을 정했지만 코�
 
 ## 알려진 한계 (결정하지 않은 것)
 
-- **분할 출고와 주문 단위 게이트.** 반품은 주문 전체가 배송 완료일 때만 열린다(기존). 출고 A가 도착하고 마지막 출고 B가 7일 넘게 뒤에 도착하면, 열리는 시점에 A의 기간은 이미 끝나 A 줄은 반품할 수 없다. 출고 단위 게이트로 바꾸는 것은 이 PR 범위 밖이며 별도 이슈 후보다.
-- **REQUESTED 상태의 반품은 기간이 없다.** 기간은 요청에만 적용한다. 요청 뒤 구매자가 물건을 보내지 않거나 Seller가 수령 확인을 하지 않으면 그 수량은 계속 점유된다. 이 수령 기한은 정하지 않았다.
-- **공휴일.** 지원하지 않는다. 공휴일이 끼면 초과 알림이 실제보다 빠르다(보수적 방향).
-- **gauge를 보는 사람.** 저장소에는 Prometheus 알림 규칙이 없다(`observability/`에 scrape 설정만 있다). gauge는 값을 내지만 누가 임계값에 호출되는지는 정해져 있지 않다.
-- **배송 완료 시각 신뢰.** `delivered_at`은 Seller 호출이 기록한다. Seller가 배송 완료 처리를 늦추면 구매자 기간 시작이 늦어진다(구매자에게 불리하지 않은 방향). 반대로 앞당길 수는 없다(시계가 서버 시계).
+- **분할 출고와 주문 단위 게이트.** 반품은 주문 전체가 배송 완료일 때만 열린다(기존). 출고 A가 도착하고 마지막 출고 B가 7일 넘게 뒤에 도착하면, 열리는 시점에 A의 기간은 이미 끝나 A 줄은 반품할 수 없다. 출고 단위 게이트로 바꾸는 것은 이 PR 범위 밖이며 별도 이슈 후보다
+- **REQUESTED 상태의 반품은 기간이 없다.** 기간은 요청에만 적용한다. 요청 뒤 구매자가 물건을 보내지 않거나 Seller가 수령 확인을 하지 않으면 그 수량은 계속 점유된다. 이 수령 기한은 정하지 않았다
+- **공휴일.** 지원하지 않는다. 공휴일이 끼면 초과 알림이 실제보다 빠르다(보수적 방향)
+- **gauge를 보는 사람.** 저장소에는 Prometheus 알림 규칙이 없다(`observability/`에 scrape 설정만 있다). gauge는 값을 내지만 누가 임계값에 호출되는지는 정해져 있지 않다
+- **배송 완료 시각 신뢰.** `delivered_at`은 Seller 호출이 기록한다. Seller가 배송 완료 처리를 늦추면 구매자 기간 시작이 늦어진다(구매자에게 불리하지 않은 방향). 반대로 앞당길 수는 없다(시계가 서버 시계)
 
 ## 검증
 
@@ -60,6 +60,6 @@ ADR-0085는 반품 기간 7일과 검수 기한 5영업일을 정했지만 코�
 
 ## 바꿀 조건과 되돌리기
 
-- 법정 청약 철회 기간이나 실제 Seller 정책을 확인하면 `window`와 `inspection-business-days`만 바꾼다(코드 변경 없음).
-- 공휴일이 실제 문제가 되면 휴일 달력을 `ReturnPolicy`에 주입한다(별도 변경).
-- **되돌리기:** `ATLAS_ORDER_RETURN_WINDOW_ENFORCED=false`로 재배포하면 기간 검사가 꺼져 이전 동작(기간 없음)이 된다. 검수 표시와 gauge는 읽기 전용이라 되돌릴 상태가 없다. migration이 없어 DB 되돌리기는 없다. 응답에 필드가 더해졌지만 추가뿐이라 기존 클라이언트는 영향이 없다.
+- 법정 청약 철회 기간이나 실제 Seller 정책을 확인하면 `window`와 `inspection-business-days`만 바꾼다(코드 변경 없음)
+- 공휴일이 실제 문제가 되면 휴일 달력을 `ReturnPolicy`에 주입한다(별도 변경)
+- **되돌리기:** `ATLAS_ORDER_RETURN_WINDOW_ENFORCED=false`로 재배포하면 기간 검사가 꺼져 이전 동작(기간 없음)이 된다. 검수 표시와 gauge는 읽기 전용이라 되돌릴 상태가 없다. migration이 없어 DB 되돌리기는 없다. 응답에 필드가 더해졌지만 추가뿐이라 기존 클라이언트는 영향이 없다

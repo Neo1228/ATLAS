@@ -1,6 +1,6 @@
 # EXP-112: 큐 레이아웃·깨우기·락·두 DB 원자성: 현행 대 대안
 
-- 상태: ✓ 완료(영역 1의 A1~A4는 깨끗한 창 n=2로 실행, 영역 2의 첫 NOTIFY 하네스는 결함을 찾아 고쳐 재실행). 사전 등록은 별도 커밋으로 측정 전에 올렸다. 영역 1의 Q9~Q11은 탐색 중 본 현상을 확인하려고 큐 부하 측정 전에 따로 커밋한 추가 등록이다. "결과 요약" 이후가 실행 뒤에 채운 절이다.
+- 상태: ✓ 완료(영역 1의 A1~A4는 깨끗한 창 n=2로 실행, 영역 2의 첫 NOTIFY 하네스는 결함을 찾아 고쳐 재실행). 사전 등록은 별도 커밋으로 측정 전에 올렸다. 영역 1의 Q9~Q11은 탐색 중 본 현상을 확인하려고 큐 부하 측정 전에 따로 커밋한 추가 등록이다. "결과 요약" 이후가 실행 뒤에 채운 절이다
 - 날짜: 2026-11-27
 - 관련: [#715](https://github.com/Neo1228/ATLAS/issues/715), [EXP-019](EXP-019-inventory-batch-lock-order.md), [EXP-042](EXP-042-db-concurrency-guard-audit.md), [EXP-055](EXP-055-stock-lock-strategy-comparison.md), [ADR-0038](../02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0059](../02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md)
 
@@ -10,27 +10,27 @@
 
 ## 공통 조건 (실행 전 고정)
 
-- 서버: `postgres:18.6` 컨테이너, 설정은 공식 이미지 기본값(앱 compose와 같다). 스키마는 `V1~V6` 그대로(order DB), location DB는 `V1~V4`.
-- 측정 칸은 호스트 잠금(`measure-lock.sh`) 아래서만 돌리고 run마다 `measure-lock.sh status`(load1, 다른 라벨 컨테이너)를 기록한다. **오염 run 정의**: run 시작 또는 끝 status에서 load1 > 12이거나 `atlasexp=queuetx`가 아닌 라벨 컨테이너가 있으면 오염이며 본표에서 빼고 별도 표에 적는다. 정확성(통과·실패, 건수, 불변식) 칸은 부하와 무관해 `nice -n 19`로 한 번에 하나씩 돌린다.
-- 시간 값은 맥락이고 결론은 건수·비율·불변식으로 낸다. 비율 비교는 run 3개의 [min, max]가 겹치지 않을 때만 "차이 있음"이라 쓴다.
-- 원자료와 구동 스크립트는 커밋하지 않는다. 문서의 "삭제한 파일의 내용"에 매개변수·방법·정확한 SQL·집계 열을 옮긴다.
+- 서버: `postgres:18.6` 컨테이너, 설정은 공식 이미지 기본값(앱 compose와 같다). 스키마는 `V1~V6` 그대로(order DB), location DB는 `V1~V4`
+- 측정 칸은 호스트 잠금(`measure-lock.sh`) 아래서만 돌리고 run마다 `measure-lock.sh status`(load1, 다른 라벨 컨테이너)를 기록한다. **오염 run 정의**: run 시작 또는 끝 status에서 load1 > 12이거나 `atlasexp=queuetx`가 아닌 라벨 컨테이너가 있으면 오염이며 본표에서 빼고 별도 표에 적는다. 정확성(통과·실패, 건수, 불변식) 칸은 부하와 무관해 `nice -n 19`로 한 번에 하나씩 돌린다
+- 시간 값은 맥락이고 결론은 건수·비율·불변식으로 낸다. 비율 비교는 run 3개의 [min, max]가 겹치지 않을 때만 "차이 있음"이라 쓴다
+- 원자료와 구동 스크립트는 커밋하지 않는다. 문서의 "삭제한 파일의 내용"에 매개변수·방법·정확한 SQL·집계 열을 옮긴다
 
 ## 영역 1: 큐 테이블 레이아웃 (E1)
 
 ### 배경과 사실 확인 대상
 
-- 대상 큐 5개: `payment_recovery_job`, `settlement_payout_dispatch_outbox`, `paypal_webhook_retry`, `order_inventory_reservation_workflow`, `order_inventory_event_cursor`.
-- 코드 읽기에서 얻은 것(측정 아님): 결제 복구 worker는 poll마다 `claimNextDue(1, ...)`를 최대 `batch-size`(10)번 호출해 일감을 하나씩 청구한다. 청구 문장은 `status`와 `available_at`을 바꾸지 않고 `lease_token`, `lease_until`, `attempt_count`, `last_attempt_at`, `updated_at`만 바꾼다. 상태 전이(`markForApplication`은 `available_at`을, `markApplied`·`complete`는 `status`를 바꾼다)와 재예약(`available_at`)은 부분 인덱스의 키나 조건 열을 바꾼다. 따라서 청구는 HOT 가능성이 있고(조사 문서의 "청구 0%"는 상태를 바꾸는 가상 청구였다) 전이·재예약은 불가능하다고 예상한다.
+- 대상 큐 5개: `payment_recovery_job`, `settlement_payout_dispatch_outbox`, `paypal_webhook_retry`, `order_inventory_reservation_workflow`, `order_inventory_event_cursor`
+- 코드 읽기에서 얻은 것(측정 아님): 결제 복구 worker는 poll마다 `claimNextDue(1, ...)`를 최대 `batch-size`(10)번 호출해 일감을 하나씩 청구한다. 청구 문장은 `status`와 `available_at`을 바꾸지 않고 `lease_token`, `lease_until`, `attempt_count`, `last_attempt_at`, `updated_at`만 바꾼다. 상태 전이(`markForApplication`은 `available_at`을, `markApplied`·`complete`는 `status`를 바꾼다)와 재예약(`available_at`)은 부분 인덱스의 키나 조건 열을 바꾼다. 따라서 청구는 HOT 가능성이 있고(조사 문서의 "청구 0%"는 상태를 바꾸는 가상 청구였다) 전이·재예약은 불가능하다고 예상한다
 
 ### 워크로드 (정상 상태, 팔마다 같은 시드)
 
-- 한 PostgreSQL 인스턴스에 다섯 큐를 동시에 구동한다. 각 큐의 생애는 실제 SQL(저장소의 문장)을 그대로 쓴다. 도착은 포아송.
-  - `payment_recovery_job`: 결제 60건/s. 건마다 INSERT → `markForApplication` → `markApplied`(정상 경로, 요청 안). 3%는 정상 경로를 건너뛰고 worker가 청구한다(청구 → 처리 200 ms → `markForApplication` → 재청구 → `complete`, 이 중 20%는 `reschedule` 후 재청구). worker 2개, 1초 폴링, poll당 최대 10청구, 매 poll `expireExhausted` 실행. 과거 이력 완료 행 50만 개(대응하는 `payment_attempt` 50만 행 포함)를 미리 넣는다.
-  - `paypal_webhook_retry`: 5건/s, 청구 후 30%는 재예약, 70%는 종료. 워커 1초 폴링.
-  - `order_inventory_reservation_workflow`: 30건/s, PENDING → 청구 → RESERVED → CLAIMED 전이.
-  - `settlement_payout_dispatch_outbox`: 2건/s, 청구 → 증거 기록 → WAITING_PROVIDER 또는 COMPLETED, worker 5초 폴링. 과거 이력 완료 행 10만 개를 미리 넣는다.
-  - `order_inventory_event_cursor`: 소비자 그룹 1행을 0.2초마다 청구·갱신(커서 전진과 임대 갱신).
-- 자동 vacuum은 켜 둔 기본값(`autovacuum_vacuum_scale_factor=0.2`, 임계 50, `naptime=1min`). 팔 A2·A5만 테이블별 값을 바꾼다. 한 run 10분(워밍업 60초 제외), 같은 팔의 3 run을 동시에 돌리고 각각 별도 컨테이너(CPU 2개로 제한)를 쓴다.
+- 한 PostgreSQL 인스턴스에 다섯 큐를 동시에 구동한다. 각 큐의 생애는 실제 SQL(저장소의 문장)을 그대로 쓴다. 도착은 포아송
+  - `payment_recovery_job`: 결제 60건/s. 건마다 INSERT → `markForApplication` → `markApplied`(정상 경로, 요청 안). 3%는 정상 경로를 건너뛰고 worker가 청구한다(청구 → 처리 200 ms → `markForApplication` → 재청구 → `complete`, 이 중 20%는 `reschedule` 후 재청구). worker 2개, 1초 폴링, poll당 최대 10청구, 매 poll `expireExhausted` 실행. 과거 이력 완료 행 50만 개(대응하는 `payment_attempt` 50만 행 포함)를 미리 넣는다
+  - `paypal_webhook_retry`: 5건/s, 청구 후 30%는 재예약, 70%는 종료. 워커 1초 폴링
+  - `order_inventory_reservation_workflow`: 30건/s, PENDING → 청구 → RESERVED → CLAIMED 전이
+  - `settlement_payout_dispatch_outbox`: 2건/s, 청구 → 증거 기록 → WAITING_PROVIDER 또는 COMPLETED, worker 5초 폴링. 과거 이력 완료 행 10만 개를 미리 넣는다
+  - `order_inventory_event_cursor`: 소비자 그룹 1행을 0.2초마다 청구·갱신(커서 전진과 임대 갱신)
+- 자동 vacuum은 켜 둔 기본값(`autovacuum_vacuum_scale_factor=0.2`, 임계 50, `naptime=1min`). 팔 A2·A5만 테이블별 값을 바꾼다. 한 run 10분(워밍업 60초 제외), 같은 팔의 3 run을 동시에 돌리고 각각 별도 컨테이너(CPU 2개로 제한)를 쓴다
 
 ### 팔
 
@@ -84,8 +84,8 @@ Q9~Q11이 모두 성립하면 인덱스 2개를 V8로 출하한다(데이터를 
 
 ### 방법
 
-- 실제 앱 코드 경로를 쓰는 변형: 워커 한 종류(재고 예약 workflow)를 옵트인 `LISTEN/NOTIFY` 깨우기(연결 하나, 알림이 오면 즉시 poll, 안전망 폴링 유지)로 바꾼 구현을 만들고, 앱 통합 시험 수준의 PostgreSQL로 enqueue→claim 지연을 잰다. 비교군은 현행 폴링(1초). 별도로 순수 SQL 시제품으로 NOTIFY의 커밋 비용을 잰다.
-- 측정: (a) enqueue 커밋 시각 → 청구 완료 시각 지연 분포(n=500건/조건, 조건당 run 3개), (b) 유휴 질의 부하: 일감 0일 때 `pg_stat_statements` calls/s, (c) 전용 리스너 연결이 Hikari 풀(10)과 서버 연결 수에 미치는 영향, (d) NOTIFY가 커밋 처리량에 미치는 영향(동시 커밋 클라이언트 1/8/32, NOTIFY 있음 대 없음, 5초×3 run).
+- 실제 앱 코드 경로를 쓰는 변형: 워커 한 종류(재고 예약 workflow)를 옵트인 `LISTEN/NOTIFY` 깨우기(연결 하나, 알림이 오면 즉시 poll, 안전망 폴링 유지)로 바꾼 구현을 만들고, 앱 통합 시험 수준의 PostgreSQL로 enqueue→claim 지연을 잰다. 비교군은 현행 폴링(1초). 별도로 순수 SQL 시제품으로 NOTIFY의 커밋 비용을 잰다
+- 측정: (a) enqueue 커밋 시각 → 청구 완료 시각 지연 분포(n=500건/조건, 조건당 run 3개), (b) 유휴 질의 부하: 일감 0일 때 `pg_stat_statements` calls/s, (c) 전용 리스너 연결이 Hikari 풀(10)과 서버 연결 수에 미치는 영향, (d) NOTIFY가 커밋 처리량에 미치는 영향(동시 커밋 클라이언트 1/8/32, NOTIFY 있음 대 없음, 5초×3 run)
 
 ### 가설과 반증 조건
 
@@ -103,27 +103,27 @@ Q9~Q11이 모두 성립하면 인덱스 2개를 V8로 출하한다(데이터를 
 
 ### 3a. advisory 락 키
 
-- 방법: 코드의 `pg_advisory_xact_lock` 호출 지점을 전수 나열하고 키 문자열의 형식을 정리한다. 서로 다른 자원 종류가 같은 키 문자열을 만들 수 있는지는 형식 언어로 판정한다. 64비트 해시 충돌은 생일 한계(`P ≈ n²/2^65`)를 실제 키 개수로 계산하고, `hashtextextended`의 균일성을 32비트로 잘라 실제로 검증한다(실제 형식의 키 100만 개, 잘린 32비트 충돌 개수의 기대값 약 116).
-- 가설: 3a-1 서로 다른 자원 종류가 같은 키를 만드는 형식 쌍이 있다면 접두어 없는 UUID 문자열 키(주문, 결제 시도)가 후보다. 반증 조건: 형식 쌍의 언어가 교집합을 갖는다. 3a-2 동시에 보유한 서로 다른 키 개수 n=10^4일 때 충돌 확률은 10^-11 미만이다. 3a-3 잘린 32비트 충돌 개수가 기대값 ±4σ 안이다(밖이면 해시 균일성 가정 기각).
-- 롤링 배포: 키를 바꾼다면 구·신 키를 **둘 다 잡는** 전환(재고 모듈이 이미 `legacyDelimited` + `encode`로 쓰는 방식)이 구·신 버전 혼재 때 상호 배제를 깨지 않는지를 혼재 시험으로 확인해야 한다. 이 시험은 키를 바꾸기로 결정한 경우에만 쓴다.
+- 방법: 코드의 `pg_advisory_xact_lock` 호출 지점을 전수 나열하고 키 문자열의 형식을 정리한다. 서로 다른 자원 종류가 같은 키 문자열을 만들 수 있는지는 형식 언어로 판정한다. 64비트 해시 충돌은 생일 한계(`P ≈ n²/2^65`)를 실제 키 개수로 계산하고, `hashtextextended`의 균일성을 32비트로 잘라 실제로 검증한다(실제 형식의 키 100만 개, 잘린 32비트 충돌 개수의 기대값 약 116)
+- 가설: 3a-1 서로 다른 자원 종류가 같은 키를 만드는 형식 쌍이 있다면 접두어 없는 UUID 문자열 키(주문, 결제 시도)가 후보다. 반증 조건: 형식 쌍의 언어가 교집합을 갖는다. 3a-2 동시에 보유한 서로 다른 키 개수 n=10^4일 때 충돌 확률은 10^-11 미만이다. 3a-3 잘린 32비트 충돌 개수가 기대값 ±4σ 안이다(밖이면 해시 균일성 가정 기각)
+- 롤링 배포: 키를 바꾼다면 구·신 키를 **둘 다 잡는** 전환(재고 모듈이 이미 `legacyDelimited` + `encode`로 쓰는 방식)이 구·신 버전 혼재 때 상호 배제를 깨지 않는지를 혼재 시험으로 확인해야 한다. 이 시험은 키를 바꾸기로 결정한 경우에만 쓴다
 
 ### 3b. 락 순서 순열 시험
 
-- 대상 경로: 환불, 지급 디스패치, 정산 분개 기록, 재고 배치. 각 경로의 advisory 락과 행 락 획득 순서를 코드에서 뽑아 같은 판매자·주문·SKU를 두고 쌍(6)과 삼중(4)으로 무작위 시작 순서·장벽으로 겹친다. 시험의 검출력 검증(양성 대조)으로 일부러 반대 순서로 잠그는 변이 쌍을 넣는다.
-- 가설: 3b-1 쌍·삼중 조합의 무작위 겹침 5,000회 이상에서 `40P01` 0건, `55P03` 0건, 불변식 위반 0건이다. 반증 조건: `40P01` 1건 이상 → 교착 존재, 최소 수정과 회귀 시험. 3b-2 양성 대조(반대 순서 변이)는 시험이 99% 이상 `40P01`을 잡는다(검출력). 반증 조건: 검출률 99% 미만 → 시험이 무력, 결과 폐기.
+- 대상 경로: 환불, 지급 디스패치, 정산 분개 기록, 재고 배치. 각 경로의 advisory 락과 행 락 획득 순서를 코드에서 뽑아 같은 판매자·주문·SKU를 두고 쌍(6)과 삼중(4)으로 무작위 시작 순서·장벽으로 겹친다. 시험의 검출력 검증(양성 대조)으로 일부러 반대 순서로 잠그는 변이 쌍을 넣는다
+- 가설: 3b-1 쌍·삼중 조합의 무작위 겹침 5,000회 이상에서 `40P01` 0건, `55P03` 0건, 불변식 위반 0건이다. 반증 조건: `40P01` 1건 이상 → 교착 존재, 최소 수정과 회귀 시험. 3b-2 양성 대조(반대 순서 변이)는 시험이 99% 이상 `40P01`을 잡는다(검출력). 반증 조건: 검출률 99% 미만 → 시험이 무력, 결과 폐기
 
 ### 3c. SERIALIZABLE 대 advisory 락 (판매자 지급 가능액 예약)
 
-- 읽고 계산한 뒤 쓰는 경로: 지급 가능액 = 지급 가능 − 대기 중 지급 − 환불 보류분 계산 후 예약 행 삽입. 현행(advisory 락, READ COMMITTED) 대 SERIALIZABLE + `40001` 재시도, 같은 판매자 동시 클라이언트 1/4/16/32.
-- 가설: 3c-1 두 방식 모두 주입한 경쟁에서 초과 예약 0건이다(SERIALIZABLE은 재시도 후). 반증 조건: 초과 예약 1건 이상. 3c-2 SERIALIZABLE은 경쟁 16 클라이언트에서 처리량이 advisory 락의 90% 미만이거나 `40001` 비율이 5% 초과다(이면 현행 유지). 반증(SERIALIZABLE 채택 조건): 처리량 ≥ 90%이고 `40001` ≤ 5%이고 초과 예약 0건이며 코드 복잡도(재시도 래퍼)가 새 경로당 늘지 않음.
+- 읽고 계산한 뒤 쓰는 경로: 지급 가능액 = 지급 가능 − 대기 중 지급 − 환불 보류분 계산 후 예약 행 삽입. 현행(advisory 락, READ COMMITTED) 대 SERIALIZABLE + `40001` 재시도, 같은 판매자 동시 클라이언트 1/4/16/32
+- 가설: 3c-1 두 방식 모두 주입한 경쟁에서 초과 예약 0건이다(SERIALIZABLE은 재시도 후). 반증 조건: 초과 예약 1건 이상. 3c-2 SERIALIZABLE은 경쟁 16 클라이언트에서 처리량이 advisory 락의 90% 미만이거나 `40001` 비율이 5% 초과다(이면 현행 유지). 반증(SERIALIZABLE 채택 조건): 처리량 ≥ 90%이고 `40001` ≤ 5%이고 초과 예약 0건이며 코드 복잡도(재시도 래퍼)가 새 경로당 늘지 않음
 
 ## 영역 4: 두 DB 원자성: 2PC 시제품 대 workflow/outbox (G3)
 
 ### 방법 (영역 4: 두 DB 원자성)
 
-- 컨테이너 두 개(order, location), `max_prepared_transactions` 켬. 재고 예약 한 단계(order 쪽 workflow 행 + location 쪽 재고 예약)를 (a) 현행 방식(order 의도 선커밋 → location 예약 커밋 → order 상태 커밋)과 (b) 2PC(양쪽 작업 → `PREPARE TRANSACTION` ×2 → 내구성 있는 결정 로그 → `COMMIT PREPARED` ×2)로 같은 업무 효과를 내게 구현하고 비교한다. 코디네이터는 결정 로그(파일 fsync)와 복구 sweep(`pg_prepared_xacts` 조회 후 결정 로그 대로 commit·rollback)을 가진 최소 구현.
-- 칸: 성공 경로 지연·처리량, 코디네이터를 prepare와 commit 사이에서 죽였을 때(고아 prepared 트랜잭션: 같은 SKU 행에 대한 경쟁 쓰기 대기·실패 건수, `pg_locks`, vacuum 기준점(`xmin`) 고정과 "dead but not yet removable" 행 수, 복구 sweep까지 걸린 시간), location 참여자가 느리거나 죽었을 때(order 쪽 락 보유 시간), 운영 복잡도(추가 구성요소, 설정, 장애 런북 단계 수).
-- 하이브리드: 2PC를 짧은 reserve 단계에만 쓰고 나머지는 현행 outbox·TCC를 유지하는 구성의 비용을 같은 표에 적는다.
+- 컨테이너 두 개(order, location), `max_prepared_transactions` 켬. 재고 예약 한 단계(order 쪽 workflow 행 + location 쪽 재고 예약)를 (a) 현행 방식(order 의도 선커밋 → location 예약 커밋 → order 상태 커밋)과 (b) 2PC(양쪽 작업 → `PREPARE TRANSACTION` ×2 → 내구성 있는 결정 로그 → `COMMIT PREPARED` ×2)로 같은 업무 효과를 내게 구현하고 비교한다. 코디네이터는 결정 로그(파일 fsync)와 복구 sweep(`pg_prepared_xacts` 조회 후 결정 로그 대로 commit·rollback)을 가진 최소 구현
+- 칸: 성공 경로 지연·처리량, 코디네이터를 prepare와 commit 사이에서 죽였을 때(고아 prepared 트랜잭션: 같은 SKU 행에 대한 경쟁 쓰기 대기·실패 건수, `pg_locks`, vacuum 기준점(`xmin`) 고정과 "dead but not yet removable" 행 수, 복구 sweep까지 걸린 시간), location 참여자가 느리거나 죽었을 때(order 쪽 락 보유 시간), 운영 복잡도(추가 구성요소, 설정, 장애 런북 단계 수)
+- 하이브리드: 2PC를 짧은 reserve 단계에만 쓰고 나머지는 현행 outbox·TCC를 유지하는 구성의 비용을 같은 표에 적는다
 
 ### 가설과 반증 조건 (영역 4: 두 DB 원자성)
 
@@ -139,13 +139,13 @@ Q9~Q11이 모두 성립하면 인덱스 2개를 V8로 출하한다(데이터를 
 
 ## 출하 규칙
 
-- 출하하는 변경마다 PostgreSQL 통합 시험과 변이 확인(고치기 전 실패, 후 통과), 기본값은 동작 보존, 되돌리기 절차, 기존 통합 시험 수정 없이 통과.
-- 마이그레이션은 order DB `V8`, location DB `V5`만 쓴다. `V7`은 다른 PR 소유라 `V7`의 내용에 의존하지 않고 순서에 무관하게 적용되도록 쓴다.
-- 마지막에 `fullcheck.sh`를 한 번(잠금 아래) 돌려 정확한 수치를 적는다.
+- 출하하는 변경마다 PostgreSQL 통합 시험과 변이 확인(고치기 전 실패, 후 통과), 기본값은 동작 보존, 되돌리기 절차, 기존 통합 시험 수정 없이 통과
+- 마이그레이션은 order DB `V8`, location DB `V5`만 쓴다. `V7`은 다른 PR 소유라 `V7`의 내용에 의존하지 않고 순서에 무관하게 적용되도록 쓴다
+- 마지막에 `fullcheck.sh`를 한 번(잠금 아래) 돌려 정확한 수치를 적는다
 
 ## 범위 밖 결정
 
-- CDC(Debezium 계열)와 외부 브로커 도입: 인프라 추가이고 이 실험의 질문(현행 폴링·큐 테이블의 비용)이 근거를 만들지 않는다. 재검토 조건: 큐 연령 p99가 목표를 넘거나 큐 테이블 WAL이 전체 WAL의 절반을 넘을 때.
+- CDC(Debezium 계열)와 외부 브로커 도입: 인프라 추가이고 이 실험의 질문(현행 폴링·큐 테이블의 비용)이 근거를 만들지 않는다. 재검토 조건: 큐 연령 p99가 목표를 넘거나 큐 테이블 WAL이 전체 WAL의 절반을 넘을 때
 
 ## 결과 요약
 
@@ -178,8 +178,8 @@ Q9~Q11이 모두 성립하면 인덱스 2개를 V8로 출하한다(데이터를 
 
 ### 실행 조건
 
-- 일감: 결제 복구 60건/s(3%는 worker 경로: 청구 → 처리 200 ms → `markForApplication` → 완료 또는 재예약), 재고 workflow 30건/s, webhook 5건/s, 지급 2건/s, 이벤트 릴레이 인스턴스 2개. 이력 완료 행: 결제 복구 50만(대응 `payment_attempt` 50만), 지급 10만. 워밍업 30초 뒤 600초. 자동 vacuum 기본값. 컨테이너는 CPU 2·메모리 2 GB 제한, PostgreSQL 18.6 기본 설정에 `pg_stat_statements`만 추가.
-- 오염 기준(사전 등록): run 시작·끝 `measure-lock.sh status`의 load1 > 12 또는 라벨 `atlasexp=queuetx`가 아닌 컨테이너가 보이면 오염.
+- 일감: 결제 복구 60건/s(3%는 worker 경로: 청구 → 처리 200 ms → `markForApplication` → 완료 또는 재예약), 재고 workflow 30건/s, webhook 5건/s, 지급 2건/s, 이벤트 릴레이 인스턴스 2개. 이력 완료 행: 결제 복구 50만(대응 `payment_attempt` 50만), 지급 10만. 워밍업 30초 뒤 600초. 자동 vacuum 기본값. 컨테이너는 CPU 2·메모리 2 GB 제한, PostgreSQL 18.6 기본 설정에 `pg_stat_statements`만 추가
+- 오염 기준(사전 등록): run 시작·끝 `measure-lock.sh status`의 load1 > 12 또는 라벨 `atlasexp=queuetx`가 아닌 컨테이너가 보이면 오염
 
 ### 쌍 run: A0 대 A5, 같은 창에서 동시에 실행(n=2쌍, 이 뒤 6팔 동시 창 2개가 더해져 깨끗한 쌍은 모두 4개)
 
@@ -280,16 +280,16 @@ Q9~Q11이 모두 성립하면 인덱스 2개를 V8로 출하한다(데이터를 
 ### 결정 (영역 1)
 
 - **A5(V8 부분 인덱스 2개)만 출하한다. A1~A4는 모두 반증이 발동해 채택하지 않는다(A1~A4는 깨끗한 창 n=2이고 오염 창 3·4가 같은 방향).**
-  - A1 `fillfactor` 75: HOT +0.1%p, 크기 1.9배. A2 자동 vacuum: p99 개선 없음(죽은 튜플은 14.0 → 3.3%). A3 임대 열 분리: WAL 변화 없음, 구현·SQL 변경 범위만 큼. A4 배치 청구: 호출 4.7~5.0배 감소지만 절대량이 작고 호출당 지연이 늘어난다.
-- 규칙에서 벗어난 점(숨기지 않는다): 결정 규칙은 "Q9~Q11 모두 성립 + Q7 회귀 없음"이었다. Q11(지급 claim p50 ≤ A0의 10%)은 쌍 run에서 15.6–16.6%, 창 1·2에서 10.7%·11.5%로 발동했고, Q7은 A5의 p99 비가 한 창에서 1.41이었다. 그래도 출하하는 이유: (a) 서버 쪽 카운터가 결정적이다(블록 10,584 → 7, 7,402 → 10, 100만 행 36,030 → 11). (b) 지급 claim의 남은 시간은 이력이 아니라 backlog(약 1,900행)를 읽고 정렬하는 비용이다. (c) A5 청구 p50 비는 모든 깨끗한 쌍·창에서 0.91–1.15, WAL 0.99–1.00으로 회귀 징후가 없고, p99의 한 번 1.41은 같은 창 안 A0 자신도 17.6 → 22.7 ms로 흔들리는 꼬리 표본이다. 이 판단은 규칙을 어긴 것이라 ADR-0101에 같은 내용을 적는다.
-- 출하: V8의 부분 인덱스 2개(`ix_payment_recovery_job_waiting_for_buyer`, `ix_settlement_payout_dispatch_leased`). PostgreSQL 통합 시험 2개, 인덱스를 지운 변이에서 둘 다 실패(확인).
+  - A1 `fillfactor` 75: HOT +0.1%p, 크기 1.9배. A2 자동 vacuum: p99 개선 없음(죽은 튜플은 14.0 → 3.3%). A3 임대 열 분리: WAL 변화 없음, 구현·SQL 변경 범위만 큼. A4 배치 청구: 호출 4.7~5.0배 감소지만 절대량이 작고 호출당 지연이 늘어난다
+- 규칙에서 벗어난 점(숨기지 않는다): 결정 규칙은 "Q9~Q11 모두 성립 + Q7 회귀 없음"이었다. Q11(지급 claim p50 ≤ A0의 10%)은 쌍 run에서 15.6–16.6%, 창 1·2에서 10.7%·11.5%로 발동했고, Q7은 A5의 p99 비가 한 창에서 1.41이었다. 그래도 출하하는 이유: (a) 서버 쪽 카운터가 결정적이다(블록 10,584 → 7, 7,402 → 10, 100만 행 36,030 → 11). (b) 지급 claim의 남은 시간은 이력이 아니라 backlog(약 1,900행)를 읽고 정렬하는 비용이다. (c) A5 청구 p50 비는 모든 깨끗한 쌍·창에서 0.91–1.15, WAL 0.99–1.00으로 회귀 징후가 없고, p99의 한 번 1.41은 같은 창 안 A0 자신도 17.6 → 22.7 ms로 흔들리는 꼬리 표본이다. 이 판단은 규칙을 어긴 것이라 ADR-0101에 같은 내용을 적는다
+- 출하: V8의 부분 인덱스 2개(`ix_payment_recovery_job_waiting_for_buyer`, `ix_settlement_payout_dispatch_leased`). PostgreSQL 통합 시험 2개, 인덱스를 지운 변이에서 둘 다 실패(확인)
 
 ## 결과 2: 깨우기, 폴링 대 `LISTEN/NOTIFY` (E2)
 
 ### 실행 조건 (깨우기, 폴링 대 `LIS)
 
-- 실제 workflow 삽입·청구 SQL(`LocationReservationRepository.claimNextDue`와 같은 문장)을 PostgreSQL 18.6 컨테이너(CPU 2)에 직접 돌렸다. 앱 코드 경로에 NOTIFY를 심은 변형은 만들지 않았다(아래 결정의 이유). run마다 `workflow` 표를 비우고 시작한다.
-- 본표는 호스트 잠금을 쥐고 돌린 재실행이다. run 시작 `measure-lock.sh status`: load1 2.5~6.5(1분 평균), 라벨 컨테이너는 `queuetx`(이 실험 컨테이너)뿐으로 사전 등록 기준상 오염이 아니다. 이전에 잠금 없이 돌린 첫 시도(오염 표 아래)는 하네스 결함이 있어 폐기했다.
+- 실제 workflow 삽입·청구 SQL(`LocationReservationRepository.claimNextDue`와 같은 문장)을 PostgreSQL 18.6 컨테이너(CPU 2)에 직접 돌렸다. 앱 코드 경로에 NOTIFY를 심은 변형은 만들지 않았다(아래 결정의 이유). run마다 `workflow` 표를 비우고 시작한다
+- 본표는 호스트 잠금을 쥐고 돌린 재실행이다. run 시작 `measure-lock.sh status`: load1 2.5~6.5(1분 평균), 라벨 컨테이너는 `queuetx`(이 실험 컨테이너)뿐으로 사전 등록 기준상 오염이 아니다. 이전에 잠금 없이 돌린 첫 시도(오염 표 아래)는 하네스 결함이 있어 폐기했다
 
 ### 하네스 결함 찾기 (첫 시도에서 NOTIFY 표본이 n=11, 0으로 모자랐던 이유)
 
@@ -333,8 +333,8 @@ NOTIFY는 커밋 때 전역 알림 큐 잠금을 잡아 알림을 보내는 모�
 
 ### W5 리스너 연결
 
-- 리스너는 풀 밖 전용 연결 1개로 둬야 한다(풀 안 연결을 쓰면 Hikari 10 중 1개를 계속 점유해 요청 가용 연결이 9개가 된다). 서버 쪽 백엔드는 +1이다(`pg_stat_activity` 조회: 리스너 세션이 하나 존재). `max_connections` 기본 100에서 인스턴스당 1을 쓴다.
-- 앱에서 측정하지 않았다(앱 변형을 만들지 않음).
+- 리스너는 풀 밖 전용 연결 1개로 둬야 한다(풀 안 연결을 쓰면 Hikari 10 중 1개를 계속 점유해 요청 가용 연결이 9개가 된다). 서버 쪽 백엔드는 +1이다(`pg_stat_activity` 조회: 리스너 세션이 하나 존재). `max_connections` 기본 100에서 인스턴스당 1을 쓴다
+- 앱에서 측정하지 않았다(앱 변형을 만들지 않음)
 
 ### 가설 결과 (깨우기, 폴링 대 `LIS)
 
@@ -348,9 +348,9 @@ NOTIFY는 커밋 때 전역 알림 큐 잠금을 잡아 알림을 보내는 모�
 
 ### 결정 (영역 2)
 
-- **`LISTEN/NOTIFY` 깨우기를 출하하지 않는다. 폴링을 유지한다.** 지연(W2)·유휴 부하(W3)는 NOTIFY가 압도적으로 낫지만 결정 규칙은 W2·W3·W4가 모두 성립하고 지연 단축이 사용자 영향 경로에서 의미가 있을 때만 출하였다. W4가 발동했고(8·32 클라이언트에서 커밋 처리량 약 절반), 또 체크아웃 경로의 지연은 worker와 무관하다: `LocationReservationServiceImpl.submit`이 workflow를 곧바로 `process`하므로(코드) 폴링 worker는 재시도·복구 경로만 맡고 1초 폴링의 평균 약 0.4~0.5초 대기는 복구 지연이다.
-- 재검토 조건(둘 중 하나): ① 복구 경로의 재시도 지연이 사용자 영향이 되는 SLO가 생겼을 때(예: 재고 예약 복구 p99 < 200 ms). 그때는 위 W2 수치(p99 2 ms)가 근거이고, 알림을 보내는 쪽 동시 커밋을 8 미만으로 묶어(W4: 1 클라이언트 0.82배) 쓰거나 0.2 s 폴링(p99 205 ms, 유휴 4.9 호출/s)을 먼저 비교한다. ② 알림 커밋의 동시성이 8 미만으로 구조적으로 묶인다고 측정되었을 때.
-- 앱 코드 경로에 옵트인 리스너를 심은 변형은 만들지 않았다. 만든다면 위 설계 제약(제너레이터 상시 유지, 안전망 폴링 필수, 풀 밖 전용 연결)을 지켜야 한다.
+- **`LISTEN/NOTIFY` 깨우기를 출하하지 않는다. 폴링을 유지한다.** 지연(W2)·유휴 부하(W3)는 NOTIFY가 압도적으로 낫지만 결정 규칙은 W2·W3·W4가 모두 성립하고 지연 단축이 사용자 영향 경로에서 의미가 있을 때만 출하였다. W4가 발동했고(8·32 클라이언트에서 커밋 처리량 약 절반), 또 체크아웃 경로의 지연은 worker와 무관하다: `LocationReservationServiceImpl.submit`이 workflow를 곧바로 `process`하므로(코드) 폴링 worker는 재시도·복구 경로만 맡고 1초 폴링의 평균 약 0.4~0.5초 대기는 복구 지연이다
+- 재검토 조건(둘 중 하나): ① 복구 경로의 재시도 지연이 사용자 영향이 되는 SLO가 생겼을 때(예: 재고 예약 복구 p99 < 200 ms). 그때는 위 W2 수치(p99 2 ms)가 근거이고, 알림을 보내는 쪽 동시 커밋을 8 미만으로 묶어(W4: 1 클라이언트 0.82배) 쓰거나 0.2 s 폴링(p99 205 ms, 유휴 4.9 호출/s)을 먼저 비교한다. ② 알림 커밋의 동시성이 8 미만으로 구조적으로 묶인다고 측정되었을 때
+- 앱 코드 경로에 옵트인 리스너를 심은 변형은 만들지 않았다. 만든다면 위 설계 제약(제너레이터 상시 유지, 안전망 폴링 필수, 풀 밖 전용 연결)을 지켜야 한다
 
 ### 주장 표 (영역 1·2)
 
@@ -391,9 +391,9 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 | 형식(UUID는 버전 무관 36자 16진 문자열) | 5쌍: 주문 id×결제 시도 id, 구 용량조정×구 이전, 구매자(자유 ref)×구 용량조정, 구매자(자유 ref)×구 이전, 구매자(UUID ref)×구매자(자유 ref, 같은 자원) | 40쌍 |
 | 생성기(주문 id는 v7, 시도 id는 v4: 버전 니블 `7` 대 `4`) | 4쌍: 위에서 주문 id×결제 시도 id만 빠짐 | 41쌍 |
 
-- 가설 3a-1이 찍은 후보(접두어 없는 UUID 문자열 키: 주문 id와 결제 시도 id)는 **형식 수준에서는 같은 언어**다(둘 다 36자 UUID 문자열). 그러나 주문 id는 Hibernate `VERSION_7`(DB 기본값도 `uuidv7()`), 시도 id는 `JdkIdGenerator`다. `JdkIdGenerator` 10만 개를 뽑아 버전 니블을 세니 v4 100,000 · v7 0 · 기타 0이었다. 두 생성기의 출력 언어는 버전 니블이 달라서 서로소다. 시도 id를 주문 id에서 유도하는 코드도 없다(`ids.generateId()`로 독립 생성).
-- 교집합이 있는 나머지는 **자유 문자열 필드가 콜론을 포함할 수 있는 구 구분자 형식**이다. 구 용량조정 `<seller>:DEFAULT:<sku>:<key>`와 구 이전 `<seller>:<sku>:<key>`는 이전의 sku가 `DEFAULT`이고 key가 `<sku2>:<key2>`일 때 같은 문자열이 된다. 이것이 재고 모듈이 `encode`(길이 접두)를 도입하고 구·신 두 키를 모두 잡도록 한 이유이며, 이미 해결되어 있다(`InventoryAdvisoryLockKeyTest`가 신형의 구분을 고정한다). 구매자 키의 자유 ref 교집합은 `campaignId == sellerId`(서로 다른 엔티티의 독립 v7 id)가 같아야 실현된다. 게다가 `AdmissionController`가 `requireOwnBuyerRef`(`buyer_id::text` 일치 검사)를 거쳐 티켓을 만들기 때문에 이 경로의 `buyerRef`는 UUID 문자열(콜론 없음)이고, UUID ref 언어는 구 키와 교집합이 없다. 다른 진입 경로가 자유 문자열 `buyerRef`를 허용하는지는 확인하지 않았다.
-- 그 밖의 접두어 템플릿(`order-refund:`, `settlement-payout:`, `expiry-sweep:`)은 첫 글자 또는 둘째 글자가 UUID 언어와 달라 다른 모든 템플릿과 서로소다. 고정 폭 UUID가 앞에 오는 템플릿(`order-refund:<UUID>:<key>`, `<UUID>:<UUID>`)은 파싱이 유일해서 키 안에서도 모호하지 않다.
+- 가설 3a-1이 찍은 후보(접두어 없는 UUID 문자열 키: 주문 id와 결제 시도 id)는 **형식 수준에서는 같은 언어**다(둘 다 36자 UUID 문자열). 그러나 주문 id는 Hibernate `VERSION_7`(DB 기본값도 `uuidv7()`), 시도 id는 `JdkIdGenerator`다. `JdkIdGenerator` 10만 개를 뽑아 버전 니블을 세니 v4 100,000 · v7 0 · 기타 0이었다. 두 생성기의 출력 언어는 버전 니블이 달라서 서로소다. 시도 id를 주문 id에서 유도하는 코드도 없다(`ids.generateId()`로 독립 생성)
+- 교집합이 있는 나머지는 **자유 문자열 필드가 콜론을 포함할 수 있는 구 구분자 형식**이다. 구 용량조정 `<seller>:DEFAULT:<sku>:<key>`와 구 이전 `<seller>:<sku>:<key>`는 이전의 sku가 `DEFAULT`이고 key가 `<sku2>:<key2>`일 때 같은 문자열이 된다. 이것이 재고 모듈이 `encode`(길이 접두)를 도입하고 구·신 두 키를 모두 잡도록 한 이유이며, 이미 해결되어 있다(`InventoryAdvisoryLockKeyTest`가 신형의 구분을 고정한다). 구매자 키의 자유 ref 교집합은 `campaignId == sellerId`(서로 다른 엔티티의 독립 v7 id)가 같아야 실현된다. 게다가 `AdmissionController`가 `requireOwnBuyerRef`(`buyer_id::text` 일치 검사)를 거쳐 티켓을 만들기 때문에 이 경로의 `buyerRef`는 UUID 문자열(콜론 없음)이고, UUID ref 언어는 구 키와 교집합이 없다. 다른 진입 경로가 자유 문자열 `buyerRef`를 허용하는지는 확인하지 않았다
+- 그 밖의 접두어 템플릿(`order-refund:`, `settlement-payout:`, `expiry-sweep:`)은 첫 글자 또는 둘째 글자가 UUID 언어와 달라 다른 모든 템플릿과 서로소다. 고정 폭 UUID가 앞에 오는 템플릿(`order-refund:<UUID>:<key>`, `<UUID>:<UUID>`)은 파싱이 유일해서 키 안에서도 모호하지 않다
 
 #### 해시 균일성과 충돌 개수 (3a-3)
 
@@ -414,17 +414,17 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 | T8a_encoded_capacity | 1,000,000 | 1,000,000 | 70–77 | 120 / 116.4, z=+0.33 | 116 / 116.4, z=-0.04 | 0 |
 | T8b_encoded_transfer | 1,000,000 | 1,000,000 | 93–93 | 121 / 116.4, z=+0.42 | 150 / 116.4, z=+3.11 | 0 |
 
-- 32비트 잘림 검정 24개(템플릿 12 × 하위·상위): 모두 `|z| ≤ 4`, 최대 `|z|` = 3.11. 기대값 116.42는 `n(n-1)/2/2^32`이다.
-- 하위 16비트 65,536칸 카이제곱(자유도 65,535) 12개: `z` 범위 -0.64 ~ +1.07, 4σ 밖 0개. 비트 64개 × 12집합 = 768개 편향 검정: 4σ 밖 0개, 최대 `|z|` = 3.87.
-- 64비트 전체 해시가 같은 서로 다른 키 쌍: 템플릿별 12개 모두 0. 12,000,000개를 합쳐도 0쌍(기대값 `N(N-1)/2/2^64` = 3.903e-06).
-- 32비트 네이티브 `hashtext(key)`는 `hashtextextended(key,0)`의 하위 32비트 쌍 수와 같았다(`T1b` 122, `T3a` 101, `T7a` 106, 세 템플릿 모두 일치, 기대 116.42).
-- 검정력 확인(양성 대조): 키의 앞 12글자만 해시했을 때 `T1a`(v7 앞 12글자는 시각뿐) 쌍 9,264,156,140개, `T4`(앞 12글자가 상수 접두) 쌍 499,999,500,000개로 4σ 밖. `T2`(v4 앞 12글자에 무작위 44비트가 남음)는 120개로 기대(116.42)와 같아 4σ 안이다. 이 통계가 약한 입력은 잡아낸다.
-- 다중 비교: 검정이 24 + 12 + 768개라 최댓값이 3σ대인 것은 우연 범위다(768개 중 최대 `|z|` 3.87이 나올 확률은 약 0.08).
+- 32비트 잘림 검정 24개(템플릿 12 × 하위·상위): 모두 `|z| ≤ 4`, 최대 `|z|` = 3.11. 기대값 116.42는 `n(n-1)/2/2^32`이다
+- 하위 16비트 65,536칸 카이제곱(자유도 65,535) 12개: `z` 범위 -0.64 ~ +1.07, 4σ 밖 0개. 비트 64개 × 12집합 = 768개 편향 검정: 4σ 밖 0개, 최대 `|z|` = 3.87
+- 64비트 전체 해시가 같은 서로 다른 키 쌍: 템플릿별 12개 모두 0. 12,000,000개를 합쳐도 0쌍(기대값 `N(N-1)/2/2^64` = 3.903e-06)
+- 32비트 네이티브 `hashtext(key)`는 `hashtextextended(key,0)`의 하위 32비트 쌍 수와 같았다(`T1b` 122, `T3a` 101, `T7a` 106, 세 템플릿 모두 일치, 기대 116.42)
+- 검정력 확인(양성 대조): 키의 앞 12글자만 해시했을 때 `T1a`(v7 앞 12글자는 시각뿐) 쌍 9,264,156,140개, `T4`(앞 12글자가 상수 접두) 쌍 499,999,500,000개로 4σ 밖. `T2`(v4 앞 12글자에 무작위 44비트가 남음)는 120개로 기대(116.42)와 같아 4σ 안이다. 이 통계가 약한 입력은 잡아낸다
+- 다중 비교: 검정이 24 + 12 + 768개라 최댓값이 3σ대인 것은 우연 범위다(768개 중 최대 `|z|` 3.87이 나올 확률은 약 0.08)
 
 #### 충돌 확률과 비용 (3a-2)
 
-- 생일 한계 `P ≈ n²/2^65`. 사전 등록 `n = 10^4`: `P = 2.711e-12`(정확식 `n(n-1)/2/2^64` = 2.710e-12). 기준 `10^-11` 미만.
-- 실제 `n`의 근거: 동시에 쥐는 서로 다른 advisory 키 수는 (DB 연결 수) × (트랜잭션 하나가 쥐는 advisory 키 수 ≤ 3, 여유로 4)다. 연결 수는 `sizing-envelope.md` §3.4(T3 120 연결, RDS 기본 약 400)와 `capacity-model.md`(100만 DAU 36노드 × 10 = 360)에서 가져왔다. 기본 `max_locks_per_transaction` 64 × `max_connections` 100 = 6,400칸이라 `n = 10^4`는 공유 락 테이블에 담기지도 않는 값이다.
+- 생일 한계 `P ≈ n²/2^65`. 사전 등록 `n = 10^4`: `P = 2.711e-12`(정확식 `n(n-1)/2/2^64` = 2.710e-12). 기준 `10^-11` 미만
+- 실제 `n`의 근거: 동시에 쥐는 서로 다른 advisory 키 수는 (DB 연결 수) × (트랜잭션 하나가 쥐는 advisory 키 수 ≤ 3, 여유로 4)다. 연결 수는 `sizing-envelope.md` §3.4(T3 120 연결, RDS 기본 약 400)와 `capacity-model.md`(100만 DAU 36노드 × 10 = 360)에서 가져왔다. 기본 `max_locks_per_transaction` 64 × `max_connections` 100 = 6,400칸이라 `n = 10^4`는 공유 락 테이블에 담기지도 않는 값이다
 
 | 가정 | n(최대) | P(동시 보유 키 중 충돌) |
 |---|---:|---:|
@@ -434,16 +434,16 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 | RDS 기본 400 연결 | 1,600 | 6.935e-14 |
 | 사전 등록 값 | 10,000 | 2.710e-12 |
 
-- 충돌 한 번의 비용: advisory 락은 상호 배제만 준다. 서로 다른 두 논리 키가 같은 64비트 값이면 **서로 직렬화될 뿐** 직렬화 보장은 깨지지 않는다. 비용은 상대 트랜잭션 보유 시간(밀리초~초)만큼의 대기이고, `lock_timeout` 5 s를 넘으면 요청 한 건이 `55P03`으로 실패해 재시도된다. 거짓 공유가 교착이 되려면 서로 다른 두 쌍이 동시에 충돌하고 반대 순서여야 하므로 확률은 위 `P`의 제곱 이하다.
-- 연간 기대 발생(가정, 측정 아님): T3 주문 300 TPS × 주문당 advisory 획득 8회 = 2,400/s, 평균 동시 보유 480 → 연 1.97e-06회. T2 주문 50 TPS(획득 400/s, 평균 200) → 연 1.36e-07회.
-- 대안 키 형식의 충돌 확률(n = 480 / 10,000): 현행 64비트 6.2e-15 / 2.7e-12, 분류 태그 + 32비트 해시(`pg_advisory_xact_lock(int,int)`) 2.7e-05 / 1.2e-02, 해시 56비트 + 타입 태그 8비트 1.6e-12 / 6.9e-10(기준 `10^-11` 초과). 자원 종류 간 충돌을 구조적으로 막는 태그 방식은 해시 비트를 잃어 확률이 커진다.
+- 충돌 한 번의 비용: advisory 락은 상호 배제만 준다. 서로 다른 두 논리 키가 같은 64비트 값이면 **서로 직렬화될 뿐** 직렬화 보장은 깨지지 않는다. 비용은 상대 트랜잭션 보유 시간(밀리초~초)만큼의 대기이고, `lock_timeout` 5 s를 넘으면 요청 한 건이 `55P03`으로 실패해 재시도된다. 거짓 공유가 교착이 되려면 서로 다른 두 쌍이 동시에 충돌하고 반대 순서여야 하므로 확률은 위 `P`의 제곱 이하다
+- 연간 기대 발생(가정, 측정 아님): T3 주문 300 TPS × 주문당 advisory 획득 8회 = 2,400/s, 평균 동시 보유 480 → 연 1.97e-06회. T2 주문 50 TPS(획득 400/s, 평균 200) → 연 1.36e-07회
+- 대안 키 형식의 충돌 확률(n = 480 / 10,000): 현행 64비트 6.2e-15 / 2.7e-12, 분류 태그 + 32비트 해시(`pg_advisory_xact_lock(int,int)`) 2.7e-05 / 1.2e-02, 해시 56비트 + 타입 태그 8비트 1.6e-12 / 6.9e-10(기준 `10^-11` 초과). 자원 종류 간 충돌을 구조적으로 막는 태그 방식은 해시 비트를 잃어 확률이 커진다
 
 #### D1(advisory 키 통합) 결정: 현행 유지
 
-- 실제 의미 충돌 없음: 서로 다른 자원 종류가 같은 키 문자열을 만드는 쌍은 생성기 수준에서 구 구분자 재고 키 둘(용량조정×이전)뿐이고, 이는 이미 `encode` + 구·신 이중 잠금으로 해결된 상태다. 주문 id(v7)와 결제 시도 id(v4)는 같은 언어가 아니다.
-- 이득 없음: 통합은 모든 키에 길이 접두나 종류 태그를 붙이는 일인데, 실제 `n`에서 충돌 확률이 이미 6e-15 이하이고 태그 방식은 확률을 키운다. 줄이는 것이 없고 바꾸는 비용(구·신 이중 잠금 전환, 혼재 시험)만 생긴다.
-- 그래서 키 형식을 바꾸지 않았고 롤링 배포 혼재 시험은 쓰지 않았다(사전 등록: 키를 바꾸기로 결정한 경우에만).
-- 뒤집을 증거: (1) 주문 id나 결제 시도 id 생성기가 같은 버전·같은 언어가 되거나 한쪽이 다른 쪽에서 유도되면 접두어 없는 두 키가 충돌 후보가 되므로 `attempt:` 같은 접두를 구·신 이중 잠금으로 도입한다. (2) 구 재고 키(`legacyDelimited`)는 모든 인스턴스가 신 버전이 된 뒤 다음 릴리스에서 제거할 수 있다. 제거하면 용량조정·이전마다 advisory 왕복 한 번이 줄지만 이 문서는 그 이득을 재지 않았다.
+- 실제 의미 충돌 없음: 서로 다른 자원 종류가 같은 키 문자열을 만드는 쌍은 생성기 수준에서 구 구분자 재고 키 둘(용량조정×이전)뿐이고, 이는 이미 `encode` + 구·신 이중 잠금으로 해결된 상태다. 주문 id(v7)와 결제 시도 id(v4)는 같은 언어가 아니다
+- 이득 없음: 통합은 모든 키에 길이 접두나 종류 태그를 붙이는 일인데, 실제 `n`에서 충돌 확률이 이미 6e-15 이하이고 태그 방식은 확률을 키운다. 줄이는 것이 없고 바꾸는 비용(구·신 이중 잠금 전환, 혼재 시험)만 생긴다
+- 그래서 키 형식을 바꾸지 않았고 롤링 배포 혼재 시험은 쓰지 않았다(사전 등록: 키를 바꾸기로 결정한 경우에만)
+- 뒤집을 증거: (1) 주문 id나 결제 시도 id 생성기가 같은 버전·같은 언어가 되거나 한쪽이 다른 쪽에서 유도되면 접두어 없는 두 키가 충돌 후보가 되므로 `attempt:` 같은 접두를 구·신 이중 잠금으로 도입한다. (2) 구 재고 키(`legacyDelimited`)는 모든 인스턴스가 신 버전이 된 뒤 다음 릴리스에서 제거할 수 있다. 제거하면 용량조정·이전마다 advisory 왕복 한 번이 줄지만 이 문서는 그 이득을 재지 않았다
 
 ### 3b. 락 순서 순열 시험 (영역 3a·3b: advi)
 
@@ -484,9 +484,9 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 | RPSI | 120 | 480 | 0 | 0 | 0 | 97 | 0 | 0 | 0 (2) | 17 |
 | **합계** | 6780 | 14760 | 1 | 0 | 0 | 987 | 1 | 0 | 0 (30) | 804 |
 
-- 경로 실행 14760건, 시도(겹침) 6780회. SQLSTATE `40P01` 1건, `55P03` 0건, 기타 SQL·HUNG·HARNESS·BARRIER 0건. 서버 로그의 `deadlock detected` 1줄, `due to lock timeout` 0줄, `still waiting for`(`deadlock_timeout` 1 s를 넘겨 기다린 락 대기) 85줄. 불변식 위반 0건(조합 끝마다 11개 검사, 검사 횟수 30회).
-- 업무 예외 987건은 모두 `SettlementException`이다(예외 클래스만 기록했고 메시지는 기록하지 않았다). 이 경로에서 `SettlementException`을 던지는 조건은 코드상 지급 가능액 0 이하(`Seller has no payable balance…`)와 상태 전이 충돌이다. P 실행은 항상 `A_sell`을 쥔 뒤에 중단되므로 락 획득 순서 시험에는 포함된다. 경로별 성공 실행 수: R 1279, P 3423, S 4560, I 4510.
-- 호스트 부하가 높아(load1 약 30) 환불(R) 한 건이 1 s 안팎이었다. 그래서 R을 포함한 조합의 시도 수가 R이 없는 조합보다 적다. 5,000회 이상은 실코드만으로 채웠다.
+- 경로 실행 14760건, 시도(겹침) 6780회. SQLSTATE `40P01` 1건, `55P03` 0건, 기타 SQL·HUNG·HARNESS·BARRIER 0건. 서버 로그의 `deadlock detected` 1줄, `due to lock timeout` 0줄, `still waiting for`(`deadlock_timeout` 1 s를 넘겨 기다린 락 대기) 85줄. 불변식 위반 0건(조합 끝마다 11개 검사, 검사 횟수 30회)
+- 업무 예외 987건은 모두 `SettlementException`이다(예외 클래스만 기록했고 메시지는 기록하지 않았다). 이 경로에서 `SettlementException`을 던지는 조건은 코드상 지급 가능액 0 이하(`Seller has no payable balance…`)와 상태 전이 충돌이다. P 실행은 항상 `A_sell`을 쥔 뒤에 중단되므로 락 획득 순서 시험에는 포함된다. 경로별 성공 실행 수: R 1279, P 3423, S 4560, I 4510
+- 호스트 부하가 높아(load1 약 30) 환불(R) 한 건이 1 s 안팎이었다. 그래서 R을 포함한 조합의 시도 수가 R이 없는 조합보다 적다. 5,000회 이상은 실코드만으로 채웠다
 
 #### 결과: 락 순서 복제 구동 (같은 지터·장벽, 병렬 8프로세스)
 
@@ -509,18 +509,18 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 | RPSI | 8 | 240 | 960 | 960 | 0 | 0 | 0 |
 | **합계** |  | 5920 | 13600 | 13600 | 0 | 0 | 0 |
 
-- 복제는 시도 5920회, 경로 실행 13600건에서 `40P01` 0건, `55P03` 0건, 기타 0건. 복제 컨테이너 서버 로그의 `deadlock detected`는 사전 점검 때 일부러 넣은 양성 대조 3건뿐이고 본 구동 중에는 0줄이었다.
-- 시도 합계: 실코드 6780 + 복제 5920 = 12700회(사전 등록 5,000회 이상은 실코드만으로는 충족, 합치면 충족).
+- 복제는 시도 5920회, 경로 실행 13600건에서 `40P01` 0건, `55P03` 0건, 기타 0건. 복제 컨테이너 서버 로그의 `deadlock detected`는 사전 점검 때 일부러 넣은 양성 대조 3건뿐이고 본 구동 중에는 0줄이었다
+- 시도 합계: 실코드 6780 + 복제 5920 = 12700회(사전 등록 5,000회 이상은 실코드만으로는 충족, 합치면 충족)
 
 #### 교착 발견: 같은 멱등 키 동시 환불 (3b-1 반증 발동)
 
-- 최초 발생: 실코드 구동 2차 묶음의 RR 40회(80회 호출)에서 `40P01` 1건, 서버 로그 `deadlock detected` 1줄. 서버 로그를 남기지 않아 원인을 못 읽어 RR만 다시 돌렸다.
-- 재현 구동(RR만, 시도의 절반은 같은 멱등 키를 두 호출이 공유, 서버 로그 보존): 1차 1500회에서 서버 로그 `deadlock detected` 15줄(집계 {R:OK=2985, R:SQL:40P01=15}), 2차(`log_statement=all`, 프로세스·xid 접두) 700회에서 4줄(집계 {R:OK=1396, R:SQL:40P01=4}). 둘 다 `deadlock_timeout` 1 s 뒤 한쪽이 `40P01`로 끝났다.
-- 서버 로그 판독: 교착 4건 모두 두 세션이 같은 문장 `SELECT * FROM payment_refund_operation WHERE refund_operation_id = $1 FOR UPDATE`를 기다리고 있었고 두 문장의 `refund_operation_id`가 같았다(같은 키를 공유한 쌍). 한 세션(finalize 트랜잭션, `OrderRefundServiceImpl.finalizeRefund`)의 문장 순서는 `UPDATE order_refund_request SET payment_refund_operation_id = $1 …` → … → 재고 복원·`A_sell`·정산 분개·`order_refund_summary` → `SELECT … payment_refund_operation … FOR UPDATE`(`markRefundApplied`)이다. 다른 세션(`PaymentRefundWorkflow.executeRefundOperation`)의 순서는 `UPDATE payment_refund_operation SET refund_state …`(`PaymentRefundRepository.updateResult`) → `SELECT … FOR UPDATE`(`findByOperationIdForUpdate`)이다.
-- 근본 원인: 같은 환불 작업 행에서 **락 모드 올림**이 두 트랜잭션에서 겹친다. UPDATE는 `FOR NO KEY UPDATE`만 잡고 그 뒤 `FOR UPDATE`로 올린다. finalize 트랜잭션은 `order_refund_request.payment_refund_operation_id`(FK) 갱신으로 그 행에 `FOR KEY SHARE`를 쥔 채 `FOR UPDATE`로 올린다. `FOR UPDATE`는 상대의 `FOR NO KEY UPDATE`·`FOR KEY SHARE` 둘 다와 충돌하므로 둘이 서로의 약한 락을 기다린다. `pg_locks` 스냅샷은 이 구동에서는 못 떴고(아래 `교착의 락 모드 캡처`에서 관측함) 위 문장 순서와 FK 정의(`order_refund_request_payment_refund_operation_id_fkey`, `payment_recovery_job_payment_refund_operation_id_fkey`)에서 도출했다. FK의 `KEY SHARE`는 아래 `교착의 락 모드 캡처`에서 관측했다.
-- 최소 수정: `PaymentRefundRepository.updateResult`가 UPDATE 앞에서 같은 행을 `SELECT 1 … FOR UPDATE`로 먼저 잡는다. 이후 문장(UPDATE, `FOR UPDATE` 재조회)은 그대로이고 같은 트랜잭션 안이라 추가 대기가 없다. 동작은 보존된다(행을 갱신하는 순서만 바뀜). 커밋: eaa293c743.
-- 회귀 시험: `RefundOperationRowLockIntegrationTest`(PostgreSQL 18.6 Testcontainers, 실제 서비스 호출, `OwnerLockRegistry` 우회). 같은 멱등 키로 환불 두 건을 장벽으로 동시에 250회 호출하고 어떤 호출도 예외 없이 끝나야 한다. 수정 적용 시 통과, 수정을 되돌린 변이 시 실패(250회 중 7회에서 `SQLSTATE 40P01`). 수정 뒤 같은 RR 구동: 시도 1500회, `40P01` 서버 로그 0줄, 집계 {R:OK=3000}.
-- 다른 곳은 건드리지 않았다. finalize 쪽(`markRefundApplied`) 올림은 그대로 두었다. 두 트랜잭션 중 한쪽만 처음부터 `FOR UPDATE`를 잡으면 올림 쌍이 성립하지 않기 때문이다.
+- 최초 발생: 실코드 구동 2차 묶음의 RR 40회(80회 호출)에서 `40P01` 1건, 서버 로그 `deadlock detected` 1줄. 서버 로그를 남기지 않아 원인을 못 읽어 RR만 다시 돌렸다
+- 재현 구동(RR만, 시도의 절반은 같은 멱등 키를 두 호출이 공유, 서버 로그 보존): 1차 1500회에서 서버 로그 `deadlock detected` 15줄(집계 {R:OK=2985, R:SQL:40P01=15}), 2차(`log_statement=all`, 프로세스·xid 접두) 700회에서 4줄(집계 {R:OK=1396, R:SQL:40P01=4}). 둘 다 `deadlock_timeout` 1 s 뒤 한쪽이 `40P01`로 끝났다
+- 서버 로그 판독: 교착 4건 모두 두 세션이 같은 문장 `SELECT * FROM payment_refund_operation WHERE refund_operation_id = $1 FOR UPDATE`를 기다리고 있었고 두 문장의 `refund_operation_id`가 같았다(같은 키를 공유한 쌍). 한 세션(finalize 트랜잭션, `OrderRefundServiceImpl.finalizeRefund`)의 문장 순서는 `UPDATE order_refund_request SET payment_refund_operation_id = $1 …` → … → 재고 복원·`A_sell`·정산 분개·`order_refund_summary` → `SELECT … payment_refund_operation … FOR UPDATE`(`markRefundApplied`)이다. 다른 세션(`PaymentRefundWorkflow.executeRefundOperation`)의 순서는 `UPDATE payment_refund_operation SET refund_state …`(`PaymentRefundRepository.updateResult`) → `SELECT … FOR UPDATE`(`findByOperationIdForUpdate`)이다
+- 근본 원인: 같은 환불 작업 행에서 **락 모드 올림**이 두 트랜잭션에서 겹친다. UPDATE는 `FOR NO KEY UPDATE`만 잡고 그 뒤 `FOR UPDATE`로 올린다. finalize 트랜잭션은 `order_refund_request.payment_refund_operation_id`(FK) 갱신으로 그 행에 `FOR KEY SHARE`를 쥔 채 `FOR UPDATE`로 올린다. `FOR UPDATE`는 상대의 `FOR NO KEY UPDATE`·`FOR KEY SHARE` 둘 다와 충돌하므로 둘이 서로의 약한 락을 기다린다. `pg_locks` 스냅샷은 이 구동에서는 못 떴고(아래 `교착의 락 모드 캡처`에서 관측함) 위 문장 순서와 FK 정의(`order_refund_request_payment_refund_operation_id_fkey`, `payment_recovery_job_payment_refund_operation_id_fkey`)에서 도출했다. FK의 `KEY SHARE`는 아래 `교착의 락 모드 캡처`에서 관측했다
+- 최소 수정: `PaymentRefundRepository.updateResult`가 UPDATE 앞에서 같은 행을 `SELECT 1 … FOR UPDATE`로 먼저 잡는다. 이후 문장(UPDATE, `FOR UPDATE` 재조회)은 그대로이고 같은 트랜잭션 안이라 추가 대기가 없다. 동작은 보존된다(행을 갱신하는 순서만 바뀜). 커밋: eaa293c743
+- 회귀 시험: `RefundOperationRowLockIntegrationTest`(PostgreSQL 18.6 Testcontainers, 실제 서비스 호출, `OwnerLockRegistry` 우회). 같은 멱등 키로 환불 두 건을 장벽으로 동시에 250회 호출하고 어떤 호출도 예외 없이 끝나야 한다. 수정 적용 시 통과, 수정을 되돌린 변이 시 실패(250회 중 7회에서 `SQLSTATE 40P01`). 수정 뒤 같은 RR 구동: 시도 1500회, `40P01` 서버 로그 0줄, 집계 {R:OK=3000}
+- 다른 곳은 건드리지 않았다. finalize 쪽(`markRefundApplied`) 올림은 그대로 두었다. 두 트랜잭션 중 한쪽만 처음부터 `FOR UPDATE`를 잡으면 올림 쌍이 성립하지 않기 때문이다
 
 #### 양성 대조 (3b-2)
 
@@ -540,8 +540,8 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 | 복제(SQL만) | 음성(같은 순서), 작업 창 0 ms | 300 | 0 | 300 | 0 | - |
 | 복제 구동 안(지터·장벽·사고 시간만, 작업 창 따로 없음) | 양성 R 대 변이 | 240 | 203 | 37 | 0 | 0.846 |
 
-- 실코드 20 ms 창: 197/200, 창 없음: 166/200 · 147/150, 창 100 ms: 150/150. 복제 구동(`ctl`)의 창별 검출: 0 ms 256/300, 5 ms 274/300, 20 ms 295/300, 100 ms 299/300.
-- 검출률은 두 트랜잭션이 실제로 겹쳐야 오른다. 창이 없으면 한쪽이 끝난 뒤 다른 쪽이 시작하는 시도가 생겨 반대 순서여도 교착이 나지 않는다.
+- 실코드 20 ms 창: 197/200, 창 없음: 166/200 · 147/150, 창 100 ms: 150/150. 복제 구동(`ctl`)의 창별 검출: 0 ms 256/300, 5 ms 274/300, 20 ms 295/300, 100 ms 299/300
+- 검출률은 두 트랜잭션이 실제로 겹쳐야 오른다. 창이 없으면 한쪽이 끝난 뒤 다른 쪽이 시작하는 시도가 생겨 반대 순서여도 교착이 나지 않는다
 
 ### 삭제한 파일의 내용 (영역 3a·3b)
 
@@ -549,8 +549,8 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 
 #### 3a 균일성 시험
 
-- 컨테이너: `postgres:18.6`, `fsync=off`, `shared_buffers=512MB`, 2 CPU·2 GB. 타이밍을 재는 시험이 아니라 개수를 세는 시험이다.
-- 키는 **템플릿 12개 × 1,000,000개 = 12,000,000개**. 판매자 1,000개, 주문 10,000개, 캠페인 100개의 UUID 풀(`uuidv7()::text`)에서 뽑아 실제 형식으로 만들었다.
+- 컨테이너: `postgres:18.6`, `fsync=off`, `shared_buffers=512MB`, 2 CPU·2 GB. 타이밍을 재는 시험이 아니라 개수를 세는 시험이다
+- 키는 **템플릿 12개 × 1,000,000개 = 12,000,000개**. 판매자 1,000개, 주문 10,000개, 캠페인 100개의 UUID 풀(`uuidv7()::text`)에서 뽑아 실제 형식으로 만들었다
 
 | 이름 | 생성 SQL(축약) |
 |---|---|
@@ -566,34 +566,34 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 | T7b 구 이전 | `판매자\|\|':SKU-'\|\|lpad(g%5000,8,'0')\|\|':'\|\|gen_random_uuid()` |
 | T8a·T8b 신 `encode` | `길이\|\|':'\|\|부분`을 부분마다 이어붙임 |
 
-- 해시: `hashtextextended(key, 0)`(운영 SQL과 같은 호출)를 `bigint`로 저장. 하위 32비트(`h & 4294967295`)와 상위 32비트(`(h >> 32) & 4294967295`)로 자른 값이 같은 쌍의 개수를 템플릿별로 센다: `SELECT sum(c*(c-1)/2) FROM (SELECT <잘린 값> k, count(*) c FROM keys WHERE tpl=? GROUP BY 1) t`.
-- 기대값 `E = n(n-1)/2 / 2^32 = 116.42`(n = 10^6), `z = (관측 - E)/sqrt(E)`, 판정 `|z| ≤ 4`.
-- 64비트 충돌: 같은 `h`를 갖는 서로 다른 키 쌍을 템플릿별로, 그리고 12,000,000개 전체를 합쳐서 센다(`JOIN`으로 `count(DISTINCT key) > 1`인 그룹). 합친 기대값 `N(N-1)/2/2^64`.
-- 보조 점검: 하위 16비트 65,536 칸 카이제곱(자유도 65,535), 비트 64개별 편향 z, 양성 대조(키 앞 12글자만 해시하면 32비트 충돌 통계가 4σ 밖으로 나가는지), 32비트 네이티브 `hashtext(key)` 충돌.
-- 선행 시도: 같은 구동을 한 번 돌렸으나 컨테이너가 중간에 종료되어(호스트 도커 재시작) 합친 64비트 질의가 끝나지 못했다. 이 문서의 표는 컨테이너를 새로 만들어 처음부터 다시 돌린 결과다(키는 새로 뽑았으므로 선행 시도의 숫자와 다르다).
+- 해시: `hashtextextended(key, 0)`(운영 SQL과 같은 호출)를 `bigint`로 저장. 하위 32비트(`h & 4294967295`)와 상위 32비트(`(h >> 32) & 4294967295`)로 자른 값이 같은 쌍의 개수를 템플릿별로 센다: `SELECT sum(c*(c-1)/2) FROM (SELECT <잘린 값> k, count(*) c FROM keys WHERE tpl=? GROUP BY 1) t`
+- 기대값 `E = n(n-1)/2 / 2^32 = 116.42`(n = 10^6), `z = (관측 - E)/sqrt(E)`, 판정 `|z| ≤ 4`
+- 64비트 충돌: 같은 `h`를 갖는 서로 다른 키 쌍을 템플릿별로, 그리고 12,000,000개 전체를 합쳐서 센다(`JOIN`으로 `count(DISTINCT key) > 1`인 그룹). 합친 기대값 `N(N-1)/2/2^64`
+- 보조 점검: 하위 16비트 65,536 칸 카이제곱(자유도 65,535), 비트 64개별 편향 z, 양성 대조(키 앞 12글자만 해시하면 32비트 충돌 통계가 4σ 밖으로 나가는지), 32비트 네이티브 `hashtext(key)` 충돌
+- 선행 시도: 같은 구동을 한 번 돌렸으나 컨테이너가 중간에 종료되어(호스트 도커 재시작) 합친 64비트 질의가 끝나지 못했다. 이 문서의 표는 컨테이너를 새로 만들어 처음부터 다시 돌린 결과다(키는 새로 뽑았으므로 선행 시도의 숫자와 다르다)
 
 #### 3a 형식 언어 판정
 
-- 언어 정의: UUID `[0-9a-f]{8}-[0-9a-f]{4}-V[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`(V는 v7이면 `7`, v4이면 `4`, 형식 수준에서는 `[0-9a-f]`), 자유 문자열 `[ -~]+`(콜론 포함), 템플릿 10개(주문 id, 시도 id, 환불, 지급, sweep, 구매자 UUID ref, 구매자 자유 ref, 구 용량조정, 구 이전, `encode` 상위집합 `[0-9]+:[ -~]*`)를 `interegular` 0.3.3의 유한 오토마타 곱으로 모든 쌍 45개에 대해 교집합이 비었는지 계산했다.
+- 언어 정의: UUID `[0-9a-f]{8}-[0-9a-f]{4}-V[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`(V는 v7이면 `7`, v4이면 `4`, 형식 수준에서는 `[0-9a-f]`), 자유 문자열 `[ -~]+`(콜론 포함), 템플릿 10개(주문 id, 시도 id, 환불, 지급, sweep, 구매자 UUID ref, 구매자 자유 ref, 구 용량조정, 구 이전, `encode` 상위집합 `[0-9]+:[ -~]*`)를 `interegular` 0.3.3의 유한 오토마타 곱으로 모든 쌍 45개에 대해 교집합이 비었는지 계산했다
 
 #### 3b 실코드 구동
 
-- Spring Boot 통합 시험 한 클래스. `PayPalIntegrationTestSupport`를 상속해 실제 서비스 빈(`OrderRefundService`, `SettlementService`, `SettlementPayoutService`, `PayoutDispatchApprovalService`, `PayoutDispatchWorker`, `InventoryService`)을 호출한다. DB는 Testcontainers `postgres:18.6`, 연결 옵션으로 앱의 실제 값 `lock_timeout=5000`, `statement_timeout=30000`, `idle_in_transaction_session_timeout=60000`을 건다. `deadlock_timeout`은 기본 1 s, `log_lock_waits=on`. 컨테이너 2 CPU·2 GB.
-- 프로세스 안 `OwnerLockRegistry`(결제 소유자 단위 JVM 락)는 `@MockitoSpyBean`으로 우회했다. 여러 복제본이 동시에 도는 상황을 흉내 내려는 것이고, 이때 직렬화는 DB 락만 맡는다.
-- 준비: 판매자 1, SKU 2(`k1`, `k2`), 결제 완료 주문 2건(각 1,500개)을 서비스 호출로 만들고 지급 프로필을 넣었다. PayPal 지급 API는 실제 Sandbox 응답 모양을 따르는 가짜 서버로 대체했다.
-- 시도 한 번: 조합의 경로마다 스레드 하나를 만들고 `CyclicBarrier`로 맞춘 뒤, 스레드마다 `{0, 0, 20µs, 100µs, 500µs, 2ms, 6ms, 15ms}` 중 하나를 골라 `0~그 값` 균등 지연을 두고 시작한다. 같은 판매자·같은 결제 완료 주문·같은 SKU를 공유한다.
-- 경로 구동: R = `OrderRefundService.refund`(1개 수량, RR의 절반은 같은 멱등 키를 공유), P = 무작위 변형 {지급 대기분 발송만(20%), 입금 기록 후 지급 요청·승인·발송(60%), 요청·승인·취소(20%)}, S = `reserveRefund` 후 `releaseRefundReservation` 또는 `recordRefund`(+`recordCapture`), I = 두 SKU `reserveAll`(순서 섞음) 후 `releaseAll` 또는 `claimAll`(+`restoreClaimed`).
-- 시도마다 오류를 SQLSTATE로 분류(`SQLException` 원인 사슬 탐색: `40P01`, `55P03`, 기타). 서버 로그의 `deadlock detected`와 `due to lock timeout` 줄 수를 조합 전후로 센다. 조합마다 끝난 뒤 불변식 SQL 11개를 돌린다: 전표 차대변 합 0, 재고 풀 음수 없음·`initial_capacity = available + reserved + claimed`, `reserved`·`claimed`가 예약 행 합과 같음, 환불 수량 ≤ 주문 수량, 공급자 환불 합 ≤ 승인액, 환불 전표 중복 없음, 완료 환불마다 전표 정확히 1개, 복원 수량 = 완료 환불 수량, 확정 지급마다 지급 전표 정확히 1개, 미확정 지급 전표 없음.
-- 양성 대조: 같은 DB 연결 설정에서 `OrderRefundRepository.lockIdempotencyKey`·`SettlementJournalRepository.lockSellerPayouts`를 실제로 호출하는 두 트랜잭션을 만들어 한쪽은 실제 환불 순서(`A_idem` → `A_sell`), 다른 쪽은 반대 순서(`A_sell` → `A_idem`)로 잡는다. 락 사이에 `pg_sleep`으로 작업 창을 둔 변형과 두지 않은 변형, 같은 순서 음성 대조를 각각 200회, 5개씩 병렬로 돌렸다.
+- Spring Boot 통합 시험 한 클래스. `PayPalIntegrationTestSupport`를 상속해 실제 서비스 빈(`OrderRefundService`, `SettlementService`, `SettlementPayoutService`, `PayoutDispatchApprovalService`, `PayoutDispatchWorker`, `InventoryService`)을 호출한다. DB는 Testcontainers `postgres:18.6`, 연결 옵션으로 앱의 실제 값 `lock_timeout=5000`, `statement_timeout=30000`, `idle_in_transaction_session_timeout=60000`을 건다. `deadlock_timeout`은 기본 1 s, `log_lock_waits=on`. 컨테이너 2 CPU·2 GB
+- 프로세스 안 `OwnerLockRegistry`(결제 소유자 단위 JVM 락)는 `@MockitoSpyBean`으로 우회했다. 여러 복제본이 동시에 도는 상황을 흉내 내려는 것이고, 이때 직렬화는 DB 락만 맡는다
+- 준비: 판매자 1, SKU 2(`k1`, `k2`), 결제 완료 주문 2건(각 1,500개)을 서비스 호출로 만들고 지급 프로필을 넣었다. PayPal 지급 API는 실제 Sandbox 응답 모양을 따르는 가짜 서버로 대체했다
+- 시도 한 번: 조합의 경로마다 스레드 하나를 만들고 `CyclicBarrier`로 맞춘 뒤, 스레드마다 `{0, 0, 20µs, 100µs, 500µs, 2ms, 6ms, 15ms}` 중 하나를 골라 `0~그 값` 균등 지연을 두고 시작한다. 같은 판매자·같은 결제 완료 주문·같은 SKU를 공유한다
+- 경로 구동: R = `OrderRefundService.refund`(1개 수량, RR의 절반은 같은 멱등 키를 공유), P = 무작위 변형 {지급 대기분 발송만(20%), 입금 기록 후 지급 요청·승인·발송(60%), 요청·승인·취소(20%)}, S = `reserveRefund` 후 `releaseRefundReservation` 또는 `recordRefund`(+`recordCapture`), I = 두 SKU `reserveAll`(순서 섞음) 후 `releaseAll` 또는 `claimAll`(+`restoreClaimed`)
+- 시도마다 오류를 SQLSTATE로 분류(`SQLException` 원인 사슬 탐색: `40P01`, `55P03`, 기타). 서버 로그의 `deadlock detected`와 `due to lock timeout` 줄 수를 조합 전후로 센다. 조합마다 끝난 뒤 불변식 SQL 11개를 돌린다: 전표 차대변 합 0, 재고 풀 음수 없음·`initial_capacity = available + reserved + claimed`, `reserved`·`claimed`가 예약 행 합과 같음, 환불 수량 ≤ 주문 수량, 공급자 환불 합 ≤ 승인액, 환불 전표 중복 없음, 완료 환불마다 전표 정확히 1개, 복원 수량 = 완료 환불 수량, 확정 지급마다 지급 전표 정확히 1개, 미확정 지급 전표 없음
+- 양성 대조: 같은 DB 연결 설정에서 `OrderRefundRepository.lockIdempotencyKey`·`SettlementJournalRepository.lockSellerPayouts`를 실제로 호출하는 두 트랜잭션을 만들어 한쪽은 실제 환불 순서(`A_idem` → `A_sell`), 다른 쪽은 반대 순서(`A_sell` → `A_idem`)로 잡는다. 락 사이에 `pg_sleep`으로 작업 창을 둔 변형과 두지 않은 변형, 같은 순서 음성 대조를 각각 200회, 5개씩 병렬로 돌렸다
 
-- 재현·진단 구동: 같은 구동을 RR 조합만 1차 1,500회, 2차 700회로 다시 돌렸다(`QT_ONLY=RR`, 결제 완료 주문 2~3건 × 3,000개, 통제 구동 없음). 2차는 컨테이너에 `log_statement=all`, `log_line_prefix='%m [%p] x=%x '`를 주어, 교착 때 두 프로세스가 직전에 실행한 문장 순서를 서버 로그에서 읽었다. 두 호출이 같은 환불 작업을 가리켰는지는 `Parameters: $1 = '…'` 줄의 `refund_operation_id`를 대조해 판정했다(4건 모두 같음). RR 시도의 절반은 두 호출이 같은 멱등 키를 공유하고 나머지는 서로 다른 키다.
-- 수정 검증 구동: 수정 적용 뒤 같은 RR 구동(1,500회, 같은 매개변수)을 한 번 더 돌렸다.
+- 재현·진단 구동: 같은 구동을 RR 조합만 1차 1,500회, 2차 700회로 다시 돌렸다(`QT_ONLY=RR`, 결제 완료 주문 2~3건 × 3,000개, 통제 구동 없음). 2차는 컨테이너에 `log_statement=all`, `log_line_prefix='%m [%p] x=%x '`를 주어, 교착 때 두 프로세스가 직전에 실행한 문장 순서를 서버 로그에서 읽었다. 두 호출이 같은 환불 작업을 가리켰는지는 `Parameters: $1 = '…'` 줄의 `refund_operation_id`를 대조해 판정했다(4건 모두 같음). RR 시도의 절반은 두 호출이 같은 멱등 키를 공유하고 나머지는 서로 다른 키다
+- 수정 검증 구동: 수정 적용 뒤 같은 RR 구동(1,500회, 같은 매개변수)을 한 번 더 돌렸다
 
 #### 3b 복제 구동(락 순서 복제)
 
-- 실코드 구동은 호스트 부하(load1 약 30) 아래에서 환불 1건이 평균 1 s 안팎이라 R을 포함한 조합의 시도 수를 늘리기 어려웠다. 그래서 같은 락 순서를 **복제**한 Python 구동을 같은 지터·장벽으로 병렬 8프로세스로 함께 돌려 R 조합의 겹침 수를 채웠다. 복제는 위 표의 트랜잭션별 획득 순서를 그대로 옮긴 것이다. advisory 락은 운영과 같은 `SELECT pg_advisory_xact_lock(hashtextextended(?,0))`에 같은 키 문자열 형식을 쓰고, 행 락은 시도별로 만든 단순 테이블의 행에 `SELECT ... FOR UPDATE`, `UPDATE`, `FOR UPDATE SKIP LOCKED`를 건다. 락 사이에는 `{0,0,0,0.5,2,5} ms` 중 무작위 사고 시간을 둔다.
-- 복제는 실제 SQL·제약·불변식을 포함하지 않는다. 락 식별과 순서만 같다. 불변식은 실코드 구동에서만 확인했다.
-- 복제 양성 대조는 `ctl` 구동(`R`과 반대 순서 변이, 작업 창 0·5·20·100 ms 각 300회, 병렬 8)이다. 키는 운영 형식(`order-refund:<UUID>:ctl`, `settlement-payout:<UUID>`)을 썼고 연결 옵션은 앱과 같다.
+- 실코드 구동은 호스트 부하(load1 약 30) 아래에서 환불 1건이 평균 1 s 안팎이라 R을 포함한 조합의 시도 수를 늘리기 어려웠다. 그래서 같은 락 순서를 **복제**한 Python 구동을 같은 지터·장벽으로 병렬 8프로세스로 함께 돌려 R 조합의 겹침 수를 채웠다. 복제는 위 표의 트랜잭션별 획득 순서를 그대로 옮긴 것이다. advisory 락은 운영과 같은 `SELECT pg_advisory_xact_lock(hashtextextended(?,0))`에 같은 키 문자열 형식을 쓰고, 행 락은 시도별로 만든 단순 테이블의 행에 `SELECT ... FOR UPDATE`, `UPDATE`, `FOR UPDATE SKIP LOCKED`를 건다. 락 사이에는 `{0,0,0,0.5,2,5} ms` 중 무작위 사고 시간을 둔다
+- 복제는 실제 SQL·제약·불변식을 포함하지 않는다. 락 식별과 순서만 같다. 불변식은 실코드 구동에서만 확인했다
+- 복제 양성 대조는 `ctl` 구동(`R`과 반대 순서 변이, 작업 창 0·5·20·100 ms 각 300회, 병렬 8)이다. 키는 운영 형식(`order-refund:<UUID>:ctl`, `settlement-payout:<UUID>`)을 썼고 연결 옵션은 앱과 같다
 
 ### 가설 결과 (영역 3a·3b)
 
@@ -607,18 +607,18 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 
 ### 한계 (영역 3a·3b)
 
-- 실코드 구동은 호스트 load1 약 30, 프로세스 우선순위 최저(`nice 19`) 상태에서 돌렸다. 개수를 세는 시험이라 타이밍을 해석하지 않았다. 측정 잠금은 잡지 않았다.
-- 실코드 시도 수는 R을 포함한 조합이 R이 없는 조합보다 적다(조합별 표). 5,000회 이상은 실코드만으로 채웠다. 복제에는 불변식 검사가 없다.
-- 프로세스 안 `OwnerLockRegistry`를 우회했다. 네 경로를 한 JVM에서 겹치므로 복제본 여러 개가 겹치는 상황의 대리일 뿐이다.
-- P 경로의 987건은 업무 예외로 중단됐다(락 획득 뒤). 경로별 성공 실행 수는 R 1279, P 3423, S 4560, I 4510이다.
-- 복제는 락 식별과 순서만 같고 실제 SQL·제약·인덱스 락(유니크 인덱스 대기)을 재현하지 않는다. 유니크 키 충돌 대기는 실코드 구동에서만 겹친다.
-- 양성 대조는 창 길이에 민감하다(창 없음 83.0%, 5 ms 91.3%, 20 ms 98.3~98.5%, 100 ms 99.7~100%). 짧게 겹치는 구간의 교착은 놓칠 수 있다.
-- 위치 서비스를 분리 배포한 구성(재고 DB가 따로 있는 구성)에서의 락 공간은 시험하지 않았다. 단일 DB 구성이 더 나쁜 쪽이어서 그쪽 기준으로 판정했다.
-- 형식 언어 판정은 자유 문자열 필드를 인쇄 가능 ASCII 전체로 근사했다. 실제 허용 문자 집합이 더 좁으면 교집합이 줄 수는 있어도 늘지 않는다.
-- 해시 균일성은 PostgreSQL 18.6 한 버전, 12개 형식 템플릿에서만 봤다. 키의 실제 분포(판매자·주문 수)는 풀 크기로 근사했다.
-- advisory 키를 바꾸지 않았으므로 롤링 배포 혼재 시험은 쓰지 않았다. 락 순서 수정의 PostgreSQL 통합 시험·변이 확인은 위 회귀 시험이다.
-- 복제 구동은 락 모드 올림(UPDATE 뒤 `FOR UPDATE`, FK 갱신의 `FOR KEY SHARE` 뒤 `FOR UPDATE`)을 재현하지 않아 이 교착을 놓쳤다. 실코드 구동만 잡았다.
-- 복제 컨테이너·실코드 컨테이너의 `deadlock_timeout`은 기본 1 s다. 교착 검출 지연은 사전 점검에서 교착 시도 묶음 한 번이 약 1~1.4 s였다는 정도만 관측했고 측정하지 않았다.
+- 실코드 구동은 호스트 load1 약 30, 프로세스 우선순위 최저(`nice 19`) 상태에서 돌렸다. 개수를 세는 시험이라 타이밍을 해석하지 않았다. 측정 잠금은 잡지 않았다
+- 실코드 시도 수는 R을 포함한 조합이 R이 없는 조합보다 적다(조합별 표). 5,000회 이상은 실코드만으로 채웠다. 복제에는 불변식 검사가 없다
+- 프로세스 안 `OwnerLockRegistry`를 우회했다. 네 경로를 한 JVM에서 겹치므로 복제본 여러 개가 겹치는 상황의 대리일 뿐이다
+- P 경로의 987건은 업무 예외로 중단됐다(락 획득 뒤). 경로별 성공 실행 수는 R 1279, P 3423, S 4560, I 4510이다
+- 복제는 락 식별과 순서만 같고 실제 SQL·제약·인덱스 락(유니크 인덱스 대기)을 재현하지 않는다. 유니크 키 충돌 대기는 실코드 구동에서만 겹친다
+- 양성 대조는 창 길이에 민감하다(창 없음 83.0%, 5 ms 91.3%, 20 ms 98.3~98.5%, 100 ms 99.7~100%). 짧게 겹치는 구간의 교착은 놓칠 수 있다
+- 위치 서비스를 분리 배포한 구성(재고 DB가 따로 있는 구성)에서의 락 공간은 시험하지 않았다. 단일 DB 구성이 더 나쁜 쪽이어서 그쪽 기준으로 판정했다
+- 형식 언어 판정은 자유 문자열 필드를 인쇄 가능 ASCII 전체로 근사했다. 실제 허용 문자 집합이 더 좁으면 교집합이 줄 수는 있어도 늘지 않는다
+- 해시 균일성은 PostgreSQL 18.6 한 버전, 12개 형식 템플릿에서만 봤다. 키의 실제 분포(판매자·주문 수)는 풀 크기로 근사했다
+- advisory 키를 바꾸지 않았으므로 롤링 배포 혼재 시험은 쓰지 않았다. 락 순서 수정의 PostgreSQL 통합 시험·변이 확인은 위 회귀 시험이다
+- 복제 구동은 락 모드 올림(UPDATE 뒤 `FOR UPDATE`, FK 갱신의 `FOR KEY SHARE` 뒤 `FOR UPDATE`)을 재현하지 않아 이 교착을 놓쳤다. 실코드 구동만 잡았다
+- 복제 컨테이너·실코드 컨테이너의 `deadlock_timeout`은 기본 1 s다. 교착 검출 지연은 사전 점검에서 교착 시도 묶음 한 번이 약 1~1.4 s였다는 정도만 관측했고 측정하지 않았다
 
 ### 주장 표 (영역 3a·3b)
 
@@ -640,16 +640,16 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 
 ### 결정 (영역 3a·3b)
 
-- **D1(advisory 키 통합): 현행 유지.** 의미 충돌이 있는 쌍은 구 구분자 재고 키 둘뿐이고 이미 `encode` + 구→신 고정 순서 이중 잠금으로 막혀 있다. 주문 id(v7)와 결제 시도 id(v4)는 값 집합이 서로소다. 실제 n ≤ 1,600에서 충돌 확률은 7e-14 이하이고 12,000,000개 키에서 64비트 충돌은 0쌍이다. 통합 키 형식은 줄이는 것이 없고(태그 방식은 확률을 키운다) 구·신 이중 잠금 전환과 혼재 시험 비용만 만든다. 코드를 바꾸지 않았다.
-- **락 순서: 교착 발견, 최소 수정 채택.** 무작위 겹침 12700회 중 같은 키 동시 환불에서 `40P01`(실코드 1건 + RR 재현 구동 15·4줄). 수정은 `PaymentRefundRepository.updateResult` 한 곳(UPDATE 앞 `FOR UPDATE`)이다. 기본 동작은 보존되고, PostgreSQL 통합 시험 `RefundOperationRowLockIntegrationTest`가 수정 통과, 수정을 되돌린 변이 실패이다. 다른 영역 통합 시험은 이 문서 작성 시점에 돌리지 않았다(상위가 전체 검사를 돌린다).
-- 3b-2는 문자 그대로 발동했다(창 20 ms에서 197/200). 창 100 ms 대조는 통과했다(실코드 150/150). 이 교착은 실제 서비스 겹침에서 RR 시도당 0.6~1.0%(재현 구동 두 번)로 드러났다.
-- 롤백: `PaymentRefundRepository.updateResult`에서 `SELECT 1 … FOR UPDATE` 문장 한 개를 지우면 된다(마이그레이션·설정 변경 없음, 키·스키마 불변). 되돌리면 같은 키 동시 환불에서 교착이 다시 생기고, 회귀 시험이 그것을 잡는다.
-- 뒤집을 증거: D1 항목 둘. 새 경로가 같은 행에서 약한 락(UPDATE·FK 갱신)을 쥔 채 `FOR UPDATE`로 올리면 같은 교착이 다시 생기므로 그 경로 포함으로 이 순열 시험을 다시 돌린다.
+- **D1(advisory 키 통합): 현행 유지.** 의미 충돌이 있는 쌍은 구 구분자 재고 키 둘뿐이고 이미 `encode` + 구→신 고정 순서 이중 잠금으로 막혀 있다. 주문 id(v7)와 결제 시도 id(v4)는 값 집합이 서로소다. 실제 n ≤ 1,600에서 충돌 확률은 7e-14 이하이고 12,000,000개 키에서 64비트 충돌은 0쌍이다. 통합 키 형식은 줄이는 것이 없고(태그 방식은 확률을 키운다) 구·신 이중 잠금 전환과 혼재 시험 비용만 만든다. 코드를 바꾸지 않았다
+- **락 순서: 교착 발견, 최소 수정 채택.** 무작위 겹침 12700회 중 같은 키 동시 환불에서 `40P01`(실코드 1건 + RR 재현 구동 15·4줄). 수정은 `PaymentRefundRepository.updateResult` 한 곳(UPDATE 앞 `FOR UPDATE`)이다. 기본 동작은 보존되고, PostgreSQL 통합 시험 `RefundOperationRowLockIntegrationTest`가 수정 통과, 수정을 되돌린 변이 실패이다. 다른 영역 통합 시험은 이 문서 작성 시점에 돌리지 않았다(상위가 전체 검사를 돌린다)
+- 3b-2는 문자 그대로 발동했다(창 20 ms에서 197/200). 창 100 ms 대조는 통과했다(실코드 150/150). 이 교착은 실제 서비스 겹침에서 RR 시도당 0.6~1.0%(재현 구동 두 번)로 드러났다
+- 롤백: `PaymentRefundRepository.updateResult`에서 `SELECT 1 … FOR UPDATE` 문장 한 개를 지우면 된다(마이그레이션·설정 변경 없음, 키·스키마 불변). 되돌리면 같은 키 동시 환불에서 교착이 다시 생기고, 회귀 시험이 그것을 잡는다
+- 뒤집을 증거: D1 항목 둘. 새 경로가 같은 행에서 약한 락(UPDATE·FK 갱신)을 쥔 채 `FOR UPDATE`로 올리면 같은 교착이 다시 생기므로 그 경로 포함으로 이 순열 시험을 다시 돌린다
 
 ### 교착의 락 모드 캡처
 
-- 방법: 수정 전 코드(`PaymentRefundRepository.updateResult`의 선행 `FOR UPDATE` 한 문장을 작업 트리에서만 되돌림, 커밋하지 않고 구동 뒤 복원, 수정 커밋 `eaa293c743`은 그대로) + 같은 RR 구동(1,500회, 같은 멱등 키 공유 시도 포함, `log_lock_waits=on`, `deadlock_timeout=1s`, 연결 옵션은 앱 값). 별도 연결 하나가 약 20 ms 간격으로 `pg_stat_activity`에서 `payment_refund_operation`을 `Lock` 대기 중인 세션을 찾고, 있을 때만 `pg_blocking_pids`로 묶인 세션들의 `pg_locks`(관련 3개 테이블·`tuple`·`transactionid`·`advisory`)와 `pgrowlocks('payment_refund_operation')`(행 락 모드, `pgrowlocks` 확장을 쓴 이유는 행 락 모드가 `pg_locks`에는 나오지 않기 때문)를 기록했다. 표본은 1,806개(오류 1개), 서로가 서로를 막는 순환이 잡힌 표본 1,298개.
-- 결과: 서버 로그 `deadlock detected` 29건(집계 `R:OK=2971, R:SQL:40P01=29`). **29건 모두** 검출 직전 약 0.92~0.98 s 구간에 순환 표본이 42~58개 있었고, 모든 표본에서 같은 행의 행 락이 다중 트랜잭션(multixact)이며 보유자가 정확히 둘이었다: 한 세션은 `For Key Share`만, 다른 세션은 `No Key Update`만. 둘 다 `SELECT * FROM payment_refund_operation WHERE refund_operation_id = $1 FOR UPDATE`로 상대 트랜잭션 id의 `ShareLock`(`transactionid`)을 기다렸다.
+- 방법: 수정 전 코드(`PaymentRefundRepository.updateResult`의 선행 `FOR UPDATE` 한 문장을 작업 트리에서만 되돌림, 커밋하지 않고 구동 뒤 복원, 수정 커밋 `eaa293c743`은 그대로) + 같은 RR 구동(1,500회, 같은 멱등 키 공유 시도 포함, `log_lock_waits=on`, `deadlock_timeout=1s`, 연결 옵션은 앱 값). 별도 연결 하나가 약 20 ms 간격으로 `pg_stat_activity`에서 `payment_refund_operation`을 `Lock` 대기 중인 세션을 찾고, 있을 때만 `pg_blocking_pids`로 묶인 세션들의 `pg_locks`(관련 3개 테이블·`tuple`·`transactionid`·`advisory`)와 `pgrowlocks('payment_refund_operation')`(행 락 모드, `pgrowlocks` 확장을 쓴 이유는 행 락 모드가 `pg_locks`에는 나오지 않기 때문)를 기록했다. 표본은 1,806개(오류 1개), 서로가 서로를 막는 순환이 잡힌 표본 1,298개
+- 결과: 서버 로그 `deadlock detected` 29건(집계 `R:OK=2971, R:SQL:40P01=29`). **29건 모두** 검출 직전 약 0.92~0.98 s 구간에 순환 표본이 42~58개 있었고, 모든 표본에서 같은 행의 행 락이 다중 트랜잭션(multixact)이며 보유자가 정확히 둘이었다: 한 세션은 `For Key Share`만, 다른 세션은 `No Key Update`만. 둘 다 `SELECT * FROM payment_refund_operation WHERE refund_operation_id = $1 FOR UPDATE`로 상대 트랜잭션 id의 `ShareLock`(`transactionid`)을 기다렸다
 
 | 항목(교착 29건 공통, 대표 표본) | 세션 A | 세션 B |
 |---|---|---|
@@ -659,9 +659,9 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 | 보유 중인 락 | `transactionid ExclusiveLock` 862, `payment_refund_operation` `RowShareLock`, `order_refund_request` `RowExclusiveLock`·`AccessShareLock` | `transactionid ExclusiveLock` 863, `payment_refund_operation` `RowShareLock`·`RowExclusiveLock`, 새 행 버전의 `tuple AccessExclusiveLock` |
 | 서버 로그 DETAIL | `Process 84 waits for ShareLock on transaction 863; blocked by process 83` | `Process 83 waits for ShareLock on transaction 862; blocked by process 84` |
 
-- 해석: 세션 B는 UPDATE(`No Key Update`)로 새 행 버전을 만든 뒤 `FOR UPDATE`로 올리려 하고, 세션 A는 `order_refund_request`(FK 보유 테이블)를 갱신해 그 행에 `For Key Share`를 쥔 채 `FOR UPDATE`로 올리려 한다. `FOR UPDATE`는 상대의 `No Key Update`·`For Key Share` 둘과 충돌하므로 순환이 된다. 앞서 도출한 원인과 같다.
-- 세션 A·B가 어느 코드 경로(`finalizeRefund`의 `markRefundApplied` 대 `executeRefundOperation`의 `updateResult`)인지는 이 구동에서 문장을 로깅하지 않아 직접 붙이지 못했다. 경로 대응은 앞의 `log_statement=all` 구동(4건, 같은 `refund_operation_id`)과, `For Key Share`는 FK 갱신 쪽만 쥘 수 있다는 점에서 나온다. `order_refund_request` 쪽 `RowExclusiveLock`을 쥔 세션이 `For Key Share` 보유자인 것은 표본에서 관측했다.
-- 한계: `pgrowlocks`가 보이는 행 버전 주소(`(0,22)`)는 UPDATE 전 버전이고 대기 문장 로그의 `tuple (0,23)`은 새 버전이다(같은 행의 두 버전). 표본 간격은 20 ms라 락이 잡히는 순간 자체가 아니라 1 s 대기 구간을 관측했다. 처음 구간 1.4 s로 잡은 분석에서는 직전 교착의 꼬리가 섞여 3건이 역할이 바뀌어 보였고, 구간을 1.05 s로 줄이면 29건 모두 같다. 수정 후 코드에서의 같은 캡처는 하지 않았다(수정 후 RR 1,500회는 교착 0건).
+- 해석: 세션 B는 UPDATE(`No Key Update`)로 새 행 버전을 만든 뒤 `FOR UPDATE`로 올리려 하고, 세션 A는 `order_refund_request`(FK 보유 테이블)를 갱신해 그 행에 `For Key Share`를 쥔 채 `FOR UPDATE`로 올리려 한다. `FOR UPDATE`는 상대의 `No Key Update`·`For Key Share` 둘과 충돌하므로 순환이 된다. 앞서 도출한 원인과 같다
+- 세션 A·B가 어느 코드 경로(`finalizeRefund`의 `markRefundApplied` 대 `executeRefundOperation`의 `updateResult`)인지는 이 구동에서 문장을 로깅하지 않아 직접 붙이지 못했다. 경로 대응은 앞의 `log_statement=all` 구동(4건, 같은 `refund_operation_id`)과, `For Key Share`는 FK 갱신 쪽만 쥘 수 있다는 점에서 나온다. `order_refund_request` 쪽 `RowExclusiveLock`을 쥔 세션이 `For Key Share` 보유자인 것은 표본에서 관측했다
+- 한계: `pgrowlocks`가 보이는 행 버전 주소(`(0,22)`)는 UPDATE 전 버전이고 대기 문장 로그의 `tuple (0,23)`은 새 버전이다(같은 행의 두 버전). 표본 간격은 20 ms라 락이 잡히는 순간 자체가 아니라 1 s 대기 구간을 관측했다. 처음 구간 1.4 s로 잡은 분석에서는 직전 교착의 꼬리가 섞여 3건이 역할이 바뀌어 보였고, 구간을 1.05 s로 줄이면 29건 모두 같다. 수정 후 코드에서의 같은 캡처는 하지 않았다(수정 후 RR 1,500회는 교착 0건)
 
 ## 영역 3c 결과: SERIALIZABLE 대 advisory 락 (판매자 지급 가능액 예약, D4)
 
@@ -674,16 +674,16 @@ advisory 락은 데이터베이스 단위로 이름 공간이 갈린다. `atlas-
 
 ### 부가 관찰 (가설 밖, 같은 시나리오 표에서)
 
-- 부분 도입(방식 B2: 지급 `request`만 SERIALIZABLE+재시도·락 없음, 환불 `reserveRefund`는 현행 락+READ COMMITTED) 시나리오 S3은 초과 예약 라운드 1974/2000(최대 대기 지급+보류 1,400,000원 대 한도 1,000,000원)이다. 락 없는 방식 C의 1881/2000과 같은 부류의 실패다. SERIALIZABLE은 그 불변식을 건드리는 경로가 모두 SERIALIZABLE일 때만 지킨다(PostgreSQL 13.2.3: "any set of successfully committed concurrent Serializable transactions", 환불 쪽이 READ COMMITTED이면 서로의 읽기-쓰기 의존이 추적되지 않음). 코드에서 `lockSellerPayouts`를 부르는 14곳과 그 바깥 트랜잭션(응용 계층 3개 클래스의 `@Transactional` 18개)을 함께 바꿔야 한다.
-- 논리적 경쟁이 없는(own: 클라이언트마다 다른 판매자) 16 클라이언트에서도 B는 중단한다. 잠금 안 본표(n=1)는 커밋당 2.02회, 포기 62건이고, 구조 칸(잠금 밖, n=1)은 커밋당 2.80회, 포기 42건이다. 구조 칸에서 요청 경로의 `findByIdempotencyKey`만 빼면 3.33회(개선 없음), `findByIdempotencyKey`와 `findBySellerAndPeriod`를 함께 빼면 0.17회(포기 0건)다(각 n=1). pg_locks 표본의 SIRead 대상이 전부 페이지·튜플 단위(인덱스 페이지 포함)라서 서로 다른 판매자의 읽기와 삽입이 같은 인덱스 페이지에서 겹친 거짓 충돌로 보이지만, 페이지별 충돌 그래프는 확인하지 못했다. 절제에서도 0.17은 5%를 넘는다.
-- `max_pred_locks_per_relation`을 기본(-2, 즉 `max_pred_locks_per_transaction` 64의 절반=32페이지)에서 1,000으로 올려 relation 승격을 막은 구조 칸(own 16, n=1)은 커밋당 3.01회로 줄지 않았다(SIRead 표 최대 4,409개, 기본은 127개). 거짓 충돌의 원인이 relation 승격이라는 설명은 이 칸에서 지지되지 않는다.
+- 부분 도입(방식 B2: 지급 `request`만 SERIALIZABLE+재시도·락 없음, 환불 `reserveRefund`는 현행 락+READ COMMITTED) 시나리오 S3은 초과 예약 라운드 1974/2000(최대 대기 지급+보류 1,400,000원 대 한도 1,000,000원)이다. 락 없는 방식 C의 1881/2000과 같은 부류의 실패다. SERIALIZABLE은 그 불변식을 건드리는 경로가 모두 SERIALIZABLE일 때만 지킨다(PostgreSQL 13.2.3: "any set of successfully committed concurrent Serializable transactions", 환불 쪽이 READ COMMITTED이면 서로의 읽기-쓰기 의존이 추적되지 않음). 코드에서 `lockSellerPayouts`를 부르는 14곳과 그 바깥 트랜잭션(응용 계층 3개 클래스의 `@Transactional` 18개)을 함께 바꿔야 한다
+- 논리적 경쟁이 없는(own: 클라이언트마다 다른 판매자) 16 클라이언트에서도 B는 중단한다. 잠금 안 본표(n=1)는 커밋당 2.02회, 포기 62건이고, 구조 칸(잠금 밖, n=1)은 커밋당 2.80회, 포기 42건이다. 구조 칸에서 요청 경로의 `findByIdempotencyKey`만 빼면 3.33회(개선 없음), `findByIdempotencyKey`와 `findBySellerAndPeriod`를 함께 빼면 0.17회(포기 0건)다(각 n=1). pg_locks 표본의 SIRead 대상이 전부 페이지·튜플 단위(인덱스 페이지 포함)라서 서로 다른 판매자의 읽기와 삽입이 같은 인덱스 페이지에서 겹친 거짓 충돌로 보이지만, 페이지별 충돌 그래프는 확인하지 못했다. 절제에서도 0.17은 5%를 넘는다
+- `max_pred_locks_per_relation`을 기본(-2, 즉 `max_pred_locks_per_transaction` 64의 절반=32페이지)에서 1,000으로 올려 relation 승격을 막은 구조 칸(own 16, n=1)은 커밋당 3.01회로 줄지 않았다(SIRead 표 최대 4,409개, 기본은 127개). 거짓 충돌의 원인이 relation 승격이라는 설명은 이 칸에서 지지되지 않는다
 
 ### 3c 방법
 
-- 대상 경로: 판매자 지급 요청 `SettlementPayoutServiceImpl.request`. `lockSellerPayouts`를 부르는 곳은 서비스 코드 14곳(지급 서비스 11, 정산 서비스 3)이며 모두 같은 판매자 불변식(대기 지급 + 환불 보류 ≤ 지급 가능액)을 지킨다. 코드에서 뽑은 SQL 순서: 락 → `findByIdempotencyKey` → `findBySellerAndPeriod` → `sellerBalance`(원장 합) → `pendingAmount`(지급) → `pendingAmount`(환불 보류) → `INSERT … ON CONFLICT DO NOTHING RETURNING` → `find`. 환불 경로 `reserveRefund`는 락 → `find` → 보류 INSERT → `find` → `cancelUnsentForRefund`. 정확한 문장은 `삭제한 파일의 내용`에 있다.
-- 방식: A = advisory 락 + READ COMMITTED(현행). B = SERIALIZABLE, 락 없음, `40001`/`40P01`에서 최대 10번 재시도(지연 0~min(2·2^n, 20) ms 무작위), 이 경로에 참여하는 모든 쪽이 SERIALIZABLE. C = READ COMMITTED, 락 없음(변이 대조: 초과 예약이 나와야 시험이 유효). B2 = 지급 쪽만 SERIALIZABLE+재시도·락 없음, 환불 쪽은 현행(락+READ COMMITTED) 그대로(부분 도입).
-- 정확성 시나리오(락 없이, nice 19): S1 = 40 클라이언트가 지급 가능액 1,000,000원의 30%(300,000원)를 각각 요청, 합 ≤ 1,000,000이면 3건만 성공해야 함. S2 = 8 클라이언트가 실제 모양(전액 쓸어 담기, 기간 서로 다름)으로 요청, 1건만 성공해야 함. S3 = 지급 1건(읽기와 삽입 사이에 `pg_sleep` 2 ms 주입)과 환불 보류 400,000원 1건(0~4 ms 무작위 지연)이 겹침, 불변식은 대기 지급 + `RESERVED` 보류 ≤ 1,000,000.
-- 처리량 시나리오(측정 잠금 안, 한 번의 보유): 같은 판매자(hot) 클라이언트 1/4/16/32, 판매자별 따로(own) 16. 각 클라이언트는 닫힌 고리로 100원을 예약·커밋하고 하네스가 곧바로 취소해 잔액을 되돌린다. 구간 15 s(준비 1.5 s는 표본에서 제외). 측정 잠금이 다른 에이전트에게 계속 잡혀 있어 내 보유를 5분으로 제한했고, 그 안에서 결정 칸(hot 16)을 A·B 3회씩 먼저 돌린 뒤 나머지 칸을 1회씩 시간이 되는 만큼 돌렸다. 돌지 못한 칸은 표의 "예산 때문에 시작하지 않은 run"에 있다.
+- 대상 경로: 판매자 지급 요청 `SettlementPayoutServiceImpl.request`. `lockSellerPayouts`를 부르는 곳은 서비스 코드 14곳(지급 서비스 11, 정산 서비스 3)이며 모두 같은 판매자 불변식(대기 지급 + 환불 보류 ≤ 지급 가능액)을 지킨다. 코드에서 뽑은 SQL 순서: 락 → `findByIdempotencyKey` → `findBySellerAndPeriod` → `sellerBalance`(원장 합) → `pendingAmount`(지급) → `pendingAmount`(환불 보류) → `INSERT … ON CONFLICT DO NOTHING RETURNING` → `find`. 환불 경로 `reserveRefund`는 락 → `find` → 보류 INSERT → `find` → `cancelUnsentForRefund`. 정확한 문장은 `삭제한 파일의 내용`에 있다
+- 방식: A = advisory 락 + READ COMMITTED(현행). B = SERIALIZABLE, 락 없음, `40001`/`40P01`에서 최대 10번 재시도(지연 0~min(2·2^n, 20) ms 무작위), 이 경로에 참여하는 모든 쪽이 SERIALIZABLE. C = READ COMMITTED, 락 없음(변이 대조: 초과 예약이 나와야 시험이 유효). B2 = 지급 쪽만 SERIALIZABLE+재시도·락 없음, 환불 쪽은 현행(락+READ COMMITTED) 그대로(부분 도입)
+- 정확성 시나리오(락 없이, nice 19): S1 = 40 클라이언트가 지급 가능액 1,000,000원의 30%(300,000원)를 각각 요청, 합 ≤ 1,000,000이면 3건만 성공해야 함. S2 = 8 클라이언트가 실제 모양(전액 쓸어 담기, 기간 서로 다름)으로 요청, 1건만 성공해야 함. S3 = 지급 1건(읽기와 삽입 사이에 `pg_sleep` 2 ms 주입)과 환불 보류 400,000원 1건(0~4 ms 무작위 지연)이 겹침, 불변식은 대기 지급 + `RESERVED` 보류 ≤ 1,000,000
+- 처리량 시나리오(측정 잠금 안, 한 번의 보유): 같은 판매자(hot) 클라이언트 1/4/16/32, 판매자별 따로(own) 16. 각 클라이언트는 닫힌 고리로 100원을 예약·커밋하고 하네스가 곧바로 취소해 잔액을 되돌린다. 구간 15 s(준비 1.5 s는 표본에서 제외). 측정 잠금이 다른 에이전트에게 계속 잡혀 있어 내 보유를 5분으로 제한했고, 그 안에서 결정 칸(hot 16)을 A·B 3회씩 먼저 돌린 뒤 나머지 칸을 1회씩 시간이 되는 만큼 돌렸다. 돌지 못한 칸은 표의 "예산 때문에 시작하지 않은 run"에 있다
 
 ### 주입 경쟁 정확성 (부하와 무관, 잠금 없이 nice로 실행; shard가 여럿이면 합산)
 
@@ -766,15 +766,15 @@ hot32Br1
 
 ### 한계 (사실)
 
-- 호스트가 공유됐다. 처리량 칸(측정 잠금 안)의 `load1`은 6.9~11.3(오염 기준 12 이하), `atlasexp` 라벨 컨테이너는 `queuetx`뿐이었다. 그러나 라벨이 없어 `status`가 못 보는 컨테이너(`atlas-prodlike-*` 묶음 등)는 같이 돌았다. 보유 시작 표본에서는 각각 3~4% 이하였고, 보유 끝 표본(10:19:52)에서 `buildx_buildkit_pax-deploy0` 310%와 `atlas-prodlike-kafka-1` 70%가 보였다. 이 시점은 마지막 run(hot 32 A)과 겹치므로 그 run은 근거로 쓰지 않는다(본표에는 남아 있지만 B 짝이 없어 비율도 없음). 호스트 CPU 11코어, 컨테이너 VM 8코어, 측정 대상 컨테이너는 `--cpus 2`이고 클라이언트(Python 프로세스)도 같은 호스트에서 돈다.
-- S1 정확성 칸과 구조 칸은 측정 잠금 밖에서 `load1` 약 20~34일 때 돌렸다(S2·S3·S1 방식 C는 07:18~09:01에 돌았고 그때 `load1`은 기록하지 않았다). 정확성(초과 예약 수)은 부하와 무관하다고 보고 그대로 썼지만, 중단 횟수는 부하에 따라 변한다(hot 16 중단/커밋: 구조 칸 11.97, 잠금 안 본표 8.77). 구조 칸 수치는 처리량·비율 주장에 쓰지 않았다.
-- 측정 잠금을 다른 에이전트가 계속 잡고 있어 내 보유는 4분 13초(상위 작업자 요청 5분 한도)였다. 그 안에서 hot 16만 3회(A·B), hot 4·hot 1·own 16은 1회, hot 32는 A 1회뿐이었고 hot 32 B와 `atlas_big` 칸은 이 보유에서 돌리지 못했다(아래 "3c 추가 측정"의 2차 보유에서 n=3씩 돌림).
-- 처리량 칸의 예약은 100원 슬라이스 하나를 커밋하고 곧바로 취소하는 모양이다(실제 코드는 전액 쓸어 담기). 같은 판매자(hot) 프로필은 모든 클라이언트가 같은 지급 표 인덱스 구간에 쓰는 최악 경쟁이고, own 프로필은 논리적 경쟁이 없는 대조다. 운영의 실제 판매자별 요청 분포와 체크아웃 정산 기록(같은 `settlement_entry`에 INSERT)이 겹치는 혼합은 재현하지 않았다.
-- 처리량을 잰 경로는 `request` 하나다. `lockSellerPayouts`를 부르는 14곳 중 나머지 13곳(상태 전이, 환불 보류, 환불 기록 등)은 경쟁 처리량을 재지 않았고, 정확성 시나리오는 지급 `request`와 `reserveRefund`만 다뤘다.
-- 재시도 정책은 한 가지(최대 10번, 0~min(2·2^n, 20) ms 무작위 지연)만 시험했다. 지연 상한이나 횟수를 바꾸면 포기 건수와 처리량이 달라질 수 있다.
-- Spring 쪽 재시도 래퍼 시제품(43줄)은 컴파일·실행하지 않았다. Python 하네스가 같은 동작(트랜잭션 전체 재실행)을 흉내 낸 것이고, 줄 수만 셌다.
-- PostgreSQL 18.6 단일 노드, 복제본 없음, 컨테이너 기본 설정(위 `삭제한 파일의 내용`). 표의 구조 칸(SIRead 표본)은 `max_connections=300`(술어 락 표 크기 64×300)에서 돌렸고 처리량 칸은 기본 100이다.
-- S1(40클라이언트) 방식 A·B 라운드는 호스트 부하 때문에 shard를 나눠 `DEADLINE`까지 돌렸다. 방식 A의 달성 라운드 수는 표의 S1 행에 있다.
+- 호스트가 공유됐다. 처리량 칸(측정 잠금 안)의 `load1`은 6.9~11.3(오염 기준 12 이하), `atlasexp` 라벨 컨테이너는 `queuetx`뿐이었다. 그러나 라벨이 없어 `status`가 못 보는 컨테이너(`atlas-prodlike-*` 묶음 등)는 같이 돌았다. 보유 시작 표본에서는 각각 3~4% 이하였고, 보유 끝 표본(10:19:52)에서 `buildx_buildkit_pax-deploy0` 310%와 `atlas-prodlike-kafka-1` 70%가 보였다. 이 시점은 마지막 run(hot 32 A)과 겹치므로 그 run은 근거로 쓰지 않는다(본표에는 남아 있지만 B 짝이 없어 비율도 없음). 호스트 CPU 11코어, 컨테이너 VM 8코어, 측정 대상 컨테이너는 `--cpus 2`이고 클라이언트(Python 프로세스)도 같은 호스트에서 돈다
+- S1 정확성 칸과 구조 칸은 측정 잠금 밖에서 `load1` 약 20~34일 때 돌렸다(S2·S3·S1 방식 C는 07:18~09:01에 돌았고 그때 `load1`은 기록하지 않았다). 정확성(초과 예약 수)은 부하와 무관하다고 보고 그대로 썼지만, 중단 횟수는 부하에 따라 변한다(hot 16 중단/커밋: 구조 칸 11.97, 잠금 안 본표 8.77). 구조 칸 수치는 처리량·비율 주장에 쓰지 않았다
+- 측정 잠금을 다른 에이전트가 계속 잡고 있어 내 보유는 4분 13초(상위 작업자 요청 5분 한도)였다. 그 안에서 hot 16만 3회(A·B), hot 4·hot 1·own 16은 1회, hot 32는 A 1회뿐이었고 hot 32 B와 `atlas_big` 칸은 이 보유에서 돌리지 못했다(아래 "3c 추가 측정"의 2차 보유에서 n=3씩 돌림)
+- 처리량 칸의 예약은 100원 슬라이스 하나를 커밋하고 곧바로 취소하는 모양이다(실제 코드는 전액 쓸어 담기). 같은 판매자(hot) 프로필은 모든 클라이언트가 같은 지급 표 인덱스 구간에 쓰는 최악 경쟁이고, own 프로필은 논리적 경쟁이 없는 대조다. 운영의 실제 판매자별 요청 분포와 체크아웃 정산 기록(같은 `settlement_entry`에 INSERT)이 겹치는 혼합은 재현하지 않았다
+- 처리량을 잰 경로는 `request` 하나다. `lockSellerPayouts`를 부르는 14곳 중 나머지 13곳(상태 전이, 환불 보류, 환불 기록 등)은 경쟁 처리량을 재지 않았고, 정확성 시나리오는 지급 `request`와 `reserveRefund`만 다뤘다
+- 재시도 정책은 한 가지(최대 10번, 0~min(2·2^n, 20) ms 무작위 지연)만 시험했다. 지연 상한이나 횟수를 바꾸면 포기 건수와 처리량이 달라질 수 있다
+- Spring 쪽 재시도 래퍼 시제품(43줄)은 컴파일·실행하지 않았다. Python 하네스가 같은 동작(트랜잭션 전체 재실행)을 흉내 낸 것이고, 줄 수만 셌다
+- PostgreSQL 18.6 단일 노드, 복제본 없음, 컨테이너 기본 설정(위 `삭제한 파일의 내용`). 표의 구조 칸(SIRead 표본)은 `max_connections=300`(술어 락 표 크기 64×300)에서 돌렸고 처리량 칸은 기본 100이다
+- S1(40클라이언트) 방식 A·B 라운드는 호스트 부하 때문에 shard를 나눠 `DEADLINE`까지 돌렸다. 방식 A의 달성 라운드 수는 표의 S1 행에 있다
 
 ### 주변 부하 (잠금 보유 시작·끝의 `docker stats` 표본, 측정 컨테이너 제외, CPU 3% 초과만)
 
@@ -925,9 +925,9 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 **데이터**: 실제 스키마(`atlas-application` 마이그레이션 V1~V6, 새 마이그레이션 없음)를 `postgres:18.6` 컨테이너(`--cpus 2 --memory 2g`, 라벨 `atlasexp=queuetx`, 기본 설정: `shared_buffers=128MB`, `max_pred_locks_per_transaction=64`, `max_pred_locks_per_relation=-2`, `max_pred_locks_per_page=2`, 처리량 칸·S1 외 정확성 칸 `max_connections=100`, S1 shard 칸과 구조 칸 `max_connections=300`)에 적용한 뒤 템플릿 DB를 만들고 run마다 `CREATE DATABASE … TEMPLATE`로 복제했다.
 
-- 성능 템플릿 `atlas`: `seller` 201행(핫 판매자 1 + 나머지 200), 정산 전표 캡처 51,240건(핫 1,240건, 나머지 판매자당 250건, 시간순으로 섞음)마다 항목 4행(`PSP_CLEARING` 차변 100,000 / `SELLER_PAYABLE` 대변 85,000 / `PLATFORM_FEE` 대변 10,000 / `SELLER_RESERVE` 대변 5,000), 지급 완료(`CONFIRMED`) 이력 지급 2,040건(핫 40, 나머지 10씩)과 지급 전표·`SELLER_PAYABLE` 차변 항목, 환불 보류 25건(핫 판매자, `POSTED` 20 / `RESERVED` 5). 결과: 핫 판매자 `settlement_entry` 5,000행(질의로 확인), 전체 207,000행. `ANALYZE` 후 사용.
-- `atlas_big`: `atlas`에 `CONFIRMED` 지급 200,000건(판매자 200 × 1,000)을 더하고 `VACUUM (ANALYZE)`(지급 표 202,040행). 이 칸은 만들어 두었으나 짧은 측정 창에서 돌리지 않았다.
-- 정확성 템플릿 `race_tmpl`: 판매자 3,000명(10000~12999)에 각각 `SELLER_PAYABLE` 대변 1,000,000원짜리 전표 1건. 라운드마다 판매자 하나를 새로 써서 라운드끼리 독립.
+- 성능 템플릿 `atlas`: `seller` 201행(핫 판매자 1 + 나머지 200), 정산 전표 캡처 51,240건(핫 1,240건, 나머지 판매자당 250건, 시간순으로 섞음)마다 항목 4행(`PSP_CLEARING` 차변 100,000 / `SELLER_PAYABLE` 대변 85,000 / `PLATFORM_FEE` 대변 10,000 / `SELLER_RESERVE` 대변 5,000), 지급 완료(`CONFIRMED`) 이력 지급 2,040건(핫 40, 나머지 10씩)과 지급 전표·`SELLER_PAYABLE` 차변 항목, 환불 보류 25건(핫 판매자, `POSTED` 20 / `RESERVED` 5). 결과: 핫 판매자 `settlement_entry` 5,000행(질의로 확인), 전체 207,000행. `ANALYZE` 후 사용
+- `atlas_big`: `atlas`에 `CONFIRMED` 지급 200,000건(판매자 200 × 1,000)을 더하고 `VACUUM (ANALYZE)`(지급 표 202,040행). 이 칸은 만들어 두었으나 짧은 측정 창에서 돌리지 않았다
+- 정확성 템플릿 `race_tmpl`: 판매자 3,000명(10000~12999)에 각각 `SELLER_PAYABLE` 대변 1,000,000원짜리 전표 1건. 라운드마다 판매자 하나를 새로 써서 라운드끼리 독립
 
 **정확성 하네스(`race.py`)**: 스레드 N개가 장벽 두 개로 한꺼번에 출발해 같은 판매자에게 같은 트랜잭션 본문을 실행하고, 라운드 끝에 별도 연결로 `SUM(amount_won)`(대기 상태 지급 `REQUESTED/APPROVED/DISPATCHING/SENT/UNKNOWN/UNCLAIMED/NEEDS_REVIEW`)과 `RESERVED` 환불 보류 합을 읽어 `대기 지급 + 보류 > 1,000,000`이면 초과 예약 라운드로 센다(S1·S2에서는 `< 900,000`/`< 1,000,000`이면 과소 예약). S1의 `pending`이 900,000 미만이면 "3건 성공" 기대가 어긋난 것이다. 환불 쪽 본문(`reserveRefund` 순서: 락 → `find` → INSERT → `find` → 미전송 지급 취소)은 S3에서만 쓴다. 40001/40P01 재시도 지연은 시도 `n`번째에 `uniform(0, min(2·2^n, 20) ms)`, 최대 10번 재시도 후 포기로 센다. S1은 `DEADLINE`(에폭 초)으로 shard마다 계획 라운드(A 4×500, B 2×1000, 이후 A 6×350)를 채우기 전에 멈추고 한 일(라운드 수)을 보고한다. S1은 한 프로세스(스레드 40개)가 한 데이터베이스를 쓰고 shard끼리 DB가 다르다.
 
@@ -1049,8 +1049,8 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 | 8 | low | 0.98 | - | 0.94 |
 | 32 | high | 1.09 | - | 0.95 |
 
-- 오염 run(8 클라이언트 낮음 `current`·`2pc` 라운드 1, 높음 라운드 1)을 빼면 8 낮음 p50 중앙값은 현행 16.0 ms·2PC 17.5 ms(비 1.09, n=2씩), 8 높음은 현행 19.7 ms·2PC 27.7 ms(비 1.40, n=2씩)이다. 같은 방식·같은 칸의 run 사이 처리량 편차(예: 1 클라이언트 현행 105~140 tx/s)가 방식 간 차이보다 크다.
-- 실행한 칸: 1 클라이언트 낮음(현행·2PC·하이브리드 각 3 run), 8 클라이언트 낮음·높음(현행·2PC 각 3 run), 32 클라이언트 높음(현행 3 run, 2PC 2 run: 라운드 3의 2PC는 잠금 만료 전 시작 중단). 실행하지 못한 칸: 32 클라이언트 낮음, 하이브리드의 8·32 클라이언트(잠금 구간 8분에 맞추려 제외), 1 클라이언트 높음(클라이언트가 하나라 낮음과 같은 칸이다).
+- 오염 run(8 클라이언트 낮음 `current`·`2pc` 라운드 1, 높음 라운드 1)을 빼면 8 낮음 p50 중앙값은 현행 16.0 ms·2PC 17.5 ms(비 1.09, n=2씩), 8 높음은 현행 19.7 ms·2PC 27.7 ms(비 1.40, n=2씩)이다. 같은 방식·같은 칸의 run 사이 처리량 편차(예: 1 클라이언트 현행 105~140 tx/s)가 방식 간 차이보다 크다
+- 실행한 칸: 1 클라이언트 낮음(현행·2PC·하이브리드 각 3 run), 8 클라이언트 낮음·높음(현행·2PC 각 3 run), 32 클라이언트 높음(현행 3 run, 2PC 2 run: 라운드 3의 2PC는 잠금 만료 전 시작 중단). 실행하지 못한 칸: 32 클라이언트 낮음, 하이브리드의 8·32 클라이언트(잠금 구간 8분에 맞추려 제외), 1 클라이언트 높음(클라이언트가 하나라 낮음과 같은 칸이다)
 
 ### 코디네이터 사망 (칸 b)
 
@@ -1074,8 +1074,8 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 | 현행 `K2`(location 예약 호출 직전 정지, 제한 시간 2 s) | `RETRY_PENDING` 5/5, 복구 0.168~0.456 s | 0.0 s | 0.082~0.206 s 성공 | 둘 다 RESERVED 5/5 |
 | 현행 `K4`(location 커밋 직후 정지) | 정상 `RESERVED` 5/5 | 0.0 s | 0.089~0.321 s 성공 | 둘 다 RESERVED 5/5 |
 
-- `docker kill` 시나리오의 컨테이너 재시작 시간 0.288~1.527 s, 재시작 뒤 prepared 해소까지 3.599~8.248 s(정지 해제 기준), 재시작 직후 같은 SKU 쓰기 대기 0.360~4.711 s.
-- 정지 해제 후 location prepared가 해소되기까지(prepared가 남은 세 시나리오 n=15, `kill` 제외) 0.519~2.700 s.
+- `docker kill` 시나리오의 컨테이너 재시작 시간 0.288~1.527 s, 재시작 뒤 prepared 해소까지 3.599~8.248 s(정지 해제 기준), 재시작 직후 같은 SKU 쓰기 대기 0.360~4.711 s
+- 정지 해제 후 location prepared가 해소되기까지(prepared가 남은 세 시나리오 n=15, `kill` 제외) 0.519~2.700 s
 
 ### 충돌 지점 정합성 (칸 d)
 
@@ -1084,8 +1084,8 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 | 현행(복구 워커 모사, 임대 1 s) | 100 | 96 | `K0` 14·`K1` 13·`K2` 15·`K3` 15·`K4` 14·`K5` 16·`K6` 9·무사망 4 | 0 | 0 | 73(양쪽 일치), 27은 양쪽 none | n=60, p50 1.30 s·최대 2.13 s(임대 대기 포함) |
 | 2PC(결정 로그+sweep, grace 1 s) | 100 | 89 | `Z0` 6·`Z1` 14·`Z2` 10·`Z3` 10·`Z4` 7·`Z5` 12·`Z6` 19·`Z7` 11·무사망 11 | 0 | 0 | 53(양쪽 일치), 47은 양쪽 none | n=58, p50 0.08 s·최대 1.38 s |
 
-- 2PC에서 `Z4`(7회)는 sweep이 abort로 해소, `Z5`(12회)·`Z6`(19회)는 commit으로 해소했다. 사전 상태가 `P:o`(order만 prepared)인 39회, 양쪽 prepared인 19회였다.
-- 현행에서 order 의도가 커밋되기 전에 죽은 `K0`·`K1`(27회)은 어느 쪽도 흔적이 없고(클라이언트가 같은 멱등 키로 재시도), `K2`~`K5`(60회)는 복구가 `RESERVED`로 마무리했다.
+- 2PC에서 `Z4`(7회)는 sweep이 abort로 해소, `Z5`(12회)·`Z6`(19회)는 commit으로 해소했다. 사전 상태가 `P:o`(order만 prepared)인 39회, 양쪽 prepared인 19회였다
+- 현행에서 order 의도가 커밋되기 전에 죽은 `K0`·`K1`(27회)은 어느 쪽도 흔적이 없고(클라이언트가 같은 멱등 키로 재시도), `K2`~`K5`(60회)는 복구가 `RESERVED`로 마무리했다
 
 ### 운영 복잡도 (칸 e)
 
@@ -1100,12 +1100,12 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 ### 한계
 
-- HTTP 호출 없이 같은 프로세스의 DB 왕복으로 대체했고 현행 복구는 `recoverDue`의 SQL 순서를 모사했다(실제 Spring 코드를 호출하지 않았다). 지연 절대값은 HTTP 구간만큼 낮게 나온다.
-- 호스트 load1이 정합성 칸(b·c·d) 동안 17~34였다(다른 에이전트의 벤치마크). 지연이 아닌 pass/fail·상태 칸이라 결과에 영향이 없지만, X2 경과 최대치(10.4 s)와 X4 상한(5.933 s)은 부하 아래 값이다.
-- 결정 로그는 단일 파일 fsync(macOS `fsync`, `F_FULLFSYNC` 아님)이고 복제·장애 조치가 없다. 코디네이터 노드가 로그와 함께 사라지는 경우는 측정하지 않았다.
-- 칸 d의 현행 복구 시간에는 임대 1 s 대기가 들어 있다(운영 기본 30 s).
-- 칸 c의 `docker kill`은 location 컨테이너만 죽였다(order 컨테이너 사망·동시 사망은 측정하지 않았다).
-- 칸 c의 `재고 불변식 위반` 5건(`snapshot_counts`)은 경쟁 쓰기 탐침이 예약 행 없이 `reserved_quantity`만 올린 것이 원인이며 시제품 결함이 아니다(칸 d·a 불변식 위반은 0).
+- HTTP 호출 없이 같은 프로세스의 DB 왕복으로 대체했고 현행 복구는 `recoverDue`의 SQL 순서를 모사했다(실제 Spring 코드를 호출하지 않았다). 지연 절대값은 HTTP 구간만큼 낮게 나온다
+- 호스트 load1이 정합성 칸(b·c·d) 동안 17~34였다(다른 에이전트의 벤치마크). 지연이 아닌 pass/fail·상태 칸이라 결과에 영향이 없지만, X2 경과 최대치(10.4 s)와 X4 상한(5.933 s)은 부하 아래 값이다
+- 결정 로그는 단일 파일 fsync(macOS `fsync`, `F_FULLFSYNC` 아님)이고 복제·장애 조치가 없다. 코디네이터 노드가 로그와 함께 사라지는 경우는 측정하지 않았다
+- 칸 d의 현행 복구 시간에는 임대 1 s 대기가 들어 있다(운영 기본 30 s)
+- 칸 c의 `docker kill`은 location 컨테이너만 죽였다(order 컨테이너 사망·동시 사망은 측정하지 않았다)
+- 칸 c의 `재고 불변식 위반` 5건(`snapshot_counts`)은 경쟁 쓰기 탐침이 예약 행 없이 `reserved_quantity`만 올린 것이 원인이며 시제품 결함이 아니다(칸 d·a 불변식 위반은 0)
 
 ### 주장
 
@@ -1123,9 +1123,9 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 **현행 유지, 시제품 경로 미제작(코드 출하 없음, 되돌릴 것 없음).** 사전 등록 결정 규칙의 세 조건을 모두 만족해야 하는데 하나도 만족하지 못했다.
 
-- (i) 하이브리드 성공 경로 p50 증가 20% 이하: 1 클라이언트 낮은 경합에서 하이브리드/현행 1.34(13.5/10.2/7.4 ms 대 7.6/7.6/6.3 ms, 각 n=3). 2PC 단독은 1.12지만 하이브리드는 order 의도 선커밋이 더해져 20%를 넘었다. 편차가 커서 이 칸은 확정하지 못하지만 1.34는 기준 밖이다.
-- (ii) 코디네이터 사망 시 경쟁 쓰기 대기가 sweep 주기 이하: 주기 5 s에서 해소 최대 5.933 s, 5 s 초과 4/20회(부하 load1 30 대). 같은 구간 같은 SKU 쓰기 40건 중 3건은 55P03 실패. 미충족.
-- (iii) 없앤 부분 실패 상태 코드가 sweep·결정 로그 추가 코드보다 큼: 보상 메서드 합 70행 대 시제품의 sweep·결정 로그·prepare 보조 합 148행(하드닝 없는 최소 구현). 하이브리드는 reserve 단계 밖의 outbox·TCC를 유지하므로 상태 enum(7개+10개)도 못 없앤다. 미충족.
+- (i) 하이브리드 성공 경로 p50 증가 20% 이하: 1 클라이언트 낮은 경합에서 하이브리드/현행 1.34(13.5/10.2/7.4 ms 대 7.6/7.6/6.3 ms, 각 n=3). 2PC 단독은 1.12지만 하이브리드는 order 의도 선커밋이 더해져 20%를 넘었다. 편차가 커서 이 칸은 확정하지 못하지만 1.34는 기준 밖이다
+- (ii) 코디네이터 사망 시 경쟁 쓰기 대기가 sweep 주기 이하: 주기 5 s에서 해소 최대 5.933 s, 5 s 초과 4/20회(부하 load1 30 대). 같은 구간 같은 SKU 쓰기 40건 중 3건은 55P03 실패. 미충족
+- (iii) 없앤 부분 실패 상태 코드가 sweep·결정 로그 추가 코드보다 큼: 보상 메서드 합 70행 대 시제품의 sweep·결정 로그·prepare 보조 합 148행(하드닝 없는 최소 구현). 하이브리드는 reserve 단계 밖의 outbox·TCC를 유지하므로 상태 enum(7개+10개)도 못 없앤다. 미충족
 
 현행은 참여자 정지 시 order 락 보유 0.0 s(2PC는 2.0 s, 제한 시간 없으면 6.4~7.2 s)이고 코디네이터 사망에 대응하는 고아 prepared가 없다. 2PC의 정합성은 충돌 지점 100회에서 현행과 같은 0 위반이므로 정합성은 결정 요인이 아니다.
 
@@ -1135,14 +1135,14 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 저장소에 올리지 않은 하네스는 Python(psycopg 3) 스크립트(공통 라이브러리, 코디네이터, sweep, 칸별 드라이버, 측정 행렬 실행기)이며 호스트에서 컨테이너 두 개의 임의 포트로 접속한다.
 
-- 공통 라이브러리: 접속 옵션 `statement_timeout=30000 idle_in_transaction_session_timeout=60000 lock_timeout=5000`. 비즈니스 SQL은 실제 저장소의 SQL을 복사: order `INSERT INTO order_inventory_reservation_workflow ... ON CONFLICT (idempotency_key) DO NOTHING`, 명령·항목 삽입, 헤더·위치 조회, `claim`(임대 토큰), 펜싱 `UPDATE ... WHERE lease_token = ?`; location `INSERT INTO inventory_reservation ... ON CONFLICT DO NOTHING`, 재사용 시 `SELECT ... FOR UPDATE`, `UPDATE inventory_location_stock SET available_quantity = available_quantity - ?, reserved_quantity = reserved_quantity + ? WHERE ... AND available_quantity >= ?`, 항목 삽입, 조회 2개. 용량 10,000,000, 낮은 경합은 SKU 1,000개 균등 선택, 높은 경합은 SKU 1개.
-- 현행: order 의도(워크플로·명령·항목·`claim`) 커밋 → location 예약 커밋 → order 펜싱 완료 커밋(커밋 3번, 지점 `K0`~`K6`). 2PC: order 의도·완료 → `PREPARE TRANSACTION` → location 예약 → `PREPARE TRANSACTION` → 결정 로그 `C` 줄 append+flock+fsync → location `COMMIT PREPARED` → order `COMMIT PREPARED`(지점 `Z0`~`Z7`). 하이브리드: order 의도를 먼저 커밋한 뒤 같은 2PC.
-- 결정 로그: 줄 `C <wf>`/`A <wf>`, flock 아래 꼬리를 읽은 뒤 첫 결정이 이긴다. sweep: 양쪽 `pg_prepared_xacts`(`gid LIKE 'qt2pc.%'`)를 모아 로그의 C면 commit, 아니고 나이가 grace(1 s) 이상이면 A를 기록하고 rollback.
-- 칸 a: 클라이언트별 프로세스(fork) 1/8/32개, 시작 동기화, 워밍업 1 s 제외 15 s 측정, 지연은 한 번의 예약 전체(order 의도부터 마지막 커밋)를 `perf_counter`로 잰 ms, 백분위는 정렬 후 `round(p/100 × (n-1))` 번째, 처리량은 측정 구간 성공 수 ÷ 15 s. 매 run 전 `TRUNCATE`·재고 재삽입·`ANALYZE`·`CHECKPOINT`, run 뒤 order 워크플로·명령, location 예약 수와 재고 불변식을 대조(정합 칸). 라운드 로빈(현행·2PC·하이브리드를 번갈아) 순서로 3라운드, 잠금 만료 25 s 전에 새 run 시작 중단. 오염 판정: 시작·끝 load1 > 12 또는 `queuetx` 아닌 라벨 컨테이너 존재.
-- 칸 b: 코디네이터를 별도 프로세스로 띄워 지점에서 `SIGKILL`(표식 파일 fsync), 이후 쓰기 5개를 동시에 시작(location 같은 SKU `UPDATE` ×3, 다른 SKU 1, order 같은 멱등 키 삽입 1, 무관한 order 삽입 1). 1 s 뒤 `pg_locks`, `pg_stat_activity`, `pg_prepared_xacts`, 죽은 행 100개 생성 후 `VACUUM (VERBOSE)`(autovacuum 끔), REPEATABLE READ 세션의 `backend_xmin`, sweep 후 다시 `VACUUM`. 칸 b의 해소 시간은 별도 sweep 프로세스(주기 5 s, grace 1 s)가 돌 때 `pg_prepared_xacts` 20 ms 간격 폴링으로 측정.
-- 칸 c: 코디네이터 프로세스가 지점(`Z2`, `Z5`, `K2`, `K4`)에서 `docker pause qt-2pc-location`(또는 `docker kill`)을 실행, 6 s 뒤 `docker unpause`(또는 `start`). 별도 스레드가 0.1 s마다 order `pg_prepared_xacts`와 0.3 s 넘게 idle in transaction인 세션을 표본, 같은 키 재시도와 무관한 order 삽입을 반복. 현행도 같은 읽기 제한 시간 2 s.
-- 칸 d: 지점을 무작위(`none` 포함)로 골라 코디네이터를 죽이고 복구(2PC: sweep을 0.25 s마다, 현행: 임대 1 s 만료 후 `recoverDue` 모사)한 뒤 order 상태·command 상태·location 예약 상태·남은 prepared를 분류하고, 마지막에 재고 불변식 질의를 실행. 시드 21(2PC)·22(현행).
-- 코드 규모: 파일별 `wc -l`과 메서드 시작 줄 간격, `git grep -c -E 'COMPENSAT|RELEASE_PENDING|RETRY_PENDING|CANCEL_PENDING|NEEDS_REVIEW|tombstone|Tombstone'` (order·application·inventory-location main).
+- 공통 라이브러리: 접속 옵션 `statement_timeout=30000 idle_in_transaction_session_timeout=60000 lock_timeout=5000`. 비즈니스 SQL은 실제 저장소의 SQL을 복사: order `INSERT INTO order_inventory_reservation_workflow ... ON CONFLICT (idempotency_key) DO NOTHING`, 명령·항목 삽입, 헤더·위치 조회, `claim`(임대 토큰), 펜싱 `UPDATE ... WHERE lease_token = ?`; location `INSERT INTO inventory_reservation ... ON CONFLICT DO NOTHING`, 재사용 시 `SELECT ... FOR UPDATE`, `UPDATE inventory_location_stock SET available_quantity = available_quantity - ?, reserved_quantity = reserved_quantity + ? WHERE ... AND available_quantity >= ?`, 항목 삽입, 조회 2개. 용량 10,000,000, 낮은 경합은 SKU 1,000개 균등 선택, 높은 경합은 SKU 1개
+- 현행: order 의도(워크플로·명령·항목·`claim`) 커밋 → location 예약 커밋 → order 펜싱 완료 커밋(커밋 3번, 지점 `K0`~`K6`). 2PC: order 의도·완료 → `PREPARE TRANSACTION` → location 예약 → `PREPARE TRANSACTION` → 결정 로그 `C` 줄 append+flock+fsync → location `COMMIT PREPARED` → order `COMMIT PREPARED`(지점 `Z0`~`Z7`). 하이브리드: order 의도를 먼저 커밋한 뒤 같은 2PC
+- 결정 로그: 줄 `C <wf>`/`A <wf>`, flock 아래 꼬리를 읽은 뒤 첫 결정이 이긴다. sweep: 양쪽 `pg_prepared_xacts`(`gid LIKE 'qt2pc.%'`)를 모아 로그의 C면 commit, 아니고 나이가 grace(1 s) 이상이면 A를 기록하고 rollback
+- 칸 a: 클라이언트별 프로세스(fork) 1/8/32개, 시작 동기화, 워밍업 1 s 제외 15 s 측정, 지연은 한 번의 예약 전체(order 의도부터 마지막 커밋)를 `perf_counter`로 잰 ms, 백분위는 정렬 후 `round(p/100 × (n-1))` 번째, 처리량은 측정 구간 성공 수 ÷ 15 s. 매 run 전 `TRUNCATE`·재고 재삽입·`ANALYZE`·`CHECKPOINT`, run 뒤 order 워크플로·명령, location 예약 수와 재고 불변식을 대조(정합 칸). 라운드 로빈(현행·2PC·하이브리드를 번갈아) 순서로 3라운드, 잠금 만료 25 s 전에 새 run 시작 중단. 오염 판정: 시작·끝 load1 > 12 또는 `queuetx` 아닌 라벨 컨테이너 존재
+- 칸 b: 코디네이터를 별도 프로세스로 띄워 지점에서 `SIGKILL`(표식 파일 fsync), 이후 쓰기 5개를 동시에 시작(location 같은 SKU `UPDATE` ×3, 다른 SKU 1, order 같은 멱등 키 삽입 1, 무관한 order 삽입 1). 1 s 뒤 `pg_locks`, `pg_stat_activity`, `pg_prepared_xacts`, 죽은 행 100개 생성 후 `VACUUM (VERBOSE)`(autovacuum 끔), REPEATABLE READ 세션의 `backend_xmin`, sweep 후 다시 `VACUUM`. 칸 b의 해소 시간은 별도 sweep 프로세스(주기 5 s, grace 1 s)가 돌 때 `pg_prepared_xacts` 20 ms 간격 폴링으로 측정
+- 칸 c: 코디네이터 프로세스가 지점(`Z2`, `Z5`, `K2`, `K4`)에서 `docker pause qt-2pc-location`(또는 `docker kill`)을 실행, 6 s 뒤 `docker unpause`(또는 `start`). 별도 스레드가 0.1 s마다 order `pg_prepared_xacts`와 0.3 s 넘게 idle in transaction인 세션을 표본, 같은 키 재시도와 무관한 order 삽입을 반복. 현행도 같은 읽기 제한 시간 2 s
+- 칸 d: 지점을 무작위(`none` 포함)로 골라 코디네이터를 죽이고 복구(2PC: sweep을 0.25 s마다, 현행: 임대 1 s 만료 후 `recoverDue` 모사)한 뒤 order 상태·command 상태·location 예약 상태·남은 prepared를 분류하고, 마지막에 재고 불변식 질의를 실행. 시드 21(2PC)·22(현행)
+- 코드 규모: 파일별 `wc -l`과 메서드 시작 줄 간격, `git grep -c -E 'COMPENSAT|RELEASE_PENDING|RETRY_PENDING|CANCEL_PENDING|NEEDS_REVIEW|tombstone|Tombstone'` (order·application·inventory-location main)
 
 ### 삭제한 파일의 내용 (영역 1·2)
 
@@ -1160,9 +1160,9 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 ### 실행 기록과 편차
 
-- 사전 등록 이후 추가: Q9~Q11(큐 부하 측정 전 커밋), 팔 A5.
-- 사전 등록 규칙에서 벗어난 것: Q11(지급 claim p50)과 Q7(A5 p99 한 창)이 발동했는데도 A5를 출하(위 영역 1 결정과 ADR-0101). 영역 2는 규칙대로 출하하지 않음.
-- 호스트 잠금 보유 중에도 6팔 동시 창은 컨테이너 6개 자체가 load1을 올린다(창 1 끝 8.99, 창 2 끝 7.50). 오염 기준은 다른 라벨 스택과 load1 > 12였고 창 1·2는 둘 다 넘지 않았다. 창 3은 끝에서 다른 에이전트의 라벨 컨테이너와 load1 20.05가 보여 오염 표에 둔다.
-- 깨끗한 창 수: A0 대 A5 4쌍(쌍 run 2 + 창 1·2), A1~A4는 n=2. 창 3과 창 4는 다른 에이전트의 라벨 컨테이너와 load1 20~25로 오염돼 오염 표에 둔다(창 4는 잠금을 기다려 하나 더 돌렸으나 시작부터 오염).
-- 영역 2의 첫 시도(잠금 밖)는 하네스 결함으로 폐기하고 잠금 아래 재실행해 본표로 썼다. 영역 3c의 hot-32 칸은 잠금 아래 추가 실행했다.
-- 마이그레이션 번호: order DB `V8`만 사용. V7(원장 가드, #716)이 먼저 병합됐고 V8은 V7과 독립이다. location DB `V5`는 쓰지 않았다.
+- 사전 등록 이후 추가: Q9~Q11(큐 부하 측정 전 커밋), 팔 A5
+- 사전 등록 규칙에서 벗어난 것: Q11(지급 claim p50)과 Q7(A5 p99 한 창)이 발동했는데도 A5를 출하(위 영역 1 결정과 ADR-0101). 영역 2는 규칙대로 출하하지 않음
+- 호스트 잠금 보유 중에도 6팔 동시 창은 컨테이너 6개 자체가 load1을 올린다(창 1 끝 8.99, 창 2 끝 7.50). 오염 기준은 다른 라벨 스택과 load1 > 12였고 창 1·2는 둘 다 넘지 않았다. 창 3은 끝에서 다른 에이전트의 라벨 컨테이너와 load1 20.05가 보여 오염 표에 둔다
+- 깨끗한 창 수: A0 대 A5 4쌍(쌍 run 2 + 창 1·2), A1~A4는 n=2. 창 3과 창 4는 다른 에이전트의 라벨 컨테이너와 load1 20~25로 오염돼 오염 표에 둔다(창 4는 잠금을 기다려 하나 더 돌렸으나 시작부터 오염)
+- 영역 2의 첫 시도(잠금 밖)는 하네스 결함으로 폐기하고 잠금 아래 재실행해 본표로 썼다. 영역 3c의 hot-32 칸은 잠금 아래 추가 실행했다
+- 마이그레이션 번호: order DB `V8`만 사용. V7(원장 가드, #716)이 먼저 병합됐고 V8은 V7과 독립이다. location DB `V5`는 쓰지 않았다

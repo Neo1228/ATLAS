@@ -8,10 +8,10 @@
 
 ## 측정 방법
 
-- **CI 실측:** `gh api repos/.../actions/runs/<id>/jobs`의 step별 `started_at`/`completed_at` 차이.
-- **CI run 분포:** 최근 `backend-ci.yml` run 25개의 `createdAt`–`updatedAt` 차이(초).
-- **로컬 baseline/after:** 같은 머신에서 `--rerun-tasks --no-build-cache --no-daemon`으로 `check` 전체를 재실행하고 `/usr/bin/time -p`의 `real` 값을 사용.
-- 로컬 측정은 Docker 기반 PostgreSQL Testcontainers를 포함한다.
+- **CI 실측:** `gh api repos/.../actions/runs/<id>/jobs`의 step별 `started_at`/`completed_at` 차이
+- **CI run 분포:** 최근 `backend-ci.yml` run 25개의 `createdAt`–`updatedAt` 차이(초)
+- **로컬 baseline/after:** 같은 머신에서 `--rerun-tasks --no-build-cache --no-daemon`으로 `check` 전체를 재실행하고 `/usr/bin/time -p`의 `real` 값을 사용
+- 로컬 측정은 Docker 기반 PostgreSQL Testcontainers를 포함한다
 
 ## 결과
 
@@ -55,15 +55,15 @@
 
 ## 해석과 한계
 
-- 병목은 테스트 실행이며, 두 fork만으로도 측정된 이득의 대부분을 얻는다. 설정·컴파일·캐시 계층은 1~2초 수준이라 손댈 근거가 약하다.
-- 남은 시간은 Spring context 기동(23개 조합)과 Testcontainers 시작 비용이다. 이를 더 줄이려면 context/DynamicPropertySource 공유, 컨테이너 재사용 같은 테스트 구조 변경이 필요하고, 테스트 격리를 깨뜨릴 위험이 있어 별도 근거가 필요하다.
-- 로컬 측정은 11 vCPU 머신이고 GitHub Actions runner의 CPU/IO 특성이 다르다. 따라서 위 배수는 CI에서 그대로 재현된다고 주장하지 않으며, PR의 CI run에서 별도로 확인한다.
-- CI run wall-clock에는 queue 대기 시간이 포함될 수 있다.
+- 병목은 테스트 실행이며, 두 fork만으로도 측정된 이득의 대부분을 얻는다. 설정·컴파일·캐시 계층은 1~2초 수준이라 손댈 근거가 약하다
+- 남은 시간은 Spring context 기동(23개 조합)과 Testcontainers 시작 비용이다. 이를 더 줄이려면 context/DynamicPropertySource 공유, 컨테이너 재사용 같은 테스트 구조 변경이 필요하고, 테스트 격리를 깨뜨릴 위험이 있어 별도 근거가 필요하다
+- 로컬 측정은 11 vCPU 머신이고 GitHub Actions runner의 CPU/IO 특성이 다르다. 따라서 위 배수는 CI에서 그대로 재현된다고 주장하지 않으며, PR의 CI run에서 별도로 확인한다
+- CI run wall-clock에는 queue 대기 시간이 포함될 수 있다
 
 ## 적용
 
-- `build.gradle`: 모든 `Test` 태스크에 `maxParallelForks = ATLAS_TEST_FORKS`(로컬 기본 1), `forkEvery = 0`.
-- `backend-ci.yml`: PR에서 이전 run 자동 취소, Gradle cache action, `ATLAS_TEST_FORKS=2`, 실패 시 test report artifact 업로드, `timeout-minutes: 25`.
+- `build.gradle`: 모든 `Test` 태스크에 `maxParallelForks = ATLAS_TEST_FORKS`(로컬 기본 1), `forkEvery = 0`
+- `backend-ci.yml`: PR에서 이전 run 자동 취소, Gradle cache action, `ATLAS_TEST_FORKS=2`, 실패 시 test report artifact 업로드, `timeout-minutes: 25`
 
 ## PR #312 실제 runner 결과
 

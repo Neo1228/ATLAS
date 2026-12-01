@@ -1,7 +1,7 @@
 # EXP-095: lease 2대·`pg_wal` 단독 가득 참·같은 key 동시 요청·DNS 부정 캐시·SYN/비대칭·DB `pause`에서도 예약 불변식은 지켜지는가
 
 - 질문: [EXP-087](EXP-087-fault-injection-network-disk-multi-app.md)이 "증명하지 못한 것"으로 남긴 다섯 칸에서도 네 불변식(응답받은 예약 유실 0, order 대 location 수 일치, 중복 예약 0, 90초 안 수렴)이 유지되는가? 그리고 EXP-070의 정확히 10초 복구 지연은 실제 application 스택에서 일어날 수 있는가, 일어난다면 어떤 조건에서인가?
-- 상태: **전체 실행(2차 가동).** 1차 가동은 11개 실행(조건별 n=1)에서 멈췄고, 2차 가동은 같은 가설을 바꾸지 않고 사전 등록 추가 가설(A5·A6·B5·D-ship)과 함께 131개 실행(27개 조건, 조건별 n=5, `d-restart`·`d-recreate`만 n=3, 모두 한 목록에서 시드 20261125로 섞은 순서)을 끝냈다. 131개 모두 결과가 있고 네 불변식 위반은 0건이다. "가설"과 "시험 가동 뒤에 추가한 가설"과 2차 사전 등록은 각각 가동 전에 별도 커밋했다(커밋 이력이 증거). 이슈 [#652](https://github.com/Neo1228/ATLAS/issues/652). 이 문서가 남긴 칸은 [EXP-104](EXP-104-fault-injection-closeout.md)가 각각 완료·결정으로 닫았다(아래 "EXP-104로 닫은 칸").
+- 상태: **전체 실행(2차 가동).** 1차 가동은 11개 실행(조건별 n=1)에서 멈췄고, 2차 가동은 같은 가설을 바꾸지 않고 사전 등록 추가 가설(A5·A6·B5·D-ship)과 함께 131개 실행(27개 조건, 조건별 n=5, `d-restart`·`d-recreate`만 n=3, 모두 한 목록에서 시드 20261125로 섞은 순서)을 끝냈다. 131개 모두 결과가 있고 네 불변식 위반은 0건이다. "가설"과 "시험 가동 뒤에 추가한 가설"과 2차 사전 등록은 각각 가동 전에 별도 커밋했다(커밋 이력이 증거). 이슈 [#652](https://github.com/Neo1228/ATLAS/issues/652). 이 문서가 남긴 칸은 [EXP-104](EXP-104-fault-injection-closeout.md)가 각각 완료·결정으로 닫았다(아래 "EXP-104로 닫은 칸")
 - 날짜: 2026-11-25
 - 관련: [EXP-085](EXP-085-fault-injection-repeated.md), [EXP-087](EXP-087-fault-injection-network-disk-multi-app.md), [EXP-070](EXP-070-real-stack-fault-injection.md), [EXP-071](EXP-071-production-like-fault-injection.md), [EXP-078](EXP-078-relay-lease-length.md), [EXP-068](EXP-068-stage-evidence-map.md)(8단계 표), D-144, D-146
 
@@ -11,10 +11,10 @@
 
 ## 읽고 확인한 사실과 한계 (설계 근거, 실행 결과 아님)
 
-- 복구 lease 코드(`LocationReservationServiceImpl`, `LocationReservationConfiguration`): workflow 처리는 `lease_until = now + lease-duration`과 `lease_token`을 잡고 시작한다. 처리 중 lease는 남은 시간이 `lease/2` 미만이면 location을 호출하기 **전에** 갱신한다(`renewLeaseIfNeeded`). 모든 상태 쓰기는 `lease_token`을 조건으로 한다(펜싱). location 호출(`POST .../reservations`)은 `Idempotency-Key` 단위로 멱등이다. 설정 검증 규칙은 `lease/2 > connect-timeout + read-timeout + 1s`(기본값에서 `lease > 6.5s`)이며 기본 PT30S다.
-- 따라서 두 인스턴스가 같은 workflow의 location을 호출하려면 한쪽이 lease를 쥔 채 `lease` 이상 멈춰 있어야 한다(JVM 정지, 프로세스 `SIGSTOP`, 긴 GC, VM 정지). 호출 하나는 최대 약 2.25초라서 보통의 느린 응답만으로는 만료되지 않는다.
-- EXP-087은 lease PT10S·PT15S를 application 1대로만 쟀고, 디스크 가득 참은 데이터 디렉터리 전체 tmpfs 하나였고, 같은 key 재시도는 순차였으며, DNS는 부하 시작 전 유휴 시간과 `FAULT_FOR=0`(`kill` 직후 `start`, 이름이 사라지는 창이 약 0.13초)만 조작했다.
-- 이 실험을 설계하기 전에 EXP-085·087의 결과를 이미 읽었다. 그래서 아래 예측은 그 결과의 영향을 받았다(독립적이지 않다).
+- 복구 lease 코드(`LocationReservationServiceImpl`, `LocationReservationConfiguration`): workflow 처리는 `lease_until = now + lease-duration`과 `lease_token`을 잡고 시작한다. 처리 중 lease는 남은 시간이 `lease/2` 미만이면 location을 호출하기 **전에** 갱신한다(`renewLeaseIfNeeded`). 모든 상태 쓰기는 `lease_token`을 조건으로 한다(펜싱). location 호출(`POST .../reservations`)은 `Idempotency-Key` 단위로 멱등이다. 설정 검증 규칙은 `lease/2 > connect-timeout + read-timeout + 1s`(기본값에서 `lease > 6.5s`)이며 기본 PT30S다
+- 따라서 두 인스턴스가 같은 workflow의 location을 호출하려면 한쪽이 lease를 쥔 채 `lease` 이상 멈춰 있어야 한다(JVM 정지, 프로세스 `SIGSTOP`, 긴 GC, VM 정지). 호출 하나는 최대 약 2.25초라서 보통의 느린 응답만으로는 만료되지 않는다
+- EXP-087은 lease PT10S·PT15S를 application 1대로만 쟀고, 디스크 가득 참은 데이터 디렉터리 전체 tmpfs 하나였고, 같은 key 재시도는 순차였으며, DNS는 부하 시작 전 유휴 시간과 `FAULT_FOR=0`(`kill` 직후 `start`, 이름이 사라지는 창이 약 0.13초)만 조작했다
+- 이 실험을 설계하기 전에 EXP-085·087의 결과를 이미 읽었다. 그래서 아래 예측은 그 결과의 영향을 받았다(독립적이지 않다)
 
 ## 측정 도구에 대한 사전 확인 (가설을 시험한 것이 아님)
 
@@ -106,11 +106,11 @@
 
 ## 실행 계획과 교란 요인
 
-- **실행 순서는 섞는다.** 모든 칸의 (조건, 반복)을 고정 시드(20261125)로 한 번에 섞어 순차 실행한다. 시간대·호스트 부하가 조건과 섞이지 않게 하려는 것이다. 시드와 순서는 결과에 남긴다. 실행마다 `uptime`·`docker stats`를 앞뒤로 기록한다(맥락용, 결론은 개수와 불변식에 둔다).
-- 같은 Docker VM을 다른 에이전트가 쓴다. 한 번에 스택 하나만 돌린다(application 1대 6개 컨테이너 + mailpit은 필요할 때만, 2대면 7, Toxiproxy를 더하면 8). 컨테이너·볼륨·네트워크는 모두 `atlasexp=h5` 라벨이며, 실행 뒤 라벨로 0개를 확인한다. loop 마운트·이미지 파일은 Docker 객체가 아니라 별도 확인한다.
-- 교란 요인 기록(결과 절에 칸마다 채운다): 캐시 상태(JIT·JVM 워밍업: 모든 칸 같은 워밍업), GC(JVM 로그는 켜지 않았으므로 정지 길이를 GC와 구분하지 못함: `pause` 칸의 "정지"는 외부 `SIGSTOP`이라 GC와 같다고 가정하지 않음), 호스트 부하(앞뒤 `uptime`), 데이터 분포(요청마다 같은 모양), 첫 실행 효과(실행마다 새 스택), 하네스 버그(음성 대조군으로 시험).
-- 내려가는 순서: application 로그·불변식 → 미들웨어(location access log, PostgreSQL 로그·`pg_stat_*`, 풀) → 네트워크(`tcpdump`, `ss`, `iptables` 카운터) → 런타임(스레드 덤프·GC)은 증거가 가리킬 때만 → OS·컨테이너(cgroup, OOM). 멈춘 층과 이유는 결과에 적는다.
-- 원자료(로그·JSONL·pcap)는 저장소에 올리지 않고 `/tmp`에 둔다. 이 문서에 조건별 집계 표만 싣는다. 재현은 `load-tests/fault-injection/run-expansion-matrix.sh`의 EXP-095 모드 한 명령이다.
+- **실행 순서는 섞는다.** 모든 칸의 (조건, 반복)을 고정 시드(20261125)로 한 번에 섞어 순차 실행한다. 시간대·호스트 부하가 조건과 섞이지 않게 하려는 것이다. 시드와 순서는 결과에 남긴다. 실행마다 `uptime`·`docker stats`를 앞뒤로 기록한다(맥락용, 결론은 개수와 불변식에 둔다)
+- 같은 Docker VM을 다른 에이전트가 쓴다. 한 번에 스택 하나만 돌린다(application 1대 6개 컨테이너 + mailpit은 필요할 때만, 2대면 7, Toxiproxy를 더하면 8). 컨테이너·볼륨·네트워크는 모두 `atlasexp=h5` 라벨이며, 실행 뒤 라벨로 0개를 확인한다. loop 마운트·이미지 파일은 Docker 객체가 아니라 별도 확인한다
+- 교란 요인 기록(결과 절에 칸마다 채운다): 캐시 상태(JIT·JVM 워밍업: 모든 칸 같은 워밍업), GC(JVM 로그는 켜지 않았으므로 정지 길이를 GC와 구분하지 못함: `pause` 칸의 "정지"는 외부 `SIGSTOP`이라 GC와 같다고 가정하지 않음), 호스트 부하(앞뒤 `uptime`), 데이터 분포(요청마다 같은 모양), 첫 실행 효과(실행마다 새 스택), 하네스 버그(음성 대조군으로 시험)
+- 내려가는 순서: application 로그·불변식 → 미들웨어(location access log, PostgreSQL 로그·`pg_stat_*`, 풀) → 네트워크(`tcpdump`, `ss`, `iptables` 카운터) → 런타임(스레드 덤프·GC)은 증거가 가리킬 때만 → OS·컨테이너(cgroup, OOM). 멈춘 층과 이유는 결과에 적는다
+- 원자료(로그·JSONL·pcap)는 저장소에 올리지 않고 `/tmp`에 둔다. 이 문서에 조건별 집계 표만 싣는다. 재현은 `load-tests/fault-injection/run-expansion-matrix.sh`의 EXP-095 모드 한 명령이다
 
 ## 대안 비교 (사전)
 
@@ -126,8 +126,8 @@
 
 본 가동을 시작하기 전에 각 칸을 한 번씩(n=1) 돌려 하네스가 도는지만 보았다. 그 시험에서 본 것은 가설의 증거로 쓰지 않지만 설계를 바꾸게 했으므로 숨기지 않고 적는다.
 
-- (d) 시험: `kill` 뒤 6초 정지·캐시 만료 상태(D-expired 조건)에서 DB가 열린 뒤 첫 `201`까지 0.18초였다(사전 등록 예측 "5~11초"와 어긋남, n=1). 같은 시험의 장애를 30초 넘게 끌면 8초대 지연이 나왔다(n=1). 두 시험 모두 tcpdump 사이드카와 같은 네임스페이스에서 해석기 탐침을 돌려 탐침의 조회가 캡처에 섞였으므로, 탐침을 **별도 컨테이너**로 옮겼다(하네스 수정). 섞인 캡처는 쓰지 않는다.
-- 시험에서 해석기 탐침(`getent hosts`, 0.1초 간격)은 `kill` 직후 약 0.08초부터 컨테이너가 다시 뜰 때까지 내내 실패했고 `start` 직후 곧 성공했다. 즉 6초 정지 중에는 JVM의 조회가 캐시(30초)에 막혀 이름 조회 자체가 없을 수 있고, 조회가 일어나더라도 실패는 컨테이너가 정지해 있는 동안 계속되며 짧은 "창"만 문제가 아니다.
+- (d) 시험: `kill` 뒤 6초 정지·캐시 만료 상태(D-expired 조건)에서 DB가 열린 뒤 첫 `201`까지 0.18초였다(사전 등록 예측 "5~11초"와 어긋남, n=1). 같은 시험의 장애를 30초 넘게 끌면 8초대 지연이 나왔다(n=1). 두 시험 모두 tcpdump 사이드카와 같은 네임스페이스에서 해석기 탐침을 돌려 탐침의 조회가 캡처에 섞였으므로, 탐침을 **별도 컨테이너**로 옮겼다(하네스 수정). 섞인 캡처는 쓰지 않는다
+- 시험에서 해석기 탐침(`getent hosts`, 0.1초 간격)은 `kill` 직후 약 0.08초부터 컨테이너가 다시 뜰 때까지 내내 실패했고 `start` 직후 곧 성공했다. 즉 6초 정지 중에는 JVM의 조회가 캐시(30초)에 막혀 이름 조회 자체가 없을 수 있고, 조회가 일어나더라도 실패는 컨테이너가 정지해 있는 동안 계속되며 짧은 "창"만 문제가 아니다
 
 위를 바탕으로 한 모형(사전 등록): JVM은 접속을 시도할 때만 이름을 조회한다. 마지막 성공 조회 `T0` 이후 `T0+30`에 캐시가 만료된다. DB 정지(길이 S) 중 만료 이후의 조회는 해석기가 실패를 돌려주고 그 실패는 10초 동안 기억된다(부정 캐시). 이후 10초마다 조회가 반복되고 해석기가 다시 답하는 시점(컨테이너 시작) 이후 첫 조회에서 성공한다. 따라서 정지 중 조회 시각은 `T0+30+10k`(k=0,1,…, 컨테이너가 시작돼 해석기가 답하기 전까지)이고 DB가 연결을 받는 시각 `R`(`pg_isready`) 이후의 지연은 `max(0, (시작 후 첫 조회 시각) − R)`이다.
 
@@ -155,10 +155,10 @@
 
 ## 실제로 한 것
 
-- 하네스를 확장했다(`load-tests/fault-injection/`, 새 파일은 `compose.wal.yaml` 하나뿐이고 나머지는 기존 스크립트의 옵션이다). `run-fault-injection.sh`: 결함 `app-pause`, `order-db-pause`, `order-db-wal-full`, `location-b-syn-drop`, `location-b-resp-drop`, `location-b-req-drop`, `dns-kill`, `dns-restart`, `dns-recreate`, `race`와 옵션 `LOCATION_ACCESSLOG`, `PLANT_DUP`, `APP1_DELAY`, `LEASE_AUDIT`, `DNS_TRACE`, `DNS_OFFSET`, `DNS_REFRESH`, `MAILPIT=0`, `WAL_*`. `reservation_load.py race`: 같은 key 동시 쌍. `audit_invariants.py calls|dns|deep|selftest`: location access log의 key별 중복 호출, DNS 패킷 디코딩, 조건별 표, 탐지기 자체 시험. `run-expansion-matrix.sh SET=deep`: 고정 시드로 섞은 매트릭스.
-- 탐지기 자체 시험(음성 대조군 성격): `python3 load-tests/fault-injection/audit_invariants.py selftest`가 알려진 답이 있는 합성 입력을 판정한다. 규칙 7곳(교차 인스턴스, 이중 201, 겹침, 외부 출처, DNS rcode·qr·qtype 판독)을 하나씩 깨뜨려 시험이 실패함을 확인하고 `cmp`로 복원을 확인했다(7/7 실패, 복원 7/7).
-- 호스트 부하: 실행 직전 1분 load average는 12~42였다(공유 Docker VM). 시간 값은 맥락으로만 쓴다.
-- 실행 순서는 시드 20261125로 섞었다. 섞은 목록 앞의 9개만 돌렸고(c-race 1, a-pause12-L7 1, a-pause12-L10 1, a-ctl-L7 1, a-pause12-L10-nodelay 1, b-ctl-burn 1, d-fresh 1, d-recreate 1, d-s36-fix 1, e-ctl-none 1, e-syn-drop 1) 매트릭스는 호스트 사정과 요청 예산 때문에 중단했다. 중단 시 컨테이너·볼륨·네트워크는 `atlasexp=h5` 라벨로 0개다.
+- 하네스를 확장했다(`load-tests/fault-injection/`, 새 파일은 `compose.wal.yaml` 하나뿐이고 나머지는 기존 스크립트의 옵션이다). `run-fault-injection.sh`: 결함 `app-pause`, `order-db-pause`, `order-db-wal-full`, `location-b-syn-drop`, `location-b-resp-drop`, `location-b-req-drop`, `dns-kill`, `dns-restart`, `dns-recreate`, `race`와 옵션 `LOCATION_ACCESSLOG`, `PLANT_DUP`, `APP1_DELAY`, `LEASE_AUDIT`, `DNS_TRACE`, `DNS_OFFSET`, `DNS_REFRESH`, `MAILPIT=0`, `WAL_*`. `reservation_load.py race`: 같은 key 동시 쌍. `audit_invariants.py calls|dns|deep|selftest`: location access log의 key별 중복 호출, DNS 패킷 디코딩, 조건별 표, 탐지기 자체 시험. `run-expansion-matrix.sh SET=deep`: 고정 시드로 섞은 매트릭스
+- 탐지기 자체 시험(음성 대조군 성격): `python3 load-tests/fault-injection/audit_invariants.py selftest`가 알려진 답이 있는 합성 입력을 판정한다. 규칙 7곳(교차 인스턴스, 이중 201, 겹침, 외부 출처, DNS rcode·qr·qtype 판독)을 하나씩 깨뜨려 시험이 실패함을 확인하고 `cmp`로 복원을 확인했다(7/7 실패, 복원 7/7)
+- 호스트 부하: 실행 직전 1분 load average는 12~42였다(공유 Docker VM). 시간 값은 맥락으로만 쓴다
+- 실행 순서는 시드 20261125로 섞었다. 섞은 목록 앞의 9개만 돌렸고(c-race 1, a-pause12-L7 1, a-pause12-L10 1, a-ctl-L7 1, a-pause12-L10-nodelay 1, b-ctl-burn 1, d-fresh 1, d-recreate 1, d-s36-fix 1, e-ctl-none 1, e-syn-drop 1) 매트릭스는 호스트 사정과 요청 예산 때문에 중단했다. 중단 시 컨테이너·볼륨·네트워크는 `atlasexp=h5` 라벨로 0개다
 
 ## 결과 (본 가동 11개 실행, 조건별 n=1)
 
@@ -180,9 +180,9 @@
 
 ### 시험 가동(n=1, 본 가동과 별개이며 하네스 수정 전 일부 포함)에서 본 것
 
-- `pg_wal` 가득 참(b-full-6s, 128MiB ext4, 채움 6초, WAL 소각기 켬): `could not write to file "pg_wal/xlogtemp.411": No space left on device`로 **PANIC**, 백엔드 `signal 6`, postmaster가 모든 프로세스를 종료하고 재초기화, 복구 중 startup process가 같은 이유로 `FATAL`, 서버가 **종료**돼 컨테이너가 내려갔다. 채움 파일을 지우고 `docker start`하자 `redo starts`/`redo done` 뒤 정상 기동, 해제 뒤 첫 201까지 0.28초, 네 불변식 통과(`503` 72건, 유실 0). EXP-087 tmpfs 칸(PANIC 0, 서버 유지)과 다르다. 이 한 번으로 "항상 PANIC"은 말할 수 없고 "PANIC과 서버 종료가 일어날 수 있다"는 존재 증명이다.
-- DNS 36초 이상 정지(d-long-0 시험, 첫 조회 직후 `kill`, 약 33초 정지): NXDOMAIN 272건, DB가 열린 뒤 첫 201까지 8.34초. 이 시험의 해석기 탐침은 application과 같은 네임스페이스에 있어 캡처에 섞였으므로 정량 근거로 쓰지 않는다(그래서 탐침을 별도 컨테이너로 옮겼다).
-- 짧은 lease 시험(a-pause12-L10, 지연 400ms): 불변식 통과, 정지 직전 lease 보유 49.
+- `pg_wal` 가득 참(b-full-6s, 128MiB ext4, 채움 6초, WAL 소각기 켬): `could not write to file "pg_wal/xlogtemp.411": No space left on device`로 **PANIC**, 백엔드 `signal 6`, postmaster가 모든 프로세스를 종료하고 재초기화, 복구 중 startup process가 같은 이유로 `FATAL`, 서버가 **종료**돼 컨테이너가 내려갔다. 채움 파일을 지우고 `docker start`하자 `redo starts`/`redo done` 뒤 정상 기동, 해제 뒤 첫 201까지 0.28초, 네 불변식 통과(`503` 72건, 유실 0). EXP-087 tmpfs 칸(PANIC 0, 서버 유지)과 다르다. 이 한 번으로 "항상 PANIC"은 말할 수 없고 "PANIC과 서버 종료가 일어날 수 있다"는 존재 증명이다
+- DNS 36초 이상 정지(d-long-0 시험, 첫 조회 직후 `kill`, 약 33초 정지): NXDOMAIN 272건, DB가 열린 뒤 첫 201까지 8.34초. 이 시험의 해석기 탐침은 application과 같은 네임스페이스에 있어 캡처에 섞였으므로 정량 근거로 쓰지 않는다(그래서 탐침을 별도 컨테이너로 옮겼다)
+- 짧은 lease 시험(a-pause12-L10, 지연 400ms): 불변식 통과, 정지 직전 lease 보유 49
 
 ## 2차 가동 결과 (131개 실행, 조건별 n=5, DNS 재시작·재생성 n=3)
 
@@ -204,13 +204,13 @@
 
 관측과 해석(해석은 가설 대조 절에 따로 적는다):
 
-- 12초 `pause`에서 PT30S는 5/5 모두 lease 인수 0이다. PT15S는 정지 직전 lease 잔여가 `L−나이`로 12.5초 이상이라 load≤15인 3/3은 인수 0이지만, 호스트 load 127·216인 실행 두 개에서 인수 27·58과 교차 key 65·87이 나왔다. 그 두 실행은 다른 실행보다 load가 10배 이상이라 PT15S의 효과와 호스트 포화를 가를 수 없다(교란).
-- PT10S·PT7S는 load≤15 실행 4/4에서 xdup>0이다(교차 key 10~12, lease 인수 10~13). 이 값은 정지 직전 lease를 쥔 workflow 수(E 10~15)와 같은 크기다: 정지 시점에 쥐고 있던 workflow가 거의 전부 인수된다.
-- 35초 정지에서는 PT30S도 5/5 모두 xdup>0이다(교차 key 12~110). "PT30S는 안전"이 아니라 "정지가 `L−나이`보다 짧을 때만 안전"이다.
-- 짧은 lease가 12초 정지 수렴을 빠르게 하지 않았다: 수렴 중앙값은 PT30S 3.38, PT15S 4.08(load≤15는 3.34), PT10S 3.39, PT7S 3.14초이고 모두 같은 3초 대다. 수렴 꼬리를 줄일 이유가 이 시나리오에는 없다.
-- 겹침 key는 35개 실행 모두 0이다. 1차 가동 `a-pause12-L10`(n=1)의 "겹친 호출 key 4개"는 5회 반복에서 재현되지 않았다(0/5).
-- **무변경 대조군 `a-ctl-L7` 5개 중 1개(rep-2, load 34.5)에서 정지가 없는데 교차 key 23이 나왔다.** lease 인수 기록은 0이라 원인을 가리지 못했다(호스트 포화 때 한 인스턴스의 재시도 호출이 다른 인스턴스 호출과 섞였을 가능성, 확인하지 않음). **→ EXP-104 (b)가 해소했다:** 정지 없이도 호스트 CPU 기아(요청 지연 10초대)에서 교차 key가 4/4 실행에서 72~135개 생기고 대부분(78%)이 lease 인수(T)이며, 약한 hog·hog 없음 10개 실행은 0이다. 이 23개 사건 자체의 T/R 분류는 원자료가 없어 확정하지 못했다.
-- **음성 대조군(PLANT_DUP) 결함:** `a-ctl-L7`에서 호스트가 이미 있던 key를 location A에 한 번 더 호출하게 했는데, 5개 중 2개에서만 탐지기가 외부 출처 key 1건을 잡았다. 나머지 3개는 `location-a.log`에 심은 호출 줄 자체가 없었다(러너가 호출 직후 `docker logs`를 읽어 로그 지연에 진 것으로 짐작, 확인하지 않음). 탐지기는 이 실행 밖에서 21/35 실행의 xdup>0을 잡았고 `selftest`는 합성 입력 7/7 규칙을 판독하지만, **a-ctl-L7의 "xdup=0"은 이 대조군만으로는 탐지기 점검이 되지 않는다.** 별도 이슈 [#669](https://github.com/Neo1228/ATLAS/issues/669)로 올렸다. **→ EXP-104 (a)가 해소했다:** 원인은 Tomcat access log 버퍼링(호출 직후 0.3초 안에 줄이 보인 호출 0/10, 최대 9.94초 뒤)이고 수정 뒤 `a-ctl-L7` 5/5 반응, 자체 시험이 반응 실패를 실패로 드러낸다. 같은 버퍼링 때문에 이 문서의 `calls.json` 수는 하한이다(변경 전 하네스 5/5 실행에서 감사 시점 줄이 15초 뒤보다 5~110개 적음).
+- 12초 `pause`에서 PT30S는 5/5 모두 lease 인수 0이다. PT15S는 정지 직전 lease 잔여가 `L−나이`로 12.5초 이상이라 load≤15인 3/3은 인수 0이지만, 호스트 load 127·216인 실행 두 개에서 인수 27·58과 교차 key 65·87이 나왔다. 그 두 실행은 다른 실행보다 load가 10배 이상이라 PT15S의 효과와 호스트 포화를 가를 수 없다(교란)
+- PT10S·PT7S는 load≤15 실행 4/4에서 xdup>0이다(교차 key 10~12, lease 인수 10~13). 이 값은 정지 직전 lease를 쥔 workflow 수(E 10~15)와 같은 크기다: 정지 시점에 쥐고 있던 workflow가 거의 전부 인수된다
+- 35초 정지에서는 PT30S도 5/5 모두 xdup>0이다(교차 key 12~110). "PT30S는 안전"이 아니라 "정지가 `L−나이`보다 짧을 때만 안전"이다
+- 짧은 lease가 12초 정지 수렴을 빠르게 하지 않았다: 수렴 중앙값은 PT30S 3.38, PT15S 4.08(load≤15는 3.34), PT10S 3.39, PT7S 3.14초이고 모두 같은 3초 대다. 수렴 꼬리를 줄일 이유가 이 시나리오에는 없다
+- 겹침 key는 35개 실행 모두 0이다. 1차 가동 `a-pause12-L10`(n=1)의 "겹친 호출 key 4개"는 5회 반복에서 재현되지 않았다(0/5)
+- **무변경 대조군 `a-ctl-L7` 5개 중 1개(rep-2, load 34.5)에서 정지가 없는데 교차 key 23이 나왔다.** lease 인수 기록은 0이라 원인을 가리지 못했다(호스트 포화 때 한 인스턴스의 재시도 호출이 다른 인스턴스 호출과 섞였을 가능성, 확인하지 않음). **→ EXP-104 (b)가 해소했다:** 정지 없이도 호스트 CPU 기아(요청 지연 10초대)에서 교차 key가 4/4 실행에서 72~135개 생기고 대부분(78%)이 lease 인수(T)이며, 약한 hog·hog 없음 10개 실행은 0이다. 이 23개 사건 자체의 T/R 분류는 원자료가 없어 확정하지 못했다
+- **음성 대조군(PLANT_DUP) 결함:** `a-ctl-L7`에서 호스트가 이미 있던 key를 location A에 한 번 더 호출하게 했는데, 5개 중 2개에서만 탐지기가 외부 출처 key 1건을 잡았다. 나머지 3개는 `location-a.log`에 심은 호출 줄 자체가 없었다(러너가 호출 직후 `docker logs`를 읽어 로그 지연에 진 것으로 짐작, 확인하지 않음). 탐지기는 이 실행 밖에서 21/35 실행의 xdup>0을 잡았고 `selftest`는 합성 입력 7/7 규칙을 판독하지만, **a-ctl-L7의 "xdup=0"은 이 대조군만으로는 탐지기 점검이 되지 않는다.** 별도 이슈 [#669](https://github.com/Neo1228/ATLAS/issues/669)로 올렸다. **→ EXP-104 (a)가 해소했다:** 원인은 Tomcat access log 버퍼링(호출 직후 0.3초 안에 줄이 보인 호출 0/10, 최대 9.94초 뒤)이고 수정 뒤 `a-ctl-L7` 5/5 반응, 자체 시험이 반응 실패를 실패로 드러낸다. 같은 버퍼링 때문에 이 문서의 `calls.json` 수는 하한이다(변경 전 하네스 5/5 실행에서 감사 시점 줄이 15초 뒤보다 5~110개 적음)
 
 ### (b) `pg_wal`만 가득 찬 별도 128MiB ext4 볼륨
 
@@ -291,8 +291,8 @@
 
 ## 사전 부검과 되돌리기
 
-- 2차 가동에서도 production 코드·설정을 바꾸지 않았다(ADR-0093 번호는 쓰지 않았다). 하네스 변경(`a-pause35-L30`·`b-full-30s-restart` 조건, `WAL_RESTART`, (b) 표 열 3개)의 **되돌리기 시험**: 변경 전(`origin/main`) 세 파일을 따로 꺼내 `bash -n` 두 개와 `audit_invariants.py selftest`를 돌려 통과(self-test ok)를 확인했고 새 조건·옵션 문자열이 0개임을 확인했으며, 변경 후 파일이 가동에 쓴 사본과 `cmp`로 같음을 확인했다. 즉 한 커밋을 되돌려도 기존 `SET=deep` 매트릭스는 그대로 돈다. DNS `negative.ttl=0`을 싣는 후보는 이번 데이터로 근거가 서지 않아 적용하지 않았으므로(되돌릴 production 변경 없음) 그 되돌리기 시험은 해당 없다.
-- 이 하네스 변경이 실패할 수 있는 방식과 감지: ① 탐지기가 0을 거짓으로 낼 수 있다 → `selftest`와 PLANT_DUP·`neg` 음성 대조군. ② 호스트 부하가 시간 값을 흔든다 → 개수와 불변식으로만 결론, load average 기록. ③ 조건이 섞인다 → 시드 고정 섞기. ④ 공유 Docker를 오염시킨다 → 모든 객체 `atlasexp=h5` 라벨, 종료 시 0개 확인, `pg_wal` 이미지는 VM 안 임시 마운트(종료 때 해제, 이번에 남은 빈 디렉터리 하나를 삭제).
+- 2차 가동에서도 production 코드·설정을 바꾸지 않았다(ADR-0093 번호는 쓰지 않았다). 하네스 변경(`a-pause35-L30`·`b-full-30s-restart` 조건, `WAL_RESTART`, (b) 표 열 3개)의 **되돌리기 시험**: 변경 전(`origin/main`) 세 파일을 따로 꺼내 `bash -n` 두 개와 `audit_invariants.py selftest`를 돌려 통과(self-test ok)를 확인했고 새 조건·옵션 문자열이 0개임을 확인했으며, 변경 후 파일이 가동에 쓴 사본과 `cmp`로 같음을 확인했다. 즉 한 커밋을 되돌려도 기존 `SET=deep` 매트릭스는 그대로 돈다. DNS `negative.ttl=0`을 싣는 후보는 이번 데이터로 근거가 서지 않아 적용하지 않았으므로(되돌릴 production 변경 없음) 그 되돌리기 시험은 해당 없다
+- 이 하네스 변경이 실패할 수 있는 방식과 감지: ① 탐지기가 0을 거짓으로 낼 수 있다 → `selftest`와 PLANT_DUP·`neg` 음성 대조군. ② 호스트 부하가 시간 값을 흔든다 → 개수와 불변식으로만 결론, load average 기록. ③ 조건이 섞인다 → 시드 고정 섞기. ④ 공유 Docker를 오염시킨다 → 모든 객체 `atlasexp=h5` 라벨, 종료 시 0개 확인, `pg_wal` 이미지는 VM 안 임시 마운트(종료 때 해제, 이번에 남은 빈 디렉터리 하나를 삭제)
 
 ## 가설 대조(2차 가동, n=5)
 

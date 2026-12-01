@@ -77,17 +77,17 @@ Execution Time: 409.979 ms
 
 `CatalogIntegrationTest.keywordSearchTreatsLikeWildcardsAsLiteralCharacters`를 추가했습니다.
 
-- `100%` 검색이 `100 percent`를 매칭하지 않음(=`%`가 와일드카드가 아님).
-- `size_42` 검색이 `sizeX42`를 매칭하지 않음(=`_`가 와일드카드가 아님).
-- `cotton` 같은 일반 부분 문자열 검색은 그대로 동작.
+- `100%` 검색이 `100 percent`를 매칭하지 않음(=`%`가 와일드카드가 아님)
+- `size_42` 검색이 `sizeX42`를 매칭하지 않음(=`_`가 와일드카드가 아님)
+- `cotton` 같은 일반 부분 문자열 검색은 그대로 동작
 
 ## 한계와 위험
 
-- `CREATE EXTENSION`에는 권한이 필요합니다. 관리형 PostgreSQL에서 애플리케이션 롤이 확장을 설치할 수 없다면 **DBA가 V43 이전에 `pg_trgm`을 설치**해야 합니다. 이 조건을 마이그레이션 주석에 남겼습니다.
-- operator class는 확장이 설치된 스키마 소유입니다. Flyway가 target schema를 `search_path`로 두고 실행하는 환경(테스트의 per-schema migration)에서 unqualified `gin_trgm_ops`는 `operator class does not exist`로 실패합니다. V43은 `pg_extension`에서 소유 스키마를 조회해 동적으로 qualify 합니다. 이 실패는 마이그레이션 통합 테스트가 실제로 잡았습니다.
-- GIN index는 쓰기 비용과 저장 공간을 늘립니다. 상품명 갱신이 많은 워크로드라면 `fastupdate`와 `gin_pending_list_limit`을 별도로 검토해야 합니다. 현재 상품 생성/수정 빈도는 낮습니다.
-- `LIKE '%…%'`는 **앞쪽 와일드카드**라 trigram이 가장 유리한 형태이지만, 1–2글자 키워드는 trigram 선택도가 나빠 index 이득이 줄어듭니다. 그 경우에도 기존 정렬 index 경로로 떨어집니다.
-- 이 실험은 EXPLAIN 수준의 비교이며, HTTP p95 개선은 EXP-035 시나리오를 다시 돌려 확인해야 합니다.
+- `CREATE EXTENSION`에는 권한이 필요합니다. 관리형 PostgreSQL에서 애플리케이션 롤이 확장을 설치할 수 없다면 **DBA가 V43 이전에 `pg_trgm`을 설치**해야 합니다. 이 조건을 마이그레이션 주석에 남겼습니다
+- operator class는 확장이 설치된 스키마 소유입니다. Flyway가 target schema를 `search_path`로 두고 실행하는 환경(테스트의 per-schema migration)에서 unqualified `gin_trgm_ops`는 `operator class does not exist`로 실패합니다. V43은 `pg_extension`에서 소유 스키마를 조회해 동적으로 qualify 합니다. 이 실패는 마이그레이션 통합 테스트가 실제로 잡았습니다
+- GIN index는 쓰기 비용과 저장 공간을 늘립니다. 상품명 갱신이 많은 워크로드라면 `fastupdate`와 `gin_pending_list_limit`을 별도로 검토해야 합니다. 현재 상품 생성/수정 빈도는 낮습니다
+- `LIKE '%…%'`는 **앞쪽 와일드카드**라 trigram이 가장 유리한 형태이지만, 1–2글자 키워드는 trigram 선택도가 나빠 index 이득이 줄어듭니다. 그 경우에도 기존 정렬 index 경로로 떨어집니다
+- 이 실험은 EXPLAIN 수준의 비교이며, HTTP p95 개선은 EXP-035 시나리오를 다시 돌려 확인해야 합니다
 
 ## 재현
 

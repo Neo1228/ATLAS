@@ -1,7 +1,7 @@
 # EXP-064: location 요청·응답 유실이 섞여도 주문과 재고 상태가 수렴하는가
 
 - 질문: coordinator가 location을 호출하는 중 요청 유실, 응답 유실, 503이 섞여도 장애가 멈춘 뒤 workflow가 모두 끝나고, 주문이 가진 예약과 location이 가진 예약이 어긋나지 않는가? 장애가 길어지면 workflow가 조용히 사라지지 않고 사람이 확인 가능한 상태로 남는가?
-- 상태: 탐색 실험. 실제 location 서비스가 아니라 계약을 따르는 메모리 모델 대상. 코드 동작 변경 없이 테스트만 추가.
+- 상태: 탐색 실험. 실제 location 서비스가 아니라 계약을 따르는 메모리 모델 대상. 코드 동작 변경 없이 테스트만 추가
 - 날짜: 2026-11-23
 - 관련: [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0064](../02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md), [EXP-053](EXP-053-inventory-location-failure-load.md), 테스트 `LocationFaultConvergenceIntegrationTest`
 
@@ -11,12 +11,12 @@
 
 ## 환경과 방법
 
-- PostgreSQL 18.6(Testcontainers), 주문 100건, 모든 주문이 location A의 `sku-a` 1개와 B의 `sku-b` 1개를 요구. location별 재고는 40.
-- location은 `MockWebServer` 위의 메모리 모델. 멱등 키 재호출, 취소 tombstone(예약 전 취소가 먼저 도착하면 이후 예약을 거절), `claim`·`release`·`restore` 전이, 이미 claim된 재고의 취소 거절(`INVALID_STATE`)을 실제 서비스 구현을 읽고 같은 규칙으로 구현. 모델과 실제 서비스의 규칙 일치 여부는 자동 검증 미실시.
-- 장애 폭풍: 요청마다 확률적으로 (a) 적용하지 않고 응답 없이 연결 끊기 8%, (b) 503 5%, (c) 적용한 뒤 응답 없이 연결 끊기 12%를 주입. 동시 12개 스레드로 `submit` 후, 같은 방식으로 workflow의 약 50%는 `claim`, 30%는 `cancel`, 20%는 유지. 장애 정지 후 `recoverDue` 실행으로 수렴시킨 뒤 감사.
-- 감사: (1) 주문이 `RESERVED`·`CLAIMED`라고 믿는데 location이 그렇지 않은 경우, (2) location이 `RESERVED`·`CLAIMED`로 쥔 재고를 가진 주문이 주문 쪽에는 그런 상태가 아닌 경우, (3) `available + 보유 = 초기 재고`가 깨진 경우의 카운트.
-- 재시도 간격은 테스트 속도를 위해 `base-backoff` 20ms, `max-backoff` 100ms로 축소(기본값은 1초, 1분).
-- seed 5개(11, 23, 47, 71, 97). 같은 클래스를 5회 반복 실행해 불안정성도 확인.
+- PostgreSQL 18.6(Testcontainers), 주문 100건, 모든 주문이 location A의 `sku-a` 1개와 B의 `sku-b` 1개를 요구. location별 재고는 40
+- location은 `MockWebServer` 위의 메모리 모델. 멱등 키 재호출, 취소 tombstone(예약 전 취소가 먼저 도착하면 이후 예약을 거절), `claim`·`release`·`restore` 전이, 이미 claim된 재고의 취소 거절(`INVALID_STATE`)을 실제 서비스 구현을 읽고 같은 규칙으로 구현. 모델과 실제 서비스의 규칙 일치 여부는 자동 검증 미실시
+- 장애 폭풍: 요청마다 확률적으로 (a) 적용하지 않고 응답 없이 연결 끊기 8%, (b) 503 5%, (c) 적용한 뒤 응답 없이 연결 끊기 12%를 주입. 동시 12개 스레드로 `submit` 후, 같은 방식으로 workflow의 약 50%는 `claim`, 30%는 `cancel`, 20%는 유지. 장애 정지 후 `recoverDue` 실행으로 수렴시킨 뒤 감사
+- 감사: (1) 주문이 `RESERVED`·`CLAIMED`라고 믿는데 location이 그렇지 않은 경우, (2) location이 `RESERVED`·`CLAIMED`로 쥔 재고를 가진 주문이 주문 쪽에는 그런 상태가 아닌 경우, (3) `available + 보유 = 초기 재고`가 깨진 경우의 카운트
+- 재시도 간격은 테스트 속도를 위해 `base-backoff` 20ms, `max-backoff` 100ms로 축소(기본값은 1초, 1분)
+- seed 5개(11, 23, 47, 71, 97). 같은 클래스를 5회 반복 실행해 불안정성도 확인
 
 ```mermaid
 flowchart TD
@@ -44,9 +44,9 @@ flowchart TD
 
 지속 장애 시나리오(location B가 계속 503, 주문 30건):
 
-- 30건 모두 `NEEDS_REVIEW`로 식별(10 라운드, 약 2.2초, 축소한 backoff 기준). 사라진 workflow 0건.
-- 그 시점에 location A는 30개 재고를 계속 보유, 주문 쪽은 이를 자기 것으로 인식해 어긋남 0건.
-- B 복구 후 운영자 해제로 30건 모두 `FAILED`, A의 재고는 40/40으로 복귀.
+- 30건 모두 `NEEDS_REVIEW`로 식별(10 라운드, 약 2.2초, 축소한 backoff 기준). 사라진 workflow 0건
+- 그 시점에 location A는 30개 재고를 계속 보유, 주문 쪽은 이를 자기 것으로 인식해 어긋남 0건
+- B 복구 후 운영자 해제로 30건 모두 `FAILED`, A의 재고는 40/40으로 복귀
 
 ## 감사가 실제로 결함을 포착하는가 (음성 대조군)
 
@@ -58,14 +58,14 @@ flowchart TD
 
 ## 이 결과가 증명하는 것과 아닌 것
 
-- 증명한 것: 계약을 지키는 location을 상대로, 요청 유실·응답 유실·503이 섞인 100건과 같은 조건 5개 seed에서 coordinator가 모든 workflow를 종료, 주문과 location의 상태 어긋남 0건. 지속 장애에서는 workflow가 `NEEDS_REVIEW`로 노출.
+- 증명한 것: 계약을 지키는 location을 상대로, 요청 유실·응답 유실·503이 섞인 100건과 같은 조건 5개 seed에서 coordinator가 모든 workflow를 종료, 주문과 location의 상태 어긋남 0건. 지속 장애에서는 workflow가 `NEEDS_REVIEW`로 노출
 - 증명하지 못한 것:
-  - 실제 location 서비스(`InventoryReservationServiceImpl`)와의 연동. 모델과 서비스의 규칙 일치는 코드를 읽어 맞춘 수준.
-  - 네트워크 분리, PostgreSQL 장애·failover, coordinator 프로세스 종료. [EXP-053](EXP-053-inventory-location-failure-load.md)이 JVM 재시작을 1회 다룬 수준.
-  - 기본 backoff(1초~1분)에서의 수렴 시간. 위 시간은 축소 값.
-  - 장애율의 대표성. 8%·5%·12%는 임의로 정한 값이며 실제 장애 분포와 무관.
-  - 실패한 주문 수가 장애 때문인지 재고 부족 때문인지는 미분리(`FAILED` 38~45건에는 둘 혼재. 재고 40에 주문 100건).
-- 이 실험에서 새로운 결함은 미발견. 결함 부재 증거로는 불충분. 장애 조합 확대와 실제 location 서비스 연동 실험이 다음 단계.
+  - 실제 location 서비스(`InventoryReservationServiceImpl`)와의 연동. 모델과 서비스의 규칙 일치는 코드를 읽어 맞춘 수준
+  - 네트워크 분리, PostgreSQL 장애·failover, coordinator 프로세스 종료. [EXP-053](EXP-053-inventory-location-failure-load.md)이 JVM 재시작을 1회 다룬 수준
+  - 기본 backoff(1초~1분)에서의 수렴 시간. 위 시간은 축소 값
+  - 장애율의 대표성. 8%·5%·12%는 임의로 정한 값이며 실제 장애 분포와 무관
+  - 실패한 주문 수가 장애 때문인지 재고 부족 때문인지는 미분리(`FAILED` 38~45건에는 둘 혼재. 재고 40에 주문 100건)
+- 이 실험에서 새로운 결함은 미발견. 결함 부재 증거로는 불충분. 장애 조합 확대와 실제 location 서비스 연동 실험이 다음 단계
 
 ## 재현
 

@@ -1,7 +1,7 @@
 # EXP-096: 운영자 사람별 신원과 승인자 ≠ 검증자 규칙은 어떤 강제 수단에서 경쟁 조건에도 깨지지 않는가
 
 - 질문: 프로필 검증과 지급 승인을 같은 사람이 하지 못하게 하려면 신원 모델을 어디까지 바꿔야 하고, 그 규칙을 service 검사·조건부 SQL·DB trigger 중 무엇으로 강제해야 동시 요청과 우회 경로에서 깨지지 않는가?
-- 상태: 실험 완료(로컬). **가설·위협 모델·통제·표본 크기는 실행 전에 적었고** 그 커밋(`docs(experiments): 운영자 신원·승인자 분리 측정의 위협 모델과 가설을 실행 전에 기록 (EXP-096, #651)`)이 git 이력에 남아 있다. 결과·판정·한계는 그 뒤 커밋에서 이어 적었고 가설 표는 고치지 않았다. 원본 출력(TSV, 로그, 변이 로그)은 저장소에 넣지 않았고 이 문서에는 집계만 있다. 재현은 아래 "재현" 절.
+- 상태: 실험 완료(로컬). **가설·위협 모델·통제·표본 크기는 실행 전에 적었고** 그 커밋(`docs(experiments): 운영자 신원·승인자 분리 측정의 위협 모델과 가설을 실행 전에 기록 (EXP-096, #651)`)이 git 이력에 남아 있다. 결과·판정·한계는 그 뒤 커밋에서 이어 적었고 가설 표는 고치지 않았다. 원본 출력(TSV, 로그, 변이 로그)은 저장소에 넣지 않았고 이 문서에는 집계만 있다. 재현은 아래 "재현" 절
 - 날짜: 2026-11-25
 - 관련: [ADR-0078](../02-decisions/adr/ADR-0078-payout-operator-controls-production-gate.md), [ADR-0085](../02-decisions/adr/ADR-0085-v1-scope-channel-operator-and-payout-decisions.md), [ADR-0027](../02-decisions/adr/ADR-0027-account-jwt-authentication.md), [ADR-0057](../02-decisions/adr/ADR-0057-financial-operation-outbox-and-payout-reconciliation.md), [Issue #651](https://github.com/Neo1228/ATLAS/issues/651)
 - 기준 커밋: `origin/main` 82345acd
@@ -12,12 +12,12 @@ Seller 지급 경로의 운영자 인증이 설정값 하나(username, password)
 
 ## 코드에서 읽은 사실 (기준 커밋, 실행 아님)
 
-- 운영자 chain은 `SettlementPayoutOperatorSecurityConfiguration`의 HTTP Basic 단일 사용자이고 `InMemoryUserDetailsManager`에 1명만 만든다. 컨트롤러는 `Principal.getName()`을 actor로 service에 넘긴다.
-- 프로필 검증은 `seller_payout_profile.verified_by`(현재 행)와 `seller_payout_profile_action`의 `PROFILE_VERIFIED` 행(actor, `profile_version`)에 남긴다. `verify`는 `PENDING_REVIEW` → `ACTIVE`로 바꾸며 `profile_version`을 1 올리고, 이 새 버전으로 `PROFILE_VERIFIED` 행을 쓴다. Seller가 수취 계정·국가를 바꾸면 `submit`이 버전을 올리고 `verified_by`를 비운다.
-- 지급 승인은 `PayoutDispatchApprovalCommitService.approve`가 한 트랜잭션에서 지급 상태 전이, outbox(`settlement_payout_dispatch_outbox.profile_version`에 검증된 버전을 묶음), `settlement_payout_operator_action`(`PAYOUT_APPROVED`) 행을 쓴다. 지급 쪽 승인은 검증자를 읽지 않는다.
-- account 모듈에는 이미 사람별 `user_account`(PBKDF2 `DelegatingPasswordEncoder`), 로그인 한도(`AuthAttemptLimiter`), 선택형 TOTP MFA(`account_mfa_secret`, D-084), refresh family 폐기·계정 정지가 있다. ADR-0078의 "앱에 MFA가 없다"는 운영자 Basic chain에 대한 말이고 account 로그인에는 해당하지 않는다(코드 읽기, 아직 실행 확인 아님).
-- 로그인은 buyer 연결이 있는 계정만 통과한다(`AccountServiceImpl.login`). 즉 운영자 계정도 일반 계정 가입 경로로 만든다.
-- 다른 운영자 chain(계정 정지, 결제 복구, PayPal 보고서·웹훅)도 각각 단일 설정 자격 증명이다.
+- 운영자 chain은 `SettlementPayoutOperatorSecurityConfiguration`의 HTTP Basic 단일 사용자이고 `InMemoryUserDetailsManager`에 1명만 만든다. 컨트롤러는 `Principal.getName()`을 actor로 service에 넘긴다
+- 프로필 검증은 `seller_payout_profile.verified_by`(현재 행)와 `seller_payout_profile_action`의 `PROFILE_VERIFIED` 행(actor, `profile_version`)에 남긴다. `verify`는 `PENDING_REVIEW` → `ACTIVE`로 바꾸며 `profile_version`을 1 올리고, 이 새 버전으로 `PROFILE_VERIFIED` 행을 쓴다. Seller가 수취 계정·국가를 바꾸면 `submit`이 버전을 올리고 `verified_by`를 비운다
+- 지급 승인은 `PayoutDispatchApprovalCommitService.approve`가 한 트랜잭션에서 지급 상태 전이, outbox(`settlement_payout_dispatch_outbox.profile_version`에 검증된 버전을 묶음), `settlement_payout_operator_action`(`PAYOUT_APPROVED`) 행을 쓴다. 지급 쪽 승인은 검증자를 읽지 않는다
+- account 모듈에는 이미 사람별 `user_account`(PBKDF2 `DelegatingPasswordEncoder`), 로그인 한도(`AuthAttemptLimiter`), 선택형 TOTP MFA(`account_mfa_secret`, D-084), refresh family 폐기·계정 정지가 있다. ADR-0078의 "앱에 MFA가 없다"는 운영자 Basic chain에 대한 말이고 account 로그인에는 해당하지 않는다(코드 읽기, 아직 실행 확인 아님)
+- 로그인은 buyer 연결이 있는 계정만 통과한다(`AccountServiceImpl.login`). 즉 운영자 계정도 일반 계정 가입 경로로 만든다
+- 다른 운영자 chain(계정 정지, 결제 복구, PayPal 보고서·웹훅)도 각각 단일 설정 자격 증명이다
 
 ## 위협 모델 (돈이 외부 계정으로 나가는 경로)
 
@@ -52,16 +52,16 @@ Seller 지급 경로의 운영자 인증이 설정값 하나(username, password)
 
 ## 통제
 
-- **변경 없음 대조(a):** 기준 커밋의 코드로 같은 시나리오(같은 자격 증명으로 검증 후 승인)를 실행해 현재 동작(모두 성공, actor 문자열 동일)을 기록한다.
-- **음성 대조(b):** (1) 규칙 없는 변형(D0)에서 같은 사람 흐름이 성공해야 탐지기가 작동한다. (2) 현재 행 규칙 변형(N)이 결정적 끼어들기에서 위반을 놓쳐야 하네스의 끼어들기가 실제로 일어난다. 둘 중 하나라도 기대와 다르면 그 결과를 쓰기 전에 하네스를 먼저 의심하고 고친다. (3) 통합 테스트에서는 규칙을 끈 상태(rollback flag)에서 같은 사람 흐름이 성공해야 한다.
-- **전후 비교(c):** 같은 Postgres 이미지(`postgres:18.6`), 같은 시드, 같은 시나리오 스크립트로 기준 커밋과 변경 후를 실행한다. 워밍업 라운드는 집계에서 제외한다.
+- **변경 없음 대조(a):** 기준 커밋의 코드로 같은 시나리오(같은 자격 증명으로 검증 후 승인)를 실행해 현재 동작(모두 성공, actor 문자열 동일)을 기록한다
+- **음성 대조(b):** (1) 규칙 없는 변형(D0)에서 같은 사람 흐름이 성공해야 탐지기가 작동한다. (2) 현재 행 규칙 변형(N)이 결정적 끼어들기에서 위반을 놓쳐야 하네스의 끼어들기가 실제로 일어난다. 둘 중 하나라도 기대와 다르면 그 결과를 쓰기 전에 하네스를 먼저 의심하고 고친다. (3) 통합 테스트에서는 규칙을 끈 상태(rollback flag)에서 같은 사람 흐름이 성공해야 한다
+- **전후 비교(c):** 같은 Postgres 이미지(`postgres:18.6`), 같은 시드, 같은 시나리오 스크립트로 기준 커밋과 변경 후를 실행한다. 워밍업 라운드는 집계에서 제외한다
 
 ## 표본 크기
 
-- 결정적 끼어들기와 우회 시나리오는 변형당 n=200. 0/200이면 위반율의 95% 상한은 3/200 = 1.5%(rule of three)다. 이는 이 하네스가 만드는 끼어들기에 한정한 상한이다.
-- 두 사람 동시 승인(H4)은 앱 수준 n=100 라운드(0/100이면 상한 3%)와 변형별 SQL 수준 n=200 라운드를 쓴다. CI의 `check`에는 3라운드만 넣고 반복은 환경 변수로 올린다.
-- n이 충분한 이유: 이 규칙의 안전성은 "검증자 행은 한 번 쓰이면 바뀌지 않고, outbox가 그 버전을 묶는다"는 불변식에서 나온다. 반복은 그 불변식을 반증하려는 시도이지 증명이 아니다. 반증이 없었다는 것을 "안전하다"로 쓰지 않는다.
-- 시간 값은 최소·중앙·최대로만 보고하고 판정에 쓰지 않는다. 변형 실행 순서는 라운드마다 무작위로 섞는다.
+- 결정적 끼어들기와 우회 시나리오는 변형당 n=200. 0/200이면 위반율의 95% 상한은 3/200 = 1.5%(rule of three)다. 이는 이 하네스가 만드는 끼어들기에 한정한 상한이다
+- 두 사람 동시 승인(H4)은 앱 수준 n=100 라운드(0/100이면 상한 3%)와 변형별 SQL 수준 n=200 라운드를 쓴다. CI의 `check`에는 3라운드만 넣고 반복은 환경 변수로 올린다
+- n이 충분한 이유: 이 규칙의 안전성은 "검증자 행은 한 번 쓰이면 바뀌지 않고, outbox가 그 버전을 묶는다"는 불변식에서 나온다. 반복은 그 불변식을 반증하려는 시도이지 증명이 아니다. 반증이 없었다는 것을 "안전하다"로 쓰지 않는다
+- 시간 값은 최소·중앙·최대로만 보고하고 판정에 쓰지 않는다. 변형 실행 순서는 라운드마다 무작위로 섞는다
 
 ## 교란 요인 기록 (결과 절에서 하나씩 닫는다)
 
@@ -110,15 +110,15 @@ Seller 지급 경로의 운영자 인증이 설정값 하나(username, password)
 
 ## 계획한 실험
 
-- E1 SQL 수준 비교(H1~H3, H10): SQL 하네스(이 PR에는 넣지 않았다. 내용은 "삭제한 파일의 내용" 절에 전부 있다) 한 줄 실행. 라벨 `atlasexp=h7` 컨테이너 1개.
-- E2 앱 수준 통합 테스트(H1, H4~H9): PostgreSQL Testcontainers. 같은 사람 거절, 다른 사람 성공, 동시 두 사람, 재전송, 본문 actor 무시, 음성 대조, 변이 검증.
-- E3 기준 커밋 대조(통제 a): 기준 커밋 worktree에서 같은 자격 증명으로 검증·승인이 모두 성공하고 actor가 같음을 기록.
+- E1 SQL 수준 비교(H1~H3, H10): SQL 하네스(이 PR에는 넣지 않았다. 내용은 "삭제한 파일의 내용" 절에 전부 있다) 한 줄 실행. 라벨 `atlasexp=h7` 컨테이너 1개
+- E2 앱 수준 통합 테스트(H1, H4~H9): PostgreSQL Testcontainers. 같은 사람 거절, 다른 사람 성공, 동시 두 사람, 재전송, 본문 actor 무시, 음성 대조, 변이 검증
+- E3 기준 커밋 대조(통제 a): 기준 커밋 worktree에서 같은 자격 증명으로 검증·승인이 모두 성공하고 actor가 같음을 기록
 
 ## 환경
 
-- 호스트: macOS arm64, Colima VM(8 CPU, 약 13 GB)을 **다른 에이전트 여섯 명과 공유**했다. 실행 중 `uptime` load average는 20~152였다. 그래서 시간 값은 맥락이고 판정은 개수와 불변식으로만 했다.
-- PostgreSQL 18.6(`postgres:18.6`, 이미지 기본 설정), JDK 25, Spring Boot 통합 테스트는 Testcontainers. 기준 커밋 `82345acd`.
-- E1은 컨테이너 1개(`atlasexp=h7`)를 만들고 끝나면 지웠다(실행 뒤 같은 label 컨테이너 0개).
+- 호스트: macOS arm64, Colima VM(8 CPU, 약 13 GB)을 **다른 에이전트 여섯 명과 공유**했다. 실행 중 `uptime` load average는 20~152였다. 그래서 시간 값은 맥락이고 판정은 개수와 불변식으로만 했다
+- PostgreSQL 18.6(`postgres:18.6`, 이미지 기본 설정), JDK 25, Spring Boot 통합 테스트는 Testcontainers. 기준 커밋 `82345acd`
+- E1은 컨테이너 1개(`atlasexp=h7`)를 만들고 끝나면 지웠다(실행 뒤 같은 label 컨테이너 0개)
 
 ## 결과
 
@@ -145,11 +145,11 @@ Seller 지급 경로의 운영자 인증이 설정값 하나(username, password)
 | x2 승인 도중 프로필이 다음 버전으로 넘어감 | D0, N만 통과(위반) | **200** / 0 / 0 | 0 / 200 / 0 | 0 / 200 / 0 | 0 / 200 / 0 | **200** / 0 / 0 |
 | x3 규칙을 모르는 직접 INSERT, 검증자 = 승인자 | D0, S, C 통과(위반) | **200** / 0 / 0 | **200** / 0 / 0 | **200** / 0 / 0 | 0 / 200 / 0 | 0 / 200 / 0 |
 
-- **음성 대조가 작동했다:** D0는 x1, x2, x3에서 600/600 위반을 통과시켰고, N은 x2에서 200/200 위반을 통과시켰다. 탐지기와 끼어들기 하네스가 위반을 만들어 낸다. x0의 정당한 승인이 전 변형에서 200/200 통과해 규칙이 과하게 거절하지도 않는다. 다른 오류는 모든 칸에서 0이라 거절이 다른 제약 때문이 아니었다.
-- **H1 확인:** T는 x1, x3에서 위반 행을 0/200씩 저장했다(각 시나리오 95% 상한 3/200 = 1.5%). x3은 Java 검사를 거치지 않는 INSERT다. 통합 테스트에서도 서비스를 거치지 않은 직접 INSERT가 거절됐다.
-- **H2 확인:** 현재 행 규칙(N)은 x2에서 200/200 놓쳤고 묶인 버전 규칙(T, S, C)은 0/200이다. 사전 등록에서 적은 반증 조건("현재 행 규칙이 놓치지 않음")은 일어나지 않았다.
-- **H3 확인(정확한 범위):** 경쟁 조건(x2)에서는 S, C, T 모두 0/200이었다. 차이는 규칙을 모르는 경로(x3)에서만 났다: S, C는 200/200 통과, T는 0/200. 즉 service 검사와 조건부 SQL은 "그 코드를 지나는 요청"만 막는다. 여기서 S와 C는 dblink로 만든 SQL 수준 모형이지 Java 서비스가 아니다. 결론은 메커니즘 종류에 대한 것이다.
-- 경쟁 조건에서 trigger와 조건부 SQL이 같다는 것은 두 사람의 두 INSERT가 서로를 보지 않아도 되는 설계(검증자 행이 이미 커밋되어 불변)라서 나온 결과다. 이 하네스는 "한 사람이 검증과 승인을 동시에 한다"는 경쟁을 만들지 않았다. 검증자는 검증이 끝난 뒤에만 승인할 수 있고, 검증과 승인을 같은 시각에 같은 사람이 보내는 경쟁은 두 요청이 서로 다른 트랜잭션에서 verify 커밋 전에 approve가 실행되는 경우뿐이다. 그때 approve는 `requireActiveRecipient`에서 `ACTIVE`가 아니라 409로 끝난다(코드 읽기, 이 경쟁은 따로 실행하지 않았다).
+- **음성 대조가 작동했다:** D0는 x1, x2, x3에서 600/600 위반을 통과시켰고, N은 x2에서 200/200 위반을 통과시켰다. 탐지기와 끼어들기 하네스가 위반을 만들어 낸다. x0의 정당한 승인이 전 변형에서 200/200 통과해 규칙이 과하게 거절하지도 않는다. 다른 오류는 모든 칸에서 0이라 거절이 다른 제약 때문이 아니었다
+- **H1 확인:** T는 x1, x3에서 위반 행을 0/200씩 저장했다(각 시나리오 95% 상한 3/200 = 1.5%). x3은 Java 검사를 거치지 않는 INSERT다. 통합 테스트에서도 서비스를 거치지 않은 직접 INSERT가 거절됐다
+- **H2 확인:** 현재 행 규칙(N)은 x2에서 200/200 놓쳤고 묶인 버전 규칙(T, S, C)은 0/200이다. 사전 등록에서 적은 반증 조건("현재 행 규칙이 놓치지 않음")은 일어나지 않았다
+- **H3 확인(정확한 범위):** 경쟁 조건(x2)에서는 S, C, T 모두 0/200이었다. 차이는 규칙을 모르는 경로(x3)에서만 났다: S, C는 200/200 통과, T는 0/200. 즉 service 검사와 조건부 SQL은 "그 코드를 지나는 요청"만 막는다. 여기서 S와 C는 dblink로 만든 SQL 수준 모형이지 Java 서비스가 아니다. 결론은 메커니즘 종류에 대한 것이다
+- 경쟁 조건에서 trigger와 조건부 SQL이 같다는 것은 두 사람의 두 INSERT가 서로를 보지 않아도 되는 설계(검증자 행이 이미 커밋되어 불변)라서 나온 결과다. 이 하네스는 "한 사람이 검증과 승인을 동시에 한다"는 경쟁을 만들지 않았다. 검증자는 검증이 끝난 뒤에만 승인할 수 있고, 검증과 승인을 같은 시각에 같은 사람이 보내는 경쟁은 두 요청이 서로 다른 트랜잭션에서 verify 커밋 전에 approve가 실행되는 경우뿐이다. 그때 approve는 `requireActiveRecipient`에서 `ACTIVE`가 아니라 409로 끝난다(코드 읽기, 이 경쟁은 따로 실행하지 않았다)
 
 ### E2 앱 수준 PostgreSQL 통합 테스트 (H1, H4~H9)
 
@@ -175,8 +175,8 @@ Seller 지급 경로의 운영자 인증이 설정값 하나(username, password)
 
 ### H10 trigger 비용과 실행 계획
 
-- 계획: 다른 Seller의 감사 행 200,000개를 채운 뒤 trigger 조회의 `EXPLAIN (ANALYZE, BUFFERS)`는 `settlement_payout`·`settlement_payout_dispatch_outbox` PK Index Scan과 `seller_payout_profile_action`의 `ix_seller_payout_profile_action_created`(seller_id 접두) Bitmap Index Scan을 썼고 전체 스캔이 없었다. 읽은 버퍼 10개.
-- INSERT 한 건 시간(마이크로초, 3,000건씩, 순서 무작위, 공유 호스트라 맥락): trigger 없음 최소 16, p50 21, p95 89, 최대 1,196 / trigger 있음 최소 31, p50 41, p95 172, 최대 2,060. 같은 자릿수(약 2배, 20 µs 안팎의 절대 차이). 판정은 계획의 노드 종류로 했다. 지급 승인 요청은 외부 호출과 PBKDF2 등으로 수십 ms이므로 이 차이는 요청 시간에 의미가 없다고 추정한다(이 비교는 측정하지 않았다).
+- 계획: 다른 Seller의 감사 행 200,000개를 채운 뒤 trigger 조회의 `EXPLAIN (ANALYZE, BUFFERS)`는 `settlement_payout`·`settlement_payout_dispatch_outbox` PK Index Scan과 `seller_payout_profile_action`의 `ix_seller_payout_profile_action_created`(seller_id 접두) Bitmap Index Scan을 썼고 전체 스캔이 없었다. 읽은 버퍼 10개
+- INSERT 한 건 시간(마이크로초, 3,000건씩, 순서 무작위, 공유 호스트라 맥락): trigger 없음 최소 16, p50 21, p95 89, 최대 1,196 / trigger 있음 최소 31, p50 41, p95 172, 최대 2,060. 같은 자릿수(약 2배, 20 µs 안팎의 절대 차이). 판정은 계획의 노드 종류로 했다. 지급 승인 요청은 외부 호출과 PBKDF2 등으로 수십 ms이므로 이 차이는 요청 시간에 의미가 없다고 추정한다(이 비교는 측정하지 않았다)
 
 ### 변이 검증 (규칙을 깨면 테스트가 실패하는가)
 
@@ -229,22 +229,22 @@ M7 생존은 유용했다. 앱 수준 테스트에는 "프로필이 다음 버�
 
 ## 계획에서 바뀐 것
 
-- 사전 등록에서 H4는 "정확히 한 건이 이긴다"였다. 기준 코드에서는 100/100 라운드가 승인 행 2건이었고, 이를 고치는 코드 변경(진 쪽은 `PAYOUT_APPROVAL_REPLAYED`)과 unique 인덱스를 추가했다. 계획에 없던 변경이다.
-- 위협 모델에 없던 "운영자 account가 수취 account"를 코드 읽기로 찾아 trigger를 하나 더 두었다.
-- 수동 지급 쌍(H9)은 사전 등록대로 했고, 변경한 것은 `MANUAL_PAYOUT_CONFIRMED` 규칙의 이전 단계를 `MANUAL_PAYOUT_SENT`로 정한 것이다.
-- E1 n은 계획대로 200. 앱 수준 반복은 계획대로 100(기본 3은 `check`용, `H7_ROUNDS`로 올림).
-- 판정 기준은 바꾸지 않았다.
+- 사전 등록에서 H4는 "정확히 한 건이 이긴다"였다. 기준 코드에서는 100/100 라운드가 승인 행 2건이었고, 이를 고치는 코드 변경(진 쪽은 `PAYOUT_APPROVAL_REPLAYED`)과 unique 인덱스를 추가했다. 계획에 없던 변경이다
+- 위협 모델에 없던 "운영자 account가 수취 account"를 코드 읽기로 찾아 trigger를 하나 더 두었다
+- 수동 지급 쌍(H9)은 사전 등록대로 했고, 변경한 것은 `MANUAL_PAYOUT_CONFIRMED` 규칙의 이전 단계를 `MANUAL_PAYOUT_SENT`로 정한 것이다
+- E1 n은 계획대로 200. 앱 수준 반복은 계획대로 100(기본 3은 `check`용, `H7_ROUNDS`로 올림)
+- 판정 기준은 바꾸지 않았다
 
 ## 한계 (확인하지 못한 것)
 
-- 이 하네스의 동시 승인은 한 JVM의 MockMvc 요청이다. 여러 application 인스턴스, 네트워크 지연, 실제 HTTP 경계는 실행하지 않았다.
-- trigger와 부분 unique 인덱스의 성능은 지급 승인 규모(드문 요청)에서만 의미가 있다. 높은 동시성의 INSERT 처리량은 측정하지 않았다.
-- TOTP: converter는 TOTP **등록**을 요구하지만 이 access token을 받은 로그인이 TOTP를 거쳤는지는 검사하지 않는다(JWT에 인증 수단 claim이 없다). 등록된 계정의 로그인이 challenge를 요구하는 것은 기존 account 테스트가 다룬다. 이 PR의 테스트는 TOTP 로그인 전체 흐름을 거치지 않고 등록 행을 직접 넣었다.
-- rollback flag는 WebMvc 슬라이스 테스트로만 확인했다. `identity=shared-credential`로 애플리케이션을 끝까지 기동해 보지는 않았다.
-- 기준 커밋의 Java 코드를 V5 스키마에서 실행해 보지 않았다.
-- 같은 사람이 account를 둘 만들어 규칙을 우회하는 것은 막지 못한다. 담합, DB 권한자, 계정 잠금·회전 정책은 범위 밖이다.
-- 다른 운영 조치(재큐, provider 검토 해소, 레거시 무이체 확인, 취소)에는 4-eyes를 적용하지 않았다. 이유는 ADR-0092 쌍별 판단 표에 있다.
-- 시간 값은 공유 호스트의 맥락이다.
+- 이 하네스의 동시 승인은 한 JVM의 MockMvc 요청이다. 여러 application 인스턴스, 네트워크 지연, 실제 HTTP 경계는 실행하지 않았다
+- trigger와 부분 unique 인덱스의 성능은 지급 승인 규모(드문 요청)에서만 의미가 있다. 높은 동시성의 INSERT 처리량은 측정하지 않았다
+- TOTP: converter는 TOTP **등록**을 요구하지만 이 access token을 받은 로그인이 TOTP를 거쳤는지는 검사하지 않는다(JWT에 인증 수단 claim이 없다). 등록된 계정의 로그인이 challenge를 요구하는 것은 기존 account 테스트가 다룬다. 이 PR의 테스트는 TOTP 로그인 전체 흐름을 거치지 않고 등록 행을 직접 넣었다
+- rollback flag는 WebMvc 슬라이스 테스트로만 확인했다. `identity=shared-credential`로 애플리케이션을 끝까지 기동해 보지는 않았다
+- 기준 커밋의 Java 코드를 V5 스키마에서 실행해 보지 않았다
+- 같은 사람이 account를 둘 만들어 규칙을 우회하는 것은 막지 못한다. 담합, DB 권한자, 계정 잠금·회전 정책은 범위 밖이다
+- 다른 운영 조치(재큐, provider 검토 해소, 레거시 무이체 확인, 취소)에는 4-eyes를 적용하지 않았다. 이유는 ADR-0092 쌍별 판단 표에 있다
+- 시간 값은 공유 호스트의 맥락이다
 
 ## 주장 표
 
@@ -287,10 +287,10 @@ E3(기준 커밋 대조)의 탐침과 변이 검증 스크립트는 저장소에
 
 ### E3 기준 커밋 탐침(`BaselineSharedCredentialProbeIntegrationTest`, 기준 커밋 worktree에서만 실행)
 
-- 위치와 환경: `origin/main` `82345acd`의 별도 worktree에 테스트 파일 1개만 추가했다. `postgres:18.6` Testcontainers, `atlas.settlement.payout.operator.enabled=true`, username `payout-operator`, 32자 비밀번호(테스트용 상수), `atlas.payment.paypal.payouts.enabled=true`, PayPal은 `PayPalIntegrationTestSupport`의 로컬 MockWebServer.
-- 라운드마다 하는 일: (1) Seller·수취 account·`PENDING_REVIEW` 프로필 v1·원장 capture 10,000원·지급 요청을 시드한다. (2) 운영자 Basic 자격 증명으로 `POST /api/internal/settlement/payout-profiles/{sellerId}/verify`(`profileVersion=1`)를 보낸다. (3) `CyclicBarrier(2)`로 두 스레드가 같은 자격 증명으로 `POST /api/internal/settlement/payouts/{payoutId}/approve`를 서로 다른 Idempotency-Key로 동시에 보낸다. (4) 검증 상태 코드, 승인 응답, `settlement_payout_operator_action`의 `PAYOUT_APPROVED` 행 수, `settlement_payout_dispatch_outbox` 행 수, 검증·승인 행의 actor를 읽는다.
-- 명령: `H7_ROUNDS=100 ./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests <탐침 클래스>`. 처음 두 번은 Gradle 빌드 캐시(`FROM-CACHE`)가 이전 결과를 재사용해 라운드 수가 반영되지 않았다. 위 결과는 `--no-build-cache`로 다시 돌린 것이다.
-- 출력 한 줄(n=100): `rounds=100 sameCredentialVerifyAndApproveAccepted=100 verifierEqualsApproverActorRounds=100 approvedRowsTotal=200 roundsWithDuplicateApprovalRows=100 outboxRows=100`. 앞선 n=3 실행은 `approvedRowsTotal=6 roundsWithDuplicateApprovalRows=3 outboxRows=3`.
+- 위치와 환경: `origin/main` `82345acd`의 별도 worktree에 테스트 파일 1개만 추가했다. `postgres:18.6` Testcontainers, `atlas.settlement.payout.operator.enabled=true`, username `payout-operator`, 32자 비밀번호(테스트용 상수), `atlas.payment.paypal.payouts.enabled=true`, PayPal은 `PayPalIntegrationTestSupport`의 로컬 MockWebServer
+- 라운드마다 하는 일: (1) Seller·수취 account·`PENDING_REVIEW` 프로필 v1·원장 capture 10,000원·지급 요청을 시드한다. (2) 운영자 Basic 자격 증명으로 `POST /api/internal/settlement/payout-profiles/{sellerId}/verify`(`profileVersion=1`)를 보낸다. (3) `CyclicBarrier(2)`로 두 스레드가 같은 자격 증명으로 `POST /api/internal/settlement/payouts/{payoutId}/approve`를 서로 다른 Idempotency-Key로 동시에 보낸다. (4) 검증 상태 코드, 승인 응답, `settlement_payout_operator_action`의 `PAYOUT_APPROVED` 행 수, `settlement_payout_dispatch_outbox` 행 수, 검증·승인 행의 actor를 읽는다
+- 명령: `H7_ROUNDS=100 ./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests <탐침 클래스>`. 처음 두 번은 Gradle 빌드 캐시(`FROM-CACHE`)가 이전 결과를 재사용해 라운드 수가 반영되지 않았다. 위 결과는 `--no-build-cache`로 다시 돌린 것이다
+- 출력 한 줄(n=100): `rounds=100 sameCredentialVerifyAndApproveAccepted=100 verifierEqualsApproverActorRounds=100 approvedRowsTotal=200 roundsWithDuplicateApprovalRows=100 outboxRows=100`. 앞선 n=3 실행은 `approvedRowsTotal=6 roundsWithDuplicateApprovalRows=3 outboxRows=3`
 
 ### SQL 하네스 파일 5개의 내용과 무엇을 확인하는가 (`load-tests/operator-separation/`, 이 PR에서 제외)
 
@@ -656,7 +656,7 @@ docker ps -a --filter "label=atlasexp=$TAG" --format '{{.Names}}' | sed 's/^/rem
 
 ### E1 환경과 되돌리기 훈련 원본
 
-- 환경 기록: 실행 전 `uptime` load average 21.36 25.10 22.08, 실행 후 20.48 24.47 21.97(N=200 실행 전후). PostgreSQL 18.6(Debian 18.6-1.pgdg13+2, aarch64), 컨테이너 CPU 0.06%, 메모리 25.9 MiB / 12.64 GiB(유휴 상태에서 측정).
+- 환경 기록: 실행 전 `uptime` load average 21.36 25.10 22.08, 실행 후 20.48 24.47 21.97(N=200 실행 전후). PostgreSQL 18.6(Debian 18.6-1.pgdg13+2, aarch64), 컨테이너 CPU 0.06%, 메모리 25.9 MiB / 12.64 GiB(유휴 상태에서 측정)
 - 되돌리기 훈련 표(`migration-drill`):
 
 | 점검 | 값 |
@@ -670,8 +670,8 @@ docker ps -a --filter "label=atlasexp=$TAG" --format '{{.Names}}' | sed 's/^/rem
 
   해시는 `settlement_payout`, `settlement_payout_dispatch_outbox`, `seller_payout_profile_action`, `seller_payout_profile`, `user_account`, `settlement_payout_operator_action`의 모든 행 문자열을 정렬해 이어 붙인 MD5다. 위 표는 최종 V5(trigger 2개, 함수 2개, 인덱스 1개, 표 1개)로 `N=200` 전체 실행에서 얻었다.
 
-- 하네스 버그 한 건: N=20 확인 실행의 첫 결과에서 `snapshot_equal_after_undo`가 `NO`였다. 원인은 점검 순서였다(되돌림 전에 새 행을 넣는 "기존 actor 흐름" 점검을 하고 해시를 잡아 행이 늘었다). 그 점검을 되돌림 뒤로 옮기자 `yes`가 나왔다. 하네스 버그였고 V5 문제가 아니었다.
-- 실행 계획과 INSERT 시간은 위 H10 절의 값이 원본 그대로다(`ANALYZE` 뒤 계획, 3,000건 × 2, 순서 무작위).
+- 하네스 버그 한 건: N=20 확인 실행의 첫 결과에서 `snapshot_equal_after_undo`가 `NO`였다. 원인은 점검 순서였다(되돌림 전에 새 행을 넣는 "기존 actor 흐름" 점검을 하고 해시를 잡아 행이 늘었다). 그 점검을 되돌림 뒤로 옮기자 `yes`가 나왔다. 하네스 버그였고 V5 문제가 아니었다
+- 실행 계획과 INSERT 시간은 위 H10 절의 값이 원본 그대로다(`ANALYZE` 뒤 계획, 3,000건 × 2, 순서 무작위)
 
 ### 변이 검증 절차
 

@@ -1,7 +1,7 @@
 # EXP-102: 지급 흐름은 실제 PayPal Sandbox에서 앱 전체로 끝까지 도는가, Q-013의 남은 통제는 어디까지 코드로 닫는가
 
 - 질문: (a) 정산 원장 → Seller 프로필 → 운영자 검증·승인 → 워커 전송 → provider 항목 상태 → journal까지의 지급 경로 전체가 **앱, PostgreSQL, 실제 PayPal Sandbox**로 성립하는가? (b) Q-013에 남은 운영자 통제(로그인 시 TOTP 강제, 잠금·회전, 재큐·provider 검토 해소의 4-eyes)를 어느 것은 구현하고 어느 것은 근거를 들어 결정으로 끝내는가? (c) 보내는 국가(운영 법인 소재국) 적격성은 공개 자료로 확정되는가?
-- 상태: **완료.** 가설, 반증 조건, 결정 규칙은 실행 전에 별도 커밋(마크다운만)으로 고정했고 결과는 그 뒤에 채웠다. 가설 표와 결정 규칙은 고치지 않았다. 앱 전체 지급 E2E는 실제 Sandbox에서 15/15가 기대 종결 상태였다(유형 1). 운영자 MFA 세션과 money-moving 4-eyes는 PostgreSQL 통합 테스트로 구현했다(유형 1). 영구 잠금과 정기 회전은 DECIDED-OUT(유형 2), South Korea 발송 적격성은 EXTERNAL-BLOCKED(유형 3).
+- 상태: **완료.** 가설, 반증 조건, 결정 규칙은 실행 전에 별도 커밋(마크다운만)으로 고정했고 결과는 그 뒤에 채웠다. 가설 표와 결정 규칙은 고치지 않았다. 앱 전체 지급 E2E는 실제 Sandbox에서 15/15가 기대 종결 상태였다(유형 1). 운영자 MFA 세션과 money-moving 4-eyes는 PostgreSQL 통합 테스트로 구현했다(유형 1). 영구 잠금과 정기 회전은 DECIDED-OUT(유형 2), South Korea 발송 적격성은 EXTERNAL-BLOCKED(유형 3)
 - 날짜: 2026-11-26
 - 관련: [Issue #671](https://github.com/Neo1228/ATLAS/issues/671), [ADR-0057](../02-decisions/adr/ADR-0057-financial-operation-outbox-and-payout-reconciliation.md), [ADR-0078](../02-decisions/adr/ADR-0078-payout-operator-controls-production-gate.md), [ADR-0085](../02-decisions/adr/ADR-0085-v1-scope-channel-operator-and-payout-decisions.md), [ADR-0092](../02-decisions/adr/ADR-0092-payout-operator-person-identity-and-maker-checker.md), [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md), [EXP-077](EXP-077-payout-dispatch-provider-integration.md), [EXP-096](EXP-096-operator-identity-maker-checker.md)
 - 기준 커밋: `origin/main` e0a2660a
@@ -12,9 +12,9 @@ FR-019, BR-019, Q-013이 `◐`, `△`로 끝나 있다. 이유는 셋이다. 지
 
 ## 이미 아는 것과 모르는 것 (측정 전)
 
-- 안다(EXP-073): Sandbox에서 별도 활성화 없이 지급 생성이 201이었고, 항목 `SUCCESS`와 `UNCLAIMED`를 관측했다. 이것은 API 직접 호출이었다.
-- 안다(EXP-077, EXP-096): 워커와 승인 경로는 가짜 PayPal과 PostgreSQL에서 통과하고, 승인자 ≠ 검증자는 DB trigger로 강제된다.
-- 모른다: 앱 전체 경로가 실제 응답에서 성립하는지, 기본 환율 공급자(BOK ECOS) 키가 없는 환경에서 어떤 공급자로 돌아가는지, 운영자 JWT가 TOTP를 거친 로그인에서 나왔는지 앱이 검사하는지.
+- 안다(EXP-073): Sandbox에서 별도 활성화 없이 지급 생성이 201이었고, 항목 `SUCCESS`와 `UNCLAIMED`를 관측했다. 이것은 API 직접 호출이었다
+- 안다(EXP-077, EXP-096): 워커와 승인 경로는 가짜 PayPal과 PostgreSQL에서 통과하고, 승인자 ≠ 검증자는 DB trigger로 강제된다
+- 모른다: 앱 전체 경로가 실제 응답에서 성립하는지, 기본 환율 공급자(BOK ECOS) 키가 없는 환경에서 어떤 공급자로 돌아가는지, 운영자 JWT가 TOTP를 거친 로그인에서 나왔는지 앱이 검사하는지
 
 ## 가설과 반증 조건
 
@@ -30,15 +30,15 @@ FR-019, BR-019, Q-013이 `◐`, `△`로 끝나 있다. 이유는 셋이다. 지
 
 ## 통제
 
-- 변경 없음 통제: 변경 전 코드(`origin/main`)에서 같은 측정을 먼저 돌려 H4, H5, H7의 기준값을 얻는다.
-- 음성 통제(탐지기가 반응해야 한다): provider 진실 대조기에 일부러 틀린 금액과 존재하지 않는 batch ID를 넣어 불일치를 보고하는지 확인한다. H4와 H5의 탐지기는 변경 후 코드에서 의도적으로 규칙을 깬 변이로 반응을 확인한다.
-- 같은 환경 전후: H4, H5는 같은 PostgreSQL 컨테이너 버전과 같은 테스트 입력으로 변경 전후를 비교한다.
+- 변경 없음 통제: 변경 전 코드(`origin/main`)에서 같은 측정을 먼저 돌려 H4, H5, H7의 기준값을 얻는다
+- 음성 통제(탐지기가 반응해야 한다): provider 진실 대조기에 일부러 틀린 금액과 존재하지 않는 batch ID를 넣어 불일치를 보고하는지 확인한다. H4와 H5의 탐지기는 변경 후 코드에서 의도적으로 규칙을 깬 변이로 반응을 확인한다
+- 같은 환경 전후: H4, H5는 같은 PostgreSQL 컨테이너 버전과 같은 테스트 입력으로 변경 전후를 비교한다
 
 ## 표본 크기와 한계
 
-- H1은 n=3, H2는 n=2다. 0/n 결과는 "3/n" 규칙으로 쓴다(예: 0/3이면 실패율 95% 상한 100%, 아무것도 보장하지 못한다). 3/3은 이 계정, 이 날의 Sandbox에서 반복되었다는 뜻이지 Live 일반화가 아니다.
-- H4, H5는 결정적 코드 경로라 n=20은 확률이 아니라 입력 변형(계정 20개)이다. 0/20 통과는 "이 경로를 지나는 요청이 통과하지 않았다"만 말한다.
-- 공유 호스트(다른 에이전트가 CPU와 Docker를 함께 쓴다)라 시간 값은 맥락으로만 적고 결론은 횟수와 불변식으로 낸다.
+- H1은 n=3, H2는 n=2다. 0/n 결과는 "3/n" 규칙으로 쓴다(예: 0/3이면 실패율 95% 상한 100%, 아무것도 보장하지 못한다). 3/3은 이 계정, 이 날의 Sandbox에서 반복되었다는 뜻이지 Live 일반화가 아니다
+- H4, H5는 결정적 코드 경로라 n=20은 확률이 아니라 입력 변형(계정 20개)이다. 0/20 통과는 "이 경로를 지나는 요청이 통과하지 않았다"만 말한다
+- 공유 호스트(다른 에이전트가 CPU와 Docker를 함께 쓴다)라 시간 값은 맥락으로만 적고 결론은 횟수와 불변식으로 낸다
 
 ## 교란 요인
 
@@ -67,10 +67,10 @@ FR-019, BR-019, Q-013이 `◐`, `△`로 끝나 있다. 이유는 셋이다. 지
 
 ## 사전 부검 (이 변경이 운영에서 실패하는 방법)
 
-- V6가 기존 데이터에서 실패한다: V6는 열 추가와 함수 교체만 한다. 기존 행은 건드리지 않고, 되돌림 SQL을 같이 시험한다(되돌리기 훈련).
-- 기존 운영자 세션이 갑자기 거절된다: 의도한 결과다(다시 로그인하면 된다). 운영 절차 문서에 적는다.
-- 운영자가 1명이면 해소가 막힌다: ADR-0092와 같은 의도된 결과다.
-- 새 trigger가 재생(replay) 요청을 거절해 멱등성이 깨진다: 재생은 INSERT 없이 반환하는 경로이고, 재생 시험으로 확인한다.
+- V6가 기존 데이터에서 실패한다: V6는 열 추가와 함수 교체만 한다. 기존 행은 건드리지 않고, 되돌림 SQL을 같이 시험한다(되돌리기 훈련)
+- 기존 운영자 세션이 갑자기 거절된다: 의도한 결과다(다시 로그인하면 된다). 운영 절차 문서에 적는다
+- 운영자가 1명이면 해소가 막힌다: ADR-0092와 같은 의도된 결과다
+- 새 trigger가 재생(replay) 요청을 거절해 멱등성이 깨진다: 재생은 INSERT 없이 반환하는 경로이고, 재생 시험으로 확인한다
 
 ## 결정 규칙 (실행 전 확정)
 
@@ -85,21 +85,21 @@ FR-019, BR-019, Q-013이 `◐`, `△`로 끝나 있다. 이유는 셋이다. 지
 |---|---|---|---|---|
 | MFA가 꺼졌다가 새 secret으로 재등록되면 이전 enrollment 때 2차 인증한 refresh family는 지급 운영자 경로에 다시 들어오지 못한다 | 같은 PostgreSQL account에서 disable → 새 secret enrollment/confirm 후, 예전 access JWT와 새 MFA challenge access JWT를 각각 검사하는 n=20 | 변경 전 이전 family 통과 20/20; 변경 후 이전 family 통과 0/20, 새 family 거절 0/20 | 변경 전 이미 이전 family가 거절됨 | 기존 `mfa_verified_at`만으로는 enrollment 재설정을 구별 못 하므로, 현재 `account_mfa_secret.enabled_at`보다 그 family의 인증 표식이 이후인지 비교한다 |
 
-- 등록 시각 비교는 로그인 순간의 추측이 아니라 MFA enrollment generation 경계를 구분하는 용도다. Disable 후에는 MFA secret row가 삭제되고 re-enrollment는 새 `enabled_at`을 만든다. H4b에서는 그 경계 이후 처음 재사용된 이전 토큰이 반증 사례인지 먼저 실행해 측정한다.
+- 등록 시각 비교는 로그인 순간의 추측이 아니라 MFA enrollment generation 경계를 구분하는 용도다. Disable 후에는 MFA secret row가 삭제되고 re-enrollment는 새 `enabled_at`을 만든다. H4b에서는 그 경계 이후 처음 재사용된 이전 토큰이 반증 사례인지 먼저 실행해 측정한다
 
 ## 사전등록 이탈 기록
 
-- 코드 검토에서 `PAYOUT_REQUEUED`가 provider 호출 전에 재전송할 수 있다는 점을 확인했다. 같은 `sender_batch_id`·요청 ID는 중복 전송을 막지만, 첫 요청이 provider에 도달하지 않았다면 재큐가 실제 지급을 처음 만들 수 있다. 이 조치는 money-moving으로 분류한다.
-- 이 하위 질문은 초기 사전등록 표에 없었다. 이를 보완하는 회귀 테스트의 변경 전 기준 실행이 이미 수행됐으므로 H1–H7과 같은 사전등록·확증 실험이라고 주장하지 않는다. 변경 전 결과는 탐색 근거로만 기록하고, 수정 뒤 테스트·변이 결과도 이 프로토콜 이탈을 그대로 표시한다.
+- 코드 검토에서 `PAYOUT_REQUEUED`가 provider 호출 전에 재전송할 수 있다는 점을 확인했다. 같은 `sender_batch_id`·요청 ID는 중복 전송을 막지만, 첫 요청이 provider에 도달하지 않았다면 재큐가 실제 지급을 처음 만들 수 있다. 이 조치는 money-moving으로 분류한다
+- 이 하위 질문은 초기 사전등록 표에 없었다. 이를 보완하는 회귀 테스트의 변경 전 기준 실행이 이미 수행됐으므로 H1–H7과 같은 사전등록·확증 실험이라고 주장하지 않는다. 변경 전 결과는 탐색 근거로만 기록하고, 수정 뒤 테스트·변이 결과도 이 프로토콜 이탈을 그대로 표시한다
 
 ## 결과 (2026-11-26)
 
 ### 실행 환경과 도구
 
-- 앱: `atlas-application.jar`(이 브랜치, `clean` 없이 bootJar), PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0, Mailpit v1.34.0(모두 기존 `compose.toxiproxy.yaml` 이미지, 컨테이너에 `atlasexp=t2` 라벨). 실제 PayPal Sandbox(`api-m.sandbox.paypal.com`)로만 나갔다. Sandbox 자격 증명은 하네스가 `.env.local`에서 프로세스 안에서만 읽었고 출력하지 않았다.
-- 새로 설치한 도구: 없다. 하네스의 기존 `playwright` Chromium과 Node 내장 `fetch`, Python 표준 라이브러리만 썼다. 공개 환율은 `api.frankfurter.dev`(ECB 기준, 가입 불필요)이며 JVM `hosts` 파일에 이 호스트만 추가로 고정했다.
-- 호스트가 공유 환경이라 시간 값은 적지 않는다. 판정은 횟수와 불변식으로 한다.
-- 제외한 층: 결제 쪽 FX는 기존 하네스와 같은 합성 값이다. 지급 쪽 FX는 실제 Frankfurter 값(1345.4 KRW/USD, 기준일 2026-11-25)을 지급 스냅샷에 고정했다.
+- 앱: `atlas-application.jar`(이 브랜치, `clean` 없이 bootJar), PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0, Mailpit v1.34.0(모두 기존 `compose.toxiproxy.yaml` 이미지, 컨테이너에 `atlasexp=t2` 라벨). 실제 PayPal Sandbox(`api-m.sandbox.paypal.com`)로만 나갔다. Sandbox 자격 증명은 하네스가 `.env.local`에서 프로세스 안에서만 읽었고 출력하지 않았다
+- 새로 설치한 도구: 없다. 하네스의 기존 `playwright` Chromium과 Node 내장 `fetch`, Python 표준 라이브러리만 썼다. 공개 환율은 `api.frankfurter.dev`(ECB 기준, 가입 불필요)이며 JVM `hosts` 파일에 이 호스트만 추가로 고정했다
+- 호스트가 공유 환경이라 시간 값은 적지 않는다. 판정은 횟수와 불변식으로 한다
+- 제외한 층: 결제 쪽 FX는 기존 하네스와 같은 합성 값이다. 지급 쪽 FX는 실제 Frankfurter 값(1345.4 KRW/USD, 기준일 2026-11-25)을 지급 스냅샷에 고정했다
 
 ### 실행 중 드러나 고친 결함 3건 (E2E를 처음 돌렸을 때 순서대로 막힌 것)
 
@@ -123,19 +123,19 @@ D3 때문에 EXP-073(2026-11-25)의 "별도 활성화 없이 생성 201"은 scop
 | 4 | 미등록 이메일 | `UNCLAIMED` | `UNCLAIMED` | `UNCLAIMED`, 1, 7.44 USD, 0.15 USD | 0 | 0 | 10,000 | 202, 1, 1 |
 | 5 | 미등록 이메일 | `UNCLAIMED` | `UNCLAIMED` | `UNCLAIMED`, 1, 7.44 USD, 0.15 USD | 0 | 0 | 10,000 | 202, 1, 1 |
 
-- 성공 지급의 journal 줄 네 개는 합이 10,212원이다: 지급 10,000원 + 환율 반올림 비용 10원 + 수수료 0.15 USD를 올림한 202원(`PLATFORM_PAYOUT_FEE`). DB 금액과 수수료는 PayPal 직접 조회와 일치했고, `sender_item_id`도 일치했다. PayPal 직접 조회의 배치 응답 최상위 키 집합은 `batch_header, items, links, total_items, total_pages`다.
-- 배치 상태는 항목이 `SUCCESS`가 된 뒤에도 `PROCESSING`으로 남는 경우가 있었다(a7 지급 1, 2 직접 조회 시점). 앱은 항목 상태로 판정하므로 영향이 없었다.
-- 승인 재생(같은 Idempotency-Key)은 지급 5건 모두에서 202였고, 4초 뒤에도 outbox 1건, 승인 행 1건, provider 배치 ID가 재생 전과 같았다. PayPal 직접 조회 항목 수는 1이었다(H3).
-- H1: 3/3. 반증 조건(한 건이라도 항목이 `SUCCESS`가 아님, journal 0 또는 2건 이상, PayPal 직접 조회 항목 수가 1이 아님, 금액·수수료 불일치)에 걸린 지급은 0건이다. 3/3은 이 계정, 이 날의 Sandbox에서 반복된 것이고 Live로 일반화하지 않는다(위 사전등록의 한계 그대로).
-- H2: 2/2. `UNCLAIMED`, journal 0, 예약 10,000원 유지. PayPal은 이 수취인에 대해서도 수수료 0.15 USD를 보였지만 앱은 `UNCLAIMED`에서 수수료를 DB에 올리지 않는다(`provider_fee_minor`가 비어 있음).
-- H3: 5/5.
-- 사전등록된 음성 통제 중 존재하지 않는 batch ID: 첫 실행 a1에서 하네스가 잘못 읽은 값(`sql()`이 앞쪽 빈 열을 잘라 batch ID 열이 밀렸다)으로 PayPal을 직접 조회했고 HTTP 400이 돌아와 하네스가 중단됐다. 계획한 통제는 아니지만 대조기가 존재하지 않는 ID에 반응한다는 관측이다(1/1). `sql()`은 뒤쪽 줄바꿈만 자르도록 고쳤다. 틀린 금액을 일부러 넣는 통제는 실행하지 않았다: 금액 비교는 문자열 동등 비교 한 식이고, 이번 판정은 이 비교가 일치하는 쪽(15/15)만 주장하기 때문이다.
+- 성공 지급의 journal 줄 네 개는 합이 10,212원이다: 지급 10,000원 + 환율 반올림 비용 10원 + 수수료 0.15 USD를 올림한 202원(`PLATFORM_PAYOUT_FEE`). DB 금액과 수수료는 PayPal 직접 조회와 일치했고, `sender_item_id`도 일치했다. PayPal 직접 조회의 배치 응답 최상위 키 집합은 `batch_header, items, links, total_items, total_pages`다
+- 배치 상태는 항목이 `SUCCESS`가 된 뒤에도 `PROCESSING`으로 남는 경우가 있었다(a7 지급 1, 2 직접 조회 시점). 앱은 항목 상태로 판정하므로 영향이 없었다
+- 승인 재생(같은 Idempotency-Key)은 지급 5건 모두에서 202였고, 4초 뒤에도 outbox 1건, 승인 행 1건, provider 배치 ID가 재생 전과 같았다. PayPal 직접 조회 항목 수는 1이었다(H3)
+- H1: 3/3. 반증 조건(한 건이라도 항목이 `SUCCESS`가 아님, journal 0 또는 2건 이상, PayPal 직접 조회 항목 수가 1이 아님, 금액·수수료 불일치)에 걸린 지급은 0건이다. 3/3은 이 계정, 이 날의 Sandbox에서 반복된 것이고 Live로 일반화하지 않는다(위 사전등록의 한계 그대로)
+- H2: 2/2. `UNCLAIMED`, journal 0, 예약 10,000원 유지. PayPal은 이 수취인에 대해서도 수수료 0.15 USD를 보였지만 앱은 `UNCLAIMED`에서 수수료를 DB에 올리지 않는다(`provider_fee_minor`가 비어 있음)
+- H3: 5/5
+- 사전등록된 음성 통제 중 존재하지 않는 batch ID: 첫 실행 a1에서 하네스가 잘못 읽은 값(`sql()`이 앞쪽 빈 열을 잘라 batch ID 열이 밀렸다)으로 PayPal을 직접 조회했고 HTTP 400이 돌아와 하네스가 중단됐다. 계획한 통제는 아니지만 대조기가 존재하지 않는 ID에 반응한다는 관측이다(1/1). `sql()`은 뒤쪽 줄바꿈만 자르도록 고쳤다. 틀린 금액을 일부러 넣는 통제는 실행하지 않았다: 금액 비교는 문자열 동등 비교 한 식이고, 이번 판정은 이 비교가 일치하는 쪽(15/15)만 주장하기 때문이다
 
 ### 소액 제약과 funds 실패 응답
 
-- 10,000원 지급의 환율 반올림 비용은 10원(0.1%)이라 1% 상한 안이다. 상한을 넘는 소액의 자동 전송 거절은 이번에 다시 재지 않았다(단위 테스트가 지킨다).
-- 직접 호출로 본 funds 실패의 실제 응답: 등록 수취인 건당 한도(60,000 USD) 아래인 59,999.00 USD 생성 요청은 HTTP 422, 본문 키 `debug_id, information_link, links, message, name`, `name=INSUFFICIENT_FUNDS`였다(1/1, 돈은 움직이지 않았다). 앱은 POST의 4xx를 `DEFINITIVE_NO_SEND`로 분류하므로 이 응답은 지급 `FAILED`(`PROVIDER_REJECTED`)가 된다. 이 경로의 앱 전체 재현은 하지 않았다(큰 금액의 정산 원장을 만들어야 한다). 근거는 분류 코드와 4xx 시험이다.
-- 같은 직접 호출로 Sandbox 지급 두 건(0.74, 7.44 USD)을 수취 계정에 실제로 만들었다(201, `PENDING`). 최소 금액이나 funding 사전 확인은 이번에 시험하지 않았다.
+- 10,000원 지급의 환율 반올림 비용은 10원(0.1%)이라 1% 상한 안이다. 상한을 넘는 소액의 자동 전송 거절은 이번에 다시 재지 않았다(단위 테스트가 지킨다)
+- 직접 호출로 본 funds 실패의 실제 응답: 등록 수취인 건당 한도(60,000 USD) 아래인 59,999.00 USD 생성 요청은 HTTP 422, 본문 키 `debug_id, information_link, links, message, name`, `name=INSUFFICIENT_FUNDS`였다(1/1, 돈은 움직이지 않았다). 앱은 POST의 4xx를 `DEFINITIVE_NO_SEND`로 분류하므로 이 응답은 지급 `FAILED`(`PROVIDER_REJECTED`)가 된다. 이 경로의 앱 전체 재현은 하지 않았다(큰 금액의 정산 원장을 만들어야 한다). 근거는 분류 코드와 4xx 시험이다
+- 같은 직접 호출로 Sandbox 지급 두 건(0.74, 7.44 USD)을 수취 계정에 실제로 만들었다(201, `PENDING`). 최소 금액이나 funding 사전 확인은 이번에 시험하지 않았다
 
 ### H4, H4b, H5, 재큐: 코드 변경 전후 (PostgreSQL 통합 테스트, n=20 입력 변형)
 
@@ -156,12 +156,12 @@ H4b는 사전등록 후 별도로 추가한 가설이다(위 "추가 사전등�
 
 ### H6: 공개 문서에서 보내는 국가(South Korea) (2026-11-26 재열람)
 
-- 열람: `https://developer.paypal.com/payouts/supported-features`(Last updated: September 10, 2026), `/payouts/currency-conversion`(Last updated: October 14, 2026), `/payouts/use-payouts/set-up`, `/payouts/fees`. 서버가 내려준 HTML에서 텍스트를 추출했다.
-- 지원 국가 표: `Send, receive, and withdraw` 53행, `Fully localized` 23행, `Send, receive, and withdraw in local currency` 14행, `Receive and withdraw` 2행(India, Mexico). 합 92행. South Korea 행은 0행이다(`KR` 코드 행도 0).
-- 같은 페이지의 feature set 정의 원문: `Send, receive, and withdraw` = "Merchants can send payouts from this country. PayPal account holders can receive and withdraw money."; `Receive and withdraw` = "Merchants cannot send payouts from this country. PayPal account holders can receive and withdraw money."; 표 도입 문장 = "The following table lists countries eligible for payouts and their available feature sets:".
-- `currency-conversion` 페이지의 `South Korea` 문구는 "Currency conversion is not available for payouts to the following countries and regions"(Asia 목록) 안에 있다. 이는 수취 통화 자동 환전이며 South Korea 등록 merchant가 보낼 수 있는지와 다른 문장이다.
-- 후보 PayPal 본사 페이지 6개(`paypal.com/us|kr/business/payouts-api`, `/kr/business`, `/us/cshelp/article/...help250`, `/us|kr/webapps/mpp/country-worldwide`)는 `urllib`로 6/6, 헤드리스 Chromium으로 4/4 HTTP 403이었다. 읽지 못했다.
-- 판정: H6 기대값 "0"이 맞다(표 행 0, South Korea를 발송 국가로 명시한 문장 0). 공개 자료로는 South Korea 발송 가능 여부를 확정할 수 없고, 반대로 불가를 명시하지도 않는다. 이는 유형 3이다: 질문, 필요한 입력, V1 결정은 ADR-0078 gate 2에 있다.
+- 열람: `https://developer.paypal.com/payouts/supported-features`(Last updated: September 10, 2026), `/payouts/currency-conversion`(Last updated: October 14, 2026), `/payouts/use-payouts/set-up`, `/payouts/fees`. 서버가 내려준 HTML에서 텍스트를 추출했다
+- 지원 국가 표: `Send, receive, and withdraw` 53행, `Fully localized` 23행, `Send, receive, and withdraw in local currency` 14행, `Receive and withdraw` 2행(India, Mexico). 합 92행. South Korea 행은 0행이다(`KR` 코드 행도 0)
+- 같은 페이지의 feature set 정의 원문: `Send, receive, and withdraw` = "Merchants can send payouts from this country. PayPal account holders can receive and withdraw money."; `Receive and withdraw` = "Merchants cannot send payouts from this country. PayPal account holders can receive and withdraw money."; 표 도입 문장 = "The following table lists countries eligible for payouts and their available feature sets:"
+- `currency-conversion` 페이지의 `South Korea` 문구는 "Currency conversion is not available for payouts to the following countries and regions"(Asia 목록) 안에 있다. 이는 수취 통화 자동 환전이며 South Korea 등록 merchant가 보낼 수 있는지와 다른 문장이다
+- 후보 PayPal 본사 페이지 6개(`paypal.com/us|kr/business/payouts-api`, `/kr/business`, `/us/cshelp/article/...help250`, `/us|kr/webapps/mpp/country-worldwide`)는 `urllib`로 6/6, 헤드리스 Chromium으로 4/4 HTTP 403이었다. 읽지 못했다
+- 판정: H6 기대값 "0"이 맞다(표 행 0, South Korea를 발송 국가로 명시한 문장 0). 공개 자료로는 South Korea 발송 가능 여부를 확정할 수 없고, 반대로 불가를 명시하지도 않는다. 이는 유형 3이다: 질문, 필요한 입력, V1 결정은 ADR-0078 gate 2에 있다
 
 ### 판정표 (claims table)
 
@@ -177,21 +177,21 @@ H4b는 사전등록 후 별도로 추가한 가설이다(위 "추가 사전등�
 
 ### 한계와 실행하지 않은 것
 
-- 수취 계정은 Sandbox 개인 계정 1개와 미등록 이메일 2종이다. 계정이 다르면 결과가 같다는 일반화는 하지 않는다. 같은 Sandbox 계정, 같은 날 실행이라 날짜 간 변동은 모른다.
-- 앱 전체 경로에서 `INSUFFICIENT_FUNDS`를 일으키지 않았다(위 근거는 직접 호출 1회와 분류 코드).
-- Live 지급, Live 자격 증명, Live host는 사용하지 않았다(코드가 막는다: `PayPalPropertiesTest.liveEndpointRequiresExplicitOptIn`).
-- H4, H5의 변경 전은 기준 규칙 복원으로 재현했고 원본 `origin/main`의 별도 빌드는 아니다.
-- 이전 에이전트가 기록한 변경 전 지표와 변이 로그(H4 20/20, H5 20/20, 재큐 변경 전 실패)는 이번에 위 복원 방식으로 같은 값이 다시 나왔다. 이전 에이전트의 기동 로그 인용(D1)만 local-only다.
+- 수취 계정은 Sandbox 개인 계정 1개와 미등록 이메일 2종이다. 계정이 다르면 결과가 같다는 일반화는 하지 않는다. 같은 Sandbox 계정, 같은 날 실행이라 날짜 간 변동은 모른다
+- 앱 전체 경로에서 `INSUFFICIENT_FUNDS`를 일으키지 않았다(위 근거는 직접 호출 1회와 분류 코드)
+- Live 지급, Live 자격 증명, Live host는 사용하지 않았다(코드가 막는다: `PayPalPropertiesTest.liveEndpointRequiresExplicitOptIn`)
+- H4, H5의 변경 전은 기준 규칙 복원으로 재현했고 원본 `origin/main`의 별도 빌드는 아니다
+- 이전 에이전트가 기록한 변경 전 지표와 변이 로그(H4 20/20, H5 20/20, 재큐 변경 전 실패)는 이번에 위 복원 방식으로 같은 값이 다시 나왔다. 이전 에이전트의 기동 로그 인용(D1)만 local-only다
 
 ## 삭제한 파일의 내용
 
 저장소에 올리지 않은 로컬 증거 파일의 집계다(원본은 지우지 않았고 `/tmp` 아래에 있다).
 
-- 하네스 실행 로그 a1~a7: 결과 JSON 한 줄(지급별 상태, journal 수, 직접 조회 값)과 앱 로그의 WARN 줄. a1은 `sql()` 열 밀림으로 중단, a2는 앱이 지급 거절 사유를 남기지 않아 원인 불명으로 종료, a3는 같은 상태, a4는 사유 로그로 `403 name=NOT_AUTHORIZED issues=[NOT_AUTHORIZED]`를 보여 주었고, a5, a6, a7이 3 SUCCESS 2 UNCLAIMED였다(a6, a7은 재생과 한도 측정을 포함). 원본 결과 JSON은 하네스 `RESULTS_DIR`에만 쓰고 저장소에 두지 않는다.
-- 직접 호출 기록: scope 없는 토큰의 scope 문자열은 24개 서비스(`payments/payouts`는 목록에 없음, 그래도 생성 201), scope 요청 토큰은 `openid` 1개. 생성 201 두 건(0.74, 7.44 USD)과 `INSUFFICIENT_FUNDS` 422 한 건의 응답 키 집합.
-- 변이 결과: 서로 다른 변이 13건 중 12건은 시험이 실패했고 되돌리면 파일 비교가 같았다(MFA 표식 검사 제거 2건 실패, enrollment 비교 제거 1건, MFA 로그인 표식 제거 12건, provider 검토와 재큐 규칙 함께 제거 3건, 재큐 규칙만 제거 2건(2026-11-26 재실행으로 1건에서 2건으로 고침), 승인 재생 제외 1건, 송금 없음 규칙 제거 1건, 환율 공급자 한정자 제거 2건 각 1건, OAuth scope 되살림 1건, 오류 요약 제거 1건, 이메일 허용 1건). 살아남은 변이 1건은 비밀번호 로그인에도 MFA 표식을 찍는 변이이며 동등 변이다: 표식이 MFA enrollment 시각보다 이전이면 거절하는 비교(`>= enabled_at`)가 있어, 비밀번호 로그인 세션은 표식이 있어도 등록 이전이라 거절되고, 등록 이후의 비밀번호 로그인은 MFA challenge를 반환할 뿐 세션을 만들지 않으므로 관측 가능한 동작이 같다.
-- 공개 문서 스냅샷: 지원 국가 표 92행의 feature set 집계와 국가 행 부재, 환율 변환 제외 목록의 South Korea 줄, PayPal 본사 페이지 403 목록.
-- 하네스 컨테이너: `atlasexp=t2` 라벨 컨테이너와 네트워크는 실행 종료 시 `compose down`이 제거했고 남은 컨테이너는 0개다.
+- 하네스 실행 로그 a1~a7: 결과 JSON 한 줄(지급별 상태, journal 수, 직접 조회 값)과 앱 로그의 WARN 줄. a1은 `sql()` 열 밀림으로 중단, a2는 앱이 지급 거절 사유를 남기지 않아 원인 불명으로 종료, a3는 같은 상태, a4는 사유 로그로 `403 name=NOT_AUTHORIZED issues=[NOT_AUTHORIZED]`를 보여 주었고, a5, a6, a7이 3 SUCCESS 2 UNCLAIMED였다(a6, a7은 재생과 한도 측정을 포함). 원본 결과 JSON은 하네스 `RESULTS_DIR`에만 쓰고 저장소에 두지 않는다
+- 직접 호출 기록: scope 없는 토큰의 scope 문자열은 24개 서비스(`payments/payouts`는 목록에 없음, 그래도 생성 201), scope 요청 토큰은 `openid` 1개. 생성 201 두 건(0.74, 7.44 USD)과 `INSUFFICIENT_FUNDS` 422 한 건의 응답 키 집합
+- 변이 결과: 서로 다른 변이 13건 중 12건은 시험이 실패했고 되돌리면 파일 비교가 같았다(MFA 표식 검사 제거 2건 실패, enrollment 비교 제거 1건, MFA 로그인 표식 제거 12건, provider 검토와 재큐 규칙 함께 제거 3건, 재큐 규칙만 제거 2건(2026-11-26 재실행으로 1건에서 2건으로 고침), 승인 재생 제외 1건, 송금 없음 규칙 제거 1건, 환율 공급자 한정자 제거 2건 각 1건, OAuth scope 되살림 1건, 오류 요약 제거 1건, 이메일 허용 1건). 살아남은 변이 1건은 비밀번호 로그인에도 MFA 표식을 찍는 변이이며 동등 변이다: 표식이 MFA enrollment 시각보다 이전이면 거절하는 비교(`>= enabled_at`)가 있어, 비밀번호 로그인 세션은 표식이 있어도 등록 이전이라 거절되고, 등록 이후의 비밀번호 로그인은 MFA challenge를 반환할 뿐 세션을 만들지 않으므로 관측 가능한 동작이 같다
+- 공개 문서 스냅샷: 지원 국가 표 92행의 feature set 집계와 국가 행 부재, 환율 변환 제외 목록의 South Korea 줄, PayPal 본사 페이지 403 목록
+- 하네스 컨테이너: `atlasexp=t2` 라벨 컨테이너와 네트워크는 실행 종료 시 `compose down`이 제거했고 남은 컨테이너는 0개다
 
 ## 재실행 결과 (2026-11-26, [Issue #707](https://github.com/Neo1228/ATLAS/issues/707))
 
@@ -270,6 +270,6 @@ D1의 기동 실패 증상(`No qualifying bean of type ...BokEcosExchangeRatePro
 
 ### 확신도 갱신과 문장 정정
 
-- 판정표의 "Q-013 운영자 MFA 세션"과 "Q-013 money-moving 4-eyes" 행: 변이 실패 확인을 위 두 표로 다시 확인했다(재현). 확신도는 바꾸지 않는다.
-- 판정표의 "지급 OAuth scope, 오류 사유 가시성, Frankfurter 기동" 행과 D3 서술: "payouts scope 요청이 토큰을 `openid`로 줄인다"는 `https://uri.paypal.com/services/payments/payouts` 문자열에 한정한다는 단서를 이 문서·ADR-0057·ADR-0078 문장에 붙였다. `/services/`가 없는 문자열은 payouts scope를 유지한다(Sandbox, 2026-11-26, n=1).
-- 호출 횟수(Sandbox REST, EXP-103 재실행과 합산한 토큰 요청 33번을 포함): 지급 생성 10(201 3, 403 3, 400 4), 지급 조회 5(200), 그 밖 호출은 EXP-103 재실행 절에 적었다(전체 526). 만든 Sandbox 데이터: 지급 3건 USD 0.01(구매자 계정 2, 미등록 이메일 1).
+- 판정표의 "Q-013 운영자 MFA 세션"과 "Q-013 money-moving 4-eyes" 행: 변이 실패 확인을 위 두 표로 다시 확인했다(재현). 확신도는 바꾸지 않는다
+- 판정표의 "지급 OAuth scope, 오류 사유 가시성, Frankfurter 기동" 행과 D3 서술: "payouts scope 요청이 토큰을 `openid`로 줄인다"는 `https://uri.paypal.com/services/payments/payouts` 문자열에 한정한다는 단서를 이 문서·ADR-0057·ADR-0078 문장에 붙였다. `/services/`가 없는 문자열은 payouts scope를 유지한다(Sandbox, 2026-11-26, n=1)
+- 호출 횟수(Sandbox REST, EXP-103 재실행과 합산한 토큰 요청 33번을 포함): 지급 생성 10(201 3, 403 3, 400 4), 지급 조회 5(200), 그 밖 호출은 EXP-103 재실행 절에 적었다(전체 526). 만든 Sandbox 데이터: 지급 3건 USD 0.01(구매자 계정 2, 미등록 이메일 1)

@@ -8,23 +8,23 @@
 
 ## 테이블과 접근 경로 (코드에서 확인)
 
-- DDL: `V1__baseline.sql`의 `order_reorder_request(seller_id uuid, buyer_ref varchar(256), idempotency_key varchar(256), source_order_id uuid, confirm_merge boolean, created_at timestamptz)`. index는 PK `(seller_id, buyer_ref, idempotency_key)` 하나뿐입니다. FK는 `seller`와 `purchase_order`(`source_order_id`)를 가리키고, `source_order_id`에는 index가 없습니다.
-- 운영 코드가 이 테이블에 보내는 SQL은 `OrderReorderRepository`의 두 문장뿐입니다(`git grep -l order_reorder_request`로 확인, 나머지 두 곳은 테스트).
+- DDL: `V1__baseline.sql`의 `order_reorder_request(seller_id uuid, buyer_ref varchar(256), idempotency_key varchar(256), source_order_id uuid, confirm_merge boolean, created_at timestamptz)`. index는 PK `(seller_id, buyer_ref, idempotency_key)` 하나뿐입니다. FK는 `seller`와 `purchase_order`(`source_order_id`)를 가리키고, `source_order_id`에는 index가 없습니다
+- 운영 코드가 이 테이블에 보내는 SQL은 `OrderReorderRepository`의 두 문장뿐입니다(`git grep -l order_reorder_request`로 확인, 나머지 두 곳은 테스트)
   - `SELECT source_order_id, confirm_merge ... WHERE seller_id = ? AND buyer_ref = ? AND idempotency_key = ?` (PK 전체 일치)
   - `INSERT ... ON CONFLICT (seller_id, buyer_ref, idempotency_key) DO NOTHING`
-- Order 삭제 기능은 없습니다. 운영 코드의 `DELETE FROM`은 계정 MFA, 인증 throttle bucket, wishlist, PayPal webhook retry뿐입니다.
-- 행은 Reorder가 성공해 Cart 합산까지 끝난 요청에서만 남습니다. 서비스는 record 삽입과 `carts.mergeItems`를 한 트랜잭션에서 실행하고, 합산이 거절되면 record도 롤백됩니다(통합 테스트가 409 뒤 `count(*) = 0`을 확인합니다). 같은 key의 재시도와 충돌은 행을 더하지 않습니다.
-- 같은 source Order에 서로 다른 key로 보낸 요청은 각각 행이 됩니다. 행 수는 Order 수가 아니라 성공한 Reorder 요청 수로 늘어납니다.
+- Order 삭제 기능은 없습니다. 운영 코드의 `DELETE FROM`은 계정 MFA, 인증 throttle bucket, wishlist, PayPal webhook retry뿐입니다
+- 행은 Reorder가 성공해 Cart 합산까지 끝난 요청에서만 남습니다. 서비스는 record 삽입과 `carts.mergeItems`를 한 트랜잭션에서 실행하고, 합산이 거절되면 record도 롤백됩니다(통합 테스트가 409 뒤 `count(*) = 0`을 확인합니다). 같은 key의 재시도와 충돌은 행을 더하지 않습니다
+- 같은 source Order에 서로 다른 key로 보낸 요청은 각각 행이 됩니다. 행 수는 Order 수가 아니라 성공한 Reorder 요청 수로 늘어납니다
 
 ## 환경·데이터·workload
 
-- macOS arm64 · Colima Docker: PostgreSQL 18.6 image `postgres:18.6`(`PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on aarch64`), 일회용 container 하나(실험 뒤 제거), 설정 override 없음(`shared_buffers=128MB`, `full_page_writes=on`, `wal_compression=off`, `checkpoint_timeout=5min`).
-- 스키마: `V1__baseline.sql` 전체를 적용한 DB에서 `CREATE TABLE m (LIKE order_reorder_request INCLUDING ALL)`로 컬럼·PK가 같은 복제 테이블을 만들어 측정했습니다. FK는 저장 크기를 바꾸지 않아 복제하지 않았습니다.
-- 데이터 profile 두 가지. `seller_id`는 1개 고정, `source_order_id`는 무작위 uuid, `confirm_merge`는 10%만 true, `created_at`은 1초 간격.
-  - typical: `buyer_ref`와 `idempotency_key`를 36자 UUID 문자열로 생성한 로컬 profile이다. 실제 길이 분포는 **외부 차단**: production에서 `SELECT length(buyer_ref), length(idempotency_key), count(*) FROM order_reorder_request GROUP BY 1, 2 ORDER BY 1, 2` 집계가 필요하다. V1은 길이별 용량을 확정하지 않고 profile 범위만 근거로 삼는다.
-  - maxlen: 둘 다 252자(상한 256자에 가까운 값)인 로컬 경계 profile이다. production에서 이 길이가 나타나는지는 **외부 차단**이며, 위 집계 결과가 없으면 maxlen profile을 전형값으로 취급하지 않는다.
-- 크기 측정은 `VACUUM (ANALYZE)` 뒤 `pg_relation_size`, `pg_indexes_size`, `pg_total_relation_size`로 읽었다. 기존 1천·1만·10만·100만 행의 profile별 n=1 측정 뒤 typical 100만 행을 추가 n=3으로 반복해 입력 생성 변동을 측정했다(결과는 아래 EXP-105 종결 결과). 나머지 행 수와 maxlen 반복 여부는 결정: 범위 밖; 용량 판단은 100만·1천만 typical 직접 측정으로 닫고, 재검토 조건은 maxlen profile이 production p95 입력으로 확인될 때다.
-- 재현: [EXP-083-reorder-idempotency-retention.sql](EXP-083-reorder-idempotency-retention.sql).
+- macOS arm64 · Colima Docker: PostgreSQL 18.6 image `postgres:18.6`(`PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on aarch64`), 일회용 container 하나(실험 뒤 제거), 설정 override 없음(`shared_buffers=128MB`, `full_page_writes=on`, `wal_compression=off`, `checkpoint_timeout=5min`)
+- 스키마: `V1__baseline.sql` 전체를 적용한 DB에서 `CREATE TABLE m (LIKE order_reorder_request INCLUDING ALL)`로 컬럼·PK가 같은 복제 테이블을 만들어 측정했습니다. FK는 저장 크기를 바꾸지 않아 복제하지 않았습니다
+- 데이터 profile 두 가지. `seller_id`는 1개 고정, `source_order_id`는 무작위 uuid, `confirm_merge`는 10%만 true, `created_at`은 1초 간격
+  - typical: `buyer_ref`와 `idempotency_key`를 36자 UUID 문자열로 생성한 로컬 profile이다. 실제 길이 분포는 **외부 차단**: production에서 `SELECT length(buyer_ref), length(idempotency_key), count(*) FROM order_reorder_request GROUP BY 1, 2 ORDER BY 1, 2` 집계가 필요하다. V1은 길이별 용량을 확정하지 않고 profile 범위만 근거로 삼는다
+  - maxlen: 둘 다 252자(상한 256자에 가까운 값)인 로컬 경계 profile이다. production에서 이 길이가 나타나는지는 **외부 차단**이며, 위 집계 결과가 없으면 maxlen profile을 전형값으로 취급하지 않는다
+- 크기 측정은 `VACUUM (ANALYZE)` 뒤 `pg_relation_size`, `pg_indexes_size`, `pg_total_relation_size`로 읽었다. 기존 1천·1만·10만·100만 행의 profile별 n=1 측정 뒤 typical 100만 행을 추가 n=3으로 반복해 입력 생성 변동을 측정했다(결과는 아래 EXP-105 종결 결과). 나머지 행 수와 maxlen 반복 여부는 결정: 범위 밖; 용량 판단은 100만·1천만 typical 직접 측정으로 닫고, 재검토 조건은 maxlen profile이 production p95 입력으로 확인될 때다
+- 재현: [EXP-083-reorder-idempotency-retention.sql](EXP-083-reorder-idempotency-retention.sql)
 
 ## 결과
 
@@ -41,21 +41,21 @@
 | maxlen | 100,000 | 63,021,056 | 95,068,160 | 158,138,368 | 1,581.4 B |
 | maxlen | 1,000,000 | 630,161,408 | 953,401,344 | 1,583,767,552 | 1,583.8 B |
 
-- 행 한 개의 컬럼 값 크기(`pg_column_size`의 평균): typical 144 B, maxlen 584 B. 행이 2 KB TOAST 기준보다 작아 별도 TOAST 저장은 일어나지 않습니다.
-- PK index가 heap보다 큽니다(typical 1.08배, maxlen 1.51배). PK가 `buyer_ref`와 `idempotency_key` 전체를 담고, 무작위 key라 leaf page가 가득 차지 않기 때문입니다.
-- 행당 합계는 100만 행에서 typical 약 310 B, maxlen 약 1.58 KB로 수렴했습니다.
+- 행 한 개의 컬럼 값 크기(`pg_column_size`의 평균): typical 144 B, maxlen 584 B. 행이 2 KB TOAST 기준보다 작아 별도 TOAST 저장은 일어나지 않습니다
+- PK index가 heap보다 큽니다(typical 1.08배, maxlen 1.51배). PK가 `buyer_ref`와 `idempotency_key` 전체를 담고, 무작위 key라 leaf page가 가득 차지 않기 때문입니다
+- 행당 합계는 100만 행에서 typical 약 310 B, maxlen 약 1.58 KB로 수렴했습니다
 
 ### 요청당 증가 (측정, typical, n = 5,000)
 
 typical 100만 행 테이블에서 `CHECKPOINT` 뒤 `pgbench -n -t 5000 -c 1`로 단일 행 `INSERT`를 5,000번 실행했습니다(트랜잭션 5,000개, 실패 0).
 
-- 저장 증가: `pg_total_relation_size`가 1,581,056 B 늘었습니다. 요청당 316.2 B이고 위 표의 행당 합계와 일치합니다.
-- WAL: LSN 차이가 28,662,032 B(요청당 약 5.7 KB). 바로 이어 5,000건을 더 넣었을 때 21,926,944 B(요청당 약 4.4 KB). 무작위 key라 요청마다 서로 다른 index leaf page를 건드려 full page image가 대부분이라고 해석합니다. 이 해석은 `pg_walinspect`로 분해해 확인했습니다(아래 EXP-105 종결 결과: FPI 93%).
+- 저장 증가: `pg_total_relation_size`가 1,581,056 B 늘었습니다. 요청당 316.2 B이고 위 표의 행당 합계와 일치합니다
+- WAL: LSN 차이가 28,662,032 B(요청당 약 5.7 KB). 바로 이어 5,000건을 더 넣었을 때 21,926,944 B(요청당 약 4.4 KB). 무작위 key라 요청마다 서로 다른 index leaf page를 건드려 full page image가 대부분이라고 해석합니다. 이 해석은 `pg_walinspect`로 분해해 확인했습니다(아래 EXP-105 종결 결과: FPI 93%)
 
 ### 조회 (측정, typical 100만 행, 각 1회)
 
-- Repository `find`와 같은 형태의 쿼리 `EXPLAIN (ANALYZE, BUFFERS)`: `Index Scan using m_pkey`, `Index Searches: 1`, 읽은 page 5개(shared hit 3 + read 2). 없는 key는 shared hit 4. 실행 시간은 0.065 ms와 0.028 ms이지만 단일 실행이고 다른 작업이 함께 도는 공유 머신이라 성능 근거로 쓰지 않습니다.
-- seq scan을 일으키는 운영 쿼리는 없습니다(위 접근 경로 두 문장이 전부이고 둘 다 PK 일치).
+- Repository `find`와 같은 형태의 쿼리 `EXPLAIN (ANALYZE, BUFFERS)`: `Index Scan using m_pkey`, `Index Searches: 1`, 읽은 page 5개(shared hit 3 + read 2). 없는 key는 shared hit 4. 실행 시간은 0.065 ms와 0.028 ms이지만 단일 실행이고 다른 작업이 함께 도는 공유 머신이라 성능 근거로 쓰지 않습니다
+- seq scan을 일으키는 운영 쿼리는 없습니다(위 접근 경로 두 문장이 전부이고 둘 다 PK 일치)
 
 ### 대안이 더하는 비용 (측정, typical 100만 행)
 
@@ -74,16 +74,16 @@ index 없는 경우의 데이터 배치는 만료 대상(오래된 행)이 heap 
 
 ## 외삽과 후속 측정
 
-- 기존 선형 외삽은 100만 행 typical 약 3.1 GB, maxlen 약 15.8 GB였다. typical 1천만 행은 이번에 직접 측정했으며 결과와 외삽 오차는 아래 EXP-105 종결 결과에 기록한다. maxlen 1천만 행은 결정: 범위 밖; 실제 길이 분포가 없어 최대값 profile을 10배 키우는 값의 정책 효용이 없고, 재검토 조건은 production 집계에서 252자 키가 p95 이상일 때다. 기존 15.8 GB 숫자는 선형 외삽으로 유지한다.
-- 실제 운영의 key 길이 분포와 Reorder 요청률은 외부 차단이다. 필요한 입력은 위 길이 집계와 일별 성공 Reorder 수이며, 이 입력 전까지 V1은 기록을 영구 보존하고 local profile을 production 분포로 간주하지 않는다.
+- 기존 선형 외삽은 100만 행 typical 약 3.1 GB, maxlen 약 15.8 GB였다. typical 1천만 행은 이번에 직접 측정했으며 결과와 외삽 오차는 아래 EXP-105 종결 결과에 기록한다. maxlen 1천만 행은 결정: 범위 밖; 실제 길이 분포가 없어 최대값 profile을 10배 키우는 값의 정책 효용이 없고, 재검토 조건은 production 집계에서 252자 키가 p95 이상일 때다. 기존 15.8 GB 숫자는 선형 외삽으로 유지한다
+- 실제 운영의 key 길이 분포와 Reorder 요청률은 외부 차단이다. 필요한 입력은 위 길이 집계와 일별 성공 Reorder 수이며, 이 입력 전까지 V1은 기록을 영구 보존하고 local profile을 production 분포로 간주하지 않는다
 
 ## 해석과 한계
 
-- 이 측정은 합성 데이터와 한 대의 로컬 container에서 얻었습니다. 운영 규모, 지연, 장애 비용의 근거가 아닙니다.
-- 행당 크기는 입력 길이와 함께 달라진다. Typical 1천만 행의 직접 측정은 아래에 기록한다; 100만 행 이전의 기존 측정값도 삭제하지 않는다.
-- bloat·autovacuum·복제 지연은 **외부 차단**: production `pg_stat_user_tables`의 `n_live_tup`, `n_dead_tup`, `autovacuum_count`, `last_autovacuum` 및 `pg_stat_replication`의 `write_lag`, `flush_lag`, `replay_lag`가 필요하다. 저장소에서 `git grep -n -E 'DELETE FROM order_reorder_request|UPDATE order_reorder_request' -- '*.java' '*.sql'` 결과는 0건이다. V1은 append-only로 영구 보존한다; 재검토 조건은 production에서 `n_dead_tup > 0` 또는 `replay_lag`가 운영 SLO를 초과할 때다.
-- 재시도 창은 **외부 차단**: 입력은 API 계약에 승인된 `Idempotency-Key` 재시도 기간과 만료 키 처리 규칙이다. 저장소 검색에서 Reorder TTL 설정은 0건이고, record 삭제 뒤 같은 key 요청이 Cart를 다시 합산한 n=1 측정(line 71)이 있다. V1은 record를 영구 보존하고 TTL 정리를 하지 않는다; 재검토 조건은 계약에 유효 기간과 만료 뒤 거절 동작이 모두 명시될 때다.
-- 요청 빈도 제한은 **결정: 범위 밖, 배포별 proxy 정책**이다. 저장소 검색 `git grep -n -i -E 'limit_req|limit_conn|rate.?limit|request.rate|bucket4j' -- config compose.yaml load-tests`에서 0건이며, ADR-0048은 인증 경로에 한해 proxy limiter 부재를 기록한다. Reorder 전용 애플리케이션 limiter도 없다. 대안인 앱 내 고정 한도는 배포별 budget 없이 정하지 않는다; 재검토 조건은 production ingress가 Reorder route budget을 정하거나 해당 route의 429 rate-limit count가 1건 이상일 때다.
+- 이 측정은 합성 데이터와 한 대의 로컬 container에서 얻었습니다. 운영 규모, 지연, 장애 비용의 근거가 아닙니다
+- 행당 크기는 입력 길이와 함께 달라진다. Typical 1천만 행의 직접 측정은 아래에 기록한다; 100만 행 이전의 기존 측정값도 삭제하지 않는다
+- bloat·autovacuum·복제 지연은 **외부 차단**: production `pg_stat_user_tables`의 `n_live_tup`, `n_dead_tup`, `autovacuum_count`, `last_autovacuum` 및 `pg_stat_replication`의 `write_lag`, `flush_lag`, `replay_lag`가 필요하다. 저장소에서 `git grep -n -E 'DELETE FROM order_reorder_request|UPDATE order_reorder_request' -- '*.java' '*.sql'` 결과는 0건이다. V1은 append-only로 영구 보존한다; 재검토 조건은 production에서 `n_dead_tup > 0` 또는 `replay_lag`가 운영 SLO를 초과할 때다
+- 재시도 창은 **외부 차단**: 입력은 API 계약에 승인된 `Idempotency-Key` 재시도 기간과 만료 키 처리 규칙이다. 저장소 검색에서 Reorder TTL 설정은 0건이고, record 삭제 뒤 같은 key 요청이 Cart를 다시 합산한 n=1 측정(line 71)이 있다. V1은 record를 영구 보존하고 TTL 정리를 하지 않는다; 재검토 조건은 계약에 유효 기간과 만료 뒤 거절 동작이 모두 명시될 때다
+- 요청 빈도 제한은 **결정: 범위 밖, 배포별 proxy 정책**이다. 저장소 검색 `git grep -n -i -E 'limit_req|limit_conn|rate.?limit|request.rate|bucket4j' -- config compose.yaml load-tests`에서 0건이며, ADR-0048은 인증 경로에 한해 proxy limiter 부재를 기록한다. Reorder 전용 애플리케이션 limiter도 없다. 대안인 앱 내 고정 한도는 배포별 budget 없이 정하지 않는다; 재검토 조건은 production ingress가 Reorder route budget을 정하거나 해당 route의 429 rate-limit count가 1건 이상일 때다
 
 ## EXP-105 종결 결과
 

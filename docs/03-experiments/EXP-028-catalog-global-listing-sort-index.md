@@ -10,12 +10,12 @@ EXP-015의 100k Global plan은 parallel sequential scan + top-N heapsort, 101행
 
 ## 환경·데이터·workload
 
-- macOS arm64 · Colima disposable PostgreSQL 18.6 container, 단일 세션, image defaults.
-- 100,000 Product, 100 Seller; 모든 Product `ACTIVE`, 모두 `ONLINE_STORE` available, Product당 Seller-SKU 1개.
-- Keyword distribution: `broad` 10%, `needle` 1%. No category assignment; no price bounds; first page limit 101.
-- Exact repository-shaped CTE, UUID expression sort keys, online-channel `EXISTS`, substring `position()` filter, and `LIMIT`.
-- Baseline plan/timing: index absent. Then create candidate expression index, `ANALYZE`, repeat the same three queries.
-- 3 serial repetitions per query after seed; report median and [min–max]. Shared cache warm after first run. Concurrent load 0.
+- macOS arm64 · Colima disposable PostgreSQL 18.6 container, 단일 세션, image defaults
+- 100,000 Product, 100 Seller; 모든 Product `ACTIVE`, 모두 `ONLINE_STORE` available, Product당 Seller-SKU 1개
+- Keyword distribution: `broad` 10%, `needle` 1%. No category assignment; no price bounds; first page limit 101
+- Exact repository-shaped CTE, UUID expression sort keys, online-channel `EXISTS`, substring `position()` filter, and `LIMIT`
+- Baseline plan/timing: index absent. Then create candidate expression index, `ANALYZE`, repeat the same three queries
+- 3 serial repetitions per query after seed; report median and [min–max]. Shared cache warm after first run. Concurrent load 0
 
 ## 결과
 
@@ -31,10 +31,10 @@ The index occupied **9,352 kB** for 100k synthetic products. This is storage onl
 
 ## Interpretation and limits
 
-- The exact two-key B-tree matches the established ordering contract; no order/cursor semantics change.
-- Seller-scoped listing remains supported by the existing `product_seller_idx`; V40 adds a separate global-order path.
-- Keyword search still scans index entries until enough matches satisfy the substring predicate. The measured 1% case is slower than unfiltered global but materially better than the pre-index scan+sort.
-- Local synthetic SQL execution time is not HTTP latency. The workload is warm-cache, single-session, uniform seller distribution; it does not represent production data skew, concurrent traffic, or write throughput.
+- The exact two-key B-tree matches the established ordering contract; no order/cursor semantics change
+- Seller-scoped listing remains supported by the existing `product_seller_idx`; V40 adds a separate global-order path
+- Keyword search still scans index entries until enough matches satisfy the substring predicate. The measured 1% case is slower than unfiltered global but materially better than the pre-index scan+sort
+- Local synthetic SQL execution time is not HTTP latency. The workload is warm-cache, single-session, uniform seller distribution; it does not represent production data skew, concurrent traffic, or write throughput
 
 ## Reproduction
 

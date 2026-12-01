@@ -1,7 +1,7 @@
 # EXP-081: 통합 테스트의 PayPal 대역은 실제 Sandbox와 같은 규칙으로 답하는가
 
-- 질문: 결제 결과 불명 복구 테스트([EXP-068](EXP-068-stage-evidence-map.md) 5단계 근거)는 `MockWebServer`로 만든 PayPal 대역(`PayPalIntegrationTestSupport`)에 기댄다. 대역의 상태 코드, 필드 모양, 오류 본문, 재전송 규칙이 실제 PayPal Sandbox와 같은가. 다르면 어느 쪽이 위험한가.
-- 상태: 탐색 실험과 수정. **애플리케이션을 거치지 않고 Sandbox API를 직접 호출한 관측**이다(운영 클라이언트 `PayPalRestClient`는 실제 Sandbox에 1회, 응답 기록 재생으로 별도 확인). 앱 전체 흐름(주문, 정산, worker, 실제 webhook 전달)의 end-to-end 확인이 아니다.
+- 질문: 결제 결과 불명 복구 테스트([EXP-068](EXP-068-stage-evidence-map.md) 5단계 근거)는 `MockWebServer`로 만든 PayPal 대역(`PayPalIntegrationTestSupport`)에 기댄다. 대역의 상태 코드, 필드 모양, 오류 본문, 재전송 규칙이 실제 PayPal Sandbox와 같은가. 다르면 어느 쪽이 위험한가
+- 상태: 탐색 실험과 수정. **애플리케이션을 거치지 않고 Sandbox API를 직접 호출한 관측**이다(운영 클라이언트 `PayPalRestClient`는 실제 Sandbox에 1회, 응답 기록 재생으로 별도 확인). 앱 전체 흐름(주문, 정산, worker, 실제 webhook 전달)의 end-to-end 확인이 아니다
 - 날짜: 2026-11-25
 - 관련: [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md)(같은 Sandbox에서 capture 응답 유실 3건), [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md)(지급 쪽 대조; 이 문서는 결제 쪽), [D-139](../00-governance/decision-log.md)
 
@@ -11,12 +11,12 @@
 
 ## 환경과 방법
 
-- 대상: `api-m.sandbox.paypal.com`만. 스크립트가 다른 호스트면 중단하도록 했고 Live endpoint는 호출하지 않았다.
-- 자격 증명: git 제외 `.env.local`에서 프로세스 안에서만 읽었고 출력하지 않았다. 구매자 승인은 Sandbox 구매자 계정으로 headless Chromium(Playwright)이 승인 화면을 눌러 수행했다(화면 순서는 EXP-050과 같다). 사람이 개입하지 않았다.
-- 기존 비교 표본: n=108 HTTP requests(스크립트 n=6회 실행), n=24 주문 생성 호출(재전송 포함), 구매자 승인 주문 n=4(승인 뒤 authorize, capture, refund, void 경로), 운영 Java 클라이언트의 잘못된 client 자격 증명 토큰 요청 n=1. 그 최초 비교는 조건별 n=1이었다. 반복 관측은 아래 `EXP-105 종결 결과`에 별도 집계했으며, 기존 수치는 최초 관측으로 보존한다.
-- 기록: 응답 본문은 로컬에만 두었다. 저장소에는 식별자(주문, 승인, capture, refund ID), 구매자와 판매자 정보, `debug_id`, 링크 주소를 문서 예시 값으로 치환한 18건만 올렸다(`atlas-payment/src/test/resources/paypal-sandbox/responses.json`). 치환 뒤 원본 ID, 이메일 문자열이 남지 않았는지 스크립트로 검사했다.
-- 하네스(Python 요청 스크립트, Node 승인 스크립트)는 올리지 않았다. 자격 증명과 로컬 `.env.local`에 의존한다. 재현은 [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md)과 같은 방식이다.
-- 응답 지연 시간은 이 실험의 지표로 두지 않았다. 공유 호스트 부하가 섞여 Sandbox 처리 시간과 분리할 수 없기 때문이다. 속도 결론은 내리지 않으며, 재측정 조건은 아래 종결 결과의 confounder 항목에 둔다.
+- 대상: `api-m.sandbox.paypal.com`만. 스크립트가 다른 호스트면 중단하도록 했고 Live endpoint는 호출하지 않았다
+- 자격 증명: git 제외 `.env.local`에서 프로세스 안에서만 읽었고 출력하지 않았다. 구매자 승인은 Sandbox 구매자 계정으로 headless Chromium(Playwright)이 승인 화면을 눌러 수행했다(화면 순서는 EXP-050과 같다). 사람이 개입하지 않았다
+- 기존 비교 표본: n=108 HTTP requests(스크립트 n=6회 실행), n=24 주문 생성 호출(재전송 포함), 구매자 승인 주문 n=4(승인 뒤 authorize, capture, refund, void 경로), 운영 Java 클라이언트의 잘못된 client 자격 증명 토큰 요청 n=1. 그 최초 비교는 조건별 n=1이었다. 반복 관측은 아래 `EXP-105 종결 결과`에 별도 집계했으며, 기존 수치는 최초 관측으로 보존한다
+- 기록: 응답 본문은 로컬에만 두었다. 저장소에는 식별자(주문, 승인, capture, refund ID), 구매자와 판매자 정보, `debug_id`, 링크 주소를 문서 예시 값으로 치환한 18건만 올렸다(`atlas-payment/src/test/resources/paypal-sandbox/responses.json`). 치환 뒤 원본 ID, 이메일 문자열이 남지 않았는지 스크립트로 검사했다
+- 하네스(Python 요청 스크립트, Node 승인 스크립트)는 올리지 않았다. 자격 증명과 로컬 `.env.local`에 의존한다. 재현은 [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md)과 같은 방식이다
+- 응답 지연 시간은 이 실험의 지표로 두지 않았다. 공유 호스트 부하가 섞여 Sandbox 처리 시간과 분리할 수 없기 때문이다. 속도 결론은 내리지 않으며, 재측정 조건은 아래 종결 결과의 confounder 항목에 둔다
 
 ## ATLAS가 부르는 PayPal endpoint(결제)
 
@@ -91,16 +91,16 @@ webhook 컨트롤러는 서명 헤더 5개가 있기만 하면(빈 값 포함) �
 
 운영 코드(작은 수정 2건, 둘 다 위 실측이 근거):
 
-- `PayPalRestClient.api()`: `OAuth2AuthorizationException`도 `PayPalUnavailableException`으로 감쌌다.
-- `PayPalRestClient.verifyWebhook`: 서명 필드가 비어 있으면 PayPal을 호출하지 않고 `verified=false`.
+- `PayPalRestClient.api()`: `OAuth2AuthorizationException`도 `PayPalUnavailableException`으로 감쌌다
+- `PayPalRestClient.verifyWebhook`: 서명 필드가 비어 있으면 PayPal을 호출하지 않고 `verified=false`
 
 테스트와 대역:
 
-- `PayPalSandboxResponseReplayTest`(atlas-payment, 10건): 초기 실험 당시 저장한 실제 응답을 로컬 HTTP 서버로 재생해 `PayPalRestClient`가 읽는 필드와 상태를 고정했다. 주문 승인 전/후, authorize 뒤, capture 뒤, 부분 환불 뒤 조회, 표현형/최소형 응답, 가짜 서명의 `FAILURE`, 초기 구현의 404/422/400 예외 처리(6건)를 포함한다. 4xx 처리의 후속 변경은 EXP-088/ADR-0079에 기록했다.
-- `PayPalRestClientFailureTest`(2건 추가): 토큰 실패 감싸기, 빈 서명 헤더가 닫힌 포트에서도 호출 없이 검증 실패로 끝남.
-- `PayPalIntegrationTestSupport`(대역): 같은 Request-Id 재생(생성, authorize), 알 수 없는 ID의 404, 중복 authorize와 capture의 422, 환불 누계 검사(초과, 전액 환불 뒤), 기본 생성 응답을 `PAYER_ACTION_REQUIRED`와 `payer-action`으로, capture 뒤 주문 조회에 `authorizations[]` CAPTURED 추가.
-- `PayPalDoubleContractTest`(atlas-application, n=3 tests): 대역이 위 규칙을 따르는지 Spring context 없이 고정한다.
-- `.github/workflows/paypal-sandbox-contract.yml`: 6번 단계로 "알 수 없는 주문 ID 조회 → 404 `RESOURCE_NOT_FOUND`" 추가. 비용은 GET 1회이고 결정적이다. 대역이 의존하는 가정 하나를 실제로 확인한다. 이 워크플로는 `workflow_dispatch`(수동)만 받고 PR 이벤트가 없으므로 포크 PR이 secret을 받을 일이 없다. secret이 없으면 전체를 건너뛴다. 필수 검사 세 개(`Markdown lint`, `PR checklist`, `Java 25 and PostgreSQL integration checks`)와 무관하다. 추가한 단계를 `run` 스크립트째 실제 Sandbox에 1회 돌려 통과를 확인했다(GitHub Actions에서는 돌리지 않았다).
+- `PayPalSandboxResponseReplayTest`(atlas-payment, 10건): 초기 실험 당시 저장한 실제 응답을 로컬 HTTP 서버로 재생해 `PayPalRestClient`가 읽는 필드와 상태를 고정했다. 주문 승인 전/후, authorize 뒤, capture 뒤, 부분 환불 뒤 조회, 표현형/최소형 응답, 가짜 서명의 `FAILURE`, 초기 구현의 404/422/400 예외 처리(6건)를 포함한다. 4xx 처리의 후속 변경은 EXP-088/ADR-0079에 기록했다
+- `PayPalRestClientFailureTest`(2건 추가): 토큰 실패 감싸기, 빈 서명 헤더가 닫힌 포트에서도 호출 없이 검증 실패로 끝남
+- `PayPalIntegrationTestSupport`(대역): 같은 Request-Id 재생(생성, authorize), 알 수 없는 ID의 404, 중복 authorize와 capture의 422, 환불 누계 검사(초과, 전액 환불 뒤), 기본 생성 응답을 `PAYER_ACTION_REQUIRED`와 `payer-action`으로, capture 뒤 주문 조회에 `authorizations[]` CAPTURED 추가
+- `PayPalDoubleContractTest`(atlas-application, n=3 tests): 대역이 위 규칙을 따르는지 Spring context 없이 고정한다
+- `.github/workflows/paypal-sandbox-contract.yml`: 6번 단계로 "알 수 없는 주문 ID 조회 → 404 `RESOURCE_NOT_FOUND`" 추가. 비용은 GET 1회이고 결정적이다. 대역이 의존하는 가정 하나를 실제로 확인한다. 이 워크플로는 `workflow_dispatch`(수동)만 받고 PR 이벤트가 없으므로 포크 PR이 secret을 받을 일이 없다. secret이 없으면 전체를 건너뛴다. 필수 검사 세 개(`Markdown lint`, `PR checklist`, `Java 25 and PostgreSQL integration checks`)와 무관하다. 추가한 단계를 `run` 스크립트째 실제 Sandbox에 1회 돌려 통과를 확인했다(GitHub Actions에서는 돌리지 않았다)
 
 ## 성공 기준별로 확인한 정도
 
@@ -200,17 +200,17 @@ webhook 컨트롤러는 서명 헤더 5개가 있기만 하면(빈 값 포함) �
 
 ### Confounder와 음성 통제
 
-- `uptime`을 probe 전후 기록했다. 1분 load average는 실행 중 23.12–45.82, 5분은 19.34–37.60, 15분은 11.48–34.43이었다. 공유 호스트 부하가 높아 응답 시간은 비교하지 않았고 status/body shape만 사용했다.
-- no-change control은 기존 17자/`ORDER-UUID`/1자 unknown-order GET 셀을 반복한 것이다(각 n=5, 404 동일).
-- 음성/정상 통제는 mock 없는 승인 주문 authorize/capture/refund가 각각 n=3 HTTP 201 `COMPLETED`, replay가 n=3 HTTP 200인 셀이다. 모의 거절 뒤 GET `APPROVED` 또는 authorization `CREATED`여서 거절 mock이 자원을 바꾸지 않았음을 확인했다.
-- `INTERNAL_SERVER_ERROR`는 의도한 500 양성 통제다. 임의 이름의 status/rate mock은 403 빈 본문이므로 429/PENDING/DENIED 응답으로 세지 않았다.
-- Sandbox 부수 효과: PENDING/DENIED status-name mock 뒤 no-mock authorize를 수행한 6개 control 주문(n=6, 각각 USD 1.00)은 authorization `CREATED` 상태로 남았다. capture/refund는 하지 않았고 IDs는 저장·출력하지 않아 이 실행에서 void cleanup도 하지 않았다. 실제 결제나 Live 호출은 없었다.
+- `uptime`을 probe 전후 기록했다. 1분 load average는 실행 중 23.12–45.82, 5분은 19.34–37.60, 15분은 11.48–34.43이었다. 공유 호스트 부하가 높아 응답 시간은 비교하지 않았고 status/body shape만 사용했다
+- no-change control은 기존 17자/`ORDER-UUID`/1자 unknown-order GET 셀을 반복한 것이다(각 n=5, 404 동일)
+- 음성/정상 통제는 mock 없는 승인 주문 authorize/capture/refund가 각각 n=3 HTTP 201 `COMPLETED`, replay가 n=3 HTTP 200인 셀이다. 모의 거절 뒤 GET `APPROVED` 또는 authorization `CREATED`여서 거절 mock이 자원을 바꾸지 않았음을 확인했다
+- `INTERNAL_SERVER_ERROR`는 의도한 500 양성 통제다. 임의 이름의 status/rate mock은 403 빈 본문이므로 429/PENDING/DENIED 응답으로 세지 않았다
+- Sandbox 부수 효과: PENDING/DENIED status-name mock 뒤 no-mock authorize를 수행한 6개 control 주문(n=6, 각각 USD 1.00)은 authorization `CREATED` 상태로 남았다. capture/refund는 하지 않았고 IDs는 저장·출력하지 않아 이 실행에서 void cleanup도 하지 않았다. 실제 결제나 Live 호출은 없었다
 
 ## 후속 제안 결정
 
-- 특정 4xx의 확정 분류는 이미 EXP-088/ADR-0079에서 범위를 정했다. 여기서 추가 분류를 제안하지 않는다.
-- 지급 클라이언트 token 실패 wrapping은 결제 범위 밖으로 결정한다. 대안은 지급 API 전용 실패·응답 실험(EXP-073)이며, 결제 클라이언트가 payout endpoint를 호출하는 코드 변경이 생기면 재검토한다.
-- 구매자 계약 검사는 PR 필수 CI가 아니라 수동 실행으로 결정했다. 자격 증명과 UI를 쓰는 대안이며, 재검토 조건은 서로 다른 runner 3회 연속 승인·취소 성공이다.
+- 특정 4xx의 확정 분류는 이미 EXP-088/ADR-0079에서 범위를 정했다. 여기서 추가 분류를 제안하지 않는다
+- 지급 클라이언트 token 실패 wrapping은 결제 범위 밖으로 결정한다. 대안은 지급 API 전용 실패·응답 실험(EXP-073)이며, 결제 클라이언트가 payout endpoint를 호출하는 코드 변경이 생기면 재검토한다
+- 구매자 계약 검사는 PR 필수 CI가 아니라 수동 실행으로 결정했다. 자격 증명과 UI를 쓰는 대안이며, 재검토 조건은 서로 다른 runner 3회 연속 승인·취소 성공이다
 
 ## 재실행 결과 (2026-11-26, [Issue #707](https://github.com/Neo1228/ATLAS/issues/707))
 

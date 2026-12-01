@@ -1,6 +1,6 @@
 # EXP-115: 실 데이터 규모에서 판매자 락 안 환불·정산서·성장 표 질의가 이력에 비례하는 곳의 측정 기반 수정
 
-- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 합성 원장 항목 970만 행). 가설·반증 조건·쓰기 예산·판정 규칙은 첫 시간 측정 전에 커밋(이 브랜치의 첫 커밋 `docs(experiments): EXP-115 가설과 반증 조건·쓰기 예산을 측정 전에 등록한다`, 16:08, 첫 시간 측정 16:13). 결과: Ac(기간 조건 + 배분 날짜)와 Ae(쓰기 경로 밖 잔액 마감 + 꼬리)를 V10으로 채택, A1·Aa·Ab·Ad·Ad16은 쓰기 예산 탈락으로 기각. 리뷰 뒤 마감 경계를 xid 스냅숏으로 바꾸고(추가 사전 등록 H10·H11) 새 데이터셋에서 다시 측정. 후속([#727](https://github.com/Neo1228/ATLAS/issues/727), 추가 사전 등록 2 H12~H14): 동시성 8 쓰기 칸을 대칭 하네스로 다시 측정. V10 + worker는 V9 대비 예산 안이었고(n=5~6), 등록 쌍의 W8·W8s 차이는 등록 하네스가 Ae 칸 앞에만 둔 작업으로 재현. worker는 판매자 락을 잡지 않았고, 칸 p50 기여분은 최대 2.3%.
+- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 합성 원장 항목 970만 행). 가설·반증 조건·쓰기 예산·판정 규칙은 첫 시간 측정 전에 커밋(이 브랜치의 첫 커밋 `docs(experiments): EXP-115 가설과 반증 조건·쓰기 예산을 측정 전에 등록한다`, 16:08, 첫 시간 측정 16:13). 결과: Ac(기간 조건 + 배분 날짜)와 Ae(쓰기 경로 밖 잔액 마감 + 꼬리)를 V10으로 채택, A1·Aa·Ab·Ad·Ad16은 쓰기 예산 탈락으로 기각. 리뷰 뒤 마감 경계를 xid 스냅숏으로 바꾸고(추가 사전 등록 H10·H11) 새 데이터셋에서 다시 측정. 후속([#727](https://github.com/Neo1228/ATLAS/issues/727), 추가 사전 등록 2 H12~H14): 동시성 8 쓰기 칸을 대칭 하네스로 다시 측정. V10 + worker는 V9 대비 예산 안이었고(n=5~6), 등록 쌍의 W8·W8s 차이는 등록 하네스가 Ae 칸 앞에만 둔 작업으로 재현. worker는 판매자 락을 잡지 않았고, 칸 p50 기여분은 최대 2.3%
 - 날짜: 2026-11-27
 - 관련: [#723](https://github.com/Neo1228/ATLAS/issues/723), [#727](https://github.com/Neo1228/ATLAS/issues/727), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md), [EXP-080](EXP-080-seller-statement-index.md), [EXP-112](EXP-112-queue-wakeup-lock-crossdb-alternatives.md), [EXP-113](EXP-113-account-notification-delivery-and-audit-stream.md), [ADR-0103](../02-decisions/adr/ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md)
 
@@ -60,13 +60,13 @@ Ad의 잠금 순서: capture는 판매자 1명, 환불·지급은 판매자 advi
 | W8s | capture, 1m 판매자 고정(같은 판매자 동시 쓰기) | 8 | 10 |
 | K8 | 판매자 2명 checkout(배경 판매자 20명 중 2명, 항목 8개를 한 문장에 무작위 판매자 순서로 + 배분 2행) | 8 | 10 |
 
-- 쓰기 칸 전에 `CHECKPOINT`(모든 암이 같은 전체 페이지 쓰기 조건에서 시작), 뒤에 적재 시각 이후 행 삭제 + `VACUUM`(원장 크기 고정). Ad·Ad16은 쓰기 칸 뒤 잔액 행 = 원장 합산을 판매자 전체에서 비교(불일치 수)한 뒤 기준 잔액으로 복원.
-- 지표: tps, p50·p95·p99(트랜잭션 로그), WAL 바이트/트랜잭션(`pg_current_wal_lsn` 차), 실패(교착) 수, 인덱스 크기(`pg_relation_size`).
-- Ac는 A0와 문장·인덱스가 다른 칸(S100k, S1m, K8)만 측정(환불·capture 문장과 항목 인덱스가 A0와 같다). 음성 대조 Adrow는 K8만 5 run(라운드 밖, 같은 잠금 구간).
-- 라운드 5회, 라운드 안에서 모든 암을 연달아(홀수 라운드 A0 → Ac → Ab → Aa → A1 → Ad → Ad16, 짝수 라운드 역순). 같은 라운드 안의 A0 대비 비를 라운드마다 구하고 5개 비의 중앙값으로 판정.
-- 결과 정확성(시간 측정 밖): 암마다 판매자 7명(목표 4 + 배경 3) × 기간 3개(최근 30일, 전체, 400~370일 전)의 합계·행 페이지와 잔액·보류 출력이 A0와 글자 그대로 같은지.
-- 병렬 질의(H8): 1m 판매자 정산서 독자 c = 4(14초)를 돌리는 2초 뒤 capture c = 4(10초). 독자 스크립트만 `SET LOCAL max_parallel_workers_per_gather = 0` 유무로 바꿔 5쌍. A0 상태와 채택 암 상태에서 각각. 독자 없이 정산서만(S100k, S1m) 같은 두 설정으로 5쌍.
-- 성장 표 전수 조사(H9): 주문·주문 항목·결제·환불·배송·웹훅·이벤트 로그·outbox·감사 로그·장바구니·재고 예약 질의를 코드에서 모두 목록으로 만들고, 별도 컨테이너(`atlasexp=sweep`)의 큰 데이터(크기·분포·근거를 표로)에서 `EXPLAIN (ANALYZE, BUFFERS)`를 이력 크기 두 지점에서 측정.
+- 쓰기 칸 전에 `CHECKPOINT`(모든 암이 같은 전체 페이지 쓰기 조건에서 시작), 뒤에 적재 시각 이후 행 삭제 + `VACUUM`(원장 크기 고정). Ad·Ad16은 쓰기 칸 뒤 잔액 행 = 원장 합산을 판매자 전체에서 비교(불일치 수)한 뒤 기준 잔액으로 복원
+- 지표: tps, p50·p95·p99(트랜잭션 로그), WAL 바이트/트랜잭션(`pg_current_wal_lsn` 차), 실패(교착) 수, 인덱스 크기(`pg_relation_size`)
+- Ac는 A0와 문장·인덱스가 다른 칸(S100k, S1m, K8)만 측정(환불·capture 문장과 항목 인덱스가 A0와 같다). 음성 대조 Adrow는 K8만 5 run(라운드 밖, 같은 잠금 구간)
+- 라운드 5회, 라운드 안에서 모든 암을 연달아(홀수 라운드 A0 → Ac → Ab → Aa → A1 → Ad → Ad16, 짝수 라운드 역순). 같은 라운드 안의 A0 대비 비를 라운드마다 구하고 5개 비의 중앙값으로 판정
+- 결과 정확성(시간 측정 밖): 암마다 판매자 7명(목표 4 + 배경 3) × 기간 3개(최근 30일, 전체, 400~370일 전)의 합계·행 페이지와 잔액·보류 출력이 A0와 글자 그대로 같은지
+- 병렬 질의(H8): 1m 판매자 정산서 독자 c = 4(14초)를 돌리는 2초 뒤 capture c = 4(10초). 독자 스크립트만 `SET LOCAL max_parallel_workers_per_gather = 0` 유무로 바꿔 5쌍. A0 상태와 채택 암 상태에서 각각. 독자 없이 정산서만(S100k, S1m) 같은 두 설정으로 5쌍
+- 성장 표 전수 조사(H9): 주문·주문 항목·결제·환불·배송·웹훅·이벤트 로그·outbox·감사 로그·장바구니·재고 예약 질의를 코드에서 모두 목록으로 만들고, 별도 컨테이너(`atlasexp=sweep`)의 큰 데이터(크기·분포·근거를 표로)에서 `EXPLAIN (ANALYZE, BUFFERS)`를 이력 크기 두 지점에서 측정
 
 측정 경로는 데이터와 암, 칸, 예산 판정의 순서.
 
@@ -128,8 +128,8 @@ flowchart LR
 
 리뷰에서 나온 결함: 마감 경계가 `pg_stat_activity`의 `backend_xid IS NOT NULL`인 세션의 `xact_start`를 썼는데, 슈퍼유저나 `pg_read_all_stats`가 아닌 역할은 다른 역할 세션의 `xact_start`를 조회 불가여서(NULL) 그 세션의 미커밋 항목을 커서 아래로 넘길 가능(5분 안전 지연만 막음). 고친 설계(V10·`SettlementBalanceCheckpointRepository`):
 
-- 경계는 역할과 무관한 트랜잭션 번호로 결정. 마감 한 번이 (그 트랜잭션 시작 시각 − 안전 지연의 UUIDv7 하한, 자기 xid)를 pending으로 남기고, 다음 마감은 `pg_snapshot_xmin(pg_current_snapshot())`이 그 xid를 넘었을 때만 커서를 pending까지 이동.
-- `settlement_entry.entry_id` 기본값을 `uuidv7()`에서 `settlement_entry_next_id()`(xid를 먼저 받고 시계를 읽음)로 변경. 트랜잭션의 첫 쓰기가 항목이면 기본값(시계)이 heap 삽입(xid 배정)보다 먼저 계산되는 틈. 쓰기 경로 변화: 항목 행마다 SQL 함수 1회.
+- 경계는 역할과 무관한 트랜잭션 번호로 결정. 마감 한 번이 (그 트랜잭션 시작 시각 − 안전 지연의 UUIDv7 하한, 자기 xid)를 pending으로 남기고, 다음 마감은 `pg_snapshot_xmin(pg_current_snapshot())`이 그 xid를 넘었을 때만 커서를 pending까지 이동
+- `settlement_entry.entry_id` 기본값을 `uuidv7()`에서 `settlement_entry_next_id()`(xid를 먼저 받고 시계를 읽음)로 변경. 트랜잭션의 첫 쓰기가 항목이면 기본값(시계)이 heap 삽입(xid 배정)보다 먼저 계산되는 틈. 쓰기 경로 변화: 항목 행마다 SQL 함수 1회
 
 | ID | 가설 | 반증 조건 |
 |---|---|---|
@@ -142,9 +142,9 @@ flowchart LR
 
 남은 질문: 등록 쌍(라운드 121~125)에서 W8·W8s의 Ae p50이 A0의 1.147배·1.639배(n=2). 측정 전에 확인한 사실:
 
-- 항목 id 기본값만 바꾼 진단(라운드 131~146)은 이미 c = 8(`run_cell.sh … 8 10`, 36 run 모두 clients 열 8). 그래서 c = 8로 다시 재실행 배제. 다만 그 진단은 칸 뒤에 마감과 원장 비교를 하지 않아서 등록 하네스와 상이.
-- 등록 라운드 121~125의 칸 안에서는 마감 worker 미실행(`correctness.log`의 Ae 30줄 모두 `loop=0`). 등록 하네스는 Ae 칸 뒤에만 `e_fold2()` 두 번과 원장 전체 비교(`check_e.sql`, 항목 970만 행 집계)를 돌렸고, A0 칸 뒤에는 정리만 수행. 그래서 Ae 쓰기 칸은 그 작업 바로 뒤에, A0 쓰기 칸은 정리 바로 뒤에 시작.
-- 운영 worker(`SettlementBalanceCheckpointWorker`)는 10초 고정 지연으로 돌고, 한 주기에 `foldOnce(50,000, 5분)`를 최대 20번 부르며, batch마다 트랜잭션을 하나 사용. 마감 코드 3파일에 `advisory` 호출은 0건(`git grep -n -i advisory`). 판매자 락은 `SettlementJournalRepository`에만 위치. capture와 checkout 쓰기는 마감 표를 읽기·쓰기 전무.
+- 항목 id 기본값만 바꾼 진단(라운드 131~146)은 이미 c = 8(`run_cell.sh … 8 10`, 36 run 모두 clients 열 8). 그래서 c = 8로 다시 재실행 배제. 다만 그 진단은 칸 뒤에 마감과 원장 비교를 하지 않아서 등록 하네스와 상이
+- 등록 라운드 121~125의 칸 안에서는 마감 worker 미실행(`correctness.log`의 Ae 30줄 모두 `loop=0`). 등록 하네스는 Ae 칸 뒤에만 `e_fold2()` 두 번과 원장 전체 비교(`check_e.sql`, 항목 970만 행 집계)를 돌렸고, A0 칸 뒤에는 정리만 수행. 그래서 Ae 쓰기 칸은 그 작업 바로 뒤에, A0 쓰기 칸은 정리 바로 뒤에 시작
+- 운영 worker(`SettlementBalanceCheckpointWorker`)는 10초 고정 지연으로 돌고, 한 주기에 `foldOnce(50,000, 5분)`를 최대 20번 부르며, batch마다 트랜잭션을 하나 사용. 마감 코드 3파일에 `advisory` 호출은 0건(`git grep -n -i advisory`). 판매자 락은 `SettlementJournalRepository`에만 위치. capture와 checkout 쓰기는 마감 표를 읽기·쓰기 전무
 
 | 암 | 내용 |
 |---|---|
@@ -177,11 +177,11 @@ flowchart LR
 
 ### 조건과 실행 상태
 
-- 데이터: 위 "데이터"와 동일(적재 6분 41초, 잠금 안).
-- 잠금 구간(`measure-lock.sh`, 태그 `scale`): 적재 15:45~15:52, 라운드 1·2 16:13~16:49, 라운드 3(+Adrow) 17:00~, 라운드 4(+H8), 라운드 5. 각 run의 load1(전/후)과 다른 라벨 컨테이너의 CPU를 run 줄마다 기록. 오염 표시 규칙은 사전 등록대로 load1 > 12이고, 다른 라벨 스택은 "있으면"이 아니라 "run 시작 때 CPU 50% 초과면" 오염으로 표시했다(첫 시간 run 전에 변경. 등록 문장은 "있으면"이었으나 sweep 컨테이너가 쉬는 동안에도 떠 있어 모든 run이 오염으로 표시되는 문제였다).
-- **공변량(등록 밖)**: 라벨 없는 다른 스택이 호스트에 존재(사용자의 `atlas-prodlike-*` 9개, `atlas-application-1`, `aip-*`). 16:01 표본에서 `atlas-application-1`이 310% CPU를 사용. 그래서 A0의 절대값이 EXP-114보다 상회(예: 환불 분개 100k p50 649 ms 대 EXP-114 191 ms). 판정은 같은 라운드 안 A0 대비 비(쌍)와 버퍼 수 기준.
-- **하네스 결함 2건(시간 run 전에 발견)**: macOS `/bin/bash` 3.2에 연관 배열이 없어 첫 잠금 구간(16:11)의 상태 전환이 모두 실패했고 run 0건으로 종료(고친 뒤 16:13부터 다시). 상태 전환 출력의 NOTICE 줄을 실패로 읽던 검사도 수정.
-- Ae는 라운드 1·2 결과(Aa·Ab·Ad·Ad16 모두 쓰기 예산 탈락)를 본 뒤 사전 등록 규칙 3("아무 암도 통과하지 못하면 Ae를 설계·측정")에 따라 설계했고, 라운드 3~5에서 같은 예산으로 측정(라운드 1·2에는 없음).
+- 데이터: 위 "데이터"와 동일(적재 6분 41초, 잠금 안)
+- 잠금 구간(`measure-lock.sh`, 태그 `scale`): 적재 15:45~15:52, 라운드 1·2 16:13~16:49, 라운드 3(+Adrow) 17:00~, 라운드 4(+H8), 라운드 5. 각 run의 load1(전/후)과 다른 라벨 컨테이너의 CPU를 run 줄마다 기록. 오염 표시 규칙은 사전 등록대로 load1 > 12이고, 다른 라벨 스택은 "있으면"이 아니라 "run 시작 때 CPU 50% 초과면" 오염으로 표시했다(첫 시간 run 전에 변경. 등록 문장은 "있으면"이었으나 sweep 컨테이너가 쉬는 동안에도 떠 있어 모든 run이 오염으로 표시되는 문제였다)
+- **공변량(등록 밖)**: 라벨 없는 다른 스택이 호스트에 존재(사용자의 `atlas-prodlike-*` 9개, `atlas-application-1`, `aip-*`). 16:01 표본에서 `atlas-application-1`이 310% CPU를 사용. 그래서 A0의 절대값이 EXP-114보다 상회(예: 환불 분개 100k p50 649 ms 대 EXP-114 191 ms). 판정은 같은 라운드 안 A0 대비 비(쌍)와 버퍼 수 기준
+- **하네스 결함 2건(시간 run 전에 발견)**: macOS `/bin/bash` 3.2에 연관 배열이 없어 첫 잠금 구간(16:11)의 상태 전환이 모두 실패했고 run 0건으로 종료(고친 뒤 16:13부터 다시). 상태 전환 출력의 NOTICE 줄을 실패로 읽던 검사도 수정
+- Ae는 라운드 1·2 결과(Aa·Ab·Ad·Ad16 모두 쓰기 예산 탈락)를 본 뒤 사전 등록 규칙 3("아무 암도 통과하지 못하면 Ae를 설계·측정")에 따라 설계했고, 라운드 3~5에서 같은 예산으로 측정(라운드 1·2에는 없음)
 
 ### 결과 정확성 (시간 측정 밖)
 
@@ -362,9 +362,9 @@ Ae의 쓰기 경로는 A0와 같은 INSERT 문장·인덱스·트리거(V10은 �
 | W8s | 2/5 | 0.877 | 1.446 | 1.639 | 0.576 | 2.226 | FAIL |
 | K8 | 0/5 | - | - | - | - | - | - |
 
-- **K8 n=0은 하네스 결함이다**: A0 상태 전환이 배분 날짜 채움 트리거를 끄는데 새 데이터셋의 `recorded_at`이 NOT NULL이라 A0 K8이 매번 `null value in column "recorded_at"`으로 실패(errors=9, tps 0). Ae K8은 정상(깨끗한 run 3개, 1.212~2.069 ms).
-- 등록 규칙대로 깨끗한 쌍이 3개 미만이므로 판정은 n=2(W1·W8·W8s), n=0(K8)로 기록. W8·W8s의 두 쌍은 모두 Ae가 A0 뒤에 돈 홀수 라운드.
-- 마감 + 꼬리 = 원장: Ae 30칸 모두 불일치 0. 운영판 마감 2번에 0.07~1.34 s.
+- **K8 n=0은 하네스 결함이다**: A0 상태 전환이 배분 날짜 채움 트리거를 끄는데 새 데이터셋의 `recorded_at`이 NOT NULL이라 A0 K8이 매번 `null value in column "recorded_at"`으로 실패(errors=9, tps 0). Ae K8은 정상(깨끗한 run 3개, 1.212~2.069 ms)
+- 등록 규칙대로 깨끗한 쌍이 3개 미만이므로 판정은 n=2(W1·W8·W8s), n=0(K8)로 기록. W8·W8s의 두 쌍은 모두 Ae가 A0 뒤에 돈 홀수 라운드
+- 마감 + 꼬리 = 원장: Ae 30칸 모두 불일치 0. 운영판 마감 2번에 0.07~1.34 s
 
 **등록 밖 진단(라운드 131~146)**: A0와 Ae의 쓰기 경로 차이는 항목 id 기본값 하나(`uuidv7()` 대 `settlement_entry_next_id()`, 배분 트리거·인덱스는 capture 칸이 쓰지 않음)이므로, Ae 상태에서 기본값만 바꿔(D0 = `uuidv7()`, D1 = 함수) 같은 칸을 번갈아 측정.
 
@@ -384,9 +384,9 @@ Ae의 쓰기 경로는 A0와 같은 INSERT 문장·인덱스·트리거(V10은 �
 
 등록과 다른 점(판정 라운드 전에 바꿈):
 
-- 시험 라운드 200(판정 밖)에서 worker 첫 주기의 batch 일부가 측정 칸 시작 전에 종료(W8s 4개 중 1개, K8 10개 중 1개). 그래서 worker 첫 주기를 백그라운드 시작 1.5초 뒤로 보류(측정 칸 시작 뒤 1.28~1.38초). 라운드 201의 첫 hold는 이 수정 때문에 칸 하나(A0 W8)를 돈 뒤 멈췄고, 그 run은 제외.
-- 시험 라운드 200 도중 DB 시간대를 Asia/Seoul로 바꿔, worker의 batch 시각과 칸 시작·끝 시각을 같은 시계로 일치.
-- 22:31부터 칸마다 pgbench 트랜잭션 로그를 유지(측정 뒤 복사). 그래서 아래 칸 안 진단은 라운드 203 AeW 칸부터.
+- 시험 라운드 200(판정 밖)에서 worker 첫 주기의 batch 일부가 측정 칸 시작 전에 종료(W8s 4개 중 1개, K8 10개 중 1개). 그래서 worker 첫 주기를 백그라운드 시작 1.5초 뒤로 보류(측정 칸 시작 뒤 1.28~1.38초). 라운드 201의 첫 hold는 이 수정 때문에 칸 하나(A0 W8)를 돈 뒤 멈췄고, 그 run은 제외
+- 시험 라운드 200 도중 DB 시간대를 Asia/Seoul로 바꿔, worker의 batch 시각과 칸 시작·끝 시각을 같은 시계로 일치
+- 22:31부터 칸마다 pgbench 트랜잭션 로그를 유지(측정 뒤 복사). 그래서 아래 칸 안 진단은 라운드 203 AeW 칸부터
 
 칸별 값(깨끗한 run의 run별 값의 중앙값):
 
@@ -443,11 +443,11 @@ worker가 도는 0.2~0.7초 동안 쓰기 p50은 같은 칸 앞뒤 2초의 1.08~
 
 판정:
 
-- H12 ✗ 반증(등록 통계): K8 AeW/AeP p50 비 중앙값 1.201, 처리량 비 0.791(n=5). W8 0.678(n=6)과 W8s 0.920(n=4)은 통과. worker 세션의 advisory 락 표본은 0. 칸 안 진단으로 본 worker의 칸 p50 기여는 최대 1.7%(K8). 탈락은 worker 기여가 2% 안인 쌍의 라운드별 폭(0.52~2.53) 안.
-- H13 ✓ 지지(등록 범위): AeP/A0 W8 0.835(n=6), W8s 0.614(n=4), K8 0.761(n=5). 확장 라운드를 더하면 W8s가 1.174(n=7)로 탈락(아래 민감도, 두 암의 W8s p50 중앙값은 같음).
-- H14 ✓ 지지: W8s AeC/AeP 1.621(n=4), K8 1.601(n=4). W8은 1.071(n=6, 0.31~1.86).
-- 운영 구성(V10 + worker)과 V9의 비교 AeW/A0: W8 0.543(n=6), W8s 0.878(n=5), K8 1.054(n=6)로 모두 예산 안. 판정 규칙 2의 조건(H12 지지)은 등록 통계로는 미성립. 그래서 D-183·ADR-0104의 근거 `n=2`는 이 비교와 칸 안 진단으로 바꾸고, H12 탈락을 그 문서에 함께 기록.
-- 판정 규칙 1(H12 반증이면 batch·주기를 바꿔 다시 잰다)은 미실행. 규칙은 칸 쌍 통계가 worker 탓을 가려낸다고 가정. 하지만 AeW/AeP 쌍의 라운드별 폭이 0.52~2.53이어서 n=5로는 2% 효과를 미판별. 직접 잰 기여(최대 2.3%)는 예산 10%의 4분의 1 아래. 설정을 바꿔 다시 재도 같은 잡음 안의 값만 확보. 그래서 worker 설정(10초, 50,000 × 20)은 그대로 둔다(✓ 결정(가정)). 재검토 조건은 플랫폼 항목 쓰기가 이 측정 범위(사전 쓰기 기준 초당 약 1.6만~4.9만 항목, 주기당 0.22~0.74초)를 넘을 때. 그때 같은 칸 안 진단으로 주기 창의 p50 비와 칸 기여를 다시 측정.
+- H12 ✗ 반증(등록 통계): K8 AeW/AeP p50 비 중앙값 1.201, 처리량 비 0.791(n=5). W8 0.678(n=6)과 W8s 0.920(n=4)은 통과. worker 세션의 advisory 락 표본은 0. 칸 안 진단으로 본 worker의 칸 p50 기여는 최대 1.7%(K8). 탈락은 worker 기여가 2% 안인 쌍의 라운드별 폭(0.52~2.53) 안
+- H13 ✓ 지지(등록 범위): AeP/A0 W8 0.835(n=6), W8s 0.614(n=4), K8 0.761(n=5). 확장 라운드를 더하면 W8s가 1.174(n=7)로 탈락(아래 민감도, 두 암의 W8s p50 중앙값은 같음)
+- H14 ✓ 지지: W8s AeC/AeP 1.621(n=4), K8 1.601(n=4). W8은 1.071(n=6, 0.31~1.86)
+- 운영 구성(V10 + worker)과 V9의 비교 AeW/A0: W8 0.543(n=6), W8s 0.878(n=5), K8 1.054(n=6)로 모두 예산 안. 판정 규칙 2의 조건(H12 지지)은 등록 통계로는 미성립. 그래서 D-183·ADR-0104의 근거 `n=2`는 이 비교와 칸 안 진단으로 바꾸고, H12 탈락을 그 문서에 함께 기록
+- 판정 규칙 1(H12 반증이면 batch·주기를 바꿔 다시 잰다)은 미실행. 규칙은 칸 쌍 통계가 worker 탓을 가려낸다고 가정. 하지만 AeW/AeP 쌍의 라운드별 폭이 0.52~2.53이어서 n=5로는 2% 효과를 미판별. 직접 잰 기여(최대 2.3%)는 예산 10%의 4분의 1 아래. 설정을 바꿔 다시 재도 같은 잡음 안의 값만 확보. 그래서 worker 설정(10초, 50,000 × 20)은 그대로 둔다(✓ 결정(가정)). 재검토 조건은 플랫폼 항목 쓰기가 이 측정 범위(사전 쓰기 기준 초당 약 1.6만~4.9만 항목, 주기당 0.22~0.74초)를 넘을 때. 그때 같은 칸 안 진단으로 주기 창의 p50 비와 칸 기여를 다시 측정
 
 **민감도: 확장 라운드 207~209 포함(22:54~23:15, 등록 판정에는 쓰지 않음).** 모든 비교가 이미 4쌍 이상이어서 등록 규칙상 확장은 불필요. 그런데 미리 걸어 둔 실행이라 실행. 9라운드 쌍 중앙값은 다음과 동일. AeP/A0 W8 0.818(n=8), W8s 1.174(n=7, 탈락. 207~209는 1.42·1.30·1.24), K8 0.929(n=8). AeW/AeP W8 0.762, W8s 0.939, K8 1.069(모두 통과). AeW/A0 W8 0.840, W8s 1.124(n=8, 탈락), K8 1.037. AeC/AeP W8 1.096, W8s 1.344(n=7), K8 1.415(n=6). W8s의 AeP/A0 탈락도 쌍 짝짓기의 잡음. 깨끗한 run의 W8s p50 중앙값은 A0 0.927 ms(n=9, 범위 0.743~2.936)와 AeP 0.930 ms(n=7, 범위 0.791~1.319)로 동일. 칸 안 진단(각 칸 n=7)의 주기 창 비 중앙값은 1.551·1.433·1.506, 칸 p50 기여 최대는 1.023·1.018·1.018, 같은 칸 다른 창의 중앙값은 1.047·1.153·1.051로 등록 범위와 같은 결론. 이 호스트에서 10초 칸 쌍 비는 한 방향 10% 판정을 n=6~9로도 안정적 판정 불가. 그래서 H13·H10의 c = 8 지지는 "칸 쌍 중앙값이 등록 범위에서 예산 안이고, 9라운드에서는 W8s가 잡음 안에서 흔들린다"로 해석.
 
@@ -511,9 +511,9 @@ V4·V8이 고친 질의(대기 승인 재개, 지급 claim, tombstone 정리, �
 
 새 시험 `SellerLedgerBoundedReadIntegrationTest` 8건: 배분 날짜 트리거(앱이 다른 값을 넘겨도 분개 값), 정산서 `[from, to)` 경계, 정산서 기간 읽기 버퍼가 판매자 이력 400 → 1,600건에서 합계 26 → 27, 행 11 → 12, 흩어진 판매자 checkout 배분 이력 50 → 200건에서 행 14 → 14(아래 M3), 마감 뒤 판매자 잔액 버퍼가 이력 400건 판매자 6, 1,600건 판매자 6, 다른 DB 역할의 미커밋 항목을 마감이 넘지 않음, 첫 쓰기가 항목인 트랜잭션의 시계·xid 틈, 롤백 스크립트. 기존 `SettlementLedgerAuditIntegrationTest` 2건(점검 3개 추가, 주입 3개 추가), `SettlementStatementIntegrationTest` 4건, `SettlementFeeReservePayoutIntegrationTest` 20건(노출 지표 포함), `SettlementLedgerGuardIntegrationTest` 8건이 변경 후 통과. 새 시험은 변경 전 코드에서는 V10 열·표가 없어 실행되지 않으므로, 변경 전 동작은 아래 변이(새 스키마 위에 옛 질의)와 M9(마감 경계 코드 3파일을 마감 경계 수정 전 커밋 `1488a60f`의 것으로 되돌림)로 확인.
 
-- **다른 역할 시험**(`foldNeverPassesAnUncommittedEntryOfAWriterUnderAnotherRole`): 쓰기는 `ledger_writer_probe`로 로그인한 별도 연결에서 분개·항목을 넣고 미커밋. 마감은 앱 연결이지만 트랜잭션 안에서 `SET LOCAL ROLE ledger_fold_probe`(슈퍼유저 아님)로 네 번 실행. 커서가 그 미커밋 항목 id 이하인지, 커밋 뒤 마감 + 꼬리 = 원장인지 판단. 마감 수정 전 코드(M9)에서 실패.
-- **첫 쓰기 틈 시험**(`anEntryThatIsItsTransactionsFirstWriteHasItsXidBeforeItsIdClock`): 시험 전용 BEFORE INSERT 트리거가 기본값(id)을 계산한 뒤 heap 삽입 전에 advisory 잠금에서 쓰기를 정지. 그동안 마감이 네 번 실행. PostgreSQL 18.6에서 BEFORE 트리거 시점의 `pg_current_xact_id_if_assigned()`는 그 트랜잭션의 첫 행에서 NULL(실험 컨테이너에서 확인). 그래서 `uuidv7()` 기본값(M10)이면 xid 없는 쓰기를 마감이 기다리지 않고 통과.
-- **M3 시험**(`statementRowsDoNotReadTheSellersScatteredCheckoutHistory`): 판매자 checkout 배분 한 건마다 다른 판매자 배분 99건을 같은 문장에서 사이에 넣어 판매자 배분을 페이지마다 흩고(운영 모양), 기간 밖 플랫폼 checkout 5만 건과 기간 안 2만 건을 축적. 몰아 넣은 이력에서는 판매자 배분 전체가 몇 페이지라 M3가 잔존(이전 run: 행 362 → 434, 기간 안 플랫폼 2만 건만 쌓았을 때). 흩은 뒤 M3에서 행 365 → 1,822 버퍼(올바른 질의 14 → 14).
+- **다른 역할 시험**(`foldNeverPassesAnUncommittedEntryOfAWriterUnderAnotherRole`): 쓰기는 `ledger_writer_probe`로 로그인한 별도 연결에서 분개·항목을 넣고 미커밋. 마감은 앱 연결이지만 트랜잭션 안에서 `SET LOCAL ROLE ledger_fold_probe`(슈퍼유저 아님)로 네 번 실행. 커서가 그 미커밋 항목 id 이하인지, 커밋 뒤 마감 + 꼬리 = 원장인지 판단. 마감 수정 전 코드(M9)에서 실패
+- **첫 쓰기 틈 시험**(`anEntryThatIsItsTransactionsFirstWriteHasItsXidBeforeItsIdClock`): 시험 전용 BEFORE INSERT 트리거가 기본값(id)을 계산한 뒤 heap 삽입 전에 advisory 잠금에서 쓰기를 정지. 그동안 마감이 네 번 실행. PostgreSQL 18.6에서 BEFORE 트리거 시점의 `pg_current_xact_id_if_assigned()`는 그 트랜잭션의 첫 행에서 NULL(실험 컨테이너에서 확인). 그래서 `uuidv7()` 기본값(M10)이면 xid 없는 쓰기를 마감이 기다리지 않고 통과
+- **M3 시험**(`statementRowsDoNotReadTheSellersScatteredCheckoutHistory`): 판매자 checkout 배분 한 건마다 다른 판매자 배분 99건을 같은 문장에서 사이에 넣어 판매자 배분을 페이지마다 흩고(운영 모양), 기간 밖 플랫폼 checkout 5만 건과 기간 안 2만 건을 축적. 몰아 넣은 이력에서는 판매자 배분 전체가 몇 페이지라 M3가 잔존(이전 run: 행 362 → 434, 기간 안 플랫폼 2만 건만 쌓았을 때). 흩은 뒤 M3에서 행 365 → 1,822 버퍼(올바른 질의 14 → 14)
 
 | 변이 | 결과(시험 8건 + 원장 점검 2건) |
 |---|---|
@@ -536,11 +536,11 @@ V4·V8이 고친 질의(대기 승인 재개, 지급 claim, tombstone 정리, �
 
 동시성 8 worker 측정(라운드 200~206, 새 컨테이너 `atlasexp=foldc`, 같은 생성기, V1~V9 + X1·Ae 설정, `shared_preload_libraries=pg_stat_statements`, `pg_stat_statements.track=all`)에 쓴 것:
 
-- 상태 전환: A0는 배분 `(seller_id, journal_id)` 인덱스, 채움 트리거 끔, `ALTER TABLE settlement_seller_allocation ALTER COLUMN recorded_at DROP NOT NULL`, `entry_id` 기본값 `uuidv7()`. Ae는 `(seller_id, recorded_at, journal_id)` 인덱스, 트리거 켬, `SET NOT NULL`, 기본값 `settlement_entry_next_id()`. 전환 뒤 `VACUUM ANALYZE settlement_entry`, `VACUUM ANALYZE settlement_seller_allocation`.
-- 마감 mirror: `k_fold_once(p_batch int, p_lag interval) RETURNS boolean`(plpgsql)은 `SELECT entry_id FROM settlement_balance_cursor FOR UPDATE SKIP LOCKED` → 없으면 false → `SELECT pending_entry_id, pending_xid IS NOT NULL AND pg_snapshot_xmin(pg_current_snapshot()) > pending_xid … WHERE pending_entry_id IS NOT NULL` → pending이 있고 안 끝났으면 false → pending > 커서이면 `SELECT entry_id FROM settlement_entry WHERE entry_id >= 커서 AND entry_id < pending ORDER BY entry_id OFFSET p_batch LIMIT 1`(없으면 pending) → 저장소의 `fold` UPSERT 문장 그대로 → 커서 UPDATE → 경계가 pending이 아니면 true → `UPDATE … SET pending_entry_id = (uuidv7((now() - p_lag) - clock_timestamp())의 밀리초 하한), pending_xid = pg_current_xact_id()` → false. `k_worker_run(p_batch, p_max, p_lag)`(프로시저)는 `k_fold_once`를 최대 `p_max`번 부르고 매번 `COMMIT` 수행. 각 batch에 `RAISE NOTICE 'foldbatch at=<시각> sellers=<UPSERT 행 수>'`를 유지.
-- 칸 하나(모든 암 같음): `pgbench -n -M prepared -c 8 -j 8 -T 10`으로 같은 스크립트를 사전 쓰기(미측정) → AeC만 `SELECT e_fold2()` 두 번 + `check_e.sql` → `CHECKPOINT` → AeW만 `CALL k_worker_run(50000, 20, interval '1 second')`(pending 기록) → `SELECT pg_stat_statements_reset()` → 백그라운드로 표본기(`PGAPPNAME=sampler`, 0.25초마다 44번: `application_name = 'pgbench'`이고 `state = 'active'`인 세션의 대기 이벤트별 수, `application_name = 'foldworker'` 세션의 `pg_locks`(virtualxid 제외), 클러스터의 `locktype = 'advisory'` 수)와 AeW worker(`PGAPPNAME=foldworker`, `pg_sleep(1.5)` → `CALL k_worker_run(50000, 20, '1 second')` → `pg_sleep(10)` → 같은 CALL)를 띄우고 측정 칸 `pgbench -n -M prepared -c 8 -j 8 -T 10 --failures-detailed --log`(시작·끝 시각 기록) → worker·표본기 대기 → `pg_stat_statements`에서 마감 표·커서·advisory 문장의 calls·rows, 마감 표 `n_tup_ins + n_tup_upd` 차 → 싼 검사 → `cleanup.sql` + `restore_e.sql`.
-- 싼 검사: 기준 커서 `bc`, 현재 커서 `cc`로 판매자마다 (마감 − 기준 마감) + Σ(항목 ≥ `cc`) = Σ(항목 ≥ `bc`)를 판단(세 계정, 양쪽 모두 PK 범위). 기준 관계(기준 마감 + Σ(항목 ≥ `bc`) = 원장)는 hold 시작과 끝에 `check_e.sql` 전체 비교로 확인. 쓰기 칸의 항목 id는 모두 `bc`(적재 시각 − 1시간)보다 커서 두 식이 동일.
-- 판정 집계: 같은 라운드에서 두 암이 모두 깨끗한 칸의 p50·처리량·p99 비를 구하고 중앙값을 산출. AeW 칸은 worker의 `foldbatch` 시각이 측정 칸의 시작과 끝 사이이고 갱신 판매자 수 합이 0보다 클 때만 집계.
+- 상태 전환: A0는 배분 `(seller_id, journal_id)` 인덱스, 채움 트리거 끔, `ALTER TABLE settlement_seller_allocation ALTER COLUMN recorded_at DROP NOT NULL`, `entry_id` 기본값 `uuidv7()`. Ae는 `(seller_id, recorded_at, journal_id)` 인덱스, 트리거 켬, `SET NOT NULL`, 기본값 `settlement_entry_next_id()`. 전환 뒤 `VACUUM ANALYZE settlement_entry`, `VACUUM ANALYZE settlement_seller_allocation`
+- 마감 mirror: `k_fold_once(p_batch int, p_lag interval) RETURNS boolean`(plpgsql)은 `SELECT entry_id FROM settlement_balance_cursor FOR UPDATE SKIP LOCKED` → 없으면 false → `SELECT pending_entry_id, pending_xid IS NOT NULL AND pg_snapshot_xmin(pg_current_snapshot()) > pending_xid … WHERE pending_entry_id IS NOT NULL` → pending이 있고 안 끝났으면 false → pending > 커서이면 `SELECT entry_id FROM settlement_entry WHERE entry_id >= 커서 AND entry_id < pending ORDER BY entry_id OFFSET p_batch LIMIT 1`(없으면 pending) → 저장소의 `fold` UPSERT 문장 그대로 → 커서 UPDATE → 경계가 pending이 아니면 true → `UPDATE … SET pending_entry_id = (uuidv7((now() - p_lag) - clock_timestamp())의 밀리초 하한), pending_xid = pg_current_xact_id()` → false. `k_worker_run(p_batch, p_max, p_lag)`(프로시저)는 `k_fold_once`를 최대 `p_max`번 부르고 매번 `COMMIT` 수행. 각 batch에 `RAISE NOTICE 'foldbatch at=<시각> sellers=<UPSERT 행 수>'`를 유지
+- 칸 하나(모든 암 같음): `pgbench -n -M prepared -c 8 -j 8 -T 10`으로 같은 스크립트를 사전 쓰기(미측정) → AeC만 `SELECT e_fold2()` 두 번 + `check_e.sql` → `CHECKPOINT` → AeW만 `CALL k_worker_run(50000, 20, interval '1 second')`(pending 기록) → `SELECT pg_stat_statements_reset()` → 백그라운드로 표본기(`PGAPPNAME=sampler`, 0.25초마다 44번: `application_name = 'pgbench'`이고 `state = 'active'`인 세션의 대기 이벤트별 수, `application_name = 'foldworker'` 세션의 `pg_locks`(virtualxid 제외), 클러스터의 `locktype = 'advisory'` 수)와 AeW worker(`PGAPPNAME=foldworker`, `pg_sleep(1.5)` → `CALL k_worker_run(50000, 20, '1 second')` → `pg_sleep(10)` → 같은 CALL)를 띄우고 측정 칸 `pgbench -n -M prepared -c 8 -j 8 -T 10 --failures-detailed --log`(시작·끝 시각 기록) → worker·표본기 대기 → `pg_stat_statements`에서 마감 표·커서·advisory 문장의 calls·rows, 마감 표 `n_tup_ins + n_tup_upd` 차 → 싼 검사 → `cleanup.sql` + `restore_e.sql`
+- 싼 검사: 기준 커서 `bc`, 현재 커서 `cc`로 판매자마다 (마감 − 기준 마감) + Σ(항목 ≥ `cc`) = Σ(항목 ≥ `bc`)를 판단(세 계정, 양쪽 모두 PK 범위). 기준 관계(기준 마감 + Σ(항목 ≥ `bc`) = 원장)는 hold 시작과 끝에 `check_e.sql` 전체 비교로 확인. 쓰기 칸의 항목 id는 모두 `bc`(적재 시각 − 1시간)보다 커서 두 식이 동일
+- 판정 집계: 같은 라운드에서 두 암이 모두 깨끗한 칸의 p50·처리량·p99 비를 구하고 중앙값을 산출. AeW 칸은 worker의 `foldbatch` 시각이 측정 칸의 시작과 끝 사이이고 갱신 판매자 수 합이 0보다 클 때만 집계
 
 ## 가설 판정 요약
 

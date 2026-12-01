@@ -44,16 +44,16 @@
 
 ## 대안과 기각 이유
 
-- 재전송 전에 PayPal에서 환불 목록을 조회해 맞춘다: 주문 조회(`GET /v2/checkout/orders/{id}`)의 환불 목록은 우리 작업과 맞출 식별자가 없다(ATLAS는 환불에 `invoice_id`·`custom_id`를 보내지 않는다). 같은 금액의 부분 환불이 둘이면 구분할 수 없다. ✗ 기각. 환불에 작업 id를 실어 보내면 다시 잰다.
-- 상한을 45일에 가깝게(예: 44일) 둔다: 문서가 45일을 무엇부터 세는지(첫 요청, 마지막 요청) 말하지 않는다. ✗ 기각.
-- 상한을 복구 창(24시간)과 같게 둔다: 같은 키 재요청이 정상적으로 쓰이는 기간(판매자의 재시도, 재큐 3회)을 막는다. ✗ 기각.
-- 문서에만 적는다: H1이 3/3으로 재현됐다. ✗ 기각.
+- 재전송 전에 PayPal에서 환불 목록을 조회해 맞춘다: 주문 조회(`GET /v2/checkout/orders/{id}`)의 환불 목록은 우리 작업과 맞출 식별자가 없다(ATLAS는 환불에 `invoice_id`·`custom_id`를 보내지 않는다). 같은 금액의 부분 환불이 둘이면 구분할 수 없다. ✗ 기각. 환불에 작업 id를 실어 보내면 다시 잰다
+- 상한을 45일에 가깝게(예: 44일) 둔다: 문서가 45일을 무엇부터 세는지(첫 요청, 마지막 요청) 말하지 않는다. ✗ 기각
+- 상한을 복구 창(24시간)과 같게 둔다: 같은 키 재요청이 정상적으로 쓰이는 기간(판매자의 재시도, 재큐 3회)을 막는다. ✗ 기각
+- 문서에만 적는다: H1이 3/3으로 재현됐다. ✗ 기각
 
 ## 결과
 
-- 첫 요청 뒤 30일이 지난 결과 불명 환불은 자동으로 끝나지 않는다. 그 수는 `NEEDS_REVIEW` 환불 job과 WARN 로그 `PayPal refund was not resent`로 보인다. 운영자는 PayPal 대시보드에서 확인한 뒤 그 환불 작업을 `POST /api/internal/payment/refunds/{id}/resolve-expired`로 완료(PayPal refund id)·실패('없음')로 닫는다([ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 2절, 처음에는 API가 없어 수동 처리였다). 이전에는 같은 키 재전송이 이 경우를 자동으로 닫았지만 45일 뒤에는 이중 환불 위험과 맞바꾼 것이었다.
-- 30일 안의 재시도는 지금처럼 같은 키로 다시 보낸다(EXP-119 H3).
-- 다른 JVM 사이의 중복 capture 호출(EXP-118: 요청 id 100개에 110~126건)은 원 요청이 진행 중일 때 같은 키로 나간 것이라 어떤 보관 기간보다도 짧고, capture는 `final_capture: true`라 이 결정과 무관하다(ADR-0107 "PayPal 멱등 의존" 절).
+- 첫 요청 뒤 30일이 지난 결과 불명 환불은 자동으로 끝나지 않는다. 그 수는 `NEEDS_REVIEW` 환불 job과 WARN 로그 `PayPal refund was not resent`로 보인다. 운영자는 PayPal 대시보드에서 확인한 뒤 그 환불 작업을 `POST /api/internal/payment/refunds/{id}/resolve-expired`로 완료(PayPal refund id)·실패('없음')로 닫는다([ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 2절, 처음에는 API가 없어 수동 처리였다). 이전에는 같은 키 재전송이 이 경우를 자동으로 닫았지만 45일 뒤에는 이중 환불 위험과 맞바꾼 것이었다
+- 30일 안의 재시도는 지금처럼 같은 키로 다시 보낸다(EXP-119 H3)
+- 다른 JVM 사이의 중복 capture 호출(EXP-118: 요청 id 100개에 110~126건)은 원 요청이 진행 중일 때 같은 키로 나간 것이라 어떤 보관 기간보다도 짧고, capture는 `final_capture: true`라 이 결정과 무관하다(ADR-0107 "PayPal 멱등 의존" 절)
 
 ## 롤백
 
@@ -61,7 +61,7 @@
 
 ## 재검토 조건
 
-- PayPal이 결제 API의 보관 기간을 문서에 적거나 바꾸면(현재 refund 45일, Orders v2 6시간(GitHub 2.32)): 표와 상한을 다시 맞춘다.
-- 환불 요청에 작업 식별자(`invoice_id` 또는 `custom_id`)를 싣게 되면: 30일 뒤에도 조회로 맞출 수 있으므로 거절 대신 조회 후 결정을 다시 잰다.
-- 30일이 지나 `NEEDS_REVIEW`가 된 환불이 한 달에 1건을 넘으면: 운영자 처리 부담이 커지므로 위 식별자안을 앞당긴다.
-- capture를 `final_capture: false`나 부분 금액으로 보내게 되면: capture도 돈이 두 번 움직이는 엔드포인트가 되므로 같은 상한을 둔다.
+- PayPal이 결제 API의 보관 기간을 문서에 적거나 바꾸면(현재 refund 45일, Orders v2 6시간(GitHub 2.32)): 표와 상한을 다시 맞춘다
+- 환불 요청에 작업 식별자(`invoice_id` 또는 `custom_id`)를 싣게 되면: 30일 뒤에도 조회로 맞출 수 있으므로 거절 대신 조회 후 결정을 다시 잰다
+- 30일이 지나 `NEEDS_REVIEW`가 된 환불이 한 달에 1건을 넘으면: 운영자 처리 부담이 커지므로 위 식별자안을 앞당긴다
+- capture를 `final_capture: false`나 부분 금액으로 보내게 되면: capture도 돈이 두 번 움직이는 엔드포인트가 되므로 같은 상한을 둔다

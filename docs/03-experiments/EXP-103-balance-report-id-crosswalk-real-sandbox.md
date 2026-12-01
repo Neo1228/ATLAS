@@ -1,7 +1,7 @@
 # EXP-103: 잔액 보고서 ID 대조 규칙을 실제 Sandbox 거래 기록과 공식 샘플 CSV로 교차 검증한다
 
-- 질문: Q-006의 대사는 `Record ID == provider_capture_id`, 환불은 `Record ID == provider_refund_id`와 `Related Record ID == capture_id`라는 규칙에 기댄다([D-087](../00-governance/decision-log.md)). 이 규칙을 만든 근거는 공개 문서와 직접 쓴 fixture뿐이었다. 실제 PayPal Sandbox가 만든 거래의 ID가 이 규칙과 같은가. 파서가 가정한 헤더 이름은 공식 최신 CSV와 같은가.
-- 상태: **완료.** 가설, 반증 조건, 결정 규칙은 실행 전에 별도 커밋(마크다운만)으로 확정했고, 결과는 그 뒤에 채웠다. Sandbox 거래 기록으로는 ID 규칙을 교차 검증했고(유형 1), 실제 Balance CSV는 이 저장소 자격 증명으로 받을 수 없음을 증명했다(유형 3). 후자의 확인은 [ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)의 Live gate LG-1이 맡는다(유형 2).
+- 질문: Q-006의 대사는 `Record ID == provider_capture_id`, 환불은 `Record ID == provider_refund_id`와 `Related Record ID == capture_id`라는 규칙에 기댄다([D-087](../00-governance/decision-log.md)). 이 규칙을 만든 근거는 공개 문서와 직접 쓴 fixture뿐이었다. 실제 PayPal Sandbox가 만든 거래의 ID가 이 규칙과 같은가. 파서가 가정한 헤더 이름은 공식 최신 CSV와 같은가
+- 상태: **완료.** 가설, 반증 조건, 결정 규칙은 실행 전에 별도 커밋(마크다운만)으로 확정했고, 결과는 그 뒤에 채웠다. Sandbox 거래 기록으로는 ID 규칙을 교차 검증했고(유형 1), 실제 Balance CSV는 이 저장소 자격 증명으로 받을 수 없음을 증명했다(유형 3). 후자의 확인은 [ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)의 Live gate LG-1이 맡는다(유형 2)
 - 날짜: 2026-11-26
 - 관련: [EXP-081](EXP-081-paypal-double-vs-sandbox.md)(Sandbox 직접 호출 방식), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md), [D-170](../00-governance/decision-log.md)
 
@@ -11,9 +11,9 @@ Q-006은 "실 merchant report 확인 대기"라는 모호한 상태(◐)로 남�
 
 ## 사전 등록에 앞서 이미 읽은 것(측정이 아니라 문서 읽기)
 
-- [공식 Balance Reconciliation report 문서](https://developer.paypal.com/reports/balance)를 열어 열 목록을 읽었다. `Record ID`는 거래 고유 ID, `Related Record ID`는 "환불이 가리키는 원 판매 거래 ID"로 정의돼 있다. `Original Record ID` 열은 이 판에 없다. 금액 열은 `Gross Transaction Amount`, `Total Gross Fees`, `Total Net Fees`, `Net Transaction Amount`다.
-- 공식 샘플 CSV(REF-124)를 내려받아 열었다. `Sale`, `Refund/Referenced`, `Refund/Non-Referenced`, `Fees/Scheme Fees` 행이 있고 풋터 열은 `File Number`, `Total Records`, `Total Files`다.
-- 파서 코드는 수수료를 `total_fees_net_billed`, 순액을 `net_amount`라는 헤더에서 읽는다. 이 이름이 공식 열과 다르다는 의심이 있다(H6에서 시험한다).
+- [공식 Balance Reconciliation report 문서](https://developer.paypal.com/reports/balance)를 열어 열 목록을 읽었다. `Record ID`는 거래 고유 ID, `Related Record ID`는 "환불이 가리키는 원 판매 거래 ID"로 정의돼 있다. `Original Record ID` 열은 이 판에 없다. 금액 열은 `Gross Transaction Amount`, `Total Gross Fees`, `Total Net Fees`, `Net Transaction Amount`다
+- 공식 샘플 CSV(REF-124)를 내려받아 열었다. `Sale`, `Refund/Referenced`, `Refund/Non-Referenced`, `Fees/Scheme Fees` 행이 있고 풋터 열은 `File Number`, `Total Records`, `Total Files`다
+- 파서 코드는 수수료를 `total_fees_net_billed`, 순액을 `net_amount`라는 헤더에서 읽는다. 이 이름이 공식 열과 다르다는 의심이 있다(H6에서 시험한다)
 
 ## 가설과 반증 조건
 
@@ -29,15 +29,15 @@ Q-006은 "실 merchant report 확인 대기"라는 모호한 상태(◐)로 남�
 
 ## 통제
 
-- 변경 없음 통제: 같은 샘플 CSV를 수정 전 파서로 먼저 돌려 H6 수치를 얻는다.
-- 음성 통제: H5(조작 ID, Order ID), 그리고 헤더 이름을 일부러 틀린 CSV로 H6 탐지기가 불일치를 잡는지.
-- 같은 환경 전후 비교: 같은 CSV, 같은 JVM에서 수정 전후.
+- 변경 없음 통제: 같은 샘플 CSV를 수정 전 파서로 먼저 돌려 H6 수치를 얻는다
+- 음성 통제: H5(조작 ID, Order ID), 그리고 헤더 이름을 일부러 틀린 CSV로 H6 탐지기가 불일치를 잡는지
+- 같은 환경 전후 비교: 같은 CSV, 같은 JVM에서 수정 전후
 
 ## 표본 크기와 한계
 
-- H3, H4는 n=5 이상. 0/n이 나오면 규칙 3으로 상한(3/n)을 적는다. 5/5는 "이 Sandbox 계정에서 5건이 모두 같았다"는 뜻이지 모든 merchant 설정에서 같다는 증명이 아니다.
-- Sandbox 거래 기록이 Transaction Search에 나타나기까지 지연이 있을 수 있다(공식 문서는 최대 수 시간을 안내한다). 지연은 제한된 시간 안에서 재조회하고, 끝내 안 나오면 "기록이 나타나지 않음"으로 적는다. 이를 일치로 해석하지 않는다.
-- Transaction Search는 Balance report와 다른 산출물이다. 같은 거래를 두 곳에서 같은 ID로 부른다는 보장은 PayPal 문서가 하지 않는다. 이 실험이 닫는 것은 "ATLAS가 저장하는 capture/refund ID가 PayPal이 거래 기록에 쓰는 ID와 같다"까지다.
+- H3, H4는 n=5 이상. 0/n이 나오면 규칙 3으로 상한(3/n)을 적는다. 5/5는 "이 Sandbox 계정에서 5건이 모두 같았다"는 뜻이지 모든 merchant 설정에서 같다는 증명이 아니다
+- Sandbox 거래 기록이 Transaction Search에 나타나기까지 지연이 있을 수 있다(공식 문서는 최대 수 시간을 안내한다). 지연은 제한된 시간 안에서 재조회하고, 끝내 안 나오면 "기록이 나타나지 않음"으로 적는다. 이를 일치로 해석하지 않는다
+- Transaction Search는 Balance report와 다른 산출물이다. 같은 거래를 두 곳에서 같은 ID로 부른다는 보장은 PayPal 문서가 하지 않는다. 이 실험이 닫는 것은 "ATLAS가 저장하는 capture/refund ID가 PayPal이 거래 기록에 쓰는 ID와 같다"까지다
 
 ## 결정 규칙(실행 전 확정)
 
@@ -48,13 +48,13 @@ Q-006은 "실 merchant report 확인 대기"라는 모호한 상태(◐)로 남�
 
 ## 환경과 방법
 
-- 대상: `api-m.sandbox.paypal.com`과 공식 문서 호스트만. 스크립트는 다른 base URL이면 중단한다. Live endpoint는 부르지 않았다. 자격 증명은 git 제외 `.env.local`에서 프로세스 안에서만 읽었고 출력하거나 문서에 옮기지 않았다.
-- 새 Sandbox 결제: `intent=AUTHORIZE` 주문 생성(ATLAS 본문과 같은 `payment_source.paypal.experience_context`) → Sandbox 구매자 계정으로 headless Chromium이 승인 화면을 눌러 승인(`load-tests/paypal-real-fault/real-flow.mjs`의 화면 순서) → authorize → capture(`final_capture=true`, `Prefer: return=representation`) → refund. 7건(금액 7.01~7.67 USD), 환불 8건(전액 4, 부분 4: 1.00 두 건, 0.50과 0.75). 호출은 모두 2xx(201)였다. 호출 스크립트는 1회용이라 올리지 않았다(`real-flow.mjs`는 ATLAS 앱을 거치는 하네스이고 이 실험은 앱 없이 직접 호출했다).
-- 거래 기록 조회: `GET /v1/reporting/transactions?fields=all&page_size=100`(자격 증명 범위 `uri.paypal.com/services/reporting/search/read` 포함). 응답의 `transaction_info.transaction_id`, `transaction_event_code`, `paypal_reference_id`, `paypal_reference_id_type`, `transaction_amount`를 읽었다.
-- 기존 기록: 같은 Sandbox 앱이 이전 실험(EXP-086, EXP-094 등)에서 만든 거래가 30일 창에 133건 색인돼 있다. 이 중 `T0006`(결제 수취) 109건과 `T1107`(환불) 5건을 읽기 전용으로 Payments v2(`GET /v2/payments/captures/{id}`, `GET /v2/payments/refunds/{id}`)와 대조했다. 이 대조는 색인 지연을 피하려고 **사전 등록 뒤에 추가한 보강**이다(아래 교란 요인).
-- 공식 샘플: REF-124의 CSV를 내려받아 바이트 수준으로 확인했다(UTF-8, BOM 없음, CRLF 43개 = 44행, 행마다 73열). 파서에 그대로 넣고 서비스에는 적대적 후보(모든 ID에 확정된 CAPTURE 후보)를 줘서 `MATCHED`가 어디까지 번지는지 봤다.
-- 새로 설치한 도구: 없음. 이미 있던 node v26.13.1, Playwright 1.64.0(저장소 하네스 의존성), curl 8.7.1, Python 3.15.2의 `csv`로 읽기만 했다. 컨테이너는 만들지 않았다(PostgreSQL 통합 테스트는 Gradle이 쓰는 Testcontainers, 종료 뒤 자동 제거).
-- 시간은 재지 않았다(공유 머신). 판정은 건수와 불변식으로만 한다.
+- 대상: `api-m.sandbox.paypal.com`과 공식 문서 호스트만. 스크립트는 다른 base URL이면 중단한다. Live endpoint는 부르지 않았다. 자격 증명은 git 제외 `.env.local`에서 프로세스 안에서만 읽었고 출력하거나 문서에 옮기지 않았다
+- 새 Sandbox 결제: `intent=AUTHORIZE` 주문 생성(ATLAS 본문과 같은 `payment_source.paypal.experience_context`) → Sandbox 구매자 계정으로 headless Chromium이 승인 화면을 눌러 승인(`load-tests/paypal-real-fault/real-flow.mjs`의 화면 순서) → authorize → capture(`final_capture=true`, `Prefer: return=representation`) → refund. 7건(금액 7.01~7.67 USD), 환불 8건(전액 4, 부분 4: 1.00 두 건, 0.50과 0.75). 호출은 모두 2xx(201)였다. 호출 스크립트는 1회용이라 올리지 않았다(`real-flow.mjs`는 ATLAS 앱을 거치는 하네스이고 이 실험은 앱 없이 직접 호출했다)
+- 거래 기록 조회: `GET /v1/reporting/transactions?fields=all&page_size=100`(자격 증명 범위 `uri.paypal.com/services/reporting/search/read` 포함). 응답의 `transaction_info.transaction_id`, `transaction_event_code`, `paypal_reference_id`, `paypal_reference_id_type`, `transaction_amount`를 읽었다
+- 기존 기록: 같은 Sandbox 앱이 이전 실험(EXP-086, EXP-094 등)에서 만든 거래가 30일 창에 133건 색인돼 있다. 이 중 `T0006`(결제 수취) 109건과 `T1107`(환불) 5건을 읽기 전용으로 Payments v2(`GET /v2/payments/captures/{id}`, `GET /v2/payments/refunds/{id}`)와 대조했다. 이 대조는 색인 지연을 피하려고 **사전 등록 뒤에 추가한 보강**이다(아래 교란 요인)
+- 공식 샘플: REF-124의 CSV를 내려받아 바이트 수준으로 확인했다(UTF-8, BOM 없음, CRLF 43개 = 44행, 행마다 73열). 파서에 그대로 넣고 서비스에는 적대적 후보(모든 ID에 확정된 CAPTURE 후보)를 줘서 `MATCHED`가 어디까지 번지는지 봤다
+- 새로 설치한 도구: 없음. 이미 있던 node v26.13.1, Playwright 1.64.0(저장소 하네스 의존성), curl 8.7.1, Python 3.15.2의 `csv`로 읽기만 했다. 컨테이너는 만들지 않았다(PostgreSQL 통합 테스트는 Gradle이 쓰는 Testcontainers, 종료 뒤 자동 제거)
+- 시간은 재지 않았다(공유 머신). 판정은 건수와 불변식으로만 한다
 
 ## 결과
 
@@ -115,9 +115,9 @@ H6 **반증**(수정 전: 샘플 전체를 거절하고 수수료·순액 열 �
 
 ### 수정과 검증
 
-- 코드: `CsvPayPalBalanceReportParser`(공식 열 이름 허용, `Sale`·`Refund`가 아닌 행의 빈 Record ID·총액 허용), `PayPalBalanceReportReconciliationService`(빈 Record ID는 `DUPLICATE`로 묶지 않음, null 총액 비교), `PayPalBalanceReportRow`(빈 Record ID 허용, `record_id`는 DB에서 이미 `NOT NULL`이고 빈 문자열을 받는다).
-- 새 테스트 2건: 서비스 단위 테스트(공식 열 이름, Sale·Referenced·Non-Referenced·Fees 두 건), PostgreSQL 통합 테스트(빈 Record ID·총액 행 저장과 재업로드 복원).
-- 수정 전 코드에서 서비스 단위 테스트 실패 확인(작성 당시 픽스처, Record ID가 있는 Fees 행): `PayPalBalanceReportReconciliationServiceTest` 13개 중 새 테스트 1개 실패(수수료 단정, 열 이름 불일치). 최종 테스트 전체를 수정 전 소스에 돌린 결과는 아래 "수정 전 소스에 최종 테스트" 항목.
+- 코드: `CsvPayPalBalanceReportParser`(공식 열 이름 허용, `Sale`·`Refund`가 아닌 행의 빈 Record ID·총액 허용), `PayPalBalanceReportReconciliationService`(빈 Record ID는 `DUPLICATE`로 묶지 않음, null 총액 비교), `PayPalBalanceReportRow`(빈 Record ID 허용, `record_id`는 DB에서 이미 `NOT NULL`이고 빈 문자열을 받는다)
+- 새 테스트 2건: 서비스 단위 테스트(공식 열 이름, Sale·Referenced·Non-Referenced·Fees 두 건), PostgreSQL 통합 테스트(빈 Record ID·총액 행 저장과 재업로드 복원)
+- 수정 전 코드에서 서비스 단위 테스트 실패 확인(작성 당시 픽스처, Record ID가 있는 Fees 행): `PayPalBalanceReportReconciliationServiceTest` 13개 중 새 테스트 1개 실패(수수료 단정, 열 이름 불일치). 최종 테스트 전체를 수정 전 소스에 돌린 결과는 아래 "수정 전 소스에 최종 테스트" 항목
 - 변이 검증(변이 → 대상 테스트 실패 → 되돌림 → `cmp` 동일), 6회(아래 표의 마지막 행은 두 변이가 같은 동작이라 한 행으로 합쳤다):
 
 | 변이 | 실패한 테스트 |
@@ -128,7 +128,7 @@ H6 **반증**(수정 전: 샘플 전체를 거절하고 수수료·순액 열 �
 | `PayPalBalanceReportRow`가 빈 Record ID를 다시 거절 | 통합 1 |
 | `Sale`·`Refund` 아닌 행도 ID·총액 필수(예전 규칙; `reconcilable`을 항상 참으로 바꾸는 변이와 조건식을 예전 식으로 되돌리는 변이, 2회) | 둘 다 서비스 단위 1, 통합 1 |
 
-- 수정 후 `PayPalBalanceReport*` 테스트(서비스 단위 13, 통합 5, 보안 1, 스키마 2) 통과, 실패 0, skipped 0.
+- 수정 후 `PayPalBalanceReport*` 테스트(서비스 단위 13, 통합 5, 보안 1, 스키마 2) 통과, 실패 0, skipped 0
 
 ## 결정 대안 비교
 
@@ -141,8 +141,8 @@ H6 **반증**(수정 전: 샘플 전체를 거절하고 수수료·순액 열 �
 
 ## 사전 부검과 되돌리기 훈련
 
-- 부검은 [ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)에 적었다. 핵심: 실제 ID가 달라도 결과는 거짓 `MATCHED`가 아니라 `UNMATCHED`다.
-- 되돌리기 훈련(실제 수행): 코드 커밋을 임시 브랜치에서 `git revert`한 뒤 `PayPalBalanceReport*`를 실행했다. 되돌린 테스트 19개 통과, 공식 샘플 탐침은 다시 실패(거절). 브랜치를 지우고 원래 브랜치로 돌아와 변경이 그대로임을 확인했다.
+- 부검은 [ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)에 적었다. 핵심: 실제 ID가 달라도 결과는 거짓 `MATCHED`가 아니라 `UNMATCHED`다
+- 되돌리기 훈련(실제 수행): 코드 커밋을 임시 브랜치에서 `git revert`한 뒤 `PayPalBalanceReport*`를 실행했다. 되돌린 테스트 19개 통과, 공식 샘플 탐침은 다시 실패(거절). 브랜치를 지우고 원래 브랜치로 돌아와 변경이 그대로임을 확인했다
 
 ## 교란 요인
 
@@ -168,18 +168,18 @@ H6 **반증**(수정 전: 샘플 전체를 거절하고 수수료·순액 열 �
 
 ## 하지 않은 것
 
-- 실제 merchant Balance report 수신과 매처 dry-run: LG-1(외부 입력 필요).
-- Sandbox SFTP 로그인: 사용자가 없다. 호스트 키 응답만 확인했다.
-- 카드, 다통화, 수수료·정산 행의 실제 값 확인.
-- Payments API 호출 중 앱(`PayPalRestClient`)을 거친 경로: 이 실험은 직접 호출이다.
+- 실제 merchant Balance report 수신과 매처 dry-run: LG-1(외부 입력 필요)
+- Sandbox SFTP 로그인: 사용자가 없다. 호스트 키 응답만 확인했다
+- 카드, 다통화, 수수료·정산 행의 실제 값 확인
+- Payments API 호출 중 앱(`PayPalRestClient`)을 거친 경로: 이 실험은 직접 호출이다
 
 ## 삭제한 파일의 내용
 
 저장소에 올리지 않은 것: 1회용 호출 스크립트(`flow.mjs`, `search.mjs`, `existing.mjs` 등)와 원자료(`raw_flow.json`, `raw_search.json`, `raw_existing30.json`)는 `/tmp` 아래에 로컬로만 있다. 원자료에는 거래 ID, 구매자 정보가 들어 있어 올리지 않는다. 위 표가 집계본이다.
 
-- 새 결제 호출 순서와 본문: 주문 `{intent: AUTHORIZE, purchase_units: [{reference_id, amount: {currency_code: USD, value}}], payment_source: {paypal: {experience_context: {return_url, cancel_url, user_action: PAY_NOW}}}}` → authorize 본문 `{}` → capture 본문 `{amount, final_capture: true}`와 `Prefer: return=representation` → refund 본문 `{}`(전액) 또는 `{amount}`(부분). 호출마다 새 `PayPal-Request-Id`.
-- 거래 기록 조회: `GET /v1/reporting/transactions?start_date=<ISO>&end_date=<ISO>&fields=all&page_size=100&page=<n>`. 날짜 형식 `YYYY-MM-DDTHH:MM:SS-0000`.
-- 샘플 열 분석 명령: `csv.reader`로 `RD` 헤더의 `Record Type`/`Record Subtype`별 건수와 Record ID 모양(`[0-9A-Z]{17}`)을 셌다. 출력: Sale 18, Refund/Referenced 3, Refund/Non-Referenced 14, Fees/Scheme Fees 4(Record ID 빈 값).
+- 새 결제 호출 순서와 본문: 주문 `{intent: AUTHORIZE, purchase_units: [{reference_id, amount: {currency_code: USD, value}}], payment_source: {paypal: {experience_context: {return_url, cancel_url, user_action: PAY_NOW}}}}` → authorize 본문 `{}` → capture 본문 `{amount, final_capture: true}`와 `Prefer: return=representation` → refund 본문 `{}`(전액) 또는 `{amount}`(부분). 호출마다 새 `PayPal-Request-Id`
+- 거래 기록 조회: `GET /v1/reporting/transactions?start_date=<ISO>&end_date=<ISO>&fields=all&page_size=100&page=<n>`. 날짜 형식 `YYYY-MM-DDTHH:MM:SS-0000`
+- 샘플 열 분석 명령: `csv.reader`로 `RD` 헤더의 `Record Type`/`Record Subtype`별 건수와 Record ID 모양(`[0-9A-Z]{17}`)을 셌다. 출력: Sale 18, Refund/Referenced 3, Refund/Non-Referenced 14, Fees/Scheme Fees 4(Record ID 빈 값)
 
 ## 재실행 결과 (2026-11-26, [Issue #707](https://github.com/Neo1228/ATLAS/issues/707))
 

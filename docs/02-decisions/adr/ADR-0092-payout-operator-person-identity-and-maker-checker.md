@@ -1,6 +1,6 @@
 # ADR-0092: 지급 운영자를 사람별 account로 인증하고 프로필 검증자 ≠ 지급 승인자를 DB trigger로 강제한다
 
-- 상태: 채택(제안 PR, 병합은 통합 담당). Sandbox 전용. Live 지급은 [ADR-0078](ADR-0078-payout-operator-controls-production-gate.md)의 나머지 gate를 닫은 뒤 별도 결정한다.
+- 상태: 채택(제안 PR, 병합은 통합 담당). Sandbox 전용. Live 지급은 [ADR-0078](ADR-0078-payout-operator-controls-production-gate.md)의 나머지 gate를 닫은 뒤 별도 결정한다
 - 날짜: 2026-11-25
 - 관련: [ADR-0078](ADR-0078-payout-operator-controls-production-gate.md), [ADR-0085](ADR-0085-v1-scope-channel-operator-and-payout-decisions.md), [ADR-0027](ADR-0027-account-jwt-authentication.md), [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md), [EXP-096](../../03-experiments/EXP-096-operator-identity-maker-checker.md)
 - 추적: [Q-007, Q-013](../../01-requirements/requirements-index.md#assumptions-and-open-questions), [D-162](../../00-governance/decision-log.md), [Issue #651](https://github.com/Neo1228/ATLAS/issues/651)
@@ -53,14 +53,14 @@
 
 ## 다루지 않는 것 (정직한 한계)
 
-- **MFA 강제 범위:** 운영자는 TOTP 등록 완료여야 하지만, 앱은 **그 토큰을 발급한 로그인이 TOTP를 거쳤는지** 검사하지 않는다(access JWT에 인증 수단 claim이 없다). 등록은 필수지만 로그인 시 사용은 account 로그인 규칙(등록되면 로그인이 challenge를 요구)에 의존한다. 행동별 재인증·step-up은 없다.
-- **계정 잠금:** 기존 `AuthAttemptLimiter`의 시간 창 한도만 있다. 영구 잠금·알림은 없다.
-- **자격 증명 회전·비밀번호 정책:** 기존 account 규칙(최소 12자)뿐이다. 운영자 전용 정책은 없다.
-- **담합:** 검증자와 승인자가 공모하면 막지 못한다. 4-eyes의 본질적 한계다.
-- **DB 권한자:** `payout_operator_account`에 INSERT하는 사람과 trigger를 끌 수 있는 사람은 DB 권한자다. 이 위협은 범위 밖이다.
-- **사람 ≠ account:** principal 이름이 사람 한 명을 가리킨다는 것은 운영 절차(계정 공유 금지)에 기대고 앱이 검사할 수 없다. 한 사람이 두 account를 가지면 규칙을 우회한다.
-- **소규모 팀의 가용성:** 운영자가 한 명이면 지급이 진행되지 않는다. 의도된 결과이고 운영자를 두 명 이상 부여해야 한다.
-- 다른 운영자 chain(계정 정지, 결제 복구, PayPal 보고서·웹훅)은 그대로 단일 자격 증명이다.
+- **MFA 강제 범위:** 운영자는 TOTP 등록 완료여야 하지만, 앱은 **그 토큰을 발급한 로그인이 TOTP를 거쳤는지** 검사하지 않는다(access JWT에 인증 수단 claim이 없다). 등록은 필수지만 로그인 시 사용은 account 로그인 규칙(등록되면 로그인이 challenge를 요구)에 의존한다. 행동별 재인증·step-up은 없다
+- **계정 잠금:** 기존 `AuthAttemptLimiter`의 시간 창 한도만 있다. 영구 잠금·알림은 없다
+- **자격 증명 회전·비밀번호 정책:** 기존 account 규칙(최소 12자)뿐이다. 운영자 전용 정책은 없다
+- **담합:** 검증자와 승인자가 공모하면 막지 못한다. 4-eyes의 본질적 한계다
+- **DB 권한자:** `payout_operator_account`에 INSERT하는 사람과 trigger를 끌 수 있는 사람은 DB 권한자다. 이 위협은 범위 밖이다
+- **사람 ≠ account:** principal 이름이 사람 한 명을 가리킨다는 것은 운영 절차(계정 공유 금지)에 기대고 앱이 검사할 수 없다. 한 사람이 두 account를 가지면 규칙을 우회한다
+- **소규모 팀의 가용성:** 운영자가 한 명이면 지급이 진행되지 않는다. 의도된 결과이고 운영자를 두 명 이상 부여해야 한다
+- 다른 운영자 chain(계정 정지, 결제 복구, PayPal 보고서·웹훅)은 그대로 단일 자격 증명이다
 
 ## 결과
 

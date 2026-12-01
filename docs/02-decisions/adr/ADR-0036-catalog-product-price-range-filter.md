@@ -20,10 +20,10 @@ Buyer catalog browse는 category·keyword·bounded cursor를 제공하지만 가
 
 ## 결과
 
-- Buyer는 일정 budget 범위의 상품을 DB pagination 이전에 필터링하고 active sale 기간에는 effective promotional price를 기준으로 검색한다.
-- 같은 cursor를 변경된 price bounds로 재사용해 페이지를 건너뛰거나 중복하는 것을 막는다.
-- 한 SKU만 범위에 들어오는 상품도 결과에 포함되지만 응답에는 전체 variants가 남는다. UI는 variant별 표시 가격을 계속 사용한다.
-- inventory stock 상태와 campaign-specific price는 이 API의 가격 의미가 아니다. 가격 필터는 읽기 전용이며 cart, inventory, order, payment, settlement를 수정하지 않는다.
+- Buyer는 일정 budget 범위의 상품을 DB pagination 이전에 필터링하고 active sale 기간에는 effective promotional price를 기준으로 검색한다
+- 같은 cursor를 변경된 price bounds로 재사용해 페이지를 건너뛰거나 중복하는 것을 막는다
+- 한 SKU만 범위에 들어오는 상품도 결과에 포함되지만 응답에는 전체 variants가 남는다. UI는 variant별 표시 가격을 계속 사용한다
+- inventory stock 상태와 campaign-specific price는 이 API의 가격 의미가 아니다. 가격 필터는 읽기 전용이며 cart, inventory, order, payment, settlement를 수정하지 않는다
 
 ## 데이터 흐름
 
@@ -39,8 +39,8 @@ flowchart LR
 
 ## 검증 기준
 
-- lower-only, upper-only, inclusive two-sided bounds와 negative/reversed input을 검증한다.
-- active, future, expired sale window에서 effective price filter가 regular/sale price 선택 규칙과 일치한다.
-- product는 적어도 한 SKU가 범위에 들어올 때 포함되고 pagination/cursor는 필터 조건에 안정적이다.
-- same asOf가 결과 filter와 response variant effectivePriceWon에 사용된다.
-- ProductService cursor migration, Controller parameter binding 및 PostgreSQL catalog integration checks가 통과한다.
+- lower-only, upper-only, inclusive two-sided bounds와 negative/reversed input을 검증한다
+- active, future, expired sale window에서 effective price filter가 regular/sale price 선택 규칙과 일치한다
+- product는 적어도 한 SKU가 범위에 들어올 때 포함되고 pagination/cursor는 필터 조건에 안정적이다
+- same asOf가 결과 filter와 response variant effectivePriceWon에 사용된다
+- ProductService cursor migration, Controller parameter binding 및 PostgreSQL catalog integration checks가 통과한다

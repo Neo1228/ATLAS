@@ -1,6 +1,6 @@
 # EXP-109: 회로 차단·timeout 단축·적응형 동시 한도를 외부 사례와 실측으로 다시 판단한다
 
-- 상태: ✓ 완료(실제 Sandbox 지연 1,498호출, 용량 제한 가짜 서버, 단일 호스트, 칸당 n=2~3). 가설과 반증 조건은 첫 측정 실행 전 커밋으로 고정했고 보강 두 건은 해당 칸 측정 전에 커밋했다. 실행하지 못한 칸은 `한계`에 이유와 함께 적었다.
+- 상태: ✓ 완료(실제 Sandbox 지연 1,498호출, 용량 제한 가짜 서버, 단일 호스트, 칸당 n=2~3). 가설과 반증 조건은 첫 측정 실행 전 커밋으로 고정했고 보강 두 건은 해당 칸 측정 전에 커밋했다. 실행하지 못한 칸은 `한계`에 이유와 함께 적었다
 - 날짜: 2026-11-26
 - 관련: [#706](https://github.com/Neo1228/ATLAS/issues/706), [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [ADR-0098](../02-decisions/adr/ADR-0098-paypal-call-bulkhead-opt-in.md), [ADR-0055](../02-decisions/adr/ADR-0055-extreme-load-boundaries-and-infra-gates.md), [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), [ADR-0084](../02-decisions/adr/ADR-0084-checkout-ttl-authorize-slo-and-load-contract.md)
 
@@ -121,30 +121,30 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 
 ## 코드 읽기 결과 (EXP-108 이후 추가로 확인한 것, 기준 커밋 `63be23da`)
 
-- 모든 PayPal HTTP 호출은 `PayPalRestClient`에서 `PayPalCallBulkhead.call`/`run` 한 지점을 지난다(생성, 조회, authorize, capture, void, refund, 환불 조회, 웹훅 검증). 새 실험 arm은 이 한 지점에만 들어가므로 모든 연산에 같은 보호가 걸린다.
-- 구매자가 요청 스레드에서 PayPal을 만나는 첫 경로는 `POST /api/buyers/{ref}/cart/checkout`(PayPal 호출 없음) 뒤 `POST /api/checkouts/{id}/payment`다. 이 요청은 FX 스냅샷이 없으면 환율 API를 먼저 부른 뒤(캐시 60 s, 실패 뒤 15 s 억제) PayPal create order를 부른다. 이 실험에서 환율 공급자는 가짜 서버로 돌린다.
-- OAuth 토큰은 `OAuth2AuthorizedClientManager`가 캐시하며 `PayPalRestClient.api()` 안에서 요청 스레드가 호출한다. 토큰 요청도 읽기 timeout 안이다.
-- UNKNOWN 복구 worker는 `payment_recovery_job`을 처리하고 같은 `PayPalRestClient`를 거친다. 요청 스레드가 아니므로 어떤 arm도 worker 호출을 거절하지 않는다. 복구 호출은 장애 중에도 계속 나가고 가짜 서버의 부하가 된다(이 부하는 `payment_recovery_job` 건수와 가짜 서버 호출 수로 센다).
+- 모든 PayPal HTTP 호출은 `PayPalRestClient`에서 `PayPalCallBulkhead.call`/`run` 한 지점을 지난다(생성, 조회, authorize, capture, void, refund, 환불 조회, 웹훅 검증). 새 실험 arm은 이 한 지점에만 들어가므로 모든 연산에 같은 보호가 걸린다
+- 구매자가 요청 스레드에서 PayPal을 만나는 첫 경로는 `POST /api/buyers/{ref}/cart/checkout`(PayPal 호출 없음) 뒤 `POST /api/checkouts/{id}/payment`다. 이 요청은 FX 스냅샷이 없으면 환율 API를 먼저 부른 뒤(캐시 60 s, 실패 뒤 15 s 억제) PayPal create order를 부른다. 이 실험에서 환율 공급자는 가짜 서버로 돌린다
+- OAuth 토큰은 `OAuth2AuthorizedClientManager`가 캐시하며 `PayPalRestClient.api()` 안에서 요청 스레드가 호출한다. 토큰 요청도 읽기 timeout 안이다
+- UNKNOWN 복구 worker는 `payment_recovery_job`을 처리하고 같은 `PayPalRestClient`를 거친다. 요청 스레드가 아니므로 어떤 arm도 worker 호출을 거절하지 않는다. 복구 호출은 장애 중에도 계속 나가고 가짜 서버의 부하가 된다(이 부하는 `payment_recovery_job` 건수와 가짜 서버 호출 수로 센다)
 
 ## 측정 방법 (사전 등록)
 
 ### 3a 실제 Sandbox 지연
 
-- 도구: 로컬 전용 파이썬 클라이언트(저장소에 올리지 않음). Sandbox 자격 증명은 `.env.local`에서 이 프로세스 안에서만 읽고 출력·기록하지 않는다. 연결 하나를 재사용(keep-alive)하며 호출 간격은 최소 1/3 s(≤3 req/s), 순차 실행이다.
-- 연산 5종: OAuth 토큰 발급, create order(`intent=AUTHORIZE`, 구매자 미승인 상태로만 만든다. 실제 승인·결제가 없다), get order, 미승인 주문의 authorize(422 `ORDER_NOT_APPROVED`가 정상 응답. 요청 스레드가 이 호출의 대기 시간을 겪는 점은 같다), 가짜 서명 웹훅 검증. 구매자 승인이 필요한 authorize 성공·capture·refund는 브라우저 승인 없이 할 수 없어 3a에서 재지 않는다(`load-tests/paypal-real-fault`의 Playwright 흐름이 필요하고 호출 수가 비용이다).
-- 표본: 연산당 시간대 4개 × 75 = 300 (n ≥ 200, 시간대 ≥ 3). 시간대 사이는 약 23분. 각 호출의 시각, 상태 코드, 지연, 예외, load1을 기록한다. 보고: p50/p90/p99/p99.9/max(nearest-rank), 5xx·예외·10 s 초과 건수, 총 호출 수.
-- 시간대 1(20:38~20:44)은 사전 등록 전에 이미 보았다(create order에 11.14 s 한 건). 3a는 서술 측정이고 가설 검정이 아니다.
+- 도구: 로컬 전용 파이썬 클라이언트(저장소에 올리지 않음). Sandbox 자격 증명은 `.env.local`에서 이 프로세스 안에서만 읽고 출력·기록하지 않는다. 연결 하나를 재사용(keep-alive)하며 호출 간격은 최소 1/3 s(≤3 req/s), 순차 실행이다
+- 연산 5종: OAuth 토큰 발급, create order(`intent=AUTHORIZE`, 구매자 미승인 상태로만 만든다. 실제 승인·결제가 없다), get order, 미승인 주문의 authorize(422 `ORDER_NOT_APPROVED`가 정상 응답. 요청 스레드가 이 호출의 대기 시간을 겪는 점은 같다), 가짜 서명 웹훅 검증. 구매자 승인이 필요한 authorize 성공·capture·refund는 브라우저 승인 없이 할 수 없어 3a에서 재지 않는다(`load-tests/paypal-real-fault`의 Playwright 흐름이 필요하고 호출 수가 비용이다)
+- 표본: 연산당 시간대 4개 × 75 = 300 (n ≥ 200, 시간대 ≥ 3). 시간대 사이는 약 23분. 각 호출의 시각, 상태 코드, 지연, 예외, load1을 기록한다. 보고: p50/p90/p99/p99.9/max(nearest-rank), 5xx·예외·10 s 초과 건수, 총 호출 수
+- 시간대 1(20:38~20:44)은 사전 등록 전에 이미 보았다(create order에 11.14 s 한 건). 3a는 서술 측정이고 가설 검정이 아니다
 
 ### 3b 용량 제한 가짜 서버
 
-- 파이썬 asyncio 서버 하나(저장소에 올리지 않음): PayPal(토큰, 주문 생성·조회, 웹훅 검증, 그 밖 경로)과 환율(`/v1/latest`)과 위치 서비스. PayPal과 위치 서버는 각각 고정 worker 수와 유한한 대기열을 갖는다. 요청은 대기열에서 FIFO로 worker를 얻고, 서비스 시간은 3a 표본에서 복원 추출한 값에 ±5% 균등 잡음을 곱한 값이다(모수 적합 대신 경험 분포 사용: 꼬리 모양을 가정하지 않기 위해서이며 표본 최댓값 너머의 꼬리는 모사하지 않는다). 대기열이 가득 차면 즉시 503. 클라이언트가 끊으면 대기 중인 요청은 버린다(`dead_queue=drop`, 호출 로그에 `dropped_dead`로 남음).
-- 제어: worker 수, 대기열 길이, 지연 배수(`mult`), 오류 비율, 모드(`ok`, `hang`: 연결은 받고 응답하지 않음, `refuse`: 수신 소켓을 닫음), 위치 서버 고정 서비스 시간.
-- 앱: bootJar(기준 커밋)에 실험 arm을 한 클래스에 얹은 jar(저장소에 올리지 않음). 칸마다 새 JVM(`-Xms1g -Xmx1g`)과 칸마다 새 PostgreSQL 데이터베이스(시드 복사), 환율·PayPal·위치 모두 가짜 서버. 시드: Seller 1, 상품 1, SKU 1(재고 1,000,000), 구매자 180명(이메일 인증 완료).
-- 부하: 구매자 세션 8/s(`cart PUT` → `checkout POST` → `payment POST`, 세션마다 다른 구매자·멱등 키) + 의존성을 쓰지 않는 `GET /api/products?limit=20` 20/s, 40 s. 장애는 5 s 시점에 시작해 25 s 시점에 끝난다(장애 구간 20 s). 칸 뒤 20 s 더 표집해 복구 worker 호출과 복구 시간을 본다.
-- 장애 시나리오: `step`(지연 배수 8, 용량 사실상 무제한), `cap`(worker 16→4, 대기열 64: 용량 저하로 대기 지연이 올라가는 부하 유도 느려짐), `hang`(연결 수락 후 무응답), `flap`(5 s 간격으로 배수 8과 1을 두 번 반복), `brown`(오류 30% + 배수 3), `refuse`(연결 거부), 대조군 `none`(장애 없음, 실제 지연 분포).
-- 지표: Tomcat busy 스레드(Micrometer 1 Hz), 카탈로그 저하 비율 D(지연 1 s 초과 또는 비2xx, 장애 시작 + 3 s부터 장애 끝까지)와 p95(맥락), 결제 POST 결과(`AUTHORIZATION_PENDING` 성공, `UNKNOWN`, 503 등), 가짜 서버가 받은 호출 수·중도 이탈 수·큐 대기 p95, arm 상태 전이 로그(진동 횟수), arm 카운터(수락·거절·성공·실패·느린 호출), 실패한 호출이 스레드를 묶은 총 시간(doomed thread-seconds = 예외로 끝난 호출 지속 시간의 합), `payment_attempt` 상태와 `payment_recovery_job` 건수, 장애 끝 뒤 결제 성공이 90% 이상으로 돌아오는 데 걸린 초(복구 초).
-- 호스트 규약: 모든 측정 칸은 `measure-lock.sh`를 쥔 동안에만 실행하고 칸마다 `status`(load와 다른 라벨 컨테이너)를 기록한다. 시작 load1 > 12이거나 다른 스택과 겹치면 오염으로 별도 표시한다. 컨테이너는 잠금을 쥔 동안에만 띄운다. 결론은 건수와 불변식으로 내고 시간 값은 맥락이다.
-- 하네스 확인: 측정 전에 `A0 step`, `A4 cap`, 위치 칸 smoke 각 1회를 돌려 지표가 나오는지 본다. 이 smoke 값은 표에 쓰지 않는다. 이 smoke 중 A0 step 한 번(호스트 잠금을 쥐지 않은 하네스 확인, load1 11.8~12.2)에서 장애 구간 카탈로그 D가 0.69였고 결제 UNKNOWN이 많이 생겨 탐지기가 반응함을 봤지만 어떤 판정에도 쓰지 않는다.
+- 파이썬 asyncio 서버 하나(저장소에 올리지 않음): PayPal(토큰, 주문 생성·조회, 웹훅 검증, 그 밖 경로)과 환율(`/v1/latest`)과 위치 서비스. PayPal과 위치 서버는 각각 고정 worker 수와 유한한 대기열을 갖는다. 요청은 대기열에서 FIFO로 worker를 얻고, 서비스 시간은 3a 표본에서 복원 추출한 값에 ±5% 균등 잡음을 곱한 값이다(모수 적합 대신 경험 분포 사용: 꼬리 모양을 가정하지 않기 위해서이며 표본 최댓값 너머의 꼬리는 모사하지 않는다). 대기열이 가득 차면 즉시 503. 클라이언트가 끊으면 대기 중인 요청은 버린다(`dead_queue=drop`, 호출 로그에 `dropped_dead`로 남음)
+- 제어: worker 수, 대기열 길이, 지연 배수(`mult`), 오류 비율, 모드(`ok`, `hang`: 연결은 받고 응답하지 않음, `refuse`: 수신 소켓을 닫음), 위치 서버 고정 서비스 시간
+- 앱: bootJar(기준 커밋)에 실험 arm을 한 클래스에 얹은 jar(저장소에 올리지 않음). 칸마다 새 JVM(`-Xms1g -Xmx1g`)과 칸마다 새 PostgreSQL 데이터베이스(시드 복사), 환율·PayPal·위치 모두 가짜 서버. 시드: Seller 1, 상품 1, SKU 1(재고 1,000,000), 구매자 180명(이메일 인증 완료)
+- 부하: 구매자 세션 8/s(`cart PUT` → `checkout POST` → `payment POST`, 세션마다 다른 구매자·멱등 키) + 의존성을 쓰지 않는 `GET /api/products?limit=20` 20/s, 40 s. 장애는 5 s 시점에 시작해 25 s 시점에 끝난다(장애 구간 20 s). 칸 뒤 20 s 더 표집해 복구 worker 호출과 복구 시간을 본다
+- 장애 시나리오: `step`(지연 배수 8, 용량 사실상 무제한), `cap`(worker 16→4, 대기열 64: 용량 저하로 대기 지연이 올라가는 부하 유도 느려짐), `hang`(연결 수락 후 무응답), `flap`(5 s 간격으로 배수 8과 1을 두 번 반복), `brown`(오류 30% + 배수 3), `refuse`(연결 거부), 대조군 `none`(장애 없음, 실제 지연 분포)
+- 지표: Tomcat busy 스레드(Micrometer 1 Hz), 카탈로그 저하 비율 D(지연 1 s 초과 또는 비2xx, 장애 시작 + 3 s부터 장애 끝까지)와 p95(맥락), 결제 POST 결과(`AUTHORIZATION_PENDING` 성공, `UNKNOWN`, 503 등), 가짜 서버가 받은 호출 수·중도 이탈 수·큐 대기 p95, arm 상태 전이 로그(진동 횟수), arm 카운터(수락·거절·성공·실패·느린 호출), 실패한 호출이 스레드를 묶은 총 시간(doomed thread-seconds = 예외로 끝난 호출 지속 시간의 합), `payment_attempt` 상태와 `payment_recovery_job` 건수, 장애 끝 뒤 결제 성공이 90% 이상으로 돌아오는 데 걸린 초(복구 초)
+- 호스트 규약: 모든 측정 칸은 `measure-lock.sh`를 쥔 동안에만 실행하고 칸마다 `status`(load와 다른 라벨 컨테이너)를 기록한다. 시작 load1 > 12이거나 다른 스택과 겹치면 오염으로 별도 표시한다. 컨테이너는 잠금을 쥔 동안에만 띄운다. 결론은 건수와 불변식으로 내고 시간 값은 맥락이다
+- 하네스 확인: 측정 전에 `A0 step`, `A4 cap`, 위치 칸 smoke 각 1회를 돌려 지표가 나오는지 본다. 이 smoke 값은 표에 쓰지 않는다. 이 smoke 중 A0 step 한 번(호스트 잠금을 쥐지 않은 하네스 확인, load1 11.8~12.2)에서 장애 구간 카탈로그 D가 0.69였고 결제 UNKNOWN이 많이 생겨 탐지기가 반응함을 봤지만 어떤 판정에도 쓰지 않는다
 
 ### Arm 정의 (모두 요청 스레드 호출에만 적용, worker 호출은 대상이 아님, 거절은 보내기 전)
 
@@ -181,11 +181,11 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 
 3a의 시간대 1~2(n = 150/연산)를 본 뒤의 보강이다. create order의 지연은 이봉 분포다: 2 s 초과 5건 중 2건이 3 s와 5 s와 10 s를 모두 넘고(11.1 s와 12.5 s) 나머지 3건은 2~3 s이며 이 둘 사이 값이 없다. 그래서 위 규칙의 T2(= create order p99 올림)는 시간대가 쌓이면 10 s 이상이 될 수 있다. 그 경우 A2는 현재 10 s보다 긴 timeout이라 "백분위로 줄인 timeout"이 되지 못한다. 이 결과를 숨기지 않고 두 arm을 함께 측정한다.
 
-- A2: 위 규칙 그대로(3a 전체 시간대 합산 create order p99 올림, 최소 3 s). 규칙이 10 s 이상을 내면 그 값을 쓰고 "백분위 규칙이 10 s보다 짧은 값을 주지 못했다"로 기록한다.
-- A2b: 읽기 timeout 3 s 고정(꼬리 이벤트가 아닌 호출의 최댓값(웹훅 검증 2.90 s) 바로 위의 정수 초이고 EXP-108 A4와 같은 값). 규칙이 아니라 선택한 값이며 이름에 그것을 드러냈다.
-- H7 보강: A2b의 `none` UNKNOWN 비율은 가짜 서버의 모델 분포에서 3 s를 넘는 비율(window 1~2 표본 기준 create order 1.3%, 연산 평균은 더 낮다)과 A0의 `none` UNKNOWN 비율의 차이가 1 %p 이내일 것이다(꼬리가 이봉이라 3 s를 넘은 호출은 거의 다 10 s도 넘는다는 예측). 반증: 차이가 1 %p를 넘는 반복이 2개 이상이면 3 s는 정상 응답을 끊는다. A2b `step` D < 0.05(2/3 이상)는 예측(λ·h = 8 × 3 = 24 < 40).
-- H2/H7 해석 보강: 모델의 create order 10 s 초과 확률이 1.3%라 A0도 `none`에서 UNKNOWN을 만든다. UNKNOWN 비율은 A0 대비 차이로 읽는다.
-- 가짜 서버의 지연 모델은 3a 시간대 1~2의 표본(연산당 150건)에서 뽑는다. 시간대 3~4는 모델에 넣지 않고 모델 검증(H1)에만 쓴다.
+- A2: 위 규칙 그대로(3a 전체 시간대 합산 create order p99 올림, 최소 3 s). 규칙이 10 s 이상을 내면 그 값을 쓰고 "백분위 규칙이 10 s보다 짧은 값을 주지 못했다"로 기록한다
+- A2b: 읽기 timeout 3 s 고정(꼬리 이벤트가 아닌 호출의 최댓값(웹훅 검증 2.90 s) 바로 위의 정수 초이고 EXP-108 A4와 같은 값). 규칙이 아니라 선택한 값이며 이름에 그것을 드러냈다
+- H7 보강: A2b의 `none` UNKNOWN 비율은 가짜 서버의 모델 분포에서 3 s를 넘는 비율(window 1~2 표본 기준 create order 1.3%, 연산 평균은 더 낮다)과 A0의 `none` UNKNOWN 비율의 차이가 1 %p 이내일 것이다(꼬리가 이봉이라 3 s를 넘은 호출은 거의 다 10 s도 넘는다는 예측). 반증: 차이가 1 %p를 넘는 반복이 2개 이상이면 3 s는 정상 응답을 끊는다. A2b `step` D < 0.05(2/3 이상)는 예측(λ·h = 8 × 3 = 24 < 40)
+- H2/H7 해석 보강: 모델의 create order 10 s 초과 확률이 1.3%라 A0도 `none`에서 UNKNOWN을 만든다. UNKNOWN 비율은 A0 대비 차이로 읽는다
+- 가짜 서버의 지연 모델은 3a 시간대 1~2의 표본(연산당 150건)에서 뽑는다. 시간대 3~4는 모델에 넣지 않고 모델 검증(H1)에만 쓴다
 
 ### 위치 서비스 상한 정당화 규칙 (3c)
 
@@ -223,10 +223,10 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 
 ## 한계 (실행 전에 알고 있는 것)
 
-- 실제 PayPal Sandbox 지연은 운영 지연과 같지 않다. 운영 PayPal은 이 환경에서 잴 수 없다.
-- 3a의 연산은 승인 없이 가능한 5종이다. authorize 성공·capture·refund의 실제 지연은 재지 않는다.
-- 호스트가 공유되어 시간 값은 맥락이다.
-- 구매자 승인이 필요한 authorize·capture·return 경로는 부하로 지나지 않는다.
+- 실제 PayPal Sandbox 지연은 운영 지연과 같지 않다. 운영 PayPal은 이 환경에서 잴 수 없다
+- 3a의 연산은 승인 없이 가능한 5종이다. authorize 성공·capture·refund의 실제 지연은 재지 않는다
+- 호스트가 공유되어 시간 값은 맥락이다
+- 구매자 승인이 필요한 authorize·capture·return 경로는 부하로 지나지 않는다
 
 ## 결과
 
@@ -249,9 +249,9 @@ EXP-108이 옵트인 동시 상한(`PayPalCallBulkhead`)을 정했지만 (a) 문
 | w3 | 21:35 | 373 | 1.27 | 1.87 | 1.87 | 0 | 6.2~13.2 |
 | w4 | 22:03 | 375 | 1.10 | 1.59 | 1.59 | 0 | 2.6~4.5 |
 
-- 시간대 4개는 20:38, 21:06, 21:35, 22:03 시작이고 각 약 5분이며 호출 간격은 최소 1/3 s(≤3 req/s)다. 총 호출 수 1,498(연산 5종). 5xx는 토큰 1건(시간대 1, 503)과 create order 1건(시간대 3, 503, 0.21 s)이고 시간 초과 예외는 0건이다. 호출 지연은 대부분 1~2 s이고 create order에만 10 s 넘는 호출이 시간대 1과 2에 한 건씩(11.14 s, 12.53 s) 있다. 시간대 3과 4에는 5 s 넘는 호출이 없다.
-- 사전 등록 보강은 시간대 1~2(n = 150)만 보고 만들었다. 그 표본의 create order p99는 11.14 s라 T2 규칙이 12 s를 줬다. 시간대 3~4를 합친 n = 300에서는 p99가 2.10 s이고 p99.9가 12.53 s다. 즉 상한 꼬리 두 건(0.67%)이 p99 규칙의 값을 정한다. 이 표본 크기로는 p99와 p99.9를 구분할 수 없다.
-- 구매자 승인 없이 잴 수 없는 연산(authorize 성공, capture, refund)은 재지 못했다(시도한 호출과 오류는 `삭제한 파일의 내용`).
+- 시간대 4개는 20:38, 21:06, 21:35, 22:03 시작이고 각 약 5분이며 호출 간격은 최소 1/3 s(≤3 req/s)다. 총 호출 수 1,498(연산 5종). 5xx는 토큰 1건(시간대 1, 503)과 create order 1건(시간대 3, 503, 0.21 s)이고 시간 초과 예외는 0건이다. 호출 지연은 대부분 1~2 s이고 create order에만 10 s 넘는 호출이 시간대 1과 2에 한 건씩(11.14 s, 12.53 s) 있다. 시간대 3과 4에는 5 s 넘는 호출이 없다
+- 사전 등록 보강은 시간대 1~2(n = 150)만 보고 만들었다. 그 표본의 create order p99는 11.14 s라 T2 규칙이 12 s를 줬다. 시간대 3~4를 합친 n = 300에서는 p99가 2.10 s이고 p99.9가 12.53 s다. 즉 상한 꼬리 두 건(0.67%)이 p99 규칙의 값을 정한다. 이 표본 크기로는 p99와 p99.9를 구분할 수 없다
+- 구매자 승인 없이 잴 수 없는 연산(authorize 성공, capture, refund)은 재지 못했다(시도한 호출과 오류는 `삭제한 파일의 내용`)
 
 ### 3b 구매자 결제 경로, 용량 제한 가짜 서버
 
@@ -388,11 +388,11 @@ A6 `cap`·`none`(보강 칸): A6 `cap` D = 0 3/3, 성공 결제 33·58·59건(A1
 
 ## 해석
 
-- **bulkhead는 이 환경에서도 가장 작고 충분하다.** 정적 상한 20은 `step`·`cap`·`hang`에서 D = 0(3/3), 평상시(`none`)와 세션 16/s에서도 상한 30은 거절 0이다. 상한 10은 평상시에도 거절하고(49~74건) 20은 16/s에서 거절한다(59~78건). 도착률 × 평균 지연이 상한의 약 2/3 이하여야 평상시에 거절하지 않는다.
-- **breaker는 여전히 늦고 이득이 작다.** 완료한 호출로 판단해 첫 열림이 6.4~10.5 s이고 열리기 전에 40이 찼다(D 0.12~0.16, A4 0.01~0.13, `hang` A4 0.20). 점진 복구는 단순보다 복구가 느리다(11 s 대 2~4 s). 진동은 용량 저하(`cap`)에서도 만들어지지 않았다(OPEN 2회). brownout에서는 A0이 이미 D = 0인데 A4가 성공 결제를 100건 넘게 줄였다(103~108건에서 9~21건). 연결 거부에서도 이득이 없고 복구만 늦췄다. 상한과 합친 A6는 거절이 더 많고 `cap`에서 성공이 적다.
-- **적응형 한도(A5)는 D 면에서 정적과 같고 비용이 더 크다.** `step`에서 정적 20보다 거절이 많았고 brownout에서 성공 결제를 40건대로 줄였다.
-- **timeout 단축은 포화를 막지만 비용이 크다.** 3 s는 `step`에서 D = 0이지만 장애 구간 결제 전부가 UNKNOWN이 된다. 연결 거부에서는 어떤 arm이든 결제가 UNKNOWN이 되고 복구 worker가 처리한다. 백분위 규칙은 꼬리 이벤트 두 건 때문에 10 s보다 긴 12 s를 줬고 도움이 되지 않았다. UNKNOWN 결제의 복구 부하(복구 worker가 PayPal에 다시 보내는 호출 수)는 칸 메타에만 있고 집계하지 않았다.
-- **위치 서비스: 30/s부터 포화한다.** 20/s는 D = 0, 30/s는 D ≈ 0.99, 40/s는 1.0이고 경계는 PayPal과 같다(λ·h = 40 부근). 코드 읽기상 최소 세션이 위치 호출 3건이라 계약의 지속 10 세션/s는 위치 호출 30/s다. 옵트인 상한 20은 30/s와 40/s에서 D = 0으로 지켰다.
+- **bulkhead는 이 환경에서도 가장 작고 충분하다.** 정적 상한 20은 `step`·`cap`·`hang`에서 D = 0(3/3), 평상시(`none`)와 세션 16/s에서도 상한 30은 거절 0이다. 상한 10은 평상시에도 거절하고(49~74건) 20은 16/s에서 거절한다(59~78건). 도착률 × 평균 지연이 상한의 약 2/3 이하여야 평상시에 거절하지 않는다
+- **breaker는 여전히 늦고 이득이 작다.** 완료한 호출로 판단해 첫 열림이 6.4~10.5 s이고 열리기 전에 40이 찼다(D 0.12~0.16, A4 0.01~0.13, `hang` A4 0.20). 점진 복구는 단순보다 복구가 느리다(11 s 대 2~4 s). 진동은 용량 저하(`cap`)에서도 만들어지지 않았다(OPEN 2회). brownout에서는 A0이 이미 D = 0인데 A4가 성공 결제를 100건 넘게 줄였다(103~108건에서 9~21건). 연결 거부에서도 이득이 없고 복구만 늦췄다. 상한과 합친 A6는 거절이 더 많고 `cap`에서 성공이 적다
+- **적응형 한도(A5)는 D 면에서 정적과 같고 비용이 더 크다.** `step`에서 정적 20보다 거절이 많았고 brownout에서 성공 결제를 40건대로 줄였다
+- **timeout 단축은 포화를 막지만 비용이 크다.** 3 s는 `step`에서 D = 0이지만 장애 구간 결제 전부가 UNKNOWN이 된다. 연결 거부에서는 어떤 arm이든 결제가 UNKNOWN이 되고 복구 worker가 처리한다. 백분위 규칙은 꼬리 이벤트 두 건 때문에 10 s보다 긴 12 s를 줬고 도움이 되지 않았다. UNKNOWN 결제의 복구 부하(복구 worker가 PayPal에 다시 보내는 호출 수)는 칸 메타에만 있고 집계하지 않았다
+- **위치 서비스: 30/s부터 포화한다.** 20/s는 D = 0, 30/s는 D ≈ 0.99, 40/s는 1.0이고 경계는 PayPal과 같다(λ·h = 40 부근). 코드 읽기상 최소 세션이 위치 호출 3건이라 계약의 지속 10 세션/s는 위치 호출 30/s다. 옵트인 상한 20은 30/s와 40/s에서 D = 0으로 지켰다
 
 ## 결정
 
@@ -419,11 +419,11 @@ A6 `cap`·`none`(보강 칸): A6 `cap` D = 0 3/3, 성공 결제 33·58·59건(A1
 
 ## 한계
 
-- 운영 PayPal은 이 환경에서 잴 수 없다. Sandbox 지연도 시간대에 따라 다르다(꼬리 10 s 넘는 호출이 시간대 1·2에만 있었다). 가짜 서버의 지연 모델은 시간대 1~2의 연산당 150건 경험 분포라 꼬리가 실제보다 두껍다(10 s 넘는 호출 2/150).
-- 구매자 승인이 필요한 authorize 성공·capture·refund·return 경로의 실제 지연과 부하는 측정하지 못했다. Sandbox 가맹점이 카드 처리 미활성이라 승인 없이 만들 수 없었다(`삭제한 파일의 내용`). 이 경로의 호출도 같은 한 지점(`PayPalCallBulkhead`)을 지나지만 부하로는 재지 않았다.
-- 실행하지 않은 조합: 위치 상한을 켠 상태의 세션 24/s 같은 중간점. UNKNOWN 결제의 복구 worker 호출 수는 칸 메타에만 있고 집계하지 않았다.
-- Tomcat busy 지표가 앞 24칸 안팎에서 나오지 않았다(PayPal in-flight와 D로 갈음).
-- 호스트가 공유되어 시간 값은 맥락이다. 위치 칸의 응답은 2xx로 집계했고 본문 상태(예약 확정 여부)는 확인하지 않았다.
+- 운영 PayPal은 이 환경에서 잴 수 없다. Sandbox 지연도 시간대에 따라 다르다(꼬리 10 s 넘는 호출이 시간대 1·2에만 있었다). 가짜 서버의 지연 모델은 시간대 1~2의 연산당 150건 경험 분포라 꼬리가 실제보다 두껍다(10 s 넘는 호출 2/150)
+- 구매자 승인이 필요한 authorize 성공·capture·refund·return 경로의 실제 지연과 부하는 측정하지 못했다. Sandbox 가맹점이 카드 처리 미활성이라 승인 없이 만들 수 없었다(`삭제한 파일의 내용`). 이 경로의 호출도 같은 한 지점(`PayPalCallBulkhead`)을 지나지만 부하로는 재지 않았다
+- 실행하지 않은 조합: 위치 상한을 켠 상태의 세션 24/s 같은 중간점. UNKNOWN 결제의 복구 worker 호출 수는 칸 메타에만 있고 집계하지 않았다
+- Tomcat busy 지표가 앞 24칸 안팎에서 나오지 않았다(PayPal in-flight와 D로 갈음)
+- 호스트가 공유되어 시간 값은 맥락이다. 위치 칸의 응답은 2xx로 집계했고 본문 상태(예약 확정 여부)는 확인하지 않았다
 
 ## 주장 표
 
@@ -465,9 +465,9 @@ A6 `cap`·`none`(보강 칸): A6 `cap` D = 0 3/3, 성공 결제 33·58·59건(A1
 
 CI에서 한 번 `expected 403 but was 409`(검증자 응답)로 실패했다. 원인(코드 읽기, 결정적 재현으로 확인): `PayoutDispatchApprovalService.approve`는 transaction이 아니고 `dispatches.find`(비어 있음) 다음 `payouts.find`를 읽는다. 그 사이에 다른 운영자가 commit하면 `payouts.find`가 `APPROVED`를 보여 "Approved payout has no durable provider intent" 충돌(409)을 던진다. 이 던짐은 4-eyes trigger가 있는 `settlement_payout_operator_action` insert보다 앞이라 행이 생기지 않는다. 즉 검증자가 거절되는 것은 맞고 상태 코드만 403 또는 409다.
 
-- 시험 변경: 검증자 응답을 403 또는 409(2xx 아님)로 바꾸고, 매 round마다 `PAYOUT_APPROVED`·`PAYOUT_APPROVAL_REPLAYED` 행의 actor에 검증자가 없음을 단언한다(승인자 단언은 그대로). 새 시험 `verifierThatReadsNoDispatchAfterTheApproverCommittedGetsConflictWithoutAnyActionRow`가 `PayoutDispatchStore`를 `@MockitoSpyBean`으로 감싸 승인자 commit 뒤 첫 `find`만 빈 값으로 돌려 그 끼어들기를 결정적으로 만든다: 검증자 응답 409, 승인 행 actor는 승인자 한 명, 재생 행 0건.
-- 라운드 확인: `H7_ROUNDS=100`으로 실행한 시험 결과 XML의 system-out에 `H7-CONCURRENCY rounds=100 approvedRows=100 outboxRows=100 verifier403=100 verifier409=0 approverConflict409=0 approverAccepted202=200`이 있었다(100 round가 실제로 돌았다). 100 round에서 409가 자연 발생하지 않았으므로 원인 확인은 결정적 시험이 한다. 기본 3 round는 `rounds=3 ... verifier403=6`.
-- 변이 확인(같은 시험을 변경 후 코드에 실행, 변이마다 원본 복원): MB1 4-eyes trigger를 시험 시작 때 비활성화 → 동시 시험 실패(`검증자의 승인은 언제나 거절(403 또는 409)`, 검증자 응답 202). MB2 trigger 비활성화 + 상태 단언을 `202`도 허용하게 완화 → actor 단언 실패(`검증자가 재생 행의 actor가 된 적 없음`, 행에 검증자 계정이 있음). 복원 뒤 파일이 원본과 같음을 확인했다. 전체 `PayoutOperatorMakerCheckerIntegrationTest` 15개 통과.
+- 시험 변경: 검증자 응답을 403 또는 409(2xx 아님)로 바꾸고, 매 round마다 `PAYOUT_APPROVED`·`PAYOUT_APPROVAL_REPLAYED` 행의 actor에 검증자가 없음을 단언한다(승인자 단언은 그대로). 새 시험 `verifierThatReadsNoDispatchAfterTheApproverCommittedGetsConflictWithoutAnyActionRow`가 `PayoutDispatchStore`를 `@MockitoSpyBean`으로 감싸 승인자 commit 뒤 첫 `find`만 빈 값으로 돌려 그 끼어들기를 결정적으로 만든다: 검증자 응답 409, 승인 행 actor는 승인자 한 명, 재생 행 0건
+- 라운드 확인: `H7_ROUNDS=100`으로 실행한 시험 결과 XML의 system-out에 `H7-CONCURRENCY rounds=100 approvedRows=100 outboxRows=100 verifier403=100 verifier409=0 approverConflict409=0 approverAccepted202=200`이 있었다(100 round가 실제로 돌았다). 100 round에서 409가 자연 발생하지 않았으므로 원인 확인은 결정적 시험이 한다. 기본 3 round는 `rounds=3 ... verifier403=6`
+- 변이 확인(같은 시험을 변경 후 코드에 실행, 변이마다 원본 복원): MB1 4-eyes trigger를 시험 시작 때 비활성화 → 동시 시험 실패(`검증자의 승인은 언제나 거절(403 또는 409)`, 검증자 응답 202). MB2 trigger 비활성화 + 상태 단언을 `202`도 허용하게 완화 → actor 단언 실패(`검증자가 재생 행의 actor가 된 적 없음`, 행에 검증자 계정이 있음). 복원 뒤 파일이 원본과 같음을 확인했다. 전체 `PayoutOperatorMakerCheckerIntegrationTest` 15개 통과
 
 ## 삭제한 파일의 내용
 
@@ -475,50 +475,50 @@ CI에서 한 번 `expected 403 but was 409`(검증자 응답)로 실패했다. �
 
 ### 실제 Sandbox 지연 측정기 (파이썬 약 60줄)
 
-- 자격 증명(`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_BASE_URL`)은 `.env.local`에서 이 프로세스 안에서만 읽고 출력·기록하지 않는다. HTTPS 연결 하나(keep-alive)로 순차 호출하고 호출 시작 간격을 최소 1/3 s로 제한한다(≤3 req/s).
-- 사이클 하나: `POST /v1/oauth2/token`(Basic, `grant_type=client_credentials`) → `POST /v2/checkout/orders`(`intent=AUTHORIZE`, `purchase_units[0].amount` 10.00 USD, `payment_source.paypal.experience_context`의 `return_url`·`cancel_url`·`user_action=PAY_NOW`, 호출마다 새 `PayPal-Request-Id`) → `GET /v2/checkout/orders/{id}` → `POST /v2/checkout/orders/{id}/authorize`(미승인이라 422 `ORDER_NOT_APPROVED`) → `POST /v1/notifications/verify-webhook-signature`(가짜 서명). 시간대 하나 = 75 사이클, 시간대 4개를 약 23~28분 간격으로 실행(총 1,500호출: 연산 5종 × 약 300).
-- 기록 열: 시각(epoch), 시간대, 연산, HTTP 상태(예외면 -1), 지연(s), 오류 문자열, 새 연결 여부, load1. 분석은 nearest-rank 백분위(`v[ceil(p·n)-1]`)와 3 s·5 s·10 s 초과 건수.
-- 시도했으나 불가능했던 것: 구매자 승인 없이 authorize 성공·capture를 만드는 방법을 확인했다. 카드 `payment_source`로 주문 생성은 422 `PAYEE_NOT_ENABLED_FOR_CARD_PROCESSING`(Sandbox 가맹점이 카드 처리 미활성), 미승인 주문 authorize는 422 `ORDER_NOT_APPROVED`, 카드 `confirm-payment-source`는 422였다. 구매자 승인은 브라우저가 필요하다(`load-tests/paypal-real-fault`의 Playwright 흐름). 그래서 authorize 성공·capture·refund의 실제 지연은 측정하지 못했다.
+- 자격 증명(`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_BASE_URL`)은 `.env.local`에서 이 프로세스 안에서만 읽고 출력·기록하지 않는다. HTTPS 연결 하나(keep-alive)로 순차 호출하고 호출 시작 간격을 최소 1/3 s로 제한한다(≤3 req/s)
+- 사이클 하나: `POST /v1/oauth2/token`(Basic, `grant_type=client_credentials`) → `POST /v2/checkout/orders`(`intent=AUTHORIZE`, `purchase_units[0].amount` 10.00 USD, `payment_source.paypal.experience_context`의 `return_url`·`cancel_url`·`user_action=PAY_NOW`, 호출마다 새 `PayPal-Request-Id`) → `GET /v2/checkout/orders/{id}` → `POST /v2/checkout/orders/{id}/authorize`(미승인이라 422 `ORDER_NOT_APPROVED`) → `POST /v1/notifications/verify-webhook-signature`(가짜 서명). 시간대 하나 = 75 사이클, 시간대 4개를 약 23~28분 간격으로 실행(총 1,500호출: 연산 5종 × 약 300)
+- 기록 열: 시각(epoch), 시간대, 연산, HTTP 상태(예외면 -1), 지연(s), 오류 문자열, 새 연결 여부, load1. 분석은 nearest-rank 백분위(`v[ceil(p·n)-1]`)와 3 s·5 s·10 s 초과 건수
+- 시도했으나 불가능했던 것: 구매자 승인 없이 authorize 성공·capture를 만드는 방법을 확인했다. 카드 `payment_source`로 주문 생성은 422 `PAYEE_NOT_ENABLED_FOR_CARD_PROCESSING`(Sandbox 가맹점이 카드 처리 미활성), 미승인 주문 authorize는 422 `ORDER_NOT_APPROVED`, 카드 `confirm-payment-source`는 422였다. 구매자 승인은 브라우저가 필요하다(`load-tests/paypal-real-fault`의 Playwright 흐름). 그래서 authorize 성공·capture·refund의 실제 지연은 측정하지 못했다
 
 ### 용량 제한 가짜 서버 (파이썬 asyncio 약 280줄)
 
-- 인자: `<PayPal 포트> <제어 포트> <위치 포트> <모델 json>`(127.0.0.1). 모델 json은 연산(`token`, `create_order`, `get_order`, `verify_webhook`)별 3a 지연 표본 배열이다(이 실험은 시간대 1~2의 연산당 150건으로 만들었다. 시간대 3~4는 모델 검증에만 썼다).
-- 처리 모델: 서버마다 worker 수 W와 대기열 길이 Q. 요청이 오면 worker가 비어 있으면 즉시, 아니면 FIFO 대기열(길이 < Q)에 들어가고 Q가 차면 즉시 503(`OVERLOADED`). 서비스 시간은 연산별 모델에서 복원 추출한 값 × U(0.95, 1.05) × `mult`. 대기 중 클라이언트가 끊으면 `dead_queue=drop`에서 요청을 버리고 `dropped_dead`로 센다. 서비스 중 끊긴 호출은 `aborted`.
-- 경로: `POST /v1/oauth2/token`(즉시 응답, 토큰 만료 32400 s), `GET /v1/latest`(환율, 즉시, KRW 1400), `POST /v2/checkout/orders`(`PAYER_ACTION_REQUIRED`와 `payer-action` 링크), `GET /v2/checkout/orders/{id}`, `POST /v1/notifications/verify-webhook-signature`(`SUCCESS`). 위치 서버는 고정 서비스 시간 `delay_ms`로 `/availability/…`(`{"available":100}`)와 예약(`RESERVED`, 2분 뒤 만료)을 응답.
-- 제어 API(제어 포트 POST): `/ctl?workers=&queue=&mult=&err=&mode=ok|hang|refuse&dead_queue=drop|keep`, `/loc?workers=&queue=&delay_ms=&mode=`, `/reset`, `GET /stats`, `GET /calls`(호출별 JSON 줄: 서버, 도착 시각, 연산, 대기 s, 서비스 s, 결과 `ok|aborted|shed|err503|hang|dropped_dead`). `mode=hang`은 연결을 받고 3,600 s 응답하지 않고, `mode=refuse`는 수신 소켓을 닫는다. `err`는 서비스 전에 503을 돌려주는 확률.
+- 인자: `<PayPal 포트> <제어 포트> <위치 포트> <모델 json>`(127.0.0.1). 모델 json은 연산(`token`, `create_order`, `get_order`, `verify_webhook`)별 3a 지연 표본 배열이다(이 실험은 시간대 1~2의 연산당 150건으로 만들었다. 시간대 3~4는 모델 검증에만 썼다)
+- 처리 모델: 서버마다 worker 수 W와 대기열 길이 Q. 요청이 오면 worker가 비어 있으면 즉시, 아니면 FIFO 대기열(길이 < Q)에 들어가고 Q가 차면 즉시 503(`OVERLOADED`). 서비스 시간은 연산별 모델에서 복원 추출한 값 × U(0.95, 1.05) × `mult`. 대기 중 클라이언트가 끊으면 `dead_queue=drop`에서 요청을 버리고 `dropped_dead`로 센다. 서비스 중 끊긴 호출은 `aborted`
+- 경로: `POST /v1/oauth2/token`(즉시 응답, 토큰 만료 32400 s), `GET /v1/latest`(환율, 즉시, KRW 1400), `POST /v2/checkout/orders`(`PAYER_ACTION_REQUIRED`와 `payer-action` 링크), `GET /v2/checkout/orders/{id}`, `POST /v1/notifications/verify-webhook-signature`(`SUCCESS`). 위치 서버는 고정 서비스 시간 `delay_ms`로 `/availability/…`(`{"available":100}`)와 예약(`RESERVED`, 2분 뒤 만료)을 응답
+- 제어 API(제어 포트 POST): `/ctl?workers=&queue=&mult=&err=&mode=ok|hang|refuse&dead_queue=drop|keep`, `/loc?workers=&queue=&delay_ms=&mode=`, `/reset`, `GET /stats`, `GET /calls`(호출별 JSON 줄: 서버, 도착 시각, 연산, 대기 s, 서비스 s, 결과 `ok|aborted|shed|err503|hang|dropped_dead`). `mode=hang`은 연결을 받고 3,600 s 응답하지 않고, `mode=refuse`는 수신 소켓을 닫는다. `err`는 서비스 전에 503을 돌려주는 확률
 
 ### 시나리오와 매개변수
 
-- 기준 설정(`none`): PayPal worker 16, 대기열 64, `mult=1`. 장애 시작 T = 5 s, 끝 = 25 s, 총 40 s + 6 s 추가 표집(복구 worker 호출 관찰).
-- `step`: worker 1000, 대기열 1000(용량 사실상 무제한), 장애 구간 `mult=8`. `cap`: worker 16 → 4(대기열 64 유지, 용량 저하 → 대기 지연), 장애 끝에 16으로 복귀. `hang`: 장애 구간 `mode=hang`. `flap`: `mult=8`과 `mult=1`을 5 s씩 두 번 번갈아(5~10 s, 15~20 s 느림). `brown`: `err=0.3`, `mult=3`. `refuse`: 장애 구간 수신 소켓 닫음. 위치 `locslow`: 장애 구간 `delay_ms=5000`(읽기 상한 2 s라 h = 2 s), 위치 worker 64, 대기열 256.
-- 앱 구성(칸마다 새 JVM, `-Xms1g -Xmx1g`): `atlas.payment.provider=paypal`, PayPal 기준 URL과 Frankfurter 기준 URL을 모두 가짜 서버로, `ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true`, 인증 시도 제한 상향(`ATLAS_AUTH_THROTTLE_*_LIMIT=1000000`: 구매자 로그인 180건이 한 출처에서 나옴), 복구 worker 초기 지연 `PT10S`, `management.server.port` 별도, `server.tomcat.mbeanregistry.enabled=true`, 프로파일 `observability`. 위치 칸만 `atlas.order-inventory-reservation.enabled=true`와 위치 endpoint, 그 밖은 false(true이면 checkout이 위치 서비스를 부른다. 구매자 칸은 로컬 재고).
+- 기준 설정(`none`): PayPal worker 16, 대기열 64, `mult=1`. 장애 시작 T = 5 s, 끝 = 25 s, 총 40 s + 6 s 추가 표집(복구 worker 호출 관찰)
+- `step`: worker 1000, 대기열 1000(용량 사실상 무제한), 장애 구간 `mult=8`. `cap`: worker 16 → 4(대기열 64 유지, 용량 저하 → 대기 지연), 장애 끝에 16으로 복귀. `hang`: 장애 구간 `mode=hang`. `flap`: `mult=8`과 `mult=1`을 5 s씩 두 번 번갈아(5~10 s, 15~20 s 느림). `brown`: `err=0.3`, `mult=3`. `refuse`: 장애 구간 수신 소켓 닫음. 위치 `locslow`: 장애 구간 `delay_ms=5000`(읽기 상한 2 s라 h = 2 s), 위치 worker 64, 대기열 256
+- 앱 구성(칸마다 새 JVM, `-Xms1g -Xmx1g`): `atlas.payment.provider=paypal`, PayPal 기준 URL과 Frankfurter 기준 URL을 모두 가짜 서버로, `ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true`, 인증 시도 제한 상향(`ATLAS_AUTH_THROTTLE_*_LIMIT=1000000`: 구매자 로그인 180건이 한 출처에서 나옴), 복구 worker 초기 지연 `PT10S`, `management.server.port` 별도, `server.tomcat.mbeanregistry.enabled=true`, 프로파일 `observability`. 위치 칸만 `atlas.order-inventory-reservation.enabled=true`와 위치 endpoint, 그 밖은 false(true이면 checkout이 위치 서비스를 부른다. 구매자 칸은 로컬 재고)
 
 ### 시드와 부하 (파이썬 약 70줄 + k6 약 110줄)
 
-- 시드: `POST /api/auth/signup`(이메일 `k6-exp109-<역할>-<i>@example.test`, 비밀번호는 실행마다 무작위, 12~128자), 메일함(Mailpit)에서 `one-time token:` 줄을 읽어 `POST /api/auth/verify-email`, Seller 1명 `POST /api/sellers`, 상품 1, SKU 1(`priceWon` 10000, `initialStock` 1,000,000), 구매자 180명. 시드 DB를 `atlas_seed`로 두고 칸마다 `CREATE DATABASE atlas_run TEMPLATE atlas_seed`.
-- k6: `constant-arrival-rate` 세 개를 동시에 40 s: 카탈로그 `GET /api/products?limit=20` 20/s, 구매자 세션 8/s(`PUT /api/buyers/{ref}/cart/items/{seller}/{sku}` → `POST /api/buyers/{ref}/cart/checkout`(`Idempotency-Key` 호출마다 새 값) → `POST /api/checkouts/{id}/payment`), 장애 주입기(제어 API를 시각에 맞춰 호출, 시작 시각 `T0` 로그). 위치 칸은 세션 대신 `POST /api/internal/order-inventory/reservations`(`X-Atlas-Service-Token`, 호출마다 새 `Idempotency-Key`와 새 `orderId`)을 20·40/s로 보낸다. 결제 POST의 응답 `paymentState`(`AUTHORIZATION_PENDING` = 성공, `UNKNOWN`)를 별도 지표 `pay_dur`의 태그로 기록.
-- 표집기: 1 Hz로 `/actuator/prometheus`에서 `tomcat_threads_busy_threads`, `tomcat_threads_current_threads`, `hikaricp_connections_active|pending`을, 가짜 서버 `/stats`를 JSON 줄로 기록. 칸 끝에 가짜 서버 `/calls`와 `payment_attempt`(`payment_phase`, `state`별 건수), `payment_recovery_job`(`status`별 건수)을 저장하고 `measure-lock.sh status`와 load1을 칸 시작·끝에 기록.
-- 분석: 요청 시작 시각(완료 시각 − 지연)을 T0 기준으로 기준 구간(0~5 s)·장애 구간·복구 구간으로 나눈다. D = 장애 시작 + 3 s ~ 장애 끝 구간에서 (지연 > 1 s 또는 비2xx) 카탈로그 요청 비율. 복구 s = 장애 끝 이후 3 s 창에서 결제 성공 ≥ 90%(창당 ≥ 3건)가 되는 첫 시각까지. 오염 = 시작 load1 > 12 또는 시작·끝 `status`에 라벨 `res`·`pool110`(유휴, 이 호스트에서 항상 있던 다른 팀의 PostgreSQL) 외 컨테이너.
+- 시드: `POST /api/auth/signup`(이메일 `k6-exp109-<역할>-<i>@example.test`, 비밀번호는 실행마다 무작위, 12~128자), 메일함(Mailpit)에서 `one-time token:` 줄을 읽어 `POST /api/auth/verify-email`, Seller 1명 `POST /api/sellers`, 상품 1, SKU 1(`priceWon` 10000, `initialStock` 1,000,000), 구매자 180명. 시드 DB를 `atlas_seed`로 두고 칸마다 `CREATE DATABASE atlas_run TEMPLATE atlas_seed`
+- k6: `constant-arrival-rate` 세 개를 동시에 40 s: 카탈로그 `GET /api/products?limit=20` 20/s, 구매자 세션 8/s(`PUT /api/buyers/{ref}/cart/items/{seller}/{sku}` → `POST /api/buyers/{ref}/cart/checkout`(`Idempotency-Key` 호출마다 새 값) → `POST /api/checkouts/{id}/payment`), 장애 주입기(제어 API를 시각에 맞춰 호출, 시작 시각 `T0` 로그). 위치 칸은 세션 대신 `POST /api/internal/order-inventory/reservations`(`X-Atlas-Service-Token`, 호출마다 새 `Idempotency-Key`와 새 `orderId`)을 20·40/s로 보낸다. 결제 POST의 응답 `paymentState`(`AUTHORIZATION_PENDING` = 성공, `UNKNOWN`)를 별도 지표 `pay_dur`의 태그로 기록
+- 표집기: 1 Hz로 `/actuator/prometheus`에서 `tomcat_threads_busy_threads`, `tomcat_threads_current_threads`, `hikaricp_connections_active|pending`을, 가짜 서버 `/stats`를 JSON 줄로 기록. 칸 끝에 가짜 서버 `/calls`와 `payment_attempt`(`payment_phase`, `state`별 건수), `payment_recovery_job`(`status`별 건수)을 저장하고 `measure-lock.sh status`와 load1을 칸 시작·끝에 기록
+- 분석: 요청 시작 시각(완료 시각 − 지연)을 T0 기준으로 기준 구간(0~5 s)·장애 구간·복구 구간으로 나눈다. D = 장애 시작 + 3 s ~ 장애 끝 구간에서 (지연 > 1 s 또는 비2xx) 카탈로그 요청 비율. 복구 s = 장애 끝 이후 3 s 창에서 결제 성공 ≥ 90%(창당 ≥ 3건)가 되는 첫 시각까지. 오염 = 시작 load1 > 12 또는 시작·끝 `status`에 라벨 `res`·`pool110`(유휴, 이 호스트에서 항상 있던 다른 팀의 PostgreSQL) 외 컨테이너
 
 ### 실험용 arm 구현 (자바 약 450줄, 한 클래스, 올리지 않음)
 
-- 기준: `PayPalCallBulkhead`의 `call`/`run`(모든 PayPal HTTP 호출이 지나는 한 지점)을 `-Dexp.arm=A0|A1|A3|A4|A5|A6`으로 분기. 생성자 서명과 `max-concurrent-calls` 설정은 그대로. `RequestContextHolder.getRequestAttributes() == null`이면(요청 밖 스레드) 모든 arm이 통과시키고 통계에도 넣지 않는다. 거절은 `action.get()` 전에 `onRejected.run()` + `PayPalBusyException`.
-- A3: 완료한 요청 스레드 호출 최근 10개(COUNT_BASED), 나쁨 = 예외 또는 ≥ `exp.slowMs`(2000 ms), 10개가 차고 나쁜 비율 ≥ 0.5이면 OPEN. OPEN 5 s(`exp.openMs`) 동안 전부 거절. 이후 HALF_OPEN에서 시험 호출 3개(`exp.halfOpenCalls`)만 통과, 나쁜 비율 < 0.5이면 CLOSED(창 초기화), 아니면 OPEN. 이전 상태에서 시작한 호출의 완료는 breaker가 무시(통계에는 센다).
+- 기준: `PayPalCallBulkhead`의 `call`/`run`(모든 PayPal HTTP 호출이 지나는 한 지점)을 `-Dexp.arm=A0|A1|A3|A4|A5|A6`으로 분기. 생성자 서명과 `max-concurrent-calls` 설정은 그대로. `RequestContextHolder.getRequestAttributes() == null`이면(요청 밖 스레드) 모든 arm이 통과시키고 통계에도 넣지 않는다. 거절은 `action.get()` 전에 `onRejected.run()` + `PayPalBusyException`
+- A3: 완료한 요청 스레드 호출 최근 10개(COUNT_BASED), 나쁨 = 예외 또는 ≥ `exp.slowMs`(2000 ms), 10개가 차고 나쁜 비율 ≥ 0.5이면 OPEN. OPEN 5 s(`exp.openMs`) 동안 전부 거절. 이후 HALF_OPEN에서 시험 호출 3개(`exp.halfOpenCalls`)만 통과, 나쁜 비율 < 0.5이면 CLOSED(창 초기화), 아니면 OPEN. 이전 상태에서 시작한 호출의 완료는 breaker가 무시(통계에는 센다)
 - A4: A3의 열림 규칙. OPEN 뒤 RECOVER33(시험 호출 3개로 제한, 이후 호출 번호 % 3 == 0만 통과) → RECOVER67(번호 % 3 != 2) → RECOVER100(전부). 단계는 ≥ `exp.stepMs`(5 s)이고 완료 ≥ 3건이며 나쁜 비율 < 0.5일 때 올라간다. 단계 안에서 (완료 ≥ 3건이고 나쁜 비율 ≥ 0.5) 또는 나쁜 완료 ≥ `exp.stepBadAbs`(3)이면 다시 OPEN. RECOVER100 → CLOSED는 같은 조건. (설계 문서의 HALF_OPEN 상태 대신 OPEN → RECOVER33 직행이다.)
-- A5: AIMD. 한도 초기 20, 최소 2, 최대 40. 나쁜 완료이면 한도 × 0.9(최대 `exp.cooldownMs` = 1000 ms에 한 번), 좋은 완료이고 시작 시 in-flight ≥ 한도/2이면 + 1/한도(CAS 루프). in-flight ≥ floor(한도)이면 거절. 한도가 정수로 바뀔 때만 `EXPSTATE ... LIMIT->n` 줄(200 ms에 1줄).
-- A6: 정적 상한(설정값 20)의 permit을 먼저 잡고(breaker가 거절하면 반환) A4 breaker 적용.
-- 관측: 상태 전이마다 `EXPSTATE <epoch ms> <arm> <FROM>-><TO> limit=<n>`, 1 s마다 데몬 스레드가 `EXPSTAT <epoch ms> inflight=<n> admitted= rejected= ok= bad= slow= state= limit= bad_ms= busy_ms=`(요청 스레드, 누적). `bad_ms` = 예외로 끝난 호출 지속 시간 합(doomed thread-seconds), `busy_ms` = 모든 완료 호출 지속 시간 합.
-- 위치 서비스 칸의 상한(`LocationCallBulkhead`, 이 PR의 운영 코드)은 별도 jar(`atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`)로 측정했다.
+- A5: AIMD. 한도 초기 20, 최소 2, 최대 40. 나쁜 완료이면 한도 × 0.9(최대 `exp.cooldownMs` = 1000 ms에 한 번), 좋은 완료이고 시작 시 in-flight ≥ 한도/2이면 + 1/한도(CAS 루프). in-flight ≥ floor(한도)이면 거절. 한도가 정수로 바뀔 때만 `EXPSTATE ... LIMIT->n` 줄(200 ms에 1줄)
+- A6: 정적 상한(설정값 20)의 permit을 먼저 잡고(breaker가 거절하면 반환) A4 breaker 적용
+- 관측: 상태 전이마다 `EXPSTATE <epoch ms> <arm> <FROM>-><TO> limit=<n>`, 1 s마다 데몬 스레드가 `EXPSTAT <epoch ms> inflight=<n> admitted= rejected= ok= bad= slow= state= limit= bad_ms= busy_ms=`(요청 스레드, 누적). `bad_ms` = 예외로 끝난 호출 지속 시간 합(doomed thread-seconds), `busy_ms` = 모든 완료 호출 지속 시간 합
+- 위치 서비스 칸의 상한(`LocationCallBulkhead`, 이 PR의 운영 코드)은 별도 jar(`atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`)로 측정했다
 
 ### R1 Flyway 연결 옵션 시험 (자바 약 55줄 + SQL 1줄, 올리지 않음)
 
-- 시험 클래스 `FlywayConnectionOptionsProbe`(`@Testcontainers`, PostgreSQL 18.6 하나)는 `SpringApplication(AtlasApplication).run(...)`을 두 번 호출한다: 대조군 인자 `--spring.datasource.url=<컨테이너 URL>&ApplicationName=r1-control`, `--spring.flyway.locations=classpath:db/migration`; 시험군 인자 URL에 `options=-c%20statement_timeout%3D1500%20-c%20lock_timeout%3D5000`을 붙이고 `--spring.flyway.locations=classpath:db/migration,classpath:db/r1probe`. 공통 인자 `--spring.main.web-application-type=none`, `--atlas.admission.expiry-poll-interval=PT24H`, `--atlas.orders.expiry-poll-interval=PT24H`. 컨텍스트가 뜨면 `STARTED`, 예외면 가장 안쪽 원인의 클래스와 메시지를 돌려주고 결과 두 줄을 작업 폴더 텍스트 파일에 쓴다.
-- `db/r1probe/V99__r1_sleep.sql`은 `SELECT pg_sleep(3);` 한 줄이다. 컴파일러가 `-Werror`라 `try-with-resources`의 사용되지 않은 변수 경고를 피하려고 `context.isRunning()`을 읽어야 한다.
-- 실행: `./gradlew :atlas-application:test --tests '*FlywayConnectionOptionsProbe' -i`, Flyway 로그의 `Migrating schema "public" to version "99 - r1 sleep"` 시작·실패 시각 차이를 읽는다.
+- 시험 클래스 `FlywayConnectionOptionsProbe`(`@Testcontainers`, PostgreSQL 18.6 하나)는 `SpringApplication(AtlasApplication).run(...)`을 두 번 호출한다: 대조군 인자 `--spring.datasource.url=<컨테이너 URL>&ApplicationName=r1-control`, `--spring.flyway.locations=classpath:db/migration`; 시험군 인자 URL에 `options=-c%20statement_timeout%3D1500%20-c%20lock_timeout%3D5000`을 붙이고 `--spring.flyway.locations=classpath:db/migration,classpath:db/r1probe`. 공통 인자 `--spring.main.web-application-type=none`, `--atlas.admission.expiry-poll-interval=PT24H`, `--atlas.orders.expiry-poll-interval=PT24H`. 컨텍스트가 뜨면 `STARTED`, 예외면 가장 안쪽 원인의 클래스와 메시지를 돌려주고 결과 두 줄을 작업 폴더 텍스트 파일에 쓴다
+- `db/r1probe/V99__r1_sleep.sql`은 `SELECT pg_sleep(3);` 한 줄이다. 컴파일러가 `-Werror`라 `try-with-resources`의 사용되지 않은 변수 경고를 피하려고 `context.isRunning()`을 읽어야 한다
+- 실행: `./gradlew :atlas-application:test --tests '*FlywayConnectionOptionsProbe' -i`, Flyway 로그의 `Migrating schema "public" to version "99 - r1 sleep"` 시작·실패 시각 차이를 읽는다
 
 ### 위치 상한 거절 계수기 수집 (칸 실행기 수정)
 
-- 칸 끝, 앱을 끄기 전에 `/actuator/prometheus` 전체를 한 번 읽어 이름이 `atlas_inventory_location_bulkhead`로 시작하는 줄을 칸 메타에 저장한다(이름 필터 `includedNames`는 `_total` 접미사가 붙은 counter 이름과 맞지 않아 빈 결과를 줬다). 장애 40/s 칸을 양성 대조로 함께 실행했다.
+- 칸 끝, 앱을 끄기 전에 `/actuator/prometheus` 전체를 한 번 읽어 이름이 `atlas_inventory_location_bulkhead`로 시작하는 줄을 칸 메타에 저장한다(이름 필터 `includedNames`는 `_total` 접미사가 붙은 counter 이름과 맞지 않아 빈 결과를 줬다). 장애 40/s 칸을 양성 대조로 함께 실행했다
 
 ### 실행 명령 (삭제했으므로 이력에서 복원하지 않고 위 명세로 다시 만들어 실행한다)
 

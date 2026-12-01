@@ -8,11 +8,11 @@
 
 ## 기준선
 
-- 대상 커밋: `546d8002`(origin/main), 변경 없는 worktree.
-- 명령: `./gradlew --no-daemon --console=plain clean check` (`/tmp/afull.sh` 래퍼). 결과 `BUILD SUCCESSFUL`.
-- JUnit XML 합계: 클래스 169개, 테스트 999건, 실패 0, 건너뜀 0. 소스에서 센 `@Test`/`@ParameterizedTest`는 926건(파라미터 테스트가 실제 실행 수를 늘림).
-- `atlas-application` 테스트만 이 실행에서 실제로 돌았고(클래스별 시간 합 281초), 나머지 모듈의 `test` 작업은 Gradle 빌드 캐시에서 복원됐습니다(`FROM-CACHE`). 캐시된 모듈의 시간은 이전 실행 값입니다.
-- 가장 오래 걸린 클래스(합 281초 중): `LocationFaultConvergenceIntegrationTest` 21.6초, `BuyerFlowIntegrationTest` 19.5초, `PayoutDispatchProviderIntegrationTest` 19.2초, `LocationReservationServiceIntegrationTest` 18.0초. 이 중 중복으로 입증된 것은 없어 모두 유지했습니다.
+- 대상 커밋: `546d8002`(origin/main), 변경 없는 worktree
+- 명령: `./gradlew --no-daemon --console=plain clean check` (`/tmp/afull.sh` 래퍼). 결과 `BUILD SUCCESSFUL`
+- JUnit XML 합계: 클래스 169개, 테스트 999건, 실패 0, 건너뜀 0. 소스에서 센 `@Test`/`@ParameterizedTest`는 926건(파라미터 테스트가 실제 실행 수를 늘림)
+- `atlas-application` 테스트만 이 실행에서 실제로 돌았고(클래스별 시간 합 281초), 나머지 모듈의 `test` 작업은 Gradle 빌드 캐시에서 복원됐습니다(`FROM-CACHE`). 캐시된 모듈의 시간은 이전 실행 값입니다
+- 가장 오래 걸린 클래스(합 281초 중): `LocationFaultConvergenceIntegrationTest` 21.6초, `BuyerFlowIntegrationTest` 19.5초, `PayoutDispatchProviderIntegrationTest` 19.2초, `LocationReservationServiceIntegrationTest` 18.0초. 이 중 중복으로 입증된 것은 없어 모두 유지했습니다
 
 ## 방법
 
@@ -50,10 +50,10 @@
 
 ## 한계
 
-- 후보 탐색은 이름과 본문 읽기 기반이라 놓친 중복이 있을 수 있습니다. 커버리지 도구로 같은 분기를 지나는지는 보지 않았습니다. 결정: 이 저장소에는 커버리지 gate가 없고(테스트 정리 기준 5번) 도구를 새로 도입하는 것은 이 감사의 범위를 넘습니다. 대신 후보마다 변이 실행으로 "같은 단정이 있는가"를 직접 확인했습니다. 재검토 조건: 저장소가 커버리지 gate를 도입하거나, 놓친 중복이 리뷰에서 1건 지적될 때.
-- 변이는 수동으로 고른 3건에 EXP-105의 3종을 더한 것이며 변이 점수를 계산한 것이 아닙니다. 결정: 변이 점수 계산(예: PIT 도입)은 도구 도입이라 범위 밖이고, 삭제 판단은 후보별 변이 실행으로 충분합니다. 재검토 조건: 삭제 PR이 한 번에 10건 이상으로 커질 때.
-- 기준선 시간은 공유 머신 값이고 일부 모듈은 캐시 복원 값이라 성능 근거로 쓰지 않습니다.
-- 삭제 후 `clean check` 결과는 PR 본문에 기록합니다.
+- 후보 탐색은 이름과 본문 읽기 기반이라 놓친 중복이 있을 수 있습니다. 커버리지 도구로 같은 분기를 지나는지는 보지 않았습니다. 결정: 이 저장소에는 커버리지 gate가 없고(테스트 정리 기준 5번) 도구를 새로 도입하는 것은 이 감사의 범위를 넘습니다. 대신 후보마다 변이 실행으로 "같은 단정이 있는가"를 직접 확인했습니다. 재검토 조건: 저장소가 커버리지 gate를 도입하거나, 놓친 중복이 리뷰에서 1건 지적될 때
+- 변이는 수동으로 고른 3건에 EXP-105의 3종을 더한 것이며 변이 점수를 계산한 것이 아닙니다. 결정: 변이 점수 계산(예: PIT 도입)은 도구 도입이라 범위 밖이고, 삭제 판단은 후보별 변이 실행으로 충분합니다. 재검토 조건: 삭제 PR이 한 번에 10건 이상으로 커질 때
+- 기준선 시간은 공유 머신 값이고 일부 모듈은 캐시 복원 값이라 성능 근거로 쓰지 않습니다
+- 삭제 후 `clean check` 결과는 PR 본문에 기록합니다
 
 ## EXP-105 종결 결과
 

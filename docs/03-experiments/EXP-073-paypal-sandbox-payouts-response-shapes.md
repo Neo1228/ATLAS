@@ -1,7 +1,7 @@
 # EXP-073: 실제 PayPal Sandbox Payouts 응답은 지급 클라이언트가 가정한 모양과 같은가
 
 - 질문: 지급 클라이언트와 워커([ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md), [ADR-0057](../02-decisions/adr/ADR-0057-financial-operation-outbox-and-payout-reconciliation.md))가 가정한 PayPal Payouts 응답 모양과 동작이 실제 Sandbox와 같은가? 응답을 잃은 뒤 같은 `sender_batch_id`로 재시도하면 무슨 일이 생기는가?
-- 상태: 탐색 실험. **애플리케이션을 거치지 않고 PayPal Sandbox API를 직접 호출했다.** 결과는 provider의 응답 모양과 동작에 대한 것이며 앱 전체 흐름(정산 원장, 운영자 승인, 워커, webhook)의 end-to-end 확인이 아니다.
+- 상태: 탐색 실험. **애플리케이션을 거치지 않고 PayPal Sandbox API를 직접 호출했다.** 결과는 provider의 응답 모양과 동작에 대한 것이며 앱 전체 흐름(정산 원장, 운영자 승인, 워커, webhook)의 end-to-end 확인이 아니다
 - 날짜: 2026-11-24
 - 관련: Issue #486, [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md)(같은 Sandbox에서 결제 쪽을 확인한 실험)
 
@@ -11,12 +11,12 @@
 
 ## 환경과 방법
 
-- 대상: `api-m.sandbox.paypal.com`만 허용한다. 호스트가 다르면 스크립트가 중단되도록 했고 Live endpoint는 호출하지 않았다.
-- 자격 증명: git 제외 `.env.local`에서 프로세스 안에서만 읽고 출력하지 않았다. 출력에는 상태 코드와 비밀이 아닌 필드만 남겼고, 이 문서의 응답 예시는 식별자를 치환했다.
-- 호출 1: 앱의 `PayPalPayoutsRestClient`와 같은 요청 모양(`recipient_type=EMAIL`, USD, `PayPal-Request-Id` 헤더)으로 Python에서 직접 보냈다. 지급은 1.00 USD짜리 4건을 만들었고 중복 `sender_batch_id` 재전송은 5회 거부됐다.
-- 호출 2: 실제 Java 클라이언트(`PayPalPayoutsRestClient`)를 Sandbox에 직접 붙여 수정 전후를 비교했다. 저장소에 올리지 않는 임시 테스트로 생성, 같은 요청 재전송, 조회를 실행했다. 이 호출로 1.00 USD 지급 2건이 더 만들어졌다(수정 후 1건, 수정 전 1건).
-- 수취인: Sandbox 개인 계정 1개, PayPal 계정이 없는 임의 이메일 1개.
-- 하네스는 저장소에 올리지 않았다(Sandbox 자격 증명과 로컬 `.env.local`에 의존한다).
+- 대상: `api-m.sandbox.paypal.com`만 허용한다. 호스트가 다르면 스크립트가 중단되도록 했고 Live endpoint는 호출하지 않았다
+- 자격 증명: git 제외 `.env.local`에서 프로세스 안에서만 읽고 출력하지 않았다. 출력에는 상태 코드와 비밀이 아닌 필드만 남겼고, 이 문서의 응답 예시는 식별자를 치환했다
+- 호출 1: 앱의 `PayPalPayoutsRestClient`와 같은 요청 모양(`recipient_type=EMAIL`, USD, `PayPal-Request-Id` 헤더)으로 Python에서 직접 보냈다. 지급은 1.00 USD짜리 4건을 만들었고 중복 `sender_batch_id` 재전송은 5회 거부됐다
+- 호출 2: 실제 Java 클라이언트(`PayPalPayoutsRestClient`)를 Sandbox에 직접 붙여 수정 전후를 비교했다. 저장소에 올리지 않는 임시 테스트로 생성, 같은 요청 재전송, 조회를 실행했다. 이 호출로 1.00 USD 지급 2건이 더 만들어졌다(수정 후 1건, 수정 전 1건)
+- 수취인: Sandbox 개인 계정 1개, PayPal 계정이 없는 임의 이메일 1개
+- 하네스는 저장소에 올리지 않았다(Sandbox 자격 증명과 로컬 `.env.local`에 의존한다)
 
 ## 결과
 
@@ -53,10 +53,10 @@
 
 ## 고친 것
 
-- `isDuplicateBatch`: `details` 배열을 순회해 `field`와 `issue`를 함께 본다.
-- `extractOriginalBatchId`: 최상위 `links`와 `details[].link`(배열 또는 단일 객체)에서 찾는다. 제공된 URL은 따라가지 않고 경로에서 ID만 꺼내는 기존 방침은 그대로다.
-- `parse`: `batch_header.sender_batch_header.sender_batch_id`를 먼저 읽고 없으면 기존 위치를 본다.
-- 테스트: 실제 응답 모양(식별자만 치환)의 클라이언트 테스트 2건을 추가했다. 수정 전 소스에서는 2건 모두 실패하고(1번은 위 분류 오류, 2번은 `null`) 수정 후 9건 모두 통과한다. 워커의 중복 분기를 고정하는 테스트 2건도 추가했다(원래 배치 ID가 있으면 `UNKNOWN`으로 두고 재조회, 없으면 `FAILED`가 아니라 검토). 워커 코드는 바꾸지 않았으므로 이 2건은 기존 동작을 고정하는 특성 테스트다.
+- `isDuplicateBatch`: `details` 배열을 순회해 `field`와 `issue`를 함께 본다
+- `extractOriginalBatchId`: 최상위 `links`와 `details[].link`(배열 또는 단일 객체)에서 찾는다. 제공된 URL은 따라가지 않고 경로에서 ID만 꺼내는 기존 방침은 그대로다
+- `parse`: `batch_header.sender_batch_header.sender_batch_id`를 먼저 읽고 없으면 기존 위치를 본다
+- 테스트: 실제 응답 모양(식별자만 치환)의 클라이언트 테스트 2건을 추가했다. 수정 전 소스에서는 2건 모두 실패하고(1번은 위 분류 오류, 2번은 `null`) 수정 후 9건 모두 통과한다. 워커의 중복 분기를 고정하는 테스트 2건도 추가했다(원래 배치 ID가 있으면 `UNKNOWN`으로 두고 재조회, 없으면 `FAILED`가 아니라 검토). 워커 코드는 바꾸지 않았으므로 이 2건은 기존 동작을 고정하는 특성 테스트다
 
 ## 성공 기준별로 확인한 정도
 
@@ -69,13 +69,13 @@
 
 ## 한계
 
-- 앱 전체를 거치지 않았다. 정산 원장에서 지급을 만들고 운영자가 승인해 워커가 보내는 전체 경로는 실행하지 않았다. 실제 Java 클라이언트는 직접 붙여 보았지만 Spring 앱과 워커, DB는 거치지 않았다.
-- 지급 4건, 수취인 2종, 통화 USD 하나다. 다른 통화, 다른 수취 국가(대한민국은 통화 변환 제외 대상), 수수료율의 일반성은 확인하지 못했다. 수수료 0.02는 1.00에 대한 한 번의 값이다.
-- 같은 `sender_batch_id`가 거부되는 기간(30일 보호 기간)은 확인하지 못했다.
-- Sandbox와 운영 PayPal의 응답이 같다는 보장은 없다.
-- `DEFINITIVE_NO_SEND`가 지급 `FAILED`로 이어진다는 서술은 워커 코드를 읽은 것이다.
+- 앱 전체를 거치지 않았다. 정산 원장에서 지급을 만들고 운영자가 승인해 워커가 보내는 전체 경로는 실행하지 않았다. 실제 Java 클라이언트는 직접 붙여 보았지만 Spring 앱과 워커, DB는 거치지 않았다
+- 지급 4건, 수취인 2종, 통화 USD 하나다. 다른 통화, 다른 수취 국가(대한민국은 통화 변환 제외 대상), 수수료율의 일반성은 확인하지 못했다. 수수료 0.02는 1.00에 대한 한 번의 값이다
+- 같은 `sender_batch_id`가 거부되는 기간(30일 보호 기간)은 확인하지 못했다
+- Sandbox와 운영 PayPal의 응답이 같다는 보장은 없다
+- `DEFINITIVE_NO_SEND`가 지급 `FAILED`로 이어진다는 서술은 워커 코드를 읽은 것이다
 
 ## 후속 제안(적용하지 않음)
 
-- 정산 원장부터 워커까지 앱을 켜고 Sandbox로 보내는 end-to-end 실행. 응답을 잃는 조건은 Toxiproxy(EXP-050과 같은 방식)로 주입한다.
-- 수취인이 `BLOCKED`나 `RETURNED`가 되는 Sandbox 시나리오를 찾아 워커의 분류를 확인한다.
+- 정산 원장부터 워커까지 앱을 켜고 Sandbox로 보내는 end-to-end 실행. 응답을 잃는 조건은 Toxiproxy(EXP-050과 같은 방식)로 주입한다
+- 수취인이 `BLOCKED`나 `RETURNED`가 되는 Sandbox 시나리오를 찾아 워커의 분류를 확인한다

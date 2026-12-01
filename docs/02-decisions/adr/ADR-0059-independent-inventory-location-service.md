@@ -12,11 +12,11 @@
 
 아래 수치는 서비스 운영 실적이 아니라 회복 경로와 저장 요구를 계산하기 위한 합성 workload다.
 
-- location당 평시 1,000 order/s, 주문당 3 SKU line, 예약 TTL 2분을 가정한다.
-- 모든 요청이 결제·취소 없이 TTL까지 남는 상한은 120,000개 reservation header와 360,000개 item row/location이다 (`rate × TTL`).
-- 10,000 order/s가 2분 지속되는 burst-only 상한은 1,200,000 header와 3,600,000 item row/location이다.
-- 1,000 order/s에서 expiry worker가 60초 중단되면 60,000 due reservation이 추가된다. 다음 60초 내 backlog를 비우면서 새로 due되는 1,000/s도 처리하려면 합산 약 2,000 reservation/s가 필요하다. 현재 기본 batch 100/초는 이 가정을 만족하지 않는다.
-- 기존 ATLAS 주문 흐름의 Stage 1/2 회귀 검증은 [ADR-0058](ADR-0058-distributed-fulfillment-stage-one-baseline.md) 기준. 새 location service의 성능은 별도 로컬 workload로 측정하며 운영 SLO로 해석하지 않는다.
+- location당 평시 1,000 order/s, 주문당 3 SKU line, 예약 TTL 2분을 가정한다
+- 모든 요청이 결제·취소 없이 TTL까지 남는 상한은 120,000개 reservation header와 360,000개 item row/location이다 (`rate × TTL`)
+- 10,000 order/s가 2분 지속되는 burst-only 상한은 1,200,000 header와 3,600,000 item row/location이다
+- 1,000 order/s에서 expiry worker가 60초 중단되면 60,000 due reservation이 추가된다. 다음 60초 내 backlog를 비우면서 새로 due되는 1,000/s도 처리하려면 합산 약 2,000 reservation/s가 필요하다. 현재 기본 batch 100/초는 이 가정을 만족하지 않는다
+- 기존 ATLAS 주문 흐름의 Stage 1/2 회귀 검증은 [ADR-0058](ADR-0058-distributed-fulfillment-stage-one-baseline.md) 기준. 새 location service의 성능은 별도 로컬 workload로 측정하며 운영 SLO로 해석하지 않는다
 
 ## 결정
 
@@ -42,23 +42,23 @@
 
 ## 실패 시나리오와 검증 결과
 
-- inventory-location의 PostgreSQL integration suite(`InventoryReservationIntegrationTest`)는 응답을 받지 못한 caller가 같은 key로 재시도, multi-line 중간 stock 부족 rollback, 100개 동시 last-unit 경쟁, claim-vs-release, expiry-vs-late-claim, token 누락을 검증한다. 이 ADR 작성 당시에는 9건이었고, restore 검증 등을 더한 2026-11-23 no-cache 실행에서는 13건이 모두 통과했다.
-- Two-location local smoke run에서 같은 SKU capacity 1을 location A/B 각각에 만들고 A에만 reservation을 보냈다. 관측 결과 A=`available 0 / reserved 1`, B=`available 1 / reserved 0`; DB도 별도 container다.
-- Toxiproxy local-only run은 DB commit 뒤 downstream 첫 응답을 실제로 끊었다 (`curl` status 000). 같은 idempotency key retry는 `replayed=true`와 기존 reservation ID를 반환했고 stock은 `available 0 / reserved 1 / claimed 0`으로 한 번만 이동했다.
-- 단일 location k6 100-VU/100-iteration hot-key run(1회): 예약 성공 1, stock conflict 99, HTTP failure 0, `http_req_duration` p95 54.29 ms/p99 56.38 ms. 이는 correctness burst test이며 sustained capacity 값이 아니다.
-- 단일 location sustained 1,000 request/s × 30초 run(1회): 24,649 reservation 완료, 5,352 dropped iteration, HTTP failure 0, p95 1.77 s/p99 1.90 s. 관측 처리량 776/s는 완료 건수를 k6 전체 실행 시간으로 나눈 값이다(24,649 ÷ 776 ≈ 31.8초, 역산). dropped iteration은 k6가 가용 VU를 찾지 못해 시작하지 못한 iteration이며 server 오류가 아니다. k6는 최대 1,000 VU에 도달했다. 즉 안전성은 유지했으나 해당 로컬 조건에서 1,000/s 목표 처리량은 달성하지 못했다. 실제 원인을 hot-row contention, pool wait, client VU ceiling으로 분해한 뒤 동일 조건으로 재측정해야 한다.
-- 동일한 1,000/s × 30초 입력을 두 independent location DB에 분배한 run(1회): 30,001 reservation 완료(약 1,000/s, 30,001 ÷ 30초), dropped iteration 0, HTTP failure 0, p95 1.20 ms/p99 2.50 ms. 완료 건은 A 14,998, B 15,003이다(합 30,001). 한 번의 로컬 비교이며 scale-out의 방향성만 보여준다. 단일 location run과의 p95 차이(1.77 s 대 1.20 ms)는 실행 순서와 VM cache 상태를 통제하지 않은 상태의 관측이다.
-- 측정 환경: macOS host의 Docker Linux VM 8 vCPU/약 12.6 GiB, JDK 25, PostgreSQL 18.6, Temurin 25 JRE, k6 2.3.0, location별 Hikari pool 20. 각 profile은 1회 탐색 실험이며 반복·오차범위가 없어 운영 성능 주장이 아니다.
-- 전체 방법과 산술 가정: [EXP-053](../../03-experiments/EXP-053-inventory-location-failure-load.md). 로컬 scenario source는 GitHub에 올리지 않는다.
+- inventory-location의 PostgreSQL integration suite(`InventoryReservationIntegrationTest`)는 응답을 받지 못한 caller가 같은 key로 재시도, multi-line 중간 stock 부족 rollback, 100개 동시 last-unit 경쟁, claim-vs-release, expiry-vs-late-claim, token 누락을 검증한다. 이 ADR 작성 당시에는 9건이었고, restore 검증 등을 더한 2026-11-23 no-cache 실행에서는 13건이 모두 통과했다
+- Two-location local smoke run에서 같은 SKU capacity 1을 location A/B 각각에 만들고 A에만 reservation을 보냈다. 관측 결과 A=`available 0 / reserved 1`, B=`available 1 / reserved 0`; DB도 별도 container다
+- Toxiproxy local-only run은 DB commit 뒤 downstream 첫 응답을 실제로 끊었다 (`curl` status 000). 같은 idempotency key retry는 `replayed=true`와 기존 reservation ID를 반환했고 stock은 `available 0 / reserved 1 / claimed 0`으로 한 번만 이동했다
+- 단일 location k6 100-VU/100-iteration hot-key run(1회): 예약 성공 1, stock conflict 99, HTTP failure 0, `http_req_duration` p95 54.29 ms/p99 56.38 ms. 이는 correctness burst test이며 sustained capacity 값이 아니다
+- 단일 location sustained 1,000 request/s × 30초 run(1회): 24,649 reservation 완료, 5,352 dropped iteration, HTTP failure 0, p95 1.77 s/p99 1.90 s. 관측 처리량 776/s는 완료 건수를 k6 전체 실행 시간으로 나눈 값이다(24,649 ÷ 776 ≈ 31.8초, 역산). dropped iteration은 k6가 가용 VU를 찾지 못해 시작하지 못한 iteration이며 server 오류가 아니다. k6는 최대 1,000 VU에 도달했다. 즉 안전성은 유지했으나 해당 로컬 조건에서 1,000/s 목표 처리량은 달성하지 못했다. 실제 원인을 hot-row contention, pool wait, client VU ceiling으로 분해한 뒤 동일 조건으로 재측정해야 한다
+- 동일한 1,000/s × 30초 입력을 두 independent location DB에 분배한 run(1회): 30,001 reservation 완료(약 1,000/s, 30,001 ÷ 30초), dropped iteration 0, HTTP failure 0, p95 1.20 ms/p99 2.50 ms. 완료 건은 A 14,998, B 15,003이다(합 30,001). 한 번의 로컬 비교이며 scale-out의 방향성만 보여준다. 단일 location run과의 p95 차이(1.77 s 대 1.20 ms)는 실행 순서와 VM cache 상태를 통제하지 않은 상태의 관측이다
+- 측정 환경: macOS host의 Docker Linux VM 8 vCPU/약 12.6 GiB, JDK 25, PostgreSQL 18.6, Temurin 25 JRE, k6 2.3.0, location별 Hikari pool 20. 각 profile은 1회 탐색 실험이며 반복·오차범위가 없어 운영 성능 주장이 아니다
+- 전체 방법과 산술 가정: [EXP-053](../../03-experiments/EXP-053-inventory-location-failure-load.md). 로컬 scenario source는 GitHub에 올리지 않는다
 
 ## 재검토 조건
 
-- location 분산이 높은 입력에서도 p95/p99와 dropped iteration을 개선하지 못하면 stock update, pool sizing, client VU ceiling을 분리 측정하고 hot-SKU admission/bucketing 대안을 검토한다.
-- 2,000 due reservation/s 목표가 bounded sweep으로 충족되지 않으면 expiry batch, worker replica 수, row-lock duration을 각각 조정하고 PostgreSQL 통합 테스트로 확인한다.
-- Buyer checkout·payment와 coordinator의 연결(feature flag 활성)에 대한 end-to-end 근거는 [EXP-053](../../03-experiments/EXP-053-inventory-location-failure-load.md)의 소규모 단일 실행(Buyer checkout 21회, PayPal Sandbox 경로 각 1회)뿐이다. 전체 Buyer 10,000-session/60분·2×/4× workload, 장애 복구를 섞은 end-to-end 실행, production SLO는 충족했다고 주장하지 않는다.
+- location 분산이 높은 입력에서도 p95/p99와 dropped iteration을 개선하지 못하면 stock update, pool sizing, client VU ceiling을 분리 측정하고 hot-SKU admission/bucketing 대안을 검토한다
+- 2,000 due reservation/s 목표가 bounded sweep으로 충족되지 않으면 expiry batch, worker replica 수, row-lock duration을 각각 조정하고 PostgreSQL 통합 테스트로 확인한다
+- Buyer checkout·payment와 coordinator의 연결(feature flag 활성)에 대한 end-to-end 근거는 [EXP-053](../../03-experiments/EXP-053-inventory-location-failure-load.md)의 소규모 단일 실행(Buyer checkout 21회, PayPal Sandbox 경로 각 1회)뿐이다. 전체 Buyer 10,000-session/60분·2×/4× workload, 장애 복구를 섞은 end-to-end 실행, production SLO는 충족했다고 주장하지 않는다
 
 ## 참고 자료
 
-- Flipkart Tech Blog, [When Good Locks Go Bad: Diagnosing a System Meltdown Under Load](https://blog.flipkart.tech/when-good-locks-go-bad-diagnosing-a-system-meltdown-under-load-0b168c363143) — queueing/fail-fast 교훈과 lock contention 하 tail-latency 관찰을 참고.
-- Alibaba Cloud, [How to Process Hot Spot Data in E-commerce Scenarios](https://www.alibabacloud.com/blog/how-to-process-hot-spot-data-in-e-commerce-scenarios_596491) — hotspot을 일반 평균과 분리해 측정하고 atomic stock change를 요구하는 근거.
-- Apache Seata, [TCC Mode](https://seata.apache.org/docs/user/mode/tcc/) — branch transaction의 Try/Confirm/Cancel retry 의미를 비교; Seata framework는 도입하지 않음.
+- Flipkart Tech Blog, [When Good Locks Go Bad: Diagnosing a System Meltdown Under Load](https://blog.flipkart.tech/when-good-locks-go-bad-diagnosing-a-system-meltdown-under-load-0b168c363143) — queueing/fail-fast 교훈과 lock contention 하 tail-latency 관찰을 참고
+- Alibaba Cloud, [How to Process Hot Spot Data in E-commerce Scenarios](https://www.alibabacloud.com/blog/how-to-process-hot-spot-data-in-e-commerce-scenarios_596491) — hotspot을 일반 평균과 분리해 측정하고 atomic stock change를 요구하는 근거
+- Apache Seata, [TCC Mode](https://seata.apache.org/docs/user/mode/tcc/) — branch transaction의 Try/Confirm/Cancel retry 의미를 비교; Seata framework는 도입하지 않음

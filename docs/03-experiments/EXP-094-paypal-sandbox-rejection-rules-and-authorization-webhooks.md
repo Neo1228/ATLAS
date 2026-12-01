@@ -1,7 +1,7 @@
 # EXP-094: PayPal 확정 거절 규칙은 실제 Sandbox에서 성립하는가, authorization void·만료는 webhook으로 오는가
 
-- 질문: [ADR-0079](../02-decisions/adr/ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md)는 세 가지 PayPal 거절을 "작업이 일어나지 않았다"는 증거로 보고 확정 분류한다. 근거는 [EXP-081](EXP-081-paypal-double-vs-sandbox.md)의 실제 Sandbox n=1씩이다. 이 규칙은 서로 다른 유발 방법에서도 성립하는가, 규칙을 깨는 반례(4xx인데 작업은 일어난 경우)가 있는가, authorization void·만료는 webhook으로 오는가.
-- 상태: **실제 Sandbox 관측 완료**(실행 일시 2026-11-25 07:06Z~08:14Z). "가설과 반증 조건"까지는 측정 전에 `docs(exp-094): ... 사전 등록한다` 커밋으로 먼저 올렸고, "결과" 이후는 측정 뒤에 썼다. 사전 등록 문장은 고치지 않았다. 사전 등록 H4의 반증 조건은 실제로 충족됐고, 그 결과는 아래 "결과"에 그대로 적었다.
+- 질문: [ADR-0079](../02-decisions/adr/ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md)는 세 가지 PayPal 거절을 "작업이 일어나지 않았다"는 증거로 보고 확정 분류한다. 근거는 [EXP-081](EXP-081-paypal-double-vs-sandbox.md)의 실제 Sandbox n=1씩이다. 이 규칙은 서로 다른 유발 방법에서도 성립하는가, 규칙을 깨는 반례(4xx인데 작업은 일어난 경우)가 있는가, authorization void·만료는 webhook으로 오는가
+- 상태: **실제 Sandbox 관측 완료**(실행 일시 2026-11-25 07:06Z~08:14Z). "가설과 반증 조건"까지는 측정 전에 `docs(exp-094): ... 사전 등록한다` 커밋으로 먼저 올렸고, "결과" 이후는 측정 뒤에 썼다. 사전 등록 문장은 고치지 않았다. 사전 등록 H4의 반증 조건은 실제로 충족됐고, 그 결과는 아래 "결과"에 그대로 적었다
 - 날짜: 2026-11-25
 - 관련: [ADR-0079](../02-decisions/adr/ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md), [EXP-086](EXP-086-admission-k-ttl-and-authorize-window.md), [EXP-088](EXP-088-paypal-definitive-rejection-and-authorization-expiry.md), [Issue #650](https://github.com/Neo1228/ATLAS/issues/650)
 
@@ -77,11 +77,11 @@
 
 ## 표본 크기와 한계
 
-- H1: 유발 방법 15개, 4xx가 나온 방법을 분모로 쓴다. 방법마다 3회 반복해 호출 수를 늘리되 독립 표본은 방법 수다. 반례 0건이면 3/n(규칙의 3, 95%) 상한을 방법 수 n으로 적는다(예: n=10이면 30%). 이 상한은 크므로 "없음의 증명"이 아니라 "관측 가능한 반례가 없었다"로만 쓴다.
-- H2: authorization 인스턴스 n≥8(각각 구매자 승인이 필요해 브라우저 약 30~60초). 변이는 인스턴스에 고르게 배정한다.
-- H3: void 재호출 ≥5, 인스턴스 n≥5.
-- 한계: 주문 생성이 "만들어지지 않았다"를 PayPal 쪽에서 직접 증명할 방법이 없다(Orders v2에는 목록 API가 없고, 거래 검색은 capture된 거래만 보인다). 아래 판별기는 간접 증거이고, 강한 증명이 아니다. 이 한계는 결과와 ADR에 그대로 쓴다.
-- 이 Mac은 공유 호스트다. 시간 값은 맥락으로만 적고 결론은 개수와 불변식으로 낸다. 조건 순서는 고정 시드로 섞어 실행하고 실행 전후 `uptime`을 남긴다.
+- H1: 유발 방법 15개, 4xx가 나온 방법을 분모로 쓴다. 방법마다 3회 반복해 호출 수를 늘리되 독립 표본은 방법 수다. 반례 0건이면 3/n(규칙의 3, 95%) 상한을 방법 수 n으로 적는다(예: n=10이면 30%). 이 상한은 크므로 "없음의 증명"이 아니라 "관측 가능한 반례가 없었다"로만 쓴다
+- H2: authorization 인스턴스 n≥8(각각 구매자 승인이 필요해 브라우저 약 30~60초). 변이는 인스턴스에 고르게 배정한다
+- H3: void 재호출 ≥5, 인스턴스 n≥5
+- 한계: 주문 생성이 "만들어지지 않았다"를 PayPal 쪽에서 직접 증명할 방법이 없다(Orders v2에는 목록 API가 없고, 거래 검색은 capture된 거래만 보인다). 아래 판별기는 간접 증거이고, 강한 증명이 아니다. 이 한계는 결과와 ADR에 그대로 쓴다
+- 이 Mac은 공유 호스트다. 시간 값은 맥락으로만 적고 결론은 개수와 불변식으로 낸다. 조건 순서는 고정 시드로 섞어 실행하고 실행 전후 `uptime`을 남긴다
 
 ## 교란 요인과 배제 방법
 
@@ -100,16 +100,16 @@
 
 ## 결정 규칙 (실행 전 확정)
 
-- H1이 반증되면(반례 1건이라도) 주문 생성 거절 분류를 허용 목록(이슈 열거)으로 좁히거나 삭제한다.
-- H2·H3가 반증되면 해당 분기를 삭제한다. 하나도 반증되지 않으면 운영 분류는 바꾸지 않고 증거만 더한다("규칙을 억지로 바꾸지 않는다").
-- H7이 도착을 보여도 현재 처리(기록만)로 충분하면 운영 코드는 바꾸지 않는다. 최소 처리는 "기록과 복구 깨우기까지"이고 돈 이동은 하지 않는다(ADR-0030).
-- 운영 코드·마이그레이션이 바뀌면 되돌리기를 한 번 실제로 실행해 기록한다. 바뀌지 않으면 "되돌릴 것이 없다"고 쓴다.
+- H1이 반증되면(반례 1건이라도) 주문 생성 거절 분류를 허용 목록(이슈 열거)으로 좁히거나 삭제한다
+- H2·H3가 반증되면 해당 분기를 삭제한다. 하나도 반증되지 않으면 운영 분류는 바꾸지 않고 증거만 더한다("규칙을 억지로 바꾸지 않는다")
+- H7이 도착을 보여도 현재 처리(기록만)로 충분하면 운영 코드는 바꾸지 않는다. 최소 처리는 "기록과 복구 깨우기까지"이고 돈 이동은 하지 않는다(ADR-0030)
+- 운영 코드·마이그레이션이 바뀌면 되돌리기를 한 번 실제로 실행해 기록한다. 바뀌지 않으면 "되돌릴 것이 없다"고 쓴다
 
 ## 실행 방법 (이 저장소에 있는 것과 없는 것)
 
-- 재현 도구는 저장소에 두지 않았다. 일회용 구동 스크립트(주문 생성 거절, void된 authorization의 capture·void, 음성 사냥, 모의 헤더)와 webhook 관측 도구, 집계 스크립트, 실행별 원본 JSON 모두 저장소 밖이다. 요청 본문·호출 순서·판별 방법·옵트인·실행 명령은 아래 "삭제한 파일의 내용"에 풀어 적었다.
-- 저장소에 두지 않은 것의 내용은 이 문서의 표("저장소에 두지 않은 기록의 내용", "삭제한 파일의 내용")가 직접 옮겼다. webhook 관측은 이 저장소만으로 재현할 수 없고, 방법은 "webhook 관측 방법"과 "삭제한 파일의 내용"에 말로 적었다.
-- 호출 대상은 `api-m.sandbox.paypal.com` 뿐이다. 자격 증명 값은 어디에도 출력·저장하지 않았고, 커밋하는 `responses.json`과 이 문서에서 자격 증명 값과 계정 식별자(이메일, 계정 ID, 가맹점 ID, 구매자 이름·주소)가 나오지 않는지 값으로 대조했다(일치 0건).
+- 재현 도구는 저장소에 두지 않았다. 일회용 구동 스크립트(주문 생성 거절, void된 authorization의 capture·void, 음성 사냥, 모의 헤더)와 webhook 관측 도구, 집계 스크립트, 실행별 원본 JSON 모두 저장소 밖이다. 요청 본문·호출 순서·판별 방법·옵트인·실행 명령은 아래 "삭제한 파일의 내용"에 풀어 적었다
+- 저장소에 두지 않은 것의 내용은 이 문서의 표("저장소에 두지 않은 기록의 내용", "삭제한 파일의 내용")가 직접 옮겼다. webhook 관측은 이 저장소만으로 재현할 수 없고, 방법은 "webhook 관측 방법"과 "삭제한 파일의 내용"에 말로 적었다
+- 호출 대상은 `api-m.sandbox.paypal.com` 뿐이다. 자격 증명 값은 어디에도 출력·저장하지 않았고, 커밋하는 `responses.json`과 이 문서에서 자격 증명 값과 계정 식별자(이메일, 계정 ID, 가맹점 ID, 구매자 이름·주소)가 나오지 않는지 값으로 대조했다(일치 0건)
 
 ## 결과
 
@@ -135,16 +135,16 @@
 | T14 | `items` 합계와 `breakdown.item_total` 불일치(9.00 대 1.00) | 422 | `ITEM_TOTAL_MISMATCH` | 3 | 3/3 | 3/3 |
 | T15 | `PayPal-Mock-Response: DUPLICATE_INVOICE_ID`(모의, 분모에서 제외) | 422 | `DUPLICATE_INVOICE_ID` | 3 | 해당 없음 | 해당 없음 |
 
-- 서로 다른 (상태, 이슈) 쌍 12개, 변이 14개(본문 필드를 바꾼 서로 다른 위반 유형), 호출 42건. 400이 6개 변이·422가 8개 변이.
-- 판별기: 같은 Request-Id로 교정 본문을 다시 보내 돌아온 주문을 조회해 `custom_id`가 거절됐던 본문의 값인지, 교정 본문의 값인지 봤다. 42건 모두 교정 본문의 값이었고 거절 본문의 값은 0건이다. 거절된 호출이 주문을 만들었다면 같은 Request-Id 재전송은 그 주문을 돌려줬을 것이다(음성 통제에서 이 판별기가 반응함을 확인).
-- 실제 중복 `invoice_id`(같은 `invoice_id`로 Request-Id만 다른 두 주문)는 둘 다 200으로 수락됐다. 이 계정은 `DUPLICATE_INVOICE_ID`를 실제로 내지 않아 이 이슈는 모의 응답으로만 관측했다(운영에서 그 계정 설정이 켜질 수 있으므로 모의 본문도 재생 테스트에 포함하지 않고, 실제로 오는 것만 넣었다).
-- 반례 0건. 변이 14개(독립 시행으로 센 것)에서 0건이므로 규칙의 3 기준 상한은 3/14 = 약 21%(95%)다. 호출 42건은 변이 안에서 독립이 아니라 분모로 쓰지 않았다.
-- **증명하지 못한 것:** Orders v2에는 목록 조회가 없어 "PayPal 쪽에 주문이 하나도 없다"를 직접 보지 못했다. 같은 Request-Id 판별기는 간접 증거다(PayPal이 실패한 요청에도 Request-Id를 기록하지 않는다는 가정이 남는다. 실패 요청에 Request-Id가 안 묶인다는 것은 "교정 본문이 새 주문을 만든다"로 관측했고, 그래서 판별기의 능력은 "성공한 첫 호출은 재생된다"에 기댄다).
+- 서로 다른 (상태, 이슈) 쌍 12개, 변이 14개(본문 필드를 바꾼 서로 다른 위반 유형), 호출 42건. 400이 6개 변이·422가 8개 변이
+- 판별기: 같은 Request-Id로 교정 본문을 다시 보내 돌아온 주문을 조회해 `custom_id`가 거절됐던 본문의 값인지, 교정 본문의 값인지 봤다. 42건 모두 교정 본문의 값이었고 거절 본문의 값은 0건이다. 거절된 호출이 주문을 만들었다면 같은 Request-Id 재전송은 그 주문을 돌려줬을 것이다(음성 통제에서 이 판별기가 반응함을 확인)
+- 실제 중복 `invoice_id`(같은 `invoice_id`로 Request-Id만 다른 두 주문)는 둘 다 200으로 수락됐다. 이 계정은 `DUPLICATE_INVOICE_ID`를 실제로 내지 않아 이 이슈는 모의 응답으로만 관측했다(운영에서 그 계정 설정이 켜질 수 있으므로 모의 본문도 재생 테스트에 포함하지 않고, 실제로 오는 것만 넣었다)
+- 반례 0건. 변이 14개(독립 시행으로 센 것)에서 0건이므로 규칙의 3 기준 상한은 3/14 = 약 21%(95%)다. 호출 42건은 변이 안에서 독립이 아니라 분모로 쓰지 않았다
+- **증명하지 못한 것:** Orders v2에는 목록 조회가 없어 "PayPal 쪽에 주문이 하나도 없다"를 직접 보지 못했다. 같은 Request-Id 판별기는 간접 증거다(PayPal이 실패한 요청에도 Request-Id를 기록하지 않는다는 가정이 남는다. 실패 요청에 Request-Id가 안 묶인다는 것은 "교정 본문이 새 주문을 만든다"로 관측했고, 그래서 판별기의 능력은 "성공한 첫 호출은 재생된다"에 기댄다)
 
 ### H1b: 확정 거절은 Request-Id에 묶이는가 (판정: 확인)
 
-- 같은 Request-Id·같은 본문을 다시 보내면 상태와 이슈가 같은 거절이 42/42 돌아왔다(성공이 아니라 같은 거절). 운영 복구는 같은 Request-Id·같은 본문으로 최대 8회 재시도하므로, 확정 거절에서 재시도는 결정적으로 낭비다.
-- 같은 Request-Id라도 본문을 교정하면 새 주문이 만들어졌다(42/42). 거절은 Request-Id를 소비하지 않는다. 운영은 거절 뒤 본문을 바꾸지 않으므로(금액은 서버가 고정) 이 경로는 쓰이지 않는다.
+- 같은 Request-Id·같은 본문을 다시 보내면 상태와 이슈가 같은 거절이 42/42 돌아왔다(성공이 아니라 같은 거절). 운영 복구는 같은 Request-Id·같은 본문으로 최대 8회 재시도하므로, 확정 거절에서 재시도는 결정적으로 낭비다
+- 같은 Request-Id라도 본문을 교정하면 새 주문이 만들어졌다(42/42). 거절은 Request-Id를 소비하지 않는다. 운영은 거절 뒤 본문을 바꾸지 않으므로(금액은 서버가 고정) 이 경로는 쓰이지 않는다
 
 ### H2: void된 authorization의 capture는 422 `AUTHORIZATION_VOIDED`이고 조회는 `VOIDED`·capture 0 (판정: 확인)
 
@@ -157,14 +157,14 @@ authorization 8개(각각 구매자 승인 후 authorize, 만료 시각은 모�
 | 전액, `Prefer` 없음 | 4 | 422 `AUTHORIZATION_VOIDED` | `VOIDED` | 0 | 재전송 안 함 |
 | 빈 본문 | 4 | 422 `AUTHORIZATION_VOIDED` | `VOIDED` | 0 | 재전송 안 함 |
 
-- 16건 모두 규칙대로. 오류 본문 키 집합은 `debug_id, details, links, message, name`이고 이슈 설명은 "Authorization has been voided."다. authorization 8개 기준 반례 0건이라 3/8 = 37.5%(95% 상한)다. n이 작아 "지금 운영에서 반례가 없다"는 말은 하지 못한다.
-- **이 규칙 단독으로는 거짓이 되는 사례를 H4에서 찾았다.** 아래 H4.
+- 16건 모두 규칙대로. 오류 본문 키 집합은 `debug_id, details, links, message, name`이고 이슈 설명은 "Authorization has been voided."다. authorization 8개 기준 반례 0건이라 3/8 = 37.5%(95% 상한)다. n이 작아 "지금 운영에서 반례가 없다"는 말은 하지 못한다
+- **이 규칙 단독으로는 거짓이 되는 사례를 H4에서 찾았다.** 아래 H4
 
 ### H3: void 재호출 `PREVIOUSLY_VOIDED`는 이미 void됨 (판정: 확인)
 
-- void 뒤 새 Request-Id로 void를 두 번 더 보냈다: 16/16(authorization 8개) 모두 422 `PREVIOUSLY_VOIDED`(본문에 `field=authorization_id`, `location=path` 포함), 이후 조회 `VOIDED` 8/8.
-- 같은 Request-Id로 void를 재전송하면 204가 8/8 돌아왔다(재생).
-- capture된 authorization을 void하면 422 `PREVIOUSLY_CAPTURED`(n=1)이고 조회는 `CAPTURED`·capture 1개였다. 이 이슈는 확정이 아니며 코드는 `PREVIOUSLY_VOIDED`만 완료로 본다.
+- void 뒤 새 Request-Id로 void를 두 번 더 보냈다: 16/16(authorization 8개) 모두 422 `PREVIOUSLY_VOIDED`(본문에 `field=authorization_id`, `location=path` 포함), 이후 조회 `VOIDED` 8/8
+- 같은 Request-Id로 void를 재전송하면 204가 8/8 돌아왔다(재생)
+- capture된 authorization을 void하면 422 `PREVIOUSLY_CAPTURED`(n=1)이고 조회는 `CAPTURED`·capture 1개였다. 이 이슈는 확정이 아니며 코드는 `PREVIOUSLY_VOIDED`만 완료로 본다
 
 ### H4: "4xx인데 작업은 일어난" 응답 사냥 (판정: 반례 있음 = 사전 등록 반증 조건 충족)
 
@@ -178,29 +178,29 @@ authorization 8개(각각 구매자 승인 후 authorize, 만료 시각은 모�
 | **같은 상태에서 새 Request-Id로 capture(n=1)** | **422 `AUTHORIZATION_VOIDED`** | **captures 1(COMPLETED), authorization `VOIDED`** | **예: 확정 이슈인데 돈은 잡혀 있다** |
 | capture와 void 동시 호출 3회 | capture 3/3 422 `AUTHORIZATION_VOIDED`, void 3/3 204 | captures 0 | 규칙대로(둘 다 성공한 경우는 0) |
 
-- 음성 통제(감지기가 반응함): `AUTHORIZATION_ALREADY_CAPTURED`가 "4xx인데 작업은 일어난" 응답이며 조회가 captures 1을 보여 감지기가 반응했다.
-- **결론:** 응답 `AUTHORIZATION_VOIDED` 하나는 "자금이 잡히지 않았다"를 증명하지 않는다(일부 capture 뒤 void한 authorization). 운영 코드는 이미 거절 뒤 주문 조회에서 capture가 있으면 그 결과를 따르므로 이 반례에서 VOIDED로 끝내지 않는다. 이 조건이 방어선임을 코드 변경 없이 테스트로 고정했다(`recordedVoidedCaptureThatFollowsAPartialCaptureIsNeverVoided`, 변이 M2로 확인). n=1이다.
-- 운영 흐름은 전액 capture 한 번이라 부분 capture 뒤 void 경로는 운영자가 PayPal 쪽에서 직접 부분 capture한 경우에만 생긴다(가정).
+- 음성 통제(감지기가 반응함): `AUTHORIZATION_ALREADY_CAPTURED`가 "4xx인데 작업은 일어난" 응답이며 조회가 captures 1을 보여 감지기가 반응했다
+- **결론:** 응답 `AUTHORIZATION_VOIDED` 하나는 "자금이 잡히지 않았다"를 증명하지 않는다(일부 capture 뒤 void한 authorization). 운영 코드는 이미 거절 뒤 주문 조회에서 capture가 있으면 그 결과를 따르므로 이 반례에서 VOIDED로 끝내지 않는다. 이 조건이 방어선임을 코드 변경 없이 테스트로 고정했다(`recordedVoidedCaptureThatFollowsAPartialCaptureIsNeverVoided`, 변이 M2로 확인). n=1이다
+- 운영 흐름은 전액 capture 한 번이라 부분 capture 뒤 void 경로는 운영자가 PayPal 쪽에서 직접 부분 capture한 경우에만 생긴다(가정)
 
 ### H5: 오류 본문의 이슈 (판정: 확인)
 
-- 주문 생성 4xx 42/42는 `details[0].issue`가 있었다.
-- 위반 둘이 겹친 400(`intent=STEAL`과 `amount.value=abc`와 `KRW`): `details`에 이슈 2개, 순서 `INVALID_PARAMETER_VALUE`, `INVALID_PARAMETER_SYNTAX`(n=1). `details[0]`이 첫 위반이다. 422 다중 위반은 만들지 못했다.
-- 이슈가 없는 PayPal 4xx: 잘못된 Bearer 토큰 401 `{error: invalid_token}`(본문에 `details` 없음, n=1). 코드가 이를 확정에서 제외하므로 맞다.
-- 404 `RESOURCE_NOT_FOUND`/`INVALID_RESOURCE_ID`(알 수 없는 주문 조회, 알 수 없는 authorization capture, n=2씩): `details[0].issue`가 있지만 주문 생성이 아니라 다른 호출이다. 확정 집합 밖.
+- 주문 생성 4xx 42/42는 `details[0].issue`가 있었다
+- 위반 둘이 겹친 400(`intent=STEAL`과 `amount.value=abc`와 `KRW`): `details`에 이슈 2개, 순서 `INVALID_PARAMETER_VALUE`, `INVALID_PARAMETER_SYNTAX`(n=1). `details[0]`이 첫 위반이다. 422 다중 위반은 만들지 못했다
+- 이슈가 없는 PayPal 4xx: 잘못된 Bearer 토큰 401 `{error: invalid_token}`(본문에 `details` 없음, n=1). 코드가 이를 확정에서 제외하므로 맞다
+- 404 `RESOURCE_NOT_FOUND`/`INVALID_RESOURCE_ID`(알 수 없는 주문 조회, 알 수 없는 authorization capture, n=2씩): `details[0].issue`가 있지만 주문 생성이 아니라 다른 호출이다. 확정 집합 밖
 
 ### H6: `PayPal-Mock-Response`로 만료 거절을 만들 수 있다 (판정: 확인, 단 실제 만료는 아님)
 
-- 공식 문서(`developer.paypal.com/negative-testing/request-headers.md`)대로 `PayPal-Mock-Response: {"mock_application_codes":"AUTHORIZATION_EXPIRED"}`를 capture에 붙이면 422 `AUTHORIZATION_EXPIRED`("An expired authorization cannot be captured.")가 왔다(n=2 authorization). 같은 방식으로 `AUTHORIZATION_VOIDED`, `AUTHORIZATION_ALREADY_CAPTURED`도 422로 왔다. capture에 `PREVIOUSLY_VOIDED`와 `INSTRUMENT_DECLINED`를 붙이면 403 빈 본문(각 n=2)이었고, void에 `PREVIOUSLY_VOIDED`를 붙이면 422였다.
-- 모의 거절은 authorization 상태를 바꾸지 않았다: 직후 조회 `CREATED`, `expiration_time`은 29일 뒤, 헤더 없는 실제 capture는 201로 성공했다(2/2).
-- 따라서 실제 만료 거절은 관측하지 못했다. 만료 뒤 조회가 `VOIDED`인지 `CREATED`+과거 `expiration_time`인지 `EXPIRED` 같은 새 값인지는 여전히 모른다. OpenAPI 열거에 `EXPIRED`는 없다.
-- 이 모의는 "만료 거절 + 조회 `CREATED`" 조합이 만들어질 수 있음을 보였고(실제 만료에서 같은 조합이 나올지는 모름), ADR-0079의 `expired && CREATED → VOIDED` 분기가 살아 있는 authorization을 VOIDED로 끝낼 수 있음을 뜻한다. 그래서 이 분기만 조회의 `expiration_time`이 이미 지났을 때로 좁혔다(코드 변경, 아래).
+- 공식 문서(`developer.paypal.com/negative-testing/request-headers.md`)대로 `PayPal-Mock-Response: {"mock_application_codes":"AUTHORIZATION_EXPIRED"}`를 capture에 붙이면 422 `AUTHORIZATION_EXPIRED`("An expired authorization cannot be captured.")가 왔다(n=2 authorization). 같은 방식으로 `AUTHORIZATION_VOIDED`, `AUTHORIZATION_ALREADY_CAPTURED`도 422로 왔다. capture에 `PREVIOUSLY_VOIDED`와 `INSTRUMENT_DECLINED`를 붙이면 403 빈 본문(각 n=2)이었고, void에 `PREVIOUSLY_VOIDED`를 붙이면 422였다
+- 모의 거절은 authorization 상태를 바꾸지 않았다: 직후 조회 `CREATED`, `expiration_time`은 29일 뒤, 헤더 없는 실제 capture는 201로 성공했다(2/2)
+- 따라서 실제 만료 거절은 관측하지 못했다. 만료 뒤 조회가 `VOIDED`인지 `CREATED`+과거 `expiration_time`인지 `EXPIRED` 같은 새 값인지는 여전히 모른다. OpenAPI 열거에 `EXPIRED`는 없다
+- 이 모의는 "만료 거절 + 조회 `CREATED`" 조합이 만들어질 수 있음을 보였고(실제 만료에서 같은 조합이 나올지는 모름), ADR-0079의 `expired && CREATED → VOIDED` 분기가 살아 있는 authorization을 VOIDED로 끝낼 수 있음을 뜻한다. 그래서 이 분기만 조회의 `expiration_time`이 이미 지났을 때로 좁혔다(코드 변경, 아래)
 
 ### H7·H8: webhook (판정: H7 부분 확인, H8 확인)
 
 webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공개 HTTPS 주소를 얻고, 같은 앱의 Sandbox에 `PAYMENT.AUTHORIZATION.CREATED`·`PAYMENT.AUTHORIZATION.VOIDED`·`PAYMENT.CAPTURE.COMPLETED`를 구독하는 임시 webhook을 등록했다. authorization 두 개(A, B)를 만들어 A는 void, B는 capture하고, PayPal 시뮬레이터(`simulate-event`)로 `PAYMENT.AUTHORIZATION.VOIDED`도 한 번 보냈다. 끝에 webhook을 삭제했다(204). 도착한 본문마다 운영 `PayPalRestClient.verifyWebhook`과 같은 요청 모양으로 `verify-webhook-signature`를 호출하고, 본문을 한 글자 바꾼 복사본도 호출했다(음성 통제).
 
-- 하네스 결함 1건: 첫 실행에서 터널 주소를 잡는 정규식이 안내 문구의 `admin.localhost.run`을 잡아 PayPal이 엉뚱한 곳으로 보냈고 도착 0건이었다. 같은 실행의 터널 양성 대조(공개 주소로 직접 POST가 로컬에 닿는가)가 "닿지 않음"이라 이 결과는 분모에서 뺐다. 정규식을 고치고 양성 대조를 실패 시 중단으로 바꾼 뒤 3회 실행했다.
+- 하네스 결함 1건: 첫 실행에서 터널 주소를 잡는 정규식이 안내 문구의 `admin.localhost.run`을 잡아 PayPal이 엉뚱한 곳으로 보냈고 도착 0건이었다. 같은 실행의 터널 양성 대조(공개 주소로 직접 POST가 로컬에 닿는가)가 "닿지 않음"이라 이 결과는 분모에서 뺐다. 정규식을 고치고 양성 대조를 실패 시 중단으로 바꾼 뒤 3회 실행했다
 - 3회 실행(터널 양성 대조 통과) 관측:
 
 | 실행 | 도착 이벤트 (void 호출 기준 지연) | 서명 검증 | 본문을 바꾼 복사본 |
@@ -210,12 +210,12 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 | 3 | 시뮬레이터 `VOIDED`(36초) 한 건만. **실제 `VOIDED`·`CAPTURE.COMPLETED`·`CREATED`는 244초 동안 도착하지 않았다** | 1/1 `SUCCESS` | 1/1 `FAILURE` |
 
 - 사실:
-  - **실제 void는 `PAYMENT.AUTHORIZATION.VOIDED`를 보낸다.** 3회 중 2회 6~7초 안에 도착했고 1회는 244초 안에 오지 않았다(원인 미확정: PayPal 쪽 지연·유실인지 무료 터널 문제인지 가리지 못했다. 같은 터널로 시뮬레이터 이벤트는 36초에 왔다).
-  - 실제 `VOIDED` 본문(2건)의 `resource` 키는 `amount, create_time, custom_id, expiration_time, id, links, payee, seller_protection, status, supplementary_data, update_time`이고 `resource.id`=authorization ID, `resource.status=VOIDED`, `supplementary_data.related_ids.order_id`가 있다. 이벤트 키 집합: `create_time, event_type, event_version, id, links, resource, resource_type, resource_version, summary`(`resource_version=2.0`).
-  - **순서·시점:** 도착한 `AUTHORIZATION.CREATED`(B)의 `resource.status`는 도착 시점 상태인 `CAPTURED`였다(생성 시점 값이 아님). `CAPTURE.COMPLETED`와 B의 `CREATED`는 실행 1에서 CREATED가 먼저, 실행 2에서 `CAPTURE.COMPLETED`가 먼저 왔다. 순서는 보장되지 않는다.
-  - 시뮬레이터 `VOIDED`는 2014년 날짜의 v1 모양 샘플 본문(`state:voided`, `amount.total`, `parent_payment`, `valid_until`, `supplementary_data` 없음)이고 같은 서명 검증도 `SUCCESS`였다. 시뮬레이터 이벤트로는 주문 ID를 얻지 못한다(운영 파서는 `providerOrderId=null`). 실제 본문과 같은 모양이 아니므로 재생 테스트는 실제 이벤트만 썼다.
-  - **만료 전용 이벤트는 없다.** 이 앱이 구독할 수 있는 이벤트 유형 205개 중 authorization 관련은 `PAYMENT.AUTHORIZATION.CREATED`·`PAYMENT.AUTHORIZATION.VOIDED`뿐이다(`IDENTITY.AUTHORIZATION-CONSENT.*`는 다른 것). 문서(`developer.paypal.com/api/rest/webhooks/event-names.md`)는 `VOIDED`를 "authorization이 30일 유효 기간에 도달했거나 Void API로 void됨"이라고 쓴다. 만료로 `VOIDED`가 오는지는 29일을 기다리지 않아 **관측하지 못했고 문서 주장으로만 남는다**(문서의 "30일"은 이 저장소 문서의 "29일 유효"와도 다르다).
-- 현재 코드: 서명 검증을 통과한 `PAYMENT.AUTHORIZATION.VOIDED`는 `PaymentWebhookProcessor`에서 수신 기록(`insertReceived`)과 처리 완료 표시(`markProcessed`)만 하고 결제 시도·복구·환불 상태를 건드리지 않는다. 단위 테스트(`recordedAuthorizationVoidedEventIsOnlyRecorded`)가 실제 본문으로 이를 고정한다(H8). 운영 파서는 이 본문에서 `eventType`, `resourceId`(authorization ID), `resourceStatus`, `providerOrderId`를 읽는다(`recordedAuthorizationVoidedWebhookIsParsedToTheAuthorizationAndItsOrder`).
+  - **실제 void는 `PAYMENT.AUTHORIZATION.VOIDED`를 보낸다.** 3회 중 2회 6~7초 안에 도착했고 1회는 244초 안에 오지 않았다(원인 미확정: PayPal 쪽 지연·유실인지 무료 터널 문제인지 가리지 못했다. 같은 터널로 시뮬레이터 이벤트는 36초에 왔다)
+  - 실제 `VOIDED` 본문(2건)의 `resource` 키는 `amount, create_time, custom_id, expiration_time, id, links, payee, seller_protection, status, supplementary_data, update_time`이고 `resource.id`=authorization ID, `resource.status=VOIDED`, `supplementary_data.related_ids.order_id`가 있다. 이벤트 키 집합: `create_time, event_type, event_version, id, links, resource, resource_type, resource_version, summary`(`resource_version=2.0`)
+  - **순서·시점:** 도착한 `AUTHORIZATION.CREATED`(B)의 `resource.status`는 도착 시점 상태인 `CAPTURED`였다(생성 시점 값이 아님). `CAPTURE.COMPLETED`와 B의 `CREATED`는 실행 1에서 CREATED가 먼저, 실행 2에서 `CAPTURE.COMPLETED`가 먼저 왔다. 순서는 보장되지 않는다
+  - 시뮬레이터 `VOIDED`는 2014년 날짜의 v1 모양 샘플 본문(`state:voided`, `amount.total`, `parent_payment`, `valid_until`, `supplementary_data` 없음)이고 같은 서명 검증도 `SUCCESS`였다. 시뮬레이터 이벤트로는 주문 ID를 얻지 못한다(운영 파서는 `providerOrderId=null`). 실제 본문과 같은 모양이 아니므로 재생 테스트는 실제 이벤트만 썼다
+  - **만료 전용 이벤트는 없다.** 이 앱이 구독할 수 있는 이벤트 유형 205개 중 authorization 관련은 `PAYMENT.AUTHORIZATION.CREATED`·`PAYMENT.AUTHORIZATION.VOIDED`뿐이다(`IDENTITY.AUTHORIZATION-CONSENT.*`는 다른 것). 문서(`developer.paypal.com/api/rest/webhooks/event-names.md`)는 `VOIDED`를 "authorization이 30일 유효 기간에 도달했거나 Void API로 void됨"이라고 쓴다. 만료로 `VOIDED`가 오는지는 29일을 기다리지 않아 **관측하지 못했고 문서 주장으로만 남는다**(문서의 "30일"은 이 저장소 문서의 "29일 유효"와도 다르다)
+- 현재 코드: 서명 검증을 통과한 `PAYMENT.AUTHORIZATION.VOIDED`는 `PaymentWebhookProcessor`에서 수신 기록(`insertReceived`)과 처리 완료 표시(`markProcessed`)만 하고 결제 시도·복구·환불 상태를 건드리지 않는다. 단위 테스트(`recordedAuthorizationVoidedEventIsOnlyRecorded`)가 실제 본문으로 이를 고정한다(H8). 운영 파서는 이 본문에서 `eventType`, `resourceId`(authorization ID), `resourceStatus`, `providerOrderId`를 읽는다(`recordedAuthorizationVoidedWebhookIsParsedToTheAuthorizationAndItsOrder`)
 
 ## 결정 대안 비교 (webhook·분류)
 
@@ -255,13 +255,13 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 | M7 webhook `VOIDED` 처리가 결제 시도 저장소를 조회 | `recordedAuthorizationVoidedEventIsOnlyRecorded` | 일치 |
 | M8 파서가 `order_id`를 읽지 않음 | `recordedAuthorizationVoidedWebhookIsParsedToTheAuthorizationAndItsOrder` | 일치 |
 
-- 하네스 결함 두 건을 변이 검증으로 찾았다: 처음에는 M5가 어느 테스트도 실패시키지 못했고(주문 생성에서 확정이 아닌 응답 테스트가 없었다), M6은 `VOIDED` 거절+살아 있는 조회 테스트가 없어 하나만 실패했다. 두 경우 모두 테스트를 더해 위 표의 결과가 됐다.
-- 새 테스트가 소수 기록 하나(12개 주문 생성 거절 기록, `VOIDED` 거절 기록, 부분 capture 뒤 void 기록 등)를 재생하므로 `responses.json`에 실제로 쓰이는 본문만 더했다(이름이 `orderCreateError…`, `error422…`, `mockError422AuthorizationExpired`, `getOrder…`, `webhookAuthorizationVoided`인 항목). `AUTHORIZATION.CREATED` 본문 등 쓰이지 않는 관측은 넣지 않았다.
+- 하네스 결함 두 건을 변이 검증으로 찾았다: 처음에는 M5가 어느 테스트도 실패시키지 못했고(주문 생성에서 확정이 아닌 응답 테스트가 없었다), M6은 `VOIDED` 거절+살아 있는 조회 테스트가 없어 하나만 실패했다. 두 경우 모두 테스트를 더해 위 표의 결과가 됐다
+- 새 테스트가 소수 기록 하나(12개 주문 생성 거절 기록, `VOIDED` 거절 기록, 부분 capture 뒤 void 기록 등)를 재생하므로 `responses.json`에 실제로 쓰이는 본문만 더했다(이름이 `orderCreateError…`, `error422…`, `mockError422AuthorizationExpired`, `getOrder…`, `webhookAuthorizationVoided`인 항목). `AUTHORIZATION.CREATED` 본문 등 쓰이지 않는 관측은 넣지 않았다
 
 ## 되돌리기 훈련
 
-- 변경은 마이그레이션도 플래그도 없다. 되돌림은 `git revert <fix 커밋>`이다.
-- 실제로 실행했다: 임시 브랜치에서 fix 커밋을 `git revert`한 뒤(`hasExpired` 0건 확인) 기존 `PayPalSandboxResponseReplayTest`(11건), `PayPalPaymentProviderTest`(1건), `PayPalPaymentProviderStatusTest`(2건)를 돌려 14건 모두 통과했고 `atlas-application` 테스트가 컴파일됨을 확인했다. 임시 브랜치는 지웠다. 이 훈련은 단위 테스트까지다. PostgreSQL 통합 테스트로 되돌린 코드를 돌려 보지는 않았다.
+- 변경은 마이그레이션도 플래그도 없다. 되돌림은 `git revert <fix 커밋>`이다
+- 실제로 실행했다: 임시 브랜치에서 fix 커밋을 `git revert`한 뒤(`hasExpired` 0건 확인) 기존 `PayPalSandboxResponseReplayTest`(11건), `PayPalPaymentProviderTest`(1건), `PayPalPaymentProviderStatusTest`(2건)를 돌려 14건 모두 통과했고 `atlas-application` 테스트가 컴파일됨을 확인했다. 임시 브랜치는 지웠다. 이 훈련은 단위 테스트까지다. PostgreSQL 통합 테스트로 되돌린 코드를 돌려 보지는 않았다
 
 ## 교란 요인
 
@@ -288,8 +288,8 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 | 사냥·모의 | 사냥 6종 + 모의 2개 | 59 | H4·H6 표 |
 | webhook | 4회(첫 회 터널 결함으로 제외) | 이벤트 11건 | H7 표. 서명 검증 `SUCCESS` 11/11, 본문 변조 `FAILURE` 11/11 |
 
-- 오류 본문 키 집합은 전 4xx(주문 생성 42건, capture·void 거절 모두. 모의 헤더의 403은 빈 본문)에서 `debug_id, details, links, message, name` 하나뿐이었다. 401 토큰 오류만 `{error, error_description}` 모양이다.
-- 모든 응답 ID는 기록에서 해시 4자로 가렸고, `responses.json`에는 기존 항목과 같은 상수 ID로 치환해 넣었다.
+- 오류 본문 키 집합은 전 4xx(주문 생성 42건, capture·void 거절 모두. 모의 헤더의 403은 빈 본문)에서 `debug_id, details, links, message, name` 하나뿐이었다. 401 토큰 오류만 `{error, error_description}` 모양이다
+- 모든 응답 ID는 기록에서 해시 4자로 가렸고, `responses.json`에는 기존 항목과 같은 상수 ID로 치환해 넣었다
 
 ## 주장과 증거 (주장 표)
 
@@ -316,11 +316,11 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 
 ## 하지 않은 것
 
-- 실제 29일 만료와 honor 기간 이후 capture. 만료 거절의 실제 본문과 만료 뒤 조회 모양.
-- authorize 거절(구매자 쪽 거절, `INSTRUMENT_DECLINED`): Sandbox로 만들 수 없다고 판단해 근거가 없다(ADR-0079 그대로).
-- 429, 실제 `DUPLICATE_INVOICE_ID`(이 계정에서는 중복 `invoice_id`가 수락된다), 422 다중 위반 순서.
-- Live 환경 호출.
-- webhook으로 상태를 바꾸는 처리, 복구를 깨우는 처리. 이득을 측정할 근거가 없다.
+- 실제 29일 만료와 honor 기간 이후 capture. 만료 거절의 실제 본문과 만료 뒤 조회 모양
+- authorize 거절(구매자 쪽 거절, `INSTRUMENT_DECLINED`): Sandbox로 만들 수 없다고 판단해 근거가 없다(ADR-0079 그대로)
+- 429, 실제 `DUPLICATE_INVOICE_ID`(이 계정에서는 중복 `invoice_id`가 수락된다), 422 다중 위반 순서
+- Live 환경 호출
+- webhook으로 상태를 바꾸는 처리, 복구를 깨우는 처리. 이득을 측정할 근거가 없다
 
 ## 삭제한 파일의 내용
 
@@ -328,11 +328,11 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 
 ### 실행 조건과 명령
 
-- 호출 대상: `https://api-m.sandbox.paypal.com`만. `.env.local`의 `PAYPAL_BASE_URL`이 있으면 이 값이 아닐 때 중단한다.
-- 필수 옵트인: `REAL_SANDBOX_OPT_IN=YES`(없으면 중단). 자격 증명은 `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, 구매자 승인용 `PAYPAL_SANDBOX_BUYER_EMAIL`, `PAYPAL_SANDBOX_BUYER_PASSWORD`를 `.env.local`(또는 `ENV_FILE`)에서 프로세스 안으로만 읽고 출력·저장하지 않는다. 구매자 승인은 `playwright`(headless Chromium)로 승인 링크를 열어 로그인하고 제출 버튼을 누르는 방식이며 `return_url`은 `http://127.0.0.1:18981`로 두고 가로채 204로 응답한다(EXP-086 방식).
-- 옵션: `PHASES`(`orders`, `auth`, `hunt`, `mock`, 쉼표 목록), `REPS`(주문 변이별 반복, 3), `AUTH_N`(authorization 수, 8), `SEED`(조건 순서 섞기 시드, 94), `RESULTS_DIR`, `RAW_DIR`.
-- 실행한 명령: `REAL_SANDBOX_OPT_IN=YES PHASES=orders node rejection-rules.mjs`, `PHASES=auth AUTH_N=8`, `PHASES=hunt,mock`를 따로 한 번씩(단계 전후 `uptime` 기록). 조건 순서는 시드 94의 난수로 섞었다.
-- 모든 요청은 `PayPal-Request-Id`를 새 값으로 보냈고(재생 대조만 의도해 같은 값을 재사용), 응답에서 상태·`name`·`details[].issue` 순서·본문 키 집합·`id` 유무·승인 링크 유무를 기록했다. 모든 17자 PayPal ID는 실행별 해시 4자로, 이메일은 고정 문자열로 가렸다.
+- 호출 대상: `https://api-m.sandbox.paypal.com`만. `.env.local`의 `PAYPAL_BASE_URL`이 있으면 이 값이 아닐 때 중단한다
+- 필수 옵트인: `REAL_SANDBOX_OPT_IN=YES`(없으면 중단). 자격 증명은 `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, 구매자 승인용 `PAYPAL_SANDBOX_BUYER_EMAIL`, `PAYPAL_SANDBOX_BUYER_PASSWORD`를 `.env.local`(또는 `ENV_FILE`)에서 프로세스 안으로만 읽고 출력·저장하지 않는다. 구매자 승인은 `playwright`(headless Chromium)로 승인 링크를 열어 로그인하고 제출 버튼을 누르는 방식이며 `return_url`은 `http://127.0.0.1:18981`로 두고 가로채 204로 응답한다(EXP-086 방식)
+- 옵션: `PHASES`(`orders`, `auth`, `hunt`, `mock`, 쉼표 목록), `REPS`(주문 변이별 반복, 3), `AUTH_N`(authorization 수, 8), `SEED`(조건 순서 섞기 시드, 94), `RESULTS_DIR`, `RAW_DIR`
+- 실행한 명령: `REAL_SANDBOX_OPT_IN=YES PHASES=orders node rejection-rules.mjs`, `PHASES=auth AUTH_N=8`, `PHASES=hunt,mock`를 따로 한 번씩(단계 전후 `uptime` 기록). 조건 순서는 시드 94의 난수로 섞었다
+- 모든 요청은 `PayPal-Request-Id`를 새 값으로 보냈고(재생 대조만 의도해 같은 값을 재사용), 응답에서 상태·`name`·`details[].issue` 순서·본문 키 집합·`id` 유무·승인 링크 유무를 기록했다. 모든 17자 PayPal ID는 실행별 해시 4자로, 이메일은 고정 문자열로 가렸다
 
 ### 기본 요청 본문 (주문 생성, 운영과 같은 모양)
 
@@ -366,11 +366,11 @@ webhook 관측 방법: 로컬 수신기와 SSH 역터널(`localhost.run`)로 공
 | T14 | `amount.value="5.00"`, `amount.breakdown.item_total.value="9.00"`, `items=[{name:"x", quantity:"1", unit_amount:{USD,"1.00"}}]` | 422 `ITEM_TOTAL_MISMATCH` |
 | T15 | 기본 본문 + 헤더 `PayPal-Mock-Response: {"mock_application_codes":"DUPLICATE_INVOICE_ID"}` (재전송 단계 없음, 분모 제외) | 422 `DUPLICATE_INVOICE_ID` |
 
-- 비존재 판별(간접): 4번의 `custom_id`가 항상 교정 본문 값이면 거절 호출은 Request-Id R 아래에 주문을 남기지 않았다는 증거다(남겼다면 같은 Request-Id 재전송은 그 주문을 돌려준다). 결과 42/42가 교정 본문 값, 반례 0.
-- 판별기 양성 통제: 정상 본문 `custom_id=h4-neg-first`로 새 Request-Id N 호출(200) → 같은 N, `custom_id=h4-neg-second`로 재전송(200) → 같은 주문 ID가 돌아오고 조회한 `custom_id`는 `h4-neg-first`. 판별기가 "먼저 만든 주문의 본문이 재생된다"를 실제로 탐지함을 보였다.
-- 변경 없음 통제: 변이 시작 전과 끝에 기본 본문 호출 각 1회, 둘 다 200 `PAYER_ACTION_REQUIRED`.
-- 실제 중복 `invoice_id`: 같은 `invoice_id="h4-inv-<실행 표식>"`으로 Request-Id만 다른 두 주문 → 둘 다 200.
-- H5용 호출: `GET /v2/checkout/orders/0AAAAAAAAAAAAAAAA`(404 `RESOURCE_NOT_FOUND`/`INVALID_RESOURCE_ID`), `Authorization: Bearer invalid`로 같은 조회(401 `{error:"invalid_token"}`, `details` 없음), 위반 3개 본문(`intent="STEAL"`, `currency_code="KRW"`, `value="abc"`) 생성(400 `INVALID_REQUEST`, 이슈 순서 `INVALID_PARAMETER_VALUE`, `INVALID_PARAMETER_SYNTAX`), `POST /v2/payments/authorizations/0AAAAAAAAAAAAAAAA/capture`(404 `RESOURCE_NOT_FOUND`).
+- 비존재 판별(간접): 4번의 `custom_id`가 항상 교정 본문 값이면 거절 호출은 Request-Id R 아래에 주문을 남기지 않았다는 증거다(남겼다면 같은 Request-Id 재전송은 그 주문을 돌려준다). 결과 42/42가 교정 본문 값, 반례 0
+- 판별기 양성 통제: 정상 본문 `custom_id=h4-neg-first`로 새 Request-Id N 호출(200) → 같은 N, `custom_id=h4-neg-second`로 재전송(200) → 같은 주문 ID가 돌아오고 조회한 `custom_id`는 `h4-neg-first`. 판별기가 "먼저 만든 주문의 본문이 재생된다"를 실제로 탐지함을 보였다
+- 변경 없음 통제: 변이 시작 전과 끝에 기본 본문 호출 각 1회, 둘 다 200 `PAYER_ACTION_REQUIRED`
+- 실제 중복 `invoice_id`: 같은 `invoice_id="h4-inv-<실행 표식>"`으로 Request-Id만 다른 두 주문 → 둘 다 200
+- H5용 호출: `GET /v2/checkout/orders/0AAAAAAAAAAAAAAAA`(404 `RESOURCE_NOT_FOUND`/`INVALID_RESOURCE_ID`), `Authorization: Bearer invalid`로 같은 조회(401 `{error:"invalid_token"}`, `details` 없음), 위반 3개 본문(`intent="STEAL"`, `currency_code="KRW"`, `value="abc"`) 생성(400 `INVALID_REQUEST`, 이슈 순서 `INVALID_PARAMETER_VALUE`, `INVALID_PARAMETER_SYNTAX`), `POST /v2/payments/authorizations/0AAAAAAAAAAAAAAAA/capture`(404 `RESOURCE_NOT_FOUND`)
 
 ### H2·H3: authorization 8개
 
