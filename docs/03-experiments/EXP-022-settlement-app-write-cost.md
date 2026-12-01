@@ -68,10 +68,10 @@ flowchart LR
 ## 해석과 한계
 
 - EXP-020의 좁은 기간 조회 개선과 별개로, 이번 실험은 정산 write path 비용만 평가
-- 측정 표본: Seller 1곳·SKU 1개·1 VU·합성 checkout 100회. 이 결과로 동시 처리량·TPS/RPS·SLO·capacity를 추정하지 않음.
+- 측정 표본: Seller 1곳·SKU 1개·1 VU·합성 checkout 100회. 이 결과로 동시 처리량·TPS/RPS·SLO·capacity를 추정하지 않음
 - App latency는 Cart/Order/Inventory/payment 전체 경로. Settlement 또는 commit 전용 시간이 아님
 - Seed setup은 WAL 기준선 전에 실행. SQL snapshot은 누적 LSN과 크기이며 peak/rate가 아님
-- 실험에서 migration, index, configuration, runtime 설정은 변경하지 않음.
+- 실험에서 migration, index, configuration, runtime 설정은 변경하지 않음
 - Prometheus/Grafana/Tempo/Alloy/Toxiproxy 미사용: 동시 부하·network fault·distributed trace 가설이 없는 직렬 비교. K6 latency와 PostgreSQL WAL/크기/ledger snapshot만 사용
 
 ## 재현 방법

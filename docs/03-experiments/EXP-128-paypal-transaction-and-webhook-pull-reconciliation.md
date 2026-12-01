@@ -1,6 +1,6 @@
 # EXP-128: PayPal 거래/원장 일일 대조와 누락 webhook pull 복구
 
-- 상태: 사전 등록과 구현 완료. 규칙·스키마는 시험으로 확인했고, 아래 "검증 상태"에 실행한 명령과 결과를 적었다. host-timed 측정과 실제 PayPal 호출 지연·quota는 미실행이다.
+- 상태: 사전 등록과 구현 완료. 규칙·스키마는 시험으로 확인했고, 아래 "검증 상태"에 실행한 명령과 결과를 적었다. host-timed 측정과 실제 PayPal 호출 지연·quota는 미실행이다
 - 날짜: 2026-11-30
 - Issue: [#797](https://github.com/Neo1228/ATLAS/issues/797)
 - 결정: [ADR-0119](../02-decisions/adr/ADR-0119-provider-truth-reconciliation-and-pull.md), D-208/D-209
@@ -48,11 +48,11 @@ Disputes API는 `page`를 1–50으로 제한한다. 한 cursor 구간이 2,500�
 
 `.omp/scripts/fetch-doc.py`로 다음 공식 PayPal 자료와 OpenAPI JSON을 열어 확인했다.
 
-- [Transaction Search API](https://developer.paypal.com/api/transaction-search/v1/): `GET /v1/reporting/transactions`; RFC3339 `start_date`/`end_date` 필수; range 최대 31일; `fields=transaction_info`; `page_size` 최대 500. `transaction_details[].transaction_info`의 provider transaction facts를 읽는다.
-- [Disputes API](https://developer.paypal.com/api/customer-disputes/v1/): `GET /v1/customer/disputes` 및 `/v1/customer/disputes/{id}`; `update_time_after/before`는 180일 이내; page/page_size 최대 50. `next_page_token`은 deprecated이고 `page`를 사용하며 다음 페이지는 HATEOAS `rel=next` 링크로 확인한다. details에는 dispute update time, outcome, disputed seller transaction이 있다.
-- [ADR-0026 D-085/D-087](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md): Balance CSV `Record ID`와 Orders/Payments resource ID의 universal crosswalk를 PayPal 문서가 보장하지 않는다. 정확한 동일 ID도 amount/currency/status/parent facts와 함께 검증; fuzzy, amount-only, client/top-level order ID 연결 금지.
-- [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md)와 [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md): database conditional update, `SKIP LOCKED`, lease/token fencing, idempotency가 기존 다중 instance 패턴.
-- [ADR-0111](../02-decisions/adr/ADR-0111-provider-originated-refunds-and-disputes.md): 분쟁 outcome은 그 자체로 은행/PayPal 돈 이동을 증명하지 않으며 기존 dispute state machine이 금전 경계다.
+- [Transaction Search API](https://developer.paypal.com/api/transaction-search/v1/): `GET /v1/reporting/transactions`; RFC3339 `start_date`/`end_date` 필수; range 최대 31일; `fields=transaction_info`; `page_size` 최대 500. `transaction_details[].transaction_info`의 provider transaction facts를 읽는다
+- [Disputes API](https://developer.paypal.com/api/customer-disputes/v1/): `GET /v1/customer/disputes` 및 `/v1/customer/disputes/{id}`; `update_time_after/before`는 180일 이내; page/page_size 최대 50. `next_page_token`은 deprecated이고 `page`를 사용하며 다음 페이지는 HATEOAS `rel=next` 링크로 확인한다. details에는 dispute update time, outcome, disputed seller transaction이 있다
+- [ADR-0026 D-085/D-087](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md): Balance CSV `Record ID`와 Orders/Payments resource ID의 universal crosswalk를 PayPal 문서가 보장하지 않는다. 정확한 동일 ID도 amount/currency/status/parent facts와 함께 검증; fuzzy, amount-only, client/top-level order ID 연결 금지
+- [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md)와 [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md): database conditional update, `SKIP LOCKED`, lease/token fencing, idempotency가 기존 다중 instance 패턴
+- [ADR-0111](../02-decisions/adr/ADR-0111-provider-originated-refunds-and-disputes.md): 분쟁 outcome은 그 자체로 은행/PayPal 돈 이동을 증명하지 않으며 기존 dispute state machine이 금전 경계다
 
 ## PostgreSQL과 대안 인프라의 정량 비교
 
@@ -67,7 +67,7 @@ Disputes API는 `page`를 1–50으로 제한한다. 한 cursor 구간이 2,500�
 
 ## 검사 상태
 
-- host-timed 측정: 미실행. 부모가 측정 lock을 소유 중이므로 실행하지 않는다.
-- PostgreSQL contention/호출량 실측: 미실행.
-- 테스트: 이 브랜치에서 실행해 통과를 확인했다. `:atlas-application:test --tests '*Reconciliation*'` 27건(기존 잔액 보고서 시험 포함) 0 failures, `:atlas-payment:test --rerun-tasks --tests '*Reconciliation*'` 통과, 전체 `clean check`(no-cache, 호스트 잠금, `6b2f9ad2`) 227 test classes·1,381 tests·fail 0. 호출 지연·PayPal quota·PostgreSQL 경합의 host-timed 측정은 하지 않았고, 20,000건/일과 유실률 0.1%는 계획 입력이다.
-- 원자료/실행 log: 저장소에 추가하지 않고 저장소 밖에만 둔다.
+- host-timed 측정: 미실행. 부모가 측정 lock을 소유 중이므로 실행하지 않는다
+- PostgreSQL contention/호출량 실측: 미실행
+- 테스트: 이 브랜치에서 실행해 통과를 확인했다. `:atlas-application:test --tests '*Reconciliation*'` 27건(기존 잔액 보고서 시험 포함) 0 failures, `:atlas-payment:test --rerun-tasks --tests '*Reconciliation*'` 통과, 전체 `clean check`(no-cache, 호스트 잠금, `6b2f9ad2`) 227 test classes·1,381 tests·fail 0. 호출 지연·PayPal quota·PostgreSQL 경합의 host-timed 측정은 하지 않았고, 20,000건/일과 유실률 0.1%는 계획 입력이다
+- 원자료/실행 log: 저장소에 추가하지 않고 저장소 밖에만 둔다

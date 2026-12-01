@@ -1,6 +1,6 @@
 # ADR-0095: 잔액 보고서 대사의 ID 규칙은 실제 Sandbox 거래 기록으로 교차 검증하고, 실제 보고서 확인은 Live gate로 분리한다
 
-- 상태: 채택(제안 PR, 병합은 통합 담당). V1 범위 완료. Live gate(LG-1)는 아래 기준으로 닫는다.
+- 상태: 채택(제안 PR, 병합은 통합 담당). V1 범위 완료. Live gate(LG-1)는 아래 기준으로 닫는다
 - 날짜: 2026-11-26
 - 관련: [ADR-0026](ADR-0026-paypal-sandbox-payments.md)(D-085/D-087), [ADR-0033](ADR-0033-paypal-balance-report-reconciliation-history.md), [EXP-103](../../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md), [EXP-081](../../03-experiments/EXP-081-paypal-double-vs-sandbox.md)
 - 추적: [Q-006](../../01-requirements/requirements-index.md#assumptions-and-open-questions), [D-170](../../00-governance/decision-log.md)
@@ -39,9 +39,9 @@ Q-006의 대사 규칙(`Sale: Record ID == provider_capture_id`, `Refund: Record
 
 ## 사전 부검(이 결정이 실패하는 방법)
 
-- **실제 Balance report의 Sale `Record ID`가 capture ID가 아닌 경우:** 해당 행은 `UNMATCHED`가 되고(거짓 MATCHED 없음), LG-1 기준 2에서 드러난다. 위험은 거짓 확신이 아니라 운영자 확인 건수 증가다.
-- **공식 열 이름이 다시 바뀌는 경우:** 필수 열(Record ID, Record Type, 통화, 총액)이 없으면 보고서 전체를 거절하고(`INVALID_REQUEST`), 선택 열은 null로 남는다. 문서가 열 이름으로 읽으라고 안내한다.
-- **빈 Record ID 행을 `Sale`·`Refund`로 위장:** 두 종류는 ID·총액이 없으면 보고서를 거절한다(테스트와 변이로 고정).
+- **실제 Balance report의 Sale `Record ID`가 capture ID가 아닌 경우:** 해당 행은 `UNMATCHED`가 되고(거짓 MATCHED 없음), LG-1 기준 2에서 드러난다. 위험은 거짓 확신이 아니라 운영자 확인 건수 증가다
+- **공식 열 이름이 다시 바뀌는 경우:** 필수 열(Record ID, Record Type, 통화, 총액)이 없으면 보고서 전체를 거절하고(`INVALID_REQUEST`), 선택 열은 null로 남는다. 문서가 열 이름으로 읽으라고 안내한다
+- **빈 Record ID 행을 `Sale`·`Refund`로 위장:** 두 종류는 ID·총액이 없으면 보고서를 거절한다(테스트와 변이로 고정)
 
 ## 되돌리기
 

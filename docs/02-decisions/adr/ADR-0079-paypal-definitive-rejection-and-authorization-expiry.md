@@ -1,6 +1,6 @@
 # ADR-0079: PayPal 확정 거절은 (호출, 상태, 이슈) 쌍으로만 분류하고 authorization 만료 시각을 기록한다
 
-- 상태: 채택(제안 PR, 병합은 통합 담당). Sandbox 전용 결정이다. Live 전환 전 아래 가정 표를 다시 확인한다.
+- 상태: 채택(제안 PR, 병합은 통합 담당). Sandbox 전용 결정이다. Live 전환 전 아래 가정 표를 다시 확인한다
 - 날짜: 2026-11-25
 - 관련: [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0030](ADR-0030-paypal-currency-boundary.md), [ADR-0038](ADR-0038-durable-payment-recovery-workflow.md), [ADR-0047](ADR-0047-abandoned-approval-deadline.md), [EXP-081](../../03-experiments/EXP-081-paypal-double-vs-sandbox.md), [EXP-086](../../03-experiments/EXP-086-admission-k-ttl-and-authorize-window.md), [EXP-088](../../03-experiments/EXP-088-paypal-definitive-rejection-and-authorization-expiry.md)
 - 추적: [Q-004](../../01-requirements/requirements-index.md), [D-147](../../00-governance/decision-log.md#d-147), [Issue #639](https://github.com/Neo1228/ATLAS/issues/639)
@@ -9,8 +9,8 @@
 
 운영 클라이언트는 PayPal의 모든 HTTP 오류를 장애 예외로 감싸 결제 시도를 결과 불명(UNKNOWN)으로 둔다(EXP-081 "바꾸지 않은 것"). 두 가지가 문제로 남았다.
 
-- **G1.** 요청이 검증에서 거절됐거나 authorization이 이미 void·만료돼 "작업이 일어나지 않았음"이 분명한 응답도 UNKNOWN이라, 복구가 같은 Request-Id로 최대 8회 다시 부르고 운영자 검토로 넘긴다. 이 저장소의 대역으로 재현하면 주문 생성이 422로 거절되는 경우 PayPal 호출이 9회(제출 1회 + 재시도 8회)였다([EXP-088](../../03-experiments/EXP-088-paypal-definitive-rejection-and-authorization-expiry.md)).
-- **G2.** 코드는 authorization의 `expiration_time`을 읽지 않고, void·만료된 authorization을 복구가 종결하지 못한다. 재현에서 capture 거절 뒤 주문 조회가 `authorizations[0]=VOIDED`를 주면 `captureResult`에 `VOIDED` 분기가 없어 `IllegalStateException: Provider result VOIDED is invalid for CAPTURE`가 났고, 복구는 예외로 재시도만 반복한다(코드 읽기로는 이후 운영자 검토, 도달은 단정하지 않았다).
+- **G1.** 요청이 검증에서 거절됐거나 authorization이 이미 void·만료돼 "작업이 일어나지 않았음"이 분명한 응답도 UNKNOWN이라, 복구가 같은 Request-Id로 최대 8회 다시 부르고 운영자 검토로 넘긴다. 이 저장소의 대역으로 재현하면 주문 생성이 422로 거절되는 경우 PayPal 호출이 9회(제출 1회 + 재시도 8회)였다([EXP-088](../../03-experiments/EXP-088-paypal-definitive-rejection-and-authorization-expiry.md))
+- **G2.** 코드는 authorization의 `expiration_time`을 읽지 않고, void·만료된 authorization을 복구가 종결하지 못한다. 재현에서 capture 거절 뒤 주문 조회가 `authorizations[0]=VOIDED`를 주면 `captureResult`에 `VOIDED` 분기가 없어 `IllegalStateException: Provider result VOIDED is invalid for CAPTURE`가 났고, 복구는 예외로 재시도만 반복한다(코드 읽기로는 이후 운영자 검토, 도달은 단정하지 않았다)
 
 ## 결정
 
@@ -26,20 +26,20 @@
 
 위 세 줄 밖은 모두 UNKNOWN이다.
 
-- 401, 403, 404, 429, 5xx, 연결 실패, 본문이 PayPal 형식이 아닌 4xx(프록시 HTML 등).
-- `AUTHORIZATION_ALREADY_CAPTURED`, `ORDER_ALREADY_AUTHORIZED`: 다른 요청이 이미 효과를 냈다는 뜻이라 "일어나지 않았다"가 아니다. 복구가 주문 조회로 대조한다(기존 경로).
-- `ORDER_NOT_APPROVED`: 구매자 승인 대기이지 거절이 아니다.
-- authorize 거절 전부: Sandbox로 구매자 쪽 결과(카드 거절, `INSTRUMENT_DECLINED`)를 만들 수 없어 근거가 없다.
-- 거절 본문은 capture에서 "자금이 잡히지 않았다"를 단독으로 증명하지 않는다. 조회가 어긋나면(예: 거절은 void라는데 조회는 `CREATED`) UNKNOWN을 유지하고 복구가 재시도한다.
+- 401, 403, 404, 429, 5xx, 연결 실패, 본문이 PayPal 형식이 아닌 4xx(프록시 HTML 등)
+- `AUTHORIZATION_ALREADY_CAPTURED`, `ORDER_ALREADY_AUTHORIZED`: 다른 요청이 이미 효과를 냈다는 뜻이라 "일어나지 않았다"가 아니다. 복구가 주문 조회로 대조한다(기존 경로)
+- `ORDER_NOT_APPROVED`: 구매자 승인 대기이지 거절이 아니다
+- authorize 거절 전부: Sandbox로 구매자 쪽 결과(카드 거절, `INSTRUMENT_DECLINED`)를 만들 수 없어 근거가 없다
+- 거절 본문은 capture에서 "자금이 잡히지 않았다"를 단독으로 증명하지 않는다. 조회가 어긋나면(예: 거절은 void라는데 조회는 `CREATED`) UNKNOWN을 유지하고 복구가 재시도한다
 
 구현 위치: `PayPalRestClient`가 4xx를 `PayPalRejectedException`(상태, 이슈)으로 던지고, 이 예외는 기존 장애 예외의 하위 형식이다. 분류는 `PayPalPaymentProvider`가 위 세 호출에서만 한다. **분류하지 않는 호출부는 코드를 바꾸지 않아도 이전처럼 UNKNOWN으로 처리된다**(기본값이 안전한 쪽이다). 상태 기계는 `captureResult`에 `VOIDED`(상태 VOIDED, 단계 VOID, authorization 비활성) 한 줄을 더했다. 이 한 줄은 4xx 분류 없이 "복구 중 주문 조회가 VOIDED를 말해 주는" 경우의 `IllegalStateException`도 없앤다.
 
 ### G2: 만료 시각을 기록해 운영자에게 보이고, 만료·void는 capture 시점에 종결한다
 
 - **기록.** V3 마이그레이션이 `payment_attempt.authorization_expires_at timestamptz`(NULL 허용)를 더한다. authorize 응답과 주문 조회의 `authorization.expiration_time`(RFC 3339)을 읽어 저장한다. 읽지 못하면 NULL이고 결제를 막지 않는다. **상태 전이에는 쓰지 않는다.**
-- **노출.** 운영자 검토 목록(`PaymentRecoveryResponse.ReviewItem`)에 `authorizationExpiresAt`을 더했다. EXP-086이 남긴 질문 "NEEDS_REVIEW로 간 시도가 honor 기간을 넘겼는가"에 운영자가 값으로 답할 수 있다.
-- **종결.** 만료·void된 authorization은 위 G1 capture 줄로 종결한다. 별도 만료 로직이 아니라 같은 규칙이다.
-- **운영 기준(코드로 강제하지 않음).** 목록에서 `authorizationExpiresAt`이 있는 시도는 `authorizationExpiresAt - 26일`(= 생성 + 3일 honor, 가정 A1)까지 capture를 확정하거나 취소한다. 복구 window 24시간은 그 3일의 3분의 1이라 운영자 몫은 남은 2일이다.
+- **노출.** 운영자 검토 목록(`PaymentRecoveryResponse.ReviewItem`)에 `authorizationExpiresAt`을 더했다. EXP-086이 남긴 질문 "NEEDS_REVIEW로 간 시도가 honor 기간을 넘겼는가"에 운영자가 값으로 답할 수 있다
+- **종결.** 만료·void된 authorization은 위 G1 capture 줄로 종결한다. 별도 만료 로직이 아니라 같은 규칙이다
+- **운영 기준(코드로 강제하지 않음).** 목록에서 `authorizationExpiresAt`이 있는 시도는 `authorizationExpiresAt - 26일`(= 생성 + 3일 honor, 가정 A1)까지 capture를 확정하거나 취소한다. 복구 window 24시간은 그 3일의 3분의 1이라 운영자 몫은 남은 2일이다
 
 ### 하지 않는 것
 
@@ -83,12 +83,12 @@
 
 ## 결과와 영향
 
-- 확정 거절은 재시도 없이 DECLINED·VOIDED에 한 번 도달하고 주문 FAILED, 재고 반환이 한 번이다(EXP-088, 로컬 대역, n=1).
-- 결과 불명(429, `ALREADY_CAPTURED`, 어긋난 조회 등)은 이전과 같이 같은 Request-Id로 복구한다(통제 테스트 통과).
-- API는 운영자 검토 항목에 필드 1개(`authorizationExpiresAt`, 없으면 null)가 늘었다. 결제 응답과 상태 열거는 바뀌지 않았다.
-- 알려진 한계: Sandbox 미호출, 만료 뒤 응답 미관측, 구매자 쪽 거절과 authorize 거절은 분류 밖.
+- 확정 거절은 재시도 없이 DECLINED·VOIDED에 한 번 도달하고 주문 FAILED, 재고 반환이 한 번이다(EXP-088, 로컬 대역, n=1)
+- 결과 불명(429, `ALREADY_CAPTURED`, 어긋난 조회 등)은 이전과 같이 같은 Request-Id로 복구한다(통제 테스트 통과)
+- API는 운영자 검토 항목에 필드 1개(`authorizationExpiresAt`, 없으면 null)가 늘었다. 결제 응답과 상태 열거는 바뀌지 않았다
+- 알려진 한계: Sandbox 미호출, 만료 뒤 응답 미관측, 구매자 쪽 거절과 authorize 거절은 분류 밖
 
 ## 되돌리기
 
-- 코드: PR을 되돌리면 모든 4xx가 UNKNOWN이 되는 이전 동작이다. A2~A4는 각각 한 분기를 지워 독립적으로 되돌린다.
-- DB: V3은 앞으로만 간다. 되돌릴 때 NULL 허용 열이 남아도 무해하다. 지우려면 후속 마이그레이션에서 열을 삭제한다. V1·V2는 수정하지 않았다.
+- 코드: PR을 되돌리면 모든 4xx가 UNKNOWN이 되는 이전 동작이다. A2~A4는 각각 한 분기를 지워 독립적으로 되돌린다
+- DB: V3은 앞으로만 간다. 되돌릴 때 NULL 허용 열이 남아도 무해하다. 지우려면 후속 마이그레이션에서 열을 삭제한다. V1·V2는 수정하지 않았다

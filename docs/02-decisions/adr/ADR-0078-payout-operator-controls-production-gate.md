@@ -1,6 +1,6 @@
 # ADR-0078: Seller 지급의 운영자 통제는 V1 Sandbox 한계로 두고 production 전환 gate를 체크리스트로 고정한다
 
-- 상태: 채택(제안 PR, 병합은 통합 담당). Sandbox 전용. **갱신:** 운영자 사람별 신원과 승인자 ≠ 검증자 강제는 [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md)에서 구현했다. 아래 사실 1의 "없음" 행(사람별 신원, 운영자 간 maker-checker)은 기준 커밋 546d8002 시점의 사실이고 gate 7 행이 현재 상태다. Live 지급은 이 문서의 gate를 모두 닫은 뒤 별도 결정한다. **갱신(2026-11-26):** gate 11개를 하나씩 종결 유형(1 검증, 2 결정, 3 외부 차단)으로 다시 썼다. 근거는 [ADR-0094](ADR-0094-payout-mfa-session-and-resolution-controls.md)와 [EXP-102](../../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md)다. gate 1, 2, 4, 5는 PayPal 또는 treasury의 입력이 필요해 Live는 열리지 않는다.
+- 상태: 채택(제안 PR, 병합은 통합 담당). Sandbox 전용. **갱신:** 운영자 사람별 신원과 승인자 ≠ 검증자 강제는 [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md)에서 구현했다. 아래 사실 1의 "없음" 행(사람별 신원, 운영자 간 maker-checker)은 기준 커밋 546d8002 시점의 사실이고 gate 7 행이 현재 상태다. Live 지급은 이 문서의 gate를 모두 닫은 뒤 별도 결정한다. **갱신(2026-11-26):** gate 11개를 하나씩 종결 유형(1 검증, 2 결정, 3 외부 차단)으로 다시 썼다. 근거는 [ADR-0094](ADR-0094-payout-mfa-session-and-resolution-controls.md)와 [EXP-102](../../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md)다. gate 1, 2, 4, 5는 PayPal 또는 treasury의 입력이 필요해 Live는 열리지 않는다
 - 날짜: 2026-11-25
 - 관련: [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md), [ADR-0052](ADR-0052-settlement-fee-reserve-payout.md), [ADR-0027](ADR-0027-account-jwt-authentication.md), [EXP-073](../../03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md)
 - 추적: [Q-013](../../01-requirements/requirements-index.md), [D-142](../../00-governance/decision-log.md#d-142), [Issue #621](https://github.com/Neo1228/ATLAS/issues/621)
@@ -46,9 +46,9 @@ Q-013은 PayPal Payouts의 상인 권한·funding source, 수취 국가·통화 
 
 확인하지 못했던 것의 현재 상태(2026-11-26, [EXP-102](../../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md)):
 
-- 운영 법인이 South Korea에 있을 때 Business 계정이 Payouts를 보낼 수 있는지: 공개 문서로 결정되지 않는다. 지원 국가 표 92행에 South Korea 행이 0행이고 표 도입 문장은 "The following table lists countries eligible for payouts and their available feature sets"다. 발송 불가를 명시하는 문장도 없다("Merchants cannot send payouts from this country"는 `Receive and withdraw` 2행, India와 Mexico의 설명이다). 이 질문은 gate 2에서 유형 3(외부 차단)으로 끝낸다.
-- PayPal 고객센터 신청 안내(help250)와 본사 페이지 6개: `urllib` 6/6, 헤드리스 Chromium 4/4가 HTTP 403이라 읽을 수 없었다. 그래서 "지원에 활성화 요청"의 근거는 개발자 문서의 서술(`use-payouts/set-up`: "Work with your account manager, call 1-888-221-1161, or contact PayPal to request Payouts access")이다. Merchant Fees 페이지도 403이다.
-- Sandbox 사실: 앱 전체 경로의 지급 생성이 실제 Sandbox에서 15/15 성공했다(EXP-102). EXP-073의 "별도 활성화 없이 생성 201"은 OAuth scope를 요청하지 않은 직접 호출이었고, 앱이 요청하던 `/services/payments/payouts` scope는 토큰을 `openid`로 줄여 403이었다(2026-11-26 재실행 n=1). 이 결함은 이번에 고쳤다. Sandbox 사실은 Live 권한이 같은 방식으로 열린다는 증거가 아니다.
+- 운영 법인이 South Korea에 있을 때 Business 계정이 Payouts를 보낼 수 있는지: 공개 문서로 결정되지 않는다. 지원 국가 표 92행에 South Korea 행이 0행이고 표 도입 문장은 "The following table lists countries eligible for payouts and their available feature sets"다. 발송 불가를 명시하는 문장도 없다("Merchants cannot send payouts from this country"는 `Receive and withdraw` 2행, India와 Mexico의 설명이다). 이 질문은 gate 2에서 유형 3(외부 차단)으로 끝낸다
+- PayPal 고객센터 신청 안내(help250)와 본사 페이지 6개: `urllib` 6/6, 헤드리스 Chromium 4/4가 HTTP 403이라 읽을 수 없었다. 그래서 "지원에 활성화 요청"의 근거는 개발자 문서의 서술(`use-payouts/set-up`: "Work with your account manager, call 1-888-221-1161, or contact PayPal to request Payouts access")이다. Merchant Fees 페이지도 403이다
+- Sandbox 사실: 앱 전체 경로의 지급 생성이 실제 Sandbox에서 15/15 성공했다(EXP-102). EXP-073의 "별도 활성화 없이 생성 201"은 OAuth scope를 요청하지 않은 직접 호출이었고, 앱이 요청하던 `/services/payments/payouts` scope는 토큰을 `openid`로 줄여 403이었다(2026-11-26 재실행 n=1). 이 결함은 이번에 고쳤다. Sandbox 사실은 Live 권한이 같은 방식으로 열린다는 증거가 아니다
 
 ## 대안
 
@@ -90,17 +90,17 @@ Live 지급을 열기 전에 아래가 모두 닫혀야 한다. 닫는 증거가
 
 실행한 것(개발 머신 1대, 단일 실행):
 
-- 새 테스트 `PayoutOperatorSecurityTest` 2건: `:atlas-application:test --tests com.atlas.application.PayoutOperatorSecurityTest`, tests=2 failures=0.
-- 변이 확인 2건. 변이 1: 운영자 chain의 `hasRole(...)`를 `permitAll()`로 바꾸면 `anonymousAndInvalidCredentialsCannotApprovePayoutOrVerifyProfile`이 실패했다. 변이 2: `PayPalPayoutOperatorController`의 actor를 고정 문자열로 바꾸면 `auditActorComesFromAuthenticatedPrincipalNotFromRequestBody`가 실패했다. 두 변이는 되돌렸고 `git status`가 새 테스트 파일 외에 변경이 없음을 보였다.
-- 아래 "한계"에 적은 것은 확인하지 않았다.
+- 새 테스트 `PayoutOperatorSecurityTest` 2건: `:atlas-application:test --tests com.atlas.application.PayoutOperatorSecurityTest`, tests=2 failures=0
+- 변이 확인 2건. 변이 1: 운영자 chain의 `hasRole(...)`를 `permitAll()`로 바꾸면 `anonymousAndInvalidCredentialsCannotApprovePayoutOrVerifyProfile`이 실패했다. 변이 2: `PayPalPayoutOperatorController`의 actor를 고정 문자열로 바꾸면 `auditActorComesFromAuthenticatedPrincipalNotFromRequestBody`가 실패했다. 두 변이는 되돌렸고 `git status`가 새 테스트 파일 외에 변경이 없음을 보였다
+- 아래 "한계"에 적은 것은 확인하지 않았다
 
 ## 한계와 되돌리기
 
-- 이 ADR은 Live 준비 완료를 주장하지 않는다. gate 1, 2, 4, 5는 외부 입력이 오기 전까지 Live를 열 수 없다는 것이 현재 결론이다. 나머지 gate는 충족(1) 또는 재검토 조건이 있는 결정(2)이다.
-- 사실 1의 "없음"은 이 커밋의 코드에서 grep과 읽기로 확인한 결과다. 읽지 않은 경로(Seller JWT chain 세부, 건당 한도, 잔액 확인)는 위에 적은 대로 제한적이다.
-- PayPal 문서는 2026-11-25와 2026-11-26 시점이고 바뀔 수 있다. 페이지의 "Last updated" 날짜를 함께 적었다.
-- 새 테스트는 Mock MVC 수준이라 실제 필터 chain 순서(`@Order(1)`)와 다른 chain과의 상호작용은 확인하지 않는다.
-- 되돌리기: 테스트 파일 삭제와 Javadoc 블록 삭제. 운영 동작은 바뀌지 않았으므로 데이터나 설정 되돌리기는 없다. 지급 기능 자체의 rollback은 ADR-0057의 flag off를 따른다.
+- 이 ADR은 Live 준비 완료를 주장하지 않는다. gate 1, 2, 4, 5는 외부 입력이 오기 전까지 Live를 열 수 없다는 것이 현재 결론이다. 나머지 gate는 충족(1) 또는 재검토 조건이 있는 결정(2)이다
+- 사실 1의 "없음"은 이 커밋의 코드에서 grep과 읽기로 확인한 결과다. 읽지 않은 경로(Seller JWT chain 세부, 건당 한도, 잔액 확인)는 위에 적은 대로 제한적이다
+- PayPal 문서는 2026-11-25와 2026-11-26 시점이고 바뀔 수 있다. 페이지의 "Last updated" 날짜를 함께 적었다
+- 새 테스트는 Mock MVC 수준이라 실제 필터 chain 순서(`@Order(1)`)와 다른 chain과의 상호작용은 확인하지 않는다
+- 되돌리기: 테스트 파일 삭제와 Javadoc 블록 삭제. 운영 동작은 바뀌지 않았으므로 데이터나 설정 되돌리기는 없다. 지급 기능 자체의 rollback은 ADR-0057의 flag off를 따른다
 
 ## 참고
 
@@ -109,5 +109,5 @@ Live 지급을 열기 전에 아래가 모두 닫혀야 한다. 닫는 증거가
 - [Countries and supported features](https://developer.paypal.com/payouts/supported-features)
 - [Currency conversion](https://developer.paypal.com/payouts/currency-conversion)
 - [Use Payouts API](https://developer.paypal.com/docs/payouts/standard/integrate-api)
-- [OWASP Multifactor Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html): 관리자 등 높은 권한 사용자에게 MFA를 요구하고 MFA를 서비스로 쓰는 것을 고려하라고 권고한다. 위협 모델에 따라 다르다는 단서가 있다.
-- [NIST SP 800-53 AC-5 Separation of Duties](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-5/): 한 사람이 여러 핵심 역할을 하는 것을 신중히 보라는 보충 설명이 있다. NIST 원문이 아니라 제3자 사이트의 사본을 열어 확인했다.
+- [OWASP Multifactor Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html): 관리자 등 높은 권한 사용자에게 MFA를 요구하고 MFA를 서비스로 쓰는 것을 고려하라고 권고한다. 위협 모델에 따라 다르다는 단서가 있다
+- [NIST SP 800-53 AC-5 Separation of Duties](https://csf.tools/reference/nist-sp-800-53/r5/ac/ac-5/): 한 사람이 여러 핵심 역할을 하는 것을 신중히 보라는 보충 설명이 있다. NIST 원문이 아니라 제3자 사이트의 사본을 열어 확인했다

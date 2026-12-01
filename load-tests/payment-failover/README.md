@@ -11,7 +11,7 @@ buyer-side PostgreSQL(`order-postgres`)을 정지·재기동하고, 복구 뒤 �
 - `atlas-application/build/libs/atlas-application.jar`
 - `atlas-inventory-location/build/libs/atlas-inventory-location.jar`
 - Docker와 `postgres:18.6`, `axllent/mailpit:v1.34.0` 이미지
-- 하네스는 Gradle을 실행하지 않는다.
+- 하네스는 Gradle을 실행하지 않는다
 
 ## 실행
 

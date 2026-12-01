@@ -1,6 +1,6 @@
 # EXP-106: 요청 과부하에서 복구 worker가 Hikari 풀을 두고 굶는가
 
-- 상태: ✓ 완료(사전 등록은 커밋 `8cd73168`, 측정은 그 뒤). 아래 "실행 편차" 이후가 실행 뒤에 채운 절이다.
+- 상태: ✓ 완료(사전 등록은 커밋 `8cd73168`, 측정은 그 뒤). 아래 "실행 편차" 이후가 실행 뒤에 채운 절이다
 - 날짜: 2026-11-26
 - 관련: [#693](https://github.com/Neo1228/ATLAS/issues/693), [EXP-104](EXP-104-fault-injection-closeout.md)
 
@@ -10,20 +10,20 @@
 
 ## 배경 값 (실행 전에 코드에서 읽은 것)
 
-- 풀 크기: `spring.datasource.hikari.maximum-pool-size` 미설정이므로 Hikari 기본 10(`ConnectionPoolBudgetHealthIndicator.HIKARI_DEFAULT_POOL_SIZE`). `connection-timeout` 500 ms(`ATLAS_DB_CONNECTION_TIMEOUT_MS`), Tomcat 최대 40, accept-count 100(`application.yml`).
-- worker 풀(`SchedulingConfiguration`, `ReservationEventConfiguration`): 4 + 1 + 3 + 1 + 1 = 10 스레드. 모든 worker는 `RuntimeException`을 잡아 실패 counter를 올리고 다음 주기를 기다린다(예외로 스케줄이 죽지 않음).
-- 끄는 속성: `atlas.payment.recovery.worker.enabled`, `atlas.order-inventory-reservation.recovery.worker-enabled`(3 worker), `atlas.payment.paypal.webhook-retry.worker.enabled`, `atlas.order-inventory-reservation.event-relay.enabled`(기본 꺼짐, 켜면 Kafka 생산자 설정이 필요하지만 보낼 이벤트가 없으면 DB만 읽음), 만료 sweep 3개는 끄는 속성이 없어 `atlas.admission.expiry-poll-interval`·`atlas.orders.expiry-poll-interval`을 `PT24H`로 늘려 끈다.
-- 주기: 결제 복구·예약 복구 3개·webhook 재시도·만료 sweep 3개는 `fixedDelay` PT1S, event relay는 PT0.2S.
+- 풀 크기: `spring.datasource.hikari.maximum-pool-size` 미설정이므로 Hikari 기본 10(`ConnectionPoolBudgetHealthIndicator.HIKARI_DEFAULT_POOL_SIZE`). `connection-timeout` 500 ms(`ATLAS_DB_CONNECTION_TIMEOUT_MS`), Tomcat 최대 40, accept-count 100(`application.yml`)
+- worker 풀(`SchedulingConfiguration`, `ReservationEventConfiguration`): 4 + 1 + 3 + 1 + 1 = 10 스레드. 모든 worker는 `RuntimeException`을 잡아 실패 counter를 올리고 다음 주기를 기다린다(예외로 스케줄이 죽지 않음)
+- 끄는 속성: `atlas.payment.recovery.worker.enabled`, `atlas.order-inventory-reservation.recovery.worker-enabled`(3 worker), `atlas.payment.paypal.webhook-retry.worker.enabled`, `atlas.order-inventory-reservation.event-relay.enabled`(기본 꺼짐, 켜면 Kafka 생산자 설정이 필요하지만 보낼 이벤트가 없으면 DB만 읽음), 만료 sweep 3개는 끄는 속성이 없어 `atlas.admission.expiry-poll-interval`·`atlas.orders.expiry-poll-interval`을 `PT24H`로 늘려 끈다
+- 주기: 결제 복구·예약 복구 3개·webhook 재시도·만료 sweep 3개는 `fixedDelay` PT1S, event relay는 PT0.2S
 
 ## 측정 방법 (사전 등록)
 
-- 대상: 이 저장소의 `atlas-application` bootJar를 별도 JVM(JDK 25, `-Xms1g -Xmx1g`)으로 띄우고 PostgreSQL 18.6 컨테이너(`max_connections=200`)에 붙인다. 카탈로그 시드는 `load-tests/seed-catalog-read.sql`(sellers=100, products_per_seller=400: 상품 40,000, SKU 80,000). 요청은 인증이 필요 없는 가장 무거운 읽기인 `GET /api/products?minPriceWon=1500&maxPriceWon=4000&limit=100`(응답 약 88 KB)이다. 예비 측정에서 이 요청은 k6 40 VU 닫힌 루프에서 약 73 req/s에 요청의 약 18%가 503(풀 대기 초과)이었다. 호스트가 공유돼 용량은 흔들리므로 수준은 고정 도착률로 정의한다.
-- 수준: 낮음 20 req/s, 용량 부근 60 req/s, 크게 초과 200 req/s(k6 `constant-arrival-rate`, 30초). worker 켬 조건에만 부하 없음(idle) 30초 창을 더한다.
-- 조건: worker 켬(모든 worker와 event relay 켬) 대 끔(위 속성으로 모두 끔). 반복 5회, 반복마다 조건 순서를 번갈아 새 JVM으로 시작하고 10초 워밍업(20 req/s)을 버린다.
-- 표집: 창마다 1 Hz로 `/actuator/prometheus?includedNames=…`(Hikari active·idle·pending·timeout, `tasks.scheduled.execution`의 `code.namespace`별 횟수, worker별 실패 counter)를 읽고, 2초마다 `jcmd <pid> Thread.print`를 떠서 스레드를 이름 접두사별로 세고 스택에 `HikariPool.getConnection`이 있는 스레드를 센다.
-- 정의: 성공 반복 = `tasks.scheduled.execution` 횟수 − worker 실패 counter. 정지 구간 = 성공 반복 사이 간격이 3초를 넘은 구간, 정지 초 = 그 간격의 합(1초 해상도). 요청 결과는 k6 counter로 2xx / 503 / 그 밖의 5xx / reset(`error_code` 12xx) / 시간 초과 / 그 밖으로 센다.
-- 음성 대조군(탐지기가 우는가): 다른 세션에서 `product` 테이블에 `ACCESS EXCLUSIVE` 잠금을 25초 잡고 같은 요청을 흘리면 요청 10개가 연결을 쥔 채 잠금을 기다려 풀이 고갈된다. 이때 dump에서 `HikariPool.getConnection`에 막힌 스레드와 timeout counter가 보여야 한다.
-- 교란 요인: 이 호스트에서 다른 에이전트(S4)가 컨테이너 장애 실험을 같이 돌린다. 창마다 `uptime` 부하 평균을 기록하고, 시간 값은 맥락으로만 쓰고 결론은 개수와 불변식으로 낸다. 표집(스크레이프와 `jcmd`의 safepoint)과 k6 자체도 같은 호스트의 부하다.
+- 대상: 이 저장소의 `atlas-application` bootJar를 별도 JVM(JDK 25, `-Xms1g -Xmx1g`)으로 띄우고 PostgreSQL 18.6 컨테이너(`max_connections=200`)에 붙인다. 카탈로그 시드는 `load-tests/seed-catalog-read.sql`(sellers=100, products_per_seller=400: 상품 40,000, SKU 80,000). 요청은 인증이 필요 없는 가장 무거운 읽기인 `GET /api/products?minPriceWon=1500&maxPriceWon=4000&limit=100`(응답 약 88 KB)이다. 예비 측정에서 이 요청은 k6 40 VU 닫힌 루프에서 약 73 req/s에 요청의 약 18%가 503(풀 대기 초과)이었다. 호스트가 공유돼 용량은 흔들리므로 수준은 고정 도착률로 정의한다
+- 수준: 낮음 20 req/s, 용량 부근 60 req/s, 크게 초과 200 req/s(k6 `constant-arrival-rate`, 30초). worker 켬 조건에만 부하 없음(idle) 30초 창을 더한다
+- 조건: worker 켬(모든 worker와 event relay 켬) 대 끔(위 속성으로 모두 끔). 반복 5회, 반복마다 조건 순서를 번갈아 새 JVM으로 시작하고 10초 워밍업(20 req/s)을 버린다
+- 표집: 창마다 1 Hz로 `/actuator/prometheus?includedNames=…`(Hikari active·idle·pending·timeout, `tasks.scheduled.execution`의 `code.namespace`별 횟수, worker별 실패 counter)를 읽고, 2초마다 `jcmd <pid> Thread.print`를 떠서 스레드를 이름 접두사별로 세고 스택에 `HikariPool.getConnection`이 있는 스레드를 센다
+- 정의: 성공 반복 = `tasks.scheduled.execution` 횟수 − worker 실패 counter. 정지 구간 = 성공 반복 사이 간격이 3초를 넘은 구간, 정지 초 = 그 간격의 합(1초 해상도). 요청 결과는 k6 counter로 2xx / 503 / 그 밖의 5xx / reset(`error_code` 12xx) / 시간 초과 / 그 밖으로 센다
+- 음성 대조군(탐지기가 우는가): 다른 세션에서 `product` 테이블에 `ACCESS EXCLUSIVE` 잠금을 25초 잡고 같은 요청을 흘리면 요청 10개가 연결을 쥔 채 잠금을 기다려 풀이 고갈된다. 이때 dump에서 `HikariPool.getConnection`에 막힌 스레드와 timeout counter가 보여야 한다
+- 교란 요인: 이 호스트에서 다른 에이전트(S4)가 컨테이너 장애 실험을 같이 돌린다. 창마다 `uptime` 부하 평균을 기록하고, 시간 값은 맥락으로만 쓰고 결론은 개수와 불변식으로 낸다. 표집(스크레이프와 `jcmd`의 safepoint)과 k6 자체도 같은 호스트의 부하다
 
 ## 가설과 반증 조건 (실행 전 등록)
 
@@ -40,9 +40,9 @@
 
 ## 통제
 
-- 변경 없음 대조군: worker 끔 조건(같은 JVM·같은 요청·같은 도착률).
-- 짝 비교: 반복마다 켬·끔 순서를 번갈아 호스트 부하 변화가 한 조건에 몰리지 않게 한다.
-- 음성 대조군: H5. 결함이 나오면 수정 전 실패·수정 후 통과(변이 확인)를 PostgreSQL 시험으로 보인다.
+- 변경 없음 대조군: worker 끔 조건(같은 JVM·같은 요청·같은 도착률)
+- 짝 비교: 반복마다 켬·끔 순서를 번갈아 호스트 부하 변화가 한 조건에 몰리지 않게 한다
+- 음성 대조군: H5. 결함이 나오면 수정 전 실패·수정 후 통과(변이 확인)를 PostgreSQL 시험으로 보인다
 
 ## 대안
 
@@ -54,8 +54,8 @@
 
 ## 사전 부검(pre-mortem)과 되돌리기
 
-- 실패 시나리오: (1) 공유 호스트 부하로 2xx 건수의 반복 간 폭이 커져 H4가 구별 못 한다 → 폭을 적고 켬·끔 건수의 겹침으로 결론, 구별 못 하면 "측정함, 호스트가 폭을 만듦"으로 종결한다. (2) 요청이 너무 가벼워 풀이 포화되지 않는다 → 예비 측정으로 503이 나오는 요청을 골랐고, 창마다 Hikari pending·timeout 최댓값을 기록한다. (3) 표집이 앱을 흔든다 → 켬·끔 모두에 같은 표집을 건다.
-- 되돌리기: 문서만의 변경이면 PR revert. 결함 수정이 들어가면 해당 커밋 revert.
+- 실패 시나리오: (1) 공유 호스트 부하로 2xx 건수의 반복 간 폭이 커져 H4가 구별 못 한다 → 폭을 적고 켬·끔 건수의 겹침으로 결론, 구별 못 하면 "측정함, 호스트가 폭을 만듦"으로 종결한다. (2) 요청이 너무 가벼워 풀이 포화되지 않는다 → 예비 측정으로 503이 나오는 요청을 골랐고, 창마다 Hikari pending·timeout 최댓값을 기록한다. (3) 표집이 앱을 흔든다 → 켬·끔 모두에 같은 표집을 건다
+- 되돌리기: 문서만의 변경이면 PR revert. 결함 수정이 들어가면 해당 커밋 revert
 
 ## 실행 편차 (사전 등록과 달라진 점, 실행 중 발견 순서)
 
@@ -166,9 +166,9 @@
 
 ## 오염 분류와 헤드라인 (부모 규약: load1 > 12 또는 다른 라벨 스택과 겹침이면 오염, 헤드라인에서 제외)
 
-- 이 실험의 1차 창(B, 잠금 하) 20개 중 규약을 모두 만족하는 깨끗한 창은 0개다. 다른 에이전트의 라벨 스택(`ds`) 1개가 모든 창과 겹쳤고(창마다 `measure-lock.sh status` 기록), load1은 4.7~54였다(load1은 창 시작 시점의 1분 평균이라 직전 창 내 부하도 섞인다).
-- 그래서 이 문서의 모든 개수는 오염 창의 값이고, 헤드라인 개수로 "깨끗한 값"은 없다. 아래 판정과 주장 표는 그 전제로 쓴다: 부하 시간에 의존하지 않는 구조 값(스레드 개수)만 `confirmed`, 시간·용량에 의존하는 값은 `local-only` 또는 `not confirmed`다.
-- 잠금 없이 돈 A 31개 창(전부 load1 > 12, 5개 라벨 스택과 겹침), 중간에 멈춘 B 일부, `dump_loop` 오류 6개 창은 1차 표에 넣지 않았다(A는 위 "이전 실행" 표에 오염 표시로만 있다).
+- 이 실험의 1차 창(B, 잠금 하) 20개 중 규약을 모두 만족하는 깨끗한 창은 0개다. 다른 에이전트의 라벨 스택(`ds`) 1개가 모든 창과 겹쳤고(창마다 `measure-lock.sh status` 기록), load1은 4.7~54였다(load1은 창 시작 시점의 1분 평균이라 직전 창 내 부하도 섞인다)
+- 그래서 이 문서의 모든 개수는 오염 창의 값이고, 헤드라인 개수로 "깨끗한 값"은 없다. 아래 판정과 주장 표는 그 전제로 쓴다: 부하 시간에 의존하지 않는 구조 값(스레드 개수)만 `confirmed`, 시간·용량에 의존하는 값은 `local-only` 또는 `not confirmed`다
+- 잠금 없이 돈 A 31개 창(전부 load1 > 12, 5개 라벨 스택과 겹침), 중간에 멈춘 B 일부, `dump_loop` 오류 6개 창은 1차 표에 넣지 않았다(A는 위 "이전 실행" 표에 오염 표시로만 있다)
 - 참고로 load1 ≤ 12인 창만 따로 모았다(7개, 그래도 `ds` 스택과는 겹침, n이 작아 비교용으로 쓰지 않는다):
 
 | 창 | load1 | 다른 라벨 스택 | 2xx | 503 | 클라이언트 시간 초과 | Hikari 시간 초과 | 폴링 worker 성공/실패 | 최장 무진행(초) |
@@ -211,18 +211,18 @@
 
 ## 결정
 
-- ✓ 결정(가정): 설정(Hikari 풀 10, `connection-timeout` 500 ms, Tomcat 40, worker 풀 10 스레드)과 코드는 바꾸지 않는다. 근거: 복구 worker가 0으로 굶는 결함이 어느 창에서도 나오지 않았고(B 10창 최소 성공 20/30초, A 최소 1회), 포화 중에도 worker가 진행하며, 요청에 대한 worker의 영향은 이 호스트 잡음 안에서 구별되지 않았다. 결함이 없어 수정과 회귀 시험은 만들지 않았다(변이 확인 대상 없음). H2의 사전 등록 결과("10초 이상 정지면 결함, 수정")는 A 2창에서 문자 그대로 충족됐지만, A는 오염되고 풀 안 스크레이프가 섞였으며 최장 15.1초는 복구 lease(PT30S)보다 짧고 부하가 끝난 뒤 15초 안에 재개했다. 이 판단은 실행 뒤에 한 것이다(사전 등록은 "결함이면 수정"이었다). 그래서 결함이 아니라 "지연이 유한하다"는 관찰로 적고, 아래 재검토 조건으로 닫는다.
-- 재검토 조건(수치, 어느 하나라도 충족하면 같은 하네스를 `measure-lock.sh` 아래 load1 ≤ 12·다른 라벨 스택 없음으로 n ≥ 10 다시 돌린다): (1) 한 worker 군이 2xx가 이어지는 창에서 30초 이상(`lease-duration` PT30S) DB 쪽 진행이 없다, (2) 운영 지표 `atlas.payment.recovery.oldest_due_age_seconds` 또는 `atlas.order.inventory.recovery.oldest_due_age_seconds`가 30초를 60초 넘게 넘는다, (3) `maximum-pool-size`·Tomcat `threads.max`·worker 풀 크기·`connection-timeout`을 바꾸는 PR, (4) 새 `@Scheduled` worker가 기존 풀에 추가된다.
-- 범위 밖 결정: H1(낮음 수준 잠금 하 재측정)과 H4(요청 영향)의 구별. 이유: 이 호스트에서 같은 조건의 2xx가 292~6001로 흔들려 n=5로 구별할 수 없고, 호스트 로드 5 이하·다른 스택 없음이 보장되는 구간을 잡지 못했다. 대안: 호스트를 전용으로 비우거나 부하를 용량보다 훨씬 낮게(20 req/s) 고정해 worker 켬·끔을 번갈아 n ≥ 10. 재검토 조건: 위 (1)~(4) 또는 load1 ≤ 5 구간 확보.
-- 관측 맹점은 결함으로 분류하지 않고 기록만 한다: 포화 중 `/actuator/prometheus` 스크레이프가 실패하는 것은 gauge가 풀을 쓰기 때문이다. 이미 EXP-046이 스크레이프 질의 비용을 다뤘다. 재검토 조건: 운영에서 포화 중 Prometheus 스크레이프 실패율이 10%를 넘고 그 구간의 원인 분석이 필요해질 때(별도 관리 풀이나 캐시 gauge가 대안).
+- ✓ 결정(가정): 설정(Hikari 풀 10, `connection-timeout` 500 ms, Tomcat 40, worker 풀 10 스레드)과 코드는 바꾸지 않는다. 근거: 복구 worker가 0으로 굶는 결함이 어느 창에서도 나오지 않았고(B 10창 최소 성공 20/30초, A 최소 1회), 포화 중에도 worker가 진행하며, 요청에 대한 worker의 영향은 이 호스트 잡음 안에서 구별되지 않았다. 결함이 없어 수정과 회귀 시험은 만들지 않았다(변이 확인 대상 없음). H2의 사전 등록 결과("10초 이상 정지면 결함, 수정")는 A 2창에서 문자 그대로 충족됐지만, A는 오염되고 풀 안 스크레이프가 섞였으며 최장 15.1초는 복구 lease(PT30S)보다 짧고 부하가 끝난 뒤 15초 안에 재개했다. 이 판단은 실행 뒤에 한 것이다(사전 등록은 "결함이면 수정"이었다). 그래서 결함이 아니라 "지연이 유한하다"는 관찰로 적고, 아래 재검토 조건으로 닫는다
+- 재검토 조건(수치, 어느 하나라도 충족하면 같은 하네스를 `measure-lock.sh` 아래 load1 ≤ 12·다른 라벨 스택 없음으로 n ≥ 10 다시 돌린다): (1) 한 worker 군이 2xx가 이어지는 창에서 30초 이상(`lease-duration` PT30S) DB 쪽 진행이 없다, (2) 운영 지표 `atlas.payment.recovery.oldest_due_age_seconds` 또는 `atlas.order.inventory.recovery.oldest_due_age_seconds`가 30초를 60초 넘게 넘는다, (3) `maximum-pool-size`·Tomcat `threads.max`·worker 풀 크기·`connection-timeout`을 바꾸는 PR, (4) 새 `@Scheduled` worker가 기존 풀에 추가된다
+- 범위 밖 결정: H1(낮음 수준 잠금 하 재측정)과 H4(요청 영향)의 구별. 이유: 이 호스트에서 같은 조건의 2xx가 292~6001로 흔들려 n=5로 구별할 수 없고, 호스트 로드 5 이하·다른 스택 없음이 보장되는 구간을 잡지 못했다. 대안: 호스트를 전용으로 비우거나 부하를 용량보다 훨씬 낮게(20 req/s) 고정해 worker 켬·끔을 번갈아 n ≥ 10. 재검토 조건: 위 (1)~(4) 또는 load1 ≤ 5 구간 확보
+- 관측 맹점은 결함으로 분류하지 않고 기록만 한다: 포화 중 `/actuator/prometheus` 스크레이프가 실패하는 것은 gauge가 풀을 쓰기 때문이다. 이미 EXP-046이 스크레이프 질의 비용을 다뤘다. 재검토 조건: 운영에서 포화 중 Prometheus 스크레이프 실패율이 10%를 넘고 그 구간의 원인 분석이 필요해질 때(별도 관리 풀이나 캐시 gauge가 대안)
 
 ## 한계
 
-- 모든 창이 오염 기준에 해당한다(다른 라벨 스택 겹침, load1 4.7~54). 시간 값은 맥락이고 결론은 개수와 불변식이다. 켬·끔은 반복마다 순서를 번갈아 호스트 부하가 한 조건에 몰리지 않게 했으나 같은 JVM·같은 호스트의 순차 비교이므로 짝 검정이 아니다.
-- 재고 위치 JVM 없이 돌렸다: 복구 worker는 빈 폴링(일감 0)만 했다. 일감이 있어 provider·위치 호출이 끼면 worker가 연결을 쥐는 시간이 달라진다(이 실험이 답하지 못함).
-- 요청은 인증 없는 읽기 한 종류(약 88 KB 응답)다. 쓰기 트랜잭션(연결을 길게 쥠)은 측정하지 않았다.
-- worker의 연결 확보 순서(FIFO 가정)는 확인하지 못했다. 관찰된 것은 결과(진행 유지)뿐이다.
-- 사전 등록 5창 대비 A는 4창(예산), B는 5창이다. `idle`·`low`는 A에만 있다.
+- 모든 창이 오염 기준에 해당한다(다른 라벨 스택 겹침, load1 4.7~54). 시간 값은 맥락이고 결론은 개수와 불변식이다. 켬·끔은 반복마다 순서를 번갈아 호스트 부하가 한 조건에 몰리지 않게 했으나 같은 JVM·같은 호스트의 순차 비교이므로 짝 검정이 아니다
+- 재고 위치 JVM 없이 돌렸다: 복구 worker는 빈 폴링(일감 0)만 했다. 일감이 있어 provider·위치 호출이 끼면 worker가 연결을 쥐는 시간이 달라진다(이 실험이 답하지 못함)
+- 요청은 인증 없는 읽기 한 종류(약 88 KB 응답)다. 쓰기 트랜잭션(연결을 길게 쥠)은 측정하지 않았다
+- worker의 연결 확보 순서(FIFO 가정)는 확인하지 못했다. 관찰된 것은 결과(진행 유지)뿐이다
+- 사전 등록 5창 대비 A는 4창(예산), B는 5창이다. `idle`·`low`는 A에만 있다
 
 ## 삭제한 파일의 내용
 
@@ -230,11 +230,11 @@
 
 ### 환경과 정확한 명령
 
-- 앱: `./gradlew :atlas-application:bootJar -x test`로 만든 `atlas-application.jar`(main `af7e6e10` 기준, 이 PR의 코드 변경 없음). JDK 25(`-Xms1g -Xmx1g`), 앱은 호스트에서 직접 실행, PostgreSQL 18.6은 Colima Docker 컨테이너(`max_connections=200`, `shared_preload_libraries=pg_stat_statements`).
-- 부하 생성기: k6(`constant-arrival-rate`, `discardResponseBodies`, 요청 5초 제한). 호스트 공유이므로 부하 생성기·`jcmd`·`psql` 관찰자가 같은 CPU를 쓴다.
-- 앱 기동 인자: `--spring.profiles.active=observability --atlas.order-inventory-reservation.enabled=true --atlas.order-inventory-reservation.location-endpoints=<닫힌 포트>`와 조건별 인자(`start-pg.sh`·`start-app.sh` 참고). 켬은 `event-relay.enabled=true`를 더하고, 끔은 worker 속성들을 끄고 만료 sweep 주기를 `PT24H`로 늘린다. 재고 위치 JVM은 띄우지 않았다(복구할 일감이 없어 worker는 빈 폴링만 한다).
-- 1차 실행: `PoolStarvation` 이름으로 `measure-lock.sh acquire`를 잡은 뒤 `python3 neg_control.py 3 <out>`, `DUR=30 python3 run_matrix_b.py 5 <out>`, 이어서 `python3 focus_run.py 3 <out>`. 분석은 `python3 analyze.py <out> > L.tsv`, `python3 report.py L.tsv`, `python3 focus_analyze.py <out>`, `python3 scrape_stats.py <out>`.
-- 파일 열 설명(`analyze.py` TSV): `reqs`·`s200`·`s503`·`s5xx`·`reset`·`to`(클라이언트 시간 초과)는 k6 counter, `hk_timeout`은 `hikaricp.connections.timeout`의 창 안 증가분, `<worker>:succ/fail`은 위 정의의 성공·실패 반복 증가분, `db:<군>:calls_s`·`:longest`·`:stall_s`는 `pgs.sql` 관측에서 구한 호출/s·최장 무진행·3초 넘는 무진행 합, `http_blocked_mean`·`atlas_blocked_mean`은 덤프당 `HikariPool.getConnection`에 막힌 Tomcat(`http-nio-<앱 포트>-exec-*`)·`atlas-*` 스레드 수의 평균, `contaminated`는 load1 > 12 또는 다른 라벨 스택과 겹침.
+- 앱: `./gradlew :atlas-application:bootJar -x test`로 만든 `atlas-application.jar`(main `af7e6e10` 기준, 이 PR의 코드 변경 없음). JDK 25(`-Xms1g -Xmx1g`), 앱은 호스트에서 직접 실행, PostgreSQL 18.6은 Colima Docker 컨테이너(`max_connections=200`, `shared_preload_libraries=pg_stat_statements`)
+- 부하 생성기: k6(`constant-arrival-rate`, `discardResponseBodies`, 요청 5초 제한). 호스트 공유이므로 부하 생성기·`jcmd`·`psql` 관찰자가 같은 CPU를 쓴다
+- 앱 기동 인자: `--spring.profiles.active=observability --atlas.order-inventory-reservation.enabled=true --atlas.order-inventory-reservation.location-endpoints=<닫힌 포트>`와 조건별 인자(`start-pg.sh`·`start-app.sh` 참고). 켬은 `event-relay.enabled=true`를 더하고, 끔은 worker 속성들을 끄고 만료 sweep 주기를 `PT24H`로 늘린다. 재고 위치 JVM은 띄우지 않았다(복구할 일감이 없어 worker는 빈 폴링만 한다)
+- 1차 실행: `PoolStarvation` 이름으로 `measure-lock.sh acquire`를 잡은 뒤 `python3 neg_control.py 3 <out>`, `DUR=30 python3 run_matrix_b.py 5 <out>`, 이어서 `python3 focus_run.py 3 <out>`. 분석은 `python3 analyze.py <out> > L.tsv`, `python3 report.py L.tsv`, `python3 focus_analyze.py <out>`, `python3 scrape_stats.py <out>`
+- 파일 열 설명(`analyze.py` TSV): `reqs`·`s200`·`s503`·`s5xx`·`reset`·`to`(클라이언트 시간 초과)는 k6 counter, `hk_timeout`은 `hikaricp.connections.timeout`의 창 안 증가분, `<worker>:succ/fail`은 위 정의의 성공·실패 반복 증가분, `db:<군>:calls_s`·`:longest`·`:stall_s`는 `pgs.sql` 관측에서 구한 호출/s·최장 무진행·3초 넘는 무진행 합, `http_blocked_mean`·`atlas_blocked_mean`은 덤프당 `HikariPool.getConnection`에 막힌 Tomcat(`http-nio-<앱 포트>-exec-*`)·`atlas-*` 스레드 수의 평균, `contaminated`는 load1 > 12 또는 다른 라벨 스택과 겹침
 
 ### 스크립트 본문
 

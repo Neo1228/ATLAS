@@ -8,17 +8,17 @@
 
 EXP-014는 격리된 로컬 PostgreSQL 18.6에서 전략별 부모 100,000개와 자식 200,000개로 삽입 및 집합 기반 조회를 각각 5회 측정했습니다.
 
-- UUIDv7 부모 PK 인덱스는 UUIDv4보다 27.9% 작았습니다(3,178,496 대 4,407,296 bytes).
-- 부모 삽입 p50은 거의 같았습니다(211.49 대 212.64 ms).
-- 합산 삽입 rows/s p50도 거의 같았습니다(183,503.1 대 184,479.5).
-- BIGINT+UUIDv7 조합은 UUID만 쓴 방식보다 전체 저장 공간·처리량에서 뚜렷한 이점을 보이지 않았습니다.
-- ID 생성과 commit 시간은 측정에 포함하지 않았습니다.
+- UUIDv7 부모 PK 인덱스는 UUIDv4보다 27.9% 작았습니다(3,178,496 대 4,407,296 bytes)
+- 부모 삽입 p50은 거의 같았습니다(211.49 대 212.64 ms)
+- 합산 삽입 rows/s p50도 거의 같았습니다(183,503.1 대 184,479.5)
+- BIGINT+UUIDv7 조합은 UUID만 쓴 방식보다 전체 저장 공간·처리량에서 뚜렷한 이점을 보이지 않았습니다
+- ID 생성과 commit 시간은 측정에 포함하지 않았습니다
 
 ## 결정
 
-- Seller, Campaign, Admission Ticket, and PurchaseOrder primary keys use Hibernate UUIDv7.
-- PaymentAttempt primary key is `order_id`, referencing the UUIDv7 Order ID. A separate unique non-PK `attempt_id` remains the provider identifier.
-- UUID column/API/FK formats and the `attempt_id` contract stay unchanged. No BIGINT internal ID, separate public ID, external generator dependency, or custom generator is added.
+- Seller, Campaign, Admission Ticket, and PurchaseOrder primary keys use Hibernate UUIDv7
+- PaymentAttempt primary key is `order_id`, referencing the UUIDv7 Order ID. A separate unique non-PK `attempt_id` remains the provider identifier
+- UUID column/API/FK formats and the `attempt_id` contract stay unchanged. No BIGINT internal ID, separate public ID, external generator dependency, or custom generator is added
 
 ## 판단 근거
 
@@ -28,10 +28,10 @@ EXP-014는 격리된 로컬 PostgreSQL 18.6에서 전략별 부모 100,000개와
 
 Hibernate 7.4.13.Final의 UUID `VERSION_7` generation style은 `@Incubating`이다. Full Testcontainers/PostgreSQL suite에서 Seller, Campaign, Ticket, Order 및 PaymentAttempt `order_id` primary key의 version 7을 검증했다. PaymentAttempt의 별도 unique non-PK `attempt_id`는 UUIDv4로 유지한다.
 
-- EXP-014는 생성 비용을 제외했으며, 측정은 단일 세션의 작은 합성 workload다. Raw timing 편차와 같은 host의 Docker workload에 따른 resource contention 불확실성이 있다.
-- Set-based 조회는 parent sequential scan을 사용해 point lookup latency를 입증하지 않는다.
-- 동시 부하, 큰 working set, WAL/checkpoint 지속 부하 및 실제 application ID-generation 비용은 측정하지 않았다.
-- 별도 검증 전까지 production 성능·용량 주장을 하지 않는다.
+- EXP-014는 생성 비용을 제외했으며, 측정은 단일 세션의 작은 합성 workload다. Raw timing 편차와 같은 host의 Docker workload에 따른 resource contention 불확실성이 있다
+- Set-based 조회는 parent sequential scan을 사용해 point lookup latency를 입증하지 않는다
+- 동시 부하, 큰 working set, WAL/checkpoint 지속 부하 및 실제 application ID-generation 비용은 측정하지 않았다
+- 별도 검증 전까지 production 성능·용량 주장을 하지 않는다
 
 ## 관련 자료
 

@@ -13,9 +13,9 @@
 
 테스트 범위에만 참조 소비자를 둔다. 운영 소비자는 만들지 않는다.
 
-- `ReservationEventReferenceConsumer`(`atlas-application` 테스트 소스, 새 의존성 없음)가 소비자 계약을 구현한다. 적용은 `(workflowId, aggregateVersion)`마다 한 번이고, 적용 표시와 부수 효과는 한 트랜잭션이며, offset commit은 적용 뒤에 따로 한다(at-least-once).
-- `ReservationEventConsumerKafkaIntegrationTest`가 실제 relay(worker, repository, Kafka publisher)가 쓴 토픽을 이 소비자로 읽어 네 가지 불변식을 확인한다: 중복 전달은 한 번만 적용되고 유실이 없다, 같은 그룹의 두 인스턴스가 리밸런스를 거쳐도 겹쳐 적용하지 않는다, 재시작은 commit한 offset부터 이어 읽고 commit 못 한 구간의 재전달은 한 번만 적용된다, 브로커를 `docker pause`했다 풀어도 유실과 중복 적용이 없다.
-- 소비자 계약(토픽 JSON 필드, `event-id` header, 같은 키는 같은 파티션)은 이 테스트가 고정한다. 토픽 계약을 바꾸면 이 테스트가 깨진다.
+- `ReservationEventReferenceConsumer`(`atlas-application` 테스트 소스, 새 의존성 없음)가 소비자 계약을 구현한다. 적용은 `(workflowId, aggregateVersion)`마다 한 번이고, 적용 표시와 부수 효과는 한 트랜잭션이며, offset commit은 적용 뒤에 따로 한다(at-least-once)
+- `ReservationEventConsumerKafkaIntegrationTest`가 실제 relay(worker, repository, Kafka publisher)가 쓴 토픽을 이 소비자로 읽어 네 가지 불변식을 확인한다: 중복 전달은 한 번만 적용되고 유실이 없다, 같은 그룹의 두 인스턴스가 리밸런스를 거쳐도 겹쳐 적용하지 않는다, 재시작은 commit한 offset부터 이어 읽고 commit 못 한 구간의 재전달은 한 번만 적용된다, 브로커를 `docker pause`했다 풀어도 유실과 중복 적용이 없다
+- 소비자 계약(토픽 JSON 필드, `event-id` header, 같은 키는 같은 파티션)은 이 테스트가 고정한다. 토픽 계약을 바꾸면 이 테스트가 깨진다
 
 ## 대안과 버린 이유
 
@@ -31,17 +31,17 @@
 
 ## 결과와 한계
 
-- 확인한 것과 조건은 [EXP-082](../../03-experiments/EXP-082-event-consumer-contract.md)에 적었다.
-- 참조 소비자의 적용 효과는 PostgreSQL 행이고, 실제 소비자의 부수 효과(다른 DB, HTTP 호출)에서는 적용 표시와 효과를 한 트랜잭션에 묶을 수 없다. 그 경우의 멱등성은 효과 쪽 키로 따로 보장해야 하며 이 테스트는 그 부분을 증명하지 않는다.
-- 같은 workflow 이벤트의 순서 뒤집힘([ADR-0067](ADR-0067-event-log-kafka-relay.md) 한계)을 일으키는 입력은 만들지 않았고, 참조 소비자는 버전 순서 재정렬을 하지 않는다. 중복 제거만 한다.
-- 파티션 2개, 소비자 2개, 이벤트 18~36건 규모다. 규모 확장 때 거동은 검증하지 않았다.
+- 확인한 것과 조건은 [EXP-082](../../03-experiments/EXP-082-event-consumer-contract.md)에 적었다
+- 참조 소비자의 적용 효과는 PostgreSQL 행이고, 실제 소비자의 부수 효과(다른 DB, HTTP 호출)에서는 적용 표시와 효과를 한 트랜잭션에 묶을 수 없다. 그 경우의 멱등성은 효과 쪽 키로 따로 보장해야 하며 이 테스트는 그 부분을 증명하지 않는다
+- 같은 workflow 이벤트의 순서 뒤집힘([ADR-0067](ADR-0067-event-log-kafka-relay.md) 한계)을 일으키는 입력은 만들지 않았고, 참조 소비자는 버전 순서 재정렬을 하지 않는다. 중복 제거만 한다
+- 파티션 2개, 소비자 2개, 이벤트 18~36건 규모다. 규모 확장 때 거동은 검증하지 않았다
 
 ## 실패 경로와 되돌리기
 
-- 참조 소비자 테스트가 CI에서 불안정하면 테스트 클래스를 삭제한다. 운영 코드, 스키마, 설정은 바뀌지 않아 되돌릴 대상이 없다.
-- 이후 운영 소비자를 만들기로 하면 이 참조 소비자와 테스트를 계약 테스트로 가져가 같은 불변식을 먼저 통과시킨다.
+- 참조 소비자 테스트가 CI에서 불안정하면 테스트 클래스를 삭제한다. 운영 코드, 스키마, 설정은 바뀌지 않아 되돌릴 대상이 없다
+- 이후 운영 소비자를 만들기로 하면 이 참조 소비자와 테스트를 계약 테스트로 가져가 같은 불변식을 먼저 통과시킨다
 
 ## 후속
 
-- 파티션이 여러 개이고 relay를 가진 application을 kill하는 시나리오는 이 결정의 범위가 아니다([EXP-068](../../03-experiments/EXP-068-stage-evidence-map.md) 후속 4번).
-- 운영 소비자가 필요해지는 조건(소비자 서비스가 생기거나 외부 시스템이 이 토픽을 구독)이 확인되면 별도 ADR로 다룬다.
+- 파티션이 여러 개이고 relay를 가진 application을 kill하는 시나리오는 이 결정의 범위가 아니다([EXP-068](../../03-experiments/EXP-068-stage-evidence-map.md) 후속 4번)
+- 운영 소비자가 필요해지는 조건(소비자 서비스가 생기거나 외부 시스템이 이 토픽을 구독)이 확인되면 별도 ADR로 다룬다

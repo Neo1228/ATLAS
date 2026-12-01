@@ -20,10 +20,10 @@ ATLAS에는 상품 catalog, 주문, 배송 흐름이 있으나 구매 경험을 
 
 ## 결과
 
-- 구매 전 고객은 실제 배송을 받은 구매자의 평점·텍스트를 참고한다.
-- 한 구매자가 같은 상품을 여러 번 구매해도 review는 하나만 보존한다. 별도 수정 API가 없으므로 rating/text 변경 요청은 새로운 issue/decision이 필요하다.
-- buyerRef는 공개 응답에 노출되지 않지만 review body는 작성자가 입력한 plain text다. UI는 HTML로 렌더링할 때 escape해야 하며 abuse moderation은 본 결정의 범위 밖이다.
-- Order public contract에 delivered product purchase lookup을 추가하고 application adapter가 review write eligibility를 조정한다. JPA entity/repository는 모듈 밖으로 노출하지 않는다.
+- 구매 전 고객은 실제 배송을 받은 구매자의 평점·텍스트를 참고한다
+- 한 구매자가 같은 상품을 여러 번 구매해도 review는 하나만 보존한다. 별도 수정 API가 없으므로 rating/text 변경 요청은 새로운 issue/decision이 필요하다
+- buyerRef는 공개 응답에 노출되지 않지만 review body는 작성자가 입력한 plain text다. UI는 HTML로 렌더링할 때 escape해야 하며 abuse moderation은 본 결정의 범위 밖이다
+- Order public contract에 delivered product purchase lookup을 추가하고 application adapter가 review write eligibility를 조정한다. JPA entity/repository는 모듈 밖으로 노출하지 않는다
 
 ## 데이터 흐름
 
@@ -41,7 +41,7 @@ flowchart LR
 
 ## 검증 기준
 
-- Order integration test proves a paid order has no eligible item before shipment and gains exactly the matching item after delivery; wrong buyer and product return no evidence.
-- PostgreSQL tests prove review requires verified order item, rejects missing/duplicate/invalid review data, and returns correct aggregate/page results.
-- Ownership tests cover buyerRef not owned by the authenticated account; public product GET remains read-only.
-- Full application/order migration, module boundary, checkstyle and Markdown validation pass.
+- Order integration test proves a paid order has no eligible item before shipment and gains exactly the matching item after delivery; wrong buyer and product return no evidence
+- PostgreSQL tests prove review requires verified order item, rejects missing/duplicate/invalid review data, and returns correct aggregate/page results
+- Ownership tests cover buyerRef not owned by the authenticated account; public product GET remains read-only
+- Full application/order migration, module boundary, checkstyle and Markdown validation pass

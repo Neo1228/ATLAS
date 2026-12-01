@@ -1,7 +1,7 @@
 # EXP-101: FR-018 계정 인증 약속은 약속마다 실제 PostgreSQL 테스트가 증명하는가, 증명하지 못하는 약속은 코드가 지키는가
 
-- 질문: FR-018(`◐ 구현·통합 검증 필요`)은 이메일 인증, 로그인, 10분 JWT, 7일 refresh와 30일 family, 회전·재사용 폐기, 30분 재설정, 선택형 TOTP, 모든 보호 경로의 소유 검증을 약속한다. 각 약속은 어떤 테스트가 어떤 단정으로 증명하는가, 증명이 없는 약속은 코드가 실제로 지키는가.
-- 상태: 사전 등록(측정 전). 결과 절은 측정 뒤에 같은 파일에 덧붙인다(가설·판정 규칙은 이 커밋 이후 바꾸지 않는다).
+- 질문: FR-018(`◐ 구현·통합 검증 필요`)은 이메일 인증, 로그인, 10분 JWT, 7일 refresh와 30일 family, 회전·재사용 폐기, 30분 재설정, 선택형 TOTP, 모든 보호 경로의 소유 검증을 약속한다. 각 약속은 어떤 테스트가 어떤 단정으로 증명하는가, 증명이 없는 약속은 코드가 실제로 지키는가
+- 상태: 사전 등록(측정 전). 결과 절은 측정 뒤에 같은 파일에 덧붙인다(가설·판정 규칙은 이 커밋 이후 바꾸지 않는다)
 - 날짜: 2026-11-26
 - 관련: [Issue #672](https://github.com/Neo1228/ATLAS/issues/672), [Issue #206](https://github.com/Neo1228/ATLAS/issues/206)(최초 구현, 닫힘), [ADR-0027](../02-decisions/adr/ADR-0027-account-jwt-authentication.md), [ADR-0085](../02-decisions/adr/ADR-0085-v1-scope-channel-operator-and-payout-decisions.md), [ADR-0092](../02-decisions/adr/ADR-0092-payout-operator-person-identity-and-maker-checker.md), FR-018, BR-018, INV-015, Q-007
 
@@ -59,25 +59,25 @@ FR-018·BR-018·INV-015·ADR-0027은 약 25개의 약속 문장을 담고 있지
 
 ### 조건
 
-- 시험 계층: Spring Boot 전체 컨텍스트 + Testcontainers `postgres:18.6` + MockMvc(보안 필터 체인 포함) + 주입한 `Clock`. 기존 `AccountAuthenticationIntegrationTest`와 같은 속성(`atlas.admission.expiry-poll-interval`, `atlas.orders.expiry-poll-interval`을 24시간)으로 배경 스케줄러를 끈다.
-- 새 통합 테스트는 코드를 고치지 않은 `origin/main` 위에서 먼저 돌려 각 가설의 현재 결과를 얻고(고치기 전 결과), 결함이 나오면 고친 뒤 같은 테스트로 다시 돌린다.
+- 시험 계층: Spring Boot 전체 컨텍스트 + Testcontainers `postgres:18.6` + MockMvc(보안 필터 체인 포함) + 주입한 `Clock`. 기존 `AccountAuthenticationIntegrationTest`와 같은 속성(`atlas.admission.expiry-poll-interval`, `atlas.orders.expiry-poll-interval`을 24시간)으로 배경 스케줄러를 끈다
+- 새 통합 테스트는 코드를 고치지 않은 `origin/main` 위에서 먼저 돌려 각 가설의 현재 결과를 얻고(고치기 전 결과), 결함이 나오면 고친 뒤 같은 테스트로 다시 돌린다
 
 ### 대조군
 
-- 무변경 대조군: 기존 계정 테스트(`AccountAuthenticationIntegrationTest`, `AccountServiceTest`, `AccountJwtConfigurationTest`, `AccountOwnershipInterceptorTest`)가 새 테스트를 넣기 전·후 같은 수로 통과.
-- 음성 대조군(검출기가 울려야 하는 상황): 새 테스트마다 변이(경계 비교 `isBefore`→`!isAfter`, `minimum()` 제거, `FOR UPDATE` 제거, 소유 검사 한 줄 제거, 라우트 분류 항목 제거)로 실패함을 확인한다. H8은 더미 hash 계산을 제거한 변이 빌드에서 차이가 커지는지 본다.
-- 같은 환경 전후: 같은 호스트, 같은 컨테이너 이미지.
+- 무변경 대조군: 기존 계정 테스트(`AccountAuthenticationIntegrationTest`, `AccountServiceTest`, `AccountJwtConfigurationTest`, `AccountOwnershipInterceptorTest`)가 새 테스트를 넣기 전·후 같은 수로 통과
+- 음성 대조군(검출기가 울려야 하는 상황): 새 테스트마다 변이(경계 비교 `isBefore`→`!isAfter`, `minimum()` 제거, `FOR UPDATE` 제거, 소유 검사 한 줄 제거, 라우트 분류 항목 제거)로 실패함을 확인한다. H8은 더미 hash 계산을 제거한 변이 빌드에서 차이가 커지는지 본다
+- 같은 환경 전후: 같은 호스트, 같은 컨테이너 이미지
 
 ### 표본 크기
 
-- 경계 시험은 결정적이라 표본이 아니라 시각 쌍(직전·정각)이다. 경합 시험(H2)은 N=30회, 0건 위반이면 95% 상한은 rule of three로 3/30 = 10%다(결과 집합이 `FOR UPDATE`로 결정되는 불변식이므로 N은 안전 확인이지 확률 추정이 아니다).
-- H8 시간 비교는 조건당 n=400, 교차 순서로 측정하고 공유 호스트이므로 판정은 잡음 한계 대비 효과 크기로 하며 절대값은 맥락용이다.
+- 경계 시험은 결정적이라 표본이 아니라 시각 쌍(직전·정각)이다. 경합 시험(H2)은 N=30회, 0건 위반이면 95% 상한은 rule of three로 3/30 = 10%다(결과 집합이 `FOR UPDATE`로 결정되는 불변식이므로 N은 안전 확인이지 확률 추정이 아니다)
+- H8 시간 비교는 조건당 n=400, 교차 순서로 측정하고 공유 호스트이므로 판정은 잡음 한계 대비 효과 크기로 하며 절대값은 맥락용이다
 
 ### 교란 요인 기록
 
-- 공유 Docker(Colima)와 CPU를 다른 작업이 쓴다: 시간 값은 맥락용, 결론은 개수와 불변식으로만.
-- `AuthAttemptLimiter`(origin·email 단위 한도)가 로그인 횟수를 제한한다: 시험마다 다른 origin과 email을 쓴다.
-- Spring `JwtTimestampValidator`는 실제 시계를 쓰고 서비스는 주입한 `Clock`을 쓴다: access token의 `exp` 단정은 서비스 시계로 만든 token과 실제 시계의 차이를 감안한다(`AccountJwtConfigurationTest`가 별도로 단정).
+- 공유 Docker(Colima)와 CPU를 다른 작업이 쓴다: 시간 값은 맥락용, 결론은 개수와 불변식으로만
+- `AuthAttemptLimiter`(origin·email 단위 한도)가 로그인 횟수를 제한한다: 시험마다 다른 origin과 email을 쓴다
+- Spring `JwtTimestampValidator`는 실제 시계를 쓰고 서비스는 주입한 `Clock`을 쓴다: access token의 `exp` 단정은 서비스 시계로 만든 token과 실제 시계의 차이를 감안한다(`AccountJwtConfigurationTest`가 별도로 단정)
 
 ### 대안
 
@@ -90,17 +90,17 @@ FR-018·BR-018·INV-015·ADR-0027은 약 25개의 약속 문장을 담고 있지
 
 ### 사전 사망 분석(pre-mortem)
 
-- 새 테스트가 간헐 실패(타이밍·한도)하면 CI를 흔든다 → 대기는 조건(래치·`Future.get`)으로, 시계는 주입, origin·email은 시험마다 고유값.
-- 소유 테스트가 라우트 변경에 취약하다 → 분류 목록은 라우트 수를 단정하지 않고 "분류되지 않은 라우트가 없음"을 단정한다.
-- 컨텍스트 3개가 CI 시간을 늘린다 → 컨테이너 클래스당 1개, Spring 컨텍스트 캐시를 공유하려고 속성을 기존 테스트와 같게 맞춘다. 추가 시간은 결과 절에 적는다.
-- 되돌리기: 테스트·문서만 추가(운영 코드는 결함이 나올 때만). 롤백은 브랜치 되돌리기와 `git revert`로 실제 연습한다.
+- 새 테스트가 간헐 실패(타이밍·한도)하면 CI를 흔든다 → 대기는 조건(래치·`Future.get`)으로, 시계는 주입, origin·email은 시험마다 고유값
+- 소유 테스트가 라우트 변경에 취약하다 → 분류 목록은 라우트 수를 단정하지 않고 "분류되지 않은 라우트가 없음"을 단정한다
+- 컨텍스트 3개가 CI 시간을 늘린다 → 컨테이너 클래스당 1개, Spring 컨텍스트 캐시를 공유하려고 속성을 기존 테스트와 같게 맞춘다. 추가 시간은 결과 절에 적는다
+- 되돌리기: 테스트·문서만 추가(운영 코드는 결함이 나올 때만). 롤백은 브랜치 되돌리기와 `git revert`로 실제 연습한다
 
 ## 결과
 
 ## 결과 (2026-11-26)
 
-- 상태: **완료(로컬 PostgreSQL·MockMvc; production mail delivery/key rotation은 별도 terminal gate)**. 가설은 `7adf7635`에 측정 전 커밋했다. 사전 등록 뒤에 바뀐 판정 규칙은 없다.
-- 실제 코드 결함: `AccountSuspensionOperatorController`는 operator feature flag가 꺼져도 등록됐고 기본 API chain은 일반 인증 JWT만 요구했다. 새 회귀 테스트가 고치기 전 `204 No Content`를 받았다(일반 Buyer C가 Buyer A를 정지할 수 있는 요청). `@ConditionalOnProperty(atlas.account.suspension.operator.enabled=true)`를 controller에도 걸었다. 고친 뒤 같은 요청은 `404`이고 대상 계정 상태는 `ACTIVE`; flag-on 경로는 기존 `AccountSuspensionOperatorIntegrationTest.suspensionCutsSessionsImmediatelyAndIsAudited`에서 Buyer JWT `401`, operator Basic 승인 흐름을 검증한다.
+- 상태: **완료(로컬 PostgreSQL·MockMvc; production mail delivery/key rotation은 별도 terminal gate)**. 가설은 `7adf7635`에 측정 전 커밋했다. 사전 등록 뒤에 바뀐 판정 규칙은 없다
+- 실제 코드 결함: `AccountSuspensionOperatorController`는 operator feature flag가 꺼져도 등록됐고 기본 API chain은 일반 인증 JWT만 요구했다. 새 회귀 테스트가 고치기 전 `204 No Content`를 받았다(일반 Buyer C가 Buyer A를 정지할 수 있는 요청). `@ConditionalOnProperty(atlas.account.suspension.operator.enabled=true)`를 controller에도 걸었다. 고친 뒤 같은 요청은 `404`이고 대상 계정 상태는 `ACTIVE`; flag-on 경로는 기존 `AccountSuspensionOperatorIntegrationTest.suspensionCutsSessionsImmediatelyAndIsAudited`에서 Buyer JWT `401`, operator Basic 승인 흐름을 검증한다
 
 ### 약속 → 실제 assertion 대응표
 

@@ -23,10 +23,10 @@ V40에서 `product_listing_sort_idx` B-tree를 `product`에 생성합니다. Ind
 
 ## 대안과 절충
 
-- **Raw `(seller_id, product_id)` index만 사용:** existing `product_seller_idx`가 이미 있으나 transformed Java UUID order와 표현식이 다르므로 global sort에 직접 쓸 수 없습니다.
-- **UUID order를 바꿔 raw UUID B-tree 사용:** cursor ordering contract가 바뀌고 기존 clients/cursors·tests에 영향을 주므로 선택하지 않습니다.
-- **Materialized/generated sort-key columns:** 쓰기 경로와 schema를 넓히고 key derivation을 DB에 복제해야 합니다. Exact expression index로 같은 결과를 낮은 변경량으로 얻으므로 우선 선택하지 않습니다.
-- **Substring search index:** `position(:keyword in lower(name))`는 trigram/substring access path가 아니며, 별도 search design·write cost가 필요합니다. 이번 변경은 정렬 bottleneck만 해결합니다.
+- **Raw `(seller_id, product_id)` index만 사용:** existing `product_seller_idx`가 이미 있으나 transformed Java UUID order와 표현식이 다르므로 global sort에 직접 쓸 수 없습니다
+- **UUID order를 바꿔 raw UUID B-tree 사용:** cursor ordering contract가 바뀌고 기존 clients/cursors·tests에 영향을 주므로 선택하지 않습니다
+- **Materialized/generated sort-key columns:** 쓰기 경로와 schema를 넓히고 key derivation을 DB에 복제해야 합니다. Exact expression index로 같은 결과를 낮은 변경량으로 얻으므로 우선 선택하지 않습니다
+- **Substring search index:** `position(:keyword in lower(name))`는 trigram/substring access path가 아니며, 별도 search design·write cost가 필요합니다. 이번 변경은 정렬 bottleneck만 해결합니다
 
 Expression index는 product insert 및 seller/product key 변경 시 유지비와 cache/storage 비용을 추가합니다. 100k synthetic products에서 측정된 index size는 9,352 kB였습니다. Insert/write amplification은 별도로 측정하지 않았으므로 운영 write 비용 수치를 주장하지 않습니다. Migration은 regular `CREATE INDEX`이며 대형 production table에서는 build/lock 영향과 배포 시간을 사전에 평가해야 합니다.
 
@@ -40,9 +40,9 @@ EXP-028의 100k product synthetic workload, 단일 PostgreSQL 18.6 session, warm
 | broad substring (10%) | 241.486 ms [229.246–307.392] | 31.816 ms [25.256–36.940] | 7.6× |
 | needle substring (1%) | 238.280 ms [223.249–256.797] | 45.883 ms [44.241–50.776] | 5.2× |
 
-- No-keyword first page plan changes from parallel seq scan + top-N sort to `Index Scan using product_listing_sort_idx` with no sort.
-- Query still filters keyword candidates by substring and may visit more ordered index entries for selective terms; this is not a full-text index.
-- Measurements are SQL-only, synthetic, cache-warm, single-session; no HTTP latency, concurrent workload, production skew, or write throughput was measured. Results must not be read as production capacity/SLO.
+- No-keyword first page plan changes from parallel seq scan + top-N sort to `Index Scan using product_listing_sort_idx` with no sort
+- Query still filters keyword candidates by substring and may visit more ordered index entries for selective terms; this is not a full-text index
+- Measurements are SQL-only, synthetic, cache-warm, single-session; no HTTP latency, concurrent workload, production skew, or write throughput was measured. Results must not be read as production capacity/SLO
 
 ## 후속 수정: seller-scoped 경로 (#307)
 
@@ -67,7 +67,7 @@ seller key가 같은 값이므로 정렬 결과는 완전히 동일하고(row-by
 
 ## 검증
 
-- V40 migration integration test: 100k products + online availability, `EXPLAIN` first and cursor pages; both use `product_listing_sort_idx` and avoid `Sort`/`Seq Scan on product`.
-- seller-scope plan 회귀 테스트: seller 경로가 `product_listing_sort_idx`/`Seq Scan`을 쓰지 않고, 조건부 `ORDER BY`가 기존 정렬과 동일함을 검증.
-- Existing `CatalogIntegrationTest` and catalog cursor/filter tests verify the returned page order, cursor continuation, price bounds, and channel visibility are unchanged.
-- Reproduction SQL: [EXP-028](../../03-experiments/EXP-028-catalog-global-listing-sort-index.md).
+- V40 migration integration test: 100k products + online availability, `EXPLAIN` first and cursor pages; both use `product_listing_sort_idx` and avoid `Sort`/`Seq Scan on product`
+- seller-scope plan 회귀 테스트: seller 경로가 `product_listing_sort_idx`/`Seq Scan`을 쓰지 않고, 조건부 `ORDER BY`가 기존 정렬과 동일함을 검증
+- Existing `CatalogIntegrationTest` and catalog cursor/filter tests verify the returned page order, cursor continuation, price bounds, and channel visibility are unchanged
+- Reproduction SQL: [EXP-028](../../03-experiments/EXP-028-catalog-global-listing-sort-index.md)

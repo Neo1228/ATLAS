@@ -117,29 +117,29 @@ ADR-0113 결정 6의 SKU 재checkout 쿨다운은 만료(결제하지 않고 win
 
 ### 3.4 시험
 
-- 수정 전: 취소 반복 시험 실패(4번 다 다시 잡힘), 정상 흐름 시험 통과. 수정 뒤: 두 시험 모두 통과(클래스 5건). 반복 시험은 거절 중에 다른 Buyer가 재고 5개를 모두 사고, 다른 SKU는 막히지 않으며, 같은 key 재시도는 409가 아니라 기존 `CANCELLED` checkout을 받고, 31분 뒤에는 다시 살 수 있음을 함께 본다.
-- 정상 흐름(`buyerWhoQuicklyCancelsAndChecksOutTheSameSkuAgainCanStillPay`): 2분 보유 뒤 수량을 바꿔 두 번 취소하고 다시 checkout한 5개를 PayPal 승인까지 마쳐 `PAID`가 된다.
-- 변이: 새 검사 호출을 지우면 반복 시험이 실패한다.
-- k6 하네스(`buyer-checkout.js`, `coupon-redemption.js`)는 취소를 부르지 않아 영향이 없다.
+- 수정 전: 취소 반복 시험 실패(4번 다 다시 잡힘), 정상 흐름 시험 통과. 수정 뒤: 두 시험 모두 통과(클래스 5건). 반복 시험은 거절 중에 다른 Buyer가 재고 5개를 모두 사고, 다른 SKU는 막히지 않으며, 같은 key 재시도는 409가 아니라 기존 `CANCELLED` checkout을 받고, 31분 뒤에는 다시 살 수 있음을 함께 본다
+- 정상 흐름(`buyerWhoQuicklyCancelsAndChecksOutTheSameSkuAgainCanStillPay`): 2분 보유 뒤 수량을 바꿔 두 번 취소하고 다시 checkout한 5개를 PayPal 승인까지 마쳐 `PAID`가 된다
+- 변이: 새 검사 호출을 지우면 반복 시험이 실패한다
+- k6 하네스(`buyer-checkout.js`, `coupon-redemption.js`)는 취소를 부르지 않아 영향이 없다
 
 ## 결과
 
 - 분쟁이 열리면 그 판매자는 분쟁 원화를 원장에 남기는 한도까지만 자동 송금된다. 보류된 지급은 `last_error_code = 'OPEN_DISPUTE'`, 지표 `payout.dispatch.outcomes{result=held}`로 보이고 분쟁이 끝나면 다음 worker 시도에 나간다. 시도 한도(`max-attempts`)를 넘기면 ADR-0112와 같이 `NEEDS_REVIEW`가 된다. ([ADR-0118](ADR-0118-payout-hold-does-not-consume-dispatch-attempts.md): 보류도 시도로 세어 승인 뒤 약 151초에 `NEEDS_REVIEW`가 됐다(PR #758 관측). 이제 보류는 시도를 쓰지 않고 보류 나이의 10%(1분~1시간) 간격으로 다시 확인하며, PayPal에 넘기기 전 지급은 승인 뒤 60일(`MAX_HOLD_AGE`)에 검토로 간다.)
-- 판매자 패소 분쟁은 돌려준 금액만큼 한 번 차감된다. 판매자 승소·PayPal 보호·구매자 취소는 원장을 바꾸지 않는다.
+- 판매자 패소 분쟁은 돌려준 금액만큼 한 번 차감된다. 판매자 승소·PayPal 보호·구매자 취소는 원장을 바꾸지 않는다
 - 송금 worker는 지급마다 진행 중 분쟁 전체(부분 인덱스 `payment_provider_adjustment_dispute_hold`)를 읽고 분쟁마다 주문을 한 번 찾는다. 분쟁이 수백 건을 넘으면 판매자별로 거르는 질의가 필요하다(재검토 조건). 성능은 측정하지 않았다. (ADR-0116 3절이 10/1,000/10,000건으로 재고, 분쟁마다 찾던 주문을 한 문장으로 거르게 바꿨다.)
-- 30일 넘은 결과 불명 환불을 운영자가 증거와 함께 닫고, 정산 예약과 주문 환불 상태가 같은 경로로 끝난다.
-- 취소한 hold를 합 5분 넘게 잡았던 Buyer는 같은 SKU를 30분 동안 다시 잡지 못한다. PayPal 화면에서 5분 넘게 머문 뒤 취소한 Buyer도 여기에 걸린다. 만료시킨 Buyer와 같은 대우다.
+- 30일 넘은 결과 불명 환불을 운영자가 증거와 함께 닫고, 정산 예약과 주문 환불 상태가 같은 경로로 끝난다
+- 취소한 hold를 합 5분 넘게 잡았던 Buyer는 같은 SKU를 30분 동안 다시 잡지 못한다. PayPal 화면에서 5분 넘게 머문 뒤 취소한 Buyer도 여기에 걸린다. 만료시킨 Buyer와 같은 대우다
 
 ## 롤백
 
-- 코드: 이전 jar로 돌아가면 분쟁은 예전처럼 `REVIEW`로만 쌓이고 보류·차감이 없다. 이전 코드는 `HOLD`·`CLOSED` 행을 `ProviderAdjustmentStatus.valueOf`로 읽지 못하므로, 되돌리기 전에 `UPDATE payment_provider_adjustment SET status = 'REVIEW', review_reason = 'DISPUTE_NEEDS_OPERATOR' WHERE status IN ('HOLD', 'CLOSED')`를 먼저 돌린다. 이미 남긴 패소 차감 분개는 append-only라 지우지 않는다.
-- V18의 CHECK는 새 값을 더하기만 한다. 운영자 환불 API는 `atlas.settlement.payout.operator.enabled=false`로 닫힌다.
-- 취소 쿨다운은 `ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET`를 크게(예: `PT24H`) 두면 사실상 꺼진다. 만료 쿨다운까지 끄려면 `ATLAS_CHECKOUT_BUYER_LIMIT_EXPIRED_HOLD_COOLDOWN=PT0S`.
+- 코드: 이전 jar로 돌아가면 분쟁은 예전처럼 `REVIEW`로만 쌓이고 보류·차감이 없다. 이전 코드는 `HOLD`·`CLOSED` 행을 `ProviderAdjustmentStatus.valueOf`로 읽지 못하므로, 되돌리기 전에 `UPDATE payment_provider_adjustment SET status = 'REVIEW', review_reason = 'DISPUTE_NEEDS_OPERATOR' WHERE status IN ('HOLD', 'CLOSED')`를 먼저 돌린다. 이미 남긴 패소 차감 분개는 append-only라 지우지 않는다
+- V18의 CHECK는 새 값을 더하기만 한다. 운영자 환불 API는 `atlas.settlement.payout.operator.enabled=false`로 닫힌다
+- 취소 쿨다운은 `ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET`를 크게(예: `PT24H`) 두면 사실상 꺼진다. 만료 쿨다운까지 끄려면 `ATLAS_CHECKOUT_BUYER_LIMIT_EXPIRED_HOLD_COOLDOWN=PT0S`
 
 ## 재검토 조건
 
-- 판매자 패소 분쟁 뒤 같은 capture의 역전이 와서 `DISPUTE_ALREADY_DEBITED` 검토가 한 달에 1건을 넘으면: 실제 payload로 역전과 분쟁을 잇는 필드를 찾아 자동 대조한다.
+- 판매자 패소 분쟁 뒤 같은 capture의 역전이 와서 `DISPUTE_ALREADY_DEBITED` 검토가 한 달에 1건을 넘으면: 실제 payload로 역전과 분쟁을 잇는 필드를 찾아 자동 대조한다
 - 차지백에서 판매자가 이겨 PayPal이 역전했던 금액을 돌려준 사례가 확인되면: 지금은 되돌리는 분개가 없으므로(역전으로 빠진 몫이 그대로 빠져 있음) 재입금 사건 처리를 정한다. (ADR-0116 1절이 운영자 검토와 재입금 API로 처리했다.)
 - 진행 중 분쟁이 100건을 넘거나 송금 worker 한 시도가 1초를 넘으면: 보류 질의를 판매자별로 거르도록 판매자 열을 둔다. (ADR-0116 3절: 1,000건에서 4.3 s를 재고 주인 판매자 거르기를 한 문장으로 바꿨다. 판매자 열은 여러 판매자 checkout 때문에 두지 않았다.)
-- 30일 넘은 환불 운영자 종료가 한 달에 1건을 넘으면: ADR-0108의 작업 식별자(`custom_id`) 안을 앞당긴다.
-- 취소 쿨다운 409 민원이 생기거나 409(취소 쿨다운)가 하루 checkout 시도의 0.5%를 넘으면: 합 상한을 늘리거나, 결제 화면 체류를 보유 시간에서 빼는 안을 잰다.
+- 30일 넘은 환불 운영자 종료가 한 달에 1건을 넘으면: ADR-0108의 작업 식별자(`custom_id`) 안을 앞당긴다
+- 취소 쿨다운 409 민원이 생기거나 409(취소 쿨다운)가 하루 checkout 시도의 0.5%를 넘으면: 합 상한을 늘리거나, 결제 화면 체류를 보유 시간에서 빼는 안을 잰다

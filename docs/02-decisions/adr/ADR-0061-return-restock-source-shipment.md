@@ -28,6 +28,6 @@
 
 ## 검증과 한계
 
-- `OrderShipmentIntegrationTest`(2026-11-23 no-cache 실행 5건)는 HTTP 경로에서 ambiguous source 거절, 명시 source 성공, 동일 shipment 누적 반환 한도, 다른 shipment 반환을 검증한다.
-- `RemoteReservationCheckoutIntegrationTest`(같은 실행 15건)는 검수 후 환불과 실제 원격 restock 요청을 검증한다. `LocationRestockServiceImplTest`(2건)는 여러 location의 item을 지정한 reservation에 나눠 기록하고 location별 할당량 초과를 거절한다.
-- 과거 split-location return row의 출처는 migration으로 복원할 수 없다. 해당 기록은 수량과 location을 추측해 자동 수정하지 않는다.
+- `OrderShipmentIntegrationTest`(2026-11-23 no-cache 실행 5건)는 HTTP 경로에서 ambiguous source 거절, 명시 source 성공, 동일 shipment 누적 반환 한도, 다른 shipment 반환을 검증한다
+- `RemoteReservationCheckoutIntegrationTest`(같은 실행 15건)는 검수 후 환불과 실제 원격 restock 요청을 검증한다. `LocationRestockServiceImplTest`(2건)는 여러 location의 item을 지정한 reservation에 나눠 기록하고 location별 할당량 초과를 거절한다
+- 과거 split-location return row의 출처는 migration으로 복원할 수 없다. 해당 기록은 수량과 location을 추측해 자동 수정하지 않는다

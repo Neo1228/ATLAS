@@ -26,7 +26,7 @@ python3 load-tests/catalog-search/variants/extract-S.py > load-tests/catalog-sea
 
 ## 측정 준비
 
-- 카탈로그 생성기: [`../product-search-scale.sql`](../product-search-scale.sql)(EXP-123과 같은 생성기).
+- 카탈로그 생성기: [`../product-search-scale.sql`](../product-search-scale.sql)(EXP-123과 같은 생성기)
 - `bench.sql`은 `bench_query` 테이블을 읽고, `A1F.sql`은 `bench_gram_freq`를 읽는다. 원본 실험의
   `fixture-load.sql`(`bench_query`·`search_fixture_query`·`bench_gram_freq` 생성)은 이 이관에 포함하지 않았다.
 - 변형 SQL은 명명 매개변수(`:query`, `:minPriceWon`, `:maxPriceWon`, `:asOf`, `:limit`)를 쓴다. `bench.sql`의

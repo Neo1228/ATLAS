@@ -13,12 +13,12 @@ Internal ledger는 확인된 capture/refund를 기록. Provider/bank statement r
 
 ## 결정
 
-- `CAPTURED`가 확인된 각 PaymentAttempt에 대해 append-only 이중기입 원장을 기록합니다.
-- Campaign capture gross는 해당 OrderItem snapshot 합계. Cart checkout은 BuyerCheckout 전체 gross를 한 번 기록하고 Seller별 PurchaseOrder allocation 합계가 checkout total과 일치해야 함. 통화는 KRW.
-- 차변은 `PSP_CLEARING`, 대변은 `SELLER_PAYABLE`이며 두 항목의 금액은 동일한 gross 금액입니다.
-- 원장 원천 키는 `attemptId`. 같은 attempt·checkout·gross·Seller allocation facts replay는 no-op; 다른 payload 재사용은 conflict.
-- Campaign Order 또는 Cart의 모든 Seller Order를 `PAID`로 전환하고 inventory를 claim하는 transaction에 journal·entries·allocations를 포함. PaymentAttempt의 `CAPTURED`는 PSP 호출 뒤 먼저 commit. 후속 실패 시 order·inventory·ledger rollback 후 같은 attempt로 reconciliation 재시도.
-- `atlas-settlement`이 원장 계약·테이블을 소유하고 `atlas-order`이 확인된 capture facts를 전달합니다. 역방향 모듈 의존은 만들지 않습니다. Flyway migration은 `atlas-application`이 소유합니다.
+- `CAPTURED`가 확인된 각 PaymentAttempt에 대해 append-only 이중기입 원장을 기록합니다
+- Campaign capture gross는 해당 OrderItem snapshot 합계. Cart checkout은 BuyerCheckout 전체 gross를 한 번 기록하고 Seller별 PurchaseOrder allocation 합계가 checkout total과 일치해야 함. 통화는 KRW
+- 차변은 `PSP_CLEARING`, 대변은 `SELLER_PAYABLE`이며 두 항목의 금액은 동일한 gross 금액입니다
+- 원장 원천 키는 `attemptId`. 같은 attempt·checkout·gross·Seller allocation facts replay는 no-op; 다른 payload 재사용은 conflict
+- Campaign Order 또는 Cart의 모든 Seller Order를 `PAID`로 전환하고 inventory를 claim하는 transaction에 journal·entries·allocations를 포함. PaymentAttempt의 `CAPTURED`는 PSP 호출 뒤 먼저 commit. 후속 실패 시 order·inventory·ledger rollback 후 같은 attempt로 reconciliation 재시도
+- `atlas-settlement`이 원장 계약·테이블을 소유하고 `atlas-order`이 확인된 capture facts를 전달합니다. 역방향 모듈 의존은 만들지 않습니다. Flyway migration은 `atlas-application`이 소유합니다
 
 ## 현재 경계와 미결 정책
 
@@ -31,17 +31,17 @@ Internal ledger는 확인된 capture/refund를 기록. Provider/bank statement r
 
 ## 근거와 대안
 
-- 내부 capture 상태와 현재 `OrderItem` snapshot만 사용하면 외부 PSP 계약을 가장하지 않고 Q-006의 원장 영역을 독립적으로 검증할 수 있습니다.
-- 단순 capture-event log는 계정 잔액을 표현하지 못하므로 owner가 선택한 이중기입 계약에 맞지 않아 제외했습니다.
-- 수수료·보류·지급·환불까지 함께 계산하는 모델은 Q-006에서 정하지 않은 정책을 필요로 해 다음 단계로 미룹니다.
+- 내부 capture 상태와 현재 `OrderItem` snapshot만 사용하면 외부 PSP 계약을 가장하지 않고 Q-006의 원장 영역을 독립적으로 검증할 수 있습니다
+- 단순 capture-event log는 계정 잔액을 표현하지 못하므로 owner가 선택한 이중기입 계약에 맞지 않아 제외했습니다
+- 수수료·보류·지급·환불까지 함께 계산하는 모델은 Q-006에서 정하지 않은 정책을 필요로 해 다음 단계로 미룹니다
 
 ## 검증
 
-- `attemptId` unique constraint와 transaction 단위의 두 entry 기록으로 재시도를 멱등하게 처리합니다.
-- confirmed capture 하나에는 같은 gross 금액의 `PSP_CLEARING` debit과 `SELLER_PAYABLE` credit이 각각 하나 있어야 합니다.
-- AUTHORIZED, PENDING/UNKNOWN, DECLINED, VOIDED에는 원장을 만들지 않습니다.
-- ledger insert 실패 시 order PAID transition과 inventory claim이 함께 rollback되고, 동일 attempt 재조정으로 다시 적용할 수 있어야 합니다.
-- 기존 payment attempt의 상태 의미, provider call 수, inventory conservation은 바꾸지 않습니다.
+- `attemptId` unique constraint와 transaction 단위의 두 entry 기록으로 재시도를 멱등하게 처리합니다
+- confirmed capture 하나에는 같은 gross 금액의 `PSP_CLEARING` debit과 `SELLER_PAYABLE` credit이 각각 하나 있어야 합니다
+- AUTHORIZED, PENDING/UNKNOWN, DECLINED, VOIDED에는 원장을 만들지 않습니다
+- ledger insert 실패 시 order PAID transition과 inventory claim이 함께 rollback되고, 동일 attempt 재조정으로 다시 적용할 수 있어야 합니다
+- 기존 payment attempt의 상태 의미, provider call 수, inventory conservation은 바꾸지 않습니다
 
 ## 판단 근거
 

@@ -10,11 +10,11 @@ Use existing Compose, k6, Prometheus, and Hikari metrics before changing pool si
 
 ## Environment and method
 
-- GitHub Actions `ubuntu-latest`; `docker info`: 4 CPUs, 15.61 GiB memory.
-- Existing Compose stack: PostgreSQL 18.6, app observability profile, Prometheus, Postgres exporter, Mailpit, k6.
-- Sequential rates, fresh DB/ephemeral services per run, 120 seconds each: 2.78 / 11.12 / 44.48 synthetic checkout sessions/s (1×/4×/16× EXP-016 baseline).
-- Initial run `44155788679` used fixed VUs 1/1/4. Adjusted run `44164690046` used VUs 1/2/6 from observed per-rate p99 × arrival rate × 1.5 headroom.
-- Prometheus scrape interval is 5 seconds. Hikari active/pending figures are maxima of sampled gauges, not continuous instantaneous peaks. Raw summaries: `initial`, `adjusted`.
+- GitHub Actions `ubuntu-latest`; `docker info`: 4 CPUs, 15.61 GiB memory
+- Existing Compose stack: PostgreSQL 18.6, app observability profile, Prometheus, Postgres exporter, Mailpit, k6
+- Sequential rates, fresh DB/ephemeral services per run, 120 seconds each: 2.78 / 11.12 / 44.48 synthetic checkout sessions/s (1×/4×/16× EXP-016 baseline)
+- Initial run `44155788679` used fixed VUs 1/1/4. Adjusted run `44164690046` used VUs 1/2/6 from observed per-rate p99 × arrival rate × 1.5 headroom
+- Prometheus scrape interval is 5 seconds. Hikari active/pending figures are maxima of sampled gauges, not continuous instantaneous peaks. Raw summaries: `initial`, `adjusted`
 
 ## k6 results
 
@@ -42,14 +42,14 @@ The aggregate Prometheus HTTP p95 query mixes setup and all routes; it is not in
 
 ## Decision and limitations
 
-- **Do not increase Hikari or add Redis/Caffeine from these results.** The sampled pool had 0 pending/0 timeouts and at most 2/10 active connections at the achieved rates; the workload is synthetic and generator drops persist at the top rate.
-- **Do not add local cache yet.** Checkout does not exercise the review/wishlist existence query; actual read QPS, hot-key ratio, DB RTT, and cross-instance invalidation tolerance remain unknown. EXP-031's 0.064ms SQL-only existence query is not enough to infer an application cache benefit.
-- No PostgreSQL CPU or connection headroom metric was persisted in this run, so this is not a database saturation test. The k6 generator shares the same 4-vCPU VM with app/Postgres/Prometheus and can itself become the limiter.
-- This is evidence for a lower-bound synthetic workload, not users/sec, production throughput, HTTP SLO, or maximum capacity. Any pool/cache change requires a read-heavy workload and a repeatable on-runner result with no dropped iterations plus Hikari pending/timeout and DB CPU/connection headroom.
+- **Do not increase Hikari or add Redis/Caffeine from these results.** The sampled pool had 0 pending/0 timeouts and at most 2/10 active connections at the achieved rates; the workload is synthetic and generator drops persist at the top rate
+- **Do not add local cache yet.** Checkout does not exercise the review/wishlist existence query; actual read QPS, hot-key ratio, DB RTT, and cross-instance invalidation tolerance remain unknown. EXP-031's 0.064ms SQL-only existence query is not enough to infer an application cache benefit
+- No PostgreSQL CPU or connection headroom metric was persisted in this run, so this is not a database saturation test. The k6 generator shares the same 4-vCPU VM with app/Postgres/Prometheus and can itself become the limiter
+- This is evidence for a lower-bound synthetic workload, not users/sec, production throughput, HTTP SLO, or maximum capacity. Any pool/cache change requires a read-heavy workload and a repeatable on-runner result with no dropped iterations plus Hikari pending/timeout and DB CPU/connection headroom
 
 ## Reproduction and source data
 
-- Manual workflow only: [Application capacity probe](../../.github/workflows/application-load-probe.yml).
-- Shell runner: [`run-exp033-capacity-matrix.sh`](../../load-tests/run-exp033-capacity-matrix.sh).
-- Runs: [initial `44155788679`](https://github.com/Neo1228/ATLAS/actions/runs/44155788679), [adjusted `44164690046`](https://github.com/Neo1228/ATLAS/actions/runs/44164690046).
-- Each scenario tears down Compose volumes; no user or production data is used.
+- Manual workflow only: [Application capacity probe](../../.github/workflows/application-load-probe.yml)
+- Shell runner: [`run-exp033-capacity-matrix.sh`](../../load-tests/run-exp033-capacity-matrix.sh)
+- Runs: [initial `44155788679`](https://github.com/Neo1228/ATLAS/actions/runs/44155788679), [adjusted `44164690046`](https://github.com/Neo1228/ATLAS/actions/runs/44164690046)
+- Each scenario tears down Compose volumes; no user or production data is used

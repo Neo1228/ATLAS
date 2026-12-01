@@ -1,6 +1,6 @@
 # EXP-113: 인증 메일 전달의 유실·스레드 점유를 재현하고 SMTP timeout·알림 outbox·Spring 내부 이벤트를 같은 칸에서 비교하며, 감사 스트림의 필요성을 가른다
 
-- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 가짜 SMTP, 칸·안마다 n = 3, 잠금 아래). 가설과 반증 조건은 첫 측정 전 커밋(`6e0c87dd`)으로 고정했고, 정정 1건·사후 안 A1b·사용자 지시로 추가한 감사 로그 가설·A1b 유실 칸과 재고 트리거 비용 가설(`428c8d4f`)은 각각 해당 측정 전에 커밋했다. 반증된 가설은 H4·H5·H6(C2)·H8·H21이다. 결정: outbox 기본 켜짐, 감사 로그 대상은 운영자 조치 6개.
+- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 가짜 SMTP, 칸·안마다 n = 3, 잠금 아래). 가설과 반증 조건은 첫 측정 전 커밋(`6e0c87dd`)으로 고정했고, 정정 1건·사후 안 A1b·사용자 지시로 추가한 감사 로그 가설·A1b 유실 칸과 재고 트리거 비용 가설(`428c8d4f`)은 각각 해당 측정 전에 커밋했다. 반증된 가설은 H4·H5·H6(C2)·H8·H21이다. 결정: outbox 기본 켜짐, 감사 로그 대상은 운영자 조치 6개
 - 날짜: 2026-11-27
 - 관련: [#718](https://github.com/Neo1228/ATLAS/issues/718), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), ADR-0102, D-181
 
@@ -10,12 +10,12 @@
 
 ## 코드 읽기 결과 (측정 전, 기준 `origin/main` d2c8395f)
 
-- `AccountServiceImpl.registerBuyer`, `requestPasswordReset`, `requestEmailVerification`은 `TransactionTemplate` 안에서 토큰을 만들고(`account_action_token`에는 SHA-256 해시만 저장) `sendAfterCommit`으로 `TransactionSynchronization.afterCommit`에 전송을 건다. 전송은 요청 스레드에서 동기 실행되고 `RuntimeException`은 `"Account email delivery failed; user can request a replacement token"` WARN 한 줄로 끝난다. 재시도·지표·영속 기록이 없다.
-- 평문 토큰은 메모리와 메일 본문에만 있다. 전송이 실패하면 DB에는 해시만 남으므로 시스템이 같은 메일을 다시 만들 방법이 없다. 복구는 사용자의 재요청(`POST /api/auth/email-verification/request`, `POST /api/auth/password-reset/request`)뿐이다.
-- `application.yml`과 `compose.yaml`에 `spring.mail.properties`가 없다. JavaMail의 `mail.smtp.connectiontimeout`, `mail.smtp.timeout`, `mail.smtp.writetimeout` 기본값은 무한이다(설정하지 않으면 소켓 timeout을 걸지 않는다). 즉 현재 SMTP 정지는 요청 스레드를 무기한 붙잡을 수 있다(측정으로 확인할 대상).
-- Tomcat `server.tomcat.threads.max`는 40이다. 가입·재설정 요청 40개가 SMTP에 묶이면 다른 HTTP 요청이 처리될 스레드가 없다(측정으로 확인할 대상).
-- 애플리케이션 내부 이벤트(`ApplicationEventPublisher`, `@TransactionalEventListener`, `@Async`, `@EnableAsync`) 사용처는 운영 코드에 0곳이다.
-- 기존 DB 큐 패턴: `paypal_webhook_retry`(임대·재예약·완료), `settlement_payout_dispatch_outbox`, `payment_recovery_job`. worker는 `atlas-application/service`에, 전용 scheduler는 `SchedulingConfiguration`에 둔다.
+- `AccountServiceImpl.registerBuyer`, `requestPasswordReset`, `requestEmailVerification`은 `TransactionTemplate` 안에서 토큰을 만들고(`account_action_token`에는 SHA-256 해시만 저장) `sendAfterCommit`으로 `TransactionSynchronization.afterCommit`에 전송을 건다. 전송은 요청 스레드에서 동기 실행되고 `RuntimeException`은 `"Account email delivery failed; user can request a replacement token"` WARN 한 줄로 끝난다. 재시도·지표·영속 기록이 없다
+- 평문 토큰은 메모리와 메일 본문에만 있다. 전송이 실패하면 DB에는 해시만 남으므로 시스템이 같은 메일을 다시 만들 방법이 없다. 복구는 사용자의 재요청(`POST /api/auth/email-verification/request`, `POST /api/auth/password-reset/request`)뿐이다
+- `application.yml`과 `compose.yaml`에 `spring.mail.properties`가 없다. JavaMail의 `mail.smtp.connectiontimeout`, `mail.smtp.timeout`, `mail.smtp.writetimeout` 기본값은 무한이다(설정하지 않으면 소켓 timeout을 걸지 않는다). 즉 현재 SMTP 정지는 요청 스레드를 무기한 붙잡을 수 있다(측정으로 확인할 대상)
+- Tomcat `server.tomcat.threads.max`는 40이다. 가입·재설정 요청 40개가 SMTP에 묶이면 다른 HTTP 요청이 처리될 스레드가 없다(측정으로 확인할 대상)
+- 애플리케이션 내부 이벤트(`ApplicationEventPublisher`, `@TransactionalEventListener`, `@Async`, `@EnableAsync`) 사용처는 운영 코드에 0곳이다
+- 기존 DB 큐 패턴: `paypal_webhook_retry`(임대·재예약·완료), `settlement_payout_dispatch_outbox`, `payment_recovery_job`. worker는 `atlas-application/service`에, 전용 scheduler는 `SchedulingConfiguration`에 둔다
 
 ## 비교할 안
 
@@ -69,27 +69,27 @@ A3와 측정 구동기는 저장소에 올리지 않는다(실험 전용 패치)
 
 시운전(run 1회씩, 잠금 밖, 본표에서 제외)으로 구동기를 확인한 뒤 고친 것이다. 가설과 반증 조건은 바꾸지 않았다.
 
-- 대기 시간: 재시도 경로가 없는 A0·A1·A3는 복구 또는 재기동 뒤 C1 30초, C2 20초, C3 30초만 기다린다(재시도가 없으므로 그 뒤에 도착할 메일이 없다). A2는 C1 120초, C2·C3 180초 또는 모두 도착할 때까지.
-- A2의 임대 30초는 C1만이 아니라 A2의 모든 칸에 같은 값으로 둔다(한 번 띄운 프로세스로 칸을 이어 돌리기 때문). 정상·지연 칸은 임대가 끝나기 전에 전송이 끝나므로 결과에 영향이 없다.
-- C5는 재기동 뒤 수신자 5명이 모두 도착해도 끝내지 않고, 응답이 유실된 메일의 재전송(임대 만료 뒤)까지 최대 120초 기다린다. 시운전에서 임대 만료 전에 끝나 중복을 세지 못했다.
-- C6은 첫 요청부터 최소 10초 또는 요청이 끝날 때까지를 창으로 두고 창 안의 전달 수를 센 뒤 SMTP를 `ok`로 돌려 남은 전달을 센다.
+- 대기 시간: 재시도 경로가 없는 A0·A1·A3는 복구 또는 재기동 뒤 C1 30초, C2 20초, C3 30초만 기다린다(재시도가 없으므로 그 뒤에 도착할 메일이 없다). A2는 C1 120초, C2·C3 180초 또는 모두 도착할 때까지
+- A2의 임대 30초는 C1만이 아니라 A2의 모든 칸에 같은 값으로 둔다(한 번 띄운 프로세스로 칸을 이어 돌리기 때문). 정상·지연 칸은 임대가 끝나기 전에 전송이 끝나므로 결과에 영향이 없다
+- C5는 재기동 뒤 수신자 5명이 모두 도착해도 끝내지 않고, 응답이 유실된 메일의 재전송(임대 만료 뒤)까지 최대 120초 기다린다. 시운전에서 임대 만료 전에 끝나 중복을 세지 못했다
+- C6은 첫 요청부터 최소 10초 또는 요청이 끝날 때까지를 창으로 두고 창 안의 전달 수를 센 뒤 SMTP를 `ok`로 돌려 남은 전달을 센다
 
 ## 사후 추가 안 A1b (시운전에서 본 현상, A1b 측정 전 등록)
 
 시운전 C2(A0, n = 1, 잠금 밖)에서 가입 48건 중 커밋은 10건뿐이고 38건과 무관한 탐침 10건이 모두 503이었다. SMTP에 묶인 스레드는 Tomcat 스레드 10개였다. Spring의 `afterCommit` 콜백은 transaction 자원 정리(연결 반환) 전에 실행되므로, 현행 경로는 SMTP를 기다리는 동안 Hikari 연결(풀 10개)을 쥐고 있다고 보고, 사전 등록에 없던 안을 더한다. 사전 등록 가설이 아니므로 결과는 별도 표로 둔다.
 
-- A1b: A1 + 전송을 `TransactionTemplate.execute`가 끝난 뒤(연결 반환 뒤) 같은 요청 스레드에서 실행. 순서·스레드·실패 처리는 A1과 같다.
-- H12: C2에서 A1b는 무관한 탐침 성공 ≥ 8/10, 가입 응답 503 = 0이다. 반증: 탐침 성공 < 8 또는 503 ≥ 1.
-- H13: C4에서 A1b의 요청 p95는 A1의 1.5배 이하다(전송 위치만 바뀜). 반증: 초과.
-- 측정: C4·C6·C2를 n = 3, 같은 잠금 조건.
+- A1b: A1 + 전송을 `TransactionTemplate.execute`가 끝난 뒤(연결 반환 뒤) 같은 요청 스레드에서 실행. 순서·스레드·실패 처리는 A1과 같다
+- H12: C2에서 A1b는 무관한 탐침 성공 ≥ 8/10, 가입 응답 503 = 0이다. 반증: 탐침 성공 < 8 또는 503 ≥ 1
+- H13: C4에서 A1b의 요청 p95는 A1의 1.5배 이하다(전송 위치만 바뀜). 반증: 초과
+- 측정: C4·C6·C2를 n = 3, 같은 잠금 조건
 
 ## 사용자 지시로 추가: 통합 감사·도메인 이벤트 로그 (구현·측정 전 등록)
 
 2026-11-27 측정 도중 사용자가 "감사 도메인 이벤트 로그는 필요해 도입해도 괜찮다"고 지시했다. H11(요구 문서 없음)은 저장소 문서 기준의 판정이고, 이 지시가 그 요구다. 그래서 만들지 않는 결정 대신 아래 설계를 구현하고 측정한다.
 
-- 설계 D1: 추가 전용 테이블 `domain_audit_event`(V9에 함께 둔다). 열은 `event_id`(uuidv7), `tx_id`(`pg_current_xact_id()`, ADR-0067과 같은 xmin 안전 cursor용), `occurred_at`, `source_table`, `source_id`, `event_type`, `aggregate_type`·`aggregate_id`, `actor`(없으면 NULL), `payload`(원본 행의 jsonb에서 자유 문자열 `reason`, `idempotency_key`, `request_facts_sha256`를 뺀 것). 쓰기는 원본 테이블의 `AFTER INSERT` 행 트리거가 같은 transaction에서 한다(쓰기 코드 수정 없음, 앞으로의 쓰기 경로도 덮음). UPDATE·DELETE·TRUNCATE는 거절한다. 색인은 `(actor, occurred_at DESC)`(actor 있는 행), `(aggregate_type, aggregate_id, occurred_at)`, `(tx_id)`.
-- 대상 9개: 운영자 조치 6개(`account_suspension_action`, `payment_recovery_operator_action`, `paypal_webhook_retry_operator_audit`, `seller_payout_profile_action`, `settlement_payout_operator_action`, `paypal_balance_report_disposition`), 재고 감사 2개(`inventory_capacity_adjustment`, `inventory_transfer`), 돈 도메인 이벤트 1개(`settlement_journal`: capture, checkout capture, 환불, 지급 분개).
-- 대안: (가) 서비스마다 앱 코드로 기록(9곳 수정, 새 쓰기 경로가 빠질 수 있음, 모듈 간 공용 기록기 필요), (나) 기존 `order_inventory_event` 재사용(예약 workflow 전용 열 구조), (다) CDC·Kafka(인프라 추가). 트리거 방식을 고른 이유는 원자성과 누락 방지이고, 비용은 원본 INSERT마다 행 하나가 더 쓰인다는 것이다.
+- 설계 D1: 추가 전용 테이블 `domain_audit_event`(V9에 함께 둔다). 열은 `event_id`(uuidv7), `tx_id`(`pg_current_xact_id()`, ADR-0067과 같은 xmin 안전 cursor용), `occurred_at`, `source_table`, `source_id`, `event_type`, `aggregate_type`·`aggregate_id`, `actor`(없으면 NULL), `payload`(원본 행의 jsonb에서 자유 문자열 `reason`, `idempotency_key`, `request_facts_sha256`를 뺀 것). 쓰기는 원본 테이블의 `AFTER INSERT` 행 트리거가 같은 transaction에서 한다(쓰기 코드 수정 없음, 앞으로의 쓰기 경로도 덮음). UPDATE·DELETE·TRUNCATE는 거절한다. 색인은 `(actor, occurred_at DESC)`(actor 있는 행), `(aggregate_type, aggregate_id, occurred_at)`, `(tx_id)`
+- 대상 9개: 운영자 조치 6개(`account_suspension_action`, `payment_recovery_operator_action`, `paypal_webhook_retry_operator_audit`, `seller_payout_profile_action`, `settlement_payout_operator_action`, `paypal_balance_report_disposition`), 재고 감사 2개(`inventory_capacity_adjustment`, `inventory_transfer`), 돈 도메인 이벤트 1개(`settlement_journal`: capture, checkout capture, 환불, 지급 분개)
+- 대안: (가) 서비스마다 앱 코드로 기록(9곳 수정, 새 쓰기 경로가 빠질 수 있음, 모듈 간 공용 기록기 필요), (나) 기존 `order_inventory_event` 재사용(예약 workflow 전용 열 구조), (다) CDC·Kafka(인프라 추가). 트리거 방식을 고른 이유는 원자성과 누락 방지이고, 비용은 원본 INSERT마다 행 하나가 더 쓰인다는 것이다
 
 | # | 가설 | 반증 조건 | 지표 |
 |---|---|---|---|
@@ -103,8 +103,8 @@ A3와 측정 구동기는 저장소에 올리지 않는다(실험 전용 패치)
 
 A1b는 C2·C4·C6만 쟀고, H16은 이제 대상에서 뺀 `settlement_journal`로 쟀다. 기본 경로를 고르기 전에 둘을 채운다.
 
-- A1b C1·C3: 위 C1·C3 절차 그대로, 이 브랜치 최종 코드의 bootJar(outbox 꺼짐), n = 3.
-- 트리거 비용 대상: `inventory_capacity_adjustment`. 대상 8개 중 판매자 재고 조정 API(입고·차감)가 SKU마다 부르는 쓰기 경로이고, 나머지 6개는 운영자 예외 조치, `inventory_transfer`는 위치 간 이동이라 호출 빈도가 이보다 낮다고 본다(운영 빈도 자료는 없다). 실제 쓰기 SQL(`CapacityAdjustmentRepository.record`: `inventory_pool` UPDATE + 조정 행 INSERT 한 문장)을 V9까지 적용한 스키마에 그대로 돌리고, 같은 창에서 `ALTER TABLE ... DISABLE/ENABLE TRIGGER inventory_capacity_adjustment_audit`로 트리거 무·유를 번갈아 잰다. pgbench 10초, c = 1과 c = 8(클라이언트마다 다른 SKU 행, 행 잠금 경합 제외), 칸마다 n = 3, run 전마다 `CHECKPOINT`. advisory lock 2개는 두 쪽에 같으므로 뺐다(비율을 보수적으로 키우는 방향). WAL은 run 앞뒤 `pg_current_wal_lsn()` 차이를 처리 건수로 나눈다.
+- A1b C1·C3: 위 C1·C3 절차 그대로, 이 브랜치 최종 코드의 bootJar(outbox 꺼짐), n = 3
+- 트리거 비용 대상: `inventory_capacity_adjustment`. 대상 8개 중 판매자 재고 조정 API(입고·차감)가 SKU마다 부르는 쓰기 경로이고, 나머지 6개는 운영자 예외 조치, `inventory_transfer`는 위치 간 이동이라 호출 빈도가 이보다 낮다고 본다(운영 빈도 자료는 없다). 실제 쓰기 SQL(`CapacityAdjustmentRepository.record`: `inventory_pool` UPDATE + 조정 행 INSERT 한 문장)을 V9까지 적용한 스키마에 그대로 돌리고, 같은 창에서 `ALTER TABLE ... DISABLE/ENABLE TRIGGER inventory_capacity_adjustment_audit`로 트리거 무·유를 번갈아 잰다. pgbench 10초, c = 1과 c = 8(클라이언트마다 다른 SKU 행, 행 잠금 경합 제외), 칸마다 n = 3, run 전마다 `CHECKPOINT`. advisory lock 2개는 두 쪽에 같으므로 뺐다(비율을 보수적으로 키우는 방향). WAL은 run 앞뒤 `pg_current_wal_lsn()` 차이를 처리 건수로 나눈다
 
 | # | 가설 | 반증 조건 | 지표 |
 |---|---|---|---|
@@ -116,9 +116,9 @@ A1b는 C2·C4·C6만 쟀고, H16은 이제 대상에서 뺀 `settlement_journal`
 
 ## 한계 (실행 전에 알고 있는 것)
 
-- 단일 호스트, Colima VM, Apple Silicon, 가짜 SMTP. 실제 메일 제공자의 지연·오류 분포가 아니다.
-- C1의 "커밋 직후 종료"는 SMTP가 멈춘 동안의 `kill -9`로 만든다. 커밋과 전송 사이의 수 ms 창을 정확히 겨누지 않지만 같은 상태(커밋됨, 아직 전송 안 됨)를 만든다.
-- A2의 임대 시간은 C1에서만 실험값(30초)이고 운영 기본값은 그보다 길다. C1의 전달 시간은 그 값에 비례한다.
+- 단일 호스트, Colima VM, Apple Silicon, 가짜 SMTP. 실제 메일 제공자의 지연·오류 분포가 아니다
+- C1의 "커밋 직후 종료"는 SMTP가 멈춘 동안의 `kill -9`로 만든다. 커밋과 전송 사이의 수 ms 창을 정확히 겨누지 않지만 같은 상태(커밋됨, 아직 전송 안 됨)를 만든다
+- A2의 임대 시간은 C1에서만 실험값(30초)이고 운영 기본값은 그보다 길다. C1의 전달 시간은 그 값에 비례한다
 
 ## 결과
 
@@ -167,10 +167,10 @@ A0·A1은 SMTP가 멈춘 요청 10개가 Hikari 연결 10개를 모두 쥐어 �
 | A3 | 2 | 202: 48 | 336.6 | 368.4 | 0 | 10 | 200: 10 | SimpleAsyncTaskExecutor: 48 | 48 | 0 |
 | A3 | 3 | 202: 48 | 794.8 | 899.6 | 0 | 10 | 200: 10 | SimpleAsyncTaskExecutor: 48 | 48 | 0 |
 
-- A0·A1: SMTP를 기다린 요청 10개가 각자 DB 연결을 쥔 채 멈춰(Spring `afterCommit`은 연결 반환 전에 실행된다) 풀 10개가 고갈되고, 나머지 가입 38건과 무관한 `GET /api/products` 탐침이 `connection-timeout` 500 ms 뒤 503이 됐다. A1은 5초 뒤 풀려 탐침 6/10이 성공했다.
-- A1b: 연결을 돌려준 뒤 보내므로 503 0건, 탐침 10/10, 48건 모두 커밋. 요청은 읽기 timeout만큼(p50 약 5.3초) 걸리고 메일은 모두 잃는다.
-- A2: 요청 경로에 SMTP가 없다. SMTP에 묶인 스레드는 worker 1개뿐이고 복구 뒤 48/48 전달.
-- A3: 요청은 빠르지만 실행기를 정하지 않은 `@Async`가 `SimpleAsyncTaskExecutor`로 전송마다 새 스레드를 만들어 48개가 SMTP에 묶였고, 복구 뒤 전달 0(재시도 없음).
+- A0·A1: SMTP를 기다린 요청 10개가 각자 DB 연결을 쥔 채 멈춰(Spring `afterCommit`은 연결 반환 전에 실행된다) 풀 10개가 고갈되고, 나머지 가입 38건과 무관한 `GET /api/products` 탐침이 `connection-timeout` 500 ms 뒤 503이 됐다. A1은 5초 뒤 풀려 탐침 6/10이 성공했다
+- A1b: 연결을 돌려준 뒤 보내므로 503 0건, 탐침 10/10, 48건 모두 커밋. 요청은 읽기 timeout만큼(p50 약 5.3초) 걸리고 메일은 모두 잃는다
+- A2: 요청 경로에 SMTP가 없다. SMTP에 묶인 스레드는 worker 1개뿐이고 복구 뒤 48/48 전달
+- A3: 요청은 빠르지만 실행기를 정하지 않은 `@Async`가 `SimpleAsyncTaskExecutor`로 전송마다 새 스레드를 만들어 48개가 SMTP에 묶였고, 복구 뒤 전달 0(재시도 없음)
 
 ### C3 SMTP 오류 30초와 복구 (H7)
 
@@ -266,17 +266,17 @@ A0·A1·A1b는 가입 한 건이 SMTP 왕복 7번(약 7.1초)을 요청 스레�
 
 결과:
 
-- 여러 감사 테이블을 가로지르는 조회를 요구하는 요구사항·ADR·운영 절차·엔드포인트는 찾지 못했다. 기존 UNION ALL은 한 웹훅 이벤트의 시도 이력과 운영자 재처리를 합치는 timeline 하나뿐이고 같은 대상(`event_id`) 범위다. 감사 관련 요구 ID(BR-009, INV-006, INV-008, FR-019)는 모두 한 테이블 안의 원자성·재시도 요구다.
-- 가장 가까운 질문 "운영자 X가 한 조치 전부"는 행위자 열이 있는 6개 테이블의 UNION ALL로 쓸 수 있다(행위자 열은 모두 `varchar(128)`, 시각은 `timestamptz`). 이 질의를 V7 스키마에 실행해 오류 없이 도는 것을 확인했다. 행위자 열에 색인은 0개다.
-- 행위자 열이 없는 테이블(재고 조정·이동, 원장, 예약 이벤트)은 통합 로그를 만들어도 "누가"를 채울 원천이 없다. 통합 로그의 값은 쓰기 경로마다 행위자를 새로 전달해야 생긴다.
-- `order_inventory_event`는 예약 workflow 상태 전이만 기록하고 결제 확정·환불·지급 상태는 기록하지 않는다(트리거 함수가 `'RESERVATION_' || workflow_state`만 쓴다).
-- 부수 발견: 문서가 추가 전용이라고 쓰는 `inventory_capacity_adjustment`와 운영자 조치 테이블 4개에 UPDATE·DELETE 가드가 없다. 이 PR의 범위가 아니므로 후속 이슈 [#720](https://github.com/Neo1228/ATLAS/issues/720)으로 남겼다.
+- 여러 감사 테이블을 가로지르는 조회를 요구하는 요구사항·ADR·운영 절차·엔드포인트는 찾지 못했다. 기존 UNION ALL은 한 웹훅 이벤트의 시도 이력과 운영자 재처리를 합치는 timeline 하나뿐이고 같은 대상(`event_id`) 범위다. 감사 관련 요구 ID(BR-009, INV-006, INV-008, FR-019)는 모두 한 테이블 안의 원자성·재시도 요구다
+- 가장 가까운 질문 "운영자 X가 한 조치 전부"는 행위자 열이 있는 6개 테이블의 UNION ALL로 쓸 수 있다(행위자 열은 모두 `varchar(128)`, 시각은 `timestamptz`). 이 질의를 V7 스키마에 실행해 오류 없이 도는 것을 확인했다. 행위자 열에 색인은 0개다
+- 행위자 열이 없는 테이블(재고 조정·이동, 원장, 예약 이벤트)은 통합 로그를 만들어도 "누가"를 채울 원천이 없다. 통합 로그의 값은 쓰기 경로마다 행위자를 새로 전달해야 생긴다
+- `order_inventory_event`는 예약 workflow 상태 전이만 기록하고 결제 확정·환불·지급 상태는 기록하지 않는다(트리거 함수가 `'RESERVATION_' || workflow_state`만 쓴다)
+- 부수 발견: 문서가 추가 전용이라고 쓰는 `inventory_capacity_adjustment`와 운영자 조치 테이블 4개에 UPDATE·DELETE 가드가 없다. 이 PR의 범위가 아니므로 후속 이슈 [#720](https://github.com/Neo1228/ATLAS/issues/720)으로 남겼다
 
 판정: H11은 문서 기준으로 성립했다. 그 뒤 사용자 지시로 통합 로그를 도입했다(아래 H14~H18).
 
 ### 감사 로그 (H14~H18)
 
-- H14·H15·H18: `DomainAuditEventIntegrationTest` 통과(원장 제외 전 3건, 제외 뒤 2건). 실제 `AccountSuspensionRepository.apply`로 쓴 조치는 로그 1행(행위자·집계·이벤트 종류·원본 시각 일치), 롤백한 조치는 0행, 대상 8개 테이블 모두에 트리거, 로그 UPDATE·DELETE·TRUNCATE 거절, payload에 `reason`·멱등 키·사유 문자열 없음.
+- H14·H15·H18: `DomainAuditEventIntegrationTest` 통과(원장 제외 전 3건, 제외 뒤 2건). 실제 `AccountSuspensionRepository.apply`로 쓴 조치는 로그 1행(행위자·집계·이벤트 종류·원본 시각 일치), 롤백한 조치는 0행, 대상 8개 테이블 모두에 트리거, 로그 UPDATE·DELETE·TRUNCATE 거절, payload에 `reason`·멱등 키·사유 문자열 없음
 - H16 트리거 비용(`settlement_journal` 복사본, pgbench c = 1, 10초, n = 3):
 
 | run | 트리거 없음 p50 / p95 ms | 트리거 있음 p50 / p95 ms | p50 차이 ms | tps 없음 / 있음 | load1 |
@@ -323,10 +323,10 @@ V9까지 적용한 같은 DB에서 `CapacityAdjustmentRepository.record`의 SQL�
 
 run별 값(트리거 무 → 유, p50 / p99 ms): 기본 c = 1은 0.123 / 0.368 → 0.154 / 0.604, 0.129 / 0.481 → 0.168 / 0.872, 0.129 / 0.417 → 0.153 / 0.437. 기본 c = 8은 0.267 / 0.738 → 0.346 / 1.849, 0.323 / 1.686 → 0.454 / 6.735, 0.302 / 0.926 → 0.449 / 2.188. 트리거 켠 run의 로그 행 수는 처리 건수와 run마다 같았다(예: 55,098건에 55,098행).
 
-- 기본 색인 창에서 c = 1의 p50은 임계 안(+19.4%, +0.025 ms)이지만 p99가 +44.8%, c = 8은 p50 +48.7%·p99 +136.3%로 H21이 반증됐다. 로그 행은 jsonb payload와 색인 4개(PK uuidv7 포함)를 더 쓰므로 WAL이 건당 2.3~2.4배다.
-- 사전 등록대로 `(tx_id)` 색인을 빼고 다시 쟀다. 이 창은 다른 작업으로 기준선 자체가 느려졌고(트리거 없는 p50 0.129 → 0.202 ms) c = 8은 load1 > 12라 오염으로 표시한다. 깨끗한 c = 1에서도 p50 +49.0%·p99 +45.4%로 여전히 반증이다. 색인 하나로는 비용이 줄지 않았다.
-- 그래서 등록한 마지막 단계대로 재고 2개 테이블(`inventory_capacity_adjustment`, `inventory_transfer`)을 대상에서 뺐다(V9 수정, 이 PR의 미병합 마이그레이션). `(tx_id)` 색인은 뺀 효과가 측정되지 않았고 ADR-0067식 cursor가 쓰므로 되돌려 둔다. 남은 6개는 운영자 예외 조치라 요청 경로의 쓰기가 아니다.
-- 한계: advisory lock 2개, HTTP·앱 시간이 빠진 DB 단독 쓰기라 실제 요청 하나에서의 비율은 이보다 작다. 판정은 등록한 DB 단독 임계로 했다.
+- 기본 색인 창에서 c = 1의 p50은 임계 안(+19.4%, +0.025 ms)이지만 p99가 +44.8%, c = 8은 p50 +48.7%·p99 +136.3%로 H21이 반증됐다. 로그 행은 jsonb payload와 색인 4개(PK uuidv7 포함)를 더 쓰므로 WAL이 건당 2.3~2.4배다
+- 사전 등록대로 `(tx_id)` 색인을 빼고 다시 쟀다. 이 창은 다른 작업으로 기준선 자체가 느려졌고(트리거 없는 p50 0.129 → 0.202 ms) c = 8은 load1 > 12라 오염으로 표시한다. 깨끗한 c = 1에서도 p50 +49.0%·p99 +45.4%로 여전히 반증이다. 색인 하나로는 비용이 줄지 않았다
+- 그래서 등록한 마지막 단계대로 재고 2개 테이블(`inventory_capacity_adjustment`, `inventory_transfer`)을 대상에서 뺐다(V9 수정, 이 PR의 미병합 마이그레이션). `(tx_id)` 색인은 뺀 효과가 측정되지 않았고 ADR-0067식 cursor가 쓰므로 되돌려 둔다. 남은 6개는 운영자 예외 조치라 요청 경로의 쓰기가 아니다
+- 한계: advisory lock 2개, HTTP·앱 시간이 빠진 DB 단독 쓰기라 실제 요청 하나에서의 비율은 이보다 작다. 판정은 등록한 DB 단독 임계로 했다
 
 ### 변이 확인
 
@@ -375,10 +375,10 @@ run별 값(트리거 무 → 유, p50 / p99 ms): 기본 c = 1은 0.123 / 0.368 �
 
 ## 해석
 
-- 현행의 가장 큰 위험은 유실보다 넓다. SMTP가 멈추면 메일 요청 10건이 DB 연결 풀 전체를 쥐어 무관한 API까지 503이 된다. 원인은 Spring `afterCommit`이 연결 반환 전에 실행되는 데 있고, timeout(A1)은 그 시간을 5초로 줄일 뿐이다. 연결 반환 뒤 전송(A1b)이 이 결합을 끊는다.
-- 유실은 내구성 있는 기록 없이는 막을 수 없다. A0·A1·A1b·A3는 커밋 직후 종료와 SMTP 오류에서 모두 잃었고(A1b는 C1 60/60, C3 60/60), A2만 0건이었다. A3는 요청 지연을 줄이지만 유실을 그대로 두고 스레드를 무제한으로 만든다.
-- A2의 비용은 전달 지연(정상 p95 약 2.4초)과 응답 유실 시 중복 1통(앞 링크 무효)이다. 유실(A1b 120/120)과 맞바꾸는 값이므로 A2를 기본값으로 둔다(H19·H20 성립 시 채택 규칙).
-- 감사 트리거의 비용은 원본 쓰기 하나만 보면 작지 않다(재고 조정 p99 +45%). 운영자 조치처럼 드문 쓰기에만 걸 값이다.
+- 현행의 가장 큰 위험은 유실보다 넓다. SMTP가 멈추면 메일 요청 10건이 DB 연결 풀 전체를 쥐어 무관한 API까지 503이 된다. 원인은 Spring `afterCommit`이 연결 반환 전에 실행되는 데 있고, timeout(A1)은 그 시간을 5초로 줄일 뿐이다. 연결 반환 뒤 전송(A1b)이 이 결합을 끊는다
+- 유실은 내구성 있는 기록 없이는 막을 수 없다. A0·A1·A1b·A3는 커밋 직후 종료와 SMTP 오류에서 모두 잃었고(A1b는 C1 60/60, C3 60/60), A2만 0건이었다. A3는 요청 지연을 줄이지만 유실을 그대로 두고 스레드를 무제한으로 만든다
+- A2의 비용은 전달 지연(정상 p95 약 2.4초)과 응답 유실 시 중복 1통(앞 링크 무효)이다. 유실(A1b 120/120)과 맞바꾸는 값이므로 A2를 기본값으로 둔다(H19·H20 성립 시 채택 규칙)
+- 감사 트리거의 비용은 원본 쓰기 하나만 보면 작지 않다(재고 조정 p99 +45%). 운영자 조치처럼 드문 쓰기에만 걸 값이다
 
 ## 사후 정정: 원장 분개 제외 (부모 검토, 2026-11-27)
 
@@ -386,18 +386,18 @@ run별 값(트리거 무 → 유, p50 / p99 ms): 기본 c = 1은 0.123 / 0.368 �
 
 ## 결정 (ADR-0102, D-181)
 
-- 기본값: 알림 outbox(A2), `ATLAS_ACCOUNT_NOTIFICATION_OUTBOX_ENABLED` 기본 `true`. 사전 등록 채택 규칙(H19·H20 성립)에 따름. SMTP timeout 5초는 그대로 기본이다.
-- 되돌림 스위치: 플래그 `false`이면 A1b(커밋 뒤, 연결 반환 뒤 요청 스레드에서 전송). 이 경로는 풀 고갈은 없지만 커밋 직후 종료·SMTP 오류에서 메일을 잃는다(A1b C1 60/60, C3 60/60).
-- 기각: A3(Spring 내부 이벤트).
-- 감사: 사용자 지시(2026-11-27, "감사 도메인 이벤트 로그는 필요해 도입해도 괜찮아")로 통합 감사·도메인 이벤트 로그를 V9에 도입(항상 켜짐, 운영자 조치 6개 테이블, 원장·재고 제외).
+- 기본값: 알림 outbox(A2), `ATLAS_ACCOUNT_NOTIFICATION_OUTBOX_ENABLED` 기본 `true`. 사전 등록 채택 규칙(H19·H20 성립)에 따름. SMTP timeout 5초는 그대로 기본이다
+- 되돌림 스위치: 플래그 `false`이면 A1b(커밋 뒤, 연결 반환 뒤 요청 스레드에서 전송). 이 경로는 풀 고갈은 없지만 커밋 직후 종료·SMTP 오류에서 메일을 잃는다(A1b C1 60/60, C3 60/60)
+- 기각: A3(Spring 내부 이벤트)
+- 감사: 사용자 지시(2026-11-27, "감사 도메인 이벤트 로그는 필요해 도입해도 괜찮아")로 통합 감사·도메인 이벤트 로그를 V9에 도입(항상 켜짐, 운영자 조치 6개 테이블, 원장·재고 제외)
 
 ## 한계
 
-- 단일 호스트, 가짜 SMTP, 시간 값은 맥락용. `eps-pg` 컨테이너가 떠 있던 창이다(위 결과 머리말).
-- C1의 A0·A1은 풀 고갈 때문에 run당 커밋이 10건이라 표본이 30건이다.
-- A1·A2 jar는 최종 커밋 이전(2ece01e5)이다. 그 뒤의 변경은 현행 경로의 전송 위치(A1b로 따로 측정), 감사 로그(시험·별도 측정), outbox 기본값 전환(설정 기본값만, 시험 MD1~MD3)이고 outbox 경로 코드는 같다. 기본값을 켠 jar로 C1~C6을 다시 돌리지는 않았다.
-- 감사 로그의 소비자(cursor, relay)와 조회 API는 만들지 않았다. 질의는 운영 문서의 SQL이다.
-- 실제 메일 제공자, 다중 인스턴스 worker 경합, 운영 부하에서의 로그 증가 속도는 재지 않았다.
+- 단일 호스트, 가짜 SMTP, 시간 값은 맥락용. `eps-pg` 컨테이너가 떠 있던 창이다(위 결과 머리말)
+- C1의 A0·A1은 풀 고갈 때문에 run당 커밋이 10건이라 표본이 30건이다
+- A1·A2 jar는 최종 커밋 이전(2ece01e5)이다. 그 뒤의 변경은 현행 경로의 전송 위치(A1b로 따로 측정), 감사 로그(시험·별도 측정), outbox 기본값 전환(설정 기본값만, 시험 MD1~MD3)이고 outbox 경로 코드는 같다. 기본값을 켠 jar로 C1~C6을 다시 돌리지는 않았다
+- 감사 로그의 소비자(cursor, relay)와 조회 API는 만들지 않았다. 질의는 운영 문서의 SQL이다
+- 실제 메일 제공자, 다중 인스턴스 worker 경합, 운영 부하에서의 로그 증가 속도는 재지 않았다
 
 ## 주장 표
 
@@ -422,11 +422,11 @@ run별 값(트리거 무 → 유, p50 / p99 ms): 기본 c = 1은 0.123 / 0.368 �
 
 ### 구성
 
-- jar 4개: A0 = `origin/main` d2c8395f의 bootJar, A3 = 같은 기준 + 아래 A3 패치, A1·A2 = 이 브랜치 커밋 2ece01e5의 bootJar(A2는 `--atlas.account.notification.outbox.enabled=true --atlas.account.notification.lease-duration=PT30S`), A1b = 커밋 fcc6c55f의 bootJar.
-- 공통 실행 인자: `--management.endpoints.web.exposure.include=health,prometheus --atlas.auth.throttle.origin-limit=1000000 --atlas.auth.throttle.subject-limit=1000 --atlas.admission.expiry-poll-interval=PT24H --atlas.orders.expiry-poll-interval=PT24H --atlas.payment.paypal.webhook-retry.worker.enabled=false`, 환경 변수 `ATLAS_PAYMENT_PROVIDER=disabled SPRING_MAIL_HOST=127.0.0.1 SPRING_MAIL_PORT=<가짜 SMTP>`, DB URL에 `statement_timeout=30000, idle_in_transaction_session_timeout=60000, lock_timeout=5000`, `-Xms768m -Xmx768m`.
-- PostgreSQL: `docker run -d --label atlasexp=notify -e POSTGRES_USER=atlas -e POSTGRES_PASSWORD=... -e POSTGRES_DB=atlas postgres:18.6`, 안마다 `DROP DATABASE atlas WITH (FORCE); CREATE DATABASE atlas`로 새로 만들고 앱 기동 때 Flyway가 스키마를 만든다.
-- 구동기(Python): 안마다 앱을 한 번 띄우고 C4 → C6 → C3 → C2 → C1(→ C5) 순서로 run 3회씩. 가입 요청은 `POST /api/auth/signup`(`{"email","password"}`), 이메일은 `c<칸>-<안>-r<run>-<i>@example.com`. 지연은 요청 시작부터 응답까지의 벽시계 시간, 전달 시간은 요청 시작부터 가짜 SMTP가 메일 본문을 받은 시각까지. 유실 = 커밋된 계정 수(`user_account`에서 접두어로 셈) − 메일을 받은 서로 다른 수신자 수. 중복 = 수신자별 (메일 수 − 1)의 합. 토큰 확인은 수신자별 마지막 토큰으로 `POST /api/auth/verify-email`(204 성공). C2의 SMTP 대기 스레드는 10초 시점 `jcmd <pid> Thread.print`에서 스택에 `SMTPTransport`가 있는 스레드를 이름 접두어별로 셌다. 모든 run 옆에 load1, 잠금 소유자, 다른 라벨 컨테이너를 기록했다.
-- 잠금: 안마다 `measure-lock.sh acquire notify 40`을 (다시) 잡고 돌렸다.
+- jar 4개: A0 = `origin/main` d2c8395f의 bootJar, A3 = 같은 기준 + 아래 A3 패치, A1·A2 = 이 브랜치 커밋 2ece01e5의 bootJar(A2는 `--atlas.account.notification.outbox.enabled=true --atlas.account.notification.lease-duration=PT30S`), A1b = 커밋 fcc6c55f의 bootJar
+- 공통 실행 인자: `--management.endpoints.web.exposure.include=health,prometheus --atlas.auth.throttle.origin-limit=1000000 --atlas.auth.throttle.subject-limit=1000 --atlas.admission.expiry-poll-interval=PT24H --atlas.orders.expiry-poll-interval=PT24H --atlas.payment.paypal.webhook-retry.worker.enabled=false`, 환경 변수 `ATLAS_PAYMENT_PROVIDER=disabled SPRING_MAIL_HOST=127.0.0.1 SPRING_MAIL_PORT=<가짜 SMTP>`, DB URL에 `statement_timeout=30000, idle_in_transaction_session_timeout=60000, lock_timeout=5000`, `-Xms768m -Xmx768m`
+- PostgreSQL: `docker run -d --label atlasexp=notify -e POSTGRES_USER=atlas -e POSTGRES_PASSWORD=... -e POSTGRES_DB=atlas postgres:18.6`, 안마다 `DROP DATABASE atlas WITH (FORCE); CREATE DATABASE atlas`로 새로 만들고 앱 기동 때 Flyway가 스키마를 만든다
+- 구동기(Python): 안마다 앱을 한 번 띄우고 C4 → C6 → C3 → C2 → C1(→ C5) 순서로 run 3회씩. 가입 요청은 `POST /api/auth/signup`(`{"email","password"}`), 이메일은 `c<칸>-<안>-r<run>-<i>@example.com`. 지연은 요청 시작부터 응답까지의 벽시계 시간, 전달 시간은 요청 시작부터 가짜 SMTP가 메일 본문을 받은 시각까지. 유실 = 커밋된 계정 수(`user_account`에서 접두어로 셈) − 메일을 받은 서로 다른 수신자 수. 중복 = 수신자별 (메일 수 − 1)의 합. 토큰 확인은 수신자별 마지막 토큰으로 `POST /api/auth/verify-email`(204 성공). C2의 SMTP 대기 스레드는 10초 시점 `jcmd <pid> Thread.print`에서 스택에 `SMTPTransport`가 있는 스레드를 이름 접두어별로 셌다. 모든 run 옆에 load1, 잠금 소유자, 다른 라벨 컨테이너를 기록했다
+- 잠금: 안마다 `measure-lock.sh acquire notify 40`을 (다시) 잡고 돌렸다
 
 ### 가짜 SMTP 서버(`fake_smtp.py`, 요지)
 

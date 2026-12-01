@@ -1,6 +1,6 @@
 # EXP-116: 추가 전용이라고 문서화된 감사·이벤트 테이블의 운영 변경 사용처를 세고, 사용처가 없는 곳에 DB 가드를 둔다
 
-- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 비용은 칸마다 깨끗한 쌍 5~6개). 가설·반증 조건은 첫 시간 측정 전에 커밋했고(이 브랜치의 첫 커밋), 깨끗한 run 조건 수정과 두 번째 시도 규칙도 각각 그 측정 전에 커밋했다.
+- 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 비용은 칸마다 깨끗한 쌍 5~6개). 가설·반증 조건은 첫 시간 측정 전에 커밋했고(이 브랜치의 첫 커밋), 깨끗한 run 조건 수정과 두 번째 시도 규칙도 각각 그 측정 전에 커밋했다
 - 날짜: 2026-11-27
 - 관련: [#720](https://github.com/Neo1228/ATLAS/issues/720), [EXP-113](EXP-113-account-notification-delivery-and-audit-stream.md)(#718, 전수 조사에서 발견), [EXP-111](EXP-111-ledger-integrity-durability.md)(V7 가드와 비용 임계), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md), [ADR-0105](../02-decisions/adr/ADR-0105-audit-table-append-only-guards.md), D-184, INV-006
 
@@ -29,8 +29,8 @@
 | `payment_recovery_operator_action` | ADR-0102(감사 원본) | 없음 / 없음 | 0 | 0 | 0 | 4 | ✓ V11 가드 |
 | `order_inventory_event` | ADR-0067("append-only 이벤트 로그") | 없음 / 없음 | 0 | 0 | 0 | 0 | ✓ V11 가드 |
 
-- 운영 UPDATE 4건은 모두 `PayPalWebhookRetryRepository`의 시도 이력 종결(`outcome`·`finished_at` 기록)이고 V1 트리거가 허용하는 유일한 전이다. 그래서 이 테이블은 "추가 전용"이 아니라 "한 번 종결되는 이력"이며 문서를 고친다. 결정 로그 D-116은 소급 수정하지 않고 D-184와 ADR-0032에 바로잡는다.
-- 시험의 정리 DELETE 6건(위 두 테이블)은 가드가 생기면 행이 있을 때 실패한다. 원장과 같은 시험 전용 경로(`session_replication_role = replica`)로 옮기고, 이름이 원장에 묶인 `LedgerTestReset`을 `AppendOnlyTestReset`으로 바꾼다.
+- 운영 UPDATE 4건은 모두 `PayPalWebhookRetryRepository`의 시도 이력 종결(`outcome`·`finished_at` 기록)이고 V1 트리거가 허용하는 유일한 전이다. 그래서 이 테이블은 "추가 전용"이 아니라 "한 번 종결되는 이력"이며 문서를 고친다. 결정 로그 D-116은 소급 수정하지 않고 D-184와 ADR-0032에 바로잡는다
+- 시험의 정리 DELETE 6건(위 두 테이블)은 가드가 생기면 행이 있을 때 실패한다. 원장과 같은 시험 전용 경로(`session_replication_role = replica`)로 옮기고, 이름이 원장에 묶인 `LedgerTestReset`을 `AppendOnlyTestReset`으로 바꾼다
 
 ## 대안
 
@@ -43,16 +43,16 @@
 
 ## 측정 방법 (H4·H5)
 
-- 환경: Colima VM 위 `postgres:18.6` 컨테이너 하나(라벨 `atlasexp=audit720`), 같은 컨테이너 안의 `pgbench`. V1~V11 SQL을 순서대로 적용한 DB.
-- 칸: 표 2개(`order_inventory_event`, `inventory_capacity_adjustment`) × 동시성 c = 1, 8 × 암 2개.
-- 암: 무 = 그 표의 V11 트리거 2개를 `DROP TRIGGER`(V11 이전 상태), 유 = V11과 같은 `CREATE TRIGGER`. 같은 DB·같은 창에서 run마다 바꾼다.
-- `order_inventory_event`: 운영에서 가장 자주 쓰는 가드 대상이다(예약 workflow 상태 전이마다 V1 트리거가 한 행, 주문마다 여러 행. 재고 조정은 판매자 요청, 나머지는 운영자 조치). 문장은 V1 `order_inventory_record_workflow_event()`의 INSERT와 같은 꼴(`workflow_id`마다 `MAX(aggregate_version) + 1`, `workflow_id = gen_random_uuid()`).
-- `inventory_capacity_adjustment`: EXP-113 H21과 같은 `CapacityAdjustmentRepository.record` CTE(`inventory_pool` UPDATE + 조정 INSERT, `sku_id = 'sku-' || :client_id`, 멱등 키 `gen_random_uuid()::text`, delta 1). 재고 풀 16행은 준비 단계에서 `session_replication_role = replica`로 넣는다(측정 문장은 기본 모드).
-- run: 3초 데우기(버림) → `CHECKPOINT` → LSN 기록 → `pgbench -n -M prepared -c <c> -j <c> -T 10 --log` → LSN 기록. 지표는 로그 3열(마이크로초)의 중앙값·99번째 값, 처리량, run 앞뒤 LSN 차이 ÷ 처리 건수(WAL B/건).
-- 순서: 라운드마다 홀수는 무 → 유, 짝수는 유 → 무. 라운드 안에서 표·c 순서는 고정.
-- 깨끗한 run: run 시작 시 `load1 ≤ 12`, 다른 태그의 라벨 컨테이너가 있으면 run 직전 `docker stats --no-stream` 한 번에서 그 컨테이너들의 CPU가 모두 5% 미만, 실패 트랜잭션 0(첫 등록의 "다른 태그의 라벨 컨테이너 없음"을 첫 시간 측정 전에 이렇게 고쳤다. 다른 에이전트의 컨테이너가 쉬는 채로 떠 있어 부하가 아닌데도 모든 run을 버리게 되기 때문이다). 한 칸에서 같은 라운드의 두 암이 모두 깨끗해야 그 라운드 쌍을 쓴다. 깨끗한 쌍이 칸마다 3개 모일 때까지 최대 6라운드를 돈다. 6라운드 안에 3개가 안 모이면 그 칸은 판정하지 않고 그렇게 적는다.
-- 잠금: 시간 측정 전체를 `measure-lock.sh acquire audit720 40` 아래에서 돌린다.
-- 두 번째 시도(2026-11-28 00:30, 첫 시도 결과를 본 뒤 두 번째 시도 전에 커밋): 첫 시도(라운드 1~6, 2026-11-27 23:55~2026-11-28 00:11, 48 run)는 모든 run이 `load1` 12.56~25.31로 깨끗한 run 조건을 못 지켜 판정에서 뺀다(다른 에이전트의 Gradle 시험과 부하 컨테이너가 같은 호스트에서 돌았다). 같은 규칙으로 라운드 7~12를 다시 돈다. 바뀌는 것은 두 가지뿐이다. run 앞에서 `load1 ≤ 12`가 될 때까지 최대 10분 기다린다(기다림은 판정 규칙을 바꾸지 않는다. 10분이 지나면 그대로 돌리고 오염으로 적는다). 잠금 만료를 넘기지 않도록 3라운드씩 잠금을 따로 잡는다. 그래도 칸마다 깨끗한 쌍이 3개 모이지 않으면 그 칸은 판정하지 않는다.
+- 환경: Colima VM 위 `postgres:18.6` 컨테이너 하나(라벨 `atlasexp=audit720`), 같은 컨테이너 안의 `pgbench`. V1~V11 SQL을 순서대로 적용한 DB
+- 칸: 표 2개(`order_inventory_event`, `inventory_capacity_adjustment`) × 동시성 c = 1, 8 × 암 2개
+- 암: 무 = 그 표의 V11 트리거 2개를 `DROP TRIGGER`(V11 이전 상태), 유 = V11과 같은 `CREATE TRIGGER`. 같은 DB·같은 창에서 run마다 바꾼다
+- `order_inventory_event`: 운영에서 가장 자주 쓰는 가드 대상이다(예약 workflow 상태 전이마다 V1 트리거가 한 행, 주문마다 여러 행. 재고 조정은 판매자 요청, 나머지는 운영자 조치). 문장은 V1 `order_inventory_record_workflow_event()`의 INSERT와 같은 꼴(`workflow_id`마다 `MAX(aggregate_version) + 1`, `workflow_id = gen_random_uuid()`)
+- `inventory_capacity_adjustment`: EXP-113 H21과 같은 `CapacityAdjustmentRepository.record` CTE(`inventory_pool` UPDATE + 조정 INSERT, `sku_id = 'sku-' || :client_id`, 멱등 키 `gen_random_uuid()::text`, delta 1). 재고 풀 16행은 준비 단계에서 `session_replication_role = replica`로 넣는다(측정 문장은 기본 모드)
+- run: 3초 데우기(버림) → `CHECKPOINT` → LSN 기록 → `pgbench -n -M prepared -c <c> -j <c> -T 10 --log` → LSN 기록. 지표는 로그 3열(마이크로초)의 중앙값·99번째 값, 처리량, run 앞뒤 LSN 차이 ÷ 처리 건수(WAL B/건)
+- 순서: 라운드마다 홀수는 무 → 유, 짝수는 유 → 무. 라운드 안에서 표·c 순서는 고정
+- 깨끗한 run: run 시작 시 `load1 ≤ 12`, 다른 태그의 라벨 컨테이너가 있으면 run 직전 `docker stats --no-stream` 한 번에서 그 컨테이너들의 CPU가 모두 5% 미만, 실패 트랜잭션 0(첫 등록의 "다른 태그의 라벨 컨테이너 없음"을 첫 시간 측정 전에 이렇게 고쳤다. 다른 에이전트의 컨테이너가 쉬는 채로 떠 있어 부하가 아닌데도 모든 run을 버리게 되기 때문이다). 한 칸에서 같은 라운드의 두 암이 모두 깨끗해야 그 라운드 쌍을 쓴다. 깨끗한 쌍이 칸마다 3개 모일 때까지 최대 6라운드를 돈다. 6라운드 안에 3개가 안 모이면 그 칸은 판정하지 않고 그렇게 적는다
+- 잠금: 시간 측정 전체를 `measure-lock.sh acquire audit720 40` 아래에서 돌린다
+- 두 번째 시도(2026-11-28 00:30, 첫 시도 결과를 본 뒤 두 번째 시도 전에 커밋): 첫 시도(라운드 1~6, 2026-11-27 23:55~2026-11-28 00:11, 48 run)는 모든 run이 `load1` 12.56~25.31로 깨끗한 run 조건을 못 지켜 판정에서 뺀다(다른 에이전트의 Gradle 시험과 부하 컨테이너가 같은 호스트에서 돌았다). 같은 규칙으로 라운드 7~12를 다시 돈다. 바뀌는 것은 두 가지뿐이다. run 앞에서 `load1 ≤ 12`가 될 때까지 최대 10분 기다린다(기다림은 판정 규칙을 바꾸지 않는다. 10분이 지나면 그대로 돌리고 오염으로 적는다). 잠금 만료를 넘기지 않도록 3라운드씩 잠금을 따로 잡는다. 그래도 칸마다 깨끗한 쌍이 3개 모이지 않으면 그 칸은 판정하지 않는다
 
 ## 가설과 반증 조건
 
@@ -71,9 +71,9 @@ p99와 WAL B/건은 맥락으로만 적고 판정에 쓰지 않는다(EXP-111과
 
 ### 조건
 
-- 호스트: Apple M3 Pro(`Mac15,6`), Colima VM aarch64 8 vCPU·13 GiB, `postgres:18.6` 컨테이너 하나와 그 안의 `pgbench`. 측정 DB는 V1~V11을 순서대로 적용한 것이고 측정 뒤 컨테이너를 `-v`로 지웠다.
-- 첫 시도(라운드 1~6, 2026-11-27 23:55~2026-11-28 00:11, 48 run): 모든 run이 `load1` 12.56~25.31(중앙값 19.70)로 깨끗한 run 조건을 못 지켰다. 다른 에이전트의 부하 컨테이너(CPU 최대 118.7%)와 Gradle 시험이 같은 호스트에서 돌았다. 등록한 대로 판정에서 뺐다. 참고로 같은 창의 암별 p50 중앙값은 이벤트 로그 c = 1 0.654 / 0.683 ms, c = 8 1.058 / 1.656 ms, 재고 조정 c = 1 0.795 / 0.703 ms, c = 8 2.467 / 2.849 ms이고 run 사이 범위가 차이보다 넓다(예: 재고 조정 c = 8 무 1.056~13.790 ms).
-- 두 번째 시도(라운드 7~12, 2026-11-28 00:38~00:51, 48 run): 잠금 `audit720` 아래, 3라운드씩 두 번 잡았다. 잡을 때 `measure-lock.sh status`의 라벨 컨테이너는 `audit720` 하나였다. 48 run 중 46 run이 깨끗했고 2 run(라운드 11 이벤트 로그 c = 1 유, 라운드 12 이벤트 로그 c = 8 무)은 run 도중 뜬 다른 라벨 컨테이너의 CPU가 5.8%, 15.1%라 오염이다. 실패 트랜잭션은 96 run 모두 0이다.
+- 호스트: Apple M3 Pro(`Mac15,6`), Colima VM aarch64 8 vCPU·13 GiB, `postgres:18.6` 컨테이너 하나와 그 안의 `pgbench`. 측정 DB는 V1~V11을 순서대로 적용한 것이고 측정 뒤 컨테이너를 `-v`로 지웠다
+- 첫 시도(라운드 1~6, 2026-11-27 23:55~2026-11-28 00:11, 48 run): 모든 run이 `load1` 12.56~25.31(중앙값 19.70)로 깨끗한 run 조건을 못 지켰다. 다른 에이전트의 부하 컨테이너(CPU 최대 118.7%)와 Gradle 시험이 같은 호스트에서 돌았다. 등록한 대로 판정에서 뺐다. 참고로 같은 창의 암별 p50 중앙값은 이벤트 로그 c = 1 0.654 / 0.683 ms, c = 8 1.058 / 1.656 ms, 재고 조정 c = 1 0.795 / 0.703 ms, c = 8 2.467 / 2.849 ms이고 run 사이 범위가 차이보다 넓다(예: 재고 조정 c = 8 무 1.056~13.790 ms)
+- 두 번째 시도(라운드 7~12, 2026-11-28 00:38~00:51, 48 run): 잠금 `audit720` 아래, 3라운드씩 두 번 잡았다. 잡을 때 `measure-lock.sh status`의 라벨 컨테이너는 `audit720` 하나였다. 48 run 중 46 run이 깨끗했고 2 run(라운드 11 이벤트 로그 c = 1 유, 라운드 12 이벤트 로그 c = 8 무)은 run 도중 뜬 다른 라벨 컨테이너의 CPU가 5.8%, 15.1%라 오염이다. 실패 트랜잭션은 96 run 모두 0이다
 
 ### 쓰기 비용 (H4·H5, 두 번째 시도의 깨끗한 쌍)
 
@@ -86,9 +86,9 @@ p99와 WAL B/건은 맥락으로만 적고 판정에 쓰지 않는다(EXP-111과
 | `inventory_capacity_adjustment` | 1 | 6(7~12) | 0.207 / 0.205 | -0.002 ms(-1.0%) | 0.916 / 0.761 | 3,903 / 4,092 | 2,651 / 2,044 | 6.81~11.96 | ✓ 임계 안 |
 | `inventory_capacity_adjustment` | 8 | 6(7~12) | 0.483 / 0.446 | -0.038 ms(-7.8%) | 3.818 / 2.167 | 11,485 / 14,769 | 2,346 / 1,825 | 6.02~11.11 | ✓ 임계 안 |
 
-- 등록한 "깨끗한 쌍 3개가 모이면 멈춘다"를 엄격히 따라 라운드 7~9만 쓰면 p50 차이는 이벤트 로그 c = 1 +0.000 ms(+0.0%), c = 8 -0.041 ms(-11.1%), 재고 조정 c = 1 +0.002 ms(+1.1%), c = 8 -0.034 ms(-7.9%)로 판정이 같다. 라운드 10~12는 잠금을 3라운드씩 나눠 잡느라 이미 돌린 run이라 함께 적었다.
-- 차이의 부호가 칸마다 갈리고 크기가 run 사이 흩어짐보다 작다. 예상대로 행 단위 `UPDATE OR DELETE` 트리거와 `TRUNCATE` 트리거는 INSERT에서 발동하지 않으므로 이 측정으로 구분되는 비용이 없다. p99와 WAL B/건은 등록대로 맥락이다(WAL은 run 앞 `CHECKPOINT` 뒤 첫 수정 페이지의 전체 페이지 쓰기가 섞여 run마다 흔들린다).
-- 한계: DB 단독 쓰기(HTTP·앱 시간 없음), 단일 호스트, 10초 run이다. 재고 조정 문장은 앱의 바인드 변수 대신 상수를 썼다(`-M prepared`라 계획은 한 번 만든다).
+- 등록한 "깨끗한 쌍 3개가 모이면 멈춘다"를 엄격히 따라 라운드 7~9만 쓰면 p50 차이는 이벤트 로그 c = 1 +0.000 ms(+0.0%), c = 8 -0.041 ms(-11.1%), 재고 조정 c = 1 +0.002 ms(+1.1%), c = 8 -0.034 ms(-7.9%)로 판정이 같다. 라운드 10~12는 잠금을 3라운드씩 나눠 잡느라 이미 돌린 run이라 함께 적었다
+- 차이의 부호가 칸마다 갈리고 크기가 run 사이 흩어짐보다 작다. 예상대로 행 단위 `UPDATE OR DELETE` 트리거와 `TRUNCATE` 트리거는 INSERT에서 발동하지 않으므로 이 측정으로 구분되는 비용이 없다. p99와 WAL B/건은 등록대로 맥락이다(WAL은 run 앞 `CHECKPOINT` 뒤 첫 수정 페이지의 전체 페이지 쓰기가 섞여 run마다 흔들린다)
+- 한계: DB 단독 쓰기(HTTP·앱 시간 없음), 단일 호스트, 10초 run이다. 재고 조정 문장은 앱의 바인드 변수 대신 상수를 썼다(`-M prepared`라 계획은 한 번 만든다)
 
 run별 값(두 번째 시도, 같은 라운드의 두 암):
 
@@ -121,10 +121,10 @@ run별 값(두 번째 시도, 같은 라운드의 두 암):
 
 ### 거절 (H2)과 고치기 전 실패
 
-- `AuditAppendOnlyGuardIntegrationTest`(새 시험 2개): 8개 테이블 각각에 한 행을 넣고 기본 모드의 슈퍼유저 연결에서 `UPDATE`·`DELETE`·`TRUNCATE` 24문장이 모두 SQLSTATE `P0001`로 거절되고 행 수가 1로 남는다. 롤백 스크립트는 한 트랜잭션 안에서 V11 테이블 6개의 DELETE를 허용하게 하고 V1 행 가드 2개는 남기며 TRUNCATE 가드는 지운다. 트랜잭션을 되돌리면 가드와 행이 그대로다.
-- `SettlementLedgerRoleSeparationIntegrationTest`에 1개 추가: 역할 스크립트를 적용한 런타임 역할이 감사·이벤트 12개에 INSERT 권한은 있고 UPDATE 권한은 없으며 `DELETE`·`TRUNCATE`가 SQLSTATE `42501`이다. 같은 클래스의 기존 시험이 이 역할로 capture·환불·지급 요청·승인·확정을 끝까지 돌린다(이 흐름은 감사 테이블에 쓰지 않으므로 감사 INSERT 경로는 전체 검사의 기존 시험이 덮는다).
-- 고치기 전: V11 파일을 빼고 역할 스크립트를 `origin/main` 판으로 돌린 같은 시험은 `AuditAppendOnlyGuardIntegrationTest` 2개 중 2개, `SettlementLedgerRoleSeparationIntegrationTest` 4개 중 1개(새 시험)가 실패했다(`Expecting code to raise a throwable`). 되돌린 뒤 세 클래스(`DomainAuditEventIntegrationTest` 포함) 8개 모두 통과했다.
-- 운영 가이드의 확인 질의는 측정 DB에서 14행, 모두 `O`였다.
+- `AuditAppendOnlyGuardIntegrationTest`(새 시험 2개): 8개 테이블 각각에 한 행을 넣고 기본 모드의 슈퍼유저 연결에서 `UPDATE`·`DELETE`·`TRUNCATE` 24문장이 모두 SQLSTATE `P0001`로 거절되고 행 수가 1로 남는다. 롤백 스크립트는 한 트랜잭션 안에서 V11 테이블 6개의 DELETE를 허용하게 하고 V1 행 가드 2개는 남기며 TRUNCATE 가드는 지운다. 트랜잭션을 되돌리면 가드와 행이 그대로다
+- `SettlementLedgerRoleSeparationIntegrationTest`에 1개 추가: 역할 스크립트를 적용한 런타임 역할이 감사·이벤트 12개에 INSERT 권한은 있고 UPDATE 권한은 없으며 `DELETE`·`TRUNCATE`가 SQLSTATE `42501`이다. 같은 클래스의 기존 시험이 이 역할로 capture·환불·지급 요청·승인·확정을 끝까지 돌린다(이 흐름은 감사 테이블에 쓰지 않으므로 감사 INSERT 경로는 전체 검사의 기존 시험이 덮는다)
+- 고치기 전: V11 파일을 빼고 역할 스크립트를 `origin/main` 판으로 돌린 같은 시험은 `AuditAppendOnlyGuardIntegrationTest` 2개 중 2개, `SettlementLedgerRoleSeparationIntegrationTest` 4개 중 1개(새 시험)가 실패했다(`Expecting code to raise a throwable`). 되돌린 뒤 세 클래스(`DomainAuditEventIntegrationTest` 포함) 8개 모두 통과했다
+- 운영 가이드의 확인 질의는 측정 DB에서 14행, 모두 `O`였다
 
 ### 변이 확인 (H6)
 
@@ -167,7 +167,7 @@ run별 값(두 번째 시도, 같은 라운드의 두 암):
 측정·변이 구동 스크립트(`bench.py`, `analyze.py`, `mut.sh`, 사용처 집계 `count.py`)와 원자료(`results.tsv`)는 커밋하지 않았다. 방법과 모든 매개변수는 위 "측정 방법"과 이 절에 있다.
 
 - 측정 문장(이벤트 로그): `WITH k AS (SELECT gen_random_uuid() AS w) INSERT INTO order_inventory_event (workflow_id, order_id, aggregate_version, event_type, last_error_code) SELECT k.w, k.w, COALESCE(MAX(e.aggregate_version), 0) + 1, 'RESERVATION_RESERVED', NULL FROM k LEFT JOIN order_inventory_event e ON e.workflow_id = k.w GROUP BY k.w;`
-- 측정 문장(재고 조정): `CapacityAdjustmentRepository.record`의 CTE에서 delta = 1, `seller_id`·`location_id` 고정 UUID, `sku_id = 'sku-' || :client_id`, 멱등 키 `gen_random_uuid()::text`, 사유 `'bench'`. 재고 풀은 `sku-0`~`sku-15` 16행(`session_replication_role = replica`로 준비).
-- 암 전환: 무 = `DROP TRIGGER IF EXISTS <표>_append_only ON <표>; DROP TRIGGER IF EXISTS <표>_no_truncate ON <표>;`, 유 = 같은 두 줄 뒤 V11과 같은 `CREATE TRIGGER` 두 문장. 전환마다 `pg_trigger`의 트리거 수(0 또는 2)를 확인했다.
-- run: `pgbench -n -M prepared -c <c> -j <c> -T 3`(데우기, 버림) → `CHECKPOINT` → `pg_current_wal_lsn()` → `pgbench -n -M prepared -c <c> -j <c> -T 10 --log --log-prefix=<id>` → `pg_wal_lsn_diff`. p50·p99는 로그 3열(마이크로초)을 정렬한 중앙값과 `floor(0.99 n)`번째 값.
-- 오염 판정 입력: run 직전 호스트 `sysctl -n vm.loadavg` 첫 값, `docker ps --filter label=atlasexp` 중 태그가 `audit720`이 아닌 컨테이너의 `docker stats --no-stream` CPU 최댓값, pgbench의 `number of failed transactions`.
+- 측정 문장(재고 조정): `CapacityAdjustmentRepository.record`의 CTE에서 delta = 1, `seller_id`·`location_id` 고정 UUID, `sku_id = 'sku-' || :client_id`, 멱등 키 `gen_random_uuid()::text`, 사유 `'bench'`. 재고 풀은 `sku-0`~`sku-15` 16행(`session_replication_role = replica`로 준비)
+- 암 전환: 무 = `DROP TRIGGER IF EXISTS <표>_append_only ON <표>; DROP TRIGGER IF EXISTS <표>_no_truncate ON <표>;`, 유 = 같은 두 줄 뒤 V11과 같은 `CREATE TRIGGER` 두 문장. 전환마다 `pg_trigger`의 트리거 수(0 또는 2)를 확인했다
+- run: `pgbench -n -M prepared -c <c> -j <c> -T 3`(데우기, 버림) → `CHECKPOINT` → `pg_current_wal_lsn()` → `pgbench -n -M prepared -c <c> -j <c> -T 10 --log --log-prefix=<id>` → `pg_wal_lsn_diff`. p50·p99는 로그 3열(마이크로초)을 정렬한 중앙값과 `floor(0.99 n)`번째 값
+- 오염 판정 입력: run 직전 호스트 `sysctl -n vm.loadavg` 첫 값, `docker ps --filter label=atlasexp` 중 태그가 `audit720`이 아닌 컨테이너의 `docker stats --no-stream` CPU 최댓값, pgbench의 `number of failed transactions`

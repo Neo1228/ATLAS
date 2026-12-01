@@ -1,7 +1,7 @@
 # EXP-104: EXP-095가 남긴 장애 칸(음성 대조군 결함·정지 없는 교차 중복·PT15S 경계·고부하 PT30S·약한 주입)을 닫는다
 
 - 질문: [EXP-095](EXP-095-fault-injection-deep-cells.md)가 "확인하지 못함"·"실행하지 않음"으로 남긴 칸을 각각 (1) 실행으로 확인하거나 (2) 하지 않기로 결정하거나 (3) 이 환경에서 못 하는 증거를 붙여 끝낼 수 있는가?
-- 상태: **실행 완료(부분 실행 세 라운드, 칸별 끝 상태는 아래 "종결 표").** "사전 등록" 절까지(문제 한 문장~계획과 교란)는 가동 전 별도 커밋 `f555c52f`에서 쓴 것이며 그대로 두었다. 결과는 그 아래 절에 있다.
+- 상태: **실행 완료(부분 실행 세 라운드, 칸별 끝 상태는 아래 "종결 표").** "사전 등록" 절까지(문제 한 문장~계획과 교란)는 가동 전 별도 커밋 `f555c52f`에서 쓴 것이며 그대로 두었다. 결과는 그 아래 절에 있다
 - 날짜: 2026-11-26
 - 관련: [EXP-095](EXP-095-fault-injection-deep-cells.md), [EXP-085](EXP-085-fault-injection-repeated.md), [EXP-087](EXP-087-fault-injection-network-disk-multi-app.md), [EXP-099](EXP-099-redis-admission-control-test-flake.md), [EXP-068](EXP-068-stage-evidence-map.md)(8단계 표), 이슈 [#669](https://github.com/Neo1228/ATLAS/issues/669), [#667](https://github.com/Neo1228/ATLAS/issues/667), D-164, D-171
 
@@ -11,11 +11,11 @@ EXP-095는 `a-ctl-L7`의 "교차 인스턴스 중복 0"을 검증하는 음성 �
 
 ## 읽고 확인한 사실 (설계 근거, 이번 실행 결과 아님)
 
-- EXP-095 2차 가동 원자료를 읽었다(`a-ctl-L7` 5개). 심은 key의 줄 수는 rep-1·2에서 2, rep-3·4·5에서 1이다. `converge_seconds`는 반응한 두 실행이 2.22초·21.75초, 반응하지 않은 세 실행이 1.43·1.40·1.44초다. 이 상관은 가설 A1을 세우게 한 관찰이며(독립적이지 않음) 인과를 보이지 않는다.
-- location 컨테이너의 access log는 Spring Boot `server.tomcat.accesslog` 기본값으로 켜져 있고 `buffered` 기본값은 true라고 읽었다(확인하지 않음: A1이 확인한다). 러너는 `docker logs`를 심은 호출 직후와 감사가 끝난 뒤 두 번 읽는다.
-- 정지 없는 대조군 rep-2의 교차 key 23개: location A의 호출 쌍은 첫 호출이 201(서버 처리 1.7~3.0초)이고 약 14초 뒤 다른 인스턴스가 같은 key로 200(재생)이다. 같은 실행의 `lease-claims.json`은 `takeover_claims=0`, claim 779건(workflow 560개)이다. 즉 lease 인수가 아니라 "첫 시도의 결과를 못 받은 뒤 recovery worker가 다시 시도"로 읽힌다(가설 B1). 앱 로그에는 호출 실패 줄이 없어(한 인스턴스에서 Hikari 풀 대기 경고만) 앱 쪽 직접 증거는 없다.
-- 앱 설정 기본값: HTTP connect timeout 250ms, read timeout PT2S, 복구 lease 기본 PT30S, 첫 재시도 대기 PT1S, 최대 PT1M(`LocationReservationConfiguration`). 검증 규칙은 `lease/2 > connect + read + 1s`. 앱 1의 location 방향에는 netem 400ms(송신)가 걸리므로 SYN 한 번에 400ms가 더해져 connect timeout 250ms를 넘는다. 이 때문에 앱 1은 netem이 걸린 뒤 새 연결을 만들 수 없을 가능성이 있다(가설 B3 이후 pcap으로 본다).
-- #667의 원래 실패 로그는 `afull_h4.log`·`afull_h4.status`로 /tmp에 남아 있다. 남은 정보는 "테스트 101행 `AssertionFailedError`", "752건 중 1건 실패", 헤드 `7655f063`, 호스트 부하 평균 약 20, 빌드 23분 59초다. 예외 클래스·WARN 줄·XML 결과는 남아 있지 않다.
+- EXP-095 2차 가동 원자료를 읽었다(`a-ctl-L7` 5개). 심은 key의 줄 수는 rep-1·2에서 2, rep-3·4·5에서 1이다. `converge_seconds`는 반응한 두 실행이 2.22초·21.75초, 반응하지 않은 세 실행이 1.43·1.40·1.44초다. 이 상관은 가설 A1을 세우게 한 관찰이며(독립적이지 않음) 인과를 보이지 않는다
+- location 컨테이너의 access log는 Spring Boot `server.tomcat.accesslog` 기본값으로 켜져 있고 `buffered` 기본값은 true라고 읽었다(확인하지 않음: A1이 확인한다). 러너는 `docker logs`를 심은 호출 직후와 감사가 끝난 뒤 두 번 읽는다
+- 정지 없는 대조군 rep-2의 교차 key 23개: location A의 호출 쌍은 첫 호출이 201(서버 처리 1.7~3.0초)이고 약 14초 뒤 다른 인스턴스가 같은 key로 200(재생)이다. 같은 실행의 `lease-claims.json`은 `takeover_claims=0`, claim 779건(workflow 560개)이다. 즉 lease 인수가 아니라 "첫 시도의 결과를 못 받은 뒤 recovery worker가 다시 시도"로 읽힌다(가설 B1). 앱 로그에는 호출 실패 줄이 없어(한 인스턴스에서 Hikari 풀 대기 경고만) 앱 쪽 직접 증거는 없다
+- 앱 설정 기본값: HTTP connect timeout 250ms, read timeout PT2S, 복구 lease 기본 PT30S, 첫 재시도 대기 PT1S, 최대 PT1M(`LocationReservationConfiguration`). 검증 규칙은 `lease/2 > connect + read + 1s`. 앱 1의 location 방향에는 netem 400ms(송신)가 걸리므로 SYN 한 번에 400ms가 더해져 connect timeout 250ms를 넘는다. 이 때문에 앱 1은 netem이 걸린 뒤 새 연결을 만들 수 없을 가능성이 있다(가설 B3 이후 pcap으로 본다)
+- #667의 원래 실패 로그는 `afull_h4.log`·`afull_h4.status`로 $TMPDIR에 남아 있다. 남은 정보는 "테스트 101행 `AssertionFailedError`", "752건 중 1건 실패", 헤드 `7655f063`, 호스트 부하 평균 약 20, 빌드 23분 59초다. 예외 클래스·WARN 줄·XML 결과는 남아 있지 않다
 
 ## 가설 (실행 전에 적음)
 
@@ -86,20 +86,20 @@ EXP-095는 `a-ctl-L7`의 "교차 인스턴스 중복 0"을 검증하는 음성 �
 
 ## 계획과 교란
 
-- 모든 실행은 한 번에 stack 하나(2대 stack은 컨테이너 7개, 사이드카와 hog를 더해 최대 9개: 지시의 6개 상한을 stack 구성상 지키지 못한다. 형제 실험도 같은 구성이었다). 컨테이너·볼륨·네트워크·사이드카는 `atlasexp=t4` 라벨이고 종료 뒤 라벨로 0개를 확인한다.
-- 교란: 호스트 부하(Mac `uptime`과 VM `/proc/loadavg`를 실행 앞뒤에 기록), 공유 Docker VM, hog 자체의 CPU 점유, jar가 같은 빌드(`origin/main` `e0a2660a`), 실행 순서(섞기). 앱 1에만 netem이 걸려 인스턴스 대칭이 아니다.
-- 사전 부검: (1) hog가 너무 세서 stack이 안 뜨면 시작 뒤 hog를 켠다. (2) 새 판정이 기존 줄을 잘못 읽으면 자체 시험과 기존 원자료(`a-ctl-L7` 5개)로 먼저 비교한다. (3) 버퍼 끄기가 줄 형식을 바꾸면 파서가 0줄을 내므로 0줄이면 실패로 처리한다.
-- 되돌리기 시험: 하네스 변경은 새 옵션의 기본값이 기존 동작과 같음을 `origin/main` 사본과 `bash -n`·`selftest`·`cmp`로 확인하고, 실제로 이 PR의 하네스 커밋을 별도 worktree에서 `git revert`해 변경 전 파일과 바이트 단위로 같음을 확인한다.
+- 모든 실행은 한 번에 stack 하나(2대 stack은 컨테이너 7개, 사이드카와 hog를 더해 최대 9개: 지시의 6개 상한을 stack 구성상 지키지 못한다. 형제 실험도 같은 구성이었다). 컨테이너·볼륨·네트워크·사이드카는 `atlasexp=t4` 라벨이고 종료 뒤 라벨로 0개를 확인한다
+- 교란: 호스트 부하(Mac `uptime`과 VM `/proc/loadavg`를 실행 앞뒤에 기록), 공유 Docker VM, hog 자체의 CPU 점유, jar가 같은 빌드(`origin/main` `e0a2660a`), 실행 순서(섞기). 앱 1에만 netem이 걸려 인스턴스 대칭이 아니다
+- 사전 부검: (1) hog가 너무 세서 stack이 안 뜨면 시작 뒤 hog를 켠다. (2) 새 판정이 기존 줄을 잘못 읽으면 자체 시험과 기존 원자료(`a-ctl-L7` 5개)로 먼저 비교한다. (3) 버퍼 끄기가 줄 형식을 바꾸면 파서가 0줄을 내므로 0줄이면 실패로 처리한다
+- 되돌리기 시험: 하네스 변경은 새 옵션의 기본값이 기존 동작과 같음을 `origin/main` 사본과 `bash -n`·`selftest`·`cmp`로 확인하고, 실제로 이 PR의 하네스 커밋을 별도 worktree에서 `git revert`해 변경 전 파일과 바이트 단위로 같음을 확인한다
 
 ## 실제로 한 것과 사전 등록과의 차이
 
 사전 등록(위 절, 커밋 `f555c52f`)은 한 글자도 바꾸지 않았다. 실행은 사전 등록보다 작다. 이유는 아래와 같고, 돌리지 못한 칸은 "종결 표"에서 각각 결정과 재개 조건을 갖는다.
 
-- 매트릭스: `SET=closeout SEED=20261126`으로 한 목록에서 섞은 순서(목록 100줄)를 만들고, 작업 도중 시간 제한 지시로 우선순위 묶음(대조군 `a-ctl-L7`, PT15S 12.5·14·16초, PT30S hog)을 먼저, 나머지를 시간이 되는 만큼 돌렸다. 그래서 칸마다 n이 다르다(표의 n 열이 정본). 한 번에 stack 하나, 실행 앞뒤 `uptime`을 `uptime.log`에 기록했다.
-- 처음 시도한 `SET=closeout`은 목록이 아니라 구형 매트릭스를 돌렸다(`run-expansion-matrix.sh`의 분기 결함). 그 실행(`proxy-none` 2개)은 중단하고 결과를 쓰지 않았으며, 분기를 고친 뒤 처음부터 다시 돌렸다. 중단한 실행의 컨테이너·볼륨·네트워크는 라벨 `atlasexp=t4`로 0개를 확인했다.
-- 약한 hog의 발견: 처음 설계한 hog(`--cpu-shares 8192`, 바쁜 루프 48개)는 이 호스트에서 application에 CPU 기아를 만들지 못했다(실행 중 hog 컨테이너 CPU 650~720%인데도 요청 지연 p50 0.26 대 0.27초, p99 0.91 대 0.96초로 hog 0개와 같음). 그래서 `HOG_SHARES` 옵션을 추가해 weight 65536 팔(`strong`)을 따로 만들었다. 약한 hog 팔의 결과는 "0건"이지만 부하가 실제로 걸리지 않은 대조군이므로 부하 효과의 근거로 쓰지 않는다.
-- 도구 설치: 없음(기존 이미지 `eclipse-temurin:25-jre`, `postgres:18.6`, `alpine:3.21`, `ghcr.io/alexei-led/pumba-alpine-nettools`, `atlasexp-h5-sniffer:1`만 썼다).
-- 하네스 변경(재사용, 저장소에 올림): `compose.yaml`(access log 버퍼 끄기, `LOCATION_ACCESSLOG_BUFFERED`로 되돌릴 수 있음), `run-fault-injection.sh`(`PLANT_DUP`이 줄이 보일 때까지 기다리고 `planted.json`을 쓴다, `HOG`·`HOG_SHARES`·`CONN_TRACE`·`SYN_RESET`, 엄격 창 기록, lease 로그 덤프, 호스트와 location 시계 차이), `run-expansion-matrix.sh`(`SET=closeout`), `audit_invariants.py`(`calls --planted`, 대조군 판정, 엄격 창, 자체 시험 5개 사례 추가), `closeout_tables.py`(분류·표, 자체 시험). 한 번 쓰고 끝난 A1 측정 스크립트 두 개는 올리지 않았고 방법은 "삭제한 파일의 내용"에 있다.
+- 매트릭스: `SET=closeout SEED=20261126`으로 한 목록에서 섞은 순서(목록 100줄)를 만들고, 작업 도중 시간 제한 지시로 우선순위 묶음(대조군 `a-ctl-L7`, PT15S 12.5·14·16초, PT30S hog)을 먼저, 나머지를 시간이 되는 만큼 돌렸다. 그래서 칸마다 n이 다르다(표의 n 열이 정본). 한 번에 stack 하나, 실행 앞뒤 `uptime`을 `uptime.log`에 기록했다
+- 처음 시도한 `SET=closeout`은 목록이 아니라 구형 매트릭스를 돌렸다(`run-expansion-matrix.sh`의 분기 결함). 그 실행(`proxy-none` 2개)은 중단하고 결과를 쓰지 않았으며, 분기를 고친 뒤 처음부터 다시 돌렸다. 중단한 실행의 컨테이너·볼륨·네트워크는 라벨 `atlasexp=t4`로 0개를 확인했다
+- 약한 hog의 발견: 처음 설계한 hog(`--cpu-shares 8192`, 바쁜 루프 48개)는 이 호스트에서 application에 CPU 기아를 만들지 못했다(실행 중 hog 컨테이너 CPU 650~720%인데도 요청 지연 p50 0.26 대 0.27초, p99 0.91 대 0.96초로 hog 0개와 같음). 그래서 `HOG_SHARES` 옵션을 추가해 weight 65536 팔(`strong`)을 따로 만들었다. 약한 hog 팔의 결과는 "0건"이지만 부하가 실제로 걸리지 않은 대조군이므로 부하 효과의 근거로 쓰지 않는다
+- 도구 설치: 없음(기존 이미지 `eclipse-temurin:25-jre`, `postgres:18.6`, `alpine:3.21`, `ghcr.io/alexei-led/pumba-alpine-nettools`, `atlasexp-h5-sniffer:1`만 썼다)
+- 하네스 변경(재사용, 저장소에 올림): `compose.yaml`(access log 버퍼 끄기, `LOCATION_ACCESSLOG_BUFFERED`로 되돌릴 수 있음), `run-fault-injection.sh`(`PLANT_DUP`이 줄이 보일 때까지 기다리고 `planted.json`을 쓴다, `HOG`·`HOG_SHARES`·`CONN_TRACE`·`SYN_RESET`, 엄격 창 기록, lease 로그 덤프, 호스트와 location 시계 차이), `run-expansion-matrix.sh`(`SET=closeout`), `audit_invariants.py`(`calls --planted`, 대조군 판정, 엄격 창, 자체 시험 5개 사례 추가), `closeout_tables.py`(분류·표, 자체 시험). 한 번 쓰고 끝난 A1 측정 스크립트 두 개는 올리지 않았고 방법은 "삭제한 파일의 내용"에 있다
 
 ## 결과 (a) #669 음성 대조군
 
@@ -136,8 +136,8 @@ A3은 사전 예측(줄 수가 15초 뒤보다 적은 실행 ≥ 1)보다 강하
 
 ### 자체 시험과 변이 확인
 
-- `audit_invariants.py selftest`가 대조군 판정 6개 사례를 포함한다: 줄을 본 반응(참), 러너가 줄을 못 봄(거짓), 애플리케이션만 호출한 key(거짓), 아무것도 안 심음(거짓), `planted.json` 없음(거짓), 로그에 줄 없음(거짓). 반응하지 않는 대조군이 실패로 드러나는지는 실제 실행 로그로도 보았다: 실제 실행 로그(위 `a-ctl-L7`)에서 심은 key의 줄을 모두 지운 사본으로 `calls --planted`를 돌리면 종료 코드 3과 "negative control did NOT fire" 메시지가 나오고, 원본 로그로는 종료 코드 0이다.
-- 변이 확인: 판정·분류 규칙 10곳(대조군이 `seen_in_log`를 무시, 외부 key 목록을 무시, `planted.json`이 없을 때 오류, 외부 key 이름 기록 중단, 외부 출처 탐지 끔, 엄격 창 집계 끔, 분류 T·R이 안 붙음, 단일 인스턴스 key를 교차로 셈, 이전 토큰 없는 인수를 인수로 셈)을 복사본에서 하나씩 깨뜨렸고 **10/10에서 자체 시험이 실패**했다. 처음 시도에서 한 변이("빈 key 허용")는 시험을 통과했다(생존). `planted.json` 없음 사례를 추가한 뒤 같은 곳을 깨뜨리는 변이로 바꿔 다시 10/10을 얻었다. 변이는 복사본에만 했고 작업 파일의 자체 시험 두 개(`audit_invariants.py`, `closeout_tables.py`)가 변이 뒤에도 통과함을 확인했다.
+- `audit_invariants.py selftest`가 대조군 판정 6개 사례를 포함한다: 줄을 본 반응(참), 러너가 줄을 못 봄(거짓), 애플리케이션만 호출한 key(거짓), 아무것도 안 심음(거짓), `planted.json` 없음(거짓), 로그에 줄 없음(거짓). 반응하지 않는 대조군이 실패로 드러나는지는 실제 실행 로그로도 보았다: 실제 실행 로그(위 `a-ctl-L7`)에서 심은 key의 줄을 모두 지운 사본으로 `calls --planted`를 돌리면 종료 코드 3과 "negative control did NOT fire" 메시지가 나오고, 원본 로그로는 종료 코드 0이다
+- 변이 확인: 판정·분류 규칙 10곳(대조군이 `seen_in_log`를 무시, 외부 key 목록을 무시, `planted.json`이 없을 때 오류, 외부 key 이름 기록 중단, 외부 출처 탐지 끔, 엄격 창 집계 끔, 분류 T·R이 안 붙음, 단일 인스턴스 key를 교차로 셈, 이전 토큰 없는 인수를 인수로 셈)을 복사본에서 하나씩 깨뜨렸고 **10/10에서 자체 시험이 실패**했다. 처음 시도에서 한 변이("빈 key 허용")는 시험을 통과했다(생존). `planted.json` 없음 사례를 추가한 뒤 같은 곳을 깨뜨리는 변이로 바꿔 다시 10/10을 얻었다. 변이는 복사본에만 했고 작업 파일의 자체 시험 두 개(`audit_invariants.py`, `closeout_tables.py`)가 변이 뒤에도 통과함을 확인했다
 
 ## 결과 (b) 정지 없는 대조군의 교차 인스턴스 중복
 
@@ -204,12 +204,12 @@ A3은 사전 예측(줄 수가 15초 뒤보다 적은 실행 ≥ 1)보다 강하
 
 판정:
 
-- **D1(SYN 드롭이 새 연결을 강제한다): 지지.** 엄격 창 안 `SYN-SENT` 소켓이 모든 실행에서 1 이상이다(위 표). EXP-095의 `e-syn-drop`은 같은 창에서 `SYN-SENT` 0/5였다(established 연결이 재사용돼 새 연결이 없었음). 주입 방식을 바꿔(RST로 연결 풀을 비움) SYN 드롭이 실제로 작동한 것이다. 사전 n=5에 못 미치는 n은 위 표에 적었다. 사전 반증 조건(`SYN-SENT`가 0인 실행 2개 이상)은 관측되지 않았다.
-- **D2(요청 드롭 엄격 창에서 B가 받은 `POST`는 0건): 지지.** 엄격 창 안 begin은 모든 실행에서 0이고 DROP 카운터는 모두 1 이상이다. EXP-095의 "경계 포함 13~24건"은 창 경계(규칙 설치 직전·제거 직후)의 호출이었다: 명목 창에서는 위 표처럼 여전히 29건이 보이므로, 명목 창 기준으로 세던 방식이 주입이 불완전해 보이게 했다. **엄격 창 기준으로 세는 것이 올바른 기준이며, 명목 창 기준(0건)은 폐기한다**(주입 시작·끝에 걸치는 호출은 규칙이 없을 때 도착한 호출이다).
+- **D1(SYN 드롭이 새 연결을 강제한다): 지지.** 엄격 창 안 `SYN-SENT` 소켓이 모든 실행에서 1 이상이다(위 표). EXP-095의 `e-syn-drop`은 같은 창에서 `SYN-SENT` 0/5였다(established 연결이 재사용돼 새 연결이 없었음). 주입 방식을 바꿔(RST로 연결 풀을 비움) SYN 드롭이 실제로 작동한 것이다. 사전 n=5에 못 미치는 n은 위 표에 적었다. 사전 반증 조건(`SYN-SENT`가 0인 실행 2개 이상)은 관측되지 않았다
+- **D2(요청 드롭 엄격 창에서 B가 받은 `POST`는 0건): 지지.** 엄격 창 안 begin은 모든 실행에서 0이고 DROP 카운터는 모두 1 이상이다. EXP-095의 "경계 포함 13~24건"은 창 경계(규칙 설치 직전·제거 직후)의 호출이었다: 명목 창에서는 위 표처럼 여전히 29건이 보이므로, 명목 창 기준으로 세던 방식이 주입이 불완전해 보이게 했다. **엄격 창 기준으로 세는 것이 올바른 기준이며, 명목 창 기준(0건)은 폐기한다**(주입 시작·끝에 걸치는 호출은 규칙이 없을 때 도착한 호출이다)
 
 ## 결과 (e) #667
 
-- **E1: 맞음(예측대로 클래스 이름 없음).** `afull_h4.log`(124줄)에는 `AssertionFailedError`(`RedisStockAdmissionControlTest.java:101`)와 `FAILED` 줄 두 개뿐이고 `RedisConnectionException`·`RedisCommandTimeoutException`·WARN 줄은 0개다(`grep` 실행 결과). 테스트 XML 결과는 로그가 가리키는 요약(`xml 179 tests 1067 fail 1`)뿐이다. 그러므로 원래 실패 사건의 예외 클래스는 영구히 알 수 없다(기록이 없다).
+- **E1: 맞음(예측대로 클래스 이름 없음).** `afull_h4.log`(124줄)에는 `AssertionFailedError`(`RedisStockAdmissionControlTest.java:101`)와 `FAILED` 줄 두 개뿐이고 `RedisConnectionException`·`RedisCommandTimeoutException`·WARN 줄은 0개다(`grep` 실행 결과). 테스트 XML 결과는 로그가 가리키는 요약(`xml 179 tests 1067 fail 1`)뿐이다. 그러므로 원래 실패 사건의 예외 클래스는 영구히 알 수 없다(기록이 없다)
 - **E2: 실행하지 않음, 결정(아래 종결 표 #667).**
 
 이슈 #667 결정(닫는 근거 네 가지):
@@ -227,9 +227,9 @@ A3은 사전 예측(줄 수가 15초 뒤보다 적은 실행 ≥ 1)보다 강하
 
 실행을 모두 마친 뒤에야 "측정 행렬은 호스트 잠금(`measure-lock.sh`)을 잡고 돌린다"는 프로토콜을 받았다. 그래서 위 27개는 **잠금 없이** 돌았다. 이로 인한 사실:
 
-- 내 strong hog 팔(15시 17분~16시 33분)이 같은 시간대 다른 에이전트의 측정에 부하를 더했을 수 있다(그 에이전트들의 값을 보지 않았으므로 영향이 있었다고 확인하지 못했고 없었다고도 말하지 못한다).
-- 반대로 내 값도 다른 에이전트의 부하에 오염됐다. hog가 없는 실행에서 실행 앞 Mac load average가 12를 넘은 것은 모두 **다른 에이전트의 부하**이며 오염으로 표시한다: `a-p15-s13` 3/3 새 실행(25.5, 25.1, 23.9), `a-p15-s15` 3/3 새 실행(44.2, 42.2, 24.1), `e-ctl-none` 2/2(34.0, 46.0), `e-req-drop-strict` 새 실행 1(29.6), `e-syn-reset` 1(30.5, 앞 라운드). hog 팔은 load에 내 hog가 섞여 있어 다른 에이전트의 몫을 가르지 못한다. 특히 `a-ctl-hog-strong-L30`은 Mac load 52.8~58.2·VM load 29~88로 같은 strong hog PT10S 팔(Mac 9.9~26.7)의 두 배 이상이다.
-- 마지막 묶음(`e-ctl-none` 1·`e-syn-reset` 2·`e-req-drop-strict` 2, 5개)은 잠금을 요청했으나 보유자(PoolStarvation)가 17시 13분까지 잡고 있어 내 90분 예산 안에 얻지 못했다. 잠금을 얻기 전에 요청을 취소했고 hog나 stack을 띄우지 않았다. 이 5개는 아래 종결 표에서 잠금 경합을 이유로 다시 결정으로 닫았다.
+- 내 strong hog 팔(15시 17분~16시 33분)이 같은 시간대 다른 에이전트의 측정에 부하를 더했을 수 있다(그 에이전트들의 값을 보지 않았으므로 영향이 있었다고 확인하지 못했고 없었다고도 말하지 못한다)
+- 반대로 내 값도 다른 에이전트의 부하에 오염됐다. hog가 없는 실행에서 실행 앞 Mac load average가 12를 넘은 것은 모두 **다른 에이전트의 부하**이며 오염으로 표시한다: `a-p15-s13` 3/3 새 실행(25.5, 25.1, 23.9), `a-p15-s15` 3/3 새 실행(44.2, 42.2, 24.1), `e-ctl-none` 2/2(34.0, 46.0), `e-req-drop-strict` 새 실행 1(29.6), `e-syn-reset` 1(30.5, 앞 라운드). hog 팔은 load에 내 hog가 섞여 있어 다른 에이전트의 몫을 가르지 못한다. 특히 `a-ctl-hog-strong-L30`은 Mac load 52.8~58.2·VM load 29~88로 같은 strong hog PT10S 팔(Mac 9.9~26.7)의 두 배 이상이다
+- 마지막 묶음(`e-ctl-none` 1·`e-syn-reset` 2·`e-req-drop-strict` 2, 5개)은 잠금을 요청했으나 보유자(PoolStarvation)가 17시 13분까지 잡고 있어 내 90분 예산 안에 얻지 못했다. 잠금을 얻기 전에 요청을 취소했고 hog나 stack을 띄우지 않았다. 이 5개는 아래 종결 표에서 잠금 경합을 이유로 다시 결정으로 닫았다
 
 ### (b) 정지 없는 대조군의 교차 인스턴스 중복, 반복 확대
 
@@ -241,9 +241,9 @@ A3은 사전 예측(줄 수가 15초 뒤보다 적은 실행 ≥ 1)보다 강하
 | `a-ctl-hog-strong-L30`(PT30S, strong hog 48, 정지 없음, **Mac load 52.8~58.2 오염**) | 3 | 52.79 / 54.62 / 58.2 | 28.98 / 38.19 / 88.34 | 3/3 | 260 | 161 | 98 | 0 | 1 | 287 | 3/3 |
 | `a-ctl-L7`·`a-ctl-hog0`·`a-ctl-hog16`·`a-ctl-hog48`(hog 없음 또는 약한 hog, 앞 라운드 값) | 5·1·3·1 | 5.3~10.4 | 3.98~14.74 | **0/10** | 0 | 0 | 0 | 0 | 0 | 0 | 10/10 |
 
-- 보조 관측: `a-ctl-hog-strong` 10/10에서 네 불변식 통과, 이중 201 0, 겹침 key 0, location A 중복 호출 73~182, 수렴 20.1~46.7초. `a-ctl-hog-strong-L30`은 3개 중 **1개가 90초 안에 수렴하지 못했다**(`counts_equal`·`converged` 거짓, `lost_accepted_zero`·`no_duplicates`는 참; 요청 560개 중 534개가 상태 0, 앱 로그에 `HikariPool-1 - Connection is not available` 210건, 실행 앞 VM load 88.3). 응답받은 예약 유실 0, 이중 예약 0이므로 돈·재고 불변식은 지켜졌다. 호스트가 stack을 사실상 멈춘 조건이라 다른 팔과 같은 선에서 읽지 않는다.
-- 가설 판정(사전 등록 문장 그대로): **B1 틀림, 일부 지지.** 인수(T)가 72%(609/848)이고 재시도(R)가 28%라 "인수가 아니라 재시도"는 틀렸지만 재시도 경로도 실제로 있다. **B2 지지**: hog 없음·약한 hog 0/10 실행(반증선 "hog 0에서 ≥3/6" 아님), strong hog 10/10(반증선 "hog 48에서 ≤2/6" 아님). **B4 지지**: lease가 PT10S·PT15S(정지 포함)·PT30S 모두 strong hog에서 100% 중복이므로 lease 값이 이 기아 중복을 없애지 못한다(PT30S 정지 없음은 오염된 3개뿐이라 PT10S와 비율을 비교하지 않는다).
-- U 5개(`a-ctl-hog-strong` 1, `-L30` 1, `a-p15-hog-strong-s12` 3)와 W 10개(부하 시작 전에 이미 불린 key)의 해석: U는 모두 location B 호출이고 첫 호출이 201, 다른 application의 두 번째 호출이 12.8~27.4초 뒤 200이며 호출은 key당 2번뿐이다. 5개 모두 첫 호출이 **부하 시작 뒤**였다(워밍업 시작 기준 첫 호출 23.1·37.7·65.4·73.5·18.1초, 같은 실행의 부하 시작 20.1·16.1·15.1·15.1·16.7초). 이 실행들의 워밍업 100건은 대부분 202(수락, 처리는 뒤로 미룸)로 끝났다(58·94·97·60건). 그래서 가장 맞는 설명은 "워밍업에서 수락된 workflow를 복구 worker가 기아 상태에서 늦게 처리해 측정 구간에 걸렸다"이고, lease 로그가 그때는 측정 run의 key로 필터돼 그 workflow를 담지 않았다는 것과 맞는다. DB가 지워져 직접 확인하지 못했으므로 이 5개(strong hog 네 팔 xdup key 1,997개 중 5개, 0.25%)는 설명 못 함으로 센다. 불변식에는 영향이 없다(그 실행들 모두 이중 201 0). 하네스는 이제 lease 로그를 필터 없이 덤프하므로 같은 일이 생기면 W 또는 T·R로 분류된다.
+- 보조 관측: `a-ctl-hog-strong` 10/10에서 네 불변식 통과, 이중 201 0, 겹침 key 0, location A 중복 호출 73~182, 수렴 20.1~46.7초. `a-ctl-hog-strong-L30`은 3개 중 **1개가 90초 안에 수렴하지 못했다**(`counts_equal`·`converged` 거짓, `lost_accepted_zero`·`no_duplicates`는 참; 요청 560개 중 534개가 상태 0, 앱 로그에 `HikariPool-1 - Connection is not available` 210건, 실행 앞 VM load 88.3). 응답받은 예약 유실 0, 이중 예약 0이므로 돈·재고 불변식은 지켜졌다. 호스트가 stack을 사실상 멈춘 조건이라 다른 팔과 같은 선에서 읽지 않는다
+- 가설 판정(사전 등록 문장 그대로): **B1 틀림, 일부 지지.** 인수(T)가 72%(609/848)이고 재시도(R)가 28%라 "인수가 아니라 재시도"는 틀렸지만 재시도 경로도 실제로 있다. **B2 지지**: hog 없음·약한 hog 0/10 실행(반증선 "hog 0에서 ≥3/6" 아님), strong hog 10/10(반증선 "hog 48에서 ≤2/6" 아님). **B4 지지**: lease가 PT10S·PT15S(정지 포함)·PT30S 모두 strong hog에서 100% 중복이므로 lease 값이 이 기아 중복을 없애지 못한다(PT30S 정지 없음은 오염된 3개뿐이라 PT10S와 비율을 비교하지 않는다)
+- U 5개(`a-ctl-hog-strong` 1, `-L30` 1, `a-p15-hog-strong-s12` 3)와 W 10개(부하 시작 전에 이미 불린 key)의 해석: U는 모두 location B 호출이고 첫 호출이 201, 다른 application의 두 번째 호출이 12.8~27.4초 뒤 200이며 호출은 key당 2번뿐이다. 5개 모두 첫 호출이 **부하 시작 뒤**였다(워밍업 시작 기준 첫 호출 23.1·37.7·65.4·73.5·18.1초, 같은 실행의 부하 시작 20.1·16.1·15.1·15.1·16.7초). 이 실행들의 워밍업 100건은 대부분 202(수락, 처리는 뒤로 미룸)로 끝났다(58·94·97·60건). 그래서 가장 맞는 설명은 "워밍업에서 수락된 workflow를 복구 worker가 기아 상태에서 늦게 처리해 측정 구간에 걸렸다"이고, lease 로그가 그때는 측정 run의 key로 필터돼 그 workflow를 담지 않았다는 것과 맞는다. DB가 지워져 직접 확인하지 못했으므로 이 5개(strong hog 네 팔 xdup key 1,997개 중 5개, 0.25%)는 설명 못 함으로 센다. 불변식에는 영향이 없다(그 실행들 모두 이중 201 0). 하네스는 이제 lease 로그를 필터 없이 덤프하므로 같은 일이 생기면 W 또는 T·R로 분류된다
 
 ### 안전 불변식: 인수는 항상 이전 lease가 만료된 뒤였다
 
@@ -286,9 +286,9 @@ D2는 한 번 더 지지됐다(엄격 창 안 begin 0/3, 오염된 실행 포함
 
 ### 하네스 변경 (이번 라운드)
 
-- `run-expansion-matrix.sh`: `SET=closeout2`(앞 라운드가 남긴 칸 9개), `DEADLINE=<epoch>`(그 시각 뒤에는 새 실행을 시작하지 않음), 실패한 실행은 완료 표시를 남기지 않아 다시 돌리면 재시도된다(앞 버전은 실패해도 표시를 남겨 `a-ctl-hog0` 한 번이 가짜 완료로 남았다).
-- `run-fault-injection.sh`: lease 로그 덤프를 필터 없이(워밍업 workflow 포함), 정지 직전 노출 쿼리에 `lease_token IS NOT NULL`을 더함(`exposure-leased.txt`의 개수 쿼리는 앞 라운드와 같게 두었다).
-- `closeout_tables.py`: 분류 W와 자체 시험 사례(워밍업 잔여, 같은 key가 일찍 불렸어도 workflow가 있으면 T). 변이 12곳 중 12곳에서 자체 시험이 실패했고, W를 "일찍 불린 key면 모두 W"로 바꾸는 변이는 처음에 시험을 통과(생존)해 사례를 하나 더한 뒤 잡혔다.
+- `run-expansion-matrix.sh`: `SET=closeout2`(앞 라운드가 남긴 칸 9개), `DEADLINE=<epoch>`(그 시각 뒤에는 새 실행을 시작하지 않음), 실패한 실행은 완료 표시를 남기지 않아 다시 돌리면 재시도된다(앞 버전은 실패해도 표시를 남겨 `a-ctl-hog0` 한 번이 가짜 완료로 남았다)
+- `run-fault-injection.sh`: lease 로그 덤프를 필터 없이(워밍업 workflow 포함), 정지 직전 노출 쿼리에 `lease_token IS NOT NULL`을 더함(`exposure-leased.txt`의 개수 쿼리는 앞 라운드와 같게 두었다)
+- `closeout_tables.py`: 분류 W와 자체 시험 사례(워밍업 잔여, 같은 key가 일찍 불렸어도 workflow가 있으면 T). 변이 12곳 중 12곳에서 자체 시험이 실패했고, W를 "일찍 불린 key면 모두 W"로 바꾸는 변이는 처음에 시험을 통과(생존)해 사례를 하나 더한 뒤 잡혔다
 
 ## 후속 실행 2 (이슈 [#702](https://github.com/Neo1228/ATLAS/issues/702): 측정 잠금을 잡고 깨끗하게 다시)
 
@@ -306,12 +306,12 @@ D2는 한 번 더 지지됐다(엄격 창 안 begin 0/3, 오염된 실행 포함
 
 해석(사전 등록 가설과 맞춘 것):
 
-- **C2(PT15S 중복 실행 수는 S와 함께 는다)**: 이제 다섯 값 모두 깨끗한 n=5다: 0/5, 0/5, 1/5, 5/5, 5/5(S=12.5, 13, 14, 15, 16). 사전 문턱 S=13 ≤3/5, S=15 ≥4/5를 모두 채웠다. 경계는 13초 초과 ~ 14초에서 시작해 15초에서 포화다.
-- **C1 둘째 절**은 틀렸다: 깨끗한 S=15에서 남은 ≤ S−1초 11개 중 7개(64%), 남은 < S 60개 중 44개(73%)만 정지 중에 인수됐다. **원인은 복구 코드에서 읽었다(이슈 #702 (5)).** 실제 규칙은 다음과 같다. 인수 쿼리(`LocationReservationRepository.claimNextDue`)는 한 번에 workflow 하나를 `workflow_state IN (PENDING, RETRY_PENDING, COMPENSATING, COMPENSATION_REQUIRED, CANCEL_PENDING) AND next_attempt_at <= now AND (lease_token IS NULL OR lease_until <= now)` 조건으로 `FOR UPDATE SKIP LOCKED` claim한다. 즉 인수 조건은 "남은 lease 시간이 정지보다 짧다"가 아니라 "그 workflow의 `lease_until`이 지났고 아직 비종결 상태이며 다른 application의 worker가 그 뒤에 polling한다"이다. 그 worker(`LocationReservationWorker.poll`)는 `fixedDelay` PT1S로 돌고, 한 번에 batch 100(`recoverDue`)까지 **claim한 workflow를 그 자리에서 처리(원격 호출 포함)한 뒤 다음을 claim**하는 직렬 루프이며 스케줄러 스레드는 3개(`orderInventoryRecoveryTaskScheduler`)를 coordinator·finalizer·재입고가 나눠 쓴다. 그래서 lease가 만료된 뒤 인수까지 지연이 있다(측정: 인수 claim − 이전 `lease_until`이 0.02 / 0.31 / 0.53 / 0.67 / 1.06초, 최소/25%/중앙/75%/최대, n=44). 깨끗한 S=15에서 L=15인 lease는 정지 시작 직전의 갱신 시각에 따라 **모두 정지가 끝나기 0.29~1.22초 전에 만료**됐다(60개 전부). 만료 뒤 1초 안팎의 polling 지연을 넘기기 전에 정지가 끝나면(`unpause`) 정지된 application이 깨어나 자기 workflow를 이어 처리한다. 지연이 0~1.06초에 균등하다고 놓고 workflow마다 `min(1, 정지 끝까지 남은 시간/1.06)`을 더하면 기대 인수 수는 39개이고 관측은 44개다(같은 크기). 따라서 모형은 "정지 길이 S가 `lease_until` 이후 worker polling 지연(약 1초)보다 더 지속되어야 인수된다"이고 인수되지 않은 16개는 만료가 정지 끝에 너무 가까웠던 workflow다(이들은 정지 뒤 RESERVED로 끝났다). 이 설명은 S=15·16 두 값의 시각표와 코드 읽기에서 나온 것이고 jstack·로그로 worker 스레드가 막힌 시간을 직접 보지는 않았다.
-- **PT30S strong hog 정지 없음 5/5 수렴**: 앞 라운드 3개 중 1개의 수렴 실패는 같은 팔이 아니라 호스트 포화(Mac load 52~58, VM load 88)에서만 나온 것이다(깨끗한 부하 0/5). 호스트 포화에서의 수렴 실패 빈도는 이 라운드가 재지 못했고 아래 종결 표 결정(2)이 갖는다.
-- **U·W**: 필터 없는 lease 덤프로 돌린 L30 5개와 PT15S 10개에서 U 0, W 0이다. 앞 라운드의 U 5개(워밍업 workflow 가설)는 재현되지 않았고 가설도 확인되지 않았다(DB가 지워졌고 이번 실행은 같은 조건에서 U가 한 번도 안 나옴, 5개 strong hog 실행 중 0건).
-- **D1**: 사전 반증 조건에 걸리지 않았다(0/4). `SYN-SENT`가 안 잡힌 1개 실행은 `ss` 사이드카가 없어진 도구 결함이다(`No such container`).
-- **D2**: 엄격 창 안 B `POST` 0/5.
+- **C2(PT15S 중복 실행 수는 S와 함께 는다)**: 이제 다섯 값 모두 깨끗한 n=5다: 0/5, 0/5, 1/5, 5/5, 5/5(S=12.5, 13, 14, 15, 16). 사전 문턱 S=13 ≤3/5, S=15 ≥4/5를 모두 채웠다. 경계는 13초 초과 ~ 14초에서 시작해 15초에서 포화다
+- **C1 둘째 절**은 틀렸다: 깨끗한 S=15에서 남은 ≤ S−1초 11개 중 7개(64%), 남은 < S 60개 중 44개(73%)만 정지 중에 인수됐다. **원인은 복구 코드에서 읽었다(이슈 #702 (5)).** 실제 규칙은 다음과 같다. 인수 쿼리(`LocationReservationRepository.claimNextDue`)는 한 번에 workflow 하나를 `workflow_state IN (PENDING, RETRY_PENDING, COMPENSATING, COMPENSATION_REQUIRED, CANCEL_PENDING) AND next_attempt_at <= now AND (lease_token IS NULL OR lease_until <= now)` 조건으로 `FOR UPDATE SKIP LOCKED` claim한다. 즉 인수 조건은 "남은 lease 시간이 정지보다 짧다"가 아니라 "그 workflow의 `lease_until`이 지났고 아직 비종결 상태이며 다른 application의 worker가 그 뒤에 polling한다"이다. 그 worker(`LocationReservationWorker.poll`)는 `fixedDelay` PT1S로 돌고, 한 번에 batch 100(`recoverDue`)까지 **claim한 workflow를 그 자리에서 처리(원격 호출 포함)한 뒤 다음을 claim**하는 직렬 루프이며 스케줄러 스레드는 3개(`orderInventoryRecoveryTaskScheduler`)를 coordinator·finalizer·재입고가 나눠 쓴다. 그래서 lease가 만료된 뒤 인수까지 지연이 있다(측정: 인수 claim − 이전 `lease_until`이 0.02 / 0.31 / 0.53 / 0.67 / 1.06초, 최소/25%/중앙/75%/최대, n=44). 깨끗한 S=15에서 L=15인 lease는 정지 시작 직전의 갱신 시각에 따라 **모두 정지가 끝나기 0.29~1.22초 전에 만료**됐다(60개 전부). 만료 뒤 1초 안팎의 polling 지연을 넘기기 전에 정지가 끝나면(`unpause`) 정지된 application이 깨어나 자기 workflow를 이어 처리한다. 지연이 0~1.06초에 균등하다고 놓고 workflow마다 `min(1, 정지 끝까지 남은 시간/1.06)`을 더하면 기대 인수 수는 39개이고 관측은 44개다(같은 크기). 따라서 모형은 "정지 길이 S가 `lease_until` 이후 worker polling 지연(약 1초)보다 더 지속되어야 인수된다"이고 인수되지 않은 16개는 만료가 정지 끝에 너무 가까웠던 workflow다(이들은 정지 뒤 RESERVED로 끝났다). 이 설명은 S=15·16 두 값의 시각표와 코드 읽기에서 나온 것이고 jstack·로그로 worker 스레드가 막힌 시간을 직접 보지는 않았다
+- **PT30S strong hog 정지 없음 5/5 수렴**: 앞 라운드 3개 중 1개의 수렴 실패는 같은 팔이 아니라 호스트 포화(Mac load 52~58, VM load 88)에서만 나온 것이다(깨끗한 부하 0/5). 호스트 포화에서의 수렴 실패 빈도는 이 라운드가 재지 못했고 아래 종결 표 결정(2)이 갖는다
+- **U·W**: 필터 없는 lease 덤프로 돌린 L30 5개와 PT15S 10개에서 U 0, W 0이다. 앞 라운드의 U 5개(워밍업 workflow 가설)는 재현되지 않았고 가설도 확인되지 않았다(DB가 지워졌고 이번 실행은 같은 조건에서 U가 한 번도 안 나옴, 5개 strong hog 실행 중 0건)
+- **D1**: 사전 반증 조건에 걸리지 않았다(0/4). `SYN-SENT`가 안 잡힌 1개 실행은 `ss` 사이드카가 없어진 도구 결함이다(`No such container`)
+- **D2**: 엄격 창 안 B `POST` 0/5
 
 건너뛰었던 `e-ctl-none` n=5, #667 E2, 호스트 포화 수렴 빈도, SYN 드롭 재실행은 "후속 실행 3"에서 실행했다. 이 PR은 하나의 PR로 올린다.
 
@@ -325,10 +325,10 @@ D2는 한 번 더 지지됐다(엄격 창 안 begin 0/3, 오염된 실행 포함
 
 ### (2) #667 E2: 수정 전 테스트 소스 대 수정 소스, 중간 호스트 부하
 
-- 방법: `RedisStockAdmissionControlTest`의 수정 전 소스(명령 timeout 200ms) 사본과 수정 소스(30초)를 콜드 JVM 하나에서 클래스 하나씩(`junit-platform-launcher`, 클래스당 테스트 4건) 실행했다. 한 라운드에 두 팔을 무작위 순서로 실행했고 Redis는 테스트가 띄운다. 호스트 부하는 내 hog(VM의 busy loop 48개, weight 65536, 잠금 보유 중에만)로 만들었다. 실행마다 실행 직전 Mac load average를 기록했다.
-- 첫 시도는 무효다: 호스트에서 `sh` busy loop 25개를 직접 띄웠는데 load가 2.4~7.3에 머물러(hog가 효과 없음) "부하 20~35" 조건을 채우지 못했다. 그 결과(각 팔 0/80)는 버리고 VM hog로 바꿔 다시 돌렸다.
-- 결과: 수정 전 소스 **0/160 run 실패**, 수정 소스 0/160(각 팔 테스트 640건 모두 통과), WARN 줄의 `RedisConnectionException`·`RedisCommandTimeoutException`·`timed out` 0 run. 실행 앞 Mac load 중앙값 21.4(수정 전 팔 9.95~31.0, 수정 팔 8.1~31.6, 20~35 구간 98·102 run). 실행은 같은 잠금 보유 안에서 러너 두 개가 같은 결과 파일에 겹쳐 돌았다(한 러너를 끝내지 못한 줄 알고 중복 실행: 라운드 번호가 4번씩 나옴). 그래서 각 팔 80이 아니라 160 run이며 한 번에 JVM 두 개와 Redis 컨테이너 두 개가 동시에 돌았다(부하는 그만큼 더 높다).
-- 판정: 사전 등록 E2(수정 전 팔 ≥ 1/80, 수정 팔 0/80)는 **틀렸다**: 수정 전 팔 0/160(95% 상한 `1−0.025^(1/160)=2.3%`, 정확 신뢰구간 0~2.3%). 중간 호스트 부하(Mac load 중앙값 21)에서 수정 전 소스가 같은 단정으로 실패할 확률은 run당 2.3% 이하다. EXP-099에서 6/45가 나온 조건은 이보다 훨씬 심한 기아(load1 110~200)이므로 이 결과는 EXP-099와 어긋나지 않는다. 원래 사건(load 약 20)이 이 기전이었는지는 여전히 증명할 수 없다(예외 클래스 기록 없음). 다만 원래 사건이 중간 부하에서 일어났다면 그 사건은 run당 2.3% 이하 확률의 희귀 사건이었거나 다른 원인이다.
+- 방법: `RedisStockAdmissionControlTest`의 수정 전 소스(명령 timeout 200ms) 사본과 수정 소스(30초)를 콜드 JVM 하나에서 클래스 하나씩(`junit-platform-launcher`, 클래스당 테스트 4건) 실행했다. 한 라운드에 두 팔을 무작위 순서로 실행했고 Redis는 테스트가 띄운다. 호스트 부하는 내 hog(VM의 busy loop 48개, weight 65536, 잠금 보유 중에만)로 만들었다. 실행마다 실행 직전 Mac load average를 기록했다
+- 첫 시도는 무효다: 호스트에서 `sh` busy loop 25개를 직접 띄웠는데 load가 2.4~7.3에 머물러(hog가 효과 없음) "부하 20~35" 조건을 채우지 못했다. 그 결과(각 팔 0/80)는 버리고 VM hog로 바꿔 다시 돌렸다
+- 결과: 수정 전 소스 **0/160 run 실패**, 수정 소스 0/160(각 팔 테스트 640건 모두 통과), WARN 줄의 `RedisConnectionException`·`RedisCommandTimeoutException`·`timed out` 0 run. 실행 앞 Mac load 중앙값 21.4(수정 전 팔 9.95~31.0, 수정 팔 8.1~31.6, 20~35 구간 98·102 run). 실행은 같은 잠금 보유 안에서 러너 두 개가 같은 결과 파일에 겹쳐 돌았다(한 러너를 끝내지 못한 줄 알고 중복 실행: 라운드 번호가 4번씩 나옴). 그래서 각 팔 80이 아니라 160 run이며 한 번에 JVM 두 개와 Redis 컨테이너 두 개가 동시에 돌았다(부하는 그만큼 더 높다)
+- 판정: 사전 등록 E2(수정 전 팔 ≥ 1/80, 수정 팔 0/80)는 **틀렸다**: 수정 전 팔 0/160(95% 상한 `1−0.025^(1/160)=2.3%`, 정확 신뢰구간 0~2.3%). 중간 호스트 부하(Mac load 중앙값 21)에서 수정 전 소스가 같은 단정으로 실패할 확률은 run당 2.3% 이하다. EXP-099에서 6/45가 나온 조건은 이보다 훨씬 심한 기아(load1 110~200)이므로 이 결과는 EXP-099와 어긋나지 않는다. 원래 사건(load 약 20)이 이 기전이었는지는 여전히 증명할 수 없다(예외 클래스 기록 없음). 다만 원래 사건이 중간 부하에서 일어났다면 그 사건은 run당 2.3% 이하 확률의 희귀 사건이었거나 다른 원인이다
 
 ### (3) 호스트 포화에서의 수렴 실패 빈도
 
@@ -396,17 +396,17 @@ PT30S, 정지 없음, 앱 2대, 내가 만든 포화: hog 160개(weight 65536) 1
 
 ## 되돌리기 시험과 하네스 변경
 
-- 새 옵션의 기본값은 기존 동작과 같다: `HOG` 0, `CONN_TRACE` 0, `SYN_RESET` 0, `LOCATION_ACCESSLOG_BUFFERED` 기본이 false(이것만 기존 `docker logs` 읽기 동작을 바꾼다. 줄은 같은 형식이고 더 일찍 나타난다). `bash -n` 두 개와 `selftest` 두 개를 변경 전·후 파일로 실행했다(통과).
-- 변경한 파일: `compose.yaml`, `run-fault-injection.sh`, `run-expansion-matrix.sh`, `audit_invariants.py`와 새 `closeout_tables.py`. 이 PR의 하네스 커밋을 되돌리면 `closeout_tables.py`가 사라지고 나머지는 변경 전 파일과 같아진다.
-- 이슈 #688의 하네스 변경 되돌리기 시험: 별도 worktree에서 그 커밋을 `git revert`한 뒤 `run-fault-injection.sh`·`run-expansion-matrix.sh`·`closeout_tables.py`가 `origin/main`과 바이트 단위로 같음을 `cmp`로 확인했다(3/3 같음). 새 옵션의 기본값은 기존과 같고(`DEADLINE` 없음, `SET=closeout2` 아님), 바뀐 기본 동작은 둘이다: 실패한 매트릭스 실행은 완료 표시를 남기지 않고, lease 덤프는 필터가 없다.
-- PR 전 점검: `git diff --stat origin/main...HEAD`로 마크다운·소스가 아닌 파일 0개(스크립트는 모두 재사용 하네스, 결과 파일 없음), 저장소 밖 경로·사용자 홈 경로·계정명 검색에 이 PR이 더한 줄 없음.
+- 새 옵션의 기본값은 기존 동작과 같다: `HOG` 0, `CONN_TRACE` 0, `SYN_RESET` 0, `LOCATION_ACCESSLOG_BUFFERED` 기본이 false(이것만 기존 `docker logs` 읽기 동작을 바꾼다. 줄은 같은 형식이고 더 일찍 나타난다). `bash -n` 두 개와 `selftest` 두 개를 변경 전·후 파일로 실행했다(통과)
+- 변경한 파일: `compose.yaml`, `run-fault-injection.sh`, `run-expansion-matrix.sh`, `audit_invariants.py`와 새 `closeout_tables.py`. 이 PR의 하네스 커밋을 되돌리면 `closeout_tables.py`가 사라지고 나머지는 변경 전 파일과 같아진다
+- 이슈 #688의 하네스 변경 되돌리기 시험: 별도 worktree에서 그 커밋을 `git revert`한 뒤 `run-fault-injection.sh`·`run-expansion-matrix.sh`·`closeout_tables.py`가 `origin/main`과 바이트 단위로 같음을 `cmp`로 확인했다(3/3 같음). 새 옵션의 기본값은 기존과 같고(`DEADLINE` 없음, `SET=closeout2` 아님), 바뀐 기본 동작은 둘이다: 실패한 매트릭스 실행은 완료 표시를 남기지 않고, lease 덤프는 필터가 없다
+- PR 전 점검: `git diff --stat origin/main...HEAD`로 마크다운·소스가 아닌 파일 0개(스크립트는 모두 재사용 하네스, 결과 파일 없음), 저장소 밖 경로·사용자 홈 경로·계정명 검색에 이 PR이 더한 줄 없음
 
 ## 삭제한 파일의 내용
 
-올리지 않은 것(로컬에는 그대로 있음): 실행 원자료(`/tmp` 아래 run별 `result.json`·`calls.json`·`lease-log.json`·`ss-*.txt`·`synrst-*.txt`·access log·`planted.json`)와 A1 측정 스크립트 두 개.
+올리지 않은 것(로컬에는 그대로 있음): 실행 원자료(`$TMPDIR` 아래 run별 `result.json`·`calls.json`·`lease-log.json`·`ss-*.txt`·`synrst-*.txt`·access log·`planted.json`)와 A1 측정 스크립트 두 개.
 
-- A1 측정(`accesslog-probe.sh` + `accesslog_probe.py`, 올리지 않음): 두 location 중 하나(`location-a`와 그 DB)만 띄우고 `SERVER_TOMCAT_ACCESSLOG_BUFFERED`를 `true` 또는 `false`로 준다(compose의 `LOCATION_ACCESSLOG_BUFFERED`). 서로 다른 `Idempotency-Key`로 `POST /internal/v1/fulfillment-locations/<A>/reservations`를 7초 간격 10번 보내고, 호출이 끝난 시각부터 `docker logs <location>`에 그 key가 처음 나타나는 시각을 0.05초 간격으로 읽어 차이를 출력한다. 토큰은 환경변수만 쓴다. 팔마다 compose 프로젝트 하나(`atlasexp=t4` 라벨)를 띄우고 내렸다.
-- A3 측정: `origin/main`의 `run-fault-injection.sh` 사본에서 `run_one` 마지막 `dc down` 직전에 `sleep 15; docker logs <location-a|b> > location-<a|b>.late.log` 두 줄만 추가해 `a-ctl-L7`(`APPS=2 LOAD_THREADS=400 LEASE_AUDIT=1 FAULTS=none RECOVERY_LEASE=PT7S APP1_DELAY='delay 400ms' PLANT_DUP=1 RUNS=5`)을 돌리고 `ALOG` 줄 수를 감사 시점 로그와 비교했다.
+- A1 측정(`accesslog-probe.sh` + `accesslog_probe.py`, 올리지 않음): 두 location 중 하나(`location-a`와 그 DB)만 띄우고 `SERVER_TOMCAT_ACCESSLOG_BUFFERED`를 `true` 또는 `false`로 준다(compose의 `LOCATION_ACCESSLOG_BUFFERED`). 서로 다른 `Idempotency-Key`로 `POST /internal/v1/fulfillment-locations/<A>/reservations`를 7초 간격 10번 보내고, 호출이 끝난 시각부터 `docker logs <location>`에 그 key가 처음 나타나는 시각을 0.05초 간격으로 읽어 차이를 출력한다. 토큰은 환경변수만 쓴다. 팔마다 compose 프로젝트 하나(`atlasexp=t4` 라벨)를 띄우고 내렸다
+- A3 측정: `origin/main`의 `run-fault-injection.sh` 사본에서 `run_one` 마지막 `dc down` 직전에 `sleep 15; docker logs <location-a|b> > location-<a|b>.late.log` 두 줄만 추가해 `a-ctl-L7`(`APPS=2 LOAD_THREADS=400 LEASE_AUDIT=1 FAULTS=none RECOVERY_LEASE=PT7S APP1_DELAY='delay 400ms' PLANT_DUP=1 RUNS=5`)을 돌리고 `ALOG` 줄 수를 감사 시점 로그와 비교했다
 - 매트릭스 재현(둘 다 jar는 Docker VM이 읽는 `$HOME` 아래에 두고 `APP_JAR`·`LOCATION_JAR`·`FI_DIR`를 지정):
 
 ```bash
@@ -415,18 +415,18 @@ python3 load-tests/fault-injection/closeout_tables.py tables --root <작업 폴�
 python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴더>
 ```
 
-- 표의 열: (b) T·R·U는 `closeout_tables.py classify_xdup`, xdup key는 두 application 주소가 같은 key를 부른 key 수. (c) 남은 시간 = 정지 직전 `lease_until`(DB 시계)에서 정지 시작까지 지난 시간을 뺀 값. (d) `SYN-SENT` 최대 = 엄격 창(location 시계로 보정) 안 `ss -tn state syn-sent dst <B>` 0.2초 표본의 최대.
-- 실행 순서와 앞뒤 `uptime`: 한 번에 stack 하나, 실행 앞 mac load average는 표 열에 있고(5.2~26.7) 실행 뒤 값도 `uptime.log`에 남겼다. 부모 요청으로 우선순위 묶음을 먼저 돌렸으므로 섞은 순서는 묶음 안에서만 유지된다.
-- 컨테이너: 라벨 `atlasexp=t4`. 끝난 뒤 컨테이너·볼륨·네트워크 0개, 이름 `atlasexp-t4*` 0개를 확인했다.
+- 표의 열: (b) T·R·U는 `closeout_tables.py classify_xdup`, xdup key는 두 application 주소가 같은 key를 부른 key 수. (c) 남은 시간 = 정지 직전 `lease_until`(DB 시계)에서 정지 시작까지 지난 시간을 뺀 값. (d) `SYN-SENT` 최대 = 엄격 창(location 시계로 보정) 안 `ss -tn state syn-sent dst <B>` 0.2초 표본의 최대
+- 실행 순서와 앞뒤 `uptime`: 한 번에 stack 하나, 실행 앞 mac load average는 표 열에 있고(5.2~26.7) 실행 뒤 값도 `uptime.log`에 남겼다. 부모 요청으로 우선순위 묶음을 먼저 돌렸으므로 섞은 순서는 묶음 안에서만 유지된다
+- 컨테이너: 라벨 `atlasexp=t4`. 끝난 뒤 컨테이너·볼륨·네트워크 0개, 이름 `atlasexp-t4*` 0개를 확인했다
 
 ### 후속 실행(이슈 #688)에서 올리지 않은 계산
 
-- 합친 표: 앞 라운드의 두 결과 폴더와 이번 폴더의 `rep-*`를 한 폴더에 심볼릭 링크로 모은 뒤(`rep-<라운드>-<번호>`) `closeout_tables.py tables --root <그 폴더>`와 `audit_invariants.py deep --root <그 폴더>`를 돌렸다. 표의 n은 이 합친 값이다.
-- 인수 시점 계산(`closeout_tables.py`에 넣지 않은 일회용): 각 실행의 `lease-log.json`에서 `old_null`이 거짓이고 `old_until`이 있는 claim마다 `at − old_until`을 구해 조건별 개수·최솟값·최댓값·음수 개수를 셌다(2,638건, 최솟값 +0.004초, 음수 0).
-- C1 둘째 절 점검(일회용): 정지 직전 노출 목록(`exposure-leases.json`)에서 남은 시간 `(lease_until − db_now) − (정지 시작 − 쿼리 시각) ≤ S−1`인 workflow마다 정지 시작 1초 전부터 정지 끝 60초 뒤까지의 claim을 보고 `이전 토큰 있음/없음`과 `다른 application/같은 application`으로 나눴다. S=13: 인수 18, 이전 토큰 없는 다른 application claim 3, claim 없음 18. S=15: 인수 25, 같은 application 뒤 인수 18 포함, 이전 토큰 없는 claim 26, 없음 17. S=16: 인수 51, 이전 토큰 없는 claim 10, 없음 3. 이 분류가 노출 쿼리에 해제된 workflow가 섞였다는 근거다.
-- 워밍업 확인(일회용): U 5개 key의 location 호출 시각을 같은 실행의 `warmup.jsonl`(시작·끝)과 `requests.jsonl`(부하 시작)에 대조했다. 워밍업의 상태별 개수도 센 값이 위 설명의 근거다(202가 58·94·97·60건).
-- #667 E2 실행기: 만들지 않았다. 잠금을 얻지 못해 측정을 돌릴 수 없었고 EXP-099의 "삭제한 파일의 내용"에 같은 실행기(`junit-platform-launcher`로 클래스 하나를 `Launcher.execute`하는 `main`)의 만드는 방법이 있다.
-- 컨테이너: 라벨 `atlasexp=t4`. 끝난 뒤 컨테이너·볼륨·네트워크 0개, 이름 `atlasexp-t4*` 0개를 확인했다. 중단한 `e-req-drop-strict`(두 번째)와 잠금 요청을 취소한 묶음은 stack을 띄우지 않았거나 라벨로 정리했다.
+- 합친 표: 앞 라운드의 두 결과 폴더와 이번 폴더의 `rep-*`를 한 폴더에 심볼릭 링크로 모은 뒤(`rep-<라운드>-<번호>`) `closeout_tables.py tables --root <그 폴더>`와 `audit_invariants.py deep --root <그 폴더>`를 돌렸다. 표의 n은 이 합친 값이다
+- 인수 시점 계산(`closeout_tables.py`에 넣지 않은 일회용): 각 실행의 `lease-log.json`에서 `old_null`이 거짓이고 `old_until`이 있는 claim마다 `at − old_until`을 구해 조건별 개수·최솟값·최댓값·음수 개수를 셌다(2,638건, 최솟값 +0.004초, 음수 0)
+- C1 둘째 절 점검(일회용): 정지 직전 노출 목록(`exposure-leases.json`)에서 남은 시간 `(lease_until − db_now) − (정지 시작 − 쿼리 시각) ≤ S−1`인 workflow마다 정지 시작 1초 전부터 정지 끝 60초 뒤까지의 claim을 보고 `이전 토큰 있음/없음`과 `다른 application/같은 application`으로 나눴다. S=13: 인수 18, 이전 토큰 없는 다른 application claim 3, claim 없음 18. S=15: 인수 25, 같은 application 뒤 인수 18 포함, 이전 토큰 없는 claim 26, 없음 17. S=16: 인수 51, 이전 토큰 없는 claim 10, 없음 3. 이 분류가 노출 쿼리에 해제된 workflow가 섞였다는 근거다
+- 워밍업 확인(일회용): U 5개 key의 location 호출 시각을 같은 실행의 `warmup.jsonl`(시작·끝)과 `requests.jsonl`(부하 시작)에 대조했다. 워밍업의 상태별 개수도 센 값이 위 설명의 근거다(202가 58·94·97·60건)
+- #667 E2 실행기: 만들지 않았다. 잠금을 얻지 못해 측정을 돌릴 수 없었고 EXP-099의 "삭제한 파일의 내용"에 같은 실행기(`junit-platform-launcher`로 클래스 하나를 `Launcher.execute`하는 `main`)의 만드는 방법이 있다
+- 컨테이너: 라벨 `atlasexp=t4`. 끝난 뒤 컨테이너·볼륨·네트워크 0개, 이름 `atlasexp-t4*` 0개를 확인했다. 중단한 `e-req-drop-strict`(두 번째)와 잠금 요청을 취소한 묶음은 stack을 띄우지 않았거나 라벨로 정리했다
 
 ## 재실행 결과 (2026-11-26, [Issue #707](https://github.com/Neo1228/ATLAS/issues/707))
 
@@ -437,6 +437,6 @@ python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴�
 | `audit_invariants.py selftest`, `closeout_tables.py selftest`가 통과한다 | 두 자체 시험 실행 | 둘 다 `self-test ok` | 재현 ✓ |
 | 판정·분류 규칙 10곳을 깨뜨리면 자체 시험이 10/10 실패한다(빈 key 허용은 처음 살아남았고 `planted.json` 없음 사례를 추가한 뒤 같은 곳을 깨뜨리는 변이로 바꿔 10/10) | 본문이 나열한 10곳(대조군이 `seen_in_log` 무시, 외부 key 목록 무시, `planted.json` 없을 때 처리, 외부 key 이름 기록 중단, 외부 출처 탐지 끔, 엄격 창 집계 끔, 분류 T·R 미부착, 단일 인스턴스 key를 교차로 셈, 이전 토큰 없는 인수를 인수로 셈, 빈 key 허용)에 각각 대응하는 변이를 새로 만들어 적용 | 9곳은 자체 시험이 실패시켰다(대조군 사례 `[0]`, `[1]`, `[2,5]`, `[4]`, 외부 key 0 대 1, 교차 key 3 대 1, 분류 단정, 인수 판정 등). 빈 key 허용의 원래 형태는 살아남았고(`self-test ok`) 이는 감사가 `key in foreign_key_names`도 요구해 동작이 같아서다(동등 변이, 본문 설명과 일치). 그 자리를 대신한 `planted.json` 없음 변이(두 형태)는 실패시켰다. 엄격 창 집계 끔과 `planted` None 비허용 변이는 단정이 아니라 파이썬 예외(`KeyError`, `AttributeError`)로 잡혔다 | 10/10 재현 ✓(두 곳이 예외로만 잡힘, 빈 key 허용의 원래 형태는 본문대로 생존) |
 | (본문에 없는 추가 확인) 시간 필터 마진과 엄격 창 상한 | `since - 0.3`→`since + 0.3`, 엄격 창의 `<= end` 상한 삭제 | 둘 다 자체 시험이 통과했다(생존). 자체 시험 데이터에 그 경계의 호출이 없다. 같은 확인에서 `double 201`의 임계(2→1), 겹침 비교 반전, 분류 5종은 잡혔다(추가 변이 16개 중 14 잡힘, 2 생존) | 새 관측. 문서가 이 두 곳을 지킨다고 쓰지는 않았다. 자체 시험에 경계 사례를 추가하는 후속이 필요하다 |
-| #669 access log 버퍼링 0/10 대 10/10, 음성 대조 5/5 발동, EXP-095 줄 수 하한(5~110줄), 강한 hog 교차 중복 10/10(848 key, T 72%/R 28%), 약한 hog 0, PT15S 12.5~16초 스윕, PT30S, 174 workflow 인수 0 | 원자료(`result.json`, `calls.json`, `lease-log.json`, access log, `planted.json`)와 A1 측정 스크립트 | 다시 실행하지 못했다. `/tmp`와 문서 작업 디렉터리에서 `find -maxdepth 8 -name calls.json -o -name planted.json -o -name lease-log.json`을 돌렸으나 아무것도 나오지 않았고 `accesslog-probe` 스크립트도 없다. 이 실행은 앱 2대·location 2대·PostgreSQL 3개와 hog 컨테이너의 전체 compose 스택이 필요하고 칸 하나가 10~60분이다. `jars`는 `/tmp`에 남아 있으나 이번에 행렬을 돌리지 않았다 | 재현 불가(원자료·스크립트 없음, 스택 실행이 이번 예산 밖). 확신도는 바꾸지 않는다 |
+| #669 access log 버퍼링 0/10 대 10/10, 음성 대조 5/5 발동, EXP-095 줄 수 하한(5~110줄), 강한 hog 교차 중복 10/10(848 key, T 72%/R 28%), 약한 hog 0, PT15S 12.5~16초 스윕, PT30S, 174 workflow 인수 0 | 원자료(`result.json`, `calls.json`, `lease-log.json`, access log, `planted.json`)와 A1 측정 스크립트 | 다시 실행하지 못했다. `$TMPDIR`와 문서 작업 디렉터리에서 `find -maxdepth 8 -name calls.json -o -name planted.json -o -name lease-log.json`을 돌렸으나 아무것도 나오지 않았고 `accesslog-probe` 스크립트도 없다. 이 실행은 앱 2대·location 2대·PostgreSQL 3개와 hog 컨테이너의 전체 compose 스택이 필요하고 칸 하나가 10~60분이다. `jars`는 `$TMPDIR`에 남아 있으나 이번에 행렬을 돌리지 않았다 | 재현 불가(원자료·스크립트 없음, 스택 실행이 이번 예산 밖). 확신도는 바꾸지 않는다 |
 
 재실행으로 문장을 고친 곳: 없다("10/10"은 본문이 나열한 자리에서 정확하다). 추가 변이에서 드러난 두 곳의 자체 시험 공백은 위 표에 적었다.

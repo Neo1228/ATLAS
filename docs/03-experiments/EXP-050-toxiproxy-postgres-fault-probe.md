@@ -10,11 +10,11 @@
 
 ## 구성과 방법
 
-- macOS arm64 로컬 호스트, JDK 21.0.13.1, PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0 컨테이너, k6 2.4.0.
-- 실제 ATLAS 애플리케이션의 JDBC 연결이 Toxiproxy를 통해 격리된 PostgreSQL로 간다. `ATLAS_PAYMENT_PROVIDER=disabled`이므로 결제 성능 실험이 아니다.
-- `load-tests/toxiproxy-catalog-probe.js`와 같은 요청 설정으로 `/api/products?limit=1`에 초당 20회, 10초간 개방형 도착률로 요청했다. 최대 VU 40, 클라이언트 타임아웃 5초. 각 조건 3회, 회당 200~201개 요청이다.
-- 기준선에는 toxic이 없다. 지연은 PostgreSQL 프록시의 downstream에 latency 250ms, jitter 0ms, toxicity 1.0을 적용한다. 단절은 downstream `reset_peer`, timeout 0ms, toxicity 1.0이다.
-- 원시 k6 summary JSON은 로컬 `/tmp/atlas-rdd-{baseline,latency,reset}-{1,2,3}.json`에 보관했다. 저장소에는 포함하지 않는다.
+- macOS arm64 로컬 호스트, JDK 21.0.13.1, PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0 컨테이너, k6 2.4.0
+- 실제 ATLAS 애플리케이션의 JDBC 연결이 Toxiproxy를 통해 격리된 PostgreSQL로 간다. `ATLAS_PAYMENT_PROVIDER=disabled`이므로 결제 성능 실험이 아니다
+- `load-tests/toxiproxy-catalog-probe.js`와 같은 요청 설정으로 `/api/products?limit=1`에 초당 20회, 10초간 개방형 도착률로 요청했다. 최대 VU 40, 클라이언트 타임아웃 5초. 각 조건 3회, 회당 200~201개 요청이다
+- 기준선에는 toxic이 없다. 지연은 PostgreSQL 프록시의 downstream에 latency 250ms, jitter 0ms, toxicity 1.0을 적용한다. 단절은 downstream `reset_peer`, timeout 0ms, toxicity 1.0이다
+- 원시 k6 summary JSON은 로컬 `$TMPDIR/atlas-rdd-*.json`에 보관했다. 저장소에는 포함하지 않는다
 
 ## 결과
 
@@ -34,7 +34,7 @@
 
 ## 스레드 덤프
 
-250ms 지연 주입 및 동일 부하가 진행 중일 때 스레드 덤프 1개를 수집했다. 이름이 `http-nio`로 시작하는 20개 스레드 블록을 패턴 분류한 결과, 8개에서 PostgreSQL socket/query 프레임, 10개에서 Hikari 커넥션 획득 프레임을 관찰했다. 이는 해당 순간의 스냅샷이며 전체 기간의 평균이나 요청별 인과관계는 아니다. 원본은 로컬 `/tmp/atlas-rdd-latency-threads.txt`에 있다.
+250ms 지연 주입 및 동일 부하가 진행 중일 때 스레드 덤프 1개를 수집했다. 이름이 `http-nio`로 시작하는 20개 스레드 블록을 패턴 분류한 결과, 8개에서 PostgreSQL socket/query 프레임, 10개에서 Hikari 커넥션 획득 프레임을 관찰했다. 이는 해당 순간의 스냅샷이며 전체 기간의 평균이나 요청별 인과관계는 아니다. 원본은 로컬 `$TMPDIR/atlas-...`에 있다.
 
 ## 실제 PayPal Sandbox 전송 구간 확인
 
@@ -71,9 +71,9 @@ JDK 21 `HttpClient`로 실제 Sandbox의 `/v1/oauth2/token`에도 별도 POST를
 
 취소 경로를 다시 점검하면서, `AUTHORIZED` 상태에서 구매자가 취소를 요청한 뒤 복구·승인 콜백이 같은 attempt의 **새 capture를 시작할 수 있는** 경쟁을 확인했다. 기존에는 checkout 상태(`CANCEL_PENDING`)만 보고 결제 모듈의 phase 예약은 이를 알지 못했다.
 
-- V58: `payment_attempt.capture_prohibited` 추가. 배포 시점에 이미 `CANCEL_PENDING`/`CANCELLED`인 checkout의 attempt에도 소급 적용한다.
-- 취소 트랜잭션은 checkout 잠금 → attempt 잠금 순서로 펜스를 같은 트랜잭션에 기록한다(`Propagation.MANDATORY`). 취소가 롤백되면 펜스도 함께 롤백된다.
-- `reservePhase`는 attempt 행 잠금 아래에서 `CAPTURE + AUTHORIZED + 펜스`인 경우에만 새 provider 호출을 거부한다. 이미 시작된 `CAPTURE_PENDING`/`UNKNOWN` capture는 provider 결과를 계속 복구하고, 그 결과가 `CAPTURED`이면 숨기지 않고 반영한다.
+- V58: `payment_attempt.capture_prohibited` 추가. 배포 시점에 이미 `CANCEL_PENDING`/`CANCELLED`인 checkout의 attempt에도 소급 적용한다
+- 취소 트랜잭션은 checkout 잠금 → attempt 잠금 순서로 펜스를 같은 트랜잭션에 기록한다(`Propagation.MANDATORY`). 취소가 롤백되면 펜스도 함께 롤백된다
+- `reservePhase`는 attempt 행 잠금 아래에서 `CAPTURE + AUTHORIZED + 펜스`인 경우에만 새 provider 호출을 거부한다. 이미 시작된 `CAPTURE_PENDING`/`UNKNOWN` capture는 provider 결과를 계속 복구하고, 그 결과가 `CAPTURED`이면 숨기지 않고 반영한다
 
 검증: `PaymentCaptureCancellationFenceTest`(단위 2건), `CheckoutCaptureFencePostgresIntegrationTest`(PostgreSQL 18.6 Testcontainers, 롤백·행 잠금 2건), `CheckoutCancelWithoutAttemptIntegrationTest`, `CheckoutBehaviorTest`, 마이그레이션·`ModuleBoundaryTest` 통과. 실제 PayPal에서의 경쟁 재현은 하지 않았다.
 
@@ -81,15 +81,15 @@ JDK 21 `HttpClient`로 실제 Sandbox의 `/v1/oauth2/token`에도 별도 POST를
 
 ### 구성
 
-- `load-tests/paypal-real-fault/start-app.sh`: 실제 ATLAS jar를 실험 전용 PostgreSQL 18.6·Mailpit 컨테이너와 연결해 실행한다. JVM hosts 파일로 `api-m.sandbox.paypal.com`을 loopback으로 고정하고, 같은 호스트명의 Toxiproxy 포트를 거쳐 **실제** Sandbox로 보낸다. TLS SNI·인증서 검증은 실제 호스트명 그대로 유지한다. PayPal 자격 증명은 git 제외 파일 `.env.local`에서만 읽는다.
-- `load-tests/paypal-real-fault/real-flow.mjs`: 실제 API로 판매자·상품·구매자·장바구니·checkout을 만들고, Sandbox 구매자 계정으로 실제 PayPal 승인 화면을 통과시킨다. `CONDITIONS`는 주문 생성 POST, 승인 후 주문 조회 GET, 또는 capture-only `POST /v2/payments/authorizations/{id}/capture`를 선택한다.
+- `load-tests/paypal-real-fault/start-app.sh`: 실제 ATLAS jar를 실험 전용 PostgreSQL 18.6·Mailpit 컨테이너와 연결해 실행한다. JVM hosts 파일로 `api-m.sandbox.paypal.com`을 loopback으로 고정하고, 같은 호스트명의 Toxiproxy 포트를 거쳐 **실제** Sandbox로 보낸다. TLS SNI·인증서 검증은 실제 호스트명 그대로 유지한다. PayPal 자격 증명은 git 제외 파일 `.env로컬 산출물`에서만 읽는다
+- `load-tests/paypal-real-fault/real-flow.mjs`: 실제 API로 판매자·상품·구매자·장바구니·checkout을 만들고, Sandbox 구매자 계정으로 실제 PayPal 승인 화면을 통과시킨다. `CONDITIONS`는 주문 생성 POST, 승인 후 주문 조회 GET, 또는 capture-only `POST /v2/payments/authorizations/{id}/capture`를 선택한다
   capture만 별도 loopback Toxiproxy 포트로 보낸다. OAuth, 주문 조회 GET, authorization은 primary `PAYPAL_BASE_URL` Toxiproxy 경로를 사용한다. nonstandard port는 `ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true`와 JVM의 loopback-only DNS 확인을 모두 요구하고, TLS SNI·인증서 검증은 실제 Sandbox에 유지한다.
   각 measured capture 전에 동일 listener/shared JDK `HttpClient` 경로로 fault-free warmup capture를 완료한 뒤 toxic을 건다. Warmup은 표본에서 분리 보고하고, direct PayPal truth로 toxic이 handshake 전에 끝났는지 실제 POST 뒤 응답만 놓쳤는지 구분한다.
   callback 응답 직후 API `checkoutState`/`paymentState`, DB 상태·journal 수, recovery job의 `status`/`attempt_count`/`due`/`leased`를 기록한 뒤 Toxiproxy를 우회해 PayPal truth를 조회한다. 기본 matrix는 recovery worker를 켜서 수렴을 검증한다. 응답 ambiguity를 분리하는 capture 전용 run은 `ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=false`로 worker를 멈추고, 같은 snapshot 뒤 buyer reconcile을 한 번 호출한다. callback 자체는 동기식이므로 worker 관측과 manual reconcile을 구분한다.
   worker 모드, callback/reconcile 결과, 상태와 불변식만 저장한다. JSON에는 식별자·승인 URL·token·credential이 없고 git 제외 `load-tests/paypal-real-fault/results/`에 보관한다. catalog 조회 10 rps를 병행한다.
-- 진실 원천 비교: 실험 종료 후 Toxiproxy를 거치지 않는 직접 연결로 PayPal 주문을 조회한다. capture 수·금액을 ATLAS 상태·정산 journal과 비교한다(capture ≤ 1, `PAID` ⇔ capture 1건, capture 금액 = FX 스냅샷 금액, `PAID` ⇔ journal 1건).
-- 한계로 남는 합성 요소: BOK ECOS 키가 없어 **FX 스냅샷만** `SYNTHETIC_FIXTURE`(1,400 KRW/USD)로 DB에 넣었다. 1,000원 상품은 $0.71로 실제 Sandbox에 청구된다. 나머지 PayPal 호출과 승인은 stub 없이 실제다.
-- 승인 화면 순서(이메일 → 비밀번호 → 검토 → 승인 버튼)는 실제 Sandbox에서 먼저 확인했다. 승인마다 새 브라우저 컨텍스트를 쓴다. 같은 컨텍스트를 재사용하면 앞선 로그인 세션이 남아 화면 순서가 바뀐다.
+- 진실 원천 비교: 실험 종료 후 Toxiproxy를 거치지 않는 직접 연결로 PayPal 주문을 조회한다. capture 수·금액을 ATLAS 상태·정산 journal과 비교한다(capture ≤ 1, `PAID` ⇔ capture 1건, capture 금액 = FX 스냅샷 금액, `PAID` ⇔ journal 1건)
+- 한계로 남는 합성 요소: BOK ECOS 키가 없어 **FX 스냅샷만** `SYNTHETIC_FIXTURE`(1,400 KRW/USD)로 DB에 넣었다. 1,000원 상품은 $0.71로 실제 Sandbox에 청구된다. 나머지 PayPal 호출과 승인은 stub 없이 실제다
+- 승인 화면 순서(이메일 → 비밀번호 → 검토 → 승인 버튼)는 실제 Sandbox에서 먼저 확인했다. 승인마다 새 브라우저 컨텍스트를 쓴다. 같은 컨텍스트를 재사용하면 앞선 로그인 세션이 남아 화면 순서가 바뀐다
 
 #### 로컬 전용 Toxiproxy 구성
 
@@ -103,7 +103,7 @@ JDK 21 `HttpClient`로 실제 Sandbox의 `/v1/oauth2/token`에도 별도 POST를
 REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 ```
 
-실행 전 `.env.local`에 Sandbox Client ID/Secret과 Personal buyer 이메일·비밀번호를 넣는다. runner는 별도 Compose project로 PostgreSQL 18.6, Mailpit, Toxiproxy를 띄우고 ATLAS는 host JVM으로 실행한다. PostgreSQL·SMTP·PayPal 트래픽은 각각 로컬 Toxiproxy listener를 통과하고, PayPal TLS SNI·인증서 검증은 실제 `api-m.sandbox.paypal.com`에 유지된다. 포트는 loopback에만 바인딩한다. 종료 시 컨테이너·볼륨과 임시 JWT·비밀번호·hosts 파일을 제거한다.
+실행 전 `.env로컬 산출물`에 Sandbox Client ID/Secret과 Personal buyer 이메일·비밀번호를 넣는다. runner는 별도 Compose project로 PostgreSQL 18.6, Mailpit, Toxiproxy를 띄우고 ATLAS는 host JVM으로 실행한다. PostgreSQL·SMTP·PayPal 트래픽은 각각 로컬 Toxiproxy listener를 통과하고, PayPal TLS SNI·인증서 검증은 실제 `api-m.sandbox.paypal.com`에 유지된다. 포트는 loopback에만 바인딩한다. 종료 시 컨테이너·볼륨과 임시 JWT·비밀번호·hosts 파일을 제거한다.
 
 결과 JSON에는 API·ATLAS·recovery-job·PayPal 상태, warmup/manual reconcile 결과와 불변식만 기록한다. 식별자·URL·token·credential은 제외하며 파일은 git 제외 `load-tests/paypal-real-fault/results/`에 저장한다.
 `REPEAT` 기본값은 3, 허용 범위는 측정 checkout 1–5건이다. Capture fault run은 각 측정 checkout마다 별도의 fault-free Sandbox warmup capture 1건을 수행해 TLS connection pool을 데운다. Warmup은 측정 표본에서 제외하고 결과 JSON에 분리 기록한다. `CONDITIONS`로 조건을 선택할 수 있다.
@@ -117,7 +117,7 @@ REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 
 ### 결과 (2026-11-20, 조건별 checkout 3건, 상품 조회 10 rps 동시)
 
-- 2026-11-20 matrix의 PayPal toxic은 HTTP path를 볼 수 없는 TLS tunnel 전체에 적용되어 승인 return의 첫 요청인 주문 GET에 걸렸다. 그 matrix에서 authorization·capture POST에 개별 장애를 주지는 않았다. capture-only proxy 검증은 아래 별도 2026-11-22 절에 기록한다. "수렴"은 return 응답 이후 복구 worker만으로 checkout이 종결 상태가 되기까지 걸린 시간이다(수동 reconcile 없음). PayPal capture 수는 Toxiproxy를 거치지 않는 직접 연결로 조회했다.
+- 2026-11-20 matrix의 PayPal toxic은 HTTP path를 볼 수 없는 TLS tunnel 전체에 적용되어 승인 return의 첫 요청인 주문 GET에 걸렸다. 그 matrix에서 authorization·capture POST에 개별 장애를 주지는 않았다. capture-only proxy 검증은 아래 별도 2026-11-22 절에 기록한다. "수렴"은 return 응답 이후 복구 worker만으로 checkout이 종결 상태가 되기까지 걸린 시간이다(수동 reconcile 없음). PayPal capture 수는 Toxiproxy를 거치지 않는 직접 연결로 조회했다
 
 | 조건 | 결제 제출 응답 | 승인 반영(return) 응답 | 최종 상태 | 수렴 시간 | PayPal capture | 상품 조회 p95 / 실패 |
 |---|---|---|---|---|---|---|
@@ -129,11 +129,11 @@ REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 | 승인 후 주문 GET 응답 유실 (수정 후) | 200 | 200 `UNKNOWN`, 2.07s | 3/3 `PAID` | 2.5~32.7s | 각 1건 | 143ms / 0 |
 | 승인 후 주문 GET 연결 reset (수정 후) | 200 | 200 `UNKNOWN`, 0.2~0.3s | 3/3 `PAID` | 0.1~43.5s | 각 1건 | 52ms / 0 |
 
-- 주문 생성 단계 장애에서는 제출 응답이 2초(연결 시간 초과 상한)에 `UNKNOWN`으로 끝났다. 이후 reconcile이 기존 PayPal 주문과 승인 URL을 되찾아 중복 주문 없이 결제됐다.
-- 수정 전 승인 후 주문 GET 장애: `PayPalRestClient.getOrder`가 연결 시간 초과를 provider 장애로 감싸지 않아 500이 났다. 결제 시도는 `AUTHORIZATION_PENDING`, 복구 작업은 `WAITING_FOR_BUYER`로 남았다. 구매자가 이미 승인했는데도 승인 만료까지 다시 승인을 기다리는 상태다([#444](https://github.com/Neo1228/ATLAS/issues/444)).
-- 승인 후 주문 GET 장애 수정 후 9건은 provider 오류를 200 `UNKNOWN`으로 처리했고, toxic 제거 후 복구 worker가 authorization/capture를 수행했다. 네 가지 정산·capture 불변식은 모두 통과했지만, 이 9건만으로 capture POST 장애 복구를 주장하지 않는다. 해당 구간은 아래 capture-only 실험에서 별도로 검증한다.
-- 수렴 시간 편차는 복구 worker의 첫 재시도 지연과 backoff에서 온다(첫 건이 30s대인 패턴). 표본이 조건당 3건이라 분포를 판단할 수 없다.
-- 응답 유실 조건에서 상품 조회 p95가 143ms로 커졌다. 단일 실행이라 원인(실험 프로세스 CPU, 연결 점유 등)을 분리하지 못했다.
+- 주문 생성 단계 장애에서는 제출 응답이 2초(연결 시간 초과 상한)에 `UNKNOWN`으로 끝났다. 이후 reconcile이 기존 PayPal 주문과 승인 URL을 되찾아 중복 주문 없이 결제됐다
+- 수정 전 승인 후 주문 GET 장애: `PayPalRestClient.getOrder`가 연결 시간 초과를 provider 장애로 감싸지 않아 500이 났다. 결제 시도는 `AUTHORIZATION_PENDING`, 복구 작업은 `WAITING_FOR_BUYER`로 남았다. 구매자가 이미 승인했는데도 승인 만료까지 다시 승인을 기다리는 상태다([#444](https://github.com/Neo1228/ATLAS/issues/444))
+- 승인 후 주문 GET 장애 수정 후 9건은 provider 오류를 200 `UNKNOWN`으로 처리했고, toxic 제거 후 복구 worker가 authorization/capture를 수행했다. 네 가지 정산·capture 불변식은 모두 통과했지만, 이 9건만으로 capture POST 장애 복구를 주장하지 않는다. 해당 구간은 아래 capture-only 실험에서 별도로 검증한다
+- 수렴 시간 편차는 복구 worker의 첫 재시도 지연과 backoff에서 온다(첫 건이 30s대인 패턴). 표본이 조건당 3건이라 분포를 판단할 수 없다
+- 응답 유실 조건에서 상품 조회 p95가 143ms로 커졌다. 단일 실행이라 원인(실험 프로세스 CPU, 연결 점유 등)을 분리하지 못했다
 
 ### PostgreSQL transaction commit boundary through Toxiproxy (2026-11-22)
 
@@ -182,10 +182,10 @@ Testcontainers PostgreSQL 18.6과 Toxiproxy 2.12.0을 격리된 network로 실�
 
 ## 해석과 한계
 
-- 이 설정에서 JDBC 응답 지연은 조회 지연과 일부 실패를 동반했고, 덤프에서 DB 소켓 대기와 커넥션 획득 대기가 동시에 관찰됐다. 이 결과만으로 특정 쿼리나 설정값이 실패의 단독 원인이라고 단정할 수 없다.
-- 장애 주입 전후의 Tomcat 200과 40 설정을 비교하지 않았다. 처리율, 실패 상태 코드별 분포, 커넥션 active/pending 시계열도 수집하지 않았다.
-- 2026-11-20 catalog/order matrix는 별도 warmup·무작위 순서 없이 조건별 3회 순차 실행했다. 2026-11-22 capture matrix는 측정별 fault-free capture warmup 후 조건별 3회를 순차 실행했지만 조건 순서를 무작위화하지 않았고 다른 프로세스·cache 영향도 배제하지 못했다.
-- Sandbox PayPal Client ID/Secret과 buyer 로그인은 사용자가 허가한 Aside 세션에서 가져와 git 제외 `.env.local`에만 보관했다. 값은 출력·commit하지 않았다. BOK ECOS 키는 찾지 못해 FX 스냅샷만 `SYNTHETIC_FIXTURE`로 처리했다.
-- 2026-11-20 order-lookup matrix는 capture POST를 fault하지 않았다. 초기 cold TLS reset/latency는 provider capture 0/5로 post-commit response loss 증거가 아니다. 이후 worker-disabled warmed response-loss는 3/3에서 PayPal capture 1건과 ATLAS `PAYMENT_UNKNOWN`/journal 0의 차이를 확인하고 manual reconcile로 수렴했다. Worker-enabled latency 12s matrix도 같은 callback 직후 경계를 3/3 재현하고 자동 recovery로 중복 없이 수렴했다. Warmed `reset_peer`는 provider capture 0/3이므로 post-commit reset으로 해석하지 않는다.
-- 혼합 workload는 catalog 조회 10 rps와 결제 흐름을 병행했다. 조건별 3개 측정과 작은 로컬 표본의 catalog p95는 운영 분포·처리량·SLA를 추론하기에 충분하지 않다.
-- 이 결과로 벌크헤드 도입이나 ADR-0055 설정값을 확정하지 않는다.
+- 이 설정에서 JDBC 응답 지연은 조회 지연과 일부 실패를 동반했고, 덤프에서 DB 소켓 대기와 커넥션 획득 대기가 동시에 관찰됐다. 이 결과만으로 특정 쿼리나 설정값이 실패의 단독 원인이라고 단정할 수 없다
+- 장애 주입 전후의 Tomcat 200과 40 설정을 비교하지 않았다. 처리율, 실패 상태 코드별 분포, 커넥션 active/pending 시계열도 수집하지 않았다
+- 2026-11-20 catalog/order matrix는 별도 warmup·무작위 순서 없이 조건별 3회 순차 실행했다. 2026-11-22 capture matrix는 측정별 fault-free capture warmup 후 조건별 3회를 순차 실행했지만 조건 순서를 무작위화하지 않았고 다른 프로세스·cache 영향도 배제하지 못했다
+- Sandbox PayPal Client ID/Secret과 buyer 로그인은 사용자가 허가한 Aside 세션에서 가져와 git 제외 `.env로컬 산출물`에만 보관했다. 값은 출력·commit하지 않았다. BOK ECOS 키는 찾지 못해 FX 스냅샷만 `SYNTHETIC_FIXTURE`로 처리했다
+- 2026-11-20 order-lookup matrix는 capture POST를 fault하지 않았다. 초기 cold TLS reset/latency는 provider capture 0/5로 post-commit response loss 증거가 아니다. 이후 worker-disabled warmed response-loss는 3/3에서 PayPal capture 1건과 ATLAS `PAYMENT_UNKNOWN`/journal 0의 차이를 확인하고 manual reconcile로 수렴했다. Worker-enabled latency 12s matrix도 같은 callback 직후 경계를 3/3 재현하고 자동 recovery로 중복 없이 수렴했다. Warmed `reset_peer`는 provider capture 0/3이므로 post-commit reset으로 해석하지 않는다
+- 혼합 workload는 catalog 조회 10 rps와 결제 흐름을 병행했다. 조건별 3개 측정과 작은 로컬 표본의 catalog p95는 운영 분포·처리량·SLA를 추론하기에 충분하지 않다
+- 이 결과로 벌크헤드 도입이나 ADR-0055 설정값을 확정하지 않는다

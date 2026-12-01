@@ -1,6 +1,6 @@
 # ADR-0090: ADR-0079의 확정 거절 가정 A2~A5를 실제 Sandbox 관측으로 확인하고 만료 거절 종결에 만료 시각 조건을 더한다
 
-- 상태: 채택(제안 PR, 병합은 통합 담당). Sandbox 전용 결정이다. Live 전환 전 아래 미확인 항목을 다시 확인한다.
+- 상태: 채택(제안 PR, 병합은 통합 담당). Sandbox 전용 결정이다. Live 전환 전 아래 미확인 항목을 다시 확인한다
 - 날짜: 2026-11-25
 - 관련: [ADR-0079](ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md), [ADR-0030](ADR-0030-paypal-currency-boundary.md), [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [EXP-094](../../03-experiments/EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md), [EXP-081](../../03-experiments/EXP-081-paypal-double-vs-sandbox.md)
 - 추적: [Q-004](../../01-requirements/requirements-index.md), [D-160](../../00-governance/decision-log.md#d-160), [Issue #650](https://github.com/Neo1228/ATLAS/issues/650)
@@ -24,14 +24,14 @@ ADR-0079는 PayPal 거절 세 가지를 재시도 없이 종결하는 근거를 
 
 ### webhook
 
-- 실제 Sandbox에서 void하면 `PAYMENT.AUTHORIZATION.VOIDED`가 온다: 3회 중 2회 6~7초, 1회는 244초 안에 오지 않았다. 만료 전용 이벤트 유형은 없고 문서는 `VOIDED`가 만료도 포함한다고 쓴다(관측 못 함). 이벤트 순서는 보장되지 않았고 본문 `resource.status`는 도착 시점 상태다.
-- **처리를 추가하지 않는다.** 현재 코드는 서명 검증 뒤 알 수 없는 유형을 수신 기록만 하고 상태를 바꾸지 않으며(실제 본문 테스트로 고정), 같은 사실은 capture 거절 + 조회가 요청 시점에 확인한다. 이득이 측정되지 않았고 복구를 깨우는 신호로도 3회 중 1회 미도착이라 믿기 어렵다. ADR-0030대로 webhook만으로 상태를 바꾸거나 돈을 움직이지 않는다.
-- 파서는 실제 `VOIDED` 본문에서 `eventType`·`resourceId`(authorization ID)·`resourceStatus`·`providerOrderId`를 읽는다(테스트).
+- 실제 Sandbox에서 void하면 `PAYMENT.AUTHORIZATION.VOIDED`가 온다: 3회 중 2회 6~7초, 1회는 244초 안에 오지 않았다. 만료 전용 이벤트 유형은 없고 문서는 `VOIDED`가 만료도 포함한다고 쓴다(관측 못 함). 이벤트 순서는 보장되지 않았고 본문 `resource.status`는 도착 시점 상태다
+- **처리를 추가하지 않는다.** 현재 코드는 서명 검증 뒤 알 수 없는 유형을 수신 기록만 하고 상태를 바꾸지 않으며(실제 본문 테스트로 고정), 같은 사실은 capture 거절 + 조회가 요청 시점에 확인한다. 이득이 측정되지 않았고 복구를 깨우는 신호로도 3회 중 1회 미도착이라 믿기 어렵다. ADR-0030대로 webhook만으로 상태를 바꾸거나 돈을 움직이지 않는다
+- 파서는 실제 `VOIDED` 본문에서 `eventType`·`resourceId`(authorization ID)·`resourceStatus`·`providerOrderId`를 읽는다(테스트)
 
 ### 변경
 
-- `PayPalPaymentProvider`에 `Clock`을 주입하고 `resolveUnusableAuthorization`의 만료 분기에 `hasExpired(expirationTime)`을 더했다(약 10줄).
-- 테스트 자원 `responses.json`에 실제 본문을 더하고(쓰이는 것만) 재생 테스트 2종(`PayPalRejectionReplayTest`, `PaymentWebhookProcessorAuthorizationEventTest`)을 더했다. 변이 9개로 실패함을 확인했다([EXP-094](../../03-experiments/EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md#변이-검증-규칙을-깨면-테스트가-실패하는가)).
+- `PayPalPaymentProvider`에 `Clock`을 주입하고 `resolveUnusableAuthorization`의 만료 분기에 `hasExpired(expirationTime)`을 더했다(약 10줄)
+- 테스트 자원 `responses.json`에 실제 본문을 더하고(쓰이는 것만) 재생 테스트 2종(`PayPalRejectionReplayTest`, `PaymentWebhookProcessorAuthorizationEventTest`)을 더했다. 변이 9개로 실패함을 확인했다([EXP-094](../../03-experiments/EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md#변이-검증-규칙을-깨면-테스트가-실패하는가))
 
 ## 대안 비교
 
@@ -48,9 +48,9 @@ ADR-0079는 PayPal 거절 세 가지를 재시도 없이 종결하는 근거를 
 
 ## 결과와 영향
 
-- 확정 거절 세 규칙은 실제 Sandbox 관측으로 n이 늘었고 반례는 찾지 못했다. 만료 분기는 더 보수적이 되었다(UNKNOWN이 늘 수 있고 돈은 안전).
-- 알려진 한계: 실제 만료·honor 이후·Live 미관측, PayPal 쪽 부재 증명 불가, 표본이 작다([EXP-094](../../03-experiments/EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md#주장과-증거-주장-표)).
+- 확정 거절 세 규칙은 실제 Sandbox 관측으로 n이 늘었고 반례는 찾지 못했다. 만료 분기는 더 보수적이 되었다(UNKNOWN이 늘 수 있고 돈은 안전)
+- 알려진 한계: 실제 만료·honor 이후·Live 미관측, PayPal 쪽 부재 증명 불가, 표본이 작다([EXP-094](../../03-experiments/EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md#주장과-증거-주장-표))
 
 ## 되돌리기
 
-- `git revert`로 `Clock` 인자와 `hasExpired` 조건이 사라지고 ADR-0079의 `expired && CREATED → VOIDED`로 돌아간다. 마이그레이션·플래그는 없다. 훈련으로 되돌린 코드에서 기존 PayPal 단위 테스트 14건이 통과함을 확인했다(EXP-094).
+- `git revert`로 `Clock` 인자와 `hasExpired` 조건이 사라지고 ADR-0079의 `expired && CREATED → VOIDED`로 돌아간다. 마이그레이션·플래그는 없다. 훈련으로 되돌린 코드에서 기존 PayPal 단위 테스트 14건이 통과함을 확인했다(EXP-094)

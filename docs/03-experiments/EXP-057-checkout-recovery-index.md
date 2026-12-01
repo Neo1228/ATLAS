@@ -22,11 +22,11 @@
 
 ### 지표 정의와 반복
 
-- 시간 값(ms)은 PostgreSQL `EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)`가 보고한 `Execution Time`이다(planning time은 제외). 클라이언트 왕복이나 application 지연은 포함하지 않는다.
-- 각 access path는 warm-up 1회 뒤 같은 `EXPLAIN` 5회를 실행해 median을 기록했다(실행당 n = 5).
-- 이 측정을 같은 호스트에서 두 번 실행했다. "단독"은 harness test만 실행한 값이고 "전체 check"는 전체 `clean check` 안에서 실행한 값이다(실행 n = 2). 두 실행은 같은 분포로 데이터를 각각 새로 생성했다.
-- "배"는 변경 전 ÷ 적용 후 값이다(4.174 ÷ 0.049 = 85.2, 4.367 ÷ 0.056 = 78.0). "% 낮은 median"은 (변경 전 − 적용 후) ÷ 변경 전이다((20.163 − 19.114) ÷ 20.163 = 5.2%, (20.941 − 18.315) ÷ 20.941 = 12.5%).
-- 실측 행은 당시 테스트 실행 결과 XML의 `system-out`에 남았고 보존하지 않았다.
+- 시간 값(ms)은 PostgreSQL `EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)`가 보고한 `Execution Time`이다(planning time은 제외). 클라이언트 왕복이나 application 지연은 포함하지 않는다
+- 각 access path는 warm-up 1회 뒤 같은 `EXPLAIN` 5회를 실행해 median을 기록했다(실행당 n = 5)
+- 이 측정을 같은 호스트에서 두 번 실행했다. "단독"은 harness test만 실행한 값이고 "전체 check"는 전체 `clean check` 안에서 실행한 값이다(실행 n = 2). 두 실행은 같은 분포로 데이터를 각각 새로 생성했다
+- "배"는 변경 전 ÷ 적용 후 값이다(4.174 ÷ 0.049 = 85.2, 4.367 ÷ 0.056 = 78.0). "% 낮은 median"은 (변경 전 − 적용 후) ÷ 변경 전이다((20.163 − 19.114) ÷ 20.163 = 5.2%, (20.941 − 18.315) ÷ 20.941 = 12.5%)
+- 실측 행은 당시 테스트 실행 결과 XML의 `system-out`에 남았고 보존하지 않았다
 
 ## 결과
 
@@ -39,13 +39,13 @@
 
 ## 해석과 한계
 
-- 같은 호스트에서 단독 test와 전체 clean check로 두 번 실행했다. 5-sample median도 JVM·buffer cache·Testcontainer host load 영향을 받으므로 실행 간 값이 달라질 수 있다.
-- 100,000행의 synthetic checkout history와 50,000행의 취소 backlog는 access path를 보기 위한 workload이지 운영 거래 분포나 backlog 예측이 아니다.
-- Plan과 read path는 측정했지만 V73/V74 index의 storage·write amplification 비용, 장시간 write workload는 재지 않았다.
-- 78.0–85.2배 및 5.2–12.5%는 이 두 로컬 실행에서만 관측했다. 반복 workload, production latency 또는 SLO를 보장하지 않는다.
-- Multi-replica contention, downstream network latency, failure/retry 혼합 workload는 [EXP-056](EXP-056-order-inventory-recovery-capacity.md)의 한계를 따른다.
+- 같은 호스트에서 단독 test와 전체 clean check로 두 번 실행했다. 5-sample median도 JVM·buffer cache·Testcontainer host load 영향을 받으므로 실행 간 값이 달라질 수 있다
+- 100,000행의 synthetic checkout history와 50,000행의 취소 backlog는 access path를 보기 위한 workload이지 운영 거래 분포나 backlog 예측이 아니다
+- Plan과 read path는 측정했지만 V73/V74 index의 storage·write amplification 비용, 장시간 write workload는 재지 않았다
+- 78.0–85.2배 및 5.2–12.5%는 이 두 로컬 실행에서만 관측했다. 반복 workload, production latency 또는 SLO를 보장하지 않는다
+- Multi-replica contention, downstream network latency, failure/retry 혼합 workload는 [EXP-056](EXP-056-order-inventory-recovery-capacity.md)의 한계를 따른다
 
 ## 재현
 
-- 재현 명령은 제공하지 않는다. 측정 harness `BuyerCheckoutRecoveryIndexMigrationIntegrationTest`는 일회성 탐색 test였고 저장소에서 제거했다. 원본 결과(`system-out`)도 보존하지 않았다.
-- 같은 분포(100,000 checkout: `RESERVATION_PENDING` 100, `CANCEL_PENDING` 50,000, `PAID` 49,900)를 PostgreSQL 18.6에 만들고 `ANALYZE` 뒤 `EXPLAIN (ANALYZE, BUFFERS)`를 직접 실행해야 한다. V73/V74 migration 파일은 저장소에 있다(`V73__buyer_checkout_recovery_index.sql`, `V74__buyer_checkout_cancellation_requested_at.sql`).
+- 재현 명령은 제공하지 않는다. 측정 harness `BuyerCheckoutRecoveryIndexMigrationIntegrationTest`는 일회성 탐색 test였고 저장소에서 제거했다. 원본 결과(`system-out`)도 보존하지 않았다
+- 같은 분포(100,000 checkout: `RESERVATION_PENDING` 100, `CANCEL_PENDING` 50,000, `PAID` 49,900)를 PostgreSQL 18.6에 만들고 `ANALYZE` 뒤 `EXPLAIN (ANALYZE, BUFFERS)`를 직접 실행해야 한다. V73/V74 migration 파일은 저장소에 있다(`V73__buyer_checkout_recovery_index.sql`, `V74__buyer_checkout_cancellation_requested_at.sql`)

@@ -4,18 +4,18 @@
 
 ## 목적과 범위
 
-- 1× 균일 arrival rate의 10분 run 두 개에서 Buyer flow 오류와 inventory invariant 비교: 제약 없는 baseline, inventory 10%·K=1 queue saturation.
-- PayPal integration 이전의 local workflow 실험. Provider network latency는 포함하지 않음. 현재 payment contract는 [D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md) 참고.
+- 1× 균일 arrival rate의 10분 run 두 개에서 Buyer flow 오류와 inventory invariant 비교: 제약 없는 baseline, inventory 10%·K=1 queue saturation
+- PayPal integration 이전의 local workflow 실험. Provider network latency는 포함하지 않음. 현재 payment contract는 [D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md) 참고
 
 ## 환경·데이터·workload
 
-- Windows 10 호스트, Docker Desktop Linux 엔진 `29.7.2`, CPU 4개, 메모리 `4,109,647,872`바이트. `compose.yaml`의 PostgreSQL `18.6`; 애플리케이션과 생성기는 로컬 Compose 네트워크에서 실행했습니다. 격리 벤치마크가 아닌 공유 자원 진단입니다.
-- 애플리케이션: `eclipse-temurin:25-jre`에서 빌드한 `atlas-application.jar` (`sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0`). 호스트 포트는 공개하지 않았습니다.
-- 생성기: 공식 `grafana/k6:2.3.0` (`sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba8`). 호스트에 k6를 설치하거나 애플리케이션 런타임 의존성을 추가하지 않았습니다.
-- 데이터베이스 격리: 일회용 `atlas_gate4`; Flyway V1–V5를 적용하고 Hibernate `ddl-auto=validate`를 통과했습니다. 최종 PostgreSQL 데이터베이스 목록에는 `atlas_gate4`가 없었습니다. 기존 `atlas` 데이터베이스는 부하 기록에 사용하지 않았습니다.
-- 스크립트: [`load-tests/gate4.js`](../../load-tests/gate4.js). 캠페인을 만들고 연 뒤 대기열 참가 1회, 결제 시도 1회를 수행하며 재고를 예약한 경우에만 결제합니다. 폴링, 재시도, 대기 시간, 인위적인 PSP 지연은 없습니다.
-- 실행 ID: `gate4-pilot-20261103`, `gate4-baseline-20261103`, `gate4-queue-backlog-20261103`. 도착률: `10,000 sessions / 60m = 2.7778 sessions/s`, 균일 분포. 두 부하 프로필은 총 20분이며, 별도 1-VU 사전 검증은 60초입니다. 각 부하 프로필은 10분간 실행했습니다(예정 세션 약 1,667개). 기준 구성 재고/K=`1,667/1,667`; 대기열 구성 재고/K=`167/1`; 티켓 TTL=`7,200s`.
-- 별도 1-VU 60초 전체 흐름 사전 실행에서 세션 p95 `97.56ms`를 측정했습니다. 고정 `preAllocatedVUs = ceil(2.7778 × 0.09756) = 1`, `maxVUs=1`로 설정했습니다. VU/자원 자동 확장은 없습니다.
+- Windows 10 호스트, Docker Desktop Linux 엔진 `29.7.2`, CPU 4개, 메모리 `4,109,647,872`바이트. `compose.yaml`의 PostgreSQL `18.6`; 애플리케이션과 생성기는 로컬 Compose 네트워크에서 실행했습니다. 격리 벤치마크가 아닌 공유 자원 진단입니다
+- 애플리케이션: `eclipse-temurin:25-jre`에서 빌드한 `atlas-application.jar` (`sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0`). 호스트 포트는 공개하지 않았습니다
+- 생성기: 공식 `grafana/k6:2.3.0` (`sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba8`). 호스트에 k6를 설치하거나 애플리케이션 런타임 의존성을 추가하지 않았습니다
+- 데이터베이스 격리: 일회용 `atlas_gate4`; Flyway V1–V5를 적용하고 Hibernate `ddl-auto=validate`를 통과했습니다. 최종 PostgreSQL 데이터베이스 목록에는 `atlas_gate4`가 없었습니다. 기존 `atlas` 데이터베이스는 부하 기록에 사용하지 않았습니다
+- 스크립트: [`load-tests/gate4.js`](../../load-tests/gate4.js). 캠페인을 만들고 연 뒤 대기열 참가 1회, 결제 시도 1회를 수행하며 재고를 예약한 경우에만 결제합니다. 폴링, 재시도, 대기 시간, 인위적인 PSP 지연은 없습니다
+- 실행 ID: `gate4-pilot-20261103`, `gate4-baseline-20261103`, `gate4-queue-backlog-20261103`. 도착률: `10,000 sessions / 60m = 2.7778 sessions/s`, 균일 분포. 두 부하 프로필은 총 20분이며, 별도 1-VU 사전 검증은 60초입니다. 각 부하 프로필은 10분간 실행했습니다(예정 세션 약 1,667개). 기준 구성 재고/K=`1,667/1,667`; 대기열 구성 재고/K=`167/1`; 티켓 TTL=`7,200s`
+- 별도 1-VU 60초 전체 흐름 사전 실행에서 세션 p95 `97.56ms`를 측정했습니다. 고정 `preAllocatedVUs = ceil(2.7778 × 0.09756) = 1`, `maxVUs=1`로 설정했습니다. VU/자원 자동 확장은 없습니다
 
 ## 재현 방법
 
