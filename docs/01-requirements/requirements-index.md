@@ -39,7 +39,7 @@ FR-002: 기능 / ✓ PayPal Sandbox 구현 / P1
 
 주문, 정산 원장은 KRW, PayPal 요청은 ADR-0030의 고정 USD 환율 스냅샷 사용.
 PayPal credential 또는 선택한 환율 provider의 유효한 최신 quote가 없으면 요청 거절.
-기본 BOK ECOS는 API key가 필요하고, local/Sandbox는 무가입 Frankfurter를 명시적으로 선택할 수 있다.
+기본 BOK ECOS는 API key가 필요하고, local/Sandbox는 무가입 Frankfurter를 명시적으로 선택 가능하다.
 
 연결: [FR-017/BR-017/INV-014](requirements-index.md), [Q-004/Q-005/Q-008](#assumptions-and-open-questions), [D-081/D-128](../00-governance/decision-log.md),
 [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md), [ADR-0065](../02-decisions/adr/ADR-0065-frankfurter-sandbox-fx-provider.md), [Issue #191](https://github.com/Neo1228/ATLAS/issues/191)
@@ -81,7 +81,7 @@ Campaign은 별도 경로
 
 FR-006: 기능 / ✓ 2차 구현 기준 / 미정
 
-Buyer는 이전 terminal Cart Order에서 Reorder할 수 있다.
+Buyer는 이전 terminal Cart Order에서 Reorder 가능하다.
 원본 Order 불변.
 현재 Product/SKU와 stock을 일괄 확인하고 Idempotency-Key로 Cart merge 기록.
 
@@ -97,7 +97,7 @@ GitHub CI 별도 확인
 
 결제 완료된 모든 PurchaseOrder에 `OrderFulfillment` 1건 생성.
 결제, 재고 claim transaction에서 `UNFULFILLED`로 시작하고 Seller가 이행을 시작하면 `IN_PROGRESS`.
-실제 출고마다 `Shipment`를 기록하며 여러 Shipment로 OrderItem 수량을 분할할 수 있다.
+실제 출고마다 `Shipment`를 기록하며 여러 Shipment로 OrderItem 수량 분할 가능하다.
 
 line별 `출고 누계 + 배송 전 직접 환불 수량 <= 주문 수량`.
 OrderItem seller와 PurchaseOrder seller는 V17 composite FK, service가 일치 검증.
@@ -159,7 +159,7 @@ migration integration tests 3/3, catalog category service/product tests 18/18; l
 full Gradle check passed
 
 Seller는 Seller-owned single-parent `ProductCategory` tree 관리.
-Seller별 `code`는 고유하고 immutable이며, `name`은 수정할 수 있다.
+Seller별 `code`는 고유하고 immutable이며, `name` 수정 가능하다.
 Product는 같은 Seller의 category 하나 이상에 연결; 생성 시 category 미지정, 빈 목록은 `UNCATEGORIZED` 단독 지정.
 
 수정 요청은 비어 있지 않은 목록 필수; 중복, `UNCATEGORIZED` 혼합은 거절.
@@ -180,7 +180,7 @@ failures/errors/skips; `bootJar` 성공 / PostgreSQL Testcontainers + 전체 Gra
 196 tests, 0 failures/errors/skips; bootJar 성공
 
 Catalog Product는 전역 `ACTIVE`/`INACTIVE`와 `ONLINE_STORE`/`CAMPAIGN`별 가용 여부를 관리.
-새 Product와 V19 이전 Product는 ACTIVE이고, 두 채널을 사용할 수 있다.
+새 Product와 V19 이전 Product는 ACTIVE이고, 두 채널 사용 가능하다.
 공개 목록, 상세와 일반 구매는 ONLINE_STORE만, Campaign 생성,
 
 오픈, 대기열 진입, 주문은 CAMPAIGN만 확인.
@@ -875,7 +875,7 @@ Category cursor v4; unfiltered v1/v2/v3 유지, pre-v4 category-filtered cursor 
 BR-013: ✓ 승인 기준
 
 Product 전역 상태 `ACTIVE`/`INACTIVE`와 `ONLINE_STORE`/`CAMPAIGN`별 가용 여부를 분리.
-신규, 기존 Product 기본은 ACTIVE이고, 두 채널을 사용할 수 있다.
+신규, 기존 Product 기본은 ACTIVE이고, 두 채널 사용 가능하다.
 INACTIVE는 전체 차단; 채널 비활성은 해당 채널만 차단.
 
 기존 idempotency key는 기존 결과를 재생하고, 신규 구매 진입만 현재 가용 여부로 제한
@@ -970,7 +970,7 @@ AI는 선택 기능이며 기본 비활성(`ATLAS_LLM_ENABLED=false`).
 
 INV-010: ✓ 승인 기준
 
-신규 Cart checkout, Reorder, Campaign ticket은 Catalog 가용 여부 확인 뒤에만 쓰기를 진행한다.
+신규 Cart checkout, Reorder, Campaign ticket은 Catalog 가용 여부 확인 뒤에만 쓴다.
 비가용 SKU가 하나라도 있으면 신규 Order, reservation, idempotency, Cart 변경 0건.
 Campaign 주문의 기존 ticket은 unavailable 상태에서 주문 시도 시 slot 해제와 `CHECKOUT_FAILED`를 같은 transaction으로 commit한 뒤
 
