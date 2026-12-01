@@ -33,13 +33,13 @@ Campaign은 Seller-SKU를 참조해 재고, FIFO/K 공유.
 
 FR-002: 기능 / ✓ PayPal Sandbox 구현 / P1
 
-재고 hold 이후 PayPal buyer approval 및 authorization/capture 수행.
+재고 hold 이후 PayPal buyer approval 및 authorization/capture 수행한다.
 확인된 capture만 재고 claim.
 응답이 불명확하면 같은 payment attempt와 hold를 유지하고 provider 상태를 재조정.
 
 주문, 정산 원장은 KRW, PayPal 요청은 ADR-0030의 고정 USD 환율 스냅샷 사용.
 PayPal credential 또는 선택한 환율 provider의 유효한 최신 quote가 없으면 요청 거절.
-기본 BOK ECOS는 API key 필요, local/Sandbox는 무가입 Frankfurter를 명시 선택 가능
+기본 BOK ECOS는 API key가 필요하고, local/Sandbox는 무가입 Frankfurter를 선택할 수 있다.
 
 연결: [FR-017/BR-017/INV-014](requirements-index.md), [Q-004/Q-005/Q-008](#assumptions-and-open-questions), [D-081/D-128](../00-governance/decision-log.md),
 [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md), [ADR-0065](../02-decisions/adr/ADR-0065-frankfurter-sandbox-fx-provider.md), [Issue #191](https://github.com/Neo1228/ATLAS/issues/191)
@@ -61,7 +61,7 @@ Seller UUID와 V6 clean-start 조건 유지.
 당시 Seller-SKU 등록이 `initialStock`과 전역 K를 설정했으나, D-061에 따라 Catalog는 Product/SKU를, Admission은 queue K
 policy를 소유.
 
-V1–V5 application table에 행이 있으면 DDL 전 실패; data mapping/backfill 미수행.
+V1–V5 application table에 행이 있으면 DDL 전 실패; data mapping/backfill 미수행한다.
 `sellerId`는 인증, 인가 수단에서 제외
 
 연결: [D-049/D-055/D-061](../00-governance/decision-log.md), [Q-002/Q-003/Q-007](#assumptions-and-open-questions), [Issue #89](https://github.com/Neo1228/ATLAS/issues/89)
@@ -81,7 +81,7 @@ Campaign은 별도 경로
 
 FR-006: 기능 / ✓ 2차 구현 기준 / 미정
 
-Buyer는 이전 terminal Cart Order에서 Reorder 가능.
+Buyer는 이전 terminal Cart Order에서 Reorder 가능한다.
 원본 Order 불변.
 현재 Product/SKU와 stock을 일괄 확인하고 Idempotency-Key로 Cart merge 기록.
 
@@ -97,7 +97,7 @@ GitHub CI 별도 확인
 
 결제 완료된 모든 PurchaseOrder에 `OrderFulfillment` 1건 생성.
 결제, 재고 claim transaction에서 `UNFULFILLED`로 시작하고 Seller가 이행을 시작하면 `IN_PROGRESS`.
-실제 출고마다 `Shipment`를 기록하며 여러 Shipment에 OrderItem 수량 분할 가능.
+실제 출고마다 `Shipment`를 기록하며 여러 Shipment에 OrderItem 수량 분할 가능한다.
 
 line별 `출고 누계 + 배송 전 직접 환불 수량 <= 주문 수량`.
 OrderItem seller와 PurchaseOrder seller는 V17 composite FK, service가 일치 검증.
@@ -149,7 +149,7 @@ UUID ASC로 선택; Seller 주문 분할 금지.
 Reservation과 PurchaseOrder에 선택 location을 저장해 payment, release, return-restock에 재사용.
 Reorder의 location 적합성 사전 확인과 checkout 재검증.
 
-같은 Seller/SKU 간 available-only transfer의 atomic, idempotent, capacity-conserving 처리
+같은 Seller/SKU 간 available-only transfer의 atomic, idempotent, capacity-conserving 처리한다.
 
 연결: [D-072](../00-governance/decision-log.md), [ADR-0017](../02-decisions/adr/ADR-0017-seller-fulfillment-locations.md), [BR-011/INV-008](#business-rules-and-domain-invariants),
 [Issue #157](https://github.com/Neo1228/ATLAS/issues/157), [PR #158](https://github.com/Neo1228/ATLAS/pull/158)
@@ -159,7 +159,7 @@ migration integration tests 3/3, catalog category service/product tests 18/18; l
 full Gradle check passed
 
 Seller는 Seller-owned single-parent `ProductCategory` tree 관리.
-Seller별 `code` 고유, immutable, `name` 수정 가능.
+Seller별 `code` 고유, immutable, `name` 수정 가능한다.
 Product는 같은 Seller의 category 하나 이상에 연결; 생성 시 category 미지정, 빈 목록은 `UNCATEGORIZED` 단독 지정.
 
 수정 요청은 비어 있지 않은 목록 필수; 중복, `UNCATEGORIZED` 혼합은 거절.
@@ -180,7 +180,7 @@ failures/errors/skips; `bootJar` 성공 / PostgreSQL Testcontainers + 전체 Gra
 196 tests, 0 failures/errors/skips; bootJar 성공
 
 Catalog Product는 전역 `ACTIVE`/`INACTIVE`와 `ONLINE_STORE`/`CAMPAIGN`별 가용 여부를 관리.
-새 Product와 V19 이전 Product는 ACTIVE, 두 채널 사용 가능.
+새 Product와 V19 이전 Product는 ACTIVE, 두 채널 사용 가능한다.
 공개 목록, 상세와 일반 구매는 ONLINE_STORE만, Campaign 생성,
 
 오픈, 대기열 진입, 주문은 CAMPAIGN만 확인.
@@ -216,7 +216,7 @@ suites, 218 tests, 0 failures/errors/skips; `bootJar` 성공.
 Local k6 비교: [EXP-023](../03-experiments/EXP-023-coupon-redemption-capacity.md); 운영 용량으로 해석 금지
 
 Seller는 선택적으로 전체 사용 한도를 설정하고 예약, 사용 완료, 잔여 횟수를 조회.
-사용량 제한 쿠폰은 Checkout 중 예약하고, capture 확정 후에만 사용 완료 처리.
+사용량 제한 쿠폰은 Checkout 중 예약하고, capture 확정 후에만 사용 완료 처리한다.
 비결제가 확정된 경우에만 예약 해제; 결제 결과가 불명확하면 대조 완료까지 예약 유지
 
 연결: [BR-016/INV-013](requirements-index.md), [D-080](../00-governance/decision-log.md), [ADR-0025](../02-decisions/adr/ADR-0025-limited-coupon-redemption.md), [Issue #189](https://github.com/Neo1228/ATLAS/issues/189)
@@ -272,7 +272,7 @@ DB의 LC_CTYPE에 의존하지 않는 n-gram 방식으로 탐색
 FR-021: 기능 / ✓ 구현(선택 기능, 기본 꺼짐) / 미정
 
 Buyer 대화형 쇼핑 비서 `POST /api/buyers/{buyerRef}/assistant/turns`.
-서버가 정한 도구 6개만 실행하고, 구매자 지출 상한(`PUT /api/buyers/{buyerRef}/assistant/spending-cap`)과 구매자 확인 아래에서만 장바구니와 PayPal 승인 링크를 처리
+서버가 정한 도구 6개만 실행하고, 구매자 지출 상한(`PUT /api/buyers/{buyerRef}/assistant/spending-cap`)과 구매자 확인 아래에서만 장바구니와 PayPal 승인 링크를 처리한다.
 
 연결: [BR-020](#업무-규칙과-도메인-불변조건), [D-188](../00-governance/decision-log.md), [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)
 
@@ -433,7 +433,7 @@ repo의 10분(checkout window), 30분(approval TTL)은 authorization 생성 전 
 
 확인했고 일부 capture 뒤 void한 authorization은 422 `AUTHORIZATION_VOIDED`여도 capture가 있어 조회 대조가 필수을 확인.
 만료 거절 종결은 조회 `expiration_time` 경과 때만([D-160](../00-governance/decision-log.md#d-160), [ADR-0090](../02-decisions/adr/ADR-0090-paypal-rejection-rules-sandbox-evidence-and-expiry-guard.md), [EXP-094](../03-experiments/EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md)).
-void는 `PAYMENT.AUTHORIZATION.VOIDED` webhook이 오지만(3회 중 2회, 순서 비보장) 미처리.
+void는 `PAYMENT.AUTHORIZATION.VOIDED` webhook이 오지만(3회 중 2회, 순서 비보장) 미처리한다.
 
 reauthorize, 자동 void는 미다루.
 미확인: honor 이후 capture, 실제 만료 뒤 status, webhook, 승인 전 order 유효 기간.
@@ -474,7 +474,7 @@ SFTP, 활성화는 PayPal 지원) V1은 CSV 형식을 공식 문서, fixture 근
 
 내부 attempt/refund ID, ledger value 미노출.
 `DUPLICATE`는 report 내부 반복 ID, `MISMATCH`는 report 사실 또는 provider facts 충돌.
-10 MiB, 10,000 detail 행 제한; multi-file report와 자동 SFTP 수집은 미지원.
+10 MiB, 10,000 detail 행 제한; multi-file report와 자동 SFTP 수집은 미지원한다.
 
 `Transfer ID`만으로 은행 입금 수령 증명 불가.
 조회는 provider ID, amount/currency, confirmation state에 한정; FX snapshot,
@@ -536,7 +536,7 @@ Testcontainers 2.0.5와 ArchUnit 1.5.1은 test scope.
 Boot 4에서는 `spring-boot-starter-flyway` 사용.
 선택 근거는 [결정 로그](../00-governance/decision-log.md) 참조
 
-Q-010: ✓ V1 cut-line 결정(가정); 구현은 순서대로 진행
+Q-010: ✓ V1 cut-line 결정(가정); 구현은 순서대로 진행한다.
 
 전체 이커머스 플랫폼.
 Buyer-wide Cart, Seller별 주문, BuyerCheckout(D-071), Seller
@@ -556,9 +556,9 @@ Global taxonomy, ranking, write-off, 재검수 등은 V1 제외.
 
 Q-011: ✓ 해결
 
-취소, 기한 만료된 Cart 주문의 자동 복원 비지원.
+취소, 기한 만료된 Cart 주문의 자동 복원 비지원한다.
 Buyer는 terminal Cart Order에서 명시적 Reorder 실행; source lines는 현재 Catalog 기준 검증.
-기존 Cart merge에는 사용자 확인 필요.
+기존 Cart merge에는 사용자 확인 필요한다.
 
 (D-063/FR-006)
 
@@ -568,7 +568,7 @@ Reorder idempotency record는 정리하지 않고 영구 보존.
 측정(PostgreSQL 18.6, 100만 행 이하 합성 데이터): 행당 약 310 B(36자 key)~1.58 KB(252자 key), 운영 SQL은
 PK 조회와 insert 두 문장뿐.
 
-record를 지우면 같은 key 재시도가 Cart에 다시 합산되어 TTL 정리는 별도 만료 규칙이 필요.
+record를 지우면 같은 key 재시도가 Cart에 다시 합산되어 TTL 정리는 별도 만료 규칙이 필요한다.
 100만 행 초과 구간은 미측정이며 테이블 1 GiB 도달, Order 삭제 기능, key 유효 기간 계약 중 하나가 생기면 재검토.
 ([D-141](../00-governance/decision-log.md), [ADR-0077](../02-decisions/adr/ADR-0077-keep-reorder-idempotency-records.md), [EXP-083](../03-experiments/EXP-083-reorder-idempotency-retention.md))
 
@@ -577,7 +577,7 @@ Live gate 11개는 ADR-0078에서 종결 유형별 정리, 외부 차단 4건(ga
 4, 5)
 
 V1은 flag-off 기본값의 Sandbox, USD payout, allowlist로 검증된 recipient profile만 지원하며 South
-Korea KRW 자동 환전 미지원.
+Korea KRW 자동 환전 미지원한다.
 payout 운영자 권한은 MFA enrollment와 MFA challenge를 거친 session family를 모두 요구(V6, PostgreSQL
 
 통합 테스트: 등록 전 세션 20/20 → 0/20, MFA 재등록 이전 세션 20/20
@@ -590,7 +590,7 @@ incident.
 
 지급 OAuth scope 결함(실제 Sandbox가 payouts scope 요청 시 403)을 이번에 수정.
 보내는 국가(운영 법인 소재국) 적격성은 EXTERNAL-BLOCKED: 지원 국가 표 92행에 South Korea 행이 0이고 발송 불가를 명시한
-문장도 없으며 PayPal 본사 페이지는 HTTP 403; PayPal 서면 답변이 필요.
+문장도 없으며 PayPal 본사 페이지는 HTTP 403; PayPal 서면 답변이 필요한다.
 
 Live payouts는 미개방.
 V1 지급은 Seller 요청만이고 자동 일정 부재; Live 초안(최소 USD 10, 주 1회 이하, 건당 앱 상한 USD 5,000)은 가정이며
@@ -648,7 +648,7 @@ Q-006 관련 기록:
 BR-001 / INV-002: ✓ 로컬 기준
 
 판매 시작 후 자격이 있는 요청만 대기열에 진입.
-Seller-SKU 순번은 유일하고 작은 번호가 먼저 처리.
+Seller-SKU 순번은 유일하고 작은 번호가 먼저 처리한다.
 같은 `(sellerId, skuId)`를 쓰는 Campaign은 제한된 FIFO/K 공유.
 
 Queue key/K는 전역, idempotency와 ticket TTL은 Campaign별.
@@ -706,7 +706,7 @@ Checkout은 Seller, SKU 순으로 모든 line을 예약.
 `available + reserved + claimed = initial capacity`.
 
 Capture unknown/pending이면 모든 child reservation 유지.
-Unsubmitted RESERVED checkout만 만료 처리
+Unsubmitted RESERVED checkout만 만료 처리한다.
 
 미정 범위: 분산 보상, 운영 TTL, 성능 목표 미정 (Q-004/Q-008/Q-010)
 
@@ -716,7 +716,7 @@ Reorder 대상은 `CART` source와 terminal Order (`PAID`, `FAILED`, `EXPIRED`, 
 Campaign, 결제 진행 중 Order 제외.
 원본 Order 불변.
 
-취소, 만료 뒤 자동 Cart 복원 비지원; 명시적 Reorder만 지원
+취소, 만료 뒤 자동 Cart 복원 지원하지 않으며, 명시적 Reorder만 지원한다.
 
 미정 범위: reorder 후 장기 보존과 주문 내역 조회 UX (Q-010/Q-012)
 
@@ -799,7 +799,7 @@ PayPal endpoint가 지원하는 경우 provider idempotency key 사용.
 
 INV-007: ✓ 구현
 
-Provider network call은 DB transaction 밖에서 수행.
+Provider network call은 DB transaction 밖에서 수행한다.
 Provider operation state와 Order, Inventory, Settlement effect를 분리하며, 확인된 결과만 반영.
 `PENDING`/`UNKNOWN`은 같은 attempt로 reconciliation; webhook event ID와 ledger posting은 idempotent
 
@@ -875,7 +875,7 @@ Category cursor v4; unfiltered v1/v2/v3 유지, pre-v4 category-filtered cursor 
 BR-013: ✓ 승인 기준
 
 Product 전역 상태 `ACTIVE`/`INACTIVE`와 `ONLINE_STORE`/`CAMPAIGN`별 가용 여부를 분리.
-신규, 기존 Product 기본은 ACTIVE, 두 채널 사용 가능.
+신규, 기존 Product 기본은 ACTIVE, 두 채널 사용 가능한다.
 INACTIVE는 전체 차단; 채널 비활성은 해당 채널만 차단.
 
 기존 idempotency key는 기존 결과를 재생하고, 신규 구매 진입만 현재 가용 여부로 제한
@@ -970,7 +970,7 @@ AI는 선택 기능이며 기본 비활성(`ATLAS_LLM_ENABLED=false`).
 
 INV-010: ✓ 승인 기준
 
-신규 Cart checkout, Reorder, Campaign ticket은 Catalog 가용 여부 확인 뒤에만 쓰기 진행.
+신규 Cart checkout, Reorder, Campaign ticket은 Catalog 가용 여부 확인 뒤에만 쓰기 진행한다.
 비가용 SKU가 하나라도 있으면 신규 Order, reservation, idempotency, Cart 변경 0건.
 Campaign 주문의 기존 ticket은 unavailable 상태에서 주문 시도 시 slot 해제와 `CHECKOUT_FAILED`를 같은 transaction으로 commit한 뒤
 
@@ -1042,7 +1042,7 @@ Dispatch 이후 확정되는 refund가 이미 in-flight payout보다 먼저 paya
 payout, amount, USD currency, fee facts가 일치하는 item `SUCCESS`와 (응답에 있으면)
 USD→USD, 송금액과 동일한 양쪽 금액, 환율 1인 `currency_conversion` 근거만 `source_payout_id` journal 1건을 생성.
 
-Provider fee/FX expense를 포함한 차변, 대변 합 일치 필요.
+Provider fee/FX expense를 포함한 차변, 대변 합 일치 필요한다.
 UNKNOWN/UNCLAIMED/NEEDS_REVIEW에서 evidence 없이 예약 해제나 새 provider ID 생성 금지
 
 미정 범위: [FR-019/BR-019/INV-017](requirements-index.md), [ADR-0057](../02-decisions/adr/ADR-0057-financial-operation-outbox-and-payout-reconciliation.md), [Issue #456](https://github.com/Neo1228/ATLAS/issues/456)

@@ -83,7 +83,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 실행에는 미이관 `app.sh`, `paypal.env`, `cpu.py` 필요, 113/112 같은 2-JVM 호출 수 원자료는 저장소에 부재.
 
-스크립트 재측정만 가능
+스크립트 재측정만 가능하다.
 
 ### 로그인 풀 붕괴
 
