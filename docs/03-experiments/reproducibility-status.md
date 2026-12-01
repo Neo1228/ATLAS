@@ -19,7 +19,7 @@
 
 | 측정 주제 | 대표 실험 | 등급 | 근거 |
 |---|---|---|---|
-| 원장 증분 집계(9.7M행, 937.6→1.3 ms) | [EXP-115](EXP-115-seller-ledger-scale-hardening-and-growth-table-sweep.md), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md), [EXP-144](EXP-144-exp-115-ledger-driver-rewrite-and-392k-direction.md) | B(정확성) / C(9.7M 수치) / A−(392k 방향) | 마감 경계·첫 쓰기 xid 틈은 `SellerLedgerBoundedReadIntegrationTest`, 마감 불일치 탐지는 `SettlementLedgerAuditIntegrationTest`의 `BALANCE_CHECKPOINT_DRIFT`가 검증한다. 2026-12-01에 판매자 락 안 환불 분개 구동기를 [`load-tests/settlement/ledger-driver/`](../../load-tests/settlement/ledger-driver/README.md)로 다시 써서 392k 판매자에서 before/after 방향을 재현했다(EXP-144). 9.7M 원 측정 구동기(`run_cell.sh`, `check_e.sql`, `cleanup.sql`, `restore_e.sql`)는 여전히 이력에 없고, 9.7M 값은 다시 재지 않았다 |
+| 원장 증분 집계(9.7M행, 937.6→1.3 ms) | [EXP-115](EXP-115-seller-ledger-scale-hardening-and-growth-table-sweep.md), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md), [EXP-144](EXP-144-exp-115-ledger-driver-rewrite-and-392k-direction.md) | B(정확성) / B(9.7M 재구성·방향) / A−(392k 방향) | 마감 경계·첫 쓰기 xid 틈은 `SellerLedgerBoundedReadIntegrationTest`, 마감 불일치 탐지는 `SettlementLedgerAuditIntegrationTest`의 `BALANCE_CHECKPOINT_DRIFT`가 검증한다. 2026-12-01에 판매자 락 안 환불 분개 구동기를 [`load-tests/settlement/ledger-driver/`](../../load-tests/settlement/ledger-driver/README.md)로 다시 써서 392k 판매자에서 before/after 방향을 재현했고(EXP-144), 같은 구동기의 `SCALE=9.7m`으로 항목 9,699,928행을 다시 만들어 1m 판매자에서 버퍼 138,571(원 138,633)과 방향을 재현했다. p50은 263~614 ms로 원 937.6 ms와 다르다. 9.7M 원 측정 구동기(`run_cell.sh`, `check_e.sql`, `cleanup.sql`, `restore_e.sql`)는 여전히 이력에 없다 |
 | MVCC 체크포인트 경계 | EXP-115 | B | `SellerLedgerBoundedReadIntegrationTest`의 `foldNeverPassesAnUncommittedEntryOfAWriterUnderAnotherRole`와 `anEntryThatIsItsTransactionsFirstWriteHasItsXidBeforeItsIdClock`가 경계와 첫 쓰기 xid 틈을 검증한다 |
 | 검색 tiering·조기 종료 | [EXP-126](EXP-126-product-search-common-gram-top-tier.md) | B+ | 비교 변형 SQL(A0·A1·A1F·A2·B1000)·측정 함수(`bench.sql`)·현재 S를 [`load-tests/catalog-search/variants/`](../../load-tests/catalog-search/variants/README.md)로 옮겼다. `S.sql`은 `extract-S.py`로 현재 `ProductRepository.searchPublic`에서 뽑는다. 질의 fixture 생성(`fixture-load.sql`)과 `bench_variant` 등록 스크립트, 320표본 원자료가 없어 문서 수치 재계산은 안 된다 |
 | 결제 멱등·캡처 claim | [EXP-129](EXP-129-payment-provider-phase-claim-multi-instance.md), [EXP-119](EXP-119-paypal-request-id-retention.md) | B− | claim 시험은 커밋됨. 문서의 provider 호출 수 원자료는 없다 |
@@ -43,7 +43,7 @@
 
 | 우선 | 격차 | 가장 작은 수정 | 비용 |
 |---:|---|---|---:|
-| 1 | EXP-115의 9.7M 수치(937.6→1.3 ms)는 원 구동기가 없어 여전히 재측정 불가 | 새 구동기(`load-tests/settlement/ledger-driver/`)는 392k 한 점만 잰다. 9.7M은 같은 구동기의 시드 변수를 키우고 배경 mix를 EXP-114와 맞춰 다시 적재·측정 | 3~4시간 |
+| 1 | EXP-115 9.7M의 시간 값(937.6 ms)은 호스트·계획·캐시에 민감해 같은 값으로 재현되지 않았다(이 호스트 263~614 ms). 읽는 양(버퍼)과 방향은 재현 | 배경 분개 mix(checkout·refund·payout)를 EXP-114와 같게 만들어 원 표·계획을 맞춘다 | 3~4시간 |
 | 2 | EXP-051 시나리오는 재작성했지만 실행·원자료가 없다 | 같은 조건에서 한 번 실행해 k6 summary JSON을 남기고, 표와 같은지 비교 | 1시간 |
 | 3 | EXP-118 실행에 필요한 `app.sh`·`paypal.env`·`cpu.py`가 저장소에 없다 | 세 파일을 `load-tests/multi-instance/auth/`로 옮기고 안의 경로를 `ATLAS_MIA_OUT`로 바꾼다 | 1시간 |
 | 4 | Kafka 260,925 분모 재계산 불가, `real` 모드 구동 스크립트도 없다 | 재현 가능한 `13/179 vs 0/179`만 주장하고 260,925는 빼기 | 10분 |
