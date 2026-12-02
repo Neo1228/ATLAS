@@ -131,6 +131,8 @@ services:
     image: grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
     environment:
       COORDINATOR_URL: http://app:8080/api/internal/order-inventory/reservations
+      # APP_REPLICAS>1 이면 runner가 인스턴스 컨테이너 IP 목록(쉼표 구분)을 넣는다. k6는 이 배열로 결정적으로 분산한다.
+      COORDINATOR_URLS: ${COORDINATOR_URLS:-}
       INVENTORY_LOCATION_BASE_URL: http://location:8090
       FULFILLMENT_LOCATION_ID: 00000000-0000-0000-0000-000000000001
       ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN: ${ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN:-}

@@ -10,6 +10,7 @@ import { check, fail } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 
 const COORDINATOR_URL = __ENV.COORDINATOR_URL;
+const COORDINATOR_URLS = __ENV.COORDINATOR_URLS;
 const COORDINATOR_TOKEN = __ENV.ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN;
 const INVENTORY_BASE_URL = __ENV.INVENTORY_LOCATION_BASE_URL;
 const INVENTORY_TOKEN = __ENV.INVENTORY_LOCATION_SERVICE_TOKEN;
@@ -25,11 +26,27 @@ const SUMMARY_FILE = __ENV.SUMMARY_FILE;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 for (const [name, value] of Object.entries({
-  COORDINATOR_URL, ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN: COORDINATOR_TOKEN, INVENTORY_LOCATION_BASE_URL: INVENTORY_BASE_URL,
+  ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN: COORDINATOR_TOKEN, INVENTORY_LOCATION_BASE_URL: INVENTORY_BASE_URL,
   INVENTORY_LOCATION_SERVICE_TOKEN: INVENTORY_TOKEN, FULFILLMENT_LOCATION_ID: LOCATION_ID, RUN_ID,
 })) {
   if (!value) throw new Error(`${name} is required`);
 }
+
+// COORDINATOR_URLS(쉼표 구분)가 있으면 APP_REPLICAS 인스턴스로 분산하고, 없으면 COORDINATOR_URL 단일값을 쓴다.
+function parseCoordinatorUrls(single, list) {
+  if (!list || !list.trim()) {
+    if (!single) throw new Error('COORDINATOR_URL or COORDINATOR_URLS is required');
+    return [single];
+  }
+  const urls = list.split(',').map((url) => url.trim()).filter((url) => url.length > 0);
+  if (urls.length === 0) throw new Error(`COORDINATOR_URLS has no URL: ${JSON.stringify(list)}`);
+  for (const url of urls) {
+    if (!/^https?:\/\/[^/\s]+/.test(url)) throw new Error(`COORDINATOR_URLS entry is not an http(s) URL: ${JSON.stringify(url)}`);
+  }
+  return urls;
+}
+
+const COORDINATOR_TARGETS = parseCoordinatorUrls(COORDINATOR_URL, COORDINATOR_URLS);
 for (const [name, value] of Object.entries({ FULFILLMENT_LOCATION_ID: LOCATION_ID, SELLER_ID, RUN_ID })) {
   if (!UUID_PATTERN.test(value)) throw new Error(`${name} must be a UUID`);
 }
@@ -105,7 +122,7 @@ export default function (seed) {
       items: [{ sellerId: SELLER_ID, skuId: seed.skuId, quantity: 1 }],
     }],
   });
-  const response = http.post(COORDINATOR_URL, body, {
+  const response = http.post(COORDINATOR_TARGETS[(__VU + __ITER) % COORDINATOR_TARGETS.length], body, {
     headers: { ...coordinatorHeaders, 'Idempotency-Key': `${RUN_ID}-${__VU}-${__ITER}` },
     tags: { phase: 'measure', operation: 'coordinator-submit' },
   });
