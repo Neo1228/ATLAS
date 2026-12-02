@@ -11,6 +11,8 @@ import { Counter, Trend } from 'k6/metrics';
 
 const COORDINATOR_URL = __ENV.COORDINATOR_URL;
 const COORDINATOR_URLS = __ENV.COORDINATOR_URLS;
+// 분산 generator마다 고유 주문·Idempotency-Key를 만들기 위한 식별자. 단일 실행은 0.
+const GENERATOR_ID = Number(__ENV.GENERATOR_ID || '0');
 const COORDINATOR_TOKEN = __ENV.ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN;
 const INVENTORY_BASE_URL = __ENV.INVENTORY_LOCATION_BASE_URL;
 const INVENTORY_TOKEN = __ENV.INVENTORY_LOCATION_SERVICE_TOKEN;
@@ -50,6 +52,7 @@ const COORDINATOR_TARGETS = parseCoordinatorUrls(COORDINATOR_URL, COORDINATOR_UR
 for (const [name, value] of Object.entries({ FULFILLMENT_LOCATION_ID: LOCATION_ID, SELLER_ID, RUN_ID })) {
   if (!UUID_PATTERN.test(value)) throw new Error(`${name} must be a UUID`);
 }
+if (!Number.isSafeInteger(GENERATOR_ID) || GENERATOR_ID < 0 || GENERATOR_ID > 99) throw new Error('GENERATOR_ID must be an integer 0..99');
 if (!Number.isSafeInteger(STOCK) || STOCK < 1) throw new Error('STOCK must be a positive integer');
 if (!Number.isSafeInteger(RATE) || RATE < 1) throw new Error('RATE must be a positive integer');
 if (!/^\d+(s|m)$/.test(DURATION)) throw new Error('DURATION must look like 20s or 1m');
@@ -110,7 +113,7 @@ export function setup() {
 
 function orderIdForIteration() {
   const prefix = RUN_ID.replace(/[^0-9a-f]/gi, '').slice(0, 8).padStart(8, '0');
-  const suffix = `${String(__VU).padStart(6, '0')}${String(__ITER).padStart(6, '0')}`.slice(-12);
+  const suffix = `${String(GENERATOR_ID).padStart(2, '0')}${String(__VU).padStart(5, '0')}${String(__ITER).padStart(5, '0')}`.slice(-12);
   return `${prefix}-0000-4000-8000-${suffix}`;
 }
 

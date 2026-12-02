@@ -11,7 +11,7 @@ APP_NAME_PATTERN = re.compile(r"-app-\d+$")
 
 
 def read_snapshot(path):
-    snap = {"tables": {}, "rows": {}, "gate": {}}
+    snap = {"tables": {}, "rows": {}, "gate": {}, "fail_open": {}}
     for line in open(path):
         parts = line.rstrip("\n").split("|")
         key = parts[0]
@@ -28,7 +28,12 @@ def read_snapshot(path):
         elif key == "rows":
             snap["rows"][parts[1]] = int(parts[2])
         elif key == "gate":
-            snap["gate"][parts[1]] = float(parts[2])
+            if len(parts) == 4:
+                snap["gate"][f"{parts[1]}:{parts[2]}"] = float(parts[3])
+            else:
+                snap["gate"][parts[1]] = float(parts[2])
+        elif key == "fail_open":
+            snap["fail_open"][f"{parts[1]}:{parts[2]}"] = float(parts[3])
         elif key == "hikari_timeout_total":
             snap["hikari_timeout_total"] = float(parts[1])
     return snap
@@ -108,14 +113,46 @@ def stats(values):
     return {"max": max(values), "avg": sum(values) / len(values), "n": len(values)}
 
 
+def merge_summaries(summaries):
+    """generator별 summary를 합산한다. latency 분위수는 generator별 최댓값(보수적 상한)이다."""
+    merged = {
+        "offeredRate": sum(x.get("offeredRate", 0) for x in summaries),
+        "duration": summaries[0].get("duration"),
+        "stock": summaries[0].get("stock"),
+        "testRunSeconds": max(x.get("testRunSeconds", 0.0) for x in summaries),
+        "vusMax": sum(x.get("vusMax", 0) for x in summaries),
+        "iterations": sum(x.get("iterations", 0) for x in summaries),
+        "droppedIterations": sum(x.get("droppedIterations", 0) for x in summaries),
+        "completedPerSecond": sum(x.get("completedPerSecond", 0.0) for x in summaries),
+        "statusCounts": {},
+        "latencyMs": {},
+    }
+    for x in summaries:
+        for k, v in (x.get("statusCounts") or {}).items():
+            merged["statusCounts"][k] = merged["statusCounts"].get(k, 0) + v
+        for group, values in (x.get("latencyMs") or {}).items():
+            target = merged["latencyMs"].setdefault(group, {})
+            for key, value in values.items():
+                if key == "count":
+                    target[key] = (target.get(key) or 0) + (value or 0)
+                elif isinstance(value, (int, float)):
+                    target[key] = max(target.get(key, value), value)
+    merged["generators"] = len(summaries)
+    return merged
+
+
 def main():
     out, stock = sys.argv[1], int(sys.argv[2])
     rows = []
     for run_dir in sorted(glob.glob(os.path.join(out, "rate-*")), key=lambda p: int(p.rsplit("-", 1)[1])):
         rate = int(run_dir.rsplit("-", 1)[1])
         row = {"rate": rate}
+        summary_files = sorted(glob.glob(os.path.join(run_dir, "summary*.json")))
         try:
-            summary = json.load(open(os.path.join(run_dir, "summary.json")))
+            summaries = [json.load(open(path)) for path in summary_files]
+            if not summaries:
+                raise OSError("no summary")
+            summary = merge_summaries(summaries)
         except (OSError, ValueError):
             row["error"] = "no k6 summary"
             rows.append(row)
@@ -151,7 +188,13 @@ def main():
             if any(delta):
                 table_deltas[table] = delta
         row_deltas = {t: after["rows"][t] - before["rows"].get(t, 0) for t in after["rows"]}
-        invariant = parse_invariant(os.path.join(run_dir, "k6.log"))
+        invariant = None
+        for log_path in sorted(glob.glob(os.path.join(run_dir, "k6*.log"))):
+            if "warmup" in os.path.basename(log_path):
+                continue
+            parsed = parse_invariant(log_path)
+            if parsed and parsed.get("readable"):
+                invariant = parsed
         workflow_reserved = state_counts.get("RESERVED", 0)
         workflow_failed = state_counts.get("FAILED", 0)
         inv_ok = None
@@ -169,6 +212,7 @@ def main():
         app_replicas = int(open(replicas_path).read().strip()) if os.path.exists(replicas_path) else app_instance_count
         redis_cpu = next((stats(v) for k, v in cpu.items() if k.endswith("-redis-1")), None)
         gate_delta = {k: after["gate"].get(k, 0) - before["gate"].get(k, 0) for k in after["gate"]}
+        fail_open_delta = {k: after["fail_open"].get(k, 0) - before["fail_open"].get(k, 0) for k in after["fail_open"]}
         mode_path = os.path.join(run_dir, "gate-mode.txt")
         gate_mode = open(mode_path).read().split() if os.path.exists(mode_path) else ["off", "none"]
         timeline = []
@@ -212,7 +256,8 @@ def main():
             "hikari_timeout_delta": (after.get("hikari_timeout_total", 0) - before.get("hikari_timeout_total", 0)),
             "process_cpu_usage": stats(series(actuator, "process_cpu_usage")),
             "tomcat_busy": stats(series(actuator, "tomcat_threads_busy_threads")),
-            "gate_mode": gate_mode, "gate_delta": gate_delta, "docker_cpu_pct_redis": redis_cpu,
+            "gate_mode": gate_mode, "gate_delta": gate_delta, "gate_fail_open_reason": fail_open_delta,
+            "generators": summary.get("generators", 1), "docker_cpu_pct_redis": redis_cpu,
             "k6_timeline_cum_complete": timeline, "redis_stop_s_after_k6_launch": redis_stop_rel,
             "workflow_rows_per_order": row_deltas.get("order_inventory_reservation_workflow", 0) / iterations if iterations else None,
             "docker_cpu_pct_app": app_cpu, "docker_cpu_pct_app_instances": app_instances, "app_replicas": app_replicas,
@@ -258,7 +303,7 @@ def main():
     for r in rows:
         if "error" in r:
             continue
-        print(f"rate {r['rate']}: gate={r['gate_mode']} gate_delta={r['gate_delta']} workflow_rows/order={f(r['workflow_rows_per_order'], 3)} "
+        print(f"rate {r['rate']}: generators={r['generators']} gate={r['gate_mode']} gate_delta={r['gate_delta']} fail_open_reason={r['gate_fail_open_reason']} workflow_rows/order={f(r['workflow_rows_per_order'], 3)} "
               f"redis_cpu={r['docker_cpu_pct_redis']}")
     for r in rows:
         if "error" in r:

@@ -6,7 +6,7 @@
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
-**결론: 앱 1대 clean 창에서 1,946.9~1,950.8/s, dropped 2.42~2.61%, p95 18.6~21.3ms, p99 932~939ms, 앱 CPU 최대 215~232%(3 CPU 한도), 위치 CPU 최대 101~105%(1 CPU 한도). 네 기준 중 dropped만 미달이다. dropped 2.4%는 앱 CPU, 위치 CPU 포화만으로 설명되지 않고, k6 2 CPU 팔에서 앱 CPU 300%와 dropped 5.40%가 함께 나타나 상위 압력에서 앱 CPU가 구속 조건임을 재확인했다. 2, 3대 팔은 gate fail_open과 k6 포화로 확장 효과 판정에 쓰지 않고 후속 후보로 둔다. EXP-148은 D-218, ADR-0066, EXP-145의 앱 CPU 병목 결론을 유지하되, 1대 dropped 2.4%의 원인 귀속을 수정한다.**
+**결론: 1대 1-generator 2,000/s의 dropped 2.4%는 generator CPU 한계로 귀속되지 않는다. 4×1 CPU generator(각 500/s) clean 창은 dropped 37.94%, 앱 CPU 313%, fail_open 1,176(breaker_open 1,141, timeout 35)으로 붕괴했다. generator CPU 평균은 43%로 여유가 있었으므로 원인은 client process·동시성 증가에 따른 앱 포화와 gate breaker다. 기준선 2.4%는 저동시성 operating point이지 서버 용량 한계가 아니다. 2대 1,800/s clean 창도 427/s, dropped 72.81%로 같은 방향이다. EXP-148은 D-218, ADR-0066, EXP-145의 앱 CPU 병목 결론을 유지하되, dropped 원인 귀속에서 generator CPU 한계를 철회한다.**
 
 ## 문제
 
@@ -158,12 +158,24 @@
 - 앱 CPU 평균/최대는 replica별 `docker stats`를 같은 시각 합계. 단일 인스턴스 팔은 그 컨테이너 값과 동일
 - gate counters는 actuator를 스크레이프한 첫 replica 한정. 총 admitted/rejected는 표에 쓰지 않고 RESERVED 1,000으로 판독
 
-### dropped 2.4~2.6%의 분리
+### dropped 2.4~2.6%의 분리 (generator 분산)
 
-- k6 1 CPU 기준선 2창은 dropped 2.42~2.61%, k6 CPU 최대 65~83%, 앱 CPU 최대 215~232%다. 어느 자원도 한도에 닿지 않았는데 dropped 발생
-- k6를 2 CPU로 올린 1대 팔은 완료 1,890.5/s, dropped 5.40%, 앱 CPU 최대 300%(3 CPU 한도), p99 2,059ms. generator 여유가 커지자 앱 CPU가 한도에 닿고 dropped와 tail 악화
-- 즉 1대 기준선의 dropped 2.4%는 서버 자원 하나의 포화 귀속 불가. generator 도착 여유와 앱 CPU가 동시에 걸리는 구간의 상호작용이며, 정확한 비중은 미분해
+- 기준선은 k6 1대(1 CPU)로 2,000/s 사용. k6 CPU 최대 65~83%, 앱 CPU 최대 215~232%, dropped 2.42~2.61%, fail_open 0건
+- generator를 2대로 나누고 각 2 CPU를 준 팔은 k6 CPU 최대 95%(2 CPU 한도)로 여유 확보. 대신 앱 CPU가 294%까지 오르고 fail_open 857건이 발생해 dropped 5.10%, p99 2,865ms로 악화
+- 같은 2-generator 구성의 1,800/s 팔도 앱 CPU 299%, fail_open 279건, dropped 7.57%, p99 3,276ms. 도착률을 낮춰도 앱 CPU 포화와 breaker 동시 발생
+- 따라서 기준선 dropped 2.4%는 서버 자원 하나의 평형값 미해당. generator가 1 CPU 한도에 가까워 서버를 충분히 밀지 못한 값이고, generator 여유를 주면 앱 CPU 포화와 gate breaker 선노출
 - 3대 팔의 dropped 51.93%는 k6 CPU 최대 104%로 generator 포화라 앱 용량 근거 미사용
+
+| 팔 | 앱 | generator | k6 CPU 한도 | 완료/s | dropped | dropped 비율 | p95 ms | p99 ms | 앱 CPU 최대 | fail_open | breaker_open | timeout |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 기준선 | 1 | 1×1 CPU | 100% | 1,950.8 | 2,909 | 2.42% | 21.3 | 932.2 | 232 | 0 | 0 | 0 |
+| 기준선 재현 | 1 | 1×1 CPU | 100% | 1,946.9 | 3,129 | 2.61% | 18.6 | 939.3 | 215 | 0 | 0 | 0 |
+| gen2-2000 | 1 | 2×2 CPU | 200% | 1,897.2 | 6,118 | 5.10% | 524.3 | 2,864.9 | 294 | 857 | 855 | 2 |
+| gen2-1800 | 1 | 2×2 CPU | 200% | 1,662.5 | 8,179 | 7.57% | 1,948.7 | 3,276.3 | 299 | 279 | 276 | 3 |
+| gen4-2000 | 1 | 4×1 CPU | 각 100% | 823.4 | 45,517 | 37.94% | 20,175.6 | 22,426.5 | 313 | 1,176 | 1,141 | 35 |
+
+- 모든 팔의 시작 load1 < 8, 끝 load1 ≤ 12. 표의 값은 `report.json`과 generator별 `summary-g*.json` 합산
+- fail_open은 표의 첫 인스턴스 값. 1대 팔은 전체와 동일
 
 ### 위치 CPU와 p99
 
@@ -173,15 +185,22 @@
 
 ### gate fail_open 조건
 
-- fail_open은 앱 2대+k6 2 CPU(1,004건)와 3대(499건)에서만 발생. 1대 전 팔과 2대+k6 1 CPU에서는 0건
-- 두 팔 모두 `RedisStockAdmissionControl`이 `RedisCommandTimeoutException`으로 2,000ms 우회 기록. 기본 command timeout 200ms
-- 경고는 양쪽 replica에 모두 있었고 두 번째 replica에 우세(2대+k6 2 CPU 13/21건, 3대 14/33건)
-- 조건: 앱 2대 이상 + generator가 2,000/s를 여유 있게 밀어붙이는 조합. 원인은 미확정이며 Redis 명령 지연, breaker, 인스턴스별 연결 상태를 분리 계측 대상
-- 2대+k6 1 CPU는 fail_open 0이지만 p99 1,484ms로 기준선보다 악화. fail_open이 다중 인스턴스 악화의 유일한 원인 미해당
+- fail_open은 세 조건에서 발생. 1대+2-generator 2,000/s(857건), 1대+2-generator 1,800/s(279건), 2대+2-generator 1,800/s(7,070건)
+- 발생하지 않은 조건: 1대+1-generator 2,000/s 2창(0건), 2대+2-generator 2,000/s 탐색 창(오염, 7,098건)
+- reason 분해: breaker_open 대부분. 1대 2,000/s 855/857, 1대 1,800/s 276/279, 2대 1,800/s 6,733/7,070
+- timeout 소수 — 1대 2,000/s 2건, 1대 1,800/s 3건, 1대 4-generator 35건, 2대 1,800/s 337건. timeout이 2초 breaker를 열고, 그 뒤 요청이 fail_open으로 DB 경로 집중
+- 2대 1,800/s clean 창은 앱 CPU 합계 341%(2대 한도 600%), 주문 DB 최대 84%, Hikari pending 최대 26
+- 인스턴스별 breaker_open 3,408과 3,325로 양쪽 동시 개방
+- 2대 2,000/s 창은 끝 load1 12.52로 오염. 값은 297.6/s, dropped 80.55%, fail_open 7,098로 같은 방향의 탐색값만 기록
+- 조건: client 동시성이 커져 앱 CPU가 294~313%(1대)에 닿거나 DB·Hikari 대기가 커지는 2대 구성 — 이때 소수 Redis timeout이 breaker를 열고 fail_open 증폭. Redis 명령 지연의 최초 원인은 미확정
+- 코드 조건: `RedisStockAdmissionControl.admit`의 `catch (RuntimeException)`은 timeout/error 1건에 `breakerOpenUntilNanos`를 `breaker-cooldown`(기본 2초)만큼 연장. 그동안 `admit`은 즉시 `fail_open`으로 true를 반환
+- 2,000/s에서 2초 우회는 최대 4,000건이 gate를 건너뛰어 DB 경로로 가는 구조. 다중 인스턴스는 breaker가 분리되어 양쪽 동시 개방
+- 이전 창 참조: 2대 p99 1,484ms, 1대+k6 2 CPU p99 2,059ms, 3대 fail_open 499, 기준선 재현 p99 939ms, 3대 경고 14/33건, 오류 클래스 `RedisCommandTimeoutException`
 
 ### 확장 판정
 
-- 2대·3대 팔은 확장 효과를 판정할 근거 부족 — 2대는 k6 CPU 최대 96%로 generator 여유가 작고, 3대는 k6 104%로 포화. 2대+k6 2 CPU는 fail_open 1,004로 오염
+- 2대·3대 팔은 확장 효과를 판정할 근거 부족 — 2대는 k6 CPU 최대 96%로 generator 여유가 작고, 3대는 k6 104%로 포화
+- 2대 1,800/s clean 창은 427/s, dropped 72.81%, p95 21,594ms로 확장 전보다 악화. 다만 gate fail_open 7,070이 원인이므로 순수 확장 효과와 분리 미해당
 - 따라서 이 실험은 수평 확장의 이득 유무 미확정. 확장은 후속 후보 한정
 - 확장을 다시 측정하려면 generator를 분산하거나 k6 CPU를 충분히 올린 뒤, fail_open 0을 확인한 팔에서 비교 대상
 
@@ -238,6 +257,10 @@
   - HTML sha256 `602662615cb6843c2979e2924d168b334ad435971f4df1f386b0ef3f54f96f4a`, PNG sha256 `8b44b8b38174cf6421b60403e52a1d55c16135ef851f381a99f2dbf55f4242a8`
 - 캡처 시각: 2026-12-02 23:53~23:58 KST. 명령은 `jfr print --events jdk.ExecutionSample --stack-depth 64 app.jfr > samples.txt` 후 HTML 생성, `capture-url.sh file://... 1600/3000`
 - Grafana CPU·HTTP 패널 PNG 없음: 이 측정 창에는 Grafana 미기동. 다른 창의 패널 대체 미사용
+- dropped·fail_open 분해 표: ![exp148-dropped](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-972/exp148-dropped.png)
+  - 원자료: 6팔의 `report.json`과 generator별 `summary-g*.json` 직접 읽기
+  - HTML sha256 `70525c9b6daf55cd4b265286527fe20a12f791bbc944b3c1cd1db6f45b3e069d`, PNG sha256 `b5ad7313410064b79e3ef9c76a2b984e8a152bfeb116661059bd3b6a4dd55e33`
+  - 캡처 시각 2026-12-03 06:52 KST. 명령 `capture-url.sh file://<작업 디렉터리>/dropped.html <png> 1600 1200`
 - HTML은 저장소 밖 생성물이며 PNG만 `evidence` 브랜치 `pr-971/`에 보관
 - 원자료 sha256은 캡처 안에 포함: `app.jfr` `d55554f978e2e243ffdd111619900f88ec58fbe2b28473e52c280a4fef3c48ad`, 각 팔 `report.json`, `summary.json` 14건
 
