@@ -30,7 +30,7 @@
 
 - 데이터베이스: compose와 Testcontainers 동일 이미지, `CREATE DATABASE ... TEMPLATE template0 LC_CTYPE 'C' LC_COLLATE 'C'`
 - ctype: 확인 쿼리는 `datctype` 열 포함
-  - PostgreSQL 18 `SHOW lc_ctype`과 `SHOW lc_collate`는 `unrecognized configuration parameter`
+  - PostgreSQL 18 `SHOW lc_ctype`과 `SHOW lc_collate`는 `unrecognized configuration parameter` 오류
   - `LANG=en_US.utf8`은 initdb 기본값, compose는 `POSTGRES_DB=atlas`와 `POSTGRES_INITDB_ARGS` 미설정
 - 상품 120개: 신발 14, 가방 11, 의류 15, 전자 18
 - 상품 120개: 주방 14, 뷰티 8, 생활 12
@@ -110,7 +110,7 @@ S에서 recall@5 1 미만 7건:
 
 ## pgvector 미비교 이유
 
-- `postgres:18.6`에 확장 부재: `SELECT count(*) FROM pg_available_extensions WHERE name = 'vector'` = 0, `CREATE EXTENSION vector`는 `extension "vector" is not available`
+- `postgres:18.6`에 확장 부재: `SELECT count(*) FROM pg_available_extensions WHERE name = 'vector'` = 0, `CREATE EXTENSION vector`는 `extension "vector" is not available` 오류
 - 사용 시 이미지 교체와 상품·검색어별 임베딩 모델 필요, "LLM 없이 쓰는 검색" 위반
 - 남은 실패 7건 중 동의어 3건(12, 13, 19)은 임베딩 지원 유형이라 ADR-0109 재검토 조건에 실제 검색 로그의 결과 없음 비율 설정
 
@@ -191,7 +191,7 @@ S에서 recall@5 1 미만 7건:
 - `checkoutStartsOnlyWhenBuyerConfirmed…`
   - 확인 금액 30,000원(서버 39,000원)이면 거절, checkout 0행
   - 39,000원이면 실행: checkout 1행, `PAYMENT_PENDING`, PayPal 승인 링크 발급
-  - 같은 차례 두 번째 `start_checkout`은 `ONE_CHECKOUT_PER_TURN`
+  - 같은 차례 두 번째 `start_checkout`은 `ONE_CHECKOUT_PER_TURN` 응답
 - `checkoutWithinCapRejectsPriceRise…`
   - 미리보기 39,000원 뒤 판매자 60,000원 인상 시 상한 50,000원 checkout이 `SPENDING_CAP_EXCEEDED`
   - checkout 0행, 재고 가용 수량 유지

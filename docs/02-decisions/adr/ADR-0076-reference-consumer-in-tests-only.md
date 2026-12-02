@@ -10,7 +10,7 @@
 - [ADR-0067](ADR-0067-event-log-kafka-relay.md): 예약 이벤트 Kafka relay, 중복 제거와 적용 순서를 소비자 책임으로 설정
 - 저장소 소비자: 부재, 책임 성립 확인 이력 0건
 - [EXP-068](../../03-experiments/EXP-068-stage-evidence-map.md) 6단계 표 "중복 제거, 다중 프로세스 소비자, 브로커 중단" 행 "없음"의 이유
-- relay 쪽 확인: [EXP-072](../../03-experiments/EXP-072-kafka-outage-relay.md)와 [EXP-078](../../03-experiments/EXP-078-relay-lease-length.md)
+- relay 쪽 확인: [EXP-072](../../03-experiments/EXP-072-kafka-outage-relay.md)와 [EXP-078](../../03-experiments/EXP-078-relay-lease-length.md) 문서
 - DB 안 소비자 쪽 확인: [EXP-067](../../03-experiments/EXP-067-event-consumer-contract.md)
 - Kafka 소비자 공백: 중복 전달, 같은 그룹 다중 인스턴스, 재시작, 브로커 중단
 - 질문: 가장 단순한 방법의 공백 보완 방식

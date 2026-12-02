@@ -671,7 +671,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 - 재시도 한도(ADR-0106, EXP-117)
   - 결과 기록 재시도(PayPal 503, 연결 실패, 결과 불명): 24시간 창 종료
   - 전체 claim 상한: `ATLAS_PAYMENT_RECOVERY_MAX_ATTEMPTS`(기본 202). 그 창보다 먼저 닿지 않도록 맞춘 값
-  - 폐기 claim: 결과를 쓰지 못하고 lease가 만료된 claim(인스턴스 강제 종료, 60초 넘는 정지)은 `ATLAS_PAYMENT_RECOVERY_MAX_ABANDONED_CLAIMS`(기본 8)에서 멈추고 `last_error_code = ABANDONED_CLAIMS`로 `NEEDS_REVIEW`
+  - 폐기 claim: 결과를 쓰지 못하고 lease가 만료된 claim(인스턴스 강제 종료, 60초 넘는 정지)은 `ATLAS_PAYMENT_RECOVERY_MAX_ABANDONED_CLAIMS`(기본 8)에서 멈추고 `last_error_code = ABANDONED_CLAIMS`로 `NEEDS_REVIEW` 상태
   - 확인: 이 코드가 보이면 그 job이 처리 중 프로세스를 죽이는지 로그(`Payment recovery failed`, OOM, 재시작)부터 확인
   - 롤백: 운영자 requeue는 두 계수를 모두 0으로
 - 장애 중 PayPal 호출량
@@ -1159,11 +1159,11 @@ payload는 `schemaVersion`으로 버전을 관리
   - 임계: `outcome=empty` p95가 100 ms(폴링 간격 1초의 10%)를 15분 넘게 초과
   - 전환: 큐 표 정리, 배치 청구, LISTEN/NOTIFY 깨우기
 - relay 정지(T4)
-  - 지표: `atlas.order.inventory.event.relay.stalled_seconds`와 `lag_events`
+  - 지표: `atlas.order.inventory.event.relay.stalled_seconds`와 `lag_events` 두 값
   - 임계: `stalled_seconds`가 60초(`idle_in_transaction_session_timeout`) 초과
   - 전환: 붙잡은 세션 확인(아래 질의), 반복되면 CDC나 브로커
 - 락 대기(T6, T7)
-  - 지표: `atlas.db.lock_wait.sessions`와 `oldest_seconds{wait_event}`
+  - 지표: `atlas.db.lock_wait.sessions`와 `oldest_seconds{wait_event}` 두 값
   - 임계: `wait_event=advisory`의 `oldest_seconds`가 2.5초(앱 `lock_timeout` 5초의 절반) 이상인 경우가 5분에 3번 이상이거나 55P03 응답 증가
   - 전환: 판매자 락 안의 작업 축소, 예약 원장 분리, 핫 SKU면 Redis gate(ADR-0066)
 - 판매자 이력 조회(3.2)

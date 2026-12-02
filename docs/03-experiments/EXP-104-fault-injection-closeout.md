@@ -598,4 +598,4 @@ python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴�
 | (본문에 없는 추가 확인) 시간 필터 마진과 엄격 창 상한 | `since - 0.3`→`since + 0.3`, 엄격 창의 `<= end` 상한 삭제 | 둘 다 자체 시험이 통과했다(생존), 자체 시험 데이터에 그 경계의 호출이 부재, 같은 확인에서 `double 201`의 임계(2→1), 겹침 비교 반전, 분류 5종은 검출(추가 변이 16개 중 14 잡힘, 2 생존) | 새 관측, 문서가 이 두 곳을 지킨다고 미기재, 자체 시험에 경계 사례를 추가하는 후속이 필요|
 | #669 access log 버퍼링 0/10 대 10/10, 음성 대조 5/5 발동, EXP-095 줄 수 하한(5~110줄), 강한 hog 교차 중복 10/10(848 key, T 72%/R 28%), 약한 hog 0, PT15S 12.5~16초 스윕, PT30S, 174 workflow 인수 0 | 원자료(`result.json`, `calls.json`, `lease-log.json`, access log, `planted.json`)와 A1 측정 스크립트 | 다시 미실행, `$TMPDIR`와 문서 작업 디렉터리에서 `find -maxdepth 8 -name calls.json -o -name planted.json -o -name lease-log.json`을 돌렸으나 아무것도 나오지 않았고 `accesslog-probe` 스크립트도 부재, 이 실행은 앱 2대, location 2대, PostgreSQL 3개와 hog 컨테이너의 전체 compose 스택이 필요하고 칸 하나가 10~60분, `jars`는 `$TMPDIR`에 남아 있으나 이번에 행렬을 미실행| 재현 불가(원자료, 스크립트 부재, 스택 실행이 이번 예산 밖), 확신도는 미변경|
 
-재실행으로 문장을 고친 곳: 없다("10/10"은 본문이 나열한 자리에서 정확하다), 추가 변이에서 드러난 두 곳의 자체 시험 공백은 위 표에 적
+재실행으로 문장을 고친 곳: 없다("10/10"은 본문이 나열한 자리에서 정확하다), 추가 변이에서 드러난 두 곳의 자체 시험 공백은 위 표에 기록
