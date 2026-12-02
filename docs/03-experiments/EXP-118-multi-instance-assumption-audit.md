@@ -434,7 +434,7 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 
 ### 변이 시험과 현행 코드 실행
 
-변이마다 소스를 고쳐 해당 시험만 돌리고 파일을 바이트 그대로 복원(되돌림 확인 9/9, 현행 코드 실행 포함). PostgreSQL 18.6 Testcontainers
+변이마다 소스를 고쳐 해당 시험만 돌리고 파일을 바이트 그대로 복원(rollback 확인 9/9, 현행 코드 실행 포함). PostgreSQL 18.6 Testcontainers
 
 | 변이 | 시험 | 결과 |
 |---|---|---|

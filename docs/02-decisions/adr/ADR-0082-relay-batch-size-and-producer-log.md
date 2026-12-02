@@ -52,7 +52,7 @@
 | batch 500 유지, 로그만 제거 | 중복 크기를 줄이는 가장 단순한 설정(값 하나)을 두고 측정 이득 포기 |
 | batch를 더 작게(예: 20) | 미측정. batch 100은 측정값, `delay6s`에서 batch 축소 시 중복 증가 경향 |
 | `send-timeout` 축소로 `pause` 중복 감소 | 시한 초과 묶음이 이미 기록된 뒤 실패해 중복 발생, 미측정이며 lease 제약(`send-timeout + 5초`)으로 유지 |
-| producer `batch.size` 확대로 순서 역행(#644) 차단 | 시험했으나 위반 미소멸, 되돌림(EXP-089 결과 2) |
+| producer `batch.size` 확대로 순서 역행(#644) 차단 | 시험했으나 위반 미소멸, rollback(EXP-089 결과 2) |
 | `ReservationEventWorker`에 실패 로그 억제 추가 | 기존 구현 존재, 문제는 producer 쪽 listener |
 
 ## 한계

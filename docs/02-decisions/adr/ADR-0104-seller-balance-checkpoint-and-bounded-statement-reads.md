@@ -101,7 +101,7 @@
 ## 롤백
 
 - 앱을 V10 이전 이미지로 복귀 후 `scripts/db/rollback/V10__undo_seller_ledger_history_bounded_reads.sql` 실행
-  - 범위: 마감 표 2개, 배분 열과 트리거, 인덱스 되돌림, 원장 금액 행 유지
+  - 범위: 마감 표 2개, 배분 열과 트리거, 인덱스 rollback, 원장 금액 행 유지
   - 시험 `documentedRollbackScriptRemovesTheV10ObjectsAndKeepsLedgerRows`가 실행
 - worker만 끄기: `atlas.settlement.balance-checkpoint.enabled=false`
   - 결과: 잔액 정확, 읽는 양만 V10 전과 동일

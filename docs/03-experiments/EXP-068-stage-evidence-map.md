@@ -122,7 +122,7 @@
 - [EXP-104] PT15S 정지: 15초 5/5, 16초 5/5 중복(이중 201 0, 깨끗한 부하 n=5)
 - [EXP-104] strong hog 12초 정지: PT15S, PT30S 각 5/5 중복
 - [EXP-104] lease 인수 2,638건 모두 이전 lease 만료 뒤, 기본값 PT30S 유지
-- [EXP-104] SYN 드롭: 연결 풀을 비운 뒤 `SYN-SENT` 12, 18, 요청 드롭 엄격 창 B 요청 0건
+- [EXP-104] SYN 드롭: connection pool을 비운 뒤 `SYN-SENT` 12, 18, 요청 드롭 엄격 창 B 요청 0건
 - [EXP-104] n: 칸마다 상이(표 참조)
 - [EXP-085] CPU·메모리: application 컨테이너에 CPU 바쁜 루프, CPU 하드 한도, 메모리 한도 근처, OOM
 - [EXP-085] CPU·메모리: 각 n=5, 위반 0

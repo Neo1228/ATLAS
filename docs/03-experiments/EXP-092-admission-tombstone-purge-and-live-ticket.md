@@ -380,7 +380,7 @@
 1. **이전 jar를 V4 DB에 재기동**: 기동 완료, Flyway 경고 `Schema "public" has a version (4) that is newer than the latest available migration`만 발생, 계속 동작(n=1)
 
 - 롤백: `ATLAS_ADMISSION_TOMBSTONE_PURGE_ENABLED=false`, `ATLAS_ADMISSION_MAX_LIVE_TICKETS_PER_BUYER=0`, 또는 이전 jar 재배포
-- V4: 데이터·제약 변경 0건, 되돌림 0건
+- V4: 데이터·제약 변경 0건, rollback 0건
 - **삭제 ticket 복구 불가**(정리 활성 뒤 롤백 복구 0건)
 - 미시연: 큰 표 `CONCURRENTLY` 경로, 두 인스턴스 실제 앱 동시 정리
 

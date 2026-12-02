@@ -255,7 +255,7 @@
 
 ## 롤백
 
-- 코드 되돌림: 이전 동작 복귀
+- 코드 rollback: 이전 동작 복귀
 - 스키마 변경: 0건
 - 반품 검토 층 예전 사용: `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`
 

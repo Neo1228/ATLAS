@@ -118,7 +118,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
     - `atlas.account.notification.delivery.delay`(요청부터 전송까지), `atlas.account.notification.pending`, `atlas.account.notification.failed`, `atlas.account.notification.oldest_pending_age`(초)
     - 경보: `failed` 0 초과 또는 `oldest_pending_age`가 backoff 상한(5분) 초과 → SMTP 장애 의심
   - FAILED 행 확인: `SELECT purpose, attempts, last_failure, requested_at FROM account_notification_outbox WHERE status = 'FAILED' ORDER BY requested_at;` 다시 보내려면 `UPDATE account_notification_outbox SET status = 'PENDING', attempts = 0, available_at = now() WHERE status = 'FAILED';`(SMTP 복구 뒤)
-- 되돌리기(되돌림 스위치 `ATLAS_ACCOUNT_NOTIFICATION_OUTBOX_ENABLED=false`)
+- 되돌리기(rollback 스위치 `ATLAS_ACCOUNT_NOTIFICATION_OUTBOX_ENABLED=false`)
   - 복귀: 재시작하면 커밋 뒤 요청 스레드에서 DB 연결 반환 후 전송하는 경로(SMTP timeout 5초 유지)
   - 손실: 실패를 WARN 한 줄(`Account email delivery failed`)로만 기록. 커밋 직후 종료, SMTP 오류에서 메일 손실(EXP-113 A1b C1, C3)
   - 잔존: 남은 대기 행은 미전송 상태(다시 켜면 전송)
@@ -415,7 +415,7 @@ UPDATE payout_operator_account SET revoked_at = now() WHERE account_id = '<opera
   - 배치 존재: `PAID`, `NOT_PAID` 중 PayPal 결과에 맞는 쪽으로 종료
   - 한도 안에서 검토로 간 넘기기 전 지급(예: #786 이전에 보류가 시도 한도를 써서 `MAX_ATTEMPTS_OR_AGE`가 된 행)은 requeue하면 다시 대기. 보류 중이면 60일 한도까지 기다렸다가 풀린 뒤 승인 때의 같은 USD 금액으로 1회 전송
   - 검토 중인 지급이 어느 쪽인지 보기: `SELECT payout_id, last_error_code, provider_batch_id IS NOT NULL OR provider_handoff_at IS NOT NULL AS may_have_reached_paypal, now() - first_enqueued_at AS age FROM settlement_payout_dispatch_outbox WHERE status = 'NEEDS_REVIEW' ORDER BY first_enqueued_at`
-- 보류 행이 100건을 넘으면 worker 청구 자리(기본 시간당 720행)를 나눠 쓰기 시작. `ATLAS_PAYPAL_PAYOUT_WORKER_BATCH_SIZE`를 올리거나 간격 상한을 상향(ADR-0118 재검토 조건)
+- 보류 행이 100건을 넘으면 worker claim 자리(기본 시간당 720행)를 나눠 쓰기 시작. `ATLAS_PAYPAL_PAYOUT_WORKER_BATCH_SIZE`를 올리거나 간격 상한을 상향(ADR-0118 재검토 조건)
 
 ### 독립 inventory-location 실행
 
@@ -765,7 +765,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
   - `statement_timeout`은 이 대기 미종료
   - 앱의 JDBC 질의 시간 제한(`setQueryTimeout`, `spring.jdbc.template.query-timeout`, `@Transactional(timeout)`)은 같은 취소를 만들므로 미도입(`SyncReplicationCancelGuardTest`)
 - 경보: `SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'SyncRep' AND now() - query_start > interval '5 seconds'`가 0보다 크면 standby 상태부터 확인(`pg_stat_replication.sync_state`)
-  - standby가 2대 모두 끊기면 쓰기가 멈추고 앱 연결 풀(10개)이 그대로 결속
+  - standby가 2대 모두 끊기면 쓰기가 멈추고 앱 connection pool(10개)이 그대로 결속
   - 이때는 standby를 살리거나, 손실 위험을 받아들이고 `synchronous_standby_names`를 비우는 결정을 기록한 뒤 변경
 - 재검토: 위 경보가 주 1회 이상, standby 1대만 남은 상태가 1시간을 넘김, 커밋 지연이 결제 지연 목표 위반
 
@@ -1142,7 +1142,7 @@ payload는 `schemaVersion`으로 버전을 관리
 | 신호 | 지표 | 기본 | 검토 임계 | 검토할 전환 |
 |---|---|---|---|---|
 | 큐 표 팽창(T1) | `atlas.db.queue_table` 4개 | 비활성 | 죽은 비율 0.2 이상 1시간 지속 | autovacuum 조정, 분할, DROP, 전용 큐 |
-| 청구 지연(T1, T2) | `atlas.queue.claim.duration` | 활성(타이머) | `outcome=empty` p95 100 ms, 15분 초과 | 큐 표 정리, 배치 청구, LISTEN/NOTIFY |
+| claim 지연(T1, T2) | `atlas.queue.claim.duration` | 활성(타이머) | `outcome=empty` p95 100 ms, 15분 초과 | 큐 표 정리, 배치 claim, LISTEN/NOTIFY |
 | relay 정지(T4) | relay 정지 게이지 2개 | relay를 켠 경우 | `stalled_seconds` 60초 초과 | 세션 확인, CDC나 브로커 |
 | 락 대기(T6, T7) | `atlas.db.lock_wait` 2개 | 비활성 | advisory 2.5초 이상, 5분에 3번 | 락 작업 축소, 원장 분리, Redis gate |
 | 판매자 이력 조회(3.2) | 정산서, 지급, 환불 라우트 p95, 커서 지연 | 활성 | p95 50 ms 또는 커서 10분 지연 | worker 상태, 기간 조건, 실행 계획 |
@@ -1154,10 +1154,10 @@ payload는 `schemaVersion`으로 버전을 관리
   - 임계: `dead/(dead+live)`가 1시간 넘게 0.2 이상이거나, live가 그대로인데 `total_bytes`가 주 단위로 계속 증가
   - 기준: 위 0.2는 autovacuum 기본 `scale_factor` 0.2를 넘겼는데 정리가 안 된 상태
   - 전환: 그 표의 `autovacuum_vacuum_scale_factor`와 `cost_limit` 조정, 다음 분할, 완료분 DROP, 그래도 부족하면 전용 큐
-- 청구 지연(T1, T2)
+- claim 지연(T1, T2)
   - 지표: `atlas.queue.claim.duration{queue,outcome}`
   - 임계: `outcome=empty` p95가 100 ms(폴링 간격 1초의 10%)를 15분 넘게 초과
-  - 전환: 큐 표 정리, 배치 청구, LISTEN/NOTIFY 깨우기
+  - 전환: 큐 표 정리, 배치 claim, LISTEN/NOTIFY 깨우기
 - relay 정지(T4)
   - 지표: `atlas.order.inventory.event.relay.stalled_seconds`와 `lag_events` 두 값
   - 임계: `stalled_seconds`가 60초(`idle_in_transaction_session_timeout`) 초과
@@ -1193,7 +1193,7 @@ JOIN pg_stat_activity b ON b.pid = bp.pid
 WHERE w.wait_event_type = 'Lock';
 ```
 
-롤백: 게이지는 설정을 `false`로 되돌리면 빈 미발생. 청구 타이머는 지표 하나라 끌 설정 부재(Micrometer `MeterFilter.denyNameStartsWith("atlas.queue.claim")`로 차단 가능)
+롤백: 게이지는 설정을 `false`로 되돌리면 빈 미발생. claim 타이머는 지표 하나라 끌 설정 부재(Micrometer `MeterFilter.denyNameStartsWith("atlas.queue.claim")`로 차단 가능)
 
 ## 판매자 잔액 마감과 정산서 기간 읽기 (V10, ADR-0104)
 
@@ -1327,7 +1327,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 조건부 UPDATE 690~1,838 ms
     - 비관적 잠금 7,166~12,447 ms
     - 낙관적 잠금 4,283~6,109 ms, 초과 판매 0
-  - 한계: 로컬 합성 workload 비교이며 연결 풀 제외
+  - 한계: 로컬 합성 workload 비교이며 connection pool 제외
     - 측정 harness를 저장소에 두지 않아 재현 불가, 운영 처리량 보장 대상 제외
 - 3단계 독립 재고 위치 서비스
   - 근거: [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md)

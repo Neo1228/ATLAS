@@ -199,7 +199,7 @@ HISTORY B [reservations:OK 201, claim:HTTP_503]
   - claim이 location A에 적용, B에서 503 수신 → `PENDING` 반환
   - workflow는 `RESERVED` 잔류
   - 같은 시각 cancel 2건: 효과 0
-- 근거: `LocationReservationRepository.requestCancellation`은 claim 호출 중 lease를 미탈취(코드 주석: claim 결과 기록 뒤 취소가 claim을 되돌림)
+- 근거: `LocationReservationRepository.requestCancellation`은 claim 호출 중 lease를 미탈취(코드 주석: claim 결과 기록 뒤 취소가 claim을 rollback)
 - 이후: 장애 주입 중단, 테스트의 cancel 재전송 없음 → 감사 `dangling=1` 집계
 
 ### 분류

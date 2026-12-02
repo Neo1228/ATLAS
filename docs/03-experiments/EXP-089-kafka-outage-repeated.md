@@ -26,7 +26,7 @@
 - **H4 회복 수렴**: broker 복구 뒤 90초 안 cursor의 로그 끝(최대 `event_seq`) 도달과 lag 0. application 2대 생존으로 lease(30초)의 회복 방해 0(실패 묶음 즉시 `releaseLease`). 가정 오류 시 lease 초과 지연 관찰
 - **H5 장애 중 cursor 정지**: broker 도달 불가 구간(장애 시작 2초 뒤부터 복구까지)의 cursor 무이동. 이동은 ack 없는 cursor 전진의 증거. 네트워크 지연·손실 조건은 broker 도달이므로 검사 대상 아님
 - **H6 네트워크 지연/손실**: 응답 2초 지연 조건은 모든 묶음의 send-timeout 내 완료로 중복 0. 6초 지연(producer `request.timeout.ms` 5초 초과)은 전송 실패/재시도로 중복 발생, 누락 0. 손실 25%는 속도 저하만, 누락 0
-- **H7 이벤트 생산 무영향**: 이벤트는 workflow 상태와 같은 트랜잭션의 DB 적재로 broker 장애와 무관한 목표 개수 생산(생산자의 broker 비의존)
+- **H7 이벤트 생산 무영향**: 이벤트는 workflow 상태와 같은 트랜잭션의 DB 적재로 broker 장애와 무관한 목표 개수 생산(producer의 broker 비의존)
 
 ## 조건
 
@@ -62,7 +62,7 @@
 
 - 경로: `load-tests/kafka-outage/`의 `run-kafka-outage.sh`(실행), `compose.yaml`(스택), `event_producer.py`(고정 속도 이벤트 생산), `outage_audit.py`(표본, 감사, 요약)
 - 조건마다 새 compose 프로젝트(컨테이너, 네트워크, 볼륨 모두 `atlasexp=f3` 라벨) 생성, 같은 스택 5회 반복 뒤 삭제
-- 생산자: HTTP·location 서비스 미경유, order DB에 workflow 직접 insert
+- producer: HTTP·location 서비스 미경유, order DB에 workflow 직접 insert
 - 이벤트: DB trigger(`order_inventory_record_workflow_event`)의 같은 트랜잭션 적재로 relay 이벤트 원천 동일, relay·Kafka 경로 무변경
 - 범위 제외: 예약 HTTP 요청의 broker 장애 영향(EXP-072 담당)은 재측정 0건
 - 네트워크 지연·손실: broker 컨테이너 namespace의 일회용 sidecar(`pumba-alpine-nettools`)에서 `tc netem` 적용
@@ -132,15 +132,15 @@
 | H4 회복은 수렴 | 일치. 모든 실행의 90초 내(0.5~2.7초) 소진 |
 | H5 장애 중 cursor 정지 | 일치. `stop`, `kill`, `pause` 모든 실행 이동 0 |
 | H6 네트워크 | 일부 불일치: `delay2s` 5회 중 2회 중복(예측 0). `delay6s` 중복과 `loss25` 누락 0은 일치 |
-| H7 생산 영향 0 | 일치. 모든 실행의 DB 이벤트 수 계획 동일(생산자 broker 비의존) |
+| H7 생산 영향 0 | 일치. 모든 실행의 DB 이벤트 수 계획 동일(producer broker 비의존) |
 
 ## 편차
 
 - 계획의 relay 설정 변경 0건, 데이터의 중복·로그가 설정 변경 지목(D-148)으로 전후 별도 측정
 - 첫 전후 실행의 compose `RELAY_BATCH_SIZE` 기본값 500 직접 주입으로 애플리케이션 기본값 변경을 가림. 그 실행(중단 포함 15회 안팎) 폐기, compose 값 미지정 시 애플리케이션 기본값 사용으로 수정 후 재실행(`relay-env.txt`에 실제 값 기록)
-- `batch.size` 변경: 가설 미지지로 되돌림
+- `batch.size` 변경: 가설 미지지로 rollback
 - 보조 증폭 실행: 원래 코드 8회, 변경 4회에서 중단(예산)
-- 생산: 계획한 초당 20 workflow, 생산자 틱 지연 최대 0.083초
+- 생산: 계획한 초당 20 workflow, producer 틱 지연 최대 0.083초
 
 ## 이 결과가 증명하는 것과 아닌 것
 

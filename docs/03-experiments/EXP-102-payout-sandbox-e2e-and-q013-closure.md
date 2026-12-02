@@ -122,7 +122,7 @@
 
 ## 사전 부검
 
-- V6 기존 데이터 실패: 열 추가/함수 교체만, 기존 행 무변경, 되돌림 SQL 동시 시험(되돌리기 훈련)
+- V6 기존 데이터 실패: 열 추가/함수 교체만, 기존 행 무변경, rollback SQL 동시 시험(되돌리기 훈련)
 - 기존 운영자 세션 갑작스러운 거절: 의도한 결과(재로그인), 운영 절차 문서 기록
 - 운영자 1명: 해소 차단, ADR-0092와 같은 의도된 결과
 - 새 trigger의 replay 거절: 재생은 INSERT 없는 반환 경로, 재생 시험으로 확인
@@ -409,8 +409,8 @@ Currency conversion is not available for payouts to the following countries and 
 - 모순 정정: "재큐 규칙만 제거"는 문서 1건/이번 2건, 승인 재생자 재큐 시험과 다른 운영자 재큐 시험
 - 문서 정정: 재큐 행/변이 결과 목록 두 문장을 2건으로 수정
 - 새 관측: `AccountServiceTest`(단위, 23개)는 MFA 로그인 표식 제거 미탐지, 통합 시험만 탐지
-- 되돌림 SQL: 커밋된 시험 부재(`git grep 'DROP COLUMN mfa_verified_at'`는 V6 머리 주석만)
-- 수동 확인: `atlasexp=claims` PostgreSQL 18.6에서 V1~V6 적용/되돌림/V6 재적용 1회
+- rollback SQL: 커밋된 시험 부재(`git grep 'DROP COLUMN mfa_verified_at'`는 V6 머리 주석만)
+- 수동 확인: `atlasexp=claims` PostgreSQL 18.6에서 V1~V6 적용/rollback/V6 재적용 1회
 - 자동 시험 아님
 
 ### 결제 쪽 변이와 앱 전체 지급 E2E
@@ -432,7 +432,7 @@ Currency conversion is not available for payouts to the following countries and 
 - 결과: 변이 5건 전부 지정 시험 실패, 복원 뒤 `cmp` 일치(재현 ✓)
 - 새 관측: `CachingExchangeRateProvider` 생성자 매개변수 `@Qualifier` 제거 2건은 시험 통과, 구성마다 위임 빈 1개라 타입 주입, 시험 대상은 구성 요소 선언 한정자
 - D1 기동 실패 증상: 이전 에이전트 로그 인용, 이번 미재현
-- D1 재현 시도: #680 `exchange` 패키지 수정 hunk 3개 되돌림, 현재 시험의 수정 후 생성자 시그니처로 `compileTestJava` 실패
+- D1 재현 시도: #680 `exchange` 패키지 수정 hunk 3개 rollback, 현재 시험의 수정 후 생성자 시그니처로 `compileTestJava` 실패
 - D1 미실시: 수정 전 앱 기동은 전체 스택 필요, 증상 기록 `local-only` 유지, 수정은 한정자 변이 2건이 담당
 
 ### 앱 전체 지급 E2E(실제 Sandbox, 15/15)

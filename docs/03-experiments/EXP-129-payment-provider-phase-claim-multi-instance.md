@@ -69,7 +69,7 @@ sequenceDiagram
 
 실제 JVM 2대 실행 캡처(#798 뒤 EXP-132 재측정, `load-tests/multi-instance/run.sh`를 `vhs`로 녹화한 마지막 프레임):
 
-| BEFORE(되돌림) | AFTER(#798) |
+| BEFORE(rollback) | AFTER(#798) |
 |---|---|
 | ![BEFORE capture 196](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-798/before-last.png) | ![AFTER capture 100](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-798/after-last.png) |
 

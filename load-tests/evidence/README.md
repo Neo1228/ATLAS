@@ -139,7 +139,7 @@ load-tests/evidence/render-panel.sh atlas-incident-local 8 "$T0" "$T1" out/paypa
 | --- | --- | --- |
 | 1 | 어느 route가 5xx를 얼마나 내는가 | `http_server_requests` status 5xx rate |
 | 2 | route별 p95 지연 | `http_server_requests` histogram |
-| 3 | DB 연결 풀이 고갈됐는가 | Hikari active, pending, max, timeout/분 |
+| 3 | DB connection pool이 고갈됐는가 | Hikari active, pending, max, timeout/분 |
 | 4 | 요청 스레드가 모두 찼는가 | `tomcat_threads_busy/current/config_max` |
 | 5 | 메일 outbox가 밀리는가 | `atlas_account_notification_pending`, `..._oldest_pending_age_seconds` |
 | 6 | 메일 발송 결과 | `atlas_account_notification_outcomes_total` |
