@@ -4,7 +4,7 @@
 
 ## 목적과 범위
 
-`Backend CI`의 wall-clock을 측정해 병목을 특정하고, 최적화 변경의 before/after를 동일 조건에서 비교한다. 대상은 저장소 자체의 build/test 실행 시간이며, 애플리케이션 런타임 성능은 범위 밖이다.
+`Backend CI`의 wall-clock 측정으로 병목 특정, 최적화 변경의 before/after 동일 조건 비교. 대상은 저장소 자체의 build/test 실행 시간, 애플리케이션 런타임 성능은 범위 밖
 
 ## 측정 방법
 
@@ -26,7 +26,7 @@
 | **`./gradlew --no-daemon check`** | **218s** |
 | post steps | 1s |
 
-최근 25개 run의 전체 wall-clock은 중앙값 **약 255초**였고, Gradle 스텝이 그 대부분이었다.
+최근 25개 run의 전체 wall-clock 중앙값 **약 255초**, Gradle 스텝이 대부분
 
 ### Gradle profile (3개 모듈 재실행)
 
@@ -39,7 +39,7 @@
 | `:atlas-application:compileTestJava` | 2.431s |
 | `:atlas-application:compileJava` | 1.460s |
 
-즉 설정, 컴파일 최적화 여지는 작고, `:atlas-application:test`가 사실상 전부다. 이 모듈은 테스트 302개 중 39개가 Testcontainers를 쓰고 23개가 각기 다른 `@DynamicPropertySource` 조합으로 Spring context를 띄운다.
+즉 설정·컴파일 최적화 여지는 작음, `:atlas-application:test`가 사실상 전부. 이 모듈은 테스트 302개 중 39개 Testcontainers 사용, 23개가 각기 다른 `@DynamicPropertySource` 조합으로 Spring context 기동
 
 ### Fork 병렬화 A/B (동일 머신, 전체 `check` 재실행)
 
@@ -49,17 +49,19 @@
 | **2** | **133.43s** | **−34%** |
 | 4 | 118.87s* | −41% |
 
-\* forks=4는 `:atlas-application:test`만 측정한 값(180s→118.87s)이며, forks=2 대비 추가 이득은 약 4초에 그쳤다. 수익 체감이 뚜렷해 CI 기본값은 2로 정했다.
+\* forks=4는 `:atlas-application:test`만 측정한 값(180s→118.87s), forks=2 대비 추가 이득은 약 4초. 수익 체감이 뚜렷해 CI 기본값은 2로 결정
 
 `:atlas-application:test` 단독: forks=1 **180s**, forks=2 **123s**, forks=4 **118.9s**
 
 ## 해석과 한계
 
-- 병목은 테스트 실행이며, 두 fork만으로도 측정된 이득의 대부분을 얻는다. 설정, 컴파일, 캐시 계층은 1~2초 수준이라 손댈 근거가 약하다
+- 병목은 테스트 실행, 두 fork만으로 측정된 이득의 대부분 확보
+- 설정/컴파일/캐시 계층은 1~2초 수준, 손댈 근거 부족
 - 남은 시간은 Spring context 기동(23개 조합)과 Testcontainers 시작 비용
   - 더 줄이려면 context/DynamicPropertySource 공유, 컨테이너 재사용 같은 테스트 구조 변경 대상
   - 테스트 격리를 깨뜨릴 위험이 있어 별도 근거 요구
-- 로컬 측정은 11 vCPU 머신이고 GitHub Actions runner의 CPU/IO 특성이 다르다. 따라서 위 배수는 CI에서 그대로 재현된다고 주장하지 않으며, PR의 CI run에서 별도로 확인한다
+- 로컬 측정은 11 vCPU 머신, GitHub Actions runner의 CPU/IO 특성 상이
+- 따라서 위 배수의 CI 그대로 재현 주장 0건, PR의 CI run에서 별도 확인
 - CI run wall-clock에는 queue 대기 시간 포함
 
 ## 적용
@@ -70,16 +72,16 @@
 
 ## PR #312 실제 runner 결과
 
-GitHub Actions runner는 `docker info`에서 **4 CPU / 15.61 GiB**로 확인했습니다. 단일 run은 환경 차이가 있어 원인 attribution으로 사용하지 않습니다.
+GitHub Actions runner는 `docker info`에서 **4 CPU / 15.61 GiB**로 확인. 단일 run은 환경 차이, 원인 attribution으로 미사용
 
 | Run | 대상 | Gradle step | 관측 |
 | --- | --- | ---: | --- |
 | `44040216748` | 기존 main baseline | 218s | 61-task full check |
-| `44099437861` | forks=2, cache warm-up 전 | 252s | 전체 job 272s; 개선을 보이지 않음 |
+| `44099437861` | forks=2, cache warm-up 전 | 252s | 전체 job 272s; 개선 0건 |
 | `44101485246` | forks=2, 코드 변경 PR | 203s | 61 tasks all executed; 전체 job 238s |
 | `44101459322` | 변경 없는 source 재실행 | 13s | 61개 중 50개 FROM-CACHE, `atlas-application:test`도 캐시 복원 |
 
-**결론:** Local 11-vCPU forks=2의 −34%는 runner 결과로 일반화하지 않습니다. Full execution 한 샘플은 baseline보다 15s 짧았으나, 한 번의 paired run이 아니므로 forks 효과라고 단정하지 않습니다.
-13s run은 test output cache-hit이라 fresh test 실행으로 계산하지 않습니다. CI는 사용자가 선택한 2 forks를 유지하고, 로컬 기본 fork는 개발 머신의 발열/메모리 부담을 줄이도록 1로 둡니다.
+**결론:** Local 11-vCPU forks=2의 −34%는 runner 결과로 일반화 0건. Full execution 한 샘플은 baseline보다 15s 짧음, 한 번의 paired run 부재로 forks 효과 단정 0건
+13s run은 test output cache-hit, fresh test 실행으로 계산 0건. CI는 사용자 선택 2 forks 유지, 로컬 기본 fork는 개발 머신의 발열/메모리 부담 감축을 위해 1로 설정
 
-`gradle/actions/setup-gradle`의 build cache는 입력이 동일한 태스크 출력(테스트 결과 포함)을 복원 가능합니다. 따라서 CI 결과에는 **실제 실행**과 **cache restore**를 구분해 보고해야 합니다.
+`gradle/actions/setup-gradle`의 build cache는 입력이 동일한 태스크 출력(테스트 결과 포함) 복원 가능. 따라서 CI 결과에는 **실제 실행**과 **cache restore** 구분 보고
