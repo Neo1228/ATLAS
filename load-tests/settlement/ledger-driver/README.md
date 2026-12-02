@@ -2,7 +2,7 @@
 
 EXP-115 성능 구동기(`run_cell.sh`, `check_e.sql`, `gen_ledger.sql`)는 저장소와 git 이력에 부재. 이 디렉터리는 그중 **판매자 락 안 환불 분개의 잔액 읽기** 1개만 최소 재구성
 
-ADR-0104의 "마감 행 + 꼬리"(Ae)를 before(V10 이전, 이력 전체 합산)와 after(마감 + 꼬리)로 같은 데이터에서 비교. 판정과 해석은 [EXP-115](../../../docs/03-experiments/EXP-115-seller-ledger-scale-hardening-and-growth-table-sweep.md)와 [EXP-144](../../../docs/03-experiments/EXP-144-exp-115-ledger-driver-rewrite-and-392k-direction.md)
+ADR-0104의 "마감 행 + 꼬리"(Ae)를 before(V10 이전, 이력 전체 합산)와 after(마감 + 꼬리)로 같은 데이터에서 비교. 판정과 해석은 [EXP-115](../../../docs/03-experiments/EXP-115-seller-ledger-scale-hardening-and-growth-table-sweep.md)와 [EXP-144](../../../docs/03-experiments/EXP-144-exp-115-ledger-driver-rewrite-and-392k-direction.md) 문서
 
 ## 재현하는 것 / 재지 않는 것
 

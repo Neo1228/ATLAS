@@ -72,7 +72,7 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 - [Transaction Search API](https://developer.paypal.com/api/transaction-search/v1/): `GET /v1/reporting/transactions`
   - RFC3339 `start_date`/`end_date` 필수; range 최대 31일; `fields=transaction_info`; `page_size` 최대 500
   - `transaction_details[].transaction_info`의 provider transaction facts 조회
-- [Disputes API](https://developer.paypal.com/api/customer-disputes/v1/): `GET /v1/customer/disputes`와 `/v1/customer/disputes/{id}`
+- [Disputes API](https://developer.paypal.com/api/customer-disputes/v1/): `GET /v1/customer/disputes`와 `/v1/customer/disputes/{id}` 엔드포인트
   - `update_time_after/before`는 180일 이내; page/page_size 최대 50
   - `next_page_token`은 deprecated; `page` 사용, 다음 page는 HATEOAS `rel=next` 링크 확인
   - details: dispute update time, outcome, disputed seller transaction

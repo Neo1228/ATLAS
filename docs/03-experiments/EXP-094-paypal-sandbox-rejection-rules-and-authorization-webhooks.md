@@ -282,7 +282,7 @@
 - 문서 주장: `VOIDED`는 30일 유효 도달 또는 수동 void, 만료로 오는지는 29일 미대기로 미관측
 - 표기 차이: 문서 "30일"과 이 저장소의 "29일 유효"가 다름
 - 현재 코드: 서명 검증 통과 `PAYMENT.AUTHORIZATION.VOIDED`는 `PaymentWebhookProcessor`에서 `insertReceived`·`markProcessed`만, 결제 시도/복구/환불 상태 무변경
-- 파서 대상: `PAYMENT.AUTHORIZATION.CREATED`와 `PAYMENT.AUTHORIZATION.VOIDED`
+- 파서 대상: `PAYMENT.AUTHORIZATION.CREATED`와 `PAYMENT.AUTHORIZATION.VOIDED` 이벤트
 - 고정 테스트: `recordedAuthorizationVoidedEventIsOnlyRecorded`(H8)
 - 운영 파서 판독: `eventType`/`resourceId`/`resourceStatus`/`providerOrderId`, 본문 고정 테스트 `recordedAuthorizationVoidedWebhookIsParsedToTheAuthorizationAndItsOrder`
 
@@ -499,7 +499,7 @@
 - 비존재 판별(간접): 4번 `custom_id`가 항상 교정 본문 값이면 거절 호출은 Request-Id R 아래 주문 미생성
 - 근거: 생성 시 같은 Request-Id 재전송이 그 주문 반환
 - 판별 결과: 42/42 교정 본문 값, 반례 0
-- 판별기 양성 통제: `custom_id=h4-neg-first` 새 Request-Id N 호출(200), 같은 N·`custom_id=h4-neg-second` 재전송(200), 같은 주문 ID 반환, 조회 `custom_id`는 `h4-neg-first`
+- 판별기 양성 통제: `custom_id=h4-neg-first` 새 Request-Id N 호출(200), 같은 N·`custom_id=h4-neg-second` 재전송(200), 같은 주문 ID 반환, 조회 `custom_id` 값은 `h4-neg-first`
 - 양성 통제 의미: "먼저 만든 주문의 본문 재생"을 실제 탐지
 - 변경 부재 통제: 변이 시작 전·후 기본 본문 각 1회, 둘 다 200 `PAYER_ACTION_REQUIRED`
 - 실제 중복 `invoice_id`: 같은 `invoice_id="h4-inv-<실행 표식>"`, Request-Id만 다른 두 주문, 둘 다 200
@@ -514,10 +514,10 @@
 
 - 단계 1: `POST /v2/payments/authorizations/{id}/void`(Request-Id V) 204, 직후 `GET /v2/checkout/orders/{order}`로 `authorizations[0].status`와 `captures` 수 기록(전부 `VOIDED`, 0)
 - 단계 2: capture 변이 2개(인스턴스 번호로 4개 변이 순환, 변이당 4회)
-- 변이 (a): `{amount:{USD,"1.00"}, final_capture:true}`와 `Prefer: return=representation`
-- 변이 (b): `{amount:{USD,"0.50"}, final_capture:false}`와 `Prefer`
+- 변이 (a): `{amount:{USD,"1.00"}, final_capture:true}`와 `Prefer: return=representation` 헤더
+- 변이 (b): `{amount:{USD,"0.50"}, final_capture:false}`와 `Prefer` 헤더
 - 변이 (c): 전액 본문, `Prefer` 부재
-- 변이 (d): 빈 본문 `{}`와 `Prefer`
+- 변이 (d): 빈 본문 `{}`와 `Prefer` 헤더
 - 공통: 각 호출 직후 주문 조회, (a)와 (b)는 같은 Request-Id 재전송 1회
 - 결과: 16/16 422 `AUTHORIZATION_VOIDED`, 조회 `VOIDED`, captures 0, 재전송 8/8 같은 422
 - 단계 3: 새 Request-Id void 2회 16/16 422 `PREVIOUSLY_VOIDED`(`field=authorization_id`, `location=path`), 같은 V 재전송 204 8/8, `GET /v2/payments/authorizations/{id}` `VOIDED` 8/8

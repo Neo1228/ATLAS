@@ -335,7 +335,7 @@
 - 수동 지급: `MANUAL_PAYOUT_SENT`, `MANUAL_PAYOUT_APPROVED`, `MANUAL_PAYOUT_CONFIRMED`
 - flag: `identity=shared-credential`, `identity=shared-credential`, `identity=shared-credential`
 - 하네스: `run.sh`와 `exp_try`의 `accepted`, `rejected`, `error`
-- 연결: `a`와 `b`
+- dblink 연결: `a`, `b` 두 이름
 - SQL: `LIKE`
 - 파일: `migration-drill`, `migration-drill.tsv`, `enforcement-comparison.tsv`
 - 파일: `trigger-cost-and-plan.txt`, `environment.txt`

@@ -113,7 +113,7 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
 
 ### H4: 대기 계약
 
-- `HotSkuQueueIntegrationTest`에서 재고 100, K=2일 때 5번째 join이 `QUEUE_FULL`과 `Retry-After = TTL`을 받고 ticket 행이 증가 0건. K=1에서 두 번째 ticket의 `estimatedWaitSeconds`는 `ceil(1/1) × 120 = 120`
+- `HotSkuQueueIntegrationTest`에서 재고 100, K=2일 때 5번째 join이 `QUEUE_FULL`과 `Retry-After = TTL`을 받고 ticket 행이 증가 0건. K=1에서 두 번째 ticket의 `estimatedWaitSeconds` 값은 `ceil(1/1) × 120 = 120`
 - 같은 테스트에서 ticket 없는 hot SKU checkout은 429 `QUEUE_REQUIRED`, 대기 ticket은 429 `QUEUE_WAITING`, slot ticket은 200과 주문 1건. 재고 0 SKU에서 실패한 checkout 뒤 ticket은 `CHECKOUT_ACTIVE`, slot 보유 유지
 
 ## 판단

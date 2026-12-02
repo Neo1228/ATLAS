@@ -360,7 +360,7 @@
 
 - 병합: PR #668, origin/main `b071a963`, 2026-11-25 16:35:45Z
 - 실행: `gh api repos/Neo1228/ATLAS/actions/workflows/<Backend-CI-ID>/runs?per_page=100&page=<n>`로 Backend CI 기록 2026-11-02~11-25 1,083 workflow runs 확인
-- 비교 모집단: 완료된 `push` on `main`과 `pull_request`
+- 비교 모집단: 완료된 `push` on `main`과 `pull_request` 이벤트
 - 병합 전: 884 runs, 919 attempts(성공 783, 실패 82, 취소 19)
 - 병합 뒤: 6 runs/6 attempts(3 main push, 3 PR), 6/6 성공
 - 해석 한계: 워크플로 수준 집계, Redis 단위 실패율로 해석 배제

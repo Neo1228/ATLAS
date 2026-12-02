@@ -29,7 +29,7 @@
 - 하네스: 같은 jar·compose 스택, run마다 새 프로젝트
 - 조건: 2000/s, 워밍업 10초(100/s), 측정 30초, 재고 100 SKU 1개 및 location CPU 한도 2
 - 코드 변경: 하네스 한정
-- 설정 추가: `load-tests/compose-hot-sku-coordinator.yaml`과 `load-tests/run-hot-sku-coordinator.sh`
+- 설정 추가: `load-tests/compose-hot-sku-coordinator.yaml`과 `load-tests/run-hot-sku-coordinator.sh` 두 파일
 - 설정 키: `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`(기본 PT0.2S)
 - 설정 키: `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`(기본 PT2S)
 - 기본값: 앱 기본값과 동일
