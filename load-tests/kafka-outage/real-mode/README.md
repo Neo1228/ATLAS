@@ -1,4 +1,6 @@
-# real 모드 재현기 (EXP-143, EXP-091)
+# real 모드 재현기 (EXP-143)
+
+- 상세: [EXP-143](../../../docs/03-experiments/EXP-143-kafka-real-mode-repro.md), EXP-091
 
 - 참조: [RelayOrderRepro.java](../RelayOrderRepro.java) — relay 전송 루프의 메모리 흉내
 - 이 디렉터리의 재현기: 다른 층의 측정
