@@ -8,9 +8,9 @@
 
 ## 목적과 범위
 
-`expireDueOrders`/`expireDueCheckouts`는 매 tick(기본 `PT1S`)마다 만료 후보 전체를 조회했다. 후보별 transaction은 개별로 열었다.
-후보 조회에 상한이 없어 backlog가 커지면 한 tick이 공유 scheduler thread를 무기한 점유한다.
-이 실험은 후보 조회에 `Limit` 상한을 적용했을 때의 비용 차이만 측정한다. 후보 1건당 transaction 비용은 ADR-0031의 기존 측정(만료 주문 300건 중앙값 ≈ 5.225 s)을 인용하며 재측정하지 않는다.
+`expireDueOrders`/`expireDueCheckouts` 는 매 tick(기본 `PT1S`)마다 만료 후보 전체 조회, 후보별 transaction 은 개별 개시
+후보 조회 상한 부재로 backlog 증가 시 한 tick 이 공유 scheduler thread 무기한 점유
+이 실험은 후보 조회 `Limit` 상한 적용 시의 비용 차이만 측정. 후보 1건당 transaction 비용은 ADR-0031 기존 측정(만료 주문 300건 중앙값 ≈ 5.225 s) 인용, 재측정 제외
 
 ## 환경·데이터·workload
 
@@ -24,14 +24,14 @@
 
 | 조건 | Execution Time | Shared buffers |
 | --- | --- | --- |
-| A. 상한 없음 | 8.842 ms | 613 (hit 561 + read 52) |
+| A. 상한 미적용 | 8.842 ms | 613 (hit 561 + read 52) |
 | B. `LIMIT 25` | 0.055 ms | 3 |
 
-두 조건 모두 index scan 1회를 사용했고, 차이는 **읽는 행 수**에서 발생했다. 상한이 없으면 만료된 60,000행을 모두 읽어 정렬하고, 상한이 있으면 25행에서 멈춘다.
+두 조건 모두 index scan 1회 사용, 차이는 **읽는 행 수**. 상한 부재 시 만료된 60,000행 전체 읽기·정렬, 상한 적용 시 25행에서 정지
 
 ## 해석과 한계
 
-- 후보 조회 비용은 backlog에 비례하고, 상한을 두면 batch 크기에 비례한다. 60,000행 기준 약 160배 차이이며, 이는 이 합성 데이터 크기에서의 값이다
+- 후보 조회 비용은 backlog 비례, 상한 적용 시 batch 크기 비례하며 60,000행 기준 약 160배 차이(이 합성 데이터 크기 한정 값)
 - 위 값은 **후보 조회만** 측정한 것
   - 실제 tick 시간의 대부분은 후보별 개별 transaction(잠금, 상태 전이, 재고 해제)
   - 그 비용은 ADR-0031의 300건 ≈ 5.225 s 측정 참고
@@ -40,4 +40,4 @@
 
 ## 재현
 
-`docs/03-experiments/EXP-079-expiry-sweep-bound.sql`은 동일 비교를 실행 가능한 형태로 기록한다.
+`docs/03-experiments/EXP-079-expiry-sweep-bound.sql` 은 동일 비교의 실행 가능 형태 기록
