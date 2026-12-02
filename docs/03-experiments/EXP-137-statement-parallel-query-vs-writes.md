@@ -240,4 +240,4 @@ EXP-133의 `ledger-lock-wait.sh`와 같은 컨테이너, 시드, 셀 규약을 �
 - 하네스는 정산서 요청의 세 문장(합계, 잔액, 행)만 실행. `SettlementServiceImpl`이 이어서 부르는 지급 대기, 확정 합계 두 문장은 판매자 인덱스 단일 표 조회라 이 실험에서 제외
 - 쓰기는 생산 `recordRefund` 모양(판매자 advisory 락 + 잔액 읽기 + 항목 3). capture 모양(락 없음)은 미측정
 - 시드는 EXP-114, 115와 같은 금액, 날짜 식이지만 `recorded_at` 순서로 정렬 삽입 0건(EXP-114는 정렬 삽입). 인덱스 단편화가 달라 절대 시간은 EXP-115와 직접 비교 제외
-- 컨테이너 2 vCPU, 단일 호스트. 수치의 정본은 위 표이고, 원자료 CSV는 저장소 밖(`$TMPDIR/atlas-statement-parallel-load/`)에만 있다
+- 컨테이너 2 vCPU, 단일 호스트. 수치의 정본은 위 표이고, 원자료 CSV는 저장소 밖(`$TMPDIR/atlas-statement-parallel-load/`)에만 보관
