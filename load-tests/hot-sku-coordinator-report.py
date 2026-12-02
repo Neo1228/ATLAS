@@ -6,6 +6,9 @@ import os
 import re
 import sys
 
+# docker compose --scale app=N 이 만드는 컨테이너 이름(`<project>-app-1`, `-app-2`, ...)을 모두 잡는다.
+APP_NAME_PATTERN = re.compile(r"-app-\d+$")
+
 
 def read_snapshot(path):
     snap = {"tables": {}, "rows": {}, "gate": {}}
@@ -73,6 +76,32 @@ def docker_cpu(path):
     return result
 
 
+def app_cpu_summary(path):
+    """app replica 별 1초 샘플을 시각별로 합산한다. 반환: (합계 avg/max/n, 인스턴스 수).
+
+    replica 1개면 합계가 그 컨테이너의 값과 같아 기존 단일 인스턴스 결과와 동일하다.
+    """
+    per_timestamp = {}
+    names = set()
+    if not os.path.exists(path):
+        return None, 0
+    for line in open(path):
+        parts = line.split()
+        if len(parts) < 3 or not APP_NAME_PATTERN.search(parts[1]):
+            continue
+        try:
+            value = float(parts[2].rstrip("%"))
+        except ValueError:
+            continue
+        names.add(parts[1])
+        per_timestamp.setdefault(parts[0], []).append(value)
+    if not names:
+        return None, 0
+    # 한 시각에 모든 replica 샘플이 없으면 그 시각에 기록된 인스턴스만 합산한다.
+    totals = [sum(values) for values in per_timestamp.values()]
+    return {"max": max(totals), "avg": sum(totals) / len(totals), "n": len(totals)}, len(names)
+
+
 def stats(values):
     if not values:
         return None
@@ -134,7 +163,10 @@ def main():
             )
         actuator = os.path.join(run_dir, "actuator.log")
         cpu = docker_cpu(os.path.join(run_dir, "docker-stats.log"))
-        app_cpu = next((stats(v) for k, v in cpu.items() if k.endswith("-app-1")), None)
+        app_instances = {name: stats(values) for name, values in cpu.items() if APP_NAME_PATTERN.search(name)}
+        app_cpu, app_instance_count = app_cpu_summary(os.path.join(run_dir, "docker-stats.log"))
+        replicas_path = os.path.join(run_dir, "app-replicas.txt")
+        app_replicas = int(open(replicas_path).read().strip()) if os.path.exists(replicas_path) else app_instance_count
         redis_cpu = next((stats(v) for k, v in cpu.items() if k.endswith("-redis-1")), None)
         gate_delta = {k: after["gate"].get(k, 0) - before["gate"].get(k, 0) for k in after["gate"]}
         mode_path = os.path.join(run_dir, "gate-mode.txt")
@@ -183,7 +215,8 @@ def main():
             "gate_mode": gate_mode, "gate_delta": gate_delta, "docker_cpu_pct_redis": redis_cpu,
             "k6_timeline_cum_complete": timeline, "redis_stop_s_after_k6_launch": redis_stop_rel,
             "workflow_rows_per_order": row_deltas.get("order_inventory_reservation_workflow", 0) / iterations if iterations else None,
-            "docker_cpu_pct_app": app_cpu, "docker_cpu_pct_location": loc_cpu, "docker_cpu_pct_k6": k6_cpu, "docker_cpu_pct_order_pg": pg_cpu,
+            "docker_cpu_pct_app": app_cpu, "docker_cpu_pct_app_instances": app_instances, "app_replicas": app_replicas,
+            "docker_cpu_pct_location": loc_cpu, "docker_cpu_pct_k6": k6_cpu, "docker_cpu_pct_order_pg": pg_cpu,
             "invariant": invariant, "invariant_ok": inv_ok,
             "app_error_lines": int(open(os.path.join(run_dir, "app-error-lines.txt")).read().strip() or 0)
             if os.path.exists(os.path.join(run_dir, "app-error-lines.txt")) else None,
@@ -197,7 +230,7 @@ def main():
         return "n/a" if value is None else f"{value:.{digits}f}"
 
     header = ("offered | completed/s | dropped | RESERVED | 409 rejected | 202/other | p50/p95/p99 ms (all) | "
-              "p50 ms rejected | tx/order raw | tx/order net | WAL B/order | app CPU% avg/max | pg CPU% avg/max | "
+              "p50 ms rejected | tx/order raw | tx/order net | WAL B/order | app CPU% sum avg/max (n) | pg CPU% avg/max | "
               "hikari pending max | k6 CPU% avg/max | location CPU% avg/max | invariant")
     print(header)
     for r in rows:
@@ -214,7 +247,7 @@ def main():
             f"{f(la['med'])}/{f(la['p(95)'])}/{f(la['p(99)'])}",
             f(r["latency_rejected"]["med"]),
             f(r["xact_per_order_raw"], 2), f(r["xact_per_order_net_of_idle"], 2), f(r["wal_bytes_per_order_net"], 0),
-            f"{f(cpu['avg'], 0)}/{f(cpu['max'], 0)}" if cpu else "n/a",
+            f"{f(cpu['avg'], 0)}/{f(cpu['max'], 0)} ({r['app_replicas']})" if cpu else "n/a",
             f"{f(pg['avg'], 0)}/{f(pg['max'], 0)}" if pg else "n/a",
             f(hp["max"], 0) if hp else "n/a",
             (lambda c: f"{f(c['avg'], 0)}/{f(c['max'], 0)}" if c else "n/a")(r["docker_cpu_pct_k6"]),

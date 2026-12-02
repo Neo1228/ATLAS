@@ -8,6 +8,7 @@
 #
 # Usage: load-tests/run-hot-sku-coordinator.sh            # rates 100 300 500 1000 2000, 20s each, stock 100
 #        RATES="500 1000" STOCK=100 load-tests/run-hot-sku-coordinator.sh
+#        APP_REPLICAS=2 RATES=2000 DURATION=60s load-tests/run-hot-sku-coordinator.sh
 # Results: .local/hot-sku-coordinator/<timestamp>/ (git-ignored). No secret is ever printed or written there.
 set -euo pipefail
 
@@ -30,6 +31,12 @@ redis_kill_after="${REDIS_KILL_AFTER:-}"
 jfr="${JFR:-0}"
 # KEEP_STACK=1: 끝나도 스택을 남긴다. 기록 파일을 호스트에서 확인한 뒤 손으로 내릴 때 쓴다.
 keep_stack="${KEEP_STACK:-0}"
+# APP_REPLICAS=2|3: 같은 스택에서 app 컨테이너를 여러 대 띄워 k6가 인스턴스별 URL로 분산한다.
+# 기본 1은 기존 단일 인스턴스 측정과 같다. 컨테이너 IP로 직접 분산하므로 compose DNS 분배에 기대지 않는다.
+app_replicas="${APP_REPLICAS:-1}"
+if [[ ! "$app_replicas" =~ ^[1-3]$ ]]; then
+  echo 'APP_REPLICAS must be 1, 2 or 3' >&2; exit 2
+fi
 # Redis gate의 command timeout과 breaker cooldown은 애플리케이션이 읽는 변수 이름 그대로 넘긴다.
 # 설정하지 않으면 애플리케이션 기본값을 쓴다.
 #   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT=PT0.05S
@@ -131,15 +138,21 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 stack_ready() {
+  local url all_up
   for _ in $(seq 1 180); do
-    if curl -fsS --max-time 2 "$mgmt_url/actuator/health" 2>/dev/null | grep -q '"UP"'; then return 0; fi
-    if curl -fsS --max-time 2 "$app_url/actuator/health" 2>/dev/null | grep -q '"UP"'; then return 0; fi
+    all_up=1
+    for url in "${app_health_urls[@]}"; do
+      if ! curl -fsS --max-time 2 "$url" 2>/dev/null | grep -q '"UP"'; then all_up=0; break; fi
+    done
+    if (( all_up )); then return 0; fi
     sleep 1
   done
   return 1
 }
 
 # Snapshot of the order DB: transactions, WAL, per-table tuple counters, exact row counts of the workflow tables.
+# actuator/prometheus 스냅샷(mgmt_url)은 첫 인스턴스 기준이다. APP_REPLICAS>1 이면 앱 지표(hikari, gate)는
+# 첫 replica만 담고 DB 지표는 모든 replica가 공유하는 order DB 전체를 담는다.
 snapshot() {
   local label="$1" file="$2"
   sleep 2   # pg_stat_* counters are flushed asynchronously
@@ -165,6 +178,7 @@ run_k6() {
   dc run --no-deps -T --name "$name" \
     -e RUN_ID="$run_id" -e RATE="$rate" -e DURATION="$length" \
     -e STOCK="$stock" -e SUMMARY_FILE="/results/$summary" \
+    -e COORDINATOR_URLS="$coordinator_urls" \
     k6 run /scenario.js >"$log" 2>&1 || true
   # k6가 요약 없이 끝날 때 원인을 남긴다. OOM으로 죽으면 OOMKilled=true, ExitCode=137이다.
   docker inspect --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' "$name" \
@@ -173,6 +187,7 @@ run_k6() {
 
 sample_loop() {
   local flag="$1" dir="$2" ts
+  # actuator.log 는 첫 인스턴스(mgmt_url)만 1초 간격으로 샘플한다. docker-stats.log 는 모든 컨테이너를 남긴다.
   while [[ -e "$flag" ]]; do
     ts="$(python3 -c 'import time; print(int(time.time()))')"
     curl -fsS --max-time 2 "$mgmt_url/actuator/prometheus" 2>/dev/null \
@@ -230,13 +245,49 @@ explain_hot_update() {
 for rate in $rates; do
   run_dir="$out/rate-$rate"
   mkdir -p "$run_dir"
+  # k6 컨테이너는 non-root uid로 /results 에 쓴다. runner가 만든 하위 디렉터리 권한을 맞춘다.
+  chmod 777 "$run_dir"
   echo "=== rate=$rate stock=$stock duration=$duration project=$project"
   # 이 팔의 호스트 공변량. 시작/끝 load1과 같은 시간 다른 실험 스택의 라벨을 남긴다.
   printf '%s %s\n' "$(date +%s)" "$(uptime | sed 's/.*averages*: //')" > "$run_dir/load-before.txt"
   docker ps --format '{{.Label "atlasexp"}}' | grep -v '^$' | sort | uniq -c > "$run_dir/other-stacks.txt" || true
-  dc up -d "${services[@]}" >"$run_dir/compose-up.log" 2>&1
-  app_url="http://127.0.0.1:$(dc port app 8080 | awk -F: '{print $NF}')"
-  mgmt_url="http://127.0.0.1:$(dc port app 8081 | awk -F: '{print $NF}')"
+  dc up -d --scale "app=$app_replicas" "${services[@]}" >"$run_dir/compose-up.log" 2>&1
+  # app replica 마다 컨테이너 IP(8080, k6가 접속)와 호스트 published 8081 포트(health 확인)를 모은다.
+  # compose DNS(`app`)의 replica 분배에 기대지 않고 k6에 명시적 URL 배열을 넘긴다.
+  app_cids=()
+  read -r -a app_cids <<< "$(dc ps -q app | tr '\n' ' ')"
+  if (( ${#app_cids[@]} != app_replicas )); then
+    echo "expected $app_replicas app containers, found ${#app_cids[@]}; see $run_dir/compose-up.log" >&2
+    dc logs --no-color app >"$run_dir/app.log" 2>&1 || true
+    exit 1
+  fi
+  coordinator_urls=""
+  app_instances=""
+  app_health_urls=()
+  first_app_port=""
+  first_mgmt_port=""
+  for cid in "${app_cids[@]}"; do
+    ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$cid")"
+    mgmt_port="$(docker port "$cid" 8081/tcp | awk -F: 'NR == 1 {print $NF}')"
+    app_port="$(docker port "$cid" 8080/tcp | awk -F: 'NR == 1 {print $NF}')"
+    if [[ -z "$ip" || -z "$mgmt_port" || -z "$app_port" ]]; then
+      echo "cannot resolve app instance address/ports for $cid" >&2
+      exit 1
+    fi
+    coordinator_urls="${coordinator_urls:+$coordinator_urls,}http://$ip:8080/api/internal/order-inventory/reservations"
+    app_instances+="$cid|$ip|$mgmt_port"$'\n'
+    app_health_urls+=("http://127.0.0.1:$mgmt_port/actuator/health")
+    [[ -n "$first_app_port" ]] || first_app_port="$app_port"
+    [[ -n "$first_mgmt_port" ]] || first_mgmt_port="$mgmt_port"
+  done
+  # 기존 단일 URL 변수는 첫 인스턴스를 가리킨다. health 확인은 각 replica의 8081 포트로 하므로
+  # 여기서는 계약 유지용으로만 남긴다.
+  # shellcheck disable=SC2034
+  app_url="http://127.0.0.1:$first_app_port"
+  mgmt_url="http://127.0.0.1:$first_mgmt_port"
+  printf '%s\n' "$app_replicas" > "$run_dir/app-replicas.txt"
+  # 컨테이너 ID|컨테이너 IP|호스트 published 8081 포트
+  printf '%s' "$app_instances" > "$run_dir/app-instances.txt"
   stack_ready || { echo "stack did not become healthy; see $run_dir/app.log" >&2; dc logs --no-color app >"$run_dir/app.log" 2>&1 || true; exit 1; }
 
   # Warm-up on a different SKU: JIT, connection pools, Hibernate/JDBC caches.
@@ -290,6 +341,7 @@ for rate in $rates; do
   printf '%s %s\n' "$k6_start" "$k6_end" > "$run_dir/k6-window.txt"
   printf '%s\n' "$run_id" > "$run_dir/run-id.txt"
   printf '%s\n' "$duration_seconds" > "$run_dir/duration-seconds.txt"
+  # dc logs app 은 모든 replica의 로그를 합친다. APP_REPLICAS>1 이면 app.log 한 파일에 인스턴스 로그가 섞인다.
   dc logs --no-color app > "$run_dir/app.log" 2>&1 || true
 grep -ciE 'ERROR|Exception' "$run_dir/app.log" > "$run_dir/app-error-lines.txt" || true
   [[ "$keep_stack" == "1" ]] || dc down -v --remove-orphans >/dev/null 2>&1
