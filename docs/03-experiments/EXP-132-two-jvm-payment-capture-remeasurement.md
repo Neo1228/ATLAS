@@ -27,8 +27,8 @@
 | H2 (AFTER) | claim jar 두 대에서 request ID당 capture 1건, 합계 100건 | 합계가 100이 아니거나, 2건 이상인 ID가 있거나, 최종 상태 위반이 1건 이상이면 실패 |
 | H3 (정합성) | 두 arm 모두 결제 `CAPTURED`인데 checkout, 자식 주문이 `PAID`가 아닌 경우 0건 | 1건 이상 |
 
-- H1: `main`에서 #798 코드를 revert한 jar 두 대에 barrier로 동시에 보내면 두 인스턴스가 각자 capture를 호출한다
-- H2: 첫 인스턴스가 claim을 쥔 동안 두 번째는 provider를 호출하지 않는다
+- H1: `main`에서 #798 코드를 revert한 jar 두 대에 barrier로 동시에 보내면 두 인스턴스가 각자 capture 호출
+- H2: 첫 인스턴스가 claim을 쥔 동안 두 번째는 provider 호출 0건
 
 측정은 BEFORE 1회, AFTER 2회(재현 확인), 각 100 operation. 표는 AFTER 두 번째 회차이며 두 회차 모두 capture 100건. 수치는 건수이며 latency는 참고값
 
