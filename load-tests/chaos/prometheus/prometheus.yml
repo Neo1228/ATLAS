@@ -1,0 +1,46 @@
+# Scrape configuration for the two-instance SLO/fault harness.
+#
+# The application and inventory-location JVMs are host processes (run.sh), so
+# their actuator endpoints are reached through host.docker.internal. The host
+# gateway entry lives in compose.yaml. Retention is 2h because a run is minutes.
+global:
+  scrape_interval: 2s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: atlas-app-a
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:18891"]
+        labels:
+          instance_id: app-a
+
+  - job_name: atlas-app-b
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:18892"]
+        labels:
+          instance_id: app-b
+
+  # pg_stat_activity, pg_stat_database, locks and replication state.
+  - job_name: atlas-order-postgres
+    static_configs:
+      - targets: ["order-postgres-exporter:9187"]
+        labels:
+          db: order
+
+  - job_name: atlas-location-postgres-a
+    static_configs:
+      - targets: ["location-postgres-exporter-a:9187"]
+        labels:
+          db: location-a
+
+  - job_name: atlas-location-postgres-b
+    static_configs:
+      - targets: ["location-postgres-exporter-b:9187"]
+        labels:
+          db: location-b
+
+  - job_name: atlas-redis
+    static_configs:
+      - targets: ["redis-exporter:9121"]

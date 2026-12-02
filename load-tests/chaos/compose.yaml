@@ -1,0 +1,182 @@
+# Infrastructure for the two-instance SLO/fault harness. The two application JVMs,
+# the two inventory-location JVMs and the PayPal stub run as host processes (see
+# run.sh): PayPalProperties only accepts a loopback base URL, and a host process
+# keeps the fault targets (JVM restart) separate from the database targets.
+#
+# Ports are fixed so the Prometheus scrape configuration and the fault matrix can
+# name them. Every service carries the `atlasexp` label so measure-lock.sh status
+# shows whether another labelled stack is running.
+#
+# Only PostgreSQL, Redis, Mailpit, the exporters and Prometheus run here. No
+# application code changes and no external network: the PayPal stub is local.
+x-label: &label
+  labels:
+    atlasexp: ${CHAOS_TAG:-chaos}
+
+services:
+  order-postgres:
+    <<: *label
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas_order
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:?set ORDER_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:18732:5432"
+    volumes:
+      - order-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas_order"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    cpus: 2
+    mem_limit: 2g
+
+  location-postgres-a:
+    <<: *label
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas_inventory
+      POSTGRES_USER: atlas_inventory
+      POSTGRES_PASSWORD: ${LOCATION_DB_PASSWORD:?set LOCATION_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:18733:5432"
+    volumes:
+      - location-a-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas_inventory -d atlas_inventory"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    cpus: 1
+    mem_limit: 1g
+
+  location-postgres-b:
+    <<: *label
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas_inventory
+      POSTGRES_USER: atlas_inventory
+      POSTGRES_PASSWORD: ${LOCATION_DB_PASSWORD:?set LOCATION_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:18734:5432"
+    volumes:
+      - location-b-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas_inventory -d atlas_inventory"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    cpus: 1
+    mem_limit: 1g
+
+  redis:
+    <<: *label
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:18739:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    cpus: 0.5
+    mem_limit: 256m
+
+  mailpit:
+    <<: *label
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "127.0.0.1:18725:8025"
+      - "127.0.0.1:18726:1025"
+    cpus: 0.25
+    mem_limit: 128m
+
+  order-postgres-exporter:
+    <<: *label
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: order-postgres:5432/atlas_order?sslmode=disable
+      DATA_SOURCE_USER: atlas
+      DATA_SOURCE_PASS: ${ORDER_DB_PASSWORD:?set ORDER_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:18791:9187"
+    depends_on:
+      order-postgres:
+        condition: service_healthy
+    cpus: 0.25
+    mem_limit: 128m
+
+  location-postgres-exporter-a:
+    <<: *label
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: location-postgres-a:5432/atlas_inventory?sslmode=disable
+      DATA_SOURCE_USER: atlas_inventory
+      DATA_SOURCE_PASS: ${LOCATION_DB_PASSWORD:?set LOCATION_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:18792:9187"
+    depends_on:
+      location-postgres-a:
+        condition: service_healthy
+    cpus: 0.25
+    mem_limit: 128m
+
+  location-postgres-exporter-b:
+    <<: *label
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: location-postgres-b:5432/atlas_inventory?sslmode=disable
+      DATA_SOURCE_USER: atlas_inventory
+      DATA_SOURCE_PASS: ${LOCATION_DB_PASSWORD:?set LOCATION_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:18793:9187"
+    depends_on:
+      location-postgres-b:
+        condition: service_healthy
+    cpus: 0.25
+    mem_limit: 128m
+
+  redis-exporter:
+    <<: *label
+    image: oliver006/redis_exporter:v1.67.0
+    command: ["--redis.addr=redis://redis:6379"]
+    ports:
+      - "127.0.0.1:18794:9121"
+    depends_on:
+      redis:
+        condition: service_healthy
+    cpus: 0.25
+    mem_limit: 128m
+
+  prometheus:
+    <<: *label
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=2h
+    volumes:
+      # The worktree may live outside the Docker VM's shared paths, so stack.sh
+      # copies the config under $CHAOS_WORK (inside $HOME) and passes the path.
+      - ${PROMETHEUS_CONFIG:?set PROMETHEUS_CONFIG}:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:18790:9090"
+    extra_hosts:
+      # The application JVMs are host processes; the scrape targets use this name.
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - order-postgres-exporter
+      - location-postgres-exporter-a
+      - location-postgres-exporter-b
+      - redis-exporter
+    cpus: 0.5
+    mem_limit: 512m
+
+volumes:
+  order-data:
+  location-a-data:
+  location-b-data:
+  prometheus-data:
