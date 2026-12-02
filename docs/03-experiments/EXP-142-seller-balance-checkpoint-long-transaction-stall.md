@@ -67,7 +67,7 @@
    - 표본 항목: 커서 id / 커서 지연(초) / 꼬리 건수(`entry_id >= cursor`) / `pending_settled` / hold 세션의 `backend_xid` 유무 / 전체 항목 수
 5. 표본이 안정된 뒤 `BEGIN; INSERT INTO exp142_hold_probe ...; SELECT pg_sleep(120); COMMIT;`을 `application_name=exp142_hold`로 기동하고 `backend_xid`가 채워진 것을 확인. 정지 창은 그 시점부터 120초, H1은 앞 60초, H4는 120초 전체
 6. 커밋 뒤 60초를 더 표본해 H2를 확인한 뒤, `BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM settlement_entry; SELECT pg_sleep(60); COMMIT;`을 60초 기동해 H3 측정
-7. 모든 시각 측정은 `bash .omp/scripts/measure-lock.sh acquire lt 40` 아래에서 수행한다.
+7. 모든 시각 측정은 `bash .omp/scripts/measure-lock.sh acquire lt 40` 아래에서 실행
    - 시작, 끝 load1과 다른 `atlasexp` 라벨 스택 유무 기록
    - load1 > 8이거나 다른 라벨 스택이 있으면 그 창을 오염으로 표시
 
