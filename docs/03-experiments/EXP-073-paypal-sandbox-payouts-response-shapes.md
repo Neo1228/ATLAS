@@ -44,8 +44,8 @@
 세부 관측:
 
 - 항목 `SUCCESS` 시점에도 배치는 `PROCESSING` 유지
-- 거부 `message`는 `User business error.`
-- 거부 `issue`는 `Batch with given sender_batch_id already exists`
+- 거부 `message` 값은 `User business error.`
+- 거부 `issue` 값은 `Batch with given sender_batch_id already exists`
 
 ## 코드와 어긋난 곳 두 가지
 

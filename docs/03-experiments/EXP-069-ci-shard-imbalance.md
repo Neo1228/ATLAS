@@ -56,7 +56,7 @@
 ### 5. 로컬 재현과 위치 축소
 
 - 측정 조건: Apple 실리콘 Mac(Colima Docker VM 8 vCPU, 12.6GiB), main `e4982cda` 기준 별도 worktree
-- 대상: `:atlas-application:test` 전체(타임라인에 잡힌 클래스 110개), 실행마다 `cleanTest`와 `--no-build-cache`
+- 대상: `:atlas-application:test` 전체(타임라인에 잡힌 클래스 110개), 실행마다 `cleanTest`와 `--no-build-cache` 옵션
 - Gradle 테스트 리스너로 클래스별 시작·종료 시각 기록(init script, 저장소 밖)
 - fork 번호는 로그에 없어 겹치지 않는 구간을 두 트랙에 나누는 방식으로 추론, 위반 0건
 - 실행 중 외부 Gradle 프로세스 수와 load를 15초마다 기록해 오염 여부 판별

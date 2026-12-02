@@ -205,7 +205,7 @@
 - **상한 10,000 / PT2H**
   - 가정: 가장 큰 기존 사용(`gate4.js` K 1,667, TTL 7,200초)이 정상 사용의 상한
   - 바꿀 조건: 정당한 사용의 상한 도달
-  - 되돌리기: 환경 변수 `ATLAS_ADMISSION_MAX_ACTIVE_CHECKOUTS_LIMIT`과 `ATLAS_ADMISSION_TICKET_TTL_LIMIT`
+  - 되돌리기: 환경 변수 `ATLAS_ADMISSION_MAX_ACTIVE_CHECKOUTS_LIMIT`과 `ATLAS_ADMISSION_TICKET_TTL_LIMIT` 두 개
 - **`lock_timeout` 5초**
   - 가정: 정상 경합의 최대 대기 1.9초 수준(공유 호스트 1회)
   - 바꿀 조건
