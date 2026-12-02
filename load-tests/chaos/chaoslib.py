@@ -182,6 +182,13 @@ def seed_seller_sku(state, base_url, seller_token, seller_id, sku_id, unit_price
         targets.append(("LOCATION_A_ID", state["LOC_A_URL"]))
     if "B" in locations:
         targets.append(("LOCATION_B_ID", state["LOC_B_URL"]))
+    registered = psql(state, "order", f"""
+        SELECT seller_id FROM inventory_location
+        WHERE location_code LIKE 'CHAOS-%' LIMIT 1""")
+    if registered and registered[0][0] != seller_id:
+        raise RuntimeError(
+            "inventory_location already belongs to another seller; start a fresh stack "
+            f"(row seller={registered[0][0]}, run seller={seller_id})")
     for location_id, base in targets:
         response = http_json(
             "PUT",

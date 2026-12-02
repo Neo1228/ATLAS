@@ -292,6 +292,9 @@ class Audit:
                      + result["orders"]["paid_checkouts_without_order"]
                      + location_paid_not_claimed)
         invariants = {
+            # A run that never completed a checkout must not pass merely because
+            # there was nothing to violate (e.g. every checkout got 409).
+            "progress": 0 if result["checkouts"]["paid"] > 0 else 1,
             "oversell": oversell + stock_mismatch,
             "duplicate_payment": duplicate_payment,
             "reservation_converged": converged,
