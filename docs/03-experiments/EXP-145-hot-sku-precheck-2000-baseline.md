@@ -1,13 +1,13 @@
 # EXP-145: 핫 SKU 2,000/s 거절 경로 사전 차단 측정
 
-- 상태: ✓ 완료(탐색), 네 기준 미달. clean 창 재측정 미완료(중복 실행 사고)
+- 상태: ✓ 완료, clean 창 네 기준 미달
 - 날짜: 2026-12-02
 - 관련:
   - [#803](https://github.com/Neo1228/ATLAS/issues/803)
   - [ADR-0122](../02-decisions/adr/ADR-0122-inventory-stock-buckets.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [ADR-0054](../02-decisions/adr/ADR-0054-flash-sale-contention-removal.md), [ADR-0042](../02-decisions/adr/ADR-0042-fixed-node-capacity-methodology.md)
   - [EXP-141](EXP-141-hot-sku-bucket-split.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [EXP-062](EXP-062-admission-gate-paired-comparison.md), [EXP-063](EXP-063-redis-gate-failopen-and-paired-rerun.md)
 
-**결론: 게이트가 주문측 비용을 100배 줄였지만(5.848 → 0.045 tx/요청) 세 팔 모두 네 기준 미달. 다음 한계는 재고 행이 아니라 앱(3코어 포화).**
+**결론: 게이트가 주문측 비용을 100배 줄였지만(5.770 → 0.034 tx/요청) clean 창에서도 네 기준 미달. 가장 가까운 redis 팔의 완료는 1,890.5/s(기준의 99.5%). 다음 한계는 재고 행이 아니라 앱(3코어 포화).**
 
 ## 문제
 
@@ -61,7 +61,31 @@
 
 ## 결과
 
-### 탐색 창 (정본 아님)
+### clean 창 (정본)
+
+- 2026-12-02 19:33~19:45, 측정 잠금 아래 단독 실행(PR #959 중복 실행 가드 사용). 실행 전 load1 7.12, 다른 `atlasexp` 라벨 0건
+- 팔별 시작/끝 load1(하네스가 `load-before.txt`/`load-after.txt`에 기록)
+  - off: 7.12 → 16.44
+  - precheck: 16.44 → 12.86
+  - redis: 12.86 → 8.01
+  - redis 재시도(별도 창): 7.52 → 10.09
+- 앞 팔의 종료 값 = 다음 팔의 시작 값(k6 종료와 스택 정리 부하). precheck·redis는 12를 넘는 값에서 시작했으므로 그 절대값은 정본으로 쓰지 않고, 12 미만에서 시작한 off와 redis 재시도, 8.01로 끝난 redis를 함께 기록
+- 완료/s = k6 완료 iteration 수 / `testRunSeconds`
+
+| 팔 | 시작/끝 load1 | 완료/s | dropped | p95 ms | p99 ms | tx/요청 | 앱 CPU 평균/최대 | 주문 DB 평균/최대 | 위치 평균/최대 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| off | 7.12→16.44 | 212.8 | 87.4% | 16,762.7 | 18,668.9 | 5.770 | 160.6/241.7 | 81.0/121.5 | 76.5/99.6 |
+| precheck | 16.44→12.86 | 1,563.6 | 21.5% | 1,091.1 | 3,710.0 | 0.041 | 138.1/280.1 | 10.7/40.5 | 18.9/90.9 |
+| redis | 12.86→8.01 | 1,890.5 | 5.4% | 408.0 | 1,325.6 | 0.034 | 132.1/268.6 | 8.2/48.3 | 8.1/99.3 |
+| redis 재시도 | 7.52→10.09 | 1,697.4 | 14.8% | 658.3 | 2,276.6 | 0.039 | 160.1/281.8 | 12.5/51.8 | 11.5/101.9 |
+
+- 재고 불변식: 네 실행 모두 통과. `available=0`, `reserved=1,000`, `claimed=0`, capacityConserved true, notOversold true
+- 오류: precheck·redis 앱 ERROR 0줄, Hikari timeout 0, nonterminal 0. off는 Hikari timeout 34, 앱 ERROR 113줄
+- 판정: 네 기준 모두 미달
+  - redis: 완료 1,890.5/s(기준 1,900의 99.5%), dropped 5.4%, p95 408.0 ms, p99 1,325.6 ms
+  - 같은 팔 두 번(redis)의 완료 차이 193.1/s(10.2%), p95 차이 250.3 ms. 단일 창 판정 분산 큼
+
+### 탐색 창 (오염, 참고)
 
 - 실행 2026-12-02 14:37~14:52, 한 작업에서 3팔 연속
   - 시작 load1 6.30, 대조군 직후 14.23, precheck 직후 17.90, 마지막 팔 직후 21.65
@@ -117,15 +141,12 @@ Execution Time: 0.366 ms
 - 표본은 2초 간격 `pg_stat_activity`·`pg_locks` 집계(peak)
 - 위치 재고 행 대기는 남지만 위치 DB CPU는 평균 17~30%다. 행 대기가 처리량 한계라는 근거 아님
 
-### clean 창 재측정: 무효
+### 중복 실행 사고와 가드
 
-- 15:44~16:05에 재측정 시도, 산출물 미사용
-- 원인: 같은 산출물 디렉터리를 쓰는 하네스 작업 3개가 겹침(에이전트 쪽 실수). k6 2~3개가 같은 스택 대신 각자 스택에 2,000/s를 걸어 서로를 오염
-- 증상: 대조군 44.2/s, Hikari timeout 394, 앱 ERROR 1,517줄, 구간 load1 27, redis 팔 요약 부재
-- 재현(단일 작업으로만 실행)
-  - `RATES=2000 DURATION=60s STOCK=1000 GATE=precheck load-tests/run-hot-sku-coordinator.sh`
-  - `RATES=2000 DURATION=60s STOCK=1000 GATE=redis load-tests/run-hot-sku-coordinator.sh`
-  - `RATES=2000 DURATION=60s STOCK=1000 GATE=off load-tests/run-hot-sku-coordinator.sh`
+- 2026-12-02 15:44~16:05 시도는 같은 산출물 디렉터리를 쓰는 하네스 3개가 겹쳐 실행되어 무효
+  - 증상: 대조군 44.2/s, Hikari timeout 394, 앱 ERROR 1,517줄, 구간 load1 27, redis 팔 요약 부재
+- PR #959가 산출물 디렉터리 원자 잠금, 살아 있는 소유자 확인, 기존 `rate-*/summary.json` OUT 거부를 추가
+- 위 clean 창 = 그 가드 뒤 단독 실행 결과
 
 ## 해석
 
@@ -162,10 +183,10 @@ Execution Time: 0.366 ms
 
 ## 판단
 
-- #803 조건에서 세 팔 모두 네 기준 미달(탐색 근거). 게이트의 기본 적용 근거 없음, 옵트인 유지
-- 원인 귀속: 재고 행이 아니라 앱 CPU. 버킷 재구현(ADR-0122 기각 유지)과 위치 단일 writer 배치(원인 경로 밖)는 후속에서 제외
+- #803 조건에서 clean 창 네 실행 모두 네 기준 미달. 게이트의 기본 적용 근거 없음, 옵트인 유지
+- 원인 귀속 유지: 재고 행이 아니라 앱 CPU. redis 팔 앱 CPU 최대 268.6~281.8%인 같은 시각 주문 DB 평균 8.2~12.5%, 위치 평균 8.1~11.5%
 - 후속 후보
   - (가) 앱 인스턴스 증설에서 같은 2,000/s 측정: "단일 앱 한계"와 "수평 확장 후 한계" 분리
   - (나) 게이트 경로 CPU 프로파일(JFR/async-profiler)로 요청당 비용 귀속: 게이트 조회, JSON, 예외, 서블릿 중 어디인지
   - (다) 요청당 비용 감소: 40스레드·accept 100 설정이 DB 10커넥션 전제라 게이트 경로(DB 미사용)에 맞는지 검토
-- clean 창 재측정 명령은 위 "clean 창 재측정: 무효" 절 참조. 단일 작업 실행 필수
+- redis는 완료 기준의 99.5% 도달, dropped 5.4%, p95 408ms, p99 1,326ms는 미달. 다음 레버 = 앱 요청당 비용과 지연(GC/스레드)
