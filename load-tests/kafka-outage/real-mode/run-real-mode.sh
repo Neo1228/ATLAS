@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# EXP-143 harness: run the EXP-091 "real" mode — the operating publisher classes themselves
+# EXP-143 harness (docs/03-experiments/EXP-143-kafka-real-mode-repro.md): run the EXP-091 "real" mode — the operating publisher classes themselves
 # (KafkaReservationEventPublisher + ReservationEventConfiguration producer settings) over an
 # in-memory event log with the relay's lease loop. No PostgreSQL, no application JVM.
 #

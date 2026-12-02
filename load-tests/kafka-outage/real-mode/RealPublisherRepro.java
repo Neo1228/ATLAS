@@ -1,4 +1,4 @@
-// EXP-091/EXP-100/EXP-143 "real" 모드 재현기(단일 파일). RelayOrderRepro.java가 relay 전송 루프를 흉내 내는 것과 달리,
+// EXP-091/EXP-100/EXP-143 "real" 모드 재현기(단일 파일, docs/03-experiments/EXP-143-kafka-real-mode-repro.md). RelayOrderRepro.java가 relay 전송 루프를 흉내 내는 것과 달리,
 // 이 파일은 운영 클래스 com.atlas.application.service.impl.KafkaReservationEventPublisher와
 // com.atlas.application.config.ReservationEventConfiguration(producer 설정)을 그대로 쓴다. 수정 전(#660 이전) 클래스는
 // run-real-mode.sh가 부모 커밋에서 소스를 꺼내 같은 클래스 이름으로 앞에 놓아 고른다(클래스패스 순서가 팔을 정한다).
