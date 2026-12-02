@@ -197,6 +197,23 @@
 - 2,000/s에서 2초 우회는 최대 4,000건이 gate를 건너뛰어 DB 경로로 가는 구조. 다중 인스턴스는 breaker가 분리되어 양쪽 동시 개방
 - 이전 창 참조: 2대 p99 1,484ms, 1대+k6 2 CPU p99 2,059ms, 3대 fail_open 499, 기준선 재현 p99 939ms, 3대 경고 14/33건, 오류 클래스 `RedisCommandTimeoutException`
 
+### cooldown·동시성 증폭 조건 (추가 측정)
+
+- `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`만 바꾼 두 팔을 clean 창에서 비교
+- 모든 팔은 1대 앱, 총 2,000/s, 시작 load1 < 8·끝 load1 ≤ 12
+
+| 팔 | generator | cooldown | 완료/s | dropped 비율 | p95/p99 ms | 앱 CPU 최대 | timeout | breaker_open | fail_open |
+|---|---|---:|---:|---:|---|---:|---:|---:|---:|
+| gen2 기본 | 2×2 CPU | 2s | 1,897.2 | 5.10% | 524/2,865 | 294% | 2 | 855 | 857 |
+| gen2 짧은 cooldown | 2×2 CPU | 200ms | 1,914.4 | 4.23% | 456/2,552 | 297% | 0 | 0 | 0 |
+| gen4 기본 | 4×1 CPU | 2s | 823.4 | 37.94% | 20,176/22,427 | 313% | 35 | 1,141 | 1,176 |
+| gen4 짧은 cooldown | 4×1 CPU | 200ms | 726.2 | 45.15% | 12,851/13,574 | 293% | 46 | 213 | 259 |
+
+- gen2 짧은 cooldown 팔은 timeout 0건이라 cooldown 효과를 분리 미확인. 대신 fail_open 없이 dropped 4.23%가 나와, client 동시성만으로도 기준선 2.4%보다 dropped가 오른다는 사실 확인
+- gen4 짧은 cooldown 팔은 fail_open을 1,176에서 259로 줄였지만 완료는 823.4에서 726.2/s로 낮아지고 dropped는 37.94%에서 45.15%로 상승. cooldown은 우회량을 줄이는 변수이지 붕괴 원인 자체 미해당
+- 공통 조건: client process·VU 동시성이 커져 앱 CPU가 293~313%에 닿고 Redis timeout 발생. timeout 1건이 breaker를 열면 cooldown 동안 모든 admit이 우회하고, 4-client 부하에서는 timeout이 다시 발생해 자기유지
+- 따라서 완화 후보는 cooldown 단축이 아니라 timeout 자체를 줄이거나 overload 시 fail-closed로 거절하는 정책. 두 대안 모두 별도 결정·측정 대상
+
 ### 확장 판정
 
 - 2대·3대 팔은 확장 효과를 판정할 근거 부족 — 2대는 k6 CPU 최대 96%로 generator 여유가 작고, 3대는 k6 104%로 포화
