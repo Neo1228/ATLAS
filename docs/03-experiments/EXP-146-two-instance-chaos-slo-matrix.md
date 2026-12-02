@@ -83,7 +83,7 @@ docker
 ### 원인 후보(확정 아님)
 
 1. canary 인증: `matrix.py`가 만든 canary 구매자 토큰이 probe에서 401. 같은 시기의 k6 구매자는 통과하므로 토큰 전달·갱신 경로 차이를 확인해야 함
-2. 결제 승인: return 요청이 authorize를 호출하지 않고 attempt가 `AUTHORIZATION_PENDING`에 잔류. provider 호출 0은 token 해석 실패 또는 claim 대기 중 하나이며, 두 가설을 분리하는 로그가 아직 없음
+2. 결제 승인: return 요청이 authorize를 호출하지 않고 attempt가 `AUTHORIZATION_PENDING`에 잔류. provider 호출 0은 token 해석 실패 또는 claim 대기 중 하나이며, 두 가설을 분리하는 로그는 아직 부재
 
 두 원인 모두 하네스 코드 결함이며 제품 결함으로 미판정. 수정 뒤 같은 명령으로 재실행 필요
 
