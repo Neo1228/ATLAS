@@ -1,0 +1,295 @@
+# EXP-148: 핫 SKU 2,000/s 거절 경로 CPU 프로파일
+
+- 상태: ✓ 완료(1대 clean 창 확정, 확장 팔은 판정 보류)
+- 날짜: 2026-12-02
+- 관련:
+  - [#963](https://github.com/Neo1228/ATLAS/issues/963)
+  - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
+
+**결론: 앱 1대 clean 창에서 1,946.9~1,950.8/s, dropped 2.42~2.61%, p95 18.6~21.3ms, p99 932~939ms, 앱 CPU 최대 215~232%(3 CPU 한도), 위치 CPU 최대 101~105%(1 CPU 한도). 네 기준 중 dropped만 미달이다. dropped 2.4%는 앱 CPU, 위치 CPU 포화만으로 설명되지 않고, k6 2 CPU 팔에서 앱 CPU 300%와 dropped 5.40%가 함께 나타나 상위 압력에서 앱 CPU가 구속 조건임을 재확인했다. 2, 3대 팔은 gate fail_open과 k6 포화로 확장 효과 판정에 쓰지 않고 후속 후보로 둔다. EXP-148은 D-218, ADR-0066, EXP-145의 앱 CPU 병목 결론을 유지하되, 1대 dropped 2.4%의 원인 귀속을 수정한다.**
+
+## 문제
+
+- [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md)의 가장 가까운 redis 팔은 1,890.5/s로 채택 기준 1,900/s의 99.5%, offered 2,000/s의 94.5% — 앱 CPU 평균 132.1%, 최대 268.6%(3 CPU 한도)로 앱 포화를 지목
+- 질문: 거절 99% 경로의 앱 CPU 단일 지점 존재 여부, 2,000/s 격차의 제거 가능성, 불가 시 인스턴스 수 증가
+
+## 측정 조건
+
+- 하네스: `load-tests/run-hot-sku-coordinator.sh`(worktree `wt/`, EXP-145와 같은 compose)
+  - 팔 공통: `RATES=2000 DURATION=60s STOCK=1000 GATE=redis`, `REDIS_KILL_AFTER` 미설정
+  - 앱 1대(3 CPU/2g), 위치 1대(1 CPU/1g), 주문 DB 2 CPU/2g, 위치 DB 1 CPU/1g, k6 1 CPU/3g, redis 1 CPU/512m
+- 팔별 프로파일러와 산출물. 모든 수치는 아래 `report.json`에서 독취
+
+| 팔 | GATE | RATES | DURATION | STOCK | 프로파일러 | 산출물(원자료) |
+|---|---|---|---:|---:|---|---|
+| run | redis | 2000 | 60s | 1000 | JFR `profile` 180초 + JFR CPU 60초 + 3초 probe | `run/app.jfr`, `run/cpu.jfr`, `run/probe.jfr` |
+| run2 | redis | 2000 | 60s | 1000 | 미해당(대조군) | `run2/report.json` |
+| run3 | redis | 2000 | 60s | 1000 | async-profiler CPU 60초(collapsed) | `run3/collapsed.txt`(42.9MB), `run3/cpu.jfr` |
+| run5 | redis | 2000 | 60s | 1000 | JFR `profile`(앱) + JFR JSON 덤프 | `run5/app.jfr`, `run5/samples.json`(121MB) |
+
+- 원자료 루트: 저장소 밖 실행 디렉터리의 `<팔>/report.json`, `<팔>/rate-2000/{summary.json,load-before.txt,load-after.txt,docker-stats.log,app.log,k6.log}`. 저장소 미보관
+- JFR 기록 조건: `-XX:StartFlightRecording=name=hot,settings=profile,delay=25s,duration=100s,filename=/results/hot.jfr`(하네스 `JFR=1` 분기, `run-hot-sku-coordinator.sh` 111~114행). `run/app.jfr`의 실제 기록 길이는 `jfr summary` 기준 180초
+- async-profiler: 4.0, `run3/watch.log`의 `profiling 60s`, `asprof exit=0 elapsed=65s`
+
+### clean 창 판정
+
+- 기준: 시작 load1 < 8, 창 안 12 초과 0건
+- 1초 주기 load 샘플은 없고 `load-before.txt`/`load-after.txt` 두 점만 있으므로, 시작·끝 값으로 판정
+
+| 팔 | 시작 load1 | 끝 load1 | 판정 | 근거 파일 |
+|---|---:|---:|---|---|
+| run | 8.31 | 18.16 | 오염(시작 ≥ 8, 끝 > 12) | `run/rate-2000/load-before.txt`, `load-after.txt` |
+| run2 | 7.19 | 12.09 | 오염(끝 > 12) | `run2/rate-2000/load-before.txt`, `load-after.txt` |
+| run3 | 8.61 | 14.88 | 오염(시작 ≥ 8, 끝 > 12) | `run3/rate-2000/load-before.txt`, `load-after.txt` |
+| run5 | 10.84 | 18.21 | 오염(시작 ≥ 8, 끝 > 12) | `run5/rate-2000/load-before.txt`, `load-after.txt` |
+
+- 네 실행 모두 clean 창 미충족. 아래 처리량·CPU 수치는 오염 창 값이며 절대 성능의 정본 미사용
+
+### 실행 결과
+
+| 팔 | 완료/s | dropped | 409 | 201 | 앱 CPU 평균/최대 % | 위치 CPU 평균/최대 % | k6 CPU 평균/최대 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| run | 693.7 | 71,561 | 41,127 | 1,000 | 179.7/273.4 | 23.6/98.3 | 87.4/105.3 |
+| run2 | 1,513.0 | 27,105 | 90,559 | 1,000 | 156.3/319.4 | 18.2/100.7 | 82.3/101.4 |
+| run3 | 268.4 | 54,911 | 16,545 | 1,000 | 146.7/224.5 | 39.5/97.1 | 92.2/105.2 |
+| run5 | 441.9 | 73,604 | 26,017 | 1,000 | 177.0/244.9 | 22.1/87.7 | 96.6/107.1 |
+
+- 출처: 각 팔 `report.json`의 `completed_per_s`, `dropped`, `rejected_409`, `status_counts`, `docker_cpu_pct_app`, `docker_cpu_pct_location`, `docker_cpu_pct_k6`
+- `run2`가 가장 높은 1,513.0/s지만 프로파일러 미적용, load1 12 초과 창. 팔 간 우열 비교 배제
+- 201은 네 팔 모두 1,000(재고 1,000 소진). 게이트는 `gate_delta` 기준 run admitted 1,002 / fail_open 852, run5 admitted 852 / fail_open 563
+
+## 프로파일 결과
+
+### 카테고리와 leaf (run3, async-profiler CPU)
+
+- 모집단: `run3/collapsed.txt` 9,474 샘플. 계산 명령은 아래 재현 절
+- 카테고리는 스택을 root→leaf로 훑어 첫 매칭 규칙에 배정. 따라서 요청 경로 샘플은 거의 모두 `servlet/tomcat`으로 분류되고, 이 표는 작업 종류별 CPU 배분이 아니라 최외곽 프레임 기준 분포
+
+| 카테고리 | 샘플 | 비중 |
+|---|---:|---:|
+| servlet/tomcat | 4,731 | 49.9% |
+| jit(컴파일러) | 2,081 | 22.0% |
+| json(jackson) | 431 | 4.5% |
+| exception(스택 채우기) | 424 | 4.5% |
+| gc | 420 | 4.4% |
+| redis-client(lettuce) | 329 | 3.5% |
+| java-core / native | 208 / 207 | 2.2% / 2.2% |
+| jfr-engine | 192 | 2.0% |
+| order-workflow | 192 | 2.0% |
+| jdbc | 59 | 0.6% |
+| admission-gate | 49 | 0.5% |
+| atlas-other / spring-web / http-client / logging | 31 / 15 / 6 / 5 | 0.3% / 0.2% / 0.1% / 0.1% |
+
+| leaf 상위 | 샘플 | 비중 |
+|---|---:|---:|
+| libc(memcpy/malloc 등) | 797 | 8.4% |
+| `Throwable.fill_in_stack_trace` | 167 | 1.8% |
+| `vframeStreamCommon::fill_from_frame` | 151 | 1.6% |
+| `JfrVframeStream::next_vframe` | 133 | 1.4% |
+| `frame::sender` / itable stub | 93 / 92 | 1.0% / 1.0% |
+| `SymbolTable::get_table_statistics` | 82 | 0.9% |
+| `JfrStackTrace::record_inner` | 74 | 0.8% |
+| `Dictionary::find_class` | 72 | 0.8% |
+| `java/util/HashMap.getNode` | 51 | 0.5% |
+
+- `RedisStockAdmissionControl`를 지나는 스택은 257 샘플(2.7%). 그 안에서도 leaf는 libc 17.5%, JFR/vframe 계열 23.4%로 계측 오버헤드 혼재
+- gate 카테고리 0.5%는 최외곽 매칭이 gate인 샘플 한정. admit을 지나는 전체 2.7%와 구분
+
+### JFR hot-methods (run5)
+
+- 명령: `jfr view hot-methods run5/app.jfr`(모집단 `jdk.ExecutionSample` 4,345). `java.util.HashMap.getNode` 51 샘플(1.17%), `Counter.builder` 25(0.58%), `Tags.isSortedSet` 24(0.55%), `DirectMethodHandle.allocateInstance` 23(0.53%), `ReentrantLock$Sync.lock` 23(0.53%)
+- 상위 단일 leaf 1%대. 10% 이상을 차지하는 단일 hotspot 0건
+
+### 호출 경로 누적 (run/cpu.jfr)
+
+- 모집단: `run/cpu.jfr`의 `jdk.ExecutionSample` 7,245(60초 기록). 스택에 프레임이 한 번이라도 나오면 그 샘플을 1로 세는 누적 비중
+- `LocationReservationController.reserve` 16.8%, `LocationReservationServiceImpl.submit` 16.8%, `LocationReservationServiceImpl.process` 9.4%, `HttpLocationClient.reserve` 5.9%, `rejectIfAdmissionExhausted` 3.4%, `RedisStockAdmissionControl.admit` 2.3%, `org.springframework.jdbc.core.JdbcTemplate.execute` 3.5%
+- 요청 스레드가 아닌 샘플과 빈 스택(native) 샘플 분모 포함 — 경로 간 상대 비교 전용
+- 게이트 본체(`admit`) 2.3%, 거절 분기(`rejectIfAdmissionExhausted`) 3.4% — 둘 합계 한 자릿수
+- `run/app.jfr`의 요청 스레드 3,157 샘플을 같은 방식으로 나누면 spring-web 55.4%, servlet 24.4%, json 12.5%, redis-gate 4.2%
+
+## 예외·GC·스로틀링
+
+### 예외 (run5, 총 15,335건)
+
+| 예외 | 건수 | 비고 |
+|---|---:|---|
+| `java.lang.reflect.InvocationTargetException` | 6,331 | 리플렉션 호출 래퍼 |
+| `com.atlas.order.exception.OrderException` | 4,413 | 도메인 거절 |
+| `java.net.SocketTimeoutException` | 1,530 | 메시지 전부 `Read timed out` |
+| `java.io.IOException` / `ResourceLeakDetector$TraceRecord` | 998 / 762 | |
+| `ClassNotFoundException` / `EOFException` | 508 / 350 | |
+| `LocationClientException` / `HttpClientErrorException$Conflict` | 94 / 56 | 409 응답은 Conflict |
+
+- 출처: `jfr print --json --events jdk.JavaExceptionThrow run5/app.jfr | jq ...` 집계(재현 절). `run/rate-2000/app-error-lines.txt`는 run 17, run2 8, run3 317, run5 73줄
+
+### GC와 CPU 스로틀링 (run5)
+
+| 지표 | 값 |
+|---|---:|
+| GC pause 횟수 | 25 |
+| GC pause 총합 | 2.81s |
+| 중앙값 | 91.0ms |
+| 평균 | 113ms |
+| P90 | 448ms |
+| 최대 | 462ms |
+| CPU elapsed / throttled slice | 1,302 / 51 |
+| CPU throttled 시간 | 4.94s |
+
+- 출처: `jfr view gc-pauses run5/app.jfr`, `jfr view container-cpu-throttling run5/app.jfr`
+- 25회 중 소수 긴 pause가 평균 상승 요인. 총 2.81s는 60초 창의 4.7%다
+
+## 1대 분리 측정과 확장 팔 (확장 판정 보류)
+
+- 공통: `GATE=redis RATES=2000 DURATION=60s STOCK=1000`. 앱 3 CPU/2g, 위치 1 CPU/1g(별도 표기 제외), 주문 DB 2 CPU/2g, 위치 DB 1 CPU/1g, redis 1 CPU/512m
+- 모든 팔의 시작 load1 < 8, 끝 load1 ≤ 12. dropped 비율은 `dropped / (완료 iteration + dropped)`
+- `k6 CPU`는 컨테이너 한도 대비 %, `위치 CPU`는 위치 컨테이너 한도 대비 %다
+
+| 팔 | 앱 대수 | k6 CPU | 위치 CPU | 시작→끝 load1 | 완료/s | dropped | dropped 비율 | p95 ms | p99 ms | 앱 CPU 평균/최대 | 주문 DB 평균/최대 | k6 평균/최대 | 위치 평균/최대 | 판정 |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| control | 1 | 1 | 1 | 4.44→3.72 | 1,950.8 | 2,909 | 2.42% | 21.3 | 932.2 | 93/232 | 7/57 | 51/65 | 7/101 | 기준선 |
+| control2 | 1 | 1 | 1 | 6.15→5.45 | 1,946.9 | 3,129 | 2.61% | 18.6 | 939.3 | 92/215 | 7/46 | 49/83 | 7/105 | 재현 |
+| ctrl-k6c2 | 1 | 2 | 1 | 6.52→7.85 | 1,890.5 | 6,477 | 5.40% | 67.3 | 2,059.3 | 129/300 | 8/47 | 64/116 | 8/62 | 앱 CPU 포화 |
+| ctrl-loc2 | 1 | 1 | 2 | 7.00→7.90 | 1,926.7 | 4,330 | 3.61% | 98.3 | 1,025.2 | 123/288 | 7/61 | 52/70 | 9/125 | 위치 2 CPU |
+| two | 2 | 1 | 1 | 3.49→5.83 | 1,905.3 | 5,609 | 4.67% | 90.7 | 1,484.1 | 156/447 | 9/49 | 60/96 | 8/92 | k6 96% 근접 |
+| three | 3 | 1 | 1 | 5.09→8.97 | 953.5 | 62,300 | 51.93% | 2,781.3 | 3,986.5 | 302/505 | 23/56 | 88/104 | 23/97 | k6 포화, 판정 제외 |
+| two-k6c2 | 2 | 2 | 1 | 7.58→9.34 | 1,638.6 | 21,581 | 17.98% | 2,415.3 | 3,739.7 | 246/402 | 27/82 | 90/156 | 31/97 | fail_open 1,004 |
+
+- 앱 CPU 평균/최대는 replica별 `docker stats`를 같은 시각 합계. 단일 인스턴스 팔은 그 컨테이너 값과 동일
+- gate counters는 actuator를 스크레이프한 첫 replica 한정. 총 admitted/rejected는 표에 쓰지 않고 RESERVED 1,000으로 판독
+
+### dropped 2.4~2.6%의 분리
+
+- k6 1 CPU 기준선 2창은 dropped 2.42~2.61%, k6 CPU 최대 65~83%, 앱 CPU 최대 215~232%다. 어느 자원도 한도에 닿지 않았는데 dropped 발생
+- k6를 2 CPU로 올린 1대 팔은 완료 1,890.5/s, dropped 5.40%, 앱 CPU 최대 300%(3 CPU 한도), p99 2,059ms. generator 여유가 커지자 앱 CPU가 한도에 닿고 dropped와 tail 악화
+- 즉 1대 기준선의 dropped 2.4%는 서버 자원 하나의 포화 귀속 불가. generator 도착 여유와 앱 CPU가 동시에 걸리는 구간의 상호작용이며, 정확한 비중은 미분해
+- 3대 팔의 dropped 51.93%는 k6 CPU 최대 104%로 generator 포화라 앱 용량 근거 미사용
+
+### 위치 CPU와 p99
+
+- 기준선에서 위치 CPU는 최대 101~105%로 1 CPU 한도 도달. 전체 요청의 0.85%(1,000/117,094)만 위치 호출 경로
+- 위치를 2 CPU로 올린 팔은 완료 1,926.7/s, dropped 3.61%, p99 1,025ms, 위치 CPU 최대 125%(2 CPU 한도)다. p99와 dropped가 개선 0건
+- 따라서 위치 CPU 1코어 포화만으로 기준선 p99 932ms를 설명 불가. p99는 admitted 1,000건의 tail이 전체 분위수에 걸린 값이며, 앱, DB, GC, generator 중 어느 비중인지는 미분해
+
+### gate fail_open 조건
+
+- fail_open은 앱 2대+k6 2 CPU(1,004건)와 3대(499건)에서만 발생. 1대 전 팔과 2대+k6 1 CPU에서는 0건
+- 두 팔 모두 `RedisStockAdmissionControl`이 `RedisCommandTimeoutException`으로 2,000ms 우회 기록. 기본 command timeout 200ms
+- 경고는 양쪽 replica에 모두 있었고 두 번째 replica에 우세(2대+k6 2 CPU 13/21건, 3대 14/33건)
+- 조건: 앱 2대 이상 + generator가 2,000/s를 여유 있게 밀어붙이는 조합. 원인은 미확정이며 Redis 명령 지연, breaker, 인스턴스별 연결 상태를 분리 계측 대상
+- 2대+k6 1 CPU는 fail_open 0이지만 p99 1,484ms로 기준선보다 악화. fail_open이 다중 인스턴스 악화의 유일한 원인 미해당
+
+### 확장 판정
+
+- 2대·3대 팔은 확장 효과를 판정할 근거 부족 — 2대는 k6 CPU 최대 96%로 generator 여유가 작고, 3대는 k6 104%로 포화. 2대+k6 2 CPU는 fail_open 1,004로 오염
+- 따라서 이 실험은 수평 확장의 이득 유무 미확정. 확장은 후속 후보 한정
+- 확장을 다시 측정하려면 generator를 분산하거나 k6 CPU를 충분히 올린 뒤, fail_open 0을 확인한 팔에서 비교 대상
+
+## 최적화 후보
+
+효과는 어느 것도 이 실험에서 측정하지 않았다. 아래 수치는 규모 근거일 뿐 개선량이 아니다.
+
+1. 위치 호출 timeout: run5 `SocketTimeoutException` 1,530건(`Read timed out`), 위치 CPU run2 100.7%·run3 97.1% — 효과 미측정
+2. 409 예외 생성: exception 카테고리 4.5%(run3), `fill_in_stack_trace` leaf 1.8%, 409 응답 run2 90,559건 — 효과 미측정
+3. micrometer per-request: run5 `Counter.builder` 0.58%, `Tags.isSortedSet` 0.55%, `registerMeterIfNecessary` 0.41% — 합계 2% 미만, 효과 미측정
+4. GC pause: 25회 2.81s, P90 448ms(run5) — 힙·GC 설정 변경 미시도, 효과 미측정
+5. 수평 확장: 2, 3대 팔은 generator 포화와 fail_open으로 판정 보류 — 후속 후보. generator 분산과 fail_open 0 조건에서 재측정 대상
+
+## 분석 규칙 (일회성 스크립트 대체)
+
+`collapsed.txt` 한 줄은 `frame;frame;...;leaf count`다. 전체 count를 더하고, leaf별 count와 스택에 한 번이라도 나온 프레임별 count를 센다. 카테고리는 스택을 root→leaf로 훑어 아래 규칙 중 첫 매칭에 배정한다.
+
+| 순서 | 카테고리 | 매칭 부분 문자열 |
+|---:|---|---|
+| 1 | redis-client(lettuce) | `io/lettuce`, `io_lettuce` |
+| 2 | admission-gate | `RedisStockAdmissionControl` |
+| 3 | exception | `fillInStackTrace`, `fill_in_stack_trace`, `Throwable.<init>` |
+| 4 | json | `jackson`, `JsonGenerator`, `ObjectMapper` |
+| 5 | servlet/tomcat | `org/apache/catalina`, `org/apache/coyote`, `org/apache/tomcat`, `CoyoteAdapter`, `NioEndpoint`, `AbstractProtocol` |
+| 6 | spring-web | `org/springframework/web`, `org/springframework/http`, `org/springframework/security` |
+| 7 | logging | `ch/qos/logback`, `org/slf4j` |
+| 8 | order-workflow | `com/atlas/order/service`, `com/atlas/order/persistence`, `com/atlas/order/repository` |
+| 9 | jdbc | `org/postgresql`, `com/zaxxer/hikari`, `java/sql` |
+| 10 | http-client | `jdk/internal/net/http`, `java/net/http`, `SocketInputStream`, `NioSocketImpl` |
+| 11 | jfr-engine | `jdk/jfr`, `JfrVframeStream`, `EventWriter`, `ChunkWriter` |
+| 12 | gc | `G1`, `GCThread`, `GCTask`, `ParallelTaskTerminator` |
+| 13 | jit | `CompileBroker`, `PhaseChaitin`, `PhaseIdealLoop`, `PhaseLive`, `C2Compiler`, `ciMethod`, `NodeHash`, `IndexSetIterator`, `PhaseCFG`, `PhaseIterGVN`, `Matcher`, `Compilation` |
+| 14 | atlas-other | `com/atlas` |
+| 15 | java-core | `java/`, `jdk/`, `sun/` |
+| 16 | native | `libc`, `[vdso]`, `libjvm`, `libz` |
+
+- `RedisStockAdmissionControl`을 지나는 스택은 카테고리와 별도 집계(2.7%)
+- 규칙에 없는 스택은 `other`다
+
+## 캡처
+
+- Grafana 캡처 없음: 이 측정은 `load-tests/compose-hot-sku-coordinator.yaml` 스택으로 실행했고 Grafana 서비스 미기동. 패널 PNG 0건
+- 대신 실제 `report.json`, `summary.json`과 `jfr summary`, `jfr view` 출력을 HTML로 렌더링해 headless Chrome으로 캡처. 합성 그래프·SVG 0건
+- 캡처 명령: `load-tests/evidence/capture-url.sh file://<작업 디렉터리>/report.html <png> 1600 1200` (동일하게 jfr.html)
+- report·summary 표: ![exp148-report](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-971/exp148-report.png)
+  - HTML sha256 `2fde877cd32e30afe536609aa7646ed514c40a8827bcc97292f425963fe3a9bc`, PNG sha256 `fdaf708400c774c95666faa15647313ce35a95e04b182900f134b99145070a47`
+- JFR summary, GC, throttling: ![exp148-jfr](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-971/exp148-jfr.png)
+  - HTML sha256 `74513962372daed9f3e899e9af52b73d1ee835ec19a8ccb7c2818d8437d5dfe8`, PNG sha256 `e6baf09ba01d21daaa4c61928576631e6b5fda195189104b41d763b08dbfd7a2`
+- CPU 프로파일 top method: ![exp148-profile-top](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-971/exp148-profile-top.png)
+  - 원자료: `run5/app.jfr`, `jdk.ExecutionSample` 4,345건 전체
+  - HTML sha256 `fff8a06bb4a2a27cc684ff2a4b110ae8ae2a19b4931f8b0d8b5c3c9651ed130d`, PNG sha256 `309fb305e88d34355b355ffa2b5161241de98b31f876b02115f157f871b950df`
+- CPU 프로파일 flamegraph: ![exp148-profile-flame](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-971/exp148-profile-flame-pkg2.png)
+  - 원자료: 같은 JFR의 요청 스레드(`http-nio-8080`) 3,724건, 패키지 단위로 접은 실제 스택
+  - HTML sha256 `602662615cb6843c2979e2924d168b334ad435971f4df1f386b0ef3f54f96f4a`, PNG sha256 `8b44b8b38174cf6421b60403e52a1d55c16135ef851f381a99f2dbf55f4242a8`
+- 캡처 시각: 2026-12-02 23:53~23:58 KST. 명령은 `jfr print --events jdk.ExecutionSample --stack-depth 64 app.jfr > samples.txt` 후 HTML 생성, `capture-url.sh file://... 1600/3000`
+- Grafana CPU·HTTP 패널 PNG 없음: 이 측정 창에는 Grafana 미기동. 다른 창의 패널 대체 미사용
+- HTML은 저장소 밖 생성물이며 PNG만 `evidence` 브랜치 `pr-971/`에 보관
+- 원자료 sha256은 캡처 안에 포함: `app.jfr` `d55554f978e2e243ffdd111619900f88ec58fbe2b28473e52c280a4fef3c48ad`, 각 팔 `report.json`, `summary.json` 14건
+
+## 재현
+
+```bash
+cd <측정 worktree>
+# 기준 팔
+RATES=2000 DURATION=60s STOCK=1000 GATE=redis \
+  OUT=<원자료 디렉터리>/run6 load-tests/run-hot-sku-coordinator.sh
+# 프로파일 팔(앱 JFR). cpu.jfr는 60초 JFR CPU 기록
+RATES=2000 DURATION=60s STOCK=1000 GATE=redis JFR=1 \
+  OUT=<원자료 디렉터리>/run6 load-tests/run-hot-sku-coordinator.sh
+```
+
+```bash
+# 카테고리·leaf 재계산(run3/collapsed.txt, 9,474 샘플). 스택 root→leaf 첫 매칭 배정
+# 일회성 분석 스크립트는 저장소에 두지 않는다. 규칙은 아래 "분석 규칙" 절에 원문으로 남긴다.
+python3 <분석 스크립트> <원자료 디렉터리>/run3/collapsed.txt
+```
+
+```bash
+# hot-methods·GC·스로틀링
+jfr view hot-methods <원자료 디렉터리>/run5/app.jfr
+jfr view gc-pauses <원자료 디렉터리>/run5/app.jfr
+jfr view container-cpu-throttling <원자료 디렉터리>/run5/app.jfr
+# 예외 집계
+jfr print --json --events jdk.JavaExceptionThrow <원자료 디렉터리>/run5/app.jfr \
+  | jq -r '.recording.events[] | .values.thrownClass.name' | sort | uniq -c | sort -rn
+```
+
+```bash
+# 호출 경로 누적(run/cpu.jfr)
+jfr print --json --events jdk.ExecutionSample --stack-depth 64 \
+  <원자료 디렉터리>/run/cpu.jfr \
+  | jq -c '.recording.events[]' > <작업 디렉터리>/cpu-samples.jsonl
+```
+
+- 큰 원자료는 저장소 미포함. 경로와 sha256만 기록
+  - `run3/collapsed.txt` 42.9MB, `0e7cd5aff516b78db473e9b10a3fe01f26596edb12a512ab6dc2c8b837f25418`
+  - `run5/app.jfr` 14.1MB, `d55554f978e2e243ffdd111619900f88ec58fbe2b28473e52c280a4fef3c48ad`
+  - `run/app.jfr` 11.5MB, `eb0a1827c196d025ed4c13a2a5a1240edc9bf9dcc08e4c1f914ffe547f5f875b`
+  - `run5/samples.json` 121.1MB, `run3/cpu.jfr` 3.9MB, `run/cpu.jfr` 3.2MB는 경로만 기록
+
+## 한계
+
+- 프로파일러 오버헤드: run3 카테고리의 jit 22.0% + jfr-engine 2.0%는 애플리케이션 로직이 아니라 계측·컴파일 비용이고, `SymbolTable::get_table_statistics`, `JfrVframeStream` 같은 leaf도 같은 성격. 카테고리 비중은 오버헤드를 뺀 실제 분포와 상이
+- 네 실행 모두 clean 창 미달. 시작 load1 7.19~10.84, 끝 12.09~18.21로 팔 간 처리량 비교에 사용 곤란
+- 팔마다 프로파일러와 호스트 상태가 달라 동일 조건 반복 미해당. run2만 무계측이고, run3·run5의 계측 종류 상이
+- 1개 창(60초) 한정. 창 내부 load1 시계열이 없어 오염 시점과 구간 특정 미확인
+- JFR `jdk.ExecutionSample`은 스레드별 균등 샘플이 아니라 wall-clock 주기 샘플. 요청 스레드 외 샘플이 분모에 혼재
+- GC pause P90 448ms는 `jfr view` 출력값. 25회 표본이라 분위수 추정 불안정
+- 확장 팔 각 1회. 3대 팔은 k6 1 CPU 포화로 용량 판정에서 제외하고, 서비스 측 악화만 기록
+- gate counters는 첫 replica 한정 스크레이프. 다중 인스턴스의 총 admitted/rejected는 이 계측 판정 미사용
+- 위치 서비스 CPU는 1대 팔에서도 최대 101~105%로 1 CPU 한도 도달. p99 932ms의 일부는 위치 경로 가능성, 분해 미실시
