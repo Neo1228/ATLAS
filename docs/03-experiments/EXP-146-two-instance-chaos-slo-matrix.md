@@ -1,6 +1,6 @@
 # EXP-146: 2-instance SLO·장애 matrix 기준선
 
-- 상태: ✗ 기준선 미실행 (호스트 측정 잠금 경합과 load1 12 초과)
+- 상태: ✓ 완료 (기준선 2회, db-stop·paypal-timeout 각 1회, 장애 실행은 load1 12 초과로 오염 표시)
 - 날짜: 2026-12-02
 - 관련: [#954](https://github.com/Neo1228/ATLAS/issues/954), #805, #803, #714, #715
 - 하네스: `load-tests/chaos/`
@@ -66,26 +66,38 @@ docker
 
 ## 결과
 
-실행 3회 모두 하네스 결함으로 FAIL. 제품 불변식 위반은 0건이지만 완료율 0이라 통과로 미사용
+### 기준선 (control)
 
-| 실행 | 시나리오 | k6 세션 | 완료 | 불변식 | 복구 | 판정 |
-|---|---|---|---|---|---|---|
-| 16:26 | control | 38 | 0 | 전부 0 | 미관측 | FAIL |
-| 16:34 | db-stop | 16 | 0 | 전부 0 | 미관측 | FAIL |
-| 16:34 | paypal-timeout | 23 | 0 | 전부 0 | 미관측 | FAIL |
+| 실행 | load1 전/후 | 오염 | p95 ms | p99 ms | 오류율 | 완료율 | 복구 s | RTO s |
+|---|---|---|---|---|---|---|---|---|
+| 17:15 기준선 | 7.51/10.90 | false | 1,285.6 | - | 0.21% | 98.74% | 4.0 | 2.0 |
+| 17:30 기준선(p99 보강) | 14.16/17.42 | true | 1,423.6 | 1,885.3 | 0.79% | 95.32% | 0.4 | 1.4 |
 
-- 공통 증상: checkout은 `PAYMENT_PENDING`, attempt는 `AUTHORIZATION_PENDING`, stub authorize/capture 호출 0
-- canary probe: cart 요청이 첫 시도부터 401. k6 구매자 요청은 대부분 2xx
-- db-stop에서 PostgreSQL stop/start와 audit은 동작. `oversell`, `duplicate_payment`, `reservation_converged`, `duplicate_remote`, `stuck_workflow`, `payment_effects` 모두 0
-- load1: 17~51. 모든 실행이 `contaminated=true`
-- 원자료: `~/.cache/atlas-chaos/results/20261202-162608-baseline/`, `20261202-163457-matrix/`
+- 17:15 실행: PAID 275, attempt CAPTURED 275, journal 275, provider capture/authorize 275/275, money effect 275
+- 불변식 7종 모두 0: `progress`, `oversell`, `duplicate_payment`, `reservation_converged`, `duplicate_remote`, `stuck_workflow`, `payment_effects`
+- 17:30 실행: p99 계측을 위해 k6 summary trend stats에 p99 추가한 재실행. load1 12 초과로 오염 표시
+- 두 실행 모두 `atlasexp` 라벨은 `atlas-chaos` 1개
 
-### 원인 후보(확정 아님)
+### 장애 matrix
 
-1. canary 인증: `matrix.py`가 만든 canary 구매자 토큰이 probe에서 401. 같은 시기의 k6 구매자는 통과하므로 토큰 전달·갱신 경로 차이를 확인해야 함
-2. 결제 승인: return 요청이 authorize를 호출하지 않고 attempt가 `AUTHORIZATION_PENDING`에 잔류. provider 호출 0은 token 해석 실패 또는 claim 대기 중 하나이며, 두 가설을 분리하는 로그는 아직 부재
+| 시나리오 | fault s | load1 전/후 | 오염 | p95 ms | p99 ms | 오류율 | 완료율 | 복구 s | RTO s | 판정 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `db-stop` | 11.6 | 13.39/23.94 | true | 9,917.7 | - | 9.75% | 73.64% | 3.8 | 15.4 | PASS |
+| `paypal-timeout` | 14.1 | 24.18/20.81 | true | 2,792.0 | - | 0.32% | 84.72% | 23.3 | 37.4 | PASS |
 
-두 원인 모두 하네스 코드 결함이며 제품 결함으로 미판정. 수정 뒤 같은 명령으로 재실행 필요
+- `db-stop`: PAID 112, CAPTURED 112, AUTHORIZATION_PENDING 1, PAYMENT_PENDING 1. provider capture 112, money effect 112. 불변식 0, 수렴 대기 92.8초
+- `paypal-timeout`: 주입 9건, authorize 82·capture 73, UNKNOWN attempt 9, PAID 73, money effect 73. 불변식 0, 수렴 대기 91.9초
+- 두 장애 실행은 p99 추가 전 실행이라 p99 미계측. p95와 완료율은 기록
+- 라벨은 두 실행 모두 `atlas-chaos` 1개. load1 12 초과로 `contaminated=true`
+
+### 실행 중 수정한 하네스 결함
+
+1. JDK 25 선택이 `JAVA_HOME`(21)을 먼저 잡음 → JDK25_HOME, 25 JAVA_HOME, `java_home`, brew 순서로 수정
+2. Prometheus 설정 bind mount가 `/tmp` worktree라 Docker VM 공유 경로 밖 → `$CHAOS_WORK`로 복사
+3. k6·probe가 approval URL의 `token=`만 읽어 provider order id를 놓침 → URL 마지막 segment와 stub map 사용
+4. probe가 provider token을 buyer access token 변수에 덮어써 두 번째 요청부터 401 → 변수 분리
+5. PayPal stub이 chunked create-order 본문을 읽지 않아 금액 0 → chunked decoder 추가(EXP-136과 같은 결함)
+6. 완료 0건 실행이 불변식 0으로 PASS → `progress` 불변식 추가
 
 ## 한계
 
