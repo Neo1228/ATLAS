@@ -1,17 +1,16 @@
-# 실제 JVM 2대 결제 capture 중복 재측정 하네스
+# 실제 JVM 2대 capture 중복 재측정 하네스
 
-ADR-0120의 provider phase claim(#798)이 **서로 다른 OS process 두 개**에서 같은 결제
-시도의 provider capture를 한 번만 호출하는지 센다. 한 JVM 안의 두 service
-instance로 확인한 EXP-129와 달리, 이 하네스는 bootJar 프로세스 두 개가 PostgreSQL
-하나를 공유하고 loopback PayPal stub 하나를 함께 호출하는 배포 형태를 만든다.
+- 대상: ADR-0120의 provider phase claim(#798)
+- 범위: **서로 다른 OS process 두 개**에서 같은 결제 시도의 provider capture 1회 호출 여부
+- 차이: 한 JVM 안의 두 service instance 확인(EXP-129)과 달리 bootJar 프로세스 2개가 PostgreSQL 1개를 공유
+- 형태: 두 프로세스가 loopback PayPal stub 1개를 함께 호출하는 배포 형태
 
 ## 불변식
 
-- 같은 `payment_attempt`의 capture는 `PayPal-Request-Id`가 하나다
-- BEFORE(main에서 #798 코드를 revert): 두 인스턴스가 각자 authorize, capture를
-  호출해 request ID당 capture 호출이 2건이 될 수 있다.
-- AFTER(#798 claim): claim이 살아 있는 동안 두 번째 인스턴스는 provider를 호출하지
-  않아 request ID당 capture 호출이 정확히 1건이다.
+- 같은 `payment_attempt`의 capture는 `PayPal-Request-Id` 1개
+- BEFORE(main에서 #798 코드 revert): 두 인스턴스가 각자 authorize, capture를 호출
+- BEFORE 결과: request ID당 capture 호출 2건 가능성
+- AFTER(#798 claim): claim 생존 중 두 번째 인스턴스는 provider 미호출, request ID당 capture 호출 정확히 1건
 
 ## 프로세스·포트
 
@@ -23,14 +22,14 @@ instance로 확인한 EXP-129와 달리, 이 하네스는 bootJar 프로세스 �
 | JVM B (bootJar host process) | `127.0.0.1:18682` | 별도 PID |
 | PayPal, BOK ECOS stub | `127.0.0.1:18699` | 호출 수 계수 |
 
-두 JVM은 같은 `ATLAS_JWT_SIGNING_SECRET`, 같은 `ATLAS_DB_URL`, 다른
-`ATLAS_SERVER_PORT`를 받는다. PayPal은 `PAYPAL_BASE_URL=http://127.0.0.1:18699`,
-`ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true`로 loopback stub만 사용한다. 실 Sandbox와
-외부 네트워크는 쓰지 않는다.
+- 공통 설정: 두 JVM에 같은 `ATLAS_JWT_SIGNING_SECRET`, 같은 `ATLAS_DB_URL`, 다른 `ATLAS_SERVER_PORT`
+- PayPal 설정: `PAYPAL_BASE_URL=http://127.0.0.1:18699`, `ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true`
+- 배제: 실 Sandbox와 외부 네트워크
 
 ## 실행
 
-측정은 호스트 전체 잠금 아래에서만 돌린다. 준비(빌드)는 잠금 전에 끝낼 수 있다.
+- 측정: 호스트 전체 잠금 아래에서만 실행
+- 준비: 잠금 전 빌드 완료
 
 ```bash
 load-tests/multi-instance/run.sh prepare
@@ -39,30 +38,28 @@ load-tests/multi-instance/run.sh before
 load-tests/multi-instance/run.sh after
 ```
 
-JDK 25가 필요하다(`JDK25_HOME` 또는 macOS `java_home -v 25`). 이미 빌드한 jar를 재사용하려면 `ATLAS_JAR_BEFORE`, `ATLAS_JAR_AFTER`에 경로를
-지정한다. 작업 디렉터리는 `ATLAS_CAPTURE_WORK`(기본 `~/.cache/atlas-capture-2jvm`)에
-만들어지고 jar, 로그, 결과 JSON이 그 아래에 남는다. 결과 JSON은 저장소에 넣지 않는다.
-
-BEFORE jar는 `git archive HEAD`에 #798 코드 diff의 reverse를 적용해 만든다. 저장소
-파일은 건드리지 않는다. `run.sh`는 HEAD에 `8a592d24`가 조상인지 확인하고, revert한
-트리에 claim 코드가 남아 있으면 중단한다.
+- JDK: 25 필요(`JDK25_HOME` 또는 macOS `java_home -v 25`)
+- jar 재사용: `ATLAS_JAR_BEFORE`, `ATLAS_JAR_AFTER`에 경로 지정
+- 작업 디렉터리: `ATLAS_CAPTURE_WORK`(기본 `~/.cache/atlas-capture-2jvm`)에 jar, 로그, 결과 JSON 생성
+- 결과 JSON: 저장소 미포함
+- BEFORE jar: `git archive HEAD`에 #798 코드 diff의 reverse 적용, 저장소 파일 무변경
+- 중단 조건: `run.sh`가 HEAD에 `8a592d24`의 조상 여부 확인, revert한 트리에 claim 코드 잔존 시 중단
 
 ## workload
 
-`driver.py`가 판매자 1명, SKU 1개(재고 120), 구매자 1명을 만든 뒤 100회 반복한다.
+- 생성: `driver.py`가 판매자 1명, SKU 1개(재고 120), 구매자 1명을 만들고 100회 반복
 
 1. 장바구니에 SKU 1개 담기
 2. checkout 생성
 3. `POST /api/checkouts/{id}/payment` → PayPal create-order, approval URL, attempt id
-4. 같은 checkout의 `GET /payment/return?token=...`을 **barrier로 동시에 두 번**,
-   한 번은 `:18681`, 한 번은 `:18682`로 보낸다.
+4. 같은 checkout의 `GET /payment/return?token=...`을 **barrier로 동시에 두 번**, 한 번은 `:18681`, 한 번은 `:18682`로 전송
 
-stub 지연은 authorize 50 ms, capture 80 ms로 고정해 두 요청이 겹치는 창을 만든다.
-100회가 끝나면 5초 정착 뒤 각 checkout의 최종 상태와 stub의 `/__stats`를 읽는다.
+- 지연 고정: stub authorize 50 ms, capture 80 ms로 두 요청의 겹침 창 생성
+- 수집: 100회 종료와 5초 정착 뒤 각 checkout의 최종 상태와 stub의 `/__stats` 판독
 
 ## 지표
 
-`driver.py`가 아래 표를 출력하고 같은 값을 `results-<arm>.json`에 쓴다.
+- 출력: `driver.py`가 아래 표를 출력하고 같은 값을 `results-<arm>.json`에 기록
 
 | 지표 | BEFORE | AFTER |
 |---|---|---|
@@ -76,21 +73,17 @@ stub 지연은 authorize 50 ms, capture 80 ms로 고정해 두 요청이 겹치�
 | final-state violations | 0 | 0 |
 | elapsed, load1 before/after | 기록 | 기록 |
 
-기대 request ID는 `UUID.nameUUIDFromBytes(attemptId + ":capture")`로 계산해
-`PayPal-Request-Id`와 정확히 비교한다. 합계만 보지 않고 ID별 0/1/2건 분포를 센다.
-
-`driver.py`는 마지막에 `BEFORE REPRODUCED`, `AFTER PASSED`, `INVALID SAMPLE` 등의
-판정을 출력한다. `INVALID SAMPLE`이면 수치를 증거로 쓰지 않는다.
+- 기대 ID: `UUID.nameUUIDFromBytes(attemptId + ":capture")` 계산 뒤 `PayPal-Request-Id`와 정확 비교
+- 분포: 합계만 아니라 ID별 0/1/2건 분포 집계
+- 판정: `driver.py`가 `BEFORE REPRODUCED`, `AFTER PASSED`, `INVALID SAMPLE` 등 출력
+- 무효: `INVALID SAMPLE` 시 수치를 증거로 미사용
 
 ## 한계
 
-- stub은 loopback이며 실제 PayPal의 멱등, 샌드박스 동작을 재현하지 않는다. 금전
-  효과는 `PayPal-Request-Id` 멱등에 기대고, 이 하네스는 호출 수만 센다.
-- 1회 반복이다. 같은 request ID에 2건이 나오는 것은 확률적이므로 BEFORE가 100건이면
-  재현 실패로 보고 재실행한다.
-- 두 JVM은 같은 호스트, 같은 PostgreSQL을 쓴다. 네트워크 분리, rolling upgrade는
-  다루지 않는다.
-- 다른 측정 스택이 함께 돌면 load1을 기록하고 12를 넘거나 라벨 스택이 있으면
-  오염으로 표시해 1회 재실행한다.
-- claim은 capture 단계에서 관측된다. `completeApproval`의 authorize 호출은 같은
-  request ID로 중복될 수 있고(ADR-0120 결정 6), stub은 authorize 호출도 별도로 센다.
+- stub은 loopback, 실제 PayPal의 멱등·샌드박스 동작 미재현, 금전 효과는 `PayPal-Request-Id` 멱등 의존, 이 하네스는 호출 수만 집계
+- 1회 반복, 같은 request ID의 2건 발생은 확률적, BEFORE 100건 시 재현 실패로 보고 재실행
+- 두 JVM은 같은 호스트, 같은 PostgreSQL 사용, 네트워크 분리와 rolling upgrade 미처리
+- 다른 측정 스택 동시 실행 시 load1 기록, 12 초과 또는 라벨 스택 존재 시 오염 표시 후 1회 재실행
+- claim 관측 단계: capture
+- `completeApproval`의 authorize 호출: 같은 request ID로 중복 가능(ADR-0120 결정 6)
+- stub: authorize 호출도 별도 집계
