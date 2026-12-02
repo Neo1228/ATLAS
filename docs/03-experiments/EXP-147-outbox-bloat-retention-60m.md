@@ -69,7 +69,7 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 - 크기: 테이블, 인덱스, 전체 바이트
 - WAL: 시작과 끝 LSN 차, `pg_stat_wal.wal_bytes` 차
 - CPU: `docker stats` 컨테이너 CPU%, 호스트 load1
-- 알림: status별 행 수(PENDING, FAILED), reschedule 비율은 `n_tup_upd`와 설계 30%로 확인
+- 알림: status별 행 수(PENDING, FAILED), reschedule 비율은 설계 30%. 실제 운영 비율은 미측정
 - 지급, 복구: status와 stage별 행 수
 - relay lag, claim p50/p95/p99/max
 
@@ -79,14 +79,14 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 |---|---|---|---|
 | T1 | dead tuple 비율 `n_dead_tup / n_live_tup` | 10분 이후 3개 연속 분 표본에서 0.2 초과 | 테이블별 autovacuum 또는 fillfactor 제안. fillfactor 효과는 EXP-112 값 재사용, 재측정 배제 |
 | T2 | claim p95 | 3개 연속 분에서 알림 > 50ms 또는 복구, 지급 > 100ms | claim SQL과 인덱스 검토 제안 |
-| T3 | 알림 PENDING 행 수 | 3개 연속 분에서 10,000 초과 | claim 용량과 배치 검토 제안 |
+| T3 | 알림 PENDING 행 수 | 3개 연속 분에서 10,000 초과 | 하네스 조건 발동으로만 기록. 운영 판정 아님. 운영 reschedule/delete 비율 확인 전 claim 용량 제안 금지 |
 | T4 | relay lag | 3개 연속 분에서 5,000건 초과 | consumer 용량과 파티션 검토 제안 |
 | T5 | 이벤트와 감사 7일 저장량 | 측정 bytes/row 산술 투영이 20GiB 초과 | 파티션 제안. 7일 미만 retention은 ADR-0067 수정 없이 금지 |
 | T6 | 복구, 지급 live row | 선형 증가 | 삭제 경로 0건(업무 이력). 조치 미해당, bytes/row와 증가율만 기록 |
 | T7 | WAL, CPU | - | 기록만, 판정 미해당 |
 
 - 구현 범위: 이 이슈의 PR은 하네스, 측정, 문서만 포함
-  - T1~T5 발동 시 같은 PR에서 스키마를 바꾸지 않고 별도 이슈와 PR 제안으로 잔존
+  - T1~T5 발동 시 같은 PR에서 스키마를 바꾸지 않고 EXP의 변경 후보로만 기록. 이슈 생성은 메인 담당
   - 미발동 시 현행 유지
 - 외삽 금지: 실행 시간이 60분 미만이면 실행 시간과 이유를 기재하고 수치를 60분으로 외삽 금지
   - 7일 저장량만 측정 bytes/row의 산술 투영으로 표기
@@ -176,18 +176,22 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 
 ### 판정
 
-- T1 발동: `account_notification_outbox`
+- T1: 하네스 조건에서 발동. 운영 판정 아님
   - 10분 이후 48개 표본 중 32개가 0.2 초과, 최장 연속 13분, 중앙값 0.27, 최대 0.63
+  - 의존: 알림 믹스의 30% reschedule 스트레스 값. 운영 기본 reschedule 비율에서 같은 dead 비율인지 미확인
   - 기본 autovacuum(autovacuum 61회)이 200/s churn을 0.2 아래로 유지하지 못한 시간대 확인
   - 복구와 지급은 미발동: 중앙값 0.10과 0.11, p95 0.21, 최대 0.24, 최장 연속 1분
   - 이벤트와 감사는 미발동: 최대 0.01과 0.02
   - 첫 10분은 판정 구간 제외. 워밍업 transient 최대는 알림 4.18, 복구 1.21, 지급 1.20
 - T2 미발동: claim p95 알림 3.2ms, 복구 1.1ms, 지급 4.0ms. 임계 50/100/100ms 아래
-- T3 발동: 알림 PENDING이 3분에 10,000을 넘고 55분 연속 초과, 최대 57,915
-  - 원인: 200 enqueue/s 중 30% reschedule이면 삭제는 140/s. claim 처리량이 도착률과 같아 순증 약 60/s
-  - 실패율 30% 스트레스 값의 결과. 정상 실패율 대표값 아님
+- T3: 하네스 조건에서 발동, 운영 판정 아님
+  - 관측: 알림 PENDING이 3분에 10,000을 넘고 55분 연속 초과, 최대 57,915
+  - 산술: 하네스가 enqueue 200/s, delete 140/s, reschedule 30%로 설계해 순증 +60/s가 필연
+  - 해석 금지: 이 값은 claim 용량 부족의 운영 근거 아님. 실제 reschedule/delete 비율 미측정
+  - 운영 비율 확인 전 claim 용량·배치 제안 금지
 - T4 미발동: relay lag 최대 355건. 임계 5,000건 아래
 - T5 발동: 이벤트 49.3GiB + 감사 29.6GiB = 7일 투영 78.9GiB. 임계 20GiB 초과
+  - 조건: 1,000 outbox writes/s와 측정 bytes/row의 산술 투영. 운영 쓰기량이 다르면 재계산 필요
 - T6 기록: 복구 +718,854행, 지급 +360,793행, 삭제 경로 0건(업무 이력), 조치 미해당
 - T7 기록: WAL 8.68GB/h, DB CPU 평균 53.8%. 판정 미해당
 
@@ -205,22 +209,23 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 - 7일 크기는 측정 분당 증가율의 산술 투영. 7일 실행 아님
 - 알림은 DELETE로 562,077 INSERT 뒤에도 16.3MiB. 7일 선형 증가 아님
 - 복구와 지급 7일 값은 retention이 아니라 삭제 없는 이력의 증가량
-- 이벤트+감사 7일 합계 78.9GiB가 T5 근거
+- 이벤트+감사 7일 합계 78.9GiB가 T5 근거. 1,000 writes/s 가정의 산술 투영이며 운영 쓰기량과 다르면 재계산
 
 ### 제안 (이 PR에서 미구현)
 
 - 알림 outbox: 테이블별 autovacuum 강화 제안
-  - 근거: T1 발동. 기본 autovacuum이 200/s churn에서 dead 비율을 0.2 아래로 유지하지 못한 구간 확인
+  - 근거: 하네스 조건의 T1. 30% reschedule 스트레스에서 기본 autovacuum이 dead 비율을 0.2 아래로 유지하지 못한 구간 확인
+  - 운영 기본 reschedule 비율에서 같은 현상인지 미확인. 확인 전 구현 후보로만 기록
   - fillfactor는 후보 제외: claim과 reschedule이 `available_at`(부분 인덱스 키)을 바꿔 HOT 불가. EXP-112의 fillfactor 결과를 재사용
-  - 구현 시 별도 이슈와 마이그레이션. 이 PR은 측정만
+  - 구현 시 별도 변경과 마이그레이션. 이 PR은 측정만
 - 이벤트와 감사 로그: `occurred_at` 범위 파티션 제안
-  - 근거: T5 발동, 7일 투영이 20GiB 초과
+  - 근거: T5 발동, 1,000 writes/s 가정의 7일 투영이 20GiB 초과. 운영 쓰기량과 다르면 재계산
   - `order_inventory_event`는 7일 이상 보존 유지(ADR-0067). 파티션 detach도 7일 경계 위에서만
   - 비용: PK와 `UNIQUE (workflow_id, aggregate_version)`가 파티션 키를 포함해야 하는 스키마 변경. 전역 유일성 약화 위험 검토 대상
   - `domain_audit_event` retention 기간은 ADR-0102에 미정. 기간 결정은 별도 ADR
-- 알림 backlog: claim 용량 제안
-  - 근거: T3 발동. 30% reschedule에서 enqueue 200/s, delete 140/s이면 순증 60/s
-  - claim 처리량이 도착률보다 커야 함(배치 claim 또는 worker 증설). 스키마 변경 아님
+- claim 용량: 후보 제외
+  - T3는 하네스 설계상 순증 +60/s가 필연인 값. 운영 근거 아님
+  - 실제 reschedule/delete 비율 확인 전 제안 금지
 - 7일 미만 retention: ADR-0067 수정 없이는 금지. 이번 결과로 제안 0건
 
 ### 한계
