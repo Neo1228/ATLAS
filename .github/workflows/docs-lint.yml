@@ -114,10 +114,10 @@ jobs:
             process.exit(1);
           }
           const traceLine = body.split(/\r?\n/).find((line) =>
-            /^[ \t]*[-*]\s+요구사항·결정·규칙 ID:\s*/.test(line)
+            /^[ \t]*[-*]\s+요구사항[,·]\s*결정[,·]\s*규칙 ID:\s*/.test(line)
           );
           const traceValue = traceLine
-            ?.replace(/^[ \t]*[-*]\s+요구사항·결정·규칙 ID:\s*/, "")
+            ?.replace(/^[ \t]*[-*]\s+요구사항[,·]\s*결정[,·]\s*규칙 ID:\s*/, "")
             .replace(/<!--[\s\S]*?-->/g, "")
             .trim() ?? "";
           const hasDirectTraceLink = /\[[^\]]+\]\([^)]+\)/.test(traceValue);
