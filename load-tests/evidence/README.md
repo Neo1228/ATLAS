@@ -245,7 +245,7 @@ load-tests/evidence/append-pr-section.sh 721 section.md
 |---|---|---|
 | EXP-139 1회차 | Grafana 패널, k6 요약 8장 | `evidence/pr-846/` |
 | EXP-139 2회차 | Grafana 패널 4장 | `evidence/pr-965/` |
-| EXP-146 SLO·장애 | Prometheus 쿼리, k6·report JSON | `load-tests/chaos/EXAMPLE-REPORT.md`, 실행 디렉터리 |
+| EXP-146 SLO·장애 | Prometheus 쿼리, k6와 report JSON | `load-tests/chaos/EXAMPLE-REPORT.md`, 실행 디렉터리 |
 | EXP-147 outbox | `pg_stat_user_tables` 표, 메트릭 SQL | `load-tests/outbox-bloat/metrics.sql`, EXP-147 표 |
 
 - 이미지 원본: `main` 미포함, 고아 브랜치 `evidence`의 `pr-<N>/` 보관
