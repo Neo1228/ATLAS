@@ -1,0 +1,72 @@
+name: 2-instance chaos matrix (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: baseline (control only) or matrix (all faults)
+        type: choice
+        required: true
+        default: baseline
+        options:
+          - baseline
+          - matrix
+      scenarios:
+        description: Optional comma separated subset (empty = mode default)
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: chaos-matrix-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  chaos:
+    name: k6 + 2 app JVMs + 3 PostgreSQL + Redis (4-vCPU runner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Install k6
+        shell: bash
+        run: |
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg \
+            --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" \
+            | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install -y k6
+          k6 version
+      - name: Static checks
+        shell: bash
+        run: |
+          python3 -m py_compile load-tests/chaos/*.py
+          bash -n load-tests/chaos/run.sh load-tests/chaos/stack.sh
+      - name: Run matrix
+        shell: bash
+        env:
+          CHAOS_WORK: ${{ runner.temp }}/atlas-chaos
+          MODE: ${{ inputs.mode }}
+          SCENARIOS: ${{ inputs.scenarios }}
+          KEEP_STACK: '0'
+        run: |
+          if [ -n "$SCENARIOS" ]; then
+            load-tests/chaos/run.sh "$MODE" "$SCENARIOS"
+          else
+            load-tests/chaos/run.sh "$MODE"
+          fi
+      - name: Upload report and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chaos-report
+          path: ${{ runner.temp }}/atlas-chaos/results
+          if-no-files-found: warn
+          retention-days: 14

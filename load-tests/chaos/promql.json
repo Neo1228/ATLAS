@@ -1,0 +1,74 @@
+[
+  {
+    "name": "app_rps",
+    "query": "sum(rate(http_server_requests_seconds_count[30s]))",
+    "agg": "last",
+    "why": "요청 처리율. 0에 가까우면 LB 선로나 앱 정지"
+  },
+  {
+    "name": "app_5xx_per_s",
+    "query": "sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[30s]))",
+    "agg": "max",
+    "why": "장애가 구매자에게 5xx로 노출된 정도"
+  },
+  {
+    "name": "app_p95_ms",
+    "query": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket[30s])) by (le)) * 1000",
+    "agg": "max",
+    "why": "앱 HTTP p95. k6 end-to-end p95와 분리해 병목 위치를 본다"
+  },
+  {
+    "name": "hikari_pending",
+    "query": "max(hikaricp_connections_pending)",
+    "agg": "max",
+    "why": "DB 정지 중 대기한 커넥션 요청 수"
+  },
+  {
+    "name": "hikari_timeouts",
+    "query": "max(hikaricp_connections_timeout_total)",
+    "agg": "last",
+    "why": "커넥션 획득 타임아웃 누적"
+  },
+  {
+    "name": "pg_active",
+    "query": "max(pg_stat_activity_count{state=\"active\"})",
+    "agg": "max",
+    "why": "활성 백엔드. 장애 전후 쿼리 적체"
+  },
+  {
+    "name": "pg_backends",
+    "query": "max(pg_stat_database_numbackends)",
+    "agg": "max",
+    "why": "DB 연결 수. 풀 누수나 재연결 폭주 판별"
+  },
+  {
+    "name": "pg_longest_tx_s",
+    "query": "max(pg_stat_activity_max_tx_duration)",
+    "agg": "max",
+    "why": "가장 오래 열린 트랜잭션. 정지 뒤 잔존 판별"
+  },
+  {
+    "name": "pg_up",
+    "query": "min(pg_up)",
+    "agg": "min",
+    "why": "PostgreSQL scrape 가능 여부"
+  },
+  {
+    "name": "redis_up",
+    "query": "min(redis_up)",
+    "agg": "min",
+    "why": "Redis scrape 가능 여부"
+  },
+  {
+    "name": "redis_ops_per_s",
+    "query": "sum(rate(redis_commands_processed_total[30s]))",
+    "agg": "max",
+    "why": "admission gate 호출량"
+  },
+  {
+    "name": "redis_clients",
+    "query": "max(redis_connected_clients)",
+    "agg": "max",
+    "why": "게이트 연결 수와 재연결"
+  }
+]
