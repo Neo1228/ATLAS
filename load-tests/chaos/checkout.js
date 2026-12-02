@@ -21,6 +21,7 @@ const SKU_ID = __ENV.SKU_ID || '';
 const SELLER_ID = __ENV.SELLER_ID || '';
 const RUN_ID = __ENV.RUN_ID || '';
 const BUYERS_FILE = __ENV.BUYERS_FILE || '';
+const STUB_URL = (__ENV.STUB_URL || '').replace(/\/$/, '');
 const DURATION = __ENV.DURATION || '60s';
 const RATE = Number(__ENV.RATE || '2');
 const VUS = Number(__ENV.VUS || '8');
@@ -184,7 +185,14 @@ export default function checkoutSession() {
     clearCart(base, buyer, phase);
     return;
   }
-  let token = (payment.json('providerOrderId') || '');
+  // The proven flow resolves the provider order id from the stub's
+  // checkoutId->order map: the app return token is not always the provider id.
+  let token = '';
+  if (STUB_URL) {
+    const orders = http.get(`${STUB_URL}/__orders`, { tags: { phase, operation: 'stub-orders' } });
+    if (orders.status === 200) token = (orders.json() || {})[checkoutId] || '';
+  }
+  if (!token) token = (payment.json('providerOrderId') || '');
   if (!token) token = tokenFromApprovalUrl(payment.json('paymentApprovalUrl') || '');
   if (!token) {
     record(phase, started, false);

@@ -328,6 +328,7 @@ class Runner:
             "VUS": str(self.vus),
             "UNIT_PRICE_WON": "10000",
             "SUMMARY_FILE": summary_path,
+            "STUB_URL": state["STUB_URL"],
             "FAULT_START_EPOCH_MS": str(fault_start_planned),
             "FAULT_END_EPOCH_MS": str(fault_end_planned),
             "RECOVERY_MS": "20000",
@@ -338,7 +339,8 @@ class Runner:
         k6_args = ["k6", "run", "--quiet", "--no-color"]
         for key in ("BASE_URLS", "SKU_ID", "SELLER_ID", "RUN_ID", "BUYERS_FILE",
                     "DURATION", "RATE", "VUS", "UNIT_PRICE_WON", "SUMMARY_FILE",
-                    "FAULT_START_EPOCH_MS", "FAULT_END_EPOCH_MS", "RECOVERY_MS"):
+                    "FAULT_START_EPOCH_MS", "FAULT_END_EPOCH_MS", "RECOVERY_MS",
+                    "STUB_URL"):
             k6_args += ["-e", f"{key}={env[key]}"]
         k6 = subprocess.Popen(k6_args + [os.path.join(HERE, "checkout.js")],
                               env=env, stdout=k6_log, stderr=subprocess.STDOUT)
