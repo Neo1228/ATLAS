@@ -41,7 +41,7 @@
 | `PayPalWebhookServiceTest.orderCaptureRedeliveryRetriesReconciliationAfterFailure` | `PaymentLifecycleIntegrationTest.sameCaptureWebhookRedeliveryRetriesOrderReconciliationAfterEventCommit`(재조정 실패 뒤 같은 webhook 재전달의 재조정 재호출, 이벤트 PROCESSED) | `PayPalWebhookService`의 `orders.reconcilePayment` 호출 줄 제거 | 삭제 대상 실패, 덮는 통합 테스트 실패 |
 
 - 변이 실행: 변이당 1회(표본 3건, 반복 없음)
-- 변이 결과 확인 후 되돌림, 저장소 미포함
+- 변이 결과 확인 후 rollback, 저장소 미포함
 - 세 번째 변이: 단위 테스트 `captureWebhookTransactionRunsInsideOwnerLockAndReconciliationRunsAfterRelease`도 실패
 - 같은 변이: 단위 테스트 `webhookAndRealOrderOwnerLockCompleteWithoutPaymentToOrderLockCycle`도 실패
 - 주문 경로 재조정 호출: 삭제 후에도 단위 테스트 2건, 통합 테스트 1건이 담당

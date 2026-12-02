@@ -332,7 +332,7 @@
 
 ## 되돌리기 훈련
 
-- 변경 구성: 마이그레이션·플래그 부재, 되돌림은 `git revert <fix 커밋>`
+- 변경 구성: 마이그레이션·플래그 부재, rollback은 `git revert <fix 커밋>`
 - 실행: 임시 브랜치에서 fix 커밋 revert(`hasExpired` 0건 확인)
 - 기존 테스트: `PayPalSandboxResponseReplayTest` 11건, `PayPalPaymentProviderTest` 1건, `PayPalPaymentProviderStatusTest` 2건, 14건 전부 통과
 - 컴파일: `atlas-application` 테스트 컴파일 확인, 임시 브랜치 삭제

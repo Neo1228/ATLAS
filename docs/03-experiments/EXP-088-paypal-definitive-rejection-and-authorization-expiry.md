@@ -86,7 +86,7 @@
 ## 결과 3: 변이 검증
 
 - 방식: 규칙 고의 파괴, 대상 테스트 실패 확인(각 1회)
-- 되돌림: 확인 뒤 복원, `cmp`로 원본 동일 확인
+- rollback: 확인 뒤 복원, `cmp`로 원본 동일 확인
 
 | 변이 | 실패한 테스트 |
 | --- | --- |
@@ -155,7 +155,7 @@ export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_RYUK_
 ## 되돌리는 법
 
 - 코드 변경: provider 분류, `captureResult`의 `VOIDED` 분기, 만료 시각 기록과 목록 노출
-- PR 되돌림: 이전 동작(모든 4xx UNKNOWN) 복귀
+- PR rollback: 이전 동작(모든 4xx UNKNOWN) 복귀
 - V3 마이그레이션: 적용된 DB에서 삭제 불가(Flyway 단방향)
 - 되돌릴 때: NULL 허용 열 `authorization_expires_at`의 미사용 잔존
 - 필요 시: 후속 마이그레이션으로 열 삭제

@@ -23,9 +23,9 @@
 
 - 원 제목 전단: 보류된 지급은 송금 시도 한도를 쓰지 않고 보류 나이에 비례한 간격(1분~1시간)으로 재확인
 - 원 제목 후단: PayPal 인계 전 지급에 60일 보류 나이 한도 적용
-- 현재 동작: 송금 worker(`PayoutDispatchWorker`)는 outbox 행 청구 때 `attempt_count`를 1 증가
+- 현재 동작: 송금 worker(`PayoutDispatchWorker`)는 outbox 행 claim 때 `attempt_count`를 1 증가
   - 보류 판정(`PayoutHoldCheck`)이 사유를 반환하면 PayPal 미호출, 행 지연
-  - 그런데 그 청구도 시도 1회로 집계
+  - 그런데 그 claim도 시도 1회로 집계
   - 지연 간격: 실패 재시도와 같은 1, 2, 4, … 초
 - 결과: 기본 시도 한도 8(`max-attempts`)에서 보류 지급이 승인 뒤 약 151초에 `NEEDS_REVIEW`(`MAX_ATTEMPTS_OR_AGE`)
   - PR #758 표: +141초 시도 7, +151초 시도 8에서 `NEEDS_REVIEW`
@@ -47,7 +47,7 @@
 | `sender_batch_id` 30일 중복 방지, 결과 모호 시 새 ID 대신 `NEEDS_REVIEW` | ADR-0057 |
 | `APPROVED` 이탈 송금 경로는 `beginDispatch` 하나, worker는 성공 뒤에만 `createBatch` 호출 | `SettlementPayoutServiceImpl.beginDispatch`, `PayoutDispatchWorker.process` |
 | 분쟁 보류 판정 1회 7문장, 진행 분쟁 10건 22 ms·1,000건 41 ms | ADR-0116 3절 |
-| 기본 worker 5초마다 1행 청구, 1인스턴스 시간당 720행 | `application.yml`(`poll-interval` PT5S, `batch-size` 1) |
+| 기본 worker 5초마다 1행 claim, 1인스턴스 시간당 720행 | `application.yml`(`poll-interval` PT5S, `batch-size` 1) |
 
 - 원문(협의·판정): `"The buyer and merchant have up to 20 days to resolve the disputes amicably. If either party escalates the dispute to PayPal, it will review the case and adjudicate within 10 days"`
 - 원문(항소): `"Both merchants and buyers can appeal unfavorable decisions."`
@@ -61,7 +61,7 @@
 1. **보류는 시도가 아님**
    - 경로: worker가 보류 사유 수신 → `PayoutDispatchOutcomeService.held`
    - 이어서 `PayoutDispatchStore.deferHeld`가 행을 `PENDING`으로 복귀
-   - 같은 UPDATE가 청구 때 올린 `attempt_count`를 1 감소
+   - 같은 UPDATE가 claim 때 올린 `attempt_count`를 1 감소
    - 조건: `status='LEASED' AND lease_token=? AND provider_batch_id IS NULL`
    - `last_error_code`: 보류 사유 기록
    - 실패 재시도(`retry`)와 차이: 지급 상태 불변(`markProviderUnknown` 미호출)
@@ -75,7 +75,7 @@
      - 흩기 제외 누적 확인 수(단기): 1시간 28번, 1일 66번
      - 흩기 제외 누적 확인 수(장기): 3일 114번, 30일 762번, 60일 1,482번
    - 확인 1회 DB 작업
-     - 청구 UPDATE 1, 지급 조회 1
+     - claim UPDATE 1, 지급 조회 1
      - 보류 판정(계정 정지 1문장, 분쟁 7문장)
      - `deferHeld` UPDATE 1
      - 출처: 분쟁 판정 문장 수는 ADR-0116 측정값, 나머지 코드 계수
@@ -97,7 +97,7 @@
    - 사용 대상: 기존 `attempt_count`, `available_at`, `first_enqueued_at`과 지급 상태
    - 결정 7: 열 하나 추가(V21)
 7. **운영자 requeue는 나이 기준 시각 불변, 한도 도달 지급은 한도 종류를 밝혀 거절(#787)**
-   - 수정 전: 나이로 검토 진 지급(`MAX_HOLD_AGE`, 나이로 생긴 `MAX_ATTEMPTS_OR_AGE`)의 requeue 수용 → 다음 청구에서 즉시 검토 복귀
+   - 수정 전: 나이로 검토 진 지급(`MAX_HOLD_AGE`, 나이로 생긴 `MAX_ATTEMPTS_OR_AGE`)의 requeue 수용 → 다음 claim에서 즉시 검토 복귀
    - requeue 뒤 지급 상태 `NEEDS_REVIEW` → 인계 전 지급에도 29일 한도 적용
    - **handoff 시각**: worker는 `beginDispatch` 다음, `createBatch` 전에 `provider_handoff_at` 커밋
      - 방식: `COALESCE`로 최초 시각 유지, 임대 조건 미적용
@@ -142,7 +142,7 @@
   - 재확인 방식: 어느 경로로 해제됐든 다음 확인에서 송금, 마이그레이션 0건, worker 한 곳 변경
 - (a′) 15분 고정 간격: 3일 보류 288번 확인 = 비례 간격 114번의 2.5배
   - 짧은 보류(PR #758처럼 수십 초)는 15분 대기
-  - 기본 worker(시간당 720행)에서 보류 144~180건(흩기 범위)이면 청구 자리 전부 점유
+  - 기본 worker(시간당 720행)에서 보류 144~180건(흩기 범위)이면 claim 자리 전부 점유
   - 비례 간격은 10시간 초과 보류가 시간당 약 1번 → 그 지점 약 720건
 - (b) `HELD` 상태 + 깨움: 상태 CHECK 마이그레이션 필요, 깨우는 쪽이 해제의 모든 경로를 알아야 함
   - 깨움 대상: 분쟁 해결(payment, order), 정지 해제(account), 잔액 증가(settlement capture 분개)
@@ -155,7 +155,7 @@
   - 한도 부재 시 승인 때 정한 환율 스냅샷·수취인 프로필 버전으로 몇 달 뒤 송금, 무검토
   - 60일: 문서상 30일의 2배, 항소 기간(문서 미기재)을 덮는 가정
 - 29일 한도 유지: 30일 근접 분쟁 지급이 검토로 이동
-  - requeue는 `first_enqueued_at` 불변 → 다음 청구에서 즉시 재검토(결과 참고)
+  - requeue는 `first_enqueued_at` 불변 → 다음 claim에서 즉시 재검토(결과 참고)
 - 보류 해제 시 `first_enqueued_at` 갱신: 인계 이력 있는 지급(`UNKNOWN`)이면 30일 창 판단 상실 → 2회 송금 위험
 - (g) requeue 시각 갱신: 그 시각이 환율 스냅샷의 나이 → 61일째 requeue 지급이 61일 스냅샷으로 송금
   - ADR-0030의 "저장된 같은 스냅샷" 규칙과 #786의 60일 상한 동시 위반
@@ -221,8 +221,8 @@
   - 새 지급: 그날 환율로 승인
   - 61일째 requeue 시험: 거절 뒤 보류 해제·worker 3회 실행에도 PayPal 요청 0건
 - 비용
-  - 보류 지급: 검토 이탈 없이 잔존, 보류 N건은 시간당 약 N번 청구 자리 점유(10시간 초과 보류 기준)
-  - 기본 worker 1인스턴스: 시간당 720행 → N 수백 건 시 보통 지급 청구 지연
+  - 보류 지급: 검토 이탈 없이 잔존, 보류 N건은 시간당 약 N번 claim 자리 점유(10시간 초과 보류 기준)
+  - 기본 worker 1인스턴스: 시간당 720행 → N 수백 건 시 보통 지급 claim 지연
   - 성능: 미측정
 - 환율
   - 인계 전 지급: 최대 60일 보류 허용
@@ -246,7 +246,7 @@
 
 ## 재검토 조건
 
-- 보류 outbox 행 100건 초과 또는 `payout.dispatch.outcomes{result=held}`가 worker 청구의 절반 초과 시: `batch-size` 증액 또는 간격 상한 연장, 보류 행 전용 청구 질의 검토
+- 보류 outbox 행 100건 초과 또는 `payout.dispatch.outcomes{result=held}`가 worker claim의 절반 초과 시: `batch-size` 증액 또는 간격 상한 연장, 보류 행 전용 claim 질의 검토
 - 분쟁 미종결(`payment_provider_adjustment.status = 'HOLD'`) 상태에서 `MAX_HOLD_AGE` 검토 지급 발생 시: 항소 기간을 PayPal 문서·실제 사례로 확인해 60일 재산정
 - 해제 지급 지연 민원 발생 시: 분쟁 해결·정지 해제의 깨움 신호를 (a)에 추가, 주기 확인 유지
 - `MAX_HOLD_AGE` 거절 뒤 새 요청 재송금이 월 여러 번 발생 시: "재승인" 조치 검토

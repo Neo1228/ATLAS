@@ -772,7 +772,7 @@ flowchart LR
 - 기존 `SettlementLedgerAuditIntegrationTest` 2건(점검 3개, 주입 3개 추가)
 - `SettlementStatementIntegrationTest` 4건, `SettlementFeeReservePayoutIntegrationTest` 20건(노출 지표 포함), `SettlementLedgerGuardIntegrationTest` 8건 변경 후 통과
 - 새 시험은 변경 전 코드에서 V10 열·표 부재로 미실행
-- 변경 전 동작은 아래 변이(새 스키마 위 옛 질의)와 M9(마감 경계 코드 3파일을 커밋 `1488a60f`로 되돌림)로 확인
+- 변경 전 동작은 아래 변이(새 스키마 위 옛 질의)와 M9(마감 경계 코드 3파일을 커밋 `1488a60f`로 rollback)로 확인
 
 - **다른 역할 시험**(`foldNeverPassesAnUncommittedEntryOfAWriterUnderAnotherRole`): 쓰기는 `ledger_writer_probe` 로그인 별도 연결에서 분개·항목 삽입 후 미커밋
 - 마감은 앱 연결에서 `SET LOCAL ROLE ledger_fold_probe`(슈퍼유저 아님)로 네 번 실행

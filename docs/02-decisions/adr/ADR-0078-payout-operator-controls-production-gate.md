@@ -432,7 +432,7 @@
   - 결과: `anonymousAndInvalidCredentialsCannotApprovePayoutOrVerifyProfile` 실패
 - 변이 2: `PayPalPayoutOperatorController`의 actor를 고정 문자열로 변경
   - 결과: `auditActorComesFromAuthenticatedPrincipalNotFromRequestBody` 실패
-- 변이 복원: 2건 되돌림
+- 변이 복원: 2건 rollback
   - `git status`: 새 테스트 파일 외 변경 0건
 - 아래 "한계" 항목: 미확인
 

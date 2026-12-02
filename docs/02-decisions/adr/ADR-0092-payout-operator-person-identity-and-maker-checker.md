@@ -51,7 +51,7 @@
    - `atlas.settlement.payout.operator.identity=account`(기본) | `shared-credential`
    - 후자: 기존 HTTP Basic 단일 자격 증명 chain 유지(WARN 로그)
    - migration: 새 표, trigger, 인덱스 추가만, 기존 행과 열 불변
-   - 되돌림 SQL: EXP-096 "삭제한 파일의 내용"의 `undo.sql`
+   - rollback SQL: EXP-096 "삭제한 파일의 내용"의 `undo.sql`
 6. **첫 운영자 부여(bootstrap): DB 권한자 INSERT**(`docs/operations-guide.md`)
    - 앱 부여 API 미제공
    - 표에 행 부재 시 운영자 경로 403 → 단일 공유 자격 증명의 영구 backdoor 방지
@@ -146,8 +146,8 @@
 
 1. flag: `ATLAS_SETTLEMENT_PAYOUT_OPERATOR_IDENTITY=shared-credential` 재기동 → 기존 동작(통합 테스트 확인)
 2. migration: V5 추가 전용
-   - 되돌림: EXP-096 `undo.sql`(DROP INDEX, TRIGGER 2, FUNCTION 2, TABLE)
-   - 실행 확인: 기존 행 해시 V5 전 = 되돌림 후(EXP-096)
+   - rollback: EXP-096 `undo.sql`(DROP INDEX, TRIGGER 2, FUNCTION 2, TABLE)
+   - 실행 확인: 기존 행 해시 V5 전 = rollback 후(EXP-096)
 3. 코드만 되돌리고 migration 유지 시
    - 기준 커밋 코드: 동시 승인 패배 측의 `PAYOUT_APPROVED` 추가 쓰기 → 부분 unique 인덱스 오류(중복 행 대신 실패)
    - 방향은 안전, 소음 발생 → 코드 복귀 시 `undo.sql`(EXP-096) 동반

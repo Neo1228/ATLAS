@@ -214,7 +214,7 @@ run별 값(두 번째 시도, 같은 라운드의 두 암)
   - `UPDATE`, `DELETE`, `TRUNCATE` 24문장 모두 SQLSTATE `P0001` 거절, 행 수 1 유지
   - 롤백 스크립트: 한 트랜잭션에서 V11 테이블 6개의 DELETE 허용
   - 유지: V1 행 가드 2개, TRUNCATE 가드는 제거
-  - 트랜잭션 되돌림: 가드와 행 그대로
+  - 트랜잭션 rollback: 가드와 행 그대로
 - `SettlementLedgerRoleSeparationIntegrationTest` 1개 추가
   - 역할 스크립트 적용 런타임 역할: 감사·이벤트 12개 INSERT 권한 존재, UPDATE 권한 부재
   - `DELETE`, `TRUNCATE`: SQLSTATE `42501`
@@ -224,7 +224,7 @@ run별 값(두 번째 시도, 같은 라운드의 두 암)
 - 고치기 전: V11 파일 제외, 역할 스크립트 `origin/main` 판, 같은 시험
   - `AuditAppendOnlyGuardIntegrationTest` 2개 중 2개 실패
   - `SettlementLedgerRoleSeparationIntegrationTest` 4개 중 1개(새 시험) 실패(`Expecting code to raise a throwable`)
-- 되돌림: 세 클래스(`DomainAuditEventIntegrationTest` 포함) 8개 모두 통과
+- rollback: 세 클래스(`DomainAuditEventIntegrationTest` 포함) 8개 모두 통과
 - 운영 가이드 확인 질의: 측정 DB 14행, 모두 `O`
 
 ### 변이 확인 (H6)

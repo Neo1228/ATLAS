@@ -85,4 +85,4 @@ captured_won=17200 refunded_won=17200
 - 가설 수립 시 **기존 보호 장치 확인** 우선
 - 이 실험 전 가설 3개(핫 로우, provider 중복, owner 락) 중 실제 결함 **0**
 - 측정 부재 시 불필요한 샤딩, fence 컬럼, advisory lock 도입 위험
-- provider fence 컬럼과 V51 마이그레이션: 구현 후 되돌림, 기록은 #424
+- provider fence 컬럼과 V51 마이그레이션: 구현 후 rollback, 기록은 #424

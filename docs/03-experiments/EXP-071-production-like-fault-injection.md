@@ -5,7 +5,7 @@
   - 확인 1: 응답받은 예약 유실 여부
   - 확인 2: 주문과 창고 상태 불일치 여부
   - 확인 3: 장애의 클라이언트 노출 형태
-- 상태: 탐색 실험, 시나리오별 n=1(풀 크기 비교만 같은 시나리오 2회)
+- 상태: 탐색 실험, 시나리오별 n=1(pool 크기 비교만 같은 시나리오 2회)
 - 하네스: 저장소 미업로드(아래 "코드를 올리지 않은 이유")
 - 날짜: 2026-11-24
 - 관련: [EXP-070](EXP-070-real-stack-fault-injection.md), [EXP-064](EXP-064-location-fault-convergence.md), EXP-066(PR #515), [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md)
@@ -106,8 +106,8 @@
   - 내부 크래시: 20건 실패, 0.6초
   - 해석: 느린 의존성 > 죽은 의존성
   - EXP-070 300ms 조건(`503` 351/360)과 같은 방향
-- 관찰 3: 연결 점유 시간 설명 > 풀 크기 단독 설명
-  - EXP-070 가설: `503` = 연결 풀 고갈 후 500ms connection-timeout
+- 관찰 3: 연결 점유 시간 설명 > pool 크기 단독 설명
+  - EXP-070 가설: `503` = connection pool 고갈 후 500ms connection-timeout
   - 재실행: 풀 10→30, 같은 시나리오(풀 30 선행 실행은 Pumba 주입 실패로 무효, 폐기)
   - `503`: 1815건→415건
   - 성공: 177건→367건
@@ -118,7 +118,7 @@
     - 요청 스레드 40개 중 29개가 PostgreSQL 소켓 응답 대기(모두 트랜잭션 안)
     - 대상: `LocationReservationRepository`의 `claim`, `updateLocation`, `findHeaderByWorkflowId`, `save`
     - 11개: 풀 연결 대기
-    - 두 덤프 동일 수치, 29는 풀 크기 30에 근접
+    - 두 덤프 동일 수치, 29는 pool 크기 30에 근접
   - 정상 예약 1건: 같은 백엔드 연결에서 문장 23~26개(`log_statement` 6건 측정, BEGIN·COMMIT 8개 포함)
   - 무요청 시: 스케줄러와 복구 worker 초당 약 56문장(4초 223건)
   - 모델: 연결 점유 시간 ≈ 왕복 수 × 지연

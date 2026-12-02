@@ -67,7 +67,7 @@
 - 편차: 반복 간 편차 큼(비관적 잠금 7,166–12,447 ms)
 - 신뢰구간: 3회로 부족
 - 공유 호스트 부하 배제 불가
-- 연결 풀 미사용: 실제 애플리케이션의 Hikari 대기, `lock_timeout`, deadlock 재시도 제외
+- connection pool 미사용: 실제 애플리케이션의 Hikari 대기, `lock_timeout`, deadlock 재시도 제외
 - 실제 HTTP 경로 측정: [EXP-053](EXP-053-inventory-location-failure-load.md)
 
 ## 재현

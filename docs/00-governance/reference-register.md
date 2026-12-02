@@ -64,7 +64,7 @@
 | REF-098 | ArchUnit 1.5.1, User Guide / doc | https://www.archunit.org/userguide/html/000_Index.html | 2026-11-02 | 패키지 메타데이터 없는 의존성 규칙 명시 검사 | ✓ 공식 도구 안내; ATLAS 규칙만 강제, 경계 타당성 보장 0 |
 | REF-099 | Google Testing, Avoid Mocks / guidance | https://testing.googleblog.com/2024/02/increase-test-fidelity-by-avoiding-mocks.html | 2026-11-03 | 테스트 대역과 운영 동작 차이, 충실도 중시 시 실제 의존성 | △ 실무 지침; mock 전면 금지/테스트 수 공식 0 |
 | REF-101 | Alibaba, Redis Snap-Up System / article | https://www.alibabacloud.com/blog/597858 | 2026-11-03 | 주문/결제 시점 재고 차감과 선차감 후 timeout 해제 절충 | △ Redis 구버전 아키텍처; 생명주기 절충만 참고, Redis/규모/구현 적용 0 |
-| REF-102 | Meituan, Distributed Queue Programming / article | https://tech.meituan.com/2016/07/29/distributed-queue-based-programming.html | 2026-11-03 | 대기열 모델 절충, 생산자/소비자 분리, 순차 처리 | △ 2016 Meituan 여러 분야 사례; ATLAS 공정성/K 정책 미정 |
+| REF-102 | Meituan, Distributed Queue Programming / article | https://tech.meituan.com/2016/07/29/distributed-queue-based-programming.html | 2026-11-03 | 대기열 모델 절충, producer/소비자 분리, 순차 처리 | △ 2016 Meituan 여러 분야 사례; ATLAS 공정성/K 정책 미정 |
 | REF-104 | PostgreSQL 18, UUID Functions / doc | https://www.postgresql.org/docs/18/functions-uuid.html | 2026-11-03 | UUIDv7 시간순, PostgreSQL 18의 `uuidv7()` 제공 | ✓ 함수 계약; ATLAS 성능 결과 0 |
 | REF-105 | Hibernate ORM 7.4, `UuidVersion7Strategy` | https://docs.hibernate.org/orm/7.4/javadocs/org/hibernate/id/uuid/UuidVersion7Strategy.html | 2026-11-03 | UUIDv7 생성 전략, `VERSION_7` generator의 incubating 표시 | ✓ API 사용 가능 여부; 생성기 안정성/성능 증명 0 |
 | REF-106 | Atkinson, Avoid UUIDv4 Primary Keys / analysis | https://andyatkinson.com/avoid-uuid-version-4-primary-keys | 2025-07-02 | PostgreSQL UUIDv4/v7 인덱스 지역성, 페이지 밀도 비교 | △ 다른 부하 실무자 측정; ATLAS 결과 이전 0 |

@@ -826,7 +826,7 @@ SWEEP_LABEL=t5s SWEEP_REJOIN_PROBABILITY=0.30 SWEEP_NEGATIVE_CONTROL=true \
 
 ### 롤백 시연 (harness 변경)
 
-harness 변경: 미커밋(삭제 파일 복원본), 되돌림·재적용 실실행
+harness 변경: 미커밋(삭제 파일 복원본), rollback·재적용 실실행
 
 - 원본 `AdmissionKTtlSweepExperiment.java`(커밋 `ac97ec4e`) vs 변경본 `diff -u`: 추가 102줄, 삭제 24줄, 헤더 포함 238줄
 - `patch -R` 결과 `cmp` 원본 일치, 재`patch` 결과 변경본 일치

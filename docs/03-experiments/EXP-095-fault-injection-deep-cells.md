@@ -133,7 +133,7 @@
 
 - 모형(읽은 사실 기반 가설)
   - JVM: 성공 이름 조회 30초(`networkaddress.cache.ttl` 미설정 기본값), 실패 10초(`negative.ttl`, EXP-070이 컨테이너 안 `java.security`에서 확인) 기억
-  - 연결 풀 안정 상태: order DB 이름 재조회 0, 마지막 조회(`T_last`) 뒤 30초에 캐시 만료
+  - connection pool 안정 상태: order DB 이름 재조회 0, 마지막 조회(`T_last`) 뒤 30초에 캐시 만료
   - DB 정지 중: Docker 내장 DNS의 이름 해석 실패(`NXDOMAIN`)
   - 정지 구간 안 캐시 만료 + 새 연결 시도: 조회 실패, DB 복귀 뒤 마지막 실패 +10초에 재조회
 - EXP-087의 `dns:*`: `FAULT_FOR=0`, 이름 소멸 창 약 0.13초뿐
