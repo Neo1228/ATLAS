@@ -1,50 +1,64 @@
-# EXP-077: 지급 워커가 PostgreSQL과 PayPal 응답 유실 아래에서도 한 번만 보내고 원장에 반영하는가
+# EXP-077: PayPal 응답 유실 시 지급 1회 보장
 
-- 질문: 정산 원장의 지급을 운영자가 승인하면 워커가 PayPal Payouts로 보내고 결과를 원장에 반영한다. 이 전체 경로가, 생성 응답을 잃은 뒤 재시도하는 경우에도 PayPal에 지급을 한 번만 만들고 원장을 정합적으로 마무리하는가?
-- 상태: 통합 테스트로 확인. 가짜 PayPal을 쓴 결정적 테스트이며 실제 Sandbox 호출이 아니다. 실제 Sandbox 호출 결과는 [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md)에 있다
+- 질문: 생성 응답 유실 후 재시도에도 PayPal 지급 1회 생성과 원장 정합 마무리 여부
+- 범위: 정산 원장 지급 승인, 워커의 PayPal Payouts 전송, 원장 반영
+- 상태: 통합 테스트 확인(가짜 PayPal 사용 결정적 테스트, 실제 Sandbox 호출 아님)
+- 실측 Sandbox 결과: [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md)
 - 날짜: 2026-11-25
 - 관련: Issue #486, [EXP-073](EXP-073-paypal-sandbox-payouts-response-shapes.md), [ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md)
 
 ## 왜 했는가
 
-EXP-073은 Java 클라이언트와 실제 Sandbox 사이의 응답 해석 결함 하나를 고쳤다. 그러나 클라이언트 다음 단계(워커가 응답을 분류하고, 상태 전이와 원장 분개를 PostgreSQL에 남기는 경로)는 코드를 읽어 판단했을 뿐이다. 조사해 보니 워커를 provider와 DB와 함께 돌리는 테스트가 저장소에 없었다. 워커 테스트는 provider를 mock으로, 원장 테스트는 워커 없이 서비스를 직접 호출한다.
+- EXP-073: Java 클라이언트와 실제 Sandbox 사이 응답 해석 결함 1건 수정
+- 클라이언트 다음 단계(워커 응답 분류, 상태 전이와 원장 분개 PostgreSQL 기록): 코드 독해 판단뿐
+- 조사 결과: 워커와 provider와 DB 동시 실행 테스트 부재
+- 기존 테스트: 워커 테스트는 provider mock, 원장 테스트는 워커 없이 서비스 직접 호출
 
 ## 방법
 
-- 테스트 `PayoutDispatchProviderIntegrationTest`(PostgreSQL 18.6 컨테이너, Spring 컨텍스트, 실제 `PayoutDispatchWorker`와 `PayPalPayoutsRestClient`, 지급 플래그 켬, 폴링 0.2초)
-- 시드: 판매자, 검증된 수취 계정, `ACTIVE` 지급 프로필(미국, USD), 10,000원 결제 분개. 그다음 `payouts.request`와 `PayoutDispatchApprovalService.approve`를 호출한다. 환율은 기존 ECOS 가짜(1,332.4원/USD)를 쓴다
-- PayPal 가짜는 EXP-073에서 실제 Sandbox로 관측한 모양과 순서를 따른다: 생성 응답에는 `items`가 없고 `sender_batch_header`가 중첩된다. 조회는 배치 `PENDING`과 항목 `PENDING`, 이어서 배치 `PROCESSING`과 항목 `SUCCESS`, 이후 배치 `SUCCESS` 순이다. 같은 `sender_batch_id`는 400으로 거부하고 원래 배치는 `details[0].link`에 담는다
-- 응답 유실은 가짜가 배치를 만든 뒤 연결을 끊는 방식으로 넣는다(`DISCONNECT_AFTER_REQUEST`). 클라이언트에는 응답이 닿지 않는다
+- 테스트 `PayoutDispatchProviderIntegrationTest`(PostgreSQL 18.6 컨테이너 / Spring 컨텍스트 / 실제 `PayoutDispatchWorker`와 `PayPalPayoutsRestClient` / 지급 플래그 켬 / 폴링 0.2초)
+- 시드: 판매자 / 검증된 수취 계정 / `ACTIVE` 지급 프로필(미국·USD) / 10,000원 결제 분개
+- 시드 후 `payouts.request`와 `PayoutDispatchApprovalService.approve` 호출
+- 환율: 기존 ECOS 가짜(1,332.4원/USD) 사용
+- PayPal 가짜: EXP-073 실제 Sandbox 관측 모양과 순서 준수
+  - 생성 응답: `items` 부재, `sender_batch_header` 중첩
+  - 조회 순서: 배치 `PENDING`과 항목 `PENDING`, 이어 배치 `PROCESSING`과 항목 `SUCCESS`, 이후 배치 `SUCCESS`
+  - 같은 `sender_batch_id`: 400 거부, 원래 배치는 `details[0].link` 보관
+- 응답 유실: 가짜의 배치 생성 후 연결 종료(`DISCONNECT_AFTER_REQUEST`)로 주입, 클라이언트 응답 미도달
 
 ## 결과
 
 | 시나리오 | 관찰 | 단언 |
 | --- | --- | --- |
-| 정상 | 지급이 `CONFIRMED`로 끝남 | 디스패치 `COMPLETED`, 항목 상태 `SUCCESS`, 수수료 2센트 반영, PayPal 배치 1건, 지급 가능 금액 0 |
-| 생성 응답 유실 | 첫 응답을 잃은 뒤 같은 `sender_batch_id`로 재시도, 중복 거부에서 원래 배치를 찾아 조회를 이어 감 | 생성 요청 2회, **PayPal 배치 1건**, 중복 거부 1회, 저장된 배치 ID가 원래 배치와 같음, `CONFIRMED`, 지급 가능 금액 0 |
-| 배치 `SUCCESS`, 항목 `UNCLAIMED` | 배치가 `SUCCESS`가 돼도 지급은 `UNCLAIMED`로 남음 | `CONFIRMED`가 아님, 디스패치 `COMPLETED`가 아님 |
+| 정상 | 지급 `CONFIRMED` 종료 | 디스패치 `COMPLETED` / 항목 `SUCCESS` / 수수료 2센트 / PayPal 배치 1건 / 지급 가능 금액 0 |
+| 생성 응답 유실 | 첫 응답 유실 후 같은 `sender_batch_id` 재시도, 중복 거부 시 원배치 조회 이어감 | 생성 요청 2회 / **PayPal 배치 1건** / 중복 거부 1회 / 배치 ID 일치 / `CONFIRMED` / 잔액 0 |
+| 배치 `SUCCESS`, 항목 `UNCLAIMED` | 배치 `SUCCESS`에도 지급 `UNCLAIMED` 유지 | `CONFIRMED` 아님 / 디스패치 `COMPLETED` 아님 |
 
-각 테스트는 3.5~7.7초에 끝난다. 시간은 워커의 재시도 간격(`2^(시도-1)`초에 지터)이 지배한다.
+각 테스트: 3.5~7.7초 종료
+시간 지배 요인: 워커 재시도 간격(`2^(시도-1)`초와 지터)
 
-### 수정 전 클라이언트로 되돌린 결과
+### 수정 전 클라이언트 되돌림 결과
 
-EXP-073에서 고친 클라이언트를 수정 전(`d0790ca2`)으로 되돌려 같은 테스트를 돌렸다.
-
-- 응답 유실 시나리오가 1.3초 만에 실패했다. 지급은 `FAILED`, 디스패치는 `FAILED/PROVIDER_REJECTED`였다. PayPal에는 배치가 이미 있다
-- 같은 시점의 **지급 가능 금액은 10,000원**이었다. 실패한 지급이 예약을 풀어 판매자의 잔액이 도로 열렸다는 뜻이다
-- 정상 시나리오와 `UNCLAIMED` 시나리오는 수정 전에도 통과했다. 이 둘은 현재 동작을 고정하는 테스트이며 이번 결함을 잡지 못한다
+- EXP-073 수정 클라이언트를 수정 전(`d0790ca2`)으로 되돌려 동일 테스트 실행
+- 응답 유실 시나리오: 1.3초 만에 실패, 지급 `FAILED`, 디스패치 `FAILED/PROVIDER_REJECTED`, PayPal 배치 기존재
+- 같은 시점 **지급 가능 금액 10,000원**: 실패 지급의 예약 해제로 판매자 잔액 재개방
+- 정상과 `UNCLAIMED` 시나리오: 수정 전에도 통과, 현재 동작 고정 테스트로 결함 미검출
 
 ## 이 결과가 증명하는 것과 아닌 것
 
-- 증명한 것: 이 구성(가짜 PayPal, 실제 워커, 실제 PostgreSQL)에서 생성 응답을 한 번 잃어도 PayPal 배치는 한 번만 만들어지고 지급이 확정된다. 수정 전에는 같은 상황에서 지급이 실패로 기록되고 판매자의 잔액이 열린다. 배치 `SUCCESS`만으로는 확정하지 않는다
-- 증명하지 못한 것:
-  - 가짜 PayPal은 EXP-073에서 관측한 응답 모양을 따라 만든 것이다. 실제 PayPal이 모든 경우에 같은 모양을 쓴다는 증거가 아니다. 가짜의 `UNCLAIMED` 항목에는 수수료 필드를 넣지 않았는데, 실제 응답에 수수료가 오는지는 기록하지 않았다
-  - 잔액이 도로 열린 뒤 같은 판매자가 다시 지급을 요청해 PayPal에 두 번째 지급이 만들어지는 것(이중 지급)은 실행하지 않았다. 잔액이 열렸다는 것까지만 확인했다
-  - `UNCLAIMED` 시나리오의 잔액 단언은 `음수가 아님`뿐이라 약하다. 미수령 지급이 잔액을 어떻게 예약하는지는 이 테스트가 고정하지 않는다
-  - 응답 유실은 첫 생성 호출 한 번에 한정했다. 조회 응답 유실, 워커 프로세스 종료, 30일 보호 기간 이후의 `NEEDS_REVIEW` 격상, `BLOCKED`, `RETURNED`, `FAILED` 항목은 다루지 않았다
-  - 운영자 승인 API(HTTP, 인증)는 거치지 않고 서비스를 직접 호출했다
+- 증명: 이 구성(가짜 PayPal, 실제 워커, 실제 PostgreSQL)에서 생성 응답 1회 유실에도 PayPal 배치 1회 생성과 지급 확정
+- 증명: 수정 전 동일 상황의 지급 실패 기록과 판매자 잔액 재개방
+- 증명: 배치 `SUCCESS`만으로는 미확정
+- 증명 미포함:
+  - 가짜 PayPal: EXP-073 관측 응답 모양 모방, 실제 PayPal 전 케이스 동일 모양 증거 아님
+  - 가짜 `UNCLAIMED` 항목: 수수료 필드 제외, 실제 응답 수수료 유무 미기록
+  - 잔액 재개방 후 동일 판매자 재요청 시 PayPal 두 번째 지급 생성(이중 지급) 미실행, 잔액 재개방까지만 확인
+  - `UNCLAIMED` 시나리오 잔액 단언: `음수가 아님`뿐으로 약함, 미수령 지급의 잔액 예약 방식 미고정
+  - 응답 유실: 첫 생성 호출 1회 한정. 조회 응답 유실 / 워커 프로세스 종료 / 30일 보호 기간 이후 `NEEDS_REVIEW` 격상 / `BLOCKED` / `RETURNED` / `FAILED` 항목은 범위 제외
+  - 운영자 승인 API(HTTP, 인증) 미경유, 서비스 직접 호출
 
 ## 후속 제안(적용하지 않음)
 
-- 조회 응답 유실과 워커 종료를 같은 가짜에서 주입한다
-- 실패 지급이 잔액을 도로 여는 조건이 의도인지 확인한다. 이번에는 PayPal에 배치가 있는데 실패로 기록한 것이 원인이었고 수정됐다. 반대로 정말로 보내지 않았다고 확정된 실패에서만 열리는지는 별도로 검증해야 한다
+- 조회 응답 유실과 워커 종료를 같은 가짜에서 주입
+- 실패 지급의 잔액 재개방 조건 의도성 확인: 이번 원인은 PayPal 배치 존재 상태의 실패 기록, 수정 완료
+- 미전송 확정 실패만의 재개방 여부: 별도 검증 대상
