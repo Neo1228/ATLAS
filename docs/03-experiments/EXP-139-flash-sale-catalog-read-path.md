@@ -214,6 +214,15 @@
   - A3: ![a3-k6-summary](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a3-k6-summary.png)
   - A4: ![a4-k6-summary](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-846/a4-k6-summary.png)
 
+### 클린 창 2회차 캡처 (2026-12-02)
+
+- HTTP p95:
+  - A3: ![a3-http-latency-2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-965/a3-http-latency.png)
+  - A4: ![a4-http-latency-2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-965/a4-http-latency.png)
+- 초당 요청:
+  - A3: ![a3-http-rps-2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-965/a3-http-rps.png)
+  - A4: ![a4-http-rps-2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-965/a4-http-rps.png)
+
 캡처 조건:
 
 - 앱 지표는 `application` 한 대만 스크레이프 → 초당 요청 패널은 실제 원본 도달의 약 절반

@@ -238,3 +238,15 @@ load-tests/evidence/append-pr-section.sh 721 section.md
   - 대상 패널: 1/2/6/8/10
 - **단일 호스트·합성 부하**: 캡처는 시나리오 설명용, 용량 주장 근거 아님
 - **수치 정본**: EXP 마크다운 표
+
+## 실험별 캡처 위치
+
+| 실험 | 캡처 | 위치 |
+|---|---|---|
+| EXP-139 1회차 | Grafana 패널, k6 요약 8장 | `evidence/pr-846/` |
+| EXP-139 2회차 | Grafana 패널 4장 | `evidence/pr-965/` |
+| EXP-146 SLO·장애 | Prometheus 쿼리, k6·report JSON | `load-tests/chaos/EXAMPLE-REPORT.md`, 실행 디렉터리 |
+| EXP-147 outbox | `pg_stat_user_tables` 표, 메트릭 SQL | `load-tests/outbox-bloat/metrics.sql`, EXP-147 표 |
+
+- 이미지 원본: `main` 미포함, 고아 브랜치 `evidence`의 `pr-<N>/` 보관
+- 캡처가 없는 실험: 표·JSON 정본, 화면 캡처 미생성
