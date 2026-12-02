@@ -34,7 +34,9 @@ AUDIT_RATE=${AUDIT_RATE:-100}
 CLIENTS=${CLIENTS:-8}
 JOBS=${JOBS:-4}
 
-export DOCKER_HOST=${DOCKER_HOST:-unix:///Users/mz01-juwannam/.colima/default/docker.sock}
+if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.colima/default/docker.sock" ]; then
+    export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+fi
 
 mkdir -p "$DATA_DIR"
 PSQL="docker exec $CONTAINER psql -U postgres -d atlas -v ON_ERROR_STOP=1"

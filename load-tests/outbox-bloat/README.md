@@ -32,7 +32,7 @@ NOTIF_RATE=1000 RECOVERY_RATE=1000 PAYOUT_RATE=500 EVENT_RATE=2000 AUDIT_RATE=50
 ```
 
 - `run.sh` 기본 동작: `.omp/scripts/measure-lock.sh acquire outbox-bloat`로 잠금 획득, 종료 시 해제. 하네스 점검은 `SKIP_LOCK=1`
-- 원자료: `DATA_DIR`(기본 `/tmp/atlas-964`)에 잔존, 저장소 미커밋
+- 원자료: `DATA_DIR`(기본은 실행 환경의 임시 디렉터리)에 잔존, 저장소 미커밋
   - `metrics.log`, workload별 pgbench 출력, probe 로그, `summary.txt`
 - `KEEP=1`: 컨테이너 유지. 기본은 종료 시 삭제
 
