@@ -202,7 +202,6 @@ S에서 recall@5 1 미만 7건:
   - 두 번째 요청에 첫 검색 결과(상품 ID) 포함
   - 모든 LLM 요청 본문에 `buyerRef` 부재, 다음 차례 프롬프트에 이전 기록 포함
 
-
 - LLM 클라이언트(`ChatCompletionServiceImplTest`, MockWebServer)
   - tool_calls 해석과 `max_tokens`의 잔여 예산(250) 축소 전송
   - 503 뒤 재시도 1회 성공(요청 2건), 응답 시간 초과는 재시도 없이 `TIMEOUT`(요청 1건)
