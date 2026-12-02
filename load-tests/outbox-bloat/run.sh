@@ -6,7 +6,7 @@
 # statement is the production SQL copied into bench.sql. The client has its own cgroup so the
 # generator does not compete with the database for the same two CPUs.
 #
-# Raw output stays outside the repository (/tmp/atlas-964 by default); only the summarized table
+# Raw output stays outside the repository (DATA_DIR, default is a fresh temporary directory); only the summarized table
 # is committed to the EXP document.
 #
 # usage: ./run.sh [minutes]              default 60
@@ -18,7 +18,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/../.." && pwd)
 MINUTES=${1:-60}
 DURATION=$((MINUTES * 60))
-DATA_DIR=${DATA_DIR:-/tmp/atlas-964}
+DATA_DIR=${DATA_DIR:-$(mktemp -d)}
 KEEP=${KEEP:-0}
 SKIP_LOCK=${SKIP_LOCK:-0}
 CONTAINER=${CONTAINER:-atlas-964-outbox-bloat}
@@ -150,13 +150,13 @@ start_pgbench relay 2 1 5 -f /bench/scripts/relay_tick.sql
 
 # Claim latency probes: low-rate clients that only run the production claim statement.
 $PGBENCH -n -M prepared -c 1 -j 1 -R 10 -T "$DURATION" \
-    --log --sampling-rate=1 --log-prefix=/tmp/probe_notif \
+    --log --sampling-rate=1 --log-prefix=/bench/probe_notif \
     -f /bench/scripts/probe_notif.sql > "$DATA_DIR/probe_notif.out" 2>&1 &
 $PGBENCH -n -M prepared -c 1 -j 1 -R 10 -T "$DURATION" \
-    --log --sampling-rate=1 --log-prefix=/tmp/probe_recovery \
+    --log --sampling-rate=1 --log-prefix=/bench/probe_recovery \
     -f /bench/scripts/probe_recovery.sql > "$DATA_DIR/probe_recovery.out" 2>&1 &
 $PGBENCH -n -M prepared -c 1 -j 1 -R 5 -T "$DURATION" \
-    --log --sampling-rate=1 --log-prefix=/tmp/probe_payout \
+    --log --sampling-rate=1 --log-prefix=/bench/probe_payout \
     -f /bench/scripts/probe_payout.sql > "$DATA_DIR/probe_payout.out" 2>&1 &
 
 END_AT=$(( $(date +%s) + DURATION ))
@@ -179,7 +179,7 @@ END_WAL=$($PSQL -Atc "SELECT wal_bytes FROM pg_stat_wal")
 p95() {
     local label=$1 prefix=$2
     # pgbench --log field 3 is transaction latency in microseconds.
-    docker exec "$CLIENT" sh -c "cat /tmp/$prefix.* | awk '{print \$3}' | sort -n" \
+    docker exec "$CLIENT" sh -c "cat /bench/$prefix.* | awk '{print \$3}' | sort -n" \
         | awk -v label="$label" '{a[NR]=$1} END {if (NR == 0) {print label " n/a"; exit} printf "%s n=%d p50=%.3fms p95=%.3fms p99=%.3fms max=%.3fms\n", label, NR, a[int(NR*0.50)]/1000, a[int(NR*0.95)]/1000, a[int(NR*0.99)]/1000, a[NR]/1000}' \
         >> "$DATA_DIR/summary.txt"
 }
