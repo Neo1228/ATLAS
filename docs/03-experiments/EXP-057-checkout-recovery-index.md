@@ -1,6 +1,6 @@
 # EXP-057: Checkout recovery index 검증
 
-**상태:** 측정 완료 — final clean-check에 포함된 PostgreSQL 합성 데이터 1회 실행. 운영 SLO가 아니다.
+**상태:** 측정 완료 — final clean-check 포함 PostgreSQL 합성 데이터 1회 실행. 운영 SLO 아님
 
 **날짜:** 2026-11-22 (측정일은 아래 환경 표와 같다.)
 
@@ -8,17 +8,17 @@
 
 ## 목적과 방법
 
-주문 재고 finalizer는 `RESERVATION_PENDING` checkout을 `created_at` 순으로 bounded 조회한다. 이력이 쌓여도 전체 scan, sort에 의존하지 않도록 V73 state/created index를 검증한다.
+주문 재고 finalizer는 `RESERVATION_PENDING` checkout을 `created_at` 순으로 bounded 조회. 이력 누적 시에도 전체 scan, sort 비의존을 위한 V73 state/created index 검증
 
-또한 취소 재시도마다 바뀌는 `updated_at` 대신 최초 `CANCEL_PENDING` 진입 시각을 저장해 backlog age를 관측하는 V74 변경과 partial age index를 검증한다.
+또한 취소 재시도마다 바뀌는 `updated_at` 대신 최초 `CANCEL_PENDING` 진입 시각 저장 기반 backlog age 관측용 V74 변경과 partial age index 검증
 
-측정에 쓴 `BuyerCheckoutRecoveryIndexMigrationIntegrationTest`는 일회성 탐색 test였고 저장소에 보존하지 않았다. 이 test는 PostgreSQL 18.6 Testcontainers에서 100,000 checkout을 생성한다.
+측정 사용 `BuyerCheckoutRecoveryIndexMigrationIntegrationTest`는 일회성 탐색 test로 저장소 미보존. 이 test의 역할은 PostgreSQL 18.6 Testcontainers에서 100,000 checkout 생성
 
 분포: `RESERVATION_PENDING` 100건과 `CANCEL_PENDING` 50,000건, `PAID` 49,900건
-각 취소 checkout에 remote `purchase_order`를 연결한다. `ANALYZE` 뒤 finalizer 예약 query와 취소 age query에 `EXPLAIN (ANALYZE, BUFFERS)`를 실행한다.
+각 취소 checkout에 remote `purchase_order` 연결. `ANALYZE` 뒤 finalizer 예약 query와 취소 age query에 `EXPLAIN (ANALYZE, BUFFERS)` 실행
 
-예약 query는 V73 index 적용 전후를 비교한다. 취소 age query는 V74 timestamp migration 뒤 age index를 뺀 상태와 적용 상태를 비교한다.
-경과 시간은 성능 gate로 사용하지 않고 plan의 access path와 함께 관찰한다.
+예약 query는 V73 index 적용 전후 비교. 취소 age query는 V74 timestamp migration 뒤 age index 제거 상태와 적용 상태 비교
+경과 시간은 성능 gate 미사용, plan의 access path와 함께 관찰
 
 | 항목 | 환경 |
 |---|---|
@@ -26,12 +26,12 @@
 | 호스트 | macOS 27.2, Apple Silicon arm64, 11 논리 CPU, 18 GiB |
 | JVM | OpenJDK 25.0.5.1 (2026-11-17) |
 | Docker | client 29.10.0 / server 29.5.2 |
-| PostgreSQL 자원 제한 | Testcontainer에 별도 CPU, memory limit 없음 |
+| PostgreSQL 자원 제한 | Testcontainer 별도 CPU, memory limit 미설정 |
 
 ### 지표 정의와 반복
 
-- 시간 값(ms)은 PostgreSQL `EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)`가 보고한 `Execution Time`이다(planning time은 제외). 클라이언트 왕복이나 application 지연은 포함하지 않는다
-- 각 access path는 warm-up 1회 뒤 같은 `EXPLAIN` 5회를 실행해 median을 기록했다(실행당 n = 5)
+- 시간 값(ms)은 PostgreSQL `EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)`가 보고한 `Execution Time`(planning time 제외). 클라이언트 왕복과 application 지연은 미포함
+- 각 access path는 warm-up 1회 뒤 같은 `EXPLAIN` 5회 실행과 median 기록(실행당 n = 5)
 - 이 측정을 같은 호스트에서 두 번 실행(실행 n = 2)
 - "단독"은 harness test만 실행한 값, "전체 check"는 전체 `clean check` 안에서 실행한 값
 - 두 실행은 같은 분포로 데이터를 각각 새로 생성
@@ -47,9 +47,9 @@
 | `RESERVATION_PENDING` `ORDER BY LIMIT 100` | 4.174 ms (단독) / 4.367 ms (전체 check) | 0.049 ms / 0.056 ms | V73 인덱스 사용, 78.0–85.2배 |
 | `CANCEL_PENDING`의 `MIN(cancellation_requested_at)` | 20.163 ms / 20.941 ms | 19.114 ms / 18.315 ms | V74 migration 인덱스 사용, 두 실행에서 5.2–12.5% 낮은 median |
 
-표의 "변경 전"은 해당 index가 없는 상태, "적용 후"는 index가 있는 상태다.
+표의 "변경 전"은 해당 index 부재 상태, "적용 후"는 index 존재 상태
 
-취소 age query의 "변경 전"은 V74 timestamp migration은 적용하되 age index만 뺀 상태다. 관찰 열의 "인덱스 사용"은 `EXPLAIN` 계획에서 해당 index가 선택됐음을 뜻한다.
+취소 age query의 "변경 전"은 V74 timestamp migration 적용 상태에서 age index만 제거한 상태. 관찰 열의 "인덱스 사용"은 `EXPLAIN` 계획의 해당 index 선택 의미
 
 ## 해석과 한계
 
