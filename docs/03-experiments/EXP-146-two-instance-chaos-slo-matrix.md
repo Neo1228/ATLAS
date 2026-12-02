@@ -85,7 +85,7 @@ docker
 | `db-stop` | 11.6 | 13.39/23.94 | true | 9,917.7 | - | 9.75% | 73.64% | 3.8 | 15.4 | PASS |
 | `paypal-timeout` | 14.1 | 24.18/20.81 | true | 2,792.0 | - | 0.32% | 84.72% | 23.3 | 37.4 | PASS |
 
-- `db-stop`: PAID 112, CAPTURED 112, AUTHORIZATION_PENDING 1, PAYMENT_PENDING 1. provider capture 112, money effect 112. 불변식 0, 수렴 대기 92.8초
+- `db-stop`: PAID 112, CAPTURED 112, AUTHORIZATION_PENDING 1, PAYMENT_PENDING 1, provider capture 112, money effect 112, 불변식 0, 수렴 대기 92.8초
 - `paypal-timeout`: 주입 9건, authorize 82·capture 73, UNKNOWN attempt 9, PAID 73, money effect 73. 불변식 0, 수렴 대기 91.9초
 - 두 장애 실행은 p99 추가 전 실행이라 p99 미계측. p95와 완료율은 기록
 - 라벨은 두 실행 모두 `atlas-chaos` 1개. load1 12 초과로 `contaminated=true`
