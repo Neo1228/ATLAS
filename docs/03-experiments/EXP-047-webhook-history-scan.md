@@ -2,11 +2,13 @@
 
 **추적 이슈:** [#434](https://github.com/Neo1228/ATLAS/issues/434)
 
-**상태:** 실측 완료 ,  로컬, PostgreSQL 18.6
+**상태:** 실측 완료, 로컬, PostgreSQL 18.6
 
 ## 왜 이 실험을 했는가
 
-`PayPalWebhookRetryHistoryService.summary()` 는 운영자 대시보드에 최근 24시간 재시도 outcome 별 건수를 보여준다.
+- 대상: 운영자 대시보드의 최근 24시간 재시도 outcome 별 건수 요약(`PayPalWebhookRetryHistoryService.summary()`)
+- `COALESCE(...)` 술어의 인덱스 사용 불가
+- append-only 이력 테이블의 행 수 감소 0
 
 ```sql
 SELECT outcome, COUNT(*) AS outcome_count
@@ -16,11 +18,9 @@ WHERE COALESCE(finished_at, claimed_at) >= CURRENT_TIMESTAMP - INTERVAL '24 hour
 GROUP BY outcome
 ```
 
-`COALESCE(...)` 술어는 **인덱스를 사용할 수 없다.** 그리고 이력 테이블은 append-only 라 절대 줄지 않는다.
-
 ## 측정
 
-200,000행을 넣고 `EXPLAIN (ANALYZE, BUFFERS)` 로 비교했다.
+- 200,000행 입력 후 `EXPLAIN (ANALYZE, BUFFERS)` 비교
 
 ### 수정 전
 
@@ -29,7 +29,7 @@ GROUP BY outcome
       Buffers: shared hit=2705
 ```
 
-**2,705 버퍼, Seq Scan.**
+- 수정 전 결과: 2,705 버퍼, Seq Scan
 
 ### 수정 후
 
@@ -51,25 +51,30 @@ CREATE INDEX paypal_webhook_retry_history_recorded_idx
       Buffers: shared hit=24 read=7
 ```
 
-**31 버퍼, Index Only Scan. 약 87배 감소.**
+- 수정 후 결과: 31 버퍼, Index Only Scan, 약 87배 감소
 
 ## 왜 생성 컬럼인가
 
-`COALESCE` 를 SQL 에서 없애야 인덱스가 동작한다. 저장 생성 컬럼으로 두면:
-
-- 애플리케이션 쓰기 경로를 바꾸지 않아도 된다 (`finished_at` 만 갱신하면 자동 반영)
-- 기존 행도 `ALTER TABLE` 시점에 채워진다
-- 값이 항상 일관된다 (트리거처럼 갱신 누락 위험이 없다)
-
-`(recorded_at, outcome)` 로 두 컬럼을 인덱스에 넣은 이유: `WHERE` 는 `recorded_at` 범위, `GROUP BY` 는 `outcome` 이다. 둘 다 있으면 heap 접근 없이 Index Only Scan 이 된다.
+- `COALESCE`의 SQL 제거 시 인덱스 동작
+- 저장 생성 컬럼 유지 시:
+  - 애플리케이션 쓰기 경로 변경 불필요(`finished_at` 갱신 시 자동 반영)
+  - 기존 행도 `ALTER TABLE` 시점 채움
+  - 트리거식 갱신 누락 위험 0으로 값 항상 일관
+- `(recorded_at, outcome)` 두 컬럼 인덱스 포함 이유: `WHERE`는 `recorded_at` 범위, `GROUP BY`는 `outcome`
+- 두 컬럼 모두 포함 시 heap 접근 없는 Index Only Scan
 
 ## 한계 (정직하게)
 
-1. **2쿼리 중 첫 번째만 고쳤다.** `summary()` 의 두 번째 쿼리(`paypal_webhook_retry` 전체 `COUNT(*) FILTER`)는 여전히 전체 스캔이다. 그 테이블은 `PENDING`/`EXHAUSTED` 부분 인덱스가 있어 상황이 다르지만, 별도 측정이 필요하다.
-2. **로컬 단일 노드, 워밍된 캐시다.**
-3. **일반 `CREATE INDEX` 를 썼다.** 운영 무중단이 필요하면 `CONCURRENTLY` 로 분리해야 한다.
-4. **생성 컬럼은 저장 공간을 쓴다.** 8바이트 × 행 수다. 이력 테이블 크기를 감안하면 수용 가능하지만, 아카이빙 정책이 생기면 함께 재검토해야 한다.
+1. **2쿼리 중 첫 번째만 수정**
+   - `summary()`의 두 번째 쿼리(`paypal_webhook_retry` 전체 `COUNT(*) FILTER`)는 여전히 전체 스캔
+   - 해당 테이블은 `PENDING`/`EXHAUSTED` 부분 인덱스로 상황 상이, 별도 측정 대상
+2. **로컬 단일 노드, 워밍된 캐시**
+3. **일반 `CREATE INDEX` 사용**: 운영 무중단 필요 시 `CONCURRENTLY` 분리 필수
+4. **생성 컬럼의 저장 공간 사용**: 8바이트 × 행 수
+   - 이력 테이블 크기 감안 시 수용 범위
+   - 아카이빙 정책 신설 시 함께 재검토
 
 ## 후속 후보
 
-`paypal_webhook_retry` 의 `COUNT(*) FILTER` 집계도 단일 `GROUP BY state` 로 바꾸고, 완료, 소진 행 아카이빙 정책을 정하는 것이 다음 단계다.
+- `paypal_webhook_retry`의 `COUNT(*) FILTER` 집계도 단일 `GROUP BY state` 전환
+- 완료·소진 행 아카이빙 정책 확정이 다음 단계
