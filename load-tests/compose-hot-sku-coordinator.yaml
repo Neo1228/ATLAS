@@ -87,6 +87,8 @@ services:
       location:
         condition: service_healthy
     environment:
+      # JVM 이 스스로 읽는 변수다. JFR=1 실행에서 -XX:StartFlightRecording 을 꽂는 통로다.
+      JAVA_TOOL_OPTIONS: ${APP_JAVA_TOOL_OPTIONS:-}
       ATLAS_SERVER_ADDRESS: 0.0.0.0
       ATLAS_SERVER_PORT: 8080
       # 'observability' exposes /actuator/prometheus (hikaricp_*, process_cpu_usage) on the management port 8081.
@@ -116,6 +118,8 @@ services:
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${APP_POOL_SIZE:-10}
     volumes:
       - ../atlas-application/build/libs/atlas-application.jar:/app/atlas-application.jar:ro
+      # JFR=1 실행에서 녹화 파일을 호스트로 바로 받기 위한 경로. k6 와 같은 산출물 디렉터리다.
+      - ${RESULTS_DIR:?Set RESULTS_DIR}:/results
     ports:
       - "127.0.0.1::8080"
       - "127.0.0.1::8081"

@@ -137,3 +137,21 @@
   - cluster: 여러 key를 한 스크립트에서 다뤄 hash tag 설계 소요
 - 미해결: "PostgreSQL 내부 최적화로 충분했는가", 이 결정의 가장 큰 빈칸
 - 운영 관측: gate fail-open 지속 여부(`atlas.order.admission.gate{result=fail_open}`), 알람 기준 설정 소요
+
+## 재검토 결과: #803 사전 고정 조건 (2026-12-02)
+
+- 조건: 재고 1,000 / offered 2,000/s / 60초 / `run-hot-sku-coordinator.sh`, 팔당 1회
+  - 대조군 `GATE=off`, `GATE=precheck`, `GATE=redis`를 한 세션에서 연속 실행
+  - 스택: 앱 3 CPU, 주문 DB 2 CPU, 위치 1 CPU, k6 1 CPU/3g(하네스 기본값)
+- 측정: [EXP-145](../../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md)
+- 결과(탐색 창, load1 6.30→21.65)
+  - 완료: off 246.7/s, precheck 938.2/s, redis 1,429.9/s
+  - 네 기준(완료 ≥1,900/s, dropped ≤1%, p95 ≤300 ms, p99 ≤1 s)을 세 팔 모두 미달
+  - 주문측 tx/요청: 5.848 → 0.056(precheck) / 0.045(redis)
+  - 재고 불변식과 초과 판매 0: 세 팔 모두 통과
+- 판정
+  - 거절 비용은 100배 줄었지만 앱 CPU가 3코어 한도(최대 298.9%)에 닿아 완료가 1,900/s 미달
+  - 주문 DB 평균 15.3%, 위치 평균 17.1%로 두 DB는 한계 아님
+  - 게이트 기본 적용 근거 부재. 옵트인 유지
+- 미완: clean 창 재측정. 같은 산출물 디렉터리에서 하네스가 겹쳐 실행되어 그 창 산출물은 무효([EXP-145](../../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md) "clean 창 재측정: 무효")
+- [EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md)와 차이: 60초 지속(30초), 재고 1,000(100), 위치 1 CPU(2)
