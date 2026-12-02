@@ -66,17 +66,26 @@ docker
 
 ## 결과
 
-- 실행 시도 1: `stack.sh prepare`가 `JAVA_HOME`(21)을 선택해 toolchain 해석 실패. JDK 25 선택 순서 수정
-- 실행 시도 2: 측정 잠금 획득 뒤 Prometheus 설정 bind mount가 Docker VM 공유 경로 밖(`/tmp` worktree)이라 기동 실패. `$CHAOS_WORK` 복사 방식으로 수정
-- 이후: 다른 에이전트의 `exp843-fullcheck`가 15:41까지 잠금 보유, load1 20~38, load1 12 초과로 기준선 미실행
-- 정적 검증: `python3 -m py_compile load-tests/chaos/*.py`, `bash -n`, `shellcheck -S warning`, `docker compose config`, `k6 inspect`, k6, probe, 리포트 형식의 fake-server smoke
-- 미검증: 실제 스택 health, 체크아웃 흐름, 장애 주입, 불변식 SQL 실행
+실행 3회 모두 하네스 결함으로 FAIL. 제품 불변식 위반은 0건이지만 완료율 0이라 통과로 미사용
 
-## 해석
+| 실행 | 시나리오 | k6 세션 | 완료 | 불변식 | 복구 | 판정 |
+|---|---|---|---|---|---|---|
+| 16:26 | control | 38 | 0 | 전부 0 | 미관측 | FAIL |
+| 16:34 | db-stop | 16 | 0 | 전부 0 | 미관측 | FAIL |
+| 16:34 | paypal-timeout | 23 | 0 | 전부 0 | 미관측 | FAIL |
 
-- 이 문서: 하네스 추가와 실행 시도 기록
-- 실제 기준선 수치: 앱 2대, 위치 2대 스택 0건, 어떤 SLO와 불변식도 통과로 미주장
-- 다음 실행: 호스트 load1 < 12인 창에서 `load-tests/chaos/run.sh baseline`, 이어 `run.sh matrix`
+- 공통 증상: checkout은 `PAYMENT_PENDING`, attempt는 `AUTHORIZATION_PENDING`, stub authorize/capture 호출 0
+- canary probe: cart 요청이 첫 시도부터 401. k6 구매자 요청은 대부분 2xx
+- db-stop에서 PostgreSQL stop/start와 audit은 동작. `oversell`, `duplicate_payment`, `reservation_converged`, `duplicate_remote`, `stuck_workflow`, `payment_effects` 모두 0
+- load1: 17~51. 모든 실행이 `contaminated=true`
+- 원자료: `~/.cache/atlas-chaos/results/20261202-162608-baseline/`, `20261202-163457-matrix/`
+
+### 원인 후보(확정 아님)
+
+1. canary 인증: `matrix.py`가 만든 canary 구매자 토큰이 probe에서 401. 같은 시기의 k6 구매자는 통과하므로 토큰 전달·갱신 경로 차이를 확인해야 함
+2. 결제 승인: return 요청이 authorize를 호출하지 않고 attempt가 `AUTHORIZATION_PENDING`에 잔류. provider 호출 0은 token 해석 실패 또는 claim 대기 중 하나이며, 두 가설을 분리하는 로그가 아직 없음
+
+두 원인 모두 하네스 코드 결함이며 제품 결함으로 미판정. 수정 뒤 같은 명령으로 재실행 필요
 
 ## 한계
 
