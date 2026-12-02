@@ -230,7 +230,7 @@ load-tests/evidence/stack.sh k6 tr traffic-read/flash-read.js \
 ```
 
 - 클린 창은 `.omp/scripts/measure-lock.sh`를 쥔 채 스택 기동, 시드, arm을 모두 수행하고, arm 시작마다 load1 < 8과 다른 `atlasexp` 라벨 스택 부재를 확인. A4는 A3가 남긴 load1이 8 아래로 내려온 뒤 시작
-- 패널은 `load-tests/evidence/render-panel.sh atlas-capacity-local {1,2,9} <시작-20초> <종료+20초> <png>`로, k6 요약은 k6 stdout의 JSON 한 줄을 HTML로 옮겨 `capture-url.sh file://…`로 촬영. 이미지는 evidence 브랜치 `pr-846/`에 있다
+- 패널은 `load-tests/evidence/render-panel.sh atlas-capacity-local {1,2,9} <시작-20초> <종료+20초> <png>`로, k6 요약은 k6 stdout의 JSON 한 줄을 HTML로 옮겨 `capture-url.sh file://…`로 촬영. 이미지는 evidence 브랜치 `pr-846/` 소재
 
 ## 주장 표
 
