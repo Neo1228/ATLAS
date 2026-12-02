@@ -330,7 +330,7 @@ flowchart LR
 | --- | --- | --- |
 | 실제 스택 수정 후 `pause20` 35회 역행 0 | AFTER 0/35(상한 8.6%), 레코드 74,807 | confirmed(로컬, n 소규모) |
 | 수정 전 코드 역행 재현 | BEFORE 2/35(키 40), 두 스택 | confirmed(로컬) |
-| 실제 publisher 클래스 재현기 원래 조건 미재현 | before 0/32, 스윕 포함 0/48, after 0/24 | confirmed(로컬, n 소규모) |
+| 실제 publisher 클래스 재현기 원래 조건 미재현 | before 0/32, 스윕 포함 0/48, after 0/24; 2026-12-02 재실행 before 0/24, 스윕 0/48(load1 5~11), after 0/24 | confirmed(로컬, n 소규모) |
 | DB claim 지연·고부하 미재현 | before 0/48, send 간격 1 s 이상 5회 | confirmed(로컬, 오염 조건) |
 | `kafka-clients` 4.1.2 미재현 | 4.1.2 0/24, 4.2.2 0/32 별도 집계 | confirmed(로컬, n 소규모) |
 | 실제 stack fix effect | Fisher p=0.49, pooled 13/179 대 0/179 p=0.0002 | measured null, pooled 보강 |
@@ -654,3 +654,75 @@ ARM=before ROUND=cl412 TRIALS=8 PHASES=3 KAFKA_CLIENTS_JAR=<kafka-clients-4.1.2.
 - 도구 캡처: [evidence 브랜치 `pr-660/`](https://github.com/Neo1228/ATLAS/tree/evidence/pr-660)
 - 캡처 파일: `pr660-real-publisher.gif`, `steps-before.tsv`, `steps-after.tsv`
 - 캡처 파일: `offset-dump.txt`, `dbdelay-summary.txt`(DB 지연, 고부하 조건의 단계별 표·시도 간격)
+
+### 하네스 재실행 검증 (2026-12-02)
+
+- 배경: #843 완료 기준 "원래 20초 조건 결과는 재현/미재현 표기와 무관하게 실행 출력과 일치" 확인
+- 범위: 저장소에 커밋된 `load-tests/kafka-outage/real-mode/` 산출물만으로 클린 worktree에서 재실행
+- 환경: `origin/main` worktree `test/843-real-mode-repro-verify`, JDK 25 `:atlas-application:bootJar` 1회, Docker 29.5.2(Colima 8 CPU), `apache/kafka:3.9.1` 단일 KRaft
+- 조건: 초당 20 workflow(v1, 1초 뒤 v2), 묶음 500, replica 2, 파티션 3, 복제 1, 부하 10초 뒤 `docker pause` 20초
+- 호스트 잠금: `measure-lock.sh acquire exp843-real 40`, 실행 중 다른 `atlasexp` 라벨 컨테이너 0개, 종료 뒤 `release`
+- 클래스 정체(시작 줄): before `CHUNK_BYTES=false producer={batch.size=null, linger.ms=5}`, after `CHUNK_BYTES=true producer={batch.size=131072, linger.ms=1000}`, `clients=4.2.2`
+- 산출물: `run-<arm>.json`(조건, 시작과 종료 load1, 단계별 pause 시각과 길이, 단계별 relay lag 최대, 단계 표, 합계)
+
+| 실행 | 팔 | 시행-단계 | 역행 단계 | 역행 키 | 중복 | 누락 | load1 1분(시작→종료) | 단계별 load1 | 0건 상한 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: |
+| `pause20`(`p20v2`) | before | 24 | 0 | 0 | 9,607 | 0 | 8.4→14.3 | 15.6, 13.0, 14.8 | 12.5% |
+| `pause20`(`p20v2`) | after | 24 | 0 | 0 | 3,806 | 0 | 15.3→22.6 | 14.8, 16.6, 21.8 | 12.5% |
+| `pause20`(`p20hi`) | before | 24 | 0 | 0 | 7,997 | 0 | 16.7→11.1 | 10.6, 10.1, 9.7 | 12.5% |
+| 음성 대조군(`NEG_KEYS=5`) | after | 1 | 1 | 5 | 4 | 0 | 7.7→— | 9.2 | — |
+
+- `p20v2`과 `p20hi`는 같은 조건, 실행 시각과 호스트 부하만 다름
+- before 두 실행: 각 0/24, 합계 0/48, 실행당 상한 3/24 = 12.5%
+- after 0/24: before가 0이라 수정 효과의 대조 미성립
+- 음성 대조군: 알려진 역행 5키를 5/5 검출, 누락 0 → 감사와 토픽 읽기 동작
+- 음성 대조군 종료 load1: JSON 이전 실행이라 미기록, 시작 줄 7.71과 단계 줄 9.16만 기록
+- relay lag 최대(`max_relay_lag_events`): 20초 단계 before 828~906, after 826~858, 시행 하나가 쌓은 최대 미전송 이벤트 수
+- lag 교차 확인: 스윕 10초 418, 15초 638, 18초 744, 20초 816, 22초 894, 25초 1,030, 초당 40 이벤트(v1과 v2)와 pause 길이의 곱과 같은 규모
+
+| pause | 시행-단계 | 역행 | 중복 | load1 1분(단계) |
+| --- | ---: | ---: | ---: | --- |
+| 10 s | 8 | 0 | 52 | 11.3 |
+| 15 s | 8 | 0 | 58 | 9.7 |
+| 18 s | 8 | 0 | 58 | 8.7 |
+| 20 s | 8 | 0 | 866 | 8.5 |
+| 22 s | 8 | 0 | 3,358 | 5.0 |
+| 25 s | 8 | 0 | 3,322 | 5.1 |
+
+- 스윕 합계 0/48: 상한 3/48 = 6.25%, load1 5.0~11.3
+- pause 타임라인: `pause_ms` 10,328~25,350(설정 10~25초), 20초 단계 20,270~20,923
+- 중복 패턴: 10~18초 52~58, 22~25초 3,322~3,358
+- 위 표의 이전 스윕(10~18초 54~64, 22초 3,370, 25초 3,358)과 같은 모양
+- 20초 중복만 866 대 2,106으로 다름: 두 실행 모두 역행 0, 차이 크기 미주장
+
+- 원 조건 load1 대조: 원 캠페인 `real` 20~30, 이번 before 실행 8~17
+- `p20v2` after 3단계 21.8: 수정 후 팔 1단계만 구간에 닿음, before 팔은 구간 미달
+- 공유 호스트 load1이 실행 중 5~22로 변해 before 팔로 20~30을 유지한 실행 0건
+- 판정: 하네스 재실행 ✓, 원 조건 수치 재현 ✗(before 0/24, 스윕 0/48, load1 구간 미달)
+- 새 위반률 주장 없음: 정본은 운영 클래스 11/144, 실제 스택 2/35 유지
+- 별도 조건: EXP-100의 claim 지연·고부하 0/48(오염 조건), EXP-091 `none` 모드 0/108(load1 20~36)은 이 표와 합산 제외
+- 차이 원인: 위 "실제 2/35·11/144와의 차이" 1~4 유지, 이번 실행은 여기에 before 팔 load1 8~17, n=24와 48(원 캠페인 144), DB와 앱 JVM 부재 추가
+- GUI: 이 하네스는 broker와 consumer 콘솔 UI 미기동. 토픽과 오프셋은 감사 consumer와 `steps-<arm>.tsv`로 교차 확인, GUI 캡처 0건
+- 원자료: 저장소 미보관, 아래 명령으로 재생성
+
+#### 재실행 검증 명령 (2026-12-02)
+
+```sh
+# JDK 25, 클린 worktree. jar는 한 번만 빌드한다.
+export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
+export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
+./gradlew :atlas-application:bootJar -x test --console=plain -q
+bash .omp/scripts/measure-lock.sh acquire exp843-real 40
+
+ARM=before ROUND=p20v2 TRIALS=8 PHASES=3 load-tests/kafka-outage/real-mode/run-real-mode.sh
+ARM=after  ROUND=p20v2 TRIALS=8 PHASES=3 load-tests/kafka-outage/real-mode/run-real-mode.sh
+ARM=before ROUND=p20hi TRIALS=8 PHASES=3 load-tests/kafka-outage/real-mode/run-real-mode.sh
+ARM=before ROUND=sweepv TRIALS=8 PAUSE_SCHEDULE="10,15,18,20,22,25" \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+ARM=negctl ROUND=c1 TRIALS=1 PHASES=1 LOAD_SECONDS=10 NEG_KEYS=5 \
+  load-tests/kafka-outage/real-mode/run-real-mode.sh
+
+bash .omp/scripts/measure-lock.sh release exp843-real
+```
+
+- 확인 절: 시작 줄 `publisher=` 값의 팔 일치 여부, `run-<arm>.json`의 `totals.steps`와 표 시행-단계의 일치 여부
