@@ -50,6 +50,7 @@ def main():
     parser.add_argument("--buyer-refresh", default="")
     parser.add_argument("--buyer-expires-ms", type=int, default=0)
     parser.add_argument("--auth-base", default="")
+    parser.add_argument("--stub", default="")
     parser.add_argument("--seller-id", required=True)
     parser.add_argument("--sku-id", required=True)
     parser.add_argument("--out", required=True)
@@ -121,17 +122,24 @@ def main():
                             "POST", f"{base}/api/checkouts/{checkout_id}/payment", None,
                             token=token, timeout=20)
                         body = payment["json"] or {}
-                        token = body.get("providerOrderId") or ""
-                        if not token:
+                        provider_token = ""
+                        if args.stub:
+                            orders = http_json("GET", f"{args.stub}/__orders", timeout=10)
+                            if orders["status"] == 200:
+                                provider_token = (orders["json"] or {}).get(checkout_id, "")
+                        if not provider_token:
+                            provider_token = body.get("providerOrderId") or ""
+                        if not provider_token:
                             url = body.get("paymentApprovalUrl") or ""
-                            token = url.split("token=")[-1] if "token=" in url else ""
+                            provider_token = (url.split("token=")[-1]
+                                              if "token=" in url else "")
                         result["status"]["payment"] = payment["status"]
-                        if payment["status"] != 200 or not token:
+                        if payment["status"] != 200 or not provider_token:
                             result["stage"] = "payment"
                         else:
                             returned = http_json(
                                 "GET", f"{other}/api/checkouts/{checkout_id}/payment/return"
-                                       f"?token={urllib.parse.quote(token)}",
+                                       f"?token={urllib.parse.quote(provider_token)}",
                                 token=token, timeout=25)
                             result["status"]["return"] = returned["status"]
                             end = time.time() + args.poll_timeout
