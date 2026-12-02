@@ -1,4 +1,4 @@
-# EXP-145: 2-instance SLO·장애 matrix 기준선
+# EXP-146: 2-instance SLO·장애 matrix 기준선
 
 - 상태: ✗ 기준선 미실행 (호스트 측정 잠금 경합과 load1 12 초과)
 - 날짜: 2026-12-02

@@ -1450,7 +1450,7 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
 - **반복 검증 하네스.** 위 전제와 장애 4종(DB stop/restart, Redis stop/restart, PayPal timeout/5xx, rolling restart)의 반복 검증: `load-tests/chaos/`
   - 구성: 앱 JVM 2대, 위치 서비스 JVM 2대, PostgreSQL 3개, Redis, PayPal stub, Prometheus
   - 판정: 초과 판매, 결제 중복, 예약 수렴, 중복 원격 예약, stuck workflow, canary 복구 시간
-  - 결과: `report.md`의 불변식·SLO 표. 단일 호스트 탐색값이며 운영 SLO 승인 값 아님([EXP-145](03-experiments/EXP-145-two-instance-chaos-slo-matrix.md))
+  - 결과: `report.md`의 불변식·SLO 표. 단일 호스트 탐색값이며 운영 SLO 승인 값 아님([EXP-146](03-experiments/EXP-146-two-instance-chaos-slo-matrix.md))
 
 ## 만료 sweep 운영
 
