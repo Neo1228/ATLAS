@@ -9,7 +9,7 @@
   - 주문, payment provider, inventory
   - refund, settlement
 - 외부 provider timeout: 결제 미실행 미해당
-- 여러 모듈 상태의 단일 `success/failure` 축약: 중복 청구·재고 조기 해제 위험
+- 여러 모듈 상태의 단일 `success/failure` 축약: 중복 capture·재고 조기 해제 위험
 - 이 문서: 기존 구현과 선행 ADR 계약의 단일 연결
 - 현재 구현 초과 분산 workflow 인프라: 신규 결정 미포함
 

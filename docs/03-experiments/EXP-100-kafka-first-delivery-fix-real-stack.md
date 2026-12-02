@@ -399,7 +399,7 @@ flowchart LR
 - 예외: 첫 캠페인 A3 스택 앱 3분 내 healthy 실패(`application not healthy after 3m0s`, compose 기동 실패 1건), 시행 없음, 보충 블록 대체
 - 지표: 복구 시점 backlog(lag 약 37,000~64,500 이벤트)의 cursor 첫 이동~lag 2초분 평균 처리량
 - 지표 상세: lag 2초분 = 생산 속도의 2배, `samples.csv` `cursor_seq` 증가÷시간, 생산분 포함
-- BEFORE jar: #660 main 변경 되돌림
+- BEFORE jar: #660 main 변경 rollback
 - AFTER: main(본문 동일)
 
 | 팔 | 시행 | 처리량(시행별) | 중앙값 | 최소~최대 | 중복 중앙값 | 첫 전달 역행 |
@@ -467,12 +467,12 @@ flowchart LR
 - 추적: [Issue #707](https://github.com/Neo1228/ATLAS/issues/707)
 - 대상: 주장 표 중 근거 로컬 전용 항목
 - 커밋 시험: `origin/main` 위 재실행
-- 수정 hunk: 하나씩 되돌림·삭제 후 대상 클래스 실행, `git show origin/main:<경로> | cmp` 복원 확인
+- 수정 hunk: 하나씩 rollback·삭제 후 대상 클래스 실행, `git show origin/main:<경로> | cmp` 복원 확인
 
 | 주장 | 다시 실행한 것 | 관측(n) | 판정 |
 | --- | --- | --- | --- |
 | 커밋 시험 통과 | publisher·consumer 통합 시험(Testcontainers Kafka, PostgreSQL) | 7/7 통과(단위 2, 통합 5) | 재현 |
-| 수정의 역행 차단 | #660 `atlas-application/src/main` hunk 4개 파일 되돌림 | publisher 시험 2건 실패, 통합 5건 통과 | 재현 |
+| 수정의 역행 차단 | #660 `atlas-application/src/main` hunk 4개 파일 rollback | publisher 시험 2건 실패, 통합 5건 통과 | 재현 |
 | 덩어리 상한·ack 대기 제거 | `chunkBytes + size > CHUNK_BYTES` `false`, `awaitChunk(sends);` 제거 | 같은 2건 실패 | 재현(n=2) |
 | 실제 스택 35회·10건 | `run-kafka-outage.sh` compose 스택 각 35회 | 재실행 미실시 | 재현 불가 |
 | EXP-091 첫 시행 쏠림 | 초기하 p=0.00825, Fisher p=0.0353 산술 재계산 | 문서와 동일 | 재현(계산만) |
@@ -481,14 +481,14 @@ flowchart LR
 - 커밋 시험 상세: `KafkaReservationEventPublisherTest`, `ReservationEventConsumerKafkaIntegrationTest`, `apache/kafka:3.9.1` + PostgreSQL
 - 커밋 시험 값: 실패 0, skipped 0
 - 수정 차단 상세: `laterChunksAreSentOnlyAfterEarlierChunksAreAcknowledged`, `aFailedChunkStopsTheBatchBeforeAnyLaterChunkIsSent` 실패
-- 수정 차단 한계: 소비자 통합 시험은 생산자 수정 미검증(기준 소비자만)
-- 수정 보호 주체: 생산자 단위 시험 2건
+- 수정 차단 한계: 소비자 통합 시험은 producer 수정 미검증(기준 소비자만)
+- 수정 보호 주체: producer 단위 시험 2건
 - 복원 확인: `cmp` 4개 일치
 - 실제 스택 재실행 불가 사유: BEFORE 2/35 비율, 필요 표본 팔당 35회, 호스트 잠금 30분 상한 초과
 - 원자료 탐색: `$TMPDIR` `pause20` 검색, EXP-089·EXP-091 요약만 발견
 - 확신도: "confirmed(로컬, n 소규모)" 불변
 - 문장 수정: 0곳
-- 증명 주체 확인: 소비자 통합 시험 아님, 생산자 단위 시험 2건
+- 증명 주체 확인: 소비자 통합 시험 아님, producer 단위 시험 2건
 
 ## 재실행: 실제 publisher 재현기 (EXP-143)
 

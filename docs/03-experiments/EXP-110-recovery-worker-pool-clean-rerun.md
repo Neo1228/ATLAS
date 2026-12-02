@@ -341,7 +341,7 @@
 - 재검토 조건(하나라도 해당 시 같은 하네스를 잠금, load1 ≤ 12, 다른 라벨 스택 0개, n ≥ 10 조건으로 재실행)
   - (1) 깨끗한 창의 켬 Hikari 시간 초과 증가분 창당 100 이상 + worker 10초 이상 무진행
   - (2) 운영 지표 `atlas.payment.recovery.oldest_due_age_seconds` 또는 `atlas.order.inventory.recovery.oldest_due_age_seconds`의 30초 대비 60초 초과
-  - (3) `maximum-pool-size`, Tomcat `threads.max`, worker 풀 크기, `connection-timeout` 변경 PR
+  - (3) `maximum-pool-size`, Tomcat `threads.max`, worker pool 크기, `connection-timeout` 변경 PR
   - (4) 기존 worker 풀에 새 `@Scheduled` worker 추가
   - (5) 요청 경로의 쓰기 트랜잭션 연결 장기 점유 기능 추가(이 실험 미시험 조건)
 - 대안 비교: worker 전용 풀/우선순위 큐는 H8d 모형 불이익(약 14배) 감소 효과

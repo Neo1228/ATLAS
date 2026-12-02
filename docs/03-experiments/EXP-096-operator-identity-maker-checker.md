@@ -62,7 +62,7 @@
 | H4 | 두 사람 동시 승인 시 `PAYOUT_APPROVED` 1건/outbox 1행, 진 쪽 202/409, 두 번째 승인 행 0건 | 1라운드라도 승인 행≠1 또는 outbox≠1 | 라운드당 행 수 | 전 라운드 1, 1 | 직렬화 신뢰 |
 | H5 | 검증자의 승인 재전송(다른 key) 거절, 승인자의 같은 key 재전송은 같은 응답/행 불변 | 검증자 재전송 2xx 또는 정당 재시도 행 증가 | 상태 코드, 행 수 | 403, 행 불변 | 재전송 규칙 |
 | H6 | actor=인증 principal, 본문 actor 무시, 대조는 동일 문자열 | actor≠principal | 불일치 행/요청 | 0, 대조군 구분 불가 | 신원 모델 해결 |
-| H7 | Basic 복원, 문자열 actor 미적용, migration additive | rollback 모드 기존 테스트 실패 또는 기존 행 변경 | 기존 payout 테스트, V5 전후 행 수/해시 | 전부 통과, 동일 | 되돌림 가능 |
+| H7 | Basic 복원, 문자열 actor 미적용, migration additive | rollback 모드 기존 테스트 실패 또는 기존 행 변경 | 기존 payout 테스트, V5 전후 행 수/해시 | 전부 통과, 동일 | rollback 가능 |
 | H8 | 토큰 없음 401, 일반/MFA/해제 403×3, 정지 401, service 미호출 | 2xx 또는 service 호출 | 경우별 코드/service 호출 수 | 결과 표 | 신원 경계 |
 | H9 | `MANUAL_PAYOUT_SENT`는 `APPROVED` 행위자와, `CONFIRMED`는 `SENT` 행위자와 달라야 함 | 같은 사람 통과 또는 다른 사람 거절 | 시나리오 결과 | 같은 사람 0건 | 쌍별 4-eyes |
 | H10 | trigger 조회는 seller_id 접두 인덱스, INSERT 비용은 trigger 부재와 같은 자릿수 | EXPLAIN 전체 스캔 또는 자릿수 이상 | EXPLAIN 노드, 삽입 p50/min/max | Index Scan, 같은 자릿수 | trigger 채택 |
@@ -134,7 +134,7 @@
 ## 되돌리기 훈련 계획
 
 - flag 훈련: `identity=shared-credential` 기동, Basic 동일인 흐름 성공을 테스트로 확인
-- migration 되돌림: V5는 새 표/함수/trigger만, `DROP TRIGGER`/`DROP FUNCTION`/`DROP TABLE` 실제 실행, 기존 흐름 확인
+- migration rollback: V5는 새 표/함수/trigger만, `DROP TRIGGER`/`DROP FUNCTION`/`DROP TABLE` 실제 실행, 기존 흐름 확인
 - additive 확인: 기준 커밋 코드의 V5 스키마 동작을 기존 payout 통합 테스트로 확인
 
 ## 계획한 실험
@@ -205,7 +205,7 @@
 | H4 두 사람 동시 승인 | 100 라운드: 승인 1, outbox 1, 거절 100/100, 202 200/200, 위반 0/100 | 수정 전 반증, 수정 후 확인 |
 | H5 재전송 | 같은 key 202/행 불변, 검증자의 다른 key 재전송 403 | 확인(n=1) |
 | H6 actor는 principal | 저장 actor=승인자 account id, 본문 `actor` 무시, 대조는 동일 문자열 | 확인 |
-| H7 되돌리기 | Basic chain 기존 보안 테스트 통과, 문자열 actor 미적용, SQL 되돌림은 아래 | 확인(한계 절) |
+| H7 되돌리기 | Basic chain 기존 보안 테스트 통과, 문자열 actor 미적용, SQL rollback은 아래 | 확인(한계 절) |
 | H8 인증 경계 | 토큰 없음 401, 일반 403, MFA 미등록 403, 권한 해제 403, 비활성 401, 정상 200 | 확인(service 호출 수 미단정) |
 | H9 수동 지급 쌍 | 승인자 송금 기록 403/타인 200, 송금 기록자 확인 403/승인자 200 | 확인 |
 | 추가: 수취 account=검증자 | 자기 account가 수취인 프로필 검증 403, `PENDING_REVIEW` 유지, 타 운영자 200 | 코드 읽기로 틈 발견/폐쇄 |
@@ -316,7 +316,7 @@
 | service 검사/조건부 SQL의 우회 미차단 | E1 x3, 200/200 | 확인(로컬, SQL 모형) |
 | 감사 actor=인증 principal(account id) | E2 H6, 본문 actor 무시 | 확인(로컬, n=1) |
 | 권한 해제/계정 정지의 동일 토큰 즉시 적용 | E2 H8 | 확인(로컬) |
-| V5 additive, 되돌림 SQL 복원 | 되돌리기 훈련, 행 해시 동일 | 확인(로컬, SQL) |
+| V5 additive, rollback SQL 복원 | 되돌리기 훈련, 행 해시 동일 | 확인(로컬, SQL) |
 | rollback flag의 단일 자격 증명 복원 | 보안 슬라이스 2건/actor 규칙 테스트 | 로컬만(전체 기동 미실행) |
 | 신원 모델의 MFA 강제 | TOTP 등록만 요구, 로그인 사용 미검사 | 미확인(부분) |
 | Live 지급 충분성 | ADR-0078 타 gate 미결 | 미확인 |
@@ -795,13 +795,13 @@ docker ps -a --filter "label=atlasexp=$TAG" --format '{{.Names}}' | sed 's/^/rem
 | V5 적용 뒤 관련 표 행 해시 동일 | 예 |
 | V5 적용 뒤 `legacy-operator` 승인 감사 INSERT | 통과 |
 | `undo.sql` 뒤 (trigger, function, table, index) 수 | 0, 0, 0, 0 |
-| 되돌림 뒤 행 해시 동일 | 예 |
+| rollback 뒤 행 해시 동일 | 예 |
 | V5 재적용 뒤 trigger 수 | 1 |
 
 - 해시 대상: `settlement_payout`/`settlement_payout_dispatch_outbox`/`seller_payout_profile_action`/`seller_payout_profile`/`user_account`/`settlement_payout_operator_action`의 전 행 문자열 정렬/연결 MD5
 - 최종 V5 구성: trigger 2/함수 2/인덱스 1/표 1, `N=200` 전체 실행
-- 하네스 버그: N=20 확인 실행의 `snapshot_equal_after_undo`가 `NO`, 원인은 점검 순서(되돌림 전 신규 행 삽입 후 해시)
-- 수정: "기존 actor 흐름" 점검을 되돌림 뒤로 이동, `yes` 확인, V5 문제 아님
+- 하네스 버그: N=20 확인 실행의 `snapshot_equal_after_undo`가 `NO`, 원인은 점검 순서(rollback 전 신규 행 삽입 후 해시)
+- 수정: "기존 actor 흐름" 점검을 rollback 뒤로 이동, `yes` 확인, V5 문제 아님
 - 계획/INSERT 시간: H10 절 값이 원본(`ANALYZE` 뒤 계획, 3,000건 × 2, 순서 무작위)
 
 ### 변이 검증 절차

@@ -69,17 +69,17 @@
 
 ## 원인
 
-- 기본 설정 최초 붕괴 원인은 CPU 아님, **연결 풀 고갈**
+- 기본 설정 최초 붕괴 원인은 CPU 아님, **connection pool 고갈**
 
 1. `AccountService.login`의 `@Transactional`로 요청 전체 연결 1개 점유
 2. 내부 `AuthAttemptLimiter.tryAcquire`의 `REQUIRES_NEW` 독립 transaction이 두 번째 연결 요구
-3. 동시 로그인이 풀 크기(10) 초과 시 모든 연결이 바깥 transaction 점유 상태로 두 번째 연결 대기, `connection-timeout`(500ms)까지 상호 차단
+3. 동시 로그인이 pool 크기(10) 초과 시 모든 연결이 바깥 transaction 점유 상태로 두 번째 연결 대기, `connection-timeout`(500ms)까지 상호 차단
 4. 스레드 덤프: 36개 스레드가 `HikariPool.getConnection` 대기, PBKDF2 내부 부재
    - 로그: `Connection is not available, request timed out after 505ms (total=10, active=10, idle=0, waiting=41)`
 
 - 인과 근거: 풀 50 확장 시 붕괴 소멸(절제, ablation)
 - 중첩 획득 경로 단독 격리 실험은 이 문서 측정에 부재
-- 대신 수정 PR 회귀 테스트가 동일 가설 직접 검증: 풀 크기 1에서 로그인 성공 필요, 수정 전 코드는 `CannotCreateTransactionException` 실패
+- 대신 수정 PR 회귀 테스트가 동일 가설 직접 검증: pool 크기 1에서 로그인 성공 필요, 수정 전 코드는 `CannotCreateTransactionException` 실패
 - 로그인 1건당 PBKDF2 2회(약 40ms씩, 로그인 1건당 CPU 약 70~80ms), 계산 동안 연결 점유
 - 동일 중첩 구조: `registerBuyer`, `requestPasswordReset`, `requestEmailVerification`, `completeMfaLogin`
 

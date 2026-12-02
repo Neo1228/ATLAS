@@ -14,11 +14,11 @@
 
 ## 배경 값 (실행 전에 코드에서 읽은 것)
 
-- 풀 크기: `spring.datasource.hikari.maximum-pool-size` 미설정이므로 Hikari 기본 10(`ConnectionPoolBudgetHealthIndicator.HIKARI_DEFAULT_POOL_SIZE`). `connection-timeout` 500 ms(`ATLAS_DB_CONNECTION_TIMEOUT_MS`), Tomcat 최대 40, accept-count 100(`application.yml`)
+- pool 크기: `spring.datasource.hikari.maximum-pool-size` 미설정이므로 Hikari 기본 10(`ConnectionPoolBudgetHealthIndicator.HIKARI_DEFAULT_POOL_SIZE`). `connection-timeout` 500 ms(`ATLAS_DB_CONNECTION_TIMEOUT_MS`), Tomcat 최대 40, accept-count 100(`application.yml`)
 - worker 풀(`SchedulingConfiguration`, `ReservationEventConfiguration`): 4 + 1 + 3 + 1 + 1 = 10 스레드
   - 실패 처리: 모든 worker의 `RuntimeException` 포착/실패 counter 증가/다음 주기 대기(예외로 인한 스케줄 사망 0)
 - 끄는 속성(worker): `atlas.payment.recovery.worker.enabled`, `atlas.order-inventory-reservation.recovery.worker-enabled`(3 worker), `atlas.payment.paypal.webhook-retry.worker.enabled`, `atlas.order-inventory-reservation.event-relay.enabled`
-  - event relay: 기본 꺼짐, 활성 시 Kafka 생산자 설정 필요/보낼 이벤트 0이면 DB 읽기만
+  - event relay: 기본 꺼짐, 활성 시 Kafka producer 설정 필요/보낼 이벤트 0이면 DB 읽기만
   - 만료 sweep 3개: 끄는 속성 부재로 `atlas.admission.expiry-poll-interval`, `atlas.orders.expiry-poll-interval`의 `PT24H` 증가/중지
 - 주기: 결제 복구, 예약 복구 3개, webhook 재시도, 만료 sweep 3개는 `fixedDelay` PT1S, event relay는 PT0.2S
 
@@ -250,7 +250,7 @@
 - 재검토 조건: 수치 조건 충족 시 같은 하네스의 `measure-lock.sh` 하 load1 ≤ 12/다른 라벨 스택 0으로 n ≥ 10 재실행
   - (1) 한 worker 군의 2xx 지속 창 30초 이상(`lease-duration` PT30S) DB 쪽 진행 0
   - (2) 운영 지표 `atlas.payment.recovery.oldest_due_age_seconds` 또는 `atlas.order.inventory.recovery.oldest_due_age_seconds`의 60초 초과 30초
-  - (3) `maximum-pool-size`, Tomcat `threads.max`, worker 풀 크기, `connection-timeout` 변경 PR
+  - (3) `maximum-pool-size`, Tomcat `threads.max`, worker pool 크기, `connection-timeout` 변경 PR
   - (4) 새 `@Scheduled` worker의 기존 풀 추가
 - 범위 밖 결정: H1(낮음 수준 잠금 하 재측정)과 H4(요청 영향)의 구별. 이유: 이 호스트의 같은 조건 2xx 292~6001 변동, n=5 구별 불가, 호스트 로드 5 이하/다른 스택 0 구간 미확보. 대안: 호스트 전용 확보 또는 부하를 용량 대비 대폭 낮은 20 req/s 고정과 worker 켬/끔 교차 n ≥ 10, 재검토 조건은 위 (1)~(4) 또는 load1 ≤ 5 구간 확보
 - 관측 맹점: 결함 분류 없이 기록

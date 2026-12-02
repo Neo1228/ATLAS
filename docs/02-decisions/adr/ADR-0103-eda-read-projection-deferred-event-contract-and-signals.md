@@ -45,7 +45,7 @@
    - 재현: 필드 이름 변경에도 기존 시험 8건 전부 통과(H9)
    - Kafka relay: 옵트인 유지, 기본 꺼짐
 4. **EDA 전환 신호의 지표화**
-   - 청구 지연 타이머: `atlas.queue.claim.duration{queue,outcome}`, 기본 켜짐, DB 질의 추가 0건
+   - claim 지연 타이머: `atlas.queue.claim.duration{queue,outcome}`, 기본 켜짐, DB 질의 추가 0건
    - 큐 표 부풀음 지표
    - 락 대기 게이지: `atlas.observability.database-signals.enabled`, 기본 꺼짐, 통계 뷰만 조회
    - 임계값과 검토 전환: 운영 가이드 "EDA 전환 신호" 표 한 곳
@@ -53,7 +53,7 @@
 
 - 기본값 규칙
   - 계약 필드: 추가 필드, 기존 소비자 영향 0건
-  - 타이머: 기존 청구 호출 계측만
+  - 타이머: 기존 claim 호출 계측만
   - DB 통계 게이지: 주기 질의 발생 → 옵트인
 
 ## 대안과 기각 이유
@@ -79,7 +79,7 @@
 
 - 공개 계약: `schemaVersion` 필드 제거 + 계약 시험 기대값, 참조 소비자 검사 수정
 - 신호 지표: `atlas.observability.database-signals.enabled=false`(기본)
-  - 청구 타이머: Micrometer `MeterFilter`로 차단
+  - claim 타이머: Micrometer `MeterFilter`로 차단
 - 스키마, 데이터 변경: 0건(마이그레이션 0건)
 
 ## 재검토 조건

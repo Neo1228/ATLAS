@@ -184,7 +184,7 @@
 - 실패 픽스처: 작성 당시 fixture, Record ID 있는 Fees 행
 - 최종 테스트 전체의 수정 전 소스 실행 결과: 아래 "수정 전 소스에 최종 테스트" 항목
 - 변이 검증 1: 변이 적용과 대상 테스트 실패 확인
-- 변이 검증 2: 되돌림과 `cmp` 동일 확인, 6회
+- 변이 검증 2: rollback과 `cmp` 동일 확인, 6회
 - 변이 표 마지막 행: 두 변이의 동작 동일로 한 행에 합침
 
 | 변이 | 실패한 테스트 |
@@ -275,7 +275,7 @@
 - 호출 범위: 같은 Sandbox 앱 1개, 같은 자격 증명(값 미기재), `api-m.sandbox.paypal.com`만
 - 재실행 쿼리: 29일 창, `fields=all`, `page_size=100`, 페이지 끝까지 추적
 - scope 값: `https://uri.paypal.com/services/reporting/search/read` 포함
-- 시험 기준: `origin/main` 커밋 시험, 변이는 1회 1개, 대상 클래스 실행 뒤 되돌림
+- 시험 기준: `origin/main` 커밋 시험, 변이는 1회 1개, 대상 클래스 실행 뒤 rollback
 - 동일 확인: `git show origin/main:<경로> | cmp`
 
 | 주장 | 관측(n) | 판정 |
@@ -307,10 +307,10 @@
 - 파서 상세 3: `Sale` 아닌 행의 `MATCHED` 0/21
 - 되돌린 파서: 샘플 전체를 `SettlementException`("PayPal Balance report is invalid or unsupported")으로 거절, 복원 뒤 `cmp` 일치
 - 샘플 파일 자체: `Record ID` 35건과 `Related Record ID` 3건 모두 `[0-9A-Z]{17}`, `Referenced` 환불 3건의 부모가 같은 파일의 `Sale`(3/3), 총액 음수 3/3
-- 변이 상세 1: 파서 hunk 되돌림 2건 실패(`readsOfficialColumnNamesAndLeavesNonReferencedRefundAndFeeRowsUnmatched`, `persistsFeeRowsWithoutRecordIdOrGrossAndRestoresThemOnReplay`)
+- 변이 상세 1: 파서 hunk rollback 2건 실패(`readsOfficialColumnNamesAndLeavesNonReferencedRefundAndFeeRowsUnmatched`, `persistsFeeRowsWithoutRecordIdOrGrossAndRestoresThemOnReplay`)
 - 변이 상세 2: 행 hunk(빈 `recordId` 재거절) 1건(통합), 서비스의 빈 ID `DUPLICATE` 묶음 2건
 - 변이 상세 3: 순액 열 별칭 제거 1건, 수수료 열 별칭 제거 1건(서비스 단위)
-- 변이 상세 4: `reconcilable` 항상 참 2건, 예전 규칙 조건식 2건, #675 운영 코드 hunk 전체 되돌림 2건
+- 변이 상세 4: `reconcilable` 항상 참 2건, 예전 규칙 조건식 2건, #675 운영 코드 hunk 전체 rollback 2건
 - 변이 정합: 모든 변이에서 `cmp` 일치
 - 개수 차이: 문서의 "19개"는 당시 개수, #695 이후 같은 클래스 묶음은 22개
 

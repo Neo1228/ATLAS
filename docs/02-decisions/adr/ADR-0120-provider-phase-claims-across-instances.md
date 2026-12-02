@@ -123,7 +123,7 @@
   - claim 생존 동안 `resolveExpiredApproval`: pending 반환
   - worker: `waitForBuyer`로 job을 `WAITING_FOR_BUYER`에 유지
   - 다음 poll의 `resumeExpiredApprovalWaits`: deadline 경과로 `PENDING` 재상향
-  - claim 만료(최대 41초)까지 1초 간격 재청구
+  - claim 만료(최대 41초)까지 1초 간격 claim 재시도
   - 정확성 손상 0건, `waitForBuyer`는 `attempt_count` 미기록
   - 부작용: `claimNextDue(1, …)` 단일 슬롯에서 해당 job이 다른 복구를 잠시 선점
   - 기록 목적: 이 루프의 버그 오진 방지

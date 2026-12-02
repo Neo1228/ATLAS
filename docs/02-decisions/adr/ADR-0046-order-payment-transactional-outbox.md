@@ -50,7 +50,7 @@
 
 ## SSOT와 실패 처리
 
-- PayPal 실제 승인/청구/환불 금액, provider IDs: `payment_attempt`/`payment_refund_operation`, 검증된 webhook/provider 응답
+- PayPal 실제 승인/capture/환불 금액, provider IDs: `payment_attempt`/`payment_refund_operation`, 검증된 webhook/provider 응답
 - 주문/checkout/refund 상태, 재고/fulfillment/settlement: 각 도메인 테이블
   - Settlement source ID, inventory state transition의 반복 적용 멱등 유지
 - `payment_recovery_job`: 실행 의도, stage, retry/lease만 기록

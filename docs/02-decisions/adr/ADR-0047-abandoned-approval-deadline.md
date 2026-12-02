@@ -43,7 +43,7 @@
 - 승인 대기 여부 SSOT: `payment_attempt` 상태, `approval_expires_at`, provider 응답
   - job의 실행 의도만 보유
 - deadline 참고값, **provider 조회 결과 항상 우선**
-- deadline 경과에도 provider 승인/청구 확정 시 그쪽 사실
+- deadline 경과에도 provider 승인/capture 확정 시 그쪽 사실
 - deadline 이전 callback 기존 경로 승인
 - 늦은 callback, worker 확정의 `payment_attempt` row lock 직렬화, 선점 쪽 확정, 다른 쪽 확정 상태 읽기 후 종료
 - capture 확정 후 재고 해제 금지, void 확인 전 재고 해제 금지 규칙 유지

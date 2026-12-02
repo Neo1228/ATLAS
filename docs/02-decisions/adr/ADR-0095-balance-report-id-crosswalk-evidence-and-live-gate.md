@@ -73,5 +73,5 @@
 
 ## 되돌리기
 
-- 코드 변경: 커밋 1개(`git revert`)로 복원. 되돌림 훈련 결과: EXP-103 "되돌리기 훈련"
+- 코드 변경: 커밋 1개(`git revert`)로 복원. rollback 훈련 결과: EXP-103 "되돌리기 훈련"
 - DB 스키마 변경: 부재(`record_id` 기존 `NOT NULL`, 빈 문자열 허용, `gross_amount` 기존 nullable)

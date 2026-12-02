@@ -355,7 +355,7 @@ FATAL: sorry, too many clients already
 | app-e | **105–147%** | 신규 |
 
 - 신규 replica만 150% 포화, 기존 60%대 정체
-- 원인: **로드밸런서 keepalive 연결 풀(64개)의 기존 peer 선점**, 신규 peer의 연결 수 감소
+- 원인: **로드밸런서 keepalive connection pool(64개)의 기존 peer 선점**, 신규 peer의 연결 수 감소
 - nginx `keepalive`의 upstream 연결 재사용: replica 추가에도 **기존 연결 재분배 부재**
 - 스케일 아웃 설계의 함의: **replica 추가만으로는 처리량 불변**
 - 로드밸런서와 기존 peer의 keepalive 연결 유지 시 신규 replica는 새 연결 발생까지 거의 유휴

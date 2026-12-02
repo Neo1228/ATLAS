@@ -51,7 +51,7 @@
 | `hikaricp_connections_timeout_total` | 0 | 30초 타임아웃 전 종료, TimeoutException 0건 |
 | PostgreSQL backends | 40 / 60 | DB 연결 아직 여유 |
 
-- 진단: 앱 CPU·DB 아닌 **JDBC 연결 풀 병목**
+- 진단: 앱 CPU·DB 아닌 **JDBC connection pool 병목**
 - 직접 증거: pending 51, acquire 2.15 s
 - timeouts 0: 실패 아닌 **지연**으로 발현
 
@@ -71,7 +71,7 @@
   - "풀을 키우면 해결된다" 불성립의 전형
   - 연결 수 증가 → PostgreSQL 컨텍스트 스위치만 증가, 처리량 불변
 
-### 다음 실험: 풀 크기 공식 기준 재측정
+### 다음 실험: pool 크기 공식 기준 재측정
 
 - 조건: 동일 160 it/s, `maximumPoolSize` 10 → 5
 - 판정 기준: 결과 악화 여부

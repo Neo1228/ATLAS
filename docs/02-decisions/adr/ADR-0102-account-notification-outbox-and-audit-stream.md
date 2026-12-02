@@ -9,7 +9,7 @@
 
 - 범위 3건: 인증 메일 발송 경로, SMTP timeout, 운영자 조치 감사 로그
 - 인증 메일 기본값: 계정 transaction과 같은 transaction의 알림 outbox
-- 되돌림 경로: DB 연결 반환 뒤 요청 스레드 직접 전송
+- rollback 경로: DB 연결 반환 뒤 요청 스레드 직접 전송
 - 감사 로그: 트리거로 모으는 추가 전용 로그
 - 현행 발송: 계정 transaction 커밋 뒤 `afterCommit` 콜백, 요청 스레드가 SMTP 전송
 - 발송 대상: 이메일 확인, 비밀번호 재설정 메일
@@ -28,14 +28,14 @@
 1. **기본값: 알림 outbox**
    - 플래그: `atlas.account.notification.outbox.enabled` 기본 `true`
    - 쓰기: 요청 transaction이 `account_notification_outbox`(V9)에 (계정, 목적) 행만 기록
-   - 전송: 전용 scheduler 스레드 worker가 행을 하나씩 청구, 토큰 발급 뒤 전송
+   - 전송: 전용 scheduler 스레드 worker가 행을 하나씩 claim, 토큰 발급 뒤 전송
    - 실패: 지수 backoff(5초부터 두 배, 상한 5분), 10회 뒤 `FAILED` 잔존
    - 중복 억제: 같은 (계정, 목적) 재요청은 대기 행 하나로 합침
    - 지표: `atlas.account.notification.*`
    - 채택 규칙(측정 전 고정): 직접 전송(A1b)의 유실(H19, H20) 확인 시 outbox 기본
    - A1b 결과: C1 60/60, C3 60/60 유실
-2. **되돌림 경로와 SMTP timeout**
-   - 플래그 `false`: 되돌림 스위치
+2. **rollback 경로와 SMTP timeout**
+   - 플래그 `false`: rollback 스위치
    - 동작: `TransactionTemplate.execute` 종료와 DB 연결 반환 뒤 같은 요청 스레드에서 전송
    - 실패: WARN 한 줄, 풀 고갈 0건, 유실 잔존
    - JavaMail 연결, 읽기, 쓰기 timeout 5초(`spring.mail.properties`): 두 경로 공통 기본값
@@ -76,7 +76,7 @@
 
 - A0 현행 유지
   - 커밋 직후 종료, SMTP 오류에서 메일 유실
-  - SMTP 정지가 DB 연결 풀을 고갈, 무관 API까지 503(EXP-113 C1, C2, C3)
+  - SMTP 정지가 DB connection pool을 고갈, 무관 API까지 503(EXP-113 C1, C2, C3)
 - A1 timeout만
   - 무한 대기 종료, 전송 동안 DB 연결 점유
   - SMTP 정지 동안 풀 고갈 지속, 유실 그대로
@@ -131,7 +131,7 @@
 
 - SMTP timeout: `ATLAS_SMTP_*_TIMEOUT_MS` 값 변경
   - 무한 대기 복귀: 권장 0건
-- 연결 반환 뒤 전송: 되돌림 경로 코드라 유지, 데이터 변화 0건
+- 연결 반환 뒤 전송: rollback 경로 코드라 유지, 데이터 변화 0건
 - outbox: `ATLAS_ACCOUNT_NOTIFICATION_OUTBOX_ENABLED=false` + 재시작
   - 결과: 연결 반환 뒤 직접 전송 복귀, 잔여 행은 미발송 상태로 잔존
   - 이 경로의 유실: 종료, SMTP 오류

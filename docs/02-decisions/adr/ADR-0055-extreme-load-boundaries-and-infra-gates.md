@@ -143,7 +143,7 @@ ATLAS는 4개 중 3개 기확보. 빠진 것은 **명세 대조 diff와 보정**
 ### 다음에 만들 것 (우선순위)
 
 1. **로컬 원장 vs provider 명세 diff**
-   - 분류 셋: local-only(우리 청구 기록/provider 미청구), provider-only(provider 청구/우리 누락), 금액/수수료 불일치
+   - 분류 셋: local-only(우리 청구 기록/provider capture 미실행), provider-only(provider 청구/우리 누락), 금액/수수료 불일치
    - Antom 3단 보고서(거래 상세/정산 상세/정산 요약) 참조 스키마
 2. **diff 보고 + 보정 필수**
    - JD 모델의 경보, 캐시 무효화, **수량 정정** 단계 적용
