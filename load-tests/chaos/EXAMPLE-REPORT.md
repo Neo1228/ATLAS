@@ -1,6 +1,10 @@
 # 예시 리포트 (합성 입력)
 
-**측정값 아님.** `load-tests/chaos/matrix.py`가 만드는 `report.md`의 형식 예시다. 수치는 손으로 넣은 합성 값이고 실제 실행 결과가 아니다. 실제 결과는 `~/.cache/atlas-chaos/results/<timestamp>-<mode>/report.md`에 생성된다.
+**측정값 아님**
+
+- 내용: `load-tests/chaos/matrix.py`가 만드는 `report.md`의 형식 예시
+- 수치: 손으로 넣은 합성 값, 실제 실행 결과 아님
+- 실제 결과 위치: `~/.cache/atlas-chaos/results/<timestamp>-<mode>/report.md`
 
 ## 요약
 
