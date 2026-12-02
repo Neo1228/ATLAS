@@ -6,7 +6,7 @@
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
-**결론: 1대 1-generator clean 창의 dropped 2.4%는 generator 한계와 겹친 값이다. generator에 여유를 주면 앱 CPU 294~299%에서 gate breaker fail_open이 발생해 dropped 5.10~7.57%, p99 2.8~3.3s로 악화된다. 2대 1800/s clean 창은 427/s, dropped 72.81%, fail_open 7,070으로 붕괴한다. 위치 CPU는 p99 원인 미해당. EXP-148은 D-218, ADR-0066, EXP-145의 앱 CPU 병목 결론을 유지하되, dropped 원인 귀속을 generator 한계와 gate breaker로 수정한다.**
+**결론: 1대 1-generator 2,000/s의 dropped 2.4%는 generator CPU 한계로 귀속되지 않는다. 4×1 CPU generator(각 500/s) clean 창은 dropped 37.94%, 앱 CPU 313%, fail_open 1,176(breaker_open 1,141, timeout 35)으로 붕괴했다. generator CPU 평균은 43%로 여유가 있었으므로 원인은 client process·동시성 증가에 따른 앱 포화와 gate breaker다. 기준선 2.4%는 저동시성 operating point이지 서버 용량 한계가 아니다. 2대 1,800/s clean 창도 427/s, dropped 72.81%로 같은 방향이다. EXP-148은 D-218, ADR-0066, EXP-145의 앱 CPU 병목 결론을 유지하되, dropped 원인 귀속에서 generator CPU 한계를 철회한다.**
 
 ## 문제
 
@@ -172,6 +172,7 @@
 | 기준선 재현 | 1 | 1×1 CPU | 100% | 1,946.9 | 3,129 | 2.61% | 18.6 | 939.3 | 215 | 0 | 0 | 0 |
 | gen2-2000 | 1 | 2×2 CPU | 200% | 1,897.2 | 6,118 | 5.10% | 524.3 | 2,864.9 | 294 | 857 | 855 | 2 |
 | gen2-1800 | 1 | 2×2 CPU | 200% | 1,662.5 | 8,179 | 7.57% | 1,948.7 | 3,276.3 | 299 | 279 | 276 | 3 |
+| gen4-2000 | 1 | 4×1 CPU | 각 100% | 823.4 | 45,517 | 37.94% | 20,175.6 | 22,426.5 | 313 | 1,176 | 1,141 | 35 |
 
 - 모든 팔의 시작 load1 < 8, 끝 load1 ≤ 12. 표의 값은 `report.json`과 generator별 `summary-g*.json` 합산
 - fail_open은 표의 첫 인스턴스 값. 1대 팔은 전체와 동일
@@ -187,11 +188,13 @@
 - fail_open은 세 조건에서 발생. 1대+2-generator 2,000/s(857건), 1대+2-generator 1,800/s(279건), 2대+2-generator 1,800/s(7,070건)
 - 발생하지 않은 조건: 1대+1-generator 2,000/s 2창(0건), 2대+2-generator 2,000/s 탐색 창(오염, 7,098건)
 - reason 분해: breaker_open 대부분. 1대 2,000/s 855/857, 1대 1,800/s 276/279, 2대 1,800/s 6,733/7,070
-- timeout 소수 — 1대 2,000/s 2건, 1대 1,800/s 3건, 2대 1,800/s 337건. timeout 1~3건이 2초 breaker를 열고, 그 뒤 요청이 fail_open으로 DB 경로 집중
+- timeout 소수 — 1대 2,000/s 2건, 1대 1,800/s 3건, 1대 4-generator 35건, 2대 1,800/s 337건. timeout이 2초 breaker를 열고, 그 뒤 요청이 fail_open으로 DB 경로 집중
 - 2대 1,800/s clean 창은 앱 CPU 합계 341%(2대 한도 600%), 주문 DB 최대 84%, Hikari pending 최대 26
 - 인스턴스별 breaker_open 3,408과 3,325로 양쪽 동시 개방
 - 2대 2,000/s 창은 끝 load1 12.52로 오염. 값은 297.6/s, dropped 80.55%, fail_open 7,098로 같은 방향의 탐색값만 기록
-- 조건: generator 여유가 있어 앱 CPU가 294~299%(1대)에 닿거나 DB·Hikari 대기가 커지는 2대 구성 — 이때 소수 Redis timeout이 breaker를 열고 fail_open 증폭. Redis 명령 지연의 최초 원인은 미확정
+- 조건: client 동시성이 커져 앱 CPU가 294~313%(1대)에 닿거나 DB·Hikari 대기가 커지는 2대 구성 — 이때 소수 Redis timeout이 breaker를 열고 fail_open 증폭. Redis 명령 지연의 최초 원인은 미확정
+- 코드 조건: `RedisStockAdmissionControl.admit`의 `catch (RuntimeException)`은 timeout/error 1건에 `breakerOpenUntilNanos`를 `breaker-cooldown`(기본 2초)만큼 연장. 그동안 `admit`은 즉시 `fail_open`으로 true를 반환
+- 2,000/s에서 2초 우회는 최대 4,000건이 gate를 건너뛰어 DB 경로로 가는 구조. 다중 인스턴스는 breaker가 분리되어 양쪽 동시 개방
 - 이전 창 참조: 2대 p99 1,484ms, 1대+k6 2 CPU p99 2,059ms, 3대 fail_open 499, 기준선 재현 p99 939ms, 3대 경고 14/33건, 오류 클래스 `RedisCommandTimeoutException`
 
 ### 확장 판정
@@ -256,8 +259,8 @@
 - Grafana CPU·HTTP 패널 PNG 없음: 이 측정 창에는 Grafana 미기동. 다른 창의 패널 대체 미사용
 - dropped·fail_open 분해 표: ![exp148-dropped](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-972/exp148-dropped.png)
   - 원자료: 6팔의 `report.json`과 generator별 `summary-g*.json` 직접 읽기
-  - HTML sha256 `e7625cb710301aecd8ac7945849858c93b6688fed95fd865b3af427d659f68ef`, PNG sha256 `588b13af8c702ed4fcd3701003d3522b419bb9ada408106a3a6a408963ee7289`
-  - 캡처 시각 2026-12-03 01:36 KST. 명령 `capture-url.sh file://<작업 디렉터리>/dropped.html <png> 1600 1200`
+  - HTML sha256 `70525c9b6daf55cd4b265286527fe20a12f791bbc944b3c1cd1db6f45b3e069d`, PNG sha256 `b5ad7313410064b79e3ef9c76a2b984e8a152bfeb116661059bd3b6a4dd55e33`
+  - 캡처 시각 2026-12-03 06:52 KST. 명령 `capture-url.sh file://<작업 디렉터리>/dropped.html <png> 1600 1200`
 - HTML은 저장소 밖 생성물이며 PNG만 `evidence` 브랜치 `pr-971/`에 보관
 - 원자료 sha256은 캡처 안에 포함: `app.jfr` `d55554f978e2e243ffdd111619900f88ec58fbe2b28473e52c280a4fef3c48ad`, 각 팔 `report.json`, `summary.json` 14건
 
