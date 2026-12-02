@@ -336,7 +336,8 @@ class Runner:
         load_before = loadavg()
         labels_before = labelled_stacks()
         log(f"[{name}] k6 {self.rate}/s for {cfg['total']}s, SKU {sku}")
-        k6_args = ["k6", "run", "--quiet", "--no-color"]
+        k6_args = ["k6", "run", "--quiet", "--no-color",
+                   "--summary-trend-stats", "avg,min,med,p(90),p(95),p(99),max"]
         for key in ("BASE_URLS", "SKU_ID", "SELLER_ID", "RUN_ID", "BUYERS_FILE",
                     "DURATION", "RATE", "VUS", "UNIT_PRICE_WON", "SUMMARY_FILE",
                     "FAULT_START_EPOCH_MS", "FAULT_END_EPOCH_MS", "RECOVERY_MS",
@@ -354,6 +355,7 @@ class Runner:
             "--buyer-refresh", self.canary.get("refreshToken", ""),
             "--buyer-expires-ms", str(self.canary.get("expiresAtMs", 0)),
             "--auth-base", state["APP_A_URL"],
+            "--stub", state["STUB_URL"],
             "--sku-id", f"{self.tag}-canary", "--out", probe_dir,
             "--duration", str(cfg["total"] + 45), "--interval", "3",
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
