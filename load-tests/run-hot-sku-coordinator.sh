@@ -37,6 +37,11 @@ app_replicas="${APP_REPLICAS:-1}"
 if [[ ! "$app_replicas" =~ ^[1-3]$ ]]; then
   echo 'APP_REPLICAS must be 1, 2 or 3' >&2; exit 2
 fi
+# GENERATORS=2|3|4: k6 컨테이너를 여러 개 띄워 도착률을 나눈다. generator CPU 포화를 분리하는 용도.
+generators="${GENERATORS:-1}"
+if [[ ! "$generators" =~ ^[1-4]$ ]]; then
+  echo 'GENERATORS must be 1, 2, 3 or 4' >&2; exit 2
+fi
 # Redis gate의 command timeout과 breaker cooldown은 애플리케이션이 읽는 변수 이름 그대로 넘긴다.
 # 설정하지 않으면 애플리케이션 기본값을 쓴다.
 #   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT=PT0.05S
@@ -166,23 +171,46 @@ snapshot() {
       printf 'rows|%s|%s\n' "$t" "$(order_psql "SELECT count(*) FROM $t")"
     done
     location_psql "SELECT 'locxact|' || (xact_commit + xact_rollback) FROM pg_stat_database WHERE datname = 'atlas_inventory'"
-    curl -fsS --max-time 2 "$mgmt_url/actuator/prometheus" 2>/dev/null \
-      | awk '/^hikaricp_connections_timeout_total/ {print "hikari_timeout_total|" $NF}
-             /^atlas_order_admission_gate_total/ { r = $0; sub(/.*result="/, "", r); sub(/".*/, "", r); print "gate|" r "|" $NF }'
+    local i=0 u
+    for u in "${mgmt_urls[@]}"; do
+      curl -fsS --max-time 2 "$u/actuator/prometheus" 2>/dev/null \
+        | awk -v inst="$i" '/^hikaricp_connections_timeout_total/ && inst == 0 {print "hikari_timeout_total|" $NF}
+             /^atlas_order_admission_gate_total/ { r = $0; sub(/.*result="/, "", r); sub(/".*/, "", r); print "gate|" inst "|" r "|" $NF }
+             /^atlas_order_admission_gate_fail_open_total/ { r = $0; sub(/.*reason="/, "", r); sub(/".*/, "", r); print "fail_open|" inst "|" r "|" $NF }'
+      i=$((i + 1))
+    done
   } > "$file"
   echo "snapshot $label ok" >/dev/null
 }
 
 run_k6() {
-  local run_id="$1" rate="$2" length="$3" summary="$4" log="$5" name="$6"
+  local run_id="$1" rate="$2" length="$3" summary="$4" log="$5" name="$6" generator="${7:-0}"
   dc run --no-deps -T --name "$name" \
     -e RUN_ID="$run_id" -e RATE="$rate" -e DURATION="$length" \
     -e STOCK="$stock" -e SUMMARY_FILE="/results/$summary" \
+    -e GENERATOR_ID="$generator" \
     -e COORDINATOR_URLS="$coordinator_urls" \
     k6 run /scenario.js >"$log" 2>&1 || true
   # k6가 요약 없이 끝날 때 원인을 남긴다. OOM으로 죽으면 OOMKilled=true, ExitCode=137이다.
   docker inspect --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' "$name" \
     >> "$(dirname "$log")/k6-container.txt" 2>/dev/null || true
+}
+
+# 도착률을 generator 수로 나눠 동시에 실행한다. summary/log/name은 generator별로 분리한다.
+run_k6_parallel() {
+  local run_id="$1" total_rate="$2" length="$3" summary_base="$4" log_base="$5" name_base="$6"
+  local pids=() i r summary log name
+  for ((i=0; i<generators; i++)); do
+    r=$((total_rate / generators + (i < total_rate % generators ? 1 : 0)))
+    if (( generators == 1 )); then
+      summary="${summary_base}.json"; log="${log_base}.log"; name="$name_base"
+    else
+      summary="${summary_base}-g${i}.json"; log="${log_base}-g${i}.log"; name="${name_base}-g${i}"
+    fi
+    run_k6 "$run_id" "$r" "$length" "$summary" "$log" "$name" "$i" &
+    pids+=("$!")
+  done
+  for i in "${pids[@]}"; do wait "$i" || true; done
 }
 
 sample_loop() {
@@ -264,6 +292,7 @@ for rate in $rates; do
   coordinator_urls=""
   app_instances=""
   app_health_urls=()
+  mgmt_urls=()
   first_app_port=""
   first_mgmt_port=""
   for cid in "${app_cids[@]}"; do
@@ -277,6 +306,7 @@ for rate in $rates; do
     coordinator_urls="${coordinator_urls:+$coordinator_urls,}http://$ip:8080/api/internal/order-inventory/reservations"
     app_instances+="$cid|$ip|$mgmt_port"$'\n'
     app_health_urls+=("http://127.0.0.1:$mgmt_port/actuator/health")
+    mgmt_urls+=("http://127.0.0.1:$mgmt_port")
     [[ -n "$first_app_port" ]] || first_app_port="$app_port"
     [[ -n "$first_mgmt_port" ]] || first_mgmt_port="$mgmt_port"
   done
@@ -292,7 +322,7 @@ for rate in $rates; do
 
   # Warm-up on a different SKU: JIT, connection pools, Hibernate/JDBC caches.
   warm_id="$(uuidgen | tr 'A-Z' 'a-z')"
-  run_k6 "$warm_id" "$warmup_rate" "$warmup_duration" "rate-$rate/warmup.json" "$run_dir/k6-warmup.log" \
+  run_k6_parallel "$warm_id" "$warmup_rate" "$warmup_duration" "rate-$rate/warmup" "$run_dir/k6-warmup" \
     "$project-k6-warm-$rate"
 
   # Idle background cost (recovery pollers etc.) so it can be subtracted from the measured window.
@@ -313,7 +343,7 @@ for rate in $rates; do
     ( sleep "$redis_kill_after"; python3 -c 'import time; print(time.time())' > "$run_dir/redis-stop-epoch.txt"; dc stop -t 1 redis >/dev/null 2>&1 ) &
     killer_pid=$!
   fi
-  run_k6 "$run_id" "$rate" "$duration" "rate-$rate/summary.json" "$run_dir/k6.log" \
+  run_k6_parallel "$run_id" "$rate" "$duration" "rate-$rate/summary" "$run_dir/k6" \
     "$project-k6-run-$rate"
   if [[ -n "$killer_pid" ]]; then wait "$killer_pid" 2>/dev/null || true; fi
   k6_end="$(python3 -c 'import time; print(time.time())')"
