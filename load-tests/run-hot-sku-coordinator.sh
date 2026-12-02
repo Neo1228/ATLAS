@@ -56,6 +56,35 @@ out="${OUT:-$repo_root/.local/hot-sku-coordinator/$timestamp}"
 mkdir -p "$out"
 chmod 777 "$out"   # the k6 container runs as a non-root uid and writes its summary here
 
+# 같은 산출물 디렉터리에서 두 실행이 겹치면 k6 결과가 서로를 덮고 호스트에는 2배 부하가 걸린다.
+# 2026-12-02 #803 재측정에서 실제로 3개가 겹쳐 산출물이 무효가 됐다. 디렉터리 생성(mkdir)을 원자 잠금으로 쓴다.
+run_lock="$out/.harness-lock"
+take_run_lock() {
+  local owner
+  if mkdir "$run_lock" 2>/dev/null; then
+    printf '%s\n' "$$" > "$run_lock/pid"
+    return 0
+  fi
+  owner="$(cat "$run_lock/pid" 2>/dev/null)"
+  if [[ -n "$owner" ]] && kill -0 "$owner" 2>/dev/null; then
+    echo "another run (pid $owner) is using $out; choose a different OUT" >&2
+    return 1
+  fi
+  # 죽은 소유자의 잠금만 회수한다. 회수와 생성을 한 번에 하지 않으므로 경합하면 다시 실패한다.
+  rm -rf "$run_lock"
+  mkdir "$run_lock" 2>/dev/null || { echo "another run took $out; choose a different OUT" >&2; return 1; }
+  printf '%s\n' "$$" > "$run_lock/pid"
+}
+release_run_lock() {
+  if [[ "$(cat "$run_lock/pid" 2>/dev/null)" == "$$" ]]; then rm -rf "$run_lock"; fi
+  return 0
+}
+if compgen -G "$out/rate-*/summary.json" >/dev/null; then
+  echo "$out already contains results; choose a new OUT" >&2
+  exit 2
+fi
+take_run_lock || exit 2
+
 project="atlas-hotsku-coord-$(openssl rand -hex 3)"
 # Throwaway secrets: generated per invocation, kept only in this process environment.
 DB_PASSWORD="$(openssl rand -hex 16)"
@@ -96,6 +125,7 @@ cleanup() {
   if [[ -n "$sampler_pid" ]]; then kill "$sampler_pid" 2>/dev/null; wait "$sampler_pid" 2>/dev/null; fi
   if [[ -n "$wait_sampler_pid" ]]; then kill "$wait_sampler_pid" 2>/dev/null; wait "$wait_sampler_pid" 2>/dev/null; fi
   [[ "$keep_stack" == "1" ]] || dc down -v --remove-orphans >/dev/null 2>&1
+  release_run_lock
   exit "$status"
 }
 trap cleanup EXIT INT TERM
@@ -266,5 +296,6 @@ grep -ciE 'ERROR|Exception' "$run_dir/app.log" > "$run_dir/app-error-lines.txt" 
   printf '%s %s\n' "$(date +%s)" "$(uptime | sed 's/.*averages*: //')" > "$run_dir/load-after.txt"
 done
 
+release_run_lock
 python3 "$repo_root/load-tests/hot-sku-coordinator-report.py" "$out" "$stock"
 printf 'results=%s\n' "$out"
