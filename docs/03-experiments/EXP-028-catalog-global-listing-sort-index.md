@@ -4,7 +4,7 @@
 
 ## 목적과 범위
 
-Buyer `GET /api/products` global first-page query는 `ProductRepository.findListingPageByScope`에서 UUID sort key를 생성한다. 대상은 seller/product UUID의 sign-bit-transformed hex. `ORDER BY seller_sort_key, product_sort_key LIMIT 101`을 수행한다. 기존 `product_seller_idx (seller_id, product_id)`는 이 global expression order와 불일치
+Buyer `GET /api/products` global first-page query는 `ProductRepository.findListingPageByScope`에서 UUID sort key 생성. 대상은 seller/product UUID의 sign-bit-transformed hex. `ORDER BY seller_sort_key, product_sort_key LIMIT 101` 수행. 기존 `product_seller_idx (seller_id, product_id)`는 이 global expression order와 불일치
 
 EXP-015의 100k Global plan: parallel sequential scan + top-N heapsort. 101행 반환 20.652 ms, 2,038 shared-hit blocks
 이번 실험의 질문: ordering expression에 맞춘 B-tree의 효과. global listing filter와 keyword workload에서 plan, 시간이 바뀌는가
