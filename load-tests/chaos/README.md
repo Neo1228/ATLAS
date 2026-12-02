@@ -138,7 +138,7 @@ load-tests/chaos/run.sh matrix db-stop,redis-stop
 | `matrix.py` | 시나리오 실행, 장애 주입, 리포트 |
 | `run.sh` | 잠금 획득, 준비, 실행, 정리 |
 | `promql.json` | Prometheus 쿼리와 집계 방식 |
-| `EXAMPLE-REPORT.md` | 리포트 형식 예시(합성 값, 측정값 아님) |
+| `EXAMPLE-REPORT.md` | 리포트 형식 예시(EXP-146 실제 기준선 실행, 운영 SLO 승인 값 아님) |
 
 ## 재사용
 

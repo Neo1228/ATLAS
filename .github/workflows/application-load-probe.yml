@@ -31,7 +31,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           cache-read-only: true
       - name: Verify load-probe script syntax
@@ -59,7 +59,7 @@ jobs:
           bash load-tests/run-exp033-capacity-matrix.sh
       - name: Upload k6 summaries and startup diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: exp033-application-capacity-probe
           path: atlas-application/build/k6-results
