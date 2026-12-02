@@ -1,15 +1,15 @@
 # 동기 복제 손실·정족수 하네스 (EXP-117 C4)
 
-[EXP-117](../../docs/03-experiments/EXP-117-distributed-upgrade-candidates-reproduction.md)의 C4 측정(비동기 손실, 동기 손실 0, 정족수 `ANY 1` 손실 0)을 다시 돌리기 위한 스크립트다. 원래 작성자 작업 영역에만 있던 `c4.py`, `lat.py`를 저장소로 옮기고, 결과 경로와 측정 잠금 경로를 환경 변수로 바꿨다.
+[EXP-117](../../docs/03-experiments/EXP-117-distributed-upgrade-candidates-reproduction.md)의 C4 측정(비동기 손실, 동기 손실 0, 정족수 `ANY 1` 손실 0) 재실행용 스크립트. 원래 작성자 작업 영역에만 있던 `c4.py`, `lat.py`의 저장소 이관과 결과 경로·측정 잠금 경로의 환경 변수 전환
 
-**이 PR에서는 실행하지 않았다.** 과거 수치는 EXP-117의 표가 정본이며, 이 하네스는 "다시 측정할 수 있게" 만드는 것이지 과거 값을 검증하지 않는다.
+**이 PR에서는 미실행.** 과거 수치의 정본은 EXP-117 표. 이 하네스의 목적은 "다시 측정 가능" 상태 구성이며, 과거 값 검증 대상 아님
 
 ## 사전 조건
 
 - Docker와 `pgbench`, Python 3
-- EXP-117은 PostgreSQL 18.7에서 쟀다. 이 하네스는 `postgres:18` 이미지를 쓰므로 마이너 버전이 다를 수 있다
-- 측정은 호스트 잠금 아래에서 한 번만 돌린다. 이 스크립트는 부하를 만든다
-- 결과는 `EXP117_OUT`에 쓴다. 지정하지 않으면 저장소 밖 임시 디렉터리를 만들고 경로를 출력한다. 결과 디렉터리는 저장소에 커밋하지 않는다
+- EXP-117 측정 환경은 PostgreSQL 18.7. 이 하네스의 `postgres:18` 이미지 사용에 따른 마이너 버전 차이 가능성
+- 측정은 호스트 잠금 아래 1회 실행. 이 스크립트의 역할은 부하 생성
+- 결과는 `EXP117_OUT` 기록, 미지정 시 저장소 밖 임시 디렉터리 생성과 경로 출력, 결과 디렉터리는 저장소 커밋 대상 제외
 
 ## 환경 변수
 
@@ -30,12 +30,12 @@ python3 load-tests/replication/lat.py
 "$ATLAS_MEASURE_LOCK" release exp117c4
 ```
 
-- `c4.py <scenario> <run>`의 시나리오: `async-disc`, `async-load`, `sync-disc`, `sync-load`, `syncapply-load`, `any1`
-- `lat.py`는 async / `synchronous_commit=on` / `remote_apply`를 3라운드 교차 실행하고 `latency.json`을 남긴다
-- `c4.py`는 `EXP117_OUT` 아래에 시나리오, 회차별 JSON과 writer 출력을 남긴다
+- `c4.py <scenario> <run>`의 시나리오: `async-disc` / `async-load` / `sync-disc` / `sync-load` / `syncapply-load` / `any1`
+- `lat.py`는 async / `synchronous_commit=on` / `remote_apply` 3라운드 교차 실행과 `latency.json` 기록
+- `c4.py`는 `EXP117_OUT` 아래 시나리오 회차별 JSON과 writer 출력 기록
 
 ## 한계
 
-- 컨테이너 이름(`exp117c4`, `c4lat`)이 고정되어 있다. 같은 호스트에서 두 번 동시에 돌리지 않는다
-- 네트워크 분할은 `docker network disconnect`, primary 장애는 `docker kill`, 승격은 `pg_promote()`로 흉내 낸다. 호스트 손실과 클라이언트, primary 사이 분할은 재지 않는다
-- 과거 원자료와 분석 표는 저장소에 없다. 이 스크립트를 다시 돌린 결과가 EXP-117의 표와 같은지 확인하려면 별도 비교가 필요하다
+- 컨테이너 이름(`exp117c4`, `c4lat`) 고정. 같은 호스트 동시 2회 실행 금지
+- 네트워크 분할은 `docker network disconnect`, primary 장애는 `docker kill`, 승격은 `pg_promote()`로 모사. 호스트 손실과 클라이언트·primary 사이 분할은 미측정
+- 과거 원자료와 분석 표는 저장소에 부재. 이 스크립트 재실행 결과와 EXP-117 표의 일치 확인에는 별도 비교 전제

@@ -4,7 +4,7 @@
 
 ## 목적과 범위
 
-- 1× 균일 arrival rate의 10분 run 두 개에서 Buyer flow 오류와 inventory invariant를 비교한다. 비교 대상: 제약 없는 baseline, inventory 10%, K=1 queue saturation
+- 1× 균일 arrival rate 10분 run 2회에서 Buyer flow 오류와 inventory invariant 비교. 비교 대상: 제약 없는 baseline, inventory 10%, K=1 queue saturation
 - PayPal integration 이전의 local workflow 실험
 - Provider network latency는 미포함
 - 현재 payment contract: [D-081](../00-governance/decision-log.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md) 참고
@@ -16,7 +16,7 @@
 - `compose.yaml`의 PostgreSQL `18.6`, 애플리케이션과 생성기는 로컬 Compose 네트워크에서 실행
 - 격리 벤치마크가 아닌 공유 자원 진단
 - 애플리케이션: `eclipse-temurin:25-jre`에서 빌드한 `atlas-application.jar` (`sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0`). 호스트 포트는 비공개
-- 생성기: 공식 `grafana/k6:2.3.0` (`sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba8`). 호스트에 k6를 설치하거나 애플리케이션 런타임 의존성을 추가하지 않았습니다
+- 생성기: 공식 `grafana/k6:2.3.0` (`sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba8`). 호스트 k6 설치와 애플리케이션 런타임 의존성 추가는 미실시
 - 데이터베이스 격리: 일회용 `atlas_gate4`, Flyway V1–V5 적용, Hibernate `ddl-auto=validate` 통과
 - 최종 PostgreSQL 데이터베이스 목록에 `atlas_gate4` 부재
 - 기존 `atlas` 데이터베이스는 부하 기록에 미사용
@@ -50,7 +50,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --name atlas-gate4-app --network atlas_defaul
   eclipse-temurin:25-jre java -jar /app.jar
 ```
 
-두 번째 터미널에서 고정한 k6 이미지로 사전 검증과 부하 프로필을 실행합니다.
+두 번째 터미널에서 고정한 k6 이미지로 사전 검증과 부하 프로필 실행
 
 ```sh
 mkdir -p atlas-application/build/gate4-results
@@ -82,7 +82,7 @@ docker stop atlas-gate4-app
 docker compose exec -T postgres dropdb -U atlas atlas_gate4
 ```
 
-출력 디렉터리는 Gradle `build/` 아래에 있으며 Git에서 제외됩니다. 요약 보고서만 저장소에 포함합니다.
+출력 디렉터리는 Gradle `build/` 아래, Git 제외 대상. 요약 보고서만 저장소 포함
 
 ## 결과
 
@@ -98,13 +98,13 @@ docker compose exec -T postgres dropdb -U atlas atlas_gate4
 | `gate4-baseline-20261103` | 4,985 / 0 | 39.69 / 99.61 ms |
 | `gate4-queue-backlog-20261103` | 3,503 / 0 | 21 / 57 ms |
 
-기준 구성은 세션 1,667개를 예약했으며 k6에서 `dropped_iterations` 6건(0.36%)을 기록했습니다. HTTP 요청 실패는 없었습니다.
-시작된 세션 1,661개는 모두 PAID 상태에 도달했습니다. 대기열 프로필은 HTTP 실패 없이 반복 1,667회를 모두 완료했습니다.
-의도적으로 제한한 재고는 소진했지만 대기열 밀림은 발생하지 않았습니다.
+기준 구성은 세션 1,667개 예약, k6 `dropped_iterations` 6건(0.36%) 기록. HTTP 요청 실패 0건
+시작된 세션 1,661개는 모두 PAID 상태 도달. 대기열 프로필은 HTTP 실패 없이 반복 1,667회 전부 완료
+의도적으로 제한한 재고는 소진, 대기열 밀림은 미발생
 
 ### 데이터베이스 스냅샷
 
-| 프로필 | 초기 재고 | 사용 가능 | 예약됨 | 확정됨 | 보존식 |
+| 프로필 | 초기 재고 | 사용 가능 | 예약 | 확정 | 보존식 |
 |---|---:|---:|---:|---:|---|
 | 사전 실행 | 1,667 | 402 | 0 | 1,265 | true |
 | 기준 구성 | 1,667 | 6 | 0 | 1,661 | true |
@@ -123,12 +123,12 @@ docker compose exec -T postgres dropdb -U atlas atlas_gate4
 | 기준 구성 | 10.91% / 335.1 MiB | 3.85% / 86.57 MiB | 2.09% / 32.14 MiB |
 | 대기열 구성 | 4.62% / 335.6 MiB | 3.29% / 87.42 MiB | 1.74% / 11.04 MiB |
 
-이 값은 `docker stats --no-stream` 순간 스냅샷이며, 최대값이나 시계열 측정값이 아닙니다.
+이 값은 `docker stats --no-stream` 순간 스냅샷, 최대값이나 시계열 측정값 아님
 
 ## 해석과 한계
 
-선택한 1× 속도에서는 세션 도착 간격이 약 `360ms`이며, 측정한 세션 p95는 `57–100ms`였습니다. 고정 VU 하나로 세션은 대개 다음 도착 전에 끝났으므로 K=1 대기열 프로필은 동시 대기열 경합을 시험하지 않았습니다.
-낮은 도착률에서 재고가 소진되는 상황과 재고 보존을 확인했습니다. 실제 경합 프로필에는 별도로 정한 더 높은 도착률이나 더 긴 checkout 슬롯 점유가 필요합니다. 여기서는 어느 쪽도 추론하거나 추가하지 않았습니다.
+선택한 1× 속도에서 세션 도착 간격은 약 `360ms`, 측정 세션 p95는 `57–100ms`. 고정 VU 1개 환경에서 세션 대부분이 다음 도착 전에 종료되어 K=1 대기열 프로필의 동시 대기열 경합은 미시험
+낮은 도착률에서 재고 소진 상황과 재고 보존 확인. 실제 경합 프로필에는 별도로 정한 더 높은 도착률이나 더 긴 checkout 슬롯 점유 필요. 여기서는 어느 쪽도 추론·추가 미실시
 
 - Baseline의 `dropped_iterations` 6건은 원인 미분리
 - test provider adapter가 success를 즉시 반환
