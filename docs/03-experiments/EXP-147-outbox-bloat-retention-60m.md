@@ -1,6 +1,7 @@
 EXP-147: outbox 5종 성격별 bloat·retention 60분 측정
 상태: 완료 (60분 1회, 시작·종료 load1 4.35/3.37, 오염 0건)
 날짜: 2026-12-02
+
 - 관련: [#964](https://github.com/Neo1228/ATLAS/issues/964)
 - 하네스: `load-tests/outbox-bloat/`
 - 관련 결정: [ADR-0046](../02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md), [ADR-0057](../02-decisions/adr/ADR-0057-financial-operation-outbox-and-payout-reconciliation.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0102](../02-decisions/adr/ADR-0102-account-notification-outbox-and-audit-stream.md), [ADR-0105](../02-decisions/adr/ADR-0105-audit-table-append-only-guards.md)
@@ -154,7 +155,6 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 - 표기: live 행 수 / dead 비율 / 테이블과 인덱스 합 MiB
 - 57분은 종료 직전 마지막 분 표본. 실행 시간은 60분
 - 알림 live는 reschedule 누적, dead는 DELETE와 UPDATE churn으로 두 값의 곡선 분리
-
 
 ### claim, relay, 자원
 
