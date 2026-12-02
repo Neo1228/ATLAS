@@ -117,6 +117,20 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def _read_body(self):
+        # Spring's RestClient sends the create-order body with chunked transfer
+        # encoding (no Content-Length). Reading only Content-Length made the stub
+        # store amount 0 and the app reject the approval as an amount mismatch.
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            chunks = []
+            while True:
+                line = self.rfile.readline().strip()
+                size = int(line.split(b";")[0] or b"0", 16)
+                if size == 0:
+                    self.rfile.readline()
+                    break
+                chunks.append(self.rfile.read(size))
+                self.rfile.read(2)
+            return b"".join(chunks)
         length = int(self.headers.get("Content-Length", "0") or 0)
         return self.rfile.read(length) if length else b""
 
