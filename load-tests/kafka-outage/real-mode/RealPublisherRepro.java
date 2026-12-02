@@ -84,6 +84,7 @@ public final class RealPublisherRepro {
     static final String BOOTSTRAP = strEnv("BOOTSTRAP", "localhost:19093");
     static final String KAFKA_CONTAINER = strEnv("KAFKA_CONTAINER", "atlasexp-real143");
     static final String ARM = strEnv("ARM", "unspecified");
+    static final String ROUND = strEnv("ROUND", "");
     static final String RUN_ID = strEnv("RUN_ID", Long.toHexString(System.nanoTime() & 0xff_ffffL));
     static final Path OUT = Path.of(strEnv("OUT", "out"));
     static final UUID ORDER_ID = UUID.fromString("00000000-0000-7000-8000-000000000001");
@@ -167,6 +168,11 @@ public final class RealPublisherRepro {
 
         synchronized boolean drained() {
             return cursor == log.size();
+        }
+
+        /** relay가 아직 보내지 않은 이벤트 수(소비자 lag의 relay 판). */
+        synchronized int lag() {
+            return (int) (log.size() - cursor);
         }
 
         synchronized String attempt(int replica, int count, boolean ok, long startedAtMs, long maxSendGapMs) {
@@ -263,22 +269,30 @@ public final class RealPublisherRepro {
             }
         }
         List<String> drains = new ArrayList<>();
+        long[] pauseAtMs = new long[PHASES_ACTUAL + 1];
+        long[] unpauseAtMs = new long[PHASES_ACTUAL + 1];
+        long[] maxLag = new long[PHASES_ACTUAL + 1];
+        String load1Start = load1();
         for (int phase = 1; phase <= PHASES_ACTUAL; phase++) {
             long begin = System.nanoTime();
             int faultSeconds = SCHEDULE != null ? SCHEDULE[phase - 1] : PAUSE_S;
+            final int faultPhase = phase;
             Thread fault = new Thread(() -> {
                 try {
                     Thread.sleep(PAUSE_AFTER_S * 1_000L);
                     if (FAULT_MODE.equals("kill")) {
+                        pauseAtMs[faultPhase] = System.currentTimeMillis();
                         docker("kill");
                         Thread.sleep(faultSeconds * 1_000L);
                         docker("start");
                         awaitBroker();
                     } else {
+                        pauseAtMs[faultPhase] = System.currentTimeMillis();
                         docker("pause");
                         Thread.sleep(faultSeconds * 1_000L);
                         docker("unpause");
                     }
+                    unpauseAtMs[faultPhase] = System.currentTimeMillis();
                 } catch (Exception e) {
                     throw new IllegalStateException(e);
                 }
@@ -299,6 +313,7 @@ public final class RealPublisherRepro {
                 for (Object[] entry : due.getOrDefault((int) tick, List.of())) {
                     ((Trial) entry[0]).append((UUID) entry[1], 2, phase);
                 }
+                for (Trial t : trials) maxLag[phase] = Math.max(maxLag[phase], t.lag());
             }
             fault.join();
             long deadline = System.nanoTime() + Duration.ofSeconds(DRAIN_S).toNanos();
@@ -352,10 +367,69 @@ public final class RealPublisherRepro {
                 "arm=" + ARM + " publisher=" + armIdentity() + "\nsteps=" + totalSteps + " violating_steps="
                         + violatingSteps + " violations=" + violations + "\n" + String.join("\n", drains) + "\n",
                 StandardCharsets.UTF_8);
+        writeRunJson(steps, stepConditions, totalSteps, violatingSteps, violations, pauseAtMs, unpauseAtMs, maxLag,
+                load1Start, load1());
         System.out.println("arm=" + ARM + " steps=" + totalSteps + " violating_steps=" + violatingSteps
                 + " violations=" + violations + " draws=" + draws.size());
         System.out.println(String.join("\n", drains));
         System.exit(0);
+    }
+
+    /**
+     * 실행 조건, 단계별 값, pause 구간 시각, 단계별 relay lag 최대를 `run-<arm>.json` 한 파일로 남긴다.
+     * 원자료 TSV를 대체하지 않고, 실행 출력과 조건을 한 곳에서 기계적으로 대조하기 위한 작은 요약이다.
+     */
+    static void writeRunJson(Map<String, List<int[]>> steps, Map<String, String> stepConditions, int totalSteps,
+            int violatingSteps, int violations, long[] pauseAtMs, long[] unpauseAtMs, long[] maxLag,
+            String load1Start, String load1End) throws IOException {
+        StringBuilder json = new StringBuilder("{\n");
+        json.append("  \"arm\": \"").append(jsonEscape(ARM)).append("\",\n");
+        json.append("  \"round\": \"").append(jsonEscape(ROUND)).append("\",\n");
+        json.append("  \"run_id\": \"").append(jsonEscape(RUN_ID)).append("\",\n");
+        json.append("  \"clients\": \"").append(org.apache.kafka.common.utils.AppInfoParser.getVersion()).append("\",\n");
+        json.append("  \"publisher\": \"").append(jsonEscape(armIdentity())).append("\",\n");
+        json.append("  \"conditions\": {\"batch\": ").append(BATCH).append(", \"replicas\": ").append(REPLICAS)
+                .append(", \"partitions\": ").append(PARTITIONS).append(", \"rate_per_s\": ").append(RATE)
+                .append(", \"load_seconds\": ").append(LOAD_SECONDS).append(", \"pause_after_s\": ")
+                .append(PAUSE_AFTER_S).append(", \"fault\": \"").append(jsonEscape(FAULT_MODE))
+                .append("\", \"schedule_s\": [");
+        for (int phase = 1; phase <= PHASES_ACTUAL; phase++) {
+            if (phase > 1) json.append(", ");
+            json.append(SCHEDULE != null ? SCHEDULE[phase - 1] : PAUSE_S);
+        }
+        json.append("]},\n");
+        json.append("  \"load1_start\": \"").append(jsonEscape(load1Start)).append("\",\n");
+        json.append("  \"load1_end\": \"").append(jsonEscape(load1End)).append("\",\n");
+        json.append("  \"phases\": [\n");
+        for (int phase = 1; phase <= PHASES_ACTUAL; phase++) {
+            if (phase > 1) json.append(",\n");
+            json.append("    {\"phase\": ").append(phase).append(", \"condition\": \"")
+                    .append(jsonEscape(conditionOf(phase))).append("\", \"pause_at_ms\": ").append(pauseAtMs[phase])
+                    .append(", \"unpause_at_ms\": ").append(unpauseAtMs[phase]).append(", \"pause_ms\": ")
+                    .append(Math.max(0, unpauseAtMs[phase] - pauseAtMs[phase])).append(", \"max_relay_lag_events\": ")
+                    .append(maxLag[phase]).append('}');
+        }
+        json.append("\n  ],\n  \"steps\": [\n");
+        boolean first = true;
+        for (Map.Entry<String, List<int[]>> entry : steps.entrySet()) {
+            for (int[] step : entry.getValue()) {
+                if (!first) json.append(",\n");
+                first = false;
+                json.append("    {\"trial\": \"").append(jsonEscape(entry.getKey())).append("\", \"phase\": ")
+                        .append(step[0]).append(", \"condition\": \"")
+                        .append(jsonEscape(stepConditions.getOrDefault(entry.getKey() + "\t" + step[0], "?")))
+                        .append("\", \"violations\": ").append(step[1]).append(", \"duplicates\": ").append(step[2])
+                        .append(", \"lost\": ").append(step[3]).append(", \"events\": ").append(step[4])
+                        .append(", \"passed\": ").append(step[1] == 0 && step[3] == 0).append('}');
+            }
+        }
+        json.append("\n  ],\n  \"totals\": {\"steps\": ").append(totalSteps).append(", \"violating_steps\": ")
+                .append(violatingSteps).append(", \"violations\": ").append(violations).append("}\n}\n");
+        Files.writeString(OUT.resolve("run-" + ARM + ".json"), json.toString(), StandardCharsets.UTF_8);
+    }
+
+    static String jsonEscape(String text) {
+        return text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
     }
 
     /** 어느 클래스가 실제로 로드됐는지: 수정 후에만 CHUNK_BYTES 상수가 있다. */

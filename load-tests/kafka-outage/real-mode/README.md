@@ -72,7 +72,9 @@ ARM=before ROUND=dbdelay1 TRIALS=8 PHASES=3 CLAIM_LATENCY_MS=1,5 CPU_STRESS=18 \
   - `steps-<arm>.tsv`: `trial, phase, condition, violations, duplicates, lost, events, passed`
   - `attempts-<arm>.tsv`: 시도별 replica / 시도 번호 / 레코드 수 / 성공·실패 / 시작 시각 / 소요(ms)
   - `draws-<arm>.txt`: 위반 단계의 파티션별 `eventSeq` 감소 구간과 위반 키 전달 순서
+  - `run-<arm>.json`: 실행 조건, 시작·종료 load1, 단계별 pause 시각(`pause_at_ms`, `unpause_at_ms`, `pause_ms`), 단계별 relay lag 최대(`max_relay_lag_events`), 단계 표, 합계
   - `summary-<arm>.txt`, `stdout-<arm>-<round>.log`
+- 호스트 부하: 스크립트의 시작과 단계별 `load1` 출력, `run-<arm>.json`의 시작과 종료 값. 원 캠페인(EXP-091 `real`, load1 20~30)과의 비교에 이 값을 함께 기록, 맞지 않은 실행은 별도 조건 표기
 
 ## 판정
 
