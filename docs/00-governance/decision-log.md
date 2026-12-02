@@ -227,6 +227,7 @@
 | D-214 | ✓ 결정(가정) | 핫 SKU admission queue와 대기 길이 TTL 제한 | [ADR-0124](../02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md), [EXP-138](../03-experiments/EXP-138-hot-sku-admission-queue-and-waiting-ux.md), [#819](https://github.com/Neo1228/ATLAS/issues/819) |
 | D-217 | ✓ 결정(가정) | 설정 키 relaxed binding 배선과 내부 env 상수화 | [ADR-0127](../02-decisions/adr/ADR-0127-config-keys-must-reach-settings-and-internal-values-are-constants.md), [#821](https://github.com/Neo1228/ATLAS/issues/821) |
 | D-215 | ✓ 결정(가정) | 공개 검색 1초 공유 캐시 allowlist | [ADR-0125](../02-decisions/adr/ADR-0125-public-search-shared-cache.md), [EXP-139](../03-experiments/EXP-139-flash-sale-catalog-read-path.md) [#820](https://github.com/Neo1228/ATLAS/issues/820) |
+| D-218 | ✗ 기각 | 핫 SKU 2,000/s 한계는 재고 행이 아니라 앱 CPU, 버킷·배치와 queue 미채택 | [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-145](../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md), [#803](https://github.com/Neo1228/ATLAS/issues/803) |
 
 <!-- markdownlint-disable MD033 -->
 

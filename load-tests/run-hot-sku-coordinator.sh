@@ -26,6 +26,10 @@ settle_timeout=60
 gate="${GATE:-off}"
 # REDIS_KILL_AFTER=<seconds>: stop the redis container that many seconds after the measured k6 run starts.
 redis_kill_after="${REDIS_KILL_AFTER:-}"
+# JFR=1: 앱 JVM 에 60초 창을 덮는 비행 기록을 걸고, 산출물을 run 디렉터리로 옮긴다(profile 설정, ~1-2% 오버헤드).
+jfr="${JFR:-0}"
+# KEEP_STACK=1: 끝나도 스택을 남긴다. 기록 파일을 호스트에서 확인한 뒤 손으로 내릴 때 쓴다.
+keep_stack="${KEEP_STACK:-0}"
 # Redis gate의 command timeout과 breaker cooldown은 애플리케이션이 읽는 변수 이름 그대로 넘긴다.
 # 설정하지 않으면 애플리케이션 기본값을 쓴다.
 #   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT=PT0.05S
@@ -75,16 +79,23 @@ if [[ "$gate" == "precheck" ]]; then
   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_ENABLED=true
 fi
 export ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_ENABLED
+if [[ "$jfr" == "1" ]]; then
+  # 부팅 38초 뒤 시작해 측정 창(웜업 10초 + 유휴 10초 뒤)과 그 뒤 정착을 덮는다.
+  APP_JAVA_TOOL_OPTIONS="${APP_JAVA_TOOL_OPTIONS:--XX:StartFlightRecording=name=hot,settings=profile,delay=25s,duration=100s,filename=/results/hot.jfr}"
+  export APP_JAVA_TOOL_OPTIONS
+fi
 dc() { docker compose -p "$project" -f "$compose_file" --profile load ${gate_profile[@]+"${gate_profile[@]}"} "$@"; }
 order_psql() { dc exec -T order-postgres psql -X -U atlas -d atlas_order -At -F '|' -c "$1"; }
 location_psql() { dc exec -T location-postgres psql -X -U atlas_inventory -d atlas_inventory -At -F '|' -c "$1"; }
 
 sampler_pid=""
+wait_sampler_pid=""
 cleanup() {
   local status=$?
   set +e
   if [[ -n "$sampler_pid" ]]; then kill "$sampler_pid" 2>/dev/null; wait "$sampler_pid" 2>/dev/null; fi
-  dc down -v --remove-orphans >/dev/null 2>&1
+  if [[ -n "$wait_sampler_pid" ]]; then kill "$wait_sampler_pid" 2>/dev/null; wait "$wait_sampler_pid" 2>/dev/null; fi
+  [[ "$keep_stack" == "1" ]] || dc down -v --remove-orphans >/dev/null 2>&1
   exit "$status"
 }
 trap cleanup EXIT INT TERM
@@ -145,10 +156,54 @@ sample_loop() {
   done
 }
 
+# Every 2 s: wait events and ungranted locks of both DBs, one psql exec per DB.
+# The rows answer "was the run blocked on a lock or on CPU" without instrumenting the app.
+wait_sample_loop() {
+  local flag="$1" dir="$2" ts
+  while [[ -e "$flag" ]]; do
+    ts="$(python3 -c 'import time; print(int(time.time()))')"
+    {
+      order_psql "SELECT 'order|' || coalesce(wait_event_type, 'CPU') || '|' || coalesce(wait_event, '-') || '|' || count(*)::text
+                    FROM pg_stat_activity WHERE datname = 'atlas_order' AND pid <> pg_backend_pid()
+                    GROUP BY wait_event_type, wait_event
+                  UNION ALL
+                  SELECT 'order|lock-wait|ungranted|' || count(*)::text FROM pg_locks WHERE NOT granted" 2>/dev/null
+      location_psql "SELECT 'location|' || coalesce(wait_event_type, 'CPU') || '|' || coalesce(wait_event, '-') || '|' || count(*)::text
+                    FROM pg_stat_activity WHERE datname = 'atlas_inventory' AND pid <> pg_backend_pid()
+                    GROUP BY wait_event_type, wait_event
+                  UNION ALL
+                  SELECT 'location|lock-wait|ungranted|' || count(*)::text FROM pg_locks WHERE NOT granted" 2>/dev/null
+    } | sed "s/^/$ts|/" >> "$dir/pg-wait.log"
+    sleep 2
+  done
+}
+
+# Post-run plan of the exact conditional UPDATE used by reserveAvailable. Uncontended by construction:
+# the row is seeded only for this probe and the transaction is rolled back. The plan and buffers are the
+# claim; the waiting part of the hot path is the pg-wait.log samples above.
+explain_hot_update() {
+  local run_dir="$1" rate="$2"
+  local sku="explain-hot-$rate"
+  location_psql "INSERT INTO inventory_location_stock
+      (fulfillment_location_id, seller_id, sku_id, initial_capacity, available_quantity, reserved_quantity, claimed_quantity)
+    VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000011', '$sku', 1000000, 1000000, 0, 0)
+    ON CONFLICT DO NOTHING" >/dev/null 2>&1 || true
+  location_psql "BEGIN;
+    EXPLAIN (ANALYZE, BUFFERS) UPDATE inventory_location_stock
+      SET available_quantity = available_quantity - 1, reserved_quantity = reserved_quantity + 1
+      WHERE fulfillment_location_id = '00000000-0000-0000-0000-000000000001'
+        AND seller_id = '00000000-0000-0000-0000-000000000011'
+        AND sku_id = '$sku' AND available_quantity >= 1;
+    ROLLBACK;" > "$run_dir/explain-hot-update.txt" 2>&1 || true
+}
+
 for rate in $rates; do
   run_dir="$out/rate-$rate"
   mkdir -p "$run_dir"
   echo "=== rate=$rate stock=$stock duration=$duration project=$project"
+  # 이 팔의 호스트 공변량. 시작/끝 load1과 같은 시간 다른 실험 스택의 라벨을 남긴다.
+  printf '%s %s\n' "$(date +%s)" "$(uptime | sed 's/.*averages*: //')" > "$run_dir/load-before.txt"
+  docker ps --format '{{.Label "atlasexp"}}' | grep -v '^$' | sort | uniq -c > "$run_dir/other-stacks.txt" || true
   dc up -d "${services[@]}" >"$run_dir/compose-up.log" 2>&1
   app_url="http://127.0.0.1:$(dc port app 8080 | awk -F: '{print $NF}')"
   mgmt_url="http://127.0.0.1:$(dc port app 8081 | awk -F: '{print $NF}')"
@@ -169,6 +224,8 @@ for rate in $rates; do
   flag="$run_dir/.sampling"; : > "$flag"
   sample_loop "$flag" "$run_dir" &
   sampler_pid=$!
+  wait_sample_loop "$flag" "$run_dir" &
+  wait_sampler_pid=$!
   k6_start="$(python3 -c 'import time; print(time.time())')"
   killer_pid=""
   if [[ -n "$redis_kill_after" ]]; then
@@ -180,6 +237,7 @@ for rate in $rates; do
   if [[ -n "$killer_pid" ]]; then wait "$killer_pid" 2>/dev/null || true; fi
   k6_end="$(python3 -c 'import time; print(time.time())')"
   rm -f "$flag"; wait "$sampler_pid" 2>/dev/null || true; sampler_pid=""
+  wait "$wait_sampler_pid" 2>/dev/null || true; wait_sampler_pid=""
 
   # Let asynchronous workflow work (recovery worker) converge before the final snapshot.
   nonterminal=-1
@@ -189,6 +247,12 @@ for rate in $rates; do
     sleep 1
   done
   snapshot after "$run_dir/after.txt"
+  explain_hot_update "$run_dir" "$rate"
+  if [[ "$jfr" == "1" ]]; then
+    # 녹화는 정착 구간에 끝난다. 파일이 생길 때까지 잠깐 기다린 뒤 run 디렉터리로 옮긴다.
+    for _ in $(seq 1 40); do [[ -s "$out/hot.jfr" ]] && break; sleep 1; done
+    [[ -s "$out/hot.jfr" ]] && mv "$out/hot.jfr" "$run_dir/app.jfr"
+  fi
   order_psql "SELECT workflow_state || '|' || count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key LIKE '${run_id}-%' GROUP BY workflow_state ORDER BY workflow_state" > "$run_dir/workflow-states.txt"
   printf '%s\n' "$nonterminal" > "$run_dir/nonterminal.txt"
   printf '%s %s\n' "$gate" "${redis_kill_after:-none}" > "$run_dir/gate-mode.txt"
@@ -198,7 +262,8 @@ for rate in $rates; do
   printf '%s\n' "$duration_seconds" > "$run_dir/duration-seconds.txt"
   dc logs --no-color app > "$run_dir/app.log" 2>&1 || true
 grep -ciE 'ERROR|Exception' "$run_dir/app.log" > "$run_dir/app-error-lines.txt" || true
-  dc down -v --remove-orphans >/dev/null 2>&1
+  [[ "$keep_stack" == "1" ]] || dc down -v --remove-orphans >/dev/null 2>&1
+  printf '%s %s\n' "$(date +%s)" "$(uptime | sed 's/.*averages*: //')" > "$run_dir/load-after.txt"
 done
 
 python3 "$repo_root/load-tests/hot-sku-coordinator-report.py" "$out" "$stock"
