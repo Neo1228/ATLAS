@@ -270,6 +270,32 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
+    void staleLeaseTokenCannotFinishOrWriteAfterNewOwnerClaims() throws Exception {
+        INVENTORY_A.enqueue(reserved(UUID.randomUUID()));
+        UUID workflowId = coordinator.submit("lease-fence-" + UUID.randomUUID(),
+                request(UUID.randomUUID(), allocation(LOCATION_A, "lease-fence-sku"))).workflowId();
+        Instant now = clock.instant();
+        UUID staleToken = repository.leaseForClaim(workflowId, now, now.plusSeconds(30));
+        assertThat(staleToken).isNotNull();
+        jdbc.update("UPDATE order_inventory_reservation_workflow SET lease_until = ? WHERE workflow_id = ?",
+                Timestamp.from(now.minusSeconds(1)), workflowId);
+        UUID newToken = repository.leaseForClaim(workflowId, now, now.plusSeconds(30));
+        assertThat(newToken).isNotNull().isNotEqualTo(staleToken);
+
+        // lease가 만료된 옛 owner의 쓰기는 token 조건에서 0행이다.
+        assertThat(repository.finishWorkflow(workflowId, staleToken,
+                LocationReservationWorkflowState.CLAIMED, null, now, now)).isFalse();
+        assertThat(repository.updateLocation(workflowId, staleToken, LOCATION_A,
+                LocationReservationState.CLAIMED, UUID.randomUUID(), null, null, now)).isFalse();
+
+        // 새 owner만 상태를 확정한다.
+        assertThat(repository.finishWorkflow(workflowId, newToken,
+                LocationReservationWorkflowState.CLAIMED, null, now, now)).isTrue();
+        assertThat(repository.findByWorkflowId(workflowId).state())
+                .isEqualTo(LocationReservationWorkflowState.CLAIMED);
+    }
+
+    @Test
     void gateRejectionLeavesNoWorkflowRowAndMakesNoRemoteCall() throws Exception {
         // 재고 admission을 거절하도록 생성자로 주입한 별도 coordinator를 쓴다(공유 빈을 바꾸지 않는다).
         LocationReservationService gated = new LocationReservationServiceImpl(repository, inventoryClient, clock,
