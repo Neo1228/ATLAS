@@ -28,6 +28,16 @@ public final class OrderException extends RuntimeException {
         this.code = Objects.requireNonNull(code, "code");
     }
 
+    private OrderException(Code code, String message, boolean writableStackTrace) {
+        super(message, null, true, writableStackTrace);
+        this.code = Objects.requireNonNull(code, "code");
+    }
+
+    /** 재고 gate처럼 예상된 거절은 스택 추적 비용 없이 409로 변환한다. */
+    public static OrderException conflictWithoutStackTrace(String message) {
+        return new OrderException(Code.CONFLICT, message, false);
+    }
+
     public Code code() {
         return code;
     }

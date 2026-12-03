@@ -304,7 +304,10 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         String key = "gated-" + UUID.randomUUID();
         assertThatThrownBy(() -> gated.submit(key,
                 request(UUID.randomUUID(), allocation(LOCATION_A, "sku-a"))))
-                .isInstanceOf(OrderException.class);
+                .isInstanceOfSatisfying(OrderException.class, exception -> {
+                    assertThat(exception.code()).isEqualTo(OrderException.Code.CONFLICT);
+                    assertThat(exception.getStackTrace()).isEmpty();
+                });
 
         // 확실히 거절될 요청은 durable 쓰기도 원격 호출도 만들지 않는다.
         assertThat(jdbc.queryForObject(
