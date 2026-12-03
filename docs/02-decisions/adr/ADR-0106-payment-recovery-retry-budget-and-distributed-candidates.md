@@ -1,4 +1,4 @@
-# ADR-0106: 결제 복구 창 종료와 분산 후보 보류
+# ADR-0106: 결제 복구 window 종료와 분산 후보 보류
 
 - 상태: Accepted
   - 근거: 사용자 지시 "증거가 탄탄한 업그레이드만 적극 채택"에 따른 에이전트 결정
@@ -19,18 +19,18 @@
 - F1 재현: 기본값(시도 8회, backoff 1초부터 두 배)에서 PayPal 503이 이어지면 8번째 claim에 `NEEDS_REVIEW`
 - F1 수치: 그때까지 기록된 backoff 합 가상 시각 83.1~116.1초, 5회
 - F1 이론 범위: 지터 때문에 63.5~127초
-- ADR-0038 기준: "15분 상한, 24시간 창" 미달
+- ADR-0038 기준: "15분 상한, 24시간 window" 미달
 - 결과: 2분 남짓 넘는 PayPal 장애나 분할이 그 동안의 미확정 결제를 모두 운영자 수작업으로 이관
 - H2: 같은 계수가 처리 중 강제 종료로 버려진 claim도 집계
   - 한도만 올리면 claim마다 프로세스를 죽이는 job도 그만큼 오래 인스턴스 정지
 
 ## 결정
 
-1. **결과를 기록한 재시도는 창(`max-age`, 24시간)이 종료**
+1. **결과를 기록한 재시도는 window(`max-age`, 24시간)이 종료**
    - `max-attempts` 기본값 202로 상향
    - 유도: 지연은 지수값의 절반 이상, 10번째 시도까지 최솟값 합 511.5초, 이후 15분 상한의 절반 450초씩
    - 식: 511.5 + (M−11) × 450 ≥ 86,400, 가장 작은 M = 202
-   - 의미: 시도 한도는 창보다 먼저 닿지 않는 안전 상한
+   - 의미: 시도 한도는 window보다 먼저 닿지 않는 안전 상한
    - 확인: `PaymentRecoveryWorkerTest`가 main 기본값으로 이 관계 검증
    - 시작 시 관계가 깨진 구성: 경고 기록
 2. **결과를 쓰지 못하고 lease가 만료된 claim은 V12 `abandoned_claim_count`로 별도 집계**
@@ -73,19 +73,19 @@
 
 ## 대안과 기각 이유
 
-- 현행 유지(8회): H1 재현, 가상 83.1~116.1초(5회)에 수작업 전환, ADR-0038의 창과 상한 미사용
+- 현행 유지(8회): H1 재현, 가상 83.1~116.1초(5회)에 수작업 전환, ADR-0038의 window과 상한 미사용
 - `max-attempts`만 202: H2, 버려진 claim도 같은 계수라 독이 든 job이 인스턴스를 202번까지 종료
   - 변이 확인: 이 구성은 H3(b) 시험 실패
-- 한도를 PayPal authorization 만료(3일 honor)에 맞춤(F1 원안): 창 24시간이 honor 72시간보다 짧아 창이 먼저 종료
-  - 창이 실제로 쓰이게 된 지금 만료 연동의 추가 보호 0건, `authorization_expires_at`은 이미 검토 목록(V3)
-- 시도 한도 없이 창만: 창 설정 오류(예: 매우 긴 값) 때 상한 소멸
+- 한도를 PayPal authorization 만료(3일 honor)에 맞춤(F1 원안): window 24시간이 honor 72시간보다 짧아 window이 먼저 종료
+  - window이 실제로 쓰이게 된 지금 만료 연동의 추가 보호 0건, `authorization_expires_at`은 이미 검토 목록(V3)
+- 시도 한도 없이 window만: window 설정 오류(예: 매우 긴 값) 때 상한 소멸
   - 202는 기본 구성에서 판정에 끼지 않으면서 상한 유지
 
 ## 결과
 
 - 시험: `PaymentRecoveryRetryBudgetIntegrationTest`(PostgreSQL, 실제 worker, PayPal stub 503, 운영 기본값을 main `application.yml`에서 읽음)
 - 6시간 장애 뒤 회복: 자동 재개
-- 3일 장애: 창에서 `RECOVERY_WINDOW_EXPIRED`(2회)
+- 3일 장애: window에서 `RECOVERY_WINDOW_EXPIRED`(2회)
   - claim 133회, 140회
   - 가상 86,475초, 86,526초
 - 버려진 claim 8회: `ABANDONED_CLAIMS`
@@ -102,7 +102,7 @@
 - 규칙: 사전 등록 규칙은 반증 시 코드나 V12로 수정, 지터 변경 0건
 - 이유 1: 최댓값 18이 상한 30(인스턴스 × batch ÷ poll) 안, 회복 몰림 0건(회복 뒤 5분 최댓값 6)
 - 이유 2: full jitter(지연을 0부터 지수값까지 균등)는 공짜 수정 아님
-  - 지연 최솟값이 약 0이 되어 "202회 = 24시간 창" 유도와 시험 `PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow` 불성립
+  - 지연 최솟값이 약 0이 되어 "202회 = 24시간 window" 유도와 시험 `PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow` 불성립
   - 변경 시 `max-attempts` 재유도 또는 하한 있는 decorrelated jitter가 대안
 - 재검토: 장애 중 PayPal 429 수신
 - 재검토: 동시 미확정 결제가 상한(약 2만 건)에 근접

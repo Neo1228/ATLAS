@@ -81,8 +81,8 @@
   - 이미 결제 제출한 checkout(`PAYMENT_PENDING`): 그대로 매입, 그 주문은 4의 운영자 환불로 반환
 - 판정 질의 횟수: checkout과 결제 제출은 Seller마다 1회, 운영자 환불 1회, 지급 송금은 첫 시도마다 2회(지급 조회와 판정)
 - 성능: 미측정
-- 경쟁 창: 판정과 동작 사이 정지 커밋 미차단
-  - 창 크기: 한 요청 또는 한 worker 시도
+- 경쟁 window: 판정과 동작 사이 정지 커밋 미차단
+  - window 크기: 한 요청 또는 한 worker 시도
   - 그 사이 결제 완료 주문: 운영자 환불 담당
 - 출고 시작 주문: `fulfillment`가 `UNFULFILLED`나 `IN_PROGRESS`가 아닌 주문, 기존 규칙("Refunds not allowed after shipment begins")으로 거절
   - 미종결 이유: 반품 경로가 Seller 수령과 검수를 요구, 정지 Seller에서는 미완료

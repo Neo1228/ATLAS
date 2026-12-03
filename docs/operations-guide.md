@@ -401,9 +401,9 @@ UPDATE payout_operator_account SET revoked_at = now() WHERE account_id = '<opera
   - 풀린 뒤에는 그 시점 간격(최대 약 72분)과 worker 간격 안에 1회 전송
 - 보류 행 보기: `SELECT last_error_code, count(*), min(first_enqueued_at) FROM settlement_payout_dispatch_outbox WHERE status = 'PENDING' AND last_error_code IN ('OPEN_DISPUTE', 'SELLER_ACCOUNT_DISABLED') GROUP BY 1`. 지표 `payout.dispatch.outcomes{result=held}`는 확인 횟수
 - 넘기지 않은 지급(outbox `provider_handoff_at`이 비어 있음, V21): 승인 뒤 `ATLAS_PAYPAL_PAYOUT_WORKER_MAX_HOLD_AGE`(기본 `P60D`)가 지나면 `NEEDS_REVIEW`(`MAX_HOLD_AGE`)
-- 넘긴 이력이 있는 지급: worker가 PayPal 생성 요청 직전에 `provider_handoff_at` 기록. 그 값이나 `provider_batch_id`가 있으면 지금처럼 29일(`MAX_ATTEMPTS_OR_AGE`, `sender_batch_id` 창)
+- 넘긴 이력이 있는 지급: worker가 PayPal 생성 요청 직전에 `provider_handoff_at` 기록. 그 값이나 `provider_batch_id`가 있으면 지금처럼 29일(`MAX_ATTEMPTS_OR_AGE`, `sender_batch_id` window)
 - 판단 기준: 지급 상태(`APPROVED`, `DISPATCHING`)로는 미판단
-- requeue(`POST /api/internal/settlement/payouts/{payoutId}/requeue`)는 `attempt_count`만 0으로 되돌리고 `first_enqueued_at` 미변경. 넘기기 전 지급에서 그 시각은 승인 때 고정한 환율 스냅샷의 나이이고(ADR-0030), 넘긴 이력이 있는 지급에서는 `sender_batch_id` 창의 시작(ADR-0118 결정 7)
+- requeue(`POST /api/internal/settlement/payouts/{payoutId}/requeue`)는 `attempt_count`만 0으로 되돌리고 `first_enqueued_at` 미변경. 넘기기 전 지급에서 그 시각은 승인 때 고정한 환율 스냅샷의 나이이고(ADR-0030), 넘긴 이력이 있는 지급에서는 `sender_batch_id` window의 시작(ADR-0118 결정 7)
   - 이미 나이 한도에 닿은 지급: requeue는 409로 거절, 행, 나이, 감사 기록 미변경
   - 메시지(넘기기 전): "Payout FX snapshot is older than the unsent payout age limit …"
   - 메시지(넘긴 이력): "Payout may have reached PayPal and is past its age limit …"
@@ -666,11 +666,11 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 - Worker 기본 활성화: `ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true`
   - 주기: initial delay 30초, poll 1초, batch 최대 10건(각 작업은 개별 claim), lease 60초
   - backoff: 1초부터 두 배씩, 15분 상한
-  - 복구 창: 24시간(`ATLAS_PAYMENT_RECOVERY_MAX_AGE`)
+  - 복구 window: 24시간(`ATLAS_PAYMENT_RECOVERY_MAX_AGE`)
   - 조정: `ATLAS_PAYMENT_RECOVERY_*` 환경 변수
 - 재시도 한도(ADR-0106, EXP-117)
-  - 결과 기록 재시도(PayPal 503, 연결 실패, 결과 불명): 24시간 창 종료
-  - 전체 claim 상한: `ATLAS_PAYMENT_RECOVERY_MAX_ATTEMPTS`(기본 202). 그 창보다 먼저 닿지 않도록 맞춘 값
+  - 결과 기록 재시도(PayPal 503, 연결 실패, 결과 불명): 24시간 window 종료
+  - 전체 claim 상한: `ATLAS_PAYMENT_RECOVERY_MAX_ATTEMPTS`(기본 202). 그 window보다 먼저 닿지 않도록 맞춘 값
   - 폐기 claim: 결과를 쓰지 못하고 lease가 만료된 claim(인스턴스 강제 종료, 60초 넘는 정지)은 `ATLAS_PAYMENT_RECOVERY_MAX_ABANDONED_CLAIMS`(기본 8)에서 멈추고 `last_error_code = ABANDONED_CLAIMS`로 `NEEDS_REVIEW` 상태
   - 확인: 이 코드가 보이면 그 job이 처리 중 프로세스를 죽이는지 로그(`Payment recovery failed`, OOM, 재시작)부터 확인
   - 롤백: 운영자 requeue는 두 계수를 모두 0으로
@@ -681,7 +681,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
     - 주문 생성 재시도는 job당 1회, authorize, capture까지 이어지는 job은 최대 3~4회이므로 그만큼 배수 적용
   - 측정: 1,000건이 동시에 미확정이 된 1시간 장애(EXP-117 H10, 시간 12배 압축)에서 최댓값 초당 18회
     - 회복 뒤 5분 최댓값 6회. 모두 처리까지 약 15분(잠금 아래 재실행)
-  - 경고: 시작할 때 `max-attempts`가 창보다 먼저 소진되는 구성이면 `Payment recovery max-attempts=... is exhausted ...` 기록
+  - 경고: 시작할 때 `max-attempts`가 window보다 먼저 소진되는 구성이면 `Payment recovery max-attempts=... is exhausted ...` 기록
 - 되돌리기: `ATLAS_PAYMENT_RECOVERY_MAX_ATTEMPTS=8`이면 예전처럼 약 83~116초(가상 시각, EXP-117 H1)에 모든 미확정 결제가 `NEEDS_REVIEW`로 이동. V12 열(`abandoned_claim_count`)은 지우지 않아도 (예전 코드는 읽지 않는다)
 - 승인 화면 이탈 대비
   - 기록: 승인 대기 진입 시 `payment_attempt.approval_expires_at` 기록(`ATLAS_PAYMENT_APPROVAL_TTL`, 기본 `PT30M`)
@@ -692,7 +692,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 - id 보관 기간(ADR-0108, EXP-119)
   - 재시도: 처음 만든 `PayPal-Request-Id`로 다시 전송. 중복 흡수는 PayPal의 id 기억 기간뿐(환불 45일, Orders v2 주문 생성, authorize 6시간)
   - 다중 인스턴스: 같은 결제의 capture가 같은 id로 두 번 나갈 가능성(EXP-118: 요청 id 100개에 110~126건)
-  - 장기 미해결 환불: 첫 요청(`payment_refund_operation.created_at`) 뒤 30일이 지나면 재전송 미실행. 로그 `PayPal refund was not resent`, job은 창 끝에 `NEEDS_REVIEW`
+  - 장기 미해결 환불: 첫 요청(`payment_refund_operation.created_at`) 뒤 30일이 지나면 재전송 미실행. 로그 `PayPal refund was not resent`, job은 window 끝에 `NEEDS_REVIEW`
     - requeue해도 PayPal 미호출. PayPal 대시보드에서 그 capture의 환불 내역을 확인해 결제 담당에게 전달
     - 종료: `POST /api/internal/payment/refunds/{refundOperationId}/resolve-expired`(ADR-0115 2절). 찾으면 `{"outcome":"COMPLETED","providerRefundId":"<PayPal refund id>"}`, 없으면 `{"outcome":"FAILED","providerRefundNotFound":true}`
     - 경계: 지급 운영자 경계(계정 JWT, `payout_operator_account`, MFA 세션) 사용, `atlas.settlement.payout.operator.enabled`로 활성
@@ -1448,7 +1448,7 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
   - 거절: 한 주체에 동시 시도가 `ATLAS_AUTH_THROTTLE_SUBJECT_LIMIT`(기본 10)을 넘으면 넘는 몫은 비밀번호가 맞아도 401
     - 조건: 한도만큼의 시도가 동시에 검증 중일 때만 발생. 검증 중이던 시도가 성공하면 카운터가 지워져 재시도 통과(EXP-118 H1f: 15건 동시에 5건 거절, 250 ms 뒤 재시도로 5건 모두 성공)
   - 클라이언트: 같은 계정으로 동시에 여러 번 로그인하는 클라이언트(공유 계정 자동화 등)는 401 뒤 잠깐 쉬고 한 번 재시도
-  - 잔존: 인스턴스가 검증 중에 죽으면 그 시도의 예약이 남아 다음 성공 로그인이나 창 끝(`ATLAS_AUTH_THROTTLE_WINDOW`, 기본 15분)까지 한도를 그만큼 감소
+  - 잔존: 인스턴스가 검증 중에 죽으면 그 시도의 예약이 남아 다음 성공 로그인이나 window 끝(`ATLAS_AUTH_THROTTLE_WINDOW`, 기본 15분)까지 한도를 그만큼 감소
   - 해제: 운영자가 풀어야 하면 성공 로그인과 같은 효과로 `DELETE FROM auth_subject_bucket WHERE subject_key = encode(sha256(convert_to(lower(trim(<email>)), 'UTF8')), 'hex') AND scope = 'LOGIN'`
 - **반복 검증 하네스.** 위 전제와 장애 4종(DB stop/restart, Redis stop/restart, PayPal timeout/5xx, rolling restart)의 반복 검증: `load-tests/chaos/`
   - 구성: 앱 JVM 2대, 위치 서비스 JVM 2대, PostgreSQL 3개, Redis, PayPal stub, Prometheus
@@ -1556,7 +1556,7 @@ Admission ticket 만료는 keyset cursor bounded sweep
 - 별도 failure domain 증거: DB VM/계정/region과 backup target이 공유하지 않는 장애 도메인, 그리고 검증 방법
 - 인증 주입 방법: workload identity, 단기 자격 증명 또는 repo 밖 secret mount 중 승인된 수단과 test VM에서의 접근 허가
 - 보존 기간(일) / 보존할 base backup 수 / 월 저장 / 요청 / egress 비용 상한과 통화 / 비용 승인자
-- 현재 workload로 추정한 WAL bytes/day 또는 이를 안전하게 측정할 소유자와 승인된 측정 창
+- 현재 workload로 추정한 WAL bytes/day 또는 이를 안전하게 측정할 소유자와 승인된 측정 window
 
 - 선택지
   - (A) 이미 운영 중인 managed object-storage endpoint를 pgBackRest/WAL-G repository로 사용

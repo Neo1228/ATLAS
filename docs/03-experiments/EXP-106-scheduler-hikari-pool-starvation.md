@@ -31,22 +31,22 @@
 - 수준 정의: 호스트 공유로 용량 변동, 고정 도착률 기준
 - 수준: 낮음 20 req/s, 용량 부근 60 req/s, 크게 초과 200 req/s
   - 도구: k6 `constant-arrival-rate`, 30초
-  - 추가: worker 켬 조건의 부하 없음(idle) 30초 창
+  - 추가: worker 켬 조건의 부하 없음(idle) 30초 window
 - 조건: worker 켬(모든 worker·event relay 켬) 대 끔(위 속성으로 모두 끔), 반복 5회, 반복마다 조건 순서 교차와 새 JVM 시작, 10초 워밍업(20 req/s) 폐기
-- 표집: 창마다 1 Hz `/actuator/prometheus?includedNames=…`
+- 표집: window마다 1 Hz `/actuator/prometheus?includedNames=…`
   - 항목: Hikari active, idle, pending, timeout, `tasks.scheduled.execution`의 `code.namespace`별 횟수, worker별 실패 counter
   - 스레드: 2초마다 `jcmd <pid> Thread.print`, 이름 접두사별 계수와 스택 `HikariPool.getConnection` 스레드 계수
 - 정의: 성공 반복 = `tasks.scheduled.execution` 횟수 − worker 실패 counter, 정지 구간 = 성공 반복 사이 간격 3초 초과, 정지 초 = 그 간격 합(1초 해상도), 요청 결과는 k6 counter로 2xx / 503 / 그 밖의 5xx / reset(`error_code` 12xx) / 시간 초과 / 그 밖 구분
 - 음성 대조군(탐지기 반응): 다른 세션의 `product` 테이블 `ACCESS EXCLUSIVE` 잠금 25초와 같은 요청 흘림 시 요청 10개가 연결 점유/잠금 대기로 풀 고갈, dump의 `HikariPool.getConnection` 대기 스레드/timeout counter 확인
-- 교란: 이 호스트의 다른 에이전트(S4) 컨테이너 장애 실험 동시 실행, 창마다 `uptime` 부하 평균 기록, 시간 값은 맥락/결론은 개수/불변식, 표집(스크레이프와 `jcmd` safepoint)과 k6도 같은 호스트 부하
+- 교란: 이 호스트의 다른 에이전트(S4) 컨테이너 장애 실험 동시 실행, window마다 `uptime` 부하 평균 기록, 시간 값은 맥락/결론은 개수/불변식, 표집(스크레이프와 `jcmd` safepoint)과 k6도 같은 호스트 부하
 
 ## 가설과 반증 조건 (실행 전 등록)
 
 | # | 가설 | 반증 조건 | 지표 | 결정 |
 |---|---|---|---|---|
-| H1 | 낮음(20 req/s)·idle의 worker 무굶음: 켬 조건 낮음 5개 창의 worker 실패 0건, 2xx 비율 99% 이상, 정지 초 0 | 낮음 창 5개 중 2개 이상의 worker 실패 1건 이상 또는 정지 초 > 0 | worker별 실패 counter, 정지 초, k6 2xx | 반증 시 기준선 불안정 전제와 아래 가설 해석의 단서 |
-| H2 | worker의 0 굶음(굶음 결함 0): 크게 초과(200 req/s) 켬 5개 창 모두 모든 worker 성공 반복 1건 이상, 요청 2xx 지속 중 10초 이상 정지 구간 0. 기대 근거(검증 대상, 확인된 사실 아님): Hikari의 대기 스레드 공정 모드 `SynchronousQueue` 줄 세우기와 worker/요청의 동일 순서 연결 추정, 유휴 연결 직접 탈취 경로로 엄밀한 FIFO 아님 | 창 하나라도 worker 정지 구간 10초 이상과 그 구간 2xx 지속(굶음 결함) | 정지 초와 최장 정지 구간(worker별), 같은 구간의 2xx 건수 | 반증 시 결함으로 최소 수정/PostgreSQL 회귀 시험(수정 전 실패, 수정 후 통과 확인), 성립 시 "굶음 결함 없음"의 개수 근거와 설정 유지 |
-| H3 | worker의 포화 시 `getConnection` 시간 초과 경험(진행 지연, 정지 0): 크게 초과 켬 5개 창 중 4개 이상의 worker 실패 1건 이상 | 창 3개 이상의 worker 실패 0건과 Hikari timeout > 0 | worker 실패 counter, `hikaricp.connections.timeout` | 반증 시 worker의 요청 대비 연결 우위로 dump 원인 확인 |
+| H1 | 낮음(20 req/s)·idle의 worker 무굶음: 켬 조건 낮음 5개 window의 worker 실패 0건, 2xx 비율 99% 이상, 정지 초 0 | 낮음 window 5개 중 2개 이상의 worker 실패 1건 이상 또는 정지 초 > 0 | worker별 실패 counter, 정지 초, k6 2xx | 반증 시 기준선 불안정 전제와 아래 가설 해석의 단서 |
+| H2 | worker의 0 굶음(굶음 결함 0): 크게 초과(200 req/s) 켬 5개 window 모두 모든 worker 성공 반복 1건 이상, 요청 2xx 지속 중 10초 이상 정지 구간 0. 기대 근거(검증 대상, 확인된 사실 아님): Hikari의 대기 스레드 공정 모드 `SynchronousQueue` 줄 세우기와 worker/요청의 동일 순서 연결 추정, 유휴 연결 직접 탈취 경로로 엄밀한 FIFO 아님 | window 하나라도 worker 정지 구간 10초 이상과 그 구간 2xx 지속(굶음 결함) | 정지 초와 최장 정지 구간(worker별), 같은 구간의 2xx 건수 | 반증 시 결함으로 최소 수정/PostgreSQL 회귀 시험(수정 전 실패, 수정 후 통과 확인), 성립 시 "굶음 결함 없음"의 개수 근거와 설정 유지 |
+| H3 | worker의 포화 시 `getConnection` 시간 초과 경험(진행 지연, 정지 0): 크게 초과 켬 5개 window 중 4개 이상의 worker 실패 1건 이상 | window 3개 이상의 worker 실패 0건과 Hikari timeout > 0 | worker 실패 counter, `hikaricp.connections.timeout` | 반증 시 worker의 요청 대비 연결 우위로 dump 원인 확인 |
 | H4 | worker의 요청 성공 무영향: 같은 수준의 켬 대 끔 2xx 건수 동일 분포. 근거: idle 10개 스레드 질의의 풀 용량 대비 1% 안팎(초당 약 40건 × 수 ms) | 한 수준의 켬 2xx 중앙값 끔 대비 5% 초과 하락과 정확 Mann-Whitney 양측 p < 0.05(n = 5 대 5) | k6 2xx, 503 건수, 켬/끔의 `pg_stat_database` 트랜잭션 수 차이 | 반증 시 영향 크기 기록과 worker 간격/풀 분리 대안 비교 |
 | H5 | 탐지기 유효(음성 대조군): 연결 점유 시 dump 표본의 90% 이상 `http-nio` 스레드 `HikariPool.getConnection` 대기, `hikaricp.connections.timeout` 증가, worker 스레드 대기 표본 1개 이상 | 위 중 하나라도 불일치 | 접두사별 막힌 스레드 수, timeout counter, worker 실패 counter | 반증 시 탐지기 신뢰 불가로 H1~H4의 dump 기반 해석 폐기·counter만 사용 |
 | H6 | 스레드 수 주장 일치: 켬 조건 워밍업 뒤 dump의 `atlas-scheduler` 4, `atlas-payment-recovery` 1, `atlas-order-inventory-recovery` 3, `atlas-paypal-webhook-retry` 1, `atlas-order-inventory-event-relay` 1, 끔 조건의 복구 풀 스레드(결제, 예약, webhook, relay) 0 | 개수 불일치 | dump 접두사별 스레드 수 | 불일치 시 문서·코드 주석의 "10 스레드" 정정 |
@@ -73,7 +73,7 @@
 
 - 실패 시나리오:
   - (1) 공유 호스트 부하의 2xx 반복 간 폭 확대로 H4 구별 불가 → 폭 기록·켬/끔 겹침 결론, 구별 불가 시 "측정함, 호스트가 폭을 만듦" 종결
-  - (2) 경량 요청의 풀 비포화 → 예비 측정의 503 요청 선정, 창마다 Hikari pending·timeout 최댓값 기록
+  - (2) 경량 요청의 풀 비포화 → 예비 측정의 503 요청 선정, window마다 Hikari pending·timeout 최댓값 기록
   - (3) 표집의 앱 교란 → 켬·끔 동일 표집 적용
 - 되돌리기: 문서 전용 변경은 PR revert, 결함 수정 포함 시 해당 커밋 revert
 - 되돌리기: 문서만의 변경이면 PR revert. 결함 수정이 들어가면 해당 커밋 revert
@@ -81,13 +81,13 @@
 ## 실행 편차 (사전 등록과 달라진 점, 실행 중 발견 순서)
 
 1. **스크레이프의 풀 사용(음성 대조군 발견).** 사전 등록의 1 Hz Prometheus 스크레이프 counter 기반 worker 진행 측정, 그러나 `/actuator/prometheus`의 gauge(`PaymentRecoveryService.metricsSnapshot` 등)가 풀 연결을 빌려 풀 포화 시 스크레이프 실패·수 초 지연(관찰 효과 표). 변경: worker 진행 1차 지표를 비풀 경로로 교체, 별도 연결(`psql`)의 1초마다 `pg_stat_statements.calls` worker 표별 읽기와 표별 statement 호출 수 무증가 구간의 "무진행" 집계, 사전 등록 counter 기반 값(성공, 실패 반복)은 스크레이프 성공 시점 사이 값으로 유지
-2. **관찰 효과 감소 프로토콜 B 추가.** 프로토콜 A(1 Hz 스크레이프 + 2초 `jcmd`)의 풀 점유가 요청/worker 교란 가능, B는 스크레이프를 창 시작/부하 끝/창 끝 3회로 제한(`jcmd`/DB 쪽 관측 유지)하고 mid/high만 실행, 1차 결과는 B
-3. **호스트 잠금.** 첫 실행(A, B 일부)은 호스트 잠금 없이 다른 에이전트의 장애 실험(5개 라벨 스택, load1 15~58)과 중첩. 부모 지시의 잠금(`measure-lock.sh`) 하 B 재실행, 잠금 없는 A는 전 창 오염 표시·"이전 실행" 표만 사용, 그 사이 B 2회(표집기 `dump_loop` 오류의 덤프 0 창 6개, 잠금 없는 load1 29~58 중단 9개 창)는 표 제외
-4. **A 표집기의 `psql` 관찰자 잔존(내 버그).** `pgs.sql`(`\watch 1`) 실행 `psql`의 창 종료 시 `docker exec` 클라이언트만 종료·컨테이너 내부 `psql` 잔존
+2. **관찰 효과 감소 프로토콜 B 추가.** 프로토콜 A(1 Hz 스크레이프 + 2초 `jcmd`)의 풀 점유가 요청/worker 교란 가능, B는 스크레이프를 window 시작/부하 끝/window 끝 3회로 제한(`jcmd`/DB 쪽 관측 유지)하고 mid/high만 실행, 1차 결과는 B
+3. **호스트 잠금.** 첫 실행(A, B 일부)은 호스트 잠금 없이 다른 에이전트의 장애 실험(5개 라벨 스택, load1 15~58)과 중첩. 부모 지시의 잠금(`measure-lock.sh`) 하 B 재실행, 잠금 없는 A는 전 window 오염 표시·"이전 실행" 표만 사용, 그 사이 B 2회(표집기 `dump_loop` 오류의 덤프 0 window 6개, 잠금 없는 load1 29~58 중단 9개 window)는 표 제외
+4. **A 표집기의 `psql` 관찰자 잔존(내 버그).** `pgs.sql`(`\watch 1`) 실행 `psql`의 window 종료 시 `docker exec` 클라이언트만 종료·컨테이너 내부 `psql` 잔존
    - 결과: A 종료 시 유휴 관찰 연결 38개(`pg_terminate_backend` 정리), 관찰자의 초당 1회 짧은 질의
-   - 영향: 창 후반 DB 쪽 잔부하 누적으로 A의 DB 쪽 값은 반복 간 비교 제외
+   - 영향: window 후반 DB 쪽 잔부하 누적으로 A의 DB 쪽 값은 반복 간 비교 제외
    - 수정: `application_name` 정리 줄 추가와 B의 그 판 사용
-5. `idle`·`low` 창: A 전용(잠금 하 재측정은 시간 예산으로 미실시), A의 `idle`은 worker 켬 조건 전용(끔은 빈 창)
+5. `idle`·`low` window: A 전용(잠금 하 재측정은 시간 예산으로 미실시), A의 `idle`은 worker 켬 조건 전용(끔은 빈 window)
 
 ## 결과
 
@@ -95,7 +95,7 @@
 - 폴링 worker 5개: 결제 복구, 체크아웃 완료, 예약 복구, 재입고 복구, webhook 재시도
   - 주기: 각 `fixedDelay` PT1S, event relay는 PT0.2S 별도 집계
 - 무진행: 그 worker 군 표의 statement 호출 수(DB 쪽 `pg_stat_statements.calls`) 무증가 연속 구간, 3초 초과 구간만 "정지" 합산
-- 값 표기: 중앙값 [최소-최대], 창 30초
+- 값 표기: 중앙값 [최소-최대], window 30초
 - "오염": 부모 규약(load1 > 12 또는 다른 라벨 스택 중첩)
 
 ### 1차: 잠금을 잡고 돈 프로토콜 B (worker 켬 대 끔, 반복마다 JVM 새로 시작)
@@ -107,12 +107,12 @@
 | worker 끔 | 200 | 5 | 5696 [4747-6001] | 5611 [292-6001] | 85 [0-164] | 0 [0-4291] | 0 [0-0] | 85 [0-841] | 10.7 [4.7-33.6] |
 | worker 켬 | 200 | 5 | 5079 [5002-6001] | 2333 [1977-6001] | 70 [0-108] | 2638 [0-2920] | 0 [0-0] | 243 [0-367] | 18.5 [7.8-47.2] |
 
-| 수준(req/s) | n | 폴링 worker 5개 성공 반복(창 안) | 폴링 worker 5개 실패 반복 | worker 질의 호출/s(DB, 6군) | worker 군별 최장 무진행(초) | 3초 넘는 무진행 합(초, 5군) | 부하 끝난 뒤 첫 진행(초) | Tomcat 스레드 getConnection 대기(덤프 평균) | atlas-* 스레드 getConnection 대기(덤프 평균) | atlas-* 대기 덤프/전체 |
+| 수준(req/s) | n | 폴링 worker 5개 성공 반복(window 안) | 폴링 worker 5개 실패 반복 | worker 질의 호출/s(DB, 6군) | worker 군별 최장 무진행(초) | 3초 넘는 무진행 합(초, 5군) | 부하 끝난 뒤 첫 진행(초) | Tomcat 스레드 getConnection 대기(덤프 평균) | atlas-* 스레드 getConnection 대기(덤프 평균) | atlas-* 대기 덤프/전체 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 60 | 5 | 162 [137-165] | 0 [0-8] | 26.6 [20.2-27.8] | 2.0 [1.1-5.0] | 0.0 [0.0-5.0] | 1.8 [1.7-1.9] | 0.0 [0.0-5.8] | 0.00 [0.00-1.06] | 4/76 |
 | 200 | 5 | 134 [132-162] | 9 [0-14] | 9.6 [8.7-26.0] | 3.1 [2.0-5.0] | 4.0 [0.0-12.1] | 2.7 [1.5-3.7] | 27.2 [4.3-30.5] | 3.00 [0.47-3.17] | 64/86 |
 
-켬 조건 60 req/s 창별:
+켬 조건 60 req/s window별:
 
 | 반복 | 2xx | 503 | Hikari 시간 초과 | 폴링 worker 성공/실패 | 최장 무진행(초) | worker 최소 성공 | load1 | 다른 라벨 스택 | 오염 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -132,7 +132,7 @@
 | 4 | 2.0 | 2.0 | 2.0 | 1.1 | 1.1 | 1.1 | 2.0 |
 | 5 | 2.0 | 1.2 | 2.0 | 1.2 | 2.0 | 2.0 | 3.0 |
 
-켬 조건 200 req/s 창별:
+켬 조건 200 req/s window별:
 
 | 반복 | 2xx | 503 | Hikari 시간 초과 | 폴링 worker 성공/실패 | 최장 무진행(초) | worker 최소 성공 | load1 | 다른 라벨 스택 | 오염 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -160,7 +160,7 @@
 | 2 | 13 | 1147 | 1341.0 | 11/11 | 26.5 | 10/11 | 3.73, 7 | 94.0 | 21.3 |
 | 3 | 10 | 1151 | 1333.0 | 10/11 | 27.1 | 11/11 | 3.73, 5 | 94.0 | 21.4 |
 
-### 이전 실행: 잠금 없이 돈 프로토콜 A (전 창 load1 > 12로 오염 표시, 반복 4회)
+### 이전 실행: 잠금 없이 돈 프로토콜 A (전 window load1 > 12로 오염 표시, 반복 4회)
 
 - 맥락용, `idle`·`low` 수준은 이 표 전용
 
@@ -173,16 +173,16 @@
 | worker 끔 | 200 | 4 | 4749 [4736-4806] | 420 [24-897] | 178 [65-371] | 4151 [3844-4341] | 0 [0-0] | 1627 [371-2558] | 21.3 [16.2-27.0] |
 | worker 켬 | 200 | 4 | 4726 [4720-4740] | 248 [130-352] | 246 [201-314] | 4231 [4169-4296] | 0 [0-0] | 1335 [623-3055] | 21.3 [16.9-32.8] |
 
-| 수준(req/s) | n | 폴링 worker 5개 성공 반복(창 안) | 폴링 worker 5개 실패 반복 | worker 질의 호출/s(DB, 6군) | worker 군별 최장 무진행(초) | 3초 넘는 무진행 합(초, 5군) | 부하 끝난 뒤 첫 진행(초) | Tomcat 스레드 getConnection 대기(덤프 평균) | atlas-* 스레드 getConnection 대기(덤프 평균) | atlas-* 대기 덤프/전체 |
+| 수준(req/s) | n | 폴링 worker 5개 성공 반복(window 안) | 폴링 worker 5개 실패 반복 | worker 질의 호출/s(DB, 6군) | worker 군별 최장 무진행(초) | 3초 넘는 무진행 합(초, 5군) | 부하 끝난 뒤 첫 진행(초) | Tomcat 스레드 getConnection 대기(덤프 평균) | atlas-* 스레드 getConnection 대기(덤프 평균) | atlas-* 대기 덤프/전체 |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 0 | 4 | 146 [142-146] | 0 [0-0] | 36.1 [35.7-37.3] | 1.8 [1.2-2.0] | 0.0 [0.0-0.0] | 1.2 [1.2-1.5] | 0.0 [0.0-0.0] | 0.00 [0.00-0.07] | 1/60 |
 | 20 | 4 | 147 [141-150] | 2 [0-3] | 33.1 [31.6-35.4] | 2.5 [1.9-3.2] | 0.0 [0.0-3.2] | 1.5 [1.2-1.9] | 0.5 [0.2-0.6] | 0.37 [0.12-0.75] | 8/62 |
 | 60 | 4 | 123 [97-150] | 4 [0-24] | 25.3 [15.0-34.8] | 3.0 [2.0-7.7] | 6.0 [0.0-26.1] | 1.7 [1.3-1.9] | 8.9 [0.8-14.9] | 1.80 [0.07-2.50] | 30/61 |
 | 200 | 4 | 61 [10-88] | 54 [20-93] | 6.0 [1.7-9.9] | 9.5 [8.0-15.1] | 46.0 [13.0-144.1] | 6.7 [1.5-15.0] | 30.1 [30.0-30.6] | 3.64 [3.56-4.06] | 72/72 |
 
-프로토콜 A의 1 Hz 필터 스크레이프(`/actuator/prometheus?includedNames=...`, 5초 제한)가 부하 창(k6 구간) 안에서 성공했는지:
+프로토콜 A의 1 Hz 필터 스크레이프(`/actuator/prometheus?includedNames=...`, 5초 제한)가 부하 window(k6 구간) 안에서 성공했는지:
 
-| 조건 | 수준 | 창 수 | 창당 시도 | 창당 실패(5초 초과) | 성공한 스크레이프의 소요 중앙값(초, 창별) | 최대(초, 창별) |
+| 조건 | 수준 | window 수 | window당 시도 | window당 실패(5초 초과) | 성공한 스크레이프의 소요 중앙값(초, window별) | 최대(초, window별) |
 |---|---|---|---|---|---|---|
 | worker 켬 | idle | 4 | [30, 30, 29, 30] | [0, 0, 0, 0] | [0.07, 0.12, 0.08, 0.07] | [0.28, 0.46, 0.34, 0.26] |
 | worker 끔 | low | 4 | [30, 30, 31, 30] | [0, 0, 0, 0] | [0.02, 0.01, 0.01, 0.02] | [0.05, 0.02, 0.03, 0.05] |
@@ -195,12 +195,12 @@
 
 ## 오염 분류와 헤드라인 (부모 규약: load1 > 12 또는 다른 라벨 스택과 겹침이면 오염, 헤드라인에서 제외)
 
-- 1차 창(B, 잠금 하) 20개 중 규약 충족 깨끗한 창 0개, 다른 에이전트 라벨 스택(`ds`) 1개의 모든 창 중첩(창마다 `measure-lock.sh status` 기록), load1 4.7~54(창 시작 시점 1분 평균으로 직전 창 부하 혼입)
-- 이 문서의 모든 개수는 오염 창 값, 헤드라인 "깨끗한 값" 0건, 판정/주장 표의 전제: 부하 시간 비의존 구조 값(스레드 개수)만 `confirmed`, 시간/용량 의존 값은 `local-only` 또는 `not confirmed`
-- 1차 표 제외: 잠금 없는 A 31개 창(전부 load1 > 12, 5개 라벨 스택 중첩), 중단 B 일부, `dump_loop` 오류 6개 창(A는 위 "이전 실행" 표의 오염 표시 전용)
-- 참고: load1 ≤ 12 창 7개 별도 집계(그래도 `ds` 스택 중첩, n 소규모로 비교 미사용):
+- 1차 window(B, 잠금 하) 20개 중 규약 충족 깨끗한 window 0개, 다른 에이전트 라벨 스택(`ds`) 1개의 모든 window 중첩(window마다 `measure-lock.sh status` 기록), load1 4.7~54(window 시작 시점 1분 평균으로 직전 window 부하 혼입)
+- 이 문서의 모든 개수는 오염 window 값, 헤드라인 "깨끗한 값" 0건, 판정/주장 표의 전제: 부하 시간 비의존 구조 값(스레드 개수)만 `confirmed`, 시간/용량 의존 값은 `local-only` 또는 `not confirmed`
+- 1차 표 제외: 잠금 없는 A 31개 window(전부 load1 > 12, 5개 라벨 스택 중첩), 중단 B 일부, `dump_loop` 오류 6개 window(A는 위 "이전 실행" 표의 오염 표시 전용)
+- 참고: load1 ≤ 12 window 7개 별도 집계(그래도 `ds` 스택 중첩, n 소규모로 비교 미사용):
 
-| 창 | load1 | 다른 라벨 스택 | 2xx | 503 | 클라이언트 시간 초과 | Hikari 시간 초과 | 폴링 worker 성공/실패 | 최장 무진행(초) |
+| window | load1 | 다른 라벨 스택 | 2xx | 503 | 클라이언트 시간 초과 | Hikari 시간 초과 | 폴링 worker 성공/실패 | 최장 무진행(초) |
 |---|---|---|---|---|---|---|---|---|
 | off-high-1 | 10.70 | dsx1 | 4806 | 130 | 560 | 134.0 | - | - |
 | off-high-3 | 7.92 | dsx1 | 6000 | 0 | 0 | 0.0 | - | - |
@@ -214,41 +214,41 @@
 
 | # | 판정 | 근거(개수) |
 |---|---|---|
-| H1 낮음/idle의 worker 정지 0 | ✗ 반증(오염 A, 잠금 하 재측정 0건) | idle 4창의 worker 실패 0/정지 0, 낮음(20 req/s) 4창 중 2창의 worker 실패 5건/3건(요청 503 7건/5건, load1 22~42), 반증 조건(5창 중 2창 이상)의 같은 비율 충족, 이 호스트의 20 req/s 풀 포화 창이라는 뜻으로 worker 탓 근거 0, 잠금 하 재측정은 시간 예산으로 미실시(범위 밖 결정, 재검토 조건은 결정 절) |
-| H2 worker의 0 굶음/10초 초과 정지 0 | B: 반증 0건(local-only), A: ✗ 반증 | 잠금 하 B 켬 10창(mid 5, high 5, 이 중 Hikari 시간 초과 포화 창 6개)의 최장 무진행 5초(10초 이상 0창), worker별 최소 성공 반복 20회/30초, 초점 실행 3창도 0창. 잠금 없는 A는 high 4창 중 2창(15.1초, 10.0초)의 10초 이상 무진행과 그 창의 2xx 지속(130건, 238건). A/B 차이는 A의 풀 안 1 Hz 스크레이프와 큰 호스트 부하 중 원인 미분리(원인 미확정), 어느 창에서도 worker의 0 굶음 0건(A 최소 성공 반복 1회) |
-| H3 worker의 포화 시 `getConnection` 시간 초과 경험 | ✓ 성립 | B high 켬 5창의 폴링 worker 실패 반복 [3.0, 9.0, 0.0, 11.0, 14.0](4창 1건 이상), 반증 조건(실패 0·Hikari 시간 초과 > 0 창 3개 이상) 0창, 시간 초과 0 창(3번)의 실패 0 |
+| H1 낮음/idle의 worker 정지 0 | ✗ 반증(오염 A, 잠금 하 재측정 0건) | idle 4window의 worker 실패 0/정지 0, 낮음(20 req/s) 4window 중 2window의 worker 실패 5건/3건(요청 503 7건/5건, load1 22~42), 반증 조건(5window 중 2window 이상)의 같은 비율 충족, 이 호스트의 20 req/s 풀 포화 window이라는 뜻으로 worker 탓 근거 0, 잠금 하 재측정은 시간 예산으로 미실시(범위 밖 결정, 재검토 조건은 결정 절) |
+| H2 worker의 0 굶음/10초 초과 정지 0 | B: 반증 0건(local-only), A: ✗ 반증 | 잠금 하 B 켬 10window(mid 5, high 5, 이 중 Hikari 시간 초과 포화 window 6개)의 최장 무진행 5초(10초 이상 0window), worker별 최소 성공 반복 20회/30초, 초점 실행 3window도 0window. 잠금 없는 A는 high 4window 중 2window(15.1초, 10.0초)의 10초 이상 무진행과 그 window의 2xx 지속(130건, 238건). A/B 차이는 A의 풀 안 1 Hz 스크레이프와 큰 호스트 부하 중 원인 미분리(원인 미확정), 어느 window에서도 worker의 0 굶음 0건(A 최소 성공 반복 1회) |
+| H3 worker의 포화 시 `getConnection` 시간 초과 경험 | ✓ 성립 | B high 켬 5window의 폴링 worker 실패 반복 [3.0, 9.0, 0.0, 11.0, 14.0](4window 1건 이상), 반증 조건(실패 0·Hikari 시간 초과 > 0 window 3개 이상) 0window, 시간 초과 0 window(3번)의 실패 0 |
 | H4 worker의 요청 성공 무영향 | 반증 0건, 구별 0건(not confirmed) | mid 2xx 중앙값 켬 1800 대 끔 1800(p=1.00, n=5 대 5), high 켬 2333 대 끔 5611(−58%, 정확 Mann-Whitney p=0.75), 같은 조건의 high 2xx 292~6001 변동(끔 [4806, 292, 6000, 6001, 5611], 켬 [5783, 1977, 6001, 2070, 2333])으로 호스트 용량 편차의 조건 차이 초과, 반증 조건(5% 초과 하락·p<0.05) 미충족과 검정력 0 |
 | H5 탐지기 유효(음성 대조군) | ✓ 성립 | 잠금 하 n=3, 연결 점유 22초: Tomcat 스레드 `getConnection` 대기 덤프 31/33, atlas-* 스레드 대기 덤프 30/33, Hikari 시간 초과 [1344.0, 1341.0, 1333.0], 2xx ['5', '13', '10'], worker 폴링 실패 합 ['91.0', '94.0', '94.0'](성공 ['0.0', '0.0', '0.0']은 worker별 최소 성공), 최장 무진행 ['21.0', '21.3', '21.4']초(점유 22초 일치) |
-| H6 스레드 수 | ✓ 성립 | 켬 mid·high 10창 모두(`10`/10) `atlas-scheduler` 4, `atlas-payment-recovery` 1, `atlas-order-inventory-recovery` 3, `atlas-paypal-webhook-retry` 1, `atlas-order-inventory-event-relay` 1(합 10), 끔 10창 중 `10`창 `atlas-scheduler` 4만(복구 풀 0), 끔의 `atlas-scheduler` 4 잔존: 만료 sweep의 `PT24H` 증가와 무관한 풀 생성 |
+| H6 스레드 수 | ✓ 성립 | 켬 mid·high 10window 모두(`10`/10) `atlas-scheduler` 4, `atlas-payment-recovery` 1, `atlas-order-inventory-recovery` 3, `atlas-paypal-webhook-retry` 1, `atlas-order-inventory-event-relay` 1(합 10), 끔 10window 중 `10`window `atlas-scheduler` 4만(복구 풀 0), 끔의 `atlas-scheduler` 4 잔존: 만료 sweep의 `PT24H` 증가와 무관한 풀 생성 |
 
 ## 주장 표
 
-- 전 창의 부모 규약 오염 기준(다른 라벨 스택 `ds` 1개의 전 창 중첩과 대부분 load1 > 12) 해당
+- 전 window의 부모 규약 오염 기준(다른 라벨 스택 `ds` 1개의 전 window 중첩과 대부분 load1 > 12) 해당
 - 확신도 `confirmed`는 "켬/끔/반복 안에서 신호가 호스트 잡음보다 한 자릿수 이상 크거나 개수/불변식이 같은 방향"일 때만 사용, 그 외는 `local-only`/`not confirmed` 표기
 
 | 주장 | 증거 | 확신도 |
 |---|---|---|
-| 앱 스케줄러 스레드의 켬 10개(4+1+3+1+1), 끔의 복구 풀 스레드 0 | 덤프 접두사별 개수, 켬 10/10창·끔 10/10창(스레드 개수는 부하 시간 비의존 구조 값으로 오염 창에서도 동일) | confirmed |
-| 포화(Hikari 시간 초과 > 0) 시 복구 worker `getConnection` 시간 초과 실패 | B high 켬 4/5창의 폴링 worker 실패 1건 이상(최대 14건/약 145회), 앱 로그의 `Connection is not available, request timed out after 50xms (total=10, active=10, idle=0, waiting=3x)` worker 스레드(`y-event-relay-1`, `tory-recovery-1`) 기록 | local-only(오염 호스트) |
-| 복구 worker의 0 굶음 결함 0: 포화 중 worker 군별 진행과 부하 종료 후 즉시 재개 | B 켬 10창 worker별 최소 성공 반복 20/30초, 최장 무진행 5초, 부하 후 첫 진행 3.7초 이하, A 최소 1회 이상 | local-only |
-| 포화 중 worker 처리량 감소(DB 호출/s 합 8.7~9.6 대 비포화 창 26~28), 정지 0 | B high 켬 포화 창 대 비포화 창 | local-only |
-| 복구의 10초 초과 정지 0 | B 켬 10창 최장 5초, 초점 3창 최장 3초, 단 A 4창 중 2창 10.0초/15.1초(오염, 풀 안 스크레이프) | not confirmed. ✓ 결정(가정): 설정 유지, 재검토 조건은 worker 군의 2xx 지속 창 30초 이상 DB 쪽 진행 0 또는 load1 ≤ 12/다른 라벨 스택 0의 n ≥ 10 재측정 10초 이상 무진행 1창 |
+| 앱 스케줄러 스레드의 켬 10개(4+1+3+1+1), 끔의 복구 풀 스레드 0 | 덤프 접두사별 개수, 켬 10/10window·끔 10/10window(스레드 개수는 부하 시간 비의존 구조 값으로 오염 window에서도 동일) | confirmed |
+| 포화(Hikari 시간 초과 > 0) 시 복구 worker `getConnection` 시간 초과 실패 | B high 켬 4/5window의 폴링 worker 실패 1건 이상(최대 14건/약 145회), 앱 로그의 `Connection is not available, request timed out after 50xms (total=10, active=10, idle=0, waiting=3x)` worker 스레드(`y-event-relay-1`, `tory-recovery-1`) 기록 | local-only(오염 호스트) |
+| 복구 worker의 0 굶음 결함 0: 포화 중 worker 군별 진행과 부하 종료 후 즉시 재개 | B 켬 10window worker별 최소 성공 반복 20/30초, 최장 무진행 5초, 부하 후 첫 진행 3.7초 이하, A 최소 1회 이상 | local-only |
+| 포화 중 worker 처리량 감소(DB 호출/s 합 8.7~9.6 대 비포화 window 26~28), 정지 0 | B high 켬 포화 window 대 비포화 window | local-only |
+| 복구의 10초 초과 정지 0 | B 켬 10window 최장 5초, 초점 3window 최장 3초, 단 A 4window 중 2window 10.0초/15.1초(오염, 풀 안 스크레이프) | not confirmed. ✓ 결정(가정): 설정 유지, 재검토 조건은 worker 군의 2xx 지속 window 30초 이상 DB 쪽 진행 0 또는 load1 ≤ 12/다른 라벨 스택 0의 n ≥ 10 재측정 10초 이상 무진행 1window |
 | worker의 요청 성공률 영향 유무 | mid 동일(1800 대 1800), high는 호스트 용량 편차(292~6001)의 조건 차이 초과로 구별 0건 | not confirmed. ✓ 결정(가정): 영향 0 전제와 설정 유지, 재검토 조건은 load1 ≤ 12·다른 라벨 스택 0의 n ≥ 10 재측정 켬 2xx 중앙값 끔 대비 5% 초과 하락과 정확 Mann-Whitney p < 0.05 |
-| 탐지기(덤프 접두사별 getConnection 대기 수 + Hikari 시간 초과 + DB 쪽 무진행)의 연결 고갈 반응 | 음성 대조군 n=3, 위 H5(3/3 창 같은 방향, 오염 창) | local-only |
-| 포화 중 `/actuator/prometheus` 스크레이프의 풀 연결 대여로 인한 실패/수 초 지연(관측 맹점) | A 켬 high 4창 시도 [9, 10, 9, 14] 중 실패 [5, 2, 2, 0], 성공 중앙값 2.7~4.0초, 음성 대조군 3창 실패 3, 4, 3회, 덤프의 스크레이프 스레드 `PaymentRecoveryRepository.metricsSnapshot`/`HikariPool.getConnection` 대기(1회) | local-only |
-| 풀 용량 초과 부하 실패의 reset 아닌 503·클라이언트 시간 초과 표출 | 전 창 reset 0(켬, 끔 B 20창과 A 창) | local-only |
-| "200 req/s"의 항상적 풀 용량 초과 아님 | 같은 구성 high 창 2xx 292~6001(30초 × 200 = 6000 상한), 호스트 부하 낮은 창(load1 5~8)의 6000건 전부 처리 | local-only(조건 정의 한계: 수준은 도착률, 용량 아님) |
+| 탐지기(덤프 접두사별 getConnection 대기 수 + Hikari 시간 초과 + DB 쪽 무진행)의 연결 고갈 반응 | 음성 대조군 n=3, 위 H5(3/3 window 같은 방향, 오염 window) | local-only |
+| 포화 중 `/actuator/prometheus` 스크레이프의 풀 연결 대여로 인한 실패/수 초 지연(관측 맹점) | A 켬 high 4window 시도 [9, 10, 9, 14] 중 실패 [5, 2, 2, 0], 성공 중앙값 2.7~4.0초, 음성 대조군 3window 실패 3, 4, 3회, 덤프의 스크레이프 스레드 `PaymentRecoveryRepository.metricsSnapshot`/`HikariPool.getConnection` 대기(1회) | local-only |
+| 풀 용량 초과 부하 실패의 reset 아닌 503·클라이언트 시간 초과 표출 | 전 window reset 0(켬, 끔 B 20window과 A window) | local-only |
+| "200 req/s"의 항상적 풀 용량 초과 아님 | 같은 구성 high window 2xx 292~6001(30초 × 200 = 6000 상한), 호스트 부하 낮은 window(load1 5~8)의 6000건 전부 처리 | local-only(조건 정의 한계: 수준은 도착률, 용량 아님) |
 
 ## 결정
 
 - ✓ 결정(가정): 설정(Hikari 풀 10, `connection-timeout` 500 ms, Tomcat 40, worker 풀 10 스레드)과 코드 유지
-  - 근거: 복구 worker의 0 굶음 결함 0(B 10창 최소 성공 20/30초, A 최소 1회), 포화 중 worker 진행, 요청 대비 worker 영향의 이 호스트 잡음 내 구별 0
+  - 근거: 복구 worker의 0 굶음 결함 0(B 10window 최소 성공 20/30초, A 최소 1회), 포화 중 worker 진행, 요청 대비 worker 영향의 이 호스트 잡음 내 구별 0
   - 시험: 결함 0으로 수정/회귀 시험 0건(변이 확인 대상 0건)
-  - H2 예외: 사전 등록("10초 이상 정지면 결함, 수정")의 A 2창 문자 충족에도 A는 오염/풀 안 스크레이프 혼입
+  - H2 예외: 사전 등록("10초 이상 정지면 결함, 수정")의 A 2window 문자 충족에도 A는 오염/풀 안 스크레이프 혼입
   - A 판단: 최장 15.1초는 복구 lease(PT30S) 이하/부하 종료 후 15초 내 재개, 실행 뒤 판단(사전 등록은 "결함이면 수정")
   - 기록: 결함 아닌 "지연 유한" 관찰, 아래 재검토 조건으로 종결
 - 재검토 조건: 수치 조건 충족 시 같은 하네스의 `measure-lock.sh` 하 load1 ≤ 12/다른 라벨 스택 0으로 n ≥ 10 재실행
-  - (1) 한 worker 군의 2xx 지속 창 30초 이상(`lease-duration` PT30S) DB 쪽 진행 0
+  - (1) 한 worker 군의 2xx 지속 window 30초 이상(`lease-duration` PT30S) DB 쪽 진행 0
   - (2) 운영 지표 `atlas.payment.recovery.oldest_due_age_seconds` 또는 `atlas.order.inventory.recovery.oldest_due_age_seconds`의 60초 초과 30초
   - (3) `maximum-pool-size`, Tomcat `threads.max`, worker pool 크기, `connection-timeout` 변경 PR
   - (4) 새 `@Scheduled` worker의 기존 풀 추가
@@ -259,13 +259,13 @@
 
 ## 한계
 
-- 전 창의 오염 기준 해당(다른 라벨 스택 중첩, load1 4.7~54)
+- 전 window의 오염 기준 해당(다른 라벨 스택 중첩, load1 4.7~54)
 - 시간 값은 맥락, 결론은 개수/불변식
 - 켬/끔의 반복별 순서 교차에도 같은 JVM/같은 호스트 순차 비교로 짝 검정 아님
 - 재고 위치 JVM 부재: 복구 worker의 빈 폴링(일감 0)만, 일감/provider/위치 호출 개입 시 worker의 연결 점유 시간 변동(이 실험의 미답 항목)
 - 요청: 인증 없는 읽기 1종(약 88 KB 응답), 쓰기 트랜잭션(연결 장점유) 미측정
 - worker의 연결 확보 순서(FIFO 가정) 미확인, 관찰은 결과(진행 유지)뿐
-- 사전 등록 5창 대비 A 4창(예산), B 5창, `idle`·`low`는 A 전용
+- 사전 등록 5window 대비 A 4window(예산), B 5window, `idle`·`low`는 A 전용
 
 ## 삭제한 파일의 내용
 
@@ -282,7 +282,7 @@
 - 부하 생성기: k6(`constant-arrival-rate`, `discardResponseBodies`, 요청 5초 제한), 호스트 공유로 부하 생성기/`jcmd`/`psql` 관찰자의 같은 CPU 사용
 - 앱 기동 인자: `--spring.profiles.active=observability --atlas.order-inventory-reservation.enabled=true --atlas.order-inventory-reservation.location-endpoints=<닫힌 포트>`와 조건별 인자(`start-pg.sh`, `start-app.sh` 참고), 켬은 `event-relay.enabled=true` 추가·끔은 worker 속성 비활성과 만료 sweep 주기 `PT24H` 증가, 재고 위치 JVM 미기동(복구 일감 0으로 worker는 빈 폴링만)
 - 1차 실행: `PoolStarvation` 이름으로 `measure-lock.sh acquire`를 잡은 뒤 `python3 neg_control.py 3 <out>`, `DUR=30 python3 run_matrix_b.py 5 <out>`, 이어서 `python3 focus_run.py 3 <out>`. 분석은 `python3 analyze.py <out> > L.tsv`, `python3 report.py L.tsv`, `python3 focus_analyze.py <out>`, `python3 scrape_stats.py <out>`
-- 파일 열 설명(`analyze.py` TSV): `reqs`, `s200`, `s503`, `s5xx`, `reset`, `to`(클라이언트 시간 초과)는 k6 counter, `hk_timeout`은 `hikaricp.connections.timeout`의 창 안 증가분, `<worker>:succ/fail`은 위 정의의 성공, 실패 반복 증가분, `db:<군>:calls_s`, `:longest`, `:stall_s`는 `pgs.sql` 관측에서 구한 호출/s, 최장 무진행, 3초 넘는 무진행 합, `http_blocked_mean`, `atlas_blocked_mean`은 덤프당 `HikariPool.getConnection`에 막힌 Tomcat(`http-nio-<앱 포트>-exec-*`), `atlas-*` 스레드 수의 평균, `contaminated`는 load1 > 12 또는 다른 라벨 스택과 겹침
+- 파일 열 설명(`analyze.py` TSV): `reqs`, `s200`, `s503`, `s5xx`, `reset`, `to`(클라이언트 시간 초과)는 k6 counter, `hk_timeout`은 `hikaricp.connections.timeout`의 window 안 증가분, `<worker>:succ/fail`은 위 정의의 성공, 실패 반복 증가분, `db:<군>:calls_s`, `:longest`, `:stall_s`는 `pgs.sql` 관측에서 구한 호출/s, 최장 무진행, 3초 넘는 무진행 합, `http_blocked_mean`, `atlas_blocked_mean`은 덤프당 `HikariPool.getConnection`에 막힌 Tomcat(`http-nio-<앱 포트>-exec-*`), `atlas-*` 스레드 수의 평균, `contaminated`는 load1 > 12 또는 다른 라벨 스택과 겹침
 
 ### 스크립트 본문
 
@@ -474,7 +474,7 @@ subprocess.run(['docker', 'exec', 'atlasexp-pool-pg', 'psql', '-U', 'atlas', '-d
 
 ### `sampler_b.py`
 
-프로토콜 B 표집기: `sampler.py`와 같고 스크레이프는 창 시작/부하 끝/창 끝 1회
+프로토콜 B 표집기: `sampler.py`와 같고 스크레이프는 window 시작/부하 끝/window 끝 1회
 
 ```python
 #!/usr/bin/env python3
@@ -637,7 +637,7 @@ print('MATRIX DONE', flush=True)
 
 ### `run_matrix_b.py`
 
-프로토콜 B 구동기: `run_matrix.py`에서 수준을 mid, high로 줄이고 idle 창을 빼고 표집기를 바꾼 사본
+프로토콜 B 구동기: `run_matrix.py`에서 수준을 mid, high로 줄이고 idle window을 빼고 표집기를 바꾼 사본
 
 ```python
 #!/usr/bin/env python3
@@ -876,7 +876,7 @@ print('NEG DONE', flush=True)
 
 ### `analyze.py`
 
-창별 집계(TSV)
+window별 집계(TSV)
 
 ```python
 #!/usr/bin/env python3
@@ -1182,7 +1182,7 @@ for (arm, level, proto), rs in sorted(G.items(), key=lambda kv: (order.get(kv[0]
 
 ### `scrape_stats.py`
 
-창마다 스크레이프 시도, 실패, 소요(관찰 효과 점검)
+window마다 스크레이프 시도, 실패, 소요(관찰 효과 점검)
 
 ```python
 #!/usr/bin/env python3
@@ -1203,9 +1203,9 @@ for w in W:
     a['med'].append(round(statistics.median(durs), 2) if durs else None)
     a['mx'].append(round(max(durs), 2) if durs else None)
 order = {'idle': 0, 'low': 1, 'mid': 2, 'high': 3, 'neg-lock': 4}
-print('프로토콜 A의 1 Hz 필터 스크레이프(`/actuator/prometheus?includedNames=...`, 5초 제한)가 부하 창(k6 구간) 안에서 성공했는지:')
+print('프로토콜 A의 1 Hz 필터 스크레이프(`/actuator/prometheus?includedNames=...`, 5초 제한)가 부하 window(k6 구간) 안에서 성공했는지:')
 print()
-print('| 조건 | 수준 | 창 수 | 창당 시도 | 창당 실패(5초 초과) | 성공한 스크레이프의 소요 중앙값(초, 창별) | 최대(초, 창별) |')
+print('| 조건 | 수준 | window 수 | window당 시도 | window당 실패(5초 초과) | 성공한 스크레이프의 소요 중앙값(초, window별) | 최대(초, window별) |')
 print('|---|---|---|---|---|---|---|')
 for (arm, level), a in sorted(agg.items(), key=lambda kv: (order.get(kv[0][1], 9), kv[0][0])):
     print(f"| worker {'켬' if arm == 'on' else '끔'} | {level} | {len(a['att'])} | {a['att']} | {a['fail']} | {a['med']} | {a['mx']} |")

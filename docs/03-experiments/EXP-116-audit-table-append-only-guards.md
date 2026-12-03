@@ -77,7 +77,7 @@
 - DB: V1~V11 SQL 순차 적용
 - 칸: 표 2개(`order_inventory_event`, `inventory_capacity_adjustment`) × 동시성 c = 1, 8 × 암 2개
 - 암: 무 = 그 표의 V11 트리거 2개 `DROP TRIGGER`(V11 이전 상태), 유 = V11과 같은 `CREATE TRIGGER`
-  - 같은 DB, 같은 창, run마다 전환
+  - 같은 DB, 같은 window, run마다 전환
 - `order_inventory_event` 선정: 운영 최다 가드 대상
   - 근거: 예약 workflow 상태 전이마다 V1 트리거 1행, 주문마다 여러 행
   - 문장: V1 `order_inventory_record_workflow_event()` INSERT와 같은 꼴
@@ -144,7 +144,7 @@
   - 전 run `load1` 12.56~25.31(중앙값 19.70), 조건 위반
   - 원인: 다른 에이전트 부하 컨테이너(CPU 최대 118.7%)와 Gradle 시험이 같은 호스트
   - 처리: 등록대로 판정 제외
-  - 참고 p50 중앙값(같은 창, 암별)
+  - 참고 p50 중앙값(같은 window, 암별)
     - 이벤트 로그: c = 1 0.654 / 0.683 ms, c = 8 1.058 / 1.656 ms
     - 재고 조정: c = 1 0.795 / 0.703 ms, c = 8 2.467 / 2.849 ms
   - run 사이 범위 > 차이(예: 재고 조정 c = 8 무 1.056~13.790 ms)

@@ -54,7 +54,7 @@ load-tests/multi-instance/run.sh after
 3. `POST /api/checkouts/{id}/payment` → PayPal create-order, approval URL, attempt id
 4. 같은 checkout의 `GET /payment/return?token=...`을 **barrier로 동시에 두 번**, 한 번은 `:18681`, 한 번은 `:18682`로 전송
 
-- 지연 고정: stub authorize 50 ms, capture 80 ms로 두 요청의 겹침 창 생성
+- 지연 고정: stub authorize 50 ms, capture 80 ms로 두 요청의 겹침 window 생성
 - 수집: 100회 종료와 5초 정착 뒤 각 checkout의 최종 상태와 stub의 `/__stats` 판독
 
 ## 지표

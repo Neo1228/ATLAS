@@ -86,7 +86,7 @@
 - 스크립트 보관: 1회용으로 미업로드. `real-flow.mjs`는 ATLAS 앱 경유 하네스, 이 실험은 앱 없이 직접 호출
 - 거래 기록 조회: `GET /v1/reporting/transactions?fields=all&page_size=100`, 자격 증명 범위 `uri.paypal.com/services/reporting/search/read` 포함
 - 응답 필드: `transaction_info.transaction_id`/`transaction_event_code`/`paypal_reference_id`/`paypal_reference_id_type`/`transaction_amount`
-- 기존 기록: 같은 Sandbox 앱의 이전 실험(EXP-086, EXP-094 등) 거래 133건, 30일 창 색인
+- 기존 기록: 같은 Sandbox 앱의 이전 실험(EXP-086, EXP-094 등) 거래 133건, 30일 window 색인
 - 기존 대조: `T0006`(결제 수취) 109건과 `T1107`(환불) 5건, 읽기 전용 Payments v2(`GET /v2/payments/captures/{id}`, `GET /v2/payments/refunds/{id}`) 대조
 - 보강 성격: 색인 지연 회피 목적의 **사전 등록 뒤 추가** 보강(교란 요인 절)
 - 공식 샘플: REF-124 CSV 바이트 수준 확인(UTF-8, BOM 없음, CRLF 43개 = 44행, 행마다 73열)
@@ -126,7 +126,7 @@
 
 ### H3, H4, H5: 거래 기록 ID와 Payments v2 ID
 
-기존 Sandbox 기록(이 앱이 만든 30일 창, 읽기 전용):
+기존 Sandbox 기록(이 앱이 만든 30일 window, 읽기 전용):
 
 | 측정 | 값 |
 | --- | --- |
@@ -135,7 +135,7 @@
 | `T0006`의 `transaction_id`가 서로 다른 값 | 109 / 109 |
 | `T1107` 5건: `GET /v2/payments/refunds/{transaction_id}` 200 / `id == transaction_id` | 5 / 5 |
 | `T1107`: 절댓값 금액 일치 / 부호 음수 | 5 / 5, 5 / 5 |
-| `T1107`: `paypal_reference_id`가 refund의 `up` 링크 capture ID와 같음 / 그 ID가 같은 창의 `T0006` 기록 | 5 / 5, 5 / 5 |
+| `T1107`: `paypal_reference_id`가 refund의 `up` 링크 capture ID와 같음 / 그 ID가 같은 window의 `T0006` 기록 | 5 / 5, 5 / 5 |
 | `paypal_reference_id_type` | 환불 5건과 수취 `T0006` 모두 `TXN` |
 | ID 모양 | `[0-9A-Z]{17}` 109 / 109 (`T0006`), 5 / 5 (`T1107`) |
 | 음성 통제(마지막 글자를 바꾼 가짜 ID) | 기록 ID 집합과 일치 0 / 114 |
@@ -273,7 +273,7 @@
 - 이슈: [Issue #707](https://github.com/Neo1228/ATLAS/issues/707)
 - 재실행 대상: 근거가 "에이전트 보고" 또는 로컬 전용이던 주장
 - 호출 범위: 같은 Sandbox 앱 1개, 같은 자격 증명(값 미기재), `api-m.sandbox.paypal.com`만
-- 재실행 쿼리: 29일 창, `fields=all`, `page_size=100`, 페이지 끝까지 추적
+- 재실행 쿼리: 29일 window, `fields=all`, `page_size=100`, 페이지 끝까지 추적
 - scope 값: `https://uri.paypal.com/services/reporting/search/read` 포함
 - 시험 기준: `origin/main` 커밋 시험, 변이는 1회 1개, 대상 클래스 실행 뒤 rollback
 - 동일 확인: `git show origin/main:<경로> | cmp`
@@ -317,7 +317,7 @@
 호출 횟수(Sandbox REST, 이 문서 몫):
 
 - 토큰 요청: 33(모두 200)
-- `GET /v1/reporting/transactions`: 139(첫 폴링 1건은 빈 창으로 404 `start_date`, 나머지 200)
+- `GET /v1/reporting/transactions`: 139(첫 폴링 1건은 빈 window으로 404 `start_date`, 나머지 200)
 - `GET /v2/payments/captures/{id}`: 실제 60, 가짜 228
 - `GET /v2/payments/refunds/{id}`: 32
 - 경로 탐색: 8

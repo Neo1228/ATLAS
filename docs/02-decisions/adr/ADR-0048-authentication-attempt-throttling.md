@@ -1,4 +1,4 @@
-# ADR-0048: 인증 시도 빈도 제한(고정 창)
+# ADR-0048: 인증 시도 빈도 제한(고정 window)
 
 - 상태: Accepted — 구현 추적: [#413](https://github.com/Neo1228/ATLAS/issues/413)
 - 날짜: 2026-11-20
@@ -26,21 +26,21 @@
 1. 두 축 분리
    - **주체(subject) 축**: 정규화 이메일, 한 계정 비밀번호/MFA 코드 추측 차단
    - **출처(origin) 축**: 클라이언트 주소, 한 출처 다계정 탐색/메일 대량 발송 차단
-2. `auth_subject_bucket`(subject_key, scope), `auth_origin_bucket`(origin_key, scope) 고정 창 카운터
-   - 창 변경 시 같은 row 새 창 덮어쓰기, (주체 수 × 창 수) 미증가, row 수 활성 사용자 수준 유지
+2. `auth_subject_bucket`(subject_key, scope), `auth_origin_bucket`(origin_key, scope) 고정 window 카운터
+   - window 변경 시 같은 row 새 window 덮어쓰기, (주체 수 × window 수) 미증가, row 수 활성 사용자 수준 유지
 3. 키의 SHA-256 축약값 저장, 카운터 이메일/주소 원문 미기록
 4. 한도 확인 **비밀번호 검증 전** 시행
    - 검증 후 차단 시 CPU 고갈 허용
 5. 거절 응답 기존 인증 실패(`INVALID_CREDENTIALS` → 401 `AUTHENTICATION_FAILED`) 동일 유지
    - 잠금 여부의 계정 존재 여부 노출 배제
-6. 성공 인증 주체 카운터 삭제, 정상 사용자 창 끝 잠금 방지
+6. 성공 인증 주체 카운터 삭제, 정상 사용자 window 끝 잠금 방지
 7. 카운터 갱신, 실패 기록 `REQUIRES_NEW` transaction 분리
    - 인증 실패 호출 트랜잭션 rollback에도 시도 횟수 잔존, 한도 실효
 8. MFA 주체 축 재사용, 한도 초과 시 챌린지 소모, 같은 챌린지 반복 시도 차단
 9. 메일 발송형 엔드포인트 출처 축 공유
    - 한도 시 **메일 미발송**, 동일 성공 응답 반환
 10. 오래된 카운터 별도 sweep 주기 삭제
-    - 정확성 창 비교 담당, sweep 저장 공간 회수
+    - 정확성 window 비교 담당, sweep 저장 공간 회수
 11. 프록시 `limit_req` 보조용, 애플리케이션 제한 1차 방어선, 프록시 부재 환경 동작
 
 ## SSOT와 실패 처리
@@ -53,7 +53,7 @@
 - 가용성보다 추측 방어 우선 방향 유지, 조용한 401 위장 배제
 - 401 위장의 실제 장애 비밀번호 오류 오인, 운영자 원인 추적 방해, 사용자 재시도 반복
 - 장애의 장애 표출 우위
-- 창 경계 정확한 sliding window 아님, 경계 최대 2배 허용
+- window 경계 정확한 sliding window 아님, 경계 최대 2배 허용
 - 구현/저장 비용 단순, 요구 수준(추측 방어) 충분
 
 ## 동시성·확장·운영
@@ -69,7 +69,7 @@
 - 측정 한계: 로컬 단일 호스트, 합성 반복
 - 운영 변수: 네트워크 RTT, 풀 경쟁, 풀 포화 시 이 비용 증가
 - 이 경우 `pool-budget-per-replica`, 인증 경로 대기 동시 관측
-- 설정: `atlas.auth.throttle.window`(기본 `PT15M`), `subject-limit`(10), `origin-limit`(60), 창/한도 배포 후 실패 분포 조정
+- 설정: `atlas.auth.throttle.window`(기본 `PT15M`), `subject-limit`(10), `origin-limit`(60), window/한도 배포 후 실패 분포 조정
 - 관측: 거절 기존 인증 실패 metric 포함, 회수 `atlas.auth.throttle.purged` 기록
 
 ## 검증
@@ -78,7 +78,7 @@
 - 잘못된 비밀번호 3회 후 올바른 비밀번호 거절, 응답 PBKDF2 2회(약 100 ms)보다 빠름(60 ms 상한)
 - 한도 확인의 검증 선행 확인
 - 성공 로그인 후 카운터 0, 재로그인 허용
-- 창 경과 시 운영자 개입 없는 자동 해제
+- window 경과 시 운영자 개입 없는 자동 해제
 - 저장 키 이메일, 주소 원문 미포함
 - 출처 한도의 주체 간 공유(한 출처 다계정 시도 차단)
 - 한도 소진 시 메일 요청 거절
@@ -95,5 +95,5 @@
 | 인메모리 버킷(Bucket4j 등) | replica별 미합산, 다중 인스턴스 한도 replica 수 비례 증가 |
 | Redis | 새 인프라, 운영 비용, 현재 규모 측정 필요 부재, DB 처리량 충분 |
 | 프록시 `limit_req`만 사용 | 프록시 부재 환경 무방비, 계정 단위 추측 미차단 |
-| Sliding window log | 정확성 대비 요청별 row 저장/쓰기 비용 과다, 고정 창 요구 충족 |
+| Sliding window log | 정확성 대비 요청별 row 저장/쓰기 비용 과다, 고정 window 요구 충족 |
 | 실패 시 계정 잠금(운영자 해제) | 정상 사용자 공격자 잠금 위험, 시간 기반 자동 해제 안전 |

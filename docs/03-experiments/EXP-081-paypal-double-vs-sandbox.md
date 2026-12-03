@@ -352,7 +352,7 @@
 - PENDING/DENIED 외부 차단 근거: 문서화된 header는 오류 코드만 시뮬레이션, 성공 상태 주입 0건
   - 필요 입력: PENDING/DENIED 유발 buyer/payment source 또는 성공 상태 주입 수단
 - authorization 만료 근거: `AUTHORIZATION_EXPIRED` mock n=2, 실제 만료 0건
-- authorization 만료: [EXP-086 Q-004](EXP-086-admission-k-ttl-and-authorize-window.md#q-004-paypal-authorize-사실과-repo-창)의 [P1] 문구
+- authorization 만료: [EXP-086 Q-004](EXP-086-admission-k-ttl-and-authorize-window.md#q-004-paypal-authorize-사실과-repo-window)의 [P1] 문구
   - 문구: “An authorization places a hold on the funds and is valid for 29 days.”
   - [EXP-094 H6](EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md) mock n=2, 만료 유발 0건, expiry 29일 뒤, 정상 capture 2/2
   - 이 문서 mock capture n=3 추가, 실제 만료 관측 아님
@@ -363,7 +363,7 @@
   - 대안: EXP-094 경계 재현, 부분 금액/`final_capture=false` 변경 시 n≥3 matrix 재검토
 - 통화 환산: `KRW` 422 반복 확인, PayPal-side 환산 요청 0건
   - **결정:** 범위 밖, 최종 USD 금액 전송 계약으로 충분, 대안은 앱 측 FX 경계 테스트, 설정/통화 추가 시 재검토
-- replay 보존 기간: 측정 경계는 즉시 replay, 시간 경과 horizon은 [EXP-086 Q-004](EXP-086-admission-k-ttl-and-authorize-window.md#q-004-paypal-authorize-사실과-repo-창) 담당
+- replay 보존 기간: 측정 경계는 즉시 replay, 시간 경과 horizon은 [EXP-086 Q-004](EXP-086-admission-k-ttl-and-authorize-window.md#q-004-paypal-authorize-사실과-repo-window) 담당
   - **결정:** 중복 측정 0건, 즉시 재시도만 현재 대안, Q-004 horizon 확정 시점 직전/직후 비교
 - 200/201: create 최초/재생 200/200, `payment_source` 없는 create 201
 - 200/201 계속: authorize/capture/refund 최초 201, 즉시 재생 200(각 n=3)

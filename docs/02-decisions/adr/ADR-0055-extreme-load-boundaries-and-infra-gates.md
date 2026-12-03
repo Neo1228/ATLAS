@@ -127,7 +127,7 @@ JD 사례: Redis 예약 쓰기 수신, DB 회계만. 불변식 `DB.available == 
 
 > **at-least-once 전달 + 멱등 키 + 권위 있는 상태 조회 + T+n 명세 대조**
 
-exactly-once 제공처 부재. "provider 성공, 클라이언트 실패 관측" 창은 **프로토콜이 아니라 대조 작업으로** 종결
+exactly-once 제공처 부재. "provider 성공, 클라이언트 실패 관측" window은 **프로토콜이 아니라 대조 작업으로** 종결
 
 ### ATLAS 의 현재 상태
 

@@ -73,7 +73,7 @@ sequenceDiagram
 |---|---|
 | ![BEFORE capture 196](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-798/before-last.png) | ![AFTER capture 100](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-798/after-last.png) |
 
-*도구: 실제 2대 실행 세션의 `vhs` 프레임(verdict 포함). 창: N=100, JVM 2대, 로컬 PayPal 계수 스텁, 실제 Sandbox 자금 이동 없음, BEFORE 1회, AFTER 2회. BEFORE는 capture 196건, ID당 0/1/≥2 = 0/4/96, AFTER는 100건, 0/100/0. 한계: 이 캡처는 EXP-132의 별도 실행이고, 이 문서 표의 값은 통합시험의 provider call count와 EXP-118의 113, 112/126, 110이므로 캡처 수치를 이 문서 판정으로 재해석 금지.*
+*도구: 실제 2대 실행 세션의 `vhs` 프레임(verdict 포함). window: N=100, JVM 2대, 로컬 PayPal 계수 스텁, 실제 Sandbox 자금 이동 없음, BEFORE 1회, AFTER 2회. BEFORE는 capture 196건, ID당 0/1/≥2 = 0/4/96, AFTER는 100건, 0/100/0. 한계: 이 캡처는 EXP-132의 별도 실행이고, 이 문서 표의 값은 통합시험의 provider call count와 EXP-118의 113, 112/126, 110이므로 캡처 수치를 이 문서 판정으로 재해석 금지.*
 
 수정 후에는 `payment_attempt` 행 잠금과 `clock_timestamp()`로 claim owner를 정하고, PayPal token, resource HTTP 호출 모두 기존 connect/read timeout 사용. 기본값 connect 2초/read 10초일 때 claim expiry는 `3 × (2+10) + 5 = 41초`(token 1회 + resource 최대 2회). provider HTTP는 claim 저장 transaction 종료 뒤 실행. finalize는 같은 claim token일 때만 상태를 쓰고 token 해제
 

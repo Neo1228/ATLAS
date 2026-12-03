@@ -20,7 +20,7 @@
 |---|---|---|
 | checkout window `PT10M`, approval TTL `PT30M`, 복구 window 24시간 | 설정 읽기 | `application.yml`, EXP-086 |
 | authorization 29일 유효, capture 3일 honor 권장 | 문서·Sandbox 측정 | EXP-086 |
-| 10분과 30분 창: honor 미사용 | 코드 읽기 | EXP-086 |
+| 10분과 30분 window: honor 미사용 | 코드 읽기 | EXP-086 |
 | 로컬 합성 AUTHORIZE-capture 지연 분포 | **미측정** | — |
 | EXP-033 원격 4 vCPU/15.6 GiB, 앱 1대 | 측정(원격 러너) | EXP-033 |
 | EXP-037 Apple Silicon, Docker VM 8 CPU/13.5 GiB | 측정(개발 머신) | EXP-037 |

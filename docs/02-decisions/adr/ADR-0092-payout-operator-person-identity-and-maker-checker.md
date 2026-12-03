@@ -126,7 +126,7 @@
   - 미검사: 앱의 **토큰 발급 로그인 TOTP 경유 여부**(access JWT에 인증 수단 claim 부재)
   - 등록 필수, 로그인 시 사용은 account 로그인 규칙 의존(등록 시 challenge 요구)
   - 행동별 재인증과 step-up: 부재
-- **계정 잠금**: 기존 `AuthAttemptLimiter` 시간 창 한도만, 영구 잠금과 알림 부재
+- **계정 잠금**: 기존 `AuthAttemptLimiter` 시간 window 한도만, 영구 잠금과 알림 부재
 - **자격 증명 회전, 비밀번호 정책**: 기존 account 규칙(최소 12자)뿐, 운영자 전용 정책 부재
 - **담합**: 검증자와 승인자 공모 미차단(4-eyes 본질 한계)
 - **DB 권한자**: `payout_operator_account` INSERT와 trigger 비활성 권한자, 범위 밖

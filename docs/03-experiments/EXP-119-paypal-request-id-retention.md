@@ -64,7 +64,7 @@ sequenceDiagram
 |---|---|
 | ![wiremock-journal-old](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-742/wiremock-journal-old.png) | ![wiremock-journal-new](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-742/wiremock-journal-new.png) |
 
-*도구: WireMock GUI(`holomekc/wiremock-gui:3.13.217`) 요청 기록과 psql. 창: 주문 20,000원(14.29 USD, 환율 stub 1,400), 1개 부분 환불 7.14 USD, 환불 작업 `created_at` 46일 이동 뒤 같은 `Idempotency-Key` 재요청, 결제 복구 worker 정지. 수정 전 같은 capture의 환불 POST 2건(status 200은 연결을 끊은 첫 요청, 201은 재전송), 수정 뒤 1건. 한계: 이 캡처의 금액은 7.14 USD로, 이 문서 결과 표의 0.09 USD, n = 3과 다른 수동 스택 실행. 판정의 정본은 위 표.*
+*도구: WireMock GUI(`holomekc/wiremock-gui:3.13.217`) 요청 기록과 psql. window: 주문 20,000원(14.29 USD, 환율 stub 1,400), 1개 부분 환불 7.14 USD, 환불 작업 `created_at` 46일 이동 뒤 같은 `Idempotency-Key` 재요청, 결제 복구 worker 정지. 수정 전 같은 capture의 환불 POST 2건(status 200은 연결을 끊은 첫 요청, 201은 재전송), 수정 뒤 1건. 한계: 이 캡처의 금액은 7.14 USD로, 이 문서 결과 표의 0.09 USD, n = 3과 다른 수동 스택 실행. 판정의 정본은 위 표.*
 
 ## 변이 확인
 

@@ -5,7 +5,7 @@
 - 추적: [Issue #293](https://github.com/Neo1228/ATLAS/issues/293)
 - 갱신: 시도 한도 기본값(8 → 202), 버려진 claim 한도(8)는 [ADR-0106](ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md) 변경
   - 아래 "8회"는 이 ADR 당시 값
-  - 8회는 backoff 합 약 83~116초로 24시간 창, 15분 상한 미달 ([EXP-117](../../03-experiments/EXP-117-distributed-upgrade-candidates-reproduction.md) H1)
+  - 8회는 backoff 합 약 83~116초로 24시간 window, 15분 상한 미달 ([EXP-117](../../03-experiments/EXP-117-distributed-upgrade-candidates-reproduction.md) H1)
 
 ## 맥락
 

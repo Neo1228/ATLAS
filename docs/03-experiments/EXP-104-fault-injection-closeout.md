@@ -20,7 +20,7 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 - **정지 없는 대조군**: host load 34.5 조건 1개에서 교차 key 23개가 설명 없이 발생
 - **PT15S 경계와 고부하 PT30S**: 미실행
 - **SYN 드롭**: 새 연결 부재로 약한 주입
-- **요청 드롭의 엄격 창 기준**: 세는 방법 불분명
+- **요청 드롭의 엄격 window 기준**: 세는 방법 불분명
 - **#667 원래 실패**: 원인 미확정 상태로 열림
 - **영향 대상**: lease 값을 고르는 운영자와 이 하네스의 "0건" 결과를 근거로 읽는 사람
 
@@ -105,8 +105,8 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 
 | 가설 | 예측 | 반증 | 지표 | 결정 |
 | --- | --- | --- | --- | --- |
-| D1 location B 방향 established 연결을 RST로 끊은 뒤 SYN 드롭을 걸면 앱이 새 연결을 시도해 `SYN-SENT` 소켓이 관측| 5/5 실행에서 창 안 `SYN-SENT` 소켓 최대값 ≥ 1, DROP 카운터 ≥ 1, 네 불변식 통과, 이중 201 0 | `SYN-SENT` 최대값 0인 실행이 2개 이상 | 0.5초 간격 `ss -tn`(앱 두 개), `iptables -L -v -x`, pcap의 SYN 재전송 | 맞으면 E1을 "지지"로 수정, 틀리면 앱 재시작 방식으로 한 번 더 설계|
-| D2 요청 드롭의 엄격 창(규칙이 실제로 걸린 뒤 ~ 제거를 시작하기 전)에서 B가 받은 `POST /reservations`는 0건| 5/5에서 엄격 창 안 begin 0건, 이전 실행의 13~24건은 규칙 설치 지연(사이드카 기동)과 제거 직후 호출| 엄격 창 안(시계 어긋남 보정 후)에 begin 1건이라도 | 창 안, 설치 전, 제거 후 구간별 begin 수, 시계 어긋남 | 맞으면 E3를 엄격 기준으로 "지지". 틀리면 주입이 완전하지 않으므로(established 허용 등) 원인을 탐색|
+| D1 location B 방향 established 연결을 RST로 끊은 뒤 SYN 드롭을 걸면 앱이 새 연결을 시도해 `SYN-SENT` 소켓이 관측| 5/5 실행에서 window 안 `SYN-SENT` 소켓 최대값 ≥ 1, DROP 카운터 ≥ 1, 네 불변식 통과, 이중 201 0 | `SYN-SENT` 최대값 0인 실행이 2개 이상 | 0.5초 간격 `ss -tn`(앱 두 개), `iptables -L -v -x`, pcap의 SYN 재전송 | 맞으면 E1을 "지지"로 수정, 틀리면 앱 재시작 방식으로 한 번 더 설계|
+| D2 요청 드롭의 엄격 window(규칙이 실제로 걸린 뒤 ~ 제거를 시작하기 전)에서 B가 받은 `POST /reservations`는 0건| 5/5에서 엄격 window 안 begin 0건, 이전 실행의 13~24건은 규칙 설치 지연(사이드카 기동)과 제거 직후 호출| 엄격 window 안(시계 어긋남 보정 후)에 begin 1건이라도 | window 안, 설치 전, 제거 후 구간별 begin 수, 시계 어긋남 | 맞으면 E3를 엄격 기준으로 "지지". 틀리면 주입이 완전하지 않으므로(established 허용 등) 원인을 탐색|
 
 - 무변경 대조군: 같은 하네스의 `e-ctl-none` n=5(기존 결과와 비교)
 - 음성 대조군: 주입 증거(카운터, `SYN-SENT`, B 로그 부재)가 없는 실행은 "장애 미주입"으로 제외, 수를 보고
@@ -160,9 +160,9 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 - 도구 설치: 부재(기존 이미지 `eclipse-temurin:25-jre`, `postgres:18.6`, `alpine:3.21`, `ghcr.io/alexei-led/pumba-alpine-nettools`, `atlasexp-h5-sniffer:1`만 사용)
 - 하네스 변경(재사용, 저장소에 올림)
   - `compose.yaml`: access log 버퍼 끄기, `LOCATION_ACCESSLOG_BUFFERED`로 되돌리기 스위치
-  - `run-fault-injection.sh`: `PLANT_DUP`이 줄이 보일 때까지 대기하고 `planted.json`을 쓴다, `HOG`, `HOG_SHARES`, `CONN_TRACE`, `SYN_RESET`, 엄격 창 기록, lease 로그 덤프, 호스트와 location 시계 차이
+  - `run-fault-injection.sh`: `PLANT_DUP`이 줄이 보일 때까지 대기하고 `planted.json`을 쓴다, `HOG`, `HOG_SHARES`, `CONN_TRACE`, `SYN_RESET`, 엄격 window 기록, lease 로그 덤프, 호스트와 location 시계 차이
   - `run-expansion-matrix.sh`: `SET=closeout`
-  - `audit_invariants.py`: `calls --planted`, 대조군 판정, 엄격 창, 자체 시험 5개 사례 추가
+  - `audit_invariants.py`: `calls --planted`, 대조군 판정, 엄격 window, 자체 시험 5개 사례 추가
   - `closeout_tables.py`: 분류, 표, 자체 시험
 - 한 번 쓰고 끝난 A1 측정 스크립트 두 개: 미업로드, 방법은 "삭제한 파일의 내용"에 수록
 
@@ -198,7 +198,7 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 
 - A3: 사전 예측(줄 수가 15초 뒤보다 적은 실행 ≥ 1)보다 강하게 일치: 5/5 실행에서 줄이 빠졌고, 최대 110줄(15%)
 - 이 세션에서 변경 전 하네스의 대조군은 4/5 반응(EXP-095는 2/5)
-- 반응 여부가 로그 도착 시각에 달린다는 것과 일치, 호출 시각 대 detector 창 가설은 불필요
+- 반응 여부가 로그 도착 시각에 달린다는 것과 일치, 호출 시각 대 detector window 가설은 불필요
 - **EXP-095의 `calls.json` 수(교차 key 667개 등)는 같은 버퍼링 때문에 하한**
 - 하한 정도: 그 원자료가 없어 측정 불가(위 5개 실행은 정지가 없는 대조군이라 교차 key 0이어서 그 값의 하한 정도도 미제시)
 
@@ -214,7 +214,7 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 
 - `audit_invariants.py selftest`의 대조군 판정 6개 사례: 줄을 본 반응(참), 러너가 줄을 못 봄(거짓), 애플리케이션만 호출한 key(거짓), 아무것도 안 심음(거짓), `planted.json` 부재(거짓), 로그에 줄 부재(거짓)
 - 반응하지 않는 대조군의 실패 노출: 실제 실행 로그(위 `a-ctl-L7`)에서 심은 key의 줄을 모두 지운 사본으로 `calls --planted`를 돌리면 종료 코드 3과 "negative control did NOT fire" 메시지, 원본 로그로는 종료 코드 0
-- 변이 확인: 판정, 분류 규칙 10곳을 복사본에서 하나씩 깨뜨림(대조군이 `seen_in_log`를 무시, 외부 key 목록을 무시, `planted.json`이 없을 때 오류, 외부 key 이름 기록 중단, 외부 출처 탐지 끔, 엄격 창 집계 끔, 분류 T, R이 안 붙음, 단일 인스턴스 key를 교차로 셈, 이전 토큰 없는 인수를 인수로 셈) → **10/10에서 자체 시험 실패**
+- 변이 확인: 판정, 분류 규칙 10곳을 복사본에서 하나씩 깨뜨림(대조군이 `seen_in_log`를 무시, 외부 key 목록을 무시, `planted.json`이 없을 때 오류, 외부 key 이름 기록 중단, 외부 출처 탐지 끔, 엄격 window 집계 끔, 분류 T, R이 안 붙음, 단일 인스턴스 key를 교차로 셈, 이전 토큰 없는 인수를 인수로 셈) → **10/10에서 자체 시험 실패**
 - 처음 시도에서 한 변이("빈 key 허용")는 시험을 통과(생존), `planted.json` 부재 사례를 추가한 뒤 같은 곳을 깨뜨리는 변이로 바꿔 다시 10/10 확보
 - 변이는 복사본에만 적용, 작업 파일의 자체 시험 두 개(`audit_invariants.py`, `closeout_tables.py`)는 변이 뒤에도 통과
 
@@ -297,19 +297,19 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 ## 결과 (d) 약한 주입 두 칸
 
 - `e-syn-reset`: location B에 SYN 드롭을 건 직후, B의 네임스페이스에서 application 두 곳의 established 연결에 RST를 한 번씩 보냄(`iptables -j REJECT --reject-with tcp-reset`, 1초 뒤 규칙 제거), connection pool의 새 연결 생성 강제
-- `e-req-drop-strict`: 요청 드롭 뒤 규칙이 실제로 걸린 시각부터 제거 시작 전까지를 엄격 창으로 기록, location과 호스트 시계 차이(`skew_probe`) 보정 후 B의 `POST /reservations` begin 카운트
+- `e-req-drop-strict`: 요청 드롭 뒤 규칙이 실제로 걸린 시각부터 제거 시작 전까지를 엄격 window으로 기록, location과 호스트 시계 차이(`skew_probe`) 보정 후 B의 `POST /reservations` begin 카운트
 - 주입 확인: application 네임스페이스에서 0.2초 간격으로 `ss -tn state syn-sent dst <B>`를 읽는 사이드카와 `iptables -L -v -x` 카운터
 - 아래 표의 값: `closeout_tables.py tables`의 (d) 표 그대로
 
-| 조건 | n | 주입 증거(`SYN-SENT`≥1 그리고 DROP≥1, 요청 드롭은 DROP≥1) | 엄격 창 안 `SYN-SENT` 최대(실행별) | DROP 패킷(실행별) | 네 불변식 | 이중 201 | 엄격 창 안 B `POST` begin(실행별) | 명목 창(주입 시작~끝) 안 B 호출 |
+| 조건 | n | 주입 증거(`SYN-SENT`≥1 그리고 DROP≥1, 요청 드롭은 DROP≥1) | 엄격 window 안 `SYN-SENT` 최대(실행별) | DROP 패킷(실행별) | 네 불변식 | 이중 201 | 엄격 window 안 B `POST` begin(실행별) | 명목 window(주입 시작~끝) 안 B 호출 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `e-syn-reset`(SYN 드롭 + RST로 풀 비움) | 2 | 2/2 | 12, 18 | 326, 289 | 2/2 | 0 | 6, 38(established 연결 재사용분) | 32, 131 |
-| `e-req-drop-strict`(요청 드롭, 엄격 창) | 2 | 2/2 | - | 300, 320 | 2/2 | 0 | **0, 0** | 29, 29 |
+| `e-req-drop-strict`(요청 드롭, 엄격 window) | 2 | 2/2 | - | 300, 320 | 2/2 | 0 | **0, 0** | 29, 29 |
 
 판정:
 
-- **D1(SYN 드롭이 새 연결을 강제한다): 지지.** 엄격 창 안 `SYN-SENT` 소켓이 모든 실행에서 1 이상(위 표), EXP-095의 `e-syn-drop`은 같은 창에서 `SYN-SENT` 0/5(established 연결 재사용으로 새 연결 부재), 주입 방식 변경(RST로 connection pool 비움)으로 SYN 드롭이 실제 작동, 사전 n=5에 못 미치는 n은 위 표에 소수, 사전 반증 조건(`SYN-SENT`가 0인 실행 2개 이상)은 미관측
-- **D2(요청 드롭 엄격 창에서 B가 받은 `POST`는 0건): 지지.** 엄격 창 안 begin은 모든 실행에서 0, DROP 카운터는 모두 1 이상, EXP-095의 "경계 포함 13~24건"은 창 경계(규칙 설치 직전, 제거 직후)의 호출: 명목 창에서는 위 표처럼 여전히 29건이 보이므로, 명목 창 기준 집계가 주입이 불완전해 보이게 실시, **엄격 창 기준이 올바른 기준이며 명목 창 기준(0건)은 폐기**(주입 시작, 끝에 걸치는 호출은 규칙이 없을 때 도착한 호출)
+- **D1(SYN 드롭이 새 연결을 강제한다): 지지.** 엄격 window 안 `SYN-SENT` 소켓이 모든 실행에서 1 이상(위 표), EXP-095의 `e-syn-drop`은 같은 window에서 `SYN-SENT` 0/5(established 연결 재사용으로 새 연결 부재), 주입 방식 변경(RST로 connection pool 비움)으로 SYN 드롭이 실제 작동, 사전 n=5에 못 미치는 n은 위 표에 소수, 사전 반증 조건(`SYN-SENT`가 0인 실행 2개 이상)은 미관측
+- **D2(요청 드롭 엄격 window에서 B가 받은 `POST`는 0건): 지지.** 엄격 window 안 begin은 모든 실행에서 0, DROP 카운터는 모두 1 이상, EXP-095의 "경계 포함 13~24건"은 window 경계(규칙 설치 직전, 제거 직후)의 호출: 명목 window에서는 위 표처럼 여전히 29건이 보이므로, 명목 window 기준 집계가 주입이 불완전해 보이게 실시, **엄격 window 기준이 올바른 기준이며 명목 window 기준(0건)은 폐기**(주입 시작, 끝에 걸치는 호출은 규칙이 없을 때 도착한 호출)
 
 ## 결과 (e) #667
 
@@ -405,13 +405,13 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 
 ### (d) 약한 주입 두 칸, 반복 확대
 
-| 조건 | n | 주입 증거 | 엄격 창 안 `SYN-SENT` 최대(실행별) | DROP 패킷(실행별) | 네 불변식 | 이중 201 | 엄격 창 안 B `POST` begin(실행별) | Mac load 앞 |
+| 조건 | n | 주입 증거 | 엄격 window 안 `SYN-SENT` 최대(실행별) | DROP 패킷(실행별) | 네 불변식 | 이중 201 | 엄격 window 안 B `POST` begin(실행별) | Mac load 앞 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `e-syn-reset` | 2(변동 부재) | 2/2 | 12, 18 | 326, 289 | 2/2 | 0 | 6, 38(연결 재사용분) | 8.2, 30.5(오염 1) |
 | `e-req-drop-strict` | 3(앞 2 + 새 1) | 3/3 | - | 300, 320, 344 | 3/3 | 0 | **0, 0, 0** | 5.36, 6.33, 29.6(오염 1) |
 | `e-ctl-none`(대조군) | 2 | 미해당| 미해당| 미해당| 2/2 | 0 | 해당 부재(B 호출 238, 256) | 34.0, 46.0(오염 2) |
 
-- D2: 한 번 더 지지(엄격 창 안 begin 0/3, 오염된 실행 포함)
+- D2: 한 번 더 지지(엄격 window 안 begin 0/3, 오염된 실행 포함)
 - 나머지 칸의 n: 잠금 경합 때문에 미확대, 종결 표에서 결정으로 종결
 
 ### 하네스 변경 (이번 라운드)
@@ -439,7 +439,7 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 | PT15S, S=15 | 5 | **5/5** | xdup 60 key(T 51, R 9), 인수 claim 51, 남은 ≥ S+1 0개, ≤ S−1 11개 중 인수 7, 중간 49개 중 37 | 1.37 / 2.34 / 4.48 |
 | PT30S, strong hog 48, 정지 부재 | 5 | **5/5** | xdup 161 key(T 55, R 106, W 0, U 0), 인수 claim 79, 심은 대조군 5/5 반응, 이중 201 0, 겹침 key 0 | 21.6 / 27.7 / 28.7 |
 | SYN 드롭 + RST | 5 | - | `SYN-SENT` 최대 12(관측 4개 실행, 1개는 사이드카 부재), DROP 306~315 | 1.1~5.0 |
-| 요청 드롭 엄격 창 | 5 | - | 엄격 창 안 B `POST` 0건 5/5, DROP 283~294 | 0.6~1.9 |
+| 요청 드롭 엄격 window | 5 | - | 엄격 window 안 B `POST` 0건 5/5, DROP 283~294 | 0.6~1.9 |
 
 해석(사전 등록 가설과 맞춘 것):
 
@@ -458,7 +458,7 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 - **PT30S strong hog 정지 부재 5/5 수렴**: 앞 라운드 3개 중 1개의 수렴 실패는 같은 팔이 아니라 호스트 포화(Mac load 52~58, VM load 88)에서만 발생(깨끗한 부하 0/5), 호스트 포화에서의 수렴 실패 빈도는 이 라운드가 재지 못했고 아래 종결 표 결정(2)이 보유
 - **U, W**: 필터 없는 lease 덤프로 돌린 L30 5개와 PT15S 10개에서 U 0, W 0, 앞 라운드의 U 5개(워밍업 workflow 가설)는 재현되지 않았고 가설도 미확인(DB 삭제, 이번 실행은 같은 조건에서 U 0, 5개 strong hog 실행 중 0건)
 - **D1**: 사전 반증 조건에 미해당(0/4), `SYN-SENT`가 안 잡힌 1개 실행은 `ss` 사이드카가 없어진 도구 결함(`No such container`)
-- **D2**: 엄격 창 안 B `POST` 0/5
+- **D2**: 엄격 window 안 B `POST` 0/5
 - 건너뛰었던 `e-ctl-none` n=5, #667 E2, 호스트 포화 수렴 빈도, SYN 드롭 재실행은 "후속 실행 3"에서 실행, 이 PR은 하나의 PR로 올림
 
 ## 후속 실행 3 (이슈 #702 추가 지시: 건너뛴 칸을 모두 실행)
@@ -512,7 +512,7 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 | PT30S 기본값 | PT30S | 유지, 변경 부재, ADR-0096 부재 | 1 | 사전 규칙 (i)을 만족하는 더 짧은 lease가 없다: PT15S, PT30S 모두 strong hog 12초 정지에서 5/5 중복, PT10S 정지 부재 strong hog도 10/10 중복이라 lease 값이 기아 중복을 없애지 불가, 수렴 중앙값은 PT15S(S=12.5) 2.48초 대 PT30S(hog 부재) 2.92초로 같은 크기|
 | `a-p15-hog-s12`(C4) | 실행 안 함 | strong hog로 5/5 완료(약한 hog 팔은 하지 않기로 결정) | 1, 2 | PT15S + strong hog 12초 정지 5/5 xdup>0(482 key: T 430, R 42, W 7, U 3), 사전 예측(≥3/5) 지지, 약한 hog 팔은 하지 않기로 결정: 이유 = 약한 hog는 요청 지연을 미변경(p50 0.27초 대 0.26초)이 앞 라운드에서 확인돼 결과가 0일 수밖에 부재, 대안 = strong hog 팔과 hog 부재 팔, 재개 조건 = hog 설계가 바뀌어(cpu-shares나 loop 수) 요청 지연 p50이 hog 부재의 10배 이상이 되는 약한 단계가 생기면 그 단계에서 n=5 |
 | D1 SYN 드롭이 새 연결을 강제 | `SYN-SENT` 12, 18(n=2) | 잠금 구간 관측 n=5 완료, `SYN-SENT` 최대 12, 12, 12, 12, 11 | 1 | 5/5 실행에서 DROP 306~315패킷, 네 불변식 5/5, 이중 201 0, Mac load 3.2~7.5, 사전 반증 조건(0인 실행 2개 이상)은 0/5, `ss` 사이드카가 없어졌던 1개 실행(rep 2)은 다시 돌려 11을 얻었고 사라진 원인은 재현되지 않아 확인하지 못했다(후속 실행 3 (4)) |
-| D2 요청 드롭 엄격 창 기준 | n=3에서 0건 | 잠금 구간 n=5, 5/5에서 0건 | 1 | 엄격 창 안 B `POST` begin 0/0/0/0/0(명목 창은 18~31건), DROP 283~294패킷, 네 불변식 5/5, 이중 201 0, Mac load 5.3~11.0(모두 ≤12), 명목 창 기준 폐기는 그대로이고 엄격 창 기준은 n=5에서 확인|
+| D2 요청 드롭 엄격 window 기준 | n=3에서 0건 | 잠금 구간 n=5, 5/5에서 0건 | 1 | 엄격 window 안 B `POST` begin 0/0/0/0/0(명목 window은 18~31건), DROP 283~294패킷, 네 불변식 5/5, 이중 201 0, Mac load 5.3~11.0(모두 ≤12), 명목 window 기준 폐기는 그대로이고 엄격 window 기준은 n=5에서 확인|
 | #667 원래 실패의 예외 클래스 | 미기록 | 로그 부재 확인(E1) | 1 | `afull_h4.log` 124줄에 `RedisConnectionException`, `RedisCommandTimeoutException`, WARN 0줄, `AssertionFailedError` 101행만, 원래 사건의 원인은 확정하지 못했다고 소수 |
 | #667 E2 수정 전 소스의 중간 부하 실패율 | 범위 밖 결정 | 완료, 사전 예측 틀림 | 1 | 수정 전 소스 0/160 run, 수정 소스 0/160(Mac load 중앙값 21.4, 95% 상한 2.3%), 사전 예측(수정 전 ≥ 1/80)은 오류, 원래 사건의 원인은 예외 클래스 기록이 없어 여전히 확정하지 불가, 후속 실행 3 (2), 재개 조건 = `#668` 이후의 헤드에서 `RedisStockAdmissionControlTest`가 한 번이라도 실패하면(CI 또는 로컬 전체 `check`) 그 XML과 WARN 줄을 보존해 이슈를 다시 개설|
 | #667 닫기 | 열림 | 결정을 기록하고 종결| 1 | 위 (e) 절의 네 근거 |
@@ -540,7 +540,7 @@ EXP-095의 미확인 칸 다섯 가지의 종결 필수
 | PT30S는 12초 정지에서 hog 부재, weak hog에서 xdup 0이고 strong hog에서 xdup>0| 3/3, 5/5 대 5/5(407 key, 정지 중 인수 0) | confirmed(strong hog n=5, 호스트 기아가 원인) |
 | 기본값 PT30S를 바꿀 근거가 부재| PT15S, PT30S 모두 strong hog 12초 정지 5/5 중복, PT10S strong hog 정지 부재 10/10, 수렴 중앙값 같은 크기 | confirmed(결정, 값을 바꿀 조건: 사전 규칙 (i)~(iii)를 모두 만족하는 lease가 나올 때) |
 | SYN 드롭은 RST로 풀을 비운 뒤 새 연결(`SYN-SENT`)을 생성| 2/2 실행 12, 18, 스모크 1회 19, DROP≥289 | confirmed(n=2+스모크 1) |
-| 요청 드롭의 엄격 창에서 B가 받은 `POST`는 0건| 3/3 실행 0건(하나는 Mac load 29.6 오염), DROP 300, 320, 344, 명목 창 29~93건 | confirmed(n=3, EXP-095 n=5 창 안쪽 0/5와 일치) |
+| 요청 드롭의 엄격 window에서 B가 받은 `POST`는 0건| 3/3 실행 0건(하나는 Mac load 29.6 오염), DROP 300, 320, 344, 명목 window 29~93건 | confirmed(n=3, EXP-095 n=5 window 안쪽 0/5와 일치) |
 | #667 원래 실패 사건의 예외 클래스를 판단 불가| 로그 124줄에 부재 | confirmed |
 | #667 원래 사건이 CPU 기아 기전| 같은 단정과 같은 기전이 재현됨, 기록 부재 | 미확정(재현한 계열만 소수), 이유: 예외 클래스가 미기록|
 | 정지 없는 대조군 23개(EXP-095 rep-2)가 T였는지 R이었는지 | 원자료가 부재 | 미확정, 재현한 기전(strong hog)으로 대체 |
@@ -572,7 +572,7 @@ python3 load-tests/fault-injection/closeout_tables.py tables --root <작업 폴�
 python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴더>
 ```
 
-- 표의 열: (b) T, R, U는 `closeout_tables.py classify_xdup`, xdup key는 두 application 주소가 같은 key를 부른 key 수, (c) 남은 시간 = 정지 직전 `lease_until`(DB 시계)에서 정지 시작까지 지난 시간을 뺀 값, (d) `SYN-SENT` 최대 = 엄격 창(location 시계로 보정) 안 `ss -tn state syn-sent dst <B>` 0.2초 표본의 최대
+- 표의 열: (b) T, R, U는 `closeout_tables.py classify_xdup`, xdup key는 두 application 주소가 같은 key를 부른 key 수, (c) 남은 시간 = 정지 직전 `lease_until`(DB 시계)에서 정지 시작까지 지난 시간을 뺀 값, (d) `SYN-SENT` 최대 = 엄격 window(location 시계로 보정) 안 `ss -tn state syn-sent dst <B>` 0.2초 표본의 최대
 - 실행 순서와 앞뒤 `uptime`: 한 번에 stack 하나, 실행 앞 mac load average는 표 열에 있고(5.2~26.7) 실행 뒤 값도 `uptime.log`에 기록, 부모 요청으로 우선순위 묶음을 먼저 돌렸으므로 섞은 순서는 묶음 안에서만 유지
 - 컨테이너: 라벨 `atlasexp=t4`. 끝난 뒤 컨테이너, 볼륨, 네트워크 0개, 이름 `atlasexp-t4*` 0개를 확인
 
@@ -594,8 +594,8 @@ python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴�
 | 주장 | 다시 실행한 것 | 관측(n) | 판정 |
 | --- | --- | --- | --- |
 | `audit_invariants.py selftest`, `closeout_tables.py selftest`가 통과| 두 자체 시험 실행 | 둘 다 `self-test ok` | 재현 ✓ |
-| 판정, 분류 규칙 10곳을 깨뜨리면 자체 시험이 10/10 실패(빈 key 허용은 처음 살아남았고 `planted.json` 부재 사례를 추가한 뒤 같은 곳을 깨뜨리는 변이로 변경해 10/10) | 본문이 나열한 10곳(대조군이 `seen_in_log` 무시, 외부 key 목록 무시, `planted.json` 없을 때 처리, 외부 key 이름 기록 중단, 외부 출처 탐지 끔, 엄격 창 집계 끔, 분류 T, R 미부착, 단일 인스턴스 key를 교차로 셈, 이전 토큰 없는 인수를 인수로 셈, 빈 key 허용)에 각각 대응하는 변이를 새로 만들어 적용 | 9곳은 자체 시험이 실패시켰다(대조군 사례 `[0]`, `[1]`, `[2,5]`, `[4]`, 외부 key 0 대 1, 교차 key 3 대 1, 분류 단정, 인수 판정 등), 빈 key 허용의 원래 형태는 살아남았고(`self-test ok`) 이는 감사가 `key in foreign_key_names`도 요구해 동작이 같아서다(동등 변이, 본문 설명과 일치), 그 자리를 대신한 `planted.json` 부재 변이(두 형태)는 실패, 엄격 창 집계 끔과 `planted` None 비허용 변이는 단정이 아니라 파이썬 예외(`KeyError`, `AttributeError`)로 검출| 10/10 재현 ✓(두 곳이 예외로만 잡힘, 빈 key 허용의 원래 형태는 본문대로 생존) |
-| (본문에 없는 추가 확인) 시간 필터 마진과 엄격 창 상한 | `since - 0.3`→`since + 0.3`, 엄격 창의 `<= end` 상한 삭제 | 둘 다 자체 시험이 통과했다(생존), 자체 시험 데이터에 그 경계의 호출이 부재, 같은 확인에서 `double 201`의 임계(2→1), 겹침 비교 반전, 분류 5종은 검출(추가 변이 16개 중 14 잡힘, 2 생존) | 새 관측, 문서가 이 두 곳을 지킨다고 미기재, 자체 시험에 경계 사례를 추가하는 후속이 필요|
+| 판정, 분류 규칙 10곳을 깨뜨리면 자체 시험이 10/10 실패(빈 key 허용은 처음 살아남았고 `planted.json` 부재 사례를 추가한 뒤 같은 곳을 깨뜨리는 변이로 변경해 10/10) | 본문이 나열한 10곳(대조군이 `seen_in_log` 무시, 외부 key 목록 무시, `planted.json` 없을 때 처리, 외부 key 이름 기록 중단, 외부 출처 탐지 끔, 엄격 window 집계 끔, 분류 T, R 미부착, 단일 인스턴스 key를 교차로 셈, 이전 토큰 없는 인수를 인수로 셈, 빈 key 허용)에 각각 대응하는 변이를 새로 만들어 적용 | 9곳은 자체 시험이 실패시켰다(대조군 사례 `[0]`, `[1]`, `[2,5]`, `[4]`, 외부 key 0 대 1, 교차 key 3 대 1, 분류 단정, 인수 판정 등), 빈 key 허용의 원래 형태는 살아남았고(`self-test ok`) 이는 감사가 `key in foreign_key_names`도 요구해 동작이 같아서다(동등 변이, 본문 설명과 일치), 그 자리를 대신한 `planted.json` 부재 변이(두 형태)는 실패, 엄격 window 집계 끔과 `planted` None 비허용 변이는 단정이 아니라 파이썬 예외(`KeyError`, `AttributeError`)로 검출| 10/10 재현 ✓(두 곳이 예외로만 잡힘, 빈 key 허용의 원래 형태는 본문대로 생존) |
+| (본문에 없는 추가 확인) 시간 필터 마진과 엄격 window 상한 | `since - 0.3`→`since + 0.3`, 엄격 window의 `<= end` 상한 삭제 | 둘 다 자체 시험이 통과했다(생존), 자체 시험 데이터에 그 경계의 호출이 부재, 같은 확인에서 `double 201`의 임계(2→1), 겹침 비교 반전, 분류 5종은 검출(추가 변이 16개 중 14 잡힘, 2 생존) | 새 관측, 문서가 이 두 곳을 지킨다고 미기재, 자체 시험에 경계 사례를 추가하는 후속이 필요|
 | #669 access log 버퍼링 0/10 대 10/10, 음성 대조 5/5 발동, EXP-095 줄 수 하한(5~110줄), 강한 hog 교차 중복 10/10(848 key, T 72%/R 28%), 약한 hog 0, PT15S 12.5~16초 스윕, PT30S, 174 workflow 인수 0 | 원자료(`result.json`, `calls.json`, `lease-log.json`, access log, `planted.json`)와 A1 측정 스크립트 | 다시 미실행, `$TMPDIR`와 문서 작업 디렉터리에서 `find -maxdepth 8 -name calls.json -o -name planted.json -o -name lease-log.json`을 돌렸으나 아무것도 나오지 않았고 `accesslog-probe` 스크립트도 부재, 이 실행은 앱 2대, location 2대, PostgreSQL 3개와 hog 컨테이너의 전체 compose 스택이 필요하고 칸 하나가 10~60분, `jars`는 `$TMPDIR`에 남아 있으나 이번에 행렬을 미실행| 재현 불가(원자료, 스크립트 부재, 스택 실행이 이번 예산 밖), 확신도는 미변경|
 
 재실행으로 문장을 고친 곳: 없다("10/10"은 본문이 나열한 자리에서 정확하다), 추가 변이에서 드러난 두 곳의 자체 시험 공백은 위 표에 기록
