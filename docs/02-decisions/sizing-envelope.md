@@ -114,6 +114,23 @@ ATLAS 기준:
 
 **중요:** 캐시에는 정합성 계약 필요. ATLAS는 재고, 주문, 결제 무캐시. 캐시 대상은 **상품 목록/상세의 표시용 데이터**로 한정, TTL, 무효화 규칙 문서화
 
+### 3.6 thread와 connection 예산
+
+```text
+필요 동시 요청 ≈ RPS_peak × p99_latency
+threads.max ≥ 필요 동시 요청을 정상 경로와 overload 경로로 분리해 판단
+Hikari max × 앱 인스턴스 수 ≤ max_connections × 0.8
+```
+
+현재 compose hot-SKU 측정 구성은 PostgreSQL `max_connections`를 별도로 올리지 않아 이미지 기본 **100**, 앱 Hikari `maximum-pool-size` **10**, 앱 최대 3대. 앱 3대 기준 필요 연결 30 ≤ 100 × 0.8 = 80으로 예산 안. pooler는 이 구성에서 불필요, 앱 4대 이상이나 pool 상향 시 재계산
+
+thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 완료 1,928.7/s, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%, 200 threads는 완료 1,894.3/s, p95 202.1ms, p99 2,275.0ms, 앱 CPU 최대 254.3%. 두 팔 모두 Hikari pending 0, fail_open 0
+
+- p95 기준 필요 동시 요청 `1,928.7 × 0.2596 ≈ 501`, 실제 40 threads의 p95 259.6ms 달성, p95는 thread 수가 아니라 앱 CPU와 gate 경로의 공동 결정이므로 단순 곱셈의 thread 산정 금지
+- p99 기준 `1,928.7 × 2.0615 ≈ 3,976`은 현재 3 CPU 앱이 만들 수 없는 동시성. p99 1s를 thread 상향으로 맞추지 않고 overload에서 거절과 backpressure로 대기 시간을 제한
+- thread 200은 p95와 CPU를 낮추지만 완료, dropped, p99가 40보다 열세. throughput과 tail 기준 동시 미충족, 현재 `threads.max=40` 유지
+- 2026-12-03 100 threads 붕괴는 시작 load1 7.10, 끝 13.65의 오염 창이라 thread 수 인과 사용 금지. clean 200 threads의 Hikari pending과 fail_open 0 확인
+
 ## 4. 외부 사례와의 대응
 
 | 외부 수치 | 출처 | ATLAS에서의 의미 |
