@@ -477,3 +477,23 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 | A-ok | 현행 성공 15, 거절 0, 수정 성공 10, 거절 5(거절 응답 최대 110~173 ms), 카운터 0 |
 | P-N1-base, P-N2-base, P-N2-fix | 모드마다 100회 중 역전 0 |
 | J-N2 | 401 7/7/14, 확정 표와 같은 회차의 동일 실행 값. 오염 창과 재실행 방향이 같아 양쪽 기재 |
+
+## 2026-12-03 2 JVM pause 실험
+
+- 스택: hot SKU compose, app 2대, `GATE=off`, generator 2대, 200/s, 90초, stock 1,000
+- 15초 뒤 app-1을 `docker pause`로 40초 정지(lease 30초 초과), 이후 unpause
+- 결과: 199.6/s, dropped 0, p95 780.7ms, p99 1,099.7ms, teardown invariant true
+- workflow 18,002건: RESERVED 1,000, FAILED 17,002, nonterminal 0, attempt_count 2 이상 5건
+- location reservation 1,000건은 TTL EXPIRED로 stock available 1,000 복귀. RESERVED workflow는 남아 claim 시 거절 대상
+- 해석: lease 만료 뒤 다른 인스턴스 recovery가 reclaim·replay했고(`attempt_count` 2), fenced 쓰기로 옛 owner의 DB 갱신은 무시. 원격 TTL이 재고를 회수
+- advisory lock: `JdbcExpirySweepLockRepositoryTest`의 동시 sweep skip 시험이 실제 PostgreSQL에서 통과. 다중 인스턴스 skip 비율 계측은 미실시
+- 한계: 1회, `GATE=off`, clock skew 주입 없음, pause 중 요청은 read timeout으로 실패
+
+### 2026-12-03 2 JVM pause 고부하 (오염)
+
+- app 2대, `GATE=off`, generator 2대(각 2 CPU), 2,000/s, 100초, 측정 시작 10초 뒤 app-1을 40초 pause
+- 결과: 159.8/s, dropped 179,022, p95/p99 60,000ms, 앱 CPU 최대 255%, 주문 DB 최대 119%, Hikari pending 29
+- 정착 시점 location stock: available 16, reserved 984, capacityConserved true, notOversold true
+- workflow: RESERVED 1,918, FAILED 16,649, nonterminal 0 — RESERVED가 stock 1,000보다 큰 이유는 일부 원격 reservation이 TTL로 풀렸는데 order workflow는 RESERVED로 남기 때문. 초과 판매가 아니라 만료 reservation의 claim 거절 대상
+- 끝 load1 18.48로 오염 — 정본은 아니고 고부하 방향 기록
+- 하네스 invariant 수정: `notOversold`는 location stock만 판정하고, `workflowReservedWithinCapacity`를 별도 기록

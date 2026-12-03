@@ -1048,6 +1048,7 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 - `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN`은 미설정 시 애플리케이션 기본값(`PT0.2S`, `PT2S`, `true`)을 쓰고 환경에 설정하면 Redis gate로 전달
 - `FAIL_OPEN=false`는 gate 판단 불가 요청을 통과 대신 409로 거절. 기본값 `true`는 기존 fail-open 동작
 - breaker cooldown이 끝나면 probe 1건만 Redis로 보내고, 동시에 들어온 나머지는 `atlas.order.admission.gate.fail_open{reason="half_open"}`으로 즉시 우회/거절. half-open herd를 막기 위한 제한([Azure Circuit Breaker pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/circuit-breaker))
+- breaker가 열려 있거나 half-open probe가 진행 중이면 `confirm`/`release`의 Redis 호출을 건너뛰고 `atlas.order.admission.gate.settle{result="skipped"}`를 증가. 정리는 stock TTL 재시드가 치유
 
 위 결과는 모두 **단일 호스트 탐색적 측정**이며 운영 처리량, SLO, 용량 보장이 미해당. Redis 지연, 장애 격리는 같은 호스트 안 container 사이의 조건에서만 관찰
 
