@@ -119,7 +119,7 @@
 | D-104 | ✓ #373, #375, #376 구현, 병합 확인 | 커넥션 비용 측정 기준은 획득 횟수×대기 | [#376](https://github.com/Neo1228/ATLAS/issues/376), [ADR-0045](../02-decisions/adr/ADR-0045-connection-cost-measurement.md) |
 | D-105 | ✓ #409 구현, 병합 확인 2026-11-26 | payment recovery intent→provider→owner 단일 workflow | [#409](https://github.com/Neo1228/ATLAS/issues/409), [ADR-0046](../02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md) |
 | D-106 | ✓ #411 구현, 병합 확인 2026-11-26 | 승인 화면 이탈 결제의 deadline과 provider 우선 확정 | [#411](https://github.com/Neo1228/ATLAS/issues/411), [ADR-0047](../02-decisions/adr/ADR-0047-abandoned-approval-deadline.md) |
-| D-107 | ✓ #413 인증 시도 빈도 제한 | 인증 시도 빈도 제한: 주체·출처 고정 창 카운터 | [#413](https://github.com/Neo1228/ATLAS/issues/413), [ADR-0048](../02-decisions/adr/ADR-0048-authentication-attempt-throttling.md), [EXP-040](../03-experiments/EXP-040-auth-throttle-cost.md) |
+| D-107 | ✓ #413 인증 시도 빈도 제한 | 인증 시도 빈도 제한: 주체·출처 고정 window 카운터 | [#413](https://github.com/Neo1228/ATLAS/issues/413), [ADR-0048](../02-decisions/adr/ADR-0048-authentication-attempt-throttling.md), [EXP-040](../03-experiments/EXP-040-auth-throttle-cost.md) |
 | D-108 | ✓ #418 Idempotency-Key 상한 정합 | checkout Idempotency-Key 상한 221자 정합 | [#418](https://github.com/Neo1228/ATLAS/issues/418), [ADR-0050](../02-decisions/adr/ADR-0050-idempotency-key-limit.md) |
 | D-109 | ✓ #420 구현, 병합 확인 2026-11-26 | 결제 환율 조회 캐시와 single-flight | [#420](https://github.com/Neo1228/ATLAS/issues/420), [ADR-0051](../02-decisions/adr/ADR-0051-payment-fx-cache-single-flight.md), [EXP-041](../03-experiments/EXP-041-payment-external-fx-dependency.md) |
 | D-110 | ✓ #432 구현, 병합 확인 2026-11-26 | 정산 4계정 복식부기,수수료,보류,지급 상태 기계 | [#432](https://github.com/Neo1228/ATLAS/issues/432), [ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md) |
@@ -188,14 +188,14 @@
 | D-175 | ✓ 결정(가정) | Spring Batch 미도입 | [ADR-0096](../02-decisions/adr/ADR-0096-do-not-adopt-spring-batch.md), [EXP-107](../03-experiments/EXP-107-balance-report-import-scale.md), [Issue #689](https://github.com/Neo1228/ATLAS/issues/689) |
 | D-176 | ✓ 결정(가정) | PayPal 호출 bulkhead 옵트인 | [ADR-0098](../02-decisions/adr/ADR-0098-paypal-call-bulkhead-opt-in.md), [EXP-108](../03-experiments/EXP-108-dependency-slowness-thread-saturation.md) |
 | D-177 | ✓ 결정(가정) | 위치 호출 bulkhead 옵트인, breaker·적응형 미도입 | [ADR-0099](../02-decisions/adr/ADR-0099-location-call-bulkhead-opt-in.md), [EXP-109](../03-experiments/EXP-109-resilience-reapproach.md), [#706](https://github.com/Neo1228/ATLAS/issues/706) |
-| D-178 | ✓ 결정(가정) | 복구 worker 자원 변경 미실시, 깨끗한 창 재확인 | [EXP-110](../03-experiments/EXP-110-recovery-worker-pool-clean-rerun.md), [#703](https://github.com/Neo1228/ATLAS/issues/703) [0.947, 1.027](CPU 과부하 1600) |
+| D-178 | ✓ 결정(가정) | 복구 worker 자원 변경 미실시, 깨끗한 window 재확인 | [EXP-110](../03-experiments/EXP-110-recovery-worker-pool-clean-rerun.md), [#703](https://github.com/Neo1228/ATLAS/issues/703) [0.947, 1.027](CPU 과부하 1600) |
 | D-179 | ✓ 결정(가정) | 원장 추가 전용·분개 균형 DB guard 기본 켜짐 | [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md), [EXP-111](../03-experiments/EXP-111-ledger-integrity-durability.md) |
 | D-180 | ✓ 결정(가정) | 폴링 질의 부분 index 2개와 환불 교착 수정 | [EXP-112](../03-experiments/EXP-112-queue-wakeup-lock-crossdb-alternatives.md), [ADR-0101](../02-decisions/adr/ADR-0101-queue-poll-partial-indexes-and-keep-queue-layout.md), [#715](https://github.com/Neo1228/ATLAS/issues/715) |
 | D-181 | ✓ 결정(가정) | 인증 메일은 같은 transaction 알림 outbox 기본 | [ADR-0102](../02-decisions/adr/ADR-0102-account-notification-outbox-and-audit-stream.md), [EXP-113](../03-experiments/EXP-113-account-notification-delivery-and-audit-stream.md), #718 |
 | D-182 | ✓ 결정(가정) | 판매자 정산 조회 투영·덮는 index 미도입 | [ADR-0103](../02-decisions/adr/ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md), [EXP-114](../03-experiments/EXP-114-seller-statement-projection-and-transition-signals.md) |
 | D-183 | ✓ 결정(가정) | 판매자 잔액은 마감 행+꼬리, 정산서 기간 bounded | [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), [EXP-115](../03-experiments/EXP-115-seller-ledger-scale-hardening-and-growth-table-sweep.md), #723, #727 |
 | D-184 | ✓ 결정(가정) | 감사·이벤트 테이블 8개 추가 전용 guard | [ADR-0105](../02-decisions/adr/ADR-0105-audit-table-append-only-guards.md), [EXP-116](../03-experiments/EXP-116-audit-table-append-only-guards.md), [#720](https://github.com/Neo1228/ATLAS/issues/720) |
-| D-185 | ✓ 결정(가정) | 결제 복구는 24시간 창 종료와 버려진 claim 계수 | [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), [EXP-117](../03-experiments/EXP-117-distributed-upgrade-candidates-reproduction.md), #729 |
+| D-185 | ✓ 결정(가정) | 결제 복구는 24시간 window 종료와 버려진 claim 계수 | [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), [EXP-117](../03-experiments/EXP-117-distributed-upgrade-candidates-reproduction.md), #729 |
 | D-186 | ✓ 결정(가정) | 다중 인스턴스 공유 상태는 DB 문장,행 잠금,lease fence | [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md), [EXP-118](../03-experiments/EXP-118-multi-instance-assumption-audit.md), [#730](https://github.com/Neo1228/ATLAS/issues/730) |
 | D-187 | ✓ 결정(가정) | PayPal 환불 Request-Id 재사용 30일 한도 | [ADR-0108](../02-decisions/adr/ADR-0108-paypal-request-id-reuse-limit.md), [EXP-119](../03-experiments/EXP-119-paypal-request-id-retention.md), [#735](https://github.com/Neo1228/ATLAS/issues/735) |
 | D-188 | ✓ 결정(가정) | 대화형 쇼핑 비서와 n-gram 상품 검색 | [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [EXP-120](../03-experiments/EXP-120-shopping-assistant-search-and-tool-safety.md), [#736](https://github.com/Neo1228/ATLAS/issues/736) |
@@ -349,7 +349,7 @@
 | [ADR-0045 — 커넥션 비용의 획득 횟수 기준 측정](../02-decisions/adr/ADR-0045-connection-cost-measurement.md) | 대리 지표 회귀와 쿼리 병합 미채택 기록 | [D-104](#d-104) |
 | [ADR-0046 — Payment recovery workflow 확장](../02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md) | 업무 commit·recovery job 원자 기록, 단계별 관측 | [D-105](#d-105) |
 | [ADR-0047 — 승인 화면 이탈 결제 deadline 확정](../02-decisions/adr/ADR-0047-abandoned-approval-deadline.md) | approval deadline, WAITING_FOR_BUYER 재개, provider 우선 | [D-106](#d-106) |
-| [ADR-0048 — 인증 시도 빈도 제한(고정 창)](../02-decisions/adr/ADR-0048-authentication-attempt-throttling.md) | 주체·출처 고정 창 카운터, 검증 전 차단, MFA 공유 | [D-107](#d-107) |
+| [ADR-0048 — 인증 시도 빈도 제한(고정 window)](../02-decisions/adr/ADR-0048-authentication-attempt-throttling.md) | 주체·출처 고정 window 카운터, 검증 전 차단, MFA 공유 | [D-107](#d-107) |
 | [ADR-0050 — Idempotency-Key 상한 221자](../02-decisions/adr/ADR-0050-idempotency-key-limit.md) | checkout 생성,reconcile,cancel 221자 정합 | [D-108](#d-108) |
 | [ADR-0051 — 결제 환율 TTL 캐시와 단일 비행](../02-decisions/adr/ADR-0051-payment-fx-cache-single-flight.md) | 외부 환율 동기 의존 제거, staleness 상한, 실패 차단 | [D-109](#d-109) |
 | [ADR-0052 — 정산 원장 4계정 구조와 지급 상태 기계](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md) | 4계정 복식부기, 요율 snapshot, 지급 상태 기계 | [D-110](#d-110) |
@@ -386,7 +386,7 @@
 | [ADR-0103 — 투영 보류와 이벤트 계약 버전](../02-decisions/adr/ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md) | 읽기 투영 보류, 이벤트 계약 버전, EDA 전환 신호 | D-182 |
 | [ADR-0104 — 잔액 마감 행과 기간 한정 정산서](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md) | 잔액 마감 행과 기간 조회 index 한정 | D-183 |
 | [ADR-0105 — 감사/이벤트 테이블 추가 전용 가드](../02-decisions/adr/ADR-0105-audit-table-append-only-guards.md) | 감사/이벤트 테이블 추가 전용 trigger | D-184 |
-| [ADR-0106 — 결제 복구 창 종료와 분산 후보 보류](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md) | 복구 24시간 창, 버려진 claim 지표, 분산 후보 보류 | D-185 |
+| [ADR-0106 — 결제 복구 window 종료와 분산 후보 보류](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md) | 복구 24시간 window, 버려진 claim 지표, 분산 후보 보류 | D-185 |
 | [ADR-0107 — 다중 인스턴스 공유 상태 가드](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md) | 공유 상태 DB 원자 연산, 만료 sweep transaction 잠금 | D-186 |
 | [ADR-0108 — PayPal 환불 요청 id 재사용 상한 30일](../02-decisions/adr/ADR-0108-paypal-request-id-reuse-limit.md) | PayPal-Request-Id 재사용 30일 한도 | D-187 |
 | [ADR-0109 — 쇼핑 비서 도구 6개와 ctype 무관 검색](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md) | n-gram 검색 채택, 공유 LLM client, 도구 정책, 상한 | D-188 |

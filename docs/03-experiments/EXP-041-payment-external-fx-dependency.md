@@ -159,7 +159,7 @@ k6 (host, brew install k6)              : 부하 생성
 
 캐시와 TTL 만료의 설계대로 동작. 60초 안 3건은 외부 호출 0
 
-#### 측정 2: replica 2대, 같은 TTL 창
+#### 측정 2: replica 2대, 같은 TTL window
 
 두 인스턴스 캐시 모두 만료 후 각 인스턴스로 결제 1건씩 전송
 

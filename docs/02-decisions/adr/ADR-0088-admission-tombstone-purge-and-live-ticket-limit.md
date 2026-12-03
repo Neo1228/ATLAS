@@ -18,7 +18,7 @@
 
 ## 사실 (라벨: 측정 / 코드 / 가정)
 
-1. **[코드 읽기]** 주문 조회는 CAMPAIGN 주문마다 `admission.find` 호출(`OrderServiceImpl`), 주문은 영구 보존이라 창 대상 아님. `purchase_order.ticket_id`는 UNIQUE이고 FK가 있으며 주문은 `startCheckout`에서 생성
+1. **[코드 읽기]** 주문 조회는 CAMPAIGN 주문마다 `admission.find` 호출(`OrderServiceImpl`), 주문은 영구 보존이라 window 대상 아님. `purchase_order.ticket_id`는 UNIQUE이고 FK가 있으며 주문은 `startCheckout`에서 생성
 2. **[측정]** 정리 문장: 인덱스 없으면 정상 상태마다 표 전체 스캔
    - 5,000,000행에서 101,247 buffer(1.1~3.1초)
    - 조건 인덱스 시 3~4 buffer(EXP-092 H1)

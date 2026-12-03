@@ -54,7 +54,7 @@
 
 ### 측정 절차
 
-- 한 시간 창 안에서 호스트 전체 측정 잠금(`.omp/scripts/measure-lock.sh`)을 잡고 스택 기동, 시드, arm, teardown을 모두 그 안에서 수행. 창의 시작과 끝에 load1과 라벨 붙은 다른 evidence 스택 유무를 기록
+- 한 시간 window 안에서 호스트 전체 측정 잠금(`.omp/scripts/measure-lock.sh`)을 잡고 스택 기동, 시드, arm, teardown을 모두 그 안에서 수행. window의 시작과 끝에 load1과 라벨 붙은 다른 evidence 스택 유무를 기록
 - 시드 뒤 `VACUUM ANALYZE product, product_channel_availability, seller_sku, product_listing_projection`
 - k6는 앱과 같은 Docker VM 안에서 실행. 25 rps에서 `dropped_iterations`가 0인지로 생성기 유지 여부를 확인
 
@@ -68,7 +68,7 @@
 
 ## 결과
 
-### 단계 시간과 창 상태
+### 단계 시간과 window 상태
 
 | 단계 | 초 |
 |---|---:|
@@ -79,10 +79,10 @@
 | arm 3회(warm 8 s + A 30 s + B 30 s, k6 기동 포함) | 81 |
 | 전체 | 275 |
 
-- load1 창 시작 6.25
+- load1 window 시작 6.25
 - arm A 앞 10.02 → 뒤 9.55
 - arm B 앞 9.26 → 뒤 8.73
-- 같은 창의 다른 evidence 스택: 0건
+- 같은 window의 다른 evidence 스택: 0건
 
 ### API 지연과 오류
 
@@ -104,7 +104,7 @@
 - F3 오류율 ✓: A 0% / B 0%
 - F4 쓰기 유효성 ✓: 변경 750 unit(기대 750, sku 375 ,  product 375 ,  projection 361)
 - F5 검색 부하 유효성 ✓: A 751/750, B 751/750, dropped 0
-- F6 해석 불가(차이 15 ms 미만): p95 차이 -10.6 ms라 쓰기 간섭의 크기는 이 창에서 미해석
+- F6 해석 불가(차이 15 ms 미만): p95 차이 -10.6 ms라 쓰기 간섭의 크기는 이 window에서 미해석
 
 ## 판단
 
@@ -119,11 +119,11 @@
 ## 한계
 
 - arm 순서가 A → B로 고정이라 A가 JIT, 계획 워밍의 잔여 비용을 더 부담. B가 A보다 10.6 ms 빨랐던 원인은 이 순서 효과와 구분 불가(ABBA, A/A 대조 0건)
-- 단일 호스트 1회, 창당 750표본
+- 단일 호스트 1회, window당 750표본
 - 이 문서의 절대 지연과 p99는 **체크리스트 기준 C급**(단일 호스트, 1회), 반복, A/A 대조로 잡음 폭 미측정
 - A/B 차이 15 ms 미만은 미해석
-- 측정 창 30초, warm 8초
-- `experiment-checklist.md` 권장 30~60초 warm, 60~120초 창보다 짧은 편
+- 측정 window 30초, warm 8초
+- `experiment-checklist.md` 권장 30~60초 warm, 60~120초 window보다 짧은 편
 - JIT, 계획, 버퍼가 완전히 데워지지 않았을 가능성
 - 쓰기는 앱 미경유(psql 한 세션). 검색 arm의 HTTP 경로는 그대로지만 쓰기 쪽 Tomcat/Hikari 경합은 누락
   - 25 unit/s × ~5 ms = 0.125 커넥션초/s → Hikari 풀 10의 1.25%(한 커넥션의 12.5%)
@@ -152,8 +152,8 @@
 
 | 주장 | 증거 | 확신도 |
 |---|---|---|
-| HTTP 검색 p95는 이 창에서 78.3 ms였고 A2의 DB-only p95(129.6 ms) 미만 | arm A 751 요청, dropped 0, 오류 0%(같은 창) | 중간(체크리스트 C급, 단일 호스트 1회) |
-| 동시 상품/SKU 변경(25 unit/s)은 이 창에서 검색 p95 1.5배 초과 상승 0건 | A 78.3 → B 67.7 ms(차이 -10.6 ms), 오류 0%, dropped 0 | 중간(체크리스트 C급, 1회, 15 ms 미만 차이 미해석) |
+| HTTP 검색 p95는 이 window에서 78.3 ms였고 A2의 DB-only p95(129.6 ms) 미만 | arm A 751 요청, dropped 0, 오류 0%(같은 window) | 중간(체크리스트 C급, 단일 호스트 1회) |
+| 동시 상품/SKU 변경(25 unit/s)은 이 window에서 검색 p95 1.5배 초과 상승 0건 | A 78.3 → B 67.7 ms(차이 -10.6 ms), 오류 0%, dropped 0 | 중간(체크리스트 C급, 1회, 15 ms 미만 차이 미해석) |
 | 요청당 쿼리는 EXP-126이 잰 `searchPublic` 외에 2개 추가 | `findPage` `:319`, `sellerSkus` `:328` 추가 | 상(코드) |
 | 동시 쓰기에서 이름 변경(GIN 갱신)의 영향은 이 하네스 미측정 | 쓰기 SQL에 이름 변경 없음, 공개 쓰기 경로 0건 | 상(범위) |
 

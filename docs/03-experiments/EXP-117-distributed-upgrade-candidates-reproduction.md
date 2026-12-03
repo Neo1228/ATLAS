@@ -37,7 +37,7 @@
 
 - F1 상세: `max-attempts 8`, `base-backoff PT1S`, `max-backoff PT15M`, `max-age PT24H`
   - 8회 소진까지 약 1~2분
-  - ADR-0038의 "15분 상한, 24시간 창" 도달 전에 PayPal 장애·분할 2분 초과 시 미확정 결제 전부 `NEEDS_REVIEW`(수동)
+  - ADR-0038의 "15분 상한, 24시간 window" 도달 전에 PayPal 장애·분할 2분 초과 시 미확정 결제 전부 `NEEDS_REVIEW`(수동)
 - F2 상세: 시도 커밋 소실 뒤 PayPal 호출 결과는 PayPal 기록과 대조해야만 확인
 - F3 상세: 공유 DB 키라 인스턴스 수와 무관
 - G1 상세: fencing token 부재로 새 coordinator 결정과 어긋날 여지
@@ -51,7 +51,7 @@
 |---|---|---|---|
 | H1 | 기본값 8회 claim 뒤 `NEEDS_REVIEW`, 지연 합 < 300초 | 8번째 claim 뒤 `PENDING`, 지연 합 ≥ 300초 | 실제 worker, PayPal 503 stub, 통합 시험 |
 | H2 | 버려진 claim도 `attempt_count` 사용, 8회에 `NEEDS_REVIEW` | 버려진 claim 8회 뒤 `NEEDS_REVIEW` 아님 | claim 후 결과 미기록, lease 만료 |
-| H3 | V12와 `max-attempts` 상향으로 (a) 창 전 `NEEDS_REVIEW` 부재, (b) 버려진 8회 정지 | (a)/(b) 중 하나 어긋남 | 같은 시험, 수정 전 실패, 수정 뒤 통과, 변이 |
+| H3 | V12와 `max-attempts` 상향으로 (a) window 전 `NEEDS_REVIEW` 부재, (b) 버려진 8회 정지 | (a)/(b) 중 하나 어긋남 | 같은 시험, 수정 전 실패, 수정 뒤 통과, 변이 |
 | H4 | 비동기 복제, 확인 커밋 N건이 승격 뒤 모두 소실 | 손실 < N, 또는 5회 모두 0 | PostgreSQL 18 컨테이너 2개, 커밋 번호 대조 |
 | H5 | 동기 `*`, 손실 0, standby 단절 시 확인 정지 | sync 손실 ≥ 1, 단절 중 확인 | 같은 구성, `pgbench`, 측정 잠금 |
 | H6 | 손실 구간 시도는 PayPal에만 존재, 대사는 `UNMATCHED` | 호출 뒤 커밋, 또는 `UNMATCHED` 미분류 | 코드 읽기, 기존 대사 시험 재실행 |
@@ -59,11 +59,11 @@
 | H8 | xid 트랜잭션 T초, 이벤트 지연 약 T초 | 지연이 T와 무관 | PostgreSQL 컨테이너, relay 질의 실행 |
 | H9 | 1,000만 행 행당 크기 ±15%, 키 조회 버퍼 ≤ 5 | 범위 이탈 | 합성 데이터, `EXPLAIN (ANALYZE, BUFFERS)` |
 
-- H1 상세: 8회 소진까지 약 1~2분, ADR-0038의 15분 상한·24시간 창 도달 전 PayPal 장애와 분할 2분 초과 시 미확정 결제 전부 `NEEDS_REVIEW`(수동)
+- H1 상세: 8회 소진까지 약 1~2분, ADR-0038의 15분 상한·24시간 window 도달 전 PayPal 장애와 분할 2분 초과 시 미확정 결제 전부 `NEEDS_REVIEW`(수동)
 - H1 상세: 미확정 결제의 수동 전환 경로
 - H1 방법: 시간은 `available_at`을 당겨 건너뛰고 기록된 지연 값 합산
 - H2 상세: `max-attempts`만 키우는 수정은 독이 든 job(poison job)이 인스턴스를 죽이는 횟수도 함께 확대
-- H3 상세: 결과를 기록한 재시도에는 창(`max-age`)이 먼저 묶이도록 `max-attempts` 기본값 상향
+- H3 상세: 결과를 기록한 재시도에는 window(`max-age`)이 먼저 묶이도록 `max-attempts` 기본값 상향
 - H4 상세: standby 단절 중 확인된 커밋 N건은 N건 모두 소실
 - H5 상세: 커밋 지연 비율(sync/async)은 같은 세션 3회 이상 측정
 - H6 상세: 결제 시도와 복구 job은 PayPal 호출 전에 커밋(ADR-0038)
@@ -97,7 +97,7 @@
   - poll 1초→83 ms
   - lease 60초→5초
   - 장애 1시간→300초
-  - 창 24시간→2시간
+  - window 24시간→2시간
 - H10 측정: 호출률은 압축 시간 칸 수를 12로 나눠 가상 1초 칸으로 환산, 회복 뒤 `PENDING` 탈출 시간도 측정
 - 판정: 반증 시 V12 또는 코드 수정과 시험, 지지 시 기존 지터 유지와 상한 식·수치 운영 가이드 기록
 - 측정 조건: 측정 잠금 아래
@@ -130,7 +130,7 @@
   - 시험 classpath의 `application.yml`이 main 파일을 가리기 때문
 - 시간: 대기 0
   - worker 기록 재예약 지연(`available_at - CURRENT_TIMESTAMP`)만큼 `available_at`, `retry_window_started_at`, `first_enqueued_at`을 과거로 이동
-  - 창 판정은 운영 SQL이 DB 시각으로 계산
+  - window 판정은 운영 SQL이 DB 시각으로 계산
   - 가상 시각 = 기록 지연 합, 운영에서는 initial delay 30초 추가
 - 강제 종료: claim만 하고 결과 미기록, `lease_until`을 과거로 이동
 
@@ -155,7 +155,7 @@
 | 시험 | 결과 |
 |---|---|
 | 6시간 장애 뒤 회복 | 6시간 `PENDING`, 회복 뒤 같은 Request-Id 주문 생성·결제 `AUTHORIZATION_PENDING` |
-| 3일 장애 | 창에서 `NEEDS_REVIEW`(`RECOVERY_WINDOW_EXPIRED`) |
+| 3일 장애 | window에서 `NEEDS_REVIEW`(`RECOVERY_WINDOW_EXPIRED`) |
 | claim마다 강제 종료 | 버려진 claim 8회에서 `NEEDS_REVIEW`(`ABANDONED_CLAIMS`), PayPal 호출은 처음 제출 1회, 운영자 requeue 뒤 두 계수 0 |
 | 기록된 재시도 1시간 뒤 강제 종료 1회 | `PENDING` 유지, 다음 claim에서 `abandoned_claim_count = 1` |
 
@@ -167,9 +167,9 @@
 - 202 유도: 재예약 지연은 지수값(1초부터 두 배, 15분 상한)의 절반 이상
 - 202 유도: 10번째 시도까지 최솟값 합 511.5초, 11번째부터 최솟값 450초씩
 - 202 유도: 시도 M회는 재예약 M−1번, 최솟값 합 511.5 + (M−11) × 450초
-- 202 유도: 창 86,400초 이상 최소 M = 202, 최솟값 합 86,461.5초
+- 202 유도: window 86,400초 이상 최소 M = 202, 최솟값 합 86,461.5초
 - 202 유도: 201회면 최솟값 합 86,011.5초
-- 202 유도: 창과 backoff 상한이 정한 값, `PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow`가 main `application.yml` 기본값으로 확인
+- 202 유도: window과 backoff 상한이 정한 값, `PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow`가 main `application.yml` 기본값으로 확인
 - 두 방향 시험: 몇 분 장애가 더는 `NEEDS_REVIEW`로 미전환
   - 6시간 장애 시험, main 값 8 복원 시 8번째 claim에서 실패(변이 ①)
 - 두 방향 시험: 독이 든 job은 버려진 claim 8회에서 정지(한도만 올린 구성은 변이 ②로 검출)
@@ -244,7 +244,7 @@
 - 판정 이유 1: 최댓값 18이 상한 30 안
 - 판정 이유 2: 회복 몰림 0건(5분 최댓값 6)
 - 판정 이유 3: full jitter(지연 0~지수값 균등)는 무료 수정 아님
-  - 지연 최솟값 약 0으로 "202회 = 24시간 창" 유도와 시험(`PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow`) 불성립
+  - 지연 최솟값 약 0으로 "202회 = 24시간 window" 유도와 시험(`PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow`) 불성립
   - 변경 시 `max-attempts` 재유도 또는 하한 있는 decorrelated jitter 사용
 - 재검토 조건: 장애 중 복구 조회 PayPal 429
 - 재검토 조건: 동시 미확정 결제가 상한(30회/초 × 평균 backoff 675초 ≈ 2만 건) 근접 시 full jitter와 비교
@@ -461,7 +461,7 @@
 
 | 후보 | 재현 | 판정 | 기대 전제 | 재검토 조건(수치, 사건) |
 |---|---|---|---|---|
-| F1 | ✓ H1, H2 | ✓ 채택: 창이 판정(`max-attempts` 202), 버려진 claim 8회 한도(V12) | P-L, P-K, P-N | `ABANDONED_CLAIMS` 주 1건 이상, 또는 장애 중 복구 조회 PayPal 429 |
+| F1 | ✓ H1, H2 | ✓ 채택: window이 판정(`max-attempts` 202), 버려진 claim 8회 한도(V12) | P-L, P-K, P-N | `ABANDONED_CLAIMS` 주 1건 이상, 또는 장애 중 복구 조회 PayPal 429 |
 | F2 | 돈이 움직인 경로 ✗(H6 부분 반증) | ✗ 기각: 자동 일 대사 보류 | P-F | 보고서 대사 `UNMATCHED` capture 1건 이상, 또는 LG-1 해제 |
 | F3 | ✗(H9 지지, 문제 0건) | ✗ 기각: ADR-0077 유지 | 미해당 | 표 1 GiB(약 346만 행) |
 | G1 | ✓ H7 반증(2건) | ✓ #730 이관(주문 쪽 수정, location fencing token 효과 없음) | P-N, P-L, P-K | #730에서 결정 |

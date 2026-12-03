@@ -49,7 +49,7 @@
 | 호스트 | Apple Silicon, Docker VM 8 CPU / 13.5 GiB |
 | 데이터셋 | 아래 "데이터 규모" 참조 |
 | 시나리오 | `load-tests/catalog-read-capacity.js` — 1 iteration = 6 공개 GET |
-| 관측 | Prometheus 5 s, 인스턴스별 target, Grafana 패널 캡처(창, 크기, SHA-256) |
+| 관측 | Prometheus 5 s, 인스턴스별 target, Grafana 패널 캡처(window, 크기, SHA-256) |
 
 ### 데이터 규모
 

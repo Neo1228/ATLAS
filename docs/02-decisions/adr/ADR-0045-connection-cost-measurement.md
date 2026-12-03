@@ -30,7 +30,7 @@
 
 ### 무엇이 잘못됐나
 
-- Hikari 지표 20초 창 차분, 반대 방향
+- Hikari 지표 20초 window 차분, 반대 방향
 
 | 구성 | 커넥션 획득 / HTTP 요청 |
 | --- | ---: |
@@ -73,7 +73,7 @@
 
 ## 결과
 
-- 커넥션 비용 표준 창: **20초 차분, `acquire_seconds_count` / `http_server_requests_seconds_count`**
+- 커넥션 비용 표준 window: **20초 차분, `acquire_seconds_count` / `http_server_requests_seconds_count`**
 - 회귀 방지: 목록 조회 진입점 3개의 `@Transactional` 계약 단위 테스트 고정
 - 재발 방지: 이 ADR 1차 지표 미인용 "유휴 비율 개선" 주장의 근거 배제
 

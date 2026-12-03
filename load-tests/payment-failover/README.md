@@ -54,7 +54,7 @@ docker
 | `capture-before-ledger` | `CAPTURED` 커밋, 정산 insert transaction 열림 | capture 이후 원장 적용 전 DB 정지에서도 원장 정확히 1건 |
 | `claim-before-commit` | location DB는 `CLAIMED`, buyer-side command commit 전 | 원격 claim이 buyer-side 기록 없이 살아남아도 예약 중복, 고아 없이 재사용 |
 
-- `capture-before-ledger`와 `claim-before-commit`은 해당 transaction 창 5초 연장 테스트 전용 trigger를 buyer DB에만 설치, 재기동 뒤 제거
+- `capture-before-ledger`와 `claim-before-commit`은 해당 transaction window 5초 연장 테스트 전용 trigger를 buyer DB에만 설치, 재기동 뒤 제거
 - 장애 자체: `docker compose stop -t 2 order-postgres`
 - trigger의 응용 코드 변경 0
 

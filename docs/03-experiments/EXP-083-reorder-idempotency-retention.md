@@ -88,7 +88,7 @@
 - 측정 출처: 합성 데이터, 로컬 container 1대. 운영 규모, 지연, 장애 비용 근거 아님
 - 행당 크기: 입력 길이 의존. Typical 1천만 행 직접 측정은 아래 기록, 100만 행 이전 기존 측정값 삭제 금지
 - bloat, autovacuum, 복제 지연은 **외부 차단**: production `pg_stat_user_tables`의 `n_live_tup`, `n_dead_tup`, `autovacuum_count`, `last_autovacuum`, `pg_stat_replication`의 `write_lag`, `flush_lag`, `replay_lag` 필요. 저장소 `git grep -n -E 'DELETE FROM order_reorder_request|UPDATE order_reorder_request' -- '*.java' '*.sql'` 결과 0건. V1은 append-only 영구 보존; 재검토 조건은 production의 `n_dead_tup > 0` 또는 `replay_lag`의 운영 SLO 초과
-- 재시도 창은 **외부 차단**: 입력은 API 계약 승인 `Idempotency-Key` 재시도 기간과 만료 키 처리 규칙. 저장소 검색 Reorder TTL 설정 0건, record 삭제 뒤 같은 key 요청의 Cart 재합산 n=1 측정(line 71). V1은 record 영구 보존, TTL 정리 미실시; 재검토 조건은 계약의 유효 기간과 만료 뒤 거절 동작 명시
+- 재시도 window은 **외부 차단**: 입력은 API 계약 승인 `Idempotency-Key` 재시도 기간과 만료 키 처리 규칙. 저장소 검색 Reorder TTL 설정 0건, record 삭제 뒤 같은 key 요청의 Cart 재합산 n=1 측정(line 71). V1은 record 영구 보존, TTL 정리 미실시; 재검토 조건은 계약의 유효 기간과 만료 뒤 거절 동작 명시
 - 요청 빈도 제한은 **결정: 범위 밖, 배포별 proxy 정책**. 저장소 검색 `git grep -n -i -E 'limit_req|limit_conn|rate.?limit|request.rate|bucket4j' -- config compose.yaml load-tests` 0건, ADR-0048은 인증 경로 한정 proxy limiter 부재 기록. Reorder 전용 애플리케이션 limiter 부재. 대안 앱 내 고정 한도는 배포별 budget 부재로 미정; 재검토 조건은 production ingress의 Reorder route budget 확정 또는 해당 route의 429 rate-limit count 1건 이상
 
 ## EXP-105 종결 결과
@@ -104,7 +104,7 @@
 | 100만 행 typical 반복(입력 생성 변동) | 실행(1) | 4회 추가, 합계 309,960,704~310,312,960 B(원래 측정 309,919,744 B 포함 5회 범위 0.13%) |
 | 요청당 WAL의 FPI 해석 | 실행(1) | 아래 |
 | maxlen 반복, 1천만 행 | 결정(2) | 위 측정 방법 절·외삽 절의 결정 |
-| 운영 길이 분포, 재시도 창, bloat, 복제 지연 | 외부 차단(3) | 위 외삽 절의 외부 차단 문장(필요 입력·V1 동작 기재) |
+| 운영 길이 분포, 재시도 window, bloat, 복제 지연 | 외부 차단(3) | 위 외삽 절의 외부 차단 문장(필요 입력·V1 동작 기재) |
 
 ### G12: 1천만 행 직접 측정
 

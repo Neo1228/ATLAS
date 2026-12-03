@@ -72,9 +72,9 @@
 
 - 주문 조회(`OrderServiceImpl`): CAMPAIGN 주문마다 `admission.find(campaignId, ticketId)`
 - ticket 부재: `TICKET_NOT_FOUND`
-- 주문 보존: 영구, 읽기 시간 창의 끝 부재
-- 결론: **보존 기간을 reader 창보다 길게 잡는 방식 불성립**
-- `releaseCheckoutSlot`: 주문 상태에 따라 ticket을 `EXPIRED`(결제 창 만료) 또는 `CHECKOUT_FAILED`로 변경
+- 주문 보존: 영구, 읽기 시간 window의 끝 부재
+- 결론: **보존 기간을 reader window보다 길게 잡는 방식 불성립**
+- `releaseCheckoutSlot`: 주문 상태에 따라 ticket을 `EXPIRED`(결제 window 만료) 또는 `CHECKOUT_FAILED`로 변경
 - `CHECKOUT_FAILED` 사유: 재고 없음, 구매자 취소, 판매 불가
 - 귀결: 주문이 가리키는 ticket도 종료 상태
 - `purchase_order.ticket_id`: `UNIQUE`(`purchase_order_ticket_unique`), FK 0건

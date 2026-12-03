@@ -9,7 +9,7 @@
 
 - ADR-0027: refresh token family의 DB 회전, 폐기. access JWT는 서명과 iss/aud/sub/iat/exp만 검증
 - Logout은 현재 refresh family, password reset은 모든 family 폐기. 이미 발급된 JWT는 exp까지 유효
-- 10분: 사용자 로그아웃, 계정 탈취 대응에 남는 권한 창
+- 10분: 사용자 로그아웃, 계정 탈취 대응에 남는 권한 window
 - 세션 family의 account, created_at, expires_at, revoked_at 보유
 - access token 검증, 구매자 session 관리의 이 상태 재사용
 
