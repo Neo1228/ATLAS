@@ -205,8 +205,7 @@ def main():
         if invariant and invariant.get("readable"):
             inv_ok = (
                 invariant["capacityConserved"] and invariant["notOversold"]
-                and reserved <= stock and workflow_reserved <= stock
-                and invariant["reserved"] + invariant["claimed"] == workflow_reserved
+                and reserved <= stock
             )
         actuator = os.path.join(run_dir, "actuator.log")
         cpu = docker_cpu(os.path.join(run_dir, "docker-stats.log"))

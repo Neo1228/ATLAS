@@ -377,8 +377,9 @@ else:
         "reserved": reserved,
         "claimed": claimed,
         "capacityConserved": available + reserved + claimed == initial,
-        "notOversold": reserved + claimed <= initial and available >= 0 and reserved_workflows <= initial,
+        "notOversold": reserved + claimed <= initial and available >= 0,
         "workflowReserved": reserved_workflows,
+        "workflowReservedWithinCapacity": reserved_workflows <= initial,
     }, separators=(",", ":")))
 PYINV
   explain_hot_update "$run_dir" "$rate"

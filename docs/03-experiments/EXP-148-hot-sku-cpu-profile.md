@@ -18,6 +18,7 @@
 - seed·key 수정 후 2×2 CPU generator 2,000/s 1차: 934.5/s, dropped 60,061, p95 8,960ms, fail_open 2,371(breaker 2,330, timeout 41), invariant true
   - 끝 load1 13.40으로 오염. 탐색값이며 clean 정본 아님
   - 기존 1,897.2/s, dropped 5.10%는 seed reset·key 충돌로 재현 불가. 정본 제외
+- invariant 정의: `notOversold`는 location stock(`reserved+claimed<=initial`, `available>=0`)만 판정하고, `workflowReservedWithinCapacity`를 별도 기록. 원격 TTL이 풀린 뒤 RESERVED workflow가 stock보다 많은 경우 존재(EXP-118 고부하 pause)
 - 수정 후 1차 확인(4×1 CPU, 각 500/s, 2,000/s): 143.8/s, k6 표본 평균 43%, dropped 106,970, p95 59,717ms, fail_open 3,565(breaker 3,395, timeout 170), `invariant.json` reserved 1,000·workflowReserved 1,000
   - 끝 load1 17.88로 오염. clean 판정 보류
 
