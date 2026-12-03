@@ -113,6 +113,7 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
     private final Counter failedOpenError;
     /** breaker 만료 직후 동시에 Redis로 몰리지 않도록, half-open probe를 하나만 허용한다. */
     private final Counter failedOpenHalfOpen;
+    private final Counter settleSkipped;
     private final Counter failedClosed;
     private final boolean failOpenOnUnavailable;
     private final long breakerCooldownNanos;
@@ -142,6 +143,7 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
         this.failedOpenTimeout = failOpenReason(meters, "timeout");
         this.failedOpenError = failOpenReason(meters, "error");
         this.failedOpenHalfOpen = failOpenReason(meters, "half_open");
+        this.settleSkipped = Counter.builder("atlas.order.admission.gate.settle").tag("result", "skipped").register(meters);
         this.failedClosed = Counter.builder("atlas.order.admission.gate").tag("result", "fail_closed").register(meters);
         this.failOpenOnUnavailable = failOpenOnUnavailable;
     }
@@ -210,7 +212,9 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
 
     /** 정리는 최선 노력이다. Redis가 닫혀 있거나 실패하면 건너뛰고 stock TTL 재시드가 치유한다. */
     private void settle(String script, String admissionKey) {
-        if (System.nanoTime() - breakerOpenUntilNanos < 0) {
+        // breaker가 열려 있거나 half-open probe가 진행 중이면 Redis로 보내지 않는다. stock TTL 재시드가 정리를 치유한다.
+        if (breakerOpen) {
+            settleSkipped.increment();
             return;
         }
         try {

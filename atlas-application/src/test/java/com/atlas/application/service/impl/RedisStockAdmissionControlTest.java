@@ -182,6 +182,41 @@ class RedisStockAdmissionControlTest {
     }
 
     @Test
+    void settleSkipsWhileBreakerIsOpen() throws Exception {
+        String uri = "redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort();
+        LocationClient inventory = mock(LocationClient.class);
+        when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        RedisClient shortTimeoutClient = new RedisStockAdmissionControlConfiguration()
+                .admissionGateRedisClient(uri, Duration.ofMillis(200));
+        RedisClient adminClient = new RedisStockAdmissionControlConfiguration()
+                .admissionGateRedisClient(uri, Duration.ofSeconds(30));
+        clients.add(shortTimeoutClient);
+        clients.add(adminClient);
+        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, shortTimeoutClient,
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofMillis(100), true);
+        List<StockClaimRequest> claim = List.of(
+                new StockClaimRequest(LOCATION, SELLER, "settle-" + UUID.randomUUID(), 1));
+        String key = "settle-" + UUID.randomUUID();
+        assertThat(gate.admit(key, claim)).isTrue();
+
+        try (StatefulRedisConnection<String, String> admin = adminClient.connect()) {
+            admin.sync().clientPause(1_500);
+            assertThat(gate.admit("open-" + UUID.randomUUID(), claim)).isTrue();
+            long started = System.nanoTime();
+            for (int i = 0; i < 50; i++) {
+                gate.confirm(key + "-" + i);
+                gate.release(key + "-" + i);
+            }
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(300));
+        }
+
+        assertThat(meters.get("atlas.order.admission.gate.settle").tag("result", "skipped").counter().count())
+                .isEqualTo(100);
+        gate.destroy();
+    }
+
+    @Test
     void breakerHalfOpenAllowsOnlyOneProbe() throws Exception {
         String uri = "redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort();
         LocationClient inventory = mock(LocationClient.class);
