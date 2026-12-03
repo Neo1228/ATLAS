@@ -1,12 +1,14 @@
 # EXP-148: 핫 SKU 2,000/s 거절 경로 CPU 프로파일
 
-- 상태: ✓ 완료(1대 clean window 확정, 확장 팔은 판정 보류)
-- 날짜: 2026-12-02
+- 상태: ✓ 완료 — clean 2026-12-04, 2,000/s 네 기준 미달
+- 날짜: 2026-12-02~2026-12-04
 - 관련:
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
-**결론: 정본은 1-generator 기준선(1,946.9~1,950.8/s, dropped 2.42~2.61%, 앱 CPU 232%, fail_open 0)이다. 다중 generator 팔은 k6 setup이 SKU를 다시 seed해 stock을 되돌리는 하네스 결함으로 정본에서 제외. generator 0만 seed하도록 수정한 뒤 4×1 2,000/s는 143.8/s, dropped 106,970, fail_open 3,565, invariant 일치였지만 끝 load1 17.88로 오염이다. D-218의 generator CPU 한계 귀속은 철회 상태를 유지하고, clean 재측정 전에는 client 동시성·fail_open 조건을 확정하지 않는다.**
+**결론: 2,000/s에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔 0건. 가장 근접한 2×2는 1,928.7/s, dropped 3.35%, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%로 완료·p95만 충족. 1×1은 k6 CPU 91.6%로 client 제약, 4×1은 generator 포화, 2대는 breaker fail_open 4,446으로 507.2/s 붕괴. 40 threads 유지.**
+
+D-218의 generator CPU 한계 귀속은 철회 상태
 
 ## 하네스 결함과 교정 (2026-12-03)
 
