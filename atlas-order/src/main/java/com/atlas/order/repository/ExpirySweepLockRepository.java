@@ -5,6 +5,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Objects;
+import com.atlas.order.service.ExpirySweepLockStatistics;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.Optional;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -37,9 +39,11 @@ import org.springframework.stereotype.Repository;
  * 쓰기를 하지 않아 xid를 받지 않으므로 마감 worker의 스냅숏 경계를 붙잡지 않습니다(EXP-118 S칸에서 xid 보유 0).
  */
 @Repository
-public class ExpirySweepLockRepository {
+public class ExpirySweepLockRepository implements ExpirySweepLockStatistics {
     private final JdbcTemplate jdbc;
     private final DataSource dataSource;
+    private final LongAdder acquired = new LongAdder();
+    private final LongAdder skipped = new LongAdder();
 
     public ExpirySweepLockRepository(JdbcTemplate jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc);
@@ -62,8 +66,10 @@ public class ExpirySweepLockRepository {
             connection.setAutoCommit(false);
             try {
                 if (!tryLock(connection, key)) {
+                    skipped.increment();
                     return Optional.empty();
                 }
+                acquired.increment();
                 return Optional.ofNullable(sweep.get());
             } finally {
                 connection.rollback();
@@ -73,6 +79,17 @@ public class ExpirySweepLockRepository {
             DataAccessException translated = jdbc.getExceptionTranslator().translate("expiry sweep lock", null, exception);
             throw translated != null ? translated : new UncategorizedSQLException("expiry sweep lock", null, exception);
         }
+    }
+
+    /** 프로세스 로컬 관측값. application 계층 MeterBinder가 gauge로 노출한다. */
+    @Override
+    public long acquiredCount() {
+        return acquired.sum();
+    }
+
+    @Override
+    public long skippedCount() {
+        return skipped.sum();
     }
 
     private static boolean tryLock(Connection connection, String key) throws SQLException {

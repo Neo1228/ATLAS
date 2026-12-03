@@ -500,3 +500,15 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 - 수정 후 재판정: location available 82, reserved 918, capacityConserved true이므로 `invariant_ok` true. 누적 201 1,814와 RESERVED 1,918은 판정 제외
 - 비교 표: ![exp118-pause](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-983/exp118-pause.png)
   - PNG sha256 `cd87010163b18f3f69b68191f4d4096641afd3f5dd997158244b75fb0bd9184b`, HTML sha256 `67a4a810564eafc8c3c16589ab085027922f81f96b203ddeb0d5e25cc1949564`
+
+### 2026-12-03 3 인스턴스 advisory lock 실측
+
+- app 3대, `GATE=off`, 20/s, 20초. 만료 sweep은 workflow별 1초 간격
+- 각 인스턴스 actuator에서 `atlas.expiry.sweep.lock{result}` scrape
+- acquired 324/319/314, skipped 10/17/23. skip 비율 3.0/5.1/6.8%, 합계 50/1,007 ≈ 5.0%
+- workflow별 `atlas.expiry.sweep.runs`는 인스턴스당 167~170으로 세 인스턴스 모두 sweep을 실행
+- 해석: sweep이 짧아 대부분 tick이 비경합. advisory lock은 겹칠 때 중복 실행을 막고, 매 tick 직렬화 배제
+- 계측: `ExpirySweepLockRepository`의 LongAdder를 application `MeterBinder`가 gauge로 노출
+- 표: ![exp118-sweep](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-984/sweep3.png)
+  - PNG sha256 `54b501c251282aaea15ef36878ee99d2845c5c7d83a0f985357e55a5ed81e948`, HTML sha256 `202a475e4bad7af9066b832cd14e4cdab87495ba362c5d26c9e922cc9890929f`
+- 한계: 시작 load1 9.02, 1회 snapshot, counter는 프로세스 로컬
