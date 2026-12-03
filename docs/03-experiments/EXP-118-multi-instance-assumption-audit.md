@@ -496,4 +496,7 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 - 정착 시점 location stock: available 16, reserved 984, capacityConserved true, notOversold true
 - workflow: RESERVED 1,918, FAILED 16,649, nonterminal 0 — RESERVED가 stock 1,000보다 큰 이유는 일부 원격 reservation이 TTL로 풀렸는데 order workflow는 RESERVED로 남기 때문. 초과 판매가 아니라 만료 reservation의 claim 거절 대상
 - 끝 load1 18.48로 오염 — 정본은 아니고 고부하 방향 기록
-- 하네스 invariant 수정: `notOversold`는 location stock만 판정하고, `workflowReservedWithinCapacity`를 별도 기록
+- 하네스 invariant 수정: `notOversold`는 location stock만 판정하고, `workflowReservedWithinCapacity`를 별도 기록. `invariant_ok`에서 k6 누적 201과 stock 비교를 제거
+- 수정 후 재판정: location available 82, reserved 918, capacityConserved true이므로 `invariant_ok` true. 누적 201 1,814와 RESERVED 1,918은 판정 제외
+- 비교 표: ![exp118-pause](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-983/exp118-pause.png)
+  - PNG sha256 `cd87010163b18f3f69b68191f4d4096641afd3f5dd997158244b75fb0bd9184b`, HTML sha256 `67a4a810564eafc8c3c16589ab085027922f81f96b203ddeb0d5e25cc1949564`

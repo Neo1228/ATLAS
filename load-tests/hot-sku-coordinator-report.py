@@ -203,10 +203,9 @@ def main():
         workflow_failed = state_counts.get("FAILED", 0)
         inv_ok = None
         if invariant and invariant.get("readable"):
-            inv_ok = (
-                invariant["capacityConserved"] and invariant["notOversold"]
-                and reserved <= stock
-            )
+            # reserved는 k6의 누적 201 응답 수다. 원격 TTL이 재고를 회수한 뒤에는 누적 승인 수가
+            # 현재 stock보다 클 수 있으므로 판정에 쓰지 않는다. 정본은 location snapshot이다.
+            inv_ok = invariant["capacityConserved"] and invariant["notOversold"]
         actuator = os.path.join(run_dir, "actuator.log")
         cpu = docker_cpu(os.path.join(run_dir, "docker-stats.log"))
         app_instances = {name: stats(values) for name, values in cpu.items() if APP_NAME_PATTERN.search(name)}
@@ -277,7 +276,7 @@ def main():
     def f(value, digits=1):
         return "n/a" if value is None else f"{value:.{digits}f}"
 
-    header = ("offered | completed/s | dropped | RESERVED | 409 rejected | 202/other | p50/p95/p99 ms (all) | "
+    header = ("offered | completed/s | dropped | 201 responses | 409 rejected | 202/other | p50/p95/p99 ms (all) | "
               "p50 ms rejected | tx/order raw | tx/order net | WAL B/order | app CPU% sum avg/max (n) | pg CPU% avg/max | "
               "hikari pending max | k6 CPU% avg/max | location CPU% avg/max | invariant")
     print(header)
