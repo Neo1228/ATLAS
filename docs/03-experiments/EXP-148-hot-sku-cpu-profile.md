@@ -186,7 +186,7 @@
 
 ### gate fail_open 조건
 
-- fail_open은 세 조건에서 발생. 1대+2-generator 2,000/s(857건), 1대+2-generator 1,800/s(279건), 2대+2-generator 1,800/s(7,070건)
+- fail_open은 다섯 조건에서 발생. 1대+2-generator 2,000/s(857건), 1대+2-generator 1,800/s(279건), 1대+4-generator 2,000/s 기본 cooldown(1,176건), 1대+4-generator 2,000/s 200ms cooldown(259건), 2대+2-generator 1,800/s(7,070건)
 - 발생하지 않은 조건: 1대+1-generator 2,000/s 2창(0건), 2대+2-generator 2,000/s 탐색 창(오염, 7,098건)
 - reason 분해: breaker_open 대부분. 1대 2,000/s 855/857, 1대 1,800/s 276/279, 2대 1,800/s 6,733/7,070
 - timeout 소수 — 1대 2,000/s 2건, 1대 1,800/s 3건, 1대 4-generator 35건, 2대 1,800/s 337건. timeout이 2초 breaker를 열고, 그 뒤 요청이 fail_open으로 DB 경로 집중
