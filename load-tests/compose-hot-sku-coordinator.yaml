@@ -126,7 +126,8 @@ services:
     ports:
       - "127.0.0.1::8080"
       - "127.0.0.1::8081"
-    cpus: 3
+    # 기본 3 CPU. APP_CPUS로 용량 민감도만 바꾸고 운영 기본값은 유지한다.
+    cpus: ${APP_CPUS:-3}
     mem_limit: 2g
 
   k6:

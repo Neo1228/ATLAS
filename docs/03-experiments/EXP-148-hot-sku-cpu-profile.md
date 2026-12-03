@@ -6,7 +6,7 @@
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
-**결론: 2,000/s에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔 0건. 가장 근접한 2×2는 1,928.7/s, dropped 3.35%, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%로 완료·p95만 충족. 1×1은 k6 CPU 91.6%로 client 제약, 4×1은 generator 포화, 2대는 breaker fail_open 4,446으로 507.2/s 붕괴. 40 threads 유지.**
+**결론: 2,000/s에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔 0건. 가장 근접한 2×2는 1,928.7/s, dropped 3.35%, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%로 완료·p95만 충족. 1×1은 k6 CPU 91.6%로 client 제약, 4×1은 generator 포화, 2대는 breaker fail_open 4,446으로 507.2/s 붕괴. 40 threads 유지. 보안 필터 관측 제거로 평균 앱 CPU 20%, p95 48% 개선했지만 p99는 admitted 경로 3.19s로 잔존.**
 
 D-218의 generator CPU 한계 귀속은 철회 상태
 
@@ -301,6 +301,33 @@ seed와 Idempotency-Key 수정 뒤 host load가 기준 안인 창에서 1대와 
 
 - 100 threads: Hikari pending 83, Redis command timeout 120, breaker_open 1,938, fail_open 2,131. 40 threads는 셋 다 0
 - `accept-count=100` 병목 신호 0건. 200 threads는 100에서 이미 붕괴해 미측정이었고, 2026-12-04 clean 창에서 별도 측정
+
+## 보안 필터 관측 비용과 용량 민감도 (2026-12-04)
+
+clean 2×2 JFR에서 `ObservationFilterChainDecorator`가 요청마다 필터별 Micrometer counter를 만드는 경로가 요청 스레드 상위 leaf로 확인됐다. `SecurityObservationSettings.withDefaults()` 빈으로 필터 체인 요청 관측만 끄고 인증·인가 관측은 유지했다.
+
+### paired A/B (3 CPU, 40 threads)
+
+| 팔 | 시작→끝 load1 | 완료/s | dropped 비율 | p95 ms | p99 ms | 앱 CPU 평균/최대 % |
+|---|---:|---:|---:|---:|---:|---:|
+| baseline | 6.07→5.81 | 1,919.5 | 3.68% | 194.9 | 2,224.8 | 129.9/304.6 |
+| 관측 제거 | 5.82→5.57 | 1,923.3 | 3.78% | 101.2 | 2,266.9 | 103.4/303.0 |
+
+- 완료와 dropped는 유지, p95는 48% 감소, 평균 앱 CPU는 20% 감소. max CPU는 동일
+- HTTP 서버 지표와 인증·인가 관측은 유지하고, 보안 필터 체인 요청 관측만 제거한 결과
+- p99 감소 0건. p99는 거절 경로가 아니라 admitted 1,000건의 동기 location 예약 경로가 지배
+
+### 용량 민감도 (40 threads, 2×1 generator)
+
+| 팔 | 앱 CPU | location CPU | 시작→끝 load1 | 완료/s | dropped 비율 | p95 ms | p99 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 4 CPU | 4 | 1 | 5.03→5.00 | 1,903.5 | 4.61% | 147.8 | 2,529.5 |
+| 4 CPU + location 2 CPU | 4 | 2 | 5.04→4.78 | 1,919.5 | 3.83% | 23.8 | 2,119.5 |
+| 6 CPU + location 2 CPU | 6 | 2 | 4.85→5.49 | 1,927.5 | 3.48% | 38.7 | 1,833.6 |
+
+- 4 CPU + location 2 CPU의 admitted p99는 3,193ms, rejected p99는 1,638ms. p99 1s 기준의 병목은 거절 경로가 아니라 admitted 경로
+- 6 CPU에서도 완료 1,927.5/s, dropped 3.48%로 목표 미달. 앱 CPU 평균 106%, 최대 354.6%로 CPU 한도보다 admitted 경로의 동기 대기가 우세
+- 결론: 필터 관측 제거는 CPU와 p95 개선으로 채택 후보. 2,000/s의 dropped ≤1%, p99 ≤1s는 앱 코어 증설만으로 달성하지 못하며, admitted location 예약 경로의 지연 및 동시성 구조는 별도 과제
 
 ## 예상 거절의 stack trace 제거
 
