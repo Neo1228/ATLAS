@@ -256,6 +256,32 @@
 - 따라서 이 실험은 수평 확장의 이득 유무 미확정. 확장은 후속 후보 한정
 - 확장을 다시 측정하려면 generator를 분산하거나 k6 CPU를 충분히 올린 뒤, fail_open 0을 확인한 팔에서 비교 대상
 
+## 스레드 수 민감도 (2026-12-03, 탐색)
+
+- 질문: `ATLAS_TOMCAT_MAX_THREADS=40`이 게이트 거절 경로에 맞는지, 100으로 올리면 tail과 dropped가 개선되는지
+- 공통: app 1대(3 CPU/2g, Hikari 10), location 1 CPU, k6 1×1 CPU, `GATE=redis RATES=2000 DURATION=60s STOCK=1000`
+- 모든 팔 fail_open은 첫 replica 스크레이프, Hikari pending은 5초 표본
+
+| threads | 시작→끝 load1 | 완료/s | dropped | dropped 비율 | p95 ms | p99 ms | 앱 CPU 평균/최대 | k6 CPU 평균/최대 | Hikari pending 최대 | fail_open | timeout/breaker |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 40 | 6.85→9.65 | 1,580.4 | 24,148 | 20.1% | 1,184.8 | 4,297.5 | 169/303 | 84/116 | 0 | 0 | 0/0 |
+| 100 | 7.10→13.65 | 1,200.8 | 44,172 | 37.4% | 2,679.3 | 3,612.3 | 190/303 | 92/106 | 83 | 2,131 | 120/1,938 |
+
+- 100 threads에서 Hikari pending 83, Redis command timeout 120, breaker_open 1,938, fail_open 2,131. 40 threads는 셋 다 0
+- 해석: 100 threads는 Hikari 10 connection에 10:1로 몰려 대기와 timeout을 키우고, breaker가 열린 뒤 fail_open이 DB 경로를 증폭해 완료 저하. 40이 우수
+- 40 팔도 EXP-145 기준선(시작 load1 4.44)보다 host load가 높아 절대 성능 정본 아님. 100 팔은 끝 load1 13.65로 정본 제외, 인과 방향만 기록
+- `accept-count=100` 병목 신호 0건. 200 threads는 100에서 이미 붕괴해 미측정
+- 결론: thread 상향은 #963의 처리량 레버 아님. 현재 40 유지
+
+## 예상 거절의 stack trace 제거
+
+- `rejectIfAdmissionExhausted`의 409는 예상된 제어 흐름인데 매 요청 `OrderException` 스택 채움. run5에서 `fill_in_stack_trace` leaf 1.8%, exception 카테고리 4.5%
+- `OrderException.conflictWithoutStackTrace`로 writable stack trace를 끄고, gate 거절에만 적용
+- 통합시험 `gateRejectionLeavesNoWorkflowRowAndMakesNoRemoteCall`이 code `CONFLICT`, `getStackTrace()` 0건, workflow row 0, 원격 호출 0을 검증
+- 탐색 1회(40 threads, 시작 load1 6.40→끝 11.01): 완료 1,609.5/s, dropped 19.5%, p95 1,935ms, 앱 CPU 평균/최대 169/281%, fail_open 701, Hikari pending 21
+- 같은 40 threads 대조(1,580.4/s, dropped 20.1%, 앱 CPU 169/303%, fail_open 0)와 앱 CPU 평균이 같아 throughput 개선 분리 미확인
+- 끝 load1 11.01은 기준 안이나 fail_open 701과 Hikari 21이 섞여 효과 판정 제외. 성능 개선량 미확정
+
 ## 최적화 후보
 
 효과는 어느 것도 이 실험에서 측정하지 않았다. 아래 수치는 규모 근거일 뿐 개선량이 아니다.

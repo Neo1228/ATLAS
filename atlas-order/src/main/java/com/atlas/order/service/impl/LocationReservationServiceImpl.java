@@ -152,7 +152,8 @@ public class LocationReservationServiceImpl implements LocationReservationServic
                 .toList();
         if (!claims.isEmpty() && !stockAdmission.get().admit(idempotencyKey, claims)) {
             // 확실히 소진된 SKU다. workflow 행도 원격 호출도 만들지 않고 즉시 재고 부족으로 답한다.
-            throw conflict("Inventory appears exhausted at the admission gate; the reservation was not attempted");
+            throw OrderException.conflictWithoutStackTrace(
+                    "Inventory appears exhausted at the admission gate; the reservation was not attempted");
         }
     }
 
