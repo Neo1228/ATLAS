@@ -253,25 +253,52 @@
 
 - 2대·3대 팔은 확장 효과를 판정할 근거 부족 — 2대는 k6 CPU 최대 96%로 generator 여유가 작고, 3대는 k6 104%로 포화
 - 2대 1,800/s clean window은 427/s, dropped 72.81%, p95 21,594ms로 확장 전보다 악화. 다만 gate fail_open 7,070이 원인이므로 순수 확장 효과와 분리 미해당
-- 따라서 이 실험은 수평 확장의 이득 유무 미확정. 확장은 후속 후보 한정
+- 따라서 이 실험은 수평 확장의 이득 유무 미확정. 2026-12-04 clean 2대 재측정은 아래 clean 절에 별도 기록했고, 같은 fail_open 증폭으로 이득 0건
 - 확장을 다시 측정하려면 generator를 분산하거나 k6 CPU를 충분히 올린 뒤, fail_open 0을 확인한 팔에서 비교 대상
 
-## 스레드 수 민감도 (2026-12-03, 탐색)
+## clean 재측정 (2026-12-04)
 
-- 질문: `ATLAS_TOMCAT_MAX_THREADS=40`이 게이트 거절 경로에 맞는지, 100으로 올리면 tail과 dropped가 개선되는지
-- 공통: app 1대(3 CPU/2g, Hikari 10), location 1 CPU, k6 1×1 CPU, `GATE=redis RATES=2000 DURATION=60s STOCK=1000`
-- 모든 팔 fail_open은 첫 replica 스크레이프, Hikari pending은 5초 표본
+seed와 Idempotency-Key 수정 뒤 host load가 기준 안인 창에서 1대와 2대 재측정 공통: app 3 CPU/2g, Hikari 10, location 1 CPU, `GATE=redis RATES=2000 DURATION=60s STOCK=1000`, fail-open 기본. 모든 팔 시작 load1 < 8, 끝 ≤ 12, invariant true, 앱 error 0
+
+| 팔 | app | generator | 시작→끝 load1 | 완료/s | dropped | dropped 비율 | p95 ms | p99 ms | 앱 CPU 최대 % | k6 CPU 최대 % | Hikari pending 최대 | fail_open |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1×1 | 1 | 1×1 CPU | 3.61→5.93 | 1,856.5 | 8,547 | 7.12% | 73.6 | 1,859.9 | 238.5 | 91.6 | 10 | 0 |
+| 2×2 | 1 | 2×1 CPU | 4.09→6.76 | 1,928.7 | 4,026 | 3.35% | 259.6 | 2,061.5 | 296.6 | 67.7 | 0 | 0 |
+| 4×1 | 1 | 4×1 CPU | 5.80→9.52 | 138.5 | 91,771 | 85.22% | 18,064.6 | 83,678.4 | 254.8 | 97.7 | 19 | 2,053 |
+| 2대 2×2 | 2 | 2×1 CPU | 3.63→7.79 | 507.2 | 85,170 | 70.98% | 27,207.6 | 28,501.5 | 445.7 합계 | 85.8 | 30 | 4,446 |
+
+- 1×1: k6 CPU 최대 91.6%로 client 한계 근접. 완료 1,856.5/s는 서버 평형값이 아니라 client 제약이 섞인 값
+- 2×2: 완료 1,928.7/s로 1,900 이상이나 dropped 3.35%, p99 2,061ms로 네 기준 중 완료·p95만 충족. 앱 CPU 최대 296.6%가 3 CPU 한도
+- 4×1: generator 프로세스별 CPU 최대 97.7%로 client 포화. 138.5/s·85.22% dropped는 앱 용량 판정 제외
+- 2대 2×2: 앱 CPU 합계 최대 445.7%(인스턴스별 216.6, 229.2%), Hikari pending 30, fail_open 4,446. 두 replica breaker 동시 개방으로 DB 재작업 증가, 507.2/s·70.98% dropped 붕괴, clean 창에서도 수평 확장 이득 재현 실패
+- 2대 gate counter는 replica별 label 분리 합산(`0:`, `1:`)
+- 결론: 2,000/s에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔 0건 가장 근접한 2×2도 p99와 dropped 미달, 앱 CPU 한도이며 2대 확장은 breaker fail_open 증폭으로 단일 앱보다 열세
+
+## 스레드 수 민감도
+
+- 질문: `ATLAS_TOMCAT_MAX_THREADS=40`이 게이트 거절 경로에 맞는지, thread 상향이 tail과 dropped를 개선하는지
+- 2026-12-03 탐색: host load 과다로 두 팔 모두 clean window 미달, 100 threads 붕괴를 thread 수 효과로 귀속 불가
+- 2026-12-04 clean 창에서 같은 2×1 generator 구성으로 40과 200 비교. 공통: app 1대, location 1 CPU, `GATE=redis RATES=2000 DURATION=60s`
+
+| threads | 시작→끝 load1 | 완료/s | dropped 비율 | p95 ms | p99 ms | 앱 CPU 최대 % | k6 CPU 최대 % | Hikari pending 최대 | fail_open |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 40 | 4.09→6.76 | 1,928.7 | 3.35% | 259.6 | 2,061.5 | 296.6 | 67.7 | 0 | 0 |
+| 200 | 4.85→5.83 | 1,894.3 | 4.00% | 202.1 | 2,275.0 | 254.3 | 71.7 | 0 | 0 |
+
+- 200 threads: p95 259.6→202.1ms, 앱 CPU 최대 296.6→254.3% 개선. 완료 1,928.7→1,894.3/s, dropped 3.35→4.00%, p99 2,061→2,275ms 악화
+- 두 팔 모두 Hikari pending 0, fail_open 0. thread 증가로도 2,000/s의 p99 1s 기준 미충족
+- 2026-12-03 100 threads 붕괴(Hikari pending 83, fail_open 2,131)는 시작 load1 7.10, 끝 13.65의 오염 창. thread 수 단독 인과로 재인용 금지
+- 결론: 처리량, dropped, p99는 40 우세, p95와 CPU는 200 우세. 네 기준 동시 충족에 thread 상향 기여 없음, 40 유지
+
+### 2026-12-03 탐색 (오염 창, 정본 제외)
 
 | threads | 시작→끝 load1 | 완료/s | dropped | dropped 비율 | p95 ms | p99 ms | 앱 CPU 평균/최대 | k6 CPU 평균/최대 | Hikari pending 최대 | fail_open | timeout/breaker |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 40 | 6.85→9.65 | 1,580.4 | 24,148 | 20.1% | 1,184.8 | 4,297.5 | 169/303 | 84/116 | 0 | 0 | 0/0 |
 | 100 | 7.10→13.65 | 1,200.8 | 44,172 | 37.4% | 2,679.3 | 3,612.3 | 190/303 | 92/106 | 83 | 2,131 | 120/1,938 |
 
-- 100 threads에서 Hikari pending 83, Redis command timeout 120, breaker_open 1,938, fail_open 2,131. 40 threads는 셋 다 0
-- 해석: 100 threads는 Hikari 10 connection에 10:1로 몰려 대기와 timeout을 키우고, breaker가 열린 뒤 fail_open이 DB 경로를 증폭해 완료 저하. 40이 우수
-- 40 팔도 EXP-145 기준선(시작 load1 4.44)보다 host load가 높아 절대 성능 정본 아님. 100 팔은 끝 load1 13.65로 정본 제외, 인과 방향만 기록
-- `accept-count=100` 병목 신호 0건. 200 threads는 100에서 이미 붕괴해 미측정
-- 결론: thread 상향은 #963의 처리량 레버 아님. 현재 40 유지
+- 100 threads: Hikari pending 83, Redis command timeout 120, breaker_open 1,938, fail_open 2,131. 40 threads는 셋 다 0
+- `accept-count=100` 병목 신호 0건. 200 threads는 100에서 이미 붕괴해 미측정이었고, 2026-12-04 clean 창에서 별도 측정
 
 ## 예상 거절의 stack trace 제거
 
@@ -394,3 +421,5 @@ jfr print --json --events jdk.ExecutionSample --stack-depth 64 \
 - 확장 팔 각 1회. 3대 팔은 k6 1 CPU 포화로 용량 판정에서 제외하고, 서비스 측 악화만 기록
 - gate counters는 첫 replica 한정 스크레이프. 다중 인스턴스의 총 admitted/rejected는 이 계측 판정 미사용
 - 위치 서비스 CPU는 1대 팔에서도 최대 101~105%로 1 CPU 한도 도달. p99 932ms의 일부는 위치 경로 가능성, 분해 미실시
+- 2026-12-04 clean 팔은 각 1회, 60초 window. 4×1은 generator 프로세스별 CPU 97.7%로 client 포화 혼재, 2대 팔은 gate counter를 replica별 합산
+- clean 2대 실패는 앱 CPU 한도와 breaker fail_open의 동시 작용 결과. breaker 제거 대조 없이는 두 요인 기여 분리 미완
