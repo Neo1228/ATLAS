@@ -6,7 +6,16 @@
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
-**결론: 1대 1-generator 2,000/s의 dropped 2.4%는 generator CPU 한계로 귀속되지 않는다. 4×1 CPU generator(각 500/s) clean 창은 dropped 37.94%, 앱 CPU 313%, fail_open 1,176(breaker_open 1,141, timeout 35)으로 붕괴했다. k6 컨테이너 4개 표본 평균 43%(컨테이너별 최댓값 99%)로 여유가 있었으므로 원인은 client process·동시성 증가에 따른 앱 포화와 gate breaker다. 기준선 2.4%는 저동시성 operating point이지 서버 용량 한계가 아니다. 2대 1,800/s clean 창도 427/s, dropped 72.81%로 같은 방향이다. command timeout 1s와 fail-closed도 dropped를 6.04~6.73%로 개선하지 못했다. EXP-148은 D-218, ADR-0066, EXP-145의 앱 CPU 병목 결론을 유지하되, dropped 원인 귀속에서 generator CPU 한계를 철회한다.**
+**결론: 정본은 1-generator 기준선(1,946.9~1,950.8/s, dropped 2.42~2.61%, 앱 CPU 232%, fail_open 0)이다. 다중 generator 팔은 k6 setup이 SKU를 다시 seed해 stock을 되돌리는 하네스 결함으로 정본에서 제외. generator 0만 seed하도록 수정한 뒤 4×1 2,000/s는 143.8/s, dropped 106,970, fail_open 3,565, invariant 일치였지만 끝 load1 17.88로 오염이다. D-218의 generator CPU 한계 귀속은 철회 상태를 유지하고, clean 재측정 전에는 client 동시성·fail_open 조건을 확정하지 않는다.**
+
+## 하네스 결함과 교정 (2026-12-03)
+
+- k6 `setup()`은 generator마다 실행. 기존 하네스는 모든 generator가 같은 SKU에 `PUT` seed를 보내 **stock을 1000으로 되돌리는 원인**
+- 증거: measure SKU의 location reserved 77인데 RESERVED workflow 1,077. 서비스 버그가 아니라 하네스가 진행 중 재고를 초기화 결과
+- 수정: generator 0만 seed하고 나머지는 stock이 보일 때까지 대기. invariant는 k6 teardown이 아니라 정착 뒤 runner가 DB에서 한 번만 판정
+- 영향: 아래 2-generator·4-generator 팔의 처리량, dropped, fail_open 수치는 정본에서 제외. 1-generator 기준선은 setup 1회라 유효
+- 수정 후 1차 확인(4×1 CPU, 각 500/s, 2,000/s): 143.8/s, k6 표본 평균 43%, dropped 106,970, p95 59,717ms, fail_open 3,565(breaker 3,395, timeout 170), `invariant.json` reserved 1,000·workflowReserved 1,000
+  - 끝 load1 17.88로 오염. clean 판정 보류
 
 ## 문제
 
@@ -139,7 +148,7 @@
 - 출처: `jfr view gc-pauses run5/app.jfr`, `jfr view container-cpu-throttling run5/app.jfr`
 - 25회 중 소수 긴 pause가 평균 상승 요인. 총 2.81s는 60초 창의 4.7%다
 
-## 1대 분리 측정과 확장 팔 (확장 판정 보류)
+## 1대 분리 측정과 확장 팔 (다중 generator 팔 정본 제외)
 
 - 공통: `GATE=redis RATES=2000 DURATION=60s STOCK=1000`. 앱 3 CPU/2g, 위치 1 CPU/1g(별도 표기 제외), 주문 DB 2 CPU/2g, 위치 DB 1 CPU/1g, redis 1 CPU/512m
 - 모든 팔의 시작 load1 < 8, 끝 load1 ≤ 12. dropped 비율은 `dropped / (완료 iteration + dropped)`
@@ -158,7 +167,7 @@
 - 앱 CPU 평균/최대는 replica별 `docker stats`를 같은 시각 합계. 단일 인스턴스 팔은 그 컨테이너 값과 동일
 - gate counters는 actuator를 스크레이프한 첫 replica 한정. 총 admitted/rejected는 표에 쓰지 않고 RESERVED 1,000으로 판독
 
-### dropped 2.4~2.6%의 분리 (generator 분산)
+### dropped 2.4~2.6% 분리 (다중 generator 제외)
 
 - 기준선은 k6 1대(1 CPU)로 2,000/s 사용. k6 CPU 최대 65~83%, 앱 CPU 최대 215~232%, dropped 2.42~2.61%, fail_open 0건
 - generator를 2대로 나누고 각 2 CPU를 준 팔은 k6 CPU 최대 95%(2 CPU 한도)로 여유 확보. 대신 앱 CPU가 294%까지 오르고 fail_open 857건이 발생해 dropped 5.10%, p99 2,865ms로 악화
@@ -175,6 +184,7 @@
 | gen4-2000 | 1 | 4×1 CPU | 각 100% | 823.4 | 45,517 | 37.94% | 20,175.6 | 22,426.5 | 313 | 1,176 | 1,141 | 35 |
 
 - 모든 팔의 시작 load1 < 8, 끝 load1 ≤ 12. 표의 값은 `report.json`과 generator별 `summary-g*.json` 합산
+- 2-generator 이상 팔은 위 stock reseed 결함으로 정본 제외. 1-generator 행만 유효
 - k6 CPU의 평균은 generator 컨테이너 전체 표본의 평균, 최대는 컨테이너 1개의 최댓값. 4개 합계 미해당
 - fail_open은 표의 첫 인스턴스 값. 1대 팔은 전체와 동일
 
@@ -198,7 +208,7 @@
 - 2,000/s에서 2초 우회는 최대 4,000건이 gate를 건너뛰어 DB 경로로 가는 구조. 다중 인스턴스는 breaker가 분리되어 양쪽 동시 개방
 - 이전 창 참조: 2대 p99 1,484ms, 1대+k6 2 CPU p99 2,059ms, 3대 fail_open 499, 기준선 재현 p99 939ms, 3대 경고 14/33건, 오류 클래스 `RedisCommandTimeoutException`
 
-### command timeout·fail-closed 비교
+### command timeout·fail-closed 비교 (정본 제외)
 
 - 정책만 바꾼 팔을 1대 앱, 2×2 CPU generator, 총 2,000/s clean 창에서 비교
 - fail-closed는 `atlas.order-inventory-reservation.admission-gate.fail-open=false`일 때 gate 판단 불가 요청을 통과 대신 409로 거절. 기본값은 true(기존 fail-open)
@@ -216,7 +226,7 @@
 - 4-generator fail-closed 팔은 361.4/s, dropped 72.64%, p95 32,675ms였지만 끝 load1 20.34로 오염. 정책 판정에 쓰지 않고 방향만 기록
 - 해석: 정책·timeout 조정은 fail_open 증폭의 형태를 바꾸지만 기준선 dropped를 개선 0건. 다음 레버는 앱 포화를 만드는 client 동시성과 Redis timeout 자체
 
-### cooldown·동시성 증폭 조건 (추가 측정)
+### cooldown·동시성 증폭 조건 (정본 제외)
 
 - `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`만 바꾼 두 팔을 clean 창에서 비교
 - 모든 팔은 1대 앱, 총 2,000/s, 시작 load1 < 8·끝 load1 ≤ 12

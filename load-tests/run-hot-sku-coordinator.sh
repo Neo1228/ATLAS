@@ -358,6 +358,29 @@ for rate in $rates; do
     sleep 1
   done
   snapshot after "$run_dir/after.txt"
+  # k6 teardown은 generator별로 끝나는 시각이 달라 stock을 경합해 읽는다. 정착 뒤 DB에서 한 번만 판정한다.
+  sku="hot-coordinator-$run_id"
+  stock_row="$(location_psql "SELECT initial_capacity || '|' || available_quantity || '|' || reserved_quantity || '|' || claimed_quantity FROM inventory_location_stock WHERE sku_id = '$sku'")"
+  workflow_reserved="$(order_psql "SELECT count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key LIKE '${run_id}-%' AND workflow_state = 'RESERVED'")"
+  python3 - "$stock_row" "$workflow_reserved" > "$run_dir/invariant.json" <<'PYINV'
+import json, sys
+parts = (sys.argv[1] or "").split("|")
+reserved_workflows = int(sys.argv[2])
+if len(parts) != 4:
+    print(json.dumps({"readable": False}))
+else:
+    initial, available, reserved, claimed = map(int, parts)
+    print(json.dumps({
+        "readable": True,
+        "initialCapacity": initial,
+        "available": available,
+        "reserved": reserved,
+        "claimed": claimed,
+        "capacityConserved": available + reserved + claimed == initial,
+        "notOversold": reserved + claimed <= initial and available >= 0 and reserved_workflows <= initial,
+        "workflowReserved": reserved_workflows,
+    }, separators=(",", ":")))
+PYINV
   explain_hot_update "$run_dir" "$rate"
   if [[ "$jfr" == "1" ]]; then
     # 녹화는 정착 구간에 끝난다. 파일이 생길 때까지 잠깐 기다린 뒤 run 디렉터리로 옮긴다.
@@ -368,6 +391,7 @@ for rate in $rates; do
   printf '%s\n' "$nonterminal" > "$run_dir/nonterminal.txt"
   printf '%s %s\n' "$gate" "${redis_kill_after:-none}" > "$run_dir/gate-mode.txt"
   printf 'command_timeout=%s breaker_cooldown=%s fail_open=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:-app-default}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
+  printf 'tomcat_max_threads=%s accept_count=%s\n' "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" > "$run_dir/server-config.txt"
   printf '%s %s\n' "$k6_start" "$k6_end" > "$run_dir/k6-window.txt"
   printf '%s\n' "$run_id" > "$run_dir/run-id.txt"
   printf '%s\n' "$duration_seconds" > "$run_dir/duration-seconds.txt"
