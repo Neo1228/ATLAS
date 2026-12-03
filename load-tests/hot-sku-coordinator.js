@@ -6,7 +6,7 @@
 // The scenario records the outcome mix, the submit latency per outcome, and checks the stock invariants after
 // the run. It is deliberately a sibling of distributed-coordinator.js, which spreads each order over 3 SKUs.
 import http from 'k6/http';
-import { check, fail } from 'k6';
+import { check, fail, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 
 const COORDINATOR_URL = __ENV.COORDINATOR_URL;
@@ -102,12 +102,23 @@ function readStock(skuId) {
 
 export function setup() {
   const skuId = skuIdFor();
-  const response = http.put(
-    stockUrl(skuId),
-    JSON.stringify({ sellerId: SELLER_ID, initialCapacity: STOCK }),
-    { headers: inventoryHeaders, tags: { phase: 'setup', operation: 'stock-seed' } },
-  );
-  if (response.status !== 200) fail(`stock setup failed: HTTP ${response.status}`);
+  if (GENERATOR_ID === 0) {
+    const response = http.put(
+      stockUrl(skuId),
+      JSON.stringify({ sellerId: SELLER_ID, initialCapacity: STOCK }),
+      { headers: inventoryHeaders, tags: { phase: 'setup', operation: 'stock-seed' } },
+    );
+    if (response.status !== 200) fail(`stock setup failed: HTTP ${response.status}`);
+  } else {
+    // generator 0만 seed한다. 나머지는 seed가 보일 때까지 기다려 stock을 되돌리지 않는다.
+    let ready = null;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      ready = readStock(skuId);
+      if (ready !== null) break;
+      sleep(0.1);
+    }
+    if (ready === null) fail(`stock seed not visible for ${skuId}`);
+  }
   return { skuId };
 }
 
@@ -142,6 +153,8 @@ export default function (seed) {
 }
 
 export function teardown(seed) {
+  // 여러 generator가 동시에 끝나므로 invariant는 runner가 정착 뒤 DB에서 판정한다.
+  if (GENERATOR_ID !== 0) return;
   const stock = readStock(seed.skuId);
   if (stock === null) {
     console.log('INVARIANT ' + JSON.stringify({ readable: false }));
