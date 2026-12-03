@@ -59,7 +59,7 @@ class RedisStockAdmissionControlTest {
         RedisClient client = new RedisStockAdmissionControlConfiguration().admissionGateRedisClient(uri, Duration.ofSeconds(30));
         clients.add(client);
         return new RedisStockAdmissionControl(inventory, meters, client,
-                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2));
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2), true);
     }
 
     @Test
@@ -139,7 +139,7 @@ class RedisStockAdmissionControlTest {
         clients.add(shortTimeoutClient);
         clients.add(adminClient);
         RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, shortTimeoutClient,
-                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2));
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2), true);
         List<StockClaimRequest> claim = List.of(
                 new StockClaimRequest(LOCATION, SELLER, "timeout-" + UUID.randomUUID(), 1));
         assertThat(gate.admit("warm-" + UUID.randomUUID(), claim)).isTrue();
@@ -154,6 +154,28 @@ class RedisStockAdmissionControlTest {
 
         assertThat(failOpenCount(meters, "timeout")).isEqualTo(1);
         assertThat(failOpenCount(meters, "error")).isZero();
+        gate.destroy();
+    }
+
+    @Test
+    void unreachableRedisRejectsWhenFailClosed() {
+        LocationClient inventory = mock(LocationClient.class);
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        RedisClient client = new RedisStockAdmissionControlConfiguration()
+                .admissionGateRedisClient("redis://127.0.0.1:1", Duration.ofMillis(300));
+        clients.add(client);
+        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, client,
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2), false);
+
+        List<StockClaimRequest> claim = List.of(new StockClaimRequest(LOCATION, SELLER, "sku", 1));
+        assertThat(gate.admit("order-x", claim)).isFalse();
+        long started = System.nanoTime();
+        for (int i = 0; i < 200; i++) {
+            assertThat(gate.admit("order-" + i, claim)).isFalse();
+        }
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(500));
+        assertThat(meters.get("atlas.order.admission.gate").tag("result", "fail_closed").counter().count())
+                .isEqualTo(201);
         gate.destroy();
     }
 

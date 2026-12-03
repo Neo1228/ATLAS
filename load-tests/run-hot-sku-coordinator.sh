@@ -367,7 +367,7 @@ for rate in $rates; do
   order_psql "SELECT workflow_state || '|' || count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key LIKE '${run_id}-%' GROUP BY workflow_state ORDER BY workflow_state" > "$run_dir/workflow-states.txt"
   printf '%s\n' "$nonterminal" > "$run_dir/nonterminal.txt"
   printf '%s %s\n' "$gate" "${redis_kill_after:-none}" > "$run_dir/gate-mode.txt"
-  printf 'command_timeout=%s breaker_cooldown=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
+  printf 'command_timeout=%s breaker_cooldown=%s fail_open=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:-app-default}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
   printf '%s %s\n' "$k6_start" "$k6_end" > "$run_dir/k6-window.txt"
   printf '%s\n' "$run_id" > "$run_dir/run-id.txt"
   printf '%s\n' "$duration_seconds" > "$run_dir/duration-seconds.txt"

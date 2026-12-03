@@ -110,6 +110,8 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
     private final Counter failedOpenUnseeded;
     private final Counter failedOpenTimeout;
     private final Counter failedOpenError;
+    private final Counter failedClosed;
+    private final boolean failOpenOnUnavailable;
     private final long breakerCooldownNanos;
     private volatile long breakerOpenUntilNanos;
 
@@ -117,7 +119,8 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
             RedisClient client,
             @Value("${atlas.order-inventory-reservation.admission-gate.stock-ttl:PT5S}") Duration stockTtl,
             @Value("${atlas.order-inventory-reservation.admission-gate.decision-ttl:PT10M}") Duration decisionTtl,
-            @Value("${atlas.order-inventory-reservation.admission-gate.breaker-cooldown:PT2S}") Duration breakerCooldown) {
+            @Value("${atlas.order-inventory-reservation.admission-gate.breaker-cooldown:PT2S}") Duration breakerCooldown,
+            @Value("${atlas.order-inventory-reservation.admission-gate.fail-open:true}") boolean failOpenOnUnavailable) {
         if (stockTtl.isZero() || stockTtl.isNegative() || decisionTtl.isZero() || decisionTtl.isNegative()) {
             throw new IllegalArgumentException("Admission gate TTLs must be positive");
         }
@@ -133,14 +136,15 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
         this.failedOpenUnseeded = failOpenReason(meters, "unseeded");
         this.failedOpenTimeout = failOpenReason(meters, "timeout");
         this.failedOpenError = failOpenReason(meters, "error");
+        this.failedClosed = Counter.builder("atlas.order.admission.gate").tag("result", "fail_closed").register(meters);
+        this.failOpenOnUnavailable = failOpenOnUnavailable;
     }
 
     @Override
     public boolean admit(String admissionKey, List<StockClaimRequest> claims) {
         if (System.nanoTime() - breakerOpenUntilNanos < 0) {
-            // Redis가 방금 실패했다. 요청마다 timeout을 기다리지 않고 곧바로 정본 경로로 보낸다.
-            failOpen(failedOpenBreakerOpen);
-            return true;
+            // Redis가 방금 실패했다. fail-open이면 요청마다 timeout을 기다리지 않고 곧바로 정본 경로로 보낸다.
+            return unavailable(failedOpenBreakerOpen);
         }
         try {
             Map<String, StockClaimRequest> merged = merge(claims);
@@ -150,8 +154,7 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
                 first = evaluate(admissionKey, merged);
             }
             if (first == UNSEEDED) {
-                failOpen(failedOpenUnseeded);
-                return true;
+                return unavailable(failedOpenUnseeded);
             }
             if (first == 1) {
                 admitted.increment();
@@ -160,11 +163,13 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
             rejected.increment();
             return false;
         } catch (RuntimeException exception) {
-            failOpen(exception instanceof RedisCommandTimeoutException ? failedOpenTimeout : failedOpenError);
+            boolean allowed = unavailable(
+                    exception instanceof RedisCommandTimeoutException ? failedOpenTimeout : failedOpenError);
             breakerOpenUntilNanos = System.nanoTime() + breakerCooldownNanos;
-            LOGGER.warn("Admission gate unavailable; bypassing it for {} ms: {}",
-                    breakerCooldownNanos / 1_000_000, exception.getClass().getSimpleName());
-            return true;
+            LOGGER.warn("Admission gate unavailable; {} for {} ms: {}",
+                    allowed ? "bypassing it" : "rejecting", breakerCooldownNanos / 1_000_000,
+                    exception.getClass().getSimpleName());
+            return allowed;
         }
     }
 
@@ -270,6 +275,16 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
 
     private static Counter failOpenReason(MeterRegistry meters, String reason) {
         return Counter.builder("atlas.order.admission.gate.fail_open").tag("reason", reason).register(meters);
+    }
+
+    /** fail-open이면 통과(true), fail-closed면 거절(false)한다. 두 정책 모두 사유를 센다. */
+    private boolean unavailable(Counter reason) {
+        if (failOpenOnUnavailable) {
+            failOpen(reason);
+            return true;
+        }
+        failedClosed.increment();
+        return false;
     }
 
     private void failOpen(Counter reason) {
