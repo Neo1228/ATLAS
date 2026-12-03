@@ -91,6 +91,8 @@ services:
       JAVA_TOOL_OPTIONS: ${APP_JAVA_TOOL_OPTIONS:-}
       ATLAS_SERVER_ADDRESS: 0.0.0.0
       ATLAS_SERVER_PORT: 8080
+      ATLAS_TOMCAT_MAX_THREADS: ${ATLAS_TOMCAT_MAX_THREADS:-40}
+      ATLAS_TOMCAT_ACCEPT_COUNT: ${ATLAS_TOMCAT_ACCEPT_COUNT:-100}
       # 'observability' exposes /actuator/prometheus (hikaricp_*, process_cpu_usage) on the management port 8081.
       SPRING_PROFILES_ACTIVE: observability
       MANAGEMENT_SERVER_ADDRESS: 0.0.0.0

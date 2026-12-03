@@ -189,12 +189,16 @@ def main():
                 table_deltas[table] = delta
         row_deltas = {t: after["rows"][t] - before["rows"].get(t, 0) for t in after["rows"]}
         invariant = None
-        for log_path in sorted(glob.glob(os.path.join(run_dir, "k6*.log"))):
-            if "warmup" in os.path.basename(log_path):
-                continue
-            parsed = parse_invariant(log_path)
-            if parsed and parsed.get("readable"):
-                invariant = parsed
+        invariant_path = os.path.join(run_dir, "invariant.json")
+        if os.path.exists(invariant_path):
+            invariant = json.load(open(invariant_path))
+        if invariant is None:
+            for log_path in sorted(glob.glob(os.path.join(run_dir, "k6*.log"))):
+                if "warmup" in os.path.basename(log_path):
+                    continue
+                parsed = parse_invariant(log_path)
+                if parsed and parsed.get("readable"):
+                    invariant = parsed
         workflow_reserved = state_counts.get("RESERVED", 0)
         workflow_failed = state_counts.get("FAILED", 0)
         inv_ok = None
