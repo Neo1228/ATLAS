@@ -15,6 +15,9 @@
 - 수정: generator 0만 seed하고 나머지는 stock이 보일 때까지 대기. invariant는 k6 teardown이 아니라 정착 뒤 runner가 DB에서 한 번만 판정
 - 추가 결함: Idempotency-Key가 `${RUN_ID}-${__VU}-${__ITER}`라 generator마다 같은 VU/ITER가 같은 key로 충돌. generator ID를 key에 넣어 수정
 - 영향: 아래 2-generator·4-generator 팔의 처리량, dropped, fail_open 수치는 seed reset과 key 충돌로 정본에서 제외. 1-generator 기준선은 setup 1회, key 충돌 0건이라 유효
+- seed·key 수정 후 2×2 CPU generator 2,000/s 1차: 934.5/s, dropped 60,061, p95 8,960ms, fail_open 2,371(breaker 2,330, timeout 41), invariant true
+  - 끝 load1 13.40으로 오염. 탐색값이며 clean 정본 아님
+  - 기존 1,897.2/s, dropped 5.10%는 seed reset·key 충돌로 재현 불가. 정본 제외
 - 수정 후 1차 확인(4×1 CPU, 각 500/s, 2,000/s): 143.8/s, k6 표본 평균 43%, dropped 106,970, p95 59,717ms, fail_open 3,565(breaker 3,395, timeout 170), `invariant.json` reserved 1,000·workflowReserved 1,000
   - 끝 load1 17.88로 오염. clean 판정 보류
 
