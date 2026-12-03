@@ -142,10 +142,13 @@ class ConfigEnvVarReachabilityTest {
     }
 
     private static Path baseApplicationYaml(Path root) throws IOException {
-        return moduleFiles(root, "src/main/resources", "application.yml").stream()
-                .filter(path -> path.getFileName().toString().equals("application.yml"))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("application.yml 을 찾지 못했습니다"));
+        // 모듈 순회 순서에 따라 다른 모듈의 application.yml을 기준으로 잡으면 profile 중복 검사가
+        // 환경마다 달라진다. profile 파일이 있는 application 모듈의 base를 고정한다.
+        Path path = root.resolve("atlas-application/src/main/resources/application.yml");
+        if (!Files.exists(path)) {
+            throw new IllegalStateException("application.yml 을 찾지 못했습니다");
+        }
+        return path;
     }
 
     /** compose 의 특정 서비스 블록. 다음 서비스 줄(2칸 들여쓰기)에서 끝납니다. */
