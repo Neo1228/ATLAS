@@ -237,3 +237,9 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 - 감사 payload는 합성 JSON으로 실제 감사 행 크기와 차이 소지
 - 7일 저장량은 측정 bytes/row의 산술 투영. 7일 실행 아님
 - 롤백 INSERT는 plpgsql subtransaction으로 재현. 앱의 statement 실패 롤백과 세부 경로가 다름
+
+## 후속 결정
+
+- [ADR-0128](../02-decisions/adr/ADR-0128-outbox-autovacuum-and-partition-decision.md): 알림 outbox 테이블별 autovacuum과 이벤트·감사 파티션을 보류
+- 근거: 30% reschedule는 스트레스 값이며 운영 비율 0건, T1은 그 조건에서만 발동, fillfactor는 `available_at` 부분 인덱스 갱신으로 HOT 불가
+- 재검토: 운영 10분 window dead/live 3연속 > 0.2와 reschedule 비율 확인, 또는 7일 보존을 유지하는 파티션 retention ADR 개정
