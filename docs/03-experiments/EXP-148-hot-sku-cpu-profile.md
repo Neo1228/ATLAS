@@ -6,7 +6,7 @@
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
-**결론: 1대 1-generator 2,000/s의 dropped 2.4%는 generator CPU 한계로 귀속되지 않는다. 4×1 CPU generator(각 500/s) clean 창은 dropped 37.94%, 앱 CPU 313%, fail_open 1,176(breaker_open 1,141, timeout 35)으로 붕괴했다. generator CPU 평균은 43%로 여유가 있었으므로 원인은 client process·동시성 증가에 따른 앱 포화와 gate breaker다. 기준선 2.4%는 저동시성 operating point이지 서버 용량 한계가 아니다. 2대 1,800/s clean 창도 427/s, dropped 72.81%로 같은 방향이다. EXP-148은 D-218, ADR-0066, EXP-145의 앱 CPU 병목 결론을 유지하되, dropped 원인 귀속에서 generator CPU 한계를 철회한다.**
+**결론: 1대 1-generator 2,000/s의 dropped 2.4%는 generator CPU 한계로 귀속되지 않는다. 4×1 CPU generator(각 500/s) clean 창은 dropped 37.94%, 앱 CPU 313%, fail_open 1,176(breaker_open 1,141, timeout 35)으로 붕괴했다. k6 컨테이너 4개 표본 평균 43%(컨테이너별 최댓값 99%)로 여유가 있었으므로 원인은 client process·동시성 증가에 따른 앱 포화와 gate breaker다. 기준선 2.4%는 저동시성 operating point이지 서버 용량 한계가 아니다. 2대 1,800/s clean 창도 427/s, dropped 72.81%로 같은 방향이다. command timeout 1s와 fail-closed도 dropped를 6.04~6.73%로 개선하지 못했다. EXP-148은 D-218, ADR-0066, EXP-145의 앱 CPU 병목 결론을 유지하되, dropped 원인 귀속에서 generator CPU 한계를 철회한다.**
 
 ## 문제
 
@@ -175,6 +175,7 @@
 | gen4-2000 | 1 | 4×1 CPU | 각 100% | 823.4 | 45,517 | 37.94% | 20,175.6 | 22,426.5 | 313 | 1,176 | 1,141 | 35 |
 
 - 모든 팔의 시작 load1 < 8, 끝 load1 ≤ 12. 표의 값은 `report.json`과 generator별 `summary-g*.json` 합산
+- k6 CPU의 평균은 generator 컨테이너 전체 표본의 평균, 최대는 컨테이너 1개의 최댓값. 4개 합계 미해당
 - fail_open은 표의 첫 인스턴스 값. 1대 팔은 전체와 동일
 
 ### 위치 CPU와 p99
@@ -196,6 +197,24 @@
 - 코드 조건: `RedisStockAdmissionControl.admit`의 `catch (RuntimeException)`은 timeout/error 1건에 `breakerOpenUntilNanos`를 `breaker-cooldown`(기본 2초)만큼 연장. 그동안 `admit`은 즉시 `fail_open`으로 true를 반환
 - 2,000/s에서 2초 우회는 최대 4,000건이 gate를 건너뛰어 DB 경로로 가는 구조. 다중 인스턴스는 breaker가 분리되어 양쪽 동시 개방
 - 이전 창 참조: 2대 p99 1,484ms, 1대+k6 2 CPU p99 2,059ms, 3대 fail_open 499, 기준선 재현 p99 939ms, 3대 경고 14/33건, 오류 클래스 `RedisCommandTimeoutException`
+
+### command timeout·fail-closed 비교
+
+- 정책만 바꾼 팔을 1대 앱, 2×2 CPU generator, 총 2,000/s clean 창에서 비교
+- fail-closed는 `atlas.order-inventory-reservation.admission-gate.fail-open=false`일 때 gate 판단 불가 요청을 통과 대신 409로 거절. 기본값은 true(기존 fail-open)
+
+| 팔 | command timeout | fail-open | 완료/s | dropped 비율 | p95/p99 ms | 앱 CPU 최대 | fail_open | fail_closed | timeout |
+|---|---:|---|---:|---:|---|---:|---:|---:|---:|
+| 기준 fail-open | 200ms | true | 1,897.2 | 5.10% | 524/2,865 | 294% | 857 | 0 | 2 |
+| no-timeout 대조 | 200ms | true | 1,914.4 | 4.23% | 456/2,552 | 297% | 0 | 0 | 0 |
+| fail-closed | 200ms | false | 1,876.8 | 6.04% | 895/3,551 | 283% | 0 | 10,539 | 0 |
+| 긴 timeout | 1,000ms | true | 1,858.4 | 6.73% | 860/3,284 | 291% | 0 | 0 | 0 |
+
+- 어느 정책 팔도 timeout이 없던 fail-open 대조(4.23%)를 미달. 5.10~6.73% 차이는 단일 창 변동과 중첩
+- fail-closed는 10,539건을 gate에서 409로 거절해 DB 우회를 막았지만, 완료, dropped, p99가 fail-open보다 나빠지지 않았다고 판정 불가. Hikari pending 0, 주문 DB 최대 55%로 DB 보호 효과는 확인
+- command timeout 1s는 timeout을 0으로 줄였지만 p99 3,284ms로 fail-open 기준(2,865ms)보다 악화. 느린 Redis 호출을 기다리는 비용이 tail 비용
+- 4-generator fail-closed 팔은 361.4/s, dropped 72.64%, p95 32,675ms였지만 끝 load1 20.34로 오염. 정책 판정에 쓰지 않고 방향만 기록
+- 해석: 정책·timeout 조정은 fail_open 증폭의 형태를 바꾸지만 기준선 dropped를 개선 0건. 다음 레버는 앱 포화를 만드는 client 동시성과 Redis timeout 자체
 
 ### cooldown·동시성 증폭 조건 (추가 측정)
 

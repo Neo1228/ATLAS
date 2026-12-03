@@ -1045,7 +1045,8 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 | `OUT` | 로컬 산출물 디렉터리(타임스탬프별 하위 경로) | 결과 디렉터리 |
 
 - `APP_POOL_SIZE`는 `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`보다 우선
-- `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`과 `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`은 미설정 시 애플리케이션 기본값(`PT0.2S`, `PT2S`)을 쓰고 환경에 설정하면 Redis gate로 전달
+- `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN`은 미설정 시 애플리케이션 기본값(`PT0.2S`, `PT2S`, `true`)을 쓰고 환경에 설정하면 Redis gate로 전달
+- `FAIL_OPEN=false`는 gate 판단 불가 요청을 통과 대신 409로 거절. 기본값 `true`는 기존 fail-open 동작
 
 위 결과는 모두 **단일 호스트 탐색적 측정**이며 운영 처리량, SLO, 용량 보장이 미해당. Redis 지연, 장애 격리는 같은 호스트 안 container 사이의 조건에서만 관찰
 
