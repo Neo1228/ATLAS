@@ -11,7 +11,7 @@
 - PostgreSQL 시퀀스 번호의 INSERT 시점 할당과 행의 COMMIT 시점 가시성
 - 번호가 작은 트랜잭션의 늦은 커밋 시 `event_seq > cursor` consumer의 해당 행 영구 건너뜀([Dudycz](https://event-driven.io/en/ordering_in_postgres_outbox/), [Sequin](https://blog.sequinstream.com/postgres-sequences-can-commit-out-of-order))
 - lag(`max(event_seq) − min(cursor)`)의 건너뛴 행 미포착
-- writer도 pgbench 단문 autocommit이라 재정렬 창 최소의 최선 조건
+- writer도 pgbench 단문 autocommit이라 재정렬 window 최소의 최선 조건
 
 재현(`load-tests/event-log-gap-check.sh`, 쓰기 8개가 각 400건(합계 3,200건)에 번호를 받은 뒤 0~150ms 임의 지연 후 커밋, 쓰기 종료 뒤 consumer를 모두 비운 최종 상태 기준, n=1):
 

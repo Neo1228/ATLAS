@@ -51,7 +51,7 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
   - shared hit+read와 실행 시간 중앙값을 기록
 - H4: `joinSellerSkuQueue`가 K=10, TTL 2분, 앞선 대기 수를 바꿔 가며 429/201과 ETA를 반환하는지 서비스 테스트로 확인
 - 측정 잠금: H1/H2/H3 모두 시간 의존 값은 참고로만 쓰고 결론은 건수, 버퍼 수로 도출
-- 실행 창의 load1과 다른 라벨 스택 유무를 기록
+- 실행 window의 load1과 다른 라벨 스택 유무를 기록
 
 ## 결과
 
@@ -60,7 +60,7 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
 - H1/H2: Spring Boot 전체 context와 Testcontainers에서 구매자 200명, 재고 100, K=10, 기본 TTL 120초 구성
 - gate off/on을 번갈아 3회씩 실행
 - H3: 같은 PostgreSQL 18.6에 `admission_ticket` 50,000 WAITING 행과 `admission_ticket_fifo_idx`를 만들고 위치 질의를 분위마다 5회 실행
-- 실행 창 load1은 8.2~9.5였고 다른 라벨(`tr`) stack이 함께 가동 중 → **시간 값은 결론 미사용, 건수, 행, 버퍼만 사용.**
+- 실행 window load1은 8.2~9.5였고 다른 라벨(`tr`) stack이 함께 가동 중 → **시간 값은 결론 미사용, 건수, 행, 버퍼만 사용.**
 
 ### H1·H2: 장바구니 checkout 200건
 
@@ -77,7 +77,7 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
 | 5(분해) | off | 100 | 100 | 0 | 384 | 100 | 100 | 100 | 0 | 0 |
 | 5(분해) | on | 18 | 0 | 180 `REQUIRED` + 2 `WAITING` | 433 | 18 | 18 | 18 | 82 | 10 |
 
-- 회차 1~3은 다른 라벨(`tr`) stack이 함께 떠 load1 8.2~9.5인 창에서 실행
+- 회차 1~3은 다른 라벨(`tr`) stack이 함께 떠 load1 8.2~9.5인 window에서 실행
 - 회차 4는 그 stack이 내려간 뒤 load1 5.46에서 시작해 실행 자체로 8.38까지 상승, 같은 조건의 off/on 한 쌍만 재측정
 - 판정은 네 회차 모두 같은 방향이고, 시간 값은 어느 회차도 미사용
 
@@ -92,8 +92,8 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
   - join 단계: `QUEUE_FULL` 180건, 대기 ticket 발급 10건(그중 `WAITING` 10건)
   - checkout 단계: ticket이 없는 180명 `QUEUE_REQUIRED`, 아직 승격되지 않은 2명 `QUEUE_WAITING`, 나머지 8명은 실행 중 승격돼 성공 18건에 포함
   - 즉 `QUEUE_FULL`은 join에서 이미 shed된 인원이고, 그들이 checkout을 다시 부르면 `QUEUE_REQUIRED`로 한 번 더 거절
-- gate 있음 회차의 `available` 81~84개는 **팔리지 않은 수요가 아니라** 이 실행 창 안에 승격되지 않은 대기 ticket의 몫
-- 승격된 구매자의 checkout만 성공으로 셌고, 창 이후 승격, 구매 완료는 미측정
+- gate 있음 회차의 `available` 81~84개는 **팔리지 않은 수요가 아니라** 이 실행 window 안에 승격되지 않은 대기 ticket의 몫
+- 승격된 구매자의 checkout만 성공으로 셌고, window 이후 승격, 구매 완료는 미측정
 - 따라서 이 실험은 매출 완료율 미측정
 
 ### H3: 50,000 대기 ticket에서 위치 조회

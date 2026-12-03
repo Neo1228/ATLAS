@@ -30,7 +30,7 @@
   - 최초 POST의 provider 미도달 시, 재큐가 첫 실제 transfer 생성
   - 중복 방지: 4-eyes 필요성 대체 불가
 - `AuthAttemptLimiterIntegrationTest`: time-window limit 초과 올바른 비밀번호도 차단하는 기존 정책 검증
-  - 기본값: LOGIN subject 15분 창 10회, origin 15분 창 60회
+  - 기본값: LOGIN subject 15분 window 10회, origin 15분 window 60회
   - 영구 계정 잠금과 다른, 만료되는 rate limit
 
 ## 결정

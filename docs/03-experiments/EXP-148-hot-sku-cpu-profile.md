@@ -1,6 +1,6 @@
 # EXP-148: 핫 SKU 2,000/s 거절 경로 CPU 프로파일
 
-- 상태: ✓ 완료(1대 clean 창 확정, 확장 팔은 판정 보류)
+- 상태: ✓ 완료(1대 clean window 확정, 확장 팔은 판정 보류)
 - 날짜: 2026-12-02
 - 관련:
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
@@ -45,9 +45,9 @@
 - JFR 기록 조건: `-XX:StartFlightRecording=name=hot,settings=profile,delay=25s,duration=100s,filename=/results/hot.jfr`(하네스 `JFR=1` 분기, `run-hot-sku-coordinator.sh` 111~114행). `run/app.jfr`의 실제 기록 길이는 `jfr summary` 기준 180초
 - async-profiler: 4.0, `run3/watch.log`의 `profiling 60s`, `asprof exit=0 elapsed=65s`
 
-### clean 창 판정
+### clean window 판정
 
-- 기준: 시작 load1 < 8, 창 안 12 초과 0건
+- 기준: 시작 load1 < 8, window 안 12 초과 0건
 - 1초 주기 load 샘플은 없고 `load-before.txt`/`load-after.txt` 두 점만 있으므로, 시작·끝 값으로 판정
 
 | 팔 | 시작 load1 | 끝 load1 | 판정 | 근거 파일 |
@@ -57,7 +57,7 @@
 | run3 | 8.61 | 14.88 | 오염(시작 ≥ 8, 끝 > 12) | `run3/rate-2000/load-before.txt`, `load-after.txt` |
 | run5 | 10.84 | 18.21 | 오염(시작 ≥ 8, 끝 > 12) | `run5/rate-2000/load-before.txt`, `load-after.txt` |
 
-- 네 실행 모두 clean 창 미충족. 아래 처리량·CPU 수치는 오염 창 값이며 절대 성능의 정본 미사용
+- 네 실행 모두 clean window 미충족. 아래 처리량·CPU 수치는 오염 window 값이며 절대 성능의 정본 미사용
 
 ### 실행 결과
 
@@ -69,7 +69,7 @@
 | run5 | 441.9 | 73,604 | 26,017 | 1,000 | 177.0/244.9 | 22.1/87.7 | 96.6/107.1 |
 
 - 출처: 각 팔 `report.json`의 `completed_per_s`, `dropped`, `rejected_409`, `status_counts`, `docker_cpu_pct_app`, `docker_cpu_pct_location`, `docker_cpu_pct_k6`
-- `run2`가 가장 높은 1,513.0/s지만 프로파일러 미적용, load1 12 초과 창. 팔 간 우열 비교 배제
+- `run2`가 가장 높은 1,513.0/s지만 프로파일러 미적용, load1 12 초과 window. 팔 간 우열 비교 배제
 - 201은 네 팔 모두 1,000(재고 1,000 소진). 게이트는 `gate_delta` 기준 run admitted 1,002 / fail_open 852, run5 admitted 852 / fail_open 563
 
 ## 프로파일 결과
@@ -151,7 +151,7 @@
 | CPU throttled 시간 | 4.94s |
 
 - 출처: `jfr view gc-pauses run5/app.jfr`, `jfr view container-cpu-throttling run5/app.jfr`
-- 25회 중 소수 긴 pause가 평균 상승 요인. 총 2.81s는 60초 창의 4.7%다
+- 25회 중 소수 긴 pause가 평균 상승 요인. 총 2.81s는 60초 window의 4.7%다
 
 ## 1대 분리 측정과 확장 팔 (다중 generator 팔 정본 제외)
 
@@ -202,21 +202,21 @@
 ### gate fail_open 조건
 
 - fail_open은 다섯 조건에서 발생. 1대+2-generator 2,000/s(857건), 1대+2-generator 1,800/s(279건), 1대+4-generator 2,000/s 기본 cooldown(1,176건), 1대+4-generator 2,000/s 200ms cooldown(259건), 2대+2-generator 1,800/s(7,070건)
-- 발생하지 않은 조건: 1대+1-generator 2,000/s 2창(0건), 2대+2-generator 2,000/s 탐색 창(오염, 7,098건)
+- 발생하지 않은 조건: 1대+1-generator 2,000/s 2window(0건), 2대+2-generator 2,000/s 탐색 window(오염, 7,098건)
 - reason 분해: breaker_open 대부분. 1대 2,000/s 855/857, 1대 1,800/s 276/279, 2대 1,800/s 6,733/7,070
 - timeout 소수 — 1대 2,000/s 2건, 1대 1,800/s 3건, 1대 4-generator 35건, 2대 1,800/s 337건. timeout이 2초 breaker를 열고, 그 뒤 요청이 fail_open으로 DB 경로 집중
-- 2대 1,800/s clean 창은 앱 CPU 합계 341%(2대 한도 600%), 주문 DB 최대 84%, Hikari pending 최대 26
+- 2대 1,800/s clean window은 앱 CPU 합계 341%(2대 한도 600%), 주문 DB 최대 84%, Hikari pending 최대 26
 - 인스턴스별 breaker_open 3,408과 3,325로 양쪽 동시 개방
-- 2대 2,000/s 창은 끝 load1 12.52로 오염. 값은 297.6/s, dropped 80.55%, fail_open 7,098로 같은 방향의 탐색값만 기록
+- 2대 2,000/s window은 끝 load1 12.52로 오염. 값은 297.6/s, dropped 80.55%, fail_open 7,098로 같은 방향의 탐색값만 기록
 - 조건: client 동시성이 커져 앱 CPU가 294~313%(1대)에 닿거나 DB·Hikari 대기가 커지는 2대 구성 — 이때 소수 Redis timeout이 breaker를 열고 fail_open 증폭. Redis 명령 지연의 최초 원인은 미확정
 - 코드 조건: `RedisStockAdmissionControl.admit`의 `catch (RuntimeException)`은 timeout/error 1건에 `breakerOpenUntilNanos`를 `breaker-cooldown`(기본 2초)만큼 연장. 그동안 `admit`은 즉시 `fail_open`으로 true를 반환
 - half-open: cooldown 만료 뒤 probe 1건만 Redis로 보내고, 동시에 들어온 나머지는 `fail_open{reason="half_open"}`으로 즉시 우회(Azure Circuit Breaker pattern)
 - 2,000/s에서 2초 우회는 최대 4,000건이 gate를 건너뛰어 DB 경로로 가는 구조. 다중 인스턴스는 breaker가 분리되어 양쪽 동시 개방
-- 이전 창 참조: 2대 p99 1,484ms, 1대+k6 2 CPU p99 2,059ms, 3대 fail_open 499, 기준선 재현 p99 939ms, 3대 경고 14/33건, 오류 클래스 `RedisCommandTimeoutException`
+- 이전 window 참조: 2대 p99 1,484ms, 1대+k6 2 CPU p99 2,059ms, 3대 fail_open 499, 기준선 재현 p99 939ms, 3대 경고 14/33건, 오류 클래스 `RedisCommandTimeoutException`
 
 ### command timeout·fail-closed 비교 (정본 제외)
 
-- 정책만 바꾼 팔을 1대 앱, 2×2 CPU generator, 총 2,000/s clean 창에서 비교
+- 정책만 바꾼 팔을 1대 앱, 2×2 CPU generator, 총 2,000/s clean window에서 비교
 - fail-closed는 `atlas.order-inventory-reservation.admission-gate.fail-open=false`일 때 gate 판단 불가 요청을 통과 대신 409로 거절. 기본값은 true(기존 fail-open)
 
 | 팔 | command timeout | fail-open | 완료/s | dropped 비율 | p95/p99 ms | 앱 CPU 최대 | fail_open | fail_closed | timeout |
@@ -226,7 +226,7 @@
 | fail-closed | 200ms | false | 1,876.8 | 6.04% | 895/3,551 | 283% | 0 | 10,539 | 0 |
 | 긴 timeout | 1,000ms | true | 1,858.4 | 6.73% | 860/3,284 | 291% | 0 | 0 | 0 |
 
-- 어느 정책 팔도 timeout이 없던 fail-open 대조(4.23%)를 미달. 5.10~6.73% 차이는 단일 창 변동과 중첩
+- 어느 정책 팔도 timeout이 없던 fail-open 대조(4.23%)를 미달. 5.10~6.73% 차이는 단일 window 변동과 중첩
 - fail-closed는 10,539건을 gate에서 409로 거절해 DB 우회를 막았지만, 완료, dropped, p99가 fail-open보다 나빠지지 않았다고 판정 불가. Hikari pending 0, 주문 DB 최대 55%로 DB 보호 효과는 확인
 - command timeout 1s는 timeout을 0으로 줄였지만 p99 3,284ms로 fail-open 기준(2,865ms)보다 악화. 느린 Redis 호출을 기다리는 비용이 tail 비용
 - 4-generator fail-closed 팔은 361.4/s, dropped 72.64%, p95 32,675ms였지만 끝 load1 20.34로 오염. 정책 판정에 쓰지 않고 방향만 기록
@@ -234,7 +234,7 @@
 
 ### cooldown·동시성 증폭 조건 (정본 제외)
 
-- `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`만 바꾼 두 팔을 clean 창에서 비교
+- `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`만 바꾼 두 팔을 clean window에서 비교
 - 모든 팔은 1대 앱, 총 2,000/s, 시작 load1 < 8·끝 load1 ≤ 12
 
 | 팔 | generator | cooldown | 완료/s | dropped 비율 | p95/p99 ms | 앱 CPU 최대 | timeout | breaker_open | fail_open |
@@ -252,7 +252,7 @@
 ### 확장 판정
 
 - 2대·3대 팔은 확장 효과를 판정할 근거 부족 — 2대는 k6 CPU 최대 96%로 generator 여유가 작고, 3대는 k6 104%로 포화
-- 2대 1,800/s clean 창은 427/s, dropped 72.81%, p95 21,594ms로 확장 전보다 악화. 다만 gate fail_open 7,070이 원인이므로 순수 확장 효과와 분리 미해당
+- 2대 1,800/s clean window은 427/s, dropped 72.81%, p95 21,594ms로 확장 전보다 악화. 다만 gate fail_open 7,070이 원인이므로 순수 확장 효과와 분리 미해당
 - 따라서 이 실험은 수평 확장의 이득 유무 미확정. 확장은 후속 후보 한정
 - 확장을 다시 측정하려면 generator를 분산하거나 k6 CPU를 충분히 올린 뒤, fail_open 0을 확인한 팔에서 비교 대상
 
@@ -334,7 +334,7 @@
   - 원자료: 같은 JFR의 요청 스레드(`http-nio-8080`) 3,724건, 패키지 단위로 접은 실제 스택
   - HTML sha256 `602662615cb6843c2979e2924d168b334ad435971f4df1f386b0ef3f54f96f4a`, PNG sha256 `8b44b8b38174cf6421b60403e52a1d55c16135ef851f381a99f2dbf55f4242a8`
 - 캡처 시각: 2026-12-02 23:53~23:58 KST. 명령은 `jfr print --events jdk.ExecutionSample --stack-depth 64 app.jfr > samples.txt` 후 HTML 생성, `capture-url.sh file://... 1600/3000`
-- Grafana CPU·HTTP 패널 PNG 없음: 이 측정 창에는 Grafana 미기동. 다른 창의 패널 대체 미사용
+- Grafana CPU·HTTP 패널 PNG 없음: 이 측정 window에는 Grafana 미기동. 다른 window의 패널 대체 미사용
 - dropped·fail_open 분해 표: ![exp148-dropped](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-972/exp148-dropped.png)
   - 원자료: 6팔의 `report.json`과 generator별 `summary-g*.json` 직접 읽기
   - HTML sha256 `70525c9b6daf55cd4b265286527fe20a12f791bbc944b3c1cd1db6f45b3e069d`, PNG sha256 `b5ad7313410064b79e3ef9c76a2b984e8a152bfeb116661059bd3b6a4dd55e33`
@@ -386,9 +386,9 @@ jfr print --json --events jdk.ExecutionSample --stack-depth 64 \
 ## 한계
 
 - 프로파일러 오버헤드: run3 카테고리의 jit 22.0% + jfr-engine 2.0%는 애플리케이션 로직이 아니라 계측·컴파일 비용이고, `SymbolTable::get_table_statistics`, `JfrVframeStream` 같은 leaf도 같은 성격. 카테고리 비중은 오버헤드를 뺀 실제 분포와 상이
-- 네 실행 모두 clean 창 미달. 시작 load1 7.19~10.84, 끝 12.09~18.21로 팔 간 처리량 비교에 사용 곤란
+- 네 실행 모두 clean window 미달. 시작 load1 7.19~10.84, 끝 12.09~18.21로 팔 간 처리량 비교에 사용 곤란
 - 팔마다 프로파일러와 호스트 상태가 달라 동일 조건 반복 미해당. run2만 무계측이고, run3·run5의 계측 종류 상이
-- 1개 창(60초) 한정. 창 내부 load1 시계열이 없어 오염 시점과 구간 특정 미확인
+- 1개 window(60초) 한정. window 내부 load1 시계열이 없어 오염 시점과 구간 특정 미확인
 - JFR `jdk.ExecutionSample`은 스레드별 균등 샘플이 아니라 wall-clock 주기 샘플. 요청 스레드 외 샘플이 분모에 혼재
 - GC pause P90 448ms는 `jfr view` 출력값. 25회 표본이라 분위수 추정 불안정
 - 확장 팔 각 1회. 3대 팔은 k6 1 CPU 포화로 용량 판정에서 제외하고, 서비스 측 악화만 기록

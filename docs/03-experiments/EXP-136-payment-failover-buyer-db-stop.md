@@ -62,8 +62,8 @@ docker
 - 장애는 `docker compose stop -t 2 order-postgres` 후 `start`, JVM은 미종료
 - 따라서 in-memory owner lock과 Hikari pool은 유지되고, 애플리케이션 경계(provider 호출 vs DB commit)만 관찰
 - PayPal connect/read는 production 기본값 2s/10s이고 claim lease는 ADR-0120의 41s. payment recovery poll은 0.5s, lease 10s, inventory recovery lease 8s로 arm 시간을 제한
-- `authorized` arm은 스텁이 capture 요청을 붙잡은 동안 buyer DB를 멈추고, 그 다음 capture 응답을 해제. DB가 죽은 상태에서 provider capture가 성공하고, buyer DB는 그 결과를 기록하지 못하는 창을 생성
-- `capture-before-ledger`와 `claim-before-commit`은 buyer DB에만 5초 `pg_sleep` trigger를 설치해 이미 존재하는 transaction 창을 확장. 장애 자체는 container stop이며 trigger는 응용 코드 불변
+- `authorized` arm은 스텁이 capture 요청을 붙잡은 동안 buyer DB를 멈추고, 그 다음 capture 응답을 해제. DB가 죽은 상태에서 provider capture가 성공하고, buyer DB는 그 결과를 기록하지 못하는 window을 생성
+- `capture-before-ledger`와 `claim-before-commit`은 buyer DB에만 5초 `pg_sleep` trigger를 설치해 이미 존재하는 transaction window을 확장. 장애 자체는 container stop이며 trigger는 응용 코드 불변
 - 호스트 전체 measure lock을 compose/JVM 기동 전에 잡고 teardown 뒤 해제. arm 시작, 끝의 load1과 다른 labelled stack 유무를 기록
 
 ## 정지 지점과 각 지점이 증명하는 것

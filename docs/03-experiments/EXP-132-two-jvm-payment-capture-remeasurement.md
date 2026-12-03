@@ -40,7 +40,7 @@
   - stub 제공 endpoint(결제): create order, order GET, authorize, authorization capture
   - stub 제공 endpoint(보조): OAuth token, BOK ECOS 환율
   - 모든 authorize, capture HTTP 호출을 `PayPal-Request-Id`별로 기록
-- stub 지연은 authorize 50 ms, capture 80 ms로 고정. 두 반환 요청이 겹치는 창을 일정하게 만들기 위해서
+- stub 지연은 authorize 50 ms, capture 80 ms로 고정. 두 반환 요청이 겹치는 window을 일정하게 만들기 위해서
 - `driver.py` 1회 절차:
   - 판매자 1명, SKU 1개(재고 120), 구매자 1명 생성 → 100회 반복
   - 장바구니 담기 → checkout의 `POST /payment`(PayPal create-order)
@@ -77,7 +77,7 @@ n = 100 / BEFORE 1회 / AFTER 2회. 호스트 전체 측정 잠금 아래에서 
 ### 해석
 
 - **BEFORE 재현.** 100 request ID 중 96개가 capture를 2번 호출 → 합계 196건
-  - barrier와 고정 stub 지연으로 두 반환 요청이 겹치는 창을 일정하게 구성
+  - barrier와 고정 stub 지연으로 두 반환 요청이 겹치는 window을 일정하게 구성
   - 따라서 EXP-118 P-N2의 113, 112건보다 중복이 선명(EXP-118은 도착 순서에 따라 중복 소멸)
   - 4개 ID는 두 요청이 겹치지 않아 1건
 - **AFTER 정확히 100건.** 모든 ID가 capture를 정확히 1번 호출, extra, unexpected 호출 0건, 최종 상태 위반 0건

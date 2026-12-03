@@ -1,4 +1,4 @@
-# EXP-086: Admission K·TTL과 AUTHORIZE 창
+# EXP-086: Admission K·TTL과 AUTHORIZE
 
 > 정리 안내: 실행 파일 삭제(`load-tests/admission-sweep/`, `load-tests/paypal-real-fault/authorization-window.mjs`)
 > 하네스 동작·실행 방법: 문서 끝 "삭제한 파일의 내용" 절
@@ -405,7 +405,7 @@ H1/H2/H4 상세 수치:
 
 - 재진입 ticket 포함 `tickets` 평균 300~645
 
-## Q-004: PayPal AUTHORIZE 사실과 repo 창
+## Q-004: PayPal AUTHORIZE 사실과 repo window
 
 ### 출처 (2026-11-25에 실제로 연 것만)
 
@@ -469,9 +469,9 @@ H1/H2/H4 상세 수치:
 - Sandbox 승인 전 order 유효 기간
 - 확인 범위: [P1], [P2] 값과 Sandbox 29일 만료 표시까지
 
-### repo가 쓰는 창 (코드와 설정 읽기)
+### repo가 쓰는 window (코드와 설정 읽기)
 
-| 창 | 기본값 | 시작점 → 끝점 | 위치 |
+| window | 기본값 | 시작점 → 끝점 | 위치 |
 |---|---|---|---|
 | ticket TTL | 기본값 0(Campaign 요청 값) | join 또는 slot 획득 → 대기 한도 또는 시작 한도 | `CampaignServiceImpl` |
 | approval TTL | `PT30M` | AUTHORIZATION 진입 → 구매자 승인 deadline, 이후 provider 상태 조회([ADR-0047](../02-decisions/adr/ADR-0047-abandoned-approval-deadline.md)) | `application.yml:130`, `PaymentServiceImpl.reservePhase`, `resolveExpiredApproval` |
@@ -483,7 +483,7 @@ H1/H2/H4 상세 수치:
 PayPal authorization 생성 조건·repo 동작
 
 - 생성: 구매자 승인 뒤 repo의 `/authorize` 호출(`resolveExpiredApproval` 주석)
-- 10분·30분 창: authorization 생성 전, 유효 기간 소모 0
+- 10분·30분 window: authorization 생성 전, 유효 기간 소모 0
 - 생성 뒤: `continueCapture` 같은 흐름, UNKNOWN만 복구 worker 동일 attempt 대조
 - repo 미구현: `expiration_time` 미독취, reauthorize 0, 만료·void webhook 미처리
 - `PaymentWebhookProcessor` 처리: `PAYMENT.CAPTURE.COMPLETED`·환불 이벤트뿐(`git grep`)
@@ -492,7 +492,7 @@ PayPal authorization 생성 조건·repo 동작
 
 | 비교 | 값 | 근거 |
 |---|---|---|
-| 승인 전 창(10분 + 30분 = 최대 40분) | authorization 없음, honor 미사용 | 코드 읽기 |
+| 승인 전 window(10분 + 30분 = 최대 40분) | authorization 없음, honor 미사용 | 코드 읽기 |
 | authorize 뒤 capture 정상 경로 | 같은 요청 흐름 안(초 단위), 지연 미측정 | 코드 읽기, 측정 0 |
 | 결과 불명 시 무인 복구 최대 구간 | 복구 window 24시간(재시도 8회, backoff 최대 15분) → 3일 대비 약 48시간 여유 | 설정 읽기, 절대 상한 미증명(`retry_window_started_at` 갱신 다수) |
 | 24시간 뒤 | `NEEDS_REVIEW`, reauthorize 0, 3일 초과 시 honor 보장 밖 | [P1] "capture ... 3-day honor period" / 코드 강제 0 |
@@ -506,10 +506,10 @@ margin 해석
 
 ### Q-004 가설 판정
 
-- **H5 지지(문서·코드 읽기)**: authorization 29일 유효, honor 3일, repo 10분/30분은 생성 전 창
+- **H5 지지(문서·코드 읽기)**: authorization 29일 유효, honor 3일, repo 10분/30분은 생성 전 window
 - **H6 지지(Sandbox n=3, 앞선 3회 포함 6회)**: `expiration_time = create_time + 696.00시간(29일)`, honor 응답 필드 0
 - 3일 honor: [P1], [P2] 문서 값, API 응답 미확인
-- **Q-004 미결 이유: 창 길이가 아니라 값 부재**
+- **Q-004 미결 이유: window 길이가 아니라 값 부재**
 - D-030 요구 p50/p95/p99, 만료/중단율/hold 점유: 실제 buyer 0, 미측정
   - 구매자 모형 T1·T2: 분포 아닌 가정
 - **repo 빈 곳(코드 읽기, 미실행)**
@@ -551,7 +551,7 @@ Q-004 부분: 이 문서의 다른 담당자 담당
 
 This section: Q-003 잔여 항목을 실행 결과·범위 결정으로 종결
 
-- Q-004(PayPal authorization 창): 이 절 범위 밖
+- Q-004(PayPal authorization window): 이 절 범위 밖
 - 사전 등록 가설: [EXP-105](EXP-105-experiment-gap-closeout.md) G19(구매자 모형 가정 1개 변경에도 불변식 유지), 반증 기준 불변식 위반
 - 아래 "품절 구매자 재진입": G19의 "품절 구매자 잔류" 해당
 - 사후 추가(G19 미등록, 결과 확인 뒤): 시작 한도 분리, 포기 시 취소
@@ -909,7 +909,7 @@ REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 - 추가: `SWEEP_ARRIVAL_SECONDS`, `SWEEP_ABANDON_BEFORE`(0.10), `SWEEP_ABANDON_AFTER`(0.20), `SWEEP_OUT`
 - 구매자 모형 상수
   - 재참여 0.70·최대 2회, 시작 전 중앙값 10초, 결제 전 중앙값 30초(로그정규 σ=0.6)
-  - 대기열 확인 2초, 틱 1초, 주문 창 600초, 관측 한계 45분
+  - 대기열 확인 2초, 틱 1초, 주문 window 600초, 관측 한계 45분
   - START 서비스 오류: `LOST_SLOW_START`
 - 만료 스케줄러: `atlas.admission.expiry-poll-interval`·`atlas.orders.expiry-poll-interval` `PT24H`
   - 결제 복구·웹훅 재시도 worker: `false`

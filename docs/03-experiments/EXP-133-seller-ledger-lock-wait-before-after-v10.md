@@ -20,8 +20,8 @@ ADR-0104는 집계를 쓰기 경로 밖 마감 행 + 꼬리로 이전. 그러나
 
 측정 전에 고정. 하나라도 성립하면 "집계가 판매자 쓰기 대기를 만든다"가 반증
 
-- C1: 무경합 보정에서 A0(이력 SUM) 잔액 1회 p50이 Ae(마감+꼬리)의 2배 이상이고, A0 쓰기 창에서 `balance_ms / hold_ms ≥ 0.5`
-- C2: 같은 K, W, 창, 리더 없음에서 `lock_wait_ms` p50의 Ae/A0 비가 0.5 이하
+- C1: 무경합 보정에서 A0(이력 SUM) 잔액 1회 p50이 Ae(마감+꼬리)의 2배 이상이고, A0 쓰기 window에서 `balance_ms / hold_ms ≥ 0.5`
+- C2: 같은 K, W, window, 리더 없음에서 `lock_wait_ms` p50의 Ae/A0 비가 0.5 이하
 - C3: A0의 `lock_wait_ms` p50이 보정된 A0 `balance_ms` p50의 0.5배 이상
 - R1: 어떤 대기 샘플의 blocker도 리더 PID가 아닌 writer
 - R2: 같은 arm에서 리더 있음/없음 `total_ms` p95 비 ≥ 1.10이면 "잠금 없이 지연"으로 기록
@@ -57,7 +57,7 @@ arm은 잔액 문장만 교체
 | `before-statement` | A0 `period_entries`(이력 조인) | 정산서 리더 1 |
 | `after-statement` | Ac `period_entries`(기간 분개 id) | 정산서 리더 1 |
 
-- 셀 창 12초 측정 + 2초 램프
+- 셀 window 12초 측정 + 2초 램프
 - 셀마다 그 셀이 쓴 행을 지우고 `VACUUM`해 **원장 크기를 K로 고정**(EXP-114와 같은 방법)
 - arm은 셀 순서에서 번갈아 배치
 - 컨테이너: `postgres:18.6`, `--cpus 2 --memory 6g --shm-size 1g`, `shared_buffers=2GB`, V1~V10 적용

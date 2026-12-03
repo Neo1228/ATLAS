@@ -234,7 +234,7 @@ load-tests/evidence/append-pr-section.sh 721 section.md
 
 - **2026-11-29 스모크**: PostgreSQL 컨테이너 60초 정지 → 앱 스크레이프 시간 초과(`up=0`)
   - DB 정지 장애의 gauge 패널 선 끊김, 해당 구간 값 캡처 미주장
-  - `rate`·`histogram_quantile` 패널은 1분 창, 스크레이프 누락 후에도 장애 전 표본으로 잠시 연결
+  - `rate`·`histogram_quantile` 패널은 1분 window, 스크레이프 누락 후에도 장애 전 표본으로 잠시 연결
   - 대상 패널: 1/2/6/8/10
 - **단일 호스트·합성 부하**: 캡처는 시나리오 설명용, 용량 주장 근거 아님
 - **수치 정본**: EXP 마크다운 표

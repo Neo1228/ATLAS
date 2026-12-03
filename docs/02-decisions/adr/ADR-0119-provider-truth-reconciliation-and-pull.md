@@ -30,7 +30,7 @@
   - 결과: 판매자 몫 오차 잔존
 - 잘못된 대조 위험: fuzzy, 금액만 비교, 상위 order ID 재사용 시 타 주문 상태 변경
 - 자동 posting 위험: 사람 확인 대상 차이의 코드 임의 보충
-- 2 instance 같은 날짜 창 동시 실행: provider 호출 2배
+- 2 instance 같은 날짜 window 동시 실행: provider 호출 2배
   - 위험: 늦게 끝난 쪽의 처리 완료 사실 재적용
 
 ## 확인한 사실
@@ -73,7 +73,7 @@
    - `MATCHED` 조건: confirmed 상태, amount minor unit, currency 일치
      - 추가 조건: ledger source ID의 정산 분개 실재(`PayPalTransactionReconciliationService.java:93-110`)
 3. **누락 webhook 복구: pull만, 정확한 ID와 사실 일치**
-   - Disputes: 최근 179일 창, `update_time_after/before` 목록(겹침 5분), dispute별 details 조회
+   - Disputes: 최근 179일 window, `update_time_after/before` 목록(겹침 5분), dispute별 details 조회
      - 응답 `dispute_id`와 요청 ID 불일치: 실패
      - page 50 초과 또는 50페이지 뒤 `hasMore`: cursor 미전진, 중단
    - Refunds: 로컬 `PENDING`/`UNKNOWN` + provider refund ID 기지 환불만 단건 조회
@@ -170,7 +170,7 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 | 새 scheduler/lock 서비스 | provider request 수 동일, 2 worker 상태와 lease 추가 관리 | ✗ 기각 |
 | 새 scheduler/lock 서비스(계속) | cursor/관측 원자성에 DB fencing 필요, 비용 견적과 계측 자료 0건 | ✗ 기각 |
 | JVM 로컬 scheduler 1 instance 가정 | 배포, 재시작, 확장에서 instance 수 보장 불가 | ✗ 기각 |
-| JVM 로컬 scheduler 1 instance 가정(계속) | 2대 시 같은 창 2회 실행(80 pages/day), 저장소는 다중 instance 전제(ADR-0107) | ✗ 기각 |
+| JVM 로컬 scheduler 1 instance 가정(계속) | 2대 시 같은 window 2회 실행(80 pages/day), 저장소는 다중 instance 전제(ADR-0107) | ✗ 기각 |
 
 - ADR-0053 gate 문구와 lease 패턴 근거: `ADR-0053:21-22,76-95`
 - 이 ADR: 새 인프라 도입 주장 0건
@@ -207,14 +207,14 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 
 - 트리거: webhook 유실률 0.1% 가정과 큰 차이(예: 1% 이상)
 - 트리거: PayPal quota/응답 지연 측정, 일일 호출 burst 문제
-  - 조치: 창 크기, 호출 시각, 재시도 정책 재결정
+  - 조치: window 크기, 호출 시각, 재시도 정책 재결정
 - 트리거: 하루 provider 행 100,000건 초과, 200페이지 이상
 - 트리거: 한 run이 60초 lease renew만으로 미종료
-  - 조치: 1일 창의 소구간 분할 또는 배치 크기 조정
+  - 조치: 1일 window의 소구간 분할 또는 배치 크기 조정
 - 트리거: 변경 dispute 2,500건(50페이지) 초과
 - 트리거: 179일 초과 cursor gap 실발생
   - 조치: Disputes API 대체 경로 또는 별도 backfill 절차 검토
-- 트리거: 2대 이상에서 같은 창 same-owner 대기 관측
+- 트리거: 2대 이상에서 같은 window same-owner 대기 관측
 - 트리거: latency 예산 초과, 커넥션 점유 악화의 A/B 확인
   - 조치: ADR-0053 외부 lock gate 재검토(현재 전제: DB lease 충분)
 - 트리거: 가장 오래된 due 작업이 15분간 60초 초과
@@ -228,4 +228,4 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
   - 조치: 관측 키와 도메인 경로 경계 재검토
 - 트리거: checkpoint 31일 초과 지연, 한 실행 미수렴
 - 트리거: 따라잡기의 운영 부담화
-  - 조치: 실행당 창 수 확대 또는 별도 backfill
+  - 조치: 실행당 window 수 확대 또는 별도 backfill

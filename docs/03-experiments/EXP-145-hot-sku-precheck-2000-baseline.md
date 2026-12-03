@@ -1,13 +1,13 @@
 # EXP-145: 핫 SKU 2,000/s 거절 경로 사전 차단 측정
 
-- 상태: ✓ 완료, clean 창 네 기준 미달
+- 상태: ✓ 완료, clean window 네 기준 미달
 - 날짜: 2026-12-02
 - 관련:
   - [#803](https://github.com/Neo1228/ATLAS/issues/803)
   - [ADR-0122](../02-decisions/adr/ADR-0122-inventory-stock-buckets.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [ADR-0054](../02-decisions/adr/ADR-0054-flash-sale-contention-removal.md), [ADR-0042](../02-decisions/adr/ADR-0042-fixed-node-capacity-methodology.md)
   - [EXP-141](EXP-141-hot-sku-bucket-split.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [EXP-062](EXP-062-admission-gate-paired-comparison.md), [EXP-063](EXP-063-redis-gate-failopen-and-paired-rerun.md)
 
-**결론: 게이트가 주문측 비용을 100배 줄였지만(5.770 → 0.034 tx/요청) clean 창에서도 네 기준 미달. 가장 가까운 redis 팔의 완료는 1,890.5/s(기준의 99.5%). 다음 한계는 재고 행이 아니라 앱(3코어 포화).**
+**결론: 게이트가 주문측 비용을 100배 줄였지만(5.770 → 0.034 tx/요청) clean window에서도 네 기준 미달. 가장 가까운 redis 팔의 완료는 1,890.5/s(기준의 99.5%). 다음 한계는 재고 행이 아니라 앱(3코어 포화).**
 
 ## 문제
 
@@ -61,14 +61,14 @@
 
 ## 결과
 
-### clean 창 (정본)
+### clean window (정본)
 
 - 2026-12-02 19:33~19:45, 측정 잠금 아래 단독 실행(PR #959 중복 실행 가드 사용). 실행 전 load1 7.12, 다른 `atlasexp` 라벨 0건
 - 팔별 시작/끝 load1(하네스가 `load-before.txt`/`load-after.txt`에 기록)
   - off: 7.12 → 16.44
   - precheck: 16.44 → 12.86
   - redis: 12.86 → 8.01
-  - redis 재시도(별도 창): 7.52 → 10.09
+  - redis 재시도(별도 window): 7.52 → 10.09
 - 앞 팔의 종료 값 = 다음 팔의 시작 값(k6 종료와 스택 정리 부하). precheck·redis는 12를 넘는 값에서 시작했으므로 그 절대값은 정본으로 쓰지 않고, 12 미만에서 시작한 off와 redis 재시도, 8.01로 끝난 redis를 함께 기록
 - 완료/s = k6 완료 iteration 수 / `testRunSeconds`
 
@@ -83,9 +83,9 @@
 - 오류: precheck·redis 앱 ERROR 0줄, Hikari timeout 0, nonterminal 0. off는 Hikari timeout 34, 앱 ERROR 113줄
 - 판정: 네 기준 모두 미달
   - redis: 완료 1,890.5/s(기준 1,900의 99.5%), dropped 5.4%, p95 408.0 ms, p99 1,325.6 ms
-  - 같은 팔 두 번(redis)의 완료 차이 193.1/s(10.2%), p95 차이 250.3 ms. 단일 창 판정 분산 큼
+  - 같은 팔 두 번(redis)의 완료 차이 193.1/s(10.2%), p95 차이 250.3 ms. 단일 window 판정 분산 큼
 
-### 탐색 창 (오염, 참고)
+### 탐색 window (오염, 참고)
 
 - 실행 2026-12-02 14:37~14:52, 한 작업에서 3팔 연속
   - 시작 load1 6.30, 대조군 직후 14.23, precheck 직후 17.90, 마지막 팔 직후 21.65
@@ -103,9 +103,9 @@
 
 - CPU 단위는 컨테이너 한도 대비 %다(앱 300%, 주문 DB 200%, 위치 100%)
 - 완료/s = k6 완료 iteration 수 / k6 보고 실행 시간(`testRunSeconds`)
-  - 60초 도착 창으로 다시 나눈 환산값 미사용
+  - 60초 도착 window으로 다시 나눈 환산값 미사용
   - `testRunSeconds`에 VU 생성과 종료 구간 포함
-- 이전 판 표의 괄호 값(318.3, 960.2, 1,502.8)은 완료 수를 60초 창으로 나눈 환산값
+- 이전 판 표의 괄호 값(318.3, 960.2, 1,502.8)은 완료 수를 60초 window으로 나눈 환산값
   - 분자·분모와 적용 이유를 문서에 적지 않았고 네 기준 판정에 쓰지 않아 삭제
 - dropped는 `dropped / (완료 + dropped)`. 하네스가 도착률을 못 지킨 건수이고, 서버 지연이 VU를 묶은 결과
 - 재고 불변식: 세 팔 모두 통과
@@ -146,7 +146,7 @@ Execution Time: 0.366 ms
 - 2026-12-02 15:44~16:05 시도는 같은 산출물 디렉터리를 쓰는 하네스 3개가 겹쳐 실행되어 무효
   - 증상: 대조군 44.2/s, Hikari timeout 394, 앱 ERROR 1,517줄, 구간 load1 27, redis 팔 요약 부재
 - PR #959가 산출물 디렉터리 원자 잠금, 살아 있는 소유자 확인, 기존 `rate-*/summary.json` OUT 거부를 추가
-- 위 clean 창 = 그 가드 뒤 단독 실행 결과
+- 위 clean window = 그 가드 뒤 단독 실행 결과
 
 ## 해석
 
@@ -169,9 +169,9 @@ Execution Time: 0.366 ms
 
 ## 한계
 
-- 팔당 n=1, 신뢰구간 미산출. 값은 탐색값이고 clean 창 정본 미확보
+- 팔당 n=1, 신뢰구간 미산출. 값은 탐색값이고 clean window 정본 미확보
 - 팔 사이 load1이 6.30 → 21.65 변동, 같은 조건 기존 대조군 대비 2.4배 악화. 절대값으로 "2,000/s 불가" 확정 배제
-- JFR 60초: 실행한 두 번 모두 유효 창 미확보
+- JFR 60초: 실행한 두 번 모두 유효 window 미확보
   - 한 번은 fail_open 1,750건으로 붕괴(211.2/s 수준), 한 번은 중복 실행 사고 구간
   - 그 붕괴 실행의 young GC 정지 87~411 ms 관측은 가설일 뿐 판정 근거 아님
 - 1,000개 무작위 SKU의 `/availability`·`findStock` 동일성: 하네스가 SKU 1개만 시드하므로 검증 대상 아님. 대신 k6 INVARIANT가 API 응답의 보존식을, report가 workflow RESERVED와의 일치를 검사
@@ -183,7 +183,7 @@ Execution Time: 0.366 ms
 
 ## 판단
 
-- #803 조건에서 clean 창 네 실행 모두 네 기준 미달. 게이트의 기본 적용 근거 없음, 옵트인 유지
+- #803 조건에서 clean window 네 실행 모두 네 기준 미달. 게이트의 기본 적용 근거 없음, 옵트인 유지
 - 원인 귀속 유지: 재고 행이 아니라 앱 CPU. redis 팔 앱 CPU 최대 268.6~281.8%인 같은 시각 주문 DB 평균 8.2~12.5%, 위치 평균 8.1~11.5%
 - 후속 후보
   - (가) 앱 인스턴스 증설에서 같은 2,000/s 측정: "단일 앱 한계"와 "수평 확장 후 한계" 분리

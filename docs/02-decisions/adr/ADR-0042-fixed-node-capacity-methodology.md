@@ -29,8 +29,8 @@
    - nginx round-robin 배치, PostgreSQL 유지, 개선 폭의 "replica 수" 귀속
 4. **인스턴스별 scrape**: `observability/prometheus-distributed.yml`의 `app-a`/`app-b`/`app-c` target 등록, `instance_name` 라벨 부착
    - 합산 평균의 포화 은폐
-5. **패널 캡처 코드화**: `grafana/dashboards/atlas-capacity.json`, `scripts/capture-grafana-panels.mjs`(로컬 전용) 지표별 창 고정 캡처
-   - 창, 크기, 해시의 `manifest.json` 기록
+5. **패널 캡처 코드화**: `grafana/dashboards/atlas-capacity.json`, `scripts/capture-grafana-panels.mjs`(로컬 전용) 지표별 window 고정 캡처
+   - window, 크기, 해시의 `manifest.json` 기록
 
 ## 근거
 
@@ -53,7 +53,7 @@
 | DB 동시 확장 | 앱/DB 효과 구분 불가 |
 | 캐시/큐/read replica 선도입 | EXP-032 필요성 근거 부재, 원인 은폐 |
 | Hikari pool 확대 | DB 병목 시 대기 이동, 처리량 증가 아님 |
-| 스크린샷 수동 첨부 | 창, 크기, 버전 소실, 재현 불가 |
+| 스크린샷 수동 첨부 | window, 크기, 버전 소실, 재현 불가 |
 
 ## 결과와 한계
 

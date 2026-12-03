@@ -159,8 +159,8 @@
 - 비교 칸(A1~A4): 이 보강 커밋 뒤 실행
 
 - 열림 조건(A2/A3 공통): 완료 호출 최근 10개 중 5개 이상 느림(2 s 이상) 또는 실패
-- 파라미터: `slowCallDurationThreshold` 2 s, `slowCallRateThreshold` 50%, 창 10개, 실패 포함
-- 첫 판단 하한: 읽기 상한 10 s(호출 종료 후 창 반영)
+- 파라미터: `slowCallDurationThreshold` 2 s, `slowCallRateThreshold` 50%, window 10개, 실패 포함
+- 첫 판단 하한: 읽기 상한 10 s(호출 종료 후 window 반영)
 - (A3) 기대 동작(도착률 8/s × 10 s)
 - ① 첫 10 s: 완료 느린 호출 0건으로 미개방, busy 38 이상(H4a)
 - ② 열린 5 s: 요청 스레드 호출 전 거절, busy 급감(대부분 즉시 503)
@@ -492,7 +492,7 @@
 - 나쁜 결과: 호출 1건 2 s 이상·예외 종료
 - 단순(A2): CLOSED에서 최근 완료 10개 중 5개 이상 나쁨 → OPEN
 - OPEN: 5 s 전 호출 전 거절, 5 s 뒤 HALF_OPEN 시험 1개
-- HALF_OPEN: 성공 시 CLOSED(창 초기화), 나쁨 시 재OPEN
+- HALF_OPEN: 성공 시 CLOSED(window 초기화), 나쁨 시 재OPEN
 - 점진 복구(A3): 열림 조건·5 s 대기 동일
 - 단계: 3개 중 1개(33%), 2개(67%), 전부(100%), 단계마다 최소 5 s
 - 재열림: 단계 내 나쁜 결과 시 OPEN

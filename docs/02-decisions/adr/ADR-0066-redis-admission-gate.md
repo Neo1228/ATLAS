@@ -144,7 +144,7 @@
   - 대조군 `GATE=off`, `GATE=precheck`, `GATE=redis`를 한 세션에서 연속 실행
   - 스택: 앱 3 CPU, 주문 DB 2 CPU, 위치 1 CPU, k6 1 CPU/3g(하네스 기본값)
 - 측정: [EXP-145](../../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md)
-- 결과(clean 창, 2026-12-02 19:33~19:45, load1 7.12 시작, 다른 실험 라벨 0건)
+- 결과(clean window, 2026-12-02 19:33~19:45, load1 7.12 시작, 다른 실험 라벨 0건)
   - 완료: off 212.8/s, precheck 1,563.6/s, redis 1,890.5/s(redis 재시도 1,697.4/s)
   - 네 기준(완료 ≥1,900/s, dropped ≤1%, p95 ≤300 ms, p99 ≤1 s)을 네 실행 모두 미달
   - redis: dropped 5.4%, p95 408.0 ms, p99 1,325.6 ms
@@ -153,7 +153,7 @@
 - 판정
   - 거절 비용은 100배 줄었지만 앱 CPU가 3코어 한도(최대 268.6~281.8%)에 닿아 완료가 1,900/s 미달
   - 주문 DB 평균 8.2~12.5%, 위치 평균 8.1~11.5%로 두 DB는 한계 아님
-  - 같은 팔 두 번의 완료 차이 10.2%로 단일 창 판정의 분산이 큼
+  - 같은 팔 두 번의 완료 차이 10.2%로 단일 window 판정의 분산이 큼
   - 게이트 기본 적용 근거 부재. 옵트인 유지
-- 이전 시도: 2026-12-02 15:44 창은 하네스 중복 실행으로 무효. PR #959 가드 뒤 단독 재실행([EXP-145](../../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md))
+- 이전 시도: 2026-12-02 15:44 window은 하네스 중복 실행으로 무효. PR #959 가드 뒤 단독 재실행([EXP-145](../../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md))
 - [EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md)와 차이: 60초 지속(30초), 재고 1,000(100), 위치 1 CPU(2)

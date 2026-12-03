@@ -2,7 +2,7 @@
 
 - 상태: Accepted(에이전트 결정, 30일 값은 가정, 재검토 조건은 아래 절)
 - 날짜: 2026-11-28
-- 관련 결정: [ADR-0106](ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)(결제 복구 24시간 창), [ADR-0107](ADR-0107-multi-instance-shared-state-guards.md)(다중 인스턴스 중복 호출은 PayPal 멱등이 흡수)
+- 관련 결정: [ADR-0106](ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)(결제 복구 24시간 window), [ADR-0107](ADR-0107-multi-instance-shared-state-guards.md)(다중 인스턴스 중복 호출은 PayPal 멱등이 흡수)
 - 근거: [EXP-119](../../03-experiments/EXP-119-paypal-request-id-retention.md), 이슈 [#735](https://github.com/Neo1228/ATLAS/issues/735)
 
 ## 문제
@@ -57,7 +57,7 @@ refund: "The user can make the call again with the same ID in the `PayPal-Reques
 
 | 경로 | 재전송 POST | file:line | 같은 id 최대 나이 |
 |---|---|---|---|
-| 결제 복구 worker | 주문 생성, authorize, capture, void | `PaymentRecoveryWorker.java:74-78`(202회, `PT24H`), `:232`, `:256`, `:258` | 창 24시간, 재큐로 상한 소멸 |
+| 결제 복구 worker | 주문 생성, authorize, capture, void | `PaymentRecoveryWorker.java:74-78`(202회, `PT24H`), `:232`, `:256`, `:258` | window 24시간, 재큐로 상한 소멸 |
 | 구매자 복귀, reconcile, 취소 void | authorize, capture, void | `PaymentServiceImpl.java:164-199`, `:201-265`, `:329` | 상한 0건 |
 | 같은 멱등 키 환불 재요청 | refund | `OrderRefundServiceImpl.java:150-155`, `PaymentRefundWorkflow.java:140-150` | 수정 전 0건, 수정 뒤 30일 |
 | 환불 복구 worker | refund | `PaymentRecoveryWorker.java:265-277`(`:273`) | 수정 전 0건(재큐), 수정 뒤 30일 |
@@ -65,7 +65,7 @@ refund: "The user can make the call again with the same ID in the `PayPal-Reques
 
 - 결제 복구 worker: 주문 생성, authorize, capture, void 재전송
   - 호출: `PaymentRecoveryWorker.java:74-78`(202회 `PT24H`), `:232`, `:256`, `:258`
-  - 창 검사: `PaymentRecoveryRepository.java:263`
+  - window 검사: `PaymentRecoveryRepository.java:263`
 - 구매자 복귀, 클라이언트 reconcile, 취소 void: authorize/capture/void
   - 호출: `PaymentServiceImpl.java:164-199`, `:201-265`, `:329`, 공통 `performPhase` `:622-650`
   - 복구 job 상태: 미참조
@@ -76,7 +76,7 @@ refund: "The user can make the call again with the same ID in the `PayPal-Reques
   - 호출: `PaymentRecoveryWorker.java:265-277`(`:273`)
   - 상한: 수정 전 0건(재큐), 수정 뒤 30일
 - PayPal 웹훅: 상태 반영만(`PaymentWebhookProcessor.java:126-160`), 상한 미해당
-- 창 구조: 창 하나 24시간
+- window 구조: window 하나 24시간
   - 재시작: 운영자 재큐(`PaymentRecoveryRepository.java:410-441`, 최대 3회 `PaymentRecoveryOperatorService.java:22`), 구매자 복귀(`PaymentRecoveryRepository.java:73-90`)
   - 재큐 시점 상한 부재 → 절대 나이 상한 부재
 - 이중 지급 엔드포인트(refund)의 상한 없는 경로: 2개
@@ -86,7 +86,7 @@ refund: "The user can make the call again with the same ID in the `PayPal-Reques
 1. **`PayPalPaymentProvider.refund`: 첫 요청 30일 경과 시 호출 0건.** 기준은 환불 작업 첫 요청 시각(`payment_refund_operation.created_at`), 상한은 `REFUND_REQUEST_ID_REUSE_LIMIT`
    - 결과: PayPal 호출 없이 결과 불명(`UNKNOWN`) 반환
    - 작업 상태: 유지(`updateResult`의 `COALESCE`)
-   - 복구 worker: 창 끝에 `NEEDS_REVIEW` 전환
+   - 복구 worker: window 끝에 `NEEDS_REVIEW` 전환
    - 운영자: PayPal에서 capture 환불 확인(운영 가이드)
 2. **보관 기간과 상한은 PayPal 어댑터 한 곳에 배치**
    - 환불 workflow: 첫 요청 시각만 전달(`PaymentRefundRequest.firstRequestedAt`)
@@ -101,7 +101,7 @@ refund: "The user can make the call again with the same ID in the `PayPal-Reques
   - 같은 금액 부분 환불 2건: 구분 불가
   - 판정: ✗ 기각, 환불에 작업 id 탑재 시 재측정
 - 상한 44일(45일 근접): 문서의 45일 기산점(첫 요청, 마지막 요청) 미기재 → ✗ 기각
-- 상한 24시간(복구 창 동일): 정상 재요청 기간(판매자 재시도, 재큐 3회) 차단 → ✗ 기각
+- 상한 24시간(복구 window 동일): 정상 재요청 기간(판매자 재시도, 재큐 3회) 차단 → ✗ 기각
 - 문서 기재만: H1 3/3 재현 → ✗ 기각
 
 ## 결과

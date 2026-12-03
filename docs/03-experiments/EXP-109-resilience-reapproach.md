@@ -375,7 +375,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 직접 요청 403, 프록시 200
 - worker 16에서 4, 대기열 64
 - 복구 단계 100% 유지
-- 시간대 6 s 창 표집
+- 시간대 6 s window 표집
 - 표본 n = 300, 시간대 4
 - busy 35, 38 비교
 - 거절 186건(A1-10)
@@ -974,7 +974,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 분석 구간: 요청 시작 시각(완료 − 지연) 기준 T0
 - 구간: 기준(0~5 s), 장애, 복구
 - D: 장애 시작 + 3 s~장애 끝, (지연 > 1 s 또는 비2xx) 카탈로그 비율
-- 복구 s: 장애 끝 뒤 3 s 창 결제 성공 ≥ 90%(창당 ≥ 3건) 첫 시각
+- 복구 s: 장애 끝 뒤 3 s window 결제 성공 ≥ 90%(window당 ≥ 3건) 첫 시각
 - 오염: 시작 load1 > 12 또는 시작·끝 `status`에 라벨 `res`, `pool110`(유휴, 다른 팀 PostgreSQL) 외 컨테이너
 
 ### 실험용 arm 구현 (자바 약 450줄, 한 클래스, 미포함)
@@ -985,7 +985,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 거절: `action.get()` 전 `onRejected.run()` + `PayPalBusyException`
 - A3: 완료 요청 스레드 호출 최근 10개(COUNT_BASED), 나쁨 = 예외 또는 ≥ `exp.slowMs`(2000 ms)
 - A3 열림: 10개 충족, 나쁜 비율 ≥ 0.5 → OPEN, 5 s(`exp.openMs`) 전부 거절
-- A3 반개방: 시험 호출 3개(`exp.halfOpenCalls`), 나쁜 비율 < 0.5 → CLOSED(창 초기화), 아니면 OPEN
+- A3 반개방: 시험 호출 3개(`exp.halfOpenCalls`), 나쁜 비율 < 0.5 → CLOSED(window 초기화), 아니면 OPEN
 - A3 이전 상태 시작 호출: breaker 무시(통계 집계)
 - A4: A3 열림 규칙, OPEN 뒤 RECOVER33(시험 3개, 이후 번호 % 3 == 0만 통과)
 - A4 단계: RECOVER67(번호 % 3 != 2), RECOVER100(전부)

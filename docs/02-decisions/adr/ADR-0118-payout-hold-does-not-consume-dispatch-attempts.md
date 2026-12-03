@@ -34,8 +34,8 @@
 - 돈 오지출 여부: 미해당
   - 보류 중에도, 검토 전환 뒤에도 PayPal 호출 0건(PR #758)
 - 나이 한도 공백: PayPal 배치 없는 행은 승인 뒤 29일(`max-unknown-age`) 경과 시 검토
-  - 29일 근거: PayPal이 같은 `sender_batch_id`를 30일 동안 중복 거절하는 창(ADR-0057)
-  - 이유: 결과 미상 생성 요청을 그 창 밖에서 재전송하면 2회 송금 위험
+  - 29일 근거: PayPal이 같은 `sender_batch_id`를 30일 동안 중복 거절하는 window(ADR-0057)
+  - 이유: 결과 미상 생성 요청을 그 window 밖에서 재전송하면 2회 송금 위험
   - 반례: 보류 지급의 PayPal 미도달 가능성, PayPal 분쟁 기간의 29일 초과 사례
 
 ## 확인한 사실
@@ -52,7 +52,7 @@
 - 원문(협의·판정): `"The buyer and merchant have up to 20 days to resolve the disputes amicably. If either party escalates the dispute to PayPal, it will review the case and adjudicate within 10 days"`
 - 원문(항소): `"Both merchants and buyers can appeal unfavorable decisions."`
 - 판단: 지급이 `APPROVED`면 `beginDispatch` 성공 이력 0 → PayPal은 그 `sender_batch_id` 미조회
-  - 결론: 이런 행에는 30일 창 미시작
+  - 결론: 이런 행에는 30일 window 미시작
 - 반대: `DISPATCHING`, `UNKNOWN`, requeue된 `NEEDS_REVIEW`는 생성 요청의 PayPal 도달 가능 → 29일 한도 유지
 - #787 확인: 지급 상태만으로는 끝까지 판단 불가 → 결정 7의 handoff 시각으로 전환
 
@@ -114,7 +114,7 @@
      - 문구: `"Payout FX snapshot is older than the unsent payout age limit …; Use resolve-provider-review NOT_PAID and request a new payout"`
      - 운영자 절차: `NOT_PAID` 종료 후 판매자 새 지급 요청, 새 승인이 그날 환율과 현재 수취인 프로필로 4-eyes 재통과
      - 한도 이내(예: #786 이전 보류가 시도 한도를 써서 검토에 간 행): 재대기, 지급 상태 `NEEDS_REVIEW`여도 60일 한도로 보류 대기
-   - **인계 가능 지급**(handoff 시각 또는 배치 존재): `sender_batch_id` 30일 창 규칙 유지
+   - **인계 가능 지급**(handoff 시각 또는 배치 존재): `sender_batch_id` 30일 window 규칙 유지
      - `max-unknown-age`(배치 있으면 `max-waiting-age`) 도달 시 409 거절
      - 문구: `"Payout may have reached PayPal and is past its age limit …; Check the PayPal batch and use resolve-provider-review"`
      - 한도 이내: 시도 횟수만 0으로 복원
@@ -135,7 +135,7 @@
 | 보류 해제 시 `first_enqueued_at` 갱신 | `UNKNOWN` 2회 송금 위험 | 기각 |
 | (g) requeue가 인계 전 `first_enqueued_at` 갱신 | 61일 스냅샷 송금 | 기각 |
 | (h) requeue 때 스냅샷 재고정·USD 재계산 | 승인 사실 훼손 | 기각 |
-| (i) `provider_batch_id IS NULL`이면 인계 전 | 재전송 창 초과 위험 | 기각, handoff 시각 |
+| (i) `provider_batch_id IS NULL`이면 인계 전 | 재전송 window 초과 위험 | 기각, handoff 시각 |
 
 - (a) 보류 해제 경로: 분쟁 해결 하나가 아님
   - 계정 정지 해제(`releaseAccount`), 판매자 잔액 증가(새 capture로 지급 가능액 + 보류금이 분쟁 금액 이상), 다른 분쟁 종료도 해제 경로
@@ -150,13 +150,13 @@
   - 분쟁 판정은 "분쟁 금액 > 지급 가능액 + 보류금"이라는 여러 값의 함수 → 사건 하나로 해제 판단 불가
   - 깨움 대비 주기 확인까지 두면 결국 (a) + 깨움, 이득은 해제 후 지연(최대 72분)에 한정
 - (c) 보류 전용 나이 한도 단독: 시도 한도가 151초에 먼저 발동 → 문제 미해결
-- (c′) 인계 전 60일 한도: 29일(`sender_batch_id` 창)은 PayPal 미조회 지급에 근거 부재
+- (c′) 인계 전 60일 한도: 29일(`sender_batch_id` window)은 PayPal 미조회 지급에 근거 부재
   - 문서상 분쟁은 협의 20일 + 판정 10일 = 30일 → 29일은 과소
   - 한도 부재 시 승인 때 정한 환율 스냅샷·수취인 프로필 버전으로 몇 달 뒤 송금, 무검토
   - 60일: 문서상 30일의 2배, 항소 기간(문서 미기재)을 덮는 가정
 - 29일 한도 유지: 30일 근접 분쟁 지급이 검토로 이동
   - requeue는 `first_enqueued_at` 불변 → 다음 claim에서 즉시 재검토(결과 참고)
-- 보류 해제 시 `first_enqueued_at` 갱신: 인계 이력 있는 지급(`UNKNOWN`)이면 30일 창 판단 상실 → 2회 송금 위험
+- 보류 해제 시 `first_enqueued_at` 갱신: 인계 이력 있는 지급(`UNKNOWN`)이면 30일 window 판단 상실 → 2회 송금 위험
 - (g) requeue 시각 갱신: 그 시각이 환율 스냅샷의 나이 → 61일째 requeue 지급이 61일 스냅샷으로 송금
   - ADR-0030의 "저장된 같은 스냅샷" 규칙과 #786의 60일 상한 동시 위반
 - (h) 스냅샷 재고정: 스냅샷은 승인 사실
@@ -166,7 +166,7 @@
   - 그것은 새 승인, 이미 `NOT_PAID` 종료와 새 지급 요청 경로로 대체
   - ADR-0030도 재시도에 새 스냅샷 미허용
 - (i) `provider_batch_id IS NULL` 판정: 생성 요청 뒤 응답 미상(`PROVIDER_UNKNOWN`)이나 재시도 가능 오류 행도 배치 부재
-  - 인계 전으로 보면 30일 창 초과 재전송 가능 → 결정 7의 handoff 시각
+  - 인계 전으로 보면 30일 window 초과 재전송 가능 → 결정 7의 handoff 시각
 
 ## 변이 시험
 
@@ -179,7 +179,7 @@
 | 보류를 `retry`로 이연(시도 집계) | ✓ 잡힘, 통합 2건 `NEEDS_REVIEW`, `held` 호출 0 |
 | 인계 전 판단을 항상 거짓(29일 유지) | ✓ 잡힘, 40일 보류 검토 이동, 60일 사유 불일치 |
 | 인계 전 지급 나이 한도 제거 | ✓ 잡힘, 60일 `APPROVED` 지급 미검토 |
-| 취소 아닌 모든 지급을 인계 전으로 판정 | ✓ 잡힘, 29일 `UNKNOWN` 미검토, 창 초과 재전송 가능 |
+| 취소 아닌 모든 지급을 인계 전으로 판정 | ✓ 잡힘, 29일 `UNKNOWN` 미검토, window 초과 재전송 가능 |
 | 취소된 지급도 보류 | ✓ 잡힘, outbox `cancel` 호출 0 |
 | 60일 검토 사유를 `MAX_ATTEMPTS_OR_AGE`로 설정 | ✓ 잡힘, 사유 불일치 |
 | 보류 간격 1분 하한 제거 | ✓ 잡힘, 다음 확인 0.02~0.03초 |

@@ -36,7 +36,7 @@
   - Resilience4j `Bulkhead`: 동일 기능이나 새 dependency와 설정 체계 추가
   - 호환 조합: Spring Boot 4.1.2, 확인 대상
 - 판별 로직: 어차피 직접 구현
-  - breaker 미도입, Resilience4j 나머지(상태 기계, 슬라이딩 창) 미사용
+  - breaker 미도입, Resilience4j 나머지(상태 기계, 슬라이딩 window) 미사용
   - 새 외부 dependency 0(Micrometer는 application 모듈 기존 의존, 결제 모듈 미사용)
 - 미도입: breaker(점진 복구 포함), read timeout 변경, 위치 서비스 상한(아래 표, EXP-108)
 
