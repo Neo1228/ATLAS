@@ -46,6 +46,8 @@ class JdbcExpirySweepLockRepositoryTest extends PayPalIntegrationTestSupport {
     @Test
     void concurrentSweepOfTheSameWorkflowIsSkippedWhileAnotherRunsOutsideAnyTransaction() throws Exception {
         String workflow = "orders-test-" + UUID.randomUUID();
+        long acquiredBefore = locks.acquiredCount();
+        long skippedBefore = locks.skippedCount();
         CountDownLatch running = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
 
@@ -68,6 +70,8 @@ class JdbcExpirySweepLockRepositoryTest extends PayPalIntegrationTestSupport {
         first.join(10_000);
         assertThat(skipped).isEmpty();
         assertThat(otherWorkflow).contains(3);
+        assertThat(locks.acquiredCount() - acquiredBefore).isEqualTo(2);
+        assertThat(locks.skippedCount() - skippedBefore).isEqualTo(1);
     }
 
     @Test
