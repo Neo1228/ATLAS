@@ -137,7 +137,7 @@ export default function (seed) {
     }],
   });
   const response = http.post(COORDINATOR_TARGETS[(__VU + __ITER) % COORDINATOR_TARGETS.length], body, {
-    headers: { ...coordinatorHeaders, 'Idempotency-Key': `${RUN_ID}-${__VU}-${__ITER}` },
+    headers: { ...coordinatorHeaders, 'Idempotency-Key': `${RUN_ID}-g${GENERATOR_ID}-${__VU}-${__ITER}` },
     tags: { phase: 'measure', operation: 'coordinator-submit' },
   });
   (statusCounters.get(response.status) || otherStatus).add(1);

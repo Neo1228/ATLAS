@@ -13,7 +13,8 @@
 - k6 `setup()`은 generator마다 실행. 기존 하네스는 모든 generator가 같은 SKU에 `PUT` seed를 보내 **stock을 1000으로 되돌리는 원인**
 - 증거: measure SKU의 location reserved 77인데 RESERVED workflow 1,077. 서비스 버그가 아니라 하네스가 진행 중 재고를 초기화 결과
 - 수정: generator 0만 seed하고 나머지는 stock이 보일 때까지 대기. invariant는 k6 teardown이 아니라 정착 뒤 runner가 DB에서 한 번만 판정
-- 영향: 아래 2-generator·4-generator 팔의 처리량, dropped, fail_open 수치는 정본에서 제외. 1-generator 기준선은 setup 1회라 유효
+- 추가 결함: Idempotency-Key가 `${RUN_ID}-${__VU}-${__ITER}`라 generator마다 같은 VU/ITER가 같은 key로 충돌. generator ID를 key에 넣어 수정
+- 영향: 아래 2-generator·4-generator 팔의 처리량, dropped, fail_open 수치는 seed reset과 key 충돌로 정본에서 제외. 1-generator 기준선은 setup 1회, key 충돌 0건이라 유효
 - 수정 후 1차 확인(4×1 CPU, 각 500/s, 2,000/s): 143.8/s, k6 표본 평균 43%, dropped 106,970, p95 59,717ms, fail_open 3,565(breaker 3,395, timeout 170), `invariant.json` reserved 1,000·workflowReserved 1,000
   - 끝 load1 17.88로 오염. clean 판정 보류
 
