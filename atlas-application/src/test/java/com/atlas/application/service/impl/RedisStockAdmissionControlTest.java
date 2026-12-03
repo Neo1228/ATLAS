@@ -18,9 +18,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -176,6 +178,52 @@ class RedisStockAdmissionControlTest {
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(500));
         assertThat(meters.get("atlas.order.admission.gate").tag("result", "fail_closed").counter().count())
                 .isEqualTo(201);
+        gate.destroy();
+    }
+
+    @Test
+    void breakerHalfOpenAllowsOnlyOneProbe() throws Exception {
+        String uri = "redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort();
+        LocationClient inventory = mock(LocationClient.class);
+        when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        RedisClient shortTimeoutClient = new RedisStockAdmissionControlConfiguration()
+                .admissionGateRedisClient(uri, Duration.ofMillis(200));
+        RedisClient adminClient = new RedisStockAdmissionControlConfiguration()
+                .admissionGateRedisClient(uri, Duration.ofSeconds(30));
+        clients.add(shortTimeoutClient);
+        clients.add(adminClient);
+        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, shortTimeoutClient,
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofMillis(100), true);
+        List<StockClaimRequest> claim = List.of(
+                new StockClaimRequest(LOCATION, SELLER, "half-open-" + UUID.randomUUID(), 1));
+        assertThat(gate.admit("warm-" + UUID.randomUUID(), claim)).isTrue();
+
+        try (StatefulRedisConnection<String, String> admin = adminClient.connect()) {
+            admin.sync().clientPause(1_500);
+            assertThat(gate.admit("open-" + UUID.randomUUID(), claim)).isTrue();
+            assertThat(failOpenCount(meters, "timeout")).isEqualTo(1);
+            Thread.sleep(150);
+            int callers = 8;
+            CountDownLatch start = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(callers);
+            List<Future<Boolean>> futures = new ArrayList<>();
+            for (int i = 0; i < callers; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return gate.admit("probe-" + UUID.randomUUID(), claim);
+                }));
+            }
+            start.countDown();
+            for (Future<Boolean> future : futures) {
+                assertThat(future.get(5, TimeUnit.SECONDS)).isTrue();
+            }
+            pool.shutdownNow();
+        }
+
+        // 최초 timeout 1건 + half-open probe 1건만 Redis를 기다린다. 나머지는 half_open 사유로 즉시 우회한다.
+        assertThat(failOpenCount(meters, "timeout")).isEqualTo(2);
+        assertThat(failOpenCount(meters, "half_open")).isGreaterThanOrEqualTo(1);
         gate.destroy();
     }
 

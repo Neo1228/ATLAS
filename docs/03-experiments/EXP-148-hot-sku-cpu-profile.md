@@ -209,6 +209,7 @@
 - 2대 2,000/s 창은 끝 load1 12.52로 오염. 값은 297.6/s, dropped 80.55%, fail_open 7,098로 같은 방향의 탐색값만 기록
 - 조건: client 동시성이 커져 앱 CPU가 294~313%(1대)에 닿거나 DB·Hikari 대기가 커지는 2대 구성 — 이때 소수 Redis timeout이 breaker를 열고 fail_open 증폭. Redis 명령 지연의 최초 원인은 미확정
 - 코드 조건: `RedisStockAdmissionControl.admit`의 `catch (RuntimeException)`은 timeout/error 1건에 `breakerOpenUntilNanos`를 `breaker-cooldown`(기본 2초)만큼 연장. 그동안 `admit`은 즉시 `fail_open`으로 true를 반환
+- half-open: cooldown 만료 뒤 probe 1건만 Redis로 보내고, 동시에 들어온 나머지는 `fail_open{reason="half_open"}`으로 즉시 우회(Azure Circuit Breaker pattern)
 - 2,000/s에서 2초 우회는 최대 4,000건이 gate를 건너뛰어 DB 경로로 가는 구조. 다중 인스턴스는 breaker가 분리되어 양쪽 동시 개방
 - 이전 창 참조: 2대 p99 1,484ms, 1대+k6 2 CPU p99 2,059ms, 3대 fail_open 499, 기준선 재현 p99 939ms, 3대 경고 14/33건, 오류 클래스 `RedisCommandTimeoutException`
 

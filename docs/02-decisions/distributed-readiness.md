@@ -77,7 +77,9 @@ private JdbcQueueRepository.DueTicketCursor expiryCursor;
 - `PaymentServiceImpl` 3곳(320, 400, 450)
 - `PayPalBalanceReportRunIngestionService`, `PayPalBalanceReportOperatorService`
 
-**다중 노드 영향:** 노드 간 시계가 수 초 어긋나면 `updatedAt`, lease 만료 판정, 리포트 대조 시각의 노드별 상이. lease 기반 worker는 `clock_timestamp()`(DB 시계) 사용으로 안전하지만, 애플리케이션 생성 timestamp는 노드 시계
+**다중 노드 영향:** 노드 간 시계가 수 초 어긋나면 `updatedAt`, lease 만료 판정, 리포트 대조 시각의 노드별 상이. relay cursor lease는 `clock_timestamp()`(DB 시계)를 쓰지만, order inventory workflow lease·claim은 주입된 `Clock`의 `Instant`로 `lease_until`을 계산한다. 노드 시계가 앞서면 lease 만료가 빨라져 다른 replica가 일찍 claim할 수 있다
+
+**완화:** fencing token이 옛 owner의 DB 쓰기를 막고(`finishWorkflow`, `updateLocation`의 `lease_token` 조건, #978), 원격 호출 중복은 location idempotency key가 흡수한다. lease safety margin은 `lease(30s) > clock_skew + p99(원격 호출 + DB 쓰기) + p99(GC pause) + safety`로 두고, NTP skew가 이 margin을 넘지 않도록 운영에서 점검한다
 
 **도입 검토 방향:** 새 코드는 `Clock` 주입 유지, 기존 `Instant.now()` 호출은 `Clock`으로 통일. 다중 인스턴스뿐 아니라 테스트 결정성에도 기여
 

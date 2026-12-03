@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -110,10 +111,14 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
     private final Counter failedOpenUnseeded;
     private final Counter failedOpenTimeout;
     private final Counter failedOpenError;
+    /** breaker 만료 직후 동시에 Redis로 몰리지 않도록, half-open probe를 하나만 허용한다. */
+    private final Counter failedOpenHalfOpen;
     private final Counter failedClosed;
     private final boolean failOpenOnUnavailable;
     private final long breakerCooldownNanos;
     private volatile long breakerOpenUntilNanos;
+    private volatile boolean breakerOpen;
+    private final AtomicBoolean halfOpenProbe = new AtomicBoolean(false);
 
     public RedisStockAdmissionControl(LocationClient inventory, MeterRegistry meters,
             RedisClient client,
@@ -136,15 +141,25 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
         this.failedOpenUnseeded = failOpenReason(meters, "unseeded");
         this.failedOpenTimeout = failOpenReason(meters, "timeout");
         this.failedOpenError = failOpenReason(meters, "error");
+        this.failedOpenHalfOpen = failOpenReason(meters, "half_open");
         this.failedClosed = Counter.builder("atlas.order.admission.gate").tag("result", "fail_closed").register(meters);
         this.failOpenOnUnavailable = failOpenOnUnavailable;
     }
 
     @Override
     public boolean admit(String admissionKey, List<StockClaimRequest> claims) {
-        if (System.nanoTime() - breakerOpenUntilNanos < 0) {
-            // Redis가 방금 실패했다. fail-open이면 요청마다 timeout을 기다리지 않고 곧바로 정본 경로로 보낸다.
-            return unavailable(failedOpenBreakerOpen);
+        boolean probe = false;
+        if (breakerOpen) {
+            if (System.nanoTime() - breakerOpenUntilNanos < 0) {
+                // Redis가 방금 실패했다. 요청마다 timeout을 기다리지 않고 곧바로 정본 경로로 보낸다.
+                return unavailable(failedOpenBreakerOpen);
+            }
+            // half-open: cooldown이 끝나면 probe 1건만 Redis로 보낸다. 나머지는 probe 결과를 기다리지 않고
+            // 우회/거절한다(Azure Circuit Breaker pattern, "Half-Open: limited number of requests").
+            if (!halfOpenProbe.compareAndSet(false, true)) {
+                return unavailable(failedOpenHalfOpen);
+            }
+            probe = true;
         }
         try {
             Map<String, StockClaimRequest> merged = merge(claims);
@@ -154,8 +169,10 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
                 first = evaluate(admissionKey, merged);
             }
             if (first == UNSEEDED) {
+                if (probe) closeBreaker();
                 return unavailable(failedOpenUnseeded);
             }
+            if (probe) closeBreaker();
             if (first == 1) {
                 admitted.increment();
                 return true;
@@ -165,12 +182,20 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
         } catch (RuntimeException exception) {
             boolean allowed = unavailable(
                     exception instanceof RedisCommandTimeoutException ? failedOpenTimeout : failedOpenError);
+            breakerOpen = true;
             breakerOpenUntilNanos = System.nanoTime() + breakerCooldownNanos;
             LOGGER.warn("Admission gate unavailable; {} for {} ms: {}",
                     allowed ? "bypassing it" : "rejecting", breakerCooldownNanos / 1_000_000,
                     exception.getClass().getSimpleName());
             return allowed;
+        } finally {
+            if (probe) halfOpenProbe.set(false);
         }
+    }
+
+    private void closeBreaker() {
+        breakerOpen = false;
+        breakerOpenUntilNanos = 0;
     }
 
     @Override
@@ -192,6 +217,7 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
             commands().eval(script, ScriptOutputType.INTEGER, new String[] {"atlas:adm:decision:" + admissionKey},
                     Long.toString(decisionTtlMillis));
         } catch (RuntimeException exception) {
+            breakerOpen = true;
             breakerOpenUntilNanos = System.nanoTime() + breakerCooldownNanos;
             LOGGER.warn("Admission gate settle failed: {}", exception.getClass().getSimpleName());
         }
