@@ -31,6 +31,7 @@ redis_kill_after="${REDIS_KILL_AFTER:-}"
 jfr="${JFR:-0}"
 # KEEP_STACK=1: 끝나도 스택을 남긴다. 기록 파일을 호스트에서 확인한 뒤 손으로 내릴 때 쓴다.
 keep_stack="${KEEP_STACK:-0}"
+# APP_CPUS=4: app 컨테이너 CPU 한도(기본 3). 용량 민감도 측정에만 사용한다.
 # APP_REPLICAS=2|3: 같은 스택에서 app 컨테이너를 여러 대 띄워 k6가 인스턴스별 URL로 분산한다.
 # 기본 1은 기존 단일 인스턴스 측정과 같다. 컨테이너 IP로 직접 분산하므로 compose DNS 분배에 기대지 않는다.
 app_replicas="${APP_REPLICAS:-1}"
@@ -392,7 +393,7 @@ PYINV
   printf '%s\n' "$nonterminal" > "$run_dir/nonterminal.txt"
   printf '%s %s\n' "$gate" "${redis_kill_after:-none}" > "$run_dir/gate-mode.txt"
   printf 'command_timeout=%s breaker_cooldown=%s fail_open=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:-app-default}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
-  printf 'tomcat_max_threads=%s accept_count=%s\n' "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" > "$run_dir/server-config.txt"
+  printf 'app_cpus=%s tomcat_max_threads=%s accept_count=%s\n' "${APP_CPUS:-3}" "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" > "$run_dir/server-config.txt"
   printf '%s %s\n' "$k6_start" "$k6_end" > "$run_dir/k6-window.txt"
   printf '%s\n' "$run_id" > "$run_dir/run-id.txt"
   printf '%s\n' "$duration_seconds" > "$run_dir/duration-seconds.txt"
