@@ -63,9 +63,8 @@ class HttpLocationClientTest {
     }
 
     @Test
-    void requestThreadOverTheLimitIsRejectedBeforeSendingAndWorkerThreadsAreNotLimited() throws Exception {
-        // 상한 1: 첫 요청 스레드 호출이 응답을 기다리는 동안 두 번째 요청 스레드 호출은 보내기 전에 거절되고,
-        // 요청 밖 스레드(복구 worker)는 같은 시점에도 위치 서비스에 도달한다.
+    void requestAndWorkerThreadsShareTheSameBulkheadLimit() throws Exception {
+        // 상한 1: 첫 요청 스레드 호출이 응답을 기다리는 동안 요청 스레드와 복구 worker 모두 보내기 전에 거절된다.
         server.enqueue(new MockResponse().setBodyDelay(1500, TimeUnit.MILLISECONDS).setBody("{\"available\":5}")
                 .setHeader("Content-Type", "application/json"));
         server.enqueue(new MockResponse().setBody("{\"available\":7}").setHeader("Content-Type", "application/json"));
@@ -104,10 +103,12 @@ class HttpLocationClientTest {
                 assertThat(exception.providerCode()).isEqualTo("INVENTORY_BUSY");
             });
             assertThat(server.getRequestCount()).as("rejected call sends nothing").isEqualTo(1);
-            assertThat(threads.submit(() -> client.availableStock(LOCATION, seller, "sku-a")).get(5, TimeUnit.SECONDS))
-                    .as("worker thread is not limited").isEqualTo(7L);
+            assertThatThrownBy(() -> threads.submit(() -> client.availableStock(LOCATION, seller, "sku-a"))
+                    .get(5, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(LocationClientException.class)
+                    .as("worker thread shares the same limit");
             assertThat(holding.get(5, TimeUnit.SECONDS)).isEqualTo(5L);
-            assertThat(meters.get("atlas.inventory.location.bulkhead.rejected").counter().count()).isEqualTo(1.0);
+            assertThat(meters.get("atlas.inventory.location.bulkhead.rejected").counter().count()).isEqualTo(2.0);
         } finally {
             threads.shutdownNow();
         }

@@ -17,12 +17,11 @@
 - 위치 서비스 호출에 요청 스레드 동시 호출 상한 옵트인, 기본값 상한 부재(이전 동작)
 - 설정: `atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`(환경 변수 `ATLAS_ORDER_INVENTORY_RESERVATION_BULKHEAD_MAX_CONCURRENT_CALLS`), 기본 0
   - 켤 때: 평상시 도착률 × 평균 지연의 1.5배 이상, Tomcat 최대 스레드(40) 미만(권장 20)
-- 구현: `HttpLocationClient` 같은 패키지의 `LocationCallBulkhead`(약 35줄), `Semaphore.tryAcquire()`로 요청 스레드 호출만 계수
+- 구현: `HttpLocationClient` 같은 패키지의 `LocationCallBulkhead`(약 35줄), `Semaphore.tryAcquire()`로 요청 스레드와 복구 worker 호출을 함께 계수
   - `HttpLocationClient`의 모든 HTTP 호출 경유
     - 대상: 조회/예약/취소/claim/release/restore/restock
-  - 요청 스레드 판별: `RequestContextHolder.getRequestAttributes() != null`(ADR-0098과 동일)
-  - 복구 worker(`LocationReservationServiceImpl.recoverDue`, `LocationRestockServiceImpl`): 미계수, 미거절
-- 거절: 상한 초과 시 대기 없이, 위치 서비스 전송 전 `LocationClientException(RETRYABLE_UNKNOWN, "INVENTORY_BUSY")`
+  - 요청·worker(`LocationReservationServiceImpl.recoverDue`, `LocationRestockServiceImpl`) 구분 없이 모든 호출이 같은 상한을 공유하고, worker도 상한 초과 시 같은 `RETRYABLE_UNKNOWN` 경로로 재시도
+- 거절: 요청·worker 모두 상한 초과 시 대기 없이, 위치 서비스 전송 전 `LocationClientException(RETRYABLE_UNKNOWN, "INVENTORY_BUSY")`
   - 호출 쪽 읽기 시간 초과 수신과 같은 경로(같은 멱등 키 재시도, 복구 worker 수렴), 새 상태 부재
 - 관측: Micrometer 계수기 `atlas.inventory.location.bulkhead.rejected`(`HttpLocationClient` 등록, 위치 호출 코드는 이미 application 모듈, 지표 의존 신규 부재)
 - 공유하지 않는 이유: `PayPalCallBulkhead`(결제 모듈, 다른 예외 타입)와 `LocationCallBulkhead`(application 모듈)는 약 20줄 패턴의 두 번째 사본

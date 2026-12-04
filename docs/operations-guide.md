@@ -486,7 +486,8 @@ java -jar atlas-application/build/libs/atlas-application.jar
   - 결과 불확실: `202`(`CANCEL_PENDING`, recovery worker 재시도)
   - 자동 해제 불가: `409`(`NEEDS_REVIEW`)
 
-- 흐름: checkout을 `RESERVATION_PENDING`으로 저장한 뒤 원격 예약을 모두 확인하면 `RESERVED`
+- 흐름: checkout을 `RESERVATION_PENDING`으로 저장하고, `async-submit=true`(기본)면 원격 예약을 recovery worker에 맡기고 요청은 즉시 반환, `false`면 finalizer가 같은 요청에서 원격 예약을 완료, 모든 원격 예약 확인 시 `RESERVED`
+- finalizer 복구: workflow mapping 없이 남은 checkout은 재시도 불가로 보고 checkout·order를 `FAILED`로 정리하고, 한 checkout의 예외가 같은 poll의 다른 checkout 차단을 방지
 - 결제: PayPal 승인까지만 진행한 뒤 모든 원격 예약을 claim하고 매입
 - claim 거절: 만료, 취소면 매입하지 않고 승인 void
 - claim 불확실: 승인 상태 유지, payment recovery가 다시 확인
@@ -714,9 +715,9 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
   - 값: Tomcat 최대 스레드(40)보다 작은 20~30
   - 지표: `atlas.payment.paypal.bulkhead.rejected`
   - 근거: [ADR-0098](02-decisions/adr/ADR-0098-paypal-call-bulkhead-opt-in.md), [EXP-108](03-experiments/EXP-108-dependency-slowness-thread-saturation.md)
-- 위치 서비스 호출 동시 상한(옵트인): `ATLAS_ORDER_INVENTORY_RESERVATION_BULKHEAD_MAX_CONCURRENT_CALLS`(`atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`, 기본 `0` = 상한 없음)
-  - 동작: 서블릿 요청 스레드가 위치 서비스 응답을 기다리며 동시 결속 가능한 호출 수를 제한. 넘는 호출은 위치 서비스 전송 전에 `RETRYABLE_UNKNOWN`(`INVENTORY_BUSY`)으로 거절(시간 초과와 같은 경로, 같은 멱등 키 재시도로 수렴)
-  - 제외: 복구 worker의 호출
+- 위치 서비스 호출 동시 상한(옵트인): `ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_BULKHEAD_MAX_CONCURRENT_CALLS`(`atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`, 기본 `0` = 상한 없음)
+  - 동작: 요청 스레드와 복구 worker가 위치 서비스 응답을 기다리며 동시에 결속 가능한 호출 수를 공유 제한. 넘는 호출은 전송 전에 `RETRYABLE_UNKNOWN`(`INVENTORY_BUSY`)으로 거절(시간 초과와 같은 경로, 같은 멱등 키 재시도로 수렴)
+  - 포함: 예약 조회/예약/취소/claim/release/restore/restock 호출
   - 값: `평상시 도착률 × 평균 지연의 1.5배` 이상, Tomcat 최대 스레드(40)보다 작게
   - 지표: `atlas.inventory.location.bulkhead.rejected`
   - 근거: [ADR-0099](02-decisions/adr/ADR-0099-location-call-bulkhead-opt-in.md), [EXP-109](03-experiments/EXP-109-resilience-reapproach.md)
