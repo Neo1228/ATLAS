@@ -7,7 +7,7 @@ PR·이슈 본문에 장애 구간과 수정 효과를 실제 도구 화면(Graf
 | `stack.sh` | 지정 commit 앱 jar 이미지와 관측 스택 기동, k6와 psql 실행, 정리 |
 | `compose.evidence.yaml` | `compose.yaml` overlay: 앱 이미지, 포트 분리, 기본 꺼진 지표, `atlasexp` 라벨, profile |
 | `annotate.sh` | Grafana 영역 주석(태그 `fault`)으로 장애 주입 구간 표시 |
-| `render-panel.sh` | grafana-image-renderer로 패널 1개 고정 크기 PNG 캡처 |
+| `render-panel.sh` | grafana-image-renderer의 `/render/d-solo`로 패널 1개 고정 크기 PNG 캡처 (Grafana 공식 경로) |
 | `explain-visual.sh` | `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`의 로컬 독립 HTML(pev2) → PNG 변환 |
 | `capture-url.sh` | 로컬 도구 화면(Jaeger trace, WireMock, Mailpit) headless Chrome 캡처 |
 | `publish.sh` | `evidence` 브랜치 이미지 커밋·push, 마크다운 이미지 줄 출력 |
