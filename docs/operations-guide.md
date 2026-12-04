@@ -476,9 +476,11 @@ java -jar atlas-application/build/libs/atlas-application.jar
 ```
 
 - 예약 생성: `POST /api/internal/order-inventory/reservations`는 `Idempotency-Key`, order UUID, location별 Seller, SKU allocation 수신
+- 기본 응답은 `202 Accepted` + `PENDING` workflow. `Location: /api/internal/order-inventory/reservations/{workflowId}` polling
 - `RESERVED`: 모든 원격 예약 응답과 잔여 TTL 확인 완료. 다음 업무 단계는 각 location의 `expiresAt` 전에 시작
-- `RETRY_PENDING`/`COMPENSATION_REQUIRED`: `202` 상태 조회 대상
-- 복구 상태: `GET /api/internal/order-inventory/reservations/{workflowId}`
+- `RETRY_PENDING`/`COMPENSATION_REQUIRED`: `202` 상태 조회 대상. polling 1초 시작, 최대 5초 backoff
+- `FAILED`/`NEEDS_REVIEW`: terminal. 409 응답과 `lastErrorCode` 기록, 결제·매입 시작 금지
+- 복구 상태: `GET /api/internal/order-inventory/reservations/{workflowId}` (같은 서비스 토큰)
 - 취소: `POST /api/internal/order-inventory/reservations/{workflowId}/cancel`
   - 모든 location 해제: `200`(`CANCELLED`)
   - 결과 불확실: `202`(`CANCEL_PENDING`, recovery worker 재시도)

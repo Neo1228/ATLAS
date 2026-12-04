@@ -332,7 +332,7 @@ atlas:
     split-allocation-enabled: false
     api-token: ${ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN:}
     # true면 예약 의도만 저장하고 202로 반환한다. recovery worker가 location 예약을 처리한다.
-    async-submit: ${ATLAS_ORDER_INVENTORY_RESERVATION_ASYNC_SUBMIT:false}
+    async-submit: ${ATLAS_ORDER_INVENTORY_RESERVATION_ASYNC_SUBMIT:true}
     bulkhead:
       # virtual threads에서 요청 동시성을 DB pool 앞에서 제한한다. 0이면 비활성.
       max-concurrent: ${ATLAS_INTERNAL_RESERVATION_MAX_CONCURRENT:0}
