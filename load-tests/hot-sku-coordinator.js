@@ -23,7 +23,7 @@ const STOCK = Number(__ENV.STOCK || '100');
 const RATE = Number(__ENV.RATE || '100');
 const DURATION = __ENV.DURATION || '20s';
 const PRE_VUS = 300;
-const MAX_VUS = 3000;
+const MAX_VUS = Number(__ENV.MAX_VUS || '3000');
 const SUMMARY_FILE = __ENV.SUMMARY_FILE;
 // 1이면 202 응답 뒤 workflow가 terminal이 될 때까지 polling한다. 기본은 submit 처리량 측정.
 const POLL = __ENV.POLL === '1';
@@ -59,6 +59,7 @@ for (const [name, value] of Object.entries({ FULFILLMENT_LOCATION_ID: LOCATION_I
 if (!Number.isSafeInteger(GENERATOR_ID) || GENERATOR_ID < 0 || GENERATOR_ID > 99) throw new Error('GENERATOR_ID must be an integer 0..99');
 if (!Number.isSafeInteger(STOCK) || STOCK < 1) throw new Error('STOCK must be a positive integer');
 if (!Number.isSafeInteger(RATE) || RATE < 1) throw new Error('RATE must be a positive integer');
+if (!Number.isSafeInteger(MAX_VUS) || MAX_VUS < 1) throw new Error('MAX_VUS must be a positive integer');
 if (!/^\d+(s|m)$/.test(DURATION)) throw new Error('DURATION must look like 20s or 1m');
 
 const coordinatorHeaders = { 'X-Atlas-Service-Token': COORDINATOR_TOKEN, 'Content-Type': 'application/json' };
