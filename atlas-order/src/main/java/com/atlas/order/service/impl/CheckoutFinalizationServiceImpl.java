@@ -170,14 +170,18 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     }
 
     private void compensate(UUID checkoutId, List<PurchaseOrder> childOrders) {
-        boolean compensated = true;
+        boolean terminal = true;
         for (PurchaseOrder order : childOrders) {
             ReservationWorkflowResponse.LocationReservation response = coordinator.cancel(order.reservationWorkflowId());
-            if (response.status() != LocationReservationWorkflowState.FAILED && response.status() != LocationReservationWorkflowState.CANCELLED) {
-                compensated = false;
+            if (response.status() != LocationReservationWorkflowState.FAILED
+                    && response.status() != LocationReservationWorkflowState.CANCELLED
+                    && response.status() != LocationReservationWorkflowState.NEEDS_REVIEW) {
+                terminal = false;
             }
         }
-        if (!compensated) return;
+        // NEEDS_REVIEW는 운영자가 정리할 terminal workflow다. checkout을 계속 PENDING으로 두면
+        // finalizer queue head를 영구 점유하므로 주문은 FAILED로 닫고 workflow만 운영자에게 남긴다.
+        if (!terminal) return;
         transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(

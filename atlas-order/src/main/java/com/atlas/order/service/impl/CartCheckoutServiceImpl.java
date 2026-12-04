@@ -211,9 +211,8 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
             throw new OrderException(OrderException.Code.CONFLICT, "Checkout transaction produced no checkout id");
         }
         if (locationReservationEnabled()) {
-            if (asyncReservation) {
-                admitLocationReservation(checkoutId);
-            } else {
+            admitLocationReservation(checkoutId);
+            if (!asyncReservation) {
                 finishLocationReservation(checkoutId);
             }
         }
