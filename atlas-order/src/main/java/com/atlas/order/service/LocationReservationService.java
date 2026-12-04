@@ -13,6 +13,10 @@ public interface LocationReservationService {
     ReservationWorkflowResponse.LocationReservation stage(String idempotencyKey,
             LocationReservationRequest request);
 
+    /** terminal 상태를 callback URL로 알리는 선택 계약과 함께 intent를 저장한다. */
+    ReservationWorkflowResponse.LocationReservation stage(String idempotencyKey,
+            LocationReservationRequest request, String callbackUrl);
+
     ReservationWorkflowResponse.LocationReservation submit(String idempotencyKey,
             LocationReservationRequest request);
 
