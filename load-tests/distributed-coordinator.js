@@ -22,6 +22,9 @@ const LOCATION_COUNT = Number(__ENV.LOCATIONS || '2');
 const MAX_VUS = Number(__ENV.MAX_VUS || '1000');
 const PRE_ALLOCATED_VUS = Math.min(100, MAX_VUS);
 const TRANSPORT_RETRIES = Number(__ENV.TRANSPORT_RETRIES || '0');
+const POLL = __ENV.POLL !== '0';
+const POLL_INTERVAL_MS = Number(__ENV.POLL_INTERVAL_MS || '1000');
+const POLL_TIMEOUT_MS = Number(__ENV.POLL_TIMEOUT_MS || '30000');
 
 function required(value, name) {
   if (!value) throw new Error(`${name} is required`);
@@ -131,6 +134,25 @@ function orderIdForIteration() {
   return `${prefix}-0000-4000-8000-${suffix}`;
 }
 
+function pollWorkflow(workflowId) {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    sleep(POLL_INTERVAL_MS / 1000);
+    const response = http.get(`${COORDINATOR_URL}/${workflowId}`, {
+      headers: coordinatorHeaders,
+      tags: { phase: 'measure', operation: 'coordinator-poll' },
+    });
+    if (response.status !== 200) continue;
+    try {
+      const body = response.json();
+      if (body.status === 'RESERVED' || body.status === 'FAILED' || body.status === 'NEEDS_REVIEW') return body;
+    } catch (_) {
+      // ignore malformed poll response and retry until timeout
+    }
+  }
+  return null;
+}
+
 function submitCoordinator(requestBody, idempotencyKey) {
   const response = http.post(COORDINATOR_URL, requestBody, {
     headers: {
@@ -193,7 +215,16 @@ export default function (seed) {
     rejected.add(1);
     return;
   }
-  if ((response.status === 200 || response.status === 201) && body.status === 'RESERVED') {
+  if (response.status === 202 && POLL && body.workflowId) {
+    const terminal = pollWorkflow(body.workflowId);
+    if (terminal && terminal.status === 'RESERVED') {
+      reserved.add(1);
+    } else if (terminal && (terminal.status === 'FAILED' || terminal.status === 'NEEDS_REVIEW')) {
+      rejected.add(1);
+    } else {
+      pending.add(1);
+    }
+  } else if ((response.status === 200 || response.status === 201) && body.status === 'RESERVED') {
     reserved.add(1);
   } else {
     pending.add(1);
