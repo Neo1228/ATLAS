@@ -5,6 +5,7 @@ import com.atlas.order.dto.request.LocationReservationRequest;
 import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.model.LocationReservationWorkflowState;
 import jakarta.validation.Valid;
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -41,7 +42,9 @@ public class LocationReservationController {
                 || response.status() == LocationReservationWorkflowState.NEEDS_REVIEW) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
         }
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(response);
+        return ResponseEntity.accepted()
+                .location(URI.create("/api/internal/order-inventory/reservations/" + response.workflowId()))
+                .body(response);
     }
 
     @GetMapping("/needs-review")
