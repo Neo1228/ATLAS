@@ -25,6 +25,10 @@ settle_timeout=60
 # GATE=precheck uses the Redis-free availability pre-check gate (one location read per request, no order-DB write
 # before admission, no redis service). redis and precheck are mutually exclusive.
 gate="${GATE:-off}"
+# POLL=1: k6가 202 workflow를 terminal까지 polling한다. 기본은 submit 처리량 측정.
+poll="${POLL:-0}"
+poll_interval_ms="${POLL_INTERVAL_MS:-1000}"
+poll_timeout_ms="${POLL_TIMEOUT_MS:-30000}"
 # REDIS_KILL_AFTER=<seconds>: stop the redis container that many seconds after the measured k6 run starts.
 redis_kill_after="${REDIS_KILL_AFTER:-}"
 # JFR=1: 앱 JVM 에 60초 창을 덮는 비행 기록을 걸고, 산출물을 run 디렉터리로 옮긴다(profile 설정, ~1-2% 오버헤드).
@@ -190,6 +194,7 @@ run_k6() {
     -e RUN_ID="$run_id" -e RATE="$rate" -e DURATION="$length" \
     -e STOCK="$stock" -e SUMMARY_FILE="/results/$summary" \
     -e GENERATOR_ID="$generator" \
+    -e POLL="$poll" -e POLL_INTERVAL_MS="$poll_interval_ms" -e POLL_TIMEOUT_MS="$poll_timeout_ms" \
     -e COORDINATOR_URLS="$coordinator_urls" \
     k6 run /scenario.js >"$log" 2>&1 || true
   # k6가 요약 없이 끝날 때 원인을 남긴다. OOM으로 죽으면 OOMKilled=true, ExitCode=137이다.
@@ -393,7 +398,7 @@ PYINV
   printf '%s\n' "$nonterminal" > "$run_dir/nonterminal.txt"
   printf '%s %s\n' "$gate" "${redis_kill_after:-none}" > "$run_dir/gate-mode.txt"
   printf 'command_timeout=%s breaker_cooldown=%s fail_open=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:-app-default}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
-  printf 'app_cpus=%s tomcat_max_threads=%s accept_count=%s\n' "${APP_CPUS:-3}" "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" > "$run_dir/server-config.txt"
+  printf 'poll=%s poll_interval_ms=%s poll_timeout_ms=%s app_cpus=%s tomcat_max_threads=%s accept_count=%s\n' "$poll" "$poll_interval_ms" "$poll_timeout_ms"  "${APP_CPUS:-3}" "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" > "$run_dir/server-config.txt"
   printf '%s %s\n' "$k6_start" "$k6_end" > "$run_dir/k6-window.txt"
   printf '%s\n' "$run_id" > "$run_dir/run-id.txt"
   printf '%s\n' "$duration_seconds" > "$run_dir/duration-seconds.txt"

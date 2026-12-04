@@ -70,6 +70,9 @@ const otherStatus = new Counter('coordinator_http_status_other');
 const reservedLatency = new Trend('coordinator_submit_latency_reserved', true);
 const rejectedLatency = new Trend('coordinator_submit_latency_rejected', true);
 const otherLatency = new Trend('coordinator_submit_latency_other', true);
+const pollReserved = new Counter('coordinator_poll_reserved');
+const pollRejected = new Counter('coordinator_poll_rejected');
+const pollPending = new Counter('coordinator_poll_pending');
 const allLatency = new Trend('coordinator_submit_latency_all', true);
 
 // 201/200 = RESERVED, 409 = FAILED/NEEDS_REVIEW (rejection), 202 = still pending: all are "expected" outcomes.
@@ -174,9 +177,16 @@ export default function (seed) {
     } catch (_) {
       terminal = null;
     }
-    if (terminal && terminal.status === 'RESERVED') reservedLatency.add(latency);
-    else if (terminal && (terminal.status === 'FAILED' || terminal.status === 'NEEDS_REVIEW')) rejectedLatency.add(latency);
-    else otherLatency.add(latency);
+    if (terminal && terminal.status === 'RESERVED') {
+      reservedLatency.add(latency);
+      pollReserved.add(1);
+    } else if (terminal && (terminal.status === 'FAILED' || terminal.status === 'NEEDS_REVIEW')) {
+      rejectedLatency.add(latency);
+      pollRejected.add(1);
+    } else {
+      otherLatency.add(latency);
+      pollPending.add(1);
+    }
   } else if (response.status === 200 || response.status === 201) {
     reservedLatency.add(latency);
   } else if (response.status === 409) {
