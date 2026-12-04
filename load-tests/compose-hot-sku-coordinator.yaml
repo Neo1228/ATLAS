@@ -119,6 +119,8 @@ services:
       ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:
       # Spring Boot default is 10; set APP_POOL_SIZE to override for a pool-size sensitivity run.
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${APP_POOL_SIZE:-10}
+      ATLAS_VIRTUAL_THREADS: ${ATLAS_VIRTUAL_THREADS:-false}
+      ATLAS_INTERNAL_RESERVATION_MAX_CONCURRENT: ${ATLAS_INTERNAL_RESERVATION_MAX_CONCURRENT:-0}
     volumes:
       - ../atlas-application/build/libs/atlas-application.jar:/app/atlas-application.jar:ro
       # JFR=1 실행에서 녹화 파일을 호스트로 바로 받기 위한 경로. k6 와 같은 산출물 디렉터리다.
