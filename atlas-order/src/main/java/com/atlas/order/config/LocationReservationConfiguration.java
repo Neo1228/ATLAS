@@ -31,10 +31,12 @@ public class LocationReservationConfiguration {
             Duration minimumReservationRemaining,
             @Value("${atlas.order-inventory-reservation.recovery.max-attempts:8}") int maxAttempts,
             @Value("${atlas.order-inventory-reservation.connect-timeout:250ms}") Duration connectTimeout,
-            @Value("${atlas.order-inventory-reservation.read-timeout:PT2S}") Duration readTimeout) {
+            @Value("${atlas.order-inventory-reservation.read-timeout:PT2S}") Duration readTimeout,
+            @Value("${atlas.order-inventory-reservation.async-submit:false}") boolean asyncSubmit) {
         validateLeaseTiming(leaseDuration, connectTimeout, readTimeout);
         return new LocationReservationServiceImpl(repository, inventory, clock, transactionManager,
-                leaseDuration, baseBackoff, maxBackoff, minimumReservationRemaining, maxAttempts, stockAdmission);
+                leaseDuration, baseBackoff, maxBackoff, minimumReservationRemaining, maxAttempts, stockAdmission,
+                asyncSubmit);
     }
 
     static void validateLeaseTiming(Duration leaseDuration, Duration connectTimeout, Duration readTimeout) {

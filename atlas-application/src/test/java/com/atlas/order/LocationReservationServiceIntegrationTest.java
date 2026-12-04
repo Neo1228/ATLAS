@@ -398,6 +398,27 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
+    void asyncSubmitReturnsPendingWithoutRemoteCallAndWorkerCanFinish() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        String key = "async-submit-" + UUID.randomUUID();
+        LocationReservationService async = new LocationReservationServiceImpl(repository, inventoryClient, clock,
+                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.empty(), true);
+
+        ReservationWorkflowResponse.LocationReservation pending = async.submit(key,
+                request(orderId, allocation(LOCATION_A, "async-sku")));
+
+        assertThat(pending.status()).isEqualTo(LocationReservationWorkflowState.PENDING);
+        assertThat(INVENTORY_A.takeRequest(300, TimeUnit.MILLISECONDS)).isNull();
+
+        INVENTORY_A.enqueue(reserved(UUID.randomUUID()));
+        ReservationWorkflowResponse.LocationReservation recovered = async.retry(pending.workflowId());
+
+        assertThat(recovered.status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
+        assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations");
+    }
+
+    @Test
     void retryDoesNotStealAnActiveWorkflowLease() throws Exception {
         String idempotencyKey = "active-workflow-lease-" + UUID.randomUUID();
         ReservationWorkflowResponse.LocationReservation staged = coordinator.stage(idempotencyKey,
