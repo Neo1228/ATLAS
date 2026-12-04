@@ -1,0 +1,46 @@
+# EXP-149: polling status와 관측 부하
+
+- 상태: ◐ 1차 측정 — 3·4 CPU clean load, 2,000/s 미달
+- 날짜: 2026-12-04
+- 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md), [EXP-046](EXP-046-metrics-scrape-full-scan.md), [EXP-106](EXP-106-scheduler-hikari-pool-starvation.md), [EXP-148](EXP-148-hot-sku-cpu-profile.md)
+
+## 목적
+
+- 202 workflow polling의 전체 workflow 조회와 scrape DB 질의가 hot path를 방해하는지 확인
+- polling 전용 status 조회, gauge 스냅샷, worker metrics 주기, harness 샘플링 적용 후 2,000/s 재측정
+
+## 변경
+
+- `GET /{workflowId}/status`: workflow header 한 행만 읽는 polling 전용 endpoint, terminal 뒤 locations가 필요할 때만 full GET
+- checkout, reservation, restock gauge: scrape마다 DB를 읽지 않고 5초 TTL 스냅샷 사용
+- account notification, PayPal webhook retry gauge: 1초 poll마다 3+1 DB 질의 대신 15초마다 갱신
+- hot-sku harness: 1Hz actuator, docker stats와 2초 psql sample을 5초로 축소
+
+## 측정
+
+공통: 2×2, 2,000/s, 60s, async 기본, `POLL=1`, `POLL_INTERVAL_MS=5000`, `MAX_VUS=6000`, k6 2 CPU, stock 1,000
+
+| 실행 | 앱 CPU | 시작→끝 load1 | 완료/s | dropped | 202 | 409 | 503 | p95 / p99 | Hikari pending | fail_open | nonterminal | 판정 |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| status·gauge 적용 전 | 3 | 6.69→7.18 | 279.0 | 85,710 | 6,405 | 20,996 | 32 | 11,064.9 / 12,005.8ms | 32 | 5,437 | 612 | clean load, 시스템 실패 |
+| status·gauge 적용 후 | 3 | 3.55→10.58 | 1,464.2 | 26,947 | 2,639 | 90,415 | 0 | 1,300.0 / 1,869.2ms | 23 | 1,639 | 0 | clean load, 목표 미달 |
+| status·gauge 적용 후 | 4 | 4.35→7.33 | 1,710.5 | 17,078 | 3,174 | 99,732 | 18 | 512.7 / 1,333.0ms | 1 | 2,192 | 0 | clean load, 목표 미달 |
+
+## 해석
+
+- status 조회와 gauge 캐시로 완료율 279/s→1,464~1,710/s, p99 12.0s→1.3~1.9s
+- 3 CPU 앱 CPU 252% 포화, 4 CPU도 2,000/s 미달, Hikari pending 최대 1로 병목은 DB pool이 아니라 앱 CPU와 gate fail-open
+- stock 1,000에서 409 다수는 정상, 202 3,174건이 admitted 1,000을 넘고 2,181건 FAILED인 fail-open 증폭이 문제
+- dropped 17,078은 k6 VU/CPU 한계, 5초 polling은 admitted 1,000건의 5,000 VU 점유로 `MAX_VUS=6000` 설정
+
+## 한계
+
+- 각 조건 1회 측정, 4 CPU도 같은 호스트에서 k6, PostgreSQL, 앱 공유
+- gauge 캐시 5초 TTL로 dashboard 값 최대 5초 지연
+- Grafana 화면 캡처 없음, 수치는 harness `report.json`, `summary-*.json`, `load-before/after.txt`에서 확인
+
+## 다음
+
+1. fail-open이 admitted 상한을 넘겨 202를 만드는 경로 분리, gate unavailable을 202가 아니라 503/retry로 전환하거나 admitted 예산 별도 보존
+2. checkout 요청 스레드의 원격 reservation fan-out과 finalizer head-of-line 분리
+3. 대량 polling이 필요하면 개별 GET 대신 batch status 계약 검토

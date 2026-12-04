@@ -35,19 +35,26 @@ public class AccountNotificationWorker {
     private final AccountNotificationService notifications;
     private final MeterRegistry meters;
     private final int batchSize;
+    private final long metricsIntervalNanos;
     private final AtomicLong pending = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
     private final AtomicLong oldestPendingAgeSeconds = new AtomicLong();
     private final AtomicLong lastFailureLogNanos = new AtomicLong();
+    private long lastMetricsRefreshNanos;
 
     public AccountNotificationWorker(AccountNotificationService notifications, MeterRegistry meters,
-            @Value("${atlas.account.notification.worker.batch-size:20}") int batchSize) {
+            @Value("${atlas.account.notification.worker.batch-size:20}") int batchSize,
+            @Value("${atlas.account.notification.worker.metrics-interval:PT15S}") Duration metricsInterval) {
         if (batchSize < 1 || batchSize > 500) {
             throw new IllegalArgumentException("account notification batch size is invalid");
+        }
+        if (metricsInterval == null || metricsInterval.isNegative() || metricsInterval.isZero()) {
+            throw new IllegalArgumentException("account notification metrics interval is invalid");
         }
         this.notifications = Objects.requireNonNull(notifications);
         this.meters = Objects.requireNonNull(meters);
         this.batchSize = batchSize;
+        this.metricsIntervalNanos = metricsInterval.toNanos();
         Gauge.builder("atlas.account.notification.pending", pending, AtomicLong::get).register(meters);
         Gauge.builder("atlas.account.notification.failed", failed, AtomicLong::get).register(meters);
         Gauge.builder("atlas.account.notification.oldest_pending_age", oldestPendingAgeSeconds, AtomicLong::get)
@@ -67,10 +74,14 @@ public class AccountNotificationWorker {
                     Timer.builder(DELAY_METRIC).register(meters).record(delivery.sinceRequested());
                 }
             }
-            AccountResponse.NotificationBacklog backlog = notifications.backlog();
-            pending.set(backlog.pending());
-            failed.set(backlog.failed());
-            oldestPendingAgeSeconds.set(backlog.oldestPendingAge().toSeconds());
+            long now = System.nanoTime();
+            if (lastMetricsRefreshNanos == 0 || now - lastMetricsRefreshNanos >= metricsIntervalNanos) {
+                AccountResponse.NotificationBacklog backlog = notifications.backlog();
+                pending.set(backlog.pending());
+                failed.set(backlog.failed());
+                oldestPendingAgeSeconds.set(backlog.oldestPendingAge().toSeconds());
+                lastMetricsRefreshNanos = now;
+            }
         } catch (RuntimeException failure) {
             // DB 장애 등으로 한 주기가 실패해도 행은 남아 있으므로 다음 주기에 다시 시도한다.
             long now = System.nanoTime();

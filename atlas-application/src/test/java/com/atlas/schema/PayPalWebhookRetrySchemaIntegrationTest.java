@@ -17,6 +17,7 @@ import com.atlas.payment.service.PaymentService;
 import com.atlas.payment.service.impl.PayPalWebhookRetryServiceImpl;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.HashSet;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -273,7 +274,7 @@ class PayPalWebhookRetrySchemaIntegrationTest {
                 Mockito.mock(OrderService.class), Mockito.mock(CheckoutPaymentService.class),
                 Mockito.mock(OrderRefundService.class), new PayPalWebhookRetryServiceImpl(recreatedRepository));
         PayPalWebhookRetryWorker recreatedWorker = new PayPalWebhookRetryWorker(
-                new PayPalWebhookRetryServiceImpl(recreatedRepository), recreatedWebhookService, new SimpleMeterRegistry());
+                new PayPalWebhookRetryServiceImpl(recreatedRepository), recreatedWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
 
         recreatedWorker.retryDueEvents();
 

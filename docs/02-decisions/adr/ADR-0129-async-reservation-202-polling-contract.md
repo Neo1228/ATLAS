@@ -10,7 +10,8 @@
 
 - 202 body: `workflowId`, `status=PENDING`, `locations`(아직 원격 예약 전), `replayed`
 - 202 `Location`: `/api/internal/order-inventory/reservations/{workflowId}`
-- polling: `GET /api/internal/order-inventory/reservations/{workflowId}`
+- polling: `GET /api/internal/order-inventory/reservations/{workflowId}/status` (header 한 행만 읽는 polling 전용)
+- terminal 이후 위치 정보: `GET /api/internal/order-inventory/reservations/{workflowId}`를 한 번만 호출
 - idempotent replay: 같은 `Idempotency-Key`는 같은 workflowId 반환. 이미 `RESERVED`면 200/201, 아직 진행 중이면 202
 - terminal: `RESERVED`, `FAILED`, `NEEDS_REVIEW`. 호출자는 `RESERVED` 전 결제·매입 시작 금지
 - 202는 실패 아님. polling 주기는 1초에서 시작해 최대 5초까지 지수 backoff, 전체 예약 대기 상한은 호출자 SLO에 맞춤
@@ -36,8 +37,8 @@
 ## 호출자 계약
 
 1. POST 202를 받으면 `Location` 또는 body `workflowId` 저장
-2. GET을 1초 간격으로 호출하고 202/`PENDING`, `RETRY_PENDING`이면 계속 polling
-3. `RESERVED`면 각 location `expiresAt` 안에 다음 업무 시작
+2. GET `/status`를 1초에서 최대 5초 간격으로 호출하고 `PENDING`, `RETRY_PENDING`이면 계속 polling
+3. `RESERVED`면 full GET으로 locations를 한 번 읽고 각 location `expiresAt` 안에 다음 업무 시작
 4. `FAILED`/`NEEDS_REVIEW`는 terminal 실패 처리, 409 응답과 `lastErrorCode` 기록
 5. 네트워크 오류로 POST 응답을 잃으면 **같은 Idempotency-Key와 같은 body**로 재시도
 6. 취소는 workflowId로 `POST /{workflowId}/cancel`; 202면 `CANCELLED`까지 같은 polling 적용

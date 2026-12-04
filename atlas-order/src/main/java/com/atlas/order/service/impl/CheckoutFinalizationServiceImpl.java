@@ -55,6 +55,8 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     private final CheckoutPaymentService checkoutPayments;
     private final TransactionTemplate transactions;
     private final Clock clock;
+    private final GaugeSnapshot reservationPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
+    private final GaugeSnapshot cancelPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
 
     public CheckoutFinalizationServiceImpl(LocationReservationService coordinator,
             BuyerCheckoutRepository checkouts, OrderRepository orders, OrderItemRepository orderItems,
@@ -76,11 +78,15 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         if (state != BuyerCheckoutState.RESERVATION_PENDING && state != BuyerCheckoutState.CANCEL_PENDING) {
             throw new IllegalArgumentException("Unsupported checkout recovery state");
         }
-        Instant oldestPendingAt = state == BuyerCheckoutState.RESERVATION_PENDING
-                ? checkouts.findOldestRemoteCreatedAtByState(state)
-                : checkouts.findOldestRemoteCancellationRequestedAt();
-        if (oldestPendingAt == null) return 0;
-        return Math.max(0, Duration.between(oldestPendingAt, clock.instant()).toMillis() / 1000.0);
+        GaugeSnapshot snapshot = state == BuyerCheckoutState.RESERVATION_PENDING
+                ? reservationPendingSnapshot : cancelPendingSnapshot;
+        return snapshot.get(() -> {
+            Instant oldestPendingAt = state == BuyerCheckoutState.RESERVATION_PENDING
+                    ? checkouts.findOldestRemoteCreatedAtByState(state)
+                    : checkouts.findOldestRemoteCancellationRequestedAt();
+            if (oldestPendingAt == null) return 0;
+            return Math.max(0, Duration.between(oldestPendingAt, clock.instant()).toMillis() / 1000.0);
+        });
     }
 
     @Override
