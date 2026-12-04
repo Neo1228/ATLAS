@@ -210,8 +210,12 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         if (checkoutId == null) {
             throw new OrderException(OrderException.Code.CONFLICT, "Checkout transaction produced no checkout id");
         }
-        if (locationReservationEnabled() && !asyncReservation) {
-            finishLocationReservation(checkoutId);
+        if (locationReservationEnabled()) {
+            if (asyncReservation) {
+                admitLocationReservation(checkoutId);
+            } else {
+                finishLocationReservation(checkoutId);
+            }
         }
         return toResponse(checkoutId);
     }
@@ -628,6 +632,15 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
             candidates.put(sellerId, sellerCandidates);
         });
         return new RemoteStock(candidates, unreachable);
+    }
+
+    private void admitLocationReservation(UUID checkoutId) {
+        LocationReservationService coordinator = requireLocationReservations();
+        for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
+            if (order.reservationWorkflowId() != null) {
+                coordinator.admit(order.reservationWorkflowId());
+            }
+        }
     }
 
     private void finishLocationReservation(UUID checkoutId) {
