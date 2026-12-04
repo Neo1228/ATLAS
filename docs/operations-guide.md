@@ -517,6 +517,8 @@ curl -X POST http://127.0.0.1:8082/api/internal/order-inventory/reservations \
 - polling은 `GET /{workflowId}/status`를 사용하고, terminal 뒤 locations가 필요할 때만 full GET을 한 번 호출
 - 무거운 gauge는 5초 스냅샷, 알림·PayPal webhook gauge는 15초 주기로 갱신
 - `MAX_VUS`: hot-sku k6 최대 VU. 5초 polling처럼 VU를 오래 점유하는 실험은 기본 3000보다 크게 설정
+- `K6_MEM_LIMIT`: k6 컨테이너 메모리 상한. `POLL=1`이고 미설정이면 runner가 `6g`로 올린다. 3g에서는 5초 polling VU가 약 1,400에서 막혀 dropped가 커진다
+- `EVIDENCE=1` 같은 GUI 캡처 절차는 `load-tests/evidence/README.md`의 renderer 경로를 사용
 - `hot-sku-coordinator.js`는 기본 submit 처리량 측정이며, `POLL=1`이면 202 workflow를 terminal까지 polling
 - 범위: 최대 2회, 기본값 0. 기본 capacity profile 결과와 분리해 해석
 - 확인: 재시도 횟수, 회복 여부, status별 응답을 요약에 기록 → 응답 유실 후에도 workflow가 단일 건으로 수렴하는지 확인
