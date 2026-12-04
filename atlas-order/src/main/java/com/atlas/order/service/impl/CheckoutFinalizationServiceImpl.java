@@ -30,6 +30,8 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -46,6 +48,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @ConditionalOnProperty(name = "atlas.order-inventory-reservation.enabled", havingValue = "true")
 public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(CheckoutFinalizationServiceImpl.class);
+    private static final long FAILURE_LOG_INTERVAL_NANOS = Duration.ofMinutes(1).toNanos();
+
     private final LocationReservationService coordinator;
     private final BuyerCheckoutRepository checkouts;
     private final OrderRepository orders;
@@ -57,6 +62,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     private final Clock clock;
     private final GaugeSnapshot reservationPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
     private final GaugeSnapshot cancelPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
+    private long lastFailureLogNanos;
 
     public CheckoutFinalizationServiceImpl(LocationReservationService coordinator,
             BuyerCheckoutRepository checkouts, OrderRepository orders, OrderItemRepository orderItems,
@@ -198,21 +204,60 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         for (BuyerCheckout pending : checkouts.findByStateOrderByCreatedAtAsc(
                 BuyerCheckoutState.RESERVATION_PENDING, Limit.of(batchSize))) {
             UUID checkoutId = pending.checkoutId();
-            List<PurchaseOrder> children = transactions.execute(status ->
-                    orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId));
-            if (children == null || children.isEmpty()
-                    || children.stream().anyMatch(order -> order.reservationWorkflowId() == null)) {
-                continue;
+            try {
+                List<PurchaseOrder> children = transactions.execute(status ->
+                        orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId));
+                if (children == null || children.isEmpty()
+                        || children.stream().anyMatch(order -> order.reservationWorkflowId() == null)) {
+                    failWithoutWorkflow(checkoutId);
+                    finalized++;
+                    continue;
+                }
+                settle(checkoutId, coordinator::find);
+                finalized++;
+            } catch (RuntimeException failure) {
+                logFailure("finalize", checkoutId, failure);
             }
-            settle(checkoutId, coordinator::find);
-            finalized++;
         }
         for (BuyerCheckout pending : checkouts.findRemoteByState(
                 BuyerCheckoutState.CANCEL_PENDING, Limit.of(batchSize))) {
-            checkoutPayments.cancel(pending.checkoutId(), "reservation-recovery:" + pending.checkoutId());
-            finalized++;
+            try {
+                checkoutPayments.cancel(pending.checkoutId(), "reservation-recovery:" + pending.checkoutId());
+                finalized++;
+            } catch (RuntimeException failure) {
+                logFailure("cancel", pending.checkoutId(), failure);
+            }
         }
         return finalized;
+    }
+
+    /** workflow mapping 없이 남은 checkout은 재시도로 복구할 수 없으므로 주문과 함께 terminal 실패로 정리한다. */
+    private void failWithoutWorkflow(UUID checkoutId) {
+        transactions.execute(status -> {
+            BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
+                    .orElseThrow(() -> new OrderException(
+                            OrderException.Code.NOT_FOUND, "Buyer checkout not found"));
+            if (checkout.state() != BuyerCheckoutState.RESERVATION_PENDING) return null;
+            Instant now = clock.instant();
+            for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
+                if (order.state() == OrderState.RESERVATION_PENDING) {
+                    if (order.sellerCouponId() != null) {
+                        sellerCoupons.releaseRedemption(order.sellerId(), order.sellerCouponId(), order.orderId(), now);
+                    }
+                    order.updateState(OrderState.FAILED, order.paymentAttemptId(), now);
+                }
+            }
+            checkout.update(BuyerCheckoutState.FAILED, checkout.totalWon(), now);
+            return null;
+        });
+    }
+
+    private void logFailure(String stage, UUID checkoutId, RuntimeException failure) {
+        long now = System.nanoTime();
+        if (lastFailureLogNanos != 0 && now - lastFailureLogNanos < FAILURE_LOG_INTERVAL_NANOS) return;
+        lastFailureLogNanos = now;
+        LOGGER.warn("Checkout finalization {} failed for checkoutId={} failureType={}",
+                stage, checkoutId, failure.getClass().getSimpleName());
     }
 
     private boolean cartMatchesOrderItemSnapshot(List<CartItemResponse> cartItems,

@@ -220,6 +220,20 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
     }
 
     @Test
+    void missingWorkflowMappingFailsTheCheckoutInsteadOfBlockingTheFinalizerQueue() throws Exception {
+        Fixture fixture = fixture("missing-workflow");
+        INVENTORY.enqueue(new MockResponse().setResponseCode(503));
+        CheckoutResponse pending = checkout(fixture.buyer());
+        jdbc.update("UPDATE purchase_order SET reservation_workflow_id = NULL WHERE checkout_id = ?",
+                pending.checkoutId());
+
+        assertThat(finalizer.finalizeDue(10)).isEqualTo(1);
+
+        assertThat(checkoutState(pending.checkoutId())).isEqualTo("FAILED");
+        assertThat(orderStates(pending.checkoutId())).isEqualTo("FAILED");
+    }
+
+    @Test
     void cancellationOfPendingReservationDoesNotLeaveAReservationBehind() throws Exception {
         Fixture fixture = fixture("pending-cancel");
         INVENTORY.enqueue(new MockResponse().setResponseCode(503));

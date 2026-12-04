@@ -1,18 +1,14 @@
 package com.atlas.order.service.impl;
 
 import com.atlas.order.dto.request.LocationReservationItemRequest;
-import com.atlas.order.dto.request.LocationReservationRequest.Item;
-import com.atlas.order.dto.request.LocationReservationRequest.LocationAllocation;
 import com.atlas.order.dto.request.LocationReservationRequest;
 import com.atlas.order.dto.request.StockClaimRequest;
-import com.atlas.order.dto.response.ReservationWorkflowResponse.LocationReservation.LocationResult;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.order.exception.LocationClientException;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.LocationReservationState;
 import com.atlas.order.model.LocationReservationWorkflowState;
 import com.atlas.order.model.RemoteReservationStatus;
-import com.atlas.order.persistence.projection.ReservationWorkflowItemRecord;
 import com.atlas.order.persistence.projection.ReservationWorkflowLease;
 import com.atlas.order.persistence.projection.ReservationWorkflowLocationPlan;
 import com.atlas.order.persistence.projection.ReservationWorkflowLocationSnapshot;
@@ -31,10 +27,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.regex.Pattern;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -47,8 +41,6 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     private static final String ERROR_RESERVATION_EXPIRED = "RESERVATION_EXPIRED";
     private static final String ERROR_RESERVATION_EXPIRING = "RESERVATION_EXPIRING";
     private static final String ERROR_CLAIM_RESULT_UNKNOWN = "CLAIM_RESULT_UNKNOWN";
-
-    private static final Pattern SKU_IDENTIFIER = Pattern.compile("[A-Za-z0-9._-]{1,96}");
 
     private final LocationReservationRepository repository;
     private final LocationClient inventory;
@@ -115,7 +107,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
             LocationReservationRequest request) {
         UUID candidateId = UUID.randomUUID();
         ReservationWorkflowSnapshot workflow = persistIntent(candidateId, idempotencyKey, request);
-        return response(workflow, !workflow.workflowId().equals(candidateId));
+        return ReservationWorkflowResponses.response(workflow, !workflow.workflowId().equals(candidateId));
     }
 
     @Override
@@ -135,24 +127,24 @@ public class LocationReservationServiceImpl implements LocationReservationServic
             return new SubmissionAttempt(workflow, lease, replayed);
         });
         ReservationWorkflowSnapshot workflow = attempt.workflow();
-        if (terminal(workflow.state())) return response(workflow, true);
+        if (terminal(workflow.state())) return ReservationWorkflowResponses.response(workflow, true);
         ReservationWorkflowLease lease = attempt.lease();
-        if (lease == null) return response(repository.findByWorkflowId(workflow.workflowId()), true);
+        if (lease == null) return ReservationWorkflowResponses.response(repository.findByWorkflowId(workflow.workflowId()), true);
         if (asyncSubmit) {
             Instant now = clock.instant();
             repository.finishWorkflow(workflow.workflowId(), lease.leaseToken(),
                     LocationReservationWorkflowState.PENDING, null, now, now);
-            return response(repository.findByWorkflowId(workflow.workflowId()), attempt.replayed());
+            return ReservationWorkflowResponses.response(repository.findByWorkflowId(workflow.workflowId()), attempt.replayed());
         }
         process(lease);
-        return response(repository.findByWorkflowId(workflow.workflowId()), attempt.replayed());
+        return ReservationWorkflowResponses.response(repository.findByWorkflowId(workflow.workflowId()), attempt.replayed());
     }
 
     private ReservationWorkflowSnapshot persistIntent(UUID candidateId, String idempotencyKey,
             LocationReservationRequest request) {
-        validateIdempotencyKey(idempotencyKey);
+        ReservationRequestNormalizer.validateIdempotencyKey(idempotencyKey);
         if (request == null || request.orderId() == null) throw invalid("Order id is required");
-        List<ReservationWorkflowLocationPlan> plans = normalize(request.allocations());
+        List<ReservationWorkflowLocationPlan> plans = ReservationRequestNormalizer.normalize(request.allocations());
         if (plans.isEmpty()) throw invalid("At least one fulfillment location is required");
 
         ReservationWorkflowSnapshot workflow = repository.save(
@@ -189,7 +181,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         ReservationWorkflowSnapshot workflow = repository.findByWorkflowId(workflowId);
         if (workflow == null) throw new OrderException(OrderException.Code.NOT_FOUND,
                 "Inventory reservation workflow not found");
-        return response(workflow, true);
+        return ReservationWorkflowResponses.response(workflow, true);
     }
 
     @Override
@@ -206,12 +198,12 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         ReservationWorkflowSnapshot workflow = repository.findByWorkflowId(workflowId);
         if (workflow == null) throw new OrderException(OrderException.Code.NOT_FOUND,
                 "Inventory reservation workflow not found");
-        if (terminal(workflow.state())) return response(workflow, true);
+        if (terminal(workflow.state())) return ReservationWorkflowResponses.response(workflow, true);
         Instant now = clock.instant();
         Instant leaseUntil = now.plus(leaseDuration);
         UUID leaseToken = repository.claimWorkflowForRetry(workflowId, now, leaseUntil);
         if (leaseToken != null) process(new ReservationWorkflowLease(workflowId, leaseToken, leaseUntil));
-        return response(repository.findByWorkflowId(workflowId), true);
+        return ReservationWorkflowResponses.response(repository.findByWorkflowId(workflowId), true);
     }
 
     @Override
@@ -230,7 +222,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
             UUID leaseToken = repository.claimWorkflowForRetry(workflowId, now, now.plus(leaseDuration));
             if (leaseToken != null) process(new ReservationWorkflowLease(workflowId, leaseToken, now.plus(leaseDuration)));
         }
-        return response(repository.findByWorkflowId(workflowId), true);
+        return ReservationWorkflowResponses.response(repository.findByWorkflowId(workflowId), true);
     }
 
     @Override
@@ -243,7 +235,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
                 || workflow.state() == LocationReservationWorkflowState.NEEDS_REVIEW
                 || cancelRequested(workflow)) {
             // 이미 요청된 취소는 recovery worker가 backoff에 따라 재시도하므로 반복 호출이 원격 호출을 늘리지 않는다.
-            return response(workflow, true);
+            return ReservationWorkflowResponses.response(workflow, true);
         }
 
         Instant now = clock.instant();
@@ -251,7 +243,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         Instant leaseUntil = now.plus(leaseDuration);
         UUID leaseToken = repository.claimWorkflow(workflowId, now, leaseUntil);
         if (leaseToken != null) process(new ReservationWorkflowLease(workflowId, leaseToken, leaseUntil));
-        return response(repository.findByWorkflowId(workflowId), true);
+        return ReservationWorkflowResponses.response(repository.findByWorkflowId(workflowId), true);
     }
 
     @Override
@@ -704,39 +696,6 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         return delay.plusMillis(jitterMillis);
     }
 
-    private List<ReservationWorkflowLocationPlan> normalize(List<LocationAllocation> allocations) {
-        if (allocations == null || allocations.isEmpty()) {
-            throw invalid("At least one fulfillment location is required");
-        }
-        Map<UUID, TreeMap<UUID, TreeMap<String, Integer>>> grouped = new TreeMap<>();
-        for (LocationAllocation allocation : allocations) {
-            if (allocation == null || allocation.fulfillmentLocationId() == null
-                    || allocation.items() == null || allocation.items().isEmpty()) {
-                throw invalid("Each fulfillment location allocation must contain items");
-            }
-            for (Item item : allocation.items()) {
-                if (item == null || item.sellerId() == null || item.skuId() == null
-                        || !SKU_IDENTIFIER.matcher(item.skuId()).matches() || item.quantity() < 1) {
-                    throw invalid("Seller, SKU, and positive quantity are required");
-                }
-                try {
-                    grouped.computeIfAbsent(allocation.fulfillmentLocationId(), ignored -> new TreeMap<>())
-                            .computeIfAbsent(item.sellerId(), ignored -> new TreeMap<>())
-                            .merge(item.skuId(), item.quantity(), Math::addExact);
-                } catch (ArithmeticException exception) {
-                    throw invalid("Aggregated inventory quantity is out of range");
-                }
-            }
-        }
-        List<ReservationWorkflowLocationPlan> plans = new ArrayList<>(grouped.size());
-        grouped.forEach((locationId, sellerItems) -> {
-            List<ReservationWorkflowItemRecord> items = new ArrayList<>();
-            sellerItems.forEach((sellerId, skuItems) -> skuItems.forEach((skuId, quantity) ->
-                    items.add(new ReservationWorkflowItemRecord(sellerId, skuId, quantity))));
-            plans.add(new ReservationWorkflowLocationPlan(locationId, List.copyOf(items)));
-        });
-        return List.copyOf(plans);
-    }
     private boolean samePlans(ReservationWorkflowSnapshot workflow, List<ReservationWorkflowLocationPlan> plans) {
         if (workflow.locations().size() != plans.size()) return false;
         List<ReservationWorkflowLocationPlan> existing = workflow.locations().stream()
@@ -745,30 +704,12 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         return existing.equals(plans);
     }
 
-    private ReservationWorkflowResponse.LocationReservation response(ReservationWorkflowSnapshot workflow, boolean replayed) {
-        List<LocationResult> locations = workflow.locations().stream()
-                .map(location -> new LocationResult(location.fulfillmentLocationId(), location.state(),
-                        location.reservationId(), location.remoteExpiresAt(), location.lastErrorCode(),
-                        location.items().stream().map(item -> new ReservationWorkflowResponse.LocationReservation.Item(
-                                item.sellerId(), item.skuId(), item.quantity())).toList()))
-                .toList();
-        return new ReservationWorkflowResponse.LocationReservation(workflow.workflowId(), workflow.orderId(),
-                workflow.idempotencyKey(), workflow.state(), locations, workflow.createdAt(),
-                workflow.updatedAt(), replayed);
-    }
-
     private boolean terminal(LocationReservationWorkflowState state) {
         return state == LocationReservationWorkflowState.RESERVED
                 || state == LocationReservationWorkflowState.FAILED
                 || state == LocationReservationWorkflowState.CANCELLED
                 || state == LocationReservationWorkflowState.CLAIMED
                 || state == LocationReservationWorkflowState.NEEDS_REVIEW;
-    }
-
-    private void validateIdempotencyKey(String idempotencyKey) {
-        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
-            throw invalid("Idempotency-Key must contain between 1 and 128 characters");
-        }
     }
 
     private OrderException invalid(String message) {

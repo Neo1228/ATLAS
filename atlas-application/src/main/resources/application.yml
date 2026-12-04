@@ -336,6 +336,8 @@ atlas:
     bulkhead:
       # virtual threads에서 요청 동시성을 DB pool 앞에서 제한한다. 0이면 비활성.
       max-concurrent: ${ATLAS_INTERNAL_RESERVATION_MAX_CONCURRENT:0}
+      # 요청·복구 worker가 공유하는 location HTTP 동시 호출 상한. 0이면 비활성.
+      max-concurrent-calls: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_BULKHEAD_MAX_CONCURRENT_CALLS:0}
       wait: ${ATLAS_INTERNAL_RESERVATION_BULKHEAD_WAIT:PT0.5S}
     service-token: ${INVENTORY_LOCATION_SERVICE_TOKEN:}
     location-endpoints: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS:}

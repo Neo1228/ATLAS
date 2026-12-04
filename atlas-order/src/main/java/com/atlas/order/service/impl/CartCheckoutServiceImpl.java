@@ -77,6 +77,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     private final AdmissionService admission;
 
     private final boolean splitAllocationEnabled;
+    private final boolean asyncReservation;
     private final Optional<LocationClient> locationClient;
     private final BuyerHoldLimits holdLimits;
 
@@ -91,6 +92,8 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
                                   @Value("${atlas.checkout-window:PT10M}") Duration checkoutWindow,
             // 단일 location으로 SellerOrder를 처리할 수 없을 때 여러 location으로 나눠 예약할지 여부(EXP-054).
             @Value("${atlas.order-inventory-reservation.split-allocation-enabled:false}") boolean splitAllocationEnabled,
+            // true면 buyer checkout은 reservation intent만 commit하고 원격 예약은 recovery worker에 맡긴다.
+            @Value("${atlas.order-inventory-reservation.async-submit:true}") boolean asyncReservation,
             // Buyer 한 명이 동시에 잡을 수 있는 미결 checkout 수와 그 예약 수량 합의 상한(ADR-0113). 기본값은 여기 한 곳이고
             // 환경 변수 ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS, ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS로 바꾼다.
             @Value("${atlas.checkout-buyer-limit.open-checkouts:1}") int maxOpenCheckoutsPerBuyer,
@@ -131,6 +134,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         this.clock = Objects.requireNonNull(clock);
         this.checkoutWindow = Objects.requireNonNull(checkoutWindow);
         this.splitAllocationEnabled = splitAllocationEnabled;
+        this.asyncReservation = asyncReservation;
         if (checkoutWindow.isZero() || checkoutWindow.isNegative()) {
             throw new IllegalArgumentException("checkoutWindow must be positive");
         }
@@ -206,7 +210,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         if (checkoutId == null) {
             throw new OrderException(OrderException.Code.CONFLICT, "Checkout transaction produced no checkout id");
         }
-        if (locationReservationEnabled()) {
+        if (locationReservationEnabled() && !asyncReservation) {
             finishLocationReservation(checkoutId);
         }
         return toResponse(checkoutId);

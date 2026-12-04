@@ -22,6 +22,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class LocationReservationRepository {
+    /** lease 대상이 되는 workflow 상태. claim·retry·due-age SQL이 같은 목록을 공유한다. */
+    private static final String ACTIVE_WORKFLOW_STATES =
+            "'PENDING', 'RETRY_PENDING', 'COMPENSATING', 'COMPENSATION_REQUIRED', 'CANCEL_PENDING'";
+
     private static final RowMapper<WorkflowHeader> WORKFLOW_MAPPER =
             LocationReservationRepository::mapWorkflow;
 
@@ -46,21 +50,33 @@ public class LocationReservationRepository {
             WorkflowHeader existing = findHeaderByIdempotencyKeyForUpdate(idempotencyKey);
             return existing == null ? null : withLocations(existing);
         }
+        List<Object[]> commandRows = new ArrayList<>();
+        List<Object[]> itemRows = new ArrayList<>();
         for (ReservationWorkflowLocationPlan plan : plans) {
             String locationKey = locationIdempotencyKey(workflowId, plan.fulfillmentLocationId());
-            jdbc.update("""
+            commandRows.add(new Object[] {
+                workflowId, plan.fulfillmentLocationId(), locationKey, Timestamp.from(now)
+            });
+            for (ReservationWorkflowItemRecord item : plan.items()) {
+                itemRows.add(new Object[] {
+                    workflowId, plan.fulfillmentLocationId(), item.sellerId(), item.skuId(), item.quantity()
+                });
+            }
+        }
+        if (!commandRows.isEmpty()) {
+            jdbc.batchUpdate("""
                     INSERT INTO order_inventory_location_command (
                         workflow_id, fulfillment_location_id, idempotency_key,
                         command_state, updated_at
                     ) VALUES (?, ?, ?, 'PENDING', ?)
-                    """, workflowId, plan.fulfillmentLocationId(), locationKey, Timestamp.from(now));
-            for (ReservationWorkflowItemRecord item : plan.items()) {
-                jdbc.update("""
-                        INSERT INTO order_inventory_location_item (
-                            workflow_id, fulfillment_location_id, seller_id, sku_id, quantity
-                        ) VALUES (?, ?, ?, ?, ?)
-                        """, workflowId, plan.fulfillmentLocationId(), item.sellerId(), item.skuId(), item.quantity());
-            }
+                    """, commandRows);
+        }
+        if (!itemRows.isEmpty()) {
+            jdbc.batchUpdate("""
+                    INSERT INTO order_inventory_location_item (
+                        workflow_id, fulfillment_location_id, seller_id, sku_id, quantity
+                    ) VALUES (?, ?, ?, ?, ?)
+                    """, itemRows);
         }
         WorkflowHeader created = findHeaderByWorkflowId(workflowId);
         if (created == null) throw new IllegalStateException("Inventory reservation workflow disappeared");
@@ -119,11 +135,9 @@ public class LocationReservationRepository {
                     0
                 )::double precision
                 FROM order_inventory_reservation_workflow
-                WHERE workflow_state IN (
-                    'PENDING', 'RETRY_PENDING', 'COMPENSATING', 'COMPENSATION_REQUIRED', 'CANCEL_PENDING'
-                )
+                WHERE workflow_state IN (%s)
                   AND next_attempt_at <= ?
-                """, Double.class, Timestamp.from(now), Timestamp.from(now));
+                """.formatted(ACTIVE_WORKFLOW_STATES), Double.class, Timestamp.from(now), Timestamp.from(now));
         return ageSeconds == null ? 0 : Math.max(0, ageSeconds);
     }
 
@@ -216,9 +230,7 @@ public class LocationReservationRepository {
                 WITH next_due AS (
                     SELECT workflow_id
                     FROM order_inventory_reservation_workflow
-                    WHERE workflow_state IN (
-                        'PENDING', 'RETRY_PENDING', 'COMPENSATING', 'COMPENSATION_REQUIRED', 'CANCEL_PENDING'
-                    )
+                    WHERE workflow_state IN (%s)
                       AND next_attempt_at <= ?
                       AND (lease_token IS NULL OR lease_until <= ?)
                     ORDER BY next_attempt_at, workflow_id
@@ -229,7 +241,7 @@ public class LocationReservationRepository {
                 FROM next_due
                 WHERE workflow.workflow_id = next_due.workflow_id
                 RETURNING workflow.workflow_id
-                """, (resultSet, rowNum) -> resultSet.getObject("workflow_id", UUID.class),
+                """.formatted(ACTIVE_WORKFLOW_STATES), (resultSet, rowNum) -> resultSet.getObject("workflow_id", UUID.class),
                 Timestamp.from(dueThrough), Timestamp.from(now), leaseToken,
                 Timestamp.from(leaseUntil), Timestamp.from(now));
         return claims.isEmpty() ? null : new ReservationWorkflowLease(claims.getFirst(), leaseToken, leaseUntil);
@@ -281,10 +293,10 @@ public class LocationReservationRepository {
                 UPDATE order_inventory_reservation_workflow
                 SET lease_token = ?, lease_until = ?, attempt_count = attempt_count + 1, updated_at = ?
                 WHERE workflow_id = ?
-                  AND workflow_state IN ('PENDING', 'RETRY_PENDING', 'COMPENSATING', 'COMPENSATION_REQUIRED', 'CANCEL_PENDING')
+                  AND workflow_state IN (%s)
                   AND next_attempt_at <= ?
                   AND (lease_until IS NULL OR lease_until <= ?)
-                """, leaseToken, Timestamp.from(leaseUntil), Timestamp.from(now), workflowId,
+                """.formatted(ACTIVE_WORKFLOW_STATES), leaseToken, Timestamp.from(leaseUntil), Timestamp.from(now), workflowId,
                 Timestamp.from(now), Timestamp.from(now)) == 1;
     }
 
