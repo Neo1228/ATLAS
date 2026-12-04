@@ -30,6 +30,11 @@ poll="${POLL:-0}"
 poll_interval_ms="${POLL_INTERVAL_MS:-1000}"
 poll_timeout_ms="${POLL_TIMEOUT_MS:-30000}"
 max_vus="${MAX_VUS:-3000}"
+# 5초 polling은 admitted 1,000 workflow가 약 5,000 VU를 점유한다. k6 3g 메모리에서는 VU가
+# 1,400 수준에서 막혀 dropped가 커지므로 polling 실행의 기본 메모리를 6g로 올린다.
+if [[ "$poll" == "1" && -z "${K6_MEM_LIMIT:-}" ]]; then
+  export K6_MEM_LIMIT=6g
+fi
 # REDIS_KILL_AFTER=<seconds>: stop the redis container that many seconds after the measured k6 run starts.
 redis_kill_after="${REDIS_KILL_AFTER:-}"
 # JFR=1: 앱 JVM 에 60초 창을 덮는 비행 기록을 걸고, 산출물을 run 디렉터리로 옮긴다(profile 설정, ~1-2% 오버헤드).
