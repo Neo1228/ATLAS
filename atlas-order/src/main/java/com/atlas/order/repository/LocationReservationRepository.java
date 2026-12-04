@@ -247,6 +247,27 @@ public class LocationReservationRepository {
         return claims.isEmpty() ? null : new ReservationWorkflowLease(claims.getFirst(), leaseToken, leaseUntil);
     }
 
+    /** checkout commit과 admission gate 사이에 worker가 먼저 claim하지 않도록 next_attempt_at을 미룬다. */
+    @Transactional
+    public boolean postponeAdmission(UUID workflowId, Instant nextAttemptAt, Instant now) {
+        return jdbc.update("""
+                UPDATE order_inventory_reservation_workflow
+                SET next_attempt_at = ?, updated_at = ?
+                WHERE workflow_id = ? AND workflow_state = 'PENDING' AND next_attempt_at <= ?
+                """, Timestamp.from(nextAttemptAt), Timestamp.from(now), workflowId,
+                Timestamp.from(nextAttemptAt)) == 1;
+    }
+
+    /** admission gate 통과 뒤 미뤄 둔 next_attempt_at을 즉시로 되돌린다. */
+    @Transactional
+    public boolean releaseAdmissionHold(UUID workflowId, Instant now) {
+        return jdbc.update("""
+                UPDATE order_inventory_reservation_workflow
+                SET next_attempt_at = ?, updated_at = ?
+                WHERE workflow_id = ? AND workflow_state = 'PENDING' AND next_attempt_at > ?
+                """, Timestamp.from(now), Timestamp.from(now), workflowId, Timestamp.from(now)) == 1;
+    }
+
     @Transactional
     public boolean failUnadmitted(UUID workflowId, Instant now) {
         return jdbc.update("""

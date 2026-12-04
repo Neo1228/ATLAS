@@ -40,6 +40,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     private static final String ERROR_RESERVATION_EXPIRED = "RESERVATION_EXPIRED";
     private static final String ERROR_RESERVATION_EXPIRING = "RESERVATION_EXPIRING";
     private static final String ERROR_CLAIM_RESULT_UNKNOWN = "CLAIM_RESULT_UNKNOWN";
+    private static final Duration ADMISSION_GRACE = Duration.ofSeconds(10);
 
     private final LocationReservationRepository repository;
     private final LocationClient inventory;
@@ -106,7 +107,12 @@ public class LocationReservationServiceImpl implements LocationReservationServic
             LocationReservationRequest request) {
         UUID candidateId = UUID.randomUUID();
         ReservationWorkflowSnapshot workflow = persistIntent(candidateId, idempotencyKey, request);
-        return ReservationWorkflowResponses.response(workflow, !workflow.workflowId().equals(candidateId));
+        boolean created = workflow.workflowId().equals(candidateId);
+        if (created && workflow.state() == LocationReservationWorkflowState.PENDING) {
+            Instant now = clock.instant();
+            repository.postponeAdmission(workflow.workflowId(), now.plus(ADMISSION_GRACE), now);
+        }
+        return ReservationWorkflowResponses.response(workflow, !created);
     }
 
     @Override
@@ -185,15 +191,21 @@ public class LocationReservationServiceImpl implements LocationReservationServic
 
     @Override
     public void admit(UUID workflowId) {
-        if (stockAdmission.isEmpty()) return;
         ReservationWorkflowSnapshot workflow = repository.findByWorkflowId(workflowId);
         if (workflow == null || ReservationWorkflowPolicy.terminal(workflow.state())) return;
-        List<StockClaimRequest> claims = workflow.locations().stream()
-                .flatMap(location -> location.items().stream().map(item -> new StockClaimRequest(
-                        location.fulfillmentLocationId(), item.sellerId(), item.skuId(), item.quantity())))
-                .toList();
-        if (!claims.isEmpty() && !stockAdmission.get().admit(workflow.idempotencyKey(), claims)) {
-            repository.failUnadmitted(workflowId, clock.instant());
+        boolean admitted = true;
+        if (stockAdmission.isPresent()) {
+            List<StockClaimRequest> claims = workflow.locations().stream()
+                    .flatMap(location -> location.items().stream().map(item -> new StockClaimRequest(
+                            location.fulfillmentLocationId(), item.sellerId(), item.skuId(), item.quantity())))
+                    .toList();
+            admitted = claims.isEmpty() || stockAdmission.get().admit(workflow.idempotencyKey(), claims);
+        }
+        Instant now = clock.instant();
+        if (admitted) {
+            repository.releaseAdmissionHold(workflowId, now);
+        } else {
+            repository.failUnadmitted(workflowId, now);
         }
     }
 
