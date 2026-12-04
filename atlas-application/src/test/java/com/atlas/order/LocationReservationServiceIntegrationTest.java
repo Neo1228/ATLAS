@@ -48,6 +48,11 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -420,6 +425,24 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         assertThat(recovered.status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
         assertThat(async.status(pending.workflowId()).status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
         assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations");
+    }
+
+    @Test
+    void stageAdmissionRejectionFailsWorkflowBeforeRemoteCall() throws Exception {
+        StockAdmissionControl gate = mock(StockAdmissionControl.class);
+        when(gate.admit(anyString(), anyList())).thenReturn(false);
+        LocationReservationService service = new LocationReservationServiceImpl(repository, inventoryClient, clock,
+                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.of(gate), true);
+        String key = "stage-admission-" + UUID.randomUUID();
+
+        ReservationWorkflowResponse.LocationReservation pending = service.stage(key,
+                request(UUID.randomUUID(), allocation(LOCATION_A, "admission-sku")));
+        service.admit(pending.workflowId());
+
+        assertThat(service.status(pending.workflowId()).status()).isEqualTo(LocationReservationWorkflowState.FAILED);
+        assertThat(service.status(pending.workflowId()).lastErrorCode()).isEqualTo("ADMISSION_REJECTED");
+        assertThat(INVENTORY_A.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
     }
 
     @Test

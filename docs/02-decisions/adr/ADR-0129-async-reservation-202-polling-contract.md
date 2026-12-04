@@ -17,6 +17,7 @@
 - 202는 실패 아님. polling 주기는 1초에서 시작해 최대 5초까지 지수 backoff, 전체 예약 대기 상한은 호출자 SLO에 맞춤
 - worker가 `PENDING`을 집어 location 예약 수행. 복구는 기존 `recovery` worker와 `/{workflowId}/reconcile` 사용
 - buyer checkout도 `async-submit=true`(기본)면 reservation intent만 commit하고 `RESERVATION_PENDING`으로 반환하고, 원격 fan-out은 recovery worker가 수행하며, `false`면 finalizer가 요청 안에서 동기 실행
+- checkout commit 뒤 admission gate를 한 번 적용하고, gate 거절 시 workflow를 `ADMISSION_REJECTED`/`FAILED`로 전환하고 원격 호출 미생성
 
 ## 근거
 

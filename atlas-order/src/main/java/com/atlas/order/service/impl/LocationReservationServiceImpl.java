@@ -28,7 +28,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -118,7 +117,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         SubmissionAttempt attempt = transactions.execute(status -> {
             ReservationWorkflowSnapshot workflow = persistIntent(candidateId, idempotencyKey, request);
             boolean replayed = !workflow.workflowId().equals(candidateId);
-            if (terminal(workflow.state())) return new SubmissionAttempt(workflow, null, replayed);
+            if (ReservationWorkflowPolicy.terminal(workflow.state())) return new SubmissionAttempt(workflow, null, replayed);
             Instant now = clock.instant();
             Instant leaseUntil = now.plus(leaseDuration);
             UUID leaseToken = repository.claimWorkflow(workflow.workflowId(), now, leaseUntil);
@@ -127,7 +126,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
             return new SubmissionAttempt(workflow, lease, replayed);
         });
         ReservationWorkflowSnapshot workflow = attempt.workflow();
-        if (terminal(workflow.state())) return ReservationWorkflowResponses.response(workflow, true);
+        if (ReservationWorkflowPolicy.terminal(workflow.state())) return ReservationWorkflowResponses.response(workflow, true);
         ReservationWorkflowLease lease = attempt.lease();
         if (lease == null) return ReservationWorkflowResponses.response(repository.findByWorkflowId(workflow.workflowId()), true);
         if (asyncSubmit) {
@@ -150,7 +149,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         ReservationWorkflowSnapshot workflow = repository.save(
                 candidateId, request.orderId(), idempotencyKey, plans, clock.instant());
         if (workflow == null) throw new IllegalStateException("Inventory reservation workflow disappeared");
-        if (!workflow.orderId().equals(request.orderId()) || !samePlans(workflow, plans)) {
+        if (!workflow.orderId().equals(request.orderId()) || !ReservationWorkflowPolicy.samePlans(workflow, plans)) {
             throw conflict("Idempotency key was used for different inventory reservation facts");
         }
         return workflow;
@@ -185,6 +184,20 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     }
 
     @Override
+    public void admit(UUID workflowId) {
+        if (stockAdmission.isEmpty()) return;
+        ReservationWorkflowSnapshot workflow = repository.findByWorkflowId(workflowId);
+        if (workflow == null || ReservationWorkflowPolicy.terminal(workflow.state())) return;
+        List<StockClaimRequest> claims = workflow.locations().stream()
+                .flatMap(location -> location.items().stream().map(item -> new StockClaimRequest(
+                        location.fulfillmentLocationId(), item.sellerId(), item.skuId(), item.quantity())))
+                .toList();
+        if (!claims.isEmpty() && !stockAdmission.get().admit(workflow.idempotencyKey(), claims)) {
+            repository.failUnadmitted(workflowId, clock.instant());
+        }
+    }
+
+    @Override
     public ReservationWorkflowResponse.ReservationStatus status(UUID workflowId) {
         ReservationWorkflowStatus workflow = repository.findStatus(workflowId);
         if (workflow == null) throw new OrderException(OrderException.Code.NOT_FOUND,
@@ -198,7 +211,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         ReservationWorkflowSnapshot workflow = repository.findByWorkflowId(workflowId);
         if (workflow == null) throw new OrderException(OrderException.Code.NOT_FOUND,
                 "Inventory reservation workflow not found");
-        if (terminal(workflow.state())) return ReservationWorkflowResponses.response(workflow, true);
+        if (ReservationWorkflowPolicy.terminal(workflow.state())) return ReservationWorkflowResponses.response(workflow, true);
         Instant now = clock.instant();
         Instant leaseUntil = now.plus(leaseDuration);
         UUID leaseToken = repository.claimWorkflowForRetry(workflowId, now, leaseUntil);
@@ -294,7 +307,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     private ClaimOutcome recordedClaimOutcome(ReservationWorkflowSnapshot workflow) {
         if (workflow.state() == LocationReservationWorkflowState.CLAIMED) return ClaimOutcome.CLAIMED;
         if (workflow.state() == LocationReservationWorkflowState.RESERVED) return ClaimOutcome.PENDING;
-        return terminal(workflow.state()) || cancelRequested(workflow) ? ClaimOutcome.REJECTED : ClaimOutcome.PENDING;
+        return ReservationWorkflowPolicy.terminal(workflow.state()) || cancelRequested(workflow) ? ClaimOutcome.REJECTED : ClaimOutcome.PENDING;
     }
 
     private record SubmissionAttempt(ReservationWorkflowSnapshot workflow, ReservationWorkflowLease lease, boolean replayed) {}
@@ -367,7 +380,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
 
         for (ReservationWorkflowLocationSnapshot location : workflow.locations()) {
             if (location.state() == LocationReservationState.RESERVED) {
-                if (reservationUsable(location, clock.instant())) continue;
+                if (ReservationWorkflowPolicy.reservationUsable(location, clock.instant(), minimumReservationRemaining)) continue;
                 repository.updateLocation(workflow.workflowId(), lease.leaseToken(),
                         location.fulfillmentLocationId(), LocationReservationState.RELEASE_PENDING,
                         location.reservationId(), location.remoteExpiresAt(), ERROR_RESERVATION_EXPIRED, clock.instant());
@@ -387,7 +400,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
                         location.items().stream().map(item -> new LocationReservationItemRequest(
                                 item.sellerId(), item.skuId(), item.quantity())).toList());
                 requireReserved(reserved);
-                if (!reservationUsable(reserved.expiresAt(), clock.instant())) {
+                if (!ReservationWorkflowPolicy.reservationUsable(reserved.expiresAt(), clock.instant(), minimumReservationRemaining)) {
                     if (!repository.updateLocation(workflow.workflowId(), lease.leaseToken(),
                             location.fulfillmentLocationId(), LocationReservationState.RELEASE_PENDING,
                             reserved.reservationId(), reserved.expiresAt(), ERROR_RESERVATION_EXPIRING, clock.instant())) return;
@@ -417,7 +430,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         ReservationWorkflowSnapshot current = repository.findByWorkflowId(workflow.workflowId());
         for (ReservationWorkflowLocationSnapshot location : current.locations()) {
             if (location.state() == LocationReservationState.RESERVED
-                    && !reservationUsable(location, clock.instant())) {
+                    && !ReservationWorkflowPolicy.reservationUsable(location, clock.instant(), minimumReservationRemaining)) {
                 repository.updateLocation(workflow.workflowId(), lease.leaseToken(),
                         location.fulfillmentLocationId(), LocationReservationState.RELEASE_PENDING,
                         location.reservationId(), location.remoteExpiresAt(), ERROR_RESERVATION_EXPIRED, clock.instant());
@@ -453,7 +466,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
                         location.items().stream().map(item -> new LocationReservationItemRequest(
                                 item.sellerId(), item.skuId(), item.quantity())).toList());
                 requireReserved(reserved);
-                if (!reservationUsable(reserved.expiresAt(), clock.instant())) {
+                if (!ReservationWorkflowPolicy.reservationUsable(reserved.expiresAt(), clock.instant(), minimumReservationRemaining)) {
                     transitions.add(new LocationTransition(location.fulfillmentLocationId(),
                             LocationReservationState.RELEASE_PENDING, reserved.reservationId(),
                             reserved.expiresAt(), ERROR_RESERVATION_EXPIRING));
@@ -484,7 +497,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
                 LocationReservationWorkflowState state = exhausted
                         ? LocationReservationWorkflowState.NEEDS_REVIEW
                         : LocationReservationWorkflowState.RETRY_PENDING;
-                Instant nextAttemptAt = exhausted ? now : now.plus(backoff(workflow.attemptCount()));
+                Instant nextAttemptAt = exhausted ? now : now.plus(ReservationWorkflowPolicy.backoff(workflow.attemptCount(), baseRetryDelay, maxRetryDelay));
                 persistLocationTransitions(workflow, lease, transitions, state,
                         exception.providerCode(), nextAttemptAt, true);
                 return;
@@ -494,7 +507,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         Instant now = clock.instant();
         LocationTransition expired = transitions.stream()
                 .filter(transition -> transition.state() == LocationReservationState.RESERVED
-                        && !reservationUsable(transition.remoteExpiresAt(), now))
+                        && !ReservationWorkflowPolicy.reservationUsable(transition.remoteExpiresAt(), now, minimumReservationRemaining))
                 .findFirst()
                 .orElse(null);
         if (expired != null) {
@@ -619,7 +632,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         repository.updateLocation(workflow.workflowId(), leaseToken, location.fulfillmentLocationId(),
                 LocationReservationState.RETRY_PENDING, location.reservationId(),
                 location.remoteExpiresAt(), errorCode, now);
-        Instant retryAt = now.plus(backoff(workflow.attemptCount()));
+        Instant retryAt = now.plus(ReservationWorkflowPolicy.backoff(workflow.attemptCount(), baseRetryDelay, maxRetryDelay));
         finish(workflow, leaseToken, LocationReservationWorkflowState.RETRY_PENDING, errorCode, retryAt);
     }
 
@@ -636,7 +649,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         LocationReservationWorkflowState pending = cancelRequested(workflow)
                 ? LocationReservationWorkflowState.CANCEL_PENDING
                 : LocationReservationWorkflowState.COMPENSATION_REQUIRED;
-        finish(workflow, leaseToken, pending, errorCode, now.plus(backoff(workflow.attemptCount())));
+        finish(workflow, leaseToken, pending, errorCode, now.plus(ReservationWorkflowPolicy.backoff(workflow.attemptCount(), baseRetryDelay, maxRetryDelay)));
     }
 
     private boolean cancelRequested(ReservationWorkflowSnapshot workflow) {
@@ -676,40 +689,6 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         } catch (RuntimeException exception) {
             // gate는 정본이 아니다. 정리에 실패해도 stock TTL 재시드가 치유한다.
         }
-    }
-
-    private boolean reservationUsable(ReservationWorkflowLocationSnapshot location, Instant now) {
-        return reservationUsable(location.remoteExpiresAt(), now);
-    }
-
-    private boolean reservationUsable(Instant expiresAt, Instant now) {
-        return expiresAt != null && expiresAt.isAfter(now.plus(minimumReservationRemaining));
-    }
-
-    private Duration backoff(int attempt) {
-        int shift = Math.min(Math.max(attempt - 1, 0), 10);
-        long multiplier = 1L << shift;
-        Duration delay = baseRetryDelay.multipliedBy(multiplier);
-        if (delay.compareTo(maxRetryDelay) > 0) delay = maxRetryDelay;
-        long jitterMillis = delay.toMillis() <= 1 ? 0
-                : ThreadLocalRandom.current().nextLong(Math.max(1, delay.toMillis() / 4));
-        return delay.plusMillis(jitterMillis);
-    }
-
-    private boolean samePlans(ReservationWorkflowSnapshot workflow, List<ReservationWorkflowLocationPlan> plans) {
-        if (workflow.locations().size() != plans.size()) return false;
-        List<ReservationWorkflowLocationPlan> existing = workflow.locations().stream()
-                .map(location -> new ReservationWorkflowLocationPlan(location.fulfillmentLocationId(), location.items()))
-                .toList();
-        return existing.equals(plans);
-    }
-
-    private boolean terminal(LocationReservationWorkflowState state) {
-        return state == LocationReservationWorkflowState.RESERVED
-                || state == LocationReservationWorkflowState.FAILED
-                || state == LocationReservationWorkflowState.CANCELLED
-                || state == LocationReservationWorkflowState.CLAIMED
-                || state == LocationReservationWorkflowState.NEEDS_REVIEW;
     }
 
     private OrderException invalid(String message) {
