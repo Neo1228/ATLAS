@@ -513,6 +513,8 @@ curl -X POST http://127.0.0.1:8082/api/internal/order-inventory/reservations \
 - `TRANSPORT_RETRIES=1`: 별도 실행에서 HTTP status 0 또는 5xx 뒤 같은 요청 본문과 `Idempotency-Key`로 최대 한 번 재시도
 - `POLL=0`: 202 접수 처리량만 측정. 기본은 202 workflow를 terminal까지 polling
 - `POLL_INTERVAL_MS`/`POLL_TIMEOUT_MS`: polling 간격과 상한(기본 1000/30000ms)
+- polling은 `GET /{workflowId}/status`를 사용하고, terminal 뒤 locations가 필요할 때만 full GET을 한 번 호출
+- 무거운 gauge는 5초 스냅샷, 알림·PayPal webhook gauge는 15초 주기로 갱신
 - `MAX_VUS`: hot-sku k6 최대 VU. 5초 polling처럼 VU를 오래 점유하는 실험은 기본 3000보다 크게 설정
 - `hot-sku-coordinator.js`는 기본 submit 처리량 측정이며, `POLL=1`이면 202 workflow를 terminal까지 polling
 - 범위: 최대 2회, 기본값 0. 기본 capacity profile 결과와 분리해 해석

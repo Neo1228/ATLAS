@@ -223,7 +223,8 @@ run_k6_parallel() {
 
 sample_loop() {
   local flag="$1" dir="$2" ts
-  # actuator.log 는 첫 인스턴스(mgmt_url)만 1초 간격으로 샘플한다. docker-stats.log 는 모든 컨테이너를 남긴다.
+  # 계측 자체가 측정 구간을 흔들지 않도록 5초 간격으로만 샘플한다(EXP-106 protocol B).
+  # actuator.log 는 첫 인스턴스(mgmt_url)만, docker-stats.log 는 모든 컨테이너를 남긴다.
   while [[ -e "$flag" ]]; do
     ts="$(python3 -c 'import time; print(int(time.time()))')"
     curl -fsS --max-time 2 "$mgmt_url/actuator/prometheus" 2>/dev/null \
@@ -233,11 +234,11 @@ sample_loop() {
     docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' \
       $(docker ps -q --filter "label=com.docker.compose.project=$project") 2>/dev/null \
       | sed "s/^/$ts /" >> "$dir/docker-stats.log" || true
-    sleep 1
+    sleep 5
   done
 }
 
-# Every 2 s: wait events and ungranted locks of both DBs, one psql exec per DB.
+# Every 5 s: wait events and ungranted locks of both DBs, one psql exec per DB.
 # The rows answer "was the run blocked on a lock or on CPU" without instrumenting the app.
 wait_sample_loop() {
   local flag="$1" dir="$2" ts
@@ -255,7 +256,7 @@ wait_sample_loop() {
                   UNION ALL
                   SELECT 'location|lock-wait|ungranted|' || count(*)::text FROM pg_locks WHERE NOT granted" 2>/dev/null
     } | sed "s/^/$ts|/" >> "$dir/pg-wait.log"
-    sleep 2
+    sleep 5
   done
 }
 

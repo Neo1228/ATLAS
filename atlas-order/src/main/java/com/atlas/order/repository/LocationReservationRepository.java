@@ -7,6 +7,7 @@ import com.atlas.order.persistence.projection.ReservationWorkflowLease;
 import com.atlas.order.persistence.projection.ReservationWorkflowLocationPlan;
 import com.atlas.order.persistence.projection.ReservationWorkflowLocationSnapshot;
 import com.atlas.order.persistence.projection.ReservationWorkflowSnapshot;
+import com.atlas.order.persistence.projection.ReservationWorkflowStatus;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -70,6 +71,21 @@ public class LocationReservationRepository {
     public ReservationWorkflowSnapshot findByWorkflowId(UUID workflowId) {
         WorkflowHeader header = findHeaderByWorkflowId(workflowId);
         return header == null ? null : withLocations(header);
+    }
+
+    @Transactional(readOnly = true)
+    public ReservationWorkflowStatus findStatus(UUID workflowId) {
+        return jdbc.query("""
+                SELECT workflow_id, workflow_state, updated_at, last_error_code
+                FROM order_inventory_reservation_workflow
+                WHERE workflow_id = ?
+                """, resultSet -> resultSet.next()
+                ? new ReservationWorkflowStatus(
+                        resultSet.getObject("workflow_id", UUID.class),
+                        LocationReservationWorkflowState.valueOf(resultSet.getString("workflow_state")),
+                        resultSet.getTimestamp("updated_at").toInstant(),
+                        resultSet.getString("last_error_code"))
+                : null, workflowId);
     }
 
     @Transactional(readOnly = true)

@@ -33,6 +33,14 @@ public final class ReservationWorkflowResponse {
         }
     }
 
+    /** polling 전용 최소 상태. 위치·item 전체 조회 없이 workflow header만 읽는다. */
+    public record ReservationStatus(
+            UUID workflowId,
+            LocationReservationWorkflowState status,
+            Instant updatedAt,
+            String lastErrorCode) {
+    }
+
     /** 위치 재고 서비스 응답. {@code status} 는 HTTP 경계에서 파싱되어 null 이 아니다. */
     public record RemoteReservation(UUID reservationId, RemoteReservationStatus status, Instant expiresAt) {
     }

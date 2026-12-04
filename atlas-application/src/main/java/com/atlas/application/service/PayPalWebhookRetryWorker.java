@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -35,12 +36,19 @@ public class PayPalWebhookRetryWorker {
     private final PayPalWebhookService webhooks;
     private final MeterRegistry meters;
     private final AtomicLong lastPollFailureLogNanos = new AtomicLong();
+    private final long metricsIntervalNanos;
+    private long lastMetricsRefreshNanos;
 
     public PayPalWebhookRetryWorker(PayPalWebhookRetryService retries, PayPalWebhookService webhooks,
-            MeterRegistry meters) {
+            MeterRegistry meters,
+            @Value("${atlas.payment.paypal.webhook-retry.worker.metrics-interval:PT15S}") Duration metricsInterval) {
+        if (metricsInterval == null || metricsInterval.isNegative() || metricsInterval.isZero()) {
+            throw new IllegalArgumentException("PayPal webhook retry metrics interval is invalid");
+        }
         this.retries = retries;
         this.webhooks = webhooks;
         this.meters = meters;
+        this.metricsIntervalNanos = metricsInterval.toNanos();
     }
 
     @Scheduled(initialDelayString = "${atlas.payment.paypal.webhook-retry.worker.initial-delay:PT1S}",
@@ -144,7 +152,10 @@ public class PayPalWebhookRetryWorker {
      * unknown을 healthy로 보고하지 않기 위해서다.
      */
     private void recordOldestPendingAge() {
+        long now = System.nanoTime();
+        if (lastMetricsRefreshNanos != 0 && now - lastMetricsRefreshNanos < metricsIntervalNanos) return;
         Double ageSeconds = retries.oldestPendingAgeSeconds();
+        lastMetricsRefreshNanos = now;
         if (ageSeconds == null) return;
         Gauge.builder(OLDEST_PENDING_AGE_METRIC, ageSeconds, Double::doubleValue)
                 .baseUnit("seconds")

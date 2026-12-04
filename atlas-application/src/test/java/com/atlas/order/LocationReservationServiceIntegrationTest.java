@@ -409,12 +409,16 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
                 request(orderId, allocation(LOCATION_A, "async-sku")));
 
         assertThat(pending.status()).isEqualTo(LocationReservationWorkflowState.PENDING);
+        ReservationWorkflowResponse.ReservationStatus pendingStatus = async.status(pending.workflowId());
+        assertThat(pendingStatus.status()).isEqualTo(LocationReservationWorkflowState.PENDING);
+        assertThat(pendingStatus.updatedAt()).isNotNull();
         assertThat(INVENTORY_A.takeRequest(300, TimeUnit.MILLISECONDS)).isNull();
 
         INVENTORY_A.enqueue(reserved(UUID.randomUUID()));
         ReservationWorkflowResponse.LocationReservation recovered = async.retry(pending.workflowId());
 
         assertThat(recovered.status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
+        assertThat(async.status(pending.workflowId()).status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
         assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations");
     }
 

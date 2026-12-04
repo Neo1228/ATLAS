@@ -667,9 +667,9 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         PayPalWebhookService retryWebhookService = new PayPalWebhookService(transactionManager, payments,
                 mock(OrderService.class), checkoutPaymentsProbe, mock(OrderRefundService.class), new PayPalWebhookRetryServiceImpl(retryRepository));
         PayPalWebhookRetryWorker workerA =
-                new PayPalWebhookRetryWorker(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry());
+                new PayPalWebhookRetryWorker(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
         PayPalWebhookRetryWorker workerB =
-                new PayPalWebhookRetryWorker(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry());
+                new PayPalWebhookRetryWorker(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
         ExecutorService workers = Executors.newFixedThreadPool(2);
         try {
             Future<?> firstWorker = workers.submit(workerA::retryDueEvents);
@@ -820,7 +820,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 mock(OrderService.class), mock(CheckoutPaymentService.class), mock(OrderRefundService.class),
                 new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)));
         new PayPalWebhookRetryWorker(
-                new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)), retryWebhookService, new SimpleMeterRegistry()).retryDueEvents();
+                new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15)).retryDueEvents();
         assertThat(payments.find(orderId).state()).isEqualTo(PaymentState.CAPTURED);
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM paypal_webhook_retry WHERE event_id = ?", Integer.class, eventId)).isZero();

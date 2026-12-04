@@ -16,6 +16,20 @@ import org.springframework.http.ResponseEntity;
 class LocationReservationControllerTest {
 
     @Test
+    void statusReturnsHeaderOnlyPollingResponse() {
+        LocationReservationService service = mock(LocationReservationService.class);
+        UUID workflowId = UUID.randomUUID();
+        ReservationWorkflowResponse.ReservationStatus status = new ReservationWorkflowResponse.ReservationStatus(
+                workflowId, LocationReservationWorkflowState.RESERVED, Instant.now(), null);
+        when(service.status(workflowId)).thenReturn(status);
+
+        ReservationWorkflowResponse.ReservationStatus response =
+                new LocationReservationController(service).status(workflowId);
+
+        assertThat(response).isSameAs(status);
+    }
+
+    @Test
     void pendingReservationReturns202WithPollingLocation() {
         LocationReservationService service = mock(LocationReservationService.class);
         UUID workflowId = UUID.randomUUID();
