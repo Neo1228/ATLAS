@@ -24,6 +24,9 @@ public interface LocationReservationService {
     /** polling 전용 최소 상태. 전체 위치·item 조회 없이 header만 읽는다. */
     ReservationWorkflowResponse.ReservationStatus status(UUID workflowId);
 
+    /** 여러 workflow 상태를 한 번에 읽는다. 최대 100건. */
+    List<ReservationWorkflowResponse.ReservationStatus> statuses(List<UUID> workflowIds);
+
     ReservationWorkflowResponse.LocationReservation retry(UUID workflowId);
 
     /** 운영자가 봐야 하는 workflow를 오래된 순으로 돌려준다. */

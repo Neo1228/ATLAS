@@ -55,8 +55,10 @@
    - 짧은 TTL(기본 5초)마다 재충전
    - 최종 판정: 항상 location 조건부 UPDATE
    - gate 오류, 빈 상태에서도 초과 예약 0건
-4. 장애 처리: Redis 오류, 시간 초과는 **거절이 아니라 통과**(fail-open)
+4. 장애 처리: Redis 오류, 시간 초과는 **503/retry로 거절**(fail-closed, 기본)
+   - `fail-open=true`를 명시한 경우에만 기존처럼 통과
    - 최소 circuit breaker(기본 2초): 요청별 timeout 대기 방지
+   - 근거: fail-open 202가 admitted 예산을 넘겨 workflow FAILED를 증폭한 EXP-150 관측
 5. 새 의존성: `lettuce-core` 1개
    - Spring Data Redis 자동구성 미사용
    - 목적: Redis 부재 환경의 actuator health 영향 차단

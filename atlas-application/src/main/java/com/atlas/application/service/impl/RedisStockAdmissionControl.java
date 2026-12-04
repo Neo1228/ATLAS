@@ -1,6 +1,7 @@
 package com.atlas.application.service.impl;
 
 import com.atlas.order.dto.request.StockClaimRequest;
+import com.atlas.order.exception.OrderException;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.StockAdmissionControl;
 import io.lettuce.core.RedisClient;
@@ -30,7 +31,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>정본은 아니다. 수량은 location의 실제 판매 가능 수량으로 채우고 {@code stock-ttl}마다 다시 채운다.
  * 따라서 Redis가 비거나 틀려도 최악은 일시적인 오거절 또는 통과이며, 초과 예약은 location의 조건부 UPDATE가 막는다.
- * Redis 오류는 거절이 아니라 통과로 처리한다(fail-open). 이때는 기존 PostgreSQL 경로의 처리량으로 돌아간다.
+ * Redis 오류는 기본적으로 503/retry로 거절한다(fail-closed). fail-open을 명시하면 기존 PostgreSQL 경로로 통과한다.
  *
  * <p>단일 Redis 노드를 전제로 한다. 여러 key를 한 스크립트에서 다루므로 cluster에서는 hash tag 설계가 필요하다.
  */
@@ -126,7 +127,7 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
             @Value("${atlas.order-inventory-reservation.admission-gate.stock-ttl:PT5S}") Duration stockTtl,
             @Value("${atlas.order-inventory-reservation.admission-gate.decision-ttl:PT10M}") Duration decisionTtl,
             @Value("${atlas.order-inventory-reservation.admission-gate.breaker-cooldown:PT2S}") Duration breakerCooldown,
-            @Value("${atlas.order-inventory-reservation.admission-gate.fail-open:true}") boolean failOpenOnUnavailable) {
+            @Value("${atlas.order-inventory-reservation.admission-gate.fail-open:false}") boolean failOpenOnUnavailable) {
         if (stockTtl.isZero() || stockTtl.isNegative() || decisionTtl.isZero() || decisionTtl.isNegative()) {
             throw new IllegalArgumentException("Admission gate TTLs must be positive");
         }
@@ -182,14 +183,12 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
             rejected.increment();
             return false;
         } catch (RuntimeException exception) {
-            boolean allowed = unavailable(
-                    exception instanceof RedisCommandTimeoutException ? failedOpenTimeout : failedOpenError);
             breakerOpen = true;
             breakerOpenUntilNanos = System.nanoTime() + breakerCooldownNanos;
-            LOGGER.warn("Admission gate unavailable; {} for {} ms: {}",
-                    allowed ? "bypassing it" : "rejecting", breakerCooldownNanos / 1_000_000,
-                    exception.getClass().getSimpleName());
-            return allowed;
+            LOGGER.warn("Admission gate unavailable; rejecting for {} ms: {}",
+                    breakerCooldownNanos / 1_000_000, exception.getClass().getSimpleName());
+            return unavailable(
+                    exception instanceof RedisCommandTimeoutException ? failedOpenTimeout : failedOpenError);
         } finally {
             if (probe) halfOpenProbe.set(false);
         }
@@ -307,14 +306,15 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
         return Counter.builder("atlas.order.admission.gate.fail_open").tag("reason", reason).register(meters);
     }
 
-    /** fail-open이면 통과(true), fail-closed면 거절(false)한다. 두 정책 모두 사유를 센다. */
+    /** fail-open이면 통과(true), fail-closed면 503으로 거절한다. 두 정책 모두 사유를 센다. */
     private boolean unavailable(Counter reason) {
         if (failOpenOnUnavailable) {
             failOpen(reason);
             return true;
         }
         failedClosed.increment();
-        return false;
+        throw new OrderException(OrderException.Code.INVENTORY_UNAVAILABLE,
+                "Inventory admission gate is unavailable; retry later");
     }
 
     private void failOpen(Counter reason) {

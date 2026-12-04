@@ -210,6 +210,16 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     }
 
     @Override
+    public List<ReservationWorkflowResponse.ReservationStatus> statuses(List<UUID> workflowIds) {
+        if (workflowIds == null || workflowIds.isEmpty()) throw invalid("At least one workflow id is required");
+        if (workflowIds.size() > 100) throw invalid("At most 100 workflow ids are allowed");
+        return repository.findStatuses(workflowIds).stream()
+                .map(workflow -> new ReservationWorkflowResponse.ReservationStatus(workflow.workflowId(),
+                        workflow.status(), workflow.updatedAt(), workflow.lastErrorCode()))
+                .toList();
+    }
+
+    @Override
     public ReservationWorkflowResponse.ReservationStatus status(UUID workflowId) {
         ReservationWorkflowStatus workflow = repository.findStatus(workflowId);
         if (workflow == null) throw new OrderException(OrderException.Code.NOT_FOUND,

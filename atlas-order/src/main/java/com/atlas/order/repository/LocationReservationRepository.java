@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -89,7 +90,6 @@ public class LocationReservationRepository {
         return header == null ? null : withLocations(header);
     }
 
-    @Transactional(readOnly = true)
     public ReservationWorkflowStatus findStatus(UUID workflowId) {
         return jdbc.query("""
                 SELECT workflow_id, workflow_state, updated_at, last_error_code
@@ -102,6 +102,22 @@ public class LocationReservationRepository {
                         resultSet.getTimestamp("updated_at").toInstant(),
                         resultSet.getString("last_error_code"))
                 : null, workflowId);
+    }
+
+    public List<ReservationWorkflowStatus> findStatuses(List<UUID> workflowIds) {
+        if (workflowIds.isEmpty()) return List.of();
+        String placeholders = String.join(",", Collections.nCopies(workflowIds.size(), "?"));
+        return jdbc.query("""
+                SELECT workflow_id, workflow_state, updated_at, last_error_code
+                FROM order_inventory_reservation_workflow
+                WHERE workflow_id IN (%s)
+                """.formatted(placeholders),
+                (resultSet, rowNum) -> new ReservationWorkflowStatus(
+                        resultSet.getObject("workflow_id", UUID.class),
+                        LocationReservationWorkflowState.valueOf(resultSet.getString("workflow_state")),
+                        resultSet.getTimestamp("updated_at").toInstant(),
+                        resultSet.getString("last_error_code")),
+                workflowIds.toArray());
     }
 
     @Transactional(readOnly = true)

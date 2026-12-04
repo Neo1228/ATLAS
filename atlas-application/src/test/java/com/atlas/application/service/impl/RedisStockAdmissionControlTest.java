@@ -1,6 +1,7 @@
 package com.atlas.application.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.atlas.application.config.RedisStockAdmissionControlConfiguration;
+import com.atlas.order.exception.OrderException;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.dto.request.StockClaimRequest;
 import io.lettuce.core.RedisClient;
@@ -170,10 +172,14 @@ class RedisStockAdmissionControlTest {
                 Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2), false);
 
         List<StockClaimRequest> claim = List.of(new StockClaimRequest(LOCATION, SELLER, "sku", 1));
-        assertThat(gate.admit("order-x", claim)).isFalse();
+        assertThatThrownBy(() -> gate.admit("order-x", claim))
+                .isInstanceOfSatisfying(OrderException.class,
+                        exception -> assertThat(exception.code()).isEqualTo(OrderException.Code.INVENTORY_UNAVAILABLE));
         long started = System.nanoTime();
         for (int i = 0; i < 200; i++) {
-            assertThat(gate.admit("order-" + i, claim)).isFalse();
+            int order = i;
+            assertThatThrownBy(() -> gate.admit("order-" + order, claim))
+                    .isInstanceOf(OrderException.class);
         }
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(500));
         assertThat(meters.get("atlas.order.admission.gate").tag("result", "fail_closed").counter().count())
