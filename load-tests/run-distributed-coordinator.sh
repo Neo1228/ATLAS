@@ -20,13 +20,16 @@ DURATION="${DURATION:-30s}"
 LOCATIONS="${LOCATIONS:-2}"
 MAX_VUS="${MAX_VUS:-1000}"
 TRANSPORT_RETRIES="${TRANSPORT_RETRIES:-0}"
+POLL="${POLL:-1}"
+POLL_INTERVAL_MS="${POLL_INTERVAL_MS:-1000}"
+POLL_TIMEOUT_MS="${POLL_TIMEOUT_MS:-30000}"
 
 if [[ ! "$RUN_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
   echo 'RUN_ID must be a unique UUID' >&2
   exit 2
 fi
 
-export COORDINATOR_URL RUN_ID RATE DURATION LOCATIONS MAX_VUS TRANSPORT_RETRIES
+export COORDINATOR_URL RUN_ID RATE DURATION LOCATIONS MAX_VUS TRANSPORT_RETRIES POLL POLL_INTERVAL_MS POLL_TIMEOUT_MS
 export ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN INVENTORY_LOCATION_SERVICE_TOKEN
 if [[ ! "$RATE" =~ ^[0-9]+$ ]] || (( RATE < 1 )); then
   echo 'RATE must be a positive integer' >&2
@@ -58,7 +61,8 @@ if [[ -n "${K6_CPUS:-}" ]]; then k6_docker_args+=(--cpus "$K6_CPUS"); fi
 if [[ -n "${K6_MEMORY:-}" ]]; then k6_docker_args+=(--memory "$K6_MEMORY"); fi
 printf 'k6_container_cpus=%s k6_container_memory=%s\n' \
   "${K6_CPUS:-unlimited}" "${K6_MEMORY:-unlimited}"
-printf 'idempotent_transport_retries=%s\n' "$TRANSPORT_RETRIES"
+printf 'idempotent_transport_retries=%s poll=%s poll_interval_ms=%s poll_timeout_ms=%s\n' \
+  "$TRANSPORT_RETRIES" "$POLL" "$POLL_INTERVAL_MS" "$POLL_TIMEOUT_MS"
 set +e
 docker run "${k6_docker_args[@]}" \
   --add-host host.docker.internal:host-gateway \
@@ -71,6 +75,9 @@ docker run "${k6_docker_args[@]}" \
   -e LOCATIONS \
   -e MAX_VUS \
   -e TRANSPORT_RETRIES \
+  -e POLL \
+  -e POLL_INTERVAL_MS \
+  -e POLL_TIMEOUT_MS \
   -v "$repo_root/load-tests/distributed-coordinator.js:/scenario.js:ro" \
   -v "$output_dir:/results" \
   "$k6_image" run --summary-export "/results/coordinator-${RUN_ID}-summary.json" /scenario.js

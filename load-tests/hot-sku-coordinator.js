@@ -25,6 +25,10 @@ const DURATION = __ENV.DURATION || '20s';
 const PRE_VUS = 300;
 const MAX_VUS = 3000;
 const SUMMARY_FILE = __ENV.SUMMARY_FILE;
+// 1이면 202 응답 뒤 workflow가 terminal이 될 때까지 polling한다. 기본은 submit 처리량 측정.
+const POLL = __ENV.POLL === '1';
+const POLL_INTERVAL_MS = Number(__ENV.POLL_INTERVAL_MS || '1000');
+const POLL_TIMEOUT_MS = Number(__ENV.POLL_TIMEOUT_MS || '30000');
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 for (const [name, value] of Object.entries({
@@ -94,6 +98,25 @@ function skuIdFor() {
   return `hot-coordinator-${RUN_ID}`;
 }
 
+function pollWorkflow(baseUrl, workflowId) {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    sleep(POLL_INTERVAL_MS / 1000);
+    const response = http.get(`${baseUrl}/${workflowId}`, {
+      headers: coordinatorHeaders,
+      tags: { phase: 'measure', operation: 'coordinator-poll' },
+    });
+    if (response.status !== 200) continue;
+    try {
+      const body = response.json();
+      if (body.status === 'RESERVED' || body.status === 'FAILED' || body.status === 'NEEDS_REVIEW') return body;
+    } catch (_) {
+      // retry until timeout
+    }
+  }
+  return null;
+}
+
 function readStock(skuId) {
   const response = http.get(stockUrl(skuId), { headers: inventoryHeaders, tags: { phase: 'teardown', operation: 'stock-read' } });
   if (response.status !== 200) return null;
@@ -136,14 +159,25 @@ export default function (seed) {
       items: [{ sellerId: SELLER_ID, skuId: seed.skuId, quantity: 1 }],
     }],
   });
-  const response = http.post(COORDINATOR_TARGETS[(__VU + __ITER) % COORDINATOR_TARGETS.length], body, {
+  const target = COORDINATOR_TARGETS[(__VU + __ITER) % COORDINATOR_TARGETS.length];
+  const response = http.post(target, body, {
     headers: { ...coordinatorHeaders, 'Idempotency-Key': `${RUN_ID}-g${GENERATOR_ID}-${__VU}-${__ITER}` },
     tags: { phase: 'measure', operation: 'coordinator-submit' },
   });
   (statusCounters.get(response.status) || otherStatus).add(1);
   const latency = response.timings.duration;
   allLatency.add(latency);
-  if (response.status === 200 || response.status === 201) {
+  if (response.status === 202 && POLL) {
+    let terminal = null;
+    try {
+      terminal = pollWorkflow(target, response.json().workflowId);
+    } catch (_) {
+      terminal = null;
+    }
+    if (terminal && terminal.status === 'RESERVED') reservedLatency.add(latency);
+    else if (terminal && (terminal.status === 'FAILED' || terminal.status === 'NEEDS_REVIEW')) rejectedLatency.add(latency);
+    else otherLatency.add(latency);
+  } else if (response.status === 200 || response.status === 201) {
     reservedLatency.add(latency);
   } else if (response.status === 409) {
     rejectedLatency.add(latency);
