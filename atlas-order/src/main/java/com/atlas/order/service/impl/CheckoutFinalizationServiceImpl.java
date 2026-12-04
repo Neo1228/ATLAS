@@ -12,6 +12,7 @@ import com.atlas.order.model.OrderState;
 import com.atlas.order.persistence.entity.BuyerCheckout;
 import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.repository.BuyerCheckoutRepository;
+import com.atlas.order.repository.CheckoutFinalizerLeaseRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CartService;
@@ -53,6 +54,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
 
     private final LocationReservationService coordinator;
     private final BuyerCheckoutRepository checkouts;
+    private final CheckoutFinalizerLeaseRepository leases;
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
     private final CartService carts;
@@ -66,10 +68,12 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
 
     public CheckoutFinalizationServiceImpl(LocationReservationService coordinator,
             BuyerCheckoutRepository checkouts, OrderRepository orders, OrderItemRepository orderItems,
+            CheckoutFinalizerLeaseRepository leases,
             CartService carts, SellerCouponService sellerCoupons, CheckoutPaymentService checkoutPayments,
             PlatformTransactionManager transactionManager, Clock clock) {
         this.coordinator = Objects.requireNonNull(coordinator);
         this.checkouts = Objects.requireNonNull(checkouts);
+        this.leases = Objects.requireNonNull(leases);
         this.orders = Objects.requireNonNull(orders);
         this.orderItems = Objects.requireNonNull(orderItems);
         this.carts = Objects.requireNonNull(carts);
@@ -205,9 +209,10 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     public int finalizeDue(int batchSize) {
         if (batchSize < 1) throw new IllegalArgumentException("Finalizer batch size must be positive");
         int finalized = 0;
-        for (BuyerCheckout pending : checkouts.findByStateOrderByCreatedAtAsc(
-                BuyerCheckoutState.RESERVATION_PENDING, Limit.of(batchSize))) {
-            UUID checkoutId = pending.checkoutId();
+        UUID owner = UUID.randomUUID();
+        Instant now = clock.instant();
+        Instant leaseUntil = now.plus(Duration.ofSeconds(30));
+        for (UUID checkoutId : leases.claim("RESERVATION_PENDING", batchSize, now, leaseUntil, owner)) {
             try {
                 List<PurchaseOrder> children = transactions.execute(status ->
                         orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId));
@@ -221,15 +226,18 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
                 finalized++;
             } catch (RuntimeException failure) {
                 logFailure("finalize", checkoutId, failure);
+            } finally {
+                leases.release(checkoutId, owner);
             }
         }
-        for (BuyerCheckout pending : checkouts.findRemoteByState(
-                BuyerCheckoutState.CANCEL_PENDING, Limit.of(batchSize))) {
+        for (UUID checkoutId : leases.claim("CANCEL_PENDING", batchSize, now, leaseUntil, owner)) {
             try {
-                checkoutPayments.cancel(pending.checkoutId(), "reservation-recovery:" + pending.checkoutId());
+                checkoutPayments.cancel(checkoutId, "reservation-recovery:" + checkoutId);
                 finalized++;
             } catch (RuntimeException failure) {
-                logFailure("cancel", pending.checkoutId(), failure);
+                logFailure("cancel", checkoutId, failure);
+            } finally {
+                leases.release(checkoutId, owner);
             }
         }
         return finalized;
