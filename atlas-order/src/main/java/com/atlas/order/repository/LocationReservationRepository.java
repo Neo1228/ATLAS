@@ -38,15 +38,15 @@ public class LocationReservationRepository {
 
     @Transactional
     public ReservationWorkflowSnapshot save(UUID workflowId, UUID orderId, String idempotencyKey,
-            List<ReservationWorkflowLocationPlan> plans, Instant now) {
+            String callbackUrl, List<ReservationWorkflowLocationPlan> plans, Instant now) {
         int inserted = jdbc.update("""
                 INSERT INTO order_inventory_reservation_workflow (
                     workflow_id, order_id, idempotency_key, workflow_state, attempt_count,
-                    next_attempt_at, created_at, updated_at
-                ) VALUES (?, ?, ?, 'PENDING', 0, ?, ?, ?)
+                    next_attempt_at, created_at, updated_at, callback_url
+                ) VALUES (?, ?, ?, 'PENDING', 0, ?, ?, ?, ?)
                 ON CONFLICT (idempotency_key) DO NOTHING
                 """, workflowId, orderId, idempotencyKey,
-                Timestamp.from(now), Timestamp.from(now), Timestamp.from(now));
+                Timestamp.from(now), Timestamp.from(now), Timestamp.from(now), callbackUrl);
         if (inserted == 0) {
             WorkflowHeader existing = findHeaderByIdempotencyKeyForUpdate(idempotencyKey);
             return existing == null ? null : withLocations(existing);
@@ -286,12 +286,14 @@ public class LocationReservationRepository {
 
     @Transactional
     public boolean failUnadmitted(UUID workflowId, Instant now) {
-        return jdbc.update("""
+        boolean updated = jdbc.update("""
                 UPDATE order_inventory_reservation_workflow
                 SET workflow_state = 'FAILED', last_error_code = 'ADMISSION_REJECTED',
                     lease_token = NULL, lease_until = NULL, updated_at = ?
                 WHERE workflow_id = ? AND workflow_state IN (%s)
                 """.formatted(ACTIVE_WORKFLOW_STATES), Timestamp.from(now), workflowId) == 1;
+        if (updated) enqueueWebhook(workflowId, now);
+        return updated;
     }
 
     @Transactional
@@ -326,13 +328,34 @@ public class LocationReservationRepository {
     @Transactional
     public boolean finishWorkflow(UUID workflowId, UUID leaseToken,
             LocationReservationWorkflowState state, String errorCode, Instant nextAttemptAt, Instant now) {
-        return jdbc.update("""
+        boolean updated = jdbc.update("""
                 UPDATE order_inventory_reservation_workflow
                 SET workflow_state = ?, last_error_code = ?, next_attempt_at = ?,
                     lease_token = NULL, lease_until = NULL, updated_at = ?
                 WHERE workflow_id = ? AND lease_token = ?
                 """, state.name(), errorCode, Timestamp.from(nextAttemptAt), Timestamp.from(now),
                 workflowId, leaseToken) == 1;
+        if (updated && isTerminal(state)) enqueueWebhook(workflowId, now);
+        return updated;
+    }
+
+    private static boolean isTerminal(LocationReservationWorkflowState state) {
+        return state == LocationReservationWorkflowState.FAILED
+                || state == LocationReservationWorkflowState.CANCELLED
+                || state == LocationReservationWorkflowState.NEEDS_REVIEW
+                || state == LocationReservationWorkflowState.RESERVED
+                || state == LocationReservationWorkflowState.CLAIMED;
+    }
+
+    private void enqueueWebhook(UUID workflowId, Instant now) {
+        jdbc.update("""
+                INSERT INTO order_inventory_webhook_outbox (workflow_id, callback_url, workflow_state,
+                    last_error_code, delivery_state, attempts, next_attempt_at, created_at)
+                SELECT workflow_id, callback_url, workflow_state, last_error_code, 'PENDING', 0, ?, ?
+                FROM order_inventory_reservation_workflow
+                WHERE workflow_id = ? AND callback_url IS NOT NULL
+                ON CONFLICT (workflow_id) DO NOTHING
+                """, Timestamp.from(now), Timestamp.from(now), workflowId);
     }
 
     private boolean claim(UUID workflowId, UUID leaseToken, Instant now, Instant leaseUntil) {

@@ -485,6 +485,35 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
+    void callbackUrlIsEnqueuedOnlyForTerminalWorkflow() throws Exception {
+        StockAdmissionControl gate = mock(StockAdmissionControl.class);
+        when(gate.admit(anyString(), anyList())).thenReturn(false);
+        LocationReservationService service = new LocationReservationServiceImpl(repository, inventoryClient, clock,
+                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.of(gate), true);
+        String key = "webhook-" + UUID.randomUUID();
+        ReservationWorkflowResponse.LocationReservation staged = service.stage(key,
+                request(UUID.randomUUID(), allocation(LOCATION_A, "webhook-sku")),
+                "http://callback.example.test/reservations");
+        service.admit(staged.workflowId());
+
+        assertThat(jdbc.queryForObject("""
+                SELECT delivery_state || '|' || attempts FROM order_inventory_webhook_outbox
+                WHERE workflow_id = ?
+                """, String.class, staged.workflowId())).isEqualTo("PENDING|0");
+        assertThat(service.status(staged.workflowId()).status()).isEqualTo(LocationReservationWorkflowState.FAILED);
+    }
+
+    @Test
+    void invalidCallbackUrlIsRejectedBeforePersistingWorkflow() {
+        String key = "bad-webhook-" + UUID.randomUUID();
+        assertThatThrownBy(() -> coordinator.stage(key,
+                request(UUID.randomUUID(), allocation(LOCATION_A, "webhook-sku")), "file:///tmp/hook"))
+                .isInstanceOfSatisfying(OrderException.class,
+                        exception -> assertThat(exception.code()).isEqualTo(OrderException.Code.INVALID_REQUEST));
+    }
+
+    @Test
     void retryDoesNotStealAnActiveWorkflowLease() throws Exception {
         String idempotencyKey = "active-workflow-lease-" + UUID.randomUUID();
         ReservationWorkflowResponse.LocationReservation staged = coordinator.stage(idempotencyKey,

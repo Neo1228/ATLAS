@@ -6,6 +6,8 @@ atlas:
   order-inventory-reservation:
     # 기존 동기 경로 integration test는 async worker 대신 직접 process 결과를 검증한다.
     async-submit: false
+    webhook:
+      enabled: false
   security:
     jwt:
       allow-ephemeral-key: true

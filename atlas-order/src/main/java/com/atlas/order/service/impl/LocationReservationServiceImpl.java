@@ -18,7 +18,9 @@ import com.atlas.order.repository.LocationReservationRepository;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.LocationReservationService.ClaimOutcome;
 import com.atlas.order.service.LocationReservationService;
+import com.atlas.order.service.ReservationStatusReader;
 import com.atlas.order.service.StockAdmissionControl;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -102,11 +105,23 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         }
     }
 
+    @Autowired(required = false)
+    void setStatusReader(ReservationStatusReader statusReader) {
+        this.statusReader = statusReader;
+    }
+
     @Override
     public ReservationWorkflowResponse.LocationReservation stage(String idempotencyKey,
             LocationReservationRequest request) {
+        return stage(idempotencyKey, request, null);
+    }
+
+    @Override
+    public ReservationWorkflowResponse.LocationReservation stage(String idempotencyKey,
+            LocationReservationRequest request, String callbackUrl) {
+        validateCallbackUrl(callbackUrl);
         UUID candidateId = UUID.randomUUID();
-        ReservationWorkflowSnapshot workflow = persistIntent(candidateId, idempotencyKey, request);
+        ReservationWorkflowSnapshot workflow = persistIntent(candidateId, idempotencyKey, request, callbackUrl);
         boolean created = workflow.workflowId().equals(candidateId);
         if (created && workflow.state() == LocationReservationWorkflowState.PENDING) {
             Instant now = clock.instant();
@@ -147,13 +162,18 @@ public class LocationReservationServiceImpl implements LocationReservationServic
 
     private ReservationWorkflowSnapshot persistIntent(UUID candidateId, String idempotencyKey,
             LocationReservationRequest request) {
+        return persistIntent(candidateId, idempotencyKey, request, null);
+    }
+
+    private ReservationWorkflowSnapshot persistIntent(UUID candidateId, String idempotencyKey,
+            LocationReservationRequest request, String callbackUrl) {
         ReservationRequestNormalizer.validateIdempotencyKey(idempotencyKey);
         if (request == null || request.orderId() == null) throw invalid("Order id is required");
         List<ReservationWorkflowLocationPlan> plans = ReservationRequestNormalizer.normalize(request.allocations());
         if (plans.isEmpty()) throw invalid("At least one fulfillment location is required");
 
         ReservationWorkflowSnapshot workflow = repository.save(
-                candidateId, request.orderId(), idempotencyKey, plans, clock.instant());
+                candidateId, request.orderId(), idempotencyKey, callbackUrl, plans, clock.instant());
         if (workflow == null) throw new IllegalStateException("Inventory reservation workflow disappeared");
         if (!workflow.orderId().equals(request.orderId()) || !ReservationWorkflowPolicy.samePlans(workflow, plans)) {
             throw conflict("Idempotency key was used for different inventory reservation facts");
@@ -163,6 +183,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
 
     private final Optional<StockAdmissionControl> stockAdmission;
     private final boolean asyncSubmit;
+    private ReservationStatusReader statusReader;
 
     /** 선택 구성요소다. 없으면 모든 요청이 기존 경로를 그대로 탄다. */
 
@@ -213,7 +234,10 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     public List<ReservationWorkflowResponse.ReservationStatus> statuses(List<UUID> workflowIds) {
         if (workflowIds == null || workflowIds.isEmpty()) throw invalid("At least one workflow id is required");
         if (workflowIds.size() > 100) throw invalid("At most 100 workflow ids are allowed");
-        return repository.findStatuses(workflowIds).stream()
+        List<ReservationWorkflowStatus> statuses = statusReader == null
+                ? repository.findStatuses(workflowIds)
+                : statusReader.findAll(workflowIds).stream().map(LocationReservationServiceImpl::mapStatus).toList();
+        return statuses.stream()
                 .map(workflow -> new ReservationWorkflowResponse.ReservationStatus(workflow.workflowId(),
                         workflow.status(), workflow.updatedAt(), workflow.lastErrorCode()))
                 .toList();
@@ -221,7 +245,9 @@ public class LocationReservationServiceImpl implements LocationReservationServic
 
     @Override
     public ReservationWorkflowResponse.ReservationStatus status(UUID workflowId) {
-        ReservationWorkflowStatus workflow = repository.findStatus(workflowId);
+        ReservationWorkflowStatus workflow = statusReader == null
+                ? repository.findStatus(workflowId)
+                : mapStatus(statusReader.find(workflowId));
         if (workflow == null) throw new OrderException(OrderException.Code.NOT_FOUND,
                 "Inventory reservation workflow not found");
         return new ReservationWorkflowResponse.ReservationStatus(workflow.workflowId(), workflow.status(),
@@ -710,6 +736,26 @@ public class LocationReservationServiceImpl implements LocationReservationServic
             }
         } catch (RuntimeException exception) {
             // gate는 정본이 아니다. 정리에 실패해도 stock TTL 재시드가 치유한다.
+        }
+    }
+
+    private static ReservationWorkflowStatus mapStatus(ReservationStatusReader.Status status) {
+        if (status == null) return null;
+        return new ReservationWorkflowStatus(status.workflowId(), status.state(), status.updatedAt(),
+                status.lastErrorCode());
+    }
+
+    private void validateCallbackUrl(String callbackUrl) {
+        if (callbackUrl == null || callbackUrl.isBlank()) return;
+        if (callbackUrl.length() > 2048) throw invalid("Callback URL is too long");
+        try {
+            URI uri = URI.create(callbackUrl);
+            if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) {
+                throw invalid("Callback URL must use http or https");
+            }
+            if (uri.getHost() == null) throw invalid("Callback URL must contain a host");
+        } catch (IllegalArgumentException exception) {
+            throw invalid("Callback URL is invalid");
         }
     }
 

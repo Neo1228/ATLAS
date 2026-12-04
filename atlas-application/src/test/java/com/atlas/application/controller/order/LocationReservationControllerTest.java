@@ -57,7 +57,7 @@ class LocationReservationControllerTest {
         when(service.submit("key", null)).thenReturn(pending);
 
         ResponseEntity<ReservationWorkflowResponse.LocationReservation> response =
-                new LocationReservationController(service).reserve("key", null);
+                new LocationReservationController(service).reserve("key", null, null);
 
         assertThat(response.getStatusCode().value()).isEqualTo(202);
         assertThat(response.getHeaders().getLocation()).hasToString(
