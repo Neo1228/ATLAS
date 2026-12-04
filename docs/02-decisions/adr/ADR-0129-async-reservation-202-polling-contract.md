@@ -1,0 +1,49 @@
+# ADR-0129: 예약 생성 202와 workflow polling 계약
+
+- 상태: ✓ 확정 — 기본 async submit
+- 날짜: 2026-12-04
+- 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md), [ADR-0064](ADR-0064-order-inventory-just-in-time-lease-claims.md), [EXP-148](../../03-experiments/EXP-148-hot-sku-cpu-profile.md)
+
+## 결정
+
+`POST /api/internal/order-inventory/reservations`는 예약 의도를 저장한 뒤 **202 Accepted**와 `PENDING` workflow를 반환한다. 호출자는 `Location` header의 workflow URL을 polling해 `RESERVED`가 될 때까지 기다린다.
+
+- 202 body: `workflowId`, `status=PENDING`, `locations`(아직 원격 예약 전), `replayed`
+- 202 `Location`: `/api/internal/order-inventory/reservations/{workflowId}`
+- polling: `GET /api/internal/order-inventory/reservations/{workflowId}`
+- idempotent replay: 같은 `Idempotency-Key`는 같은 workflowId 반환. 이미 `RESERVED`면 200/201, 아직 진행 중이면 202
+- terminal: `RESERVED`, `FAILED`, `NEEDS_REVIEW`. 호출자는 `RESERVED` 전 결제·매입 시작 금지
+- 202는 실패 아님. polling 주기는 1초에서 시작해 최대 5초까지 지수 backoff, 전체 예약 대기 상한은 호출자 SLO에 맞춤
+- worker가 `PENDING`을 집어 location 예약 수행. 복구는 기존 `recovery` worker와 `/{workflowId}/reconcile` 사용
+
+## 근거
+
+- 동기 201 경로는 admitted 1,000건의 location 처리와 DB 트랜잭션이 HTTP 응답에 묶여 p99 2,061ms
+- async submit clean 2×2 2,000/s: 완료 1,997.7/s, dropped 0, p95 9.96ms, p99 109.2ms, 202 1,000, invariant true, nonterminal 0
+- location 직접 예약은 1,000건/40 VUs에서 1.7초 완료. 느린 지점은 location 자체가 아니라 HTTP와 동기 처리의 결합
+- 외부 패턴: transactional outbox, queue-based load leveling. HTTP는 의도 저장만, 원격 처리는 worker 담당
+
+## 대안
+
+| 대안 | 판단 |
+| --- | --- |
+| 동기 201 유지 | admitted burst p99가 2초를 넘어 기각 |
+| virtual threads/pool 증설 | Hikari pending 542, 286/s로 붕괴. bounded bulkhead도 1,937/s·p95 618ms로 목표 미달 |
+| DB 버킷/샤딩 | location 직접 측정에서 lock wait가 주원인이 아니어서 후순위 |
+| Redis 예약 권위 | Redis 유실·fail-open과 정합성 충돌, 미채택 |
+| 외부 queue(Kafka 등) | 현재 1,000 admitted burst에는 DB workflow outbox로 충분. 운영 확장 시 별도 결정 |
+
+## 호출자 계약
+
+1. POST 202를 받으면 `Location` 또는 body `workflowId` 저장
+2. GET을 1초 간격으로 호출하고 202/`PENDING`, `RETRY_PENDING`이면 계속 polling
+3. `RESERVED`면 각 location `expiresAt` 안에 다음 업무 시작
+4. `FAILED`/`NEEDS_REVIEW`는 terminal 실패 처리, 409 응답과 `lastErrorCode` 기록
+5. 네트워크 오류로 POST 응답을 잃으면 **같은 Idempotency-Key와 같은 body**로 재시도
+6. 취소는 workflowId로 `POST /{workflowId}/cancel`; 202면 `CANCELLED`까지 같은 polling 적용
+
+## 결과
+
+- 기본값 `atlas.order-inventory-reservation.async-submit=true`
+- `201`+즉시 `RESERVED`를 기대하는 기존 내부 호출자는 202 polling으로 전환
+- 테스트 profile은 기존 동기 경로 단위시험을 위해 `async-submit=false` 유지
