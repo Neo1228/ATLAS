@@ -248,6 +248,16 @@ public class LocationReservationRepository {
     }
 
     @Transactional
+    public boolean failUnadmitted(UUID workflowId, Instant now) {
+        return jdbc.update("""
+                UPDATE order_inventory_reservation_workflow
+                SET workflow_state = 'FAILED', last_error_code = 'ADMISSION_REJECTED',
+                    lease_token = NULL, lease_until = NULL, updated_at = ?
+                WHERE workflow_id = ? AND workflow_state IN (%s)
+                """.formatted(ACTIVE_WORKFLOW_STATES), Timestamp.from(now), workflowId) == 1;
+    }
+
+    @Transactional
     public boolean updateLocation(UUID workflowId, UUID leaseToken, UUID fulfillmentLocationId,
             LocationReservationState state, UUID reservationId, Instant remoteExpiresAt,
             String errorCode, Instant now) {

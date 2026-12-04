@@ -18,6 +18,9 @@ public interface LocationReservationService {
 
     ReservationWorkflowResponse.LocationReservation find(UUID workflowId);
 
+    /** checkout이 저장한 workflow에 admission gate를 적용한다. 거절되면 workflow를 FAILED로 전환한다. */
+    void admit(UUID workflowId);
+
     /** polling 전용 최소 상태. 전체 위치·item 조회 없이 header만 읽는다. */
     ReservationWorkflowResponse.ReservationStatus status(UUID workflowId);
 
