@@ -1,0 +1,58 @@
+# EXP-150: hot-sku polling k6 메모리 한계
+
+- 상태: ◐ 1차 측정 — 3g→6g 개선, 2,000/s 완료 미달
+- 날짜: 2026-12-04
+- 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md), [EXP-149](EXP-149-status-polling-and-observability-overhead.md)
+
+## 목적
+
+- 5초 polling 2,000/s에서 앱 CPU, Hikari, gate와 k6 VU/메모리 병목 분리
+- k6 메모리 상한 3g→6g의 dropped, p95 변화 확인
+
+## 조건
+
+- 2×2 2,000/s, 60s, `POLL=1`, `POLL_INTERVAL_MS=5000`, `MAX_VUS=6000`, `GATE=redis`, app 3 CPU, Hikari 10, stock 1,000
+- 같은 Docker network의 Prometheus 2s scrape, 공식 image renderer panel 캡처
+
+## 결과
+
+| arm | k6 메모리 | iterations | dropped | 완료/s | p95 | p99 | 202 | 409 | 503 | Hikari pending max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline | 3g | 100,428 | 19,580 | 1,180 | 1,963.5ms | 3,206.9ms | 1,826 | 96,714 | 31 | 21 |
+| memory | 6g | 108,936 | 11,018 | 1,298 | 461.0~547.1ms | 2,644.0~3,060.8ms | 1,209 | 107,714 | 13 | 0 |
+
+- baseline k6 `vusMax` 1,404, 6g 757~1,114, dropped 19,580→11,018, p95 1.96s→0.46~0.55s
+- 앱 CPU 두 arm 약 60%, baseline Hikari pending 21→6g 0. 5초 polling 1차 병목은 앱 CPU가 아니라 k6 VU/메모리와 202 처리 구간의 DB 대기
+- pool 20 arm p95 32~33s, gate command timeout 1s arm p95 24~26s로 악화, 용량 근거에서 제외
+- stock 1,000에서 409 다수는 정상, 202는 admitted 1,000을 소폭 초과, fail-open 증폭은 baseline에서 관측
+
+## GUI 캡처
+
+- baseline Hikari pending 21, max 10
+- 6g Hikari pending 0, max 10
+- 3g/6g RPS 2,000 req/s plateau, 202 초반 200/s, 이후 409 우세
+
+![baseline Hikari](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1002/hot-sku-baseline-hikari.png)
+
+![6g Hikari](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1002/hot-sku-mem6-hikari.png)
+
+![baseline RPS](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1002/hot-sku-baseline-rps.png)
+
+![6g RPS](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1002/hot-sku-mem6-rps.png)
+
+## 변경
+
+- hot-sku runner: `POLL=1`이고 `K6_MEM_LIMIT` 미설정이면 `6g` 기본
+- 3g 기본은 VU를 약 1,400에서 막아 5초 polling dropped 증가
+
+## 한계
+
+- 각 arm 1회, 같은 호스트에서 앱, DB, k6 공유
+- 6g도 완료 1,298/s로 2,000/s 미달, 남은 dropped는 5초 polling VU 점유와 202 전환 구간 DB 대기
+- Grafana 패널은 실제 화면, 현재 arm 직접 캡처
+
+## 다음
+
+1. batch status 또는 terminal webhook으로 202당 VU 점유 제거
+2. status polling과 worker write의 DB pool 분리
+3. fail-open 202를 503/retry로 바꾸는 계약 검토
