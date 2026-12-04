@@ -339,6 +339,9 @@ atlas:
       # 요청·복구 worker가 공유하는 location HTTP 동시 호출 상한. 0이면 비활성.
       max-concurrent-calls: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_BULKHEAD_MAX_CONCURRENT_CALLS:0}
       wait: ${ATLAS_INTERNAL_RESERVATION_BULKHEAD_WAIT:PT0.5S}
+    admission-gate:
+      # gate 장애를 202 통과로 바꾸지 않고 503/retry로 거절한다. 명시적으로 true인 경우에만 fail-open.
+      fail-open: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:false}
     service-token: ${INVENTORY_LOCATION_SERVICE_TOKEN:}
     location-endpoints: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS:}
     connect-timeout: 250ms

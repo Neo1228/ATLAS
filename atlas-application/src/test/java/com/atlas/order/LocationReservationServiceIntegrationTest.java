@@ -468,6 +468,23 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
+    void batchStatusReadsMultipleWorkflowsInOneQuery() throws Exception {
+        LocationReservationService service = new LocationReservationServiceImpl(repository, inventoryClient, clock,
+                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.empty(), true);
+        ReservationWorkflowResponse.LocationReservation first = service.stage("batch-first-" + UUID.randomUUID(),
+                request(UUID.randomUUID(), allocation(LOCATION_A, "batch-sku")));
+        ReservationWorkflowResponse.LocationReservation second = service.stage("batch-second-" + UUID.randomUUID(),
+                request(UUID.randomUUID(), allocation(LOCATION_A, "batch-sku")));
+        service.admit(first.workflowId());
+        service.admit(second.workflowId());
+
+        assertThat(service.statuses(List.of(first.workflowId(), second.workflowId())))
+                .extracting(ReservationWorkflowResponse.ReservationStatus::workflowId)
+                .containsExactlyInAnyOrder(first.workflowId(), second.workflowId());
+    }
+
+    @Test
     void retryDoesNotStealAnActiveWorkflowLease() throws Exception {
         String idempotencyKey = "active-workflow-lease-" + UUID.randomUUID();
         ReservationWorkflowResponse.LocationReservation staged = coordinator.stage(idempotencyKey,

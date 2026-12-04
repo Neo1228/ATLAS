@@ -2,6 +2,7 @@ package com.atlas.application.controller.order;
 
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.order.dto.request.LocationReservationRequest;
+import com.atlas.order.dto.request.ReservationStatusesRequest;
 import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.model.LocationReservationWorkflowState;
 import jakarta.validation.Valid;
@@ -68,6 +69,13 @@ public class LocationReservationController {
     @GetMapping("/{workflowId}/status")
     public ReservationWorkflowResponse.ReservationStatus status(@PathVariable UUID workflowId) {
         return coordinator.status(workflowId);
+    }
+
+    /** 여러 workflow를 한 번에 polling한다. 개별 GET을 batch로 묶어 VU/요청 수를 줄인다. */
+    @PostMapping("/statuses")
+    public List<ReservationWorkflowResponse.ReservationStatus> statuses(
+            @RequestBody ReservationStatusesRequest request) {
+        return coordinator.statuses(request.workflowIds());
     }
 
     @PostMapping("/{workflowId}/reconcile")
