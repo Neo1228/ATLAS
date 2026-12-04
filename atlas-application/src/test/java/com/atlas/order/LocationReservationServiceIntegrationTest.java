@@ -446,10 +446,33 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
+    void stagedWorkflowWaitsForAdmissionReleaseBeforeRecoveryClaimsIt() throws Exception {
+        LocationReservationService service = new LocationReservationServiceImpl(repository, inventoryClient, clock,
+                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.empty(), true);
+        String key = "stage-grace-" + UUID.randomUUID();
+        ReservationWorkflowResponse.LocationReservation pending = service.stage(key,
+                request(UUID.randomUUID(), allocation(LOCATION_A, "grace-sku")));
+
+        assertThat(jdbc.queryForObject("""
+                SELECT next_attempt_at > now() + interval '5 seconds'
+                FROM order_inventory_reservation_workflow WHERE workflow_id = ?
+                """, Boolean.class, pending.workflowId())).isTrue();
+
+        service.admit(pending.workflowId());
+
+        assertThat(jdbc.queryForObject("""
+                SELECT next_attempt_at <= now() + interval '1 second'
+                FROM order_inventory_reservation_workflow WHERE workflow_id = ?
+                """, Boolean.class, pending.workflowId())).isTrue();
+    }
+
+    @Test
     void retryDoesNotStealAnActiveWorkflowLease() throws Exception {
         String idempotencyKey = "active-workflow-lease-" + UUID.randomUUID();
         ReservationWorkflowResponse.LocationReservation staged = coordinator.stage(idempotencyKey,
                 request(UUID.randomUUID(), allocation(LOCATION_A, "lease-sku")));
+        coordinator.admit(staged.workflowId());
         Instant now = clock.instant();
         UUID leaseToken = repository.claimWorkflow(
                 staged.workflowId(), now, now.plusSeconds(30));
@@ -473,8 +496,10 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         String secondKey = "just-in-time-second-" + UUID.randomUUID();
         ReservationWorkflowResponse.LocationReservation first = coordinator.stage(firstKey,
                 request(UUID.randomUUID(), allocation(LOCATION_A, "jit-first")));
+        coordinator.admit(first.workflowId());
         ReservationWorkflowResponse.LocationReservation second = coordinator.stage(secondKey,
                 request(UUID.randomUUID(), allocation(LOCATION_A, "jit-second")));
+        coordinator.admit(second.workflowId());
         List<UUID> dueOrder = jdbc.queryForList("""
                 SELECT workflow_id
                 FROM order_inventory_reservation_workflow
@@ -561,8 +586,10 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         String secondKey = "poll-backoff-second-" + UUID.randomUUID();
         ReservationWorkflowResponse.LocationReservation first = coordinator.stage(firstKey,
                 request(UUID.randomUUID(), allocation(LOCATION_A, "poll-backoff-first")));
+        coordinator.admit(first.workflowId());
         ReservationWorkflowResponse.LocationReservation second = coordinator.stage(secondKey,
                 request(UUID.randomUUID(), allocation(LOCATION_A, "poll-backoff-second")));
+        coordinator.admit(second.workflowId());
         List<UUID> dueOrder = jdbc.queryForList("""
                 SELECT workflow_id
                 FROM order_inventory_reservation_workflow
@@ -595,6 +622,7 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     void expiredLeaseCannotBeRenewedByItsOldToken() {
         ReservationWorkflowResponse.LocationReservation staged = coordinator.stage("expired-lease-" + UUID.randomUUID(),
                 request(UUID.randomUUID(), allocation(LOCATION_A, "expired-lease-sku")));
+        coordinator.admit(staged.workflowId());
         Instant now = clock.instant();
         UUID firstLease = repository.claimWorkflow(staged.workflowId(), now, now.plusSeconds(1));
         assertThat(firstLease).isNotNull();

@@ -234,6 +234,23 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
     }
 
     @Test
+    void needsReviewWorkflowDoesNotKeepCheckoutAtTheFinalizerHead() throws Exception {
+        Fixture fixture = fixture("needs-review-head");
+        INVENTORY.enqueue(new MockResponse().setResponseCode(503));
+        CheckoutResponse pending = checkout(fixture.buyer());
+        jdbc.update("""
+                UPDATE order_inventory_reservation_workflow SET workflow_state = 'NEEDS_REVIEW'
+                WHERE workflow_id = (SELECT reservation_workflow_id FROM purchase_order WHERE checkout_id = ?)
+                """, pending.checkoutId());
+
+        finalizer.finalizeDue(10);
+
+        assertThat(checkoutState(pending.checkoutId())).isEqualTo("FAILED");
+        assertThat(orderStates(pending.checkoutId())).isEqualTo("FAILED");
+        assertThat(workflowStates(pending.checkoutId())).isEqualTo("NEEDS_REVIEW");
+    }
+
+    @Test
     void cancellationOfPendingReservationDoesNotLeaveAReservationBehind() throws Exception {
         Fixture fixture = fixture("pending-cancel");
         INVENTORY.enqueue(new MockResponse().setResponseCode(503));
