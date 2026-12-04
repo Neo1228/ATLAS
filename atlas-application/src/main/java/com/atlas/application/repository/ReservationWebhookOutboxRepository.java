@@ -1,0 +1,64 @@
+package com.atlas.application.repository;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import com.atlas.application.service.ReservationWebhookDelivery;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+@Repository
+public class ReservationWebhookOutboxRepository {
+    private final JdbcTemplate jdbc;
+
+    public ReservationWebhookOutboxRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Transactional
+    public List<ReservationWebhookDelivery> claim(int limit, Instant now, Instant leaseUntil) {
+        return jdbc.query("""
+                WITH due AS (
+                    SELECT outbox_id FROM order_inventory_webhook_outbox
+                    WHERE delivery_state IN ('PENDING', 'RETRY') AND next_attempt_at <= ?
+                    ORDER BY next_attempt_at, outbox_id
+                    LIMIT ? FOR UPDATE SKIP LOCKED
+                )
+                UPDATE order_inventory_webhook_outbox outbox
+                SET delivery_state = 'SENDING', next_attempt_at = ?
+                FROM due WHERE outbox.outbox_id = due.outbox_id
+                RETURNING outbox.outbox_id, outbox.workflow_id, outbox.callback_url,
+                          outbox.workflow_state, outbox.last_error_code, outbox.attempts
+                """, (rs, rowNum) -> new ReservationWebhookDelivery(rs.getLong("outbox_id"),
+                        rs.getObject("workflow_id", UUID.class), rs.getString("callback_url"),
+                        rs.getString("workflow_state"), rs.getString("last_error_code"), rs.getInt("attempts")),
+                Timestamp.from(now), limit, Timestamp.from(leaseUntil));
+    }
+
+    @Transactional
+    public void delivered(long outboxId, Instant now) {
+        jdbc.update("""
+                UPDATE order_inventory_webhook_outbox
+                SET delivery_state = 'DELIVERED', delivered_at = ?, last_error = NULL
+                WHERE outbox_id = ?
+                """, Timestamp.from(now), outboxId);
+    }
+
+    @Transactional
+    public void retry(long outboxId, int attempts, String error, Instant nextAttemptAt, boolean dead) {
+        jdbc.update("""
+                UPDATE order_inventory_webhook_outbox
+                SET delivery_state = ?, attempts = ?, last_error = ?, next_attempt_at = ?
+                WHERE outbox_id = ?
+                """, dead ? "DEAD" : "RETRY", attempts, truncate(error), Timestamp.from(nextAttemptAt), outboxId);
+    }
+
+    private static String truncate(String value) {
+        if (value == null) return null;
+        return value.length() <= 500 ? value : value.substring(0, 500);
+    }
+
+
+}

@@ -34,8 +34,15 @@ public class LocationReservationController {
     @PostMapping
     public ResponseEntity<ReservationWorkflowResponse.LocationReservation> reserve(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "X-Reservation-Callback-Url", required = false) String callbackUrl,
             @Valid @RequestBody LocationReservationRequest request) {
-        ReservationWorkflowResponse.LocationReservation response = coordinator.submit(idempotencyKey, request);
+        ReservationWorkflowResponse.LocationReservation response;
+        if (callbackUrl == null) {
+            response = coordinator.submit(idempotencyKey, request);
+        } else {
+            response = coordinator.stage(idempotencyKey, request, callbackUrl);
+            coordinator.admit(response.workflowId());
+        }
         if (response.status() == LocationReservationWorkflowState.RESERVED) {
             return ResponseEntity.status(response.replayed() ? HttpStatus.OK : HttpStatus.CREATED).body(response);
         }

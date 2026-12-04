@@ -342,6 +342,9 @@ atlas:
     admission-gate:
       # gate 장애를 202 통과로 바꾸지 않고 503/retry로 거절한다. 명시적으로 true인 경우에만 fail-open.
       fail-open: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:false}
+    status-read:
+      max-pool-size: ${ATLAS_RESERVATION_STATUS_POOL_MAX:5}
+      connection-timeout: PT1S
     service-token: ${INVENTORY_LOCATION_SERVICE_TOKEN:}
     location-endpoints: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS:}
     connect-timeout: 250ms
