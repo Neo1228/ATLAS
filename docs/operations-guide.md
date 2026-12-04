@@ -490,7 +490,7 @@ java -jar atlas-application/build/libs/atlas-application.jar
   - 자동 해제 불가: `409`(`NEEDS_REVIEW`)
 
 - 흐름: checkout을 `RESERVATION_PENDING`으로 저장하고 admission gate를 적용, `async-submit=true`(기본)면 원격 예약을 recovery worker에 맡기고 요청은 즉시 반환, `false`면 finalizer가 같은 요청에서 원격 예약을 완료, 모든 원격 예약 확인 시 `RESERVED`
-- finalizer 복구: workflow mapping 없이 남은 checkout은 재시도 불가로 보고 checkout·order를 `FAILED`로 정리, `NEEDS_REVIEW` workflow도 주문을 `FAILED`로 닫아 queue head 점유 방지, 한 checkout의 예외가 같은 poll의 다른 checkout 차단을 방지
+- finalizer 복구: `FOR UPDATE SKIP LOCKED` lease로 오래된 checkout을 회수하고, workflow mapping 없는 checkout은 `FAILED`로 정리, `NEEDS_REVIEW` workflow도 주문을 `FAILED`로 닫아 queue head 점유 방지, 한 checkout의 예외가 같은 poll의 다른 checkout 차단을 방지
 - 결제: PayPal 승인까지만 진행한 뒤 모든 원격 예약을 claim하고 매입
 - claim 거절: 만료, 취소면 매입하지 않고 승인 void
 - claim 불확실: 승인 상태 유지, payment recovery가 다시 확인

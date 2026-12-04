@@ -18,6 +18,7 @@
 - worker가 `PENDING`을 집어 location 예약 수행. 복구는 기존 `recovery` worker와 `/{workflowId}/reconcile` 사용
 - buyer checkout도 `async-submit=true`(기본)면 reservation intent만 commit하고 `RESERVATION_PENDING`으로 반환하고, 원격 fan-out은 recovery worker가 수행하며, `false`면 finalizer가 요청 안에서 동기 실행
 - checkout commit 뒤 admission gate를 한 번 적용하고, gate 거절 시 workflow를 `ADMISSION_REJECTED`/`FAILED`로 전환하고 원격 호출 미생성
+- finalizer는 `SKIP LOCKED` lease로 checkout을 하나씩 회수하고, terminal이 아닌 workflow는 다음 poll로 이월
 - stage는 `next_attempt_at`을 10초 미루고, gate 통과 시 즉시 복원. commit과 gate 사이 worker claim 경합 방지
 
 ## 근거
