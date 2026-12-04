@@ -26,6 +26,20 @@
 | status·gauge 적용 후 | 3 | 3.55→10.58 | 1,464.2 | 26,947 | 2,639 | 90,415 | 0 | 1,300.0 / 1,869.2ms | 23 | 1,639 | 0 | clean load, 목표 미달 |
 | status·gauge 적용 후 | 4 | 4.35→7.33 | 1,710.5 | 17,078 | 3,174 | 99,732 | 18 | 512.7 / 1,333.0ms | 1 | 2,192 | 0 | clean load, 목표 미달 |
 
+## 기존 GUI 캡처
+
+현재 status/gauge 변경 런은 harness에 Grafana가 없어 새 캡처가 없다. 아래는 status endpoint 적용 전 같은 hot path를 본 기존 캡처다. 현재 수치의 직접 증거가 아니라 어떤 패널을 봐야 하는지 보여 주는 참고 자료다.
+
+- async 2,000/s 기준 화면: HTTP RPS 2,000, 409 우세, Hikari pending 0, gate rejected
+- bulkhead 80 진단 화면: 2,000/s 구간의 503 spike와 Hikari pending/active 25
+- polling 진단 화면: Hikari active 약 25, gate admitted/fail_open/rejected
+
+![async 2,000/s 기준](evidence/pr-999/gui-async-2k.png)
+
+![bulkhead 80 진단](evidence/pr-999/gui-bulk80-2k.png)
+
+![polling 진단](evidence/pr-999/gui-diag-admitted.png)
+
 ## 해석
 
 - status 조회와 gauge 캐시로 완료율 279/s→1,464~1,710/s, p99 12.0s→1.3~1.9s
