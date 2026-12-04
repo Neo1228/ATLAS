@@ -44,6 +44,7 @@ public class LocationRestockServiceImpl implements LocationRestockService {
     private final Duration baseBackoff;
     private final Duration maxBackoff;
     private final int maxAttempts;
+    private final GaugeSnapshot oldestDueSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
 
     public LocationRestockServiceImpl(LocationReservationRepository workflows,
             LocationRestockRepository restocks, LocationClient inventory, Clock clock,
@@ -160,7 +161,7 @@ public class LocationRestockServiceImpl implements LocationRestockService {
 
     @Override
     public double oldestDueAgeSeconds() {
-        return restocks.oldestDueAgeSeconds(clock.instant());
+        return oldestDueSnapshot.get(() -> restocks.oldestDueAgeSeconds(clock.instant()));
     }
 
     @Override

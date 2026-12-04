@@ -64,6 +64,12 @@ public class LocationReservationController {
         return coordinator.find(workflowId);
     }
 
+    /** polling 전용 최소 상태. terminal 전환 감시에 전체 workflow 조회를 쓰지 않는다. */
+    @GetMapping("/{workflowId}/status")
+    public ReservationWorkflowResponse.ReservationStatus status(@PathVariable UUID workflowId) {
+        return coordinator.status(workflowId);
+    }
+
     @PostMapping("/{workflowId}/reconcile")
     public ResponseEntity<ReservationWorkflowResponse.LocationReservation> reconcile(@PathVariable UUID workflowId) {
         ReservationWorkflowResponse.LocationReservation response = coordinator.retry(workflowId);

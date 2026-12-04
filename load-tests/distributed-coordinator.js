@@ -138,7 +138,7 @@ function pollWorkflow(workflowId) {
   const deadline = Date.now() + POLL_TIMEOUT_MS;
   while (Date.now() < deadline) {
     sleep(POLL_INTERVAL_MS / 1000);
-    const response = http.get(`${COORDINATOR_URL}/${workflowId}`, {
+    const response = http.get(`${COORDINATOR_URL}/${workflowId}/status`, {
       headers: coordinatorHeaders,
       tags: { phase: 'measure', operation: 'coordinator-poll' },
     });

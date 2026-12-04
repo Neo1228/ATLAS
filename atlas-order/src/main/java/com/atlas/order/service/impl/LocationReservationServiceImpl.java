@@ -17,6 +17,7 @@ import com.atlas.order.persistence.projection.ReservationWorkflowLease;
 import com.atlas.order.persistence.projection.ReservationWorkflowLocationPlan;
 import com.atlas.order.persistence.projection.ReservationWorkflowLocationSnapshot;
 import com.atlas.order.persistence.projection.ReservationWorkflowSnapshot;
+import com.atlas.order.persistence.projection.ReservationWorkflowStatus;
 import com.atlas.order.repository.LocationReservationRepository;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.LocationReservationService.ClaimOutcome;
@@ -59,6 +60,9 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     private final Duration maxRetryDelay;
     private final Duration minimumReservationRemaining;
     private final int maxAttempts;
+    private final GaugeSnapshot needsReviewSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
+    private final GaugeSnapshot needsReviewClaimedSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
+    private final GaugeSnapshot oldestDueSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
 
     public LocationReservationServiceImpl(LocationReservationRepository repository,
             LocationClient inventory,
@@ -189,6 +193,15 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     }
 
     @Override
+    public ReservationWorkflowResponse.ReservationStatus status(UUID workflowId) {
+        ReservationWorkflowStatus workflow = repository.findStatus(workflowId);
+        if (workflow == null) throw new OrderException(OrderException.Code.NOT_FOUND,
+                "Inventory reservation workflow not found");
+        return new ReservationWorkflowResponse.ReservationStatus(workflow.workflowId(), workflow.status(),
+                workflow.updatedAt(), workflow.lastErrorCode());
+    }
+
+    @Override
     public ReservationWorkflowResponse.LocationReservation retry(UUID workflowId) {
         ReservationWorkflowSnapshot workflow = repository.findByWorkflowId(workflowId);
         if (workflow == null) throw new OrderException(OrderException.Code.NOT_FOUND,
@@ -302,12 +315,13 @@ public class LocationReservationServiceImpl implements LocationReservationServic
 
     @Override
     public long needsReviewCount(boolean claimedResidual) {
-        return repository.countNeedsReview(claimedResidual);
+        GaugeSnapshot snapshot = claimedResidual ? needsReviewClaimedSnapshot : needsReviewSnapshot;
+        return (long) snapshot.get(() -> repository.countNeedsReview(claimedResidual));
     }
 
     @Override
     public double oldestDueAgeSeconds() {
-        return repository.oldestDueAgeSeconds(clock.instant());
+        return oldestDueSnapshot.get(() -> repository.oldestDueAgeSeconds(clock.instant()));
     }
 
     @Override

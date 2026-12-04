@@ -12,6 +12,7 @@ import com.atlas.payment.model.WebhookRetryFailure;
 import com.atlas.payment.service.PayPalWebhookRetryService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -28,7 +29,7 @@ class PayPalWebhookRetryWorkerMetricsTest {
     private final PayPalWebhookRetryService retries = mock(PayPalWebhookRetryService.class);
     private final PayPalWebhookService webhooks = mock(PayPalWebhookService.class);
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-    private final PayPalWebhookRetryWorker worker = new PayPalWebhookRetryWorker(retries, webhooks, meters);
+    private final PayPalWebhookRetryWorker worker = new PayPalWebhookRetryWorker(retries, webhooks, meters, Duration.ofSeconds(15));
 
     @Test
     void recordsSuccessfulEmptyPollAsZeroClaims() {
