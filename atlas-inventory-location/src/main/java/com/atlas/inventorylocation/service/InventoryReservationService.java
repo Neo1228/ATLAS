@@ -85,9 +85,10 @@ public class InventoryReservationService {
         if (request == null || request.orderId() == null) throw invalid("Order id is required");
         List<LocationReservationItemRecord> items = normalize(request.items());
         Instant now = clock.instant();
+        Instant expiresAt = now.plus(reservationTtl);
         UUID reservationId = UUID.randomUUID();
         int inserted = repository.insertReservation(reservationId, fulfillmentLocationId, request.orderId(),
-                idempotencyKey, now, now.plus(reservationTtl));
+                idempotencyKey, now, expiresAt);
         if (inserted == 0) {
             LocationReservationRecord prior = repository.findByIdempotencyKeyForUpdate(
                     fulfillmentLocationId, idempotencyKey);
@@ -107,18 +108,22 @@ public class InventoryReservationService {
             return response(prior, true);
         }
 
+        // 재고 행 UPDATE는 마지막에 둔다. 이 UPDATE가 잡는 row lock을 commit까지 최소 시간만 유지해
+        // 같은 SKU의 동시 예약이 item insert·재조회 뒤에 직렬화되지 않게 한다.
+        for (LocationReservationItemRecord item : items) {
+            repository.insertItem(reservationId, item.sellerId(), item.skuId(), item.quantity());
+        }
         for (LocationReservationItemRecord item : items) {
             if (repository.reserveAvailable(fulfillmentLocationId, item.sellerId(), item.skuId(), item.quantity()) != 1) {
                 throw new InventoryLocationException(InventoryLocationException.Code.INSUFFICIENT_STOCK,
                         "Insufficient available stock for SKU " + item.skuId());
             }
         }
-        for (LocationReservationItemRecord item : items) {
-            repository.insertItem(reservationId, item.sellerId(), item.skuId(), item.quantity());
-        }
-        LocationReservationRecord created = repository.find(fulfillmentLocationId, reservationId);
-        if (created == null) throw new IllegalStateException("Created reservation disappeared");
-        return response(created, false);
+        List<LocationResponse.Reservation.Item> responseItems = items.stream()
+                .map(item -> new LocationResponse.Reservation.Item(item.sellerId(), item.skuId(), item.quantity()))
+                .toList();
+        return new LocationResponse.Reservation(reservationId, fulfillmentLocationId, request.orderId(), idempotencyKey,
+                LocationReservationStatus.RESERVED, responseItems, now, expiresAt, false);
     }
 
     @Transactional
