@@ -70,7 +70,23 @@ public class LocationReservationServiceImpl implements LocationReservationServic
             Duration minimumReservationRemaining,
             int maxAttempts,
             Optional<StockAdmissionControl> stockAdmission) {
+        this(repository, inventory, clock, transactionManager, leaseDuration, baseRetryDelay, maxRetryDelay,
+                minimumReservationRemaining, maxAttempts, stockAdmission, false);
+    }
+
+    public LocationReservationServiceImpl(LocationReservationRepository repository,
+            LocationClient inventory,
+            Clock clock,
+            PlatformTransactionManager transactionManager,
+            Duration leaseDuration,
+            Duration baseRetryDelay,
+            Duration maxRetryDelay,
+            Duration minimumReservationRemaining,
+            int maxAttempts,
+            Optional<StockAdmissionControl> stockAdmission,
+            boolean asyncSubmit) {
         this.stockAdmission = stockAdmission;
+        this.asyncSubmit = asyncSubmit;
         this.repository = repository;
         this.inventory = inventory;
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
@@ -118,6 +134,12 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         if (terminal(workflow.state())) return response(workflow, true);
         ReservationWorkflowLease lease = attempt.lease();
         if (lease == null) return response(repository.findByWorkflowId(workflow.workflowId()), true);
+        if (asyncSubmit) {
+            Instant now = clock.instant();
+            repository.finishWorkflow(workflow.workflowId(), lease.leaseToken(),
+                    LocationReservationWorkflowState.PENDING, null, now, now);
+            return response(repository.findByWorkflowId(workflow.workflowId()), attempt.replayed());
+        }
         process(lease);
         return response(repository.findByWorkflowId(workflow.workflowId()), attempt.replayed());
     }
@@ -139,6 +161,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     }
 
     private final Optional<StockAdmissionControl> stockAdmission;
+    private final boolean asyncSubmit;
 
     /** 선택 구성요소다. 없으면 모든 요청이 기존 경로를 그대로 탄다. */
 
