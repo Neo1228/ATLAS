@@ -16,6 +16,7 @@
 - terminal: `RESERVED`, `FAILED`, `NEEDS_REVIEW`. 호출자는 `RESERVED` 전 결제·매입 시작 금지
 - 202는 실패 아님. polling 주기는 1초에서 시작해 최대 5초까지 지수 backoff, 전체 예약 대기 상한은 호출자 SLO에 맞춤
 - worker가 `PENDING`을 집어 location 예약 수행. 복구는 기존 `recovery` worker와 `/{workflowId}/reconcile` 사용
+- buyer checkout도 `async-submit=true`(기본)면 reservation intent만 commit하고 `RESERVATION_PENDING`으로 반환하고, 원격 fan-out은 recovery worker가 수행하며, `false`면 finalizer가 요청 안에서 동기 실행
 
 ## 근거
 
@@ -37,7 +38,7 @@
 ## 호출자 계약
 
 1. POST 202를 받으면 `Location` 또는 body `workflowId` 저장
-2. GET `/status`를 1초에서 최대 5초 간격으로 호출하고 `PENDING`, `RETRY_PENDING`이면 계속 polling
+2. buyer checkout이 `RESERVATION_PENDING`이면 `GET /{workflowId}/status`의 `/status`를 1초에서 최대 5초 간격으로 polling하고, `PENDING`, `RETRY_PENDING`이면 계속 polling
 3. `RESERVED`면 full GET으로 locations를 한 번 읽고 각 location `expiresAt` 안에 다음 업무 시작
 4. `FAILED`/`NEEDS_REVIEW`는 terminal 실패 처리, 409 응답과 `lastErrorCode` 기록
 5. 네트워크 오류로 POST 응답을 잃으면 **같은 Idempotency-Key와 같은 body**로 재시도

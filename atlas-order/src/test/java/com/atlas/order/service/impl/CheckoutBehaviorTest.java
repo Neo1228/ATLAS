@@ -111,7 +111,7 @@ class CheckoutBehaviorTest {
                 mock(CartService.class), mock(SellerSkuService.class), mock(SellerCouponService.class),
                 mock(InventoryService.class), mock(BuyerCheckoutRepository.class), mock(OrderRepository.class),
                 mock(OrderItemRepository.class), mock(OrderService.class), transactionManager(),
-                fixedClock(), Duration.ofMinutes(10), false, 1, 50, Duration.ofMinutes(30), Duration.ofMinutes(5),
+                fixedClock(), Duration.ofMinutes(10), false, false, 1, 50, Duration.ofMinutes(30), Duration.ofMinutes(5),
                 Duration.ofMinutes(15), Duration.ofHours(2),
                 Optional.empty(), Optional.empty(), Optional.empty(), mock(AdmissionService.class));
         String keyAcceptedByCreateButNotByReconcile = "k".repeat(222);

@@ -4,7 +4,6 @@ import com.atlas.order.exception.LocationClientException;
 import java.util.Objects;
 import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
-import org.springframework.web.context.request.RequestContextHolder;
 
 /**
  * 요청 스레드가 위치 서비스 응답을 기다리며 동시에 묶일 수 있는 호출 수의 상한(EXP-109).
@@ -12,7 +11,7 @@ import org.springframework.web.context.request.RequestContextHolder;
  * Tomcat 스레드(기본 40)를 모두 채우면 위치 서비스를 쓰지 않는 요청까지 밀린다.
  * 상한을 넘는 요청 스레드의 호출은 아무것도 보내기 전에 기다리지 않고 {@code RETRYABLE_UNKNOWN}으로 거절한다:
  * 호출 쪽이 시간 초과를 받았을 때와 같은 경로(같은 멱등 키로 다시 시도)로 수렴한다.
- * 서블릿 요청 밖의 스레드(복구 worker)는 세지도 거절하지도 않는다.
+ * 요청 스레드와 복구 worker가 같은 상한을 공유한다.
  */
 class LocationCallBulkhead {
     private final Semaphore permits;
@@ -25,7 +24,7 @@ class LocationCallBulkhead {
     }
 
     <T> T call(Supplier<T> action) {
-        if (permits == null || RequestContextHolder.getRequestAttributes() == null) return action.get();
+        if (permits == null) return action.get();
         if (!permits.tryAcquire()) {
             onRejected.run();
             throw new LocationClientException(LocationClientException.Failure.RETRYABLE_UNKNOWN,
