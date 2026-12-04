@@ -27,6 +27,9 @@ server:
       - text/xml
 
 spring:
+  threads:
+    virtual:
+      enabled: ${ATLAS_VIRTUAL_THREADS:false}
   application:
     name: atlas
   servlet:
@@ -49,6 +52,7 @@ spring:
     username: ${ATLAS_DB_USER:atlas}
     password: ${ATLAS_DB_PASSWORD:atlas-local-only}
     hikari:
+      maximum-pool-size: ${ATLAS_DB_POOL_MAX:10}
       # 커넥션 대기 상한.
       #
       # 왜 500ms 인가: 이 값이 곧 "실패를 배출하는 속도"다. Tomcat 스레드가 N개이고
@@ -327,6 +331,10 @@ atlas:
     # 단일 location으로 처리할 수 없는 SellerOrder를 여러 location에 나눠 예약한다(분할 출고).
     split-allocation-enabled: false
     api-token: ${ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN:}
+    bulkhead:
+      # virtual threads에서 요청 동시성을 DB pool 앞에서 제한한다. 0이면 비활성.
+      max-concurrent: ${ATLAS_INTERNAL_RESERVATION_MAX_CONCURRENT:0}
+      wait: ${ATLAS_INTERNAL_RESERVATION_BULKHEAD_WAIT:PT0.5S}
     service-token: ${INVENTORY_LOCATION_SERVICE_TOKEN:}
     location-endpoints: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS:}
     connect-timeout: 250ms
