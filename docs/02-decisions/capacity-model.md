@@ -197,7 +197,7 @@ batch_rate     = batch_requests ÷ poll_interval
 | 과부하 | 초기 load shedding, 우선순위 | health/checkout/polling/batch 순, 초과 시 503 + `Retry-After` |
 | 장애 용량 | 앱 N+2, 정적 예비 용량 | T2/T3에 N+2·PG failover reserve 명시 |
 | tail | hedged request, tail-tolerant | idempotent read만 검토, write hedging 금지 |
-| webhook | 2xx deadline, signature, retry | p95 ≤60초, HMAC·timestamp·replay window |
+| webhook | 2xx deadline, signature, retry | p95 ≤60초, HMAC / timestamp / replay window |
 
 ```text
 Wq / Ws ≈ ρ / (1 - ρ)

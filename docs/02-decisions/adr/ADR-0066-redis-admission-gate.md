@@ -173,6 +173,6 @@
 
 - REF-127 Google SRE: 과부하 응답 구분, 재시도 예산, client-side throttling
 - REF-131 AWS: 초기 거절과 우선순위 기반 load shedding
-- 현재: Redis gate fail-closed, command timeout 200ms, 503 반환. retry budget·`Retry-After`·route 우선순위 0
+- 현재: Redis gate fail-closed, command timeout 200ms, 503 반환. retry budget, `Retry-After`, route 우선순위 0
 - 격차: gate 장애 시 재시도 폭주, overload 응답의 클라이언트 조절 계약 부재
 - 목표: 503에 `Retry-After`, retry budget 10%, timeout·breaker 상태를 같은 window로 기록
