@@ -1,0 +1,69 @@
+# EXP-154: webhook jitter와 retry budget
+
+- 상태: ◐ 1차 구현·clean delivery 측정, retry fault path 미측정
+- 날짜: 2026-12-05
+- 관련: [EXP-153](EXP-153-webhook-delivery-and-batch-2-instance.md), [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
+
+## 목적
+
+- webhook retry의 결정적 backoff를 full jitter로 교체
+- retry budget 10%를 코드에 넣고, 초과분을 시도 횟수 증가 없이 다음 window로 이월
+- claim size를 20에서 200으로 올려 1,000건 delivery 지연 재측정
+
+## 변경
+
+- `ReservationWebhookWorker`
+  - claim size 기본 200
+  - retry budget = `max(1, ceil(claimed × 0.1))`
+  - retry delay `random(0, min(60s, 1s × 2^(attempt-1)))`
+  - budget 초과 시 `defer`로 1초 뒤 재시도, attempts 증가 0
+  - 8회 도달 시 DEAD
+- `ReservationWebhookOutboxRepository.defer`
+  - `delivery_state='RETRY'`, `next_attempt_at`만 갱신
+
+## 조건
+
+- 2,000/s, 60초, stock 1,000, app 4 CPU, PG 2 CPU, VM 10 vCPU, k6 6GiB, 2 generators
+- `CALLBACK_URL=http://webhook-sink/notify`, sink 200
+- 측정 창의 outbox 1,000건
+
+## 결과
+
+| 항목 | 값 |
+| --- | ---: |
+| submit completed | 1,970.1/s |
+| submit dropped | 1,760 |
+| submit p95 / p99 | 486.4 / 1,066.4ms |
+| app CPU max | 406% |
+| 202 / 409 | 1,000 / 117,242 |
+| outbox | 1,000 |
+| DELIVERED | 1,000 |
+| delivery p50 | 715.41ms |
+| delivery p95 | **1,235.43ms** |
+| delivery max | 1,682.03ms |
+| attempts | 0 |
+
+- EXP-153의 delivery p95 50.58초에서 1.24초로 감소
+- 원인은 full jitter가 아니라 **claim size 20→200**. 1,000건을 20건씩 50초에 걸쳐 보내던 경로를 200건 배치
+- sink가 전부 200을 반환해 retry, jitter, budget 경로는 미실행. attempts 0
+- submit은 app CPU 406% 포화로 dropped 1,760. delivery 측정은 submit과 독립
+
+## 테스트
+
+- `ReservationWebhookWorkerTest`
+  - 성공 시 DELIVERED
+  - attempt 1 full jitter가 0~1초 범위
+  - 실패 10건·budget 1건에서 1 RETRY, 9 DEFER, attempts 미증가
+
+## 한계
+
+- retry fault sink에서 jitter 분포, budget 초과, 최종 DEAD를 end-to-end 미측정
+- claim 200은 worker 1회 polling에서 최대 200 HTTP 순차 처리. 앱 CPU·webhook latency 동시 확인
+- retry budget은 poll 단위. 전체 시간창의 retry 비율을 강제하는 전역 token bucket 미해당
+- submit dropped 1,760은 clean delivery 수치와 별개
+
+## 다음
+
+1. sink가 처음 N초 500을 반환하는 fault run으로 attempts, DEFER, DEAD, jitter 분포 측정
+2. claim 200과 poll 1초에서 앱 CPU·DB pool 영향 비교
+3. 전역 retry budget이 필요하면 outbox 시도 집계를 시간창으로 추가
