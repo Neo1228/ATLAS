@@ -27,6 +27,15 @@ atomic reservation과 inventory conservation을 유지하는지 검증
 | Deadlock/timeout | 미발생 |
 | 전체 Gradle `check` + `bootJar` | 성공 / 40 suites / 202 tests / 0 failure/error/skip / 53 tasks |
 
+## 용량 가정
+
+- 프로필: `P1` / `S3`; 등록부 [exp-019](../02-decisions/capacity-claim-register.md#5-문서별-등록)
+- 프로필 불일치: Testcontainers 2 worker / pool capacity 1 기능 검증, RPS / lock 대기 미측정; `S3`의 2,000/s와 `P1` 고정 노드 부하 미해당, 실제 조건은 `P0`/`S0`
+- 조건: Seller 2명, SKU 2개, pool capacity 각 1, 서로 다른 Order 2개가 같은 두 Seller/SKU를 반대 입력 순서로 동시 예약, `CyclicBarrier(2)` 10초
+- 산정: deadlock / timeout 0건, 성공 1건 + `INSUFFICIENT_STOCK` 1건, capacity invariant `available + reserved + claimed = initialCapacity` 통과
+- 산정 2: `pg_locks` 대기 시간, RPS, latency 미측정 → lock 순서 비용의 TPS 환산 불가
+- 신뢰도: 측정(정합성, 3 tests, 202 tests 전체); 빠진 가정: 동시 order 수, multi-process coordination, 운영 capacity
+
 ## 재현 방법
 
 ```sh

@@ -19,6 +19,12 @@
   - 단일 호스트, 1~2회의 절대 처리량, p99
   - "N% 개선", 서로 다른 세션 비교
 
+## 0.1 용량 주장 프로필
+
+- [ ] RPS/TPS/server spec 주장 전에 [capacity-claim-register](../02-decisions/capacity-claim-register.md) 행 확인
+- [ ] 시나리오 `S1`–`S4`, 프로필 `P0`–`P5` 중 하나 명시
+- [ ] 측정값은 clean 조건·반복 수, 추정은 입력 가정, 목표는 운영 미검증 표시
+
 ## 1. 환경 기록 (EXP 문서 "환경" 절에 반드시)
 
 - [ ] **VM 사양**

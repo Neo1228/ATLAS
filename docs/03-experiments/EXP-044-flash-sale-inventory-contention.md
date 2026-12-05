@@ -119,6 +119,15 @@
 | Tomcat 200 : Hikari 10 | 기본값 | 20:1 비율 스레드 대기 |
 | 요청 단위 admission control 부재 | 코드 부재 | 100배 부하 그대로 수용 |
 
+## 용량 가정
+
+- 프로필: `P2` / `S3` 등록; 실제 측정 조건은 HTTP 계층 제거, 동시 구매자 8–128, 재고 50(flash-sale) / 100만(hot-row), Testcontainers PostgreSQL 18.6 단일 노드
+- 실제 노드: `P2`의 app 4 CPU/2GiB / 2,000/s offered / stock 1,000 / 5초 polling과 다름; 이 문서 수치에 `P2` 노드 스펙 미적용
+- 실측: hot-row 460→643 tps(@128), p50 264→183 ms; flash-sale 675→1,855 tps(@64), p50 79→19 ms; 서비스 경로 1회 실행
+- 산정: Little `C=λ×L`로 643×0.183≈117.7 in-flight; 관측 동시성 128과 같은 자릿수, 460×0.264≈121.4도 동일
+- 신뢰도: 측정(서비스 경로, n=1); 누락 가정: HTTP/Tomcat / 네트워크 / 다중 replica / 반복 분산
+- 상세: [capacity-claim-register#exp-044](../02-decisions/capacity-claim-register.md#5-문서별-등록)
+
 ## 참고 사례 (인도·중국 하이퍼스케일)
 
 | 사례 | 관찰 | ATLAS 적용 |

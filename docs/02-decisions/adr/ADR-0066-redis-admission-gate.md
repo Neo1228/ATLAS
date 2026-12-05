@@ -89,6 +89,15 @@
   - Redis 장애, 유실이 곧 오버셀
   - 미채택
 
+## 용량 가정
+
+- 프로필: `P2` / `S3`; 실제 EXP-060은 재고 100 / 20초 / app 3 CPU, EXP-062/063은 1,000/2,000/s 30초 / 팔당 n=3–6
+- 실제 노드: `P2`의 app 4 CPU / stock 1,000 / 60초와 불일치; 2,000/s `S3` offered와 재고 / 측정 시간이 다름
+- 실측: 1,000/s 383.0–525.0→991.3–992.2, 2,000/s 1,907.4–1,959.2, 주문당 tx 5.75–5.94→0.01–0.02, 오버셀 0
+- 산정: 거절 요청의 durable tx 제거가 포화 지점을 약 1,000→2,000/s로 이동; Redis 중지 시 189/s(breaker 없음)→595–626/s
+- 신뢰도: 측정(단일 호스트, 조건당 반복 부족); 누락 가정: 다중 Redis 노드 / 복구 후 breaker close / 오거절률
+- 상세: [capacity-claim-register#adr-0066](../capacity-claim-register.md#5-문서별-등록)
+
 ## 검증
 
 - `RedisStockAdmissionServiceTest`(실 Redis, 초기 구현 2건)
