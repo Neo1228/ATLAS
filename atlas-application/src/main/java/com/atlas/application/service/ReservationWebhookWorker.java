@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -21,13 +22,31 @@ import org.springframework.web.client.RestClient;
         havingValue = "true", matchIfMissing = true)
 public class ReservationWebhookWorker {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReservationWebhookWorker.class);
+    private static final int MAX_ATTEMPTS = 8;
+    private static final Duration RETRY_WINDOW = Duration.ofSeconds(1);
     private final ReservationWebhookOutboxRepository outbox;
     private final RestClient client;
+    private final int claimSize;
+    private final double retryBudgetRatio;
+    private final Duration retryBase;
+    private final Duration retryCap;
 
     public ReservationWebhookWorker(ReservationWebhookOutboxRepository outbox,
             @Value("${atlas.order-inventory-reservation.webhook.connect-timeout:PT1S}") Duration connectTimeout,
-            @Value("${atlas.order-inventory-reservation.webhook.read-timeout:PT3S}") Duration readTimeout) {
+            @Value("${atlas.order-inventory-reservation.webhook.read-timeout:PT3S}") Duration readTimeout,
+            @Value("${atlas.order-inventory-reservation.webhook.claim-size:200}") int claimSize,
+            @Value("${atlas.order-inventory-reservation.webhook.retry-budget-ratio:0.1}") double retryBudgetRatio,
+            @Value("${atlas.order-inventory-reservation.webhook.retry-base:PT1S}") Duration retryBase,
+            @Value("${atlas.order-inventory-reservation.webhook.retry-cap:PT1M}") Duration retryCap) {
+        if (claimSize < 1 || retryBudgetRatio < 0 || retryBudgetRatio > 1
+                || retryBase.isNegative() || retryBase.isZero() || retryCap.compareTo(retryBase) < 0) {
+            throw new IllegalArgumentException("Invalid reservation webhook retry policy");
+        }
         this.outbox = outbox;
+        this.claimSize = claimSize;
+        this.retryBudgetRatio = retryBudgetRatio;
+        this.retryBase = retryBase;
+        this.retryCap = retryCap;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
@@ -38,7 +57,9 @@ public class ReservationWebhookWorker {
             fixedDelayString = "${atlas.order-inventory-reservation.webhook.poll-interval:PT1S}")
     public void deliverDue() {
         Instant now = Instant.now();
-        List<ReservationWebhookDelivery> deliveries = outbox.claim(20, now, now.plus(Duration.ofSeconds(30)));
+        List<ReservationWebhookDelivery> deliveries = outbox.claim(claimSize, now, now.plus(Duration.ofSeconds(30)));
+        int retryBudget = retryBudget(deliveries.size());
+        int retries = 0;
         for (ReservationWebhookDelivery delivery : deliveries) {
             try {
                 client.post().uri(delivery.callbackUrl())
@@ -49,14 +70,37 @@ public class ReservationWebhookWorker {
                 outbox.delivered(delivery.outboxId(), Instant.now());
             } catch (RuntimeException failure) {
                 int attempts = delivery.attempts() + 1;
-                boolean dead = attempts >= 8;
-                Duration delay = Duration.ofSeconds(Math.min(60, 1L << Math.min(attempts, 6)));
+                if (attempts >= MAX_ATTEMPTS) {
+                    outbox.retry(delivery.outboxId(), attempts, failure.getClass().getSimpleName(),
+                            Instant.now(), true);
+                    LOGGER.warn("Reservation webhook dead outboxId={} attempts={}", delivery.outboxId(), attempts);
+                    continue;
+                }
+                if (retries >= retryBudget) {
+                    outbox.defer(delivery.outboxId(), Instant.now().plus(RETRY_WINDOW));
+                    LOGGER.warn("Reservation webhook deferred by retry budget outboxId={} budget={}",
+                            delivery.outboxId(), retryBudget);
+                    continue;
+                }
+                retries++;
+                Duration delay = fullJitter(attempts);
                 outbox.retry(delivery.outboxId(), attempts, failure.getClass().getSimpleName(),
-                        Instant.now().plus(delay), dead);
-                LOGGER.warn("Reservation webhook failed outboxId={} attempts={} dead={}",
-                        delivery.outboxId(), attempts, dead);
+                        Instant.now().plus(delay), false);
+                LOGGER.warn("Reservation webhook retry outboxId={} attempts={} delayMs={}",
+                        delivery.outboxId(), attempts, delay.toMillis());
             }
         }
+    }
+
+    private int retryBudget(int claimed) {
+        return Math.max(1, (int) Math.ceil(claimed * retryBudgetRatio));
+    }
+
+    /** Full jitter: 0..min(cap, base × 2^(attempt-1)). 같은 시각에 몰린 재시도를 분산한다. */
+    private Duration fullJitter(int attempts) {
+        long upper = Math.min(retryCap.toMillis(), retryBase.toMillis() << Math.min(attempts - 1, 10));
+        if (upper <= 0) return Duration.ZERO;
+        return Duration.ofMillis(ThreadLocalRandom.current().nextLong(upper + 1));
     }
 
     private record Payload(UUID workflowId, String status, String lastErrorCode, String occurredAt) {

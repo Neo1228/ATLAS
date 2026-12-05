@@ -55,6 +55,16 @@ public class ReservationWebhookOutboxRepository {
                 """, dead ? "DEAD" : "RETRY", attempts, truncate(error), Timestamp.from(nextAttemptAt), outboxId);
     }
 
+    /** retry budget이 소진됐을 때 시도 횟수를 올리지 않고 다음 window로 미룬다. 전달 보장은 유지한다. */
+    @Transactional
+    public void defer(long outboxId, Instant nextAttemptAt) {
+        jdbc.update("""
+                UPDATE order_inventory_webhook_outbox
+                SET delivery_state = 'RETRY', next_attempt_at = ?
+                WHERE outbox_id = ?
+                """, Timestamp.from(nextAttemptAt), outboxId);
+    }
+
     private static String truncate(String value) {
         if (value == null) return null;
         return value.length() <= 500 ? value : value.substring(0, 500);
