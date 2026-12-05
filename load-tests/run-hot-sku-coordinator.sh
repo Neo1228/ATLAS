@@ -202,12 +202,17 @@ snapshot() {
 
 run_k6() {
   local run_id="$1" rate="$2" length="$3" summary="$4" log="$5" name="$6" generator="${7:-0}"
+  # warmup은 JIT/풀 준비만 한다. callback을 붙이면 warmup outbox가 측정 창과 sink fault를 오염시킨다.
+  local callback="${CALLBACK_URL:-}"
+  if [[ "$name" == *k6-warm-* ]]; then
+    callback=""
+  fi
   dc run --no-deps -T --name "$name" \
     -e RUN_ID="$run_id" -e RATE="$rate" -e DURATION="$length" \
     -e STOCK="$stock" -e SUMMARY_FILE="/results/$summary" \
     -e GENERATOR_ID="$generator" \
     -e POLL="$poll" -e POLL_INTERVAL_MS="$poll_interval_ms" -e POLL_TIMEOUT_MS="$poll_timeout_ms" \
-    -e MAX_VUS="$max_vus" -e PRE_VUS="$pre_vus" -e CALLBACK_URL="${CALLBACK_URL:-}" \
+    -e MAX_VUS="$max_vus" -e PRE_VUS="$pre_vus" -e CALLBACK_URL="$callback" \
     -e COORDINATOR_URLS="$coordinator_urls" \
     k6 run /scenario.js >"$log" 2>&1 || true
   # k6가 요약 없이 끝날 때 원인을 남긴다. OOM으로 죽으면 OOMKilled=true, ExitCode=137이다.
