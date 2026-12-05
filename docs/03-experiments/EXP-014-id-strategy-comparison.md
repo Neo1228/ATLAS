@@ -37,7 +37,7 @@
 - OS/호스트: macOS 27.2, arm64, 하드웨어 CPU 11개, RAM 18 GiB
 - Docker Engine 29.5.2: CPU 4개, 9.69 GiB
 - PostgreSQL 컨테이너: 별도 자원 한도 미설정
-- 동시 실행: `data-lake-lab` 컨테이너, 활동 미확인으로 CPU/IO 경합 여부 미확정
+- 동시 실행: `data-lake-lab` 컨테이너, 활동 확인 없음으로 CPU/IO 경합 여부 미확정
 - PostgreSQL: 18.6 (Debian 18.6-1.pgdg13+2) / `shared_buffers=128MB` / `effective_cache_size=4GB` / `max_parallel_workers_per_gather=2` / `synchronous_commit=on` / `track_io_timing=off`
 - 데이터베이스: 격리된 `atlas_id_bench`, 기존 `atlas` DB 연결·변경 부재, SQL 전체 실행 시간 약 30초
 - 데이터셋
@@ -106,7 +106,7 @@ psql -X -v ON_ERROR_STOP=1 -d atlas_id_bench \
 - 측정 환경/표본: macOS 27.2 arm64 11 CPU/18GiB, Docker Engine `29.5.2` 4 CPU/9.69GiB, PostgreSQL `18.6` `shared_buffers=128MB`; 부모 100,000 / 자식 200,000, 삽입 / 조회 각 5회 무작위 순서
 - 가정/가설: ID 생성 / 커밋 비용 제외, 단일 세션 비동시, 자식 참조 분포 동일 — 물리 저장 / 인덱스 비용 차이가 삽입 시간 차이를 지배한다는 가설
 - 공식/재계산: 부모 인덱스 `(4,407,296 − 3,178,496) / 4,407,296 = 27.9%`; 합산 저장 `(71,991,296 − 70,713,344) / 71,991,296 = 1.8%`; 합산 처리량 `(184,479.5 − 183,503.1) / 184,479.5 = 0.5%`
-- 신뢰도/한계: 5회 원시 편차 큼, `data-lake-lab` 동시 실행으로 자원 경합 여부 미확정, 단건 조회 / 동시 부하 / WAL/checkpoint / 실제 JPA 생명주기 미측정
+- 신뢰도/한계: 5회 원시 편차 큼, `data-lake-lab` 동시 실행으로 자원 경합 여부 미확정, 단건 조회 / 동시 부하 / WAL/checkpoint / 실제 JPA 생명주기 측정 0건
 - 참조: [capacity-model](../02-decisions/capacity-model.md) §1 단위 / §4 TPC, [capacity-claim-register](../02-decisions/capacity-claim-register.md)
 
 ## 해석과 한계
@@ -123,7 +123,7 @@ psql -X -v ON_ERROR_STOP=1 -d atlas_id_bench \
 - BIGINT 하이브리드: 전체 저장 공간/처리량의 뚜렷한 우위 부재
 - 소유자: 결과와 제약 검토 후 UUIDv7 PK/공개 UUID ID 선택
 - 이 측정: 운영 환경 성능 입증·보장 범위 외
-- 미측정
+- 측정 0건
   - 애플리케이션/ORM ID 생성 비용, 키별 단건 조회 분포
   - 동시 부하, 더 큰 작업 집합
   - 지속적 WAL/checkpoint, 실제 ATLAS 엔티티/JPA 생명주기
@@ -131,3 +131,11 @@ psql -X -v ON_ERROR_STOP=1 -d atlas_id_bench \
   - PostgreSQL 18 및 Hibernate 7.4 UUIDv7 계약
   - Atkinson의 UUID 인덱스 비교(다른 작업 부하), Snowflake 키 너비/공개 ID 절충
   - 외부 자료: ATLAS 측정 근거 아님, ATLAS 측정은 EXP-014뿐
+
+## 검증 상태
+
+- 측정: 전략 3종, 부모 100,000, 자식 200,000, 삽입과 조회 각 5회, 저장 공간
+- 계산: 부모 인덱스 4,407,296 → 3,178,496 B = 27.9% 축소, 합산 저장 1.8%, 처리량 차이 0.5%
+- 가정: ID 생성과 커밋 비용 제외, 단일 세션 비동시, 자식 참조 분포 동일
+- 설계상 제외: 애플리케이션/ORM ID 생성 비용, 키별 단건 조회, 동시 부하, WAL/checkpoint, JPA 생명주기
+- 운영 게이트: 운영 성능 입증은 범위 외, capacity-model §7 참조

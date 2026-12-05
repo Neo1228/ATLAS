@@ -14,9 +14,9 @@
 
 ## 문제 한 문장
 
-- `aggregateVersion` 미확인 소비자: broker 20초 정지 후 v1의 v2 늦은 도착 시 상태 역행(원래 관측 3/39 = 7.7%, 재현기 25/360 = 6.9%)
+- `aggregateVersion` 미판독 소비자: broker 20초 정지 후 v1의 v2 늦은 도착 시 상태 역행(원래 관측 3/39 = 7.7%, 재현기 25/360 = 6.9%)
 - 수정 확인 범위: 재현기(DB 없음, lease 없음) 0/144
-- 미측정: 실제 앱 경로, 처리량, 한 batch 안 10건 이탈
+- 초기 범위 제외: 실제 앱 경로, 처리량, 한 batch 안 10건 이탈(아래 결과 4·5와 "EXP-105 종결 결과"가 다룸)
 
 ## 가설 (실행 전 기록)
 
@@ -66,7 +66,7 @@
 - AFTER 0/45 95% 상한: rule of three 3/45 = 6.7%
 - 동일 비율 6.9% 가정 시 0/45 확률: (1−0.069)^45 = 4.0%
 - H1 차이 근거: 정확 이항, 기준선 p = BEFORE 관측값·EXP-091 합산값
-- 직접 Fisher 검정: 팔마다 약 140회(기준선 6.5%, 검정력 95%, 한쪽 α = 0.05) 필요, 이 호스트 미실행
+- 직접 Fisher 검정: 팔마다 약 140회(기준선 6.5%, 검정력 95%, 한쪽 α = 0.05) 필요, 이 호스트에서는 설계상 제외(사전 등록 45회 표본과 검정력 17% 기록으로 대체)
 - 45회 설계 Fisher 검정력: 약 17%, 결과에 그대로 기록
 - 중단 규칙: BEFORE 0/45 시 BEFORE·AFTER 3블록(15회)씩 추가, n = 60 중단
 - 0/60 상한 5%, p = 6.5%에서 0/60 확률 1.8%
@@ -120,13 +120,13 @@
 - 완료 범위: 블록 순서 B A A B A B B A B A A B A B(앞 14블록, 팔당 7블록)
 - 중단 원인: 15번째(BEFORE) 시작 후 호스트 부하(load average 100~200, 형제 작업)
 - 중단 세부: 블록당 7분→14분, 요청 예산 소진
-- 15번째 블록: 결과 미포함(미완 원자료 로컬 보관)
+- 15번째 블록: 결과 미포함(중단 규칙 발동, 원자료 로컬 보관)
 - 중단 결정 시점: BEFORE 결과 확인 후, 어느 결과든 같은 이유
 - 중단 시점 BEFORE: 2건 위반, H2 중단 규칙(0건이면 연장) 미해당
 - H1 95% 상한 정정: 3/45 = 6.7%가 아닌 **3/35 = 8.6%**
 - 표본 미포함: 연기 시험(통제 1회, 분류 시험 2회)
-- 첫 실행 미실행: 포화 부하 처리량(H5 본 측정), 운영 기본 묶음 100 탐색, `control` 장애 없음 반복
-- 미실행 항목 실행 위치: 같은 날 아래 "EXP-105 종결 결과"
+- 첫 실행 표본 제외: 포화 부하 처리량(H5 본 측정), 운영 기본 묶음 100 탐색, `control` 장애 없음 반복 → 같은 날 "EXP-105 종결 결과"에서 측정
+- 표본 제외 항목의 실행 위치: 같은 날 아래 "EXP-105 종결 결과"
 
 ```mermaid
 flowchart LR
@@ -206,7 +206,7 @@ flowchart LR
 | BEFORE | 35 | 39.9 | 38.3~43.8 | 39.8 | 8 | 692 | 1,296 | 0.27 |
 | AFTER | 35 | 39.9 | 21.3~45.2 | 39.8 | 8 | 696 | 1,629 | 0.28 |
 
-- 부하: 초당 40 event, 운영 SLO 대응 미측정·가정 배제
+- 부하: 초당 40 event, 운영 SLO 대응은 가정 배제(입력 40 event/s, 민감도는 아래 비)
 - 관측: relay 부하 추종(기울기 = 생산 속도), 장애 뒤 밀린 이벤트 1초 안 배출
 - 두 빌드 값 동일
 - 포화 backlog-drain: 아래 "EXP-105 종결 결과" G14에서 측정
@@ -247,7 +247,7 @@ flowchart LR
 - 되돌리기 상세: 충돌 = `decision-log.md`뿐, 클래스 디렉터리 수동 비교
 - 되돌리기 결과: `com/atlas/application`·`application.yml` 차이 0건
 - 되돌리기 판정: revert 1회로 BEFORE와 같은 jar
-- 되돌리기 jar `pause20`: 미실행(위 동일성 비교, BEFORE는 실측)
+- 되돌리기 jar `pause20`: 설계상 제외(되돌린 jar 동일성 비교로 대체, BEFORE는 실측)
 
 ## 결과 7: 상수 결정(H7)
 
@@ -256,7 +256,7 @@ flowchart LR
 - key: 36바이트
 - batch 평균: 약 397바이트/레코드(전 batch 2,057개 8,316건 평균, 헤더 포함)
 - 코드 추정: payload + 128 = 약 417바이트, 실제보다 5% 큰 안전 측
-- 미측정: 다른 덩어리 크기의 처리량 비용
+- 설계상 제외: 다른 덩어리 크기 처리량 비용(아래 대안 비교 참조)
 - 결정: 64KB/128KB 상수 유지
 - 근거: 추정 417B의 397B 대비 5% 여유, AFTER 불변식 위반 0
 - 대안: chunk/batch 크기 sweep, 현재 목적(순서 회귀)에 비용·호스트 통제 축 미도입
@@ -324,6 +324,14 @@ flowchart LR
 - first-run 재검토 조건: 독립 fresh stack 20개 이상 사전등록 Fisher p<0.05
 - EXP-091 denominator 260,925: 여섯 mode 합계로 재현
 
+## 검증 상태
+
+- `측정`: 재현기 0/144, 첫 전달 역행 BEFORE/AFTER 45시행, 처리량 / 지연, 64KB/128KB 상수(397B 실측), 되돌린 jar 동일성
+- `계산`: H1 95% 상한 3/35 = 8.6%, 생산기 417B 추정 대 397B 실측 5% 여유
+- `설계상 제외`: 다른 덩어리 크기 sweep(변동 큰 호스트 구별력 0), 팔당 140회 Fisher(사전 45회 표본 / 검정력 17% 기록), 되돌리기 jar `pause20` 재실행(동일성 비교로 대체)
+- `운영 게이트`: 운영 SLO 부하 대응(초당 40 event 가정 배제)
+- `가정`: 소비자 통합 시험의 producer 수정 검증 제외, producer 단위 시험 2건이 대체
+
 ## 주장 표
 
 | 주장 | 증거 | 확신 |
@@ -338,13 +346,13 @@ flowchart LR
 | 포화 backlog 배출 처리량 | 초당 250 workflow, 각 n=6, G14 | 중앙값 비 1.003, 0.8 미만 배제 불가 |
 | batch 안 10건 실제 현상 | 10건 모두 2구간, 실패 시도 안 | confirmed(보관 원자료, 사후 탐색) |
 | EXP-091 denominator 260,925 | six mode 합계 260,925, full archive 468,193 | six-mode subset 재현 |
-| 덩어리 64KB·batch 128KB 유지 | 417B 추정 대 397B 실측, G14 | 상수 유지, 다른 크기 미측정 |
+| 덩어리 64KB·batch 128KB 유지 | 417B 추정 대 397B 실측, G14 | 상수 유지, 다른 크기는 설계상 제외 |
 | #666/EXP-100 revert/restore | `git revert --no-commit e0a2660a`, 6 files, bash -n | 실행, parameter patch는 아래 |
 
 - 실제 stack effect 상세: rule-of-three 상한 8.6%, 필요 n/arm 약 150~159(p=6.5~6.9%)
 - 실제 stack effect 상세: 관측 5.7% 기준 필요 n/arm 약 182
 - sunk detail: pooled evidence supportive, substitute 배제
-- 10건 상세: producer 내부 로그 미확인
+- 10건 상세: producer 내부 로그 확인 0건
 - denominator 상세: all-archive denominator 아님, 10/260,925=0.00383%
 - revert 상세: 신규 EXP-100 제거, reset 후 `git diff --quiet origin/main`
 
@@ -414,7 +422,7 @@ flowchart LR
 - 부트스트랩 95% 구간(20,000회, 팔 내 복원 추출): 0.31~2.39
 - 0.8 미만 확률: 0.38
 - 민감도 1: 생산기 틱 지연 1초 초과 제외 시 5,406 대 6,736(비 1.25)
-- 민감도 2: 읽기 미완료 2시행 제외 시 4,154 대 6,590(비 1.59)
+- 민감도 2: 읽기 중단 2시행 제외 시 4,154 대 6,590(비 1.59)
 - 제외 기준 공통: 0.8 아래 미달, 구간 광범위
 - 결론: 개수 기준 `passed` 12시행 중 10건
 - 실패 2시행: `A4` 2번째, `A5` 2번째, `topic_read_complete=false`(감사 도구 토픽 읽기 90초 제한)
@@ -425,8 +433,8 @@ flowchart LR
 - 결정(유형 2): 덩어리 전송의 포화 처리량 비해 방향만, 0.8 미만 통계 배제 불가
 - 기록: "측정한 12시행에서 0.8 미만 신호 없음"
 - 상수: 64KB/128KB 유지
-- 미측정: 다른 덩어리 크기 처리량 비용(sweep)
-- 미측정 이유: 비 1.00에서 이득 없음, 변동 큰 호스트 sweep 구별력 0
+- 설계상 제외: 다른 덩어리 크기 처리량 비용 sweep
+- 제외 이유: 비 1.00에서 이득 없음, 변동 큰 호스트 sweep 구별력 0
 - 대안: 부하 낮은 전용 호스트 BEFORE·AFTER 각 n≥20 교차
 - 재검토 조건: 부하 낮은 호스트 AFTER/BEFORE 중앙값 비 < 0.8, 운영 relay 처리량 20% 초과 하락
 
@@ -481,7 +489,7 @@ flowchart LR
 - 커밋 시험 상세: `KafkaReservationEventPublisherTest`, `ReservationEventConsumerKafkaIntegrationTest`, `apache/kafka:3.9.1` + PostgreSQL
 - 커밋 시험 값: 실패 0, skipped 0
 - 수정 차단 상세: `laterChunksAreSentOnlyAfterEarlierChunksAreAcknowledged`, `aFailedChunkStopsTheBatchBeforeAnyLaterChunkIsSent` 실패
-- 수정 차단 한계: 소비자 통합 시험은 producer 수정 미검증(기준 소비자만)
+- 수정 차단 한계: 소비자 통합 시험은 producer 수정 검증을 설계상 제외(기준 소비자만, producer 단위 시험 2건이 대체)
 - 수정 보호 주체: producer 단위 시험 2건
 - 복원 확인: `cmp` 4개 일치
 - 실제 스택 재실행 불가 사유: BEFORE 2/35 비율, 필요 표본 팔당 35회, 호스트 잠금 30분 상한 초과

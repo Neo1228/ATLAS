@@ -2,7 +2,7 @@
 
 - 상태: 채택(제안 PR, 병합은 통합 담당)
   - 범위: Sandbox 전용
-  - Live 전환 전 아래 미확인 항목 재확인
+  - Live 전환 전 아래 `운영 게이트` 항목 재확인
 - 날짜: 2026-11-25
 - 관련: [ADR-0079](ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md), [ADR-0030](ADR-0030-paypal-currency-boundary.md), [ADR-0026](ADR-0026-paypal-sandbox-payments.md)
 - 관련 실험: [EXP-094](../../03-experiments/EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md), [EXP-081](../../03-experiments/EXP-081-paypal-double-vs-sandbox.md)
@@ -11,9 +11,9 @@
 ## 문제
 
 - ADR-0079: PayPal 거절 3종의 무재시도 종결 근거 = 실제 Sandbox 관측 n=1씩과 일반 규약
-- 미확인 가정: A2(주문 생성 400, 422의 주문 미생성), A3(만료 거절 규칙)
+- 확인 대상 가정: A2(주문 생성 400, 422의 주문 미생성), A3(만료 거절 규칙)
 - 위험: 규칙 오류 시 돈이 잡힌 결제를 거절과 void로 종결
-- authorization void와 만료 webhook: 본문 미확인으로 미처리
+- authorization void와 만료 webhook: 본문은 EXP-094에서 판독, 처리 추가는 `설계상 제외`(ADR-0030: webhook만으로 상태 변경 금지)
 
 ## 결정
 
@@ -56,7 +56,7 @@
 - **처리 미추가**
   - 현재 코드: 서명 검증 뒤 미지 유형 수신 기록만, 상태 불변(실제 본문 테스트 고정)
   - 같은 사실 확인 경로: capture 거절 + 조회(요청 시점)
-  - 이득 미측정, 복구 신호로도 3회 중 1회 미도착 → 신뢰 곤란
+  - 이득은 `가정` 수준, 복구 신호로도 3회 중 1회 미도착 → 신뢰 곤란
   - ADR-0030: webhook만으로 상태 변경과 자금 이동 금지
 - 파서: 실제 `VOIDED` 본문에서 `eventType`, `resourceId`(authorization ID), `resourceStatus`, `providerOrderId` 판독(테스트)
 
@@ -110,3 +110,12 @@
 - `git revert`로 `Clock` 인자와 `hasExpired` 조건 제거 → ADR-0079의 `expired && CREATED → VOIDED` 복귀
 - migration과 플래그 부재
 - 훈련: 되돌린 코드에서 기존 PayPal 단위 테스트 14건 통과 확인(EXP-094)
+
+## 검증 상태
+
+- A2/A4/A5 규칙: `측정`, EXP-094 Sandbox 변이 14개 / 42건, 반례 0
+- A3(voided): `측정`, authorization 8개 / 16건, 단독 반례 1건 별도 방어
+- 만료 시각 조건: `측정`, 모의 헤더 n=2, 실제 만료는 `실험 후속`(EXP-094)
+- 변이 검증: `측정`, 변이 9개에서 테스트 실패 확인
+- webhook 상태 변경: `설계상 제외`, ADR-0030 원칙
+- Live 전환: `운영 게이트`, Live 자격 / 승인 전 재확인

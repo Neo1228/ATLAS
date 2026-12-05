@@ -5,6 +5,14 @@
 - 관련: [EXP-042](../../03-experiments/EXP-042-db-concurrency-guard-audit.md), [EXP-044](../../03-experiments/EXP-044-flash-sale-inventory-contention.md), [ADR-0053](ADR-0053-shared-infra-adoption-gates.md)
 - 추적: [#434](https://github.com/Neo1228/ATLAS/issues/434)
 
+## 검증 상태
+
+- 秒杀 경합 정체: `측정`(동시 구매자 8–128, tps 460 정체, p50 264ms, Testcontainers PostgreSQL 18.6)
+- 수정 효과: `측정`(hot-row tps 460→643, flash-sale 675→1,855, 1회 실행)
+- 정확성 불변식: `측정`(성공 수 = min(시도, 재고), `available ≥ 0`, `available + reserved = 재고`)
+- HTTP/Tomcat 계층: `설계상 제외`(HTTP 계층 제거, 실제 API p95 더 높음)
+- 네트워크, 복제, 다중 replica: `설계상 제외`(단일 노드, n=1, 반복 분산 없음)
+
 ## 배경
 
 ADR-0053은 공유 캐시, 브로커, 외부 락을 "측정된 병목 부재" 이유로 미도입 결정. 그 판단 근거인 EXP-042는 **최대 32 동시 클라이언트** 조건
@@ -69,7 +77,7 @@ ADR-0053 결론 **유지, 근거 강화**: "저부하 조건의 불필요"가 �
 1. **핫로우 직렬화 잔존.** 조건부 UPDATE의 단일 행 배타 락 본질, 제거 대상은 중복 직렬화. 128 동시 p50 183 ms 여전히 높은 수준
 2. **단일 행 상한 존재.** 로컬 약 600–900 tps. 초과분은 재고 분할(버킷), 사전 예약 토큰, 대기 없는 실패(`pg_try_advisory_xact_lock`) 검토 대상
 3. **HTTP 계층 미포함.** Tomcat, 필터, 직렬화 비용 제외, 실제 API p95 더 높은 수준
-4. **단일 노드와 단일 실행.** 네트워크, 복제, 다중 replica, 반복 분산 미측정
+4. **단일 노드와 단일 실행.** 네트워크, 복제, 다중 replica, 반복 분산 `설계상 제외`(n=1, 단일 노드)
 
 ## 용량 가정
 

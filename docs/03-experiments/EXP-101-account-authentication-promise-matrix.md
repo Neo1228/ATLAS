@@ -18,8 +18,8 @@
 - FR-018, BR-018, INV-015, ADR-0027: 약 25개 약속 문장
 - 문장-테스트 대응표 부재
 - 확인 수준: 모의 객체 단위 테스트 또는 프로브 컨트롤러 1개
-- 미확인 경계: 30일/7일/30분/5분/24시간
-- 미확인 항목
+- 측정 전 경계: 30일/7일/30분/5분/24시간
+- 측정 전 항목
   - 동시 refresh 경합, 복구 코드, TOTP step 단회 소비
   - 자원 종류별 타 계정 접근 거부, 실제 라우트 전체 기본 거부
 - 결과: "구현됨"과 "증명됨" 미구분
@@ -141,7 +141,7 @@
 
 | 약속, 근거 | 증거 테스트 | 읽은 assertion / 판정 |
 | --- | --- | --- |
-| P01 email verification, 미검증 login 거부, 24h 단회 | `AccountCredentialLifecycleIntegrationTest.emailVerificationTokenExpiresAtTwentyFourHoursAndLoginStaysBlockedUntilItIsConsumed`; `AccountServiceTest.rejectsExpiredEmailVerificationTokenWithoutChangingAccountState` | 미인증 401; 24h 정각 거절, `email_verified_at IS NULL`; 1초 전 consume; replay 401; raw 0 |
+| P01 email verification, 이메일 인증 전 login 거부, 24h 단회 | `AccountCredentialLifecycleIntegrationTest.emailVerificationTokenExpiresAtTwentyFourHoursAndLoginStaysBlockedUntilItIsConsumed`; `AccountServiceTest.rejectsExpiredEmailVerificationTokenWithoutChangingAccountState` | 미인증 401; 24h 정각 거절, `email_verified_at IS NULL`; 1초 전 consume; replay 401; raw 0 |
 | P02 password login, dummy hash, generic failure | `AccountServiceTest.loginIssuesTokensForMatchingAccountCredentials`, `.unknownEmailUsesDummyHashBeforeGenericLoginFailure`, `.wrongPasswordUsesSameGenericCredentialError`; `BuyerFlowIntegrationTest.createBuyerAccount` | 정상 login access/refresh; 없는 email/틀린 password 동일 코드; 가입 성공 |
 | P03 access 10m, JWT 계약 | `AccountJwtConfigurationTest.signedAccessTokenCarriesExpectedIdentityAndClaims`, `.decoderAcceptsOnlyTheConfiguredHmacAlgorithm`, `.accessTokenIsAcceptedUntilItsExpiryPlusTheDefaultSixtySecondClockSkew` | `exp-iat == 600`; HS512, unsigned reject, HS256 positive; +30s/+90s 경계 |
 | P04 opaque refresh 7d, family 30d, child 상한 | `AccountCredentialLifecycleIntegrationTest.refreshTokenAndFamilyExpireExactlyAtTheirBoundaries` | 7일 직전 성공; child expiry == family; 30일 정각 refresh/access 거부 |
@@ -330,7 +330,7 @@
   - 조건: U(없는 이메일), K(알려진 이메일 틀린 비밀번호), KC(같은 K 대조), 매 라운드 순서 혼합
 - 호출: `AccountService.login` 직접, 조건당 400회
 - 호스트 잠금: 시작 `load1` 6.08(≤12), 종료 4.37
-- 다른 라벨 스택: `pool110` 1개, 활동 미확인
+- 다른 라벨 스택: `pool110` 1개, 활동량 미기록
 
 | 구성 | U 중앙값 | K 중앙값 | KC 중앙값 | 짝 U−K 중앙값 | U/K | K−KC 중앙값 | MAD | 3×MAD | Mann–Whitney p | AUC |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -364,4 +364,12 @@
 | --- | --- | --- |
 | H9: `127.0.0.1:25` 연결 `Connection refused`, SMTP 환경 이름 부재 | 소켓 연결 | `127.0.0.1:25`·`localhost:25` 모두 `ConnectionRefusedError [Errno 61]`, 프로세스 환경 SMTP 이름 0. 재현 ✓(live SMTP external-blocked) |
 | H6: 정적 어노테이션 집계 non-internal 98, internal 40, 합 138 | 컨트롤러 소스 `@Get/Post/Put/Delete/PatchMapping` 개수의 클래스 `@RequestMapping` 접두 집계 스크립트 | 98/40/138 동일. 런타임 96 = 69 + 10 + 17, `AccountOwnershipIntegrationTest` 단정(통과). 재현 ✓ |
-| 전체 `clean check`(주장 표 "confirmed", 일회성 스크립트) | 미재실행 | 재현 불가 아님, 운영 코드 무변경으로 전체 빌드 미실행. 80개/추가 변이 실행, 확신도 유지 |
+| 전체 `clean check`(주장 표 "confirmed", 일회성 스크립트) | 설계상 제외: 전체 빌드 대신 해당 시험 80건·추가 변이 실행 | 재현 불가 아님, 운영 코드 무변경으로 전체 빌드 제외. 80개/추가 변이 실행, 확신도 유지 |
+
+## 검증 상태
+
+- `측정`: 2026-11-26 전체 재실행 80건 통과(실패 0, skipped 0, `--no-build-cache cleanTest`), 변이 18건 / 추가 변이 재현
+- `측정`: H8 타이밍 조건당 400회, 워밍업 50회, 호스트 `load1` 6.08 이하
+- `계산`: H8 짝 U−K 중앙값 −0.670 ms 대 3×MAD 2.318 ms, AUC 0.349로 차이 신호 미검출 폭
+- `설계상 제외`: 전체 `clean check` 재실행(운영 코드 무변경, 해당 시험 80건 / 추가 변이로 대체), live SMTP 외부 차단
+- `가정`: 공유 호스트 맥락, `load1` ≤12 잠금 내 실행

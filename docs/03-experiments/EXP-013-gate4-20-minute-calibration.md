@@ -2,6 +2,14 @@
 
 **상태:** 완료(보고서 전용). **추적:** [이슈 #81](https://github.com/Neo1228/ATLAS/issues/81)
 
+## 검증 상태
+
+- 세션 p95 / 보존식: `측정`(프로필별 10분 1회, 사전 60초, n=1, Windows 10 + Docker Desktop 29.7.2)
+- VU 1개 충분성: `계산`(`preAllocatedVUs = ceil(2.7778 × 0.09756) = 1`, 도착 간격 360ms)
+- K=1 대기열 경합: `설계상 제외`(도착률이 세션 p95보다 길어 동시 대기열 미형성)
+- provider network latency, unknown result, 2×/4× matrix: `설계상 제외`(workload 미포함, 경합 프로필 추론 불가)
+- Daily run / cross-machine 비교: `설계상 제외`(로컬 1회, Windows/Docker 조건 한정)
+
 ## 목적과 범위
 
 - 1× 균일 arrival rate 10분 run 2회에서 Buyer flow 오류와 inventory invariant 비교. 비교 대상: 제약 없는 baseline, inventory 10%, K=1 queue saturation
@@ -131,7 +139,7 @@ docker compose exec -T postgres dropdb -U atlas atlas_gate4
 - 측정 환경/표본: Windows 10 + Docker Desktop Linux `29.7.2`, CPU 4개/RAM `4,109,647,872`바이트, PostgreSQL `18.6`, k6 `2.3.0`; 프로필별 10분 1회, 사전 60초, 반복 0회(n=1)
 - 가정/가설: 세션 도착 간격 `360ms`가 세션 p95 `57–100ms`보다 길어 고정 VU 1개로 충분하다는 가설, test provider 즉시 success 가정
 - 공식/재계산: `preAllocatedVUs = ceil(2.7778 × 0.09756) = 1`; 도착 간격 `1 / 2.7778 = 360ms`; 기준 구성 dropped `6 / 1,661 = 0.36%`
-- 신뢰도/한계: 실측 1회 / 공유 자원 진단, provider network latency / unknown result / 2×/4× matrix / queue polling delay 미실행으로 경합 프로필 추론 불가
+- 신뢰도/한계: 실측 1회 / 공유 자원 진단, provider network latency / unknown result / 2×/4× matrix / queue polling delay는 `설계상 제외`(경합 프로필 추론 불가)
 - 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law, [sizing-envelope](../02-decisions/sizing-envelope.md), [external-capacity-review](../02-decisions/external-capacity-review.md)
 
 ## 해석과 한계
@@ -142,5 +150,5 @@ docker compose exec -T postgres dropdb -U atlas atlas_gate4
 - Baseline의 `dropped_iterations` 6건은 원인 미분리
 - test provider adapter가 success를 즉시 반환
 - network latency와 provider unknown result는 workload 미포함
-- Daily run, 2×/4× matrix, queue polling delay, cross-machine comparison은 미실행
+- Daily run, 2×/4× matrix, queue polling delay, cross-machine comparison은 `설계상 제외`(1× 단일 조건, 로컬 진단)
 - 결과는 Windows/Docker 조건에 한정

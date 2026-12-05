@@ -38,7 +38,7 @@ D-081에서 PayPal Sandbox authorization/capture/void/refund와 확인된 provid
 ## 근거 보강
 
 - **주장**: provider operation phase / `requestId` / 결과 상태를 PostgreSQL에 저장하고 `(phase, requestId, idempotencyKey)` 재요청은 기존 결과 replay, 외부 결과 선저장 후 Order/Inventory/Settlement/Fulfillment 변경은 별도 업무 transaction
-- **측정 환경/표본**: 미측정; operation 저장량, 재시도 부하, replay 비율 기록 부재; 근거는 당시 PR #129/#131 구현 기록
+- **측정 환경/표본**: 측정 0건; operation 저장량, 재시도 부하, replay 비율 기록 부재; 근거는 당시 PR #129/#131 구현 기록
 - **가정/가설**: 같은 operation 재전달이 provider에서 동일 결과를 반환한다는 전제와 idempotency key 최대 221자 가정
 - **공식/재계산**: 용량 공식 미해당; 저장 컬럼 상한 `VARCHAR(255)` − 입력 key 상한 221자 = 내부 suffix 여유 34자
 - **신뢰도/한계**: 역사 기록이며 D-081로 대체; provider call 수, timeout, unknown-result 복구는 현재 [ADR-0026](ADR-0026-paypal-sandbox-payments.md) / [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 계약과 무관
@@ -49,3 +49,11 @@ D-081에서 PayPal Sandbox authorization/capture/void/refund와 확인된 provid
 - [D-070 / D-081](../../00-governance/decision-log.md)
 - [FR-002 / FR-010 / FR-017](../../01-requirements/requirements-index.md)
 - [PR #129](https://github.com/Neo1228/ATLAS/pull/129), [PR #131](https://github.com/Neo1228/ATLAS/pull/131)
+
+## 검증 상태
+
+- 측정: 0건, operation 저장량, 재시도 부하, replay 비율 기록 부재
+- 계산: `VARCHAR(255)` − 입력 key 221자 = 내부 suffix 여유 34자
+- 가정: 같은 operation 재전달이 provider에서 동일 결과 반환, key 최대 221자
+- 설계상 제외: provider call 수, timeout, unknown-result 복구는 ADR-0026과 ADR-0029 계약
+- 실험 후속: [#127](https://github.com/Neo1228/ATLAS/issues/127), D-081

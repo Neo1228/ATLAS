@@ -7,6 +7,14 @@ EXP-147: outbox 5종 성격별 bloat·retention 60분 측정
 - 관련 결정: [ADR-0046](../02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md), [ADR-0057](../02-decisions/adr/ADR-0057-financial-operation-outbox-and-payout-reconciliation.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0102](../02-decisions/adr/ADR-0102-account-notification-outbox-and-audit-stream.md), [ADR-0105](../02-decisions/adr/ADR-0105-audit-table-append-only-guards.md)
 - 선행 실험: [EXP-112](EXP-112-queue-wakeup-lock-crossdb-alternatives.md)(fillfactor, vacuum, 부분 인덱스), [EXP-113](EXP-113-account-notification-delivery-and-audit-stream.md)(알림 outbox, 감사 트리거 비용)
 
+## 검증 상태
+
+- 60분 run 1회(1,000 outbox writes/s, 오염 0건): `측정`
+- T1 / T3 발동: `측정`(하네스 조건, 운영 판정 아님)
+- 7일 저장량: `계산`(측정 bytes/row의 산술 투영, 7일 실행 아님)
+- 운영 reschedule/delete 비율: `운영 게이트`(운영 10분 window dead/live 3연속 > 0.2 확인 전 구현 금지)
+- 앱 worker / Kafka / 트리거 INSERT 경로: `설계상 제외`(EXP-113 트리거 비용으로 대체)
+
 ## 질문
 
 outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고유량 비용을 같은 계측으로 비교
@@ -43,7 +51,7 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
   - 판정은 10분 이후 구간
 - 200/5,000/s 행렬: 60분 run 종료 뒤 잠금과 시간이 남을 때만 20분씩 추가
   - 추가 run은 본표와 별도 표에 기재
-  - 미실행 시 이유 기재
+  - 추가 run 생략 시 이유 기재
 
 ### 쓰기 배분 (1,000 outbox writes/s)
 
@@ -70,7 +78,7 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 - 크기: 테이블, 인덱스, 전체 바이트
 - WAL: 시작과 끝 LSN 차, `pg_stat_wal.wal_bytes` 차
 - CPU: `docker stats` 컨테이너 CPU%, 호스트 load1
-- 알림: status별 행 수(PENDING, FAILED), reschedule 비율은 설계 30%. 실제 운영 비율은 미측정
+- 알림: status별 행 수(PENDING, FAILED), reschedule 비율은 설계 30%. 실제 운영 비율은 운영 게이트(운영 10분 window dead/live 3연속 > 0.2 확인 전 구현 금지)
 - 지급, 복구: status와 stage별 행 수
 - relay lag, claim p50/p95/p99/max
 
@@ -178,7 +186,7 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 
 - T1: 하네스 조건에서 발동. 운영 판정 아님
   - 10분 이후 48개 표본 중 32개가 0.2 초과, 최장 연속 13분, 중앙값 0.27, 최대 0.63
-  - 의존: 알림 믹스의 30% reschedule 스트레스 값. 운영 기본 reschedule 비율에서 같은 dead 비율인지 미확인
+  - 의존: 알림 믹스의 30% reschedule 스트레스 값. 운영 기본 reschedule 비율에서 같은 dead 비율인지는 운영 게이트(운영 비율 확인 전 구현 금지)
   - 기본 autovacuum(autovacuum 61회)이 200/s churn을 0.2 아래로 유지하지 못한 시간대 확인
   - 복구와 지급은 미발동: 중앙값 0.10과 0.11, p95 0.21, 최대 0.24, 최장 연속 1분
   - 이벤트와 감사는 미발동: 최대 0.01과 0.02
@@ -187,7 +195,7 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 - T3: 하네스 조건에서 발동, 운영 판정 아님
   - 관측: 알림 PENDING이 3분에 10,000을 넘고 55분 연속 초과, 최대 57,915
   - 산술: 하네스가 enqueue 200/s, delete 140/s, reschedule 30%로 설계해 순증 +60/s가 필연
-  - 해석 금지: 이 값은 claim 용량 부족의 운영 근거 아님. 실제 reschedule/delete 비율 미측정
+  - 해석 금지: 이 값은 claim 용량 부족의 운영 근거 아님. 실제 reschedule/delete 비율은 운영 게이트(운영 비율 확인 전 claim 용량 제안 금지)
   - 운영 비율 확인 전 claim 용량·배치 제안 금지
 - T4 미발동: relay lag 최대 355건. 임계 5,000건 아래
 - T5 발동: 이벤트 49.3GiB + 감사 29.6GiB = 7일 투영 78.9GiB. 임계 20GiB 초과
@@ -215,7 +223,7 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 
 - 알림 outbox: 테이블별 autovacuum 강화 제안
   - 근거: 하네스 조건의 T1. 30% reschedule 스트레스에서 기본 autovacuum이 dead 비율을 0.2 아래로 유지하지 못한 구간 확인
-  - 운영 기본 reschedule 비율에서 같은 현상인지 미확인. 확인 전 구현 후보로만 기록
+  - 운영 기본 reschedule 비율에서 같은 현상인지는 운영 게이트(운영 비율 확인 전 구현 후보로만 기록)
   - fillfactor는 후보 제외: claim과 reschedule이 `available_at`(부분 인덱스 키)을 바꿔 HOT 불가. EXP-112의 fillfactor 결과를 재사용
   - 구현 시 별도 변경과 마이그레이션. 이 PR은 측정만
 - 이벤트와 감사 로그: `occurred_at` 범위 파티션 제안

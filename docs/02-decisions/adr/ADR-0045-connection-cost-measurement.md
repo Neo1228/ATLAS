@@ -100,3 +100,10 @@
 - 공식/재계산: 유휴 비율 평균 (69+47+49+78+67) ÷ 5 = 62.0%, 요청당 대기 ① 3.09 × 38 = 117.4 ms, ② 6.43 × 38 = 244.3 ms, 차이 +126.9 ms, 처리량 292–296 → 247–300 it/s로 개선 부재
 - 신뢰도: 측정(n=5 샘플, 20초 window), 유휴 비율 62% → 28%는 대리 지표 개선이며 실제 비용 악화 사례, 풀 큐 117 ms 잔존, pool 상한 52 전제
 - 링크: [capacity-model.md](../capacity-model.md) §5, [sizing-envelope.md](../sizing-envelope.md) §3.4, [capacity-claim-register.md](../capacity-claim-register.md), [scaling-bottleneck-map.md](../scaling-bottleneck-map.md), [high-load-system-design.md](../high-load-system-design.md)
+
+## 검증 상태
+
+- 측정: 640 VU, PostgreSQL 세션 5회 샘플, Hikari 20초 window 차분, 획득 3.09→6.43
+- 계산: 유휴 비율 평균 62.0%, 요청당 대기 117.4ms / 244.3ms, 차이 +126.9ms
+- 가정: 획득 1회당 풀 대기 38ms를 전 요청에 동일 적용
+- 설계상 제외: 요청당 117 ms 풀 대기 소멸은 이 ADR 범위 밖, 다음 선택지의 별도 판단

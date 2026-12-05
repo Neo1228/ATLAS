@@ -38,9 +38,9 @@ The index occupied **9,352 kB** for 100k synthetic products. This is storage onl
 
 - 주장/결정: ordering expression에 맞춘 two-key B-tree가 global listing plan을 `Parallel Seq Scan`+top-N sort에서 `Index Scan`으로 바꾸고 median `5.2–7.8×` 단축
 - 측정 환경/표본: macOS arm64, Colima PostgreSQL `18.6` 단일 세션, Product 100,000 / Seller 100, query당 3회 직렬 반복 후 median [min–max], warm cache, 동시 부하 0
-- 가정/가설: 균일 seller 분포 / warm cache에서 expression index 이득이 유지된다는 가설, skew / 동시 트래픽 미검증
+- 가정/가설: 균일 seller 분포 / warm cache에서 expression index 이득이 유지된다는 가설, skew / 동시 트래픽은 `가정`
 - 공식/재계산: `277.666 / 35.717 = 7.77×`, `241.486 / 31.816 = 7.59×`, `238.280 / 45.883 = 5.19×`; index `9,352 kB ≈ 9.1 MiB` for 100k rows
-- 신뢰도/한계: SQL 실행 시간이며 HTTP latency 아님, insert/update 유지비 / production skew / write throughput 미측정
+- 신뢰도/한계: SQL 실행 시간이며 HTTP latency 아님, insert/update 유지비, production skew, write throughput은 `설계상 제외`(단일 세션 SQL 시간 측정 범위)
 - 참조: [capacity-claim-register](../02-decisions/capacity-claim-register.md) 쿼리 지연 근거, 용량 주장 미등록
 
 ## Interpretation and limits
@@ -59,3 +59,11 @@ The index occupied **9,352 kB** for 100k synthetic products. This is storage onl
 
 - SQL file: synthetic data 생성, repository-shaped query, candidate index 생성, 재실행
 - 파일: `docs/03-experiments/EXP-028-catalog-global-listing-sort-index.sql`
+
+## 검증 상태
+
+- 정렬 인덱스 지연: `측정`(Product 100,000 / Seller 100, query당 3회 직렬 반복, warm cache)
+- 배율: `계산`(`277.666 / 35.717 = 7.77×` 등 3쌍, index 9,352 kB)
+- skew / 동시 트래픽: `가정`(균일 seller, 동시 부하 0)
+- HTTP latency, 유지비, write throughput: `설계상 제외`(단일 세션 SQL 시간 범위)
+- production 채택: `운영 게이트`(실데이터 분포와 유지비 확인)

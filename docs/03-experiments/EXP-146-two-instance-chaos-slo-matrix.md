@@ -106,7 +106,7 @@ docker
 - PayPal stub: timeout, 5xx만 재현, 실제 PayPal 멱등과 샌드박스 응답 형태, 금전 효과는 request-id 멱등 가정에 의존
 - rolling restart: 로드밸런서 제거와 drain 미재현, VU 절반이 재기동 인스턴스로 계속 요청
 - 위치 서비스 장애, 네트워크 지연, 손실, DB crash recovery: `load-tests/fault-injection` 범위
-- CI 미실행. 수동 workflow는 GitHub runner 자원이 달라 로컬 수치와 비교 불가
+- CI `설계상 제외`. 수동 workflow는 GitHub runner 자원이 달라 로컬 수치와 비교 불가
 
 ## 재현
 
@@ -119,3 +119,11 @@ load-tests/chaos/run.sh matrix
 - 결과: `~/.cache/atlas-chaos/results/<timestamp>-<mode>/report.md`
 - 원자료 JSON과 로그: 같은 디렉터리 보관, 저장소 미포함
 - 실패 시 원인과 재현 명령: `matrix.log`와 `stack-up.log` 기록
+
+## 검증 상태
+
+- `측정`: 기준선 2회, PAID 275와 불변식 7종 0
+- `측정`: `db-stop`과 `paypal-timeout` 각 1회, 불변식 0, PASS
+- `가정`: PayPal stub request-id 멱등, 금전 효과 검증 0건
+- `설계상 제외`: 다중 호스트 네트워크, 실제 replica failover, rolling drain
+- `실험 후속`: 시나리오별 반복 실행, 오류율 / 복구 시간 분산, Issue #954

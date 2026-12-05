@@ -40,7 +40,7 @@
   - 전제 위배 시(중복 필터 불가 소비자) 중복 감소의 중요성 상승, 값 하향 근거 강화
 - **가정 2: 처리량 여유**
   - 묶음 축소 시 DB 읽기와 lease 왕복 증가, 다만 relay 처리량은 초당 수천 건 미만
-  - 처리량 한계 미측정(부하 초당 40건)
+  - 처리량 한계는 `실험 후속`(EXP-089, 부하 초당 40건 조건)
 - **가정 3: 장애 알림 경로**
   - 운영 Kafka 장애 알림 담당: counter와 WARN
   - 레코드별 payload ERROR 참조처 부재(저장소 검색 0건)
@@ -50,8 +50,8 @@
 | 대안 | 판단 |
 | --- | --- |
 | batch 500 유지, 로그만 제거 | 중복 크기를 줄이는 가장 단순한 설정(값 하나)을 두고 측정 이득 포기 |
-| batch를 더 작게(예: 20) | 미측정. batch 100은 측정값, `delay6s`에서 batch 축소 시 중복 증가 경향 |
-| `send-timeout` 축소로 `pause` 중복 감소 | 시한 초과 묶음이 이미 기록된 뒤 실패해 중복 발생, 미측정이며 lease 제약(`send-timeout + 5초`)으로 유지 |
+| batch를 더 작게(예: 20) | `가정`: batch 20 실행 없음, batch 100 측정값과 `delay6s` 중복 증가 경향으로 기각 |
+| `send-timeout` 축소로 `pause` 중복 감소 | 시한 초과 묶음이 이미 기록된 뒤 실패해 중복 발생, 해당 조합은 `가정`이며 lease 제약(`send-timeout + 5초`)으로 유지 |
 | producer `batch.size` 확대로 순서 역행(#644) 차단 | 시험했으나 위반 미소멸, rollback(EXP-089 결과 2) |
 | `ReservationEventWorker`에 실패 로그 억제 추가 | 기존 구현 존재, 문제는 producer 쪽 listener |
 
@@ -59,9 +59,17 @@
 
 - `delay6s`: batch 100에서 중복 중앙값 39 → 108(각 n=5), batch 100의 중복 감소는 모든 장애에 비적용
 - 첫 전달 순서 역행([#644](https://github.com/Neo1228/ATLAS/issues/644)): 이 변경과 무관, 원인 미확정, 결정 범위 밖
-- 측정 환경: 로컬 단일 호스트, 단일 broker, 공유 머신, 처리량 한계 미측정
+- 측정 환경: 로컬 단일 호스트, 단일 broker, 공유 머신, 처리량 한계는 `실험 후속`(EXP-089)
 
 ## 실패 경로와 되돌리기
 
 - 되돌리기: 환경 변수 `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_BATCH_SIZE=500` 설정 또는 이 커밋 revert, 스키마와 API 변경 0건
 - 전송 실패 식별 불가 환경(counter와 WARN 미수집): `ProducerListener` 지정 코드 삭제
+
+## 검증 상태
+
+- 중복 감소: `측정`, EXP-089 조건마다 n=5, pause20 평균 181 → 71.8
+- 로그 감소: `측정`, pause45 중앙값 1,801 → 518, listener 제거 후 57줄
+- 누락 / 순서 불변: `측정`, 모든 설정에서 동일
+- batch 20 / send-timeout 축소: `가정`, 해당 조합 실행 0회
+- 처리량 한계 / 다중 노드: `실험 후속`, EXP-089(부하 초당 40건)

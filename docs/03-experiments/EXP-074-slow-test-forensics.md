@@ -5,7 +5,7 @@
   - 클래스 시간 합의 절반이 테스트 메서드·Spring 기동 밖
 - 질문 2: `LocationFaultConvergenceIntegrationTest`의 CI 3회 실패 원인
   - 테스트 대기 부족 대 수렴 결함
-- 상태: 조사와 테스트 코드 수정, 시간 측정은 로컬(8 vCPU Mac, Colima) 값, CI 러너 미측정
+- 상태: 조사와 테스트 코드 수정, 시간 측정은 로컬(8 vCPU Mac, Colima) 값, CI 러너는 `운영 게이트`(GitHub 호스티드 러너 실행 필요, 수용 기준 = fork 2·shard 값)
 - 날짜: 2026-11-24
 - 관련: Issue #608, [EXP-069](EXP-069-ci-shard-imbalance.md), [EXP-030](EXP-030-ci-build-duration.md), [ADR-0070](../02-decisions/adr/ADR-0070-parallel-backend-ci.md)
 
@@ -108,8 +108,8 @@
   - 비싼 클래스 판정: 직전 컨텍스트의 작업 대기 여부에 따라 실행마다 변동
   - EXP-069 사실 5(같은 클래스 2초와 32초 교차)의 설명
 - 기각: EXP-069 H2(fork CPU 경쟁), EXP-069 H4(캐시 한도 32)
-- 미확인: 스케줄러 풀 스레드 자체는 `waitForTasksToCompleteOnShutdown(true)`+10초 대기
-  - 대기 중인 정확한 잠금(스케줄러 `stop`의 10초 대 풀 종료)은 라이브러리 소스에서 미확인, 덤프 스택까지만 확인
+- `가정`: 스케줄러 풀 종료 대기는 `waitForTasksToCompleteOnShutdown(true)`+10초(설정 확인)
+  - 대기 중 정확한 잠금(스케줄러 `stop`의 10초 대 풀 종료)은 `설계상 제외`(라이브러리 소스 확인 범위 밖, 덤프 스택까지만 확인)
 
 ## 수정: 클래스 종료 시 컨텍스트 종료
 
@@ -156,7 +156,7 @@
   - 이쪽은 테스트 메서드 시간이 대부분
 - 수정 F 세 실행: 시작 시 load 14.8(직전 CPU 점유 실험 직후)
   - 오염 속에서도 수정 쪽 우세, 조건은 불완전 동일
-  - 값은 로컬 8 vCPU, CI 러너(ubuntu-latest) 미측정
+  - 값은 로컬 8 vCPU, CI 러너(ubuntu-latest)는 `운영 게이트`(GitHub 호스티드 러너 실행 필요)
   - CI 감소분: 추정(CI 종료 훅 31~63초와 shard 편차의 동일 원인은 정황까지만)
 - 수정 후 `:atlas-application:test` 전 실행: 실패 0건
 
@@ -221,7 +221,7 @@ HISTORY B [reservations:OK 201, claim:HTTP_503]
 
 - 전제: "호출자가 항상 다시 부른다"
 - 확인: 두 호출자의 비종결 응답 반환(코드)
-- 미확인: 체크아웃 상태 기계의 전 경로 claim/cancel 재구동(특히 `CANCEL_PENDING` 체크아웃의 재시도 주체)
+- `실험 후속`: 체크아웃 상태 기계의 전 경로 claim/cancel 재구동(특히 `CANCEL_PENDING` 체크아웃의 재시도 주체, Issue #608)
 - 잔류 상태: 한 location만 claim, cancel 무시된 workflow가 `RESERVED`인 동안 재고는 한 location에서 `CLAIMED` 점유
 - 재시도 주체 부재 시: 제품 결함
 - 후속 제안: "claim 중 lease로 무시된 cancel의 `CANCEL_PENDING` 기록, claim 종료 후 복구 워커 처리" 확인
@@ -229,7 +229,7 @@ HISTORY B [reservations:OK 201, claim:HTTP_503]
 ## 한계와 약한 곳
 
 - 시간 값: 8 vCPU Mac(Colima VM 8 vCPU, 12.6GiB) fork 1개
-  - CI(ubuntu-latest, `ATLAS_TEST_FORKS=2`, shard) 미측정
+  - CI(ubuntu-latest, `ATLAS_TEST_FORKS=2`, shard): `운영 게이트`(러너 실행 필요, 수용 기준 = 로컬 대비 클래스 합·종료 훅)
   - 종료 훅 31~63초: CI 로그의 정황, 동일 원인 미증명
 - 표본: 기준 A 2회, H6과 H7(C, D) 2회와 1회
   - "최소 3회" 충족: 수정 F만
@@ -248,3 +248,12 @@ HISTORY B [reservations:OK 201, claim:HTTP_503]
 - 삭제 대상: `META-INF/spring.factories`와 `ContainerBoundContextCloser*.java` → 원래 동작 복귀
 - 독립 롤백: 어노테이션 순서 4곳, `LocationFaultConvergenceIntegrationTest`의 재시도, 진단 출력
 - 다른 테스트의 컨텍스트 종료 의존 시: 해당 클래스만 실패(전체 실행에서 미발견)
+
+## 검증 상태
+
+- 로컬 시간 값: `측정`(같은 하네스, fork 1, 기준 A 2회 / 수정 F 3회)
+- 정체 메커니즘: `측정`(스레드 덤프, 일시 정지 단계 26개 전부 동일 스택)
+- 간헐 실패 재현: `측정`(기준 5/930, 수정 0/930)
+- CI 러너 시간: `운영 게이트`(GitHub 호스티드 러너)
+- 재시도 주체 전 경로: `실험 후속`(Issue #608)
+- 제품 결함 판정: `가정`(호출자 재호출 전제, 재시도 주체 부재 시 결함)

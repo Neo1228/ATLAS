@@ -29,7 +29,7 @@
 |---|---|---|
 | Java 25 LTS | Java 유지, Kotlin은 pilot 재검토 | Boot Kotlin 지원은 plugin 필요 |
 | Spring Boot 4.1.2 + MVC | MVC 유지, 대안은 조건부 비교 | 지원 정보 확인, 실측 0건 |
-| PostgreSQL 18.6 | PostgreSQL 유지 | 버전 지원 정책 확인, 비교 미실행 |
+| PostgreSQL 18.6 | PostgreSQL 유지 | 버전 지원 정책 확인, 비교 `설계상 제외` |
 | Gradle Wrapper 9.8.2 | Gradle 유지 | 두 도구 모두 Boot 4.1.2 지원 |
 | JPA CRUD + 전용 SQL | CRUD는 JPA, lock·atomic SQL은 JDBC | 성능 우위 실측 0건 |
 | PostgreSQL 통합 test | Testcontainers 사용 | 운영 환경 검증 미해당 |
@@ -52,7 +52,7 @@
 - **PostgreSQL 근거:** 버전 지원 정책 (REF-061)
 - **PostgreSQL 비교 한계:** Shopify Redis→MySQL 사례는 자체 workload
 - PostgreSQL 비교나 ATLAS 목표 미해당 (REF-070)
-- ATLAS DB 성능 비교 미실행
+- ATLAS DB 성능 비교 `설계상 제외`
 - **Gradle:** 사용자 선택, Wrapper와 SHA pin으로 버전 고정
 - **Maven:** lifecycle, convention 예측성 장점
 - **Gradle 장단점:** DSL, cache, 병렬화 유연성과 build-logic 복잡도 동시 고려. 기존 build 규모 작음, 속도 비교 0건
@@ -105,6 +105,14 @@
 - Database/build 변경은 승인된 benchmark 또는 호환성 요구 발생 시 검토
 - Stack 또는 지원 기간 변경 시 새 ADR 작성
 - D-040/ADR-0001의 과거 기록 소급 수정 배제
+
+## 검증 상태
+
+- 버전 지원 / 호환성: `가정`(REF-059~086 지원 정보, 실행 측정 없음)
+- startup, memory, p99 실측: `설계상 제외`(대안 framework 비교 없음)
+- PostgreSQL 성능 비교: `설계상 제외`(자체 workload benchmark 없음)
+- JPA/SQL 성능 우위: `설계상 제외`(실측 0건)
+- 운영 처리 용량: `설계상 제외`(이 재검토 주장 범위 밖)
 
 ## 참고 자료
 

@@ -23,7 +23,7 @@
 - 회차별 고유 buyer와 checkout `Idempotency-Key` 사용
 - Setup은 별도 k6 `PHASE=seed`
 - SQL `prepare` snapshot 이후 `PHASE=measure`로 100회 직렬 checkout/capture 수행, 마지막에 SQL `snapshot`
-- Refund HTTP는 end-to-end request/response 계약 미검증으로 제외
+- `설계상 제외`: Refund HTTP는 end-to-end request/response 계약 검증 범위 밖, capture 경로 근거로 대체
 - 새 route와 direct SQL business write 부재
 
 ```mermaid
@@ -76,7 +76,7 @@ E --> F[baseline/candidate paired 비교]
 \* 100회 표본의 기술 통계, p95는 SLO/capacity 기준 아님
 
 - WAL byte delta는 SQL prepare snapshot 뒤부터 capture 후 snapshot까지 측정
-- Commit/transaction duration은 직접적 대칭 DB 측정법 미검증으로 **측정 불가**
+- Commit/transaction duration은 직접적 대칭 DB 측정법 부재로 `설계상 제외`
 
 ## 제외한 사전 실행
 
@@ -104,9 +104,9 @@ E --> F[baseline/candidate paired 비교]
 - 프로필: `P5` / `S4`; 등록부 [exp-022](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 - 프로필 불일치: 본문은 1 VU × 100 capture, 4 CPU 단일 호스트, 데이터 100 journal / 200 entry; `S4`의 392k/9.7M 데이터 규모와 `P5`의 4 vCPU/6GiB에 미해당, 실제 조건은 `P0`/`S0`
 - 산정: RPS / TPS 미해당(직렬 100회); 쓰기 비용 `WAL Δ ÷ 100 capture` = paired median `8,312 bytes/capture`, 후보 index `8,192 → 16,384 bytes`
-- 산정 2: latency paired median Δ `+1 / 0 / −1 ms` → write-path 개선 미확인; 3회 중앙값 27 ms 양 arm 동일
+- 산정 2: latency paired median Δ `+1 / 0 / −1 ms` → write-path 개선 `측정` 결과 0건; 3회 중앙값 27 ms 양 arm 동일
 - 신뢰도: 측정(3회 × 100건, 1 VU, 합성); p95는 100회 표본 기술 통계이고 SLO 기준 미해당
-- 빠진 가정: 동시 부하 / 커넥션 풀 / TPS / commit duration 미측정, 후보 index는 production 미채택
+- 빠진 가정: 동시 부하 / 커넥션 풀 / TPS / commit duration은 `실험 후속`(직렬 1 VU 범위 밖), 후보 index는 production 미채택으로 `운영 게이트`
 
 ## 재현 방법
 
@@ -137,3 +137,11 @@ E --> F[baseline/candidate paired 비교]
 - 수치 목표의 ATLAS 기준치 일반화 금지
 - [Datadog Debugging PostgreSQL performance](https://www.datadoghq.com/blog/engineering/debugging-postgres-performance/): no-op `ON CONFLICT DO UPDATE`의 row lock/WAL 관측 사례
 - ATLAS와 동일 쿼리·workload 간주 금지
+
+## 검증 상태
+
+- WAL, ledger, 지연: `측정`(3회 × 100 capture, 1 VU, 합성 fixture)
+- 동시 부하, 커넥션 풀, TPS: `실험 후속`(직렬 1 VU 범위 밖 별도 하네스)
+- Commit/transaction duration, Refund HTTP 계약: `설계상 제외`(대칭 DB 측정법 / 계약 검증 부재)
+- 후보 index production 채택: `운영 게이트`(배포 승인, 실데이터 규모)
+- 처리량 / SLO 일반화: `가정`(100회 표본, p95는 SLO 기준 아님)

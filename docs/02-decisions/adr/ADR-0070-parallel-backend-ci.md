@@ -61,7 +61,7 @@
   - 시뮬레이션 수치: 최대 shard 240초에서 215초
 - 실측: 최대 shard 204초에서 208초로 동일, 편차 145~208초 잔존
 - 해석: 클래스별 시간의 shard 배정 독립성 전제 불성립
-- 후보 원인: shard 내 Spring 컨텍스트·컨테이너 재사용 정도 차이, 미검증
+- 후보 원인: shard 내 Spring 컨텍스트·컨테이너 재사용 정도 차이, 확인 0건
 - 후보 원인 정리: EXP-069(PR #521)
 
 ## 병합 후 확인(2026-11-23)
@@ -75,7 +75,7 @@
   - `Static checks and module tests`, `Application tests` 4개: skipped
   - 필수 체크 `Java 25 and PostgreSQL integration checks`: 3초 success
   - 전체 wall 12초, 병합 상태 CLEAN
-- 선행 실행: 워크플로·Java 파일 포함 PR, 항상 코드 변경 판정, 경로 미검증
+- 선행 실행: 워크플로·Java 파일 포함 PR, 항상 코드 변경 판정, 경로 검증 0건
 - 경로 첫 확인: 문서 전용 PR
 - 표본: 1회
 
@@ -95,3 +95,11 @@
 ATLAS_TEST_SHARD=1/4 ./gradlew :atlas-application:test
 python3 scripts/ci/update-test-shard-weights.py --run <Backend CI run id>
 ```
+
+## 검증 상태
+
+- 측정: 같은 PR 3회 wall 251/217/221초, shard 148~236초, 병합 후 #500 182초
+- 계산: 기존 366초 대비 약 37% 감소, 508 + 7 + 6 = 521건
+- 가정: 가중치 8 vCPU 로컬 실측, shard 편차 1.4배
+- 설계상 제외: runner 간 잡음 통계, 총 runner 시간 증가, Spring context 공유
+- 실험 후속: EXP-069(PR #521), [#501](https://github.com/Neo1228/ATLAS/issues/501)

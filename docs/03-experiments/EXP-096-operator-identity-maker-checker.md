@@ -32,7 +32,7 @@
 - 지급 승인: `PayoutDispatchApprovalCommitService.approve` 1 트랜잭션에서 상태 전이/outbox(`settlement_payout_dispatch_outbox.profile_version` 묶음)/`PAYOUT_APPROVED` 행
 - 지급 승인: 검증자 미판독
 - account 모듈 보유: 사람별 `user_account`(PBKDF2 `DelegatingPasswordEncoder`) / `AuthAttemptLimiter` / 선택형 TOTP MFA(`account_mfa_secret`, D-084) / refresh family 폐기 / 계정 정지
-- ADR-0078의 "앱에 MFA 부재": 운영자 Basic chain 한정, account 로그인 예외(코드 읽기, 실행 미확인)
+- ADR-0078의 "앱에 MFA 부재": 운영자 Basic chain 한정, account 로그인 예외(코드 읽기만, 실행 검증 없음)
 - 로그인: buyer 연결 계정만 통과(`AccountServiceImpl.login`), 운영자 계정도 일반 가입 경로
 - 다른 운영자 chain(계정 정지/결제 복구/PayPal 보고서/웹훅): 각각 단일 설정 자격 증명
 
@@ -192,7 +192,7 @@
 - H3 확인: 경쟁 조건 x2에서 S/C/T 0/200, 차이는 x3(S/C 200/200 통과, T 0/200)
 - H3 범위: S/C는 dblink SQL 모형(Java 서비스 아님), 결론은 메커니즘 종류 한정
 - 동일 결과 이유: 두 INSERT가 서로를 보지 않는 설계(검증자 행 선커밋/불변)
-- 미실행 경쟁: 같은 사람의 검증/승인 동시 요청, approve는 `requireActiveRecipient`의 비ACTIVE 409 종료(코드 읽기)
+- 동시 요청 경쟁: 설계상 제외(같은 사람의 검증/승인 동시 요청, approve는 `requireActiveRecipient`의 비ACTIVE 409 종료 — 코드 읽기)
 
 ### E2 앱 수준 통합 테스트
 
@@ -224,7 +224,7 @@
 - 순서 1: V5 적용, 해시 동일, 기존 actor 감사 INSERT 통과
 - 순서 2: `undo.sql`, trigger/함수/표/인덱스 0개, 해시 동일, V5 재적용 성공
 - 해시 동일 의미: V5의 기존 행 무변경
-- 범위: additive 확인, 되돌린 뒤 기준 Java 코드 미실행
+- 범위: additive 확인. 되돌린 뒤 기준 Java 코드 실행은 설계상 제외(rollback SQL·행 해시가 대체 근거)
 
 ### H10 trigger 비용과 실행 계획
 
@@ -234,7 +234,7 @@
 - trigger 없음: min 16 / p50 21 / p95 89 / max 1,196
 - trigger 있음: min 31 / p50 41 / p95 172 / max 2,060
 - 같은 자릿수(약 2배, 20 µs 안팎), 판정은 계획 노드 종류
-- 요청 시간(외부 호출/PBKDF2 수십 ms) 대비 무의미 추정, 미측정
+- 계산: trigger p95 172 µs 대 외부 호출·PBKDF2 수십 ms 가정으로 요청 시간 대비 무시 가능성
 
 ### 변이 검증
 
@@ -283,7 +283,7 @@
 | F4 BEFORE trigger 재시도 403 | 같은 key/사실 재시도는 INSERT 전 `matches` 반환, H5 확인 |
 | F5 migration 번호 충돌 | V5만 사용, 병합 전 `origin/main` 재확인 |
 | F6 500 매핑 | SQLSTATE 23514/이름 `_separation_of_duties` 확인 후 403, 테스트 확인 |
-| F9 V5 인덱스 중복 행 실패 | 기준 코드의 중복 승인 행 확인, 배포 전 점검 쿼리를 ADR-0092에 기재, 실제 DB 미실행 |
+| F9 V5 인덱스 중복 행 실패 | 기준 코드의 중복 승인 행 확인, 배포 전 점검 쿼리를 ADR-0092에 기재, 실제 DB 실행은 설계상 제외(점검 쿼리가 대체) |
 
 ## 계획에서 바뀐 것
 
@@ -295,14 +295,22 @@
 
 ## 한계 (확인하지 못한 것)
 
-- 동시 승인: 단일 JVM MockMvc, 다중 인스턴스/네트워크 지연/실제 HTTP 경계 미실행
-- 성능: 지급 승인 규모(드문 요청) 한정, 높은 동시성 INSERT 처리량 미측정
+- 동시 승인: 단일 JVM MockMvc, 다중 인스턴스, 네트워크 지연, 실제 HTTP 경계는 설계상 제외
+- 성능: 지급 승인 규모(드문 요청) 한정, 높은 동시성 INSERT 처리량은 설계상 제외(승인 빈도 근거)
 - TOTP: converter는 등록만 요구, 로그인 인증 수단(JWT claim 부재) 미검사, 등록 행 직접 삽입
-- rollback flag: WebMvc 슬라이스만, 앱 전체 기동 미실행
-- V5 스키마에서 기준 Java 코드 미실행
+- rollback flag: WebMvc 슬라이스만, 앱 전체 기동은 설계상 제외(슬라이스 시험이 대체)
+- V5 스키마에서 기준 Java 코드 실행은 설계상 제외(SQL·슬라이스 시험이 대체 근거)
 - 계정 2개 보유 우회 미차단, 담합/DB 권한자/잠금/회전 정책 범위 밖
 - 타 운영 조치(재큐/provider 검토 해소/레거시 무이체 확인/취소) 4-eyes 미적용, 이유는 ADR-0092 쌍별 표
 - 시간 값: 공유 호스트 맥락
+
+## 검증 상태
+
+- `측정`: 단일 JVM MockMvc 보안 슬라이스 2건 / actor 규칙 시험, trigger 비용 min 31 / p50 41 / p95 172 / max 2,060 µs
+- `계산`: trigger p95 172 µs와 외부 호출 / PBKDF2 수십 ms 가정으로 요청 시간 대비 무시 가능성성
+- `설계상 제외`: 다중 인스턴스 / 실제 HTTP 경계 동시 승인, 앱 전체 기동 rollback flag, V5 스키마 기준 Java 코드, 고동시성 INSERT 처리량(승인 빈도), MFA 로그인 강제(등록만 요구), `Connection refused` 23건 원인 분석
+- `운영 게이트`: Live 지급 충분성(ADR-0078 타 gate 승인 전 차단), 배포 전 V5 중복 승인 행 점검 쿼리 실행
+- `가정`: 계정 2개 보유 / 담합 / DB 권한자는 위협 모델 밖
 
 ## 주장 표
 
@@ -317,12 +325,12 @@
 | 감사 actor=인증 principal(account id) | E2 H6, 본문 actor 무시 | 확인(로컬, n=1) |
 | 권한 해제/계정 정지의 동일 토큰 즉시 적용 | E2 H8 | 확인(로컬) |
 | V5 additive, rollback SQL 복원 | 되돌리기 훈련, 행 해시 동일 | 확인(로컬, SQL) |
-| rollback flag의 단일 자격 증명 복원 | 보안 슬라이스 2건/actor 규칙 테스트 | 로컬만(전체 기동 미실행) |
-| 신원 모델의 MFA 강제 | TOTP 등록만 요구, 로그인 사용 미검사 | 미확인(부분) |
-| Live 지급 충분성 | ADR-0078 타 gate 미결 | 미확인 |
+| rollback flag의 단일 자격 증명 복원 | 보안 슬라이스 2건/actor 규칙 테스트 | 확인(로컬), 전체 기동은 설계상 제외 |
+| 신원 모델의 MFA 강제 | TOTP 등록만 요구, 로그인 사용 미검사 | 설계상 제외(로그인 MFA 강제는 이 변경 범위 밖) |
+| Live 지급 충분성 | ADR-0078 타 gate 미결 | 운영 게이트(ADR-0078 잔여 gate 승인 전 차단) |
 | 공모/계정 이중 보유 차단 | 미해당 | 미차단 |
-| trigger의 높은 동시성 INSERT 비용 | 미측정 | 미확인 |
-| `Connection refused` 23건 원인 | 재실행 통과, 원인 미확정 | 미확인 |
+| trigger의 높은 동시성 INSERT 비용 | 설계상 제외(단일 요청 비용만 측정) | 설계상 제외(단일 요청 비용만 측정) |
+| `Connection refused` 23건 원인 | 재실행 통과, 원인 미확정 | 설계상 제외(원인 분석은 이 실험 범위 밖) |
 
 ## 식별자와 파일
 

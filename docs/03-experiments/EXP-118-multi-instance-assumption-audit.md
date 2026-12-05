@@ -16,7 +16,7 @@
 ## 문제 한 문장
 
 - 전제: app 한 대 가정이 JVM 잠금/메모리 상태/스케줄 작업/시계/배포 순서에 분산
-- 기존 기록: `distributed-readiness.md` 9절, ADR-0053 "이 ADR이 답하지 않는 것"에 다중 인스턴스 경합 미측정
+- 기존 기록: `distributed-readiness.md` 9절, ADR-0053 "이 ADR이 답하지 않는 것"에 다중 인스턴스 경합이 측정 항목으로 잔존
 - 공백: `CrossInstancePaymentRaceTest`도 한 JVM 안에서만 실행, JVM 잠금의 직렬화 그대로
 
 ## 기존 결정과의 관계 (다시 하지 않는 것)
@@ -79,7 +79,7 @@ flowchart TD
 | H2b | 인스턴스 1대에서는 같은 조건에서 0회(JVM 잠금의 직렬화) | P-N1 | 100회 중 1회 이상 |
 | H2c | 결제 반영을 주문 행 잠금 아래 현재 상태 재조회로 정하면 2대에서도 0회 | P-N2-fix | 100회 중 1회 이상 |
 | H3a | V13 DB·old jar(57e6ccd7) 재기동, Flyway 미래 migration 무시, 5xx 0 | R-old | 기동 실패 또는 5xx 1건 이상 |
-| H3b | old jar 1대 + new jar 1대 혼재 중 V13 없이는 결제 역전 차단 불가 | R-mix(V13 없음) 대 R-mix(V13) | H2a 미재현 시 미실행·V13 미생성, 재현 시 V13 유무별 역전 0 대 1 |
+| H3b | old jar 1대 + new jar 1대 혼재 중 V13 없이는 결제 역전 차단 불가 | R-mix(V13 없음) 대 R-mix(V13) | H2a 미재현 시 실행 생략·V13 미생성, 재현 시 V13 유무별 역전 0 대 1 |
 | H3c | V9 jar(16275684) 트래픽 중 V10 jar(57e6ccd7) 적용, 5xx 0 | R-V10 | 3회 중 V10 기동 실패(백필 잠금·`lock_timeout`), V9 재기동 실패, 비 2xx 1건 |
 | H4 | 임시 JWT 키로 인스턴스 2대를 띄우면 로그인 뒤 인증 요청의 약 절반이 401 | J-N2 | 401이 0건 |
 | H1d | 정상 비밀번호도 검증 전 예약, 15건 동시(한도 10) 중 1건 이상 거절, 현행 0건 | A-ok | 수정 jar 전회 거절 0, 현행 1건 이상 거절, 회차 뒤 카운터 > 0 |
@@ -273,7 +273,7 @@ flowchart TD
 | H2a | 두 요청이 다른 인스턴스로 간 200회(모드마다 100)에서 역전 0 | ✗ 반증 |
 | H2b | 인스턴스 1대 200회에서 역전 0 | ✓ 섬 |
 | H2c | 수정 jar 2대 200회에서 역전 0. 현행도 0이라 이 칸은 수정 효과 판별 불가 | ✓ 섬 |
-| H3a, H3b | H2a가 재현되지 않아 사전 등록대로 R-old, R-mix 미실행. V13 미생성 | ✓ 결정 |
+| H3a, H3b | H2a가 재현되지 않아 사전 등록대로 R-old, R-mix 실행 제외(설계상 제외: H2a 반증). V13 미생성 | ✓ 결정 |
 | H3c | V10 rolling 3회 모두 기동, 재기동 성공, 오류 0, 역전 0 | ✓ 섬 |
 | H4 | 임시 키 2대에서 인증 GET 20건 중 401 7, 7, 14 | ✓ 섬 |
 | H5a, H5b, H5c | session 15~24·lock 1, transaction 전 항목 0, 직접 99.8~102.1% | ✓ 셋 다 섬 |
@@ -452,7 +452,7 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 현행 `origin/main` 인증 코드(4개 파일)에서 `AuthAttemptLimiterIntegrationTest` 11개 중 3개 실패:
 
 - `attemptsStillBeingVerifiedCannotPassTheSubjectLimitTogether`: expected 3, was 8
-- `attemptRejectedByItsOriginDoesNotSpendTheSubjectLimit`: expected 1, was 0, 현행 예약 미실행
+- `attemptRejectedByItsOriginDoesNotSpendTheSubjectLimit`: expected 1, was 0, 현행 예약 경로 실행 0건
 - `everyScopeIsStoredWithinTheBucketConstraints`: 현행은 검증 전 주체 행 미생성
 - 성공 경로 `correctPasswordsVerifiedAlongsideAWrongOneDoNotLockTheSubject`: 현행도 통과
 - 원인: 현행 올바른 시도는 칸 미사용, 성공 경로 무손상. 시험은 예약 수정의 성공 경로 보호
@@ -512,3 +512,11 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 - 표: ![exp118-sweep](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-984/sweep3.png)
   - PNG sha256 `54b501c251282aaea15ef36878ee99d2845c5c7d83a0f985357e55a5ed81e948`, HTML sha256 `202a475e4bad7af9066b832cd14e4cdab87495ba362c5d26c9e922cc9890929f`
 - 한계: 시작 load1 9.02, 1회 snapshot, counter는 프로세스 로컬
+
+## 검증 상태
+
+- 인증 동시 한도(A): `측정` — 1대 5/5회 초과, 3대 중앙값 90 대 1대 47
+- 결제 역전(P): `측정` — 모드마다 100회, 역전 0, H2a 반증
+- rolling 및 혼재 배포: `설계상 제외` — H2a 반증으로 R-old, R-mix 사전 등록 조건 제외, H3c는 측정
+- 2 JVM pause, 3 인스턴스 sweep: `측정` — 199.6/s, dropped 0, skip 5.0%
+- 고부하 오염 run: `측정`(정본 제외) — 159.8/s, load1 18.48

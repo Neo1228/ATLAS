@@ -56,16 +56,16 @@
 - 기존 오래된 행 즉시 due 일괄 정리, 새 행 정상 window
 - 관측 지표: `atlas.payment.recovery.approval.resumed`(재개 건수), `atlas.payment.recovery.stage.jobs{work_stage="PROVIDER",status="WAITING_FOR_BUYER"}`(대기 중인 승인 수), `atlas.payment.recovery.stage.oldest_due_age_seconds`
 
-## 검증
+## 검증 상태
 
-- `PaymentApprovalAbandonmentIntegrationTest`
-  - 콜백 없이 deadline 경과 → 결제 `VOIDED`, 주문 `FAILED`, 재고 `available` 복원, job `COMPLETED`
-  - deadline 경과 후 실제 승인, capture 확정 → 재고 해제 없는 `PAID`, 정산 1건, job `COMPLETED`
-  - deadline 이전 → `WAITING_FOR_BUYER` 유지, 재고 예약 유지, capture 요청 0건
-- `PaymentRecoveryIntegrationTest`의 기존 fence, lease, operator requeue 계약 계속 검증
-- **deadline 불변식**: 정상 경로 대기 진입 시 deadline 항상 기록(`waitForBuyer`의 `approval_expires_at IS NOT NULL` 요구)
-  - 과거 데이터, 다른 경로의 deadline 없는 대기 행 영구 미확정 방지, 재개 sweep/worker 모두 NULL **즉시 due** 판정
-  - 두 경로 상이 규칙 시 한쪽 `PENDING` 복귀, 다른 쪽 재대기의 무한 재시도, 같은 판단 공유
+- 상태/메서드: `COMPLETED`, `waitForBuyer`, `available`
+
+- 통합 시험: `측정`(`PaymentApprovalAbandonmentIntegrationTest` — 경과 시 `VOIDED`/`FAILED`/재고 복원, 경과 후 승인 `PAID`, 이전 `WAITING_FOR_BUYER` 유지)
+- 기존 복구 계약: `측정`(`PaymentRecoveryIntegrationTest` — fence, lease, operator requeue)
+- deadline 불변식: `측정`(정상 경로 `approval_expires_at IS NOT NULL`, NULL 즉시 due)
+- TTL, batch, 인덱스 값: `계산`(PT30M, batch 10, poll 1초, 인스턴스당 10건/s)
+- provider approval 유효기간 / 이탈 분포: `가정`(문서 값 없음, 측정 범위 밖)
+- 부하, backlog drain, 대기 건수: `설계상 제외`(부하 측정 미수행)
 
 ## ADR-0046과의 관계
 
@@ -78,7 +78,7 @@
 
 - **주장**: 승인 대기 진입 시 `approval_expires_at = now + atlas.payment.approval-ttl`(기본 30분) 기록, deadline 경과 `WAITING_FOR_BUYER` job을 bounded batch로 `PENDING` 복귀 후 provider 실제 상태 선조회, 승인 전이면 `VOIDED` 종료와 기존 `APPLY` 경로 이관
 - **측정 환경/표본**: 부하 측정 미수행; 코드 / migration 확인값은 TTL 기본 `PT30M`, batch size 기본 10 / 허용 1–100, poll interval 기본 1초, 부분 인덱스 `ix_payment_attempt_approval_expiry`(`state = 'AUTHORIZATION_PENDING' AND approval_expires_at IS NOT NULL`)
-- **가정/가설**: 30분이 PayPal approval 유효기간보다 짧다는 전제; 실제 provider approval 유효기간 값은 문서 내 미기재 / 미측정, 승인 화면 이탈 분포도 미측정
+- **가정/가설**: 30분이 PayPal approval 유효기간보다 짧다는 전제; 실제 provider approval 유효기간 값은 문서 내 기재 없음, 승인 화면 이탈 분포도 `가정`(측정 범위 밖)
 - **공식/재계산**: 재개 전이 상한 = batch size ÷ poll interval = 10건 ÷ 1초 = 10건/s(인스턴스당, provider 조회 시간 제외); deadline 없는 대기 행은 `NULLS FIRST`로 즉시 due 처리; V8 주석의 EXP-112 Q9 기록은 50만 행에서 부분 인덱스 이전 호출당 약 9천 블록
-- **신뢰도/한계**: TTL / batch / 인덱스는 코드 / migration 확인, 30분 적정성 / backlog drain 시간 / 대기 건수는 미측정; 배포 시 backfill 기준 `first_enqueued_at + 30분`은 즉시 due 일괄 정리 전제
+- **신뢰도/한계**: TTL / batch / 인덱스는 코드 / migration 확인, 30분 적정성 / backlog drain 시간 / 대기 건수는 `설계상 제외`(부하 측정 범위 밖); 배포 시 backfill 기준 `first_enqueued_at + 30분`은 즉시 due 일괄 정리 전제
 - **정본 링크**: [capacity-model](../capacity-model.md) §12 worker와 batch 산정, [capacity-claim-register](../capacity-claim-register.md) §5 용량 주장 미등록, [ADR-0038](ADR-0038-durable-payment-recovery-workflow.md), [ADR-0046](ADR-0046-order-payment-transactional-outbox.md)

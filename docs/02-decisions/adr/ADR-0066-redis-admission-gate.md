@@ -6,7 +6,7 @@
   - 같은 세션 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md)): 1,000/s 처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066, 팔당 n=6
   - 2,000/s: 보강 전 빌드 Redis 팔이 precheck보다 불안정, 팔당 n=3
   - 기본 gate 후보: 품절 음성 캐시 precheck, Redis gate는 location 읽기 절감이 필요한 규모의 옵션
-  - 보강 jar 재비교([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)): 2,000/s 처리량 구분 미확인
+  - 보강 jar 재비교([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)): 2,000/s 처리량 구분 불가
     - 중앙값: Redis 1,964/s, 팔당 n=4
     - 중앙값: precheck 1,974/s, 팔당 n=4
 - 날짜: 2026-11-23
@@ -67,7 +67,7 @@
 
 | 대안 | 판단 |
 | --- | --- |
-| PostgreSQL 내부 최적화 | 미구현, 미측정 |
+| PostgreSQL 내부 최적화 | 미구현, `설계상 제외`(구현 전 후보) |
 | 앱 프로세스 내 카운터 | replica 2개 이상 불일치 |
 | hot SKU 재고 버킷 분할(ADR-0054) | 다른 문제 해결 |
 | Redis 재고 정본 | 오버셀 위험 |
@@ -77,7 +77,7 @@
   - 가장 먼저 시도할 후보
   - location이 별도 서비스, DB라 재고 확인 자체가 원격 호출
   - 같은 요청마다 location 호출 1회와 앞단 트랜잭션 잔존
-  - **미구현, 미측정**
+  - **미구현, `설계상 제외`(구현 전 후보)**
   - 거절 요청의 location 호출 제거: gate 담당
 - 앱 프로세스 내 카운터
   - replica 2개 이상이면 각자 100 계산
@@ -139,7 +139,7 @@
 - 측정 환경/표본: EXP-060 Compose 단일 호스트, JDK 25 / PostgreSQL 18.6 / Redis 7.4, 앱 2 GiB / order PG 2 GiB / location 1 GiB, 20초 run; 반복 수는 용량 가정 절과 동일; EXP-145 k6 1 CPU/3g
 - 가정: TTL 5초 재충전, 단일 Redis 노드, 오버셀 0 불변식, 거절 비율은 입력으로 고정
 - 공식/재계산: 주문당 DB tx `5.770 → 0.034` = 99.4% 감소(약 170배); 2,000/s offered에서 완료 1,890.5/s = 94.5%; app CPU 281.8%/300% = 93.9%로 CPU 한계
-- 신뢰도/한계: 측정(단일 호스트 / 반복 부족), EXP-060 자체 해석 주의로 퍼센트 개선 인용 배제, 같은 팔 완료 차이 10.2%, 운영 Redis 장애 / 복구 표본 미측정
+- 신뢰도/한계: 측정(단일 호스트 / 반복 부족), EXP-060 자체 해석 주의로 퍼센트 개선 인용 배제, 같은 팔 완료 차이 10.2%, 운영 Redis 장애 / 복구 표본 `설계상 제외`(단일 호스트 주입 범위)
 - 정본: [capacity-claim-register](../capacity-claim-register.md) ADR-0066 행, [external-capacity-review](../external-capacity-review.md) §4.3, [capacity-model](../capacity-model.md) §11
 
 ## 한계와 재검토 조건
@@ -150,9 +150,9 @@
   - Redis: 동일 호스트, 신뢰구간과 부호 검정 미실시
 - Redis 장애 시 처리량: 정상 시(991.3~992.2/s) 미회복
   - 1,000/s 중지 후 완료 속도: breaker 없음 189/s(n=1), breaker 적용 595~626/s(n=2), [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md)
-  - 복구 후 breaker close 동작: 미측정
+  - 복구 후 breaker close 동작: `실험 후속`(EXP-063 후속)
 - Redis 재시작 수량 소실: TTL 이후 location 실제 수량으로 재충전
-  - 그 사이 오거절 가능성: 미측정
+  - 그 사이 오거절 가능성: `가정`(빈도 미산정)
 - 전제: 단일 Redis 노드
   - cluster: 여러 key를 한 스크립트에서 다뤄 hash tag 설계 소요
 - 미해결: "PostgreSQL 내부 최적화로 충분했는가", 이 결정의 가장 큰 빈칸
@@ -185,3 +185,11 @@
 - 현재: Redis gate fail-closed, command timeout 200ms, 503 반환. retry budget, `Retry-After`, route 우선순위 0
 - 격차: gate 장애 시 재시도 폭주, overload 응답의 클라이언트 조절 계약 부재
 - 목표: 503에 `Retry-After`, retry budget 10%, timeout·breaker 상태를 같은 window로 기록
+
+## 검증 상태
+
+- gate 처리량 / 오버셀: `측정`(EXP-060/062/063/145, 단일 호스트)
+- PostgreSQL 내부 최적화 대안: `설계상 제외`(구현 전 후보)
+- 운영 Redis 장애 / 복구 표본: `설계상 제외`(단일 호스트 주입만)
+- breaker close: `실험 후속`(EXP-063 후속)
+- 기본 적용: `가정`, #803 결과로 옵트인 유지

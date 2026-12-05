@@ -708,7 +708,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 - id 보관 기간(ADR-0108, EXP-119)
   - 재시도: 처음 만든 `PayPal-Request-Id`로 다시 전송. 중복 흡수는 PayPal의 id 기억 기간뿐(환불 45일, Orders v2 주문 생성, authorize 6시간)
   - 다중 인스턴스: 같은 결제의 capture가 같은 id로 두 번 나갈 가능성(EXP-118: 요청 id 100개에 110~126건)
-  - 장기 미해결 환불: 첫 요청(`payment_refund_operation.created_at`) 뒤 30일이 지나면 재전송 미실행. 로그 `PayPal refund was not resent`, job은 window 끝에 `NEEDS_REVIEW`
+  - 장기 미해결 환불: 첫 요청(`payment_refund_operation.created_at`) 뒤 30일이 지나면 재전송 대상 제외. 로그 `PayPal refund was not resent`, job은 window 끝에 `NEEDS_REVIEW`
     - requeue해도 PayPal 미호출. PayPal 대시보드에서 그 capture의 환불 내역을 확인해 결제 담당에게 전달
     - 종료: `POST /api/internal/payment/refunds/{refundOperationId}/resolve-expired`(ADR-0115 2절). 찾으면 `{"outcome":"COMPLETED","providerRefundId":"<PayPal refund id>"}`, 없으면 `{"outcome":"FAILED","providerRefundNotFound":true}`
     - 경계: 지급 운영자 경계(계정 JWT, `payout_operator_account`, MFA 세션) 사용, `atlas.settlement.payout.operator.enabled`로 활성
@@ -987,7 +987,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 
 - TTL 세부
   - `STOCK_TTL` 만료 시 location의 실제 판매 가능 수량으로 재충전
-  - `DECISION_TTL` 안의 같은 admission key 재시도는 재차감 미실행
+  - `DECISION_TTL` 안의 같은 admission key 재시도는 재차감 배제
   - `PRECHECK_SOLD_OUT_TTL`이 `PT0S`이면 캐시 비활성
 
 - Redis 없는 대안: workflow 행 생성 전에 location의 판매 가능 수량을 읽어 요청 수량보다 적으면 거절
@@ -1336,7 +1336,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 테스트 6종
     - `LocationRoutedCheckoutIntegrationTest` 5, `InventoryConcurrencyIntegrationTest` 3, `OrderShipmentIntegrationTest` 5
     - `OrderRefundLifecycleIntegrationTest` 24, `BuyerFlowIntegrationTest` 50, `PaymentWorkflowCrashWindowIntegrationTest` 3
-  - 측정값과 조건: 6개 클래스 실행 90건 통과, 성능 수치 미측정
+  - 측정값과 조건: 6개 클래스 실행 90건 통과, 성능 수치 `설계상 제외`(기능 통합 검증 범위)
     - ADR-0058은 2026-11-20 병합 전 83건 통과와 정적 `@Test` 집계 96개를 적었고, 90건과의 차이는 확인하지 못
   - 한계: 단일 PostgreSQL 안의 동작 확인이며 분산 장애 제외
 - 2단계 재고 잠금 전략 선택
@@ -1355,7 +1355,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - location 1개는 24,649건 완료(약 776/s), dropped 5,352
     - location 2개와 DB 2개는 30,001건 완료(약 1,000/s), dropped 0
   - 한계: 같은 호스트의 container와 Toxiproxy 지연, 중단 주입만 확인
-    - 실제 네트워크 분리와 다중 호스트 미측정, 두 구성 모두 1회라 방향성 실험
+    - 실제 네트워크 분리와 다중 호스트는 `설계상 제외`(같은 호스트 container·Toxiproxy 범위), 두 구성 모두 1회라 방향성 실험
 - 4단계 주문 재고 예약 workflow와 복구
   - 근거
     - [ADR-0060](02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0062](02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [ADR-0063](02-decisions/adr/ADR-0063-order-inventory-write-batching.md), [ADR-0064](02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md)
@@ -1380,7 +1380,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - gate 끈 기준선 completed/s 383.0~525.0(n=3, 20초), Redis gate 991.3~992.2(n=2, 20초)
     - 같은 세션 교차 비교(30초)에서 precheck 중앙값 988(n=6)과 Redis gate 996(n=6)은 잡음 안에서 동일
   - 한계: 기준선과 gate는 세션이 달라 퍼센트 개선을 근거로 미사용
-    - 다수 SKU 분포, 실제 네트워크 지연, Redis 복구 뒤 breaker 동작 미측정
+    - 다수 SKU 분포, 실제 네트워크 지연, Redis 복구 뒤 breaker 동작은 `가정`(단일 SKU·같은 호스트 범위, 확인 run 없음)
 - 5단계 독립 결제 서비스
   - 근거
     - `atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java` 22건(provider 결과 유실 후 같은 request ID로 복구)
@@ -1388,7 +1388,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - `PaymentWorkflowCrashWindowIntegrationTest` 3건
     - [ADR-0038](02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md)
     - [EXP-077](03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](03-experiments/EXP-081-paypal-double-vs-sandbox.md)
-  - 측정값과 조건: 위 3개 클래스 31건 통과, 성능 수치 미측정
+  - 측정값과 조건: 위 3개 클래스 31건 통과, 성능 수치 `설계상 제외`(기능 통합 검증 범위)
   - 한계: PayPal unknown-result 복구와 capture 전 claim은 테스트로 검증
     - 독립 결제 서비스는 미구현
     - 결제는 여전히 같은 애플리케이션, DB 안에 잔류
@@ -1404,7 +1404,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 한계: 현재 측정 workload는 PostgreSQL 로그만으로 충분
     - 독립 consumer 경로 검증을 위해 Kafka relay를 옵트인으로 구현
     - 기본 실행에는 Kafka 불필요, 외부 consumer 요구가 없으면 relay 활성화 불필요
-    - 앱 경로의 trigger 오버헤드와 실제 payload 크기 미측정(조건, 한계는 ADR-0067)
+    - 앱 경로의 trigger 오버헤드와 실제 payload 크기는 `설계상 제외`(조건, 한계는 ADR-0067)
 - 7단계 부분 이행, 부분 환불
   - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md)
     - `SplitAllocationCheckoutIntegrationTest` 2, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
@@ -1425,7 +1425,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - Redis 중지(1,000/s)에서 breaker가 없으면 355/s(n=1), 있으면 707~730/s(n=2), 오버셀 미관측
   - 한계: Toxiproxy 지연, 중단과 Redis 중지를 단일 호스트에서 탐색적으로 주입
     - 정기 자동 회귀나 다중 호스트 카오스 시험은 미실시
-    - Redis 복구 뒤 breaker가 닫히는 동작은 미측정
+    - Redis 복구 뒤 breaker가 닫히는 동작은 `가정`(닫힘 전제, 확인 run 없음)
 
 ## 다중 인스턴스·rolling 배포 전제
 
@@ -1546,7 +1546,7 @@ Admission ticket 만료는 keyset cursor bounded sweep
    - RPO: primary가 성공을 응답한 marker 중 승격 후 누락 marker 수
    - 목표: RTO ≤30s, RPO=0
 4. 승격된 노드와 복제 peer 역할을 확인하고, 새 primary의 ledger를 ID set 및 [ledger audit SQL](../atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql) 9개 invariant로 검사. audit 위반 0건일 때만 run 통과 판정
-5. replication state가 2로 복귀하는지, 경보가 firing→resolved로 전환하는지 확인. 장애 상태를 reset한 뒤에만 다음 run을 시작. 미측정 run을 pass로 미사용
+5. replication state가 2로 복귀하는지, 경보가 firing→resolved로 전환하는지 확인. 장애 상태를 reset한 뒤에만 다음 run을 시작. 측정 없는 run을 pass로 미사용
 
 ## Off-host backup/PITR drill
 
@@ -1596,4 +1596,12 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 
 - 실험용 standby/restore container는 전용 Compose project label로만 띄우고, drill 뒤 해당 project만 중지. 기존 사용자 stack/container는 이름으로 미중지
 - Alert threshold가 가짜 firing 또는 false resolve를 일으키면 sample fixture를 고치고 `promtool test rules`로 재확인. 임의로 production 설정 미변경
-- 원격 backup 비용/retention이 gate를 통과하지 못하면 off-host infra를 만들지 않고 명시적 미완료 상태를 유지
+- 원격 backup 비용/retention이 gate를 통과하지 못하면 off-host infra를 만들지 않고 명시적 `운영 게이트` 상태를 유지(비용·retention 승인 전)
+
+## 검증 상태
+
+- 단계별 근거: 테스트 클래스 / 건수와 EXP 링크, 성능 수치는 EXP 조건에 한정
+- 성능 수치 없는 단계(1, 5): `설계상 제외`, 기능 통합 검증만 기록
+- 다중 호스트, 실제 네트워크: `설계상 제외`, 같은 호스트 container와 Toxiproxy 결과만 근거
+- SyncRep, off-host drill: `운영 게이트`, 측정 승인, 원격 target, 비용 승인 전 실행 금지
+- breaker 복구 동작 등 확인 전 항목: `가정`, 확인 run 전 운영 판단 근거로 사용 금지

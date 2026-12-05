@@ -8,7 +8,7 @@
 ## 왜 했는가
 
 - 기존 테스트: claim 뒤 취소, 중복 취소의 순차 확인만
-- 두 요청 동시 도착 경쟁은 미확인
+- 기존 테스트 범위: claim 뒤 취소, 중복 취소의 순차 확인까지
 - location은 claim된 재고의 cancel을 `INVALID_STATE`로 거절
 - claim 선승 시 coordinator의 restore 전환, 재고 복원 필수
 
@@ -48,8 +48,8 @@
 - 장애를 섞은 경우의 6~8 변동만 타이밍과 장애 영향이 섞인 값
 - 이 테스트는 cancel이 항상 두 번 들어오므로 끝은 항상 `CANCELLED`
 - cancel이 없는 경로(`CLAIMED`로 끝나는 동시성)와 claim 응답 유실 뒤 재시도는 이 실험 범위 밖
-- `CLAIMED` 분기 단언은 이 입력에서 미실행
-- location은 메모리 모델, 실제 서비스 행 잠금 동작 미검증
+- `CLAIMED` 분기 단언: `설계상 제외`(이 입력은 cancel이 항상 두 번 들어와 끝이 `CANCELLED`)
+- location은 메모리 모델, 실제 서비스 행 잠금 동작은 `가정`(코드 독해 수준)
 - 새 결함 미발견, 결함 부재의 증거 아님
 
 ## 재현
@@ -57,3 +57,10 @@
 ```sh
 ./gradlew :atlas-application:test --tests 'com.atlas.order.LocationFaultConvergenceIntegrationTest'
 ```
+
+## 검증 상태
+
+- 동시 claim / cancel 수렴: `측정`(5회 반복, 40건 전건 `CANCELLED`)
+- 장애 혼재 타이밍 변동: `측정`(6~8 변동, 타이밍과 장애 영향 혼재)
+- `CLAIMED` 종료 분기, claim 응답 유실 재시도: `설계상 제외`(이 입력 / 하네스 범위 밖)
+- 실제 서비스 행 잠금 동작: `가정`(메모리 모델, 코드 독해 수준)

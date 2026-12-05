@@ -51,7 +51,7 @@
 ## 결과
 
 - SHA-256 제약과 DB transaction: 경합 생성 제한
-- 미완료 disposition 수: disposition 이력 없는 예외 행 count
+- 미종결 disposition 수: disposition 이력 없는 예외 행 count
 - `DEFERRED`, `NEEDS_REVIEW`: 별도 미해결 disposition 이력 보존
 - 추후 새 키의 disposition 이벤트로 상태 변경
 - 원본 report 미보존 → 이후 변경으로 과거 행 재해석 불가
@@ -82,3 +82,11 @@ flowchart LR
   - 제한 예외 검색, redaction, operator 인증
 - 재무 상태 write 경로: 설계 제외
 - Q-006: 명시적 정책 경계로 유지
+
+## 검증 상태
+
+- Disposition 이력 / 멱등성: `측정`(중복 fingerprint replay, 동시 업로드, 충돌 시험)
+- SHA-256 제약 / DB transaction: `측정`(경합 생성 제한)
+- 재무 상태 write 경로: `설계상 제외`(이 ADR 범위 밖)
+- Bank statement 자동 매칭, FX snapshot, journal posting: `설계상 제외`(Q-006 별도 결정 전)
+- 미종결 disposition 집계: `계산`(이력 없는 예외 행 count)

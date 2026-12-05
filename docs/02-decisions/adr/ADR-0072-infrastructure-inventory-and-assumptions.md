@@ -5,6 +5,14 @@
 - 관련 결정: [ADR-0053](ADR-0053-shared-infra-adoption-gates.md), [ADR-0066](ADR-0066-redis-admission-gate.md), [ADR-0067](ADR-0067-event-log-kafka-relay.md), [ADR-0070](ADR-0070-parallel-backend-ci.md)
 - 근거 실험: [EXP-064](../../03-experiments/EXP-064-location-fault-convergence.md), [EXP-066](../../03-experiments/EXP-066-db-outage-convergence.md)
 
+## 검증 상태
+
+- 인프라 목록 / 파일 집계: `측정`(main `1386fc3`~`ebb5209`, 추적 파일 985개, 파일 52개 중 문서 미언급 18개)
+- `pgbouncer-exporter` 불일치: `측정`(`git ls-files` / compose 검색, 서비스 0건)
+- 장애율, backoff, 단일 호스트, 반복 횟수: `가정`(가정 대장 등록, 근거 0건, 검정 0건)
+- 일회성 하네스 반입: `설계상 제외`(로컬 보관, 문서에 재현 절차 기록)
+- 문서별 재분류 23개 / `node-exporter`: `설계상 제외`(후속 정비 목록, 이번 결정 범위 밖)
+
 ## 문제
 
 - 실험과 CI 누적에 따른 인프라 증가
@@ -82,7 +90,7 @@
   - 조치: 코드 변경 없이 여기 기록
 - 같은 증상의 문서 쪽 원인: `.gitignore`의 `load-tests/run-exp03[5-9]-*.sh`, `load-tests/*single-to-distributed*.sh` 제외
   - EXP-035~039의 재현 스크립트: 저장소 0건
-  - 해당 실험 문서의 명시 여부: 이 감사에서 미확인
+  - 해당 실험 문서의 명시 여부: 이 감사에서 확인 대상 아님(문서 판독 0건)
 
 ## 올릴 것과 로컬에 둘 것의 기준
 

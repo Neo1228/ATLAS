@@ -22,7 +22,7 @@
 
 ## 결과
 
-`EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)`의 execution time 중앙값과 3회 range. **SQL 실행시간(ms); HTTP latency 미측정.**
+`EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)`의 execution time 중앙값과 3회 range. **SQL 실행시간(ms); HTTP latency는 설계상 제외(psql plan 실행만).**
 
 | Query | 10k | 100k |
 |---|---:|---:|
@@ -64,7 +64,7 @@ Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-onl
 - WAL: 38,600,443 → 51,360,745 bytes/100k (+12,760,302 bytes, +33.06%), 추가 127.6 bytes/allocation
 - Insert-grown index size 8,264 KiB (`8,462,336 / 1,024`) 대 read A/B의 bulk-built 4,880 KiB. 생성 순서, B-tree page fill 차이가 있는 별도 fixture 결과; 보편적인 row당 크기 추정에 미사용
 - 순수 SQL 실행시간 손익분기: `R × 3.177 ms > W × 0.0009508 ms`. `R`은 full-period statement read 수, `W`는 allocation insert 수이며 약 1 read / 3,341 writes의 임계값. WAL, 저장 공간, FK, parent write, transaction commit, 동시성 비용 제외
-- 실제 production R/W 비율과 application transaction의 증분 비용 미측정. Merge 판단은 synthetic read/write 결과 기반; production 성능 개선은 미검증
+- 실제 production R/W 비율과 application transaction의 증분 비용은 설계상 제외(synthetic fixture만). Merge 판단은 synthetic read/write 결과 기반; production 성능 개선은 가정
 
 ### Allocation index write-cost A/B
 
@@ -77,27 +77,36 @@ Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-onl
 
 반복별 원자료: ``allocation-index-write-cost.json``. 실행시간 범위 일부 겹침이나 5개 paired delta 모두 양수; 단일 synthetic table insert 결과이며 API latency나 전체 checkout/capture transaction 비용으로 일반화 금지. WAL 차이는 5회 모두 동일한 12,760,302 bytes
 
-**결론:** `recorded_at` index는 짧은 기간 조회의 후보 가설. V28 allocation index는 synthetic read/write tradeoff를 근거로 이 변경에 포함. 실제 production R/W 비율과 application-level 증분 비용 미측정으로 production performance gain 주장은 미해당. Post-merge 검증은 실제 R/W, WAL, 저장 공간, cache, 동시성 비용 확인
+**결론:** `recorded_at` index는 짧은 기간 조회의 후보 가설. V28 allocation index는 synthetic read/write tradeoff를 근거로 이 변경에 포함. 실제 production R/W 비율과 application-level 증분 비용은 설계상 제외이므로 production performance gain 주장은 미해당. Post-merge 검증은 실제 R/W, WAL, 저장 공간, cache, 동시성 비용 확인
 
 ## 해석과 한계
 
 - SQL을 `EXPLAIN ANALYZE`로 직접 실행. Spring HTTP/JVM mapping, RPS/TPS, Hikari wait는 측정 범위 제외. Query plan output의 actual rows, execution time, buffers 판독 시나리오라 application observability profile 미기동
 - Flyway 적용 뒤 Spring Boot는 대기 상태. HTTP 요청 0건. Hikari idle connection의 환경상 잔존 가능성을 기록; 측정값은 psql plan 실행시간이며 API latency 미포함
 - 모든 query는 serial 상태에서 fresh disposable container의 warm cache로 실행. Cold cache, concurrent load, lock contention은 측정 범위 제외
-- Standard PostgreSQL `CREATE INDEX`의 production table build duration과 write blocking 영향 미측정; 실제 table size 기반 rollout window 확인 필요
+- Standard PostgreSQL `CREATE INDEX`의 production table build duration과 write blocking 영향은 운영 게이트(실제 table size 기반 rollout window 확인 필요)
 - Settlement fixture는 checkout allocation만 생성. Direct Campaign capture/refund rows 0건; 해당 branch는 query plan만 확인
 - 각 size/profile 3회. 100k global first run에서 `9.9ms` 수준의 최초 실행값과 200ms대 후속 실행값 관측. 중앙값과 범위 기록; 10× data의 성능 영향 원인 미확정
-- 10k/100k row counts는 synthetic test size. 더 큰 dataset 결과 미측정
-- Original read-plan A/B 실행 중 application source, schema, index, configuration, dependency 변경 0건. Follow-up write-cost SQL fixture는 별도 측정; V28 migration은 이번 변경에 포함, production deployment 상태 미확인
+- 10k/100k row counts는 synthetic test size. 더 큰 dataset 결과는 설계상 제외
+- Original read-plan A/B 실행 중 application source, schema, index, configuration, dependency 변경 0건. Follow-up write-cost SQL fixture는 별도 측정; V28 migration은 이번 변경에 포함, production deployment 상태는 운영 게이트(별도 배포 확인)
 
 ## 용량 가정
 
 - 프로필: `P1` / `S1`; 등록부 [exp-018](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 - 스펙 불일치: 측정 환경은 Colima `4 CPU`/10.4 GB, `P1`은 app 2 vCPU/2GiB + PG 2 vCPU/2GiB; 직렬 3회, HTTP 0건이라 `S1`의 463 RPS 미해당
 - 조건: 합성 10k/100k row, Seller 100곳, Product별 channel availability 2, warm cache, 동시 요청 0건
-- 산정: SQL median이 읽기 비용; Global 100k `221.708 ms` → 10k `9.419 ms`의 23.5배; Seller child `0.640 ms`; 코어식 `Cores = λ ÷ (TPC × U)`의 TPC / λ는 미측정
+- 산정: SQL median이 읽기 비용; Global 100k `221.708 ms` → 10k `9.419 ms`의 23.5배; Seller child `0.640 ms`; 코어식 `Cores = λ ÷ (TPC × U)`의 TPC / λ는 가정(측정 없음)
 - 산정 2: V28 index 손익분기 `R × 3.177 ms > W × 0.0009508 ms` → `1 read / 3,341 writes`; write 비용 median `240.331 → 354.606 ms`(+47.5%), WAL `+12,760,302 bytes/100k`
 - 신뢰도: 측정(SQL 실행시간, 3회); 빠진 가정: cold cache, 동시성, Hikari wait, API latency, production R/W 비율
+
+## 검증 상태
+
+- 측정: query shape별 serial 3회 중앙값, 10k/100k 합성 dataset, warm cache / 동시 요청 0건
+- 계산: Global 100k 221.708 ms ÷ 10k 9.419 ms = 23.5배, 손익분기 `1 read / 3,341 writes`, WAL +127.6 bytes/allocation
+- 가정: 코어식 `Cores = λ ÷ (TPC × U)`의 TPC / λ 미입력, `Cores` 미산정
+- 설계상 제외: HTTP latency, RPS/TPS, Hikari wait, cold cache, 동시성, lock contention, production R/W 비율
+- 운영 게이트: production `CREATE INDEX` build duration / write blocking — 실제 table size 기반 rollout window 확인
+- 실험 후속: V28 post-merge 실제 statement read 수 `R` / allocation insert 수 `W`와 application 증분 비용 측정
 
 ## 재현 방법
 

@@ -61,5 +61,12 @@
 - 측정 환경: EXP-148 clean 2×2, 2,000/s offered, 40 threads, 앱 최대 3 CPU, 단일 호스트, admitted 1,000 burst / stock 1,000 / 5초 polling
 - 가정/가설: polling 1초 → 최대 5초 지수 backoff는 호출자 계약이며 측정값 아님, 외부 queue 없이 DB workflow outbox로 충분하다는 전제, 1,000 admitted burst 한정
 - 공식/재계산: 완료율 1,997.7 ÷ 2,000 = 99.885%(드롭 0과 정합), 동기 201 p99 2,061 ms는 목표 2,000 ms를 61 ms 초과, bulkhead 대안 1,937/s는 p95 618 ms
-- 신뢰도: 측정(clean 2×2), 단일 호스트 / 3 CPU 상한, 1,000 초과 burst와 다중 인스턴스 fan-out 미측정, polling 부하 자체는 EXP-149 별도
+- 신뢰도: 측정(clean 2×2), 단일 호스트 / 3 CPU 상한, 1,000 초과 burst와 다중 인스턴스 fan-out은 설계상 제외, polling 부하 자체는 EXP-149 별도
 - 링크: [capacity-model.md](../capacity-model.md) §3, [sizing-envelope.md](../sizing-envelope.md) §3.6, [external-capacity-review.md](../external-capacity-review.md) §3, [capacity-claim-register.md](../capacity-claim-register.md), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md)
+
+## 검증 상태
+
+- 측정: EXP-148 clean 2×2, 2,000/s offered, 완료 1,997.7/s, 드롭 0, p99 109.2ms
+- 계산: 완료율 99.885%, 동기 201 p99 2,061ms는 목표 2,000ms를 61ms 초과
+- 가정: polling 1초→최대 5초 backoff는 호출자 계약이며 측정값 아님
+- 설계상 제외: 1,000 초과 burst / 다중 인스턴스 fan-out은 이 결정 범위 밖, polling 부하는 EXP-149 별도

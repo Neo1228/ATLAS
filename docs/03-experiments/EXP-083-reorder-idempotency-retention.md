@@ -119,12 +119,12 @@
 - 1천만 행: PK index = heap 1.08배(100만 행 동일), 행당 합계 310.5 B = 100만 행 310.0~310.3 B, 대안 index 크기 10배 근사 선형(`created_at` +7.2%, `source_order_id` +10.2%)
 - TTL 정리 500행 배치 `EXPLAIN (ANALYZE)` 실행 시간: `created_at` index 없음 1,194 ms(100만 행 90 ms의 약 13배, 공유 호스트로 시간은 맥락), index 있음 2.7 ms
 - 표본: 1천만 행 n=1(1회 25분 소요로 미반복)
-- 결정: 1천만 행 초과 구간 미측정. 대안 1억 행. 재검토 조건: 운영 예상 보존 행 수 5천만 행 초과(typical 약 15.5 GB) 또는 행당 합계의 이 표 310.5 B 대비 10% 초과 이탈. maxlen 1천만 행(약 15.8 GB 외삽)은 위 외삽 절 결정 유지
+- 결정: 1천만 행 초과 구간 측정 0건. 대안 1억 행. 재검토 조건: 운영 예상 보존 행 수 5천만 행 초과(typical 약 15.5 GB) 또는 행당 합계의 이 표 310.5 B 대비 10% 초과 이탈. maxlen 1천만 행(약 15.8 GB 외삽)은 위 외삽 절 결정 유지
 
 ### 요청당 WAL의 FPI 비중
 
 - 실행: 100만 행 typical, `autovacuum=off`, 1회 `CHECKPOINT` 뒤 단일 행 `INSERT`를 `pgbench -n -t 5000 -c 1`로 5,000회, 동일 절차 1회 추가(매 회 직전 `CHECKPOINT`)
-- 분해: `pg_walinspect`의 `pg_get_wal_stats`로 WAL 레코드·full page image 분리(원래 문서의 "FPI 대부분 해석, `pg_waldump` 미확인" 대체)
+- 분해: `pg_walinspect`의 `pg_get_wal_stats`로 WAL 레코드·full page image 분리(원래 문서의 "FPI 대부분 해석, `pg_waldump` 확인 0건" 대체)
 
 | 회 | WAL 전체 | 레코드(FPI 제외) | FPI | FPI 비중 | WAL 레코드 수 | 요청당 WAL | 요청당 FPI 제외 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -133,4 +133,12 @@
 
 - 해석: 원래 문서의 요청당 WAL 5.7 KB·4.4 KB는 거의 전부(93%) full page image. 무작위 key로 요청마다 다른 index leaf page를 `CHECKPOINT` 이후 최초 접근한다는 설명과 일치. 레코드 자체는 요청당 약 350 B(요청당 WAL 레코드 3개)
 - 원래 두 번째 측정(4.4 KB) < 첫 측정의 이유(체크포인트 없는 연속 실행의 dirty page 증가)는 두 회 모두 `CHECKPOINT` 직후라 미재현
-- 결정: "체크포인트 없이 연속 실행 시 FPI 감소" 부분은 미확인으로 주장 배제 재검토 조건: 복제 지연과 WAL 증가의 운영 지표 문제 발생(위 외부 차단 항목 입력 생성)
+- 결정: "체크포인트 없이 연속 실행 시 FPI 감소" 부분은 근거 없음으로 주장 배제 재검토 조건: 복제 지연과 WAL 증가의 운영 지표 문제 발생(위 외부 차단 항목 입력 생성)
+
+## 검증 상태
+
+- 측정: 행당 크기 4개 행 수와 2 profile, 요청당 증가 n=5,000, 조회 1회, 1천만 행 n=1, WAL FPI 2회
+- 계산: 선형 외삽 3,099,197,440 B 대비 실측 3,104,980,992 B 차이 +0.19%
+- 가정: typical, maxlen 입력 길이는 로컬 profile, 운영 분포 대체 아님
+- 설계상 제외: 1천만 행 초과 구간, maxlen 1천만 행, 운영 부하, 지연, TTL과 cascade 구현
+- 운영 게이트: 운영 key 길이 분포, 요청률, bloat, 복제 지연은 production 집계 필요, V1 영구 보존 유지

@@ -105,7 +105,7 @@
   - 제외: 해당 실행의 성능 결과
   - 재실행: 수정 뒤 4 request/s smoke와 위 1,000/s profile
 
-## 규모 산술과 미확인 범위
+## 규모 산술과 확인 범위 밖 항목
 
 - 1,000 order/s/location × 2분 TTL
   - 모든 예약 미확정 시: 120,000 header
@@ -115,7 +115,7 @@
   - 현재 default batch 100/1초: 이 가정 미충족
 - 측정 범위: 단일 host의 동일 Docker VM
   - Coordinator 응답 유실 후 JVM 재시작: 1회 검증
-  - 미실험: 물리적으로 독립된 zone/network, PostgreSQL failover/partition, payment 결과 유실
+  - `설계상 제외`: 물리적으로 독립된 zone/network, PostgreSQL failover/partition, payment 결과 유실 — 단일 host·동일 Docker VM 범위
 - Order coordinator 처리율: 250 order/s 목표 약 98%, 1,000 order/s 36% 포화
   - 병목 후보 1: coordinator의 순차 2-location 호출
   - 병목 후보 2: order DB workflow write/lease claim
@@ -156,7 +156,7 @@
 ## 해석과 한계
 
 - Safety: test/load 조건 확인, 응답 유실 후 단일 coordinator 재기동 liveness 1회 관측
-  - 미확인: Overload liveness, service-level behavior
+  - `설계상 제외`: Overload liveness, service-level behavior — 단일 host 부하 profile 범위, 근거는 server 5xx 0건과 VU 상한 drop 관측
   - Single-location 과부하: server 5xx 대신 대기, load generator VU 상한 drop
   - 다음 실험 대상: Fail-fast, bounded DB lock wait, retry budget, overload metrics
 - Two-location tail-latency 차이: 1회 synthetic run
@@ -193,10 +193,10 @@
   - 원격 command, 원격 reservation: 각 21건 `RESERVED`
   - 원격 item: 42건
   - SKU별 `initial 21 / available 0 / reserved 21 / claimed 0`
-  - 한계: 2분 TTL 만료 전 snapshot, 이후 상태 미검증
+  - 한계: 2분 TTL 만료 전 snapshot, 이후 상태는 `설계상 제외`(TTL 만료 경로는 아래 PayPal 실행에서 별도 확인)
 - 한계
   - 짧고 작은 단일 실행: p99 불안정, 통계적 대표성·개선 효과 주장 배제
-  - 미측정: 같은 조건 변경 전 기준선, 포화점, 장애 복구, 결제·claim
+  - `설계상 제외`: 같은 조건 변경 전 기준선, 포화점, 장애 복구, 결제·claim — 이 실행은 21회 단일 smoke, 근거는 coordinator profile 표
   - 격리된 Seller의 `DEFAULT` location: fixture의 DB 직접 삽입, Seller location 설정·재고 동기화는 측정 범위 밖
 - 재현 자산: `buyer/run.sh`, 원본 k6 결과 `result.txt`, git-ignore 로컬 디렉터리 전용
   - 저장소만으로 재현 불가, 조건·수치는 위 항목으로 이전
@@ -233,8 +233,8 @@
   - 원격 restock ledger 1건, 수량 1
   - 재고: 환불 SKU `available 2 / reserved 0 / claimed 0`, 미환불 SKU `available 1 / claimed 1`(1회)
 - 한계
-  - 미확인 1: 실제 구매자 PayPal 계정 승인, webhook 수신(공개 HTTPS URL 필요)
-  - 미확인 2: 전체 환불, 반품 검수 경로, 매입 거절 응답 형태
+  - `운영 게이트` 1: 실제 구매자 PayPal 계정 승인, webhook 수신(공개 HTTPS URL·구매자 계정 필요, 수용 기준 = webhook 수신 로그, 차단 대상 = 운영 승인 경로 단정)
+  - `설계상 제외` 2: 전체 환불, 반품 검수 경로, 매입 거절 응답 형태 — 이 실행은 단일 SKU 부분 환불 1회, 근거는 환불 `COMPLETED`·재입고 기록
   - 각 경로 1회 실행, Sandbox 결과의 운영 PayPal 지연·실패율 대표성 배제
   - PayPal 게스트 화면 버튼 구성 변동: Playwright 승인 스크립트의 후보 버튼 순차 탐색
   - 실행 스크립트(`run-sandbox.sh`), 승인·환불 스크립트(`refund-sandbox.sh`), 정지 스크립트(`stop-sandbox.sh`)
@@ -263,3 +263,12 @@
 - Flipkart Tech Blog, [When Good Locks Go Bad: Diagnosing a System Meltdown Under Load](https://blog.flipkart.tech/when-good-locks-go-bad-diagnosing-a-system-meltdown-under-load-0b168c363143) — queueing fallacy와 fail-fast under load 참고
 - Alibaba Cloud, [How to Process Hot Spot Data in E-commerce Scenarios](https://www.alibabacloud.com/blog/how-to-process-hot-spot-data-in-e-commerce-scenarios_596491) — hot-spot inventory workload를 평균 입력과 분리
 - Apache Seata, [TCC Mode](https://seata.apache.org/docs/user/mode/tcc/) — retryable branch action과 compensation 의미 비교, framework 미도입
+
+## 검증 상태
+
+- 안전성 불변식: `측정`(last-unit 100 VU, integration 9건)
+- 처리율 / 지연: `측정`(profile당 1회, 단일 host)
+- coordinator 병목: `측정`(후보 6종 분해, 같은 입력)
+- overload liveness: `설계상 제외`(단일 host profile 범위)
+- PayPal Sandbox 경로: `측정`(만료, 정상, 환불 각 1회)
+- 실제 구매자 계정 / webhook: `운영 게이트`(공개 HTTPS URL 필요)

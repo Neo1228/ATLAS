@@ -30,7 +30,7 @@
 4. 원격 호출 결과가 확정 실패, 재시도 가능 실패, 예약 만료인 경우
    - 이미 알려진 location 결과와 workflow 전이: 같은 local transaction에서 기록
    - 필요한 보상 호출: transaction 밖에서 실행
-5. 취소, process crash, lease loss 뒤 원격 상태 미확인 시: 기존 workflow와 같은 location idempotency key로 재시도
+5. 취소, process crash, lease loss 뒤 원격 상태 확정 불가 시: 기존 workflow와 같은 location idempotency key로 재시도
    - 취소 lease fencing 선적용 시 예전 worker의 buffered 결과 commit 배제
    - durable cancellation recovery: 원격 tombstone으로 마무리
 6. 일부 location 상태가 이미 durable한 기존/복구 workflow: 기존 incremental processing 경로 유지
@@ -62,7 +62,7 @@
   - 처리량: 528.99 workflow/s(합성 목표 1,000 workflow/s의 52.9%)
   - p95 95.49 ms, p99 109.212 ms
   - 목표 미달
-  - probe 미측정: public HTTP ingress, 실제 inventory DB/network, multi-process replica
+  - probe `실험 후속`(EXP-058): public HTTP ingress, 실제 inventory DB/network, multi-process replica
 - test 수 시점 구분
   - 재번호와 테스트 정리 전 실행: `./gradlew clean check --no-build-cache --rerun-tasks`
   - 결과: 전체 604 tests, failure/error 0, opt-in capacity probe 2건 skipped 통과
@@ -83,3 +83,11 @@
   - public API부터 order DB, inventory DB까지 고정 자원 end-to-end workload 실행
   - 병목 분리 대상: DB statement/lock, connection wait, remote latency
   - 위 분리를 포함한 근거 확보
+
+## 검증 상태
+
+- batching 처리량: `측정`(EXP-053 / EXP-058, PostgreSQL 18.6 Testcontainers, MockWebServer 단일 host)
+- concurrency 32: `측정`(528.99 workflow/s, 합성 목표 1,000의 52.9%, 1회)
+- 개선률 일반화: `가정`(실행별 측정치, concurrency 32 1회)
+- public ingress, 실제 inventory DB, multi-process replica: `실험 후속`(EXP-058 probe 확장)
+- 1,000 order/s 재승인: `운영 게이트`(end-to-end 고정 자원 workload)

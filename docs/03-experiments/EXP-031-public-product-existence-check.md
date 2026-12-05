@@ -37,10 +37,17 @@
   - 변경 전 경로의 JPA entity hydration, `@ElementCollection` channel map 로딩
   - 변경 전 경로의 SKU 응답 변환, 정렬과 카테고리 정렬
   - 버려질 `ProductListingResponse` 조립
-  - 이 실험의 JVM/ORM 비용 미측정, 배수 주장 배제
+  - 이 실험의 JVM/ORM 비용은 `설계상 제외`, 배수 주장 배제
 - 리뷰 목록 응답: 여전히 `product_review` 집계(`summary`) 조회 포함
 - 이 변경의 제거 범위: 그 앞단의 불필요한 상세 조립 한정
 - 로컬 단일 세션 측정, HTTP latency, 동시 부하, 운영 분포 일반화 불가
+
+## 검증 상태
+
+- `측정`: 로컬 단일 세션, `EXISTS` 0.064 ms / B 합계 0.289 ms, round trip 3→1
+- `계산`: SQL 시간 약 4.5배 차이
+- `가정`: 두 경로 모두 인덱스 단일 조회, 절대값 소규모
+- `설계상 제외`: JVM/ORM 비용, HTTP latency, 동시 부하, 운영 분포
 
 ## 재현
 

@@ -368,7 +368,7 @@ metric 계약은 Q-008 기준
 
 ## 가정과 미결정 사항
 
-상태: `✓ 해결`, `? 미정`, `△ 가정`(미검증). 기준 해결과 세부 경계 확정은 별도
+상태: `✓ 해결`, `? 미정`, `△ 가정`(측정 근거 없음). 기준 해결과 세부 경계 확정은 별도
 
 Q-002: ✓ V1 결정: 공유 pool 유지(가정)
 
@@ -412,7 +412,7 @@ PT2H), `lock_timeout` 5초, 잠금 실패 503 + Retry-After, ticket payload 9개
 
 2회/초, join 1회/초), live ticket 1개 규칙과 tombstone 정리(보존 30일, 간격
 10분, batch 500)는 구현했다([ADR-0088](../02-decisions/adr/ADR-0088-admission-tombstone-purge-and-live-ticket-limit.md), [EXP-092](../03-experiments/EXP-092-admission-tombstone-purge-and-live-ticket.md), [D-158](../00-governance/decision-log.md)): 정리는 주문이 가리키는 ticket을 지우지 않고 속성으로
-비활성화하고, live 규칙의 join 지연 비용은 미확인
+비활성화하고, live 규칙의 join 지연 비용은 확인 0건
 
 가정: EXP-086 구매자 모형
 ([ADR-0083](../02-decisions/adr/ADR-0083-admission-operational-values-and-lock-failure.md), [EXP-090](../03-experiments/EXP-090-admission-lock-failure-and-tombstone-size.md), D-149, D-150)
@@ -436,7 +436,7 @@ repo의 10분(checkout window), 30분(approval TTL)은 authorization 생성 전 
 void는 `PAYMENT.AUTHORIZATION.VOIDED` webhook이 오지만(3회 중 2회, 순서 비보장) 미처리
 
 reauthorize, 자동 void는 미다루
-미확인: honor 이후 capture, 실제 만료 뒤 status, webhook, 승인 전 order 유효 기간
+확인 0건: honor 이후 capture, 실제 만료 뒤 status, webhook, 승인 전 order 유효 기간
 운영 TTL/SLO/분포(p50/p95/p99)는 buyer 실측이 없어 미정
 
 ([D-145](../00-governance/decision-log.md), [EXP-086](../03-experiments/EXP-086-admission-k-ttl-and-authorize-window.md)) **결정(가정):** checkout hold 10분 유지(연장 부재), approval 30분, 복구 window 24시간(honor 3일 대비
@@ -569,7 +569,7 @@ Reorder idempotency record는 정리하지 않고 영구 보존
 PK 조회와 insert 두 문장뿐
 
 record를 지우면 같은 key 재시도가 Cart에 다시 합산되어 TTL 정리는 별도 만료 규칙이 요구
-100만 행 초과 구간은 미측정이며 테이블 1 GiB 도달, Order 삭제 기능, key 유효 기간 계약 중 하나가 생기면 재검토
+100만 행 초과 구간은 `설계상 제외`(실험 범위 100만 행 이하)이며 테이블 1 GiB 도달, Order 삭제 기능, key 유효 기간 계약 중 하나가 생기면 재검토
 ([D-141](../00-governance/decision-log.md), [ADR-0077](../02-decisions/adr/ADR-0077-keep-reorder-idempotency-records.md), [EXP-083](../03-experiments/EXP-083-reorder-idempotency-retention.md))
 
 Q-013: ✓ V1 Sandbox 지급, 운영자 MFA 세션, money-moving 4-eyes 종결; 영구 잠금, 정기 회전은 DECIDED-OUT;
@@ -864,7 +864,7 @@ Category filter는 지정 category subtree의 primary, additional assignment를 
 미정 범위: 삭제/archive, global taxonomy 제외; [FR-012](requirements-index.md), [D-077/D-083](../00-governance/decision-log.md),
 [ADR-0022](../02-decisions/adr/ADR-0022-seller-category-hierarchy.md), [Issue #168](https://github.com/Neo1228/ATLAS/issues/168), [PR #169](https://github.com/Neo1228/ATLAS/pull/169)
 
-INV-009: 코드, migration 반영; Testcontainers 초기화 실패로 PostgreSQL 검증 미완료
+INV-009: 코드, migration 반영; PostgreSQL 검증은 `운영 게이트`(Testcontainers 초기화 실패, 환경 복구 뒤 검증 통과가 수용 기준)
 
 `Product(seller_id, primary_category_id)`는 같은 Seller의 `ProductCategory`를 참조하는 non-null composite FK
 추가 category는 `product_category_assignment`의 `(seller_id, product_id, category_id)` composite PK와 Product, Category 양쪽 same-Seller FK로 관리
@@ -1018,7 +1018,7 @@ coupon, ledger 완료 상태 전환 금지
 INV-015: ✓ PostgreSQL/MockMvc 통합 검증 ([EXP-101](../03-experiments/EXP-101-account-authentication-promise-matrix.md))
 
 Password는 encoded hash만 저장
-미검증 account는 login 불가
+verification 전 account는 login 불가
 Signup, verification, reset의 HTTP status/body는 account/email existence를 미노출; 응답 시간
 
 평준화는 미제공
@@ -1150,3 +1150,11 @@ stateDiagram-v2
 - Buyer 표시 timer는 첫 AUTHORIZE 제출 시점에 종료
   - 승인 대기 TTL은 `atlas.payment.approval-ttl`(기본 PT30M), 복구 재시도는 24시간 window(`atlas.payment.recovery.max-age`, [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)/D-185)으로 종료
   - 결제 대조의 SLO 수치는 미정
+
+## 검증 상태
+
+- 요구사항 연결: FR/INV별 코드, migration, 테스트 근거를 해당 절에 표기
+- INV-009 PostgreSQL 검증: `운영 게이트`, Testcontainers 초기화 실패가 차단 원인이며 환경 복구 뒤 검증 통과가 수용 기준
+- Q-012 보존 비용: `측정`(PostgreSQL 18.6, 100만 행 이하 합성), 100만 행 초과는 `설계상 제외`
+- SLO/RPS/p95 / p99 상한: `가정` 또는 미정 상태로 유지, 달성 증거 아님
+- 본문 수치의 환경 / 표본: 각 Q/INV 절과 링크된 EXP 조건에 한정

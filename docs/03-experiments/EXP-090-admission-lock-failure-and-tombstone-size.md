@@ -16,7 +16,7 @@
 2. 한 Seller-SKU join 집중 시 지연, `lock_timeout`의 정상 경합 503 방지 하한
 3. `admission_ticket` 행 1개의 인덱스 포함 바이트, 정리 문장 소요
 
-- 예상(코드 읽기, 측정 전 미확인)
+- 예상(코드 읽기 기준, `가정`)
   - `AccountAuthenticationIntegrationTest`: JdbcTemplate 경로 55P03을 `UncategorizedSQLException`으로 단정 → JPA 경로와 예외 종류 상이
   - `GlobalExceptionHandler`: 잠금 계열 예외 처리 부재(`git grep` `Lock`, `Deadlock` 0건) → 둘 다 500
 
@@ -50,7 +50,7 @@
 - 변경 전 응답: `GlobalExceptionHandler` 코드 읽기 기준
   - 실제 HTTP 재현 미실시
   - 변경 후: `LockFailureMappingIntegrationTest`가 실제 PostgreSQL 예외로 503 확인(변경 전 핸들러 실패 여부는 PR 본문)
-- 교착: PostgreSQL의 한쪽 중단(`deadlock_timeout` 기본 1초, 소요 시간 미측정)
+- 교착: PostgreSQL의 한쪽 중단(`deadlock_timeout` 기본 1초, 실제 중단 소요는 `가정`)
 - `join`이 타 연결 잠금 대기로 막힌 경우: `lock_timeout` 500 ms 절단까지 750 ms(n=1, 트랜잭션 시작·롤백 포함)
 
 ## 결과 A: 한 Seller-SKU join 지연(공유 호스트)
@@ -119,6 +119,14 @@
   - Flyway·`lock_timeout` 상호작용: 아래 "EXP-105 종결 결과" G11에서 앱 2대 동시 기동
   - 원자료 저장소 미보관(EXP-033 동일 정책)
   - 표 = 정본
+
+## 검증 상태
+
+- `측정`: 결과 A n=1, `lock_timeout` 500 ms 절단 750 ms, `join` p50 41.9 ms(n=300)
+- `측정`: ticket 행 크기 약 473 B, 1 GiB 약 227만 행
+- `계산`: 550k행 정리 1.4~1.8초, 한 Seller-SKU 처리량 상한 약 70/s
+- `가정`: 합성 ticket 상태 분포(종료 상태 약 45%), 운영 `admission_ticket` 분포는 `운영 게이트`
+- `설계상 제외`: 단일 호스트, 공유 VM, 합성 데이터, 행 수 비례 외삽
 
 ## 재현
 

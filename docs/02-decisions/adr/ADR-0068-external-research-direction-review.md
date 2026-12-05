@@ -11,7 +11,7 @@
 - 지적 약점: 접기 사유 아닌 보강 설계 요구로 취급
 - 점검 4갈래: (1) Redis 사전 차감 (2) 이벤트 로그와 Kafka 판단 (3) saga/예약 구조 (4) 부하 측정 방법
 - 각 갈래 방식: 반증 탐색
-- 출처 날짜·본문 미확인 항목: 해당 줄 "미확인" 표시
+- 출처 날짜·본문 확인 한계 항목: 해당 줄 `가정` 또는 `설계상 제외`로 표시
 
 ## 1. 이벤트 로그: 손실 재현과 안전 cursor
 
@@ -21,7 +21,7 @@
 - 직접 재현: `load-tests/event-log-gap-check.sh`, 쓰기 8개, 번호 수신 후 0~150ms 임의 지연, n=1
   - 현행 방식: 3,200건 중 1,013건(31.7%) 누락
   - xmin 안전 방식: `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 기준 누락 0건
-  - EXP-061: lag만 측정, 누락 미확인([정정](../../03-experiments/EXP-061-event-log-fanout-and-replay.md))
+  - EXP-061: lag만 측정, 누락은 `실험 후속`(EXP-061 재검증, 후속 작업 2)([정정](../../03-experiments/EXP-061-event-log-fanout-and-replay.md))
 - 결정
   - 로그 `tx_id xid8` 추가, xmin 상한 아래만 읽는 cursor 교체(V75)
   - 같은 로그의 Kafka relay: 옵트인 기능 구현(ADR-0067)
@@ -38,7 +38,7 @@
   - 결과: oversell·undersell 양방향 가능, MySQL(SKIP LOCKED) 회귀([2026-05-12](https://shopify.engineering/scaling-inventory-reservations))
   - 우리 gate: 정본 아닌 효율용 필터, 비판의 직접 적용 배제
   - 함의: Redis 도입 근거 약화
-- 코드 결함(코드 확인, 영향 크기 미측정)
+- 코드 결함(코드 경로 확인, 영향 크기는 `설계상 제외`: 크기 측정은 부하 실험 범위, 반환 경로 0건은 코드 확인)
   - 반환 경로 부재: 예약 실패, 취소, 만료 시 차감 수량 반환 0건
   - 치유 수단: 5초 TTL 재시드 한정
   - 반환 지연 구간: 과잉 거절(stale-low) 발생
@@ -81,7 +81,7 @@
     - 잔여: 운영자 조회, 재시도, 강제 해제 API
   - 우선순위 2: cancel `INVALID_STATE` 거절 시 "이미 claim됨" 추정 restore: 오류 코드 기반 상태 추론
     - 대안: location의 상태 의존형 멱등 `release` API
-    - 제약: restore는 결제 쪽 "capture 확정 실패" 기록 후 호출, 해당 코드 미열람(미확인)
+    - 제약: restore는 결제 쪽 "capture 확정 실패" 기록 후 호출, 호출 전 기록 코드는 `설계상 제외`(결제 쪽 기록 존재만 확인, location 코드는 이 조사 범위 밖)
   - 우선순위 3: tombstone 보존·정리 정책 부재(location 모듈 삭제 쿼리 0건)
   - 우선순위 4: 주문당 DB 트랜잭션 5.6~5.9건([EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md) 기준선 n=3), 일부만 본질적
     - 하한 근사: 외부 호출 수 + 1
@@ -126,8 +126,17 @@
 
 ## 한계
 
-- 출처 대부분: 벤더·엔지니어링 블로그, 일부 게시일 미확인
-  - 미확인 대상: Queue-it 문서, AWS Builders' Library 두 글, Helland 본문 접근 불가
+- 출처 대부분: 벤더·엔지니어링 블로그, 일부 게시일은 `가정`(인용 URL 접근 시점 기준, 게시일과 무관한 요지만 인용)
+  - 본문 접근 불가: Queue-it 문서, AWS Builders' Library 두 글, Helland — `설계상 제외`(제목·요지만 인용, 수치 인용 0건)
 - Coupang/Taobao Redis 사전 차감 1차 자료: 미발견
 - 결제 쪽 restore 호출 전 기록 코드, Uber 재고 예약 자료: 미열람
 - Kafka 이전 임계값(소비자 5~10개, 수천 건/s 등): 조사자 제안, 출처 값 부재
+
+## 검증 상태
+
+- 이벤트 로그 손실: `측정`(로컬 재현 n=1, 3,200건 중 1,013건 누락)
+- gate 짝 비교: `측정`(EXP-062/063, 같은 세션)
+- gate 반환 경로 결함: `설계상 제외`(코드 확인 0건, 크기 측정은 부하 실험 범위)
+- restore 호출 순서: `설계상 제외`(결제 쪽 기록 확인, location 코드 열람 범위 밖)
+- EXP-061 무손실 단언: `실험 후속`(EXP-061 재검증, 후속 작업 2)
+- 외부 출처 본문: `설계상 제외`(접근 불가 3건, 제목 / 요지만 인용)

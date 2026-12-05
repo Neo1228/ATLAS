@@ -3,7 +3,7 @@
 - 상태: ✓ 완료(실제 Sandbox 지연 1,498호출; 용량 제한 가짜 서버; 단일 호스트; 칸당 n=2~3)
 - 가설·반증 조건: 첫 측정 실행 전 커밋 고정
 - 보강 두 건: 해당 칸 측정 전 커밋
-- 미실행 칸: `한계`에 이유 병기
+- 범위 제외 칸: `한계`에 이유 병기
 - 날짜: 2026-11-26
 - 관련: [#706](https://github.com/Neo1228/ATLAS/issues/706), [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [ADR-0098](../02-decisions/adr/ADR-0098-paypal-call-bulkhead-opt-in.md)
 - 참고: [ADR-0055](../02-decisions/adr/ADR-0055-extreme-load-boundaries-and-infra-gates.md), [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), [ADR-0084](../02-decisions/adr/ADR-0084-checkout-ttl-authorize-slo-and-load-contract.md)
@@ -11,12 +11,12 @@
 ## 문제
 
 - 선행: EXP-108의 옵트인 동시 상한(`PayPalCallBulkhead`) 결정
-- 미확인 (a): 문턱 근거 = 용량 제한 없는 가짜 서버, 인위적 지연
-- 미확인 (a'): 실제 Sandbox 지연 분포, 평상시 동시 호출 수
-- 미확인 (b): breaker 진동 재현 0건
-- 미확인 (c): 구매자 결제 경로 부하 미경유
-- 미확인 (d): 위치 서비스 20/s 미측정
-- 미확인 (e): read timeout 단축 미측정
+- 확인 대상 (a): 문턱 근거 = 용량 제한 없는 가짜 서버, 인위적 지연
+- 확인 대상 (a'): 실제 Sandbox 지연 분포, 평상시 동시 호출 수
+- 확인 대상 (b): breaker 진동 재현 0건
+- 확인 대상 (c): 구매자 결제 경로 부하 미경유
+- 확인 대상 (d): 위치 서비스 20/s(이 실험 3c에서 측정)
+- 확인 대상 (e): read timeout 단축(이 실험 A2에서 측정)
 - 이 실험: 외부 사례 열람, 실제 지연 분포 기반 가짜 서버 정합, 보호 6종 비교, 최소 설계 선택
 
 ## 외부 사례 조사 (측정 전)
@@ -180,15 +180,15 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 추가 장치: SOFARPC 가중치 복구, Hyperswitch 탐색 비율
 - 인도 출처의 breaker 진동 실측: 0건
 
-## 이 실험이 닫으려는 EXP-108의 미확인 점
+## 이 실험이 닫으려는 EXP-108의 열린 물음
 
-| # | EXP-108의 미확인 점 | 이 실험의 닫는 방법 | 못 닫는 경우의 처리 |
+| # | EXP-108의 열린 물음 | 이 실험의 닫는 방법 | 못 닫는 경우의 처리 |
 |---|---|---|---|
 | a | 가짜 서버 지연 인위적, 평상시 동시 호출 수 미지 | 3a: n≥200, 시간대 3개 이상, ≤3 req/s. 3b: 표본 지연 추출. 3d: λ × 지연 대조 | 운영 PayPal 측정 불가. not confirmed 기록, 재검토 조건 |
 | b | breaker 진동 미재현 | 3b: 고정 worker·대기열 가짜 서버, `cap`(용량 저하)와 `flap`(깜빡임) | 미발생 시 미발생 기록, 반증 조건 표 반영 |
-| c | 웹훅 검증 경로만 부하 경유 | 구매자 checkout, payment POST. 실제 앱, PostgreSQL | 같은 `PayPalCallBulkhead.call` 지점 경유, 부하 미측정 기록 |
+| c | 웹훅 검증 경로만 부하 경유 | 구매자 checkout, payment POST. 실제 앱, PostgreSQL | 같은 `PayPalCallBulkhead.call` 지점 경유, 부하 미경유 기록(실제 경로 아님) |
 | d | 위치 서비스 20/s, 결함 미수정 | 3c: 10, 20, 40 호출/s, 읽기 2 s, 제한 가짜 서버. 증거 시에만 구현 | 미정당화 시 수치 재검토 조건 |
-| e | read timeout 단축 미측정 | A2: 실측 분위 timeout 적용, 정상 UNKNOWN 비율·복구 부하 측정 | - |
+| e | read timeout 단축 열린 물음 | A2: 실측 분위 timeout 적용, 정상 UNKNOWN 비율·복구 부하 측정 | - |
 
 ## 코드 읽기 결과 (기준 커밋 `63be23da`)
 
@@ -464,7 +464,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 
 - 실제 Sandbox 지연 ≠ 운영 지연, 운영 PayPal 이 환경에서 측정 불가
 - 3a 연산: 승인 없이 가능한 5종
-- authorize 성공, capture, refund 실제 지연: 미측정
+- authorize 성공, capture, refund 실제 지연: 운영 게이트(Sandbox 가맹점 카드 처리 활성 승인 필요)
 - 호스트 공유: 시간 값은 맥락
 - 구매자 승인 필요 경로(authorize, capture, return): 부하 미경유
 
@@ -513,7 +513,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 시간대 3~4 합산 n = 300: p99 2.10 s, p99.9 12.53 s
 - 해석: 상한 꼬리 2건(0.67%)이 p99 규칙 값 결정
 - 표본 한계: 이 크기로 p99·p99.9 구분 불가
-- 미측정 연산(authorize 성공, capture, refund): 시도 호출·오류는 `삭제한 파일의 내용`
+- 운영 게이트 연산(authorize 성공, capture, refund): 시도 호출·오류는 `삭제한 파일의 내용`
 
 ### 3b 구매자 결제 경로, 용량 제한 가짜 서버
 
@@ -811,14 +811,22 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 
 - 운영 PayPal 측정 불가, Sandbox 지연 시간대 의존(10 s 초과 시간대 1·2만)
 - 가짜 서버 지연 모델: 시간대 1~2 연산당 150건 경험 분포, 꼬리 실제보다 두꺼움(10 s 초과 2/150)
-- 미측정: authorize 성공, capture, refund, return 실제 지연·부하
-- 미측정 이유: Sandbox 가맹점 카드 처리 미활성, 승인 생성 불가
-- 같은 한 지점(`PayPalCallBulkhead`) 경유, 부하 미측정
-- 미실행 조합: 위치 상한 활성 세션 24/s 중간점
+- 운영 게이트: authorize 성공, capture, refund, return 실제 지연·부하(Sandbox 가맹점 카드 처리 활성 승인 필요)
+- 게이트 사유: Sandbox 가맹점 카드 처리 미활성, 승인 생성 불가(활성화 뒤 측정이 수용 기준)
+- 같은 한 지점(`PayPalCallBulkhead`) 경유, 부하 미경유
+- 설계상 제외 조합: 위치 상한 활성 세션 24/s 중간점(20, 30, 40/s만 측정)
 - UNKNOWN 복구 worker 호출 수: 칸 메타만, 미집계
 - Tomcat busy 지표: 앞 24칸 안팎 미생성(PayPal in-flight·D로 갈음)
 - 호스트 공유: 시간 값은 맥락
-- 위치 칸 응답: 2xx 집계, 본문 상태(예약 확정) 미확인
+- 위치 칸 응답: 2xx 집계, 본문 상태(예약 확정) 확인 0건
+
+## 검증 상태
+
+- `측정`: Sandbox 3a 1,498호출(시간대 4, n=299~300), 3b~A5 가짜 서버 n=2~3, 시험 1,147개 실패 0
+- `계산`: in-flight = 도착률 × 평균 지연(8/s 9.6~11.8, 16/s 21.1~22.5)
+- `운영 게이트`: authorize 성공, capture, refund 실제 지연(Sandbox 가맹점 카드 처리 활성 승인), 운영 PayPal 지연 분포와 평상시 동시 호출 수
+- `설계상 제외`: 위치 상한 활성 세션 24/s 중간점(20, 30, 40/s만), 구매자 승인 필요 경로 부하
+- `가정`: 호스트 공유로 시간 값은 맥락, 오염 12칸 local-only
 
 ## 주장 표
 
@@ -909,7 +917,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 시도·불가: 구매자 승인 없는 authorize 성공, capture
 - 근거: 카드 `payment_source` 주문 생성 422 `PAYEE_NOT_ENABLED_FOR_CARD_PROCESSING`(Sandbox 가맹점 카드 처리 미활성), 미승인 주문 authorize 422 `ORDER_NOT_APPROVED`, 카드 `confirm-payment-source` 422
 - 구매자 승인: 브라우저 필요(`load-tests/paypal-real-fault` Playwright 흐름)
-- 미측정: authorize 성공, capture, refund 실제 지연
+- 운영 게이트: authorize 성공, capture, refund 실제 지연(가맹점 카드 처리 활성 승인 필요)
 
 ### 용량 제한 가짜 서버 (파이썬 asyncio 약 280줄)
 

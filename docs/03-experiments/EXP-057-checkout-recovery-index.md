@@ -6,6 +6,14 @@
 
 **관련:** [ADR-0062](../02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [EXP-056](EXP-056-order-inventory-recovery-capacity.md)
 
+## 검증 상태
+
+- V73 read path: `측정`(합성 100,000행, 4.174→0.049 ms, 78.0–85.2배, 5-sample median)
+- V74 age index: `측정`(취소 backlog 50,000행, 20.163→19.114 ms, 5.2–12.5%)
+- 실행 조건: `측정`(같은 호스트 단독 test / 전체 clean check 각 1회, PostgreSQL 18.6 Testcontainers)
+- storage / write amplification: `설계상 제외`(access path 확인 범위, 측정 대상 아님)
+- 장시간 write, production latency, SLO: `설계상 제외`(로컬 2회 관측, 운영 분포 예측 아님)
+
 ## 목적과 방법
 
 주문 재고 finalizer는 `RESERVATION_PENDING` checkout을 `created_at` 순으로 bounded 조회. 이력 누적 시에도 전체 scan, sort 비의존을 위한 V73 state/created index 검증
@@ -57,8 +65,8 @@
 - 5-sample median도 JVM, buffer cache, Testcontainer host load 영향으로 실행 간 값 변동
 - 100,000행 synthetic checkout history와 50,000행 취소 backlog는 access path 확인용 workload
 - 운영 거래 분포나 backlog 예측 아님
-- Plan과 read path는 측정, V73/V74 index의 storage, write amplification 비용은 미측정
-- 장시간 write workload도 미측정
+- Plan과 read path는 측정, V73/V74 index의 storage, write amplification 비용은 `설계상 제외`(access path 확인 범위)
+- 장시간 write workload도 `설계상 제외`(일회성 탐색 test, 저장소 미보존)
 - 78.0–85.2배 및 5.2–12.5%는 이 두 로컬 실행에서만 관측, 반복 workload와 production latency, SLO는 미보장
 - Multi-replica contention, downstream network latency, failure/retry 혼합 workload는 [EXP-056](EXP-056-order-inventory-recovery-capacity.md) 한계를 따름
 

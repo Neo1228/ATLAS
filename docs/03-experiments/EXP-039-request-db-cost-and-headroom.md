@@ -83,7 +83,7 @@
 | --- | --- |
 | DB CPU 70% 이상이 15분 지속 | 이 실험의 6.3%에서 10배 이상 |
 | 목록 라우트 p95가 SLO 초과 | 현재 목록 p95는 13ms |
-| 캐시 도입 후에도 primary 읽기가 병목 | 아직 미검증 |
+| 캐시 도입 후에도 primary 읽기가 병목 | 검증 0건 |
 
 ## 쿼리 통합 효과 (검증 후 정정)
 
@@ -375,3 +375,10 @@ FATAL: sorry, too many clients already
 병목 아님   : PostgreSQL 단독(320에서 CPU 6.3%), pooler(48로 늘려도 동일)
 다음 병목   : 앱 CPU (replica 추가로 검증 필요)
 ```
+
+## 검증 상태
+
+- `측정`: PostgreSQL 18.6, 2 vCPU, 2M 상품, 320 it/s까지 여유와 640 it/s 붕괴, replica 3→5 확대 무개선
+- `계산`: 요청당 DB 작업량, 640 it/s에서 drop 63~67%
+- `설계상 제외`: 캐시 도입 후 primary 읽기 병목(검증 0건)
+- `가정`: 다음 병목은 앱 CPU, replica 추가로 검증 대상

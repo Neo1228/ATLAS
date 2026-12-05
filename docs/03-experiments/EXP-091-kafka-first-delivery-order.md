@@ -144,7 +144,7 @@ sequenceDiagram
 
 - Fisher 정확 검정(양쪽, 탐색, 다중 비교 보정 없음): `R2` 대 `R2chunk` p=0.006, 운영 `base` 대 `fix` p=0.0008. `R2` 대 `R1` p=0.26, `R2` 대 `R2mif1` p=0.19, `R2` 대 `R2reset` p=0.38(차이 구별 불가)
 - 운영 클래스 `base`와 `fix`는 라운드 8개를 base, fix, fix, base, base, fix, fix, base 순으로 교차(라운드마다 12시행 × 3단계). 두 쪽 모두 누락 0
-- 현재 기본값(묶음 100, [ADR-0082](../02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md))의 모사 `R2b100`은 36 시행-단계에서 0. 이 n으로는 상한이 8.3%라 "이미 막혔다"는 판정 불가. 묶음 100(약 11KB)은 파티션 3개에 나뉘어 batch가 대부분 하나이므로 확률만 낮은 상태(운영 클래스 `base`는 묶음 500에서 측정, 묶음 100은 운영 클래스로 미측정)
+- 현재 기본값(묶음 100, [ADR-0082](../02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md))의 모사 `R2b100`은 36 시행-단계에서 0. 이 n으로는 상한이 8.3%라 "이미 막혔다"는 판정 불가. 묶음 100(약 11KB)은 파티션 3개에 나뉘어 batch가 대부분 하나이므로 확률만 낮은 상태(운영 클래스 `base`는 묶음 500에서 측정, 묶음 100은 운영 클래스로 설계상 제외(n=36 상한 8.3%로 판정 불가))
 
 ### 3. 메커니즘 (로그와 세그먼트 덤프)
 
@@ -252,7 +252,7 @@ sequenceDiagram
 
 1. 확인: 144회 비교의 11/144는 재현기 `none` 모드가 아니라 운영 publisher 클래스(`real` 모드) 실행. `real` 모드 구동 스크립트는 저장소에 없어 이번에 재실행 불가. `none` 모드는 relay 루프를 메모리 이벤트 로그 위에서 흉내 내므로 같은 조건이라도 다른 층의 측정
 2. 확인: 이 재현기는 producer를 시행마다 고정. 실제 스택의 2/35는 앱 2대, lease, DB cursor가 있고, 실패한 묶음을 든 producer가 lease를 놓은 뒤 다른 replica가 cursor부터 이어 보내는 경로 존재. 이 경로의 부재로 epoch 증가와 교차 producer 순서 역전이 생길 조건 미형성
-3. 추정: 호스트 부하의 성질 차이(원 캠페인 I/O, 스케줄링 압력, 이번 CPU spin). load1은 더 높지만 pause/unpause와 delivery timeout이 겹치는 시각 분포는 미확인
+3. 추정: 호스트 부하의 성질 차이(원 캠페인 I/O, 스케줄링 압력, 이번 CPU spin). load1은 더 높지만 pause/unpause와 delivery timeout이 겹치는 시각 분포는 확인 0건
 4. 확인: 이번 결과는 `none` 모드의 위반 확률 ≤2.8% 상한이며, 원래 관측(3/16, 11/144)의 반증 근거로는 부적합
 
 정본은 아래 표(운영 클래스 11/144, 실제 스택 2/35) 유지. `none` 모드 0/108은 재현기 단순화로 미재현으로 기록
@@ -267,6 +267,14 @@ sequenceDiagram
   - 처리량은 [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md)의 포화 backlog-drain 측정으로 종결(아래 링크). 결정: 10분 이상 중단, 다중 broker, 복제, `min.insync.replicas`는 단일 노드, 복제 1 설정으로 장애 복구 검증 불가이므로 범위 밖. 대안은 3 broker KRaft와 replication factor 3. 재검토 조건: 운영 배포가 replication factor 3 또는 10분 이상 broker outage SLO를 채택하면 해당 조건 각 n≥3으로 실행
   - 시행 간 독립성: 시행은 같은 broker와 같은 pause 시각을 공유하므로 효과적 독립 단위는 시행-단계보다 적은 수준(라운드 단위로 보면 운영 `base` 4 라운드, `fix` 4 라운드). p 값은 시행-단계를 독립으로 본 값
   - consumer rebalance 증거는 파티션 3개, consumer 2개, crash 1회, session timeout 6초에 한정(n=7 통합 시나리오). 결정: 장시간, 반복 rebalance는 범위 밖, 기존 `(workflowId,version)` 적용 보장은 이 설정에서만 주장. 재검토 조건: 배포 session timeout이 6초를 넘거나 rebalance 관련 중복 적용 1건이 생기면 실 DB 통합 시나리오 추가
+
+## 검증 상태
+
+- `측정`: 여섯 사전 수정 mode 260,925 batch 중 eventSeq 감소 10건(0.00383%), 325키 분류 5라운드 재현 287/325
+- `계산`: 3/3 first-run 초기하 0.00825, 캠페인 2 / 3 합산 Fisher p=0.0094
+- `설계상 제외`: 묶음 100 운영 클래스 측정(n=36 상한 8.3%), 64KB 이외 chunk 비용(동일 조건 비교 부재)
+- `실험 후속`: 실제 스택 처리량은 [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md) "EXP-105 종결 결과"가 대체
+- `가정`: cold producer 일반 규칙 미채택(추가 fresh stack 짝비교 전)
 
 ## 주장 표
 

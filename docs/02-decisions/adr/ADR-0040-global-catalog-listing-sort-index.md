@@ -40,7 +40,7 @@
 
 - Expression index의 product insert, seller/product key 변경 시 유지비, cache/storage 비용 추가
 - 100k synthetic products 측정 index size 9,352 kB
-- Insert/write amplification 별도 미측정, 운영 write 비용 수치 주장 배제
+- Insert/write amplification은 `설계상 제외`, 운영 write 비용 수치 주장 배제
 - Migration은 regular `CREATE INDEX`, 대형 production table의 build/lock 영향, 배포 시간 사전 평가
 
 ## 결과와 한계
@@ -58,8 +58,16 @@
 - Query의 substring keyword candidate filter
 - selective term의 ordered index entry 추가 방문, full-text index 아님
 - Measurements는 SQL-only, synthetic, cache-warm, single-session
-- HTTP latency, concurrent workload, production skew, write throughput 미측정
+- HTTP latency, concurrent workload, production skew, write throughput은 `설계상 제외`
 - 결과의 production capacity/SLO 해석 배제
+
+## 검증 상태
+
+- `측정`: EXP-028 100k synthetic, 단일 PG 18.6, warm cache, global no keyword 277.666→35.717 ms
+- `계산`: 개선 7.8×, 7.6×, 5.2×, index size 9,352 kB
+- `가정`: SQL-only, synthetic, cache-warm, single-session
+- `설계상 제외`: HTTP latency, concurrent workload, production skew, write throughput
+- `측정`: V40 migration integration test와 seller-scope plan 회귀 테스트 통과
 
 ## 후속 수정: seller-scoped 경로 (#307)
 
