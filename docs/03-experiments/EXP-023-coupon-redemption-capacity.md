@@ -110,6 +110,6 @@
 ## 검증 상태
 
 - Cap 100 동시성: `측정`(128-attempt burst, 100 capture + 28 expected 409)
-- Counter·ledger 일치: `측정`(transactional ledger)
-- Row-wait percentile·peak concurrency: `설계상 제외`(5초 scrape, `pg_locks_count`는 object 수)
+- Counter / ledger 일치: `측정`(transactional ledger)
+- Row-wait percentile / peak concurrency: `설계상 제외`(5초 scrape, `pg_locks_count`는 object 수)
 - 처리량 일반화: `가정`(단일 호스트, 다른 lock/cache 구조 비교 부재)

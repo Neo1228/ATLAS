@@ -77,7 +77,7 @@
 
 ## 검증 상태
 
-- `측정`: lag·처리량, throwaway PostgreSQL 18.6(2 CPU/2 GiB), 30~45초, 합성 이벤트 3,200~300,836건, 구성당 1~2회
+- `측정`: lag / 처리량, throwaway PostgreSQL 18.6(2 CPU/2 GiB), 30~45초, 합성 이벤트 3,200~300,836건, 구성당 1~2회
 - `계산`: 저장 `302,400,000건 × 171 bytes ≈ 51.7 GB`(7일 × 500건/s 선형 외삽), consumer 상한 `batch ÷ poll`
-- `설계상 제외`: 앱 trigger/outbox 오버헤드, payload 전송·역직렬화, 7일 보관 vacuum·파티션 운영, 다중 노드·consumer 재시작
+- `설계상 제외`: 앱 trigger/outbox 오버헤드, payload 전송 / 역직렬화, 7일 보관 vacuum / 파티션 운영, 다중 노드 / consumer 재시작
 - `가정`: 제품 요구 수치(소비자 3개, 초당 500건, 7일 재생)는 제안값, 1회 실행 합성 지연

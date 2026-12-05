@@ -132,7 +132,7 @@
 ## 검증 상태
 
 - `측정`: PayPal Sandbox 직접 호출, 지급 1.00 USD 4건 + Java 클라이언트 2건, 수취인 2종, USD 1개 통화
-- `측정`: 수정 전 `DEFINITIVE_NO_SEND`·조회 `senderBatchId null`, 수정 후 `DUPLICATE_BATCH`·4회 폴링 일치(각 n=1)
+- `측정`: 수정 전 `DEFINITIVE_NO_SEND` / 조회 `senderBatchId null`, 수정 후 `DUPLICATE_BATCH` / 4회 폴링 일치(각 n=1)
 - `실험 후속`: 앱 end-to-end(정산 원장→운영자 승인→워커→Sandbox), 응답 유실 Toxiproxy 주입, 30일 보호 기간 — Issue #486
-- `설계상 제외`: 앱·Spring·DB 미경유 provider 응답만, 다른 통화·수취 국가 일반성(USD·수취인 2종만 측정), Sandbox·운영 PayPal 동일성
+- `설계상 제외`: 앱 / Spring / DB 미경유 provider 응답만, 다른 통화 / 수취 국가 일반성(USD / 수취인 2종만 측정), Sandbox / 운영 PayPal 동일성
 - `가정`: 수수료 0.02 USD는 1.00 기준 1회 값

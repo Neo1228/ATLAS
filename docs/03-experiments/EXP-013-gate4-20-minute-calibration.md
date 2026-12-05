@@ -4,11 +4,11 @@
 
 ## 검증 상태
 
-- 세션 p95·보존식: `측정`(프로필별 10분 1회, 사전 60초, n=1, Windows 10 + Docker Desktop 29.7.2)
+- 세션 p95 / 보존식: `측정`(프로필별 10분 1회, 사전 60초, n=1, Windows 10 + Docker Desktop 29.7.2)
 - VU 1개 충분성: `계산`(`preAllocatedVUs = ceil(2.7778 × 0.09756) = 1`, 도착 간격 360ms)
 - K=1 대기열 경합: `설계상 제외`(도착률이 세션 p95보다 길어 동시 대기열 미형성)
 - provider network latency, unknown result, 2×/4× matrix: `설계상 제외`(workload 미포함, 경합 프로필 추론 불가)
-- Daily run·cross-machine 비교: `설계상 제외`(로컬 1회, Windows/Docker 조건 한정)
+- Daily run / cross-machine 비교: `설계상 제외`(로컬 1회, Windows/Docker 조건 한정)
 
 ## 목적과 범위
 

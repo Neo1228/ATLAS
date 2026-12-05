@@ -175,8 +175,8 @@ sequenceDiagram
 
 ## 검증 상태
 
-- DB transaction·idempotency: `측정`(CI PostgreSQL integration tests)
+- DB transaction / idempotency: `측정`(CI PostgreSQL integration tests)
 - cross-instance capture/void: `측정`(`PaymentLifecycleIntegrationTest`, 단일 DB)
-- sandbox delivery·동시 동일 request ID: `운영 게이트`(PayPal sandbox 자격)
+- sandbox delivery / 동시 동일 request ID: `운영 게이트`(PayPal sandbox 자격)
 - endpoint별 보존 기간: `운영 게이트`(PayPal API 문서)
 - provider behavior 단정: `설계상 제외`(HTTP stub contract tests 범위 밖)

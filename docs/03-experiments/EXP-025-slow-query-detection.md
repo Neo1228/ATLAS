@@ -52,8 +52,8 @@
 
 ## 검증 상태
 
-- 코드 경로·Testcontainers: `측정`(focused test 4건, 전체 `check` 성공)
-- threshold 분기·bind-value 미노출: `측정`(200 ms/0.4 s 합성 값)
+- 코드 경로 / Testcontainers: `측정`(focused test 4건, 전체 `check` 성공)
+- threshold 분기 / bind-value 미노출: `측정`(200 ms/0.4 s 합성 값)
 - production threshold: `운영 게이트`(실트래픽 지연 분포와 목표 승인 필요)
 - proxy overhead: `설계상 제외`(별도 A/B workload 없음, threshold 미설정 시 detector 비활성)
 - 완료 전 query 탐지: `설계상 제외`(after-execution callback)

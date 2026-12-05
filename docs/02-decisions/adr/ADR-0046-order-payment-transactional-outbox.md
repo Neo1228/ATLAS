@@ -128,4 +128,4 @@
 - `측정`: `PaymentWorkflowCrashWindowIntegrationTest` 2 시나리오, 중복 side effect 0
 - `측정`: `PaymentRecoveryIntegrationTest`, claim fencing과 lease 재획득 통과
 - `가정`: provider idempotency와 작업 단위 재전달이 중복 효과 0
-- `설계상 제외`: 실제 broker·CDC 이전, queue age와 DB contention 수평 worker
+- `설계상 제외`: 실제 broker / CDC 이전, queue age와 DB contention 수평 worker

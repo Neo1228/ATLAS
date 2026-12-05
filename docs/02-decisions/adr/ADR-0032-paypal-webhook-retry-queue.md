@@ -191,7 +191,7 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 PENDING 행�
 ## 검증 상태
 
 - clean sink 전달: `측정`(EXP-154 1회, 2,000/s 60초, outbox 1,000)
-- jitter·budget·DEAD 경로: 단위 테스트만, end-to-end `실험 후속`(EXP-154 fault sink)
-- mismatch 비율·fault 응답 분포: `가정`, 용량 산정 입력
+- jitter / budget / DEAD 경로: 단위 테스트만, end-to-end `실험 후속`(EXP-154 fault sink)
+- mismatch 비율 / fault 응답 분포: `가정`, 용량 산정 입력
 - 처리 시간 > lease 비율: `가정`, 중복 claim 전제
-- queue 상태 머신: 코드·단위 테스트 근거
+- queue 상태 머신: 코드 / 단위 테스트 근거

@@ -104,7 +104,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home 
 ## 검증 상태
 
 - `측정`: 결정적 통합 테스트 4건, 로컬 6회 연속 통과
-- `측정`: 변이 2종, 중복 제거 제거 3건 실패·offset commit 제거 2건 실패
+- `측정`: 변이 2종, 중복 제거 제거 3건 실패 / offset commit 제거 2건 실패
 - `가정`: 토픽 JSON 필드와 `event-id` header의 소비자 계약성
 - `설계상 제외`: 운영 소비자(ADR-0076 테스트 전용), DB 밖 부수 효과
 - `설계상 제외`: 부하, 대량 리밸런스, 긴 중단, 브로커 kill

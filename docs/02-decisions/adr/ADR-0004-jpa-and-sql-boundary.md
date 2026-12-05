@@ -33,8 +33,8 @@
 
 ## 검증 상태
 
-- JPA mapping·`ddl-auto=validate`: `측정`(PostgreSQL/Testcontainers 통합, 통과)
-- 처리량·지연 비교: `설계상 제외`(측정 부재)
+- JPA mapping / `ddl-auto=validate`: `측정`(PostgreSQL/Testcontainers 통합, 통과)
+- 처리량 / 지연 비교: `설계상 제외`(측정 부재)
 - production database, isolation, operation: `설계상 제외`(로컬 schema 검증)
 - 반복 수, 표본 row, 이미지 버전: `설계상 제외`(문서 내 미기재)
 - JPA 적용 성능 개선: `설계상 제외`(증거 없음)

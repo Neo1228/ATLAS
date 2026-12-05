@@ -8,9 +8,9 @@
 
 - `측정`: catalog GET 3조건×3회(200~201 요청), commit 경계 3/3, PayPal Sandbox capture matrix n=3, GitHub Actions OAuth 3회
 - `계산`: 실패율, p95, p99는 k6 summary JSON과 실행 artifact에서 직접 산출
-- `가정`: 응답 유실 조건 catalog p95 143ms의 원인 분리는 프로세스 CPU·연결 점유 후보
+- `가정`: 응답 유실 조건 catalog p95 143ms의 원인 분리는 프로세스 CPU / 연결 점유 후보
 - `설계상 제외`: production workload와 SLA, 모든 PayPal 장애 단계, 실제 PayPal 경쟁 재현, 동시 부하와 처리율
-- `운영 게이트`: 로컬 Sandbox 자격 증명, BOK ECOS FX 키. 둘 다 외부 입력이며 없으면 해당 주장 차단
+- `운영 게이트`: 로컬 Sandbox 자격 증명, BOK ECOS FX 키; 둘 다 외부 입력이며 없으면 해당 주장 차단
 
 ## 문제와 가설
 

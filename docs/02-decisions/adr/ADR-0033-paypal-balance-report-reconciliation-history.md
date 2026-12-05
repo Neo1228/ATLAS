@@ -85,8 +85,8 @@ flowchart LR
 
 ## 검증 상태
 
-- Disposition 이력·멱등성: `측정`(중복 fingerprint replay, 동시 업로드, 충돌 시험)
-- SHA-256 제약·DB transaction: `측정`(경합 생성 제한)
+- Disposition 이력 / 멱등성: `측정`(중복 fingerprint replay, 동시 업로드, 충돌 시험)
+- SHA-256 제약 / DB transaction: `측정`(경합 생성 제한)
 - 재무 상태 write 경로: `설계상 제외`(이 ADR 범위 밖)
 - Bank statement 자동 매칭, FX snapshot, journal posting: `설계상 제외`(Q-006 별도 결정 전)
 - 미종결 disposition 집계: `계산`(이력 없는 예외 행 count)

@@ -138,8 +138,8 @@
 
 ## 검증 상태
 
-- `측정`: `ProviderOriginatedMoneyEventIntegrationTest` 4건, 수정 전 4건 실패·수정 뒤 4건 통과
+- `측정`: `ProviderOriginatedMoneyEventIntegrationTest` 4건, 수정 전 4건 실패 / 수정 뒤 4건 통과
 - `측정`: 변이 6종 중 5종 검출, 중복 차단은 유일 인덱스와 남은 금액 검사로 확인
 - `가정`: 멀티 Seller capture의 판매자 판정 근거 0건, `REVIEW` 보류
-- `설계상 제외`: 분쟁 결과와 은행·PayPal 실제 돈 이동의 대조, 외부 원장 접근 범위 밖
-- `운영 게이트`: Live 대시보드 환불·분쟁 실사건, PayPal 자격과 실제 자금 확인 전 일반화 차단
+- `설계상 제외`: 분쟁 결과와 은행 / PayPal 실제 돈 이동의 대조, 외부 원장 접근 범위 밖
+- `운영 게이트`: Live 대시보드 환불 / 분쟁 실사건, PayPal 자격과 실제 자금 확인 전 일반화 차단

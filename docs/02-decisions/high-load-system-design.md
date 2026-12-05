@@ -215,4 +215,4 @@ direct app median 10.60 ms / p90 18.13 ms
 - 측정: 단일 호스트 60회 중앙값, 요청 9.01 ms, DB 0.08 ms, edge HIT 0.76 ms
 - 계산: 고정 오버헤드 1.17 코어초/초(2코어 59%), edge 13.9배, buffer 11.0배, gzip 13.8배
 - 가정: 항목 3.97 ms 중 2.68 ms 미규명, TTL 1초 / `s-maxage=1`은 시간 의존 가격 전제
-- 설계상 제외: 운영 cache hit ratio·stale 민원은 로컬 측정 범위 밖, 3·4·5단계는 구현 전
+- 설계상 제외: 운영 cache hit ratio / stale 민원은 로컬 측정 범위 밖, 3 / 4 / 5단계는 구현 전

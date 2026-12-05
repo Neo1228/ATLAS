@@ -64,6 +64,6 @@ The index occupied **9,352 kB** for 100k synthetic products. This is storage onl
 
 - 정렬 인덱스 지연: `측정`(Product 100,000 / Seller 100, query당 3회 직렬 반복, warm cache)
 - 배율: `계산`(`277.666 / 35.717 = 7.77×` 등 3쌍, index 9,352 kB)
-- skew·동시 트래픽: `가정`(균일 seller, 동시 부하 0)
+- skew / 동시 트래픽: `가정`(균일 seller, 동시 부하 0)
 - HTTP latency, 유지비, write throughput: `설계상 제외`(단일 세션 SQL 시간 범위)
 - production 채택: `운영 게이트`(실데이터 분포와 유지비 확인)

@@ -148,7 +148,7 @@
 
 ## 검증 상태
 
-- `측정`: workflow 1,000개 24 cell matrix, poller 32·batch 50 775.00 workflow/s
+- `측정`: workflow 1,000개 24 cell matrix, poller 32 / batch 50 775.00 workflow/s
 - `계산`: 1,000 ÷ 1.290 s = 775.19, 합성 1,000 order/s의 77.5%
 - `가정`: production 1초 fixed delay와 별도 process/replica, 지속 유입은 미적용
 - `설계상 제외`: 실제 inventory latency와 quota, retry 경로, MockWebServer 즉시 성공만 사용

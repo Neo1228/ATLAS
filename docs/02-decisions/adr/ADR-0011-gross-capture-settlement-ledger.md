@@ -69,6 +69,6 @@ Internal ledger는 확인된 capture/refund 기록. Provider/bank statement reco
 
 - 이중기입 원장 1쌍: `계산`(confirmed capture 1건당 entry 2건, 차변 `PSP_CLEARING` + 대변 `SELLER_PAYABLE`)
 - Replay no-op: `측정`(unique constraint, transaction 단위 integration test)
-- 원장 행 수, 처리량, lock 시간: `설계상 제외`(표본 기록 부재, 계약·테스트 근거)
+- 원장 행 수, 처리량, lock 시간: `설계상 제외`(표본 기록 부재, 계약 / 테스트 근거)
 - PSP 실제 정산 완료, 수수료, 송금: `운영 게이트`(Q-006 미결, 미구현)
-- 다통화·다Seller 정책: `설계상 제외`(Q-006 별도 결정)
+- 다통화 / 다Seller 정책: `설계상 제외`(Q-006 별도 결정)

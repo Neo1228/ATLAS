@@ -115,5 +115,5 @@
 - `측정`: Testcontainers PostgreSQL, profile별 4회, due ticket 10/100/300, pool 1/3 비교 각 2회
 - `측정`: 변경 행수 10/100/300 정확, 두 context invocation 모두 blocker 해제 전 완료 0건
 - `계산`: query elapsed 101~112 ms는 observer 100 ms 재조회 간격의 하한
-- `설계상 제외`: 실제 CPU·memory 사용량, 별도 OS process isolation, Multi-context Order/BuyerCheckout 중복, throughput·RPS
+- `설계상 제외`: 실제 CPU / memory 사용량, 별도 OS process isolation, Multi-context Order/BuyerCheckout 중복, throughput / RPS
 - `가정`: host/container allocation만 기록, local synthetic concurrency

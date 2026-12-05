@@ -78,7 +78,7 @@
 
 ## 검증 상태
 
-- `측정`: fixture와 공개 문서 기반 ID 규칙, 테스트·변이 고정
+- `측정`: fixture와 공개 문서 기반 ID 규칙, 테스트 / 변이 고정
 - `계산`: `Sale: Record ID == provider_capture_id`, `Refund: Record ID == provider_refund_id`
 - `설계상 제외`: 실제 merchant report 확인은 Live gate LG-1로 분리
 - `운영 게이트`: merchant 로그인, report access, SFTP 사용자(자격 확보가 수용 기준, 실 보고서 확인이 폐쇄 조건)

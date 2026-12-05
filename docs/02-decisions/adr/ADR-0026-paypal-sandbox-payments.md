@@ -215,5 +215,5 @@ sequenceDiagram
 
 - 측정: HTTP stub contract test(approval, authorization, capture, void, refund, 중복, 서명, timeout), Sandbox smoke test — 기능 항목 통과만, 성능 수치 0건
 - 가정: Balance report 10 MiB / 10,000행과 operator 비밀번호 32자는 merchant 분포 근거 없는 guardrail
-- 설계상 제외: 처리량·지연은 기능 검증 범위 밖, 성능 수치 주장 미등록
-- 운영 게이트: Live merchant 보고서·payout은 자격과 LG-1 승인 전 차단
+- 설계상 제외: 처리량 / 지연은 기능 검증 범위 밖, 성능 수치 주장 미등록
+- 운영 게이트: Live merchant 보고서 / payout은 자격과 LG-1 승인 전 차단

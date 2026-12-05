@@ -31,9 +31,9 @@
 ## 검증 상태
 
 - 앱 전체 지급 E2E: `측정`(실제 Sandbox 3회, 지급 15/15, 항목 직접 조회 15/15)
-- Q-013 MFA·4-eyes: `측정`(변이 전건 시험 실패, 생존 1건)
-- South Korea 발송 적격성: `운영 게이트`(PayPal·운영 법인 확인 전, 차단 대상 Live 발송)
-- Live 지급·Live 자격 증명: `설계상 제외`(코드 차단 `liveEndpointRequiresExplicitOptIn`, Sandbox 한정)
+- Q-013 MFA / 4-eyes: `측정`(변이 전건 시험 실패, 생존 1건)
+- South Korea 발송 적격성: `운영 게이트`(PayPal / 운영 법인 확인 전, 차단 대상 Live 발송)
+- Live 지급 / Live 자격 증명: `설계상 제외`(코드 차단 `liveEndpointRequiresExplicitOptIn`, Sandbox 한정)
 - 음성 통제(틀린 금액): `설계상 제외`(금액 비교 1식, 일치 15/15만 주장)
 
 ## 문제

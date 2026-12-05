@@ -166,6 +166,6 @@
 
 - `측정`: 2026-11-24 전체 검사 777건 통과(실패 0), 실 Sandbox capture 12초 지연 3/3 `PAYMENT_UNKNOWN`([EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md))
 - `측정`: [EXP-095](EXP-095-fault-injection-deep-cells.md) 131회 네 불변식 위반 0, [EXP-104](EXP-104-fault-injection-closeout.md) 대조군 5/5 반응
-- `설계상 제외`: 개별 테스트 반복 안정성, 테스트 이름 기반 대응의 충분성, Pumba 등 컨테이너 수준 장애 일부(EXP-085·087·089가 부분 대체)
+- `설계상 제외`: 개별 테스트 반복 안정성, 테스트 이름 기반 대응의 충분성, Pumba 등 컨테이너 수준 장애 일부(EXP-085 / 087 / 089가 부분 대체)
 - `실험 후속`: 운영 소비자(제품 요구 없음), PayPal 대역 동일성([EXP-081](EXP-081-paypal-double-vs-sandbox.md)), 창고 선택 정책 입력(계획 3.3), relay 보유 application `kill`([EXP-089](EXP-089-kafka-outage-repeated.md))
 - `가정`: 계획 5~8단계 시나리오 목록과 테스트 이름 대응

@@ -430,7 +430,7 @@
 
 ## 검증 상태
 
-- 실제 Sandbox 응답 대역: `측정` — 행별 probe 응답, 빈 문자열·null 경계 포함
+- 실제 Sandbox 응답 대역: `측정` — 행별 probe 응답, 빈 문자열 / null 경계 포함
 - 기존 통합 테스트: `측정` — n=238(35개 클래스), 실패 0, 1회
 - 2026-11-26 재실행: `측정` — 주문 생성 21회, 429 mock 0/12, 5xx mock n=3
 - Live, 실제 구매자 결제수단, 429 mock: `운영 게이트` — PayPal 지원 429 mock code 또는 Sandbox rate-limit 조건, 실제 거절 buyer/funding instrument 요건, V1 실제 429 주장 0건

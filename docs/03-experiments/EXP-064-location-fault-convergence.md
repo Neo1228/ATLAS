@@ -147,8 +147,8 @@ flowchart TD
 
 ## 검증 상태
 
-- 주문·재고 수렴: `측정`(PostgreSQL 18.6 Testcontainers, 주문 100건, seed 5개, 클래스 5회 반복)
-- 장애율·backoff 값: `가정`(8/5/12% 임의 값, 20ms/100ms 축소 값)
+- 주문 / 재고 수렴: `측정`(PostgreSQL 18.6 Testcontainers, 주문 100건, seed 5개, 클래스 5회 반복)
+- 장애율 / backoff 값: `가정`(8/5/12% 임의 값, 20ms/100ms 축소 값)
 - 실제 location 서비스 연동: `설계상 제외`(메모리 모델, `InventoryReservationServiceImpl` 규칙은 코드 독해)
 - 기본 backoff(1초/1분) 수렴 시간: `실험 후속`(EXP-053 후속)
 - 네트워크 분리, DB 장애, failover: `설계상 제외`(하네스 범위 밖)

@@ -1584,7 +1584,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 ## 검증 상태
 
 - 측정: 큐, 깨우기, 락, 2PC 영역의 조건별 n=1~3(잠금 보유 구간, load1 기록)
-- 계산: 확률·상한은 명시 가정으로 재계산(64비트 충돌 기대값, 해시 z)
-- 설계상 제외: 앱 전체 유휴 DB 시간과 나머지 13개 `lockSellerPayouts` 호출 경로 — 이 비교의 측정 대상 밖, 정확성은 `request`·`reserveRefund`만
+- 계산: 확률 / 상한은 명시 가정으로 재계산(64비트 충돌 기대값, 해시 z)
+- 설계상 제외: 앱 전체 유휴 DB 시간과 나머지 13개 `lockSellerPayouts` 호출 경로 — 이 비교의 측정 대상 밖, 정확성은 `request` / `reserveRefund`만
 - 설계상 제외: 32 클라이언트 낮음, 하이브리드 8, 32, 1 클라이언트 높은 값 — 잠금 8분 제약과 동일 조건 중복, 3c 추가 측정 2차 보유 n=3
 - `설계상 제외`: 페이지별 충돌 그래프와 `40001`의 Spring 예외 타입 — 원인 미확정, 재현 못 함

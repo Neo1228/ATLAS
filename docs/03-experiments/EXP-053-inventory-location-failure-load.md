@@ -267,8 +267,8 @@
 ## 검증 상태
 
 - 안전성 불변식: `측정`(last-unit 100 VU, integration 9건)
-- 처리율·지연: `측정`(profile당 1회, 단일 host)
+- 처리율 / 지연: `측정`(profile당 1회, 단일 host)
 - coordinator 병목: `측정`(후보 6종 분해, 같은 입력)
 - overload liveness: `설계상 제외`(단일 host profile 범위)
 - PayPal Sandbox 경로: `측정`(만료, 정상, 환불 각 1회)
-- 실제 구매자 계정·webhook: `운영 게이트`(공개 HTTPS URL 필요)
+- 실제 구매자 계정 / webhook: `운영 게이트`(공개 HTTPS URL 필요)

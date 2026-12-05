@@ -440,10 +440,10 @@
 
 - 측정: `PayoutOperatorSecurityTest` 2건 tests=2 failures=0, 변이 2건 각 해당 테스트 실패, 개발 머신 단일 실행
 - 계산: gate 11개를 종결 유형(1 검증, 2 결정, 3 외부 차단)으로 분류, gate 1, 2, 4, 5는 외부 입력 0건
-- 가정: 건당 한도·잔액 사전 확인은 `atlas-payment` grep 0건 기준, 미열람 경로 잔존
+- 가정: 건당 한도 / 잔액 사전 확인은 `atlas-payment` grep 0건 기준, 미열람 경로 잔존
 - 설계상 제외: 실제 필터 chain 순서(`@Order(1)`)와 다른 chain 상호작용 — Mock MVC 수준 테스트, 형제 chain 테스트가 대체 근거
-- 운영 게이트: PayPal 상인 권한·South Korea 발송 적격은 PayPal 회신 0건, gate 2 외부 차단 유지
-- 운영 게이트: 사람별 신원, 운영자 간 maker-checker, MFA는 [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md)·ADR-0094 구현 범위
+- 운영 게이트: PayPal 상인 권한 / South Korea 발송 적격은 PayPal 회신 0건, gate 2 외부 차단 유지
+- 운영 게이트: 사람별 신원, 운영자 간 maker-checker, MFA는 [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md) / ADR-0094 구현 범위
 
 ## 한계와 되돌리기
 

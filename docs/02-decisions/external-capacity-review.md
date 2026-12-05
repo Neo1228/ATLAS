@@ -125,7 +125,7 @@ retry_budget = retries / total_requests ≤ 0.1
 ## 검증 상태
 
 - 계산: M/M/1 대기 배수 ρ=0.5→1.0, 0.7→2.33, 0.8→4.0, 0.9→9.0, P2 app 75.5%→3.08배
-- 가정: 계획 peak 50%, retry budget 10%는 정책 후보이며 현재 계측·강제 0
-- 설계상 제외: N+2·static stability·hedging은 구현 전 목표, 측정 완료 아님
+- 가정: 계획 peak 50%, retry budget 10%는 정책 후보이며 현재 계측 / 강제 0
+- 설계상 제외: N+2 / static stability / hedging은 구현 전 목표, 측정 완료 아님
 - 운영 게이트: AZ/DB failover 용량은 외부 환경과 운영 승인 필요, T2/T3 reserve 명시 전 차단
 - 실험 후속: webhook fault sink e2e는 EXP-153 후속

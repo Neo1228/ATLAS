@@ -14,11 +14,11 @@
 
 - `측정`: `promtool test rules` 7 rules `SUCCESS`, postgres-exporter `/metrics` 3개 지표 실측, alert rule 7개
 - `가정`: 30일 availability는 request counter rolling 비율 전제, counter 부재 시 대시보드 빈 값
-- `운영 게이트`: SyncRep 승격 RTO/RPO, 원격 PITR. 별도 failure domain 대상과 측정 잠금 승인이 차단 조건, 수용 기준은 RPO=0 / RTO ≤30초 / RPO ≤60초 / RTO ≤120초
+- `운영 게이트`: SyncRep 승격 RTO/RPO, 원격 PITR; 별도 failure domain 대상과 측정 잠금 승인이 차단 조건, 수용 기준은 RPO=0 / RTO ≤30초 / RPO ≤60초 / RTO ≤120초
 - `실험 후속`: Compose 실제 target 중단 발화 시험, issue #796
 - `설계상 제외`: production SLA, ADR-0053 Redis와 broker와 외부 lock 채택 기준
 
-**결론: 규칙 고정 입력 시험 `SUCCESS`, 7 rules. SyncRep 승격 RTO/RPO와 원격 PITR는 `운영 게이트`(별도 failure domain 대상·측정 잠금 필요), 차단 입력은 ADR-0121, runbook에 기록.**
+**결론: 규칙 고정 입력 시험 `SUCCESS`, 7 rules; SyncRep 승격 RTO/RPO와 원격 PITR는 `운영 게이트`(별도 failure domain 대상 / 측정 잠금 필요), 차단 입력은 ADR-0121, runbook에 기록.**
 
 ## 문제
 

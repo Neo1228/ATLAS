@@ -49,11 +49,11 @@
 
 ## 검증 상태
 
-- `측정`: 2026-10-01 이후 커밋 171개, 바꾼 커밋 campaign 9·cart 7
+- `측정`: 2026-10-01 이후 커밋 171개, 바꾼 커밋 campaign 9 / cart 7
 - `계산`: Jaccard 최대 `application`+`order` 0.30, 나머지 0.1~0.2
 - `가정`: 병합 근거는 작은 크기, 단방향 의존, 독립 배포 0건
 - `측정`: `./gradlew clean check` 통과(JDK 25, Testcontainers PostgreSQL)
-- `설계상 제외`: 성능·배포 구조 변경 0건
+- `설계상 제외`: 성능 / 배포 구조 변경 0건
 
 ## 검증과 한계
 

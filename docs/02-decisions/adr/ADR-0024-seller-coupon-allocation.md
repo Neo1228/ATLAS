@@ -10,10 +10,10 @@
 
 ## 검증 상태
 
-- 금액·배분 규칙: `측정`(로컬 PostgreSQL/Testcontainers, 41 suites 212 tests, 0 실패, skip 0)
+- 금액 / 배분 규칙: `측정`(로컬 PostgreSQL/Testcontainers, 41 suites 212 tests, 0 실패, skip 0)
 - 환불과 settlement 합계: `측정`(partial/full refund 금액, capture와 reversal 합계 일치)
 - 성능 주장: `설계상 제외`(측정 전 성능 개선 주장 배제)
-- 사용 횟수·동시 redemption: `실험 후속`(ADR-0025 별도 redemption state machine)
+- 사용 횟수 / 동시 redemption: `실험 후속`(ADR-0025 별도 redemption state machine)
 
 ## 배경
 

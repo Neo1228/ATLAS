@@ -6,10 +6,10 @@
 
 ## 검증 상태
 
-- cross-instance capture 1회: `측정`(`CrossInstancePaymentRaceTest` 3 tests, guard 변이 제거 시 기대 1·실제 2로 실패)
-- 만료 claim 회수: `측정`(`expiredProviderCallClaimCanBeReclaimed`, provider call 1회·token null)
+- cross-instance capture 1회: `측정`(`CrossInstancePaymentRaceTest` 3 tests, guard 변이 제거 시 기대 1 / 실제 2로 실패)
+- 만료 claim 회수: `측정`(`expiredProviderCallClaimCanBeReclaimed`, provider call 1회 / token null)
 - 실제 2-JVM 호출 수: `측정`(EXP-118 113,112 → 126,110, #798 캡처 BEFORE 196 / AFTER 100)
-- latency·throughput: `설계상 제외`(correctness 시험 범위, 별도 성능 실험 대상)
+- latency / throughput: `설계상 제외`(correctness 시험 범위, 별도 성능 실험 대상)
 - 운영 중복 계측: `운영 게이트`(중복 1건 확인 시 request ID, replica 수, claim token 수집 후 재현)
 - rolling upgrade old/new jar 구간: `운영 게이트`(모든 replica claim-capable jar 배포 뒤 호출 수 보장)
 

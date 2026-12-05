@@ -117,4 +117,4 @@ KEEP_STACK=1 POLL=1 POLL_INTERVAL_MS=5000 MAX_VUS=6000 K6_MEM_LIMIT=6g \
 - 측정: commit `cc187a88`, 2,000/s 60초, 완료 1,976.4/s, dropped 1,165(0.97%), 503 0, invariant true
 - 계산: 완료율 98.8%, 409 비중 99.2%, 앱 CPU max 57%(171/300)
 - 가정: 이 수치는 admission gate 경로 처리량이며 2,000/s 주문 쓰기 처리량 아님
-- 설계상 제외: webhook callback·batch status 경로는 이번 부하에서 제외, 같은 commit A/B·반복은 범위 밖
+- 설계상 제외: webhook callback / batch status 경로는 이번 부하에서 제외, 같은 commit A/B / 반복은 범위 밖

@@ -98,11 +98,11 @@
 
 ## 검증 상태
 
-- `측정`: 주문 80건, 재고 40, 12스레드, 조건별 n=1, lease 6초·30초 복구 4,459ms와 28,777ms
-- `계산`: `lease/2 > connect + read + 1s` 검증식, 복구시간/lease 비율 0.74·0.96
+- `측정`: 주문 80건, 재고 40, 12스레드, 조건별 n=1, lease 6초 / 30초 복구 4,459ms와 28,777ms
+- `계산`: `lease/2 > connect + read + 1s` 검증식, 복구시간/lease 비율 0.74 / 0.96
 - `가정`: Toxiproxy `enabled=false` = 열린 연결 전체 단절, PostgreSQL 계속 가동
 - `가정`: 결과 불명 트랜잭션의 실제 커밋 여부는 미구분
-- `설계상 제외`: lease 중간 값, 다중 workflow 동시 진행, PostgreSQL 재기동·WAL 재생
+- `설계상 제외`: lease 중간 값, 다중 workflow 동시 진행, PostgreSQL 재기동 / WAL 재생
 
 ## 코드를 올리지 않은 이유
 

@@ -101,12 +101,12 @@ Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-onl
 
 ## 검증 상태
 
-- 측정: query shape별 serial 3회 중앙값, 10k/100k 합성 dataset, warm cache·동시 요청 0건
+- 측정: query shape별 serial 3회 중앙값, 10k/100k 합성 dataset, warm cache / 동시 요청 0건
 - 계산: Global 100k 221.708 ms ÷ 10k 9.419 ms = 23.5배, 손익분기 `1 read / 3,341 writes`, WAL +127.6 bytes/allocation
-- 가정: 코어식 `Cores = λ ÷ (TPC × U)`의 TPC·λ 미입력, `Cores` 미산정
+- 가정: 코어식 `Cores = λ ÷ (TPC × U)`의 TPC / λ 미입력, `Cores` 미산정
 - 설계상 제외: HTTP latency, RPS/TPS, Hikari wait, cold cache, 동시성, lock contention, production R/W 비율
-- 운영 게이트: production `CREATE INDEX` build duration·write blocking — 실제 table size 기반 rollout window 확인
-- 실험 후속: V28 post-merge 실제 statement read 수 `R`·allocation insert 수 `W`와 application 증분 비용 측정
+- 운영 게이트: production `CREATE INDEX` build duration / write blocking — 실제 table size 기반 rollout window 확인
+- 실험 후속: V28 post-merge 실제 statement read 수 `R` / allocation insert 수 `W`와 application 증분 비용 측정
 
 ## 재현 방법
 

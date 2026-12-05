@@ -130,7 +130,7 @@
 - alert fixture: `측정`(`promtool test rules`, 5xx SLO fault, target down, SyncRep firing/resolution)
 - 동기 복제 failover: `운영 게이트`(원격 대상, failure domain, 운영자 입력, 운영 전)
 - off-host RPO/RTO: `설계상 제외`(같은 VM volume, 단일 호스트 n=1)
-- 원격 저장 비용·bucket: `운영 게이트`(ADR-0053 비용 승인, 입력 전 추가 0건)
+- 원격 저장 비용 / bucket: `운영 게이트`(ADR-0053 비용 승인, 입력 전 추가 0건)
 
 ## 참고 자료
 

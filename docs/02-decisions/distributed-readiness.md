@@ -184,5 +184,5 @@ read replica 도입 시 **read-after-write 경로는 replica 전송 제외.** `b
 - 다중 인스턴스 경합: `측정`(EXP-118, bootJar 2~3대, PostgreSQL 1대)
 - PayPal Sandbox 계약: `측정`(워크플로 1회, OAuth, 주문 생성/조회, Request-Id 멱등성)
 - 운영 Java diff 재검사: `계산`(production 111개 파일, 신규 후보 0)
-- 신규 JVM-local 락·work queue: `부재`(diff 후보 0)
+- 신규 JVM-local 락 / work queue: `부재`(diff 후보 0)
 - 승인, 캡처, 환불 PayPal 경로: `설계상 제외`(구매자 상호작용 필요, MockWebServer 통합 테스트)

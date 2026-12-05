@@ -145,4 +145,4 @@
 - `계산`: offered 30,000 ≈ 15,195 + 14,806, 수용률 약 50.6%
 - `설계상 제외`: PayPal capture UNKNOWN 복구, 사용자 client 전체 network stack(검증 0건)
 - `설계상 제외`: full payment/capture 장시간 workload, 실제 Sandbox 대량 결제 profile(실행 0건)
-- `가정`: 운영 SLO·용량 보증은 이 profile 범위 밖
+- `가정`: 운영 SLO / 용량 보증은 이 profile 범위 밖

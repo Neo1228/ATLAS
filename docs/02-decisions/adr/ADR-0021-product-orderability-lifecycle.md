@@ -110,5 +110,5 @@ flowchart LR
 
 - `측정`: `check :atlas-application:bootJar` 38 suites / 196 tests, 실패 0
 - `계산`: 판정 읽기 50/s, 읽기 예산 5,000 RPS의 1%
-- `가정`: p95, 캠페인 재검사 빈도, index·cache 미도입
+- `가정`: p95, 캠페인 재검사 빈도, index / cache 미도입
 - `설계상 제외`: DB 실행 계획과 latency, 처리용량, 규모와 SLO 주장

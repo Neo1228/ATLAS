@@ -443,10 +443,10 @@
 
 ## 검증 상태
 
-- 측정: 실제 Sandbox 호출 42건·authorization 8개·webhook 4회, 상태와 `details[0].issue` 개수
+- 측정: 실제 Sandbox 호출 42건 / authorization 8개 / webhook 4회, 상태와 `details[0].issue` 개수
 - 계산: 4xx 반례 0건의 상한 3/14(약 21%), 0/8의 상한 37.5%(95%)
-- 운영 게이트: 실제 29일 만료 capture·조회 모양 — 실제 만료 대기 필요, 모의 헤더로 대체
-- 운영 게이트: Live 응답 동일성 — Live 자격·승인 필요, Sandbox만 호출
+- 운영 게이트: 실제 29일 만료 capture / 조회 모양 — 실제 만료 대기 필요, 모의 헤더로 대체
+- 운영 게이트: Live 응답 동일성 — Live 자격 / 승인 필요, Sandbox만 호출
 - 가정: 피해 규모와 운영 오분류 빈도 — Sandbox 전용, Live 결제 부재
 
 ## 삭제한 파일의 내용

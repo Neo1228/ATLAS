@@ -10,10 +10,10 @@ EXP-147: outbox 5종 성격별 bloat·retention 60분 측정
 ## 검증 상태
 
 - 60분 run 1회(1,000 outbox writes/s, 오염 0건): `측정`
-- T1·T3 발동: `측정`(하네스 조건, 운영 판정 아님)
+- T1 / T3 발동: `측정`(하네스 조건, 운영 판정 아님)
 - 7일 저장량: `계산`(측정 bytes/row의 산술 투영, 7일 실행 아님)
 - 운영 reschedule/delete 비율: `운영 게이트`(운영 10분 window dead/live 3연속 > 0.2 확인 전 구현 금지)
-- 앱 worker·Kafka·트리거 INSERT 경로: `설계상 제외`(EXP-113 트리거 비용으로 대체)
+- 앱 worker / Kafka / 트리거 INSERT 경로: `설계상 제외`(EXP-113 트리거 비용으로 대체)
 
 ## 질문
 

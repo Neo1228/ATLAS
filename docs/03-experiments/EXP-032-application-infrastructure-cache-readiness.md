@@ -68,8 +68,8 @@ Disposable PostgreSQL 18.6에서 due backlog 0 상태 구성: 200,000 non-reserv
 
 ## 검증 상태
 
-- `측정`: idle query `EXPLAIN (ANALYZE, BUFFERS)` 0.038 ms·0.022 ms, disposable PostgreSQL 18.6, due backlog 0
+- `측정`: idle query `EXPLAIN (ANALYZE, BUFFERS)` 0.038 ms / 0.022 ms, disposable PostgreSQL 18.6, due backlog 0
 - `계산`: `0.060 ms/s × 86,400 s/day = 5.184 s/day`, cache break-even `15,625 checks/s = 1 core`
-- `설계상 제외`: 실제 deployment env/config, review/wishlist QPS·repeated-key hit ratio, DB connection headroom, 운영 DB 실행
+- `설계상 제외`: 실제 deployment env/config, review/wishlist QPS / repeated-key hit ratio, DB connection headroom, 운영 DB 실행
 - `운영 게이트`: pool 확장은 지속 `hikaricp.connections.pending > 0` 또는 acquire timeout, local cache는 cache on/off p95 비교 개선 시
 - `가정`: scheduled worker 동시 connection 1개씩, 보수적 상한 5/10 connections

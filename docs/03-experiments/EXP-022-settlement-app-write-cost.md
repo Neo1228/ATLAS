@@ -142,6 +142,6 @@ E --> F[baseline/candidate paired 비교]
 
 - WAL, ledger, 지연: `측정`(3회 × 100 capture, 1 VU, 합성 fixture)
 - 동시 부하, 커넥션 풀, TPS: `실험 후속`(직렬 1 VU 범위 밖 별도 하네스)
-- Commit/transaction duration, Refund HTTP 계약: `설계상 제외`(대칭 DB 측정법·계약 검증 부재)
+- Commit/transaction duration, Refund HTTP 계약: `설계상 제외`(대칭 DB 측정법 / 계약 검증 부재)
 - 후보 index production 채택: `운영 게이트`(배포 승인, 실데이터 규모)
-- 처리량·SLO 일반화: `가정`(100회 표본, p95는 SLO 기준 아님)
+- 처리량 / SLO 일반화: `가정`(100회 표본, p95는 SLO 기준 아님)

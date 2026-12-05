@@ -267,9 +267,9 @@ S에서 recall@5 1 미만 7건:
 
 - 측정: 상품 120개, 질의 64건 고정 입력의 recall@5와 nDCG@5, 주입 20건, 변이 8개
 - 계산: recall@5 정의와 n=64 이항 표준오차 ≈ 2.6%p, 결과 0건 1건 = 질의 커버리지 63/64
-- 가정: 라벨·상품 합성, 조사 제거 목록을 질의 확인 뒤 결정해 조사 질의 0.91은 낙관적
-- 설계상 제외: ICU·builtin provider ctype(PostgreSQL 18.6 libc 두 ctype만), pgvector(확장 부재로 이미지 교체 필요)
-- 운영 게이트: 실제 LLM 종단 평가 — LLM API key 부재, 키 확보 시 주입 20건·라벨 질의 20건 투입
+- 가정: 라벨 / 상품 합성, 조사 제거 목록을 질의 확인 뒤 결정해 조사 질의 0.91은 낙관적
+- 설계상 제외: ICU / builtin provider ctype(PostgreSQL 18.6 libc 두 ctype만), pgvector(확장 부재로 이미지 교체 필요)
+- 운영 게이트: 실제 LLM 종단 평가 — LLM API key 부재, 키 확보 시 주입 20건 / 라벨 질의 20건 투입
 - 실험 후속: 규모별 지연은 [EXP-123](EXP-123-product-search-candidate-pruning-at-scale.md)이 측정 잠금 아래 재측정
 
 ## 한계

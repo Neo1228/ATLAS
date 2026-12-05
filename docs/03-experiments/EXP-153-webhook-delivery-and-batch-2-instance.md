@@ -75,7 +75,7 @@
 - `측정`: outbox 1,000건 delivery p95 50.58초
 - `측정`: `batch-poll.json` 142건 p95 10 ms 이하
 - `계산`: app CPU 합계 403%, submit p95 33 ms
-- `가정`: 각 조건 1회, VM 10 vCPU·단일 호스트 공유
+- `가정`: 각 조건 1회, VM 10 vCPU / 단일 호스트 공유
 - `설계상 제외`: 네트워크 RTT 분리, 2대 각 3 CPU 실행(Redis timeout 오염)
 
 ## 다음

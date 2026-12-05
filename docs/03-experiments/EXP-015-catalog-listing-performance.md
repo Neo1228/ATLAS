@@ -153,6 +153,6 @@ Stop only the named experiment app/database containers. Remove the experiment ne
 
 - Global/search p50 증가: `측정`(10k→100k, 3회 median)
 - Seller-scoped read: `측정`(약 3 ms 유지)
-- p95·DB 실행시간: `측정`(20.433 ms, 20.652 ms, shared read 0블록)
+- p95 / DB 실행시간: `측정`(20.433 ms, 20.652 ms, shared read 0블록)
 - RPS 용량: `설계상 제외`(one VU, request rate ≠ RPS)
 - cold cache, 동시 요청, JVM/풀 대기: `설계상 제외`(빠진 가정)

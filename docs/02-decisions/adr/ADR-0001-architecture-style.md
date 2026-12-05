@@ -145,8 +145,8 @@ Q-008 합성 workload:
 
 ## 검증 상태
 
-- 모듈 경계·의존성: `측정`(ArchUnit, 작성한 규칙만)
-- 처리 용량·Little: `계산`(합성 입력 10,000 sessions/60분)
-- 운영 lock·성능: `운영 게이트`(승인 부하 환경, 비교 처리량)
-- 대기열 경합·W와 DB QPS: `실험 후속`(EXP-013 후속)
-- 운영 isolation·schema와 lock 복구: `설계상 제외`(초기 구조 결정 범위, schema는 ADR-0004)
+- 모듈 경계 / 의존성: `측정`(ArchUnit, 작성한 규칙만)
+- 처리 용량 / Little: `계산`(합성 입력 10,000 sessions/60분)
+- 운영 lock / 성능: `운영 게이트`(승인 부하 환경, 비교 처리량)
+- 대기열 경합 / W와 DB QPS: `실험 후속`(EXP-013 후속)
+- 운영 isolation / schema와 lock 복구: `설계상 제외`(초기 구조 결정 범위, schema는 ADR-0004)

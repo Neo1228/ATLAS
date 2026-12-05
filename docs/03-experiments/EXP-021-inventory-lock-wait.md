@@ -69,6 +69,6 @@
 ## 검증 상태
 
 - `측정`: 단일 blocker와 한 번의 serial batch lock-wait 관측, observer 100 ms 간격
-- `계산`: 대기 시간 = blocker commit까지의 구간, 대기 ms 기록 0건으로 p50·p95 산정 불가
-- `설계상 제외`: TPS·RPS, latency, connection capacity, deadlock rate(측정 0건)
+- `계산`: 대기 시간 = blocker commit까지의 구간, 대기 ms 기록 0건으로 p50 / p95 산정 불가
+- `설계상 제외`: TPS / RPS, latency, connection capacity, deadlock rate(측정 0건)
 - `가정`: 프로필 `P1`/`S3` 불일치, 실제 조건은 `P0`/`S0`

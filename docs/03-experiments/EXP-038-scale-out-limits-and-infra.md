@@ -13,7 +13,7 @@
 - 스케일 아웃 한계: `측정`(3 replica, 160 it/s에서 드롭 14.0%, p95 2,942ms)
 - replica 손실 대응: `측정`(1개 중지, `max_fails=3 fail_timeout=10s` 뒤 0 실패 / 30)
 - 전 도메인 시나리오: `측정`(replica 3, pgbouncer, pool 5, 드롭 0/2400, 실패율 0.00%)
-- PayPal 응답 지연·외부 실패율: `설계상 제외`(provider `disabled`, 별도 실험 대상)
+- PayPal 응답 지연 / 외부 실패율: `설계상 제외`(provider `disabled`, 별도 실험 대상)
 - auth, capture, webhook 지연: `설계상 제외`(시나리오 범위 밖, 스텁 지연 0ms)
 
 ## 목적

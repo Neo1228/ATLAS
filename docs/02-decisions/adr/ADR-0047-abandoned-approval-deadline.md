@@ -62,7 +62,7 @@
 - 기존 복구 계약: `측정`(`PaymentRecoveryIntegrationTest` — fence, lease, operator requeue)
 - deadline 불변식: `측정`(정상 경로 `approval_expires_at IS NOT NULL`, NULL 즉시 due)
 - TTL, batch, 인덱스 값: `계산`(PT30M, batch 10, poll 1초, 인스턴스당 10건/s)
-- provider approval 유효기간·이탈 분포: `가정`(문서 값 없음, 측정 범위 밖)
+- provider approval 유효기간 / 이탈 분포: `가정`(문서 값 없음, 측정 범위 밖)
 - 부하, backlog drain, 대기 건수: `설계상 제외`(부하 측정 미수행)
 
 ## ADR-0046과의 관계

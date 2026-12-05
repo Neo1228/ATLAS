@@ -16,9 +16,9 @@
 
 ## 검증 상태
 
-- 분쟁 보류·패소 차감: `측정`(`ProviderOriginatedMoneyEventIntegrationTest` 분쟁 5건)
+- 분쟁 보류 / 패소 차감: `측정`(`ProviderOriginatedMoneyEventIntegrationTest` 분쟁 5건)
 - 30일 경과 환불 운영자 종료: `측정`(`ExpiredRefundOperatorIntegrationTest` 4건)
-- 취소·재checkout 쿨다운: `측정`(`CheckoutBuyerHoldLimitIntegrationTest`, 수정 전 4회 재점유 실패)
+- 취소 / 재checkout 쿨다운: `측정`(`CheckoutBuyerHoldLimitIntegrationTest`, 수정 전 4회 재점유 실패)
 - 분쟁 수백 건 초과 규모 성능: `설계상 제외`(재검토 조건, ADR-0116 3절 별도 측정)
 - PayPal capture 역전 사건 필수 여부: `가정`(PayPal 문서 문장 0건, 이중 차감 방지 규칙으로 방어)
 - 사용자 승인: `운영 게이트`(에이전트 결정, 승인 확인 전 운영 반영 차단)

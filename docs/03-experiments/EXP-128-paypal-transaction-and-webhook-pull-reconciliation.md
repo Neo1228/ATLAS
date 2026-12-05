@@ -102,7 +102,7 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 
 ## 검증 상태
 
-- `측정`: 이 브랜치 `clean check` 227 test classes / 1,381 tests, 실패 0
+- `측정`: 이 브랜치 `clean check`(`6b2f9ad2`) 227 test classes / 1,381 tests, 실패 0
 - `측정`: `*Reconciliation*` 27건과 `:atlas-payment` 재실행 통과
 - `가정`: 하루 capture 20,000건, webhook loss 0.1%, app 2대는 계획 입력이며 관측값 아님
 - `설계상 제외`: 실제 PayPal 호출 지연과 quota, host-timed 부하, 근거는 40 pages/day 저빈도 batch 계산

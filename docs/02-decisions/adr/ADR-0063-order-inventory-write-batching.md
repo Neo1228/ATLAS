@@ -86,7 +86,7 @@
 
 ## 검증 상태
 
-- batching 처리량: `측정`(EXP-053·EXP-058, PostgreSQL 18.6 Testcontainers, MockWebServer 단일 host)
+- batching 처리량: `측정`(EXP-053 / EXP-058, PostgreSQL 18.6 Testcontainers, MockWebServer 단일 host)
 - concurrency 32: `측정`(528.99 workflow/s, 합성 목표 1,000의 52.9%, 1회)
 - 개선률 일반화: `가정`(실행별 측정치, concurrency 32 1회)
 - public ingress, 실제 inventory DB, multi-process replica: `실험 후속`(EXP-058 probe 확장)

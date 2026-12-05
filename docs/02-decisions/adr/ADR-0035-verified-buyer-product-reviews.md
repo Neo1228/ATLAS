@@ -88,5 +88,5 @@ flowchart LR
 
 - `측정`: Order/PostgreSQL integration test의 eligible item 0건/1건 단언
 - `계산`: 자격 predicate = buyer 일치 ∧ product 일치 ∧ shipment `DELIVERED`, `(buyer_ref, product_id)`당 1건
-- `설계상 제외`: review 폭증 시 집계·페이지 비용, abuse moderation, HTML escape(성능 수치 측정 0건)
+- `설계상 제외`: review 폭증 시 집계 / 페이지 비용, abuse moderation, HTML escape(성능 수치 측정 0건)
 - `가정`: `DELIVERED` shipment가 실제 상품 수령의 충분 증거

@@ -255,7 +255,7 @@ DISPATCHING/SENT/UNKNOWN/UNCLAIMED/NEEDS_REVIEW → FAILED only after provider o
 
 ## 검증 상태
 
-- `측정`: Testcontainers·PostgreSQL, MockWebServer, Sandbox opt-in 결과
+- `측정`: Testcontainers / PostgreSQL, MockWebServer, Sandbox opt-in 결과
 - `계산`: provider resource ID와 idempotency key 기반 재조정
 - `설계상 제외`: Live 송금은 별도 출시 gate, 본 ADR 범위 밖
 - `운영 게이트`: Sandbox end-to-end transfer(Payouts permission 승인 뒤 수용), production SLO

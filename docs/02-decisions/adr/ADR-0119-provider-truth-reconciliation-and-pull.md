@@ -178,9 +178,9 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 ## 검증 상태
 
 - 코드와 시험: `측정`(전체 `clean check`, 호스트 측정 lock 아래 no-cache)
-- 스키마 V23: `측정`(기동·통합 시험, 이전 jar는 Flyway 자동 적용)
+- 스키마 V23: `측정`(기동 / 통합 시험, 이전 jar는 Flyway 자동 적용)
 - host-timed 부하, PayPal 실호출 지연, quota, PostgreSQL 경합: `운영 게이트`(실환경 계약, quota 승인, 운영 반영 전)
-- 20,000 captures/day·0.1% loss: `가정`(계획 입력)
+- 20,000 captures/day / 0.1% loss: `가정`(계획 입력)
 - 거래 대조 차이, 운영자 조회 표, metric: `설계상 제외`(로그만 기록)
 - 거래 대조 따라잡기 31일: `계산`(일별 윈도우 `advance`)
 

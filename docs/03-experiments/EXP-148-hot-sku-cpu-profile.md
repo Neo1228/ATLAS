@@ -8,12 +8,12 @@
 
 ## 검증 상태
 
-- `측정`: 2,000/s 팔별 완료/s, dropped, p95와 p99, 앱 CPU, run3/run5 JFR, 3 CPU·40 threads 2회, clean 2026-12-04
-- `가정`: 프로파일러 오버헤드(jit 22.0% + jfr-engine 2.0%), JFR wall-clock 샘플, breaker·CPU 기여 분리 불가
-- `설계상 제외`: 4 실행 모두 clean window 미달, 3대 팔 k6 포화, GC·힙 설정 변경, 200 threads
+- `측정`: 2,000/s 팔별 완료/s, dropped, p95와 p99, 앱 CPU, run3/run5 JFR, 3 CPU / 40 threads 2회, clean 2026-12-04
+- `가정`: 프로파일러 오버헤드(jit 22.0% + jfr-engine 2.0%), JFR wall-clock 샘플, breaker / CPU 기여 분리 불가
+- `설계상 제외`: 4 실행 모두 clean window 미달, 3대 팔 k6 포화, GC / 힙 설정 변경, 200 threads
 - `실험 후속`: 최적화 후보 4개(위치 timeout, 409 예외, micrometer per-request, GC pause)의 효과, issue #963
 
-**결론: 2,000/s에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔 0건. 가장 근접한 2×2는 1,928.7/s, dropped 3.35%, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%로 완료·p95만 충족. 1×1은 k6 CPU 91.6%로 client 제약, 4×1은 generator 포화, 2대는 breaker fail_open 4,446으로 507.2/s 붕괴. 40 threads 유지. 보안 필터 관측 제거로 평균 앱 CPU 20%, p95 48% 개선했지만 p99는 admitted 경로 3.19s로 잔존.**
+**결론: 2,000/s에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔 0건; 가장 근접한 2×2는 1,928.7/s, dropped 3.35%, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%로 완료 / p95만 충족; 1×1은 k6 CPU 91.6%로 client 제약, 4×1은 generator 포화, 2대는 breaker fail_open 4,446으로 507.2/s 붕괴; 40 threads 유지; 보안 필터 관측 제거로 평균 앱 CPU 20%, p95 48% 개선했지만 p99는 admitted 경로 3.19s로 잔존.**
 
 D-218의 generator CPU 한계 귀속은 철회 상태
 

@@ -123,9 +123,9 @@
 
 ## 검증 상태
 
-- 측정: 컨테이너 장애 6조건 각 n=1(560건), 네트워크 지연·손실 2조건 각 n=1, 복구 지연 n=2~3
+- 측정: 컨테이너 장애 6조건 각 n=1(560건), 네트워크 지연 / 손실 2조건 각 n=1, 복구 지연 n=2~3
 - 계산: 지연 조건 `503` 354건 = 324(행 부재) + 30(행 존재), 236 = 206 + 30
-- 가정: 지연 조건 용량 계산(DB 왕복 300ms, 풀 10, connection-timeout 500ms), 요청당 DB 왕복 수·풀 대기 시간은 측정 0건
+- 가정: 지연 조건 용량 계산(DB 왕복 300ms, 풀 10, connection-timeout 500ms), 요청당 DB 왕복 수 / 풀 대기 시간은 측정 0건
 - 설계상 제외: PostgreSQL 크래시 복구 정합성(같은 볼륨 재시작만 확인), 네트워크 분리, CPU, 메모리 압박, 6초 초과 장애
 - 실험 후속: 운영 형태 스택 Pumba 반복은 [EXP-071](EXP-071-production-like-fault-injection.md), Kafka 중단은 [EXP-072](EXP-072-kafka-outage-relay.md)
 - 운영 게이트: `networkaddress.cache.negative.ttl` 하향은 JVM 기동 설정 변경, 별도 ADR 대상

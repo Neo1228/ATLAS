@@ -306,11 +306,11 @@
 
 ## 검증 상태
 
-- `측정`: 단일 JVM MockMvc 보안 슬라이스 2건·actor 규칙 시험, trigger 비용 min 31 / p50 41 / p95 172 / max 2,060 µs
-- `계산`: trigger p95 172 µs와 외부 호출·PBKDF2 수십 ms 가정으로 요청 시간 대비 무시 가능
-- `설계상 제외`: 다중 인스턴스·실제 HTTP 경계 동시 승인, 앱 전체 기동 rollback flag, V5 스키마 기준 Java 코드, 고동시성 INSERT 처리량(승인 빈도), MFA 로그인 강제(등록만 요구), `Connection refused` 23건 원인 분석
+- `측정`: 단일 JVM MockMvc 보안 슬라이스 2건 / actor 규칙 시험, trigger 비용 min 31 / p50 41 / p95 172 / max 2,060 µs
+- `계산`: trigger p95 172 µs와 외부 호출 / PBKDF2 수십 ms 가정으로 요청 시간 대비 무시 가능성
+- `설계상 제외`: 다중 인스턴스 / 실제 HTTP 경계 동시 승인, 앱 전체 기동 rollback flag, V5 스키마 기준 Java 코드, 고동시성 INSERT 처리량(승인 빈도), MFA 로그인 강제(등록만 요구), `Connection refused` 23건 원인 분석
 - `운영 게이트`: Live 지급 충분성(ADR-0078 타 gate 승인 전 차단), 배포 전 V5 중복 승인 행 점검 쿼리 실행
-- `가정`: 계정 2개 보유·담합·DB 권한자는 위협 모델 밖
+- `가정`: 계정 2개 보유 / 담합 / DB 권한자는 위협 모델 밖
 
 ## 주장 표
 

@@ -10,8 +10,8 @@
 
 - V73 read path: `측정`(합성 100,000행, 4.174→0.049 ms, 78.0–85.2배, 5-sample median)
 - V74 age index: `측정`(취소 backlog 50,000행, 20.163→19.114 ms, 5.2–12.5%)
-- 실행 조건: `측정`(같은 호스트 단독 test·전체 clean check 각 1회, PostgreSQL 18.6 Testcontainers)
-- storage·write amplification: `설계상 제외`(access path 확인 범위, 측정 대상 아님)
+- 실행 조건: `측정`(같은 호스트 단독 test / 전체 clean check 각 1회, PostgreSQL 18.6 Testcontainers)
+- storage / write amplification: `설계상 제외`(access path 확인 범위, 측정 대상 아님)
 - 장시간 write, production latency, SLO: `설계상 제외`(로컬 2회 관측, 운영 분포 예측 아님)
 
 ## 목적과 방법
