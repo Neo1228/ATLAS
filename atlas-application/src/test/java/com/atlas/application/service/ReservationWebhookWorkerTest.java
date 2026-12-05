@@ -2,19 +2,25 @@ package com.atlas.application.service;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.application.repository.ReservationWebhookOutboxRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class ReservationWebhookWorkerTest {
 
@@ -27,12 +33,59 @@ class ReservationWebhookWorkerTest {
             ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, UUID.randomUUID(),
                     server.url("/reservations").toString(), "RESERVED", null, 0);
             when(outbox.claim(anyInt(), any(), any())).thenReturn(List.of(delivery));
-            ReservationWebhookWorker worker = new ReservationWebhookWorker(outbox,
-                    Duration.ofSeconds(1), Duration.ofSeconds(1));
+            ReservationWebhookWorker worker = worker(outbox);
 
             worker.deliverDue();
 
             verify(outbox).delivered(eq(1L), any(Instant.class));
         }
+    }
+
+
+    @Test
+    void retryUsesFullJitterWithinBaseWindow() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(500));
+            server.start();
+            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
+            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, UUID.randomUUID(),
+                    server.url("/reservations").toString(), "RESERVED", null, 0);
+            when(outbox.claim(anyInt(), any(), any())).thenReturn(List.of(delivery));
+            ReservationWebhookWorker worker = worker(outbox);
+
+            Instant before = Instant.now();
+            worker.deliverDue();
+
+            ArgumentCaptor<Instant> next = ArgumentCaptor.forClass(Instant.class);
+            verify(outbox).retry(eq(1L), eq(1), any(), next.capture(), eq(false));
+            assertThat(next.getValue()).isBetween(before, before.plusSeconds(2));
+        }
+    }
+
+    @Test
+    void retryBudgetDefersExcessFailuresWithoutConsumingAttempts() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            for (int i = 0; i < 10; i++) server.enqueue(new MockResponse().setResponseCode(500));
+            server.start();
+            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
+            List<ReservationWebhookDelivery> deliveries = new ArrayList<>();
+            for (long i = 1; i <= 10; i++) {
+                deliveries.add(new ReservationWebhookDelivery(i, UUID.randomUUID(),
+                        server.url("/reservations").toString(), "RESERVED", null, 0));
+            }
+            when(outbox.claim(anyInt(), any(), any())).thenReturn(deliveries);
+            ReservationWebhookWorker worker = worker(outbox);
+
+            worker.deliverDue();
+
+            verify(outbox, times(1)).retry(eq(1L), eq(1), any(), any(), eq(false));
+            verify(outbox, times(9)).defer(anyLong(), any());
+            verify(outbox, never()).delivered(anyLong(), any());
+        }
+    }
+
+    private static ReservationWebhookWorker worker(ReservationWebhookOutboxRepository outbox) {
+        return new ReservationWebhookWorker(outbox, Duration.ofSeconds(1), Duration.ofSeconds(1),
+                200, 0.1, Duration.ofSeconds(1), Duration.ofSeconds(60));
     }
 }

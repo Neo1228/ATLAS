@@ -62,7 +62,7 @@ sleep = random(0, min(cap, base × 2^attempt))   # full jitter
 retry_budget = retries / total_requests ≤ 0.1
 ```
 
-- webhook 현재: 결정적 backoff, jitter 0, 최대 8회, 60초 상한. retry budget 계측 0
+- webhook 구현: full jitter, poll retry budget 10%, 최대 8회, 60초 상한. fault sink e2e 미측정
 - 원칙: idempotent 요청만 재시도, 전체 시도 상한, full jitter, retry budget 10%, `Retry-After` 우선
 - 429/503 overload는 하위 계층에서 재시도 금지. 상위에서 예산 내 재시도
 
