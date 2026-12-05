@@ -108,6 +108,12 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     public ReservationWorkflowResponse.LocationReservation stage(String idempotencyKey,
             LocationReservationRequest request, String callbackUrl) {
         validateCallbackUrl(callbackUrl);
+        // webhook은 terminal 전환을 알리는 경로다. 재고가 소진된 뒤의 요청까지 workflow 행과
+        // outbox를 만들면 flash sale에서 gate가 거절할 요청이 DB를 덮는다. callback이 있는
+        // 경로만 원격 호출 전에 gate로 먼저 거른다. gate가 없으면 기존 stage 동작 그대로다.
+        if (callbackUrl != null) {
+            rejectIfAdmissionExhausted(idempotencyKey, request);
+        }
         UUID candidateId = UUID.randomUUID();
         ReservationWorkflowSnapshot workflow = persistIntent(candidateId, idempotencyKey, request, callbackUrl);
         boolean created = workflow.workflowId().equals(candidateId);
