@@ -1362,7 +1362,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - [EXP-056](03-experiments/EXP-056-order-inventory-recovery-capacity.md), [EXP-057](03-experiments/EXP-057-checkout-recovery-index.md), [EXP-058](03-experiments/EXP-058-order-reservation-submit-capacity.md), [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md)
     - [EXP-064](03-experiments/EXP-064-location-fault-convergence.md), [EXP-065](03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](03-experiments/EXP-066-db-outage-convergence.md)
     - `LocationReservationServiceIntegrationTest` 15, `RemoteReservationCheckoutIntegrationTest` 15, `CheckoutCancelWithoutAttemptIntegrationTest` 3
-    - `CheckoutCaptureFencePostgresIntegrationTest` 4, `SellerSkuGlobalFifoMigrationIntegrationTest` 5
+    - `CheckoutCaptureFencePostgresIntegrationTest` 4 (구 `SellerSkuGlobalFifoMigrationIntegrationTest` 5는 #529에서 삭제)
   - 측정값과 조건
     - EXP-056: backlog 1,000건을 poller 32개, batch 50으로 1.290초에 처리(775.00 workflow/s)
     - EXP-058: Testcontainers probe 동시 호출 32에서 528.99 workflow/s(p95 95.49 ms)

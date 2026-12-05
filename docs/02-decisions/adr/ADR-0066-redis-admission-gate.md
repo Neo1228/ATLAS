@@ -100,11 +100,12 @@
 
 ## 검증
 
-- `RedisStockAdmissionServiceTest`(실 Redis, 초기 구현 2건)
+- `RedisStockAdmissionControlTest`(실 Redis, 클래스 합계 8건)
   - 동시 1,000건 통과 수: 시드 수량 100 이하
   - 시드 조회: SKU당 1회
   - Redis 접근 불가: 거절 없이 통과
   - breaker open 후: 요청별 timeout 대기 배제
+- 정정: 구 `RedisStockAdmissionServiceTest`와 `PrecheckStockAdmissionServiceTest`를 현재 클래스명인 `RedisStockAdmissionControlTest`, `PrecheckStockAdmissionControlTest`로 교체
 - `gateRejectionLeavesNoWorkflowRowAndMakesNoRemoteCall`(coordinator 통합)
   - 거절 요청의 workflow 행, 원격 호출 생성 0건
 - 부하 결과, 장애 주입(Redis 중지): [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md)
@@ -120,7 +121,7 @@
   - coordinator 호출, 둘 다 멱등 Lua
   - 확정 건 반환 배제
   - 재시드: "승인됐지만 예약 전" 수량 제외
-  - 불변식 확인: `RedisStockAdmissionServiceTest` 세 번째 테스트, 클래스 합계 3건, `PrecheckStockAdmissionServiceTest` 2건
+  - 불변식 확인: `RedisStockAdmissionControlTest` 두 번째 테스트(`releaseReturnsQuantityOnceAndConfirmedAdmissionsAreNeverReturned`), 클래스 합계 8건, `PrecheckStockAdmissionControlTest` 2건
 - 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md))
   - 보강 전 빌드 Redis 팔: 2,000/s 저성능 2 run에서 gate `fail_open` 동반
     - run별 속도: 1,501/s, 1,683/s

@@ -56,7 +56,7 @@
 | checkout hold TTL | **10분 유지**(`atlas.checkout-window`, 연장 없음) | EXP-086: 10분 만료가 포기 slot의 34~76% |
 | approval TTL | **30분 유지** | authorization 생성 전 구간이라 honor 무관(코드 읽기) |
 | 결과 불명 복구 window | **24시간 유지**, honor 3일 대비 **마진 48시간** | 마진 24시간 미만 설정 금지 |
-| authorization 마진 | 29일 유효 대비 최대 약 24시간 + 승인 전 40분, 마진 **27일 23시간 20분** | 계산(코드 읽기 기반) |
+| authorization 마진 | 29일 대비 최대 24시간 소비, 마진 **28일**(승인 전 40분 소비 0) | 계산(EXP-086:486,495) |
 
 - window 변경 실험, 포기 시 즉시 반환 경로: `가정`(변경 근거 부재 시 유지)
 - 변경 근거 부재 시 유지가 최단순
@@ -128,13 +128,13 @@
 - 주장: checkout 10분 / approval 30분 유지, AUTHORIZE→capture p50/p95/p99 2/5/10초와 단일 노드 10 세션/s를 목표(가정)로 고정
 - 측정 환경/표본: Sandbox expiration n=3, capture 지연 n=0, EXP-085 공유 Docker VM 조건별 n=5, EXP-033 원격 4 vCPU / EXP-037 Apple Silicon 8 CPU / EXP-038 replica 3 스텁
 - 가정: 지속 10 세션/s = 약 60 RPS, 버스트 3배 60초, 오류 예산 0.5%/30일, 30일 요청량 미정으로 절대 오류 건수 미산정
-- 공식/재계산: `10 세션/s × 6 요청 = 60 RPS`(본문 "약 60 RPS"의 역산); capture 마진 `29일 − (24시간 + 40분) = 27일 23시간 20분`; 복구 24시간은 honor 72시간보다 48시간 부족; 쓰기 p95 목표 300 ms는 EXP-038 122 ms의 2.46배, 읽기 p95 100 ms는 13/9/6 ms의 7.7~16.7배
+- 공식/재계산: `10 세션/s × 6 요청 = 60 RPS`(본문 "약 60 RPS"의 역산); capture 마진 `29일 − 24시간 = 28일`; 복구 24시간은 honor 72시간보다 48시간 부족; 쓰기 p95 목표 300 ms는 EXP-038 122 ms의 2.46배, 읽기 p95 100 ms는 13/9/6 ms의 7.7~16.7배
 - 신뢰도/한계: 목표(가정)이며 단일 노드 목표값 재측정 0회, Sandbox/Live AUTHORIZE-capture 표본 0건, 측정 호스트 상이(원격 러너 / 개발 머신 / 공유 VM)
 - 정본: [capacity-model](../capacity-model.md) §2 / §11, [external-capacity-review](../external-capacity-review.md) §4.6, [capacity-claim-register](../capacity-claim-register.md) ADR-0084 등록 행 부재
 
 ## 검증 상태
 
-- 정정: 기존 `28일` 표기를 27일 23시간 20분으로 교체
+- 정정: 기존 `27일 23시간 20분` 표기를 `28일`로 교체(승인 전 40분은 authorization 밖이라 소비 0)
 
 - SLO / 부하 계약 수치: `가정`(목표), 측정값 아님
 - AUTHORIZE-capture 지연 분포: `실험 후속`(`load-tests/paypal-real-fault/`)
