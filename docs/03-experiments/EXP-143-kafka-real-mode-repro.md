@@ -247,4 +247,9 @@ bash .omp/scripts/measure-lock.sh release exp843-real
 
 ## 근거 보강
 
-- **주장/결정**: 저장소 산출물만으로 real 모드 재실행 가능, 원래 20초 조건에서 첫 전달 역행 0/24 / 0/48, 정본 11/144 / 2/35 대체 없음, 수정 효과 대조 미성립; - **측정 환경/표본**: `apache/kafka:3.9.1` 단일 KRaft, Docker 29.5.2(Colima 8 CPU), JDK 25 bootJar, 클린 worktree, measure lock; 시행당 이벤트 2,000, 8 시행 × 3 단계 = 24, pause 스윕 48, DB 지연 / 고부하 48, load1 5~22; - **가정**: claim = 메모리 복사(마이크로초), PostgreSQL / 앱 JVM / DB cursor / lease 락 미재현으로 층 위치는 EXP-100 아래; 원 캠페인 load1 20~30 미달, dbdelay 조건 load1 39~81은 오염 표시; - **공식/재계산**: 0/24 95% 상한 = 3/24 = 12.5%, 0/48 = 6.25%(rule of three); 검정력: 역행 비율 5.7~7.6%에서 24단계 1건 이상 확률 82~85%; relay lag 20초 816~906 ≈ 초당 40 이벤트 × 20초(800); - **신뢰도/한계**: measured(로컬), 원 조건 수치 재현 실패, 원자료 저장소 미보관 / GUI 캡처 0건, 새 위반률 주장 0건; 남은 차이 = DB page 읽기, 앱 JVM 2대, 스케줄러, 파티션별 batch 분포; - **연결**: 시나리오 / 프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 처리량 / 동시성 공식 [capacity-model](../02-decisions/capacity-model.md); 
+- **주장/결정**: 저장소 산출물만으로 real 모드 재실행 가능, 원래 20초 조건에서 첫 전달 역행 0/24 / 0/48, 정본 11/144 / 2/35 대체 없음, 수정 효과 대조 미성립
+- **측정 환경/표본**: `apache/kafka:3.9.1` 단일 KRaft, Docker 29.5.2(Colima 8 CPU), JDK 25 bootJar, 클린 worktree, measure lock; 시행당 이벤트 2,000, 8 시행 × 3 단계 = 24, pause 스윕 48, DB 지연 / 고부하 48, load1 5~22
+- **가정**: claim = 메모리 복사(마이크로초), PostgreSQL / 앱 JVM / DB cursor / lease 락 미재현으로 층 위치는 EXP-100 아래; 원 캠페인 load1 20~30 미달, dbdelay 조건 load1 39~81은 오염 표시
+- **공식/재계산**: 0/24 95% 상한 = 3/24 = 12.5%, 0/48 = 6.25%(rule of three); 검정력: 역행 비율 5.7~7.6%에서 24단계 1건 이상 확률 82~85%; relay lag 20초 816~906 ≈ 초당 40 이벤트 × 20초(800)
+- **신뢰도/한계**: measured(로컬), 원 조건 수치 재현 실패, 원자료 저장소 미보관 / GUI 캡처 0건, 새 위반률 주장 0건; 남은 차이 = DB page 읽기, 앱 JVM 2대, 스케줄러, 파티션별 batch 분포
+- **연결**: 시나리오 / 프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 처리량 / 동시성 공식 [capacity-model](../02-decisions/capacity-model.md);

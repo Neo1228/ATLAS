@@ -881,4 +881,9 @@ main push 실패(S2·S3, 취소 제외): 부재
 
 ## 근거 보강
 
-- **주장/결정**: #613 뒤 main push 시도 job 분 중앙값 12.3분(n=51) → 1.1분(n=30, -90.9%)이고 PR 경로는 diff 논리로 불변; shard job 시간 감소의 #609 귀속은 보류; - **측정 환경/표본**: GitHub Actions 호스티드 러너, 라벨 `ubuntu-latest` 1,621/1,621 job(`runner_group_name` = `GitHub Actions`, 자체 호스티드 0개, 나머지 126개는 `skipped`로 러너 부재); 러너 이미지 빌드 / CPU / 메모리 / 커널 미기록; 관측 단위 = (run id, run_attempt), 표본 push 전체 검사 51 대 검증 전용 17(확장 30), PR 전체 검사 77/22/3/16; - **가정/가설**: 사전 등록 H1~H9, 음성 대조 (d) push job 분, 영 대조 S2 대 S3; #609 시간 절감 가설은 S1 8건 닫힌 구간으로 교란 분리 불가; - **공식/재계산**: job 분 = Σ(completed_at − started_at) ÷ 60, 청구 근사 = Σceil(job초 ÷ 60); 12.3 → 1.1분 = (12.3 − 1.1) ÷ 12.3 ≈ 91.1% 감소, MWU p = 7.6e-14~1.33e-14; 429 비율 = 실패 job ÷ 시도, 0/240의 Clopper-Pearson 95% 상한 1.53%; - **신뢰도/한계**: 관측값(measured)이나 로컬 재현 부재, 기간 경계가 병합 시각 기준이고 S1 / S2는 닫힌 구간; job 분은 벽시계 시간이며 RPS/TPS 주장 없음, 용량 재계산 대상 제외(`S0`); - **연결**: 시나리오 / 프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 산정 공식 [capacity-model](../02-decisions/capacity-model.md); 
+- **주장/결정**: #613 뒤 main push 시도 job 분 중앙값 12.3분(n=51) → 1.1분(n=30, -90.9%)이고 PR 경로는 diff 논리로 불변; shard job 시간 감소의 #609 귀속은 보류
+- **측정 환경/표본**: GitHub Actions 호스티드 러너, 라벨 `ubuntu-latest` 1,621/1,621 job(`runner_group_name` = `GitHub Actions`, 자체 호스티드 0개, 나머지 126개는 `skipped`로 러너 부재); 러너 이미지 빌드 / CPU / 메모리 / 커널 미기록; 관측 단위 = (run id, run_attempt), 표본 push 전체 검사 51 대 검증 전용 17(확장 30), PR 전체 검사 77/22/3/16
+- **가정/가설**: 사전 등록 H1~H9, 음성 대조 (d) push job 분, 영 대조 S2 대 S3; #609 시간 절감 가설은 S1 8건 닫힌 구간으로 교란 분리 불가
+- **공식/재계산**: job 분 = Σ(completed_at − started_at) ÷ 60, 청구 근사 = Σceil(job초 ÷ 60); 12.3 → 1.1분 = (12.3 − 1.1) ÷ 12.3 ≈ 91.1% 감소, MWU p = 7.6e-14~1.33e-14; 429 비율 = 실패 job ÷ 시도, 0/240의 Clopper-Pearson 95% 상한 1.53%
+- **신뢰도/한계**: 관측값(measured)이나 로컬 재현 부재, 기간 경계가 병합 시각 기준이고 S1 / S2는 닫힌 구간; job 분은 벽시계 시간이며 RPS/TPS 주장 없음, 용량 재계산 대상 제외(`S0`)
+- **연결**: 시나리오 / 프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 산정 공식 [capacity-model](../02-decisions/capacity-model.md);

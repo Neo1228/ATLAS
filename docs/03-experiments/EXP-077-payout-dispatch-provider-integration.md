@@ -65,4 +65,9 @@
 
 ## 근거 보강
 
-- **주장/결정**: 가짜 PayPal, 실제 `PayoutDispatchWorker`, PostgreSQL 18.6 컨테이너 조합에서 생성 응답 1회 유실에도 PayPal 배치 1건, 지급 `CONFIRMED`, 지급 가능 금액 0; 수정 전 클라이언트(`d0790ca2`) 롤백 시 지급 `FAILED`와 잔액 10,000원 재개방; - **측정 환경/표본**: PostgreSQL 18.6 Testcontainers, Spring 컨텍스트, 워커 폴링 0.2초, 가짜 ECOS 환율 1,332.4원/USD, 가짜 PayPal(EXP-073 Sandbox 관측 모양); 시나리오 3개 각 1회(n=1), 테스트 1건당 3.5~7.7초, 실제 Sandbox 호출 0건; - **가정**: 가짜 PayPal 응답 모양의 실제 PayPal 전 케이스 동일성 가정 부재; `UNCLAIMED` 항목 수수료 필드 미기록, 판매자 / 검증 수취 계정 / 미국 USD 지급 프로필은 시드 고정값; - **공식/재계산**: 실행 시간 지배 요인 = 워커 재시도 간격 `2^(시도-1)`초 + 지터; 금액 검산: 10,000원 ÷ 1,332.4원/USD ≈ 7.51 USD, 수수료 2센트 ÷ 7.51 USD ≈ 0.27%; 요청 1건 구성으로 RPS/TPS 산정 대상 제외(`S0`/`P0`); - **신뢰도/한계**: 결정적 통합 테스트(measured, 시나리오별 n=1); 응답 유실 주입은 첫 생성 호출 1회 한정, 조회 응답 유실 / 워커 프로세스 종료 / 30일 보호 기간 / `BLOCKED`/`RETURNED`/`FAILED` 항목 / 재요청 이중 지급은 미시험; 운영자 승인 HTTP API 미경유; - **연결**: 시나리오 / 프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 산정 공식과 측정/추정 구분 [capacity-model](../02-decisions/capacity-model.md); 
+- **주장/결정**: 가짜 PayPal, 실제 `PayoutDispatchWorker`, PostgreSQL 18.6 컨테이너 조합에서 생성 응답 1회 유실에도 PayPal 배치 1건, 지급 `CONFIRMED`, 지급 가능 금액 0; 수정 전 클라이언트(`d0790ca2`) 롤백 시 지급 `FAILED`와 잔액 10,000원 재개방
+- **측정 환경/표본**: PostgreSQL 18.6 Testcontainers, Spring 컨텍스트, 워커 폴링 0.2초, 가짜 ECOS 환율 1,332.4원/USD, 가짜 PayPal(EXP-073 Sandbox 관측 모양); 시나리오 3개 각 1회(n=1), 테스트 1건당 3.5~7.7초, 실제 Sandbox 호출 0건
+- **가정**: 가짜 PayPal 응답 모양의 실제 PayPal 전 케이스 동일성 가정 부재; `UNCLAIMED` 항목 수수료 필드 미기록, 판매자 / 검증 수취 계정 / 미국 USD 지급 프로필은 시드 고정값
+- **공식/재계산**: 실행 시간 지배 요인 = 워커 재시도 간격 `2^(시도-1)`초 + 지터; 금액 검산: 10,000원 ÷ 1,332.4원/USD ≈ 7.51 USD, 수수료 2센트 ÷ 7.51 USD ≈ 0.27%; 요청 1건 구성으로 RPS/TPS 산정 대상 제외(`S0`/`P0`)
+- **신뢰도/한계**: 결정적 통합 테스트(measured, 시나리오별 n=1); 응답 유실 주입은 첫 생성 호출 1회 한정, 조회 응답 유실 / 워커 프로세스 종료 / 30일 보호 기간 / `BLOCKED`/`RETURNED`/`FAILED` 항목 / 재요청 이중 지급은 미시험; 운영자 승인 HTTP API 미경유
+- **연결**: 시나리오 / 프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 산정 공식과 측정/추정 구분 [capacity-model](../02-decisions/capacity-model.md);
