@@ -51,7 +51,23 @@ def parse_invariant(log_path):
         return None
 
 
-def series(path, name):
+def read_window(run_dir):
+    """k6 측정 창(epoch 초)을 읽는다. warmup과 JIT 구간을 CPU 통계에서 제외하는 기준이다."""
+    path = os.path.join(run_dir, "k6-window.txt")
+    if not os.path.exists(path):
+        return None
+    try:
+        start, end = (float(x) for x in open(path).read().split())
+    except (OSError, ValueError):
+        return None
+    return start, end
+
+
+def in_window(timestamp, window):
+    return window is None or window[0] <= timestamp <= window[1]
+
+
+def series(path, name, window=None):
     values = []
     if not os.path.exists(path):
         return values
@@ -59,13 +75,16 @@ def series(path, name):
         parts = line.split()
         if len(parts) >= 3 and parts[1].split("{")[0] == name:
             try:
+                timestamp = float(parts[0])
+                if not in_window(timestamp, window):
+                    continue
                 values.append(float(parts[-1]))
             except ValueError:
                 pass
     return values
 
 
-def docker_cpu(path):
+def docker_cpu(path, window=None):
     result = {}
     if not os.path.exists(path):
         return result
@@ -73,15 +92,18 @@ def docker_cpu(path):
         parts = line.split()
         if len(parts) < 3:
             continue
-        name, cpu = parts[1], parts[2].rstrip("%")
         try:
-            result.setdefault(name, []).append(float(cpu))
+            timestamp = float(parts[0])
+            if not in_window(timestamp, window):
+                continue
+            cpu = float(parts[2].rstrip("%"))
         except ValueError:
-            pass
+            continue
+        result.setdefault(parts[1], []).append(cpu)
     return result
 
 
-def app_cpu_summary(path):
+def app_cpu_summary(path, window=None):
     """app replica 별 1초 샘플을 시각별로 합산한다. 반환: (합계 avg/max/n, 인스턴스 수).
 
     replica 1개면 합계가 그 컨테이너의 값과 같아 기존 단일 인스턴스 결과와 동일하다.
@@ -95,6 +117,9 @@ def app_cpu_summary(path):
         if len(parts) < 3 or not APP_NAME_PATTERN.search(parts[1]):
             continue
         try:
+            timestamp = float(parts[0])
+            if not in_window(timestamp, window):
+                continue
             value = float(parts[2].rstrip("%"))
         except ValueError:
             continue
@@ -207,9 +232,10 @@ def main():
             # 현재 stock보다 클 수 있으므로 판정에 쓰지 않는다. 정본은 location snapshot이다.
             inv_ok = invariant["capacityConserved"] and invariant["notOversold"]
         actuator = os.path.join(run_dir, "actuator.log")
-        cpu = docker_cpu(os.path.join(run_dir, "docker-stats.log"))
+        metric_window = read_window(run_dir)
+        cpu = docker_cpu(os.path.join(run_dir, "docker-stats.log"), metric_window)
         app_instances = {name: stats(values) for name, values in cpu.items() if APP_NAME_PATTERN.search(name)}
-        app_cpu, app_instance_count = app_cpu_summary(os.path.join(run_dir, "docker-stats.log"))
+        app_cpu, app_instance_count = app_cpu_summary(os.path.join(run_dir, "docker-stats.log"), metric_window)
         replicas_path = os.path.join(run_dir, "app-replicas.txt")
         app_replicas = int(open(replicas_path).read().strip()) if os.path.exists(replicas_path) else app_instance_count
         redis_cpu = next((stats(v) for k, v in cpu.items() if k.endswith("-redis-1")), None)
@@ -252,12 +278,12 @@ def main():
             "nonterminal_after_settle": int(open(os.path.join(run_dir, "nonterminal.txt")).read()),
             "table_tuple_deltas_ins_upd_del": table_deltas,
             "row_count_deltas": row_deltas,
-            "hikari_pending": stats(series(actuator, "hikaricp_connections_pending")),
-            "hikari_active": stats(series(actuator, "hikaricp_connections_active")),
-            "hikari_max": stats(series(actuator, "hikaricp_connections_max")),
+            "hikari_pending": stats(series(actuator, "hikaricp_connections_pending", metric_window)),
+            "hikari_active": stats(series(actuator, "hikaricp_connections_active", metric_window)),
+            "hikari_max": stats(series(actuator, "hikaricp_connections_max", metric_window)),
             "hikari_timeout_delta": (after.get("hikari_timeout_total", 0) - before.get("hikari_timeout_total", 0)),
-            "process_cpu_usage": stats(series(actuator, "process_cpu_usage")),
-            "tomcat_busy": stats(series(actuator, "tomcat_threads_busy_threads")),
+            "process_cpu_usage": stats(series(actuator, "process_cpu_usage", metric_window)),
+            "tomcat_busy": stats(series(actuator, "tomcat_threads_busy_threads", metric_window)),
             "gate_mode": gate_mode, "gate_delta": gate_delta, "gate_fail_open_reason": fail_open_delta,
             "generators": summary.get("generators", 1), "docker_cpu_pct_redis": redis_cpu,
             "k6_timeline_cum_complete": timeline, "redis_stop_s_after_k6_launch": redis_stop_rel,

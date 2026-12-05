@@ -1,7 +1,7 @@
 # EXP-153: webhook 지연과 batch 2-instance
 
 - 상태: ● 완료, webhook 지연과 2-instance 2·4 CPU 한계 측정
-- 날짜: 2026-12-05
+- 날짜: 2026-12-05 (병목 분리 2026-12-06)
 - 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [EXP-152](EXP-152-hot-sku-resource-webhook-batch.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
 
 ## 목적
@@ -16,6 +16,7 @@
 - webhook: app 1대 4 CPU, `POLL=0`, `PRE_VUS=600`, 200 응답 sink
 - batch 2-instance: app 2대 각 2 CPU, `POLL=0`, `PRE_VUS=600`, 100 ID씩 5초 polling
 - batch 2-instance 2차: app 2대 각 3 CPU, `PRE_VUS` 미지정, 자동 계산식 검증용
+- 병목 분리: app 2대 각 4 CPU, webhook sink 200, 2,000~2,600/s. 2,600/s는 2 generator와 3 generator를 비교
 
 ## 결과: webhook delivery
 
@@ -42,13 +43,41 @@
 | 단일 | 4 CPU | 1,999.5/s | 0 | 7.46ms | 9.96ms | 134 | 399% |
 | 2대 | 각 2 CPU | 1,999.5/s | 0 | 33.0ms | 8.73ms | 142 | 403% 합계 |
 | 2대 2차 | 각 3 CPU | 1,933.8/s | 3,726 | 649.9ms | 99.8ms | 142 | 613% 합계 |
-| 2대 4 CPU | 각 4 CPU | 1,996.2/s | 0 | 1.9ms | 6.19ms | 148 | 648% 합계 (각 3.24 CPU) |
-| 2대 4 CPU + webhook | 각 4 CPU, sink 200 | 1,998.4/s | 40 | 14.8ms | - | - | 591% 합계 (각 2.96 CPU) |
+| 2대 4 CPU | 각 4 CPU | 1,996.2/s | 0 | 1.9ms | 6.19ms | 148 | 648% 합계 (실행 전체) |
+| 2대 4 CPU + webhook 2,000 | 각 4 CPU, sink 200 | 1,999.7/s | 0 | 2.3ms | - | - | 142% 합계 (각 0.71), PG 17% |
+| 2대 4 CPU + webhook 2,200 | 각 4 CPU, sink 200 | 2,199.6/s | 0 | 1.8ms | - | - | 123% 합계 (각 0.61), PG 12% |
+| 2대 4 CPU + webhook 2,400 | 각 4 CPU, sink 200 | 2,395.6/s | 0 | 2.3ms | - | - | 157% 합계 (각 0.78), PG 13% |
+| 2대 4 CPU + webhook 2,600 2gen | 각 4 CPU, sink 200 | 2,598.3/s | 75 | 2.4ms | - | - | 132% 합계 (각 0.66), PG 6% |
+| 2대 4 CPU + webhook 2,600 3gen | 각 4 CPU, sink 200 | 2,599.4/s | 0 | 3.7ms | - | - | 154% 합계 (각 0.77), PG 11% |
+| 1대 4 CPU + webhook 2,000 | 4 CPU, sink 200 | 1,999.6/s | 0 | 0.6ms | - | - | 79%, PG 12% |
+
+- 2026-12-06 이전 행의 app CPU max는 warmup을 포함한 실행 전체 최대. 신규 행은 측정 창 기준
 
 - 2대 각 2 CPU는 dropped 0을 유지했지만 submit p95가 7.46ms에서 33.0ms로 악화. 앱 CPU 합계 403%로 각 인스턴스 2 CPU 한도에 근접, CPU 여유 0
 - 2대 각 3 CPU 2차는 Redis command timeout 4,737건, 503 4,737건으로 오염. 앱 CPU 613%로 VM 10 vCPU 포화
-- 2대 각 4 CPU는 dropped 0, submit p95 1.9ms, batch p95 6.19ms; 앱 CPU 합계 648%로 각 인스턴스 4 CPU 중 3.24 CPU 사용. 2대 구성에서 2,000/s와 batch p95 10ms 이하를 함께 만족한 첫 측정
+- 2대 각 4 CPU는 dropped 0, submit p95 1.9ms, batch p95 6.19ms. 실행 전체 app CPU 648%는 warmup을 포함한 값이고, 측정 창 최대는 194% 합계(각 0.98 CPU)
 - batch endpoint 자체는 2대에서도 p95 8.73ms 유지. 병목은 submit과 gate
+
+## 병목 분리: 2-instance 4 CPU + webhook
+
+- 2,000/s에서 submit p95 2.3ms, dropped 0. 같은 조건 batch-only 1.9ms와 차이 0.4ms
+- 2,200/s p95 1.8ms, 2,400/s p95 2.3ms, dropped 0. 2,400/s까지 10ms 목표 안
+- 2,600/s 2 generator는 dropped 75, p95 2.4ms, 앱 CPU 최대 132%, PG 최대 6%. 앱과 PG는 포화 아님
+- 같은 2,600/s를 3 generator로 나누면 dropped 0, p95 3.7ms. 2 generator의 dropped 75는 앱이 아니라 generator별 1,300/s 스케줄링 한계
+- 1대 4 CPU + webhook은 p95 0.6ms. 2대 fan-out이 p95를 1.7ms 올리지만 10ms 목표 안
+- 결론: 직전 `1,998.4/s, dropped 40, p95 14.8ms, PG 103%` 행은 **오염 측정**; `34e53c` 실행 중 `KEEP_STACK=1`로 남은 `fa40b0` batch stack과 `7d3161`이 함께 기동. clean 재측정은 dropped 0, p95 2.3ms, PG 17%
+- app CPU 648%/591%도 warmup, JIT가 섞인 실행 전체 최대. 측정 창 기준으로는 2대 합계 142~194%
+- 이전 표기의 591% 합계(각 2.96 CPU), 648% 합계(각 3.24 CPU), delivery p95 606.25ms는 warmup과 stack 중첩이 섞인 값
+
+### webhook delivery
+
+| 실행 | outbox | DELIVERED | p50 | p95 | max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1대 4 CPU, 2,000/s | 1,000 | 1,000 | 556.98ms | 1,001.91ms | 1,105.85ms |
+| 2대 4 CPU, 2,000/s | 1,000 | 1,000 | 489.16ms | 971.99ms | 1,040.46ms |
+| 2대 4 CPU, 2,200/s | 1,000 | 1,000 | 343.09ms | 570.90ms | 637.14ms |
+
+- 2대 4 CPU에서도 webhook p95는 약 1초. submit p95와 독립이며 sink가 200이면 retry 경로 발생 0건
 
 ## PRE_VUS 자동 계산
 
@@ -64,6 +93,8 @@
 | webhook delivery p95는 약 50초 | outbox 1,000건의 `delivered_at - created_at` | 상 |
 | batch endpoint는 2-instance에서도 p95 10ms 이하 | `batch-poll.json` 142건(2 CPU), 148건(4 CPU) | 상 |
 | 2-instance 각 2 CPU는 CPU 여유 증가 0 | app CPU 합계 403%, submit p95 33ms | 중: 1회 |
+| 2-instance 4 CPU + webhook은 2,400/s까지 drop 0, p95 ≤2.3ms | clean A/B 2,000, 2,200, 2,400/s | 상: 각 1회 |
+| 2,600/s 2 generator dropped 75는 generator 스케줄링 한계 | 3 generator에서 drop 0, p95 3.7ms | 중: 각 1회 |
 | 자동 PRE_VUS 계산식은 아직 기본값으로 부적합 | 검증 실행 dropped 746 | 중: 호스트 변동 포함 |
 
 ## 한계
@@ -71,19 +102,24 @@
 - 각 조건 1회 측정, VM 10 vCPU와 단일 호스트 공유
 - webhook delivery latency는 worker 1초 poll과 claim 크기에 좌우. sink 응답 지연은 포함하지만 네트워크 RTT 분리는 `설계상 제외`
 - 2대 각 3 CPU 실행은 Redis timeout으로 오염돼 용량 근거에서 제외
+- 2대 4 CPU + webhook 2,000/s 이전 측정 `34e53c`는 다른 stack과 겹쳐 용량 근거에서 제외
 - batch poller의 DB ID 조회 시간은 HTTP latency에서 제외
 
 ## 검증 상태
 
 - `측정`: outbox 1,000건 delivery p95 50.58초
 - `측정`: `batch-poll.json` 142건(2 CPU), 148건(4 CPU) p95 10 ms 이하
-- `측정`: 2대 각 4 CPU completed 1,996.2/s, dropped 0, submit p95 1.9 ms, app CPU 합계 648%
-- `측정`: 2대 각 4 CPU + webhook completed 1,998.4/s, dropped 40, submit p95 14.8 ms, delivery p95 606.25 ms, PG CPU max 103%
+- `측정`: 2대 각 4 CPU completed 1,996.2/s, dropped 0, submit p95 1.9 ms. 실행 전체 app CPU 648%, 측정 창 194%
+- `측정`: 2대 각 4 CPU + webhook 2,000/s completed 1,999.7/s, dropped 0, submit p95 2.3 ms, delivery p95 971.99 ms, PG CPU max 17%
+- `측정`: 2대 각 4 CPU + webhook 2,400/s completed 2,395.6/s, dropped 0, p95 2.3 ms
+- `측정`: 2,600/s 2 generator dropped 75, 3 generator dropped 0, p95 3.7 ms
+- `계산`: 측정 창 app CPU 합계 142~194%, PG CPU 6~17%
 - `계산`: 2대 각 2 CPU app CPU 합계 403%, submit p95 33 ms
 - `가정`: 각 조건 1회, VM 10 vCPU / 단일 호스트 공유
 - `설계상 제외`: 네트워크 RTT 분리, 2대 각 3 CPU 실행(Redis timeout 오염)
 
 ## 다음
 
-1. submit VU와 polling VU를 분리한 k6 시나리오로 자동 계산식 재검증
-2. 2-instance 4 CPU + webhook에서 dropped 40의 발생 지점과 PG CPU 103%의 병목 분리
+1. 3,000/s 이상에서 3·4 generator 경계와 p95 10ms 초과 지점 확인
+2. submit VU와 polling VU를 분리한 k6 시나리오로 자동 계산식 재검증
+3. 2-instance 4 CPU + webhook + batch poller 3부하 동시 측정
