@@ -56,7 +56,8 @@ Poll count와 claimed/processed count, duration만으로 작업 부재와 오래
 
 ## 검증 상태
 
-- worker 증거: `LocationReservationWorker`, `OrderInventoryRecoveryWorkerTest`, `CheckoutFinalizationWorker`, `LocationRestockWorker`
+- worker 증거: `LocationReservationWorker`, `CheckoutFinalizationWorker`, `LocationRestockWorker`(`SchedulingConfigurationTest`가 각 `poll`의 scheduler 배선 검증)
+- 정정: `OrderInventoryRecoveryWorkerTest`는 저장소에 없어 인용에서 제거
 
 - V73 index query plan: `측정`(EXP-057, 5회 median, 4.174→0.049 ms)
 - V74 cancel age query: `측정`(20.163→19.114 ms, 5.2–12.5%)

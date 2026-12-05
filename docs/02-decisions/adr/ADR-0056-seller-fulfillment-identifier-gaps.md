@@ -29,15 +29,15 @@ DB 성능, 동시성 작업 완료 후 **제품과 API 표면** 점검. 성능�
 | `POST /sellers/{sellerId}/orders/{orderId}/refund-records` | `orderId` + `orderItemId` |
 | `PUT .../returns/{returnId}/inspection` | `orderItemId` |
 
-그런데:
+그런데(조사 당시, #438 이전):
 
-- `OrderItemResponse`에 **`orderItemId` 부재**
+- 당시 응답 DTO `OrderItemResponse`에 **`orderItemId` 부재** — 현재는 `OrderViewResponse.Item`으로 통합되며 필드 존재(#567)
 - **판매자 주문 목록 API 부재**(구매자 목록만 존재)
 
-증거 명확. 이 저장소 통합 테스트 3곳의 이 값 **JDBC 직접 조회**
+증거 명확. 통합 테스트 **15개 파일 / 24개 호출**이 이 값 **JDBC 직접 조회**
 
 ```java
-// LocationRoutedCheckoutIntegrationTest.java:270
+// LocationRoutedCheckoutIntegrationTest.java:265
 jdbc.queryForObject("SELECT order_item_id FROM order_item WHERE order_id=?", UUID.class, ...);
 ```
 
@@ -60,12 +60,13 @@ available = balance.payableAmountWon − payouts.pendingAmount(sellerId)
 
 ## 3. 환불 실패의 "환불 완료" 기록
 
-`OrderReturnServiceImpl`: 검수 성공 후 provider 환불 결과를 확인하지 않고, 반품 `REFUND_RECORDED` 확정
+`OrderReturnServiceImpl`: 조사 당시 검수 성공 후 provider 환불 결과를 확인하지 않고 반품을 `REFUND_RECORDED`로 확정했다. 현재는 `paymentStatus == FAILED`면 `CONFLICT`를 던져 반품을 `RECEIVED`에 남긴다.
 
 ```java
-OrderRefundResponse refund = refunds.processInspectedReturnRefund(returnId);
-// refund.paymentStatus() 를 보지 않는다
-OrderReturnStatus status = ... : OrderReturnStatus.REFUND_RECORDED;
+RefundResponse.Refund refund = refunds.processInspectedReturnRefund(returnId);
+if (refund.paymentStatus() == OrderRefundPaymentStatus.FAILED) {
+    throw conflict("환불 송금이 실패했습니다. 환불을 다시 시도한 뒤 검수를 완료해야 합니다.");
+}
 ```
 
 provider 환불 `FAILED` 시:
@@ -96,7 +97,7 @@ String returnPath = attempt.getCheckoutId() == null
 
 | 결함 | 수정 |
 |---|---|
-| orderItemId 누락 | `OrderItemResponse` 에 `orderItemId` 추가 |
+| orderItemId 누락 | `OrderViewResponse.Item`(당시 `OrderItemResponse`) 에 `orderItemId` 추가 |
 | 판매자 목록 부재 | `GET /api/sellers/{sellerId}/orders` (keyset), V55 인덱스 |
 | 지급 전이 불가 | 운영자 API 4개 + 별도 Basic 인증, 역할 |
 | 환불 실패 오기록 | `paymentStatus == FAILED` 시 `CONFLICT` 기록, 재시도 가능 |
@@ -114,6 +115,7 @@ String returnPath = attempt.getCheckoutId() == null
 
 ## 검증
 
+- 정정: 예시 인용 위치를 `LocationRoutedCheckoutIntegrationTest.java:270`에서 265로 수정
 - `SellerOrderDiscoveryIntegrationTest`: 판매자 목록 `orderId` 발견 → 상세 `orderItemId` 획득, 타 판매자 주문 비노출
 - `CheckoutAmountOverflowIntegrationTest`: 금액 오버플로 500이 아닌 400(별도 PR #437)
 
@@ -131,7 +133,7 @@ String returnPath = attempt.getCheckoutId() == null
 ## 근거 보강
 
 - 주장: 판매자 이행 API 식별자 공백 4건을 계약 수정으로 해소하고, 성능 문제와 분리
-- 측정 환경/표본: 저장소 HEAD 정적 조사, `git grep 'SELECT order_item_id'` 기준 통합 테스트 15개 파일 / 24개 호출(전체 25개 중 1개는 운영 repository), 본문 기재 3곳과 불일치, 런타임 표본 0건
+- 측정 환경/표본: 저장소 HEAD 정적 조사, `git grep 'SELECT order_item_id'` 기준 통합 테스트 15개 파일 / 24개 호출(전체 25개 중 1개는 운영 repository), 런타임 표본 0건
 - 가정: 판매자 HTTP만으로 첫 이행 호출 불가 — 테스트의 JDBC 우회를 API 부재 근거로 사용, 실제 판매자 트래픽 로그 0건
 - 공식/재계산: 용량 공식 미해당(계약 공백), 정량 지표는 결함 4건과 테스트 파일 수
 - 신뢰도/한계: 코드 읽기 / 통합 테스트 근거, 운영 API 호출 로그 / 판매자 행동 표본 0건; 페이지네이션 방언 5종 등 잔여 공백
