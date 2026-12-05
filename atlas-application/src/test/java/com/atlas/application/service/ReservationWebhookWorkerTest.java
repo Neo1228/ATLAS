@@ -20,6 +20,7 @@ import java.util.UUID;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class ReservationWebhookWorkerTest {
 
@@ -55,7 +56,7 @@ class ReservationWebhookWorkerTest {
             Instant before = Instant.now();
             worker.deliverDue();
 
-            org.mockito.ArgumentCaptor<Instant> next = org.mockito.ArgumentCaptor.forClass(Instant.class);
+            ArgumentCaptor<Instant> next = ArgumentCaptor.forClass(Instant.class);
             verify(outbox).retry(eq(1L), eq(1), any(), next.capture(), eq(false));
             assertThat(next.getValue()).isBetween(before, before.plusSeconds(2));
         }
