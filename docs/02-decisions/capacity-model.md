@@ -187,3 +187,24 @@ batch_rate     = batch_requests ÷ poll_interval
 - `S3` flash sale의 2,000/s는 대부분 gate 409 우세. 2,000/s 주문 쓰기 TPS 미해당
 - `S4` 원장의 392k seller/9.7M row는 RPS 미해당, DB 시간·lock 조건
 - 새 문서는 `capacity-claim-register.md`의 행 선행, 본문 작성
+
+## 14. 외부 기준과 ATLAS 정책
+
+| 영역 | 외부 기준 | ATLAS 정책 |
+| --- | --- | --- |
+| 사용률 | 피크 50% 계획, tail 여유 | 계획 50%, 경고 70%, hard 80% |
+| 재시도 | full jitter, retry budget, idempotent only | `retry_budget ≤ 0.1`, 지수 backoff + full jitter |
+| 과부하 | 초기 load shedding, 우선순위 | health/checkout/polling/batch 순, 초과 시 503 + `Retry-After` |
+| 장애 용량 | 앱 N+2, 정적 예비 용량 | T2/T3에 N+2·PG failover reserve 명시 |
+| tail | hedged request, tail-tolerant | idempotent read만 검토, write hedging 금지 |
+| webhook | 2xx deadline, signature, retry | p95 ≤60초, HMAC·timestamp·replay window |
+
+```text
+Wq / Ws ≈ ρ / (1 - ρ)
+sleep = random(0, min(cap, base × 2^attempt))
+retry_budget = retries ÷ total_requests
+```
+
+- P2 app 302%/400%=75.5%는 대기 배수 약 3.08. 50% 목표면 app CPU 6, 70% 경고면 5
+- 외부 기준과 8개 격차의 상세는 [external-capacity-review.md](external-capacity-review.md)
+- REF-127~REF-135는 [reference-register](../00-governance/reference-register.md)에 등록

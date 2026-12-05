@@ -222,3 +222,14 @@ batch requests per interval = ceil(workflow 수 ÷ 100)
 - 각 실험 / ADR은 `capacity-claim-register.md`의 행 ID로 시나리오 / 프로필 명시
 - RPS/TPS/서버 스펙을 새로 쓰면 8.1–8.3의 입력·공식을 같은 절에 기재
 - 측정이 아닌 값은 `추정`으로 표시
+
+## 9. 외부 기준과 프로비저닝
+
+- 사용률: 계획 peak 50%, 경고 70%, hard 80%. 초과 시 증설 또는 load shedding
+- 대기 배수 근사: `Wq/Ws ≈ ρ/(1-ρ)`. ρ 0.5=1.0, 0.7=2.33, 0.8=4.0, 0.9=9.0
+- P2 app 302%/400%=75.5%는 대기 배수 3.08. 50% 목표면 app CPU 6, 70%면 5
+- 앱 N+2: 계획 배포와 비계획 AZ 장애를 동시에 견디는 예비 용량. T2/T3 승격 전 검증
+- T2/T3: PG failover reserve와 replica 부족 시 read shed를 표에 포함
+- retry budget ≤10%, full jitter, idempotent 요청만 재시도. 429/503 overload 하위 재시도 금지
+- webhook SLO: p95 ≤60초, p99 ≤120초, 최종 실패율 ≤0.1%. EXP-153 p95 50.58초
+- 상세 격차와 조치: [external-capacity-review.md](external-capacity-review.md)

@@ -84,3 +84,11 @@
 - 기본값 0: `Semaphore` 미생성, 호출 그대로 위임(이전 동작)
 - 상한 on 뒤 문제: 설정 0 복원
 - 코드 복원: 이 PR revert(스키마, API 변경 부재)
+
+## 외부 기준과 격차
+
+- REF-131 AWS load shedding: 초기 거절, 우선순위, 수용 작업 완료 보장
+- REF-130 AWS: 의존성별 timeout·retry 상한, retry budget
+- 현재: bulkhead는 opt-in, 기본 permit 0. route별 concurrency 한계와 `Retry-After` 0
+- 격차: overload 시 대기열이 무한정 늘고, polling·checkout·batch 우선순위 부재
+- 목표: health/checkout/polling/batch 순 우선순위, concurrency 초과 시 즉시 503, 수용 요청 완료 보장
