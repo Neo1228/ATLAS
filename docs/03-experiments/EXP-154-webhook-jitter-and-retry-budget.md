@@ -71,7 +71,8 @@
 - `ReservationWebhookWorkerTest`
   - 성공 시 DELIVERED
   - attempt 1 full jitter가 0~1초 범위
-  - 실패 10건·budget 1건에서 1 RETRY, 9 DEFER, attempts 미증가
+  - 실패 10건, budget 1건에서 1 RETRY, 9 DEFER, attempts 미증가
+  - attempt 7 delivery가 8번째 실패하면 `dead=true` RETRY 1건, DEFER와 DELIVERED 0건
 
 ## 근거 보강
 

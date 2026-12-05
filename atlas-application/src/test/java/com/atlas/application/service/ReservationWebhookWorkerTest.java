@@ -63,6 +63,25 @@ class ReservationWebhookWorkerTest {
     }
 
     @Test
+    void eighthFailureMarksDeliveryDeadWithoutSchedulingAnotherRetry() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(500));
+            server.start();
+            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
+            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, UUID.randomUUID(),
+                    server.url("/reservations").toString(), "RESERVED", null, 7);
+            when(outbox.claim(anyInt(), any(), any())).thenReturn(List.of(delivery));
+            ReservationWebhookWorker worker = worker(outbox);
+
+            worker.deliverDue();
+
+            verify(outbox).retry(eq(1L), eq(8), eq("InternalServerError"), any(Instant.class), eq(true));
+            verify(outbox, never()).defer(anyLong(), any());
+            verify(outbox, never()).delivered(anyLong(), any());
+        }
+    }
+
+    @Test
     void retryBudgetDefersExcessFailuresWithoutConsumingAttempts() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             for (int i = 0; i < 10; i++) server.enqueue(new MockResponse().setResponseCode(500));
