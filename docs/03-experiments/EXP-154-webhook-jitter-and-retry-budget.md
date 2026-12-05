@@ -1,7 +1,7 @@
 # EXP-154: webhook jitter와 retry budget
 
-- 상태: ◐ 1차 구현·clean delivery 측정, retry fault path는 설계상 제외
-- 날짜: 2026-12-05
+- 상태: ● 완료, clean delivery와 fault retry end-to-end 측정
+- 날짜: 2026-12-05 (fault 측정 2026-12-06)
 - 관련: [EXP-153](EXP-153-webhook-delivery-and-batch-2-instance.md), [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
 
 ## 목적
@@ -24,7 +24,7 @@
 ## 조건
 
 - 2,000/s, 60초, stock 1,000, app 4 CPU, PG 2 CPU, VM 10 vCPU, k6 6GiB, 2 generators
-- `CALLBACK_URL=http://webhook-sink/notify`, sink 200
+- `CALLBACK_URL=http://webhook-sink/notify`, sink 200. warmup은 callback을 붙이지 않아 outbox와 fault 창 오염 0건
 - 측정 창의 outbox 1,000건
 
 ## 결과
@@ -45,8 +45,26 @@
 
 - EXP-153의 delivery p95 50.58초에서 1.24초로 감소
 - 원인은 full jitter가 아니라 **claim size 20→200**. 1,000건을 20건씩 50초에 걸쳐 보내던 경로를 200건 배치
-- sink가 전부 200을 반환해 retry, jitter, budget 경로는 설계상 제외(clean sink 조건). attempts 0
+- sink가 전부 200을 반환한 clean 조건. attempts 0
 - submit은 app CPU 406% 포화로 dropped 1,760. delivery 측정은 submit과 독립
+
+## fault sink end-to-end
+
+- 같은 조건에서 sink가 **측정 창의 첫 1,000 HTTP 요청에 500**을 반환하고 이후 200으로 전환. warmup callback은 제거해 첫 1,000 요청이 모두 측정 outbox가 되게 함
+- submit completed 1,999.7/s, dropped 0, p95 0.7ms
+- outbox 1,000건 전부 DELIVERED, DEAD 0
+
+| 항목 | 값 |
+| --- | ---: |
+| attempts 0 / 1 / 2 / 3 | 918 / 65 / 16 / 1 |
+| retry log | 1,000 |
+| budget 초과 defer log | 900 |
+| jitter 표본 / p50 / p95 / max | 100 / 527 / 1,332 / 2,279ms |
+| delivery p50 / p95 / max | 2,008.56 / **7,716.96** / 9,927.58ms |
+
+- 첫 1,000 요청이 모두 500이어도 900건은 budget에 걸려 attempts 0으로 이월되고, 다음 poll에서 sink가 200으로 바뀐 뒤 전달. budget 20/poll × 5 poll = 100건만 RETRY로 attempts가 증가
+- full jitter 실제 분포는 8~2,279ms. 상한 60초 미도달(attempt ≤2 표본만 존재)
+- delivery p95는 clean 1.24초에서 fault 7.72초로 증가. 900건의 1초 defer가 지연을 만든 결과
 
 ## 테스트
 
@@ -57,29 +75,30 @@
 
 ## 근거 보강
 
-- 주장/결정: claim size `20→200`으로 delivery p95가 `50.58s→1.24s`로 감소, retry / jitter / budget 경로는 attempts 0으로 설계상 제외
-- 측정 환경/표본: `2,000/s` 60초, stock 1,000, app 4 CPU, PG 2 CPU, VM 10 vCPU, k6 6GiB 2 generators, outbox 1,000; clean delivery 1회, fault run은 설계상 제외
+- 주장/결정: claim size `20→200`으로 clean delivery p95가 `50.58s→1.24s`로 감소. fault sink에서 retry 1,000, defer 900, attempts 분포와 jitter를 end-to-end 확인
+- 측정 환경/표본: `2,000/s` 60초, stock 1,000, app 4 CPU, PG 2 CPU, VM 10 vCPU, k6 6GiB 2 generators, outbox 1,000; clean과 fault 각 1회
 - 가정/가설: 개선 원인이 full jitter가 아니라 claim size라는 가설 — `1,000 / 20 = 50` poll 대 `1,000 / 200 = 5` poll
 - 공식/재계산: p95 `50.58 / 1.235 = 41×`; retry budget `max(1, ceil(200 × 0.1)) = 20`; backoff 상한 `min(60s, 1s × 2^(attempt-1))`
-- 신뢰도/한계: submit dropped `1,760` / p95 `486.4ms`는 app CPU `406%` 포화 결과로 delivery와 독립, jitter 분포 / budget 초과 / DEAD end-to-end는 설계상 제외(단위 테스트만)
+- 신뢰도/한계: clean submit dropped `1,760` / p95 `486.4ms`는 app CPU `406%` 포화 결과로 delivery와 독립. fault run은 1회, attempt 3까지만 관찰해 DEAD(8회)는 end-to-end 미관찰
 - 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law, [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md)
 
 ## 한계
 
-- retry fault sink에서 jitter 분포, budget 초과, 최종 DEAD를 end-to-end 설계상 제외 — 다음 절 1항
-- claim 200은 worker 1회 polling에서 최대 200 HTTP 순차 처리. 앱 CPU·webhook latency 동시 확인
+- fault run은 fail window를 1,000 요청으로 고정해 attempt 8 DEAD 경로는 미재현
+- claim 200은 worker 1회 polling에서 최대 200 HTTP 순차 처리. fault 시 budget 20건만 retry하고 180건은 defer
 - retry budget은 poll 단위. 전체 시간창의 retry 비율을 강제하는 전역 token bucket 미해당
 - submit dropped 1,760은 clean delivery 수치와 별개
 
 ## 다음
 
-1. sink가 처음 N초 500을 반환하는 fault run으로 attempts, DEFER, DEAD, jitter 분포 측정
+1. fail window를 8회 이상으로 늘려 DEAD 전이와 마지막 jitter 상한 확인
 2. claim 200과 poll 1초에서 앱 CPU·DB pool 영향 비교
 3. 전역 retry budget이 필요하면 outbox 시도 집계를 시간창으로 추가
 
 ## 검증 상태
 
-- 측정: 2,000/s 60초, outbox 1,000, DELIVERED 1,000, delivery p95 1,235.43ms, attempts 0
-- 계산: p95 50.58/1.235≈41배, retry budget max(1, ceil(200×0.1))=20, backoff 상한 60초
-- 가정: 개선 원인은 jitter가 아니라 claim size 20→200(50 poll→5 poll)
-- 설계상 제외: retry/jitter/budget/DEAD 경로는 clean sink 200 조건에서 미발생, 단위 테스트만 확인
+- 측정: clean 2,000/s 60초, outbox 1,000, DELIVERED 1,000, delivery p95 1,235.43ms, attempts 0
+- 측정: fault sink 500×1,000요청, DELIVERED 1,000 / DEAD 0, attempts 0/1/2/3=918/65/16/1, defer 900, delivery p95 7,716.96ms, jitter p95 1,332ms
+- 계산: clean p95 50.58/1.235≈41배, retry budget max(1, ceil(200×0.1))=20, budget 20×5 poll=100 RETRY
+- 가정: clean 개선 원인은 jitter가 아니라 claim size 20→200(50 poll→5 poll)
+- 설계상 제외: attempt 8 DEAD는 fail window 1,000 요청으로 미도달
