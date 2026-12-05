@@ -79,7 +79,7 @@
 
 ## GUI 캡처
 
-![clean 2,000/s drop 0](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1010/exp152-zero-drop.png)
+![clean 2,000/s drop 0](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1010/zero-drop.png)
 
 ## 주장과 증거
 

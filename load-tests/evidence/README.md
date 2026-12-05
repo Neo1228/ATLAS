@@ -248,7 +248,7 @@ load-tests/evidence/append-pr-section.sh 721 section.md
 | EXP-146 SLO·장애 | Prometheus 쿼리, k6와 report JSON | `load-tests/chaos/EXAMPLE-REPORT.md`, 실행 디렉터리 |
 | EXP-147 outbox | `pg_stat_user_tables` 표, 메트릭 SQL | `load-tests/outbox-bloat/metrics.sql`, EXP-147 표 |
 | EXP-151 hot-sku 2,000/s 5초 polling | Grafana 대시보드, 오염 실행 비교 | `evidence/pr-1008/` |
-| EXP-152 hot-sku 자원·webhook·batch | Grafana drop 0, batch poll 표 | `evidence/pr-1010/` |
+| EXP-152 hot-sku 자원, webhook, batch | Grafana drop 0, batch poll 표 | `evidence/pr-1010/` |
 
 - 이미지 원본: `main` 미포함, 고아 브랜치 `evidence`의 `pr-<N>/` 보관
 - 캡처가 없는 실험: 표·JSON 정본, 화면 캡처 미생성
