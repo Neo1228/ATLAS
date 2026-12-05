@@ -134,8 +134,8 @@
 
 ## 용량 가정
 
-- 프로필: `P0` / `S0` — 용량 주장 미해당. 이 ADR은 명명·설정 축소 결정, 문서 자체가 성능 개선 주장 0건 명시
-- 배선 확인: hot-SKU runner 100 req/s·10초, stock 100, k6 CPU 1, 단일 호스트, n=1, 요청 1,001건. RESERVED 100·dropped 0·workflow nonterminal 0
-- 산정 부재: n=1 배선 확인은 성능 측정 대상 아님, 다중 노드·운영 트래픽 미증명. RPS/TPS·p95 주장 부재
-- 신뢰도: 해당 부재(배선 확인). 누락 가정: 다중 인스턴스, 실제 네트워크 분리
+- 프로필: `P0` / `S0` — 용량 주장 미해당; 이 ADR은 명명 / 설정 축소 결정, 문서 자체가 성능 개선 주장 0건 명시
+- 배선 확인: hot-SKU runner 100 req/s / 10초, stock 100, k6 CPU 1, 단일 호스트, n=1, 요청 1,001건; RESERVED 100 / dropped 0 / workflow nonterminal 0
+- 산정 부재: n=1 배선 확인은 성능 측정 대상 아님, 다중 노드 / 운영 트래픽 미증명; RPS/TPS / p95 주장 부재
+- 신뢰도: 해당 부재(배선 확인); 누락 가정: 다중 인스턴스, 실제 네트워크 분리
 - 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0069)

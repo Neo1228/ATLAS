@@ -50,9 +50,9 @@ D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller store
 
 ## 용량 가정
 
-- 프로필: `P0` / `S0` — 용량 주장 미해당. 문서 자체가 성능 향상·최대 category 수·사용자 수·RPS/TPS·production SLO 미주장 명시
-- 근거: recursive CTE subtree listing은 새 query shape, 대표 데이터 `EXPLAIN (ANALYZE, BUFFERS)` 전 index 미추가. Seller row lock 동시성 비용은 측정 뒤 재검토
-- 신뢰도: 해당 부재(기능·정합성 검증). 누락 가정: category 깊이·팬아웃, subtree 크기, 동시 parent 변경률
+- 프로필: `P0` / `S0` — 용량 주장 미해당; 문서 자체가 성능 향상 / 최대 category 수 / 사용자 수 / RPS/TPS / production SLO 미주장 명시
+- 근거: recursive CTE subtree listing은 새 query shape, 대표 데이터 `EXPLAIN (ANALYZE, BUFFERS)` 전 index 미추가; Seller row lock 동시성 비용은 측정 뒤 재검토
+- 신뢰도: 해당 부재(기능 / 정합성 검증); 누락 가정: category 깊이 / 팬아웃, subtree 크기, 동시 parent 변경률
 - 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0022)
 
 ## 결과와 한계

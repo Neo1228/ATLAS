@@ -92,12 +92,12 @@ Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-onl
 
 ## 용량 가정
 
-- 프로필: `P1` / `S1`. 등록부 [exp-018](../02-decisions/capacity-claim-register.md#exp-018)
-- 스펙 불일치: 측정 환경은 Colima `4 CPU`/10.4 GB, `P1`은 app 2 vCPU/2GiB + PG 2 vCPU/2GiB. 직렬 3회, HTTP 0건이라 `S1`의 463 RPS 미해당
+- 프로필: `P1` / `S1`; 등록부 [exp-018](../02-decisions/capacity-claim-register.md#exp-018)
+- 스펙 불일치: 측정 환경은 Colima `4 CPU`/10.4 GB, `P1`은 app 2 vCPU/2GiB + PG 2 vCPU/2GiB; 직렬 3회, HTTP 0건이라 `S1`의 463 RPS 미해당
 - 조건: 합성 10k/100k row, Seller 100곳, Product별 channel availability 2, warm cache, 동시 요청 0건
-- 산정: SQL median이 읽기 비용. Global 100k `221.708 ms` → 10k `9.419 ms`의 23.5배. Seller child `0.640 ms`. 코어식 `Cores = λ ÷ (TPC × U)`의 TPC·λ는 미측정
-- 산정 2: V28 index 손익분기 `R × 3.177 ms > W × 0.0009508 ms` → `1 read / 3,341 writes`. write 비용 median `240.331 → 354.606 ms`(+47.5%), WAL `+12,760,302 bytes/100k`
-- 신뢰도: 측정(SQL 실행시간, 3회). 빠진 가정: cold cache, 동시성, Hikari wait, API latency, production R/W 비율
+- 산정: SQL median이 읽기 비용; Global 100k `221.708 ms` → 10k `9.419 ms`의 23.5배; Seller child `0.640 ms`; 코어식 `Cores = λ ÷ (TPC × U)`의 TPC / λ는 미측정
+- 산정 2: V28 index 손익분기 `R × 3.177 ms > W × 0.0009508 ms` → `1 read / 3,341 writes`; write 비용 median `240.331 → 354.606 ms`(+47.5%), WAL `+12,760,302 bytes/100k`
+- 신뢰도: 측정(SQL 실행시간, 3회); 빠진 가정: cold cache, 동시성, Hikari wait, API latency, production R/W 비율
 
 ## 재현 방법
 

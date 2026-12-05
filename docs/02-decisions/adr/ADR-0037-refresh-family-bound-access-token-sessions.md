@@ -50,10 +50,10 @@
 
 ## 용량 가정
 
-- 프로필: `P2` / `S1` — 결정 기준 프로필. 보호 요청마다 family PK·account 상태 DB lookup 1회 추가
-- 실측: 로컬 JDK 21/PostgreSQL 18.6 Testcontainers, warm-up 25회 후 200건, access validation p50 0.349 ms·p95 0.487 ms
-- 산정: DB QPS = 보호 요청률 `λ`. `S1` 463 RPS에서 `C = 463 × 0.000487 ≈ 0.23` in-flight, 평균 점유 `463 × 0.000349 ≈ 0.16` 연결. 연결 예산 `앱 × Hikari ≤ 60 × 0.8 = 48`
-- 신뢰도: 측정(로컬 컨테이너, 200건). 누락 가정: production hardware, pool 경쟁, traffic SLA, 캐시 부재의 fail-closed 지연
+- 프로필: `P2` / `S1` — 결정 기준 프로필; 보호 요청마다 family PK / account 상태 DB lookup 1회 추가
+- 실측: 로컬 JDK 21/PostgreSQL 18.6 Testcontainers, warm-up 25회 후 200건, access validation p50 0.349 ms / p95 0.487 ms
+- 산정: DB QPS = 보호 요청률 `λ`; `S1` 463 RPS에서 `C = 463 × 0.000487 ≈ 0.23` in-flight, 평균 점유 `463 × 0.000349 ≈ 0.16` 연결; 연결 예산 `앱 × Hikari ≤ 60 × 0.8 = 48`
+- 신뢰도: 측정(로컬 컨테이너, 200건); 누락 가정: production hardware, pool 경쟁, traffic SLA, 캐시 부재의 fail-closed 지연
 - 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0037)
 
 ## 검증 근거와 한계

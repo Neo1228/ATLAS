@@ -602,9 +602,9 @@ python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴�
 
 ## 용량 가정
 
-- 프로필: `P2` / `S3` 등록. 주장 대상은 RPS가 아니라 조건 종결과 불변식, 실제는 app 2대·location 2대·PostgreSQL 3개 fault-injection 스택
-- 실제 조건: 실행 단위 560 workflow, 조건별 n=5–10. 2,000/s offered·stock 1,000 `S3` 부하와 별개, 노드 스펙은 본문 미기재
-- 실측: 네 불변식 위반 0, PT15S 경계 0/5→5/5, strong hog 10/10 교차 중복(848 key). 종결 표의 조건별 n=5~25
-- 산정: 0건의 상한은 세 번의 법칙 `3/n`으로 0/5=60%, 0/10=30%, 0/25=13.7%. `P2` 노드 산정 미적용
-- 신뢰도: 측정(단일 호스트, 원자료 일부 재현 불가). 누락 가정: 호스트 포화·Mac load 미분리, #667 원인 미확정
+- 프로필: `P2` / `S3` 등록; 주장 대상은 RPS가 아니라 조건 종결과 불변식, 실제는 app 2대 / location 2대 / PostgreSQL 3개 fault-injection 스택
+- 실제 조건: 실행 단위 560 workflow, 조건별 n=5–10; 2,000/s offered / stock 1,000 `S3` 부하와 별개, 노드 스펙은 본문 미기재
+- 실측: 네 불변식 위반 0, PT15S 경계 0/5→5/5, strong hog 10/10 교차 중복(848 key); 종결 표의 조건별 n=5~25
+- 산정: 0건의 상한은 세 번의 법칙 `3/n`으로 0/5=60%, 0/10=30%, 0/25=13.7%; `P2` 노드 산정 미적용
+- 신뢰도: 측정(단일 호스트, 원자료 일부 재현 불가); 누락 가정: 호스트 포화 / Mac load 미분리, #667 원인 미확정
 - 상세: [capacity-claim-register#exp-104](../02-decisions/capacity-claim-register.md#exp-104)

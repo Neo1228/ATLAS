@@ -109,11 +109,11 @@ ADR-0060에서 확인한 order-side DB commit 비용 절감을 위한 두 경계
 
 ## 용량 가정
 
-- 프로필: `P2` / `S3` 등록. 실제는 서비스 레벨 probe: `submit()` 직접 호출, controller/HTTP ingress 미경유, macOS 11 논리 CPU/18 GiB, Testcontainers CPU 제한 미설정
-- 실제 노드: `P2`의 app 4 CPU/2GiB·PG 2 CPU/2GiB·2,000/s offered와 불일치. 합성 목표도 1,000 order/s로 2,000/s `S3`와 별개
-- 실측: cell당 workflow 1,000·remote 2,000·동시 호출 1–32. 최고 528.99 workflow/s(동시 32, p95 95.49 ms, p99 109.212 ms)
+- 프로필: `P2` / `S3` 등록; 실제는 서비스 레벨 probe: `submit()` 직접 호출, controller/HTTP ingress 미경유, macOS 11 논리 CPU/18 GiB, Testcontainers CPU 제한 미설정
+- 실제 노드: `P2`의 app 4 CPU/2GiB / PG 2 CPU/2GiB / 2,000/s offered와 불일치; 합성 목표도 1,000 order/s로 2,000/s `S3`와 별개
+- 실측: cell당 workflow 1,000 / remote 2,000 / 동시 호출 1–32; 최고 528.99 workflow/s(동시 32, p95 95.49 ms, p99 109.212 ms)
 - 산정: 처리량 `1,000 ÷ 1.890 s ≈ 529.1 workflow/s`(표 반올림 528.99), 합성 1,000/s 목표의 52.9%, 실제 포화점과 별개
-- 신뢰도: 측정(동시성별 1–2회). 누락 가정: 실제 inventory DB·네트워크 latency, timeout/retry/compensation
+- 신뢰도: 측정(동시성별 1–2회); 누락 가정: 실제 inventory DB / 네트워크 latency, timeout/retry/compensation
 - 상세: [capacity-claim-register#exp-058](../02-decisions/capacity-claim-register.md#exp-058)
 
 ## 재현

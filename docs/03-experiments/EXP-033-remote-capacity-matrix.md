@@ -91,10 +91,10 @@ Not measured: review/wishlist read QPS, repeated-key cache hit rate
 
 ## 용량 가정
 
-- 프로필: `P1` / `S1` 등록. 실제 측정은 GitHub Actions `ubuntu-latest` 4 vCPU/15.61 GiB 공유 러너 1대, k6·앱·PostgreSQL·Prometheus 동일 호스트
-- `P1` 비교 한정 이유: `P1`은 app 2 vCPU/2GiB + PG 2 vCPU/2GiB 분리 고정 노드. 측정 노드는 4 vCPU 1대를 k6 generator가 공유해 generator·앱·DB 경계 분리 부재 → 상한 비교용, 노드 산정 근거 아님
+- 프로필: `P1` / `S1` 등록; 실제 측정은 GitHub Actions `ubuntu-latest` 4 vCPU/15.61 GiB 공유 러너 1대, k6 / 앱 / PostgreSQL / Prometheus 동일 호스트
+- `P1` 비교 한정 이유: `P1`은 app 2 vCPU/2GiB + PG 2 vCPU/2GiB 분리 고정 노드; 측정 노드는 4 vCPU 1대를 k6 generator가 공유해 generator / 앱 / DB 경계 분리 부재 → 상한 비교용, 노드 산정 근거 아님
 - 실측: offered 2.78/11.12/44.48 sessions/s, HTTP 130.49 RPS, session p99 89/117.78 ms, drop 26/5,338(0.49%), Hikari active max 2/10, pending 0, timeout 0
-- 산정: Little `C = 44.48 × 0.11778 ≈ 5.2` 동시 session, HTTP 기준 `130.49 × 0.11778 ≈ 15.4` in-flight. TPC 하한 `130.49 ÷ 4 vCPU ≈ 32.6 RPS/vCPU`(사용률 100% 가정), `P1` app 2 vCPU 동일 처리량이면 `130.49 ÷ 2 ≈ 65.2 RPS/vCPU` 필요
-- 연결: `pool max 10 ≤ 60 × 0.8 = 48`, 관측 active max 2·timeout 0
-- 신뢰도: 측정(합성, run당 120초, 2회 실행). 누락 가정: DB CPU·connection headroom 미수집, generator drop 0.49%, 운영 SLO 아님
+- 산정: Little `C = 44.48 × 0.11778 ≈ 5.2` 동시 session, HTTP 기준 `130.49 × 0.11778 ≈ 15.4` in-flight; TPC 하한 `130.49 ÷ 4 vCPU ≈ 32.6 RPS/vCPU`(사용률 100% 가정), `P1` app 2 vCPU 동일 처리량이면 `130.49 ÷ 2 ≈ 65.2 RPS/vCPU` 필요
+- 연결: `pool max 10 ≤ 60 × 0.8 = 48`, 관측 active max 2 / timeout 0
+- 신뢰도: 측정(합성, run당 120초, 2회 실행); 누락 가정: DB CPU / connection headroom 미수집, generator drop 0.49%, 운영 SLO 아님
 - 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#exp-033)
