@@ -99,6 +99,15 @@ E --> F[baseline/candidate paired 비교]
 - 근거: 동시 부하, network fault, distributed trace 가설 부재, 직렬 비교
 - K6 latency와 PostgreSQL WAL/크기/ledger snapshot만 사용
 
+## 용량 가정
+
+- 프로필: `P5` / `S4`; 등록부 [exp-022](../02-decisions/capacity-claim-register.md#5-문서별-등록)
+- 프로필 불일치: 본문은 1 VU × 100 capture, 4 CPU 단일 호스트, 데이터 100 journal / 200 entry; `S4`의 392k/9.7M 데이터 규모와 `P5`의 4 vCPU/6GiB에 미해당, 실제 조건은 `P0`/`S0`
+- 산정: RPS / TPS 미해당(직렬 100회); 쓰기 비용 `WAL Δ ÷ 100 capture` = paired median `8,312 bytes/capture`, 후보 index `8,192 → 16,384 bytes`
+- 산정 2: latency paired median Δ `+1 / 0 / −1 ms` → write-path 개선 미확인; 3회 중앙값 27 ms 양 arm 동일
+- 신뢰도: 측정(3회 × 100건, 1 VU, 합성); p95는 100회 표본 기술 통계이고 SLO 기준 미해당
+- 빠진 가정: 동시 부하 / 커넥션 풀 / TPS / commit duration 미측정, 후보 index는 production 미채택
+
 ## 재현 방법
 
 [!NOTE]

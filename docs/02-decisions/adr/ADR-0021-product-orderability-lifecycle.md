@@ -70,6 +70,14 @@ flowchart LR
     Release --> Conflict[HTTP 409 PRODUCT_NOT_ORDERABLE]
 ```
 
+## 용량 가정
+
+- 프로필: `P2` / `S2` — 결정 기준 프로필, 측정 아님; 판매 가능 판정은 주문 경로의 읽기 1회 추가
+- 문서 조건: `S2` 읽기 5,000 RPS / 주문 50 TPS(1:100), 캠페인 예산; 판정 호출은 주문당 1회 → 추가 읽기 50/s = 읽기 예산의 1%
+- 산정: `C = 5,000 × p95`, p95 미측정 → in-flight 산출 불가; 주문 경로는 `50 TPS × 판정 1회 = 50/s`
+- 신뢰도: 목표 / 추정(DB 실행 계획 / latency / 처리용량 미실측); 누락 가정: p95, 캠페인 재검사 빈도, index / cache 미도입
+- 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
+
 ## 결과와 한계
 
 - 페이지 채널 목록: 대상 Product ID 묶음 조회, Product별 lazy query 방지

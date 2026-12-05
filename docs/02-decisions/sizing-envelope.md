@@ -179,3 +179,46 @@ thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 �
 - `TPC_ATLAS`는 캐시 없는 단일 측정에서 나온 **하한**
 - AWS 인스턴스 `max_connections` 기본값은 버전, 파라미터 그룹에 따라 상이, 배포 시 실제 값 확인 필요
 - T3의 오토스케일 전제는 이 저장소에 아직 미구현. 이 문서는 **목표 상태** 정의, 도달 여부는 별도 측정으로 확인
+
+## 8. 시나리오와 프로필
+
+### 8.1 시나리오
+
+| ID | 가정 | 파생 |
+| --- | --- | --- |
+| `S1` 일상 | DAU 100,000, 세션 2/일, 요청 40/세션, 피크계수 5, 주문 0.02/DAU/일 | 463 RPS, 0.116 TPS |
+| `S2` 캠페인 | 읽기 5,000 RPS, 주문 50 TPS, write 1% | 5,000 RPS, 50 TPS |
+| `S3` flash sale | 2,000/s offered, 60초, stock 1,000, 5초 polling | admitted 1,000 burst |
+| `S4` 원장 | 392k seller, 9.7M row, batch window | RPS 미해당 |
+
+- `S2`의 50 TPS는 `S1`의 DAU에서 미도출 `S1`의 0.02 주문/DAU로 50 TPS를 만들려면 DAU 약 216,000,000 필요량
+- Tier 표의 TPS는 `S2` 캠페인 예산, 표의 읽기 RPS는 `S1`/`S2` 중 명시한 쪽. 같은 표에서 두 시나리오 혼합 금지
+
+### 8.2 프로필
+
+| ID | 스펙 | 전제 |
+| --- | --- | --- |
+| `P0` | 1 VU | 기능·정합성, 용량 주장 미해당 |
+| `P1` | app 2 vCPU/2GiB, PG 2 vCPU/2GiB, `max_connections=60`, `shared_buffers=256MB` | ADR-0042 고정 노드 |
+| `P2` | VM 10 vCPU, app 4 CPU/2GiB, PG 2 CPU/2GiB, k6 2 CPU/6GiB, `PRE_VUS=600` | 2,000/s, stock 1,000, 5초 polling |
+| `P3` | app 2대 각 2 CPU, PG 2 CPU, k6 2 CPU/6GiB | batch 100/5초, 2-instance |
+| `P4` | T1–T3 표 | 목표, 운영 미검증 |
+| `P5` | 4 vCPU/6GiB | 392k/9.7M, DB 시간·lock |
+
+### 8.3 보조 산정
+
+```text
+polling VU = ceil(min(stock, rate × interval) ÷ generators) + 100
+submit VU  = 실측 ramp 포함. 2,000/s·2 generator·stock 1,000은 600
+outbox drain_seconds ≈ pending ÷ (claim_size ÷ poll_interval)
+batch requests per interval = ceil(workflow 수 ÷ 100)
+```
+
+- outbox 1,000건, claim 20건, poll 1초면 `1,000 ÷ (20 ÷ 1) = 50초`. EXP-153 p95 50.58초와 일치
+- batch 1,000건, 100개씩이면 5초마다 10요청. EXP-153 15 rounds에서 142요청
+
+### 8.4 적용
+
+- 각 실험 / ADR은 `capacity-claim-register.md`의 행 ID로 시나리오 / 프로필 명시
+- RPS/TPS/서버 스펙을 새로 쓰면 8.1–8.3의 입력·공식을 같은 절에 기재
+- 측정이 아닌 값은 `추정`으로 표시

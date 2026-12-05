@@ -149,3 +149,41 @@ hit_ratio = blks_hit / (blks_hit + blks_read)
 - `TPC`: 하드웨어/JVM/워크로드 의존, EXP-035에서 단일·분산 노드 TPC 각각 측정
 - Little's Law: 안정 상태에서만 성립, 급변 순간 in-flight 계산 초과 구간 발생
 - 비용(replica 시간당 비용) 미포함, 실제 의사결정에는 비용 대비 효과 판단
+
+## 11. 용량 주장 기록 형식
+
+모든 RPS/TPS/서버 스펙 주장은 다음 여섯 항목을 같은 절에 둔다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 시나리오 | `S1` 일상, `S2` 캠페인, `S3` flash, `S4` 원장, `S0` 기능 |
+| 프로필 | `P0`–`P5`, [sizing-envelope](sizing-envelope.md) 8.2 |
+| 수치 | RPS, TPS, p50/p95/p99, 완료/거절/드롭 |
+| 공식 | `C=λ×L`, `Cores=λ÷(TPC×U)`, VU / 연결 / outbox 식 |
+| 스펙 | vCPU, 메모리, DB `max_connections`, Hikari, k6 |
+| 신뢰도 | 측정, 추정, 목표, 참조 |
+
+- 측정값은 clean 조건과 반복 수를 함께 기록
+- 추정값은 입력 가정과 결과를 분리
+- 목표값은 운영 미검증을 명시
+- 문서별 적용 결과는 [capacity-claim-register.md](capacity-claim-register.md)
+
+## 12. worker와 batch 산정
+
+```text
+outbox_drain_s ≈ pending ÷ (claim_size ÷ poll_interval)
+delivery_p95   ≈ queue_wait_p95 + HTTP_p95
+batch_requests = ceil(workflow_count ÷ batch_size)
+batch_rate     = batch_requests ÷ poll_interval
+```
+
+- EXP-152: outbox 1,000, claim 20, poll 1초 → 약 50초. EXP-153 실측 p95 50.58초
+- batch 1,000, batch size 100, 5초 → 2 req/s. EXP-153 142요청/15 rounds
+- worker 처리량이 pending보다 작으면 retry backoff가 합쳐져 p99 급증. `attempts`와 `last_error` 동시 확인
+
+## 13. 시나리오 혼합 금지
+
+- `S1` 일상 DAU에서 나온 463 RPS와 `S2` 캠페인 50 TPS를 같은 표에서 "T2"로 묶음 금지
+- `S3` flash sale의 2,000/s는 대부분 gate 409 우세. 2,000/s 주문 쓰기 TPS 미해당
+- `S4` 원장의 392k seller/9.7M row는 RPS 미해당, DB 시간·lock 조건
+- 새 문서는 `capacity-claim-register.md`의 행 선행, 본문 작성

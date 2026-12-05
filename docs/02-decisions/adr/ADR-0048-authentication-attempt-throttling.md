@@ -72,6 +72,14 @@
 - 설정: `atlas.auth.throttle.window`(기본 `PT15M`), `subject-limit`(10), `origin-limit`(60), window/한도 배포 후 실패 분포 조정
 - 관측: 거절 기존 인증 실패 metric 포함, 회수 `atlas.auth.throttle.purged` 기록
 
+## 용량 가정
+
+- 프로필: `P2` / `S1` — 결정 기준 프로필; 한도 확인은 비밀번호 검증 선행, 인증 경로 `REQUIRES_NEW` transaction 2개 추가
+- 실측: PBKDF2 `matches` 47.7~58.3 ms(중위 50.3), 로그인 1건 2회 검증 최대 110 ms; 한도 SQL 0.711~0.738 ms/시도(중위 0.712, 3라운드)
+- 산정: 로그인 1건 CPU 0.11초 → 코어당 `1 ÷ 0.11 ≈ 9.1/s`(100% 가정), 사용률 0.7이면 6.4/s, app 4 CPU에서 약 25/s(추정); 한도 비용은 검증 1회의 1.2~1.5%
+- 신뢰도: 측정(로컬 컨테이너); 누락 가정: 네트워크 RTT, pool 경쟁 / 포화, 로그인 도착률, window 경계 2배 허용
+- 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
+
 ## 검증
 
 - `AuthAttemptLimiterIntegrationTest` 실제 PostgreSQL 다음 검증
