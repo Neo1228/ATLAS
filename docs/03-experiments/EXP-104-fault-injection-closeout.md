@@ -599,3 +599,12 @@ python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴�
 | #669 access log 버퍼링 0/10 대 10/10, 음성 대조 5/5 발동, EXP-095 줄 수 하한(5~110줄), 강한 hog 교차 중복 10/10(848 key, T 72%/R 28%), 약한 hog 0, PT15S 12.5~16초 스윕, PT30S, 174 workflow 인수 0 | 원자료(`result.json`, `calls.json`, `lease-log.json`, access log, `planted.json`)와 A1 측정 스크립트 | 다시 미실행, `$TMPDIR`와 문서 작업 디렉터리에서 `find -maxdepth 8 -name calls.json -o -name planted.json -o -name lease-log.json`을 돌렸으나 아무것도 나오지 않았고 `accesslog-probe` 스크립트도 부재, 이 실행은 앱 2대, location 2대, PostgreSQL 3개와 hog 컨테이너의 전체 compose 스택이 필요하고 칸 하나가 10~60분, `jars`는 `$TMPDIR`에 남아 있으나 이번에 행렬을 미실행| 재현 불가(원자료, 스크립트 부재, 스택 실행이 이번 예산 밖), 확신도는 미변경|
 
 재실행으로 문장을 고친 곳: 없다("10/10"은 본문이 나열한 자리에서 정확하다), 추가 변이에서 드러난 두 곳의 자체 시험 공백은 위 표에 기록
+
+## 용량 가정
+
+- 프로필: `P2` / `S3` 등록. 주장 대상은 RPS가 아니라 조건 종결과 불변식, 실제는 app 2대·location 2대·PostgreSQL 3개 fault-injection 스택
+- 실제 조건: 실행 단위 560 workflow, 조건별 n=5–10. 2,000/s offered·stock 1,000 `S3` 부하와 별개, 노드 스펙은 본문 미기재
+- 실측: 네 불변식 위반 0, PT15S 경계 0/5→5/5, strong hog 10/10 교차 중복(848 key). 종결 표의 조건별 n=5~25
+- 산정: 0건의 상한은 세 번의 법칙 `3/n`으로 0/5=60%, 0/10=30%, 0/25=13.7%. `P2` 노드 산정 미적용
+- 신뢰도: 측정(단일 호스트, 원자료 일부 재현 불가). 누락 가정: 호스트 포화·Mac load 미분리, #667 원인 미확정
+- 상세: [capacity-claim-register#exp-104](../02-decisions/capacity-claim-register.md#exp-104)

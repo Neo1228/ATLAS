@@ -133,3 +133,12 @@ Q-008 합성 workload:
   - ArchUnit: ATLAS가 정한 package 규칙만 검사, 도메인 경계 보증 배제
 - [REF-056~058](../../00-governance/reference-register.md): PostgreSQL lock/sequence 의미와 vendor 재고 사례
 - 운영 PostgreSQL 버전은 미정, vendor 성능 주장은 독립 검증 전
+
+## 용량 가정
+
+- 프로필: `P4` / `S2` — 목표 프로필, 운영 미검증. 결정 근거는 modular monolith의 확장 상한 가정
+- 문서 조건: 합성 Buyer session 10,000/60분 ≈ 2.8/s, 2×/4× = 5.6/11.1/s([D-031~D-033](../../00-governance/decision-log.md)), 운영 수요·처리량 목표 아님. DB QPS 실측 0건, W 미측정으로 Little 계산 불가
+- 산정: `Cores = λ ÷ (TPC × U)`, `C = λ × W`. `T1` app 2대+PG4, `T2` app 4–6대+PG8+replica, `T3` app 12+PG16은 목표 표. 연결 `앱 인스턴스 × Hikari ≤ max_connections × 0.8`
+- `S2` 50 TPS는 캠페인 예산, 본문 2.8 sessions/s와 미연결. 같은 표 혼합 금지
+- 신뢰도: 목표(운영 미검증). 누락 가정: TPC·U·W, 운영 DAU, burst·think time·request mix
+- 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0001)

@@ -47,6 +47,15 @@
 - stock 1,000에서 409 다수는 정상, 202 3,174건이 admitted 1,000을 넘고 2,181건 FAILED인 fail-open 증폭이 문제
 - dropped 17,078은 k6 VU/CPU 한계, 5초 polling은 admitted 1,000건의 5,000 VU 점유로 `MAX_VUS=6000` 설정
 
+## 용량 가정
+
+- 프로필: `P2` / `S3`. 실제 조건은 2,000/s·60초·stock 1,000·`POLL_INTERVAL_MS=5000`, app 3 또는 4 CPU, k6 2 CPU, `MAX_VUS=6000`
+- 실제 노드: `P2`의 app 4 CPU/2GiB·PG 2 CPU/2GiB와 같은 VM 공유 구성. `PRE_VUS=600` 대신 `MAX_VUS=6000` 사용
+- 실측: status·gauge 적용 후 3 CPU 1,464.2/s·p99 1,869.2 ms, 4 CPU 1,710.5/s·p99 1,333.0 ms. dropped 26,947·17,078로 2,000/s 미달
+- 산정: polling VU `ceil(min(1,000, 2,000×5)÷2)+100=600`. admitted 1,000건의 5초 polling이 약 5,000 VU를 점유해 `MAX_VUS=6000`으로 상향
+- 신뢰도: 측정(조건별 1회). 누락 가정: k6·PG·앱이 같은 호스트 공유, 202 3,174건 > admitted 1,000건인 fail-open 증폭의 원인 분리
+- 상세: [capacity-claim-register#exp-149](../02-decisions/capacity-claim-register.md#exp-149)
+
 ## 한계
 
 - 각 조건 1회 측정, 4 CPU도 같은 호스트에서 k6, PostgreSQL, 앱 공유

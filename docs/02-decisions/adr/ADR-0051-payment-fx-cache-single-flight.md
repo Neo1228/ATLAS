@@ -75,6 +75,14 @@
 
 보류 근거: "측정 부재"가 아니라 "배수 확인, 운영 quota 대비 위협 판단 미완". `atlas.payment.fx.external` 지표로 replica 별 호출률 관측 가능 → quota 근접 시 도입
 
+## 용량 가정
+
+- 프로필: `P2` / `S2` — 결정 기준 프로필. 캐시는 프로세스 로컬, single-flight로 만료 직후 동시 호출 1회 수렴
+- 실측: EXP-041 캐시 적중 p50 0.00 ms, 단일 인스턴스 TTL 내 결제 3건 외부 호출 0, replica 2대 각 1건이면 2회. 8스레드 동시 요청 → 1회
+- 산정: 외부 호출률 `replica 수 ÷ TTL = 1 ÷ 60 ≈ 0.017/s`. `S2` 50 TPS 캐시 전 50/s 대비 약 3,000배 감소. 실패 시 max-stale 600초까지 마지막 값 사용
+- 신뢰도: 측정(단일·replica 2, stub 지연). 누락 가정: 외부 quota·429, replica 3대 이상, 운영 결제율
+- 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0051)
+
 ## 한계
 
 - TTL, max-stale: 측정이 아닌 판단(고시 주기 + 결제 실패 허용 시간). 운영 분포로 조정 대상

@@ -59,6 +59,15 @@
 - 미증명: 앱 경로 이벤트 적재 trigger/outbox 오버헤드, consumer의 다른 서비스·DB 위치 시 전달, 실제 payload 크기, 7일 보관의 vacuum/파티션 운영, 다중 노드와 장애 시 consumer 재시작
 - 위 항목 중 하나라도 요구가 되면 이 결론의 재검토 대상
 
+## 용량 가정
+
+- 프로필: `P5` / `S4`. 등록부 [exp-061](../02-decisions/capacity-claim-register.md#exp-061)
+- 프로필 불일치: 컨테이너 `2 CPU/2GiB`, 데이터는 합성 이벤트 3,200~300,836건. `S4`의 392k seller/9.7M row와 `P5`의 4 vCPU/6GiB에 미해당, 처리량은 상한 참고값
+- 조건: writer 4연결, consumer 3~12, batch 500/poll 200 ms 또는 batch 5,000/poll 100 ms, 초당 500~10,000건, 30~45초, 반복 1~2회
+- 산정: consumer 상한 `batch ÷ poll`. `500 ÷ 0.2 s = 2,500건/s/연결`, 3연결 7,500건/s → 5,000/s lag 증가는 harness 상한. `5,000 ÷ 0.1 s = 50,000건/s/연결`
+- 산정 2: 저장 `302,400,000건 × 171 bytes ≈ 51.7 GB`(7일 × 500건/s, 선형 외삽 추정). 재생 `0.1초 안팎 / 15만~30만건`(행 수 기준 상한)
+- 신뢰도: 측정(lag·쓰기 상한, 합성), 저장·재생은 추정. 빠진 가정: 앱 trigger·outbox 오버헤드, payload 크기, 다중 노드, consumer 재시작, 무손실(현행 cursor 손실 1,013/3,200)
+
 ## 재현
 
 - 정정 재현: `load-tests/event-log-gap-check.sh`(writer 8개 × 400건)

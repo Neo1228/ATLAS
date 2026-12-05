@@ -35,6 +35,15 @@
 - Unlimited와 cap=128 profile은 각각 128건 checkout/capture 성공
 - Capacity saturation은 별도 cap=100 profile에서 측정
 
+## 용량 가정
+
+- 프로필: `P2` / `S2`. 등록부 [exp-023](../02-decisions/capacity-claim-register.md#exp-023)
+- 프로필 불일치: 32 VU × 4 iteration, 128 attempts, 실측 HTTP `193.68~633.90 req/s`. `S2`의 5,000 RPS·50 TPS와 `P2`의 `PRE_VUS=600`·2,000/s 미해당, 버스트 1회로 TPS 산정 불가
+- 조건: unlimited vs cap 128 A/B, saturation cap 100(128 attempts), fixture 1,000 KRW·coupon 100 KRW, Prometheus scrape 5초
+- 산정: `max_redemptions` 준수 `100 winners + 28 × HTTP 409 = 128 attempts`. 처리량은 run 길이 미기록으로 k6 관측 HTTP req/s만
+- 산정 2: Checkout p95 median unlimited `137.12 ms` vs cap 128 `258.03 ms`(범위 96–359 / 151–327 중첩), Accepted-session p95 `316.05` vs `552.20 ms`
+- 신뢰도: 측정(기능 invariant), p95는 run 편차 커 용량·SLO 근거 미해당. 빠진 가정: row-wait percentile, peak concurrency(버스트가 scrape 전 완료), CPU·memory quota
+
 ## 재현 방법
 
 - Script: [`load-tests/coupon-redemption.js`](../../load-tests/coupon-redemption.js)

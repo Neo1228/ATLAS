@@ -139,3 +139,12 @@ Stop only the named experiment app/database containers. Remove the experiment ne
 - Global/search plan은 더 많은 row를 scan/sort, Seller filter는 B-tree 사용
 - 이 결과만으로 index/migration 변경 미적용
 - [D-067, ADR-0012](../02-decisions/adr/ADR-0012-catalog-listing-order.md) ,  [REF-115](../00-governance/reference-register.md) ,  [EXP-014](EXP-014-id-strategy-comparison.md)
+
+## 용량 가정
+
+- 프로필: `P1` / `S1`. 등록부 [exp-015](../02-decisions/capacity-claim-register.md#exp-015)
+- 스펙 불일치: 측정 환경은 Colima `4 vCPU/6GiB`, 앱 4 vCPU, one VU. `P1`의 2 vCPU/2GiB 미해당, "one VU request rate는 RPS 아님"
+- 조건: 합성 10k/100k Product, Seller 100곳, Seller-SKU 200,000, limit 100, k6 400요청/run, warm-up 1회 + 측정 3회 median
+- 산정: p50 Global `5.169 → 18.172 ms`(3.5배), Seller `2.592 → 2.950 ms`, search needle `4.750 → 16.162 ms`(3.4배). Little `C = λ × p95`의 λ 미측정으로 동시성 환산 불가
+- 산정 2: p95 Global 100k `20.433 ms`, Seller `3.691 ms`. DB 실행시간 Global 100k `20.652 ms`, shared read 0블록
+- 신뢰도: 측정(one VU, warm cache, 3회 median), RPS 용량 미해당. 빠진 가정: cold cache, 동시 요청, JVM·풀 대기, 100k 초과 dataset

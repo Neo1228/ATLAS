@@ -128,6 +128,15 @@
 - **계산**: 처리량 = backlog 1,000(300개 표는 300) / 반올림 전 경과 시간
   - 표 경과 시간 재계산 시 마지막 자리 차이(예: 1,000 ÷ 1.290 = 775.19, 표 775.00)
 
+## 용량 가정
+
+- 프로필: `P2` / `S3` 등록. 실제는 단일 JVM의 poller object 분리, PostgreSQL 18.6 Testcontainers CPU 제한 미설정, backlog 1,000 유한 drain
+- 실제 노드: `P2`의 app 4 CPU/2GiB·PG 2 CPU/2GiB·2,000/s 지속 유입과 불일치. 1,000/s 지속 부하가 아니라 backlog 소진 실험
+- 실측: poller 32·batch 50에서 775.00 workflow/s, 1.290초에 1,000개 전부 RESERVED, cell마다 remote 2,000건
+- 산정: 처리량 `1,000 ÷ 1.290 s = 775.19`(표 775.00), 합성 1,000 order/s의 77.5%. 유한 backlog drain 값
+- 신뢰도: 측정(24 cell 각 1회). 누락 가정: production 1초 fixed delay·다중 process/replica·backlog 지속 유입
+- 상세: [capacity-claim-register#exp-056](../02-decisions/capacity-claim-register.md#exp-056)
+
 ## 재현
 
 - **재현 불가**: harness `OrderInventoryRecoveryCapacityProbeTest`는 opt-in 탐색 probe, 저장소 제거
