@@ -168,3 +168,11 @@
   - 게이트 기본 적용 근거 부재. 옵트인 유지
 - 이전 시도: 2026-12-02 15:44 window은 하네스 중복 실행으로 무효. PR #959 가드 뒤 단독 재실행([EXP-145](../../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md))
 - [EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md)와 차이: 60초 지속(30초), 재고 1,000(100), 위치 1 CPU(2)
+
+## 외부 기준과 격차
+
+- REF-127 Google SRE: 과부하 응답 구분, 재시도 예산, client-side throttling
+- REF-131 AWS: 초기 거절과 우선순위 기반 load shedding
+- 현재: Redis gate fail-closed, command timeout 200ms, 503 반환. retry budget, `Retry-After`, route 우선순위 0
+- 격차: gate 장애 시 재시도 폭주, overload 응답의 클라이언트 조절 계약 부재
+- 목표: 503에 `Retry-After`, retry budget 10%, timeout·breaker 상태를 같은 window로 기록
