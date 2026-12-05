@@ -177,6 +177,8 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 
 ## 검증 상태
 
+- migration 증거: `V23__payment_provider_reconciliation_checkpoint_and_pull_observation.sql`
+
 - 코드와 시험: `측정`(전체 `clean check`, 호스트 측정 lock 아래 no-cache)
 - 스키마 V23: `측정`(기동 / 통합 시험, 이전 jar는 Flyway 자동 적용)
 - host-timed 부하, PayPal 실호출 지연, quota, PostgreSQL 경합: `운영 게이트`(실환경 계약, quota 승인, 운영 반영 전)

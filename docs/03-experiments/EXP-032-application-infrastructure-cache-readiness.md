@@ -64,7 +64,7 @@ Disposable PostgreSQL 18.6에서 due backlog 0 상태 구성: 200,000 non-reserv
 
 ## 재현 SQL
 
-`docs/03-experiments/EXP-032-application-infrastructure-cache-readiness.sql`은 위 idle query cardinality/plan 재현용 disposable PostgreSQL script. 본 측정은 운영 DB가 아닌 disposable PostgreSQL에서 수행
+`docs/03-experiments/EXP-032-application-infrastructure-cache-readiness.sql`은 위 idle query cardinality/plan 재현용 disposable PostgreSQL script; 본 측정은 운영 DB가 아닌 disposable PostgreSQL 수행 대상
 
 ## 검증 상태
 

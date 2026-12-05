@@ -58,6 +58,8 @@
 
 ## 검증 상태
 
+- 상태/메서드: `COMPLETED`, `waitForBuyer`, `available`
+
 - 통합 시험: `측정`(`PaymentApprovalAbandonmentIntegrationTest` — 경과 시 `VOIDED`/`FAILED`/재고 복원, 경과 후 승인 `PAID`, 이전 `WAITING_FOR_BUYER` 유지)
 - 기존 복구 계약: `측정`(`PaymentRecoveryIntegrationTest` — fence, lease, operator requeue)
 - deadline 불변식: `측정`(정상 경로 `approval_expires_at IS NOT NULL`, NULL 즉시 due)

@@ -168,7 +168,7 @@ sequenceDiagram
 - `MATCHED`: exact row-level equality + fact validation, 모든 merchant report mapping 주장 아님
 - Merchant-specific entitlement/version, real report verification: Live gate LG-1 in [ADR-0095](ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)
 - ID rule: real Sandbox transaction records 교차 확인 ([EXP-103](../../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md))
-- `Transfer ID`, report row: bank receipt 미증명, payout은 운영 게이트 — Live merchant 자격과 LG-1 승인 필요
+- `Transfer ID`, report row: bank receipt 미증명, payout은 운영 게이트 — Live merchant 자격과 LG-1 승인 필요 조건
 
 ## 참고 자료
 

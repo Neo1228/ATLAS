@@ -1,7 +1,7 @@
 # EXP-136: buyer DB 정지 결제 확정
 
 - 상태: ✓ 완료, `authorized` arm 1회 통과(21/21)
-- 범위 밖(설계상 제외): `capture-before-ledger`, `claim-before-commit` — 12분 lock 상한, 같은 스크립트 인자로 실행 가능
+- 범위 밖(설계상 제외): `capture-before-ledger`, `claim-before-commit` — 12분 lock 상한, 같은 스크립트 인자로 실행 범위
 - 날짜: 2026-11-30
 - 관련:
   - [#807](https://github.com/Neo1228/ATLAS/issues/807)
@@ -13,7 +13,7 @@
 - `authorized` arm: `측정`(1회, wall 약 63초, 단언 21개)
 - 자동 복구 수렴: `측정`(39.95초, 수동 reconcile 0건)
 - capture 중복 호출 / 단일 금전 효과: `측정`(HTTP 2회, money effect 1, 원장 1건)
-- `capture-before-ledger` / `claim-before-commit`: `설계상 제외`(12분 lock 상한, 같은 스크립트 인자로 실행 가능)
+- `capture-before-ledger` / `claim-before-commit`: `설계상 제외`(12분 lock 상한, 같은 스크립트 인자로 실행 범위)
 - replica failover / JVM kill / 부하: `설계상 제외`(별도 arm)
 
 **결론: `authorized` arm 21/21 PASS / 자동 복구 수렴 39.95초 / 실패 0건; capture HTTP 2회, money effect 1회, 원장 1건, 예약 CLAIMED 1행.**

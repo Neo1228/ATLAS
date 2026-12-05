@@ -32,6 +32,8 @@ MDC context 전파 범위는 동기 HTTP 요청. 비동기 executor 또는 provi
 
 ## 검증 상태
 
+- 검증 코드: `RequestCorrelationFilter.REQUEST_ID_MDC_KEY`
+
 - 응답 header / `ProblemDetail` request ID 일치, 외부 ID 미사용: `측정`(`RequestCorrelationFilterTest`)
 - 예외 처리 후 MDC 잔류 0건: `측정`(`GlobalExceptionHandlerTest`)
 - Slow SQL `requestId`: `측정`(`SlowQueryDataSourceConfigurationTest`, MDC 기록만)
