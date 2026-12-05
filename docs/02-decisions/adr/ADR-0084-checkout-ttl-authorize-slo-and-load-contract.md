@@ -114,3 +114,11 @@
 1. `load-tests/`에서 위 목표 세션률로 단일 노드 1회 재측정, EXP 기록(목표의 측정 상회 여부 확인)
 2. Sandbox AUTHORIZE→capture 지연 n≥30 재측정, 이후 2절 목표 갱신
 3. 코드와 설정 변경 0건(문서 전용)
+
+## 외부 기준과 격차
+
+- REF-129 Google SRE: N+2 프로비저닝, 계획·비계획 장애 동시 대응
+- REF-127 Google SRE: SLO·error budget 기반 overload 판단
+- 현재 Q-008: 오류 예산 0.5%, 읽기 p95/p99 100/300ms, checkout 300/1,000ms, 결제 제출 p95 1.5초
+- 격차: error budget burn rate와 용량 결정·load shedding의 연결 0
+- 목표: burn rate 2 초과 시 증설보다 shed·기능 저하 우선, capacity 변경 승인에 burn rate 포함

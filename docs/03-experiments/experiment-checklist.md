@@ -134,3 +134,12 @@
 - 사용 예 1: "이 환경에서 A는 B보다 최소 약 N배(범위 [x, y], n=k)"
 - 사용 예 2: "요청당 DB tx가 5.75~5.94 → 0.02로 줄었다(EXP-060, 1,000/s, 결정론적 카운트)"
 - 금지: "처리량이 X로 늘었다", "N% 개선", "원인은 Y이다"(대조 arm 없이)
+
+## 8. 외부 기준 확인
+
+- [ ] 재시도: full jitter, retry budget 10%, idempotent 요청 한정
+- [ ] 과부하: route concurrency 한계, 우선순위, 503 + `Retry-After`
+- [ ] 장애 용량: 앱 N+2, PG failover reserve, autoscaling 의존 0
+- [ ] SLO: p50/p95/p99, error budget burn rate를 같은 window로 기록
+- [ ] tail: hedged request는 idempotent read에 한정, write hedging 0
+- [ ] 상세: [external-capacity-review](../02-decisions/external-capacity-review.md)
