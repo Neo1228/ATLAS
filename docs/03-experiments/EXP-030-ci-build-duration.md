@@ -53,6 +53,15 @@
 
 `:atlas-application:test` 단독: forks=1 **180s**, forks=2 **123s**, forks=4 **118.9s**
 
+## 근거 보강
+
+- 주장/결정: 로컬 11 vCPU에서 forks=2가 전체 `check` wall-clock을 `202.49s → 133.43s`로 줄여 −34%, CI 기본값 2 forks 유지
+- 측정 환경/표본: 로컬 11 vCPU / Testcontainers PostgreSQL / `--rerun-tasks --no-build-cache --no-daemon`; CI run 1건 step 분해 + 최근 25 run 분포; fork A/B 각 1회, forks=4는 test 태스크만
+- 가정/가설: fork 병렬화 이득이 GitHub Actions runner(4 CPU/15.61GiB)에서도 유지된다는 가설, runner paired run 부재로 미확인
+- 공식/재계산: `(202.49 − 133.43) / 202.49 = 34.1%`; test 단독 `(180 − 123) / 180 = 31.7%`; forks 2→4 추가 이득 `123 − 118.9 = 4.1s`; CI `44101485246` 203s vs baseline 218s = `15 / 218 = 6.9%`
+- 신뢰도/한계: 로컬 머신과 runner CPU/IO 특성 상이, `13s` run은 cache restore, 단일 full execution sample로 forks 효과 단정 불가
+- 참조: [capacity-model](../02-decisions/capacity-model.md) 산정 대상 외, [capacity-claim-register](../02-decisions/capacity-claim-register.md) 미등록
+
 ## 해석과 한계
 
 - 병목은 테스트 실행, 두 fork만으로 측정된 이득의 대부분 확보

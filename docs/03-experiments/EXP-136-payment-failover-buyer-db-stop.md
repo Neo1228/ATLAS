@@ -244,7 +244,14 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 위 결함들은 최종 실행 전에 수정됐고, 최종 실행은 21/21 PASS
 
-## 한계
+## 근거 보강
+
+- **주장/결정**: `authorized` 지점에서 buyer DB 정지 후 재기동 시 주문 PAID 1회, capture 원장 1건, 예약 CLAIMED 1행 수렴(21/21 PASS, 실패 0건, 자동 복구 39.95초)
+- **측정 환경/표본**: 호스트 JVM 1대(JDK 25), docker `order-postgres` / `location-postgres` / Mailpit, 성공 전용 PayPal 스텁, 구매자 1 / 판매자 1 / SKU 1 / 수량 1 / 10,000 KRW, `docker compose stop -t 2` 후 start, arm 1회 / wall 약 63초, measure lock과 load1 4.88~6.46 기록
+- **가정**: 스텁은 즉시 완전 응답이라 capture 응답 유실 / timeout / decline 부재, container stop은 connection refused로 replica failover 아님, 앱 미종료로 in-memory lock / Hikari 유지; claim lease 41초, recovery poll 0.5초 / lease 10초/8초
+- **공식/재계산**: 복구 39.95초 < claim lease 41초, capture HTTP 2회 ÷ money effect 1회 = 2:1(중복 호출 / 단일 금전 효과), 원장 DEBIT 10,000 = capture total 10,000, entries 2(차변 / 대변 균형); 요청 1건으로 RPS 산정 대상 제외
+- **신뢰도/한계**: measured(arm 1회, 단언 21개), `capture-before-ledger` / `claim-before-commit` 미실행, 네트워크 분할 / replica failover / JVM kill / 다중 인스턴스 claim 경합 / 부하 미시험
+- **연결**: 장애 실험 프로필 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 외부 static stability / failover 기준 [external-capacity-review](../02-decisions/external-capacity-review.md); ## 한계
 
 - **네트워크 분할, 패킷 손실**: container stop은 connection refused
   - half-open TCP, iptables DROP, DNS 실패는 범위 밖

@@ -91,3 +91,12 @@
 - 마지막 항목의 측정 방향 지시
 - 요청당 DB 작업 약 0.6 ms, 커넥션 14 ms 점유
 - 그 차이의 다른 요청 이전이 다음 단계
+
+## 근거 보강
+
+- 주장: 커넥션 비용의 1차 지표를 `획득 횟수 × 획득 대기`로 전환, 트랜잭션 제거 배포는 획득 3.09 → 6.43으로 악화 후 롤백
+- 측정 환경: 640 VU, PostgreSQL 세션 상태 5회 샘플(연결 49개 고정), Hikari 20초 window 차분, 단일 호스트 측정
+- 가정/가설: 획득 1회당 풀 대기 38 ms를 전 요청에 동일 적용, `idle in transaction` 비율은 진단 보조 지표이며 목표 아님
+- 공식/재계산: 유휴 비율 평균 (69+47+49+78+67) ÷ 5 = 62.0%, 요청당 대기 ① 3.09 × 38 = 117.4 ms, ② 6.43 × 38 = 244.3 ms, 차이 +126.9 ms, 처리량 292–296 → 247–300 it/s로 개선 부재
+- 신뢰도: 측정(n=5 샘플, 20초 window), 유휴 비율 62% → 28%는 대리 지표 개선이며 실제 비용 악화 사례, 풀 큐 117 ms 잔존, pool 상한 52 전제
+- 링크: [capacity-model.md](../capacity-model.md) §5, [sizing-envelope.md](../sizing-envelope.md) §3.4, [capacity-claim-register.md](../capacity-claim-register.md), [scaling-bottleneck-map.md](../scaling-bottleneck-map.md), [high-load-system-design.md](../high-load-system-design.md)

@@ -90,7 +90,9 @@ GROUP BY work_stage, status;
 | 5초 window 최대 쿼리 | 16 × 스크레이프 수 | **2** |
 | 외부 스크레이프 폭주 영향 | DB 부하에 비례 | **5초당 2회로 고정** |
 
-## 한계 (정직하게)
+## 근거 보강
+
+- 주장: Gauge 16개가 스크레이프마다 16 쿼리 실행, 단일 집계 2 쿼리 + 5초 TTL 캐시로 5초당 2회 고정; - 측정 환경/표본: 로컬 PostgreSQL 18.6, 코드 감사와 쿼리 수 계산, 스크레이프 부하 실측 미실시, n 미측정; - 가정: Micrometer Gauge가 스크레이프마다 조회, Prometheus 기본 스크레이프 주기 15초, 5초 TTL 내 다중 스크레이프의 캐시 공유; - 공식/재계산: Gauge 합계 4 + 8 + 3 + 1 = 16; 수정 전 15초당 16 ÷ 15 ≈ 1.07 쿼리/s(스크레이퍼 1개), 수정 후 2 ÷ 5 = 0.4 쿼리/s 고정; 15초 창 최대 갱신 15 ÷ 5 = 3회 → 3 × 2 = 6 쿼리/15초; - 신뢰도/한계: 쿼리 수는 코드 기준 확정, 지연 / DB 부하는 미측정, `COMPLETED` / `work_stage` 인덱스 미추가로 GROUP BY 스캔 잔존, 5초 staleness; - 연결: 관측 경로의 DB 비용은 [capacity-model](../02-decisions/capacity-model.md) §7, 스크레이프 폭주 대응은 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.3; ## 한계 (정직하게)
 
 1. **실측 스크레이프 부하 미측정**
    - 근거: 코드 감사와 쿼리 수 계산

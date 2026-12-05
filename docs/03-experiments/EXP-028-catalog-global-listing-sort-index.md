@@ -34,6 +34,15 @@ The no-keyword plan changes from `Parallel Seq Scan on product` + top-N `Sort` t
 
 The index occupied **9,352 kB** for 100k synthetic products. This is storage only; insert/update maintenance cost was not measured
 
+## 근거 보강
+
+- 주장/결정: ordering expression에 맞춘 two-key B-tree가 global listing plan을 `Parallel Seq Scan`+top-N sort에서 `Index Scan`으로 바꾸고 median `5.2–7.8×` 단축
+- 측정 환경/표본: macOS arm64, Colima PostgreSQL `18.6` 단일 세션, Product 100,000 / Seller 100, query당 3회 직렬 반복 후 median [min–max], warm cache, 동시 부하 0
+- 가정/가설: 균일 seller 분포 / warm cache에서 expression index 이득이 유지된다는 가설, skew / 동시 트래픽 미검증
+- 공식/재계산: `277.666 / 35.717 = 7.77×`, `241.486 / 31.816 = 7.59×`, `238.280 / 45.883 = 5.19×`; index `9,352 kB ≈ 9.1 MiB` for 100k rows
+- 신뢰도/한계: SQL 실행 시간이며 HTTP latency 아님, insert/update 유지비 / production skew / write throughput 미측정
+- 참조: [capacity-claim-register](../02-decisions/capacity-claim-register.md) 쿼리 지연 근거, 용량 주장 미등록
+
 ## Interpretation and limits
 
 - The exact two-key B-tree matches the established ordering contract
