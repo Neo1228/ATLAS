@@ -56,7 +56,7 @@ Poll count와 claimed/processed count, duration만으로 작업 부재와 오래
 
 ## 검증 상태
 
-- worker 증거: `LocationReservationWorker`, `OrderInventoryRecoveryWorkerTest`, `CheckoutFinalizationWorker`
+- worker 증거: `LocationReservationWorker`, `OrderInventoryRecoveryWorkerTest`, `CheckoutFinalizationWorker`, `LocationRestockWorker`
 
 - V73 index query plan: `측정`(EXP-057, 5회 median, 4.174→0.049 ms)
 - V74 cancel age query: `측정`(20.163→19.114 ms, 5.2–12.5%)
