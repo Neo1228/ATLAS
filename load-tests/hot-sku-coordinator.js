@@ -14,6 +14,7 @@ const COORDINATOR_URLS = __ENV.COORDINATOR_URLS;
 // 분산 generator마다 고유 주문·Idempotency-Key를 만들기 위한 식별자. 단일 실행은 0.
 const GENERATOR_ID = Number(__ENV.GENERATOR_ID || '0');
 const COORDINATOR_TOKEN = __ENV.ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN;
+const CALLBACK_URL = __ENV.CALLBACK_URL;
 const INVENTORY_BASE_URL = __ENV.INVENTORY_LOCATION_BASE_URL;
 const INVENTORY_TOKEN = __ENV.INVENTORY_LOCATION_SERVICE_TOKEN;
 const LOCATION_ID = __ENV.FULFILLMENT_LOCATION_ID;
@@ -22,7 +23,7 @@ const RUN_ID = __ENV.RUN_ID;
 const STOCK = Number(__ENV.STOCK || '100');
 const RATE = Number(__ENV.RATE || '100');
 const DURATION = __ENV.DURATION || '20s';
-const PRE_VUS = 300;
+const PRE_VUS = Number(__ENV.PRE_VUS || '300');
 const MAX_VUS = Number(__ENV.MAX_VUS || '3000');
 const SUMMARY_FILE = __ENV.SUMMARY_FILE;
 // 1이면 202 응답 뒤 workflow가 terminal이 될 때까지 polling한다. 기본은 submit 처리량 측정.
@@ -63,6 +64,7 @@ if (!Number.isSafeInteger(MAX_VUS) || MAX_VUS < 1) throw new Error('MAX_VUS must
 if (!/^\d+(s|m)$/.test(DURATION)) throw new Error('DURATION must look like 20s or 1m');
 
 const coordinatorHeaders = { 'X-Atlas-Service-Token': COORDINATOR_TOKEN, 'Content-Type': 'application/json' };
+const callbackHeaders = CALLBACK_URL ? { 'X-Reservation-Callback-Url': CALLBACK_URL } : {};
 const inventoryHeaders = { 'X-Atlas-Service-Token': INVENTORY_TOKEN, 'Content-Type': 'application/json' };
 
 const STATUS_CODES = [0, 200, 201, 202, 400, 401, 403, 404, 408, 409, 422, 429, 500, 502, 503, 504];
@@ -165,7 +167,7 @@ export default function (seed) {
   });
   const target = COORDINATOR_TARGETS[(__VU + __ITER) % COORDINATOR_TARGETS.length];
   const response = http.post(target, body, {
-    headers: { ...coordinatorHeaders, 'Idempotency-Key': `${RUN_ID}-g${GENERATOR_ID}-${__VU}-${__ITER}` },
+    headers: { ...coordinatorHeaders, ...callbackHeaders, 'Idempotency-Key': `${RUN_ID}-g${GENERATOR_ID}-${__VU}-${__ITER}` },
     tags: { phase: 'measure', operation: 'coordinator-submit' },
   });
   (statusCounters.get(response.status) || otherStatus).add(1);
