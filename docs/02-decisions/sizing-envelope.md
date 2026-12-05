@@ -191,7 +191,7 @@ thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 �
 | `S3` flash sale | 2,000/s offered, 60초, stock 1,000, 5초 polling | admitted 1,000 burst |
 | `S4` 원장 | 392k seller, 9.7M row, batch window | RPS 미해당 |
 
-- `S2`의 50 TPS는 `S1`의 DAU에서 미도출 `S1`의 0.02 주문/DAU로 50 TPS를 만들려면 DAU 약 216,000,000 필요
+- `S2`의 50 TPS는 `S1`의 DAU에서 미도출 `S1`의 0.02 주문/DAU로 50 TPS를 만들려면 DAU 약 216,000,000 필요량
 - Tier 표의 TPS는 `S2` 캠페인 예산, 표의 읽기 RPS는 `S1`/`S2` 중 명시한 쪽. 같은 표에서 두 시나리오 혼합 금지
 
 ### 8.2 프로필
@@ -219,6 +219,6 @@ batch requests per interval = ceil(workflow 수 ÷ 100)
 
 ### 8.4 적용
 
-- 각 실험·ADR은 `capacity-claim-register.md`의 행 ID로 시나리오·프로필 명시
+- 각 실험 / ADR은 `capacity-claim-register.md`의 행 ID로 시나리오 / 프로필 명시
 - RPS/TPS/서버 스펙을 새로 쓰면 8.1–8.3의 입력·공식을 같은 절에 기재
 - 측정이 아닌 값은 `추정`으로 표시

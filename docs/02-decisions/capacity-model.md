@@ -159,7 +159,7 @@ hit_ratio = blks_hit / (blks_hit + blks_read)
 | 시나리오 | `S1` 일상, `S2` 캠페인, `S3` flash, `S4` 원장, `S0` 기능 |
 | 프로필 | `P0`–`P5`, [sizing-envelope](sizing-envelope.md) 8.2 |
 | 수치 | RPS, TPS, p50/p95/p99, 완료/거절/드롭 |
-| 공식 | `C=λ×L`, `Cores=λ÷(TPC×U)`, VU·연결·outbox 식 |
+| 공식 | `C=λ×L`, `Cores=λ÷(TPC×U)`, VU / 연결 / outbox 식 |
 | 스펙 | vCPU, 메모리, DB `max_connections`, Hikari, k6 |
 | 신뢰도 | 측정, 추정, 목표, 참조 |
 
