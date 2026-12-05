@@ -23,7 +23,6 @@
 | REF-133 | [Dean / Barroso, The Tail at Scale](https://research.google/pubs/the-tail-at-scale/) | tail-tolerant, hedged request, fan-out tail 관리 | read p99 정책 |
 | REF-134 | [Stripe, Webhook best practices](https://docs.stripe.com/webhooks/best-practices), [GitHub, Webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/handling-webhook-deliveries) | signature 검증, 2xx deadline, 재전송 계약 | reservation webhook |
 
-
 ### 2.1 추가 기준
 
 - [Netflix Performance Under Load](https://netflixtechblog.com/performance-under-load-3e6fa9a60581): Little's Law 기반 adaptive concurrency limit. 정적 permit만으로는 부하 변화에 대응 불가
