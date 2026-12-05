@@ -24,11 +24,11 @@
 
 ## 근거 보강
 
-- **주장**: 다섯 도메인 일반 CRUD는 JPA entity와 `JpaRepository`, PostgreSQL lock·atomic update·sequence 경로만 module-private `JdbcTemplate`/native query, schema는 Flyway 단독 소유와 `ddl-auto=validate` 검증
-- **측정 환경/표본**: PostgreSQL/Testcontainers 통합 테스트에서 현재 JPA mapping과 `ddl-auto=validate` 통과. PostgreSQL 이미지 버전, 반복 수, 표본 row 수는 문서 내 미기재 → 미측정
-- **가정/가설**: 단순 CRUD의 JPA mapping 비용이 SQL·row mapping 반복 제거 이득보다 작다는 가설. JdbcTemplate 대비 처리량·지연 비교 측정은 부재
-- **공식/재계산**: 용량 공식 미해당. 검증 범위는 schema 일치(`validate`)이며 처리량·지연 수치 부재
-- **신뢰도/한계**: 테스트 통과 근거의 기능·계약 수준. production database, isolation, operation/performance 보장 미해당, JPA 적용의 성능 개선 증거도 미해당
+- **주장**: 다섯 도메인 일반 CRUD는 JPA entity와 `JpaRepository`, PostgreSQL lock / atomic update / sequence 경로만 module-private `JdbcTemplate`/native query, schema는 Flyway 단독 소유와 `ddl-auto=validate` 검증
+- **측정 환경/표본**: PostgreSQL/Testcontainers 통합 테스트에서 현재 JPA mapping과 `ddl-auto=validate` 통과; PostgreSQL 이미지 버전, 반복 수, 표본 row 수는 문서 내 미기재 → 미측정
+- **가정/가설**: 단순 CRUD의 JPA mapping 비용이 SQL / row mapping 반복 제거 이득보다 작다는 가설; JdbcTemplate 대비 처리량 / 지연 비교 측정은 부재
+- **공식/재계산**: 용량 공식 미해당; 검증 범위는 schema 일치(`validate`)이며 처리량 / 지연 수치 부재
+- **신뢰도/한계**: 테스트 통과 근거의 기능 / 계약 수준; production database, isolation, operation/performance 보장 미해당, JPA 적용의 성능 개선 증거도 미해당
 - **정본 링크**: [capacity-claim-register](../capacity-claim-register.md) §5 용량 주장 미등록, 상위 결정 [ADR-0002](ADR-0002-runtime-technology-review.md), [ADR-0003](ADR-0003-gradle-module-boundaries.md)
 
 ## 결과와 한계

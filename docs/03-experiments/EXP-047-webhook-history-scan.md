@@ -65,14 +65,7 @@ CREATE INDEX paypal_webhook_retry_history_recorded_idx
 
 ## 근거 보강
 
-- 주장: `COALESCE` 술어로 24시간 요약이 Seq Scan, 생성 컬럼 `recorded_at` + `(recorded_at, outcome)` 인덱스로 2,705 → 31 버퍼.
-- 측정 환경/표본: 로컬 PostgreSQL 18.6, `paypal_webhook_retry_attempt_history` 200,000행, `EXPLAIN (ANALYZE, BUFFERS)`, 워밍 캐시, 반복 n 미기재.
-- 가정: 24시간 창 해당 행 수가 전체의 일부, 이력 테이블 append-only, 생성 컬럼 8바이트/행.
-- 공식/재계산: 버퍼 감소 2,705 ÷ 31 ≈ 87.3배. 저장 공간 8 B × 200,000 = 1,600,000 B ≈ 1.53 MiB. 전체 행당 버퍼 2,705 ÷ 200,000 ≈ 0.014.
-- 신뢰도/한계: 첫 번째 쿼리만 측정, 두 번째 `COUNT(*) FILTER` 전체 스캔 잔존, 단일 노드·워밍 캐시.
-- 연결: 인덱스·버퍼 지표는 [capacity-model](../02-decisions/capacity-model.md) §7, 이력 테이블 성장은 같은 문서 §7 저장소.
-
-## 한계 (정직하게)
+- 주장: `COALESCE` 술어로 24시간 요약이 Seq Scan, 생성 컬럼 `recorded_at` + `(recorded_at, outcome)` 인덱스로 2,705 → 31 버퍼; - 측정 환경/표본: 로컬 PostgreSQL 18.6, `paypal_webhook_retry_attempt_history` 200,000행, `EXPLAIN (ANALYZE, BUFFERS)`, 워밍 캐시, 반복 n 미기재; - 가정: 24시간 창 해당 행 수가 전체의 일부, 이력 테이블 append-only, 생성 컬럼 8바이트/행; - 공식/재계산: 버퍼 감소 2,705 ÷ 31 ≈ 87.3배; 저장 공간 8 B × 200,000 = 1,600,000 B ≈ 1.53 MiB; 전체 행당 버퍼 2,705 ÷ 200,000 ≈ 0.014; - 신뢰도/한계: 첫 번째 쿼리만 측정, 두 번째 `COUNT(*) FILTER` 전체 스캔 잔존, 단일 노드 / 워밍 캐시; - 연결: 인덱스 / 버퍼 지표는 [capacity-model](../02-decisions/capacity-model.md) §7, 이력 테이블 성장은 같은 문서 §7 저장소; ## 한계 (정직하게)
 
 1. **2쿼리 중 첫 번째만 수정**
    - `summary()`의 두 번째 쿼리(`paypal_webhook_retry` 전체 `COUNT(*) FILTER`)는 여전히 전체 스캔

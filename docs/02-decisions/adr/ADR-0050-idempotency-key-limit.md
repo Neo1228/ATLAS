@@ -54,11 +54,11 @@
 
 ## 근거 보강
 
-- 주장: checkout 생성·reconcile·cancel 세 진입점의 Idempotency-Key 상한을 221자로 단일화하고, 222자 이상 키는 생성 시점 400 `INVALID_REQUEST`로 거절
+- 주장: checkout 생성 / reconcile / cancel 세 진입점의 Idempotency-Key 상한을 221자로 단일화하고, 222자 이상 키는 생성 시점 400 `INVALID_REQUEST`로 거절
 - 측정 환경/표본: 로컬 개발 DB와 `CheckoutBehaviorTest` 경계 시험 2건(221자 수용, 222자 거절), 운영 DB 표본 미측정, 부하 측정 미해당
 - 가정: 222~256자 기존 checkout 키 0건(로컬 확인, 운영 미확인), 내부 suffix 부착 키 전량 221자 이하
 - 공식/재계산: 상한 초과 구간 `256 − 221 = 35자`(222~256자 35개 값); `stableRequestId` 38자 = UUID 36자 + 2자; 컬럼 여유 34자는 본문과 일치, 용량 공식 미해당
-- 신뢰도/한계: 코드·테스트 근거, 운영 데이터 미확인, 128자 초과 키 표본 0건은 로컬 한정; 256 상향 시 컬럼 폭 충돌
+- 신뢰도/한계: 코드 / 테스트 근거, 운영 데이터 미확인, 128자 초과 키 표본 0건은 로컬 한정; 256 상향 시 컬럼 폭 충돌
 - 정본: [capacity-model](../capacity-model.md) §11 기록 형식, 용량 주장 부재로 [capacity-claim-register](../capacity-claim-register.md) 등록 대상 제외
 
 ## 한계

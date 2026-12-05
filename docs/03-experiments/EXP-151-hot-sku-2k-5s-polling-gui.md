@@ -80,7 +80,7 @@
 - 측정 환경/표본: commit `cc187a88`, 2 generators, `K6_MEM_LIMIT=6g`, app 3 CPU, Hikari 10, stock 1,000, Redis gate; 공식 `JFR=0` 1회 + `JFR=1` 교차 1회, 오염 실행 2회 제외
 - 가정/가설: 완료 요청 대부분이 gate 409이고 실제 주문 workflow는 1,000건이라는 해석 가정 — 2,000/s 주문 쓰기 처리량 아님
 - 공식/재계산: dropped `1,165 / 120,000 = 0.97%`; 완료율 `1,976.4 / 2,000 = 98.8%`; 409 비중 `117,838 / 118,838 = 99.2%`; 앱 CPU max `171 / 300 = 57%`
-- 신뢰도/한계: 같은 commit A/B 부재·회차와 호스트 부하 차이로 EXP-150 대비 개선의 코드 귀속 불가, webhook·batch status 경로 제외
+- 신뢰도/한계: 같은 commit A/B 부재 / 회차와 호스트 부하 차이로 EXP-150 대비 개선의 코드 귀속 불가, webhook / batch status 경로 제외
 - 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law, [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
 
 ## 한계

@@ -103,11 +103,11 @@ psql -X -v ON_ERROR_STOP=1 -d atlas_id_bench \
 ## 근거 보강
 
 - 주장/결정: 이 작업부하에서 UUIDv7 PK의 부모 PK 인덱스가 UUIDv4보다 27.9% 작고 부모 삽입 중앙값은 사실상 동일, 소유자 결정 UUIDv7 채택의 측정 근거
-- 측정 환경/표본: macOS 27.2 arm64 11 CPU/18GiB, Docker Engine `29.5.2` 4 CPU/9.69GiB, PostgreSQL `18.6` `shared_buffers=128MB`; 부모 100,000·자식 200,000, 삽입·조회 각 5회 무작위 순서
-- 가정/가설: ID 생성·커밋 비용 제외, 단일 세션 비동시, 자식 참조 분포 동일 — 물리 저장·인덱스 비용 차이가 삽입 시간 차이를 지배한다는 가설
+- 측정 환경/표본: macOS 27.2 arm64 11 CPU/18GiB, Docker Engine `29.5.2` 4 CPU/9.69GiB, PostgreSQL `18.6` `shared_buffers=128MB`; 부모 100,000 / 자식 200,000, 삽입 / 조회 각 5회 무작위 순서
+- 가정/가설: ID 생성 / 커밋 비용 제외, 단일 세션 비동시, 자식 참조 분포 동일 — 물리 저장 / 인덱스 비용 차이가 삽입 시간 차이를 지배한다는 가설
 - 공식/재계산: 부모 인덱스 `(4,407,296 − 3,178,496) / 4,407,296 = 27.9%`; 합산 저장 `(71,991,296 − 70,713,344) / 71,991,296 = 1.8%`; 합산 처리량 `(184,479.5 − 183,503.1) / 184,479.5 = 0.5%`
-- 신뢰도/한계: 5회 원시 편차 큼, `data-lake-lab` 동시 실행으로 자원 경합 여부 미확정, 단건 조회·동시 부하·WAL/checkpoint·실제 JPA 생명주기 미측정
-- 참조: [capacity-model](../02-decisions/capacity-model.md) §1 단위·§4 TPC, [capacity-claim-register](../02-decisions/capacity-claim-register.md)
+- 신뢰도/한계: 5회 원시 편차 큼, `data-lake-lab` 동시 실행으로 자원 경합 여부 미확정, 단건 조회 / 동시 부하 / WAL/checkpoint / 실제 JPA 생명주기 미측정
+- 참조: [capacity-model](../02-decisions/capacity-model.md) §1 단위 / §4 TPC, [capacity-claim-register](../02-decisions/capacity-claim-register.md)
 
 ## 해석과 한계
 

@@ -123,8 +123,8 @@ String returnPath = attempt.getCheckoutId() == null
 ## 근거 보강
 
 - 주장: 판매자 이행 API 식별자 공백 4건을 계약 수정으로 해소하고, 성능 문제와 분리
-- 측정 환경/표본: 저장소 HEAD 정적 조사, `git grep 'SELECT order_item_id'` 기준 통합 테스트 15개 파일·24개 호출(전체 25개 중 1개는 운영 repository), 본문 기재 3곳과 불일치, 런타임 표본 미측정
+- 측정 환경/표본: 저장소 HEAD 정적 조사, `git grep 'SELECT order_item_id'` 기준 통합 테스트 15개 파일 / 24개 호출(전체 25개 중 1개는 운영 repository), 본문 기재 3곳과 불일치, 런타임 표본 미측정
 - 가정: 판매자 HTTP만으로 첫 이행 호출 불가 — 테스트의 JDBC 우회를 API 부재 근거로 사용, 실제 판매자 트래픽 로그 미확인
 - 공식/재계산: 용량 공식 미해당(계약 공백), 정량 지표는 결함 4건과 테스트 파일 수
-- 신뢰도/한계: 코드 읽기·통합 테스트 근거, 운영 API 호출 로그·판매자 행동 표본 미측정; 페이지네이션 방언 5종 등 잔여 공백
+- 신뢰도/한계: 코드 읽기 / 통합 테스트 근거, 운영 API 호출 로그 / 판매자 행동 표본 미측정; 페이지네이션 방언 5종 등 잔여 공백
 - 정본: 용량 주장 부재로 [capacity-claim-register](../capacity-claim-register.md) 등록 대상 제외, 측정 라벨은 [capacity-model](../capacity-model.md) §11

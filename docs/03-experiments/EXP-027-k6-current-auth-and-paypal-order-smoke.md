@@ -72,11 +72,11 @@
 
 ## 근거 보강
 
-- 주장/결정: `checkout-only` 1초 smoke에서 iteration 2/2 완료, 오류·dropped 0, PayPal 요청 0 — 인증·checkout 경로 정합 확인이 목적이며 처리량 주장 아님
-- 측정 환경/표본: K6 `2.3.0` `one-seller`/`checkout-only`, `1 session/s × 1s`, SKU 재고 2, 실제 시작 iteration 2, n=1·반복 0회
-- 가정/가설: 1초 correctness smoke만 확인, 지속 부하·용량 가설 미설정
+- 주장/결정: `checkout-only` 1초 smoke에서 iteration 2/2 완료, 오류 / dropped 0, PayPal 요청 0 — 인증 / checkout 경로 정합 확인이 목적이며 처리량 주장 아님
+- 측정 환경/표본: K6 `2.3.0` `one-seller`/`checkout-only`, `1 session/s × 1s`, SKU 재고 2, 실제 시작 iteration 2, n=1 / 반복 0회
+- 가정/가설: 1초 correctness smoke만 확인, 지속 부하 / 용량 가설 미설정
 - 공식/재계산: `2 checkout / 1s = 2/s`는 단순 비율, 측정 HTTP RPS `4.9856`과 불일치, 안정 처리량 환산 불가
-- 신뢰도/한계: 1회 1초 smoke로 지속 부하·RPS/TPS·SLO 근거 미해당, PayPal Sandbox E2E(Issue #254/PR #262)는 별도 correctness 근거이며 처리량 무관
+- 신뢰도/한계: 1회 1초 smoke로 지속 부하 / RPS/TPS / SLO 근거 미해당, PayPal Sandbox E2E(Issue #254/PR #262)는 별도 correctness 근거이며 처리량 무관
 - 참조: 용량 주장 미등록([capacity-claim-register](../02-decisions/capacity-claim-register.md)), [capacity-model](../02-decisions/capacity-model.md) 산정 대상 외
 
 ## 제한 및 이력

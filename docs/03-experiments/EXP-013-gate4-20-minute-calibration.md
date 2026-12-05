@@ -131,7 +131,7 @@ docker compose exec -T postgres dropdb -U atlas atlas_gate4
 - 측정 환경/표본: Windows 10 + Docker Desktop Linux `29.7.2`, CPU 4개/RAM `4,109,647,872`바이트, PostgreSQL `18.6`, k6 `2.3.0`; 프로필별 10분 1회, 사전 60초, 반복 0회(n=1)
 - 가정/가설: 세션 도착 간격 `360ms`가 세션 p95 `57–100ms`보다 길어 고정 VU 1개로 충분하다는 가설, test provider 즉시 success 가정
 - 공식/재계산: `preAllocatedVUs = ceil(2.7778 × 0.09756) = 1`; 도착 간격 `1 / 2.7778 = 360ms`; 기준 구성 dropped `6 / 1,661 = 0.36%`
-- 신뢰도/한계: 실측 1회·공유 자원 진단, provider network latency·unknown result·2×/4× matrix·queue polling delay 미실행으로 경합 프로필 추론 불가
+- 신뢰도/한계: 실측 1회 / 공유 자원 진단, provider network latency / unknown result / 2×/4× matrix / queue polling delay 미실행으로 경합 프로필 추론 불가
 - 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law, [sizing-envelope](../02-decisions/sizing-envelope.md), [external-capacity-review](../02-decisions/external-capacity-review.md)
 
 ## 해석과 한계

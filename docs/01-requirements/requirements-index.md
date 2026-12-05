@@ -642,10 +642,10 @@ Q-006 관련 기록:
 ## 근거 보강
 
 - 주장: Q-008 부하 계약은 단일 노드 데모 목표 — 세션 10/s(약 60 HTTP RPS), 버스트 3배 60초, 읽기 p95/p99 100/300 ms, checkout 300/1,000 ms, 결제 제출 p95 1.5초, 오류 예산 0.5%, oversell 0, 한 Seller-SKU join 50/s
-- 측정 환경: report-only, 근거 실험 EXP-033(원격 러너)·037·038(개발 머신)·085·090, concurrency·test environment·data shape는 미정, 목표값 직접 재측정 부재
-- 가정/가설: 10,000 session/60분 = 2.78 session/s, 2×·4× = 5.56·11.11 session/s, 세션 10/s → 60 RPS는 세션당 HTTP 6건 가정, SLO·RPS·p95/p99 목표는 운영 약속이 아닌 가정
+- 측정 환경: report-only, 근거 실험 EXP-033(원격 러너) / 037 / 038(개발 머신) / 085 / 090, concurrency / test environment / data shape는 미정, 목표값 직접 재측정 부재
+- 가정/가설: 10,000 session/60분 = 2.78 session/s, 2× / 4× = 5.56 / 11.11 session/s, 세션 10/s → 60 RPS는 세션당 HTTP 6건 가정, SLO / RPS / p95/p99 목표는 운영 약속이 아닌 가정
 - 공식/재계산: `10,000 ÷ 3,600 = 2.78`, `2.78 × 2 = 5.56`, `2.78 × 4 = 11.11`, `10 × 6 = 60 RPS`, 버스트 `10 × 3 = 30 session/s`(60초), 전부 입력 가정에서 유도된 값이며 측정 아님
-- 신뢰도: 목표(가정), 합격 SLO·처리 용량 목표에서 제외, oversell 0·join 50/s는 목표값이며 실측 아님, 시나리오 `S1`(DAU 100,000, 463 RPS)·`S2`(5,000 RPS, 50 TPS)와 다른 축이므로 같은 표 비교 금지
+- 신뢰도: 목표(가정), 합격 SLO / 처리 용량 목표에서 제외, oversell 0 / join 50/s는 목표값이며 실측 아님, 시나리오 `S1`(DAU 100,000, 463 RPS) / `S2`(5,000 RPS, 50 TPS)와 다른 축이므로 같은 표 비교 금지
 - 링크: [capacity-claim-register.md](../02-decisions/capacity-claim-register.md), [capacity-model.md](../02-decisions/capacity-model.md) §2, [sizing-envelope.md](../02-decisions/sizing-envelope.md) §2–§3.1, [ADR-0084](../02-decisions/adr/ADR-0084-checkout-ttl-authorize-slo-and-load-contract.md)
 
 <a id="business-rules-and-domain-invariants"></a>

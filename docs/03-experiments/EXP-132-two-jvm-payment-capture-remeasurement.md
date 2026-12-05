@@ -99,14 +99,7 @@ n = 100 / BEFORE 1회 / AFTER 2회. 호스트 전체 측정 잠금 아래에서 
 
 ## 근거 보강
 
-- **주장/결정**: OS process JVM 2대, 공유 PostgreSQL, bootJar 조건에서 #798 claim이 capture 중복을 196건 → 100건으로 차단, ID별 정확히 1건. authorize 중복(198/199건)은 범위 밖.
-- **측정 환경/표본**: 호스트 프로세스 JVM 2대(18681/18682), PostgreSQL 18.6 컨테이너 1개(18632), loopback counting stub(authorize 50ms·capture 80ms 고정), BEFORE 1회·AFTER 2회, arm당 100 operation, 시작·끝 load1 기록.
-- **가정**: barrier와 고정 stub 지연으로 두 반환 요청 겹침 window 일정화. BEFORE 중복은 확률적(EXP-118 113/112건)이라 이번 96/100은 구성 효과, 실제 PayPal 멱등·금전 동작은 범위 밖.
-- **공식/재계산**: capture 호출 ÷ operation = 196 ÷ 100 = 1.96건(BEFORE) → 100 ÷ 100 = 1.00건(AFTER), 중복 ID = 96/100 = 96%. authorize 호출 = 198/199건 ≈ 1.98/1.99건 per operation, p50 271.9/282.2ms는 참고값.
-- **신뢰도/한계**: measured(100 operation × 3 arm), 호출 계수 correctness 실험이며 latency·throughput 주장 범위 밖. 단일 호스트·단일 PG, rolling upgrade·old/new jar 혼합 미시험.
-- **연결**: 시나리오·프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 동시성·연결 예산 공식 [capacity-model](../02-decisions/capacity-model.md).
-
-## 한계
+- **주장/결정**: OS process JVM 2대, 공유 PostgreSQL, bootJar 조건에서 #798 claim이 capture 중복을 196건 → 100건으로 차단, ID별 정확히 1건; authorize 중복(198/199건)은 범위 밖; - **측정 환경/표본**: 호스트 프로세스 JVM 2대(18681/18682), PostgreSQL 18.6 컨테이너 1개(18632), loopback counting stub(authorize 50ms / capture 80ms 고정), BEFORE 1회 / AFTER 2회, arm당 100 operation, 시작 / 끝 load1 기록; - **가정**: barrier와 고정 stub 지연으로 두 반환 요청 겹침 window 일정화; BEFORE 중복은 확률적(EXP-118 113/112건)이라 이번 96/100은 구성 효과, 실제 PayPal 멱등 / 금전 동작은 범위 밖; - **공식/재계산**: capture 호출 ÷ operation = 196 ÷ 100 = 1.96건(BEFORE) → 100 ÷ 100 = 1.00건(AFTER), 중복 ID = 96/100 = 96%; authorize 호출 = 198/199건 ≈ 1.98/1.99건 per operation, p50 271.9/282.2ms는 참고값; - **신뢰도/한계**: measured(100 operation × 3 arm), 호출 계수 correctness 실험이며 latency / throughput 주장 범위 밖; 단일 호스트 / 단일 PG, rolling upgrade / old/new jar 혼합 미시험; - **연결**: 시나리오 / 프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 동시성 / 연결 예산 공식 [capacity-model](../02-decisions/capacity-model.md); ## 한계
 
 - stub은 loopback이며 실제 PayPal Sandbox의 멱등, 금전 동작은 재현 범위 밖. 이 실험은 호출 수와 최종 상태만 세고, 실제 자금 이동은 범위 밖
 - BEFORE 1회, AFTER 2회. BEFORE의 중복은 확률적이므로 100건이면 재현 실패로 보고 재실행

@@ -71,11 +71,11 @@
 ## 근거 보강
 
 - 주장: 위치 호출 동시 상한을 기본 0(미적용) 옵트인으로 두고, 권장값 20으로 30/s 포화 차단
-- 측정 환경/표본: EXP-109 bootJar·JVM `-Xmx1g`, 세션 8/s·카탈로그 20/s 40초, 전체 칸 n=2~3(표 셀 3/3)
+- 측정 환경/표본: EXP-109 bootJar / JVM `-Xmx1g`, 세션 8/s / 카탈로그 20/s 40초, 전체 칸 n=2~3(표 셀 3/3)
 - 가정: 고정 5초 서비스 시간이 운영 지연 상한, 상한 초과 호출은 전송 전 거절로 재시도 비용 0
-- 공식/재계산: W=2초 기준 in-flight 10/s 20·20/s 40·40/s 80, 20/s는 Tomcat 40과 일치·40/s는 2배; 상한 20은 Tomcat 40의 절반
-- 신뢰도/한계: 20/s·30/s 칸 거절 계수기 미수집, 표 셀 3/3과 전체 n=2~3의 혼재, 다중 인스턴스 상한 N배
-- 정본: [capacity-model](../capacity-model.md) §3·§11, [external-capacity-review](../external-capacity-review.md) §4.3, [capacity-claim-register](../capacity-claim-register.md) ADR-0099 행
+- 공식/재계산: W=2초 기준 in-flight 10/s 20 / 20/s 40 / 40/s 80, 20/s는 Tomcat 40과 일치 / 40/s는 2배; 상한 20은 Tomcat 40의 절반
+- 신뢰도/한계: 20/s / 30/s 칸 거절 계수기 미수집, 표 셀 3/3과 전체 n=2~3의 혼재, 다중 인스턴스 상한 N배
+- 정본: [capacity-model](../capacity-model.md) §3 / §11, [external-capacity-review](../external-capacity-review.md) §4.3, [capacity-claim-register](../capacity-claim-register.md) ADR-0099 행
 
 ## 결과와 한계
 
