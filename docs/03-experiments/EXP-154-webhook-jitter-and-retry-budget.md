@@ -55,6 +55,15 @@
   - attempt 1 full jitter가 0~1초 범위
   - 실패 10건·budget 1건에서 1 RETRY, 9 DEFER, attempts 미증가
 
+## 근거 보강
+
+- 주장/결정: claim size `20→200`으로 delivery p95가 `50.58s→1.24s`로 감소, retry·jitter·budget 경로는 attempts 0으로 미실행
+- 측정 환경/표본: `2,000/s` 60초, stock 1,000, app 4 CPU, PG 2 CPU, VM 10 vCPU, k6 6GiB 2 generators, outbox 1,000; clean delivery 1회, fault run 미실행
+- 가정/가설: 개선 원인이 full jitter가 아니라 claim size라는 가설 — `1,000 / 20 = 50` poll 대 `1,000 / 200 = 5` poll
+- 공식/재계산: p95 `50.58 / 1.235 = 41×`; retry budget `max(1, ceil(200 × 0.1)) = 20`; backoff 상한 `min(60s, 1s × 2^(attempt-1))`
+- 신뢰도/한계: submit dropped `1,760`·p95 `486.4ms`는 app CPU `406%` 포화 결과로 delivery와 독립, jitter 분포·budget 초과·DEAD end-to-end 미측정
+- 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law, [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md)
+
 ## 한계
 
 - retry fault sink에서 jitter 분포, budget 초과, 최종 DEAD를 end-to-end 미측정

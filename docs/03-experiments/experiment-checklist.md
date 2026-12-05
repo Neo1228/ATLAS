@@ -143,3 +143,12 @@
 - [ ] SLO: p50/p95/p99, error budget burn rate를 같은 window로 기록
 - [ ] tail: hedged request는 idempotent read에 한정, write hedging 0
 - [ ] 상세: [external-capacity-review](../02-decisions/external-capacity-review.md)
+
+## 9. 근거 보강
+
+- [ ] 수치마다 측정/추정/가정/목표 라벨
+- [ ] 환경: VM/컨테이너, 버전, 데이터 규모, 표본 n, 반복
+- [ ] 가설: 입력 가정, 민감도, 반증 조건
+- [ ] 공식: 재계산 가능한 식과 대입값
+- [ ] 한계: 미측정 경로, 일반화 금지 범위
+- [ ] 상세: [evidence-audit](../00-governance/evidence-audit.md)

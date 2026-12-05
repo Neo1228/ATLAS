@@ -58,6 +58,15 @@
 - 다만 `JdbcPayPalBalanceReportStore`를 프록시 없이 만드는 기존 통합 테스트는 원자성 증명 불가(아래 후속)
 - 결론: Batch 청크 재시작 절감 시간은 최악 약 4초 이하, 실패 시 잔존 상태 0건, 도입 근거 부재
 
+## 근거 보강
+
+- **주장/결정**: 9,999행 가져오기 중앙값 2,119ms(913~3,579ms, n=5), 중간 실패 시 잔존 0건, 같은 보고서 재업로드 행 증가 0건, Spring Batch 도입 근거 부재(ADR-0096).
+- **측정 환경/표본**: Apple Silicon Mac + Colima VM, PostgreSQL 18.6 Testcontainers, 합성 CSV(9,999행 518,147바이트, 10 MiB 한도 약 5%), 호스트 load average 9~30. 9,999행 n=5(별도 gradle·컨테이너·JVM), 10/1,000/5,000행 각 n=1, 실패 주입 n=1.
+- **가정**: 합성 CSV(전 행 `Sale`, `Record ID` 상이), 일치 후보 조회 mock, 실제 PayPal 행 구성(수수료 행·다중 통화) 미반영, 호스트 부하 변동으로 시간은 맥락값, 힙 차는 거친 값.
+- **공식/재계산**: 처리량 = 9,999행 ÷ 2.119초 ≈ 4,719행/s, 행당 ≈ 0.212ms, 행당 크기 = 518,147 ÷ 9,999 ≈ 51.8바이트. 한도 10,000행 환산 시 약 2.12초, Batch 청크 재시작 절감 상한은 최대 3.579초.
+- **신뢰도/한계**: measured(단일 호스트, n=5), 부하 높은 호스트에서 시간 신뢰도 제한, 실패 주입 한 지점·n=1, 동시 업로드 경쟁 범위 밖, Spring Batch 미설치. RPS/TPS 주장 미해당(`S4`/`P5`).
+- **연결**: 시나리오·프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), DB 시간·연결 예산 공식 [capacity-model](../02-decisions/capacity-model.md).
+
 ## 한계
 
 - 합성 CSV

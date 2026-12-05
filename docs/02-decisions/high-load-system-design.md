@@ -200,3 +200,12 @@ direct app median 10.60 ms / p90 18.13 ms
 - 처리량 배수 — 세션 후반 측정은 호스트 과부하(load average 15.9/11코어)로 절대값 신뢰 불가
   - 상대 비교도 같은 시점끼리만 유효
 - 3, 4, 5단계의 효과 — 미구현으로 측정 사례 0건
+
+## 근거 보강
+
+- 주장: 요청 1건 순수 서버 처리 9.01 ms(프레임워크 3.43 + 카탈로그 1.61 + 항목 3.97), DB 쿼리 0.08 ms로 병목 아님, 읽기 모델 buffer 1,132 → 103, edge HIT 0.76 ms
+- 측정 환경: 단일 호스트 로컬, 워밍업 후 60회 중앙값(limit=100), 2M 상품/4M SKU, 640 VU 부하, edge cache는 100회 동일 key HIT와 20개 동시 cold miss, gzip 91 KiB → 6.6 KiB
+- 가정/가설: 항목 3.97 ms 중 2.68 ms 미규명, 운영 traffic의 cache hit ratio와 stale 가격 민원 미측정, TTL 1초·`s-maxage=1`은 시간 의존 가격 필드 전제
+- 공식/재계산: 고정 오버헤드 `300 RPS × 3.92 ms = 1.17 코어초/초` = 2코어의 59%, edge 배수 10.60 ÷ 0.76 ≈ 13.9배, buffer 1,132 ÷ 103 ≈ 11.0배, gzip 91 ÷ 6.6 ≈ 13.8배, 항목 40 µs × 100 = 4.0 ms(표 3.97 ms와 0.03 ms 차)
+- 신뢰도: 측정(로컬 단일 호스트), 처리량 배수 주장 불가(세션 후반 load average 15.9/11코어), 3·4·5단계는 측정 사례 0건, 운영 SLA 미해당
+- 링크: [capacity-model.md](capacity-model.md) §3, [sizing-envelope.md](sizing-envelope.md) §3.3·§3.5, [external-capacity-review.md](external-capacity-review.md) §4.1, [capacity-claim-register.md](capacity-claim-register.md), [scaling-bottleneck-map.md](scaling-bottleneck-map.md)

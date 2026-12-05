@@ -82,6 +82,15 @@
 - 복구 시간: lease 길이에 거의 비례
 - 비교 범위: lease 6초·30초 두 값만, 중간 값 미측정
 
+## 근거 보강
+
+- 주장: order DB 연결 반복 단절(5~8회)과 location 장애 동시 조건에서 응답 `RESERVED` 소멸 0, 무주 보유 0, 전 workflow 종료.
+- 측정 환경/표본: Apple 실리콘·Colima, JDK 25.0.5.1, PostgreSQL 18.6, Toxiproxy 2.12.0, 주문 80건·재고 40, 12스레드, 조건별 n=1.
+- 가정: Toxiproxy `enabled=false` = 열린 연결 전체 단절, PostgreSQL은 계속 가동, 결과 불명 트랜잭션의 실제 커밋 여부 미구분.
+- 공식/재계산: lease 검증 `lease/2 > connect + read + 1s` → 6/2=3 > 0.25+1+1=2.25, 30/2=15 > 0.25+2+1=3.25. 복구 시간/lease = 4,459/6,000≈0.74, 28,777/30,000≈0.96. lease 5배(6→30초)·read-timeout 2배(1→2초)에 복구 6.5배(4,459→28,777ms).
+- 신뢰도/한계: 조건별 n=1, 타이밍 의존 변동, lease 6·30초 두 값만, 주문 80건 한정, PostgreSQL 재기동·WAL 재생 미포함.
+- 연결: 연결 예산은 [capacity-model](../02-decisions/capacity-model.md) §5, timeout·재시도 기준은 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.2.
+
 ## 이 결과가 증명하는 것과 아닌 것
 
 - 증명: 위 조건(80건, 반복 끊김, 축소 timeout·lease)의 응답 예약 유지

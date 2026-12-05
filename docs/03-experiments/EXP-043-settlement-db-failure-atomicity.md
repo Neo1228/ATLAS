@@ -54,6 +54,15 @@
 
 `settlement_entry.seller_id`는 V52 추가 컬럼. 이 컬럼 공백 시 `sellerBalance`의 해당 entry 무귀속으로 **지급 가능 잔액 0 표시**. 테스트 fixture 작성 중 확인한 사실이며 실제 코드(`insertEntries`)는 항상 sellerId를 넘기므로 운영 경로 무영향
 
+## 근거 보강
+
+- 주장: 연결 단절 시 미커밋 transaction의 rollback으로 `settlement_journal`과 `settlement_entry`의 동시 존재 또는 동시 부재, 고아 분개 0건.
+- 측정 환경/표본: Testcontainers PostgreSQL 18.6 단일 노드, `pg_terminate_backend`로 경계 지정, 4 tests / 0 failures, 반복 횟수·RPS 미측정.
+- 가정: 서버 측 백엔드 종료 = 클라이언트 관점 연결 손실과 동일한 rollback 경로, `COMMIT` 서버 도달 후 응답 유실은 범위 밖.
+- 공식/재계산: 용량 공식 미해당(처리량 아닌 원자성 검증). 경계는 journal INSERT 직후 1회, 확정 반복 3회 호출 시 journal 1건·entry +2건.
+- 신뢰도/한계: 실측(4 테스트), 단일 노드·로컬 한정, 네트워크 파티션·복제 지연·failover·`reset_peer` 미포함.
+- 연결: at-least-once 전제의 멱등 재시도 흡수는 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.2 재시도, 트랜잭션 비용은 [capacity-model](../02-decisions/capacity-model.md) §6.
+
 ## 한계
 
 - 로컬 Testcontainers 단일 노드, 네트워크 파티션, 복제 지연, failover는 미포함

@@ -45,6 +45,15 @@
 - hot-sku runner: `POLL=1`이고 `K6_MEM_LIMIT` 미설정이면 `6g` 기본
 - 3g 기본은 VU를 약 1,400에서 막아 5초 polling dropped 증가
 
+## 근거 보강
+
+- 주장/결정: k6 메모리 `3g→6g`에서 dropped `19,580→11,018`, 세션 p95 `1.96s→0.46–0.55s`, 완료 `1,180→1,298/s`, 2,000/s 미달
+- 측정 환경/표본: 2×2 `2,000/s` 60s, `POLL=1`, `POLL_INTERVAL_MS=5000`, `MAX_VUS=6000`, `GATE=redis`, app 3 CPU, Hikari 10, stock 1,000; arm당 1회
+- 가정/가설: 1차 병목이 앱 CPU가 아니라 k6 VU/메모리와 202 구간 DB 대기라는 가설 — k6 `vusMax` `1,404→757~1,114`, 앱 CPU 양 arm 약 60% 유지로 지지
+- 공식/재계산: dropped 감소 `(19,580 − 11,018) / 19,580 = 43.7%`; offered `2,000 × 60 = 120,000` 대비 dropped `16.3% → 9.2%`; 완료율 `1,180/2,000 = 59.0%`, `1,298/2,000 = 64.9%`
+- 신뢰도/한계: arm당 1회·같은 호스트에서 앱/DB/k6 공유, pool 20·gate timeout 1s arm은 악화로 용량 근거 제외
+- 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law(동시 VU = 도착률 × 점유), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
+
 ## 한계
 
 - 각 arm 1회, 같은 호스트에서 앱, DB, k6 공유

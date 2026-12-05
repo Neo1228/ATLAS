@@ -133,6 +133,15 @@
   - timeout 200ms: 유지 지지 자료만 존재, breaker cool-down은 2초 1점만 측정해 미결
   - 보강 jar 짝 비교(2,000/s, 팔당 n=4) location 호출/요청: Redis 0.0042, precheck 0.0133
 
+## 근거 보강
+
+- 주장: 소진 SKU 거절을 Redis gate로 앞단 차단하되 옵트인 유지, Redis는 정본 아님·location 조건부 UPDATE가 최종 판정
+- 측정 환경/표본: EXP-060 Compose 단일 호스트, JDK 25·PostgreSQL 18.6·Redis 7.4, 앱 2 GiB·order PG 2 GiB·location 1 GiB, 20초 run; 반복 수는 용량 가정 절과 동일; EXP-145 k6 1 CPU/3g
+- 가정: TTL 5초 재충전, 단일 Redis 노드, 오버셀 0 불변식, 거절 비율은 입력으로 고정
+- 공식/재계산: 주문당 DB tx `5.770 → 0.034` = 99.4% 감소(약 170배); 2,000/s offered에서 완료 1,890.5/s = 94.5%; app CPU 281.8%/300% = 93.9%로 CPU 한계
+- 신뢰도/한계: 측정(단일 호스트·반복 부족), EXP-060 자체 해석 주의로 퍼센트 개선 인용 배제, 같은 팔 완료 차이 10.2%, 운영 Redis 장애·복구 표본 미측정
+- 정본: [capacity-claim-register](../capacity-claim-register.md) ADR-0066 행, [external-capacity-review](../external-capacity-review.md) §4.3, [capacity-model](../capacity-model.md) §11
+
 ## 한계와 재검토 조건
 
 - 측정 규모: 단일 호스트, 조건당 반복 부족

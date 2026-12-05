@@ -145,3 +145,12 @@
 - 결제 상태 역행 전이 발생(예: `PAID`에서 결제 재시도): "결제 상태는 앞으로만 간다"는 재조회 전제 붕괴, V13 트리거안 재측정
 - pooler 도입 또는 T2(앱 6대) 도달: sizing-envelope 3.4 전제 세 가지를 해당 pooler 버전에서 재확인
 - session 범위 advisory lock(`pg_advisory_lock`, `pg_try_advisory_lock`)의 운영 코드 재등장: transaction pooling 전제 붕괴
+
+## 근거 보강
+
+- 주장: 인증 예약·잠금 아래 결제 재조회·lease 결과 응답·transaction 범위 advisory lock 네 가드로 다중 인스턴스 공유 상태 보호
+- 측정 환경/표본: EXP-118 단일 호스트, 실제 bootJar 2~3대·PostgreSQL 18.6·JDK 25, Tomcat 40·Hikari 10·`-Xmx512m`, A·P 칸 n=5, 결제 왕복 모드당 100회·합 200회, `kill -9` 3회
+- 가정: rolling old-new jar 혼재, NTP 동기화, 검증 중 종료 시 예약 잔존(별도 만료 없음), 결제는 로컬 PayPal 스텁
+- 공식/재계산: 동시 로그인 15건 − 한도 10 = 회차당 거절 5건(5회 모두); 요청 id 100개당 capture 호출 110~126건 = 중복 10~26%; `0/200` 역전의 95% 상한은 rule of three로 약 1.5%; session lock 겹침 15·19·24·잔존 1 대 transaction lock 겹침 0·잔존 0
+- 신뢰도/한계: 측정(2~3 인스턴스·스텁 PayPal), 실제 PayPal·운영 부하 미측정, 현행 jar 역전 0으로 V13 판별력 부족, 유령 예약 상한은 해당 인스턴스 검증 중 시도 수 이하
+- 정본: [distributed-readiness](../distributed-readiness.md), [sizing-envelope](../sizing-envelope.md) §3.4, [external-capacity-review](../external-capacity-review.md) §4.4

@@ -201,3 +201,12 @@ sequenceDiagram
 - provider identifier 불일치: 동일 적용
 - 재시도·lease 상태 머신: [ADR-0032](ADR-0032-paypal-webhook-retry-queue.md) 기록
 - Issue [#277](https://github.com/Neo1228/ATLAS/issues/277)
+
+## 근거 보강
+
+- 주장: PayPal Orders API Sandbox 채널에서 provider 호출을 업무 트랜잭션 밖에서 실행하고, 확인된 capture/refund만 원장 기록
+- 측정 환경: HTTP stub contract test와 Sandbox smoke test, 처리량·지연 측정 부재(미측정)
+- 가정/가설: Balance report CSV 업로드 상한 10 MiB·10,000 detail 행은 실제 merchant 보고서 크기 분포 근거 없는 운영 guardrail, operator 비밀번호 32자 이상도 정책값
+- 공식/재계산: 공식 미해당, 10 MiB·10,000행의 도달 시간이나 행당 바이트는 본문에 수치 부재로 계산 불가
+- 신뢰도: 설계 결정(가정 기반), Live merchant 보고서 dry-run(LG-1) 전, provider 지연·webhook 처리량 주장 미해당
+- 링크: [capacity-claim-register.md](../capacity-claim-register.md)(RPS 주장 미등록), [ADR-0095](ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md), [ADR-0032](ADR-0032-paypal-webhook-retry-queue.md)

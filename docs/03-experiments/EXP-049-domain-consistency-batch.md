@@ -50,6 +50,15 @@ sequenceDiagram
 
 펜스 실패(이미 provider 단계) 시 취소는 예약 유지, `CANCEL_PENDING` 상태에서 provider 결과로 수렴
 
+## 근거 보강
+
+- 주장: 공개 API 호출 순서로 도달 가능한 도메인 결함 6건 수정(V56·V57 포함), 감사 주장 오류 1건은 기록만.
+- 측정 환경/표본: PostgreSQL 18.6 Testcontainers 통합 테스트 + 단위 테스트, 결함당 회귀 테스트 1개, 처리량 측정 미실시.
+- 가설: #2의 TTL은 캠페인별 체크아웃 window(D-041, ADR-0005, BR-001), #3의 안전 경계는 checkout이 아닌 payment_attempt 행.
+- 공식/재계산: 용량 공식 미해당. #6 키 스코프는 전역 유니크 → `(order_id, idempotency_key)`, provider 키 `order:<orderId>:<key>`. #3 펜스는 `NOT_STARTED` → `VOIDED` 조건.
+- 신뢰도/한계: 코드 감사 + 회귀 실측, #3 다중 스레드 경합은 mock 단위 테스트만, #6 V57 롤백은 전역 유니크 복구 불가, #1 FAILED 재생은 의도된 멱등.
+- 연결: 멱등 키·재시도 규칙은 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.2, 결함 6건은 용량 주장 아님으로 [capacity-claim-register](../02-decisions/capacity-claim-register.md) §5 등록 대상 외.
+
 ## 한계
 
 - #3 의 실제 다중 스레드 경합은 단위 테스트(mock)로만 재현

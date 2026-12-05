@@ -178,3 +178,12 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 미완료 PE
 - 이전 EXP-153 p95 50.58초. 개선 원인은 claim size 200이지 jitter 효과 미해당
 - retry, jitter, budget 경로는 단위 테스트로만 확인했고, fault sink end-to-end 측정은 미실행
 - 상세: [EXP-154](../../03-experiments/EXP-154-webhook-jitter-and-retry-budget.md)
+
+## 근거 보강
+
+- 주장: webhook 재시도를 full jitter·retry budget 10%·claim size 200으로 전환하고, clean sink 1,000건 전량 전달
+- 측정 환경/표본: EXP-154 단일 window 1회, 2,000/s 60초, 재고 1,000, app 4 CPU·PG 2 CPU·VM 10 vCPU, k6 2 generator, sink 전량 200, outbox 1,000
+- 가정: retry 대상 비율·fault sink 응답 분포 미측정, poll 단위 budget은 전체 시간창 retry 비율과 별개
+- 공식/재계산: `outbox_drain_s ≈ pending ÷ (claim_size ÷ poll)` — claim 20·poll 1초 = 20/s → 1,000건 50초(EXP-153 p95 50.58초), claim 200 = 200/s → 이론 5초·실측 p95 1.235초; jitter `random(0, min(60s, 1s×2^(attempt-1)))` → attempt 1 0~1초, attempt 8 0~60초; budget `max(1, ceil(200×0.1)) = 20/poll`
+- 신뢰도/한계: clean delivery만 측정(n=1), jitter 분포·budget 초과·DEAD fault 경로는 단위 테스트만(실패 10건·budget 1건 → RETRY 1·DEFER 9)이고 end-to-end 미측정
+- 정본: [capacity-model](../capacity-model.md) §12, [external-capacity-review](../external-capacity-review.md) §4.2·§4.5, [capacity-claim-register](../capacity-claim-register.md) ADR-0032 행

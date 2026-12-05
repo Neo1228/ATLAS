@@ -91,6 +91,15 @@
 | 수정 전 webhook이 2,000/s에 부적합 | 71,054 FAILED, dropped 44,243 | 상 |
 | 자원 수치가 다른 stock/rate에도 일반화 | 단일 조건 1회 | 하 |
 
+## 근거 보강
+
+- 주장/결정: `PRE_VUS=600`, app 4 CPU, VM 10 vCPU에서 `2,000/s` dropped 0, webhook pre-admission으로 FAILED workflow 0
+- 측정 환경/표본: Colima VM 10 vCPU/13GiB, app 4 CPU/2GiB, k6 2 CPU/6GiB 2 generators, PG 2 CPU; status·batch·webhook 각 1회, batch 15 rounds·134 requests
+- 가정/가설: polling 동시 VU = admitted 수 × poll interval, generator당 500 + 100 여유 = 600 이라는 Little's law 가정
+- 공식/재계산: `1,000 × 5s = 1,000 VU`, generator당 `1,000 / 2 = 500`, `500 + 100 = 600`; burst `1,000 / 2,000 = 0.5s`; app CPU `302 / 400 = 75.5%`; batch `134 / 15 ≈ 8.9` requests/round
+- 신뢰도/한계: 조건별 1회, 다른 stock/rate 일반화 근거 부족, webhook delivery latency 미계측(완료 수만), 첫 sink 404 실행 제외
+- 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law·§5 연결 예산, [capacity-claim-register](../02-decisions/capacity-claim-register.md)
+
 ## 한계
 
 - 각 조건 1회 측정, VM 10 vCPU와 단일 호스트 공유

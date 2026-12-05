@@ -122,3 +122,12 @@
 - 현재 Q-008: 오류 예산 0.5%, 읽기 p95/p99 100/300ms, checkout 300/1,000ms, 결제 제출 p95 1.5초
 - 격차: error budget burn rate와 용량 결정·load shedding의 연결 0
 - 목표: burn rate 2 초과 시 증설보다 shed·기능 저하 우선, capacity 변경 승인에 burn rate 포함
+
+## 근거 보강
+
+- 주장: checkout 10분·approval 30분 유지, AUTHORIZE→capture p50/p95/p99 2/5/10초와 단일 노드 10 세션/s를 목표(가정)로 고정
+- 측정 환경/표본: Sandbox expiration n=3, capture 지연 n=0, EXP-085 공유 Docker VM 조건별 n=5, EXP-033 원격 4 vCPU·EXP-037 Apple Silicon 8 CPU·EXP-038 replica 3 스텁
+- 가정: 지속 10 세션/s = 약 60 RPS, 버스트 3배 60초, 오류 예산 0.5%/30일, 30일 요청량 미정으로 절대 오류 건수 미산정
+- 공식/재계산: `10 세션/s × 6 요청 = 60 RPS`(본문 "약 60 RPS"의 역산); capture 마진 `29일 − (24시간 + 40분) = 27일 23시간 20분`으로 본문 "28일 이상"과 40분 차이(반올림 여부 미기재); 복구 24시간은 honor 72시간보다 48시간 부족; 쓰기 p95 목표 300 ms는 EXP-038 122 ms의 2.46배, 읽기 p95 100 ms는 13/9/6 ms의 7.7~16.7배
+- 신뢰도/한계: 목표(가정)이며 단일 노드 목표값 재측정 0회, Sandbox/Live AUTHORIZE-capture 표본 0건, 측정 호스트 상이(원격 러너·개발 머신·공유 VM)
+- 정본: [capacity-model](../capacity-model.md) §2·§11, [external-capacity-review](../external-capacity-review.md) §4.6, [capacity-claim-register](../capacity-claim-register.md) ADR-0084 등록 행 부재
