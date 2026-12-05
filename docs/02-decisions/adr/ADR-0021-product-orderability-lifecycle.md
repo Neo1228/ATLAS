@@ -76,7 +76,7 @@ flowchart LR
 - 문서 조건: `S2` 읽기 5,000 RPS / 주문 50 TPS(1:100), 캠페인 예산; 판정 호출은 주문당 1회 → 추가 읽기 50/s = 읽기 예산의 1%
 - 산정: `C = 5,000 × p95`, p95 미측정 → in-flight 산출 불가; 주문 경로는 `50 TPS × 판정 1회 = 50/s`
 - 신뢰도: 목표 / 추정(DB 실행 계획 / latency / 처리용량 미실측); 누락 가정: p95, 캠페인 재검사 빈도, index / cache 미도입
-- 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0021)
+- 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
 
 ## 결과와 한계
 

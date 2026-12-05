@@ -309,4 +309,4 @@ FROM k LEFT JOIN order_inventory_event e ON e.workflow_id = k.w GROUP BY k.w;
 - 실측: `order_inventory_event` p50 0.171/0.170 ms(c=1), 0.369/0.373 ms(c=8), tps 4,763/4,662 / 16,901/17,272; `inventory_capacity_adjustment` p50 0.207/0.205 ms(c=1), 0.483/0.446 ms(c=8)
 - 산정: 가드 비용 `p50 유 − 무 = -0.001 ms(-0.6%)`(c=1), `+0.004 ms(+1.1%)`(c=8); `S1` 0.116 TPS × 0.17 ms ≈ 2×10⁻⁵ 사용률 → 감사 1행/주문 조건에서 병목 아님(추정)
 - 신뢰도: 측정(pgbench, 46/48 깨끗); 누락 가정: HTTP 계층, 지속 fsync 부하, `S1` 감사 쓰기 비중, 테이블 간 동시 쓰기
-- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#exp-116)
+- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#5-문서별-등록)

@@ -607,4 +607,4 @@ python3 load-tests/fault-injection/audit_invariants.py deep --root <작업 폴�
 - 실측: 네 불변식 위반 0, PT15S 경계 0/5→5/5, strong hog 10/10 교차 중복(848 key); 종결 표의 조건별 n=5~25
 - 산정: 0건의 상한은 세 번의 법칙 `3/n`으로 0/5=60%, 0/10=30%, 0/25=13.7%; `P2` 노드 산정 미적용
 - 신뢰도: 측정(단일 호스트, 원자료 일부 재현 불가); 누락 가정: 호스트 포화 / Mac load 미분리, #667 원인 미확정
-- 상세: [capacity-claim-register#exp-104](../02-decisions/capacity-claim-register.md#exp-104)
+- 상세: [capacity-claim-register#exp-104](../02-decisions/capacity-claim-register.md#5-문서별-등록)

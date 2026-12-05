@@ -174,7 +174,7 @@ Execution Time: 0.366 ms
 - 실측 clean window: off 212.8/s, precheck 1,563.6/s, redis 1,890.5/s(재시도 1,697.4/s); 네 기준(≥1,900/s, dropped ≤1%, p95 ≤300 ms, p99 ≤1 s) 전부 미달
 - 산정: 거절 1건당 주문측 tx 5.848→0.041(precheck)/0.034(redis), 완료 212.8→1,890.5/s; 앱 CPU 최대 281.8%로 3코어 포화, 주문 DB 평균 8.2–12.5%
 - 신뢰도: 측정(팔당 n=1); 누락 가정: 반복 / 신뢰구간, load1 12 이상에서 시작한 팔의 절대값
-- 상세: [capacity-claim-register#exp-145](../02-decisions/capacity-claim-register.md#exp-145)
+- 상세: [capacity-claim-register#exp-145](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 한계
 

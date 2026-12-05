@@ -213,7 +213,7 @@
 - 산정: `전달 p95 = queue_wait p95 + SMTP p95`; SMTP 즉시 250 조건에서 폴링 1초 / 전달 p95 2.37~2.43초 → 대기 우세, worker claim 크기 미기재로 drain 초 산출 불가
 - 시나리오: `S1` 0.116 TPS 대비 알림 발생률 / 감사 쓰기 비중 미측정 → `S1` 처리량 주장 미해당; 수치는 경로별 지연 / 유실 측정
 - 신뢰도: 측정(경로 / 유실 / 지연, n=3); 누락 가정: 지속 부하, worker claim 크기, 다중 인스턴스, 실제 SMTP 지연
-- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#exp-113)
+- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 한계 (실행 전에 알고 있는 것)
 

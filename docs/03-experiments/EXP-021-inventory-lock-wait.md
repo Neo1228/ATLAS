@@ -39,7 +39,7 @@
 
 ## 용량 가정
 
-- 프로필: `P1` / `S3`; 등록부 [exp-021](../02-decisions/capacity-claim-register.md#exp-021)
+- 프로필: `P1` / `S3`; 등록부 [exp-021](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 - 프로필 불일치: Testcontainers 기능 / 정합성 검증 1건, RPS / 대기 시간 미측정; `S3`의 2,000/s / stock 1,000과 `P1` 고정 노드 부하 미해당, 실제 조건은 `P0`/`S0`
 - 조건: 판매자 2곳, SKU 2개, location별 pool capacity 1, blocker 1개, observer 100 ms 간격 최대 15초, `pg_blocking_pids` 조회
 - 산정: 대기 시간 = blocker commit까지의 구간; 본문은 blocker PID와 `available=0, reserved=1, claimed=0`만 기록, 대기 ms 미기록으로 p50 / p95 산정 불가

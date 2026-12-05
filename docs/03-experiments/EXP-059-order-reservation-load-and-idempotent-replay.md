@@ -137,4 +137,4 @@
 - 실측: 1,000/s×30초에서 iterations 15,195 / dropped 14,806(4,000 VU), 10,000 VU에서 22,003 / 7,899; p95 10.1–33.4초
 - 산정: offered 30,000 ≈ iterations 15,195 + dropped 14,806(합 30,001), 수용률 약 50.6%; 1,000 workflow/s 지속 실패
 - 신뢰도: 측정(profile당 n=1); 누락 가정: 자원 격리 / pool 고갈 원인, 201/202 응답 12,821건 대 workflow row 13,464건의 643 차이
-- 상세: [capacity-claim-register#exp-059](../02-decisions/capacity-claim-register.md#exp-059)
+- 상세: [capacity-claim-register#exp-059](../02-decisions/capacity-claim-register.md#5-문서별-등록)

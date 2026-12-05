@@ -51,47 +51,47 @@
 
 | ID | 문서 | 주장 | 프로필 | 보강 내용 |
 | --- | --- | --- | --- | --- |
-| <a id="exp-044"></a>EXP-044 | flash-sale contention | 2,000/s flash-sale | `P2`/`S3` | 5초 polling, stock 1,000, VU 600, gate 거절 비율 |
-| <a id="exp-135"></a>EXP-135 | product search mixed load | 5,000 RPS read | `P2`/`S2` | 1% write 혼합, p95 기준 동시성 |
-| <a id="exp-033"></a>EXP-033 | remote capacity matrix | 130 RPS fixed node | `P1`/`S1` | 4 vCPU 공유, Little p99, TPC 하한 |
-| <a id="adr-0054"></a>ADR-0054 | flash-sale contention removal | 600–900 TPS single row | `P2`/`S3` | row lock 한계, gate·bucket 후속 |
-| <a id="exp-144"></a>EXP-144 | ledger 392k direction | 392k/9.7M data | `P5`/`S4` | RPS 아닌 batch 시간, 서버 4 vCPU/6GiB |
-| <a id="exp-133"></a>EXP-133 | seller ledger lock wait | lock 대기 | `P5`/`S4` | 데이터 규모, 배치 시간 |
-| <a id="exp-018"></a>EXP-018 | read query performance | 130 RPS read | `P1`/`S1` | 4 vCPU, p95/p99, DB 시간 |
-| <a id="adr-0126"></a>ADR-0126 | pgvector rejection | semantic search 거절 | `P0`/`S1` | 운영 용량 주장 없음, 기능·비용 비교 |
-| <a id="adr-0123"></a>ADR-0123 | parallel statement query | 4 RPS ledger | `P5`/`S4` | 병렬 쿼리 비용, RPS 아님 |
-| <a id="exp-042"></a>EXP-042 | DB concurrency guard | 동시성 guard | `P1`/`S1` | pool·thread 예산, 부하 조건 |
-| <a id="exp-021"></a>EXP-021 | inventory lock wait | lock 대기 | `P1`/`S3` | hot row, gate 이전 조건 |
-| <a id="adr-0001"></a>ADR-0001 | architecture style | modular monolith | `P4`/`S2` | T1–T3 목표, 운영 검증 아님 |
-| <a id="exp-113"></a>EXP-113 | notification delivery | 알림 throughput | `P2`/`S1` | worker drain, outbox 공식 |
-| <a id="exp-116"></a>EXP-116 | audit append-only | audit table | `P2`/`S1` | 쓰기 비중, DB 시간 |
-| <a id="exp-026"></a>EXP-026 | scheduler multi-instance | expiry sweep | `P1`/`S1` | replica 수, lock 간격 |
-| <a id="exp-023"></a>EXP-023 | coupon redemption | coupon capacity | `P2`/`S2` | write 비율, p95 |
-| <a id="exp-022"></a>EXP-022 | settlement write cost | write cost | `P5`/`S4` | batch, RPS 아님 |
-| <a id="exp-041"></a>EXP-041 | payment FX dependency | 외부 의존 | `P2`/`S2` | 외부 latency, timeout 예산 |
-| <a id="exp-019"></a>EXP-019 | inventory batch lock order | batch lock | `P1`/`S3` | batch 크기, lock 순서 |
-| <a id="adr-0021"></a>ADR-0021 | product orderability | orderability | `P2`/`S2` | 읽기/쓰기 분리 |
-| <a id="exp-051"></a>EXP-051 | login herd connection | login herd | `P2`/`S1` | connection 중첩, p95 |
-| <a id="exp-149"></a>EXP-149 | status polling overhead | 2,000/s polling | `P2`/`S3` | polling VU, 3·4 CPU 비교 |
-| <a id="exp-015"></a>EXP-015 | catalog listing performance | 100k dataset | `P1`/`S1` | 4 vCPU, single VU, RPS 아님 |
-| <a id="adr-0122"></a>ADR-0122 | stock buckets | 1,900/s 시도 | `P2`/`S3` | bucket 기각, gate·DB 한도 |
-| <a id="adr-0069"></a>ADR-0069 | naming/runtime config | 100 req/s 배선 | `P0`/`S0` | 배선 확인, 용량 주장 아님 |
-| <a id="adr-0037"></a>ADR-0037 | refresh family token | DB QPS 지불 | `P2`/`S1` | 요청률 비례, pool 후속 |
-| <a id="adr-0051"></a>ADR-0051 | FX cache single flight | 외부 FX | `P2`/`S2` | single-flight, timeout |
-| <a id="adr-0022"></a>ADR-0022 | seller category | RPS 미주장 | `P0`/`S0` | 기능·정합성 |
-| <a id="adr-0066"></a>ADR-0066 | redis admission gate | 2,000/s gate | `P2`/`S3` | fail-open, timeout, VU |
-| <a id="adr-0099"></a>ADR-0099 | location bulkhead | bulkhead opt-in | `P2`/`S2` | 동시성, timeout |
-| <a id="adr-0032"></a>ADR-0032 | paypal webhook retry | retry queue | `P2`/`S2` | queue drain, retry |
-| <a id="adr-0048"></a>ADR-0048 | auth attempt throttle | throttle | `P2`/`S1` | 요청률, lock |
-| <a id="exp-145"></a>EXP-145 | hot-sku precheck 2k | 2,000/s precheck | `P2`/`S3` | precheck gate, CPU |
-| <a id="exp-141"></a>EXP-141 | hot-sku bucket split | bucket | `P2`/`S3` | bucket 기각, gate |
-| <a id="exp-058"></a>EXP-058 | order reservation submit capacity | submit capacity | `P2`/`S3` | 202/409, queue |
-| <a id="exp-059"></a>EXP-059 | order reservation load | reservation load | `P2`/`S3` | idempotent replay, p99 |
-| <a id="exp-056"></a>EXP-056 | reservation recovery capacity | recovery | `P2`/`S3` | worker drain, VU |
-| <a id="exp-060"></a>EXP-060 | hot-sku admission gate | gate baseline | `P2`/`S3` | A/A, 383–525/s |
-| <a id="exp-061"></a>EXP-061 | event log fanout | event log | `P5`/`S4` | append cost, replay |
-| <a id="exp-085"></a>EXP-085 | fault injection repeated | failure matrix | `P2`/`S3` | 7 invariants, RPS 아님 |
-| <a id="exp-104"></a>EXP-104 | fault injection closeout | failure matrix | `P2`/`S3` | 7 invariants, RPS 아님 |
+| EXP-044 | flash-sale contention | 2,000/s flash-sale | `P2`/`S3` | 5초 polling, stock 1,000, VU 600, gate 거절 비율 |
+| EXP-135 | product search mixed load | 5,000 RPS read | `P2`/`S2` | 1% write 혼합, p95 기준 동시성 |
+| EXP-033 | remote capacity matrix | 130 RPS fixed node | `P1`/`S1` | 4 vCPU 공유, Little p99, TPC 하한 |
+| ADR-0054 | flash-sale contention removal | 600–900 TPS single row | `P2`/`S3` | row lock 한계, gate·bucket 후속 |
+| EXP-144 | ledger 392k direction | 392k/9.7M data | `P5`/`S4` | RPS 아닌 batch 시간, 서버 4 vCPU/6GiB |
+| EXP-133 | seller ledger lock wait | lock 대기 | `P5`/`S4` | 데이터 규모, 배치 시간 |
+| EXP-018 | read query performance | 130 RPS read | `P1`/`S1` | 4 vCPU, p95/p99, DB 시간 |
+| ADR-0126 | pgvector rejection | semantic search 거절 | `P0`/`S1` | 운영 용량 주장 없음, 기능·비용 비교 |
+| ADR-0123 | parallel statement query | 4 RPS ledger | `P5`/`S4` | 병렬 쿼리 비용, RPS 아님 |
+| EXP-042 | DB concurrency guard | 동시성 guard | `P1`/`S1` | pool·thread 예산, 부하 조건 |
+| EXP-021 | inventory lock wait | lock 대기 | `P1`/`S3` | hot row, gate 이전 조건 |
+| ADR-0001 | architecture style | modular monolith | `P4`/`S2` | T1–T3 목표, 운영 검증 아님 |
+| EXP-113 | notification delivery | 알림 throughput | `P2`/`S1` | worker drain, outbox 공식 |
+| EXP-116 | audit append-only | audit table | `P2`/`S1` | 쓰기 비중, DB 시간 |
+| EXP-026 | scheduler multi-instance | expiry sweep | `P1`/`S1` | replica 수, lock 간격 |
+| EXP-023 | coupon redemption | coupon capacity | `P2`/`S2` | write 비율, p95 |
+| EXP-022 | settlement write cost | write cost | `P5`/`S4` | batch, RPS 아님 |
+| EXP-041 | payment FX dependency | 외부 의존 | `P2`/`S2` | 외부 latency, timeout 예산 |
+| EXP-019 | inventory batch lock order | batch lock | `P1`/`S3` | batch 크기, lock 순서 |
+| ADR-0021 | product orderability | orderability | `P2`/`S2` | 읽기/쓰기 분리 |
+| EXP-051 | login herd connection | login herd | `P2`/`S1` | connection 중첩, p95 |
+| EXP-149 | status polling overhead | 2,000/s polling | `P2`/`S3` | polling VU, 3·4 CPU 비교 |
+| EXP-015 | catalog listing performance | 100k dataset | `P1`/`S1` | 4 vCPU, single VU, RPS 아님 |
+| ADR-0122 | stock buckets | 1,900/s 시도 | `P2`/`S3` | bucket 기각, gate·DB 한도 |
+| ADR-0069 | naming/runtime config | 100 req/s 배선 | `P0`/`S0` | 배선 확인, 용량 주장 아님 |
+| ADR-0037 | refresh family token | DB QPS 지불 | `P2`/`S1` | 요청률 비례, pool 후속 |
+| ADR-0051 | FX cache single flight | 외부 FX | `P2`/`S2` | single-flight, timeout |
+| ADR-0022 | seller category | RPS 미주장 | `P0`/`S0` | 기능·정합성 |
+| ADR-0066 | redis admission gate | 2,000/s gate | `P2`/`S3` | fail-open, timeout, VU |
+| ADR-0099 | location bulkhead | bulkhead opt-in | `P2`/`S2` | 동시성, timeout |
+| ADR-0032 | paypal webhook retry | retry queue | `P2`/`S2` | queue drain, retry |
+| ADR-0048 | auth attempt throttle | throttle | `P2`/`S1` | 요청률, lock |
+| EXP-145 | hot-sku precheck 2k | 2,000/s precheck | `P2`/`S3` | precheck gate, CPU |
+| EXP-141 | hot-sku bucket split | bucket | `P2`/`S3` | bucket 기각, gate |
+| EXP-058 | order reservation submit capacity | submit capacity | `P2`/`S3` | 202/409, queue |
+| EXP-059 | order reservation load | reservation load | `P2`/`S3` | idempotent replay, p99 |
+| EXP-056 | reservation recovery capacity | recovery | `P2`/`S3` | worker drain, VU |
+| EXP-060 | hot-sku admission gate | gate baseline | `P2`/`S3` | A/A, 383–525/s |
+| EXP-061 | event log fanout | event log | `P5`/`S4` | append cost, replay |
+| EXP-085 | fault injection repeated | failure matrix | `P2`/`S3` | 7 invariants, RPS 아님 |
+| EXP-104 | fault injection closeout | failure matrix | `P2`/`S3` | 7 invariants, RPS 아님 |
 
 ## 6. 적용 규칙
 
@@ -107,3 +107,12 @@
 - `S2`는 캠페인 예산으로 `S1`의 DAU에서 미파생
 - `P2`/`P3`는 단일 호스트 측정이고 T1–T3 운영 미검증
 - 41개 문서는 정적 감사로 선별. 이후 새 문서는 6장 규칙으로 추가
+
+## 8. 감사 범위
+
+- 전체 Markdown 274개, 실험 140개, ADR 127개 정적 스캔
+- RPS/TPS를 명시하고 용량 공식·시나리오 링크가 없는 문서 28개
+- RPS는 없지만 pool, bulkhead, webhook, gate 등 서버 스펙 결정이 있는 ADR·실험 13개
+- 위 41개만 본문 보강. 이미 [capacity-model](capacity-model.md), [sizing-envelope](sizing-envelope.md), [ADR-0042](adr/ADR-0042-fixed-node-capacity-methodology.md)를 링크한 18개는 제외
+- 나머지 문서는 기능, 장애, UI, 빌드 기록이며 RPS/TPS/server capacity claim 미해당
+- 열린 PR 0건, 감사 시점 `main` 기준

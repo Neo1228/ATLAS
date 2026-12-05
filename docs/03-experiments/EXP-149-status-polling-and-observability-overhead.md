@@ -54,7 +54,7 @@
 - 실측: status / gauge 적용 후 3 CPU 1,464.2/s / p99 1,869.2 ms, 4 CPU 1,710.5/s / p99 1,333.0 ms; dropped 26,947 / 17,078로 2,000/s 미달
 - 산정: polling VU `ceil(min(1,000, 2,000×5)÷2)+100=600`; admitted 1,000건의 5초 polling이 약 5,000 VU를 점유해 `MAX_VUS=6000`으로 상향
 - 신뢰도: 측정(조건별 1회); 누락 가정: k6 / PG / 앱이 같은 호스트 공유, 202 3,174건 > admitted 1,000건인 fail-open 증폭의 원인 분리
-- 상세: [capacity-claim-register#exp-149](../02-decisions/capacity-claim-register.md#exp-149)
+- 상세: [capacity-claim-register#exp-149](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 한계
 

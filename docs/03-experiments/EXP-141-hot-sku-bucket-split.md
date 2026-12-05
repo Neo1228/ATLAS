@@ -151,7 +151,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 - 실측: 버킷 8행 970.1/s(dropped 49.7%, p95 4,115.8 ms) / 대조군 602.1/s(dropped 67.9%, p95 7,895.7 ms); 네 기준 모두 미달
 - 산정: 버킷 효과 +368.0/s = 970.1−602.1; 거절 1건당 약 5.9 DB tx / 위치 호출이 잔존 한계, order DB 최대 199.7% / 앱 최대 264.5%
 - 신뢰도: 측정(팔당 1회); 누락 가정: 반복 / 신뢰구간, 버킷 수 8의 최적성, 자원 증설 구성
-- 상세: [capacity-claim-register#exp-141](../02-decisions/capacity-claim-register.md#exp-141)
+- 상세: [capacity-claim-register#exp-141](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 한계
 

@@ -40,7 +40,7 @@
 - 실측: profile 4회 모두 direct waiter 1개, 두 context invocation 모두 blocker 해제 전 미완료, 변경 행수 10/100/300 정확; query elapsed 101~112 ms는 observer 100 ms 재조회 간격의 하한
 - 산정: 연결 예산 `2 context × 12 = 24 ≤ 60 × 0.8 = 48` 성립; `S1` 463 RPS / 0.116 TPS 미적용, lock 대기 시간은 API latency 아님
 - 신뢰도: 측정(중복 억제 / 직렬화, n=4); 누락 가정: 처리량, sweep lag p95, 실제 fixed-delay 주기, 운영 인스턴스 수
-- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#exp-026)
+- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 재현 방법
 

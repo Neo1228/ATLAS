@@ -97,4 +97,4 @@ Not measured: review/wishlist read QPS, repeated-key cache hit rate
 - 산정: Little `C = 44.48 × 0.11778 ≈ 5.2` 동시 session, HTTP 기준 `130.49 × 0.11778 ≈ 15.4` in-flight; TPC 하한 `130.49 ÷ 4 vCPU ≈ 32.6 RPS/vCPU`(사용률 100% 가정), `P1` app 2 vCPU 동일 처리량이면 `130.49 ÷ 2 ≈ 65.2 RPS/vCPU` 필요량
 - 연결: `pool max 10 ≤ 60 × 0.8 = 48`, 관측 active max 2 / timeout 0
 - 신뢰도: 측정(합성, run당 120초, 2회 실행); 누락 가정: DB CPU / connection headroom 미수집, generator drop 0.49%, 운영 SLO 아님
-- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#exp-033)
+- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#5-문서별-등록)

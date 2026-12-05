@@ -141,4 +141,4 @@ Q-008 합성 workload:
 - 산정: `Cores = λ ÷ (TPC × U)`, `C = λ × W`; `T1` app 2대+PG4, `T2` app 4–6대+PG8+replica, `T3` app 12+PG16은 목표 표; 연결 `앱 인스턴스 × Hikari ≤ max_connections × 0.8`
 - `S2` 50 TPS는 캠페인 예산, 본문 2.8 sessions/s와 미연결; 같은 표 혼합 금지
 - 신뢰도: 목표(운영 미검증); 누락 가정: TPC / U / W, 운영 DAU, burst / think time / request mix
-- 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0001)
+- 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)

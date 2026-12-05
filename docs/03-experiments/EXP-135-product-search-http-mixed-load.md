@@ -123,7 +123,7 @@
 - 실측: A 검색 p95 78.3 ms / p99 146.1 ms, B 혼합(쓰기 25 unit/s) p95 67.7 ms / p99 117.1 ms; 오류 0%, dropped 0
 - 산정: Little `C=λ×L`로 25×0.0783≈2.0 동시 요청; 같은 p95를 5,000 RPS에 대입하면 5,000×0.0783≈392 동시성(추정, 미측정)
 - 신뢰도: 측정 C급(1회, 750표본); 누락 가정: 반복 / ABBA 부재, F6 차이 −10.6 ms의 쓰기 간섭 크기 미해석
-- 상세: [capacity-claim-register#exp-135](../02-decisions/capacity-claim-register.md#exp-135)
+- 상세: [capacity-claim-register#exp-135](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 한계
 

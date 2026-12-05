@@ -109,7 +109,7 @@
 - 실측: 40/s까지 전부 성공(p95 141 ms), 50/s 이중 안정 붕괴, 100/s 성공 83/2,001 / p95 9,417 ms, pool 50에서 한계 75~80/s, 로그인 1건 PBKDF2 2회 약 70~80 ms CPU
 - 산정: Little `C = 25 × 0.163 ≈ 4.1`, `40 × 0.141 ≈ 5.6` — pool 10 이내; 50/s에서 `50 × 0.1 = 5.0` 동시 로그인 × 중첩 연결 2 = 10 = pool → 상호 대기; 코어당 `1 ÷ 0.075 ≈ 13/s`(100% 가정), 11코어 측정 75~80/s
 - 신뢰도: 측정(단일 노드, 붕괴 경계는 확률); 누락 가정: 다중 replica / NAT 동일 출처, 체크아웃 경로, 카탈로그 cache
-- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#exp-051)
+- 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 한계 (정직하게)
 

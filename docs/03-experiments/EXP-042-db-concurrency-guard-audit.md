@@ -73,7 +73,7 @@ captured_won=17200 refunded_won=17200
 
 ## 용량 가정
 
-- 프로필: `P1` / `S1`; 등록부 [exp-042](../02-decisions/capacity-claim-register.md#exp-042)
+- 프로필: `P1` / `S1`; 등록부 [exp-042](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 - 프로필 불일치: 단일 JVM / 단일 DB 컨테이너 로컬, overlay fs, `synchronous_commit=on`; `P1` 고정 노드와 `S1` 463 RPS 부하 미해당, 배정은 형식상 값
 - 조건: 재고 단일 행 `UPDATE … WHERE available >= ?` 1~64 client, 결제 제출 4요청 동시, 같은 결제 17,200원 전액 환불 4건 동시
 - 산정: 처리량 `client ÷ latency`; 8 client `8 ÷ 0.126 ms ≈ 63,537 tps`, 32 client `32 ÷ 0.165 ms ≈ 194,219 tps`, 64 client `64 ÷ 0.353 ms ≈ 181,245 tps` → 32 client 정점

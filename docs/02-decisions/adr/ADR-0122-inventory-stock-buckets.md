@@ -89,7 +89,7 @@
 - 실측: 버킷 8행 970.1/s(보정 1,006.8), 대조군 602.1/s(보정 642.6), 기준 1,900/s 미달; dropped 49.7% / 67.9%
 - 산정: 버킷 효과 +368.0/s = 970.1−602.1, 기준선의 51%; 거절 1건당 약 5.9 DB tx / 위치 호출 잔존, order DB 최대 199.7%
 - 신뢰도: 측정(팔당 1회); 누락 가정: 반복 / 신뢰구간, 자원 증설 구성은 검증 범위 외
-- 상세: [capacity-claim-register#adr-0122](../capacity-claim-register.md#adr-0122)
+- 상세: [capacity-claim-register#adr-0122](../capacity-claim-register.md#5-문서별-등록)
 
 ## 한계
 

@@ -257,7 +257,7 @@
 - 실측: 조건 9개×n=5(45회); 네 불변식(응답 예약 유실 0 / order 대 location 수 일치 / 중복 0 / 90초 수렴) 위반 0
 - 산정: 부하량 `40 × 14 = 560 요청`; `P2` 노드 / 2,000/s 산정 미적용, 결론 단위는 개수와 불변식
 - 신뢰도: 측정(조건별 n=5); 누락 가정: 단일 호스트 load 3.4–10.6, 같은 VM의 다른 에이전트 부하 미분리
-- 상세: [capacity-claim-register#exp-085](../02-decisions/capacity-claim-register.md#exp-085)
+- 상세: [capacity-claim-register#exp-085](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 재현
 

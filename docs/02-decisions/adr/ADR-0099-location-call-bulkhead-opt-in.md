@@ -66,7 +66,7 @@
 - 실측(EXP-109, 가짜 서비스 5초, n=3/3): 30/s에서 포화 D 0.990~0.993 / p50 4.3초, 40/s D 1.0 / p50 5.6초 / 카탈로그 p95 약 7초; 상한 20에서 40/s D 0 / p50 8~9 ms / 수신 210건(상한 없음 410건)
 - 산정: `L = λ × W = 30 × 2 = 60` in-flight > Tomcat 40 → 포화; 상한 20은 60의 1/3, Tomcat 40 미만; 평상시 도착률 × 평균 지연 × 1.5 이상 권장
 - 신뢰도: 측정(단일 호스트, 가짜 서비스); 누락 가정: 운영 위치 지연, EXP-108 20/s 미측정, 다중 인스턴스
-- 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0099)
+- 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
 
 ## 결과와 한계
 

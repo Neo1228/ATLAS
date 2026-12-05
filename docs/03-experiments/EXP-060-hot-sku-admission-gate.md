@@ -148,4 +148,4 @@
 - 실측: gate 끔 1,000/s 383.0–525.0/s, 2,000/s 456.0–1,041.9/s; Redis gate 1,000/s 991.3–992.2, 2,000/s 1,907.4–1,959.2
 - 산정: 거절 주문당 5.6–5.9 DB tx → gate 0.01–0.02, 포화 지점 약 1,000→2,000/s 이동; 도착률당 n=1–3
 - 신뢰도: 측정(탐색); 누락 가정: 2,000/s 초과 포화점, k6 생성기 / 앱 한계 분리, Redis 재시작 후 복구
-- 상세: [capacity-claim-register#exp-060](../02-decisions/capacity-claim-register.md#exp-060)
+- 상세: [capacity-claim-register#exp-060](../02-decisions/capacity-claim-register.md#5-문서별-등록)

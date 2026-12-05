@@ -158,4 +158,4 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 미완료 PE
 - 문서 조건: batch 1, poll 1초, lease 60초, worker 시도 8회, backoff 1 / 2 / 4 / 8 / 16 / 32 / 64초(최대 300초), `S2` 주문 50 TPS
 - 산정: 인스턴스당 drain `claim_size ÷ poll = 1 ÷ 1 = 1 event/s`; backoff 합 `1+2+4+8+16+32+64 = 127초` ≈ 2.1분; `S2` 50 TPS의 webhook 도착률이 1/s를 넘으면 재시도 대상 비율만큼 backlog 증가
 - 신뢰도: 추정(설정값, mismatch 비율 미측정); 누락 가정: webhook 도착률, 재시도 대상 비율, 인스턴스 수, 처리 시간 > lease 비율
-- 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0032)
+- 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)

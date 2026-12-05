@@ -37,7 +37,7 @@
 
 ## 용량 가정
 
-- 프로필: `P2` / `S2`; 등록부 [exp-023](../02-decisions/capacity-claim-register.md#exp-023)
+- 프로필: `P2` / `S2`; 등록부 [exp-023](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 - 프로필 불일치: 32 VU × 4 iteration, 128 attempts, 실측 HTTP `193.68~633.90 req/s`; `S2`의 5,000 RPS / 50 TPS와 `P2`의 `PRE_VUS=600` / 2,000/s 미해당, 버스트 1회로 TPS 산정 불가
 - 조건: unlimited vs cap 128 A/B, saturation cap 100(128 attempts), fixture 1,000 KRW / coupon 100 KRW, Prometheus scrape 5초
 - 산정: `max_redemptions` 준수 `100 winners + 28 × HTTP 409 = 128 attempts`; 처리량은 run 길이 미기록으로 k6 관측 HTTP req/s만

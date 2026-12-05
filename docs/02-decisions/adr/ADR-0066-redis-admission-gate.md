@@ -96,7 +96,7 @@
 - 실측: 1,000/s 383.0–525.0→991.3–992.2, 2,000/s 1,907.4–1,959.2, 주문당 tx 5.75–5.94→0.01–0.02, 오버셀 0
 - 산정: 거절 요청의 durable tx 제거가 포화 지점을 약 1,000→2,000/s로 이동; Redis 중지 시 189/s(breaker 없음)→595–626/s
 - 신뢰도: 측정(단일 호스트, 조건당 반복 부족); 누락 가정: 다중 Redis 노드 / 복구 후 breaker close / 오거절률
-- 상세: [capacity-claim-register#adr-0066](../capacity-claim-register.md#adr-0066)
+- 상세: [capacity-claim-register#adr-0066](../capacity-claim-register.md#5-문서별-등록)
 
 ## 검증
 

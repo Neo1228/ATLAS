@@ -81,7 +81,7 @@
 - 실측: EXP-041 캐시 적중 p50 0.00 ms, 단일 인스턴스 TTL 내 결제 3건 외부 호출 0, replica 2대 각 1건이면 2회; 8스레드 동시 요청 → 1회
 - 산정: 외부 호출률 `replica 수 ÷ TTL = 1 ÷ 60 ≈ 0.017/s`; `S2` 50 TPS 캐시 전 50/s 대비 약 3,000배 감소; 실패 시 max-stale 600초까지 마지막 값 사용
 - 신뢰도: 측정(단일 / replica 2, stub 지연); 누락 가정: 외부 quota / 429, replica 3대 이상, 운영 결제율
-- 상세: [capacity-claim-register](../capacity-claim-register.md#adr-0051)
+- 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
 
 ## 한계
 

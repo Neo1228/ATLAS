@@ -187,7 +187,7 @@ G0은 문자 그대로는 실패
 
 ## 용량 가정
 
-- 프로필: `P5` / `S4`; 등록부 [exp-133](../02-decisions/capacity-claim-register.md#exp-133)
+- 프로필: `P5` / `S4`; 등록부 [exp-133](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 - 조건: 컨테이너 `--cpus 2 --memory 6g`, 판매자 1명 K=392,000항목(분개 98,000 × 4계정), 같은 판매자 W=4 writer, 셀 window 12초 + 램프 2초, 반복 1회
 - 스펙 불일치: `P5`는 4 vCPU/6GiB, 본문은 2 CPU/6GiB; 절대값은 2 CPU 조건의 값이고 프로필 스펙 재사용 금지
 - 산정: 임계 구역 몫 `balance_ms ÷ hold_ms`; before `36.06 ÷ 36.70 = 98.3%`, after `2.26 ÷ 2.62 = 86.3%`; 대기 p50 비 `110.94 ÷ 7.92 = 14.0배`

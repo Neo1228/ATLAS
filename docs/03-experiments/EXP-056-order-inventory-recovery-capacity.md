@@ -135,7 +135,7 @@
 - 실측: poller 32 / batch 50에서 775.00 workflow/s, 1.290초에 1,000개 전부 RESERVED, cell마다 remote 2,000건
 - 산정: 처리량 `1,000 ÷ 1.290 s = 775.19`(표 775.00), 합성 1,000 order/s의 77.5%; 유한 backlog drain 값
 - 신뢰도: 측정(24 cell 각 1회); 누락 가정: production 1초 fixed delay / 다중 process/replica / backlog 지속 유입
-- 상세: [capacity-claim-register#exp-056](../02-decisions/capacity-claim-register.md#exp-056)
+- 상세: [capacity-claim-register#exp-056](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 재현
 

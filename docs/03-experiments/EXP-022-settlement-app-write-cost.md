@@ -101,7 +101,7 @@ E --> F[baseline/candidate paired 비교]
 
 ## 용량 가정
 
-- 프로필: `P5` / `S4`; 등록부 [exp-022](../02-decisions/capacity-claim-register.md#exp-022)
+- 프로필: `P5` / `S4`; 등록부 [exp-022](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 - 프로필 불일치: 본문은 1 VU × 100 capture, 4 CPU 단일 호스트, 데이터 100 journal / 200 entry; `S4`의 392k/9.7M 데이터 규모와 `P5`의 4 vCPU/6GiB에 미해당, 실제 조건은 `P0`/`S0`
 - 산정: RPS / TPS 미해당(직렬 100회); 쓰기 비용 `WAL Δ ÷ 100 capture` = paired median `8,312 bytes/capture`, 후보 index `8,192 → 16,384 bytes`
 - 산정 2: latency paired median Δ `+1 / 0 / −1 ms` → write-path 개선 미확인; 3회 중앙값 27 ms 양 arm 동일

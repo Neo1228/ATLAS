@@ -78,7 +78,7 @@ ADR-0053 결론 **유지, 근거 강화**: "저부하 조건의 불필요"가 �
 - 실측: hot-row 460→643 tps(@128), p50 264→183 ms, flash-sale 675→1,855 tps(@64), p50 79→19 ms; 1회 실행
 - 산정: Little `C=λ×L`로 643×0.183≈117.7 in-flight, 동시성 128과 같은 자릿수; 단일 행 상한 600–900 tps도 이 조건의 값
 - 신뢰도: 측정(서비스 경로, n=1); 누락 가정: HTTP/Tomcat / 네트워크 / 다중 replica / 반복 분산
-- 상세: [capacity-claim-register#adr-0054](../capacity-claim-register.md#adr-0054)
+- 상세: [capacity-claim-register#adr-0054](../capacity-claim-register.md#5-문서별-등록)
 
 ## 다음 병목 (측정으로 확인된 것)
 
