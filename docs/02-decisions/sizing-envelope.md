@@ -91,7 +91,7 @@ T3에서 pooler 없이 120 연결 유지 시 PostgreSQL은 연결 관리에 CPU 
 transaction mode 전제([EXP-118](../03-experiments/EXP-118-multi-instance-assumption-audit.md) H5, [ADR-0107](adr/ADR-0107-multi-instance-shared-state-guards.md)). transaction pooling은 서버 연결을 transaction 동안만 고정. ATLAS가 연결에 기대는 세 항목을 PgBouncer 1.24.1(`pool_mode=transaction`) 뒤에서 확인
 
 1. **session advisory lock.** 운영 코드의 session 범위 advisory lock은 만료 sweep 잠금 1곳뿐, 락 연결의 transaction 안에서 잡는 transaction 범위 lock으로 전환. session lock은 PgBouncer 뒤에서 상호 배제 상실 또는 sweep 정지와 서버 연결 lock 잔존
-2. **시작 매개변수.** 기본 `ATLAS_DB_URL`은 `options=-c statement_timeout=...`로 시간 제한 세 개 적용. PgBouncer는 이 연결을 `unsupported startup parameter in options: statement_timeout`으로 거절. `track_extra_parameters`에 세 이름을 넣으면 연결은 성립하지만 세 값 모두 `SHOW` 0(미적용). DB 역할에 둔 값(`ALTER ROLE atlas IN DATABASE atlas SET statement_timeout = '30s'` 등)은 `options` 없는 연결에서 PgBouncer 뒤에서도 30s, 5s, 1min으로 적용. pooler 도입 시 URL에서 `options`를 빼고 역할 설정으로 이전한 뒤 `SHOW`로 확인. `ignore_startup_parameters=options`는 PgBouncer 문서대로 `options` 안의 모르는 매개변수를 무시하므로 역시 시간 제한 누락(미실행)
+2. **시작 매개변수.** 기본 `ATLAS_DB_URL`은 `options=-c statement_timeout=...`로 시간 제한 세 개 적용. PgBouncer는 이 연결을 `unsupported startup parameter in options: statement_timeout`으로 거절. `track_extra_parameters`에 세 이름을 넣으면 연결은 성립하지만 세 값 모두 `SHOW` 0(미적용). DB 역할에 둔 값(`ALTER ROLE atlas IN DATABASE atlas SET statement_timeout = '30s'` 등)은 `options` 없는 연결에서 PgBouncer 뒤에서도 30s, 5s, 1min으로 적용. pooler 도입 시 URL에서 `options`를 빼고 역할 설정으로 이전한 뒤 `SHOW`로 확인. `ignore_startup_parameters=options`는 PgBouncer 문서대로 `options` 안의 모르는 매개변수를 무시하므로 역시 시간 제한 누락(`설계상 제외`, pooler 구성 미적용)
 3. **prepared statement.** PgJDBC는 같은 문장 5회째부터 이름 있는 서버 prepared statement 사용. `max_prepared_statements=0`이면 `prepared statement "S_1" does not exist`(SQLSTATE 26000)로 실패, 200(문서 기본값)이면 오류 부재. 0으로 두는 PgBouncer라면 JDBC `prepareThreshold=0` 사용
 
 ### 3.5 캐시 계층
@@ -173,6 +173,14 @@ thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 �
 | pooler | PgBouncer 45K→210K q/s, 128 연결 고정, PG CPU 22→97% | 연결 증설이 아니라 **다중화**가 해법 |
 | pooler 주의 | transaction mode는 세션 상태 비보존 | 확인(EXP-118 H5): session advisory lock 0곳(만료 sweep을 transaction 범위로 전환), 시간 제한은 URL `options`가 아닌 DB 역할 설정, prepared statement는 `max_prepared_statements` > 0. 3.4 전제 참고 |
 
+## 검증 상태
+
+- `계산`: 산정식 §3, Little's Law, 대기 배수 `ρ/(1-ρ)`
+- `가정`: 세션/일, 요청/세션, 피크계수, 실제 트래픽 로그 대체 대상
+- `측정`: `TPC_ATLAS` 캐시 없는 단일 측정 하한, EXP-153 p95 50.58초
+- `운영 게이트`: AWS `max_connections` 실제 값, T2/T3 승격 전 검증
+- `설계상 제외`: T3 오토스케일 미구현, 이 문서는 목표 상태 정의
+
 ## 7. 이 문서의 한계
 
 - 세션/일, 요청/세션, 피크계수는 **가정**, 실제 트래픽 로그로 대체 필요
@@ -202,7 +210,7 @@ thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 �
 | `P1` | app 2 vCPU/2GiB, PG 2 vCPU/2GiB, `max_connections=60`, `shared_buffers=256MB` | ADR-0042 고정 노드 |
 | `P2` | VM 10 vCPU, app 4 CPU/2GiB, PG 2 CPU/2GiB, k6 2 CPU/6GiB, `PRE_VUS=600` | 2,000/s, stock 1,000, 5초 polling |
 | `P3` | app 2대 각 2 CPU, PG 2 CPU, k6 2 CPU/6GiB | batch 100/5초, 2-instance |
-| `P4` | T1–T3 표 | 목표, 운영 미검증 |
+| `P4` | T1–T3 표 | 목표, `운영 게이트` |
 | `P5` | 4 vCPU/6GiB | 392k/9.7M, DB 시간·lock |
 
 ### 8.3 보조 산정

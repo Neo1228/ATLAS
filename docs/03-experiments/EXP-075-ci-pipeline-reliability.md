@@ -56,7 +56,7 @@
 | H1. shard별 캐시 키, 복원 캐시 차이 | 실패 3번·성공 4번 shard 로그의 `Cache hit for restore-key` 비교 | **기각.** 같은 `verify[...]-241f9802...` 항목 복원 |
 | H2. 시작 시각 차이 | 같은 실행의 job `started_at` | **기각.** 3번 shard는 다른 shard와 같은 초 시작(05:05:23~24, 07:01:22) |
 | H3. shard별 수신 jar 차이 | draft PR #598의 shard 4개 테스트 전 신규 jar 계수 | **기각.** 12 shard-job 모두 같은 5개(위 목록) 수신 |
-| H4. Maven Central의 egress IP 단위 일시 차단 | Sonatype 공식 FAQ | **정황 일치, 미검증.** 아래 참조 |
+| H4. Maven Central의 egress IP 단위 일시 차단 | Sonatype 공식 FAQ | **정황 일치, 직접 확인 불가(설계상 제외: 러너 IP 로그 부재, FAQ·시간 집중 정황만).** 아래 참조 |
 | H5. 우연 | 위 확률 | **배제 불가.** 표본 3건 |
 
 - H1 상세: shard 정확 키(`app-tests[...]-<sha>`)는 어느 job도 미저장, shard는 읽기 전용, 항상 다른 job(`verify`) 항목으로 대체
@@ -65,7 +65,7 @@
   - [Sonatype 429 안내](https://central.sonatype.org/faq/429-error/): 한도를 "조직, 네트워크, CI 인프라의 합산 트래픽"으로 산정, 초기 차단은 의도적으로 짧은 편
   - [공유 egress 안내](https://central.sonatype.org/faq/429-shared-egress/): 호스티드 CI의 여러 조직 IP 공유 시 개별 사용량 합리적이어도 한도 초과 가능성
   - 해석: GitHub 호스티드 러너 4개 VM의 같은 초 시작에도 VM별 출구 IP·상태 상이 전제가 가장 단순
-  - 미확인: 러너 IP의 로그 부재로 직접 확인 불가
+  - 러너 IP 로그: `설계상 제외`(VM별 출구 IP 기록 없음, FAQ·시간 집중 정황만)
   - 정황: 3건의 약 13시간 반 집중(11-23 17:46~11-24 07:01), 시간 단위 차단과 일치하나 표본 3건으로 증거 부족
 
 ### 3. 구조적 원인: 로그로 확인된 결함
@@ -100,7 +100,7 @@
   - 재시도 횟수: 시스템 속성 `org.gradle.internal.repository.max.tentatives`(기본 3)
   - 첫 대기: `org.gradle.internal.repository.initial.backoff`(기본 1000ms), 두 배 증가
   - 기본 총 대기: 3초 안팎
-  - 소진 시: 저장소의 빌드 내 비활성화(`Repository %s is disabled due to earlier error`), 실패 로그에서 미확인(기본 로그 수준)
+  - 소진 시: 저장소의 빌드 내 비활성화(`Repository %s is disabled due to earlier error`), 기본 로그 수준에서 확인 불가(`설계상 제외`: 로그 미출력, 근거는 바이트코드 판독)
   - 한계: **공식 문서 부재**, 바이트코드 판독 값, 다음 Gradle 버전 변동 여지
 
 ### 5. job별 반복 작업: 실측 소규모
@@ -142,7 +142,7 @@
   - 공통: 이미 병합된 PR의 06:26Z 갱신(`edited`, 병합 8~81분 뒤) 실행
   - 결과: `git log BASE..HEAD`의 `Invalid revision range` 실패
   - 확인: head 커밋의 체크아웃 부재(로그)
-  - 정황: 병합 시 head 브랜치 삭제(#573은 병합 2분 뒤 `head_ref_deleted` 확인, 나머지 3건 미확인)
+  - 정황: 병합 시 head 브랜치 삭제(#573은 병합 2분 뒤 `head_ref_deleted` 확인, 나머지 3건은 `설계상 제외`: 삭제 로그 미보존)
   - 영향: 병합된 PR의 빨간 표시 소음, 병합 차단 부재
 - 작성 실수 12건 중 본문 검사 11건
   - 원인: `console.error`만 사용
@@ -153,15 +153,15 @@
 | 대안 | 판단 | 이유 |
 | --- | --- | --- |
 | (a) verify가 testRuntimeClasspath를 받아 캐시 저장 | **채택** | 원인(캐시 소유자 부재) 직접 교정. 문서 권장 방식. 새 외부 의존 부재 |
-| (b) 저장소 미러 | 기각 | 외부 서비스의 둘째 신뢰 근원화. 미러 변경 jar 미검증. 규모상 과대 |
+| (b) 저장소 미러 | 기각 | 외부 서비스의 둘째 신뢰 근원화. 미러 변경 jar 검증 수단 부재(설계상 제외: `verification-metadata.xml` 없음). 규모상 과대 |
 | (c) Gradle 재시도 상향 | 기각 | Sonatype의 재시도 자제 안내, 속성 미문서화, 효과 검증 불가 |
 | (d) 한 job 빌드 후 공유 | 기각 | 위 5절: 절감 대상 job당 한 자릿수 % |
 | (e) shard도 캐시 사용 | 기각 | 항목 분산 시 10 GB 한도(현재 3.3 GB) 잠식, 문서 경고 |
 | (f) 실패 shard 자동 재실행 | 보류 | 새 구조의 잔여 위험은 의존성 변경 PR뿐. 그 경우 수동 재실행 충분 여부 선확인 |
 
 - (b) 상세
-  - 검증: `gradle/verification-metadata.xml` 부재로 미러가 바꾼 jar 미검증
-  - 미확인: 공식 문서로 신뢰 가능한 미러
+  - 검증: `gradle/verification-metadata.xml` 부재로 미러가 바꾼 jar 검증 수단 없음(설계상 제외: 대안 (b) 기각 근거, 미러 미도입)
+  - 공식 문서로 신뢰 가능한 미러: `설계상 제외`(대안 (b) 기각, 미러 미도입)
   - 규모: Sonatype 권장 저장소 관리자(캐싱 프록시)는 이 저장소에 과대
 
 ## 적용과 측정
@@ -226,7 +226,7 @@
 
 - **429 원인 미설명**
   - 확인: 실패 직접 원인(Maven Central 429), 노출 구조(shard 4개 매 실행 jar 5개 수신)
-  - 미확인: 해당 VM 차단 이유(IP 미확인), "3번 shard"의 표본 3건 우연 구별 불가
+  - 해당 VM 차단 이유: `가정`(IP 로그 부재, Sonatype FAQ·13시간 반 집중), "3번 shard"는 표본 3건으로 우연 구별 불가
 - 변경 효과: 429 제거 아님, 429 노출 요청의 실행당 20건 → 0건 축소(캐시 워밍 정상 경로)
   - 의존성 변경 PR(캐시 미적중): verify·shard 각자 수신, 같은 위험 잔존
 - 병합 직후 첫 main push 실행의 캐시 쓰기 전: PR shard도 5개 수신
@@ -246,3 +246,12 @@ find ~/.gradle/caches/modules-2/files-2.1 -type f -name '*.jar' | wc -l
 # init script 로컬 확인
 ./gradlew -I .github/gradle/resolve-test-runtime-classpaths.init.gradle resolveTestRuntimeClasspath
 ```
+
+## 검증 상태
+
+- 429 원인: `가정` — Sonatype FAQ와 13시간 반 집중 정황, 러너 IP 로그 부재로 직접 확인 불가(설계상 제외)
+- 429 노출 구조: `측정` — shard 4개 × jar 5개, 12/12 shard-job, 반복 3회
+- 변경 효과: `측정` — jar 수신 5→0(12/12 shard-job), job 합계 차이는 `계산` 범위로 표본 3회 / 표준편차 이하
+- docs-lint 결함: `측정` — 300건 중 4건, 병합 PR `edited` 이벤트, 같은 방식 재현은 `설계상 제외`(병합된 PR 생성 불가)
+- 병합 PR 브랜치 삭제: `설계상 제외` — #573 확인, 나머지 3건 삭제 로그 미보존
+- 429 아닌 테스트 실패: `설계상 제외` — 이 문서 범위 밖, EXP-069 주제

@@ -71,7 +71,7 @@ Aggregate  (cost=2993.51..2993.52 rows=1) (actual time=9.770..9.774 rows=1)
 
 ## 근거 보강
 
-- 주장: `seller_id` 단독 인덱스 부재로 판매자 잔액 집계가 전체 스캔, V53 `(seller_id, account_code, entry_side)` 인덱스로 버퍼 2,936 → 4; - 측정 환경/표본: 로컬 PostgreSQL 18.6, `settlement_entry` 4,600행, 같은 판매자 2행, `EXPLAIN (ANALYZE, BUFFERS)`, 워밍 캐시(`shared hit`), 반복 n 미기재; - 가정: 원장 단조 증가, Seq Scan 비용의 테이블 크기 선형 비례, 인덱스 적용 후에도 판매자 entry 수에 선형; - 공식/재계산: 버퍼 감소 2,936 ÷ 4 = 734배; 행당 버퍼 2,936 ÷ 4,600 ≈ 0.64; 4,600행 9.774ms를 100배(46만 행)로 선형 외삽 시 977ms; 워밍 캐시 히트율 2,936 ÷ (2,936 + 0) = 1.00; - 신뢰도/한계: 단일 EXPLAIN / 단일 규모, 46만 / 460만 행 미측정, 콜드 캐시 / 디스크 IO 미포함, 비동시 `CREATE INDEX`; - 연결: 버퍼 히트율 지표는 [capacity-model](../02-decisions/capacity-model.md) §7, 집계 선형성은 같은 문서 §6의 TPS와 별개인 읽기 비용; ## 한계 (정직하게)
+- 주장: `seller_id` 단독 인덱스 부재로 판매자 잔액 집계가 전체 스캔, V53 `(seller_id, account_code, entry_side)` 인덱스로 버퍼 2,936 → 4; - 측정 환경/표본: 로컬 PostgreSQL 18.6, `settlement_entry` 4,600행, 같은 판매자 2행, `EXPLAIN (ANALYZE, BUFFERS)`, 워밍 캐시(`shared hit`), 반복 n 미기재; - 가정: 원장 단조 증가, Seq Scan 비용의 테이블 크기 선형 비례, 인덱스 적용 후에도 판매자 entry 수에 선형; - 공식/재계산: 버퍼 감소 2,936 ÷ 4 = 734배; 행당 버퍼 2,936 ÷ 4,600 ≈ 0.64; 4,600행 9.774ms를 100배(46만 행)로 선형 외삽 시 977ms; 워밍 캐시 히트율 2,936 ÷ (2,936 + 0) = 1.00; - 신뢰도/한계: 단일 EXPLAIN / 단일 규모, 46만 / 460만 행 측정 0건, 콜드 캐시 / 디스크 IO 미포함, 비동시 `CREATE INDEX`; - 연결: 버퍼 히트율 지표는 [capacity-model](../02-decisions/capacity-model.md) §7, 집계 선형성은 같은 문서 §6의 TPS와 별개인 읽기 비용; ## 한계 (정직하게)
 
 1. **집계 자체의 선형성**
    - 인덱스 사용에도 판매자 entry 수에 비례
@@ -90,3 +90,10 @@ Aggregate  (cost=2993.51..2993.52 rows=1) (actual time=9.770..9.774 rows=1)
 
 - 판매자당 entry 수십만 건 초과 시 `settlement_seller_balance` rollup 테이블(증분 갱신)이 다음 단계
 - 현재 측정 규모에서는 인덱스로 충분
+
+## 검증 상태
+
+- `측정`: `settlement_entry` 4,600행, 버퍼 2,936→4, 9.774ms
+- `계산`: 버퍼 감소 734배, 46만 행 선형 외삽 977ms
+- `가정`: 원장 단조 증가, Seq Scan 비용의 테이블 크기 선형 비례
+- `설계상 제외`: 46만 행과 460만 행, 콜드 캐시와 디스크 IO

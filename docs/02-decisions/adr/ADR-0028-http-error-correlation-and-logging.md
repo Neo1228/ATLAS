@@ -30,15 +30,17 @@
 
 MDC context 전파 범위는 동기 HTTP 요청. 비동기 executor 또는 provider 작업의 context 전파 필요성은 실측, 검증 뒤 별도 결정. 분산 tracing과 새 logging framework는 현재 범위 외
 
-## 검증
+## 검증 상태
 
-- Response header와 `ProblemDetail` body의 request ID 일치
-- 외부 제공 임의 request ID 미사용
-- 예외 처리 후 thread-local MDC 잔류 0건
-- Slow SQL log의 `requestId`는 `RequestCorrelationFilter.REQUEST_ID_MDC_KEY` MDC 값 사용
-- `SlowQueryDataSourceConfigurationTest`는 MDC 값 기록만 검증하며 filter 경유 HTTP 요청 end-to-end 연결은 미검증
-- HTTP 외 실행의 request ID는 미해당
-- 기존 domain exception status/code 계약 유지
-- 예상하지 못한 오류의 응답 내부 상세 비노출과 server-side stack trace, request ID 기록 1회
-- 구현: [RequestCorrelationFilter](../../../atlas-application/src/main/java/com/atlas/application/filter/RequestCorrelationFilter.java) ,  [GlobalExceptionHandler](../../../atlas-application/src/main/java/com/atlas/application/exception/GlobalExceptionHandler.java) ,  [SlowQueryDataSourceConfiguration](../../../atlas-application/src/main/java/com/atlas/application/config/SlowQueryDataSourceConfiguration.java)
-- 검증 코드: [RequestCorrelationFilterTest](../../../atlas-application/src/test/java/com/atlas/application/exception/RequestCorrelationFilterTest.java) ,  [GlobalExceptionHandlerTest](../../../atlas-application/src/test/java/com/atlas/application/exception/GlobalExceptionHandlerTest.java) ,  [SlowQueryDataSourceConfigurationTest](../../../atlas-application/src/test/java/com/atlas/application/config/SlowQueryDataSourceConfigurationTest.java)
+- 검증 코드: `RequestCorrelationFilter.REQUEST_ID_MDC_KEY`
+
+- 응답 header / `ProblemDetail` request ID 일치, 외부 ID 미사용: `측정`(`RequestCorrelationFilterTest`)
+- 예외 처리 후 MDC 잔류 0건: `측정`(`GlobalExceptionHandlerTest`)
+- Slow SQL `requestId`: `측정`(`SlowQueryDataSourceConfigurationTest`, MDC 기록만)
+- filter 경유 HTTP end-to-end 연결: `설계상 제외`(단위 시험 범위)
+- HTTP 외 실행 request ID: `설계상 제외`(동기 HTTP 범위)
+- 내부 상세 비노출, stack trace, request ID 기록: `측정`
+
+구현: [RequestCorrelationFilter](../../../atlas-application/src/main/java/com/atlas/application/filter/RequestCorrelationFilter.java) ,  [GlobalExceptionHandler](../../../atlas-application/src/main/java/com/atlas/application/exception/GlobalExceptionHandler.java) ,  [SlowQueryDataSourceConfiguration](../../../atlas-application/src/main/java/com/atlas/application/config/SlowQueryDataSourceConfiguration.java)
+
+검증 코드: [RequestCorrelationFilterTest](../../../atlas-application/src/test/java/com/atlas/application/exception/RequestCorrelationFilterTest.java) ,  [GlobalExceptionHandlerTest](../../../atlas-application/src/test/java/com/atlas/application/exception/GlobalExceptionHandlerTest.java) ,  [SlowQueryDataSourceConfigurationTest](../../../atlas-application/src/test/java/com/atlas/application/config/SlowQueryDataSourceConfigurationTest.java)

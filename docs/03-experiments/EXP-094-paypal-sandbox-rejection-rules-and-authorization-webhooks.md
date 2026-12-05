@@ -16,8 +16,8 @@
 - 운영 코드: PayPal 4xx 3종을 재시도 없이 종결
 - 근거: 규칙별 n=1(실제 Sandbox), "검증 거절은 리소스 미생성" 일반 지식
 - 오분류 시: authorize 또는 capture된 결제를 DECLINED나 VOIDED로 종결, 재고 반환, 구매자 돈만 잡힘
-- 피해 규모: 미측정(가정: Sandbox 전용, Live 결제 부재)
-- 만료·void webhook: 본문 미확인, capture 실패 시점까지 authorization 소멸 인지 불가
+- 피해 규모: 가정(Sandbox 전용, Live 결제 부재)
+- 만료·void webhook: 본문 확인 불가(운영 게이트: 29일 만료 대기), capture 실패 시점까지 authorization 소멸 인지 불가
 
 ## 사전 문서 읽기 (2026-11-25)
 
@@ -28,7 +28,7 @@
 | `developer.paypal.com/negative-testing/request-headers.md` | `PayPal-Mock-Response` 헤더로 Orders v2, Payments v2 오류 시뮬레이션, 예시 `DUPLICATE_INVOICE_ID` | 29일 대기 없는 `AUTHORIZATION_EXPIRED` 시험 가능성(H6) |
 | `developer.paypal.com/api/rest/webhooks/event-names.md` | `PAYMENT.AUTHORIZATION.VOIDED`는 30일 유효 도달 또는 수동 void. `CREATED`도 존재. 만료 전용 이름 부재 | 만료·void 동일 이벤트 주장(H7), 만료는 29일 미대기로 문서 주장만 |
 | Orders v2, Payments v2 오류 문서(HTML) | `ORDER_ALREADY_AUTHORIZED`와 `DUPLICATE_INVOICE_ID`는 Orders 목록에 존재. `AUTHORIZATION_VOIDED`, `AUTHORIZATION_EXPIRED`, `PREVIOUSLY_VOIDED`는 두 문서에 부재 | 세 이슈는 문서 계약 밖, Sandbox 관측이 유일 근거 |
-| PayPal OpenAPI(`payments_payment_v2.json`, `checkout_orders_v2.json`) | authorization `status` 열거에 EXPIRED 부재. `PREVIOUSLY_CAPTURED`는 Payments 스펙, `AUTHORIZATION_EXPIRED`는 1회 등장 | 만료 authorization의 조회 `status`는 문서로 미확인(H6) |
+| PayPal OpenAPI(`payments_payment_v2.json`, `checkout_orders_v2.json`) | authorization `status` 열거에 EXPIRED 부재. `PREVIOUSLY_CAPTURED`는 Payments 스펙, `AUTHORIZATION_EXPIRED`는 1회 등장 | 만료 authorization의 조회 `status`는 문서로 확인 불가(H6) |
 
 ## 가설과 반증 조건
 
@@ -45,7 +45,7 @@
 | H5 | 4xx 본문 `details[0].issue` 존재 | 4xx(401, 404 포함) `details` 존재율, 다중 위반 순서 | 주문 생성 거절 100%, 다중 위반은 `details[0]` | 주문 생성 400·422 본문에 이슈 부재, `details[1]`만 | 이슈 없는 거절은 UNKNOWN(보수적), 순서만 의미 |
 | H6 | 모의 헤더로 만료 거절 생성 | 헤더 응답, 직후 GET, 헤더 없는 capture | GET `CREATED`, 만료 시각 미래, capture 성공 | 모의 무시, 모의 뒤 실제 상태 변경 | 만료 미도달 authorization 종결 위험 분리 |
 | H7 | void 시 `PAYMENT.AUTHORIZATION.VOIDED` 도착 | 도착 여부·지연, 본문 키, 서명 검증 | 10분 내 도착, 서명 `SUCCESS` | 10분 미도착, 본문 모양 불일치 | 도착과 모양 확인 시 최소 처리 검토 |
-| H8 | 미확인 이벤트는 기록만 | 코드·기존 테스트 | insertReceived 뒤 markProcessed만 | 상태 변경 발생 | 현재 처리 충분, 추가 비용 대비 이득 판단 |
+| H8 | 알 수 없는 이벤트는 기록만 | 코드·기존 테스트 | insertReceived 뒤 markProcessed만 | 상태 변경 발생 | 현재 처리 충분, 추가 비용 대비 이득 판단 |
 
 ### 유발 방법 (H1, 실행 전 확정)
 
@@ -172,7 +172,7 @@
 - 모의 이슈: 이 계정은 `DUPLICATE_INVOICE_ID`를 실제로 내지 않음, 모의 본문은 재생 테스트에서 제외
 - 반례: 0건, 변이 14개 기준 상한 3/14 = 약 21%(95%)
 - 분모 제외: 호출 42건은 변이 내부 반복이라 독립 표본 아님
-- 미증명: Orders v2 목록 조회 부재로 "PayPal 쪽 주문 0건"은 직접 미확인
+- 미증명: Orders v2 목록 조회 부재로 "PayPal 쪽 주문 0건"은 직접 확인 불가
 - 미증명 가정: PayPal이 실패 요청에 Request-Id를 기록하지 않는다, 교정 본문의 새 주문 생성으로 관측
 - 판별기 한계: "성공한 첫 호출은 재생된다"에 의존
 
@@ -234,7 +234,7 @@
 - 첫 위반 위치: `details[0]`
 - 422 다중 위반: 생성 실패
 - 이슈 없는 4xx: Bearer 토큰 오류 401 `{error: invalid_token}`(`details` 부재, n=1), 코드의 확정 제외가 타당
-- 404 `RESOURCE_NOT_FOUND`나 `INVALID_RESOURCE_ID`(미확인 주문 조회와 authorization capture, n=2씩): `details[0].issue` 확인, 주문 생성 아님, 확정 집합 밖
+- 404 `RESOURCE_NOT_FOUND`나 `INVALID_RESOURCE_ID`(없는 주문 조회와 authorization capture, n=2씩): `details[0].issue` 확인, 주문 생성 아님, 확정 집합 밖
 
 ### H6: 모의 헤더 만료 거절
 
@@ -246,7 +246,7 @@
 - void에 `PREVIOUSLY_VOIDED`: 422
 - 상태 불변: 직후 조회 `CREATED`, `expiration_time` 29일 뒤, 헤더 없는 실제 capture 201 성공(2/2)
 - 실제 만료 거절: 미관측
-- 만료 뒤 조회 모양(`VOIDED` / `CREATED`+과거 시각 / `EXPIRED`)도 미확인
+- 만료 뒤 조회 모양(`VOIDED` / `CREATED`+과거 시각 / `EXPIRED`)도 확인 불가(운영 게이트: 29일 대기)
 - OpenAPI 열거에 `EXPIRED` 부재
 - 모의 의미: "만료 거절+조회 `CREATED`" 조합 생성 가능성, ADR-0079의 `expired && CREATED → VOIDED` 분기가 살아 있는 authorization 종결 가능성
 - 조치: 이 분기를 조회 `expiration_time` 경과 시로 축소(코드 변경)
@@ -295,7 +295,7 @@
 | C. B + 만료 분기 축소 | 코드 약 10줄, `Clock` 1개 | 만료 시각 부재 시 UNKNOWN, 복구 반복(안전) | H6 | **채택** |
 | D. 만료 분기 삭제 | 코드 삭제 | 실제 만료는 운영자 검토로 감, 종결 불가 | OpenAPI 예시에만 존재 | 기각: C가 동일 안전성·종결 유지 |
 | E. webhook `VOIDED`로 상태 변경 | 중간 | 순서 비보장, 6~7초 지연, 1회 244초 미도착, 돈 이동 금지(ADR-0030) | H7 | 기각 |
-| F. webhook `VOIDED`로 복구 기동 | 중간 | 이득 미측정, 3회 중 1회 미도착 | 이득 근거 부재 | 보류 |
+| F. webhook `VOIDED`로 복구 기동 | 중간 | 이득 계산 없음, 3회 중 1회 미도착 | 이득 근거 부재 | 보류 |
 | G. 거절 이슈 허용 목록 제한 | 목록 유지 | 12개 쌍 밖 이슈는 UNKNOWN, 갱신 부담 | 변이 14개 성립, 반례 0 | 기각: 복잡도만 증가 |
 
 ## 사전 부검 (운영 실패 방식)
@@ -336,13 +336,13 @@
 - 실행: 임시 브랜치에서 fix 커밋 revert(`hasExpired` 0건 확인)
 - 기존 테스트: `PayPalSandboxResponseReplayTest` 11건, `PayPalPaymentProviderTest` 1건, `PayPalPaymentProviderStatusTest` 2건, 14건 전부 통과
 - 컴파일: `atlas-application` 테스트 컴파일 확인, 임시 브랜치 삭제
-- 범위: 단위 테스트까지, PostgreSQL 통합 테스트로 되돌린 코드는 미실행
+- 범위: 단위 테스트까지, PostgreSQL 통합 테스트로 되돌린 코드는 설계상 제외(단위 테스트 범위)
 
 ## 교란 요인
 
 | 요인 | 대응 | 남은 한계 |
 | --- | --- | --- |
-| Sandbox 장애·429 | 5xx와 429 0건(주문 42건, void, capture 전부), 정상 대조 200/200 | 호출 사이 지연 미측정, 결론은 개수 |
+| Sandbox 장애·429 | 5xx와 429 0건(주문 42건, void, capture 전부), 정상 대조 200/200 | 호출 사이 지연 측정 없음, 결론은 개수 |
 | 호스트 부하(공유 Mac, 5.4~29.9) | 단계 전후 `uptime`: auth 5.4→7.7, hunt 13.8→11.6, webhook 9.6→29.9 | 지연이 아닌 상태·이슈 개수로 판정, 도착 6~36초, 1회 미도착 원인 미분리 |
 | Request-Id 재생의 거절 은폐 | 변이·반복마다 새 Request-Id, 재생은 H1b 대조만 | 부재 |
 | 조건 순서 효과 | 변이×반복 42건과 authorization 순서를 시드 94로 혼합 | 순서 영향 증거 부재, 재현 순서만 고정 |
@@ -378,17 +378,17 @@
 | `AUTHORIZATION_VOIDED` 단독은 자금 미확보 아님 | 사냥 1건(captures 1, 422 `AUTHORIZATION_VOIDED`) | 확인(n=1), 조회 대조 근거 |
 | `PREVIOUSLY_VOIDED`는 void 완료(A4) | 16/16, 조회 `VOIDED` 8/8 | 확인(Sandbox) |
 | 3종 4xx는 작업 발생 뒤 응답 | 각 n=1, 1, 2 | 확인(n 소규모) |
-| 400·422 거절은 `details[0].issue` 보유(A5) | 42/42, 다중 위반 400 n=1 | 확인, 422 다중 위반 미측정 |
+| 400·422 거절은 `details[0].issue` 보유(A5) | 42/42, 다중 위반 400 n=1 | 확인, 422 다중 위반 생성 실패 |
 | 모의 헤더 만료 거절은 authorization 미만료 | n=2 | 확인(Sandbox 모의) |
-| 실제 만료 capture·조회 모양 | 관측 불가(29일 미대기) | **미확인** |
-| 만료·void 시 `PAYMENT.AUTHORIZATION.VOIDED` 도착 | void 3회 중 2회 6~7초, 1회 244초 미도착 | void 확인(n=3, 신뢰성 낮음), 만료 미확인 |
+| 실제 만료 capture·조회 모양 | 관측 불가(29일 미대기) | **운영 게이트** |
+| 만료·void 시 `PAYMENT.AUTHORIZATION.VOIDED` 도착 | void 3회 중 2회 6~7초, 1회 244초 미도착 | void 확인(n=3, 신뢰성 낮음), 만료 확인 불가 |
 | 만료 전용 webhook 이벤트 | 유형 205개에 부재, 문서도 `VOIDED` 통합 | 확인(부재) |
 | webhook 순서 비보장 | 두 실행의 `CAPTURE.COMPLETED`·`CREATED` 순서 반대 | 확인(n=2) |
 | 도착 `CREATED`의 `status`는 도착 시점 상태 | n=2 모두 `CAPTURED` | 확인(n=2) |
 | `VOIDED` 처리는 수신 기록만 | 실제 본문 단위 테스트·변이 M7 | 확인(로컬 테스트) |
 | 만료 분기 축소는 살아 있는 authorization 미종결 | 단위 테스트, 변이 M1, M6, 되돌리기 훈련 | 확인(로컬), 실제 만료 모양 가정 |
 | 운영 오분류 빈도 | 측정 불가 | 가정 |
-| Live 응답 동일성 | Sandbox만 호출 | 미확인 |
+| Live 응답 동일성 | Sandbox만 호출 | 운영 게이트(Live 자격·승인 필요) |
 | `./gradlew clean check` 통과 | PR 본문 | PR 본문 기재 |
 
 ## 식별자와 필드
@@ -440,6 +440,14 @@
 - 429, 실제 `DUPLICATE_INVOICE_ID`(이 계정은 중복 `invoice_id` 수락), 422 다중 위반 순서
 - Live 환경 호출
 - webhook 기반 상태 변경과 복구 기동: 이득 측정 근거 부재
+
+## 검증 상태
+
+- 측정: 실제 Sandbox 호출 42건 / authorization 8개 / webhook 4회, 상태와 `details[0].issue` 개수
+- 계산: 4xx 반례 0건의 상한 3/14(약 21%), 0/8의 상한 37.5%(95%)
+- 운영 게이트: 실제 29일 만료 capture / 조회 모양 — 실제 만료 대기 필요, 모의 헤더로 대체
+- 운영 게이트: Live 응답 동일성 — Live 자격 / 승인 필요, Sandbox만 호출
+- 가정: 피해 규모와 운영 오분류 빈도 — Sandbox 전용, Live 결제 부재
 
 ## 삭제한 파일의 내용
 

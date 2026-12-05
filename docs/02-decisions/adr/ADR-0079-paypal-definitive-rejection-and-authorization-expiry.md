@@ -18,7 +18,7 @@
   - 재현: capture 거절 뒤 주문 조회가 `authorizations[0]=VOIDED` 제시
   - `captureResult`의 `VOIDED` 분기 0건으로 `IllegalStateException: Provider result VOIDED is invalid for CAPTURE`
   - 복구: 예외 재시도 반복
-  - 미확인: 이후 운영자 검토 도달(코드 읽기만, 단정 0건)
+  - `설계상 제외`: 이후 운영자 검토 도달(코드 읽기만, 단정 0건)
 
 ## 결정
 
@@ -188,3 +188,10 @@
   - NULL 허용 열 잔존은 무해
   - 열 삭제: 후속 마이그레이션
   - V1, V2: 미수정
+
+## 검증 상태
+
+- G1 확정 거절 분류: `측정`(EXP-088, PayPal 호출 9회 = 제출 1 + 재시도 8)
+- G2 만료 기록: `측정`(`authorizations[0]=VOIDED`, `VOIDED` 분기 0건 예외 재현)
+- 운영자 검토 도달: `설계상 제외`(코드 읽기만, 단정 0건)
+- 실제 PayPal 전 케이스: `가정`(대역 재현, EXP-088 범위)

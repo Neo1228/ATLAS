@@ -10,7 +10,7 @@
 - `✓ 결정(가정)`: 근거 일부 가정, 바꿀 조건은 같은 행
 - `대체됨`: 새 항목 승계
 - `✗`: 기각
-- `△`, `◐`, `?` 등 미완 상태 표기 금지
+- `△`, `◐`, `?` 등 미결 상태 표기 금지
 
 | ID | 상태 | 요약 | 근거/추적 |
 |---|---|---|---|
@@ -96,7 +96,7 @@
 | D-081 | ✓ 구현, 43 suites/230 tests 통과 | PayPal Sandbox approval,authorize,capture,void,refund | 2026-11-09; [Issue #191](https://github.com/Neo1228/ATLAS/issues/191), [FR-002/FR-017/BR-017/INV-014](../01-requirements/requirements-index.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md) |
 | D-082 | ✓ 구현, 256 tests 통과 | Buyer account 1개와 Seller profile 다수, JWT 인증 | 소유자 결정, 2026-11-10; [Issue #206](https://github.com/Neo1228/ATLAS/issues/206), [FR-018/BR-018/INV-015/Q-007](../01-requirements/requirements-index.md), [ADR-0027](../02-decisions/adr/ADR-0027-account-jwt-authentication.md) |
 | D-083 | ✓ 코드,migration,PostgreSQL 통합 검증 통과 | Product same-Seller Category 다수 연결과 primary 승격 | 소유자 결정, 2026-11-15; [FR-012/BR-012/INV-009/Q-010](../01-requirements/requirements-index.md), [ADR-0022 후속 결정](../02-decisions/adr/ADR-0022-seller-category-hierarchy.md) |
-| D-084 | ✓ PostgreSQL 통합 검증 통과, SMTP 연동 미검증 | Email verification,password reset,선택형 TOTP MFA | 소유자 결정, 2026-11-15; [FR-018/BR-018/INV-015/Q-007](../01-requirements/requirements-index.md), [ADR-0027 후속 결정](../02-decisions/adr/ADR-0027-account-jwt-authentication.md) |
+| D-084 | ✓ PostgreSQL 통합 검증 통과, SMTP 연동 검증 0건 | Email verification,password reset,선택형 TOTP MFA | 소유자 결정, 2026-11-15; [FR-018/BR-018/INV-015/Q-007](../01-requirements/requirements-index.md), [ADR-0027 후속 결정](../02-decisions/adr/ADR-0027-account-jwt-authentication.md) |
 | D-085 | ✓ V1 구현, ID 정책 D-087 대체, D-170 검증 | PayPal Balance report 수동 CSV upload, report-only | 소유자 결정, 2026-11-15; [Q-006](../01-requirements/requirements-index.md), [REF-123/124/125](reference-register.md), [PayPal Balance report](https://developer.paypal.com/reports/balance), [PayPal DRR](https://developer.paypal.com/platforms/reports/partner-merchant-reconciliation/disbursement-reconciliation-report/), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md) |
 | D-086 | ✓ operator boundary 구현, focused test 통과 | Account-sensitive report는 전용 Basic operator 경로 | 소유자 결정, 2026-11-15; [Q-006](../01-requirements/requirements-index.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [Operator controller](../../atlas-application/src/main/java/com/atlas/application/controller/settlement/PayPalBalanceReportController.java) |
 | D-087 | ✓ exact provider-ID matching 구현, D-170 검증, LG-1 대기 | PayPal report exact provider-ID matching, read-only | 사용자 요청 및 [REF-123/124/125/126](reference-register.md), 2026-11-16; [D-085](decision-log.md), [Q-006](../01-requirements/requirements-index.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md) |
@@ -182,7 +182,7 @@
 | D-169 | ✓ Sandbox 지급 E2E, MFA 세션/4-eyes DB 강제 | Sandbox 지급 E2E와 운영자 MFA/4-eyes DB 강제 | [EXP-102](../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md), [ADR-0094](../02-decisions/adr/ADR-0094-payout-mfa-session-and-resolution-controls.md), [ADR-0078](../02-decisions/adr/ADR-0078-payout-operator-controls-production-gate.md), [Q-013](../01-requirements/requirements-index.md), [Issue #671](https://github.com/Neo1228/ATLAS/issues/671) |
 | D-170 | ✓ Balance report ID 규칙 Sandbox 검증, LG-1 분리 | Balance report ID 규칙 Sandbox 교차 검증과 LG-1 분리 | [Q-006](../01-requirements/requirements-index.md), [ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md), [EXP-103](../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md), [D-087](decision-log.md) |
 | D-171 | ✓ 결정(가정) | EXP-095 잔여 장애 칸 종결, lease PT30S 유지 | [EXP-104](../03-experiments/EXP-104-fault-injection-closeout.md), [EXP-095](../03-experiments/EXP-095-fault-injection-deep-cells.md), [EXP-099](../03-experiments/EXP-099-redis-admission-control-test-flake.md), [Issue #669](https://github.com/Neo1228/ATLAS/issues/669), [Issue #667](https://github.com/Neo1228/ATLAS/issues/667), [Issue #688](https://github.com/Neo1228/ATLAS/issues/688), [Issue #702](https://github.com/Neo1228/ATLAS/issues/702) |
-| D-172 | ✓ | EXP-081~100 미확인 19항목 종결과 모호어 제거 | [EXP-105](../03-experiments/EXP-105-experiment-gap-closeout.md) |
+| D-172 | ✓ | EXP-081~100 공백 19항목 종결과 모호어 제거 | [EXP-105](../03-experiments/EXP-105-experiment-gap-closeout.md) |
 | D-173 | ✓ | provider 환불 실패 뒤 새 환불 키 생성 | [EXP-093](../03-experiments/EXP-093-return-window-and-inspection-deadline.md) |
 | D-174 | ✓ 결정(가정) | 복구 worker 풀,스레드,timeout 변경 미실시 | [EXP-106](../03-experiments/EXP-106-scheduler-hikari-pool-starvation.md), [#693](https://github.com/Neo1228/ATLAS/issues/693) |
 | D-175 | ✓ 결정(가정) | Spring Batch 미도입 | [ADR-0096](../02-decisions/adr/ADR-0096-do-not-adopt-spring-batch.md), [EXP-107](../03-experiments/EXP-107-balance-report-import-scale.md), [Issue #689](https://github.com/Neo1228/ATLAS/issues/689) |
@@ -401,10 +401,18 @@
 | [ADR-0118 — 보류 지급 재확인 간격과 나이 한도](../02-decisions/adr/ADR-0118-payout-hold-does-not-consume-dispatch-attempts.md) | 보류는 attempt_count 미소비, 나이 10% 간격, 60일 한도 | D-205, D-206 |
 | [ADR-0119 — PayPal 대조와 누락 webhook pull 복구](../02-decisions/adr/ADR-0119-provider-truth-reconciliation-and-pull.md) | 정확한 provider ID 읽기 대조, 제한 pull, 자동 posting 금지 | D-208, D-209, [EXP-128](../03-experiments/EXP-128-paypal-transaction-and-webhook-pull-reconciliation.md) |
 | [ADR-0120 — 인스턴스 간 provider 단계 claim](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md) | DB-clock claim·token fence, HTTP transaction 밖, 41초 lease | D-210 |
-| [ADR-0121 — SLO 경보와 복구 목표, 원격 백업 보류](../02-decisions/adr/ADR-0121-ops-resilience-slos-and-recovery.md) | SLO 경보,대시보드,검증 script, 복구 목표 미측정 | D-211 |
+| [ADR-0121 — SLO 경보와 복구 목표, 원격 백업 보류](../02-decisions/adr/ADR-0121-ops-resilience-slos-and-recovery.md) | SLO 경보,대시보드,검증 script, 복구 목표 측정 0건 | D-211 |
 | [ADR-0126 — pgvector 의미 검색 미채택](../02-decisions/adr/ADR-0126-pgvector-semantic-search-rejection.md) | pgvector 확장·공급자 부재로 미채택, n-gram 유지 | D-216, [EXP-140](../03-experiments/EXP-140-pgvector-semantic-search-cost-without-embedding-provider.md) |
 | [ADR-0124 — 핫 SKU admission queue 편입](../02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md) | Seller-SKU ticket, 429,Retry-After, 위치,ETA 계약 | D-214 |
 | [ADR-0127 — 설정 키 도달 보장과 상수화](../02-decisions/adr/ADR-0127-config-keys-must-reach-settings-and-internal-values-are-constants.md) | relaxed binding 7개 key 배선, 내부 env 15개 상수화 | D-217 |
 | [ADR-0125 — 공개 검색 1초 공유 캐시 채택](../02-decisions/adr/ADR-0125-public-search-shared-cache.md) | 검색 공유 캐시 allowlist, no-store 유지, replica 기각 | D-215 |
 | [ADR-0122 — 핫 SKU 재고 버킷 분할 기각](../02-decisions/adr/ADR-0122-inventory-stock-buckets.md) | 2,000/s 두 팔 기준 미달, 재고 불변식 통과 | D-212, [EXP-141](../03-experiments/EXP-141-hot-sku-bucket-split.md) |
 | [ADR-0129 — 예약 생성 202와 polling 계약](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md) | 202, Location header, terminal 상태, idempotent replay | D-219 |
+
+## 검증 상태
+
+- `측정`: 테스트 수와 통과 기록이 같은 행에 붙은 결정(D-079~D-087 등)
+- `가정`: `✓ 결정(가정)` 행, 바꿀 조건은 같은 행
+- `운영 게이트`: LG-1 등 외부 자격 / 승인 대기 행(D-087)
+- `설계상 제외`: 코드 변경 0건 문서 결정, 근거는 연결 ADR
+- `실험 후속`: EXP 링크가 붙은 행

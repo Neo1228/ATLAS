@@ -5,10 +5,19 @@
 - 날짜: 2026-11-25
 - 관련: [ADR-0082](../02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md), [EXP-072](EXP-072-kafka-outage-relay.md)(n=1, 하네스 미공개), [EXP-078](EXP-078-relay-lease-length.md)(lease 길이), [EXP-082](EXP-082-event-consumer-contract.md)(소비자 참조 구현), [EXP-085](EXP-085-fault-injection-repeated.md)(같은 구조의 하네스), [EXP-068](EXP-068-stage-evidence-map.md)(6단계 표), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), 이슈 [#638](https://github.com/Neo1228/ATLAS/issues/638)
 
+## 검증 상태
+
+- 이벤트 누락, 키별 순서, 중복: `측정`(조건 10종 × n=5, stop/kill -9/pause/지연/손실, 누락 0)
+- batch 크기 전후 중복: `측정`(각 n=5, 순열 검정, 다중비교 보정 미적용 → 탐색 신호)
+- 첫 전달 순서 역행 원인: `실험 후속`([#644](https://github.com/Neo1228/ATLAS/issues/644), EXP-091 broker dump / EXP-100 실제 스택)
+- 10분 이상 outage / application restart: `설계상 제외`(V1 startup/lease recovery 범위 밖, 재검토 조건 명시)
+- broker replication/failover / `min.insync.replicas`: `설계상 제외`(KRaft 단일 노드 RF=1)
+- 소비자 그룹 리밸런스: `설계상 제외`(EXP-082가 파티션 2개 / 소비자 2개로 별도 확인)
+
 ## 왜 했는가
 
 - 측정 완료: 네트워크 delay2s/delay6s/loss25%, 3-partition topic, pause45s(send-timeout 10s, lease 30s 초과)
-- 미실행: 10분 outage, burst-loss, broker replication/failover, Kafka+DB 동시 장애, application restart(단일-node suite)
+- `설계상 제외`: 10분 outage, burst-loss, broker replication/failover, Kafka+DB 동시 장애, application restart(단일-node suite). 근거는 아래 실행 범위 밖 결정과 재검토 조건
 - EXP-105 decision/revisit triggers: 아래 절
 
 ## 가설 (실행 전에 적음)
@@ -118,7 +127,7 @@
 | `kill45` 후: batch 100, producer 로그 끔 | 5 | 5 | 0 | 0 / 0 / 0 | 0 | 1368 / 2370 / 2409 | 0 / 0 / 0 | 0.6 / 0.6 / 1.4 |
 
 - 중복 상한: 한 묶음 실패 시 그 묶음 전체 재전송. batch 100의 `pause`·`delay6s` 중복 최대 108~110은 batch 크기(100) 근접, batch 500의 최대 385. `pause20` 중복 평균 181(batch 500) → 71.8(100)(순열 검정 단측 p=0.048), `pause45` 202.4 → 104.4(p=0.024). 두 검정 모두 n=5 대 5, 다중 비교 보정 미적용
-- **이득 없는 곳**: `delay6s` 중앙값 39(batch 500) → 108(batch 100)로 **증가**(각 n=5, 검정 없음). 묶음 축소 시 시한 초과 묶음 빈도 증가 추정, 미확인. batch 100의 전 조건 중복 감소 아님. 누락·순서는 모든 설정 동일(누락 0, 위반 0)
+- **이득 없는 곳**: `delay6s` 중앙값 39(batch 500) → 108(batch 100)로 **증가**(각 n=5, 검정 없음). 묶음 축소 시 시한 초과 묶음 빈도 증가 추정, `설계상 제외`(요청 단위 trace 부재, 원인 규명 범위 밖). batch 100의 전 조건 중복 감소 아님. 누락·순서는 모든 설정 동일(누락 0, 위반 0)
 - 로그: producer 기본 `LoggingProducerListener`는 실패 레코드마다 payload 포함 ERROR 기록. `pause45` 앱 로그 batch 500 중앙 1,801줄(레코드별 ERROR 426줄), batch 100 518줄(110줄), listener 비활성 뒤 57줄(0줄). 실패는 publisher 예외, relay 실패 counter, 1분 1회 WARN으로 계속 노출. `kill45`는 listener 비활성에도 로그 1,368~2,409줄(Kafka client 자체 연결 실패 로그라 이 변경으로 미감소)
 - 소진 시간: 설정 무관(0.5~2.7초, 맥락용)
 
@@ -150,7 +159,7 @@
   - 단일 broker 단일 노드·복제 1개. broker 장애 시 리더 선출, `min.insync.replicas`, `acks=all`의 의미 있는 시험 불가
   - 단일 호스트/공유 Docker VM/다른 실험 동시 실행. 시간 값은 맥락용, 판단은 개수/불변식
   - 소비자 그룹 리밸런스: 이 실험 범위 밖([EXP-082](EXP-082-event-consumer-contract.md)가 파티션 2개, 소비자 2개로 확인)
-  - 장기 중단(10분 이상) 중 로그 증가/DB 부하, 장애 중 application 재시작, Kafka/DB 동시 장애: 미실행
+  - 장기 중단(10분 이상) 중 로그 증가/DB 부하, 장애 중 application 재시작, Kafka/DB 동시 장애: `설계상 제외`(V1 startup/lease recovery 범위 밖)
   - 예약 HTTP 응답: 이 실험 범위 밖(EXP-072가 응답 무영향 확인)
   - delay2s duplicate: jitter A/B 결과로 판정. `delay6s`의 batch 100 중앙값 증가 이유는 batch 단위 시한·retry 횟수 분리 측정 부재, 결정: causal mechanism은 범위 밖, batch 100은 이 조건에서 미채택, 대안은 request별 send/timeout trace, 재검토 조건은 운영의 delay6s급 요청 timeout 또는 batch 100 중복 증가 1건 관측 시 trace 추가
   - 중복 감소 검정: n=5 대 5, 순열 검정, 다중비교 보정 미적용. 이 수치는 탐색 신호로만 유지. 결정: 운영 기본 batch 100 유지(통계적 유의성 주장 없음), 재검토 조건은 같은 조건 n≥20/arm 사전 등록 비교 필요 시 재검정
@@ -203,7 +212,7 @@ CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 ### 실행 범위 밖 결정과 재검토 조건
 
 - 실행: topic 3 partitions, replication factor 1; `control`, stop/kill/pause, delay2s/delay6s/loss25 각 n=5; `pause45`는 send-timeout PT10S·lease PT30S 초과
-- 정정: “다중 파티션 미실행” 철회, 3개 partition의 workflows 분산과 partition 내부 키별 order 평가
+- 정정: “다중 파티션 제외” 철회, 3개 partition의 workflows 분산과 partition 내부 키별 order 평가
 - 결정: 10분 이상 outage·application restart는 V1 startup/lease recovery scope 밖
   - 대안: compose condition `pause600`/app restart, 공유 host·90s drain limit로 이번 표본 제외
   - 재검토 조건: production outage SLO 10분 이상 또는 outage 중 app restart의 운영 시나리오 편입 시 해당 조건 n≥3 실행

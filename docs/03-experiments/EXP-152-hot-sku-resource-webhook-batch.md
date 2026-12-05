@@ -127,3 +127,10 @@ PRE_VUS=600 KEEP_STACK=1 POLL=1 POLL_INTERVAL_MS=5000 MAX_VUS=6000 K6_MEM_LIMIT=
 1. webhook delivery latency를 시계열로 계측해 p95와 retry를 EXP에 추가
 2. batch 동시 실행의 앱 CPU 여유를 2-instance로 확인
 3. `PRE_VUS`를 stock, rate, poll interval에서 자동 계산하는 식을 하네스에 추가
+
+## 검증 상태
+
+- 측정: `PRE_VUS=600`, app 4 CPU, VM 10 vCPU에서 2,000/s dropped 0, batch 134 requests p95 10ms 이하
+- 계산: `1,000 × 5s = 1,000 VU`, generator당 600, 앱 CPU 75.5%, batch 8.9 requests/round
+- 가정: 다른 stock/rate 일반화는 단일 조건 1회로 근거 부족
+- 설계상 제외: webhook delivery latency는 완료 수만 계측, 첫 sink 404 실행 제외

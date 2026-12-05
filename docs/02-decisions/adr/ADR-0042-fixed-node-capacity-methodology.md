@@ -61,5 +61,13 @@
 - 3 replica는 비교용 실험, 서비스 목표 아님
 - 컨테이너 CPU 제한의 cgroup 기반, 호스트 스케줄링 영향 잔존
 - `cpus: 2.0`은 2코어 상한, 코어 고정(pinning) 아님
-- 캐시 지역성 효과 미측정
+- 캐시 지역성 효과 측정 0건
 - 단일 노드 결과의 분산 환경 SLA 일반화 배제
+
+## 검증 상태
+
+- 측정: EXP-033 4 vCPU 러너 약 130 HTTP RPS, 드롭 0.49%, 평균 동시성 2.81, p99 15.34
+- 계산: Little's Law 130.25 RPS × 꼬리 지연 15.34, 6 VU 예산
+- 가정: `cpus: 2.0`, `mem_limit: 2g`, `max_connections=60`, `shared_buffers=256MB`
+- 설계상 제외: 프로덕션 토폴로지, 코어 pinning, 캐시 지역성 효과, 분산 SLA 일반화
+- 실험 후속: [#342](https://github.com/Neo1228/ATLAS/issues/342), compose.capacity-node.yaml 측정 순서

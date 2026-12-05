@@ -104,10 +104,10 @@ JD 사례: Redis 예약 쓰기 수신, DB 회계만. 불변식 `DB.available == 
 
 ## 측정하지 못한 것 (정직하게)
 
-- **HTTP 계층 포함 극한 부하 미측정.** EXP-044는 서비스 계층만 측정. Tomcat 설정 변경 효과 측정 전
+- **HTTP 계층 포함 극한 부하 측정 0건.** EXP-044는 서비스 계층만 측정. Tomcat 설정 변경 효과 측정 전
 - **다중 replica 경합**: 단일 노드만 측정
 - **`payment_recovery_job` 대량 데이터 스크레이프 지연**: 쿼리 수만 집계
-- **PostgreSQL 커넥션 정점**: 인용 ~50은 출처 값, ATLAS 직접 미측정
+- **PostgreSQL 커넥션 정점**: 인용 ~50은 출처 값, ATLAS 직접 측정 0건
 
 ## 참고 사례 요약
 
@@ -143,7 +143,7 @@ ATLAS는 4개 중 3개 기확보. 빠진 것은 **명세 대조 diff와 보정**
 ### 다음에 만들 것 (우선순위)
 
 1. **로컬 원장 vs provider 명세 diff**
-   - 분류 셋: local-only(우리 청구 기록/provider capture 미실행), provider-only(provider 청구/우리 누락), 금액/수수료 불일치
+   - 분류 셋: local-only(우리 청구 기록/provider capture 실행 없음), provider-only(provider 청구/우리 누락), 금액/수수료 불일치
    - Antom 3단 보고서(거래 상세/정산 상세/정산 요약) 참조 스키마
 2. **diff 보고 + 보정 필수**
    - JD 모델의 경보, 캐시 무효화, **수량 정정** 단계 적용
@@ -160,3 +160,11 @@ ATLAS는 4개 중 3개 기확보. 빠진 것은 **명세 대조 diff와 보정**
 조사 최대 단일 숫자는 처리량이 아니라 **GitHub 웹훅 20만 건 유실**. 큐 TTL < 장애 시간으로 손실
 
 > ATLAS가 post-commit 작업 큐 추가 시 TTL 기준은 정상 지연이 아니라 **감당 가능한 최악 장애 시간**
+
+## 검증 상태
+
+- 측정: EXP-044 128 동시 tps 460 정체, EXP-045 버퍼 2,936 → 4, EXP-046 스크레이프당 `COUNT(*)` 16
+- 계산: 배출 rps = 200 스레드 / 5초 = 40 rps, 500 ms에서 400 rps, 스레드 40에서 80 rps
+- 가정: PostgreSQL 커넥션 정점 ~50은 외부 출처 값
+- 설계상 제외: HTTP 계층 포함 극한 부하, 다중 replica 경합, `payment_recovery_job` 대량 스크레이프 지연
+- 실험 후속: [#434](https://github.com/Neo1228/ATLAS/issues/434), EXP-044/045/046

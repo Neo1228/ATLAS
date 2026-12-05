@@ -1,7 +1,7 @@
 # ADR-0112: 정지 Seller의 판매·송금 차단
 
 - 상태: Accepted — 에이전트 결정
-  - 사용자 승인: 미확인
+  - 사용자 승인: `운영 게이트`(사용자 승인 후 배포)
 - 날짜: 2026-11-28
 - 관련 결정 2건
   - [ADR-0102](ADR-0102-account-notification-outbox-and-audit-stream.md): `domain_audit_event`
@@ -80,12 +80,20 @@
 - 정지·폐쇄 직후: 새 checkout과 결제 제출 409 거절
   - 이미 결제 제출한 checkout(`PAYMENT_PENDING`): 그대로 매입, 그 주문은 4의 운영자 환불로 반환
 - 판정 질의 횟수: checkout과 결제 제출은 Seller마다 1회, 운영자 환불 1회, 지급 송금은 첫 시도마다 2회(지급 조회와 판정)
-- 성능: 미측정
+- 성능: `설계상 제외`(정합성·차단 동작 검증 한정)
 - 경쟁 window: 판정과 동작 사이 정지 커밋 미차단
   - window 크기: 한 요청 또는 한 worker 시도
   - 그 사이 결제 완료 주문: 운영자 환불 담당
 - 출고 시작 주문: `fulfillment`가 `UNFULFILLED`나 `IN_PROGRESS`가 아닌 주문, 기존 규칙("Refunds not allowed after shipment begins")으로 거절
-  - 미종결 이유: 반품 경로가 Seller 수령과 검수를 요구, 정지 Seller에서는 미완료
+  - 미종결 이유: 반품 경로가 Seller 수령과 검수를 요구, 정지 Seller에서는 진행 불가
+
+## 검증 상태
+
+- `측정`: 회귀 시험 `OrderRefundLifecycleIntegrationTest` 통과
+- `계산`: 판정 질의 횟수 checkout / 결제 제출 1회, 운영자 환불 1회, 지급 송금 2회
+- `가정`: 경쟁 window는 한 요청 또는 한 worker 시도 크기
+- `설계상 제외`: 성능 측정, 출고 시작 주문의 반품 경로
+- `운영 게이트`: 사용자 승인 전 배포 차단
 
 ## 롤백
 

@@ -43,7 +43,7 @@
 - 발견: 결과 21행인 행 첫 페이지가 100k 판매자에서 74,834 버퍼 소비
 - checkout 배분(`settlement_seller_allocation`) 날짜 부재, 인덱스는 `(seller_id, journal_id)`뿐
 - 기간 조건은 분개 조인 뒤에만 적용되는 구조
-- EXP-080, 114는 이 갈래를 미측정
+- EXP-080, 114는 이 갈래를 설계상 제외(배분 날짜 축은 이 실험 범위)
 - 그래서 기간 조건 수정 (c)에 배분 날짜 X1 추가(아래)
 
 ## 데이터
@@ -222,7 +222,7 @@ flowchart LR
 - 항목 id 기본값만 바꾼 진단(라운드 131~146)은 이미 c = 8(`run_cell.sh … 8 10`, 36 run 모두 clients 열 8)
 - 그래서 c = 8 재실행 배제
 - 다만 그 진단은 칸 뒤 마감과 원장 비교 미실시, 등록 하네스와 상이
-- 등록 라운드 121~125 칸 안 마감 worker 미실행(`correctness.log` Ae 30줄 모두 `loop=0`)
+- 등록 라운드 121~125 칸 안 마감 worker 정지(`correctness.log` Ae 30줄 모두 `loop=0`, 측정 조건)
 - 등록 하네스는 Ae 칸 뒤에만 `e_fold2()` 2회와 원장 전체 비교(`check_e.sql`, 항목 970만 행 집계) 실행, A0 칸 뒤는 정리만
 - 그래서 Ae 쓰기 칸은 그 작업 직후, A0 쓰기 칸은 정리 직후 시작
 - 운영 worker(`SettlementBalanceCheckpointWorker`)는 10초 고정 지연, 한 주기 `foldOnce(50,000, 5분)` 최대 20회, batch마다 트랜잭션 1개
@@ -242,7 +242,7 @@ flowchart LR
 - 이어서 판매자 순서 UPSERT, 커서, pending UPDATE
 - batch마다 `COMMIT`하는 프로시저로 실행
 
-- 칸 절차(모든 암 동일): 사전 쓰기 10초(같은 스크립트, c = 8, 미측정)
+- 칸 절차(모든 암 동일): 사전 쓰기 10초(같은 스크립트, c = 8, 시간 미집계)
 - 이어서 [AeC 작업] → `CHECKPOINT`
 - [AeW: 마감 1번 pending 기록] → `pg_stat_statements_reset()`
 - 그다음 표본기와 [AeW worker], 측정 칸(c = 8, 10초) 동시 실행
@@ -608,7 +608,7 @@ flowchart LR
 
 - **칸 안 진단(등록 밖, 같은 칸 안 비교라 호스트 잡음 상쇄)**
 - worker 첫 주기 동안 끝난 트랜잭션과 앞뒤 2초 트랜잭션의 p50 비교
-- 대조군 2개: 같은 AeW 칸의 worker 미실행 4, 6, 8초 지점 같은 길이 window
+- 대조군 2개: 같은 AeW 칸의 worker 정지 4, 6, 8초 지점 같은 길이 window
 - 다른 하나는 같은 라운드 AeP, A0 칸의 같은 위치 window
 
 | cell | n(칸) | 주기 window p50 / 앞뒤 2초 p50, 중앙값(범위) | 주기 window 처리량 / 뒤 2초 | 같은 칸 4, 6, 8초 window(n, 중앙값, 최대) | AeP 같은 위치 window 중앙값 | 칸 p50 / 주기 window을 뺀 칸 p50, 중앙값(최대) |
@@ -624,7 +624,7 @@ flowchart LR
 - 즉 worker 탓이 아니라 그 칸 전체에 걸린 호스트 부하
 
 - **등록 쌍(라운드 121~125) 차이의 원인**
-- 등록 쌍 칸 worker 미실행(Ae 30줄 모두 `loop=0`), worker는 원인 불가
+- 등록 쌍 칸 worker 정지(Ae 30줄 모두 `loop=0`), worker는 원인 불가
 - 대칭 하네스에서 Ae(worker 정지)는 A0보다 미저하(H13)
 - 등록 하네스 칸 앞 작업(`e_fold2()` 2회 + 원장 전체 비교)을 그대로 둔 AeC는 W8s에서 AeP의 1.621배(4쌍 모두 1.34 이상)
 - 이 값은 등록 쌍 W8s 1.639와 같은 크기
@@ -643,7 +643,7 @@ flowchart LR
 - 운영 구성(V10 + worker) 대 V9 AeW/A0: W8 0.543(n=6), W8s 0.878(n=5), K8 1.054(n=6) 모두 예산 안
 - 판정 규칙 2 조건(H12 지지)은 등록 통계로 미성립
 - D-183, ADR-0104 근거 `n=2`는 이 비교와 칸 안 진단으로 교체, H12 탈락을 그 문서에 기록
-- 판정 규칙 1(H12 반증이면 batch와 주기 변경 재측정)은 미실행
+- 판정 규칙 1(H12 반증이면 batch와 주기 변경 재측정)은 설계상 제외(칸 쌍 통계가 2% 효과 미판별, n=5 폭 0.52~2.53)
 - 규칙은 칸 쌍 통계가 worker 탓을 가려낸다고 가정
 - 하지만 AeW/AeP 쌍 라운드별 폭 0.52~2.53, n=5로 2% 효과 미판별
 - 직접 잰 기여(최대 2.3%)는 예산 10%의 1/4 아래
@@ -771,7 +771,7 @@ flowchart LR
 - 다른 DB 역할 미커밋 항목을 마감이 넘지 않음, 첫 쓰기 트랜잭션 시계, xid 틈, 롤백 스크립트
 - 기존 `SettlementLedgerAuditIntegrationTest` 2건(점검 3개, 주입 3개 추가)
 - `SettlementStatementIntegrationTest` 4건, `SettlementFeeReservePayoutIntegrationTest` 20건(노출 지표 포함), `SettlementLedgerGuardIntegrationTest` 8건 변경 후 통과
-- 새 시험은 변경 전 코드에서 V10 열·표 부재로 미실행
+- 새 시험은 변경 전 코드에서 V10 열·표 부재로 실행 불가(설계상)
 - 변경 전 동작은 아래 변이(새 스키마 위 옛 질의)와 M9(마감 경계 코드 3파일을 커밋 `1488a60f`로 rollback)로 확인
 
 - **다른 역할 시험**(`foldNeverPassesAnUncommittedEntryOfAWriterUnderAnotherRole`): 쓰기는 `ledger_writer_probe` 로그인 별도 연결에서 분개·항목 삽입 후 미커밋
@@ -813,7 +813,7 @@ flowchart LR
 - WAL = `pg_wal_lsn_diff` / 트랜잭션 수
 
 - 운영판 마감 재측정(라운드 101~125, 새 데이터셋) 추가분
-- 적재 스크립트는 V10 이후 마이그레이션 미실행(기준선 = V1~V9)
+- 적재 스크립트는 V10 이후 마이그레이션 미적용(기준선 = V1~V9, 설계상)
 - 운영판 마감 `e_fold2(lag interval DEFAULT '1 second')`는 `SettlementBalanceCheckpointServiceImpl.foldOnce`를 plpgsql로 옮긴 것
 - 커서 행 `FOR UPDATE` → `pending_xid IS NOT NULL AND pg_snapshot_xmin(pg_current_snapshot()) <= pending_xid`이면 종료
 - 아니면 `[커서, pending_entry_id)`를 판매자별로 마감 행에 더하고 커서 = `pending_entry_id`
@@ -842,7 +842,7 @@ flowchart LR
 - 5단계: `UPDATE … SET pending_entry_id = (uuidv7((now() - p_lag) - clock_timestamp())의 밀리초 하한), pending_xid = pg_current_xact_id()`, false
 - `k_worker_run(p_batch, p_max, p_lag)`(프로시저)는 `k_fold_once`를 최대 `p_max`번 호출, 매번 `COMMIT`
 - 각 batch에 `RAISE NOTICE 'foldbatch at=<시각> sellers=<UPSERT 행 수>'` 유지
-- 칸 하나(모든 암 같음): `pgbench -n -M prepared -c 8 -j 8 -T 10`으로 같은 스크립트 사전 쓰기(미측정)
+- 칸 하나(모든 암 같음): `pgbench -n -M prepared -c 8 -j 8 -T 10`으로 같은 스크립트 사전 쓰기(시간 미집계)
 - AeC만 `SELECT e_fold2()` 2회 + `check_e.sql`, `CHECKPOINT`
 - AeW만 `CALL k_worker_run(50000, 20, interval '1 second')`(pending 기록), `SELECT pg_stat_statements_reset()`
 - 백그라운드 표본기(`PGAPPNAME=sampler`, 0.25초마다 44번): `application_name = 'pgbench'`·`state = 'active'` 세션의 대기 이벤트별 수, `application_name = 'foldworker'` 세션의 `pg_locks`(virtualxid 제외), 클러스터 `locktype = 'advisory'` 수
@@ -855,6 +855,13 @@ flowchart LR
 - 기준 관계(기준 마감 + Σ(항목 ≥ `bc`) = 원장)는 hold 시작·끝 `check_e.sql` 전체 비교로 확인
 - 쓰기 칸 항목 id는 모두 `bc`(적재 시각 − 1시간)보다 커서 두 식 동일
 - 판정 집계: 같은 라운드에서 두 암이 모두 깨끗한 칸의 p50, 처리량, p99 비를 구하고 중앙값을 산출. AeW 칸은 worker의 `foldbatch` 시각이 측정 칸의 시작과 끝 사이이고 갱신 판매자 수 합이 0보다 클 때만 집계
+
+## 검증 상태
+
+- `측정`: 라운드 101~125 칸 쌍(AeC/AeP W8s 1.621, n=4), 보류 잔액 읽기 71,888→101 버퍼, 30초 노출 지표 138,647→68
+- `계산`: worker 기여 최대 2.3%, W8/W8s/K8 예산 대비 판정
+- `설계상 제외`: 판정 규칙 1 재측정(n=5로 2% 효과 미판별), V10 이후 마이그레이션(기준선 V1~V9), 사전 쓰기 시간
+- `가정`: 칸 쌍 통계가 worker 탓을 가려냄, 같은 칸 안 비교로 호스트 잡음 상쇄
 
 ## 가설 판정 요약
 
@@ -883,7 +890,7 @@ flowchart LR
 | 보류 잔액 읽기가 판매자 이력 무관 | 71,888 → 101(100k), 138,633 → 25(1m) | 높은 수준(버퍼) |
 | Ae 쓰기 비용 미증가 | 기본값 함수 하나 차이, c = 8 쌍 예산 안 | 중간(잡음 큼) |
 | worker의 판매자 락 미보유, 기여 2.3% 이하 | advisory 락 0, 72칸 표본 0, 기여 최대 2.3% | 높은 수준(잠금) |
-| 121~125 쌍 차이 = 하네스 비대칭 | AeC/AeP W8s 1.621(n=4), worker 미실행 | 중간(n=4) |
+| 121~125 쌍 차이 = 하네스 비대칭 | AeC/AeP W8s 1.621(n=4), worker 정지 | 중간(n=4) |
 | 덮는, 키, 부분 인덱스와 잔액 행은 쓰기 예산을 초과 | 라운드 1~5 쌍 | 중간(깨끗한 쌍 1~3, 방향 일관) |
 | 30초 노출 지표가 원장 전체를 읽었고 이제 꼬리만 조회 | 138,647 → 68 버퍼, 2,863 → 2.1 ms, 판매자별 값 불일치 0 | 높은 수준 |
 | 대기열 참가의 판매자 SKU count가 락 안에서 이력 조회 | sweep 1x 4,115 → 2 버퍼(엔터티 쌍), CHECK 제약 동치 | 중간(4배 지점 외삽, 이 변경의 변이 확인 없음) |

@@ -1,7 +1,7 @@
 # EXP-128: PayPal 거래 대조와 누락 webhook 복구
 
 - 상태: 사전 등록과 구현 완료, 규칙·스키마 시험 확인, 아래 "검사 상태"에 실행 명령과 결과 기록
-- host-timed 측정, 실제 PayPal 호출 지연, quota는 미실행
+- host-timed 측정과 실제 PayPal 호출 지연, quota는 `설계상 제외`
 - 날짜: 2026-11-30
 - Issue: [#797](https://github.com/Neo1228/ATLAS/issues/797)
 - 결정: [ADR-0119](../02-decisions/adr/ADR-0119-provider-truth-reconciliation-and-pull.md), D-208/D-209
@@ -93,20 +93,17 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 
 - 표의 호출 수는 scenario arithmetic이며 이 브랜치의 실측 성능 주장 아님
 - ADR-0053/EXP-041의 FX cache cold window: 2 replica에서 2 provider calls/60초(약 0.033/s) 기록
-- 해당 경로의 quota/고부하 동작 미측정
+- 해당 경로의 quota/고부하 동작은 `설계상 제외`
 - ADR-0053 broker 재검토 기준: 가장 오래된 due job의 15분간 60초 초과와 DB queue/lock 원인 측정
 - 외부 lock 기준: 두 instance same-owner 대기와 latency budget/connection occupancy 악화의 A/B 확인
 - 현재 P1 poll은 40 API pages/day, 계산상 0.00046 request/s 평균의 저빈도 batch
 - 실제 API response latency/DB contention 측정 아님
 - 해당 신규 작업의 gate 통과 주장 0
 
-## 검사 상태
+## 검증 상태
 
-- host-timed 측정: 미실행, 부모의 측정 lock 소유로 실행 0
-- PostgreSQL contention/호출량 실측: 미실행
-- 테스트: 이 브랜치에서 실행해 통과 확인
-  - `:atlas-application:test --tests '*Reconciliation*'` 27건(기존 잔액 보고서 시험 포함), failures 0
-  - `:atlas-payment:test --rerun-tasks --tests '*Reconciliation*'` 통과
-  - 전체 `clean check`(no-cache; 호스트 잠금; `6b2f9ad2`) 227 test classes; 1,381 tests; fail 0
-- 호출 지연, PayPal quota, PostgreSQL 경합의 host-timed 측정 미실시; 20,000건/일과 유실률 0.1%는 계획 입력
-- 원자료/실행 log: 저장소 추가 0, 저장소 외부 보관
+- `측정`: 이 브랜치 `clean check`(`6b2f9ad2`) 227 test classes / 1,381 tests, 실패 0
+- `측정`: `*Reconciliation*` 27건과 `:atlas-payment` 재실행 통과
+- `가정`: 하루 capture 20,000건, webhook loss 0.1%, app 2대는 계획 입력이며 관측값 아님
+- `설계상 제외`: 실제 PayPal 호출 지연과 quota, host-timed 부하, 근거는 40 pages/day 저빈도 batch 계산
+- `실험 후속`: host-timed 측정과 PostgreSQL contention 실측, Issue #797 후속

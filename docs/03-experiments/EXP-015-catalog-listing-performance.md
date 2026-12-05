@@ -145,6 +145,14 @@ Stop only the named experiment app/database containers. Remove the experiment ne
 - 프로필: `P1` / `S1`; 등록부 [exp-015](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 - 스펙 불일치: 측정 환경은 Colima `4 vCPU/6GiB`, 앱 4 vCPU, one VU; `P1`의 2 vCPU/2GiB 미해당, "one VU request rate는 RPS 아님"
 - 조건: 합성 10k/100k Product, Seller 100곳, Seller-SKU 200,000, limit 100, k6 400요청/run, warm-up 1회 + 측정 3회 median
-- 산정: p50 Global `5.169 → 18.172 ms`(3.5배), Seller `2.592 → 2.950 ms`, search needle `4.750 → 16.162 ms`(3.4배); Little `C = λ × p95`의 λ 미측정으로 동시성 환산 불가
+- 산정: p50 Global `5.169 → 18.172 ms`(3.5배), Seller `2.592 → 2.950 ms`, search needle `4.750 → 16.162 ms`(3.4배); Little `C = λ × p95`의 λ `설계상 제외`(동시성 환산 불가)
 - 산정 2: p95 Global 100k `20.433 ms`, Seller `3.691 ms`; DB 실행시간 Global 100k `20.652 ms`, shared read 0블록
 - 신뢰도: 측정(one VU, warm cache, 3회 median), RPS 용량 미해당; 빠진 가정: cold cache, 동시 요청, JVM / 풀 대기, 100k 초과 dataset
+
+## 검증 상태
+
+- Global/search p50 증가: `측정`(10k→100k, 3회 median)
+- Seller-scoped read: `측정`(약 3 ms 유지)
+- p95 / DB 실행시간: `측정`(20.433 ms, 20.652 ms, shared read 0블록)
+- RPS 용량: `설계상 제외`(one VU, request rate ≠ RPS)
+- cold cache, 동시 요청, JVM/풀 대기: `설계상 제외`(빠진 가정)

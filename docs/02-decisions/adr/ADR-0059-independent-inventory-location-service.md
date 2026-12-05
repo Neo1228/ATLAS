@@ -67,7 +67,7 @@
    - Order-side durable workflow, partial compensation, restart recovery: [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md) 구현·기록
    - feature flag 활성 시 Buyer checkout 연결
      - 원격 reservation과 PayPal authorization/capture/claim 흐름
-   - 전체 Buyer 10,000-session/60-minute와 2×/4× workload, production SLO: 별도 미검증
+   - 전체 Buyer 10,000-session/60-minute와 2×/4× workload, production SLO: `실험 후속`(별도 workload)
    - Broker 비교 시점: 외부 consumer fan-out, event replay, 측정된 DB polling 병목 발생
 9. 저장소 추적 범위
    - coordinator 부하 scenario(`load-tests/distributed-coordinator.js`)
@@ -122,6 +122,15 @@
   - 각 profile: 1회 탐색 실험, 반복·오차범위 0건으로 운영 성능 주장 배제
 - 전체 방법과 산술 가정: [EXP-053](../../03-experiments/EXP-053-inventory-location-failure-load.md)
   - 로컬 scenario source: GitHub 미게시
+
+## 검증 상태
+
+- 통합 시험: `측정`(13건 전건 통과, 2026-11-23 no-cache)
+- Toxiproxy 멱등 재시도: `측정`(status 000 절단, `replayed=true`, 재고 1회 이동)
+- 단일 location 1,000/s: `측정`(24,649 완료, 776/s, p95 1.77 s)
+- 두 location 분배: `측정`(30,001 완료, p95 1.20 ms, 1회)
+- 반복, 오차범위, 운영 SLO: `설계상 제외`(1회 탐색, 운영 성능 주장 배제)
+- 10,000-session buyer workload: `실험 후속`(별도 workload)
 
 ## 재검토 조건
 

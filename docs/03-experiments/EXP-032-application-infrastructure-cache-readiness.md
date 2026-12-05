@@ -8,7 +8,7 @@ Redis/Caffeine·Hikari pool 변경 전 ATLAS의 scheduler, datasource, observabi
 
 ## 현재 구현 현황
 
-- Repository `application*.yml`에 `spring.datasource.hikari.*` 명시 설정 부재 → **deployment override 부재 조건에서만** Hikari defaults 적용: [HikariCP 공식 설정 문서](https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby)의 `maximumPoolSize` default 10, `connectionTimeout` default 30,000 ms. 실제 deployment env/config은 이 repository에서 미확인
+- Repository `application*.yml`에 `spring.datasource.hikari.*` 명시 설정 부재 → **deployment override 부재 조건에서만** Hikari defaults 적용: [HikariCP 공식 설정 문서](https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby)의 `maximumPoolSize` default 10, `connectionTimeout` default 30,000 ms. 실제 deployment env/config은 이 repository 밖(Repository yml 설정 부재만 확인)
 - `SchedulingConfiguration`의 일반 scheduler 4 threads와 payment-recovery 전용 scheduler 1 thread. `@Scheduled` worker 5개, admission/order/checkout expiry와 webhook retry는 기본 1초 polling, payment recovery는 초기 지연 뒤 1초 polling. 동시 DB connection 1개씩 가정 보수적 상한 5/10 connections(50%), 실제 동시 점유는 미관측
 - Caffeine, `@Cacheable`, `@CacheEvict` 등 application local-cache 구현은 검색상 0건
 - Actuator와 Prometheus registry는 이미 의존성 포함. `application-observability.yml`은 management를 localhost:8081에 두고 `health,prometheus`만 노출. [Spring Boot metrics docs](https://docs.spring.io/spring-boot/reference/actuator/metrics.html)의 datasource pool metrics와 Hikari-specific `hikaricp` prefix 문서화. 새 exporter/service 도입 없이 기존 profile로 `hikaricp.connections.active`, `pending`, `max`, `timeout`과 `http.server.requests` 측정
@@ -40,7 +40,7 @@ Disposable PostgreSQL 18.6에서 due backlog 0 상태 구성: 200,000 non-reserv
 - Payment recovery job/lease 상태는 PostgreSQL 저장, worker의 durable due rows claim. `PaymentRecoveryWorker`의 `atlas.payment.recovery.duration` timer와 outcome counters 기등록
 - Admission expiry ticket state도 PostgreSQL source-of-truth. `(expires_at, ticket_id)` progress cursor는 process-local이라 restart 시 초기화, idempotent expiry의 DB due rows 재scan
 - Recovery state/lease/결제 상태의 local cache 미저장. Cache 후보는 최종 도메인 전이와 분리된 read-only catalogue projection 한정
-- Payment recovery duration/outcome metrics 기존 존재. 이 follow-up은 현재 Prometheus registry로 expiry `duration`, `runs{workflow,outcome}`, `changed{workflow}` metrics 추가. Backlog age와 per-pair failure/query-timeout detail은 미측정, 해당 신호용 새 monitoring service 도입 배제
+- Payment recovery duration/outcome metrics 기존 존재. 이 follow-up은 현재 Prometheus registry로 expiry `duration`, `runs{workflow,outcome}`, `changed{workflow}` metrics 추가. Backlog age와 per-pair failure/query-timeout detail은 설계상 제외(새 monitoring service 도입 배제), 해당 신호용 새 monitoring service 도입 배제
 
 ## Local-cache break-even과 no-go
 
@@ -50,9 +50,9 @@ Disposable PostgreSQL 18.6에서 due backlog 0 상태 구성: 200,000 non-reserv
 - 4,000 checks/s → 약 `0.256` core
 - 15,625 checks/s → 약 1 full core (`1 / 0.000064`)
 
-이 산식은 SQL execution only, production DB RTT, ORM/HTTP cost, actual endpoint QPS/hit distribution 미포함. 현재 review/wishlist QPS와 repeated-key hit ratio는 미측정. Availability는 `Product.status` 및 `product_channel_availability` 결정, 여러 instance 간 invalidation channel도 부재. 따라서 현재 **Caffeine local cache는 no-go**: 절대 SQL cost는 작고 stale availability/read semantics와 cache invalidation risk 정량화용 workload evidence 부재. 상세 product/price cache는 mutable surface가 더 넓어 보류 유지
+이 산식은 SQL execution only, production DB RTT, ORM/HTTP cost, actual endpoint QPS/hit distribution 미포함. 현재 review/wishlist QPS와 repeated-key hit ratio는 설계상 제외(checkout workload에 read mix 부재). Availability는 `Product.status` 및 `product_channel_availability` 결정, 여러 instance 간 invalidation channel도 부재. 따라서 현재 **Caffeine local cache는 no-go**: 절대 SQL cost는 작고 stale availability/read semantics와 cache invalidation risk 정량화용 workload evidence 부재. 상세 product/price cache는 mutable surface가 더 넓어 보류 유지
 
-**Hikari pool 10 초과 확장과 Redis/Kafka 추가도 no-go**. EXP-016의 11.1 HTTP RPS에 Hikari active max 1이지만 단일 checkout workload는 saturation test 아님. Pending/acquisition latency, p95/p99 under rising load, deployment DB connection headroom은 미확인
+**Hikari pool 10 초과 확장과 Redis/Kafka 추가도 no-go**. EXP-016의 11.1 HTTP RPS에 Hikari active max 1이지만 단일 checkout workload는 saturation test 아님. Pending/acquisition latency, p95/p99 under rising load, deployment DB connection headroom은 설계상 제외(운영 환경 접근 밖)
 
 ## 다음 도입 gate (새 infra 없이 먼저 측정)
 
@@ -64,4 +64,12 @@ Disposable PostgreSQL 18.6에서 due backlog 0 상태 구성: 200,000 non-reserv
 
 ## 재현 SQL
 
-`docs/03-experiments/EXP-032-application-infrastructure-cache-readiness.sql`은 위 idle query cardinality/plan 재현용 disposable PostgreSQL script. 본 측정은 운영 DB에서 미실행
+`docs/03-experiments/EXP-032-application-infrastructure-cache-readiness.sql`은 위 idle query cardinality/plan 재현용 disposable PostgreSQL script; 본 측정은 운영 DB가 아닌 disposable PostgreSQL 수행 대상
+
+## 검증 상태
+
+- `측정`: idle query `EXPLAIN (ANALYZE, BUFFERS)` 0.038 ms / 0.022 ms, disposable PostgreSQL 18.6, due backlog 0
+- `계산`: `0.060 ms/s × 86,400 s/day = 5.184 s/day`, cache break-even `15,625 checks/s = 1 core`
+- `설계상 제외`: 실제 deployment env/config, review/wishlist QPS / repeated-key hit ratio, DB connection headroom, 운영 DB 실행
+- `운영 게이트`: pool 확장은 지속 `hikaricp.connections.pending > 0` 또는 acquire timeout, local cache는 cache on/off p95 비교 개선 시
+- `가정`: scheduled worker 동시 connection 1개씩, 보수적 상한 5/10 connections

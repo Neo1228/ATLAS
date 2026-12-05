@@ -9,7 +9,15 @@
   - [ADR-0088](../02-decisions/adr/ADR-0088-admission-tombstone-purge-and-live-ticket-limit.md), [ADR-0124](../02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md)
   - [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [EXP-092](EXP-092-admission-tombstone-purge-and-live-ticket.md)
 
-**결론: gate 적용 시 대기자 주문 / 예약 행 0건 / 동시 slot 최대 10(≤K) / 초과 판매 0건. 시도당 transaction 감소는 회차 5에서 반증돼 주장 0건. 위치 조회 50,000번째 810 buffer / 7.28 ms(선형).**
+## 검증 상태
+
+- H1 / H2 200건 동시성: `측정`(5회, 회차 1~3 오염 window 표기)
+- H3 위치 조회: `측정`(합성 50,000행, 앞선 대기 수별 중앙값 / 최대)
+- H4 대기 계약: `측정`(`HotSkuQueueIntegrationTest`, K=1 / 2)
+- 매출 완료율 / 2,000/s 지속 부하 / shed 구매자 이탈: `설계상 제외`(200명 동시성과 checkout 응답까지가 범위)
+- `estimatedWaitSeconds`: `가정`(TTL을 slot 서비스 시간 상한으로 사용, 실제 분포 미반영)
+
+**결론: gate 적용 시 대기자 주문 / 예약 행 0건 / 동시 slot 최대 10(≤K) / 초과 판매 0건; 시도당 transaction 감소는 회차 5에서 반증돼 주장 0건; 위치 조회 50,000번째 810 buffer / 7.28 ms(선형).**
 
 ## 문제
 
@@ -93,8 +101,8 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
   - checkout 단계: ticket이 없는 180명 `QUEUE_REQUIRED`, 아직 승격되지 않은 2명 `QUEUE_WAITING`, 나머지 8명은 실행 중 승격돼 성공 18건에 포함
   - 즉 `QUEUE_FULL`은 join에서 이미 shed된 인원이고, 그들이 checkout을 다시 부르면 `QUEUE_REQUIRED`로 한 번 더 거절
 - gate 있음 회차의 `available` 81~84개는 **팔리지 않은 수요가 아니라** 이 실행 window 안에 승격되지 않은 대기 ticket의 몫
-- 승격된 구매자의 checkout만 성공으로 셌고, window 이후 승격, 구매 완료는 미측정
-- 따라서 이 실험은 매출 완료율 미측정
+- 승격된 구매자의 checkout만 성공으로 셌고, window 이후 승격·구매 완료는 설계상 제외(측정 window는 checkout 응답까지)
+- 따라서 매출 완료율은 설계상 제외(성공 건수만 측정, 매출 완료는 범위 밖)
 
 ### H3: 50,000 대기 ticket에서 위치 조회
 
@@ -128,12 +136,12 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
 
 - H2의 나머지 조항(동시 slot ≤K, 대기자 주문, 예약 행 0)은 모든 회차에서 유지. transaction 감소는 주장 0건
 - 처리량, transaction 감소, 매출 완료율은 주장 0건
-- 이 실험은 200명 동시성의 건수 / 행 / 버퍼 측정, 2,000/s 지속 부하나 end-to-end p95 미측정
+- 이 실험은 200명 동시성의 건수 / 행 / 버퍼 측정, 2,000/s 지속 부하와 end-to-end p95는 설계상 제외(200명 동시성 범위)
 - 50,000명 시나리오도 직접 재현 0건
 - gate의 transaction에는 join(멱등 확인, counter 잠금, ticket 삽입)이 포함. 순수 checkout만 비교하면 차이는 더 크지만, 구매자 입장의 비용은 표의 값
 - Testcontainers 경로는 local inventory pool 사용
 - location 예약 모드의 거절 비용(ADR-0066: 주문당 5.6~5.9 transaction)과 같은 절대값과 무관
 - 비율과 행 수만 이 결정의 근거로 사용
 - H3의 표는 합성 50,000행과 같은 DDL / 부분 인덱스로 만든 것이며, 실제 운영 표의 bloat / 동시 쓰기 / VACUUM 상태 미반영. 위치 조회는 읽기 전용이고 `Retry-After`로 호출 빈도를 제한한다는 전제 아래에서만 이 비용이 허용
-- 429로 shed된 구매자의 재시도율, 이탈, 매출 영향은 미측정. K/TTL 기본값(50/120초)에서 대기 ticket은 최대 100개이고, 그보다 많은 구매자는 `QUEUE_FULL` 수신
-- `estimatedWaitSeconds`는 TTL을 slot 서비스 시간의 상한으로 쓰는 보수적 추정. 실제 slot 점유 시간 분포는 미측정
+- 429로 shed된 구매자의 재시도율, 이탈, 매출 영향은 설계상 제외(구매자 행동 관측 밖, 근거는 `QUEUE_FULL` 180건·shed 0행). K/TTL 기본값(50/120초)에서 대기 ticket은 최대 100개이고, 그보다 많은 구매자는 `QUEUE_FULL` 수신
+- `estimatedWaitSeconds`는 TTL을 slot 서비스 시간의 상한으로 쓰는 보수적 추정. 실제 slot 점유 시간 분포는 가정(TTL 상한 사용, 분포 미반영)

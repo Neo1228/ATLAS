@@ -22,7 +22,7 @@ EXP-147은 알림 outbox를 200 writes/s, 70% DELETE, 30% reschedule 5초로 60�
 
 - T1(dead/live > 0.2)은 48개 표본 중 32개에서 발동, 중앙값 0.27, 최대 0.63
 - 같은 창의 autovacuum 61회로도 30% reschedule 구간을 0.2 아래 유지 실패
-- 0~30% 사이 어느 비율에서 T1이 발동하는지는 미측정
+- 0~30% 사이 어느 비율에서 T1이 발동하는지는 측정 0건
 - 따라서 30% 결과를 운영 기본값 근거 사용 금지
 
 운영 대표값 확보 조건은 배포 환경에서 `account_notification_outbox`의 완료, reschedule, 실패 건수와 `n_dead_tup/n_live_tup`를 같은 window로 기록하는 것. 이 ADR은 그 계측을 전제로 한 보류 결정이며, 운영 비율 확인 전 DDL 추가 0건
@@ -31,7 +31,7 @@ EXP-147은 알림 outbox를 200 writes/s, 70% DELETE, 30% reschedule 5초로 60�
 
 | 후보 | 판단 | 이유 |
 | --- | --- | --- |
-| 알림 outbox `autovacuum_vacuum_scale_factor=0.02` | 보류 | 30% 스트레스에서만 T1 발동, 운영 비율 미확인 |
+| 알림 outbox `autovacuum_vacuum_scale_factor=0.02` | 보류 | 30% 스트레스에서만 T1 발동, 운영 비율 미확보 |
 | fillfactor 75 | 기각 | `available_at` 부분 인덱스 갱신으로 HOT 불가, EXP-112 결과 재사용 |
 | 전역 autovacuum 변경 | 기각 | 다른 큐 5종의 A2 실험에서 claim p99 개선 0, 알림 outbox만의 문제로 범위 한정 |
 
@@ -55,3 +55,12 @@ T5는 1,000 outbox writes/s 가정에서 이벤트 49.3GiB, 감사 29.6GiB, 7일
 - 이번 결정으로 코드·스키마 변경 0건
 - 알림 outbox는 기본 autovacuum으로 유지, 운영 비율 계측과 T1 관측을 후속 조건으로 기록
 - 파티션은 7일 보존과 전역 키를 유지하는 한 미도입
+
+## 검증 상태
+
+- 측정: EXP-147 200 writes/s, 70% DELETE, 30% reschedule 5초, 60분, 48 표본
+- 계산: T1 발동 32/48, 중앙값 0.27, 최대 0.63; T5 파티션 투영 78.9GiB
+- 가정: 30% reschedule는 실패 강제 스트레스 값, 1,000 writes/s 가정
+- 설계상 제외: 0~30% 사이 T1 발동 비율, 운영 알림 성공률, reschedule 비율, 삭제 비율
+- 운영 게이트: 배포 환경 10분 window dead/live와 reschedule 계측 전 DDL 0건
+- 실험 후속: [#970](https://github.com/Neo1228/ATLAS/issues/970), EXP-147

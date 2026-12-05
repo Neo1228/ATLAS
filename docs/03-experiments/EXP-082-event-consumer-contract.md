@@ -88,11 +88,11 @@
   - 실제 소비자의 부수 효과가 DB 밖(HTTP 호출, 다른 저장소)이면 적용 표시와 효과의 한 트랜잭션 결합 불가, 이 테스트는 해당 경우 미처리
 - 미증명: 같은 workflow 이벤트의 순서 뒤집힘(ADR-0067 한계)과 `aggregateVersion` 재정렬, 입력 미생성, 참조 소비자는 중복 제거만 담당
 - 미증명 규모: 파티션 최대 2개, 소비자 2개, 이벤트 18~36건
-- 미증명: 부하, 대량 리밸런스, 긴 중단(세션 만료로 소비자가 그룹에서 이탈하는 경우) 미확인
+- 미증명: 부하, 대량 리밸런스, 긴 중단(세션 만료로 소비자가 그룹에서 이탈하는 경우) 미증명
 - 미증명: pause는 짧은 구간(commit 시간 제한 2초)만
 - 미증명: 브로커 `kill`/재시작, 미시도, `docker pause`만 사용
 - 미증명: 소요 시간, 테스트 클래스 28초는 다른 작업이 함께 도는 공유 호스트 값이라 성능 근거 아님
-- 미증명: CI 안정성, 로컬 7회 연속 통과가 전부, CI 반복 실행 미확인
+- 미증명: CI 안정성, 로컬 7회 연속 통과가 전부, CI 반복 실행 미증명
 
 ## 재현
 
@@ -100,3 +100,11 @@
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_RYUK_DISABLED=true
 ./gradlew --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.order.ReservationEventConsumerKafkaIntegrationTest'
 ```
+
+## 검증 상태
+
+- `측정`: 결정적 통합 테스트 4건, 로컬 6회 연속 통과
+- `측정`: 변이 2종, 중복 제거 제거 3건 실패 / offset commit 제거 2건 실패
+- `가정`: 토픽 JSON 필드와 `event-id` header의 소비자 계약성
+- `설계상 제외`: 운영 소비자(ADR-0076 테스트 전용), DB 밖 부수 효과
+- `설계상 제외`: 부하, 대량 리밸런스, 긴 중단, 브로커 kill

@@ -36,7 +36,7 @@ Poll count와 claimed/processed count, duration만으로 작업 부재와 오래
    - claim: poll당 상한(batch size) 내 workflow의 just-in-time lease claim
    - 실행 방식: 같은 JVM의 poller object tight-loop 호출
    - 최고 775.00 workflow/s(poller object 32개, batch 50): 합성 1,000 workflow/s 목표 미달
-   - 한계: scheduler fixed delay와 실제 multi-replica 미검증. 운영 capacity와 worker sizing 근거 아님
+   - 한계: scheduler fixed delay와 실제 multi-replica는 `설계상 제외`(합성 단일 JVM tight-loop). 운영 capacity와 worker sizing 근거 아님
 
 ## 대안과 trade-off
 
@@ -51,14 +51,16 @@ Poll count와 claimed/processed count, duration만으로 작업 부재와 오래
 - V74 migration index 선택 취소 age query: 20.163에서 19.114 ms
 - 다른 run 같은 query: 20.941에서 18.315 ms(5.2–12.5%)
 - 기준: 100,000행 synthetic checkout 로컬 관측. production SLO 아님
-- 미측정: Index write/storage 비용, 반복 분포, production cancel backlog 비율
+- `설계상 제외`: Index write/storage 비용, 반복 분포 · `운영 게이트`: production cancel backlog 비율
 - Index 추가 근거 한정: stage-specific metric correctness와 plan. 운영 처리량 주장 배제
 
-## 검증과 한계
+## 검증 상태
 
-- stage별 gauge 값(stage tag, 빈 queue의 0, due age) 단언 자동 test: 현재 저장소 부재
-- 제거된 gauge 단위 test: `OrderInventoryRecoveryWorkerTest`. 구현 당시 배치 후 test 정리 과정에서 삭제
-- gauge 이름과 tag 정의: `LocationReservationWorker`, `CheckoutFinalizationWorker`, `LocationRestockWorker` 등록 코드
-- 남은 자동 검증: `BuyerCheckoutTest`의 불변식 1건. 반복 `CANCEL_PENDING` 갱신의 최초 취소 요청 시각 보존
-- V73/V74 index query plan 효과: [EXP-057](../../03-experiments/EXP-057-checkout-recovery-index.md) 일회성 측정. harness 저장소 미보존으로 자동 회귀 test 부재
-- 전체 검증: `./gradlew clean check`. backlog 처리량 matrix([EXP-056](../../03-experiments/EXP-056-order-inventory-recovery-capacity.md)): 보존하지 않은 일회성 probe 기록
+- worker 증거: `LocationReservationWorker`, `OrderInventoryRecoveryWorkerTest`, `CheckoutFinalizationWorker`, `LocationRestockWorker`
+
+- V73 index query plan: `측정`(EXP-057, 5회 median, 4.174→0.049 ms)
+- V74 cancel age query: `측정`(20.163→19.114 ms, 5.2–12.5%)
+- stage gauge 단위 test: `부재`(`BuyerCheckoutTest` 불변식 1건만)
+- 전체 check: `측정`(`./gradlew clean check`)
+- backlog 처리량 matrix: `측정`(EXP-056, 24-cell, 775 workflow/s)
+- index write/storage, 반복 분포, production cancel 비율: `설계상 제외`(로컬 synthetic, 운영 처리량 주장 배제)

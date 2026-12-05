@@ -40,7 +40,7 @@
 ## 용량 가정
 
 - 프로필: `P1` / `S3`; 등록부 [exp-021](../02-decisions/capacity-claim-register.md#5-문서별-등록)
-- 프로필 불일치: Testcontainers 기능 / 정합성 검증 1건, RPS / 대기 시간 미측정; `S3`의 2,000/s / stock 1,000과 `P1` 고정 노드 부하 미해당, 실제 조건은 `P0`/`S0`
+- 프로필 불일치: Testcontainers 기능 / 정합성 검증 1건, RPS / 대기 시간 측정 0건; `S3`의 2,000/s / stock 1,000과 `P1` 고정 노드 부하 미해당, 실제 조건은 `P0`/`S0`
 - 조건: 판매자 2곳, SKU 2개, location별 pool capacity 1, blocker 1개, observer 100 ms 간격 최대 15초, `pg_blocking_pids` 조회
 - 산정: 대기 시간 = blocker commit까지의 구간; 본문은 blocker PID와 `available=0, reserved=1, claimed=0`만 기록, 대기 ms 미기록으로 p50 / p95 산정 불가
 - 산정 2: 검증 `1 test, 0 failure`, 전체 `41 suites / 203 tests`, blocker 해제 후 2건 `RESERVED`
@@ -55,7 +55,7 @@
 ## 해석과 한계
 
 - 단일 blocker와 한 번의 serial batch lock-wait 관측
-- 이 보고서는 TPS/RPS, latency, connection capacity, deadlock rate 미측정
+- 이 보고서는 TPS/RPS, latency, connection capacity, deadlock rate 측정 0건
 - 100ms polling은 이 test의 관측 주기, service setting 미해당
 - `pg_blocking_pids` 고빈도 polling은 lock-manager shared state 접근 증가
 
@@ -65,3 +65,10 @@
 - [Shopify Engineering — Inventory reservations](https://shopify.engineering/scaling-inventory-reservations): MySQL 기반 사례, lock ordering·connection visibility 관점만 참고
 - DB 설계와 수치: 적용 배제
 - [Alibaba Cloud — PostgreSQL dispatch lock conflicts](https://www.alibabacloud.com/blog/postgresql-best-practices-overcoming-ride-hailing-conflicts-arising-in-a-trip-dispatch-system_597194): 다른 도메인의 lock-conflict 사례, synthetic TPS 수치는 본 프로젝트 기준 일반화 배제
+
+## 검증 상태
+
+- `측정`: 단일 blocker와 한 번의 serial batch lock-wait 관측, observer 100 ms 간격
+- `계산`: 대기 시간 = blocker commit까지의 구간, 대기 ms 기록 0건으로 p50 / p95 산정 불가
+- `설계상 제외`: TPS / RPS, latency, connection capacity, deadlock rate(측정 0건)
+- `가정`: 프로필 `P1`/`S3` 불일치, 실제 조건은 `P0`/`S0`

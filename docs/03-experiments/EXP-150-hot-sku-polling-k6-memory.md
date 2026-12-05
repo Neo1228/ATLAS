@@ -65,3 +65,10 @@
 1. batch status 또는 terminal webhook으로 202당 VU 점유 제거
 2. status polling과 worker write의 DB pool 분리
 3. fail-open 202를 503/retry로 바꾸는 계약 검토
+
+## 검증 상태
+
+- 측정: 2×2 2,000/s 60초, arm당 1회, dropped 19,580→11,018, 완료 1,180→1,298/s
+- 계산: dropped 감소 43.7%, offered 120,000 대비 16.3%→9.2%, 완료율 59.0%→64.9%
+- 가정: 1차 병목은 k6 VU/메모리와 202 구간 DB 대기 — vusMax 1,404→757~1,114, 앱 CPU 약 60% 유지로 지지
+- 설계상 제외: pool 20 / gate timeout 1s arm은 악화로 용량 근거에서 제외

@@ -114,7 +114,7 @@
 | 합계 | 48 | **0** (상한 6.25%) | | 0 | | 96 | |
 
 - 반증 조건(24단계 역행 0) 충족
-- 가설 판정: "claim 경로·호스트 부하 = 비재현 원인" 지지 미확인
+- 가설 판정: "claim 경로·호스트 부하 = 비재현 원인" 지지 0건
 - 라벨: "DB 지연, 고부하 조건 미재현", 원래 20초 조건 재현 아님
 - 실패 시도: 두 조건 48건, 10.000~10.032초 종료(모든 batch 동시 만료)
 - `send` 간격: 중앙값 0 ms, p95 0 ms
@@ -253,3 +253,11 @@ bash .omp/scripts/measure-lock.sh release exp843-real
 - **공식/재계산**: 0/24 95% 상한 = 3/24 = 12.5%, 0/48 = 6.25%(rule of three); 검정력: 역행 비율 5.7~7.6%에서 24단계 1건 이상 확률 82~85%; relay lag 20초 816~906 ≈ 초당 40 이벤트 × 20초(800)
 - **신뢰도/한계**: measured(로컬), 원 조건 수치 재현 실패, 원자료 저장소 미보관 / GUI 캡처 0건, 새 위반률 주장 0건; 남은 차이 = DB page 읽기, 앱 JVM 2대, 스케줄러, 파티션별 batch 분포
 - **연결**: 시나리오 / 프로필 정의 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 처리량 / 동시성 공식 [capacity-model](../02-decisions/capacity-model.md);
+
+## 검증 상태
+
+- 측정: before/after 각 0/24, pause 스윕 0/48, DB 지연과 고부하 0/48, 음성 대조군 5/5 검출
+- 계산: 0/24 95% 상한 12.5%, 0/48 6.25%(rule of three), 검정력 82~85%
+- 가정: claim = 메모리 복사, PostgreSQL, 앱 JVM, DB cursor 미재현
+- 설계상 제외: 원 캠페인 load1 20~30, DB page 읽기, 앱 JVM 2대, 스케줄러
+- 실험 후속: [#843](https://github.com/Neo1228/ATLAS/issues/843), [#835](https://github.com/Neo1228/ATLAS/issues/835), EXP-091, EXP-100

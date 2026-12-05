@@ -42,9 +42,16 @@
 - process-local cursor: 마지막 소비 ticket으로 전진
 - restart 시 cursor 초기화, 멱등 처리라 처음부터 안전 시작
 - 결과: local warm-cache SQL timing, single session, synthetic distribution
-- 미측정: index write amplification, high-concurrency lock wait
-- 미측정: production skew 및 HTTP latency
+- 설계상 제외: index write amplification, high-concurrency lock wait
+- 설계상 제외: production skew 및 HTTP latency
 
 ## Reproduction
 
 `docs/03-experiments/EXP-029-admission-expiry-candidates.sql` builds the synthetic table, applies V41, and runs first/cursor `EXPLAIN (ANALYZE, BUFFERS)` queries
+
+## 검증 상태
+
+- 측정: 100만 행 synthetic, first와 cursor page 각 200행, V1 176.840/188.910 ms 대 V41 2.369/2.585 ms
+- 계산: V41 index 39 MB, 100만 active rows, due 500,000과 future 500,000
+- 가정: seller 100 × SKU 10,000 균등 분포, single session warm cache
+- 설계상 제외: Java service loop, counter lock, bulk update, promotion, concurrent workers, write amplification, production skew, HTTP latency

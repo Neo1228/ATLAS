@@ -31,7 +31,7 @@
 - Inventory service 처리량 측정: [ADR-0059](ADR-0059-independent-inventory-location-service.md), [EXP-053](../../03-experiments/EXP-053-inventory-location-failure-load.md)
 - Coordinator 동기 service-level submit: [EXP-058](../../03-experiments/EXP-058-order-reservation-submit-capacity.md), concurrency 1–32
   - 최대 관측값 528.99 workflow/s
-- 미측정 항목
+- 측정 0건 항목
   - public HTTP ingress
   - production inventory DB, network
   - 실제 multi-process scale-out
@@ -224,7 +224,7 @@
   - poll cadence 내 완료 가정의 instance당 최대 100 scan/claim/s 이론 상한
   - [EXP-056](../../03-experiments/EXP-056-order-inventory-recovery-capacity.md) 안전 just-in-time claim matrix, same JVM 최고 poller object 32개
   - batch50 775.00 workflow/s(1.290초, remote request 2,000건, 전건 `RESERVED`)
-  - 합성 1,000/s 미달, fixed-delay scheduler·별도 process/replica 미측정
+  - 합성 1,000/s 미달, fixed-delay scheduler·별도 process/replica 측정 0건
   - worker 기본값 유지
 - compensation 실패: `COMPENSATION_REQUIRED` 재시도, 최대 재시도 후 `NEEDS_REVIEW`
   - 이미 출고·결제된 주문의 물리적 보상: 이 단계 범위 밖
@@ -238,7 +238,7 @@ main 18커밋(#421~#443) 통합 뒤 읽기 전용 감사 3건, 통합 테스트�
 | --- | --- | --- | --- |
 | 원격 claim 응답 유실 뒤 취소 시 `NEEDS_REVIEW` 종료 | 로컬 `RESERVED`, 원격 `CLAIMED`, 원격 cancel의 `INVALID_STATE` 거부, 클라이언트 PERMANENT 분류 | PERMANENT `INVALID_STATE` 거부 시에만 `restore` 전환, `restore`도 `CLAIMED` 외 거부, 그 밖 상태 `NEEDS_REVIEW` 유지 | `cancelAfterLostClaimResponseRestoresRemoteClaimedStockInsteadOfNeedingReview` (`CANCELLED` 기대, `NEEDS_REVIEW` 실제) |
 | 위치 재고 조회 일시 실패를 "재고 없음"(409)으로 응답 | `remoteCandidates`가 조회 실패 위치를 생략, 후보 공백 시 재고 부족과 구분 불가 | `RETRYABLE_UNKNOWN` 발생 seller 계획 공백 시 503 `INVENTORY_UNAVAILABLE`, 엔드포인트 없는 위치(PERMANENT)는 생략 유지 | `unconfirmedAvailabilityIsRetryable...`, `confirmedZeroAvailabilityRemainsAConflict...` |
-| 늦은 restock worker가 신규 claim 결과를 `NEEDS_REVIEW`로 덮어씀 | `finish`가 `PENDING`만 확인, claim 소유권 미확인, claim은 `next_attempt_at` 시각 lease만 사용 | claim별 증가 `attempt_count`를 소유권 토큰으로 사용, `finish` 일치 시에만 갱신, 스키마 미변경 | `staleRestockClaimantCannotOverwriteTheNewerClaimsOutcome` (`PENDING` 기대, `NEEDS_REVIEW` 실제) |
+| 늦은 restock worker가 신규 claim 결과를 `NEEDS_REVIEW`로 덮어씀 | `finish`가 `PENDING`만 확인, claim 소유권 확인 0건, claim은 `next_attempt_at` 시각 lease만 사용 | claim별 증가 `attempt_count`를 소유권 토큰으로 사용, `finish` 일치 시에만 갱신, 스키마 미변경 | `staleRestockClaimantCannotOverwriteTheNewerClaimsOutcome` (`PENDING` 기대, `NEEDS_REVIEW` 실제) |
 
 - 영향 판단: 세 번째 결함의 재고 중복 증가 미발생(restockKey 멱등)
 - 피해: 거짓 `NEEDS_REVIEW` 경보, 중간 심각도
@@ -288,3 +288,11 @@ main 18커밋(#421~#443) 통합 뒤 읽기 전용 감사 3건, 통합 테스트�
 - Apache Seata, [TCC Mode](https://seata.apache.org/docs/user/mode/tcc/) — Try/Confirm/Cancel 경계의 비교 자료; framework 미도입
 - Alibaba Cloud, [Seata TCC idempotence, empty rollback and suspension](https://www.alibabacloud.com/blog/599647) — cancel-before-reserve와 늦은 Try를 함께 다뤄야 하는 근거
 - Flipkart Tech Blog, [When Good Locks Go Bad: Diagnosing a System Meltdown Under Load](https://blog.flipkart.tech/when-good-locks-go-bad-diagnosing-a-system-meltdown-under-load-0b168c363143) — tail latency와 lock queue를 평균 처리량과 별도로 관찰하는 배경
+
+## 검증 상태
+
+- `측정`: 통합 테스트 15+15+13건, 2026-11-23 no-cache 통과
+- `측정`: Local Toxiproxy/process-kill, 응답 절단 뒤 `RETRY_PENDING`과 재기동 뒤 `RESERVED`, 수렴 10초
+- `계산`: 250 order/s profile 7,356건(244.9/s), 1,000 order/s 11,673건(360.9/s)
+- `설계상 제외`: production inventory DB, network, multi-process scale-out, 운영 p99
+- `실험 후속`: public ingress와 고정 자원 분리 측정, ADR-0060 재검토 조건

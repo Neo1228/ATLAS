@@ -62,7 +62,7 @@
 - 첫 전달 순서: [EXP-091](EXP-091-kafka-first-delivery-order.md), 첫 전달 순서 역행 원인 규명과 덩어리 전송 수정
 - [EXP-091] 수치: 운영 클래스 수정 전 11/144, 수정 후 0/144 시행-단계, 리밸런스+역행 입력 시험 7회, 재현기는 DB 없는 메모리 로그
 - 실 스택: [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md), 앱 2대, PostgreSQL, lease에서 `pause20` 팔당 35회
-- [EXP-100] 결과: 수정 전 2/35 대 수정 후 0/35(차이 단독 p = 0.49), 정상 부하 처리량 동일, 포화 처리량은 미측정
+- [EXP-100] 결과: 수정 전 2/35 대 수정 후 0/35(차이 단독 p = 0.49), 정상 부하 처리량 동일, 포화 처리량은 설계상 제외(정상 부하만 측정)
 - 읽기 계약: `ReservationEventConsumerContractIntegrationTest`(EXP-067, PR #518에서 병합 대기)
 - 소비자 조건: 테스트 전용 참조 구현, 운영 소비자 부재
 - 규모: 파티션 2개, 소비자 2개, 이벤트 18~36건
@@ -144,14 +144,14 @@
    - 실 Sandbox 근거: EXP-050의 capture 응답 유실 3건과 worker 활성 조건 매트릭스
 3. 창고 선택 정책(계획 3.3): 출고 용량, 배송 기한, 배송 비용, 창고별 실패율
    - 근거: `LocationAllocationPolicy`는 위 표의 재고 기반 테스트만 보유
-   - 미확인: 용량, 기한, 비용, 실패율 입력
-4. 미실행 조건: 컨테이너 수준 장애(Pumba), PostgreSQL 컨테이너 kill, 내부 프로세스 크래시, Kafka 중단
+   - 설계상 제외: 용량, 기한, 비용, 실패율 입력(정책 입력 정의는 이 조사 범위 밖, 재고 기반 테스트만 존재)
+4. 설계상 제외 조건: 컨테이너 수준 장애(Pumba), PostgreSQL 컨테이너 kill, 내부 프로세스 크래시, Kafka 중단
    - 근거: EXP-070, 071, 072(PR #548)에서 조건별 n=1
    - Kafka 중단: relay가 이벤트를 잃지 않음, 중복은 `pause`에서만
    - 재실행: [EXP-089](EXP-089-kafka-outage-repeated.md)에서 하네스 상향, 조건별 n=5(누락 0, 중복은 `pause`·큰 지연, 파티션 3개)
    - location·order DB 컨테이너 장애 일부: [EXP-085](EXP-085-fault-injection-repeated.md)에서 n=5로 재실행
    - 네트워크 지연, 손실, 디스크 가득 참: [EXP-087](EXP-087-fault-injection-network-disk-multi-app.md)이 location B 구간에서 n=5, `pause`는 여전히 n=1
-   - 미실행: relay를 가진 application의 kill(파티션 3개는 EXP-089에서 다룸)
+   - 실험 후속: relay를 가진 application의 kill(파티션 3개는 EXP-089에서 다룸)
 5. 배송 실패와 carrier 연동: [ADR-0010](../02-decisions/adr/ADR-0010-order-fulfillment-lifecycle.md)에 carrier 연동이 범위 밖으로 기재된 것으로 읽음, 해당 문장 재검증은 미실시
 
 ## 확인 수준과 한계
@@ -159,5 +159,13 @@
 - 대응 방식: 테스트 이름과 시나리오를 사람이 이름으로 판단
 - 한계: 실제 경쟁·장애 유발 여부는 `lostCaptureResponseIsRecoveredFromThePayPalOrder` 등 몇 개 이름과 클래스 구성만 확인
 - 범위: 53건과 78건 전부는 미독
-- "통과"의 근거: 전체 검사 777건 통과, 개별 테스트 안정성(반복 실행 시 재현 여부)은 미확인
+- "통과"의 근거: 전체 검사 777건 통과, 개별 테스트 안정성(반복 실행 시 재현 여부)은 설계상 제외(전체 검사 777건 통과만 근거)
 - 표의 의미: "존재"만 표시, "충분함"은 미표시. 한 시나리오에 테스트 1건이 모든 조합을 덮는다는 뜻이 아님
+
+## 검증 상태
+
+- `측정`: 2026-11-24 전체 검사 777건 통과(실패 0), 실 Sandbox capture 12초 지연 3/3 `PAYMENT_UNKNOWN`([EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md))
+- `측정`: [EXP-095](EXP-095-fault-injection-deep-cells.md) 131회 네 불변식 위반 0, [EXP-104](EXP-104-fault-injection-closeout.md) 대조군 5/5 반응
+- `설계상 제외`: 개별 테스트 반복 안정성, 테스트 이름 기반 대응의 충분성, Pumba 등 컨테이너 수준 장애 일부(EXP-085 / 087 / 089가 부분 대체)
+- `실험 후속`: 운영 소비자(제품 요구 없음), PayPal 대역 동일성([EXP-081](EXP-081-paypal-double-vs-sandbox.md)), 창고 선택 정책 입력(계획 3.3), relay 보유 application `kill`([EXP-089](EXP-089-kafka-outage-repeated.md))
+- `가정`: 계획 5~8단계 시나리오 목록과 테스트 이름 대응

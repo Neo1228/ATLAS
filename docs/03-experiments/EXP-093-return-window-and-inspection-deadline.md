@@ -189,7 +189,7 @@
 ### 문제와 전후 경계 행렬
 
 - 문제: 기준선은 배송 완료 뒤 기간 제한 없이 반품 수락(경계 행렬 비통제 6/6), 변경 후 기간 밖 거절
-- 운영 영향: 외부 차단, 운영 배송/반품 표 비식별 집계 부재, V1은 미측정 발생 건수 주장 0건
+- 운영 영향: 외부 차단, 운영 배송/반품 표 비식별 집계 부재, V1은 발생 건수 주장 0건(운영 게이트: 읽기 전용 집계 입력 필요)
 - 재검토 조건: 읽기 전용 집계 입력 제공 시
 - 실행 기준선: 사전 등록 커밋 다음, 구현 커밋 이전 `82345acd`
 - 조건: 같은 탐침, `postgres:18.6`, 조정 가능 Clock, 배송 후 나이별 7개 요청
@@ -416,7 +416,7 @@
 - 설정/DST claim 근거: UTC/Asia/Seoul/America/New_York × P1H/P7D/P30D 18개 return-window 시나리오
   - 영업일 1/5/30 × 2026 NY DST 전후 2구간, 수령 시각 8,640개, 경계 ±1초 단위 확인
   - 범위: 이 설정/시간대/날짜 행렬 전부 통과, 공휴일은 G2 결정, 모든 미래 생산 날짜 주장 아님
-- zone claim 근거: 설정-binding 경로 app-context test 미실행, 기존 테스트는 값 경계/기본값 일치만 검증
+- zone claim 근거: 설정-binding 경로 app-context test는 설계상 제외(시간 계산 invariant와 property conversion 경로 분리, 아래 결정 참조), 기존 테스트는 값 경계/기본값 일치만 검증
   - 결정(범위 밖): 시간 계산 invariant와 property conversion 경로 분리, 현 운영 zone 변경 요구 0건
   - 대안: 잘못된 설정 app-context 시험 고려, 별도 Spring context 추가 0건
   - 재검토 조건: 운영자 지정 zone 기능 또는 invalid-zone 배포 차단 1건
@@ -447,7 +447,7 @@
 
 - 주제: provider 환불 실패 뒤 재검수
 
-- 배경: H11이 `inconclusive`로 남았던 이유(provider 실패 뒤 재검수 미실행)를 실행으로 종결
+- 배경: H11이 `inconclusive`로 남았던 이유(provider 실패 뒤 재검수 경로가 실행되지 않음)를 실행으로 종결
 - 문제: `OrderReturnServiceImpl.inspect` 첫 환불 송금 시도 `FAILED`, 재호출에도 환불 미기록, `OrderException`
   - `OrderRefundServiceImpl` 재시도 횟수(`-r` 접미사 개수) 0이면 기본 키 재사용
   - 해당 키 기록이 터미널 `FAILED`, 새 송금 작업 0건
@@ -461,7 +461,7 @@
   - 목적: 이중 환불 0건
 - 금전 안전: 새 키 생성 조건은 "최근 시도 영구 실패 확정" 1개, 결과 불명 상태 신규 키 0건
 - 한계: 실제 PayPal Sandbox 환불 실패 유도/재검수 실행 0건
-  - 결과 불명(`UNKNOWN`) 재호출 같은 키 사용: 기존 시험 가정, 이 시험 미확인
+  - 결과 불명(`UNKNOWN`) 재호출 같은 키 사용: 기존 시험 가정, 이 시험 `설계상 제외`
 - 되돌리기: 이 PR revert 시 이전 키 선택, 스키마 변경 0건
 
 ## EXP-105 종결 결과
@@ -527,10 +527,18 @@ PY
   - `git apply --reverse actual-java.patch` 복구, 재적용, 순방향/HEAD 복원/최종 재적용 `cmp` 3/3 일치
   - 작업 worktree 무변경
   - 명령 형식: `git diff --binary HEAD -- <three files>`, `git apply actual-java.patch`, `git apply --reverse actual-java.patch`, 양방향 `cmp`
-- **혼란 요인/미실행 범위:** 통합 시험은 PostgreSQL 18.6/로컬 provider status stub
+- **혼란 요인/범위 제외:** 통합 시험은 PostgreSQL 18.6/로컬 provider status stub
   - 실제 PayPal 계정/운영 receiver 설정 미사용
   - 시간: 조정 가능 Clock/고정 Instant, 호스트 시계 영향 0건, DST 행렬은 순수 단위 시험
   - 도구: 일회성 `markdownlint-cli2@0.24.0`(`npx --yes`), 시스템 도구 설치 0건
   - lint 명령: `npx --yes markdownlint-cli2@0.24.0 docs/03-experiments/EXP-093-return-window-and-inspection-deadline.md`, 0 issues
   - 전체 `clean check`: 이 작업 재실행 0건(부모 실행)
   - 운영 데이터 조회/실제 Seller 계약 검토: 범위 밖/외부 입력 차단
+
+## 검증 상태
+
+- 반품 기간 경계: `측정` — 배송 후 나이 7개 점, 경계 ±1초, race 30라운드 × 8스레드
+- 설정/DST 행렬: `측정` — 18개 return-window 시나리오, 수령 시각 8,640개
+- provider 실패 뒤 재검수: `측정` — 결정적 시험 1건, 수정 전후 비교
+- 실제 PayPal 계정, 운영 receiver, 운영 집계: `운영 게이트` — 실제 계정과 receiver 설정, 읽기 전용 집계 입력 요건
+- 설정-binding app-context test: `설계상 제외` — 시간 계산 invariant와 property conversion 경로 분리, 운영 zone 변경 요구 0건
