@@ -40,7 +40,7 @@
 - 표본: 칸마다 n=1, 반복 0회
 - 반복 근거: 대역과 같은 JVM의 결정적 흐름, 같은 입력의 같은 결과 기대, 반복 확인 0회
 - 머신: 다른 실험과 공유(시작 시 `uptime` load average 5~17, 8코어 VM)
-- 시간: 미측정, 결론은 호출 수와 상태 불변식 근거
+- 시간: `설계상 제외`, 결론은 호출 수와 상태 불변식 근거
 
 ## 결과 1: 수정 전 동작 (재현)
 
@@ -127,8 +127,8 @@
 - 규칙 근거: EXP-081의 문장, 기록 응답 재생 아님
 - **`AUTHORIZATION_EXPIRED`와 만료 뒤 주문 조회: 미관측.** 29일 대기 불가
 - 이슈 이름 출처: PayPal OpenAPI v2.12 예시(`authorizations_capture_422_expired`)
-- 미확인: 만료 authorization 조회의 `VOIDED`·`CREATED` 구분, 만료 거절은 둘 다 수용
-- 같은 `PayPal-Request-Id` 재생의 보존 기간(idempotency): 여전히 미측정
+- 확인 0건: 만료 authorization 조회의 `VOIDED`·`CREATED` 구분, 만료 거절은 둘 다 수용
+- 같은 `PayPal-Request-Id` 재생의 보존 기간(idempotency): 여전히 측정 0건
 - 확정 분류: 재생 비의존으로 결정, 주문 생성 검증 거절은 재전송에도 동일
 - 호출 수: 단일 스레드, 1회 실행
 - 복구 간격: 1~5ms 축소, 실제 24시간 window·15분 최대 backoff 미관측
@@ -165,3 +165,11 @@ export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_RYUK_
 - 수동 실행 계약 검사(`.github/workflows/paypal-sandbox-contract.yml`)에 주문 생성 검증 거절(422)과 void 재전송 거절의 `details[].issue` 확인 단계 추가
 - 위 단계 의미: 이번 규칙이 기대는 두 응답의 실제 Sandbox 확인
 - 29일 대기 후 만료 뒤 capture·주문 조회 응답 기록, `AUTHORIZATION_EXPIRED` 가정 확정
+
+## 검증 상태
+
+- `측정`: 대역 8건 중 수정 전 6건 실패·2건 통과(통제), 수정 뒤 8건 통과
+- `측정`: 변이 2건, 각자 해당 테스트 실패 검출
+- `가정`: 400·422 검증 거절은 리소스 미생성, PayPal 오류 규약 기준
+- `설계상 제외`: 실제 Sandbox 만료 호출(29일 대기)과 Live 응답 차이, 응답 본문은 EXP-081·EXP-086 재생
+- `실험 후속`: 수동 실행 계약 검사에 422와 void 재전송 확인 단계 추가, Issue #639

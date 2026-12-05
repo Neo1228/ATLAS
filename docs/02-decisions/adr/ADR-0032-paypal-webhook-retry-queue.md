@@ -39,7 +39,7 @@ PENDING (attempt_count 0)
        └─ 8번째 시도도 해결/실패되지 않음 -> EXHAUSTED; 진단 정보와 완료 시각 보존
 
 EXHAUSTED는 terminal이며 claim 대상에서 제외한다. 운영자는 event id, attempt_count,
-last_error, finished_at을 확인할 수 있다. lease가 만료된 미완료 PENDING 행은 다시 claim 가능하다.
+last_error, finished_at을 확인할 수 있다. lease가 만료된 PENDING 행은 다시 claim 가능하다.
 ```
 
 ## 제한 및 예외
@@ -157,7 +157,7 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 미완료 PE
 - 프로필: `P2` / `S2` — 결정 기준 프로필; 실제 운영 처리량 측정 부재, 설정값 기반 추정
 - 문서 조건: batch 1, poll 1초, lease 60초, worker 시도 8회, backoff 1 / 2 / 4 / 8 / 16 / 32 / 64초(최대 300초), `S2` 주문 50 TPS
 - 산정: 인스턴스당 drain `claim_size ÷ poll = 1 ÷ 1 = 1 event/s`; backoff 합 `1+2+4+8+16+32+64 = 127초` ≈ 2.1분; `S2` 50 TPS의 webhook 도착률이 1/s를 넘으면 재시도 대상 비율만큼 backlog 증가
-- 신뢰도: 추정(설정값, mismatch 비율 미측정); 누락 가정: webhook 도착률, 재시도 대상 비율, 인스턴스 수, 처리 시간 > lease 비율
+- 신뢰도: 추정(설정값, mismatch 비율 `가정`); 누락 가정: webhook 도착률, 재시도 대상 비율, 인스턴스 수, 처리 시간 > lease 비율
 - 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
 
 ## 외부 기준과 격차
@@ -176,14 +176,22 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 미완료 PE
 - claim size: 20 → 200
 - 2,000/s sink 200 측정: outbox 1,000 전부 DELIVERED, delivery p95 **1.24초**, attempts 0
 - 이전 EXP-153 p95 50.58초. 개선 원인은 claim size 200이지 jitter 효과 미해당
-- retry, jitter, budget 경로는 단위 테스트로만 확인했고, fault sink end-to-end 측정은 미실행
+- retry, jitter, budget 경로는 단위 테스트로만 확인했고, fault sink end-to-end 측정은 `실험 후속`(EXP-154)
 - 상세: [EXP-154](../../03-experiments/EXP-154-webhook-jitter-and-retry-budget.md)
 
 ## 근거 보강
 
 - 주장: webhook 재시도를 full jitter / retry budget 10% / claim size 200으로 전환하고, clean sink 1,000건 전량 전달
 - 측정 환경/표본: EXP-154 단일 window 1회, 2,000/s 60초, 재고 1,000, app 4 CPU / PG 2 CPU / VM 10 vCPU, k6 2 generator, sink 전량 200, outbox 1,000
-- 가정: retry 대상 비율 / fault sink 응답 분포 미측정, poll 단위 budget은 전체 시간창 retry 비율과 별개
+- 가정: retry 대상 비율 / fault sink 응답 분포는 `가정`, poll 단위 budget은 전체 시간창 retry 비율과 별개
 - 공식/재계산: `outbox_drain_s ≈ pending ÷ (claim_size ÷ poll)` — claim 20 / poll 1초 = 20/s → 1,000건 50초(EXP-153 p95 50.58초), claim 200 = 200/s → 이론 5초 / 실측 p95 1.235초; jitter `random(0, min(60s, 1s×2^(attempt-1)))` → attempt 1 0~1초, attempt 8 0~60초; budget `max(1, ceil(200×0.1)) = 20/poll`
-- 신뢰도/한계: clean delivery만 측정(n=1), jitter 분포 / budget 초과 / DEAD fault 경로는 단위 테스트만(실패 10건 / budget 1건 → RETRY 1 / DEFER 9)이고 end-to-end 미측정
+- 신뢰도/한계: clean delivery만 측정(n=1), jitter 분포 / budget 초과 / DEAD fault 경로는 단위 테스트만(실패 10건 / budget 1건 → RETRY 1 / DEFER 9)이고 end-to-end `실험 후속`(EXP-154 fault sink)
 - 정본: [capacity-model](../capacity-model.md) §12, [external-capacity-review](../external-capacity-review.md) §4.2 / §4.5, [capacity-claim-register](../capacity-claim-register.md) ADR-0032 행
+
+## 검증 상태
+
+- clean sink 전달: `측정`(EXP-154 1회, 2,000/s 60초, outbox 1,000)
+- jitter·budget·DEAD 경로: 단위 테스트만, end-to-end `실험 후속`(EXP-154 fault sink)
+- mismatch 비율·fault 응답 분포: `가정`, 용량 산정 입력
+- 처리 시간 > lease 비율: `가정`, 중복 claim 전제
+- queue 상태 머신: 코드·단위 테스트 근거

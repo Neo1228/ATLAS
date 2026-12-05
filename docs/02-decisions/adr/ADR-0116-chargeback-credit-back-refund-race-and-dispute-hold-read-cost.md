@@ -260,7 +260,7 @@
 
 - `operatorResolutionAndRefundWebhookQueueOnTheRefundOperationRow`
   - 환불 작업 행 보유
-  - id 미확인 환불, 운영자 대기 뒤 웹훅: 운영자 대기 시점 작업 `UNKNOWN`
+  - id 확인 전 환불, 운영자 대기 뒤 웹훅: 운영자 대기 시점 작업 `UNKNOWN`
   - 행 해제: 운영자 200, 웹훅은 운영자 저장 id로 짝 탐색
   - id 확인 환불, 웹훅 대기 뒤 운영자: 운영자 409, 운영자 종료 감사 행 0건
 - `refundApplicationHoldsTheRefundOperationRowBeforeTheRefundRequestRow`
@@ -274,7 +274,7 @@
 
 | 코드 | 결과 |
 |---|---|
-| 수정 전(0bffb033) | 결정적 시험 2건 실패, 반영의 환불 작업 행 미보유(CI 교착 순서), id 미확인 웹훅의 대기 0건 |
+| 수정 전(0bffb033) | 결정적 시험 2건 실패, 반영의 환불 작업 행 미보유(CI 교착 순서), id 확인 전 웹훅의 대기 0건 |
 | 수정 뒤 | 2건 통과, 클래스(7개) 10회 연속 통과, latch 500회차, 다른 스택 load1 12~19 |
 
 - 수정 뒤 시험: 결정적 시험 각 10회, 클래스 10회 연속, latch 500회차
@@ -357,7 +357,7 @@
   - 이미 남긴 재입금 분개: V7 추가 전용, 삭제 0건
 - V19: `credited_adjustment_id`, `source_credit_back_id` 열과 유일 인덱스 2개 추가, 분쟁 전용 상태 CHECK 확장
   - `kind`, `owner_xor` 확장 포함
-  - `owner_xor` 재생성 시 `settlement_journal` 전체 1회 검사(시간 미측정)
+  - `owner_xor` 재생성 시 `settlement_journal` 전체 1회 검사(시간 측정 0건)
 
 ## 재검토 조건
 
@@ -368,3 +368,10 @@
   - 2.3 순서: 환불 작업, 주문 환불 요청, 주문, 결제 시도 행은 주문 행보다 먼저 미보유
   - 40P01 재발 1회 이상: 그 두 문장을 2.2처럼 결정적 재현
 - 진행 중 분쟁 10,000건 초과 또는 `heldDisputes` 1회 100 ms 초과: 진행 중 분쟁의 판매자 소유 별도 기록 표 측정
+
+## 검증 상태
+
+- `측정`: 결정적 재현 2건, 클래스 7개 10회 연속 통과, latch 500회차
+- `계산`: `owner_xor` 재생성 시 `settlement_journal` 전체 1회 검사
+- `설계상 제외`: `settlement_journal` 전체 검사 시간(측정 0건), id 확인 전 웹훅 대기
+- `운영 게이트`: 실제 PayPal 역전 취소 payload 확인, 분쟁 10,000건 초과 조건 재측정

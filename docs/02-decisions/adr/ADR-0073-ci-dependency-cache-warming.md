@@ -117,7 +117,7 @@
 - main push의 `DOWNLOADED_JARS`: 0건, 복원 0건
   - [EXP-097 후속 점검](../../03-experiments/EXP-097-ci-observation.md#후속-점검653-downloaded_jars-신호를-어디서-읽는가): PR 신호가 차가운 캐시를 5로 판독(shard job 24개 중 8개)
   - 따뜻한 PR shard 44개: 모두 0
-  - push 시점 대용 지표 2개: 대조 미통과 → push 신호의 추가 정보 미확인
+  - push 시점 대용 지표 2개: 대조 미통과 → push 신호의 추가 정보 확인 0건
   - `verify`의 shard 의존성 직접 해석: push 시점 값의 shard 누락 판독 보장 0건(추정)
   - 누락 노출 지점: 캐시 저장이 깨진 push 다음 PR shard, 피해(shard 429 노출) 지점도 동일 shard
 - 변경 후 측정: 반복 3회, shard-job 12개
@@ -125,3 +125,10 @@
   - 감소 확인 항목: jar 요청 수(20 → 0), 직접 집계
 - 캐시 예열 임시 설정(`cache-read-only: false`)으로 PR 실행 측정
   - 운영 경로(main push 쓰기, PR 읽기) 전체 사슬: 병합 뒤 첫 push와 그다음 PR에서 확인 대상
+
+## 검증 상태
+
+- `측정`: 변경 후 반복 3회, shard-job 12개, jar 요청 수 20 → 0
+- `계산`: 429 실패율 2.5%(3/118, EXP-097 정정 뒤 6건)
+- `설계상 제외`: 표본 기준 감소 단정(실패율 희소, 판정 불가)
+- `운영 게이트`: 운영 경로 전체 사슬(병합 뒤 첫 push와 그다음 PR에서 확인)

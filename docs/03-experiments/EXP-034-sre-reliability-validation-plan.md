@@ -6,11 +6,19 @@
 **결정:** 기존 애플리케이션, PostgreSQL, Prometheus 활용한 관측·실패 복구 검증 보완
 **결정 범위:** 근거 없는 인프라 추가, 최대 처리량 목표 튜닝 배제
 
+## 검증 상태
+
+- 성격: 계획 문서, 새 실행 결과 0건, 인용 수치는 기존 EXP·코드 근거
+- 가용성·지연 SLO: `설계상 제외`(서비스 담당자 목표 부재, 임의 생성 배제)
+- 운영 목표, 배포 설정, alert 임계치: `운영 게이트`(담당자 승인, 현재 승인 임계치 0, 차단 대상 paging coverage 주장)
+- webhook lease 경계 다중 instance: `실험 후속`(#339)
+- 부하 프로파일 대표성: `운영 게이트`(트래픽 담당자 확인 전 부하 실행 배제)
+
 ## 1. 목적과 제약
 
 - 목표: 기록적 처리량이 아닌 의도된 정상 부하에서의 신뢰성
 - 저장소 한계: 실제 운영 트래픽, 제품 SLO, 운영 DB 한계, 온콜 알림 경로 확정 불가
-- 원칙: 측정된 사실과 미검증 가설의 분리, 가용성·지연 SLO 임의 생성 배제
+- 원칙: 측정된 사실과 가설의 분리, 가용성·지연 SLO 임의 생성 배제
 - 고부하·로컬 스트레스 테스트: 이번 작업의 추가 실행 배제
   - EXP-033의 44.48 sessions/s = 경계 관측, 운영 목표·최대 용량 주장 아님
 - 우선순위
@@ -24,9 +32,9 @@
   - poll·scrape별 추가 SQL 배제
   - 기존 처리 경로에 저카디널리티 metrics만 추가
 
-## 2. 근거 목록: 확인된 사실과 미검증 가설
+## 2. 근거 목록: 확인된 사실과 가설
 
-| 영역 | 확인된 근거 | 미확인, 가설 | 다음 확인 |
+| 영역 | 확인된 근거 | 열린 질문, 가설 | 다음 확인 |
 |---|---|---|---|
 | 정상 부하 checkout | EXP-033 4-vCPU, 120초, 334/334 | 운영 대표성, 5초 표본 한계 | 담당자 확인 후 저부하 재실행 |
 | 높은 부하 경계 관측 | 44.48 sessions/s, 26/5,338 dropped | drop 원인, runner 경합 | 승인 질문 전 peak test 배제 |
@@ -42,51 +50,51 @@
   - EXP-033 remote 4-vCPU runner, 부하별 120초 실행
   - 2.78 sessions/s: 334/334 완료, dropped 0, HTTP 오류 0
   - 5초 주기 Hikari 표본: active=1, pending=0, max=10, timeouts=0
-  - 미확인: 생성 checkout 시나리오, 요청률 대표성, 5초 표본의 peak 누락, PostgreSQL CPU/lock wait/connection 여유
+  - `실험 후속`(#337): 생성 checkout 시나리오, 요청률 대표성, 5초 표본의 peak 누락, PostgreSQL CPU/lock wait/connection 여유
   - 다음 확인: 담당자 트래픽 형태 확인, 대표성 확인 시 저부하 재실행 + DB-side 지표 수집
 - 높은 부하 상세
   - 44.48 sessions/s에서 계획 5,338개 중 26개 dropped(0.49%), HTTP 오류 0
   - EXP-033도 capacity ceiling 주장 아님
-  - 미확인: drop 원인 미분리, runner 경합·짧은 표본 주기 = 교란
+  - `실험 후속`(#337): drop 원인 미분리, runner 경합·짧은 표본 주기 = 교란
   - 다음 확인: 더 싼 근거 불가능 승인 질문 전 추가 peak test 배제
 - Hikari / DB 상세
   - 낮은 부하 표본: pending connection·timeout 0, 해당 테스트 pool max 10
-  - 미확인: 운영 Hikari max, PostgreSQL `max_connections`, 다른 client 사용량, DB 여유
+  - `운영 게이트`: 운영 Hikari max, PostgreSQL `max_connections`, 다른 client 사용량, DB 여유 확인
   - 다음 확인: 실제 배포 설정 확인, 애플리케이션 pool 총량·비애플리케이션 연결의 DB 한계 대조
 - Payment recovery 상세
   - 기존 worker: poll당 최대 10건 제한 claim
   - 기존 worker metrics: run/outcome/duration, job state, oldest due age
-  - 저장소 기본값 worker 활성화, 배포 override 미확인
-  - 미확인: alert rule·운영 runbook 부재, 대응 임계치 미정; metric 부재 ≠ queue 정체
+  - 저장소 기본값 worker 활성화, 배포 override 확인 대상
+  - `운영 게이트`: alert rule·운영 runbook 부재, 대응 임계치 미정; metric 부재 ≠ queue 정체
   - 다음 확인: 배포 worker flag 확인, 통제된 due-job 통합 테스트의 oldest-due/state metrics 검증
 - PayPal webhook retry 상세
   - retry row의 PostgreSQL 저장; claim = `FOR UPDATE SKIP LOCKED`, poll 1회당 due row 1건 선택
   - 기본 poll interval 1초
-  - 미확인: worker 전용 counter/duration/backlog age, 실제 arrival/service rate
+  - `실험 후속`(#337): worker 전용 counter/duration/backlog age, 실제 arrival/service rate
   - 다음 확인: 추가 SQL 없는 저카디널리티 claim/outcome/poll metrics
   - 다음 확인: reschedule, stale lease, poll failure 테스트
   - 추가: cadence/batch 변경 전 실제 arrival rate·oldest-due age 확보
 - Expiry worker 상세
   - 기존 expiry sweep: run/duration/changed metrics, batch/time budget·progress key 제한
-  - 미확인: alert 임계치, 운영 runbook, 운영 backlog-age 목표
+  - `운영 게이트`: alert 임계치, 운영 runbook, 운영 backlog-age 목표
   - 다음 확인: 기존 테스트의 counter, progress 동작 확인, 담당자의 age 목표, paging 경로 결정 후 alert 결정
 - 계정 이메일 상세
   - transaction commit 이후 이메일 전송, 전송 예외 기록
   - 사용자 replacement token 요청 가능성
-  - 미확인: durable email outbox 부재 → commit 후 프로세스 장애 시 사용자 재요청까지 전송 지연 가능성
-  - 허용 여부 = 제품 결정, 장애율 근거 미확인
+  - `설계상 제외`: durable email outbox 부재 → commit 후 프로세스 장애 시 사용자 재요청까지 전송 지연 가능성, 전달 보장은 범위 밖
+  - 허용 여부 = 제품 결정, 장애율 근거는 `운영 게이트` 확인 대상
   - 다음 확인: SMTP 실패 후 resend 테스트, outbox 검토 전 제품 담당자 확인: 전달 시간·복구 요구사항
 - Read cache 상세
   - EXP-032 synthetic SQL-only `EXISTS` query 약 0.064ms, 세 query 조합 약 0.289ms
   - end-to-end cache 효과 측정 아님, 상품 availability 변경 가능성
-  - 미확인: read QPS/key 편향, cache hit ratio
-  - 미확인: end-to-end latency 효과, invalidation, 허용 stale-read 시간
+  - `실험 후속`(#337): read QPS/key 편향, cache hit ratio
+  - `실험 후속`(#337): end-to-end latency 효과, invalidation, 허용 stale-read 시간
   - 다음 확인: 대표성 있는 read-heavy 프로파일·freshness 계약 전 cache/Redis 보류
 - Monitoring / 운영 상세
   - Compose: 로컬/격리 측정용 Prometheus/Grafana, capacity probe scrape interval 5초
   - 해당 설정의 management endpoint 내부 네트워크 제한
-  - 미확인: 체크인 alert rule, Alertmanager routing, production scrape target
-  - 미확인: SLO, runbook 담당자, backup/restore 목표, 배포 manifest
+  - `운영 게이트`: 체크인 alert rule, Alertmanager routing, production scrape target
+  - `운영 게이트`: SLO, runbook 담당자, backup/restore 목표, 배포 manifest
   - 로컬 Compose ≠ production monitoring 증거
   - 다음 확인: production 배포/monitoring 설정, 서비스, 온콜 담당자 확인, 검증 전 production alert coverage 주장 배제
 
@@ -152,7 +160,7 @@
 ### 단계 D — 실패 복구 및 운영 임계치
 
 1. Webhook
-   - transient failure reschedule, stale lease의 다른 worker claim 미완료
+   - transient failure reschedule, stale lease의 다른 worker claim: `실험 후속`(#339)
    - restart 후 durable row 유지, business effect 중복 0
 2. Payment recovery/expiry: 제한 실패 이후 retry/progress 검증, 기존 metrics 결과 반영 확인
 3. Email
@@ -178,7 +186,7 @@
   - 후속 동작 재실행 안전성 별도 검증 대상
 - 기존 통합 테스트
   - 만료 lease 재claim, stale owner 차단, 8회 시도 소진
-  - 처리 중 handler의 lease 경계 초과 다중 instance 시나리오 미검증
+  - 처리 중 handler의 lease 경계 초과 다중 instance 시나리오: `실험 후속`(#339)
 - `atlas.paypal.webhook.retry.duration`: claim query 포함 전체 poll 시간 = lease 사용 구간의 보수적 상한
 - `atlas.paypal.webhook.retry.attempt.duration`
   - claim 결과 수신 후 outcome 기록까지 처리 시간
@@ -216,7 +224,7 @@
 ## 5. 완료 조건
 
 - Webhook metrics·결정론적 실패 테스트 구현
-- 정상 부하 프로파일 대표성 확인 또는 미확인 표시
+- 정상 부하 프로파일 대표성 확인 또는 `운영 게이트` 표시
 - 실제 배포/monitoring 담당 공백 기록
 - 각 용량·인프라 변경의 측정 가능 trigger 보유
 - 주장 배제: 누락 담당자/설정 근거 없는 SLO, production readiness, 최대 용량, production alert coverage

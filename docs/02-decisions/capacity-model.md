@@ -165,7 +165,7 @@ hit_ratio = blks_hit / (blks_hit + blks_read)
 
 - 측정값은 clean 조건과 반복 수를 함께 기록
 - 추정값은 입력 가정과 결과를 분리
-- 목표값은 운영 미검증을 명시
+- 목표값은 운영 검증 0건을 명시
 - 문서별 적용 결과는 [capacity-claim-register.md](capacity-claim-register.md)
 
 ## 12. worker와 batch 산정
@@ -208,3 +208,10 @@ retry_budget = retries ÷ total_requests
 - P2 app 302%/400%=75.5%는 대기 배수 약 3.08. 50% 목표면 app CPU 6, 70% 경고면 5
 - 외부 기준과 8개 격차의 상세는 [external-capacity-review.md](external-capacity-review.md)
 - REF-127~REF-135는 [reference-register](../00-governance/reference-register.md)에 등록
+
+## 검증 상태
+
+- `계산`: 부하, 동시성, 노드/코어, 연결 예산, TPS, 저장소 공식
+- `가정`: 시나리오 입력(DAU, 세션, 요청 수, 피크 계수)과 민감도
+- `측정`: clean 조건과 반복 수를 함께 기록한 값
+- `설계상 제외`: 목표값의 운영 검증(이 모델은 계산 범위, 운영 부하 확인은 별도)

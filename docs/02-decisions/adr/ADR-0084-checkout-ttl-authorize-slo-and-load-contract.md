@@ -21,7 +21,7 @@
 | checkout window `PT10M`, approval TTL `PT30M`, 복구 window 24시간 | 설정 읽기 | `application.yml`, EXP-086 |
 | authorization 29일 유효, capture 3일 honor 권장 | 문서·Sandbox 측정 | EXP-086 |
 | 10분과 30분 window: honor 미사용 | 코드 읽기 | EXP-086 |
-| 로컬 합성 AUTHORIZE-capture 지연 분포 | **미측정** | — |
+| 로컬 합성 AUTHORIZE-capture 지연 분포 | **`실험 후속`**(`load-tests/paypal-real-fault/`) | — |
 | EXP-033 원격 4 vCPU/15.6 GiB, 앱 1대 | 측정(원격 러너) | EXP-033 |
 | EXP-037 Apple Silicon, Docker VM 8 CPU/13.5 GiB | 측정(개발 머신) | EXP-037 |
 | EXP-038 replica 3, 풀 5, 스텁 결제 | 측정, 스텁 PayPal | EXP-038 |
@@ -58,7 +58,7 @@
 | 결과 불명 복구 window | **24시간 유지**, honor 3일 대비 **마진 48시간** | 마진 24시간 미만 설정 금지 |
 | authorization 마진 | 29일 유효 대비 최대 약 24시간 + 승인 전 40분, 마진 **28일 이상** | 계산(코드 읽기 기반) |
 
-- window 변경 실험, 포기 시 즉시 반환 경로: 미측정
+- window 변경 실험, 포기 시 즉시 반환 경로: `가정`(변경 근거 부재 시 유지)
 - 변경 근거 부재 시 유지가 최단순
 - 현재 지위: "테스트 window"가 아닌 **V1 운영 값(가정)**
 - T2 p95 약 80초(가정 모형)의 7.5배
@@ -131,3 +131,11 @@
 - 공식/재계산: `10 세션/s × 6 요청 = 60 RPS`(본문 "약 60 RPS"의 역산); capture 마진 `29일 − (24시간 + 40분) = 27일 23시간 20분`으로 본문 "28일 이상"과 40분 차이(반올림 여부 미기재); 복구 24시간은 honor 72시간보다 48시간 부족; 쓰기 p95 목표 300 ms는 EXP-038 122 ms의 2.46배, 읽기 p95 100 ms는 13/9/6 ms의 7.7~16.7배
 - 신뢰도/한계: 목표(가정)이며 단일 노드 목표값 재측정 0회, Sandbox/Live AUTHORIZE-capture 표본 0건, 측정 호스트 상이(원격 러너 / 개발 머신 / 공유 VM)
 - 정본: [capacity-model](../capacity-model.md) §2 / §11, [external-capacity-review](../external-capacity-review.md) §4.6, [capacity-claim-register](../capacity-claim-register.md) ADR-0084 등록 행 부재
+
+## 검증 상태
+
+- SLO·부하 계약 수치: `가정`(목표), 측정값 아님
+- AUTHORIZE-capture 지연 분포: `실험 후속`(`load-tests/paypal-real-fault/`)
+- 기존 인용 측정: EXP-033/037/038/085/090 조건에 한정
+- window 변경·즉시 반환 경로: `가정`, 변경 근거 부재 시 유지
+- 운영 달성: `운영 게이트`, 첫 Sandbox/Live 판매 측정 전 달성 표기 금지

@@ -32,7 +32,7 @@
    - refund request/items, idempotent `PaymentRefundOperation`, recovery job
    - order-refund-to-operation link/payment status
    - PSP refund 호출의 commit 이후 실행
-4. Provider payment/refund terminal 시에도 job 미완료
+4. Provider payment/refund terminal 시에도 job 완료 처리 0건
    - Payment/refund operation 동일 transaction의 job `APPLY/PENDING` 전환
    - Buyer approval 대기의 `PROVIDER/WAITING_FOR_BUYER` 유지, callback/webhook 재개
 5. Order/checkout/refund service의 `payments.markOwnerApplied(...)` 호출
@@ -122,3 +122,10 @@
 - 이번 결정의 실재 commit 사이 유실 경계, terminal recovery shortcut 증거 기반 범위 대체
 - 기존 SSOT, provider idempotency, inventory-release, ambiguous-state 계약 유지
 - PSP 호출의 DB transaction 밖 계속 실행
+
+## 검증 상태
+
+- `측정`: `PaymentWorkflowCrashWindowIntegrationTest` 2 시나리오, 중복 side effect 0
+- `측정`: `PaymentRecoveryIntegrationTest`, claim fencing과 lease 재획득 통과
+- `가정`: provider idempotency와 작업 단위 재전달이 중복 효과 0
+- `설계상 제외`: 실제 broker·CDC 이전, queue age와 DB contention 수평 worker

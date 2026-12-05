@@ -12,6 +12,14 @@
 - 관련 실험: [EXP-089](EXP-089-kafka-outage-repeated.md), [EXP-091](EXP-091-kafka-first-delivery-order.md), [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md)
 - 관련 결정: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md)
 
+## 검증 상태
+
+- 조회·쓰기 비용: `측정`(로컬 PostgreSQL 18.6, 합성 원장 970만 행, 칸마다 깨끗한 run 5회 또는 5쌍)
+- H4 쓰기 비용 반증: `측정`(hold4 쌍 측정 5쌍, 같은 window)
+- A2·A3·A4 비교: `측정`(A1 인덱스 위 추가 비용), A0 인덱스 위 투영 비용은 `설계상 제외`
+- WAL 바이트·페이지 분할·인덱스 변형: `설계상 제외`(재검토 조건)
+- 운영 분포·콜드 캐시: `가정`(합성 Zipf s=1.1, 데운 캐시 조건)
+
 ## 문제 한 문장
 
 - 요청마다 판매자 원장 전체 이력 재합산(`SettlementJournalRepository.sellerBalance`)
@@ -179,7 +187,7 @@
 - 스캔 규모: 1m에서 3,920,000행 읽음, 741 ms 중 대부분
 - 이후 분개와 해시 조인, 기간 필터
 - 원인: 기간 조건을 분개(`j.recorded_at`)에만 적용, 항목 쪽 판매자, 기간 범위 인덱스 부재
-- EXP-080: 분개 쪽 갈래만 측정, 이 갈래 미측정
+- EXP-080: 분개 쪽 갈래만 측정, 항목 쪽 갈래는 EXP-080 범위 밖(이 실험에서 측정)
 
 | 가설 | 결과 | 판정 |
 |---|---|---|
@@ -243,7 +251,7 @@
 - 미사용 익명 볼륨 정리(Main 승인, 102 GB 회수) 뒤 재측정
 - 인덱스 크기: 이전 `(seller_id, account_code, entry_side)` 68 MB, 새 인덱스 715 MB(생성 직후)
 - 이전 인덱스: 키 중복으로 B-tree 중복 제거 적용, 새 인덱스는 `recorded_at` 키 포함으로 미적용
-- 쓰기 비용 증가의 유력 원인: 쓰기마다 큰 인덱스에 항목 4개 삽입(WAL, 페이지 분할 별도 미측정)
+- 쓰기 비용 증가의 유력 원인: 쓰기마다 큰 인덱스에 항목 4개 삽입(WAL, 페이지 분할 기여는 `가정`, 별도 수집 없음)
 
 | 가설 | 결과 | 판정 |
 |---|---|---|
@@ -343,7 +351,7 @@
 |---|---|
 | M3 락 대기 게이지의 대기 종료 뒤 0 미복귀 | `DatabaseSignalMetricsIntegrationTest` 2건 중 1건 |
 | M4 payload `schemaVersion`을 0으로 | `ReservationEventPayloadContractTest` 2건 중 1건 |
-| M5 실패한 청구 미측정 | `PaymentRecoveryWorkerTest` 10건 중 1건 |
+| M5 실패한 청구 집계 누락 | `PaymentRecoveryWorkerTest` 10건 중 1건 |
 
 - A1 후보 코드: 덮는 인덱스 마이그레이션, 기간 조건 교체, 원장 점검 `ENTRY_RECORDED_AT_MISMATCH`, 그 시험
 - A1 후보 검증: 변경 전 실패, 변경 후 통과
@@ -394,12 +402,12 @@
 - 단일 호스트, 합성 분포(판매자 Zipf s = 1.1, 730일 균등, 종류 비율 고정)
 - 운영 분포의 판매자 편중, 계절성 상이
 - hold2의 잠금 밖 부하(빌드 컨테이너 약 3.4코어)로 A0 대 A1 시간 비교 일부 혼입, 판정에 버퍼 수와 hold4 쌍 측정 사용
-- A2, A3, A4: A1 인덱스 상태에서 측정(채택 후보 위 추가 비용), A0 인덱스 위 투영 비용 미측정
-- 데운 캐시, 1m 판매자 잔액의 `read` 버퍼 혼입, 콜드 캐시 지연 미측정
-- A2 교착: pgbench 무작위 흐름(판매자 20명) 재현, 실제 서비스 흐름 미측정, 운영 코드의 `orderId` 순서 배분은 코드 읽기
+- A2, A3, A4: A1 인덱스 상태에서 측정(채택 후보 위 추가 비용), A0 인덱스 위 투영 비용은 `설계상 제외`(후보 비교는 채택 조건인 A1 인덱스 위에서 수행)
+- 데운 캐시, 1m 판매자 잔액의 `read` 버퍼 혼입, 콜드 캐시 지연: `설계상 제외`(측정 조건은 데운 캐시)
+- A2 교착: pgbench 무작위 흐름(판매자 20명) 재현, 실제 서비스 흐름은 `설계상 제외`(pgbench 무작위 흐름으로 대체), 운영 코드의 `orderId` 순서 배분은 코드 읽기
 - 신호 임계값: 측정이 아닌 설정값(autovacuum 기본 scale factor, `lock_timeout`, `idle_in_transaction_session_timeout`, 폴링 간격)과 외부 사례의 `✓ 결정(가정)`
 - A1 쓰기 비용: 쌍 측정 5쌍(c = 1, c = 4), 원인(인덱스 크기, 중복 제거 부재)은 크기 비교 추정
-- WAL 바이트, 페이지 분할 미측정, INCLUDE 없는 변형과 계정별 부분 인덱스 미측정(재검토 조건)
+- WAL 바이트, 페이지 분할, INCLUDE 없는 변형과 계정별 부분 인덱스: `설계상 제외`(재검토 조건)
 - 이 PR은 마이그레이션 미추가(배정 V10 미사용)
 
 ## 주장 표

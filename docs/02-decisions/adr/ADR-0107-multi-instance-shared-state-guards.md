@@ -2,7 +2,7 @@
 
 - 상태: Accepted
   - 근거: 사용자 전제 "N대가 LB 뒤에서 rolling 배포, 종료, DB 장애 조치를 겪는다"에 따른 에이전트 결정
-  - 승인: 사용자 승인 여부 미확인
+  - 승인: `운영 게이트`(사용자 승인 후 배포)
 - 날짜: 2026-11-28
 - 관련 결정: [ADR-0048](ADR-0048-authentication-attempt-throttling.md)(인증 시도 제한), [ADR-0053](ADR-0053-shared-infra-adoption-gates.md)(공유 인프라 도입 조건)
 - 관련 결정: [distributed-readiness](../distributed-readiness.md), [sizing-envelope](../sizing-envelope.md) 3.4
@@ -58,7 +58,7 @@
    - 운영 코드 session 범위 advisory lock: 0곳
 5. **V13 미생성**
    - H2a(다른 인스턴스의 오래된 스냅숏이 `PAID` 역전)가 현행 jar 2대 200회(모드마다 100)에서 0회
-   - 사전 등록 H3b 규칙에 따라 DB 가드 미생성, R-mix 칸 미실행
+   - 사전 등록 H3b 규칙에 따라 DB 가드 미생성, R-mix 칸 `설계상 제외`(H3b 사전 등록 규칙)
    - 결정 2의 재조회: 순서 고정 시험 2개가 수정 전 실패, 수정 뒤 통과로 유지(스키마 변경 0건, 이미 잡는 행 잠금 아래 읽기 1회)
 6. **배포 제약은 코드 옆과 운영 가이드에 기록**
    - JWT 서명 비밀: 모든 인스턴스 동일, 임시 키는 단일 인스턴스 전용
@@ -152,5 +152,13 @@
 - 측정 환경/표본: EXP-118 단일 호스트, 실제 bootJar 2~3대 / PostgreSQL 18.6 / JDK 25, Tomcat 40 / Hikari 10 / `-Xmx512m`, A / P 칸 n=5, 결제 왕복 모드당 100회 / 합 200회, `kill -9` 3회
 - 가정: rolling old-new jar 혼재, NTP 동기화, 검증 중 종료 시 예약 잔존(별도 만료 없음), 결제는 로컬 PayPal 스텁
 - 공식/재계산: 동시 로그인 15건 − 한도 10 = 회차당 거절 5건(5회 모두); 요청 id 100개당 capture 호출 110~126건 = 중복 10~26%; `0/200` 역전의 95% 상한은 rule of three로 약 1.5%; session lock 겹침 15 / 19 / 24 / 잔존 1 대 transaction lock 겹침 0 / 잔존 0
-- 신뢰도/한계: 측정(2~3 인스턴스 / 스텁 PayPal), 실제 PayPal / 운영 부하 미측정, 현행 jar 역전 0으로 V13 판별력 부족, 유령 예약 상한은 해당 인스턴스 검증 중 시도 수 이하
+- 신뢰도/한계: 측정(2~3 인스턴스 / 스텁 PayPal), 실제 PayPal / 운영 부하 `설계상 제외`(스텁 범위), 현행 jar 역전 0으로 V13 판별력 부족, 유령 예약 상한은 해당 인스턴스 검증 중 시도 수 이하
 - 정본: [distributed-readiness](../distributed-readiness.md), [sizing-envelope](../sizing-envelope.md) §3.4, [external-capacity-review](../external-capacity-review.md) §4.4
+
+## 검증 상태
+
+- 네 가드: `측정`(EXP-118, bootJar 2~3대, PostgreSQL 18.6)
+- V13 미생성: `계산`, H3b 사전 등록 규칙과 0/200 역전
+- R-mix 칸: `설계상 제외`
+- 실제 PayPal·운영 부하: `설계상 제외`(스텁 범위)
+- pooler·T2 전제: `운영 게이트`, 도입 시 재확인

@@ -88,7 +88,7 @@
 | REF-124 | PayPal, Sample Balance Report / CSV | https://www.paypalobjects.com/ppdevdocs/Sample-Balance%20Report-CCOP.csv | 2026-11-15 | field 순서, gross/fee/net column, row 종류, negative amount | ✓ layout/row 종류만; EXP-103의 39 row 확인, ID mapping은 LG-1 |
 | REF-125 | PayPal, Package tracking / Orders v2 | https://developer.paypal.com/api/orders-v2/track-orders/use/ | 2026-11-16 | top-level order ID와 nested `purchase_units[].payments.captures[].id` 분리, `capture_id` 사용 | ✓ Order ID와 capture ID 구분; Balance `Record ID` crosswalk 미확립 |
 | REF-126 | PayPal, Refund details / Payments v2 | https://developer.paypal.com/api/payments/v2/refunds-get | 2026-11-16 | `refund_id` path의 PayPal 생성 refund 식별자와 details 조회 | ✓ refund ID 의미 정의; Balance `Record ID` 동등성 미확립 |
-| REF-127 | Google SRE, Handling Overload / book | https://sre.google/sre-book/handling-overload | 2026-12-05 | 과부하 응답, retry budget, client-side throttling | ✓ SRE 원칙; ATLAS retry budget 수치·구현 미검증 |
+| REF-127 | Google SRE, Handling Overload / book | https://sre.google/sre-book/handling-overload | 2026-12-05 | 과부하 응답, retry budget, client-side throttling | ✓ SRE 원칙; ATLAS retry budget 수치·구현 검증 0건 |
 | REF-128 | Google SRE, Addressing Cascading Failures / book | https://sre.google/sre-book/addressing-cascading-failures | 2026-12-05 | 재시도 증폭, timeout, 연쇄 장애 차단 | ✓ 원칙; ATLAS 외부 호출 재시도 계약 별도 |
 | REF-129 | Google SRE, Service Best Practices / book | https://sre.google/sre-book/service-best-practices | 2026-12-05 | N+2 프로비저닝, 계획·비계획 장애 동시 대응 | ✓ 원칙; ATLAS T1–T3 운영 검증 0 |
 | REF-130 | AWS Builders' Library, Timeouts, retries, and backoff with jitter | https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/ | 2026-12-05 | full jitter, idempotent retry, 시도 상한 | ✓ 패턴; ATLAS webhook jitter 0 |
@@ -97,6 +97,11 @@
 | REF-133 | Dean·Barroso, The Tail at Scale / CACM | https://research.google/pubs/the-tail-at-scale/ | 2026-12-05 | tail-tolerant, hedged request, fan-out tail | ✓ 원칙; ATLAS read hedging 미적용 |
 | REF-134 | Stripe, Webhook best practices / doc | https://docs.stripe.com/webhooks/best-practices | 2026-12-05 | signature 검증, idempotent receiver, retry contract | ✓ 원칙; ATLAS reservation webhook 서명 0 |
 | REF-135 | GitHub, Handling webhook deliveries / doc | https://docs.github.com/en/webhooks/using-webhooks/handling-webhook-deliveries | 2026-12-05 | 2xx 10초 deadline, delivery 실패 처리 | ✓ 수신 deadline 사례; ATLAS read timeout 3초 |
+| REF-136 | Netflix, Performance Under Load / engineering | https://netflixtechblog.com/performance-under-load-3e6fa9a60581 | 2026-12-05 | adaptive concurrency limit, Little's Law 기반 동시성 | ✓ 패턴; ATLAS bulkhead는 정적·opt-in |
+| REF-137 | Confluent, Monitor Consumer Lag / doc | https://docs.confluent.io/platform/current/monitor/monitor-consumer-lag.html | 2026-12-05 | consumer lag = production-consumption 지연 | ✓ 정의; ATLAS Kafka relay는 lag SLO 미정 |
+| REF-138 | PostgreSQL wiki, Number Of Database Connections / doc | https://wiki.postgresql.org/wiki/Number_Of_Database_Connections | 2026-12-05 | 연결 수보다 동시 작업·pool 크기 조정 | ✓ 원칙; ATLAS max_connections 실측은 환경별 |
+| REF-139 | Netflix, Service-Level Prioritized Load Shedding / engineering | https://netflixtechblog.com/enhancing-netflix-reliability-with-service-level-prioritized-load-shedding-e735e6ce8f7d | 2026-12-05 | 사용자 요청·백그라운드 우선순위별 shed | ✓ 패턴; ATLAS route priority 미구현 |
+| REF-140 | Shopify, BFCM readiness / engineering | https://shopify.engineering/bfcm-readiness-2025 | 2026-12-05 | 피크 전 load test, game day, 병목 제거 | ✓ 사례; ATLAS 단일 회차 반복 부족 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록
@@ -144,3 +149,10 @@
   - REF-125 Orders v2 capture ID 구분, REF-126 Refund API ID 의미
   - 공개 자료는 보편 Balance Record ID crosswalk/merchant entitlement 보증 0
   - ID 교차 검증은 [EXP-103](../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md); 실제 보고서 확인은 Live gate LG-1([ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md))
+
+## 검증 상태
+
+- `측정`: REF 항목의 직접 열람과 인용 문장 추출
+- `계산`: 공개 문서와 ATLAS 결정의 대응 관계 정리
+- `설계상 제외`: 외부 권고의 프로젝트 결정·측정 결과 대체(보증 0)
+- `운영 게이트`: ATLAS retry budget 수치·구현 검증(구현과 부하 시험이 수용 기준)

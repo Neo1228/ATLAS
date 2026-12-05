@@ -160,9 +160,18 @@
 - 기준 커밋: 동시 승인 시 해당 행 100라운드 중 100라운드 생성(EXP-096)
 - Sandbox의 동시 승인 DB: 중복 기존재 우려
 - migration 전 아래 쿼리 결과 0행 확인
-- 전제 주의: 저장소 baseline 주석은 미배포 DB 전제, 이 PR은 배포 DB 부재 미확인
+- 전제 주의: 저장소 baseline 주석은 미배포 DB 전제, 이 PR은 배포 DB 유무 확인 0건
 
 ```sql
 SELECT payout_id, count(*) FROM settlement_payout_operator_action
 WHERE action = 'PAYOUT_APPROVED' GROUP BY payout_id HAVING count(*) > 1;
 ```
+
+## 검증 상태
+
+- 측정: EXP-096 E1 각 시나리오 n=200, service와 조건부 SQL과 trigger 비교, 동시 승인 100라운드 중 100라운드
+- 계산: 규칙 미지 INSERT 200/200 통과, trigger 200/200 거절, N 200/200 미검출
+- 가정: 현재 profile 행 trigger 판독, 4-eyes 본질 한계
+- 설계상 제외: MFA 로그인 경유, 계정 잠금, 자격 증명 회전, 담합, DB 권한자, 사람과 account 불일치
+- 운영 게이트: 배포 전 중복 `PAYOUT_APPROVED` 0행 확인, 배포 DB 유무 확인
+- 실험 후속: EXP-096, ADR-0078

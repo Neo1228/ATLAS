@@ -96,7 +96,7 @@ ADR-0060에서 확인한 order-side DB commit 비용 절감을 위한 두 경계
 - 제외 범위(앱): public controller ingress / authentication / HTTP server thread pool
 - 제외 범위(인프라): 실제 inventory DB와 network latency
 - MockWebServer: 즉시 성공만 반환
-- 미측정: timeout / 응답 유실 / 재고 부족 / retry / compensation / multi-process와 replica
+- 측정 0건: timeout / 응답 유실 / 재고 부족 / retry / compensation / multi-process와 replica
 - 후행 실행: 1/2/4/8 동시성 각 2회, 16/32 각 1회
 - 문서 표: 2회 실행 셀의 최근 결과만 제시, 신뢰 구간과 재현성 분포 미제공
 - batch commit: 모든 remote 호출 종료 후 local 결과 commit
@@ -122,3 +122,11 @@ ADR-0060에서 확인한 order-side DB commit 비용 절감을 위한 두 경계
 - 재확인 조건(부하): cell당 1,000 workflow, 동시 호출 수 1/2/4/8/16/32
 - 재확인 조건(구성): location 2개, workflow당 remote 2회, MockWebServer 즉시 응답
 - 동일 질문 재확인: 위 조건으로 probe 신규 작성
+
+## 검증 상태
+
+- `측정`: batching 전 동시성별 1회, 후 1, 2, 4, 8 각 2회, 16, 32 각 1회
+- `계산`: transaction batching 전후 지연과 remote 요청 수
+- `설계상 제외`: timeout, 응답 유실, 재고 부족, retry, compensation, multi-process와 replica(측정 0건)
+- `설계상 제외`: 실제 inventory DB와 network latency, MockWebServer 즉시 성공만 반환
+- `가정`: 표 수치는 최근 실행 결과, 반복 분포와 운영 SLO 아님

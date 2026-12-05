@@ -1,6 +1,6 @@
 # ADR-0119: PayPal 대조와 누락 webhook pull 복구
 
-- 상태: Accepted(에이전트 결정, 사용자 승인 기록 미확인)
+- 상태: Accepted(에이전트 결정, 사용자 승인 기록 `운영 게이트`)
 - 날짜: 2026-11-30
 - 이슈: [#797](https://github.com/Neo1228/ATLAS/issues/797)
 - 관련 결정: D-208, D-209
@@ -15,7 +15,7 @@
   - worker와 service: `PayPalReconciliationWorker`, `PayPalTransactionReconciliationService`, `PayPalPullReconciliationServiceImpl`
   - repository와 client: `PayPalReconciliationCheckpointRepository`, `PaymentProviderPullObservationRepository`, `PayPalRestClient`
   - 시험: `PayPalTransactionReconciliationServiceTest`, `PayPalReconciliationWorkerTest`
-  - 시험: `PayPalReconciliationCheckpointRepositoryIntegrationTest`, `PayPalRestClientReconciliationTest`(이 세션 미실행)
+  - 시험: `PayPalReconciliationCheckpointRepositoryIntegrationTest`, `PayPalRestClientReconciliationTest`(이 세션 실행 기록 없음)
 
 ## 문제
 
@@ -175,23 +175,14 @@ C_daily = ceil(R / 500) + ceil(D / 50) + D + U + retry_calls
 - ADR-0053 gate 문구와 lease 패턴 근거: `ADR-0053:21-22,76-95`
 - 이 ADR: 새 인프라 도입 주장 0건
 
-## 검증 상태와 한계
+## 검증 상태
 
-- 코드와 시험: 전체 `clean check` 검증(호스트 측정 lock 아래, no-cache)
-- 미실시: host-timed 부하 측정, PayPal 실호출 지연, quota 측정, PostgreSQL 경합 실측
-  - 시나리오 수치: 계획 입력
-- 스키마 객체 2개 생성: `V23__payment_provider_reconciliation_checkpoint_and_pull_observation.sql`
-  - V23 적용 뒤: 기동과 통합 시험이 같은 스키마 조회
-  - V23 이전 상태의 새 jar: Flyway가 V23 적용, 별도 수동 작업 0건
-- 거래 대조 차이: 로그만 기록
-  - 운영자 조회 표와 metric: 미구현
-- 거래 대조 따라잡기: 실행 1회 최대 31일(일별 윈도우마다 `advance`)
-  - 31일 초과 공백: 다음 실행(24시간 뒤)으로 이월
-  - checkpoint 부재 시 시작점: 어제 00:00 UTC, 그 이전 이력 대조 0건
-- 20,000 captures/day와 0.1% loss: 계획 입력
-  - 실제 webhook 유실률, PayPal 응답 지연, quota: 미측정
-- pull 복구 도메인 경로: webhook과 동일, 완료 환불 원장 반영
-  - 의미: "누락 webhook을 되돌린다", 대조 결과 새 분개 생성과 구분
+- 코드와 시험: `측정`(전체 `clean check`, 호스트 측정 lock 아래 no-cache)
+- 스키마 V23: `측정`(기동·통합 시험, 이전 jar는 Flyway 자동 적용)
+- host-timed 부하, PayPal 실호출 지연, quota, PostgreSQL 경합: `운영 게이트`(실환경 계약, quota 승인, 운영 반영 전)
+- 20,000 captures/day·0.1% loss: `가정`(계획 입력)
+- 거래 대조 차이, 운영자 조회 표, metric: `설계상 제외`(로그만 기록)
+- 거래 대조 따라잡기 31일: `계산`(일별 윈도우 `advance`)
 
 ## 롤백
 

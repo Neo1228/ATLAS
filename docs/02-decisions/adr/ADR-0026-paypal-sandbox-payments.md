@@ -103,7 +103,7 @@ sequenceDiagram
 | 연결 resource의 amount, currency, status, order, capture ID 불일치 | Order·ledger 미변경, event `FAILED` 기록, 재시도 중단 | `204` |
 | 이미 처리된 event ID | Unique event ID와 row lock으로 중복 effect 방지 | 중복 판정 |
 
-- correlation 미확인 검증 webhook event: 최소 정규화 필드만 queue 저장, 유한 횟수 재시도 ([ADR-0032](ADR-0032-paypal-webhook-retry-queue.md), [#277](https://github.com/Neo1228/ATLAS/issues/277))
+- correlation 미확립 검증 webhook event: 최소 정규화 필드만 queue 저장, 유한 횟수 재시도 ([ADR-0032](ADR-0032-paypal-webhook-retry-queue.md), [#277](https://github.com/Neo1228/ATLAS/issues/277))
 - raw payload, signature 미저장
 - 영구 amount, currency, order, capture 불일치와 서명 실패: 재시도 배제
 - `PAYPAL_BASE_URL`: 공식 Sandbox hostname, loopback test host만 허용
@@ -168,7 +168,7 @@ sequenceDiagram
 - `MATCHED`: exact row-level equality + fact validation, 모든 merchant report mapping 주장 아님
 - Merchant-specific entitlement/version, real report verification: Live gate LG-1 in [ADR-0095](ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)
 - ID rule: real Sandbox transaction records 교차 확인 ([EXP-103](../../03-experiments/EXP-103-balance-report-id-crosswalk-real-sandbox.md))
-- `Transfer ID`, report row: bank receipt 미증명, payout 미실행
+- `Transfer ID`, report row: bank receipt 미증명, payout은 운영 게이트 — Live merchant 자격과 LG-1 승인 필요
 
 ## 참고 자료
 
@@ -179,7 +179,7 @@ sequenceDiagram
 - [Orders v2 capture example](https://developer.paypal.com/api/orders-v2/track-orders/use/), [Payments v2 refund details](https://developer.paypal.com/api/payments/v2/refunds-get)
   - order ID와 capture ID 구분
   - `refund_id`: PayPal-generated refund identifier
-  - 두 API ID와 Balance report `Record ID` universal crosswalk: 공식 자료 미확인 ([REF-125/126](../../00-governance/reference-register.md))
+  - 두 API ID와 Balance report `Record ID` universal crosswalk: 공식 자료 확인 0건 ([REF-125/126](../../00-governance/reference-register.md))
 - [PayPal Transaction Detail Report](https://developer.paypal.com/reports/transaction-detail/), [Disbursement Reconciliation Report](https://developer.paypal.com/platforms/reports/partner-merchant-reconciliation/disbursement-reconciliation-report/)
   - report access와 embedded-integration scope 비교
 - [PayPal OAuth 2.0](https://developer.paypal.com/api/rest/authentication/)
@@ -205,8 +205,15 @@ sequenceDiagram
 ## 근거 보강
 
 - 주장: PayPal Orders API Sandbox 채널에서 provider 호출을 업무 트랜잭션 밖에서 실행하고, 확인된 capture/refund만 원장 기록
-- 측정 환경: HTTP stub contract test와 Sandbox smoke test, 처리량 / 지연 측정 부재(미측정)
+- 측정 환경: HTTP stub contract test와 Sandbox smoke test, 처리량 / 지연은 설계상 제외 — smoke는 기능 확인 범위
 - 가정/가설: Balance report CSV 업로드 상한 10 MiB / 10,000 detail 행은 실제 merchant 보고서 크기 분포 근거 없는 운영 guardrail, operator 비밀번호 32자 이상도 정책값
 - 공식/재계산: 공식 미해당, 10 MiB / 10,000행의 도달 시간이나 행당 바이트는 본문에 수치 부재로 계산 불가
 - 신뢰도: 설계 결정(가정 기반), Live merchant 보고서 dry-run(LG-1) 전, provider 지연 / webhook 처리량 주장 미해당
 - 링크: [capacity-claim-register.md](../capacity-claim-register.md)(RPS 주장 미등록), [ADR-0095](ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md), [ADR-0032](ADR-0032-paypal-webhook-retry-queue.md)
+
+## 검증 상태
+
+- 측정: HTTP stub contract test(approval, authorization, capture, void, refund, 중복, 서명, timeout), Sandbox smoke test — 기능 항목 통과만, 성능 수치 0건
+- 가정: Balance report 10 MiB / 10,000행과 operator 비밀번호 32자는 merchant 분포 근거 없는 guardrail
+- 설계상 제외: 처리량·지연은 기능 검증 범위 밖, 성능 수치 주장 미등록
+- 운영 게이트: Live merchant 보고서·payout은 자격과 LG-1 승인 전 차단

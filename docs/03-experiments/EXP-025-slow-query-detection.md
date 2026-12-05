@@ -1,6 +1,6 @@
 # EXP-025: Java 기반 slow-query 감지
 
-- 상태: Code path, Testcontainers 검증 완료 ,  production threshold, proxy overhead 미측정
+- 상태: Code path, Testcontainers 검증 완료, production threshold `운영 게이트`, proxy overhead `설계상 제외`
 - 관련 작업: [Issue #251](https://github.com/Neo1228/ATLAS/issues/251), [EXP-024](EXP-024-postgres-contention-observation.md)
 
 ## 목적과 선택
@@ -46,6 +46,14 @@
   - SQL text에 직접 넣은 literal은 값마다 다른 fingerprint
   - SQL text 복원 기능 미지원
 - 알려진 SQL template과 낮은 entropy의 inline literal 조합은 대입 추측으로 literal 복원 가능성 존재. Application SQL의 bind parameter 사용 전제
-- Proxy overhead 별도 A/B workload 미측정. 기본 동작은 threshold 미설정이며 clean performance baseline의 detector 비활성
+- Proxy overhead 별도 A/B workload `설계상 제외`. 기본 동작은 threshold 미설정이며 clean performance baseline의 detector 비활성
 - datasource-proxy의 active `SlowQueryListener`는 실행 중 query를 threshold 시점에 감지하지만 query별 scheduled check 추가. 현재는 실제 elapsed 제공과 scheduler overhead가 없는 after-execution callback 선택
 - [datasource-proxy guide](https://jdbc-observations.github.io/datasource-proxy/docs/current/user-guide/index.html#slow-query-logging-listener)는 두 방식의 감지 시점, elapsed, overhead 비교. [pgDash slow-query guide](https://pgdash.io/blog/slow-queries-postgres.html)는 `pg_stat_statements`의 누적 통계와 개별 slow-query log의 차이 참고
+
+## 검증 상태
+
+- 코드 경로·Testcontainers: `측정`(focused test 4건, 전체 `check` 성공)
+- threshold 분기·bind-value 미노출: `측정`(200 ms/0.4 s 합성 값)
+- production threshold: `운영 게이트`(실트래픽 지연 분포와 목표 승인 필요)
+- proxy overhead: `설계상 제외`(별도 A/B workload 없음, threshold 미설정 시 detector 비활성)
+- 완료 전 query 탐지: `설계상 제외`(after-execution callback)

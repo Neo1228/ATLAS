@@ -419,7 +419,7 @@ H1/H2/H4 상세 수치:
 
 - developer.paypal.com API 레퍼런스 3페이지(`/docs/api/payments/v2/`, `/docs/api/orders/v2/`, `/api/orders/v2/definitions/authorization_status`)
 - [P1] 링크 honor period 안내(`/docs/checkout/advanced/authorization-honor/`)
-- 상태: HTTP 200, JavaScript 껍데기만 수신, 본문 미확인
+- 상태: HTTP 200, JavaScript 껍데기만 수신, 본문 확인 불가
 - 인용 범위: [P1], [P2] 확인 내용만
 
 ### 문서가 말하는 것
@@ -493,26 +493,26 @@ PayPal authorization 생성 조건·repo 동작
 | 비교 | 값 | 근거 |
 |---|---|---|
 | 승인 전 window(10분 + 30분 = 최대 40분) | authorization 없음, honor 미사용 | 코드 읽기 |
-| authorize 뒤 capture 정상 경로 | 같은 요청 흐름 안(초 단위), 지연 미측정 | 코드 읽기, 측정 0 |
+| authorize 뒤 capture 정상 경로 | 같은 요청 흐름 안(초 단위), 지연 측정 부재 | 코드 읽기, 측정 0 |
 | 결과 불명 시 무인 복구 최대 구간 | 복구 window 24시간(재시도 8회, backoff 최대 15분) → 3일 대비 약 48시간 여유 | 설정 읽기, 절대 상한 미증명(`retry_window_started_at` 갱신 다수) |
 | 24시간 뒤 | `NEEDS_REVIEW`, reauthorize 0, 3일 초과 시 honor 보장 밖 | [P1] "capture ... 3-day honor period" / 코드 강제 0 |
-| 만료·void authorization repo 동작 | `voidAuthorization`: 모든 `RestClientException` → `PayPalUnavailableException`, 같은 Request-Id 204, 새 ID 422 | `PayPalRestClient`, Sandbox 관찰, 요청 ID 상실 경로 미실행 |
+| 만료·void authorization repo 동작 | `voidAuthorization`: 모든 `RestClientException` → `PayPalUnavailableException`, 같은 Request-Id 204, 새 ID 422 | `PayPalRestClient`, Sandbox 관찰, 요청 ID 상실 경로 실행 제외 |
 
 margin 해석
 
 - repo 소비 시간: 승인 전 40분(honor 밖), authorize 뒤 초 단위, 불명 시 복구 window 최대 24시간
 - honor 3일 대비: 정상 경로 무시 가능, 복구 경로 24시간 = 3일의 1/3
-- 충분성: 운영자 대응 시간(`NEEDS_REVIEW` 이후) 의존, 해당 시간 미측정
+- 충분성: 운영자 대응 시간(`NEEDS_REVIEW` 이후) 의존, 해당 시간 측정 부재(운영 게이트: 운영자 대응 시간)
 
 ### Q-004 가설 판정
 
 - **H5 지지(문서·코드 읽기)**: authorization 29일 유효, honor 3일, repo 10분/30분은 생성 전 window
 - **H6 지지(Sandbox n=3, 앞선 3회 포함 6회)**: `expiration_time = create_time + 696.00시간(29일)`, honor 응답 필드 0
-- 3일 honor: [P1], [P2] 문서 값, API 응답 미확인
+- 3일 honor: [P1], [P2] 문서 값, API 응답 확인 불가
 - **Q-004 미결 이유: window 길이가 아니라 값 부재**
-- D-030 요구 p50/p95/p99, 만료/중단율/hold 점유: 실제 buyer 0, 미측정
+- D-030 요구 p50/p95/p99, 만료/중단율/hold 점유: 실제 buyer 0, 측정 부재(운영 게이트: 실제 buyer)
   - 구매자 모형 T1·T2: 분포 아닌 가정
-- **repo 빈 곳(코드 읽기, 미실행)**
+- **repo 빈 곳(코드 읽기, 실행 제외)**
   - `authorization.expiration_time` 저장·조회 0, honor 3일 경과 필드 0
   - reauthorize 경로 0
   - authorization 만료·void webhook 처리 0
@@ -840,7 +840,7 @@ harness 변경: 미커밋(삭제 파일 복원본), rollback·재적용 실실�
   - 재진입 확률: 접수 직접 변경(K=20/TTL 300초 57.3 → 51.3), 순위 불변
   - window·포기 시 취소: 순위 변경
   - 추가 실행: 도착 60초, 구매자 600, 재고 120, 시작 전 포기 50%
-  - polling·σ: 소스 상수, 미실행(범위 밖, 재검토 조건은 범위 결정 표)
+  - polling·σ: 소스 상수, 실행 제외(범위 밖, 재검토 조건은 범위 결정 표)
 - **단일 Seller-SKU·단일 스레드**
   - 동시 요청·락 대기/교착/다중 인스턴스: 범위 밖(결정)
   - 잠금 실패 분류·동시 join: [EXP-090](EXP-090-admission-lock-failure-and-tombstone-size.md), 2인스턴스 정리: [EXP-092](EXP-092-admission-tombstone-purge-and-live-ticket.md)
@@ -863,7 +863,7 @@ harness 변경: 미커밋(삭제 파일 복원본), rollback·재적용 실실�
   - 대용: 시작 전 포기 50% 27칸(관찰 8)
   - 재검토 조건: 범위 결정 표
 - **Sandbox 관찰 한계**
-  - 미확인: 3일·29일 뒤 동작, 승인 전 order 유효 기간, `PayPal-Request-Id` 재생 보존 기간(not confirmed)
+  - 확인하지 못한 것: 3일·29일 뒤 동작, 승인 전 order 유효 기간, `PayPal-Request-Id` 재생 보존 기간(not confirmed)
   - JavaScript 껍데기 문서: 인용 0
   - 문서 내용: 시점 의존(2026-11-25 기준)
 - **복구 window 24시간: authorization 생성 후 절대 상한 미증명**
@@ -890,6 +890,14 @@ python3 load-tests/admission-sweep/aggregate.py $TMPDIR/atlas-...
 cd load-tests/paypal-real-fault && npm ci
 REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 ```
+
+## 검증 상태
+
+- 측정: Q-003 격자 칸당 n=5(민감도 n=3), Q-004 Sandbox n=3, 가상 시계
+- 계산: 여유는 설정 값으로 계산(승인 전 40분, 복구 window 24시간 = honor 3일의 1/3)
+- 가정: 구매자 모형 N·S·도착·T1·T2·포기율·재진입 — repo 실측 0, 민감도만 제시
+- 운영 게이트: 실제 buyer 분포와 D-030 p50/p95/p99 — 실제 buyer 0, 운영 트래픽 필요
+- 운영 게이트: 3일 honor·29일 만료 뒤 동작 — 대기 필요, 문서 값만 확인
 
 ## 삭제한 파일의 내용
 

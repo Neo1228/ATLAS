@@ -7,6 +7,14 @@
 - 재실행: 2026-11-23의 no-cache `clean check` 통과(`SplitAllocationCheckoutIntegrationTest` 2건, `LocationAllocationPolicyTest` 2건)
 - 관련: [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0061](../02-decisions/adr/ADR-0061-return-restock-source-shipment.md)
 
+## 검증 상태
+
+- 정책 비교 계수: `측정`(결정적 입력, 70건, 1회 실행, 테스트 assertion과 동일)
+- 단일 location 정책: `측정`(수락 30 / 거절 40, W3 잔여 0, 초과 판매 0)
+- 분할 정책: `측정`(수락 65 / 거절 5 / 분할 35, 이론 상한 65 도달)
+- 배송비, 배송 기한, 출고 용량: `설계상 제외`(입력 0, 정책 선택 비용 데이터 별도)
+- 원격 조회 지연: `설계상 제외`(in-memory fake, 처리량·지연 측정 아님)
+
 ## 환경과 입력
 
 - 환경: 주문 DB는 Testcontainers PostgreSQL 18.6(`postgres:18.6`)
@@ -33,7 +41,7 @@
 - `CartCheckoutServiceImpl`, `CheckoutPaymentServiceImpl`의 원격 주문은 로컬 `reserveAll`, `claimAll` 미호출 확인
 - 따라서 원격 location 매진 뒤에도 같은 location routing, 원격에서 `INSUFFICIENT_STOCK` 실패
 - 조치: checkout transaction 밖에서 Seller의 활성 location별 원격 판매 가능 수량 조회(`GET /availability/{sellerId}/{skuId}`)
-- 미등록 SKU는 0 반환, 미확인 location·일시 장애는 계획 제외
+- 미등록 SKU는 0 반환, 판매 가능 여부가 확정되지 않은 location·일시 장애는 계획 제외
 - snapshot으로 location 선택, snapshot과 실제 예약의 경쟁은 원격 예약이 최종 판단
 - 재고가 그 사이 소진되면 checkout 실패
 

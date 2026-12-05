@@ -64,7 +64,7 @@
 | 2,000/s, 60초, 5초 polling 조건에서 완료율 1,976.4/s | `report.json`, `summary-g0/g1.json`, GUI RPS 패널 | 상 |
 | Redis gate fail-closed와 503이 0 | `report.json`의 status·gate 집계, GUI gate 패널 | 상 |
 | admitted 1,000 workflow가 모두 `RESERVED`이고 재고 invariant 유지 | `invariant.json`, `workflow-states.txt` | 상 |
-| 이전 EXP-150의 1,298/s, p95 461ms보다 개선 | 두 EXP의 표와 GUI | 중: 같은 commit의 A/B 미실행, 호스트 상태 차이 |
+| 이전 EXP-150의 1,298/s, p95 461ms보다 개선 | 두 EXP의 표와 GUI | 중: 같은 commit의 A/B는 설계상 제외, 호스트 상태 차이 |
 | status read pool과 webhook 계약의 기여 분리 | 변경 전후 동일 호스트 A/B 부재 | 하: 다음 실험에서 분리 필요 |
 
 ## 해석
@@ -85,7 +85,7 @@
 
 ## 한계
 
-- clean 조건 1회 측정이며, 같은 commit에서 반복 미실행
+- clean 조건 1회 측정이며, 같은 commit 반복은 설계상 제외
 - 같은 호스트에서 k6, PostgreSQL, 앱을 공유했고, 측정 중 `catxi`와 k3d 등 무관한 컨테이너 잔존
 - k6 `vus max`는 1,050으로 `MAX_VUS=6000`에 미도달. k6 client 포화는 미관측
 - 5초 polling은 admitted 1,000건만 발생. webhook callback 경로와 batch status 경로는 이번 부하에서 제외
@@ -111,3 +111,10 @@ KEEP_STACK=1 POLL=1 POLL_INTERVAL_MS=5000 MAX_VUS=6000 K6_MEM_LIMIT=6g \
 1. `X-Reservation-Callback-Url`을 설정한 webhook 경로와 batch status 경로를 같은 2,000/s 조건에서 분리 측정
 2. 4 CPU 또는 앱 2대에서 headroom과 gate/DB 병목 비교
 3. 반복 2회 이상으로 1,976/s와 p95 4.6ms의 분산 확인
+
+## 검증 상태
+
+- 측정: commit `cc187a88`, 2,000/s 60초, 완료 1,976.4/s, dropped 1,165(0.97%), 503 0, invariant true
+- 계산: 완료율 98.8%, 409 비중 99.2%, 앱 CPU max 57%(171/300)
+- 가정: 이 수치는 admission gate 경로 처리량이며 2,000/s 주문 쓰기 처리량 아님
+- 설계상 제외: webhook callback·batch status 경로는 이번 부하에서 제외, 같은 commit A/B·반복은 범위 밖

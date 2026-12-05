@@ -8,6 +8,13 @@
 - 관련 작업: [Issue #186](https://github.com/Neo1228/ATLAS/issues/186)
 - 선행 결정: [ADR-0023](ADR-0023-seller-sku-time-bounded-sale-price.md)
 
+## 검증 상태
+
+- 금액·배분 규칙: `측정`(로컬 PostgreSQL/Testcontainers, 41 suites 212 tests, 0 실패, skip 0)
+- 환불과 settlement 합계: `측정`(partial/full refund 금액, capture와 reversal 합계 일치)
+- 성능 주장: `설계상 제외`(측정 전 성능 개선 주장 배제)
+- 사용 횟수·동시 redemption: `실험 후속`(ADR-0025 별도 redemption state machine)
+
 ## 배경
 
 - ADR-0023은 SKU별 sale price와 주문 단가 snapshot 도입, order-level coupon 제외
@@ -39,7 +46,7 @@
 
 | 안 | 장점 | 단점 | 결정 |
 |---|---|---|---|
-| V1에서 coupon 제외 | 금액 정산, 환불 규칙 단순 | 플랫폼의 핵심 상거래 할인 흐름 미검증 | 기각 |
+| V1에서 coupon 제외 | 금액 정산, 환불 규칙 단순 | 플랫폼의 핵심 상거래 할인 흐름 검증 0건 | 기각 |
 | SKU sale price와 coupon stacking | 사용자 할인 선택 폭 확대 | 할인 순서, 한도, 재원 귀속, 환불 재배분 규칙 증가 | 기각 |
 | 사용 횟수, 동시 redemption 관리 | 한정 수량 coupon 지원 | 예약, 결제 실패 해제, 동시성 제어 상태 추가 | 후속 검증 전 보류 |
 | SellerOrder별 정액 coupon, 순액 line snapshot | Seller 귀속과 환불 금액의 주문 시 확정 | proportion allocation 로직과 snapshot 컬럼 필요 | 채택 |

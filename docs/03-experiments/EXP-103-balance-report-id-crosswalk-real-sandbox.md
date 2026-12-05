@@ -13,6 +13,14 @@
 - 날짜: 2026-11-26
 - 관련: [EXP-081](EXP-081-paypal-double-vs-sandbox.md)(Sandbox 직접 호출 방식), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [D-170](../00-governance/decision-log.md)
 
+## 검증 상태
+
+- 거래 기록 ID ↔ Payments v2 ID: `측정`(기존 109/109 + 신규 7/7, 재실행 표본 30/30·16/16)
+- 파서·공식 샘플: `측정`(39행 읽기, 변이 6건 실패, 복원 `cmp` 일치)
+- Transaction Search 지연: `측정`(102~132분, 재측정 111~121분, 1계정 n=5, 해상도 10분)
+- 실제 merchant 보고서 수신과 matcher dry-run: `운영 게이트`(LG-1, PayPal report access 승인, 계정 로그인 필요)
+- 실행 시간·호스트: `설계상 제외`(공유 머신, 판정은 건수/불변식)
+
 ## 문제
 
 - Q-006 상태: "실 merchant report 확인 대기"의 모호한 상태(◐)
@@ -95,7 +103,7 @@
 - 새 도구: 미설치
 - 사용 도구: node v26.13.1, Playwright 1.64.0(저장소 하네스 의존성), curl 8.7.1, Python 3.15.2 `csv`(읽기 전용)
 - 컨테이너: 미생성(PostgreSQL 통합 테스트는 Gradle Testcontainers, 종료 뒤 자동 제거)
-- 시간: 미측정(공유 머신), 판정은 건수/불변식만
+- 시간: `설계상 제외`(공유 머신, 판정은 건수/불변식만)
 
 ## 결과
 
@@ -202,8 +210,8 @@
 
 | 대안 | 판단 |
 | --- | --- |
-| 미조치(◐ 유지) | 기각. 확인/미확인 혼재 |
-| Transaction Search 교차 검증 + 파서 수정 + Live gate(채택) | ID 규칙 근거를 실제 기록으로 닫고, 미확인 항목은 기준 있는 gate로 분리 |
+| 미조치(◐ 유지) | 기각. 확인 항목과 gate 분리 대상 혼재 |
+| Transaction Search 교차 검증 + 파서 수정 + Live gate(채택) | ID 규칙 근거를 실제 기록으로 닫고, 확인 전 항목은 `운영 게이트`로 분리 |
 | merchant 계정을 만들어 SFTP 보고서 확보 | 이 저장소로 불가(report access 활성화는 PayPal 지원 요청, 계정 로그인 필요) |
 | 대사 원천을 Transaction Search로 교체 | 범위 밖. D-085 선택을 뒤집는 새 ADR 필요, 색인 지연이 약 1.7~2.2시간 |
 

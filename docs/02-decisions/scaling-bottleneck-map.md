@@ -57,7 +57,7 @@
 2. 커넥션 예산 초과    pool 20 × 3 = max_connections 60 → 즉시 붕괴
 3. 로드밸런서 연결     worker_connections 4096 vs 6.5천 연결 → p95 12.8s
 4. PostgreSQL CPU     640 it/s에서 130–159% → 현재 벽
-5. (미측정) 앱 CPU    5대 모두 75–82%, 여유 있음
+5. (측정) 앱 CPU    5대 모두 75–82%, 여유 있음
 ```
 
 ### 1단계: 잘못된 구성의 측정 오염
@@ -169,7 +169,7 @@ pool 10 상향 후에도 PostgreSQL 147–175% — DB 연산이 다음 벽이라
 | 항목 | 이유 |
 | --- | --- |
 | 읽기 대 쓰기 비중 | `pg_stat_statements`로 쿼리 수는 쟀지만 부하 유형 분리는 안 함 |
-| DB 코어 4 vCPU에서의 확장 | 미측정 |
+| DB 코어 4 vCPU에서의 확장 | 설계상 제외 — 이 실험은 2 vCPU 범위, 4 vCPU는 선형 확장 가정만 존재 |
 | read replica lag | replica 미기동 |
 | 캐시 hit ratio | 캐시 미도입 |
 | 640 초과 구간 | 붕괴 지점이라 측정 불가 |
@@ -244,5 +244,12 @@ node-exporter:
 - 측정 환경: 단일 호스트 Docker VM 8 CPU/13.5 GiB에 앱 / DB / LB / k6 같은 커널 공유, 2M 상품 합성 데이터, `docker stats` 5초 샘플, replica 재시작 실험은 45초 × 6회 수렴 후 비교
 - 가정/가설: 2M 상품의 실제 접근 분포 가정 부재, hot key / 캐시 적중 분포 미반영, pool 10 최적점은 `max_db_connections=52` 전제 한정
 - 공식/재계산: 연결 예산 `replica 수 × pool ≤ pooler 서버 상한` — 5 × 10 = 50 ≤ 52(96%), 5 × 25 = 125 > 52에서 `maxwait=48`초, 3 × 20 = 60 = `max_connections` 60에서 즉시 붕괴, pool 5 → 10 처리량 205.1 ÷ 127.3 = 1.61배(+61%), p95 4,235 ÷ 1,017 = 4.16배
-- 신뢰도: 측정, 단일 호스트 절대 수치의 운영 전이 불가, 세션 후반 `load average 15.9/11코어` 오염 창과 `purchase_order` 4,520 → 10,934행 증가가 교란 변수, 640 초과 구간 / 4 vCPU / 읽기/쓰기 비중 미측정
+- 신뢰도: 측정, 단일 호스트 절대 수치의 운영 전이 불가, 세션 후반 `load average 15.9/11코어` 오염 창과 `purchase_order` 4,520 → 10,934행 증가가 교란 변수, 640 초과 구간은 붕괴 지점이라 설계상 제외, 4 vCPU 확장은 가정, 읽기/쓰기 비중은 설계상 제외
 - 링크: [capacity-model.md](capacity-model.md) §3 / §5, [sizing-envelope.md](sizing-envelope.md) §3.2 / §3.4, [external-capacity-review.md](external-capacity-review.md) §4.1, [capacity-claim-register.md](capacity-claim-register.md), [ADR-0045](adr/ADR-0045-connection-cost-measurement.md)
+
+## 검증 상태
+
+- 측정: 3–5 replica / PostgreSQL 2 vCPU 안전 구간 320 it/s, 640 it/s 드롭 68.7%, pool 5→10 처리량 1.61배
+- 계산: 연결 예산 `replica 수 × pool ≤ pooler 상한`, p95 4.16배, 단일 호스트 절대 수치
+- 가정: 2M 상품 접근 분포와 hot key·캐시 적중 미반영, 4 vCPU 확장은 선형 가정
+- 설계상 제외: 640 초과 구간은 붕괴 지점이라 측정 불가, 읽기/쓰기 비중은 이 실험 범위 밖

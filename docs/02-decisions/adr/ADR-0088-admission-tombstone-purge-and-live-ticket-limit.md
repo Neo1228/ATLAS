@@ -7,12 +7,21 @@
 - 관련: [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md), [EXP-079](../../03-experiments/EXP-079-expiry-sweep-bound.md), [EXP-090](../../03-experiments/EXP-090-admission-lock-failure-and-tombstone-size.md), [EXP-092](../../03-experiments/EXP-092-admission-tombstone-purge-and-live-ticket.md)
 - 추적: [Q-003](../../01-requirements/requirements-index.md#assumptions-and-open-questions), [D-158](../../00-governance/decision-log.md), [Issue #648](https://github.com/Neo1228/ATLAS/issues/648)
 
+## 검증 상태
+
+- 정리 문장 인덱스 효과: `측정`(5,000,000행 101,247 → 3~4 buffer, EXP-092 H1)
+- live 검사: `측정`(종료 500,000개 1~2 buffer H5, 16 스레드 200/200 live 1개 H7)
+- 규칙 지연 비용: `가정`(H6 대조군 폭 48%, p50/p99 미결정)
+- `SKIP LOCKED` 다중 인스턴스: `측정`(20회 0건, 상한 15%)
+- 보존 30일, batch 500: `가정`(운영 규모, 재요청 기간 미지, 바꿀 조건 명시)
+- 큰 운영 DB V4 적용 시간: `설계상 제외`(5M행 합성 값만 보유)
+
 ## 문제
 
 - ADR-0083의 미구현 결정 2건: tombstone 정리 값, Seller-SKU당 구매자 ticket 1개 규칙
 - 유예 이유
   - 주문 조회의 ticket 참조 → status만 보고 삭제 시 `TICKET_NOT_FOUND` 위험
-  - counter 잠금 안 buyer 집계 비용 미측정
+  - counter 잠금 안 buyer 집계 비용 측정 0건(H6 대조군 폭 48%)
 - 그 사이 ticket 크기 약 473 B로 증가, 같은 구매자의 Idempotency-Key 변경 동시 join 시 다중 생성
 - 측정: 구매자 16 스레드 동시 join 200/200회 모두 ticket 2개 이상(EXP-092 H7)
 
@@ -92,7 +101,7 @@
 |---|---|---|---|
 | 보존 30일, 10분 간격, batch 500 | 운영 규모와 재요청 기간 미지 | 표 1 GiB 도달, 정리 1회 1초 초과, 지연 재요청 30일 초과 | 속성 `ATLAS_ADMISSION_TOMBSTONE_*`, 끄기 `PURGE_ENABLED=false`, 지운 행 복구 불가 |
 | live ticket 1개 | 정상 구매자는 한 Seller-SKU에 ticket 하나 | 409 `LIVE_TICKET_LIMIT_REACHED` 비율 상승, 실제 재진입 패턴 상이 | `ATLAS_ADMISSION_MAX_LIVE_TICKETS_PER_BUYER=0` 또는 2 이상 |
-| 규칙의 지연 비용 | **미확인** | 운영 join p99, 503 비율 상승 | 위 속성 0 |
+| 규칙의 지연 비용 | `가정`(H6 대조군 폭 48%, p50/p99 미결정) | 운영 join p99, 503 비율 상승 | 위 속성 0 |
 | `SKIP LOCKED` 다중 인스턴스 안전 | 20회 0건(상한 15%) | 중복 삭제, 오류 관찰 | `PURGE_ENABLED=false` 후 인스턴스만 기동 |
 
 - 확인하지 못한 것

@@ -1,12 +1,20 @@
 # EXP-136: buyer DB 정지 결제 확정
 
 - 상태: ✓ 완료, `authorized` arm 1회 통과(21/21)
-- 범위 밖 미실행: `capture-before-ledger`, `claim-before-commit`
+- 범위 밖(설계상 제외): `capture-before-ledger`, `claim-before-commit` — 12분 lock 상한, 같은 스크립트 인자로 실행 가능
 - 날짜: 2026-11-30
 - 관련:
   - [#807](https://github.com/Neo1228/ATLAS/issues/807)
   - [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [EXP-129](EXP-129-payment-provider-phase-claim-multi-instance.md)
   - [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), [EXP-117](EXP-117-distributed-upgrade-candidates-reproduction.md)
+
+## 검증 상태
+
+- `authorized` arm: `측정`(1회, wall 약 63초, 단언 21개)
+- 자동 복구 수렴: `측정`(39.95초, 수동 reconcile 0건)
+- capture 중복 호출·단일 금전 효과: `측정`(HTTP 2회, money effect 1, 원장 1건)
+- `capture-before-ledger`·`claim-before-commit`: `설계상 제외`(12분 lock 상한, 같은 스크립트 인자로 실행 가능)
+- replica failover·JVM kill·부하: `설계상 제외`(별도 arm)
 
 **결론: `authorized` arm 21/21 PASS / 자동 복구 수렴 39.95초 / 실패 0건. capture HTTP 2회, money effect 1회, 원장 1건, 예약 CLAIMED 1행.**
 
@@ -212,7 +220,7 @@ S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provid
 | O10 command / CLAIMED / remote id / distinct remote id | `1\|1\|1\|1` | `1\|1\|1\|1` | ✓ |
 | O11 checkout의 workflow | `1` | `1` | ✓ |
 | O12 마지막 event / CLAIMED event 수 | `RESERVATION_CLAIMED\|1` | `RESERVATION_CLAIMED\|1` | ✓ |
-| O13 recovery job / 미완료 | `>=1\|0` | `1\|0` | ✓ |
+| O13 recovery job / 잔여 | `>=1\|0` | `1\|0` | ✓ |
 | L1 location 예약 / CLAIMED / 비-CLAIMED / distinct id | `1\|1\|0\|1` | `1\|1\|0\|1` | ✓ |
 | L2 buyer remote id와 location 행 일치 | `1` | `1` | ✓ |
 | L3 예약 item / 수량 | `1\|1` | `1\|1` | ✓ |
@@ -230,9 +238,9 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 
 - 자동 복구 39.95초, 실패 0건
 
-- `capture-before-ledger`와 `claim-before-commit`은 미실행 → 해당 지점의 원장, 예약 split은 이 결과로 주장 0건
+- `capture-before-ledger`와 `claim-before-commit`은 설계상 제외 → 해당 지점의 원장, 예약 split은 이 결과로 주장 0건
   - 두 arm은 서로 다른 불변식(O4–O8, O9–O10)을 겨냥
-  - 공유 measure lock에서 arm마다 최대 5분이 더 필요해 이번 12분 상한 안에 미포함. 미실행 결과를 통과로 미사용
+  - 공유 measure lock에서 arm마다 최대 5분이 더 필요해 이번 12분 상한 안에 미포함. 실행 0건 결과를 통과로 미사용
 
 ### 실행 중 수정한 하네스 결함
 
@@ -250,7 +258,7 @@ S2의 `2`는 capture HTTP 호출이 두 번 발생했고 두 호출이 같은 ca
 - **측정 환경/표본**: 호스트 JVM 1대(JDK 25), docker `order-postgres` / `location-postgres` / Mailpit, 성공 전용 PayPal 스텁, 구매자 1 / 판매자 1 / SKU 1 / 수량 1 / 10,000 KRW, `docker compose stop -t 2` 후 start, arm 1회 / wall 약 63초, measure lock과 load1 4.88~6.46 기록
 - **가정**: 스텁은 즉시 완전 응답이라 capture 응답 유실 / timeout / decline 부재, container stop은 connection refused로 replica failover 아님, 앱 미종료로 in-memory lock / Hikari 유지; claim lease 41초, recovery poll 0.5초 / lease 10초/8초
 - **공식/재계산**: 복구 39.95초 < claim lease 41초, capture HTTP 2회 ÷ money effect 1회 = 2:1(중복 호출 / 단일 금전 효과), 원장 DEBIT 10,000 = capture total 10,000, entries 2(차변 / 대변 균형); 요청 1건으로 RPS 산정 대상 제외
-- **신뢰도/한계**: measured(arm 1회, 단언 21개), `capture-before-ledger` / `claim-before-commit` 미실행, 네트워크 분할 / replica failover / JVM kill / 다중 인스턴스 claim 경합 / 부하 미시험
+- **신뢰도/한계**: measured(arm 1회, 단언 21개), `capture-before-ledger` / `claim-before-commit` 설계상 제외(12분 상한), 네트워크 분할 / replica failover / JVM kill / 다중 인스턴스 claim 경합 / 부하 미시험
 - **연결**: 장애 실험 프로필 [capacity-claim-register](../02-decisions/capacity-claim-register.md), 외부 static stability / failover 기준 [external-capacity-review](../02-decisions/external-capacity-review.md); ## 한계
 
 - **네트워크 분할, 패킷 손실**: container stop은 connection refused

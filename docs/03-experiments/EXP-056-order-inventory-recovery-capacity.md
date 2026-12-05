@@ -30,7 +30,7 @@
 - **workflow**: SKU line 3개를 두 location에 분배
   - location별 remote reservation 1회, 총 2,000 remote request
 - **유효 조건**: 전 workflow `RESERVED` + remote request 2,000개 관측
-- **harness**: 일반 CI 미실행 opt-in 탐색 probe `OrderInventoryRecoveryCapacityProbeTest`, 저장소 미보존
+- **harness**: 일반 CI 비대상 opt-in 탐색 probe `OrderInventoryRecoveryCapacityProbeTest`, 저장소 미보존
 - **재현**: 불가 — 아래 수치는 실행 기록, 현재 저장소 명령으로 재현 불가
 
 - **최종 matrix 실행**: 조합별 1회, 측정 행은 당시 JUnit XML `system-out`
@@ -112,8 +112,8 @@
 ## 한계와 해석
 
 - **범위**: 단일 JVM poller object 분리, `poll()` tight loop
-  - production 1초 fixed delay/dispatch 미검증
-  - 별도 application process/host, independent connection pool, replica 간 네트워크 미검증
+  - production 1초 fixed delay/dispatch는 `설계상 제외`, 근거는 tight loop matrix와 통합 테스트 15건
+  - 별도 application process/host, independent connection pool, replica 간 네트워크는 `설계상 제외`, 근거는 단일 JVM matrix
 - **MockWebServer**: 실제 inventory service latency, 장애, quota 미재현
   - 두 location 즉시 성공 경로만, retry/compensation 경로 미포함
 - **반복**: 최종 설정별 1회
@@ -144,4 +144,12 @@
 - **재측정 조건**: PostgreSQL 18.6 Testcontainers, MockWebServer 2개 즉시 성공, SKU line 3개
   - backlog 1,000개, poller 1/2/4/8/16/32 × batch 25/50/100/250
   - probe 신규 작성 대상
-- **남은 회귀**: `LocationReservationServiceIntegrationTest`의 lease·just-in-time claim 검증(2026-11-23 no-cache 15건 통과), 처리량 미측정
+- **남은 회귀**: `LocationReservationServiceIntegrationTest`의 lease·just-in-time claim 검증(2026-11-23 no-cache 15건 통과), 처리량은 `설계상 제외`
+
+## 검증 상태
+
+- `측정`: workflow 1,000개 24 cell matrix, poller 32·batch 50 775.00 workflow/s
+- `계산`: 1,000 ÷ 1.290 s = 775.19, 합성 1,000 order/s의 77.5%
+- `가정`: production 1초 fixed delay와 별도 process/replica, 지속 유입은 미적용
+- `설계상 제외`: 실제 inventory latency와 quota, retry 경로, MockWebServer 즉시 성공만 사용
+- `설계상 제외`: 재측정, harness `OrderInventoryRecoveryCapacityProbeTest` 제거로 현재 명령 재현 불가

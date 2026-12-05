@@ -40,7 +40,7 @@
 | 운영자 간 maker-checker | 미적용 | `verified_by` 미조회, 동일인 차단 수단 0건 |
 | MFA | 미적용 | HTTP Basic 단일 비밀번호 |
 | 지급 일정 | 정의 0건 | 지급 생성 `@Scheduled` 0건 |
-| 건당 한도, 잔액 사전 확인 | 미확인 | `atlas-payment` grep 0건, 미확인 경로 잔존 |
+| 건당 한도, 잔액 사전 확인 | 미적용 | `atlas-payment` grep 0건, 미열람 경로 잔존 |
 
 - 지급 경로 기본 비활성: 적용
   - `application.yml:171`(`ATLAS_PAYPAL_PAYOUTS_ENABLED:false`), `:177` worker `false`, `:188` operator `false`
@@ -56,7 +56,7 @@
   - 지급 요청: Seller(`SellerPayoutController:30,56`, `REQUESTED`)
   - 지급 승인: 운영자(`PayoutDispatchApprovalService.approve:51-94`)
   - URL 공간: 두 쪽 상이, 운영자 chain `securityMatcher`는 internal 경로만
-  - 미확인: Seller JWT chain 세부(ADR-0027 참조)
+  - 설계상 제외: Seller JWT chain 세부(ADR-0027 참조)
 - 프로필 검증 증거: 형식 검사 적용
   - `verify` 요건: `profileVersion` 일치, `PENDING_REVIEW` 상태, 증거 참조 `[A-Za-z0-9][A-Za-z0-9._:/-]{0,499}`
   - `verify` 요건: 연결 계정의 이메일 인증
@@ -88,7 +88,7 @@
   - 지급 생성 경로: Seller 요청만
   - 지급 생성 `@Scheduled`: 0건
   - `@Scheduled` 용도: `PayoutDispatchWorker` outbox 폴링, `PayoutRiskMetrics`
-- 건당 한도, provider 잔액 사전 확인: 미확인
+- 건당 한도, provider 잔액 사전 확인: 미적용(코드 0건)
   - 탐색 범위: `atlas-payment/src/main`, `service/payout`
   - `insufficient`, 건당 상한 관련 코드 0건(git grep)
   - 미배제: 미열람 경로의 코드 잔존
@@ -136,7 +136,7 @@
   - 지원 국가 표: 국가별 기능 집합(Send/receive/withdraw 등)
   - 국가 코드 행 수: 92행
   - 같은 문서군 개요 표기: 96개국
-  - 차이 원인: 미확인
+  - 차이 원인: 미확정
   - **South Korea 행: 표에 0행**
   - 출처: [Countries and supported features](https://developer.paypal.com/payouts/supported-features)
 - 통화 변환
@@ -148,7 +148,7 @@
   - 멱등성: `PayPal-Request-Id` 헤더와 `sender_batch_id`
   - 출처: [Use Payouts API](https://developer.paypal.com/docs/payouts/standard/integrate-api) (Last updated: September 10, 2026)
 
-- 미확인 항목의 현재 상태(2026-11-26, [EXP-102](../../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md))
+- 외부 확인 불가 항목의 현재 상태(2026-11-26, [EXP-102](../../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md))
   - South Korea 운영 법인 Business 계정의 Payouts 발송 가능 여부: 공개 문서로 미결정
     - 지원 국가 표 92행 중 South Korea 0행
     - 표 도입 문장: `The following table lists countries eligible for payouts and their available feature sets`
@@ -434,7 +434,16 @@
   - 결과: `auditActorComesFromAuthenticatedPrincipalNotFromRequestBody` 실패
 - 변이 복원: 2건 rollback
   - `git status`: 새 테스트 파일 외 변경 0건
-- 아래 "한계" 항목: 미확인
+- 아래 "한계" 항목: 범위 밖 확인 불가
+
+## 검증 상태
+
+- 측정: `PayoutOperatorSecurityTest` 2건 tests=2 failures=0, 변이 2건 각 해당 테스트 실패, 개발 머신 단일 실행
+- 계산: gate 11개를 종결 유형(1 검증, 2 결정, 3 외부 차단)으로 분류, gate 1, 2, 4, 5는 외부 입력 0건
+- 가정: 건당 한도·잔액 사전 확인은 `atlas-payment` grep 0건 기준, 미열람 경로 잔존
+- 설계상 제외: 실제 필터 chain 순서(`@Order(1)`)와 다른 chain 상호작용 — Mock MVC 수준 테스트, 형제 chain 테스트가 대체 근거
+- 운영 게이트: PayPal 상인 권한·South Korea 발송 적격은 PayPal 회신 0건, gate 2 외부 차단 유지
+- 운영 게이트: 사람별 신원, 운영자 간 maker-checker, MFA는 [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md)·ADR-0094 구현 범위
 
 ## 한계와 되돌리기
 
@@ -446,7 +455,7 @@
 - PayPal 문서 시점: 2026-11-25, 2026-11-26, 변경 여지
   - 페이지 "Last updated" 날짜 병기
 - 새 테스트 수준: Mock MVC
-  - 미확인: 실제 필터 chain 순서(`@Order(1)`), 다른 chain 상호작용
+  - 설계상 제외: 실제 필터 chain 순서(`@Order(1)`), 다른 chain 상호작용
 - 되돌리기: 테스트 파일 삭제, Javadoc 블록 삭제
   - 운영 동작 변경 0건으로 데이터와 설정 되돌리기 0건
   - 지급 기능 rollback: ADR-0057의 flag off

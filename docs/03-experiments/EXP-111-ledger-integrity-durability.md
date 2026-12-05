@@ -378,7 +378,7 @@
 - 실패 시험: `BuyerFlowIntegrationTest.fulfillmentInsertFailureRollsBackCapturedOrderAndInventoryThenReconciles`
 - 실패 시험: `OrderRefundLifecycleIntegrationTest.settlementFailureRollsBackRefundStateInventoryAndReversalBeforeRetry`
 - 실패 시험: `OrderRefundLifecycleIntegrationTest.settlementFailureRollsBackRefundFinalizationAndRetainsPreparedInspectionForRetry`
-- 첫 실행 2회 중 1회: 중간 종료로 전체 클래스 미실행
+- 첫 실행 2회 중 1회: 중간 종료로 전체 클래스 실행 전 중단
 - DDL 18줄(4개 클래스)만 소유 계정 연결로 교체한 사본: 13개 클래스 모두 통과
 - 결론: 앱 DML 경로는 런타임 역할로 완전 동작, 실패는 시험의 DDL 장애 주입 방식 한정
 - 의도된 거절: 런타임 역할의 트리거 생성 불가
@@ -460,9 +460,9 @@ archive recovery complete
 | 방식 | RPO | RTO(복원 자체) | 근거와 한계 |
 |---|---|---|---|
 | 현재(백업 없음) | 볼륨 유실 시 전부 | 재구축(데이터 없음) | 코드, 문서에 백업, `archive_command` 0건 |
-| 야간 `pg_dump` | 덤프 주기(예: 24 h) + 덤프 시간 | 복원 시간 위 표 + 점검 시간 + 앱 기동 | 복원 정합성 n = 1, 복원 뒤 PayPal 대조는 사람 시간·미측정 |
+| 야간 `pg_dump` | 덤프 주기(예: 24 h) + 덤프 시간 | 복원 시간 위 표 + 점검 시간 + 앱 기동 | 복원 정합성 n = 1, 복원 뒤 PayPal 대조는 사람 시간 및 운영 게이트(Live gate LG-1, 실제 대조 자격과 승인 요건) |
 | WAL 아카이브 + PITR | `archive_timeout`(60 s) + 복사 지연, 아카이브가 별도 저장소일 때만 호스트 유실 보호 | 위 표의 복원 시간(기준 이후 WAL 길이에 비례하는 재생 포함) | 훈련의 아카이브는 같은 VM 볼륨이라 논리 오류(사고 직전 복원)만 증명, n = 1 |
-| 동기 복제 | 0(이론) | 승격 수 초(이론) | 미측정·미주장 |
+| 동기 복제 | 0(이론) | 승격 수 초(이론) | 설계상 제외(단일 호스트 범위 밖, 이론값만 제시·수치 주장 없음) |
 
 ### 정정 경로: break-glass와 역분개 시제품
 
@@ -563,20 +563,20 @@ archive recovery complete
 - 처음 90행 중 80행은 다른 에이전트 스택 중첩으로 오염 제외, 잠금 구간 재충전
 - 칸마다 n 표기
 - 합성 원장: 실제 분포 아님(총액 10,000~14,900원/판매자 200명/분개당 항목 4개)
-- 점검 시간: 크기 2점(2.2천, 22.2만 분개)만 존재, 선형성 미확인
+- 점검 시간: 크기 2점(2.2천, 22.2만 분개)만 존재, 선형성은 `실험 후속`(#714, 3점 이상 크기)
 - 복원 훈련 WAL 아카이브: 같은 VM Docker 볼륨
 - 증명 범위: 절차, 시간, 논리 오류 직전 복원
 - 미증명: 호스트·디스크 유실 보호
 - 전제: 별도 저장소 아카이브
 - PayPal 대조 절차: 기존 복구 상태·대사 기능 기반 제안, 실제 대조 미실시(Live gate LG-1, D-170)
-- 미확인: 지급이 복원 시각 전후에 걸친 경우 PayPal 쪽 멱등 동작
+- `운영 게이트`: 지급이 복원 시각 전후에 걸친 경우 PayPal 쪽 멱등 동작(Live gate LG-1)
 - 소유 계정: 전 시험 슈퍼유저(Testcontainers 기본)
 - 미시험: 운영 비슈퍼유저 소유 계정의 V7 적용(`CREATE FUNCTION`, `CREATE TRIGGER`)
 - 미시험: `ALTER TABLE ... DISABLE TRIGGER`(테이블 소유자)
 - `compose.yaml` 앱 기동 역할 분리 미실시
 - 설정 문서화: Testcontainers 구성과 같은 환경 변수
 - 범위 밖: 이벤트 소싱, 외부 원장 서비스(TigerBeetle 등), 동기 복제
-- 동기 복제 RPO 0: 미측정·미주장
+- 동기 복제 RPO 0: 설계상 제외(단일 호스트 범위 밖, 이론값만 제시·수치 주장 없음)
 
 ## 주장 표
 
@@ -661,3 +661,11 @@ archive recovery complete
 - 순서: 사전 점검/V7 적용/수정 시도/새 불균형 분개/break-glass 정정/정정 뒤 점검
 - 정정 분개 시제품(`rev`): V7 스키마 + `reverses_journal_id uuid UNIQUE REFERENCES settlement_journal` 열
 - 시제품 변경: `settlement_journal_owner_xor`·`settlement_entry_account_side` CHECK 완화, 원 분개 항목 방향 반전 분개를 같은 transaction에 삽입
+
+## 검증 상태
+
+- 스키마 가드·역할 분리: `측정` — V7 시험 8개, 기존 128개 0 실패, 변이 9/10
+- 가드 비용: `측정` — A6 p50 W1 +10.1%, W12 +6.6%, c=4 -2.7%(단일 호스트)
+- 백업·복원: `측정` — 덤프와 PITR 복원 각 n=1, RPO ≤ 60 s
+- 호스트 및 디스크 유실, 동기 복제 RPO/RTO: `설계상 제외` — 단일 호스트와 같은 VM 볼륨, 동기 복제는 범위 밖 이론값만 제시
+- 복원 뒤 PayPal 대조: `운영 게이트` — Live gate LG-1, 실제 대조 자격과 승인 요건

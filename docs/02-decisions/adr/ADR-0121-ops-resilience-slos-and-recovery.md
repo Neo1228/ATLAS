@@ -1,6 +1,6 @@
 # ADR-0121: SLO 경보와 복구 목표, 원격 백업 보류
 
-- 상태: Accepted(목표와 로컬 검증 경계, 실측 미완료, 원격 대상 미선택)
+- 상태: Accepted(목표와 로컬 검증 경계, 실측 `운영 게이트`, 원격 대상 미선택)
 - 날짜: 2026-11-30
 - 이슈: [#796](https://github.com/Neo1228/ATLAS/issues/796)
 - 실험: [EXP-130](../../03-experiments/EXP-130-ops-resilience.md), [EXP-111](../../03-experiments/EXP-111-ledger-integrity-durability.md)
@@ -15,7 +15,7 @@
 - `observability/`: Prometheus alert rules 0건
 - EXP-111: `pg_dump`/PITR 복원 뒤 원장 hash와 audit invariant 9개 일치
 - EXP-111 한계: WAL 파일이 PostgreSQL과 같은 VM volume, 물리 host loss 미방어
-- 동기 복제 failover: 미측정
+- 동기 복제 failover: `운영 게이트`(원격 대상·failure domain 필요)
 
 ## 확인한 근거와 수치
 
@@ -123,6 +123,14 @@
   - 기록: PostgreSQL write availability와 RPO 보장 trade-off 유지
 - 원격 endpoint와 retention/cost 입력 확보: off-host backup tool과 storage 선택을 ADR-0053 gate로 재결정
   - 비용 한도 또는 물리 분리 증명 부재: 계속 보류
+
+## 검증 상태
+
+- EXP-111 PITR: `측정`(294 MB DB, base backup 333 MB, WAL 50개/784 MB, promotion 4.21 s, audit 9개 위반 0)
+- alert fixture: `측정`(`promtool test rules`, 5xx SLO fault, target down, SyncRep firing/resolution)
+- 동기 복제 failover: `운영 게이트`(원격 대상, failure domain, 운영자 입력, 운영 전)
+- off-host RPO/RTO: `설계상 제외`(같은 VM volume, 단일 호스트 n=1)
+- 원격 저장 비용·bucket: `운영 게이트`(ADR-0053 비용 승인, 입력 전 추가 0건)
 
 ## 참고 자료
 

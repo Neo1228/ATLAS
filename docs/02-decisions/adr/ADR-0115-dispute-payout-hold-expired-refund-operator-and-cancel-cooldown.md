@@ -14,6 +14,15 @@
   - 회귀 시험 `ProviderOriginatedMoneyEventIntegrationTest`(분쟁 5건), `ExpiredRefundOperatorIntegrationTest`(4건)
   - `CheckoutBuyerHoldLimitIntegrationTest`(취소 반복), D-196
 
+## 검증 상태
+
+- 분쟁 보류·패소 차감: `측정`(`ProviderOriginatedMoneyEventIntegrationTest` 분쟁 5건)
+- 30일 경과 환불 운영자 종료: `측정`(`ExpiredRefundOperatorIntegrationTest` 4건)
+- 취소·재checkout 쿨다운: `측정`(`CheckoutBuyerHoldLimitIntegrationTest`, 수정 전 4회 재점유 실패)
+- 분쟁 수백 건 초과 규모 성능: `설계상 제외`(재검토 조건, ADR-0116 3절 별도 측정)
+- PayPal capture 역전 사건 필수 여부: `가정`(PayPal 문서 문장 0건, 이중 차감 방지 규칙으로 방어)
+- 사용자 승인: `운영 게이트`(에이전트 결정, 승인 확인 전 운영 반영 차단)
+
 ## 문제
 
 - 세 경계: 분쟁 중 판매자 송금 보류와 패소 시 차감, 30일 넘은 결과 불명 환불의 운영자 종료, 취소 반복의 재checkout 쿨다운 편입
@@ -58,7 +67,7 @@
   - 결론: 분쟁 금액만큼 보류
 - 판매자 패소 결과 코드: `RESOLVED_BUYER_FAVOUR` 하나로 고정
 - ADR-0111 기각 사유 "결과 코드만으로는 차감 여부를 정할 수 없다"의 해소: `RESOLVED_WITH_PAYOUT`을 차감 대상에서 제외
-- 미확인: 분쟁 패소 뒤 PayPal의 capture 역전 사건 필수 여부(문서에 문장 0건)
+- 문서 공백: 분쟁 패소 뒤 PayPal의 capture 역전 사건 필수 여부(문서에 문장 0건)
 - 그래서 필요: 패소 차감과 역전 사건의 이중 차감 방지 규칙(결정 4)
 
 ### 1.3 결정
@@ -142,7 +151,7 @@
 1. `POST /api/internal/payment/refunds/{refundOperationId}/resolve-expired`
    - 본문: `{"outcome":"COMPLETED","providerRefundId":"..."}` 또는 `{"outcome":"FAILED","providerRefundNotFound":true}`
    - PayPal 대시보드에서 그 capture의 환불 확인: refund id 증거
-   - 미확인: '없음' 증거
+   - '없음' 증거: PayPal 대시보드 확인 결과로만 성립
    - 증거 부재 또는 결과 불일치: 400
 2. 인증: 지급 운영자 경계 그대로 사용
    - `SettlementPayoutOperatorSecurityConfiguration` 경로 목록
@@ -262,7 +271,7 @@
 - 판매자 승소, PayPal 보호, 구매자 취소: 원장 변경 0건
 - 송금 worker: 지급마다 진행 중 분쟁 전체(부분 인덱스 `payment_provider_adjustment_dispute_hold`) 조회, 분쟁마다 주문 1회 탐색
   - 분쟁 수백 건 초과 시: 판매자별 필터 질의 필요(재검토 조건)
-  - 성능: 미측정
+  - 성능: `설계상 제외`(분쟁 수백 건 초과 규모는 재검토 조건)
   - ADR-0116 3절: 10/1,000/10,000건 측정, 분쟁마다 찾던 주문을 한 문장 필터로 변경
 - 30일 넘은 결과 불명 환불: 운영자 증거 종료, 정산 예약과 주문 환불 상태가 같은 경로로 종료
 - 취소 hold 합 5분 초과 Buyer: 같은 SKU 30분 재점유 불가

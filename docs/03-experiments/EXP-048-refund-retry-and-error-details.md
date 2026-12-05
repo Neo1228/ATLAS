@@ -41,7 +41,7 @@ PR #438의 기존 서술:
 
 > "여기서 충돌로 남겨 반품을 RECEIVED 에 두면, **새 idempotency key 로 다시 시도할 수 있다.**"
 
-**오류.** 키는 파생값이라 호출자 결정 불가. 재시도 가능성 미확인 상태의 주석 작성, 감사 에이전트가 이 모순 지적
+**오류.** 키는 파생값이라 호출자 결정 불가. 재시도 가능성 확인 전 작성한 주석, 감사 에이전트가 이 모순 지적
 
 ### 수정
 
@@ -93,6 +93,14 @@ assertThat(invalid.getBody().getDetail()).isEqualTo("요청 정보를 확인해 
 - `OrderRefundLifecycleIntegrationTest`: 22 tests, 0 failures
 - 접두사 충돌 회귀 테스트 포함
 - 전체 check 통과
+
+## 검증 상태
+
+- `측정`: `OrderRefundLifecycleIntegrationTest` 22 tests·0 failures, PostgreSQL 18.6 Testcontainers
+- `측정`: 전체 check 통과, 접두사 충돌 회귀 테스트 포함
+- `계산`: 회차 키 `return-<id>-r<n>`, 구분자 미포함 시 반품 테스트 21개 실패
+- `가정`: provider 오류를 일시·영구로 이분
+- `설계상 제외`: 실제 provider 실패 E2E, 오류 코드 세분화(API 계약 결정 선행)
 
 ## 한계
 

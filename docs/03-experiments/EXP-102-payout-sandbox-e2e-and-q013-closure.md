@@ -28,10 +28,18 @@
   - [EXP-096](EXP-096-operator-identity-maker-checker.md)
 - 기준 커밋: `origin/main` e0a2660a
 
+## 검증 상태
+
+- 앱 전체 지급 E2E: `측정`(실제 Sandbox 3회, 지급 15/15, 항목 직접 조회 15/15)
+- Q-013 MFA·4-eyes: `측정`(변이 전건 시험 실패, 생존 1건)
+- South Korea 발송 적격성: `운영 게이트`(PayPal·운영 법인 확인 전, 차단 대상 Live 발송)
+- Live 지급·Live 자격 증명: `설계상 제외`(코드 차단 `liveEndpointRequiresExplicitOptIn`, Sandbox 한정)
+- 음성 통제(틀린 금액): `설계상 제외`(금액 비교 1식, 일치 15/15만 주장)
+
 ## 문제
 
 - 대상: FR-019, BR-019, Q-013, `◐`/`△` 종결 상태
-- 이유 1: 지급 경로의 앱 전체/실제 Sandbox 미검증
+- 이유 1: 이 실험 전 지급 경로의 앱 전체·실제 Sandbox 검증 0건
   - EXP-073: 앱 미경유 API 직접 호출
   - EXP-077: provider를 가짜 서버로 대체
 - 이유 2: 운영자 통제 4가지가 "범위 밖"으로만 기록
@@ -129,8 +137,8 @@
 
 ## 결정 규칙 (실행 전 확정)
 
-1. H1 3/3이면 유형 1, 권한/계정 오류 증명이면 유형 3, 그 사이는 층 이동으로 축소 후 미확인 사실과 범위 기록, 유형 3 종결 금지(재실행)
-2. H4/H5 기각 미확인 시 구현, 기각 시 미구현/기각 증거 기록
+1. H1 3/3이면 유형 1, 권한/계정 오류 증명이면 유형 3, 그 사이는 층 이동으로 축소 후 남은 확인 항목과 범위 기록, 유형 3 종결 금지(재실행)
+2. H4/H5 기각을 확정하지 못하면 구현, 기각 시 미구현/기각 증거 기록
 3. H6 0이면 유형 3, "확인하지 못했다"로 끝내지 않고 질문/필요 입력/V1 결정 기록
 4. H7 결과 무관하게 영구 잠금/회전 정책 미구현(근거는 결과 절), 한도 자체 부재 시에만 구현
 
@@ -176,7 +184,7 @@
 | # | 증상 | 원인(확인 방법) | 수정과 검증 |
 |---|---|---|---|
 | D1 | `provider=frankfurter` 앱 기동 실패 | `CachingExchangeRateProvider`의 `BokEcosExchangeRateProvider` 직접 의존, 컨텍스트 실패 | 위임 대상을 인터페이스/`@Qualifier`로 수신, 시험 2건, 한정자 제거 변이 2건 실패 |
-| D2 | `PROVIDER_REJECTED` 종결, 사유 미확인 | 예외 메시지에 상태 코드만 존재, 로그에서 `403 name=NOT_AUTHORIZED` 최초 확인(수정 후 a4) | PayPal 오류 이름/`details[].issue`만 메시지에 포함, 시험 1건, 변이 2건 실패 |
+| D2 | `PROVIDER_REJECTED` 종결, 사유 미표기 | 예외 메시지에 상태 코드만 존재, 로그에서 `403 name=NOT_AUTHORIZED` 최초 확인(수정 후 a4) | PayPal 오류 이름/`details[].issue`만 메시지에 포함, 시험 1건, 변이 2건 실패 |
 | D3 | Sandbox 지급 생성 403 `NOT_AUTHORIZED` | 지급 OAuth 등록의 `scope=https://uri.paypal.com/services/payments/payouts` 요청 | scope 요청 제거(ADR-0057 갱신), 시험 1건, 변이 1건 실패 |
 
 - D1 상세: 이전 에이전트 기동 로그(local-only), `No qualifying bean of type ...BokEcosExchangeRateProvider`
@@ -224,7 +232,7 @@
 - 오독 원인: `sql()`의 앞쪽 빈 열 절단, batch ID 열 밀림
 - 관측: 대조기 반응 1/1
 - 수정: `sql()`은 뒤쪽 줄바꿈만 절단
-- 음성 통제(틀린 금액): 미실행, 금액 비교는 문자열 동등 비교 1식, 이번 판정은 일치 15/15만 주장
+- 음성 통제(틀린 금액): `설계상 제외`, 금액 비교는 문자열 동등 비교 1식, 이번 판정은 일치 15/15만 주장
 
 ### 소액 제약과 funds 실패 응답
 
@@ -317,7 +325,7 @@ Currency conversion is not available for payouts to the following countries and 
 
 ### 한계와 실행하지 않은 것
 
-- 수취 계정: Sandbox 개인 계정 1개, 미등록 이메일 2종, 계정 차이 일반화 배제, 같은 계정/같은 날 실행이라 날짜 간 변동 미확인
+- 수취 계정: Sandbox 개인 계정 1개, 미등록 이메일 2종, 계정 차이 일반화 배제, 같은 계정/같은 날 실행이라 날짜 간 변동은 설계상 제외(1회 실행)
 - `INSUFFICIENT_FUNDS` 앱 전체 미재현: 근거는 직접 호출 1회/분류 코드
 - Live 지급/Live 자격 증명/Live host 미사용(코드 차단: `PayPalPropertiesTest.liveEndpointRequiresExplicitOptIn`)
 - H4/H5 변경 전: 기준 규칙 복원 재현, 원본 `origin/main` 별도 빌드 아님
@@ -371,7 +379,7 @@ Currency conversion is not available for payouts to the following countries and 
 | 같은 `sender_batch_id` 재전송 | 같은/새 `PayPal-Request-Id`로 3번 생성 | 3번 모두 400 `USER_BUSINESS_ERROR`, 필드 `SENDER_BATCH_ID` | EXP-073 일치 ✓ |
 | 요약의 OAuth scope 판정 | 위 두 행 | 앱 경로(scope 없음) 생성, `/services/payments/payouts`만 403 | 재현 ✓ |
 
-- scope 문자열 차이: 위 "24개"와 현재 30개의 차이 원인 미확인
+- scope 문자열 차이: 위 "24개"와 현재 30개의 차이 원인은 확인 0건(추가 조사 항목)
 - `/services/` 없는 경로 부재: 토큰 payouts scope 유지
 - `sender_batch_id` 재전송 상세: "Batch with given sender_batch_id already exists", 200 재생 아님, 원 배치 ID/링크 부재
 - 문서/ADR-0094의 "같은 배치 ID 재전송이 원래 배치를 반환" 문장: 미발견

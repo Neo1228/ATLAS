@@ -8,7 +8,7 @@
 ## 맥락
 
 - ATLAS: 상품 catalog, 주문, 배송 흐름 존재, 구매 경험 반영 review/rating 기능 부재
-- 공개 review의 구매 사실 미검증 시 상품 평점 신뢰 손상
+- 공개 review의 구매 사실 검증 부재 시 상품 평점 신뢰 손상
 - 결제 완료만으로 실제 상품 수령 미증명
 - 기존 배송 상태: 구매 자격 기준 필수
 
@@ -78,8 +78,15 @@ flowchart LR
 ## 근거 보강
 
 - **주장**: 인증 account 소유 buyerRef와 `DELIVERED` shipment item이 일치하는 OrderItem만 review 생성 허용, `(buyer_ref, product_id)`당 1건 / `order_item_id`당 1건, public GET은 read-only 평균 / 건수 / 제한 페이지
-- **측정 환경/표본**: 미측정; review 생성률, 평균 집계 / 페이지 조회 지연, row 수, index 크기 기록 부재; 근거는 Order/PostgreSQL integration test의 eligible item 0건 / 1건 단언
+- **측정 환경/표본**: 측정 0건; review 생성률, 평균 집계 / 페이지 조회 지연, row 수, index 크기 기록 부재; 근거는 Order/PostgreSQL integration test의 eligible item 0건 / 1건 단언
 - **가정/가설**: `DELIVERED` shipment가 실제 상품 수령의 충분 증거라는 전제; 수정 / 삭제 / seller reply / moderation 부재를 별도 결정까지 유지
 - **공식/재계산**: 용량 공식 미해당; 자격 predicate는 buyer 일치 ∧ product 일치 ∧ shipment `DELIVERED`, 제약상 buyer / product 조합당 review 수 ≤ 1, `order_item_id` 재사용 0건
-- **신뢰도/한계**: 기능 / 계약 근거; review 폭증 시 집계 / 페이지 비용, abuse moderation, HTML escape는 범위 외이며 성능 수치 미측정
+- **신뢰도/한계**: 기능 / 계약 근거; review 폭증 시 집계 / 페이지 비용, abuse moderation, HTML escape는 범위 외이며 성능 수치 측정 0건
 - **정본 링크**: [capacity-claim-register](../capacity-claim-register.md) §5 용량 주장 미등록, [sizing-envelope](../sizing-envelope.md) §3.5 캐시 / 읽기 판단
+
+## 검증 상태
+
+- `측정`: Order/PostgreSQL integration test의 eligible item 0건/1건 단언
+- `계산`: 자격 predicate = buyer 일치 ∧ product 일치 ∧ shipment `DELIVERED`, `(buyer_ref, product_id)`당 1건
+- `설계상 제외`: review 폭증 시 집계·페이지 비용, abuse moderation, HTML escape(성능 수치 측정 0건)
+- `가정`: `DELIVERED` shipment가 실제 상품 수령의 충분 증거

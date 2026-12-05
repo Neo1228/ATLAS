@@ -6,6 +6,13 @@
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
+## 검증 상태
+
+- `측정`: 2,000/s 팔별 완료/s, dropped, p95와 p99, 앱 CPU, run3/run5 JFR, 3 CPU·40 threads 2회, clean 2026-12-04
+- `가정`: 프로파일러 오버헤드(jit 22.0% + jfr-engine 2.0%), JFR wall-clock 샘플, breaker·CPU 기여 분리 불가
+- `설계상 제외`: 4 실행 모두 clean window 미달, 3대 팔 k6 포화, GC·힙 설정 변경, 200 threads
+- `실험 후속`: 최적화 후보 4개(위치 timeout, 409 예외, micrometer per-request, GC pause)의 효과, issue #963
+
 **결론: 2,000/s에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔 0건. 가장 근접한 2×2는 1,928.7/s, dropped 3.35%, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%로 완료·p95만 충족. 1×1은 k6 CPU 91.6%로 client 제약, 4×1은 generator 포화, 2대는 breaker fail_open 4,446으로 507.2/s 붕괴. 40 threads 유지. 보안 필터 관측 제거로 평균 앱 CPU 20%, p95 48% 개선했지만 p99는 admitted 경로 3.19s로 잔존.**
 
 D-218의 generator CPU 한계 귀속은 철회 상태
@@ -246,7 +253,7 @@ D-218의 generator CPU 한계 귀속은 철회 상태
 | gen4 기본 | 4×1 CPU | 2s | 823.4 | 37.94% | 20,176/22,427 | 313% | 35 | 1,141 | 1,176 |
 | gen4 짧은 cooldown | 4×1 CPU | 200ms | 726.2 | 45.15% | 12,851/13,574 | 293% | 46 | 213 | 259 |
 
-- gen2 짧은 cooldown 팔은 timeout 0건이라 cooldown 효과를 분리 미확인. 대신 fail_open 없이 dropped 4.23%가 나와, client 동시성만으로도 기준선 2.4%보다 dropped가 오른다는 사실 확인
+- gen2 짧은 cooldown 팔은 timeout 0건이라 cooldown 효과 분리는 `가정`(timeout 0건이라 분리 불가). 대신 fail_open 없이 dropped 4.23%가 나와, client 동시성만으로도 기준선 2.4%보다 dropped가 오른다는 사실 확인
 - gen4 짧은 cooldown 팔은 fail_open을 1,176에서 259로 줄였지만 완료는 823.4에서 726.2/s로 낮아지고 dropped는 37.94%에서 45.15%로 상승. cooldown은 우회량을 줄이는 변수이지 붕괴 원인 자체 미해당
 - 공통 조건: client process·VU 동시성이 커져 앱 CPU가 293~313%에 닿고 Redis timeout 발생. timeout 1건이 breaker를 열면 cooldown 동안 모든 admit이 우회하고, 4-client 부하에서는 timeout이 다시 발생해 자기유지
 - 따라서 완화 후보는 cooldown 단축이 아니라 timeout 자체를 줄이거나 overload 시 fail-closed로 거절하는 정책. 두 대안 모두 별도 결정·측정 대상
@@ -300,7 +307,7 @@ seed와 Idempotency-Key 수정 뒤 host load가 기준 안인 창에서 1대와 
 | 100 | 7.10→13.65 | 1,200.8 | 44,172 | 37.4% | 2,679.3 | 3,612.3 | 190/303 | 92/106 | 83 | 2,131 | 120/1,938 |
 
 - 100 threads: Hikari pending 83, Redis command timeout 120, breaker_open 1,938, fail_open 2,131. 40 threads는 셋 다 0
-- `accept-count=100` 병목 신호 0건. 200 threads는 100에서 이미 붕괴해 미측정이었고, 2026-12-04 clean 창에서 별도 측정
+- `accept-count=100` 병목 신호 0건. 200 threads는 100에서 이미 붕괴해 측정 0건(`실험 후속`: issue #963, 2026-12-04 clean 창)
 
 ## 보안 필터 관측 비용과 용량 민감도 (2026-12-04)
 
@@ -335,17 +342,17 @@ clean 2×2 JFR에서 `ObservationFilterChainDecorator`가 요청마다 필터별
 - `OrderException.conflictWithoutStackTrace`로 writable stack trace를 끄고, gate 거절에만 적용
 - 통합시험 `gateRejectionLeavesNoWorkflowRowAndMakesNoRemoteCall`이 code `CONFLICT`, `getStackTrace()` 0건, workflow row 0, 원격 호출 0을 검증
 - 탐색 1회(40 threads, 시작 load1 6.40→끝 11.01): 완료 1,609.5/s, dropped 19.5%, p95 1,935ms, 앱 CPU 평균/최대 169/281%, fail_open 701, Hikari pending 21
-- 같은 40 threads 대조(1,580.4/s, dropped 20.1%, 앱 CPU 169/303%, fail_open 0)와 앱 CPU 평균이 같아 throughput 개선 분리 미확인
+- 같은 40 threads 대조(1,580.4/s, dropped 20.1%, 앱 CPU 169/303%, fail_open 0)와 앱 CPU 평균이 같아 throughput 개선 분리는 `가정`(개선량 분리 불가)
 - 끝 load1 11.01은 기준 안이나 fail_open 701과 Hikari 21이 섞여 효과 판정 제외. 성능 개선량 미확정
 
 ## 최적화 후보
 
 효과는 어느 것도 이 실험에서 측정하지 않았다. 아래 수치는 규모 근거일 뿐 개선량이 아니다.
 
-1. 위치 호출 timeout: run5 `SocketTimeoutException` 1,530건(`Read timed out`), 위치 CPU run2 100.7%·run3 97.1% — 효과 미측정
-2. 409 예외 생성: exception 카테고리 4.5%(run3), `fill_in_stack_trace` leaf 1.8%, 409 응답 run2 90,559건 — 효과 미측정
-3. micrometer per-request: run5 `Counter.builder` 0.58%, `Tags.isSortedSet` 0.55%, `registerMeterIfNecessary` 0.41% — 합계 2% 미만, 효과 미측정
-4. GC pause: 25회 2.81s, P90 448ms(run5) — 힙·GC 설정 변경 미시도, 효과 미측정
+1. 위치 호출 timeout: run5 `SocketTimeoutException` 1,530건(`Read timed out`), 위치 CPU run2 100.7%·run3 97.1% — 효과 `실험 후속`(issue #963)
+2. 409 예외 생성: exception 카테고리 4.5%(run3), `fill_in_stack_trace` leaf 1.8%, 409 응답 run2 90,559건 — 효과 `실험 후속`(issue #963)
+3. micrometer per-request: run5 `Counter.builder` 0.58%, `Tags.isSortedSet` 0.55%, `registerMeterIfNecessary` 0.41% — 합계 2% 미만, 효과 `실험 후속`(issue #963)
+4. GC pause: 25회 2.81s, P90 448ms(run5) — 힙·GC 설정 변경 미시도, 효과 `실험 후속`(issue #963)
 5. 수평 확장: 2, 3대 팔은 generator 포화와 fail_open으로 판정 보류 — 후속 후보. generator 분산과 fail_open 0 조건에서 재측정 대상
 
 ## 분석 규칙 (일회성 스크립트 대체)
@@ -444,11 +451,11 @@ jfr print --json --events jdk.ExecutionSample --stack-depth 64 \
 - 프로파일러 오버헤드: run3 카테고리의 jit 22.0% + jfr-engine 2.0%는 애플리케이션 로직이 아니라 계측·컴파일 비용이고, `SymbolTable::get_table_statistics`, `JfrVframeStream` 같은 leaf도 같은 성격. 카테고리 비중은 오버헤드를 뺀 실제 분포와 상이
 - 네 실행 모두 clean window 미달. 시작 load1 7.19~10.84, 끝 12.09~18.21로 팔 간 처리량 비교에 사용 곤란
 - 팔마다 프로파일러와 호스트 상태가 달라 동일 조건 반복 미해당. run2만 무계측이고, run3·run5의 계측 종류 상이
-- 1개 window(60초) 한정. window 내부 load1 시계열이 없어 오염 시점과 구간 특정 미확인
+- 1개 window(60초) 한정. window 내부 load1 시계열이 없어 오염 시점과 구간 특정은 `가정`(후보만 기록)
 - JFR `jdk.ExecutionSample`은 스레드별 균등 샘플이 아니라 wall-clock 주기 샘플. 요청 스레드 외 샘플이 분모에 혼재
 - GC pause P90 448ms는 `jfr view` 출력값. 25회 표본이라 분위수 추정 불안정
 - 확장 팔 각 1회. 3대 팔은 k6 1 CPU 포화로 용량 판정에서 제외하고, 서비스 측 악화만 기록
 - gate counters는 첫 replica 한정 스크레이프. 다중 인스턴스의 총 admitted/rejected는 이 계측 판정 미사용
 - 위치 서비스 CPU는 1대 팔에서도 최대 101~105%로 1 CPU 한도 도달. p99 932ms의 일부는 위치 경로 가능성, 분해 미실시
 - 2026-12-04 clean 팔은 각 1회, 60초 window. 4×1은 generator 프로세스별 CPU 97.7%로 client 포화 혼재, 2대 팔은 gate counter를 replica별 합산
-- clean 2대 실패는 앱 CPU 한도와 breaker fail_open의 동시 작용 결과. breaker 제거 대조 없이는 두 요인 기여 분리 미완
+- clean 2대 실패는 앱 CPU 한도와 breaker fail_open의 동시 작용 결과. breaker 제거 대조가 없어 두 요인 기여 분리는 `가정`(분리 측정 0건)

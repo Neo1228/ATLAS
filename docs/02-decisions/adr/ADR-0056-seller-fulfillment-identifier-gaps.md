@@ -5,6 +5,14 @@
 - 관련: [ADR-0052](ADR-0052-settlement-fee-reserve-payout.md), [ADR-0055](ADR-0055-extreme-load-boundaries-and-infra-gates.md)
 - 추적: [#437](https://github.com/Neo1228/ATLAS/issues/437)
 
+## 검증 상태
+
+- 식별자 공백 4건: `측정`(저장소 HEAD 정적 조사, 통합 테스트 15개 파일 / 24개 호출)
+- 런타임·판매자 행동 표본: `가정`(테스트 JDBC 우회를 API 부재 근거로 사용, 트래픽 로그 0건)
+- 계약 회귀: `측정`(`SellerOrderDiscoveryIntegrationTest` 타 판매자 비노출, `CheckoutAmountOverflowIntegrationTest` 400)
+- 성능 영향: `설계상 제외`(계약 공백, 용량 주장 부재로 [capacity-claim-register](../capacity-claim-register.md) 등록 제외)
+- 페이지네이션 방언 5종·경로별 403/404/409 불일치: `설계상 제외`(측정 또는 정책 결정 선행, 별도 트랙)
+
 ## 배경
 
 DB 성능, 동시성 작업 완료 후 **제품과 API 표면** 점검. 성능이 아니라 "고객의 흐름 완주 가능성" 관점
@@ -52,7 +60,7 @@ available = balance.payableAmountWon − payouts.pendingAmount(sellerId)
 
 ## 3. 환불 실패의 "환불 완료" 기록
 
-`OrderReturnServiceImpl`: 검수 성공 후 provider 환불 결과 **미확인**, 반품 `REFUND_RECORDED` 확정
+`OrderReturnServiceImpl`: 검수 성공 후 provider 환불 결과를 확인하지 않고, 반품 `REFUND_RECORDED` 확정
 
 ```java
 OrderRefundResponse refund = refunds.processInspectedReturnRefund(returnId);
@@ -123,8 +131,8 @@ String returnPath = attempt.getCheckoutId() == null
 ## 근거 보강
 
 - 주장: 판매자 이행 API 식별자 공백 4건을 계약 수정으로 해소하고, 성능 문제와 분리
-- 측정 환경/표본: 저장소 HEAD 정적 조사, `git grep 'SELECT order_item_id'` 기준 통합 테스트 15개 파일 / 24개 호출(전체 25개 중 1개는 운영 repository), 본문 기재 3곳과 불일치, 런타임 표본 미측정
-- 가정: 판매자 HTTP만으로 첫 이행 호출 불가 — 테스트의 JDBC 우회를 API 부재 근거로 사용, 실제 판매자 트래픽 로그 미확인
+- 측정 환경/표본: 저장소 HEAD 정적 조사, `git grep 'SELECT order_item_id'` 기준 통합 테스트 15개 파일 / 24개 호출(전체 25개 중 1개는 운영 repository), 본문 기재 3곳과 불일치, 런타임 표본 0건
+- 가정: 판매자 HTTP만으로 첫 이행 호출 불가 — 테스트의 JDBC 우회를 API 부재 근거로 사용, 실제 판매자 트래픽 로그 0건
 - 공식/재계산: 용량 공식 미해당(계약 공백), 정량 지표는 결함 4건과 테스트 파일 수
-- 신뢰도/한계: 코드 읽기 / 통합 테스트 근거, 운영 API 호출 로그 / 판매자 행동 표본 미측정; 페이지네이션 방언 5종 등 잔여 공백
+- 신뢰도/한계: 코드 읽기 / 통합 테스트 근거, 운영 API 호출 로그 / 판매자 행동 표본 0건; 페이지네이션 방언 5종 등 잔여 공백
 - 정본: 용량 주장 부재로 [capacity-claim-register](../capacity-claim-register.md) 등록 대상 제외, 측정 라벨은 [capacity-model](../capacity-model.md) §11

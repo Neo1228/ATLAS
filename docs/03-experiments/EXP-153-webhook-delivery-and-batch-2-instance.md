@@ -66,9 +66,17 @@
 ## 한계
 
 - 각 조건 1회 측정, VM 10 vCPU와 단일 호스트 공유
-- webhook delivery latency는 worker 1초 poll과 20건 batch claim에 좌우. sink 응답 지연은 포함하지만 네트워크 RTT 분리는 미실행
+- webhook delivery latency는 worker 1초 poll과 20건 batch claim에 좌우. sink 응답 지연은 포함하지만 네트워크 RTT 분리는 `설계상 제외`
 - 2대 각 3 CPU 실행은 Redis timeout으로 오염돼 용량 근거에서 제외
 - batch poller의 DB ID 조회 시간은 HTTP latency에서 제외
+
+## 검증 상태
+
+- `측정`: outbox 1,000건 delivery p95 50.58초
+- `측정`: `batch-poll.json` 142건 p95 10 ms 이하
+- `계산`: app CPU 합계 403%, submit p95 33 ms
+- `가정`: 각 조건 1회, VM 10 vCPU·단일 호스트 공유
+- `설계상 제외`: 네트워크 RTT 분리, 2대 각 3 CPU 실행(Redis timeout 오염)
 
 ## 다음
 

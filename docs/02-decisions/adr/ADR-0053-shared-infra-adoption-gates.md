@@ -40,7 +40,7 @@ EXP-041 실측:
 - 캐시 도입 후: warm 상태 결제 3건 → **0회**
 - replica 2대 cold TTL window: **각 1회 = 총 2회**
 
-즉 **측정된 60초 window 2회**, 단순 평균 **약 0.033회/초**. 저부하 테스트 조건, API quota와 고부하 거동 미측정(`EXP-041:169-175`)
+즉 **측정된 60초 window 2회**, 단순 평균 **약 0.033회/초**. 저부하 테스트 조건, API quota와 고부하 거동은 `실험 후속`(EXP-041:169-175)
 
 ### 왜 지금 도입하지 않나
 
@@ -48,7 +48,7 @@ EXP-041 실측:
 
 EXP-038: 목록/검색/상세 p95 13/9/6 ms(각 2,400 요청, 드롭 0). 고부하 실패 원인은 **Hikari 커넥션 풀 대기**, 특정 읽기 쿼리 열과 무관(`EXP-038:33-47,132-146`)
 
-환율 캐시는 **초당 0.033회** 절감을 위한 Redis, 네트워크 홉, 장애 지점, 운영 부담 추가. 투자 대비 이득 미측정
+환율 캐시는 **초당 0.033회** 절감을 위한 Redis, 네트워크 홉, 장애 지점, 운영 부담 추가. 투자 대비 이득은 `계산`(절감 0.033회/초 대 인프라 비용)
 
 **환불은 캐시 미사용.** 저장 스냅샷만 조회(`ADR-0051:27-30`). 환불 경로에 공유 캐시 개입 여지 부재. 결제 시작 경로만 대상, 그 경로 외부 호출은 이미 초당 0.033회
 
@@ -146,9 +146,9 @@ DB 방어선 실제 작동: order/payment row lock, `PESSIMISTIC_WRITE`, refund 
 
 ## 이 ADR 이 답하지 않는 것
 
-- **quota, 운영 호출률**: 미측정. 임계값 1의 현시점 평가 불가
-- **복구 큐 나이**: 대표 부하 미측정
-- **다중 replica same-owner 경합**: 미측정
+- **quota, 운영 호출률**: `운영 게이트`, ECOS quota 확인 전 임계값 1의 평가 불가
+- **복구 큐 나이**: `실험 후속`, ADR-0046 요구 측정 미수행(EXP-038)
+- **다중 replica same-owner 경합**: `실험 후속`, EXP-042 단일 replica 조건
 - **DB 연결/commit 결과**
   - EXP-043 `pg_terminate_backend`: settlement application transaction rollback 원자성 검증
   - EXP-050 probe: COMMIT ack 지연/upstream pre-commit reset 구분, idempotent replay 검증
@@ -178,3 +178,11 @@ EXP-050 실측:
 - Database proxy test: JDBC transaction commit ack 불명확성/rollback 검증
 - Database proxy 적용 범위: settlement service 동작과 무관(EXP-043)
 - 이 local/test-only 도구 채택: Redis, broker, 분산 lock의 production 도입과 무관
+
+## 검증 상태
+
+- FX 캐시 호출률: `측정`, EXP-041 60초 window 2회, 저부하
+- 부하 한계·커넥션 포화: `측정`, EXP-038 p95 13/9/6 ms(각 2,400 요청)
+- 정확성 방어: `측정`, EXP-042 동시 제출 4건 attempt 1개, 환불 합계 정확히 1건
+- quota·운영 호출률: `운영 게이트`, ECOS quota 확인 전 임계값 평가 불가
+- 복구 큐 나이와 다중 replica 경합: `실험 후속`, EXP-038, EXP-042 단일 조건

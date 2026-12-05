@@ -10,28 +10,36 @@
   - [ADR-0053](../02-decisions/adr/ADR-0053-shared-infra-adoption-gates.md)
   - [EXP-111](EXP-111-ledger-integrity-durability.md), D-211
 
-**결론: 규칙 고정 입력 시험 `SUCCESS`, 7 rules. SyncRep 승격 RTO/RPO와 원격 PITR는 별도 failure domain 부재로 미실행, 차단 입력은 ADR-0121, runbook에 기록.**
+## 검증 상태
+
+- `측정`: `promtool test rules` 7 rules `SUCCESS`, postgres-exporter `/metrics` 3개 지표 실측, alert rule 7개
+- `가정`: 30일 availability는 request counter rolling 비율 전제, counter 부재 시 대시보드 빈 값
+- `운영 게이트`: SyncRep 승격 RTO/RPO, 원격 PITR. 별도 failure domain 대상과 측정 잠금 승인이 차단 조건, 수용 기준은 RPO=0 / RTO ≤30초 / RPO ≤60초 / RTO ≤120초
+- `실험 후속`: Compose 실제 target 중단 발화 시험, issue #796
+- `설계상 제외`: production SLA, ADR-0053 Redis와 broker와 외부 lock 채택 기준
+
+**결론: 규칙 고정 입력 시험 `SUCCESS`, 7 rules. SyncRep 승격 RTO/RPO와 원격 PITR는 `운영 게이트`(별도 failure domain 대상·측정 잠금 필요), 차단 입력은 ADR-0121, runbook에 기록.**
 
 ## 문제
 
 - Compose 구성: PostgreSQL 18.6, Prometheus 3.5.0, Grafana 12.1.1, postgres-exporter 0.17.1
 - 그러나 Prometheus alert rule 파일은 0건
 - EXP-111은 단일 호스트에서 PITR와 원장 무결성을 검증
-- 그러나 WAL archive가 PostgreSQL과 같은 VM 볼륨이라 호스트 유실 보호를 입증하지 못했고 SyncRep 장애 전환도 미측정
+- 그러나 WAL archive가 PostgreSQL과 같은 VM 볼륨이라 호스트 유실 보호를 입증하지 못했고 SyncRep 장애 전환도 `운영 게이트`(동기 standby 2대와 승인된 측정 창 필요)
 - 이 실험: 운영 지표와 두 가지 복구 경로의 RPO/RTO를 분리해 판정
 
 ## 측정 조건
 
-측정은 에이전트 간 공유 호스트 잠금이 풀리고 부모가 명시적으로 측정 window을 부여하기 전에는 미실행. 정합성, 규칙 fixture 검사는 부하 시간 측정이 아니므로 별도 실행 가능. 모든 복구 원자료는 저장소 밖에 보관
+측정은 에이전트 간 공유 호스트 잠금이 풀리고 부모가 명시적으로 측정 window을 부여하기 전에는 `운영 게이트`(잠금 승인이 차단 조건). 정합성, 규칙 fixture 검사는 부하 시간 측정이 아니므로 별도 실행 가능. 모든 복구 원자료는 저장소 밖에 보관
 
 | 시나리오 | 입력, 주입 | 사전 등록 목표 | 판정 |
 |---|---|---|---|
 | HTTP availability SLO | 60 요청/분, 10분. 5xx 5건/분 장애 주입, 정상 요청 복귀 | 30일 ≥99.9%, 2분 발화, 5분 해제 | 실패 시 `ALERTS` 전이 시각 기록 |
 | SyncRep 장애 전환 | PostgreSQL 18.6 + 동기 standby 2, 원장 쓰기 1,000건 20건/초 | RPO=0, RTO ≤30초, standby <2면 1분 뒤 발화 | 승인 ID 1,000개 대조, 누락 0건 필수 |
-| 원격 백업/PITR | base backup + WAL archive를 **DB와 다른 failure domain**에 저장 | RPO ≤60초, RTO ≤120초, audit 위반 0건 | 장애 도메인 밖 입증까지 미완료 |
+| 원격 백업/PITR | base backup + WAL archive를 **DB와 다른 failure domain**에 저장 | RPO ≤60초, RTO ≤120초, audit 위반 0건 | 장애 도메인 밖 입증은 `운영 게이트` |
 
 - HTTP SLO 상세: 5분 SLI <99.9%가 2분 유지되면 발화, 조건 회복 후 5분 유지 뒤 해제. 스크랩 대상 중단은 2분 뒤 발화
-- HTTP SLO 판정: 현재 확인은 `promtool test rules`의 결정적 시계열 주입뿐이며 Compose에서 실제 target을 중단한 실측 미확인
+- HTTP SLO 판정: 현재 확인은 `promtool test rules`의 결정적 시계열 주입뿐이며 Compose에서 실제 target을 중단한 실측은 `실험 후속`(issue #796)
 - SyncRep 상세: `FIRST 2`와 `synchronous_commit=on`, 고유 ID가 있는 원장 쓰기를 승인 확인한 뒤 주 노드 종료, 수 복구 뒤 2분 유지 후 해제
 - SyncRep 판정: DB 장애 조치와 수치는 측정 잠금 대기
 - PITR 상세: 합성 ledger 1,000건을 20건/초로 쓰고, 확인된 PITR 시각 이후 파괴적 변경을 주입. 계획상 archive switch ≤45초, 원격 저장 완료 지연 ≤15초
@@ -71,22 +79,22 @@
 - `observability/test-alert-rules.sh` 실행 결과: `SUCCESS`, `7 rules found`
   - 주입 시계열로 가용성 소진, 애플리케이션 메트릭 수집 중단, SyncRep standby 수의 발화와 해제 확인
   - 검사 범위: 규칙 문법과 합성 상태 전이만
-- **미실행:**
-  - SyncRep 2-standby 승격 RTO/RPO 측정, 원격 PITR 복구 측정
-  - 원격 failure domain 대상이 없어 미실행. 필요한 입력은 ADR-0121과 runbook에 기록
-  - SyncRep primary/standby 장애 조치, 실제 RTO/RPO, off-host 복구, PITR 후 audit는 미수행. 공유 측정 잠금 승인이 없고 확인된 별도 failure-domain 저장 대상도 0건
+- **`운영 게이트`:**
+  - SyncRep 2-standby 승격 RTO/RPO 측정, 원격 PITR 복구 측정. 수용 기준은 H3/H4 목표, 차단 대상은 복구 완료 표기
+  - 원격 failure domain 대상이 없어 실행 0건. 필요한 입력은 ADR-0121과 runbook에 기록
+  - SyncRep primary/standby 장애 조치, 실제 RTO/RPO, off-host 복구, PITR 후 audit는 실행 0건. 공유 측정 잠금 승인이 없고 확인된 별도 failure-domain 저장 대상도 0건
 
 ## 판단
 
-**H1과 H2는 고정 입력 수준에서 지지, H3와 H4는 미측정으로 판정 불가, H5는 기존 Compose 확장만으로 지지.**
+**H1과 H2는 고정 입력 수준에서 지지, H3와 H4는 `운영 게이트`로 판정 불가, H5는 기존 Compose 확장만으로 지지.**
 
-- H1, H2: 실제 target 중단 전 구간 발화는 미검증 → 완전 판정 유보
+- H1, H2: 실제 target 중단 전 구간 발화는 `실험 후속`(issue #796) → 완전 판정 유보
 - H3, H4: 목표 수치(RPO=0 / RTO ≤30초 / RPO ≤60초 / RTO ≤120초)만 사전 등록 상태
 
 ## 한계
 
 - 발화, 해제 검증은 `promtool` 결정적 시계열 주입이며 실제 Compose 장애 주입이 아닌 고정 입력
-- SyncRep 승격과 원격 PITR은 미측정. RPO/RTO 수치는 사전 등록 목표일 뿐 실측값이 아닌 값
+- SyncRep 승격과 원격 PITR은 `운영 게이트`. RPO/RTO 수치는 사전 등록 목표일 뿐 실측값이 아닌 값
 - 원격 저장 대상, 비밀 주입 방식, 비용 상한 입력 전에는 off-host 복구 완료 표기 불가
 - EXP-111의 payload 수치는 로컬 시험 부피이며 production 비용, 지연의 근거와 무관
 
@@ -109,7 +117,7 @@
 
 - Compose 구성: PostgreSQL 18.6 / Prometheus / Grafana / node-exporter / postgres-exporter
 - HTTP / DB 상태 관측은 이를 확장해 수행하고 Redis / Kafka / 분산 락 / 신규 production service는 미추가
-- ADR-0053 기준별 상태: 이번 작업에서 미측정, 미적용
+- ADR-0053 기준별 상태: 이번 작업에서 `설계상 제외`(Redis quota와 broker와 외부 lock 병목 시나리오 미적용)
   - Redis 기준: 검증된 ECOS quota 80% 또는 429
   - broker 기준: 가장 오래된 due job >60초가 15분 지속되고 DB queue 원인
   - 외부 lock 기준: 2개 이상 replica의 same-owner DB 대기가 latency 예산 초과와 pool 점유 악화를 유발하고 A/B가 둘 다 개선

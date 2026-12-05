@@ -8,7 +8,7 @@
 
 - Google SRE, AWS Builders' Library, Uber, Dean / Barroso, Stripe, GitHub의 1차 문서만 확인
 - 외부 권고를 ATLAS 결정으로 복사하지 않고, 현재 문서 / 측정과의 격차만 기록
-- 외부 수치는 ATLAS 측정값 대체 0. 인용은 [reference-register](../00-governance/reference-register.md) REF-127~REF-135
+- 외부 수치는 ATLAS 측정값 대체 0. 인용은 [reference-register](../00-governance/reference-register.md) REF-127~REF-140
 
 ## 2. 외부 기준 요약
 
@@ -23,6 +23,15 @@
 | REF-133 | [Dean / Barroso, The Tail at Scale](https://research.google/pubs/the-tail-at-scale/) | tail-tolerant, hedged request, fan-out tail 관리 | read p99 정책 |
 | REF-134 | [Stripe, Webhook best practices](https://docs.stripe.com/webhooks/best-practices), [GitHub, Webhook deliveries](https://docs.github.com/en/webhooks/using-webhooks/handling-webhook-deliveries) | signature 검증, 2xx deadline, 재전송 계약 | reservation webhook |
 
+
+### 2.1 추가 기준
+
+- [Netflix Performance Under Load](https://netflixtechblog.com/performance-under-load-3e6fa9a60581): Little's Law 기반 adaptive concurrency limit. 정적 permit만으로는 부하 변화에 대응 불가
+- [Netflix Service-Level Prioritized Load Shedding](https://netflixtechblog.com/enhancing-netflix-reliability-with-service-level-prioritized-load-shedding-e735e6ce8f7d): 사용자 요청과 백그라운드 작업의 우선순위 분리
+- [Confluent consumer lag](https://docs.confluent.io/platform/current/monitor/monitor-consumer-lag.html): lag는 생산-소비 지연이며 소비자 처리량 부족의 직접 신호
+- [PostgreSQL wiki connections](https://wiki.postgresql.org/wiki/Number_Of_Database_Connections): 연결 수보다 동시 실행 작업과 pool 크기 조정이 중요
+- [Shopify BFCM readiness](https://shopify.engineering/bfcm-readiness-2025): 피크 전 반복 load test, game day, 병목 제거
+
 ## 3. ATLAS 격차
 
 | 영역 | 외부 기준 | ATLAS 현재 | 격차 | 조치 |
@@ -30,11 +39,15 @@
 | 재시도 | full jitter, retry budget, 시도 상한 | webhook은 결정적 `2^attempt` / 최대 60초 / 8회, jitter 0 | 재시도 동시화와 증폭 위험 | full jitter / retry budget 도입 후보 |
 | 과부하 | 초기 load shedding, 우선순위 | gate는 fail-closed, bulkhead는 opt-in 기본 0 | route별 concurrency / priority / `Retry-After` 부재 | P1/P2 요청 우선순위와 shed 기준 |
 | tail | hedged request, tail-tolerant | 읽기 p99 목표만, hedging 정책 0 | fan-out tail / hedging 판단 부재 | idempotent read만 hedging 검토 |
-| N+2 | 앱 N+2, 장애 중 용량 보존 | T1–T3 표는 목표, 단일 PG / 장애 용량 미검증 | AZ / DB failover 시 용량 미보장 | T2/T3에 N+2 / failover reserve 명시 |
+| N+2 | 앱 N+2, 장애 중 용량 보존 | T1–T3 표는 목표, 단일 PG / 장애 용량은 운영 게이트 | AZ / DB failover 시 용량 미보장 | T2/T3에 N+2 / failover reserve 명시 |
 | 사용률 | 피크 50% 목표, 여유 확보 | P2 app 302%/400%=75.5%, PG 13%, location 33% | 앱 여유 24.5%p, tail 위험 | target 50%, warning 70%, hard 80% |
 | SLO | SLO / error budget / burn rate | Q-008 목표 0.5% 오류 예산, burn rate 0 | 용량 결정과 error budget 미연결 | capacity decision gate에 burn rate |
 | webhook | 2xx deadline, signature, retry 계약 | p95 50.58초, 서명 0, 8회 | 60초 SLO 경계, 무결성 계약 부재 | p95 60초 SLO, signature / jitter |
 | batch | batch size / polling 주기 명시 | 100 ID/5초, p95 9.96ms | batch 실패 시 재시도 / 부분 성공 계약 부재 | partial result / retry 계약 |
+| adaptive concurrency | Netflix concurrency limit, in-flight 기반 조절 | bulkhead 정적 permit, opt-in | 동시성 적응 한계 / priority shed 부재 | route concurrency / priority 실험 |
+| Kafka lag | Confluent consumer lag | relay lag SLO / 경보 0 | lag가 처리량 / 정합성에 미연결 | lag SLO / relay batch 실험 |
+| DB connections | PostgreSQL 연결 수 원칙 | Hikari 10, max_connections 60 | 연결 예산은 있으나 backend 동시성 측정 부족 | backend 동시성 / pool 실험 |
+| game day | Shopify BFCM readiness | 단일 회차 실험 다수 | 반복 / game day / failover 훈련 부족 | 분기별 반복 run |
 
 ## 4. 정책 보강
 
@@ -62,7 +75,7 @@ sleep = random(0, min(cap, base × 2^attempt))   # full jitter
 retry_budget = retries / total_requests ≤ 0.1
 ```
 
-- webhook 구현: full jitter, poll retry budget 10%, 최대 8회, 60초 상한. fault sink e2e 미측정
+- webhook 구현: full jitter, poll retry budget 10%, 최대 8회, 60초 상한. fault sink e2e는 실험 후속 — EXP-153 후속
 - 원칙: idempotent 요청만 재시도, 전체 시도 상한, full jitter, retry budget 10%, `Retry-After` 우선
 - 429/503 overload는 하위 계층에서 재시도 금지. 상위에서 예산 내 재시도
 
@@ -109,3 +122,11 @@ retry_budget = retries / total_requests ≤ 0.1
 - M/M/1 근사는 실제 도착 / 서비스 분포와 상이 가능성
 - retry budget 10%는 SRE 재시도 예산 개념의 ATLAS 정책 후보이며, 현재 계측 / 강제 0
 - N+2, static stability, hedging은 목표 / 검토이며 구현 / 측정 완료 아님
+
+## 검증 상태
+
+- 계산: M/M/1 대기 배수 ρ=0.5→1.0, 0.7→2.33, 0.8→4.0, 0.9→9.0, P2 app 75.5%→3.08배
+- 가정: 계획 peak 50%, retry budget 10%는 정책 후보이며 현재 계측·강제 0
+- 설계상 제외: N+2·static stability·hedging은 구현 전 목표, 측정 완료 아님
+- 운영 게이트: AZ/DB failover 용량은 외부 환경과 운영 승인 필요, T2/T3 reserve 명시 전 차단
+- 실험 후속: webhook fault sink e2e는 EXP-153 후속

@@ -1,7 +1,7 @@
 # ADR-0067: xmin 안전 이벤트 로그와 Kafka relay
 
 - 상태: Accepted(구현 완료), Kafka relay 옵트인, 기본 비활성
-  - [EXP-061](../../03-experiments/EXP-061-event-log-fanout-and-replay.md) 무손실 미검증 지적: 재현으로 확인
+  - [EXP-061](../../03-experiments/EXP-061-event-log-fanout-and-replay.md) 손실 지적: 자체 재현 3,200건에서 현행 방식 1,013건 누락 확인
   - 구현: xmin 안전 로그(V75, 현재 `V1__baseline.sql`에 합쳐짐), lease 기반 Kafka relay
   - 확인: 통합 테스트 3건
 - 날짜: 2026-11-23
@@ -10,7 +10,7 @@
 
 ## 정정(2026-11-23)
 
-- 근거 [EXP-061](../../03-experiments/EXP-061-event-log-fanout-and-replay.md): lag만 측정, 무손실 미검증
+- 근거 [EXP-061](../../03-experiments/EXP-061-event-log-fanout-and-replay.md): lag만 측정, 손실 여부는 자체 재현(`load-tests/event-log-gap-check.sh`)으로 확인
 - `event_seq > cursor` 방식 한계: 커밋 순서와 번호 순서 불일치 시 이벤트 누락
 - 재현 실험: 쓰기 8개가 번호를 받은 뒤 0~150ms 임의 지연 후 커밋, 총 3,200건, 1회 실행
 - 결과
@@ -28,7 +28,7 @@
   - consumer 4개(1개 `kill -9` 후 재시작, 1개 offset 0 replay)
   - 저장소 테스트, 스크립트 미구현
   - 실제 확인: 정정 재현 스크립트(쓰기 8개), 아래 구현 절 통합 테스트 3건
-  - consumer 재시작, replay 시나리오: **미검증**
+  - consumer 재시작, replay 시나리오: `실험 후속`, EXP-061 범위 밖
 
 ## 구현(2026-11-23)
 
@@ -154,6 +154,17 @@
 
 ## 한계
 
-- 미측정: 앱 경로(예약 상태 전이) 이벤트 적재 오버헤드, 실제 payload 크기
-- 미측정: consumer 장애, 재시작과 replay, Kafka relay 처리량과 지연, 다중 노드
+- `설계상 제외`: 앱 경로(예약 상태 전이) 이벤트 적재 오버헤드, 실제 payload 크기 — EXP-061은 합성 이벤트 입력, 근거는 lag·재생 측정으로 한정
+- `실험 후속`: consumer 장애, 재시작, replay
+- `실험 후속`: Kafka relay 처리량과 지연, 다중 노드
+- 근거: EXP-061 단일 호스트 조건, 통합 테스트 3건은 재시작·replay 미포함
 - 유효 범위: "요구 수치와 합성 이벤트에서 충분" 범위 한정
+
+## 검증 상태
+
+- 이벤트 누락 재현: `측정`, 쓰기 8개(3,200건) 1회에서 현행 1,013건 대 xmin 0건
+- lag·재생 처리량: `측정`, EXP-061 단일 호스트, 구성당 1~2회
+- 정렬·커밋 일관성: `측정`, 320건 시나리오와 통합 테스트 3건
+- 앱 경로 오버헤드·payload 크기: `설계상 제외`, 합성 이벤트 입력
+- consumer 재시작, replay, 다중 노드: `실험 후속`, EXP-061
+- Kafka 기본 경로 승격: `운영 게이트`, Kafka 필요 조건 1~3의 측정 확인 전 옵트인 유지

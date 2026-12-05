@@ -221,7 +221,7 @@ DISPATCHING/SENT/UNKNOWN/UNCLAIMED/NEEDS_REVIEW → FAILED only after provider o
 - South Korea seller payout: provider currency support 확인 전 manual path 유지
 - Payment provider Sandbox access: Payouts permission 부재 가능성
 - Permission absent: integration/MockWebServer/PostgreSQL tests 통과
-- Sandbox end-to-end transfer: 미검증
+- 운영 게이트: Sandbox end-to-end transfer(Payouts permission 승인 뒤 수용 기준)
 - Live money movement: 본 ADR 범위 밖
 - Rollback: feature flag off + worker 중지
 - 기provider 제출 batch: 삭제/재송금 배제, 동일 sender_batch_id 대조
@@ -242,7 +242,7 @@ DISPATCHING/SENT/UNKNOWN/UNCLAIMED/NEEDS_REVIEW → FAILED only after provider o
 - Capture/refund recovery suite: FX/idempotency/webhook/ownership regression 부재
 - V1 payout polling: bounded 유지, webhook delivery 불요
 - Testcontainers/PostgreSQL, MockWebServer, Sandbox opt-in 결과: 별도 기록
-- 미측정 production SLO 주장: 부재
+- production SLO 측정 주장: 부재
 
 ## 참고
 
@@ -252,3 +252,10 @@ DISPATCHING/SENT/UNKNOWN/UNCLAIMED/NEEDS_REVIEW → FAILED only after provider o
 - [PayPal Payouts workflow](https://developer.paypal.com/docs/payouts/standard/integrate-api): asynchronous batch/item statuses, polling/webhooks
 - [PayPal Payouts webhook events](https://developer.paypal.com/payouts/webhooks): batch events omit item-level data
 - [PayPal country/currency restrictions](https://developer.paypal.com/docs/payouts/standard/reference/currency-conversion/): South Korea conversion exclusion
+
+## 검증 상태
+
+- `측정`: Testcontainers·PostgreSQL, MockWebServer, Sandbox opt-in 결과
+- `계산`: provider resource ID와 idempotency key 기반 재조정
+- `설계상 제외`: Live 송금은 별도 출시 gate, 본 ADR 범위 밖
+- `운영 게이트`: Sandbox end-to-end transfer(Payouts permission 승인 뒤 수용), production SLO

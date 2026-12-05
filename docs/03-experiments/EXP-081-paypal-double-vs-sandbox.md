@@ -130,7 +130,7 @@
   - 초과 환불 버그가 있어도 테스트 통과
 - 30번: 형식 맞는 가짜 서명, 잘못된 `webhook_id`, 이상한 `auth_algo`, 비 PayPal `cert_url`
   - 큐로 `FAILURE` 생성 경로
-- 31번: 공백만 있는 서명 값은 미측정
+- 31번: 공백만 있는 서명 값은 설계상 제외(입력 경계를 빈 문자열·null 두 가지로 한정, 공백 변형은 미포함)
 - 31번 상세: 빈 문자열 400 `INVALID_REQUEST`, null 400 `VALIDATION_ERROR`
 - 32번: 운영은 원문을 JSON으로 먼저 파싱, `webhook_event` 누락 400 `VALIDATION_ERROR`, 비 객체 400 `MALFORMED_REQUEST_JSON`
 
@@ -206,7 +206,7 @@
 
 - 대역 변경 뒤 기존 통합 테스트 n=238(35개 클래스) 통과
 - 상속 대역: `PayPalIntegrationTestSupport` 35개 클래스
-- 당시 238건 범위: 미지 ID, 중복 authorize/capture, 초과 환불 경로 미검증
+- 당시 238건 범위: 미지 ID, 중복 authorize/capture, 초과 환불 경로는 설계상 제외(이후 `PayPalDoubleContractTest` 3건이 고정)
 - 이후 `PayPalDoubleContractTest` 3건이 해당 경로 명시 고정
 - 경로별 테스트 매핑: 아래 `EXP-105 종결 결과` claims 표
 - 전체 `clean check`: PR 본문 별도 기록
@@ -334,7 +334,7 @@
 | PayPal 통화 환산 | `PayPalRestClient.createOrder` 65–72행, `purchase_units.amount`에 `amount`/`currency` 그대로 전달 | decided |
 | Request-Id replay 보존 기간 | 즉시 replay 200, 생성 n=5, authorize/capture/refund 각 n=3 | decided |
 | 200/201 | create 최초/재생 200/200, `payment_source` 없는 create 201 | confirmed |
-| 238개 기존 테스트 gap | n=238/35개 클래스, 미지 ID/중복 write/초과 환불 미검증 | local-only |
+| 238개 기존 테스트 gap | n=238/35개 클래스, 미지 ID/중복 write/초과 환불 경로는 설계상 제외(EXP-105 종결에서 3건 고정) | local-only |
 | 4xx의 UNKNOWN 분류 | EXP-081 당시 4xx 전부 UNKNOWN, 이후 일부 issue 확정 분류 | local-only |
 | 짧은 expiry 외 규칙/Payouts | KRW 422 반복 확인, Payouts는 EXP-073 범위 | decided |
 | Live 동등성 | Sandbox host만 호출, Live 응답 비교 0건 | external-blocked (with proof) |
@@ -427,3 +427,11 @@
 
 - 재실행 제외: authorize/capture/refund endpoint mock 행, 구매자 승인, 취소 링크 probe, no-mock 양성 통제
 - 제외 행 근거: 이전 에이전트 보고
+
+## 검증 상태
+
+- 실제 Sandbox 응답 대역: `측정` — 행별 probe 응답, 빈 문자열·null 경계 포함
+- 기존 통합 테스트: `측정` — n=238(35개 클래스), 실패 0, 1회
+- 2026-11-26 재실행: `측정` — 주문 생성 21회, 429 mock 0/12, 5xx mock n=3
+- Live, 실제 구매자 결제수단, 429 mock: `운영 게이트` — PayPal 지원 429 mock code 또는 Sandbox rate-limit 조건, 실제 거절 buyer/funding instrument 요건, V1 실제 429 주장 0건
+- 238건 표본 밖 경로: `설계상 제외` — 미지 ID, 중복 write, 초과 환불은 EXP-105 종결의 `PayPalDoubleContractTest` 3건이 고정

@@ -8,7 +8,7 @@
 
 ATLAS는 단일 모듈러 모놀리스로 시작. EXP-037/038에서 application replica를 3대로 늘려 측정, 그 과정에서 **여러 인스턴스에서만 드러나는 가정** 몇 곳 확인
 
-이 문서는 그 지점의 **기록만**. 지금 미도입 이유는 측정으로 병목이 확인된 항목과 아직 미확인 항목의 구분
+이 문서는 그 지점의 **기록만**. 지금 미도입 이유는 측정으로 병목이 확인된 항목과 아직 `실험 후속` 항목의 구분
 
 ## 결론 요약
 
@@ -130,7 +130,7 @@ read replica 도입 시 **read-after-write 경로는 replica 전송 제외.** `b
 | 순위 | 항목 | 근거 | 선행 조건 |
 | ---: | --- | --- | --- |
 | 1 | `Instant.now()` → `Clock` 통일 | 다중 노드 시계 차이, 테스트 결정성 | 부재(작은 리팩터링) |
-| 2 | owner 락의 다중 인스턴스 경쟁 측정 | 실제 경쟁 빈도가 미측정 | 2대 이상에서 동일 주문 동시 결제 부하 |
+| 2 | owner 락의 다중 인스턴스 경쟁 측정 | 실제 경쟁 빈도는 EXP-118에서 측정 | 2대 이상에서 동일 주문 동시 결제 부하 |
 | 3 | admission cursor 공유 | 중복 스캔 낭비 | sweep 비용이 유의미해질 때 |
 | 4 | 읽기 확장(read replica 또는 캐시) | PostgreSQL CPU가 병목이 될 때 | 위 5절의 관측 조건 |
 | 5 | 다통화 원장 | 요구사항 발생 시 | 제품 결정 |
@@ -166,15 +166,23 @@ read replica 도입 시 **read-after-write 경로는 replica 전송 제외.** `b
 
 ## 9. 이 문서의 한계
 
-- 코드 정적 분석, EXP-037/038 측정 근거, 다중 인스턴스 owner 락 경쟁은 미측정
+- 코드 정적 분석, EXP-037/038 측정 근거, 다중 인스턴스 owner 락 경쟁은 `실험 후속`(EXP-118에서 측정)
 - 다중 인스턴스 경합은 이후 [EXP-118](../03-experiments/EXP-118-multi-instance-assumption-audit.md)에서 실제 bootJar 인스턴스 2~3대와 PostgreSQL 하나로 측정(인증 주체 한도, 다른 인스턴스의 결제 스냅숏, 임시 JWT 키, 만료 sweep 잠금과 transaction pooler, V10 rolling 배포). 그 결과 결정은 [ADR-0107](adr/ADR-0107-multi-instance-shared-state-guards.md)과 [D-186](../00-governance/decision-log.md)에 존재. 위 1절의 owner 락 분류는 이 문서의 코드 읽기 그대로, 결제 경로 판정은 EXP-118 P칸 준수
 - "안전" 분류 항목도 DB predicate 의존이므로 새 상태 전이 추가 시 그 predicate 유지 필요
 - 이 문서는 결정 기록이 아닌 **점검 기록**. 실제 도입은 각 항목의 측정 근거 생성 뒤 별도 ADR로 진행
 
 ## 10. EXP-118 이후 운영 코드 재검사 (2026-11-30)
 
-`EXP-118` 문서가 마지막으로 바뀐 commit `f00412d3`부터 현재 `origin/main`까지 운영 Java diff 재검색. 변경된 production Java 파일 111개. 추가된 `synchronized`, `ConcurrentHashMap`, `ConcurrentLinkedQueue`, `Atomic*`, `volatile`, `@Scheduled`, `SseEmitter`, static mutable collection 후보 **0개**, 정적 상수 검색 결과 4곳 모두 `Set.of(...)`: `ShoppingAssistantServiceImpl`, `InventoryLocationServiceTokenFilter`, `ProviderAdjustmentRecorder` 2곳. 따라서 이 diff에서 새 JVM-local correctness lock, work queue 미확인
+`EXP-118` 문서가 마지막으로 바뀐 commit `f00412d3`부터 현재 `origin/main`까지 운영 Java diff 재검색. 변경된 production Java 파일 111개. 추가된 `synchronized`, `ConcurrentHashMap`, `ConcurrentLinkedQueue`, `Atomic*`, `volatile`, `@Scheduled`, `SseEmitter`, static mutable collection 후보 **0개**, 정적 상수 검색 결과 4곳 모두 `Set.of(...)`: `ShoppingAssistantServiceImpl`, `InventoryLocationServiceTokenFilter`, `ProviderAdjustmentRecorder` 2곳. 따라서 이 diff에서 새 JVM-local correctness lock, work queue `부재`
 
 기존 `AdmissionServiceImpl.expiryCursor`는 replica마다 due-ticket candidate 조회 반복에 따른 효율 비용으로 잔존. 쓰기는 `FOR UPDATE SKIP LOCKED`, 조건부 상태 전이가 보호하므로 새 correctness 결함 근거 부재. Inventory-location expiry worker도 같은 `SKIP LOCKED` 계약. 세 인스턴스가 같은 due-ticket set 처리 시 후보 조회 행 수와 실제 상태 전이를 분리 측정하는 시나리오에서 조회 비용의 운영 예산 초과 증거 발생 시 cursor 공유, 질의 변경 재비교
 
 이 재검사는 정적 diff 분류, 부하 측정 배제. 이번 라운드 코드 변경은 실제 중복 provider call을 재현한 `OwnerLockRegistry` 결제 경로로 한정, 나머지 per-instance metric, log throttle은 EXP-118의 효율 분류 유지
+
+## 검증 상태
+
+- 다중 인스턴스 경합: `측정`(EXP-118, bootJar 2~3대, PostgreSQL 1대)
+- PayPal Sandbox 계약: `측정`(워크플로 1회, OAuth, 주문 생성/조회, Request-Id 멱등성)
+- 운영 Java diff 재검사: `계산`(production 111개 파일, 신규 후보 0)
+- 신규 JVM-local 락·work queue: `부재`(diff 후보 0)
+- 승인, 캡처, 환불 PayPal 경로: `설계상 제외`(구매자 상호작용 필요, MockWebServer 통합 테스트)

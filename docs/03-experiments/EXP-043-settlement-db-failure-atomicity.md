@@ -56,8 +56,16 @@
 
 ## 근거 보강
 
-- 주장: 연결 단절 시 미커밋 transaction의 rollback으로 `settlement_journal`과 `settlement_entry`의 동시 존재 또는 동시 부재, 고아 분개 0건; - 측정 환경/표본: Testcontainers PostgreSQL 18.6 단일 노드, `pg_terminate_backend`로 경계 지정, 4 tests / 0 failures, 반복 횟수 / RPS 미측정; - 가정: 서버 측 백엔드 종료 = 클라이언트 관점 연결 손실과 동일한 rollback 경로, `COMMIT` 서버 도달 후 응답 유실은 범위 밖; - 공식/재계산: 용량 공식 미해당(처리량 아닌 원자성 검증); 경계는 journal INSERT 직후 1회, 확정 반복 3회 호출 시 journal 1건 / entry +2건; - 신뢰도/한계: 실측(4 테스트), 단일 노드 / 로컬 한정, 네트워크 파티션 / 복제 지연 / failover / `reset_peer` 미포함; - 연결: at-least-once 전제의 멱등 재시도 흡수는 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.2 재시도, 트랜잭션 비용은 [capacity-model](../02-decisions/capacity-model.md) §6; ## 한계
+- 주장: 연결 단절 시 미커밋 transaction의 rollback으로 `settlement_journal`과 `settlement_entry`의 동시 존재 또는 동시 부재, 고아 분개 0건; - 측정 환경/표본: Testcontainers PostgreSQL 18.6 단일 노드, `pg_terminate_backend`로 경계 지정, 4 tests / 0 failures, 반복 횟수 / RPS 측정 0건; - 가정: 서버 측 백엔드 종료 = 클라이언트 관점 연결 손실과 동일한 rollback 경로, `COMMIT` 서버 도달 후 응답 유실은 범위 밖; - 공식/재계산: 용량 공식 미해당(처리량 아닌 원자성 검증); 경계는 journal INSERT 직후 1회, 확정 반복 3회 호출 시 journal 1건 / entry +2건; - 신뢰도/한계: 실측(4 테스트), 단일 노드 / 로컬 한정, 네트워크 파티션 / 복제 지연 / failover / `reset_peer` 미포함; - 연결: at-least-once 전제의 멱등 재시도 흡수는 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.2 재시도, 트랜잭션 비용은 [capacity-model](../02-decisions/capacity-model.md) §6; ## 한계
 
 - 로컬 Testcontainers 단일 노드, 네트워크 파티션, 복제 지연, failover는 미포함
 - `pg_terminate_backend`는 서버 측 종료, 클라이언트 소켓만 끊기는 경우(`reset_peer`)는 Toxiproxy 필요하며 이 실험에서는 미포함
 - 이 실험의 Toxiproxy 도입 근거는 배제(`pg_terminate_backend`의 동일 질문 답변 가능성 확인) → **별도 프록시 인프라 없이 결정적 테스트 가능**
+
+## 검증 상태
+
+- 측정: Testcontainers PostgreSQL 18.6 단일 노드, 경계 4 test / 0 failures, journal 0, entry 0, 고아 0
+- 계산: 확정 반복 3회 journal 1건과 entry +2건, 재시도 journal 1건
+- 가정: 서버 측 백엔드 종료 = 클라이언트 연결 손실과 같은 rollback 경로
+- 설계상 제외: COMMIT 서버 도달 후 응답 유실, 네트워크 파티션, 복제 지연, failover, `reset_peer`
+- 실험 후속: [#434](https://github.com/Neo1228/ATLAS/issues/434), `reset_peer`는 Toxiproxy 도입 뒤 별도 실험

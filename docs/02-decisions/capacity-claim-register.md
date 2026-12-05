@@ -32,7 +32,7 @@
 | `P1` | app 2 vCPU/2GiB, PG 2 vCPU/2GiB, `max_connections=60`, `shared_buffers=256MB` | ADR-0042 고정 노드, 100 RPS | 측정 |
 | `P2` | VM 10 vCPU, app 4 CPU/2GiB, PG 2 CPU/2GiB, location 1 CPU, k6 2 CPU/6GiB, `PRE_VUS=600` | 2,000/s, stock 1,000, 5초 polling | 측정, EXP-152 |
 | `P3` | app 2대 각 2 CPU, PG 2 CPU, k6 2 CPU/6GiB | batch 100개/5초, 2-instance | 측정, EXP-153 |
-| `P4` | T1 app 2대+PG4, T2 app 4–6대+PG8+replica, T3 app 12+PG16 | sizing-envelope 목표 | 목표, 운영 미검증 |
+| `P4` | T1 app 2대+PG4, T2 app 4–6대+PG8+replica, T3 app 12+PG16 | sizing-envelope 목표 | 목표, 운영 검증 0건 |
 | `P5` | 4 vCPU/6GiB, 데이터 규모 392k/9.7M | RPS 아닌 DB 시간·lock | 측정 |
 
 ## 4. 공식
@@ -105,7 +105,7 @@
 
 - `S1`의 DAU, 세션, 요청, 전환율은 가정이며 실제 로그 미해당
 - `S2`는 캠페인 예산으로 `S1`의 DAU에서 미파생
-- `P2`/`P3`는 단일 호스트 측정이고 T1–T3 운영 미검증
+- `P2`/`P3`는 단일 호스트 측정이고 T1–T3 운영 검증 0건
 - 41개 문서는 정적 감사로 선별. 이후 새 문서는 6장 규칙으로 추가
 
 ## 8. 감사 범위
@@ -116,3 +116,11 @@
 - 위 41개만 본문 보강. 이미 [capacity-model](capacity-model.md), [sizing-envelope](sizing-envelope.md), [ADR-0042](adr/ADR-0042-fixed-node-capacity-methodology.md)를 링크한 18개는 제외
 - 나머지 문서는 기능, 장애, UI, 빌드 기록이며 RPS/TPS/server capacity claim 미해당
 - 열린 PR 0건, 감사 시점 `main` 기준
+
+## 검증 상태
+
+- `측정`: `P1`~`P3`, `P5` 프로필은 실험 측정값에 연결
+- `계산`: RPS, TPS, 동시성, 코어, DB 연결 공식 5종
+- `가정`: `S1` DAU와 세션, 전환율, `S2` 캠페인 예산
+- `설계상 제외`: `P0` 기능·정합성, RPS 주장 미해당
+- `운영 게이트`: `P4` T1–T3 sizing-envelope, 운영 검증 전 목표

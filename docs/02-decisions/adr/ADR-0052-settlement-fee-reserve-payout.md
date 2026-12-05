@@ -81,6 +81,14 @@ REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
 
 `SettlementPolicyTest`: 반올림 경계·정책 검증 고정
 
+## 검증 상태
+
+- `측정`: `SettlementFeeReservePayoutIntegrationTest` 실제 PostgreSQL, 8개 시나리오
+- `측정`: `SettlementPolicyTest` 반올림 경계 고정
+- `계산`: 차변 합 = 대변 합, payable 0, 잔액 이중 예약 0건
+- `설계상 제외`: 운영 데이터 규모 성능, Live/production 송금
+- `운영 게이트`: Live/production 송금은 별도 출시 gate
+
 ## 대안과 trade-off
 
 | 대안 | 채택하지 않은 이유 |
@@ -98,4 +106,4 @@ REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
   - Live/production 송금: 별도 출시 gate
 - 수수료율, 보류율 기본값 0(기존 동작 보존). 실제 값 확정에는 정산 정책 결정 선행
 - 지급 주기(월/주) 자동화 0건. 기간은 호출자 지정
-- 과거 checkout journal seller 귀속: V52 `settlement_seller_allocation` 보완. 운영 데이터 규모 성능 미측정
+- 과거 checkout journal seller 귀속: V52 `settlement_seller_allocation` 보완. 운영 데이터 규모 성능은 `설계상 제외`

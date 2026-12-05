@@ -42,7 +42,7 @@
 |---|---:|---|---|
 | Admission expiry counter | 23.719, 25.443, 25.712, 22.396 | `transactionid` 4/4 | 첫 key commit, 다음 key 대기; blocker 해제 후 due ticket 2건 정확히 만료 |
 | Inventory selector | 93.747, 100.952, 96.688, 103.212 | `transactionid` 4/4 | 대기 중 partial reservation 0건; 해제 후 2건 예약, pool capacity 보존 |
-| Coupon reservation | 47.229, 23.007, 56.788, 82.041 | `transactionid` 4/4 | blocker 전 checkout 미완료; 해제 후 reserved·ledger 일치, cap 보존 |
+| Coupon reservation | 47.229, 23.007, 56.788, 82.041 | `transactionid` 4/4 | blocker 전 checkout 완료 0건; 해제 후 reserved·ledger 일치, cap 보존 |
 
 - 각 경로 sample 수: 4
 - 기술 범위: 관측값 범위 한정, percentile, 평균, 성능 순위 추론 배제
@@ -65,3 +65,11 @@
 - HMAC signature 비교: timing-sensitive 비교 회피를 위해 `MessageDigest.isEqual` 사용
 - 구매 대상의 `/api/sellers/{sellerId}` 누락: fail closed
 - 암묵적 seller 추론·수용: 금지
+
+## 검증 상태
+
+- 측정: 3 경로 각 4회 관측, `transactionid` 4/4, observer 100 ms poll
+- 계산: query elapsed 범위 Admission 22.4~25.7 ms, Inventory 93.7~103.2 ms, Coupon 23.0~82.0 ms
+- 가정: 동일 local test profile, blocker 해제 후 불변식 대조
+- 설계상 제외: throughput, API latency, 용량 한계, p95, 평균, 성능 순위
+- 실험 후속: [#248](https://github.com/Neo1228/ATLAS/issues/248) k6 workload, EXP-021

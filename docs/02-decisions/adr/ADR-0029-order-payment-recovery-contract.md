@@ -8,7 +8,7 @@
 - 상태 소유자 분리
   - 주문, payment provider, inventory
   - refund, settlement
-- 외부 provider timeout: 결제 미실행 미해당
+- 외부 provider timeout: 결제 실행 전 단계는 미해당
 - 여러 모듈 상태의 단일 `success/failure` 축약: 중복 capture·재고 조기 해제 위험
 - 이 문서: 기존 구현과 선행 ADR 계약의 단일 연결
 - 현재 구현 초과 분산 workflow 인프라: 신규 결정 미포함
@@ -107,11 +107,11 @@ sequenceDiagram
   - DB transaction/idempotency
   - service instance 간 capture-vs-void phase arbitration
 - PayPal contract tests: HTTP stub 사용
-  - provider sandbox delivery 미검증
-  - same request ID 동시 요청 미검증
-  - endpoint-specific retention period 미검증
-- 이 ADR: tests 검증 DB contract와 미검증 provider behavior 분리
-- 미검증 provider behavior: established 주장 금지
+  - provider sandbox delivery: `운영 게이트`(PayPal sandbox 자격 필요, 수용 기준 = delivery webhook 수신, 차단 대상 = provider behavior 단정)
+  - same request ID 동시 요청: `운영 게이트`(provider 동시 처리 확인 필요, 수용 기준 = 중복 거부 또는 단일 결과, 차단 대상 = ambiguity 판정)
+  - endpoint-specific retention period: `운영 게이트`(PayPal API 문서·계정 정책 확인, 수용 기준 = endpoint별 보존 기간 확보)
+- 이 ADR: tests 검증 DB contract와 `운영 게이트` provider behavior 분리
+- `운영 게이트` provider behavior: established 주장 금지
 
 ## 다중 인스턴스 결제 단계 중재
 
@@ -144,7 +144,7 @@ sequenceDiagram
 - 같은 ID 동시 요청: provider 거부 가능, 결과 ambiguity 판정
 - Finalizer: 확인된 선행 성공 상태 보존
 - PayPal [idempotency 안내](https://developer.paypal.com/reference/guidelines/idempotency): 중복 제거는 provider ID 보유 기간 한정, endpoint별 보존 기간은 API 문서 확인
-- Create/authorize/capture/void 정확한 보존 기간: 미확인
+- Create/authorize/capture/void 정확한 보존 기간: `운영 게이트`(PayPal API 문서·계정 정책 확인, 차단 대상 = 오래된 재전송 단정)
 - `PayPalRestClient`: order/refund 조회 제공, authorization/capture 상태 조회 미제공
 - Create-order 응답 유실 전 `providerOrderId` 미저장 시 resource ID 조회 불가
 - 오래된 capture/void `UNKNOWN`: authorization 상태 확인 대상
@@ -172,3 +172,11 @@ sequenceDiagram
 - 주문 ownership: 기존 `/api/orders/{orderId}` 경계 검사
 - 상태 판정: 보수 유지, ambiguous provider 결과의 실패·재시도 가능 단정 금지
 - [Issue #273](https://github.com/Neo1228/ATLAS/issues/273)
+
+## 검증 상태
+
+- DB transaction·idempotency: `측정`(CI PostgreSQL integration tests)
+- cross-instance capture/void: `측정`(`PaymentLifecycleIntegrationTest`, 단일 DB)
+- sandbox delivery·동시 동일 request ID: `운영 게이트`(PayPal sandbox 자격)
+- endpoint별 보존 기간: `운영 게이트`(PayPal API 문서)
+- provider behavior 단정: `설계상 제외`(HTTP stub contract tests 범위 밖)

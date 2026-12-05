@@ -50,7 +50,7 @@
 - 단위 테스트 부재 경로
   - 입력 결함: 누락 필드, 0 이하 값, 미래 날짜
   - 전송 결함: HTTP 오류 응답, timeout
-- 한계: 공개 endpoint 가용성과 SLA 미측정
+- `운영 게이트`: 공개 endpoint 가용성과 SLA(외부 제공자 의존, 실 endpoint 확인은 D-128)
 - 실 endpoint 호출 확인: [D-128](../../00-governance/decision-log.md#d-128) 참조
 
 ## 참고
@@ -59,3 +59,10 @@
 - [ADR-0026](ADR-0026-paypal-sandbox-payments.md)
 - [ADR-0030](ADR-0030-paypal-currency-boundary.md)
 - [Decision log D-128](../../00-governance/decision-log.md#d-128)
+
+## 검증 상태
+
+- Quote 파싱·30일 경과 거부: `측정`(전일 기준일 quote 1328.45 KRW/USD)
+- 입력, 전송 결함 경로: `측정`(단위 테스트: 누락 필드, 0 이하, 미래 날짜, HTTP 오류, timeout)
+- 공개 endpoint 가용성·SLA: `운영 게이트`(외부 제공자 의존, D-128)
+- 실제 FX 변동 분포: `가정`(고시 주기 기반 TTL 판단)

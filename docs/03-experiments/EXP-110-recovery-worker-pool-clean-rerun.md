@@ -7,6 +7,14 @@
 - 날짜: 2026-11-26
 - 관련: [EXP-106](EXP-106-scheduler-hikari-pool-starvation.md) 1차 측정, [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [D-174](../00-governance/decision-log.md), [#703](https://github.com/Neo1228/ATLAS/issues/703)
 
+## 검증 상태
+
+- 요청 경로: `측정`(깨끗한 window 81개, 4수준, 칸마다 10~11)
+- worker 기아: `측정`(켬 window 41개, 10초 이상 무진행 0, 최장 2.7초)
+- H8 연결 획득 순서: `측정`(모형 하네스 4 window, FIFO 9/10)
+- 쓰기 트랜잭션 장기 점유 요청: `설계상 제외`(하네스 요청은 인증 없는 읽기 2종)
+- `fullcheck.sh`: `설계상 제외`(컴파일 코드 변경 0건)
+
 ## 문제 한 문장
 
 - EXP-106 상태 1: 모든 window 오염(다른 에이전트 라벨 스택 겹침, load1 4.7~54)
@@ -337,7 +345,7 @@
   - 근거 3: worker 처리량 저하는 CPU 과부하만(최저 16%), 실패 없는 지연 형태
   - 발동 규칙(H3 기계적, H7b sat, H8b/c/d): 발동 기록, 아래 재검토 조건 연결
   - 결함 분류 0: 수정/회귀 시험 미실시(변이 대상 0건)
-  - 이 PR: 컴파일 코드 변경 없음, `fullcheck.sh` 미실행
+  - 이 PR: 컴파일 코드 변경 0건, `fullcheck.sh`는 `설계상 제외`
 - 재검토 조건(하나라도 해당 시 같은 하네스를 잠금, load1 ≤ 12, 다른 라벨 스택 0개, n ≥ 10 조건으로 재실행)
   - (1) 깨끗한 window의 켬 Hikari 시간 초과 증가분 window당 100 이상 + worker 10초 이상 무진행
   - (2) 운영 지표 `atlas.payment.recovery.oldest_due_age_seconds` 또는 `atlas.order.inventory.recovery.oldest_due_age_seconds`의 30초 대비 60초 초과
@@ -349,7 +357,7 @@
 
 ## 한계
 
-- 요청: 인증 없는 읽기 2종(목록 가격 필터 약 88 KB, 부분 문자열 검색 약 88 KB), 쓰기 트랜잭션 장기 점유 요청 미측정
+- 요청: 인증 없는 읽기 2종(목록 가격 필터 약 88 KB, 부분 문자열 검색 약 88 KB), 쓰기 트랜잭션 장기 점유 요청: `설계상 제외`
 - 이 호스트: 두 요청 모두 앱 CPU가 풀보다 먼저 포화, 요청 부하만의 "풀 포화" 미형성
 - 풀 포화 worker 거동: 음성 대조군(표 잠금), 모형 하네스(H8)만
 - 재고 위치 API: 응답 스텁(JVM, DB 없음), 결제 복구 job: 실패 경로(주문 없음)

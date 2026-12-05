@@ -96,7 +96,7 @@ flowchart LR
 - **경계 검사:** ArchUnit 1.5.1 test-scope 규칙이 `package-info` annotation 없이 Gradle 모듈 간 허용 package 의존 검사 ([REF-098](../../00-governance/reference-register.md)). 검사 결과는 작성한 규칙만 확인하며 도메인 정확성, 성능 미보장
 - 승인된 Q-008 부하 profile 사용. 단위, 계산, 미정 입력은 아래 표 기록, 운영 목표 미설정
 - 로컬 재고 기준: 조건부 atomic `UPDATE`와 주문별 transaction lock
-- 운영 lock 방식, 성능은 미측정, 비교는 승인된 부하에서 수행하며 처리 용량 추정 배제
+- 운영 lock 방식·성능: `운영 게이트`(승인된 부하 환경 필요, 수용 기준 = 비교 가능한 처리량, 차단 대상 = 운영 lock 선택), 처리 용량 추정 배제
 - 초기 구현 작업은 [Issue #72](https://github.com/Neo1228/ATLAS/issues/72)에서 추적. 현재 PayPal Sandbox operation과 payment recovery는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조
 
 ## 처리 용량 계산 틀 — 합성·보고 전용
@@ -105,15 +105,15 @@ flowchart LR
 |---|---|---|
 | Session 유입률 | 10,000 sessions/60m ≈ 2.8/s; 2×/4× ≈ 5.6/11.1/s ([D-031~D-033](../../00-governance/decision-log.md)) | 합성 입력. 운영 수요나 처리량 목표 아님 |
 | 단계별 요청률 | 단계별 offered/achieved RPS 측정 | sessions/s만으로 계산 불가. session당 request 수와 단계별 분포 필요 |
-| 완료 session TPS | 측정 구간의 완료 Buyer session 수 / 초 | 유입률과 별도. PENDING/UNKNOWN은 미완료, 진행 중 |
-| 진행 중 동시성 | 안정 구간에서 `L ≈ λ × W` ([REF-022](../../00-governance/reference-register.md)) | 같은 단계의 유입률 λ와 지연시간 W 필요. W 미측정으로 계산 불가 |
+| 완료 session TPS | 측정 구간의 완료 Buyer session 수 / 초 | 유입률과 별도. PENDING/UNKNOWN은 완료 전, 진행 중 |
+| 진행 중 동시성 | 안정 구간에서 `L ≈ λ × W` ([REF-022](../../00-governance/reference-register.md)) | 같은 단계의 유입률 λ와 지연시간 W 필요. W는 `실험 후속`(EXP-013 후속 부하) 항목으로 계산 불가 |
 | DB QPS | 선언한 query 범위의 초당 query만 기록 | API RPS와 다른 단위. 현재 실측 0건 |
 
 Q-008 합성 workload:
 
 - 기준: Buyer session 10,000/60분(약 2.8 session/s), 2×, 4× 단계
 - 미정: burst 구간, think time, 동시성, request mix 및 실행 환경과 자원 설정 ([Q-008](../../01-requirements/requirements-index.md#assumptions-and-open-questions))
-- EXP-013은 로컬 20분 측정, 대기열 경합 미확인 ([보고서](../../03-experiments/EXP-013-gate4-20-minute-calibration.md))
+- EXP-013은 로컬 20분 측정, 대기열 경합은 `실험 후속`(EXP-013 후속) ([보고서](../../03-experiments/EXP-013-gate4-20-minute-calibration.md))
 - **저장소 경계:** 저장소와 배포 단위는 각각 하나. 배포 주기, 팀, 데이터 및 보안 책임 또는 측정된 확장성 제약의 독립 시에만 분리 검토
 - **의존성 선택:** 유지관리 중인 라이브러리와 직접 구현을 기능, 운영, 보안, 라이선스 비용으로 비교
 - 대안과 실행, 테스트, 빌드 적용 범위 기록 ([Issue #75](https://github.com/Neo1228/ATLAS/issues/75))
@@ -136,9 +136,17 @@ Q-008 합성 workload:
 
 ## 용량 가정
 
-- 프로필: `P4` / `S2` — 목표 프로필, 운영 미검증; 결정 근거는 modular monolith의 확장 상한 가정
-- 문서 조건: 합성 Buyer session 10,000/60분 ≈ 2.8/s, 2×/4× = 5.6/11.1/s([D-031~D-033](../../00-governance/decision-log.md)), 운영 수요 / 처리량 목표 아님; DB QPS 실측 0건, W 미측정으로 Little 계산 불가
+- 프로필: `P4` / `S2` — 목표 프로필, 운영 검증은 `운영 게이트`(승인 부하 환경); 결정 근거는 modular monolith의 확장 상한 가정
+- 문서 조건: 합성 Buyer session 10,000/60분 ≈ 2.8/s, 2×/4× = 5.6/11.1/s([D-031~D-033](../../00-governance/decision-log.md)), 운영 수요 / 처리량 목표 아님; DB QPS 실측 0건, W는 `실험 후속`(EXP-013) 항목으로 Little 계산 불가
 - 산정: `Cores = λ ÷ (TPC × U)`, `C = λ × W`; `T1` app 2대+PG4, `T2` app 4–6대+PG8+replica, `T3` app 12+PG16은 목표 표; 연결 `앱 인스턴스 × Hikari ≤ max_connections × 0.8`
 - `S2` 50 TPS는 캠페인 예산, 본문 2.8 sessions/s와 미연결; 같은 표 혼합 금지
-- 신뢰도: 목표(운영 미검증); 누락 가정: TPC / U / W, 운영 DAU, burst / think time / request mix
+- 신뢰도: 목표(운영 `운영 게이트`); 누락 가정: TPC / U / W, 운영 DAU, burst / think time / request mix
 - 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
+
+## 검증 상태
+
+- 모듈 경계·의존성: `측정`(ArchUnit, 작성한 규칙만)
+- 처리 용량·Little: `계산`(합성 입력 10,000 sessions/60분)
+- 운영 lock·성능: `운영 게이트`(승인 부하 환경, 비교 처리량)
+- 대기열 경합·W와 DB QPS: `실험 후속`(EXP-013 후속)
+- 운영 isolation·schema와 lock 복구: `설계상 제외`(초기 구조 결정 범위, schema는 ADR-0004)

@@ -13,7 +13,7 @@
 - Q-006 대사 규칙 근거: 공개 문서와 직접 쓴 fixture 한정
   - `Sale: Record ID == provider_capture_id`
   - `Refund: Record ID == provider_refund_id`, `Related Record ID == capture_id`
-- 상태 "실 merchant report 확인 대기(◐)": 확인 범위, 미확인 범위, 폐쇄 시점의 미기재
+- 상태 "실 merchant report 확인 대기(◐)": 확인 범위, 남은 확인 범위, 폐쇄 시점의 미기재
 
 ## 결정
 
@@ -58,7 +58,7 @@
 
 | 대안 | 판단 |
 | --- | --- |
-| 아무것도 하지 않고 ◐ 유지 | 확인과 미확인 혼재, 완료 여부 판독 불가. 기각 |
+| 아무것도 하지 않고 ◐ 유지 | 확인과 확인 대기 혼재, 완료 여부 판독 불가. 기각 |
 | Sandbox SFTP 보고서 확인 | 구매자 자격 증명만 보유, merchant 로그인, report access, SFTP 사용자 부재 |
 | 보고서 대신 Transaction Search를 대사 원천으로 | 저장소 자격 증명으로 동작(범위 `reporting/search/read`), 지연 약 1.7~2.2시간, D-085를 뒤집는 별도 결정 |
 | 공식 샘플 CSV의 fixture 복사, CI 확인 | Sale 18건 외 ATLAS 거래 짝 부재, ID 대조 검증 불가. 열 구성만 합성 ID 1건씩 회귀 고정 |
@@ -75,3 +75,10 @@
 
 - 코드 변경: 커밋 1개(`git revert`)로 복원. rollback 훈련 결과: EXP-103 "되돌리기 훈련"
 - DB 스키마 변경: 부재(`record_id` 기존 `NOT NULL`, 빈 문자열 허용, `gross_amount` 기존 nullable)
+
+## 검증 상태
+
+- `측정`: fixture와 공개 문서 기반 ID 규칙, 테스트·변이 고정
+- `계산`: `Sale: Record ID == provider_capture_id`, `Refund: Record ID == provider_refund_id`
+- `설계상 제외`: 실제 merchant report 확인은 Live gate LG-1로 분리
+- `운영 게이트`: merchant 로그인, report access, SFTP 사용자(자격 확보가 수용 기준, 실 보고서 확인이 폐쇄 조건)

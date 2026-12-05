@@ -1,6 +1,6 @@
 # ADR-0096: Spring Batch 미도입
 
-- 상태: 제안(사용자 승인 전, 승인 여부 미확인)
+- 상태: 제안(사용자 승인 전, `운영 게이트`)
 - 날짜: 2026-11-26
 - 관련 결정: [ADR-0031](ADR-0031-bounded-application-scheduler.md), [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)
 - 근거: [EXP-107](../../03-experiments/EXP-107-balance-report-import-scale.md)
@@ -51,7 +51,7 @@
 |---|---|
 | 잔액 보고서 가져오기를 Spring Batch 잡으로 | 청크 재시작 절감 최악 4초, 잔여 상태 0. 새 dependency와 `BATCH_*` 테이블, SHA-256 이중 관리 |
 | 폴링 worker를 Batch `JobLauncher` 반복으로 | 끝나지 않는 lease 큐 소비의 "끝나는 잡" 흉내, 인스턴스 간 경쟁 규칙(ADR-0031) 재검증 |
-| 미도입 | **채택.** 문제 미측정 |
+| 미도입 | **채택.** 문제 규모는 `가정`(EXP-107 합성 9,999행 기준) |
 
 ## 결과와 한계
 
@@ -62,9 +62,16 @@
 - 한계: 단일 DB, 합성 CSV(전부 `Sale`, 일치 후보 mock), PayPal 실제 보고서 아닌 데이터 측정 기반
   - Spring Batch 6 동작(재시작, 자원 없는 저장소): 공식 문서 요약 수준 확인, 직접 시험 부재
   - Spring Boot 4.1.2 호환 조합: 시험 부재
-- 사용자 승인: 에이전트 제안, 승인 미확인
+- 사용자 승인: 에이전트 제안, `운영 게이트`(승인 전)
 
 ## 실패 경로와 되돌리기
 
 - 문서만 변경, 되돌릴 코드와 dependency 부재
 - 결정 번복: 새 ADR에 재검토 조건 측정 첨부
+
+## 검증 상태
+
+- 잔액 보고서 처리: `측정`(EXP-107, 9,999행·518,147바이트, 합성 CSV)
+- 실제 PayPal 보고서·다중 DB: `설계상 제외`(합성 데이터, 단일 DB)
+- Spring Batch 6 재시작·Boot 4.1.2 호환: `실험 후속`(공식 문서 요약만, 직접 시험 부재)
+- 사용자 승인: `운영 게이트`(에이전트 제안, 승인 전)

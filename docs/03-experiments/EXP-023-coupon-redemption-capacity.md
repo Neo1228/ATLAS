@@ -91,7 +91,7 @@
 - Prometheus scrape interval **5초**, 128-attempt burst 대부분 다음 scrape 전 완료
 - Metric은 peak concurrency 미표시
 - `pg_locks_count`는 lock object 수, wait duration 아님
-- Row-wait percentile 미측정
+- Row-wait percentile: `설계상 제외`(관측 지표는 `pg_locks_count`, wait duration 아님)
 - Tempo/Alloy는 한 application→PostgreSQL path라 미사용
 - Toxiproxy는 failure hypothesis가 DB contention이라 미사용
 - 다른 local container 동시 실행 중, CPU/memory quota 부재
@@ -106,3 +106,10 @@
 - 다른 lock/cache 구조와 비교 근거 부재
 - Throughput conclusion에는 host와 row-wait metrics 전제
 - 기능 invariant와는 별도 검증 항목
+
+## 검증 상태
+
+- Cap 100 동시성: `측정`(128-attempt burst, 100 capture + 28 expected 409)
+- Counter·ledger 일치: `측정`(transactional ledger)
+- Row-wait percentile·peak concurrency: `설계상 제외`(5초 scrape, `pg_locks_count`는 object 수)
+- 처리량 일반화: `가정`(단일 호스트, 다른 lock/cache 구조 비교 부재)

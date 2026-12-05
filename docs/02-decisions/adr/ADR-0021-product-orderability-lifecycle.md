@@ -74,7 +74,7 @@ flowchart LR
 
 - 프로필: `P2` / `S2` — 결정 기준 프로필, 측정 아님; 판매 가능 판정은 주문 경로의 읽기 1회 추가
 - 문서 조건: `S2` 읽기 5,000 RPS / 주문 50 TPS(1:100), 캠페인 예산; 판정 호출은 주문당 1회 → 추가 읽기 50/s = 읽기 예산의 1%
-- 산정: `C = 5,000 × p95`, p95 미측정 → in-flight 산출 불가; 주문 경로는 `50 TPS × 판정 1회 = 50/s`
+- 산정: `C = 5,000 × p95`, p95 측정 0건 → in-flight 산출 불가; 주문 경로는 `50 TPS × 판정 1회 = 50/s`
 - 신뢰도: 목표 / 추정(DB 실행 계획 / latency / 처리용량 미실측); 누락 가정: p95, 캠페인 재검사 빈도, index / cache 미도입
 - 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
 
@@ -105,3 +105,10 @@ flowchart LR
 
 - [REF-122](../../00-governance/reference-register.md): Shopify의 Product status와 sales-channel availability 구분 사례
 - Shopify 고유 상태·정책은 ATLAS에 미복사, 구분 방식만 비교
+
+## 검증 상태
+
+- `측정`: `check :atlas-application:bootJar` 38 suites / 196 tests, 실패 0
+- `계산`: 판정 읽기 50/s, 읽기 예산 5,000 RPS의 1%
+- `가정`: p95, 캠페인 재검사 빈도, index·cache 미도입
+- `설계상 제외`: DB 실행 계획과 latency, 처리용량, 규모와 SLO 주장

@@ -4,6 +4,15 @@
 - 날짜: 2026-11-30
 - 관련: [Issue #795](https://github.com/Neo1228/ATLAS/issues/795), [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md), [EXP-118](EXP-118-multi-instance-assumption-audit.md)
 
+## 검증 상태
+
+- cross-instance capture 1회: `측정`(`CrossInstancePaymentRaceTest` 3 tests, guard 변이 제거 시 기대 1·실제 2로 실패)
+- 만료 claim 회수: `측정`(`expiredProviderCallClaimCanBeReclaimed`, provider call 1회·token null)
+- 실제 2-JVM 호출 수: `측정`(EXP-118 113,112 → 126,110, #798 캡처 BEFORE 196 / AFTER 100)
+- latency·throughput: `설계상 제외`(correctness 시험 범위, 별도 성능 실험 대상)
+- 운영 중복 계측: `운영 게이트`(중복 1건 확인 시 request ID, replica 수, claim token 수집 후 재현)
+- rolling upgrade old/new jar 구간: `운영 게이트`(모든 replica claim-capable jar 배포 뒤 호출 수 보장)
+
 ## 문제 한 문장
 
 JVM 내부 `OwnerLockRegistry`는 다른 JVM을 막지 못하므로 같은 `CAPTURE_PENDING` payment attempt를 동시에 읽은 두 인스턴스의 같은 provider capture 요청 전송 가능성
@@ -24,7 +33,7 @@ Issue #795에 시나리오와 성공 기준을 첫 회귀 시험 전에 기록
 - PostgreSQL 18.6 Testcontainers 하나와 같은 DB를 공유하는 `PaymentServiceImpl` 두 인스턴스 구성. 두 인스턴스에는 별개의 `OwnerLockRegistry`를 주입해 cross-JVM 메모리 경계를 결정적으로 모사. 실제 OS process 두 개를 다시 띄우는 실험은 미실시이며, 그 배포 수준의 기존 수치는 EXP-118
 - 두 번의 동시 capture 요청 중 첫 provider stub을 latch로 멈춰 두 번째 요청 도착 시점에 claim이 살아 있도록 구성. `Thread.sleep`이나 지연값 추정 대신 latch 도착 사용
 - 별도 복구 시험은 DB claim expiry를 과거 시각으로 만들고 provider 호출, 완료 상태, claim 해제 확인
-- 이 시험은 호출 수와 상태를 단정하는 correctness 시험. latency, throughput 성능 수치는 미측정
+- 이 시험은 호출 수와 상태를 단정하는 correctness 시험. latency, throughput 성능 수치는 `설계상 제외`(correctness 시험 범위)
 
 ```mermaid
 sequenceDiagram
@@ -61,7 +70,7 @@ sequenceDiagram
 | 시험 | 수정 전 | 수정 후 |
 |---|---|---|
 | 활성 claim 동안 독립 service instance 2개의 동시 capture | `separateInstanceLocksAllowOnlyOneCaptureCall`이 기대 1회, 실제 2회로 실패 | 같은 시험 통과, provider call 1회 |
-| 만료 claim 회수 | 별도 claim이 없어 회수 계약 미검증 | `expiredProviderCallClaimCanBeReclaimed` 통과, provider call 1회, payment `CAPTURED`, claim token null |
+| 만료 claim 회수 | 별도 claim이 없어 회수 계약 검증 대상 아님 | `expiredProviderCallClaimCanBeReclaimed` 통과, provider call 1회, payment `CAPTURED`, claim token null |
 | 기존 인스턴스 간 중재 시험(`PaymentLifecycleIntegrationTest.captureClaimLetsOnlyOneInstanceCallPayPalAndKeepsTerminalState`) | 같은 capture를 두 인스턴스가 각각 호출해 provider capture 2회를 전제로 한 시험 | 새 불변식으로 고쳐 통과: claim이 살아 있는 동안 capture 1회, 두 번째 요청은 `CAPTURE_PENDING`, 성공 확정 뒤 재시도도 provider를 부르지 않고 `CAPTURED` |
 | 만료된 claim의 늦은 provider 응답(`lateCaptureResultFromExpiredClaimIsRejectedByTokenFence`) | token fence가 없으면 늦은 CAPTURED가 상태와 capture id를 기록 | claim을 중간에 만료시켜 두 번째 인스턴스가 `CAPTURE_PENDING`(terminal 아님)까지만 진행하게 하고, 첫 호출의 늦은 응답 뒤에도 상태가 `CAPTURE_PENDING`, capture id가 null임을 확인. terminal 단락이 아니라 token fence만 차단 가능한 구성 |
 | 승인 만료 sweep과 진행 중 claim(`expiredApprovalSweepDoesNotVoidWhileAnotherInstanceOwnsTheClaim`) | claim이 없던 시절에는 pending이 곧 '승인 전'이라 VOIDED 종료 허용 | 다른 인스턴스가 claim을 쥔 동안 `resolveExpiredApproval`은 VOIDED로 닫지 않고 `AUTHORIZATION_PENDING` 유지 |

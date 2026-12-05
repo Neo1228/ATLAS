@@ -37,7 +37,7 @@
 
 - 프로필: `P1` / `S1` 등록은 비교용; 실제 조건은 Testcontainers, Colima 4 CPU/9.69 GiB, 같은 JVM Spring context 2개, DataSource/Hikari pool max 12 each, due ticket 10/100/300, observer 100 ms
 - 용량 주장 미해당: 문서 자체가 throughput / RPS/TPS / p50/p95 / capacity 결론 부재 명시; 측정 대상은 중복 상태 변경 억제와 lock 직렬화
-- 실측: profile 4회 모두 direct waiter 1개, 두 context invocation 모두 blocker 해제 전 미완료, 변경 행수 10/100/300 정확; query elapsed 101~112 ms는 observer 100 ms 재조회 간격의 하한
+- 실측: profile 4회 모두 direct waiter 1개, 두 context invocation 모두 blocker 해제 전 완료 0건, 변경 행수 10/100/300 정확; query elapsed 101~112 ms는 observer 100 ms 재조회 간격의 하한
 - 산정: 연결 예산 `2 context × 12 = 24 ≤ 60 × 0.8 = 48` 성립; `S1` 463 RPS / 0.116 TPS 미적용, lock 대기 시간은 API latency 아님
 - 신뢰도: 측정(중복 억제 / 직렬화, n=4); 누락 가정: 처리량, sweep lag p95, 실제 fixed-delay 주기, 운영 인스턴스 수
 - 상세: [capacity-claim-register](../02-decisions/capacity-claim-register.md#5-문서별-등록)
@@ -66,7 +66,7 @@
 
 - 단위는 observer가 waiter를 처음 발견한 시점의 `query_start` 경과 시간(ms)
 - 각 profile 4회 모두 direct waiter 1개와 `transactionid` event 확인
-- 두 context invocation 모두 blocker 해제 전 미완료
+- 두 context invocation 모두 blocker 해제 전 완료 0건
 
 | Due ticket rows | Query elapsed samples (ms, n=4) | Changed rows | Poll interval |
 |---:|---|---:|---:|
@@ -93,9 +93,9 @@
 - Issue #95의 300건 Order median 5.225초와 Admission 20.1 ms는 재사용 fixture 없는 과거 run
 - Source revision과 fixture provenance 차이로 직접 비교 대상 아님
 - Pool 1/3 비교는 one-shot 작업, 실제 fixed-delay 만료 작업의 운영 측정 아님
-- Host/container allocation만 기록, 실제 CPU·memory 사용량 미측정
-- 두 Spring context는 같은 JVM 안, 별도 OS process의 startup/resource isolation 미검증
-- Multi-context Order/BuyerCheckout 중복 미측정
+- Host/container allocation만 기록, 실제 CPU·memory 사용량은 설계상 제외(host/container allocation만 기록)
+- 두 Spring context는 같은 JVM 안, 별도 OS process의 startup/resource isolation은 설계상 제외(같은 JVM 두 context)
+- Multi-context Order/BuyerCheckout 중복은 설계상 제외(기존 context integration test와 scope 분리)
 - 해당 경로는 기존 context integration test와 scope 분리로만 검증
 - 결과로 pool size, fixed-delay interval, lock 결정 미수행
 
@@ -109,3 +109,11 @@
 - HMAC signature 비교는 `MessageDigest.isEqual` 사용, timing-sensitive comparison 회피
 - `/api/sellers/{sellerId}` 누락 시 purchase target은 fail closed
 - Implicit seller 추론이나 수락 금지
+
+## 검증 상태
+
+- `측정`: Testcontainers PostgreSQL, profile별 4회, due ticket 10/100/300, pool 1/3 비교 각 2회
+- `측정`: 변경 행수 10/100/300 정확, 두 context invocation 모두 blocker 해제 전 완료 0건
+- `계산`: query elapsed 101~112 ms는 observer 100 ms 재조회 간격의 하한
+- `설계상 제외`: 실제 CPU·memory 사용량, 별도 OS process isolation, Multi-context Order/BuyerCheckout 중복, throughput·RPS
+- `가정`: host/container allocation만 기록, local synthetic concurrency

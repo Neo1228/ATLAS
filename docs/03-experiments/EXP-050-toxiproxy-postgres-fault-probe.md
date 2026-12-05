@@ -2,7 +2,15 @@
 
 - 상태: 로컬 실험, PostgreSQL connection/commit boundary 검증 완료
 - 상태(계속): PayPal capture response-loss/automatic recovery 검증 완료
-- 미검증: production workload, SLA
+- `설계상 제외`: production workload, SLA(로컬 단일 호스트 10초 부하 3회가 남는 근거)
+
+## 검증 상태
+
+- `측정`: catalog GET 3조건×3회(200~201 요청), commit 경계 3/3, PayPal Sandbox capture matrix n=3, GitHub Actions OAuth 3회
+- `계산`: 실패율, p95, p99는 k6 summary JSON과 실행 artifact에서 직접 산출
+- `가정`: 응답 유실 조건 catalog p95 143ms의 원인 분리는 프로세스 CPU·연결 점유 후보
+- `설계상 제외`: production workload와 SLA, 모든 PayPal 장애 단계, 실제 PayPal 경쟁 재현, 동시 부하와 처리율
+- `운영 게이트`: 로컬 Sandbox 자격 증명, BOK ECOS FX 키. 둘 다 외부 입력이며 없으면 해당 주장 차단
 
 ## 문제와 가설
 
@@ -11,8 +19,8 @@
 - 가설 2: 연결 단절 시 요청 실패
 - 초기 측정 범위: catalog GET만
 - 후속 범위(2026-11-22): 실제 PayPal Sandbox capture POST 응답 유실, local fault route
-- 미검증: 결제 처리량·SLA, 모든 PayPal 장애 단계
-- 미검증: ADR-0055의 Tomcat 설정이 전체 서비스에 적절하다는 증거
+- `설계상 제외`: 결제 처리량·SLA, 모든 PayPal 장애 단계(선택한 3개 toxic 조건 결과가 남는 근거)
+- `설계상 제외`: ADR-0055의 Tomcat 설정 적절성 판정(스레드 덤프 1개와 catalog GET 결과가 남는 근거)
 
 ## 구성과 방법
 
@@ -68,10 +76,10 @@
 - downstream 500ms 지연: 526ms, 527ms
 - toxic 제거 후: 39ms 재연결
 - 확인 범위: 실제 Sandbox 전송 구간과 장애 주입 연결
-- 미확인: 결제 API, 인증 흐름
+- `설계상 제외`: 결제 API, 인증 흐름(TLS handshake 2회 시험만, 그 결과가 남는 근거)
 - reset 확인: downstream `reset_peer` 중 TLS handshake 2회, 38ms·22ms `SSLEOFError`
 - reset 제거 후: TLS 1.3 연결 31ms 성공
-- 성격: 인증 없는 handshake 시험, 결제 결과·복구 미검증
+- 성격: 인증 없는 handshake 시험, 결제 결과·복구는 `설계상 제외`
 - JDK 21 `HttpClient` 별도 POST: 실제 Sandbox `/v1/oauth2/token`
 - 경로: JVM 임시 hosts로 Sandbox 도메인을 `127.0.0.1` 해석, 포트 18443 Toxiproxy가 실제 Sandbox 443 전달
 - TLS 호스트명 검증: 유지
@@ -86,12 +94,12 @@
 
 - 각 요청: 새 Java 프로세스, 컴파일·클라이언트 초기화 영향
 - 표본: 2개, 지연 분포 판단 불가
-- 미검증 1: 실제 ATLAS Spring OAuth 클라이언트, 인증 성공, 주문 생성
-- 미검증 2: 결제 결과, 복구
+- `설계상 제외` 1: 실제 ATLAS Spring OAuth 클라이언트, 인증 성공, 주문 생성(401 경로 2회가 남는 근거)
+- `설계상 제외` 2: 결제 결과, 복구(토큰 발급만 확인)
 
 ### GitHub Actions에서 인증된 Sandbox OAuth 장애 주입
 
-- 로컬 자격 증명: 미확인
+- 로컬 자격 증명: `운영 게이트`(외부 Sandbox 자격 증명 필요, 수용 기준은 토큰 발급 200, 차단 대상은 로컬 재현)
 - 확인: 기존 GitHub Actions Sandbox 계약 검증 secret 사용
 - 주입: 실험 브랜치 동일 워크플로 runner에 secret 주입, Toxiproxy 뒤 실제 PayPal Sandbox OAuth 호출
 - 미저장: 토큰, 응답 본문
@@ -108,7 +116,7 @@
 - 한계(계속): ATLAS 애플리케이션, 결제 요청, 동시 부하 미사용
 - 요청 범위: 토큰 발급만, 주문 생성·capture 0건
 - 첫 실행: reset 제거 후 복구 호출 미포함, 복구 주장 0건
-- 정리: 결제 미검증 우회 경로라 OAuth 전용 워크플로 모드·probe 스크립트를 이 브랜치에서 제거
+- 정리: 결제 검증 밖 우회 경로라 OAuth 전용 워크플로 모드·probe 스크립트를 이 브랜치에서 제거
 
 ## 취소 요청 뒤 capture 경쟁 정정
 
@@ -123,7 +131,7 @@
 - 검증 1: `PaymentCaptureCancellationFenceTest` 단위 2건, `CheckoutCancelWithoutAttemptIntegrationTest`
 - 검증 2: `CheckoutCaptureFencePostgresIntegrationTest` PostgreSQL 18.6 Testcontainers 롤백·행 잠금 2건
 - 검증 3: `CheckoutBehaviorTest`, 마이그레이션, `ModuleBoundaryTest` 통과
-- 미검증: 실제 PayPal 경쟁 재현
+- `설계상 제외`: 실제 PayPal 경쟁 재현(단위·PostgreSQL 통합 테스트 3종이 남는 근거)
 
 ## 실제 결제 경로 장애 주입
 
@@ -176,7 +184,7 @@
 - PayPal Sandbox TLS: 인증서 검증 유지, HTTP 403
 - downstream 250ms toxic: 528ms
 - PostgreSQL `reset_peer`: 테스트 클라이언트 연결 종료
-- smoke 범위: proxy wiring만, app transaction·capture 복구 미검증
+- smoke 범위: proxy wiring만, app transaction·capture 복구는 `설계상 제외`(EXP-043 rollback 시험이 대체 근거)
 - transaction rollback: EXP-043 `pg_terminate_backend` 시험이 별도 검증
 - capture-only fault 결과: 아래 절
 
@@ -251,7 +259,7 @@ REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 - 한계: 9건만으로 capture POST 장애 복구 주장 0건, 아래 capture-only 실험에서 별도 검증
 - 수렴 시간 편차: 복구 worker 첫 재시도 지연·backoff(첫 건 30s대 패턴)
 - 표본: 조건당 3건, 분포 판단 불가
-- 응답 유실 조건 상품 조회 p95: 143ms, 단일 실행, 원인 분리 미확인(실험 프로세스 CPU, 연결 점유 등)
+- 응답 유실 조건 상품 조회 p95: 143ms, 단일 실행, 원인 분리는 `가정`(실험 프로세스 CPU, 연결 점유 후보)
 
 ### PostgreSQL commit boundary (2026-11-22)
 
@@ -266,7 +274,7 @@ REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 
 - 반복: focused Testcontainers test 3회, 시나리오별 3/3, partial state 0건
 - 관측 상세: parent 1, child 1 이미 존재, 같은 request key idempotent replay 후에도 각각 1행
-- 범위: 시나리오당 transaction 1건, 동시 부하·처리율 미측정
+- 범위: 시나리오당 transaction 1건, 동시 부하·처리율은 `설계상 제외`(commit 경계 단건 시험)
 - 성격: transport 경계 commit-ack ambiguity와 rollback 증거
 - settlement service 경계: EXP-043 별도 검증
 - 테스트 DB, container: ephemeral, production DB, compose 영향 0건
@@ -344,9 +352,9 @@ REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 - 미수집: 처리율, 실패 상태 코드별 분포, 커넥션 active/pending 시계열
 - 2026-11-20 catalog/order matrix: 별도 warmup·무작위 순서 없이 조건별 3회 순차
 - 2026-11-22, capture matrix: 측정별 fault-free capture warmup 후 조건별 3회 순차
-- 한계: 조건 순서 무작위화 0건, 다른 프로세스·cache 영향 배제 미확인
+- 한계: 조건 순서 무작위화 0건, 다른 프로세스·cache 영향 배제는 `설계상 제외`
 - 자격 증명: 사용자 허가 Aside 세션에서 확보, git 제외 `.env로컬 산출물` 보관, 출력·commit 0건
-- BOK ECOS 키: 미확인, FX 스냅샷만 `SYNTHETIC_FIXTURE`
+- BOK ECOS 키: `운영 게이트`(외부 키 필요, 수용 기준은 실환율 스냅샷 일치, 차단 대상은 FX 금액 주장). 현재 FX 스냅샷은 `SYNTHETIC_FIXTURE`
 - 2026-11-20 order-lookup matrix: capture POST fault 0건
 - 초기 cold TLS reset/latency: provider capture 0/5, post-commit response loss 증거 아님
 - worker-disabled warmed response-loss: 3/3 PayPal capture 1건 대 ATLAS `PAYMENT_UNKNOWN`/journal 0

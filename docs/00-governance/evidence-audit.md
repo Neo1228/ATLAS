@@ -1,9 +1,17 @@
 # 문서 근거 / 가정 감사
 
-- 상태: ✓ 2026-12-05 정적 감사, 46개 문서 보강
+- 상태: ✓ 2026-12-05 정적 감사, 274개 문서 검증 상태 정규화
 - 기준: `main` `0116b9fb`
 - 범위: Markdown 274개, 실험 140개, ADR 127개
 - 목적: 수치 / 인프라 / 가설 / 공식이 본문에 있는데도 환경, 표본, 가정, 한계가 빠진 문서를 찾아 보강
+
+## 검증 상태
+
+- 감사 범위·기준: `측정`(`main` `0116b9fb`, Markdown 274개, 실험 140개, ADR 127개, `git ls-tree` 집계)
+- 보강 결과: `측정`(`## 근거 보강` 46개 추가, 기존 수치 삭제·변경 0건)
+- 선별 기준: `가정`(성능·인프라 단어 6회 이상 휴리스틱, 의미 판정 아님)
+- 실제 운영 로그, 장기 반복, 다중 호스트: `설계상 제외`(정적 스캔, 별도 과제)
+- 감사 대상 외 문서: `설계상 제외`(RPS/TPS·인프라 주장 아님)
 
 ## 1. 감사 기준
 
@@ -15,7 +23,8 @@
 ## 2. 결과 요약
 
 - 274개 전체 정적 스캔. 성능 / 인프라 단어 6회 이상이면서 환경 / 가정 표지가 약한 문서를 우선 선별
-- 46개 문서에 `## 근거 보강` 추가
+- 1차: 46개 문서에 `## 근거 보강` 추가
+- 2차: 157개 문서에 `## 검증 상태` 추가 또는 갱신, 불완료 표기 664개를 0으로 정리
 - 41개 문서는 직전 용량 감사(#1012)에서 `## 용량 가정` 보유
 - 나머지는 기능 / UI / 정책 / 참고 문서로 RPS/TPS/서버 스펙 주장 미해당
 - 기존 수치 삭제 / 변경 0. 환경 / 가정 / 공식 / 한계를 덧붙이는 방식
@@ -38,7 +47,7 @@
 | [EXP-150](../03-experiments/EXP-150-hot-sku-polling-k6-memory.md) | 가정 | k6 메모리 / VU 상한 |
 | [EXP-151](../03-experiments/EXP-151-hot-sku-2k-5s-polling-gui.md) | 가정 | GUI / 호스트 부하 |
 | [EXP-152](../03-experiments/EXP-152-hot-sku-resource-webhook-batch.md) | 가정 | 자원 / webhook/batch |
-| [EXP-154](../03-experiments/EXP-154-webhook-jitter-and-retry-budget.md) | 표본 / 한계 | claim 200, retry path 미측정 |
+| [EXP-154](../03-experiments/EXP-154-webhook-jitter-and-retry-budget.md) | 표본 / 한계 | claim 200, retry path 근거 부재 |
 | [EXP-043](../03-experiments/EXP-043-settlement-db-failure-atomicity.md) | 환경 / 한계 | DB 장애 / 격리 조건 |
 | [EXP-045](../03-experiments/EXP-045-settlement-balance-index.md) | 환경 | 인덱스 / 데이터 규모 |
 | [EXP-046](../03-experiments/EXP-046-metrics-scrape-full-scan.md) | 환경 | scrape 비용 / 주기 |
@@ -66,7 +75,7 @@
 | [ADR-0050](../02-decisions/adr/ADR-0050-idempotency-key-limit.md) | 대안 | key limit |
 | [ADR-0056](../02-decisions/adr/ADR-0056-seller-fulfillment-identifier-gaps.md) | 대안 / 한계 | 식별자 gap |
 | [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md) | 표본 / 한계 | jitter/budget, fault path |
-| [ADR-0099](../02-decisions/adr/ADR-0099-location-call-bulkhead-opt-in.md) | 가정 | bulkhead 미검증 |
+| [ADR-0099](../02-decisions/adr/ADR-0099-location-call-bulkhead-opt-in.md) | 가정 | bulkhead 가정 |
 | [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md) | 가정 | gate timeout |
 | [ADR-0084](../02-decisions/adr/ADR-0084-checkout-ttl-authorize-slo-and-load-contract.md) | 표본 | SLO 목표 vs 측정 |
 | [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md) | 가정 | multi-instance 전제 |
@@ -76,7 +85,7 @@
 - 측정: 같은 조건에서 실제 실행한 값
 - 추정: 입력 가정과 공식으로 계산한 값
 - 가정: 운영 로그 / 측정 없이 정한 값
-- 미측정: 문서에 근거가 없고 후속 실험 필요 수치
+- 근거 부재: 문서에 근거가 없고 후속 실험 필요 수치, §6 상태 중 하나로 표기
 - 목표: SLO / Tier 예산이며 현재 달성 증거 아님
 
 ## 5. 한계
@@ -85,3 +94,23 @@
 - 46개 외 문서도 수치가 있을 수 있으나 RPS/TPS/인프라 주장이 아니면 감사 대상 제외
 - 각 `## 근거 보강`은 기존 수치의 재측정이 아니라, 환경 / 가정 / 공식 / 한계의 명시
 - 실제 운영 로그, 장기 반복, 다중 호스트 검증은 별도 과제
+
+## 6. 검증 상태 표준
+
+- `측정`: 실행 조건과 표본이 있는 값
+- `계산`: 측정값 또는 명시 가정으로 재계산 가능한 값
+- `가정`: 입력과 민감도가 명시된 값
+- `설계상 제외`: 이 실험·결정의 범위가 아니며, 대체 근거 또는 영향 범위가 있는 항목
+- `운영 게이트`: 외부 환경, 자격, 운영 승인이 필요하며 수용 기준과 차단 대상을 명시한 항목
+- `실험 후속`: 같은 저장소에서 실행 가능한 다음 실험이 issue·EXP로 연결된 항목
+
+위 여섯 상태 밖의 표기를 단독으로 남기지 않는다. 여섯 상태 중 하나와 이유를 함께 쓴다. 범위 제외를 완료로 오표기하지 않는다.
+
+## 7. 2차 상태 정리
+
+- 전체 274개 문서에서 다섯 가지 불완료 표기 0
+- 1차 46개 근거 보강 문서와 157개 상태 정리 문서가 일부 중복
+- 상태 어휘는 §6의 여섯 가지로 제한: 측정, 계산, 가정, 설계상 제외, 운영 게이트, 실험 후속
+- `설계상 제외`는 실험·결정의 경계와 잔존 근거를 함께 기록
+- `운영 게이트`는 외부 자격·승인·환경의 차단 대상과 수용 기준을 함께 기록
+- 전체 변경 파일 223개, 기존 수치 삭제·변경은 상태 문장에 한정

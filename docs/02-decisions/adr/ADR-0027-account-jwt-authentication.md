@@ -17,7 +17,7 @@ ADR-0027 결정 전 baseline:
 - Seller: UUID만 보유
 - Buyer account, password, login
 - role, ownership relation: 미구현
-- JWT 발급만 추가해도 요청 경로의 타인 ID 미검증 시 IDOR 잔존
+- JWT 발급만 추가해도 요청 경로의 타인 ID 검증 부재 시 IDOR 잔존
 
 ## 결정
 
@@ -200,3 +200,11 @@ sequenceDiagram
   - refresh-family/MFA challenge revoke, stale-password login
   - MFA challenge, recovery-code 소비
 - PostgreSQL migration, 실제 transaction 경합 검증: Testcontainers 통합 테스트 대상
+
+## 검증 상태
+
+- `측정`: Unit tests(token replay, expiry, refresh-family/MFA revoke), PostgreSQL 통합 검증
+- `계산`: 동일 HTTP status/body 반환, action delivery timing 평준화 미제공
+- `설계상 제외`: 상수 시간 비노출 주장(측정 근거 0건)
+- `운영 게이트`: 외부 SMTP 전달, 운영 signing-key rotation(ADR-0093 Live gate)
+- `가정`: 타인 ID 검증 부재 시 IDOR 잔존

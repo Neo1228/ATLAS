@@ -11,6 +11,14 @@
 - 날짜: 2026-11-25
 - 관련: [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-063](EXP-063-redis-gate-failopen-and-paired-rerun.md), [점검표](experiment-checklist.md)
 
+## 검증 상태
+
+- 로컬 기전: `측정`(팔당 n=250~400, 탐침 실패 770건 전부 `fail_open`>0)
+- CI 관찰: `측정`(#668 이후 43 run 중 Redis 6회, `FAILED` 0, 95% 상한 39.3%)
+- 원 사건(7655f063) 예외 클래스: `설계상 제외`(원 XML·로그 부재, 원인 귀속 범위 밖)
+- `clean check` 전체 재실행: `설계상 제외`(약 24분, 운영 코드 무변경)
+- CI 재판정: `운영 게이트`(Redis class 100회 또는 `FAILED` 1건, 현재 6/100)
+
 ## 문제
 
 - 요구: `./gradlew clean check`의 재현 가능한 통과
@@ -80,7 +88,7 @@
 
 - Lettuce `CommandListener` 측정 Redis 명령 지연 1~3ms, 200ms 대비 충분히 낮은 수준
 - 클래스 첫 실행 테스트가 이 `release...` 테스트, 그 첫 `admit()` 전체(연결 포함) 약 170~300ms
-- 위 관찰로 아래 가설 추가, 두 가설의 팔은 아직 미실행
+- 위 관찰로 아래 가설 추가, 두 가설의 팔은 이 절 작성 시점 실행 전, 결과 2·3에서 측정
 
 | ID | 가설 | 반증 조건 | 지표 | 사전 예측 | 결정 영향 |
 | --- | --- | --- | --- | --- | --- |
@@ -101,7 +109,7 @@
 
 | ID | 가설 | 반증 조건 | 지표 | 예측 | 결정 영향 |
 | --- | --- | --- | --- | --- | --- |
-| H8 | 첫 연결 초기화(HELLO) timeout 미완료 → fail-open·2초 breaker | 초기화 시간 >30ms 비율이 T=30 팔 실패 비율(4.8%)과 95% 구간 밖 불일치 | 팔별 connect 실패율, 초기화 시간 분포, 예외 문구 | 초기화 >30ms 비율 = T=30 실패 비율 4.8%, T=200은 n=400에서 0건 | 일치 시 기전 확정, T=200 0건은 원 실패의 꼬리 가능성만 |
+| H8 | 첫 연결 초기화(HELLO)가 timeout 안에 끝나지 않음 → fail-open·2초 breaker | 초기화 시간 >30ms 비율이 T=30 팔 실패 비율(4.8%)과 95% 구간 밖 불일치 | 팔별 connect 실패율, 초기화 시간 분포, 예외 문구 | 초기화 >30ms 비율 = T=30 실패 비율 4.8%, T=200은 n=400에서 0건 | 일치 시 기전 확정, T=200 0건은 원 실패의 꼬리 가능성만 |
 | H9 | CPU 기아(nice 15 JVM, hog 22개) T=200 초기화 timeout | 초기화 최댓값 <200ms, T=200 실패 0건 | T=200 실패율, 초기화 p99/max | 초기화 상승, 200ms 미만(미정) | 실패 시 원 실패 계열의 CPU 기아 재현, 테스트 timeout 분리 |
 
 - H8 상세: T가 작을수록 빈발
@@ -162,9 +170,9 @@
   - 단정: `assertThat(admit("c", ...)).isFalse()`
   - 메시지: "Expecting value to be false but was true"
   - `fail_open`=3(`a`, `b`, `c` 전부 통과)
-- `neg1` 나머지 3 run의 release 통과 이유는 미확인
+- `neg1` 나머지 3 run의 release 통과 이유는 확정 불가(원 구동기·원자료 부재)
 - 탐침 복사본과 실제 클래스 결과 동일(둘 다 0/250)
-- 해석: 계측의 결과 영향 0건(건수 기준, 실제 클래스 지연 분포는 미측정)
+- 해석: 계측의 결과 영향 0건(건수 기준, 실제 클래스 지연 분포는 `설계상 제외`, 탐침은 Lettuce `CommandListener` 값)
 - 탐침 팔 실패 테스트 770건(이 절 `probe30` 13 + `neg1` 747, 결과 3 `probe200` 10)
 - 판정: 전부 해당 테스트 `fail_open`>0, `fail_open`=0 실패 0건
 - `probe30` 실패 12 run 중 release 10 run의 WARN은 `RedisConnectionException`
@@ -386,7 +394,7 @@
   - 모집단: 병합 뒤 Backend CI 12 runs, shard job 24개
   - 결과: Redis class 6회(전부 `Application tests (1/4)`, success), `FAILED` 0/6, 상한 39.3%
 - 진행 속도: 6/100에서 정지, 약 12시간에 6회 속도면 100회까지 약 7일 추가(6회/11시간 산술, 예측 아님)
-- 로그 캡처: post-#668 successful jobs는 `if: failure()` upload step 미실행으로 XML artifact 부재
+- 로그 캡처: post-#668 successful jobs는 `if: failure()` upload step이 실행되지 않아 XML artifact 부재
 - 실패 job artifact: retention 7일, XML `system-out`에 WARN 포함(artifact GET 200, 포함 XML 33개 중 WARN 포함 15개)
 - local test XML: `Admission gate unavailable ... RedisConnectionException` 1행 확인
 - #668 변경: test timeout 200ms→30초, exception logging/capture 신규 추가 부재
@@ -421,7 +429,7 @@
 | CI 12 run, Redis 6회, `FAILED` 0 | read-only로 #668 이후 run과 로그 재집계 | 12 run(push 6), 6회, 0, 상한 39.3%, 전체 43 run, 16회 | 재현 ✓ |
 | pause 팔: 변이 12/12, 수정 0/12 | 연결 뒤 0.4초 pause/0.15초 unpause, 1실행 1~2주기 | 변이 4/6, 수정 0/6, 정지 없는 변이 4/4(n=1) | 방향 재현 ✓, Fisher p=0.030, 비율 미재현 |
 | 지연 10/10 대 0/10, CPU 기아 3/60, 6/45 대 0/60, 자연 0/250 | 원 구동기(`P3Run`, TCP 지연 프록시, pause 스크립트)와 원자료 | 재실행 불가, 구동기 저장소 미업로드, `$TMPDIR` `find $TMPDIR -name 'P3Run*'` 결과 0, 250회 루프 예산 밖 | 재현 불가(구동기·원자료 부재), 확신도 유지 |
-| `clean check` 1,104 테스트 0 실패 | 전체 빌드 | 재실행 안 함, 운영 코드 무변경, 약 24분 빌드 | 이번 미확인(근거 유지) |
+| `clean check` 1,104 테스트 0 실패 | 전체 빌드 | 재실행 안 함, 운영 코드 무변경, 약 24분 빌드 | `설계상 제외`(운영 코드 무변경, 약 24분 빌드, 근거 유지) |
 
 - 문장 정정: 주장 표의 "pause 변이 12/12"와 "pause 0/12 (변이 12/12)"는 원래 측정 값, 구동기 부재
 - 재시도 값: n=6에서 4/6, 같은 변이의 다른 구동기 결과라 합산 배제

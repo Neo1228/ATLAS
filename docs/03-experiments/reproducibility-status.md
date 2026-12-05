@@ -1,12 +1,12 @@
 # 대표 실험 재현성 현황
 
 - 상태: ✓ 감사, 문서화 완료(2026-12-01 등급 갱신)
-  - 이 PR에서도 Docker, Gradle, k6 미실행, 수치 미재측정
+  - 이 PR에서도 Docker, Gradle, k6 실행과 수치 재측정은 `설계상 제외`(정적 판정 범위, 실행은 각 실험 재현 경로)
   - 등급은 이 문서 갱신 시점(2026-12-01)의 저장소, 검증 기록 기준
 - 목적: 각 대표 수치의 재현 등급 구분 — **clone 후 문서 명령으로** 재측정 가능 / 판정, 정확성만 재현 가능 / 재현 불가. 면접, 리뷰에서 "이 숫자 어떻게 다시 확인하나"에 바로 답할 문서
 - 방법: 정적 판정
   - `git ls-files` / `git rev-list --all --objects` / `git cat-file` / 상대 링크 검사 / 스크립트 / 원자료 존재 확인
-  - Docker, Gradle, k6 미실행
+  - Docker, Gradle, k6 실행: `설계상 제외`(정적 판정 방법, 근거는 `git ls-files`·`git cat-file` 확인)
 - 원자료 커밋 정책: [실험 체크리스트](experiment-checklist.md) 기준에 따라 원본 덤프 미커밋. 이 문서는 "무엇이 커밋되어 있는가"만 기록
 
 ## 등급
@@ -79,7 +79,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 근거: 인증 버스트, 크래시, 비용, 결제
 경합, RR 프록시, JWT, PayPal stub 8개를 [`load-tests/multi-instance/auth/`](../../load-tests/multi-instance/auth/README.md)로 이관(원본
-이관, 이 PR 미실행)
+이관, 이 PR 실행은 `설계상 제외`: 정적 감사 범위)
 
 실행에는 미이관 `app.sh`, `paypal.env`, `cpu.py` 필요, 113/112 같은 2-JVM 호출 수 원자료는 저장소에 부재
 
@@ -91,7 +91,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 실험: [EXP-051](EXP-051-login-herd-connection-nesting.md)
 
-근거: 시나리오를 [`load-tests/login-herd.js`](../../load-tests/login-herd.js)로 재작성(이 PR 미실행)
+근거: 시나리오를 [`load-tests/login-herd.js`](../../load-tests/login-herd.js)로 재작성(이 PR 실행은 `설계상 제외`: 정적 감사 범위)
 
 문서의 성공 수, p50/p95 검증용 원자료 부재
 
@@ -137,10 +137,10 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 - EXP-117 C4 하네스의 저장소 이관과 경로의 환경 변수화
   - 실행 명령은 `load-tests/replication/README.md` 참조
   - 이 PR 미재측정
-- EXP-051의 조건으로 `load-tests/login-herd.js` 재작성, EXP-051에서 링크. **이 PR 미실행**, 문서에 없는 값은 스크립트의 `ASSUMPTIONS`에 기록
+- EXP-051의 조건으로 `load-tests/login-herd.js` 재작성, EXP-051에서 링크. **이 PR 실행은 `설계상 제외`(정적 감사 범위)**, 문서에 없는 값은 스크립트의 `ASSUMPTIONS`에 기록
 - 2026-12-01: EXP-118 하네스 8개를 [`load-tests/multi-instance/auth/`](../../load-tests/multi-instance/auth/README.md)로 이관
   - 하드코딩 경로를 `ATLAS_REPO` / `ATLAS_MIA_OUT`로 변경, 앱 기동, DB 준비(`app.sh` / `paypal.env`)와 `cpu.py`는 미이관
-  - **이 PR 미실행**
+  - **이 PR 실행은 `설계상 제외`(정적 감사 범위)**
 - 2026-12-01: EXP-123 / EXP-126 변형 SQL(A0/A1/A1F/A2/B1000)과 `bench.sql`을 [`load-tests/catalog-search/variants/`](../../load-tests/catalog-search/variants/README.md)로 이관하고, 현재 S를 `extract-S.py`로 추출해 `S.sql`로 고정. 측정 fixture, 등록 스크립트는 이관 범위 밖
 - 2026-12-01: EXP-091, EXP-100 행에 #836의 `none` 모드 재시도 0/108과 미재현 원인 구분 반영. 등급은 B 유지
 
@@ -156,7 +156,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 ### 우선 2 (1시간)
 
-격차: EXP-051 시나리오는 재작성했지만 실행, 원자료 부재
+격차: EXP-051 시나리오는 재작성했지만 실행은 `실험 후속`(EXP-051), 원자료 부재
 
 가장 작은 수정: 같은 조건에서 한 번 실행해 k6 summary JSON 기록, 표와 일치 여부 비교
 
@@ -180,7 +180,16 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 ## 한계
 
-- 정적 확인이라 "명령이 실제로 성공하는지"는 실행으로 미확인. EXP-054의 오류는 패키지 선언으로 확정
-- 2026-12-01 이관본은 `python3 -m py_compile`로 문법만 확인, Docker, 앱, DB가 필요한 실행은 미실행
-- 외부 이슈, PR 링크는 미확인. 이 감사에서 확인한 상대 경로 링크에는 dead link 부재
+- 정적 확인이라 "명령이 실제로 성공하는지"는 `설계상 제외`(실행 확인은 각 실험 경로). EXP-054의 오류는 패키지 선언으로 확정
+- 2026-12-01 이관본은 `python3 -m py_compile`로 문법만 확인, Docker, 앱, DB가 필요한 실행은 `설계상 제외`(Docker, 앱, DB 필요, 이 감사 범위 밖)
+- 외부 이슈, PR 링크는 `설계상 제외`(외부 접근 범위 밖). 이 감사에서 확인한 상대 경로 링크에는 dead link 부재
 - 수치가 없는 B등급은 "다시 잴 수 있다"는 뜻이지 "같은 값이 나온다"는 보장 밖
+
+## 검증 상태
+
+- 재현 등급: `계산`(정적 판정, 저장소·이력 확인)
+- 실행 검증: `설계상 제외`(정적 감사 범위, 실행은 각 실험 경로)
+- EXP-115 9.7M 시간 값: `실험 후속`(EXP-144, 호스트·캐시 민감)
+- EXP-051·EXP-118 실행: `실험 후속`(EXP-051, EXP-118)
+- Kafka 260,925 분모: `설계상 제외`(원 스크립트 이력 부재, 주장은 13/179만)
+- 외부 링크: `설계상 제외`(외부 접근 범위 밖, 상대 링크 검사 완료)

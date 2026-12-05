@@ -11,7 +11,7 @@
 
 - [EXP-064](EXP-064-location-fault-convergence.md): location 쪽 장애(요청 유실, 응답 유실, 503)만
 - order DB 쪽 장애 선행 확인: [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md) 커밋 경계 단일 쿼리, [EXP-053](EXP-053-inventory-location-failure-load.md) JVM 재시작 1회
-- 미확인: 연결 반복 단절 중 다중 workflow 동시 진행 여부
+- `설계상 제외`: 연결 반복 단절 중 다중 workflow 동시 진행 여부(단일 workflow 조건)
 
 ## 환경과 방법
 
@@ -80,7 +80,7 @@
 
 - 기본 lease 측정: 조건별 n=1, 복구 대기 상한 120초
 - 복구 시간: lease 길이에 거의 비례
-- 비교 범위: lease 6초·30초 두 값만, 중간 값 미측정
+- 비교 범위: lease 6초·30초 두 값만, 중간 값은 `설계상 제외`(복구 시간이 lease 길이에 비례한다는 두 점 근거)
 
 ## 근거 보강
 
@@ -96,6 +96,14 @@
   - location = 메모리 모델, 실제 `InventoryReservationServiceImpl` 동작은 코드 열람 기반 일치로 검증 배제
 - 신규 결함: 미발견, 결함 부재 증거 배제
 
+## 검증 상태
+
+- `측정`: 주문 80건, 재고 40, 12스레드, 조건별 n=1, lease 6초·30초 복구 4,459ms와 28,777ms
+- `계산`: `lease/2 > connect + read + 1s` 검증식, 복구시간/lease 비율 0.74·0.96
+- `가정`: Toxiproxy `enabled=false` = 열린 연결 전체 단절, PostgreSQL 계속 가동
+- `가정`: 결과 불명 트랜잭션의 실제 커밋 여부는 미구분
+- `설계상 제외`: lease 중간 값, 다중 workflow 동시 진행, PostgreSQL 재기동·WAL 재생
+
 ## 코드를 올리지 않은 이유
 
 - Testcontainers 2개(PostgreSQL, Toxiproxy) 추가 기동, DB 단절 타이밍 의존으로 CI 불안정 가능성
@@ -109,7 +117,7 @@
 | 필요 | 도구 | 현재 상태 |
 | --- | --- | --- |
 | TCP 수준 연결 끊김, 지연 | Toxiproxy 2.12.0 | 사용 중([EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), 이 실험), 상세 아래 |
-| 컨테이너 kill, pause, stop, rm, 지연, 손실(netem), CPU, 메모리 스트레스 | Pumba(`alexei-led/pumba`) | 미설치·미실행, 상세 아래 |
+| 컨테이너 kill, pause, stop, rm, 지연, 손실(netem), CPU, 메모리 스트레스 | Pumba(`alexei-led/pumba`) | 설치·실행 0건, 절차 확인만, 상세 아래 |
 | Kubernetes 장애 주입 | Chaos Mesh | 대상 배제(Kubernetes 미사용), 일반 지식 근거 |
 | 스레드 덤프, JFR | `jcmd`, `jstack`, `jfr`, `jhsdb`(JDK 25.0.5.1 포함) | 사용 가능 확인, hang 미관찰로 미사용 |
 
@@ -118,7 +126,7 @@
 - Pumba 확인 범위: Colima Docker VM 특권 컨테이너(`alpine` + `iproute2`)의 `tc qdisc add dev lo root netem delay 1ms` 성공까지만
 - Chaos Mesh: Kubernetes 전용, 이 세션 재확인 없는 일반 지식
 - `jcmd`/`jstack`/`jfr`/`jhsdb`: 이번 실험 hang 미관찰로 실제 미사용
-- hang 관찰 시 절차(미실행 계획)
+- hang 관찰 시 절차(실행 계획, 이번 조건에서는 미해당)
   - 테스트 JVM 설정 시간 초과 시 `jcmd <pid> Thread.print` 스레드 덤프 5초 간격 3회
   - 풀 고갈 시 `Hikari` 메트릭(active, pending) 병기
   - 도구 추가: 절차 필요 상황 전까지 배제
