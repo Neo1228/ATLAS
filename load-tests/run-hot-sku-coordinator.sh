@@ -30,8 +30,14 @@ poll="${POLL:-0}"
 poll_interval_ms="${POLL_INTERVAL_MS:-1000}"
 poll_timeout_ms="${POLL_TIMEOUT_MS:-30000}"
 max_vus="${MAX_VUS:-3000}"
-# 5초 polling은 admitted 1,000 workflow가 약 5,000 VU를 점유한다. k6 3g 메모리에서는 VU가
-# 1,400 수준에서 막혀 dropped가 커지므로 polling 실행의 기본 메모리를 6g로 올린다.
+# polling 동시 VU = admitted rate × poll interval(Little's law). stock 1,000이 burst로 모두
+# admit되면 최대 1,000 VU가 5초 동안 점유된다. generator 2개면 500씩이므로 600을 preallocate한다.
+# 300이면 2,000/s에서 active VU가 부족해 dropped가 발생한다(EXP-152).
+pre_vus="${PRE_VUS:-}"
+if [[ "$poll" == "1" && -z "$pre_vus" ]]; then
+  pre_vus=600
+fi
+# polling 실행의 기본 k6 메모리는 6g다. 1g에서는 VU 스케줄링이 무너져 dropped가 급증했다.
 if [[ "$poll" == "1" && -z "${K6_MEM_LIMIT:-}" ]]; then
   export K6_MEM_LIMIT=6g
 fi
@@ -201,7 +207,7 @@ run_k6() {
     -e STOCK="$stock" -e SUMMARY_FILE="/results/$summary" \
     -e GENERATOR_ID="$generator" \
     -e POLL="$poll" -e POLL_INTERVAL_MS="$poll_interval_ms" -e POLL_TIMEOUT_MS="$poll_timeout_ms" \
-    -e MAX_VUS="$max_vus" \
+    -e MAX_VUS="$max_vus" -e PRE_VUS="$pre_vus" -e CALLBACK_URL="${CALLBACK_URL:-}" \
     -e COORDINATOR_URLS="$coordinator_urls" \
     k6 run /scenario.js >"$log" 2>&1 || true
   # k6가 요약 없이 끝날 때 원인을 남긴다. OOM으로 죽으면 OOMKilled=true, ExitCode=137이다.
