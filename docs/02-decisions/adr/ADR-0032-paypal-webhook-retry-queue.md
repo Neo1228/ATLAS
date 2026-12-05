@@ -168,3 +168,13 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 미완료 PE
 - 격차: 동시 재시도로 인한 thundering herd, 전체 재시도량 상한 부재
 - 목표: full jitter, `retry_budget ≤ 0.1`, webhook p95 ≤60초. EXP-153 p95 50.58초로 경계 근접
 - 코드 변경 전 실험: jitter 분포, retry budget 초과율, 1,000건 drain 시간
+
+## 구현과 재측정 (2026-12-05)
+
+- full jitter: `random(0, min(60s, 1s × 2^(attempt-1)))`
+- retry budget: `max(1, ceil(claimed × 0.1))`. 초과분은 `defer`로 1초 뒤 재시도, attempts 증가 0
+- claim size: 20 → 200
+- 2,000/s sink 200 측정: outbox 1,000 전부 DELIVERED, delivery p95 **1.24초**, attempts 0
+- 이전 EXP-153 p95 50.58초. 개선 원인은 claim size 200이지 jitter 효과 미해당
+- retry, jitter, budget 경로는 단위 테스트로만 확인했고, fault sink end-to-end 측정은 미실행
+- 상세: [EXP-154](../../03-experiments/EXP-154-webhook-jitter-and-retry-budget.md)
