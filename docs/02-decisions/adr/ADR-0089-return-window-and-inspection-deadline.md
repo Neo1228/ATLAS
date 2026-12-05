@@ -139,7 +139,10 @@
 - 경계 동시 경합 / 롤백 드릴: `측정`(n=30)
 - 영구 시험: `측정`(`ReturnPolicyTest`, `OrderReturnWindowIntegrationTest` — 경계 -1초, 정확히, +1초, HTTP 409, 같은 key 재전송)
 - 7일, 5영업일, 공휴일: `가정`(외부 정책 근거, 공휴일 달력 부재)
-- 분할 출고, REQUESTED 기간, gauge 알림: `설계상 제외`(별도 이슈, 운영 규칙 범위)
+- 분할 출고: `측정`(`OrderReturnWindowIntegrationTest` — 출고별 기간 판정, 혼합 요청 전체 거절)
+- REQUESTED 기간 미적용: `측정`(같은 시험 — 기간 경과 뒤에도 수령·검수 지속)
+- gauge 값·갱신: `측정`(같은 시험 — `inspection_overdue_count` 0에서 2, 1)
+- gauge 알림 전달, 임계값, 확인 주체: `설계상 제외`(Prometheus 알림 규칙 부재, 운영 규칙 범위)
 
 ## 위험과 감지
 
