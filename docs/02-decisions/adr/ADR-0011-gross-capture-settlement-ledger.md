@@ -55,3 +55,12 @@ Internal ledger는 확인된 capture/refund 기록. Provider/bank statement reco
 - [D-066](../../00-governance/decision-log.md), [Q-006](../../01-requirements/requirements-index.md#assumptions-and-open-questions), [Issue #115](https://github.com/Neo1228/ATLAS/issues/115)
 - [ADR-0008: Catalog, Cart, Order 경계](ADR-0008-catalog-cart-order-boundaries.md)
 - [D-056: UUIDv7 식별자](../../00-governance/decision-log.md)
+
+## 근거 보강
+
+- **주장**: 확인된 `CAPTURED` PaymentAttempt마다 append-only 이중기입 원장 1쌍, 차변 `PSP_CLEARING`과 대변 `SELLER_PAYABLE`의 금액은 같은 gross, 원천 키 `attemptId`로 replay no-op
+- **측정 환경/표본**: 미측정; 원장 행 수, capture 처리량, transaction lock 시간, 대량 replay 표본 기록 부재; 근거는 unique constraint와 transaction 단위 integration test
+- **가정/가설**: capture gross가 해당 OrderItem snapshot 합계와 일치하고 단일 통화 KRW만 존재한다는 전제; Cart checkout은 BuyerCheckout gross 1회 기록과 Seller별 allocation 합계 일치 가정
+- **공식/재계산**: confirmed capture 1건당 entry 2건(`PSP_CLEARING` 차변 gross + `SELLER_PAYABLE` 대변 gross), Cart는 Σ Seller allocation = checkout gross; 수치 표본 / 재계산 대상 부재
+- **신뢰도/한계**: 계약 / 테스트 근거; PSP 실제 정산 완료, 수수료 / 보류금 / 순지급 / 송금, provider refund 실행, 다통화 / 다Seller 정책은 [Q-006](../../01-requirements/requirements-index.md#assumptions-and-open-questions) 미결이며 미구현
+- **정본 링크**: [capacity-claim-register](../capacity-claim-register.md) §5 용량 주장 미등록, [ADR-0008](ADR-0008-catalog-cart-order-boundaries.md), [capacity-model](../capacity-model.md) §6 TPS 별도 산정

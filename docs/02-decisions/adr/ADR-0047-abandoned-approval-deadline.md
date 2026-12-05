@@ -73,3 +73,12 @@
 - 이 결정의 그 앞단, **provider 작업 미시작/미종료 대기 상태** 차단
 - 두 결정의 같은 `payment_recovery_job` 사용
 - 이 결정의 `WAITING_FOR_BUYER` deadline, 재개 경로 추가, stage 구조 불변
+
+## 근거 보강
+
+- **주장**: 승인 대기 진입 시 `approval_expires_at = now + atlas.payment.approval-ttl`(기본 30분) 기록, deadline 경과 `WAITING_FOR_BUYER` job을 bounded batch로 `PENDING` 복귀 후 provider 실제 상태 선조회, 승인 전이면 `VOIDED` 종료와 기존 `APPLY` 경로 이관
+- **측정 환경/표본**: 부하 측정 미수행; 코드 / migration 확인값은 TTL 기본 `PT30M`, batch size 기본 10 / 허용 1–100, poll interval 기본 1초, 부분 인덱스 `ix_payment_attempt_approval_expiry`(`state = 'AUTHORIZATION_PENDING' AND approval_expires_at IS NOT NULL`)
+- **가정/가설**: 30분이 PayPal approval 유효기간보다 짧다는 전제; 실제 provider approval 유효기간 값은 문서 내 미기재 / 미측정, 승인 화면 이탈 분포도 미측정
+- **공식/재계산**: 재개 전이 상한 = batch size ÷ poll interval = 10건 ÷ 1초 = 10건/s(인스턴스당, provider 조회 시간 제외); deadline 없는 대기 행은 `NULLS FIRST`로 즉시 due 처리; V8 주석의 EXP-112 Q9 기록은 50만 행에서 부분 인덱스 이전 호출당 약 9천 블록
+- **신뢰도/한계**: TTL / batch / 인덱스는 코드 / migration 확인, 30분 적정성 / backlog drain 시간 / 대기 건수는 미측정; 배포 시 backfill 기준 `first_enqueued_at + 30분`은 즉시 due 일괄 정리 전제
+- **정본 링크**: [capacity-model](../capacity-model.md) §12 worker와 batch 산정, [capacity-claim-register](../capacity-claim-register.md) §5 용량 주장 미등록, [ADR-0038](ADR-0038-durable-payment-recovery-workflow.md), [ADR-0046](ADR-0046-order-payment-transactional-outbox.md)

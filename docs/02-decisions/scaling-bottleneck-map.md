@@ -237,3 +237,12 @@ node-exporter:
 ### 이 결정의 근거
 
 "측정 없이 성능을 주장하지 않는다"는 규칙([ADR-0045](adr/ADR-0045-connection-cost-measurement.md)) 준수를 위해 **측정 환경 자체도 측정 대상**. 휘발성 콘솔 출력 의존 시 규칙 준수 불가
+
+## 근거 보강
+
+- 주장: 3–5 replica / PostgreSQL 2 vCPU에서 검증된 안전 구간 320 it/s(960 RPS), 640 it/s에서 드롭 68.7%로 붕괴, 병목 순서는 로드밸런서 → PostgreSQL
+- 측정 환경: 단일 호스트 Docker VM 8 CPU/13.5 GiB에 앱 / DB / LB / k6 같은 커널 공유, 2M 상품 합성 데이터, `docker stats` 5초 샘플, replica 재시작 실험은 45초 × 6회 수렴 후 비교
+- 가정/가설: 2M 상품의 실제 접근 분포 가정 부재, hot key / 캐시 적중 분포 미반영, pool 10 최적점은 `max_db_connections=52` 전제 한정
+- 공식/재계산: 연결 예산 `replica 수 × pool ≤ pooler 서버 상한` — 5 × 10 = 50 ≤ 52(96%), 5 × 25 = 125 > 52에서 `maxwait=48`초, 3 × 20 = 60 = `max_connections` 60에서 즉시 붕괴, pool 5 → 10 처리량 205.1 ÷ 127.3 = 1.61배(+61%), p95 4,235 ÷ 1,017 = 4.16배
+- 신뢰도: 측정, 단일 호스트 절대 수치의 운영 전이 불가, 세션 후반 `load average 15.9/11코어` 오염 창과 `purchase_order` 4,520 → 10,934행 증가가 교란 변수, 640 초과 구간 / 4 vCPU / 읽기/쓰기 비중 미측정
+- 링크: [capacity-model.md](capacity-model.md) §3 / §5, [sizing-envelope.md](sizing-envelope.md) §3.2 / §3.4, [external-capacity-review.md](external-capacity-review.md) §4.1, [capacity-claim-register.md](capacity-claim-register.md), [ADR-0045](adr/ADR-0045-connection-cost-measurement.md)

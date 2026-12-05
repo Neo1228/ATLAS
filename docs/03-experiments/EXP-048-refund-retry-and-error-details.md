@@ -86,7 +86,9 @@ assertThat(invalid.getBody().getDetail()).isEqualTo("요청 정보를 확인해 
 
 운영자의 `CONFLICT` 단일 코드로 여러 원인 구분 불가. 개선 방향은 **코드 세분화** — 메시지 노출 대신 `REFUND_PROVIDER_FAILED`, `PAYMENT_ALREADY_SETTLED`처럼 클라이언트 분기 가능 코드 확대. API 계약 변경이라 별도 결정 선행
 
-## 검증
+## 근거 보강
+
+- 주장: 반품 환불 실패의 영구 차단 제거(재시도 가능 실패 비영구화 + `return-<id>-r<n>` 회차 키), 오류 상세 문구는 보안 계약 유지로 미수정; - 측정 환경/표본: 코드 감사 + `OrderRefundLifecycleIntegrationTest` 22 tests / 0 failures, PostgreSQL 18.6 Testcontainers, provider 실패 인위 재현 통합 시나리오 미작성; - 가설: provider 오류를 일시(`PAYMENT_PROVIDER_DISABLED`/`UNAVAILABLE`)와 영구로 이분, 접두사 `-r` 구분자로 `return-<uuid>%` 오매칭 차단; - 공식/재계산: 용량 공식 미해당; 회차 키는 `baseKey + "-r"` 기준 `countByKeyPrefix` 후 `return-<id>-r<n>` 생성, 구분자 미포함 시 기존 반품 테스트 21개 실패로 회귀 확인; - 신뢰도/한계: 단위 / 통합 수준 실측, 실제 provider 실패 E2E 부재, 오류 코드 세분화는 API 계약 결정 선행; - 연결: 재시도 가능/영구 실패 구분은 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.2 재시도; ## 검증
 
 - `OrderRefundLifecycleIntegrationTest`: 22 tests, 0 failures
 - 접두사 충돌 회귀 테스트 포함
