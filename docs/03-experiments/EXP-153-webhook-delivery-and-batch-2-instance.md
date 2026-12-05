@@ -43,6 +43,7 @@
 | 2대 | 각 2 CPU | 1,999.5/s | 0 | 33.0ms | 8.73ms | 142 | 403% 합계 |
 | 2대 2차 | 각 3 CPU | 1,933.8/s | 3,726 | 649.9ms | 99.8ms | 142 | 613% 합계 |
 | 2대 4 CPU | 각 4 CPU | 1,996.2/s | 0 | 1.9ms | 6.19ms | 148 | 648% 합계 (각 3.24 CPU) |
+| 2대 4 CPU + webhook | 각 4 CPU, sink 200 | 1,998.4/s | 40 | 14.8ms | - | - | 591% 합계 (각 2.96 CPU) |
 
 - 2대 각 2 CPU는 dropped 0을 유지했지만 submit p95가 7.46ms에서 33.0ms로 악화. 앱 CPU 합계 403%로 각 인스턴스 2 CPU 한도에 근접, CPU 여유 0
 - 2대 각 3 CPU 2차는 Redis command timeout 4,737건, 503 4,737건으로 오염. 앱 CPU 613%로 VM 10 vCPU 포화
@@ -77,6 +78,7 @@
 - `측정`: outbox 1,000건 delivery p95 50.58초
 - `측정`: `batch-poll.json` 142건(2 CPU), 148건(4 CPU) p95 10 ms 이하
 - `측정`: 2대 각 4 CPU completed 1,996.2/s, dropped 0, submit p95 1.9 ms, app CPU 합계 648%
+- `측정`: 2대 각 4 CPU + webhook completed 1,998.4/s, dropped 40, submit p95 14.8 ms, delivery p95 606.25 ms, PG CPU max 103%
 - `계산`: 2대 각 2 CPU app CPU 합계 403%, submit p95 33 ms
 - `가정`: 각 조건 1회, VM 10 vCPU / 단일 호스트 공유
 - `설계상 제외`: 네트워크 RTT 분리, 2대 각 3 CPU 실행(Redis timeout 오염)
@@ -84,4 +86,4 @@
 ## 다음
 
 1. submit VU와 polling VU를 분리한 k6 시나리오로 자동 계산식 재검증
-2. 2-instance 4 CPU 구성에서 webhook delivery를 동시에 측정
+2. 2-instance 4 CPU + webhook에서 dropped 40의 발생 지점과 PG CPU 103%의 병목 분리
