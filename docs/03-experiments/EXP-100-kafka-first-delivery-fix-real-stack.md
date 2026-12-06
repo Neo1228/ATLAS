@@ -502,3 +502,36 @@ flowchart LR
 
 - 상세: [EXP-143](EXP-143-kafka-real-mode-repro.md) — 하네스, 조건, 재실행 결과, 음성 대조군, load1 한계, 재현 명령
 - 정본 수치: 운영 클래스 재현기 수정 전 11/144, 수정 후 0/144; 실제 스택 BEFORE 2/35, AFTER 0/35
+
+## 2026-12-06 실제 스택 pause20 재확인
+
+- 목적: 모델 재현기(EXP-091)와 별도로, 실제 relay 경로(앱 2대, PostgreSQL 이벤트 로그, lease, Kafka)에서 `pause20`을 다시 확인
+- 하네스: `load-tests/kafka-outage/run-kafka-outage.sh`
+- 조건: `pause20`, `RUNS=3`, `RATE=20`, `RELAY_BATCH_SIZE=500`, broker `docker pause` 20초
+- 스택: 앱 2대, PostgreSQL 18.6, apache/kafka 3.9.1 KRaft
+- 부하: 초당 20 workflow(v1, 1초 뒤 v2), 시행 50초
+- 호스트: `load1` 2~4로 원 캠페인 20~30보다 낮은 저부하 조건
+- 원자료: 저장소 미보관. 집계표만 기록
+
+### 재확인 결과
+
+| 실행 | 위반 | 누락 | 중복 | max copies | redelivered after higher | cursor moved while down | drain s | passed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| run 1 | 0 | 0 | 2 | 2 | 0 | 0 | 0.5 | 통과 |
+| run 2 | 0 | 0 | 8 | 2 | 0 | 0 | 0.5 | 통과 |
+| run 3 | 0 | 0 | 10 | 2 | 5 | 0 | 0.5 | 통과 |
+| 합계 | 0/3 | 0 | 2~10 | 2 | 0~5 | 0 | 0.5 | 3/3 |
+
+- 첫 전달 순서 위반: 0/3. 95% 상한(rule of three) 100%
+- 초기 실행(RELAY_BATCH_SIZE 미지정): `pause20` 3회 중 1회가 장애 중 cursor 300 전진으로 audit `passed=false`, 정본 조건(묶음 500)이 아니어서 표에서 제외
+- 장애 중 cursor 전진: 0으로 실제 스택 relay의 broker 정지 중 이벤트 전진 0건
+
+### 해석
+
+- 확인한 사실: 실제 스택 `pause20` 3회에서 첫 전달 순서 위반 0, 누락 0, 중복 2~10건, `max_copies=2` 정상 재전달 범위
+- 확인한 사실: `redelivered after higher`는 run 3에서 5건, 첫 전달 순서 위반 0, 같은 키의 높은 버전이 낮은 버전보다 작은 offset에 처음 기록된 사례 0건
+- 증명하지 못한 것:
+  - 표본 3회, `load1 2~4`: 원 캠페인 고부하 조건 미재현
+  - BEFORE(수정 전) 팔 교차 비교 0건
+  - 실제 스택 `load1 20~30` 재측정: 미실시
+- 결정: 기존 정본 `BEFORE 2/35`, `AFTER 0/35` 유지. 이 결과는 실제 스택의 저부하 보조 확인으로만 기록
