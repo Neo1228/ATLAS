@@ -100,6 +100,82 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     }
 
     @Override
+    public List<UUID> prepareClaimRejectedRefunds(UUID checkoutId) {
+        if (checkoutId == null) throw invalidRequest("Checkout id is required");
+        return Objects.requireNonNull(transactions.execute(status -> {
+            List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
+            if (children.isEmpty()) throw conflict("Checkout has no seller orders");
+            List<UUID> operations = new ArrayList<>();
+            String key = "claim-rejected:" + checkoutId;
+            for (PurchaseOrder order : children) {
+                if (order.state() != OrderState.INVENTORY_CLAIM_PENDING
+                        || order.reservationWorkflowId() == null) {
+                    throw conflict("Checkout is not awaiting rejected-claim compensation");
+                }
+                List<OrderItem> orderItems = items.findByOrderOrderIdOrderBySkuIdAsc(order.orderId());
+                if (orderItems.isEmpty()) throw conflict("Order has no immutable items");
+                long amount = 0;
+                for (OrderItem item : orderItems) {
+                    if (!order.sellerId().equals(item.sellerId())) {
+                        throw conflict("Order item seller mismatch");
+                    }
+                    amount = Math.addExact(amount, item.lineTotalWon());
+                }
+                refunds.lockIdempotencyKey(order.orderId(), key);
+                RefundRecord reserved = refunds.findByIdempotencyKey(order.orderId(), key).orElse(null);
+                if (reserved == null) {
+                    UUID refundId = refunds.insertRequest(order.orderId(), order.sellerId(), key,
+                            "order:" + order.orderId() + ":claim-rejected:" + checkoutId, amount,
+                            OrderRefundStatus.FULLY_RECORDED, clock.instant().truncatedTo(ChronoUnit.MICROS));
+                    for (OrderItem item : orderItems) {
+                        refunds.insertRequestItem(refundId, item.orderItemId(), item.quantity());
+                    }
+                    reserved = refunds.findByRefundId(refundId)
+                            .orElseThrow(() -> new IllegalStateException("Refund request was not persisted"));
+                } else if (reserved.recordedAmountWon() != amount
+                        || !reserved.sellerId().equals(order.sellerId())) {
+                    throw conflict("Claim-rejected refund facts changed");
+                }
+                OrderRefundPaymentStatus paymentStatus = refunds.paymentStatus(reserved.refundId());
+                // FAILED 환불은 finalizeRefund가 예약을 이미 해제했다. 다시 reserve하면 conflict가 나므로 건너뛴다.
+                if (paymentStatus == OrderRefundPaymentStatus.PENDING
+                        || paymentStatus == OrderRefundPaymentStatus.UNKNOWN) {
+                    settlement.reserveRefund(new SettlementPostingRequest.Refund(
+                            order.orderId(), reserved.refundId(), order.sellerId(), amount));
+                }
+                UUID operationId = refunds.paymentOperationId(reserved.refundId()).orElse(null);
+                if (operationId == null) {
+                    PaymentRefundResponse payment = payments.prepareRefundCheckout(checkoutId,
+                            "order:" + order.orderId() + ":claim-rejected:" + checkoutId, amount);
+                    refunds.linkPaymentOperation(reserved.refundId(), payment.refundOperationId());
+                    operationId = payment.refundOperationId();
+                }
+                operations.add(operationId);
+            }
+            return operations;
+        }));
+    }
+
+    @Override
+    public List<OrderRefundPaymentStatus> claimRejectedRefundStatuses(UUID checkoutId) {
+        if (checkoutId == null) throw invalidRequest("Checkout id is required");
+        String key = "claim-rejected:" + checkoutId;
+        return orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId).stream()
+                .map(order -> refunds.findByIdempotencyKey(order.orderId(), key)
+                        .map(record -> refunds.paymentStatus(record.refundId()))
+                        .orElse(OrderRefundPaymentStatus.PENDING))
+                .toList();
+    }
+
+    @Override
+    public boolean hasClaimRejectedRefund(UUID checkoutId) {
+        if (checkoutId == null) return false;
+        String key = "claim-rejected:" + checkoutId;
+        return orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId).stream()
+                .anyMatch(order -> refunds.findByIdempotencyKey(order.orderId(), key).isPresent());
+    }
+
+    @Override
     public RefundResponse.Refund processInspectedReturnRefund(UUID returnId) {
         return refund(inspectedReturnRequest(returnId), returnId);
     }
@@ -503,39 +579,42 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             if (item == null) throw conflict("Refund item does not belong to order");
             quantitiesBySku.merge(item.skuId(), line.quantity(), Math::addExact);
         }
-        if (order.reservationWorkflowId() != null) {
-            if (restockService.isEmpty()) throw conflict("Remote inventory restock is unavailable for this order");
-            long returnItemCount = returns.countItemsByRefundId(refund.refundId());
-            if (returnItemCount > 0) {
-                List<OrderReturnRepository.ReturnRestockAllocation> sourceAllocations =
-                        returns.findRestockAllocationsByRefundId(refund.refundId());
-                if (sourceAllocations.size() > returnItemCount) {
-                    throw conflict("Return shipment source count is inconsistent");
+        // claim 거절 보상은 재고를 claim한 적이 없으므로 restore/stage를 하지 않는다. PAID 주문만 기존 경로를 탄다.
+        if (order.state() == OrderState.PAID) {
+            if (order.reservationWorkflowId() != null) {
+                if (restockService.isEmpty()) throw conflict("Remote inventory restock is unavailable for this order");
+                long returnItemCount = returns.countItemsByRefundId(refund.refundId());
+                if (returnItemCount > 0) {
+                    List<OrderReturnRepository.ReturnRestockAllocation> sourceAllocations =
+                            returns.findRestockAllocationsByRefundId(refund.refundId());
+                    if (sourceAllocations.size() > returnItemCount) {
+                        throw conflict("Return shipment source count is inconsistent");
+                    }
+                    Map<UUID, Map<String, Integer>> quantitiesByLocation = new HashMap<>();
+                    Map<String, Integer> locatedBySku = new HashMap<>();
+                    sourceAllocations.forEach(source ->
+                            locatedBySku.merge(source.getSkuId(), source.getQuantity(), Math::addExact));
+                    for (var source : sourceAllocations) {
+                        quantitiesByLocation.computeIfAbsent(source.getFulfillmentLocationId(), ignored -> new HashMap<>())
+                                .merge(source.getSkuId(), source.getQuantity(), Math::addExact);
+                    }
+                    Map<String, Integer> unlocated = new HashMap<>();
+                    quantitiesBySku.forEach((sku, quantity) -> {
+                        int missing = quantity - locatedBySku.getOrDefault(sku, 0);
+                        if (missing < 0) throw conflict("Return shipment restock quantity exceeds refund lines");
+                        if (missing > 0) unlocated.put(sku, missing);
+                    });
+                    if (!unlocated.isEmpty()) quantitiesByLocation.put(null, unlocated);
+                    restockService.get().stageAtLocations(refund.refundId(), order.orderId(),
+                            order.reservationWorkflowId(), refund.sellerId(), quantitiesByLocation);
+                } else {
+                    restockService.get().stage(refund.refundId(), order.orderId(), order.reservationWorkflowId(),
+                            refund.sellerId(), quantitiesBySku);
                 }
-                Map<UUID, Map<String, Integer>> quantitiesByLocation = new HashMap<>();
-                Map<String, Integer> locatedBySku = new HashMap<>();
-                sourceAllocations.forEach(source ->
-                        locatedBySku.merge(source.getSkuId(), source.getQuantity(), Math::addExact));
-                for (var source : sourceAllocations) {
-                    quantitiesByLocation.computeIfAbsent(source.getFulfillmentLocationId(), ignored -> new HashMap<>())
-                            .merge(source.getSkuId(), source.getQuantity(), Math::addExact);
-                }
-                Map<String, Integer> unlocated = new HashMap<>();
-                quantitiesBySku.forEach((sku, quantity) -> {
-                    int missing = quantity - locatedBySku.getOrDefault(sku, 0);
-                    if (missing < 0) throw conflict("Return shipment restock quantity exceeds refund lines");
-                    if (missing > 0) unlocated.put(sku, missing);
-                });
-                if (!unlocated.isEmpty()) quantitiesByLocation.put(null, unlocated);
-                restockService.get().stageAtLocations(refund.refundId(), order.orderId(),
-                        order.reservationWorkflowId(), refund.sellerId(), quantitiesByLocation);
             } else {
-                restockService.get().stage(refund.refundId(), order.orderId(), order.reservationWorkflowId(),
-                        refund.sellerId(), quantitiesBySku);
-            }
-        } else {
-            for (Map.Entry<String, Integer> quantity : quantitiesBySku.entrySet()) {
-                inventory.restoreClaimed(order.orderId(), refund.sellerId(), quantity.getKey(), quantity.getValue());
+                for (Map.Entry<String, Integer> quantity : quantitiesBySku.entrySet()) {
+                    inventory.restoreClaimed(order.orderId(), refund.sellerId(), quantity.getKey(), quantity.getValue());
+                }
             }
         }
         settlement.recordRefund(new SettlementPostingRequest.Refund(
