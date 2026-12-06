@@ -173,6 +173,7 @@ public class AccountServiceImpl implements AccountService {
         accounts.updatePassword(token.accountId(), passwords.encode(newPassword), now);
         accounts.revokeAllRefreshFamilies(token.accountId(), now);
         accounts.revokeMfaChallenges(token.accountId(), now);
+        accounts.disableMfa(token.accountId());
         return accounts.findActiveById(token.accountId()).map(AccountPrincipal::email).orElse(null);
     }
 
@@ -230,9 +231,25 @@ public class AccountServiceImpl implements AccountService {
         return new AccountResponse.Login(false, issueTokens(account, false), null);
     }
 
+    /** 내부·테스트 호환 경로. HTTP는 비밀번호 step-up이 있는 두 인자 메서드만 사용한다. */
     @Transactional
     @Override
     public AccountResponse.MfaEnrollment startMfaEnrollment(UUID accountId) {
+        return startMfaEnrollmentInternal(accountId);
+    }
+
+    @Transactional
+    @Override
+    public AccountResponse.MfaEnrollment startMfaEnrollment(UUID accountId, String password) {
+        String passwordHash = accounts.findPasswordHashForClosure(accountId)
+                .orElseThrow(AccountServiceImpl::invalidCredentials);
+        if (password == null || !passwords.matches(password, passwordHash)) {
+            throw invalidCredentials();
+        }
+        return startMfaEnrollmentInternal(accountId);
+    }
+
+    private AccountResponse.MfaEnrollment startMfaEnrollmentInternal(UUID accountId) {
         AccountPrincipal account = accounts.findActiveById(accountId).orElseThrow(AccountServiceImpl::invalidCredentials);
         if (accounts.mfaEnabled(accountId)) throw mfaConflict();
         String secret = new String(SecretGenerator.generate(), StandardCharsets.US_ASCII);

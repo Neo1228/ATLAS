@@ -35,6 +35,7 @@ public interface AccountService {
     AccountResponse.Login login(AccountRequest.Login request, String origin);
 
     AccountResponse.MfaEnrollment startMfaEnrollment(UUID accountId);
+    AccountResponse.MfaEnrollment startMfaEnrollment(UUID accountId, String password);
 
     AccountResponse.MfaRecoveryCodes confirmMfaEnrollment(UUID accountId, String code);
 
