@@ -545,7 +545,7 @@ class PayoutOperatorMakerCheckerIntegrationTest extends PayPalIntegrationTestSup
 
     /** 워커가 결과를 확정하지 못해 사람 검토로 올린 상태를 만든다(provider 호출 없이 outbox와 지급 상태만 같이 옮긴다). */
     private void forceProviderReview(Seeded seeded) {
-        jdbc.update("UPDATE settlement_payout_dispatch_outbox SET status = 'NEEDS_REVIEW' WHERE payout_id = ?", seeded.payoutId());
+        jdbc.update("UPDATE settlement_payout_dispatch_outbox SET status = 'NEEDS_REVIEW', provider_batch_status = 'FAILED', provider_item_status = 'FAILED' WHERE payout_id = ?", seeded.payoutId());
         jdbc.update("UPDATE settlement_payout SET state = 'NEEDS_REVIEW' WHERE payout_id = ?", seeded.payoutId());
     }
 

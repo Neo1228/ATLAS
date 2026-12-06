@@ -10,6 +10,7 @@ import com.atlas.admission.model.CheckoutSlotReleaseReason;
 import com.atlas.admission.service.AdmissionService;
 import com.atlas.catalog.exception.CatalogException;
 import com.atlas.catalog.model.ProductSalesChannel;
+import com.atlas.catalog.service.SellerAccountStanding;
 import com.atlas.catalog.service.SellerSkuService;
 import com.atlas.inventory.model.ReservationStatus;
 import com.atlas.inventory.service.InventoryService;
@@ -44,6 +45,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -69,6 +71,7 @@ public final class OrderServiceImpl implements OrderService {
     private final Duration checkoutWindow;
     private final ExpirySweepPolicy expirySweep;
     private final ExpirySweepLockRepository expirySweepLock;
+    private SellerAccountStanding sellerStanding;
 
     public OrderServiceImpl(PlatformTransactionManager transactionManager, OrderRepository repository,
             OrderItemRepository items, BuyerLockRepository buyerLockRepository,
@@ -162,6 +165,11 @@ public final class OrderServiceImpl implements OrderService {
         return withOrderLock(orderId, () -> submitPaymentLocked(orderId));
     }
 
+    @Autowired(required = false)
+    void setSellerStanding(SellerAccountStanding sellerStanding) {
+        this.sellerStanding = sellerStanding;
+    }
+
     private OrderViewResponse.Order submitPaymentLocked(UUID orderId) {
         PurchaseOrder prepared = transactions.execute(status -> {
             PurchaseOrder order = lockOrder(orderId);
@@ -171,6 +179,9 @@ public final class OrderServiceImpl implements OrderService {
             }
             if (order.state() != OrderState.RESERVED && order.state() != OrderState.PAYMENT_SUBMITTED) {
                 return requireOrder(orderId);
+            }
+            if (sellerStanding != null && sellerStanding.isDisabled(order.sellerId())) {
+                throw new OrderException(OrderException.Code.CONFLICT, "Seller is not accepting orders");
             }
             if (order.source() == OrderSource.CAMPAIGN) {
                 buyerLockRepository.lockBuyer(order.campaignId() + ":" + order.buyerRef());

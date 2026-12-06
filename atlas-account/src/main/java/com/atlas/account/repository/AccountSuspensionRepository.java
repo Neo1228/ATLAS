@@ -57,7 +57,7 @@ public class AccountSuspensionRepository {
         String previous = suspend ? "ACTIVE" : "DISABLED";
         int updated = jdbc.update("""
                 UPDATE user_account SET status = ?, updated_at = ?
-                WHERE account_id = ? AND status = ?
+                WHERE account_id = ? AND status = ? AND closed_at IS NULL
                 """, target, Timestamp.from(now), accountId, previous);
         jdbc.update("""
                 INSERT INTO account_suspension_action (
