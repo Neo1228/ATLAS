@@ -21,10 +21,10 @@
 
 ## 결정
 
-- V40 `product_listing_sort_idx` B-tree의 `product` 생성
+- `V1__baseline.sql`에 `product_listing_sort_idx` B-tree를 `product`에 생성(구 V40 migration은 baseline에 squash)
 - Index key의 query `seller_sort_key`, `product_sort_key` 표현식 순서, collation 동일
 - query order/cursor 계약 유지, PostgreSQL ordered index scan `LIMIT` 도달
-- Seller-scoped listing의 V7 `product_seller_idx` 계속 사용
+- Seller-scoped listing의 baseline `product_seller_idx` 계속 사용
 - Keyword, category, channel, price semantics 유지
 
 ## 대안과 절충
@@ -67,19 +67,19 @@
 - `계산`: 개선 7.8×, 7.6×, 5.2×, index size 9,352 kB
 - `가정`: SQL-only, synthetic, cache-warm, single-session
 - `설계상 제외`: HTTP latency, concurrent workload, production skew, write throughput
-- `측정`: V40 migration integration test와 seller-scope plan 회귀 테스트 통과
+- `측정`: `ProductListingSortIndexIntegrationTest`와 `ProductListingSellerScopePlanIntegrationTest` 통과
 
 ## 후속 수정: seller-scoped 경로 (#307)
 
-- V40 적용 직후 seller-scoped listing의 같은 query 공유 문제
+- index 적용 직후 seller-scoped listing의 같은 query 공유 문제
 - seller scope `seller_sort_key` 상수, `ORDER BY p.seller_sort_key, p.product_sort_key` 잔존
-- leading key `seller_sort_key` V40 index, `seller_id = ?` equality 결합 불가
+- leading key `seller_sort_key` baseline index, `seller_id = ?` equality 결합 불가
 - 로컬 합성 측정(100 seller, 100k Product, warm cache, first page)
 
 | seller-scoped first page | plan | time |
 | --- | --- | ---: |
-| V40 이전 | `product_seller_idx` + Sort | 2.469 ms |
-| V40 적용 후 | `product_listing_sort_idx` ordered scan | 21.008 ms |
+| index 이전 | `product_seller_idx` + Sort | 2.469 ms |
+| index 적용 후 | `product_listing_sort_idx` ordered scan | 21.008 ms |
 | 조건부 `ORDER BY` 적용 | `product_seller_idx` + Sort | 1.929 ms |
 
 - 수정: seller scope 상수 seller key의 `ORDER BY` 제거
@@ -89,12 +89,12 @@ ORDER BY CASE WHEN CAST(:sellerId AS uuid) IS NOT NULL THEN NULL ELSE p.seller_s
          p.product_sort_key
 ```
 
-- seller key 동일 값, 정렬 결과 완전 동일(row-by-row 비교 mismatch 0), global 경로 V40 index 계속 사용
-- 이 수정으로 V40 이점의 global/cross-seller listing 한정, seller 화면 기존 access path 유지
+- seller key 동일 값, 정렬 결과 완전 동일(row-by-row 비교 mismatch 0), global 경로 baseline index 계속 사용
+- 이 수정으로 index 이점의 global/cross-seller listing 한정, seller 화면 기존 access path 유지
 
 ## 검증
 
-- V40 migration integration test: 100k products + online availability, `EXPLAIN` first/cursor pages
+- `ProductListingSortIndexIntegrationTest`: 100k products + online availability, `EXPLAIN` first/cursor pages
   - both `product_listing_sort_idx` 사용, `Sort`/`Seq Scan on product` 회피
 - seller-scope plan 회귀 테스트: seller 경로의 `product_listing_sort_idx`/`Seq Scan` 미사용, 조건부 `ORDER BY` 기존 정렬 동일 검증
 - `CatalogIntegrationTest`, catalog cursor/filter tests의 page order, cursor continuation, price bounds 검증

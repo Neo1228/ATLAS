@@ -58,7 +58,7 @@
   - ① 세부: 멱등 Lua, 확정 건 반환 제외
   - ② 재시드: "승인 후 예약 전" 수량 제외용 pending 계정 추가
   - ③ 거절 메시지: DB 확정 소진과 구분
-  - ④ Redis 미사용 변형(`PrecheckStockAdmissionService`): 품절 음성 캐시(기본 1초)
+  - ④ Redis 미사용 변형(`PrecheckStockAdmissionControl`): 품절 음성 캐시(기본 1초)
 - 짝 반복 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md), 같은 세션, 팔당 n=6)
   - 1,000/s: 잡음 범위 내 동일(처리량 비 중앙값 1.007)
   - 2,000/s: precheck 안정 우위, 기본 gate 후보 precheck 선정
@@ -140,3 +140,7 @@
 - restore 호출 순서: `설계상 제외`(결제 쪽 기록 확인, location 코드 열람 범위 밖)
 - EXP-061 무손실 단언: `추가 검증`(EXP-061 재검증, 후속 작업 2)
 - 외부 출처 본문: `설계상 제외`(접근 불가 3건, 제목 / 요지만 인용)
+
+## 정정
+
+- 정정: 구 `PrecheckStockAdmissionService`는 현재 `PrecheckStockAdmissionControl`

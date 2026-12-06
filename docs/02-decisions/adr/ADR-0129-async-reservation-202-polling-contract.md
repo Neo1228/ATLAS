@@ -32,7 +32,7 @@
 
 - 동기 201 경로의 p99 장기화: admitted 1,000건의 location 처리와 DB 트랜잭션이 HTTP 응답에 결합. 동기 201과 202 polling의 동일 조건 대조 artifact 0건으로 전환 효과는 `추가 검증`
 - EXP-148 clean 2×2 gate 부하(2,000/s offered, 40 threads): 완료 1,928.7/s, dropped 4,026(3.35%), p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%, Hikari pending 0, fail_open 0. 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔은 0건이고 완료와 p95만 충족(`docs/03-experiments/EXP-148-hot-sku-cpu-profile.md:272-284`)
-- async submit 202 + polling 경로 자체의 처리량, dropped, p95, p99 측정 artifact 0건. ADR 초안의 1,997.7/s, dropped 0, p95 9.96ms, p99 109.2ms(별도 계산 2,061ms), 완료율 99.885%는 어떤 실험 문서와도 불일치로 폐기, `추가 검증` 유지
+- async submit 202 + polling 경로 자체의 동기 201 대조 처리량, dropped, p95, p99 측정 artifact 0건; 단일 팔 부하 EXP-149(2,000/s offered, 3 CPU 완료 1,550.9/s, p95 1,300.0ms)는 목표 미달이고 동기 A/B 아님; ADR 초안 1,997.7/s, dropped 0, p95 9.96ms, p99 109.2ms(별도 계산 2,061ms), 완료율 99.885%는 실험 문서와 불일치로 폐기, `추가 검증` 유지
 - location 직접 예약의 1,000건/40 VUs 1.7초 완료 주장은 대응 artifact 0건으로 `추가 검증`. 느린 지점은 location 자체가 아니라 HTTP와 동기 처리의 결합이라는 가설
 - 외부 패턴: transactional outbox, queue-based load leveling. HTTP는 의도 저장만, 원격 처리는 worker 담당
 
@@ -84,7 +84,8 @@
 ## 검증 상태
 
 - 측정: EXP-148 clean 2×2 gate 부하 2,000/s에서 완료 1,928.7/s, dropped 4,026(3.35%), p95 259.6ms, p99 2,061.5ms(`docs/03-experiments/EXP-148-hot-sku-cpu-profile.md:272-284`). 40 vs 200 threads 민감도는 같은 문서 292–300행
-- 추가 검증: async submit 202 + polling 경로의 처리량, dropped, p95, p99를 동일 조건에서 측정한 artifact 0건. 1,997.7/s, dropped 0, p95 9.96ms, p99 109.2ms 주장은 폐기
+- 추가 검증: async submit 202 + polling 경로의 처리량, dropped, p95, p99를 동기 201과 동일 조건에서 측정한 artifact 0건. 1,997.7/s, dropped 0, p95 9.96ms, p99 109.2ms 주장은 폐기
+- 출시 gate: 동기 201 대비 async 202+polling 처리량·지연 우위 입증은 `추가 검증`; 단일 팔 EXP-149(2,000/s, 3 CPU, 1,550.9/s, p95 1,300.0ms)는 목표 미달; [EXP-150](../../03-experiments/EXP-150-hot-sku-polling-k6-memory.md), [EXP-151](../../03-experiments/EXP-151-hot-sku-2k-5s-polling-gui.md), [EXP-152](../../03-experiments/EXP-152-hot-sku-resource-webhook-batch.md)도 동기 201 A/B 아님; gate 충족 조건은 동일 조건 동기/async 대조와 harness 기록
 - 계산: dropped 4,026 ÷ 120,000(2,000/s × 60s) = 3.355% ≈ 3.35%, p99 2,061.5ms는 p99 1s 기준을 1,061.5ms 초과
 - 가정: polling 1초→최대 5초 backoff는 호출자 계약이며 측정값 아님
 - 코드: SSRF callback 거절, outbox `SENDING` lease reclaim, gate 이전 idempotency replay, webhook scheduler 분리는 `백엔드 보강` 절과 해당 테스트가 확인

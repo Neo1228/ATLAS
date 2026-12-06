@@ -7,7 +7,7 @@
 
 ## 맥락
 
-- ADR-0027: refresh token family의 DB 회전, 폐기. access JWT는 서명과 iss/aud/sub/iat/exp만 검증
+- ADR-0027: refresh token family의 DB 회전, 폐기. access JWT는 서명과 iss/aud/sub/iat/exp를 검증하고, `sid` claim의 refresh family/account 상태를 요청마다 DB에서 확인
 - Logout은 현재 refresh family, password reset은 모든 family 폐기. 이미 발급된 JWT는 exp까지 유효
 - 10분: 사용자 로그아웃, 계정 탈취 대응에 남는 권한 window
 - 세션 family의 account, created_at, expires_at, revoked_at 보유
@@ -34,7 +34,7 @@
   - 비밀번호 reset/관리상 all-family revoke: 모든 family 폐기
   - 다음 HTTP 요청부터 해당 family JWT 401, sibling family 계속 유효
   - Refresh token reuse: 기존 정책대로 family 전체 폐기, 해당 family access JWT 무효화
-- **세션 목록 index**: V37 partial covering index `(account_id, created_at DESC, family_id DESC) INCLUDE (expires_at) WHERE revoked_at IS NULL`
+- **세션 목록 index**: `V1__baseline.sql`의 `ix_refresh_family_active_account_created` partial covering index `(account_id, created_at DESC, family_id DESC) INCLUDE (expires_at) WHERE revoked_at IS NULL`(구 V37 migration은 baseline에 squash)
   - bounded active session list의 순서, filter 지원 목적
   - Access validation의 family PK lookup 사용
 

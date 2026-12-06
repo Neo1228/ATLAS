@@ -17,7 +17,7 @@
 
 | 항목 | EXP-035 | **EXP-037 (이번)** | AWS 참조 |
 | --- | --- | --- | --- |
-| 앱 CPU | 2.0 | **1.0** | t4g.small baseline 0.24 vCPU / t4g.medium 2 vCPU |
+| 앱 CPU | 2.0 | **1.0** | t4g.small baseline 0.4 vCPU / t4g.medium 2 vCPU |
 | 앱 메모리 | 2 GiB | **1 GiB** | t4g.small 2 GiB |
 | PG CPU | 2.0 | **1.0** | db.r7g.large 2 vCPU |
 | PG 메모리 | 2 GiB | **1 GiB** | db.r7g.large 16 GiB |
@@ -25,9 +25,9 @@
 | `shared_buffers` | 256MB | **96MB** | RDS 기본 |
 | Tomcat 스레드 | 64 | **32** | — |
 
-- AWS `t4g.small`: **2 GiB / baseline 24%**(2 CPU credits/h, 최대 576)
-- 지속 가능 연산: 0.24 vCPU 수준
-- 앱 컨테이너: 1.0 vCPU, t4g.small의 4배이자 2 vCPU보다 작은 조건
+- AWS `t4g.small`: **2 GiB / baseline 20%/vCPU, 24 credits/h, 최대 576**
+- 지속 가능 연산: 0.4 vCPU 수준
+- 앱 컨테이너: 1.0 vCPU, t4g.small의 2.5배이자 2 vCPU보다 작은 조건
 - 결과: 한계가 먼저 나타나는 조건
 
 ## 실험 순서

@@ -31,7 +31,7 @@ Disposable PostgreSQL 18.6에서 due backlog 0 상태 구성: 200,000 non-reserv
 | Idle candidate query | Result | Execution time |
 | --- | ---: | ---: |
 | order expiry, `LIMIT 100` | 0 rows, expiry index scan | 0.038 ms |
-| admission expiry, `LIMIT 200` | 0 rows, V41 composite index scan | 0.022 ms |
+| admission expiry, `LIMIT 200` | 0 rows, V1 baseline composite index scan (구 V41) | 0.022 ms |
 
 두 query의 각 1초 실행 가정 시 PostgreSQL server execution time 합 `0.060 ms/s × 86,400 s/day = 5.184 s/day`. SQL execution만 포함, client/connection checkout/network cost 제외. 다른 세 scheduled jobs는 이 probe 미포함. 두 측정만으로 polling 비용의 주요 DB bottleneck 근거는 부족
 

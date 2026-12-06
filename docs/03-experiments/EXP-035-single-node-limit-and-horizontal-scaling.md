@@ -126,7 +126,8 @@ LOAD_RUN_PREFIX=exp035single GRAFANA_CAPTURE=1 \
 bash load-tests/run-exp033-capacity-matrix.sh
 
 # 단일 → 분산 전체 비교
-ATLAS_JWT_SIGNING_SECRET=... bash load-tests/run-exp035-single-to-distributed.sh
+# 구 run-exp035-single-to-distributed.sh와 compose.capacity-*.yaml은 저장소에서 제거됨.
+# 현재 재현은 run-exp033-capacity-matrix.sh로 단일 노드만 가능하며, 분산 비교는 외부 산출물 필요.
 ```
 
 ## 해석 규칙과 한계

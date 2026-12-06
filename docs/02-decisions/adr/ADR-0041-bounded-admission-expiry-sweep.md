@@ -11,14 +11,15 @@
 - pair별 `REQUIRES_NEW` transaction의 counter lock, bulk expiry, FIFO promotion 실행
 - Candidate list, transaction fan-out 상한 부재
 - 여러 application instance의 같은 counter lock blocking 대기
-- V1 partial index `admission_ticket_expiry_idx (expires_at)`의 만료 시각 조회 지원, `(expires_at, ticket_id)` cursor tie-break 부재
+- 이 결정 이전 partial index `admission_ticket_expiry_idx (expires_at)`의 만료 시각 조회 지원, `(expires_at, ticket_id)` cursor tie-break 부재
+- 이후 migration 이력은 `V1__baseline.sql`로 squash, 현재 baseline에 composite index 반영
 - ordered pagination의 incremental sort 요건
 
 ## 결정
 
 ### Candidate scan과 progression
 
-- V41: 기존 expiry partial index의 `(expires_at, ticket_id)` composite B-tree 교체
+- `V1__baseline.sql`의 `admission_ticket_expiry_idx`를 `(expires_at, ticket_id)` composite B-tree partial index로 정의(구 V41 migration은 baseline에 squash)
 - Candidate query 반환 seller/SKU의 bounded page 한정 heap-fetch
 - index INCLUDE 배제, footprint 제한
 - Worker의 due ticket rows `ORDER BY expires_at, ticket_id LIMIT candidateWindow` 읽기
@@ -52,7 +53,7 @@
 
 ## Index와 측정
 
-- V41 `admission_ticket_expiry_idx`의 다음 partial index 교체
+- `V1__baseline.sql`의 `admission_ticket_expiry_idx` partial index
 
 ```sql
 CREATE INDEX admission_ticket_expiry_idx
@@ -63,7 +64,7 @@ CREATE INDEX admission_ticket_expiry_idx
 - Candidate query seller/SKU columns의 bounded page rows 한정 heap read
 - EXP-029 1,000,000 synthetic rows(500k due + 500k future)
 - old timestamp-only index first page 176.840 ms, cursor page 188.910 ms(Incremental Sort)
-- V41 index 각각 2.369 ms / 2.585 ms(Index Scan, Sort 없음), index size 39 MB
+- composite index 각각 2.369 ms / 2.585 ms(Index Scan, Sort 없음), index size 39 MB
 
 ## 대안과 절충
 
@@ -92,10 +93,14 @@ CREATE INDEX admission_ticket_expiry_idx
 
 ## 검증
 
-- `AdmissionExpiryCandidateIndexMigrationIntegrationTest`: V41 replacement, first/cursor plans composite index 사용, Sort/Seq Scan 회피
+- `AdmissionExpiryIndexIntegrationTest`: baseline composite index의 first/cursor `EXPLAIN` plan이 composite index 사용, `Sort`/`Seq Scan` 회피
 - `ScheduledExpiryMultiInstanceIntegrationTest`: 25 due seller-SKU pairs 3 ticks drain(batch 10)
 - 두 application context의 held counter 비대기 skip, later tick 완료
 - `AdmissionExpiryTransactionIntegrationTest`: unlocked pair commit, another pair counter lock 중, later tick skipped pair 만료
 - `AdmissionServiceTest`: missing counter isolation, deadline 이후 반환 candidate query의 first-pair progress
 - `AdmissionExpirySweepPolicyTest`: batch/time configuration validation, whole-second minimum 포함
 - EXP-029 old/new first/cursor query plans reproduction
+
+## 정정
+
+- 정정: 구 `AdmissionExpiryCandidateIndexMigrationIntegrationTest`는 현재 저장소에 없고, EXPLAIN 검증은 `추가 검증`

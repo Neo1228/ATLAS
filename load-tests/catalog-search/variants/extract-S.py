@@ -12,7 +12,7 @@ import sys
 
 REPO = os.environ.get("ATLAS_REPO") or os.path.abspath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
-SOURCE = os.path.join(REPO, "atlas-catalog", "src", "main", "java", "com", "atlas", "catalog",
+SOURCE = os.path.join(REPO, "ATLAS-catalog", "src", "main", "java", "com", "atlas", "catalog",
                       "repository", "ProductRepository.java")
 
 text = open(SOURCE, encoding="utf-8").read()

@@ -33,14 +33,15 @@
 | `:atlas-application` | Spring Boot 실행, HTTP/controller, 보안, 오류 설정, Flyway |
 | `:atlas-account` | Account, Buyer/Seller identity 연결, JWT, refresh session |
 | `:atlas-catalog` | Seller, Product/category/SKU, 가격과 판매 channel |
-| `:cart-module` | Buyer-wide Cart와 CartItem |
-| `:campaign-module` | Campaign과 판매 자격 |
-| `:atlas-admission` | FIFO queue, ticket, idempotency, checkout slot |
+| `:atlas-admission` | FIFO queue, ticket, idempotency, checkout slot, Campaign과 판매 자격(구 `campaign-module`) |
 | `:atlas-inventory` | 재고 pool, 예약, location, adjustment, transfer |
-| `:atlas-order` | BuyerCheckout, SellerOrder/OrderItem, 배송, 환불 및 반품 |
+| `:atlas-inventory-location` | 별도 프로세스·DB의 location 재고 서비스(ADR-0059) |
+| `:atlas-order` | Buyer-wide Cart/CartItem(구 `cart-module`), BuyerCheckout, SellerOrder/OrderItem, 배송, 환불 및 반품 |
 | `:atlas-payment` | PayPal provider operation, PaymentAttempt, webhook, recovery |
 | `:atlas-settlement` | Capture/refund ledger, Seller allocation과 statement |
+| `:atlas-ai` | LLM client, 쇼핑 비서, 반품 검토 구현(ADR-0109) |
 
+- 후속 변경: `cart`는 `order`, `campaign`은 `admission`으로 병합([ADR-0071](ADR-0071-merge-small-campaign-cart-modules.md)). `inventory-location`과 `atlas-ai`는 이후 추가
 - Gradle dependency graph는 각 디렉터리의 `build.gradle` 기준
 - `ModuleBoundaryTest`가 허용 경계 검증, 모듈 간 호출은 public `.service`와 DTO 계약 사용
 - 현재 모듈 개요는 [README](../../../README.md#현재-기능과-모듈) 참고
@@ -114,3 +115,7 @@
 - 두 자료 모두 업계 표준 증거 미해당
 - ArchUnit, [User Guide](https://www.archunit.org/userguide/html/000_Index.html): annotation, package metadata 없이 bytecode package 의존 규칙 검사 (REF-098)
 - ArchUnit 규칙은 ATLAS가 명시한 allowlist에만 적용
+
+## 정정
+
+- 정정: 구 Gradle project `:cart-module`, `:campaign-module`는 ADR-0071에서 병합됐

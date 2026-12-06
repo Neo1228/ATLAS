@@ -18,7 +18,7 @@ SKU 하나의 재고 행은 동시에 한 트랜잭션만 갱신 가능. 기존 
 
 - 하네스: `load-tests/run-hot-sku-coordinator.sh` (기존 재사용, 새 스크립트 0건). `RATES="500 1000 2000" DURATION=20s STOCK=100`
 - 스택: 하네스 compose 그대로
-  - 구성: 앱 1대, `atlas-inventory-location` 1대, 위치 DB 1개, 주문 DB 1개
+  - 구성: 앱 1대 3 CPU/2GiB, `atlas-inventory-location` 1대, 위치 DB 1개, 주문 DB 1개, k6 1 CPU/6GiB
 - 재고 100개 SKU에 단일 수량 주문을 constant-arrival로 전송(대부분 409)
 - 호스트: 측정 잠금 아래 실행, 시작 load1 3.85. 같은 시간 다른 실험 스택 0건
 - 수치는 `report.json`(완료율, dropped, 예약 수, 지연)에서 독취. 시간은 참고값이고 결론은 건수로 도출
@@ -33,7 +33,7 @@ SKU 하나의 재고 행은 동시에 한 트랜잭션만 갱신 가능. 기존 
 
 - 500/s는 포화 없이 소화(완료 500.1/s, dropped 0, p95 40 ms)
 - 1000/s에서 완료는 772.7/s로 정체, 4,548건 dropped, p95 2.7초로 상승. 재고 행 하나가 **약 770/s**에서 한계라는 기존 측정과 일치
-- 2000/s 칸은 k6가 2,000 iters/s로 진행 중이었으나 20초 window이 끝나기 전에 실행이 종료돼 요약 미생성. 이 칸은 결론에서 제외
+- 2000/s 칸은 k6가 2,000 iters/s로 진행 중이었으나 20초 window이 끝나기 전에 실행이 종료돼 요약 미생성. 컨테이너 `OOMKilled`/`ExitCode` artifact 0건이라 server ceiling 근거가 아니며 결론에서 제외
 
 ## 판단
 
@@ -56,7 +56,7 @@ SKU 하나의 재고 행은 동시에 한 트랜잭션만 갱신 가능. 기존 
 
 - 1000/s 천장: `측정`(772.7/s, dropped 4,548, p95 2.7초)
 - 500/s 소화: `측정`(500.1/s, dropped 0)
-- 2000/s 칸: `설계상 제외`(요약 미생성, 실행 종료)
+- 2000/s 칸: `추가 검증`(요약 미생성, OOM/ExitCode artifact 0건, server ceiling 아님)
 - 반복 / 표본: `가정`(1회, 2점)
 - SQL 지연 / `pg_stat_activity` 대기: `추가 검증`(다음 프로토타입)
 - 앱 3대 운영 구성: `설계상 제외`(앱 1대 / 위치 1대 하네스)

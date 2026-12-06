@@ -79,7 +79,7 @@ ADR-0027 결정 전 baseline:
 - Client secure storage 사용
 - Browser storage integration: V1 범위 밖
 - browser client 추가 시 HttpOnly/Secure/SameSite cookie와 CSRF 방어 수용 필수
-- Core auth/authz: stateless access JWT + stateful refresh session
+- Core auth/authz: access JWT + stateful refresh session. protected request마다 `sid`의 refresh family와 account 상태를 DB에서 검증하므로 access JWT 단독 무상태가 아님([ADR-0037](ADR-0037-refresh-family-bound-access-token-sessions.md))
 - Social login, 외부 IdP: 범위 밖
 - First-party 계정 선택형 TOTP MFA: D-084 포함
 

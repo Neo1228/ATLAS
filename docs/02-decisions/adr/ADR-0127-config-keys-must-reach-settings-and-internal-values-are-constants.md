@@ -94,7 +94,7 @@
 | `ATLAS_LLM_READ_TIMEOUT` | `atlas.llm.read-timeout: ${ATLAS_LLM_READ_TIMEOUT:PT30S}` | 로컬 모델 첫 호출은 30 s 초과 |
 | `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL` | `atlas.account.mail.public-base-url` | 메일 링크 기준 URL 은 배포마다 상이 |
 | `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY` | `atlas.account.mfa.encryption-key: ${...:}` | 보안 키. 죽어 있으면 MFA 등록 실패 |
-| `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_POLL_INTERVAL` | `recovery.poll-interval: ${...:PT1S}` | `run.sh` 가 결제 failover 실험에서 0.5 s 로 하향 |
+| `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_POLL_INTERVAL` | `recovery.poll-interval: ${...:PT1S}` | `load-tests/payment-failover/run.sh` 가 결제 failover 실험에서 0.5 s 로 하향 |
 | `ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_BATCH_SIZE` | `recovery.batch-size: ${...:100}` | 위와 같은 worker 묶음 크기 |
 | `ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS` | `atlas.checkout-buyer-limit.open-checkouts: ${...:1}` | 운영 가이드, compose 가 약속하는 미결 checkout 상한(ADR-0113) |
 | `ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS` | `reserved-units: ${...:50}` | 위와 같은 상한의 예약 수량 합 |
@@ -133,7 +133,7 @@
 | 대안 | 판단 |
 |---|---|
 | **하이픈 있는 설정 키를 전부 하이픈 없는 이름으로 개명** | 코드, 테스트, 문서를 넓게 건드려 위험 우위 |
-| **죽은 키를 문서에서만 지우기** | `run.sh` 와 compose 는 계속 값을 넘기고 효과 0건. 테스트로 고정하지 않으면 재발 |
+| **죽은 키를 문서에서만 지우기** | `load-tests/payment-failover/run.sh` 와 compose 는 계속 값을 넘기고 효과 0건. 테스트로 고정하지 않으면 재발 |
 | **내부 스케줄 값도 env 로 유지** | 아무도 바꾸지 않는 값이 설정 표면을 넓히고, "바꿀 수 있다"는 잘못된 신호 제공 |
 
 - 개명 대안: yml 매핑은 저장소가 이미 쓰는 방식(`webhook-retry` 주석)
@@ -148,3 +148,7 @@
 - Spring Framework, `SystemEnvironmentPropertySource` (점→밑줄 변환만 수행)
 - Spring Boot, [Externalized Configuration — relaxed binding](https://docs.spring.io/spring-boot/reference/features/external-config.html)
 - 저장소 `application.yml` 의 `webhook-retry` 주석(같은 문제를 먼저 고친 사례)
+
+## 정정
+
+- 정정: `run.sh` 중 poll interval을 `PT0.5S`로 낮추는 파일은 `load-tests/payment-failover/run.sh` 하나

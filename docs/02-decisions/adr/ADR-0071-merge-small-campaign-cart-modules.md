@@ -45,7 +45,7 @@
   - 패키지: `com.atlas.admission.*`, `com.atlas.order.*`
   - 표준 패키지 어휘(`dto.request`, `service` 등) 유지
 - 클래스 이름 충돌 0건 → 이름 변경 0건
-- 병합 뒤 모듈 수: 9개
+- 병합 뒤 모듈 수: 9개. 이후 `atlas-ai` 추가([ADR-0109](ADR-0109-shopping-assistant-and-ctype-independent-search.md), D-207)로 현재 10개
 
 ## 검증 상태
 

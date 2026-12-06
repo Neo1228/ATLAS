@@ -77,4 +77,4 @@
 - 분포: `RESERVATION_PENDING` 100건, `CANCEL_PENDING` 50,000건
 - `PAID` 49,900건
 - 분포 데이터를 PostgreSQL 18.6에 생성, `ANALYZE` 뒤 `EXPLAIN (ANALYZE, BUFFERS)` 직접 실행 대상
-- V73/V74 migration 파일은 저장소에 존재(`V73__buyer_checkout_recovery_index.sql`, `V74__buyer_checkout_cancellation_requested_at.sql`)
+- 구 `V73__buyer_checkout_recovery_index.sql`, `V74__buyer_checkout_cancellation_requested_at.sql`은 `V1__baseline.sql`로 squash; 현재 인덱스는 baseline 확인

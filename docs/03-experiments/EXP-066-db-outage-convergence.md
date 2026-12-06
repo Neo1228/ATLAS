@@ -93,7 +93,7 @@
   - lease 6초·30초 이외 값 수렴 시간, DB 단절 중 주문 적체 규모 증가 시 복구 시간(주문 80건)
   - PostgreSQL 서버 재기동(WAL 재생, 커밋 유실 가능성), 이 실험의 PostgreSQL은 계속 가동
   - 장애 중 결과 불명 트랜잭션의 실제 커밋 여부 미구분, 결과적 어긋남 없음만 확인
-  - location = 메모리 모델, 실제 `InventoryReservationServiceImpl` 동작은 코드 열람 기반 일치로 검증 배제
+  - location = 메모리 모델, 실제 `InventoryReservationService` 동작은 코드 열람 기반 일치로 검증 배제
 - 신규 결함: 미발견, 결함 부재 증거 배제
 
 ## 검증 상태
@@ -134,3 +134,7 @@
 ## 재현
 
 - 재현: 저장소만으로 불가, [EXP-064](EXP-064-location-fault-convergence.md) location 모델·위 파라미터로 재구현
+
+## 정정
+
+- 정정: 구 `InventoryReservationServiceImpl`은 현재 `InventoryReservationService`
