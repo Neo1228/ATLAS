@@ -49,7 +49,15 @@
 | 2대 4 CPU + webhook 2,400 | 각 4 CPU, sink 200 | 2,395.6/s | 0 | 2.3ms | - | - | 157% 합계 (각 0.78), PG 13% |
 | 2대 4 CPU + webhook 2,600 2gen | 각 4 CPU, sink 200 | 2,598.3/s | 75 | 2.4ms | - | - | 132% 합계 (각 0.66), PG 6% |
 | 2대 4 CPU + webhook 2,600 3gen | 각 4 CPU, sink 200 | 2,599.4/s | 0 | 3.7ms | - | - | 154% 합계 (각 0.77), PG 11% |
+| 2대 4 CPU + webhook 2,700 3gen | 각 4 CPU, sink 200 | 2,486.3/s | 12,494 | 1,246.8ms | - | - | 698% 합계, PG 32%, 503 10,844 |
+| 2대 4 CPU + webhook 2,800 3gen | 각 4 CPU, sink 200 | 1,923.2/s | 50,464 | 3,859.9ms | - | - | 676% 합계, PG 44%, 503 20,649 |
+| 2대 4 CPU + webhook 3,000 3gen | 각 4 CPU, sink 200 | 2,921.3/s | 4,075 | 836.5ms | - | - | 654% 합계, PG 22%, 503 0 |
+| 2대 4 CPU + webhook 3,600 3gen | 각 4 CPU, sink 200 | 1,572.9/s | 108,208 | 4,757.2ms | - | - | 714% 합계, PG 44%, 503 48,965 |
 | 1대 4 CPU + webhook 2,000 | 4 CPU, sink 200 | 1,999.6/s | 0 | 0.6ms | - | - | 79%, PG 12% |
+
+- 3,000/s 이상은 clean 구간 아님. 2,700/s에서 `RedisCommandTimeoutException`과 `fail_closed` 10,844건, 2,800/s에서 20,649건 발생
+- 3,000/s는 503 없이 completed 2,921.3/s, dropped 4,075, p95 836.5ms. 3,600/s는 app CPU 714%와 503 48,965건으로 붕괴
+- clean 상한은 2,600/s. 2,600과 2,700 사이에서 Redis gate command timeout 시작
 
 - 2026-12-06 이전 행의 app CPU max는 warmup을 포함한 실행 전체 최대. 신규 행은 측정 창 기준
 
@@ -65,6 +73,10 @@
 - 2,600/s 2 generator는 dropped 75, p95 2.4ms, 앱 CPU 최대 132%, PG 최대 6%. 앱과 PG는 포화 아님
 - 같은 2,600/s를 3 generator로 나누면 dropped 0, p95 3.7ms. 2 generator의 dropped 75는 앱이 아니라 generator별 1,300/s 스케줄링 한계
 - 1대 4 CPU + webhook은 p95 0.6ms. 2대 fan-out이 p95를 1.7ms 올리지만 10ms 목표 안
+
+- 3,000/s 이상은 clean 구간 아님. 2,700/s에서 `RedisCommandTimeoutException`과 `fail_closed` 10,844건, 2,800/s에서 20,649건이 발생
+- 3,000/s는 503 없이 completed 2,921.3/s, dropped 4,075, p95 836.5ms. 3,600/s는 app CPU 714%와 503 48,965건으로 붕괴
+- clean 상한은 2,600/s. 2,600과 2,700 사이에서 Redis gate command timeout 시작
 - 결론: 직전 `1,998.4/s, dropped 40, p95 14.8ms, PG 103%` 행은 **오염 측정**; `34e53c` 실행 중 `KEEP_STACK=1`로 남은 `fa40b0` batch stack과 `7d3161`이 함께 기동. clean 재측정은 dropped 0, p95 2.3ms, PG 17%
 - app CPU 648%/591%도 warmup, JIT가 섞인 실행 전체 최대. 측정 창 기준으로는 2대 합계 142~194%
 - 이전 표기의 591% 합계(각 2.96 CPU), 648% 합계(각 3.24 CPU), delivery p95 606.25ms는 warmup과 stack 중첩이 섞인 값
@@ -95,6 +107,8 @@
 | 2-instance 각 2 CPU는 CPU 여유 증가 0 | app CPU 합계 403%, submit p95 33ms | 중: 1회 |
 | 2-instance 4 CPU + webhook은 2,400/s까지 drop 0, p95 ≤2.3ms | clean A/B 2,000, 2,200, 2,400/s | 상: 각 1회 |
 | 2,600/s 2 generator dropped 75는 generator 스케줄링 한계 | 3 generator에서 drop 0, p95 3.7ms | 중: 각 1회 |
+| 3,000/s 이상 clean 불가 | 2,700/s Redis timeout·503 10,844, 3,600/s dropped 108,208 | 상: 각 1회 |
+| 2-generation 3,000/s 경계는 Redis gate | 2,700·2,800 `RedisCommandTimeoutException`, 3,000 p95 836.5ms | 중: 각 1회 |
 | 자동 PRE_VUS 계산식은 아직 기본값으로 부적합 | 검증 실행 dropped 746 | 중: 호스트 변동 포함 |
 
 ## 한계
@@ -113,6 +127,8 @@
 - `측정`: 2대 각 4 CPU + webhook 2,000/s completed 1,999.7/s, dropped 0, submit p95 2.3 ms, delivery p95 971.99 ms, PG CPU max 17%
 - `측정`: 2대 각 4 CPU + webhook 2,400/s completed 2,395.6/s, dropped 0, p95 2.3 ms
 - `측정`: 2,600/s 2 generator dropped 75, 3 generator dropped 0, p95 3.7 ms
+- `측정`: 2,700/s dropped 12,494, 503 10,844, p95 1,246.8 ms; 2,800/s dropped 50,464, 503 20,649, p95 3,859.9 ms
+- `측정`: 3,000/s completed 2,921.3/s, dropped 4,075, p95 836.5 ms; 3,600/s completed 1,572.9/s, dropped 108,208, p95 4,757.2 ms
 - `계산`: 측정 창 app CPU 합계 142~194%, PG CPU 6~17%
 - `계산`: 2대 각 2 CPU app CPU 합계 403%, submit p95 33 ms
 - `가정`: 각 조건 1회, VM 10 vCPU / 단일 호스트 공유
@@ -120,6 +136,6 @@
 
 ## 다음
 
-1. 3,000/s 이상에서 3·4 generator 경계와 p95 10ms 초과 지점 확인
+1. 2,600~2,700/s 사이 Redis gate timeout 임계값과 command timeout 설정 민감도 확인
 2. submit VU와 polling VU를 분리한 k6 시나리오로 자동 계산식 재검증
 3. 2-instance 4 CPU + webhook + batch poller 3부하 동시 측정

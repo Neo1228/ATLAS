@@ -66,6 +66,21 @@
 - full jitter 실제 분포는 8~2,279ms. 상한 60초 미도달(attempt ≤2 표본만 존재)
 - delivery p95는 clean 1.24초에서 fault 7.72초로 증가. 900건의 1초 defer가 지연을 만든 결과
 
+## DEAD end-to-end
+
+- `STOCK=100`, `WEBHOOK_RETRY_BUDGET_RATIO=1.0`, app 1대 4 CPU, sink가 **첫 2,000 HTTP 요청에 500**. 예산 100/poll이라 defer 없이 모든 실패가 attempts를 증가
+- submit completed 1,995.9/s, dropped 0, p95 33.0ms
+- 측정 창 outbox 100건 전부 `DEAD`, attempts 8, DELIVERED 0
+
+| 항목 | 값 |
+| --- | ---: |
+| DEAD / attempts | 100 / 8 |
+| retry log / dead log | 700 / 100 |
+| jitter 표본 / p50 / p95 / max | 700 / 2,783 / 33,475 / 59,768ms |
+
+- 100건 × 8회 = 800 HTTP 시도. 마지막 jitter 상한 60초에 근접한 59,768ms를 포함해 8회 전이와 SQL `DEAD` 저장을 end-to-end 확인
+- sink가 2,000 요청 동안 실패해 800 시도가 모두 실패했고, DEAD 이후에는 재시도 0건
+
 ## 테스트
 
 - `ReservationWebhookWorkerTest`
@@ -80,19 +95,19 @@
 - 측정 환경/표본: `2,000/s` 60초, stock 1,000, app 4 CPU, PG 2 CPU, VM 10 vCPU, k6 6GiB 2 generators, outbox 1,000; clean과 fault 각 1회
 - 가정/가설: 개선 원인이 full jitter가 아니라 claim size라는 가설 — `1,000 / 20 = 50` poll 대 `1,000 / 200 = 5` poll
 - 공식/재계산: p95 `50.58 / 1.235 = 41×`; retry budget `max(1, ceil(200 × 0.1)) = 20`; backoff 상한 `min(60s, 1s × 2^(attempt-1))`
-- 신뢰도/한계: clean submit dropped `1,760` / p95 `486.4ms`는 app CPU `406%` 포화 결과로 delivery와 독립. fault run은 1회, attempt 3까지만 관찰해 DEAD(8회)는 end-to-end 미관찰
+- 신뢰도/한계: clean submit dropped `1,760` / p95 `486.4ms`는 app CPU `406%` 포화 결과로 delivery와 독립. 일반 fault run은 attempt 3까지, DEAD run은 예산 비율 1.0으로 8회 전이를 관찰
 - 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law, [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md)
 
 ## 한계
 
-- fault run은 fail window를 1,000 요청으로 고정해 attempt 8 DEAD 경로는 미재현
+- fault run은 fail window 1,000 요청, DEAD run은 예산 비율 1.0과 stock 100의 별도 조건. 운영 기본 예산 0.1에서 DEAD까지 걸리는 시간은 미측정
 - claim 200은 worker 1회 polling에서 최대 200 HTTP 순차 처리. fault 시 budget 20건만 retry하고 180건은 defer
 - retry budget은 poll 단위. 전체 시간창의 retry 비율을 강제하는 전역 token bucket 미해당
 - submit dropped 1,760은 clean delivery 수치와 별개
 
 ## 다음
 
-1. fail window를 8회 이상으로 늘려 DEAD 전이와 마지막 jitter 상한 확인
+1. 운영 기본 예산 0.1에서 DEAD까지 걸리는 시간과 backlog 영향 측정
 2. claim 200과 poll 1초에서 앱 CPU·DB pool 영향 비교
 3. 전역 retry budget이 필요하면 outbox 시도 집계를 시간창으로 추가
 
@@ -100,6 +115,7 @@
 
 - 측정: clean 2,000/s 60초, outbox 1,000, DELIVERED 1,000, delivery p95 1,235.43ms, attempts 0
 - 측정: fault sink 500×1,000요청, DELIVERED 1,000 / DEAD 0, attempts 0/1/2/3=918/65/16/1, defer 900, delivery p95 7,716.96ms, jitter p95 1,332ms
+- 측정: DEAD sink 500×2,000요청, stock 100, 예산 비율 1.0, DEAD 100건 attempts 8, retry 700, jitter p95 33,475ms, max 59,768ms
 - 계산: clean p95 50.58/1.235≈41배, retry budget max(1, ceil(200×0.1))=20, budget 20×5 poll=100 RETRY
 - 가정: clean 개선 원인은 jitter가 아니라 claim size 20→200(50 poll→5 poll)
-- 설계상 제외: attempt 8 DEAD는 fail window 1,000 요청으로 미도달
+- 설계상 제외: 운영 기본 예산 0.1에서 DEAD 도달 시간, DEAD 이후 backlog 영향
