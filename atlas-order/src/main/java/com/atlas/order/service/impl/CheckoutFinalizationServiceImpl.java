@@ -64,6 +64,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     private final Clock clock;
     private final GaugeSnapshot reservationPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
     private final GaugeSnapshot cancelPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
+    private final GaugeSnapshot inventoryClaimPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
     private long lastFailureLogNanos;
 
     public CheckoutFinalizationServiceImpl(LocationReservationService coordinator,
@@ -85,15 +86,19 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
 
     @Override
     public double oldestPendingAgeSeconds(BuyerCheckoutState state) {
-        if (state != BuyerCheckoutState.RESERVATION_PENDING && state != BuyerCheckoutState.CANCEL_PENDING) {
+        if (state != BuyerCheckoutState.RESERVATION_PENDING && state != BuyerCheckoutState.CANCEL_PENDING
+                && state != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) {
             throw new IllegalArgumentException("Unsupported checkout recovery state");
         }
-        GaugeSnapshot snapshot = state == BuyerCheckoutState.RESERVATION_PENDING
-                ? reservationPendingSnapshot : cancelPendingSnapshot;
+        GaugeSnapshot snapshot = switch (state) {
+            case RESERVATION_PENDING -> reservationPendingSnapshot;
+            case CANCEL_PENDING -> cancelPendingSnapshot;
+            default -> inventoryClaimPendingSnapshot;
+        };
         return snapshot.get(() -> {
-            Instant oldestPendingAt = state == BuyerCheckoutState.RESERVATION_PENDING
-                    ? checkouts.findOldestRemoteCreatedAtByState(state)
-                    : checkouts.findOldestRemoteCancellationRequestedAt();
+            Instant oldestPendingAt = state == BuyerCheckoutState.CANCEL_PENDING
+                    ? checkouts.findOldestRemoteCancellationRequestedAt()
+                    : checkouts.findOldestRemoteCreatedAtByState(state);
             if (oldestPendingAt == null) return 0;
             return Math.max(0, Duration.between(oldestPendingAt, clock.instant()).toMillis() / 1000.0);
         });
@@ -101,11 +106,12 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
 
     @Override
     public void finalizeCheckout(UUID checkoutId) {
-        settle(checkoutId, coordinator::retry);
+        settle(checkoutId, coordinator::retry, null);
     }
 
     // 복구 poll은 workflow 상태만 읽는다. 원격 재시도 시점은 coordinator recovery의 backoff가 결정한다.
-    private void settle(UUID checkoutId, Function<UUID, ReservationWorkflowResponse.LocationReservation> observe) {
+    private void settle(UUID checkoutId, Function<UUID, ReservationWorkflowResponse.LocationReservation> observe,
+                        UUID leaseOwner) {
         List<PurchaseOrder> childOrders = transactions.execute(status ->
                 orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId));
         if (childOrders == null || childOrders.isEmpty()
@@ -121,7 +127,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         boolean failed = outcomes.values().stream().anyMatch(response ->
                 response.status() == LocationReservationWorkflowState.FAILED || response.status() == LocationReservationWorkflowState.NEEDS_REVIEW);
         if (failed) {
-            compensate(checkoutId, childOrders);
+            compensate(checkoutId, childOrders, leaseOwner);
             return;
         }
         Instant observedAt = clock.instant();
@@ -130,7 +136,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
                 || outcomes.values().stream().flatMap(response -> response.locations().stream())
                 .anyMatch(location -> location.expiresAt() != null && !observedAt.isBefore(location.expiresAt()));
         if (deadlinePassed) {
-            compensate(checkoutId, childOrders);
+            compensate(checkoutId, childOrders, leaseOwner);
             return;
         }
         boolean allReserved = outcomes.values().stream().allMatch(response ->
@@ -149,6 +155,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(
                             OrderException.Code.NOT_FOUND, "Buyer checkout not found"));
+            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return null;
             List<PurchaseOrder> current = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
             if (checkout.state() != BuyerCheckoutState.RESERVATION_PENDING
                     || current.isEmpty()
@@ -173,7 +180,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         });
     }
 
-    private void compensate(UUID checkoutId, List<PurchaseOrder> childOrders) {
+    private void compensate(UUID checkoutId, List<PurchaseOrder> childOrders, UUID leaseOwner) {
         boolean terminal = true;
         for (PurchaseOrder order : childOrders) {
             ReservationWorkflowResponse.LocationReservation response = coordinator.cancel(order.reservationWorkflowId());
@@ -190,6 +197,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(
                             OrderException.Code.NOT_FOUND, "Buyer checkout not found"));
+            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return null;
             if (checkout.state() != BuyerCheckoutState.RESERVATION_PENDING) return null;
             Instant now = clock.instant();
             for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
@@ -218,11 +226,11 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
                         orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId));
                 if (children == null || children.isEmpty()
                         || children.stream().anyMatch(order -> order.reservationWorkflowId() == null)) {
-                    failWithoutWorkflow(checkoutId);
+                    failWithoutWorkflow(checkoutId, owner);
                     finalized++;
                     continue;
                 }
-                settle(checkoutId, coordinator::find);
+                settle(checkoutId, coordinator::find, owner);
                 finalized++;
             } catch (RuntimeException failure) {
                 logFailure("finalize", checkoutId, failure);
@@ -232,7 +240,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         }
         for (UUID checkoutId : leases.claim("CANCEL_PENDING", batchSize, now, leaseUntil, owner)) {
             try {
-                checkoutPayments.cancel(checkoutId, "reservation-recovery:" + checkoutId);
+                checkoutPayments.cancelOwned(checkoutId, "reservation-recovery:" + checkoutId, owner);
                 finalized++;
             } catch (RuntimeException failure) {
                 logFailure("cancel", checkoutId, failure);
@@ -241,10 +249,12 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
             }
         }
         // 캡처는 성공했지만 원격 claim 기록이 늦은 checkout을 다시 진행한다. claim이 계속 PENDING이면
-        // 다음 poll에서 재시도하고, CLAIMED가 되면 reconcile이 PAID/settlement로 전이한다.
+        // 다음 poll에서 재시도하고, CLAIMED가 되면 reconcile이 PAID/settlement로 전이한다. 원격 예약이
+        // 영구 해제된 경우에만 compensateOwned가 seller별 환불과 정산 역분개를 시작한다.
         for (UUID checkoutId : leases.claim("INVENTORY_CLAIM_PENDING", batchSize, now, leaseUntil, owner)) {
             try {
-                checkoutPayments.reconcile(checkoutId, "inventory-claim-recovery:" + checkoutId);
+                checkoutPayments.reconcileOwned(checkoutId, "inventory-claim-recovery:" + checkoutId, owner);
+                checkoutPayments.compensateOwned(checkoutId, owner);
                 finalized++;
             } catch (RuntimeException failure) {
                 logFailure("inventory-claim", checkoutId, failure);
@@ -256,11 +266,12 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     }
 
     /** workflow mapping 없이 남은 checkout은 재시도로 복구할 수 없으므로 주문과 함께 terminal 실패로 정리한다. */
-    private void failWithoutWorkflow(UUID checkoutId) {
+    private void failWithoutWorkflow(UUID checkoutId, UUID leaseOwner) {
         transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(
                             OrderException.Code.NOT_FOUND, "Buyer checkout not found"));
+            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return null;
             if (checkout.state() != BuyerCheckoutState.RESERVATION_PENDING) return null;
             Instant now = clock.instant();
             for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {

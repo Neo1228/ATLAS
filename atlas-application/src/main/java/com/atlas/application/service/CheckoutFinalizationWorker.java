@@ -37,7 +37,8 @@ public class CheckoutFinalizationWorker {
         this.meters = meters;
         this.batchSize = batchSize;
         for (BuyerCheckoutState state : List.of(
-                BuyerCheckoutState.RESERVATION_PENDING, BuyerCheckoutState.CANCEL_PENDING)) {
+                BuyerCheckoutState.RESERVATION_PENDING, BuyerCheckoutState.CANCEL_PENDING,
+                BuyerCheckoutState.INVENTORY_CLAIM_PENDING)) {
             Gauge.builder("atlas.order.inventory.recovery.oldest_pending_age_seconds", finalizer,
                             service -> service.oldestPendingAgeSeconds(state))
                     .tag("stage", "checkout-finalization")

@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
@@ -34,15 +35,22 @@ import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.model.BuyerCheckoutState;
 import com.atlas.order.model.OrderState;
 import com.atlas.order.repository.BuyerCheckoutRepository;
+import com.atlas.order.repository.CheckoutFinalizerLeaseRepository;
 import com.atlas.order.repository.BuyerLockRepository;
 import com.atlas.order.repository.ExpirySweepLockRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderService;
+import com.atlas.order.service.OrderRefundService;
 import com.atlas.payment.dto.response.PaymentResponse;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentService;
+import com.atlas.order.dto.response.ReservationWorkflowResponse;
+import com.atlas.order.service.LocationReservationService;
+import com.atlas.order.model.LocationReservationState;
+import com.atlas.order.model.LocationReservationWorkflowState;
+import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.settlement.service.SettlementService;
 import java.lang.reflect.Field;
 import java.time.Clock;
@@ -94,13 +102,192 @@ class CheckoutBehaviorTest {
                 checkouts, orders, mock(OrderItemRepository.class), inventory,
                 mock(OrderFulfillmentService.class), payments, mock(SettlementService.class),
                 mock(SellerCouponService.class), seller -> false, fixedClock(), 100, Duration.ofSeconds(2),
-                sweepLock(), Optional.empty());
+                sweepLock(), Optional.empty(), mock(CheckoutFinalizerLeaseRepository.class), mock(OrderRefundService.class));
 
         service.reconcile(checkoutId, "reconcile");
 
         verify(payments).reconcileCheckoutForCancellation(checkoutId, "reconcile");
         verify(payments, never()).reconcileCheckout(checkoutId, "reconcile");
         verify(inventory, never()).releaseAll(order.orderId());
+    }
+
+    @Test
+    void claimCompensationClosesCheckoutAfterAllRefundsComplete() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID workflowId = UUID.randomUUID();
+        UUID locationId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        UUID attemptId = UUID.randomUUID();
+        BuyerCheckout checkout = new BuyerCheckout("buyer", "comp-done", BuyerCheckoutState.INVENTORY_CLAIM_PENDING,
+                100, NOW, NOW);
+        PurchaseOrder order = new PurchaseOrder(SELLER, "buyer", "comp-done", OrderState.INVENTORY_CLAIM_PENDING,
+                NOW.plusSeconds(600), NOW, NOW);
+        order.setCheckoutId(checkoutId);
+        order.setReservationWorkflowId(workflowId);
+        BuyerCheckoutRepository checkouts = mock(BuyerCheckoutRepository.class);
+        OrderRepository orders = mock(OrderRepository.class);
+        PaymentService payments = mock(PaymentService.class);
+        CheckoutFinalizerLeaseRepository leases = mock(CheckoutFinalizerLeaseRepository.class);
+        OrderRefundService orderRefunds = mock(OrderRefundService.class);
+        PaymentResponse payment = mock(PaymentResponse.class);
+        when(payment.state()).thenReturn(PaymentState.CAPTURED);
+        when(payment.attemptId()).thenReturn(attemptId);
+        when(checkouts.findWithLockByCheckoutId(checkoutId)).thenReturn(Optional.of(checkout));
+        when(checkouts.findById(checkoutId)).thenReturn(Optional.of(checkout));
+        when(orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)).thenReturn(List.of(order));
+        when(payments.findCheckout(checkoutId)).thenReturn(payment);
+        when(leases.holds(checkoutId, owner)).thenReturn(true);
+        when(orderRefunds.prepareClaimRejectedRefunds(checkoutId)).thenReturn(List.of(UUID.randomUUID()));
+        when(orderRefunds.claimRejectedRefundStatuses(checkoutId)).thenReturn(List.of(OrderRefundPaymentStatus.COMPLETED));
+        LocationReservationService coordinator = mock(LocationReservationService.class);
+        when(coordinator.find(workflowId)).thenReturn(new ReservationWorkflowResponse.LocationReservation(
+                workflowId, orderId, "workflow", LocationReservationWorkflowState.CANCELLED,
+                List.of(new ReservationWorkflowResponse.LocationReservation.LocationResult(
+                        locationId, LocationReservationState.RELEASED, UUID.randomUUID(), null, null, List.of())),
+                NOW, NOW, false));
+        when(coordinator.cancel(workflowId)).thenReturn(new ReservationWorkflowResponse.LocationReservation(
+                workflowId, orderId, "workflow", LocationReservationWorkflowState.CANCELLED,
+                List.of(new ReservationWorkflowResponse.LocationReservation.LocationResult(
+                        locationId, LocationReservationState.RELEASED, UUID.randomUUID(), null, null, List.of())),
+                NOW, NOW, false));
+        CheckoutPaymentServiceImpl service = new CheckoutPaymentServiceImpl(transactionManager(),
+                checkouts, orders, mock(OrderItemRepository.class), mock(InventoryService.class),
+                mock(OrderFulfillmentService.class), payments, mock(SettlementService.class),
+                mock(SellerCouponService.class), seller -> false, fixedClock(), 100, Duration.ofSeconds(2),
+                sweepLock(), Optional.of(coordinator), leases, orderRefunds);
+
+        service.compensateOwned(checkoutId, owner);
+
+        assertEquals(BuyerCheckoutState.FAILED, checkout.state());
+        assertEquals(OrderState.FAILED, order.state());
+        verify(payments).markOwnerApplied(attemptId);
+    }
+
+    @Test
+    void claimCompensationDoesNotCancelAWorkflowWhoseClaimSucceeded() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID workflowId = UUID.randomUUID();
+        UUID locationId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        BuyerCheckout checkout = new BuyerCheckout("buyer", "comp-claimed", BuyerCheckoutState.INVENTORY_CLAIM_PENDING,
+                100, NOW, NOW);
+        PurchaseOrder order = new PurchaseOrder(SELLER, "buyer", "comp-claimed", OrderState.INVENTORY_CLAIM_PENDING,
+                NOW.plusSeconds(600), NOW, NOW);
+        order.setCheckoutId(checkoutId);
+        order.setReservationWorkflowId(workflowId);
+        BuyerCheckoutRepository checkouts = mock(BuyerCheckoutRepository.class);
+        OrderRepository orders = mock(OrderRepository.class);
+        PaymentService payments = mock(PaymentService.class);
+        CheckoutFinalizerLeaseRepository leases = mock(CheckoutFinalizerLeaseRepository.class);
+        OrderRefundService orderRefunds = mock(OrderRefundService.class);
+        PaymentResponse payment = mock(PaymentResponse.class);
+        when(payment.state()).thenReturn(PaymentState.CAPTURED);
+        when(checkouts.findById(checkoutId)).thenReturn(Optional.of(checkout));
+        when(orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)).thenReturn(List.of(order));
+        when(payments.findCheckout(checkoutId)).thenReturn(payment);
+        when(leases.holds(checkoutId, owner)).thenReturn(true);
+        LocationReservationService coordinator = mock(LocationReservationService.class);
+        when(coordinator.find(workflowId)).thenReturn(new ReservationWorkflowResponse.LocationReservation(
+                workflowId, orderId, "workflow", LocationReservationWorkflowState.CLAIMED,
+                List.of(new ReservationWorkflowResponse.LocationReservation.LocationResult(
+                        locationId, LocationReservationState.CLAIMED, UUID.randomUUID(), null, null, List.of())),
+                NOW, NOW, false));
+        CheckoutPaymentServiceImpl service = new CheckoutPaymentServiceImpl(transactionManager(),
+                checkouts, orders, mock(OrderItemRepository.class), mock(InventoryService.class),
+                mock(OrderFulfillmentService.class), payments, mock(SettlementService.class),
+                mock(SellerCouponService.class), seller -> false, fixedClock(), 100, Duration.ofSeconds(2),
+                sweepLock(), Optional.of(coordinator), leases, orderRefunds);
+
+        service.compensateOwned(checkoutId, owner);
+
+        verify(coordinator, never()).cancel(workflowId);
+        verifyNoInteractions(orderRefunds);
+    }
+
+    @Test
+    void claimCompensationWaitsUntilRemoteWorkflowIsTerminalAndReleased() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID workflowId = UUID.randomUUID();
+        UUID locationId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        BuyerCheckout checkout = new BuyerCheckout("buyer", "comp-key", BuyerCheckoutState.INVENTORY_CLAIM_PENDING,
+                100, NOW, NOW);
+        PurchaseOrder order = new PurchaseOrder(SELLER, "buyer", "comp-key", OrderState.INVENTORY_CLAIM_PENDING,
+                NOW.plusSeconds(600), NOW, NOW);
+        order.setCheckoutId(checkoutId);
+        order.setReservationWorkflowId(workflowId);
+        BuyerCheckoutRepository checkouts = mock(BuyerCheckoutRepository.class);
+        OrderRepository orders = mock(OrderRepository.class);
+        PaymentService payments = mock(PaymentService.class);
+        CheckoutFinalizerLeaseRepository leases = mock(CheckoutFinalizerLeaseRepository.class);
+        OrderRefundService orderRefunds = mock(OrderRefundService.class);
+        PaymentResponse payment = mock(PaymentResponse.class);
+        when(payment.checkoutId()).thenReturn(checkoutId);
+        when(payment.state()).thenReturn(PaymentState.CAPTURED);
+        when(checkouts.findWithLockByCheckoutId(checkoutId)).thenReturn(Optional.of(checkout));
+        when(checkouts.findById(checkoutId)).thenReturn(Optional.of(checkout));
+        when(orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)).thenReturn(List.of(order));
+        when(payments.findCheckout(checkoutId)).thenReturn(payment);
+        LocationReservationService coordinator = mock(LocationReservationService.class);
+        when(coordinator.find(workflowId)).thenReturn(new ReservationWorkflowResponse.LocationReservation(
+                workflowId, orderId, "workflow", LocationReservationWorkflowState.RESERVED,
+                List.of(new ReservationWorkflowResponse.LocationReservation.LocationResult(
+                        locationId, LocationReservationState.RELEASED, UUID.randomUUID(), null, null, List.of())),
+                NOW, NOW, false));
+        when(coordinator.cancel(workflowId)).thenReturn(new ReservationWorkflowResponse.LocationReservation(
+                workflowId, orderId, "workflow", LocationReservationWorkflowState.RESERVED,
+                List.of(new ReservationWorkflowResponse.LocationReservation.LocationResult(
+                        locationId, LocationReservationState.RELEASED, UUID.randomUUID(), null, null, List.of())),
+                NOW, NOW, false));
+        when(leases.holds(checkoutId, owner)).thenReturn(true);
+        CheckoutPaymentServiceImpl service = new CheckoutPaymentServiceImpl(transactionManager(),
+                checkouts, orders, mock(OrderItemRepository.class), mock(InventoryService.class),
+                mock(OrderFulfillmentService.class), payments, mock(SettlementService.class),
+                mock(SellerCouponService.class), seller -> false, fixedClock(), 100, Duration.ofSeconds(2),
+                sweepLock(), Optional.of(coordinator), leases, orderRefunds);
+
+        service.compensateOwned(checkoutId, owner);
+
+        verifyNoInteractions(orderRefunds);
+        assertEquals(OrderState.INVENTORY_CLAIM_PENDING, order.state());
+    }
+
+    @Test
+    void staleFinalizerLeaseOwnerDoesNotApplyPaymentResult() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        BuyerCheckout checkout = new BuyerCheckout("buyer", "fenced-key", BuyerCheckoutState.PAYMENT_PENDING,
+                100, NOW, NOW);
+        PurchaseOrder order = new PurchaseOrder(SELLER, "buyer", "fenced-key", OrderState.PAYMENT_PENDING,
+                NOW.plusSeconds(600), NOW, NOW);
+        order.setCheckoutId(checkoutId);
+        BuyerCheckoutRepository checkouts = mock(BuyerCheckoutRepository.class);
+        OrderRepository orders = mock(OrderRepository.class);
+        PaymentService payments = mock(PaymentService.class);
+        CheckoutFinalizerLeaseRepository leases = mock(CheckoutFinalizerLeaseRepository.class);
+        PaymentResponse payment = mock(PaymentResponse.class);
+        when(payment.checkoutId()).thenReturn(checkoutId);
+        when(payment.state()).thenReturn(PaymentState.CAPTURED);
+        when(payment.attemptId()).thenReturn(UUID.randomUUID());
+        when(checkouts.findById(checkoutId)).thenReturn(Optional.of(checkout));
+        when(checkouts.findWithLockByCheckoutId(checkoutId)).thenReturn(Optional.of(checkout));
+        when(orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)).thenReturn(List.of(order));
+        when(payments.findCheckout(checkoutId)).thenReturn(payment);
+        when(payments.reconcileCheckout(checkoutId, "reconcile")).thenReturn(payment);
+        when(leases.holds(checkoutId, owner)).thenReturn(false);
+        CheckoutPaymentServiceImpl service = new CheckoutPaymentServiceImpl(transactionManager(),
+                checkouts, orders, mock(OrderItemRepository.class), mock(InventoryService.class),
+                mock(OrderFulfillmentService.class), payments, mock(SettlementService.class),
+                mock(SellerCouponService.class), seller -> false, fixedClock(), 100, Duration.ofSeconds(2),
+                sweepLock(), Optional.empty(), leases, mock(OrderRefundService.class));
+
+        service.reconcileOwned(checkoutId, "reconcile", owner);
+
+        assertEquals(BuyerCheckoutState.PAYMENT_PENDING, checkout.state());
+        assertEquals(OrderState.PAYMENT_PENDING, order.state());
     }
 
     @Test
@@ -358,7 +545,7 @@ class CheckoutBehaviorTest {
         CheckoutPaymentServiceImpl service = new CheckoutPaymentServiceImpl(transactionManager(), checkouts,
                 orders, items, inventory, fulfillment, payments, settlement, mock(SellerCouponService.class),
                 seller -> false, fixedClock(), 100, Duration.ofSeconds(2),
-                sweepLock(), Optional.empty());
+                sweepLock(), Optional.empty(), mock(CheckoutFinalizerLeaseRepository.class), mock(OrderRefundService.class));
         AtomicReference<BuyerCheckoutState> cancellationState = new AtomicReference<>();
         when(payments.submitCheckout(eq(checkoutId), any())).thenAnswer(invocation -> {
             cancellationState.set(service.cancel(checkoutId, "cancel-racing-submit").state());
@@ -428,7 +615,7 @@ class CheckoutBehaviorTest {
                 orders, items, inventory, mock(OrderFulfillmentService.class), payments,
                 mock(SettlementService.class), mock(SellerCouponService.class),
                 seller -> false, fixedClock(), 100, Duration.ofSeconds(2),
-                sweepLock(), Optional.empty());
+                sweepLock(), Optional.empty(), mock(CheckoutFinalizerLeaseRepository.class), mock(OrderRefundService.class));
 
         service.find(checkoutId);
 

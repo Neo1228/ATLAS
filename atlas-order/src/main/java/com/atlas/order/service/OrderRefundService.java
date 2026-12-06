@@ -2,11 +2,25 @@ package com.atlas.order.service;
 
 import com.atlas.order.dto.response.RefundResponse;
 import com.atlas.order.dto.request.OrderRequest;
+import com.atlas.order.model.OrderRefundPaymentStatus;
+import java.util.List;
 import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
 import java.util.UUID;
 
 public interface OrderRefundService {
     RefundResponse.Refund refund(OrderRequest.Refund request);
+
+    /**
+     * claim이 거절된 CAPTURED checkout의 seller order별 전액 환불을 준비한다. PAID가 아닌 주문이라
+     * 일반 환불 게이트를 쓰지 않지만, 재고 복원 없이 결제·정산 환불만 기록한다.
+     */
+    List<UUID> prepareClaimRejectedRefunds(UUID checkoutId);
+
+    /** claim 거절 보상 환불들의 결제 상태. 이 checkout의 모든 seller order에 대해 한 건씩 돌려준다. */
+    List<OrderRefundPaymentStatus> claimRejectedRefundStatuses(UUID checkoutId);
+
+    /** 이 checkout의 claim 거절 보상 환불 행이 하나라도 있는지 확인한다. */
+    boolean hasClaimRejectedRefund(UUID checkoutId);
 
     /**
      * 정지·폐쇄된 Seller의 결제 완료·출고 전 주문을 운영자가 남은 수량 전부 환불한다.

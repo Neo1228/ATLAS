@@ -16,6 +16,7 @@ import com.atlas.order.persistence.entity.BuyerCheckout;
 import com.atlas.order.persistence.entity.OrderItem;
 import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.repository.BuyerCheckoutRepository;
+import com.atlas.order.repository.CheckoutFinalizerLeaseRepository;
 import com.atlas.order.repository.ExpirySweepLockRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
@@ -23,6 +24,8 @@ import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.ExpirySweepPolicy;
 import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.service.OrderFulfillmentService;
+import com.atlas.order.service.OrderRefundService;
+import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.payment.dto.response.PaymentResponse;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentState;
@@ -40,6 +43,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -48,6 +54,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(CheckoutPaymentServiceImpl.class);
+    private static final long COMPENSATION_LOG_INTERVAL_NANOS = Duration.ofMinutes(1).toNanos();
+
     private final BuyerCheckoutRepository checkouts;
     private final OrderRepository orders;
     private final OrderItemRepository items;
@@ -62,6 +71,9 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
     private final ExpirySweepPolicy expirySweep;
     private final ExpirySweepLockRepository expirySweepLock;
     private final Optional<LocationReservationService> locationReservations;
+    private final CheckoutFinalizerLeaseRepository leases;
+    private final OrderRefundService orderRefunds;
+    private final AtomicLong nextCompensationLogNanos = new AtomicLong();
 
 
 
@@ -73,8 +85,11 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             @Value("${atlas.orders.expiry-sweep-batch-size:100}") int expirySweepBatchSize,
             @Value("${atlas.orders.expiry-sweep-time-budget:PT2S}") Duration expirySweepTimeBudget,
             ExpirySweepLockRepository expirySweepLock,
-            Optional<LocationReservationService> locationReservations) {
+            Optional<LocationReservationService> locationReservations,
+            CheckoutFinalizerLeaseRepository leases, OrderRefundService orderRefunds) {
         this.locationReservations = locationReservations;
+        this.leases = Objects.requireNonNull(leases);
+        this.orderRefunds = Objects.requireNonNull(orderRefunds);
         this.transactions = new TransactionTemplate(transactionManager);
         this.checkouts = Objects.requireNonNull(checkouts);
         this.orders = Objects.requireNonNull(orders);
@@ -187,7 +202,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             payment = payments.voidCheckoutAuthorization(checkoutId, "submit-void:" + checkoutId);
         }
         if (remote) payment = claimBeforeCapture(checkoutId, payment, "submit:" + checkoutId, cancellationRequested);
-        return applyPaymentResult(checkoutId, payment);
+        return applyPaymentResult(checkoutId, payment, null);
     }
 
     @Override
@@ -197,13 +212,23 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 || payment.state() == PaymentState.CAPTURE_PENDING
                 || payment.state() == PaymentState.UNKNOWN
                 || payment.state() == PaymentState.VOID_PENDING) {
-            return applyPaymentResult(checkoutId, payment);
+            return applyPaymentResult(checkoutId, payment, null);
         }
         return reconcile(checkoutId, "paypal-approval:" + providerOrderId);
     }
 
     @Override
     public CheckoutResponse reconcile(UUID checkoutId, String idempotencyKey) {
+        return reconcile(checkoutId, idempotencyKey, null);
+    }
+
+    @Override
+    public CheckoutResponse reconcileOwned(UUID checkoutId, String idempotencyKey, UUID leaseOwner) {
+        if (leaseOwner == null) throw new OrderException(OrderException.Code.INVALID_REQUEST, "leaseOwner required");
+        return reconcile(checkoutId, idempotencyKey, leaseOwner);
+    }
+
+    private CheckoutResponse reconcile(UUID checkoutId, String idempotencyKey, UUID leaseOwner) {
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 221) {
             throw new OrderException(OrderException.Code.INVALID_REQUEST, "Idempotency-Key is required");
         }
@@ -231,7 +256,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             payment = payments.voidCheckoutAuthorization(checkoutId, idempotencyKey + ":void");
         }
         if (remote) payment = claimBeforeCapture(checkoutId, payment, idempotencyKey, cancellationRequested);
-        return applyPaymentResult(checkoutId, payment);
+        return applyPaymentResult(checkoutId, payment, leaseOwner);
     }
 
     /**
@@ -285,14 +310,29 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
 
     @Override
     public CheckoutResponse cancel(UUID checkoutId, String idempotencyKey) {
+        return cancel(checkoutId, idempotencyKey, null);
+    }
+
+    @Override
+    public CheckoutResponse cancelOwned(UUID checkoutId, String idempotencyKey, UUID leaseOwner) {
+        if (leaseOwner == null) throw new OrderException(OrderException.Code.INVALID_REQUEST, "leaseOwner required");
+        return cancel(checkoutId, idempotencyKey, leaseOwner);
+    }
+
+    private CheckoutResponse cancel(UUID checkoutId, String idempotencyKey, UUID leaseOwner) {
         if (checkoutId == null || idempotencyKey == null || idempotencyKey.isBlank()
                 || idempotencyKey.length() > 221) {
             throw new OrderException(OrderException.Code.INVALID_REQUEST,
                     "Checkout and Idempotency-Key required");
         }
+        boolean[] fenced = {false};
         BuyerCheckout marked = transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
+            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) {
+                fenced[0] = true;
+                return checkout;
+            }
             if (checkout.state() == BuyerCheckoutState.PAID) {
                 throw new OrderException(OrderException.Code.CONFLICT,
                         "Paid checkouts use the Seller order refund path");
@@ -331,6 +371,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             }
             return checkout;
         });
+        if (fenced[0]) return toResponse(marked);
         if (marked.state() == BuyerCheckoutState.CANCELLED
                 || marked.state() == BuyerCheckoutState.FAILED
                 || marked.state() == BuyerCheckoutState.EXPIRED) {
@@ -366,7 +407,95 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 || (payment.state() == PaymentState.DECLINED && payment.authorizationActive())) {
             payment = payments.voidCheckoutAuthorization(checkoutId, idempotencyKey + ":void");
         }
-        return applyPaymentResult(checkoutId, payment);
+        return applyPaymentResult(checkoutId, payment, leaseOwner);
+    }
+
+    @Override
+    public CheckoutResponse compensateOwned(UUID checkoutId, UUID leaseOwner) {
+        if (checkoutId == null || leaseOwner == null) {
+            throw new OrderException(OrderException.Code.INVALID_REQUEST, "Checkout and lease owner required");
+        }
+        if (!leases.holds(checkoutId, leaseOwner)) return find(checkoutId);
+        LocationReservationService coordinator = locationReservations.orElse(null);
+        if (coordinator == null) return find(checkoutId);
+        List<PurchaseOrder> children = transactions.execute(status ->
+                orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId));
+        if (children.isEmpty() || children.stream().anyMatch(order -> order.reservationWorkflowId() == null)) {
+            return find(checkoutId);
+        }
+        PaymentResponse payment = payments.findCheckout(checkoutId);
+        if (payment == null || payment.state() != PaymentState.CAPTURED) return find(checkoutId);
+        BuyerCheckout current = transactions.execute(status -> requireCheckout(checkoutId));
+        if (current.state() != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) return find(checkoutId);
+        if (!remoteClaimsReleased(coordinator, children)) return find(checkoutId);
+        // 원격 해제 중 다른 경로가 claim을 확정해 PAID로 바뀌었으면 환불하지 않는다.
+        if (transactions.execute(status -> requireCheckout(checkoutId)).state()
+                != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) return find(checkoutId);
+        List<UUID> operations = orderRefunds.prepareClaimRejectedRefunds(checkoutId);
+        for (UUID operationId : operations) {
+            try {
+                payments.retryRefundOperation(operationId);
+                orderRefunds.reconcilePayPalRefund(operationId);
+            } catch (PaymentException | OrderException ignored) {
+                // 결제 복구 job이 같은 operation을 다시 시도한다. 상태를 FAILED로 확정하지 않는다.
+            }
+        }
+        List<OrderRefundPaymentStatus> refundStatuses = orderRefunds.claimRejectedRefundStatuses(checkoutId);
+        if (refundStatuses.stream().anyMatch(status -> status == OrderRefundPaymentStatus.FAILED)) {
+            warnCompensationBlocked(checkoutId, "REFUND_FAILED");
+        }
+        if (refundStatuses.stream().anyMatch(status -> status != OrderRefundPaymentStatus.COMPLETED)) {
+            return find(checkoutId);
+        }
+        transactions.execute(status -> {
+            BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
+                    .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
+            if (!leases.holds(checkoutId, leaseOwner)
+                    || checkout.state() != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) return null;
+            Instant now = clock.instant();
+            boolean expired = checkout.cancellationTarget() == BuyerCheckoutState.EXPIRED;
+            BuyerCheckoutState terminalCheckout = expired
+                    ? BuyerCheckoutState.EXPIRED : BuyerCheckoutState.FAILED;
+            OrderState terminalOrder = expired ? OrderState.EXPIRED : OrderState.FAILED;
+            for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
+                if (order.state() == OrderState.INVENTORY_CLAIM_PENDING) {
+                    releaseCouponReservation(order, now);
+                    order.updateState(terminalOrder, payment.attemptId(), now);
+                }
+            }
+            checkout.update(terminalCheckout, checkout.totalWon(), now);
+            if (payment.attemptId() != null) payments.markOwnerApplied(payment.attemptId());
+            return null;
+        });
+        return find(checkoutId);
+    }
+
+    private void warnCompensationBlocked(UUID checkoutId, String reason) {
+        long now = System.nanoTime();
+        long next = nextCompensationLogNanos.get();
+        if ((next == 0 || now - next >= 0) && nextCompensationLogNanos.compareAndSet(next,
+                now + COMPENSATION_LOG_INTERVAL_NANOS)) {
+            LOGGER.warn("Checkout claim compensation blocked checkoutId={} reason={}", checkoutId, reason);
+        }
+    }
+
+    private boolean remoteClaimsReleased(LocationReservationService coordinator, List<PurchaseOrder> children) {
+        for (PurchaseOrder order : children) {
+            var current = coordinator.find(order.reservationWorkflowId());
+            boolean claimed = current.status() == LocationReservationWorkflowState.CLAIMED
+                    || current.locations().stream().anyMatch(location ->
+                    location.status() == LocationReservationState.CLAIMED);
+            if (claimed) return false;
+            var response = coordinator.cancel(order.reservationWorkflowId());
+            boolean terminal = response.status() == LocationReservationWorkflowState.FAILED
+                    || response.status() == LocationReservationWorkflowState.CANCELLED;
+            boolean released = !response.locations().isEmpty()
+                    && response.locations().stream().allMatch(location ->
+                    location.status() == LocationReservationState.RELEASED
+                            || location.status() == LocationReservationState.FAILED);
+            if (!terminal || !released) return false;
+        }
+        return true;
     }
 
     @Override
@@ -385,16 +514,21 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         return toResponse(checkout);
     }
 
-    private CheckoutResponse applyPaymentResult(UUID checkoutId, PaymentResponse snapshot) {
+    private CheckoutResponse applyPaymentResult(UUID checkoutId, PaymentResponse snapshot, UUID leaseOwner) {
         if (snapshot == null || !checkoutId.equals(snapshot.checkoutId())) {
             throw new OrderException(OrderException.Code.CONFLICT, "Payment result does not match checkout");
         }
+        boolean[] fenced = {false};
         boolean[] cancellationRequestedForRemoteCleanup = {false};
         boolean[] remoteReservationForCleanup = {false};
         PaymentResponse[] applied = {snapshot};
         BuyerCheckout updated = transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
+            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) {
+                fenced[0] = true;
+                return checkout;
+            }
             // 결제 결과는 checkout 행을 잠근 뒤 다시 읽는다. 호출자가 들고 온 스냅숏은 잠금 밖에서 읽은 값이라,
             // 다른 인스턴스가 그 사이 캡처를 끝내고 PAID를 커밋했으면 오래된 값이다. 결제 소유자 잠금
             // (OwnerLockRegistry)은 JVM 안에서만 직렬화하므로 인스턴스가 둘 이상이면 이 재조회만이 PAID를
@@ -409,6 +543,14 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             cancellationRequestedForRemoteCleanup[0] = cancellationRequested;
             remoteReservationForCleanup[0] = children.stream().anyMatch(order -> order.reservationWorkflowId() != null);
             var now = clock.instant();
+            boolean terminal = checkout.state() == BuyerCheckoutState.FAILED
+                    || checkout.state() == BuyerCheckoutState.CANCELLED
+                    || checkout.state() == BuyerCheckoutState.EXPIRED;
+            if (terminal && children.stream().allMatch(order -> order.state().isTerminal())
+                    && orderRefunds.hasClaimRejectedRefund(checkoutId)) {
+                // claim 거절 보상을 끝낸 checkout을 늦은 capture webhook이 다시 열지 않는다.
+                return checkout;
+            }
             if (payment.state() == PaymentState.CAPTURED) {
                 List<SettlementPostingRequest.SellerOrderAllocation> allocations = new ArrayList<>();
                 long total = 0;
@@ -502,6 +644,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             }
             return checkout;
         });
+        if (fenced[0]) return toResponse(updated);
         PaymentResponse payment = applied[0];
         if (remoteReservationForCleanup[0]
                 && (payment.state() == PaymentState.DECLINED || payment.state() == PaymentState.VOIDED)

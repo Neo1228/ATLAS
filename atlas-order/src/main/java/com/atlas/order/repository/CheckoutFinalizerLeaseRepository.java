@@ -37,6 +37,22 @@ public class CheckoutFinalizerLeaseRepository {
                 state, Timestamp.from(now), limit, owner, Timestamp.from(leaseUntil));
     }
 
+    /**
+     * 같은 transaction 안에서 checkout 행을 잠근 뒤 호출한다. lease 만료 뒤 새 owner가 인계했는지
+     * 확인해, 늦은 owner가 상태를 덮어쓰지 못하게 한다.
+     */
+    @Transactional
+    public boolean holds(UUID checkoutId, UUID owner) {
+        if (checkoutId == null || owner == null) return false;
+        Boolean held = jdbc.queryForObject("""
+                SELECT finalizer_lease_owner = ?
+                   AND finalizer_lease_until > clock_timestamp()
+                FROM buyer_checkout
+                WHERE checkout_id = ?
+                """, Boolean.class, owner, checkoutId);
+        return Boolean.TRUE.equals(held);
+    }
+
     @Transactional
     public void release(UUID checkoutId, UUID owner) {
         jdbc.update("""
