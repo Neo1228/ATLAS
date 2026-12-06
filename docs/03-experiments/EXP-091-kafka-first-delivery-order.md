@@ -316,3 +316,67 @@ batch 내 `eventSeq` 감소 분모는 **전체 archive 468,193 batch가 아니�
 ### 4. 명령과 실행 범위
 
 실제 집계 명령은 `nice python3 recount.py`(mode별 dump batch 수)와 `nice python3 viol5.py`(토픽 TSV, dump offset을 결합한 325-key 분류), `nice python3 viol4.py`(attempt range 결합)였고 input은 저장된 round의 `dumplog.txt`, `*.topic.tsv`, `*.attempts.tsv`. 집계 스크립트, 원자료는 저장소 미등록. (추가 가설: 사전 등록 이후 추가—원래 325 표본의 round 묶음 재현 여부, dump 누락 19건의 단일 smoke round 여부 확인.)
+
+## 2026-12-06 부하 일치 재실행
+
+- 목적: 최근 재현 시도가 `load1 4~5`에서 순서 역전 0/120이던 조건을, 원 캠페인과 비슷한 `load1 20~36`으로 올려 다시 확인
+- 수치 정본: 기존 `11/144`(운영 publisher 클래스), `2/35`(실제 스택) 유지. 이 절은 새 실행 결과만 추가
+- 재현기: `load-tests/kafka-outage/RelayOrderRepro.java` 단일 파일, 조건 `R2:2:500:5:none`, `TRIALS=18`, `PHASES=6`
+- broker: `apache/kafka:3.9.1` 단일 KRaft 컨테이너, 3 파티션 토픽, 시행마다 별도 토픽
+- pause: 매 단계 부하 10초 뒤 20초 pause, 단계 사이 10초
+- 부하: `yes` 프로세스 수를 5초마다 조정하는 폐루프(목표 22~34). 84개 `load1` 표본의 중앙값 24.1, 최대 39.2
+  - 20~36 구간 52/84(61.9%), 예열 10개를 뺀 74개 중 52개(70.3%)
+  - 10개는 4.2~19.4로 예열 구간, 7개는 36~39.2로 목표 상한 초과
+- 음성 대조군: `NEG:1:500:5:reverse`, `TRIALS=3`, `PHASES=1`을 같은 broker와 같은 pause로 실행
+
+### 재실행 결과
+
+| 조건 | 시행-단계 | 위반 시행-단계 | 위반 이벤트 | 중복 min/max | 누락 |
+| --- | --- | --- | --- | --- | --- |
+| `R2` phase 1 | 18 | 0 | 0 | 4/422 | 0 |
+| `R2` phase 2 | 18 | 0 | 0 | 4/422 | 0 |
+| `R2` phase 3 | 18 | 0 | 0 | 4/420 | 0 |
+| `R2` phase 4 | 18 | 0 | 0 | 4/406 | 0 |
+| `R2` phase 5 | 18 | 0 | 0 | 6/420 | 0 |
+| `R2` phase 6 | 18 | 0 | 0 | 4/408 | 0 |
+| `R2` 합계 | 108 | 0 | 0 | 4~6/phase | 0 |
+| `NEG` 음성 대조군 | 3 | 3 | 1,089 | 8/10 | 0 |
+
+- `R2` 0/108의 95% 상한(rule of three): 2.8%
+- 음성 대조군: 3/3 시행-단계에서 1,089건 검출. 감사 함수의 알려진 역행 검출 확인
+- 위반 0: 시행별 중복은 정상 재전달 범위(4~6/phase), 누락 0
+
+### 해석
+
+- 확인한 사실: `load1` 중앙값 24.1에서 `R2` 위반 0/108. 95% 상한 2.8%는 기존 `R2` 점추정 6.5%보다 낮은 수준
+- 확인한 사실: 같은 실행의 음성 대조군 3/3, 1,089건 검출
+- 증명하지 못한 것:
+  - 현재 코드·재현기 조합의 원래 6.5% 미재현 원인 A/B 미분리. relay 묶음 기본값, Kafka client, broker 이미지, 재현기 버전 중 변경 지점 판정 불가
+  - 실제 스택(PostgreSQL, lease, 두 앱 JVM)의 같은 부하 순서 역전 재측정 0건
+  - `load1` 표본 7개 36 초과, 예열 10개 20 미만. 목표 구간 100% 만족 실행 아님
+- 결정: 기존 정본 수치·결론 유지. 이 결과는 현재 재현기에서 부하를 올려도 원래 비율이 재현되지 않는다는 반증 시도로만 기록
+
+### 재실행 명령
+
+```sh
+docker run -d --name atlasexp-order-kafka --label atlasexp=order-repro -p 19092:19092 \
+  -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
+  -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER \
+  -e KAFKA_LISTENERS=PLAINTEXT://:19092,CONTROLLER://:9093 \
+  -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://localhost:19092 \
+  -e KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT \
+  -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093 \
+  -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 \
+  -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false apache/kafka:3.9.1
+
+CONDITIONS="R2:2:500:5:none" TRIALS=18 PHASES=6 \
+  java -cp kafka-clients-4.2.2.jar:slf4j-api-2.0.20.jar \
+  load-tests/kafka-outage/RelayOrderRepro.java
+
+CONDITIONS="NEG:1:500:5:reverse" TRIALS=3 PHASES=1 \
+  java -cp kafka-clients-4.2.2.jar:slf4j-api-2.0.20.jar \
+  load-tests/kafka-outage/RelayOrderRepro.java
+```
+
+- 부하 프로세스는 실행 전후 모두 종료. 측정은 `.omp/scripts/measure-lock.sh acquire exp835-load6 60`으로 단독 실행
+- `load1`은 5초 간격 `uptime` 표본. 원자료는 저장소 밖 `/tmp/exp835f`, 저장소에는 요약만 기록
