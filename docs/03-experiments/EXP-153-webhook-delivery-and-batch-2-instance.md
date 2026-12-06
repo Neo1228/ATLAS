@@ -61,11 +61,12 @@
 | 2대 4 CPU + webhook 2,700 3gen | 각 4 CPU, sink 200 | 2,486.3/s | 12,494 | 1,246.8ms | - | - | 698% 합계, PG 32%, 503 10,844 |
 | 2대 4 CPU + webhook 2,800 3gen | 각 4 CPU, sink 200 | 1,923.2/s | 50,464 | 3,859.9ms | - | - | 676% 합계, PG 44%, 503 20,649 |
 | 2대 4 CPU + webhook 3,000 3gen | 각 4 CPU, sink 200 | 2,921.3/s | 4,075 | 836.5ms | - | - | 654% 합계, PG 22%, 503 0 |
+| 2대 4 CPU + webhook 3,000 4gen | 각 4 CPU, sink 200 | 3,000.1/s | 0 | 26.0ms | - | - | 355% 합계, PG 16%, 503 0 |
 | 2대 4 CPU + webhook 3,600 3gen | 각 4 CPU, sink 200 | 1,572.9/s | 108,208 | 4,757.2ms | - | - | 714% 합계, PG 44%, 503 48,965 |
 | 1대 4 CPU + webhook 2,000 | 4 CPU, sink 200 | 1,999.6/s | 0 | 0.6ms | - | - | 79%, PG 12% |
 
-- 3,000/s 이상은 clean 구간 아님. 2,700/s에서 `RedisCommandTimeoutException`과 `fail_closed` 10,844건, 2,800/s에서 20,649건 발생
-- 3,000/s는 503 없이 completed 2,921.3/s, dropped 4,075, p95 836.5ms. 3,600/s는 app CPU 714%와 503 48,965건으로 붕괴
+- 3,000/s 3gen은 dropped 4,075, p95 836.5ms; 4gen은 dropped 0, p95 26.0ms. generator 수에 따라 drop과 p95가 크게 달라짐, 3gen 결과의 앱 한계 단정 0건
+- 3,000/s 4gen도 p95 26.0ms로 clean 기준 p95 ≤10ms 미달. 3,600/s 3gen은 app CPU 714%와 503 48,965건으로 붕괴
 
 ### Redis gate 경계 (callback 없음)
 
@@ -95,12 +96,18 @@
 - 같은 2,600/s를 3 generator로 나누면 dropped 0, p95 3.7ms. 2 generator의 dropped 75는 앱이 아니라 generator별 1,300/s 스케줄링 한계
 - 1대 4 CPU + webhook은 p95 0.6ms. 2대 fan-out이 p95를 1.7ms 올리지만 10ms 목표 안
 
-- 3,000/s 이상은 clean 구간 아님. 2,700/s에서 `RedisCommandTimeoutException`과 `fail_closed` 10,844건, 2,800/s에서 20,649건이 발생
-- 3,000/s는 503 없이 completed 2,921.3/s, dropped 4,075, p95 836.5ms. 3,600/s는 app CPU 714%와 503 48,965건으로 붕괴
-- clean 상한은 2,600/s. 2,600과 2,700 사이에서 Redis gate command timeout 시작
+- clean 상한은 2,600/s; 2,610/s부터 p95·dropped 위반, 2,700/s에서 Redis gate timeout 시작
 - 결론: 직전 `1,998.4/s, dropped 40, p95 14.8ms, PG 103%` 행은 **오염 측정**; `34e53c` 실행 중 `KEEP_STACK=1`로 남은 `fa40b0` batch stack과 `7d3161`이 함께 기동. clean 재측정은 dropped 0, p95 2.3ms, PG 17%
 - app CPU 648%/591%도 warmup, JIT가 섞인 실행 전체 최대. 측정 창 기준으로는 2대 합계 142~194%
 - 이전 표기의 591% 합계(각 2.96 CPU), 648% 합계(각 3.24 CPU), delivery p95 606.25ms는 warmup과 stack 중첩이 섞인 값
+
+### 3부하: submit + webhook + batch
+
+- 2대 각 4 CPU, 2,000/s 60초, sink 200, 별도 poller가 1,000 ID를 5초마다 100개씩 조회
+- submit completed 2,000.0/s, dropped 0, p95 5.8ms
+- batch poller 15 rounds, 139 requests, p50 2.73ms, p95 8.36ms, max 36.62ms
+- outbox 1,000 DELIVERED, delivery p95 923.23ms
+- app CPU max 172% 합계, PG max 12%, invariant true
 
 ### webhook delivery
 
@@ -128,9 +135,10 @@
 | 2-instance 각 2 CPU는 CPU 여유 증가 0 | app CPU 합계 403%, submit p95 33ms | 중: 1회 |
 | 2-instance 4 CPU + webhook은 2,400/s까지 drop 0, p95 ≤2.3ms | clean A/B 2,000, 2,200, 2,400/s | 상: 각 1회 |
 | 2,600/s 2 generator dropped 75는 generator 스케줄링 한계 | 3 generator에서 drop 0, p95 3.7ms. generator CPU·generator별 dropped 미계측 | 가정 |
-| 3,000/s 이상 clean 불가 | 2,700/s Redis timeout·503 10,844, 2,610/s dropped 998, 3,600/s dropped 108,208 | 상: 각 1회 |
+| 3,000/s 4gen도 clean 불가 | 3,000.1/s, dropped 0, p95 26.0ms > 10ms | 상: 1회 |
+| 3,000/s 3gen 비단조는 generator 구성 영향 | 3gen p95 836.5ms, drop 4,075; 4gen p95 26.0ms, drop 0 | 중: 각 1회 |
 | clean 기준은 dropped ≤1%, 5xx 0, p95 ≤10ms | 2,600/s 3 generator: dropped 0, 503 0, p95 3.7ms | 상: 1회 |
-| 2-generation 3,000/s 경계는 Redis gate | 2,700·2,800 `RedisCommandTimeoutException`, 3,000 p95 836.5ms | 중: 각 1회 |
+| 2,700~2,800/s 경계는 Redis gate | 2,700, 2,800 `RedisCommandTimeoutException`, 503 10,844, 20,649 | 중: 각 1회 |
 | 자동 PRE_VUS 계산식은 아직 기본값으로 부적합 | 검증 실행 dropped 746 | 중: 호스트 변동 포함 |
 
 ## 재현
@@ -145,6 +153,13 @@ OUT=/tmp/exp153 bash load-tests/run-hot-sku-coordinator.sh
 
 - 2,610, 2,625, 2,650/s는 `RATES`만 바꾸고 callback 없이 같은 조건 측정
 - `k6-window.txt`: report CPU 측정 창, `docker-stats.log` 전체 사용 0건
+
+### warmup 재측정: target rate 실패
+
+- 기존 warmup 100/s×10s를 target의 절반·10초로 올린 조건: 2,000/s에서 warmup 1,000/s×10s, stock 20,000. measured completed 1,427.7/s, dropped 34,338, 503 16,132, p95 2,334.3ms
+- 2,600/s에서 warmup 1,300/s×30s, stock 26,000. measured completed 1,058.8/s, dropped 91,053, 503 20,766, p95 7,478.6ms
+- warmup workflow pending 0과 idle 10초 후에도 Redis timeout과 503 measured 창 잔존; target warmup이 10k 이상 workflow로 shared stack 포화
+- 결론: target-rate warmup 미채택. 기존 100/s×10s는 target의 5%로 JIT가 덜 데워질 수 있으나 measured 창 오염 0건인 유일한 검증 조건
 
 ## 한계
 
@@ -164,7 +179,10 @@ OUT=/tmp/exp153 bash load-tests/run-hot-sku-coordinator.sh
 - `측정`: 2,600/s 2 generator dropped 75, 3 generator dropped 0, p95 3.7 ms
 - `측정`: 2,610/s dropped 998, p95 71.1 ms; 2,625/s dropped 1,047, p95 284.2 ms; 2,650/s dropped 622, p95 274.0 ms
 - `측정`: 2,700/s dropped 12,494, 503 10,844, p95 1,246.8 ms; 2,800/s dropped 50,464, 503 20,649, p95 3,859.9 ms
-- `측정`: 3,000/s completed 2,921.3/s, dropped 4,075, p95 836.5 ms; 3,600/s completed 1,572.9/s, dropped 108,208, p95 4,757.2 ms
+- `측정`: 3,000/s 3gen completed 2,921.3/s, dropped 4,075, p95 836.5 ms; 4gen completed 3,000.1/s, dropped 0, p95 26.0 ms
+- `측정`: 3,600/s completed 1,572.9/s, dropped 108,208, p95 4,757.2 ms
+- `측정`: 2,000/s 3부하 completed 2,000.0/s, dropped 0, submit p95 5.8 ms, batch p95 8.36 ms, delivery p95 923.23 ms
+- `측정`: target warmup 1,000/s, 1,300/s에서 measured 503 16,132, 20,766, 채택 실패
 - `계산`: 측정 창 app CPU 합계 142~194%, PG CPU 6~17%
 - `계산`: 2대 각 2 CPU app CPU 합계 403%, submit p95 33 ms
 - `가정`: 각 조건 1회, VM 10 vCPU / 단일 호스트 공유
@@ -174,5 +192,6 @@ OUT=/tmp/exp153 bash load-tests/run-hot-sku-coordinator.sh
 
 - `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT` 민감도 측정 0건, 기본값 `PT0.2S`만 사용
 - submit VU와 polling VU 분리 k6 시나리오 부재; `PRE_VUS=600`은 polling 실행 검증값, no-poll submit 자동 계산식 사용 0건
-- 2-instance 4 CPU + webhook + batch poller 3부하 동시 실행 측정 0건
-- 3,000/s 비단조 구간 1회 관측, 원인 분리 0건
+- target-rate warmup은 shared stack 오염으로 채택 실패; 현재 100/s×10s 유지
+
+- 3,000/s 4gen은 1회 관측. 3gen 대비 drop 제거, p95 26ms; generator 수와 부하 집중의 인과 분리는 미완
