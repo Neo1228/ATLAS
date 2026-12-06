@@ -174,4 +174,4 @@ WHERE action = 'PAYOUT_APPROVED' GROUP BY payout_id HAVING count(*) > 1;
 - 가정: 현재 profile 행 trigger 판독, 4-eyes 본질 한계
 - 설계상 제외: MFA 로그인 경유, 계정 잠금, 자격 증명 회전, 담합, DB 권한자, 사람과 account 불일치
 - 운영 게이트: 배포 전 중복 `PAYOUT_APPROVED` 0행 확인, 배포 DB 유무 확인
-- 실험 후속: EXP-096, ADR-0078
+- 추가 검증: EXP-096, ADR-0078

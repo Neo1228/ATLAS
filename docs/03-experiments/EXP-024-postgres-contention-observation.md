@@ -72,4 +72,4 @@
 - 계산: query elapsed 범위 Admission 22.4~25.7 ms, Inventory 93.7~103.2 ms, Coupon 23.0~82.0 ms
 - 가정: 동일 local test profile, blocker 해제 후 불변식 대조
 - 설계상 제외: throughput, API latency, 용량 한계, p95, 평균, 성능 순위
-- 실험 후속: [#248](https://github.com/Neo1228/ATLAS/issues/248) k6 workload, EXP-021
+- 추가 검증: [#248](https://github.com/Neo1228/ATLAS/issues/248) k6 workload, EXP-021

@@ -11,7 +11,7 @@
 - `측정`: 2,000/s 팔별 완료/s, dropped, p95와 p99, 앱 CPU, run3/run5 JFR, 3 CPU / 40 threads 2회, clean 2026-12-04
 - `가정`: 프로파일러 오버헤드(jit 22.0% + jfr-engine 2.0%), JFR wall-clock 샘플, breaker / CPU 기여 분리 불가
 - `설계상 제외`: 4 실행 모두 clean window 미달, 3대 팔 k6 포화, GC / 힙 설정 변경, 200 threads
-- `실험 후속`: 최적화 후보 4개(위치 timeout, 409 예외, micrometer per-request, GC pause)의 효과, issue #963
+- `추가 검증`: 최적화 후보 4개(위치 timeout, 409 예외, micrometer per-request, GC pause)의 효과, issue #963
 
 **결론: 2,000/s에서 완료 ≥1,900/s, dropped ≤1%, p95 ≤300ms, p99 ≤1s 동시 충족 팔 0건; 가장 근접한 2×2는 1,928.7/s, dropped 3.35%, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%로 완료 / p95만 충족; 1×1은 k6 CPU 91.6%로 client 제약, 4×1은 generator 포화, 2대는 breaker fail_open 4,446으로 507.2/s 붕괴; 40 threads 유지; 보안 필터 관측 제거로 평균 앱 CPU 20%, p95 48% 개선했지만 p99는 admitted 경로 3.19s로 잔존.**
 
@@ -307,7 +307,7 @@ seed와 Idempotency-Key 수정 뒤 host load가 기준 안인 창에서 1대와 
 | 100 | 7.10→13.65 | 1,200.8 | 44,172 | 37.4% | 2,679.3 | 3,612.3 | 190/303 | 92/106 | 83 | 2,131 | 120/1,938 |
 
 - 100 threads: Hikari pending 83, Redis command timeout 120, breaker_open 1,938, fail_open 2,131. 40 threads는 셋 다 0
-- `accept-count=100` 병목 신호 0건. 200 threads는 100에서 이미 붕괴해 측정 0건(`실험 후속`: issue #963, 2026-12-04 clean 창)
+- `accept-count=100` 병목 신호 0건. 200 threads는 100에서 이미 붕괴해 측정 0건(`추가 검증`: issue #963, 2026-12-04 clean 창)
 
 ## 보안 필터 관측 비용과 용량 민감도 (2026-12-04)
 
@@ -349,10 +349,10 @@ clean 2×2 JFR에서 `ObservationFilterChainDecorator`가 요청마다 필터별
 
 효과는 어느 것도 이 실험에서 측정하지 않았다. 아래 수치는 규모 근거일 뿐 개선량이 아니다.
 
-1. 위치 호출 timeout: run5 `SocketTimeoutException` 1,530건(`Read timed out`), 위치 CPU run2 100.7%·run3 97.1% — 효과 `실험 후속`(issue #963)
-2. 409 예외 생성: exception 카테고리 4.5%(run3), `fill_in_stack_trace` leaf 1.8%, 409 응답 run2 90,559건 — 효과 `실험 후속`(issue #963)
-3. micrometer per-request: run5 `Counter.builder` 0.58%, `Tags.isSortedSet` 0.55%, `registerMeterIfNecessary` 0.41% — 합계 2% 미만, 효과 `실험 후속`(issue #963)
-4. GC pause: 25회 2.81s, P90 448ms(run5) — 힙·GC 설정 변경 미시도, 효과 `실험 후속`(issue #963)
+1. 위치 호출 timeout: run5 `SocketTimeoutException` 1,530건(`Read timed out`), 위치 CPU run2 100.7%·run3 97.1% — 효과 `추가 검증`(issue #963)
+2. 409 예외 생성: exception 카테고리 4.5%(run3), `fill_in_stack_trace` leaf 1.8%, 409 응답 run2 90,559건 — 효과 `추가 검증`(issue #963)
+3. micrometer per-request: run5 `Counter.builder` 0.58%, `Tags.isSortedSet` 0.55%, `registerMeterIfNecessary` 0.41% — 합계 2% 미만, 효과 `추가 검증`(issue #963)
+4. GC pause: 25회 2.81s, P90 448ms(run5) — 힙·GC 설정 변경 미시도, 효과 `추가 검증`(issue #963)
 5. 수평 확장: 2, 3대 팔은 generator 포화와 fail_open으로 판정 보류 — 후속 후보. generator 분산과 fail_open 0 조건에서 재측정 대상
 
 ## 분석 규칙 (일회성 스크립트 대체)

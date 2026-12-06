@@ -350,6 +350,7 @@ for rate in $rates; do
   warm_id="$(uuidgen | tr 'A-Z' 'a-z')"
   run_k6_parallel "$warm_id" "$warmup_rate" "$warmup_duration" "rate-$rate/warmup" "$run_dir/k6-warmup" \
     "$project-k6-warm-$rate"
+  printf 'rate=%s duration=%s\n' "$warmup_rate" "$warmup_duration" > "$run_dir/warmup.txt"
 
   # Idle background cost (recovery pollers etc.) so it can be subtracted from the measured window.
   snapshot idle-start "$run_dir/idle-start.txt"

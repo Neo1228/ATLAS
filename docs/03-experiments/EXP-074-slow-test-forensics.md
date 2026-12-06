@@ -221,7 +221,7 @@ HISTORY B [reservations:OK 201, claim:HTTP_503]
 
 - 전제: "호출자가 항상 다시 부른다"
 - 확인: 두 호출자의 비종결 응답 반환(코드)
-- `실험 후속`: 체크아웃 상태 기계의 전 경로 claim/cancel 재구동(특히 `CANCEL_PENDING` 체크아웃의 재시도 주체, Issue #608)
+- `추가 검증`: 체크아웃 상태 기계의 전 경로 claim/cancel 재구동(특히 `CANCEL_PENDING` 체크아웃의 재시도 주체, Issue #608)
 - 잔류 상태: 한 location만 claim, cancel 무시된 workflow가 `RESERVED`인 동안 재고는 한 location에서 `CLAIMED` 점유
 - 재시도 주체 부재 시: 제품 결함
 - 후속 제안: "claim 중 lease로 무시된 cancel의 `CANCEL_PENDING` 기록, claim 종료 후 복구 워커 처리" 확인
@@ -255,5 +255,5 @@ HISTORY B [reservations:OK 201, claim:HTTP_503]
 - 정체 메커니즘: `측정`(스레드 덤프, 일시 정지 단계 26개 전부 동일 스택)
 - 간헐 실패 재현: `측정`(기준 5/930, 수정 0/930)
 - CI 러너 시간: `운영 게이트`(GitHub 호스티드 러너)
-- 재시도 주체 전 경로: `실험 후속`(Issue #608)
+- 재시도 주체 전 경로: `추가 검증`(Issue #608)
 - 제품 결함 판정: `가정`(호출자 재호출 전제, 재시도 주체 부재 시 결함)

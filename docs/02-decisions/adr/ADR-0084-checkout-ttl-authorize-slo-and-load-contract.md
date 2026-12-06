@@ -21,7 +21,7 @@
 | checkout window `PT10M`, approval TTL `PT30M`, 복구 window 24시간 | 설정 읽기 | `application.yml`, EXP-086 |
 | authorization 29일 유효, capture 3일 honor 권장 | 문서·Sandbox 측정 | EXP-086 |
 | 10분과 30분 window: honor 미사용 | 코드 읽기 | EXP-086 |
-| 로컬 합성 AUTHORIZE-capture 지연 분포 | **`실험 후속`**(`load-tests/paypal-real-fault/`) | — |
+| 로컬 합성 AUTHORIZE-capture 지연 분포 | **`추가 검증`**(`load-tests/paypal-real-fault/`) | — |
 | EXP-033 원격 4 vCPU/15.6 GiB, 앱 1대 | 측정(원격 러너) | EXP-033 |
 | EXP-037 Apple Silicon, Docker VM 8 CPU/13.5 GiB | 측정(개발 머신) | EXP-037 |
 | EXP-038 replica 3, 풀 5, 스텁 결제 | 측정, 스텁 PayPal | EXP-038 |
@@ -137,7 +137,7 @@
 - 정정: 기존 `27일 23시간 20분` 표기를 `28일`로 교체(승인 전 40분은 authorization 밖이라 소비 0)
 
 - SLO / 부하 계약 수치: `가정`(목표), 측정값 아님
-- AUTHORIZE-capture 지연 분포: `실험 후속`(`load-tests/paypal-real-fault/`)
+- AUTHORIZE-capture 지연 분포: `추가 검증`(`load-tests/paypal-real-fault/`)
 - 기존 인용 측정: EXP-033/037/038/085/090 조건에 한정
 - window 변경 / 즉시 반환 경로: `가정`, 변경 근거 부재 시 유지
 - 운영 달성: `운영 게이트`, 첫 Sandbox/Live 판매 측정 전 달성 표기 금지

@@ -70,4 +70,4 @@
 - 계산: Little's Law 130.25 RPS × 꼬리 지연 15.34, 6 VU 예산
 - 가정: `cpus: 2.0`, `mem_limit: 2g`, `max_connections=60`, `shared_buffers=256MB`
 - 설계상 제외: 프로덕션 토폴로지, 코어 pinning, 캐시 지역성 효과, 분산 SLA 일반화
-- 실험 후속: [#342](https://github.com/Neo1228/ATLAS/issues/342), compose.capacity-node.yaml 측정 순서
+- 추가 검증: [#342](https://github.com/Neo1228/ATLAS/issues/342), compose.capacity-node.yaml 측정 순서

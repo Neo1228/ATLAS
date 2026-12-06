@@ -4,6 +4,14 @@
 - 상태: 승인
 - 이슈: [#277](https://github.com/Neo1228/ATLAS/issues/277)
 
+## 적용 범위
+
+- 대상: PayPal webhook 상관관계 재시도 큐 `paypal_webhook_retry`, worker 구현 `PayPalWebhookRetryWorker`
+- 정책·수치: 이 문서는 PayPal 큐의 코드와 설정만 근거로 함
+- 제외: 예약 terminal 전환 outbox `order_inventory_webhook_outbox` / `ReservationWebhookWorker`([ADR-0129](ADR-0129-async-reservation-202-polling-contract.md))
+- EXP-153·EXP-154의 delivery 지연과 jitter, retry budget 측정: 예약 outbox 대상이며 PayPal 큐 측정 아님
+- 위 측정값: PayPal 재시도 성능 인용 대상 아님
+
 ## 배경
 
 - PayPal webhook: 로컬 결제 시도 상관관계 생성 전 도착 가능성
@@ -46,12 +54,18 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 PENDING 행�
 
 - worker 최대 시도 8회, 최초 webhook 전달은 worker 시도 미포함
 - batch 크기 1, 느린 event 처리 중 뒤 event lease 만료 방지
-- 재시도 간격: attempt 1부터 1, 2, 4초
-- 이어서 8, 16, 32, 64초
-- 최대 300초
+- 재시도 간격: 기본 `min(300, 2^min(attempt-1, 8))`초에 half jitter 적용
+  - backoff 기본값(attempt 1~8): 1, 2, 4, 8, 16, 32, 64, 128초
+  - half jitter: 하한 `max(1, 기본/2)`(정수 나눗셈), 상한 `기본`초; full jitter 아님
+  - 지수 상한 8로 함수 최대 기본값 256초(attempt 9 이상), 이 큐의 attempt 1~8 최대 기본값 128초; `300` 상한 미도달
+- 8회 시도 중 재시도 대기 7회, attempt 8 실패는 `EXHAUSTED` 즉시 전환
+  - backoff 기본값 8개 합 `1+2+4+8+16+32+64+128 = 255초`(무 jitter), half jitter 하한 합 `128초`
+  - 실제 누적 대기 상한 `1+2+4+8+16+32+64 = 127초`, half jitter 하한 `64초`, attempt 8 대기 0초
+- 재시도 예산: 전역 budget·`defer` 경로 미구현
 - Worker 기본 활성화
   - initial delay·poll 간격 각 1초, lease 60초
-  - 테스트: `atlas.paypal.webhook-retry.worker.enabled=false`와 `PT24H` 간격, background claim 비활성화
+  - 테스트: `atlas.payment.paypal.webhook-retry.worker.enabled=false`, `poll-interval` `PT24H`, background claim 비활성화
+  - 폐기 표기: `atlas.paypal.webhook-retry.worker.enabled=false`(실제 키 아님)
 - 처리 시간 > lease: 다른 인스턴스의 같은 event claim 가능성
 - owner lock, idempotent 처리, lease token fencing: 중복 부작용·오래된 queue 갱신 방지
 - lease heartbeat: 미제공
@@ -155,44 +169,51 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 PENDING 행�
 ## 용량 가정
 
 - 프로필: `P2` / `S2` — 결정 기준 프로필; 실제 운영 처리량 측정 부재, 설정값 기반 추정
-- 문서 조건: batch 1, poll 1초, lease 60초, worker 시도 8회, backoff 1 / 2 / 4 / 8 / 16 / 32 / 64초(최대 300초), `S2` 주문 50 TPS
-- 산정: 인스턴스당 drain `claim_size ÷ poll = 1 ÷ 1 = 1 event/s`; backoff 합 `1+2+4+8+16+32+64 = 127초` ≈ 2.1분; `S2` 50 TPS의 webhook 도착률이 1/s를 넘으면 재시도 대상 비율만큼 backlog 증가
-- 신뢰도: 추정(설정값, mismatch 비율 `가정`); 누락 가정: webhook 도착률, 재시도 대상 비율, 인스턴스 수, 처리 시간 > lease 비율
+- 문서 조건: batch 1, poll 1초, lease 60초, worker 시도 8회, backoff 기본 1 / 2 / 4 / 8 / 16 / 32 / 64초와 half jitter, `S2` 주문 50 TPS
+- 산정: 인스턴스당 drain `claim_size ÷ poll = 1 ÷ 1 = 1 event/s`; 재시도 대기 상한 `1+2+4+8+16+32+64 = 127초` ≈ 2.1분, half jitter 하한 64초; `S2` 50 TPS의 webhook 도착률이 1/s를 넘으면 재시도 대상 비율만큼 backlog 증가
+- 신뢰도: 추정(설정값, mismatch 비율 `가정`); 누락 가정: webhook 도착률, 재시도 대상 비율, 인스턴스 수, 처리 시간 > lease 비율; PayPal 재시도 경로 부하 측정 `측정 0건`
 - 상세: [capacity-claim-register](../capacity-claim-register.md#5-문서별-등록)
 
 ## 외부 기준과 격차
 
 - REF-130 AWS: full jitter, idempotent 요청만 재시도, 시도 상한
 - REF-127 Google SRE: retry budget, 과부하 응답의 하위 계층 재시도 금지
-- 현재: 결정적 `2^attempt` backoff, 최대 8회, 60초 상한, jitter 0, retry budget 계측 0
-- 격차: 동시 재시도로 인한 thundering herd, 전체 재시도량 상한 부재
-- 목표: full jitter, `retry_budget ≤ 0.1`, webhook p95 ≤60초. EXP-153 p95 50.58초로 경계 근접
-- 코드 변경 전 실험: jitter 분포, retry budget 초과율, 1,000건 drain 시간
+- 현재: `min(300, 2^min(attempt-1,8))` 기본값에 half jitter, 최대 8회, 전역 retry budget 미적용
+- 격차: half jitter로 동시 재시도 분산이 제한적, 전체 재시도량 상한 부재, PayPal 재시도 경로 부하 실험 `측정 0건`
+- 목표: full jitter, `retry_budget ≤ 0.1`, PayPal 재시도 p95 목표 모두 이 큐에서 `측정 0건`
+- 대안: 결정적 `2^attempt` backoff — jitter 부재로 기각
+- 외부 기준 상세: [external-capacity-review](../external-capacity-review.md) §4.2
+- SLO 참고: 같은 문서 §4.5의 webhook p95 ≤60초 목표, PayPal 측정은 `측정 0건`
+- 코드 변경 전 실험: PayPal 큐 jitter 분포, retry budget 초과율, 1,000건 drain 시간
 
-## 구현과 재측정 (2026-12-05)
+## 구현과 측정 범위 (2026-12-06)
 
-- full jitter: `random(0, min(60s, 1s × 2^(attempt-1)))`
-- retry budget: `max(1, ceil(claimed × 0.1))`. 초과분은 `defer`로 1초 뒤 재시도, attempts 증가 0
-- claim size: 20 → 200
-- 2,000/s sink 200 측정: outbox 1,000 전부 DELIVERED, delivery p95 **1.24초**, attempts 0
-- 이전 EXP-153 p95 50.58초. 개선 원인은 claim size 200이지 jitter 효과 미해당
-- fault sink(첫 1,000 요청 500) end-to-end: outbox 1,000 전부 DELIVERED, retry 1,000, budget defer 900, attempts 0/1/2/3=918/65/16/1, jitter p95 1,332ms, delivery p95 7.72초 (EXP-154)
-- 상세: [EXP-154](../../03-experiments/EXP-154-webhook-jitter-and-retry-budget.md)
+- PayPal 구현(코드): claim `LIMIT 1`, lease 60초, initial delay·poll 1초, 시도 8회
+- PayPal backoff: 기본 `min(300, 2^min(attempt-1, 8))`초, half jitter(하한 `max(1, 기본/2)`, 상한 `기본`)
+- PayPal retry budget: 미구현, 전역 budget·`defer` 경로 미해당
+- PayPal 재시도 경로 fault end-to-end: `측정 0건`(부하, fault 주입 실험 0건)
+- 분리: 아래 수치는 예약 outbox `order_inventory_webhook_outbox`([ADR-0129](ADR-0129-async-reservation-202-polling-contract.md), EXP-153·EXP-154) 대상
+  - claim size 200, full jitter `random(0, min(60s, 1s×2^(attempt-1)))`, retry budget 10%, budget 초과 `defer`
+  - 조건: 2,000/s, 60초, outbox 1,000, app 4 CPU / PG 2 CPU / VM 10 vCPU, k6 6GiB, generator 2, EXP-154(2026-12-05 clean, 2026-12-06 fault)
+  - clean delivery p95 1.235초(1.24초 표기), jitter p95 1,332ms, fault delivery p95 7.72초, DEAD end-to-end 도달(100건, 10건 두 조건, attempts 8)
+  - 이전 EXP-153: claim 20, p95 50.58초. claim 200 전환 뒤 위 p95
+  - fault sink: 첫 1,000 요청 500, attempts 0/1/2/3 = 918/65/16/1, budget defer 900
+- PayPal 재시도 성능으로 위 수치 인용 금지
 
 ## 근거 보강
 
-- 주장: webhook 재시도를 full jitter / retry budget 10% / claim size 200으로 전환하고, clean과 fault sink에서 1,000건 전량 전달
-- 측정 환경/표본: EXP-154 clean과 fault 각 1회, 2,000/s 60초, 재고 1,000, app 4 CPU / PG 2 CPU / VM 10 vCPU, k6 2 generator, outbox 1,000. fault sink는 첫 1,000 HTTP 요청 500 후 200
-- 가정: retry 대상 비율은 `가정`, poll 단위 budget은 전체 시간창 retry 비율과 별개
-- 공식/재계산: `outbox_drain_s ≈ pending ÷ (claim_size ÷ poll)` — claim 20 / poll 1초 = 20/s → 1,000건 50초(EXP-153 p95 50.58초), claim 200 = 200/s → 이론 5초 / 실측 p95 1.235초; jitter `random(0, min(60s, 1s×2^(attempt-1)))` → attempt 1 0~1초, attempt 8 0~60초; budget `max(1, ceil(200×0.1)) = 20/poll`
-- 신뢰도/한계: clean과 fault 각 n=1, fault attempt는 3까지라 DEAD(8회) end-to-end 미도달. jitter 표본 100건
-- 정본: [capacity-model](../capacity-model.md) §12, [external-capacity-review](../external-capacity-review.md) §4.2 / §4.5, [capacity-claim-register](../capacity-claim-register.md) ADR-0032 행
+- 주장: PayPal 큐는 claim 1건, 60초 lease, `min(300, 2^min(attempt-1,8))` 기본 지연에 half jitter를 적용하고, 전역 retry budget 없이 시도 8회에서 `EXHAUSTED`로 종결
+- 근거: `PayPalWebhookRetryRepository` claim SQL(`LIMIT 1`, `LEASE_SECONDS = 60`, `MAX_ATTEMPTS = 8`), `baseDelaySeconds`, `jitteredDelaySeconds`; `PayPalWebhookRetryDelayTest`; `PayPalWebhookRetryWorker` `@Scheduled` 설정
+- 공식/재계산: backoff 기본값 8개 합 `1+2+4+8+16+32+64+128 = 255초`(무 jitter), half jitter 하한 합 `128초`; attempt 8 대기 0초라 실제 누적 대기 상한 `1+2+4+8+16+32+64 = 127초`, 하한 `1+1+2+4+8+16+32 = 64초`; 지수 clamp로 함수 최대 256초, 시도 1~8 구간 최대 128초
+- 신뢰도/한계: 정적 코드와 단위 테스트 근거. PayPal 재시도 경로의 부하, fault end-to-end `측정 0건`
+- 정본: [capacity-claim-register](../capacity-claim-register.md) ADR-0032 행
 
 ## 검증 상태
 
-- clean sink 전달: `측정`(EXP-154 1회, 2,000/s 60초, outbox 1,000)
-- jitter / budget 경로: `측정`(EXP-154 fault sink 1회, jitter 100건, defer 900)
-- DEAD 경로: 단위 테스트만, end-to-end 미도달(attempt 3 최대)
+- PayPal 재시도 fault end-to-end: `측정 0건`
+- claim 1건, 60초 lease, 8회 상한, half jitter: 코드 / 단위 테스트 근거(`PayPalWebhookRetryDelayTest`)
+- `EXHAUSTED` 전이: 코드 근거, end-to-end `측정 0건`
 - mismatch 비율: `가정`, 용량 산정 입력
 - 처리 시간 > lease 비율: `가정`, 중복 claim 전제
 - queue 상태 머신: 코드 / 단위 테스트 근거
+- 예약 outbox EXP-154 DEAD `측정`: 이 큐 대상 아님([ADR-0129](ADR-0129-async-reservation-202-polling-contract.md))

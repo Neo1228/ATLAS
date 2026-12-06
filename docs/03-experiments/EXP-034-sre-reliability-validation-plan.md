@@ -11,7 +11,7 @@
 - 성격: 계획 문서, 새 실행 결과 0건, 인용 수치는 기존 EXP / 코드 근거
 - 가용성 / 지연 SLO: `설계상 제외`(서비스 담당자 목표 부재, 임의 생성 배제)
 - 운영 목표, 배포 설정, alert 임계치: `운영 게이트`(담당자 승인, 현재 승인 임계치 0, 차단 대상 paging coverage 주장)
-- webhook lease 경계 다중 instance: `실험 후속`(#339)
+- webhook lease 경계 다중 instance: `추가 검증`(#339)
 - 부하 프로파일 대표성: `운영 게이트`(트래픽 담당자 확인 전 부하 실행 배제)
 
 ## 1. 목적과 제약
@@ -50,12 +50,12 @@
   - EXP-033 remote 4-vCPU runner, 부하별 120초 실행
   - 2.78 sessions/s: 334/334 완료, dropped 0, HTTP 오류 0
   - 5초 주기 Hikari 표본: active=1, pending=0, max=10, timeouts=0
-  - `실험 후속`(#337): 생성 checkout 시나리오, 요청률 대표성, 5초 표본의 peak 누락, PostgreSQL CPU/lock wait/connection 여유
+  - `추가 검증`(#337): 생성 checkout 시나리오, 요청률 대표성, 5초 표본의 peak 누락, PostgreSQL CPU/lock wait/connection 여유
   - 다음 확인: 담당자 트래픽 형태 확인, 대표성 확인 시 저부하 재실행 + DB-side 지표 수집
 - 높은 부하 상세
   - 44.48 sessions/s에서 계획 5,338개 중 26개 dropped(0.49%), HTTP 오류 0
   - EXP-033도 capacity ceiling 주장 아님
-  - `실험 후속`(#337): drop 원인 미분리, runner 경합·짧은 표본 주기 = 교란
+  - `추가 검증`(#337): drop 원인 미분리, runner 경합·짧은 표본 주기 = 교란
   - 다음 확인: 더 싼 근거 불가능 승인 질문 전 추가 peak test 배제
 - Hikari / DB 상세
   - 낮은 부하 표본: pending connection·timeout 0, 해당 테스트 pool max 10
@@ -70,7 +70,7 @@
 - PayPal webhook retry 상세
   - retry row의 PostgreSQL 저장; claim = `FOR UPDATE SKIP LOCKED`, poll 1회당 due row 1건 선택
   - 기본 poll interval 1초
-  - `실험 후속`(#337): worker 전용 counter/duration/backlog age, 실제 arrival/service rate
+  - `추가 검증`(#337): worker 전용 counter/duration/backlog age, 실제 arrival/service rate
   - 다음 확인: 추가 SQL 없는 저카디널리티 claim/outcome/poll metrics
   - 다음 확인: reschedule, stale lease, poll failure 테스트
   - 추가: cadence/batch 변경 전 실제 arrival rate·oldest-due age 확보
@@ -87,8 +87,8 @@
 - Read cache 상세
   - EXP-032 synthetic SQL-only `EXISTS` query 약 0.064ms, 세 query 조합 약 0.289ms
   - end-to-end cache 효과 측정 아님, 상품 availability 변경 가능성
-  - `실험 후속`(#337): read QPS/key 편향, cache hit ratio
-  - `실험 후속`(#337): end-to-end latency 효과, invalidation, 허용 stale-read 시간
+  - `추가 검증`(#337): read QPS/key 편향, cache hit ratio
+  - `추가 검증`(#337): end-to-end latency 효과, invalidation, 허용 stale-read 시간
   - 다음 확인: 대표성 있는 read-heavy 프로파일·freshness 계약 전 cache/Redis 보류
 - Monitoring / 운영 상세
   - Compose: 로컬/격리 측정용 Prometheus/Grafana, capacity probe scrape interval 5초
@@ -160,7 +160,7 @@
 ### 단계 D — 실패 복구 및 운영 임계치
 
 1. Webhook
-   - transient failure reschedule, stale lease의 다른 worker claim: `실험 후속`(#339)
+   - transient failure reschedule, stale lease의 다른 worker claim: `추가 검증`(#339)
    - restart 후 durable row 유지, business effect 중복 0
 2. Payment recovery/expiry: 제한 실패 이후 retry/progress 검증, 기존 metrics 결과 반영 확인
 3. Email
@@ -186,7 +186,7 @@
   - 후속 동작 재실행 안전성 별도 검증 대상
 - 기존 통합 테스트
   - 만료 lease 재claim, stale owner 차단, 8회 시도 소진
-  - 처리 중 handler의 lease 경계 초과 다중 instance 시나리오: `실험 후속`(#339)
+  - 처리 중 handler의 lease 경계 초과 다중 instance 시나리오: `추가 검증`(#339)
 - `atlas.paypal.webhook.retry.duration`: claim query 포함 전체 poll 시간 = lease 사용 구간의 보수적 상한
 - `atlas.paypal.webhook.retry.attempt.duration`
   - claim 결과 수신 후 outcome 기록까지 처리 시간

@@ -96,4 +96,4 @@ sequenceDiagram
 - 가정: stub 키 망각은 보수적 가정, PayPal 만료 뒤 동작은 문서 미기재
 - 설계상 제외: 실제 PayPal 45일 대기, authorize, capture, void 이중 이동 재현
 - 운영 게이트: 실제 PayPal 검증은 45일 대기 필요, ADR-0108
-- 실험 후속: [#735](https://github.com/Neo1228/ATLAS/issues/735), EXP-118
+- 추가 검증: [#735](https://github.com/Neo1228/ATLAS/issues/735), EXP-118

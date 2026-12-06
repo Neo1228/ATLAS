@@ -177,8 +177,9 @@ batch_requests = ceil(workflow_count ÷ batch_size)
 batch_rate     = batch_requests ÷ poll_interval
 ```
 
-- EXP-152: outbox 1,000, claim 20, poll 1초 → 약 50초. EXP-153 실측 p95 50.58초
-- batch 1,000, batch size 100, 5초 → 2 req/s. EXP-153 142요청/15 rounds
+- EXP-152/153 claim 20: outbox 1,000 ÷ (20 ÷ 1) = 50 poll ≈ 50초, EXP-153 p95 50.58초(역사값)
+- EXP-154 claim 200: 1,000 ÷ (200 ÷ 1) = 5 poll, clean p95 1.235초, fault p95 7.717초. 감소 원인은 claim size 20→200(`가정`, full jitter와 분리한 A/B 부재)
+- batch 1,000, batch size 100, 5초 → 2 req/s. EXP-153 134요청(단일 4 CPU) / 142요청(2대 각 2 CPU) / 148요청(2대 각 4 CPU), 142요청/15 rounds
 - worker 처리량이 pending보다 작으면 retry backoff가 합쳐져 p99 급증. `attempts`와 `last_error` 동시 확인
 
 ## 13. 시나리오 혼합 금지
@@ -193,11 +194,11 @@ batch_rate     = batch_requests ÷ poll_interval
 | 영역 | 외부 기준 | ATLAS 정책 |
 | --- | --- | --- |
 | 사용률 | 피크 50% 계획, tail 여유 | 계획 50%, 경고 70%, hard 80% |
-| 재시도 | full jitter, retry budget, idempotent only | `retry_budget ≤ 0.1`, 지수 backoff + full jitter |
+| 재시도 | full jitter, retry budget, idempotent only | 예약 outbox: full jitter, `retry_budget ≤ 0.1`, 초과 `defer`. PayPal 큐: half jitter, budget 0 |
 | 과부하 | 초기 load shedding, 우선순위 | health/checkout/polling/batch 순, 초과 시 503 + `Retry-After` |
 | 장애 용량 | 앱 N+2, 정적 예비 용량 | T2/T3에 N+2·PG failover reserve 명시 |
 | tail | hedged request, tail-tolerant | idempotent read만 검토, write hedging 금지 |
-| webhook | 2xx deadline, signature, retry | p95 ≤60초, HMAC / timestamp / replay window |
+| webhook | 2xx deadline, signature, retry | p95 ≤60초, HMAC / timestamp / replay window. 예약 outbox claim 200 p95 1.235초(clean)/7.717초(fault), claim 20 50.58초는 역사값 |
 
 ```text
 Wq / Ws ≈ ρ / (1 - ρ)
@@ -213,5 +214,5 @@ retry_budget = retries ÷ total_requests
 
 - `계산`: 부하, 동시성, 노드/코어, 연결 예산, TPS, 저장소 공식
 - `가정`: 시나리오 입력(DAU, 세션, 요청 수, 피크 계수)과 민감도
-- `측정`: clean 조건과 반복 수를 함께 기록한 값
+- `측정`: clean 조건과 반복 수를 함께 기록한 값. EXP-153 claim 20 delivery p95 50.58초(역사값), EXP-154 claim 200 clean p95 1.235초·fault p95 7.717초, batch requests 134/142/148
 - `설계상 제외`: 목표값의 운영 검증(이 모델은 계산 범위, 운영 부하 확인은 별도)

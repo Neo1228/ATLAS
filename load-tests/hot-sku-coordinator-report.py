@@ -103,10 +103,11 @@ def docker_cpu(path, window=None):
     return result
 
 
-def app_cpu_summary(path, window=None):
-    """app replica 별 1초 샘플을 시각별로 합산한다. 반환: (합계 avg/max/n, 인스턴스 수).
+def app_cpu_summary(path, window=None, expected_replicas=None):
+    """app replica별 샘플을 시각별로 합산한다. 반환: (합계 avg/max/n, 인스턴스 수).
 
-    replica 1개면 합계가 그 컨테이너의 값과 같아 기존 단일 인스턴스 결과와 동일하다.
+    expected_replicas가 있으면 그 수만큼 샘플이 있는 시각만 합산한다. 일부 replica가 빠진
+    샘플을 합산하면 2대 합계가 절반으로 보여 CPU 여유를 과대평가할 수 있기 때문이다.
     """
     per_timestamp = {}
     names = set()
@@ -127,9 +128,13 @@ def app_cpu_summary(path, window=None):
         per_timestamp.setdefault(parts[0], []).append(value)
     if not names:
         return None, 0
-    # 한 시각에 모든 replica 샘플이 없으면 그 시각에 기록된 인스턴스만 합산한다.
-    totals = [sum(values) for values in per_timestamp.values()]
-    return {"max": max(totals), "avg": sum(totals) / len(totals), "n": len(totals)}, len(names)
+    total_timestamps = len(per_timestamp)
+    totals = [sum(values) for values in per_timestamp.values()
+              if expected_replicas is None or len(values) == expected_replicas]
+    if not totals:
+        return None, len(names)
+    return {"max": max(totals), "avg": sum(totals) / len(totals), "n": len(totals),
+            "samples_complete": len(totals), "samples_total": total_timestamps}, len(names)
 
 
 def stats(values):
@@ -235,9 +240,12 @@ def main():
         metric_window = read_window(run_dir)
         cpu = docker_cpu(os.path.join(run_dir, "docker-stats.log"), metric_window)
         app_instances = {name: stats(values) for name, values in cpu.items() if APP_NAME_PATTERN.search(name)}
-        app_cpu, app_instance_count = app_cpu_summary(os.path.join(run_dir, "docker-stats.log"), metric_window)
         replicas_path = os.path.join(run_dir, "app-replicas.txt")
-        app_replicas = int(open(replicas_path).read().strip()) if os.path.exists(replicas_path) else app_instance_count
+        app_replicas = int(open(replicas_path).read().strip()) if os.path.exists(replicas_path) else None
+        app_cpu, app_instance_count = app_cpu_summary(
+                os.path.join(run_dir, "docker-stats.log"), metric_window, app_replicas)
+        if app_replicas is None:
+            app_replicas = app_instance_count
         redis_cpu = next((stats(v) for k, v in cpu.items() if k.endswith("-redis-1")), None)
         gate_delta = {k: after["gate"].get(k, 0) - before["gate"].get(k, 0) for k in after["gate"]}
         fail_open_delta = {k: after["fail_open"].get(k, 0) - before["fail_open"].get(k, 0) for k in after["fail_open"]}
@@ -259,9 +267,13 @@ def main():
         row.update({
             "offered": summary["offeredRate"],
             "iterations": iterations,
-            "completed_per_s": iterations / summary["testRunSeconds"],
+            "completed_per_s": iterations / duration,
+            "completed_drain_per_s": iterations / summary["testRunSeconds"],
             "completed_in_window_per_s": iterations / duration,
             "test_run_s": summary["testRunSeconds"],
+            "cpu_window": "k6" if metric_window else "all",
+            "warmup": open(os.path.join(run_dir, "warmup.txt")).read().strip()
+            if os.path.exists(os.path.join(run_dir, "warmup.txt")) else None,
             "dropped": summary["droppedIterations"],
             "vus_max": summary.get("vusMax"),
             "reserved": reserved, "rejected_409": rejected, "pending_202": pending, "other": other,
@@ -302,9 +314,10 @@ def main():
     def f(value, digits=1):
         return "n/a" if value is None else f"{value:.{digits}f}"
 
-    header = ("offered | completed/s | dropped | 201 responses | 409 rejected | 202/other | p50/p95/p99 ms (all) | "
-              "p50 ms rejected | tx/order raw | tx/order net | WAL B/order | app CPU% sum avg/max (n) | pg CPU% avg/max | "
-              "hikari pending max | k6 CPU% avg/max | location CPU% avg/max | invariant")
+    header = ("offered | completed/window | dropped | 201 responses | 409 rejected | 202/other | "
+              "p50/p95/p99 ms (all) | p50 ms rejected | tx/order raw | tx/order net | WAL B/order | "
+              "app CPU% sum avg/max (n, window) | pg CPU% avg/max | hikari pending max | k6 CPU% avg/max | "
+              "location CPU% avg/max | invariant")
     print(header)
     for r in rows:
         if "error" in r:

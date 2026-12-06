@@ -126,4 +126,4 @@ load-tests/chaos/run.sh matrix
 - `측정`: `db-stop`과 `paypal-timeout` 각 1회, 불변식 0, PASS
 - `가정`: PayPal stub request-id 멱등, 금전 효과 검증 0건
 - `설계상 제외`: 다중 호스트 네트워크, 실제 replica failover, rolling drain
-- `실험 후속`: 시나리오별 반복 실행, 오류율 / 복구 시간 분산, Issue #954
+- `추가 검증`: 시나리오별 반복 실행, 오류율 / 복구 시간 분산, Issue #954

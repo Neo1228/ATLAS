@@ -21,7 +21,7 @@
 - 직접 재현: `load-tests/event-log-gap-check.sh`, 쓰기 8개, 번호 수신 후 0~150ms 임의 지연, n=1
   - 현행 방식: 3,200건 중 1,013건(31.7%) 누락
   - xmin 안전 방식: `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 기준 누락 0건
-  - EXP-061: lag만 측정, 누락은 `실험 후속`(EXP-061 재검증, 후속 작업 2)([정정](../../03-experiments/EXP-061-event-log-fanout-and-replay.md))
+  - EXP-061: lag만 측정, 누락은 `추가 검증`(EXP-061 재검증, 후속 작업 2)([정정](../../03-experiments/EXP-061-event-log-fanout-and-replay.md))
 - 결정
   - 로그 `tx_id xid8` 추가, xmin 상한 아래만 읽는 cursor 교체(V75)
   - 같은 로그의 Kafka relay: 옵트인 기능 구현(ADR-0067)
@@ -138,5 +138,5 @@
 - gate 짝 비교: `측정`(EXP-062/063, 같은 세션)
 - gate 반환 경로 결함: `설계상 제외`(코드 확인 0건, 크기 측정은 부하 실험 범위)
 - restore 호출 순서: `설계상 제외`(결제 쪽 기록 확인, location 코드 열람 범위 밖)
-- EXP-061 무손실 단언: `실험 후속`(EXP-061 재검증, 후속 작업 2)
+- EXP-061 무손실 단언: `추가 검증`(EXP-061 재검증, 후속 작업 2)
 - 외부 출처 본문: `설계상 제외`(접근 불가 3건, 제목 / 요지만 인용)

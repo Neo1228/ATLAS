@@ -106,7 +106,7 @@ E --> F[baseline/candidate paired 비교]
 - 산정: RPS / TPS 미해당(직렬 100회); 쓰기 비용 `WAL Δ ÷ 100 capture` = paired median `8,312 bytes/capture`, 후보 index `8,192 → 16,384 bytes`
 - 산정 2: latency paired median Δ `+1 / 0 / −1 ms` → write-path 개선 `측정` 결과 0건; 3회 중앙값 27 ms 양 arm 동일
 - 신뢰도: 측정(3회 × 100건, 1 VU, 합성); p95는 100회 표본 기술 통계이고 SLO 기준 미해당
-- 빠진 가정: 동시 부하 / 커넥션 풀 / TPS / commit duration은 `실험 후속`(직렬 1 VU 범위 밖), 후보 index는 production 미채택으로 `운영 게이트`
+- 빠진 가정: 동시 부하 / 커넥션 풀 / TPS / commit duration은 `추가 검증`(직렬 1 VU 범위 밖), 후보 index는 production 미채택으로 `운영 게이트`
 
 ## 재현 방법
 
@@ -141,7 +141,7 @@ E --> F[baseline/candidate paired 비교]
 ## 검증 상태
 
 - WAL, ledger, 지연: `측정`(3회 × 100 capture, 1 VU, 합성 fixture)
-- 동시 부하, 커넥션 풀, TPS: `실험 후속`(직렬 1 VU 범위 밖 별도 하네스)
+- 동시 부하, 커넥션 풀, TPS: `추가 검증`(직렬 1 VU 범위 밖 별도 하네스)
 - Commit/transaction duration, Refund HTTP 계약: `설계상 제외`(대칭 DB 측정법 / 계약 검증 부재)
 - 후보 index production 채택: `운영 게이트`(배포 승인, 실데이터 규모)
 - 처리량 / SLO 일반화: `가정`(100회 표본, p95는 SLO 기준 아님)
