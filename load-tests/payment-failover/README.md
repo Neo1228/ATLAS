@@ -1,3 +1,5 @@
+> RETIRED: PayPal stub removed. Use the real PayPal sandbox; this document records stub-era measurements and cannot be rerun as written. See [REAL_PROVIDER](../../REAL_PROVIDER.md)
+
 # Payment failover harness
 
 - 구간: 한 구매자의 checkout, PayPal 성공, 재고 claim, 정산 원장 적용

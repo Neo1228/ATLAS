@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# RETIRED: PayPal stub removed. Use the real PayPal sandbox; this stub-based harness is intentionally disabled.
 # Two real JVM processes, one PostgreSQL, one counting PayPal stub.
 #
 #   ./run.sh prepare        build both bootJars (not under the measure lock)
@@ -11,6 +12,8 @@
 #
 # Everything is local: docker only runs postgres:18.6 and mailpit. No PayPal
 # Sandbox, no external network, no k6.
+echo "RETIRED: PayPal stub removed; rerun against the real PayPal sandbox with PAYPAL_BASE_URL. See load-tests/REAL_PROVIDER.md." >&2
+exit 2
 set -euo pipefail
 
 ARM="${1:-}"
@@ -141,13 +144,7 @@ done
 compose exec -T postgres pg_isready -U atlas -d atlas >/dev/null || die "postgres not ready"
 wait_http "http://127.0.0.1:$MAIL_API/api/v1/info" "mailpit" 60
 
-PAYPAL_STUB_AUTHORIZE_MS="$STUB_AUTHORIZE_MS" \
-PAYPAL_STUB_CAPTURE_MS="$STUB_CAPTURE_MS" \
-PAYPAL_STUB_TRACE="${STUB_TRACE:-$DIAG}" \
-  python3 "$HERE/paypal-stub-counting.py" --port "$STUB_PORT" \
-  > "$LOG/stub-$ARM.log" 2>&1 &
-STUB_PID=$!
-wait_http "http://127.0.0.1:$STUB_PORT/health" "paypal stub" 30
+# PayPal stub removed; use the real sandbox for provider calls.
 
 umask 077
 [[ -f $PRIVATE/jwt ]] || openssl rand -base64 48 | tr -d '\n' > "$PRIVATE/jwt"

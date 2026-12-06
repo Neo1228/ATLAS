@@ -1,3 +1,5 @@
+> RETIRED: PayPal stub removed. Use the real PayPal sandbox; this document records stub-era measurements and cannot be rerun as written. See [REAL_PROVIDER](../../REAL_PROVIDER.md)
+
 # 2-instance SLO·장애 matrix 하네스
 
 - 목적: 단일 호스트 탐색 실험(EXP-070, EXP-071, EXP-118, EXP-136)을 반복 가능한 2-instance 신뢰성 하네스로 전환

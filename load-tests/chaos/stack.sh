@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# RETIRED: PayPal stub removed. Use the real PayPal sandbox; this stub-based harness is intentionally disabled.
 # Start, stop and restart the two-instance chaos stack.
 #
 #   ./stack.sh prepare                 build both bootJars (not a measurement; no lock needed)
@@ -12,6 +13,8 @@
 # Host processes are used because PayPalProperties only accepts a loopback base
 # URL. Secrets are generated per invocation into $CHAOS_WORK/state.env (mode 600)
 # and never written into the repository.
+echo "RETIRED: PayPal stub removed; rerun against the real PayPal sandbox with PAYPAL_BASE_URL. See load-tests/REAL_PROVIDER.md." >&2
+exit 2
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -164,14 +167,8 @@ prepare() {
   log "jars: $APP_JAR $LOCATION_JAR"
 }
 
-start_stub() {
-  PAYPAL_STUB_AUTHORIZE_MS=${PAYPAL_STUB_AUTHORIZE_MS:-20} \
-  PAYPAL_STUB_CAPTURE_MS=${PAYPAL_STUB_CAPTURE_MS:-20} \
-    python3 "$HERE/paypal_stub.py" --port "$STUB_PORT" \
-    > "$LOGS/paypal-stub.log" 2>&1 &
-  echo $! > "$(pid_file paypal-stub)"
-  wait_http "http://127.0.0.1:$STUB_PORT/health" "paypal stub" 30
-}
+# PayPal stub removed; use the real sandbox for provider calls.
+start_stub() { :; }
 
 start_location() {
   local name=$1 port=$2 db_port=$3 location_id=$4
