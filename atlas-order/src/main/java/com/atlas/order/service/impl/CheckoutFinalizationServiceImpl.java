@@ -16,6 +16,7 @@ import com.atlas.order.repository.CheckoutFinalizerLeaseRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRefundRepository;
 import com.atlas.order.model.OrderRefundPaymentStatus;
+import com.atlas.order.dto.response.ClaimCompensationResponse;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutFinalizationService;
@@ -119,6 +120,16 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         Instant oldest = refunds.oldestClaimRejectedPendingAt();
         if (oldest == null) return 0;
         return Math.max(0, Duration.between(oldest, clock.instant()).toMillis() / 1000.0);
+    }
+
+    @Override
+    public List<ClaimCompensationResponse> pendingClaimCompensations(int limit) {
+        if (limit < 1 || limit > 100) throw new IllegalArgumentException("Limit must be between 1 and 100");
+        Instant now = clock.instant();
+        return refunds.findPendingClaimCompensations(limit).stream()
+                .map(row -> new ClaimCompensationResponse(row.checkoutId(),
+                        Math.max(0, Duration.between(row.updatedAt(), now).toMillis() / 1000.0), row.refundStatus()))
+                .toList();
     }
 
     @Override

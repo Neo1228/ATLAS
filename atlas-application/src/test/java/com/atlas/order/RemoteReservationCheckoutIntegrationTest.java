@@ -495,6 +495,8 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
                 WHERE workflow_id = (SELECT reservation_workflow_id FROM purchase_order WHERE order_id = ?)
                 """, paid.orderId());
         String key = "claim-rejected:" + checkoutId;
+        assertThat(finalizer.pendingClaimCompensations(100))
+                .anyMatch(item -> item.checkoutId().equals(checkoutId) && item.refundStatus().equals("NOT_STARTED"));
 
         finalizer.finalizeDue(100);
 
