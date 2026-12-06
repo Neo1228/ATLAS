@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# RETIRED: PayPal stub removed. Use the real PayPal sandbox; this stub-based harness is intentionally disabled.
 # End-to-end harness: one buyer pays a success-only PayPal stub while the
 # buyer-side PostgreSQL is stopped at a selected fence, then restarted; the
 # script waits for recovery and audits the invariants in README.md and
@@ -17,6 +18,8 @@
 # The arm budget is <=5 minutes including stack start and cleanup. Results are
 # written to a fresh temporary directory that is printed at startup. No Gradle
 # build is performed here.
+echo "RETIRED: PayPal stub removed; rerun against the real PayPal sandbox with PAYPAL_BASE_URL. See load-tests/REAL_PROVIDER.md." >&2
+exit 2
 set -euo pipefail
 set -o pipefail
 
@@ -142,14 +145,7 @@ pg_ready() {
 pg_ready order-postgres atlas atlas_order
 pg_ready location-postgres atlas_inventory atlas_inventory
 
-# ---- PayPal stub -----------------------------------------------------------------
-python3 "$HERE/paypal_stub.py" --port "$STUB_PORT" >>"$OUT_DIR/paypal-stub.log" 2>&1 &
-PIDS+=("$!")
-for _ in $(seq 1 60); do
-  curl -fsS "http://127.0.0.1:$STUB_PORT/health" >/dev/null 2>&1 && break
-  sleep 0.5
-done
-curl -fsS "http://127.0.0.1:$STUB_PORT/health" >/dev/null || { echo "PayPal stub did not start" >&2; exit 1; }
+# PayPal stub removed; use the real sandbox for provider calls.
 
 # ---- inventory-location service ---------------------------------------------------
 env \

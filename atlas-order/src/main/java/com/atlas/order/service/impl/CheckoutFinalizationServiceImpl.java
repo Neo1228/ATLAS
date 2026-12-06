@@ -240,6 +240,18 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
                 leases.release(checkoutId, owner);
             }
         }
+        // 캡처는 성공했지만 원격 claim 기록이 늦은 checkout을 다시 진행한다. claim이 계속 PENDING이면
+        // 다음 poll에서 재시도하고, CLAIMED가 되면 reconcile이 PAID/settlement로 전이한다.
+        for (UUID checkoutId : leases.claim("INVENTORY_CLAIM_PENDING", batchSize, now, leaseUntil, owner)) {
+            try {
+                checkoutPayments.reconcile(checkoutId, "inventory-claim-recovery:" + checkoutId);
+                finalized++;
+            } catch (RuntimeException failure) {
+                logFailure("inventory-claim", checkoutId, failure);
+            } finally {
+                leases.release(checkoutId, owner);
+            }
+        }
         return finalized;
     }
 

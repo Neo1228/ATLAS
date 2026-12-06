@@ -1,3 +1,5 @@
+> RETIRED: PayPal stub removed. Use the real PayPal sandbox; this document records stub-era measurements and cannot be rerun as written. See [REAL_PROVIDER](../REAL_PROVIDER.md)
+
 # EXP-118 다중 인스턴스 인증·결제 하네스 (이관본)
 
 EXP-118의 2-JVM 계수에 쓴 구동 스크립트의 저장소 이관본. **원본 이관, 이 PR에서 실행 0건**
