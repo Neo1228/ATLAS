@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,6 +40,9 @@ public class AccountNotificationWorker {
     private final AtomicLong pending = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
     private final AtomicLong oldestPendingAgeSeconds = new AtomicLong();
+    private final AtomicLong deadTuples = new AtomicLong();
+    private final AtomicLong liveTuples = new AtomicLong();
+    private final AtomicReference<Double> deadLiveRatio = new AtomicReference<>(0.0);
     private final AtomicLong lastFailureLogNanos = new AtomicLong();
     private long lastMetricsRefreshNanos;
 
@@ -59,6 +63,12 @@ public class AccountNotificationWorker {
         Gauge.builder("atlas.account.notification.failed", failed, AtomicLong::get).register(meters);
         Gauge.builder("atlas.account.notification.oldest_pending_age", oldestPendingAgeSeconds, AtomicLong::get)
                 .baseUnit("seconds").register(meters);
+        Gauge.builder("atlas.account.notification.outbox.dead_tuples", deadTuples, AtomicLong::get)
+                .register(meters);
+        Gauge.builder("atlas.account.notification.outbox.live_tuples", liveTuples, AtomicLong::get)
+                .register(meters);
+        Gauge.builder("atlas.account.notification.outbox.dead_live_ratio", deadLiveRatio, AtomicReference::get)
+                .register(meters);
     }
 
     @Scheduled(initialDelayString = "${atlas.account.notification.worker.initial-delay:PT1S}",
@@ -80,6 +90,10 @@ public class AccountNotificationWorker {
                 pending.set(backlog.pending());
                 failed.set(backlog.failed());
                 oldestPendingAgeSeconds.set(backlog.oldestPendingAge().toSeconds());
+                AccountResponse.NotificationOutboxStats stats = notifications.outboxTableStats();
+                deadTuples.set(stats.deadTuples());
+                liveTuples.set(stats.liveTuples());
+                deadLiveRatio.set(stats.deadLiveRatio());
                 lastMetricsRefreshNanos = now;
             }
         } catch (RuntimeException failure) {

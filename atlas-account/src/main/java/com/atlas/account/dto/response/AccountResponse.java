@@ -83,4 +83,11 @@ public final class AccountResponse {
     /** 알림 outbox 적체. 대기 행이 없으면 {@code oldestPendingAge}는 0이다. */
     public record NotificationBacklog(long pending, long failed, Duration oldestPendingAge) {
     }
+
+    /** 알림 outbox의 PostgreSQL 통계. dead/live 비율은 live가 0이면 0이다. */
+    public record NotificationOutboxStats(long deadTuples, long liveTuples) {
+        public double deadLiveRatio() {
+            return liveTuples == 0 ? 0 : (double) deadTuples / liveTuples;
+        }
+    }
 }
