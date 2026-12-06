@@ -83,7 +83,7 @@ Aggregate  (cost=2993.51..2993.52 rows=1) (actual time=9.770..9.774 rows=1)
    - 캐시 워밍 상태(`shared hit`)
    - 콜드 캐시와 디스크 IO는 다름
 4. **일반 `CREATE INDEX` 사용**
-   - 저장소 기존 마이그레이션(V39/V41/V42)과 같은 방식
+   - 저장소 기존 마이그레이션(V1 baseline(구 V39/V41/V42))과 같은 방식
    - 운영 무중단 요구 시 `CONCURRENTLY` 분리 대상
 
 ## 후속 후보

@@ -11,7 +11,7 @@ import { Trend, Counter } from 'k6/metrics';
 //
 // Required environment:
 //   BASE_URL        local API root, e.g. http://application:8080
-//   SESSION_RATE_NUMERATOR / SESSION_RATE_TIME_UNIT  arrival rate of 4-request groups
+//   SESSION_RATE_NUMERATOR / SESSION_RATE_TIME_UNIT  arrival rate of 6-request groups
 //   FIXED_VUS       preallocated VUs
 //   DURATION        scenario duration
 //   SUMMARY_FILE    k6 JSON summary path
@@ -85,7 +85,7 @@ function record(label, response) {
   return response;
 }
 
-// One iteration = one "browsing step" of four requests, mirroring a real buyer
+// One iteration = one "browsing step" of six requests, mirroring a real buyer
 // who lands on the catalog, pages once, and opens a product.
 export default function () {
   const firstPage = record('global_first_page', getJson(`/api/products?limit=${PAGE_LIMIT}`, 'global_first_page'));

@@ -43,7 +43,7 @@
 | (b) 테스트 전용 참조 소비자와 통합 테스트 | 테스트 클래스 2개, 컨테이너 PostgreSQL 1개와 Kafka 1개 | 참조 소비자는 실제 소비자 아님. 통과와 제품 소비자 정합은 별개 | 채택 |
 | (c) 운영 소비자 모듈 | 새 모듈, 배포 단위, 설정, 알림, 소유자 | 소비자 역할(원장, 가용성 projection, 감사)의 제품 요구 부재. 근거 없는 제품 범위 생성 | 버림 |
 
-- (b) 컨테이너: 기존 `KafkaIntegrationTest`와 같은 PostgreSQL 1개, Kafka 1개
+- (b) 컨테이너: `ReservationEventKafkaIntegrationTest`와 같은 PostgreSQL 1개, Kafka 1개
 - (b)의 위치: 증거 공백을 닫는 가장 작은 방법
   - (a): 같은 공백 잔존
   - (c): 공백보다 훨씬 큰 범위 도입
@@ -83,3 +83,7 @@
 - 범위 밖: 파티션 다수와 relay 보유 application kill 시나리오([EXP-068](../../03-experiments/EXP-068-stage-evidence-map.md) 후속 4번)
 - 운영 소비자 필요 조건: 소비자 서비스 생성 또는 외부 시스템의 토픽 구독
   - 해당 조건 확인 시: 별도 ADR
+
+## 정정
+
+- 정정: 구 `KafkaIntegrationTest`는 현재 `ReservationEventKafkaIntegrationTest`

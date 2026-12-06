@@ -46,7 +46,7 @@
 - 예외: I/O 없는 단일 allocation 계산은 `LocationAllocationPolicy` 유지, 인터페이스 추가 0건
 - Spring 빈 조립·조건부 활성화: `order/config` 담당, 구현 클래스의 설정 책임 배제
 - 이벤트 projection: DB read `ReservationEvent`는 `order/persistence/projection` 유지
-- 서비스 경계: `ReservationEventResponse` DTO만 노출, 구현체에서 projection-DTO 변환
+- 서비스 경계: `ReservationWorkflowResponse` DTO만 노출, 구현체에서 projection-DTO 변환
 - HTTP/Kafka 구현: `application/service/impl`
 - relay 워커: `application/service`, controller: `application/controller/order`
 - 외부 계약 유지: HTTP 경로, DB 테이블, 열
@@ -147,3 +147,7 @@
 - `가정`: 다중 인스턴스와 실제 네트워크 분리 미적용, 배선 확인만
 - `설계상 제외`: 성능 개선 주장, 명명 변경에 성능 의미 미해당
 - `설계상 제외`: `PT0.05S` 선행 실행 오류 48줄, 재현 0건으로 근거 배제
+
+## 정정
+
+- 정정: 구 `ReservationEventResponse`는 현재 `ReservationWorkflowResponse`

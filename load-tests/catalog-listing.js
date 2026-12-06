@@ -69,9 +69,10 @@ export function setup() {
 
 function uuidSortKey(uuid) {
   const bytes = uuid.replaceAll('-', '').match(/../g).map((part) => Number.parseInt(part, 16));
-  bytes[0] &= 0x80;
+  // Java UUID.compareTo는 signed byte를 XOR 0x80한 unsigned 순서다. 두 최상위 비트만 뒤집는다.
   bytes[0] ^= 0x80;
   bytes[8] ^= 0x80;
+  return bytes.map((value) => value.toString(16).padStart(2, '0')).join('');
 }
 
 function listingCheck(response, label, expectedSeller = null) {

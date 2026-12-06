@@ -250,7 +250,7 @@ run 순서별 개별 값
 
 fail-open 제거 대신 fail-open 발생 시 비용 제한 방향. 구현은 이 작업 범위 밖
 
-1. **precheck 폴백** — breaker 열림 시 workflow 직행 대신 `PrecheckStockAdmissionService` 경유
+1. **precheck 폴백** — breaker 열림 시 workflow 직행 대신 `PrecheckStockAdmissionControl` 경유
    - 구성: location 읽기 + 품절 음성 캐시
 2. 폴백 이점: Redis 정상 시 낮은 location 호출, 장애 시 durable 쓰기 차단
 3. 폴백 검증: `REDIS_KILL_AFTER`나 timeout 5ms 결함 주입에서 `fail_open` 구간 workflow 행/주문DB tx 비교
@@ -326,3 +326,7 @@ GATE=redis RATES=2000 DURATION=30s \
 ```
 
 결과 원본은 `로컬 산출물/redis-failopen/exp061/<라벨>/`(`analysis.json`/`series.csv`/`app.log`/`redis-slowlog.last`)와 각 run의 k6 요약에 있고 git에서 제외되어 저장소만으로는 재현·검증 불가. 디렉터리 이름 `exp061`은 작업 당시 이름이며 [EXP-061](EXP-061-event-log-fanout-and-replay.md)과 무관. 집계 도구는 `load-tests/redis-gate/`의 `aggregate.py`, `analyze.py`, `sampler.py`
+
+## 정정
+
+- 정정: 구 `PrecheckStockAdmissionService`는 현재 `PrecheckStockAdmissionControl`

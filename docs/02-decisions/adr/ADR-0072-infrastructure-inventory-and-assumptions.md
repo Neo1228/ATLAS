@@ -112,7 +112,7 @@
 
 | 가정 | 쓰인 곳 | 근거 | 약한 지점 |
 | --- | --- | --- | --- |
-| location 서비스의 멱등 키, 취소 tombstone, 상태 전이 규칙 준수 | EXP-064, 065, 066의 메모리 모델 | `InventoryReservationServiceImpl` 코드 판독, 같은 규칙 구현 | 모델과 실제 서비스 일치 자동 검증 0건 |
+| location 서비스의 멱등 키, 취소 tombstone, 상태 전이 규칙 준수 | EXP-064, 065, 066의 메모리 모델 | `InventoryReservationService` 코드 판독, 같은 규칙 구현 | 모델과 실제 서비스 일치 자동 검증 0건 |
 | 장애율 8%, 5%, 12% | EXP-064, 065, 066 | 근거 0건(임의 값) | 실제 장애 분포와 상이 |
 | backoff 20~100ms, lease 6초 | EXP-064, 066 | 테스트 속도 목적의 축소, 기본값 1초~1분, 30초 | 수렴 시간의 운영 설정 직접 적용 부적합 |
 | 단일 호스트(Apple 실리콘, Colima VM) | 모든 부하 실험 | 실행 환경 | 다중 노드와 네트워크 분리 검증 0건 |
@@ -136,3 +136,7 @@
 - 문서 성격: 조사 시점 스냅샷
 - 수치 집계: 정규식과 `git ls-files`
   - 사람의 문서 판독·판정 0건
+
+## 정정
+
+- 정정: 구 `InventoryReservationServiceImpl`은 현재 `InventoryReservationService`

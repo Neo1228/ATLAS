@@ -16,7 +16,7 @@
 ## 결정
 
 - **범위 계약**: public GET /api/products의 optional minPriceWon/maxPriceWon 추가. 음수 값, minPriceWon > maxPriceWon은 INVALID_REQUEST 거부
-- **SKU 유효 가격**: 요청 단위 asOf Instant 1회 캡처, SQL filter와 반환 SellerSkuResponse 공유
+- **SKU 유효 가격**: 요청 단위 asOf Instant 1회 캡처, SQL filter와 반환 `CatalogResponse.SellerSku` 공유
   - sale_price_won 존재 및 sale_starts_at <= asOf < sale_ends_at 시 sale price
   - 그 외 regular price, 시작 시각 포함, 종료 시각 제외
 - **상품 포함 규칙**: 상품 SKU 중 1개 이상의 effective price가 inclusive bounds 내 포함 시 상품 포함. 응답 variants는 기존처럼 상품 전체 SKU 반환
