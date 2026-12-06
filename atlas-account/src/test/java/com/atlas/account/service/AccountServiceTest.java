@@ -330,6 +330,7 @@ class AccountServiceTest {
         verify(accounts).updatePassword(eq(ACCOUNT_ID), eq("dummy-encoded-password"), eq(NOW));
         verify(accounts).revokeAllRefreshFamilies(ACCOUNT_ID, NOW);
         verify(accounts).revokeMfaChallenges(ACCOUNT_ID, NOW);
+        verify(accounts).disableMfa(ACCOUNT_ID);
     }
 
     @Test
@@ -387,6 +388,24 @@ class AccountServiceTest {
         assertNotNull(response.challengeToken());
         verify(accessTokens, never()).issue(any(), any());
         verify(accounts).createMfaChallenge(anyString(), eq(ACCOUNT_ID), eq(NOW), eq(NOW.plus(Duration.ofMinutes(5))));
+    }
+
+    @Test
+    void mfaEnrollmentRequiresPasswordStepUp() {
+        when(accounts.findPasswordHashForClosure(ACCOUNT_ID)).thenReturn(Optional.of("stored-hash"));
+        when(passwords.matches("wrong-password", "stored-hash")).thenReturn(false);
+
+        assertThrows(AccountException.class, () -> service.startMfaEnrollment(ACCOUNT_ID, "wrong-password"));
+        verify(accounts, never()).savePendingMfaSecret(any(), any(), any());
+
+        when(passwords.matches("correct-password", "stored-hash")).thenReturn(true);
+        when(accounts.findActiveById(ACCOUNT_ID)).thenReturn(Optional.of(principal()));
+        when(mfaSecrets.encrypt(anyString())).thenReturn("encrypted-secret");
+        when(accounts.savePendingMfaSecret(eq(ACCOUNT_ID), eq("encrypted-secret"), eq(NOW))).thenReturn(true);
+
+        service.startMfaEnrollment(ACCOUNT_ID, "correct-password");
+
+        verify(accounts).savePendingMfaSecret(ACCOUNT_ID, "encrypted-secret", NOW);
     }
 
     @Test

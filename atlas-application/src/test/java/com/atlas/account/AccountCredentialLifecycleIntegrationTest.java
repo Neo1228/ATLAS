@@ -312,10 +312,15 @@ class AccountCredentialLifecycleIntegrationTest {
                 .isInstanceOfSatisfying(AccountException.class, e -> assertThat(e.code()).isEqualTo(Code.INVALID_CREDENTIALS));
         assertThat(jdbc.queryForObject("SELECT consumed_at IS NOT NULL FROM account_mfa_challenge WHERE challenge_hash = ?",
                 Boolean.class, sha256(challenge))).isTrue();
-        // 양성 대조군: 같은 코드는 새 비밀번호로 새로 받은 challenge에서 통과한다.
-        String fresh = accountService.login(new AccountRequest.Login(email, NEW_PASSWORD), origin).challengeToken();
-        assertThat(accountService.completeMfaLogin(new AccountRequest.MfaChallenge(fresh, code, null)).accessToken())
-                .isNotBlank();
+        // 비밀번호 재설정은 MFA도 제거한다. 새 비밀번호 로그인은 MFA challenge 없이 성공해야 한다.
+        AccountResponse.Login fresh = accountService.login(new AccountRequest.Login(email, NEW_PASSWORD), origin);
+        assertThat(fresh.mfaRequired()).isFalse();
+        assertThat(fresh.tokens().accessToken()).isNotBlank();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM account_mfa_secret secret
+                JOIN user_account account ON account.account_id = secret.account_id
+                WHERE account.email = ?
+                """, Integer.class, email)).isZero();
     }
 
     @Test

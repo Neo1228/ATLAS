@@ -73,8 +73,9 @@ public class AccountController {
     }
 
     @PostMapping("/mfa/enroll")
-    public AccountResponse.MfaEnrollment startMfaEnrollment(@AuthenticationPrincipal Jwt jwt) {
-        return accounts.startMfaEnrollment(UUID.fromString(jwt.getSubject()));
+    public AccountResponse.MfaEnrollment startMfaEnrollment(@AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody AccountRequest.MfaEnrollment request) {
+        return accounts.startMfaEnrollment(UUID.fromString(jwt.getSubject()), request.password());
     }
 
     @PostMapping("/mfa/enable")
