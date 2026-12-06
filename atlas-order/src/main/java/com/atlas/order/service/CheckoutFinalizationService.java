@@ -1,6 +1,7 @@
 package com.atlas.order.service;
 
 import com.atlas.order.model.BuyerCheckoutState;
+import com.atlas.order.model.OrderRefundPaymentStatus;
 import java.util.UUID;
 
 public interface CheckoutFinalizationService {
@@ -14,4 +15,10 @@ public interface CheckoutFinalizationService {
 
     /** 요청 thread에서 예약 확정을 끝내지 못한 checkout의 복구 진입점. */
     int finalizeDue(int batchSize);
+
+    /** claim 거절 보상 환불의 상태별 건수. 운영 지표용이다. */
+    long claimCompensationCount(OrderRefundPaymentStatus status);
+
+    /** claim 거절 보상 환불의 가장 오래된 PENDING/UNKNOWN 경과 초. */
+    double oldestClaimCompensationAgeSeconds();
 }

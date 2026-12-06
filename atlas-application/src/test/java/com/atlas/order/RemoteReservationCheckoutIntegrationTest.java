@@ -440,6 +440,49 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
      * 주문 뒤에 남는다.
      */
     @Test
+    void capturedCheckoutWithRejectedClaimRefundsAndReversesSettlementWithoutRestock() throws Exception {
+        PaidRemoteOrder paid = paidRemoteOrder("remote-claim-compensation");
+        UUID checkoutId = jdbc.queryForObject(
+                "SELECT checkout_id FROM purchase_order WHERE order_id = ?", UUID.class, paid.orderId());
+        jdbc.update("UPDATE buyer_checkout SET state = 'INVENTORY_CLAIM_PENDING' WHERE checkout_id = ?", checkoutId);
+        jdbc.update("UPDATE purchase_order SET state = 'INVENTORY_CLAIM_PENDING' WHERE order_id = ?", paid.orderId());
+        jdbc.update("""
+                UPDATE order_inventory_reservation_workflow
+                SET workflow_state = 'CANCELLED', lease_token = NULL, lease_until = NULL
+                WHERE workflow_id = (SELECT reservation_workflow_id FROM purchase_order WHERE order_id = ?)
+                """, paid.orderId());
+        jdbc.update("""
+                UPDATE order_inventory_location_command
+                SET command_state = 'RELEASED'
+                WHERE workflow_id = (SELECT reservation_workflow_id FROM purchase_order WHERE order_id = ?)
+                """, paid.orderId());
+        String key = "claim-rejected:" + checkoutId;
+
+        finalizer.finalizeDue(100);
+
+        assertThat(checkoutState(checkoutId)).isEqualTo("FAILED");
+        assertThat(orderStates(checkoutId)).isEqualTo("FAILED");
+        assertThat(workflowStates(checkoutId)).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_refund_request WHERE idempotency_key = ?",
+                Integer.class, key)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT payment_refund_status FROM order_refund_request WHERE idempotency_key = ?",
+                String.class, key)).isEqualTo("COMPLETED");
+        UUID refundId = jdbc.queryForObject(
+                "SELECT refund_id FROM order_refund_request WHERE idempotency_key = ?", UUID.class, key);
+        assertThat(restockStates(refundId)).isNull();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_journal WHERE source_refund_id = ?",
+                Integer.class, refundId)).isEqualTo(1);
+        assertThat(localReservations(new Fixture(paid.sellerId(), LOCATIONS[0], paid.sku(), paid.buyerRef()))).isZero();
+
+        finalizer.finalizeDue(100);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_refund_request WHERE idempotency_key = ?",
+                Integer.class, key)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_journal WHERE source_refund_id = ?",
+                Integer.class, refundId)).isEqualTo(1);
+    }
+
+    @Test
     void cancelArrivingDuringAnInFlightClaimIsAppliedByRecoveryOnceTheClaimLeaseEnds() throws Exception {
         Fixture fixture = fixture("remote-cancel-during-claim");
         UUID reservationId = UUID.randomUUID();

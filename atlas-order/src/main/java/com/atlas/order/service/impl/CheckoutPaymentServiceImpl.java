@@ -244,7 +244,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             // checkout 에 새 PayPal 주문이 만들어진다. 시도를 먼저 종결(펜스)했으므로 provider 호출은
             // 더 일어나지 않고, 그때에만 예약을 풀어 닫는다. 펜스에 실패하면(이미 provider 단계)
             // 아래 일반 경로가 provider 결과로 수렴시킨다.
-            return toResponse(closeCancellationWithoutProviderWork(checkoutId));
+            return toResponse(closeCancellationWithoutProviderWork(checkoutId, leaseOwner));
         }
         PaymentResponse payment = cancellationRequested
                 ? payments.reconcileCheckoutForCancellation(checkoutId, idempotencyKey)
@@ -381,7 +381,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             PaymentResponse currentPayment = payments.findCheckout(checkoutId);
             if (currentPayment == null || currentPayment.state() == PaymentState.NOT_STARTED) {
                 return finishRemoteCancellation(
-                        checkoutId, BuyerCheckoutState.CANCELLED, OrderState.CANCELLED);
+                        checkoutId, BuyerCheckoutState.CANCELLED, OrderState.CANCELLED, leaseOwner);
             }
         }
         PaymentResponse currentPayment = payments.findCheckout(checkoutId);
@@ -398,7 +398,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             // CANCELLED 로 닫는다. 펜스가 실패하면 provider 단계가 이미 시작된 것이므로 예약을 유지하고
             // CANCEL_PENDING 으로 두어 provider 결과(void/캡처)로 수렴시킨다.
             if (payments.abandonUnstartedCheckout(checkoutId)) {
-                return toResponse(closeCancellationWithoutProviderWork(checkoutId));
+                return toResponse(closeCancellationWithoutProviderWork(checkoutId, leaseOwner));
             }
             return toResponse(marked);
         }
@@ -477,6 +477,27 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 now + COMPENSATION_LOG_INTERVAL_NANOS)) {
             LOGGER.warn("Checkout claim compensation blocked checkoutId={} reason={}", checkoutId, reason);
         }
+    }
+
+    @Override
+    public CheckoutResponse retryClaimCompensation(UUID checkoutId, String actor) {
+        if (checkoutId == null || actor == null || actor.isBlank() || actor.length() > 128) {
+            throw new OrderException(OrderException.Code.INVALID_REQUEST, "Checkout and operator required");
+        }
+        BuyerCheckout current = transactions.execute(status -> requireCheckout(checkoutId));
+        if (current.state() != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) {
+            throw new OrderException(OrderException.Code.CONFLICT, "Checkout is not awaiting claim compensation");
+        }
+        List<UUID> operations = orderRefunds.retryClaimRejectedRefunds(checkoutId, actor);
+        for (UUID operationId : operations) {
+            try {
+                payments.retryRefundOperation(operationId);
+                orderRefunds.reconcilePayPalRefund(operationId);
+            } catch (PaymentException | OrderException ignored) {
+                // recovery worker가 같은 operation을 이어간다.
+            }
+        }
+        return find(checkoutId);
     }
 
     private boolean remoteClaimsReleased(LocationReservationService coordinator, List<PurchaseOrder> children) {
@@ -653,7 +674,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                     ? BuyerCheckoutState.CANCELLED : BuyerCheckoutState.FAILED;
             OrderState terminalOrder = cancellationRequestedForRemoteCleanup[0]
                     ? OrderState.CANCELLED : OrderState.FAILED;
-            return finishRemoteCancellation(checkoutId, terminalCheckout, terminalOrder);
+            return finishRemoteCancellation(checkoutId, terminalCheckout, terminalOrder, leaseOwner);
         }
         return toResponse(updated);
     }
@@ -702,7 +723,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 return 1;
             });
             if (changed != null && changed == 2) {
-                finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED);
+                finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
             }
             expired += changed == null ? 0 : (changed == 2 ? 1 : changed);
         }
@@ -716,7 +737,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
     }
     private CheckoutResponse finishRemoteCancellation(UUID checkoutId,
                                                       BuyerCheckoutState terminalCheckout,
-                                                      OrderState terminalOrder) {
+                                                      OrderState terminalOrder, UUID leaseOwner) {
         LocationReservationService coordinator = locationReservations.orElse(null);
         if (coordinator == null) return find(checkoutId);
         List<PurchaseOrder> children = transactions.execute(status ->
@@ -738,6 +759,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(
                             OrderException.Code.NOT_FOUND, "Checkout not found"));
+            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return null;
             if (checkout.state() != BuyerCheckoutState.CANCEL_PENDING) return null;
             boolean expired = checkout.cancellationTarget() == BuyerCheckoutState.EXPIRED;
             Instant now = clock.instant();
@@ -770,10 +792,11 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
      * <p>이미 terminal 이면 아무것도 하지 않는다(재시도 멱등). 취소 요청 상태가 아니면 건드리지
      * 않는다 — 잠금을 기다리는 사이 다른 흐름이 상태를 바꿨을 수 있다.
      */
-    private BuyerCheckout closeCancellationWithoutProviderWork(UUID checkoutId) {
+    private BuyerCheckout closeCancellationWithoutProviderWork(UUID checkoutId, UUID leaseOwner) {
         return Objects.requireNonNull(transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
+            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return checkout;
             if (checkout.state() != BuyerCheckoutState.CANCEL_PENDING) return checkout;
             Instant now = clock.instant();
             for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {

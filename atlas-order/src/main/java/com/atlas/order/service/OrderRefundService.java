@@ -16,6 +16,9 @@ public interface OrderRefundService {
      */
     List<UUID> prepareClaimRejectedRefunds(UUID checkoutId);
 
+    /** 운영자가 FAILED claim 보상 환불을 새 idempotency key로 다시 준비한다. */
+    List<UUID> retryClaimRejectedRefunds(UUID checkoutId, String actor);
+
     /** claim 거절 보상 환불들의 결제 상태. 이 checkout의 모든 seller order에 대해 한 건씩 돌려준다. */
     List<OrderRefundPaymentStatus> claimRejectedRefundStatuses(UUID checkoutId);
 

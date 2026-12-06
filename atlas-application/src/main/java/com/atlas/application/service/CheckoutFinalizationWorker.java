@@ -1,6 +1,7 @@
 package com.atlas.application.service;
 
 import com.atlas.order.model.BuyerCheckoutState;
+import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.order.service.CheckoutFinalizationService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -46,6 +47,18 @@ public class CheckoutFinalizationWorker {
                     .baseUnit("seconds")
                     .register(meters);
         }
+        for (OrderRefundPaymentStatus status : List.of(
+                OrderRefundPaymentStatus.PENDING, OrderRefundPaymentStatus.UNKNOWN,
+                OrderRefundPaymentStatus.FAILED)) {
+            Gauge.builder("atlas.order.inventory.claim_compensation.count", finalizer,
+                            service -> service.claimCompensationCount(status))
+                    .tag("status", status.name().toLowerCase())
+                    .register(meters);
+        }
+        Gauge.builder("atlas.order.inventory.claim_compensation.oldest_pending_age_seconds", finalizer,
+                        CheckoutFinalizationService::oldestClaimCompensationAgeSeconds)
+                .baseUnit("seconds")
+                .register(meters);
     }
 
     @Scheduled(fixedDelayString = "${atlas.order-inventory-reservation.recovery.poll-interval:PT1S}",
