@@ -17,8 +17,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -30,13 +32,21 @@ class ReservationWebhookWorkerTest {
             server.enqueue(new MockResponse().setResponseCode(204));
             server.start();
             ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
-            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, UUID.randomUUID(),
+            UUID workflowId = UUID.randomUUID();
+            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, workflowId,
                     server.url("/reservations").toString(), "RESERVED", null, 0);
             when(outbox.claim(anyInt(), any(), any())).thenReturn(List.of(delivery));
             ReservationWebhookWorker worker = worker(outbox);
 
             worker.deliverDue();
 
+            RecordedRequest posted = server.takeRequest(1, TimeUnit.SECONDS);
+            assertThat(posted).isNotNull();
+            assertThat(posted.getMethod()).isEqualTo("POST");
+            assertThat(posted.getPath()).isEqualTo("/reservations");
+            assertThat(posted.getBody().readUtf8())
+                    .contains("\"workflowId\":\"" + workflowId + "\"")
+                    .contains("\"status\":\"RESERVED\"");
             verify(outbox).delivered(eq(1L), any(Instant.class));
         }
     }
@@ -58,7 +68,27 @@ class ReservationWebhookWorkerTest {
 
             ArgumentCaptor<Instant> next = ArgumentCaptor.forClass(Instant.class);
             verify(outbox).retry(eq(1L), eq(1), any(), next.capture(), eq(false));
-            assertThat(next.getValue()).isBetween(before, before.plusSeconds(2));
+            assertThat(next.getValue()).isBetween(before, before.plusSeconds(1).plusMillis(200));
+        }
+    }
+
+    @Test
+    void retryAtAttemptSixUsesExponentialBaseWindow() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(500));
+            server.start();
+            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
+            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, UUID.randomUUID(),
+                    server.url("/reservations").toString(), "RESERVED", null, 5);
+            when(outbox.claim(anyInt(), any(), any())).thenReturn(List.of(delivery));
+            ReservationWebhookWorker worker = worker(outbox);
+
+            Instant before = Instant.now();
+            worker.deliverDue();
+
+            ArgumentCaptor<Instant> next = ArgumentCaptor.forClass(Instant.class);
+            verify(outbox).retry(eq(1L), eq(6), any(), next.capture(), eq(false));
+            assertThat(next.getValue()).isBetween(before, before.plusSeconds(32).plusMillis(200));
         }
     }
 
