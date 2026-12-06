@@ -30,6 +30,7 @@ public class ReservationWebhookWorker {
     private final double retryBudgetRatio;
     private final Duration retryBase;
     private final Duration retryCap;
+    private final Duration claimLease;
 
     public ReservationWebhookWorker(ReservationWebhookOutboxRepository outbox,
             @Value("${atlas.order-inventory-reservation.webhook.connect-timeout:PT1S}") Duration connectTimeout,
@@ -47,6 +48,8 @@ public class ReservationWebhookWorker {
         this.retryBudgetRatio = retryBudgetRatio;
         this.retryBase = retryBase;
         this.retryCap = retryCap;
+        // claim한 200건을 순차 HTTP로 처리하는 최악 시간보다 lease가 짧으면 다른 worker가 중복 claim한다.
+        this.claimLease = readTimeout.multipliedBy(claimSize).plusSeconds(10);
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
@@ -54,10 +57,11 @@ public class ReservationWebhookWorker {
     }
 
     @Scheduled(initialDelayString = "${atlas.order-inventory-reservation.webhook.initial-delay:PT1S}",
-            fixedDelayString = "${atlas.order-inventory-reservation.webhook.poll-interval:PT1S}")
+            fixedDelayString = "${atlas.order-inventory-reservation.webhook.poll-interval:PT1S}",
+            scheduler = "reservationWebhookTaskScheduler")
     public void deliverDue() {
         Instant now = Instant.now();
-        List<ReservationWebhookDelivery> deliveries = outbox.claim(claimSize, now, now.plus(Duration.ofSeconds(30)));
+        List<ReservationWebhookDelivery> deliveries = outbox.claim(claimSize, now, now.plus(claimLease));
         int retryBudget = retryBudget(deliveries.size());
         int retries = 0;
         for (ReservationWebhookDelivery delivery : deliveries) {

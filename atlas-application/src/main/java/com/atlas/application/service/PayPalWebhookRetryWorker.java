@@ -10,6 +10,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +36,7 @@ public class PayPalWebhookRetryWorker {
     private final PayPalWebhookRetryService retries;
     private final PayPalWebhookService webhooks;
     private final MeterRegistry meters;
+    private final AtomicReference<Double> oldestPendingAge = new AtomicReference<>();
     private final AtomicLong lastPollFailureLogNanos = new AtomicLong();
     private final long metricsIntervalNanos;
     private long lastMetricsRefreshNanos;
@@ -49,6 +51,9 @@ public class PayPalWebhookRetryWorker {
         this.webhooks = webhooks;
         this.meters = meters;
         this.metricsIntervalNanos = metricsInterval.toNanos();
+        Gauge.builder(OLDEST_PENDING_AGE_METRIC, oldestPendingAge, AtomicReference::get)
+                .baseUnit("seconds")
+                .register(meters);
     }
 
     @Scheduled(initialDelayString = "${atlas.payment.paypal.webhook-retry.worker.initial-delay:PT1S}",
@@ -157,9 +162,7 @@ public class PayPalWebhookRetryWorker {
         Double ageSeconds = retries.oldestPendingAgeSeconds();
         lastMetricsRefreshNanos = now;
         if (ageSeconds == null) return;
-        Gauge.builder(OLDEST_PENDING_AGE_METRIC, ageSeconds, Double::doubleValue)
-                .baseUnit("seconds")
-                .register(meters);
+        oldestPendingAge.set(ageSeconds);
     }
 
     private void recordOutcome(String outcome) {

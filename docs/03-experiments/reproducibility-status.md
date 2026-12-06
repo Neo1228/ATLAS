@@ -132,7 +132,7 @@ A2, B1000), 측정 함수(`bench.sql`), 현재 S를 [`load-tests/catalog-search/
 
 ### 예약 webhook 전달 지연과 2-instance batch
 
-등급: B
+등급: B(2-load, 4gen, 3-load, batch poller 커밋)
 
 실험: [EXP-153](EXP-153-webhook-delivery-and-batch-2-instance.md)
 
@@ -146,9 +146,15 @@ RATES=2600 DURATION=60s STOCK=1000 \
 OUT=/tmp/exp153 bash load-tests/run-hot-sku-coordinator.sh
 ```
 
-- 재측정 가능: clean 상한 2,600/s, batch p95(2-instance 8.73ms, 2대 4 CPU 6.19ms), batch requests 134(단일 4 CPU) / 142(2대 각 2 CPU) / 148(2대 각 4 CPU), 2-instance CPU 판정. `RATES`만 바꿔 2,610~2,700/s 경계 재측정
-- 원자료 부재: `batch-poll.json`, `summary*.json`, `k6-window.txt`, `docker-stats.log`, `report.json` 미커밋. delivery p95 50.58초(claim 20, 역사값)는 outbox `delivered_at - created_at` SQL 결과와 200 응답 sink fixture가 저장소 밖이라 수치 재계산 불가
-- 등급 근거: 하네스로 조건과 판정은 재현하지만, 핵심 delivery 지연 원자료와 sink fixture 부재로 B
+- 재측정 가능: clean 상한 2,600/s, batch p95(2-instance 8.73ms, 2대 4 CPU 6.19ms), batch requests 134(단일 4 CPU) / 142(2대 각 2 CPU) / 148(2대 각 4 CPU), 2-instance CPU 판정, `RATES`만 바꾼 2,610~2,700/s 경계
+- 3,000/s 4 generator는 `RATES=3000 GENERATORS=4`로 재측정
+- 3부하 batch 명령: `python3 load-tests/batch-status-poller.py <compose-project> <run-dir> 90`
+- poller `load-tests/batch-status-poller.py` 커밋, `batch-poll.json` 저장소 밖
+- `WARMUP_STOCK`·`WARMUP_SETTLE` env harness 커밋
+- 원자료 부재: `batch-poll.json`, `summary*.json`, `k6-window.txt`, `docker-stats.log`, `report.json` 미커밋
+- delivery p95 50.58초(claim 20, 역사값)는 outbox `delivered_at - created_at` SQL 결과와 200 응답 sink fixture가 저장소 밖이라 수치 재계산 불가
+- 3부하 수치(submit p95 5.8ms, batch p95 8.36ms, delivery p95 923.23ms)는 poller로 재실행 가능하나 batch-poll.json 원자료는 저장소 밖
+- 등급 근거: 2-load와 4gen 경계는 커밋된 하네스로 조건·판정 재현 가능(B). 3부하는 batch poller 스크립트와 원자료가 저장소에 없어 clone에서 재현 불가(C)
 
 ### 예약 webhook jitter와 retry budget
 
@@ -172,7 +178,10 @@ OUT=/tmp/exp154-clean bash load-tests/run-hot-sku-coordinator.sh
 - 기본 budget DEAD: `STOCK=10`, 비율 미설정
 - 재측정 가능: clean p95 1.235초, fault p95 7.717초, budget 초과 defer 900건, DEAD 100건 attempts 8, 기본 budget 0.1·stock 10에서 첫 생성부터 마지막 DEAD 예약까지 129.0초이며 jitter와 DEAD 전이는 단위 테스트로 검증
 - 원자료 부재: jitter 표본, retry/defer/dead 로그, outbox delivery 행, sink 500 순서 fixture, `report.json` 미커밋. 절대 지연과 jitter 분포는 수치 재계산 불가
-- 등급 근거: 구동 스크립트, 환경 변수, 코드, 단위 테스트가 저장소에 있어 재측정 경로 문서화(B+). 원자료와 sink fixture 부재로 수치 재계산은 불가
+- batch poller 의존 없음: EXP-154 명령은 3부하 batch 미사용
+- `run-hot-sku-coordinator.sh`의 `WARMUP_STOCK`·`WARMUP_SETTLE`과 `load-tests/batch-status-poller.py`는 이 경로에 불필요
+- full jitter, budget, DEAD 로직은 커밋된 `ReservationWebhookWorker`에 있고 작업 트리의 lease, scheduler 변경은 이 실험 범위 밖
+- 등급 근거: 구동 스크립트, 환경 변수, 코드, 단위 테스트가 저장소에 있어 재측정 경로 문서화(B+). 원자료와 sink fixture 부재로 수치 재계산은 불가(등급 유지)
 
 ## 감사에서 고친 것(2026-12-01)
 
@@ -234,8 +243,9 @@ OUT=/tmp/exp154-clean bash load-tests/run-hot-sku-coordinator.sh
 - 재현 등급: `계산`(정적 판정, 저장소 / 이력 확인)
 - 실행 검증: `설계상 제외`(정적 감사 범위, 실행은 각 실험 경로)
 - EXP-115 9.7M 시간 값: `추가 검증`(EXP-144, 호스트 / 캐시 민감)
-- EXP-153 / EXP-154 등급: `계산`(정적 판정, 하네스, 구현, 단위 테스트 확인)
+- EXP-153 / EXP-154 등급: `계산`(정적 판정, 하네스, 구현, 단위 테스트 확인). EXP-153은 `B(2-load·4gen) / C(3-load)`로 분리, EXP-154는 B+
 - EXP-153 / EXP-154 원자료: `추가 검증`(sink fixture와 report, jitter, outbox 원자료 미커밋, 재측정은 각 실험 명령)
+- EXP-153 3부하: `측정`(`load-tests/batch-status-poller.py` 커밋, `batch-poll.json`은 저장소 밖)
 - EXP-051 / EXP-118 실행: `추가 검증`(EXP-051, EXP-118)
 - Kafka 260,925 분모: `설계상 제외`(원 스크립트 이력 부재, 주장은 13/179만)
 - 외부 링크: `설계상 제외`(외부 접근 범위 밖, 상대 링크 검사 완료)

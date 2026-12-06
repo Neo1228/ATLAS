@@ -479,7 +479,9 @@ java -jar atlas-application/build/libs/atlas-application.jar
 - 기본 응답은 `202 Accepted` + `PENDING` workflow. `Location: /api/internal/order-inventory/reservations/{workflowId}` polling
 - `GET /{workflowId}/status`: polling 전용 header 조회
 - `POST /statuses`: 최대 100개 workflow 상태 batch 조회. 개별 polling 요청 수 감소
-- `X-Reservation-Callback-Url`: terminal 상태를 webhook으로 받을 URL. outbox에 저장하고 최대 8회 재시도, 실패 시 DEAD
+- `X-Reservation-Callback-Url`: terminal 상태를 webhook으로 받을 URL. http/https 공개 host만 허용, loopback, 사설, link-local, local 이름은 400
+- callback outbox: 최대 8회 재시도, 실패 시 DEAD, `SENDING` lease는 read timeout × claim size + 10초
+- lease 만료 행은 다음 poll에서 재claim; `delivered`/`retry`/`defer`는 `delivery_state=SENDING`일 때만 갱신
 - status read는 `ReservationStatusReader` 전용 pool(`status-read.max-pool-size`, 기본 5)로 분리
 - `RESERVED`: 모든 원격 예약 응답과 잔여 TTL 확인 완료. 다음 업무 단계는 각 location의 `expiresAt` 전에 시작
 - gate 장애: 기본 fail-closed로 `503 INVENTORY_UNAVAILABLE`/retry. `fail-open=true`일 때만 202 통과

@@ -153,6 +153,15 @@ class AccountOwnershipIntegrationTest {
     }
 
     @Test
+    void orderCancelRequiresMatchingProviderState() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        mockMvc.perform(get("/api/orders/{orderId}/payment/cancel", orderId))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/orders/{orderId}/payment/cancel", orderId).param("state", "wrong"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void anotherAccountIsRefusedOnEveryOwnershipRoute() throws Exception {
         Fixture f = fixture;
         Map<String, String> victim = new HashMap<>(f.variables());

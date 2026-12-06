@@ -147,8 +147,15 @@ public class GlobalExceptionHandler {
                 case INVALID_REQUEST -> response(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", order.getMessage());
                 case RETURN_WINDOW_EXPIRED ->
                         response(HttpStatus.CONFLICT, "RETURN_WINDOW_EXPIRED", order.getMessage());
-                case INVENTORY_UNAVAILABLE ->
-                        response(HttpStatus.SERVICE_UNAVAILABLE, "INVENTORY_UNAVAILABLE", order.getMessage());
+                case INVENTORY_UNAVAILABLE -> {
+                    int retryAfter = ThreadLocalRandom.current().nextInt(
+                            RETRY_AFTER_MIN_SECONDS, RETRY_AFTER_MAX_SECONDS + 1);
+                    ResponseEntity<ProblemDetail> base = response(
+                            HttpStatus.SERVICE_UNAVAILABLE, "INVENTORY_UNAVAILABLE", order.getMessage());
+                    yield ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                            .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter))
+                            .body(base.getBody());
+                }
                 case SPENDING_CAP_EXCEEDED ->
                         response(HttpStatus.CONFLICT, "SPENDING_CAP_EXCEEDED", order.getMessage());
             };
