@@ -1,5 +1,6 @@
 package com.atlas.order.repository;
 
+import com.atlas.order.persistence.projection.ClaimCompensationRow;
 import com.atlas.order.persistence.projection.RefundHeader;
 import com.atlas.order.persistence.projection.RefundItem;
 import com.atlas.order.persistence.projection.RefundRecord;
@@ -299,6 +300,24 @@ public class OrderRefundRepository {
      * 판매자 checkout 의 분쟁은 담긴 판매자 모두에게 센다. 분쟁마다 주문 기본 키나 {@code (checkout_id, seller_id)} 유일
      * 인덱스 한 번을 찾고, 왕복은 분쟁 수와 무관하게 한 번이다.
      */
+    public List<ClaimCompensationRow> findPendingClaimCompensations(int limit) {
+        return jdbc.query("""
+                SELECT checkout.checkout_id, checkout.updated_at,
+                       COALESCE((SELECT refund.payment_refund_status
+                                 FROM order_refund_request refund
+                                 WHERE refund.idempotency_key LIKE 'claim-rejected:' || checkout.checkout_id || '%'
+                                 ORDER BY refund.created_at DESC, refund.refund_id DESC
+                                 LIMIT 1), 'NOT_STARTED') AS refund_status
+                FROM buyer_checkout checkout
+                WHERE checkout.state = 'INVENTORY_CLAIM_PENDING'
+                ORDER BY checkout.updated_at, checkout.checkout_id
+                LIMIT ?
+                """, (resultSet, rowNum) -> new ClaimCompensationRow(
+                resultSet.getObject("checkout_id", UUID.class),
+                resultSet.getTimestamp("updated_at").toInstant(),
+                resultSet.getString("refund_status")), limit);
+    }
+
     public long countClaimRejectedByPaymentStatus(String paymentStatus) {
         Long count = jdbc.queryForObject("""
                 SELECT count(*) FROM order_refund_request

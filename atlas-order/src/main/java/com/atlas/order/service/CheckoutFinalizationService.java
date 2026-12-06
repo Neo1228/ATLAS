@@ -2,6 +2,8 @@ package com.atlas.order.service;
 
 import com.atlas.order.model.BuyerCheckoutState;
 import com.atlas.order.model.OrderRefundPaymentStatus;
+import com.atlas.order.dto.response.ClaimCompensationResponse;
+import java.util.List;
 import java.util.UUID;
 
 public interface CheckoutFinalizationService {
@@ -21,4 +23,7 @@ public interface CheckoutFinalizationService {
 
     /** claim 거절 보상 환불의 가장 오래된 PENDING/UNKNOWN 경과 초. */
     double oldestClaimCompensationAgeSeconds();
+
+    /** INVENTORY_CLAIM_PENDING checkout별 보상 경과 시간과 최신 환불 상태. */
+    List<ClaimCompensationResponse> pendingClaimCompensations(int limit);
 }

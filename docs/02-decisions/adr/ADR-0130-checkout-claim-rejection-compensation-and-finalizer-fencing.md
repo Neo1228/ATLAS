@@ -38,6 +38,11 @@
 6. 늦은 capture webhook 재개방 차단
    - terminal checkout + terminal 주문 + `claim-rejected:` 행: 기존 상태 반환
 7. `buyer_checkout` finalizer index: `INVENTORY_CLAIM_PENDING` 포함, age gauge 추가
+8. 운영 지표와 재시도
+   - PENDING/UNKNOWN/FAILED claim 보상 건수와 oldest age gauge
+   - checkout별 age·최신 환불 상태: `GET /api/internal/order-inventory/claim-compensations`
+   - 재시도 요청·operation 결과 counter
+   - `POST /api/internal/order-inventory/claim-compensations/{checkoutId}/retry`: FAILED 보상만 새 key `-rN`으로 재준비
 
 ## 대안과 절충
 
@@ -59,6 +64,5 @@
 - captured checkout을 `INVENTORY_CLAIM_PENDING`과 terminal workflow로 재구성한 PostgreSQL 통합 테스트: 추가
   - 검증: 보상 환불 완료, 정산 역분개 1건, 재고 복원 0건, 두 번째 poll 멱등
 - active claim lease 동안 보상 대기, lease 해제·cancel 후 환불하는 PostgreSQL 통합 테스트: 추가
-  - 실제 claim lease 보유 시 보상이 대기하고, lease 해제·cancel 뒤 환불하는 통합 테스트: 추가
 - 단위 테스트 검증: 원격 해제 gate, CLAIMED cancel 차단, 보상 완료 close, 재고 복원 생략, stale owner, FAILED 재시도
 - 미측정: 보상 환불 빈도, provider 환불 지연, `INVENTORY_CLAIM_PENDING` age 분포
