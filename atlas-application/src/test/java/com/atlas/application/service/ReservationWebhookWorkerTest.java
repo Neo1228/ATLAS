@@ -53,6 +53,21 @@ class ReservationWebhookWorkerTest {
 
 
     @Test
+    void claimLeaseCoversSequentialReadTimeouts() {
+        ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
+        when(outbox.claim(anyInt(), any(), any())).thenReturn(List.of());
+        ReservationWebhookWorker worker = worker(outbox);
+
+        Instant before = Instant.now();
+        worker.deliverDue();
+
+        ArgumentCaptor<Instant> lease = ArgumentCaptor.forClass(Instant.class);
+        verify(outbox).claim(eq(200), any(), lease.capture());
+        // helper: read timeout 1초 × claim 200 + 10초 여유.
+        assertThat(lease.getValue()).isAfter(before.plusSeconds(200));
+    }
+
+    @Test
     void retryUsesFullJitterWithinBaseWindow() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(500));

@@ -78,9 +78,12 @@ class ConcurrentRefundGuardTest extends PayPalIntegrationTestSupport {
                 }));
             }
             start.countDown();
+            List<Object> results = new ArrayList<>();
             for (Future<Object> future : futures) {
-                future.get(30, TimeUnit.SECONDS);
+                results.add(future.get(30, TimeUnit.SECONDS));
             }
+            long accepted = results.stream().filter(result -> !(result instanceof RuntimeException)).count();
+            assertThat(accepted).as("exactly one full refund must be accepted").isEqualTo(1);
         }
 
         long refundedTotal = refunds.refundedTotalsForAttempt(attemptId).amountWon();
@@ -89,8 +92,8 @@ class ConcurrentRefundGuardTest extends PayPalIntegrationTestSupport {
 
         // 상한 검증: 성공한 환불의 합이 결제 금액을 넘지 않아야 한다.
         assertThat(refundedTotal)
-                .as("sum of accepted refunds must not exceed the captured amount")
-                .isLessThanOrEqualTo(amount.longValueExact());
+                .as("the single accepted refund must equal the captured amount")
+                .isEqualTo(amount.longValueExact());
     }
 
     private UUID capturePayment(UUID orderId, BigDecimal amount) {

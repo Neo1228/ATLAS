@@ -171,14 +171,22 @@ hit_ratio = blks_hit / (blks_hit + blks_read)
 ## 12. worker와 batch 산정
 
 ```text
-outbox_drain_s ≈ pending ÷ (claim_size ÷ poll_interval)
-delivery_p95   ≈ queue_wait_p95 + HTTP_p95
-batch_requests = ceil(workflow_count ÷ batch_size)
-batch_rate     = batch_requests ÷ poll_interval
+claim_s_per_poll ≈ claim_size × HTTP_avg
+poll_s          ≈ poll_interval + claim_s_per_poll
+outbox_drain_s  ≈ (ceil(pending ÷ claim_size) - 1) × poll_s + claim_s_per_poll
+delivery_p95    ≈ queue_wait_p95 + HTTP_p95
+batch_requests  = ceil(workflow_count ÷ batch_size)
+batch_rate      = batch_requests ÷ poll_interval
 ```
 
-- EXP-152/153 claim 20: outbox 1,000 ÷ (20 ÷ 1) = 50 poll ≈ 50초, EXP-153 p95 50.58초(역사값)
-- EXP-154 claim 200: 1,000 ÷ (200 ÷ 1) = 5 poll, clean p95 1.235초, fault p95 7.717초. 감소 원인은 claim size 20→200(`가정`, full jitter와 분리한 A/B 부재)
+- `outbox_drain_s`는 worker가 claim을 순차 HTTP로 처리하고 poll 사이에 `fixedDelay`를 기다린다는 전제의 계산식(`fixedDelay`는 완료 후 대기이므로 합). retry budget `defer`와 재시도 지연은 제외한 하한
+- 단순식 `pending ÷ (claim_size ÷ poll_interval)`은 HTTP 처리 시간과 `fixedDelay`를 무시하므로 poll 수 산정에만 사용
+- EXP-152/153 claim 20: 1,000 ÷ (20 ÷ 1) = 50 poll ≈ 50초, EXP-153 p95 50.58초(역사값)
+- EXP-154 claim 200은 1,000 ÷ (200 ÷ 1) = 5 poll
+- clean delivery p95 1.235초는 claim 200·poll 1초에서 관측된 **정상 상태 전달 지연**(queue wait + HTTP)이며 1,000건 전체 drain 시간이 아님
+- fault p95 7.717초도 `defer` 1초가 섞인 전달 지연
+- 1,000건 drain은 위 `outbox_drain_s`로 계산하며 HTTP 평균 지연 실측 전에는 `계산` 불가
+- 감소 원인은 claim size 20→200(`가정`, full jitter와 분리한 A/B 부재)
 - batch 1,000, batch size 100, 5초 → 2 req/s. EXP-153 134요청(단일 4 CPU) / 142요청(2대 각 2 CPU) / 148요청(2대 각 4 CPU), 142요청/15 rounds
 - worker 처리량이 pending보다 작으면 retry backoff가 합쳐져 p99 급증. `attempts`와 `last_error` 동시 확인
 
@@ -194,7 +202,7 @@ batch_rate     = batch_requests ÷ poll_interval
 | 영역 | 외부 기준 | ATLAS 정책 |
 | --- | --- | --- |
 | 사용률 | 피크 50% 계획, tail 여유 | 계획 50%, 경고 70%, hard 80% |
-| 재시도 | full jitter, retry budget, idempotent only | 예약 outbox: full jitter, `retry_budget ≤ 0.1`, 초과 `defer`. PayPal 큐: half jitter, budget 0 |
+| 재시도 | full jitter, retry budget, idempotent only | 예약 outbox: full jitter, per-poll `max(1, ceil(claimed × 0.1))`(claim 1~9는 100%), 초과 `defer`. PayPal 큐: half jitter, budget 0 |
 | 과부하 | 초기 load shedding, 우선순위 | health/checkout/polling/batch 순, 초과 시 503 + `Retry-After` |
 | 장애 용량 | 앱 N+2, 정적 예비 용량 | T2/T3에 N+2·PG failover reserve 명시 |
 | tail | hedged request, tail-tolerant | idempotent read만 검토, write hedging 금지 |
@@ -202,9 +210,12 @@ batch_rate     = batch_requests ÷ poll_interval
 
 ```text
 Wq / Ws ≈ ρ / (1 - ρ)
-sleep = random(0, min(cap, base × 2^attempt))
-retry_budget = retries ÷ total_requests
+sleep = random(0, min(cap, base × 2^(attempt-1)))   # attempts 1~7, attempt 8 DEAD
+retry_budget_poll = max(1, ceil(claimed × 0.1))      # 최소 1, claim 1~9는 100%
+retry_budget_ratio = retries ÷ total_requests        # 시간창 비율, 코드는 poll 단위만 강제
 ```
+
+- 서술 `retry_budget ≤ 0.1`은 시간창 평균 비율이며 코드 강제값이 아님. 구현은 poll마다 `max(1, ceil(claimed × 0.1))`이라 claim 1~9에서 유효 비율 100%, claim 10에서 `ceil(1)=1`로 10%, claim 200에서 20(10%)
 
 - P2 app 302%/400%=75.5%는 대기 배수 약 3.08. 50% 목표면 app CPU 6, 70% 경고면 5
 - 외부 기준과 8개 격차의 상세는 [external-capacity-review.md](external-capacity-review.md)

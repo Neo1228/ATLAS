@@ -37,6 +37,16 @@ public class SchedulingConfiguration {
         return scheduler;
     }
 
+    /** 예약 terminal webhook HTTP 전송을 expiry/auth scheduler와 분리한다. */
+    @Bean(name = "reservationWebhookTaskScheduler")
+    ThreadPoolTaskScheduler reservationWebhookTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("atlas-reservation-webhook-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
     /** PayPal webhook DB 재시도를 expiry/auth scheduler와 분리한다. */
     @Bean(name = "paypalWebhookRetryTaskScheduler")
     ThreadPoolTaskScheduler paypalWebhookRetryTaskScheduler() {

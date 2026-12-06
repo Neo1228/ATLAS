@@ -437,6 +437,14 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
+    public boolean matchesOrderCancelToken(UUID orderId, String cancelToken) {
+        if (orderId == null || cancelToken == null || cancelToken.isBlank()) return false;
+        return repository.findByOrderId(orderId)
+                .map(attempt -> cancelToken.equals(attempt.getCreateOrderRequestId()))
+                .orElse(false);
+    }
+
+    @Override
     public PaymentResponse findByAttemptId(UUID attemptId) {
         if (attemptId == null) throw invalidRequest("attemptId required");
         PaymentAttempt attempt = repository.findById(attemptId).orElse(null);
@@ -854,10 +862,8 @@ public class PaymentServiceImpl implements PaymentService {
             case CAPTURE -> captureId;
             case VOID -> voidId;
         };
-        String cancelUrl = base + cancelPath;
-        if (attempt.getCheckoutId() != null) {
-            cancelUrl += (cancelUrl.contains("?") ? "&" : "?") + "state=" + createId;
-        }
+        String cancelUrl = base + cancelPath
+                + (cancelPath.contains("?") ? "&" : "?") + "state=" + createId;
         return new PaymentRequest(operation, owner, attempt.getAttemptId(), amount, providerCurrency,
                 attempt.getProviderOrderId(), attempt.getProviderAuthorizationId(),
                 operationId, authorizeId, captureId, voidId, base + returnPath, cancelUrl);

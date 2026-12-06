@@ -46,15 +46,21 @@ class PayPalWebhookRetryWorkerMetricsTest {
 
     @Test
     void publishesOldestPendingRetryAgeAndStaysSilentWhenTheQueueIsEmpty() {
+        SimpleMeterRegistry fastMeters = new SimpleMeterRegistry();
+        PayPalWebhookRetryWorker fast = new PayPalWebhookRetryWorker(
+                retries, webhooks, fastMeters, Duration.ofNanos(1));
         when(retries.pollDue()).thenReturn(new WebhookRetryResponse.RetryPoll(List.of(), 0));
-        when(retries.oldestPendingAgeSeconds()).thenReturn(42.5, (Double) null);
+        when(retries.oldestPendingAgeSeconds()).thenReturn(42.5, 50.0, (Double) null);
 
-        worker.retryDueEvents();
-        assertThat(meters.get(OLDEST_PENDING_AGE_METRIC).gauge().value()).isEqualTo(42.5);
+        fast.retryDueEvents();
+        assertThat(fastMeters.get(OLDEST_PENDING_AGE_METRIC).gauge().value()).isEqualTo(42.5);
 
-        worker.retryDueEvents();
-        // 빈 큐를 healthy 0으로 보고하면 안 된다.
-        assertThat(meters.get(OLDEST_PENDING_AGE_METRIC).gauge().value()).isEqualTo(42.5);
+        fast.retryDueEvents();
+        assertThat(fastMeters.get(OLDEST_PENDING_AGE_METRIC).gauge().value()).isEqualTo(50.0);
+
+        fast.retryDueEvents();
+        // 빈 큐를 healthy 0으로 보고하면 안 된다. 마지막 값을 유지한다.
+        assertThat(fastMeters.get(OLDEST_PENDING_AGE_METRIC).gauge().value()).isEqualTo(50.0);
     }
 
     @Test
