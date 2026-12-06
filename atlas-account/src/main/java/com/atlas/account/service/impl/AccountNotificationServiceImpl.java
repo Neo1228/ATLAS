@@ -91,6 +91,12 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
                 notifications.countByStatus(AccountNotificationStatus.FAILED), oldest);
     }
 
+    @Override
+    public AccountResponse.NotificationOutboxStats outboxTableStats() {
+        var stats = notifications.outboxTableStats();
+        return new AccountResponse.NotificationOutboxStats(stats.deadTuples(), stats.liveTuples());
+    }
+
     private Claim claimAndIssue() {
         Instant now = clock.instant();
         ClaimedAccountNotification row = notifications.claimNext(UUID.randomUUID(), now, now.plus(leaseDuration))

@@ -44,6 +44,13 @@ T5는 1,000 outbox writes/s 가정에서 이벤트 49.3GiB, 감사 29.6GiB, 7일
 - [ADR-0102](ADR-0102-account-notification-outbox-and-audit-stream.md)의 retention은 미정, 파티션 detach·DROP 주기를 정할 근거 0건
 - 쓰기량 증가에도 7일 보존과 전역 키를 유지하는 범위에서는 파티션 도입 보류
 
+## 운영 계측
+
+- 알림 outbox 지표: `atlas.account.notification.outbox.dead_tuples`, `live_tuples`, `dead_live_ratio`
+- 처리 결과 비율: `atlas.account.notification.outcomes{outcome=...}`(sent, rescheduled, failed 등)
+- 위 지표는 DDL·autovacuum 설정 변경 없이 배포 환경의 10분 window 판단에 사용
+- 이 계측만으로 autovacuum·파티션 도입 0건. dead/live 3개 연속 표본 0.2 초과와 reschedule 비율 확인 전 DDL 0건
+
 ## 재검토 조건
 
 - 알림 outbox: 운영 10분 window에서 dead/live가 3개 연속 표본 0.2를 넘고 reschedule 비율이 함께 확인되면, 알림 테이블만 `scale_factor=0.02`로 측정. 전역 설정과 fillfactor 동시 변경 금지
