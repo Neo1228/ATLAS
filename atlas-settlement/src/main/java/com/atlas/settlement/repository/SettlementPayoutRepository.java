@@ -62,6 +62,14 @@ public class SettlementPayoutRepository {
                 """, (resultSet, rowNumber) -> map(resultSet), idempotencyKey).stream().findFirst();
     }
 
+    public Optional<SettlementPayoutRow> findBySellerAndIdempotencyKey(UUID sellerId, String idempotencyKey) {
+        return jdbc.query("""
+                SELECT payout_id, seller_id, period_start, period_end, amount_won, settled_amount_won, state,
+                       requested_at, sent_at, confirmed_at, cancelled_at
+                FROM settlement_payout WHERE seller_id = ? AND idempotency_key = ?
+                """, (resultSet, rowNumber) -> map(resultSet), sellerId, idempotencyKey).stream().findFirst();
+    }
+
     /**
      * 같은 seller·기간의 FAILED 가 아닌 지급을 찾는다. FAILED 지급은 잔액을 예약하지 않으므로
      * 같은 기간의 재요청을 막지 않는다(partial unique index 와 같은 조건).

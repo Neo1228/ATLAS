@@ -64,7 +64,7 @@ public class SettlementPayoutServiceImpl implements SettlementPayoutService {
         //   실패를 숨긴다. 응답의 state=FAILED 로 호출자는 실패를 알 수 있고, 재지급은 새 key 로 요청한다.
         // - 새 key 로 같은 기간 요청: FAILED 는 잔액을 예약하지 않으므로 기간을 막지 않는다.
         //   findBySellerAndPeriod 는 FAILED 를 제외하므로 아래 잔액 검사를 거쳐 새 지급이 생성된다.
-        Optional<SettlementPayoutRow> prior = payouts.findByIdempotencyKey(idempotencyKey);
+        Optional<SettlementPayoutRow> prior = payouts.findBySellerAndIdempotencyKey(sellerId, idempotencyKey);
         if (prior.isPresent()) return requireSameFacts(toDto(prior.get()), sellerId, periodStart, periodEnd);
         Optional<SettlementPayoutRow> samePeriod = payouts.findBySellerAndPeriod(sellerId, periodStart, periodEnd);
         if (samePeriod.isPresent()) {

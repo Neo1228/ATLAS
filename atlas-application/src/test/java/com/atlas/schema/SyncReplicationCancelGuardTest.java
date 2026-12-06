@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -22,14 +23,15 @@ import org.junit.jupiter.api.Test;
 class SyncReplicationCancelGuardTest {
     /** 입장 만료 후보 읽기(SELECT 전용, xid 없음)라 동기 복제를 기다리지 않는다. */
     private static final String ALLOWED_QUERY_TIMEOUT =
-            "atlas-admission/src/main/java/com/atlas/admission/repository/QueueRepository.java";
+            "atlas-admission/src/main/java/com/atlas/admission/repository/queuerepository.java";
     private static final Pattern CONFIGURED_TIMEOUT =
             Pattern.compile("(?m)^\\s*(query-timeout|default-timeout)\\s*:");
     private static final Pattern TRANSACTION_TIMEOUT = Pattern.compile("@Transactional\\([^)]*timeout");
 
     private static Path root() {
         Path module = Path.of("").toAbsolutePath();
-        return module.getFileName().toString().startsWith("atlas-") ? module.getParent() : module;
+        String name = module.getFileName().toString().toLowerCase(Locale.ROOT);
+        return name.startsWith("atlas-") ? module.getParent() : module;
     }
 
     private static List<Path> mainSources(String glob) throws IOException {
@@ -46,7 +48,7 @@ class SyncReplicationCancelGuardTest {
     void onlyTheReadOnlyAdmissionScanSetsAJdbcQueryTimeout() throws IOException {
         List<String> callers = mainSources("*.java").stream()
                 .filter(path -> read(path).contains("setQueryTimeout("))
-                .map(path -> root().relativize(path).toString())
+                .map(path -> root().relativize(path).toString().toLowerCase(Locale.ROOT))
                 .toList();
         assertThat(callers).containsExactly(ALLOWED_QUERY_TIMEOUT);
     }

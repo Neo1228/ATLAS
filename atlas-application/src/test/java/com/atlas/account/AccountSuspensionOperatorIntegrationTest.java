@@ -66,6 +66,27 @@ class AccountSuspensionOperatorIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JdbcTemplate jdbc;
 
+    @Test
+    void releaseDoesNotReactivateSelfClosedAccount() throws Exception {
+        String password = "long-enough-password-123";
+        UUID accountId = newVerifiedAccount(password);
+        accountService.closeAccount(accountId, password);
+
+        mockMvc.perform(delete("/api/internal/accounts/{id}/suspension", accountId)
+                        .with(httpBasic(OPERATOR, OPERATOR_PASSWORD))
+                        .header("Idempotency-Key", "release-closed")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"operator attempted release\"}"))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM user_account WHERE account_id = ?", String.class, accountId))
+                .isEqualTo("DISABLED");
+        assertThat(jdbc.queryForObject(
+                "SELECT closed_at IS NOT NULL FROM user_account WHERE account_id = ?", Boolean.class, accountId))
+                .isTrue();
+    }
+
     private UUID newVerifiedAccount(String password) {
         UUID accountId = accounts.createAccount("suspend-" + UUID.randomUUID() + "@example.com",
                 passwordEncoder.encode(password)).orElseThrow();
