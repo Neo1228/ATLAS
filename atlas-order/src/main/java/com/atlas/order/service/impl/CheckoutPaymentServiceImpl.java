@@ -479,27 +479,6 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         }
     }
 
-    @Override
-    public CheckoutResponse retryClaimCompensation(UUID checkoutId, String actor) {
-        if (checkoutId == null || actor == null || actor.isBlank() || actor.length() > 128) {
-            throw new OrderException(OrderException.Code.INVALID_REQUEST, "Checkout and operator required");
-        }
-        BuyerCheckout current = transactions.execute(status -> requireCheckout(checkoutId));
-        if (current.state() != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) {
-            throw new OrderException(OrderException.Code.CONFLICT, "Checkout is not awaiting claim compensation");
-        }
-        List<UUID> operations = orderRefunds.retryClaimRejectedRefunds(checkoutId, actor);
-        for (UUID operationId : operations) {
-            try {
-                payments.retryRefundOperation(operationId);
-                orderRefunds.reconcilePayPalRefund(operationId);
-            } catch (PaymentException | OrderException ignored) {
-                // recovery worker가 같은 operation을 이어간다.
-            }
-        }
-        return find(checkoutId);
-    }
-
     private boolean remoteClaimsReleased(LocationReservationService coordinator, List<PurchaseOrder> children) {
         for (PurchaseOrder order : children) {
             var current = coordinator.find(order.reservationWorkflowId());
