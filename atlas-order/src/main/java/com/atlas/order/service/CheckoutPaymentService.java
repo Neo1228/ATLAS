@@ -18,6 +18,8 @@ public interface CheckoutPaymentService {
      * lease를 쥔 finalizer만 호출하며, 환불이 끝나면 checkout을 terminal로 닫는다.
      */
     CheckoutResponse compensateOwned(UUID checkoutId, UUID leaseOwner);
+    /** 운영자가 FAILED claim 보상 환불을 새 시도로 다시 준비하고 provider 환불을 재개한다. */
+    CheckoutResponse retryClaimCompensation(UUID checkoutId, String actor);
     CheckoutResponse cancelFromProvider(UUID checkoutId, String cancelToken);
     CheckoutResponse find(UUID checkoutId);
 }

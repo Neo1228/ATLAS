@@ -14,6 +14,8 @@ import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.repository.BuyerCheckoutRepository;
 import com.atlas.order.repository.CheckoutFinalizerLeaseRepository;
 import com.atlas.order.repository.OrderItemRepository;
+import com.atlas.order.repository.OrderRefundRepository;
+import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutFinalizationService;
@@ -57,6 +59,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     private final CheckoutFinalizerLeaseRepository leases;
     private final OrderRepository orders;
     private final OrderItemRepository orderItems;
+    private final OrderRefundRepository refunds;
     private final CartService carts;
     private final SellerCouponService sellerCoupons;
     private final CheckoutPaymentService checkoutPayments;
@@ -69,7 +72,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
 
     public CheckoutFinalizationServiceImpl(LocationReservationService coordinator,
             BuyerCheckoutRepository checkouts, OrderRepository orders, OrderItemRepository orderItems,
-            CheckoutFinalizerLeaseRepository leases,
+            OrderRefundRepository refunds, CheckoutFinalizerLeaseRepository leases,
             CartService carts, SellerCouponService sellerCoupons, CheckoutPaymentService checkoutPayments,
             PlatformTransactionManager transactionManager, Clock clock) {
         this.coordinator = Objects.requireNonNull(coordinator);
@@ -77,6 +80,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         this.leases = Objects.requireNonNull(leases);
         this.orders = Objects.requireNonNull(orders);
         this.orderItems = Objects.requireNonNull(orderItems);
+        this.refunds = Objects.requireNonNull(refunds);
         this.carts = Objects.requireNonNull(carts);
         this.sellerCoupons = Objects.requireNonNull(sellerCoupons);
         this.checkoutPayments = Objects.requireNonNull(checkoutPayments);
@@ -102,6 +106,19 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
             if (oldestPendingAt == null) return 0;
             return Math.max(0, Duration.between(oldestPendingAt, clock.instant()).toMillis() / 1000.0);
         });
+    }
+
+    @Override
+    public long claimCompensationCount(OrderRefundPaymentStatus status) {
+        if (status == null) throw new IllegalArgumentException("Refund status is required");
+        return refunds.countClaimRejectedByPaymentStatus(status.name());
+    }
+
+    @Override
+    public double oldestClaimCompensationAgeSeconds() {
+        Instant oldest = refunds.oldestClaimRejectedPendingAt();
+        if (oldest == null) return 0;
+        return Math.max(0, Duration.between(oldest, clock.instant()).toMillis() / 1000.0);
     }
 
     @Override
