@@ -34,6 +34,9 @@ public final class AccountRequest {
             @Size(max = 64) String recoveryCode) {
     }
 
+    public record MfaEnrollment(@NotBlank String password) {
+    }
+
     public record MfaCode(@NotBlank @Pattern(regexp = "^[0-9]{6}$") String code) {
     }
 
