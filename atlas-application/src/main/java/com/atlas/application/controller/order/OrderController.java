@@ -75,9 +75,8 @@ public class OrderController {
 
     @GetMapping("/orders/{orderId}/payment/cancel")
     public OrderViewResponse.Order paymentCancel(@PathVariable UUID orderId,
-            @RequestParam(value = "token", required = false) String providerOrderId) {
-        return orders.cancel(orderId, "paypal-cancel:" + orderId
-                + (providerOrderId == null ? "" : ":" + providerOrderId));
+            @RequestParam("state") String cancelToken) {
+        return orders.cancelFromProvider(orderId, cancelToken);
     }
 
 

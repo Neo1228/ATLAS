@@ -20,12 +20,16 @@ import com.atlas.order.service.LocationReservationService.ClaimOutcome;
 import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.service.ReservationStatusReader;
 import com.atlas.order.service.StockAdmissionControl;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -111,7 +115,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         // webhook은 terminal 전환을 알리는 경로다. 재고가 소진된 뒤의 요청까지 workflow 행과
         // outbox를 만들면 flash sale에서 gate가 거절할 요청이 DB를 덮는다. callback이 있는
         // 경로만 원격 호출 전에 gate로 먼저 거른다. gate가 없으면 기존 stage 동작 그대로다.
-        if (callbackUrl != null) {
+        if (callbackUrl != null && !hasExistingWorkflow(idempotencyKey)) {
             rejectIfAdmissionExhausted(idempotencyKey, request);
         }
         UUID candidateId = UUID.randomUUID();
@@ -127,7 +131,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     @Override
     public ReservationWorkflowResponse.LocationReservation submit(String idempotencyKey,
             LocationReservationRequest request) {
-        rejectIfAdmissionExhausted(idempotencyKey, request);
+        if (!hasExistingWorkflow(idempotencyKey)) rejectIfAdmissionExhausted(idempotencyKey, request);
         UUID candidateId = UUID.randomUUID();
         SubmissionAttempt attempt = transactions.execute(status -> {
             ReservationWorkflowSnapshot workflow = persistIntent(candidateId, idempotencyKey, request);
@@ -175,11 +179,15 @@ public class LocationReservationServiceImpl implements LocationReservationServic
         return workflow;
     }
 
+    /** 선택 구성요소다. 없으면 모든 요청이 기존 경로를 그대로 탄다. */
     private final Optional<StockAdmissionControl> stockAdmission;
     private final boolean asyncSubmit;
     private ReservationStatusReader statusReader;
 
-    /** 선택 구성요소다. 없으면 모든 요청이 기존 경로를 그대로 탄다. */
+    /** idempotency replay는 gate 판정보다 먼저 기존 workflow를 찾는다. 재시도가 409로 뒤집히면 안 된다. */
+    private boolean hasExistingWorkflow(String idempotencyKey) {
+        return idempotencyKey != null && repository.findByIdempotencyKey(idempotencyKey) != null;
+    }
 
     private void rejectIfAdmissionExhausted(String idempotencyKey, LocationReservationRequest request) {
         if (stockAdmission.isEmpty() || idempotencyKey == null || request == null || request.allocations() == null) {
@@ -338,9 +346,33 @@ public class LocationReservationServiceImpl implements LocationReservationServic
                 throw invalid("Callback URL must use http or https");
             }
             if (uri.getHost() == null) throw invalid("Callback URL must contain a host");
+            if (uri.getUserInfo() != null) throw invalid("Callback URL must not contain user info");
+            String host = uri.getHost().toLowerCase(Locale.ROOT);
+            if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+            if (host.equals("localhost") || host.endsWith(".localhost")
+                    || host.endsWith(".local") || host.endsWith(".internal")) {
+                throw invalid("Callback URL must not target a local host");
+            }
+            for (InetAddress address : InetAddress.getAllByName(host)) {
+                if (isPrivateAddress(address)) throw invalid("Callback URL must not target a private address");
+            }
+        } catch (UnknownHostException exception) {
+            // DNS 미해석 호스트는 worker 전송 시 다시 해석된다. 사설 IP literal과 local 이름은 위에서 먼저 차단한다.
         } catch (IllegalArgumentException exception) {
             throw invalid("Callback URL is invalid");
         }
+    }
+
+    private static boolean isPrivateAddress(InetAddress address) {
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()) {
+            return true;
+        }
+        if (address instanceof Inet6Address) {
+            byte[] bytes = address.getAddress();
+            return (bytes[0] & 0xfe) == 0xfc; // fc00::/7 unique local
+        }
+        return false;
     }
 
     private OrderException invalid(String message) {

@@ -128,4 +128,8 @@
 | warmup 100/s×10s는 target rate의 5% | harness `warmup_rate=100` | `warmup.txt`로 조건 기록, JIT 잔여 위험을 한계에 명시 |
 | 다수 실험이 1회 표본 | 각 EXP의 `가정`·`한계` | 반복 표본 수를 표에 명시, 2회 이상 반복은 측정 0건으로 표기 |
 
-- 이 재감사 수정 범위: 수치 재현과 문서 산식; 3,000/s 비단조, generator 4개 경계, 3부하 동시 실행은 측정 0건
+- 이 재감사 수정 범위: 수치 재현과 문서 산식
+- 2026-12-06 EXP-153 측정으로 3,000/s 4 generator는 3,000.1/s, dropped 0, submit p95 26.0ms(clean 기준 p95 ≤10ms 미달)로 대체
+- 3,000/s 3 generator는 2,921.3/s, dropped 4,075, p95 836.5ms로 비단조를 측정
+- 3부하(submit, webhook, batch) 2,000/s는 submit p95 5.8ms, batch p95 8.36ms, delivery p95 923.23ms로 측정
+- 남은 `측정 0건`은 3,600/s의 4 generator 경계와 3부하 반복 표본

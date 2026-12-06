@@ -267,6 +267,15 @@ public final class OrderServiceImpl implements OrderService {
     }
 
     @Override
+    public OrderViewResponse.Order cancelFromProvider(UUID orderId, String cancelToken) {
+        if (!payments.matchesOrderCancelToken(orderId, cancelToken)) {
+            throw new OrderException(OrderException.Code.INVALID_REQUEST,
+                    "Order and matching provider cancellation state required");
+        }
+        return cancel(orderId, "paypal-cancel:" + orderId + ":" + cancelToken);
+    }
+
+    @Override
     public OrderViewResponse.Order cancel(UUID orderId, String idempotencyKey) {
         if (orderId == null || invalidIdempotencyKey(idempotencyKey)) throw invalidRequest();
         if (findOrder(orderId).checkoutId() != null) {

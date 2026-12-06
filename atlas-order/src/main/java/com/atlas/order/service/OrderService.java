@@ -12,6 +12,7 @@ public interface OrderService {
     OrderViewResponse.Order completePaymentApproval(UUID orderId, String providerOrderId);
     OrderViewResponse.Order reconcilePayment(UUID orderId, String idempotencyKey);
     OrderViewResponse.Order cancel(UUID orderId, String idempotencyKey);
+    OrderViewResponse.Order cancelFromProvider(UUID orderId, String cancelToken);
     OrderViewResponse.Order find(UUID orderId);
 
     /**

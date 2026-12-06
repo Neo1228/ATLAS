@@ -153,6 +153,8 @@ OUT=/tmp/exp153 bash load-tests/run-hot-sku-coordinator.sh
 
 - 2,610, 2,625, 2,650/s는 `RATES`만 바꾸고 callback 없이 같은 조건 측정
 - `k6-window.txt`: report CPU 측정 창, `docker-stats.log` 전체 사용 0건
+- 3부하 batch poller: `python3 load-tests/batch-status-poller.py "$PROJECT" /tmp/exp153/rate-2000 90`
+- target warmup 재현: `WARMUP_RATE=1000 WARMUP_DURATION=10s WARMUP_STOCK=20000 WARMUP_SETTLE=1`를 같은 명령에 추가
 
 ### warmup 재측정: target rate 실패
 

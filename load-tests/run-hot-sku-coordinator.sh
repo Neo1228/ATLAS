@@ -19,6 +19,8 @@ duration="${DURATION:-20s}"
 stock="${STOCK:-100}"
 warmup_rate=100
 warmup_duration=10s
+warmup_stock=""
+warmup_settle="${WARMUP_SETTLE:-0}"
 idle_seconds=10
 settle_timeout=60
 # GATE=redis adds a Redis admission gate (redis:7.4-alpine) in front of the PostgreSQL workflow; default off.
@@ -205,12 +207,14 @@ run_k6() {
   local run_id="$1" rate="$2" length="$3" summary="$4" log="$5" name="$6" generator="${7:-0}"
   # warmup은 JIT/풀 준비만 한다. callback을 붙이면 warmup outbox가 측정 창과 sink fault를 오염시킨다.
   local callback="${CALLBACK_URL:-}"
+  local run_stock="$stock"
   if [[ "$name" == *k6-warm-* ]]; then
     callback=""
+    run_stock="${warmup_stock:-$stock}"
   fi
   dc run --no-deps -T --name "$name" \
     -e RUN_ID="$run_id" -e RATE="$rate" -e DURATION="$length" \
-    -e STOCK="$stock" -e SUMMARY_FILE="/results/$summary" \
+    -e STOCK="$run_stock" -e SUMMARY_FILE="/results/$summary" \
     -e GENERATOR_ID="$generator" \
     -e POLL="$poll" -e POLL_INTERVAL_MS="$poll_interval_ms" -e POLL_TIMEOUT_MS="$poll_timeout_ms" \
     -e MAX_VUS="$max_vus" -e PRE_VUS="$pre_vus" -e CALLBACK_URL="$callback" \
@@ -347,10 +351,22 @@ for rate in $rates; do
   stack_ready || { echo "stack did not become healthy; see $run_dir/app.log" >&2; dc logs --no-color app >"$run_dir/app.log" 2>&1 || true; exit 1; }
 
   # Warm-up on a different SKU: JIT, connection pools, Hibernate/JDBC caches.
+  warmup_rate="${WARMUP_RATE:-100}"
+  warmup_duration="${WARMUP_DURATION:-10s}"
+  warmup_stock="${WARMUP_STOCK:-$stock}"
   warm_id="$(uuidgen | tr 'A-Z' 'a-z')"
   run_k6_parallel "$warm_id" "$warmup_rate" "$warmup_duration" "rate-$rate/warmup" "$run_dir/k6-warmup" \
     "$project-k6-warm-$rate"
-  printf 'rate=%s duration=%s\n' "$warmup_rate" "$warmup_duration" > "$run_dir/warmup.txt"
+  if [[ "$warmup_settle" == "1" ]]; then
+    for _ in $(seq 1 60); do
+      warm_pending="$(order_psql "SELECT count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key LIKE '${warm_id}-%' AND workflow_state IN ('PENDING','RETRY_PENDING','COMPENSATING','COMPENSATION_REQUIRED','CANCEL_PENDING')" 2>/dev/null || echo 1)"
+      [[ "$warm_pending" == "0" ]] && break
+      sleep 2
+    done
+    printf 'rate=%s duration=%s stock=%s settle=%s pending=%s\n' "$warmup_rate" "$warmup_duration" "$warmup_stock" "$warmup_settle" "$warm_pending" > "$run_dir/warmup.txt"
+  else
+    printf 'rate=%s duration=%s stock=%s settle=0\n' "$warmup_rate" "$warmup_duration" "$warmup_stock" > "$run_dir/warmup.txt"
+  fi
 
   # Idle background cost (recovery pollers etc.) so it can be subtracted from the measured window.
   snapshot idle-start "$run_dir/idle-start.txt"

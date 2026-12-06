@@ -17,12 +17,13 @@ public class ReservationWebhookOutboxRepository {
         this.jdbc = jdbc;
     }
 
+    /** SENDING은 worker가 lease 안에 delivered/retry를 쓰지 못한 행이다. lease가 만료되면 다시 claim한다. */
     @Transactional
     public List<ReservationWebhookDelivery> claim(int limit, Instant now, Instant leaseUntil) {
         return jdbc.query("""
                 WITH due AS (
                     SELECT outbox_id FROM order_inventory_webhook_outbox
-                    WHERE delivery_state IN ('PENDING', 'RETRY') AND next_attempt_at <= ?
+                    WHERE delivery_state IN ('PENDING', 'RETRY', 'SENDING') AND next_attempt_at <= ?
                     ORDER BY next_attempt_at, outbox_id
                     LIMIT ? FOR UPDATE SKIP LOCKED
                 )
@@ -42,7 +43,7 @@ public class ReservationWebhookOutboxRepository {
         jdbc.update("""
                 UPDATE order_inventory_webhook_outbox
                 SET delivery_state = 'DELIVERED', delivered_at = ?, last_error = NULL
-                WHERE outbox_id = ?
+                WHERE outbox_id = ? AND delivery_state = 'SENDING'
                 """, Timestamp.from(now), outboxId);
     }
 
@@ -51,7 +52,7 @@ public class ReservationWebhookOutboxRepository {
         jdbc.update("""
                 UPDATE order_inventory_webhook_outbox
                 SET delivery_state = ?, attempts = ?, last_error = ?, next_attempt_at = ?
-                WHERE outbox_id = ?
+                WHERE outbox_id = ? AND delivery_state = 'SENDING'
                 """, dead ? "DEAD" : "RETRY", attempts, truncate(error), Timestamp.from(nextAttemptAt), outboxId);
     }
 
@@ -61,7 +62,7 @@ public class ReservationWebhookOutboxRepository {
         jdbc.update("""
                 UPDATE order_inventory_webhook_outbox
                 SET delivery_state = 'RETRY', next_attempt_at = ?
-                WHERE outbox_id = ?
+                WHERE outbox_id = ? AND delivery_state = 'SENDING'
                 """, Timestamp.from(nextAttemptAt), outboxId);
     }
 

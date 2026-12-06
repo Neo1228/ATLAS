@@ -4,6 +4,8 @@ import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.dto.request.LocationReservationRequest.LocationAllocation;
 import com.atlas.order.dto.request.LocationReservationRequest;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
+import com.atlas.application.repository.ReservationWebhookOutboxRepository;
+import com.atlas.application.service.ReservationWebhookDelivery;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.LocationReservationState;
 import com.atlas.order.model.LocationReservationWorkflowState;
@@ -105,6 +107,8 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     private PlatformTransactionManager transactionManager;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private ReservationWebhookOutboxRepository webhookOutbox;
     @Autowired
     private LocationRestockService restocks;
     @Autowired
@@ -526,6 +530,71 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
                 """, String.class, staged.workflowId())).isEqualTo("PENDING|0");
         assertThat(admitService.status(staged.workflowId()).status())
                 .isEqualTo(LocationReservationWorkflowState.FAILED);
+    }
+
+    @Test
+    void callbackStageReplayBypassesExhaustedGate() {
+        LocationReservationService stageService = new LocationReservationServiceImpl(repository, inventoryClient,
+                clock, transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.empty(), true);
+        String key = "replay-" + UUID.randomUUID();
+        LocationReservationRequest request = request(UUID.randomUUID(), allocation(LOCATION_A, "replay-sku"));
+        ReservationWorkflowResponse.LocationReservation staged = stageService.stage(key, request,
+                "http://callback.example.test/reservations");
+        StockAdmissionControl gate = mock(StockAdmissionControl.class);
+        when(gate.admit(anyString(), anyList())).thenReturn(false);
+        LocationReservationService gated = new LocationReservationServiceImpl(repository, inventoryClient,
+                clock, transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.of(gate), true);
+
+        ReservationWorkflowResponse.LocationReservation replay = gated.stage(key, request,
+                "http://callback.example.test/reservations");
+
+        assertThat(replay.workflowId()).isEqualTo(staged.workflowId());
+    }
+
+    @Test
+    void expiredSendingWebhookIsReclaimed() throws Exception {
+        LocationReservationService stageService = new LocationReservationServiceImpl(repository, inventoryClient,
+                clock, transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.empty(), true);
+        String key = "sending-" + UUID.randomUUID();
+        ReservationWorkflowResponse.LocationReservation staged = stageService.stage(key,
+                request(UUID.randomUUID(), allocation(LOCATION_A, "sending-sku")),
+                "http://callback.example.test/reservations");
+        StockAdmissionControl gate = mock(StockAdmissionControl.class);
+        when(gate.admit(anyString(), anyList())).thenReturn(false);
+        LocationReservationService admitService = new LocationReservationServiceImpl(repository, inventoryClient,
+                clock, transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
+                Duration.ofSeconds(10), 8, Optional.of(gate), true);
+        admitService.admit(staged.workflowId());
+        Long outboxId = jdbc.queryForObject("""
+                SELECT outbox_id FROM order_inventory_webhook_outbox WHERE workflow_id = ?
+                """, Long.class, staged.workflowId());
+        jdbc.update("""
+                UPDATE order_inventory_webhook_outbox
+                SET delivery_state = 'SENDING', next_attempt_at = ?
+                WHERE outbox_id = ?
+                """, Timestamp.from(clock.instant().minusSeconds(1)), outboxId);
+
+        List<ReservationWebhookDelivery> claimed = webhookOutbox.claim(10, clock.instant(),
+                clock.instant().plusSeconds(30));
+
+        assertThat(claimed).extracting(ReservationWebhookDelivery::outboxId).contains(outboxId);
+    }
+
+    @Test
+    void callbackUrlRejectsLoopbackAndMetadataAddresses() {
+        assertThatThrownBy(() -> coordinator.stage("loopback-" + UUID.randomUUID(),
+                request(UUID.randomUUID(), allocation(LOCATION_A, "callback-sku")),
+                "http://127.0.0.1:8080/internal"))
+                .isInstanceOfSatisfying(OrderException.class,
+                        exception -> assertThat(exception.code()).isEqualTo(OrderException.Code.INVALID_REQUEST));
+        assertThatThrownBy(() -> coordinator.stage("metadata-" + UUID.randomUUID(),
+                request(UUID.randomUUID(), allocation(LOCATION_A, "callback-sku")),
+                "http://169.254.169.254/latest/meta-data"))
+                .isInstanceOfSatisfying(OrderException.class,
+                        exception -> assertThat(exception.code()).isEqualTo(OrderException.Code.INVALID_REQUEST));
     }
 
     @Test
