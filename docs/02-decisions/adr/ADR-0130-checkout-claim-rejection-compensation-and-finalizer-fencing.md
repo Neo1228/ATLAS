@@ -58,6 +58,7 @@
 - `provider_capture_id`와 FX snapshot 누락, 다중 seller provider 환불: 운영자 검토
 - captured checkout을 `INVENTORY_CLAIM_PENDING`과 terminal workflow로 재구성한 PostgreSQL 통합 테스트: 추가
   - 검증: 보상 환불 완료, 정산 역분개 1건, 재고 복원 0건, 두 번째 poll 멱등
-  - 실제 claim lease 지연 자체: 미재현
+- active claim lease 동안 보상 대기, lease 해제·cancel 후 환불하는 PostgreSQL 통합 테스트: 추가
+  - 실제 claim lease 보유 시 보상이 대기하고, lease 해제·cancel 뒤 환불하는 통합 테스트: 추가
 - 단위 테스트 검증: 원격 해제 gate, CLAIMED cancel 차단, 보상 완료 close, 재고 복원 생략, stale owner, FAILED 재시도
 - 미측정: 보상 환불 빈도, provider 환불 지연, `INVENTORY_CLAIM_PENDING` age 분포
