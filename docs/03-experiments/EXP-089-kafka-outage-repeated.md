@@ -9,7 +9,7 @@
 
 - 이벤트 누락, 키별 순서, 중복: `측정`(조건 10종 × n=5, stop/kill -9/pause/지연/손실, 누락 0)
 - batch 크기 전후 중복: `측정`(각 n=5, 순열 검정, 다중비교 보정 미적용 → 탐색 신호)
-- 첫 전달 순서 역행 원인: `실험 후속`([#644](https://github.com/Neo1228/ATLAS/issues/644), EXP-091 broker dump / EXP-100 실제 스택)
+- 첫 전달 순서 역행 원인: `추가 검증`([#644](https://github.com/Neo1228/ATLAS/issues/644), EXP-091 broker dump / EXP-100 실제 스택)
 - 10분 이상 outage / application restart: `설계상 제외`(V1 startup/lease recovery 범위 밖, 재검토 조건 명시)
 - broker replication/failover / `min.insync.replicas`: `설계상 제외`(KRaft 단일 노드 RF=1)
 - 소비자 그룹 리밸런스: `설계상 제외`(EXP-082가 파티션 2개 / 소비자 2개로 별도 확인)

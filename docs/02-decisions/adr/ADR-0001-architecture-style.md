@@ -106,14 +106,14 @@ flowchart LR
 | Session 유입률 | 10,000 sessions/60m ≈ 2.8/s; 2×/4× ≈ 5.6/11.1/s ([D-031~D-033](../../00-governance/decision-log.md)) | 합성 입력. 운영 수요나 처리량 목표 아님 |
 | 단계별 요청률 | 단계별 offered/achieved RPS 측정 | sessions/s만으로 계산 불가. session당 request 수와 단계별 분포 필요 |
 | 완료 session TPS | 측정 구간의 완료 Buyer session 수 / 초 | 유입률과 별도. PENDING/UNKNOWN은 완료 전, 진행 중 |
-| 진행 중 동시성 | 안정 구간에서 `L ≈ λ × W` ([REF-022](../../00-governance/reference-register.md)) | 같은 단계의 유입률 λ와 지연시간 W 필요. W는 `실험 후속`(EXP-013 후속 부하) 항목으로 계산 불가 |
+| 진행 중 동시성 | 안정 구간에서 `L ≈ λ × W` ([REF-022](../../00-governance/reference-register.md)) | 같은 단계의 유입률 λ와 지연시간 W 필요. W는 `추가 검증`(EXP-013 후속 부하) 항목으로 계산 불가 |
 | DB QPS | 선언한 query 범위의 초당 query만 기록 | API RPS와 다른 단위. 현재 실측 0건 |
 
 Q-008 합성 workload:
 
 - 기준: Buyer session 10,000/60분(약 2.8 session/s), 2×, 4× 단계
 - 미정: burst 구간, think time, 동시성, request mix 및 실행 환경과 자원 설정 ([Q-008](../../01-requirements/requirements-index.md#assumptions-and-open-questions))
-- EXP-013은 로컬 20분 측정, 대기열 경합은 `실험 후속`(EXP-013 후속) ([보고서](../../03-experiments/EXP-013-gate4-20-minute-calibration.md))
+- EXP-013은 로컬 20분 측정, 대기열 경합은 `추가 검증`(EXP-013 후속) ([보고서](../../03-experiments/EXP-013-gate4-20-minute-calibration.md))
 - **저장소 경계:** 저장소와 배포 단위는 각각 하나. 배포 주기, 팀, 데이터 및 보안 책임 또는 측정된 확장성 제약의 독립 시에만 분리 검토
 - **의존성 선택:** 유지관리 중인 라이브러리와 직접 구현을 기능, 운영, 보안, 라이선스 비용으로 비교
 - 대안과 실행, 테스트, 빌드 적용 범위 기록 ([Issue #75](https://github.com/Neo1228/ATLAS/issues/75))
@@ -137,7 +137,7 @@ Q-008 합성 workload:
 ## 용량 가정
 
 - 프로필: `P4` / `S2` — 목표 프로필, 운영 검증은 `운영 게이트`(승인 부하 환경); 결정 근거는 modular monolith의 확장 상한 가정
-- 문서 조건: 합성 Buyer session 10,000/60분 ≈ 2.8/s, 2×/4× = 5.6/11.1/s([D-031~D-033](../../00-governance/decision-log.md)), 운영 수요 / 처리량 목표 아님; DB QPS 실측 0건, W는 `실험 후속`(EXP-013) 항목으로 Little 계산 불가
+- 문서 조건: 합성 Buyer session 10,000/60분 ≈ 2.8/s, 2×/4× = 5.6/11.1/s([D-031~D-033](../../00-governance/decision-log.md)), 운영 수요 / 처리량 목표 아님; DB QPS 실측 0건, W는 `추가 검증`(EXP-013) 항목으로 Little 계산 불가
 - 산정: `Cores = λ ÷ (TPC × U)`, `C = λ × W`; `T1` app 2대+PG4, `T2` app 4–6대+PG8+replica, `T3` app 12+PG16은 목표 표; 연결 `앱 인스턴스 × Hikari ≤ max_connections × 0.8`
 - `S2` 50 TPS는 캠페인 예산, 본문 2.8 sessions/s와 미연결; 같은 표 혼합 금지
 - 신뢰도: 목표(운영 `운영 게이트`); 누락 가정: TPC / U / W, 운영 DAU, burst / think time / request mix
@@ -148,5 +148,5 @@ Q-008 합성 workload:
 - 모듈 경계 / 의존성: `측정`(ArchUnit, 작성한 규칙만)
 - 처리 용량 / Little: `계산`(합성 입력 10,000 sessions/60분)
 - 운영 lock / 성능: `운영 게이트`(승인 부하 환경, 비교 처리량)
-- 대기열 경합 / W와 DB QPS: `실험 후속`(EXP-013 후속)
+- 대기열 경합 / W와 DB QPS: `추가 검증`(EXP-013 후속)
 - 운영 isolation / schema와 lock 복구: `설계상 제외`(초기 구조 결정 범위, schema는 ADR-0004)

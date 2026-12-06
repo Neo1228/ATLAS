@@ -15,7 +15,7 @@
 - `측정`: `promtool test rules` 7 rules `SUCCESS`, postgres-exporter `/metrics` 3개 지표 실측, alert rule 7개
 - `가정`: 30일 availability는 request counter rolling 비율 전제, counter 부재 시 대시보드 빈 값
 - `운영 게이트`: SyncRep 승격 RTO/RPO, 원격 PITR; 별도 failure domain 대상과 측정 잠금 승인이 차단 조건, 수용 기준은 RPO=0 / RTO ≤30초 / RPO ≤60초 / RTO ≤120초
-- `실험 후속`: Compose 실제 target 중단 발화 시험, issue #796
+- `추가 검증`: Compose 실제 target 중단 발화 시험, issue #796
 - `설계상 제외`: production SLA, ADR-0053 Redis와 broker와 외부 lock 채택 기준
 
 **결론: 규칙 고정 입력 시험 `SUCCESS`, 7 rules; SyncRep 승격 RTO/RPO와 원격 PITR는 `운영 게이트`(별도 failure domain 대상 / 측정 잠금 필요), 차단 입력은 ADR-0121, runbook에 기록.**
@@ -39,7 +39,7 @@
 | 원격 백업/PITR | base backup + WAL archive를 **DB와 다른 failure domain**에 저장 | RPO ≤60초, RTO ≤120초, audit 위반 0건 | 장애 도메인 밖 입증은 `운영 게이트` |
 
 - HTTP SLO 상세: 5분 SLI <99.9%가 2분 유지되면 발화, 조건 회복 후 5분 유지 뒤 해제. 스크랩 대상 중단은 2분 뒤 발화
-- HTTP SLO 판정: 현재 확인은 `promtool test rules`의 결정적 시계열 주입뿐이며 Compose에서 실제 target을 중단한 실측은 `실험 후속`(issue #796)
+- HTTP SLO 판정: 현재 확인은 `promtool test rules`의 결정적 시계열 주입뿐이며 Compose에서 실제 target을 중단한 실측은 `추가 검증`(issue #796)
 - SyncRep 상세: `FIRST 2`와 `synchronous_commit=on`, 고유 ID가 있는 원장 쓰기를 승인 확인한 뒤 주 노드 종료, 수 복구 뒤 2분 유지 후 해제
 - SyncRep 판정: DB 장애 조치와 수치는 측정 잠금 대기
 - PITR 상세: 합성 ledger 1,000건을 20건/초로 쓰고, 확인된 PITR 시각 이후 파괴적 변경을 주입. 계획상 archive switch ≤45초, 원격 저장 완료 지연 ≤15초
@@ -88,7 +88,7 @@
 
 **H1과 H2는 고정 입력 수준에서 지지, H3와 H4는 `운영 게이트`로 판정 불가, H5는 기존 Compose 확장만으로 지지.**
 
-- H1, H2: 실제 target 중단 전 구간 발화는 `실험 후속`(issue #796) → 완전 판정 유보
+- H1, H2: 실제 target 중단 전 구간 발화는 `추가 검증`(issue #796) → 완전 판정 유보
 - H3, H4: 목표 수치(RPO=0 / RTO ≤30초 / RPO ≤60초 / RTO ≤120초)만 사전 등록 상태
 
 ## 한계

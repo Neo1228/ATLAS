@@ -295,4 +295,4 @@ main 18커밋(#421~#443) 통합 뒤 읽기 전용 감사 3건, 통합 테스트�
 - `측정`: Local Toxiproxy/process-kill, 응답 절단 뒤 `RETRY_PENDING`과 재기동 뒤 `RESERVED`, 수렴 10초
 - `계산`: 250 order/s profile 7,356건(244.9/s), 1,000 order/s 11,673건(360.9/s)
 - `설계상 제외`: production inventory DB, network, multi-process scale-out, 운영 p99
-- `실험 후속`: public ingress와 고정 자원 분리 측정, ADR-0060 재검토 조건
+- `추가 검증`: public ingress와 고정 자원 분리 측정, ADR-0060 재검토 조건

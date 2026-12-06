@@ -260,4 +260,4 @@ bash .omp/scripts/measure-lock.sh release exp843-real
 - 계산: 0/24 95% 상한 12.5%, 0/48 6.25%(rule of three), 검정력 82~85%
 - 가정: claim = 메모리 복사, PostgreSQL, 앱 JVM, DB cursor 미재현
 - 설계상 제외: 원 캠페인 load1 20~30, DB page 읽기, 앱 JVM 2대, 스케줄러
-- 실험 후속: [#843](https://github.com/Neo1228/ATLAS/issues/843), [#835](https://github.com/Neo1228/ATLAS/issues/835), EXP-091, EXP-100
+- 추가 검증: [#843](https://github.com/Neo1228/ATLAS/issues/843), [#835](https://github.com/Neo1228/ATLAS/issues/835), EXP-091, EXP-100

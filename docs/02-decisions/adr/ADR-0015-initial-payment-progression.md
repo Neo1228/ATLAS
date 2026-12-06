@@ -56,4 +56,4 @@ D-081에서 PayPal Sandbox authorization/capture/void/refund와 확인된 provid
 - 계산: `VARCHAR(255)` − 입력 key 221자 = 내부 suffix 여유 34자
 - 가정: 같은 operation 재전달이 provider에서 동일 결과 반환, key 최대 221자
 - 설계상 제외: provider call 수, timeout, unknown-result 복구는 ADR-0026과 ADR-0029 계약
-- 실험 후속: [#127](https://github.com/Neo1228/ATLAS/issues/127), D-081
+- 추가 검증: [#127](https://github.com/Neo1228/ATLAS/issues/127), D-081

@@ -62,7 +62,7 @@
   - 처리량: 528.99 workflow/s(합성 목표 1,000 workflow/s의 52.9%)
   - p95 95.49 ms, p99 109.212 ms
   - 목표 미달
-  - probe `실험 후속`(EXP-058): public HTTP ingress, 실제 inventory DB/network, multi-process replica
+  - probe `추가 검증`(EXP-058): public HTTP ingress, 실제 inventory DB/network, multi-process replica
 - test 수 시점 구분
   - 재번호와 테스트 정리 전 실행: `./gradlew clean check --no-build-cache --rerun-tasks`
   - 결과: 전체 604 tests, failure/error 0, opt-in capacity probe 2건 skipped 통과
@@ -89,5 +89,5 @@
 - batching 처리량: `측정`(EXP-053 / EXP-058, PostgreSQL 18.6 Testcontainers, MockWebServer 단일 host)
 - concurrency 32: `측정`(528.99 workflow/s, 합성 목표 1,000의 52.9%, 1회)
 - 개선률 일반화: `가정`(실행별 측정치, concurrency 32 1회)
-- public ingress, 실제 inventory DB, multi-process replica: `실험 후속`(EXP-058 probe 확장)
+- public ingress, 실제 inventory DB, multi-process replica: `추가 검증`(EXP-058 probe 확장)
 - 1,000 order/s 재승인: `운영 게이트`(end-to-end 고정 자원 workload)

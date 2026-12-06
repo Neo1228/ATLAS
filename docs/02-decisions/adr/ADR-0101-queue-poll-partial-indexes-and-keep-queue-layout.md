@@ -120,4 +120,4 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_settlement_payout_dispatch_leased
 - 가정: 단일 호스트, PayPal과 위치 호출 200 ms, 10 ms 대체
 - 설계상 제외: 이력 50만, 10만 초과 규모의 인덱스 크기와 갱신 비용
 - 운영 게이트: 배포 전 대형 테이블 `CONCURRENTLY` 선실행, 사용자 승인 확인
-- 실험 후속: EXP-112, [#715](https://github.com/Neo1228/ATLAS/issues/715)
+- 추가 검증: EXP-112, [#715](https://github.com/Neo1228/ATLAS/issues/715)

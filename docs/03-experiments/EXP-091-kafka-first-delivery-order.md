@@ -273,7 +273,7 @@ sequenceDiagram
 - `측정`: 여섯 사전 수정 mode 260,925 batch 중 eventSeq 감소 10건(0.00383%), 325키 분류 5라운드 재현 287/325
 - `계산`: 3/3 first-run 초기하 0.00825, 캠페인 2 / 3 합산 Fisher p=0.0094
 - `설계상 제외`: 묶음 100 운영 클래스 측정(n=36 상한 8.3%), 64KB 이외 chunk 비용(동일 조건 비교 부재)
-- `실험 후속`: 실제 스택 처리량은 [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md) "EXP-105 종결 결과"가 대체
+- `추가 검증`: 실제 스택 처리량은 [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md) "EXP-105 종결 결과"가 대체
 - `가정`: cold producer 일반 규칙 미채택(추가 fresh stack 짝비교 전)
 
 ## 주장 표

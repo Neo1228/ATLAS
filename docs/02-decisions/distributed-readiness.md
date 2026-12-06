@@ -8,7 +8,7 @@
 
 ATLAS는 단일 모듈러 모놀리스로 시작. EXP-037/038에서 application replica를 3대로 늘려 측정, 그 과정에서 **여러 인스턴스에서만 드러나는 가정** 몇 곳 확인
 
-이 문서는 그 지점의 **기록만**. 지금 미도입 이유는 측정으로 병목이 확인된 항목과 아직 `실험 후속` 항목의 구분
+이 문서는 그 지점의 **기록만**. 지금 미도입 이유는 측정으로 병목이 확인된 항목과 아직 `추가 검증` 항목의 구분
 
 ## 결론 요약
 
@@ -166,7 +166,7 @@ read replica 도입 시 **read-after-write 경로는 replica 전송 제외.** `b
 
 ## 9. 이 문서의 한계
 
-- 코드 정적 분석, EXP-037/038 측정 근거, 다중 인스턴스 owner 락 경쟁은 `실험 후속`(EXP-118에서 측정)
+- 코드 정적 분석, EXP-037/038 측정 근거, 다중 인스턴스 owner 락 경쟁은 `추가 검증`(EXP-118에서 측정)
 - 다중 인스턴스 경합은 이후 [EXP-118](../03-experiments/EXP-118-multi-instance-assumption-audit.md)에서 실제 bootJar 인스턴스 2~3대와 PostgreSQL 하나로 측정(인증 주체 한도, 다른 인스턴스의 결제 스냅숏, 임시 JWT 키, 만료 sweep 잠금과 transaction pooler, V10 rolling 배포). 그 결과 결정은 [ADR-0107](adr/ADR-0107-multi-instance-shared-state-guards.md)과 [D-186](../00-governance/decision-log.md)에 존재. 위 1절의 owner 락 분류는 이 문서의 코드 읽기 그대로, 결제 경로 판정은 EXP-118 P칸 준수
 - "안전" 분류 항목도 DB predicate 의존이므로 새 상태 전이 추가 시 그 predicate 유지 필요
 - 이 문서는 결정 기록이 아닌 **점검 기록**. 실제 도입은 각 항목의 측정 근거 생성 뒤 별도 ADR로 진행

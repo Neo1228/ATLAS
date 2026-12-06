@@ -106,7 +106,7 @@ Candidate-index A/B: PostgreSQL 18.6 image defaults, 동일한 100k checkout-onl
 - 가정: 코어식 `Cores = λ ÷ (TPC × U)`의 TPC / λ 미입력, `Cores` 미산정
 - 설계상 제외: HTTP latency, RPS/TPS, Hikari wait, cold cache, 동시성, lock contention, production R/W 비율
 - 운영 게이트: production `CREATE INDEX` build duration / write blocking — 실제 table size 기반 rollout window 확인
-- 실험 후속: V28 post-merge 실제 statement read 수 `R` / allocation insert 수 `W`와 application 증분 비용 측정
+- 추가 검증: V28 post-merge 실제 statement read 수 `R` / allocation insert 수 `W`와 application 증분 비용 측정
 
 ## 재현 방법
 

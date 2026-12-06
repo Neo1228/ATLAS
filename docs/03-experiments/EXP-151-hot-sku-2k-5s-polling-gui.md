@@ -13,6 +13,7 @@
 
 - commit: `cc187a88` (`main`)
 - 2,000/s, 60초, `POLL=1`, `POLL_INTERVAL_MS=5000`, `MAX_VUS=6000`, `K6_MEM_LIMIT=6g`, k6 2 generators
+- k6 `PRE_VUS=300`(`hot-sku-coordinator.js`의 `preAllocatedVUs`, 측정 commit `cc187a88` 고정값; `MAX_VUS=6000`과 별개)
 - 앱 1대, 3 CPU, Hikari 10, stock 1,000, Redis gate, app 1 replica
 - 공식 수치는 `JFR=0`; `JFR=1` 교차 측정은 별도 1회 실행
 - Grafana sidecar가 같은 Docker network에서 앱 `/actuator/prometheus`를 2초마다 scrape
@@ -64,7 +65,7 @@
 | 2,000/s, 60초, 5초 polling 조건에서 완료율 1,976.4/s | `report.json`, `summary-g0/g1.json`, GUI RPS 패널 | 상 |
 | Redis gate fail-closed와 503이 0 | `report.json`의 status·gate 집계, GUI gate 패널 | 상 |
 | admitted 1,000 workflow가 모두 `RESERVED`이고 재고 invariant 유지 | `invariant.json`, `workflow-states.txt` | 상 |
-| 이전 EXP-150의 1,298/s, p95 461ms보다 개선 | 두 EXP의 표와 GUI | 중: 같은 commit의 A/B는 설계상 제외, 호스트 상태 차이 |
+| EXP-150 6g의 60s 창 1,815.6/s, p95 461~547ms 대비 1,976.4/s, 4.6ms(1.09×) | 두 EXP의 표와 GUI | 중: 같은 commit의 A/B는 설계상 제외, 호스트 상태 차이 |
 | status read pool과 webhook 계약의 기여 분리 | 변경 전후 동일 호스트 A/B 부재 | 하: 다음 실험에서 분리 필요 |
 
 ## 해석
@@ -72,14 +73,14 @@
 - 공식 실행은 2,000/s offered에서 dropped 0.97%로 사실상 목표 달성
 - 완료 요청 대부분은 Redis gate의 409이며, 실제 주문 workflow는 1,000건만 통과. 따라서 이 수치는 2,000/s 주문 쓰기 처리량이 아니라 admission gate 경로 처리량
 - 3 CPU에서 앱 CPU max 171%, PostgreSQL max 47%, Hikari pending 0이므로 이 조건의 병목은 DB pool이나 앱 CPU 포화 무관
-- EXP-150의 1,298/s, p95 461ms와 비교하면 개선됐지만, 회차와 호스트 부하가 달라 코드 변경만의 효과로 단정 보류
+- EXP-150 6g의 60s 창 1,815.6/s, p95 461~547ms와 비교하면 1.09×로 개선됐지만, 회차와 호스트 부하가 달라 코드 변경만의 효과로 단정 보류(기존 1,298→1,976.4의 1.52×는 drain 포함/60s 창 혼용)
 
 ## 근거 보강
 
 - 주장/결정: clean 1회에서 offered `2,000/s` 60초, 완료 `1,976.4/s`, dropped `1,165`(`0.97%`), 503 `0`, admitted 1,000 전부 `RESERVED`, invariant true
 - 측정 환경/표본: commit `cc187a88`, 2 generators, `K6_MEM_LIMIT=6g`, app 3 CPU, Hikari 10, stock 1,000, Redis gate; 공식 `JFR=0` 1회 + `JFR=1` 교차 1회, 오염 실행 2회 제외
 - 가정/가설: 완료 요청 대부분이 gate 409이고 실제 주문 workflow는 1,000건이라는 해석 가정 — 2,000/s 주문 쓰기 처리량 아님
-- 공식/재계산: dropped `1,165 / 120,000 = 0.97%`; 완료율 `1,976.4 / 2,000 = 98.8%`; 409 비중 `117,838 / 118,838 = 99.2%`; 앱 CPU max `171 / 300 = 57%`
+- 공식/재계산: dropped `1,165 / 120,000 = 0.97%`; 완료율 `1,976.4 / 2,000 = 98.8%`(`118,838/60.13s`; 60s 창 `118,838/60 = 1,980.6/s`); 409 비중 `117,838 / 118,838 = 99.2%`; 앱 CPU max `171 / 300 = 57%`; EXP-150 6g 대비 `1,976.4 / 1,815.6 = 1.09×`(양쪽 60s 창)
 - 신뢰도/한계: 같은 commit A/B 부재 / 회차와 호스트 부하 차이로 EXP-150 대비 개선의 코드 귀속 불가, webhook / batch status 경로 제외
 - 참조: [capacity-model](../02-decisions/capacity-model.md) §3 Little's Law, [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
 
@@ -104,17 +105,18 @@ KEEP_STACK=1 POLL=1 POLL_INTERVAL_MS=5000 MAX_VUS=6000 K6_MEM_LIMIT=6g \
 
 - 결과 덤프와 JFR은 저장소에 커밋하지 않고 `$OUT`에 보관
 - `JFR=1` 추가 시 앱 JVM 비행 기록을 `$OUT/hot.jfr`로 수집
+- `PRE_VUS=300`은 스크립트 상수라 환경변수로 넘기지 않으며, 재현 시에도 commit `cc187a88`의 값 그대로 사용
 - Grafana sidecar는 실행 디렉터리 밖에서 앱 컨테이너 IP를 scrape하도록 구성, 공식 캡처는 그 화면에서 생성
 
-## 다음
+## 추가 검증 결과
 
-1. `X-Reservation-Callback-Url`을 설정한 webhook 경로와 batch status 경로를 같은 2,000/s 조건에서 분리 측정
-2. 4 CPU 또는 앱 2대에서 headroom과 gate/DB 병목 비교
-3. 반복 2회 이상으로 1,976/s와 p95 4.6ms의 분산 확인
+- `X-Reservation-Callback-Url` webhook·batch 경로 분리: EXP-152, EXP-153에서 측정
+- 2-instance 4 CPU headroom: EXP-153에서 batch p95 6.19ms, submit p95 1.9ms
+- 1,976/s·p95 4.6ms 반복 2회 이상 분산: 측정 0건
 
 ## 검증 상태
 
 - 측정: commit `cc187a88`, 2,000/s 60초, 완료 1,976.4/s, dropped 1,165(0.97%), 503 0, invariant true
-- 계산: 완료율 98.8%, 409 비중 99.2%, 앱 CPU max 57%(171/300)
+- 계산: 완료율 98.8%, 409 비중 99.2%, 앱 CPU max 57%(171/300), EXP-150 6g 60s 창 대비 1.09×
 - 가정: 이 수치는 admission gate 경로 처리량이며 2,000/s 주문 쓰기 처리량 아님
 - 설계상 제외: webhook callback / batch status 경로는 이번 부하에서 제외, 같은 commit A/B / 반복은 범위 밖

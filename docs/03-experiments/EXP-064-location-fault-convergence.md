@@ -12,7 +12,7 @@
 ## 왜 했는가
 
 - EXP-053 확인 범위: 응답 유실과 JVM 재시작 각 1회
-- `실험 후속`(EXP-053 범위 밖): 장애 혼재 시 어긋남 발생 여부, 실패 유형 중첩 조합
+- `추가 검증`(EXP-053 범위 밖): 장애 혼재 시 어긋남 발생 여부, 실패 유형 중첩 조합
 - 기존 통합 테스트: 장애 하나를 정해 두고 결과 확인, 예상 밖 조합 확인 불가
 
 ## 환경과 방법
@@ -93,7 +93,7 @@ flowchart TD
 
 ## 근거 보강
 
-- 주장: 계약 준수 location 상대 요청 유실 8% / 503 5% / 응답 유실 12% 혼재에서 주문 100건 전건 종료, 주문 / location 어긋남 0건; - 측정 환경/표본: PostgreSQL 18.6 Testcontainers, 주문 100건, location별 재고 40, 12스레드, seed 5개(11/23/47/71/97), 클래스 5회 반복, macOS arm64 / JDK 25.0.5.1; - 가정: 메모리 모델이 실제 `InventoryReservationServiceImpl` 규칙과 일치(코드 독해 수준), 장애율 8/5/12%는 임의 값, backoff 20ms/100ms는 축소 값; - 공식/재계산: 장애 정지 시 진행 중 29~44 ÷ 100 = 29~44%; 지속 장애 30건 / 10 라운드 / 약 2.2초 → 라운드당 약 220ms; 수렴 797~913ms는 축소 backoff 기준; - 신뢰도/한계: 실측(5 seed / 5 반복), 실제 location 미연동, 네트워크 분리 / DB 장애 / failover 미포함, 기본 backoff(1초/1분) 수렴 시간은 `실험 후속`(EXP-053 후속); - 연결: 재시도 / backoff 예산은 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.2, 처리량 아닌 수렴 검증이라 [capacity-model](../02-decisions/capacity-model.md) RPS 공식 미적용; ## 이 결과가 증명하는 것과 아닌 것
+- 주장: 계약 준수 location 상대 요청 유실 8% / 503 5% / 응답 유실 12% 혼재에서 주문 100건 전건 종료, 주문 / location 어긋남 0건; - 측정 환경/표본: PostgreSQL 18.6 Testcontainers, 주문 100건, location별 재고 40, 12스레드, seed 5개(11/23/47/71/97), 클래스 5회 반복, macOS arm64 / JDK 25.0.5.1; - 가정: 메모리 모델이 실제 `InventoryReservationServiceImpl` 규칙과 일치(코드 독해 수준), 장애율 8/5/12%는 임의 값, backoff 20ms/100ms는 축소 값; - 공식/재계산: 장애 정지 시 진행 중 29~44 ÷ 100 = 29~44%; 지속 장애 30건 / 10 라운드 / 약 2.2초 → 라운드당 약 220ms; 수렴 797~913ms는 축소 backoff 기준; - 신뢰도/한계: 실측(5 seed / 5 반복), 실제 location 미연동, 네트워크 분리 / DB 장애 / failover 미포함, 기본 backoff(1초/1분) 수렴 시간은 `추가 검증`(EXP-053 후속); - 연결: 재시도 / backoff 예산은 [external-capacity-review](../02-decisions/external-capacity-review.md) §4.2, 처리량 아닌 수렴 검증이라 [capacity-model](../02-decisions/capacity-model.md) RPS 공식 미적용; ## 이 결과가 증명하는 것과 아닌 것
 
 - 증명: 계약 준수 location 상대의 요청 유실, 응답 유실, 503 혼재 100건
 - 증명: 같은 조건 seed 5개에서 coordinator의 workflow 전건 종료
@@ -150,5 +150,5 @@ flowchart TD
 - 주문 / 재고 수렴: `측정`(PostgreSQL 18.6 Testcontainers, 주문 100건, seed 5개, 클래스 5회 반복)
 - 장애율 / backoff 값: `가정`(8/5/12% 임의 값, 20ms/100ms 축소 값)
 - 실제 location 서비스 연동: `설계상 제외`(메모리 모델, `InventoryReservationServiceImpl` 규칙은 코드 독해)
-- 기본 backoff(1초/1분) 수렴 시간: `실험 후속`(EXP-053 후속)
+- 기본 backoff(1초/1분) 수렴 시간: `추가 검증`(EXP-053 후속)
 - 네트워크 분리, DB 장애, failover: `설계상 제외`(하네스 범위 밖)

@@ -22,7 +22,20 @@ class ReportWindowTest(unittest.TestCase):
             path.write_text("100 p-app-1 10%\n100 p-app-2 20%\n200 p-app-1 30%\n200 p-app-2 40%\n")
             cpu, replicas = REPORT.app_cpu_summary(path, (150.0, 250.0))
             self.assertEqual(replicas, 2)
-            self.assertEqual(cpu, {"max": 70.0, "avg": 70.0, "n": 1})
+            self.assertEqual(cpu["max"], 70.0)
+            self.assertEqual(cpu["avg"], 70.0)
+            self.assertEqual(cpu["n"], 1)
+            self.assertEqual(cpu["samples_complete"], 1)
+
+    def test_app_cpu_summary_skips_timestamps_missing_a_replica(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "docker-stats.log"
+            path.write_text("100 p-app-1 10%\n100 p-app-2 20%\n200 p-app-1 30%\n")
+            cpu, replicas = REPORT.app_cpu_summary(path, (50.0, 250.0), 2)
+            self.assertEqual(replicas, 2)
+            self.assertEqual(cpu["max"], 30.0)
+            self.assertEqual(cpu["samples_complete"], 1)
+            self.assertEqual(cpu["samples_total"], 2)
 
     def test_series_excludes_samples_outside_window(self):
         with tempfile.TemporaryDirectory() as tmp:

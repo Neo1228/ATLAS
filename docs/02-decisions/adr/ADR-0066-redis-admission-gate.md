@@ -151,7 +151,7 @@
   - Redis: 동일 호스트, 신뢰구간과 부호 검정 미실시
 - Redis 장애 시 처리량: 정상 시(991.3~992.2/s) 미회복
   - 1,000/s 중지 후 완료 속도: breaker 없음 189/s(n=1), breaker 적용 595~626/s(n=2), [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md)
-  - 복구 후 breaker close 동작: `실험 후속`(EXP-063 후속)
+  - 복구 후 breaker close 동작: `추가 검증`(EXP-063 후속)
 - Redis 재시작 수량 소실: TTL 이후 location 실제 수량으로 재충전
   - 그 사이 오거절 가능성: `가정`(빈도 미산정)
 - 전제: 단일 Redis 노드
@@ -192,5 +192,5 @@
 - gate 처리량 / 오버셀: `측정`(EXP-060/062/063/145, 단일 호스트)
 - PostgreSQL 내부 최적화 대안: `설계상 제외`(구현 전 후보)
 - 운영 Redis 장애 / 복구 표본: `설계상 제외`(단일 호스트 주입만)
-- breaker close: `실험 후속`(EXP-063 후속)
+- breaker close: `추가 검증`(EXP-063 후속)
 - 기본 적용: `가정`, #803 결과로 옵트인 유지

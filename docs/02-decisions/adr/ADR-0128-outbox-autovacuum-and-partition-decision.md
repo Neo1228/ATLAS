@@ -63,4 +63,4 @@ T5는 1,000 outbox writes/s 가정에서 이벤트 49.3GiB, 감사 29.6GiB, 7일
 - 가정: 30% reschedule는 실패 강제 스트레스 값, 1,000 writes/s 가정
 - 설계상 제외: 0~30% 사이 T1 발동 비율, 운영 알림 성공률, reschedule 비율, 삭제 비율
 - 운영 게이트: 배포 환경 10분 window dead/live와 reschedule 계측 전 DDL 0건
-- 실험 후속: [#970](https://github.com/Neo1228/ATLAS/issues/970), EXP-147
+- 추가 검증: [#970](https://github.com/Neo1228/ATLAS/issues/970), EXP-147

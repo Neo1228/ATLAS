@@ -172,4 +172,4 @@ export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_RYUK_
 - `측정`: 변이 2건, 각자 해당 테스트 실패 검출
 - `가정`: 400 / 422 검증 거절은 리소스 미생성, PayPal 오류 규약 기준
 - `설계상 제외`: 실제 Sandbox 만료 호출(29일 대기)과 Live 응답 차이, 응답 본문은 EXP-081 / EXP-086 재생
-- `실험 후속`: 수동 실행 계약 검사에 422와 void 재전송 확인 단계 추가, Issue #639
+- `추가 검증`: 수동 실행 계약 검사에 422와 void 재전송 확인 단계 추가, Issue #639
