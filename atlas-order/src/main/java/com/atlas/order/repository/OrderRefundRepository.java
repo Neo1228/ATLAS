@@ -74,6 +74,17 @@ public class OrderRefundRepository {
         return count == null ? 0 : count;
     }
 
+    public Optional<RefundRecord> findLatestByKeyPrefix(UUID orderId, String prefix) {
+        List<UUID> ids = jdbc.query("""
+                SELECT refund_id FROM order_refund_request
+                WHERE order_id = ? AND idempotency_key LIKE ? ESCAPE '\\'
+                ORDER BY created_at DESC, refund_id DESC
+                LIMIT 1
+                """, (resultSet, rowNum) -> resultSet.getObject("refund_id", UUID.class),
+                orderId, prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%");
+        return ids.stream().findFirst().flatMap(this::findByRefundId);
+    }
+
     public Optional<RefundRecord> findByIdempotencyKey(UUID orderId, String idempotencyKey) {
         return findRecord("order_id = ? AND idempotency_key = ?", orderId, idempotencyKey);
     }
@@ -288,6 +299,22 @@ public class OrderRefundRepository {
      * 판매자 checkout 의 분쟁은 담긴 판매자 모두에게 센다. 분쟁마다 주문 기본 키나 {@code (checkout_id, seller_id)} 유일
      * 인덱스 한 번을 찾고, 왕복은 분쟁 수와 무관하게 한 번이다.
      */
+    public long countClaimRejectedByPaymentStatus(String paymentStatus) {
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM order_refund_request
+                WHERE idempotency_key LIKE 'claim-rejected:%' AND payment_refund_status = ?
+                """, Long.class, paymentStatus);
+        return count == null ? 0 : count;
+    }
+
+    public Instant oldestClaimRejectedPendingAt() {
+        return jdbc.queryForObject("""
+                SELECT min(created_at) FROM order_refund_request
+                WHERE idempotency_key LIKE 'claim-rejected:%'
+                  AND payment_refund_status IN ('PENDING', 'UNKNOWN')
+                """, Instant.class);
+    }
+
     public long heldWonOwnedBySeller(UUID sellerId, UUID[] orderIds, UUID[] checkoutIds, long[] amountsWon) {
         if (orderIds.length != checkoutIds.length || orderIds.length != amountsWon.length) {
             throw new IllegalArgumentException("Held dispute columns must have the same length");

@@ -90,6 +90,64 @@ class OrderRefundServiceImplTest {
     }
 
     @Test
+    void operatorRetryCreatesNewClaimRejectedRefundAfterFailedAttempt() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID failedRefundId = UUID.randomUUID();
+        UUID retryRefundId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        OrderRepository orders = mock(OrderRepository.class);
+        PurchaseOrder order = mock(PurchaseOrder.class);
+        when(order.orderId()).thenReturn(orderId);
+        when(order.checkoutId()).thenReturn(checkoutId);
+        when(order.sellerId()).thenReturn(sellerId);
+        when(order.state()).thenReturn(OrderState.INVENTORY_CLAIM_PENDING);
+        when(order.reservationWorkflowId()).thenReturn(UUID.randomUUID());
+        when(orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)).thenReturn(List.of(order));
+        OrderItemRepository items = mock(OrderItemRepository.class);
+        OrderItem item = mock(OrderItem.class);
+        when(item.sellerId()).thenReturn(sellerId);
+        when(item.orderItemId()).thenReturn(itemId);
+        when(item.quantity()).thenReturn(1);
+        when(item.lineTotalWon()).thenReturn(100L);
+        when(items.findByOrderOrderIdOrderBySkuIdAsc(orderId)).thenReturn(List.of(item));
+        OrderRefundRepository refunds = mock(OrderRefundRepository.class);
+        RefundRecord failed = new RefundRecord(failedRefundId, orderId, sellerId, "claim-rejected:" + checkoutId,
+                100, OrderRefundStatus.FULLY_RECORDED, Instant.parse("2026-01-01T00:00:00Z"),
+                List.of(new RefundItem(itemId, 1)));
+        RefundRecord retried = new RefundRecord(retryRefundId, orderId, sellerId,
+                "claim-rejected:" + checkoutId + "-r1", 100, OrderRefundStatus.FULLY_RECORDED,
+                Instant.parse("2026-01-02T00:00:00Z"), List.of(new RefundItem(itemId, 1)));
+        when(refunds.findLatestByKeyPrefix(orderId, "claim-rejected:" + checkoutId)).thenReturn(Optional.of(failed));
+        when(refunds.paymentStatus(failedRefundId)).thenReturn(OrderRefundPaymentStatus.FAILED);
+        when(refunds.countByKeyPrefix(orderId, "claim-rejected:" + checkoutId + "-r")).thenReturn(0);
+        when(refunds.insertRequest(any(), any(), any(), any(), anyLong(), any(), any())).thenReturn(retryRefundId);
+        when(refunds.findByRefundId(retryRefundId)).thenReturn(Optional.of(retried));
+        when(refunds.paymentStatus(retryRefundId)).thenReturn(OrderRefundPaymentStatus.PENDING);
+        when(refunds.paymentOperationId(retryRefundId)).thenReturn(Optional.empty());
+        PaymentService payments = mock(PaymentService.class);
+        when(payments.prepareRefundCheckout(eq(checkoutId), any(), eq(100L)))
+                .thenReturn(new PaymentRefundResponse(operationId, UUID.randomUUID(), "capture", 100,
+                        "KRW", null, PaymentRefundState.PENDING, Instant.parse("2026-01-02T00:00:00Z")));
+        SettlementService settlement = mock(SettlementService.class);
+        OrderRefundServiceImpl service = new OrderRefundServiceImpl(transactions, orders, items,
+                mock(OrderFulfillmentRepository.class), refunds, mock(OrderReturnRepository.class),
+                mock(InventoryService.class), settlement, payments,
+                Clock.fixed(Instant.parse("2026-01-02T00:00:00Z"), ZoneOffset.UTC), Optional.empty(), seller -> false);
+
+        List<UUID> operations = service.retryClaimRejectedRefunds(checkoutId, "operator-7");
+
+        assertEquals(List.of(operationId), operations);
+        verify(settlement).reserveRefund(any());
+        verify(refunds).recordOperatorRefundAudit(eq(retryRefundId), eq(orderId), eq(sellerId), eq(100L),
+                eq("operator-7"), any());
+    }
+
+    @Test
     void completedClaimRejectedRefundReversesSettlementButDoesNotRestoreInventory() {
         UUID orderId = UUID.randomUUID();
         UUID sellerId = UUID.randomUUID();
@@ -152,6 +210,7 @@ class OrderRefundServiceImplTest {
         OrderRepository orders = mock(OrderRepository.class);
         PurchaseOrder order = mock(PurchaseOrder.class);
         when(order.orderId()).thenReturn(orderId);
+        when(order.checkoutId()).thenReturn(checkoutId);
         when(order.sellerId()).thenReturn(sellerId);
         when(order.state()).thenReturn(OrderState.INVENTORY_CLAIM_PENDING);
         when(order.reservationWorkflowId()).thenReturn(UUID.randomUUID());
