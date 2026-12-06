@@ -1,6 +1,6 @@
 # ADR-0039: 만료 sweep의 batch·시간 상한
 
-- 상태: Proposed
+- 상태: Accepted(구현 완료)
 - 날짜: 2026-11-17
 - 추적: [Issue #295](https://github.com/Neo1228/ATLAS/issues/295)
 

@@ -126,6 +126,11 @@ class RefundOperationRowLockIntegrationTest extends PayPalIntegrationTestSupport
             pool.shutdownNow();
         }
         assertThat(failures).as("같은 키 동시 환불 %d회 중 실패", TRIALS).isEmpty();
+        Integer recorded = jdbc.queryForObject("""
+                SELECT count(*) FROM order_refund_request
+                WHERE order_id = ? AND refund_status IN ('PARTIALLY_RECORDED', 'FULLY_RECORDED')
+                """, Integer.class, orderId);
+        assertThat(recorded).as("동시 요청 trial마다 환불 기록 1건").isEqualTo(TRIALS);
     }
 
     private static String sqlState(Throwable throwable) {

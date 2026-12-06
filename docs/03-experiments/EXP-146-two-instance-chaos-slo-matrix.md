@@ -68,7 +68,7 @@ docker
 
 ### 기준선 (control)
 
-| 실행 | load1 전/후 | 오염 | p95 ms | p99 ms | 오류율 | 완료율 | 복구 s | RTO s |
+| 실행 | load1 전/후 | 오염 | p95 ms (after) | p99 ms (after) | HTTP 실패율 | 세션 완료율 | 복구 s | RTO s |
 |---|---|---|---|---|---|---|---|---|
 | 17:15 기준선 | 7.51/10.90 | false | 1,285.6 | - | 0.21% | 98.74% | 4.0 | 2.0 |
 | 17:30 기준선(p99 보강) | 14.16/17.42 | true | 1,423.6 | 1,885.3 | 0.79% | 95.32% | 0.4 | 1.4 |
@@ -80,15 +80,17 @@ docker
 
 ### 장애 matrix
 
-| 시나리오 | fault s | load1 전/후 | 오염 | p95 ms | p99 ms | 오류율 | 완료율 | 복구 s | RTO s | 판정 |
+| 시나리오 | fault s | load1 전/후 | 오염 | p95 ms (after) | p99 ms (after) | HTTP 실패율 | 세션 완료율 | 복구 s | RTO s | 판정 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `db-stop` | 11.6 | 13.39/23.94 | true | 9,917.7 | - | 9.75% | 73.64% | 3.8 | 15.4 | PASS |
-| `paypal-timeout` | 14.1 | 24.18/20.81 | true | 2,792.0 | - | 0.32% | 84.72% | 23.3 | 37.4 | PASS |
+| `db-stop` | 11.6 | 13.39/23.94 | true | 9,917.7 | - | 9.75% | 73.64% | 3.8 | 15.4 | 조건부: load 오염 |
+| `paypal-timeout` | 14.1 | 24.18/20.81 | true | 2,792.0 | - | 0.32% | 84.72% | 23.3 | 37.4 | 조건부: load 오염 |
 
 - `db-stop`: PAID 112, CAPTURED 112, AUTHORIZATION_PENDING 1, PAYMENT_PENDING 1, provider capture 112, money effect 112, 불변식 0, 수렴 대기 92.8초
 - `paypal-timeout`: 주입 9건, authorize 82·capture 73, UNKNOWN attempt 9, PAID 73, money effect 73. 불변식 0, 수렴 대기 91.9초
-- 두 장애 실행은 p99 추가 전 실행이라 p99 미계측. p95와 완료율은 기록
+- 두 장애 실행은 p99 추가 전 실행이라 p99 계측 0건. p95와 완료율은 after phase 기준
+- PASS 판정식에 `contaminated=false`를 포함하면 두 행은 PASS 아님. 불변식 0과 복구 시간만 별도 근거
 - 라벨은 두 실행 모두 `atlas-chaos` 1개. load1 12 초과로 `contaminated=true`
+- 판정 기준: 불변식 0, 복구/RTO 목표, `contaminated=false`. load1 오염 실행의 복구 시간은 PASS 근거 사용 0건
 
 ### 실행 중 수정한 하네스 결함
 

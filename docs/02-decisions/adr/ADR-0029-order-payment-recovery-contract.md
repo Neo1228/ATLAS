@@ -73,7 +73,7 @@ sequenceDiagram
 - 후속 DB 실패에도 refund ID 보존
 - 준비 메서드: `MANDATORY`
 - 검수 transaction 밖 호출 거부, 검수 사실·refund request 분리 commit 방지
-- `V15__order_returns.sql`의 `order_return_item_refund` CHECK: `refund_id`/`refund_amount_won` 동시 공백 또는 양수 금액·ID 동시 저장
+- `V15__order_return_reason.sql`의 `order_return_item_refund` CHECK: `refund_id`/`refund_amount_won` 동시 공백 또는 양수 금액·ID 동시 저장
 - 첫 flush: 검수 결과만 저장
 - 준비된 refund ID 수신 후 금액·ID를 같은 transaction 기록
 - `RECEIVED` 동일 검수 재시도: 저장된 검수 결과·refund request 재사용
@@ -180,3 +180,7 @@ sequenceDiagram
 - sandbox delivery / 동시 동일 request ID: `운영 게이트`(PayPal sandbox 자격)
 - endpoint별 보존 기간: `운영 게이트`(PayPal API 문서)
 - provider behavior 단정: `설계상 제외`(HTTP stub contract tests 범위 밖)
+
+## 정정
+
+- 정정: 구 `V15__order_returns.sql`은 현재 `V15__order_return_reason.sql`

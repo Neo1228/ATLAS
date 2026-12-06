@@ -17,7 +17,7 @@
 
 - Catalog Product의 전역 상태: `ACTIVE` / `INACTIVE`, 채널별 가용 여부 별도
 - 현재 채널 범위: `ONLINE_STORE`, `CAMPAIGN` / 범용 channel registry 미도입
-- 신규 Product와 V19 이전 Product의 기본값: `ACTIVE`, 두 채널 모두 사용 허용
+- 신규 Product와 channel availability 도입 이전 Product의 기본값: `ACTIVE`, 두 채널 모두 사용 허용
 - `INACTIVE`는 모든 채널 차단, 채널별 비활성은 해당 채널만 차단
 - Seller는 Product 상태와 채널별 가용 여부 변경 허용
 - 공개 `GET /api/products`는 `ACTIVE` + `ONLINE_STORE` 상품만 노출
@@ -26,7 +26,7 @@
 - Seller 관리 `GET /api/sellers/{sellerId}/products`는 모든 상태 노출
 - Catalog Service는 주문 가능 여부의 단일 판정 경로
 - 다른 모듈은 공개 Service/DTO 계약만 사용, Catalog persistence 직접 참조 금지
-- `SellerSkuResponse` 형식 유지
+- `CatalogResponse.SellerSku` 형식 유지
 - Cart checkout, Reorder 처리 순서
   - 전체 SKU 확인 후 Order 생성
   - 재고 예약과 멱등 기록
@@ -52,7 +52,7 @@
 |---|---|---|
 | 전역 상태와 채널별 가용성 분리 | 하나의 `isActive` flag | 상품 전체 중단과 경로별 제한 구분. 두 경로의 현재 요구에 한정 |
 | Catalog 소유 | Order/Inventory 상태에 판매 flag 추가 | 상품 수명주기 단일 소유자 유지, 재고 수량 의미와 분리 |
-| 채널 가용 테이블 | `Product`의 채널별 boolean column | channel/value 명시, V19 기존 상품 동일 규칙 초기화, 현 채널 수만 고려 |
+| 채널 가용 테이블 | `Product`의 채널별 boolean column | channel/value 명시, 도입 시 기존 상품 동일 규칙 초기화(현재 `V1__baseline.sql`), 현 채널 수만 고려 |
 | 비가용 신규 진입 거절, 기존 주문 보존 | 주문, ticket 일괄 취소 | 예약·결제 경계 소급 변경 없이 새 거래 진입만 차단 |
 | PostgreSQL 단일 모듈 경로 | Search, cache, broker 도입 | 외부 서비스 필요성 입증 실측 자료 부재 |
 
@@ -83,7 +83,7 @@ flowchart LR
 - 페이지 채널 목록: 대상 Product ID 묶음 조회, Product별 lazy query 방지
 - DB 실행 계획, latency, 처리용량 개선: 미실측
 - Product, Seller 목록, 공개 조회 응답 확장
-- `SellerSkuResponse`와 기존 OrderItem snapshot 유지
+- `CatalogResponse.SellerSku`와 기존 OrderItem snapshot 유지
 - 가용성 확인: 신규 구매 진입 시점
 - 상태 변경과 구매 경합 시 강한 serialization 미보장
 - 동시 비활성화 정책: 별도 검증 대상
@@ -112,3 +112,7 @@ flowchart LR
 - `계산`: 판정 읽기 50/s, 읽기 예산 5,000 RPS의 1%
 - `가정`: p95, 캠페인 재검사 빈도, index / cache 미도입
 - `설계상 제외`: DB 실행 계획과 latency, 처리용량, 규모와 SLO 주장
+
+## 정정
+
+- 정정: 구 `SellerSkuResponse`는 현재 `CatalogResponse.SellerSku`

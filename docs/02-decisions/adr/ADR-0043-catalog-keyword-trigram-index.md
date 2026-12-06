@@ -1,6 +1,6 @@
 # ADR-0043: Catalog keyword trigram index
 
-- 상태: Proposed
+- 상태: Accepted(구현 완료)
 - 날짜: 2026-11-18
 - 추적: [Issue #344](https://github.com/Neo1228/ATLAS/issues/344)
 
@@ -23,7 +23,7 @@ AND (CAST(:keyword AS text) = '' OR position(CAST(:keyword AS text) in lower(p.n
 ## 결정
 
 1. 조건을 `lower(p.name) LIKE '%' || escaped(keyword) || '%' ESCAPE '\'` 변경
-2. V43 `pg_trgm` 확장, `product_name_trgm_idx` GIN index 생성
+2. `V1__baseline.sql`의 `pg_trgm` 확장과 `product_name_trgm_idx` GIN index(구 V43 migration은 baseline에 squash)
 3. `%`, `_`, `\` 이스케이프, 이전과 동일 리터럴 매칭
 
 ## 근거
@@ -51,10 +51,10 @@ AND (CAST(:keyword AS text) = '' OR position(CAST(:keyword AS text) in lower(p.n
 ## 결과와 한계
 
 - **권한**: `CREATE EXTENSION` 권한 요건
-  - 관리형 PostgreSQL 애플리케이션 롤 불가 시 DBA의 V43 이전 `pg_trgm` 설치
+  - 관리형 PostgreSQL 애플리케이션 롤 불가 시 DBA의 baseline 적용 전 `pg_trgm` 설치
 - **operator class 스키마**: `gin_trgm_ops`의 확장 소유 스키마 소속
   - Flyway target schema `search_path` 설정 시 unqualified 이름 해석 불가
-  - V43의 `pg_extension`→`pg_namespace` 소유 스키마 조회 qualify, per-schema migration 동작
+  - baseline migration의 `pg_extension`→`pg_namespace` 소유 스키마 조회 qualify, per-schema migration 동작
 - GIN index의 쓰기 비용, 저장 공간 증가
   - 상품명 갱신 빈도 증가 시 `fastupdate`, `gin_pending_list_limit` 재검토
 - 1–2글자 키워드의 trigram 선택도 저하, index 이득 감소, 기존 경로 하락

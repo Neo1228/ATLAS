@@ -1,6 +1,6 @@
 # ADR-0038: 결제·환불 복구 워크플로우
 
-- 상태: Proposed
+- 상태: Accepted(구현 완료)
 - 날짜: 2026-11-16
 - 추적: [Issue #293](https://github.com/Neo1228/ATLAS/issues/293)
 - 갱신: 시도 한도 기본값(8 → 202), 버려진 claim 한도(8)는 [ADR-0106](ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md) 변경
@@ -25,7 +25,7 @@
 - 결제/환불 aggregate의 진실의 원천과 queue row의 재실행 일정, lease, 시도 횟수, 마지막 안전 오류 코드만 보유
 - 작업 claim 시 매번 현재 payment/refund 상태 재조회
 - payment attempt/refund operation provider 호출 단계 전환과 동일 DB transaction enqueue. "상태 미확정, 재시도 의도 미기록" DB crash gap 차단
-- 기존 보류 operation의 V38 migration backfill
+- 기존 보류 operation의 `V1__baseline.sql` backfill(구 V38 migration은 baseline에 squash)
 - 대기 중인 고객 승인 redirect의 provider order ID, approval URL 확인 시 `WAITING_FOR_BUYER`
 - Worker의 새 결제 요청 미생성, 승인 callback 시작 시 기존 작업 재활성화
 
@@ -106,6 +106,6 @@ stateDiagram-v2
 - operation type별 claim/failure/retry/completion counter, 처리 duration timer 노출
 - 운영자의 `/api/internal/payment/recovery/needs-review` bounded 조회
 - 사유, Idempotency-Key 포함 `POST /api/internal/payment/recovery/{recoveryJobId}/requeue`만 재처리
-- PostgreSQL 통합 테스트: V38 backfill, 동시 다중 worker claim, stale lease fencing
+- PostgreSQL 통합 테스트: `V1__baseline.sql` backfill, 동시 다중 worker claim, stale lease fencing
 - operator 재처리 멱등성/감사, 구매자 승인 대기 분리, payment/refund reconciliation routing 검증
 - 로컬 테스트, 성능 결과의 운영 부하/SLA 증거 일반화 배제

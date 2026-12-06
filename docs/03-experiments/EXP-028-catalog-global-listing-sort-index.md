@@ -48,7 +48,7 @@ The index occupied **9,352 kB** for 100k synthetic products. This is storage onl
 - The exact two-key B-tree matches the established ordering contract
 - order/cursor semantics 변경 미적용
 - Seller-scoped listing은 기존 `product_seller_idx` 담당
-- V40 adds a separate global-order path
+- V1 baseline adds a separate global-order path (구 V40)
 - Keyword search scans index entries until enough substring matches
 - 1% case: slower than unfiltered global, better than pre-index scan+sort
 - Local synthetic SQL execution time is not HTTP latency

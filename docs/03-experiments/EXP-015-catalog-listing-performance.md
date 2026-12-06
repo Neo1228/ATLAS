@@ -23,8 +23,8 @@
 - API request: global listing, Seller listing, `broad`, `needle`
 - k6: 각 scenario당 100 serial requests × 4 scenarios = 400 requests/run
 - VU 1, concurrency 0건. Dataset별 correctness warm-up 1회, 측정 3회
-- 모든 run의 2,800 k6 checks 통과, HTTP failure rate 0
-- 요청당 `limit=100`; cursor token이 마지막 item을 인코딩하는지 및 Java UUID natural order 검사
+- 모든 run의 2,800 k6 checks 통과, HTTP failure rate 0. 단 UUID 정렬 check는 harness 버그로 no-op이었고, 2026-12-06 수정 후 재실행 전
+- 요청당 `limit=100`; cursor token이 마지막 item을 인코딩하는지 및 Java UUID natural order 검사(2026-12-06 harness 수정, 재실행 전)
 - Trend는 scenario별 HTTP request duration. 표의 값은 각 run p50/p95/p99의 **3회 median**; percentile을 합쳐 재계산한 pooled 값 아님
 
 ## 환경·데이터·workload
@@ -81,7 +81,7 @@ Stop only the named experiment app/database containers. Remove the experiment ne
 단위는 ms. 같은 synthetic dataset, 환경에서 각 run은 400 request. Query timing과 row/plan 동작 비교
 
 - 각 dataset/run은 400 requests
-- 2,800/2,800 checks 통과, HTTP failure 0
+- 2,800/2,800 checks 통과, HTTP failure 0. UUID 정렬 check는 당시 `undefined` 비교로 항상 통과한 무효 check
 
 | Products | Scenario | p50 | p95 | p99 |
 |---:|---|---:|---:|---:|
@@ -156,3 +156,7 @@ Stop only the named experiment app/database containers. Remove the experiment ne
 - p95 / DB 실행시간: `측정`(20.433 ms, 20.652 ms, shared read 0블록)
 - RPS 용량: `설계상 제외`(one VU, request rate ≠ RPS)
 - cold cache, 동시 요청, JVM/풀 대기: `설계상 제외`(빠진 가정)
+
+## 정정 (2026-12-06)
+
+- `uuidSortKey`가 return 없이 `bytes[0] &= 0x80`로 7비트를 지워 모든 비교가 `undefined`로 통과; `catalog-listing.js` 수정, 위 정렬 check 통과 주장은 `추가 검증`으로 하향; 지연·완료 수치는 정렬 check와 별개

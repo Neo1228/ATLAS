@@ -27,7 +27,10 @@ def load_run(d):
     o["invariant_ok"] = rep["invariant_ok"]
     o["nonterminal"] = rep["nonterminal_after_settle"]
     g = rep.get("gate_delta") or {}
-    o["gate"] = {k: g.get(k, 0) for k in ("admitted", "rejected", "fail_open")}
+    # report keys are "<instance>:<result>"; bare keys are legacy single-instance reports.
+    def gate_sum(name):
+        return sum(value for key, value in g.items() if key == name or key.endswith(":" + name))
+    o["gate"] = {k: gate_sum(k) for k in ("admitted", "rejected", "fail_open")}
     for k in ("app", "location", "k6", "redis", "order_pg"):
         c = rep.get(f"docker_cpu_pct_{k}")
         o[f"cpu_{k}"] = (round(c["avg"], 1), round(c["max"], 1)) if c else None

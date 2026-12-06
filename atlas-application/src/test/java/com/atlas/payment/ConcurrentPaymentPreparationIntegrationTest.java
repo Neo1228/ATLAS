@@ -33,11 +33,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /**
  * 동시 결제 준비가 중복 attempt/중복 provider 호출을 만들지 않는지 실경로로 검증한다.
  *
- * <p>왜 필요한가: 인메모리 락({@code OwnerLockRegistry})은 단일 JVM 에서만 유효하고, replica 간에는
- * DB 가 최종 방어선이다. 이 테스트는 그 방어선이 실제로 중복 attempt 를 막는지 확인한다.
+ * <p>이 테스트는 단일 Spring context의 {@code OwnerLockRegistry}를 공유하므로 호출이 직렬화된다.
+ * 따라서 DB unique constraint의 다중 replica 경합을 증명하지 않는다. 그 경합은
+ * {@code CrossInstancePaymentRaceTest}의 separate-instance lock 구성에서 다룬다.
  *
- * <p>이 테스트가 증명하는 것: 같은 주문에 동시 준비가 몰려도 attempt 는 1개다.
- * 증명하지 못하는 것: 다중 replica 에서의 provider 호출 배수(별도 측정 필요).
+ * <p>이 테스트가 증명하는 것: 같은 주문의 동시 준비 호출이 실패 없이 같은 attempt를 본다.
+ * 증명하지 못하는 것: 다중 replica DB race와 provider 호출 배수.
  */
 @Testcontainers
 @SpringBootTest
@@ -113,6 +114,7 @@ class ConcurrentPaymentPreparationIntegrationTest extends PayPalIntegrationTestS
         System.out.printf("[concurrent-prep] callers=%d failures=%d distinctAttemptIds=%d rows=%d%n",
                 callers, failures.get(), attemptIds.stream().distinct().count(), attempts);
 
+        assertThat(failures.get()).as("동시 준비 호출은 예외 없이 같은 attempt를 본다").isZero();
         assertThat(attempts).as("같은 주문의 동시 준비는 attempt 를 1개만 만든다").isEqualTo(1);
         assertThat(attemptIds.stream().distinct())
                 .as("모든 호출은 같은 attempt 를 본다").hasSize(1);

@@ -48,8 +48,19 @@ SELLER_RESERVE 대변 reserve
 ### 4. 지급은 별도 상태 기계
 
 ```text
-REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
+REQUESTED → APPROVED → DISPATCHING → SENT → CONFIRMED
+  ↘ CANCELLED (dispatch 전 취소/refund 우선)
+  ↘ FAILED (외부 전송 전 확정 미지급)
+DISPATCHING → UNKNOWN (응답 유실, 예약 유지·같은 ID 재시도)
+UNKNOWN → DISPATCHING
+SENT → UNCLAIMED → CONFIRMED
+NEEDS_REVIEW → DISPATCHING (operator requeue만)
+DISPATCHING/SENT/UNKNOWN/UNCLAIMED → NEEDS_REVIEW
+DISPATCHING/SENT/UNKNOWN/UNCLAIMED/NEEDS_REVIEW → FAILED (provider 또는 감사된 수동 미송금 근거)
 ```
+
+- 현재 enum: `SettlementPayoutState`의 `REQUESTED`, `APPROVED`, `DISPATCHING`, `SENT`, `UNKNOWN`, `UNCLAIMED`, `NEEDS_REVIEW`, `CANCELLED`, `CONFIRMED`, `FAILED`
+- 전이, 예약 유지, provider 대조 세부는 [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)이 확장; 보류 지급의 재시도 소모 규칙은 [ADR-0118](ADR-0118-payout-hold-does-not-consume-dispatch-attempts.md) 담당
 
 - `settlement_payout` 상태 소유, `(seller_id, period_start, period_end)` unique로 같은 기간 중복 지급 차단
 - 전이는 **조건부 UPDATE**만(`WHERE state = expected`). 두 replica 동시 확정 시에도 1건만 성공
@@ -106,4 +117,4 @@ REQUESTED → APPROVED → SENT → CONFIRMED (또는 FAILED)
   - Live/production 송금: 별도 출시 gate
 - 수수료율, 보류율 기본값 0(기존 동작 보존). 실제 값 확정에는 정산 정책 결정 선행
 - 지급 주기(월/주) 자동화 0건. 기간은 호출자 지정
-- 과거 checkout journal seller 귀속: V52 `settlement_seller_allocation` 보완. 운영 데이터 규모 성능은 `설계상 제외`
+- 과거 checkout journal seller 귀속: `V1__baseline.sql`의 `settlement_seller_allocation`으로 보완(구 V52 migration은 baseline에 squash). 운영 데이터 규모 성능은 `설계상 제외`

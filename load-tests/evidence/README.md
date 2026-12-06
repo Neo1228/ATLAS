@@ -109,12 +109,12 @@ trace profile:
 
 ```sh
 export K6_TEST_ACCOUNT_PASSWORD=<로컬 전용 임의 값>
-load-tests/evidence/stack.sh k6 before catalog-listing.js --vus 4 --duration 5m -e RUN_ID=before01 &
+load-tests/evidence/stack.sh k6 before catalog-listing.js -e RUN_ID=before01 &
 FS=$(date +%s); <장애 주입>; FE=$(date +%s)
 load-tests/evidence/annotate.sh before "$FS" "$FE" "SMTP 응답 지연 30 s (toxiproxy latency)"
 ```
 
-- **`stack.sh k6 <tag> <script.js> [k6 run 인자]`**: 스택 네트워크 k6 컨테이너로 `load-tests/<script.js>` 실행, 메일 인증은 mailpit 도달
+- **`stack.sh k6 <tag> <script.js> [k6 run 인자]`**: 스택 네트워크 k6 컨테이너로 `load-tests/<script.js>` 실행, 메일 인증은 mailpit 도달. `catalog-listing.js`의 `per-vu-iterations` 계약과 `--vus/--duration` 덮어쓰기 비호환
 - **`annotate.sh <tag> <start> <end> <text>`**
   - 시각: epoch 초, epoch ms, ISO-8601
   - 상대 시각: `now`, `now-<n>[smhd]`
