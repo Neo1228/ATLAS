@@ -3,6 +3,7 @@ package com.atlas.account.repository;
 import com.atlas.account.model.AccountActionTokenPurpose;
 import com.atlas.account.model.AccountNotificationStatus;
 import com.atlas.account.persistence.projection.ClaimedAccountNotification;
+import com.atlas.account.persistence.projection.AccountNotificationOutboxStats;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -94,6 +95,16 @@ public class AccountNotificationRepository {
         Long count = jdbc.queryForObject(
                 "SELECT count(*) FROM account_notification_outbox WHERE status = ?", Long.class, status.name());
         return count == null ? 0 : count;
+    }
+
+    public AccountNotificationOutboxStats outboxTableStats() {
+        List<AccountNotificationOutboxStats> rows = jdbc.query("""
+                SELECT COALESCE(n_dead_tup, 0) AS dead_tup, COALESCE(n_live_tup, 0) AS live_tup
+                FROM pg_stat_user_tables
+                WHERE relname = 'account_notification_outbox'
+                """, (resultSet, rowNum) -> new AccountNotificationOutboxStats(
+                resultSet.getLong("dead_tup"), resultSet.getLong("live_tup")));
+        return rows.stream().findFirst().orElse(new AccountNotificationOutboxStats(0, 0));
     }
 
     public Optional<Instant> oldestPendingRequestedAt() {

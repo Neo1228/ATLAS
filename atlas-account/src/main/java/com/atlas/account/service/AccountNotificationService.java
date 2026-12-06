@@ -14,4 +14,7 @@ public interface AccountNotificationService {
     List<AccountResponse.NotificationDelivery> deliverDue(int limit);
 
     AccountResponse.NotificationBacklog backlog();
+
+    /** outbox 테이블의 autovacuum 판단용 dead/live 통계. */
+    AccountResponse.NotificationOutboxStats outboxTableStats();
 }
