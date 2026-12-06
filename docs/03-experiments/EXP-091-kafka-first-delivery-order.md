@@ -379,4 +379,4 @@ CONDITIONS="NEG:1:500:5:reverse" TRIALS=3 PHASES=1 \
 ```
 
 - 부하 프로세스는 실행 전후 모두 종료. 측정은 `.omp/scripts/measure-lock.sh acquire exp835-load6 60`으로 단독 실행
-- `load1`은 5초 간격 `uptime` 표본. 원자료는 저장소 밖 `/tmp/exp835f`, 저장소에는 요약만 기록
+- `load1`은 5초 간격 `uptime` 표본. 원자료는 저장소 밖 측정 작업 영역에 두고 저장소에는 요약만 기록
