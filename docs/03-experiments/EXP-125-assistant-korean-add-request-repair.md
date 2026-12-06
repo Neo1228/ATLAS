@@ -297,4 +297,4 @@
 - 계산: 채택 하한 = 기준 24차례 중 +4, 재전송 기대 1~2차례
 - 가정: 모델 1종(`qwen2.5:3b`), 카탈로그 10개, 문장 12개 조건의 건수 결론
 - 설계상 제외: B 서버 직접 담기(실행 없이 안전성 검토), `tool_choice: required` 변형, 전체 집합 2회(채택 구성 0)
-- 실험 후속: [#775](https://github.com/Neo1228/ATLAS/issues/775) 지어낸 ID 잔존 실패, [#773](https://github.com/Neo1228/ATLAS/issues/773) 되묻기 수용
+- 추가 검증: [#775](https://github.com/Neo1228/ATLAS/issues/775) 지어낸 ID 잔존 실패, [#773](https://github.com/Neo1228/ATLAS/issues/773) 되묻기 수용

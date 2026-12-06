@@ -68,4 +68,4 @@
 - 계산: 확정 반복 3회 journal 1건과 entry +2건, 재시도 journal 1건
 - 가정: 서버 측 백엔드 종료 = 클라이언트 연결 손실과 같은 rollback 경로
 - 설계상 제외: COMMIT 서버 도달 후 응답 유실, 네트워크 파티션, 복제 지연, failover, `reset_peer`
-- 실험 후속: [#434](https://github.com/Neo1228/ATLAS/issues/434), `reset_peer`는 Toxiproxy 도입 뒤 별도 실험
+- 추가 검증: [#434](https://github.com/Neo1228/ATLAS/issues/434), `reset_peer`는 Toxiproxy 도입 뒤 별도 실험

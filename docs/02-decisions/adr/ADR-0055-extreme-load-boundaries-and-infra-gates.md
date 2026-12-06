@@ -167,4 +167,4 @@ ATLAS는 4개 중 3개 기확보. 빠진 것은 **명세 대조 diff와 보정**
 - 계산: 배출 rps = 200 스레드 / 5초 = 40 rps, 500 ms에서 400 rps, 스레드 40에서 80 rps
 - 가정: PostgreSQL 커넥션 정점 ~50은 외부 출처 값
 - 설계상 제외: HTTP 계층 포함 극한 부하, 다중 replica 경합, `payment_recovery_job` 대량 스크레이프 지연
-- 실험 후속: [#434](https://github.com/Neo1228/ATLAS/issues/434), EXP-044/045/046
+- 추가 검증: [#434](https://github.com/Neo1228/ATLAS/issues/434), EXP-044/045/046

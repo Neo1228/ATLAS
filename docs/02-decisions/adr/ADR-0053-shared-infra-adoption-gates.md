@@ -40,7 +40,7 @@ EXP-041 실측:
 - 캐시 도입 후: warm 상태 결제 3건 → **0회**
 - replica 2대 cold TTL window: **각 1회 = 총 2회**
 
-즉 **측정된 60초 window 2회**, 단순 평균 **약 0.033회/초**. 저부하 테스트 조건, API quota와 고부하 거동은 `실험 후속`(EXP-041:169-175)
+즉 **측정된 60초 window 2회**, 단순 평균 **약 0.033회/초**. 저부하 테스트 조건, API quota와 고부하 거동은 `추가 검증`(EXP-041:169-175)
 
 ### 왜 지금 도입하지 않나
 
@@ -147,8 +147,8 @@ DB 방어선 실제 작동: order/payment row lock, `PESSIMISTIC_WRITE`, refund 
 ## 이 ADR 이 답하지 않는 것
 
 - **quota, 운영 호출률**: `운영 게이트`, ECOS quota 확인 전 임계값 1의 평가 불가
-- **복구 큐 나이**: `실험 후속`, ADR-0046 요구 측정 미수행(EXP-038)
-- **다중 replica same-owner 경합**: `실험 후속`, EXP-042 단일 replica 조건
+- **복구 큐 나이**: `추가 검증`, ADR-0046 요구 측정 미수행(EXP-038)
+- **다중 replica same-owner 경합**: `추가 검증`, EXP-042 단일 replica 조건
 - **DB 연결/commit 결과**
   - EXP-043 `pg_terminate_backend`: settlement application transaction rollback 원자성 검증
   - EXP-050 probe: COMMIT ack 지연/upstream pre-commit reset 구분, idempotent replay 검증
@@ -187,4 +187,4 @@ EXP-050 실측:
 - 부하 한계 / 커넥션 포화: `측정`, EXP-038 p95 13/9/6 ms(각 2,400 요청)
 - 정확성 방어: `측정`, EXP-042 동시 제출 4건 attempt 1개, 환불 합계 정확히 1건
 - quota / 운영 호출률: `운영 게이트`, ECOS quota 확인 전 임계값 평가 불가
-- 복구 큐 나이와 다중 replica 경합: `실험 후속`, EXP-038, EXP-042 단일 조건
+- 복구 큐 나이와 다중 replica 경합: `추가 검증`, EXP-038, EXP-042 단일 조건

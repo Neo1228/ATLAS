@@ -100,7 +100,7 @@
 | 4. 실행 환경과 결과의 문서 기록 | 이 문서 |
 
 - 기준 1: 같은 `sender_batch_id` 거부와 배치 미생성 확인
-  - 앱 응답 유실·재시도 시나리오와 30일 보호 기간 이후 `NEEDS_REVIEW` 격상은 실험 후속(Issue #486)
+  - 앱 응답 유실·재시도 시나리오와 30일 보호 기간 이후 `NEEDS_REVIEW` 격상은 추가 검증(Issue #486)
 - 기준 2: `배치 SUCCESS / 항목 UNCLAIMED`와 `항목 SUCCESS / 배치 PROCESSING` 모두 관측
   - 항목 상태 단독 판단은 단위 테스트(`batchSuccessDoesNotOverrideUnclaimedItemStatus`)와 코드로 확인
   - `BLOCKED`와 `RETURNED`와 `FAILED`, 항목 webhook과 poll 재전달은 미생성
@@ -114,12 +114,12 @@
 ## 한계
 
 - 앱 전체 미경유
-  - 정산 원장 지급 생성, 운영자 승인, 워커 전송의 전체 경로는 실험 후속(Issue #486)
+  - 정산 원장 지급 생성, 운영자 승인, 워커 전송의 전체 경로는 추가 검증(Issue #486)
   - 실제 Java 클라이언트 직접 연결, Spring 앱과 워커와 DB 미경유
 - 지급 4건, 수취인 2종, 통화 USD 1개
   - 다른 통화와 수취 국가(대한민국은 통화 변환 제외 대상)의 일반성은 설계상 제외(USD 1개 통화, 수취인 2종만 측정)
   - 수수료 0.02는 1.00 기준 1회 값
-- 같은 `sender_batch_id` 거부 기간(30일 보호 기간)은 실험 후속(Issue #486)
+- 같은 `sender_batch_id` 거부 기간(30일 보호 기간)은 추가 검증(Issue #486)
 - Sandbox와 운영 PayPal 응답 동일성 보장 부재
 - `DEFINITIVE_NO_SEND`의 지급 `FAILED` 연결 서술은 워커 코드 읽기 결과
 
@@ -133,6 +133,6 @@
 
 - `측정`: PayPal Sandbox 직접 호출, 지급 1.00 USD 4건 + Java 클라이언트 2건, 수취인 2종, USD 1개 통화
 - `측정`: 수정 전 `DEFINITIVE_NO_SEND` / 조회 `senderBatchId null`, 수정 후 `DUPLICATE_BATCH` / 4회 폴링 일치(각 n=1)
-- `실험 후속`: 앱 end-to-end(정산 원장→운영자 승인→워커→Sandbox), 응답 유실 Toxiproxy 주입, 30일 보호 기간 — Issue #486
+- `추가 검증`: 앱 end-to-end(정산 원장→운영자 승인→워커→Sandbox), 응답 유실 Toxiproxy 주입, 30일 보호 기간 — Issue #486
 - `설계상 제외`: 앱 / Spring / DB 미경유 provider 응답만, 다른 통화 / 수취 국가 일반성(USD / 수취인 2종만 측정), Sandbox / 운영 PayPal 동일성
 - `가정`: 수수료 0.02 USD는 1.00 기준 1회 값

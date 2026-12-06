@@ -13,10 +13,19 @@
 ## 조건
 
 - 각 실행 2,000/s, 60초, stock 1,000, Redis gate, VM 10 vCPU, k6 6GiB, 2 generators
+- warmup 100/s×10s; 측정 창은 warmup 종료 뒤 60초
 - webhook: app 1대 4 CPU, `POLL=0`, `PRE_VUS=600`, 200 응답 sink
 - batch 2-instance: app 2대 각 2 CPU, `POLL=0`, `PRE_VUS=600`, 100 ID씩 5초 polling
 - batch 2-instance 2차: app 2대 각 3 CPU, `PRE_VUS` 미지정, 자동 계산식 검증용
 - 병목 분리: app 2대 각 4 CPU, webhook sink 200, 2,000~2,600/s. 2,600/s는 2 generator와 3 generator를 비교
+
+## 실험 설계와 판정
+
+- 완료율 `iterations ÷ 60초`(offered window); k6 `testRunSeconds`는 graceful-stop drain 포함, 완료율 분모 사용 0건
+- clean 기준 dropped ≤1%, 5xx 0, submit p95 ≤10ms, p99 ≤1s, invariant true; 마지막 clean 2,600/s 3 generator
+- generator 몫 `rate ÷ generators`; 2,600/s 2 generator별 1,300/s, 3 generator별 867/s. 2 generator dropped 75·3 generator dropped 0은 generator 스케줄링 한계로 해석, generator CPU와 generator별 dropped 계측 0건이라 `가정`
+- Redis gate command timeout 기본 `PT0.2S`, fail-closed breaker cooldown 2초; 2,610/s부터 `RedisCommandTimeoutException` 출현, 2,700/s 503 10,844건
+- 3,000/s 비단조: 202 1,000 + 409 174,928 + dropped 4,075 = 180,003 ≈ offered 180,000; 503 0이나 p95 836.5ms로 clean 기준 미달
 
 ## 결과: webhook delivery
 
@@ -57,7 +66,19 @@
 
 - 3,000/s 이상은 clean 구간 아님. 2,700/s에서 `RedisCommandTimeoutException`과 `fail_closed` 10,844건, 2,800/s에서 20,649건 발생
 - 3,000/s는 503 없이 completed 2,921.3/s, dropped 4,075, p95 836.5ms. 3,600/s는 app CPU 714%와 503 48,965건으로 붕괴
-- clean 상한은 2,600/s. 2,600과 2,700 사이에서 Redis gate command timeout 시작
+
+### Redis gate 경계 (callback 없음)
+
+| offered | completed | dropped | submit p95 | 503 | 판정 |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 2,600/s | 2,599.4/s | 0 | 3.7ms | 0 | clean |
+| 2,610/s | 2,584.0/s | 998 | 71.1ms | 0 | p95·drop 미달 |
+| 2,625/s | 2,606.5/s | 1,047 | 284.2ms | 0 | p95·drop 미달 |
+| 2,650/s | 2,636.3/s | 622 | 274.0ms | 0 | p95·drop 미달 |
+| 2,700/s | 2,486.3/s | 12,494 | 1,246.8ms | 10,844 | Redis timeout |
+
+- clean 상한 2,600/s, 첫 clean 기준 위반 2,610/s; 2,610~2,650/s는 503 없이 p95·dropped 악화, 2,700/s에서 Redis command timeout과 503 시작
+- 2,610~2,650/s callback 없음, 2,700/s는 sink 200 조건
 
 - 2026-12-06 이전 행의 app CPU max는 warmup을 포함한 실행 전체 최대. 신규 행은 측정 창 기준
 
@@ -102,14 +123,28 @@
 
 | 주장 | 증거 | 확신도 |
 | --- | --- | --- |
-| webhook delivery p95는 약 50초 | outbox 1,000건의 `delivered_at - created_at` | 상 |
+| 예약 webhook delivery p95 | claim 20: 50.58초 / claim 200: 0.97~1.24초; outbox 1,000건 `delivered_at - created_at`(EXP-153·EXP-154) | 상 |
 | batch endpoint는 2-instance에서도 p95 10ms 이하 | `batch-poll.json` 142건(2 CPU), 148건(4 CPU) | 상 |
 | 2-instance 각 2 CPU는 CPU 여유 증가 0 | app CPU 합계 403%, submit p95 33ms | 중: 1회 |
 | 2-instance 4 CPU + webhook은 2,400/s까지 drop 0, p95 ≤2.3ms | clean A/B 2,000, 2,200, 2,400/s | 상: 각 1회 |
-| 2,600/s 2 generator dropped 75는 generator 스케줄링 한계 | 3 generator에서 drop 0, p95 3.7ms | 중: 각 1회 |
-| 3,000/s 이상 clean 불가 | 2,700/s Redis timeout·503 10,844, 3,600/s dropped 108,208 | 상: 각 1회 |
+| 2,600/s 2 generator dropped 75는 generator 스케줄링 한계 | 3 generator에서 drop 0, p95 3.7ms. generator CPU·generator별 dropped 미계측 | 가정 |
+| 3,000/s 이상 clean 불가 | 2,700/s Redis timeout·503 10,844, 2,610/s dropped 998, 3,600/s dropped 108,208 | 상: 각 1회 |
+| clean 기준은 dropped ≤1%, 5xx 0, p95 ≤10ms | 2,600/s 3 generator: dropped 0, 503 0, p95 3.7ms | 상: 1회 |
 | 2-generation 3,000/s 경계는 Redis gate | 2,700·2,800 `RedisCommandTimeoutException`, 3,000 p95 836.5ms | 중: 각 1회 |
 | 자동 PRE_VUS 계산식은 아직 기본값으로 부적합 | 검증 실행 dropped 746 | 중: 호스트 변동 포함 |
+
+## 재현
+
+```sh
+CALLBACK_URL=http://webhook-sink/notify \
+APP_REPLICAS=2 APP_CPUS=4 GENERATORS=3 K6_CPUS=1 \
+POLL=0 PRE_VUS=600 MAX_VUS=8000 GATE=redis \
+RATES=2600 DURATION=60s STOCK=1000 \
+OUT=/tmp/exp153 bash load-tests/run-hot-sku-coordinator.sh
+```
+
+- 2,610, 2,625, 2,650/s는 `RATES`만 바꾸고 callback 없이 같은 조건 측정
+- `k6-window.txt`: report CPU 측정 창, `docker-stats.log` 전체 사용 0건
 
 ## 한계
 
@@ -127,6 +162,7 @@
 - `측정`: 2대 각 4 CPU + webhook 2,000/s completed 1,999.7/s, dropped 0, submit p95 2.3 ms, delivery p95 971.99 ms, PG CPU max 17%
 - `측정`: 2대 각 4 CPU + webhook 2,400/s completed 2,395.6/s, dropped 0, p95 2.3 ms
 - `측정`: 2,600/s 2 generator dropped 75, 3 generator dropped 0, p95 3.7 ms
+- `측정`: 2,610/s dropped 998, p95 71.1 ms; 2,625/s dropped 1,047, p95 284.2 ms; 2,650/s dropped 622, p95 274.0 ms
 - `측정`: 2,700/s dropped 12,494, 503 10,844, p95 1,246.8 ms; 2,800/s dropped 50,464, 503 20,649, p95 3,859.9 ms
 - `측정`: 3,000/s completed 2,921.3/s, dropped 4,075, p95 836.5 ms; 3,600/s completed 1,572.9/s, dropped 108,208, p95 4,757.2 ms
 - `계산`: 측정 창 app CPU 합계 142~194%, PG CPU 6~17%
@@ -134,8 +170,9 @@
 - `가정`: 각 조건 1회, VM 10 vCPU / 단일 호스트 공유
 - `설계상 제외`: 네트워크 RTT 분리, 2대 각 3 CPU 실행(Redis timeout 오염)
 
-## 다음
+## 측정하지 않은 조건
 
-1. 2,600~2,700/s 사이 Redis gate timeout 임계값과 command timeout 설정 민감도 확인
-2. submit VU와 polling VU를 분리한 k6 시나리오로 자동 계산식 재검증
-3. 2-instance 4 CPU + webhook + batch poller 3부하 동시 측정
+- `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT` 민감도 측정 0건, 기본값 `PT0.2S`만 사용
+- submit VU와 polling VU 분리 k6 시나리오 부재; `PRE_VUS=600`은 polling 실행 검증값, no-poll submit 자동 계산식 사용 0건
+- 2-instance 4 CPU + webhook + batch poller 3부하 동시 실행 측정 0건
+- 3,000/s 비단조 구간 1회 관측, 원인 분리 0건

@@ -163,4 +163,4 @@
 - 가정: 시간 값은 맥락, 결론은 건수, 재고 조정은 원본 테이블 조회
 - 설계상 제외: 다중 인스턴스 worker 경합, 실제 메일 제공자 지연, 감사 소비자
 - 운영 게이트: 사용자 승인 확인, 재검토 조건 지표
-- 실험 후속: [#718](https://github.com/Neo1228/ATLAS/issues/718), [#720](https://github.com/Neo1228/ATLAS/issues/720), EXP-113
+- 추가 검증: [#718](https://github.com/Neo1228/ATLAS/issues/718), [#720](https://github.com/Neo1228/ATLAS/issues/720), EXP-113

@@ -102,4 +102,4 @@ python3 scripts/ci/update-test-shard-weights.py --run <Backend CI run id>
 - 계산: 기존 366초 대비 약 37% 감소, 508 + 7 + 6 = 521건
 - 가정: 가중치 8 vCPU 로컬 실측, shard 편차 1.4배
 - 설계상 제외: runner 간 잡음 통계, 총 runner 시간 증가, Spring context 공유
-- 실험 후속: EXP-069(PR #521), [#501](https://github.com/Neo1228/ATLAS/issues/501)
+- 추가 검증: EXP-069(PR #521), [#501](https://github.com/Neo1228/ATLAS/issues/501)

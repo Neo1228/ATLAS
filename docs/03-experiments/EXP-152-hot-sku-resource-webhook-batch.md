@@ -122,11 +122,11 @@ PRE_VUS=600 KEEP_STACK=1 POLL=1 POLL_INTERVAL_MS=5000 MAX_VUS=6000 K6_MEM_LIMIT=
 - webhook은 `CALLBACK_URL=http://webhook-sink/notify`와 200 응답 sink 사용
 - 원자료와 k6 summary, JFR은 저장소에 커밋하지 않고 `$OUT`에 보관
 
-## 다음
+## 추가 검증 결과
 
-1. webhook delivery latency를 시계열로 계측해 p95와 retry를 EXP에 추가
-2. batch 동시 실행의 앱 CPU 여유를 2-instance로 확인
-3. `PRE_VUS`를 stock, rate, poll interval에서 자동 계산하는 식을 하네스에 추가
+- webhook delivery latency: EXP-153 claim 20 p95 50.58초, EXP-154 claim 200 p95 1.235초
+- batch 2-instance: EXP-153 2대 각 4 CPU batch p95 6.19ms, 148 requests
+- PRE_VUS 자동 계산식: EXP-153 검증 dropped 746, 명시적 600 미재현으로 미채택
 
 ## 검증 상태
 

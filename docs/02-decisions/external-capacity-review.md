@@ -35,13 +35,13 @@
 
 | 영역 | 외부 기준 | ATLAS 현재 | 격차 | 조치 |
 | --- | --- | --- | --- | --- |
-| 재시도 | full jitter, retry budget, 시도 상한 | webhook은 결정적 `2^attempt` / 최대 60초 / 8회, jitter 0 | 재시도 동시화와 증폭 위험 | full jitter / retry budget 도입 후보 |
+| 재시도 | full jitter, retry budget, 시도 상한 | 예약 outbox는 full jitter / 10% budget / `defer`, 최대 8회. PayPal 큐는 half jitter, budget 없음, 최대 8회 | PayPal 큐 budget·전역 상한 부재, PayPal fault e2e 측정 0건 | 예약 outbox 완료, PayPal 큐 budget 후보 |
 | 과부하 | 초기 load shedding, 우선순위 | gate는 fail-closed, bulkhead는 opt-in 기본 0 | route별 concurrency / priority / `Retry-After` 부재 | P1/P2 요청 우선순위와 shed 기준 |
 | tail | hedged request, tail-tolerant | 읽기 p99 목표만, hedging 정책 0 | fan-out tail / hedging 판단 부재 | idempotent read만 hedging 검토 |
 | N+2 | 앱 N+2, 장애 중 용량 보존 | T1–T3 표는 목표, 단일 PG / 장애 용량은 운영 게이트 | AZ / DB failover 시 용량 미보장 | T2/T3에 N+2 / failover reserve 명시 |
 | 사용률 | 피크 50% 목표, 여유 확보 | P2 app 302%/400%=75.5%, PG 13%, location 33% | 앱 여유 24.5%p, tail 위험 | target 50%, warning 70%, hard 80% |
 | SLO | SLO / error budget / burn rate | Q-008 목표 0.5% 오류 예산, burn rate 0 | 용량 결정과 error budget 미연결 | capacity decision gate에 burn rate |
-| webhook | 2xx deadline, signature, retry 계약 | p95 50.58초, 서명 0, 8회 | 60초 SLO 경계, 무결성 계약 부재 | p95 60초 SLO, signature / jitter |
+| webhook | 2xx deadline, signature, retry 계약 | 예약 outbox claim 200 p95 1.235초(clean)·7.717초(fault). claim 20 p95 50.58초는 EXP-153 역사값. PayPal 큐 fault p95 측정 0건 | claim 20 역사값은 60초 경계, PayPal fault, signature 계약 부재 | p95 60초 SLO, signature, PayPal fault e2e |
 | batch | batch size / polling 주기 명시 | 100 ID/5초, p95 9.96ms | batch 실패 시 재시도 / 부분 성공 계약 부재 | partial result / retry 계약 |
 | adaptive concurrency | Netflix concurrency limit, in-flight 기반 조절 | bulkhead 정적 permit, opt-in | 동시성 적응 한계 / priority shed 부재 | route concurrency / priority 실험 |
 | Kafka lag | Confluent consumer lag | relay lag SLO / 경보 0 | lag가 처리량 / 정합성에 미연결 | lag SLO / relay batch 실험 |
@@ -74,7 +74,9 @@ sleep = random(0, min(cap, base × 2^attempt))   # full jitter
 retry_budget = retries / total_requests ≤ 0.1
 ```
 
-- webhook 구현: full jitter, poll retry budget 10%, 최대 8회, 60초 상한. fault sink e2e는 실험 후속 — EXP-153 후속
+- 예약 outbox 구현: full jitter, poll retry budget 10%, 최대 8회, 60초 상한. fault sink e2e는 EXP-154에서 측정(claim 200 p95 7.717초), 기본 budget 0.1, stock 10에서 첫 생성부터 마지막 DEAD 예약까지 129.0초
+- PayPal 큐 구현: `2^attempt` 기본 지연에 half jitter `[기본/2, 기본]`, retry budget 없음, 최대 8회
+- PayPal 큐 fault e2e: `추가 검증`(ADR-0032)이며, 예약 outbox 수치의 PayPal 성능 인용 금지
 - 원칙: idempotent 요청만 재시도, 전체 시도 상한, full jitter, retry budget 10%, `Retry-After` 우선
 - 429/503 overload는 하위 계층에서 재시도 금지. 상위에서 예산 내 재시도
 
@@ -96,8 +98,8 @@ retry_budget = retries / total_requests ≤ 0.1
 ### 4.5 webhook delivery SLO
 
 - 목표: p95 ≤60초, p99 ≤120초, 최종 실패율 ≤0.1%
-- EXP-153 p95 50.58초, max 52.51초, attempts 0. 60초 SLO 경계에 근접
-- worker `claim_size ÷ poll_interval`이 20/s일 때 1,000건 drain 50초. claim 40 / poll 0.5초면 20초
+- EXP-153 claim 20 p95 50.58초, max 52.51초는 역사값. EXP-154 claim 200 clean p95 1.235초, fault p95 7.717초, attempts 0/1/2/3=918/65/16/1
+- worker `claim_size ÷ poll_interval`: 20/s이면 1,000건 drain 50초, claim 200/poll 1초면 5 poll·clean p95 1.235초, claim 40/poll 0.5초면 20초
 - signature/HMAC, timestamp, replay window, receiver idempotency를 계약에 추가
 - GitHub 2xx 10초 deadline처럼 수신 측 응답 deadline을 명시
 
@@ -109,17 +111,17 @@ retry_budget = retries / total_requests ≤ 0.1
 
 ## 5. 적용 우선순위
 
-1. webhook full jitter / retry budget / 서명 계약 (ADR-0032)
+1. 예약 outbox full jitter / retry budget 완료. PayPal 큐 full jitter / retry budget / 서명 계약 (ADR-0032)
 2. route별 concurrency / 우선순위 / Retry-After (ADR-0099, ADR-0066)
 3. T2/T3 N+2 / failover reserve 표 (sizing-envelope)
-4. webhook p95 60초 SLO와 claim/poll 튜닝 (EXP-153 후속)
+4. PayPal 큐 fault e2e와 webhook p95 60초 SLO 검증 (ADR-0032)
 5. idempotent read hedging은 read replica 도입 후 검토
 
 ## 6. 한계
 
 - 외부 문서의 수치 / 권고는 해당 서비스 규모 / 구현 전제 보유. ATLAS TPS에 직접 복사 금지
 - M/M/1 근사는 실제 도착 / 서비스 분포와 상이 가능성
-- retry budget 10%는 SRE 재시도 예산 개념의 ATLAS 정책 후보이며, 현재 계측 / 강제 0
+- retry budget 10%는 예약 outbox에 구현·측정 완료(EXP-154). PayPal 큐는 half jitter만 있고 budget/전역 시간창 상한은 미구현, fault e2e `추가 검증`(ADR-0032)
 - N+2, static stability, hedging은 목표 / 검토이며 구현 / 측정 완료 아님
 
 ## 검증 상태
@@ -127,7 +129,8 @@ retry_budget = retries / total_requests ≤ 0.1
 - 참조 범위: REF-127~REF-140, 기존 REF-135 포함
 
 - 계산: M/M/1 대기 배수 ρ=0.5→1.0, 0.7→2.33, 0.8→4.0, 0.9→9.0, P2 app 75.5%→3.08배
-- 가정: 계획 peak 50%, retry budget 10%는 정책 후보이며 현재 계측 / 강제 0
+- 가정: 계획 peak 50%. retry budget 10%는 예약 outbox 구현값, PayPal 큐는 정책 후보
+- 측정: 예약 outbox claim 200 clean p95 1.235초·fault p95 7.717초, 기본 budget 0.1, stock 10에서 첫 생성부터 마지막 DEAD 예약까지 129.0초(EXP-154)
 - 설계상 제외: N+2 / static stability / hedging은 구현 전 목표, 측정 완료 아님
 - 운영 게이트: AZ/DB failover 용량은 외부 환경과 운영 승인 필요, T2/T3 reserve 명시 전 차단
-- 실험 후속: webhook fault sink e2e는 EXP-153 후속
+- 추가 검증: PayPal 큐 fault e2e와 정책 수치(ADR-0032). 예약 outbox fault e2e는 EXP-154에서 측정 완료

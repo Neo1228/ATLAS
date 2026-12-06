@@ -177,7 +177,7 @@ thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 �
 
 - `계산`: 산정식 §3, Little's Law, 대기 배수 `ρ/(1-ρ)`
 - `가정`: 세션/일, 요청/세션, 피크계수, 실제 트래픽 로그 대체 대상
-- `측정`: `TPC_ATLAS` 캐시 없는 단일 측정 하한, EXP-153 p95 50.58초
+- `측정`: `TPC_ATLAS` 캐시 없는 단일 측정 하한, EXP-153 claim 20 p95 50.58초(역사값), EXP-154 claim 200 clean p95 1.235초·fault p95 7.717초, batch 134/142/148요청
 - `운영 게이트`: AWS `max_connections` 실제 값, T2/T3 승격 전 검증
 - `설계상 제외`: T3 오토스케일 미구현, 이 문서는 목표 상태 정의
 
@@ -222,8 +222,9 @@ outbox drain_seconds ≈ pending ÷ (claim_size ÷ poll_interval)
 batch requests per interval = ceil(workflow 수 ÷ 100)
 ```
 
-- outbox 1,000건, claim 20건, poll 1초면 `1,000 ÷ (20 ÷ 1) = 50초`. EXP-153 p95 50.58초와 일치
-- batch 1,000건, 100개씩이면 5초마다 10요청. EXP-153 15 rounds에서 142요청
+- outbox 1,000건, claim 20건, poll 1초면 `1,000 ÷ (20 ÷ 1) = 50초`. EXP-153 p95 50.58초(역사값)
+- claim 200건이면 `1,000 ÷ (200 ÷ 1) = 5 poll`이며, EXP-154 clean p95 1.235초, fault p95 7.717초이고, p95는 drain 완료 시간이 아니라 전달 지연 분포
+- batch 1,000건, 100개씩이면 5초마다 10요청. EXP-153 15 rounds에서 142요청(2대 각 2 CPU), 134요청(단일 4 CPU), 148요청(2대 각 4 CPU)
 
 ### 8.4 적용
 
@@ -239,5 +240,5 @@ batch requests per interval = ceil(workflow 수 ÷ 100)
 - 앱 N+2: 계획 배포와 비계획 AZ 장애를 동시에 견디는 예비 용량. T2/T3 승격 전 검증
 - T2/T3: PG failover reserve와 replica 부족 시 read shed를 표에 포함
 - retry budget ≤10%, full jitter, idempotent 요청만 재시도. 429/503 overload 하위 재시도 금지
-- webhook SLO: p95 ≤60초, p99 ≤120초, 최종 실패율 ≤0.1%. EXP-153 p95 50.58초
+- webhook SLO: p95 ≤60초, p99 ≤120초, 최종 실패율 ≤0.1%. EXP-153 claim 20 p95 50.58초는 역사값, EXP-154 claim 200 clean p95 1.235초·fault p95 7.717초
 - 상세 격차와 조치: [external-capacity-review.md](external-capacity-review.md)
