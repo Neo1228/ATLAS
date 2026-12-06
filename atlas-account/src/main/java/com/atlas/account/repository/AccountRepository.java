@@ -145,9 +145,9 @@ public class AccountRepository {
      */
     public boolean closeAccount(UUID accountId, Instant closedAt) {
         return jdbc.update("""
-                UPDATE user_account SET status = 'DISABLED', updated_at = ?
+                UPDATE user_account SET status = 'DISABLED', closed_at = ?, updated_at = ?
                 WHERE account_id = ? AND status = 'ACTIVE'
-                """, Timestamp.from(closedAt), accountId) > 0;
+                """, Timestamp.from(closedAt), Timestamp.from(closedAt), accountId) > 0;
     }
 
     /** 폐쇄 여부와 무관하게 계정이 존재하는지 확인합니다. */

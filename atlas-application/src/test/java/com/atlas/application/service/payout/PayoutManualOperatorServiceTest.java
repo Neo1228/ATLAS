@@ -76,7 +76,7 @@ class PayoutManualOperatorServiceTest {
 
     @Test
     void confirmedNoTransferReleasesOnlyTheReviewedPayoutReservation() {
-        PayoutDispatchRecord record = needsReviewRecord();
+        PayoutDispatchRecord record = needsReviewRecord("FAILED", null);
         when(dispatches.find(payoutId)).thenReturn(Optional.of(record));
         when(payouts.find(payoutId)).thenReturn(response(SettlementPayoutState.NEEDS_REVIEW));
         when(payouts.failWithProviderEvidence(payoutId, "OPERATOR_CONFIRMED_NO_TRANSFER"))
@@ -96,10 +96,27 @@ class PayoutManualOperatorServiceTest {
                 "paypal-case-2026-01", NOW);
     }
     private PayoutDispatchRecord needsReviewRecord() {
+        return needsReviewRecord(null, null);
+    }
+
+    private PayoutDispatchRecord needsReviewRecord(String batchStatus, String itemStatus) {
         return new PayoutDispatchRecord(payoutId, 1, "v2:active:encrypted", "US", "USD",
                 10_000, 730, new BigDecimal("1371.25000000"), "BOK_ECOS", LocalDate.parse("2026-11-21"),
                 10_011, 11, null, null, null, "sender-batch", "sender-item", "request-id", "0".repeat(64),
-                null, null, null, null, PayoutDispatchState.NEEDS_REVIEW, NOW, NOW, 8, NOW, "MAX_ATTEMPTS_OR_AGE", null, null, null);
+                null, null, batchStatus, itemStatus, PayoutDispatchState.NEEDS_REVIEW, NOW, NOW, 8, NOW,
+                "MAX_ATTEMPTS_OR_AGE", null, null, null);
+    }
+
+    @Test
+    void rejectsNoTransferWhileProviderIsStillProcessing() {
+        when(dispatches.find(payoutId)).thenReturn(Optional.of(needsReviewRecord("PROCESSING", "PENDING")));
+        when(payouts.find(payoutId)).thenReturn(response(SettlementPayoutState.NEEDS_REVIEW));
+
+        assertThatThrownBy(() -> service.resolveProviderReview(payoutId, "review-processing", "operator-1",
+                new SettlementHttpRequest.PayoutProviderResolution(
+                        SettlementHttpRequest.ProviderOutcome.NOT_PAID, "paypal-case", null, null, null, "USD", 0L)))
+                .isInstanceOf(SettlementException.class);
+        verify(payouts, never()).failWithProviderEvidence(any(), any());
     }
 
     private PayoutResponse.SellerPayout response(SettlementPayoutState state) {

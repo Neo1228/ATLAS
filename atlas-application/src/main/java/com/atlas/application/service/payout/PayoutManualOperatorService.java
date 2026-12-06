@@ -11,6 +11,7 @@ import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.time.Clock;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -185,6 +186,9 @@ public class PayoutManualOperatorService {
                 && !record.providerItemId().equals(request.providerItemId())) {
             throw conflict("Provider item evidence does not match the payout");
         }
+        if (!terminalNotPaid(record.providerBatchStatus(), record.providerItemStatus())) {
+            throw conflict("Provider payout is not in a terminal non-success state");
+        }
         PayoutResponse.SellerPayout failed = payouts.failWithProviderEvidence(
                 payoutId, "OPERATOR_CONFIRMED_NO_TRANSFER");
         if (!dispatches.resolveNeedsReview(payoutId, PayoutDispatchState.FAILED, request.providerBatchId(),
@@ -193,6 +197,19 @@ public class PayoutManualOperatorService {
         }
         recordAction(payoutId, idempotencyKey, action, actor, request.evidenceReference().trim());
         return failed;
+    }
+
+    /** PENDING/PROCESSING/UNKNOWN/SUCCESS는 NOT_PAID로 확정할 수 없다. item 실패 또는 batch 실패만 허용한다. */
+    private static boolean terminalNotPaid(String batchStatus, String itemStatus) {
+        boolean itemFailed = itemStatus != null && switch (itemStatus.toUpperCase(Locale.ROOT)) {
+            case "FAILED", "DENIED", "CANCELED", "CANCELLED" -> true;
+            default -> false;
+        };
+        boolean batchFailed = batchStatus != null && switch (batchStatus.toUpperCase(Locale.ROOT)) {
+            case "FAILED", "DENIED", "CANCELED", "CANCELLED" -> true;
+            default -> false;
+        };
+        return itemFailed || (batchFailed && itemStatus == null);
     }
 
     private static void validatePaidProviderFacts(PayoutDispatchRecord record,
