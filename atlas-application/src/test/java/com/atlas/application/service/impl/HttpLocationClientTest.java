@@ -7,6 +7,7 @@ import com.atlas.order.dto.request.LocationReservationItemRequest;
 import com.atlas.order.exception.LocationClientException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -52,7 +53,8 @@ class HttpLocationClientTest {
                         + "\"expiresAt\":\"" + Instant.now().plusSeconds(120) + "\"}"));
         HttpLocationClient client = new HttpLocationClient(RestClient.builder(),
                 LOCATION + "=" + server.url("/").toString(), "x".repeat(32),
-                Duration.ofSeconds(1), Duration.ofSeconds(2), 0, new SimpleMeterRegistry());
+                Duration.ofSeconds(1), Duration.ofSeconds(2), 0, false, 1, Duration.ofSeconds(1),
+                Clock.systemUTC(), new SimpleMeterRegistry());
 
         assertThatThrownBy(() -> client.reserve(LOCATION, UUID.randomUUID(), "order-1:" + LOCATION,
                 List.of(new LocationReservationItemRequest(UUID.randomUUID(), "sku-a", 1))))
@@ -71,7 +73,8 @@ class HttpLocationClientTest {
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
         HttpLocationClient client = new HttpLocationClient(RestClient.builder(),
                 LOCATION + "=" + server.url("/").toString(), "x".repeat(32),
-                Duration.ofSeconds(1), Duration.ofSeconds(5), 1, meters);
+                Duration.ofSeconds(1), Duration.ofSeconds(5), 1, false, 1, Duration.ofSeconds(1),
+                Clock.systemUTC(), meters);
         UUID seller = UUID.randomUUID();
         ExecutorService threads = Executors.newCachedThreadPool();
         try {
