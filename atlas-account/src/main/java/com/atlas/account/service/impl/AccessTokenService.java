@@ -22,14 +22,17 @@ public class AccessTokenService {
     private final Clock clock;
     private final String issuer;
     private final String audience;
+    private final String signingKeyId;
 
     public AccessTokenService(JwtEncoder encoder, Clock clock,
             @Value("${atlas.security.jwt.issuer:http://127.0.0.1:8080}") String issuer,
-            @Value("${atlas.security.jwt.audience:atlas-api}") String audience) {
+            @Value("${atlas.security.jwt.audience:atlas-api}") String audience,
+            @Value("${atlas.security.jwt.signing-key-id:atlas-local-hs256}") String signingKeyId) {
         this.encoder = encoder;
         this.clock = clock;
         this.issuer = issuer;
         this.audience = audience;
+        this.signingKeyId = signingKeyId;
     }
 
     public String issue(UUID accountId, UUID familyId) {
@@ -42,7 +45,7 @@ public class AccessTokenService {
                 .issuedAt(now)
                 .expiresAt(now.plus(ACCESS_TOKEN_LIFETIME))
                 .build();
-        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).keyId(signingKeyId).build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 }
