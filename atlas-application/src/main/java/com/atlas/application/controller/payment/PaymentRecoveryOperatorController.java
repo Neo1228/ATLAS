@@ -2,7 +2,9 @@ package com.atlas.application.controller.payment;
 
 import com.atlas.application.dto.request.PaymentHttpRequest;
 import com.atlas.application.dto.response.PaymentHttpResponse;
+import com.atlas.application.dto.response.ReconciliationFindingResponse;
 import com.atlas.application.service.PaymentRecoveryOperatorService;
+import com.atlas.application.service.ReconciliationFindingService;
 import com.atlas.payment.dto.response.PaymentRecoveryResponse;
 import jakarta.validation.Valid;
 import java.security.Principal;
@@ -24,9 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
 @ConditionalOnProperty(name = "atlas.payment.recovery.operator.enabled", havingValue = "true")
 public class PaymentRecoveryOperatorController {
     private final PaymentRecoveryOperatorService service;
+    private final ReconciliationFindingService findings;
 
-    public PaymentRecoveryOperatorController(PaymentRecoveryOperatorService service) {
+    public PaymentRecoveryOperatorController(PaymentRecoveryOperatorService service,
+            ReconciliationFindingService findings) {
         this.service = service;
+        this.findings = findings;
     }
 
     @GetMapping("/needs-review")
@@ -45,5 +50,20 @@ public class PaymentRecoveryOperatorController {
         PaymentRecoveryResponse.Requeue response = service.requeue(
                 recoveryJobId, idempotencyKey, principal == null ? null : principal.getName(), request.reason());
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(response);
+    }
+
+    @GetMapping("/reconciliation-findings")
+    public ReconciliationFindingResponse.Page reconciliationFindings(
+            @RequestParam(defaultValue = "20") int limit,
+            @RequestParam(defaultValue = "0") int offset) {
+        return findings.list(limit, offset);
+    }
+
+    @PostMapping("/reconciliation-findings/{findingId}/resolve")
+    public ReconciliationFindingResponse.Finding resolveReconciliationFinding(
+            @PathVariable UUID findingId,
+            @Valid @RequestBody PaymentHttpRequest.ReconciliationResolution request,
+            Principal principal) {
+        return findings.resolve(findingId, principal == null ? null : principal.getName(), request.note());
     }
 }
