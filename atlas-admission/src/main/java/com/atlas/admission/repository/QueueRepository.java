@@ -116,16 +116,45 @@ public class QueueRepository {
     }
 
     /**
-     * 이 ticket보다 앞서 대기 중인 수. Campaign과 무관하게 Seller-SKU 전역 FIFO(sequence)이고
-     * {@code admission_ticket_fifo_idx}(seller_id, sku_id, sequence WHERE status='WAITING')의 범위 읽기로 끝난다.
-     * 대기 위치는 확정 시간이 아니라 현재 queue 깊이를 보여 주는 값이다(ADR-0124, EXP-138).
+     * 이 ticket보다 앞서 승격될 대기 ticket 수. 승격 순서와 같은 {@code (buyer_priority, sequence)} tuple을 센다.
+     * 만료됐지만 sweep 전인 WAITING은 승격 query가 고르지 않으므로 position에서도 제외한다(ADR-0132).
      */
-    public long countWaitingAhead(UUID sellerId, String skuId, long sequence) {
+    public long countWaitingAhead(UUID sellerId, String skuId, short buyerPriority, long sequence, Instant now) {
         entityManager.flush();
         Long count = jdbc.queryForObject("SELECT count(*) FROM admission_ticket WHERE seller_id = ? AND sku_id = ? "
-                + "AND status = 'WAITING' AND sequence < ?",
-                Long.class, sellerId, skuId, sequence);
+                + "AND status = 'WAITING' AND expires_at > ? "
+                + "AND (buyer_priority < ? OR (buyer_priority = ? AND sequence < ?))",
+                Long.class, sellerId, skuId, Timestamp.from(now), buyerPriority, buyerPriority, sequence);
         return count == null ? 0 : count;
+    }
+
+    /**
+     * 현재 queue wave의 시작 시각. counter 잠금 안에서 호출한다. live ticket이 하나도 없으면 새 wave를 시작하고,
+     * 아니면 기존 wave를 이어 간다. wave 시작을 counter에 두어 첫 ticket이 종료돼도 같은 wave의 grant 이력이
+     * 사라지지 않는다(ADR-0132).
+     */
+    public Instant startOrResumeWave(UUID sellerId, String skuId, Instant now) {
+        entityManager.flush();
+        Timestamp waveStart = jdbc.queryForObject("SELECT wave_started_at FROM admission_counter "
+                + "WHERE seller_id = ? AND sku_id = ?", Timestamp.class, sellerId, skuId);
+        Boolean live = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM admission_ticket "
+                + "WHERE seller_id = ? AND sku_id = ? AND status IN ('WAITING', 'CHECKOUT_ACTIVE', 'CHECKOUT_STARTED'))",
+                Boolean.class, sellerId, skuId);
+        if (waveStart == null || !Boolean.TRUE.equals(live)) {
+            jdbc.update("UPDATE admission_counter SET wave_started_at = ? WHERE seller_id = ? AND sku_id = ?",
+                    Timestamp.from(now), sellerId, skuId);
+            return now;
+        }
+        return waveStart.toInstant();
+    }
+
+    /** 이번 wave에서 이미 checkout slot을 받은 구매자인지. 이전 wave의 grant는 세지 않는다. */
+    public boolean servedInWave(UUID sellerId, String skuId, String buyerRef, Instant waveStart) {
+        entityManager.flush();
+        Boolean served = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM admission_ticket "
+                        + "WHERE seller_id = ? AND sku_id = ? AND buyer_ref = ? AND checkout_slot_acquired_at >= ?)",
+                Boolean.class, sellerId, skuId, buyerRef, Timestamp.from(waveStart));
+        return Boolean.TRUE.equals(served);
     }
 
     /**

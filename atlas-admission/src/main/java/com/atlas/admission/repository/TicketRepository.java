@@ -35,7 +35,7 @@ public interface TicketRepository extends JpaRepository<QueueTicket, UUID> {
             + " AND checkout_slot_held AND status IN ('CHECKOUT_ACTIVE', 'CHECKOUT_STARTED')", nativeQuery = true)
     long countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(@Param("sellerId") UUID sellerId, @Param("skuId") String skuId);
 
-    @Query("select t.ticketId from QueueTicket t where t.sellerId = :sellerId and t.skuId = :skuId and t.status = :status and t.expiresAt > :now order by t.sequence")
+    @Query("select t.ticketId from QueueTicket t where t.sellerId = :sellerId and t.skuId = :skuId and t.status = :status and t.expiresAt > :now order by t.buyerPriority, t.sequence")
     List<UUID> findWaitingForSellerSku(@Param("sellerId") UUID sellerId, @Param("skuId") String skuId,
             @Param("status") TicketStatus status, @Param("now") Instant now, Pageable pageable);
 
