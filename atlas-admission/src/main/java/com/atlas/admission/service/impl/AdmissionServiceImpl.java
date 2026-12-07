@@ -136,12 +136,15 @@ public class AdmissionServiceImpl implements AdmissionService {
             throw new AdmissionException(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
                     "Buyer already holds a live ticket for this Seller-SKU: " + request.skuId());
         }
+        // 빈 slot이 있어도 먼저 기존 대기자를 승격한다. 새 join이 대기자를 추월하지 않게 한다(ADR-0132).
+        promote(campaign.sellerId(), campaign.skuId(), now);
+        short buyerPriority = resolveBuyerPriority(campaign.sellerId(), campaign.skuId(), request.buyerRef(), now);
         long sequence = queueRepository.incrementSequence(campaign.sellerId(), campaign.skuId());
         long active = tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(campaign.sellerId(), campaign.skuId());
         boolean slot = active < policy.getMaxActiveCheckouts();
         Instant expiresAt = now.plus(campaign.queueTicketTtl());
         QueueTicket ticket = tickets.save(new QueueTicket(request.campaignId(), campaign.sellerId(), request.skuId(),
-                request.buyerRef(), request.idempotencyKey(), sequence,
+                request.buyerRef(), request.idempotencyKey(), sequence, buyerPriority,
                 slot ? TicketStatus.CHECKOUT_ACTIVE : TicketStatus.WAITING,
                 expiresAt, now, slot ? now : null, slot));
         return requireTicket(request.campaignId(), ticket.getTicketId());
@@ -186,13 +189,17 @@ public class AdmissionServiceImpl implements AdmissionService {
             throw new AdmissionException(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
                     "Buyer already holds a live ticket for this Seller-SKU: " + request.skuId());
         }
+        // 빈 slot이 있어도 먼저 기존 대기자를 승격한다. 새 join이 대기자를 추월하지 않게 한다(ADR-0132).
+        promote(request.sellerId(), request.skuId(), now);
+        short buyerPriority = resolveBuyerPriority(request.sellerId(), request.skuId(), request.buyerRef(), now);
         long sequence = queueRepository.incrementSequence(request.sellerId(), request.skuId());
         long active = tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(request.sellerId(), request.skuId());
         boolean slot = active < policy.getMaxActiveCheckouts();
         Duration ttl = limits.defaultTicketTtl();
         Instant expiresAt = now.plus(ttl);
         if (!slot) {
-            long ahead = queueRepository.countWaitingAhead(request.sellerId(), request.skuId(), sequence);
+            long ahead = queueRepository.countWaitingAhead(
+                    request.sellerId(), request.skuId(), buyerPriority, sequence, now);
             long position = ahead + 1;
             long estimate = estimateWaitSeconds(position, policy.getMaxActiveCheckouts(), ttl);
             if (estimate > ttl.toSeconds()) {
@@ -203,7 +210,7 @@ public class AdmissionServiceImpl implements AdmissionService {
             }
         }
         QueueTicket ticket = tickets.save(new QueueTicket(null, request.sellerId(), request.skuId(),
-                request.buyerRef(), request.idempotencyKey(), sequence,
+                request.buyerRef(), request.idempotencyKey(), sequence, buyerPriority,
                 slot ? TicketStatus.CHECKOUT_ACTIVE : TicketStatus.WAITING,
                 expiresAt, now, slot ? now : null, slot));
         return toSellerSkuResponse(ticket, policy);
@@ -299,13 +306,14 @@ public class AdmissionServiceImpl implements AdmissionService {
     private AdmissionResponse.SellerSkuQueueTicket findHotByKey(AdmissionRequest.JoinSellerSkuQueue request) {
         return tickets.findBySellerIdAndSkuIdAndIdempotencyKeyAndCampaignIdIsNull(
                         request.sellerId(), request.skuId(), request.idempotencyKey())
-                .map(ticket -> toSellerSkuResponse(ticket, requireHotPolicy(request.sellerId(), request.skuId())))
+                .map(ticket -> toSellerSkuResponse(ticket, requirePolicy(request.sellerId(), request.skuId())))
                 .orElse(null);
     }
 
     private AdmissionResponse.SellerSkuQueueTicket replayHotPrior(
             AdmissionResponse.SellerSkuQueueTicket prior, AdmissionRequest.JoinSellerSkuQueue request) {
-        if (!prior.buyerRef().equals(request.buyerRef())) {
+        if (!tickets.existsBySellerIdAndSkuIdAndTicketIdAndBuyerRefAndCampaignIdIsNull(
+                request.sellerId(), request.skuId(), prior.ticketId(), request.buyerRef())) {
             throw new AdmissionException(AdmissionException.Code.IDEMPOTENCY_PAYLOAD_MISMATCH,
                     "Idempotency key was already used with a different payload: " + request.skuId()
                             + "/" + request.idempotencyKey());
@@ -331,13 +339,20 @@ public class AdmissionServiceImpl implements AdmissionService {
                     ticket.getSkuId(), ticket.getBuyerRef(), ticket.getSequence(), ticket.getStatus(),
                     ticket.getExpiresAt(), ticket.isCheckoutSlotHeld(), 0, 0, 0, 0);
         }
-        long ahead = queueRepository.countWaitingAhead(ticket.getSellerId(), ticket.getSkuId(), ticket.getSequence());
+        long ahead = queueRepository.countWaitingAhead(ticket.getSellerId(), ticket.getSkuId(),
+                ticket.getBuyerPriority(), ticket.getSequence(), clock.instant());
         long position = ahead + 1;
         long estimate = estimateWaitSeconds(position, policy.getMaxActiveCheckouts(), limits.defaultTicketTtl());
         long retryAfter = Math.min(30, Math.max(2, Math.ceilDiv(estimate, 4)));
         return new AdmissionResponse.SellerSkuQueueTicket(ticket.getTicketId(), ticket.getSellerId(),
                 ticket.getSkuId(), ticket.getBuyerRef(), ticket.getSequence(), ticket.getStatus(),
                 ticket.getExpiresAt(), ticket.isCheckoutSlotHeld(), position, ahead, estimate, retryAfter);
+    }
+
+    /** 같은 wave에서 이미 승격된 구매자는 첫 turn 구매자 뒤로 보낸다. wave가 비면 모두 0에서 다시 시작한다. */
+    private short resolveBuyerPriority(UUID sellerId, String skuId, String buyerRef, Instant now) {
+        Instant waveStart = queueRepository.startOrResumeWave(sellerId, skuId, now);
+        return queueRepository.servedInWave(sellerId, skuId, buyerRef, waveStart) ? (short) 1 : 0;
     }
 
     /**

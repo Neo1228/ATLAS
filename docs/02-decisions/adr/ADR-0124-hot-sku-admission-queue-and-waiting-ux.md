@@ -11,6 +11,7 @@
   - [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md)
   - [ADR-0088](ADR-0088-admission-tombstone-purge-and-live-ticket-limit.md)
   - [ADR-0053](ADR-0053-shared-infra-adoption-gates.md), D-214
+  - 후속: [ADR-0132](ADR-0132-admission-buyer-turn-fairness.md)
 
 ## 결정
 

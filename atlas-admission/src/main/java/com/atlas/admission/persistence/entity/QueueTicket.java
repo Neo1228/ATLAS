@@ -52,6 +52,11 @@ public class QueueTicket {
     @Getter
     private long sequence;
 
+    /** 0 = 이번 queue wave에서 아직 slot을 받지 않은 구매자, 1 = 이미 받은 구매자. 작을수록 먼저 승격한다(ADR-0132). */
+    @Column(name = "buyer_priority", nullable = false)
+    @Getter
+    private short buyerPriority;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 32)
     @Getter
@@ -78,7 +83,7 @@ public class QueueTicket {
     protected QueueTicket() { }
 
     public QueueTicket(UUID campaignId, UUID sellerId, String skuId, String buyerRef, String idempotencyKey,
-            long sequence, TicketStatus status, Instant expiresAt, Instant createdAt,
+            long sequence, short buyerPriority, TicketStatus status, Instant expiresAt, Instant createdAt,
             Instant checkoutSlotAcquiredAt, boolean checkoutSlotHeld) {
         this.campaignId = campaignId;
         this.sellerId = sellerId;
@@ -86,6 +91,7 @@ public class QueueTicket {
         this.buyerRef = buyerRef;
         this.idempotencyKey = idempotencyKey;
         this.sequence = sequence;
+        this.buyerPriority = buyerPriority;
         this.status = status;
         this.expiresAt = expiresAt;
         this.createdAt = createdAt;

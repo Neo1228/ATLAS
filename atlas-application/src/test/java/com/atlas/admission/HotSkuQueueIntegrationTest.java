@@ -62,6 +62,7 @@ class HotSkuQueueIntegrationTest {
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
+        properties.add("atlas.admission.default-ticket-ttl", () -> "PT1H");
         properties.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
         properties.add("atlas.account.mfa.encryption-key",
                 () -> Base64.getEncoder().encodeToString(new byte[32]));
@@ -208,6 +209,69 @@ class HotSkuQueueIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orders.length()").value(1));
+    }
+
+    @Test
+    void repeatBuyerWaitsBehindFirstTurnBuyerInTheSameWave() {
+        HotSku hot = hotSku(100, 2);
+        String firstBuyer = "hot-repeat-a-" + UUID.randomUUID();
+        AdmissionResponse.SellerSkuQueueTicket first = join(hot, firstBuyer);
+        String secondBuyer = "hot-repeat-b-" + UUID.randomUUID();
+        AdmissionResponse.SellerSkuQueueTicket second = join(hot, secondBuyer);
+        join(hot, "hot-repeat-c-" + UUID.randomUUID());
+
+        carts.setItemQuantity(hot.sellerId(), firstBuyer, hot.skuId(), 1);
+        checkouts.checkout(firstBuyer, key(), List.of(), first.ticketId().toString());
+
+        AdmissionResponse.SellerSkuQueueTicket repeat = join(hot, firstBuyer);
+        String newBuyer = "hot-repeat-d-" + UUID.randomUUID();
+        AdmissionResponse.SellerSkuQueueTicket firstTurn = join(hot, newBuyer);
+        AdmissionResponse.SellerSkuQueueTicket repeatAfterJoin =
+                admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), repeat.ticketId());
+        assertThat(repeatAfterJoin.status()).isEqualTo(TicketStatus.WAITING);
+        assertThat(firstTurn.status()).isEqualTo(TicketStatus.WAITING);
+        assertThat(firstTurn.position()).isEqualTo(1);
+        assertThat(repeatAfterJoin.position()).isEqualTo(2);
+
+        carts.setItemQuantity(hot.sellerId(), secondBuyer, hot.skuId(), 1);
+        checkouts.checkout(secondBuyer, key(), List.of(), second.ticketId().toString());
+        assertThat(admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), firstTurn.ticketId()).status())
+                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
+        assertThat(admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), repeat.ticketId()).status())
+                .isEqualTo(TicketStatus.WAITING);
+    }
+
+    @Test
+    void idempotentReplayStillReturnsTheTicketAfterTheSkuIsNoLongerHot() {
+        HotSku hot = hotSku(100, 1);
+        String buyer = "hot-replay-" + UUID.randomUUID();
+        String key = key();
+        AdmissionResponse.SellerSkuQueueTicket first = admission.joinSellerSkuQueue(
+                new AdmissionRequest.JoinSellerSkuQueue(hot.sellerId(), hot.skuId(), buyer, key));
+        admission.markHotSku(hot.sellerId(), hot.skuId(), false);
+
+        AdmissionResponse.SellerSkuQueueTicket replay = admission.joinSellerSkuQueue(
+                new AdmissionRequest.JoinSellerSkuQueue(hot.sellerId(), hot.skuId(), buyer, key));
+
+        assertThat(replay.ticketId()).isEqualTo(first.ticketId());
+        assertThat(replay.sequence()).isEqualTo(first.sequence());
+    }
+
+    @Test
+    void joinPromotesAnExistingWaiterBeforeTakingTheFreeSlot() {
+        HotSku hot = hotSku(100, 1);
+        String activeBuyer = "hot-promote-a-" + UUID.randomUUID();
+        AdmissionResponse.SellerSkuQueueTicket active = join(hot, activeBuyer);
+        String waitingBuyer = "hot-promote-b-" + UUID.randomUUID();
+        AdmissionResponse.SellerSkuQueueTicket waiting = join(hot, waitingBuyer);
+        jdbc.update("UPDATE admission_ticket SET status = 'CHECKOUT_FAILED', checkout_slot_held = false WHERE ticket_id = ?",
+                active.ticketId());
+
+        AdmissionResponse.SellerSkuQueueTicket newcomer = join(hot, "hot-promote-c-" + UUID.randomUUID());
+
+        assertThat(admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), waiting.ticketId()).status())
+                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
+        assertThat(newcomer.status()).isEqualTo(TicketStatus.WAITING);
     }
 
     private HotSku hotSku(int stock, int maxActiveCheckouts) {

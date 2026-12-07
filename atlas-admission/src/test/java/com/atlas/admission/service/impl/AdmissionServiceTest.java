@@ -333,7 +333,7 @@ class AdmissionServiceTest {
                 .thenReturn(Optional.of(new AdmissionPolicy(sellerId, skuId, 1)));
         when(tickets.findByCampaignIdAndTicketId(campaignId, ticketId)).thenReturn(Optional.of(
                 new QueueTicket(campaignId, sellerId, skuId,
-                        "buyer", "key", 1L, TicketStatus.CHECKOUT_ACTIVE, Instant.now().plusSeconds(60),
+                        "buyer", "key", 1L, (short) 0, TicketStatus.CHECKOUT_ACTIVE, Instant.now().plusSeconds(60),
                         Instant.now(), Instant.now(), true)));
         when(queueRepository.lockCounter(sellerId, skuId)).thenReturn(true);
         UUID waitingId = UUID.randomUUID();
