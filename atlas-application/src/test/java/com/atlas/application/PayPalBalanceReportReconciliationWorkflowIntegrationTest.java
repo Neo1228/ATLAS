@@ -20,7 +20,7 @@ import com.atlas.settlement.repository.JdbcPayPalBalanceReportStore;
 import com.atlas.settlement.service.PayPalBalanceReportOperatorService;
 import com.atlas.settlement.service.PayPalBalanceReportParser;
 import com.atlas.settlement.service.PayPalBalanceReportStore;
-import com.atlas.settlement.service.impl.CsvPayPalBalanceReportParser;
+import com.atlas.settlement.service.impl.PayPalBalanceReportParserImpl;
 import com.atlas.settlement.service.impl.PayPalBalanceReportOperatorServiceImpl;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -88,7 +88,7 @@ class PayPalBalanceReportReconciliationWorkflowIntegrationTest {
                 new PayPalReportMatchResponse.Candidate("capture-mismatch", PayPalReportMatchResponse.Kind.CAPTURE,
                         true, "capture-mismatch", 5_000L, "USD")));
         JdbcPayPalBalanceReportStore store = new JdbcPayPalBalanceReportStore(jdbc);
-        reconciliation = new PayPalBalanceReportReconciliationService(matchQuery, new CsvPayPalBalanceReportParser());
+        reconciliation = new PayPalBalanceReportReconciliationService(matchQuery, new PayPalBalanceReportParserImpl());
         ingestion = new PayPalBalanceReportRunIngestionService(reconciliation, store);
         operator = new PayPalBalanceReportOperatorServiceImpl(store);
     }

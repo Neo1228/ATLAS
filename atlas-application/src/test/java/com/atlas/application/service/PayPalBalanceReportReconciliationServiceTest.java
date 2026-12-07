@@ -8,7 +8,7 @@ import com.atlas.payment.dto.response.PayPalReportMatchResponse;
 import com.atlas.settlement.model.PayPalBalanceReportRowStatus;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.service.PayPalBalanceReportParser;
-import com.atlas.settlement.service.impl.CsvPayPalBalanceReportParser;
+import com.atlas.settlement.service.impl.PayPalBalanceReportParserImpl;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -37,7 +37,7 @@ class PayPalBalanceReportReconciliationServiceTest {
     private final PayPalBalanceReportReconciliationService service = new PayPalBalanceReportReconciliationService(
             recordIds -> recordIds.stream().flatMap(id -> candidatesByRecordId
                     .getOrDefault(id, List.of()).stream()).toList(),
-            new CsvPayPalBalanceReportParser());
+            new PayPalBalanceReportParserImpl());
 
     @Test
     void matchesCaptureAndRefundByExactProviderIdsAndTransactionFacts() {

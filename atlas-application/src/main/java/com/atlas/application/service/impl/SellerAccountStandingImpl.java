@@ -11,10 +11,10 @@ import org.springframework.stereotype.Component;
  * <p>요청마다 DB를 읽는다(캐시 없음). 정지 직후의 주문을 막는 것이 목적이라 지연을 두지 않는다.
  */
 @Component
-public class AccountSellerAccountStanding implements SellerAccountStanding {
+public class SellerAccountStandingImpl implements SellerAccountStanding {
     private final AccountService accounts;
 
-    public AccountSellerAccountStanding(AccountService accounts) {
+    public SellerAccountStandingImpl(AccountService accounts) {
         this.accounts = accounts;
     }
 
