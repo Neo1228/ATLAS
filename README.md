@@ -209,7 +209,7 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
   - [EXP-065](docs/03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](docs/03-experiments/EXP-066-db-outage-convergence.md)
 - 4a단계 핫 SKU admission gate (선택)
   - [ADR-0066](docs/02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](docs/03-experiments/EXP-062-admission-gate-paired-comparison.md)
-  - [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-156](docs/03-experiments/EXP-156-hot-sku-multi-sku-gate.md)
+  - [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-156](docs/03-experiments/EXP-156-hot-sku-multi-sku-gate.md), [EXP-157](docs/03-experiments/EXP-157-hot-sku-multi-sku-jfr.md)
 - 5단계 독립 결제 서비스
   - [ADR-0038](docs/02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](docs/02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](docs/03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md)
   - [EXP-077](docs/03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](docs/03-experiments/EXP-081-paypal-double-vs-sandbox.md)

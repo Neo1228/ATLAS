@@ -1391,7 +1391,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 합성 1,000 order/s 목표는 EXP-056에서 77.5%, EXP-058에서 52.9%
     - EXP-059의 1,000/s 실행은 dropped 14,806~16,637건
 - 4a단계 핫 SKU admission gate (선택)
-  - 근거: [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-156](03-experiments/EXP-156-hot-sku-multi-sku-gate.md)
+  - 근거: [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-156](03-experiments/EXP-156-hot-sku-multi-sku-gate.md), [EXP-157](03-experiments/EXP-157-hot-sku-multi-sku-jfr.md)
     - `RedisStockAdmissionControlTest` 10, `PrecheckStockAdmissionControlTest` 2
   - 측정값과 조건: 재고 100인 SKU 1개, 1,000/s
     - gate 끈 기준선 completed/s 383.0~525.0(n=3, 20초), Redis gate 991.3~992.2(n=2, 20초)
@@ -1400,6 +1400,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - SKU 1개(각 1,000): 1,862.6/s, dropped 6.9%, p95 1,545.3 ms, p99 4,813.8 ms
     - SKU 10개(각 100): 1,916.5/s, dropped 4.2%, p95 495.4 ms, p99 2,862.1 ms
     - 두 팔 재고 불변식 통과, Hikari timeout 0, nonterminal 0
+    - JFR: 요청 스레드 3,382 samples, 상위 leaf 2.25% 이하; 보안 81.5%, Micrometer 23.1%, JSON 9.9%, JDBC 7.7%; 409 경로 CPU hotspot 0; SocketTimeout 623
   - 한계: 기준선과 gate는 세션이 달라 퍼센트 개선을 근거로 미사용
     - EXP-156은 팔당 1회이고 k6 VU 상한에 민감. VU를 6,000으로 올린 SKU 10개 팔은 1,906.6/s, p95 1,640.5 ms로 네 기준 미달
     - 실제 네트워크 지연 run은 미실시
