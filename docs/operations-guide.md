@@ -1339,7 +1339,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 | 2. 재고 잠금 전략 선택 | 검증 완료 |
 | 3. 독립 재고 위치 서비스 | 검증 완료 |
 | 4. 주문 재고 예약 workflow와 복구 | 검증 완료 |
-| 4a. 핫 SKU admission gate (선택) | 부분 |
+| 4a. 핫 SKU admission gate (선택) | 부분(다중 SKU 완료 기준만 통과, dropped/p95/p99 미달) |
 | 5. 독립 결제 서비스 | 미구현(ADR-0075에 따라 in-process 유지) |
 | 5a. 결제 결과 불명 복구 | 검증 완료 |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
@@ -1391,13 +1391,18 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 합성 1,000 order/s 목표는 EXP-056에서 77.5%, EXP-058에서 52.9%
     - EXP-059의 1,000/s 실행은 dropped 14,806~16,637건
 - 4a단계 핫 SKU admission gate (선택)
-  - 근거: [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)
+  - 근거: [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-156](03-experiments/EXP-156-hot-sku-multi-sku-gate.md)
     - `RedisStockAdmissionControlTest` 10, `PrecheckStockAdmissionControlTest` 2
   - 측정값과 조건: 재고 100인 SKU 1개, 1,000/s
     - gate 끈 기준선 completed/s 383.0~525.0(n=3, 20초), Redis gate 991.3~992.2(n=2, 20초)
     - 같은 세션 교차 비교(30초)에서 precheck 중앙값 988(n=6)과 Redis gate 996(n=6)은 잡음 안에서 동일
+  - 다중 SKU: 총 재고 1,000, 2,000/s, 60초, precheck, 앱 1대 3 CPU, k6 2대
+    - SKU 1개(각 1,000): 1,862.6/s, dropped 6.9%, p95 1,545.3 ms, p99 4,813.8 ms
+    - SKU 10개(각 100): 1,916.5/s, dropped 4.2%, p95 495.4 ms, p99 2,862.1 ms
+    - 두 팔 재고 불변식 통과, Hikari timeout 0, nonterminal 0
   - 한계: 기준선과 gate는 세션이 달라 퍼센트 개선을 근거로 미사용
-    - 다수 SKU 부하 분포와 실제 네트워크 지연 run은 미실시
+    - EXP-156은 팔당 1회이고 k6 VU 상한에 민감. VU를 6,000으로 올린 SKU 10개 팔은 1,906.6/s, p95 1,640.5 ms로 네 기준 미달
+    - 실제 네트워크 지연 run은 미실시
     - Redis 복구 뒤 breaker close는 단위 테스트로 확인, 부하 run은 미실시
 - 5단계 독립 결제 서비스
   - 상태: 미구현(ADR-0075). 같은 프로세스·같은 PostgreSQL 유지

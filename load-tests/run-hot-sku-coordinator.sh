@@ -8,6 +8,7 @@
 #
 # Usage: load-tests/run-hot-sku-coordinator.sh            # rates 100 300 500 1000 2000, 20s each, stock 100
 #        RATES="500 1000" STOCK=100 load-tests/run-hot-sku-coordinator.sh
+#        SKUS=10 RATES=2000 DURATION=60s STOCK=100 load-tests/run-hot-sku-coordinator.sh
 #        APP_REPLICAS=2 RATES=2000 DURATION=60s load-tests/run-hot-sku-coordinator.sh
 # Results: .local/hot-sku-coordinator/<timestamp>/ (git-ignored). No secret is ever printed or written there.
 set -euo pipefail
@@ -17,6 +18,8 @@ compose_file="$repo_root/load-tests/compose-hot-sku-coordinator.yaml"
 rates="${RATES:-100 300 500 1000 2000}"
 duration="${DURATION:-20s}"
 stock="${STOCK:-100}"
+# SKUS>1이면 같은 재고 수량(STOCK)을 가진 독립 SKU 여러 개에 주문을 분산한다.
+skus="${SKUS:-1}"
 warmup_rate=100
 warmup_duration=10s
 warmup_stock=""
@@ -79,6 +82,7 @@ fi
 
 [[ "$duration" =~ ^([0-9]+)s$ ]] || { echo 'DURATION must look like 20s' >&2; exit 2; }
 duration_seconds="${BASH_REMATCH[1]}"
+[[ "$skus" =~ ^[1-9][0-9]*$ ]] && (( skus <= 1000 )) || { echo 'SKUS must be an integer 1..1000' >&2; exit 2; }
 for rate in $rates; do
   [[ "$rate" =~ ^[1-9][0-9]*$ ]] || { echo "invalid rate: $rate" >&2; exit 2; }
 done
@@ -214,7 +218,7 @@ run_k6() {
   fi
   dc run --no-deps -T --name "$name" \
     -e RUN_ID="$run_id" -e RATE="$rate" -e DURATION="$length" \
-    -e STOCK="$run_stock" -e SUMMARY_FILE="/results/$summary" \
+    -e STOCK="$run_stock" -e SKUS="$skus" -e SUMMARY_FILE="/results/$summary" \
     -e GENERATOR_ID="$generator" \
     -e POLL="$poll" -e POLL_INTERVAL_MS="$poll_interval_ms" -e POLL_TIMEOUT_MS="$poll_timeout_ms" \
     -e MAX_VUS="$max_vus" -e PRE_VUS="$pre_vus" -e CALLBACK_URL="$callback" \
@@ -402,19 +406,20 @@ for rate in $rates; do
   done
   snapshot after "$run_dir/after.txt"
   # k6 teardown은 generator별로 끝나는 시각이 달라 stock을 경합해 읽는다. 정착 뒤 DB에서 한 번만 판정한다.
-  sku="hot-coordinator-$run_id"
-  stock_row="$(location_psql "SELECT initial_capacity || '|' || available_quantity || '|' || reserved_quantity || '|' || claimed_quantity FROM inventory_location_stock WHERE sku_id = '$sku'")"
+  sku_prefix="hot-coordinator-$run_id"
+  stock_row="$(location_psql "SELECT sum(initial_capacity) || '|' || sum(available_quantity) || '|' || sum(reserved_quantity) || '|' || sum(claimed_quantity) || '|' || count(*) FROM inventory_location_stock WHERE sku_id LIKE '${sku_prefix}%'")"
   workflow_reserved="$(order_psql "SELECT count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key LIKE '${run_id}-%' AND workflow_state = 'RESERVED'")"
   python3 - "$stock_row" "$workflow_reserved" > "$run_dir/invariant.json" <<'PYINV'
 import json, sys
 parts = (sys.argv[1] or "").split("|")
 reserved_workflows = int(sys.argv[2])
-if len(parts) != 4:
+if len(parts) != 5:
     print(json.dumps({"readable": False}))
 else:
-    initial, available, reserved, claimed = map(int, parts)
+    initial, available, reserved, claimed, sku_count = map(int, parts)
     print(json.dumps({
         "readable": True,
+        "skuCount": sku_count,
         "initialCapacity": initial,
         "available": available,
         "reserved": reserved,
@@ -435,9 +440,10 @@ PYINV
   printf '%s\n' "$nonterminal" > "$run_dir/nonterminal.txt"
   printf '%s %s\n' "$gate" "${redis_kill_after:-none}" > "$run_dir/gate-mode.txt"
   printf 'command_timeout=%s breaker_cooldown=%s fail_open=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:-app-default}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
-  printf 'poll=%s poll_interval_ms=%s poll_timeout_ms=%s max_vus=%s app_cpus=%s tomcat_max_threads=%s accept_count=%s webhook_retry_budget_ratio=%s\n' "$poll" "$poll_interval_ms" "$poll_timeout_ms" "$max_vus" "${APP_CPUS:-3}" "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" "${WEBHOOK_RETRY_BUDGET_RATIO:-app-default}" > "$run_dir/server-config.txt"
+  printf 'skus=%s stock_per_sku=%s poll=%s poll_interval_ms=%s poll_timeout_ms=%s max_vus=%s generators=%s app_cpus=%s tomcat_max_threads=%s accept_count=%s webhook_retry_budget_ratio=%s async_submit=%s\n' "$skus" "$stock" "$poll" "$poll_interval_ms" "$poll_timeout_ms" "$max_vus" "$generators" "${APP_CPUS:-3}" "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" "${WEBHOOK_RETRY_BUDGET_RATIO:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ASYNC_SUBMIT:-app-default}" > "$run_dir/server-config.txt"
   printf '%s %s\n' "$k6_start" "$k6_end" > "$run_dir/k6-window.txt"
   printf '%s\n' "$run_id" > "$run_dir/run-id.txt"
+  printf '%s\n' "$skus" > "$run_dir/skus.txt"
   printf '%s\n' "$duration_seconds" > "$run_dir/duration-seconds.txt"
   # dc logs app 은 모든 replica의 로그를 합친다. APP_REPLICAS>1 이면 app.log 한 파일에 인스턴스 로그가 섞인다.
   dc logs --no-color app > "$run_dir/app.log" 2>&1 || true
