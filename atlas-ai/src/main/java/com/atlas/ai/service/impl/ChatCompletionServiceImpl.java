@@ -3,10 +3,12 @@ package com.atlas.ai.service.impl;
 import com.atlas.ai.dto.request.ChatCompletionRequest;
 import com.atlas.ai.dto.response.ChatCompletionResponse;
 import com.atlas.ai.exception.LlmException;
+import com.atlas.ai.service.LlmProviderObserver;
 import com.atlas.ai.provider.OpenAiChatClient;
 import com.atlas.ai.service.ChatCompletionService;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 예산, 재시도, 활성화 여부를 적용한다. HTTP 형식은 {@link OpenAiChatClient}가 맡는다.
@@ -20,21 +22,28 @@ public class ChatCompletionServiceImpl implements ChatCompletionService {
     private final List<OpenAiChatClient> clients;
     private final int maxAttempts;
     private final Duration retryBackoff;
+    private final LlmProviderObserver observer;
 
     /** 꺼진 서비스. */
     public ChatCompletionServiceImpl() {
-        this(List.of(), 1, Duration.ZERO);
+        this(List.of(), 1, Duration.ZERO, LlmProviderObserver.NOOP);
     }
 
     public ChatCompletionServiceImpl(OpenAiChatClient client, int maxAttempts, Duration retryBackoff) {
-        this(client == null ? List.of() : List.of(client), maxAttempts, retryBackoff);
+        this(client == null ? List.of() : List.of(client), maxAttempts, retryBackoff, LlmProviderObserver.NOOP);
     }
 
     public ChatCompletionServiceImpl(List<OpenAiChatClient> clients, int maxAttempts, Duration retryBackoff) {
+        this(clients, maxAttempts, retryBackoff, LlmProviderObserver.NOOP);
+    }
+
+    public ChatCompletionServiceImpl(List<OpenAiChatClient> clients, int maxAttempts, Duration retryBackoff,
+            LlmProviderObserver observer) {
         if (maxAttempts < 1) throw new IllegalArgumentException("maxAttempts must be positive");
         this.clients = List.copyOf(clients);
         this.maxAttempts = maxAttempts;
         this.retryBackoff = retryBackoff;
+        this.observer = observer == null ? LlmProviderObserver.NOOP : observer;
     }
 
     @Override
@@ -51,15 +60,23 @@ public class ChatCompletionServiceImpl implements ChatCompletionService {
         int maxTokens = (int) Math.max(1, Math.min(request.maxCompletionTokens(), request.remainingTokenBudget()));
         LlmException last = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            for (OpenAiChatClient client : clients) {
+            for (int index = 0; index < clients.size(); index++) {
+                OpenAiChatClient client = clients.get(index);
+                long started = System.nanoTime();
                 try {
                     ChatCompletionResponse response = client.send(request, maxTokens);
+                    observer.attempt(client.name(), "success", Duration.ofNanos(System.nanoTime() - started));
                     return response.usage() != null ? response
                             : new ChatCompletionResponse(response.message(), response.finishReason(),
                                     estimate(request, maxTokens));
                 } catch (LlmException failure) {
+                    observer.attempt(client.name(), failure.code().name().toLowerCase(Locale.ROOT),
+                            Duration.ofNanos(System.nanoTime() - started));
                     if (failure.code() != LlmException.Code.UNAVAILABLE) throw failure;
                     last = failure;
+                    if (index + 1 < clients.size()) {
+                        observer.failover(client.name(), clients.get(index + 1).name());
+                    }
                 }
             }
             if (attempt < maxAttempts) pause(attempt);

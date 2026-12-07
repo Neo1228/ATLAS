@@ -30,7 +30,7 @@ class ModuleBoundaryTest {
      */
     private static final DescribedPredicate<JavaClass> SHOPPING_ASSISTANT_SURFACE = resideInAPackage("com.atlas.ai..")
             .and(nameMatching("(\\[+L)?com\\.atlas\\.ai\\.("
-            + "service\\.ShoppingAssistantService"
+            + "service\\.(ShoppingAssistantService|LlmProviderObserver)"
             + "|dto\\.request\\.AssistantTurnRequest"
             + "|dto\\.response\\.(AssistantToolCallSummary|AssistantToolResponse|AssistantTurnResponse|SpendingCapResponse)"
             + "|exception\\.AssistantException"

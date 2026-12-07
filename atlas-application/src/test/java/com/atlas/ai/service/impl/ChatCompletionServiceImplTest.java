@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.atlas.ai.dto.request.ChatCompletionRequest;
 import com.atlas.ai.dto.response.ChatCompletionResponse;
 import com.atlas.ai.exception.LlmException;
+import com.atlas.ai.service.LlmProviderObserver;
 import com.atlas.ai.provider.OpenAiChatClient;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -43,7 +45,11 @@ class ChatCompletionServiceImplTest {
     }
 
     private static OpenAiChatClient client(MockWebServer target, Duration readTimeout) {
-        return new OpenAiChatClient(RestClient.builder(), MAPPER, target.url("/v1").toString(),
+        return client("test", target, readTimeout);
+    }
+
+    private static OpenAiChatClient client(String name, MockWebServer target, Duration readTimeout) {
+        return new OpenAiChatClient(name, RestClient.builder(), MAPPER, target.url("/v1").toString(),
                 "test-key", "test-model", Duration.ofSeconds(1), readTimeout);
     }
 
@@ -104,13 +110,27 @@ class ChatCompletionServiceImplTest {
                     {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"fallback"}}],
                      "usage":{"prompt_tokens":1,"completion_tokens":1}}
                     """));
+            List<String> events = new ArrayList<>();
+            LlmProviderObserver observer = new LlmProviderObserver() {
+                @Override
+                public void attempt(String provider, String outcome, Duration latency) {
+                    events.add(provider + ":" + outcome);
+                }
+
+                @Override
+                public void failover(String fromProvider, String toProvider) {
+                    events.add(fromProvider + "->" + toProvider);
+                }
+            };
             var service = new ChatCompletionServiceImpl(
-                    List.of(client(server, Duration.ofSeconds(2)), client(fallback, Duration.ofSeconds(2))),
-                    1, Duration.ZERO);
+                    List.of(client("primary", server, Duration.ofSeconds(2)),
+                            client("fallback", fallback, Duration.ofSeconds(2))),
+                    1, Duration.ZERO, observer);
 
             assertThat(service.complete(request(1000)).message().content()).isEqualTo("fallback");
             assertThat(server.getRequestCount()).isEqualTo(1);
             assertThat(fallback.getRequestCount()).isEqualTo(1);
+            assertThat(events).containsExactly("primary:unavailable", "primary->fallback", "fallback:success");
         } finally {
             fallback.shutdown();
         }

@@ -1,11 +1,13 @@
 package com.atlas.ai.config;
 
+import com.atlas.ai.service.LlmProviderObserver;
 import com.atlas.ai.provider.OpenAiChatClient;
 import com.atlas.ai.service.ChatCompletionService;
 import com.atlas.ai.service.impl.ChatCompletionServiceImpl;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,15 +27,26 @@ import tools.jackson.databind.ObjectMapper;
 @EnableConfigurationProperties(LlmProperties.class)
 public class LlmConfiguration {
 
-    @Bean
     ChatCompletionService chatCompletionService(RestClient.Builder builder, ObjectMapper mapper,
             LlmProperties properties) {
+        return chatCompletionService(builder, mapper, properties, null);
+    }
+
+    @Bean
+    ChatCompletionService chatCompletionService(RestClient.Builder builder, ObjectMapper mapper,
+            LlmProperties properties, ObjectProvider<LlmProviderObserver> observers) {
+        LlmProviderObserver observer = observers == null
+                ? LlmProviderObserver.NOOP
+                : observers.getIfAvailable(() -> LlmProviderObserver.NOOP);
         if (!properties.enabled()) return new ChatCompletionServiceImpl();
         List<OpenAiChatClient> clients = new ArrayList<>();
         if (properties.multiProvider()) {
+            int index = 0;
             for (LlmProperties.Provider provider : properties.providers()) {
+                index++;
                 if (blank(provider.baseUrl()) || blank(provider.model())) continue;
-                clients.add(client(builder, mapper, provider, properties));
+                String name = blank(provider.name()) ? "provider-" + index : provider.name();
+                clients.add(client(name, builder, mapper, provider, properties));
             }
             if (clients.isEmpty()) {
                 throw new IllegalStateException("atlas.llm.multi-provider=true requires at least one provider with base-url and model");
@@ -42,19 +55,19 @@ public class LlmConfiguration {
             if (blank(properties.baseUrl()) || blank(properties.model())) {
                 throw new IllegalStateException("atlas.llm.enabled=true requires atlas.llm.base-url and atlas.llm.model");
             }
-            clients.add(new OpenAiChatClient(builder, mapper, properties.baseUrl(), properties.apiKey(),
+            clients.add(new OpenAiChatClient("legacy", builder, mapper, properties.baseUrl(), properties.apiKey(),
                     properties.model(), properties.connectTimeout(), properties.readTimeout()));
         }
-        return new ChatCompletionServiceImpl(clients, properties.maxAttempts(), properties.retryBackoff());
+        return new ChatCompletionServiceImpl(clients, properties.maxAttempts(), properties.retryBackoff(), observer);
     }
 
-    private static OpenAiChatClient client(RestClient.Builder builder, ObjectMapper mapper,
+    private static OpenAiChatClient client(String name, RestClient.Builder builder, ObjectMapper mapper,
             LlmProperties.Provider provider, LlmProperties defaults) {
         Duration connectTimeout = provider.connectTimeout() == null
                 ? defaults.connectTimeout() : provider.connectTimeout();
         Duration readTimeout = provider.readTimeout() == null
                 ? defaults.readTimeout() : provider.readTimeout();
-        return new OpenAiChatClient(builder, mapper, provider.baseUrl(), provider.apiKey(), provider.model(),
+        return new OpenAiChatClient(name, builder, mapper, provider.baseUrl(), provider.apiKey(), provider.model(),
                 connectTimeout, readTimeout);
     }
 
