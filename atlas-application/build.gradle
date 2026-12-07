@@ -43,6 +43,13 @@ dependencies {
 }
 
 tasks.named('test') {
+    // 모듈 table 소유권 검사는 application 밖의 migration과 Java SQL literal을 읽는다. Gradle 기본 입력에
+    // 포함되지 않으므로, manifest나 다른 모듈 source가 바뀌면 테스트를 다시 실행하게 한다.
+    inputs.files(rootProject.file('config/module-table-ownership.txt'))
+    inputs.files(rootProject.fileTree(rootDir) {
+        include 'atlas-*/src/main/java/**/*.java'
+        include 'atlas-*/src/main/resources/db/migration/*.sql'
+    })
     // CI가 테스트 클래스를 여러 runner에 나누어 실행할 때만 지정한다(예: 1/4). 비어 있으면 전부 실행한다.
     systemProperty 'atlas.test.shard', System.getenv('ATLAS_TEST_SHARD') ?: ''
     // 로컬 coordinator 시나리오만 이 flag를 export한다. 일반 test suite는 실제 HTTP 연결 설정을 상속하지 않는다.
