@@ -2,6 +2,8 @@ package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.atlas.payment.dto.response.PaymentRefundResponse;
+import com.atlas.payment.repository.PaymentAttemptRepository;
 import com.atlas.payment.repository.PaymentRefundRepository;
 import com.atlas.payment.service.PaymentService;
 import java.math.BigDecimal;
@@ -18,6 +20,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -54,6 +58,8 @@ class ConcurrentRefundGuardTest extends PayPalIntegrationTestSupport {
 
     @Autowired private PaymentService payments;
     @Autowired private PaymentRefundRepository refunds;
+    @Autowired private PaymentAttemptRepository attempts;
+    @Autowired private PlatformTransactionManager transactions;
 
     @Test
     void concurrentRefundsWithDifferentKeysCannotExceedTheCapturedAmount() throws Exception {
@@ -94,6 +100,42 @@ class ConcurrentRefundGuardTest extends PayPalIntegrationTestSupport {
         assertThat(refundedTotal)
                 .as("the single accepted refund must equal the captured amount")
                 .isEqualTo(amount.longValueExact());
+    }
+
+    @Test
+    void refundWaitsForThePaymentAttemptRowLockUsedByProviderAdjustments() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        BigDecimal amount = BigDecimal.valueOf(17_200);
+        UUID attemptId = capturePayment(orderId, amount);
+        CountDownLatch locked = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder = new Thread(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            attempts.findWithLockByAttemptId(attemptId).orElseThrow();
+            locked.countDown();
+            try {
+                if (!release.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("row lock release timed out");
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        }));
+        holder.start();
+        assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<PaymentRefundResponse> refund = executor.submit(() ->
+                    payments.refundOrder(orderId, "row-lock-" + UUID.randomUUID(), amount.longValueExact()));
+            Thread.sleep(300);
+            assertThat(refund.isDone())
+                    .as("refund must wait for the same payment_attempt row lock as provider adjustments")
+                    .isFalse();
+            release.countDown();
+            assertThat(refund.get(30, TimeUnit.SECONDS).status()).isNotNull();
+        } finally {
+            release.countDown();
+            holder.join(10_000);
+        }
     }
 
     private UUID capturePayment(UUID orderId, BigDecimal amount) {
