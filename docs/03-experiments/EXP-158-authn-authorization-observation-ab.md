@@ -1,13 +1,13 @@
 # EXP-158: authn/authz observation A/B
 
-- 상태: △ clean 1쌍 확보, n=1; 기본값 유지
+- 상태: ✓ 완료, clean 2쌍; 관측 효과 미확인; 기본값 유지
 - 날짜: 2026-12-07
 - 관련:
-  - [#1086](https://github.com/Neo1228/ATLAS/issues/1086), [#1090](https://github.com/Neo1228/ATLAS/issues/1090)
+  - [#1086](https://github.com/Neo1228/ATLAS/issues/1086), [#1090](https://github.com/Neo1228/ATLAS/issues/1090), [#1094](https://github.com/Neo1228/ATLAS/issues/1094)
   - [EXP-157](EXP-157-hot-sku-multi-sku-jfr.md), [EXP-148](EXP-148-hot-sku-cpu-profile.md), [EXP-156](EXP-156-hot-sku-multi-sku-gate.md)
   - [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
-**결론: 토글은 동작한다. clean 교차 1쌍에서 완료 차이는 0.1%로 같고, OFF p95는 361.2ms에서 27.6ms로 줄었지만 p99는 1,762.5ms와 1,852.4ms로 차이가 없다. n=1이라 p95 개선을 확정하지 않고 기본값은 authn/authz 관측 유지로 둔다.**
+**결론: 토글은 동작하지만 처리량·지연 개선은 재현되지 않는다. clean 2쌍에서 ON 1,943.8/1,947.2/s, OFF 1,941.3/1,945.5/s로 차이는 0.2% 이하다. 첫 쌍의 p95 차이(361.2 vs 27.6ms)는 둘째 쌍(9.3 vs 11.4ms)에서 재현되지 않았다. 기본값은 authn/authz 관측 유지다.**
 
 ## 문제
 
@@ -46,6 +46,21 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 - 재고 불변식: 두 팔 모두 `available=0`, `reserved=1,000`, `claimed=0`, Hikari timeout 0
 - 뒤 두 팔은 제외: OFF 1,914.0/s, 앱 CPU 최대 415.4%; ON 887.1/s, 앱 CPU 최대 447.7%
 
+## clean 재시도 2 (JFR=0)
+
+- 2026-12-07 21:01~21:03, 교차 순서 OFF → ON
+- `aiops-*` Docker 종료, local LLM 중지, 시작 load1 1.88~3.59
+- 동일 조건: SKU 10개, 총 재고 1,000, 2,000/s, 60초, 2 generator, async submit false
+
+| 팔 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| OFF | false | 1.88→4.73 | 1,945.5 | 2.7% | 11.4 | 1,688.6 | 85.6/152.7 | 6.7/23.6 | 34.2/50.3 |
+| ON | true | 3.59→6.07 | 1,947.2 | 2.6% | 9.3 | 1,659.8 | 87.0/171.5 | 6.0/17.3 | 31.6/43.4 |
+
+- 완료 차이 0.09%, dropped 차이 0.1pp, p95 차이 2.1ms, p99 차이 28.8ms
+- 첫 쌍의 p95 ON 361.2ms는 재현 실패. 두 clean 쌍 모두 p95 9~28ms
+- 재고 불변식 통과, Hikari timeout 0
+
 ## 탐색 결과 (오염)
 
 | 팔 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 | Hikari timeout | nonterminal |
@@ -77,9 +92,9 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 
 - 토글 정상 동작: 시작 로그 `enabled=false`와 Micrometer 감소 일치
 - authn/authz 관측 제거: 스택 3.59pp 감소, 처리량, CPU, p99 개선 입증 실패
-- clean 1쌍: 완료·p99 차이 0, p95 333.6ms 감소, 앱 CPU 최대 54.1pp 감소; n=1
-- p95 개선은 후보이나 두 번째 반복이 오염돼 재현 미확인
-- 기본값 `true` 유지: 인증·인가 관측의 운영 진단 가치, clean 반복 전 제거 근거 부족
+- clean 2쌍: 완료 차이 0.2% 이하, p99 차이 0.03~0.09초, p95는 첫 쌍과 둘째 쌍이 불일치
+- p95 개선은 재현 실패. 첫 쌍 값은 단일 window 변동으로 판정
+- 기본값 `true` 유지: 인증·인가 관측의 운영 진단 가치, 제거 이득 근거 0
 
 ## GUI 캡처 (오염 window)
 
