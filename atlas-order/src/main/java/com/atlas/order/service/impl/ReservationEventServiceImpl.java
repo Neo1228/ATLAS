@@ -7,7 +7,9 @@ import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.service.ReservationEventPublisher;
 import com.atlas.order.service.ReservationEventService;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,9 +25,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReservationEventServiceImpl implements ReservationEventService {
 
     private final ReservationEventRepository repository;
+    private final Optional<ReservationEventPublisher> publisher;
 
-    public ReservationEventServiceImpl(ReservationEventRepository repository) {
+    public ReservationEventServiceImpl(ReservationEventRepository repository,
+            Optional<ReservationEventPublisher> publisher) {
         this.repository = repository;
+        this.publisher = publisher;
     }
 
     @Transactional(readOnly = true)
@@ -85,20 +90,38 @@ public class ReservationEventServiceImpl implements ReservationEventService {
         QuarantinedReservationEvent row = repository.quarantineNext(RELAY_GROUP, actor, reason)
                 .orElseThrow(() -> new IllegalStateException("Relay has no next event or its lease is active"));
         return new ReservationWorkflowResponse.QuarantinedEvent(
-                toResponse(row.event()), row.actor(), row.reason(), row.quarantinedAt());
+                toResponse(row.event()), row.actor(), row.reason(), row.quarantinedAt(), row.replayedAt());
     }
 
     @Override
     public List<ReservationWorkflowResponse.QuarantinedEvent> quarantined(int limit) {
         return repository.readQuarantine(limit).stream()
                 .map(row -> new ReservationWorkflowResponse.QuarantinedEvent(
-                        toResponse(row.event()), row.actor(), row.reason(), row.quarantinedAt()))
+                        toResponse(row.event()), row.actor(), row.reason(), row.quarantinedAt(), row.replayedAt()))
                 .toList();
     }
 
     @Override
     public long quarantinedCount() {
         return repository.quarantineCount();
+    }
+
+    @Override
+    public ReservationWorkflowResponse.QuarantinedEvent replayQuarantined(long eventSeq, String actor) {
+        if (actor == null || actor.isBlank() || actor.length() > 128) {
+            throw new IllegalArgumentException("Replay actor is required");
+        }
+        QuarantinedReservationEvent row = repository.findQuarantine(eventSeq)
+                .orElseThrow(() -> new IllegalArgumentException("Quarantined event not found"));
+        if (row.replayedAt() == null) {
+            ReservationEventPublisher activePublisher = publisher.orElseThrow(
+                    () -> new IllegalStateException("Event relay publisher is not enabled"));
+            activePublisher.publish(List.of(toResponse(row.event())));
+            repository.markQuarantineReplayed(eventSeq, actor, Instant.now());
+            row = repository.findQuarantine(eventSeq).orElse(row);
+        }
+        return new ReservationWorkflowResponse.QuarantinedEvent(
+                toResponse(row.event()), row.actor(), row.reason(), row.quarantinedAt(), row.replayedAt());
     }
 
     @Override

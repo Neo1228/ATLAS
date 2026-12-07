@@ -4,7 +4,9 @@ import com.atlas.order.persistence.projection.QuarantinedReservationEvent;
 import com.atlas.order.persistence.projection.ReservationEvent;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -71,7 +73,9 @@ public class ReservationEventRepository {
                            n.event_type, n.last_error_code, n.occurred_at, ?, ?, clock_timestamp(), to_jsonb(n)
                     FROM next n
                     RETURNING event_seq, tx_id, workflow_id, order_id, aggregate_version, event_type,
-                              last_error_code, occurred_at, actor, reason, quarantined_at
+                              last_error_code, occurred_at, actor, reason, quarantined_at,
+                              NULL::character varying(128) AS replay_actor,
+                              NULL::timestamp with time zone AS replayed_at
                 ), moved AS (
                     UPDATE order_inventory_event_cursor c
                     SET last_tx_id = n.tx_id, last_event_seq = n.event_seq, updated_at = clock_timestamp()
@@ -81,13 +85,40 @@ public class ReservationEventRepository {
                 )
                 SELECT i.event_seq, CAST(i.tx_id AS text) AS tx_id, i.workflow_id, i.order_id,
                        i.aggregate_version, i.event_type, i.last_error_code, i.occurred_at,
-                       i.actor, i.reason, i.quarantined_at
+                       i.actor, i.reason, i.quarantined_at, i.replay_actor, i.replayed_at
                 FROM inserted i JOIN moved m ON true
                 """, (resultSet, rowNum) -> new QuarantinedReservationEvent(
                 mapEvent(resultSet, rowNum), resultSet.getString("actor"), resultSet.getString("reason"),
-                resultSet.getTimestamp("quarantined_at").toInstant()),
+                resultSet.getTimestamp("quarantined_at").toInstant(), resultSet.getString("replay_actor"),
+                resultSet.getTimestamp("replayed_at") == null ? null : resultSet.getTimestamp("replayed_at").toInstant()),
                 consumerGroup, actor, reason, consumerGroup);
         return rows.stream().findFirst();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<QuarantinedReservationEvent> findQuarantine(long eventSeq) {
+        List<QuarantinedReservationEvent> rows = jdbc.query("""
+                SELECT event_seq, CAST(tx_id AS text) AS tx_id, workflow_id, order_id, aggregate_version,
+                       event_type, last_error_code, occurred_at, actor, reason, quarantined_at,
+                       replay_actor, replayed_at
+                FROM order_inventory_event_quarantine
+                WHERE event_seq = ?
+                """, (resultSet, rowNum) -> new QuarantinedReservationEvent(
+                mapEvent(resultSet, rowNum), resultSet.getString("actor"), resultSet.getString("reason"),
+                resultSet.getTimestamp("quarantined_at").toInstant(), resultSet.getString("replay_actor"),
+                resultSet.getTimestamp("replayed_at") == null ? null : resultSet.getTimestamp("replayed_at").toInstant()),
+                eventSeq);
+        return rows.stream().findFirst();
+    }
+
+    /** 격리 이벤트를 한 번만 재생 처리로 표시한다. 이미 표시됐으면 false. */
+    @Transactional
+    public boolean markQuarantineReplayed(long eventSeq, String actor, Instant replayedAt) {
+        return jdbc.update("""
+                UPDATE order_inventory_event_quarantine
+                SET replay_actor = ?, replayed_at = ?
+                WHERE event_seq = ? AND replayed_at IS NULL
+                """, actor, Timestamp.from(replayedAt), eventSeq) == 1;
     }
 
     @Transactional(readOnly = true)
@@ -95,13 +126,16 @@ public class ReservationEventRepository {
         if (limit < 1 || limit > 100) throw new IllegalArgumentException("Limit must be between 1 and 100");
         return jdbc.query("""
                 SELECT event_seq, CAST(tx_id AS text) AS tx_id, workflow_id, order_id, aggregate_version,
-                       event_type, last_error_code, occurred_at, actor, reason, quarantined_at
+                       event_type, last_error_code, occurred_at, actor, reason, quarantined_at,
+                       replay_actor, replayed_at
                 FROM order_inventory_event_quarantine
                 ORDER BY quarantined_at DESC, event_seq DESC
                 LIMIT ?
                 """, (resultSet, rowNum) -> new QuarantinedReservationEvent(
                 mapEvent(resultSet, rowNum), resultSet.getString("actor"), resultSet.getString("reason"),
-                resultSet.getTimestamp("quarantined_at").toInstant()), limit);
+                resultSet.getTimestamp("quarantined_at").toInstant(), resultSet.getString("replay_actor"),
+                resultSet.getTimestamp("replayed_at") == null ? null : resultSet.getTimestamp("replayed_at").toInstant()),
+                limit);
     }
 
     @Transactional(readOnly = true)
