@@ -228,3 +228,78 @@ tests:
       - eval_time: 35m
         alertname: AtlasNotificationOutboxGateTriggered
         exp_alerts: []
+
+  - name: LLM provider failure rate fires by provider
+    interval: 1m
+    input_series:
+      - series: 'atlas_llm_provider_attempts_total{provider="primary",outcome="success"}'
+        values: '0+3x20'
+      - series: 'atlas_llm_provider_attempts_total{provider="primary",outcome="unavailable"}'
+        values: '0+3x20'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: AtlasLlmProviderFailureRateHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLlmProviderFailureRateHigh
+              provider: primary
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "LLM provider failure rate is above 20% for 5 minutes"
+              description: "Unavailable, timeout, or invalid_response outcomes are at least 20% of attempts for this provider. Check the provider path, circuit state, and credentials."
+
+  - name: LLM circuit open fires and resolves when skips stop
+    interval: 1m
+    input_series:
+      - series: 'atlas_llm_provider_attempts_total{provider="primary",outcome="circuit_open"}'
+        values: '0+1x10 10x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AtlasLlmCircuitOpen
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLlmCircuitOpen
+              provider: primary
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "LLM provider circuit is skipping calls"
+              description: "The circuit skipped at least one call in the last 5 minutes after consecutive unavailable or timeout failures. Check the provider and cooldown."
+      - eval_time: 16m
+        alertname: AtlasLlmCircuitOpen
+        exp_alerts: []
+
+  - name: LLM latency and failover alerts fire on sustained signal
+    interval: 1m
+    input_series:
+      - series: 'atlas_llm_provider_latency_seconds_sum{provider="primary"}'
+        values: '0+20x20'
+      - series: 'atlas_llm_provider_latency_seconds_count{provider="primary"}'
+        values: '0+1x20'
+      - series: 'atlas_llm_provider_failovers_total{from="primary",to="fallback"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: AtlasLlmProviderLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLlmProviderLatencyHigh
+              provider: primary
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "LLM provider mean latency is above 10 seconds for 5 minutes"
+              description: "The provider is reachable but too slow. Check provider status and the request timeout."
+      - eval_time: 8m
+        alertname: AtlasLlmFailoverSpike
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLlmFailoverSpike
+              from: primary
+              severity: page
+              service: atlas-application
+              to: fallback
+            exp_annotations:
+              summary: "LLM failover route is above 0.2 calls per second for 5 minutes"
+              description: "The primary provider is failing often enough to keep the fallback busy. Check the provider failure rate and circuit state."

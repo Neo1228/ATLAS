@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * LLM 연결 설정. {@code providers}가 비어 있으면 기존 단일 공급자 설정을 쓴다.
@@ -43,7 +44,9 @@ public record LlmProperties(
     }
 
     /** 연속 실패 뒤 cooldown 동안 공급자를 건너뛰는 설정. */
-    public record CircuitBreaker(boolean enabled, int failureThreshold, Duration cooldown) {
+    public record CircuitBreaker(@DefaultValue("true") boolean enabled,
+            @DefaultValue("3") int failureThreshold,
+            @DefaultValue("PT30S") Duration cooldown) {
         public CircuitBreaker {
             if (failureThreshold < 1) throw new IllegalArgumentException("failureThreshold must be positive");
             if (cooldown == null || cooldown.isNegative() || cooldown.isZero()) {
