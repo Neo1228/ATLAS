@@ -53,6 +53,11 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
 - 쇼핑 비서(기본 꺼짐): 실행 shell에 export
   - 필수: `ATLAS_LLM_ENABLED=true`, `ATLAS_LLM_BASE_URL`(OpenAI 호환, 예 `https://api.openai.com/v1`), `ATLAS_LLM_MODEL`
   - 선택: `ATLAS_LLM_API_KEY`(필요한 공급자만)
+  - 다중 공급자(선택): `ATLAS_LLM_MULTI_PROVIDER=true`
+    - `atlas.llm.providers` 순서대로 시도. OpenAI는 `OPENAI_API_KEY`와 `ATLAS_LLM_OPENAI_MODEL`, local은 `ATLAS_LLM_LOCAL_BASE_URL`과 `ATLAS_LLM_LOCAL_MODEL`
+    - 연결 실패와 429/502/503/504만 다음 공급자로 failover. 응답 시간 초과는 과금 가능성이 있어 failover 제외
+    - `model` 또는 `base-url`이 빈 공급자는 건너뜀
+    - 계약: [ADR-0138](02-decisions/adr/ADR-0138-multi-provider-llm-failover.md)
   - key는 `.env로컬 산출물`에만 두고 커밋, 로그 금지. 활성 상태에서 base URL, model 부재 시 기동 실패
   - 조정 값(기본)
     - 연결: `atlas.llm.connect-timeout`(PT2S) / `atlas.llm.read-timeout`(PT30S) / `atlas.llm.max-attempts`(2, 재시도 대상은 연결 실패와 429/502/503/504)
