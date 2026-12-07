@@ -117,6 +117,89 @@ class PackageLayoutRulesTest {
     }
 
     @Test
+    void repositoriesDoNotDependOnServicesControllersOrDtos() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAPackage("..repository..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..service.impl..", "..controller..", "..dto..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void persistenceTypesDoNotDependOnServicesControllersOrRepositories() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAnyPackage("..persistence.entity..", "..persistence.projection..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..service..", "..controller..", "..repository..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void serviceImplementationsDoNotDependOnControllers() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAPackage("..service.impl..")
+                .should().dependOnClassesThat().resideInAPackage("..controller..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void modelAndProjectionTypesDoNotDependOnFrameworkLayers() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAnyPackage("..model..", "..persistence.projection..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..service..", "..controller..", "..repository..", "..persistence.entity..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void controllersDoNotDependOnPersistenceOrServiceImplementations() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAPackage("..controller..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..repository..", "..persistence.entity..", "..persistence.projection..",
+                        "..service.impl..", "..exception..")
+                .allowEmptyShould(true)
+                .check(source);
+        classes()
+                .that().areAnnotatedWith(org.springframework.web.bind.annotation.RestController.class)
+                .should().resideInAPackage("..controller..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void persistenceAndModelTypesDoNotDependOnDtos() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAnyPackage("..persistence.entity..", "..persistence.projection..", "..model..")
+                .should().dependOnClassesThat().resideInAPackage("..dto..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void serviceInterfacesDoNotDependOnPersistenceOrImplementations() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().areInterfaces().and().resideInAPackage("..service..")
+                .and().resideOutsideOfPackage("..service.impl..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..repository..", "..persistence.entity..", "..persistence.projection..",
+                        "..service.impl..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
     void repositoriesDoNotDeclareRecords() {
         // 저장소가 돌려주는 값은 persistence.projection에 둔다. 저장소 안의 record는 서비스가 저장소 클래스에
         // 의존하게 만들고 계층 간 전달 값의 위치를 흐린다.

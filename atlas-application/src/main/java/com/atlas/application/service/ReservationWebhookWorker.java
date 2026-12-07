@@ -1,5 +1,6 @@
 package com.atlas.application.service;
 
+import com.atlas.application.persistence.projection.ReservationWebhookDelivery;
 import com.atlas.application.repository.ReservationWebhookOutboxRepository;
 
 import java.time.Duration;

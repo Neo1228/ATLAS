@@ -3,8 +3,8 @@ package com.atlas.application.service.payout;
 import com.atlas.account.dto.response.AccountResponse;
 import com.atlas.account.service.AccountService;
 import com.atlas.application.dto.request.SettlementHttpRequest;
+import com.atlas.application.config.PayoutRecipientCountryPolicy;
 import com.atlas.application.dto.response.SettlementHttpResponse;
-import com.atlas.payment.provider.paypal.PayPalPayoutsProperties;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.SellerPayoutProfile;
 import com.atlas.settlement.model.SellerPayoutProfileActionType;
@@ -30,14 +30,14 @@ public class SellerPayoutProfileService {
     private static final String USD = "USD";
     private final SellerPayoutProfileStore profiles;
     private final AccountService accounts;
-    private final PayPalPayoutsProperties payoutsProperties;
+    private final PayoutRecipientCountryPolicy payoutCountries;
     private final Clock clock;
 
     public SellerPayoutProfileService(SellerPayoutProfileStore profiles, AccountService accounts,
-            PayPalPayoutsProperties payoutsProperties, Clock clock) {
+            PayoutRecipientCountryPolicy payoutCountries, Clock clock) {
         this.profiles = Objects.requireNonNull(profiles);
         this.accounts = Objects.requireNonNull(accounts);
-        this.payoutsProperties = Objects.requireNonNull(payoutsProperties);
+        this.payoutCountries = Objects.requireNonNull(payoutCountries);
         this.clock = Objects.requireNonNull(clock);
     }
 
@@ -166,10 +166,7 @@ public class SellerPayoutProfileService {
     }
 
     private void requireSupportedCountry(String countryCode) {
-        Set<String> supported = payoutsProperties.getSupportedCountries().stream()
-                .map(country -> country.toUpperCase(Locale.ROOT))
-                .collect(Collectors.toUnmodifiableSet());
-        if (!supported.contains(countryCode)) {
+        if (!payoutCountries.supports(countryCode)) {
             throw conflict("PayPal Payouts is not enabled for the Seller recipient country");
         }
     }

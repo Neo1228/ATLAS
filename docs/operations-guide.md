@@ -1340,10 +1340,11 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 | 3. 독립 재고 위치 서비스 | 검증 완료 |
 | 4. 주문 재고 예약 workflow와 복구 | 검증 완료 |
 | 4a. 핫 SKU admission gate (선택) | 부분 |
-| 5. 독립 결제 서비스 | 부분 |
+| 5. 독립 결제 서비스 | 미구현(ADR-0075에 따라 in-process 유지) |
+| 5a. 결제 결과 불명 복구 | 검증 완료 |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
-| 7. 부분 이행, 부분 환불 | 부분 |
-| 8. 장애 주입 | 부분 |
+| 7. 부분 이행, 부분 환불 | 부분(분할 주문 부분 환불 E2E 보강 중) |
+| 8. 장애 주입 | 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외) |
 
 단계별 근거, 측정값과 한계
 
@@ -1391,13 +1392,15 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - EXP-059의 1,000/s 실행은 dropped 14,806~16,637건
 - 4a단계 핫 SKU admission gate (선택)
   - 근거: [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)
-    - `RedisStockAdmissionControlTest` 3, `PrecheckStockAdmissionControlTest` 2
+    - `RedisStockAdmissionControlTest` 10, `PrecheckStockAdmissionControlTest` 2
   - 측정값과 조건: 재고 100인 SKU 1개, 1,000/s
     - gate 끈 기준선 completed/s 383.0~525.0(n=3, 20초), Redis gate 991.3~992.2(n=2, 20초)
     - 같은 세션 교차 비교(30초)에서 precheck 중앙값 988(n=6)과 Redis gate 996(n=6)은 잡음 안에서 동일
   - 한계: 기준선과 gate는 세션이 달라 퍼센트 개선을 근거로 미사용
-    - 다수 SKU 분포, 실제 네트워크 지연, Redis 복구 뒤 breaker 동작은 `가정`(단일 SKU·같은 호스트 범위, 확인 run 없음)
+    - 다수 SKU 부하 분포와 실제 네트워크 지연 run은 미실시
+    - Redis 복구 뒤 breaker close는 단위 테스트로 확인, 부하 run은 미실시
 - 5단계 독립 결제 서비스
+  - 상태: 미구현(ADR-0075). 같은 프로세스·같은 PostgreSQL 유지
   - 근거
     - `atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java` 22건(provider 결과 유실 후 같은 request ID로 복구)
     - `atlas-application/src/test/java/com/atlas/payment/PaymentRecoveryIntegrationTest.java` 6건(동시 worker claim과 lease fence)
@@ -1408,6 +1411,10 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 한계: PayPal unknown-result 복구와 capture 전 claim은 테스트로 검증
     - 독립 결제 서비스는 미구현
     - 결제는 여전히 같은 애플리케이션, DB 안에 잔류
+- 5a단계 결제 결과 불명 복구
+  - 근거: `PaymentLifecycleIntegrationTest`, `PaymentRecoveryIntegrationTest`, `PaymentWorkflowCrashWindowIntegrationTest`, [EXP-132](03-experiments/EXP-132-two-jvm-payment-capture-remeasurement.md)
+  - 측정값과 조건: 2-JVM capture 중복 196 → 100, request ID별 중복 96 → 0
+  - 한계: 독립 프로세스·독립 DB 분리는 미적용
 - 6단계 이벤트 로그와 broker
   - 근거
     - [ADR-0067](02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](03-experiments/EXP-061-event-log-fanout-and-replay.md), [EXP-067](03-experiments/EXP-067-event-consumer-contract.md)
@@ -1431,9 +1438,11 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - location별 부분 취소와 부분 환불은 근거 부재
     - 배송비와 출고 용량은 입력에 부재
 - 8단계 장애 주입
+  - 상태: 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외)
   - 근거
     - [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)
     - [EXP-070](03-experiments/EXP-070-real-stack-fault-injection.md), [EXP-071](03-experiments/EXP-071-production-like-fault-injection.md), [EXP-072](03-experiments/EXP-072-kafka-outage-relay.md)
+    - [EXP-085](03-experiments/EXP-085-fault-injection-repeated.md), [EXP-087](03-experiments/EXP-087-fault-injection-network-disk-multi-app.md), [EXP-095](03-experiments/EXP-095-fault-injection-deep-cells.md), [EXP-104](03-experiments/EXP-104-fault-injection-closeout.md)
   - 측정값과 조건
     - 응답 유실 replay 1회(20 workflow/s × 5초): proxy가 응답을 폐기한 101건을 같은 key로 재전송
     - workflow 101건이 모두 `RESERVED`(EXP-059)

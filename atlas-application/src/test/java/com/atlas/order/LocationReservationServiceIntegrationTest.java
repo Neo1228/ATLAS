@@ -5,7 +5,7 @@ import com.atlas.order.dto.request.LocationReservationRequest.LocationAllocation
 import com.atlas.order.dto.request.LocationReservationRequest;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.application.repository.ReservationWebhookOutboxRepository;
-import com.atlas.application.service.ReservationWebhookDelivery;
+import com.atlas.application.persistence.projection.ReservationWebhookDelivery;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.LocationReservationState;
 import com.atlas.order.model.LocationReservationWorkflowState;
