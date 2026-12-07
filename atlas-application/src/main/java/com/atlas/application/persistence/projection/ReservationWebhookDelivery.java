@@ -1,4 +1,4 @@
-package com.atlas.application.service;
+package com.atlas.application.persistence.projection;
 
 import java.util.UUID;
 

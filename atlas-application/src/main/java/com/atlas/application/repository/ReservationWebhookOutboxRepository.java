@@ -3,7 +3,7 @@ package com.atlas.application.repository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
-import com.atlas.application.service.ReservationWebhookDelivery;
+import com.atlas.application.persistence.projection.ReservationWebhookDelivery;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
