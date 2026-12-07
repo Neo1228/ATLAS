@@ -1,5 +1,11 @@
 package com.atlas;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.ENUMS;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.INTERFACES;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.RECORDS;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
+import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -10,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 모든 모듈이 같은 패키지 어휘와 명명 규칙을 따르는지 검사한다.
@@ -112,6 +119,105 @@ class PackageLayoutRulesTest {
                 .that().areAnnotatedWith(Repository.class)
                 .or().haveSimpleNameEndingWith("Repository")
                 .should().resideInAPackage("com.atlas..repository..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void repositoriesDoNotDependOnServicesControllersOrDtos() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAPackage("..repository..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..service.impl..", "..controller..", "..dto..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void persistenceTypesDoNotDependOnServicesControllersOrRepositories() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAnyPackage("..persistence.entity..", "..persistence.projection..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..service..", "..controller..", "..repository..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void serviceImplementationsDoNotDependOnControllers() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAPackage("..service.impl..")
+                .should().dependOnClassesThat().resideInAPackage("..controller..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void modelAndProjectionTypesDoNotDependOnFrameworkLayers() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAnyPackage("..model..", "..persistence.projection..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..service..", "..controller..", "..repository..", "..persistence.entity..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void controllersDoNotDependOnPersistenceOrServiceImplementations() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAPackage("..controller..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..repository..", "..persistence.entity..", "..persistence.projection..",
+                        "..service.impl..", "..exception..")
+                .allowEmptyShould(true)
+                .check(source);
+        classes()
+                .that().areAnnotatedWith(RestController.class)
+                .should().resideInAPackage("..controller..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void persistenceAndModelTypesDoNotDependOnDtos() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().resideInAnyPackage("..persistence.entity..", "..persistence.projection..", "..model..")
+                .should().dependOnClassesThat().resideInAPackage("..dto..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void serviceInterfacesDoNotDependOnPersistenceOrImplementations() {
+        JavaClasses source = productionClasses();
+        noClasses()
+                .that().areInterfaces().and().resideInAPackage("..service..")
+                .and().resideOutsideOfPackage("..service.impl..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "..repository..", "..persistence.entity..", "..persistence.projection..",
+                        "..service.impl..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void applicationDoesNotDependOnProviderImplementationDetails() {
+        JavaClasses source = productionClasses();
+        var providerConcrete = resideInAPackage("com.atlas.payment.provider..")
+                .and(not(INTERFACES))
+                .and(not(RECORDS))
+                .and(not(ENUMS))
+                .and(not(nameMatching(".*Exception")));
+        noClasses()
+                .that().resideInAPackage("com.atlas.application..")
+                .and().resideOutsideOfPackage("..config..")
+                .should().dependOnClassesThat(providerConcrete)
                 .allowEmptyShould(true)
                 .check(source);
     }

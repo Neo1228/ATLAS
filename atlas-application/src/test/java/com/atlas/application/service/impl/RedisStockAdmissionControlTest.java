@@ -269,6 +269,47 @@ class RedisStockAdmissionControlTest {
     }
 
     @Test
+    void breakerClosesAfterRedisRecoversAndHalfOpenProbeSucceeds() throws Exception {
+        String uri = "redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort();
+        LocationClient inventory = mock(LocationClient.class);
+        when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        RedisClient shortTimeoutClient = new RedisStockAdmissionControlConfiguration()
+                .admissionGateRedisClient(uri, Duration.ofMillis(200));
+        RedisClient adminClient = new RedisStockAdmissionControlConfiguration()
+                .admissionGateRedisClient(uri, Duration.ofSeconds(30));
+        clients.add(shortTimeoutClient);
+        clients.add(adminClient);
+        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, shortTimeoutClient,
+                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofMillis(100), true);
+        List<StockClaimRequest> claim = List.of(
+                new StockClaimRequest(LOCATION, SELLER, "recover-" + UUID.randomUUID(), 1));
+        assertThat(gate.admit("warm-" + UUID.randomUUID(), claim)).isTrue();
+
+        try (StatefulRedisConnection<String, String> admin = adminClient.connect()) {
+            admin.sync().clientPause(1_000);
+            assertThat(gate.admit("open-" + UUID.randomUUID(), claim)).isTrue();
+        }
+        assertThat(failOpenCount(meters, "timeout")).isEqualTo(1);
+        Thread.sleep(1_200);
+
+        assertThat(gate.admit("probe-" + UUID.randomUUID(), claim)).isTrue();
+        double breakerOpenAfterRecovery = failOpenCount(meters, "breaker_open");
+        double settleSkippedAfterRecovery = meters.get("atlas.order.admission.gate.settle")
+                .tag("result", "skipped").counter().count();
+        for (int i = 0; i < 20; i++) {
+            String key = "after-recovery-" + i;
+            assertThat(gate.admit(key, claim)).isTrue();
+            gate.confirm(key);
+            gate.release(key);
+        }
+        assertThat(failOpenCount(meters, "breaker_open")).isEqualTo(breakerOpenAfterRecovery);
+        assertThat(meters.get("atlas.order.admission.gate.settle").tag("result", "skipped").counter().count())
+                .isEqualTo(settleSkippedAfterRecovery);
+        gate.destroy();
+    }
+
+    @Test
     void unreachableRedisFallsThroughInsteadOfRejectingOrders() {
         LocationClient inventory = mock(LocationClient.class);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();

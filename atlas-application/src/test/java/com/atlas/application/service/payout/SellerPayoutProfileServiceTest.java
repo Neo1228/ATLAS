@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.atlas.account.dto.response.AccountResponse;
 import com.atlas.account.service.AccountService;
 import com.atlas.application.dto.request.SettlementHttpRequest;
+import com.atlas.application.config.PayoutRecipientCountryPolicy;
 import com.atlas.application.dto.response.SettlementHttpResponse;
 import com.atlas.application.service.payout.SellerPayoutProfileService.ActiveRecipient;
 import com.atlas.payment.provider.paypal.PayPalPayoutsProperties;
@@ -48,7 +49,7 @@ class SellerPayoutProfileServiceTest {
     private final AccountService accounts = mock(AccountService.class);
     private final PayPalPayoutsProperties properties = new PayPalPayoutsProperties();
     private final SellerPayoutProfileService service = new SellerPayoutProfileService(
-            profiles, accounts, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+            profiles, accounts, new PayoutRecipientCountryPolicy(properties), Clock.fixed(NOW, ZoneOffset.UTC));
     private final UUID accountId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
 

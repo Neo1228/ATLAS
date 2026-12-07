@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.atlas.application.persistence.projection.ReservationWebhookDelivery;
 import com.atlas.application.repository.ReservationWebhookOutboxRepository;
 import java.time.Duration;
 import java.time.Instant;
