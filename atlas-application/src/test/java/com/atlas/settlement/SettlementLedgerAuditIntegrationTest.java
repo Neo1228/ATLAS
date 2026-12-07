@@ -148,7 +148,8 @@ class SettlementLedgerAuditIntegrationTest extends PayPalIntegrationTestSupport 
                 "JOURNAL_UNBALANCED", "SELLER_UNBALANCED", "JOURNAL_WITHOUT_ENTRIES", "ENTRY_WITHOUT_JOURNAL",
                 "CAPTURE_SPLIT_MISMATCH", "REFUND_CLEARING_MISMATCH", "REFUND_RESERVATION_MISMATCH",
                 "CHECKOUT_ALLOCATION_MISMATCH", "PAYOUT_JOURNAL_MISMATCH", "ENTRY_SELLER_OUTSIDE_JOURNAL",
-                "ALLOCATION_RECORDED_AT_MISMATCH", "BALANCE_CHECKPOINT_DRIFT");
+                "ALLOCATION_RECORDED_AT_MISMATCH", "BALANCE_CHECKPOINT_DRIFT",
+                "ORDER_REFUND_PAYMENT_JOURNAL_MISMATCH");
         assertThat(report.totalViolations()).isZero();
         // 흐름이 네 종류의 분개와 보류 소진·부분 환불·해제 예약을 모두 만들었는지(빈 데이터로 통과하지 않는다)
         assertThat(jdbc.queryForObject("""
@@ -201,6 +202,20 @@ class SettlementLedgerAuditIntegrationTest extends PayPalIntegrationTestSupport 
         injections.put("ALLOCATION_RECORDED_AT_MISMATCH", db -> db.update(
                 "UPDATE settlement_seller_allocation SET recorded_at = recorded_at + INTERVAL '1 second' WHERE journal_id = ?",
                 checkoutJournal));
+        injections.put("ORDER_REFUND_PAYMENT_JOURNAL_MISMATCH", db -> {
+            UUID operationId = UUID.randomUUID();
+            db.update("""
+                    INSERT INTO payment_refund_operation (refund_operation_id, attempt_id, capture_id,
+                        idempotency_key, amount_won, currency, provider_request_id, refund_state, created_at, updated_at)
+                    VALUES (?, ?, 'capture', ?, 1000, 'KRW', ?, 'COMPLETED', now(), now())
+                    """, operationId, UUID.randomUUID(), "audit-refund-" + operationId, UUID.randomUUID());
+            db.update("""
+                    INSERT INTO order_refund_request (refund_id, order_id, seller_id, idempotency_key,
+                        amount_won, refund_status, created_at, payment_refund_operation_id, payment_refund_status)
+                    VALUES (?, ?, ?, ?, 1000, 'FULLY_RECORDED', now(), ?, 'COMPLETED')
+                    """, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                    "audit-order-refund-" + operationId, operationId);
+        });
         injections.put("BALANCE_CHECKPOINT_DRIFT", db -> db.update(
                 "INSERT INTO settlement_seller_balance_checkpoint (seller_id, payable_won, reserve_won, fee_won) "
                         + "VALUES (?, 1, 0, 0)", UUID.randomUUID()));
