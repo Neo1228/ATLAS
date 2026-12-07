@@ -74,9 +74,9 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 - 상단 시계열 빈 구간 회피: 프로파일 내용 영역만 캡처
 - HTML 표, 직접 그린 차트, 합성 이미지 0건
 
-![EXP-158 authn/authz observations ON](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-__PR__/exp158-auth-on-table.png)
+![EXP-158 authn/authz observations ON](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1087/exp158-auth-on-table.png)
 
-![EXP-158 authn/authz observations OFF](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-__PR__/exp158-auth-off-table.png)
+![EXP-158 authn/authz observations OFF](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1087/exp158-auth-off-table.png)
 
 - `exp158-auth-on-table.png`: 3840×1576, sha256 `22e08d4c1bffe992e7fd5219bbec42f2bc4b8e3260119d76f7e86c0dad9b08f5`
 - `exp158-auth-off-table.png`: 3840×1576, sha256 `d2f5a537075c52cf3a6cca9f847fd8ac41b7a16b9a8df24c7b68e6fc9ab5aad8`
