@@ -1,4 +1,4 @@
-package com.atlas.application.controller.subscription;
+package com.atlas.application.controller.order;
 
 import com.atlas.order.dto.request.SubscriptionRequest;
 import com.atlas.order.dto.response.SubscriptionResponse;
