@@ -418,12 +418,39 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
             String couponCode = couponCodes.get(seller.getKey());
             CatalogResponse.SellerCoupon coupon = couponCode == null ? null
                     : sellerCoupons.findActive(seller.getKey(), couponCode, now);
-            if (coupon != null) {
-                if (lines.stream().anyMatch(line -> line.sku().effectivePriceWon() < line.sku().priceWon())) {
+            if (coupon == null && couponCode == null) {
+                long sellerSubtotal = lines.stream().mapToLong(Line::lineTotalWon).reduce(0, Math::addExact);
+                coupon = sellerCoupons.findBestAutoApply(seller.getKey(), sellerSubtotal, skuIds, now).orElse(null);
+            }
+            CatalogResponse.SellerCoupon selected = coupon;
+            if (selected != null) {
+                List<Line> eligible = selected.skuId() == null ? lines : lines.stream()
+                        .filter(line -> line.sku().skuId().equals(selected.skuId())).toList();
+                long eligibleSubtotal = eligible.stream().mapToLong(Line::lineTotalWon).reduce(0, Math::addExact);
+                if (eligible.isEmpty() || selected.discountAmountWon() >= eligibleSubtotal) {
+                    if (couponCode == null) {
+                        coupon = null;
+                    } else {
+                        throw new OrderException(OrderException.Code.INVALID_REQUEST,
+                                "Coupon amount must be positive and less than the eligible subtotal");
+                    }
+                }
+            }
+            CatalogResponse.SellerCoupon applied = coupon;
+            if (applied != null
+                    && lines.stream().anyMatch(line -> line.sku().effectivePriceWon() < line.sku().priceWon())) {
+                if (couponCode != null) {
                     throw new OrderException(OrderException.Code.CONFLICT,
                             "Seller coupon cannot be combined with an active SKU sale price");
                 }
-                Map<String, Long> allocations = allocateCouponDiscount(lines, coupon.discountAmountWon());
+                applied = null;
+                coupon = null;
+            }
+            CatalogResponse.SellerCoupon discountCoupon = applied;
+            if (discountCoupon != null) {
+                List<Line> eligible = discountCoupon.skuId() == null ? lines : lines.stream()
+                        .filter(line -> line.sku().skuId().equals(discountCoupon.skuId())).toList();
+                Map<String, Long> allocations = allocateCouponDiscount(eligible, discountCoupon.discountAmountWon());
                 lines = lines.stream().map(line -> new Line(line.cartItem(), line.sku(),
                         allocations.getOrDefault(line.sku().skuId(), 0L))).toList();
             }

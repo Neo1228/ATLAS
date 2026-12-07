@@ -28,7 +28,7 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**
 |---|---|
 | `atlas-application/` | Spring Boot 실행, HTTP API, 보안, 공통 오류, Flyway migration |
 | `atlas-account/` | Buyer account, Seller profile, JWT와 refresh session revoke |
-| `atlas-catalog/` | Seller, Product, category, SKU, 가격, 판매 상태와 channel별 판매 가능 여부 |
+| `atlas-catalog/` | Seller, Product, category, SKU, 가격, 판매 상태, coupon 자동 promotion |
 | `atlas-admission/` | FIFO queue와 ticket, checkout slot, Campaign 자격 |
 | `atlas-inventory/` | Stock pool, reservation, fulfillment location, transfer |
 | `atlas-inventory-location/` | 독립 Spring Boot runtime, process당 location 1개와 별도 PostgreSQL |
