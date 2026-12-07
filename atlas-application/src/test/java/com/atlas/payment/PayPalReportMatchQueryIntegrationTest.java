@@ -63,6 +63,48 @@ class PayPalReportMatchQueryIntegrationTest extends PayPalIntegrationTestSupport
                         false, pendingCaptureId, 500L, "USD", pendingRefundOperationId));
     }
 
+    @Test
+    void ownRefundUsesOrderRefundIdAsSettlementJournalSource() {
+        String captureId = "capture-" + UUID.randomUUID();
+        String refundId = "refund-" + UUID.randomUUID();
+        UUID attemptId = insertAttempt(captureId, "CAPTURED", 10_000L);
+        UUID orderRefundId = insertOrderRefund(attemptId, captureId, refundId);
+
+        List<PayPalReportMatchResponse.Candidate> result = matchQuery.findByRecordIds(Set.of(refundId));
+
+        assertThat(result).singleElement().satisfies(candidate -> {
+            assertThat(candidate.kind()).isEqualTo(PayPalReportMatchResponse.Kind.REFUND);
+            assertThat(candidate.ledgerSourceId()).isEqualTo(orderRefundId);
+        });
+    }
+
+    private UUID insertOrderRefund(UUID attemptId, String captureId, String providerRefundId) {
+        UUID orderId = UUID.randomUUID();
+        UUID sellerId = UUID.randomUUID();
+        UUID refundId = UUID.randomUUID();
+        UUID checkoutId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO buyer_checkout
+                    (checkout_id, buyer_ref, idempotency_key, state, total_won, created_at, updated_at)
+                VALUES (?, 'reconciliation-test', ?, 'PAID', 1000, now(), now())
+                """, checkoutId, "checkout-" + UUID.randomUUID());
+        jdbc.update("""
+                INSERT INTO purchase_order
+                    (order_id, seller_id, buyer_ref, state, checkout_expires_at, created_at, updated_at,
+                     order_source, checkout_id)
+                VALUES (?, ?, 'reconciliation-test', 'PAID', now() + interval '1 hour', now(), now(),
+                        'CART', ?)
+                """, orderId, sellerId, checkoutId);
+        UUID operationId = insertRefund(attemptId, captureId, providerRefundId, 1_000L, "COMPLETED");
+        jdbc.update("""
+                INSERT INTO order_refund_request
+                    (refund_id, order_id, seller_id, idempotency_key, amount_won, refund_status,
+                     created_at, payment_refund_operation_id, payment_refund_status)
+                VALUES (?, ?, ?, ?, 1000, 'FULLY_RECORDED', now(), ?, 'COMPLETED')
+                """, refundId, orderId, sellerId, "order-refund-" + UUID.randomUUID(), operationId);
+        return refundId;
+    }
+
     private UUID insertAttempt(String captureId, String state, long providerAmountMinor) {
         UUID attemptId = UUID.randomUUID();
         jdbc.update("""
