@@ -130,6 +130,7 @@ PostgreSQL 통합 테스트는 Docker 사용. 로컬 실행 환경, Sandbox 환�
 - `Helper`/`Util`/`Manager`/`Support`/`Common` 등 뭉뚱그린 이름 금지
 - 역할을 이름에 노출
 - 40줄 안팎의 package-private 보조 클래스는 모듈별 허용
+- DB table 소유권은 `config/module-table-ownership.txt`의 `scope owner table`로 기록하고, 새 table은 migration과 같은 변경에서 manifest를 갱신. `ModularDataOwnershipTest`가 교차 모듈 read/write를 검사
 - 공유 시 모듈 간 신규 의존 발생, 두 번째 사본 등장 시 비용 비교
 - `atlas-application`은 진입점, HTTP, 보안, 스케줄러 조립이 책임. 도메인 규칙과 SQL은 도메인 모듈이 소유
 
