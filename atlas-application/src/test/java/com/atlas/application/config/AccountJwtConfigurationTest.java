@@ -8,10 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.atlas.account.security.JwtSigningKeyRing;
 import com.atlas.account.service.impl.AccessTokenService;
 import com.atlas.account.service.AccountService;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.OctetSequenceKey;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -37,6 +42,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
@@ -61,7 +67,7 @@ class AccountJwtConfigurationTest {
 
     @Test
     void signedAccessTokenCarriesExpectedIdentityAndClaims() {
-        AccessTokenService tokens = new AccessTokenService(encoder, Clock.systemUTC(), ISSUER, AUDIENCE);
+        AccessTokenService tokens = new AccessTokenService(encoder, Clock.systemUTC(), ISSUER, AUDIENCE, "atlas-local-hs256");
 
         Jwt decoded = decoder.decode(tokens.issue(ACCOUNT_ID, FAMILY_ID));
 
@@ -74,7 +80,7 @@ class AccountJwtConfigurationTest {
 
     @Test
     void decoderRejectsInvalidSignature() {
-        AccessTokenService tokens = new AccessTokenService(encoder, Clock.systemUTC(), ISSUER, AUDIENCE);
+        AccessTokenService tokens = new AccessTokenService(encoder, Clock.systemUTC(), ISSUER, AUDIENCE, "atlas-local-hs256");
         String[] parts = tokens.issue(ACCOUNT_ID, FAMILY_ID).split("\\.");
         String tampered = parts[0] + "." + parts[1] + ".invalid-signature";
 
@@ -84,9 +90,9 @@ class AccountJwtConfigurationTest {
     @Test
     void decoderRejectsWrongIssuerAndAudience() {
         AccessTokenService wrongIssuer = new AccessTokenService(encoder, Clock.systemUTC(),
-                "https://other.local", AUDIENCE);
+                "https://other.local", AUDIENCE, "atlas-local-hs256");
         AccessTokenService wrongAudience = new AccessTokenService(encoder, Clock.systemUTC(),
-                ISSUER, "other-api");
+                ISSUER, "other-api", "atlas-local-hs256");
 
         assertThrows(JwtException.class, () -> decoder.decode(wrongIssuer.issue(ACCOUNT_ID, FAMILY_ID)));
         assertThrows(JwtException.class, () -> decoder.decode(wrongAudience.issue(ACCOUNT_ID, FAMILY_ID)));
@@ -168,7 +174,7 @@ class AccountJwtConfigurationTest {
     @Test
     void revokedRefreshFamilyInvalidatesPreviouslyIssuedAccessToken() {
         when(accounts.isAccessTokenFamilyActive(ACCOUNT_ID, FAMILY_ID)).thenReturn(false);
-        AccessTokenService tokens = new AccessTokenService(encoder, Clock.systemUTC(), ISSUER, AUDIENCE);
+        AccessTokenService tokens = new AccessTokenService(encoder, Clock.systemUTC(), ISSUER, AUDIENCE, "atlas-local-hs256");
 
         assertThrows(JwtException.class, () -> decoder.decode(tokens.issue(ACCOUNT_ID, FAMILY_ID)));
     }
@@ -187,7 +193,7 @@ class AccountJwtConfigurationTest {
                 JwsHeader.with(MacAlgorithm.HS256).build(), malformedFamilyClaims)).getTokenValue();
         assertThrows(JwtException.class, () -> decoder.decode(malformedFamily));
 
-        AccessTokenService tokens = new AccessTokenService(encoder, Clock.systemUTC(), ISSUER, AUDIENCE);
+        AccessTokenService tokens = new AccessTokenService(encoder, Clock.systemUTC(), ISSUER, AUDIENCE, "atlas-local-hs256");
         when(accounts.isAccessTokenFamilyActive(ACCOUNT_ID, FAMILY_ID))
                 .thenThrow(new IllegalStateException("session status unavailable"));
         assertThrows(IllegalStateException.class,
@@ -217,6 +223,79 @@ class AccountJwtConfigurationTest {
     private void assertMissingClaim(String token, String claim) {
         String payload = new String(Base64.getUrlDecoder().decode(token.split("\\.")[1]), StandardCharsets.UTF_8);
         assertFalse(payload.contains("\"" + claim + "\""));
+    }
+
+    @Test
+    void rotationAcceptsPreviousKeyAndNewTokensUseCurrentKeyId() {
+        SecretKey current = key((byte) 21);
+        SecretKey previous = key((byte) 22);
+        JwtSigningKeyRing ring = new JwtSigningKeyRing("current-2026", current,
+                Map.of("atlas-local-hs256", previous));
+        JwtDecoder rotating = configuration.accountJwtDecoder(ring, ISSUER, AUDIENCE, accounts);
+        AccessTokenService previousTokens = new AccessTokenService(encoder(previous, "atlas-local-hs256"),
+                Clock.systemUTC(), ISSUER, AUDIENCE, "atlas-local-hs256");
+        AccessTokenService currentTokens = new AccessTokenService(encoder(current, "current-2026"),
+                Clock.systemUTC(), ISSUER, AUDIENCE, "current-2026");
+
+        Jwt oldToken = rotating.decode(previousTokens.issue(ACCOUNT_ID, FAMILY_ID));
+        Jwt newToken = rotating.decode(currentTokens.issue(ACCOUNT_ID, FAMILY_ID));
+
+        assertEquals(ACCOUNT_ID.toString(), oldToken.getSubject());
+        assertEquals("atlas-local-hs256", oldToken.getHeaders().get("kid"));
+        assertEquals("current-2026", newToken.getHeaders().get("kid"));
+        assertThrows(JwtException.class, () -> rotating.decode(
+                new AccessTokenService(encoder(current, "unknown"), Clock.systemUTC(),
+                        ISSUER, AUDIENCE, "unknown").issue(ACCOUNT_ID, FAMILY_ID)));
+    }
+
+    @Test
+    void preRotationDeploymentAcceptsNewKeyBeforeItBecomesCurrent() {
+        SecretKey old = key((byte) 41);
+        SecretKey next = key((byte) 42);
+        JwtSigningKeyRing preparing = new JwtSigningKeyRing("old-2026", old, Map.of("next-2027", next));
+        JwtDecoder decoder = configuration.accountJwtDecoder(preparing, ISSUER, AUDIENCE, accounts);
+        AccessTokenService oldTokens = new AccessTokenService(encoder(old, "old-2026"),
+                Clock.systemUTC(), ISSUER, AUDIENCE, "old-2026");
+        AccessTokenService nextTokens = new AccessTokenService(encoder(next, "next-2027"),
+                Clock.systemUTC(), ISSUER, AUDIENCE, "next-2027");
+
+        assertEquals(ACCOUNT_ID.toString(),
+                decoder.decode(oldTokens.issue(ACCOUNT_ID, FAMILY_ID)).getSubject());
+        assertEquals(ACCOUNT_ID.toString(),
+                decoder.decode(nextTokens.issue(ACCOUNT_ID, FAMILY_ID)).getSubject());
+    }
+
+    @Test
+    void keyRingRejectsDuplicateOrMalformedKeysAtStartup() {
+        SecretKey current = key((byte) 31);
+        SecretKey previous = key((byte) 32);
+        String encodedPrevious = Base64.getEncoder().encodeToString(previous.getEncoded());
+
+        JwtSigningKeyRing parsed = configuration.accountJwtSigningKeyRing(current, "current-2026",
+                "atlas-local-hs256:" + encodedPrevious);
+
+        assertTrue(parsed.keys().containsKey("atlas-local-hs256"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new JwtSigningKeyRing("current-2026", current, Map.of("current-2026", previous)));
+        assertThrows(IllegalStateException.class,
+                () -> configuration.accountJwtSigningKeyRing(current, "current-2026", "missing-separator"));
+        assertThrows(IllegalStateException.class,
+                () -> configuration.accountJwtSigningKeyRing(current, "current-2026",
+                        "old:" + Base64.getEncoder().encodeToString(new byte[16])));
+    }
+
+    private JwtEncoder encoder(SecretKey signingKey, String keyId) {
+        OctetSequenceKey jwk = new OctetSequenceKey.Builder(signingKey)
+                .algorithm(JWSAlgorithm.HS256)
+                .keyID(keyId)
+                .build();
+        return new NimbusJwtEncoder(new ImmutableJWKSet<SecurityContext>(new JWKSet(jwk)));
+    }
+
+    private SecretKey key(byte fill) {
+        byte[] bytes = new byte[32];
+        Arrays.fill(bytes, fill);
+        return new SecretKeySpec(bytes, "HmacSHA256");
     }
 
     @Test
