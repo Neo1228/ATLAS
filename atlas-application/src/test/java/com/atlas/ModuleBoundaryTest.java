@@ -67,6 +67,7 @@ class ModuleBoundaryTest {
                 "com.atlas.order.dto.response", "com.atlas.order.exception",
                 "com.atlas.account.service", "com.atlas.account.dto.request",
                 "com.atlas.account.dto.response", "com.atlas.account.exception",
+                "com.atlas.account.security",
                 "com.atlas.ai.service", "com.atlas.ai.dto.request",
                 "com.atlas.ai.dto.response", "com.atlas.ai.exception",
                 "net.ttddyy.dsproxy..",

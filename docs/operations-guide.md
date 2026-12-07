@@ -1471,8 +1471,17 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
 
 - **JWT 서명 비밀**: 모든 인스턴스 공통 값
   - `ATLAS_JWT_SIGNING_SECRET`(Base64, 32바이트 이상)을 같은 값으로 제공
+  - `ATLAS_JWT_SIGNING_KEY_ID`: 새 token의 `kid`(기본 `atlas-local-hs256`)
+  - `ATLAS_JWT_PREVIOUS_SIGNING_KEYS`: rotation 중 이전 token 검증용 `kid:Base64` 쉼표 목록
   - `ATLAS_JWT_ALLOW_EPHEMERAL_KEY=true`는 단일 인스턴스 로컬 전용(`compose.yaml`의 기본값 true는 로컬 스택 하나를 위한 것)
   - 키가 다르면 다른 인스턴스가 발급한 토큰을 401로 거절
+  - rotation 순서([ADR-0140](02-decisions/adr/ADR-0140-jwt-signing-key-rotation.md))
+    1. 준비: current는 유지, 새 key·id를 `ATLAS_JWT_PREVIOUS_SIGNING_KEYS`에 추가
+    2. rolling 재시작, 모든 인스턴스가 새 key 검증
+    3. 전환: 새 key/id를 current로, old key/id를 previous로
+    4. rolling 재시작
+    5. access token 10분과 skew 60초 경과 뒤 previous 제거
+  - previous key는 로그·저장소에 남기지 않고, 제거 전 모든 인스턴스가 같은 key ring인지 확인
 - **transaction mode pooler 도입 조건: 전제 세 개.**
   - advisory lock: 운영 코드의 session advisory lock은 0곳. 주문, checkout 만료 sweep 잠금(`ExpirySweepLockRepository`)은 락 연결의 transaction 안에서 잡는 transaction 범위 lock
   - 시간 제한: 기본 `ATLAS_DB_URL`의 `options`로 거는데 PgBouncer는 이 연결을 거절하고 `track_extra_parameters`로도 미적용
