@@ -168,6 +168,13 @@ atlas:
     mfa:
       # TOTP secret 암호화 키(base64 32 byte). 비어 있으면 MFA 등록이 실패한다.
       encryption-key: ${ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY:}
+  reconciliation:
+    scanner:
+      # 주문·결제·정산 읽기 전용 대조. 자금 이동과 provider 호출은 하지 않는다.
+      # 기본 false: 운영자가 명시적으로 켜고, ledger audit과 같은 주기로 점검한다.
+      enabled: ${ATLAS_RECONCILIATION_SCANNER_ENABLED:false}
+      initial-delay: ${ATLAS_RECONCILIATION_SCANNER_INITIAL_DELAY:PT1M}
+      poll-interval: ${ATLAS_RECONCILIATION_SCANNER_POLL_INTERVAL:PT5M}
   admission:
     expiry-poll-interval: PT1S
     expiry-sweep-batch-size: ${ATLAS_ADMISSION_EXPIRY_SWEEP_BATCH_SIZE:100}

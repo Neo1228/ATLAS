@@ -713,6 +713,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
   - 판정: 아직 승인 전이면 결제를 닫아 재고 예약과 캠페인 slot을 정리. 이미 capture가 확정됐으면 정상 결제로 귀결
   - 근거: [ADR-0047](02-decisions/adr/ADR-0047-abandoned-approval-deadline.md)
 - `NEEDS_REVIEW`는 `/api/internal/payment/recovery/needs-review?limit=20&offset=0`에서 조회. `/api/internal/payment/recovery/{recoveryJobId}/requeue`는 Idempotency-Key와 검토 사유가 필요하며 task당 최대 3회
+- 원장 드리프트 finding: scanner `atlas.reconciliation.scanner.enabled=true`일 때 `reconciliation_finding`에 OPEN 기록. 조회 `/api/internal/payment/recovery/reconciliation-findings?limit=20&offset=0`, 해결 `/api/internal/payment/recovery/reconciliation-findings/{findingId}/resolve`에 `{"note":"..."}`. 결제·정산 원장 자동 수정은 없음
 - id 보관 기간(ADR-0108, EXP-119)
   - 재시도: 처음 만든 `PayPal-Request-Id`로 다시 전송. 중복 흡수는 PayPal의 id 기억 기간뿐(환불 45일, Orders v2 주문 생성, authorize 6시간)
   - 다중 인스턴스: 같은 결제의 capture가 같은 id로 두 번 나갈 가능성(EXP-118: 요청 id 100개에 110~126건)
