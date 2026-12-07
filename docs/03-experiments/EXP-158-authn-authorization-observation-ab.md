@@ -1,13 +1,13 @@
 # EXP-158: authn/authz observation A/B
 
-- 상태: △ 토글 검증 완료, 성능 A/B는 호스트 오염으로 판정 보류
+- 상태: △ clean 1쌍 확보, n=1; 기본값 유지
 - 날짜: 2026-12-07
 - 관련:
-  - [#1086](https://github.com/Neo1228/ATLAS/issues/1086)
+  - [#1086](https://github.com/Neo1228/ATLAS/issues/1086), [#1090](https://github.com/Neo1228/ATLAS/issues/1090)
   - [EXP-157](EXP-157-hot-sku-multi-sku-jfr.md), [EXP-148](EXP-148-hot-sku-cpu-profile.md), [EXP-156](EXP-156-hot-sku-multi-sku-gate.md)
   - [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
-**결론: 토글은 동작한다. OFF 팔의 Micrometer 스택 존재가 10.05%에서 6.46%로 3.59pp 줄었다. 그러나 두 팔의 처리량 차이는 호스트 load와 다른 Docker 프로젝트 때문에 observation 효과로 귀속할 수 없다. 기본값은 authn/authz 관측 유지로 둔다.**
+**결론: 토글은 동작한다. clean 교차 1쌍에서 완료 차이는 0.1%로 같고, OFF p95는 361.2ms에서 27.6ms로 줄었지만 p99는 1,762.5ms와 1,852.4ms로 차이가 없다. n=1이라 p95 개선을 확정하지 않고 기본값은 authn/authz 관측 유지로 둔다.**
 
 ## 문제
 
@@ -30,7 +30,23 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 - 측정 잠금 `measure-lock.sh` 단독 실행
 - JFR 100초, `jdk.ExecutionSample`
 
-## 결과
+## clean 재시도 (JFR=0)
+
+- 2026-12-07 19:58~20:01, 교차 순서 ON → OFF → OFF → ON
+- 앞 두 팔만 clean window. 뒤 두 팔은 `aiops-*` Docker 재시작과 load1 11~33으로 제외
+- `SECURITY_OBSERVATIONS=true|false`, `SKUS=10`, 총 재고 1,000, 2,000/s, 60초, 2 generator, async submit false
+
+| 팔 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| ON | true | 4.20→4.19 | 1,943.8 | 2.8% | 361.2 | 1,762.5 | 82.9/179.6 | 5.1/11.6 | 25.8/33.3 |
+| OFF | false | 3.79→5.39 | 1,941.3 | 2.9% | 27.6 | 1,852.4 | 84.1/125.5 | 6.0/17.9 | 35.6/62.7 |
+
+- 완료 차이 0.1%, dropped 차이 0.1pp. 처리량 개선 0
+- p95 333.6ms 감소, p99 89.9ms 증가, 앱 CPU 평균 1.2pp 증가·최대 54.1pp 감소
+- 재고 불변식: 두 팔 모두 `available=0`, `reserved=1,000`, `claimed=0`, Hikari timeout 0
+- 뒤 두 팔은 제외: OFF 1,914.0/s, 앱 CPU 최대 415.4%; ON 887.1/s, 앱 CPU 최대 447.7%
+
+## 탐색 결과 (오염)
 
 | 팔 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 | Hikari timeout | nonterminal |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -61,10 +77,13 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 
 - 토글 정상 동작: 시작 로그 `enabled=false`와 Micrometer 감소 일치
 - authn/authz 관측 제거: 스택 3.59pp 감소, 처리량, CPU, p99 개선 입증 실패
-- 성능 차이: 호스트 오염·실행 순서 지배; OFF 느림의 관측 비용 해석 제외
-- 기본값 `true` 유지: 인증·인가 관측의 운영 진단 가치, 제거 이득 근거 0
+- clean 1쌍: 완료·p99 차이 0, p95 333.6ms 감소, 앱 CPU 최대 54.1pp 감소; n=1
+- p95 개선은 후보이나 두 번째 반복이 오염돼 재현 미확인
+- 기본값 `true` 유지: 인증·인가 관측의 운영 진단 가치, clean 반복 전 제거 근거 부족
 
-## GUI 캡처
+## GUI 캡처 (오염 window)
+
+- 아래 이미지: 토글·프로파일 분포 증거, clean 성능 창 캡처 아님
 
 - Docker `grafana/pyroscope:1.17.0`, Docker `mcr.microsoft.com/playwright:v1.50.0-noble`
 - JFR `jdk.ExecutionSample`을 5초 구간 folded로 변환해 `/ingest?format=folded`로 적재
