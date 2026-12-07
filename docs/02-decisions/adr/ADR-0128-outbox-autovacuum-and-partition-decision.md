@@ -49,11 +49,14 @@ T5는 1,000 outbox writes/s 가정에서 이벤트 49.3GiB, 감사 29.6GiB, 7일
 - 알림 outbox 지표: `atlas.account.notification.outbox.dead_tuples`, `live_tuples`, `dead_live_ratio`
 - 처리 결과 비율: `atlas.account.notification.outcomes{outcome=...}`(sent, rescheduled, failed 등)
 - 위 지표는 DDL·autovacuum 설정 변경 없이 배포 환경의 10분 window 판단에 사용
-- 이 계측만으로 autovacuum·파티션 도입 0건. dead/live 3개 연속 표본 0.2 초과와 reschedule 비율 확인 전 DDL 0건
+- gate 정의: 서로 인접한 10분 window 3개(총 30분)의 dead/live 시간평균이 모두 0.2 초과, reschedule 비율은 같은 세 window에서 기록
+- 구현: `observability/alerts.yml`의 `notification-outbox-operational-gate` group, `grafana/dashboards/atlas-outbox-gate.json`
+- 이 계측만으로 autovacuum·파티션 도입 0건. gate 충족과 reschedule 비율 확인 전 DDL 0건
 
 ## 재검토 조건
 
-- 알림 outbox: 운영 10분 window에서 dead/live가 3개 연속 표본 0.2를 넘고 reschedule 비율이 함께 확인되면, 알림 테이블만 `scale_factor=0.02`로 측정. 전역 설정과 fillfactor 동시 변경 금지
+- 알림 outbox: 인접한 운영 10분 window 3개의 dead/live 시간평균이 모두 0.2를 넘고 reschedule 비율이 함께 확인되면, 알림 테이블만 `scale_factor=0.02`로 측정. 전역 설정과 fillfactor 동시 변경 금지
+- gate 표본: `attempts30m >= 30`, `poll_failure=0`, metrics age `< 120s`일 때만 판정. worker 비활성·poll 실패 window는 판정 제외
 - 파티션: 운영 쓰기량이 T5 투영에 근접하고, 7일 재생을 유지한 채 detach·DROP 주기를 정하는 ADR-0067과 ADR-0102 개정이 먼저 확정되면 재검토
 - 재검토 전 migration과 autovacuum 설정 추가 0건
 
