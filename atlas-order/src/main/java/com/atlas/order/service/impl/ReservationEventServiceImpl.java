@@ -1,6 +1,7 @@
 package com.atlas.order.service.impl;
 
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
+import com.atlas.order.persistence.projection.QuarantinedReservationEvent;
 import com.atlas.order.persistence.projection.ReservationEvent;
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.service.ReservationEventPublisher;
@@ -77,6 +78,27 @@ public class ReservationEventServiceImpl implements ReservationEventService {
     private static ReservationEvent toProjection(ReservationWorkflowResponse.ReservationEvent event) {
         return new ReservationEvent(event.eventSeq(), event.txId(), event.workflowId(), event.orderId(),
                 event.aggregateVersion(), event.eventType(), event.lastErrorCode(), event.occurredAt());
+    }
+
+    @Override
+    public ReservationWorkflowResponse.QuarantinedEvent quarantineNext(String actor, String reason) {
+        QuarantinedReservationEvent row = repository.quarantineNext(RELAY_GROUP, actor, reason)
+                .orElseThrow(() -> new IllegalStateException("Relay has no next event or its lease is active"));
+        return new ReservationWorkflowResponse.QuarantinedEvent(
+                toResponse(row.event()), row.actor(), row.reason(), row.quarantinedAt());
+    }
+
+    @Override
+    public List<ReservationWorkflowResponse.QuarantinedEvent> quarantined(int limit) {
+        return repository.readQuarantine(limit).stream()
+                .map(row -> new ReservationWorkflowResponse.QuarantinedEvent(
+                        toResponse(row.event()), row.actor(), row.reason(), row.quarantinedAt()))
+                .toList();
+    }
+
+    @Override
+    public long quarantinedCount() {
+        return repository.quarantineCount();
     }
 
     @Override

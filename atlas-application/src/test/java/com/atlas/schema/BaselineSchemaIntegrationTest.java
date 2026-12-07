@@ -91,6 +91,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(tableExists(jdbc, "order_inventory_restock")).isTrue();
         assertThat(tableExists(jdbc, "order_inventory_restock_item")).isTrue();
         assertThat(tableExists(jdbc, "order_inventory_event")).isTrue();
+        assertThat(tableExists(jdbc, "order_inventory_event_quarantine")).isTrue();
         assertThat(tableExists(jdbc, "seller_payout_profile")).isTrue();
         assertThat(tableExists(jdbc, "seller_payout_profile_action")).isTrue();
         assertThat(tableExists(jdbc, "settlement_refund_reservation")).isTrue();
@@ -110,7 +111,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
-                Integer.class, schema)).isEqualTo(87); // 애플리케이션 테이블 86개(V5·V9·V10·V14·V16, V22 payment_attempt claim, V23 reconciliation checkpoint, V27 reservation webhook outbox 포함)와 Flyway 이력 테이블
+                Integer.class, schema)).isEqualTo(88); // 애플리케이션 테이블 87개(V5·V9·V10·V14·V16, V22 payment_attempt claim, V23 reconciliation checkpoint, V27 reservation webhook outbox, V31 event quarantine 포함)와 Flyway 이력 테이블
     }
 
     @Test

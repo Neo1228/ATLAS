@@ -1,10 +1,12 @@
 package com.atlas.order.repository;
 
+import com.atlas.order.persistence.projection.QuarantinedReservationEvent;
 import com.atlas.order.persistence.projection.ReservationEvent;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -32,6 +34,80 @@ public class ReservationEventRepository {
 
     public ReservationEventRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /**
+     * relay가 멈춘 cursor의 다음 이벤트 하나를 격리하고 cursor를 그 이벤트로 전진한다.
+     * relay lease가 살아 있으면 아무것도 하지 않는다. 운영자가 명시적으로 승인한 skip이다.
+     */
+    @Transactional
+    public Optional<QuarantinedReservationEvent> quarantineNext(String consumerGroup,
+            String actor, String reason) {
+        validate(consumerGroup, 1);
+        if (actor == null || actor.isBlank() || actor.length() > 128
+                || reason == null || reason.isBlank() || reason.length() > 500) {
+            throw new IllegalArgumentException("Quarantine actor and reason are required");
+        }
+        List<QuarantinedReservationEvent> rows = jdbc.query("""
+                WITH cursor AS (
+                    SELECT last_tx_id, last_event_seq, lease_until
+                    FROM order_inventory_event_cursor
+                    WHERE consumer_group = ?
+                    FOR UPDATE
+                ), next AS (
+                    SELECT e.event_seq, e.tx_id, e.workflow_id, e.order_id, e.aggregate_version,
+                           e.event_type, e.last_error_code, e.occurred_at
+                    FROM order_inventory_event e, cursor c
+                    WHERE (c.lease_until IS NULL OR c.lease_until < clock_timestamp())
+                      AND e.tx_id < pg_snapshot_xmin(pg_current_snapshot())
+                      AND (e.tx_id, e.event_seq) > (c.last_tx_id, c.last_event_seq)
+                    ORDER BY e.tx_id, e.event_seq
+                    LIMIT 1
+                ), inserted AS (
+                    INSERT INTO order_inventory_event_quarantine
+                        (event_seq, tx_id, workflow_id, order_id, aggregate_version, event_type,
+                         last_error_code, occurred_at, actor, reason, quarantined_at, payload)
+                    SELECT n.event_seq, n.tx_id, n.workflow_id, n.order_id, n.aggregate_version,
+                           n.event_type, n.last_error_code, n.occurred_at, ?, ?, clock_timestamp(), to_jsonb(n)
+                    FROM next n
+                    RETURNING event_seq, tx_id, workflow_id, order_id, aggregate_version, event_type,
+                              last_error_code, occurred_at, actor, reason, quarantined_at
+                ), moved AS (
+                    UPDATE order_inventory_event_cursor c
+                    SET last_tx_id = n.tx_id, last_event_seq = n.event_seq, updated_at = clock_timestamp()
+                    FROM next n
+                    WHERE c.consumer_group = ?
+                    RETURNING c.last_event_seq
+                )
+                SELECT i.event_seq, CAST(i.tx_id AS text) AS tx_id, i.workflow_id, i.order_id,
+                       i.aggregate_version, i.event_type, i.last_error_code, i.occurred_at,
+                       i.actor, i.reason, i.quarantined_at
+                FROM inserted i JOIN moved m ON true
+                """, (resultSet, rowNum) -> new QuarantinedReservationEvent(
+                mapEvent(resultSet, rowNum), resultSet.getString("actor"), resultSet.getString("reason"),
+                resultSet.getTimestamp("quarantined_at").toInstant()),
+                consumerGroup, actor, reason, consumerGroup);
+        return rows.stream().findFirst();
+    }
+
+    @Transactional(readOnly = true)
+    public List<QuarantinedReservationEvent> readQuarantine(int limit) {
+        if (limit < 1 || limit > 100) throw new IllegalArgumentException("Limit must be between 1 and 100");
+        return jdbc.query("""
+                SELECT event_seq, CAST(tx_id AS text) AS tx_id, workflow_id, order_id, aggregate_version,
+                       event_type, last_error_code, occurred_at, actor, reason, quarantined_at
+                FROM order_inventory_event_quarantine
+                ORDER BY quarantined_at DESC, event_seq DESC
+                LIMIT ?
+                """, (resultSet, rowNum) -> new QuarantinedReservationEvent(
+                mapEvent(resultSet, rowNum), resultSet.getString("actor"), resultSet.getString("reason"),
+                resultSet.getTimestamp("quarantined_at").toInstant()), limit);
+    }
+
+    @Transactional(readOnly = true)
+    public long quarantineCount() {
+        Long count = jdbc.queryForObject("SELECT count(*) FROM order_inventory_event_quarantine", Long.class);
+        return count == null ? 0 : count;
     }
 
     /** cursor 뒤의 이벤트 중 horizon 아래에 있는 것만 최대 limit건 반환한다. cursor는 옮기지 않는다. */
