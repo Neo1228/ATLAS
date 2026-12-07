@@ -146,7 +146,7 @@ EXP-156의 SKU 10개 팔은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 2
 - `exp157-pyro-table.png`: 3840×1576, sha256 `d34dd8bcb16bfd49060f5abc64eeb1026e66c511dc4ba010ac6da5a5f074f6ab`
 - `exp157-pyro-class-flame.png`: 3840×1680, sha256 `1a6d06cdb08e55b8db7e31dbf49163046176ba6e557517836118d2b4b1974640`
 - `app.jfr`: 11 MB, sha256 `22f69a0af4223609f0109793a963ce222588d2257e5ed627b12ab2ad9b165142`
-- 캡처 시각: 2026-12-07 16:42 KST. 원자료와 스크린샷은 저장소 밖 `.local/exp157-gui/`에 보관
+- 캡처 시각: 2026-12-07 16:42 KST. 원자료와 스크린샷은 저장소 밖 측정 디렉터리에 보관
 
 ## 한계
 
