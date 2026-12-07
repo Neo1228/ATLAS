@@ -9,10 +9,19 @@ class SecurityObservationConfigurationTest {
 
     @Test
     void disablesFilterChainRequestObservationsButKeepsAuthenticationAndAuthorization() {
-        SecurityObservationSettings settings = new SecurityObservationConfiguration().securityObservationSettings();
+        SecurityObservationSettings settings = new SecurityObservationConfiguration(true).securityObservationSettings();
 
         assertThat(settings.shouldObserveRequests()).isFalse();
         assertThat(settings.shouldObserveAuthentications()).isTrue();
         assertThat(settings.shouldObserveAuthorizations()).isTrue();
+    }
+
+    @Test
+    void disablesAuthenticationAndAuthorizationObservationsWhenConfigured() {
+        SecurityObservationSettings settings = new SecurityObservationConfiguration(false).securityObservationSettings();
+
+        assertThat(settings.shouldObserveRequests()).isFalse();
+        assertThat(settings.shouldObserveAuthentications()).isFalse();
+        assertThat(settings.shouldObserveAuthorizations()).isFalse();
     }
 }
