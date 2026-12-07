@@ -745,12 +745,18 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
   - 값: Tomcat 최대 스레드(40)보다 작은 20~30
   - 지표: `atlas.payment.paypal.bulkhead.rejected`
   - 근거: [ADR-0098](02-decisions/adr/ADR-0098-paypal-call-bulkhead-opt-in.md), [EXP-108](03-experiments/EXP-108-dependency-slowness-thread-saturation.md)
-- 위치 서비스 호출 동시 상한(옵트인): `ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_BULKHEAD_MAX_CONCURRENT_CALLS`(`atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`, 기본 `0` = 상한 없음)
-  - 동작: 요청 스레드와 복구 worker가 위치 서비스 응답을 기다리며 동시에 결속 가능한 호출 수를 공유 제한. 넘는 호출은 전송 전에 `RETRYABLE_UNKNOWN`(`INVENTORY_BUSY`)으로 거절(시간 초과와 같은 경로, 같은 멱등 키 재시도로 수렴)
+- 위치 서비스 cell 격리(옵트인): `ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_BULKHEAD_MAX_CONCURRENT_CALLS`(`atlas.order-inventory-reservation.bulkhead.max-concurrent-calls`, 기본 `0` = 상한 없음)
+  - 동작: `locationId`별 permit
+  - 공유: 요청 스레드와 복구 worker가 같은 cell의 permit을 공유, 느린 cell 하나의 다른 cell permit 소진 0
+  - 거절: 넘는 호출은 전송 전에 `RETRYABLE_UNKNOWN`(`INVENTORY_BUSY`)으로 거절
   - 포함: 예약 조회/예약/취소/claim/release/restore/restock 호출
-  - 값: `평상시 도착률 × 평균 지연의 1.5배` 이상, Tomcat 최대 스레드(40)보다 작게
-  - 지표: `atlas.inventory.location.bulkhead.rejected`
-  - 근거: [ADR-0099](02-decisions/adr/ADR-0099-location-call-bulkhead-opt-in.md), [EXP-109](03-experiments/EXP-109-resilience-reapproach.md)
+  - 값: cell별 `평상시 도착률 × 평균 지연의 1.5배` 이상, Tomcat 최대 스레드(40)보다 작게
+  - circuit(옵트인): `ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_CIRCUIT_ENABLED`(기본 false), `...FAILURE_THRESHOLD`(3), `...OPEN_DURATION`(PT10S)
+  - circuit 동작: 연속 `RETRYABLE_UNKNOWN` 뒤 open, cooldown 뒤 probe 1회
+  - 지표: `atlas.inventory.location.bulkhead.rejected{location}`, `atlas.inventory.location.circuit.rejected{location}`, `atlas.inventory.location.circuit.open{location}`, `atlas.inventory.location.calls{location,outcome}`
+  - 경계: cell circuit은 로컬 row lock·예약 정본 변경 0건
+  - 경계: 거절은 기존 멱등 키 재시도 경로로 수렴, cell 간 transaction 0건
+  - 근거: [ADR-0099](02-decisions/adr/ADR-0099-location-call-bulkhead-opt-in.md), [ADR-0142](02-decisions/adr/ADR-0142-location-cell-isolation.md), [EXP-109](03-experiments/EXP-109-resilience-reapproach.md)
 - 지표 prefix: `atlas.payment.recovery.*`
   - status별 backlog
   - stage별 `work_stage`+`status` backlog와 `oldest_due_age_seconds`

@@ -5,9 +5,9 @@ import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.order.exception.LocationClientException;
 import com.atlas.order.model.RemoteReservationStatus;
 import com.atlas.order.service.LocationClient;
-import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -35,7 +35,7 @@ public class HttpLocationClient implements LocationClient {
     private final String serviceToken;
     private final Duration connectTimeout;
     private final Duration readTimeout;
-    private final LocationCallBulkhead bulkhead;
+    private final LocationCellGuard cellGuard;
 
     public HttpLocationClient(RestClient.Builder builder,
             @Value("${atlas.order-inventory-reservation.location-endpoints:}") String endpointConfiguration,
@@ -43,11 +43,13 @@ public class HttpLocationClient implements LocationClient {
             @Value("${atlas.order-inventory-reservation.connect-timeout:250ms}") Duration connectTimeout,
             @Value("${atlas.order-inventory-reservation.read-timeout:PT2S}") Duration readTimeout,
             @Value("${atlas.order-inventory-reservation.bulkhead.max-concurrent-calls:0}") int maxConcurrentCalls,
+            @Value("${atlas.order-inventory-reservation.circuit-breaker.enabled:false}") boolean circuitEnabled,
+            @Value("${atlas.order-inventory-reservation.circuit-breaker.failure-threshold:3}") int failureThreshold,
+            @Value("${atlas.order-inventory-reservation.circuit-breaker.open-duration:PT10S}") Duration openDuration,
+            Clock clock,
             MeterRegistry meters) {
-        Counter rejected = Counter.builder("atlas.inventory.location.bulkhead.rejected")
-                .description("위치 서비스 호출 상한 초과로 보내기 전에 거절한 요청 스레드 호출 수")
-                .register(meters);
-        this.bulkhead = new LocationCallBulkhead(maxConcurrentCalls, rejected::increment);
+        this.cellGuard = new LocationCellGuard(maxConcurrentCalls, circuitEnabled, failureThreshold, openDuration,
+                clock, meters);
         this.builder = builder;
         this.endpoints = parseEndpoints(endpointConfiguration);
         this.serviceToken = serviceToken;
@@ -65,7 +67,7 @@ public class HttpLocationClient implements LocationClient {
         ReserveRequest request = new ReserveRequest(orderId,
                 items.stream().map(item -> new RequestItem(item.sellerId(), item.skuId(), item.quantity())).toList());
         try {
-            InventoryResponse response = guarded(() -> client(fulfillmentLocationId).post()
+            InventoryResponse response = guarded(fulfillmentLocationId, () -> client(fulfillmentLocationId).post()
                     .uri("/internal/v1/fulfillment-locations/{locationId}/reservations", fulfillmentLocationId)
                     .header("Idempotency-Key", idempotencyKey)
                     .body(request)
@@ -91,7 +93,7 @@ public class HttpLocationClient implements LocationClient {
     @Override
     public void cancel(UUID fulfillmentLocationId, UUID orderId, String idempotencyKey) {
         try {
-            guarded(() -> client(fulfillmentLocationId).post()
+            guarded(fulfillmentLocationId, () -> client(fulfillmentLocationId).post()
                     .uri("/internal/v1/fulfillment-locations/{locationId}/reservations/cancel", fulfillmentLocationId)
                     .header("Idempotency-Key", idempotencyKey)
                     .body(new CancellationRequest(orderId))
@@ -131,7 +133,7 @@ public class HttpLocationClient implements LocationClient {
         RestockRequest request = new RestockRequest(
                 items.stream().map(item -> new RequestItem(item.sellerId(), item.skuId(), item.quantity())).toList());
         try {
-            InventoryResponse response = guarded(() -> client(fulfillmentLocationId).post()
+            InventoryResponse response = guarded(fulfillmentLocationId, () -> client(fulfillmentLocationId).post()
                     .uri("/internal/v1/fulfillment-locations/{locationId}/reservations/{reservationId}/restock",
                             fulfillmentLocationId, reservationId)
                     .header("Idempotency-Key", restockKey)
@@ -155,7 +157,7 @@ public class HttpLocationClient implements LocationClient {
     @Override
     public long availableStock(UUID fulfillmentLocationId, UUID sellerId, String skuId) {
         try {
-            StockResponse response = guarded(() -> client(fulfillmentLocationId).get()
+            StockResponse response = guarded(fulfillmentLocationId, () -> client(fulfillmentLocationId).get()
                     .uri("/internal/v1/fulfillment-locations/{locationId}/availability/{sellerId}/{skuId}",
                             fulfillmentLocationId, sellerId, skuId)
                     .retrieve()
@@ -177,7 +179,7 @@ public class HttpLocationClient implements LocationClient {
     private ReservationWorkflowResponse.RemoteReservation transition(UUID fulfillmentLocationId, UUID reservationId,
             String operation, Set<RemoteReservationStatus> acceptedStates) {
         try {
-            InventoryResponse response = guarded(() -> client(fulfillmentLocationId).post()
+            InventoryResponse response = guarded(fulfillmentLocationId, () -> client(fulfillmentLocationId).post()
                     .uri("/internal/v1/fulfillment-locations/{locationId}/reservations/{reservationId}/{operation}",
                             fulfillmentLocationId, reservationId, operation)
                     .retrieve()
@@ -206,8 +208,8 @@ public class HttpLocationClient implements LocationClient {
     }
 
     /** 요청 스레드의 동시 호출 상한 안에서 호출한다(기본은 상한 없음). */
-    private <T> T guarded(Supplier<T> call) {
-        return bulkhead.call(call);
+    private <T> T guarded(UUID fulfillmentLocationId, Supplier<T> call) {
+        return cellGuard.call(fulfillmentLocationId, call);
     }
 
     private RestClient client(UUID fulfillmentLocationId) {

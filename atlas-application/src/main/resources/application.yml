@@ -376,9 +376,15 @@ atlas:
     bulkhead:
       # virtual threads에서 요청 동시성을 DB pool 앞에서 제한한다. 0이면 비활성.
       max-concurrent: ${ATLAS_INTERNAL_RESERVATION_MAX_CONCURRENT:0}
-      # 요청·복구 worker가 공유하는 location HTTP 동시 호출 상한. 0이면 비활성.
+      # location cell 하나의 HTTP 동시 호출 상한. 0이면 비활성. 느린 cell 하나가 다른 cell의 permit을
+      # 소진하지 않도록 locationId별로 센다.
       max-concurrent-calls: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_BULKHEAD_MAX_CONCURRENT_CALLS:0}
       wait: ${ATLAS_INTERNAL_RESERVATION_BULKHEAD_WAIT:PT0.5S}
+    circuit-breaker:
+      # cell 장애가 반복될 때 죽은 cell 호출을 잠시 건너뛴다. ADR-0099의 운영 게이트에 따라 기본 off.
+      enabled: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_CIRCUIT_ENABLED:false}
+      failure-threshold: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_CIRCUIT_FAILURE_THRESHOLD:3}
+      open-duration: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_CIRCUIT_OPEN_DURATION:PT10S}
     admission-gate:
       # gate 장애를 202 통과로 바꾸지 않고 503/retry로 거절한다. 명시적으로 true인 경우에만 fail-open.
       fail-open: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:false}

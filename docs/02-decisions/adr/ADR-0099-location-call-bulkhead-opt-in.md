@@ -109,3 +109,11 @@
 - 운영 위치 지연, 다중 인스턴스: `설계상 제외`, 가짜 서비스, 단일 호스트 범위
 - EXP-108 20/s 칸: `추가 검증`
 - 사용자 승인: `운영 게이트`, 승인 전 기본값 0 유지
+
+## 후속 변경 (ADR-0142)
+
+- 구현 class: `LocationCallBulkhead` → `LocationCellGuard`
+- 상한 단위: 전체 location 공유 → `locationId`별 분리
+- 같은 설정 `max-concurrent-calls`를 cell별 상한으로 해석
+- 계수기 이름 `atlas.inventory.location.bulkhead.rejected` 유지, `location` tag 추가
+- cell circuit breaker는 별도 옵트인이며 기본 off: [ADR-0142](ADR-0142-location-cell-isolation.md)
