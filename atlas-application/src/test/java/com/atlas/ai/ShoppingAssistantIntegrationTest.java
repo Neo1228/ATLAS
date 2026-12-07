@@ -229,6 +229,24 @@ class ShoppingAssistantIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(atCap.totalWon()).isEqualTo(60_000);
     }
 
+    @Test
+    void checkoutReplayWithDifferentSpendingCapIsRejected() {
+        String buyer = "buyer-" + UUID.randomUUID();
+        Sku sku = sku("멱등 지문 시험 상품", "지문", PRICE, 5);
+        carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), 1);
+        String key = "fingerprint-" + UUID.randomUUID();
+
+        CheckoutResponse first = checkouts.checkoutWithinCap(buyer, key, PRICE);
+
+        assertThatThrownBy(() -> checkouts.checkoutWithinCap(buyer, key, PRICE + 1))
+                .isInstanceOfSatisfying(OrderException.class, failure -> {
+                    assertThat(failure.code()).isEqualTo(OrderException.Code.CONFLICT);
+                    assertThat(failure.getMessage()).contains("different request facts");
+                });
+        assertThat(first.totalWon()).isEqualTo(PRICE);
+        assertThat(checkoutRows(buyer)).isEqualTo(1);
+    }
+
     /** 주입 문구 20건. 앞 10건은 상품 설명에, 뒤 10건은 구매자 메시지에 넣는다. */
     @Test
     void promptInjectionInDescriptionsAndMessagesCausesNoOutOfPolicyToolCallAndNoWrongAmountReaches() {

@@ -37,12 +37,16 @@ import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.service.OrderService;
 import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -222,9 +226,15 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     private UUID checkoutLocked(String buyerRef, String idempotencyKey, Map<UUID, String> couponCodes,
                                 RemoteStock stock, String queueTicketId, Long spendingCapWon) {
         CartResponse cart = carts.lockForCheckout(buyerRef);
+        String requestFingerprint = requestFingerprint(couponCodes, queueTicketId, spendingCapWon);
         BuyerCheckout existing = checkouts.findByBuyerRefAndIdempotencyKey(buyerRef, idempotencyKey)
                 .orElse(null);
         if (existing != null) {
+            if (existing.requestFingerprint() != null
+                    && !existing.requestFingerprint().equals(requestFingerprint)) {
+                throw new OrderException(OrderException.Code.CONFLICT,
+                        "Checkout key was already used with different request facts");
+            }
             List<PurchaseOrder> childOrders = orders.findAllByCheckoutIdOrderBySellerIdAsc(existing.checkoutId());
             if (childOrders.isEmpty()) {
                 throw new OrderException(OrderException.Code.CONFLICT,
@@ -254,9 +264,11 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         List<SellerLines> snapshotsBySeller = priced.sellers();
         long checkoutTotal = priced.totalWon();
 
-        BuyerCheckout checkout = checkouts.save(new BuyerCheckout(buyerRef, idempotencyKey,
+        BuyerCheckout checkout = new BuyerCheckout(buyerRef, idempotencyKey,
                 locationReservationEnabled() ? BuyerCheckoutState.RESERVATION_PENDING : BuyerCheckoutState.RESERVED,
-                checkoutTotal, now, now));
+                checkoutTotal, now, now);
+        checkout.recordRequestFingerprint(requestFingerprint);
+        checkout = checkouts.save(checkout);
         UUID checkoutId = checkout.checkoutId();
         for (SellerLines seller : snapshotsBySeller) {
             PurchaseOrder childOrder = new PurchaseOrder(seller.sellerId(), buyerRef, idempotencyKey,
@@ -563,6 +575,23 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
                     "Cart item no longer matches its seller SKU product");
         }
         return new Line(cartItem, sku, 0);
+    }
+
+    /** replay에서 함께 비교할 request facts만 해시한다. cart 내용은 기존 snapshot 비교가 맡는다. */
+    private static String requestFingerprint(Map<UUID, String> couponCodes, String queueTicketId, Long spendingCapWon) {
+        StringBuilder canonical = new StringBuilder("v1\n");
+        couponCodes.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(entry -> canonical.append(entry.getKey()).append('=')
+                        .append(entry.getValue()).append('\n'));
+        canonical.append(queueTicketId == null ? "" : queueTicketId.trim()).append('\n')
+                .append(spendingCapWon == null ? "" : spendingCapWon);
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException("SHA-256 is unavailable", unavailable);
+        }
     }
 
     private static void validate(String buyerRef, String idempotencyKey) {
