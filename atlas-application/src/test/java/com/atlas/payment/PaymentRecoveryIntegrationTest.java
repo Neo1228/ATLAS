@@ -10,6 +10,7 @@ import com.atlas.payment.dto.response.PaymentRecoveryResponse;
 import com.atlas.application.exception.ApplicationException.Code;
 import com.atlas.application.exception.ApplicationException;
 import com.atlas.application.service.PaymentRecoveryOperatorService;
+import com.atlas.application.service.ReconciliationFindingService;
 import com.atlas.payment.model.PaymentRecoveryJobStatus;
 import com.atlas.payment.model.PaymentRecoveryOperationType;
 import com.atlas.payment.service.PaymentRecoveryService;
@@ -49,6 +50,8 @@ class PaymentRecoveryIntegrationTest {
     @Autowired
     private PaymentRecoveryOperatorService operator;
     @Autowired
+    private ReconciliationFindingService findings;
+    @Autowired
     private MockMvc mockMvc;
 
     @DynamicPropertySource
@@ -72,6 +75,7 @@ class PaymentRecoveryIntegrationTest {
         jdbc.update("DELETE FROM payment_recovery_job");
         jdbc.update("DELETE FROM payment_refund_operation");
         jdbc.update("DELETE FROM payment_attempt");
+        jdbc.update("DELETE FROM reconciliation_finding");
     }
 
     @Test
@@ -81,6 +85,32 @@ class PaymentRecoveryIntegrationTest {
         mockMvc.perform(get("/api/internal/payment/recovery/needs-review")
                         .with(httpBasic("recovery-operator", "local-test-operator-secret-at-least-32-characters")))
                 .andExpect(status().isOk());
+        mockMvc.perform(get("/api/internal/payment/recovery/reconciliation-findings")
+                        .with(httpBasic("recovery-operator", "local-test-operator-secret-at-least-32-characters")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void reconciliationScannerCreatesAnOpenFindingAndReopensAfterAResolvedDriftIsDetectedAgain() {
+        UUID attemptId = createAttempt();
+        jdbc.update("UPDATE payment_attempt SET state = 'CAPTURED' WHERE attempt_id = ?", attemptId);
+
+        assertThat(findings.scan()).isPositive();
+        var open = findings.list(100, 0).items().stream()
+                .filter(item -> item.sourceId().equals(attemptId.toString()))
+                .findFirst().orElseThrow();
+        assertThat(open.check()).isEqualTo("CAPTURE_WITHOUT_SETTLEMENT_JOURNAL");
+        assertThat(open.status()).isEqualTo("OPEN");
+
+        findings.resolve(open.findingId(), "operator-7", "reviewed missing capture journal");
+        assertThat(findings.list(100, 0).items().stream()
+                .filter(item -> item.findingId().equals(open.findingId()))
+                .findFirst().orElseThrow().status()).isEqualTo("RESOLVED");
+
+        findings.scan();
+        assertThat(findings.list(100, 0).items().stream()
+                .filter(item -> item.findingId().equals(open.findingId()))
+                .findFirst().orElseThrow().status()).isEqualTo("OPEN");
     }
 
     @Test
