@@ -1,6 +1,7 @@
 package com.atlas.ai.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.ai.dto.request.ChatCompletionRequest;
 import com.atlas.ai.service.ChatCompletionService;
@@ -58,6 +59,16 @@ class LlmConfigurationTest {
                 .message().content()).isEqualTo("fallback");
         assertThat(primary.getRequestCount()).isEqualTo(1);
         assertThat(fallback.getRequestCount()).isEqualTo(1);
+    }
+
+    @Test
+    void duplicateProviderNamesAreRejected() {
+        assertThatThrownBy(() -> new LlmProperties(true, true, "", "", "",
+                Duration.ofSeconds(1), Duration.ofSeconds(2), 1, Duration.ZERO,
+                List.of(new LlmProperties.Provider("same", "http://a/v1", "", "m", null, null),
+                        new LlmProperties.Provider("same", "http://b/v1", "", "m", null, null))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("duplicate atlas.llm.providers name");
     }
 
     @Test

@@ -28,6 +28,7 @@
 - 응답 시간 초과: failover 제외, 기존과 같은 `TIMEOUT`
 - Anthropic Messages, Google Gemini generateContent 같은 비호환 API: 목록 제외; 필요 시 별도 adapter·계약
 - 기존 `ATLAS_LLM_BASE_URL`, `ATLAS_LLM_MODEL`, `ATLAS_LLM_API_KEY` 단일 설정 유지
+- 호출 시도, 지연, failover는 Micrometer `atlas.llm.provider.*`로 기록, provider 이름 중복은 기동 실패
 
 ## 대안
 

@@ -33,9 +33,15 @@ import tools.jackson.databind.ObjectMapper;
 public class OpenAiChatClient {
     private final RestClient client;
     private final ObjectMapper mapper;
+    private final String name;
     private final String model;
 
     public OpenAiChatClient(RestClient.Builder builder, ObjectMapper mapper, String baseUrl, String apiKey,
+                            String model, Duration connectTimeout, Duration readTimeout) {
+        this("legacy", builder, mapper, baseUrl, apiKey, model, connectTimeout, readTimeout);
+    }
+
+    public OpenAiChatClient(String name, RestClient.Builder builder, ObjectMapper mapper, String baseUrl, String apiKey,
                             String model, Duration connectTimeout, Duration readTimeout) {
         HttpClient http = HttpClient.newBuilder().connectTimeout(connectTimeout).build();
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
@@ -46,7 +52,12 @@ public class OpenAiChatClient {
         }
         this.client = configured.build();
         this.mapper = Objects.requireNonNull(mapper);
+        this.name = Objects.requireNonNull(name);
         this.model = Objects.requireNonNull(model);
+    }
+
+    public String name() {
+        return name;
     }
 
     /** 재시도해도 되는 실패는 {@code UNAVAILABLE}, 아니면 다른 코드로 던진다. */
