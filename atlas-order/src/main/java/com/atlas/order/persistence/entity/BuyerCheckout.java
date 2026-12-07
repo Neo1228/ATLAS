@@ -47,6 +47,10 @@ public class BuyerCheckout {
     @Column(name = "cancellation_requested_at")
     private Instant cancellationRequestedAt;
 
+    /** 같은 buyer/key의 request facts(coupon, queue ticket, spending cap) 지문. 과거 행은 null이다. */
+    @Column(name = "request_fingerprint", length = 64)
+    private String requestFingerprint;
+
     protected BuyerCheckout() {
     }
 
@@ -97,6 +101,14 @@ public class BuyerCheckout {
 
     public Instant cancellationRequestedAt() {
         return cancellationRequestedAt;
+    }
+
+    public String requestFingerprint() {
+        return requestFingerprint;
+    }
+
+    public void recordRequestFingerprint(String requestFingerprint) {
+        this.requestFingerprint = requestFingerprint;
     }
 
     public BuyerCheckoutState cancellationTarget() {

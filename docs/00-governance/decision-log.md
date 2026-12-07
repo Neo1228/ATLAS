@@ -34,7 +34,7 @@
 | D-018 | ✓ 결정(가정) | Gate 2 report-only workload 승인, Gate 3 capacity는 ADR-0001 기록 | [Issue #20](https://github.com/Neo1228/ATLAS/issues/20), Q-008, [D-031~D-039](decision-log.md) [ADR-0001 상세](#detailed-decision-records) |
 | D-019 | ✓ 확정(개정) | queue fairness 기준은 buyer-turn class 안의 서버 sequence 오름차순(ADR-0132) | [Issue #22](https://github.com/Neo1228/ATLAS/issues/22), Q-003, [ADR-0132](../02-decisions/adr/ADR-0132-admission-buyer-turn-fairness.md) |
 | D-020 | ✓ 확정 | 자격 통과 후 queue admission 시 server sequence 발급 | [Issue #24](https://github.com/Neo1228/ATLAS/issues/24), Q-003 |
-| D-021 | ✓ 확정 | 같은 논리 요청 retry는 기존 ticket/sequence 재사용 | [Issue #24](https://github.com/Neo1228/ATLAS/issues/24), Q-003 |
+| D-021 | ✓ 확정(개정) | 같은 논리 요청 retry는 기존 ticket/sequence 재사용, request facts 불일치는 거절(ADR-0134) | [Issue #24](https://github.com/Neo1228/ATLAS/issues/24), Q-003, [ADR-0134](../02-decisions/adr/ADR-0134-idempotency-request-facts.md) |
 | D-022 | ✓ 확정 | service/worker 재시작 후에도 ticket/sequence 보존 | [Issue #24](https://github.com/Neo1228/ATLAS/issues/24), Q-003 |
 | D-023 | ✓ 확정 | 첫 시나리오: Campaign 1개, 수량형 SKU 1종, 독립 재고 pool | [Issue #33](https://github.com/Neo1228/ATLAS/issues/33), [Q-002/Q-010](../01-requirements/requirements-index.md#assumptions-and-open-questions), [REF-023/025](reference-register.md) |
 | D-024 | ✓ 확정 | sale open 전 admission 미적용, open 후 자격 요청 FIFO 순번화 | [Issue #33](https://github.com/Neo1228/ATLAS/issues/33), Q-003 |
