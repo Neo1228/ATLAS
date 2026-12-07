@@ -24,15 +24,17 @@ public class PayPalReportMatchRepository {
             FROM payment_attempt
             WHERE provider_capture_id IN (:recordIds)
             UNION ALL
-            SELECT provider_refund_id AS record_id,
+            SELECT operation.provider_refund_id AS record_id,
                    'REFUND' AS match_kind,
-                   refund_state = 'COMPLETED' AS confirmed,
-                   capture_id,
-                   provider_amount_minor,
-                   provider_currency,
-                   refund_operation_id AS ledger_source_id
-            FROM payment_refund_operation
-            WHERE provider_refund_id IN (:recordIds)
+                   operation.refund_state = 'COMPLETED' AS confirmed,
+                   operation.capture_id,
+                   operation.provider_amount_minor,
+                   operation.provider_currency,
+                   COALESCE(request.refund_id, operation.refund_operation_id) AS ledger_source_id
+            FROM payment_refund_operation operation
+            LEFT JOIN order_refund_request request
+              ON request.payment_refund_operation_id = operation.refund_operation_id
+            WHERE operation.provider_refund_id IN (:recordIds)
             UNION ALL
             SELECT provider_resource_id AS record_id,
                    'REFUND' AS match_kind,

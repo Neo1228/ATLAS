@@ -136,6 +136,10 @@ public final class PaymentRefundWorkflow {
         }
         Instant now = clock.instant();
         return Objects.requireNonNull(transactions.execute(status -> {
+            // Provider 발 환불·역전(ProviderAdjustmentRecorder)과 같은 payment_attempt 행 잠금을 먼저 잡는다.
+            // 한쪽만 refundedTotals를 읽고 cap을 검사하면 두 경로가 동시에 capture 전액을 환불할 수 있다(ADR-0133).
+            PaymentAttempt locked = repository.findWithLockByAttemptId(attempt.getAttemptId())
+                    .orElseThrow(() -> notFound("Payment attempt not found"));
             refunds.lockAttempt(attempt.getAttemptId());
             var existing = refunds.findByAttemptIdAndIdempotencyKeyForUpdate(
                     attempt.getAttemptId(), idempotencyKey);
@@ -147,7 +151,7 @@ public final class PaymentRefundWorkflow {
             if (existing.isPresent()) {
                 PaymentRefundOperation prior = existing.get();
                 if (prior.amountWon() != amountWon
-                        || !Objects.equals(prior.captureId(), attempt.getProviderCaptureId())
+                        || !Objects.equals(prior.captureId(), locked.getProviderCaptureId())
                         || !"KRW".equals(prior.currency()) || prior.providerAmountMinor() == null
                         || !providerCurrency.equals(prior.providerCurrency())) {
                     throw invalidRequest("Idempotency key was used for different refund facts");
@@ -159,23 +163,23 @@ public final class PaymentRefundWorkflow {
                 return prior;
             }
             // 우리 환불과 provider 발 환불·역전(대시보드 환불, capture 역전)을 함께 뺀다. 한쪽만 보면 남은 capture를 넘겨 환불한다.
-            RefundedTotals refunded = refunds.refundedTotalsForAttempt(attempt.getAttemptId());
+            RefundedTotals refunded = refunds.refundedTotalsForAttempt(locked.getAttemptId());
             long totalAfterRefund;
             try {
                 totalAfterRefund = Math.addExact(refunded.amountWon(), amountWon);
             } catch (ArithmeticException overflow) {
                 throw invalidRequest("Refund amount is too large");
             }
-            if (totalAfterRefund > attempt.getTotalWon()) {
+            if (totalAfterRefund > locked.getTotalWon()) {
                 throw invalidRequest("Refund exceeds the captured payment amount");
             }
-            if (refunds.hasUnpricedNonFailedRefunds(attempt.getAttemptId())) {
+            if (refunds.hasUnpricedNonFailedRefunds(locked.getAttemptId())) {
                 throw invalidRequest("An existing refund must be reconciled before another refund");
             }
             long providerRefundAmount = amountWon;
             if (psp.requiresFxSnapshot()) {
                 long refundedProviderAmount = refunded.providerAmountMinor();
-                long remainingProviderAmount = attempt.getProviderAmountMinor() - refundedProviderAmount;
+                long remainingProviderAmount = locked.getProviderAmountMinor() - refundedProviderAmount;
                 if (remainingProviderAmount <= 0) {
                     throw invalidRequest("Refund exceeds the remaining PayPal capture amount");
                 }
@@ -186,7 +190,7 @@ public final class PaymentRefundWorkflow {
                 long cumulativeProviderTarget;
                 try {
                     cumulativeProviderTarget = FxConversionService.krwToUsdCents(
-                            totalAfterRefund, attempt.getFxRateWonPerUsd());
+                            totalAfterRefund, locked.getFxRateWonPerUsd());
                 } catch (IllegalArgumentException belowOneCent) {
                     throw invalidRequest("Refund amount is below the PayPal minimum");
                 }
@@ -196,8 +200,8 @@ public final class PaymentRefundWorkflow {
                     throw invalidRequest("Refund amount is below the PayPal minimum");
                 }
             }
-            PaymentRefundOperation created = refunds.reserve(ids.generateId(), attempt.getAttemptId(),
-                    attempt.getProviderCaptureId(), idempotencyKey, amountWon,
+            PaymentRefundOperation created = refunds.reserve(ids.generateId(), locked.getAttemptId(),
+                    locked.getProviderCaptureId(), idempotencyKey, amountWon,
                     providerRefundAmount, providerCurrency, ids.generateId(), now);
             recovery.enqueueRefund(created.refundOperationId(), recoveryInitialDelay);
             return created;
