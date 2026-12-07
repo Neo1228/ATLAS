@@ -43,6 +43,18 @@ public class SellerCoupon {
     @Column(name = "ends_at", nullable = false)
     private Instant endsAt;
 
+    @Column(name = "min_order_amount_won", nullable = false)
+    private long minOrderAmountWon;
+
+    @Column(name = "sku_id", length = 128)
+    private String skuId;
+
+    @Column(name = "priority", nullable = false)
+    private int priority;
+
+    @Column(name = "auto_apply", nullable = false)
+    private boolean autoApply;
+
     @Column(nullable = false)
     private boolean active;
 
@@ -55,8 +67,17 @@ public class SellerCoupon {
 
     public SellerCoupon(UUID sellerId, String code, long discountAmountWon,
                         Instant startsAt, Instant endsAt, Long maxRedemptions) {
+        this(sellerId, code, discountAmountWon, startsAt, endsAt, maxRedemptions, 0, null, 0, false);
+    }
+
+    public SellerCoupon(UUID sellerId, String code, long discountAmountWon,
+                        Instant startsAt, Instant endsAt, Long maxRedemptions,
+                        long minOrderAmountWon, String skuId, int priority, boolean autoApply) {
         if (maxRedemptions != null && maxRedemptions <= 0) {
             throw new IllegalArgumentException("Coupon redemption limit must be positive");
+        }
+        if (minOrderAmountWon < 0 || priority < 0 || priority > 1000) {
+            throw new IllegalArgumentException("Coupon promotion values are invalid");
         }
         this.sellerId = sellerId;
         this.code = code;
@@ -64,6 +85,10 @@ public class SellerCoupon {
         this.startsAt = startsAt;
         this.endsAt = endsAt;
         this.maxRedemptions = maxRedemptions;
+        this.minOrderAmountWon = minOrderAmountWon;
+        this.skuId = skuId == null || skuId.isBlank() ? null : skuId;
+        this.priority = priority;
+        this.autoApply = autoApply;
         this.active = true;
     }
 

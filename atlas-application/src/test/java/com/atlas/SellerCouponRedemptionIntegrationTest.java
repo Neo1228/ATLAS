@@ -422,6 +422,46 @@ class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport
                 List.of(new SellerCouponRequest(sku.sellerId(), code)));
     }
 
+    @Test
+    void autoApplyCouponDiscountsCheckoutWithoutABuyerCode() {
+        SkuFixture sku = createSku(sellers.createSeller().sellerId(), 10_000, 5);
+        Instant now = Instant.now();
+        String code = "AUTO" + UUID.randomUUID().toString().replace("-", "").substring(0, 26).toUpperCase(Locale.ROOT);
+        coupons.create(sku.sellerId(), code, 1_000, now.minus(Duration.ofMinutes(1)),
+                now.plus(Duration.ofHours(1)), null, 5_000, null, 10, true);
+        String buyer = "auto-promotion-" + UUID.randomUUID();
+        carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), 1);
+
+        CheckoutResponse checkout = checkouts.checkout(buyer, "auto-promotion-" + UUID.randomUUID());
+
+        assertThat(checkout.totalWon()).isEqualTo(9_000);
+        assertThat(jdbc.queryForObject("""
+                SELECT seller_coupon_code FROM purchase_order WHERE checkout_id = ?
+                """, String.class, checkout.checkoutId())).isEqualTo(code);
+    }
+
+    @Test
+    void autoPromotionSkipsMinimumAndSkuScopeMismatches() {
+        SkuFixture sku = createSku(sellers.createSeller().sellerId(), 10_000, 5);
+        SkuFixture other = createSku(sku.sellerId(), 10_000, 5);
+        Instant now = Instant.now();
+        String minCode = "MIN" + UUID.randomUUID().toString().replace("-", "").substring(0, 26).toUpperCase(Locale.ROOT);
+        coupons.create(sku.sellerId(), minCode, 1_000, now.minus(Duration.ofMinutes(1)),
+                now.plus(Duration.ofHours(1)), null, 20_000, null, 20, true);
+        String scopedCode = "SKU" + UUID.randomUUID().toString().replace("-", "").substring(0, 26).toUpperCase(Locale.ROOT);
+        coupons.create(sku.sellerId(), scopedCode, 1_000, now.minus(Duration.ofMinutes(1)),
+                now.plus(Duration.ofHours(1)), null, 0, other.skuId(), 30, true);
+        String buyer = "auto-skip-" + UUID.randomUUID();
+        carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), 1);
+
+        CheckoutResponse checkout = checkouts.checkout(buyer, "auto-skip-" + UUID.randomUUID());
+
+        assertThat(checkout.totalWon()).isEqualTo(10_000);
+        assertThat(jdbc.queryForObject("""
+                SELECT seller_coupon_code FROM purchase_order WHERE checkout_id = ?
+                """, String.class, checkout.checkoutId())).isNull();
+    }
+
     private SkuFixture createSku(UUID sellerId, long priceWon, int initialStock) {
         String skuId = "redemption-" + UUID.randomUUID();
         var product = products.createProduct(sellerId,

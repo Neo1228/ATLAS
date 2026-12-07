@@ -12,7 +12,9 @@ import com.atlas.catalog.repository.SellerRepository;
 import com.atlas.catalog.service.SellerCouponService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -30,8 +32,18 @@ public class SellerCouponServiceImpl implements SellerCouponService {
     @Transactional
     public CatalogResponse.SellerCoupon create(UUID sellerId, String code, long discountAmountWon,
                                        Instant startsAt, Instant endsAt, Long maxRedemptions) {
+        return create(sellerId, code, discountAmountWon, startsAt, endsAt, maxRedemptions, 0, null, 0, false);
+    }
+
+    @Override
+    @Transactional
+    public CatalogResponse.SellerCoupon create(UUID sellerId, String code, long discountAmountWon,
+            Instant startsAt, Instant endsAt, Long maxRedemptions, long minOrderAmountWon,
+            String skuId, int priority, boolean autoApply) {
         if (sellerId == null || discountAmountWon <= 0 || startsAt == null || endsAt == null
-                || !startsAt.isBefore(endsAt) || maxRedemptions != null && maxRedemptions <= 0) {
+                || !startsAt.isBefore(endsAt) || maxRedemptions != null && maxRedemptions <= 0
+                || minOrderAmountWon < 0 || priority < 0 || priority > 1000
+                || skuId != null && (skuId.isBlank() || skuId.length() > 128)) {
             throw invalidRequest("Invalid seller coupon");
         }
         String normalizedCode = normalizeCode(code);
@@ -43,7 +55,8 @@ public class SellerCouponServiceImpl implements SellerCouponService {
         }
         try {
             return response(coupons.saveAndFlush(new SellerCoupon(
-                    sellerId, normalizedCode, discountAmountWon, startsAt, endsAt, maxRedemptions)));
+                    sellerId, normalizedCode, discountAmountWon, startsAt, endsAt, maxRedemptions,
+                    minOrderAmountWon, skuId, priority, autoApply)));
         } catch (DataIntegrityViolationException duplicate) {
             throw conflict("Seller coupon code already exists");
         }
@@ -57,6 +70,21 @@ public class SellerCouponServiceImpl implements SellerCouponService {
                 .orElseThrow(() -> new CatalogException(Code.NOT_FOUND, "Seller coupon not found"));
         if (!coupon.isUsableAt(at)) throw conflict("Seller coupon is not active at checkout time");
         return response(coupon);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<CatalogResponse.SellerCoupon> findBestAutoApply(UUID sellerId, long subtotalWon,
+            List<String> skuIds, Instant at) {
+        if (sellerId == null || subtotalWon < 0 || skuIds == null || at == null) {
+            throw invalidRequest("Seller, subtotal, SKUs, and time are required");
+        }
+        return coupons.findAutoApplyCandidates(sellerId, at).stream()
+                .filter(coupon -> subtotalWon >= coupon.getMinOrderAmountWon())
+                .filter(coupon -> coupon.getSkuId() == null || skuIds.contains(coupon.getSkuId()))
+                .filter(coupon -> coupon.getDiscountAmountWon() < subtotalWon)
+                .findFirst()
+                .map(SellerCouponServiceImpl::response);
     }
 
     @Override
@@ -158,7 +186,8 @@ public class SellerCouponServiceImpl implements SellerCouponService {
                 Math.addExact(reserved, redeemed));
         return new CatalogResponse.SellerCoupon(coupon.getCouponId(), coupon.getSellerId(), coupon.getCode(),
                 coupon.getDiscountAmountWon(), coupon.getStartsAt(), coupon.getEndsAt(), coupon.isActive(),
-                maxRedemptions, reserved, redeemed, remaining);
+                maxRedemptions, reserved, redeemed, remaining, coupon.getMinOrderAmountWon(),
+                coupon.getSkuId(), coupon.getPriority(), coupon.isAutoApply());
     }
 
     private static CatalogException invalidRequest(String message) {
