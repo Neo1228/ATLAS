@@ -1,5 +1,11 @@
 package com.atlas;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.ENUMS;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.INTERFACES;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.RECORDS;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
+import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -196,6 +202,22 @@ class PackageLayoutRulesTest {
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "..repository..", "..persistence.entity..", "..persistence.projection..",
                         "..service.impl..")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void applicationDoesNotDependOnProviderImplementationDetails() {
+        JavaClasses source = productionClasses();
+        var providerConcrete = resideInAPackage("com.atlas.payment.provider..")
+                .and(not(INTERFACES))
+                .and(not(RECORDS))
+                .and(not(ENUMS))
+                .and(not(nameMatching(".*Exception")));
+        noClasses()
+                .that().resideInAPackage("com.atlas.application..")
+                .and().resideOutsideOfPackage("..config..")
+                .should().dependOnClassesThat(providerConcrete)
                 .allowEmptyShould(true)
                 .check(source);
     }
