@@ -139,6 +139,28 @@ class ChatCompletionServiceImplTest {
     }
 
     @Test
+    void authenticationFailureDoesNotFailOverToAnotherProvider() throws Exception {
+        MockWebServer fallback = new MockWebServer();
+        fallback.start();
+        try {
+            server.enqueue(new MockResponse().setResponseCode(401));
+            fallback.enqueue(new MockResponse().setHeader("Content-Type", "application/json").setBody("""
+                    {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"must not be used"}}]}
+                    """));
+            var service = new ChatCompletionServiceImpl(
+                    List.of(client(server, Duration.ofSeconds(2)), client(fallback, Duration.ofSeconds(2))),
+                    1, Duration.ZERO);
+
+            assertThatThrownBy(() -> service.complete(request(1000)))
+                    .isInstanceOfSatisfying(LlmException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(LlmException.Code.INVALID_RESPONSE));
+            assertThat(fallback.getRequestCount()).isZero();
+        } finally {
+            fallback.shutdown();
+        }
+    }
+
+    @Test
     void exhaustedBudgetIsRefusedWithoutCallingTheProvider() {
         assertThatThrownBy(() -> service(Duration.ofSeconds(2)).complete(request(0)))
                 .isInstanceOfSatisfying(LlmException.class,
