@@ -1081,6 +1081,8 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 
 SKU를 hot으로 표시하면 일반 장바구니 checkout도 Campaign과 같은 Seller-SKU FIFO queue, checkout slot 사용. 새 인프라나 새 환경 변수는 없고, K(`max-active-checkouts`)와 ticket TTL은 기존 `atlas.admission.*` 값을 그대로 사용([ADR-0124](02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md), [EXP-138](03-experiments/EXP-138-hot-sku-admission-queue-and-waiting-ux.md))
 
+- buyer-turn 공정성 지표: `atlas.admission.fairness.jain`(최악 SKU Jain), `repeat_share`(2회 이상 승격 구매자 비율), `waiter_expired_ratio`(slot 없이 만료된 비율). `ATLAS_ADMISSION_FAIRNESS_METRICS_ENABLED=true`일 때 1분 주기, seller·SKU·buyer tag 0건
+
 1. 판매자는 기존 정책을 먼저 설정하고 hot을 활성
 
 ```sh
