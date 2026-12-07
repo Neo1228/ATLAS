@@ -845,13 +845,14 @@ COMMIT;
 
 ### 불변식 점검 (옵트인, 기본 꺼짐)
 
-9개 invariant를 읽기 전용 SQL로 점검
+13개 invariant를 읽기 전용 SQL로 점검
 
-- 점검 파일: `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`이 읽기 전용 점검 9개를 한 곳에 집약
+- 점검 파일: `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`이 읽기 전용 점검 13개를 한 곳에 집약
   - 항목: 분개 균형, 판매자별 균형, 항목 없는 분개, 분개 없는 항목
   - 항목(계속)
     - capture 수수료, 보류 스냅샷, 환불 청산액
     - 환불 예약과 분개, checkout 할당, 지급 분개와 지급 행
+    - 주문 환불의 payment refund 완료와 settlement journal source 일치
 - 정상: 모든 `violations` 0
 - 사용: 앱(`SettlementLedgerAuditRepository`)과 운영자가 같은 파일
 

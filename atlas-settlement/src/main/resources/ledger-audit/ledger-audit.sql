@@ -135,3 +135,14 @@ FULL JOIN settlement_seller_balance_checkpoint b USING (seller_id)
 WHERE coalesce(ledger.payable, 0) <> coalesce(b.payable_won, 0)
    OR coalesce(ledger.reserve, 0) <> coalesce(b.reserve_won, 0)
    OR coalesce(ledger.fee, 0) <> coalesce(b.fee_won, 0);
+
+-- 주문 환불의 결제 환불 완료와 정산 분개 일치. payment_refund_operation.refund_operation_id 가 아니라
+-- order_refund_request.refund_id 가 settlement_journal.source_refund_id 다(ADR-0134).
+SELECT 'ORDER_REFUND_PAYMENT_JOURNAL_MISMATCH' AS check_name, count(*) AS violations
+FROM order_refund_request r
+JOIN payment_refund_operation p ON p.refund_operation_id = r.payment_refund_operation_id
+LEFT JOIN settlement_journal j ON j.source_refund_id = r.refund_id
+WHERE r.payment_refund_status = 'COMPLETED'
+  AND (j.journal_id IS NULL
+       OR j.gross_amount_won <> r.amount_won
+       OR j.seller_id <> r.seller_id);
