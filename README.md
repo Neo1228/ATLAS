@@ -116,6 +116,19 @@ DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.
 
 설정과 절차는 [운영 가이드](docs/operations-guide.md) 참조
 
+### OpenAI로 쇼핑 비서 실행
+
+OpenAI를 첫 공급자로 두고 local OpenAI 호환 endpoint를 fallback으로 둔다. API key는 shell 환경 변수로만 넣고 파일·로그에 남기지 않는다.
+
+```sh
+export OPENAI_API_KEY=...   # shell only
+ATLAS_LLM_ENABLED=true ATLAS_LLM_MULTI_PROVIDER=true ATLAS_LLM_OPENAI_MODEL=gpt-4o-mini   ATLAS_LLM_OPENAI_BASE_URL=https://api.openai.com/v1   ./gradlew :atlas-application:bootRun
+```
+
+- failover: 연결 실패와 429/502/503/504만 다음 공급자. 응답 시간 초과는 과금 중복 방지로 제외([ADR-0138](docs/02-decisions/adr/ADR-0138-multi-provider-llm-failover.md))
+- local fallback: `ATLAS_LLM_LOCAL_BASE_URL`과 `ATLAS_LLM_LOCAL_MODEL`로 변경; 둘 중 하나가 비면 해당 공급자 제외
+- 아래 로컬 Qwen 절: key 없는 실험 전용
+
 ### 로컬 Qwen으로 쇼핑 비서 실행
 
 키 없이 로컬 Ollama Qwen으로 비서 실행
