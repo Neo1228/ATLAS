@@ -4,7 +4,7 @@ import com.atlas.ai.dto.request.ChatCompletionRequest;
 import com.atlas.ai.dto.response.ChatCompletionResponse;
 
 /**
- * OpenAI 호환 chat completions 호출 계약(ADR-0109).
+ * OpenAI 호환 chat completions 호출 계약(ADR-0109). 여러 공급자는 설정 순서대로 시도한다(ADR-0138).
  *
  * <ul>
  *   <li>꺼져 있으면 {@link #complete}가 {@code DISABLED}를 던진다. 호출자는 LLM 없이 동작하는 경로를 유지한다.</li>

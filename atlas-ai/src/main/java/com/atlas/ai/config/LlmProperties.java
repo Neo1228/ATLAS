@@ -1,0 +1,43 @@
+package com.atlas.ai.config;
+
+import java.time.Duration;
+import java.util.List;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/**
+ * LLM 연결 설정. {@code providers}가 비어 있으면 기존 단일 공급자 설정을 쓴다.
+ *
+ * <p>API key는 환경 변수에서만 받고 로그와 예외에 남기지 않는다. 여러 공급자는 OpenAI 호환
+ * {@code /chat/completions} 엔드포인트를 순서대로 시도한다.
+ */
+@ConfigurationProperties(prefix = "atlas.llm")
+public record LlmProperties(
+        boolean enabled,
+        boolean multiProvider,
+        String baseUrl,
+        String apiKey,
+        String model,
+        Duration connectTimeout,
+        Duration readTimeout,
+        int maxAttempts,
+        Duration retryBackoff,
+        List<Provider> providers) {
+
+    public LlmProperties {
+        connectTimeout = connectTimeout == null ? Duration.ofSeconds(2) : connectTimeout;
+        readTimeout = readTimeout == null ? Duration.ofSeconds(30) : readTimeout;
+        maxAttempts = maxAttempts < 1 ? 2 : maxAttempts;
+        retryBackoff = retryBackoff == null ? Duration.ofMillis(300) : retryBackoff;
+        providers = providers == null ? List.of() : List.copyOf(providers);
+    }
+
+    /** 공급자 하나의 연결값. 비어 있는 model 또는 base URL은 조립 단계에서 건너뛴다. */
+    public record Provider(
+            String name,
+            String baseUrl,
+            String apiKey,
+            String model,
+            Duration connectTimeout,
+            Duration readTimeout) {
+    }
+}

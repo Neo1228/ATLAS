@@ -138,6 +138,7 @@ curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authoriz
   - 상한이 없으면 결제를 미시작
 - 환율 공급자 기본값 `bok-ecos`는 `BOK_ECOS_API_KEY`가 없으면 환율을 읽지 못하고, `start_checkout`이 `PAYMENT_PROVIDER_UNAVAILABLE`로 실패(#748 관측). key 없이 데모하려면 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter`를 위 `bootRun`과 같은 shell에 추가
 - 판매자 반품 권고 `POST /api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/recommendation` `{"items": [{"orderItemId": "<uuid>", "condition": "OPENED"}]}`는 LLM 없이 결정 규칙으로 응답([ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md))
+  - 다중 공급자는 `ATLAS_LLM_MULTI_PROVIDER=true`와 `OPENAI_API_KEY`/`ATLAS_LLM_OPENAI_MODEL`로 OpenAI를 첫 공급자로 두고 local OpenAI 호환 endpoint fallback 구성. failover는 연결 실패와 429/502/503/504만 해당([ADR-0138](docs/02-decisions/adr/ADR-0138-multi-provider-llm-failover.md))
   - LLM 검토 층은 `ATLAS_LLM_ENABLED`와 따로 `ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED=true`로 활성
   - qwen2.5 3b, 1.5b는 평가 미통과로 미활성([ADR-0114](docs/02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md))
 - 되돌리기: `ATLAS_LLM_ENABLED=false`로 재시작(대화 API는 503 `ASSISTANT_DISABLED`, 검색과 반품 권고는 그대로). 끝나면 `ollama stop qwen2.5:3b`와 `ollama serve` 중지

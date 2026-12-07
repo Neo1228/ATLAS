@@ -4,7 +4,9 @@ import com.atlas.ai.provider.OpenAiChatClient;
 import com.atlas.ai.service.ChatCompletionService;
 import com.atlas.ai.service.impl.ChatCompletionServiceImpl;
 import java.time.Duration;
-import org.springframework.beans.factory.annotation.Value;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
@@ -14,26 +16,49 @@ import tools.jackson.databind.ObjectMapper;
  * LLM 클라이언트 조립. 기본은 꺼짐이다. 켜려면 {@code ATLAS_LLM_ENABLED=true}와 base URL, model을 준다.
  * API key는 환경 변수로만 받고 설정 파일과 로그에 쓰지 않는다. key가 없는 로컬 OpenAI 호환 서버도 쓸 수 있게
  * key는 선택이다.
+ *
+ * <p>{@code atlas.llm.multi-provider=true}이면 {@code atlas.llm.providers}를 순서대로 시도한다. 각 공급자는
+ * OpenAI 호환 endpoint이며, model 또는 base URL이 비면 건너뛴다. 첫 공급자가 연결 실패·429·502·503·504를
+ * 내면 다음 공급자로 넘어간다. 응답 시간 초과는 이미 과금됐을 수 있어 다른 공급자로 재시도하지 않는다.
  */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(LlmProperties.class)
 public class LlmConfiguration {
 
     @Bean
     ChatCompletionService chatCompletionService(RestClient.Builder builder, ObjectMapper mapper,
-            @Value("${atlas.llm.enabled:false}") boolean enabled,
-            @Value("${atlas.llm.base-url:}") String baseUrl,
-            @Value("${atlas.llm.api-key:}") String apiKey,
-            @Value("${atlas.llm.model:}") String model,
-            @Value("${atlas.llm.connect-timeout:PT2S}") Duration connectTimeout,
-            @Value("${atlas.llm.read-timeout:PT30S}") Duration readTimeout,
-            @Value("${atlas.llm.max-attempts:2}") int maxAttempts,
-            @Value("${atlas.llm.retry-backoff:PT0.3S}") Duration retryBackoff) {
-        if (!enabled) return new ChatCompletionServiceImpl();
-        if (baseUrl.isBlank() || model.isBlank()) {
-            throw new IllegalStateException("atlas.llm.enabled=true requires atlas.llm.base-url and atlas.llm.model");
+            LlmProperties properties) {
+        if (!properties.enabled()) return new ChatCompletionServiceImpl();
+        List<OpenAiChatClient> clients = new ArrayList<>();
+        if (properties.multiProvider()) {
+            for (LlmProperties.Provider provider : properties.providers()) {
+                if (blank(provider.baseUrl()) || blank(provider.model())) continue;
+                clients.add(client(builder, mapper, provider, properties));
+            }
+            if (clients.isEmpty()) {
+                throw new IllegalStateException("atlas.llm.multi-provider=true requires at least one provider with base-url and model");
+            }
+        } else {
+            if (blank(properties.baseUrl()) || blank(properties.model())) {
+                throw new IllegalStateException("atlas.llm.enabled=true requires atlas.llm.base-url and atlas.llm.model");
+            }
+            clients.add(new OpenAiChatClient(builder, mapper, properties.baseUrl(), properties.apiKey(),
+                    properties.model(), properties.connectTimeout(), properties.readTimeout()));
         }
-        return new ChatCompletionServiceImpl(
-                new OpenAiChatClient(builder, mapper, baseUrl, apiKey, model, connectTimeout, readTimeout),
-                maxAttempts, retryBackoff);
+        return new ChatCompletionServiceImpl(clients, properties.maxAttempts(), properties.retryBackoff());
+    }
+
+    private static OpenAiChatClient client(RestClient.Builder builder, ObjectMapper mapper,
+            LlmProperties.Provider provider, LlmProperties defaults) {
+        Duration connectTimeout = provider.connectTimeout() == null
+                ? defaults.connectTimeout() : provider.connectTimeout();
+        Duration readTimeout = provider.readTimeout() == null
+                ? defaults.readTimeout() : provider.readTimeout();
+        return new OpenAiChatClient(builder, mapper, provider.baseUrl(), provider.apiKey(), provider.model(),
+                connectTimeout, readTimeout);
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
     }
 }
