@@ -1,6 +1,7 @@
 package com.atlas.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -520,6 +521,36 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
                 Integer.class, key)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_journal WHERE source_refund_id = ?",
                 Integer.class, refundId)).isEqualTo(1);
+    }
+
+    @Test
+    void claimCompensationReplayRejectsChangedItemFacts() throws Exception {
+        PaidRemoteOrder paid = paidRemoteOrder("remote-claim-item-fingerprint");
+        UUID checkoutId = jdbc.queryForObject(
+                "SELECT checkout_id FROM purchase_order WHERE order_id = ?", UUID.class, paid.orderId());
+        jdbc.update("UPDATE buyer_checkout SET state = 'INVENTORY_CLAIM_PENDING' WHERE checkout_id = ?", checkoutId);
+        jdbc.update("UPDATE purchase_order SET state = 'INVENTORY_CLAIM_PENDING' WHERE order_id = ?", paid.orderId());
+        jdbc.update("""
+                UPDATE order_inventory_reservation_workflow
+                SET workflow_state = 'CANCELLED', lease_token = NULL, lease_until = NULL
+                WHERE workflow_id = (SELECT reservation_workflow_id FROM purchase_order WHERE order_id = ?)
+                """, paid.orderId());
+        jdbc.update("""
+                UPDATE order_inventory_location_command
+                SET command_state = 'RELEASED'
+                WHERE workflow_id = (SELECT reservation_workflow_id FROM purchase_order WHERE order_id = ?)
+                """, paid.orderId());
+
+        assertThat(refunds.prepareClaimRejectedRefunds(checkoutId)).hasSize(1);
+        UUID refundId = jdbc.queryForObject("""
+                SELECT refund_id FROM order_refund_request WHERE idempotency_key = ?
+                """, UUID.class, "claim-rejected:" + checkoutId);
+        jdbc.update("""
+                UPDATE order_refund_request_item SET quantity = quantity + 1 WHERE refund_id = ?
+                """, refundId);
+
+        assertThatThrownBy(() -> refunds.prepareClaimRejectedRefunds(checkoutId))
+                .hasMessageContaining("Claim-rejected refund facts changed");
     }
 
     @Test

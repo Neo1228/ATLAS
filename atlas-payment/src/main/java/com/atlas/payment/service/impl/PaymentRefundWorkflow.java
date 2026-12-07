@@ -289,7 +289,7 @@ public final class PaymentRefundWorkflow {
             PaymentRefundOperation operation = refunds.findByOperationIdForUpdate(refundOperationId)
                     .orElseThrow(() -> notFound("Refund operation not found"));
             if (operation.state() == PaymentRefundState.COMPLETED || operation.state() == PaymentRefundState.FAILED) {
-                if (operation.state() == outcome && refunds.hasOperatorResolution(refundOperationId, outcome, evidence)) {
+                if (operation.state() == outcome && refunds.hasOperatorResolution(refundOperationId, outcome, evidence, actor.trim())) {
                     return operation;
                 }
                 throw conflict("Refund operation is already resolved");

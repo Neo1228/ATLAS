@@ -326,6 +326,9 @@ final class ProviderAdjustmentRecorder {
         Optional<ProviderAdjustment> sameEvidence = adjustments.findCreditBackForUpdate(providerTransactionId);
         if (sameEvidence.isPresent()) {
             if (reversalAdjustmentId.equals(sameEvidence.get().creditedAdjustmentId())) {
+                if (!adjustments.isCreditBackActor(sameEvidence.get().adjustmentId(), actor.trim())) {
+                    throw conflict("PayPal transaction id was already credited back by another operator");
+                }
                 return sameEvidence.get().adjustmentId();
             }
             throw conflict("PayPal transaction id is already recorded for another reversal");

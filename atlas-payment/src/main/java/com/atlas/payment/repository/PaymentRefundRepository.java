@@ -192,15 +192,16 @@ public class PaymentRefundRepository {
     }
 
     /** 같은 결과와 증거로 운영자가 이미 닫은 작업인가. 같은 요청의 재전송을 같은 결과로 돌려주는 데 쓴다. */
-    public boolean hasOperatorResolution(UUID refundOperationId, PaymentRefundState outcome, String evidence) {
+    public boolean hasOperatorResolution(UUID refundOperationId, PaymentRefundState outcome, String evidence,
+            String actor) {
         Boolean exists = jdbc.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1 FROM domain_audit_event
                     WHERE aggregate_type = 'payment_refund_operation' AND aggregate_id = ?
                       AND event_type = 'PAYMENT_REFUND_RESOLVED_BY_OPERATOR'
-                      AND payload->>'outcome' = ? AND payload->>'evidence' = ?
+                      AND payload->>'outcome' = ? AND payload->>'evidence' = ? AND actor = ?
                 )
-                """, Boolean.class, refundOperationId.toString(), outcome.name(), evidence);
+                """, Boolean.class, refundOperationId.toString(), outcome.name(), evidence, actor);
         return Boolean.TRUE.equals(exists);
     }
     private Optional<PaymentRefundOperation> queryOne(String sql, Object... parameters) {

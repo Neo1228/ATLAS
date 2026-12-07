@@ -1,6 +1,7 @@
 package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -23,6 +24,7 @@ import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
+import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentRefundState;
 import com.atlas.payment.service.PaymentService;
 import com.bastiaanjansen.otp.TOTPGenerator;
@@ -278,6 +280,10 @@ class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport 
         // 운영자 종료의 결제 단계만 커밋한 상태: 작업 COMPLETED·APPLY 대기, 원장 반영 전. CI 교착이 난 시점이다.
         payments.resolveExpiredRefund(stuck.operationId(), PaymentRefundState.COMPLETED, paypalRefundId,
                 "integration-test-operator");
+        assertThatThrownBy(() -> payments.resolveExpiredRefund(stuck.operationId(), PaymentRefundState.COMPLETED,
+                paypalRefundId, "another-operator"))
+                .as("같은 결과·증거, 다른 운영자").isInstanceOfSatisfying(PaymentException.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo(PaymentException.Code.CONFLICT));
         ExecutorService racers = Executors.newFixedThreadPool(2);
         try (RowLock request = new RowLock("order_refund_request", "refund_id", stuck.refundId())) {
             Future<RefundResponse.Refund> application = racers.submit(() ->

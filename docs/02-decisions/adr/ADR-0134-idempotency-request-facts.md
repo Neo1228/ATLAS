@@ -24,6 +24,10 @@
 | hot SKU admission join | `(seller_id, sku_id, idempotency_key)` where `campaign_id is null` | `buyer_ref` (DB-backed existence) | `IDEMPOTENCY_PAYLOAD_MISMATCH` |
 | buyer checkout | `(buyer_ref, idempotency_key)` | coupon selections, cart item snapshot, request fingerprint(coupon, queue ticket, spending cap) | `CONFLICT` |
 | payment refund | owner + `idempotency_key` | amount, capture id, KRW, provider amount·currency | invalid request |
+| payment recovery requeue | `(recovery_job_id, idempotency_key)` | actor, reason | `CONFLICT` |
+| claim-rejected compensation | order + key prefix | amount, seller, refund item id·quantity | `CONFLICT` |
+| expired refund resolution | refund operation id | outcome, evidence, actor | `CONFLICT` |
+| reversal credit-back | PayPal transaction id | reversal id, actor | `CONFLICT` |
 | order refund | `(order_id, idempotency_key)` | seller, items, quantity, amount | `CONFLICT` |
 | shipment, return, profile, report disposition | 각 endpoint의 key | 기존 구현의 immutable fact | `CONFLICT` |
 
@@ -43,5 +47,5 @@
 
 ## 남은 범위
 
-- payment recovery requeue actor·reason, claim-rejected compensation item fact, operator replay actor 비교는 후속
 - cross-channel key namespace와 canonical global fingerprint는 후속
+- payment·operator replay의 actor 불일치는 이제 `CONFLICT`로 거절
