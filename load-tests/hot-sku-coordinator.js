@@ -21,6 +21,8 @@ const LOCATION_ID = __ENV.FULFILLMENT_LOCATION_ID;
 const SELLER_ID = '00000000-0000-0000-0000-000000000011';
 const RUN_ID = __ENV.RUN_ID;
 const STOCK = Number(__ENV.STOCK || '100');
+// SKUS>1이면 같은 run의 독립 SKU 여러 개에 주문을 고르게 분산한다. STOCK은 SKU 하나당 수량이다.
+const SKUS = Number(__ENV.SKUS || '1');
 const RATE = Number(__ENV.RATE || '100');
 const DURATION = __ENV.DURATION || '20s';
 const PRE_VUS = Number(__ENV.PRE_VUS || '300');
@@ -59,6 +61,7 @@ for (const [name, value] of Object.entries({ FULFILLMENT_LOCATION_ID: LOCATION_I
 }
 if (!Number.isSafeInteger(GENERATOR_ID) || GENERATOR_ID < 0 || GENERATOR_ID > 99) throw new Error('GENERATOR_ID must be an integer 0..99');
 if (!Number.isSafeInteger(STOCK) || STOCK < 1) throw new Error('STOCK must be a positive integer');
+if (!Number.isSafeInteger(SKUS) || SKUS < 1 || SKUS > 1000) throw new Error('SKUS must be an integer 1..1000');
 if (!Number.isSafeInteger(RATE) || RATE < 1) throw new Error('RATE must be a positive integer');
 if (!Number.isSafeInteger(MAX_VUS) || MAX_VUS < 1) throw new Error('MAX_VUS must be a positive integer');
 if (!/^\d+(s|m)$/.test(DURATION)) throw new Error('DURATION must look like 20s or 1m');
@@ -100,8 +103,13 @@ function stockUrl(skuId) {
   return `${INVENTORY_BASE_URL}/internal/v1/fulfillment-locations/${LOCATION_ID}/stock/${SELLER_ID}/${skuId}`;
 }
 
-function skuIdFor() {
-  return `hot-coordinator-${RUN_ID}`;
+function skuIdFor(index) {
+  const base = `hot-coordinator-${RUN_ID}`;
+  return SKUS === 1 ? base : `${base}-${index}`;
+}
+
+function skuIds() {
+  return Array.from({ length: SKUS }, (_, index) => skuIdFor(index));
 }
 
 function pollWorkflow(baseUrl, workflowId) {
@@ -130,25 +138,29 @@ function readStock(skuId) {
 }
 
 export function setup() {
-  const skuId = skuIdFor();
+  const skus = skuIds();
   if (GENERATOR_ID === 0) {
-    const response = http.put(
-      stockUrl(skuId),
-      JSON.stringify({ sellerId: SELLER_ID, initialCapacity: STOCK }),
-      { headers: inventoryHeaders, tags: { phase: 'setup', operation: 'stock-seed' } },
-    );
-    if (response.status !== 200) fail(`stock setup failed: HTTP ${response.status}`);
-  } else {
-    // generator 0만 seed한다. 나머지는 seed가 보일 때까지 기다려 stock을 되돌리지 않는다.
-    let ready = null;
-    for (let attempt = 0; attempt < 100; attempt++) {
-      ready = readStock(skuId);
-      if (ready !== null) break;
-      sleep(0.1);
+    for (const skuId of skus) {
+      const response = http.put(
+        stockUrl(skuId),
+        JSON.stringify({ sellerId: SELLER_ID, initialCapacity: STOCK }),
+        { headers: inventoryHeaders, tags: { phase: 'setup', operation: 'stock-seed' } },
+      );
+      if (response.status !== 200) fail(`stock setup failed for ${skuId}: HTTP ${response.status}`);
     }
-    if (ready === null) fail(`stock seed not visible for ${skuId}`);
+  } else {
+    // generator 0만 seed한다. 나머지는 모든 seed가 보일 때까지 기다려 stock을 되돌리지 않는다.
+    for (const skuId of skus) {
+      let ready = null;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        ready = readStock(skuId);
+        if (ready !== null) break;
+        sleep(0.1);
+      }
+      if (ready === null) fail(`stock seed not visible for ${skuId}`);
+    }
   }
-  return { skuId };
+  return { skus };
 }
 
 function orderIdForIteration() {
@@ -158,11 +170,12 @@ function orderIdForIteration() {
 }
 
 export default function (seed) {
+  const skuIndex = (__VU + __ITER * 31 + GENERATOR_ID) % SKUS;
   const body = JSON.stringify({
     orderId: orderIdForIteration(),
     allocations: [{
       fulfillmentLocationId: LOCATION_ID,
-      items: [{ sellerId: SELLER_ID, skuId: seed.skuId, quantity: 1 }],
+      items: [{ sellerId: SELLER_ID, skuId: seed.skus[skuIndex], quantity: 1 }],
     }],
   });
   const target = COORDINATOR_TARGETS[(__VU + __ITER) % COORDINATOR_TARGETS.length];
@@ -202,23 +215,33 @@ export default function (seed) {
 export function teardown(seed) {
   // 여러 generator가 동시에 끝나므로 invariant는 runner가 정착 뒤 DB에서 판정한다.
   if (GENERATOR_ID !== 0) return;
-  const stock = readStock(seed.skuId);
-  if (stock === null) {
+  const totals = { initialCapacity: 0, available: 0, reserved: 0, claimed: 0 };
+  let readable = true;
+  for (const skuId of seed.skus) {
+    const stock = readStock(skuId);
+    if (stock === null) {
+      readable = false;
+      break;
+    }
+    totals.initialCapacity += stock.initialCapacity;
+    totals.available += stock.available;
+    totals.reserved += stock.reserved;
+    totals.claimed += stock.claimed;
+  }
+  if (!readable) {
     console.log('INVARIANT ' + JSON.stringify({ readable: false }));
     return;
   }
-  const conserved = stock.available + stock.reserved + stock.claimed === stock.initialCapacity;
-  const notOversold = stock.reserved + stock.claimed <= stock.initialCapacity && stock.available >= 0;
+  const conserved = totals.available + totals.reserved + totals.claimed === totals.initialCapacity;
+  const notOversold = totals.reserved + totals.claimed <= totals.initialCapacity && totals.available >= 0;
   console.log('INVARIANT ' + JSON.stringify({
     readable: true,
-    initialCapacity: stock.initialCapacity,
-    available: stock.available,
-    reserved: stock.reserved,
-    claimed: stock.claimed,
+    skuCount: seed.skus.length,
+    ...totals,
     capacityConserved: conserved,
     notOversold,
   }));
-  check(stock, { 'capacity conserved': () => conserved, 'not oversold': () => notOversold });
+  check(totals, { 'capacity conserved': () => conserved, 'not oversold': () => notOversold });
 }
 
 function metricValue(data, name, key) {
@@ -248,6 +271,7 @@ export function handleSummary(data) {
     offeredRate: RATE,
     duration: DURATION,
     stock: STOCK,
+    skus: SKUS,
     iterations,
     droppedIterations: metricValue(data, 'dropped_iterations', 'count') || 0,
     completedPerSecond: metricValue(data, 'iterations', 'rate'),

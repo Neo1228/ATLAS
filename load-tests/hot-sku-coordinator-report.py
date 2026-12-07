@@ -149,6 +149,7 @@ def merge_summaries(summaries):
         "offeredRate": sum(x.get("offeredRate", 0) for x in summaries),
         "duration": summaries[0].get("duration"),
         "stock": summaries[0].get("stock"),
+        "skus": summaries[0].get("skus", 1),
         "testRunSeconds": max(x.get("testRunSeconds", 0.0) for x in summaries),
         "vusMax": sum(x.get("vusMax", 0) for x in summaries),
         "iterations": sum(x.get("iterations", 0) for x in summaries),
@@ -266,6 +267,8 @@ def main():
         lat = summary["latencyMs"]
         row.update({
             "offered": summary["offeredRate"],
+            "skus": summary.get("skus", 1),
+            "stock": summary.get("stock"),
             "iterations": iterations,
             "completed_per_s": iterations / duration,
             "completed_drain_per_s": iterations / summary["testRunSeconds"],
@@ -314,7 +317,7 @@ def main():
     def f(value, digits=1):
         return "n/a" if value is None else f"{value:.{digits}f}"
 
-    header = ("offered | completed/window | dropped | 201 responses | 409 rejected | 202/other | "
+    header = ("skus | offered | completed/window | dropped | 201 responses | 409 rejected | 202/other | "
               "p50/p95/p99 ms (all) | p50 ms rejected | tx/order raw | tx/order net | WAL B/order | "
               "app CPU% sum avg/max (n, window) | pg CPU% avg/max | hikari pending max | k6 CPU% avg/max | "
               "location CPU% avg/max | invariant")
@@ -328,10 +331,10 @@ def main():
         pg = r["docker_cpu_pct_order_pg"]
         hp = r["hikari_pending"]
         print(" | ".join([
-            str(r["offered"]), f(r["completed_per_s"]), str(r["dropped"]), str(r["reserved"]), str(r["rejected_409"]),
+            str(r["skus"]), str(r["offered"]), f(r["completed_per_s"]), str(r["dropped"]), str(r["reserved"]), str(r["rejected_409"]),
             f"{r['pending_202']}/{r['other']}",
             f"{f(la['med'])}/{f(la['p(95)'])}/{f(la['p(99)'])}",
-            f(r["latency_rejected"]["med"]),
+            f((r["latency_rejected"] or {}).get("med")),
             f(r["xact_per_order_raw"], 2), f(r["xact_per_order_net_of_idle"], 2), f(r["wal_bytes_per_order_net"], 0),
             f"{f(cpu['avg'], 0)}/{f(cpu['max'], 0)} ({r['app_replicas']})" if cpu else "n/a",
             f"{f(pg['avg'], 0)}/{f(pg['max'], 0)}" if pg else "n/a",
