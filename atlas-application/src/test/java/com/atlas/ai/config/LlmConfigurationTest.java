@@ -44,7 +44,8 @@ class LlmConfigurationTest {
                 List.of(
                         new LlmProperties.Provider("blank", "", "", "m", null, null),
                         new LlmProperties.Provider("primary", primary.url("/v1").toString(), "k", "m", null, null),
-                        new LlmProperties.Provider("fallback", fallback.url("/v1").toString(), "k", "m", null, null)));
+                        new LlmProperties.Provider("fallback", fallback.url("/v1").toString(), "k", "m", null, null)),
+                new LlmProperties.CircuitBreaker(true, 3, Duration.ofSeconds(30)));
         ChatCompletionService service = new LlmConfiguration().chatCompletionService(
                 RestClient.builder(), MAPPER, properties);
 
@@ -66,7 +67,8 @@ class LlmConfigurationTest {
         assertThatThrownBy(() -> new LlmProperties(true, true, "", "", "",
                 Duration.ofSeconds(1), Duration.ofSeconds(2), 1, Duration.ZERO,
                 List.of(new LlmProperties.Provider("same", "http://a/v1", "", "m", null, null),
-                        new LlmProperties.Provider("same", "http://b/v1", "", "m", null, null))))
+                        new LlmProperties.Provider("same", "http://b/v1", "", "m", null, null)),
+                new LlmProperties.CircuitBreaker(true, 3, Duration.ofSeconds(30))))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("duplicate atlas.llm.providers name");
     }
@@ -74,7 +76,8 @@ class LlmConfigurationTest {
     @Test
     void disabledConfigurationDoesNotRequireProviderSettings() {
         LlmProperties properties = new LlmProperties(false, true, "", "", "",
-                Duration.ofSeconds(1), Duration.ofSeconds(2), 2, Duration.ZERO, List.of());
+                Duration.ofSeconds(1), Duration.ofSeconds(2), 2, Duration.ZERO, List.of(),
+                new LlmProperties.CircuitBreaker(true, 3, Duration.ofSeconds(30)));
 
         ChatCompletionService service = new LlmConfiguration().chatCompletionService(
                 RestClient.builder(), MAPPER, properties);

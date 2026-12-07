@@ -6,10 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.atlas.ai.dto.request.ChatCompletionRequest;
 import com.atlas.ai.dto.response.ChatCompletionResponse;
 import com.atlas.ai.exception.LlmException;
+import com.atlas.ai.service.LlmCircuitSettings;
 import com.atlas.ai.service.LlmProviderObserver;
 import com.atlas.ai.provider.OpenAiChatClient;
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -159,6 +163,35 @@ class ChatCompletionServiceImplTest {
     }
 
     @Test
+    void opensCircuitAfterConsecutiveFailuresAndProbesAfterCooldown() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-07T00:00:00Z"));
+        var service = new ChatCompletionServiceImpl(
+                List.of(client("primary", server, Duration.ofSeconds(2))),
+                1, Duration.ZERO, LlmProviderObserver.NOOP,
+                new LlmCircuitSettings(true, 3, Duration.ofSeconds(30)), clock);
+
+        for (int i = 0; i < 3; i++) {
+            server.enqueue(new MockResponse().setResponseCode(503));
+            assertThatThrownBy(() -> service.complete(request(1000)))
+                    .isInstanceOfSatisfying(LlmException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(LlmException.Code.UNAVAILABLE));
+        }
+        assertThat(server.getRequestCount()).isEqualTo(3);
+
+        assertThatThrownBy(() -> service.complete(request(1000)))
+                .isInstanceOfSatisfying(LlmException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(LlmException.Code.UNAVAILABLE));
+        assertThat(server.getRequestCount()).isEqualTo(3);
+
+        clock.advance(Duration.ofSeconds(31));
+        server.enqueue(new MockResponse().setHeader("Content-Type", "application/json").setBody("""
+                {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"recovered"}}]}
+                """));
+        assertThat(service.complete(request(1000)).message().content()).isEqualTo("recovered");
+        assertThat(server.getRequestCount()).isEqualTo(4);
+    }
+
+    @Test
     void authenticationFailureDoesNotFailOverToAnotherProvider() throws Exception {
         MockWebServer fallback = new MockWebServer();
         fallback.start();
@@ -177,6 +210,33 @@ class ChatCompletionServiceImplTest {
             assertThat(fallback.getRequestCount()).isZero();
         } finally {
             fallback.shutdown();
+        }
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant now;
+
+        private MutableClock(Instant now) {
+            this.now = now;
+        }
+
+        void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneId.of("UTC");
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
         }
     }
 
