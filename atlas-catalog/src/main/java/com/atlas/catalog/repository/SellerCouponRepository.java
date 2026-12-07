@@ -3,6 +3,7 @@ package com.atlas.catalog.repository;
 import com.atlas.catalog.persistence.entity.SellerCoupon;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -13,6 +14,11 @@ import org.springframework.data.repository.query.Param;
 
 public interface SellerCouponRepository extends JpaRepository<SellerCoupon, UUID> {
     Optional<SellerCoupon> findBySellerIdAndCode(UUID sellerId, String code);
+
+    @Query("SELECT c FROM SellerCoupon c WHERE c.sellerId = :sellerId AND c.autoApply = TRUE"
+            + " AND c.active = TRUE AND c.startsAt <= :at AND c.endsAt > :at"
+            + " ORDER BY c.priority DESC, c.discountAmountWon DESC, c.couponId")
+    List<SellerCoupon> findAutoApplyCandidates(@Param("sellerId") UUID sellerId, @Param("at") Instant at);
     Optional<SellerCoupon> findBySellerIdAndCouponId(UUID sellerId, UUID couponId);
     boolean existsBySellerIdAndCode(UUID sellerId, String code);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

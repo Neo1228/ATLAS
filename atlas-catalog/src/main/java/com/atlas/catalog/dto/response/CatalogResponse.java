@@ -53,6 +53,7 @@ public final class CatalogResponse {
     public record SellerCoupon(UUID couponId, UUID sellerId, String code,
                                        long discountAmountWon, Instant startsAt, Instant endsAt,
                                        boolean active, Long maxRedemptions, Long reservedCount,
-                                       Long redeemedCount, Long remainingCount) {
+                                       Long redeemedCount, Long remainingCount, long minOrderAmountWon,
+                                       String skuId, int priority, boolean autoApply) {
     }
 }

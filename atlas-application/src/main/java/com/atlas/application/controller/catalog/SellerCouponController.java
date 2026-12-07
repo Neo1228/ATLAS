@@ -27,7 +27,10 @@ public class SellerCouponController {
     public CatalogResponse.SellerCoupon create(@PathVariable UUID sellerId,
                                        @Valid @RequestBody CatalogHttpRequest.CreateSellerCoupon request) {
         return coupons.create(sellerId, request.code(), request.discountAmountWon(),
-                request.startsAt(), request.endsAt(), request.maxRedemptions());
+                request.startsAt(), request.endsAt(), request.maxRedemptions(),
+                request.minOrderAmountWon() == null ? 0 : request.minOrderAmountWon(),
+                request.skuId(), request.priority() == null ? 0 : request.priority(),
+                Boolean.TRUE.equals(request.autoApply()));
     }
 
     @GetMapping("/{code}")
