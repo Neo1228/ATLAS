@@ -127,6 +127,7 @@ ATLAS_LLM_ENABLED=true ATLAS_LLM_MULTI_PROVIDER=true ATLAS_LLM_OPENAI_MODEL=gpt-
 
 - failover: 연결 실패와 429/502/503/504만 다음 공급자. 응답 시간 초과는 과금 중복 방지로 제외([ADR-0138](docs/02-decisions/adr/ADR-0138-multi-provider-llm-failover.md))
 - local fallback: `ATLAS_LLM_LOCAL_BASE_URL`과 `ATLAS_LLM_LOCAL_MODEL`로 변경; 둘 중 하나가 비면 해당 공급자 제외
+- 계측: `atlas.llm.provider.attempts`, `atlas.llm.provider.latency`, `atlas.llm.provider.failovers`
 - 아래 로컬 Qwen 절: key 없는 실험 전용
 
 ### 로컬 Qwen으로 쇼핑 비서 실행

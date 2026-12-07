@@ -1,7 +1,9 @@
 package com.atlas.ai.config;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -29,6 +31,13 @@ public record LlmProperties(
         maxAttempts = maxAttempts < 1 ? 2 : maxAttempts;
         retryBackoff = retryBackoff == null ? Duration.ofMillis(300) : retryBackoff;
         providers = providers == null ? List.of() : List.copyOf(providers);
+        Set<String> names = new HashSet<>();
+        for (Provider provider : providers) {
+            if (provider.name() == null || provider.name().isBlank()) continue;
+            if (!names.add(provider.name())) {
+                throw new IllegalArgumentException("duplicate atlas.llm.providers name: " + provider.name());
+            }
+        }
     }
 
     /** 공급자 하나의 연결값. 비어 있는 model 또는 base URL은 조립 단계에서 건너뛴다. */

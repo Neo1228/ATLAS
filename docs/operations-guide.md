@@ -58,6 +58,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
     - 연결 실패와 429/502/503/504만 다음 공급자로 failover. 응답 시간 초과는 과금 가능성이 있어 failover 제외
     - `model` 또는 `base-url`이 빈 공급자는 건너뜀
     - 계약: [ADR-0138](02-decisions/adr/ADR-0138-multi-provider-llm-failover.md)
+    - 계측: `atlas.llm.provider.attempts{provider,outcome}`, `atlas.llm.provider.latency{provider,outcome}`, `atlas.llm.provider.failovers{from,to}`
   - key는 `.env로컬 산출물`에만 두고 커밋, 로그 금지. 활성 상태에서 base URL, model 부재 시 기동 실패
   - 조정 값(기본)
     - 연결: `atlas.llm.connect-timeout`(PT2S) / `atlas.llm.read-timeout`(PT30S) / `atlas.llm.max-attempts`(2, 재시도 대상은 연결 실패와 429/502/503/504)
