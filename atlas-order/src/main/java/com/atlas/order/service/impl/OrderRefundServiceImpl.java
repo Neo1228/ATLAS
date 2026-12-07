@@ -20,6 +20,7 @@ import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRefundRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.repository.OrderReturnRepository;
+import com.atlas.order.persistence.projection.RefundItem;
 import com.atlas.order.persistence.projection.RefundRecord;
 import com.atlas.order.persistence.projection.RefundSummary;
 import com.atlas.order.service.LocationRestockService;
@@ -40,6 +41,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -159,6 +161,23 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         }
     }
 
+    private static boolean claimRefundItemsMatch(List<RefundItem> reservedItems, List<OrderItem> orderItems) {
+        if (reservedItems.size() != orderItems.size()) {
+            return false;
+        }
+        var quantities = new HashMap<UUID, Integer>();
+        for (OrderItem item : orderItems) {
+            quantities.merge(item.orderItemId(), item.quantity(), Integer::sum);
+        }
+        for (RefundItem item : reservedItems) {
+            Integer quantity = quantities.remove(item.orderItemId());
+            if (quantity == null || quantity != item.quantity()) {
+                return false;
+            }
+        }
+        return quantities.isEmpty();
+    }
+
     private long claimRefundAmount(PurchaseOrder order, List<OrderItem> orderItems) {
         if (orderItems.isEmpty()) throw conflict("Order has no immutable items");
         long amount = 0;
@@ -181,7 +200,8 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             }
             reserved = refunds.findByRefundId(refundId)
                     .orElseThrow(() -> new IllegalStateException("Refund request was not persisted"));
-        } else if (reserved.recordedAmountWon() != amount || !reserved.sellerId().equals(order.sellerId())) {
+        } else if (reserved.recordedAmountWon() != amount || !reserved.sellerId().equals(order.sellerId())
+                || !claimRefundItemsMatch(reserved.items(), orderItems)) {
             throw conflict("Claim-rejected refund facts changed");
         }
         OrderRefundPaymentStatus paymentStatus = refunds.paymentStatus(reserved.refundId());

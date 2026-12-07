@@ -1,6 +1,7 @@
 package com.atlas.payment.service.impl;
 
 import com.atlas.payment.dto.response.PaymentRecoveryResponse;
+import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.persistence.projection.ClaimedPaymentRecoveryJob;
 import com.atlas.payment.persistence.projection.PaymentRecoveryRequeueRow;
 import com.atlas.payment.persistence.projection.PaymentRecoveryReviewRow;
@@ -175,7 +176,13 @@ public class PaymentRecoveryServiceImpl implements PaymentRecoveryService {
             throw new IllegalArgumentException("maxManualRequeues must be positive");
         }
         return recovery.requeueNeedsReview(recoveryJobId, idempotencyKey, actor, reason, maxManualRequeues)
-                .map(PaymentRecoveryServiceImpl::toRequeue);
+                .map(row -> {
+                    if (!actor.equals(row.actor()) || !reason.equals(row.reason())) {
+                        throw new PaymentException(PaymentException.Code.CONFLICT,
+                                "Recovery requeue key was already used with different actor or reason");
+                    }
+                    return toRequeue(row);
+                });
     }
 
     @Override

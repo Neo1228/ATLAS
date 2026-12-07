@@ -9,5 +9,7 @@ public record PaymentRecoveryRequeueRow(
         PaymentRecoveryJobStatus status,
         int manualRequeueCount,
         Instant acceptedAt,
+        String actor,
+        String reason,
         boolean duplicate) {
 }
