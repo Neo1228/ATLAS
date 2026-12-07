@@ -55,6 +55,20 @@ services:
       PAYPAL_BASE_URL: ${PAYPAL_BASE_URL:-https://api-m.sandbox.paypal.com}
       PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
       BOK_ECOS_API_KEY: ${BOK_ECOS_API_KEY:-}
+      # LLM은 기본 꺼짐. OpenAI를 primary, local OpenAI 호환 endpoint를 fallback으로 두려면
+      # ATLAS_LLM_MULTI_PROVIDER=true와 OPENAI_API_KEY, ATLAS_LLM_OPENAI_MODEL을 .env.local에 둔다.
+      ATLAS_LLM_ENABLED: ${ATLAS_LLM_ENABLED:-false}
+      ATLAS_LLM_MULTI_PROVIDER: ${ATLAS_LLM_MULTI_PROVIDER:-false}
+      ATLAS_LLM_BASE_URL: ${ATLAS_LLM_BASE_URL:-}
+      ATLAS_LLM_MODEL: ${ATLAS_LLM_MODEL:-}
+      ATLAS_LLM_API_KEY: ${ATLAS_LLM_API_KEY:-}
+      ATLAS_LLM_READ_TIMEOUT: ${ATLAS_LLM_READ_TIMEOUT:-PT30S}
+      ATLAS_LLM_OPENAI_BASE_URL: ${ATLAS_LLM_OPENAI_BASE_URL:-https://api.openai.com/v1}
+      ATLAS_LLM_OPENAI_MODEL: ${ATLAS_LLM_OPENAI_MODEL:-}
+      ATLAS_LLM_LOCAL_BASE_URL: ${ATLAS_LLM_LOCAL_BASE_URL:-http://127.0.0.1:11434/v1}
+      ATLAS_LLM_LOCAL_API_KEY: ${ATLAS_LLM_LOCAL_API_KEY:-}
+      ATLAS_LLM_LOCAL_MODEL: ${ATLAS_LLM_LOCAL_MODEL:-qwen2.5:3b}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
