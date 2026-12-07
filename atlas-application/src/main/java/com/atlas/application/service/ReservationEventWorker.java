@@ -60,6 +60,9 @@ public class ReservationEventWorker {
                 .baseUnit("seconds")
                 .description("커밋됐지만 오래 열린 트랜잭션의 xmin horizon 때문에 읽지 못하는 가장 오래된 이벤트의 나이")
                 .register(meters);
+        Gauge.builder("atlas.order.inventory.event.relay.quarantined", eventLog,
+                        ReservationEventService::quarantinedCount)
+                .description("운영자가 건너뛴 예약 이벤트 수").register(meters);
     }
 
     @Scheduled(fixedDelayString = "${atlas.order-inventory-reservation.event-relay.poll-interval:PT0.2S}",
