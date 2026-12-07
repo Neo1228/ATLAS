@@ -96,6 +96,8 @@ services:
       # 'observability' exposes /actuator/prometheus (hikaricp_*, process_cpu_usage) on the management port 8081.
       SPRING_PROFILES_ACTIVE: observability
       MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+      # A/B opt-out: authn/authz Micrometer observations. Filter-chain request observations stay off.
+      ATLAS_OBSERVABILITY_SECURITY_AUTHN_AUTHORIZATION_OBSERVATIONS_ENABLED: ${SECURITY_OBSERVATIONS:-true}
       ATLAS_DB_URL: jdbc:postgresql://order-postgres:5432/atlas_order
       ATLAS_DB_USER: atlas
       ATLAS_DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
