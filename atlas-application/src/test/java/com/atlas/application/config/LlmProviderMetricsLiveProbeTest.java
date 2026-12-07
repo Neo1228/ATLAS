@@ -39,6 +39,8 @@ class LlmProviderMetricsLiveProbeTest {
         String openAiBaseUrl = envOrDefault("ATLAS_LLM_OPENAI_BASE_URL", "https://api.openai.com/v1");
         String apiKey = env("OPENAI_API_KEY");
         String pushgateway = env("PUSHGATEWAY_URL");
+        int calls = Integer.parseInt(System.getenv().getOrDefault("ATLAS_LLM_PROBE_CALLS", "2"));
+        if (calls < 1 || calls > 10) throw new IllegalStateException("ATLAS_LLM_PROBE_CALLS must be 1..10");
 
         PrometheusMeterRegistry fallbackRegistry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         context(fallbackRegistry)
@@ -55,7 +57,7 @@ class LlmProviderMetricsLiveProbeTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     ChatCompletionService service = context.getBean(ChatCompletionService.class);
-                    for (int i = 0; i < 2; i++) {
+                    for (int i = 0; i < calls; i++) {
                         assertThat(service.complete(new ChatCompletionRequest(
                                 List.of(ChatCompletionRequest.Message.user("Reply with exactly: OK")),
                                 List.of(), 16, 1000)).message().content()).isNotBlank();
@@ -73,7 +75,7 @@ class LlmProviderMetricsLiveProbeTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     ChatCompletionService service = context.getBean(ChatCompletionService.class);
-                    for (int i = 0; i < 2; i++) {
+                    for (int i = 0; i < calls; i++) {
                         assertThatThrownBy(() -> service.complete(request()))
                                 .isInstanceOf(LlmException.class);
                     }
