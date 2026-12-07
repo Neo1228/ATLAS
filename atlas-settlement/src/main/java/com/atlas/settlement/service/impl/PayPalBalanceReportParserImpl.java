@@ -24,7 +24,7 @@ import org.apache.commons.csv.CSVRecord;
 import org.springframework.stereotype.Component;
 
 @Component
-public final class CsvPayPalBalanceReportParser implements PayPalBalanceReportParser {
+public final class PayPalBalanceReportParserImpl implements PayPalBalanceReportParser {
     static final int MAX_REPORT_ROWS = 10_000;
 
     @Override

@@ -16,16 +16,16 @@ class SmtpAccountEmailSenderTest {
     void rejectsPlainHttpActionEndpointsOutsideLoopback() {
         JavaMailSender mailSender = mock(JavaMailSender.class);
 
-        assertThrows(IllegalArgumentException.class, () -> new SmtpAccountEmailSender(
+        assertThrows(IllegalArgumentException.class, () -> new AccountEmailSenderImpl(
                 mailSender, "no-reply@example.com", "http://accounts.example.com"));
     }
 
     @Test
     void allowsLoopbackHttpAndSendsActionInstructionsToConfiguredSecureOrigin() {
         JavaMailSender mailSender = mock(JavaMailSender.class);
-        SmtpAccountEmailSender localSender = new SmtpAccountEmailSender(
+        AccountEmailSenderImpl localSender = new AccountEmailSenderImpl(
                 mailSender, "no-reply@localhost", "http://127.0.0.1:8080/");
-        SmtpAccountEmailSender secureSender = new SmtpAccountEmailSender(
+        AccountEmailSenderImpl secureSender = new AccountEmailSenderImpl(
                 mailSender, "no-reply@example.com", "https://accounts.example.com/");
 
         localSender.sendVerification("buyer@example.com", "local-token");

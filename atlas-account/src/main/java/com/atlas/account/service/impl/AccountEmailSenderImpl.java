@@ -8,12 +8,12 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 
 @Component
-public class SmtpAccountEmailSender implements AccountEmailSender {
+public class AccountEmailSenderImpl implements AccountEmailSender {
     private final JavaMailSender mailSender;
     private final String fromAddress;
     private final String publicBaseUrl;
 
-    public SmtpAccountEmailSender(JavaMailSender mailSender,
+    public AccountEmailSenderImpl(JavaMailSender mailSender,
             @Value("${atlas.account.mail.from:no-reply@localhost}") String fromAddress,
             @Value("${atlas.account.mail.public-base-url:http://localhost:8080}") String publicBaseUrl) {
         this.mailSender = mailSender;

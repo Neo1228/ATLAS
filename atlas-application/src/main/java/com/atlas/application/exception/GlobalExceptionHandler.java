@@ -225,7 +225,7 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * PostgreSQL 잠금 대기 초과(55P03, {@code lock_timeout})와 교착(40P01)은 JdbcTemplate 경로에서
+     * PostgreSQL 잠금 대기 초과(55P03, {@code lock_timeout})와 교착(40P01)은 Spring JDBC 경로에서
      * {@link UncategorizedSQLException}으로 올라와 위 목록에 걸리지 않는다(JPA 경로는
      * {@link PessimisticLockingFailureException}). 둘 다 트랜잭션이 롤백돼 같은 Idempotency-Key로
      * 재시도해도 안전하므로 같은 503으로 알리고, 다른 SQL 오류는 500으로 둔다(ADR-0083).
