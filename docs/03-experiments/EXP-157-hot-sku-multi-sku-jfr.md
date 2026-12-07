@@ -139,9 +139,9 @@ EXP-156의 SKU 10개 팔은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 2
 - 상단 시계열: folded 적재의 샘플별 timestamp 부재로 빈 구간 발생; 프로파일 내용 영역만 캡처, 정확한 시간 범위는 위에 기록
 - HTML 표, 직접 그린 차트, 합성 이미지 0건
 
-![EXP-157 Pyroscope Top Table](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-__PR__/exp157-pyro-table.png)
+![EXP-157 Pyroscope Top Table](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1085/exp157-pyro-table.png)
 
-![EXP-157 Pyroscope Flame Graph](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-__PR__/exp157-pyro-class-flame.png)
+![EXP-157 Pyroscope Flame Graph](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1085/exp157-pyro-class-flame.png)
 
 - `exp157-pyro-table.png`: 3840×1576, sha256 `d34dd8bcb16bfd49060f5abc64eeb1026e66c511dc4ba010ac6da5a5f074f6ab`
 - `exp157-pyro-class-flame.png`: 3840×1680, sha256 `1a6d06cdb08e55b8db7e31dbf49163046176ba6e557517836118d2b4b1974640`
