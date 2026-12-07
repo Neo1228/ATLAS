@@ -6,54 +6,63 @@ import com.atlas.ai.exception.LlmException;
 import com.atlas.ai.provider.OpenAiChatClient;
 import com.atlas.ai.service.ChatCompletionService;
 import java.time.Duration;
+import java.util.List;
 
 /**
  * 예산, 재시도, 활성화 여부를 적용한다. HTTP 형식은 {@link OpenAiChatClient}가 맡는다.
  *
- * <p>재시도는 요청이 공급자에 닿지 않았거나 공급자가 처리하지 않았다고 밝힌 경우(연결 실패, 429, 502·503·504)만 한다.
- * 동기 HTTP 요청 안에서 호출되므로 대기는 짧게 둔다.
+ * <p>재시도와 공급자 failover는 요청이 공급자에 닿지 않았거나 공급자가 처리하지 않았다고 밝힌 경우
+ * (연결 실패, 429, 502·503·504)만 한다. 응답 시간 초과는 이미 과금됐을 수 있어 다른 공급자로 보내지 않는다.
+ * 공급자는 설정 순서대로 시도하고, 한 라운드에서 모두 실패하면 다음 라운드를 시작한다. 동기 HTTP 요청 안에서
+ * 호출되므로 대기는 짧게 둔다.
  */
 public class ChatCompletionServiceImpl implements ChatCompletionService {
-    private final OpenAiChatClient client;
+    private final List<OpenAiChatClient> clients;
     private final int maxAttempts;
     private final Duration retryBackoff;
 
     /** 꺼진 서비스. */
     public ChatCompletionServiceImpl() {
-        this(null, 1, Duration.ZERO);
+        this(List.of(), 1, Duration.ZERO);
     }
 
     public ChatCompletionServiceImpl(OpenAiChatClient client, int maxAttempts, Duration retryBackoff) {
+        this(client == null ? List.of() : List.of(client), maxAttempts, retryBackoff);
+    }
+
+    public ChatCompletionServiceImpl(List<OpenAiChatClient> clients, int maxAttempts, Duration retryBackoff) {
         if (maxAttempts < 1) throw new IllegalArgumentException("maxAttempts must be positive");
-        this.client = client;
+        this.clients = List.copyOf(clients);
         this.maxAttempts = maxAttempts;
         this.retryBackoff = retryBackoff;
     }
 
     @Override
     public boolean enabled() {
-        return client != null;
+        return !clients.isEmpty();
     }
 
     @Override
     public ChatCompletionResponse complete(ChatCompletionRequest request) {
-        if (client == null) throw new LlmException(LlmException.Code.DISABLED, "LLM is disabled");
+        if (clients.isEmpty()) throw new LlmException(LlmException.Code.DISABLED, "LLM is disabled");
         if (request.remainingTokenBudget() <= 0) {
             throw new LlmException(LlmException.Code.BUDGET_EXHAUSTED, "Conversation token budget is exhausted");
         }
         int maxTokens = (int) Math.max(1, Math.min(request.maxCompletionTokens(), request.remainingTokenBudget()));
         LlmException last = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            try {
-                ChatCompletionResponse response = client.send(request, maxTokens);
-                return response.usage() != null ? response
-                        : new ChatCompletionResponse(response.message(), response.finishReason(),
-                                estimate(request, maxTokens));
-            } catch (LlmException failure) {
-                if (failure.code() != LlmException.Code.UNAVAILABLE) throw failure;
-                last = failure;
-                if (attempt < maxAttempts) pause(attempt);
+            for (OpenAiChatClient client : clients) {
+                try {
+                    ChatCompletionResponse response = client.send(request, maxTokens);
+                    return response.usage() != null ? response
+                            : new ChatCompletionResponse(response.message(), response.finishReason(),
+                                    estimate(request, maxTokens));
+                } catch (LlmException failure) {
+                    if (failure.code() != LlmException.Code.UNAVAILABLE) throw failure;
+                    last = failure;
+                }
             }
+            if (attempt < maxAttempts) pause(attempt);
         }
         throw last;
     }

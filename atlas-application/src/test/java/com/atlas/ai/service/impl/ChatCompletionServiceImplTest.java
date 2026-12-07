@@ -39,9 +39,12 @@ class ChatCompletionServiceImplTest {
     }
 
     private ChatCompletionServiceImpl service(Duration readTimeout) {
-        return new ChatCompletionServiceImpl(new OpenAiChatClient(RestClient.builder(), MAPPER,
-                server.url("/v1").toString(), "test-key", "test-model", Duration.ofSeconds(1), readTimeout),
-                2, Duration.ZERO);
+        return new ChatCompletionServiceImpl(client(server, readTimeout), 2, Duration.ZERO);
+    }
+
+    private static OpenAiChatClient client(MockWebServer target, Duration readTimeout) {
+        return new OpenAiChatClient(RestClient.builder(), MAPPER, target.url("/v1").toString(),
+                "test-key", "test-model", Duration.ofSeconds(1), readTimeout);
     }
 
     private static ChatCompletionRequest request(long remainingBudget) {
@@ -89,6 +92,50 @@ class ChatCompletionServiceImplTest {
                 .isInstanceOfSatisfying(LlmException.class,
                         failure -> assertThat(failure.code()).isEqualTo(LlmException.Code.TIMEOUT));
         assertThat(server.getRequestCount()).isEqualTo(3);
+    }
+
+    @Test
+    void unavailableProviderFallsBackToTheNextProvider() throws Exception {
+        MockWebServer fallback = new MockWebServer();
+        fallback.start();
+        try {
+            server.enqueue(new MockResponse().setResponseCode(503));
+            fallback.enqueue(new MockResponse().setHeader("Content-Type", "application/json").setBody("""
+                    {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"fallback"}}],
+                     "usage":{"prompt_tokens":1,"completion_tokens":1}}
+                    """));
+            var service = new ChatCompletionServiceImpl(
+                    List.of(client(server, Duration.ofSeconds(2)), client(fallback, Duration.ofSeconds(2))),
+                    1, Duration.ZERO);
+
+            assertThat(service.complete(request(1000)).message().content()).isEqualTo("fallback");
+            assertThat(server.getRequestCount()).isEqualTo(1);
+            assertThat(fallback.getRequestCount()).isEqualTo(1);
+        } finally {
+            fallback.shutdown();
+        }
+    }
+
+    @Test
+    void readTimeoutDoesNotFailOverToAnotherProvider() throws Exception {
+        MockWebServer fallback = new MockWebServer();
+        fallback.start();
+        try {
+            server.enqueue(new MockResponse().setBody("{}").setHeadersDelay(2, TimeUnit.SECONDS));
+            fallback.enqueue(new MockResponse().setHeader("Content-Type", "application/json").setBody("""
+                    {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"must not be used"}}]}
+                    """));
+            var service = new ChatCompletionServiceImpl(
+                    List.of(client(server, Duration.ofMillis(200)), client(fallback, Duration.ofSeconds(2))),
+                    2, Duration.ZERO);
+
+            assertThatThrownBy(() -> service.complete(request(1000)))
+                    .isInstanceOfSatisfying(LlmException.class,
+                            failure -> assertThat(failure.code()).isEqualTo(LlmException.Code.TIMEOUT));
+            assertThat(fallback.getRequestCount()).isZero();
+        } finally {
+            fallback.shutdown();
+        }
     }
 
     @Test
