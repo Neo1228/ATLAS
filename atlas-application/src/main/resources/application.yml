@@ -168,6 +168,13 @@ atlas:
     mfa:
       # TOTP secret 암호화 키(base64 32 byte). 비어 있으면 MFA 등록이 실패한다.
       encryption-key: ${ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY:}
+  subscription:
+    billing:
+      # due subscription invoice만 생성한다. PayPal merchant-initiated auto-charge는 아직 연결하지 않는다.
+      enabled: ${ATLAS_SUBSCRIPTION_BILLING_ENABLED:false}
+      initial-delay: ${ATLAS_SUBSCRIPTION_BILLING_INITIAL_DELAY:PT1M}
+      poll-interval: ${ATLAS_SUBSCRIPTION_BILLING_POLL_INTERVAL:PT1M}
+      batch-size: ${ATLAS_SUBSCRIPTION_BILLING_BATCH_SIZE:50}
   reconciliation:
     scanner:
       # 주문·결제·정산 읽기 전용 대조. 자금 이동과 provider 호출은 하지 않는다.
