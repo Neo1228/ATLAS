@@ -39,5 +39,6 @@
 ## 환불 원장 source
 
 `payment_refund_operation`의 settlement journal source: `refund_operation_id`가 아니라 `order_refund_request.refund_id`
+
 - `PayPalReportMatchRepository`: `order_refund_request.payment_refund_operation_id` 연결로 `refund_id` 판독
 - 연결 없는 과거·합성 행: `refund_operation_id` fallback
