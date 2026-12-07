@@ -17,7 +17,7 @@
 | 항목 | BEFORE | AFTER |
 |---|---|---|
 | 코드 | 2026-12-06 main, #1059 이전 | 2026-12-07 main, #1059 이후 |
-| 실행 | `.local/kafka-outage/20261206-212120` | `.local/kafka-outage/20261207-110121` |
+| 실행 | BEFORE spread (evidence `load-tests/evidence/kafka-1056/before-summary.md`) | AFTER spread (evidence `load-tests/evidence/kafka-1056/after-summary.md`) |
 | 조건 | `pause20` 20초 pause | 동일 |
 | rate / duration | 20 workflows/s, 50초 | 동일 |
 | run 수 | 3 | 3 |
