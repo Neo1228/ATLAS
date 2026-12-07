@@ -120,7 +120,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - ADR-0128 운영 gate (읽기 전용, DDL 변경 없음)
     - 정의: 인접한 10분 window 3개(총 30분)의 `atlas.account.notification.outbox.dead_live_ratio` 시간평균이 모두 0.2 초과이고, `attempts30m >= 30`, `poll_failure=0`, metrics age `< 120s`일 때
     - 지표: `atlas:notification_outbox_dead_live:ratio10m_w0|w1|w2`, `atlas:notification_outbox_reschedule:ratio10m_w0|w1|w2`, `atlas:notification_outbox_gate:windows_passing`, `attempts30m`, `poll_failures30m`, `metrics_age_seconds`
-    - 경보: `AtlasNotificationOutboxGateTriggered`(severity info)는 ADR-0128 재검토 입력이며 DDL·autovacuum·partition 변경 지시가 아님. `AtlasNotificationOutboxGateNotReady`는 metrics age 120초 초과 또는 timestamp 0(worker 비활성) 표시
+    - 경보: `AtlasNotificationOutboxGateTriggered`(severity info)는 ADR-0128 재검토 입력이며 DDL, autovacuum, partition 변경 지시가 아님. `AtlasNotificationOutboxGateNotReady`는 metrics age 120초 초과 또는 timestamp 0(worker 비활성) 표시
     - 주의: 0.2는 `n_dead_tup / n_live_tup`(ADR-0128, EXP-147)이고 `atlas.db.queue_table`의 0.2는 `dead/(dead+live)`이므로 같은 값으로 비교 금지
     - dashboard: `grafana/dashboards/atlas-outbox-gate.json` (uid `atlas-outbox-gate`)
     - FAILED 행 확인: `SELECT purpose, attempts, last_failure, requested_at FROM account_notification_outbox WHERE status = 'FAILED' ORDER BY requested_at;` 다시 보내려면 `UPDATE account_notification_outbox SET status = 'PENDING', attempts = 0, available_at = now() WHERE status = 'FAILED';`(SMTP 복구 뒤)
