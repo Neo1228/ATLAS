@@ -64,12 +64,15 @@ def sample(args):
     with open(args.out, "w") as handle:
         handle.write("ts,max_seq,cursor_seq,lag\n")
         while not stop:
-            now = time.time()
+            started = time.time()
             row = progress(args.pg, args.user, args.database)
             if row:
+                # 조회가 끝난 시각을 기록한다. 시작 시각을 쓰면 unpause 직후 조회가 장애 창에
+                # 들어가 cursor 전진으로 오판된다(EXP-100 high-load run 2).
+                now = time.time()
                 handle.write(f"{now:.3f},{row[0]},{row[1]},{row[2]}\n")
                 handle.flush()
-            time.sleep(max(0.0, args.interval - (time.time() - now)))
+            time.sleep(max(0.0, args.interval - (time.time() - started)))
     return 0
 
 
