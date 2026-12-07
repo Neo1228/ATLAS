@@ -82,3 +82,69 @@ groups:
         annotations:
           summary: "Seller balance checkpoint cursor is more than 10 minutes behind"
           description: "Cursor lag is {{ $value }} seconds and has stayed above 600 seconds for 15 minutes. A transaction holding an old xid (possibly idle in transaction) stops the checkpoint; balances stay correct but the unaggregated tail grows. Find it with pg_stat_activity backend_xid/xact_start (operations guide, seller balance checkpoint)."
+
+  - name: notification-outbox-operational-gate
+    interval: 15s
+    rules:
+      # ADR-0128 재검토 입력. dead/live 추정 tuple 비율과 reschedule 비율을 인접한 10분 window 3개로 본다.
+      # 이 gate는 retention·partition DDL을 지시하지 않는다. 표본 30건 미만과 poll 실패 window는 판정에서 제외한다.
+      - record: atlas:notification_outbox_dead_live:ratio10m_w0
+        expr: avg_over_time(atlas_account_notification_outbox_dead_live_ratio[10m])
+      - record: atlas:notification_outbox_dead_live:ratio10m_w1
+        expr: avg_over_time(atlas_account_notification_outbox_dead_live_ratio[10m] offset 10m)
+      - record: atlas:notification_outbox_dead_live:ratio10m_w2
+        expr: avg_over_time(atlas_account_notification_outbox_dead_live_ratio[10m] offset 20m)
+      - record: atlas:notification_outbox_reschedule:ratio10m_w0
+        expr: |
+          sum(increase(atlas_account_notification_outcomes_total{outcome="retry_scheduled"}[10m]))
+          /
+          clamp_min(sum(increase(atlas_account_notification_outcomes_total{outcome=~"sent|retry_scheduled"}[10m])), 1)
+      - record: atlas:notification_outbox_reschedule:ratio10m_w1
+        expr: |
+          sum(increase(atlas_account_notification_outcomes_total{outcome="retry_scheduled"}[10m] offset 10m))
+          /
+          clamp_min(sum(increase(atlas_account_notification_outcomes_total{outcome=~"sent|retry_scheduled"}[10m] offset 10m)), 1)
+      - record: atlas:notification_outbox_reschedule:ratio10m_w2
+        expr: |
+          sum(increase(atlas_account_notification_outcomes_total{outcome="retry_scheduled"}[10m] offset 20m))
+          /
+          clamp_min(sum(increase(atlas_account_notification_outcomes_total{outcome=~"sent|retry_scheduled"}[10m] offset 20m)), 1)
+      - record: atlas:notification_outbox_gate:attempts30m
+        expr: sum(increase(atlas_account_notification_outcomes_total{outcome=~"sent|retry_scheduled|failed"}[30m])) or vector(0)
+      - record: atlas:notification_outbox_gate:poll_failures30m
+        expr: sum(increase(atlas_account_notification_outcomes_total{outcome="poll_failure"}[30m])) or vector(0)
+      - record: atlas:notification_outbox_gate:metrics_age_seconds
+        expr: time() - max(atlas_account_notification_outbox_metrics_last_success_epoch_seconds)
+      - record: atlas:notification_outbox_gate:windows_passing
+        expr: |
+          (atlas:notification_outbox_dead_live:ratio10m_w0 > bool 0.2)
+          + (atlas:notification_outbox_dead_live:ratio10m_w1 > bool 0.2)
+          + (atlas:notification_outbox_dead_live:ratio10m_w2 > bool 0.2)
+      - alert: AtlasNotificationOutboxGateTriggered
+        expr: |
+          atlas:notification_outbox_gate:windows_passing >= 3
+          and atlas:notification_outbox_gate:attempts30m >= 30
+          and atlas:notification_outbox_gate:poll_failures30m == 0
+          and atlas:notification_outbox_gate:metrics_age_seconds < 120
+        for: 1m
+        keep_firing_for: 5m
+        labels:
+          severity: info
+          service: atlas-application
+          gate: adr-0128
+        annotations:
+          summary: "ADR-0128 gate met: notification outbox dead/live > 0.2 in three consecutive 10m windows"
+          description: "windows_passing=3; attempts30m >= 30; poll_failure=0 and metrics age < 120s. Read the three per-window dead/live and reschedule ratios before reopening ADR-0128. This alert requests a measurement, not a retention or partition DDL change."
+      - alert: AtlasNotificationOutboxGateNotReady
+        expr: |
+          max(atlas_account_notification_outbox_metrics_last_success_epoch_seconds) == 0
+          or atlas:notification_outbox_gate:metrics_age_seconds >= 120
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: info
+          service: atlas-application
+          gate: adr-0128
+        annotations:
+          summary: "ADR-0128 gate cannot evaluate: notification outbox metrics are stale or disabled"
+          description: "The freshness timestamp is zero or older than 120s. Check whether the outbox worker is enabled and its poll is succeeding; silence this alert when the outbox is intentionally disabled. This alert does not itself indicate outbox bloat."

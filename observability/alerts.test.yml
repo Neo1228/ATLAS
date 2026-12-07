@@ -138,3 +138,93 @@ tests:
       - eval_time: 26m
         alertname: AtlasSettlementBalanceCheckpointStalled
         exp_alerts: []
+
+  - name: notification outbox ADR-0128 gate fires after three consecutive 10m windows
+    interval: 1m
+    input_series:
+      - series: 'atlas_account_notification_outbox_dead_live_ratio'
+        values: '0.5x50'
+      - series: 'atlas_account_notification_outbox_metrics_last_success_epoch_seconds'
+        values: '0+60x50'
+      - series: 'atlas_account_notification_outcomes_total{outcome="sent"}'
+        values: '0+2x50'
+      - series: 'atlas_account_notification_outcomes_total{outcome="retry_scheduled"}'
+        values: '0+1x50'
+    promql_expr_test:
+      - expr: atlas:notification_outbox_dead_live:ratio10m_w0
+        eval_time: 35m
+        exp_samples:
+          - labels: 'atlas:notification_outbox_dead_live:ratio10m_w0'
+            value: 0.5
+      - expr: atlas:notification_outbox_dead_live:ratio10m_w1
+        eval_time: 35m
+        exp_samples:
+          - labels: 'atlas:notification_outbox_dead_live:ratio10m_w1'
+            value: 0.5
+      - expr: atlas:notification_outbox_dead_live:ratio10m_w2
+        eval_time: 35m
+        exp_samples:
+          - labels: 'atlas:notification_outbox_dead_live:ratio10m_w2'
+            value: 0.5
+      - expr: atlas:notification_outbox_gate:windows_passing
+        eval_time: 35m
+        exp_samples:
+          - labels: 'atlas:notification_outbox_gate:windows_passing'
+            value: 3
+      - expr: atlas:notification_outbox_reschedule:ratio10m_w0
+        eval_time: 35m
+        exp_samples:
+          - labels: 'atlas:notification_outbox_reschedule:ratio10m_w0'
+            value: 0.3333333333333333
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: AtlasNotificationOutboxGateTriggered
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasNotificationOutboxGateTriggered
+              severity: info
+              service: atlas-application
+              gate: adr-0128
+            exp_annotations:
+              summary: "ADR-0128 gate met: notification outbox dead/live > 0.2 in three consecutive 10m windows"
+              description: "windows_passing=3; attempts30m >= 30; poll_failure=0 and metrics age < 120s. Read the three per-window dead/live and reschedule ratios before reopening ADR-0128. This alert requests a measurement, not a retention or partition DDL change."
+
+  - name: notification outbox ADR-0128 gate stays silent when one 10m window is below threshold
+    interval: 1m
+    input_series:
+      - series: 'atlas_account_notification_outbox_dead_live_ratio'
+        values: '0.5x15 0.1x15 0.5x30'
+      - series: 'atlas_account_notification_outbox_metrics_last_success_epoch_seconds'
+        values: '0+60x60'
+      - series: 'atlas_account_notification_outcomes_total{outcome="sent"}'
+        values: '0+2x60'
+      - series: 'atlas_account_notification_outcomes_total{outcome="retry_scheduled"}'
+        values: '0+1x60'
+    promql_expr_test:
+      - expr: atlas:notification_outbox_gate:windows_passing
+        eval_time: 40m
+        exp_samples:
+          - labels: 'atlas:notification_outbox_gate:windows_passing'
+            value: 2
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: AtlasNotificationOutboxGateTriggered
+        exp_alerts: []
+
+  - name: notification outbox ADR-0128 gate is suppressed by a poll failure
+    interval: 1m
+    input_series:
+      - series: 'atlas_account_notification_outbox_dead_live_ratio'
+        values: '0.5x50'
+      - series: 'atlas_account_notification_outbox_metrics_last_success_epoch_seconds'
+        values: '0+60x50'
+      - series: 'atlas_account_notification_outcomes_total{outcome="sent"}'
+        values: '0+2x50'
+      - series: 'atlas_account_notification_outcomes_total{outcome="retry_scheduled"}'
+        values: '0+1x50'
+      - series: 'atlas_account_notification_outcomes_total{outcome="poll_failure"}'
+        values: '0+1x50'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: AtlasNotificationOutboxGateTriggered
+        exp_alerts: []

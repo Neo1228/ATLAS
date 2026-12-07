@@ -1,0 +1,88 @@
+{
+  "uid": "atlas-outbox-gate",
+  "title": "ATLAS notification outbox gate (ADR-0128)",
+  "tags": ["atlas", "outbox", "adr-0128"],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "1m",
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Gate windows passing (0-3; 3 requests ADR-0128 review)",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 6 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "max": 3,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 3 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"], "values": false }, "orientation": "auto", "textMode": "auto", "colorMode": "value", "graphMode": "area", "justifyMode": "auto" },
+      "targets": [{ "expr": "atlas:notification_outbox_gate:windows_passing", "refId": "A", "legendFormat": "windows passing" }]
+    },
+    {
+      "id": 2,
+      "title": "Dead/live ratio by 10m window (threshold 0.2)",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 6, "y": 0, "w": 18, "h": 6 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": { "thresholdsStyle": { "mode": "line" } },
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 0.2 }] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "atlas:notification_outbox_dead_live:ratio10m_w0", "refId": "A", "legendFormat": "w0 (0-10m)" },
+        { "expr": "atlas:notification_outbox_dead_live:ratio10m_w1", "refId": "B", "legendFormat": "w1 (10-20m)" },
+        { "expr": "atlas:notification_outbox_dead_live:ratio10m_w2", "refId": "C", "legendFormat": "w2 (20-30m)" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Reschedule ratio by 10m window",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 0, "y": 6, "w": 12, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "atlas:notification_outbox_reschedule:ratio10m_w0", "refId": "A", "legendFormat": "w0" },
+        { "expr": "atlas:notification_outbox_reschedule:ratio10m_w1", "refId": "B", "legendFormat": "w1" },
+        { "expr": "atlas:notification_outbox_reschedule:ratio10m_w2", "refId": "C", "legendFormat": "w2" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "30m context and raw outbox size",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 12, "y": 6, "w": 12, "h": 6 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "atlas:notification_outbox_gate:attempts30m", "refId": "A", "legendFormat": "attempts 30m" },
+        { "expr": "atlas:notification_outbox_gate:metrics_age_seconds", "refId": "B", "legendFormat": "metrics age (s)" },
+        { "expr": "max(atlas_account_notification_outbox_dead_tuples)", "refId": "C", "legendFormat": "dead tuples" },
+        { "expr": "max(atlas_account_notification_outbox_live_tuples)", "refId": "D", "legendFormat": "live tuples" }
+      ]
+    }
+  ]
+}
