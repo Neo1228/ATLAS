@@ -60,7 +60,10 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
     - 계약: [ADR-0138](02-decisions/adr/ADR-0138-multi-provider-llm-failover.md)
     - 계측: `atlas.llm.provider.attempts{provider,outcome}`, `atlas.llm.provider.latency{provider,outcome}`, `atlas.llm.provider.failovers{from,to}`
     - circuit: `ATLAS_LLM_CIRCUIT_BREAKER_ENABLED`(기본 true), `FAILURE_THRESHOLD`(3), `COOLDOWN`(PT30S). `UNAVAILABLE`·`TIMEOUT`만 실패로 세고, cooldown 뒤 probe 한 번([ADR-0139](02-decisions/adr/ADR-0139-llm-provider-cooldown-circuit-breaker.md))
-  - key는 `.env로컬 산출물`에만 두고 커밋, 로그 금지. 활성 상태에서 base URL, model 부재 시 기동 실패
+    - dashboard: `ATLAS LLM provider path`(uid `atlas-llm-local`) 패널 1~10. outcome별 호출, 공급자별 성공률, 평균·최대 지연, failover 경로, circuit skip, 선택 구간 합계
+    - alert: `AtlasLlmProviderFailureRateHigh`(5분 실패율 20% 초과), `AtlasLlmCircuitOpen`(skip 발생), `AtlasLlmProviderLatencyHigh`(평균 10초 초과), `AtlasLlmFailoverSpike`(0.2회/s 초과). 규칙은 `observability/alerts.yml`, 검증은 `observability/test-alert-rules.sh`
+    - 실 호출 증거: `OPENAI_API_KEY`와 `PUSHGATEWAY_URL`을 export한 뒤 `LlmProviderMetricsLiveProbeTest` 실행. key 부재 시 skip, metric 합성 0건
+  - key는 `.env.local`에만 두고 커밋, 로그 금지. 활성 상태에서 base URL, model 부재 시 기동 실패
   - 조정 값(기본)
     - 연결: `atlas.llm.connect-timeout`(PT2S) / `atlas.llm.read-timeout`(PT30S) / `atlas.llm.max-attempts`(2, 재시도 대상은 연결 실패와 429/502/503/504)
     - 대화: `atlas.assistant.conversation-token-budget`(30000, 대화별), `atlas.assistant.max-completion-tokens`(600)

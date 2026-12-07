@@ -148,3 +148,55 @@ groups:
         annotations:
           summary: "ADR-0128 gate cannot evaluate: notification outbox metrics are stale or disabled"
           description: "The freshness timestamp is zero or older than 120s. Check whether the outbox worker is enabled and its poll is succeeding; silence this alert when the outbox is intentionally disabled. This alert does not itself indicate outbox bloat."
+
+  - name: llm-provider
+    interval: 15s
+    rules:
+      # provider 이름은 설정에서 오며 사용자 입력이 아니다. outcome은 success, unavailable, timeout,
+      # invalid_response, circuit_open 중 하나다. circuit_open은 시도하지 않은 요청이므로 실패율
+      # 분모에는 들어가지만 성공률을 낮추는 실제 실패는 아니다.
+      - alert: AtlasLlmProviderFailureRateHigh
+        expr: |
+          sum by (provider) (rate(atlas_llm_provider_attempts_total{outcome=~"unavailable|timeout|invalid_response"}[5m]))
+          /
+          sum by (provider) (rate(atlas_llm_provider_attempts_total[5m])) > 0.2
+        for: 5m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "LLM provider failure rate is above 20% for 5 minutes"
+          description: "Unavailable, timeout, or invalid_response outcomes are at least 20% of attempts for this provider. Check the provider path, circuit state, and credentials."
+
+      - alert: AtlasLlmCircuitOpen
+        expr: sum by (provider) (increase(atlas_llm_provider_attempts_total{outcome="circuit_open"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "LLM provider circuit is skipping calls"
+          description: "The circuit skipped at least one call in the last 5 minutes after consecutive unavailable or timeout failures. Check the provider and cooldown."
+
+      - alert: AtlasLlmProviderLatencyHigh
+        expr: |
+          sum by (provider) (rate(atlas_llm_provider_latency_seconds_sum[5m]))
+          /
+          sum by (provider) (rate(atlas_llm_provider_latency_seconds_count[5m])) > 10
+        for: 5m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "LLM provider mean latency is above 10 seconds for 5 minutes"
+          description: "The provider is reachable but too slow. Check provider status and the request timeout."
+
+      - alert: AtlasLlmFailoverSpike
+        expr: sum by (from, to) (rate(atlas_llm_provider_failovers_total[5m])) > 0.2
+        for: 5m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "LLM failover route is above 0.2 calls per second for 5 minutes"
+          description: "The primary provider is failing often enough to keep the fallback busy. Check the provider failure rate and circuit state."
