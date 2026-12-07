@@ -18,7 +18,9 @@ import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.BuyerCheckoutState;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.OrderFulfillmentService;
+import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.order.service.OrderShipmentService;
+import com.atlas.order.service.OrderReturnService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import java.io.IOException;
 import java.time.Instant;
@@ -94,6 +96,7 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
     @Autowired private CartCheckoutService cartCheckouts;
     @Autowired private OrderFulfillmentService fulfillment;
     @Autowired private OrderShipmentService shipments;
+    @Autowired private OrderReturnService returns;
 
     @AfterAll
     static void shutdown() throws IOException {
@@ -148,6 +151,24 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
         assertThat(fromW2.fulfillmentLocationId()).isEqualTo(W2);
         assertThat(jdbc.queryForObject("SELECT status FROM order_fulfillment WHERE order_id = ?", String.class, orderId))
                 .isEqualTo("SHIPPED");
+
+        shipments.deliver(seller, orderId, fromW1.shipmentId());
+        shipments.deliver(seller, orderId, fromW2.shipmentId());
+        var requested = returns.request(new OrderRequest.Return(buyer, orderId, "return-" + UUID.randomUUID(),
+                List.of(new OrderRequest.Return.Item(itemA, 1, fromW1.shipmentId())), null, null));
+        returns.receive(seller, orderId, requested.returnId());
+        var inspected = returns.inspect(seller, orderId, requested.returnId(),
+                new OrderRequest.ReturnInspection(List.of(
+                        new OrderRequest.ReturnInspection.Item(itemA, OrderRequest.ReturnInspection.Result.PASSED))));
+
+        assertThat(inspected.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.COMPLETED);
+        assertThat(inspected.items()).singleElement().satisfies(item -> {
+            assertThat(item.shipmentId()).isEqualTo(fromW1.shipmentId());
+            assertThat(item.refundAmountWon()).isPositive();
+        });
+        // 원 shipment의 W1에만 재입고하고 W2 재고는 건드리지 않는다.
+        assertThat(LOCATIONS.remaining(W1)).isEqualTo(1);
+        assertThat(LOCATIONS.remaining(W2)).isZero();
     }
 
     private OrderRequest.Shipment shipment(UUID orderId, UUID orderItemId, UUID location) {
@@ -270,6 +291,15 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
             if (path.endsWith("/claim") && "POST".equals(request.getMethod())) {
                 String reservationId = path.substring(path.indexOf("/reservations/") + 14, path.lastIndexOf('/'));
                 return json(200, "{\"reservationId\":\"" + reservationId + "\",\"status\":\"CLAIMED\","
+                        + "\"expiresAt\":\"" + Instant.now().plusSeconds(60) + "\"}");
+            }
+            if (path.endsWith("/restock") && "POST".equals(request.getMethod())) {
+                Matcher item = ITEM.matcher(request.getBody().readUtf8());
+                while (item.find()) {
+                    skus.merge(item.group(1), Long.parseLong(item.group(2)), Long::sum);
+                }
+                String reservationId = path.substring(path.indexOf("/reservations/") + 14, path.lastIndexOf('/'));
+                return json(200, "{\"reservationId\":\"" + reservationId + "\",\"status\":\"RESTOCKED\","
                         + "\"expiresAt\":\"" + Instant.now().plusSeconds(60) + "\"}");
             }
             String key = location + ":" + request.getHeader("Idempotency-Key");

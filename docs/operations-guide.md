@@ -1343,7 +1343,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 | 5. 독립 결제 서비스 | 미구현(ADR-0075에 따라 in-process 유지) |
 | 5a. 결제 결과 불명 복구 | 검증 완료 |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
-| 7. 부분 이행, 부분 환불 | 부분(분할 주문 부분 환불 E2E 보강 중) |
+| 7. 부분 이행, 부분 환불 | 검증 완료(위치별 부분 취소 제외) |
 | 8. 장애 주입 | 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외) |
 
 단계별 근거, 측정값과 한계
@@ -1430,12 +1430,12 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 앱 경로의 trigger 오버헤드와 실제 payload 크기는 `설계상 제외`(조건, 한계는 ADR-0067)
 - 7단계 부분 이행, 부분 환불
   - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md)
-    - `SplitAllocationCheckoutIntegrationTest` 2, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
+    - `SplitAllocationCheckoutIntegrationTest` 3, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
     - `LocationReservationServiceIntegrationTest` 분할 주문 반품 3건
   - 측정값과 조건: location 3곳, SKU A 70, B 65, 주문 70건(결정적 입력 1회)
     - 단일 location만 허용하면 30건, 분할을 허용하면 65건 수락(분할 주문 35건), 초과 판매 0
-  - 한계: 위치 분할 할당과 반품 재입고의 원 shipment 추적까지만 근거
-    - location별 부분 취소와 부분 환불은 근거 부재
+  - 한계: 위치 분할 할당, 분할 주문의 단일 shipment 부분 반품·부분 환불, 원 shipment 재입고까지 근거
+    - 위치별 부분 취소는 미구현
     - 배송비와 출고 용량은 입력에 부재
 - 8단계 장애 주입
   - 상태: 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외)

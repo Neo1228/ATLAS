@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 모든 모듈이 같은 패키지 어휘와 명명 규칙을 따르는지 검사한다.
@@ -170,7 +171,7 @@ class PackageLayoutRulesTest {
                 .allowEmptyShould(true)
                 .check(source);
         classes()
-                .that().areAnnotatedWith(org.springframework.web.bind.annotation.RestController.class)
+                .that().areAnnotatedWith(RestController.class)
                 .should().resideInAPackage("..controller..")
                 .allowEmptyShould(true)
                 .check(source);
