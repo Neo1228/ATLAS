@@ -40,6 +40,7 @@ public class AccountNotificationWorker {
     private final AtomicLong pending = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
     private final AtomicLong oldestPendingAgeSeconds = new AtomicLong();
+    private final AtomicLong metricsLastSuccessEpochSeconds = new AtomicLong();
     private final AtomicLong deadTuples = new AtomicLong();
     private final AtomicLong liveTuples = new AtomicLong();
     private final AtomicReference<Double> deadLiveRatio = new AtomicReference<>(0.0);
@@ -69,6 +70,9 @@ public class AccountNotificationWorker {
                 .register(meters);
         Gauge.builder("atlas.account.notification.outbox.dead_live_ratio", deadLiveRatio, AtomicReference::get)
                 .register(meters);
+        Gauge.builder("atlas.account.notification.outbox.metrics_last_success_epoch_seconds",
+                        metricsLastSuccessEpochSeconds, AtomicLong::get)
+                .register(meters);
     }
 
     @Scheduled(initialDelayString = "${atlas.account.notification.worker.initial-delay:PT1S}",
@@ -94,6 +98,7 @@ public class AccountNotificationWorker {
                 deadTuples.set(stats.deadTuples());
                 liveTuples.set(stats.liveTuples());
                 deadLiveRatio.set(stats.deadLiveRatio());
+                metricsLastSuccessEpochSeconds.set(System.currentTimeMillis() / 1000);
                 lastMetricsRefreshNanos = now;
             }
         } catch (RuntimeException failure) {
