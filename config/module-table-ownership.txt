@@ -1,0 +1,45 @@
+# 모듈별 table 소유권. scope는 datasource다. app은 application DB, location은 inventory-location 전용 DB다.
+# table token은 exact 이름 또는 끝에 *를 붙인 prefix다. exact가 prefix보다 먼저다.
+# platform은 application 조립 계층이 소유한 운영 table, legacy는 새 DB로 대체된 미사용 table이다.
+app account buyer
+app account buyer_account
+app account account_*
+app account auth_*
+app account refresh_token_family
+app account user_account
+app account seller_account
+app account payout_operator_account
+app admission admission_*
+app admission campaign
+app catalog product
+app catalog product_*
+app catalog seller
+app catalog seller_*
+app catalog buyer_wishlist_item
+app inventory inventory_capacity_adjustment
+app inventory inventory_location
+app inventory inventory_pool
+app inventory inventory_transfer
+app order buyer_checkout
+app order order_*
+app order purchase_order
+app order product_review
+app order shopping_cart
+app order shopping_cart_item
+app order subscription
+app order subscription_*
+app payment payment_*
+app payment paypal_webhook_retry*
+app settlement settlement_*
+app settlement seller_payout_profile
+app settlement seller_payout_profile_action
+app settlement paypal_balance_report_disposition
+app settlement paypal_balance_report_row
+app settlement paypal_balance_report_run
+app ai assistant_*
+app platform domain_audit_event
+app platform reconciliation_finding
+app legacy inventory_reservation
+location inventory-location inventory_location_*
+location inventory-location inventory_reservation
+location inventory-location inventory_reservation_*
