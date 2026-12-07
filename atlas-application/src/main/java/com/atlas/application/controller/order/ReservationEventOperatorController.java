@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,6 +29,19 @@ public class ReservationEventOperatorController {
     public List<ReservationWorkflowResponse.QuarantinedEvent> quarantined(
             @RequestParam(defaultValue = "20") int limit) {
         return events.quarantined(limit);
+    }
+
+    @PostMapping("/quarantined/{eventSeq}/replay")
+    public ReservationWorkflowResponse.QuarantinedEvent replay(
+            @RequestHeader("X-Operator") String actor, @PathVariable long eventSeq) {
+        if (actor == null || actor.isBlank() || actor.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "operator is required");
+        }
+        try {
+            return events.replayQuarantined(eventSeq, actor);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage());
+        }
     }
 
     @PostMapping("/quarantine-next")

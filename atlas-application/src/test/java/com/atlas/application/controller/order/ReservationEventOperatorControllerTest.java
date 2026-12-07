@@ -18,11 +18,25 @@ class ReservationEventOperatorControllerTest {
         ReservationEventService events = mock(ReservationEventService.class);
         ReservationWorkflowResponse.QuarantinedEvent expected = new ReservationWorkflowResponse.QuarantinedEvent(
                 new ReservationWorkflowResponse.ReservationEvent(7, 1, UUID.randomUUID(), UUID.randomUUID(),
-                        1, "RESERVED", null, Instant.now()), "operator-7", "poison", Instant.now());
+                        1, "RESERVED", null, Instant.now()), "operator-7", "poison", Instant.now(), null);
         when(events.quarantineNext("operator-7", "poison")).thenReturn(expected);
 
         ReservationWorkflowResponse.QuarantinedEvent response =
                 new ReservationEventOperatorController(events).quarantineNext("operator-7", "poison");
+
+        assertThat(response).isSameAs(expected);
+    }
+
+    @Test
+    void replayReturnsExistingReplayResult() {
+        ReservationEventService events = mock(ReservationEventService.class);
+        ReservationWorkflowResponse.QuarantinedEvent expected = new ReservationWorkflowResponse.QuarantinedEvent(
+                new ReservationWorkflowResponse.ReservationEvent(8, 1, UUID.randomUUID(), UUID.randomUUID(),
+                        1, "RESERVED", null, Instant.now()), "operator-7", "poison", Instant.now(), Instant.now());
+        when(events.replayQuarantined(8, "operator-7")).thenReturn(expected);
+
+        ReservationWorkflowResponse.QuarantinedEvent response =
+                new ReservationEventOperatorController(events).replay("operator-7", 8);
 
         assertThat(response).isSameAs(expected);
     }

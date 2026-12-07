@@ -36,4 +36,7 @@ public interface ReservationEventService {
     List<QuarantinedEvent> quarantined(int limit);
 
     long quarantinedCount();
+
+    /** 격리 이벤트를 publisher로 재전송하고 처리 시각을 기록한다. 같은 이벤트 재호출은 기존 결과를 반환한다. */
+    QuarantinedEvent replayQuarantined(long eventSeq, String actor);
 }

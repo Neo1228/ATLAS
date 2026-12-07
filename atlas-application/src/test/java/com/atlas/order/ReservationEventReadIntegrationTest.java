@@ -6,6 +6,7 @@ import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.persistence.projection.ReservationEvent;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -105,6 +106,10 @@ class ReservationEventReadIntegrationTest {
         assertThat(quarantined.get().actor()).isEqualTo("operator-7");
         assertThat(repository.readEvents("quarantine-test", 10)).isEmpty();
         assertThat(repository.readQuarantine(10)).hasSize(1);
+        long eventSeq = quarantined.get().event().eventSeq();
+        assertThat(repository.markQuarantineReplayed(eventSeq, "operator-8", Instant.now())).isTrue();
+        assertThat(repository.markQuarantineReplayed(eventSeq, "operator-8", Instant.now())).isFalse();
+        assertThat(repository.findQuarantine(eventSeq)).get().extracting(row -> row.replayedAt()).isNotNull();
     }
 
     private static List<ReservationEvent> consume(ReservationEventRepository repository,
