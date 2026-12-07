@@ -25,7 +25,8 @@
    - 운영자가 `atlas.order.inventory.event.relay.lag_events`·`stalled_seconds`를 보고 명시 승인
 3. 격리 이벤트 삭제 0건
    - payload JSONB 보존으로 원인 분석과 수동 재생 근거 확보
-   - 자동 replay endpoint는 이번 결정 범위 밖
+   - 운영자 `POST /quarantined/{eventSeq}/replay`로 재전송
+   - `replay_actor`·`replayed_at`을 기록하고 재호출은 기존 결과 반환
 4. 관측
    - `atlas.order.inventory.event.relay.quarantined` gauge
    - `GET /api/internal/order-inventory/events/quarantined?limit=20`
@@ -44,6 +45,7 @@
 - poison 이벤트 하나 skip 시 그 이벤트의 소비자 효과 적용 0건
   - 이벤트 로그와 격리 행 payload로 후속 처리 판단
 - 운영자 인증: 기존 internal service token 경로에 `X-Operator` 감사 식별자 추가
-- 자동 탐지·자동 replay 미도입
+- 자동 탐지 미도입, replay는 운영자 명시 호출
+- replay의 cursor 복원 0건. 오래된 이벤트를 다시 보내면 소비자 aggregateVersion 방어 전제
 - 단위·PostgreSQL 통합 테스트로 다음 이벤트만 격리되고 cursor 전진하는지 확인
 - 미측정: 실제 poison payload의 탐지 시간, 운영자 개입 빈도
