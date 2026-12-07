@@ -3,6 +3,7 @@ package com.atlas.order.service;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import java.time.Duration;
 import java.util.List;
+import com.atlas.order.dto.response.ReservationWorkflowResponse.QuarantinedEvent;
 
 public interface ReservationEventService {
     /** Kafka relay가 cursor를 소유하는 consumer group 이름. */
@@ -27,4 +28,12 @@ public interface ReservationEventService {
     long lagEvents(String consumerGroup);
 
     double stalledSeconds();
+
+    /** relay가 멈춘 다음 이벤트 하나를 운영자 승인으로 격리하고 cursor를 전진한다. */
+    QuarantinedEvent quarantineNext(String actor, String reason);
+
+    /** 격리된 이벤트를 최신 순으로 조회한다. */
+    List<QuarantinedEvent> quarantined(int limit);
+
+    long quarantinedCount();
 }

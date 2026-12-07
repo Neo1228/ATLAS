@@ -87,6 +87,26 @@ class ReservationEventReadIntegrationTest {
         }
     }
 
+    @Test
+    void quarantineNextSkipsExactlyTheNextRelayEventAndRetainsIt() {
+        DataSource dataSource = ReservationEventTestSupport.migratedDataSource(POSTGRES);
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        ReservationEventRepository repository = new ReservationEventRepository(jdbc);
+        ReservationEventTestSupport.insertWorkflow(jdbc);
+        ReservationEventTestSupport.insertWorkflow(jdbc);
+        List<ReservationEvent> events = repository.readEvents("quarantine-test", 10);
+        assertThat(events).hasSize(2);
+        repository.advance("quarantine-test", events.getFirst());
+
+        var quarantined = repository.quarantineNext("quarantine-test", "operator-7", "poison payload");
+
+        assertThat(quarantined).isPresent();
+        assertThat(quarantined.get().event().eventSeq()).isEqualTo(events.get(1).eventSeq());
+        assertThat(quarantined.get().actor()).isEqualTo("operator-7");
+        assertThat(repository.readEvents("quarantine-test", 10)).isEmpty();
+        assertThat(repository.readQuarantine(10)).hasSize(1);
+    }
+
     private static List<ReservationEvent> consume(ReservationEventRepository repository,
             AtomicBoolean writersDone) throws InterruptedException {
         List<ReservationEvent> consumed = new ArrayList<>();
