@@ -40,4 +40,7 @@ public final class PaymentHttpRequest {
     /** 원장 드리프트 finding을 운영자가 검토해 닫은 사유. */
     public record ReconciliationResolution(@NotBlank @Size(max = 512) String note) {
     }
+
+    public record SubscriptionInvoiceFailure(@NotBlank @Size(max = 64) String failureCode) {
+    }
 }

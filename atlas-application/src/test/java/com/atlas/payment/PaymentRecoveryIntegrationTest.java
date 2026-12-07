@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.atlas.payment.dto.response.PaymentRecoveryResponse;
@@ -111,6 +112,13 @@ class PaymentRecoveryIntegrationTest {
         assertThat(findings.list(100, 0).items().stream()
                 .filter(item -> item.findingId().equals(open.findingId()))
                 .findFirst().orElseThrow().status()).isEqualTo("OPEN");
+    }
+
+    @Test
+    void subscriptionInvoiceOperatorRouteRequiresDedicatedAuthentication() throws Exception {
+        mockMvc.perform(post("/api/internal/payment/recovery/subscription-invoices/{invoiceId}/paid",
+                        UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
