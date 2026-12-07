@@ -215,6 +215,10 @@ class PaymentRecoveryIntegrationTest {
         assertThat(accepted.manualRequeueCount()).isEqualTo(1);
         assertThat(accepted.duplicate()).isFalse();
         assertThat(duplicate.duplicate()).isTrue();
+        assertThatThrownBy(() -> operator.requeue(
+                exhausted.recoveryJobId(), idempotencyKey, "another-user", "Provider state reviewed"))
+                .isInstanceOfSatisfying(ApplicationException.class,
+                        exception -> assertThat(exception.code()).isEqualTo(Code.CONFLICT));
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM payment_recovery_operator_action WHERE recovery_job_id = ?",
                 Integer.class, exhausted.recoveryJobId())).isEqualTo(1);

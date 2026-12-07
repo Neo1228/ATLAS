@@ -8,6 +8,7 @@ import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
 import com.atlas.payment.dto.response.PaymentRecoveryResponse;
 import com.atlas.application.exception.ApplicationException.Code;
 import com.atlas.application.exception.ApplicationException;
+import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentRecoveryJobStatus;
 import com.atlas.payment.service.PaymentRecoveryService;
 import com.atlas.payment.service.PaymentService;
@@ -53,9 +54,14 @@ public class PaymentRecoveryOperatorService {
     public PaymentRecoveryResponse.Requeue requeue(
             UUID recoveryJobId, String idempotencyKey, String actor, String reason) {
         validate(recoveryJobId, idempotencyKey, actor, reason);
-        return recovery.requeueNeedsReview(
-                        recoveryJobId, idempotencyKey.trim(), actor.trim(), reason.trim(), MAX_MANUAL_REQUEUES)
-                .orElseThrow(() -> new ApplicationException(Code.CONFLICT, "Recovery work is not eligible for operator requeue"));
+        try {
+            return recovery.requeueNeedsReview(
+                            recoveryJobId, idempotencyKey.trim(), actor.trim(), reason.trim(), MAX_MANUAL_REQUEUES)
+                    .orElseThrow(() -> new ApplicationException(Code.CONFLICT,
+                            "Recovery work is not eligible for operator requeue"));
+        } catch (PaymentException conflict) {
+            throw new ApplicationException(Code.CONFLICT, conflict.getMessage());
+        }
     }
 
     /**

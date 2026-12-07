@@ -226,6 +226,17 @@ public class PaymentProviderAdjustmentRepository {
                 creditBackId);
     }
 
+    /** 같은 재입금 거래를 기록한 감사 행의 운영자가 맞는가. 같은 거래 id 재요청의 actor 불일치를 막는다. */
+    public boolean isCreditBackActor(UUID creditBackId, String actor) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM domain_audit_event
+                    WHERE event_type = 'PAYMENT_REVERSAL_CREDITED_BACK_BY_OPERATOR'
+                      AND source_id = ? AND actor = ?
+                )
+                """, Boolean.class, creditBackId.toString(), actor));
+    }
+
     /** 이 결제 시도에 판매자 패소로 차감한 분쟁이 있는가. */
     public boolean hasDebitedDispute(UUID attemptId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""

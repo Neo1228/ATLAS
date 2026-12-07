@@ -443,7 +443,7 @@ public class PaymentRecoveryRepository {
     private Optional<PaymentRecoveryRequeueRow> findRequeueReplay(
             UUID recoveryJobId, String idempotencyKey, boolean duplicate) {
         return jdbc.query("""
-                SELECT job.status, job.manual_requeue_count, action.created_at
+                SELECT job.status, job.manual_requeue_count, action.created_at, action.actor, action.reason
                 FROM payment_recovery_operator_action AS action
                 JOIN payment_recovery_job AS job USING (recovery_job_id)
                 WHERE action.recovery_job_id = ? AND action.idempotency_key = ?
@@ -452,7 +452,8 @@ public class PaymentRecoveryRepository {
                     return new PaymentRecoveryRequeueRow(
                             recoveryJobId, PaymentRecoveryJobStatus.valueOf(result.getString("status")),
                             result.getInt("manual_requeue_count"),
-                            acceptedAt == null ? null : acceptedAt.toInstant(), duplicate);
+                            acceptedAt == null ? null : acceptedAt.toInstant(),
+                            result.getString("actor"), result.getString("reason"), duplicate);
                 }, recoveryJobId, idempotencyKey).stream().findFirst();
     }
 

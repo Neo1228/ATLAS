@@ -362,6 +362,9 @@ class ProviderOriginatedMoneyEventIntegrationTest extends PayPalIntegrationTestS
         assertThat(creditBack.status()).isEqualTo(ProviderAdjustmentStatus.POSTED);
         assertThat(refunds.creditBackProviderReversal(reversal, returnedFunds, "operator-account").adjustmentId())
                 .as("같은 거래 id 재요청").isEqualTo(creditBack.adjustmentId());
+        assertThatThrownBy(() -> refunds.creditBackProviderReversal(reversal, returnedFunds, "another-operator"))
+                .as("같은 거래 id, 다른 운영자").isInstanceOfSatisfying(PaymentException.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo(PaymentException.Code.CONFLICT));
 
         assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before);
         PayoutResponse.Summary summaryAfter = payouts.summary(paid.sellerId());
