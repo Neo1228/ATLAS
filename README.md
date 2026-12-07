@@ -79,6 +79,15 @@ flowchart LR
 
 PayPal API 호출은 DB transaction 밖에서 수행. 확인된 응답만 주문, 재고, ledger 상태에 반영하며, 결과가 불명확하면 기존 attempt 확인 시점까지 재고 hold 유지
 
+### 검증된 거래 정합성
+
+- 한정 판매 재고 행 하나의 처리 한계: 약 772.7/s, offered 1,000/s에서 dropped 4,548건, p95 2.7초. 앱 인스턴스 증가만으로 같은 재고 행 병목이 풀리지 않는 조건은 [EXP-131](docs/03-experiments/EXP-131-hot-sku-order-coordinator-ceiling-baseline.md)
+- 2-JVM 동시 PayPal 반환: capture 호출 196건 → 100건, request ID별 중복 호출 96건 → 0건. 조건과 반복 수는 [EXP-132](docs/03-experiments/EXP-132-two-jvm-payment-capture-remeasurement.md)
+- Kafka `pause20`: DB event 2,000건, topic distinct 2,000건, lost 0, first-delivery 위반 0
+  - 중복 2/8/10 → 108/108/108, reconnect 원인 분리는 후속. [EXP-155](docs/03-experiments/EXP-155-kafka-pause20-before-after.md)
+- 주문 환불, capture, 정산 journal 장기 drift: read-only finding과 운영자 조회, 해결 API
+  - 자동 자금 이동 0건. [ADR-0135](docs/02-decisions/adr/ADR-0135-reconciliation-finding-operator-review.md)
+
 ## 로컬 개발
 
 필요 도구는 JDK 25와 Docker Compose이고, PostgreSQL 18.6은 `compose.yaml`로 실행
