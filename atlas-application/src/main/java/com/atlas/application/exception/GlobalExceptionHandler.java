@@ -10,6 +10,7 @@ import com.atlas.order.exception.CartException;
 import com.atlas.order.exception.OrderException;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.settlement.exception.SettlementException;
+import com.atlas.order.exception.SubscriptionException;
 import java.net.URI;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -62,7 +63,8 @@ public class GlobalExceptionHandler {
             InventoryException.class,
             OrderException.class,
             PaymentException.class,
-            SettlementException.class
+            SettlementException.class,
+            SubscriptionException.class
     })
     ResponseEntity<ProblemDetail> moduleException(RuntimeException exception) {
         if (exception instanceof ApplicationException application) {
@@ -174,6 +176,15 @@ public class GlobalExceptionHandler {
             };
         }
 
+        if (exception instanceof SubscriptionException subscription) {
+            return switch (subscription.code()) {
+                case INVALID_REQUEST -> response(HttpStatus.BAD_REQUEST, "INVALID_REQUEST",
+                        subscription.getMessage());
+                case NOT_FOUND -> response(HttpStatus.NOT_FOUND, "SUBSCRIPTION_NOT_FOUND",
+                        subscription.getMessage());
+                case CONFLICT -> response(HttpStatus.CONFLICT, "CONFLICT", subscription.getMessage());
+            };
+        }
         if (exception instanceof SettlementException settlement) {
             return switch (settlement.code()) {
                 case INVALID_REQUEST ->
