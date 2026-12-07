@@ -3,7 +3,9 @@ package com.atlas.ai.config;
 import com.atlas.ai.service.LlmProviderObserver;
 import com.atlas.ai.provider.OpenAiChatClient;
 import com.atlas.ai.service.ChatCompletionService;
+import com.atlas.ai.service.LlmCircuitSettings;
 import com.atlas.ai.service.impl.ChatCompletionServiceImpl;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,7 +60,12 @@ public class LlmConfiguration {
             clients.add(new OpenAiChatClient("legacy", builder, mapper, properties.baseUrl(), properties.apiKey(),
                     properties.model(), properties.connectTimeout(), properties.readTimeout()));
         }
-        return new ChatCompletionServiceImpl(clients, properties.maxAttempts(), properties.retryBackoff(), observer);
+        LlmCircuitSettings circuit = properties.circuitBreaker().enabled()
+                ? new LlmCircuitSettings(true, properties.circuitBreaker().failureThreshold(),
+                        properties.circuitBreaker().cooldown())
+                : LlmCircuitSettings.disabled();
+        return new ChatCompletionServiceImpl(clients, properties.maxAttempts(), properties.retryBackoff(), observer,
+                circuit, Clock.systemUTC());
     }
 
     private static OpenAiChatClient client(String name, RestClient.Builder builder, ObjectMapper mapper,

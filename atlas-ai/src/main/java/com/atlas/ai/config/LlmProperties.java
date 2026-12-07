@@ -23,7 +23,8 @@ public record LlmProperties(
         Duration readTimeout,
         int maxAttempts,
         Duration retryBackoff,
-        List<Provider> providers) {
+        List<Provider> providers,
+        CircuitBreaker circuitBreaker) {
 
     public LlmProperties {
         connectTimeout = connectTimeout == null ? Duration.ofSeconds(2) : connectTimeout;
@@ -31,11 +32,22 @@ public record LlmProperties(
         maxAttempts = maxAttempts < 1 ? 2 : maxAttempts;
         retryBackoff = retryBackoff == null ? Duration.ofMillis(300) : retryBackoff;
         providers = providers == null ? List.of() : List.copyOf(providers);
+        circuitBreaker = circuitBreaker == null ? new CircuitBreaker(true, 3, Duration.ofSeconds(30)) : circuitBreaker;
         Set<String> names = new HashSet<>();
         for (Provider provider : providers) {
             if (provider.name() == null || provider.name().isBlank()) continue;
             if (!names.add(provider.name())) {
                 throw new IllegalArgumentException("duplicate atlas.llm.providers name: " + provider.name());
+            }
+        }
+    }
+
+    /** 연속 실패 뒤 cooldown 동안 공급자를 건너뛰는 설정. */
+    public record CircuitBreaker(boolean enabled, int failureThreshold, Duration cooldown) {
+        public CircuitBreaker {
+            if (failureThreshold < 1) throw new IllegalArgumentException("failureThreshold must be positive");
+            if (cooldown == null || cooldown.isNegative() || cooldown.isZero()) {
+                throw new IllegalArgumentException("cooldown must be positive");
             }
         }
     }

@@ -71,7 +71,8 @@ class OpenAiMultiProviderSmokeTest {
 
     private static LlmProperties properties(List<LlmProperties.Provider> providers) {
         return new LlmProperties(true, true, "", "", "",
-                Duration.ofSeconds(1), Duration.ofSeconds(60), 1, Duration.ZERO, providers);
+                Duration.ofSeconds(1), Duration.ofSeconds(60), 1, Duration.ZERO, providers,
+                new LlmProperties.CircuitBreaker(true, 3, Duration.ofSeconds(30)));
     }
 
     private static String envOr(String name, String fallback) {

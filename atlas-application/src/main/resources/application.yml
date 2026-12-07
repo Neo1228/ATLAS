@@ -152,6 +152,10 @@ atlas:
     # true이면 아래 providers를 순서대로 시도하고, 연결 실패·429·502·503·504만 다음 공급자로 넘긴다.
     # model 또는 base-url이 빈 공급자는 건너뛴다. API key는 환경 변수에만 둔다.
     multi-provider: ${ATLAS_LLM_MULTI_PROVIDER:false}
+    circuit-breaker:
+      enabled: ${ATLAS_LLM_CIRCUIT_BREAKER_ENABLED:true}
+      failure-threshold: ${ATLAS_LLM_CIRCUIT_BREAKER_FAILURE_THRESHOLD:3}
+      cooldown: ${ATLAS_LLM_CIRCUIT_BREAKER_COOLDOWN:PT30S}
     providers:
       - name: openai
         base-url: ${ATLAS_LLM_OPENAI_BASE_URL:https://api.openai.com/v1}
