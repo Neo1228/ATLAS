@@ -51,15 +51,8 @@ public class PayoutDispatchApprovalCommitService {
             SellerPayoutProfileService.ActiveRecipient expectedRecipient,
             String idempotencyKey, String actor, String reason) {
         if (!payoutId.equals(plan.payoutId())) throw invalid("Payout dispatch plan does not match payout");
-        PayoutResponse.SellerPayout current = payouts.find(payoutId);
-        if (current.state() != SettlementPayoutState.REQUESTED
-                && current.state() != SettlementPayoutState.APPROVED) {
-            throw conflict("Only a requested payout can be approved for provider dispatch");
-        }
-        if (current.amountWon() != plan.requestedAmountWon()
-                || !current.sellerId().equals(expectedRecipient.sellerId())) {
-            throw conflict("Payout changed while its provider dispatch plan was prepared");
-        }
+        PayoutResponse.SellerPayout current = payouts.requireApprovalCandidate(
+                payoutId, plan.requestedAmountWon(), expectedRecipient.sellerId());
         SellerPayoutProfileService.ActiveRecipient currentRecipient =
                 profiles.requireActiveRecipient(current.sellerId());
         if (!sameRecipient(expectedRecipient, currentRecipient)) {

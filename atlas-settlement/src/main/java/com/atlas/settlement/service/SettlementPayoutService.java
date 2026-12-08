@@ -63,6 +63,9 @@ public interface SettlementPayoutService {
 
     PayoutResponse.SellerPayout find(UUID payoutId);
 
+    /** 승인 준비 중 바뀐 payout을 provider plan과 비교해 거절한다. */
+    PayoutResponse.SellerPayout requireApprovalCandidate(UUID payoutId, long expectedAmountWon, UUID expectedSellerId);
+
     /**
      * 판매자 소유 지급만 돌려준다.
      *
