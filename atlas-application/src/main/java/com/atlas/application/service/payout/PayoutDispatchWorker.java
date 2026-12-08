@@ -12,6 +12,7 @@ import com.atlas.settlement.model.PayoutDispatchMetrics;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchAgePolicy;
+import com.atlas.settlement.service.PayoutDispatchOutcome;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutFx;
 import com.atlas.settlement.service.SettlementPayoutService;
@@ -43,7 +44,7 @@ public class PayoutDispatchWorker {
     private static final Duration MIN_HOLD_RECHECK = Duration.ofMinutes(1);
 
     private final PayoutDispatchStore repository;
-    private final PayoutDispatchOutcomeService outcomes;
+    private final PayoutDispatchOutcome outcomes;
     private final SettlementPayoutService payouts;
     private final PayPalPayoutsProvider provider;
     private final PayoutRecipientCipher cipher;
@@ -57,7 +58,7 @@ public class PayoutDispatchWorker {
     private final PayoutDispatchAgePolicy ageLimits;
     private final int maxAttempts;
 
-    public PayoutDispatchWorker(PayoutDispatchStore repository, PayoutDispatchOutcomeService outcomes,
+    public PayoutDispatchWorker(PayoutDispatchStore repository, PayoutDispatchOutcome outcomes,
             SettlementPayoutService payouts, PayPalPayoutsProvider provider, PayoutRecipientCipher cipher,
             PayoutFx conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgePolicy ageLimits,
             Clock clock, MeterRegistry metrics,
