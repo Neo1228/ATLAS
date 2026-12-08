@@ -18,7 +18,9 @@ import com.atlas.payment.provider.paypal.payouts.PayPalPayoutsProvider;
 import com.atlas.settlement.model.PayoutDispatchMetrics;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
+import com.atlas.settlement.service.PayoutDispatchAgePolicy;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.impl.PayoutDispatchAgePolicyServiceImpl;
 import com.atlas.settlement.service.impl.PayoutFxServiceImpl;
 import com.atlas.settlement.service.PayoutHoldCheck;
 import com.atlas.settlement.service.SettlementPayoutService;
@@ -54,7 +56,7 @@ class PayoutDispatchWorkerTest {
             ? Optional.of("SELLER_ACCOUNT_DISABLED") : Optional.empty();
     private final PayoutDispatchWorker worker = new PayoutDispatchWorker(repository, outcomes, payouts, provider,
             cipher, new PayoutFxServiceImpl(), List.of(hold),
-            new PayoutDispatchAgeLimits(Duration.ofDays(29), Duration.ofDays(60), Duration.ofDays(60)),
+            new PayoutDispatchAgePolicyServiceImpl(Duration.ofDays(29), Duration.ofDays(60), Duration.ofDays(60)),
             Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), 1, Duration.ofSeconds(60), 8,
             Duration.ofHours(1));
     private final UUID payoutId = UUID.randomUUID();
