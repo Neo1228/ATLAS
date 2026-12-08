@@ -17,6 +17,7 @@ import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.impl.PayoutFxServiceImpl;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.math.BigDecimal;
@@ -34,7 +35,7 @@ class PayoutManualOperatorServiceTest {
     private final PayoutDispatchStore dispatches = mock(PayoutDispatchStore.class);
     private final PayoutOperatorActionStore actions = mock(PayoutOperatorActionStore.class);
     private final PayoutManualOperatorService service = new PayoutManualOperatorService(
-            payouts, dispatches, actions, new PayoutFxConversionService(), Clock.fixed(NOW, ZoneOffset.UTC));
+            payouts, dispatches, actions, new PayoutFxServiceImpl(), Clock.fixed(NOW, ZoneOffset.UTC));
     private final UUID payoutId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
 
