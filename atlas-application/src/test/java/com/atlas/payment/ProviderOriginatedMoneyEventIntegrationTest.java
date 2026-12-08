@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import com.atlas.application.service.PayPalWebhookService;
-import com.atlas.application.service.payout.DisputePayoutHold;
+import com.atlas.application.service.payout.PayoutHolds;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -79,7 +79,7 @@ class ProviderOriginatedMoneyEventIntegrationTest extends PayPalIntegrationTestS
     @Autowired private PayPalWebhookService webhooks;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private SettlementPayoutService payouts;
-    @Autowired private DisputePayoutHold disputeHold;
+    @Autowired private PayoutHolds disputeHold;
     @Autowired private SettlementBalanceCheckpointService checkpoints;
     @Autowired private SettlementService settlementStatements;
 

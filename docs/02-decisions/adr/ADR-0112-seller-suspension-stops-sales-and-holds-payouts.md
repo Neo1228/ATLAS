@@ -51,7 +51,7 @@
    - 메커니즘: settlement의 `PayoutHoldCheck`(`Optional<String> holdReason(sellerId)`, 사유 `[A-Za-z0-9_-]{1,64}` 코드)
    - worker: `PayoutDispatchWorker`가 PayPal 배치 최초 생성 전 등록 판정 전체 조회
      - 사유 1건 이상: PayPal 미호출, outbox `PENDING` 지연, 사유를 `last_error_code`에 기록
-   - 이 PR 구현: `SellerAccountPayoutHold`(코드 `SELLER_ACCOUNT_DISABLED`, 1번 판정) 하나
+   - 이 PR 구현: 계정 정지 보류(코드 `SELLER_ACCOUNT_DISABLED`, 1번 판정); 기존 `SellerAccountPayoutHold`, 현재 `PayoutHolds`
    - 확장: 다른 보류 사유(예: 분쟁 `OPEN_DISPUTE`)는 worker 수정 없이 구현 빈 추가(제공자 기원 환불과 분쟁 작업 #741 합의)
    - 지급 상태: 무변경
    - 해제: 다음 시도에서 송금
