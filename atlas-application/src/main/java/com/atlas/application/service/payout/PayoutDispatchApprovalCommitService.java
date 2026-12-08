@@ -8,7 +8,7 @@ import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
-import com.atlas.settlement.service.PayoutDispatchAgePolicy;
+import com.atlas.settlement.service.PayoutDispatchAgePolicyService;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
@@ -30,12 +30,12 @@ public class PayoutDispatchApprovalCommitService {
     private final PayoutRecipientCipher cipher;
     private final PayoutDispatchStore dispatches;
     private final PayoutOperatorActionStore actions;
-    private final PayoutDispatchAgePolicy ageLimits;
+    private final PayoutDispatchAgePolicyService ageLimits;
     private final Clock clock;
 
     public PayoutDispatchApprovalCommitService(SettlementPayoutService payouts,
             SellerPayoutProfileService profiles, PayoutRecipientCipher cipher,
-            PayoutDispatchStore dispatches, PayoutOperatorActionStore actions, PayoutDispatchAgePolicy ageLimits,
+            PayoutDispatchStore dispatches, PayoutOperatorActionStore actions, PayoutDispatchAgePolicyService ageLimits,
             Clock clock) {
         this.payouts = Objects.requireNonNull(payouts);
         this.profiles = Objects.requireNonNull(profiles);
