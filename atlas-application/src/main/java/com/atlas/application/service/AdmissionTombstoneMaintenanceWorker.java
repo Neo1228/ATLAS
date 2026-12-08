@@ -1,6 +1,7 @@
 package com.atlas.application.service;
 
-import com.atlas.admission.service.AdmissionService;
+import com.atlas.application.repository.AdmissionTombstonePurgeRepository;
+import java.time.Clock;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -28,18 +29,21 @@ public class AdmissionTombstoneMaintenanceWorker {
     /** 보존 하한. 보존 기간은 같은 Idempotency-Key 재요청이 기존 ticket을 돌려받는 기간이기도 하다. */
     private static final Duration MIN_RETENTION = Duration.ofDays(1);
 
-    private final AdmissionService admission;
+    private final AdmissionTombstonePurgeRepository purge;
     private final MeterRegistry meters;
     private final Duration retention;
     private final int batchSize;
+    private final Clock clock;
     private final AtomicLong lastFailureLogNanos = new AtomicLong();
 
     public AdmissionTombstoneMaintenanceWorker(
-            AdmissionService admission,
+            AdmissionTombstonePurgeRepository purge,
+            Clock clock,
             MeterRegistry meters,
             @Value("${atlas.admission.tombstone.retention:P30D}") Duration retention,
             @Value("${atlas.admission.tombstone.purge-batch-size:500}") int batchSize) {
-        this.admission = Objects.requireNonNull(admission);
+        this.purge = Objects.requireNonNull(purge);
+        this.clock = Objects.requireNonNull(clock);
         this.meters = Objects.requireNonNull(meters);
         this.retention = Objects.requireNonNull(retention);
         if (retention.compareTo(MIN_RETENTION) < 0) {
@@ -56,7 +60,7 @@ public class AdmissionTombstoneMaintenanceWorker {
             fixedDelayString = "${atlas.admission.tombstone.purge-interval:PT10M}")
     public void purgeTombstones() {
         try {
-            int removed = admission.purgeTombstones(retention, batchSize);
+            int removed = purge.purge(clock.instant().minus(retention), batchSize);
             if (removed > 0) {
                 Counter.builder("atlas.admission.tombstone.purged").register(meters).increment(removed);
             }

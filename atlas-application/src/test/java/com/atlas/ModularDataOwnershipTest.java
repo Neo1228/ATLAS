@@ -31,11 +31,6 @@ class ModularDataOwnershipTest {
                     + "([a-z_][a-z0-9_]*)");
     private static final Pattern SQL_STATEMENT = Pattern.compile(
             "(?i)\\b(SELECT|INSERT|UPDATE|DELETE|TRUNCATE)\\b");
-    /** 읽기 전용 cross-module 참조. 쓰기는 예외를 두지 않는다. */
-    private static final Set<String> READ_EXCEPTIONS = Set.of(
-            "admission:purchase_order",
-            "payment:order_refund_request");
-
     @Test
     void everyCreatedTableHasOneOwnerAndEachRuleMatchesATable() throws IOException {
         Path root = repositoryRoot();
@@ -81,9 +76,6 @@ class ModularDataOwnershipTest {
                         }
                         String owner = owners.getFirst();
                         if (owner.equals(module) || owner.equals("platform") || owner.equals("legacy")) continue;
-                        if (!reference.write() && READ_EXCEPTIONS.contains(module + ":" + reference.table())) {
-                            continue;
-                        }
                         failures.add(source.getFileName() + " " + module + " -> " + reference.table()
                                 + " owner=" + owner + " write=" + reference.write());
                     }

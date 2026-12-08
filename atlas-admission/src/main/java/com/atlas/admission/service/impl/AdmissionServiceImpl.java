@@ -396,12 +396,6 @@ public class AdmissionServiceImpl implements AdmissionService {
 
     @Override
     @Transactional
-    public int purgeTombstones(Duration retention, int batchSize) {
-        return queueRepository.purgeTombstones(clock.instant().minus(retention), batchSize);
-    }
-
-    @Override
-    @Transactional
     public AdmissionResponse.QueueTicket requireCheckoutSlot(UUID campaignId, UUID ticketId) {
         requireTicketKey(campaignId, ticketId);
         AdmissionResponse.QueueTicket ticket = requireTicket(campaignId, ticketId);
