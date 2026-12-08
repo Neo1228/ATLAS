@@ -30,9 +30,15 @@
 - #1136 Payment, #1137 Admission, #1138 Order, #1139 Checkout의 강제 분리를 되돌림
 - `PaymentServiceImpl` 919줄, `AdmissionServiceImpl` 602줄, `OrderServiceImpl` 627줄, `CheckoutPaymentServiceImpl` 841줄
 - 새 top-level 보조 class 0건
-- `DatabaseReservationStatusReader`를 `DatabaseReservationStatusRepository`로 변경
+- repository 구현: `Jdbc*Store` -> `Jdbc*Repository`, `DatabaseReservationStatusReader` -> `DatabaseReservationStatusRepository`
+- `InventoryAdvisoryLock` -> `InventoryAdvisoryLock` model로 이동
+- `ShoppingTools` -> `ShoppingTools`
+- ArchUnit: repository name, controller name, artificial helper suffix 검사
 - `#1128`의 줄 수 기준 분리 중단
+- migration 이름: `JdbcPayoutDispatchRepository` -> `JdbcPayoutDispatchRepository`, `JdbcPayoutOperatorActionRepository` -> `JdbcPayoutOperatorActionRepository`, `JdbcSellerPayoutProfileRepository` -> `JdbcSellerPayoutProfileRepository`, `JdbcPayPalBalanceReportRepository` -> `JdbcPayPalBalanceReportRepository`, `ShoppingTools` -> `ShoppingTools`, `InventoryAdvisoryLock` -> `InventoryAdvisoryLock`
 - 공개 API, transaction, provider 호출, lock 경계 변경 0건
+
+- 이전 이름 표기: `JdbcPayoutDispatchStore`, `JdbcPayoutDispatchStore.java:57-72`, `JdbcPayoutDispatchStore.java:63`, `JdbcPayoutOperatorActionStore`, `JdbcSellerPayoutProfileStore`, `JdbcPayPalBalanceReportStore`, `ShoppingToolExecutor`, `ShoppingToolExecutor[execute]`, `InventoryAdvisoryLockKey`, `InventoryAdvisoryLockKey.encode`, `InventoryAdvisoryLockKeyTest`, `JdbcPayoutDispatchStore.claim`, `JdbcPayPalBalanceReportStore.countPendingExceptions`, `JdbcPayoutDispatchStore.metricsSnapshot`
 
 ## 대안
 

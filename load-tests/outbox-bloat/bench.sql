@@ -1,7 +1,7 @@
 -- EXP-147 outbox bloat harness: seed and per-transaction SQL.
 --
 -- Functions copy the production SQL in AccountNotificationRepository, PaymentRecoveryRepository,
--- JdbcPayoutDispatchStore and ReservationEventRepository. The harness calls them through pgbench so a
+-- JdbcPayoutDispatchRepository and ReservationEventRepository. The harness calls them through pgbench so a
 -- transaction is one app-like unit (enqueue + claim + complete/reschedule). Table definitions come from
 -- the real migrations (V1, V8, V9, V11); no benchmark-only columns or indexes are added.
 
@@ -169,7 +169,7 @@ BEGIN
     VALUES (v_payout, '00000000-0000-0000-0000-000000000001',
         v_period, v_period + interval '1 second', 10000, 'DISPATCHING', v_batch, now(), now());
 
-    -- JdbcPayoutDispatchStore.insert
+    -- JdbcPayoutDispatchRepository.insert
     INSERT INTO settlement_payout_dispatch_outbox (
         payout_id, profile_version, recipient_email_ciphertext, recipient_country_code,
         payout_currency, requested_amount_won, provider_amount_minor, fx_rate_won_per_usd,
@@ -182,7 +182,7 @@ BEGIN
         10000, 0, v_batch, v_item, gen_random_uuid()::text, repeat('a', 64), 'PENDING',
         now() - interval '1 millisecond', now(), now(), now());
 
-    -- JdbcPayoutDispatchStore.claim (limit 1, 30 s lease)
+    -- JdbcPayoutDispatchRepository.claim (limit 1, 30 s lease)
     WITH candidates AS (
         SELECT o.payout_id
         FROM settlement_payout_dispatch_outbox o
@@ -207,7 +207,7 @@ BEGIN
         RETURN;
     END IF;
 
-    -- JdbcPayoutDispatchStore.transition(COMPLETED); completed rows stay (no DELETE path).
+    -- JdbcPayoutDispatchRepository.transition(COMPLETED); completed rows stay (no DELETE path).
     UPDATE settlement_payout_dispatch_outbox
     SET status = 'COMPLETED', last_error_code = NULL, lease_token = NULL,
         lease_until = NULL, updated_at = now()

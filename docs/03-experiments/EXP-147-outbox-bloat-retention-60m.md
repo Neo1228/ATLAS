@@ -41,7 +41,7 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
   - DB와 다른 cgroup. 생성기가 DB와 같은 2 CPU를 나눠 쓰지 않는 구조
 - 스키마: 실제 마이그레이션 `V1..V12`(V10 포함). 벤치 전용 열, 인덱스, 트리거 0건
 - 앱 worker: 미기동
-  - `bench.sql`의 함수가 `AccountNotificationRepository`, `PaymentRecoveryRepository`, `JdbcPayoutDispatchStore`, `ReservationEventRepository`의 SQL을 그대로 옮긴 경로
+  - `bench.sql`의 함수가 `AccountNotificationRepository`, `PaymentRecoveryRepository`, `JdbcPayoutDispatchRepository`, `ReservationEventRepository`의 SQL을 그대로 옮긴 경로
   - 트리거 경로(예약 이벤트, 감사 6개 테이블)는 EXP-113의 비용 측정 결과로 대체. 직접 INSERT로 로그 테이블만 재현
 - 계정 200,000행, 판매자 1행, relay cursor 1행 시드
 - 측정 칸: 호스트 잠금(`measure-lock.sh`) 아래만. 시작과 종료에 load1, 다른 `atlasexp` 라벨 기록

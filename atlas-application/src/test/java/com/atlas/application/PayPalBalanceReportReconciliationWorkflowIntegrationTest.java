@@ -16,7 +16,7 @@ import com.atlas.settlement.dto.response.PayPalBalanceReportResponse;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.PayPalBalanceReportDispositionType;
 import com.atlas.settlement.model.PayPalBalanceReportRowStatus;
-import com.atlas.settlement.repository.JdbcPayPalBalanceReportStore;
+import com.atlas.settlement.repository.JdbcPayPalBalanceReportRepository;
 import com.atlas.settlement.service.PayPalBalanceReportOperatorService;
 import com.atlas.settlement.service.PayPalBalanceReportParser;
 import com.atlas.settlement.service.PayPalBalanceReportStore;
@@ -87,7 +87,7 @@ class PayPalBalanceReportReconciliationWorkflowIntegrationTest {
                         true, "capture-1", 1_000L, "USD"),
                 new PayPalReportMatchResponse.Candidate("capture-mismatch", PayPalReportMatchResponse.Kind.CAPTURE,
                         true, "capture-mismatch", 5_000L, "USD")));
-        JdbcPayPalBalanceReportStore store = new JdbcPayPalBalanceReportStore(jdbc);
+        JdbcPayPalBalanceReportRepository store = new JdbcPayPalBalanceReportRepository(jdbc);
         reconciliation = new PayPalBalanceReportReconciliationService(matchQuery, new PayPalBalanceReportParserImpl());
         ingestion = new PayPalBalanceReportRunIngestionService(reconciliation, store);
         operator = new PayPalBalanceReportOperatorServiceImpl(store);
@@ -189,7 +189,7 @@ class PayPalBalanceReportReconciliationWorkflowIntegrationTest {
             context.registerBean(PlatformTransactionManager.class,
                     () -> new DataSourceTransactionManager(jdbc.getDataSource()));
             context.register(TransactionConfiguration.class);
-            context.registerBean(PayPalBalanceReportStore.class, () -> new JdbcPayPalBalanceReportStore(jdbc));
+            context.registerBean(PayPalBalanceReportStore.class, () -> new JdbcPayPalBalanceReportRepository(jdbc));
             context.refresh();
             PayPalBalanceReportStore proxiedStore = context.getBean(PayPalBalanceReportStore.class);
             assertThat(AopUtils.isAopProxy(proxiedStore)).isTrue();

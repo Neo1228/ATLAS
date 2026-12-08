@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** PayPal 보고서 사실과 disposition 감사 이력의 저장과 운영자 조회를 소유합니다. 이 테이블들의 SQL은 여기에만 둔다. */
 @Repository
-public class JdbcPayPalBalanceReportStore implements PayPalBalanceReportStore {
+public class JdbcPayPalBalanceReportRepository implements PayPalBalanceReportStore {
     private static final RowMapper<PayPalBalanceReportRun> RUN_MAPPER = (rs, rowNum) ->
             new PayPalBalanceReportRun(rs.getObject("run_id", UUID.class), rs.getString("report_sha256"),
                     rs.getTimestamp("uploaded_at").toInstant(), rs.getString("report_format"), rs.getInt("row_count"),
@@ -53,7 +53,7 @@ public class JdbcPayPalBalanceReportStore implements PayPalBalanceReportStore {
 
     private final JdbcTemplate jdbc;
 
-    public JdbcPayPalBalanceReportStore(JdbcTemplate jdbc) {
+    public JdbcPayPalBalanceReportRepository(JdbcTemplate jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     }
 

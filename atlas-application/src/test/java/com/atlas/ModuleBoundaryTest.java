@@ -147,6 +147,45 @@ class ModuleBoundaryTest {
 
     }
 
+
+    @Test
+    void repositoryPackageClassesUseRepositoryNames() {
+        JavaClasses source = productionClasses();
+        classes().that().resideInAPackage("com.atlas..repository..")
+                .and().areTopLevelClasses()
+                .should().haveSimpleNameEndingWith("Repository")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void controllerClassesUseControllerNames() {
+        JavaClasses source = productionClasses();
+        classes().that().resideInAnyPackage("..controller", "..controller..")
+                .and().areTopLevelClasses()
+                .and().haveSimpleNameNotEndingWith("Request")
+                .and().haveSimpleNameNotEndingWith("Response")
+                .and().haveSimpleNameNotEndingWith("Dto")
+                .should().haveSimpleNameEndingWith("Controller")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void serviceImplementationsAvoidArtificialHelperSuffixes() {
+        JavaClasses source = productionClasses();
+        noClasses().that().resideInAPackage("com.atlas..service.impl")
+                .and().areTopLevelClasses()
+                .should().haveSimpleNameEndingWith("Applier")
+                .orShould().haveSimpleNameEndingWith("Sweeper")
+                .orShould().haveSimpleNameEndingWith("Executor")
+                .orShould().haveSimpleNameEndingWith("Helper")
+                .orShould().haveSimpleNameEndingWith("Util")
+                .orShould().haveSimpleNameEndingWith("Manager")
+                .orShould().haveSimpleNameEndingWith("Support")
+                .check(source);
+    }
+
     @Test
     void applicationControllersDoNotDependOnPersistenceOrServiceImplementations() {
         JavaClasses source = productionClasses();

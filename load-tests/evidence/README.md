@@ -91,7 +91,7 @@ trace profile:
   - 앱 운영 설정·의존성 불변 → 수정 전 commit에도 동일
 - **계측 항목**
   - `-Dotel.instrumentation.jdbc-datasource.enabled=true`: 요청 내 `DataSource#getConnection`, Hikari 대기 span
-  - `-Dotel.instrumentation.methods.include=$EV_OTEL_METHODS`: 기본 `JavaMailSenderImpl[send]`, `ChatCompletionServiceImpl[complete]`, `ShoppingToolExecutor[execute]`
+  - `-Dotel.instrumentation.methods.include=$EV_OTEL_METHODS`: 기본 `JavaMailSenderImpl[send]`, `ChatCompletionServiceImpl[complete]`, `ShoppingTools[execute]`
   - commit에 없는 클래스는 무시
   - trace만 export, 지표·로그 exporter 미사용
   - 대시보드는 Micrometer 그대로

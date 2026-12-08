@@ -15,10 +15,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Durable operator audit for decisions that create or release payout reservations. */
 @Repository
-public class JdbcPayoutOperatorActionStore implements PayoutOperatorActionStore {
+public class JdbcPayoutOperatorActionRepository implements PayoutOperatorActionStore {
     private final JdbcTemplate jdbc;
 
-    public JdbcPayoutOperatorActionStore(JdbcTemplate jdbc) {
+    public JdbcPayoutOperatorActionRepository(JdbcTemplate jdbc) {
         this.jdbc = Objects.requireNonNull(jdbc);
     }
 
