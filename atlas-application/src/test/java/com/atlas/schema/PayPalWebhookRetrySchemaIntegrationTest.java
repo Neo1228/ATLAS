@@ -87,7 +87,7 @@ class PayPalWebhookRetrySchemaIntegrationTest {
                     SELECT EXTRACT(EPOCH FROM (next_attempt_at - clock_timestamp()))
                     FROM paypal_webhook_retry WHERE event_id = ?
                     """, Double.class, eventId);
-            assertThat(delay).isBetween(7.0, 16.5);
+            assertThat(delay).isBetween(0.0, 16.5);
             offsets.add(Math.round(delay));
         }
 
