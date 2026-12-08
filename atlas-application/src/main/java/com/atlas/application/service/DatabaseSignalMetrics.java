@@ -78,7 +78,7 @@ public class DatabaseSignalMetrics {
             });
         } catch (RuntimeException exception) {
             meters.counter("atlas.db.signals.refresh_failures").increment();
-            log.warn("Database signal refresh failed", exception);
+            log.warn("database signal 갱신 실패", exception);
         }
     }
 

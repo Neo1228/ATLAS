@@ -14,7 +14,7 @@ import com.atlas.order.repository.OrderRefundRepository;
 import com.atlas.order.repository.OrderReturnRepository;
 import com.atlas.order.repository.OrderShipmentRepository;
 import com.atlas.order.service.impl.ReturnRecommendationReviewer;
-import com.atlas.order.model.ReturnRecommendationRules;
+import com.atlas.order.service.impl.ReturnRecommendationRules;
 import com.atlas.order.service.ReturnRecommendationService;
 import java.time.Clock;
 import java.util.ArrayList;

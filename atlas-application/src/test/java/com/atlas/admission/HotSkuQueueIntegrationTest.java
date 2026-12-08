@@ -11,7 +11,7 @@ import com.atlas.admission.dto.request.AdmissionRequest;
 import com.atlas.admission.dto.response.AdmissionResponse;
 import com.atlas.admission.exception.AdmissionException;
 import com.atlas.admission.model.TicketStatus;
-import com.atlas.admission.model.AdmissionLimits;
+import com.atlas.admission.config.AdmissionLimits;
 import com.atlas.admission.service.AdmissionService;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
