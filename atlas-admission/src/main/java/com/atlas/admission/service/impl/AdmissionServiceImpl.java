@@ -3,8 +3,6 @@ package com.atlas.admission.service.impl;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.admission.dto.response.AdmissionResponse;
 import com.atlas.admission.dto.request.AdmissionRequest;
-import com.atlas.admission.persistence.projection.DueTicketCandidate;
-import com.atlas.admission.persistence.projection.DueTicketCursor;
 import com.atlas.admission.service.AdmissionService;
 import com.atlas.admission.service.AdmissionExpirySweepPolicy;
 import com.atlas.admission.service.AdmissionLimits;
@@ -24,11 +22,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,24 +32,18 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 @Service
 public class AdmissionServiceImpl implements AdmissionService {
-    private static final Logger LOGGER = LoggerFactory.getLogger(AdmissionServiceImpl.class);
     private final TicketRepository tickets;
     private final QueueRepository queueRepository;
     private final CampaignService campaigns;
     private final AdmissionPolicyRepository policies;
     private final SellerSkuService sellerSkus;
     private final Clock clock;
-    private final PlatformTransactionManager transactionManager;
-    private final AdmissionExpirySweepPolicy expirySweepPolicy;
+    private final AdmissionExpirySweeper expirySweeper;
     private final AdmissionLimits limits;
-    private DueTicketCursor expiryCursor;
 
     public AdmissionServiceImpl(TicketRepository tickets, QueueRepository queueRepository,
             CampaignService campaigns, AdmissionPolicyRepository policies, SellerSkuService sellerSkus,
@@ -66,9 +56,10 @@ public class AdmissionServiceImpl implements AdmissionService {
         this.policies = Objects.requireNonNull(policies);
         this.sellerSkus = Objects.requireNonNull(sellerSkus);
         this.clock = Objects.requireNonNull(clock);
-        this.transactionManager = Objects.requireNonNull(transactionManager);
         this.limits = Objects.requireNonNull(limits);
-        this.expirySweepPolicy = new AdmissionExpirySweepPolicy(expiryBatchSize, expiryTimeBudget);
+        this.expirySweeper = new AdmissionExpirySweeper(queueRepository,
+                new AdmissionExpirySweepPolicy(expiryBatchSize, expiryTimeBudget), transactionManager, clock,
+                this::promote);
     }
 
     @Override
@@ -445,81 +436,9 @@ public class AdmissionServiceImpl implements AdmissionService {
     }
 
     @Override
-    public synchronized int expireDueTickets() {
-        Instant now = clock.instant();
-        long deadline = System.nanoTime() + expirySweepPolicy.timeBudget().toNanos();
-        List<DueTicketCandidate> candidates;
-        candidates = queueRepository.findDueTicketCandidates(
-                now, expiryCursor, expirySweepPolicy.candidateWindowSize(), expirySweepPolicy.timeBudget());
-        if (candidates.isEmpty()) {
-            expiryCursor = null;
-            return 0;
-        }
-
-        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
-        transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        Set<SellerSkuKey> visitedPairs = new HashSet<>();
-        int attemptedPairs = 0;
-        int consumedRows = 0;
-        int expired = 0;
-        DueTicketCursor lastConsumed = expiryCursor;
-        for (DueTicketCandidate candidate : candidates) {
-            if (System.nanoTime() >= deadline && consumedRows > 0) break;
-            SellerSkuKey pair = new SellerSkuKey(candidate.sellerId(), candidate.skuId());
-            if (visitedPairs.add(pair)) {
-                if (attemptedPairs >= expirySweepPolicy.batchSize()) break;
-                attemptedPairs++;
-                try {
-                    transactionTemplate.setTimeout(timeoutSecondsUntil(deadline));
-                    Integer changed = transactionTemplate.execute(status -> {
-                        QueueRepository.CounterLockResult lockResult = queueRepository
-                                .tryLockCounter(pair.sellerId(), pair.skuId());
-                        if (lockResult == QueueRepository.CounterLockResult.BUSY) return -1;
-                        if (lockResult == QueueRepository.CounterLockResult.MISSING) {
-                            throw new MissingAdmissionCounterException();
-                        }
-                        return expireDueTicketCandidates(
-                                pair.sellerId(), pair.skuId(),
-                                candidates.stream()
-                                        .filter(dueCandidate -> dueCandidate.sellerId().equals(pair.sellerId())
-                                                && dueCandidate.skuId().equals(pair.skuId()))
-                                        .map(DueTicketCandidate::ticketId)
-                                        .toList(),
-                                now);
-                    });
-                    expired += changed == null || changed < 0 ? 0 : changed;
-                } catch (MissingAdmissionCounterException exception) {
-                    LOGGER.error("Admission expiry candidate has no counter; sellerId={} skuId={}",
-                            pair.sellerId(), pair.skuId());
-                } catch (RuntimeException exception) {
-                    LOGGER.warn("Admission expiry failed for seller-SKU; failureType={}",
-                            exception.getClass().getSimpleName());
-                }
-            }
-            lastConsumed = candidate.cursor();
-            consumedRows++;
-        }
-        expiryCursor = lastConsumed;
-        if (consumedRows == candidates.size() && candidates.size() < expirySweepPolicy.candidateWindowSize()) {
-            expiryCursor = null;
-        }
-        return expired;
+    public int expireDueTickets() {
+        return expirySweeper.expireDueTickets();
     }
-
-    private int timeoutSecondsUntil(long deadline) {
-        long remainingNanos = deadline - System.nanoTime();
-        long remainingSeconds = Duration.ofNanos(Math.max(0, remainingNanos)).toSeconds();
-        return Math.max(1, Math.min(
-                Math.toIntExact(expirySweepPolicy.timeBudget().toSeconds()),
-                Math.toIntExact(remainingSeconds)));
-    }
-
-
-    private static final class MissingAdmissionCounterException extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-    }
-
-    private record SellerSkuKey(UUID sellerId, String skuId) { }
 
     private int expireDueTicketsForSellerSku(UUID sellerId, String skuId, Instant now) {
         int expired = queueRepository.expireDueTicketsForSellerSku(sellerId, skuId, now);
