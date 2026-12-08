@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record CatalogCacheProperties(
         @DefaultValue("false") boolean enabled,
         @DefaultValue("redis://127.0.0.1:6379") String redisUri,
-        @DefaultValue("PT2S") Duration ttl) {
+        @DefaultValue("PT30S") Duration ttl) {
     public CatalogCacheProperties {
         if (enabled && (redisUri == null || redisUri.isBlank())) {
             throw new IllegalArgumentException("Catalog cache Redis URI is required");
