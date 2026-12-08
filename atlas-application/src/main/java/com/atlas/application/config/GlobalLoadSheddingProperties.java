@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record GlobalLoadSheddingProperties(
         @DefaultValue("false") boolean enabled,
         @DefaultValue("redis://127.0.0.1:6379") String redisUri,
-        @DefaultValue("PT0.05S") Duration commandTimeout,
+        @DefaultValue("PT0.2S") Duration commandTimeout,
         @DefaultValue("PT30S") Duration leaseDuration,
         @DefaultValue("4") int criticalLimit,
         @DefaultValue("6") int highLimit,

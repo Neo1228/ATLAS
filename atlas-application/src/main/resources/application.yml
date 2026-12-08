@@ -126,7 +126,7 @@ atlas:
       # 여러 replica가 공유하는 CRITICAL/HIGH 동시성 예산. Redis sorted-set lease를 쓴다.
       enabled: ${ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED:false}
       redis-uri: ${ATLAS_LOAD_SHEDDING_GLOBAL_REDIS_URI:redis://127.0.0.1:6379}
-      command-timeout: ${ATLAS_LOAD_SHEDDING_GLOBAL_COMMAND_TIMEOUT:PT0.05S}
+      command-timeout: ${ATLAS_LOAD_SHEDDING_GLOBAL_COMMAND_TIMEOUT:PT0.2S}
       # request가 lease를 잡고 있을 수 있는 상한. process crash 시 이 시간 뒤 회수된다.
       lease-duration: ${ATLAS_LOAD_SHEDDING_GLOBAL_LEASE_DURATION:PT30S}
       critical-limit: ${ATLAS_LOAD_SHEDDING_GLOBAL_CRITICAL_LIMIT:4}

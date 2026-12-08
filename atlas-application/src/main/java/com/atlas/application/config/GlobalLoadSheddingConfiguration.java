@@ -24,6 +24,8 @@ public class GlobalLoadSheddingConfiguration {
     @Bean
     GlobalConcurrencyGate globalConcurrencyGate(GlobalLoadSheddingProperties properties, RedisClient client,
             MeterRegistry meters) {
-        return new RedisGlobalConcurrencyGate(properties, client, meters);
+        RedisGlobalConcurrencyGate gate = new RedisGlobalConcurrencyGate(properties, client, meters);
+        gate.warmUp();
+        return gate;
     }
 }

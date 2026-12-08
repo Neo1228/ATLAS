@@ -7,6 +7,7 @@ const DURATION = __ENV.DURATION || '20s';
 const CRITICAL_VUS = Number(__ENV.CRITICAL_VUS || 4);
 const LOW_VUS = Number(__ENV.LOW_VUS || 20);
 const EXPECT_SHED = __ENV.EXPECT_SHED !== 'false';
+const EXPECT_CRITICAL_SHED = __ENV.EXPECT_CRITICAL_SHED === 'true';
 const WEBHOOK_BODY = JSON.stringify({ id: 'evt-load-shedding', event_type: 'PAYMENT.CAPTURE.COMPLETED' });
 
 const criticalRequests = new Counter('priority_critical_requests');
@@ -36,7 +37,7 @@ export const options = {
   thresholds: {
     priority_critical_requests: ['count>0'],
     priority_low_requests: ['count>0'],
-    priority_critical_shed: ['count==0'],
+    priority_critical_shed: EXPECT_CRITICAL_SHED ? ['count>0'] : ['count==0'],
     priority_low_shed: EXPECT_SHED ? ['count>0'] : ['count==0'],
   },
 };
