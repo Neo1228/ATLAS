@@ -1,6 +1,6 @@
 # EXP-128: PayPal 거래 대조와 누락 webhook 복구
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20,000 captures/day`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20,000 captures/day`, VU `VU 미해당: 20,000 captures/day`, S/P `-`
 
 - 상태: 사전 등록과 구현 완료, 규칙·스키마 시험 확인, 아래 "검사 상태"에 실행 명령과 결과 기록
 - host-timed 측정과 실제 PayPal 호출 지연, quota는 `설계상 제외`

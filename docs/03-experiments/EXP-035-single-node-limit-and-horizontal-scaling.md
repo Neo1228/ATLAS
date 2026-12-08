@@ -1,6 +1,6 @@
 # EXP-035: 단일 노드 한계와 분산 확장 비교
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `5/10/20 it/s (30/60/120 HTTP RPS)`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `5/10/20 it/s (30/60/120 HTTP RPS)`, VU `48→192`, S/P `-`
 
 > **원자료 보관 정책:** 이 문서의 표 = 측정 결과의 정본
 >

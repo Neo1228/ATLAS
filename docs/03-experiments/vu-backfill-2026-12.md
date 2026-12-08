@@ -54,3 +54,34 @@ python3 load-tests/traffic-inventory_check.py
 - 각 EXP 상단 inventory 링크
 - JSONL 필수 키
 - VU backfill 값은 JSONL과 표에 반영
+
+## 남은 rate 22개 분류
+
+| 문서 | rate | VU/실행 단위 | 사유 |
+|---|---:|---|---|
+| EXP-027 | 1 session/s | 1 session | smoke |
+| EXP-032 | 2.78 session/s | VU 미해당 | EXP-016 재사용 |
+| EXP-034 | 2.78 session/s | VU 미해당 | plan only |
+| EXP-035 | 5~20 it/s | 48→192 | client VU |
+| EXP-062 | 1,000/2,000/s | VU 미해당 | EXP-060 paired baseline |
+| EXP-063 | 2,000/s | VU 미해당 | EXP-060 paired baseline |
+| EXP-071 | 50/s | VU 미기록 | fault run |
+| EXP-072 | 30/s | producer 1 | relay |
+| EXP-078 | 30/s | producer 1 | relay |
+| EXP-087 | 40/s | 64 threads | fault harness |
+| EXP-109 | location 20/s | VU 미해당 | Sandbox calls |
+| EXP-112 | 60/30/5/2 jobs/s | VU 미해당 | queue producer |
+| EXP-113 | 0.116 TPS | VU 미해당 | signup counts |
+| EXP-118 | 200/2,000/s | VU 미기록 | 2 generators |
+| EXP-128 | 20,000 captures/day | VU 미해당 | daily assumption |
+| EXP-130 | 60 req/min | VU 미해당 | ops target |
+| EXP-140 | 300/s assumed | VU 미해당 | no load run |
+| EXP-142 | 10 tx/s | VU 미기록 | stall test |
+| EXP-143 | 20 wf/s | producer 1 | relay |
+| EXP-154 | 2,000/s | VU 미기록 | delivery test |
+| EXP-160 | 20/s | VU 미기록 | cell A/B |
+| EXP-162 | 30/s model | VU 미해당 | model only |
+
+- `VU 미해당`은 rate가 VU로 환산되지 않는 실행 단위라는 뜻
+- `VU 미기록`은 부하 실험이지만 원문 VU 0건 다음 재측정 대상
+- `producer 1`은 k6 VU 미해당 Kafka client 수
