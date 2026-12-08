@@ -11,6 +11,20 @@
 - 관련 실험: [EXP-022](EXP-022-settlement-app-write-cost.md), [EXP-045](EXP-045-settlement-balance-index.md), [EXP-109](EXP-109-resilience-reapproach.md) 후속 R1
 - 관련 결정: [ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md), D-179
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | settlement journal/entry |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | No rate/VU; cost tests n=5-8 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - 대상: `settlement_journal`, `settlement_entry`

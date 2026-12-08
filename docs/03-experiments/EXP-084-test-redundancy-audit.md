@@ -4,6 +4,20 @@
 
 **상태:** 로컬 측정, 공유 머신(다른 작업 동시 실행), 시간은 성능 근거에서 제외
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 999 tests; 169 classes |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Test audit; no experiment workload |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적과 범위
 
 - 범위: `.omp/rules/test-hygiene.md` 첫 번째 삭제 근거만

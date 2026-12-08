@@ -9,6 +9,20 @@
 - 날짜: 2026-11-24
 - 관련: [EXP-064](EXP-064-location-fault-convergence.md), [EXP-053](EXP-053-inventory-location-failure-load.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [EXP-071](EXP-071-production-like-fault-injection.md)(운영 형태 스택에서 같은 질문을 Pumba로 반복)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 40/s |
+| VU/thread | 64 threads |
+| duration | 14s |
+| dataset | 560 orders; stock 40/location |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | n=1 per fault; no resource limits |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 배경
 
 - EXP-064·EXP-066: location을 `MockWebServer` 메모리 모델로 대체

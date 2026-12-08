@@ -13,6 +13,20 @@
 - 관련: [ADR-0010](../02-decisions/adr/ADR-0010-order-fulfillment-lifecycle.md), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)
 - 관련: [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), [EXP-064](EXP-064-location-fault-convergence.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 777 tests |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Evidence mapping; no experiment executed |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 배경
 
 - 문제: 남은 단계마다 테스트 신규 추가 시 저장소 부담 증가

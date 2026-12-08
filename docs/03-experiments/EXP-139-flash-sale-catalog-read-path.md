@@ -16,6 +16,20 @@
 - 캐시 없음 2대(A3): 완료 18,887–24,117/60,000(31.5–40.2%, 클린 window 2회), PostgreSQL 평균 169–206%
 - 엣지 캐시(A4): 완료 60,001–60,003/60,000 / HIT 17,115–17,117/MISS 20 / p95 2.0/5.2/7.1–2.4/6.1/11.5 ms / PostgreSQL 평균 20.6–20.8%
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 1,000 rps |
+| VU/thread | VUS 1,000 |
+| duration | 60s |
+| dataset | 100k products, 200k SKU |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | k6 VUs unstated |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - 공개 카탈로그 읽기(상세, 검색, 목록)는 이미 1초 공유 캐시 정책과 `product_listing_projection` 읽기 모델 보유

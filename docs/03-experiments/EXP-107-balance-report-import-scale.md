@@ -8,6 +8,20 @@
 - 상태: 완료(단일 호스트, 한도 크기 n=5, 작은 크기 n=1)
 - 날짜: 2026-11-26
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 10-9,999 rows |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Import benchmark; computed 4,719 rows/s |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 9,999행 가져오기 시간: `측정`(중앙값 2,119ms, 913~3,579ms, n=5, 별도 gradle, 컨테이너, JVM)

@@ -30,6 +30,20 @@
   - [EXP-096](EXP-096-operator-identity-maker-checker.md)
 - 기준 커밋: `origin/main` e0a2660a
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 15 payouts, 3 runs |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | No rate/VU; sandbox E2E only |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 앱 전체 지급 E2E: `측정`(실제 Sandbox 3회, 지급 15/15, 항목 직접 조회 15/15)

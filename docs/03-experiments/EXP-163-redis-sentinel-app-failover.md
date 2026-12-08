@@ -8,6 +8,20 @@
 - 날짜: 2026-12-08
 - 관련: [ADR-0144](../02-decisions/adr/ADR-0144-redis-sentinel-admission-gate.md), [#1132](https://github.com/Neo1228/ATLAS/issues/1132)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S3/P2 |
+| rate | 100/s |
+| VU/thread | max 500 |
+| duration | 60s |
+| dataset | app 1; Redis 3+2 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | app 1; n=1 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 - 이전 Redis primary를 정지했을 때 Sentinel이 replica를 승격하고, admission gate가 fail-closed/fail-open으로 동작하는가

@@ -6,6 +6,20 @@
 - 날짜: 2026-12-04
 - 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md), [EXP-149](EXP-149-status-polling-and-observability-overhead.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 2,000 req/s |
+| VU/thread | MAX_VUS 6,000 |
+| duration | 60s |
+| dataset | stock 1,000 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Completion unmet at 1,815.6/s |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적
 
 - 5초 polling 2,000/s에서 앱 CPU, Hikari, gate와 k6 VU/메모리 병목 분리

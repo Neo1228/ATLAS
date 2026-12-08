@@ -7,6 +7,20 @@
 - 날짜: 2026-11-23
 - 관련: [ADR-0064](../02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md), [EXP-064](EXP-064-location-fault-convergence.md), 테스트 `LocationFaultConvergenceIntegrationTest.concurrentClaimAndCancelOnTheSameWorkflowNeverDiverge`
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | - |
+| VU/thread | 12 threads |
+| duration | - |
+| dataset | 40 orders; 2 locations |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Concurrency assertions only; no rate |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 왜 했는가
 
 - 기존 테스트: claim 뒤 취소, 중복 취소의 순차 확인만

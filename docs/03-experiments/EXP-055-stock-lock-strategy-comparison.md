@@ -11,6 +11,20 @@
 - 기록: 원본 표준 출력 미보존, 이 문서 표가 유일 기록
 - 관련: [ADR-0059](../02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | - |
+| VU/thread | 100 and 32 threads |
+| duration | - |
+| dataset | stock 1 and 2,000 |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Harness removed; not reproducible |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 환경과 입력
 
 - 대상: 재고 행 하나(`available`, `version`)의 1개씩 차감

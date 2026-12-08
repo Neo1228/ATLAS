@@ -9,6 +9,20 @@
   - 대상 실험: EXP-081, 083, 084, 086(Q-004 제외)
   - 대상 실험: EXP-089~093, 097, 099, 100
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | - |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Gap closeout only; no load test |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - EXP-081~100의 모호 표기가 병합 판단과 운영 결정을 흔듦

@@ -6,6 +6,20 @@
 
 **관측 형태:** Sandbox API 직접 호출, 앱 전체 흐름 end-to-end 아님
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 108 requests; 24 orders; 4 approved |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Sandbox probe; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 - 근거 대상: 결제 결과 불명 복구 테스트([EXP-068](EXP-068-stage-evidence-map.md) 5단계)의 `MockWebServer` 대역(`PayPalIntegrationTestSupport`)

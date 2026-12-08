@@ -13,6 +13,20 @@
 - 관련: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0076](../02-decisions/adr/ADR-0076-reference-consumer-in-tests-only.md), [EXP-067](EXP-067-event-consumer-contract.md)
 - 관련: [EXP-072](EXP-072-kafka-outage-relay.md), [EXP-078](EXP-078-relay-lease-length.md), 테스트 `ReservationEventConsumerKafkaIntegrationTest`
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 18/36 events per test |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Deterministic tests; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 배경
 
 - [EXP-068](EXP-068-stage-evidence-map.md) 6단계 표의 "중복 제거, 다중 프로세스 소비자, 브로커 중단" 행은 "없음"

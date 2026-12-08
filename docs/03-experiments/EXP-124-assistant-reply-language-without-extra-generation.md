@@ -6,6 +6,20 @@
 - 날짜: 2026-11-29
 - 관련: [#764](https://github.com/Neo1228/ATLAS/issues/764), [#773](https://github.com/Neo1228/ATLAS/issues/773), [EXP-122](EXP-122-local-qwen-live-model-evaluation.md), [ADR-0114](../02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md) 결정 3, [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | - |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Model eval; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 로컬 Qwen의 한국어 요청 대비 영어와 중국어 응답(EXP-122: 3b 5건, 1.5b 1건), 응답 번역 추가 생성의 기각(3b 번역 10건 중 6건, 응답 인용 판매자 설명의 주입 문구 추종) → 모델 출력과 판매자 글을 새 생성 입력에서 배제한 불일치 감소 가능성

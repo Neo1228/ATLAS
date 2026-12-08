@@ -6,6 +6,20 @@
 - 날짜: 2026-11-29
 - 관련: [#759](https://github.com/Neo1228/ATLAS/issues/759), [EXP-120](EXP-120-shopping-assistant-search-and-tool-safety.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 10k/100k/300k products |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Query latency benchmark; no offered rate |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - `searchPublic`: 검색어 n-gram 하나만 겹쳐도 상품을 후보로 읽고 행마다 겹침 수 집계

@@ -11,6 +11,20 @@
 - 수치: 이 문서 run의 직접 측정값, 범위 밖 항목은 `설계상 제외` 또는 `가정` 표기
 - 날짜: 2026-11-23(보강 jar 빌드 10:19 이후 실행, 분석 파일 11:05)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 2,000/s |
+| VU/thread | VU 미해당: EXP-060 paired baseline |
+| duration | 10s warmup + 30s |
+| dataset | 1 SKU; stock 100 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | n=1-4; fail-open cause unconfirmed |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 진단: `측정`(보강 jar 2000/s 30초 13 run, `fail_open` 0회, 단일 호스트)

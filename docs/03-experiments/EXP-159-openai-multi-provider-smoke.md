@@ -12,6 +12,20 @@
 
 **결론: OpenAI `gpt-4o-mini` 실제 호출과 unreachable 첫 공급자에서 OpenAI fallback이 모두 통과했다. 두 호출 모두 usage가 있었고, API key는 환경 변수에서만 읽었다.**
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | 2 calls |
+| dataset | OpenAI; unreachable provider |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | provider smoke; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적
 
 MockWebServer 테스트는 HTTP 계약만 검증한다. 실제 OpenAI endpoint에서 `atlas.llm.providers` 조립, API key header, chat completions 응답 해석을 확인한다. 두 번째 사례는 첫 공급자 연결 실패 뒤 다음 공급자로 넘어가는 경로를 실제 OpenAI 호출로 확인한다.

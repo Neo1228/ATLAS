@@ -6,6 +6,20 @@
 
 **상태:** Measured — 100k dataset에서 EXPLAIN(ANALYZE, BUFFERS) 비교
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 100k products |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | query plan only; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적
 
 - EXP-035의 읽기 부하에서 가장 느린 라우트: `needle` 검색

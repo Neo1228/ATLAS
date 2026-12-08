@@ -9,6 +9,20 @@
 - 날짜: 2026-11-24
 - 관련: [EXP-064](EXP-064-location-fault-convergence.md), [EXP-053](EXP-053-inventory-location-failure-load.md), [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | - |
+| VU/thread | 12 threads |
+| duration | - |
+| dataset | 80 orders; stock 40/location |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | n=1 per condition; state convergence |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 왜 했는가
 
 - [EXP-064](EXP-064-location-fault-convergence.md): location 쪽 장애(요청 유실, 응답 유실, 503)만

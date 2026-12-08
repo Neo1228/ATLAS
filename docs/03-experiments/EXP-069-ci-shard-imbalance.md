@@ -7,6 +7,20 @@
 - 날짜: 2026-11-24
 - 관련: [ADR-0070](../02-decisions/adr/ADR-0070-parallel-backend-ci.md), [EXP-030](EXP-030-ci-build-duration.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 120 classes; 73 containers |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | CI timing analysis; no load run |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 측정한 사실
 
 ### 1. 클래스마다 컨테이너와 Spring 컨텍스트를 새로 띄우는 구조

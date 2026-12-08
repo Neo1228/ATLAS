@@ -18,6 +18,20 @@
 - 관련: [EXP-085](EXP-085-fault-injection-repeated.md), [EXP-068](EXP-068-stage-evidence-map.md)(8단계 표)
 - 관련: [EXP-070](EXP-070-real-stack-fault-injection.md), [EXP-071](EXP-071-production-like-fault-injection.md), [EXP-078](EXP-078-relay-lease-length.md), D-146
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 40/s |
+| VU/thread | 64 threads |
+| duration | - |
+| dataset | 560 orders; stock 40/location |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | n=5 per condition; single host |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - `측정`: 조건별 n=5 / DNS n=3, 560건 40/s, 4 불변식, 2대 280/280, 재시도 15/15

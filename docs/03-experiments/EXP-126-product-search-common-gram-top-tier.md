@@ -6,6 +6,20 @@
 - 날짜: 2026-11-30
 - 관련: [#784](https://github.com/Neo1228/ATLAS/issues/784), [EXP-123](EXP-123-product-search-candidate-pruning-at-scale.md), [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md) 결정 1, [#760](https://github.com/Neo1228/ATLAS/pull/760)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 100k/300k products, 64 queries |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | SQL benchmark; no offered RPS |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 EXP-123의 비둘기집 probe(main의 `searchPublic`, 아래 A2)는 40% 문턱을 못 채우는 행만 덜 읽으므로, "검은색 운동화"처럼 두 단어가 모두 흔해 실제로 문턱을 채우는 상품이 많은 질의는 상품 30만 개에서 0.3~0.7초가 남는 상태

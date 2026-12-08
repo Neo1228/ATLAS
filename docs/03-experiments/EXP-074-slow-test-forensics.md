@@ -11,6 +11,20 @@
 - 날짜: 2026-11-24
 - 관련: Issue #608, [EXP-069](EXP-069-ci-shard-imbalance.md), [EXP-030](EXP-030-ci-build-duration.md), [ADR-0070](../02-decisions/adr/ADR-0070-parallel-backend-ci.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 115 test classes |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Forensics; local timing, CI unverified |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 한 줄 결론
 
 - 비싼 구간 정체: 스레드 덤프로 확정

@@ -12,6 +12,20 @@
 - 날짜: 2026-11-24
 - 관련: [EXP-070](EXP-070-real-stack-fault-injection.md), [EXP-064](EXP-064-location-fault-convergence.md), EXP-066(PR #515), [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 50/s |
+| VU/thread | VU 미해당: harness not in repo |
+| duration | 40s fault window |
+| dataset | stock 1,000,000 per warehouse |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 재측정 가능성/실행 단위 확인 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - `측정`: 시나리오별 n=1, 장애 9종 / 풀/지연 비교 3종, 표 13개 실행, 스레드 덤프 2회

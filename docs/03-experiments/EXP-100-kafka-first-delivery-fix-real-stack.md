@@ -14,6 +14,20 @@
 - 관련: [EXP-091](EXP-091-kafka-first-delivery-order.md), [EXP-089](EXP-089-kafka-outage-repeated.md)
 - 관련 ADR: [ADR-0086](../02-decisions/adr/ADR-0086-relay-chunked-send-for-first-delivery-order.md), [ADR-0087](../02-decisions/adr/ADR-0087-consumer-contract-first-delivery-order-and-rebalance.md), [ADR-0082](../02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 20 workflows/s |
+| VU/thread | VU 미해당: producer 1, consumer group 1 |
+| duration | 50s trials; pause20 |
+| dataset | 2,000 events/run; 2 locations |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 35 of 45 planned trials completed |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - `aggregateVersion` 미판독 소비자: broker 20초 정지 후 v1의 v2 늦은 도착 시 상태 역행(원래 관측 3/39 = 7.7%, 재현기 25/360 = 6.9%)

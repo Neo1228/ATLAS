@@ -12,6 +12,20 @@
   - [ADR-0053](../02-decisions/adr/ADR-0053-shared-infra-adoption-gates.md)
   - [EXP-111](EXP-111-ledger-integrity-durability.md), D-211
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 60 req/min; 20 writes/s |
+| VU/thread | VU 미해당: ops target |
+| duration | 10 min |
+| dataset | ledger 1,000 rows |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Targets only; not production SLA |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - `측정`: `promtool test rules` 7 rules `SUCCESS`, postgres-exporter `/metrics` 3개 지표 실측, alert rule 7개

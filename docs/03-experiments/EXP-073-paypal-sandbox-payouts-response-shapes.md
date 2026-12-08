@@ -11,6 +11,20 @@
 - 날짜: 2026-11-24
 - 관련: Issue #486, [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md)(같은 Sandbox 결제 쪽 실험)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 6 Sandbox payouts |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Provider probe; no load or timing |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 배경
 
 - 지급 흐름 병합 완료, Sandbox 실서버 확인 미실시(Issue #486)

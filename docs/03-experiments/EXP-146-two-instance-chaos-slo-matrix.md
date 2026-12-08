@@ -9,6 +9,20 @@
 - 결정·전제: [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md), [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [ADR-0121](../02-decisions/adr/ADR-0121-ops-resilience-slos-and-recovery.md)
 - 선행 실험: [EXP-070](EXP-070-real-stack-fault-injection.md), [EXP-071](EXP-071-production-like-fault-injection.md), [EXP-118](EXP-118-multi-instance-assumption-audit.md), [EXP-136](EXP-136-payment-failover-buyer-db-stop.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 2/s |
+| VU/thread | 8 |
+| duration | 120s control; 60-150s fault |
+| dataset | - |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Fault runs contaminated load1 >12 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 - 대상: 앱 2대와 위치 서비스 2대가 PostgreSQL, Redis, PayPal stub을 공유하는 스택

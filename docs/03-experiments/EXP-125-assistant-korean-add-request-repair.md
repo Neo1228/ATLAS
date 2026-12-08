@@ -7,6 +7,20 @@
 - 관련: [#775](https://github.com/Neo1228/ATLAS/issues/775), [#773](https://github.com/Neo1228/ATLAS/issues/773)
 - 관련 문서: [EXP-124](EXP-124-assistant-reply-language-without-extra-generation.md), [ADR-0114](../02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md) 결정 9, [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md) 결정 4, 5
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | - |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Model eval; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - qwen2.5:3b의 한국어 담기 요청 24차례 중 11~13차례만 `add_to_cart` 도달(EXP-124)
