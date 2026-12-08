@@ -1,6 +1,6 @@
 # EXP-139: 플래시 세일 카탈로그 읽기 경로
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `1,000 rps`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `1,000 rps`, VU `VUS 1,000`, S/P `-`
 
 - 상태: ✓ 2 인스턴스 arm 클린 window 2회 재측정 완료(arm 시작 load1 < 8). 1 인스턴스, 수정 전 엣지 arm은 설계상 제외
 - 날짜: 2026-11-30

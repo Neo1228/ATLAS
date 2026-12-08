@@ -1,6 +1,6 @@
 # EXP-053: hot-SKU 경쟁과 location 분산 재고 예약
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `1,000 reservations/s; 250-1,000 orders/s`, VU `100 VU last-unit; pre 100/max 1,000`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `1,000 reservations/s; 250-1,000 orders/s`, VU `100 last-unit / max 1,000`, S/P `-`
 
 - 질문
   - 한 fulfillment location의 hot SKU에 주문 예약 집중 시 재고 불변식·요청 처리율 유지 여부

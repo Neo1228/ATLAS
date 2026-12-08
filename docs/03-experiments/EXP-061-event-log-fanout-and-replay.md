@@ -1,6 +1,6 @@
 # EXP-061: 독립 consumer N개와 재생을 PostgreSQL 이벤트 로그가 감당하는가
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `500-10,000 writes/s`, VU `-`, S/P `P5/S4`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `500-10,000 writes/s`, VU `VU 미해당: writer 4 connections, consumer 3-12`, S/P `P5/S4`
 
 - 질문: 예약 상태 변경을 settlement ledger, availability projection, audit이 각자 offset으로 100% 받고 버그 수정 뒤 과거부터 다시 읽는 상황에서 PostgreSQL의 append-only 로그와 consumer group별 cursor의 충분성, 충분하지 않은 지점
 - 상태: 탐색 실험(구성당 1~2회, 단일 호스트, 합성 이벤트). 제품 요구 수치(소비자 3개, 초당 500건, 7일 재생)는 **제안값**, 실측 운영 비율은 설계상 제외(합성 이벤트로 처리량 상한만 측정)
