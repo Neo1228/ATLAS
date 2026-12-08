@@ -1,6 +1,6 @@
 # EXP-148: 핫 SKU 2,000/s 거절 경로 CPU 프로파일
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `40 threads`, S/P `-`
 
 - 상태: ✓ 완료 — clean 2026-12-04, 2,000/s 네 기준 미달
 - 날짜: 2026-12-02~2026-12-04
