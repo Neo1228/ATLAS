@@ -23,7 +23,7 @@
 - CRITICAL과 HIGH만 global budget 사용
 - NORMAL, LOW, BACKGROUND는 local filter만 사용
 - Redis sorted set에 lease token과 만료 score 저장
-- acquire Lua 한 번으로 만료 정리, ZCARD, ZADD 수행
+- acquire Lua 한 번으로 만료 정리, ZCARD, ZADD 실행
 - release는 token ZREM
 - process crash lease는 TTL score로 회수
 - Redis 오류는 fail-open 또는 fail-closed 설정 준수
@@ -72,7 +72,7 @@ return 1
 
 - score는 request 시작 시각 기준
 - lease 기본값 30초
-- 요청이 30초를 넘으면 lease 만료 시 global budget 일시 초과 가능
+- 요청이 30초를 넘으면 lease 만료 시 global budget 일시 초과 허용
 - key TTL은 orphan key 정리용
 - release 실패는 request 실패 아님, TTL 회수
 
@@ -211,7 +211,7 @@ atlas:
 |---:|---|
 | 1 | replica 수와 global limit |
 | 2 | Hikari pool과 global critical/high 합계 |
-| 3 | Redis ACL·TLS·timeout |
+| 3 | Redis ACL, TLS, timeout |
 | 4 | fail-open 정책과 alert |
 | 5 | local limit 합계 |
 | 6 | dashboard global reject/fail metric |
@@ -235,11 +235,11 @@ atlas:
 | class | 역할 |
 |---|---|
 | `GlobalConcurrencyGate` | 계약 |
-| `RedisGlobalConcurrencyGate` | Lua acquire·release |
-| `GlobalLoadSheddingProperties` | 설정·검증 |
-| `GlobalLoadSheddingConfiguration` | RedisClient·gate bean |
+| `RedisGlobalConcurrencyGate` | Lua acquire, release |
+| `GlobalLoadSheddingProperties` | 설정, 검증 |
+| `GlobalLoadSheddingConfiguration` | RedisClient, gate bean |
 | `LoadSheddingFilter` | local + global 순서 |
-| `RedisGlobalConcurrencyGateTest` | shared budget·TTL·failure |
+| `RedisGlobalConcurrencyGateTest` | shared budget, TTL, failure |
 
 ## 의사결정 기록
 
