@@ -92,7 +92,7 @@
 | REF-128 | Google SRE, Addressing Cascading Failures / book | https://sre.google/sre-book/addressing-cascading-failures | 2026-12-05 | 재시도 증폭, timeout, 연쇄 장애 차단 | ✓ 원칙; ATLAS 외부 호출 재시도 계약 별도 |
 | REF-129 | Google SRE, Service Best Practices / book | https://sre.google/sre-book/service-best-practices | 2026-12-05 | N+2 프로비저닝, 계획·비계획 장애 동시 대응 | ✓ 원칙; ATLAS T1–T3 운영 검증 0 |
 | REF-130 | AWS Builders' Library, Timeouts, retries, and backoff with jitter | https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/ | 2026-12-05 | full jitter, idempotent retry, 시도 상한 | ✓ 패턴; ATLAS webhook jitter 0 |
-| REF-131 | AWS Builders' Library, Using load shedding to avoid overload | https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload | 2026-12-05 | 초기 거절, 우선순위, 수용 작업 완료 | ✓ 패턴; ATLAS route concurrency 0 |
+| REF-131 | AWS Builders' Library, Using load shedding to avoid overload | https://aws.amazon.com/builders-library/using-load-shedding-to-avoid-overload | 2026-12-05 | 초기 거절, 우선순위, 수용 작업 완료 | ✓ 적용(ADR-0157); route priority와 adaptive concurrency |
 | REF-132 | AWS Builders' Library, Static stability using Availability Zones | https://aws.amazon.com/builders-library/static-stability-using-availability-zones | 2026-12-05 | 장애 전 정적 예비 용량, failover 경로 | ✓ 원칙; ATLAS 단일 PG·AZ 검증 0 |
 | REF-133 | Dean·Barroso, The Tail at Scale / CACM | https://research.google/pubs/the-tail-at-scale/ | 2026-12-05 | tail-tolerant, hedged request, fan-out tail | ✓ 원칙; ATLAS read hedging 미적용 |
 | REF-134 | Stripe, Webhook best practices / doc | https://docs.stripe.com/webhooks/best-practices | 2026-12-05 | signature 검증, idempotent receiver, retry contract | ✓ 원칙; ATLAS reservation webhook 서명 0 |
@@ -100,7 +100,7 @@
 | REF-136 | Netflix, Performance Under Load / engineering | https://netflixtechblog.com/performance-under-load-3e6fa9a60581 | 2026-12-05 | adaptive concurrency limit, Little's Law 기반 동시성 | ✓ 패턴; ATLAS bulkhead는 정적·opt-in |
 | REF-137 | Confluent, Monitor Consumer Lag / doc | https://docs.confluent.io/platform/current/monitor/monitor-consumer-lag.html | 2026-12-05 | consumer lag = production-consumption 지연 | ✓ 정의; ATLAS Kafka relay는 lag SLO 미정 |
 | REF-138 | PostgreSQL wiki, Number Of Database Connections / doc | https://wiki.postgresql.org/wiki/Number_Of_Database_Connections | 2026-12-05 | 연결 수보다 동시 작업·pool 크기 조정 | ✓ 원칙; ATLAS max_connections 실측은 환경별 |
-| REF-139 | Netflix, Service-Level Prioritized Load Shedding / engineering | https://netflixtechblog.com/enhancing-netflix-reliability-with-service-level-prioritized-load-shedding-e735e6ce8f7d | 2026-12-05 | 사용자 요청·백그라운드 우선순위별 shed | ✓ 패턴; ATLAS route priority 미구현 |
+| REF-139 | Netflix, Service-Level Prioritized Load Shedding / engineering | https://netflixtechblog.com/enhancing-netflix-reliability-with-service-level-prioritized-load-shedding-e735e6ce8f7d | 2026-12-05 | 사용자 요청·백그라운드 우선순위별 shed | ✓ 적용(ADR-0157); priority별 shed |
 | REF-140 | Shopify, BFCM readiness / engineering | https://shopify.engineering/bfcm-readiness-2025 | 2026-12-05 | 피크 전 load test, game day, 병목 제거 | ✓ 사례; ATLAS 단일 회차 반복 부족 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록

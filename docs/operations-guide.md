@@ -1646,6 +1646,61 @@ Admission ticket 만료는 keyset cursor bounded sweep
 4. 복원 후 ledger audit SQL 9개 invariant 각각 0건, ID/hash와 기준 시각 행 수 일치를 확인. audit 실패면 app traffic 미개방
 5. 원자료는 저장소 밖에 보관하고 집계값만 EXP-130에 기록. Target 분리 증거나 실제 archive 전달 시각이 없으면 off-host/PITR 완료로 미표시
 
+## 과부하 load shedding (ADR-0157)
+
+HTTP 진입에서 priority별 in-flight 상한을 적용한다. 상한을 넘으면 요청을 큐에 넣지 않고 503 `LOAD_SHED`와 `Retry-After`를 반환한다.
+
+### 우선순위
+
+| priority | 예 | 기본 limit |
+|---|---|---:|
+| CRITICAL | PayPal webhook, checkout capture, payout approve, internal reservation | 8 |
+| HIGH | checkout, payment prepare, auth, cart write, seller write | 12 |
+| NORMAL | order read, settlement read, 기타 API | 12 |
+| LOW | product search/list, assistant turn | 6 |
+| BACKGROUND | 보조 API | 2 |
+
+- 합계 40, Tomcat `max-threads` 기본값과 동일
+- limit 합계는 Tomcat thread 이하
+- 미매핑 path는 NORMAL
+
+### 설정
+
+| 환경 변수 | 기본값 | 의미 |
+|---|---|---|
+| `ATLAS_LOAD_SHEDDING_ENABLED` | `true` | filter 판정 |
+| `ATLAS_LOAD_SHEDDING_DRY_RUN` | `false` | 503 없이 metric만 기록 |
+| `ATLAS_LOAD_SHEDDING_CRITICAL_LIMIT` | `8` | CRITICAL 상한 |
+| `ATLAS_LOAD_SHEDDING_HIGH_LIMIT` | `12` | HIGH 상한 |
+| `ATLAS_LOAD_SHEDDING_NORMAL_LIMIT` | `12` | NORMAL 상한 |
+| `ATLAS_LOAD_SHEDDING_LOW_LIMIT` | `6` | LOW 상한 |
+| `ATLAS_LOAD_SHEDDING_BACKGROUND_LIMIT` | `2` | BACKGROUND 상한 |
+| `ATLAS_LOAD_SHEDDING_LATENCY_TARGET` | `PT0.5S` | adaptive target |
+| `ATLAS_LOAD_SHEDDING_ADJUST_INTERVAL` | `PT1S` | 조정 주기 |
+| `ATLAS_LOAD_SHEDDING_MIN_SAMPLES` | `20` | 조정 전 최소 sample |
+| `ATLAS_LOAD_SHEDDING_DECREASE_FACTOR` | `0.9` | 지연 초과 시 감소 |
+| `ATLAS_LOAD_SHEDDING_INCREASE_STEP` | `1` | 안정 시 증가 |
+
+### 관측
+
+- `atlas.http.load_shedding.requests{priority,result}`: admitted, shed, would_shed
+- `atlas.http.load_shedding.in_flight{priority}`
+- `atlas.http.load_shedding.limit{priority}`
+- `atlas.http.load_shedding.duration{priority}`
+
+limit가 최소값에 오래 머물면 Tomcat, Hikari, DB lock, provider latency 중 어느 자원이 병목인지 먼저 분리한다. limit만 올려서 해결하지 않는다.
+
+### 배포와 rollback
+
+- `ATLAS_LOAD_SHEDDING_DRY_RUN=true` 배포, `would_shed`와 latency 확인
+- 실제 거절 전 route mapping과 limit 합계가 Tomcat thread 이하인지 확인
+- 정상 거래 차단 시 `ATLAS_LOAD_SHEDDING_ENABLED=false`로 즉시 비활성화, DB 변경과 migration 0건
+- `Retry-After` 1~3초, client는 같은 Idempotency-Key로 재시도
+
+- 한계: limit는 instance별, replica 증가 시 총 허용량 증가
+- 한계: route mapping은 배포 시 고정
+- 실제 부하 limit 산정 검증 전 운영 SLO 근거 미사용
+
 ## 중단·롤백
 
 drill 자원은 전용 label로 띄우고 종료 후 정리
