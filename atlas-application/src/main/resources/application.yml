@@ -105,6 +105,23 @@ spring:
 
 
 atlas:
+  load-shedding:
+    # 우선순위별 동시 처리 상한. 합계(기본 40)는 Tomcat max threads와 같게 두어
+    # 낮은 priority가 critical 자리를 모두 빼앗지 않게 한다. ADR-0157.
+    enabled: ${ATLAS_LOAD_SHEDDING_ENABLED:true}
+    # true면 503을 내보내지 않고 판정·metric만 남긴다. 배포 전 관측용.
+    dry-run: ${ATLAS_LOAD_SHEDDING_DRY_RUN:false}
+    critical-limit: ${ATLAS_LOAD_SHEDDING_CRITICAL_LIMIT:8}
+    high-limit: ${ATLAS_LOAD_SHEDDING_HIGH_LIMIT:12}
+    normal-limit: ${ATLAS_LOAD_SHEDDING_NORMAL_LIMIT:12}
+    low-limit: ${ATLAS_LOAD_SHEDDING_LOW_LIMIT:6}
+    background-limit: ${ATLAS_LOAD_SHEDDING_BACKGROUND_LIMIT:2}
+    # priority별 EWMA latency가 이 값을 넘으면 limit를 줄이고, 70% 아래면 늘린다.
+    latency-target: ${ATLAS_LOAD_SHEDDING_LATENCY_TARGET:PT0.5S}
+    adjust-interval: ${ATLAS_LOAD_SHEDDING_ADJUST_INTERVAL:PT1S}
+    min-samples: ${ATLAS_LOAD_SHEDDING_MIN_SAMPLES:20}
+    decrease-factor: ${ATLAS_LOAD_SHEDDING_DECREASE_FACTOR:0.9}
+    increase-step: ${ATLAS_LOAD_SHEDDING_INCREASE_STEP:1}
   datasource:
     # replica 하나에 허용되는 커넥션 수. 0 이면 검사하지 않는다.
     # 실제 상한은 풀러의 서버 연결 상한(예: PgBouncer max_db_connections)을
