@@ -158,7 +158,7 @@ class ModuleBoundaryTest {
             "PaymentWebhookProcessor", "ProviderAdjustmentRecorder",
             "ReplyAmountGuard", "ReplyLanguageGuard", "ReservationEventBrokerPublisher",
             "ReservationRequestNormalizer", "ReservationWorkflowPolicy", "ReservationWorkflowProcessor",
-            "ReservationWorkflowResponses", "ReturnRecommendationReviewLlmImpl", "ReturnRecommendationReviewer", "SellerAccountStandingImpl",
+            "ReservationWorkflowResponses", "ReturnRecommendationReviewLlmImpl", "ReturnRecommendationReviewer", "ReturnRecommendationRules", "SellerAccountStandingImpl",
             "SettlementPolicy", "SettlementReconciliationQueryImpl", "ShoppingTools", "StockAdmissionGate");
 
     @Test
