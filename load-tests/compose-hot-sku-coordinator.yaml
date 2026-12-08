@@ -78,6 +78,89 @@ services:
     cpus: 1
     mem_limit: 512m
 
+  # GATE=redis-sentinel: primary, replica, 3 sentinels. Key space and Lua script stay on one primary.
+  redis-primary:
+    profiles: ["gate-sentinel"]
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    cpus: 1
+    mem_limit: 512m
+
+  redis-replica:
+    profiles: ["gate-sentinel"]
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--replicaof", "redis-primary", "6379"]
+    depends_on: [redis-primary]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    cpus: 1
+    mem_limit: 512m
+
+  sentinel-1:
+    profiles: ["gate-sentinel"]
+    image: redis:7.4-alpine
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./redis-sentinel/sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on: [redis-primary, redis-replica]
+    cpus: 0.25
+    mem_limit: 128m
+
+  sentinel-2:
+    profiles: ["gate-sentinel"]
+    image: redis:7.4-alpine
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./redis-sentinel/sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on: [redis-primary, redis-replica]
+    cpus: 0.25
+    mem_limit: 128m
+
+  sentinel-3:
+    profiles: ["gate-sentinel"]
+    image: redis:7.4-alpine
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./redis-sentinel/sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on: [redis-primary, redis-replica]
+    cpus: 0.25
+    mem_limit: 128m
+
+
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=1d"]
+    volumes:
+      - ./redis-sentinel/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["127.0.0.1:19090:9090"]
+    depends_on: [app]
+    cpus: 1
+    mem_limit: 512m
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: local-only-change-me
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/atlas-redis-sentinel.json
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:13000:3000"]
+    depends_on: [prometheus]
+    cpus: 1
+    mem_limit: 512m
   app:
     image: eclipse-temurin:25-jre
     command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/atlas-application.jar"]
@@ -114,7 +197,10 @@ services:
       ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED:
       # GATE=precheck: Redis-free availability pre-check gate; ENABLED (Redis gate) stays false in that mode.
       ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_ENABLED:
-      ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_REDIS_URI: redis://redis:6379
+      ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_REDIS_URI: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_REDIS_URI:-redis://redis:6379}
+      ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_ENABLED:
+      ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_MASTER_ID:
+      ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_NODES:
       # Redis gate hardening knobs; the defaults equal the application defaults.
       ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:
       ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:
