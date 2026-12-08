@@ -1689,6 +1689,80 @@ HTTP 진입에서 priority별 in-flight 상한을 적용한다. 상한을 넘으
 - alert: `AtlasCriticalRequestShed`, `AtlasBackgroundShedSustained`, `AtlasHighPriorityLimitAtFloor`, `AtlasLoadSheddingMetricsMissing`
 - EXP-158: 10s one-run 탐색 측정, host load 12.70, 운영 SLO 근거 아님
 
+### Global concurrency (ADR-0159)
+### global metric query
+
+```promql
+sum by (priority, result) (rate(atlas_http_load_shedding_global_total[5m]))
+sum by (result) (rate(atlas_http_load_shedding_global_failure_total[5m]))
+```
+
+- global rejected만 증가하고 local admitted가 안정이면 global limit 병목
+- failure가 증가하면 Redis 또는 breaker 상태 먼저 확인
+
+### Global failure drill
+
+1. Redis를 중단하고 `fail-open=true`에서 critical 요청이 local filter로 통과 여부 확인.
+2. `fail-open=false`로 재기동하고 critical 요청이 503 `LOAD_SHED`여부 확인.
+3. Redis를 복구하고 breaker cooldown 뒤 global admitted가 재개 여부 확인.
+4. Redis key `FLUSHDB` 금지. key TTL과 token release로 회수.
+5. drill 중 결제·정산 상태 변경은 local filter와 별개 검증.
+
+- drill은 격리된 Redis와 replica에서 수행
+- production Redis flush, ACL 변경, fail-open 전환은 승인 필요
+
+### Redis key 확인
+
+```sh
+redis-cli ZRANGE "atlas:load-shedding:global:critical" 0 -1 WITHSCORES
+redis-cli ZCARD "atlas:load-shedding:global:high"
+redis-cli TTL "atlas:load-shedding:global:critical"
+```
+
+- score는 만료 epoch ms
+- active lease만 남으면 ZCARD가 현재 permit 수
+- key TTL이 -1이면 application이 gate를 쓰지 않았거나 key TTL 갱신 전
+- 운영 중 key 직접 삭제 시 global budget 초기화. 장애 대응 외 금지.
+
+
+- 기본 비활성. replica 2 이상에서 shared PostgreSQL/Hikari 보호 필요 시에만 활성화.
+- CRITICAL과 HIGH만 Redis global budget 사용. NORMAL/LOW/BACKGROUND는 local filter만 사용.
+- global acquire는 local permit을 잡은 뒤 수행하고, global 거절 시 local permit 반납.
+
+| 환경 변수 | 기본값 | 의미 |
+|---|---|---|
+| `ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED` | `false` | global gate |
+| `ATLAS_LOAD_SHEDDING_GLOBAL_REDIS_URI` | `redis://127.0.0.1:6379` | Redis URI |
+| `ATLAS_LOAD_SHEDDING_GLOBAL_COMMAND_TIMEOUT` | `PT0.05S` | Redis command timeout |
+| `ATLAS_LOAD_SHEDDING_GLOBAL_LEASE_DURATION` | `PT30S` | lease TTL |
+| `ATLAS_LOAD_SHEDDING_GLOBAL_CRITICAL_LIMIT` | `4` | 전체 CRITICAL budget |
+| `ATLAS_LOAD_SHEDDING_GLOBAL_HIGH_LIMIT` | `6` | 전체 HIGH budget |
+| `ATLAS_LOAD_SHEDDING_GLOBAL_FAIL_OPEN` | `true` | Redis 장애 시 local only |
+| `ATLAS_LOAD_SHEDDING_GLOBAL_BREAKER_COOLDOWN` | `PT2S` | error breaker |
+
+- Redis key: `atlas:load-shedding:global:<priority>`
+- lease score: request 시작 시각 + lease duration
+- release: token ZREM. crash lease는 TTL score로 회수
+- fail-open=true: Redis 장애 시 local filter만 적용, shared DB 보호 포기
+- fail-closed=false: Redis 장애 시 CRITICAL/HIGH 503 확대
+- global rejected metric: `atlas.http.load_shedding.global{priority,result}`
+- failure metric: `atlas.http.load_shedding.global.failure{result=fail_open|fail_closed}`
+
+진단 순서:
+
+1. `atlas_http_load_shedding_global{result="rejected"}`와 priority 확인.
+2. local in-flight/limit 포화 여부 먼저 확인.
+3. global rejected만 높고 local 여유가 있으면 global limit 또는 replica 수 확인.
+4. fail_open이 지속되면 Redis DNS, timeout, breaker, ACL 확인.
+5. Redis 장애가 결제 503으로 확대되면 fail-open=true로 임시 전환.
+6. global budget을 늘리기 전에 Hikari pending과 PostgreSQL lock wait 확인.
+
+rollback:
+
+- `ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED=false` 후 application 재기동. Redis key는 TTL로 소멸.
+- local filtering 유지.
+- DB 변경과 migration 0건.
+
 ### 관측
 
 - `atlas.http.load_shedding.requests{priority,result}`: admitted, shed, would_shed
