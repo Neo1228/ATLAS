@@ -19,11 +19,11 @@ import org.springframework.stereotype.Component;
 /** status polling 전용 read pool. JdbcTemplate bean을 노출하지 않아 primary auto-config를 바꾸지 않는다. */
 @Component
 @ConditionalOnProperty(name = "atlas.order-inventory-reservation.enabled", havingValue = "true")
-public class JdbcReservationStatusReader implements ReservationStatusReader, DisposableBean {
+public class DatabaseReservationStatusReader implements ReservationStatusReader, DisposableBean {
     private final HikariDataSource dataSource;
     private final JdbcTemplate jdbc;
 
-    public JdbcReservationStatusReader(
+    public DatabaseReservationStatusReader(
             @Value("${spring.datasource.url}") String url,
             @Value("${spring.datasource.username}") String username,
             @Value("${spring.datasource.password}") String password,

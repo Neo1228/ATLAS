@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # EXP-143 harness (docs/03-experiments/EXP-143-kafka-real-mode-repro.md): run the EXP-091 "real" mode — the operating publisher classes themselves
-# (KafkaReservationEventPublisher + ReservationEventConfiguration producer settings) over an
+# (ReservationEventBrokerPublisher + ReservationEventConfiguration producer settings) over an
 # in-memory event log with the relay's lease loop. No PostgreSQL, no application JVM.
 #
 # The arm is chosen by the classpath, not by a flag:
@@ -72,12 +72,12 @@ classpath="$work/after/cls:$work/after/BOOT-INF/lib/*"
 if [ "$arm" = "before" ]; then
   overlay="$work/before"
   mkdir -p "$overlay/src" "$overlay/cls"
-  for file in service/impl/KafkaReservationEventPublisher.java config/ReservationEventConfiguration.java; do
+  for file in service/impl/ReservationEventBrokerPublisher.java config/ReservationEventConfiguration.java; do
     mkdir -p "$overlay/src/com/atlas/application/$(dirname "$file")"
     git -C "$repo_root" show "$fix_commit^:$app_rel/$file" > "$overlay/src/com/atlas/application/$file"
   done
   "$javac_bin" -nowarn -cp "$classpath" -d "$overlay/cls" \
-    "$overlay/src/com/atlas/application/service/impl/KafkaReservationEventPublisher.java" \
+    "$overlay/src/com/atlas/application/service/impl/ReservationEventBrokerPublisher.java" \
     "$overlay/src/com/atlas/application/config/ReservationEventConfiguration.java"
   classpath="$overlay/cls:$classpath"
 fi

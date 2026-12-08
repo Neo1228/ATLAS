@@ -1,6 +1,6 @@
 package com.atlas.application.config;
 
-import com.atlas.application.service.impl.KafkaReservationEventPublisher;
+import com.atlas.application.service.impl.ReservationEventBrokerPublisher;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -48,7 +48,7 @@ public class ReservationEventConfiguration {
         config.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, timeoutMillis);
         // 덩어리 하나가 파티션마다 batch 하나에 담기도록 batch는 덩어리의 두 배, linger는 덩어리를 다 쌓을 만큼 길게 둔다.
         // 덩어리는 publisher가 flush로 바로 내보내므로 linger만큼 기다리지 않는다.
-        config.put(ProducerConfig.BATCH_SIZE_CONFIG, KafkaReservationEventPublisher.CHUNK_BYTES * 2);
+        config.put(ProducerConfig.BATCH_SIZE_CONFIG, ReservationEventBrokerPublisher.CHUNK_BYTES * 2);
         config.put(ProducerConfig.LINGER_MS_CONFIG, 1000);
         return new DefaultKafkaProducerFactory<>(config);
     }

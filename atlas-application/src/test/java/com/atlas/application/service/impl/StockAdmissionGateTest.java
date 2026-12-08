@@ -9,7 +9,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.atlas.application.config.RedisStockAdmissionControlConfiguration;
+import com.atlas.application.config.StockAdmissionGateConfiguration;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.dto.request.StockClaimRequest;
@@ -34,7 +34,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers
-class RedisStockAdmissionControlTest {
+class StockAdmissionGateTest {
 
     private static final UUID LOCATION = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID SELLER = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
@@ -55,14 +55,14 @@ class RedisStockAdmissionControlTest {
      * 명령 timeout을 넉넉히 둔다. 운영 기본값(200ms)은 연결 초기화 핸드셰이크까지 덮는다. 호스트가 바쁘면 첫 호출이
      * timeout으로 fail-open(통과)되고, 테스트에서는 "거절돼야 하는 요청이 통과했다"는 단정 실패로 나타난다(EXP-099).
      */
-    private RedisStockAdmissionControl gate(String uri, LocationClient inventory) {
+    private StockAdmissionGate gate(String uri, LocationClient inventory) {
         return gate(uri, inventory, new SimpleMeterRegistry());
     }
 
-    private RedisStockAdmissionControl gate(String uri, LocationClient inventory, SimpleMeterRegistry meters) {
-        RedisClient client = new RedisStockAdmissionControlConfiguration().admissionGateRedisClient(uri, Duration.ofSeconds(30));
+    private StockAdmissionGate gate(String uri, LocationClient inventory, SimpleMeterRegistry meters) {
+        RedisClient client = new StockAdmissionGateConfiguration().admissionGateRedisClient(uri, Duration.ofSeconds(30));
         clients.add(client);
-        return new RedisStockAdmissionControl(inventory, meters, client,
+        return new StockAdmissionGate(inventory, meters, client,
                 Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2), true);
     }
 
@@ -70,7 +70,7 @@ class RedisStockAdmissionControlTest {
     void concurrentAdmissionNeverExceedsTheSeededQuantityAndReplayDoesNotDoubleCharge() throws Exception {
         LocationClient inventory = mock(LocationClient.class);
         when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
-        RedisStockAdmissionControl gate = gate("redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort(), inventory);
+        StockAdmissionGate gate = gate("redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort(), inventory);
         String sku = "hot-" + UUID.randomUUID();
         List<StockClaimRequest> claim = List.of(new StockClaimRequest(LOCATION, SELLER, sku, 1));
 
@@ -106,7 +106,7 @@ class RedisStockAdmissionControlTest {
     void releaseReturnsQuantityOnceAndConfirmedAdmissionsAreNeverReturned() {
         LocationClient inventory = mock(LocationClient.class);
         when(inventory.availableStock(any(), any(), anyString())).thenReturn(2L);
-        RedisStockAdmissionControl gate = gate("redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort(), inventory);
+        StockAdmissionGate gate = gate("redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort(), inventory);
         List<StockClaimRequest> one = List.of(new StockClaimRequest(LOCATION, SELLER, "ret-" + UUID.randomUUID(), 1));
 
         assertThat(gate.admit("a", one)).isTrue();
@@ -136,13 +136,13 @@ class RedisStockAdmissionControlTest {
         LocationClient inventory = mock(LocationClient.class);
         when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        RedisClient shortTimeoutClient = new RedisStockAdmissionControlConfiguration()
+        RedisClient shortTimeoutClient = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient(uri, Duration.ofMillis(300));
-        RedisClient adminClient = new RedisStockAdmissionControlConfiguration()
+        RedisClient adminClient = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient(uri, Duration.ofSeconds(30));
         clients.add(shortTimeoutClient);
         clients.add(adminClient);
-        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, shortTimeoutClient,
+        StockAdmissionGate gate = new StockAdmissionGate(inventory, meters, shortTimeoutClient,
                 Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2), true);
         List<StockClaimRequest> claim = List.of(
                 new StockClaimRequest(LOCATION, SELLER, "timeout-" + UUID.randomUUID(), 1));
@@ -165,10 +165,10 @@ class RedisStockAdmissionControlTest {
     void unreachableRedisRejectsWhenFailClosed() {
         LocationClient inventory = mock(LocationClient.class);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        RedisClient client = new RedisStockAdmissionControlConfiguration()
+        RedisClient client = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient("redis://127.0.0.1:1", Duration.ofMillis(300));
         clients.add(client);
-        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, client,
+        StockAdmissionGate gate = new StockAdmissionGate(inventory, meters, client,
                 Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2), false);
 
         List<StockClaimRequest> claim = List.of(new StockClaimRequest(LOCATION, SELLER, "sku", 1));
@@ -193,13 +193,13 @@ class RedisStockAdmissionControlTest {
         LocationClient inventory = mock(LocationClient.class);
         when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        RedisClient shortTimeoutClient = new RedisStockAdmissionControlConfiguration()
+        RedisClient shortTimeoutClient = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient(uri, Duration.ofMillis(200));
-        RedisClient adminClient = new RedisStockAdmissionControlConfiguration()
+        RedisClient adminClient = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient(uri, Duration.ofSeconds(30));
         clients.add(shortTimeoutClient);
         clients.add(adminClient);
-        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, shortTimeoutClient,
+        StockAdmissionGate gate = new StockAdmissionGate(inventory, meters, shortTimeoutClient,
                 Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofMillis(100), true);
         List<StockClaimRequest> claim = List.of(
                 new StockClaimRequest(LOCATION, SELLER, "settle-" + UUID.randomUUID(), 1));
@@ -228,13 +228,13 @@ class RedisStockAdmissionControlTest {
         LocationClient inventory = mock(LocationClient.class);
         when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        RedisClient shortTimeoutClient = new RedisStockAdmissionControlConfiguration()
+        RedisClient shortTimeoutClient = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient(uri, Duration.ofMillis(200));
-        RedisClient adminClient = new RedisStockAdmissionControlConfiguration()
+        RedisClient adminClient = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient(uri, Duration.ofSeconds(30));
         clients.add(shortTimeoutClient);
         clients.add(adminClient);
-        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, shortTimeoutClient,
+        StockAdmissionGate gate = new StockAdmissionGate(inventory, meters, shortTimeoutClient,
                 Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofMillis(100), true);
         List<StockClaimRequest> claim = List.of(
                 new StockClaimRequest(LOCATION, SELLER, "half-open-" + UUID.randomUUID(), 1));
@@ -274,13 +274,13 @@ class RedisStockAdmissionControlTest {
         LocationClient inventory = mock(LocationClient.class);
         when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        RedisClient shortTimeoutClient = new RedisStockAdmissionControlConfiguration()
+        RedisClient shortTimeoutClient = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient(uri, Duration.ofMillis(200));
-        RedisClient adminClient = new RedisStockAdmissionControlConfiguration()
+        RedisClient adminClient = new StockAdmissionGateConfiguration()
                 .admissionGateRedisClient(uri, Duration.ofSeconds(30));
         clients.add(shortTimeoutClient);
         clients.add(adminClient);
-        RedisStockAdmissionControl gate = new RedisStockAdmissionControl(inventory, meters, shortTimeoutClient,
+        StockAdmissionGate gate = new StockAdmissionGate(inventory, meters, shortTimeoutClient,
                 Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofMillis(100), true);
         List<StockClaimRequest> claim = List.of(
                 new StockClaimRequest(LOCATION, SELLER, "recover-" + UUID.randomUUID(), 1));
@@ -313,7 +313,7 @@ class RedisStockAdmissionControlTest {
     void unreachableRedisFallsThroughInsteadOfRejectingOrders() {
         LocationClient inventory = mock(LocationClient.class);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        RedisStockAdmissionControl gate = gate("redis://127.0.0.1:1", inventory, meters);
+        StockAdmissionGate gate = gate("redis://127.0.0.1:1", inventory, meters);
 
         // 판단할 수 없으면 거절하지 않는다. 정본 검증(location의 조건부 UPDATE)이 뒤에 남아 있다.
         List<StockClaimRequest> claim = List.of(new StockClaimRequest(LOCATION, SELLER, "sku", 1));
@@ -336,7 +336,7 @@ class RedisStockAdmissionControlTest {
     void manySkusSharingSeedLockStripesAreEachSeededOnceAndAdmitOnlyTheirStock() throws Exception {
         LocationClient inventory = mock(LocationClient.class);
         when(inventory.availableStock(any(), any(), anyString())).thenReturn(1L);
-        RedisStockAdmissionControl gate = gate("redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort(), inventory);
+        StockAdmissionGate gate = gate("redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort(), inventory);
         // stripe 수(256)보다 많은 SKU로 서로 다른 SKU가 같은 lock을 공유하는 경우를 만든다.
         int skuCount = 600;
         String run = UUID.randomUUID().toString();

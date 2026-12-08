@@ -23,7 +23,7 @@ import org.springframework.kafka.support.SendResult;
  * 한 묶음이 여러 덩어리로 나뉠 때 앞 덩어리의 ack(또는 실패)를 받은 뒤에만 다음 덩어리를 producer에 넘기는지 확인한다.
  * 한 파티션에 batch가 둘 이상 걸려 있으면 전송 시한이 batch마다 따로 흘러 뒤 batch만 먼저 기록될 수 있기 때문이다(EXP-091).
  */
-class KafkaReservationEventPublisherTest {
+class ReservationEventBrokerPublisherTest {
     private static final int EVENTS = 400;
 
     private final KafkaTemplate<String, String> kafka = mockKafka();
@@ -50,8 +50,8 @@ class KafkaReservationEventPublisherTest {
         assertThat(unackedAtEachSend).as("실패한 첫 덩어리 뒤 레코드는 보내지 않음").hasSizeLessThan(EVENTS / 2);
     }
 
-    private KafkaReservationEventPublisher publisher() {
-        return new KafkaReservationEventPublisher(kafka, "events", Duration.ofSeconds(10));
+    private ReservationEventBrokerPublisher publisher() {
+        return new ReservationEventBrokerPublisher(kafka, "events", Duration.ofSeconds(10));
     }
 
     private KafkaTemplate<String, String> mockKafka() {

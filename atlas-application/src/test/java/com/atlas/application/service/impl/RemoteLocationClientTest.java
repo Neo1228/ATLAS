@@ -27,7 +27,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-class HttpLocationClientTest {
+class RemoteLocationClientTest {
 
     private static final UUID LOCATION = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
@@ -51,7 +51,7 @@ class HttpLocationClientTest {
                 .setHeader("Content-Type", "application/json")
                 .setBody("{\"reservationId\":\"" + UUID.randomUUID() + "\",\"status\":\"ON_HOLD\","
                         + "\"expiresAt\":\"" + Instant.now().plusSeconds(120) + "\"}"));
-        HttpLocationClient client = new HttpLocationClient(RestClient.builder(),
+        RemoteLocationClient client = new RemoteLocationClient(RestClient.builder(),
                 LOCATION + "=" + server.url("/").toString(), "x".repeat(32),
                 Duration.ofSeconds(1), Duration.ofSeconds(2), 0, false, 1, Duration.ofSeconds(1),
                 Clock.systemUTC(), new SimpleMeterRegistry());
@@ -71,7 +71,7 @@ class HttpLocationClientTest {
                 .setHeader("Content-Type", "application/json"));
         server.enqueue(new MockResponse().setBody("{\"available\":7}").setHeader("Content-Type", "application/json"));
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        HttpLocationClient client = new HttpLocationClient(RestClient.builder(),
+        RemoteLocationClient client = new RemoteLocationClient(RestClient.builder(),
                 LOCATION + "=" + server.url("/").toString(), "x".repeat(32),
                 Duration.ofSeconds(1), Duration.ofSeconds(5), 1, false, 1, Duration.ofSeconds(1),
                 Clock.systemUTC(), meters);

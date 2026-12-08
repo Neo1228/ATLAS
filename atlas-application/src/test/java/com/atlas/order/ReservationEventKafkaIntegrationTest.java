@@ -3,7 +3,7 @@ package com.atlas.order;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.application.config.ReservationEventConfiguration;
-import com.atlas.application.service.impl.KafkaReservationEventPublisher;
+import com.atlas.application.service.impl.ReservationEventBrokerPublisher;
 import com.atlas.application.service.ReservationEventWorker;
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.persistence.projection.ReservationEvent;
@@ -79,7 +79,7 @@ class ReservationEventKafkaIntegrationTest {
             context.refresh();
             ReservationEventService eventLog = context.getBean(ReservationEventService.class);
 
-            KafkaReservationEventPublisher kafkaPublisher = new KafkaReservationEventPublisher(
+            ReservationEventBrokerPublisher kafkaPublisher = new ReservationEventBrokerPublisher(
                     configuration.reservationEventKafkaTemplate(producers), TOPIC, Duration.ofSeconds(10));
             // 첫 묶음은 Kafka에 실제로 보낸 뒤 실패로 처리해, ack는 받았지만 cursor는 못 옮긴 상황을 만든다.
             FailingAfterSendPublisher publisher = new FailingAfterSendPublisher(kafkaPublisher, 1);
@@ -138,7 +138,7 @@ class ReservationEventKafkaIntegrationTest {
             long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
             while (!delivered.containsAll(expected) && System.nanoTime() < deadline) {
                 for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
-                    Header header = record.headers().lastHeader(KafkaReservationEventPublisher.EVENT_ID_HEADER);
+                    Header header = record.headers().lastHeader(ReservationEventBrokerPublisher.EVENT_ID_HEADER);
                     String eventId = new String(header.value(), StandardCharsets.UTF_8);
                     assertThat(eventId).startsWith(record.key() + ":");
                     delivered.add(eventId);
