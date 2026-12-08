@@ -1,4 +1,4 @@
-# ADR-0152: Layered provider package와 Service 구현 이름
+# ADR-0152: Layered provider와 service 이름
 
 - 상태: Accepted
 - 날짜: 2026-12-08
