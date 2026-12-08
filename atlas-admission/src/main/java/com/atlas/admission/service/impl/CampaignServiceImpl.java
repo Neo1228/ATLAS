@@ -6,7 +6,7 @@ import com.atlas.admission.exception.CampaignException;
 import com.atlas.admission.persistence.entity.Campaign;
 import com.atlas.admission.repository.CampaignRepository;
 import com.atlas.admission.model.CampaignStatus;
-import com.atlas.admission.service.AdmissionLimits;
+import com.atlas.admission.model.AdmissionLimits;
 import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.service.SellerSkuService;

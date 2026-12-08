@@ -1,4 +1,4 @@
-package com.atlas.admission.service;
+package com.atlas.admission.model;
 
 import java.time.Duration;
 
