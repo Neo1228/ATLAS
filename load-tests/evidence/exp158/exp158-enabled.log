@@ -1,0 +1,114 @@
+
+         /\      Grafana   /‾‾/  
+    /\  /  \     |\  __   /  /   
+   /  \/    \    | |/ /  /   ‾‾\ 
+  /          \   |   (  |  (‾)  |
+ / __________ \  |_|\_\  \_____/ 
+
+
+     execution: local
+        script: load-tests/priority-load-shedding.js
+        output: -
+
+     scenarios: (100.00%) 2 scenarios, 24 max VUs, 40s max duration (incl. graceful stop):
+              * critical_webhook: 4 looping VUs for 10s (exec: criticalWebhook, gracefulStop: 30s)
+              * low_product_read: 20 looping VUs for 10s (exec: lowProductRead, gracefulStop: 30s)
+
+
+running (01.0s), 24/24 VUs, 813 complete and 0 interrupted iterations
+critical_webhook   [  10% ] 4 VUs   01.0s/10s
+low_product_read   [  10% ] 20 VUs  01.0s/10s
+
+running (02.0s), 24/24 VUs, 2109 complete and 0 interrupted iterations
+critical_webhook   [  20% ] 4 VUs   02.0s/10s
+low_product_read   [  20% ] 20 VUs  02.0s/10s
+
+running (03.0s), 24/24 VUs, 3448 complete and 0 interrupted iterations
+critical_webhook   [  30% ] 4 VUs   03.0s/10s
+low_product_read   [  30% ] 20 VUs  03.0s/10s
+
+running (04.0s), 24/24 VUs, 4715 complete and 0 interrupted iterations
+critical_webhook   [  40% ] 4 VUs   04.0s/10s
+low_product_read   [  40% ] 20 VUs  04.0s/10s
+
+running (05.0s), 24/24 VUs, 6349 complete and 0 interrupted iterations
+critical_webhook   [  50% ] 4 VUs   05.0s/10s
+low_product_read   [  50% ] 20 VUs  05.0s/10s
+
+running (06.0s), 24/24 VUs, 7957 complete and 0 interrupted iterations
+critical_webhook   [  60% ] 4 VUs   06.0s/10s
+low_product_read   [  60% ] 20 VUs  06.0s/10s
+
+running (07.0s), 24/24 VUs, 9494 complete and 0 interrupted iterations
+critical_webhook   [  70% ] 4 VUs   07.0s/10s
+low_product_read   [  70% ] 20 VUs  07.0s/10s
+
+running (08.0s), 24/24 VUs, 11291 complete and 0 interrupted iterations
+critical_webhook   [  80% ] 4 VUs   08.0s/10s
+low_product_read   [  80% ] 20 VUs  08.0s/10s
+
+running (09.0s), 24/24 VUs, 12795 complete and 0 interrupted iterations
+critical_webhook   [  90% ] 4 VUs   09.0s/10s
+low_product_read   [  90% ] 20 VUs  09.0s/10s
+
+running (10.0s), 24/24 VUs, 14206 complete and 0 interrupted iterations
+critical_webhook   [ 100% ] 4 VUs   10.0s/10s
+low_product_read   [ 100% ] 20 VUs  10.0s/10s
+
+
+  █ THRESHOLDS 
+
+    priority_critical_requests
+    ✓ 'count>0' count=2307
+
+    priority_critical_shed
+    ✓ 'count==0' count=0
+
+    priority_low_requests
+    ✓ 'count>0' count=11927
+
+    priority_low_shed
+    ✓ 'count>0' count=8711
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 14234   1421.737562/s
+    checks_succeeded...: 100.00% 14234 out of 14234
+    checks_failed......: 0.00%   0 out of 14234
+
+    ✓ low response is 200 or LOAD_SHED
+    ✓ critical not shed
+
+    CUSTOM
+    priority_critical_duration.....: avg=6.880938 min=1.023   med=4.672   max=158.414  p(90)=13.0356 p(95)=17.7776
+    priority_critical_ok...........: 2307   230.430558/s
+    priority_critical_requests.....: 2307   230.430558/s
+    priority_critical_shed.........: 0      0/s
+    priority_low_duration..........: avg=6.369922 min=0.492   med=4.443   max=124.233  p(90)=12.0896 p(95)=17.1648
+    priority_low_ok................: 3216   321.224392/s
+    priority_low_requests..........: 11927  1191.307005/s
+    priority_low_shed..............: 8711   870.082612/s
+
+    HTTP
+    http_req_duration..............: avg=6.45ms   min=492µs   med=4.47ms  max=158.41ms p(90)=12.27ms p(95)=17.25ms
+      { expected_response:true }...: avg=7.91ms   min=1.25ms  med=5.31ms  max=109.4ms  p(90)=15.2ms  p(95)=20.82ms
+    http_req_failed................: 77.40% 11018 out of 14234
+    http_reqs......................: 14234  1421.737562/s
+
+    EXECUTION
+    iteration_duration.............: avg=16.85ms  min=10.67ms med=14.86ms max=170.96ms p(90)=22.78ms p(95)=27.69ms
+    iterations.....................: 14234  1421.737562/s
+    vus............................: 24     min=24             max=24
+    vus_max........................: 24     min=24             max=24
+
+    NETWORK
+    data_received..................: 7.4 MB 741 kB/s
+    data_sent......................: 1.6 MB 157 kB/s
+
+
+
+
+running (10.0s), 00/24 VUs, 14234 complete and 0 interrupted iterations
+critical_webhook ✓ [ 100% ] 4 VUs   10s
+low_product_read ✓ [ 100% ] 20 VUs  10s
