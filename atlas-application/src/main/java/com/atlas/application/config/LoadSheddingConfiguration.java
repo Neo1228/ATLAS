@@ -1,6 +1,7 @@
 package com.atlas.application.config;
 
 import com.atlas.application.filter.AdaptiveConcurrencyLimiter;
+import com.atlas.application.filter.GlobalConcurrencyGate;
 import com.atlas.application.filter.LoadSheddingFilter;
 import com.atlas.application.filter.LoadSheddingMetrics;
 import com.atlas.application.filter.RoutePriorityPolicy;
@@ -9,6 +10,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import java.util.Optional;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
@@ -17,10 +19,10 @@ public class LoadSheddingConfiguration {
     @Bean
     FilterRegistrationBean<LoadSheddingFilter> loadSheddingFilter(LoadSheddingProperties properties,
             RoutePriorityPolicy policy, AdaptiveConcurrencyLimiter limiter, LoadSheddingMetrics metrics,
-            ObjectMapper objectMapper) {
+            Optional<GlobalConcurrencyGate> globalGate, ObjectMapper objectMapper) {
         FilterRegistrationBean<LoadSheddingFilter> registration =
                 new FilterRegistrationBean<>(new LoadSheddingFilter(properties, policy, limiter, metrics,
-                        objectMapper));
+                        globalGate, objectMapper));
         registration.setOrder(0);
         return registration;
     }

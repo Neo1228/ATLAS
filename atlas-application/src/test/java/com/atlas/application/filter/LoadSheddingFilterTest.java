@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -91,6 +93,60 @@ class LoadSheddingFilterTest {
     }
 
     @Test
+    void globalAdmissionReleasesTokenAfterRequest() throws Exception {
+        AtomicInteger releases = new AtomicInteger();
+        GlobalConcurrencyGate gate = new GlobalConcurrencyGate() {
+            @Override
+            public Permit tryAcquire(RequestPriority priority) {
+                return Permit.admitted("token-1");
+            }
+
+            @Override
+            public void release(RequestPriority priority, String token) {
+                if ("token-1".equals(token)) releases.incrementAndGet();
+            }
+        };
+        LoadSheddingProperties properties = new LoadSheddingProperties(true, false, 2, 2, 2, 2, 2,
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+        AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
+        LoadSheddingMetrics metrics = new LoadSheddingMetrics(new SimpleMeterRegistry(), limiter);
+        LoadSheddingFilter filter = new LoadSheddingFilter(properties, new RoutePriorityPolicy(), limiter, metrics,
+                Optional.of(gate), new ObjectMapper());
+
+        filter.doFilter(request("POST", "/api/webhooks/paypal"), new MockHttpServletResponse(), new MockFilterChain());
+
+        assertThat(releases).hasValue(1);
+    }
+
+    @Test
+    void globalGateRejectionShedsAndReleasesLocalPermit() throws Exception {
+        GlobalConcurrencyGate gate = new GlobalConcurrencyGate() {
+            @Override
+            public Permit tryAcquire(RequestPriority priority) {
+                return Permit.rejected();
+            }
+
+            @Override
+            public void release(RequestPriority priority, String token) {
+            }
+        };
+        LoadSheddingProperties properties = new LoadSheddingProperties(true, false, 2, 2, 2, 2, 2,
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+        AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
+        LoadSheddingMetrics metrics = new LoadSheddingMetrics(new SimpleMeterRegistry(), limiter);
+        LoadSheddingFilter filter = new LoadSheddingFilter(properties, new RoutePriorityPolicy(), limiter, metrics,
+                Optional.of(gate), new ObjectMapper());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request("POST", "/api/webhooks/paypal"), response, chain);
+
+        assertThat(chain.getRequest()).isNull();
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(limiter.inFlight(RequestPriority.CRITICAL)).isZero();
+    }
+
+    @Test
     void criticalRequestStillUsesItsOwnLimit() throws Exception {
         Fixture fixture = fixture(false, 1);
         assertThat(fixture.limiter.tryAcquire(RequestPriority.CRITICAL)).isTrue();
@@ -110,7 +166,7 @@ class LoadSheddingFilterTest {
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
         LoadSheddingMetrics metrics = new LoadSheddingMetrics(meters, limiter);
         LoadSheddingFilter filter = new LoadSheddingFilter(properties, new RoutePriorityPolicy(), limiter, metrics,
-                new ObjectMapper());
+                Optional.empty(), new ObjectMapper());
         return new Fixture(filter, limiter, meters);
     }
 

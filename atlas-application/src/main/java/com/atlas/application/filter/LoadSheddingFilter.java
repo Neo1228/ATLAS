@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -30,14 +31,17 @@ public class LoadSheddingFilter extends OncePerRequestFilter {
     private final RoutePriorityPolicy policy;
     private final AdaptiveConcurrencyLimiter limiter;
     private final LoadSheddingMetrics metrics;
+    private final Optional<GlobalConcurrencyGate> globalGate;
     private final ObjectMapper objectMapper;
 
     public LoadSheddingFilter(LoadSheddingProperties properties, RoutePriorityPolicy policy,
-            AdaptiveConcurrencyLimiter limiter, LoadSheddingMetrics metrics, ObjectMapper objectMapper) {
+            AdaptiveConcurrencyLimiter limiter, LoadSheddingMetrics metrics,
+            Optional<GlobalConcurrencyGate> globalGate, ObjectMapper objectMapper) {
         this.properties = Objects.requireNonNull(properties);
         this.policy = Objects.requireNonNull(policy);
         this.limiter = Objects.requireNonNull(limiter);
         this.metrics = Objects.requireNonNull(metrics);
+        this.globalGate = Objects.requireNonNull(globalGate);
         this.objectMapper = Objects.requireNonNull(objectMapper);
     }
 
@@ -66,6 +70,23 @@ public class LoadSheddingFilter extends OncePerRequestFilter {
                 return;
             }
         }
+        GlobalConcurrencyGate.Permit permit = GlobalConcurrencyGate.Permit.notApplicable();
+        if (acquired && globalGate.isPresent()
+                && (priority == RequestPriority.CRITICAL || priority == RequestPriority.HIGH)) {
+            permit = globalGate.get().tryAcquire(priority);
+            if (permit.status() == GlobalConcurrencyGate.Status.REJECTED
+                    || permit.status() == GlobalConcurrencyGate.Status.UNAVAILABLE) {
+                limiter.release(priority, System.nanoTime() - started);
+                acquired = false;
+                metrics.recordShed(priority, properties.dryRun());
+                if (!properties.dryRun()) {
+                    reject(request, response, priority);
+                    return;
+                }
+            }
+        }
+        final String globalToken = permit.token();
+        final GlobalConcurrencyGate gate = globalGate.orElse(null);
         try {
             chain.doFilter(request, response);
         } finally {
@@ -73,6 +94,7 @@ public class LoadSheddingFilter extends OncePerRequestFilter {
                 limiter.release(priority, System.nanoTime() - started);
                 metrics.recordAdmitted(priority, Duration.ofNanos(System.nanoTime() - started));
             }
+            if (globalToken != null && gate != null) gate.release(priority, globalToken);
         }
     }
 
