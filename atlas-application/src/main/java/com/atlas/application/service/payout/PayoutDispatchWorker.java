@@ -12,6 +12,7 @@ import com.atlas.settlement.model.PayoutDispatchMetrics;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.PayoutFx;
 import com.atlas.settlement.service.SettlementPayoutService;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -45,7 +46,7 @@ public class PayoutDispatchWorker {
     private final SettlementPayoutService payouts;
     private final PayPalPayoutsProvider provider;
     private final PayoutRecipientCipher cipher;
-    private final PayoutFxConversionService conversions;
+    private final PayoutFx conversions;
     private final List<PayoutHoldCheck> holds;
     private final Clock clock;
     private final MeterRegistry metrics;
@@ -57,7 +58,7 @@ public class PayoutDispatchWorker {
 
     public PayoutDispatchWorker(PayoutDispatchStore repository, PayoutDispatchOutcomeService outcomes,
             SettlementPayoutService payouts, PayPalPayoutsProvider provider, PayoutRecipientCipher cipher,
-            PayoutFxConversionService conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgeLimits ageLimits,
+            PayoutFx conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgeLimits ageLimits,
             Clock clock, MeterRegistry metrics,
             @Value("${atlas.payment.paypal.payouts.worker.batch-size:1}") int batchSize,
             @Value("${atlas.payment.paypal.payouts.worker.lease-duration:PT60S}") Duration leaseDuration,
