@@ -1,5 +1,7 @@
 # EXP-081: PayPal 대역과 실제 Sandbox 규칙 비교
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** 탐색 실험과 수정
 
 **관측 형태:** Sandbox API 직접 호출, 앱 전체 흐름 end-to-end 아님

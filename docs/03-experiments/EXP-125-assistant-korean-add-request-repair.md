@@ -1,5 +1,7 @@
 # EXP-125: 한국어 담기 요청 서버 보정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: 완료(채택 없음, 2026-11-30)
 - 날짜: 2026-11-29
 - 관련: [#775](https://github.com/Neo1228/ATLAS/issues/775), [#773](https://github.com/Neo1228/ATLAS/issues/773)

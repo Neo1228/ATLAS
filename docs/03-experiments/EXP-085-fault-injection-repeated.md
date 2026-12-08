@@ -1,5 +1,7 @@
 # EXP-085: 장애 주입 조건별 5회 반복과 예약 불변식 검증
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `40/s`, VU `64 threads`, S/P `P2/S3`
+
 - 질문
   - [EXP-070](EXP-070-real-stack-fault-injection.md) 감사 불변식(응답받은 예약 유실 0, order 대 location 수 일치, 중복 예약 없음)의 조건별 유지 여부
   - 조건: PostgreSQL 서버 재시작, 크래시 복구, application CPU, 메모리 압박

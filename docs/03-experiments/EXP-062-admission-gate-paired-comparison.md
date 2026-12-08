@@ -1,5 +1,7 @@
 # EXP-062: 품절 음성 캐시와 Redis gate 교차 비교
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `1,000 and 2,000 orders/s`, VU `-`, S/P `-`
+
 - 질문: 같은 세션과 조건에서 precheck(품절 음성 캐시)와 Redis gate의 처리량·비용 차이, 이 호스트의 run 간 잡음
 - 관련: [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](EXP-060-hot-sku-admission-gate.md), [점검표](experiment-checklist.md), [ADR-0068](../02-decisions/adr/ADR-0068-external-research-direction-review.md)
 - 상태: 탐색 실험, 팔당 3~6회, 단일 호스트

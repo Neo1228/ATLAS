@@ -1,5 +1,7 @@
 # EXP-031: 공개 상품 존재 확인 비용
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** PostgreSQL 18.6 로컬 합성 측정, 운영 SLA 미해당
 
 ## 목적과 범위

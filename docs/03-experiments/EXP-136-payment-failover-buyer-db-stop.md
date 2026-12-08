@@ -1,5 +1,7 @@
 # EXP-136: buyer DB 정지 결제 확정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: ✓ 완료, `authorized` arm 1회 통과(21/21)
 - 범위 밖(설계상 제외): `capture-before-ledger`, `claim-before-commit` — 12분 lock 상한, 같은 스크립트 인자로 실행 범위
 - 날짜: 2026-11-30

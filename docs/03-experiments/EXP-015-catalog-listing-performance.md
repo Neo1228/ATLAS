@@ -1,5 +1,7 @@
 # EXP-015: 상품 목록 조회 성능 기준선
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `1`, S/P `P1/S1`
+
 > **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬에서 다시 생성, 저장소 커밋 제외(용량과 노이즈 때문)
 
 **상태:** 10k, 100k synthetic dataset 실측 완료 ,  PostgreSQL 18.6 ,  4-vCPU Colima profile

@@ -1,5 +1,7 @@
 # EXP-069: CI shard 시간 편차의 원인
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문: [ADR-0070](../02-decisions/adr/ADR-0070-parallel-backend-ci.md)의 기록 — 가중치를 runner 실측값으로 바꿔도 shard 편차가 사라지지 않았고 원인은 미확정. 원인 후보와 각 근거
 - 상태: 조사와 로컬 측정, 코드 변경 0, **확정 / 로컬 확인 / 가정 항목의 구분 기록**, 로컬 측정(사실 5) 하네스의 저장소 밖 위치
 - 날짜: 2026-11-24

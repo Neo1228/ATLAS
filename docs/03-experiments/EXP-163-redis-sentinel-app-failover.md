@@ -1,5 +1,7 @@
 # EXP-163: Redis Sentinel app e2e failover
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `100/s`, VU `max 500`, S/P `S3/P2`
+
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
 - 상태: 측정 완료, 단일 호스트

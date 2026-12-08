@@ -1,5 +1,7 @@
 # EXP-134: Kafka SIGKILL 중복 효과
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
 - 상태: ✓ 완료

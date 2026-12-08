@@ -1,5 +1,7 @@
 # EXP-104: EXP-095 잔여 장애 칸의 종결
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `P2/S3`
+
 - 질문: [EXP-095](EXP-095-fault-injection-deep-cells.md)가 확인하지 못한 채 남긴 칸의 종결 방식 세 가지 중 하나 선택
   - (1) 실행으로 확인
   - (2) 하지 않기로 결정

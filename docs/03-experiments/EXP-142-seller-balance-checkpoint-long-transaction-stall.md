@@ -1,5 +1,7 @@
 # EXP-142: 장기 트랜잭션 잔액 커서 정지
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `10 tx/s`, VU `-`, S/P `-`
+
 - 상태: ✓ 완료
 - 60초, 120초 정지 동안 커서 전진 0, 꼬리가 커밋 항목 수만큼 1:1로 성장
 - 커밋 뒤 2주기(2.2초)에 회복, REPEATABLE READ 전용 트랜잭션은 비차단

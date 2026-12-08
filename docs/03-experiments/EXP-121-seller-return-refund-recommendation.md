@@ -1,5 +1,7 @@
 # EXP-121: 판매자 반품 권고 규칙 평가와 무결성 확인
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: 1단계·2단계 완료 ✓
   - 1단계: 결정 규칙, 라벨 60건, 오프라인 평가기
   - 1단계: PostgreSQL 시험, 변이 점검

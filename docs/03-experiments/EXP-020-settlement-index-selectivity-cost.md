@@ -1,5 +1,7 @@
 # EXP-020: 정산 인덱스 선택도·비용 A/B
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `1`, S/P `-`
+
 > **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본. k6 summary와 EXPLAIN JSON 같은 원자료는 재현 시 로컬 재생성, 저장소 미커밋(용량과 노이즈 때문)
 
 **상태:** 측정 완료, production index 미채택, local-only experiment

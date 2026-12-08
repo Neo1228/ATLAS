@@ -1,5 +1,7 @@
 # EXP-122: 로컬 Qwen 실제 모델 평가
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: ✓ 완료
   - 사전 등록: 실행 전 커밋, 사후 지표·판정 기준 무변경
   - 결정: [ADR-0114](../02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md)와 D-194

@@ -1,5 +1,7 @@
 # EXP-059: 주문 재고 coordinator 과부하·replay
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `50/250/1,000 per s`, VU `max 20/1,000/4,000/10,000`, S/P `P2/S3`
+
 - 상태: 탐색 실험, 고부하 profile 6종, 응답 유실 replay, two-process recovery smoke 각 1회 실행
 - 상태 범위: 운영 SLO·용량 보증 배제
 - 날짜: 2026-11-22, 고부하 profile = k6 summary 파일 시각(로컬 21:26–21:59) 기준

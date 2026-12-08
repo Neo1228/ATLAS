@@ -1,5 +1,7 @@
 # EXP-164: hot path JFR·async-profiler 캡처
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `300/s`, VU `max 500`, S/P `S3/P2`
+
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
 - 상태: 측정 완료, 단일 인스턴스

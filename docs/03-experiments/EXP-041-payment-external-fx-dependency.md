@@ -1,5 +1,7 @@
 # EXP-041: 결제 임계 경로의 외부 환율 의존 비용
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `P2/S2`
+
 **추적 이슈:** [#420](https://github.com/Neo1228/ATLAS/issues/420)
 
 **상태:** 실측 완료, 로컬, PostgreSQL 18.6 컨테이너 + MockWebServer stub

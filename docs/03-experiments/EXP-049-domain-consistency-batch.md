@@ -1,5 +1,7 @@
 # EXP-049: 도메인 상태 전이·멱등성 결함 6건
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **추적 이슈:** [#440](https://github.com/Neo1228/ATLAS/issues/440)
 
 **상태:** 코드 감사 + 회귀 테스트 (PostgreSQL 18.6 Testcontainers, 단위 테스트)

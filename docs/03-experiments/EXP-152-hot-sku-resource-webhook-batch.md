@@ -1,5 +1,7 @@
 # EXP-152: hot-sku 자원, webhook, batch
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `preAllocatedVUs 600`, S/P `-`
+
 - 상태: ✓ clean 1회, drop 0
 - 날짜: 2026-12-05
 - 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md), [EXP-151](EXP-151-hot-sku-2k-5s-polling-gui.md), [EXP-150](EXP-150-hot-sku-polling-k6-memory.md)

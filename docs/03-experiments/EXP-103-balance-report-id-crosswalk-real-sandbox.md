@@ -1,5 +1,7 @@
 # EXP-103: 잔액 보고서 ID 대조 규칙의 Sandbox 검증
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문 1: Q-006 대사 규칙(`Record ID == provider_capture_id`)의 근거 범위
 - 질문 2: 환불 규칙(`Record ID == provider_refund_id`, `Related Record ID == capture_id`)의 근거 범위
 - 질문 3: 근거가 공개 문서와 직접 작성 fixture뿐인 규칙의 실제 PayPal Sandbox 거래 ID 일치 여부

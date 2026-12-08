@@ -1,5 +1,7 @@
 # EXP-039: 요청당 DB 작업량 측정과 "DB로 풀 수 있는 한계"
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **추적 이슈:** [#360](https://github.com/Neo1228/ATLAS/issues/360)
 
 **상태:** 실측 완료, PostgreSQL 18.6, 2 vCPU, 2M 상품

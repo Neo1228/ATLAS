@@ -1,5 +1,7 @@
 # EXP-113: 인증 메일 유실·스레드 점유와 감사 스트림 판정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `0.116 TPS assumed`, VU `-`, S/P `P2/S1`
+
 - 상태: ✓ 완료
   - 환경: PostgreSQL 18.6 / 단일 호스트 / 가짜 SMTP / n = 3(칸·안마다) / 잠금 아래
   - 가설·반증 조건: 첫 측정 전 커밋(`6e0c87dd`)으로 고정

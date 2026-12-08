@@ -1,5 +1,7 @@
 # EXP-129: 같은 payment attempt의 provider phase를 여러 JVM에서 한 번만 실행
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: ✓ 완료
 - 날짜: 2026-11-30
 - 관련: [Issue #795](https://github.com/Neo1228/ATLAS/issues/795), [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md), [EXP-118](EXP-118-multi-instance-assumption-audit.md)

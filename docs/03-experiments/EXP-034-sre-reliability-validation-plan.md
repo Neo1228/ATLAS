@@ -1,5 +1,7 @@
 # EXP-034: 정상 부하·자원 효율 중심 SRE 신뢰성 검증 계획
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2.78 sessions/s`, VU `-`, S/P `-`
+
 **상태:** 계획 초안, 운영 목표·배포 설정은 서비스 담당자 확인 대상
 **추적 이슈:** [#337](https://github.com/Neo1228/ATLAS/issues/337)
 

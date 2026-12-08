@@ -1,5 +1,7 @@
 # EXP-123: 드문 n-gram 후보 축소와 30만 지연 재측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: 완료, 결정은 [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md) 결정 2와 D-195에 반영
 - 날짜: 2026-11-29
 - 관련: [#759](https://github.com/Neo1228/ATLAS/issues/759), [EXP-120](EXP-120-shopping-assistant-search-and-tool-safety.md)

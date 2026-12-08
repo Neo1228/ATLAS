@@ -1,5 +1,7 @@
 # EXP-051: 로그인 폭주에서 먼저 무너지는 것과 필요한 대응
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `25/40/50/100/200/300 req/s`, VU `-`, S/P `P2/S1`
+
 **추적 이슈:** [#464](https://github.com/Neo1228/ATLAS/issues/464)
 **상태:** 로컬 단일 노드 실측 완료, 운영 capacity 주장 배제
 

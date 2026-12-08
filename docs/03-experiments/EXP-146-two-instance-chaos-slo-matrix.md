@@ -1,5 +1,7 @@
 # EXP-146: 2-instance SLO·장애 matrix 기준선
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2/s`, VU `8`, S/P `-`
+
 - 상태: ✓ 완료 (기준선 2회, db-stop·paypal-timeout 각 1회, 장애 실행은 load1 12 초과로 오염 표시)
 - 날짜: 2026-12-02
 - 관련: [#954](https://github.com/Neo1228/ATLAS/issues/954), #805, #803, #714, #715

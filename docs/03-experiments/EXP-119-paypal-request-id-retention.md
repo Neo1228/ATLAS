@@ -1,5 +1,7 @@
 # EXP-119: PayPal-Request-Id 보관 기간보다 늦은 재시도의 돈 이중 이동 여부 확인
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: ✓ 완료. 가설과 반증 조건은 첫 실행 전 커밋(`3d7ed7de`). 결과: H1 ✓(현행 코드 3/3에서 부분 환불 두 번), H2 ✓(수정 뒤 3/3에서 추가 POST 0건), H3 ✓(30일 안 재시도는 같은 키로 완료 3/3). 결정: [ADR-0108](../02-decisions/adr/ADR-0108-paypal-request-id-reuse-limit.md)
 - 날짜: 2026-11-28
 - 관련: [#735](https://github.com/Neo1228/ATLAS/issues/735), [EXP-118](EXP-118-multi-instance-assumption-audit.md), [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md), [ADR-0108](../02-decisions/adr/ADR-0108-paypal-request-id-reuse-limit.md)

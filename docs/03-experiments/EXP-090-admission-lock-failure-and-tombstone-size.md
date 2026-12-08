@@ -1,5 +1,7 @@
 # EXP-090: 잠금 실패 예외와 ticket 행 크기
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `30 threads`, S/P `-`
+
 > 정리 안내: Part A 실행 파일(`load-tests/admission-lock-probe/`)은 저장소 오염 방지 목적으로 삭제
 >
 > - 동작·실행 방법: 이 문서 끝 "삭제한 파일의 내용" 절

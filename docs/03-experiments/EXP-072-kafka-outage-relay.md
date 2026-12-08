@@ -1,5 +1,7 @@
 # EXP-072: Kafka 장애 시 relay 이벤트 유실과 응답 영향
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `30 reservations/s (~60 events/s)`, VU `-`, S/P `-`
+
 - 질문: order DB 로그 → Kafka relay([ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)) 운영형 스택에서 Kafka `pause`·`kill` 시 이벤트 유실 여부
 - 질문: 중복·순서 뒤바뀜의 형태, 예약 요청 응답 영향, 복구 소요 시간
 - 상태: 탐색 실험, 시나리오별 n=1, 하네스 저장소 미반영(아래 "코드를 올리지 않은 이유")

@@ -1,5 +1,7 @@
 # EXP-019: Inventory batch lock order 검증
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `2 workers`, S/P `P1/S3`
+
 **상태:** PostgreSQL Testcontainers 검증 기록
 
 ## 목적과 범위

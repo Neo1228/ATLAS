@@ -1,5 +1,7 @@
 # EXP-016: Buyer checkout 판매자 분할 비교
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2.78 sessions/s`, VU `1`, S/P `-`
+
 > **원자료 보관 정책:** 이 문서의 표는 측정 결과의 정본. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬 재생성, 저장소 커밋 0(용량·노이즈)
 
 **상태:** benchmark 기록, JWT enforcement 이전 실행

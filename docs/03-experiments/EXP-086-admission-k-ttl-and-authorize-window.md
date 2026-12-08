@@ -1,5 +1,7 @@
 # EXP-086: Admission K·TTL과 AUTHORIZE
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 > 정리 안내: 실행 파일 삭제(`load-tests/admission-sweep/`, `load-tests/paypal-real-fault/authorization-window.mjs`)
 > 하네스 동작·실행 방법: 문서 끝 "삭제한 파일의 내용" 절
 > 복원: 커밋 `546d8002` 이후 이력

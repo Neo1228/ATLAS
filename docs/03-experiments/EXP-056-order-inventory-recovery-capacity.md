@@ -1,5 +1,7 @@
 # EXP-056: 주문 재고 recovery backlog 처리량
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `1-32 pollers`, S/P `P2/S3`
+
 **상태:**
 
 - 300-workflow historical baseline·최종 1,000-workflow two-location scale matrix 각 1회 실행

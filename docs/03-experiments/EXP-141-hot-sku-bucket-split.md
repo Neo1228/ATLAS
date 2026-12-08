@@ -1,5 +1,7 @@
 # EXP-141: 핫 SKU 재고 8버킷 분할 측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `max 3,000`, S/P `P2/S3`
+
 - 상태: ✓ 완료, 사전 기준 미달(부정 결과)
 - 같은 조건의 버킷 없음 대조군도 네 기준 모두 미달
 - 버킷 동작은 기본값 미채택

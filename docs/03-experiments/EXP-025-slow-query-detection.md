@@ -1,5 +1,7 @@
 # EXP-025: Java 기반 slow-query 감지
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: Code path, Testcontainers 검증 완료, production threshold `운영 게이트`, proxy overhead `설계상 제외`
 - 관련 작업: [Issue #251](https://github.com/Neo1228/ATLAS/issues/251), [EXP-024](EXP-024-postgres-contention-observation.md)
 

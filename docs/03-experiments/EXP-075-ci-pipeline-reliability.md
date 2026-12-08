@@ -1,5 +1,7 @@
 # EXP-075: CI 의존성 429의 출처와 job별 반복 비용
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문
   - main push CI의 Maven Central HTTP 429 실패 2회, 두 번 다 `Application tests (3/4)` 한 shard
   - 해당 shard 집중 이유와 같은 일의 구조적 반복 여부

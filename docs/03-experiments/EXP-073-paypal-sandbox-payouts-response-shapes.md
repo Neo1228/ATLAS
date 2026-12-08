@@ -1,5 +1,7 @@
 # EXP-073: PayPal Sandbox Payouts 응답 모양 비교
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문
   - 지급 클라이언트와 워커([ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md), [ADR-0057](../02-decisions/adr/ADR-0057-financial-operation-outbox-and-payout-reconciliation.md))의 PayPal Payouts 응답 모양·동작 가정과 실제 Sandbox의 일치 여부
   - 응답 유실 뒤 같은 `sender_batch_id` 재시도 시 provider 동작

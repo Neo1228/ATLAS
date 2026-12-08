@@ -1,5 +1,7 @@
 # EXP-048: 오류 응답 상세 문구 정책과 반품 환불 재시도
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **추적 이슈:** [#437](https://github.com/Neo1228/ATLAS/issues/437)
 
 **상태:** 코드 감사 + 회귀 테스트

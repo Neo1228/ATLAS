@@ -1,5 +1,7 @@
 # EXP-066: order DB 반복 단절 시 예약 유실·수렴
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `12 threads`, S/P `-`
+
 - 질문: coordinator–order DB 연결 반복 단절·복구 시 `RESERVED` 응답 예약의 소멸 여부
 - 질문: location의 무주 재고 보유 여부, 모든 workflow 종료 여부
 - 상태: 탐색 실험, 조건별 n=1

@@ -1,5 +1,7 @@
 # EXP-135: 검색 SQL 이득 HTTP 부하 측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `25 rps search; 25 writes/s`, VU `-`, S/P `P2/S2`
+
 - 상태: ✓ 완료(단일 호스트 1회, 체크리스트 기준 C급)
 - 날짜: 2026-11-30
 - 관련:

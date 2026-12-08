@@ -1,5 +1,7 @@
 # EXP-071: 운영 근접 스택의 컨테이너 장애와 예약 상태
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `50/s`, VU `-`, S/P `-`
+
 - 질문: 운영 근접 스택(nginx, application 2대, 자원 한도, 재시작 정책)의 컨테이너 장애
   - 장애 대상: order DB, location 서버, location DB, application
   - 확인 1: 응답받은 예약 유실 여부

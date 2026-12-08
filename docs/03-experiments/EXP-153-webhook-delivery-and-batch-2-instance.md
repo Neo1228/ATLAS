@@ -1,5 +1,7 @@
 # EXP-153: webhook 지연과 batch 2-instance
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000/s; up to 2,600/s`, VU `preAllocatedVUs 600`, S/P `-`
+
 - 상태: ● 완료, webhook 지연과 2-instance 2·4 CPU 한계 측정
 - 날짜: 2026-12-05 (병목 분리 2026-12-06)
 - 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [EXP-152](EXP-152-hot-sku-resource-webhook-batch.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)

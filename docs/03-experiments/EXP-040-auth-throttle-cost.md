@@ -1,5 +1,7 @@
 # EXP-040: 인증 시도 제한의 비용
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **추적 이슈:** [#413](https://github.com/Neo1228/ATLAS/issues/413)
 
 **상태:** 실측 완료 ,  PostgreSQL 18.6 컨테이너, 로컬 단일 호스트

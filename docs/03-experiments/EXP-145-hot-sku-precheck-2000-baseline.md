@@ -1,5 +1,7 @@
 # EXP-145: 핫 SKU 2,000/s 거절 경로 사전 차단 측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `max 3,000`, S/P `P2/S3`
+
 - 상태: ✓ 완료, clean window 네 기준 미달
 - 날짜: 2026-12-02
 - 관련:

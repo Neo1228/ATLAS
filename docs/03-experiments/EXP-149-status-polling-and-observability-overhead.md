@@ -1,5 +1,7 @@
 # EXP-149: polling status와 관측 부하
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `MAX_VUS 6000`, S/P `P2/S3`
+
 - 상태: ◐ 1차 측정 — 3·4 CPU clean load, 2,000/s 미달
 - 날짜: 2026-12-04
 - 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md), [EXP-046](EXP-046-metrics-scrape-full-scan.md), [EXP-106](EXP-106-scheduler-hikari-pool-starvation.md), [EXP-148](EXP-148-hot-sku-cpu-profile.md)

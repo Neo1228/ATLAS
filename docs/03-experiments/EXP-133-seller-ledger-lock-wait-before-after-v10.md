@@ -1,5 +1,7 @@
 # EXP-133: 원장 쓰기 대기 V10 전후 측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `W=4 writers`, S/P `P5/S4`
+
 - 상태: ✓ 완료
 - 날짜: 2026-11-30
 - 관련: [#808](https://github.com/Neo1228/ATLAS/issues/808), [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md), [EXP-115](EXP-115-seller-ledger-scale-hardening-and-growth-table-sweep.md)

@@ -1,5 +1,7 @@
 # EXP-050: PostgreSQL 연결 장애가 상품 조회에 미치는 영향
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 req/s`, VU `max 40`, S/P `-`
+
 - 상태: 로컬 실험, PostgreSQL connection/commit boundary 검증 완료
 - 상태(계속): PayPal capture response-loss/automatic recovery 검증 완료
 - `설계상 제외`: production workload, SLA(로컬 단일 호스트 10초 부하 3회가 남는 근거)

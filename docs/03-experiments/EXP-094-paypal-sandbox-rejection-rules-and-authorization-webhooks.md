@@ -1,5 +1,7 @@
 # EXP-094: PayPal 거절 규칙과 void·만료 webhook
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문: [ADR-0079](../02-decisions/adr/ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md) 3종 확정 거절의 근거는 [EXP-081](EXP-081-paypal-double-vs-sandbox.md) 실제 Sandbox n=1씩
   - 적용 범위: 서로 다른 유발 방법에서도 성립하는가
   - 반례: 4xx인데 작업이 일어난 경우가 있는가

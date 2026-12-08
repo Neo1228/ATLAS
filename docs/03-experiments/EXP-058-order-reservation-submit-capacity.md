@@ -1,5 +1,7 @@
 # EXP-058: 원격 재고 submit batching
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `1-32 concurrent callers`, S/P `P2/S3`
+
 **상태:** PostgreSQL Testcontainers와 MockWebServer service-level probe
 
 - 실행 횟수: batching 전 동시성별 1회
