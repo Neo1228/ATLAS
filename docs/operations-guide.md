@@ -1702,7 +1702,9 @@ HTTP 진입에서 priority별 in-flight 상한을 적용한다. 상한을 넘으
 |---|---|---|
 | `ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED` | `false` | global gate |
 | `ATLAS_LOAD_SHEDDING_GLOBAL_REDIS_URI` | `redis://127.0.0.1:6379` | Redis URI |
-| `ATLAS_LOAD_SHEDDING_GLOBAL_COMMAND_TIMEOUT` | `PT0.05S` | Redis command timeout |
+| `ATLAS_LOAD_SHEDDING_GLOBAL_COMMAND_TIMEOUT` | `PT0.2S` | Redis command timeout |
+
+- 이전 기본값 `PT0.05S`는 cold connection fail-open 11건 뒤 `PT0.2S`로 상향
 | `ATLAS_LOAD_SHEDDING_GLOBAL_LEASE_DURATION` | `PT30S` | lease TTL |
 | `ATLAS_LOAD_SHEDDING_GLOBAL_CRITICAL_LIMIT` | `4` | 전체 CRITICAL budget |
 | `ATLAS_LOAD_SHEDDING_GLOBAL_HIGH_LIMIT` | `6` | 전체 HIGH budget |

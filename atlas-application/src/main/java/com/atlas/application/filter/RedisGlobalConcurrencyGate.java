@@ -110,13 +110,23 @@ public class RedisGlobalConcurrencyGate implements GlobalConcurrencyGate {
     private void openBreaker(RedisException exception) {
         breakerOpen = true;
         breakerOpenUntilNanos = System.nanoTime() + properties.breakerCooldown().toNanos();
-        LOGGER.warn("Global load shedding Redis unavailable; state={}",
-                exception instanceof RedisCommandTimeoutException ? "timeout" : "error");
+        LOGGER.warn("Global load shedding Redis unavailable; state={} type={}",
+                exception instanceof RedisCommandTimeoutException ? "timeout" : "error",
+                exception.getClass().getSimpleName());
     }
 
     private void closeBreaker() {
         breakerOpen = false;
         breakerOpenUntilNanos = 0;
+    }
+
+    /** application 시작 시 cold connection 비용을 미리 지불한다. 실패는 startup 실패가 아니다. */
+    public void warmUp() {
+        try {
+            connection();
+        } catch (RuntimeException exception) {
+            LOGGER.debug("Global load shedding Redis warmup failed: {}", exception.getClass().getSimpleName());
+        }
     }
 
     private StatefulRedisConnection<String, String> connection() {

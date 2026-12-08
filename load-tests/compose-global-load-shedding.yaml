@@ -1,0 +1,130 @@
+# EXP-159: two application replicas behind nginx, one shared PostgreSQL, one Redis
+# global load-shedding budget, and an isolated Prometheus/Grafana stack.
+services:
+  postgres:
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas-local-only
+    ports:
+      - "127.0.0.1:${ATLAS_GLOBAL_DB_PORT:-55433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:${ATLAS_GLOBAL_REDIS_PORT:-56379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    expose:
+      - "1025"
+      - "8025"
+
+  app-a:
+    image: atlas-application:local
+    build:
+      context: ./atlas-application
+      dockerfile: Dockerfile
+    environment: &app-env
+      SPRING_PROFILES_ACTIVE: observability
+      ATLAS_SERVER_ADDRESS: 0.0.0.0
+      MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+      ATLAS_DB_URL: jdbc:postgresql://postgres:5432/atlas
+      ATLAS_DB_USER: atlas
+      ATLAS_DB_PASSWORD: atlas-local-only
+      ATLAS_DB_POOL_MAX: "5"
+      ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
+      ATLAS_PAYMENT_PROVIDER: disabled
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: "1025"
+      ATLAS_LOAD_SHEDDING_ENABLED: "true"
+      ATLAS_LOAD_SHEDDING_LOW_LIMIT: "2"
+      ATLAS_LOAD_SHEDDING_CRITICAL_LIMIT: "8"
+      ATLAS_LOAD_SHEDDING_HIGH_LIMIT: "8"
+      ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED: ${ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED:-true}
+      ATLAS_LOAD_SHEDDING_GLOBAL_REDIS_URI: redis://redis:6379
+      ATLAS_LOAD_SHEDDING_GLOBAL_CRITICAL_LIMIT: "4"
+      ATLAS_LOAD_SHEDDING_GLOBAL_HIGH_LIMIT: "6"
+      ATLAS_LOAD_SHEDDING_GLOBAL_FAIL_OPEN: "true"
+    ports:
+      - "127.0.0.1:${ATLAS_GLOBAL_APP_A_PORT:-18081}:8080"
+    expose:
+      - "8080"
+      - "8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  app-b:
+    image: atlas-application:local
+    environment: *app-env
+    expose:
+      - "8080"
+      - "8081"
+    depends_on:
+      app-a:
+        condition: service_started
+
+  nginx:
+    image: nginx:1.29-alpine
+    volumes:
+      - ./load-tests/evidence/exp159/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:${ATLAS_GLOBAL_EDGE_PORT:-18080}:8080"
+    depends_on:
+      - app-a
+      - app-b
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=1d
+    volumes:
+      - ./load-tests/evidence/exp159/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${ATLAS_GLOBAL_PROM_PORT:-19091}:9090"
+    depends_on:
+      - app-a
+      - app-b
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: local-only-change-me
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_RENDERING_SERVER_URL: http://grafana-image-renderer:8081/render
+      GF_RENDERING_CALLBACK_URL: http://grafana:3000/
+      GF_RENDERING_RENDERER_TOKEN: local-render-token
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/atlas-load-shedding.json
+    volumes:
+      - ./load-tests/evidence/exp159/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./load-tests/evidence/exp159/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${ATLAS_GLOBAL_GRAFANA_PORT:-13001}:3000"
+    depends_on:
+      - prometheus
+      - grafana-image-renderer
+
+  grafana-image-renderer:
+    image: grafana/grafana-image-renderer@sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e
+    environment:
+      AUTH_TOKEN: local-render-token
+    expose:
+      - "8081"
