@@ -1,6 +1,6 @@
 # EXP-110: 복구 worker와 Hikari 풀 재측정
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `60/200 req/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `60/200 req/s`, VU `VUS 300 / maxVUS 800 (open mode)`, S/P `-`
 
 - 상태: ✓ 완료
   - 사전 등록: 별도 커밋, 측정 전 업로드

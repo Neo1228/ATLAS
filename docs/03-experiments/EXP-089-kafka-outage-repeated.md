@@ -1,6 +1,6 @@
 # EXP-089: Kafka broker 장애 10종 반복에서 relay의 이벤트 무손실·키별 순서 보존 여부
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 workflows/s (~40 events/s)`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 workflows/s (~40 events/s)`, VU `VU 미해당: producer 1, consumer group 1`, S/P `-`
 
 - 질문: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)의 relay(`ReservationEventWorker` → `KafkaReservationEventPublisher`)에서 broker 중단/사망/지연 조건의 이벤트 무손실, 키(workflowId)별 순서 보존, 중복 건수와 발생 조건, broker 복구 뒤 밀린 이벤트의 전달 완료 여부
 - 상태: 탐색 완료, #644 첫 전달 역행의 producer/broker mechanism은 [EXP-091](EXP-091-kafka-first-delivery-order.md)의 broker dump 규명, 실제 앱 경로는 [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md)의 별도 측정

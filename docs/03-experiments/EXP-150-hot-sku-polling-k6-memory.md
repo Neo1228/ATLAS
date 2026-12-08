@@ -1,6 +1,6 @@
 # EXP-150: hot-sku polling k6 메모리 한계
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `MAX_VUS 6000`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `MAX_VUS 6,000`, S/P `-`
 
 - 상태: ◐ 1차 측정 — 3g→6g 개선, 2,000/s 완료 미달
 - 날짜: 2026-12-04
