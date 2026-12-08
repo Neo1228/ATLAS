@@ -84,7 +84,7 @@
    - 끝난 분쟁 4개 상태(`POSTING`, `POSTED`, `CLOSED`, `REVIEW`)
    - 늦은 사건의 부활 0건, 마지막 provider 상태만 유지
 3. 보류 판정: 단일 계약 위의 빈 하나
-   - `DisputePayoutHold implements PayoutHoldCheck`(application)
+   - `PayoutHolds implements PayoutHoldCheck`(application); 계정 정지와 분쟁 보류를 함께 판정
    - `OrderRefundService.disputeHoldWon(sellerId)`: 그 판매자의 진행 중 분쟁 원화 합 계산
    - `SettlementPayoutService.summary`의 지급 가능액(미확정 지급과 환불 예약 제외) + 보류금 < 합: `OPEN_DISPUTE` 반환
    - 송금 worker: 변경 0건(ADR-0112 결정 5)
