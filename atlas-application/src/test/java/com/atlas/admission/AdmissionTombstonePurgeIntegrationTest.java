@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.admission.dto.request.AdmissionRequest;
 import com.atlas.admission.dto.response.AdmissionResponse;
-import com.atlas.admission.service.AdmissionService;
+import com.atlas.application.repository.AdmissionTombstonePurgeRepository;
 import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
@@ -12,6 +12,7 @@ import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -52,7 +53,7 @@ class AdmissionTombstonePurgeIntegrationTest extends PayPalIntegrationTestSuppor
     @Autowired private SellerService sellers;
     @Autowired private ProductService products;
     @Autowired private CampaignService campaigns;
-    @Autowired private AdmissionService admission;
+    @Autowired private AdmissionTombstonePurgeRepository purge;
     @Autowired private JdbcTemplate jdbc;
 
     @BeforeEach
@@ -75,7 +76,7 @@ class AdmissionTombstonePurgeIntegrationTest extends PayPalIntegrationTestSuppor
         UUID submitted = insertTicket(queue, "CHECKOUT_SUBMITTED", 40);
         UUID waiting = insertLiveTicket(queue, 40);
 
-        int deleted = admission.purgeTombstones(RETENTION, 100);
+        int deleted = purge.purge(Instant.now().minus(RETENTION), 100);
 
         // referencedByOrder는 checkout_started_at이 비어 있어도(이 열이 생기기 전 주문) 주문이 가리키면 남는다.
         assertThat(deleted).isEqualTo(2);
@@ -88,7 +89,7 @@ class AdmissionTombstonePurgeIntegrationTest extends PayPalIntegrationTestSuppor
         Queue queue = openQueue();
         List<UUID> candidates = IntStream.range(0, 5).mapToObj(i -> insertTicket(queue, "EXPIRED", 60)).toList();
 
-        assertThat(admission.purgeTombstones(RETENTION, 2)).isEqualTo(2);
+        assertThat(purge.purge(Instant.now().minus(RETENTION), 2)).isEqualTo(2);
         assertThat(existing(candidates.toArray(UUID[]::new))).hasSize(3);
     }
 
