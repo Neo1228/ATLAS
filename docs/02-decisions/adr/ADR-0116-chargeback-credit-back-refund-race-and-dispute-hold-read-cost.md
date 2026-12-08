@@ -299,7 +299,7 @@
 
 - 하네스: 일회성(미커밋), 실제 결제 1건 복제
 - 데이터: 진행 중 분쟁(`HOLD`) 10건 / 1,000건 / 10,000건
-- 대상 호출: 분쟁 1건 보유 다른 판매자의 `DisputePayoutHold.holdReason`
+- 대상 호출: 분쟁 1건 보유 다른 판매자의 `PayoutHolds.holdReason`(당시 `DisputePayoutHold.holdReason`)
 - 시간: 예열 3회 뒤 9회 중앙값
 - 문장 수: `pg_stat_statements`
 - 계획: `EXPLAIN (ANALYZE, BUFFERS)`

@@ -8,7 +8,6 @@ import com.atlas.application.dto.response.SettlementHttpResponse;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.SellerPayoutProfile;
 import com.atlas.settlement.model.SellerPayoutProfileActionType;
-import com.atlas.settlement.service.SellerPayoutProfilePolicy;
 import com.atlas.settlement.service.SellerPayoutProfileStore;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,15 +29,13 @@ import org.springframework.util.StringUtils;
 public class SellerPayoutProfileService {
     private static final String USD = "USD";
     private final SellerPayoutProfileStore profiles;
-    private final SellerPayoutProfilePolicy policy;
     private final AccountService accounts;
     private final PayoutRecipientCountryPolicy payoutCountries;
     private final Clock clock;
 
-    public SellerPayoutProfileService(SellerPayoutProfileStore profiles, SellerPayoutProfilePolicy policy,
-            AccountService accounts, PayoutRecipientCountryPolicy payoutCountries, Clock clock) {
+    public SellerPayoutProfileService(SellerPayoutProfileStore profiles, AccountService accounts,
+            PayoutRecipientCountryPolicy payoutCountries, Clock clock) {
         this.profiles = Objects.requireNonNull(profiles);
-        this.policy = Objects.requireNonNull(policy);
         this.accounts = Objects.requireNonNull(accounts);
         this.payoutCountries = Objects.requireNonNull(payoutCountries);
         this.clock = Objects.requireNonNull(clock);
@@ -67,8 +64,8 @@ public class SellerPayoutProfileService {
         Optional<SellerPayoutProfile> prior = profiles.find(sellerId);
         SellerPayoutProfile profile;
         SellerPayoutProfileActionType action;
-        if (policy.decideConfigure(prior, account.accountId(), countryCode, USD)
-                == SellerPayoutProfilePolicy.ConfigureDecision.CONFIRM) {
+        if (SellerPayoutProfile.decideConfigure(prior, account.accountId(), countryCode, USD)
+                == SellerPayoutProfile.ConfigureDecision.CONFIRM) {
             profile = prior.orElseThrow();
             action = SellerPayoutProfileActionType.PROFILE_CONFIRMED;
         } else {
@@ -103,8 +100,8 @@ public class SellerPayoutProfileService {
             return toResponse(requireProfile(sellerId));
         }
         SellerPayoutProfile profile = requireProfile(sellerId);
-        if (policy.decideVerify(profile, request.profileVersion())
-                == SellerPayoutProfilePolicy.VerifyDecision.ALREADY_ACTIVE) {
+        if (profile.decideVerify(request.profileVersion())
+                == SellerPayoutProfile.VerifyDecision.ALREADY_ACTIVE) {
             return toResponse(profile);
         }
         requireSupportedCountry(profile.countryCode());
@@ -147,7 +144,7 @@ public class SellerPayoutProfileService {
     @Transactional(readOnly = true)
     public ActiveRecipient requireActiveRecipient(UUID sellerId) {
         SellerPayoutProfile profile = requireProfile(sellerId);
-        policy.requireDispatchable(profile);
+        profile.requireDispatchable();
         requireSupportedCountry(profile.countryCode());
         AccountResponse.VerifiedSellerAccount account = accounts.findVerifiedSellerAccount(profile.recipientAccountId(), sellerId)
                 .orElseThrow(() -> conflict("The linked Seller account is not active or email-verified"));
