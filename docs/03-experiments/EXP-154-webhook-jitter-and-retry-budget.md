@@ -1,6 +1,6 @@
 # EXP-154: webhook jitter와 retry budget
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `VU 미기록: 2,000/s`, S/P `-`
 
 - 상태: ● 완료, clean delivery와 fault retry end-to-end 측정
 - 날짜: 2026-12-05 (fault 측정 2026-12-06)

@@ -1,6 +1,6 @@
 # EXP-109: 회로 차단·timeout·적응형 동시 한도 재판단
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `location 20/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `location 20/s`, VU `VU 미해당: 1,498 Sandbox calls`, S/P `-`
 
 - 상태: ✓ 완료(실제 Sandbox 지연 1,498호출; 용량 제한 가짜 서버; 단일 호스트; 칸당 n=2~3)
 - 가설·반증 조건: 첫 측정 실행 전 커밋 고정

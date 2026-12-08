@@ -1,6 +1,6 @@
 # EXP-118: 다중 인스턴스 가정 전수 조사와 측정
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `200/s, 2,000/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `200/s, 2,000/s`, VU `VU 미기록: 2 generators`, S/P `-`
 
 - 상태: ✓ 완료
 - 가설, 반증 조건, 칸: 각 칸의 첫 계수 전 커밋

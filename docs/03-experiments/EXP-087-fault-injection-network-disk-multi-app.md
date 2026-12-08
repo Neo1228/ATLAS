@@ -1,6 +1,6 @@
 # EXP-087: 장애·다중 인스턴스·재시도 예약 불변식
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `40/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `40/s`, VU `64 threads`, S/P `-`
 
 - 질문: [EXP-085](EXP-085-fault-injection-repeated.md)가 "실행하지 않았다"고 적은 장애에서도 네 불변식 유지 여부
 - 질문 대상 장애: 네트워크 분리, 지연, 손실, 디스크 가득 참
