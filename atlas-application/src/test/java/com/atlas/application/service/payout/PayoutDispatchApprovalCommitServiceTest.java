@@ -18,7 +18,9 @@ import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
+import com.atlas.settlement.service.PayoutDispatchAgePolicy;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.impl.PayoutDispatchAgePolicyServiceImpl;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.math.BigDecimal;
@@ -52,7 +54,7 @@ class PayoutDispatchApprovalCommitServiceTest {
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final PayoutDispatchApprovalCommitService service = new PayoutDispatchApprovalCommitService(
             payouts, profiles, cipher, dispatches, actions,
-            new PayoutDispatchAgeLimits(Duration.ofDays(29), Duration.ofDays(60), Duration.ofDays(60)), clock);
+            new PayoutDispatchAgePolicyServiceImpl(Duration.ofDays(29), Duration.ofDays(60), Duration.ofDays(60)), clock);
 
     private final UUID payoutId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
