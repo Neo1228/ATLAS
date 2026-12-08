@@ -8,6 +8,20 @@
 - 날짜: 2026-11-26
 - 관련: [#696](https://github.com/Neo1228/ATLAS/issues/696), [ADR-0055](../02-decisions/adr/ADR-0055-extreme-load-boundaries-and-infra-gates.md), [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), [ADR-0084](../02-decisions/adr/ADR-0084-checkout-ttl-authorize-slo-and-load-contract.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | catalog 20/s; webhook 1-8/s; location 10-40/s |
+| VU/thread | max 1,500 |
+| duration | 5s+25s+15s cells |
+| dataset | 2,000 products, 4,000 SKU |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Per-cell arrival rates; no single dominant rate |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - 요청 스레드: PayPal·위치 서비스 동기 대기 동안 Tomcat 스레드(최대 40) 점유

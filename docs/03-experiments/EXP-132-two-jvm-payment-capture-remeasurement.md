@@ -11,6 +11,20 @@
 
 **결론: BEFORE capture 196건(96/100 ID 중복) → AFTER 100건(ID별 정확히 1건). OS process 2개, 공유 PostgreSQL, bootJar 조건에서 claim 효과 확인. authorize 중복은 범위 밖.**
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 100 operations; SKU stock 120 |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 100 operations per arm; no rate |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - ADR-0120의 provider phase claim(#798): authorize, capture를 claim으로 인스턴스 간 한 번 실행

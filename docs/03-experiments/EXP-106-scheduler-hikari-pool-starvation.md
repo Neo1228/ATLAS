@@ -6,6 +6,20 @@
 - 날짜: 2026-11-26
 - 관련: [#693](https://github.com/Neo1228/ATLAS/issues/693), [EXP-104](EXP-104-fault-injection-closeout.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 20/60/200 req/s |
+| VU/thread | VUS 300 / maxVUS 800 (open mode) |
+| duration | 30s (10s warmup) |
+| dataset | 40,000 products, 80,000 SKU |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Arrival-rate VUs not stated; 40 VU preliminary |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - 스레드: 앱 스케줄러 10개(`atlas-scheduler` 4 / `atlas-payment-recovery` 1 / `atlas-order-inventory-recovery` 3 / `atlas-paypal-webhook-retry` 1 / `atlas-order-inventory-event-relay` 1)와 Tomcat 최대 40의 Hikari 풀 10개(`connection-timeout` 500 ms) 공유

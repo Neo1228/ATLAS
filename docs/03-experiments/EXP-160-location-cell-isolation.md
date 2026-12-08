@@ -8,6 +8,20 @@
 - 날짜: 2026-12-08
 - 관련: [ADR-0142](../02-decisions/adr/ADR-0142-location-cell-isolation.md), [#1111](https://github.com/Neo1228/ATLAS/issues/1111), [#1115](https://github.com/Neo1228/ATLAS/pull/1115)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S2/P2 |
+| rate | 20 req/s |
+| VU/thread | VU 미해당: 64 client threads |
+| duration | 20s |
+| dataset | cell 2; PG 2 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 재측정 가능성/실행 단위 확인 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 cell B 네트워크 단절 중 cell A 호출 지연 변화 여부. per-cell bulkhead(1 permit)와 cell circuit breaker on/off의 cell A 차이

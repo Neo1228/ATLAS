@@ -10,6 +10,20 @@
 - 날짜: 2026-11-28
 - 관련: [#736](https://github.com/Neo1228/ATLAS/issues/736), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 120 products, 64 queries |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Offline search evaluation; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - 후보 1위(대화형 쇼핑 비서 + PayPal 승인 결제) 구현 전 아래 3가지 확인

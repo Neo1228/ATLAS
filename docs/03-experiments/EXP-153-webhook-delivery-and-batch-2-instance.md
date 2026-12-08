@@ -6,6 +6,20 @@
 - 날짜: 2026-12-05 (병목 분리 2026-12-06)
 - 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [EXP-152](EXP-152-hot-sku-resource-webhook-batch.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 2,000/s; up to 2,600/s |
+| VU/thread | preAllocatedVUs 600 |
+| duration | 10s warm + 60s |
+| dataset | stock 1,000 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Delivery p95 50.58s with one worker |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적
 
 - webhook terminal 전환부터 sink 수신까지 실제 지연 분포 측정

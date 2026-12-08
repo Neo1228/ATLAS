@@ -11,6 +11,20 @@
 - 관련 1: [ADR-0070](../02-decisions/adr/ADR-0070-parallel-backend-ci.md), [ADR-0074](../02-decisions/adr/ADR-0074-shard-weights-from-recent-runs.md)
 - 관련 2: [EXP-030](EXP-030-ci-build-duration.md), [EXP-069](EXP-069-ci-shard-imbalance.md), Issue #599
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 111 runs; 142 classes |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Simulation from CI data; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - `측정`: 111회×4 shard(448 job), 클래스 142개 시간, 실제 CI 3구성 6~9회, runner `ubuntu-latest`

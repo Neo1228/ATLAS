@@ -10,6 +10,20 @@
 
 **상태:** Measured — 로컬 2 vCPU 노드 한계와 replica 확장 결과 기록, 프로덕션 SLA 범위 외
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 5/10/20 it/s (30/60/120 HTTP RPS) |
+| VU/thread | 48→192 |
+| duration | - |
+| dataset | 200 sellers; 100k products; 200k SKUs |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | single host; DB saturates at 20 it/s |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적
 
 - EXP-033: 원격 4 vCPU 러너의 체크아웃 흐름 상한 **130.25 HTTP RPS**, 드롭 0.49%

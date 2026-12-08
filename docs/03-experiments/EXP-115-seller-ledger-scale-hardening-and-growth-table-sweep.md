@@ -21,6 +21,20 @@
   - [EXP-113](EXP-113-account-notification-delivery-and-audit-stream.md)
   - [ADR-0103](../02-decisions/adr/ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | - |
+| VU/thread | concurrency 8 |
+| duration | - |
+| dataset | 9.7M entries, 4 sellers |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Concurrency only; no offered rate |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - 대상: 판매자 advisory 락 안의 환불 분개와 지급 예약, 판매자 정산서

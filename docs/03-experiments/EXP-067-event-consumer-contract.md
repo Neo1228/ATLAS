@@ -9,6 +9,20 @@
 - 날짜: 2026-11-24
 - 관련: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-061](EXP-061-event-log-fanout-and-replay.md), 테스트 `ReservationEventConsumerContractIntegrationTest`
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | ~9s |
+| dataset | 6 workflows |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Deterministic contract test, no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 왜 했는가
 
 - 기존 테스트: 이벤트 유실(`ReservationEventReadIntegrationTest`), 상태 변화당 정확히 1건(`ReservationEventTriggerIntegrationTest`), Kafka 전송 실패 후 재전달(`ReservationEventKafkaIntegrationTest`)

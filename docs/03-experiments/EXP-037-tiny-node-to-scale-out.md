@@ -10,6 +10,20 @@
 
 **상태:** 진행 중, 측정값은 실제 실행 결과만 기록
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 10/20/40 it/s |
+| VU/thread | 48→192 at 40 it/s |
+| duration | 120s |
+| dataset | 2M products; 4M SKUs; 2,000 sellers |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | single host; synthetic 2M catalog |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 왜 다시 시작하는가
 
 - EXP-035 출발점: 앱·DB 각 2 vCPU, 10 it/s(60 HTTP RPS) 드롭 0.1% 통과

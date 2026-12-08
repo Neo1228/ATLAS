@@ -6,6 +6,20 @@
 
 **고정 규칙:** 이 커밋 이후 결과는 같은 파일 뒤 절에 추가, 이 절은 미수정
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | - |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Pre-registered; zero runs executed |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 해결할 문제
 
 - [ADR-0085](../02-decisions/adr/ADR-0085-v1-scope-channel-operator-and-payout-decisions.md) 결정: 7일, 5영업일을 V1 설정 기본값으로 확정

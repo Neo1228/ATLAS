@@ -9,6 +9,20 @@
 - 날짜: 2026-11-26
 - 관련: [EXP-106](EXP-106-scheduler-hikari-pool-starvation.md) 1차 측정, [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [D-174](../00-governance/decision-log.md), [#703](https://github.com/Neo1228/ATLAS/issues/703)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 60/200 req/s |
+| VU/thread | VUS 300 / maxVUS 800 (open mode) |
+| duration | 30s (10s warmup) |
+| dataset | 3,000 rows per job type |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Arrival-rate VUs unstated |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 요청 경로: `측정`(깨끗한 window 81개, 4수준, 칸마다 10~11)

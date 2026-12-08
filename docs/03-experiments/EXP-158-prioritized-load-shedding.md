@@ -4,6 +4,20 @@
 
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S3/P1 |
+| rate | critical 4 VU; low 20 VU |
+| VU/thread | 4/20 |
+| duration | 10s |
+| dataset | app 1; PG 1 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 10s; host load 12.70 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 - CRITICAL 요청을 유지하면서 LOW 요청만 503 `LOAD_SHED`로 거절하는가

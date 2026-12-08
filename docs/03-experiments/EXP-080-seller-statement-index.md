@@ -8,6 +8,20 @@
 
 **상태:** 로컬 합성 데이터 측정 ,  운영 부하/SLA 근거 아님
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 200 sellers; 400k captures; 150k journals |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Single-session EXPLAIN; synthetic data |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적과 범위
 
 Seller 정산 명세(`sellerStatementTotals`, `sellerStatementRows`)는 `settlement_journal` 을 `seller_id` + `recorded_at` 범위로 3개 branch 에서 조회. 이 실험은 `(seller_id, recorded_at, journal_id)` 와 `settlement_seller_allocation (seller_id, journal_id)` index 의 실제 plan·실행 시간 변화 여부 측정. HTTP latency 와 동시 부하는 측정 범위 외

@@ -9,6 +9,20 @@ EXP-147: outbox 5종 성격별 bloat·retention 60분 측정
 - 관련 결정: [ADR-0046](../02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md), [ADR-0057](../02-decisions/adr/ADR-0057-financial-operation-outbox-and-payout-reconciliation.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0102](../02-decisions/adr/ADR-0102-account-notification-outbox-and-audit-stream.md), [ADR-0105](../02-decisions/adr/ADR-0105-audit-table-append-only-guards.md)
 - 선행 실험: [EXP-112](EXP-112-queue-wakeup-lock-crossdb-alternatives.md)(fillfactor, vacuum, 부분 인덱스), [EXP-113](EXP-113-account-notification-delivery-and-audit-stream.md)(알림 outbox, 감사 트리거 비용)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 1,000 writes/s |
+| VU/thread | VU 미해당: psql writer 1 session |
+| duration | 60 min |
+| dataset | 200,000 accounts |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Single 60-min run |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 60분 run 1회(1,000 outbox writes/s, 오염 0건): `측정`

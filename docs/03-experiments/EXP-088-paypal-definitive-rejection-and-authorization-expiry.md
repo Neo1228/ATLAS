@@ -13,6 +13,20 @@
 - 관련 결정: [ADR-0079](../02-decisions/adr/ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md), [ADR-0038](../02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0047](../02-decisions/adr/ADR-0047-abandoned-approval-deadline.md)
 - 관련 기록: [D-147](../00-governance/decision-log.md), [Issue #639](https://github.com/Neo1228/ATLAS/issues/639)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | - |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Mock PayPal; zero Sandbox calls |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 가설 (측정 전에 적음, 2026-11-25)
 
 - 근거: 코드 읽기(`PayPalRestClient`, `PayPalPaymentProvider`, `PaymentServiceImpl.finalizePhase`)만 사용

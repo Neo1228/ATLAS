@@ -10,6 +10,20 @@
 - 관련 실험: [EXP-019](EXP-019-inventory-batch-lock-order.md), [EXP-042](EXP-042-db-concurrency-guard-audit.md), [EXP-055](EXP-055-stock-lock-strategy-comparison.md)
 - 관련 결정: [ADR-0038](../02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0059](../02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 60/30/5/2 jobs/s |
+| VU/thread | VU 미해당: queue job producer |
+| duration | 10 min (60s warmup) |
+| dataset | 5 queues; 500k/250k/100k history |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Queue job rates; no RPS/ |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - 대상 1: 큐 테이블 갱신의 HOT 불가와 vacuum 간섭 여부

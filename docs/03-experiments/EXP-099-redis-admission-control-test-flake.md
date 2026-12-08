@@ -13,6 +13,20 @@
 - 날짜: 2026-11-25
 - 관련: [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-063](EXP-063-redis-gate-failopen-and-paired-rerun.md), [점검표](experiment-checklist.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 250-400 per arm; 43 CI runs |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Flake reproduction; no offered rate |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 로컬 기전: `측정`(팔당 n=250~400, 탐침 실패 770건 전부 `fail_open`>0)

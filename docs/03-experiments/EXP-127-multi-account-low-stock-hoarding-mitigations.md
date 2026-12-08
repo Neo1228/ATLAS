@@ -9,6 +9,20 @@
 - 관련 결정: [ADR-0115](../02-decisions/adr/ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 3절
 - 관련 결정: [ADR-0088](../02-decisions/adr/ADR-0088-admission-tombstone-purge-and-live-ticket-limit.md)의 캠페인 대기열 live ticket 상한
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | - |
+| VU/thread | 4 hoarder + 4 buyer |
+| duration | 780s |
+| dataset | stock 5, SKU 1 |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Hold-time scenario; no RPS |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 안 0 / (a) / (b) 지표: `측정`(window 3개, 1초 표본 775~778개, 세 window 모두 오염 표기)

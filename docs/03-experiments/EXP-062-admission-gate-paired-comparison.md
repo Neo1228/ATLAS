@@ -8,6 +8,20 @@
 - 보강: EXP-060의 약점(세션이 다른 기준선, gate 실행이 도착률당 1~2회)을 점검표대로 보완한 설계
 - 날짜: 2026-11-23(결과 파일 시각 09:46까지)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 1,000 and 2,000 orders/s |
+| VU/thread | VU 미해당: EXP-060 paired baseline |
+| duration | 10s warmup + 30s |
+| dataset | 1 SKU; stock 100 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Baseline from another session; CPU overcommit |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 설계
 
 - run마다 새 compose 스택, 같은 세션

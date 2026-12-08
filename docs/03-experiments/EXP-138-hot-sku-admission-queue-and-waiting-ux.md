@@ -11,6 +11,20 @@
   - [ADR-0088](../02-decisions/adr/ADR-0088-admission-tombstone-purge-and-live-ticket-limit.md), [ADR-0124](../02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md)
   - [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [EXP-092](EXP-092-admission-tombstone-purge-and-live-ticket.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 2,000 checkout/s assumed; 200 concurrent |
+| VU/thread | 200 |
+| duration | - |
+| dataset | stock 100, K=10 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 200 concurrent; 2,000/s only assumed |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - H1 / H2 200건 동시성: `측정`(5회, 회차 1~3 오염 window 표기)
