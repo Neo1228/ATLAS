@@ -29,7 +29,7 @@ import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.repository.OrderReturnRepository;
 import com.atlas.order.repository.OrderShipmentRepository;
 import com.atlas.order.service.OrderRefundService;
-import com.atlas.order.model.ReturnPolicy;
+import com.atlas.order.config.ReturnPolicy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
