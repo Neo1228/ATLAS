@@ -20,10 +20,11 @@ OUT="${OUT:?set OUT to a scratch directory}" \
 bash load-tests/run-hot-sku-coordinator.sh
 ```
 
-- `PROFILE=1`: JFR + async-profiler CPU flamegraph
+- `PROFILE=1`: JFR + async-profiler flamegraph
+- `PROFILE_EVENT=cpu|alloc|lock`: async-profiler event. 기본 `cpu`
 - JFR: `-XX:StartFlightRecording` profile 설정
 - async-profiler: 앱 컨테이너 내부 임시 경로에 복사 후 PID 1에 attach
-- 결과: `rate-<n>/flamegraph.html`, `flamegraph.png`, `app.jfr`, `jfr-summary.txt`, `jfr-hot-methods.txt`
+- 결과: `rate-<n>/flamegraph.html`, `flamegraph.png` 또는 `<event>-flamegraph.html`, `app.jfr`, `jfr-summary.txt`, `jfr-hot-methods.txt`, `jfr-allocation-samples.txt`
 
 ## PNG 캡처
 
@@ -41,6 +42,8 @@ load-tests/profiling/capture-flamegraph.sh \
 
 - async-profiler: 앱 컨테이너 PID 1에 attach
 - 다중 인스턴스: 첫 인스턴스만 캡처
-- JFR `ExecutionSample` 수: 실제 파일의 `jfr summary`에서 읽기
+- JFR `ExecutionSample` 수와 `ObjectAllocationSample` 수: 실제 `jfr summary`/`jfr print`에서 읽기
+- `PROFILE_EVENT=alloc`은 CPU와 같은 실행에서 별도 arm 실행
+- 동시에 두 asprof event 적용 0건
 - 프로파일 부하: 측정 부하와 같은 창, 별도 합성 workload 0건
 - 샘플 수 부족: 결론 대신 재실행
