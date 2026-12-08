@@ -36,6 +36,12 @@ spring:
     multipart:
       max-file-size: 10MB
       max-request-size: 11MB
+  catalog:
+    cache:
+      # 공개 상품 검색 read cache. Redis 장애는 검색 실패가 아니라 miss로 처리한다.
+      enabled: ${ATLAS_CATALOG_CACHE_ENABLED:false}
+      redis-uri: ${ATLAS_CATALOG_CACHE_REDIS_URI:redis://127.0.0.1:6379}
+      ttl: ${ATLAS_CATALOG_CACHE_TTL:PT2S}
   datasource:
     # 서버 측 상한을 연결에 건다. spring.jdbc.template.query-timeout 은 JdbcTemplate 만
     # 덮고 JPA/Hibernate 쿼리(@Query, 파생 쿼리, findWithLock 등)는 덮지 못한다.

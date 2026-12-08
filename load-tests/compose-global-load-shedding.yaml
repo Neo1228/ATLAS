@@ -1,5 +1,5 @@
-# EXP-159: two application replicas behind nginx, one shared PostgreSQL, one Redis
-# global load-shedding budget, and an isolated Prometheus/Grafana stack.
+# EXP-159 global load shedding and EXP-161 catalog read cache: two app replicas,
+# nginx, shared PostgreSQL/Redis, and an isolated Prometheus/Grafana stack.
 services:
   postgres:
     image: postgres:18.6
@@ -43,20 +43,23 @@ services:
       ATLAS_DB_URL: jdbc:postgresql://postgres:5432/atlas
       ATLAS_DB_USER: atlas
       ATLAS_DB_PASSWORD: atlas-local-only
-      ATLAS_DB_POOL_MAX: "5"
+      ATLAS_DB_POOL_MAX: ${ATLAS_DB_POOL_MAX:-5}
       ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
       ATLAS_PAYMENT_PROVIDER: disabled
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: "1025"
-      ATLAS_LOAD_SHEDDING_ENABLED: "true"
-      ATLAS_LOAD_SHEDDING_LOW_LIMIT: "2"
-      ATLAS_LOAD_SHEDDING_CRITICAL_LIMIT: "8"
-      ATLAS_LOAD_SHEDDING_HIGH_LIMIT: "8"
-      ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED: ${ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED:-true}
+      ATLAS_LOAD_SHEDDING_ENABLED: ${ATLAS_LOAD_SHEDDING_ENABLED:-true}
+      ATLAS_LOAD_SHEDDING_LOW_LIMIT: ${ATLAS_LOAD_SHEDDING_LOW_LIMIT:-2}
+      ATLAS_LOAD_SHEDDING_CRITICAL_LIMIT: ${ATLAS_LOAD_SHEDDING_CRITICAL_LIMIT:-8}
+      ATLAS_LOAD_SHEDDING_HIGH_LIMIT: ${ATLAS_LOAD_SHEDDING_HIGH_LIMIT:-8}
+      ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED: ${ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED:-false}
       ATLAS_LOAD_SHEDDING_GLOBAL_REDIS_URI: redis://redis:6379
       ATLAS_LOAD_SHEDDING_GLOBAL_CRITICAL_LIMIT: "4"
       ATLAS_LOAD_SHEDDING_GLOBAL_HIGH_LIMIT: "6"
       ATLAS_LOAD_SHEDDING_GLOBAL_FAIL_OPEN: "true"
+      ATLAS_CATALOG_CACHE_ENABLED: ${ATLAS_CATALOG_CACHE_ENABLED:-false}
+      ATLAS_CATALOG_CACHE_REDIS_URI: redis://redis:6379
+      ATLAS_CATALOG_CACHE_TTL: ${ATLAS_CATALOG_CACHE_TTL:-PT2S}
     ports:
       - "127.0.0.1:${ATLAS_GLOBAL_APP_A_PORT:-18081}:8080"
     expose:
