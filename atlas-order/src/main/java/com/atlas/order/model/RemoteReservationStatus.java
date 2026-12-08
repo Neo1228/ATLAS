@@ -5,7 +5,7 @@ package com.atlas.order.model;
  *
  * <p>값 집합은 inventory-location 의 {@code LocationReservationStatus} 와 그 DB 제약
  * {@code inventory_reservation_status}(inventory-location V2 migration)와 같다. inventory-location 은 따로 배포되는
- * 서비스라 그 enum 을 컴파일 의존으로 가져오지 않고, HTTP 경계({@code HttpLocationClient})에서 응답 문자열을 이
+ * 서비스라 그 enum 을 컴파일 의존으로 가져오지 않고, HTTP 경계({@code RemoteLocationClient})에서 응답 문자열을 이
  * enum 으로 한 번 파싱한다. workflow 안의 위치별 진행 상태인 {@link LocationReservationState} 와는 값과 의미가 다르다.
  */
 public enum RemoteReservationStatus {

@@ -33,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 @ConditionalOnProperty(name = "atlas.order-inventory-reservation.event-relay.enabled", havingValue = "true")
-public class KafkaReservationEventPublisher implements ReservationEventPublisher {
+public class ReservationEventBrokerPublisher implements ReservationEventPublisher {
     public static final String EVENT_ID_HEADER = "event-id";
     /** payload {@code schemaVersion}. 하위 호환이 깨지는 변경(이름·형식·뜻 변경, 필드 삭제)에서만 올린다. */
     public static final int SCHEMA_VERSION = 1;
@@ -47,7 +47,7 @@ public class KafkaReservationEventPublisher implements ReservationEventPublisher
     private final Duration awaitTimeout;
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    public KafkaReservationEventPublisher(KafkaTemplate<String, String> kafka,
+    public ReservationEventBrokerPublisher(KafkaTemplate<String, String> kafka,
             @Value("${atlas.order-inventory-reservation.event-relay.topic:atlas.order-inventory.events}") String topic,
             @Value("${atlas.order-inventory-reservation.event-relay.send-timeout:PT10S}") Duration sendTimeout) {
         if (topic.isBlank()) throw new IllegalArgumentException("Invalid event relay topic");

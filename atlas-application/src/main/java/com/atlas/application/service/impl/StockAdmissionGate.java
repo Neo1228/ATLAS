@@ -37,9 +37,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnProperty(name = "atlas.order-inventory-reservation.admission-gate.enabled", havingValue = "true")
-public class RedisStockAdmissionControl implements StockAdmissionControl, DisposableBean {
+public class StockAdmissionGate implements StockAdmissionControl, DisposableBean {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(RedisStockAdmissionControl.class);
+    private static final Logger LOGGER = LoggerFactory.getLogger(StockAdmissionGate.class);
     private static final long UNSEEDED = -1;
     private static final int SEED_LOCK_STRIPES = 256;
     // decision 값: 0 거절, 1 승인(예약 전), 2 반환됨, 3 예약 확정. held 해시는 승인 때 잡은 SKU별 수량이다.
@@ -122,7 +122,7 @@ public class RedisStockAdmissionControl implements StockAdmissionControl, Dispos
     private volatile boolean breakerOpen;
     private final AtomicBoolean halfOpenProbe = new AtomicBoolean(false);
 
-    public RedisStockAdmissionControl(LocationClient inventory, MeterRegistry meters,
+    public StockAdmissionGate(LocationClient inventory, MeterRegistry meters,
             RedisClient client,
             @Value("${atlas.order-inventory-reservation.admission-gate.stock-ttl:PT5S}") Duration stockTtl,
             @Value("${atlas.order-inventory-reservation.admission-gate.decision-ttl:PT10M}") Duration decisionTtl,

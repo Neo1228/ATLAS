@@ -23,8 +23,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnProperty(name = "atlas.admission.tombstone.purge-enabled", havingValue = "true", matchIfMissing = true)
-public class AdmissionTombstoneMaintenanceWorker {
-    private static final Logger LOGGER = LoggerFactory.getLogger(AdmissionTombstoneMaintenanceWorker.class);
+public class AdmissionTombstoneWorker {
+    private static final Logger LOGGER = LoggerFactory.getLogger(AdmissionTombstoneWorker.class);
     private static final long FAILURE_LOG_INTERVAL_NANOS = Duration.ofMinutes(5).toNanos();
     /** 보존 하한. 보존 기간은 같은 Idempotency-Key 재요청이 기존 ticket을 돌려받는 기간이기도 하다. */
     private static final Duration MIN_RETENTION = Duration.ofDays(1);
@@ -36,7 +36,7 @@ public class AdmissionTombstoneMaintenanceWorker {
     private final Clock clock;
     private final AtomicLong lastFailureLogNanos = new AtomicLong();
 
-    public AdmissionTombstoneMaintenanceWorker(
+    public AdmissionTombstoneWorker(
             AdmissionTombstonePurgeRepository purge,
             Clock clock,
             MeterRegistry meters,

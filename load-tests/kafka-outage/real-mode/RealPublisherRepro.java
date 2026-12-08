@@ -1,5 +1,5 @@
 // EXP-091/EXP-100/EXP-143 "real" 모드 재현기(단일 파일, docs/03-experiments/EXP-143-kafka-real-mode-repro.md). RelayOrderRepro.java가 relay 전송 루프를 흉내 내는 것과 달리,
-// 이 파일은 운영 클래스 com.atlas.application.service.impl.KafkaReservationEventPublisher와
+// 이 파일은 운영 클래스 com.atlas.application.service.impl.ReservationEventBrokerPublisher와
 // com.atlas.application.config.ReservationEventConfiguration(producer 설정)을 그대로 쓴다. 수정 전(#660 이전) 클래스는
 // run-real-mode.sh가 부모 커밋에서 소스를 꺼내 같은 클래스 이름으로 앞에 놓아 고른다(클래스패스 순서가 팔을 정한다).
 //
@@ -10,7 +10,7 @@
 //   BOOTSTRAP=localhost:19093 KAFKA_CONTAINER=atlasexp-real143 ARM=before TRIALS=12 PHASES=3 OUT=$HOME/atlas-ev/exp143/out
 //   java -cp <driver>:<app classes>:<libs> RealPublisherRepro
 import com.atlas.application.config.ReservationEventConfiguration;
-import com.atlas.application.service.impl.KafkaReservationEventPublisher;
+import com.atlas.application.service.impl.ReservationEventBrokerPublisher;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.order.service.ReservationEventPublisher;
 import java.io.IOException;
@@ -192,7 +192,7 @@ public final class RealPublisherRepro {
                 ? new TracingTemplate(factory)
                 : configuration.reservationEventKafkaTemplate(factory);
         if (template instanceof TracingTemplate tracing) trial.templates.add(tracing);
-        return new KafkaReservationEventPublisher(template, topic, SEND_TIMEOUT);
+        return new ReservationEventBrokerPublisher(template, topic, SEND_TIMEOUT);
     }
 
     static List<ReservationWorkflowResponse.ReservationEvent> toEvents(List<Event> batch) {
@@ -434,7 +434,7 @@ public final class RealPublisherRepro {
 
     /** 어느 클래스가 실제로 로드됐는지: 수정 후에만 CHUNK_BYTES 상수가 있다. */
     static String armIdentity() {
-        boolean chunk = java.util.Arrays.stream(KafkaReservationEventPublisher.class.getDeclaredFields())
+        boolean chunk = java.util.Arrays.stream(ReservationEventBrokerPublisher.class.getDeclaredFields())
                 .anyMatch(f -> f.getName().equals("CHUNK_BYTES"));
         Map<String, Object> probe = new LinkedHashMap<>();
         DefaultKafkaProducerFactory<String, String> factory =

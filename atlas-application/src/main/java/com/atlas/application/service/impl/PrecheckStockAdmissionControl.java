@@ -22,7 +22,7 @@ import org.springframework.stereotype.Component;
  *
  * <p>차감하지 않는 읽기라 동시에 들어온 요청은 같은 수량을 보고 통과할 수 있다. 그 요청들은 뒤의 정본 경로(location의
  * 조건부 UPDATE)에서 거절되므로 초과 예약은 생기지 않는다. 인스턴스가 여러 개면 TTL마다 인스턴스당 한 번씩 location을 읽는다.
- * Redis gate({@link RedisStockAdmissionControl})와 동시에 켜지 않는다.
+ * Redis gate({@link StockAdmissionGate})와 동시에 켜지 않는다.
  */
 @Component
 @ConditionalOnProperty(name = "atlas.order-inventory-reservation.admission-gate.precheck.enabled", havingValue = "true")
