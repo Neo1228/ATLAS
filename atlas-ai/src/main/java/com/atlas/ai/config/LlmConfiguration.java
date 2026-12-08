@@ -3,7 +3,7 @@ package com.atlas.ai.config;
 import com.atlas.ai.service.LlmProviderObserver;
 import com.atlas.ai.provider.OpenAiChatClient;
 import com.atlas.ai.service.ChatCompletionService;
-import com.atlas.ai.model.LlmCircuitSettings;
+import com.atlas.ai.config.LlmCircuitSettings;
 import com.atlas.ai.service.impl.ChatCompletionServiceImpl;
 import java.time.Clock;
 import java.time.Duration;

@@ -32,7 +32,7 @@ import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderReturnService;
 import com.atlas.order.service.OrderShipmentService;
-import com.atlas.order.model.ReturnPolicy;
+import com.atlas.order.config.ReturnPolicy;
 import com.atlas.order.service.impl.OrderReturnServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import io.micrometer.core.instrument.MeterRegistry;

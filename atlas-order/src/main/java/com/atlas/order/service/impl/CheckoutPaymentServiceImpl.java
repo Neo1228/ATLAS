@@ -21,7 +21,7 @@ import com.atlas.order.repository.ExpirySweepLockRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CheckoutPaymentService;
-import com.atlas.order.model.ExpirySweepPolicy;
+import com.atlas.order.config.ExpirySweepPolicy;
 import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderRefundService;
