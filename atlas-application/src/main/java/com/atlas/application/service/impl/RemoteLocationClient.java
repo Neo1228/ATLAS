@@ -28,7 +28,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 @Component
 @ConditionalOnProperty(name = "atlas.order-inventory-reservation.enabled", havingValue = "true")
-public class HttpLocationClient implements LocationClient {
+public class RemoteLocationClient implements LocationClient {
     private final Map<UUID, URI> endpoints;
     private final Map<UUID, RestClient> clients = new ConcurrentHashMap<>();
     private final RestClient.Builder builder;
@@ -37,7 +37,7 @@ public class HttpLocationClient implements LocationClient {
     private final Duration readTimeout;
     private final LocationCellGuard cellGuard;
 
-    public HttpLocationClient(RestClient.Builder builder,
+    public RemoteLocationClient(RestClient.Builder builder,
             @Value("${atlas.order-inventory-reservation.location-endpoints:}") String endpointConfiguration,
             @Value("${atlas.order-inventory-reservation.service-token:}") String serviceToken,
             @Value("${atlas.order-inventory-reservation.connect-timeout:250ms}") Duration connectTimeout,

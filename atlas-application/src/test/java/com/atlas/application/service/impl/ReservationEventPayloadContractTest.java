@@ -83,6 +83,6 @@ class ReservationEventPayloadContractTest {
             sent.add(invocation.getArgument(0));
             return CompletableFuture.<SendResult<String, String>>completedFuture(null);
         });
-        new KafkaReservationEventPublisher(kafka, "events", Duration.ofSeconds(10)).publish(List.of(event));
+        new ReservationEventBrokerPublisher(kafka, "events", Duration.ofSeconds(10)).publish(List.of(event));
     }
 }

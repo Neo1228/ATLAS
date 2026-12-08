@@ -1,6 +1,6 @@
 package com.atlas.order;
 
-import com.atlas.application.service.impl.KafkaReservationEventPublisher;
+import com.atlas.application.service.impl.ReservationEventBrokerPublisher;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -143,12 +143,12 @@ final class ReservationEventReferenceConsumer implements AutoCloseable {
     }
 
     private void apply(ConsumerRecord<String, String> record) {
-        Header header = record.headers().lastHeader(KafkaReservationEventPublisher.EVENT_ID_HEADER);
+        Header header = record.headers().lastHeader(ReservationEventBrokerPublisher.EVENT_ID_HEADER);
         String eventId = new String(header.value(), StandardCharsets.UTF_8);
         JsonNode payload = MAPPER.readTree(record.value());
         // 모르는 계약 버전은 건너뛰지 않고 멈춘다. 건너뛰면 cursor(offset)가 지나가 그 이벤트를 잃는다(ADR-0103).
         int schemaVersion = payload.path("schemaVersion").asInt();
-        if (schemaVersion != KafkaReservationEventPublisher.SCHEMA_VERSION) {
+        if (schemaVersion != ReservationEventBrokerPublisher.SCHEMA_VERSION) {
             throw new IllegalStateException("Unsupported reservation event schema version " + schemaVersion);
         }
         UUID workflowId = UUID.fromString(payload.path("workflowId").asString());
