@@ -1,5 +1,7 @@
 # EXP-096: 운영자 신원과 승인자 분리 규칙
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문: 프로필 검증과 지급 승인의 동일인 금지를 어디까지 강제할 것인가
   - 신원 모델: 변경 범위
   - 강제 수단: service 검사, 조건부 SQL, DB trigger 중 경쟁 조건과 우회 경로에서 깨지지 않는 것

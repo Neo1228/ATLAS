@@ -1,5 +1,7 @@
 # EXP-023: Coupon redemption cap 동시성 검증
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `32`, S/P `P2/S2`
+
 - 상태: 측정 결과 보존, 현재 JWT API와 provider 동작 미반영
 - 관련 작업: [Issue #189](https://github.com/Neo1228/ATLAS/issues/189), [ADR-0025](../02-decisions/adr/ADR-0025-limited-coupon-redemption.md)
 

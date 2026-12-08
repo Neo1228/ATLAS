@@ -1,5 +1,7 @@
 # EXP-030: Backend CI build duration
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** 로컬 실측 ,  GitHub Actions step 측정 ,  운영 SLA 아님
 
 ## 목적과 범위

@@ -1,5 +1,7 @@
 # EXP-082: Kafka 소비자의 중복, 재시작, 브로커 중단 처리
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)의 소비자 책임(중복 제거, 적용 순서)이 relay가 실제로 쓴 토픽에서 성립하는지
   - 중복 전달의 1회 적용
   - 같은 그룹 두 인스턴스의 리밸런스 후 중복 적용 여부

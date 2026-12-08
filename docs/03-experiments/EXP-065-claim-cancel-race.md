@@ -1,5 +1,7 @@
 # EXP-065: 동시 claim과 cancel의 상태 어긋남
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `12 threads`, S/P `-`
+
 - 질문: 같은 주문 workflow에 claim 1건과 cancel 2건(중복 포함)이 동시에 도착해도 상태와 예약이 어긋나지 않고 재고가 한 번만 움직이는가?
 - 상태: 탐색 실험. [EXP-064](EXP-064-location-fault-convergence.md)와 같은 메모리 location 모델 사용, 코드 동작 변경 0건
 - 날짜: 2026-11-23

@@ -1,5 +1,7 @@
 # EXP-088: PayPal 확정 거절과 만료 authorization
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문 1: [EXP-081](EXP-081-paypal-double-vs-sandbox.md)의 기록, PayPal 4xx 전부를 결과 불명(UNKNOWN) 처리, 복구 최대 8회 재시도
 - 질문 2: [EXP-086](EXP-086-admission-k-ttl-and-authorize-window.md)의 기록, authorization `expiration_time` 미독취, 만료·void 미처리
 - 질문 3: 이 두 빈 곳의 실제 실패 방식과 안전한 수정 범위

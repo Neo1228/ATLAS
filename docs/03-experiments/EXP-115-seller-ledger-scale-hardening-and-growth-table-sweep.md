@@ -1,5 +1,7 @@
 # EXP-115: 판매자 락 안 이력 비례 질의의 측정 기반 수정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `concurrency 8`, S/P `-`
+
 - 상태: ✓ 완료(PostgreSQL 18.6, 단일 호스트, 합성 원장 항목 970만 행)
 - 가설, 반증 조건, 쓰기 예산, 판정 규칙은 첫 시간 측정 전 커밋
 - 커밋: 브랜치 첫 커밋 `docs(experiments): EXP-115 가설과 반증 조건·쓰기 예산을 측정 전에 등록한다`, 16:08, 첫 시간 측정 16:13

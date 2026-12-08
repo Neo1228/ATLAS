@@ -1,5 +1,7 @@
 # EXP-046: Prometheus 스크레이프가 유발하던 전체 스캔 제거
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **추적 이슈:** [#434](https://github.com/Neo1228/ATLAS/issues/434)
 
 **상태:** 실측 + 코드 감사, 로컬, PostgreSQL 18.6

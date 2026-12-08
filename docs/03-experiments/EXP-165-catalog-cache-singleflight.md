@@ -1,5 +1,7 @@
 # EXP-165: catalog cache single-flight
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `30/s`, VU `24`, S/P `S1/P2`
+
 - 상태: ✓ 완료, 단일 호스트
 - 날짜: 2026-12-08
 - 관련: [#1176](https://github.com/Neo1228/ATLAS/issues/1176), [EXP-161](EXP-161-catalog-search-redis-cache.md), [ADR-0160](../02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md)

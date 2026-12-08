@@ -1,5 +1,7 @@
 # EXP-042: 동시성 보호 장치 전수 점검
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `P1/S1`
+
 **추적 이슈:** [#422](https://github.com/Neo1228/ATLAS/issues/422), [#424](https://github.com/Neo1228/ATLAS/issues/424)
 
 **상태:** 실측 완료, 로컬, PostgreSQL 18.6 컨테이너

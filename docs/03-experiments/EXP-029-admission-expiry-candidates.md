@@ -1,5 +1,7 @@
 # EXP-029: admission expiry keyset index
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** PostgreSQL 18.6 local synthetic query 측정 ,  운영 SLA 아님
 
 ## 목적과 범위

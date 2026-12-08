@@ -238,3 +238,5 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
   - [EXP-053](docs/03-experiments/EXP-053-inventory-location-failure-load.md), [EXP-059](docs/03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md)
   - [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-070](docs/03-experiments/EXP-070-real-stack-fault-injection.md), [EXP-071](docs/03-experiments/EXP-071-production-like-fault-injection.md)
   - [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md)
+
+- 전체 실험 RPS/TPS/VU 인벤토리: [traffic-scenario-inventory.md](docs/03-experiments/traffic-scenario-inventory.md)

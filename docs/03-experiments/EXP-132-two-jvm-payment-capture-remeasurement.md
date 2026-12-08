@@ -1,5 +1,7 @@
 # EXP-132: JVM 2대 capture 중복 재측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: ✓ 완료
 - 날짜: 2026-11-30
 - 관련:

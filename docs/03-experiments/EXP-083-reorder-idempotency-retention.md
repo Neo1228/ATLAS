@@ -1,5 +1,7 @@
 # EXP-083: Reorder idempotency record 크기·증가·조회 측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** 로컬 합성 데이터 측정 ,  운영 규모/부하 근거 아님 ,  연결: [Q-012](../01-requirements/requirements-index.md#assumptions-and-open-questions), [ADR-0077](../02-decisions/adr/ADR-0077-keep-reorder-idempotency-records.md), [Issue #620](https://github.com/Neo1228/ATLAS/issues/620)
 
 ## 목적과 범위

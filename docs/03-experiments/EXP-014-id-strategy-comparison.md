@@ -1,5 +1,7 @@
 # EXP-014: PostgreSQL 식별자 전략 비교
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - **상태**: 실측 완료(2026-11-03)
 - **결정**: 소유자 결정으로 UUIDv7 기본 ID 채택
 - JPA/Testcontainers 통합 검사

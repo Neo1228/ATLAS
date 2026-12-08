@@ -1,5 +1,7 @@
 # EXP-070: 컨테이너 장애 주입 시 예약 상태 정합성
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `40/s`, VU `64 threads`, S/P `-`
+
 - 질문: 실제 JVM 3개 + PostgreSQL 3개 스택의 컨테이너 장애 시 주문·창고 상태 불일치 여부
 - 대상: order DB, location 서버, location DB
 - 질문: 복구 소요 시간

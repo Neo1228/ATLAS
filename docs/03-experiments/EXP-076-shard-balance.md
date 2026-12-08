@@ -1,5 +1,7 @@
 # EXP-076: shard 가중치의 예측력과 균형 방식
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문 1: [EXP-069](EXP-069-ci-shard-imbalance.md)의 확인 범위 — 같은 클래스 시간의 실행 간 변동
 - 질문 2: 한 번 실측 가중치의 오차, 다회 실측과 대안 균형 방식의 최대 shard 시간 감소 효과
 - 질문 3: shard 개수 4개의 적정성

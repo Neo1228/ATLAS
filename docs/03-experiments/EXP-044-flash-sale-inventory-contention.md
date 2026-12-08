@@ -1,5 +1,7 @@
 # EXP-044: 秒杀 재고 경합 병목과 제거
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `P2/S3`
+
 **추적 이슈:** [#434](https://github.com/Neo1228/ATLAS/issues/434)
 
 **상태:** 실측 완료, 로컬 PostgreSQL 18.6 컨테이너, JDK 25

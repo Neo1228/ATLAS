@@ -1,5 +1,7 @@
 # EXP-100: 실제 스택 첫 전달 순서 수정 검증
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 workflows/s`, VU `-`, S/P `-`
+
 - 질문: [EXP-091](EXP-091-kafka-first-delivery-order.md) 수정(덩어리 전송, [ADR-0086](../02-decisions/adr/ADR-0086-relay-chunked-send-for-first-delivery-order.md))의 적용 범위 = DB·lease 없는 메모리 재현기
 - 질문: 실제 relay 경로(앱 2대, PostgreSQL 이벤트 로그, lease) 효과, 배출 처리량 변화
 - 질문: EXP-091 미설명 "한 batch 안 10건"의 실제 현상·감사 오류 구분

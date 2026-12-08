@@ -1,5 +1,7 @@
 # EXP-013: Gate 4 20분 로컬 보정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2.7778 sessions/s`, VU `1`, S/P `-`
+
 **상태:** 완료(보고서 전용). **추적:** [이슈 #81](https://github.com/Neo1228/ATLAS/issues/81)
 
 ## 검증 상태

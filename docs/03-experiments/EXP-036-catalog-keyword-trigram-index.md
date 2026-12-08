@@ -1,5 +1,7 @@
 # EXP-036: keyword 검색 술어와 pg_trgm index
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **추적 이슈:** [#344](https://github.com/Neo1228/ATLAS/issues/344)
 
 **상태:** Measured — 100k dataset에서 EXPLAIN(ANALYZE, BUFFERS) 비교

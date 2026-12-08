@@ -1,5 +1,7 @@
 # EXP-130: 운영 SLO와 복구 경로 검증
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `60 req/min; 20 writes/s`, VU `-`, S/P `-`
+
 - 상태: 사전 등록 완료, Prometheus 규칙 고정 입력 시험 확인
   - 미수행: SyncRep 장애 조치 호스트 시간 측정, 실제 off-host 백업/PITR 측정
 - 날짜: 2026-11-30

@@ -1,5 +1,7 @@
 # EXP-157: 다중 SKU precheck JFR
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000/s`, VU `max 3,000`, S/P `S3/P2`
+
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
 - 상태: ✓ 완료, CPU 분포 프로파일. 성능 팔은 JFR 오버헤드로 정본 제외
