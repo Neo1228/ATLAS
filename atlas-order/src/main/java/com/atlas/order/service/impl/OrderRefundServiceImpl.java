@@ -19,8 +19,13 @@ import com.atlas.order.repository.OrderFulfillmentRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRefundRepository;
 import com.atlas.order.repository.OrderRepository;
+import com.atlas.order.repository.LocationReservationRepository;
+import com.atlas.order.persistence.projection.ReservationWorkflowLocationSnapshot;
+import com.atlas.order.persistence.projection.ReservationWorkflowSnapshot;
+import com.atlas.order.model.LocationReservationWorkflowState;
 import com.atlas.order.repository.OrderReturnRepository;
 import com.atlas.order.persistence.projection.RefundItem;
+import com.atlas.order.persistence.projection.RefundItemLocation;
 import com.atlas.order.persistence.projection.RefundRecord;
 import com.atlas.order.persistence.projection.RefundSummary;
 import com.atlas.order.service.LocationRestockService;
@@ -42,8 +47,8 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +57,7 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
@@ -75,6 +81,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     private final Clock clock;
     private final TransactionTemplate transactions;
     private final Optional<LocationRestockService> restockService;
+    private final Optional<LocationReservationRepository> reservationWorkflows;
     private final SellerAccountStanding sellerStanding;
 
 
@@ -83,8 +90,20 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                                   OrderRefundRepository refunds, OrderReturnRepository returns, InventoryService inventory,
                                   SettlementService settlement, PaymentService payments, Clock clock,
             Optional<LocationRestockService> restockService, SellerAccountStanding sellerStanding) {
+        this(transactionManager, orders, items, fulfillments, refunds, returns, inventory, settlement, payments,
+                clock, restockService, Optional.empty(), sellerStanding);
+    }
+
+    @Autowired
+    public OrderRefundServiceImpl(PlatformTransactionManager transactionManager, OrderRepository orders,
+                                  OrderItemRepository items, OrderFulfillmentRepository fulfillments,
+                                  OrderRefundRepository refunds, OrderReturnRepository returns, InventoryService inventory,
+                                  SettlementService settlement, PaymentService payments, Clock clock,
+            Optional<LocationRestockService> restockService, Optional<LocationReservationRepository> reservationWorkflows,
+            SellerAccountStanding sellerStanding) {
         this.sellerStanding = Objects.requireNonNull(sellerStanding);
         this.restockService = restockService;
+        this.reservationWorkflows = reservationWorkflows;
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.orders = Objects.requireNonNull(orders);
         this.items = Objects.requireNonNull(items);
@@ -95,6 +114,22 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         this.settlement = Objects.requireNonNull(settlement);
         this.payments = Objects.requireNonNull(payments);
         this.clock = Objects.requireNonNull(clock);
+    }
+
+    @Override
+    public RefundResponse.Refund cancelAtLocations(OrderRequest.Cancellation request) {
+        if (request == null) throw invalidRequest("Cancellation request is required");
+        validateRequest(request.sellerId(), request.orderId(), request.idempotencyKey());
+        List<OrderRequest.Cancellation.Item> lines = normalizeCancellation(request);
+        Map<UUID, UUID> locations = new HashMap<>();
+        List<OrderRequest.Refund.Item> refundItems = new ArrayList<>();
+        for (OrderRequest.Cancellation.Item line : lines) {
+            locations.put(line.orderItemId(), line.fulfillmentLocationId());
+            refundItems.add(new OrderRequest.Refund.Item(line.orderItemId(), line.quantity()));
+        }
+        OrderRequest.Refund refundRequest = new OrderRequest.Refund(request.sellerId(), request.orderId(),
+                request.idempotencyKey(), refundItems);
+        return submitReserved(reserveRefund(refundRequest, null, locations));
     }
 
     @Override
@@ -384,6 +419,11 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     }
 
     private RefundRecord reserveRefund(OrderRequest.Refund request, UUID returnId) {
+        return reserveRefund(request, returnId, Map.of());
+    }
+
+    private RefundRecord reserveRefund(OrderRequest.Refund request, UUID returnId,
+            Map<UUID, UUID> cancellationLocations) {
         if (request == null) throw invalidRequest("Refund request is required");
         UUID sellerId = request.sellerId();
         UUID orderId = request.orderId();
@@ -423,7 +463,8 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                         .sorted((left, right) -> left.orderItemId().compareTo(right.orderItemId()))
                         .toList();
                 if (!prior.sellerId().equals(sellerId) || !prior.orderId().equals(orderId)
-                        || !priorItems.equals(requestItems)) {
+                        || !priorItems.equals(requestItems)
+                        || !sameLocations(prior.refundId(), cancellationLocations)) {
                     throw conflict("Idempotency key was used for different refund facts");
                 }
                 return prior;
@@ -466,6 +507,8 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 if (!sellerId.equals(item.sellerId())) throw conflict("Order contains an item owned by another seller");
                 orderItemsById.put(item.orderItemId(), item);
             }
+
+            validateCancellationLocations(order, orderItemsById, requestItems, cancellationLocations, returnId);
 
             Map<UUID, Integer> alreadyRefunded = refunds.refundedQuantitiesByOrder(orderId);
             Map<UUID, Integer> claimedByOpenReturns = new HashMap<>();
@@ -512,7 +555,8 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             UUID refundId = refunds.insertRequest(orderId, sellerId, idempotencyKey, paymentKey,
                     recordedAmountWon, resultStatus, createdAt);
             for (OrderRequest.Refund.Item line : requestItems) {
-                refunds.insertRequestItem(refundId, line.orderItemId(), line.quantity());
+                refunds.insertRequestItem(refundId, line.orderItemId(), line.quantity(),
+                        cancellationLocations.get(line.orderItemId()));
             }
             if (refunds.paymentStatus(refundId) != OrderRefundPaymentStatus.NOT_APPLICABLE) {
                 PaymentRefundResponse payment = order.checkoutId() == null
@@ -650,8 +694,13 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             if (item == null) throw conflict("Refund item does not belong to order");
             quantitiesBySku.merge(item.skuId(), line.quantity(), Math::addExact);
         }
+        List<RefundItemLocation> cancellationLocations = refunds.findLocationsByRefundId(refund.refundId());
         // claim 거절 보상은 재고를 claim한 적이 없으므로 restore/stage를 하지 않는다. PAID 주문만 기존 경로를 탄다.
         if (order.state() == OrderState.PAID) {
+            if (!cancellationLocations.isEmpty() && restockService.isEmpty()
+                    && order.reservationWorkflowId() != null) {
+                throw conflict("Remote inventory restock is unavailable for this order");
+            }
             if (order.reservationWorkflowId() != null) {
                 if (restockService.isEmpty()) throw conflict("Remote inventory restock is unavailable for this order");
                 long returnItemCount = returns.countItemsByRefundId(refund.refundId());
@@ -676,6 +725,20 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                         if (missing > 0) unlocated.put(sku, missing);
                     });
                     if (!unlocated.isEmpty()) quantitiesByLocation.put(null, unlocated);
+                    restockService.get().stageAtLocations(refund.refundId(), order.orderId(),
+                            order.reservationWorkflowId(), refund.sellerId(), quantitiesByLocation);
+                } else if (!cancellationLocations.isEmpty()) {
+                    if (restockService.isEmpty()) {
+                        throw conflict("Remote inventory restock is unavailable for this order");
+                    }
+                    Map<UUID, Map<String, Integer>> quantitiesByLocation = new LinkedHashMap<>();
+                    for (RefundItemLocation location : cancellationLocations) {
+                        OrderItem item = orderItemsById.get(location.orderItemId());
+                        if (item == null) throw conflict("Cancellation location item does not belong to order");
+                        quantitiesByLocation.computeIfAbsent(location.fulfillmentLocationId(),
+                                        ignored -> new LinkedHashMap<>())
+                                .merge(item.skuId(), location.quantity(), Math::addExact);
+                    }
                     restockService.get().stageAtLocations(refund.refundId(), order.orderId(),
                             order.reservationWorkflowId(), refund.sellerId(), quantitiesByLocation);
                 } else {
@@ -739,6 +802,81 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     private PurchaseOrder lockOrder(UUID orderId) {
         return orders.findWithLockByOrderId(orderId).orElseThrow(() -> new OrderException(
                 OrderException.Code.NOT_FOUND, "Order not found"));
+    }
+
+    private void validateCancellationLocations(PurchaseOrder order, Map<UUID, OrderItem> orderItemsById,
+            List<OrderRequest.Refund.Item> requestItems, Map<UUID, UUID> locations, UUID returnId) {
+        if (locations.isEmpty()) return;
+        if (returnId != null) throw invalidRequest("Return refunds cannot specify cancellation locations");
+        if (locations.size() != requestItems.size()) {
+            throw invalidRequest("Every cancellation item requires one fulfillment location");
+        }
+        Map<UUID, Map<UUID, Integer>> alreadyByLocation = refunds.reservedLocationQuantities(order.orderId());
+        if (order.reservationWorkflowId() == null) {
+            for (var line : requestItems) {
+                UUID location = locations.get(line.orderItemId());
+                if (location == null || !location.equals(order.fulfillmentLocationId())) {
+                    throw conflict("Cancellation location does not match the order fulfillment location");
+                }
+            }
+            return;
+        }
+        ReservationWorkflowSnapshot workflow = reservationWorkflows
+                .map(repository -> repository.findByWorkflowId(order.reservationWorkflowId()))
+                .orElse(null);
+        if (workflow == null || !workflow.orderId().equals(order.orderId())
+                || workflow.state() != LocationReservationWorkflowState.CLAIMED) {
+            throw conflict("Order inventory is not claimed for location cancellation");
+        }
+        Map<UUID, Map<String, Integer>> allocated = new HashMap<>();
+        for (ReservationWorkflowLocationSnapshot location : workflow.locations()) {
+            Map<String, Integer> bySku = allocated.computeIfAbsent(location.fulfillmentLocationId(),
+                    ignored -> new HashMap<>());
+            for (var item : location.items()) {
+                if (item.sellerId().equals(order.sellerId())) {
+                    bySku.merge(item.skuId(), item.quantity(), Math::addExact);
+                }
+            }
+        }
+        for (var line : requestItems) {
+            OrderItem item = orderItemsById.get(line.orderItemId());
+            UUID location = locations.get(line.orderItemId());
+            if (item == null || location == null) throw invalidRequest("Cancellation item is invalid");
+            int already = alreadyByLocation.getOrDefault(item.orderItemId(), Map.of())
+                    .getOrDefault(location, 0);
+            int available = allocated.getOrDefault(location, Map.of()).getOrDefault(item.skuId(), 0);
+            if (line.quantity() + already > available) {
+                throw conflict("Cancellation quantity exceeds the location allocation");
+            }
+        }
+    }
+
+    private boolean sameLocations(UUID refundId, Map<UUID, UUID> requested) {
+        Map<UUID, UUID> stored = new HashMap<>();
+        for (RefundItemLocation location : refunds.findLocationsByRefundId(refundId)) {
+            stored.put(location.orderItemId(), location.fulfillmentLocationId());
+        }
+        return stored.equals(requested);
+    }
+
+    private static List<OrderRequest.Cancellation.Item> normalizeCancellation(OrderRequest.Cancellation request) {
+        if (request.items() == null || request.items().isEmpty()) {
+            throw invalidRequest("At least one cancellation item is required");
+        }
+        List<OrderRequest.Cancellation.Item> lines = new ArrayList<>(request.items().size());
+        HashSet<UUID> itemIds = new HashSet<>();
+        for (OrderRequest.Cancellation.Item item : request.items()) {
+            if (item == null || item.orderItemId() == null || item.quantity() <= 0
+                    || item.fulfillmentLocationId() == null) {
+                throw invalidRequest("Cancellation item, quantity, and location are required");
+            }
+            if (!itemIds.add(item.orderItemId())) {
+                throw invalidRequest("Duplicate cancellation item ids must be combined");
+            }
+            lines.add(item);
+        }
+        lines.sort((left, right) -> left.orderItemId().compareTo(right.orderItemId()));
+        return List.copyOf(lines);
     }
 
     private static List<OrderRequest.Refund.Item> normalize(OrderRequest.Refund request) {

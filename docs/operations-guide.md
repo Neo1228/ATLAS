@@ -1359,7 +1359,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 | 5. 독립 결제 서비스 | 미구현(ADR-0075에 따라 in-process 유지) |
 | 5a. 결제 결과 불명 복구 | 검증 완료 |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
-| 7. 부분 이행, 부분 환불 | 검증 완료(위치별 부분 취소 제외) |
+| 7. 부분 이행, 부분 환불 | 부분(위치별 취소 local 검증, split-location remote 별도) |
 | 8. 장애 주입 | 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외) |
 
 단계별 근거, 측정값과 한계
@@ -1457,7 +1457,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 측정값과 조건: location 3곳, SKU A 70, B 65, 주문 70건(결정적 입력 1회)
     - 단일 location만 허용하면 30건, 분할을 허용하면 65건 수락(분할 주문 35건), 초과 판매 0
   - 한계: 위치 분할 할당, 분할 주문의 단일 shipment 부분 반품·부분 환불, 원 shipment 재입고까지 근거
-    - 위치별 부분 취소는 미구현
+    - 위치별 출고 전 취소는 ADR-0158, split-location remote 검증 별도
     - 배송비와 출고 용량은 입력에 부재
 - 8단계 장애 주입
   - 상태: 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외)
@@ -1708,6 +1708,106 @@ limit가 최소값에 오래 머물면 Tomcat, Hikari, DB lock, provider latency
 - 한계: limit는 instance별, replica 증가 시 총 허용량 증가
 - 한계: route mapping은 배포 시 고정
 - 실제 부하 limit 산정 검증 전 운영 SLO 근거 미사용
+
+## 위치별 출고 전 부분 취소 (ADR-0158)
+
+split location 주문에서 판매자가 특정 location 수량만 취소한다.
+
+### API
+
+```http
+POST /api/sellers/{sellerId}/orders/{orderId}/cancellations
+Idempotency-Key: cancel-20261208-1
+Content-Type: application/json
+
+{"items":[{"orderItemId":"...","quantity":1,"fulfillmentLocationId":"..."}]}
+```
+
+| 응답 필드 | 의미 |
+|---|---|
+| refundId | 기존 refund와 같은 식별자 |
+| refundAmountWon | 취소 수량 환불액 |
+| status | PARTIALLY_RECORDED 또는 FULLY_RECORDED |
+| paymentStatus | COMPLETED, PENDING, UNKNOWN, NOT_APPLICABLE |
+| providerRefundId | PayPal refund ID, provider 미사용 시 null |
+
+### 응답 예시
+
+```json
+{
+  "refundId": "019b...",
+  "orderId": "019b...",
+  "refundAmountWon": 200,
+  "status": "PARTIALLY_RECORDED",
+  "paymentStatus": "COMPLETED",
+  "providerRefundId": "1AB...",
+  "createdAt": "2026-12-08T00:00:00Z"
+}
+```
+
+```json
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "Cancellation quantity exceeds the location allocation",
+  "code": "CONFLICT"
+}
+```
+
+### 오류와 대응
+
+| status | code | 원인 | 대응 |
+|---:|---|---|---|
+| 400 | INVALID_REQUEST | item, 수량, location 누락 | 요청 수정 |
+| 403 | FORBIDDEN | 다른 seller | 소유권 확인 |
+| 404 | ORDER_NOT_FOUND | 주문 0건 | orderId 확인 |
+| 409 | CONFLICT | 상태, allocation, key facts | 수량, location, key 확인 |
+| 502/503 | PAYMENT_PROVIDER_UNAVAILABLE | provider | 같은 key 재시도 |
+| 200 | paymentStatus=UNKNOWN | 결과 불명 | 같은 key로 reconcile |
+
+### 감사 체크
+
+- cancellation refund row와 provider refund operation을 orderId로 대조
+- `order_inventory_restock`의 location, reservationId, quantity를 allocation과 대조
+- restock_state가 NEEDS_REVIEW이면 수량 임의 보정 금지
+- 같은 key replay에서 새 payment operation이 생기지 않았는지 확인
+- settlement journal의 refund amount와 refund row amount를 대조
+
+### curl
+
+```sh
+curl -X POST "http://127.0.0.1:8080/api/sellers/$SELLER_ID/orders/$ORDER_ID/cancellations" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: cancel-20261208-1" \
+  -H "Content-Type: application/json" \
+  -d '{"items":[{"orderItemId":"'$ITEM_ID'","quantity":1,"fulfillmentLocationId":"'$LOCATION_ID'"}]}'
+```
+
+- `TOKEN`은 seller JWT
+- `LOCATION_ID`는 seller 주문 allocation에서 확인
+- 응답 `paymentStatus`가 `PENDING` 또는 `UNKNOWN`이면 같은 key로 재시도
+
+### 검증
+
+- PAID 주문, seller 소유, fulfillment UNFULFILLED 또는 IN_PROGRESS만 허용
+- shipment 시작 뒤 취소는 거절
+- workflow allocation 또는 단일 location 할당량 초과 거절
+- 같은 key로 다른 item, quantity, location을 보내면 CONFLICT
+- 위치는 `order_refund_request_item.fulfillment_location_id`에 저장
+
+### 재입고
+
+- remote location: 환불 확정 시 `stageAtLocations`로 지정 location만 재입고
+- local inventory: `restoreClaimed` 사용
+- restock service 미구성, workflow CLAIMED 아님, allocation 불일치: CONFLICT
+- remote 재입고 실패: 기존 recovery worker와 NEEDS_REVIEW 경로 유지
+
+### 되돌리기
+
+- 신규 endpoint 미사용 시 기존 `/refund-records` 경로 유지
+- V38 column은 nullable, 기존 refund row 영향 0건
+- cancellation refund row 삭제 금지. 재입고 추적과 감사 근거
 
 ## 중단·롤백
 

@@ -27,6 +27,12 @@ public final class OrderHttpRequest {
             @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{3,32}") String code) {
     }
 
+    public record Cancellation(@NotEmpty List<@Valid Item> items) {
+        public record Item(@NotNull UUID orderItemId, @Positive int quantity,
+                @NotNull UUID fulfillmentLocationId) {
+        }
+    }
+
     public record Refund(@NotEmpty List<@Valid Item> items) {
         public record Item(@NotNull UUID orderItemId, @Positive int quantity) {
         }

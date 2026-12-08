@@ -11,6 +11,15 @@ public final class OrderRequest {
     private OrderRequest() {
     }
 
+    public record Cancellation(UUID sellerId, UUID orderId, String idempotencyKey, List<Item> items) {
+        public Cancellation {
+            items = items == null ? null : List.copyOf(items);
+        }
+
+        public record Item(UUID orderItemId, int quantity, UUID fulfillmentLocationId) {
+        }
+    }
+
     public record Refund(UUID sellerId, UUID orderId, String idempotencyKey, List<Item> items) {
         public record Item(UUID orderItemId, int quantity) {
         }

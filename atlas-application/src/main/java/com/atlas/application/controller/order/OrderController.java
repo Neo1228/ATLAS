@@ -88,6 +88,18 @@ public class OrderController {
                 request.confirmExistingCartMerge()));
     }
 
+    @PostMapping("/sellers/{sellerId}/orders/{orderId}/cancellations")
+    public RefundResponse.Refund cancelAtLocations(@PathVariable UUID sellerId, @PathVariable UUID orderId,
+                                      @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                      @Valid @RequestBody OrderHttpRequest.Cancellation request) {
+        OrderRequest.Cancellation cancellation = new OrderRequest.Cancellation(sellerId, orderId, idempotencyKey,
+                request.items().stream()
+                        .map(item -> new OrderRequest.Cancellation.Item(item.orderItemId(), item.quantity(),
+                                item.fulfillmentLocationId()))
+                        .toList());
+        return refunds.cancelAtLocations(cancellation);
+    }
+
     @PostMapping("/sellers/{sellerId}/orders/{orderId}/refund-records")
     public RefundResponse.Refund refund(@PathVariable UUID sellerId, @PathVariable UUID orderId,
                                       @RequestHeader("Idempotency-Key") String idempotencyKey,

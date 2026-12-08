@@ -8,6 +8,9 @@ import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
 import java.util.UUID;
 
 public interface OrderRefundService {
+    /** 출고 전 주문에서 지정한 fulfillment location 수량만 취소한다. */
+    RefundResponse.Refund cancelAtLocations(OrderRequest.Cancellation request);
+
     RefundResponse.Refund refund(OrderRequest.Refund request);
 
     /**
