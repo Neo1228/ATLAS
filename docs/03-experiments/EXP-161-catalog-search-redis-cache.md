@@ -1,5 +1,7 @@
 # EXP-161: catalog search Redis read cache
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 ## 질문
 
 - 공개 상품 검색의 반복 질의를 Redis cache로 줄이면 같은 offered rate에서 완료량과 p95가 개선되는가

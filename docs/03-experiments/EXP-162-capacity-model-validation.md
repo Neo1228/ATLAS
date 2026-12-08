@@ -1,5 +1,7 @@
 # EXP-162: capacity model validation
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 ## 질문
 
 - Little's law와 cache hit ratio 산식이 기존 실험의 drop과 p95를 설명하는가

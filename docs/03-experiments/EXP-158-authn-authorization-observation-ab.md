@@ -1,5 +1,7 @@
 # EXP-158: authn/authz observation A/B
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 - 상태: ✓ 완료, clean 2쌍; 관측 효과 미확인; 기본값 유지
 - 날짜: 2026-12-07
 - 관련:

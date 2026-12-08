@@ -124,3 +124,31 @@
 - `가정`: `S1` DAU와 세션, 전환율, `S2` 캠페인 예산
 - `설계상 제외`: `P0` 기능 / 정합성, RPS 주장 미해당
 - `운영 게이트`: `P4` T1–T3 sizing-envelope, 운영 검증 전 목표
+
+## 9. 2026-12-08 최근 실험 보강
+
+- 감사 대상: 2026-12-07~08 추가 실험 15개
+- 정본: [traffic-assumptions-2026-12.md](../03-experiments/traffic-assumptions-2026-12.md)
+- 원칙: 기존 수치 변경 0건, S/P와 공식만 추가
+
+| 문서 | S/P | offered / window | 판정 | 공식 |
+|---|---|---|---|---|
+| EXP-134 | S0/P0 | N=20 events | duplicate 0 vs 5 | `duplicate = effects - unique` |
+| EXP-155 | S2/P2 | 20 wf/s × 50s × 3 | lost 0, first-delivery 0 | `K = rate × duration` |
+| EXP-156 | S3/P2 | 2,000/s × 60s | 3/4 미달 | `completion = completed/offered` |
+| EXP-157 | S3/P2 | 2,000/s × 60s | JFR 분포 | `CPU headroom = 300 - 320.2` |
+| EXP-158 auth | S3/P2 | 2,000/s × 60s | 개선 0 | `diff = ON/OFF - 1` |
+| EXP-158 priority | S3/P1 | 4/20 VU × 10s | LOW shed 73.0% | `shed_ratio = shed/requests` |
+| EXP-159 OpenAI | S0/P0 | 2 calls | 계약/failover 통과 | `failover = 2.565s` |
+| EXP-159 global | S3/P2 | 12 VU × 15s | shed 24.6% | `shed_ratio = 3,203/13,035` |
+| EXP-160 cell | S2/P2 | 20/s × 20s | A p95 4ms | `offered = 20×20` |
+| EXP-161 catalog | S1/P2 | 30/s × 30s | p95 16.3ms | `DB QPS = 30×(1-0.841)` |
+| EXP-161 Kafka HA | S0/P0 | 1 event | broker 1대 손실 | `min ISR = 2` |
+| EXP-162 Sentinel | S0/P0 | failover 1회 | 역할 전환 | `quorum = 2` |
+| EXP-162 capacity | S1/P2 | 30/s model | 산식 검산 | `L = λ×W` |
+| EXP-163 Redis app | S3/P2 | 100/s × 60s | closed 92.6% | `availability = admitted/requests` |
+| EXP-164 JFR | S3/P2 | 300/s × 60s | drop 0 | `offered = 300×60` |
+
+- 위 15개는 기능·장애 실험과 read path 실험 혼합; `S0/P0`는 용량 주장 미해당
+- 번호 중복 158/159/161/162는 파일 rename 전까지 `traffic-assumptions` 표의 구분자 사용
+- 새 실험은 이 표에 행을 추가한 뒤 본문 작성

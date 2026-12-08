@@ -1,5 +1,7 @@
 # EXP-159: 2-replica global load shedding
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 ## 질문
 
 - 두 application replica가 하나의 Redis global budget을 공유하는가
