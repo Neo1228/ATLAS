@@ -817,6 +817,42 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     @Test
+    void locationCancellationHttpEndpointRefundsAndRestoresTheOrderLocation() throws Exception {
+        Fixture fixture = paidOrder(3, 3, 200);
+        UUID locationId = jdbc.queryForObject(
+                "SELECT fulfillment_location_id FROM purchase_order WHERE order_id = ?", UUID.class,
+                fixture.orderId());
+        String body = """
+                {"items":[{"orderItemId":"%s","quantity":1,"fulfillmentLocationId":"%s"}]}
+                """.formatted(fixture.orderItemId(), locationId);
+
+        mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/cancellations",
+                        fixture.sellerId(), fixture.orderId())
+                        .header("Idempotency-Key", "http-location-cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refundAmountWon").value(200))
+                .andExpect(jsonPath("$.paymentStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.status").value("PARTIALLY_RECORDED"));
+
+        assertStock(fixture, 1, 2);
+        assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT fulfillment_location_id FROM order_refund_request_item WHERE refund_id = "
+                        + "(SELECT refund_id FROM order_refund_request WHERE order_id = ?)",
+                UUID.class, fixture.orderId())).isEqualTo(locationId);
+
+        mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/cancellations",
+                        fixture.sellerId(), fixture.orderId())
+                        .header("Idempotency-Key", "http-location-cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk());
+        assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
+    }
+
+    @Test
     void sellerRefundHttpEndpointsExposeLocalRefundAndAggregateStatus() throws Exception {
         Fixture fixture = paidOrder(3, 3, 200);
         String refundBody = """

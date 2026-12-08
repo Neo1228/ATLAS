@@ -3,6 +3,7 @@ package com.atlas.order.repository;
 import com.atlas.order.persistence.projection.ClaimCompensationRow;
 import com.atlas.order.persistence.projection.RefundHeader;
 import com.atlas.order.persistence.projection.RefundItem;
+import com.atlas.order.persistence.projection.RefundItemLocation;
 import com.atlas.order.persistence.projection.RefundRecord;
 import com.atlas.order.persistence.projection.RefundSummary;
 import com.atlas.order.model.OrderRefundStatus;
@@ -277,10 +278,15 @@ public class OrderRefundRepository {
     }
 
     public void insertRequestItem(UUID refundId, UUID orderItemId, int quantity) {
+        insertRequestItem(refundId, orderItemId, quantity, null);
+    }
+
+    public void insertRequestItem(UUID refundId, UUID orderItemId, int quantity, UUID fulfillmentLocationId) {
         jdbc.update("""
-                INSERT INTO order_refund_request_item (refund_id, order_item_id, quantity)
-                VALUES (?, ?, ?)
-                """, refundId, orderItemId, quantity);
+                INSERT INTO order_refund_request_item
+                    (refund_id, order_item_id, quantity, fulfillment_location_id)
+                VALUES (?, ?, ?, ?)
+                """, refundId, orderItemId, quantity, fulfillmentLocationId);
     }
 
     public void upsertSummary(UUID orderId, UUID sellerId, long recordedAmountWon,
@@ -356,6 +362,45 @@ public class OrderRefundRepository {
             return statement;
         }, resultSet -> resultSet.next() ? resultSet.getLong(1) : 0L);
         return held == null ? 0 : held;
+    }
+
+    /** 해당 주문에서 이미 예약·완료된 location별 취소 수량. FAILED 요청은 재시도를 위해 제외한다. */
+    public Map<UUID, Map<UUID, Integer>> reservedLocationQuantities(UUID orderId) {
+        return jdbc.query("""
+                SELECT item.order_item_id, item.fulfillment_location_id, SUM(item.quantity) AS quantity
+                FROM order_refund_request request
+                JOIN order_refund_request_item item ON item.refund_id = request.refund_id
+                WHERE request.order_id = ?
+                  AND request.payment_refund_status <> 'FAILED'
+                  AND item.fulfillment_location_id IS NOT NULL
+                GROUP BY item.order_item_id, item.fulfillment_location_id
+                """, resultSet -> {
+            Map<UUID, Map<UUID, Integer>> quantities = new HashMap<>();
+            while (resultSet.next()) {
+                quantities.computeIfAbsent(resultSet.getObject("order_item_id", UUID.class),
+                                ignored -> new HashMap<>())
+                        .put(resultSet.getObject("fulfillment_location_id", UUID.class),
+                                Math.toIntExact(resultSet.getLong("quantity")));
+            }
+            return quantities;
+        }, orderId);
+    }
+
+    public List<RefundItemLocation> findLocationsByRefundId(UUID refundId) {
+        return jdbc.query("""
+                SELECT order_item_id, quantity, fulfillment_location_id
+                FROM order_refund_request_item
+                WHERE refund_id = ? AND fulfillment_location_id IS NOT NULL
+                ORDER BY order_item_id
+                """, resultSet -> {
+            List<RefundItemLocation> items = new ArrayList<>();
+            while (resultSet.next()) {
+                items.add(new RefundItemLocation(resultSet.getObject("order_item_id", UUID.class),
+                        resultSet.getInt("quantity"),
+                        resultSet.getObject("fulfillment_location_id", UUID.class)));
+            }
+            return List.copyOf(items);
+        }, refundId);
     }
 
     private List<RefundItem> findItems(UUID refundId) {
