@@ -1906,3 +1906,23 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 - 다중 호스트, 실제 네트워크: `설계상 제외`, 같은 호스트 container와 Toxiproxy 결과만 근거
 - SyncRep, off-host drill: `운영 게이트`, 측정 승인, 원격 target, 비용 승인 전 실행 금지
 - breaker 복구 동작 등 확인 전 항목: `가정`, 확인 run 전 운영 판단 근거로 사용 금지
+
+## 용량 산식 적용
+
+- 기준: [ADR-0160](02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md), [capacity-profiles.md](01-requirements/capacity-profiles.md)
+- 계산기: `python3 load-tests/capacity-model.py --offered <rps> --p95-ms <ms> [--hit-ratio <0..1>]`
+- 입력 누락 값은 `null`; 임의 기본값을 넣지 0건
+
+| 신호 | 확인 | 판정 |
+|---|---|---|
+| Little's law | `L = offered × p95_s` | VU와 pool 상한 비교 |
+| DB QPS | `offered × (1 - hit_ratio)` | pool hold time과 함께 |
+| Redis ops | hit/miss 경로별 ops | Redis CPU와 timeout |
+| Kafka bytes | events × event bytes | partition 목표와 비교 |
+| instance 수 | offered / measured per instance | CPU, p99, drop 함께 |
+
+- cache hit는 DB read 0건이지만 version read는 남는
+- p95가 SLO를 넘으면 capacity가 미해당; drop과 error를 함께 본
+- instance 증설은 단일 row lock, 단일 Redis key, 단일 pool 병목을 풀지 0건
+- provider call latency를 DB hold time에 넣지 0건
+- saga 단계는 로컬 transaction, provider call, 보상, 복구 worker를 모두 기록
