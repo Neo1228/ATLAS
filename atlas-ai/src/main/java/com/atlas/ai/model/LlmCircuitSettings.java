@@ -1,4 +1,4 @@
-package com.atlas.ai.service;
+package com.atlas.ai.model;
 
 import java.time.Duration;
 

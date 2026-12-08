@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.atlas.ai.dto.request.ChatCompletionRequest;
 import com.atlas.ai.dto.response.ChatCompletionResponse;
 import com.atlas.ai.exception.LlmException;
-import com.atlas.ai.service.LlmCircuitSettings;
+import com.atlas.ai.model.LlmCircuitSettings;
 import com.atlas.ai.service.LlmProviderObserver;
 import com.atlas.ai.provider.OpenAiChatClient;
 import java.io.IOException;
