@@ -307,6 +307,27 @@ public class SettlementPayoutServiceImpl implements SettlementPayoutService {
     }
 
     @Override
+    public PayoutResponse.SellerPayout requireRequestedForDispatch(UUID payoutId) {
+        PayoutResponse.SellerPayout payout = requirePayout(payoutId);
+        if (payout.state() == SettlementPayoutState.APPROVED) {
+            throw conflict("Approved payout has no durable provider intent and requires operator review");
+        }
+        if (payout.state() != SettlementPayoutState.REQUESTED) {
+            throw conflict("Only a requested payout can be approved for provider dispatch");
+        }
+        return payout;
+    }
+
+    @Override
+    public PayoutResponse.SellerPayout requireApprovedForReplay(UUID payoutId) {
+        PayoutResponse.SellerPayout payout = requirePayout(payoutId);
+        if (payout.state() != SettlementPayoutState.APPROVED) {
+            throw conflict("Payout approval is already terminal or in provider reconciliation");
+        }
+        return payout;
+    }
+
+    @Override
     public PayoutResponse.SellerPayout findForSeller(UUID sellerId, UUID payoutId) {
         if (sellerId == null || payoutId == null) throw invalid("Seller and payout are required");
         PayoutResponse.SellerPayout payout = requirePayout(payoutId);

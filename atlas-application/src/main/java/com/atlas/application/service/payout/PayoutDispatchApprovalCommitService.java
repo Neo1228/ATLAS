@@ -85,9 +85,7 @@ public class PayoutDispatchApprovalCommitService {
     public PayoutResponse.SellerPayout replay(UUID payoutId, String idempotencyKey, String actor, String reason) {
         PayoutResponse.SellerPayout payout = payouts.find(payoutId);
         if (actions.matches(payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_APPROVED, actor, reason)) return payout;
-        if (payout.state() != SettlementPayoutState.APPROVED) {
-            throw conflict("Payout approval is already terminal or in provider reconciliation");
-        }
+        payout = payouts.requireApprovedForReplay(payoutId);
         recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_APPROVAL_REPLAYED, actor, reason);
         return payout;
     }

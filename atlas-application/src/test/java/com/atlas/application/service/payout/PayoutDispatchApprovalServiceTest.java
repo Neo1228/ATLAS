@@ -33,6 +33,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -46,6 +47,23 @@ class PayoutDispatchApprovalServiceTest {
     private final PayoutRecipientCipher cipher = new PayoutRecipientCipher(KEY);
     private final PayoutDispatchApprovalService service = new PayoutDispatchApprovalService(
             payouts, profiles, exchangeRates, new PayoutFxServiceImpl(), cipher, dispatches, committer);
+
+    @BeforeEach
+    void requestedDispatchValidationDelegatesToPayoutFacts() {
+        when(payouts.requireRequestedForDispatch(any())).thenAnswer(invocation -> {
+            PayoutResponse.SellerPayout payout = payouts.find(invocation.getArgument(0));
+            if (payout == null) throw new SettlementException(SettlementException.Code.NOT_FOUND, "Payout not found");
+            if (payout.state() == SettlementPayoutState.APPROVED) {
+                throw new SettlementException(SettlementException.Code.CONFLICT,
+                        "Approved payout has no durable provider intent and requires operator review");
+            }
+            if (payout.state() != SettlementPayoutState.REQUESTED) {
+                throw new SettlementException(SettlementException.Code.CONFLICT,
+                        "Only a requested payout can be approved for provider dispatch");
+            }
+            return payout;
+        });
+    }
 
     @Test
     void freezesVerifiedRecipientFxAndStableProviderIdentifiersInOutboxPlan() {

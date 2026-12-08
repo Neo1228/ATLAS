@@ -83,6 +83,17 @@ class PayoutDispatchApprovalCommitServiceTest {
             }
             return payout;
         });
+
+        when(payouts.requireApprovedForReplay(any())).thenAnswer(invocation -> {
+            PayoutResponse.SellerPayout payout = payouts.find(invocation.getArgument(0));
+            if (payout == null) throw new SettlementException(SettlementException.Code.NOT_FOUND, "Payout not found");
+            if (payout.state() != SettlementPayoutState.APPROVED) {
+                throw new SettlementException(SettlementException.Code.CONFLICT,
+                        "Payout approval is already terminal or in provider reconciliation");
+            }
+            return payout;
+        });
+
     }
 
     @Test
