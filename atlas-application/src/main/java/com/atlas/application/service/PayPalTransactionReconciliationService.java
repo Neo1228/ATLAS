@@ -3,7 +3,7 @@ package com.atlas.application.service;
 import com.atlas.payment.dto.response.PayPalReportMatchResponse;
 import com.atlas.payment.provider.PayPalReconciliationProvider;
 import com.atlas.payment.provider.paypal.PayPalTransactionPage;
-import com.atlas.payment.service.PayPalReportMatchQuery;
+import com.atlas.payment.service.PayPalReportMatchQueryService;
 import com.atlas.settlement.service.SettlementReconciliationQuery;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -25,11 +25,11 @@ public class PayPalTransactionReconciliationService {
     private static final int MAX_PAGES = 1_000;
 
     private final PayPalReconciliationProvider paypal;
-    private final PayPalReportMatchQuery paymentFacts;
+    private final PayPalReportMatchQueryService paymentFacts;
     private final SettlementReconciliationQuery settlementFacts;
 
     public PayPalTransactionReconciliationService(PayPalReconciliationProvider paypal,
-            PayPalReportMatchQuery paymentFacts, SettlementReconciliationQuery settlementFacts) {
+            PayPalReportMatchQueryService paymentFacts, SettlementReconciliationQuery settlementFacts) {
         this.paypal = Objects.requireNonNull(paypal);
         this.paymentFacts = Objects.requireNonNull(paymentFacts);
         this.settlementFacts = Objects.requireNonNull(settlementFacts);
