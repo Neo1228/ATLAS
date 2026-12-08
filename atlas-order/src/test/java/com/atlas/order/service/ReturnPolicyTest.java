@@ -1,5 +1,7 @@
 package com.atlas.order.service;
 
+import com.atlas.order.model.ReturnPolicy;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
