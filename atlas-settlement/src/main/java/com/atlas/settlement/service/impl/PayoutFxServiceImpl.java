@@ -1,6 +1,6 @@
 package com.atlas.settlement.service.impl;
 
-import com.atlas.settlement.service.PayoutFx;
+import com.atlas.settlement.service.PayoutFxService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 
 /** Payout FX 계산을 settlement 계약으로 제공합니다. */
 @Component
-public class PayoutFxServiceImpl implements PayoutFx {
+public class PayoutFxServiceImpl implements PayoutFxService {
     private static final int RATE_SCALE = 8;
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal MAX_ROUNDING_RATIO = new BigDecimal("0.01");

@@ -2,7 +2,7 @@ package com.atlas.application.controller.settlement;
 
 import com.atlas.application.dto.request.SettlementHttpRequest;
 import com.atlas.settlement.dto.response.PayoutResponse;
-import com.atlas.application.service.payout.PayoutManualOperatorService;
+import com.atlas.settlement.service.PayoutManualOperatorService;
 import jakarta.validation.Valid;
 import java.security.Principal;
 import java.util.UUID;

@@ -7,8 +7,8 @@ import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchStore;
-import com.atlas.settlement.service.PayoutManualOperator;
-import com.atlas.settlement.service.PayoutFx;
+import com.atlas.settlement.service.PayoutManualOperatorService;
+import com.atlas.settlement.service.PayoutFxService;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.time.Clock;
@@ -21,15 +21,15 @@ import org.springframework.util.StringUtils;
 
 /** Explicitly audited manual path for ineligible profiles and legacy payouts; never dispatches PayPal. */
 @Service
-public class PayoutManualOperatorServiceImpl implements PayoutManualOperator {
+public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorService {
     private final SettlementPayoutService payouts;
-    private final PayoutFx conversions;
+    private final PayoutFxService conversions;
     private final PayoutDispatchStore dispatches;
     private final PayoutOperatorActionStore actions;
     private final Clock clock;
 
     public PayoutManualOperatorServiceImpl(SettlementPayoutService payouts, PayoutDispatchStore dispatches,
-            PayoutOperatorActionStore actions, PayoutFx conversions, Clock clock) {
+            PayoutOperatorActionStore actions, PayoutFxService conversions, Clock clock) {
         this.payouts = Objects.requireNonNull(payouts);
         this.dispatches = Objects.requireNonNull(dispatches);
         this.actions = Objects.requireNonNull(actions);
@@ -122,7 +122,7 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperator {
     @Transactional
     @Override
     public PayoutResponse.SellerPayout resolveProviderReview(UUID payoutId, String idempotencyKey,
-            String actor, PayoutManualOperator.ProviderResolution request) {
+            String actor, PayoutManualOperatorService.ProviderResolution request) {
         if (request == null) throw invalid("Provider resolution evidence is required");
         validate(payoutId, idempotencyKey, actor, request.evidenceReference());
         PayoutDispatchRecord record = dispatches.find(payoutId)
@@ -133,12 +133,12 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperator {
                 && !request.providerItemId().matches("[A-Za-z0-9_-]{1,128}"))) {
             throw invalid("Provider evidence identifiers are invalid");
         }
-        if (request.outcome() == PayoutManualOperator.ProviderResolution.Outcome.NOT_PAID
+        if (request.outcome() == PayoutManualOperatorService.ProviderResolution.Outcome.NOT_PAID
                 && (request.providerAmountMinor() != null || !"USD".equals(request.providerCurrency())
                 || !Long.valueOf(0).equals(request.providerFeeMinor()))) {
             throw invalid("No-transfer resolution requires explicit zero-fee USD evidence");
         }
-        boolean paid = request.outcome() == PayoutManualOperator.ProviderResolution.Outcome.PAID;
+        boolean paid = request.outcome() == PayoutManualOperatorService.ProviderResolution.Outcome.PAID;
         PayoutOperatorActionType action = paid
                 ? PayoutOperatorActionType.PROVIDER_REVIEW_PAID : PayoutOperatorActionType.PROVIDER_REVIEW_NOT_PAID;
         PayoutResponse.SellerPayout payout = payouts.find(payoutId);
@@ -220,7 +220,7 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperator {
     }
 
     private static void validatePaidProviderFacts(PayoutDispatchRecord record,
-            PayoutManualOperator.ProviderResolution request) {
+            PayoutManualOperatorService.ProviderResolution request) {
         if (request.providerAmountMinor() == null || request.providerFeeMinor() == null
                 || request.providerBatchId() == null || request.providerItemId() == null
                 || request.providerFeeMinor() < 0

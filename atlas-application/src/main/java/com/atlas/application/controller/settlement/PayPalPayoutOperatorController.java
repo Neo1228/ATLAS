@@ -4,7 +4,7 @@ import com.atlas.application.dto.response.SettlementHttpResponse;
 import com.atlas.application.dto.request.SettlementHttpRequest;
 import com.atlas.settlement.dto.response.PayoutResponse;
 import com.atlas.application.service.payout.PayoutDispatchApprovalService;
-import com.atlas.application.service.payout.PayoutManualOperatorService;
+import com.atlas.settlement.service.PayoutManualOperatorService;
 import jakarta.validation.Valid;
 import java.security.Principal;
 import java.util.UUID;
@@ -79,8 +79,15 @@ public class PayPalPayoutOperatorController {
     public PayoutResponse.SellerPayout resolveProviderReview(@PathVariable UUID payoutId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody SettlementHttpRequest.PayoutProviderResolution request, Principal principal) {
+        PayoutManualOperatorService.ProviderResolution.Outcome outcome = request.outcome()
+                == SettlementHttpRequest.ProviderOutcome.PAID
+                ? PayoutManualOperatorService.ProviderResolution.Outcome.PAID
+                : PayoutManualOperatorService.ProviderResolution.Outcome.NOT_PAID;
         return manualPayouts.resolveProviderReview(payoutId, idempotencyKey,
-                principal == null ? null : principal.getName(), request);
+                principal == null ? null : principal.getName(),
+                new PayoutManualOperatorService.ProviderResolution(outcome, request.evidenceReference(),
+                        request.providerBatchId(), request.providerItemId(), request.providerAmountMinor(),
+                        request.providerCurrency(), request.providerFeeMinor()));
     }
     /** Audited KRW/manual fallback for countries and recipients not enabled for automatic PayPal Payouts. */
     @PostMapping("/{payoutId}/manual-approve")
