@@ -54,14 +54,7 @@ public class PayoutDispatchApprovalService {
         if (dispatches.find(payoutId).isPresent()) {
             return committer.replay(payoutId, idempotencyKey, actor, reason.trim());
         }
-        PayoutResponse.SellerPayout payout = payouts.find(payoutId);
-        if (payout.state() != SettlementPayoutState.REQUESTED
-                && payout.state() != SettlementPayoutState.APPROVED) {
-            throw conflict("Only a requested payout can be approved for provider dispatch");
-        }
-        if (payout.state() == SettlementPayoutState.APPROVED) {
-            throw conflict("Approved payout has no durable provider intent and requires operator review");
-        }
+        PayoutResponse.SellerPayout payout = payouts.requireRequestedForDispatch(payoutId);
         SellerPayoutProfileService.ActiveRecipient recipient = profiles.requireActiveRecipient(payout.sellerId());
         if (!"USD".equals(recipient.currency())) throw conflict("Only USD payout profiles can be dispatched");
         FxResponse.ExchangeRateQuote quote = exchangeRates.latestUsdKrwRate();

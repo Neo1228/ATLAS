@@ -66,6 +66,12 @@ public interface SettlementPayoutService {
     /** 승인 준비 중 바뀐 payout을 provider plan과 비교해 거절한다. */
     PayoutResponse.SellerPayout requireApprovalCandidate(UUID payoutId, long expectedAmountWon, UUID expectedSellerId);
 
+    /** provider dispatch를 준비할 수 있는 REQUESTED payout만 반환한다. */
+    PayoutResponse.SellerPayout requireRequestedForDispatch(UUID payoutId);
+
+    /** 승인 재전송을 허용할 APPROVED payout만 반환한다. */
+    PayoutResponse.SellerPayout requireApprovedForReplay(UUID payoutId);
+
     /**
      * 판매자 소유 지급만 돌려준다.
      *
