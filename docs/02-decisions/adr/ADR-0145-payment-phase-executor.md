@@ -1,6 +1,6 @@
 # ADR-0145: Payment phase executor 분리
 
-- 상태: 채택
+- 상태: 철회, ADR-0150
 - 날짜: 2026-12-08
 - 관련:
   - [#1128](https://github.com/Neo1228/ATLAS/issues/1128)
