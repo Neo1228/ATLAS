@@ -2,7 +2,7 @@ package com.atlas.settlement.service.impl;
 
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
-import com.atlas.settlement.service.PayoutDispatchOutcome;
+import com.atlas.settlement.service.PayoutDispatchOutcomeService;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.time.Duration;
@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class PayoutDispatchOutcomeServiceImpl implements PayoutDispatchOutcome {
+public class PayoutDispatchOutcomeServiceImpl implements PayoutDispatchOutcomeService {
     private final PayoutDispatchStore repository;
     private final SettlementPayoutService payouts;
 

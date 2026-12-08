@@ -21,7 +21,7 @@ import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
-import com.atlas.settlement.service.PayoutDispatchAgePolicy;
+import com.atlas.settlement.service.PayoutDispatchAgePolicyService;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.impl.PayoutDispatchAgePolicyServiceImpl;
 import com.atlas.settlement.service.PayoutOperatorActionStore;

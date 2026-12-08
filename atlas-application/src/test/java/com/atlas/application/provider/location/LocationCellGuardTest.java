@@ -1,4 +1,4 @@
-package com.atlas.application.service.impl;
+package com.atlas.application.provider.location;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

@@ -153,10 +153,10 @@ class ModuleBoundaryTest {
     private static final Set<String> EXISTING_SERVICE_COLLABORATORS = Set.of(
             "AccessTokenService", "AccountEmailSenderImpl", "AccountMfaSecretProtector", "ActionTokenIssuer",
             "AuthAttemptLimiterImpl", "BuyerHoldLimits", "CheckoutIdempotencyKeys", "FxConversionService",
-            "GaugeSnapshot", "LocationAllocationPolicy", "LocationCellGuard", "OrderHistoryReader",
+            "GaugeSnapshot", "LocationAllocationPolicy", "OrderHistoryReader",
             "OwnerLockRegistry", "PayPalBalanceReportParserImpl", "PaymentPreconditions", "PaymentRefundWorkflow",
             "PaymentWebhookProcessor", "PrecheckStockAdmissionControl", "ProviderAdjustmentRecorder",
-            "RemoteLocationClient", "ReplyAmountGuard", "ReplyLanguageGuard", "ReservationEventBrokerPublisher",
+            "ReplyAmountGuard", "ReplyLanguageGuard", "ReservationEventBrokerPublisher",
             "ReservationRequestNormalizer", "ReservationWorkflowPolicy", "ReservationWorkflowProcessor",
             "ReservationWorkflowResponses", "ReturnRecommendationReviewLlmImpl", "SellerAccountStandingImpl",
             "SettlementPolicy", "SettlementReconciliationQueryImpl", "ShoppingTools", "StockAdmissionGate");

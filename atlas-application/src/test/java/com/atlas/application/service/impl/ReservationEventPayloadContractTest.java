@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
 import com.atlas.order.dto.response.ReservationWorkflowResponse.ReservationEvent;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;

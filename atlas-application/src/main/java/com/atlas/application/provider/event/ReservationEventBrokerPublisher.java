@@ -1,4 +1,4 @@
-package com.atlas.application.service.impl;
+package com.atlas.application.provider.event;
 
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.order.service.ReservationEventPublisher;

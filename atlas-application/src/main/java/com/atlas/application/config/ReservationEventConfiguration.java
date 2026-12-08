@@ -1,6 +1,6 @@
 package com.atlas.application.config;
 
-import com.atlas.application.service.impl.ReservationEventBrokerPublisher;
+import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;

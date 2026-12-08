@@ -1,7 +1,7 @@
 package com.atlas.settlement.service.impl;
 
 import com.atlas.settlement.model.PayoutDispatchRecord;
-import com.atlas.settlement.service.PayoutDispatchAgePolicy;
+import com.atlas.settlement.service.PayoutDispatchAgePolicyService;
 import java.time.Duration;
 import java.time.Instant;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 
 /** ADR-0118의 배치 대기, unknown handoff, 보류 전 나이 한도를 계산한다. */
 @Component
-public class PayoutDispatchAgePolicyServiceImpl implements PayoutDispatchAgePolicy {
+public class PayoutDispatchAgePolicyServiceImpl implements PayoutDispatchAgePolicyService {
     private final Duration maxUnknownAge;
     private final Duration maxWaitingAge;
     private final Duration maxHoldAge;

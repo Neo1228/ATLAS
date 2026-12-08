@@ -13,7 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
-import com.atlas.settlement.service.PayoutDispatchOutcome;
+import com.atlas.settlement.service.PayoutDispatchOutcomeService;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.math.BigDecimal;
@@ -29,7 +29,7 @@ class PayoutDispatchOutcomeServiceImplTest {
     private static final Duration DELAY = Duration.ofMinutes(5);
     private final PayoutDispatchStore dispatches = mock(PayoutDispatchStore.class);
     private final SettlementPayoutService payouts = mock(SettlementPayoutService.class);
-    private final PayoutDispatchOutcome service = new PayoutDispatchOutcomeServiceImpl(dispatches, payouts);
+    private final PayoutDispatchOutcomeService service = new PayoutDispatchOutcomeServiceImpl(dispatches, payouts);
     private final UUID payoutId = UUID.randomUUID();
 
     @Test

@@ -4,7 +4,7 @@ import com.atlas.settlement.model.PayoutDispatchRecord;
 import java.time.Duration;
 
 /** Provider 결과를 payout dispatch 상태 전이와 settlement 반영으로 연결한다. */
-public interface PayoutDispatchOutcome {
+public interface PayoutDispatchOutcomeService {
     boolean complete(PayoutDispatchRecord record, String batchId, String batchStatus, String itemId,
             String itemStatus, long feeMinor, long feeWon);
 
