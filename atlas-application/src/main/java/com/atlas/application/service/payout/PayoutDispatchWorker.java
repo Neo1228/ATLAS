@@ -11,6 +11,7 @@ import com.atlas.settlement.dto.response.PayoutResponse;
 import com.atlas.settlement.model.PayoutDispatchMetrics;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.SettlementPayoutState;
+import com.atlas.settlement.service.PayoutDispatchAgePolicy;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutFx;
 import com.atlas.settlement.service.SettlementPayoutService;
@@ -53,12 +54,12 @@ public class PayoutDispatchWorker {
     private final AtomicReference<PayoutDispatchMetrics> metricSnapshot;
     private final int batchSize;
     private final Duration leaseDuration, holdRecheckMaxInterval;
-    private final PayoutDispatchAgeLimits ageLimits;
+    private final PayoutDispatchAgePolicy ageLimits;
     private final int maxAttempts;
 
     public PayoutDispatchWorker(PayoutDispatchStore repository, PayoutDispatchOutcomeService outcomes,
             SettlementPayoutService payouts, PayPalPayoutsProvider provider, PayoutRecipientCipher cipher,
-            PayoutFx conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgeLimits ageLimits,
+            PayoutFx conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgePolicy ageLimits,
             Clock clock, MeterRegistry metrics,
             @Value("${atlas.payment.paypal.payouts.worker.batch-size:1}") int batchSize,
             @Value("${atlas.payment.paypal.payouts.worker.lease-duration:PT60S}") Duration leaseDuration,
