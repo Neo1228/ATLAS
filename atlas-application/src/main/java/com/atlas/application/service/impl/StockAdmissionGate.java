@@ -6,9 +6,12 @@ import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.StockAdmissionControl;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisCommandTimeoutException;
+import io.lettuce.core.RedisURI;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.SetArgs;
+import io.lettuce.core.codec.StringCodec;
 import io.lettuce.core.api.StatefulRedisConnection;
+import io.lettuce.core.masterreplica.MasterReplica;
 import io.lettuce.core.api.sync.RedisCommands;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -22,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -33,7 +37,7 @@ import org.springframework.stereotype.Component;
  * 따라서 Redis가 비거나 틀려도 최악은 일시적인 오거절 또는 통과이며, 초과 예약은 location의 조건부 UPDATE가 막는다.
  * Redis 오류는 기본적으로 503/retry로 거절한다(fail-closed). fail-open을 명시하면 기존 PostgreSQL 경로로 통과한다.
  *
- * <p>단일 Redis 노드를 전제로 한다. 여러 key를 한 스크립트에서 다루므로 cluster에서는 hash tag 설계가 필요하다.
+ * <p>단일 Redis 노드와 Sentinel upstream을 지원한다. 여러 key를 한 스크립트에서 다루므로 cluster에서는 hash tag 설계가 필요하다.
  */
 @Component
 @ConditionalOnProperty(name = "atlas.order-inventory-reservation.admission-gate.enabled", havingValue = "true")
@@ -96,6 +100,7 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
 
     private final LocationClient inventory;
     private final RedisClient client;
+    private final RedisURI redisUri;
     private volatile StatefulRedisConnection<String, String> connection;
     private final long decisionTtlMillis;
     private final long stockTtlMillis;
@@ -122,12 +127,25 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
     private volatile boolean breakerOpen;
     private final AtomicBoolean halfOpenProbe = new AtomicBoolean(false);
 
+    @Autowired
     public StockAdmissionGate(LocationClient inventory, MeterRegistry meters,
-            RedisClient client,
+            RedisClient client, RedisURI admissionGateRedisUri,
             @Value("${atlas.order-inventory-reservation.admission-gate.stock-ttl:PT5S}") Duration stockTtl,
             @Value("${atlas.order-inventory-reservation.admission-gate.decision-ttl:PT10M}") Duration decisionTtl,
             @Value("${atlas.order-inventory-reservation.admission-gate.breaker-cooldown:PT2S}") Duration breakerCooldown,
             @Value("${atlas.order-inventory-reservation.admission-gate.fail-open:false}") boolean failOpenOnUnavailable) {
+        this(inventory, meters, client, stockTtl, decisionTtl, breakerCooldown, failOpenOnUnavailable,
+                admissionGateRedisUri);
+    }
+
+    /** 테스트와 단일 노드 구성용. sentinel URI가 없으면 기존 standalone 연결을 쓴다. */
+    public StockAdmissionGate(LocationClient inventory, MeterRegistry meters, RedisClient client,
+            Duration stockTtl, Duration decisionTtl, Duration breakerCooldown, boolean failOpenOnUnavailable) {
+        this(inventory, meters, client, stockTtl, decisionTtl, breakerCooldown, failOpenOnUnavailable, null);
+    }
+
+    private StockAdmissionGate(LocationClient inventory, MeterRegistry meters, RedisClient client, Duration stockTtl,
+            Duration decisionTtl, Duration breakerCooldown, boolean failOpenOnUnavailable, RedisURI redisUri) {
         if (stockTtl.isZero() || stockTtl.isNegative() || decisionTtl.isZero() || decisionTtl.isNegative()) {
             throw new IllegalArgumentException("Admission gate TTLs must be positive");
         }
@@ -136,6 +154,7 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
         this.decisionTtlMillis = decisionTtl.toMillis();
         this.breakerCooldownNanos = breakerCooldown.toNanos();
         this.client = Objects.requireNonNull(client, "client");
+        this.redisUri = redisUri;
         this.admitted = Counter.builder("atlas.order.admission.gate").tag("result", "admitted").register(meters);
         this.rejected = Counter.builder("atlas.order.admission.gate").tag("result", "rejected").register(meters);
         this.failedOpen = Counter.builder("atlas.order.admission.gate").tag("result", "fail_open").register(meters);
@@ -267,7 +286,9 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
         if (current == null) {
             synchronized (this) {
                 if (connection == null) {
-                    connection = client.connect();
+                    connection = redisUri != null && redisUri.getSentinelMasterId() != null
+                            ? MasterReplica.connect(client, StringCodec.UTF8, redisUri)
+                            : client.connect();
                 }
                 current = connection;
             }

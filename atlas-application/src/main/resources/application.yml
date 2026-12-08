@@ -388,6 +388,12 @@ atlas:
     admission-gate:
       # gate 장애를 202 통과로 바꾸지 않고 503/retry로 거절한다. 명시적으로 true인 경우에만 fail-open.
       fail-open: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:false}
+      redis-uri: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_REDIS_URI:redis://localhost:6379}
+      # Sentinel을 쓰면 redis-uri는 인증·기본값 참고용이고, 실제 연결은 sentinel.nodes에서 찾는다.
+      sentinel:
+        enabled: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_ENABLED:false}
+        master-id: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_MASTER_ID:}
+        nodes: ${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_NODES:}
     status-read:
       max-pool-size: ${ATLAS_RESERVATION_STATUS_POOL_MAX:5}
       connection-timeout: PT1S
