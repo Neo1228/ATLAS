@@ -30,7 +30,8 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
   - 모든 manifest 규칙: 최소 한 table과 일치(stale rule 금지)
   - domain module: 다른 domain owner의 table read/write 금지. `platform`·`legacy`는 shared 예외
   - cross-module read 예외: 0건
-  - cross-module write: domain table 0건, `platform` append-only table은 shared 예외
+  - cross-module write: domain module 0건, `platform` append-only table은 shared 예외
+  - application write: 조립·유지보수 예외 3건만 허용, 나머지는 CI 실패
   - `atlas-application`: 조립 계층으로 모든 app table read 허용
 - scope가 다르면 같은 table 이름을 허용
 - 새 table을 추가하면 migration과 manifest를 같은 변경에서 수정
@@ -41,6 +42,16 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
 - `admission` 정리 query: application `AdmissionTombstonePurgeRepository`로 이동, `purchase_order` 참조
 - `payment` report 대사 query: application `PayPalReportMatchRepository`로 이동, `order_refund_request` 참조
 - domain module의 다른 domain table 직접 read 0건
+
+### application write 예외
+
+| table | 이유 |
+|---|---|
+| `admission_ticket` | order 참조 확인 tombstone purge, 두 table read·delete 한 transaction |
+| `payment_provider_reconciliation_checkpoint` | reconciliation worker lease·cursor, application scheduler 소유 |
+| `order_inventory_webhook_outbox` | webhook delivery dispatcher 상태, application scheduler 소유 |
+
+새 application write는 이 표와 `APPLICATION_WRITE_EXCEPTIONS`에 동시에 추가해야 통과한다.
 
 ## 결과
 
@@ -73,4 +84,4 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
 
 - `./gradlew :atlas-application:test --tests 'com.atlas.ModularDataOwnershipTest'`
 - migration table 95개(중복 `inventory_reservation` 2 scope 포함)와 manifest 일치
-- cross-module read 예외 0건, domain table write 0건
+- cross-module read 예외 0건, domain module write 0건, application maintenance write 3건
