@@ -28,7 +28,12 @@ public class PayPalWebhookRetryServiceImpl implements PayPalWebhookRetryService 
 
     @Override
     public WebhookRetryResponse.RetryPoll pollDue() {
-        WebhookRetryPollResult poll = retries.pollDue();
+        return pollDue(1);
+    }
+
+    @Override
+    public WebhookRetryResponse.RetryPoll pollDue(int batchSize) {
+        WebhookRetryPollResult poll = retries.pollDue(batchSize);
         return new WebhookRetryResponse.RetryPoll(poll.claimed().stream().map(PayPalWebhookRetryServiceImpl::toResponse).toList(),
                 poll.reapedCount());
     }
@@ -47,6 +52,11 @@ public class PayPalWebhookRetryServiceImpl implements PayPalWebhookRetryService 
     @Override
     public boolean reject(String eventId, int attempt, String leaseOwner, String reason) {
         return retries.reject(eventId, attempt, leaseOwner, reason);
+    }
+
+    @Override
+    public boolean defer(String eventId, int attempt, String leaseOwner, String reason) {
+        return retries.defer(eventId, attempt, leaseOwner, reason);
     }
 
     @Override

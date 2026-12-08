@@ -45,10 +45,17 @@ public class PayPalWebhookRetryRepository {
      * 하나의 SQL 문에서 원자적으로 처리합니다.
      */
     public List<ClaimedWebhookRetry> claimDue() {
-        return pollDue().claimed();
+        return pollDue(1).claimed();
     }
 
     public WebhookRetryPollResult pollDue() {
+        return pollDue(1);
+    }
+
+    public WebhookRetryPollResult pollDue(int batchSize) {
+        if (batchSize < 1 || batchSize > 1_000) {
+            throw new IllegalArgumentException("Webhook retry batch size must be 1..1000");
+        }
         // 마지막 시도의 worker가 중단되면 다시 claim할 수 없으므로 lease 만료 시 이력을 종결하고
         // queue 행을 EXHAUSTED로 전환합니다. 마이그레이션 이전 lease에는 기존 이력이 없습니다.
         int reapedCount = jdbc.queryForObject("""
@@ -88,7 +95,6 @@ public class PayPalWebhookRetryRepository {
 
         // batch 크기 1은 의도적입니다. 여러 행을 claim하도록 바꾸면 batch UUID를 공유하지 말고
         // 각 행마다 별도의 lease token을 생성해야 합니다.
-        String token = UUID.randomUUID().toString();
         List<ClaimedWebhookRetry> claimed = jdbc.query("""
                 WITH due AS MATERIALIZED (
                     SELECT event_id, attempt_count, lease_owner
@@ -97,7 +103,7 @@ public class PayPalWebhookRetryRepository {
                       AND next_attempt_at <= clock_timestamp()
                       AND (lease_until IS NULL OR lease_until <= clock_timestamp())
                     ORDER BY next_attempt_at, created_at, event_id
-                    LIMIT 1 FOR UPDATE SKIP LOCKED
+                    LIMIT ? FOR UPDATE SKIP LOCKED
                 ), finalized AS (
                     UPDATE paypal_webhook_retry_attempt_history h
                     SET outcome = 'LEASE_EXPIRED', finished_at = clock_timestamp()
@@ -107,7 +113,7 @@ public class PayPalWebhookRetryRepository {
                     RETURNING h.lease_token
                 ), claimed AS (
                     UPDATE paypal_webhook_retry r
-                    SET lease_owner = ?, lease_until = clock_timestamp() + (? * INTERVAL '1 second'),
+                    SET lease_owner = gen_random_uuid()::text, lease_until = clock_timestamp() + (? * INTERVAL '1 second'),
                         attempt_count = r.attempt_count + 1
                     FROM due d
                     WHERE r.event_id = d.event_id
@@ -126,7 +132,7 @@ public class PayPalWebhookRetryRepository {
                     RETURNING lease_token
                 )
                 SELECT c.* FROM claimed c JOIN history h ON h.lease_token = c.lease_owner
-                """, this::mapClaim, MAX_ATTEMPTS, token, LEASE_SECONDS);
+                """, this::mapClaim, MAX_ATTEMPTS, batchSize, LEASE_SECONDS);
         return new WebhookRetryPollResult(claimed, reapedCount);
     }
 
@@ -183,13 +189,47 @@ public class PayPalWebhookRetryRepository {
 
     /**
      * 같은 시각에 실패한 이벤트가 같은 시각에 다시 시도되면 공급자가 복구되는 순간 요청이 한꺼번에
-     * 몰린다. 지연을 [기본/2, 기본] 초 사이로 흩뜨려 재시도 시각을 분산한다. 최소 1초는 보장한다.
+     * 몰린다. full jitter로 지연을 [0, 기본] 초 사이에 흩뜨린다.
      *
      * @param randomBelow 0 이상 인자 미만의 정수를 돌려주는 난수 공급자
      */
     static int jitteredDelaySeconds(int baseSeconds, IntUnaryOperator randomBelow) {
-        int floor = Math.max(1, baseSeconds / 2);
-        return floor + randomBelow.applyAsInt(Math.max(1, baseSeconds - floor + 1));
+        int upper = Math.max(1, baseSeconds);
+        return randomBelow.applyAsInt(upper + 1);
+    }
+
+    /** retry budget이 소진되면 시도 횟수를 소모하지 않고 다음 window로 미룹니다. */
+    public boolean defer(String eventId, int attempt, String leaseOwner, String reason) {
+        String error = reason == null ? "Deferred by retry budget" : reason.substring(0, Math.min(1000, reason.length()));
+        Integer changed = jdbc.queryForObject("""
+                WITH locked AS MATERIALIZED (
+                    SELECT event_id, state, attempt_count, lease_owner, lease_until
+                    FROM paypal_webhook_retry WHERE event_id = ? FOR UPDATE
+                ), eligible AS MATERIALIZED (
+                    SELECT * FROM locked WHERE state = 'PENDING' AND attempt_count = ?
+                      AND lease_owner = ? AND lease_until > clock_timestamp()
+                ), finalized AS (
+                    UPDATE paypal_webhook_retry_attempt_history h
+                    SET outcome = 'TRANSIENT_ERROR', finished_at = clock_timestamp()
+                    FROM eligible e
+                    WHERE h.lease_token = e.lease_owner AND h.event_id = e.event_id
+                      AND h.attempt_number = e.attempt_count AND h.outcome = 'CLAIMED'
+                    RETURNING h.lease_token
+                ), deferred AS (
+                    UPDATE paypal_webhook_retry r
+                    SET attempt_count = GREATEST(e.attempt_count - 1, 0),
+                        next_attempt_at = clock_timestamp() + INTERVAL '1 second',
+                        last_error = ?, lease_owner = NULL, lease_until = NULL
+                    FROM eligible e
+                    WHERE r.event_id = e.event_id
+                      AND (EXISTS (SELECT 1 FROM finalized f WHERE f.lease_token = e.lease_owner)
+                           OR NOT EXISTS (SELECT 1 FROM paypal_webhook_retry_attempt_history h
+                                          WHERE h.lease_token = e.lease_owner AND h.event_id = e.event_id
+                                            AND h.attempt_number = e.attempt_count))
+                    RETURNING r.event_id
+                ) SELECT COUNT(*) FROM deferred
+                """, Integer.class, eventId, attempt, leaseOwner, error);
+        return changed != null && changed == 1;
     }
 
     /** 영구 거부 결과를 기록하며 다음 시도를 예약하지 않습니다. */
