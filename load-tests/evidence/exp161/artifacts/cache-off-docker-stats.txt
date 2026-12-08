@@ -1,0 +1,11 @@
+atlas-wt-1169-app-b-1 160.25% 388.3MiB / 7.738GiB
+atlas-wt-1169-app-a-1 170.21% 434.9MiB / 7.738GiB
+atlas-wt-1169-postgres-1 2.69% 288.8MiB / 7.738GiB
+atlas-wt-1169-redis-1 1.26% 3.688MiB / 7.738GiB
+aiops-redis-sentinel-3-1 0.51% 3.625MiB / 7.738GiB
+aiops-redis-sentinel-2-1 0.49% 3.621MiB / 7.738GiB
+aiops-redis-sentinel-1-1 0.55% 3.703MiB / 7.738GiB
+aiops-redis-replica-1 0.44% 5.613MiB / 7.738GiB
+aiops-postgres-exporter-1 0.00% 10MiB / 7.738GiB
+aiops-postgres-1 4.03% 87.56MiB / 7.738GiB
+aiops-redis-1 1.44% 4.98MiB / 7.738GiB

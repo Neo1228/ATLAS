@@ -16,11 +16,13 @@ import com.atlas.catalog.repository.ProductListingProjectionRepository;
 import com.atlas.catalog.repository.ProductRepository;
 import com.atlas.catalog.repository.SellerRepository;
 import com.atlas.catalog.repository.SellerSkuRepository;
+import com.atlas.catalog.service.CatalogReadCache;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.model.ProductStatus;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -35,6 +37,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +57,12 @@ public class ProductServiceImpl implements ProductService {
     private final InventoryService inventory;
     private final Clock clock;
     private final ProductListingProjectionRepository listingProjections;
+    private CatalogReadCache readCache = CatalogReadCache.noop();
+
+    @Autowired(required = false)
+    void setReadCache(CatalogReadCache readCache) {
+        this.readCache = readCache == null ? CatalogReadCache.noop() : readCache;
+    }
 
     @Override
     @Transactional
@@ -69,6 +78,7 @@ public class ProductServiceImpl implements ProductService {
         // 목록 읽기 모델을 같은 트랜잭션에서 갱신한다. 별도 배치로 미루면 목록이
         // 신규 상품을 놓치는 창이 생긴다.
         listingProjections.refresh(product.getProductId(), clock.instant());
+        readCache.invalidateAfterCommit();
         return toResponse(product, additionalCategoryIds, product.getChannelAvailability().entrySet().stream()
                 .filter(Map.Entry::getValue).map(Map.Entry::getKey).sorted().toList());
     }
@@ -90,6 +100,7 @@ public class ProductServiceImpl implements ProductService {
         categoryAssignments.deleteAllBySellerIdAndProductId(sellerId, productId);
         categoryAssignments.saveAll(toAssignments(sellerId, productId, additionalCategoryIds));
         listingProjections.refresh(productId, clock.instant());
+        readCache.invalidateAfterCommit();
         return toResponse(product, additionalCategoryIds, product.getChannelAvailability().entrySet().stream()
                 .filter(Map.Entry::getValue).map(Map.Entry::getKey).sorted().toList());
     }
@@ -105,6 +116,7 @@ public class ProductServiceImpl implements ProductService {
         // 먼저 flush 해야 방금 바꾼 값이 투영에 들어간다(측정으로 확인한 버그).
         Product saved = products.saveAndFlush(product);
         listingProjections.refresh(productId, clock.instant());
+        readCache.invalidateAfterCommit();
         return toResponse(saved);
     }
 
@@ -120,6 +132,7 @@ public class ProductServiceImpl implements ProductService {
         // 먼저 flush 해야 방금 바꾼 채널 상태가 투영에 들어간다.
         Product saved = products.saveAndFlush(product);
         listingProjections.refresh(productId, clock.instant());
+        readCache.invalidateAfterCommit();
         return toResponse(saved);
     }
 
@@ -139,6 +152,7 @@ public class ProductServiceImpl implements ProductService {
         SellerSku sku = sellerSkus.saveAndFlush(new SellerSku(sellerId, productId, request.skuId(),
                 request.priceWon(), clock.instant()));
         inventory.createInventoryPool(new InventoryRequest.CreateInventoryPool(sellerId, request.skuId(), request.initialStock()));
+        readCache.invalidateAfterCommit();
         return toResponse(product, sku, clock.instant());
     }
 
@@ -154,7 +168,9 @@ public class ProductServiceImpl implements ProductService {
             throw new CatalogException(Code.INVALID_REQUEST, "Regular price must exceed the sale price");
         }
         sku.updatePrice(priceWon);
-        return toResponse(product, sellerSkus.save(sku), clock.instant());
+        CatalogResponse.SellerSku response = toResponse(product, sellerSkus.save(sku), clock.instant());
+        readCache.invalidateAfterCommit();
+        return response;
     }
 
     @Override
@@ -171,7 +187,9 @@ public class ProductServiceImpl implements ProductService {
             throw new CatalogException(Code.INVALID_REQUEST, "Sale price must be below regular price");
         }
         sku.setSalePrice(salePriceWon, startsAt, endsAt);
-        return toResponse(product, sellerSkus.save(sku), clock.instant());
+        CatalogResponse.SellerSku response = toResponse(product, sellerSkus.save(sku), clock.instant());
+        readCache.invalidateAfterCommit();
+        return response;
     }
 
     @Override
@@ -183,7 +201,9 @@ public class ProductServiceImpl implements ProductService {
         Product product = requireOwnedProduct(sellerId, productId);
         SellerSku sku = requireOwnedSku(sellerId, productId, skuId);
         sku.clearSalePrice();
-        return toResponse(product, sellerSkus.save(sku), clock.instant());
+        CatalogResponse.SellerSku response = toResponse(product, sellerSkus.save(sku), clock.instant());
+        readCache.invalidateAfterCommit();
+        return response;
     }
 
     /**
@@ -302,9 +322,21 @@ public class ProductServiceImpl implements ProductService {
                 || minPriceWon != null && maxPriceWon != null && minPriceWon > maxPriceWon) {
             throw new CatalogException(Code.INVALID_REQUEST, "Invalid product price range");
         }
+        long version = readCache.version();
+        String cacheKey = searchCacheKey(version, text, minPriceWon, maxPriceWon, limit);
+        var cached = readCache.find(cacheKey);
+        if (cached.isPresent()) return cached.get();
         Instant asOf = clock.instant().truncatedTo(ChronoUnit.MICROS);
         List<Product> ranked = products.searchPublic(text, minPriceWon, maxPriceWon, asOf, limit);
-        return new CatalogResponse.ProductListingPage(ranked.isEmpty() ? List.of() : toListings(ranked, asOf), null);
+        var page = new CatalogResponse.ProductListingPage(ranked.isEmpty() ? List.of() : toListings(ranked, asOf), null);
+        readCache.put(cacheKey, page, readCache.ttl());
+        return page;
+    }
+
+    private static String searchCacheKey(long version, String text, Long minPriceWon, Long maxPriceWon, int limit) {
+        String query = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(text.getBytes(StandardCharsets.UTF_8));
+        return "catalog:search:v1:" + version + ":" + query + ":" + minPriceWon + ":" + maxPriceWon + ":" + limit;
     }
 
     /** 상품 한 묶음을 목록 응답으로 만든다. 순서는 입력 순서를 그대로 지킨다. */
