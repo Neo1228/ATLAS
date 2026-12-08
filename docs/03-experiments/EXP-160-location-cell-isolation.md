@@ -1,6 +1,6 @@
 # EXP-160: inventory-location cell 격리 A/B
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 req/s`, VU `VU 미기록: 20/s`, S/P `S2/P2`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 req/s`, VU `VU 미해당: 64 client threads`, S/P `S2/P2`
 
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 

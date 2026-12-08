@@ -1,6 +1,6 @@
 # EXP-142: 장기 트랜잭션 잔액 커서 정지
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `10 tx/s`, VU `VU 미기록: 10 tx/s`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `10 tx/s`, VU `VU 미해당: 3 SQL sessions`, S/P `-`
 
 - 상태: ✓ 완료
 - 60초, 120초 정지 동안 커서 전진 0, 꼬리가 커밋 항목 수만큼 1:1로 성장
