@@ -22,6 +22,7 @@ import com.atlas.settlement.service.PayoutDispatchAgePolicyService;
 import com.atlas.settlement.service.PayoutDispatchOutcomeService;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.impl.PayoutDispatchAgePolicyServiceImpl;
+import com.atlas.settlement.service.impl.PayoutDispatchResultServiceImpl;
 import com.atlas.settlement.service.impl.PayoutFxServiceImpl;
 import com.atlas.settlement.service.PayoutHoldCheck;
 import com.atlas.settlement.service.SettlementPayoutService;
@@ -55,7 +56,8 @@ class PayoutDispatchWorkerTest {
     private final AtomicBoolean sellerDisabled = new AtomicBoolean(false);
     private final PayoutHoldCheck hold = seller -> sellerDisabled.get()
             ? Optional.of("SELLER_ACCOUNT_DISABLED") : Optional.empty();
-    private final PayoutDispatchWorker worker = new PayoutDispatchWorker(repository, outcomes, payouts, provider,
+    private final PayoutDispatchWorker worker = new PayoutDispatchWorker(repository, outcomes,
+            new PayoutDispatchResultServiceImpl(outcomes, new PayoutFxServiceImpl()), payouts, provider,
             cipher, new PayoutFxServiceImpl(), List.of(hold),
             new PayoutDispatchAgePolicyServiceImpl(Duration.ofDays(29), Duration.ofDays(60), Duration.ofDays(60)),
             Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), 1, Duration.ofSeconds(60), 8,

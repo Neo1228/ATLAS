@@ -73,6 +73,15 @@
 - 동일 refundId/facts hold replay: 이후 생성 net-available payout 취소 배제
 - `recordRefund`: 기존 `RESERVED`/`POSTED` hold만 journal 전환, hold 없는 posting은 conflict 거부
 
+### 1.1 Provider 결과 판정 경계
+
+- `PayoutProviderResult`: PayPal batch/item 응답을 settlement 중립 값으로 변환
+- `PayoutDispatchResultService`: batch ID, sender ID, item 수, 환전, 금액, 수수료, 상태 분기 판정
+- application worker: provider 호출, raw 응답 변환, scheduler, metric만 유지
+- 전이 부수효과: `PayoutDispatchOutcome`과 `PayoutFx` 계약으로만 반영
+- 변경 이유: provider 결과 분기가 application에 남아 있으면 scheduler 변경이 settlement 규칙을 변경
+- 검증: `PayoutDispatchResultServiceImplTest`, `PayoutDispatchWorkerTest`
+
 ### 2. Durable dispatch와 idempotency
 
 - 기존 Seller payout request: 금액 caller 미지정, 현재 payable만 산출, seller-period/idempotency 제약 예약
