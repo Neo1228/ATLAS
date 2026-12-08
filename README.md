@@ -240,3 +240,5 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
   - [EXP-072](docs/03-experiments/EXP-072-kafka-outage-relay.md)
 
 - 전체 실험 RPS/TPS/VU 인벤토리: [traffic-scenario-inventory.md](docs/03-experiments/traffic-scenario-inventory.md)
+
+- 환불 내부 owner nested class 검증: `OrderRefundStructureTest`, `OrderRefundProviderAdjustmentTest`

@@ -61,3 +61,10 @@
 
 - 이 저장소의 [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md): 계층 패키지와 이름 규칙
 - [AGENTS.md](../../../AGENTS.md): Controller, Service, Repository 책임과 class 분리 원칙
+
+## Refund nested 적용
+
+- `OrderRefundServiceImpl`의 claim 보상, provider adjustment, 확정 원장 반영은 private static nested class 유지
+- top-level `*Service`/`*Applier` helper 생성 0건
+- `OrderRefundStructureTest`가 nested 4개의 private static과 top-level 부재 검증
+- 공개 API, transaction, idempotency, ledger 순서 변경 0건

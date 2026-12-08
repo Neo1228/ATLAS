@@ -170,7 +170,8 @@ class OrderRefundServiceImplLocationCancellationTest {
         when(refunds.completedRefundedQuantitiesByOrder(orderId)).thenReturn(Map.of(itemId, 3));
         when(refunds.findSummary(orderId)).thenReturn(Optional.empty());
 
-        ReflectionTestUtils.invokeMethod(service, "applyConfirmedRefund", record);
+        Object ledger = ReflectionTestUtils.getField(service, "refundLedger");
+        ReflectionTestUtils.invokeMethod(ledger, "apply", record);
 
         ArgumentCaptor<Map<UUID, Map<String, Integer>>> locations = ArgumentCaptor.forClass(Map.class);
         verify(restock).stageAtLocations(eq(refundId), eq(orderId), eq(workflowId), eq(sellerId),
