@@ -6,6 +6,7 @@ import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.StockAdmissionControl;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisCommandTimeoutException;
+import io.lettuce.core.RedisException;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.SetArgs;
@@ -202,6 +203,9 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             rejected.increment();
             return false;
         } catch (RuntimeException exception) {
+            if (exception instanceof RedisException && isSentinel()) {
+                resetConnection();
+            }
             breakerOpen = true;
             breakerOpenUntilNanos = System.nanoTime() + breakerCooldownNanos;
             LOGGER.warn("Admission gate unavailable; rejecting for {} ms: {}",
@@ -216,6 +220,21 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
     private void closeBreaker() {
         breakerOpen = false;
         breakerOpenUntilNanos = 0;
+    }
+
+    private boolean isSentinel() {
+        return redisUri != null && redisUri.getSentinelMasterId() != null;
+    }
+
+    /** Sentinel 전환 뒤 닫힌 연결을 버린다. 다음 half-open 시도가 새 primary를 찾는다. */
+    private void resetConnection() {
+        synchronized (this) {
+            StatefulRedisConnection<String, String> current = connection;
+            connection = null;
+            if (current != null) {
+                current.close();
+            }
+        }
     }
 
     @Override
@@ -239,6 +258,9 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             commands().eval(script, ScriptOutputType.INTEGER, new String[] {"atlas:adm:decision:" + admissionKey},
                     Long.toString(decisionTtlMillis));
         } catch (RuntimeException exception) {
+            if (exception instanceof RedisException && isSentinel()) {
+                resetConnection();
+            }
             breakerOpen = true;
             breakerOpenUntilNanos = System.nanoTime() + breakerCooldownNanos;
             LOGGER.warn("Admission gate settle failed: {}", exception.getClass().getSimpleName());
@@ -286,9 +308,14 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
         if (current == null) {
             synchronized (this) {
                 if (connection == null) {
-                    connection = redisUri != null && redisUri.getSentinelMasterId() != null
-                            ? MasterReplica.connect(client, StringCodec.UTF8, redisUri)
-                            : client.connect();
+                    if (redisUri != null && redisUri.getSentinelMasterId() != null) {
+                        LOGGER.info("Admission gate Redis connection: sentinel master={} nodes={}",
+                                redisUri.getSentinelMasterId(), redisUri.getSentinels());
+                        connection = MasterReplica.connect(client, StringCodec.UTF8, redisUri);
+                    } else {
+                        LOGGER.info("Admission gate Redis connection: standalone");
+                        connection = client.connect();
+                    }
                 }
                 current = connection;
             }

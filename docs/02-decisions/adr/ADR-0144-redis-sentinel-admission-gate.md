@@ -48,7 +48,8 @@
 - [EXP-162](../03-experiments/EXP-162-redis-sentinel-failover.md): Sentinel 3대 failover, RedisInsight Sentinel 연결
 - `StockAdmissionGateConfigurationTest`: sentinel URI 3 node, master-id, timeout
 - 기존 `StockAdmissionGateTest`: standalone 경로 회귀 0건
-- 한계: application e2e 연결과 gate 판정은 이번 측정 범위 밖
+- [EXP-163](../03-experiments/EXP-163-redis-sentinel-app-failover.md): app e2e fail-closed 443건, fail-open 442건, 복구 admitted 재개
+- 한계: 단일 호스트, app 1대, network partition 제외
 
 ## 외부 기준
 

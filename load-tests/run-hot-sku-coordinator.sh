@@ -27,6 +27,7 @@ warmup_settle="${WARMUP_SETTLE:-0}"
 idle_seconds=10
 settle_timeout=60
 # GATE=redis adds a Redis admission gate (redis:7.4-alpine) in front of the PostgreSQL workflow; default off.
+# GATE=redis-sentinel uses Redis primary/replica + 3 sentinels and the app's Sentinel URI path.
 # GATE=precheck uses the Redis-free availability pre-check gate (one location read per request, no order-DB write
 # before admission, no redis service). redis and precheck are mutually exclusive.
 gate="${GATE:-off}"
@@ -48,6 +49,10 @@ if [[ "$poll" == "1" && -z "${K6_MEM_LIMIT:-}" ]]; then
 fi
 # REDIS_KILL_AFTER=<seconds>: stop the redis container that many seconds after the measured k6 run starts.
 redis_kill_after="${REDIS_KILL_AFTER:-}"
+# REDIS_FAILOVER_AFTER=<seconds>: request Sentinel failover that many seconds after the measured k6 run starts.
+redis_failover_after="${REDIS_FAILOVER_AFTER:-}"
+# REDIS_STOP_PRIMARY_AFTER=<seconds>: stop the old primary; Sentinel must promote the replica.
+redis_stop_primary_after="${REDIS_STOP_PRIMARY_AFTER:-}"
 # JFR=1: 앱 JVM 에 60초 창을 덮는 비행 기록을 걸고, 산출물을 run 디렉터리로 옮긴다(profile 설정, ~1-2% 오버헤드).
 jfr="${JFR:-0}"
 # KEEP_STACK=1: 끝나도 스택을 남긴다. 기록 파일을 호스트에서 확인한 뒤 손으로 내릴 때 쓴다.
@@ -70,14 +75,26 @@ fi
 #   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT=PT0.05S
 #   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN=PT10S
 case "$gate" in
-  off|redis|precheck) ;;
-  *) echo "GATE must be off, redis or precheck" >&2; exit 2 ;;
+  off|redis|redis-sentinel|precheck) ;;
+  *) echo "GATE must be off, redis, redis-sentinel or precheck" >&2; exit 2 ;;
 esac
 if [[ -n "$redis_kill_after" && ! "$redis_kill_after" =~ ^[0-9]+$ ]]; then
   echo 'REDIS_KILL_AFTER must be an integer number of seconds' >&2; exit 2
 fi
 if [[ -n "$redis_kill_after" && "$gate" != "redis" ]]; then
   echo 'REDIS_KILL_AFTER requires GATE=redis' >&2; exit 2
+fi
+if [[ -n "$redis_failover_after" && ! "$redis_failover_after" =~ ^[0-9]+$ ]]; then
+  echo 'REDIS_FAILOVER_AFTER must be an integer number of seconds' >&2; exit 2
+fi
+if [[ -n "$redis_failover_after" && "$gate" != "redis-sentinel" ]]; then
+  echo 'REDIS_FAILOVER_AFTER requires GATE=redis-sentinel' >&2; exit 2
+fi
+if [[ -n "$redis_stop_primary_after" && ! "$redis_stop_primary_after" =~ ^[0-9]+$ ]]; then
+  echo 'REDIS_STOP_PRIMARY_AFTER must be an integer number of seconds' >&2; exit 2
+fi
+if [[ -n "$redis_stop_primary_after" && "$gate" != "redis-sentinel" ]]; then
+  echo 'REDIS_STOP_PRIMARY_AFTER requires GATE=redis-sentinel' >&2; exit 2
 fi
 
 [[ "$duration" =~ ^([0-9]+)s$ ]] || { echo 'DURATION must look like 20s' >&2; exit 2; }
@@ -133,23 +150,39 @@ export DB_PASSWORD INVENTORY_LOCATION_SERVICE_TOKEN ATLAS_ORDER_INVENTORY_RESERV
 
 ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED=false
 ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_ENABLED=false
+ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_ENABLED=false
+ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_REDIS_URI=redis://redis:6379
 gate_profile=()
+obs_profile=()
 services=(order-postgres order-mailpit location-postgres location app)
+if [[ "${OBSERVABILITY:-0}" == "1" ]]; then
+  obs_profile=(--profile observability)
+  services+=(prometheus grafana)
+fi
 if [[ "$gate" == "redis" ]]; then
   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED=true
   gate_profile=(--profile gate)
   services=(redis "${services[@]}")
 fi
+if [[ "$gate" == "redis-sentinel" ]]; then
+  ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED=true
+  ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_ENABLED=true
+  ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_REDIS_URI=redis://redis-primary:6379
+  ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_MASTER_ID=atlas-gate
+  ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_NODES=sentinel-1:26379,sentinel-2:26379,sentinel-3:26379
+  gate_profile=(--profile gate-sentinel)
+  services=(redis-primary redis-replica sentinel-1 sentinel-2 sentinel-3 "${services[@]}")
+fi
 if [[ "$gate" == "precheck" ]]; then
   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_ENABLED=true
 fi
-export ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_ENABLED
+export ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_PRECHECK_ENABLED   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_ENABLED   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_MASTER_ID   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_NODES   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_REDIS_URI
 if [[ "$jfr" == "1" ]]; then
   # 부팅 38초 뒤 시작해 측정 창(웜업 10초 + 유휴 10초 뒤)과 그 뒤 정착을 덮는다.
   APP_JAVA_TOOL_OPTIONS="${APP_JAVA_TOOL_OPTIONS:--XX:StartFlightRecording=name=hot,settings=profile,delay=25s,duration=100s,filename=/results/hot.jfr}"
   export APP_JAVA_TOOL_OPTIONS
 fi
-dc() { docker compose -p "$project" -f "$compose_file" --profile load ${gate_profile[@]+"${gate_profile[@]}"} "$@"; }
+dc() { docker compose -p "$project" -f "$compose_file" --profile load ${gate_profile[@]+"${gate_profile[@]}"} ${obs_profile[@]+"${obs_profile[@]}"} "$@"; }
 order_psql() { dc exec -T order-postgres psql -X -U atlas -d atlas_order -At -F '|' -c "$1"; }
 location_psql() { dc exec -T location-postgres psql -X -U atlas_inventory -d atlas_inventory -At -F '|' -c "$1"; }
 
@@ -253,7 +286,7 @@ sample_loop() {
   while [[ -e "$flag" ]]; do
     ts="$(python3 -c 'import time; print(int(time.time()))')"
     curl -fsS --max-time 2 "$mgmt_url/actuator/prometheus" 2>/dev/null \
-      | awk -v ts="$ts" '/^(hikaricp_connections_(pending|active|max|idle|timeout_total)|process_cpu_usage|system_cpu_usage|tomcat_threads_busy_threads|jvm_threads_live_threads)[ {]/ {print ts, $0}' \
+      | awk -v ts="$ts" '/^(hikaricp_connections_(pending|active|max|idle|timeout_total)|process_cpu_usage|system_cpu_usage|tomcat_threads_busy_threads|jvm_threads_live_threads|atlas_order_admission_gate(_fail_open)?_total)[ {]/ {print ts, $0}' \
       >> "$dir/actuator.log" || true
     # shellcheck disable=SC2046
     docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' \
@@ -390,9 +423,21 @@ for rate in $rates; do
     ( sleep "$redis_kill_after"; python3 -c 'import time; print(time.time())' > "$run_dir/redis-stop-epoch.txt"; dc stop -t 1 redis >/dev/null 2>&1 ) &
     killer_pid=$!
   fi
+  failover_pid=""
+  if [[ -n "$redis_failover_after" ]]; then
+    ( sleep "$redis_failover_after"; python3 -c 'import time; print(time.time())' > "$run_dir/redis-failover-epoch.txt"; dc exec -T sentinel-1 redis-cli -p 26379 sentinel failover atlas-gate > "$run_dir/redis-failover.log" 2>&1 ) &
+    failover_pid=$!
+  fi
+  primary_stop_pid=""
+  if [[ -n "$redis_stop_primary_after" ]]; then
+    ( sleep "$redis_stop_primary_after"; python3 -c 'import time; print(time.time())' > "$run_dir/redis-primary-stop-epoch.txt"; dc stop -t 1 redis-primary > "$run_dir/redis-primary-stop.log" 2>&1 ) &
+    primary_stop_pid=$!
+  fi
   run_k6_parallel "$run_id" "$rate" "$duration" "rate-$rate/summary" "$run_dir/k6" \
     "$project-k6-run-$rate"
   if [[ -n "$killer_pid" ]]; then wait "$killer_pid" 2>/dev/null || true; fi
+  if [[ -n "$failover_pid" ]]; then wait "$failover_pid" 2>/dev/null || true; fi
+  if [[ -n "$primary_stop_pid" ]]; then wait "$primary_stop_pid" 2>/dev/null || true; fi
   k6_end="$(python3 -c 'import time; print(time.time())')"
   rm -f "$flag"; wait "$sampler_pid" 2>/dev/null || true; sampler_pid=""
   wait "$wait_sampler_pid" 2>/dev/null || true; wait_sampler_pid=""
@@ -438,8 +483,8 @@ PYINV
   fi
   order_psql "SELECT workflow_state || '|' || count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key LIKE '${run_id}-%' GROUP BY workflow_state ORDER BY workflow_state" > "$run_dir/workflow-states.txt"
   printf '%s\n' "$nonterminal" > "$run_dir/nonterminal.txt"
-  printf '%s %s\n' "$gate" "${redis_kill_after:-none}" > "$run_dir/gate-mode.txt"
-  printf 'command_timeout=%s breaker_cooldown=%s fail_open=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:-app-default}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
+  printf '%s %s %s %s\n' "$gate" "${redis_kill_after:-none}" "${redis_failover_after:-none}" "${redis_stop_primary_after:-none}" > "$run_dir/gate-mode.txt"
+  printf 'command_timeout=%s breaker_cooldown=%s fail_open=%s sentinel_enabled=%s sentinel_master=%s sentinel_nodes=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_ENABLED}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_MASTER_ID:-none}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_NODES:-none}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
   printf 'skus=%s stock_per_sku=%s poll=%s poll_interval_ms=%s poll_timeout_ms=%s max_vus=%s generators=%s app_cpus=%s tomcat_max_threads=%s accept_count=%s webhook_retry_budget_ratio=%s async_submit=%s security_observations=%s\n' "$skus" "$stock" "$poll" "$poll_interval_ms" "$poll_timeout_ms" "$max_vus" "$generators" "${APP_CPUS:-3}" "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" "${WEBHOOK_RETRY_BUDGET_RATIO:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ASYNC_SUBMIT:-app-default}" "${SECURITY_OBSERVATIONS:-true}" > "$run_dir/server-config.txt"
   printf '%s %s\n' "$k6_start" "$k6_end" > "$run_dir/k6-window.txt"
   printf '%s\n' "$run_id" > "$run_dir/run-id.txt"
