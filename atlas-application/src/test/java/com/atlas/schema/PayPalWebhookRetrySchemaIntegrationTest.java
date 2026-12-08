@@ -89,7 +89,7 @@ class PayPalWebhookRetrySchemaIntegrationTest {
                     """, Double.class, eventId);
             assertThat(delay).isBetween(-1.0, 16.5);
             offsets.add(Math.round(delay));
-            jdbc.update("UPDATE paypal_webhook_retry SET state = 'EXHAUSTED' WHERE event_id = ?", eventId);
+            jdbc.update("UPDATE paypal_webhook_retry SET next_attempt_at = clock_timestamp() + INTERVAL '1 day' WHERE event_id = ?", eventId);
         }
 
         assertThat(offsets).hasSizeGreaterThanOrEqualTo(3);
