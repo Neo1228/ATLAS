@@ -1158,3 +1158,23 @@ stateDiagram-v2
 - Q-012 보존 비용: `측정`(PostgreSQL 18.6, 100만 행 이하 합성), 100만 행 초과는 `설계상 제외`
 - SLO/RPS/p95 / p99 상한: `가정` 또는 미정 상태로 유지, 달성 증거 아님
 - 본문 수치의 환경 / 표본: 각 Q/INV 절과 링크된 EXP 조건에 한정
+
+## 용량·saga 기준
+
+- 용량 프로필: [capacity-profiles.md](capacity-profiles.md)
+- 산식과 서비스 분리 경계: [ADR-0160](../02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md)
+- 검증: [EXP-162](../03-experiments/EXP-162-capacity-model-validation.md)
+
+| 흐름 | offered | 측정 capacity | SLO | 근거 |
+|---|---:|---:|---|---|
+| catalog search cache off | 30/s | 9.9/s | p95 300ms 미달 | EXP-161 |
+| catalog search cache on | 30/s | 30.0/s | p95 16.3ms | EXP-161 |
+| hot SKU 단일 row | 1,000/s | 772.7/s | p95 2.7s, drop 4,548 | EXP-131 |
+| 2-replica global gate | 12 critical VU | limit 4 동시 | shed 3,203 | EXP-159 |
+| Kafka pause20 | 100 event/s | lost 0, duplicate 5.4% | first-delivery 위반 0 | EXP-155 |
+
+- offered와 capacity는 같은 dataset, 같은 SLO에서만 비교
+- `limit=4`는 초당 4건이 아니라 동시 4건
+- cache hit ratio와 miss p95는 항상 함께 기록
+- 서비스 분리는 데이터 소유권, transaction, 실패 격리, 운영 비용 네 조건 중 둘 이상일 때만 후보로 올린
+- 결제 서비스 분리는 ADR-0075의 in-process 결정을 유지; 조건 충족 전 분리 0건
