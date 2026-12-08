@@ -1,5 +1,7 @@
 # EXP-028: global listing sort-key index
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** PostgreSQL 18.6 local synthetic data 측정 완료, 운영 SLA 아님
 
 ## 목적과 범위

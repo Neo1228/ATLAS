@@ -1,5 +1,7 @@
 # EXP-154: webhook jitter와 retry budget
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `-`, S/P `-`
+
 - 상태: ● 완료, clean delivery와 fault retry end-to-end 측정
 - 날짜: 2026-12-05 (fault 측정 2026-12-06)
 - 관련: [EXP-153](EXP-153-webhook-delivery-and-batch-2-instance.md), [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)

@@ -1,5 +1,7 @@
 # EXP-106: 요청 과부하에서 복구 worker가 Hikari 풀을 두고 굶는가
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20/60/200 req/s`, VU `40 (preliminary)`, S/P `-`
+
 - 상태: ✓ 완료(사전 등록 커밋 `8cd73168`, 측정은 그 뒤), "실행 편차" 이후 절은 실행 뒤 작성
 - 날짜: 2026-11-26
 - 관련: [#693](https://github.com/Neo1228/ATLAS/issues/693), [EXP-104](EXP-104-fault-injection-closeout.md)

@@ -1,5 +1,7 @@
 # EXP-102: Sandbox 앱 전체 지급 E2E와 Q-013 종결
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문
   - (a) 지급 경로 전체의 **앱, PostgreSQL, 실제 PayPal Sandbox** 성립 여부
     - 1단계: 정산 원장 → Seller 프로필

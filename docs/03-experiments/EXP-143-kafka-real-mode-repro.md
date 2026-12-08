@@ -1,5 +1,7 @@
 # EXP-143: 실제 publisher 클래스 재현기 재측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 workflows/s`, VU `-`, S/P `-`
+
 - 질문: EXP-091 `real` 모드(운영 `KafkaReservationEventPublisher`, `ReservationEventConfiguration` 클래스 그대로 사용)를 저장소 산출물만으로 다시 실행 가능한가, 같은 조건에서 첫 전달 역행이 재현되는가, 수정 전후 차이는 무엇인가
 - 상태: 완료(로컬)
 - 날짜: 2026-12-01, 재실행 검증 2026-12-02

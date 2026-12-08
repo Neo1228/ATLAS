@@ -1,5 +1,7 @@
 # EXP-055: 재고 행 동시 차감 방식 3종 비교
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `100 and 32 threads`, S/P `-`
+
 - 질문: 세 동시성 제어 방식의 초과 판매 차단 여부
 - 질문: 차단 시 비용 차이
 - 질문: 기존 조건부 UPDATE 유지 근거

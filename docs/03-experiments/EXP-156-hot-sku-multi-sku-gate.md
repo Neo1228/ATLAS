@@ -1,5 +1,7 @@
 # EXP-156: 다중 SKU admission gate 부하
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000/s`, VU `max 3,000/6,000`, S/P `S3/P2`
+
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
 - 상태: ✓ 완료, 네 기준 미달. 다중 SKU는 완료 기준만 통과

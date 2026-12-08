@@ -1,5 +1,7 @@
 # EXP-092: tombstone 정리와 live ticket 규칙
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** 로컬 합성 측정
 
 - 운영 부하/SLA 근거 아님

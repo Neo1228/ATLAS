@@ -153,3 +153,11 @@
 - 위 15개는 기능·장애 실험과 read path 실험 혼합; `S0/P0`는 용량 주장 미해당
 - 번호 중복 158/159/161/162는 파일 rename 전까지 `traffic-assumptions` 표의 구분자 사용
 - 새 실험은 이 표에 행을 추가한 뒤 본문 작성
+
+## 10. 전체 실험 인벤토리
+
+- 2026-12-08 정적 감사 142개 실험의 rate/VU/duration/dataset/S/P를 [traffic-scenario-inventory.md](../03-experiments/traffic-scenario-inventory.md)에 등록
+- 원본 JSONL: [traffic-audit-2026-12.jsonl](../03-experiments/traffic-audit-2026-12.jsonl)
+- VU 산식: `L = rate×p95`, `preAllocatedVUs = ceil(L×1.2)`, `maxVUs = max(pre, ceil(rate×p99))`
+- rate는 있으나 VU가 없는 문서 12개를 재측정 우선순위로 등록
+- rate와 VU가 모두 없는 문서는 `S0/P0` 기능·장애 검증으로 분류

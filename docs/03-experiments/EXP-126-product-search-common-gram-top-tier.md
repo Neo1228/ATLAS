@@ -1,5 +1,7 @@
 # EXP-126: 두 단어가 모두 흔한 상품 검색을 결과 그대로 둔 채 상위 단계 조기 종료
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: ✓ 완료(S 채택). 사전 등록은 측정 전 커밋(3cfc03d7, 원격 브랜치에 먼저 push)이고, 결정은 ADR-0109 결정 1과 D-202에 반영한 상태
 - 날짜: 2026-11-30
 - 관련: [#784](https://github.com/Neo1228/ATLAS/issues/784), [EXP-123](EXP-123-product-search-candidate-pruning-at-scale.md), [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md) 결정 1, [#760](https://github.com/Neo1228/ATLAS/pull/760)

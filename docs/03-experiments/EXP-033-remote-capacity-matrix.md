@@ -1,5 +1,7 @@
 # EXP-033: PostgreSQL/Hikari capacity test
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2.78/11.12/44.48 sessions/s`, VU `1/2/6`, S/P `P1/S1`
+
 > **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬 재생성, 저장소 커밋 제외(용량과 노이즈 때문)
 
 **상태:** Two remote 4-vCPU synthetic runs complete ,  no production capacity/SLO claim

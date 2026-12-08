@@ -1,5 +1,7 @@
 # EXP-057: Checkout recovery index 검증
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** 측정 완료 — final clean-check 포함 PostgreSQL 합성 데이터 1회 실행. 운영 SLO 아님
 
 **날짜:** 2026-11-22 (측정일은 아래 환경 표와 같다.)

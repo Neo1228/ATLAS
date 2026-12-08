@@ -1,5 +1,7 @@
 # EXP-099: Redis 입장 게이트 테스트 간헐 실패 원인
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문
   - 로컬 전체 `clean check`(헤드 `7655f063`)에서 `RedisStockAdmissionControlTest.releaseReturnsQuantityOnceAndConfirmedAdmissionsAreNeverReturned` 1회 실패, CI 미실패
   - 원인 및 결함 소재(테스트 결함/운영 코드 결함) 판별

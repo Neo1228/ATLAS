@@ -1,5 +1,7 @@
 # EXP-101: FR-018 계정 인증 약속 증명
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문: FR-018(`◐ 구현·통합 검증 필요`)의 약속
   - 이메일 인증, 로그인, 10분 JWT, 7일 refresh와 30일 family
   - 회전/재사용 폐기/30분 재설정/선택형 TOTP/보호 경로 소유 검증

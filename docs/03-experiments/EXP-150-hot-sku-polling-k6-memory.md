@@ -1,5 +1,7 @@
 # EXP-150: hot-sku polling k6 메모리 한계
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `MAX_VUS 6000`, S/P `-`
+
 - 상태: ◐ 1차 측정 — 3g→6g 개선, 2,000/s 완료 미달
 - 날짜: 2026-12-04
 - 관련: [#963](https://github.com/Neo1228/ATLAS/issues/963), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md), [EXP-149](EXP-149-status-polling-and-observability-overhead.md)

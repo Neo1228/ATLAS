@@ -1,5 +1,7 @@
 # EXP-021: 재고 lock-wait 관측
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `P1/S3`
+
 **상태:** PostgreSQL Testcontainers lock-wait scenario 검증 완료, application code 변경 0
 
 ## 목적과 범위

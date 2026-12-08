@@ -1,4 +1,6 @@
 EXP-147: outbox 5종 성격별 bloat·retention 60분 측정
+
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `1,000 writes/s`, VU `-`, S/P `-`
 상태: 완료 (60분 1회, 시작·종료 load1 4.35/3.37, 오염 0건)
 날짜: 2026-12-02
 

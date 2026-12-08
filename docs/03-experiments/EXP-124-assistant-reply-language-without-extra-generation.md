@@ -1,5 +1,7 @@
 # EXP-124: 신뢰 불가 도구 결과를 추가 생성에 넣지 않는 세 설계로 쇼핑 비서 응답 언어 불일치 감소
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 상태: 완료(채택: A+B, 2026-11-29)
 - 날짜: 2026-11-29
 - 관련: [#764](https://github.com/Neo1228/ATLAS/issues/764), [#773](https://github.com/Neo1228/ATLAS/issues/773), [EXP-122](EXP-122-local-qwen-live-model-evaluation.md), [ADR-0114](../02-decisions/adr/ADR-0114-live-model-findings-tool-loop-and-review-switch.md) 결정 3, [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)

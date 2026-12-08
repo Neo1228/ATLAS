@@ -1,5 +1,7 @@
 # EXP-052: replica별 admission 만료 cursor
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 **상태:** 로컬 단일 호스트 실측, 운영 코드 변경 없음, 적용 조건 기록
 
 ## 목적

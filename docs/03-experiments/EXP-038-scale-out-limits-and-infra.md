@@ -1,5 +1,7 @@
 # EXP-038: 스케일 아웃 한계와 필요 인프라
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `40/80/160 it/s`, VU `192→768 at 160 it/s`, S/P `-`
+
 > **원자료 보관 정책:** 이 문서의 표 = 측정 결과의 정본
 >
 > - k6 summary/EXPLAIN JSON 등 원자료: 재현 시 로컬 재생성, 저장소 미커밋(용량·노이즈)

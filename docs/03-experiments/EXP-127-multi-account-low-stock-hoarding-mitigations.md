@@ -1,5 +1,7 @@
 # EXP-127: 다계정 재고 독점 완화 네 안 비교
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `4 hoarder + 4 buyer`, S/P `-`
+
 - 상태: 완료, (b) 채택(2026-11-30)
 - 날짜: 2026-11-30
 - 관련: [#783](https://github.com/Neo1228/ATLAS/issues/783), [#750](https://github.com/Neo1228/ATLAS/pull/750) 관측 근거

@@ -1,5 +1,7 @@
 # EXP-108: 의존성 지연과 스레드 고갈
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `catalog 20/s; webhook 1-8/s; location 10-40/s`, VU `max 1,500`, S/P `-`
+
 - 상태: ✓ 완료(가짜 PayPal, 위치 서버, 단일 호스트, 칸당 n=3)
 - 가설·반증 조건: 첫 측정 실행 전 커밋 고정
 - 비교 칸 보강: 비교 칸 측정 전 커밋

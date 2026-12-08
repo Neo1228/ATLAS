@@ -1,5 +1,7 @@
 # EXP-018: 상품·정산 조회 계획 기준선
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `P1/S1`
+
 > **원자료 보관 정책:** 이 문서의 표가 측정 결과의 정본. k6 summary, EXPLAIN JSON 같은 원자료는 재현 시 로컬 재생성, 저장소 커밋 배제(용량과 노이즈 때문)
 
 **상태:** PostgreSQL 18.6 격리 DB에서 합성 10k, 100k row dataset의 `EXPLAIN ANALYZE` 완료

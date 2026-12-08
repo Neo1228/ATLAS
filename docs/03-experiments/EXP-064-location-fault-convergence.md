@@ -1,5 +1,7 @@
 # EXP-064: 요청·응답 유실 혼재 시 주문·재고 수렴
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `12 threads`, S/P `-`
+
 - 질문 1: coordinator의 location 호출 중 요청 유실, 응답 유실, 503 혼재 시 workflow 전건 종료 여부
 - 질문 2: 그때 주문 예약과 location 예약의 불일치 여부
 - 질문 3: 장애 장기화 시 workflow의 조용한 소실 없이 사람 확인 가능 상태 유지 여부

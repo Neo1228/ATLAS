@@ -1,5 +1,7 @@
 # EXP-110: 복구 worker와 Hikari 풀 재측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `60/200 req/s`, VU `-`, S/P `-`
+
 - 상태: ✓ 완료
   - 사전 등록: 별도 커밋, 측정 전 업로드
   - 추가 등록 세 번: 해당 수준 측정 전 커밋

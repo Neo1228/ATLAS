@@ -1,5 +1,7 @@
 # EXP-097: 최근 CI 변경 네 건의 실제 CI 관측
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `S0-S3`
+
 > 정리 안내: 이 실험의 수집, 분석 스크립트와 집계 CSV는 저장소 오염을 막으려고 삭제, 분석 출력 원문과 수집 절차, 데이터 파일 설명은 이 문서 끝의 "삭제한 파일의 내용" 절에 옮겼다, 파일은 커밋 `546d8002` 이후 이력(`git show <커밋>:<경로>`)에서 복원 경로
 
 - 질문: [EXP-074](EXP-074-slow-test-forensics.md), [EXP-075](EXP-075-ci-pipeline-reliability.md), [EXP-076](EXP-076-shard-balance.md)가 로컬 측정이나 작은 표본으로만 말한 네 가지를 병합 뒤 실제 CI 데이터로 확인실시, (1) `LocationFaultConvergenceIntegrationTest` 간헐 실패(#609 전 4건)가 이후 재발하는가, (2) 끝난 클래스의 Spring 컨텍스트를 닫는 리스너(#609)가 실제 CI의 앱 테스트 시간을 줄였는가(로컬 390초 → 225초), (3) `DOWNLOADED_JARS`가 0으로 유지되고 Maven 429가 재발하지 않는가(#604), (4) main push의 앱 테스트 생략(#613)의 전제(보호 규칙 strict + squash만 허용)가 지금도 성립하고 push와 PR의 job 분 비용이 실제로 어떻게 달라졌는가

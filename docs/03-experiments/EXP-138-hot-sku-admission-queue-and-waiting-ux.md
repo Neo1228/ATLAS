@@ -1,5 +1,7 @@
 # EXP-138: 핫 SKU admission 대기열
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 checkout/s assumed; 200 concurrent`, VU `200`, S/P `-`
+
 - 상태: ✓ 완료
 - 날짜: 2026-11-30
 - 관련:

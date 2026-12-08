@@ -1,5 +1,7 @@
 # EXP-155: Kafka pause20 BEFORE/AFTER
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 workflows/s`, VU `-`, S/P `-`
+
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
 - 날짜: 2026-12-07

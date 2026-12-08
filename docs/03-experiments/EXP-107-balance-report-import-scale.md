@@ -1,5 +1,7 @@
 # EXP-107: 잔액 보고서 가져오기 한도 크기 측정
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `S4/P5`
+
 - 질문: Spring Batch 도입 근거가 되는 곳이 있는가
 - 후보 중 유일한 유한 데이터셋 작업인 PayPal 잔액 보고서 가져기는 한도 크기(9,999행)에서 얼마나 걸리고, 중간 실패 시 무엇이 남는가
 - 관련: [ADR-0096](../02-decisions/adr/ADR-0096-do-not-adopt-spring-batch.md), [Issue #689](https://github.com/Neo1228/ATLAS/issues/689), [ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)

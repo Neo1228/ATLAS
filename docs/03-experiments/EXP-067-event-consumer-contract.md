@@ -1,5 +1,7 @@
 # EXP-067: DB 안 이벤트 소비자 계약 성립 여부
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)의 소비자 책임(중복 제거, 적용 순서) 이행에 필요한 성질의 성립 여부
 - 필요 성질: 읽기 순서, 재읽기 동일성, cursor 단조 증가, 소비자 그룹별 독립
 - 상태: 확인 완료

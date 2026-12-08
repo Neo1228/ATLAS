@@ -1,5 +1,7 @@
 # EXP-077: PayPal 응답 유실 시 지급 1회 보장
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `S0/P0`
+
 - 질문: 생성 응답 유실 후 재시도에도 PayPal 지급 1회 생성과 원장 정합 마무리 여부
 - 범위: 정산 원장 지급 승인, 워커의 PayPal Payouts 전송, 원장 반영
 - 상태: 통합 테스트 확인(가짜 PayPal 사용 결정적 테스트, 실제 Sandbox 호출 아님)

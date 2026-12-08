@@ -1,5 +1,7 @@
 # EXP-137: 정산서 병렬 질의 쓰기 경합
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `4 readers + 4 writers`, S/P `-`
+
 - 상태: ✓ 완료
 - 날짜: 2026-11-30
 - 관련:

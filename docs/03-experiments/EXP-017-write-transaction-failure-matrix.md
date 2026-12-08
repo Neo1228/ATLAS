@@ -1,5 +1,7 @@
 # EXP-017: 쓰기 transaction·동시성 검증
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `2 workers`, S/P `-`
+
 **검증 결과:** commit `f0dca97874079461aa5d4ebfe5e5b0289acbc4ad` 기준 ,  PostgreSQL Testcontainers 18.6
 
 ## 목적과 범위

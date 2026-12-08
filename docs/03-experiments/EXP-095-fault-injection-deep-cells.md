@@ -1,5 +1,7 @@
 # EXP-095: 예약 불변식과 장애 심층 칸
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 질문: [EXP-087](EXP-087-fault-injection-network-disk-multi-app.md)의 다섯 빈칸에서 네 불변식 유지 여부, EXP-070 10초 복구 지연의 실제 발생 조건
 - 불변식: 응답받은 예약 유실 0, order 대 location 수 일치, 중복 예약 0, 90초 안 수렴
 - 상태

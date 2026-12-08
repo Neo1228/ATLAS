@@ -1,5 +1,7 @@
 # EXP-079: 만료 sweep 상한 적용 전후 비교
 
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
+
 - 이전 번호: EXP-026
   - 같은 번호 문서가 둘이라 나중에 만든 이 문서의 번호를 변경([#618](https://github.com/Neo1228/ATLAS/issues/618))
   - 이전 Issue와 PR 본문의 EXP-026 인용 일부는 이 문서 지칭
