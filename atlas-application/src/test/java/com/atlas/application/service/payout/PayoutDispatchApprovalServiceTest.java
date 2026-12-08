@@ -19,6 +19,7 @@ import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.PayoutDispatchPlan;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.impl.PayoutFxServiceImpl;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -39,7 +40,7 @@ class PayoutDispatchApprovalServiceTest {
     private final PayoutDispatchApprovalCommitService committer = mock(PayoutDispatchApprovalCommitService.class);
     private final PayoutRecipientCipher cipher = new PayoutRecipientCipher(KEY);
     private final PayoutDispatchApprovalService service = new PayoutDispatchApprovalService(
-            payouts, profiles, exchangeRates, new PayoutFxConversionService(), cipher, dispatches, committer);
+            payouts, profiles, exchangeRates, new PayoutFxServiceImpl(), cipher, dispatches, committer);
 
     @Test
     void freezesVerifiedRecipientFxAndStableProviderIdentifiersInOutboxPlan() {

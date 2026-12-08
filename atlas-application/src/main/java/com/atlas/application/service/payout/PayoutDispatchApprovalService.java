@@ -11,6 +11,7 @@ import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.PayoutDispatchPlan;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.PayoutFx;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,13 +31,13 @@ public class PayoutDispatchApprovalService {
     private final SettlementPayoutService payouts;
     private final SellerPayoutProfileService profiles;
     private final ExchangeRateProvider exchangeRates;
-    private final PayoutFxConversionService conversions;
+    private final PayoutFx conversions;
     private final PayoutRecipientCipher cipher;
     private final PayoutDispatchStore dispatches;
     private final PayoutDispatchApprovalCommitService committer;
 
     public PayoutDispatchApprovalService(SettlementPayoutService payouts, SellerPayoutProfileService profiles,
-            ExchangeRateProvider exchangeRates, PayoutFxConversionService conversions,
+            ExchangeRateProvider exchangeRates, PayoutFx conversions,
             PayoutRecipientCipher cipher, PayoutDispatchStore dispatches,
             PayoutDispatchApprovalCommitService committer) {
         this.payouts = Objects.requireNonNull(payouts);
@@ -68,9 +69,10 @@ public class PayoutDispatchApprovalService {
             throw new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE,
                     "Payout FX quote is unavailable");
         }
-        PayoutFxConversionService.Conversion conversion;
+        PayoutFx.Conversion conversion;
         try {
-            conversion = conversions.convert(payout.amountWon(), quote);
+            conversion = conversions.convert(payout.amountWon(),
+                    new PayoutFx.Quote(quote.wonPerUsd(), quote.source(), quote.asOfDate()));
         } catch (ArithmeticException | IllegalArgumentException exception) {
             throw conflict("Payout is not eligible for automatic USD conversion");
         }
@@ -155,7 +157,7 @@ public class PayoutDispatchApprovalService {
     }
 
     private String payloadHash(PayoutResponse.SellerPayout payout, SellerPayoutProfileService.ActiveRecipient recipient,
-            PayoutFxConversionService.Conversion conversion, String recipientFingerprint,
+            PayoutFx.Conversion conversion, String recipientFingerprint,
             String batchId, String itemId, String requestId) {
         String facts = String.join("|", "v2", payout.payoutId().toString(),
                 Integer.toString(recipient.profileVersion()), recipientFingerprint, recipient.countryCode(), "USD",

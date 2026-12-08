@@ -8,6 +8,7 @@ import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.PayoutFx;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.time.Clock;
@@ -22,13 +23,13 @@ import org.springframework.util.StringUtils;
 @Service
 public class PayoutManualOperatorService {
     private final SettlementPayoutService payouts;
-    private final PayoutFxConversionService conversions;
+    private final PayoutFx conversions;
     private final PayoutDispatchStore dispatches;
     private final PayoutOperatorActionStore actions;
     private final Clock clock;
 
     public PayoutManualOperatorService(SettlementPayoutService payouts, PayoutDispatchStore dispatches,
-            PayoutOperatorActionStore actions, PayoutFxConversionService conversions, Clock clock) {
+            PayoutOperatorActionStore actions, PayoutFx conversions, Clock clock) {
         this.payouts = Objects.requireNonNull(payouts);
         this.dispatches = Objects.requireNonNull(dispatches);
         this.actions = Objects.requireNonNull(actions);

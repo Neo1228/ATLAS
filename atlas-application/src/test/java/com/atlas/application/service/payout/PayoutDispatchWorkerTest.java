@@ -19,6 +19,7 @@ import com.atlas.settlement.model.PayoutDispatchMetrics;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.impl.PayoutFxServiceImpl;
 import com.atlas.settlement.service.PayoutHoldCheck;
 import com.atlas.settlement.service.SettlementPayoutService;
 import com.atlas.settlement.dto.response.PayoutResponse;
@@ -52,7 +53,7 @@ class PayoutDispatchWorkerTest {
     private final PayoutHoldCheck hold = seller -> sellerDisabled.get()
             ? Optional.of("SELLER_ACCOUNT_DISABLED") : Optional.empty();
     private final PayoutDispatchWorker worker = new PayoutDispatchWorker(repository, outcomes, payouts, provider,
-            cipher, new PayoutFxConversionService(), List.of(hold),
+            cipher, new PayoutFxServiceImpl(), List.of(hold),
             new PayoutDispatchAgeLimits(Duration.ofDays(29), Duration.ofDays(60), Duration.ofDays(60)),
             Clock.fixed(NOW, ZoneOffset.UTC), new SimpleMeterRegistry(), 1, Duration.ofSeconds(60), 8,
             Duration.ofHours(1));
