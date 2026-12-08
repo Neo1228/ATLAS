@@ -1,0 +1,123 @@
+package com.atlas.application.filter;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.atlas.application.config.LoadSheddingProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.ObjectMapper;
+
+class LoadSheddingFilterTest {
+    private static final Clock CLOCK = new Clock() {
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return Instant.EPOCH;
+        }
+    };
+
+    @Test
+    void admittedRequestReachesTheChain() throws Exception {
+        Fixture fixture = fixture(false, 1);
+        MockHttpServletRequest request = request("GET", "/api/orders/abc");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        fixture.filter.doFilter(request, response, chain);
+
+        assertThat(chain.getRequest()).isSameAs(request);
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(fixture.limiter.inFlight(RequestPriority.NORMAL)).isZero();
+    }
+
+    @Test
+    void saturatedPriorityGets503WithRetryAfter() throws Exception {
+        Fixture fixture = fixture(false, 1);
+        assertThat(fixture.limiter.tryAcquire(RequestPriority.LOW)).isTrue();
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        fixture.filter.doFilter(request("GET", "/api/products/1"), response, chain);
+
+        assertThat(chain.getRequest()).isNull();
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(response.getHeader("Retry-After")).isIn("1", "2", "3");
+        assertThat(response.getContentAsString()).contains("LOAD_SHED", "LOW");
+        assertThat(fixture.meters.counter("atlas.http.load_shedding.requests",
+                "priority", "low", "result", "shed").count()).isEqualTo(1);
+    }
+
+    @Test
+    void dryRunRecordsWouldShedAndLetsTheRequestThrough() throws Exception {
+        Fixture fixture = fixture(true, 1);
+        assertThat(fixture.limiter.tryAcquire(RequestPriority.LOW)).isTrue();
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        fixture.filter.doFilter(request("GET", "/api/products/1"), response, chain);
+
+        assertThat(chain.getRequest()).isNotNull();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(fixture.meters.counter("atlas.http.load_shedding.requests",
+                "priority", "low", "result", "would_shed").count()).isEqualTo(1);
+    }
+
+    @Test
+    void actuatorPathIsExempt() throws Exception {
+        Fixture fixture = fixture(false, 1);
+        assertThat(fixture.limiter.tryAcquire(RequestPriority.LOW)).isTrue();
+
+        MockFilterChain chain = new MockFilterChain();
+        fixture.filter.doFilter(request("GET", "/actuator/health"), new MockHttpServletResponse(), chain);
+
+        assertThat(chain.getRequest()).isNotNull();
+    }
+
+    @Test
+    void criticalRequestStillUsesItsOwnLimit() throws Exception {
+        Fixture fixture = fixture(false, 1);
+        assertThat(fixture.limiter.tryAcquire(RequestPriority.CRITICAL)).isTrue();
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        fixture.filter.doFilter(request("POST", "/api/webhooks/paypal"), response, chain);
+
+        assertThat(chain.getRequest()).isNull();
+        assertThat(response.getStatus()).isEqualTo(503);
+    }
+
+    private static Fixture fixture(boolean dryRun, int lowLimit) {
+        LoadSheddingProperties properties = new LoadSheddingProperties(true, dryRun, 1, 1, 1, lowLimit, 1,
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+        AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        LoadSheddingMetrics metrics = new LoadSheddingMetrics(meters, limiter);
+        LoadSheddingFilter filter = new LoadSheddingFilter(properties, new RoutePriorityPolicy(), limiter, metrics,
+                new ObjectMapper());
+        return new Fixture(filter, limiter, meters);
+    }
+
+    private static MockHttpServletRequest request(String method, String path) {
+        return new MockHttpServletRequest(method, path);
+    }
+
+    private record Fixture(LoadSheddingFilter filter, AdaptiveConcurrencyLimiter limiter, SimpleMeterRegistry meters) {
+    }
+}
