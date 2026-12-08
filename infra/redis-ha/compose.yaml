@@ -1,0 +1,64 @@
+name: atlas-redis-ha
+
+services:
+  redis-primary:
+    image: redis:7.4-alpine
+    container_name: atlas-redis-primary
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    networks: [redis]
+    ports: ["127.0.0.1:16379:6379"]
+
+  redis-replica:
+    image: redis:7.4-alpine
+    container_name: atlas-redis-replica
+    command: ["redis-server", "--appendonly", "yes", "--save", "", "--replicaof", "redis-primary", "6379"]
+    depends_on: [redis-primary]
+    networks: [redis]
+    ports: ["127.0.0.1:16380:6379"]
+
+  sentinel-1:
+    image: redis:7.4-alpine
+    container_name: atlas-redis-sentinel-1
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on: [redis-primary, redis-replica]
+    networks: [redis]
+    ports: ["127.0.0.1:26379:26379"]
+
+  sentinel-2:
+    image: redis:7.4-alpine
+    container_name: atlas-redis-sentinel-2
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on: [redis-primary, redis-replica]
+    networks: [redis]
+    ports: ["127.0.0.1:26380:26379"]
+
+  sentinel-3:
+    image: redis:7.4-alpine
+    container_name: atlas-redis-sentinel-3
+    command: ["sh", "-c", "cp /etc/redis/sentinel.conf /tmp/sentinel.conf && redis-server /tmp/sentinel.conf --sentinel"]
+    volumes:
+      - ./sentinel.conf:/etc/redis/sentinel.conf:ro
+    depends_on: [redis-primary, redis-replica]
+    networks: [redis]
+    ports: ["127.0.0.1:26381:26379"]
+
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: atlas-redisinsight
+    depends_on: [redis-primary, redis-replica, sentinel-1, sentinel-2, sentinel-3]
+    networks: [redis]
+    ports: ["127.0.0.1:5540:5540"]
+    volumes:
+      - redisinsight:/data
+
+volumes:
+  redisinsight:
+    name: atlas-redis-ha-insight
+
+networks:
+  redis:
+    name: atlas-redis-ha

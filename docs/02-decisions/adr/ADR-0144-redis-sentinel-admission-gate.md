@@ -1,0 +1,57 @@
+# ADR-0144: Redis Sentinel admission gate
+
+- 상태: 채택, opt-in
+- 날짜: 2026-12-08
+- 관련:
+  - [ADR-0053](ADR-0053-shared-infra-adoption-gates.md)
+  - [#1132](https://github.com/Neo1228/ATLAS/issues/1132)
+  - [EXP-162](../03-experiments/EXP-162-redis-sentinel-failover.md)
+
+## 맥락
+
+- admission gate: SKU별 허용 수량의 Redis 사전 승인
+- 정본: location PostgreSQL의 조건부 UPDATE
+- 기존 연결: Redis 단일 URI, 단일 노드 SPOF
+- 장애 정책: fail-closed 503, 명시적 fail-open은 PostgreSQL 경로 통과
+- 결정 대상: 성능이 아니라 Redis 노드 장애와 primary 교체
+
+## 결정
+
+- standalone 기본 유지: `sentinel.enabled=false`
+- Sentinel opt-in: primary 1, replica 1, sentinel 3, quorum 2
+- `sentinel.nodes`와 `master-id`로 `RedisURI` 구성
+- gate 연결: Lettuce `MasterReplica.connect`로 Sentinel primary 추적
+- 데이터 경로: 기존 Lua script와 단일 primary 유지
+- Redis Cluster: 도입 0건, 다중 key script의 hash tag 재설계 전 금지
+- 분산 lock: 추가 0건
+
+## 대안
+
+| 대안 | 판정 |
+|---|---|
+| 단일 노드 유지 | SPOF 수용, 운영 단순 |
+| Sentinel | primary 교체 자동화, 앱 연결 변경 필요 |
+| Redis Cluster | 다중 key Lua hash tag 재설계 비용 |
+| Redis 제거 | gate 이득이 측정된 구간에서만 가능, 정본 경로 부하 증가 |
+| Redis 공유 circuit | 새 공유 장애면 추가, 이 결정 범위 밖 |
+
+## 결과
+
+- Sentinel URI에 3개 node와 master-id 포함
+- Sentinel failover 중 새 primary 선택과 이전 primary replica 전환
+- RedisInsight Connection Type Sentinel 표시
+- app 기본 동작: standalone 유지, Sentinel은 설정 시에만 활성
+- gate: 정본 아님, 정본은 location PostgreSQL. Redis 오류 시 fail-open/closed 계약 유지
+
+## 검증
+
+- [EXP-162](../03-experiments/EXP-162-redis-sentinel-failover.md): Sentinel 3대 failover, RedisInsight Sentinel 연결
+- `StockAdmissionGateConfigurationTest`: sentinel URI 3 node, master-id, timeout
+- 기존 `StockAdmissionGateTest`: standalone 경로 회귀 0건
+- 한계: application e2e 연결과 gate 판정은 이번 측정 범위 밖
+
+## 외부 기준
+
+- Redis, [Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/): monitoring, failover, quorum
+- Lettuce, [Master/Replica](https://lettuce.io/core/release/reference/#master-replica): Sentinel topology refresh
+- AWS, [Redis replication](https://docs.aws.amazon.com/AmazonElastiCache/latest/red-ug/Replication.html): primary/replica failover
