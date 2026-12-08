@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,6 +32,12 @@ class ModularDataOwnershipTest {
                     + "([a-z_][a-z0-9_]*)");
     private static final Pattern SQL_STATEMENT = Pattern.compile(
             "(?i)\\b(SELECT|INSERT|UPDATE|DELETE|TRUNCATE)\\b");
+    /** application이 조립·유지보수 책임으로 직접 쓰는 domain table. 새 항목은 ADR-0141에 이유를 먼저 적는다. */
+    private static final Map<String, String> APPLICATION_WRITE_EXCEPTIONS = Map.of(
+            "admission_ticket", "ADR-0088/ADR-0141 tombstone purge",
+            "payment_provider_reconciliation_checkpoint", "ADR-0141 reconciliation lease",
+            "order_inventory_webhook_outbox", "ADR-0141 webhook delivery dispatcher");
+
     @Test
     void everyCreatedTableHasOneOwnerAndEachRuleMatchesATable() throws IOException {
         Path root = repositoryRoot();
@@ -84,6 +91,40 @@ class ModularDataOwnershipTest {
         }
 
         assertThat(failures).as("cross-module table access").isEmpty();
+    }
+
+    @Test
+    void applicationWritesOnlyDeclaredDomainMaintenanceTables() throws IOException {
+        Path root = repositoryRoot();
+        List<OwnerRule> rules = loadRules(root);
+        Set<TableKey> tables = migrationTables(root);
+        List<String> failures = new ArrayList<>();
+
+        for (Path source : javaSources(root, "application")) {
+            for (String sql : sqlLiterals(Files.readString(source))) {
+                if (!SQL_STATEMENT.matcher(sql).find()) continue;
+                for (TableReference reference : references(sql)) {
+                    if (!reference.write()) continue;
+                    TableKey key = new TableKey("app", reference.table());
+                    if (!tables.contains(key)) continue;
+                    List<String> owners = ownerCandidates(key, rules);
+                    if (owners.size() != 1) {
+                        failures.add(source.getFileName() + " application -> " + reference.table()
+                                + " owners=" + owners);
+                        continue;
+                    }
+                    String owner = owners.getFirst();
+                    if (owner.equals("platform") || owner.equals("legacy")
+                            || APPLICATION_WRITE_EXCEPTIONS.containsKey(reference.table())) {
+                        continue;
+                    }
+                    failures.add(source.getFileName() + " application write -> " + reference.table()
+                            + " owner=" + owner);
+                }
+            }
+        }
+
+        assertThat(failures).as("application domain-table writes").isEmpty();
     }
 
     private static Path repositoryRoot() {
