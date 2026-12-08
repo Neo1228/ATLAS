@@ -1,4 +1,6 @@
-package com.atlas.order.model;
+package com.atlas.order.service.impl;
+
+import com.atlas.order.config.ReturnPolicy;
 
 import com.atlas.order.model.OrderReturnInspectionResult;
 import com.atlas.order.model.ReturnItemCondition;

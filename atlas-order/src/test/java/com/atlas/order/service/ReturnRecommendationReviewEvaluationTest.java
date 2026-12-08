@@ -1,8 +1,8 @@
 package com.atlas.order.service;
 
-import com.atlas.order.model.ReturnRecommendationRules;
+import com.atlas.order.service.impl.ReturnRecommendationRules;
 import com.atlas.order.service.impl.ReturnRecommendationReviewer;
-import com.atlas.order.model.ReturnPolicy;
+import com.atlas.order.config.ReturnPolicy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

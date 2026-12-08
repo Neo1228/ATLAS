@@ -1,6 +1,6 @@
 package com.atlas.order.service;
 
-import com.atlas.order.model.ReturnRecommendationRules;
+import com.atlas.order.service.impl.ReturnRecommendationRules;
 
 import com.atlas.order.model.ReturnItemCondition;
 import com.atlas.order.model.ReturnReason;

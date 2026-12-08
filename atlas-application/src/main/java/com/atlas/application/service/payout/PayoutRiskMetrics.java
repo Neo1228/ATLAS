@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Aggregated financial-risk metrics with no Seller, payout, or recipient labels. */
+/** Seller, payout, recipient label이 없는 금융 risk metric 집계. */
 @Component
 public class PayoutRiskMetrics {
     private final SettlementPayoutService payouts;

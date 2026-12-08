@@ -2,7 +2,7 @@ package com.atlas.admission;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.admission.model.AdmissionLimits;
+import com.atlas.admission.config.AdmissionLimits;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;

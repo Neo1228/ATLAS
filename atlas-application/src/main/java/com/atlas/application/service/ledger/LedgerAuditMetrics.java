@@ -45,13 +45,13 @@ public class LedgerAuditMetrics {
             for (LedgerAuditResponse.Finding finding : report.findings()) {
                 violations.computeIfAbsent(finding.check(), this::register).set(finding.violations());
                 if (finding.violations() > 0) {
-                    log.error("Ledger audit violation check={} count={}", finding.check(), finding.violations());
+                    log.error("ledger audit 위반 check={} count={}", finding.check(), finding.violations());
                 }
             }
             lastRunEpochSeconds.set(report.checkedAt().getEpochSecond());
         } catch (RuntimeException exception) {
             meters.counter("settlement.ledger.audit.refreshfailures").increment();
-            log.warn("Ledger audit failed", exception);
+            log.warn("ledger audit 실패", exception);
         }
     }
 

@@ -24,7 +24,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-/** Prepares provider facts outside a transaction, then delegates the atomic approval/outbox commit. */
+/** 트랜잭션 밖에서 provider fact를 준비한 뒤 원자적 승인/outbox 커밋에 위임한다. */
 @Service
 @ConditionalOnProperty(prefix = "atlas.payment.paypal.payouts", name = "enabled", havingValue = "true")
 public class PayoutDispatchApprovalService {

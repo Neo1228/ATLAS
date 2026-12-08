@@ -5,7 +5,7 @@ import com.atlas.ai.dto.response.ChatCompletionResponse;
 import com.atlas.ai.exception.LlmException;
 import com.atlas.ai.provider.OpenAiChatClient;
 import com.atlas.ai.service.ChatCompletionService;
-import com.atlas.ai.model.LlmCircuitSettings;
+import com.atlas.ai.config.LlmCircuitSettings;
 import com.atlas.ai.service.LlmProviderObserver;
 import java.time.Clock;
 import java.time.Duration;

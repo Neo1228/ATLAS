@@ -18,7 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** AES-GCM protection for payout recipient snapshots persisted in the outbox. */
+/** outbox에 저장하는 payout recipient snapshot의 AES-GCM 보호. */
 @Component
 @ConditionalOnProperty(prefix = "atlas.payment.paypal.payouts", name = "enabled", havingValue = "true")
 public class PayoutRecipientCipher {
@@ -51,7 +51,7 @@ public class PayoutRecipientCipher {
         decryptionKeys = Map.copyOf(keys);
     }
 
-    /** Convenience constructor for deterministic unit tests. */
+    /** deterministic unit test용 편의 constructor. */
     public PayoutRecipientCipher(String encodedKey) {
         this(encodedKey, "active", "");
     }
@@ -75,7 +75,7 @@ public class PayoutRecipientCipher {
         }
     }
 
-    /** Keyed fingerprint for idempotency checks; an offline dictionary cannot recover the email. */
+    /** idempotency 검사용 keyed fingerprint. offline dictionary로 email을 복원할 수 없다. */
     public String fingerprint(String recipient) {
         validateRecipient(recipient);
         byte[] keyBytes = activeKey.getEncoded();
@@ -101,7 +101,7 @@ public class PayoutRecipientCipher {
         byte[] purpose;
         String encodedEnvelope;
         if (ciphertext.startsWith(LEGACY_PREFIX)) {
-            // v1 had no key id; retain the original key under the reserved legacy-v1 id during rotation.
+            // v1에는 key id가 없었다. rotation 중 원본 key를 예약된 legacy-v1 id 아래 유지한다.
             decryptionKey = decryptionKeys.getOrDefault("legacy-v1", activeKey);
             purpose = LEGACY_PURPOSE;
             encodedEnvelope = ciphertext.substring(LEGACY_PREFIX.length());

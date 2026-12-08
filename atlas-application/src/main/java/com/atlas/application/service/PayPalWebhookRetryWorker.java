@@ -115,7 +115,7 @@ public class PayPalWebhookRetryWorker {
                         }
                     } catch (RuntimeException failure) {
                         recordOutcome("record_failure");
-                        log.error("Unable to record PayPal webhook outcome for event {} (attempt {}, failure type {})",
+                        log.error("PayPal webhook 처리 결과를 기록하지 못했습니다 (event {}, attempt {}, failure type {})",
                                 retry.event().eventId(), retry.attempt(), failure.getClass().getSimpleName());
                     }
                 } finally {
@@ -132,7 +132,7 @@ public class PayPalWebhookRetryWorker {
     }
 
     private void recordTransientFailure(WebhookRetryResponse.ClaimedWebhookRetry retry, RuntimeException failure) {
-        log.warn("PayPal webhook processing failed for event {} (attempt {}, failure type {})",
+        log.warn("PayPal webhook 처리 실패 (event {}, attempt {}, failure type {})",
                 retry.event().eventId(), retry.attempt(), failure.getClass().getSimpleName());
         try {
             boolean recorded = retries.reschedule(retry.event().eventId(), retry.attempt(),
@@ -146,7 +146,7 @@ public class PayPalWebhookRetryWorker {
             }
         } catch (RuntimeException outcomeFailure) {
             recordOutcome("record_failure");
-            log.error("Unable to record transient PayPal webhook failure for event {} (attempt {}, failure type {})",
+            log.error("PayPal webhook 일시 실패를 기록하지 못했습니다 (event {}, attempt {}, failure type {})",
                     retry.event().eventId(), retry.attempt(), outcomeFailure.getClass().getSimpleName());
         }
     }
@@ -179,11 +179,11 @@ public class PayPalWebhookRetryWorker {
         long last = lastPollFailureLogNanos.get();
         if ((last == 0 || now - last >= FAILURE_LOG_INTERVAL_NANOS)
                 && lastPollFailureLogNanos.compareAndSet(last, now)) {
-            log.warn("PayPal webhook retry poll failed (failure type {})", failure.getClass().getSimpleName());
+            log.warn("PayPal webhook retry poll 실패 (failure type {})", failure.getClass().getSimpleName());
         }
     }
     private void logStaleClaim(WebhookRetryResponse.ClaimedWebhookRetry retry) {
-        log.warn("PayPal webhook retry claim is no longer current for event {} (attempt {})",
+        log.warn("PayPal webhook retry claim이 더 이상 유효하지 않습니다 (event {}, attempt {})",
                 retry.event().eventId(), retry.attempt());
     }
 

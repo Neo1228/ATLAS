@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Sandbox PayPal Payouts approval API. Only this route can create a durable provider intent. */
+/** Sandbox PayPal Payouts approval API. 이 route만 durable provider intent를 만들 수 있다. */
 @RestController
 @RequestMapping("/api/internal/settlement/payouts")
 @ConditionalOnProperty(name = "atlas.settlement.payout.operator.enabled", havingValue = "true")
@@ -89,7 +89,7 @@ public class PayPalPayoutOperatorController {
                         request.providerBatchId(), request.providerItemId(), request.providerAmountMinor(),
                         request.providerCurrency(), request.providerFeeMinor()));
     }
-    /** Audited KRW/manual fallback for countries and recipients not enabled for automatic PayPal Payouts. */
+    /** 자동 PayPal Payouts가 비활성인 국가·수신자용 감사된 KRW/manual fallback. */
     @PostMapping("/{payoutId}/manual-approve")
     public ResponseEntity<PayoutResponse.SellerPayout> approveManual(@PathVariable UUID payoutId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,

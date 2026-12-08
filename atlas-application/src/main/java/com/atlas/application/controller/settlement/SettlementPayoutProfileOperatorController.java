@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Operator review gate for linking verified Seller identity to PayPal payout eligibility. */
+/** 검증된 Seller identity를 PayPal payout eligibility에 연결하기 전 운영자 review gate. */
 @RestController
 @RequestMapping("/api/internal/settlement/payout-profiles")
 @ConditionalOnProperty(name = "atlas.settlement.payout.operator.enabled", havingValue = "true")
