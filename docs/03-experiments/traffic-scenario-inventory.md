@@ -164,12 +164,13 @@
 | [EXP-163-redis-sentinel-app-failover.md](EXP-163-redis-sentinel-app-failover.md) | 100/s | max 500 | 60s | app 1; Redis 3+2 | S3/P2 | yes | app 1; n=1 |
 | [EXP-164-hot-path-jfr-flamegraph.md](EXP-164-hot-path-jfr-flamegraph.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | PENDING 8,434 |
 | [EXP-165-catalog-cache-singleflight.md](EXP-165-catalog-cache-singleflight.md) | 30/s | 24 | 30s | 200 seller × 500 product | S1/P2 | yes | lock TTL 2s; loader 11s |
+| [EXP-166-hot-path-allocation-profile.md](EXP-166-hot-path-allocation-profile.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | PENDING 7,918 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 156 |
+| 실험 파일 | 157 |
 | rate 미기록 | 92 |
 | VU/thread 미기록 | 72 |
 | 가정/공식 절 없음 | 0 |

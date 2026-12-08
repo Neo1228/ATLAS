@@ -57,6 +57,11 @@ redis_stop_primary_after="${REDIS_STOP_PRIMARY_AFTER:-}"
 jfr="${JFR:-0}"
 # PROFILE=1: JFR + async-profiler flamegraph for the measured arm. The profiler runs inside the app container.
 profile="${PROFILE:-0}"
+# PROFILE_EVENT=cpu|alloc: async-profiler event. JFR always records CPU and allocation samples.
+profile_event="${PROFILE_EVENT:-cpu}"
+if [[ ! "$profile_event" =~ ^(cpu|alloc|lock)$ ]]; then
+  echo 'PROFILE_EVENT must be cpu, alloc or lock' >&2; exit 2
+fi
 if [[ "$profile" == "1" ]]; then jfr=1; fi
 asprof_dir="${ASPROF_DIR:-$repo_root/.local/tools/async-profiler-4.0-linux-arm64}"
 # KEEP_STACK=1: 끝나도 스택을 남긴다. 기록 파일을 호스트에서 확인한 뒤 손으로 내릴 때 쓴다.
@@ -435,7 +440,7 @@ for rate in $rates; do
   k6_start="$(python3 -c 'import time; print(time.time())')"
   profile_pid=""
   if [[ "$profile" == "1" ]]; then
-    docker exec "$profile_cid" sh -c       "nohup /tmp/async-profiler/bin/asprof -d ${duration_seconds}s -e cpu -o flamegraph -f /results/flamegraph.html 1 > /results/asprof.log 2>&1 & echo \$! > /results/asprof.pid"
+    docker exec "$profile_cid" sh -c       "nohup /tmp/async-profiler/bin/asprof -d ${duration_seconds}s -e ${profile_event} -o flamegraph -f /results/flamegraph.html 1 > /results/asprof.log 2>&1 & echo \$! > /results/asprof.pid"
     profile_pid=1
   fi
   killer_pid=""
@@ -463,10 +468,13 @@ for rate in $rates; do
       docker exec "$profile_cid" test -s /results/flamegraph.html >/dev/null 2>&1 && break
       sleep 1
     done
-    docker cp "$profile_cid:/results/flamegraph.html" "$run_dir/flamegraph.html" >/dev/null 2>&1 || true
+    profile_file="flamegraph.html"
+    if [[ "$profile_event" != "cpu" ]]; then profile_file="${profile_event}-flamegraph.html"; fi
+    docker cp "$profile_cid:/results/flamegraph.html" "$run_dir/$profile_file" >/dev/null 2>&1 || true
     docker cp "$profile_cid:/results/asprof.log" "$run_dir/asprof.log" >/dev/null 2>&1 || true
     docker cp "$profile_cid:/results/asprof.pid" "$run_dir/asprof.pid" >/dev/null 2>&1 || true
     printf '%s\n' "${duration_seconds}s" > "$run_dir/profile-duration.txt"
+    printf '%s\n' "$profile_event" > "$run_dir/profile-event.txt"
   fi
   k6_end="$(python3 -c 'import time; print(time.time())')"
   rm -f "$flag"; wait "$sampler_pid" 2>/dev/null || true; sampler_pid=""
@@ -517,6 +525,8 @@ PYINV
         "$jfr_bin" summary "$run_dir/app.jfr" > "$run_dir/jfr-summary.txt" 2>&1 || true
         "$jfr_bin" print --events jdk.ExecutionSample --stack-depth 1 "$run_dir/app.jfr" 2>/dev/null \
           | grep -c 'jdk.ExecutionSample' > "$run_dir/jfr-execution-samples.txt" || true
+        "$jfr_bin" print --events jdk.ObjectAllocationSample --stack-depth 1 "$run_dir/app.jfr" 2>/dev/null \
+          | grep -c 'jdk.ObjectAllocationSample' > "$run_dir/jfr-allocation-samples.txt" || true
         "$jfr_bin" view hot-methods "$run_dir/app.jfr" > "$run_dir/jfr-hot-methods.txt" 2>&1 || true
       fi
     fi
