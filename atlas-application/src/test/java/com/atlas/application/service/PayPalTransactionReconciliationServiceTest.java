@@ -10,7 +10,7 @@ import static org.mockito.Mockito.when;
 import com.atlas.payment.dto.response.PayPalReportMatchResponse;
 import com.atlas.payment.provider.PayPalReconciliationProvider;
 import com.atlas.payment.provider.paypal.PayPalTransactionPage;
-import com.atlas.payment.service.PayPalReportMatchQuery;
+import com.atlas.payment.service.PayPalReportMatchQueryService;
 import com.atlas.settlement.service.SettlementReconciliationQuery;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 
 class PayPalTransactionReconciliationServiceTest {
     private final PayPalReconciliationProvider paypal = mock(PayPalReconciliationProvider.class);
-    private final PayPalReportMatchQuery paymentFacts = mock(PayPalReportMatchQuery.class);
+    private final PayPalReportMatchQueryService paymentFacts = mock(PayPalReportMatchQueryService.class);
     private final SettlementReconciliationQuery settlementFacts = mock(SettlementReconciliationQuery.class);
     private final PayPalTransactionReconciliationService service =
             new PayPalTransactionReconciliationService(paypal, paymentFacts, settlementFacts);

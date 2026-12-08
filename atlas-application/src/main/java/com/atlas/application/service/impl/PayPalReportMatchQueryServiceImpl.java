@@ -1,9 +1,9 @@
-package com.atlas.application.service;
+package com.atlas.application.service.impl;
 
 import com.atlas.application.persistence.projection.PayPalReportMatchFacts;
 import com.atlas.application.repository.PayPalReportMatchRepository;
 import com.atlas.payment.dto.response.PayPalReportMatchResponse;
-import com.atlas.payment.service.PayPalReportMatchQuery;
+import com.atlas.payment.service.PayPalReportMatchQueryService;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -12,10 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** payment·order table을 함께 읽는 report 대사 query. payment module은 interface만 노출한다. */
 @Service
-public class PayPalReportMatchQueryImpl implements PayPalReportMatchQuery {
+public class PayPalReportMatchQueryServiceImpl implements PayPalReportMatchQueryService {
     private final PayPalReportMatchRepository repository;
 
-    public PayPalReportMatchQueryImpl(PayPalReportMatchRepository repository) {
+    public PayPalReportMatchQueryServiceImpl(PayPalReportMatchRepository repository) {
         this.repository = Objects.requireNonNull(repository);
     }
 
@@ -23,7 +23,7 @@ public class PayPalReportMatchQueryImpl implements PayPalReportMatchQuery {
     @Transactional(readOnly = true)
     public List<PayPalReportMatchResponse.Candidate> findByRecordIds(Collection<String> recordIds) {
         return repository.findByRecordIds(recordIds).stream()
-                .map(PayPalReportMatchQueryImpl::toCandidate)
+                .map(PayPalReportMatchQueryServiceImpl::toCandidate)
                 .toList();
     }
 

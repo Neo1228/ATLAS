@@ -5,6 +5,6 @@ import java.util.Collection;
 import java.util.List;
 
 /** PayPal report 대사를 위한 조회 전용 provider 거래 사실. */
-public interface PayPalReportMatchQuery {
+public interface PayPalReportMatchQueryService {
     List<PayPalReportMatchResponse.Candidate> findByRecordIds(Collection<String> recordIds);
 }

@@ -3,7 +3,7 @@ package com.atlas.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.payment.dto.response.PayPalReportMatchResponse;
-import com.atlas.payment.service.PayPalReportMatchQuery;
+import com.atlas.payment.service.PayPalReportMatchQueryService;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -36,7 +36,7 @@ class PayPalReportMatchQueryIntegrationTest extends PayPalIntegrationTestSupport
     private JdbcTemplate jdbc;
 
     @Autowired
-    private PayPalReportMatchQuery matchQuery;
+    private PayPalReportMatchQueryService matchQuery;
 
     @Test
     void returnsOnlyReadOnlyProviderIdFactsAndConfirmationState() {
