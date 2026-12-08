@@ -1,0 +1,30 @@
+
+                                           Java Methods that Execute the Most
+
+Method                                                                                                  Samples Percent
+------------------------------------------------------------------------------------------------------- ------- -------
+java.util.HashMap.getNode(Object)                                                                            14   1.42%
+java.lang.invoke.Invokers$Holder.invokeExact_MT(Object, Object, Object)                                      13   1.32%
+java.util.concurrent.ConcurrentHashMap.get(Object)                                                           10   1.01%
+java.lang.invoke.DirectMethodHandle.allocateInstance(Object)                                                 10   1.01%
+java.util.concurrent.ConcurrentHashMap.putVal(Object, Object, boolean)                                       10   1.01%
+java.util.regex.Pattern.lambda$negate$0(Pattern$CharPredicate, int)                                           9   0.91%
+ch.qos.logback.classic.spi.TurboFilterList.getTurboFilterChainDecision(...)                                   8   0.81%
+java.lang.StringLatin1.toLowerCase(String, byte[], Locale)                                                    7   0.71%
+jdk.internal.util.ArraysSupport.mismatch(byte[], int, byte[], int, int)                                       7   0.71%
+org.springframework.web.filter.OncePerRequestFilter.doFilter(...)                                             7   0.71%
+java.lang.invoke.Invokers$Holder.invokeExact_MT(Object, Object, Object, Object)                               6   0.61%
+java.util.HashMap.removeNode(int, Object, Object, boolean, boolean)                                           6   0.61%
+org.postgresql.core.v3.QueryExecutorImpl.sendBind(SimpleQuery, SimpleParameterList, Portal, boolean)          5   0.51%
+org.apache.catalina.connector.RequestFacade.getAttribute(String)                                              5   0.51%
+org.apache.coyote.http11.Http11OutputBuffer.write(MessageBytes)                                               5   0.51%
+java.lang.ThreadLocal$ThreadLocalMap.cleanSomeSlots(int, int)                                                 5   0.51%
+io.micrometer.observation.docs.ObservationDocumentation.observation(...)                                      5   0.51%
+java.lang.Class.cast(Object)                                                                                  5   0.51%
+jdk.internal.util.DecimalDigits.uncheckedGetCharsLatin1(int, int, byte[])                                     4   0.40%
+java.lang.String.coder()                                                                                      4   0.40%
+org.springframework.security.web.header.HeaderWriterFilter.writeHeaders(...)                                  4   0.40%
+org.springframework.transaction.support.TransactionSynchronizationUtils.unwrapResourceIfNecessary(...)        4   0.40%
+java.util.Collections$UnmodifiableCollection.size()                                                           4   0.40%
+java.lang.String.equals(Object)                                                                               4   0.40%
+tools.jackson.databind.deser.SettableBeanProperty.deserialize(JsonParser, DeserializationContext)             4   0.40%
