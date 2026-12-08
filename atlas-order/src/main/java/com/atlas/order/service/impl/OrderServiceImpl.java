@@ -69,8 +69,8 @@ public final class OrderServiceImpl implements OrderService {
     private final SettlementService settlement;
     private final Clock clock;
     private final Duration checkoutWindow;
-    private final ExpirySweepPolicy expirySweep;
-    private final ExpirySweepLockRepository expirySweepLock;
+    private final OrderExpirySweeper expirySweeper;
+    private final OrderCaptureRecorder captureRecorder;
     private SellerAccountStanding sellerStanding;
 
     public OrderServiceImpl(PlatformTransactionManager transactionManager, OrderRepository repository,
@@ -94,8 +94,9 @@ public final class OrderServiceImpl implements OrderService {
         this.sellerSkus = Objects.requireNonNull(sellerSkus);
         this.clock = Objects.requireNonNull(clock);
         this.checkoutWindow = Objects.requireNonNull(checkoutWindow);
-        this.expirySweep = new ExpirySweepPolicy(expirySweepBatchSize, expirySweepTimeBudget);
-        this.expirySweepLock = expirySweepLock;
+        this.expirySweeper = new OrderExpirySweeper(repository, transactions, clock,
+                new ExpirySweepPolicy(expirySweepBatchSize, expirySweepTimeBudget), expirySweepLock, this::expire);
+        this.captureRecorder = new OrderCaptureRecorder(items, settlement);
         if (checkoutWindow.isZero() || checkoutWindow.isNegative()) {
             throw new IllegalArgumentException("checkoutWindow must be positive");
         }
@@ -410,28 +411,7 @@ public final class OrderServiceImpl implements OrderService {
 
     @Override
     public int expireDueOrders() {
-        // Only one replica runs this sweep per tick; the others skip instead of
-        // duplicating the candidate scan and racing for the same row locks.
-        if (expirySweepLock == null) return sweepExpiredOrders();
-        return expirySweepLock.runExclusive("orders", this::sweepExpiredOrders).orElse(0);
-    }
-
-    private int sweepExpiredOrders() {
-        Instant now = clock.instant();
-        long deadline = System.nanoTime() + expirySweep.timeBudget().toNanos();
-        List<UUID> dueOrders = repository.findReservedOrdersExpiredBy(now, Limit.of(expirySweep.batchSize()));
-        int expired = 0;
-        for (UUID orderId : dueOrders) {
-            if (System.nanoTime() >= deadline) break;
-            Integer changed = transactions.execute(status -> {
-                PurchaseOrder order = lockOrder(orderId);
-                if (order.state() != OrderState.RESERVED || clock.instant().isBefore(order.checkoutExpiresAt())) return 0;
-                expire(order);
-                return 1;
-            });
-            expired += changed == null ? 0 : changed;
-        }
-        return expired;
+        return expirySweeper.expireDueOrders();
     }
 
     private OrderViewResponse.Order applyPayment(UUID orderId, PaymentResponse snapshot) {
@@ -447,7 +427,7 @@ public final class OrderServiceImpl implements OrderService {
             }
             OrderState next = switch (payment.state()) {
                 case CAPTURED -> {
-                    recordCapture(order, payment);
+                    captureRecorder.record(order, payment);
                     if (order.state() != OrderState.PAID) inventory.claimAll(orderId);
                     yield OrderState.PAID;
                 }
@@ -476,26 +456,6 @@ public final class OrderServiceImpl implements OrderService {
             }
             return toResponse(requireOrder(orderId));
         });
-    }
-
-    private void recordCapture(PurchaseOrder order, PaymentResponse payment) {
-        if (payment.attemptId() == null) {
-            throw new OrderException(OrderException.Code.CONFLICT, "Captured payment has no attempt id");
-        }
-        List<OrderItem> orderItems = items.findByOrderOrderIdOrderBySkuIdAsc(order.orderId());
-        if (orderItems.isEmpty()) {
-            throw new OrderException(OrderException.Code.CONFLICT, "Captured order has no item snapshot");
-        }
-        UUID sellerId = orderItems.get(0).sellerId();
-        long grossAmountWon = 0;
-        for (OrderItem item : orderItems) {
-            if (!sellerId.equals(item.sellerId())) {
-                throw new OrderException(OrderException.Code.CONFLICT, "Captured order contains multiple sellers");
-            }
-            grossAmountWon = Math.addExact(grossAmountWon, item.lineTotalWon());
-        }
-        settlement.recordCapture(new SettlementPostingRequest.Capture(
-                order.orderId(), payment.attemptId(), sellerId, grossAmountWon));
     }
 
     private void expire(PurchaseOrder order) {
