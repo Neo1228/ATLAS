@@ -21,7 +21,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Commits the operator decision, Seller payout state and durable provider intent atomically. */
+/** 운영자 결정, Seller payout 상태, durable provider intent를 원자적으로 커밋한다. */
 @Service
 @ConditionalOnProperty(prefix = "atlas.payment.paypal.payouts", name = "enabled", havingValue = "true")
 public class PayoutDispatchApprovalCommitService {

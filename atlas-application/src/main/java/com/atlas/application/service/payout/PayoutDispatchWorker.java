@@ -137,7 +137,7 @@ public class PayoutDispatchWorker {
                     if (outcomes.held(r, holdDelay(r), hold.get())) outcome("held");
                     return;
                 }
-                // Linearization fence prevents a payout already cancelled from reaching PayPal.
+                // 이미 취소된 payout이 PayPal에 도달하지 못하게 하는 linearization fence다.
                 if (!payouts.beginDispatch(r.payoutId())) { outcomes.cancel(r); outcome("cancelled"); return; }
                 // 생성 요청 전에 handoff 시각을 커밋한다. 이 문장이 실패하면 아래 요청은 나가지 않는다.
                 beforeHandoff = false;
@@ -164,7 +164,7 @@ public class PayoutDispatchWorker {
         } catch (PayPalPayoutException ex) {
             handleProviderException(r, ex);
         } catch (RuntimeException ex) {
-            // Do not persist/log exception messages or provider response bodies.
+            // exception message와 provider 응답 본문은 저장하거나 로그로 남기지 않는다.
             retryOrReview(r, "DISPATCH_ERROR", beforeHandoff);
         }
     }

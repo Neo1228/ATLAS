@@ -22,7 +22,7 @@ public final class SettlementHttpResponse {
     }
 
     /**
-     * PII-free operator read model for payout reconciliation and retry state.
+     * payout reconciliation과 retry state를 위한 PII-free operator read model.
      *
      * <p>dispatchStatus 는 PayPal provider outbox 의 처리 상태다. provider outbox 가 없는 수동 지급이면
      * {@code null} 이고, 이때 outbox 에서 오는 provider 식별자·환율·시도 정보도 함께 비어 있다.
@@ -49,7 +49,7 @@ public final class SettlementHttpResponse {
             String lastErrorCode) {
     }
 
-    /** Seller payout eligibility profile; recipient email is intentionally never returned. */
+    /** Seller payout eligibility profile. recipient email은 의도적으로 반환하지 않는다. */
     public record SellerPayoutProfile(
             UUID sellerId,
             String countryCode,

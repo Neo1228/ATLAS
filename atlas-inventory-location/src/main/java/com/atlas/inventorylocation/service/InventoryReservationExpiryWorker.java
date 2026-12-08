@@ -34,7 +34,7 @@ public class InventoryReservationExpiryWorker {
             long next = nextFailureLogNanos.get();
             if ((next == 0 || now - next >= 0) && nextFailureLogNanos.compareAndSet(next,
                     now + FAILURE_LOG_INTERVAL_NANOS)) {
-                LOGGER.warn("Inventory reservation expiry poll failed failureType={}",
+                LOGGER.warn("inventory reservation 만료 poll 실패 failureType={}",
                         exception.getClass().getSimpleName());
             }
         }

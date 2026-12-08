@@ -12,12 +12,12 @@ public final class SettlementHttpRequest {
     private SettlementHttpRequest() {
     }
 
-    /** External bank/provider reference only; never include recipient email or authentication data. */
+    /** 외부 bank/provider reference만 담는다. recipient email과 authentication data는 넣지 않는다. */
     public record PayoutManualEvidence(
             @NotBlank @Size(max = 500) @Pattern(regexp = "[A-Za-z0-9가-힣 .,_:/-]+") String evidenceReference) {
     }
 
-    /** Audit reason only; never include credentials or recipient email. */
+    /** audit reason만 담는다. credentials와 recipient email은 넣지 않는다. */
     public record PayoutOperatorAction(
             @NotBlank @Size(max = 500) @Pattern(regexp = "[A-Za-z0-9가-힣 .,/_:-]+") String reason) {
     }
@@ -28,7 +28,7 @@ public final class SettlementHttpRequest {
         NOT_PAID
     }
 
-    /** Manual evidence is limited to provider facts; it never accepts recipient identity or a new payout amount. */
+    /** manual evidence는 provider 사실로 제한한다. recipient identity와 새 payout amount는 받지 않는다. */
     public record PayoutProviderResolution(
             @NotNull ProviderOutcome outcome,
             @NotBlank @Size(max = 500) @Pattern(regexp = "[A-Za-z0-9가-힣 .,_:/-]+") String evidenceReference,
@@ -48,7 +48,7 @@ public final class SettlementHttpRequest {
         }
     }
 
-    /** Seller confirms the linked verified account email as the PayPal recipient. */
+    /** Seller가 연결된 verified account email을 PayPal recipient로 확정한다. */
     public record SellerPayoutProfile(
             @NotBlank @Pattern(regexp = "[A-Z]{2}") String countryCode,
             @AssertTrue boolean usdWalletConfirmed,

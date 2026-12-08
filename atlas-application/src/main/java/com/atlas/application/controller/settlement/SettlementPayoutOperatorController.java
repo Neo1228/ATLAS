@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Audited manual payout fallback, available only when automatic PayPal Payouts is disabled.
- * External transfer execution remains operator-owned and requires an evidence reference.
+ * 감사된 manual payout fallback. 자동 PayPal Payouts가 비활성일 때만 사용한다.
+ * 외부 송금 실행은 운영자 소유이며 evidence reference가 필요하다.
  */
 @RestController
 @RequestMapping("/api/internal/settlement/payouts")

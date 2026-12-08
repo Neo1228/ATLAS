@@ -82,16 +82,16 @@ public class PayPalReconciliationWorker {
             int windows = 0;
             while (!end.isAfter(now) && windows < MAX_TRANSACTION_WINDOWS) {
                 var result = transactions.reconcile(start, end, () -> renew(TRANSACTIONS_JOB, token));
-                log.info("PayPal transaction reconciliation window completed: windowStart={}, windowEnd={}, pages={}, providerRows={}, matched={}, unmatched={}, mismatched={}",
+                log.info("PayPal transaction reconciliation window 완료: windowStart={}, windowEnd={}, pages={}, providerRows={}, matched={}, unmatched={}, mismatched={}",
                         start, end, result.pages(), result.providerRows(), result.matchedRows(), result.unmatchedRows(),
                         result.mismatchedRows());
                 result.rows().stream()
                         .filter(row -> row.disposition() != PayPalTransactionReconciliationService.Disposition.MATCHED)
                         .limit(100)
-                        .forEach(row -> log.warn("PayPal transaction discrepancy: transactionId={}, disposition={}, reason={}",
+                        .forEach(row -> log.warn("PayPal transaction 불일치: transactionId={}, disposition={}, reason={}",
                                 row.transactionId(), row.disposition(), row.reason()));
                 if (result.unmatchedRows() + result.mismatchedRows() > 100) {
-                    log.warn("PayPal transaction discrepancy details truncated: total={}, emitted=100",
+                    log.warn("PayPal transaction 불일치 상세 생략: total={}, emitted=100",
                             result.unmatchedRows() + result.mismatchedRows());
                 }
                 // 윈도우마다 cursor를 전진시켜 오래 멈춘 뒤에도 backlog가 줄어들게 한다.
@@ -107,7 +107,7 @@ public class PayPalReconciliationWorker {
             }
         } catch (RuntimeException failure) {
             checkpoints.release(TRANSACTIONS_JOB, token);
-            log.warn("PayPal transaction reconciliation did not complete; cursor remains unchanged",
+            log.warn("PayPal transaction reconciliation 미완료, cursor는 그대로 유지됩니다",
                     failure);
         }
     }
@@ -132,7 +132,7 @@ public class PayPalReconciliationWorker {
             }
         } catch (RuntimeException failure) {
             checkpoints.release(DISPUTES_JOB, token);
-            log.warn("PayPal dispute/refund reconciliation did not complete; cursor remains unchanged", failure);
+            log.warn("PayPal dispute/refund reconciliation 미완료, cursor는 그대로 유지됩니다", failure);
         }
     }
 
@@ -156,7 +156,7 @@ public class PayPalReconciliationWorker {
             pageNumber++;
             renew(DISPUTES_JOB, token);
         }
-        log.info("PayPal disputes reconciliation completed: pages={}", pageNumber);
+        log.info("PayPal disputes reconciliation 완료: pages={}", pageNumber);
     }
 
     private void reconcileRefunds(UUID token) {
@@ -179,7 +179,7 @@ public class PayPalReconciliationWorker {
             renew(DISPUTES_JOB, token);
             if (candidates.size() < REFUND_PAGE_SIZE) break;
         }
-        log.info("PayPal pending/unknown refund reconciliation completed: queried={}", inspected);
+        log.info("PayPal pending/unknown refund reconciliation 완료: queried={}", inspected);
     }
 
     private void applyDispute(PayPalDisputeSnapshot snapshot) {
