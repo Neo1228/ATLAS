@@ -1,5 +1,7 @@
 # EXP-162: Redis Sentinel failover
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 - 상태: 측정 완료, 애플리케이션 e2e 제외
 - 날짜: 2026-12-08
 - 관련: [ADR-0144](../02-decisions/adr/ADR-0144-redis-sentinel-admission-gate.md), [#1132](https://github.com/Neo1228/ATLAS/issues/1132)

@@ -1,5 +1,7 @@
 # EXP-158: Prioritized load shedding
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 ## 질문
 
 - CRITICAL 요청을 유지하면서 LOW 요청만 503 `LOAD_SHED`로 거절하는가
