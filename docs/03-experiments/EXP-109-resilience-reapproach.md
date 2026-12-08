@@ -10,6 +10,20 @@
 - 관련: [#706](https://github.com/Neo1228/ATLAS/issues/706), [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [ADR-0098](../02-decisions/adr/ADR-0098-paypal-call-bulkhead-opt-in.md)
 - 참고: [ADR-0055](../02-decisions/adr/ADR-0055-extreme-load-boundaries-and-infra-gates.md), [EXP-050](EXP-050-toxiproxy-postgres-fault-probe.md), [ADR-0084](../02-decisions/adr/ADR-0084-checkout-ttl-authorize-slo-and-load-contract.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | location 20/s |
+| VU/thread | VU 미해당: 1,498 Sandbox calls |
+| duration | - |
+| dataset | 1,498 Sandbox calls |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | No load run; real Sandbox calls only |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - 선행: EXP-108의 옵트인 동시 상한(`PayPalCallBulkhead`) 결정

@@ -8,6 +8,20 @@
   - [#963](https://github.com/Neo1228/ATLAS/issues/963)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 2,000 req/s |
+| VU/thread | 40 threads |
+| duration | 60s |
+| dataset | stock 1,000 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | VU counts unstated; generator arms excluded |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - `측정`: 2,000/s 팔별 완료/s, dropped, p95와 p99, 앱 CPU, run3/run5 JFR, 3 CPU / 40 threads 2회, clean 2026-12-04

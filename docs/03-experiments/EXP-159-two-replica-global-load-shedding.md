@@ -4,6 +4,20 @@
 
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S3/P2 |
+| rate | - |
+| VU/thread | critical 12; low 1 |
+| duration | 15s |
+| dataset | app 2; Redis 1; PG 1 |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | lease TTL not tested |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 - 두 application replica가 하나의 Redis global budget을 공유하는가

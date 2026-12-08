@@ -9,6 +9,20 @@
 
 **상태:** 로컬 합성 측정, 운영 부하/SLA 근거 아님, 값은 맥락 전용
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | - |
+| VU/thread | 30 threads |
+| duration | 12.8s |
+| dataset | 900 joins; 50k tickets |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Shared-host lock probe; observed ~70/s |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 - [ADR-0083](../02-decisions/adr/ADR-0083-admission-operational-values-and-lock-failure.md) 결정 대상: `lock_timeout` 값, 잠금 실패 응답, tombstone 정리 여부

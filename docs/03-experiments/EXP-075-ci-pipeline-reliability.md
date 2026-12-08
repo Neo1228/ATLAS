@@ -12,6 +12,20 @@
 - 관련: [ADR-0073](../02-decisions/adr/ADR-0073-ci-dependency-cache-warming.md), [ADR-0070](../02-decisions/adr/ADR-0070-parallel-backend-ci.md)
 - 관련: [EXP-030](EXP-030-ci-build-duration.md), [EXP-069](EXP-069-ci-shard-imbalance.md), [Issue #600](https://github.com/Neo1228/ATLAS/issues/600)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 300 CI runs |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | CI log analysis, no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 측정한 사실
 
 ### 1. 429 3건과 shard 집중 근거 부재

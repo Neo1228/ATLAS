@@ -9,6 +9,20 @@
 - 재실행: 2026-11-23의 no-cache `clean check` 통과(`SplitAllocationCheckoutIntegrationTest` 2건, `LocationAllocationPolicyTest` 2건)
 - 관련: [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0061](../02-decisions/adr/ADR-0061-return-restock-source-shipment.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 70 orders; 3 locations; A70/B65 |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Policy comparison, no load or timing measured |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 정책 비교 계수: `측정`(결정적 입력, 70건, 1회 실행, 테스트 assertion과 동일)

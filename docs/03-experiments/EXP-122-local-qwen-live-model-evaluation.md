@@ -10,6 +10,20 @@
 - 선행 실험: [EXP-120](EXP-120-shopping-assistant-search-and-tool-safety.md), [EXP-121](EXP-121-seller-return-refund-recommendation.md)
 - 관련 결정: [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0110](../02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 20 injections, 17 tasks, 60 returns |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Model eval; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - 검증 대상: 쇼핑 비서와 반품 검토 층

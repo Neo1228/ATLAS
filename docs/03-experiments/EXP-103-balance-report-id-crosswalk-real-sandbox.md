@@ -15,6 +15,20 @@
 - 날짜: 2026-11-26
 - 관련: [EXP-081](EXP-081-paypal-double-vs-sandbox.md)(Sandbox 직접 호출 방식), [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [D-170](../00-governance/decision-log.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 133 transactions; 39-row CSV |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | No rate/VU; ID crosswalk only |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - 거래 기록 ID ↔ Payments v2 ID: `측정`(기존 109/109 + 신규 7/7, 재실행 표본 30/30 / 16/16)

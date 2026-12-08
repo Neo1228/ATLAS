@@ -14,6 +14,20 @@
 - 관련: [ADR-0059](../02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md)
 - 관련: [ADR-0063](../02-decisions/adr/ADR-0063-order-inventory-write-batching.md), [EXP-058](EXP-058-order-reservation-submit-capacity.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 1,000 reservations/s; 250-1,000 orders/s |
+| VU/thread | 100 last-unit / max 1,000 |
+| duration | 30s |
+| dataset | capacity 16,500/location or 33,000 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | n=1 profiles; k6 VU ceiling hit |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 환경과 입력
 
 - 환경: macOS host, Docker Linux VM 8 vCPU/약 12.6 GiB

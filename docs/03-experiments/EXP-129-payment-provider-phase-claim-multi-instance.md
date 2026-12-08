@@ -6,6 +6,20 @@
 - 날짜: 2026-11-30
 - 관련: [Issue #795](https://github.com/Neo1228/ATLAS/issues/795), [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [ADR-0107](../02-decisions/adr/ADR-0107-multi-instance-shared-state-guards.md), [EXP-118](EXP-118-multi-instance-assumption-audit.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | - |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Correctness tests; no rate |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - cross-instance capture 1회: `측정`(`CrossInstancePaymentRaceTest` 3 tests, guard 변이 제거 시 기대 1 / 실제 2로 실패)

@@ -13,6 +13,20 @@
 - 관련: [ADR-0079](../02-decisions/adr/ADR-0079-paypal-definitive-rejection-and-authorization-expiry.md), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md)
 - 관련: [EXP-086](EXP-086-admission-k-ttl-and-authorize-window.md), [EXP-088](EXP-088-paypal-definitive-rejection-and-authorization-expiry.md), [Issue #650](https://github.com/Neo1228/ATLAS/issues/650)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | 68 min (07:06-08:14Z) |
+| dataset | 15 mutations; 8+ authorizations |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Sandbox probe; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - 운영 코드: PayPal 4xx 3종을 재시도 없이 종결

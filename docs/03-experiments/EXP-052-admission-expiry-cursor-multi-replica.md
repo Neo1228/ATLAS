@@ -4,6 +4,20 @@
 
 **상태:** 로컬 단일 호스트 실측, 운영 코드 변경 없음, 적용 조건 기록
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 1,000 keys, 1 ticket each |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Three replicas; no offered load parameters |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적
 
 - **대상**: `AdmissionServiceImpl` 만료 sweep, 처리 위치를 process 메모리 `expiryCursor`로 보유

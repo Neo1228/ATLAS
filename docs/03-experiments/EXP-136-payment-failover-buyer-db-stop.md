@@ -10,6 +10,20 @@
   - [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [EXP-129](EXP-129-payment-provider-phase-claim-multi-instance.md)
   - [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md), [EXP-117](EXP-117-distributed-upgrade-candidates-reproduction.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | 63s |
+| dataset | 1 order, SKU 1 |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Single arm; no sustained load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - `authorized` arm: `측정`(1회, wall 약 63초, 단언 21개)

@@ -12,6 +12,20 @@
 
 **결론: 재고 행 하나의 한계 약 772.7/s, 2,000/s 요구 대비 2.6배 부족. 2,000/s 칸은 요약 미생성으로 결론 제외.**
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 500/1000/2000 req/s |
+| VU/thread | max 3,000 |
+| duration | 20s |
+| dataset | stock 100, SKU 1 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 2000/s arm aborted; only 500/1000 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 SKU 하나의 재고 행은 동시에 한 트랜잭션만 갱신 가능. 기존 측정(ADR-0054 643/s, EXP-053 776/s)이 현재 `main` 코드와 이 호스트에서도 재현되는지, 2,000/s 요구가 실제로 몇 배 초과인지 확인

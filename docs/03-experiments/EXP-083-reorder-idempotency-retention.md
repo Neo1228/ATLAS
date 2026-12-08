@@ -4,6 +4,20 @@
 
 **상태:** 로컬 합성 데이터 측정 ,  운영 규모/부하 근거 아님 ,  연결: [Q-012](../01-requirements/requirements-index.md#assumptions-and-open-questions), [ADR-0077](../02-decisions/adr/ADR-0077-keep-reorder-idempotency-records.md), [Issue #620](https://github.com/Neo1228/ATLAS/issues/620)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 1k-10M rows |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Storage sizing; no load parameters |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적과 범위
 
 - `order_reorder_request`: Reorder 요청의 `Idempotency-Key` 보존, 같은 요청 재시도의 Cart 재합산 방지

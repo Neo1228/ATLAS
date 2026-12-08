@@ -6,6 +6,20 @@
 
 **상태:** 실측 완료 ,  PostgreSQL 18.6 컨테이너, 로컬 단일 호스트
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | - |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | SQL microbenchmark; no HTTP load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 왜 이 실험을 했는가
 
 PR #414 의 인증 경로 DB 기반 시도 제한 도입 시 ADR-0048 에 "PBKDF2 수십 ms 대비 무시 가능 수준" 기재

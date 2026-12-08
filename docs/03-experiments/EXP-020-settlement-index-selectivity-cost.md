@@ -6,6 +6,20 @@
 
 **상태:** 측정 완료, production index 미채택, local-only experiment
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | - |
+| VU/thread | 1 |
+| duration | - |
+| dataset | 100k journals; 100k allocations; 200k entries |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 20 serial requests per arm |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적과 범위
 
 - `settlement_journal(recorded_at, journal_id)` B-tree가 Seller statement의 좁은·넓은 조회와 write cost에 미치는 영향 확인

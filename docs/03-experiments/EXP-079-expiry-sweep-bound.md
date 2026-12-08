@@ -8,6 +8,20 @@
 
 **상태:** 로컬 합성 데이터 측정 ,  운영 부하/SLA 근거 아님
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 120,000 sweep rows |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Single-session EXPLAIN; no concurrency |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적과 범위
 
 `expireDueOrders`/`expireDueCheckouts` 는 매 tick(기본 `PT1S`)마다 만료 후보 전체 조회, 후보별 transaction 은 개별 개시

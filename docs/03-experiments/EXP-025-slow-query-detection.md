@@ -5,6 +5,20 @@
 - 상태: Code path, Testcontainers 검증 완료, production threshold `운영 게이트`, proxy overhead `설계상 제외`
 - 관련 작업: [Issue #251](https://github.com/Neo1228/ATLAS/issues/251), [EXP-024](EXP-024-postgres-contention-observation.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | - |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | threshold test only; no load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적과 선택
 
 - 현재 application의 JDBC statement elapsed-time 감지 기능 부재

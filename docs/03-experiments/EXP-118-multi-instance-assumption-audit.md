@@ -15,6 +15,20 @@
 - [ADR-0053](../02-decisions/adr/ADR-0053-shared-infra-adoption-gates.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md)
 - [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [EXP-042](EXP-042-db-concurrency-guard-audit.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 200/s, 2,000/s |
+| VU/thread | VU 미해당: 90 burst threads / 100 races |
+| duration | 90s / 100s |
+| dataset | stock 1,000 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 재측정 가능성/실행 단위 확인 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 한 문장
 
 - 전제: app 한 대 가정이 JVM 잠금/메모리 상태/스케줄 작업/시계/배포 순서에 분산

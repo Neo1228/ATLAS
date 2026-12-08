@@ -9,6 +9,20 @@
 - 가설·반증 조건: 실행 전 commit(`99e77394`) 등록
 - 차이 기록: 아래 "사전 등록과 달라진 점"
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 100k/1M/5M tickets |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Synthetic SQL; no sustained load |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - 배경: [ADR-0083](../02-decisions/adr/ADR-0083-admission-operational-values-and-lock-failure.md)의 미구현 결정 2건

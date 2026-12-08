@@ -8,6 +8,20 @@
 - 날짜: 2026-12-08
 - 관련: [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md), [#1130](https://github.com/Neo1228/ATLAS/issues/1130)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 |
+| rate | - |
+| VU/thread | 1 producer event |
+| duration | - |
+| dataset | Kafka 3 broker; RF 3 |
+| 공식 | 공식 미적용 (rate 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | app load 0 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 - KRaft 3 broker, replication factor 3, min ISR 2에서 broker 1대 정지 시 producer acks=all 성공 여부

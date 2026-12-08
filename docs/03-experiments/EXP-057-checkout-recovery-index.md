@@ -8,6 +8,20 @@
 
 **관련:** [ADR-0062](../02-decisions/adr/ADR-0062-order-recovery-backlog-observability.md), [EXP-056](EXP-056-order-inventory-recovery-capacity.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 100,000 checkouts; 50,000 cancel-pending |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | Query plans only; no load parameters |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 검증 상태
 
 - V73 read path: `측정`(합성 100,000행, 4.174→0.049 ms, 78.0–85.2배, 5-sample median)

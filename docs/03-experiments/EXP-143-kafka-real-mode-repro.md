@@ -11,6 +11,20 @@
 - 이 문서의 재실행 0/24와 0/48은 별도 조건: 정본 대체·합산 제외, 새 위반률 주장 0건
 - 원자료: 저장소 미보관, 아래 명령으로 재생성
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 20 workflows/s |
+| VU/thread | VU 미해당: relay producer |
+| duration | - |
+| dataset | 2,000 events per trial |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | No load duration/warmup stated |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 하네스와 재현 대상
 
 - 배경: EXP-091 `real` 모드 구동 스크립트 저장소 부재로 "재실행 불가" 기록

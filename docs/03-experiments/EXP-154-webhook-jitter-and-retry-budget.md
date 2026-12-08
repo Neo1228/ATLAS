@@ -6,6 +6,20 @@
 - 날짜: 2026-12-05 (fault 측정 2026-12-06)
 - 관련: [EXP-153](EXP-153-webhook-delivery-and-batch-2-instance.md), [ADR-0032](../02-decisions/adr/ADR-0032-paypal-webhook-retry-queue.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 2,000 req/s |
+| VU/thread | preAllocated 300 / max 3,000 (hot-sku default) |
+| duration | 10s warm + 60s |
+| dataset | stock 1,000 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 재측정 가능성/실행 단위 확인 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 목적
 
 - webhook retry의 결정적 backoff를 full jitter로 교체

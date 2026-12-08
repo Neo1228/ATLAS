@@ -8,6 +8,20 @@
 - 날짜: 2026-11-24
 - 관련: [EXP-071](EXP-071-production-like-fault-injection.md)(같은 스택), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), 소비자 계약 EXP-067(PR #518)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 30 reservations/s (~60 events/s) |
+| VU/thread | VU 미해당: producer 1 |
+| duration | 70s |
+| dataset | 2,100 reservations |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | n=1 per Kafka scenario |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 배경
 
 - relay 안전성: 기존 확인은 단위·통합 테스트뿐

@@ -8,6 +8,20 @@
 - 날짜: 2026-12-08
 - 관련: [#1129](https://github.com/Neo1228/ATLAS/issues/1129), [EXP-163](EXP-163-redis-sentinel-app-failover.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S3/P2 |
+| rate | 300/s |
+| VU/thread | max 500 |
+| duration | 60s |
+| dataset | app 1; PG 1; location 1 |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | PENDING 8,434 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 질문
 
 - hot-SKU 주문 경로 부하 중 JVM CPU 샘플을 JFR과 async-profiler로 같은 실행에서 남길 수 있는가

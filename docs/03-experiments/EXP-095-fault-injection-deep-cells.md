@@ -15,6 +15,20 @@
 - 관련: [EXP-085](EXP-085-fault-injection-repeated.md), [EXP-087](EXP-087-fault-injection-network-disk-multi-app.md), [EXP-070](EXP-070-real-stack-fault-injection.md)
 - 관련: [EXP-071](EXP-071-production-like-fault-injection.md); [EXP-078](EXP-078-relay-lease-length.md); [EXP-068](EXP-068-stage-evidence-map.md)(8단계 표); D-144; D-146
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S0/P0 (기능·장애) |
+| rate | 미해당 |
+| VU/thread | 미해당 |
+| duration | - |
+| dataset | 560 requests; stock 40/location |
+| 공식 | 공식 미적용 (부하 0건) |
+| 판정 | EXP 결론 참조 |
+| 한계 | 131 runs; inherits EXP-087 load model |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제
 
 - 측정 공백 1: lease 축소(수렴 꼬리 단축 목적), application 2대 이상, `pg_wal` 별도 디스크(흔한 구성)에서 돈/재고 불변식의 거동

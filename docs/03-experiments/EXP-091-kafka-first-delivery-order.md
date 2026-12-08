@@ -7,6 +7,20 @@
 - 날짜: 2026-11-25
 - 관련: [EXP-089](EXP-089-kafka-outage-repeated.md)(발견), [EXP-082](EXP-082-event-consumer-contract.md)(소비자 참조 구현), [EXP-072](EXP-072-kafka-outage-relay.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0082](../02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md)
 
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | - |
+| rate | 20 workflows/s |
+| VU/thread | VU 미해당: producer 1, consumer group 1 |
+| duration | pause 20s |
+| dataset | 1,000 workflows/run; 2,000 events |
+| 공식 | 완료율 = completed / offered; drop = dropped / (completed + dropped) |
+| 판정 | EXP 결론 참조 |
+| 한계 | R-condition matrix; no S/P profile |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
 ## 문제 (한 문장)
 
 relay가 보낸 이벤트를 `aggregateVersion` 없이 도착 순서대로 적용하는 소비자는, broker가 20초 멈췄다 풀린 뒤 상태를 거꾸로 되돌릴 가능성에 노출. 관측 빈도는 보조 실행 39회 중 3회(7.7%), 한 실행의 workflow 1,000개 중 14~20개(1.4~2%) 영향, 누락 0. 원인 층은 미확정인 채 `aggregateVersion` 검사에만 의존(수치는 모두 [EXP-089](EXP-089-kafka-outage-repeated.md)에서, "첫 실행에서만"이라는 패턴은 사후 발견)
