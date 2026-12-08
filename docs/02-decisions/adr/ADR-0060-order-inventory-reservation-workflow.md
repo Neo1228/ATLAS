@@ -255,13 +255,19 @@ main 18커밋(#421~#443) 통합 뒤 읽기 전용 감사 3건, 통합 테스트�
 - 메서드 미통합 근거: 한쪽은 capture 차단, 다른 쪽은 claim 이후 capture만 허용하는 상이한 불변식
 - 이력: 자체 메서드의 호출처 부재 오판으로 1회 삭제, 테스트로 복원
 
-## 앞당겨진 7단계 요소와 아직 없는 증거
+## 앞당겨진 7단계 요소와 증거
 
 - 분할 할당: EXP-054의 단일 위치 허용 대비 분할 허용 주문 수락 차이 측정
   - 앞당김 근거: 재고가 위치에 흩어진 3단계 상황 재현
 - 출고 위치 기준 반품 재입고([ADR-0061](ADR-0061-return-restock-source-shipment.md))
   - 앞당김 근거: 분할 출고 뒤 반품 재고의 출고 위치 복귀 필수, 위치별 재고 보존 정합성
-- 미구현 항목: 부분 취소·부분 환불의 위치별 증거(7단계), 독립 결제 시스템(5단계)
+- 부분 취소·부분 환불 위치 증거(7단계)
+  - `LocationReservationServiceIntegrationTest.secondLocationStockFailureCompensatesEarlierReservation`: B 재고 실패 시 A 예약 cancel 보상
+  - `LocationReservationServiceIntegrationTest.cancelReleasesEveryReservedLocationAndRepeatedCancelIsNoOp`: A/B 예약 모두 release, 반복 cancel no-op
+  - `SplitAllocationCheckoutIntegrationTest.splitOrderShipsPerLocationWithinEachAllocation`: W1 반품 refund/restock, W2 재고 0 유지
+  - 실행: `TESTCONTAINERS_RYUK_DISABLED=true ./gradlew :atlas-application:test --tests com.atlas.order.LocationReservationServiceIntegrationTest --tests com.atlas.order.SplitAllocationCheckoutIntegrationTest`
+  - 결과: 통과(2026-12-08)
+- 남은 미구현: 독립 결제 시스템(5단계)
 - 범위 한계: PayPal unknown-result 복구, claim-before-capture 테스트 보유
   - 단, 결제 별도 시스템 분리 근거는 아님
 
