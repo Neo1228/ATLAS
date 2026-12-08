@@ -226,7 +226,7 @@ flowchart TD
 | 결제 복구 claim (`PaymentRecoveryRepository.java:164-200`, `:191`) | `FOR UPDATE SKIP LOCKED`, lease 60초, 펜스(`:510`) | 안전(PayPal 요청 id 멱등 전제) |
 | 결제 복구 소진 표시 (`PaymentRecoveryRepository.java:493-508`) | 잠금 없는 조건부 UPDATE를 인스턴스마다 매 초 | 성능 저하 |
 | PayPal 웹훅 재시도 (`PayPalWebhookRetryRepository.java:51-100`) | `SKIP LOCKED` + lease 펜스 | 안전 |
-| 지급 dispatch (`JdbcPayoutDispatchStore.java:57-72`, `:66`) | `SKIP LOCKED`, lease 60초, `sender_batch_id` 중복을 원 배치로 채택 | 안전(PayPal 멱등 전제) |
+| 지급 dispatch (`JdbcPayoutDispatchRepository.java:57-72`, `:66`) | `SKIP LOCKED`, lease 60초, `sender_batch_id` 중복을 원 배치로 채택 | 안전(PayPal 멱등 전제) |
 | 인증 메일 outbox (`AccountNotificationRepository.java:41-66`, `:48`) | `SKIP LOCKED`, lease 2분, 완료 펜스 | 안전. SMTP 수락 뒤 완료 전 종료면 lease 뒤 1회 추가 발송(ADR-0102 재검토 신호) |
 | 판매자 잔액 마감 (`SettlementBalanceCheckpointRepository.java:37`) | 커서 행 `SKIP LOCKED` | 안전 |
 | location 예약, 재입고, checkout 마무리 (`LocationReservationRepository.java:197-215`, `LocationRestockRepository.java:47-60`, `CheckoutFinalizationServiceImpl.java:189-210`) | `SKIP LOCKED` + lease, 마무리는 잠금 없는 조회 후 행 잠금 + 상태 재확인 | 안전(마무리 조회는 N배). location 쓰기 fencing은 EXP-117 G1 |
@@ -245,7 +245,7 @@ flowchart TD
 | refresh 세션, action token, MFA 챌린지 (`AccountRepository.java:106`, `:276-296`, `:372-385`) | DB 행 잠금 + 조건부 소비 | 안전 |
 | HTTP 세션 | `STATELESS` | 안전 |
 | 앱 시계 기한: admission `QueueRepository.java:173-175`/`AdmissionServiceImpl.java:240`, 주문 `OrderRepository.java:59`/`OrderServiceImpl.java:408`, location `InventoryReservationService.java:90`/`:183`, 계정 `AccountRepository.java:122`/`:279`, 결제 `PaymentServiceImpl.java:544`/`PaymentRecoveryWorker.java:239`/`PaymentRecoveryRepository.java:459-481` | 시계 차이만큼 이르거나 늦게 만료. 상태는 행 잠금 + 재확인 담당 | 성능 저하 ,  배포 제약(NTP) |
-| DB 시계 lease (`PaymentRecoveryRepository.java:186-195`, `PayPalWebhookRetryRepository.java:61`, `JdbcPayoutDispatchStore.java:63`) | 앱 시계와 무관 | 안전 |
+| DB 시계 lease (`PaymentRecoveryRepository.java:186-195`, `PayPalWebhookRetryRepository.java:61`, `JdbcPayoutDispatchRepository.java:63`) | 앱 시계와 무관 | 안전 |
 | location workflow lease 앱 시계(`LocationReservationServiceImpl.java:110-112`) | 시계 차이만큼 이른 재claim, 펜스는 lease token. `CLAIMED` 오답(EXP-117 G1) 수정 | 정합성 결함(고침) |
 | 로컬 파일 | `Files.*`, `FileOutputStream`, 임시 파일 0곳, CSV는 메모리 판독 | 안전 |
 | 종료 (`SchedulingConfiguration.java:61-62`) | scheduler는 진행 작업을 10초 대기. `kill -9`면 lease 만료 뒤 다른 인스턴스의 인수 | 안전 |

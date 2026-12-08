@@ -738,10 +738,10 @@ flowchart LR
 | 정산 | 음수 지급 가능 노출(`PayoutRiskMetrics`, 30초, 기본 켜짐) | 지표 | 0건 | 138,647 → 68 | ✓ 수정(Ae) |
 | H1 | `LocationReservationRepository.countNeedsReview` 외 2 | 게이지, 운영자 HTTP | 0건 | 8,554 → 3(부분 인덱스) | ✓ 결정(가정): 미반영. 재검토: workflow ≥ 200만 행 |
 | H2 | `PaymentRecoveryRepository.metricsSnapshot` | 게이지 | 0건 | 13,674 → 64(부분 인덱스) | ✓ 결정(가정): 미반영. 재검토: 표 ≥ 200만 행 |
-| H3 | `JdbcPayoutDispatchStore.metricsSnapshot` | 지급 worker 5초 | 0건 | 1,933 → 12 | ✓ 결정(가정): 미반영(H2와 같은 이유). 재검토: 표 ≥ 50만 행 |
+| H3 | `JdbcPayoutDispatchRepository.metricsSnapshot` | 지급 worker 5초 | 0건 | 1,933 → 12 | ✓ 결정(가정): 미반영(H2와 같은 이유). 재검토: 표 ≥ 50만 행 |
 | H4 | `OrderReturnRepository.findSellerReturns` 상태 필터 | 판매자 HTTP | 0건 | 핫 판매자 415 → 7 | ✓ 결정(가정): 미반영(HOT 상실). 재검토: 판매자 반품 ≥ 10,000건 |
 | H5 | `findReceivedAtByStatusAndReceivedAtOnOrBefore` | 지표 1분 | 0건 | 385 → 2 | ✓ 결정(가정): 미반영. 재검토: `order_return` ≥ 50만 행 |
-| H6 | `JdbcPayPalBalanceReportStore.countPendingExceptions` 외 | 운영자 HTTP | 0건 | 657 → 49 | ✓ 결정(가정): 미반영. 재검토: 보고서 run ≥ 1,000개 |
+| H6 | `JdbcPayPalBalanceReportRepository.countPendingExceptions` 외 | 운영자 HTTP | 0건 | 657 → 49 | ✓ 결정(가정): 미반영. 재검토: 보고서 run ≥ 1,000개 |
 | E1~E4 | 배송 주문 찾기, refresh family 폐기, 리뷰 요약, 세션 목록 | HTTP | E2만 계정 처리 트랜잭션 | 엔터티 이력 비례(7,162/25,313/543/9) | ✓ 유지. 재검토: 구매자 주문 ≥ 5,000 |
 
 - 재검토 상세: H1 게이지 1회 약 28,000 버퍼

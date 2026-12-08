@@ -1,11 +1,11 @@
-package com.atlas.inventory.repository;
+package com.atlas.inventory.model;
 
 import java.util.Objects;
 
-final class InventoryAdvisoryLockKey {
-    private InventoryAdvisoryLockKey() { }
+public final class InventoryAdvisoryLock {
+    private InventoryAdvisoryLock() { }
 
-    static String encode(String... parts) {
+    public static String encode(String... parts) {
         StringBuilder key = new StringBuilder();
         for (String part : parts) {
             String value = Objects.requireNonNull(part);
@@ -14,7 +14,7 @@ final class InventoryAdvisoryLockKey {
         return key.toString();
     }
 
-    static String legacyDelimited(String... parts) {
+    public static String legacyDelimited(String... parts) {
         return String.join(":", parts);
     }
 }

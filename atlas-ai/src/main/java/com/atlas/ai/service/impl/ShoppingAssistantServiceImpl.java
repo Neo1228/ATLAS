@@ -74,7 +74,7 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
     private final ChatCompletionService llm;
     private final AssistantConversationRepository conversations;
     private final AssistantSpendingCapRepository caps;
-    private final ShoppingToolExecutor tools;
+    private final ShoppingTools tools;
     private final ObjectMapper mapper;
     private final TransactionTemplate transactions;
     private final Clock clock;
@@ -96,7 +96,7 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
         this.llm = llm;
         this.conversations = conversations;
         this.caps = caps;
-        this.tools = new ShoppingToolExecutor(products, sellerSkus, carts, checkouts, payments, caps, mapper);
+        this.tools = new ShoppingTools(products, sellerSkus, carts, checkouts, payments, caps, mapper);
         this.mapper = mapper;
         this.transactions = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -149,9 +149,9 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
         List<AssistantToolCallSummary> summaries = new ArrayList<>();
         // checkout 멱등 키는 차례마다 새로 만든다. 한 차례 안에서는 start_checkout을 한 번만 허용하고, 차례를 다시 보내도
         // 첫 checkout이 장바구니를 비우므로 두 번째 주문이 생기지 않는다(빈 장바구니 거절).
-        ShoppingToolExecutor.TurnState state = new ShoppingToolExecutor.TurnState(buyerRef,
+        ShoppingTools.TurnState state = new ShoppingTools.TurnState(buyerRef,
                 "assistant:" + conversationId + ":" + UUID.randomUUID(), request.confirmedTotalWon(), message);
-        List<ChatCompletionRequest.Tool> definitions = ShoppingToolExecutor.definitions();
+        List<ChatCompletionRequest.Tool> definitions = ShoppingTools.definitions();
         long turnTokens = 0;
         String reply = null;
         int toolCalls = 0;
@@ -169,8 +169,8 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
                     break;
                 }
                 for (ChatCompletionRequest.ToolCall call : calls) {
-                    ShoppingToolExecutor.Result result = ++toolCalls > maxToolCalls
-                            ? new ShoppingToolExecutor.Result(ToolCallOutcome.REFUSED, "TOOL_CALL_LIMIT",
+                    ShoppingTools.Result result = ++toolCalls > maxToolCalls
+                            ? new ShoppingTools.Result(ToolCallOutcome.REFUSED, "TOOL_CALL_LIMIT",
                                     "{\"refused\":\"TOOL_CALL_LIMIT\"}")
                             : tools.execute(call, state);
                     summaries.add(new AssistantToolCallSummary(call.name(), result.outcome(), result.reason()));
@@ -277,7 +277,7 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
 
     @Override
     public List<AssistantToolResponse> tools() {
-        return ShoppingToolExecutor.definitions().stream()
+        return ShoppingTools.definitions().stream()
                 .map(tool -> new AssistantToolResponse(tool.name(), tool.description(), tool.parametersSchema()))
                 .toList();
     }
@@ -471,7 +471,7 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
          * 줄(처음 수량 → 마지막 수량)과 마지막으로 읽은 장바구니 합계다. 모델 인자나 모델 문장은 쓰지 않는다.
          */
         static String changedLinesNote(ReplyLanguageGuard.Language language,
-                Collection<ShoppingToolExecutor.ChangedLine> changes, CheckoutPreviewResponse cart) {
+                Collection<ShoppingTools.ChangedLine> changes, CheckoutPreviewResponse cart) {
             boolean english = language == ReplyLanguageGuard.Language.ENGLISH;
             String lines = String.join(", ", changes.stream().map(change -> name(change.productName()) + " "
                     + change.before() + "→" + change.after() + (english ? "" : "개")).toList());

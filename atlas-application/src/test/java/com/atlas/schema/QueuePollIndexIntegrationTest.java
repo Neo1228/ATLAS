@@ -17,7 +17,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * EXP-112·ADR-0101: 1초마다 폴링하는 질의 두 개가 완료된 이력 행 수에 비례해 읽지 않는다.
  * V8 인덱스가 없으면 둘 다 표 전체를 순차 스캔하므로(인덱스를 지운 변이에서 이 시험이 실패한다) 계획에 인덱스가 들어갔는지를 본다.
  * 질의 문장은 {@code PaymentRecoveryRepository.resumeExpiredApprovalWaits}와
- * {@code JdbcPayoutDispatchStore.claim}의 후보 선택 부분과 같다.
+ * {@code JdbcPayoutDispatchRepository.claim}의 후보 선택 부분과 같다.
  */
 @Testcontainers
 class QueuePollIndexIntegrationTest {

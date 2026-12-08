@@ -17,10 +17,10 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-public class JdbcPayoutDispatchStore implements PayoutDispatchStore {
+public class JdbcPayoutDispatchRepository implements PayoutDispatchStore {
     private final JdbcTemplate jdbc;
 
-    public JdbcPayoutDispatchStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public JdbcPayoutDispatchRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @Transactional(readOnly = true)
     @Override

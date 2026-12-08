@@ -1,5 +1,7 @@
 package com.atlas.inventory.repository;
 
+import com.atlas.inventory.model.InventoryAdvisoryLock;
+
 import com.atlas.inventory.persistence.projection.CapacityAdjustmentRecord;
 import com.atlas.inventory.persistence.projection.InventoryPoolState;
 import java.sql.ResultSet;
@@ -37,9 +39,9 @@ public class CapacityAdjustmentRepository {
     }
 
     private void lockAdjustmentKey(UUID seller, String locationScope, String sku, String key) {
-        String legacyLockKey = InventoryAdvisoryLockKey.legacyDelimited(
+        String legacyLockKey = InventoryAdvisoryLock.legacyDelimited(
                 seller.toString(), locationScope, sku, key);
-        String encodedLockKey = InventoryAdvisoryLockKey.encode(seller.toString(), locationScope, sku, key);
+        String encodedLockKey = InventoryAdvisoryLock.encode(seller.toString(), locationScope, sku, key);
         String lockSql = "SELECT pg_advisory_xact_lock(hashtextextended(?,0))";
         jdbc.query(lockSql, resultSet -> { }, legacyLockKey);
         jdbc.query(lockSql, resultSet -> { }, encodedLockKey);

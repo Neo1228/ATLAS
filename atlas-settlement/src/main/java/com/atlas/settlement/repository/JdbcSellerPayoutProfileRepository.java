@@ -14,10 +14,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class JdbcSellerPayoutProfileStore implements SellerPayoutProfileStore {
+public class JdbcSellerPayoutProfileRepository implements SellerPayoutProfileStore {
     private final JdbcTemplate jdbc;
 
-    public JdbcSellerPayoutProfileStore(JdbcTemplate jdbc) {
+    public JdbcSellerPayoutProfileRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
