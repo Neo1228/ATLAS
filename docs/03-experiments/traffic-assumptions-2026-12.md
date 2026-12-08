@@ -53,6 +53,7 @@ CPU headroom = core_limit - max_cpu
 | [EXP-162 capacity model](EXP-162-capacity-model-validation.md) | S1/P2 | 30/s model | 기존 EXP | L 330.4/0.49 | 산식 검산 | `L = λ×W` | 재계산 | 새 부하 0 |
 | [EXP-163 Redis app failover](EXP-163-redis-sentinel-app-failover.md) | S3/P2 | 100/s × 60s = 6,000 | app 1, Redis 3+2 | closed 5,558, open 6,000 | fail-closed 503, fail-open 유지 | `availability = 5,558/6,000 = 92.6%` | 측정, n=1 | app 1대, 6s 복구 |
 | [EXP-164 JFR](EXP-164-hot-path-jfr-flamegraph.md) | S3/P2 | 300/s × 60s = 18,000 | app 1, PG 1, location 1 | completed 18,001, drop 0, p95 5.2ms | CPU profile | `offered = 300×60` | 측정, n=1 | 202 PENDING 8,434 |
+| [EXP-165 cache single-flight](EXP-165-catalog-cache-singleflight.md) | S1/P2 | 30/s × 30s = 900 | 200 seller × 500 product | TTL2 743, TTL30 897; p95 7,384.2/16.4ms | TTL30 drop 1 | `completion = completed/900` | 측정, n=1 | loader 11s, lock TTL 2s |
 
 ## 표 해석
 

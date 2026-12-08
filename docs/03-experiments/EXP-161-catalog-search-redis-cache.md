@@ -24,7 +24,7 @@
 - cache key는 `catalog:search:v1:<version>:<base64 query>:<minPrice>:<maxPrice>:<limit>`
 - write는 `afterCommit`에서 version 증가; rollback이면 version 증가 0건
 - Redis 오류는 `find` miss로 처리; 검색은 DB로 fallback하고 `atlas_catalog_read_cache_error_total` 기록
-- TTL은 실험 `PT60S`, 애플리케이션 기본값 `PT2S`; cold miss와 hit 차이 분리를 위해 실험은 긴 TTL 사용
+- TTL은 실험 `PT60S`, 애플리케이션 기본값 `PT30S`; cold miss와 hit 차이 분리를 위해 실험은 긴 TTL 사용
 - cache hit/miss/error/invalidate는 Micrometer counter로 노출
 
 ## 측정 조건
@@ -90,7 +90,7 @@
 
 - 단일 host, 단일 PostgreSQL, 단일 Redis; network partition과 Redis failover는 실험 범위 밖
 - 100k synthetic product, 고정 query 8개; 실제 query 분포와 long tail은 다름
-- TTL 60초는 실험 설정; 기본 2초에서는 hit ratio 하락, DB 부하 상승
+- TTL 60초는 실험 설정; 기본 30초에서는 hit ratio 하락, DB 부하 상승
 - write traffic과 invalidation storm 동시 부하 0건; version bump 경쟁은 별도 실험 대상
 - cache-off 11초 p95는 broad ranking query 비용; 검색 SQL 최적화와 cache는 대체가 아닌 보완
 

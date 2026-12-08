@@ -324,13 +324,12 @@ public class ProductServiceImpl implements ProductService {
         }
         long version = readCache.version();
         String cacheKey = searchCacheKey(version, text, minPriceWon, maxPriceWon, limit);
-        var cached = readCache.find(cacheKey);
-        if (cached.isPresent()) return cached.get();
-        Instant asOf = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        List<Product> ranked = products.searchPublic(text, minPriceWon, maxPriceWon, asOf, limit);
-        var page = new CatalogResponse.ProductListingPage(ranked.isEmpty() ? List.of() : toListings(ranked, asOf), null);
-        readCache.put(cacheKey, page, readCache.ttl());
-        return page;
+        return readCache.getOrLoad(cacheKey, () -> {
+            Instant asOf = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            List<Product> ranked = products.searchPublic(text, minPriceWon, maxPriceWon, asOf, limit);
+            return new CatalogResponse.ProductListingPage(
+                    ranked.isEmpty() ? List.of() : toListings(ranked, asOf), null);
+        });
     }
 
     private static String searchCacheKey(long version, String text, Long minPriceWon, Long maxPriceWon, int limit) {

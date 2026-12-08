@@ -3,6 +3,7 @@ package com.atlas.catalog.service;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * 공개 상품 검색 read path의 cache port. catalog module은 Redis를 모르고,
@@ -16,7 +17,20 @@ public interface CatalogReadCache {
 
     void put(String key, CatalogResponse.ProductListingPage page, Duration ttl);
 
-    default Duration ttl() { return Duration.ofSeconds(2); }
+    default Duration ttl() { return Duration.ofSeconds(30); }
+
+    /**
+     * cache miss를 한 loader로 수렴시킨다. 기본 구현은 find→loader→put이고,
+     * Redis adapter는 single-flight lease를 덧붙인다.
+     */
+    default CatalogResponse.ProductListingPage getOrLoad(String key,
+            Supplier<CatalogResponse.ProductListingPage> loader) {
+        Optional<CatalogResponse.ProductListingPage> cached = find(key);
+        if (cached.isPresent()) return cached.get();
+        CatalogResponse.ProductListingPage page = loader.get();
+        put(key, page, ttl());
+        return page;
+    }
 
     /** 현재 transaction이 commit된 뒤 version을 올린다. rollback이면 cache를 건드리지 않는다. */
     void invalidateAfterCommit();
@@ -26,7 +40,9 @@ public interface CatalogReadCache {
             @Override public long version() { return 0L; }
             @Override public Optional<CatalogResponse.ProductListingPage> find(String key) { return Optional.empty(); }
             @Override public void put(String key, CatalogResponse.ProductListingPage page, Duration ttl) { }
-            @Override public Duration ttl() { return Duration.ofSeconds(2); }
+            @Override public Duration ttl() { return Duration.ofSeconds(30); }
+            @Override public CatalogResponse.ProductListingPage getOrLoad(String key,
+                    Supplier<CatalogResponse.ProductListingPage> loader) { return loader.get(); }
             @Override public void invalidateAfterCommit() { }
         };
     }
