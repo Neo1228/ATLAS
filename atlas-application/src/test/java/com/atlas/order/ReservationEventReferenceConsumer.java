@@ -1,6 +1,6 @@
 package com.atlas.order;
 
-import com.atlas.application.service.impl.ReservationEventBrokerPublisher;
+import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
