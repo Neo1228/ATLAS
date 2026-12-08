@@ -74,7 +74,7 @@ class PayPalWebhookRetrySchemaIntegrationTest {
     @Test
     void transientFailuresAreRescheduledAtSpreadOutTimes() {
         // 같은 시각에 실패한 이벤트가 모두 같은 시각에 재시도되면 공급자가 복구되는 순간 한꺼번에 몰린다.
-        // 시도 5의 기본 지연은 16초이고, 재시도 시각은 8~16초 사이로 흩어져야 한다.
+        // 시도 5의 기본 지연은 16초이고, full jitter로 0~16초 사이에 흩어진다.
         Set<Long> offsets = new HashSet<>();
         for (int index = 0; index < 16; index++) {
             String eventId = "evt-spread-" + index;
@@ -87,8 +87,9 @@ class PayPalWebhookRetrySchemaIntegrationTest {
                     SELECT EXTRACT(EPOCH FROM (next_attempt_at - clock_timestamp()))
                     FROM paypal_webhook_retry WHERE event_id = ?
                     """, Double.class, eventId);
-            assertThat(delay).isBetween(7.0, 16.5);
+            assertThat(delay).isBetween(-1.0, 16.5);
             offsets.add(Math.round(delay));
+            jdbc.update("UPDATE paypal_webhook_retry SET next_attempt_at = clock_timestamp() + INTERVAL '1 day' WHERE event_id = ?", eventId);
         }
 
         assertThat(offsets).hasSizeGreaterThanOrEqualTo(3);

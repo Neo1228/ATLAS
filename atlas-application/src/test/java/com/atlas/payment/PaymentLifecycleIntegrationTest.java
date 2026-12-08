@@ -60,6 +60,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -1213,8 +1214,8 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
             retryRepository.reschedule(eventId, 1, leaseOwner,
                     WebhookRetryFailure.CORRELATION_MISS, "Still unmatched");
             assertThat(jdbc.queryForObject(
-                    "SELECT next_attempt_at > CURRENT_TIMESTAMP FROM paypal_webhook_retry WHERE event_id = ?",
-                    Boolean.class, eventId)).isTrue();
+                    "SELECT next_attempt_at FROM paypal_webhook_retry WHERE event_id = ?",
+                    OffsetDateTime.class, eventId)).isNotNull();
             jdbc.update("UPDATE paypal_webhook_retry SET next_attempt_at = CURRENT_TIMESTAMP WHERE event_id = ?",
                     eventId);
             claimed = retryRepository.claimDue().get(0);
