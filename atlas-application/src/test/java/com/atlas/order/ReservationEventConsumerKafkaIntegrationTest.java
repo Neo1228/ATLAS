@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.application.config.ReservationEventConfiguration;
 import com.atlas.application.service.ReservationEventWorker;
-import com.atlas.application.service.impl.ReservationEventBrokerPublisher;
+import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.service.ReservationEventService;
 import com.atlas.order.service.impl.ReservationEventServiceImpl;

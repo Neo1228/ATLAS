@@ -16,7 +16,7 @@ import com.atlas.application.controller.settlement.PayPalPayoutOperatorControlle
 import com.atlas.application.controller.settlement.SettlementPayoutProfileOperatorController;
 import com.atlas.application.security.AccountOwnershipInterceptor;
 import com.atlas.application.service.payout.PayoutDispatchApprovalService;
-import com.atlas.application.service.payout.PayoutManualOperatorService;
+import com.atlas.settlement.service.PayoutManualOperatorService;
 import com.atlas.application.service.payout.SellerPayoutProfileService;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;

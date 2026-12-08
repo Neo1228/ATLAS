@@ -4,7 +4,7 @@ import com.atlas.settlement.dto.response.PayoutResponse;
 import java.util.UUID;
 
 /** Provider를 호출하지 않는 legacy·예외 지급의 운영자 수동 경로. */
-public interface PayoutManualOperator {
+public interface PayoutManualOperatorService {
     PayoutResponse.SellerPayout approve(UUID payoutId, String idempotencyKey, String actor, String reason);
 
     PayoutResponse.SellerPayout markSent(UUID payoutId, String idempotencyKey, String actor, String evidenceReference);

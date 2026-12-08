@@ -3,17 +3,17 @@ package com.atlas.settlement.service.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.atlas.settlement.service.PayoutFx;
+import com.atlas.settlement.service.PayoutFxService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 
 class PayoutFxServiceImplTest {
-    private final PayoutFx conversions = new PayoutFxServiceImpl();
+    private final PayoutFxService conversions = new PayoutFxServiceImpl();
 
     @Test
     void roundsUsdCentsUpAndBalancesSellerPrincipalWithExplicitRoundingExpense() {
-        var quote = new PayoutFx.Quote(new BigDecimal("1371.25"), "BOK_ECOS", LocalDate.parse("2026-10-31"));
+        var quote = new PayoutFxService.Quote(new BigDecimal("1371.25"), "BOK_ECOS", LocalDate.parse("2026-10-31"));
 
         var result = conversions.convert(10_000, quote);
 
@@ -26,7 +26,7 @@ class PayoutFxServiceImplTest {
 
     @Test
     void refusesPayoutsWhoseOneCentRoundingCostWouldExceedOnePercent() {
-        var quote = new PayoutFx.Quote(new BigDecimal("1371.25"), "BOK_ECOS", LocalDate.parse("2026-10-31"));
+        var quote = new PayoutFxService.Quote(new BigDecimal("1371.25"), "BOK_ECOS", LocalDate.parse("2026-10-31"));
 
         assertThatThrownBy(() -> conversions.convert(1, quote))
                 .isInstanceOf(IllegalArgumentException.class)

@@ -1,4 +1,4 @@
-package com.atlas.application.service.impl;
+package com.atlas.application.provider.admission;
 
 import com.atlas.order.dto.request.StockClaimRequest;
 import com.atlas.order.exception.OrderException;

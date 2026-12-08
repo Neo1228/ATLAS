@@ -11,10 +11,10 @@ import com.atlas.settlement.dto.response.PayoutResponse;
 import com.atlas.settlement.model.PayoutDispatchMetrics;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.SettlementPayoutState;
-import com.atlas.settlement.service.PayoutDispatchAgePolicy;
-import com.atlas.settlement.service.PayoutDispatchOutcome;
+import com.atlas.settlement.service.PayoutDispatchAgePolicyService;
+import com.atlas.settlement.service.PayoutDispatchOutcomeService;
 import com.atlas.settlement.service.PayoutDispatchStore;
-import com.atlas.settlement.service.PayoutFx;
+import com.atlas.settlement.service.PayoutFxService;
 import com.atlas.settlement.service.SettlementPayoutService;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -44,23 +44,23 @@ public class PayoutDispatchWorker {
     private static final Duration MIN_HOLD_RECHECK = Duration.ofMinutes(1);
 
     private final PayoutDispatchStore repository;
-    private final PayoutDispatchOutcome outcomes;
+    private final PayoutDispatchOutcomeService outcomes;
     private final SettlementPayoutService payouts;
     private final PayPalPayoutsProvider provider;
     private final PayoutRecipientCipher cipher;
-    private final PayoutFx conversions;
+    private final PayoutFxService conversions;
     private final List<PayoutHoldCheck> holds;
     private final Clock clock;
     private final MeterRegistry metrics;
     private final AtomicReference<PayoutDispatchMetrics> metricSnapshot;
     private final int batchSize;
     private final Duration leaseDuration, holdRecheckMaxInterval;
-    private final PayoutDispatchAgePolicy ageLimits;
+    private final PayoutDispatchAgePolicyService ageLimits;
     private final int maxAttempts;
 
-    public PayoutDispatchWorker(PayoutDispatchStore repository, PayoutDispatchOutcome outcomes,
+    public PayoutDispatchWorker(PayoutDispatchStore repository, PayoutDispatchOutcomeService outcomes,
             SettlementPayoutService payouts, PayPalPayoutsProvider provider, PayoutRecipientCipher cipher,
-            PayoutFx conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgePolicy ageLimits,
+            PayoutFxService conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgePolicyService ageLimits,
             Clock clock, MeterRegistry metrics,
             @Value("${atlas.payment.paypal.payouts.worker.batch-size:1}") int batchSize,
             @Value("${atlas.payment.paypal.payouts.worker.lease-duration:PT60S}") Duration leaseDuration,

@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /** Seller KRW payable을 PayPal USD minor unit로 바꾸는 정산 규칙입니다. */
-public interface PayoutFx {
+public interface PayoutFxService {
     Conversion convert(long amountWon, Quote quote);
 
     long usdCentsToWonCeiling(long usdCents, BigDecimal wonPerUsd);

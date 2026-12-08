@@ -17,7 +17,7 @@ import com.atlas.settlement.dto.response.PayoutResponse;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
-import com.atlas.settlement.service.PayoutDispatchAgePolicy;
+import com.atlas.settlement.service.PayoutDispatchAgePolicyService;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
@@ -45,7 +45,7 @@ class PayoutApprovalStateDelegationTest {
             payouts, profiles, exchangeRates, new PayoutFxServiceImpl(), cipher, dispatches, committer);
     private final PayoutDispatchApprovalCommitService commit = new PayoutDispatchApprovalCommitService(
             payouts, profiles, cipher, dispatches, actions,
-            mock(PayoutDispatchAgePolicy.class), Clock.fixed(NOW, ZoneOffset.UTC));
+            mock(PayoutDispatchAgePolicyService.class), Clock.fixed(NOW, ZoneOffset.UTC));
     private final UUID payoutId = UUID.randomUUID();
 
     @ParameterizedTest

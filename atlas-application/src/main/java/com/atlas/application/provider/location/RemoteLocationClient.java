@@ -1,4 +1,4 @@
-package com.atlas.application.service.impl;
+package com.atlas.application.provider.location;
 
 import com.atlas.order.dto.request.LocationReservationItemRequest;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
