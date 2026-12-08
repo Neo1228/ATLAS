@@ -185,7 +185,7 @@
 | `AdaptiveConcurrencyLimiterTest` | limit, release, 우선순위 보호, adaptive 감소, 최대 상한 |
 | `LoadSheddingFilterTest` | 503, Retry-After, dry-run, actuator 제외 |
 | Gradle | `:atlas-application:test` |
-| 부하 | limit 산정은 별도 실험 |
+| 부하 | limit 산정은 별도 실험, [EXP-158](../../03-experiments/EXP-158-prioritized-load-shedding.md) |
 
 ## 되돌리기
 

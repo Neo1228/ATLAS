@@ -200,3 +200,49 @@ groups:
         annotations:
           summary: "LLM failover route is above 0.2 calls per second for 5 minutes"
           description: "The primary provider is failing often enough to keep the fallback busy. Check the provider failure rate and circuit state."
+
+  - name: load-shedding
+    interval: 15s
+    rules:
+      - alert: AtlasCriticalRequestShed
+        expr: sum(increase(atlas_http_load_shedding_requests_total{priority="critical",result="shed"}[5m])) > 0
+        for: 1m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "CRITICAL request was shed in the last 5 minutes"
+          description: "A webhook, checkout payment, campaign checkout, reservation, or payout approve request hit the CRITICAL limit. Check Tomcat, Hikari, and the critical limit before raising it."
+
+      - alert: AtlasBackgroundShedSustained
+        expr: sum(rate(atlas_http_load_shedding_requests_total{priority=~"low|background",result="shed"}[5m])) > 1
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          service: atlas-application
+        annotations:
+          summary: "Low/background shedding is sustained above 1 request/s"
+          description: "The server is protecting higher priorities. Confirm that admitted CRITICAL/HIGH latency is stable and that low traffic is not retrying in a tight loop."
+
+      - alert: AtlasHighPriorityLimitAtFloor
+        expr: min by (priority) (atlas_http_load_shedding_limit{priority=~"critical|high"}) <= 2
+        for: 10m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          service: atlas-application
+        annotations:
+          summary: "CRITICAL or HIGH adaptive limit is at its floor"
+          description: "The adaptive limiter reduced a high-priority limit to 2 or less for 10 minutes. Find the slow dependency instead of increasing the cap."
+
+      - alert: AtlasLoadSheddingMetricsMissing
+        expr: absent(atlas_http_load_shedding_requests_total)
+        for: 5m
+        labels:
+          severity: warning
+          service: atlas-application
+        annotations:
+          summary: "Load shedding metrics are absent"
+          description: "The filter may be disabled or the application metrics scrape is failing. Check ATLAS_LOAD_SHEDDING_ENABLED and /actuator/prometheus."

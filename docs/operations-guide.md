@@ -1681,6 +1681,14 @@ HTTP 진입에서 priority별 in-flight 상한을 적용한다. 상한을 넘으
 | `ATLAS_LOAD_SHEDDING_DECREASE_FACTOR` | `0.9` | 지연 초과 시 감소 |
 | `ATLAS_LOAD_SHEDDING_INCREASE_STEP` | `1` | 안정 시 증가 |
 
+### Dashboard
+
+- dashboard UID `atlas-load-shedding-local`: priority별 in-flight/limit, shed rate, admitted latency, HTTP 503, Tomcat/Hikari pressure
+- `load-tests/priority-load-shedding.js`: critical webhook + low product read mixed scenario
+- `load-tests/run-priority-load-shedding.sh`: disabled/enabled arm 재현
+- alert: `AtlasCriticalRequestShed`, `AtlasBackgroundShedSustained`, `AtlasHighPriorityLimitAtFloor`, `AtlasLoadSheddingMetricsMissing`
+- EXP-158: 10s one-run 탐색 측정, host load 12.70, 운영 SLO 근거 아님
+
 ### 관측
 
 - `atlas.http.load_shedding.requests{priority,result}`: admitted, shed, would_shed
