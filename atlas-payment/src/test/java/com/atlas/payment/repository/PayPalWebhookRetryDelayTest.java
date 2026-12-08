@@ -19,11 +19,11 @@ class PayPalWebhookRetryDelayTest {
     }
 
     @Test
-    void jitterStaysBetweenHalfAndTheFullBaseAndNeverBelowOneSecond() {
+    void fullJitterUsesZeroThroughTheFullBase() {
         for (int base : new int[] {1, 2, 3, 16, 64, 256, 300}) {
             int lowest = PayPalWebhookRetryRepository.jitteredDelaySeconds(base, bound -> 0);
             int highest = PayPalWebhookRetryRepository.jitteredDelaySeconds(base, bound -> bound - 1);
-            assertThat(lowest).as("base %d lowest", base).isEqualTo(Math.max(1, base / 2));
+            assertThat(lowest).as("base %d lowest", base).isZero();
             assertThat(highest).as("base %d highest", base).isEqualTo(base);
         }
     }
@@ -37,6 +37,6 @@ class PayPalWebhookRetryDelayTest {
         }
 
         assertThat(delays).hasSizeGreaterThan(10);
-        assertThat(delays).allMatch(delay -> delay >= 32 && delay <= 64);
+        assertThat(delays).allMatch(delay -> delay >= 0 && delay <= 64);
     }
 }

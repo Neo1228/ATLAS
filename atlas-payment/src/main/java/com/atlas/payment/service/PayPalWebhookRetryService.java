@@ -10,11 +10,15 @@ public interface PayPalWebhookRetryService {
 
     WebhookRetryResponse.RetryPoll pollDue();
 
+    WebhookRetryResponse.RetryPoll pollDue(int batchSize);
+
     boolean complete(String eventId, String leaseOwner);
 
     boolean reschedule(String eventId, int attempt, String leaseOwner, WebhookRetryFailure failure, String reason);
 
     boolean reject(String eventId, int attempt, String leaseOwner, String reason);
+
+    boolean defer(String eventId, int attempt, String leaseOwner, String reason);
 
     Double oldestPendingAgeSeconds();
 }
