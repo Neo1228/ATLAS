@@ -23,6 +23,7 @@ import com.atlas.settlement.model.SellerPayoutProfile.State;
 import com.atlas.settlement.model.SellerPayoutProfile;
 import com.atlas.settlement.model.SellerPayoutProfileActionType;
 import com.atlas.settlement.service.SellerPayoutProfileStore;
+import com.atlas.settlement.service.impl.SellerPayoutProfilePolicyServiceImpl;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -49,7 +50,8 @@ class SellerPayoutProfileServiceTest {
     private final AccountService accounts = mock(AccountService.class);
     private final PayPalPayoutsProperties properties = new PayPalPayoutsProperties();
     private final SellerPayoutProfileService service = new SellerPayoutProfileService(
-            profiles, accounts, new PayoutRecipientCountryPolicy(properties), Clock.fixed(NOW, ZoneOffset.UTC));
+            profiles, new SellerPayoutProfilePolicyServiceImpl(), accounts,
+            new PayoutRecipientCountryPolicy(properties), Clock.fixed(NOW, ZoneOffset.UTC));
     private final UUID accountId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
 
