@@ -1,4 +1,4 @@
-package com.atlas.application.service.payout;
+package com.atlas.settlement.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
+import com.atlas.settlement.service.PayoutDispatchOutcome;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.SettlementPayoutService;
 import java.math.BigDecimal;
@@ -23,12 +24,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
-class PayoutDispatchOutcomeServiceTest {
+class PayoutDispatchOutcomeServiceImplTest {
     private static final Instant NOW = Instant.parse("2026-11-22T00:00:00Z");
     private static final Duration DELAY = Duration.ofMinutes(5);
     private final PayoutDispatchStore dispatches = mock(PayoutDispatchStore.class);
     private final SettlementPayoutService payouts = mock(SettlementPayoutService.class);
-    private final PayoutDispatchOutcomeService service = new PayoutDispatchOutcomeService(dispatches, payouts);
+    private final PayoutDispatchOutcome service = new PayoutDispatchOutcomeServiceImpl(dispatches, payouts);
     private final UUID payoutId = UUID.randomUUID();
 
     @Test

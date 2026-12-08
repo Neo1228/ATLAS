@@ -59,7 +59,7 @@
 ## 결정
 
 1. **보류는 시도가 아님**
-   - 경로: worker가 보류 사유 수신 → `PayoutDispatchOutcomeService.held`
+   - 경로: worker가 보류 사유 수신 → `PayoutDispatchOutcome.held`(기존 `PayoutDispatchOutcomeService.held`)
    - 이어서 `PayoutDispatchStore.deferHeld`가 행을 `PENDING`으로 복귀
    - 같은 UPDATE가 claim 때 올린 `attempt_count`를 1 감소
    - 조건: `status='LEASED' AND lease_token=? AND provider_batch_id IS NULL`

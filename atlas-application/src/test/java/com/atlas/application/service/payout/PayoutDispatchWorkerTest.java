@@ -19,6 +19,7 @@ import com.atlas.settlement.model.PayoutDispatchMetrics;
 import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.service.PayoutDispatchAgePolicy;
+import com.atlas.settlement.service.PayoutDispatchOutcome;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.impl.PayoutDispatchAgePolicyServiceImpl;
 import com.atlas.settlement.service.impl.PayoutFxServiceImpl;
@@ -47,7 +48,7 @@ class PayoutDispatchWorkerTest {
     private static final Instant NOW = Instant.parse("2026-11-22T00:00:00Z");
     private static final String KEY = Base64.getEncoder().encodeToString(new byte[32]);
     private final PayoutDispatchStore repository = mock(PayoutDispatchStore.class);
-    private final PayoutDispatchOutcomeService outcomes = mock(PayoutDispatchOutcomeService.class);
+    private final PayoutDispatchOutcome outcomes = mock(PayoutDispatchOutcome.class);
     private final SettlementPayoutService payouts = mock(SettlementPayoutService.class);
     private final PayPalPayoutsProvider provider = mock(PayPalPayoutsProvider.class);
     private final PayoutRecipientCipher cipher = new PayoutRecipientCipher(KEY);
