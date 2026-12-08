@@ -23,7 +23,7 @@
 
 | 출처 | 요지 |
 |---|---|
-| Fowler | presentation·domain·data 세 논리 계층 |
+| Fowler | presentation, domain, data 세 논리 계층 |
 | Fowler | 계층은 package 구조와 1:1 강제 아님 |
 | Spring Modulith | module API와 internal package 구분 |
 | Spring Modulith | module 내부 패키지 구조는 domain 중심 가능 |
@@ -111,7 +111,7 @@
 | config import | config package |
 | model import | value type only |
 | service import | interface |
-| impl import | test·config only |
+| impl import | test, config only |
 | new package | 금지 |
 | migration | package move only |
 | rollback | 이전 package |
