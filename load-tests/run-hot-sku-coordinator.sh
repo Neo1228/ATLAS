@@ -55,6 +55,10 @@ redis_failover_after="${REDIS_FAILOVER_AFTER:-}"
 redis_stop_primary_after="${REDIS_STOP_PRIMARY_AFTER:-}"
 # JFR=1: 앱 JVM 에 60초 창을 덮는 비행 기록을 걸고, 산출물을 run 디렉터리로 옮긴다(profile 설정, ~1-2% 오버헤드).
 jfr="${JFR:-0}"
+# PROFILE=1: JFR + async-profiler flamegraph for the measured arm. The profiler runs inside the app container.
+profile="${PROFILE:-0}"
+if [[ "$profile" == "1" ]]; then jfr=1; fi
+asprof_dir="${ASPROF_DIR:-$repo_root/.local/tools/async-profiler-4.0-linux-arm64}"
 # KEEP_STACK=1: 끝나도 스택을 남긴다. 기록 파일을 호스트에서 확인한 뒤 손으로 내릴 때 쓴다.
 # WEBHOOK_RETRY_BUDGET_RATIO=1.0: DEAD end-to-end처럼 retry budget을 키워야 할 때만 사용한다. 기본값은 0.1.
 keep_stack="${KEEP_STACK:-0}"
@@ -181,6 +185,11 @@ if [[ "$jfr" == "1" ]]; then
   # 부팅 38초 뒤 시작해 측정 창(웜업 10초 + 유휴 10초 뒤)과 그 뒤 정착을 덮는다.
   APP_JAVA_TOOL_OPTIONS="${APP_JAVA_TOOL_OPTIONS:--XX:StartFlightRecording=name=hot,settings=profile,delay=25s,duration=100s,filename=/results/hot.jfr}"
   export APP_JAVA_TOOL_OPTIONS
+fi
+if [[ "$profile" == "1" && ! -x "$asprof_dir/bin/asprof" ]]; then
+  echo "PROFILE=1 requires async-profiler: $asprof_dir/bin/asprof" >&2
+  echo "run load-tests/profiling/fetch-async-profiler.sh first" >&2
+  exit 2
 fi
 dc() { docker compose -p "$project" -f "$compose_file" --profile load ${gate_profile[@]+"${gate_profile[@]}"} ${obs_profile[@]+"${obs_profile[@]}"} "$@"; }
 order_psql() { dc exec -T order-postgres psql -X -U atlas -d atlas_order -At -F '|' -c "$1"; }
@@ -386,6 +395,12 @@ for rate in $rates; do
   # 컨테이너 ID|컨테이너 IP|호스트 published 8081 포트
   printf '%s' "$app_instances" > "$run_dir/app-instances.txt"
   stack_ready || { echo "stack did not become healthy; see $run_dir/app.log" >&2; dc logs --no-color app >"$run_dir/app.log" 2>&1 || true; exit 1; }
+  profile_cid=""
+  if [[ "$profile" == "1" ]]; then
+    profile_cid="${app_cids[0]}"
+    docker cp "$asprof_dir" "$profile_cid:/tmp/async-profiler"
+    docker exec "$profile_cid" chmod +x /tmp/async-profiler/bin/asprof
+  fi
 
   # Warm-up on a different SKU: JIT, connection pools, Hibernate/JDBC caches.
   warmup_rate="${WARMUP_RATE:-100}"
@@ -418,6 +433,11 @@ for rate in $rates; do
   wait_sample_loop "$flag" "$run_dir" &
   wait_sampler_pid=$!
   k6_start="$(python3 -c 'import time; print(time.time())')"
+  profile_pid=""
+  if [[ "$profile" == "1" ]]; then
+    docker exec "$profile_cid" sh -c       "nohup /tmp/async-profiler/bin/asprof -d ${duration_seconds}s -e cpu -o flamegraph -f /results/flamegraph.html 1 > /results/asprof.log 2>&1 & echo \$! > /results/asprof.pid"
+    profile_pid=1
+  fi
   killer_pid=""
   if [[ -n "$redis_kill_after" ]]; then
     ( sleep "$redis_kill_after"; python3 -c 'import time; print(time.time())' > "$run_dir/redis-stop-epoch.txt"; dc stop -t 1 redis >/dev/null 2>&1 ) &
@@ -438,6 +458,16 @@ for rate in $rates; do
   if [[ -n "$killer_pid" ]]; then wait "$killer_pid" 2>/dev/null || true; fi
   if [[ -n "$failover_pid" ]]; then wait "$failover_pid" 2>/dev/null || true; fi
   if [[ -n "$primary_stop_pid" ]]; then wait "$primary_stop_pid" 2>/dev/null || true; fi
+  if [[ "$profile" == "1" ]]; then
+    for _ in $(seq 1 90); do
+      docker exec "$profile_cid" test -s /results/flamegraph.html >/dev/null 2>&1 && break
+      sleep 1
+    done
+    docker cp "$profile_cid:/results/flamegraph.html" "$run_dir/flamegraph.html" >/dev/null 2>&1 || true
+    docker cp "$profile_cid:/results/asprof.log" "$run_dir/asprof.log" >/dev/null 2>&1 || true
+    docker cp "$profile_cid:/results/asprof.pid" "$run_dir/asprof.pid" >/dev/null 2>&1 || true
+    printf '%s\n' "${duration_seconds}s" > "$run_dir/profile-duration.txt"
+  fi
   k6_end="$(python3 -c 'import time; print(time.time())')"
   rm -f "$flag"; wait "$sampler_pid" 2>/dev/null || true; sampler_pid=""
   wait "$wait_sampler_pid" 2>/dev/null || true; wait_sampler_pid=""
@@ -480,6 +510,16 @@ PYINV
     # 녹화는 정착 구간에 끝난다. 파일이 생길 때까지 잠깐 기다린 뒤 run 디렉터리로 옮긴다.
     for _ in $(seq 1 40); do [[ -s "$out/hot.jfr" ]] && break; sleep 1; done
     [[ -s "$out/hot.jfr" ]] && mv "$out/hot.jfr" "$run_dir/app.jfr"
+    if [[ -s "$run_dir/app.jfr" ]]; then
+      jfr_bin="${JAVA_HOME:-/opt/homebrew/opt/openjdk@25}/bin/jfr"
+      [[ -x "$jfr_bin" ]] || jfr_bin="$(command -v jfr || true)"
+      if [[ -n "$jfr_bin" ]]; then
+        "$jfr_bin" summary "$run_dir/app.jfr" > "$run_dir/jfr-summary.txt" 2>&1 || true
+        "$jfr_bin" print --events jdk.ExecutionSample --stack-depth 1 "$run_dir/app.jfr" 2>/dev/null \
+          | grep -c 'jdk.ExecutionSample' > "$run_dir/jfr-execution-samples.txt" || true
+        "$jfr_bin" view hot-methods "$run_dir/app.jfr" > "$run_dir/jfr-hot-methods.txt" 2>&1 || true
+      fi
+    fi
   fi
   order_psql "SELECT workflow_state || '|' || count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key LIKE '${run_id}-%' GROUP BY workflow_state ORDER BY workflow_state" > "$run_dir/workflow-states.txt"
   printf '%s\n' "$nonterminal" > "$run_dir/nonterminal.txt"
