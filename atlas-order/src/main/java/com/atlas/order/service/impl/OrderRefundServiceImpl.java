@@ -76,6 +76,9 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     private final TransactionTemplate transactions;
     private final Optional<LocationRestockService> restockService;
     private final SellerAccountStanding sellerStanding;
+    private final ClaimRejectedRefundService claimRefunds;
+    private final ProviderAdjustmentService providerAdjustments;
+    private final RefundLedgerApplier refundLedger;
 
 
     public OrderRefundServiceImpl(PlatformTransactionManager transactionManager, OrderRepository orders,
@@ -95,6 +98,11 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         this.settlement = Objects.requireNonNull(settlement);
         this.payments = Objects.requireNonNull(payments);
         this.clock = Objects.requireNonNull(clock);
+        this.claimRefunds = new ClaimRejectedRefundService(orders, items, refunds, payments, settlement, clock,
+                transactions);
+        this.providerAdjustments = new ProviderAdjustmentService(orders, refunds, payments, settlement, transactions);
+        this.refundLedger = new RefundLedgerApplier(orders, items, refunds, inventory, settlement, returns, clock,
+                restockService);
     }
 
     @Override
@@ -104,146 +112,22 @@ public class OrderRefundServiceImpl implements OrderRefundService {
 
     @Override
     public List<UUID> prepareClaimRejectedRefunds(UUID checkoutId) {
-        if (checkoutId == null) throw invalidRequest("Checkout id is required");
-        return Objects.requireNonNull(transactions.execute(status -> {
-            List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
-            if (children.isEmpty()) throw conflict("Checkout has no seller orders");
-            List<UUID> operations = new ArrayList<>();
-            String key = "claim-rejected:" + checkoutId;
-            for (PurchaseOrder order : children) {
-                requireClaimCompensationOrder(order);
-                List<OrderItem> orderItems = items.findByOrderOrderIdOrderBySkuIdAsc(order.orderId());
-                long amount = claimRefundAmount(order, orderItems);
-                ClaimRefund prepared = prepareClaimRefund(order, key,
-                        "order:" + order.orderId() + ":claim-rejected:" + checkoutId, orderItems, amount);
-                operations.add(prepared.operationId());
-            }
-            return operations;
-        }));
+        return claimRefunds.prepareClaimRejectedRefunds(checkoutId);
     }
 
     @Override
     public List<UUID> retryClaimRejectedRefunds(UUID checkoutId, String actor) {
-        if (checkoutId == null || actor == null || actor.isBlank() || actor.length() > 128) {
-            throw invalidRequest("Checkout and operator are required");
-        }
-        return Objects.requireNonNull(transactions.execute(status -> {
-            List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
-            if (children.isEmpty()) throw conflict("Checkout has no seller orders");
-            List<UUID> operations = new ArrayList<>();
-            String base = "claim-rejected:" + checkoutId;
-            String retryPrefix = base + "-r";
-            Instant now = clock.instant();
-            for (PurchaseOrder order : children) {
-                requireClaimCompensationOrder(order);
-                RefundRecord latest = refunds.findLatestByKeyPrefix(order.orderId(), base).orElse(null);
-                if (latest == null || refunds.paymentStatus(latest.refundId()) != OrderRefundPaymentStatus.FAILED) {
-                    continue;
-                }
-                int attempt = refunds.countByKeyPrefix(order.orderId(), retryPrefix) + 1;
-                String key = retryPrefix + attempt;
-                List<OrderItem> orderItems = items.findByOrderOrderIdOrderBySkuIdAsc(order.orderId());
-                long amount = claimRefundAmount(order, orderItems);
-                ClaimRefund prepared = prepareClaimRefund(order, key,
-                        "order:" + order.orderId() + ":claim-rejected:" + checkoutId + "-r" + attempt,
-                        orderItems, amount);
-                refunds.recordOperatorRefundAudit(prepared.refundId(), order.orderId(), order.sellerId(), amount,
-                        actor.trim(), now);
-                operations.add(prepared.operationId());
-            }
-            return operations;
-        }));
+        return claimRefunds.retryClaimRejectedRefunds(checkoutId, actor);
     }
-
-    private void requireClaimCompensationOrder(PurchaseOrder order) {
-        if (order.state() != OrderState.INVENTORY_CLAIM_PENDING || order.reservationWorkflowId() == null) {
-            throw conflict("Checkout is not awaiting rejected-claim compensation");
-        }
-    }
-
-    private static boolean claimRefundItemsMatch(List<RefundItem> reservedItems, List<OrderItem> orderItems) {
-        if (reservedItems.size() != orderItems.size()) {
-            return false;
-        }
-        var quantities = new HashMap<UUID, Integer>();
-        for (OrderItem item : orderItems) {
-            quantities.merge(item.orderItemId(), item.quantity(), Integer::sum);
-        }
-        for (RefundItem item : reservedItems) {
-            Integer quantity = quantities.remove(item.orderItemId());
-            if (quantity == null || quantity != item.quantity()) {
-                return false;
-            }
-        }
-        return quantities.isEmpty();
-    }
-
-    private long claimRefundAmount(PurchaseOrder order, List<OrderItem> orderItems) {
-        if (orderItems.isEmpty()) throw conflict("Order has no immutable items");
-        long amount = 0;
-        for (OrderItem item : orderItems) {
-            if (!order.sellerId().equals(item.sellerId())) throw conflict("Order item seller mismatch");
-            amount = Math.addExact(amount, item.lineTotalWon());
-        }
-        return amount;
-    }
-
-    private ClaimRefund prepareClaimRefund(PurchaseOrder order, String key, String paymentKey,
-                                           List<OrderItem> orderItems, long amount) {
-        refunds.lockIdempotencyKey(order.orderId(), key);
-        RefundRecord reserved = refunds.findByIdempotencyKey(order.orderId(), key).orElse(null);
-        if (reserved == null) {
-            UUID refundId = refunds.insertRequest(order.orderId(), order.sellerId(), key, paymentKey, amount,
-                    OrderRefundStatus.FULLY_RECORDED, clock.instant().truncatedTo(ChronoUnit.MICROS));
-            for (OrderItem item : orderItems) {
-                refunds.insertRequestItem(refundId, item.orderItemId(), item.quantity());
-            }
-            reserved = refunds.findByRefundId(refundId)
-                    .orElseThrow(() -> new IllegalStateException("Refund request was not persisted"));
-        } else if (reserved.recordedAmountWon() != amount || !reserved.sellerId().equals(order.sellerId())
-                || !claimRefundItemsMatch(reserved.items(), orderItems)) {
-            throw conflict("Claim-rejected refund facts changed");
-        }
-        OrderRefundPaymentStatus paymentStatus = refunds.paymentStatus(reserved.refundId());
-        if (paymentStatus == OrderRefundPaymentStatus.PENDING
-                || paymentStatus == OrderRefundPaymentStatus.UNKNOWN) {
-            settlement.reserveRefund(new SettlementPostingRequest.Refund(
-                    order.orderId(), reserved.refundId(), order.sellerId(), amount));
-        }
-        UUID operationId = refunds.paymentOperationId(reserved.refundId()).orElse(null);
-        if (operationId == null) {
-            PaymentRefundResponse payment = payments.prepareRefundCheckout(checkoutIdOf(order), paymentKey, amount);
-            refunds.linkPaymentOperation(reserved.refundId(), payment.refundOperationId());
-            operationId = payment.refundOperationId();
-        }
-        return new ClaimRefund(reserved.refundId(), operationId, amount);
-    }
-
-    private UUID checkoutIdOf(PurchaseOrder order) {
-        UUID checkoutId = order.checkoutId();
-        if (checkoutId == null) throw conflict("Claim compensation requires a checkout order");
-        return checkoutId;
-    }
-
-    private record ClaimRefund(UUID refundId, UUID operationId, long amount) { }
 
     @Override
     public List<OrderRefundPaymentStatus> claimRejectedRefundStatuses(UUID checkoutId) {
-        if (checkoutId == null) throw invalidRequest("Checkout id is required");
-        String key = "claim-rejected:" + checkoutId;
-        return orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId).stream()
-                .map(order -> refunds.findLatestByKeyPrefix(order.orderId(), key)
-                        .map(record -> refunds.paymentStatus(record.refundId()))
-                        .orElse(OrderRefundPaymentStatus.PENDING))
-                .toList();
+        return claimRefunds.claimRejectedRefundStatuses(checkoutId);
     }
 
     @Override
     public boolean hasClaimRejectedRefund(UUID checkoutId) {
-        if (checkoutId == null) return false;
-        String key = "claim-rejected:" + checkoutId;
-        return orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId).stream()
-                .anyMatch(order -> refunds.findLatestByKeyPrefix(order.orderId(), key).isPresent());
+        return claimRefunds.hasClaimRejectedRefund(checkoutId);
     }
 
     @Override
@@ -539,64 +423,18 @@ public class OrderRefundServiceImpl implements OrderRefundService {
 
     @Override
     public void applyProviderAdjustment(UUID adjustmentId) {
-        if (adjustmentId == null) throw invalidRequest("Provider adjustment id is required");
-        transactions.executeWithoutResult(transaction -> {
-            PaymentProviderAdjustmentResponse adjustment = payments.findProviderAdjustment(adjustmentId);
-            if (adjustment.status() != ProviderAdjustmentStatus.POSTING) return;
-            List<PurchaseOrder> owners = adjustment.orderId() != null
-                    ? orders.findById(adjustment.orderId()).map(List::of).orElse(List.of())
-                    : orders.findAllByCheckoutIdOrderBySellerIdAsc(adjustment.checkoutId());
-            if (owners.size() != 1) {
-                // 여러 판매자가 한 capture 를 나눠 가졌으면 provider 금액을 누구에게서 뺄지 정할 근거가 사건에 없다.
-                payments.markProviderAdjustmentForReview(adjustmentId,
-                        owners.isEmpty() ? "OWNER_ORDER_MISSING" : "MULTI_SELLER_CAPTURE");
-                return;
-            }
-            PurchaseOrder order = owners.getFirst();
-            if (adjustment.kind() == ProviderAdjustmentKind.CREDIT_BACK) {
-                // 되돌리는 역전의 환불 분개를 반대 방향으로 옮긴다. 그 분개의 원천 id 가 역전 adjustment id 다.
-                settlement.recordCreditBack(new SettlementPostingRequest.CreditBack(order.orderId(), adjustmentId,
-                        adjustment.creditedAdjustmentId(), order.sellerId(), adjustment.amountWon()));
-                payments.markProviderAdjustmentPosted(adjustmentId);
-                return;
-            }
-            // 우리 환불과 같은 분개를 쓴다: 예약이 미지급 송금을 취소하고, 기록이 보류금 먼저 차감한다(V7 균형).
-            SettlementPostingRequest.Refund posting = new SettlementPostingRequest.Refund(
-                    order.orderId(), adjustmentId, order.sellerId(), adjustment.amountWon());
-            settlement.reserveRefund(posting);
-            settlement.recordRefund(posting);
-            payments.markProviderAdjustmentPosted(adjustmentId);
-        });
+        providerAdjustments.applyProviderAdjustment(adjustmentId);
     }
 
     @Override
     public PaymentProviderAdjustmentResponse creditBackProviderReversal(UUID reversalAdjustmentId,
             String providerTransactionId, String actor) {
-        return Objects.requireNonNull(transactions.execute(transaction -> {
-            UUID creditBackId = payments.recordReversalCreditBack(reversalAdjustmentId, providerTransactionId, actor);
-            applyProviderAdjustment(creditBackId);
-            PaymentProviderAdjustmentResponse creditBack = payments.findProviderAdjustment(creditBackId);
-            if (creditBack.status() != ProviderAdjustmentStatus.POSTED) {
-                // 역전이 원장에 들어간 이상 주인 주문은 하나다. 여기 오면 원장과 adjustment 가 어긋난 것이라 되돌린다.
-                throw conflict("Reversal credit-back could not be posted to the seller ledger");
-            }
-            return creditBack;
-        }));
+        return providerAdjustments.creditBackProviderReversal(reversalAdjustmentId, providerTransactionId, actor);
     }
 
-    /**
-     * 진행 중 분쟁을 한 번 읽고, 그 주인 주문 중 이 판매자 것인지는 한 문장으로 거른다(ADR-0116 측정: 분쟁마다 주문을
-     * 따로 찾으면 송금 worker 한 시도의 문장 수가 진행 중 분쟁 수에 비례했다).
-     */
     @Override
     public long disputeHoldWon(UUID sellerId) {
-        if (sellerId == null) throw invalidRequest("Seller is required");
-        List<PaymentDisputeHoldResponse> holds = payments.heldDisputes();
-        if (holds.isEmpty()) return 0;
-        return refunds.heldWonOwnedBySeller(sellerId,
-                holds.stream().map(PaymentDisputeHoldResponse::orderId).toArray(UUID[]::new),
-                holds.stream().map(PaymentDisputeHoldResponse::checkoutId).toArray(UUID[]::new),
-                holds.stream().mapToLong(PaymentDisputeHoldResponse::amountWon).toArray());
+        return providerAdjustments.disputeHoldWon(sellerId);
     }
 
     /**
@@ -619,7 +457,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND,
                             "Order refund request not found"));
             if (changed && currentStatus == OrderRefundPaymentStatus.COMPLETED) {
-                applyConfirmedRefund(current);
+                refundLedger.apply(current);
             } else if (currentStatus == OrderRefundPaymentStatus.FAILED) {
                 settlement.releaseRefundReservation(new SettlementPostingRequest.Refund(
                         current.orderId(), current.refundId(), current.sellerId(), current.recordedAmountWon()));
@@ -633,79 +471,6 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         }));
         if (restockService.isPresent()) restockService.get().dispatch(applied.refundId());
         return applied;
-    }
-
-    private void applyConfirmedRefund(RefundRecord refund) {
-        PurchaseOrder order = lockOrder(refund.orderId());
-        Map<UUID, OrderItem> orderItemsById = new HashMap<>();
-        for (OrderItem item : items.findByOrderOrderIdOrderBySkuIdAsc(refund.orderId())) {
-            if (!refund.sellerId().equals(item.sellerId())) {
-                throw conflict("Order contains an item owned by another seller");
-            }
-            orderItemsById.put(item.orderItemId(), item);
-        }
-        Map<String, Integer> quantitiesBySku = new TreeMap<>();
-        for (var line : refund.items()) {
-            OrderItem item = orderItemsById.get(line.orderItemId());
-            if (item == null) throw conflict("Refund item does not belong to order");
-            quantitiesBySku.merge(item.skuId(), line.quantity(), Math::addExact);
-        }
-        // claim 거절 보상은 재고를 claim한 적이 없으므로 restore/stage를 하지 않는다. PAID 주문만 기존 경로를 탄다.
-        if (order.state() == OrderState.PAID) {
-            if (order.reservationWorkflowId() != null) {
-                if (restockService.isEmpty()) throw conflict("Remote inventory restock is unavailable for this order");
-                long returnItemCount = returns.countItemsByRefundId(refund.refundId());
-                if (returnItemCount > 0) {
-                    List<OrderReturnRepository.ReturnRestockAllocation> sourceAllocations =
-                            returns.findRestockAllocationsByRefundId(refund.refundId());
-                    if (sourceAllocations.size() > returnItemCount) {
-                        throw conflict("Return shipment source count is inconsistent");
-                    }
-                    Map<UUID, Map<String, Integer>> quantitiesByLocation = new HashMap<>();
-                    Map<String, Integer> locatedBySku = new HashMap<>();
-                    sourceAllocations.forEach(source ->
-                            locatedBySku.merge(source.getSkuId(), source.getQuantity(), Math::addExact));
-                    for (var source : sourceAllocations) {
-                        quantitiesByLocation.computeIfAbsent(source.getFulfillmentLocationId(), ignored -> new HashMap<>())
-                                .merge(source.getSkuId(), source.getQuantity(), Math::addExact);
-                    }
-                    Map<String, Integer> unlocated = new HashMap<>();
-                    quantitiesBySku.forEach((sku, quantity) -> {
-                        int missing = quantity - locatedBySku.getOrDefault(sku, 0);
-                        if (missing < 0) throw conflict("Return shipment restock quantity exceeds refund lines");
-                        if (missing > 0) unlocated.put(sku, missing);
-                    });
-                    if (!unlocated.isEmpty()) quantitiesByLocation.put(null, unlocated);
-                    restockService.get().stageAtLocations(refund.refundId(), order.orderId(),
-                            order.reservationWorkflowId(), refund.sellerId(), quantitiesByLocation);
-                } else {
-                    restockService.get().stage(refund.refundId(), order.orderId(), order.reservationWorkflowId(),
-                            refund.sellerId(), quantitiesBySku);
-                }
-            } else {
-                for (Map.Entry<String, Integer> quantity : quantitiesBySku.entrySet()) {
-                    inventory.restoreClaimed(order.orderId(), refund.sellerId(), quantity.getKey(), quantity.getValue());
-                }
-            }
-        }
-        settlement.recordRefund(new SettlementPostingRequest.Refund(
-                order.orderId(), refund.refundId(), refund.sellerId(), refund.recordedAmountWon()));
-
-        Map<UUID, Integer> completed = refunds.completedRefundedQuantitiesByOrder(order.orderId());
-        boolean fullyRefunded = orderItemsById.values().stream()
-                .allMatch(item -> completed.getOrDefault(item.orderItemId(), 0) >= item.quantity());
-        OrderRefundStatus status = fullyRefunded
-                ? OrderRefundStatus.FULLY_RECORDED : OrderRefundStatus.PARTIALLY_RECORDED;
-        refunds.updateRefundStatus(refund.refundId(), status);
-
-        long totalRecordedAmountWon;
-        try {
-            totalRecordedAmountWon = Math.addExact(refunds.findSummary(order.orderId())
-                    .map(RefundSummary::recordedAmountWon).orElse(0L), refund.recordedAmountWon());
-        } catch (ArithmeticException overflow) {
-            throw invalidRequest("Refund amount is too large");
-        }
-        refunds.upsertSummary(order.orderId(), refund.sellerId(), totalRecordedAmountWon, status, clock.instant());
     }
 
     private static OrderRefundPaymentStatus refundStatus(PaymentRefundState state) {
