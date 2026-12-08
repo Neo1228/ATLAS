@@ -1,7 +1,7 @@
 package com.atlas.admission.service.impl;
 
 import com.atlas.catalog.dto.response.CatalogResponse;
-import com.atlas.admission.service.AdmissionLimits;
+import com.atlas.admission.model.AdmissionLimits;
 import com.atlas.admission.dto.request.AdmissionRequest;
 import com.atlas.admission.exception.CampaignException;
 import com.atlas.admission.persistence.entity.Campaign;

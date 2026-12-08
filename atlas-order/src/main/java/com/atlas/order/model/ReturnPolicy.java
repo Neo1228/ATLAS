@@ -1,4 +1,4 @@
-package com.atlas.order.service;
+package com.atlas.order.model;
 
 import java.time.DayOfWeek;
 import java.time.Duration;

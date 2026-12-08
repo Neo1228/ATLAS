@@ -24,7 +24,7 @@ import com.atlas.order.repository.OrderReturnRepository;
 import com.atlas.order.repository.OrderShipmentRepository;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderReturnService;
-import com.atlas.order.service.ReturnPolicy;
+import com.atlas.order.model.ReturnPolicy;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;

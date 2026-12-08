@@ -2,8 +2,8 @@ package com.atlas.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.order.service.ReturnPolicy;
-import com.atlas.order.service.ReturnRecommendationRules;
+import com.atlas.order.model.ReturnPolicy;
+import com.atlas.order.model.ReturnRecommendationRules;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;

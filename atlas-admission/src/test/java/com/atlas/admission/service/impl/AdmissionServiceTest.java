@@ -29,7 +29,7 @@ import com.atlas.admission.repository.QueueRepository;
 import com.atlas.admission.repository.TicketRepository;
 import com.atlas.admission.exception.CampaignException;
 import com.atlas.admission.model.CampaignStatus;
-import com.atlas.admission.service.AdmissionLimits;
+import com.atlas.admission.model.AdmissionLimits;
 import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.exception.CatalogException;
 import com.atlas.catalog.model.ProductSalesChannel;
