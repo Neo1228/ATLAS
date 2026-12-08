@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 RUN_ID="${LOAD_RUN_ID:-exp161-$(date +%Y%m%d-%H%M%S)}"
-OUT="load-tests/evidence/exp161/artifacts"
+OUT="${LOAD_OUT:-load-tests/evidence/exp161/artifacts}"
 COMPOSE=(docker compose --project-directory "$ROOT" -f load-tests/compose-global-load-shedding.yaml)
 TAG="exp161-catalog-${RUN_ID}"
 EDGE_PORT="${ATLAS_GLOBAL_EDGE_PORT:-18080}"

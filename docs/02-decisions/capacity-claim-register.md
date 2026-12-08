@@ -148,6 +148,7 @@
 | EXP-162 capacity | S1/P2 | 30/s model | 산식 검산 | `L = λ×W` |
 | EXP-163 Redis app | S3/P2 | 100/s × 60s | closed 92.6% | `availability = admitted/requests` |
 | EXP-164 JFR | S3/P2 | 300/s × 60s | drop 0 | `offered = 300×60` |
+| EXP-165 cache single-flight | S1/P2 | 30/s × 30s | TTL30 p95 16.4ms | `completion = completed/900` |
 
 - 위 15개는 기능·장애 실험과 read path 실험 혼합; `S0/P0`는 용량 주장 미해당
 - 번호 중복 158/159/161/162는 파일 rename 전까지 `traffic-assumptions` 표의 구분자 사용
