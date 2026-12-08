@@ -13,7 +13,7 @@ class GlobalLoadSheddingConfigurationTest {
             .withPropertyValues(
                     "atlas.load-shedding.global.enabled=true",
                     "atlas.load-shedding.global.redis-uri=redis://127.0.0.1:1",
-                    "atlas.load-shedding.global.command-timeout=PT0.05S")
+                    "atlas.load-shedding.global.command-timeout=PT0.2S")
             .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
             .withUserConfiguration(GlobalLoadSheddingConfiguration.class);
 

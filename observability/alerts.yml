@@ -246,3 +246,28 @@ groups:
         annotations:
           summary: "Load shedding metrics are absent"
           description: "The filter may be disabled or the application metrics scrape is failing. Check ATLAS_LOAD_SHEDDING_ENABLED and /actuator/prometheus."
+
+  - name: global-load-shedding
+    interval: 15s
+    rules:
+      - alert: AtlasGlobalLoadSheddingRejected
+        expr: sum(rate(atlas_http_load_shedding_global_total{result="rejected"}[5m])) > 0.5
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          service: atlas-application
+        annotations:
+          summary: "Global load shedding rejects more than 0.5 requests/s"
+          description: "Replica-wide budget is full. Check local/global limits and shared Hikari before raising the global limit."
+
+      - alert: AtlasGlobalLoadSheddingRedisFailure
+        expr: sum(rate(atlas_http_load_shedding_global_failure_total[5m])) > 0
+        for: 2m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "Global load shedding Redis path is failing"
+          description: "fail_open or fail_closed occurred. Check Redis DNS, timeout, ACL, and breaker; fail_open weakens shared DB protection."

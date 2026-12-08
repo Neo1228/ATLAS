@@ -157,7 +157,7 @@ atlas:
     global:
       enabled: true
       redis-uri: redis://redis:6379
-      command-timeout: PT50MS
+      command-timeout: PT0.2S
       lease-duration: PT30S
       critical-limit: 4
       high-limit: 6
@@ -368,6 +368,7 @@ atlas:
 | `LoadSheddingFilterTest` | global reject, local release, 503 |
 | `ModuleBoundaryTest` | application filter·config 경계 |
 | `./gradlew check` | 전체 |
+| [EXP-159](../../03-experiments/EXP-159-two-replica-global-load-shedding.md) | replica 2, global 4 |
 | Redis integration | Testcontainers redis:7.4-alpine |
 
 ## Rollback
