@@ -1,5 +1,7 @@
 # EXP-164: hot path JFR·async-profiler 캡처
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 - 상태: 측정 완료, 단일 인스턴스
 - 날짜: 2026-12-08
 - 관련: [#1129](https://github.com/Neo1228/ATLAS/issues/1129), [EXP-163](EXP-163-redis-sentinel-app-failover.md)

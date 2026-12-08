@@ -1,5 +1,7 @@
 # EXP-160: inventory-location cell 격리 A/B
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 - 상태: 측정 완료, 제한 1건
 - 날짜: 2026-12-08
 - 관련: [ADR-0142](../02-decisions/adr/ADR-0142-location-cell-isolation.md), [#1111](https://github.com/Neo1228/ATLAS/issues/1111), [#1115](https://github.com/Neo1228/ATLAS/pull/1115)

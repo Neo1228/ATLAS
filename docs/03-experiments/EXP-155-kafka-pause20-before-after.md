@@ -1,5 +1,7 @@
 # EXP-155: Kafka pause20 BEFORE/AFTER
 
+- 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
+
 - 날짜: 2026-12-07
 - 관련:
   - [#1056](https://github.com/Neo1228/ATLAS/issues/1056)
