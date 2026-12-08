@@ -10,7 +10,7 @@ import com.atlas.application.dto.response.SettlementHttpResponse;
 import com.atlas.application.service.PayPalBalanceReportReconciliationService;
 import com.atlas.application.service.PayPalBalanceReportRunIngestionService;
 import com.atlas.payment.dto.response.PayPalReportMatchResponse;
-import com.atlas.payment.service.PayPalReportMatchQuery;
+import com.atlas.payment.service.PayPalReportMatchQueryService;
 import com.atlas.schema.BaselineSchema;
 import com.atlas.settlement.dto.response.PayPalBalanceReportResponse;
 import com.atlas.settlement.exception.SettlementException;
@@ -79,7 +79,7 @@ class PayPalBalanceReportReconciliationWorkflowIntegrationTest {
         jdbc.execute("CREATE SCHEMA public");
         jdbc.execute(BaselineSchema.script());
 
-        PayPalReportMatchQuery matchQuery = mock(PayPalReportMatchQuery.class);
+        PayPalReportMatchQueryService matchQuery = mock(PayPalReportMatchQueryService.class);
         when(matchQuery.findByRecordIds(any())).thenReturn(List.of(
                 new PayPalReportMatchResponse.Candidate("capture-1", PayPalReportMatchResponse.Kind.CAPTURE,
                         true, "capture-1", 10_000L, "USD"),

@@ -155,7 +155,7 @@ class ModuleBoundaryTest {
             "AuthAttemptLimiterImpl", "BuyerHoldLimits", "CheckoutIdempotencyKeys", "FxConversionService",
             "GaugeSnapshot", "LocationAllocationPolicy", "OrderHistoryReader",
             "OwnerLockRegistry", "PayPalBalanceReportParserImpl", "PaymentPreconditions", "PaymentRefundWorkflow",
-            "PaymentWebhookProcessor", "PrecheckStockAdmissionControl", "ProviderAdjustmentRecorder",
+            "PaymentWebhookProcessor", "ProviderAdjustmentRecorder",
             "ReplyAmountGuard", "ReplyLanguageGuard", "ReservationEventBrokerPublisher",
             "ReservationRequestNormalizer", "ReservationWorkflowPolicy", "ReservationWorkflowProcessor",
             "ReservationWorkflowResponses", "ReturnRecommendationReviewLlmImpl", "SellerAccountStandingImpl",

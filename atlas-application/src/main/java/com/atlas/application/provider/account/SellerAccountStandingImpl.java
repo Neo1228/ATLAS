@@ -1,4 +1,4 @@
-package com.atlas.application.service.impl;
+package com.atlas.application.provider.account;
 
 import com.atlas.account.service.AccountService;
 import com.atlas.catalog.service.SellerAccountStanding;

@@ -12,7 +12,7 @@ import com.atlas.order.service.OrderRefundService;
 import com.atlas.payment.provider.PayPalReconciliationProvider;
 import com.atlas.payment.provider.paypal.PayPalTransactionPage;
 import com.atlas.payment.service.PayPalPullReconciliationService;
-import com.atlas.payment.service.PayPalReportMatchQuery;
+import com.atlas.payment.service.PayPalReportMatchQueryService;
 import com.atlas.settlement.service.SettlementReconciliationQuery;
 import java.time.Clock;
 import java.time.Instant;
@@ -44,7 +44,7 @@ class PayPalReconciliationWorkerTest {
                 .thenReturn(new PayPalTransactionPage(List.of(), 1, 500, true));
         when(paypal.searchTransactions(any(), any(), eq(2))).thenThrow(new IllegalStateException("provider unavailable"));
         PayPalTransactionReconciliationService transactions = new PayPalTransactionReconciliationService(
-                paypal, mock(PayPalReportMatchQuery.class), mock(SettlementReconciliationQuery.class));
+                paypal, mock(PayPalReportMatchQueryService.class), mock(SettlementReconciliationQuery.class));
         PayPalReconciliationWorker worker = worker(transactions);
 
         worker.reconcileDailyTransactions();
@@ -65,7 +65,7 @@ class PayPalReconciliationWorkerTest {
                 .thenReturn(new PayPalTransactionPage(List.of(), 2, 500, false));
         when(checkpoints.complete(eq("paypal-transactions-daily"), any(UUID.class), eq(WINDOW_END))).thenReturn(true);
         PayPalTransactionReconciliationService transactions = new PayPalTransactionReconciliationService(
-                paypal, mock(PayPalReportMatchQuery.class), mock(SettlementReconciliationQuery.class));
+                paypal, mock(PayPalReportMatchQueryService.class), mock(SettlementReconciliationQuery.class));
         PayPalReconciliationWorker worker = worker(transactions);
 
         worker.reconcileDailyTransactions();

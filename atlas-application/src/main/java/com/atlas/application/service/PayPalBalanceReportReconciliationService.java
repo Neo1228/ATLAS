@@ -4,7 +4,7 @@ import com.atlas.application.dto.response.SettlementHttpResponse;
 import com.atlas.payment.dto.response.PayPalReportMatchResponse;
 import com.atlas.application.dto.response.SettlementHttpResponse.PayPalBalanceReportReconciliation.RowResult;
 import com.atlas.settlement.model.PayPalBalanceReportRowStatus;
-import com.atlas.payment.service.PayPalReportMatchQuery;
+import com.atlas.payment.service.PayPalReportMatchQueryService;
 import com.atlas.settlement.model.ParsedPayPalReport;
 import com.atlas.settlement.model.ParsedPayPalReportRow;
 import com.atlas.settlement.service.PayPalBalanceReportParser;
@@ -31,9 +31,9 @@ public class PayPalBalanceReportReconciliationService {
     private static final String WITHDRAWAL = "WITHDRAW MONEY";
 
     private final PayPalBalanceReportParser parser;
-    private final PayPalReportMatchQuery matchQuery;
+    private final PayPalReportMatchQueryService matchQuery;
 
-    public PayPalBalanceReportReconciliationService(PayPalReportMatchQuery matchQuery,
+    public PayPalBalanceReportReconciliationService(PayPalReportMatchQueryService matchQuery,
             PayPalBalanceReportParser parser) {
         this.matchQuery = Objects.requireNonNull(matchQuery);
         this.parser = Objects.requireNonNull(parser);
