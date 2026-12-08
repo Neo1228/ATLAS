@@ -1,6 +1,6 @@
 # EXP-032: application infrastructure / local-cache readiness
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2.78 sessions/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2.78 sessions/s`, VU `VU 미해당: reuses EXP-016`, S/P `-`
 
 **상태:** 기존 측정 재분석 + local PostgreSQL synthetic query probes ,  운영 capacity claim 아님
 

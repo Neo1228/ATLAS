@@ -1,6 +1,6 @@
 # EXP-078: relay lease 길이와 회복 지연
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `30 reservations/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `30 reservations/s`, VU `VU 미해당: producer 1`, S/P `-`
 
 - 질문: Kafka 정지 중 relay lease 보유 application 사망 시 이벤트 전달 재개 시간과 `lease-duration`의 관계
 - 배경: [EXP-072](EXP-072-kafka-outage-relay.md)는 lease 만료 대기로 해석만 하고 보유자 확인과 길이 변경 실험은 미수행

@@ -1,6 +1,6 @@
 # EXP-063: Redis gate fail-open 진단, 짝 비교
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000/s`, VU `VU 미해당: EXP-060 paired baseline`, S/P `-`
 
 - 질문 1: [EXP-062](EXP-062-admission-gate-paired-comparison.md)의 Redis 팔 2000/s 두 run의 gate `fail_open` 지연 원인
 - 질문 2: 반환 경로(`confirm`/`release`)와 pending 반영 재시드 jar에서의 재현 여부

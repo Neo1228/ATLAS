@@ -1,6 +1,6 @@
 # EXP-140: pgvector 비용 측정, 품질 불가
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `300 search/s assumed`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `300 search/s assumed`, VU `VU 미해당: assumed 300/s, no load`, S/P `-`
 
 - 상태: ✓ 완료, pgvector 비용 측정 완료
 - 임베딩 공급자 부재로 의미 품질은 `운영 게이트`(공급자·자격 확보가 차단 조건)

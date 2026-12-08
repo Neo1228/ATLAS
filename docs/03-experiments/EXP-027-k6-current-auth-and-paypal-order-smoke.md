@@ -1,6 +1,6 @@
 # EXP-027: K6 인증·PayPal order smoke 검증
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `1 session/s`, VU `-`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `1 session/s`, VU `1 (single session)`, S/P `-`
 
 **상태:** checkout-only pilot 측정 완료 ,  EXP-027 실행에서 PayPal Sandbox order 미호출 ,  별도 Sandbox E2E는 Issue #254/PR #262에서 완료
 
