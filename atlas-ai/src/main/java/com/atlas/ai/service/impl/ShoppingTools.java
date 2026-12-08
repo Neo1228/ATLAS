@@ -37,7 +37,7 @@ import tools.jackson.databind.ObjectMapper;
  * refund)와 상한을 바꾸는 도구는 없다. start_checkout도 PayPal 승인 링크를 만들 뿐이고, 결제는 구매자가 PayPal에서
  * 승인해야 기존 흐름으로 진행된다.
  */
-final class ShoppingToolExecutor {
+final class ShoppingTools {
     static final int MAX_LINE_QUANTITY = 10;
     private static final int MAX_QUERY_LENGTH = 100;
     private static final int MAX_SEARCH_RESULTS = 10;
@@ -58,7 +58,7 @@ final class ShoppingToolExecutor {
     private final AssistantSpendingCapRepository caps;
     private final ObjectMapper mapper;
 
-    ShoppingToolExecutor(ProductService products, SellerSkuService sellerSkus, CartService carts,
+    ShoppingTools(ProductService products, SellerSkuService sellerSkus, CartService carts,
                          CartCheckoutService checkouts, CheckoutPaymentService payments,
                          AssistantSpendingCapRepository caps, ObjectMapper mapper) {
         this.products = products;

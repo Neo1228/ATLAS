@@ -1,5 +1,7 @@
 package com.atlas.inventory.repository;
 
+import com.atlas.inventory.model.InventoryAdvisoryLock;
+
 import com.atlas.inventory.persistence.projection.InventoryLocationRecord;
 import com.atlas.inventory.persistence.projection.InventoryTransferRecord;
 import com.atlas.inventory.persistence.projection.InventoryTransferResult;
@@ -112,9 +114,9 @@ public class LocationRepository {
     public InventoryTransferResult transfer(
             UUID sellerId, String skuId, UUID sourceLocationId, UUID destinationLocationId,
             int quantity, String idempotencyKey, String reason) {
-        String legacyLockKey = InventoryAdvisoryLockKey.legacyDelimited(
+        String legacyLockKey = InventoryAdvisoryLock.legacyDelimited(
                 sellerId.toString(), skuId, idempotencyKey);
-        String lockKey = InventoryAdvisoryLockKey.encode(sellerId.toString(), skuId, idempotencyKey);
+        String lockKey = InventoryAdvisoryLock.encode(sellerId.toString(), skuId, idempotencyKey);
         String lockSql = "SELECT pg_advisory_xact_lock(hashtextextended(?, 0))";
         jdbc.query(lockSql, result -> { }, legacyLockKey);
         jdbc.query(lockSql, result -> { }, lockKey);

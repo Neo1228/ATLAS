@@ -530,7 +530,7 @@
 | `SettlementJournalRepository.lockSellerPayouts` | `settlement-payout:<sellerId>` | 판매자 지급 가능액 읽고 쓰기 | xact | `SettlementServiceImpl` 3곳 + `SettlementPayoutServiceImpl` 11곳 |
 | `BuyerLockRepository.lockBuyer` | `<campaignId>:<buyerRef>` (`buyerRef`는 API 경계에서 `buyer_id::text`, UUID) | 캠페인 안 구매자 한도 | xact | `OrderServiceImpl` 2곳(주문 행 락 뒤) |
 | `ExpirySweepLockRepository.runExclusive` | `expiry-sweep:<workflow>`/ workflow ∈ {`orders`/ `checkouts`} | 만료 sweep 단일 실행 | **session**(`pg_try_advisory_lock`/ `finally`에서 unlock/ 연결 점유) | `OrderServiceImpl`/ `CheckoutPaymentServiceImpl` sweep 각 1곳 |
-| `CapacityAdjustmentRepository.lockAdjustmentKey` | 구 `<seller>:<scope>:<sku>:<key>`/ 신 `len:part` 연결(`InventoryAdvisoryLockKey.encode`)/ **둘 다 고정 순서(구→신)** | (판매자/ 위치/ SKU/ 조정 키) | xact | `InventoryCapacityAdjustmentServiceImpl` 2곳 |
+| `CapacityAdjustmentRepository.lockAdjustmentKey` | 구 `<seller>:<scope>:<sku>:<key>`/ 신 `len:part` 연결(`InventoryAdvisoryLock.encode`)/ **둘 다 고정 순서(구→신)** | (판매자/ 위치/ SKU/ 조정 키) | xact | `InventoryCapacityAdjustmentServiceImpl` 2곳 |
 | `LocationRepository.transfer` | 구 `<seller>:<sku>:<key>`/ 신 `encode(seller, sku, key)`/ 구→신 순 | (판매자/ SKU/ 이전 키) | xact | `InventoryServiceImpl.transfer` 1곳 |
 
 - advisory 락 이름 공간은 데이터베이스 단위 분리
@@ -555,7 +555,7 @@
 - 시도 id를 주문 id에서 유도 코드 부재(`ids.generateId()` 독립 생성)
 - 교집합 나머지는 **자유 문자열 필드의 콜론 포함 구 구분자 형식**
 - 구 용량조정 `<seller>:DEFAULT:<sku>:<key>`와 구 이전 `<seller>:<sku>:<key>`는 이전 sku `DEFAULT`, key `<sku2>:<key2>`일 때 동일 문자열
-- 이것이 재고 모듈 `encode`(길이 접두) 도입, 구·신 두 키 동시 획득의 이유이며 이미 해결(`InventoryAdvisoryLockKeyTest`가 신형 구분 고정)
+- 이것이 재고 모듈 `encode`(길이 접두) 도입, 구·신 두 키 동시 획득의 이유이며 이미 해결(`InventoryAdvisoryLockTest`가 신형 구분 고정)
 - 구매자 키 자유 ref 교집합은 `campaignId == sellerId`(서로 다른 엔티티의 독립 v7 id) 필요 조건
 - `AdmissionController`가 `requireOwnBuyerRef`(`buyer_id::text` 일치 검사)를 거쳐 티켓 생성, 이 경로 `buyerRef`는 UUID 문자열(콜론 없음), UUID ref 언어는 구 키와 교집합 0
 - 다른 진입 경로의 자유 문자열 `buyerRef` 허용 여부는 `설계상 제외`(코드 읽기 미수행)
@@ -641,7 +641,7 @@
 | R 환불 | `OrderRefundServiceImpl.reserveRefund` → `PaymentRefundWorkflow.reserveRefundOperation` / `SettlementServiceImpl.reserveRefund` | tx1: `A_idem` / `O` / `A_att` / 환불 작업 행 / `A_sell` |
 |  | `PaymentRefundWorkflow.executeRefundOperation` | tx2a/2b/2c 각 별도 트랜잭션, 락 1개씩(작업 행·시도 행 `FOR UPDATE`) |
 | | `OrderRefundServiceImpl.applyConfirmedRefund` → `InventoryServiceImpl.restoreClaimed` / `SettlementServiceImpl.recordRefund` | tx3: `O` / `A_stock(o)` / `Rsv` / `Pool(k)` / `A_sell` |
-| P 지급 | `SettlementPayoutServiceImpl.request/approve/cancelBeforeDispatch/beginDispatch/…`, `JdbcPayoutDispatchStore.claim` | claim tx: 큐 행 `FOR UPDATE SKIP LOCKED`(대기 0), 나머지 `A_sell` → 지급 행 |
+| P 지급 | `SettlementPayoutServiceImpl.request/approve/cancelBeforeDispatch/beginDispatch/…`, `JdbcPayoutDispatchRepository.claim` | claim tx: 큐 행 `FOR UPDATE SKIP LOCKED`(대기 0), 나머지 `A_sell` → 지급 행 |
 | S 정산 분개 | `SettlementServiceImpl.reserveRefund/releaseRefundReservation/recordRefund` | tx마다 `A_sell` 하나뿐, `recordCapture`는 락 미사용 |
 | I 재고 배치 | `InventoryServiceImpl.reserveAll/claimAll/releaseAll/restoreClaimed` | tx마다 `A_stock(o)` → `Rsv` / `Pool(k)`(reserveAll은 `(seller, sku)` 정렬순) |
 | (범위 밖) 주문 승인, 취소 | `OrderServiceImpl` 2곳 | `O` → `A_buyer`(구매자 키), 위 네 경로와 같은 자원 미충돌 |
@@ -861,7 +861,7 @@
 |---|---|---|
 | 운영 코드 advisory 호출은 8개 파일 9줄(`pg_advisory_xact_lock` 7, `pg_try_advisory_lock` 1, `pg_advisory_unlock` 1) | `git grep` 결과, 호출자 전수 확인 | 확인 |
 | 주문 id는 v7, 결제 시도 id는 v4라 두 키 문자열 동일 불가 | `PurchaseOrder`의 `VERSION_7`, `JdkIdGenerator` 10만 개 v4 100,000 | 확인 |
-| 구 구분자 재고 키 둘은 같은 문자열 생성 가능, `encode` + 이중 잠금으로 차단 | 오토마타 곱, `InventoryAdvisoryLockKeyTest` | 확인 |
+| 구 구분자 재고 키 둘은 같은 문자열 생성 가능, `encode` + 이중 잠금으로 차단 | 오토마타 곱, `InventoryAdvisoryLockTest` | 확인 |
 | `hashtextextended(key,0)`는 12개 실제 형식에서 균일(4σ 안) | 12000000개, 검정 24 + 12 + 768개 | local-only(에이전트 보고) |
 | 동시 보유 키 n ≤ 1,600에서 64비트 충돌 확률 7e-14 이하 | 생일 한계 계산, 연결 수는 설계 문서 값 | 확인(연결 수는 문서 가정) |
 | 네 경로 advisory·행 락 **획득 순서**에 순환 0 | 코드 추출 표 | 확인(획득 순서만, 같은 행 모드 올림은 추출 누락이고 교착 발생) |
@@ -1534,7 +1534,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 - (4) webhook: 도착 5/s, worker 1초마다 reaper·`claimDue` 최대 10번, 30% 실패 재예약, 70% 완료(DELETE)
 - (5) 지급: 도착 2/s, worker 5초마다 `claim(10)`, 증거 기록 뒤 60% `WAITING_PROVIDER`, 40% `COMPLETED`
 - (6) 이벤트 릴레이 2개: 0.2초마다 `claimLease` → 이벤트 조회 / `advanceFenced` 또는 `releaseLease`
-- SQL: 저장소 문장(`PaymentRecoveryRepository`/ `LocationReservationRepository`/ `PayPalWebhookRetryRepository`/ `JdbcPayoutDispatchStore`/ `ReservationEventRepository`) 그대로/ 클라이언트 시각 인자만 서버 시각으로 변경
+- SQL: 저장소 문장(`PaymentRecoveryRepository`/ `LocationReservationRepository`/ `PayPalWebhookRetryRepository`/ `JdbcPayoutDispatchRepository`/ `ReservationEventRepository`) 그대로/ 클라이언트 시각 인자만 서버 시각으로 변경
 - 호출 지연: 호출 하나를 `time.perf_counter()`로 측정
 - 스냅샷: 워밍업 끝·run 끝 `pg_stat_user_tables`(`n_tup_ins/upd/hot_upd/del`/ `n_live_tup`/ `n_dead_tup`/ `autovacuum_count`/ 크기)/ `pg_stat_wal`(`wal_bytes`/ `wal_fpi`)/ 15초마다 죽은 튜플 시계열/ 끝에 `pg_stat_statements` 상위 40개
 - A5: 준비 단계 인덱스 2개 추가

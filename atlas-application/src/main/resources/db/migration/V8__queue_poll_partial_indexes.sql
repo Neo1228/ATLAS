@@ -11,7 +11,7 @@ CREATE INDEX IF NOT EXISTS ix_payment_recovery_job_waiting_for_buyer
     ON payment_recovery_job (recovery_job_id)
     WHERE status = 'WAITING_FOR_BUYER';
 
--- JdbcPayoutDispatchStore.claim: (PENDING·WAITING_PROVIDER AND available_at) OR (LEASED AND lease_until)의
+-- JdbcPayoutDispatchRepository.claim: (PENDING·WAITING_PROVIDER AND available_at) OR (LEASED AND lease_until)의
 -- 두 번째 가지에 쓸 인덱스가 없어 OR 전체가 순차 스캔이 됐다(25만 행에서 호출당 약 9천 블록).
 CREATE INDEX IF NOT EXISTS ix_settlement_payout_dispatch_leased
     ON settlement_payout_dispatch_outbox (lease_until)

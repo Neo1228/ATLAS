@@ -1,5 +1,7 @@
 package com.atlas.inventory.repository;
 
+import com.atlas.inventory.model.InventoryAdvisoryLock;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -55,13 +57,13 @@ class JdbcCapacityAdjustmentRepositoryTest {
         assertThat(repository.lock(sellerId, missingLocationId, skuId, idempotencyKey)).isFalse();
 
         String defaultLegacyKey = sellerId + ":DEFAULT:" + skuId + ":" + idempotencyKey;
-        String defaultLockKey = InventoryAdvisoryLockKey.encode(
+        String defaultLockKey = InventoryAdvisoryLock.encode(
                 sellerId.toString(), "DEFAULT", skuId, idempotencyKey);
         String firstLocationLegacyKey = sellerId + ":" + firstLocationId + ":" + skuId + ":" + idempotencyKey;
-        String firstLocationLockKey = InventoryAdvisoryLockKey.encode(
+        String firstLocationLockKey = InventoryAdvisoryLock.encode(
                 sellerId.toString(), firstLocationId.toString(), skuId, idempotencyKey);
         String secondLocationLegacyKey = sellerId + ":" + secondLocationId + ":" + skuId + ":" + idempotencyKey;
-        String secondLocationLockKey = InventoryAdvisoryLockKey.encode(
+        String secondLocationLockKey = InventoryAdvisoryLock.encode(
                 sellerId.toString(), secondLocationId.toString(), skuId, idempotencyKey);
         assertThat(lockKeys).containsExactly(
                 defaultLegacyKey, defaultLockKey,

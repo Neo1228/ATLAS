@@ -99,7 +99,7 @@
   - 호출자(`seller`, `buyer`) 기준 분할 배제
   - 검사: `PackageLayoutRulesTest`
   - 위임 전용·로직 0건 클래스: 배제
-  - SQL 구현: 계약 직접 구현(`JdbcPayoutDispatchStore`)
+  - SQL 구현: 계약 직접 구현(`JdbcPayoutDispatchRepository`)
   - 도메인 모듈 공개 `service`: 타 모듈 호출 계약(interface), 값 타입 한정
   - 구현·모듈 내부 구체 클래스(정책, 암호화, 메일 발송): `service.impl`
   - Spring Modulith 구분 동일: "공개 인터페이스와 내부 구현 컴포넌트"

@@ -22,7 +22,7 @@
 
 ## 구성
 
-- 대상: `PayPalBalanceReportRunIngestionService.reconcile(byte[])`, 실제 `CsvPayPalBalanceReportParser`, 실제 `JdbcPayPalBalanceReportStore`, PostgreSQL 18.6(Testcontainers). 일치 후보 조회(`PayPalReportMatchQuery`)만 mock
+- 대상: `PayPalBalanceReportRunIngestionService.reconcile(byte[])`, 실제 `CsvPayPalBalanceReportParser`, 실제 `JdbcPayPalBalanceReportRepository`, PostgreSQL 18.6(Testcontainers). 일치 후보 조회(`PayPalReportMatchQuery`)만 mock
 - 데이터: 합성 CSV, 모든 행 `Sale`, `Record ID` 상이
   - 크기: 10행과 1,000행
   - 크기: 5,000행과 9,999행(한도 10,000행)
@@ -63,7 +63,7 @@
 - 정정: 처음 실패 주입은 저장소를 `new`로 생성, `@Transactional` 미적용, 실행 +1·행 +255 잔존
 - 원인: 시험 도구 문제, 운영 코드 결함 아님
 - 운영 빈은 프록시 경유로 원자적
-- 다만 `JdbcPayPalBalanceReportStore`를 프록시 없이 만드는 기존 통합 테스트는 원자성 증명 불가(아래 후속)
+- 다만 `JdbcPayPalBalanceReportRepository`를 프록시 없이 만드는 기존 통합 테스트는 원자성 증명 불가(아래 후속)
 - 결론: Batch 청크 재시작 절감 시간은 최악 약 4초 이하, 실패 시 잔존 상태 0건, 도입 근거 부재
 
 ## 근거 보강
