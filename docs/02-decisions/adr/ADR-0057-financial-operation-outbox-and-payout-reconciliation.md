@@ -36,6 +36,8 @@
 - 기존 `SellerPayoutProfilePolicy` 판정은 model method로 통합
 - `PayoutDispatchAgePolicy`: batch waiting, unknown handoff, hold-before-handoff 나이 한도를 settlement가 소유
 - `PayoutDispatchOutcome`: provider 결과의 dispatch·payout 상태 전이와 settlement 반영을 settlement가 소유
+- `PayoutManualOperator`: PayPal 미호출 수동 승인, 송금 표시, 확인, provider review 해소를 settlement가 소유
+- application manual adapter: HTTP DTO 변환만 담당
 - application 책임: account 확인, idempotency 검증, persistence orchestration
 - `atlas-application`: 두 domain 사이 operator/API orchestration, payout dispatch outbox, scheduler 소유
 - `atlas-application` 추가 소유: provider reconciliation, metrics

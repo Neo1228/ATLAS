@@ -1,4 +1,4 @@
-package com.atlas.application.service.payout;
+package com.atlas.settlement.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -9,7 +9,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.atlas.application.dto.request.SettlementHttpRequest;
 import com.atlas.settlement.dto.response.PayoutResponse;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.PayoutDispatchRecord;
@@ -17,6 +16,8 @@ import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchStore;
+import com.atlas.settlement.service.PayoutManualOperator;
+import com.atlas.settlement.service.PayoutFx;
 import com.atlas.settlement.service.impl.PayoutFxServiceImpl;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SettlementPayoutService;
@@ -29,12 +30,12 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-class PayoutManualOperatorServiceTest {
+class PayoutManualOperatorServiceImplTest {
     private static final Instant NOW = Instant.parse("2026-11-22T00:00:00Z");
     private final SettlementPayoutService payouts = mock(SettlementPayoutService.class);
     private final PayoutDispatchStore dispatches = mock(PayoutDispatchStore.class);
     private final PayoutOperatorActionStore actions = mock(PayoutOperatorActionStore.class);
-    private final PayoutManualOperatorService service = new PayoutManualOperatorService(
+    private final PayoutManualOperator service = new PayoutManualOperatorServiceImpl(
             payouts, dispatches, actions, new PayoutFxServiceImpl(), Clock.fixed(NOW, ZoneOffset.UTC));
     private final UUID payoutId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
@@ -53,7 +54,7 @@ class PayoutManualOperatorServiceTest {
                 "case-2026-001", NOW)).thenReturn(true);
 
         PayoutResponse.SellerPayout result = service.resolveProviderReview(payoutId, "review-1", "operator-1",
-                new SettlementHttpRequest.PayoutProviderResolution(SettlementHttpRequest.ProviderOutcome.PAID, "case-2026-001", "provider-batch",
+                new PayoutManualOperator.ProviderResolution(PayoutManualOperator.ProviderResolution.Outcome.PAID, "case-2026-001", "provider-batch",
                         "provider-item", 730L, "USD", 25L));
 
         assertThat(result.state()).isEqualTo(SettlementPayoutState.CONFIRMED);
@@ -68,7 +69,7 @@ class PayoutManualOperatorServiceTest {
         when(payouts.find(payoutId)).thenReturn(response(SettlementPayoutState.NEEDS_REVIEW));
 
         assertThatThrownBy(() -> service.resolveProviderReview(payoutId, "review-2", "operator-1",
-                new SettlementHttpRequest.PayoutProviderResolution(SettlementHttpRequest.ProviderOutcome.PAID, "case-2026-002", "provider-batch",
+                new PayoutManualOperator.ProviderResolution(PayoutManualOperator.ProviderResolution.Outcome.PAID, "case-2026-002", "provider-batch",
                         "provider-item", 731L, "USD", 25L)))
                 .isInstanceOf(SettlementException.class);
         verify(payouts, never()).confirmProviderSuccess(any(), anyLong(), anyLong(), anyLong());
@@ -88,8 +89,8 @@ class PayoutManualOperatorServiceTest {
                 "paypal-case-2026-01", NOW)).thenReturn(true);
 
         PayoutResponse.SellerPayout failed = service.resolveProviderReview(payoutId, "review-no-transfer",
-                "operator-1", new SettlementHttpRequest.PayoutProviderResolution(
-                        SettlementHttpRequest.ProviderOutcome.NOT_PAID, "paypal-case-2026-01", null, null, null, "USD", 0L));
+                "operator-1", new PayoutManualOperator.ProviderResolution(
+                        PayoutManualOperator.ProviderResolution.Outcome.NOT_PAID, "paypal-case-2026-01", null, null, null, "USD", 0L));
 
         assertThat(failed.state()).isEqualTo(SettlementPayoutState.FAILED);
         verify(payouts).failWithProviderEvidence(payoutId, "OPERATOR_CONFIRMED_NO_TRANSFER");
@@ -114,8 +115,8 @@ class PayoutManualOperatorServiceTest {
         when(payouts.find(payoutId)).thenReturn(response(SettlementPayoutState.NEEDS_REVIEW));
 
         assertThatThrownBy(() -> service.resolveProviderReview(payoutId, "review-processing", "operator-1",
-                new SettlementHttpRequest.PayoutProviderResolution(
-                        SettlementHttpRequest.ProviderOutcome.NOT_PAID, "paypal-case", null, null, null, "USD", 0L)))
+                new PayoutManualOperator.ProviderResolution(
+                        PayoutManualOperator.ProviderResolution.Outcome.NOT_PAID, "paypal-case", null, null, null, "USD", 0L)))
                 .isInstanceOf(SettlementException.class);
         verify(payouts, never()).failWithProviderEvidence(any(), any());
     }
