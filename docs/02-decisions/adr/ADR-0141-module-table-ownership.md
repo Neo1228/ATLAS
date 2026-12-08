@@ -29,7 +29,7 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
   - 모든 migration table: 정확히 한 owner
   - 모든 manifest 규칙: 최소 한 table과 일치(stale rule 금지)
   - domain module: 다른 domain owner의 table read/write 금지. `platform`·`legacy`는 shared 예외
-  - cross-module read 예외: 코드에 명시, 사유는 이 ADR
+  - cross-module read 예외: 0건
   - cross-module write: domain table 0건, `platform` append-only table은 shared 예외
   - `atlas-application`: 조립 계층으로 모든 app table read 허용
 - scope가 다르면 같은 table 이름을 허용
@@ -37,10 +37,10 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
 
 ### 읽기 예외
 
-| module | table | 이유 | 후속 |
-|---|---|---|---|
-| `admission` | `purchase_order` | migration 전에 시작된 주문이 ticket을 참조하는지 확인하는 정리 query | order 공개 계약 또는 application 정리 job으로 이동 |
-| `payment` | `order_refund_request` | PayPal report row와 order refund를 대사하는 read join | application 대사 read model로 이동 |
+- 2026-12-08 기준 0건
+- `admission` 정리 query: application `AdmissionTombstonePurgeRepository`로 이동, `purchase_order` 참조
+- `payment` report 대사 query: application `PayPalReportMatchRepository`로 이동, `order_refund_request` 참조
+- domain module의 다른 domain table 직접 read 0건
 
 ## 결과
 
@@ -73,4 +73,4 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
 
 - `./gradlew :atlas-application:test --tests 'com.atlas.ModularDataOwnershipTest'`
 - migration table 95개(중복 `inventory_reservation` 2 scope 포함)와 manifest 일치
-- cross-module read 예외 2건, domain table write 0건
+- cross-module read 예외 0건, domain table write 0건

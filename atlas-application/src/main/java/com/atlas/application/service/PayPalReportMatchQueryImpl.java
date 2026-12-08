@@ -1,8 +1,8 @@
-package com.atlas.payment.service.impl;
+package com.atlas.application.service;
 
+import com.atlas.application.persistence.projection.PayPalReportMatchFacts;
+import com.atlas.application.repository.PayPalReportMatchRepository;
 import com.atlas.payment.dto.response.PayPalReportMatchResponse;
-import com.atlas.payment.persistence.projection.PayPalReportMatchFacts;
-import com.atlas.payment.repository.PayPalReportMatchRepository;
 import com.atlas.payment.service.PayPalReportMatchQuery;
 import java.util.Collection;
 import java.util.List;
@@ -10,6 +10,7 @@ import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** payment·order table을 함께 읽는 report 대사 query. payment module은 interface만 노출한다. */
 @Service
 public class PayPalReportMatchQueryImpl implements PayPalReportMatchQuery {
     private final PayPalReportMatchRepository repository;

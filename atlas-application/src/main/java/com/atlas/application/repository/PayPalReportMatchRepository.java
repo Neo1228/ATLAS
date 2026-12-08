@@ -1,16 +1,20 @@
-package com.atlas.payment.repository;
+package com.atlas.application.repository;
 
-import com.atlas.payment.persistence.projection.PayPalReportMatchFacts;
+import com.atlas.application.persistence.projection.PayPalReportMatchFacts;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.UUID;
 import java.util.Objects;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+/**
+ * PayPal report 대사 read model. payment와 order table을 함께 읽어야 하므로 application 조립 계층이 소유한다.
+ * payment module은 결제 실행·provider 사실만 소유하고, report 대사는 이 read model을 쓴다(ADR-0141).
+ */
 @Repository
 public class PayPalReportMatchRepository {
     private static final String QUERY = """
