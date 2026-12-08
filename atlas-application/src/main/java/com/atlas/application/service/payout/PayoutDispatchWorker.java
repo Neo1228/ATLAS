@@ -10,20 +10,19 @@ import com.atlas.payment.provider.paypal.payouts.PayPalPayoutsProvider;
 import com.atlas.settlement.dto.response.PayoutResponse;
 import com.atlas.settlement.model.PayoutDispatchMetrics;
 import com.atlas.settlement.model.PayoutDispatchRecord;
+import com.atlas.settlement.model.PayoutProviderResult;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchAgePolicyService;
 import com.atlas.settlement.service.PayoutDispatchOutcomeService;
+import com.atlas.settlement.service.PayoutDispatchResultService;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutFxService;
 import com.atlas.settlement.service.SettlementPayoutService;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,6 +44,7 @@ public class PayoutDispatchWorker {
 
     private final PayoutDispatchStore repository;
     private final PayoutDispatchOutcomeService outcomes;
+    private final PayoutDispatchResultService results;
     private final SettlementPayoutService payouts;
     private final PayPalPayoutsProvider provider;
     private final PayoutRecipientCipher cipher;
@@ -59,8 +59,9 @@ public class PayoutDispatchWorker {
     private final int maxAttempts;
 
     public PayoutDispatchWorker(PayoutDispatchStore repository, PayoutDispatchOutcomeService outcomes,
-            SettlementPayoutService payouts, PayPalPayoutsProvider provider, PayoutRecipientCipher cipher,
-            PayoutFxService conversions, List<PayoutHoldCheck> holds, PayoutDispatchAgePolicyService ageLimits,
+            PayoutDispatchResultService results, SettlementPayoutService payouts, PayPalPayoutsProvider provider,
+            PayoutRecipientCipher cipher, PayoutFxService conversions, List<PayoutHoldCheck> holds,
+            PayoutDispatchAgePolicyService ageLimits,
             Clock clock, MeterRegistry metrics,
             @Value("${atlas.payment.paypal.payouts.worker.batch-size:1}") int batchSize,
             @Value("${atlas.payment.paypal.payouts.worker.lease-duration:PT60S}") Duration leaseDuration,
@@ -68,6 +69,7 @@ public class PayoutDispatchWorker {
             @Value("${atlas.payment.paypal.payouts.worker.hold-recheck-max-interval:PT1H}") Duration holdRecheckMaxInterval) {
         this.repository = Objects.requireNonNull(repository);
         this.outcomes = Objects.requireNonNull(outcomes);
+        this.results = Objects.requireNonNull(results);
         this.payouts = Objects.requireNonNull(payouts);
         this.provider = Objects.requireNonNull(provider);
         this.cipher = Objects.requireNonNull(cipher);
@@ -170,93 +172,30 @@ public class PayoutDispatchWorker {
     }
 
     private void handleBatch(PayoutDispatchRecord r, PayPalPayoutBatchResponse batch) {
-        if (batch == null || !safeProviderId(batch.batchId())) {
+        if (batch == null) {
             review(r, "INVALID_BATCH_ID");
             return;
         }
-        boolean batchMismatch = r.providerBatchId() != null && !r.providerBatchId().equals(batch.batchId());
-        boolean senderMismatch = batch.senderBatchId() != null
-                && !r.senderBatchId().equals(batch.senderBatchId());
-        boolean missingSenderOnCreate = r.providerBatchId() == null && batch.senderBatchId() == null;
-        if (batchMismatch || senderMismatch || missingSenderOnCreate) {
-            review(r, "BATCH_ID_MISMATCH");
-            return;
-        }
-        String batchStatus = safe(batch.rawBatchStatus(), "UNKNOWN");
-        List<PayPalPayoutBatchResponse.Item> items = batch.items().stream()
-                .filter(item -> r.senderItemId().equals(item.senderItemId())).toList();
-        if (items.size() > 1) {
-            outcomes.reviewWithEvidence(r, batch.batchId(), batchStatus, null, null, "ITEM_MISMATCH");
-            outcome("needs_review");
-            return;
-        }
-        if (items.isEmpty()) {
-            if (isTerminalBatchFailure(batch.batchStatus())) {
-                outcomes.reviewWithEvidence(r, batch.batchId(), batchStatus, null, null, "BATCH_FAILED_WITHOUT_ITEM");
-                outcome("needs_review");
-            } else if (outcomes.accepted(r, batch.batchId(), batchStatus, null, null,
-                    null, null, backoff(r))) {
-                outcome("waiting");
-            }
-            return;
-        }
-        PayPalPayoutBatchResponse.Item item = items.getFirst();
-        String itemStatus = safe(item.rawTransactionStatus(), "UNKNOWN");
-        PayPalPayoutBatchResponse.TransactionStatus status = item.transactionStatus();
-        String providerItemId = safeProviderId(item.itemId()) ? item.itemId() : null;
-        if (hasUnsupportedRecipientConversion(item, r.providerAmountMinor())) {
-            outcomes.reviewWithEvidence(r, batch.batchId(), batchStatus, providerItemId,
-                    itemStatus, "RECIPIENT_CURRENCY_CONVERSION");
-            outcome("needs_review");
-            return;
-        }
-        if (!"USD".equalsIgnoreCase(item.currency()) || item.amount() == null
-                || item.amount().compareTo(BigDecimal.valueOf(r.providerAmountMinor(), 2)) != 0) {
-            outcomes.reviewWithEvidence(r, batch.batchId(), batchStatus, providerItemId,
-                    itemStatus, "AMOUNT_OR_CURRENCY_MISMATCH");
-            outcome("needs_review");
-            return;
-        }
-        if (status == PayPalPayoutBatchResponse.TransactionStatus.SUCCESS) {
-            if (providerItemId == null || item.fee() == null || item.fee().signum() < 0
-                    || !"USD".equalsIgnoreCase(item.feeCurrency())) {
-                outcomes.reviewWithEvidence(r, batch.batchId(), batchStatus, providerItemId,
-                        itemStatus, "FEE_OR_ITEM_ID_MISSING");
-                outcome("needs_review");
-                return;
-            }
-            try {
-                long feeMinor = item.fee().movePointRight(2).setScale(0, RoundingMode.UNNECESSARY).longValueExact();
-                long feeWon = conversions.usdAmountToWonCeiling(item.fee(), r.fxRateWonPerUsd());
-                if (outcomes.complete(r, batch.batchId(), batchStatus, item.itemId(), itemStatus, feeMinor, feeWon)) {
-                    outcome("completed");
-                }
-            } catch (ArithmeticException | IllegalArgumentException exception) {
-                outcomes.reviewWithEvidence(r, batch.batchId(), batchStatus, providerItemId,
-                        itemStatus, "INVALID_PROVIDER_FEE");
-                outcome("needs_review");
-            }
-        } else if (status == PayPalPayoutBatchResponse.TransactionStatus.UNCLAIMED) {
-            if (outcomes.unclaimed(r, batch.batchId(), batchStatus, providerItemId, itemStatus,
-                    null, null, backoff(r))) outcome("unclaimed");
-        } else if (isWaitingItemStatus(status)) {
-            if (outcomes.accepted(r, batch.batchId(), batchStatus, providerItemId, itemStatus,
-                    null, null, backoff(r))) outcome("waiting");
-        } else if (isDefinitiveFailure(status)) {
-            if (providerItemId == null || item.fee() == null || item.fee().signum() != 0
-                    || !"USD".equalsIgnoreCase(item.feeCurrency())) {
-                outcomes.reviewWithEvidence(r, batch.batchId(), batchStatus, providerItemId,
-                        itemStatus, "FAILED_FEE_UNCONFIRMED");
-                outcome("needs_review");
-            } else if (outcomes.fail(r, batch.batchId(), batchStatus, providerItemId,
-                    itemStatus, "PROVIDER_ITEM_FAILED", 0L, 0L)) {
-                outcome("failed");
-            }
-        } else {
-            outcomes.reviewWithEvidence(r, batch.batchId(), batchStatus, providerItemId,
-                    itemStatus, "UNKNOWN_PROVIDER_STATUS");
-            outcome("needs_review");
-        }
+        PayoutDispatchResultService.Result result = results.handle(r, providerResult(batch), backoff(r));
+        if (result.metric() != null) outcome(result.metric());
+    }
+
+    private static PayoutProviderResult providerResult(PayPalPayoutBatchResponse batch) {
+        List<PayoutProviderResult.Item> items = batch.items().stream().map(PayoutDispatchWorker::providerItem).toList();
+        return new PayoutProviderResult(batch.batchId(), batch.senderBatchId(), batch.rawBatchStatus(),
+                PayoutProviderResult.BatchStatus.valueOf(batch.batchStatus().name()), items);
+    }
+
+    private static PayoutProviderResult.Item providerItem(PayPalPayoutBatchResponse.Item item) {
+        boolean conversionPresent = item.currencyConversionPresent() || item.conversionFromAmount() != null
+                || item.conversionFromCurrency() != null || item.conversionToAmount() != null
+                || item.conversionToCurrency() != null || item.conversionRate() != null;
+        PayoutProviderResult.Conversion conversion = new PayoutProviderResult.Conversion(conversionPresent,
+                item.conversionFromCurrency(), item.conversionFromAmount(), item.conversionToCurrency(),
+                item.conversionToAmount(), item.conversionRate());
+        return new PayoutProviderResult.Item(item.itemId(), item.senderItemId(), item.rawTransactionStatus(),
+                PayoutProviderResult.Status.valueOf(item.transactionStatus().name()), item.currency(), item.amount(),
+                item.fee(), item.feeCurrency(), conversion);
     }
 
     private void handleProviderException(PayoutDispatchRecord r, PayPalPayoutException exception) {
@@ -347,43 +286,8 @@ public class PayoutDispatchWorker {
         return 80L + Math.floorMod(record.payoutId().hashCode(), 41);
     }
 
-    private static boolean isWaitingItemStatus(PayPalPayoutBatchResponse.TransactionStatus status) {
-        return status == PayPalPayoutBatchResponse.TransactionStatus.PENDING
-                || status == PayPalPayoutBatchResponse.TransactionStatus.PROCESSING;
-    }
-
-    private static boolean isDefinitiveFailure(PayPalPayoutBatchResponse.TransactionStatus status) {
-        return status == PayPalPayoutBatchResponse.TransactionStatus.FAILED
-                || status == PayPalPayoutBatchResponse.TransactionStatus.DENIED;
-    }
-
-    private static boolean hasUnsupportedRecipientConversion(PayPalPayoutBatchResponse.Item item, long payoutAmountMinor) {
-        boolean hasConversionFacts = item.currencyConversionPresent() || item.conversionFromAmount() != null
-                || item.conversionFromCurrency() != null || item.conversionToAmount() != null
-                || item.conversionToCurrency() != null || item.conversionRate() != null;
-        if (!hasConversionFacts) return false;
-        BigDecimal expected = BigDecimal.valueOf(payoutAmountMinor, 2);
-        return !"USD".equalsIgnoreCase(item.conversionFromCurrency())
-                || !"USD".equalsIgnoreCase(item.conversionToCurrency())
-                || item.conversionFromAmount() == null || item.conversionFromAmount().compareTo(expected) != 0
-                || item.conversionToAmount() == null || item.conversionToAmount().compareTo(expected) != 0
-                || item.conversionRate() == null || item.conversionRate().compareTo(BigDecimal.ONE) != 0;
-    }
-    private static boolean isTerminalBatchFailure(PayPalPayoutBatchResponse.BatchStatus status) {
-        return switch (status) {
-            case FAILED, DENIED, CANCELED, CANCELLED -> true;
-            case PENDING, PROCESSING, SUCCESS, UNKNOWN -> false;
-        };
-    }
-
     private static boolean safeProviderId(String id) {
         return id != null && id.matches("[A-Za-z0-9_-]{1,128}");
-    }
-    private static String safe(String s) { return safe(s, null); }
-    private static String safe(String s, String fallback) {
-        if (s == null) return fallback;
-        String value = s.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "_");
-        return value.length() > 32 ? value.substring(0, 32) : value;
     }
     private void outcome(String result) { metrics.counter("payout.dispatch.outcomes", "result", result).increment(); }
 }
