@@ -12,6 +12,7 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ModuleBoundaryTest {
@@ -148,6 +149,18 @@ class ModuleBoundaryTest {
     }
 
 
+    /** 기존 service.impl의 협력 class. 새 class는 ServiceImpl로만 추가한다. */
+    private static final Set<String> EXISTING_SERVICE_COLLABORATORS = Set.of(
+            "AccessTokenService", "AccountEmailSenderImpl", "AccountMfaSecretProtector", "ActionTokenIssuer",
+            "AuthAttemptLimiterImpl", "BuyerHoldLimits", "CheckoutIdempotencyKeys", "FxConversionService",
+            "GaugeSnapshot", "LocationAllocationPolicy", "LocationCellGuard", "OrderHistoryReader",
+            "OwnerLockRegistry", "PayPalBalanceReportParserImpl", "PaymentPreconditions", "PaymentRefundWorkflow",
+            "PaymentWebhookProcessor", "PrecheckStockAdmissionControl", "ProviderAdjustmentRecorder",
+            "RemoteLocationClient", "ReplyAmountGuard", "ReplyLanguageGuard", "ReservationEventBrokerPublisher",
+            "ReservationRequestNormalizer", "ReservationWorkflowPolicy", "ReservationWorkflowProcessor",
+            "ReservationWorkflowResponses", "ReturnRecommendationReviewLlmImpl", "SellerAccountStandingImpl",
+            "SettlementPolicy", "SettlementReconciliationQueryImpl", "ShoppingTools", "StockAdmissionGate");
+
     @Test
     void repositoryPackageClassesUseRepositoryNames() {
         JavaClasses source = productionClasses();
@@ -167,6 +180,18 @@ class ModuleBoundaryTest {
                 .and().haveSimpleNameNotEndingWith("Response")
                 .and().haveSimpleNameNotEndingWith("Dto")
                 .should().haveSimpleNameEndingWith("Controller")
+                .allowEmptyShould(true)
+                .check(source);
+    }
+
+    @Test
+    void serviceImplTopLevelClassesAreServiceImplOrExistingCollaborators() {
+        JavaClasses source = productionClasses();
+        classes().that().resideInAPackage("com.atlas..service.impl")
+                .and().areTopLevelClasses()
+                .and().haveSimpleNameNotEndingWith("ServiceImpl")
+                .and(not(nameMatching(".*\\.(" + String.join("|", EXISTING_SERVICE_COLLABORATORS) + ")")))
+                .should().haveSimpleNameEndingWith("ServiceImpl")
                 .allowEmptyShould(true)
                 .check(source);
     }
