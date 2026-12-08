@@ -3,11 +3,14 @@ package com.atlas.application.service.payout;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.atlas.application.security.PayoutRecipientCipher;
@@ -31,6 +34,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -59,6 +63,27 @@ class PayoutDispatchApprovalCommitServiceTest {
     private final UUID payoutId = UUID.randomUUID();
     private final UUID sellerId = UUID.randomUUID();
     private final UUID accountId = UUID.randomUUID();
+
+    @BeforeEach
+    void candidateValidationDelegatesToPayoutFacts() {
+        when(payouts.requireApprovalCandidate(any(), anyLong(), any())).thenAnswer(invocation -> {
+            UUID id = invocation.getArgument(0);
+            long expectedAmount = invocation.getArgument(1);
+            UUID expectedSeller = invocation.getArgument(2);
+            PayoutResponse.SellerPayout payout = payouts.find(id);
+            if (payout == null) throw new SettlementException(SettlementException.Code.NOT_FOUND, "Payout not found");
+            if (payout.state() != SettlementPayoutState.REQUESTED
+                    && payout.state() != SettlementPayoutState.APPROVED) {
+                throw new SettlementException(SettlementException.Code.CONFLICT,
+                        "Only a requested payout can be approved for provider dispatch");
+            }
+            if (payout.amountWon() != expectedAmount || !payout.sellerId().equals(expectedSeller)) {
+                throw new SettlementException(SettlementException.Code.CONFLICT,
+                        "Payout changed while its provider dispatch plan was prepared");
+            }
+            return payout;
+        });
+    }
 
     @Test
     void approveRequestedPayoutApprovesThenEnqueuesThenRecordsAuditActionWithClockInstant() {
@@ -597,4 +622,51 @@ class PayoutDispatchApprovalCommitServiceTest {
                 providerBatchId, null, null, null, status, NOW, firstEnqueuedAt, 0, null, null, null, null,
                 providerHandoffAt);
     }
+
+    @Test
+    void approveStopsAtSettlementCandidateConflictBeforeProfileLookup() {
+        PayoutDispatchPlan plan = plan();
+        doThrow(new SettlementException(SettlementException.Code.CONFLICT,
+                        "Payout changed while its provider dispatch plan was prepared"))
+                .when(payouts).requireApprovalCandidate(payoutId, AMOUNT_WON, sellerId);
+
+        assertThatThrownBy(() -> service.approve(payoutId, plan, recipient(3, EMAIL), KEY, ACTOR, REASON))
+                .isInstanceOf(SettlementException.class)
+                .hasMessageContaining("Payout changed");
+        verifyNoInteractions(profiles);
+        verify(dispatches, never()).enqueue(any());
+    }
+
+    @Test
+    void replayDoesNotAskSettlementForApprovalCandidate() {
+        PayoutResponse.SellerPayout approved = payout(SettlementPayoutState.APPROVED);
+        when(payouts.find(payoutId)).thenReturn(approved);
+        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_APPROVED, ACTOR, REASON)).thenReturn(true);
+
+        assertThat(service.replay(payoutId, KEY, ACTOR, REASON)).isSameAs(approved);
+        verify(payouts, never()).requireApprovalCandidate(any(), anyLong(), any());
+    }
+
+    @Test
+    void cancelDoesNotAskSettlementForApprovalCandidate() {
+        PayoutResponse.SellerPayout cancelled = payout(SettlementPayoutState.CANCELLED);
+        when(payouts.cancelBeforeDispatch(payoutId, "OPERATOR_CANCELLED")).thenReturn(cancelled);
+        when(actions.record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_CANCELLED, ACTOR, REASON, NOW))
+                .thenReturn(true);
+
+        assertThat(service.cancel(payoutId, KEY, ACTOR, REASON)).isSameAs(cancelled);
+        verify(payouts, never()).requireApprovalCandidate(any(), anyLong(), any());
+    }
+
+    @Test
+    void requeueDoesNotAskSettlementForApprovalCandidateBeforeDispatchLookup() {
+        when(dispatches.find(payoutId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
+                .isInstanceOf(SettlementException.class)
+                .hasMessageContaining("no provider dispatch record");
+        verify(payouts, never()).requireApprovalCandidate(any(), anyLong(), any());
+    }
+
+
 }

@@ -292,6 +292,21 @@ public class SettlementPayoutServiceImpl implements SettlementPayoutService {
     }
 
     @Override
+    public PayoutResponse.SellerPayout requireApprovalCandidate(UUID payoutId, long expectedAmountWon,
+            UUID expectedSellerId) {
+        if (payoutId == null || expectedSellerId == null) throw invalid("Payout and Seller are required");
+        PayoutResponse.SellerPayout payout = requirePayout(payoutId);
+        if (payout.state() != SettlementPayoutState.REQUESTED
+                && payout.state() != SettlementPayoutState.APPROVED) {
+            throw conflict("Only a requested payout can be approved for provider dispatch");
+        }
+        if (payout.amountWon() != expectedAmountWon || !payout.sellerId().equals(expectedSellerId)) {
+            throw conflict("Payout changed while its provider dispatch plan was prepared");
+        }
+        return payout;
+    }
+
+    @Override
     public PayoutResponse.SellerPayout findForSeller(UUID sellerId, UUID payoutId) {
         if (sellerId == null || payoutId == null) throw invalid("Seller and payout are required");
         PayoutResponse.SellerPayout payout = requirePayout(payoutId);

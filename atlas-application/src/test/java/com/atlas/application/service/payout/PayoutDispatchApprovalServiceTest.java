@@ -13,10 +13,14 @@ import static org.mockito.Mockito.when;
 import com.atlas.application.dto.response.SettlementHttpResponse;
 import com.atlas.application.security.PayoutRecipientCipher;
 import com.atlas.payment.dto.response.FxResponse;
+import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.provider.exchange.ExchangeRateProvider;
 import com.atlas.settlement.dto.response.PayoutResponse;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.PayoutDispatchPlan;
+import com.atlas.settlement.model.PayoutDispatchRecord;
+import com.atlas.settlement.model.PayoutDispatchState;
+import com.atlas.settlement.model.PayoutDispatchRecord;
 import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.impl.PayoutFxServiceImpl;
@@ -26,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Base64;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -115,5 +120,301 @@ class PayoutDispatchApprovalServiceTest {
         assertThat(status.dispatchStatus()).isNull();
         assertThat(status.requestedAmountWon()).isEqualTo(10_000);
         assertThat(status.attemptCount()).isZero();
+    }
+
+    @Test
+    void replayReturnsExistingDispatchWithoutPreparingNewProviderFacts() {
+        UUID payoutId = UUID.randomUUID();
+        PayoutResponse.SellerPayout approved = new PayoutResponse.SellerPayout(payoutId, UUID.randomUUID(),
+                Instant.parse("2026-11-22T00:00:00Z"), Instant.parse("2026-11-22T00:01:00Z"),
+                10_000, 0, SettlementPayoutState.APPROVED, Instant.parse("2026-11-22T00:00:00Z"),
+                null, null, null);
+        when(dispatches.find(payoutId)).thenReturn(Optional.of(mock(PayoutDispatchRecord.class)));
+        when(committer.replay(payoutId, "approval-replay", "operator-1", "manual decision"))
+                .thenReturn(approved);
+
+        PayoutResponse.SellerPayout result = service.approve(payoutId, "approval-replay", "operator-1", "manual decision");
+
+        assertThat(result).isSameAs(approved);
+        verify(exchangeRates, never()).latestUsdKrwRate();
+        verify(committer, never()).approve(any(), any(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void rejectsPayoutInTerminalStateBeforeLookingUpRecipientOrFx() {
+        UUID payoutId = UUID.randomUUID();
+        when(dispatches.find(payoutId)).thenReturn(Optional.empty());
+        when(payouts.find(payoutId)).thenReturn(payout(payoutId, SettlementPayoutState.CONFIRMED));
+
+        assertThatThrownBy(() -> service.approve(payoutId, "approval-terminal", "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class)
+                .hasMessageContaining("Only a requested payout");
+        verify(profiles, never()).requireActiveRecipient(any());
+        verify(exchangeRates, never()).latestUsdKrwRate();
+    }
+
+    @Test
+    void rejectsApprovedPayoutWithoutDurableProviderIntent() {
+        UUID payoutId = UUID.randomUUID();
+        when(dispatches.find(payoutId)).thenReturn(Optional.empty());
+        when(payouts.find(payoutId)).thenReturn(payout(payoutId, SettlementPayoutState.APPROVED));
+
+        assertThatThrownBy(() -> service.approve(payoutId, "approval-approved", "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class)
+                .hasMessageContaining("no durable provider intent");
+        verify(profiles, never()).requireActiveRecipient(any());
+        verify(committer, never()).approve(any(), any(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void rejectsUnavailableFxQuoteBeforeCreatingPlan() {
+        UUID payoutId = UUID.randomUUID();
+        when(dispatches.find(payoutId)).thenReturn(Optional.empty());
+        when(payouts.find(payoutId)).thenReturn(payout(payoutId, SettlementPayoutState.REQUESTED));
+        when(profiles.requireActiveRecipient(any())).thenReturn(new SellerPayoutProfileService.ActiveRecipient(
+                UUID.randomUUID(), UUID.randomUUID(), 1, "US", "USD", "seller@example.test"));
+        when(exchangeRates.latestUsdKrwRate()).thenReturn(null);
+
+        assertThatThrownBy(() -> service.approve(payoutId, "approval-fx", "operator-1", "manual decision"))
+                .isInstanceOf(PaymentException.class)
+                .hasMessageContaining("FX quote is unavailable");
+        verify(committer, never()).approve(any(), any(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void rejectsNonUsdRecipientProfileBeforeFxLookup() {
+        UUID payoutId = UUID.randomUUID();
+        when(dispatches.find(payoutId)).thenReturn(Optional.empty());
+        when(payouts.find(payoutId)).thenReturn(payout(payoutId, SettlementPayoutState.REQUESTED));
+        when(profiles.requireActiveRecipient(any())).thenReturn(new SellerPayoutProfileService.ActiveRecipient(
+                UUID.randomUUID(), UUID.randomUUID(), 1, "CA", "CAD", "seller@example.test"));
+
+        assertThatThrownBy(() -> service.approve(payoutId, "approval-cad", "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class)
+                .hasMessageContaining("Only USD payout profiles");
+        verify(exchangeRates, never()).latestUsdKrwRate();
+    }
+
+    @Test
+    void rejectsBlankOperatorFactsBeforeCallingStores() {
+        assertThatThrownBy(() -> service.approve(null, "approval", "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        assertThatThrownBy(() -> service.approve(UUID.randomUUID(), " ", "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        assertThatThrownBy(() -> service.approve(UUID.randomUUID(), "approval", null, "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        verify(dispatches, never()).find(any());
+        verify(payouts, never()).find(any());
+    }
+
+    @Test
+    void cancelAndRequeueDelegateToSettlementApprovalWithTrimmedReason() {
+        UUID payoutId = UUID.randomUUID();
+        PayoutResponse.SellerPayout cancelled = payout(payoutId, SettlementPayoutState.CANCELLED);
+        when(committer.cancel(payoutId, "cancel-1", "operator-1", "operator cancel")).thenReturn(cancelled);
+        when(committer.requeueNeedsReview(payoutId, "requeue-1", "operator-1", "operator requeue"))
+                .thenReturn(cancelled);
+
+        assertThat(service.cancelBeforeDispatch(payoutId, "cancel-1", "operator-1", " operator cancel "))
+                .isSameAs(cancelled);
+        assertThat(service.requeueNeedsReview(payoutId, "requeue-1", "operator-1", " operator requeue "))
+                .isSameAs(cancelled);
+        verify(committer).cancel(payoutId, "cancel-1", "operator-1", "operator cancel");
+        verify(committer).requeueNeedsReview(payoutId, "requeue-1", "operator-1", "operator requeue");
+    }
+
+    private static PayoutResponse.SellerPayout payout(UUID payoutId, SettlementPayoutState state) {
+        Instant now = Instant.parse("2026-11-22T00:00:00Z");
+        return new PayoutResponse.SellerPayout(payoutId, UUID.randomUUID(), now, now.plusSeconds(60),
+                10_000, 0, state, now, null, null, null);
+    }
+
+    @Test
+    void dispatchStatusMapsProviderFactsAndFxSnapshot() {
+        UUID payoutId = UUID.randomUUID();
+        PayoutDispatchRecord record = dispatchRecord(payoutId);
+        when(payouts.find(payoutId)).thenReturn(payout(payoutId, SettlementPayoutState.APPROVED));
+        when(dispatches.find(payoutId)).thenReturn(Optional.of(record));
+
+        SettlementHttpResponse.PayoutDispatchStatus status = service.dispatchStatus(payoutId);
+
+        assertThat(status.dispatchStatus()).isEqualTo(PayoutDispatchState.PENDING);
+        assertThat(status.senderBatchId()).isEqualTo("batch");
+        assertThat(status.providerAmountMinor()).isEqualTo(730);
+        assertThat(status.fxRateWonPerUsd()).isEqualByComparingTo("1371.25");
+        assertThat(status.fxSource()).isEqualTo("BOK_ECOS");
+        assertThat(status.attemptCount()).isEqualTo(1);
+    }
+
+    @Test
+    void needsReviewBoundsRequestedLimitAndReportsMoreRows() {
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        when(dispatches.findNeedsReview(2, 0))
+                .thenReturn(List.of(dispatchRecord(first), dispatchRecord(second)));
+        when(payouts.find(first)).thenReturn(payout(first, SettlementPayoutState.NEEDS_REVIEW));
+        when(payouts.find(second)).thenReturn(payout(second, SettlementPayoutState.NEEDS_REVIEW));
+
+        SettlementHttpResponse.PayoutDispatchReviewPage page = service.needsReview(1, 0);
+
+        assertThat(page.limit()).isEqualTo(1);
+        assertThat(page.items()).hasSize(1);
+        assertThat(page.hasMore()).isTrue();
+    }
+
+    @Test
+    void needsReviewRejectsNegativeOffset() {
+        assertThatThrownBy(() -> service.needsReview(20, -1))
+                .isInstanceOf(SettlementException.class)
+                .hasMessageContaining("offset");
+        verify(dispatches, never()).findNeedsReview(any(Integer.class), any(Integer.class));
+    }
+
+    @Test
+    void cancelRejectsOversizedReasonBeforeCallingCommitter() {
+        assertThatThrownBy(() -> service.cancelBeforeDispatch(UUID.randomUUID(), "cancel", "operator-1",
+                "r".repeat(501)))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).cancel(any(), anyString(), anyString(), anyString());
+    }
+
+    private static PayoutDispatchRecord dispatchRecord(UUID payoutId) {
+        Instant now = Instant.parse("2026-11-22T00:00:00Z");
+        return new PayoutDispatchRecord(payoutId, 3, "cipher", "US", "USD", 10_000, 730,
+                new BigDecimal("1371.25"), "BOK_ECOS", LocalDate.parse("2026-11-21"), 10_011, 11,
+                null, null, null, "batch", "item", "request", "a".repeat(64),
+                null, null, null, null, PayoutDispatchState.PENDING, now, now,
+                1, null, null, null, null, null);
+    }
+
+    @Test
+    void needsReviewReturnsEmptyPageAndKeepsBoundedLimitWhenNoRows() {
+        when(dispatches.findNeedsReview(21, 0)).thenReturn(List.of());
+
+        SettlementHttpResponse.PayoutDispatchReviewPage page = service.needsReview(20, 0);
+
+        assertThat(page.limit()).isEqualTo(20);
+        assertThat(page.offset()).isZero();
+        assertThat(page.hasMore()).isFalse();
+        assertThat(page.items()).isEmpty();
+    }
+
+    @Test
+    void needsReviewCapsLimitAboveOneHundred() {
+        when(dispatches.findNeedsReview(101, 0)).thenReturn(List.of());
+
+        SettlementHttpResponse.PayoutDispatchReviewPage page = service.needsReview(1_000, 0);
+
+        assertThat(page.limit()).isEqualTo(100);
+    }
+
+    @Test
+    void approvalAndCancelRejectMalformedOperatorFacts() {
+        UUID payoutId = UUID.randomUUID();
+        assertThatThrownBy(() -> service.approve(payoutId, "approval", "operator-1", "bad!reason"))
+                .isInstanceOf(SettlementException.class);
+        assertThatThrownBy(() -> service.cancelBeforeDispatch(payoutId, "approval", " ", "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, "k".repeat(129), "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).approve(any(), any(), any(), anyString(), anyString(), anyString());
+        verify(committer, never()).cancel(any(), anyString(), anyString(), anyString());
+        verify(committer, never()).requeueNeedsReview(any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void dispatchStatusForManualPayoutLeavesProviderColumnsNull() {
+        UUID payoutId = UUID.randomUUID();
+        when(payouts.find(payoutId)).thenReturn(payout(payoutId, SettlementPayoutState.APPROVED));
+        when(dispatches.find(payoutId)).thenReturn(Optional.empty());
+
+        SettlementHttpResponse.PayoutDispatchStatus status = service.dispatchStatus(payoutId);
+
+        assertThat(status.dispatchStatus()).isNull();
+        assertThat(status.senderBatchId()).isNull();
+        assertThat(status.providerAmountMinor()).isZero();
+        assertThat(status.payoutCurrency()).isEqualTo("KRW");
+    }
+
+    @Test
+    void needsReviewRejectsOffsetAboveSupportedRange() {
+        assertThatThrownBy(() -> service.needsReview(20, 100_001))
+                .isInstanceOf(SettlementException.class)
+                .hasMessageContaining("offset");
+        verify(dispatches, never()).findNeedsReview(any(Integer.class), any(Integer.class));
+    }
+
+    @Test
+    void approveRejectsOversizedActor() {
+        assertThatThrownBy(() -> service.approve(UUID.randomUUID(), "approval", "o".repeat(129), "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).approve(any(), any(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void cancelRejectsBlankReason() {
+        assertThatThrownBy(() -> service.cancelBeforeDispatch(UUID.randomUUID(), "cancel", "operator-1", " "))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).cancel(any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void cancelRejectsOversizedIdempotencyKeyBeforeCommitter() {
+        assertThatThrownBy(() -> service.cancelBeforeDispatch(UUID.randomUUID(), "k".repeat(129),
+                "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).cancel(any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void requeueRejectsOversizedActorBeforeCommitter() {
+        assertThatThrownBy(() -> service.requeueNeedsReview(UUID.randomUUID(), "requeue-1",
+                "o".repeat(129), "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).requeueNeedsReview(any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void cancelRejectsNullPayoutBeforeCommitter() {
+        assertThatThrownBy(() -> service.cancelBeforeDispatch(null, "cancel-1", "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).cancel(any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void requeueRejectsBlankReasonBeforeCommitter() {
+        assertThatThrownBy(() -> service.requeueNeedsReview(UUID.randomUUID(), "requeue-1", "operator-1", " "))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).requeueNeedsReview(any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void approveRejectsNullPayoutBeforeStoreLookup() {
+        assertThatThrownBy(() -> service.approve(null, "approval", "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).approve(any(), any(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void approveRejectsOversizedIdempotencyKeyBeforeStoreLookup() {
+        assertThatThrownBy(() -> service.approve(UUID.randomUUID(), "k".repeat(129), "operator-1", "manual decision"))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).approve(any(), any(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void approveRejectsBlankReasonBeforeStoreLookup() {
+        assertThatThrownBy(() -> service.approve(UUID.randomUUID(), "approval", "operator-1", " "))
+                .isInstanceOf(SettlementException.class);
+        verify(committer, never()).approve(any(), any(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void needsReviewUsesDefaultLimitWhenRequestedLimitIsZero() {
+        when(dispatches.findNeedsReview(21, 0)).thenReturn(List.of());
+
+        SettlementHttpResponse.PayoutDispatchReviewPage page = service.needsReview(0, 0);
+
+        assertThat(page.limit()).isEqualTo(20);
     }
 }
