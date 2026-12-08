@@ -199,6 +199,7 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 - 상태: `검증 완료`(근거 문서와 테스트, 실험 존재) / `부분`(일부만 근거) / `미구현`
 - 한계: 실험은 모두 로컬 단일 호스트 탐색적 측정. 운영 보장 대상 제외
 - 원본: 측정값, 조건, 한계를 단계별로 적은 표는 [운영 가이드](docs/operations-guide.md#분산-이행-단계별-근거) 참조
+- 용량 산식과 saga 경계: [ADR-0160](docs/02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md), [트래픽 프로필](docs/01-requirements/capacity-profiles.md)
 
 | 단계 | 상태 |
 |---|---|
