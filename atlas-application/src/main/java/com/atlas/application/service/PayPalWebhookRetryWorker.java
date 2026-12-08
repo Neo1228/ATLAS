@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,16 +41,31 @@ public class PayPalWebhookRetryWorker {
     private final AtomicLong lastPollFailureLogNanos = new AtomicLong();
     private final long metricsIntervalNanos;
     private long lastMetricsRefreshNanos;
+    private final int claimSize;
+    private final double retryBudgetRatio;
 
     public PayPalWebhookRetryWorker(PayPalWebhookRetryService retries, PayPalWebhookService webhooks,
+            MeterRegistry meters, Duration metricsInterval) {
+        this(retries, webhooks, meters, metricsInterval, 1, 0.1);
+    }
+
+    @Autowired
+    public PayPalWebhookRetryWorker(PayPalWebhookRetryService retries, PayPalWebhookService webhooks,
             MeterRegistry meters,
-            @Value("${atlas.payment.paypal.webhook-retry.worker.metrics-interval:PT15S}") Duration metricsInterval) {
+            @Value("${atlas.payment.paypal.webhook-retry.worker.metrics-interval:PT15S}") Duration metricsInterval,
+            @Value("${atlas.payment.paypal.webhook-retry.worker.claim-size:20}") int claimSize,
+            @Value("${atlas.payment.paypal.webhook-retry.worker.retry-budget-ratio:0.1}") double retryBudgetRatio) {
         if (metricsInterval == null || metricsInterval.isNegative() || metricsInterval.isZero()) {
             throw new IllegalArgumentException("PayPal webhook retry metrics interval is invalid");
         }
         this.retries = retries;
         this.webhooks = webhooks;
         this.meters = meters;
+        if (claimSize < 1 || claimSize > 1_000 || retryBudgetRatio < 0 || retryBudgetRatio > 1) {
+            throw new IllegalArgumentException("PayPal webhook retry claim size or budget is invalid");
+        }
+        this.claimSize = claimSize;
+        this.retryBudgetRatio = retryBudgetRatio;
         this.metricsIntervalNanos = metricsInterval.toNanos();
         Gauge.builder(OLDEST_PENDING_AGE_METRIC, oldestPendingAge, AtomicReference::get)
                 .baseUnit("seconds")
@@ -67,7 +83,7 @@ public class PayPalWebhookRetryWorker {
             Timer.Sample claimSample = Timer.start(meters);
             WebhookRetryResponse.RetryPoll poll;
             try {
-                poll = retries.pollDue();
+                poll = claimSize == 1 ? retries.pollDue() : retries.pollDue(claimSize);
             } catch (RuntimeException failure) {
                 claimSample.stop(claimTimer("failed"));
                 throw failure;
@@ -80,6 +96,8 @@ public class PayPalWebhookRetryWorker {
             Counter claimedCounter = Counter.builder(CLAIMED_METRIC).register(meters);
             if (!claimed.isEmpty()) claimedCounter.increment(claimed.size());
             recordOldestPendingAge();
+            int retryBudget = Math.max(1, (int) Math.ceil(claimed.size() * retryBudgetRatio));
+            int retriesUsed = 0;
             for (WebhookRetryResponse.ClaimedWebhookRetry retry : claimed) {
                 Timer.Sample attemptSample = Timer.start(meters);
                 try {
@@ -87,7 +105,9 @@ public class PayPalWebhookRetryWorker {
                     try {
                         result = webhooks.processVerified(retry.event());
                     } catch (RuntimeException failure) {
-                        recordTransientFailure(retry, failure);
+                        boolean deferred = retriesUsed >= retryBudget;
+                        if (!deferred) retriesUsed++;
+                        recordTransientFailure(retry, failure, deferred);
                         continue;
                     }
 
@@ -98,10 +118,18 @@ public class PayPalWebhookRetryWorker {
                             recorded = retries.complete(retry.event().eventId(), retry.leaseOwner());
                             resultOutcome = result.duplicate() ? "duplicate" : "accepted";
                         } else if (result.retryable()) {
-                            recorded = retries.reschedule(retry.event().eventId(), retry.attempt(),
-                                    retry.leaseOwner(), WebhookRetryFailure.CORRELATION_MISS,
-                                    "Verified event is not correlated yet");
-                            resultOutcome = "rescheduled";
+                            boolean deferred = retriesUsed >= retryBudget;
+                            if (deferred) {
+                                recorded = retries.defer(retry.event().eventId(), retry.attempt(),
+                                        retry.leaseOwner(), "Retry budget exhausted");
+                                resultOutcome = "deferred";
+                            } else {
+                                retriesUsed++;
+                                recorded = retries.reschedule(retry.event().eventId(), retry.attempt(),
+                                        retry.leaseOwner(), WebhookRetryFailure.CORRELATION_MISS,
+                                        "Verified event is not correlated yet");
+                                resultOutcome = "rescheduled";
+                            }
                         } else {
                             recorded = retries.reject(retry.event().eventId(), retry.attempt(),
                                     retry.leaseOwner(), "Verified event failed permanent validation");
@@ -131,18 +159,21 @@ public class PayPalWebhookRetryWorker {
         }
     }
 
-    private void recordTransientFailure(WebhookRetryResponse.ClaimedWebhookRetry retry, RuntimeException failure) {
+    private void recordTransientFailure(WebhookRetryResponse.ClaimedWebhookRetry retry, RuntimeException failure,
+            boolean deferred) {
         log.warn("PayPal webhook 처리 실패 (event {}, attempt {}, failure type {})",
                 retry.event().eventId(), retry.attempt(), failure.getClass().getSimpleName());
         try {
-            boolean recorded = retries.reschedule(retry.event().eventId(), retry.attempt(),
-                    retry.leaseOwner(), WebhookRetryFailure.TRANSIENT_ERROR,
-                    "Transient webhook processing failure");
+            boolean recorded = deferred
+                    ? retries.defer(retry.event().eventId(), retry.attempt(), retry.leaseOwner(),
+                            "Retry budget exhausted")
+                    : retries.reschedule(retry.event().eventId(), retry.attempt(), retry.leaseOwner(),
+                            WebhookRetryFailure.TRANSIENT_ERROR, "Transient webhook processing failure");
             if (!recorded) {
                 logStaleClaim(retry);
                 recordOutcome("stale_claim");
             } else {
-                recordOutcome("transient_failure");
+                recordOutcome(deferred ? "deferred" : "transient_failure");
             }
         } catch (RuntimeException outcomeFailure) {
             recordOutcome("record_failure");

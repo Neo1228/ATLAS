@@ -1,7 +1,9 @@
 package com.atlas.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
@@ -170,4 +172,28 @@ class PayPalWebhookRetryWorkerMetricsTest {
         return new PaymentWebhookResponse(duplicate, accepted, null, null, null, false, retryable);
     }
 
+
+    @Test
+    void defersRetryWhenClaimBudgetIsExhausted() {
+        PaymentWebhookEventResponse first = event("budget-first");
+        PaymentWebhookEventResponse second = event("budget-second");
+        PayPalWebhookRetryWorker budgeted = new PayPalWebhookRetryWorker(
+                retries, webhooks, meters, Duration.ofSeconds(15), 2, 0.0);
+        when(retries.pollDue(2)).thenReturn(new WebhookRetryResponse.RetryPoll(
+                List.of(claim(first, "lease-b1"), claim(second, "lease-b2")), 0));
+        when(webhooks.processVerified(first)).thenReturn(result(false, false, true));
+        when(webhooks.processVerified(second)).thenReturn(result(false, false, true));
+        when(retries.defer(any(), any(Integer.class), any(), any())).thenReturn(true);
+        when(retries.reschedule(first.eventId(), 1, "lease-b1",
+                WebhookRetryFailure.CORRELATION_MISS,
+                "Verified event is not correlated yet")).thenReturn(true);
+
+        budgeted.retryDueEvents();
+
+        verify(retries).reschedule(first.eventId(), 1, "lease-b1",
+                WebhookRetryFailure.CORRELATION_MISS, "Verified event is not correlated yet");
+        verify(retries).defer(second.eventId(), 1, "lease-b2", "Retry budget exhausted");
+        assertThat(outcome("deferred")).isEqualTo(1);
+        assertThat(outcome("rescheduled")).isEqualTo(1);
+    }
 }
