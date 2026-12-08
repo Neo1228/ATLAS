@@ -122,6 +122,18 @@ atlas:
     min-samples: ${ATLAS_LOAD_SHEDDING_MIN_SAMPLES:20}
     decrease-factor: ${ATLAS_LOAD_SHEDDING_DECREASE_FACTOR:0.9}
     increase-step: ${ATLAS_LOAD_SHEDDING_INCREASE_STEP:1}
+    global:
+      # 여러 replica가 공유하는 CRITICAL/HIGH 동시성 예산. Redis sorted-set lease를 쓴다.
+      enabled: ${ATLAS_LOAD_SHEDDING_GLOBAL_ENABLED:false}
+      redis-uri: ${ATLAS_LOAD_SHEDDING_GLOBAL_REDIS_URI:redis://127.0.0.1:6379}
+      command-timeout: ${ATLAS_LOAD_SHEDDING_GLOBAL_COMMAND_TIMEOUT:PT0.05S}
+      # request가 lease를 잡고 있을 수 있는 상한. process crash 시 이 시간 뒤 회수된다.
+      lease-duration: ${ATLAS_LOAD_SHEDDING_GLOBAL_LEASE_DURATION:PT30S}
+      critical-limit: ${ATLAS_LOAD_SHEDDING_GLOBAL_CRITICAL_LIMIT:4}
+      high-limit: ${ATLAS_LOAD_SHEDDING_GLOBAL_HIGH_LIMIT:6}
+      # Redis 오류 시 true면 local filter만 적용, false면 503.
+      fail-open: ${ATLAS_LOAD_SHEDDING_GLOBAL_FAIL_OPEN:true}
+      breaker-cooldown: ${ATLAS_LOAD_SHEDDING_GLOBAL_BREAKER_COOLDOWN:PT2S}
   datasource:
     # replica 하나에 허용되는 커넥션 수. 0 이면 검사하지 않는다.
     # 실제 상한은 풀러의 서버 연결 상한(예: PgBouncer max_db_connections)을
