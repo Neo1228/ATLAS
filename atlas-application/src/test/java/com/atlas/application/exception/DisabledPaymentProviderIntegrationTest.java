@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.service.PaymentService;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -45,7 +46,7 @@ class DisabledPaymentProviderIntegrationTest {
                 () -> payments.submitInitial(UUID.randomUUID(), BigDecimal.valueOf(1200)));
         assertThat(failure.code()).isEqualTo(PaymentException.Code.PAYMENT_PROVIDER_DISABLED);
 
-        ResponseEntity<ProblemDetail> response = new GlobalExceptionHandler().moduleException(failure);
+        ResponseEntity<ProblemDetail> response = new GlobalExceptionHandler(new SimpleMeterRegistry()).moduleException(failure);
         assertThat(response.getStatusCode().value()).isEqualTo(503);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getProperties()).containsEntry("code", "PAYMENT_PROVIDER_DISABLED");

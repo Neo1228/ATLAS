@@ -9,6 +9,7 @@ import com.atlas.application.controller.payment.PayPalWebhookRetryHistoryControl
 import com.atlas.application.exception.GlobalExceptionHandler;
 import com.atlas.payment.repository.PayPalWebhookRetryHistoryRepository;
 import com.atlas.payment.service.impl.PayPalWebhookRetryHistoryServiceImpl;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,7 +49,7 @@ class PayPalWebhookRetryReadModelIntegrationTest {
                 .migrate();
         mvc = MockMvcBuilders.standaloneSetup(new PayPalWebhookRetryHistoryController(
                 new PayPalWebhookRetryHistoryServiceImpl(new PayPalWebhookRetryHistoryRepository(jdbc))))
-                .setControllerAdvice(new GlobalExceptionHandler()).build();
+                .setControllerAdvice(new GlobalExceptionHandler(new SimpleMeterRegistry())).build();
     }
 
     @Test

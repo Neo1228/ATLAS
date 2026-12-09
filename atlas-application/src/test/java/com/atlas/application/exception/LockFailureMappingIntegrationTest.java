@@ -15,6 +15,7 @@ import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -211,7 +212,7 @@ class LockFailureMappingIntegrationTest extends PayPalIntegrationTestSupport {
 
     private static void assertServiceUnavailable(RuntimeException failure) throws Exception {
         MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new FailingController(failure))
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new GlobalExceptionHandler(new SimpleMeterRegistry()))
                 .build();
         mockMvc.perform(get("/fail"))
                 .andExpect(status().isServiceUnavailable())

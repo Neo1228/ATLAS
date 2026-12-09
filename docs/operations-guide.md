@@ -889,6 +889,7 @@ COMMIT;
 
 - 대상: `payment_refund_operation` INSERT, `payment_provider_adjustment` INSERT와 `POSTING`/`POSTED` 전이(지연 제약 트리거 3개)
 - 거절: `payment_refund_exceeds_capture`(SQLSTATE 23000). 앱 경로는 `payment_attempt` 행 잠금 아래에서 먼저 같은 상한을 검사하므로 정상 흐름에서 발동 0건
+- 응답: HTTP 409 `REFUND_EXCEEDS_CAPTURE`(돈 이동 0건, 같은 Idempotency-Key 재시도는 앱 검사로 400에 수렴). ERROR 로그와 counter `atlas.payment.refund.cap.guard.violations`, 알림 `AtlasRefundCapGuardTriggered`(page). 0을 넘으면 앱 잠금 누락이나 합계 정의 불일치 사고로 취급(ADR-0162 부록)
 - 잠금: 트리거는 `payment_attempt` 행에 `FOR NO KEY UPDATE`. 외래 키 검사의 `FOR KEY SHARE`와 충돌 0건, 교착(40P01) 0건
 - 기존 행은 미검사. 적용 전 `ledger-audit.sql`의 `PAYMENT_REFUND_EXCEEDS_CAPTURE`가 0인지 확인
 - 롤백: `psql -v ON_ERROR_STOP=1 -1 -f scripts/db/rollback/V40__undo_payment_refund_cap_guard.sql`(소유 계정). 트리거 3개와 함수 2개만 삭제, 데이터 미변경
