@@ -47,6 +47,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -329,5 +331,65 @@ class OrderRefundServiceImplTest {
 
             assertEquals(OrderException.Code.CONFLICT, exception.code());
         }
+    }
+
+    private record RecordedRefund(long amountWon, OrderRefundStatus status) {
+    }
+
+    /** 단가 1,000원 3개, 쿠폰 배분 43원인 항목(줄 합계 2,957원)에 대해 직접 환불을 요청하고 저장될 금액과 상태를 돌려준다. */
+    private RecordedRefund recordRefund(int alreadyRefunded, int refundQuantity) {
+        UUID sellerId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        UUID refundId = UUID.randomUUID();
+        PurchaseOrder order = mock(PurchaseOrder.class);
+        when(order.orderId()).thenReturn(orderId);
+        when(order.sellerId()).thenReturn(sellerId);
+        when(order.state()).thenReturn(OrderState.PAID);
+        OrderItem item = new OrderItem(order, UUID.randomUUID(), sellerId, "SKU-1", "Product", 3, 1_000, 43);
+        ReflectionTestUtils.setField(item, "orderItemId", itemId);
+        OrderRepository orders = mock(OrderRepository.class);
+        when(orders.findWithLockByOrderId(orderId)).thenReturn(Optional.of(order));
+        OrderItemRepository items = mock(OrderItemRepository.class);
+        when(items.findByOrderOrderIdOrderBySkuIdAsc(orderId)).thenReturn(List.of(item));
+        OrderFulfillmentRepository fulfillments = mock(OrderFulfillmentRepository.class);
+        OrderFulfillment fulfillment = mock(OrderFulfillment.class);
+        when(fulfillment.status()).thenReturn(FulfillmentStatus.UNFULFILLED);
+        when(fulfillments.findById(orderId)).thenReturn(Optional.of(fulfillment));
+        OrderRefundRepository refunds = mock(OrderRefundRepository.class);
+        when(refunds.refundedQuantitiesByOrder(orderId)).thenReturn(alreadyRefunded == 0 ? Map.of()
+                : Map.of(itemId, alreadyRefunded));
+        when(refunds.insertRequest(any(), any(), any(), any(), anyLong(), any(), any())).thenReturn(refundId);
+        when(refunds.paymentStatus(refundId)).thenReturn(OrderRefundPaymentStatus.NOT_APPLICABLE);
+        when(refunds.findByRefundId(refundId)).thenReturn(Optional.of(new RefundRecord(refundId, orderId, sellerId,
+                "key", 0, OrderRefundStatus.PARTIALLY_RECORDED, Instant.parse("2026-01-01T00:00:00Z"), List.of())));
+        PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        OrderRefundServiceImpl service = new OrderRefundServiceImpl(transactions, orders, items, fulfillments, refunds,
+                mock(OrderReturnRepository.class), mock(InventoryService.class), mock(SettlementService.class),
+                mock(PaymentService.class), Clock.systemUTC(), Optional.empty(), seller -> false);
+
+        service.refund(new OrderRequest.Refund(sellerId, orderId, "key",
+                List.of(new OrderRequest.Refund.Item(itemId, refundQuantity))));
+
+        ArgumentCaptor<Long> amount = ArgumentCaptor.forClass(Long.class);
+        ArgumentCaptor<OrderRefundStatus> status = ArgumentCaptor.forClass(OrderRefundStatus.class);
+        verify(refunds).insertRequest(eq(orderId), eq(sellerId), eq("key"), any(), amount.capture(), status.capture(),
+                any());
+        return new RecordedRefund(amount.getValue(), status.getValue());
+    }
+
+    /**
+     * 저장되는 환불 금액은 쿠폰 배분 스냅샷에서 나온 비례 금액이고(985/986/986), 누적 환불 수량이 주문 수량과
+     * 정확히 같아질 때만 FULLY_RECORDED다. 남은 수량 전부는 받고 한 개 더는 CONFLICT이며 그때는 아무것도 저장하지 않는다.
+     */
+    @Test
+    void recordsProportionalRefundAmountsAndFullyRecordedOnlyWhenEveryUnitIsRefunded() {
+        assertEquals(new RecordedRefund(985, OrderRefundStatus.PARTIALLY_RECORDED), recordRefund(0, 1));
+        assertEquals(new RecordedRefund(1_972, OrderRefundStatus.FULLY_RECORDED), recordRefund(1, 2));
+        assertEquals(new RecordedRefund(986, OrderRefundStatus.FULLY_RECORDED), recordRefund(2, 1));
+        assertEquals(new RecordedRefund(2_957, OrderRefundStatus.FULLY_RECORDED), recordRefund(0, 3));
+        assertEquals(OrderException.Code.CONFLICT, assertThrows(OrderException.class, () -> recordRefund(1, 3)).code());
+        assertEquals(OrderException.Code.CONFLICT, assertThrows(OrderException.class, () -> recordRefund(3, 1)).code());
     }
 }
