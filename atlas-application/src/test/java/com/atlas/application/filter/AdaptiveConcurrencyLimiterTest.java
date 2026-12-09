@@ -116,7 +116,7 @@ class AdaptiveConcurrencyLimiterTest {
     private static LoadSheddingProperties properties(boolean enabled, int critical, int high, int normal, int low,
             int background) {
         return new LoadSheddingProperties(enabled, false, critical, high, normal, low, background,
-                Duration.ofMillis(100), Duration.ofMillis(100), 2, 0.6, 1, false);
+                Duration.ofMillis(100), Duration.ofMillis(100), 2, 0.6, 1, false, Duration.ZERO);
     }
 
     private static final class MutableClock extends Clock {
