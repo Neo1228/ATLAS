@@ -44,6 +44,7 @@ SWEEP_S = float(E.get('SWEEP_S', '10'))
 CALL_TIMEOUT_S = float(E.get('CALL_TIMEOUT_S', '1.0'))
 RESTART_DELAY_S = float(E.get('RESTART_DELAY_S', '2'))
 WORKERS = int(E.get('WORKERS', '8'))
+CONSUMERS = int(E.get('CONSUMERS', '3'))     # 메시지 패턴의 consumer thread 수(= topic partition 수)
 DUP = E.get('DUP', '0') == '1'            # X6: 모든 produce를 2회 전달
 STALE = E.get('STALE', '0') == '1'        # X7: 각 saga의 첫 메시지를 3초 뒤 다시 전달(역전)
 SLOW_PROVIDER = E.get('SLOW_PROVIDER', '0') == '1'   # X10: 일부 provider 응답이 timeout보다 늦음
@@ -322,8 +323,7 @@ def run_http_service(service):
 
 
 def run_message_service(service):
-    """패턴 b, c, d: Kafka 소비 서비스."""
-    conn = connect(SVC_DB[service])
+    """패턴 b, c, d: Kafka 소비 서비스. partition 수(3)만큼 consumer thread를 둔다."""
     inbox = PATTERN == 'd'
     outbox = PATTERN in ('c', 'd')
     if outbox:
@@ -337,10 +337,10 @@ def run_message_service(service):
     else:
         routes = None
         topics = [f'cmd.{service}']
-    c = consumer(f'svc.{service}', topics)
-    mapped = {}
+    def make_handle(conn):
+      return lambda msg: handle(conn, msg)
 
-    def handle(msg):
+    def handle(conn, msg):
         saga = msg['saga']
         if PATTERN == 'c':
             # 토픽은 메시지에 없으므로 type으로 구분한다. type은 이벤트 이름이다.
@@ -380,7 +380,13 @@ def run_message_service(service):
             time.sleep(0.2)
             raise
 
-    consume_loop(c, handle)
+    def worker():
+        conn = connect(SVC_DB[service])
+        consume_loop(consumer(f'svc.{service}', topics), make_handle(conn))
+
+    for _ in range(CONSUMERS - 1):
+        threading.Thread(target=worker, daemon=True).start()
+    worker()
 
 
 # ---- 오케스트레이터 -------------------------------------------------------------------------------------------
@@ -404,7 +410,6 @@ def cmd_payload(saga, state, first=False):
 
 
 def run_message_orchestrator():
-    conn = connect('orch')
     inbox = PATTERN == 'd'
     outbox = PATTERN == 'd'
     if outbox:
@@ -457,9 +462,8 @@ def run_message_orchestrator():
 
     threading.Thread(target=poll_new, daemon=True).start()
     threading.Thread(target=sweep, daemon=True).start()
-    c = consumer('orch', ['reply'])
 
-    def handle(msg):
+    def handle(conn, msg):
         saga, typ = msg['saga'], msg['type']
         if inbox and q(conn, 'INSERT INTO inbox(msg_id) VALUES (%s) ON CONFLICT DO NOTHING', (f'{saga}:{typ}',)).rowcount == 0:
             commit(conn)
@@ -487,7 +491,13 @@ def run_message_orchestrator():
             produce(*pending)
             producer().poll(0)
 
-    consume_loop(c, handle)
+    def worker():
+        conn = connect('orch')
+        consume_loop(consumer('orch', ['reply']), lambda msg: handle(conn, msg))
+
+    for _ in range(CONSUMERS - 1):
+        threading.Thread(target=worker, daemon=True).start()
+    worker()
 
 
 def run_db_orchestrator():
@@ -718,6 +728,14 @@ def admin_reset():
     print('reset ok')
 
 
+def admin_evidence():
+    conn = connect('orch')
+    conn.execute('INSERT INTO evidence_saga SELECT %s,%s,id,created_at,terminal_at,state,%s,%s FROM saga',
+                 (E['PATTERN'], E['SCENARIO'], float(E['KILL_TS']), float(E['START_TS'])))
+    conn.commit()
+    print('evidence ok')
+
+
 def admin_pending():
     conn = connect('orch')
     n = conn.execute("SELECT count(*) FROM saga WHERE state NOT IN ('COMPLETED','COMPENSATED')").fetchone()[0]
@@ -763,6 +781,8 @@ if __name__ == '__main__':
         admin_reset()
     elif mode == 'pending':
         admin_pending()
+    elif mode == 'evidence':
+        admin_evidence()
     elif mode == 'collect':
         admin_collect()
     else:

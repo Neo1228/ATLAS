@@ -1,0 +1,214 @@
+{
+ "uid": "saga-convergence",
+ "title": "EXP-183 saga 수렴",
+ "timezone": "utc",
+ "schemaVersion": 39,
+ "version": 1,
+ "time": {
+  "from": "2026-01-01T00:00:00.000Z",
+  "to": "2026-01-01T00:00:30.000Z"
+ },
+ "refresh": "",
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "X1 오케스트레이터(또는 relay) kill 이후 in-flight saga (t=0 이 주입 시각)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X1' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225600 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 32, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X1'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "X2 location 서비스 kill 이후 in-flight saga (t=0 이 주입 시각)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 10
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X2' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225600 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 32, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X2'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "X9 오케스트레이터 DB pause 10s 이후 in-flight saga (t=0 이 주입 시각)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 20
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X9' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225600 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 32, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X9'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "X8 Kafka broker pause 20s 이후 in-flight saga (t=0 이 주입 시각, (a) 없음)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 30
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X8' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225600 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 32, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X8'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never"
+     },
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  }
+ ]
+}

@@ -68,3 +68,30 @@ services:
       - ./:/harness:ro
       - ${OUT_DIR:-/tmp/saga-out}:/out
     command: ["sleep", "infinity"]
+
+  # GUI 증거(profile evidence): 하네스 DB(evidence_saga)를 실제 Grafana 패널로 그린다.
+  grafana:
+    <<: *label
+    profiles: ["evidence"]
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: local-only-change-me
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_RENDERING_SERVER_URL: http://grafana-image-renderer:8081/render
+      GF_RENDERING_CALLBACK_URL: http://grafana:3000/
+      GF_RENDERING_RENDERER_TOKEN: local-render-token
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${SAGA_GRAFANA_PORT:-13184}:3000"
+    depends_on:
+      pg-orch: {condition: service_healthy}
+
+  grafana-image-renderer:
+    <<: *label
+    profiles: ["evidence"]
+    image: grafana/grafana-image-renderer@sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e
+    environment:
+      AUTH_TOKEN: local-render-token

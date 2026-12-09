@@ -151,6 +151,8 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
     kill_file = os.path.join(host_out, 'kill_ts')
     kill_vm = float(open(kill_file).read()) if os.path.exists(kill_file) else None
     result = analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm)
+    if args.evidence and (kill_vm or inject_vm):
+        admin('evidence', env={'PATTERN': pattern, 'SCENARIO': scenario, 'KILL_TS': repr(kill_vm or inject_vm), 'START_TS': repr(start_vm)})
     result.update(name=name, idx=idx, pattern=pattern, scenario=scenario, rep=rep, pre=pre, post=post,
                   contaminated=pre['vm_load1'] >= args.vm_gate or pre['host_load1'] >= args.host_gate,
                   rate=args.rate, duration=args.duration)
@@ -243,7 +245,11 @@ def cmd_run(args):
     random.Random(args.seed).shuffle(matrix)
     clock_skew = skew()
     print(f'matrix {len(matrix)} runs, seed {args.seed}, clock skew {clock_skew:.3f}s', flush=True)
+    started = time.time()
     for idx, (p, s, rep) in enumerate(matrix, 1):
+        if args.budget_min and time.time() - started > args.budget_min * 60:
+            print('budget reached; resume with the same arguments', flush=True)
+            return
         run_one(idx, p, s, rep, args, clock_skew)
 
 
@@ -297,6 +303,8 @@ def main():
     run.add_argument('--duration', type=float, default=12)
     run.add_argument('--crash-at', type=float, default=4)
     run.add_argument('--deadline', type=float, default=DEADLINE_S)
+    run.add_argument('--budget-min', type=float, default=0, help='이 시간(분)이 지나면 새 run을 시작하지 않는다(측정 잠금 짧게 잡기용, 같은 인자로 재개)')
+    run.add_argument('--evidence', action='store_true', help='kill/pause 기준 시각과 saga 시각을 evidence_saga에 남긴다(GUI 증거 run용)')
     run.add_argument('--vm-gate', type=float, default=4.0)
     run.add_argument('--host-gate', type=float, default=12.0)
     run.set_defaults(fn=cmd_run)

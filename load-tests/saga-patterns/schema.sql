@@ -17,3 +17,7 @@ CREATE TABLE IF NOT EXISTS provider_capture (idem_key text PRIMARY KEY, result t
 CREATE TABLE IF NOT EXISTS payment (saga_id text PRIMARY KEY, result text NOT NULL);
 CREATE TABLE IF NOT EXISTS ledger_entry (saga_id text NOT NULL, kind text NOT NULL, PRIMARY KEY (saga_id, kind));
 CREATE TABLE IF NOT EXISTS notify_counter (id int PRIMARY KEY, n bigint NOT NULL);
+-- GUI 증거용 대표 run의 saga 시각. reset이 지우지 않는다(run.py --evidence).
+CREATE TABLE IF NOT EXISTS evidence_saga (pattern text NOT NULL, scenario text NOT NULL, id text NOT NULL,
+    created_at double precision NOT NULL, terminal_at double precision, state text NOT NULL,
+    kill_ts double precision NOT NULL, start_ts double precision NOT NULL);
