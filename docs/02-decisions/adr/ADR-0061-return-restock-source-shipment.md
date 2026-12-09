@@ -61,5 +61,11 @@
 - `LocationRestockServiceImplTest`(2건)
   - 여러 location의 item을 지정 reservation에 분할 기록
   - location별 할당량 초과 거절
+- [EXP-182](../../03-experiments/EXP-182-post-shipment-split-location-return-e2e.md)(2026-12-09, 실제 location runtime 2개와 PayPal Sandbox 1회, 105건 통과)
+  - A 2개와 B 2개로 location별 출고, 배송 완료 뒤 B 출고분 1개와 A 출고분 1개 반품
+  - 검수 환불의 restock: 출처 shipment의 location에만 도착(B→B, A→A), 반대편 location의 재고와 restock ledger 불변
+  - 재전송, 출처 생략 재전송, 검수 재호출과 동시 3요청: refund와 restock 1회
+  - 출고분 잔여 초과, 출처 모호, 배송 전이나 부분 배송 상태의 반품, 출고 뒤 location 취소와 직접 환불, 검수 실패 한도 소모: 409
+  - 한계: 금액 한 조합, 한 order item, 장애 주입 제외
 - 과거 split-location return row의 출처: migration 복원 불가
   - 해당 기록: 수량·location 추측 자동 수정 0건

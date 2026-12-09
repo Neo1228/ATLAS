@@ -245,7 +245,7 @@ Content-Type: application/json
 | 관측 | refund와 restock row가 location 추적 |
 | 실패 | provider와 restock 각각 기존 recovery 계약 |
 | 비용 | 추가 외부 호출 0건, 기존 refund 호출 재사용 |
-| 한계 | 출고 전과 split-location fixture 범위 |
+| 한계 | 출고 전과 split-location fixture 범위, 출고 이후는 반품 검수 환불 경로([ADR-0061](ADR-0061-return-restock-source-shipment.md), [EXP-182](../../03-experiments/EXP-182-post-shipment-split-location-return-e2e.md)) |
 
 ## 요청 검증 예시
 
@@ -356,7 +356,7 @@ Content-Type: application/json
 
 | 한계 | 내용 |
 |---|---|
-| 출고 전 | shipment 시작 뒤 cancellation 미지원 |
+| 출고 전 | shipment 시작 뒤 cancellation 미지원, [EXP-182](../../03-experiments/EXP-182-post-shipment-split-location-return-e2e.md)에서 실제 스택 409 확인 |
 | location | allocation snapshot 기준, 이후 재배치 미반영 |
 | 동시성 | 같은 주문 refund lock으로 직렬화 |
 | 운영 | remote restock failure는 기존 recovery queue가 처리 |
@@ -373,6 +373,7 @@ Content-Type: application/json
 | `OrderRefundLifecycleIntegrationTest` | HTTP 취소, 재고 복원, replay |
 | `ModuleBoundaryTest` | order 계층 경계 |
 | [EXP-177](../../03-experiments/EXP-177-split-location-remote-e2e.md) | 실제 location 2개, 실제 PayPal Sandbox: 분할 예약, location A 취소, restock A 한정, replay, 충돌과 초과 409, 전량 환불 합계 |
+| [EXP-182](../../03-experiments/EXP-182-post-shipment-split-location-return-e2e.md) | 실제 스택: 출고가 시작된 뒤와 배송 완료 뒤 location 취소와 직접 환불 409, 재고, refund, restock 불변 |
 | `./gradlew check` | 전체 compile·test |
 | migration | V38 column·index |
 
@@ -389,7 +390,7 @@ Content-Type: application/json
 
 | 항목 | 기준 |
 |---|---|
-| split-location integration | 완료: [EXP-177](../../03-experiments/EXP-177-split-location-remote-e2e.md). 출고 이후 remote 경로는 미검증 |
+| split-location integration | 완료: [EXP-177](../../03-experiments/EXP-177-split-location-remote-e2e.md), 출고 이후 remote 반품 경로는 [EXP-182](../../03-experiments/EXP-182-post-shipment-split-location-return-e2e.md) |
 | shipment 이후 partial cancel | provider refund와 shipment state 계약 |
 | operator cancellation | seller suspension 경로와 audit |
 | UI | seller console의 location 선택 |
