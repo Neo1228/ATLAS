@@ -182,6 +182,7 @@
 | [EXP-181-hot-sku-4a-shed-limit.md](EXP-181-hot-sku-4a-shed-limit.md) | 2,000/s | pre 300 / max 3,000 | 60s x 52 runs (유효 판정 15) | SKU 1; stock 1,000; location 1; critical-limit 8/16/24/32/36 | S3/P2 | yes | 단일 노트북, 조건 3단계(aiops 31개 → 0개, 게이트 host → VM load1), 팔당 유효 n=3, 503 0.48~9.8% |
 | [EXP-182-post-shipment-split-location-return-e2e.md](EXP-182-post-shipment-split-location-return-e2e.md) | - | - | 139s | seller 1; SKU 1; location 2 (A=2, B=3); order 1 (qty 4); shipment 2 | S0/P0 | yes | run 1회, 락 획득 시 load1 13.31, 금액 한 조합, 장애 주입 제외 |
 | [EXP-184-mutation-testing-money-stock.md](EXP-184-mutation-testing-money-stock.md) | N/A: 요청 부하 0건(테스트 실행) | PIT thread 2 | 범위 13개, PIT 합계 약 3분 | 운영 클래스 13개 범위 mutant 1,804개(1차 기준선, M3은 메서드 20개), STRONGER | N/A | yes | 요청 부하 0건(테스트 품질 측정), rate N/A, 단일 호스트 load1 3~6 |
+| [EXP-185-idempotency-contract-conformance.md](EXP-185-idempotency-contract-conformance.md) | - | 16-way same Idempotency-Key (R3), 시나리오당 요청 3~16건 | 2회, 2026-12-10 05:59~06:02·06:20~06:22 KST | 12 endpoint; tenant 2; key 길이 7종; PayPal MockWebServer | S0/P0 | yes | 기능 계약 검증이라 rate 미해당; 단일 호스트; JVM 1개라 인스턴스 간 경쟁 제외 |
 | [EXP-186-saga-crash-point-enumeration.md](EXP-186-saga-crash-point-enumeration.md) | N/A(요청률 개념 0건, 상태 공간 열거) | 1 thread(결정적 재생) | 약 3분 45초(실행 920건) | seller 1; SKU 1; 지점마다 새 fixture; 경계 197 | S0/P0 | yes | 단일 JVM, rate 개념 없음(상태 공간 열거), 실스택 kill -9는 3시나리오 1회 |
 | [EXP-187-scale-cold-cache-and-partial-index-write-cost.md](EXP-187-scale-cold-cache-and-partial-index-write-cost.md) | N/A | 1 / 8 / 32 | plan 측정(warm 5회, cold 5표본) 3M·10M + pgbench 60s x 33 runs(3 cell, 폐기 0) | 3M/10M orders(6개 표); refund pool 185,163 | - | yes | RPS not applicable; DB 수준 실험, W-A 동시성 32와 W-C 측정 0건, host page cache 못 비움 |
 | [EXP-188-online-migration-lock-safety.md](EXP-188-online-migration-lock-safety.md) | N/A | 24 부하 연결 + 표본 수집 1 + Flyway 1 = 28 connections | 파일별 1회(기준선 25s + 적용 + 직후), 팔 12개 | PG 18.6 2,811MB; payment_attempt 1M, order_item 1M, settlement_journal 1M, settlement_entry 2M, settlement_seller_allocation 1M, admission_ticket 1M, buyer_checkout 700k | - | yes | 단일 노트북, 파일별 n=1, A2 시작 VM load1 10.80 게이트 초과, 480 ops/s 합성 부하, 콜드 캐시 0건 |
@@ -190,8 +191,8 @@
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 177 |
-| rate 미기록 | 94 |
+| 실험 파일 | 178 |
+| rate 미기록 | 95 |
 | VU/thread 미기록 | 74 |
 | 가정/공식 절 없음 | 0 |
 | rate는 있으나 VU 없음 | 0 |
