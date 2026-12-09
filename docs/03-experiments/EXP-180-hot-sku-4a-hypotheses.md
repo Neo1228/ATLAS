@@ -43,7 +43,7 @@
 |---|---|
 | 프로필 | S3/P2: 단일 SKU 폭주, 거절 99% 이상 |
 | rate | 2,000 req/s (step 팔 3개), 0→2,000 ramp 10초 후 유지 (ramp 팔 1개) |
-| VU/thread | k6 pre-allocated 300 / max 3,000 (D 팔은 3,000/3,000), 앱 Tomcat 40 threads |
+| VU/thread | k6 pre-allocated 300 / max 3,000 (D 팔은 1,500/3,000, 아래 정정 1), 앱 Tomcat 40 threads |
 | duration | 60s, 팔당 n=3 |
 | dataset | SKU 1개, 재고 1,000(B 팔은 0), location 1개, seller 1 |
 | 공식 | `N=λT`, `f=S/N`, `t_s=S/λ`, `L=λW`(클래스별), `drop_s=scheduled_s-started_s`, `drop_ratio=dropped/(completed+dropped)` |
@@ -71,11 +71,11 @@
 - 예측
   - H2a: A 팔 세 run 모두 `t < 5s` 구간의 dropped가 전체 dropped의 ≥ 90%
   - H2b: A 팔 세 run 모두 `t ≥ 10s` 구간 dropped가 해당 구간 offered의 ≤ 0.1%
-- 하위 가설 H2m(기제): drop의 원인은 서버가 아니라 k6의 mid-test VU 초기화
+- 하위 가설 H2m(기제): drop의 원인은 서버가 아니라 k6의 mid-test VU 초기화(D 팔 VU 1,500으로 정정, 정정 1)
   - 근거 1: 기준선 `preAllocatedVUs=300`, `maxVUs=3,000`
   - 근거 2: [k6 문서](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/dropped-iterations/)의 arrival-rate executor는 빈 VU 부재 시 drop, "테스트 시작 시점이면 VU를 더 할당"이 해법
   - 근거 3: [VU allocation 문서](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/arrival-rate-vu-allocation/)의 경고: `maxVUs` 동적 할당의 generator 과부하와 결과 왜곡 가능성
-  - 예측: D 팔(pre-allocated 3,000)은 세 run 모두 dropped ≤ 1%
+  - 예측: D 팔(pre-allocated 1,500, 정정 1)은 세 run 모두 dropped ≤ 1%
   - D 팔이 실패하면 H2m 기각: drop의 원인은 VU 부족이 아니라 서버 지연으로 VU가 묶인 것
 
 ### H3: reject 경로 steady-state 용량
@@ -139,7 +139,7 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 | A control | 1,000 | step 2,000/s | 300 | H1, H2 기준 |
 | B sold-out | 0 | step 2,000/s | 300 | H3 |
 | C ramp | 1,000 | 0→2,000 (10s) 후 2,000 유지 | 300 | H4(a) |
-| D prealloc | 1,000 | step 2,000/s | 3,000 | H2m |
+| D prealloc | 1,000 | step 2,000/s | 1,500(정정 1) | H2m |
 
 - 순서: 팔 4개 × 블록 3개, 블록 안 순서는 `random.Random(1223).shuffle`로 사전 고정
 
@@ -204,6 +204,21 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
   - Hikari active/pending, Tomcat busy threads(in-flight)
 - CPU 질문이 생기면(H3 실패) JFR + async-profiler flamegraph를 Docker Pyroscope UI로 캡처
 - 이미지는 `evidence` 브랜치 `pr-<N>/`에 게시하고 raw URL, sha256, 시간 창을 문서에 기록
+
+## 정정과 보완 (측정 전)
+
+- 시점: 하네스 smoke 3회(rate 300, 15~20s, 재고 50 또는 0) 이후, 가설 팔 측정 0건 상태
+- 사전 등록 커밋은 `8d86104`(2026-12-09 16:33 KST)이며 이 절은 별도 커밋으로 추가
+
+| 번호 | 정정 | 근거(smoke, 가설 팔 데이터 아님) |
+|---|---|---|
+| 1 | D 팔 pre-allocated VU 3,000 → 1,500 | smoke(재고 0, 300/s, VU 3,000, remote write 켬): VU 초기화 약 19초, k6 CPU 약 100%, RSS 2.7GiB, reject p99 2,304ms(서버 지연이 아니라 generator 포화). smoke(재고 0, 300/s, VU 1,500, remote write 끔): k6 CPU 33~37%, reject p99 24.4ms |
+| 2 | VU 산정 | `L_admitted ≤ S = 1,000`(admitted 전부가 동시에 진행하는 상한) + reject 약 40 + 여유 50% ≈ 1,500 |
+| 3 | 클래스 정의 | admitted = 200/201/202, reject = 409, 나머지(5xx, 연결 오류)는 other로 분리 보고. 503은 smoke(300/s)에서 이미 관측되어 보고 항목으로 확정 |
+| 4 | 시계열 정의 | `drop_s`는 시나리오 시작 기준으로 iteration이 시작된 초(응답 시점이 아님) 버킷. 합은 k6 `dropped_iterations`와 대조 |
+| 5 | generator 부하 최소화 | 요청당 sample을 1개만 추가(클래스별 도착 counter). 느린 요청 counter와 VU 표본(2% 추출)은 드물게 기록. 판정 팔은 remote write 끔 |
+
+- 정정 1 이후에도 k6가 포화(CPU 최대 ≥ 95%)하면 해당 run은 "generator 포화"로 표기하고 팔 판정에서 제외 후 재실행(오염 규칙과 같은 취급)
 
 ## 범위 밖 결정
 
