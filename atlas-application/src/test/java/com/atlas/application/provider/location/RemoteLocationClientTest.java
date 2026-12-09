@@ -22,6 +22,8 @@ import okhttp3.mockwebserver.MockWebServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -44,8 +46,9 @@ class RemoteLocationClientTest {
         server.shutdown();
     }
 
-    @Test
-    void unknownReservationStatusIsRetryableUnknownInsteadOfAnAnswer() {
+    @ParameterizedTest
+    @ValueSource(strings = {"simple", "jdk"})
+    void unknownReservationStatusIsRetryableUnknownInsteadOfAnAnswer(String httpClient) {
         // inventory-location 이 따로 배포되어 이 서비스가 모르는 상태를 먼저 보내도 확정 거절로 보지 않는다.
         server.enqueue(new MockResponse().setResponseCode(201)
                 .setHeader("Content-Type", "application/json")
@@ -53,8 +56,8 @@ class RemoteLocationClientTest {
                         + "\"expiresAt\":\"" + Instant.now().plusSeconds(120) + "\"}"));
         RemoteLocationClient client = new RemoteLocationClient(RestClient.builder(),
                 LOCATION + "=" + server.url("/").toString(), "x".repeat(32),
-                Duration.ofSeconds(1), Duration.ofSeconds(2), 0, false, 1, Duration.ofSeconds(1),
-                Clock.systemUTC(), new SimpleMeterRegistry());
+                Duration.ofSeconds(1), Duration.ofSeconds(2), httpClient, 0, false, 1,
+                Duration.ofSeconds(1), Clock.systemUTC(), new SimpleMeterRegistry());
 
         assertThatThrownBy(() -> client.reserve(LOCATION, UUID.randomUUID(), "order-1:" + LOCATION,
                 List.of(new LocationReservationItemRequest(UUID.randomUUID(), "sku-a", 1))))
@@ -73,8 +76,8 @@ class RemoteLocationClientTest {
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
         RemoteLocationClient client = new RemoteLocationClient(RestClient.builder(),
                 LOCATION + "=" + server.url("/").toString(), "x".repeat(32),
-                Duration.ofSeconds(1), Duration.ofSeconds(5), 1, false, 1, Duration.ofSeconds(1),
-                Clock.systemUTC(), meters);
+                Duration.ofSeconds(1), Duration.ofSeconds(5), "simple", 1, false, 1,
+                Duration.ofSeconds(1), Clock.systemUTC(), meters);
         UUID seller = UUID.randomUUID();
         ExecutorService threads = Executors.newCachedThreadPool();
         try {

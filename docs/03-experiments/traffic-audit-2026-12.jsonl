@@ -156,3 +156,4 @@
 {"file": "EXP-165-catalog-cache-singleflight.md", "rate": "30/s", "vus": "24", "duration": "30s", "dataset": "200 seller × 500 product", "profile": "S1/P2", "has_assumption": true, "gap": "lock TTL 2s; loader 11s"}
 {"file": "EXP-166-hot-path-allocation-profile.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "PENDING 7,918"}
 {"file": "EXP-167-recovery-allocation-and-settled-rerun.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "warmup만 settle, 측정 후 PENDING 8,859"}
+{"file": "EXP-168-location-http-client-ab.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "순차 A/B, n=1 arm"}
