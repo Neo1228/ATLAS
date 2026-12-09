@@ -33,10 +33,18 @@ class StatementRules(unittest.TestCase):
     def test_table_created_by_another_new_migration_is_clean(self):
         self.assertEqual(rules("CREATE INDEX ix ON t (a);", extra_new_tables={"t"}), [])
 
-    def test_concurrently_needs_non_transactional_script(self):
+    def test_concurrently_needs_flyway_session_lock_config(self):
         sql = "CREATE INDEX CONCURRENTLY ix ON orders (a);"
-        self.assertEqual(rules(sql), ["concurrently-in-tx"])
-        self.assertEqual(rules(sql, in_tx=False), [])
+        self.assertEqual(rules(sql), ["concurrency-config"])
+        self.assertEqual(rules(sql, concurrency_ok=True), [])
+
+    def test_concurrently_cannot_share_a_file_with_transactional_statements(self):
+        mixed = "ALTER TABLE o ADD COLUMN a int;\nCREATE INDEX CONCURRENTLY ix ON o (a);"
+        self.assertEqual(rules(mixed, concurrency_ok=True), ["mixed-concurrently"])
+        drop_create = "DROP INDEX IF EXISTS ix;\nCREATE INDEX CONCURRENTLY ix ON o (a);"
+        self.assertEqual(rules(drop_create, concurrency_ok=True), ["mixed-concurrently"])
+        only_concurrent = "DROP INDEX CONCURRENTLY IF EXISTS ix;\nCREATE INDEX CONCURRENTLY ix ON o (a);"
+        self.assertEqual(rules(only_concurrent, concurrency_ok=True), [])
 
     def test_add_check_and_foreign_key_need_not_valid(self):
         self.assertEqual(rules("ALTER TABLE o ADD CONSTRAINT c CHECK (a > 0);"), ["add-constraint"])
@@ -62,7 +70,6 @@ class StatementRules(unittest.TestCase):
     def test_validate_in_same_transaction_is_flagged(self):
         sql = ("ALTER TABLE o ADD CONSTRAINT c CHECK (a > 0) NOT VALID; ALTER TABLE o VALIDATE CONSTRAINT c;")
         self.assertEqual(rules(sql), ["validate-same-tx"])
-        self.assertEqual(rules(sql, in_tx=False), [])
         # VALIDATE만 있는 파일(NOT VALID는 앞선 마이그레이션)은 정상 패턴이다
         self.assertEqual(rules("ALTER TABLE o VALIDATE CONSTRAINT c;"), [])
 
@@ -96,6 +103,18 @@ class StatementRules(unittest.TestCase):
         self.assertEqual(rules(sql), ["add-constraint"])
         self.assertEqual(rules("ALTER TABLE o ADD CONSTRAINT c CHECK (a IN (1, 2)), ADD CONSTRAINT d CHECK (b IN (3, 4));"),
                          ["add-constraint", "add-constraint"])
+
+
+class ConfigDetection(unittest.TestCase):
+    def test_transactional_lock_false_under_postgresql_block(self):
+        yml = "spring:\n  flyway:\n    enabled: true\n    postgresql:\n      transactional-lock: false\n  jpa:\n    x: 1\n"
+        self.assertTrue(lint.concurrency_configured(yml))
+
+    def test_other_values_and_other_blocks_do_not_count(self):
+        self.assertFalse(lint.concurrency_configured("spring:\n  flyway:\n    postgresql:\n      transactional-lock: true\n"))
+        self.assertFalse(lint.concurrency_configured("spring:\n  other:\n    transactional-lock: false\n"))
+        self.assertFalse(lint.concurrency_configured("spring:\n  flyway:\n    postgresql:\n      x: 1\n  jpa:\n    transactional-lock: false\n"))
+        self.assertFalse(lint.concurrency_configured(None))
 
 
 class Tokenizer(unittest.TestCase):
@@ -151,6 +170,7 @@ class RepoRules(unittest.TestCase):
         self.repo = self.tmp.name
         os.makedirs(os.path.join(self.repo, MIG))
         git(self.repo, "init", "-q", "-b", "main")
+        os.makedirs(os.path.join(self.repo, "mod/src/main/resources"), exist_ok=True)
         self.write("V1__a.sql", "CREATE TABLE o (id int);")
         self.write("V2__b.sql", "ALTER TABLE o ADD COLUMN a int;")
         git(self.repo, "add", "-A")
@@ -199,6 +219,23 @@ class RepoRules(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual({r for r, _ in found}, {"version-duplicate", "version-order"})
 
+    def test_merge_ref_whose_main_advanced_is_judged_against_its_first_parent(self):
+        # CI의 pull_request 체크아웃은 병합 커밋이다. 첫 부모(main 최신)를 기준으로 삼아 PR이 만든 변경만 본다.
+        self.write("V3__mine.sql", "SELECT 2;")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "pr")
+        git(self.repo, "checkout", "-q", "main")
+        self.write("V3__merged_later.sql", "CREATE INDEX ix ON o (id);")  # main의 변경은 이 PR의 위반이 아니다
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "main advanced")
+        git(self.repo, "checkout", "-q", "-b", "mergeref", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "merge", "pr")
+        proc = subprocess.run([sys.executable, os.path.join(HERE, "migration-lint.py"), "--repo", self.repo, "--base", "HEAD^1",
+                               "--head", "HEAD", "--json"], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1)
+        found = [(f["rule"], os.path.basename(f["file"])) for f in json.loads(proc.stdout)]
+        self.assertEqual(sorted(found), [("version-duplicate", "V3__mine.sql"), ("version-order", "V3__mine.sql")])
+
     def test_modifying_or_deleting_a_merged_migration(self):
         self.write("V2__b.sql", "ALTER TABLE o ADD COLUMN changed int;")
         os.remove(os.path.join(self.repo, MIG, "V1__a.sql"))
@@ -206,9 +243,11 @@ class RepoRules(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(sorted(found), [("immutable-migration", "V1__a.sql"), ("immutable-migration", "V2__b.sql")])
 
-    def test_concurrently_with_conf_is_clean(self):
-        self.write("V3__c.sql", "DROP INDEX IF EXISTS ix;\nCREATE INDEX CONCURRENTLY IF NOT EXISTS ix ON o (id);")
-        self.write("V3__c.sql.conf", "executeInTransaction=false\n")
+    def test_concurrently_is_clean_only_when_module_config_disables_transactional_lock(self):
+        self.write("V3__c.sql", "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix ON o (id);")
+        self.assertEqual(self.run_lint(), (1, [("concurrency-config", "V3__c.sql")]))
+        with open(os.path.join(self.repo, "mod/src/main/resources/application.yml"), "w", encoding="utf8") as f:
+            f.write("spring:\n  flyway:\n    enabled: true\n    postgresql:\n      transactional-lock: false\n")
         self.assertEqual(self.run_lint(), (0, []))
 
     def test_open_pr_collision(self):
@@ -238,7 +277,8 @@ class RealHistory(unittest.TestCase):
         for f in lint.all_migrations(REPO):
             with open(os.path.join(REPO, f), encoding="utf8") as fh:
                 sql = fh.read()
-            for x in lint.lint_sql(f, sql, in_tx=not lint.conf_non_tx(REPO, f)):
+            ok = lint.concurrency_configured(lint.module_config(REPO, None, f))
+            for x in lint.lint_sql(f, sql, concurrency_ok=ok):
                 cls.found.setdefault(os.path.basename(f).split("__")[0] if "application" in f else "inv-" + os.path.basename(f).split("__")[0], set()).add(x.rule)
 
     def test_known_blockers_are_flagged(self):

@@ -61,16 +61,18 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # pull_request 체크아웃은 병합 커밋이다. 첫 부모(HEAD^1)가 그 시점의 최신 기준 브랜치라, 기준 SHA 뒤에 main 에
+          # 들어온 마이그레이션도 번호 충돌 판정에 들어간다. 부모를 쓰려면 깊이 2가 필요하다.
+          fetch-depth: 2
       - name: Lint self-test and migrations
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
           python3 scripts/db/migration_lint_test.py
-          python3 scripts/db/migration-lint.py --base "$BASE_SHA" --open-prs
+          python3 scripts/db/migration-lint.py --base HEAD^1 --open-prs
 
   verify:
     name: Static checks and module tests

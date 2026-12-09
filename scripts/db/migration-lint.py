@@ -4,12 +4,15 @@
 근거와 측정: docs/03-experiments/EXP-187-online-migration-lock-safety.md
 
   python3 scripts/db/migration-lint.py --base origin/main            # PR이 추가한 파일만 검사
+  python3 scripts/db/migration-lint.py --base HEAD^1                 # CI(pull_request 병합 ref): 첫 부모가 최신 기준 브랜치
   python3 scripts/db/migration-lint.py --base origin/main --open-prs  # 열린 PR의 같은 Flyway 번호도 검사(gh 필요)
   python3 scripts/db/migration-lint.py --audit                        # 저장소의 모든 마이그레이션을 보고(종료코드 0)
 
 규칙(전부 "기존 표" 대상: 같은 PR의 새 마이그레이션이 만든 표는 비어 있으므로 제외)
   create-index           CONCURRENTLY 없는 CREATE INDEX (SHARE 잠금, 쓰기 차단)
-  concurrently-in-tx     CONCURRENTLY인데 .sql.conf에 executeInTransaction=false 없음 (Flyway 트랜잭션 안에서 실패)
+  concurrency-config     CONCURRENTLY를 쓰는데 모듈 application.yml에 spring.flyway.postgresql.transactional-lock: false 없음
+                         (Flyway 11 기본값은 자기 advisory-lock 트랜잭션을 기다리며 영구 정지, EXP-187 H11)
+  mixed-concurrently     한 파일에 CONCURRENTLY 문장과 다른 문장이 섞임 (Flyway가 거부, 파일을 나눈다)
   add-constraint         NOT VALID 없는 ADD CHECK/FOREIGN KEY, 기존 표에 REFERENCES 열 추가 (ACCESS EXCLUSIVE 아래 scan)
   add-unique             ADD UNIQUE/PRIMARY KEY (USING INDEX 아님): ACCESS EXCLUSIVE 아래 인덱스 빌드
   alter-column-type      ALTER COLUMN ... TYPE (재작성 가능)
@@ -183,6 +186,7 @@ class Ctx:
     not_valid_constraints: dict = field(default_factory=dict)  # 제약 이름 -> 표
     has_not_valid: bool = False
     txn: bool = True
+    concurrency_ok: bool = False
 
 
 def analyze_stmt(st: Stmt, ctx: Ctx, emit) -> None:
@@ -208,9 +212,9 @@ def analyze_stmt(st: Stmt, ctx: Ctx, emit) -> None:
     if m:
         tbl = norm(m.group(3))
         if m.group(2):
-            if ctx.txn:
-                emit("concurrently-in-tx", st, "CONCURRENTLY는 트랜잭션 안에서 실행되지 않는다. 같은 이름의 `.sql.conf`에 "
-                     "executeInTransaction=false를 두고 `DROP INDEX IF EXISTS` 뒤에 만들어 INVALID 잔재를 지운다")
+            if not ctx.concurrency_ok:
+                emit("concurrency-config", st, "CREATE INDEX CONCURRENTLY는 Flyway 기본 설정(트랜잭션 advisory lock)에서 자기 자신의 "
+                     "트랜잭션을 기다리며 멈춘다. 모듈 application.yml에 `spring.flyway.postgresql.transactional-lock: false`를 둔다")
         elif tbl not in ctx.new_tables:
             emit("create-index", st, f"{tbl}에 CONCURRENTLY 없는 CREATE INDEX는 빌드 동안 쓰기를 막고, 앞선 ALTER가 있으면 읽기도 막는다. "
                  "CREATE INDEX CONCURRENTLY(+ .sql.conf executeInTransaction=false)를 쓴다")
@@ -308,7 +312,10 @@ def allowed(rule: str, st: Stmt, file_allow: dict) -> bool:
     return False
 
 
-def lint_sql(path: str, sql: str, extra_new_tables: set | None = None, in_tx: bool = True) -> list[Finding]:
+CONCURRENT_STMT = re.compile(r"\bCONCURRENTLY\b", re.I)
+
+
+def lint_sql(path: str, sql: str, extra_new_tables: set | None = None, concurrency_ok: bool = False) -> list[Finding]:
     stmts, comments = split_statements(sql)
     findings: list[Finding] = []
     file_allow: dict = {}
@@ -321,12 +328,19 @@ def lint_sql(path: str, sql: str, extra_new_tables: set | None = None, in_tx: bo
     for ln, c in comments:
         if "migration-lint:" in c and not ALLOW_RE.search(c):
             findings.append(Finding(path, ln, "allow-syntax", "허용 주석 형식: `-- migration-lint: allow <규칙> -- <사유>` (사유 필수)"))
-    ctx = Ctx(new_tables=set(extra_new_tables or ()), txn=in_tx)
+    concurrent = [st for st in stmts if CONCURRENT_STMT.search(st.text) and not st.text.upper().startswith("DO ")]
+    # CONCURRENTLY가 있는 파일은 Flyway가 트랜잭션 밖에서 실행한다(.sql.conf 불필요, EXP-187 H11)
+    ctx = Ctx(new_tables=set(extra_new_tables or ()), txn=not concurrent, concurrency_ok=concurrency_ok)
 
     def emit(rule, st, msg):
         if not allowed(rule, st, file_allow):
             findings.append(Finding(path, st.line, rule, msg))
 
+    for st in stmts:
+        if concurrent and st not in concurrent:
+            emit("mixed-concurrently", st, "CONCURRENTLY 문장과 같은 파일의 다른 문장은 Flyway가 거부한다(transactional과 "
+                 "non-transactional 혼합). CONCURRENTLY 문장만 따로 마이그레이션 파일로 나눈다")
+            break
     for st in stmts:
         analyze_stmt(st, ctx, emit)
     return findings
@@ -337,16 +351,25 @@ def parse_name(path: str):
     return (m.group("dir"), int(m.group("ver")), m.group("name")) if m else None
 
 
-def conf_non_tx(repo: str, path: str) -> bool:
-    conf = os.path.join(repo, path + ".conf")
-    if not os.path.isfile(conf):
-        return False
-    return bool(re.search(r"^\s*executeInTransaction\s*=\s*false\s*$", read(conf), re.M | re.I))
-
-
 def read(path: str) -> str:
     with open(path, encoding="utf8") as f:
         return f.read()
+
+
+def concurrency_configured(text: str | None) -> bool:
+    """모듈 application.yml의 postgresql: 블록에 transactional-lock: false가 있는지."""
+    if not text:
+        return False
+    m = re.search(r"^([ \t]*)postgresql:[ \t]*\n((?:\1[ \t]+.*(?:\n|$))+)", text, re.M)
+    return bool(m and re.search(r"^[ \t]*transactional-lock:[ \t]*false\b", m.group(2), re.M))
+
+
+def module_config(repo: str, ref: str | None, migration_path: str) -> str | None:
+    cfg = migration_path.split("/db/migration/")[0] + "/application.yml"
+    try:
+        return git(repo, "show", f"{ref}:{cfg}") if ref else read(os.path.join(repo, cfg))
+    except (subprocess.CalledProcessError, OSError):
+        return None
 
 
 def git(repo: str, *args: str) -> str:
@@ -423,7 +446,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.audit:
         files = all_migrations(repo)
         for f in files:
-            findings += lint_sql(f, read(os.path.join(repo, f)), in_tx=not conf_non_tx(repo, f))
+            ok = concurrency_configured(module_config(repo, None, f))
+            findings += lint_sql(f, read(os.path.join(repo, f)), concurrency_ok=ok)
         findings += lint_versions(files, [], [])
     else:
         head_files = all_migrations(repo, a.head)
@@ -448,13 +472,8 @@ def main(argv: list[str] | None = None) -> int:
             new_tables |= collect_new_tables(split_statements(sql)[0])
         for p in added:
             sql = git(repo, "show", f"{a.head}:{p}")
-            conf_in_head = False
-            try:
-                conf = git(repo, "show", f"{a.head}:{p}.conf")
-                conf_in_head = bool(re.search(r"^\s*executeInTransaction\s*=\s*false\s*$", conf, re.M | re.I))
-            except subprocess.CalledProcessError:
-                pass
-            findings += lint_sql(p, sql, extra_new_tables=new_tables, in_tx=not conf_in_head)
+            ok = concurrency_configured(module_config(repo, a.head, p))
+            findings += lint_sql(p, sql, extra_new_tables=new_tables, concurrency_ok=ok)
         if a.open_prs:
             findings += open_pr_collisions(repo, added, a.self_pr)
 
