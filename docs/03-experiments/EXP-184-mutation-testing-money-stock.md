@@ -1,0 +1,153 @@
+# EXP-184: 돈·재고 불변식 테스트의 mutation testing
+
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `N/A: 요청 부하 없음(PIT는 테스트 실행)`, VU `PIT threads 2`, S/P `N/A`
+
+- 상태: 사전 등록(측정 전). 결과 절은 측정 후 채움
+- 날짜: 2026-12-10
+- 관련:
+  - [#1235](https://github.com/Neo1228/ATLAS/issues/1235)
+  - [EXP-179](EXP-179-refund-money-invariants.md), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md), [ADR-0162](../02-decisions/adr/ADR-0162-refund-cap-db-guard.md)
+
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | N/A: 요청 트래픽 없는 테스트 품질 측정 |
+| rate | N/A: 부하 생성기 0개. 변수는 mutant 수와 테스트 실행 시간 |
+| VU/thread | PIT minion thread 2, Gradle test fork 1 |
+| duration | 모듈별 PIT 실행 시간(초), 사전 등록 예산은 모듈 10분, 1차 전체 30분 |
+| dataset | 운영 코드 클래스 약 15개(아래 범위 표), 호스트 JDK 25 |
+| 공식 | `score = KILLED+TIMED_OUT / (KILLED+TIMED_OUT+SURVIVED+NO_COVERAGE)`, 동치 제외 점수는 분모에서 동치 판정 mutant 제외 |
+| 판정 | 아래 "임계값과 판정 규칙" |
+| 한계 | mutant 수가 작은 클래스는 점수 한 칸이 크게 움직임. 단일 호스트 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
+## 문제
+
+- 돈·재고 불변식에는 PostgreSQL 통합 시험과 [EXP-179](EXP-179-refund-money-invariants.md) hazard 시험이 있으나, **시험이 틀린 구현을 잡는지**는 측정한 적 0건
+- 커버리지가 보증하는 범위: 코드 실행 여부. 결과 단정 여부는 보증 대상 밖. 이 저장소의 커버리지 gate: 의도적 미설정(AGENTS.md)
+- 질문: 가장 위험한 순수·상태 로직에 변이(seeded fault)를 심으면 몇 개가 살아남는가. 생존자는 동치, 미검증 분기, 약한 단정 중 무엇인가. 돈·재고 의미를 가진 생존자를 죽이는 시험을 쓰면 점수가 얼마나 오르는가
+
+### 사전 등록 시점에 알고 있던 것
+
+- 시험 수(`git ls-tree` 기준 `src/test` Java 파일): atlas-application 212, atlas-payment 22, atlas-order 20, atlas-settlement 9, atlas-admission 4, atlas-inventory-location 5, atlas-inventory 3
+- 모듈 안 빠른 시험이 이름으로 가리키는 클래스(`grep -w`, 모듈 시험 수 / application 시험 수): FxConversionService 7/6, OrderItem 7/1, OrderRefundServiceImpl 4/0, LocationAllocationPolicy 1/1, SettlementPolicy 2/1, PayoutFxServiceImpl 3/4, SettlementServiceImpl 1/0, InventoryServiceImpl 1/0, AdmissionServiceImpl 1/3, PaymentRefundWorkflow 1/3, InventoryReservationServiceImpl 0/0
+- `CartCheckoutServiceImpl.allocateCouponDiscount`(쿠폰 할인 배분, `private static`)는 이름으로 가리키는 시험 0건
+- PIT 실행 가능성은 범위 밖 클래스(`AdmissionLimits`)로만 확인했고 점수는 사전 등록 대상이 아님(방법 절)
+
+## 방법과 도구
+
+### PIT 실행 방법 (측정 전 확인한 사실)
+
+- `info.solidsoft.pitest` Gradle plugin 1.19.0 + PIT 1.30.2 + `pitest-junit5-plugin` 1.2.3의 Gradle 9.8.2, JDK 25 toolchain 실행 확인(`AdmissionLimits` 41 mutant, 9초)
+- 저장소 `build.gradle`에 plugin을 넣지 않고 **init script**(`config/pitest/pitest.init.gradle`)로만 연결. 일반 `build`/`check`는 이 파일을 읽지 않으므로 CI 시간과 의존 해석에 영향 0건. Docker 컨테이너 우회와 호스트 설치는 불필요(plugin·PIT jar는 Gradle 의존 캐시로 내려받음)
+- 첫 시도 함정: `targetTests` 미지정이면 mutant 14개를 만들고도 `Ran 0 tests`로 끝남(모든 mutant가 `NO_COVERAGE`로 보임). init script가 `targetTests=com.atlas.*`를 기본으로 지정
+- mutator 그룹 `STRONGER` = DEFAULTS(Conditionals Boundary, Increments, Invert Negatives, Math, Negate Conditionals, Void Method Calls, Empty/False/True/Null/Primitive returns) + Remove Conditionals(EQUAL_ELSE) + Experimental Switch. 출처: [pitest.org mutators](https://pitest.org/quickstart/mutators/)
+- 타임아웃: `timeoutConstInMillis=8000`, `timeoutFactor=2.0`. 빠른 시험 클래스에서 무한 루프 mutant를 `TIMED_OUT`(= 검출)으로 집계
+- 클래스 안 일부 메서드(예: `CartCheckoutServiceImpl.allocateCouponDiscount`)만 볼 때는 PIT XML의 `mutatedMethod`로 메서드별 점수를 따로 집계(대형 오케스트레이션 클래스 전체 점수의 희석 방지)
+
+### 1차 / 2차
+
+| 차수 | 시험 | 대상 |
+|---|---|---|
+| 1차 | 모듈 안 빠른 시험(Testcontainers 시험 `excludedTestClasses`로 제외) | 아래 범위 표 전체 |
+| 2차 | SQL·트랜잭션 경계에 로직이 있는 클래스에 한해 선택한 PostgreSQL 통합 시험 포함 | 1차에서 시험이 없어 `NO_COVERAGE`가 지배한 클래스 중 1~2개 |
+
+## 범위 (위험 × 시험 가능성으로 선택)
+
+| 코드 | 모듈 | 클래스(메서드) | 지키는 불변식 | 핵심 |
+|---|---|---|---|---|
+| M1 | payment | `FxConversionService` | KRW→USD 센트 반올림, 부분 환불 센트 합 = capture 센트 | 예 |
+| M2 | order | `OrderItem` | 라인 합계, 수량 환불 금액의 합 = 라인 합계, 쿠폰 배분 가드 | 예 |
+| M3 | order | `CartCheckoutServiceImpl.allocateCouponDiscount` | 쿠폰 할인 배분 합 = 할인 총액, 모든 단위가 양수 환불 가능 | 예 |
+| M4 | settlement | `SettlementPolicy` | fee + reserve + seller = gross, 버림 | 예 |
+| M5 | settlement | `PayoutFxServiceImpl` | payout 센트 올림, 반올림 비용 한도 1% | 예 |
+| S1 | order | `LocationAllocationPolicy` | 재고 배분 합 = 요구 수량, 분할은 필요할 때만 | 예 |
+| O1 | order | `OrderRefundServiceImpl` | 환불 기록 합, 환불 대상 라인 금액 | 오케스트레이션 |
+| O2 | order | `LocationRestockServiceImpl` | 환불 후 재고 복원량 | 오케스트레이션 |
+| O3 | payment | `PaymentRefundWorkflow` | 누적 환불 센트 계산 호출, 환불 합계 가드 | 오케스트레이션 |
+| O4 | settlement | `SettlementServiceImpl` | 원장 분개 금액 | 오케스트레이션 |
+| O5 | inventory | `InventoryServiceImpl` | 예약·해제·이동 재고 산술 | 오케스트레이션 |
+| O6 | admission | `AdmissionServiceImpl` | 구매 자격, 슬롯 수 | 오케스트레이션 |
+| O7 | inventory-location | `InventoryReservationServiceImpl` | 예약·claim·release 재고 산술 | 오케스트레이션(2차 후보) |
+
+- 핵심: 순수 계산 위주라 단위 수준 단정이 가능한 클래스(M1~M5, S1). 점수 임계값의 적용 대상
+- 오케스트레이션: mock 위에서 저장소 호출을 엮는 클래스. VOID_METHOD_CALLS mutant가 많아 클래스 점수는 비교용, 임계값은 돈·재고 의미 생존자 처리에 적용
+
+## 가설과 예측 (측정 전 고정, 결과 확인 뒤 변경 0건)
+
+### H1: 빠른 시험만으로 얻은 점수의 편차
+
+- P1: 범위 13개 중 1차 점수 70% 미만 클래스(또는 M3 메서드) ≥ 1개
+- P1b: 1차 점수 70% 미만 클래스는 오케스트레이션 O1~O7 안에서 ≥ 4개. 이유: SQL이 로직을 가져가고 mock 시험이 호출 존재만 확인
+- P1c: 핵심 M1, M2, M4, M5, S1의 1차 점수는 각각 ≥ 80%. 이유: 전용 단위 시험(EXP-179 이후 FX 시험 포함) 존재
+- P1d: M3(쿠폰 할인 배분)의 1차 점수는 < 50%. 이유: 이름으로 가리키는 시험 0건, 간접 경로(`CheckoutBehaviorTest`)만 존재
+
+### H2: 생존자의 지배적 종류는 경계 조건
+
+- P2: 핵심 집합의 생존자 중 Conditionals Boundary·Negate Conditionals·Remove Conditionals가 ≥ 50%
+- P2b: 핵심 집합 생존자 중 동치로 판정하는 비율 ≤ 25%
+- P2c: 핵심 집합 생존자 분류에서 "약한 단정"(줄은 지났으나 mutant 생존)이 "미검증 분기"(NO_COVERAGE)보다 다수
+
+### H3: 진짜 결함 발견 건수
+
+- P3: mutant가 진짜 결함(도달 불가 코드, 잘못된 동작)을 드러내는 건수는 0~1건. 0건이어도 실패가 아님(양의 결과: 시험이 건전하다는 증거)
+
+### H4: 목표 시험으로 임계값에 도달
+
+- P4: 핵심 집합 각 클래스의 2차 점수(동치 제외 분모) ≥ 85%
+- P4b: 추가하는 시험 메서드는 총 ≤ 25개, 추가 시험 1개당 사망 mutant 중앙값 ≥ 2. 기계적 시험 증가 0건
+- P4c: 추가·수정한 시험이 모듈 `test` 시간에 더하는 시간 < 5초/모듈
+
+### H5: 비용
+
+- P5: 1차 전체(모듈 6개) PIT 합계 ≤ 30분, 모듈당 ≤ 10분(thread 2, 호스트 load1 < 12 · VM load1 < 4 조건)
+- P5b: 운영 결정 — 정기 job은 "범위 클래스를 건드리는 커밋이 최근 30일에 ≥ 10건이고 합계 실행 시간 ≤ 20분"일 때만 도입. 그렇지 않으면 수동 스크립트(`config/pitest/`)만 둠
+
+## 임계값과 판정 규칙 (측정 전 고정)
+
+| 항목 | 기준 |
+|---|---|
+| T1 | 범위 클래스 중 1차 점수 < 70% 클래스 ≥ 1개(= 빠른 시험이 틀린 구현을 놓치는 증거) |
+| T2 | 핵심 M1~M5, S1의 최종 점수(동치 제외) ≥ 85%. 동치 제외는 mutant마다 서면 근거 필요 |
+| T3 | 오케스트레이션 클래스: 돈·재고 의미 생존자는 모두 (a) 시험으로 사살, (b) SQL·통합 경계 소관이라 2차로 이관, (c) 동치 판정 — 셋 중 하나로 종결 |
+| T4 | 1차 라운드에서 mutant 분류표와 점수를 먼저 기록하고, 그 후 시험을 씀. 사후에 예측·임계값을 고치지 않고 어긋나면 "예측과 다름"으로 기록 |
+| T5 | 진짜 결함 발견 시 회귀 시험은 고치기 전 코드에서 실패하고 고친 코드에서 통과함을 둘 다 실행 |
+
+### 분류 정의
+
+| 분류 | 정의 | 조치 |
+|---|---|---|
+| 동치 | 어떤 입력에서도 관찰 가능한 동작이 동일. 대수적 논증 또는 경계값 전수 확인을 문서에 기록 | 제외 |
+| 미검증 분기 | `NO_COVERAGE`, 또는 mutant가 바꾼 분기까지 도달하는 시험 0건 | 불변식 단정 시험 추가 |
+| 약한 단정 | 시험이 줄을 지나지만 결과를 단정하지 않거나 경계값을 안 줌 | 경계 입력과 불변식 단정으로 보강 |
+| 구현 결합 | 살아남은 이유가 호출 횟수·순서 mock 단정 위주 시험이 지키는 로직이 아니라서 | 시험 삭제 또는 동작 단정으로 대체(test-hygiene) |
+
+## 시험 정리 원칙
+
+- 새 시험은 불변식 단정(합 = 총액, 단조성, 경계값). 호출 횟수·SQL 문자열·mock 순서 단정 0건
+- 새 시험이 기존 시험과 같은 mutant를 죽이면 새 시험을 안 쓰고, 중복이면 기존 쪽을 줄임
+- 구현에 묶인 시험은 삭제 전 근거(어떤 동작이 그 시험에만 의존하는지)를 확인
+
+## CI 편입 대안 (결정은 결과 후)
+
+| 대안 | 비용 | 판정 기준 |
+|---|---|---|
+| 미도입 | 0 | 점수가 높고 범위 클래스 변경이 드묾 |
+| nightly workflow | 실행 시간 × 30일 CI 분 | P5b 조건 충족 |
+| 수동 스크립트 | 사람이 돌릴 때만 | 기본값. PR마다 도는 CI 분 추가 0건은 모든 대안에서 유지 |
+
+## 시각화
+
+- GUI: N/A. 시계열이나 상호작용 UI 산출물 0건. PIT HTML 리포트는 시험 코드 산출 HTML이라 증거로 미사용. 증거는 EXP 안의 전후 점수 표와 mutant 분류표
+- PIT·CI 실행 시간이 의미 있는 시계열이 되면 Grafana로 재평가. 시계열 조작 0건
+
+## 범위 밖
+
+- 저장소 전체 점수, 커버리지 gate 도입, PIT를 `check`에 연결
+- 외부 상용 mutator(arcmutate)
+- aiops 모듈, 프런트엔드
+
+## 환경 기록 (측정마다)
+
+- 호스트 load1, VM load1(`colima ssh -- uptime`), aiops 컨테이너 수, `measure-lock.sh` 보유 여부, PIT/plugin/JDK 버전을 결과 절에 기록
