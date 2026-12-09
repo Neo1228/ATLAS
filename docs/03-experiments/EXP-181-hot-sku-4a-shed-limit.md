@@ -233,3 +233,5 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 - 팔, 예측, 채택 기준, 판정 규칙, k6 CPU ≥ 95% 폐기 규칙 변경 0건. 대기와 폐기의 load1 기준만 변경
 - 한계: VM load1은 VM 안 CPU 경합(앱·k6·DB·cAdvisor)을 측정하지만 macOS host와 Virtualization.framework가 쓰는 CPU는 VM load1에 나타나지 않는다. host 쪽 경합은 host load1(< 12)로만 제한
 - 이탈 뒤 추가 블록: 블록 3(5 run)은 이탈 직후 실행. 이탈 뒤 기준(VM)으로 팔당 n=3을 채우기 위해 블록 4, 5를 추가. 같은 seed 1227의 shuffle을 이어서 사용한 순서(측정 전 고정): 블록 4 `E36,B16,A8,D32,C24`, 블록 5 `C24,D32,A8,E36,B16`
+- 블록 3, 4의 A8, B16 run 4건이 k6 CPU ≥ 95%(오염 규칙)여서 폐기. 이탈 뒤 기준에서 A8, B16의 유효 run이 1건씩이라 같은 규칙으로 각 2건을 다시 실행. 순서는 `random.Random(1228).shuffle([A8-0,B16-0,A8-1,B16-1])`: `A8-1`, `B16-1`, `B16-0`, `A8-0`(측정 전 고정)
+- P4 guard 실행 중 하네스 결함 1건 발견(`compose run`이 한도 환경 변수 없이 application을 기본 한도로 재생성). 해당 run 2건은 폐기하고 `--no-deps`로 고친 뒤 다시 실행. 폐기 run의 수치는 문서화 0건
