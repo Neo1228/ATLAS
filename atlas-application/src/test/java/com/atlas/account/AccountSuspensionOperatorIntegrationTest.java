@@ -15,6 +15,11 @@ import com.atlas.account.service.AccountService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -130,14 +135,14 @@ class AccountSuspensionOperatorIntegrationTest {
     void concurrentSuspensionsWithOneKeyAllSucceedAndLeaveOneAuditRow() throws Exception {
         UUID accountId = newVerifiedAccount("long-enough-password-123");
         int attempts = 8;
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(attempts);
-        java.util.concurrent.CyclicBarrier barrier = new java.util.concurrent.CyclicBarrier(attempts);
+        ExecutorService pool = Executors.newFixedThreadPool(attempts);
+        CyclicBarrier barrier = new CyclicBarrier(attempts);
         List<Integer> statuses = new ArrayList<>();
         try {
-            List<java.util.concurrent.Future<Integer>> futures = new ArrayList<>();
+            List<Future<Integer>> futures = new ArrayList<>();
             for (int i = 0; i < attempts; i++) {
                 futures.add(pool.submit(() -> {
-                    barrier.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                    barrier.await(30, TimeUnit.SECONDS);
                     return mockMvc.perform(post("/api/internal/accounts/{id}/suspension", accountId)
                                     .with(httpBasic(OPERATOR, OPERATOR_PASSWORD))
                                     .header("Idempotency-Key", "concurrent-suspend")
@@ -146,8 +151,8 @@ class AccountSuspensionOperatorIntegrationTest {
                             .andReturn().getResponse().getStatus();
                 }));
             }
-            for (java.util.concurrent.Future<Integer> future : futures) {
-                statuses.add(future.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            for (Future<Integer> future : futures) {
+                statuses.add(future.get(60, TimeUnit.SECONDS));
             }
         } finally {
             pool.shutdownNow();

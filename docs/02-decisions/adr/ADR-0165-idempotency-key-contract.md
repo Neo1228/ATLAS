@@ -38,7 +38,7 @@
 
 - 승자의 DB 잠금을 패자가 기다린 뒤 커밋된 행을 읽어 같은 응답 반환
 - 측정: 16-way 같은 key의 side effect 1건, 응답 식별자 1종(12개 endpoint 전부, EXP-185 R3)
-- 비용: 패자의 커넥션 점유 대기. 기본 구성(부하 차단 12, pool 10)에서 16-way 중 4건 `503 LOAD_SHED` 반감
+- 비용: 패자의 커넥션 점유 대기. 기본 구성(부하 차단 12, pool 10)에서 16-way 중 4건 `503 LOAD_SHED` 반감, order-refund는 16건 전부 `503`(advisory lock·provider 호출 점유 + pool 30초 대기)
 - 즉시 `409`로 돌려주는 대안을 버린 이유
   - client의 재시도 루프 직접 구현 필요. 현재 client 전제는 "같은 key 재전송 = 같은 결과"
   - 반감의 주체는 idempotency 계층이 아니라 부하 차단 계층(측정: `atlas.load-shedding.high-limit=12`)
@@ -89,8 +89,8 @@
 
 ## 결과
 
-- 계정 정지·해제: 같은 key 다른 action `409`, 동시 같은 key 전원 `204`, 129자 `400`(회귀 테스트 3건)
-- 나머지 11개 endpoint: 계약 위반 0건. 위 수정의 호환성 손실 0건(정상 replay 그대로)
+- 계정 정지·해제: 같은 key 다른 action `409`, 동시 같은 key 전원 `204`, 129자 `400`(격리 구성 16/16 재생, 회귀 테스트 3건)
+- 나머지 11개 endpoint: 수정 전후 값 동일(계약 위반 0건). 위 수정의 호환성 손실 0건(정상 replay 그대로)
 - 문서화만 한 것: campaign join key 선점, 전역 key 2개, 상한 3종, 실패 replay 예외 2건
 
 ## 실패 경로

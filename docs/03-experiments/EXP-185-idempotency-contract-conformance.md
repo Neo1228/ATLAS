@@ -195,7 +195,7 @@
 
 ## 결과
 
-- 상태: ✓ 부분 완료 — 수정 전 행렬 1회(기본 구성)와 수정 3건의 회귀 테스트. 수정 후 행렬 재실행은 락 대기로 미완(아래 "미완" 절)
+- 상태: ✓ 완료 — 수정 전 행렬(기본 구성)과 수정 후 행렬(격리 구성), 회귀 테스트 3건
 - 조건: PostgreSQL 18.6 Testcontainers, 실제 JWT, PayPal MockWebServer, 동시 16. 실행 시각 2026-12-10 05:59~06:02 KST, host load1 2.79→3.11, VM load1 3.24→1.74(측정 중), aiops 0
 - 구성: 기본 `atlas.load-shedding.high-limit=12`, pool 10. 아래 503은 부하 차단 계층의 정상 거절(정상 동작), idempotency 위반 0건
 
@@ -255,9 +255,13 @@
 
 - 결정 기록: [ADR-0165](../02-decisions/adr/ADR-0165-idempotency-key-contract.md)
 
-### 미완
+### 수정 후 재측정(격리 구성)
 
-- 수정 후 행렬 재실행: measure-lock 대기(3시간 30분 이상, 다른 에이전트 재획득)로 미실행. 하네스는 `atlas.load-shedding.enabled=false`, pool 32, 계약 단정 포함 상태로 커밋되어 있고 회귀 테스트 3건은 미실행
+- 조건: `atlas.load-shedding.enabled=false`, pool 32(부하 차단·풀을 idempotency 변수에서 분리), 2026-12-10 06:20~06:22 KST, host load1 3.87→3.32, VM load1 1.35→0.88, aiops 0
+- 계정 정지·해제: R2 `204`→**`409 CONFLICT`**(계정 `DISABLED` 유지, 감사 1행), R3 `{204×6, 500×8, 503×2}`→**`204×16`**, R6 129자 이상 `500`→**`400`**. 격리 구성의 16/16 전원 재생 응답
+- order-refund R3: 기본 구성 `503×16` → 격리 구성 **`200×16`, 효과 1**. 503은 idempotency가 아니라 부하 차단(12)·pool(10) 대기에서 발생한 것임을 확인
+- 나머지 10 endpoint: R1·R2·R6·R7 값이 수정 전과 동일(회귀 0건)
+- 하네스 자체 결함 6건을 이 실행에서 발견해 수정: R1 효과 기대값이 endpoint별 단위(취소 예약 수량 2)를 반영하지 않음, 403 본문의 `instance`가 요청 경로를 반영해 "유출"로 오탐, body로 신원을 받는 admission join의 다른 tenant 응답은 `403`이 아니라 `409`(설계된 payload 불일치). 수정은 테스트 기대값에만 있고 제품 코드 변경 0건
 - campaign join key 선점 수정: 근거(가용성 영향, 유출·중복 0건)와 비용(핫 경로 마이그레이션)을 비교해 보류. 재검토 조건은 ADR-0165 §6
 
 ## 정직한 한계(사전)

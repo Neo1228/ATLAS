@@ -32,8 +32,11 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -139,11 +142,12 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
     private record Spec(Function<String, MockHttpServletRequestBuilder> request,
             Function<String, MockHttpServletRequestBuilder> changed,
             BiFunction<Tenant, String, MockHttpServletRequestBuilder> requestAs,
-            LongSupplier effects, Runnable cure, Supplier<String> state) { }
+            LongSupplier effects, long expectedEffects, int expectedForeignStatus, Runnable cure,
+            Supplier<String> state) { }
 
     private record Endpoint(String name, Auth auth, boolean failable, BiFunction<Tenant, Boolean, Spec> make) { }
 
-    private record Reply(int status, String body, String error) {
+    private record Reply(int status, String body, String uri, String error) {
         String code() {
             try {
                 return String.valueOf(JsonPath.<Object>read(body, "$.code"));
@@ -196,10 +200,10 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         violations.add(endpoint.name() + "/" + scenario + ": " + detail);
     }
 
-    /** R8 DB가 실제로 가진 key 컬럼과 그 unique 범위. 문서의 인벤토리를 catalog에서 다시 센다. */
+    /** R8 DB가 실제로 가진 key 컬럼과 그 unique 범위. 문서의 인벤토리를 catalog에서 재집계. */
     @Test
     void schemaInventory() {
-        List<java.util.Map<String, Object>> rows = jdbc.queryForList("""
+        List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT c.table_name, c.column_name, c.character_maximum_length AS len,
                        (SELECT string_agg(pg_get_constraintdef(k.oid), ' | ' ORDER BY k.conname)
                           FROM pg_constraint k
@@ -243,7 +247,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         emit(endpoint, "R1", "status=" + statuses(replies) + " identity=" + identities(replies) + " effects=" + created
                 + state(spec));
         // R1: 순차 replay는 같은 결과를 돌려주고 side effect를 한 번만 만든다.
-        if (created != 1) violate(endpoint, "R1", "effects=" + created + " (기대 1)");
+        if (created != spec.expectedEffects()) violate(endpoint, "R1", "effects=" + created + " (기대 " + spec.expectedEffects() + ")");
         if (replies.stream().anyMatch(reply -> reply.status() / 100 != 2)) {
             violate(endpoint, "R1", "status=" + statuses(replies) + " (전부 2xx 기대)");
         }
@@ -275,7 +279,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         emit(endpoint, "R3", "status=" + histogram(replies) + " identities=" + successfulIdentities
                 + " effects=" + created);
         // R3: 동시 같은 key의 side effect는 정확히 1이고, 패자는 5xx가 아니라 재생 결과를 받는다.
-        if (created != 1) violate(endpoint, "R3", "effects=" + created + " (기대 1)");
+        if (created != spec.expectedEffects()) violate(endpoint, "R3", "effects=" + created + " (기대 " + spec.expectedEffects() + ")");
         if (replies.stream().anyMatch(reply -> reply.status() >= 500)) {
             violate(endpoint, "R3", "5xx=" + histogram(replies));
         }
@@ -314,8 +318,10 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
             return;
         }
         Reply foreign = send(endpoint, other, asActor(own).apply(other, key));
+        // 호출자가 이미 경로에 넣은 값은 403 본문에 다시 나와도 유출이 아니다(ProblemDetail instance 등).
         String secret = first.identityValue();
-        boolean leaked = secret != null && foreign.body() != null && foreign.body().contains(secret);
+        boolean leaked = secret != null && foreign.body() != null && !foreign.uri().contains(secret)
+                && foreign.body().contains(secret);
         Spec theirs = endpoint.make().apply(other, false);
         Reply independent = send(endpoint, other, theirs.request().apply(key));
         // 선점: other가 새 key를 같은 자원에 먼저 쓰고, 그 뒤 owner가 같은 key를 쓴다.
@@ -328,7 +334,9 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                 + independent.code() + " squatter=" + squatter.status() + " victimAfterSquat=" + victim.status()
                 + "/" + victim.code());
         // R5: 남의 자원 경로에 같은 key를 쓰면 소유 검증이 먼저 거절하고, 응답에 내부 식별자를 남기지 않는다.
-        if (foreign.status() != 403) violate(endpoint, "R5", "foreign status=" + foreign.status() + " (403 기대)");
+        if (foreign.status() != own.expectedForeignStatus()) {
+            violate(endpoint, "R5", "foreign status=" + foreign.status() + " (기대 " + own.expectedForeignStatus() + ")");
+        }
         if (leaked) violate(endpoint, "R5", "foreign response echoes an internal identifier");
     }
 
@@ -406,6 +414,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                         .contentType(MediaType.APPLICATION_JSON).content("{}"),
                 null,
                 () -> count("SELECT count(*) FROM buyer_checkout WHERE buyer_ref = ?", tenant.buyerRef()),
+                1, 403,
                 () -> carts.setItemQuantity(tenant.sellerId(), tenant.buyerRef(), skuId, 1),
                 null);
     }
@@ -415,7 +424,9 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         return new Spec(
                 key -> withKey(post("/api/checkouts/{id}/cancel", placed.checkoutId()), key),
                 null, null,
+                // 이 endpoint의 side effect는 취소 1회가 푸는 예약 수량이다(2수량 예약 → 2단위 방출).
                 () -> inventory.find(tenant.sellerId(), placed.skuId()).available() - 3,
+                2, 403,
                 () -> { },
                 null);
     }
@@ -431,6 +442,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                         .content(refundBody(placed.orderItemId(), 2)),
                 null,
                 () -> count("SELECT count(*) FROM order_refund_request WHERE order_id = ?", placed.orderId()),
+                1, 403,
                 () -> { },
                 null);
     }
@@ -451,7 +463,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                         .content(returnBody(placed.orderItemId(), 2, shipment == null ? latestShipment(placed) : shipment)),
                 null,
                 () -> count("SELECT count(*) FROM order_return WHERE order_id = ?", placed.orderId()),
-                cure,
+                1, 403, cure,
                 null);
     }
 
@@ -466,6 +478,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                         .content(shipmentBody(placed.orderItemId(), 2)),
                 null,
                 () -> count("SELECT count(*) FROM order_shipment WHERE order_id = ?", placed.orderId()),
+                1, 403,
                 () -> {
                     if (broken) fulfillments.start(tenant.sellerId(), placed.orderId());
                 },
@@ -484,6 +497,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                 null,
                 // 합산은 멱등이 아니므로 cart 수량이 곧 side effect다.
                 () -> count("SELECT COALESCE(sum(quantity), 0) FROM shopping_cart_item WHERE sku_id = ?", placed.skuId()),
+                1, 403,
                 () -> {
                     if (broken) pay(placed);
                 },
@@ -506,6 +520,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                         .content("{\"skuId\":\"" + skuId + "-other\",\"buyerRef\":\"" + tenant.buyerRef() + "\"}"),
                 as,
                 () -> count("SELECT count(*) FROM admission_ticket WHERE campaign_id = ?", campaign.campaignId()),
+                1, 409,
                 () -> {
                     if (broken) campaigns.open(campaign.campaignId());
                 },
@@ -523,6 +538,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                 key -> as.apply(tenant, key), null, as,
                 () -> count("SELECT count(*) FROM admission_ticket WHERE seller_id = ? AND sku_id = ?",
                         tenant.sellerId(), skuId),
+                1, 409,
                 () -> { },
                 null);
     }
@@ -538,6 +554,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                         .content("{\"delta\":2,\"reason\":\"idempotency harness\"}"),
                 null,
                 () -> inventory.find(tenant.sellerId(), skuId).available() - 5,
+                1, 403,
                 () -> delta[0] = 1,
                 null);
     }
@@ -558,6 +575,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                         .param("periodEnd", end.plus(2, ChronoUnit.DAYS).toString()),
                 null,
                 () -> count("SELECT count(*) FROM settlement_payout WHERE seller_id = ?", tenant.sellerId()),
+                1, 403,
                 () -> {
                     if (broken) settlement.recordCapture(new SettlementPostingRequest.Capture(
                             UUID.randomUUID(), UUID.randomUUID(), tenant.sellerId(), 10_000));
@@ -573,6 +591,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                 key -> withKey(delete(path), key).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"harness\"}"),
                 null,
                 () -> count("SELECT count(*) FROM account_suspension_action WHERE account_id = ?", target),
+                1, 409,
                 () -> { },
                 () -> jdbc.queryForObject("SELECT status FROM user_account WHERE account_id = ?", String.class, target));
     }
@@ -590,6 +609,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                 key -> withKey(post(path), key).contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"other\"}"),
                 null,
                 () -> count("SELECT count(*) FROM paypal_webhook_retry_operator_audit WHERE event_id = ?", eventId),
+                1, 409,
                 () -> { },
                 null);
     }
@@ -668,13 +688,14 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                 case WEBHOOK_OPERATOR -> builder.with(httpBasic(WEBHOOK_OPERATOR, OPERATOR_PASSWORD));
             }
             MvcResult result = mockMvc.perform(builder).andReturn();
-            return new Reply(result.getResponse().getStatus(), result.getResponse().getContentAsString(), null);
+            return new Reply(result.getResponse().getStatus(), result.getResponse().getContentAsString(),
+                    result.getRequest().getRequestURI(), null);
         } catch (Exception exception) {
-            return new Reply(-1, "", exception.getClass().getSimpleName());
+            return new Reply(-1, "", "", exception.getClass().getSimpleName());
         }
     }
 
-    private List<Reply> concurrently(int threads, java.util.concurrent.Callable<Reply> task) {
+    private List<Reply> concurrently(int threads, Callable<Reply> task) {
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         CyclicBarrier barrier = new CyclicBarrier(threads);
         try {
@@ -714,7 +735,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
 
     private static String histogram(List<Reply> replies) {
         return replies.stream().collect(Collectors.groupingBy(
-                reply -> reply.status() + "/" + reply.code(), java.util.TreeMap::new, Collectors.counting())).toString();
+                reply -> reply.status() + "/" + reply.code(), TreeMap::new, Collectors.counting())).toString();
     }
 
     private static String refundBody(UUID itemId, int quantity) {
