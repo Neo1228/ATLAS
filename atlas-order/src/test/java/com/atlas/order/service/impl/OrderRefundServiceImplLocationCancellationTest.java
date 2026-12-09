@@ -221,6 +221,26 @@ class OrderRefundServiceImplLocationCancellationTest {
                 .hasMessageContaining("different refund facts");
     }
 
+    /**
+     * location 할당(5개)은 이미 예약된 수량과 합쳐 소진된다: 이미 2개가 예약된 location에서 3개는 정확히 맞아 허용하고,
+     * 4개는 초과다. 비어 있는 location에서는 할당 전부(5개)까지 허용한다. 0 이하 수량은 요청 단계에서 거절한다.
+     */
+    @Test
+    void locationAllocationIsConsumedAcrossReservationsAndAnExactFitIsAccepted() {
+        when(refunds.reservedLocationQuantities(orderId)).thenReturn(Map.of(itemId, Map.of(locationA, 2)));
+
+        assertThatThrownBy(() -> service.cancelAtLocations(cancellation(locationA, 4)))
+                .isInstanceOf(OrderException.class).hasMessageContaining("location allocation");
+        service.cancelAtLocations(cancellation(locationA, 3));
+        verify(refunds).insertRequestItem(refundId, itemId, 3, locationA);
+
+        when(refunds.reservedLocationQuantities(orderId)).thenReturn(Map.of());
+        service.cancelAtLocations(cancellation(locationA, 5));
+        verify(refunds).insertRequestItem(refundId, itemId, 5, locationA);
+        assertThatThrownBy(() -> service.cancelAtLocations(cancellation(locationA, 0)))
+                .isInstanceOf(OrderException.class);
+    }
+
     private OrderRequest.Cancellation cancellation(UUID location, int quantity) {
         return new OrderRequest.Cancellation(sellerId, orderId, "cancel-1",
                 List.of(new OrderRequest.Cancellation.Item(itemId, quantity, location)));

@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class FxConversionServiceTest {
@@ -109,5 +110,39 @@ class FxConversionServiceTest {
         assertThat(captures).isGreaterThan(3_000);
         assertThat(accepted).isGreaterThan(10_000);
         assertThat(rejectedBelowMinimum).isPositive();
+    }
+
+    /** 0 이하 원화나 0 이하 환율은 거절되고, 잘못된 원화 입력은 환율 조회(외부 호출)까지 가지 않는다. */
+    @Test
+    void refusesNonPositiveAmountsAndRatesAndNeverFetchesAQuoteForABadAmount() {
+        AtomicInteger quoteRequests = new AtomicInteger();
+        FxConversionService service = new FxConversionService(() -> {
+            quoteRequests.incrementAndGet();
+            return new FxResponse.ExchangeRateQuote(new BigDecimal("1332.4"), "BOK_ECOS_731Y001_0000001",
+                    LocalDate.of(2026, 11, 13));
+        });
+
+        for (long badAmount : new long[] {0, -1}) {
+            assertThatThrownBy(() -> service.convertKrwToUsdCents(badAmount))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("positive KRW");
+            assertThatThrownBy(() -> FxConversionService.krwToUsdCents(badAmount, new BigDecimal("1332.4")))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("required");
+        }
+        for (BigDecimal badRate : new BigDecimal[] {null, BigDecimal.ZERO, new BigDecimal("-1332.4")}) {
+            assertThatThrownBy(() -> FxConversionService.krwToUsdCents(1_000, badRate))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("required");
+        }
+        assertThat(quoteRequests).hasValue(0);
+    }
+
+    /** 상위가 누적 환불 원화를 capture보다 크게 넘겨도 환불 센트는 capture 남은 센트를 넘지 못한다. */
+    @Test
+    void refundCentsNeverExceedTheRemainingCaptureEvenWhenUpstreamOverstatesCumulativeWon() {
+        BigDecimal rate = new BigDecimal("1500");
+
+        // capture 1,500원 = 100센트, 이미 40센트 환불. 누적 3,000원(= 200센트)을 요구해도 남은 60센트까지만.
+        long cents = FxConversionService.refundCents(3_000, 1_500, 100, 40, rate);
+
+        assertThat(cents).isEqualTo(60);
     }
 }

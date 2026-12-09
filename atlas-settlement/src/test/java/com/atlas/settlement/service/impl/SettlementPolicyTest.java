@@ -40,18 +40,43 @@ class SettlementPolicyTest {
         assertThat(split.sellerAmountWon()).isEqualTo(5_000);
     }
 
+    /** 요율 경계: 각 요율 0과 10,000 bps, 합계 10,000 bps는 받고 한 칸 바깥은 거절한다. */
     @Test
-    void rejectsCombinedRatesAboveOneHundredPercent() {
-        assertThatThrownBy(() -> new SettlementPolicy(6000, 5000))
-                .isInstanceOf(IllegalArgumentException.class);
+    void acceptsEveryRateBoundaryAndRejectsOneBeyond() {
+        for (int[] invalid : new int[][] {{-1, 0}, {10_001, 0}, {0, -1}, {0, 10_001}, {5_000, 5_001}, {10_000, 1}}) {
+            assertThatThrownBy(() -> new SettlementPolicy(invalid[0], invalid[1]))
+                    .as("fee=%d reserve=%d", invalid[0], invalid[1])
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+        SettlementPolicy allFee = new SettlementPolicy(10_000, 0);
+        SettlementPolicy allReserve = new SettlementPolicy(0, 10_000);
+        SettlementPolicy halves = new SettlementPolicy(5_000, 5_000);
+        assertThat(allFee.feeRateBps()).isEqualTo(10_000);
+        assertThat(allReserve.reserveRateBps()).isEqualTo(10_000);
+        assertThat(halves.split(1_000).sellerAmountWon()).isZero();
     }
 
+    /** 수수료 100%여도 판매자 몫 0원은 정상 분해다(음수만 거절). 합은 항상 gross다. */
     @Test
-    void rejectsOutOfRangeRate() {
-        assertThatThrownBy(() -> new SettlementPolicy(10_001, 0))
+    void sellerShareMayBeExactlyZeroButTheSplitAlwaysSumsToGross() {
+        SettlementPolicy.Split split = new SettlementPolicy(10_000, 0).split(1);
+
+        assertThat(split.feeAmountWon()).isEqualTo(1);
+        assertThat(split.sellerAmountWon()).isZero();
+        assertThat(split.feeAmountWon() + split.reserveAmountWon() + split.sellerAmountWon())
+                .isEqualTo(split.grossAmountWon());
+    }
+
+    /** 분해 결과는 직접 만들어도 합이 gross와 다르면 만들어지지 않는다(journal 분개 불변식). */
+    @Test
+    void splitRecordRefusesAnyBreakdownThatDoesNotSumToGross() {
+        assertThatThrownBy(() -> new SettlementPolicy.Split(100, 10, 10, 81, 1000, 1000))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new SettlementPolicy(-1, 0))
+        assertThatThrownBy(() -> new SettlementPolicy.Split(100, 10, 10, 79, 1000, 1000))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new SettlementPolicy.Split(0, 0, 0, 0, 0, 0))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(new SettlementPolicy.Split(100, 10, 10, 80, 1000, 1000).sellerAmountWon()).isEqualTo(80);
     }
 
     @Test

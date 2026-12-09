@@ -98,6 +98,9 @@ class SettlementServiceImplTest {
     void rejectsInvalidCaptureFactsBeforePersistence() {
         assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
                 () -> service.recordCapture(new SettlementPostingRequest.Capture(orderId, null, sellerId, 2_500)));
+        // 0원 capture는 분해(정책)까지 가지 않고 요청 단계에서 거절한다.
+        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
+                () -> service.recordCapture(new SettlementPostingRequest.Capture(orderId, attemptId, sellerId, 0)));
 
         verify(journals, never()).insertIfAbsent(any(CaptureJournalRecord.class), anyLong(), anyLong(),
                 anyInt(), anyInt(), any(Instant.class));
@@ -107,6 +110,8 @@ class SettlementServiceImplTest {
     void rejectsInvalidRefundFactsBeforePersistence() {
         assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
                 () -> service.recordRefund(new SettlementPostingRequest.Refund(orderId, null, sellerId, 2_500)));
+        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
+                () -> service.recordRefund(new SettlementPostingRequest.Refund(orderId, UUID.randomUUID(), sellerId, 0)));
         verify(journals, never()).insertRefundIfAbsent(any(RefundJournalRecord.class), any(Instant.class));
     }
 
@@ -239,6 +244,12 @@ class SettlementServiceImplTest {
                         new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 2, List.of(
                                 new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 1),
                                 new SettlementPostingRequest.SellerOrderAllocation(orderId, UUID.randomUUID(), 1)))));
+        // 합이 총액과 같아도 0원 배분이 하나라도 있으면 거절한다(0원 배분이 정산 항목으로 새지 않는다).
+        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
+                () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
+                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 1, List.of(
+                                new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 1),
+                                new SettlementPostingRequest.SellerOrderAllocation(UUID.randomUUID(), sellerId, 0)))));
         assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
                 () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
                         new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, Long.MAX_VALUE, List.of(
@@ -345,6 +356,78 @@ class SettlementServiceImplTest {
         assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, to, from, 10, null));
         assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, to, 0, null));
         assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, to, 101, null));
+        // 빈 구간(from == to)도 거절한다.
+        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, from, 10, null));
+    }
+
+    /** 페이지 한도 100은 허용하고, 행이 정확히 한도만큼이면 다음 페이지가 없다(한 행 더 있을 때만 cursor). */
+    @Test
+    void sellerStatementAcceptsTheMaximumPageLimitAndOnlyIssuesACursorWhenOneMoreRowExists() {
+        SettlementServiceImpl statementService = new SettlementServiceImpl(
+                journals, payouts, refundReservations, policy, Clock.fixed(now, ZoneOffset.UTC));
+        UUID statementSellerId = UUID.randomUUID();
+        Instant from = Instant.parse("2025-01-01T00:00:00Z");
+        Instant to = Instant.parse("2025-02-01T00:00:00Z");
+        when(journals.sellerStatementTotals(statementSellerId, from, to))
+                .thenReturn(new SellerStatementTotals(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO,
+                        BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO));
+        when(journals.sellerBalance(statementSellerId))
+                .thenReturn(new SellerBalance(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO));
+        SellerStatementRow row = new SellerStatementRow(UUID.randomUUID(), null, UUID.randomUUID(),
+                SettlementStatementEntryType.PAYOUT, from.plusSeconds(60), -1_000);
+        when(journals.sellerStatementRows(statementSellerId, from, to, null, null, 101)).thenReturn(List.of());
+        when(journals.sellerStatementRows(statementSellerId, from, to, null, null, 2)).thenReturn(List.of(row));
+
+        assertThat(statementService.getSellerStatement(
+                new SellerSettlementStatementRequest(statementSellerId, from, to, 100, null)).items()).isEmpty();
+        SellerSettlementStatementResponse exactlyOnePage = statementService.getSellerStatement(
+                new SellerSettlementStatementRequest(statementSellerId, from, to, 1, null));
+
+        assertThat(exactlyOnePage.items()).hasSize(1);
+        assertThat(exactlyOnePage.nextCursor()).isNull();
+    }
+
+    /** 재입금은 환불 분개와 사실이 같을 때만 반대 방향 분개를 남기고, 같은 재입금 id의 재요청은 사실이 같을 때만 멱등이다. */
+    @Test
+    void creditBackPostsReversedEntriesOnlyForTheMatchingRefundAndReplaysIdempotently() {
+        UUID refundId = UUID.randomUUID();
+        UUID creditBackId = UUID.randomUUID();
+        UUID journalId = UUID.randomUUID();
+        RefundJournalRecord refund = new RefundJournalRecord(orderId, refundId, sellerId, 700);
+        RefundJournalRecord creditBack = new RefundJournalRecord(orderId, creditBackId, sellerId, 700);
+        when(journals.findByRefundId(refundId)).thenReturn(Optional.of(refund));
+        when(journals.insertCreditBackIfAbsent(creditBack, now)).thenReturn(Optional.of(journalId));
+
+        service.recordCreditBack(new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 700));
+
+        verify(journals).insertReversedRefundEntries(journalId, refundId, now);
+        // 금액이 환불 분개와 다르면 반대 분개를 남기지 않는다.
+        assertSettlementCode(SettlementException.Code.CONFLICT, () -> service.recordCreditBack(
+                new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 699)));
+        // 같은 재입금 id로 다른 사실이 들어오면 거절하고, 같은 사실이면 아무것도 하지 않는다.
+        when(journals.insertCreditBackIfAbsent(creditBack, now)).thenReturn(Optional.empty());
+        when(journals.findByCreditBackId(creditBackId)).thenReturn(Optional.of(creditBack));
+        service.recordCreditBack(new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 700));
+        verify(journals, times(1)).insertReversedRefundEntries(journalId, refundId, now);
+        when(journals.findByCreditBackId(creditBackId)).thenReturn(Optional.of(
+                new RefundJournalRecord(orderId, creditBackId, sellerId, 1)));
+        assertSettlementCode(SettlementException.Code.CONFLICT, () -> service.recordCreditBack(
+                new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 700)));
+    }
+
+    /** 재입금 사실이 비었거나 금액이 0 이하면 환불 분개 조회 전에 거절한다. 1원은 거절하지 않는다(분개가 없으면 CONFLICT). */
+    @Test
+    void creditBackRejectsEmptyFactsAndNonPositiveAmountsBeforeReadingTheJournal() {
+        UUID refundId = UUID.randomUUID();
+        UUID creditBackId = UUID.randomUUID();
+
+        assertSettlementCode(SettlementException.Code.INVALID_REQUEST, () -> service.recordCreditBack(
+                new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 0)));
+        assertSettlementCode(SettlementException.Code.INVALID_REQUEST, () -> service.recordCreditBack(
+                new SettlementPostingRequest.CreditBack(orderId, null, refundId, sellerId, 1)));
+        verify(journals, never()).findByRefundId(any());
+        assertSettlementCode(SettlementException.Code.CONFLICT, () -> service.recordCreditBack(
+                new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 1)));
     }
 
     @Test

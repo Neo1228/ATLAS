@@ -1,5 +1,6 @@
 package com.atlas.order.service.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,6 +48,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -329,5 +332,107 @@ class OrderRefundServiceImplTest {
 
             assertEquals(OrderException.Code.CONFLICT, exception.code());
         }
+    }
+
+    private record RecordedRefund(long amountWon, OrderRefundStatus status, String paymentKey) {
+        RecordedRefund(long amountWon, OrderRefundStatus status) {
+            this(amountWon, status, null);
+        }
+
+        RecordedRefund withoutPaymentKey() {
+            return new RecordedRefund(amountWon, status);
+        }
+    }
+
+    /** 단가 1,000원 3개, 쿠폰 배분 43원인 항목(줄 합계 2,957원)에 대해 직접 환불을 요청하고 저장될 금액과 상태를 돌려준다. */
+    private RecordedRefund recordRefund(int alreadyRefunded, int refundQuantity) {
+        return recordRefund(alreadyRefunded, refundQuantity, "key", null).withoutPaymentKey();
+    }
+
+    private RecordedRefund recordRefund(int alreadyRefunded, int refundQuantity, String key, UUID checkoutId) {
+        UUID sellerId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        UUID refundId = UUID.randomUUID();
+        PurchaseOrder order = mock(PurchaseOrder.class);
+        when(order.orderId()).thenReturn(orderId);
+        when(order.sellerId()).thenReturn(sellerId);
+        when(order.state()).thenReturn(OrderState.PAID);
+        when(order.checkoutId()).thenReturn(checkoutId);
+        OrderItem item = new OrderItem(order, UUID.randomUUID(), sellerId, "SKU-1", "Product", 3, 1_000, 43);
+        ReflectionTestUtils.setField(item, "orderItemId", itemId);
+        OrderRepository orders = mock(OrderRepository.class);
+        when(orders.findWithLockByOrderId(orderId)).thenReturn(Optional.of(order));
+        OrderItemRepository items = mock(OrderItemRepository.class);
+        when(items.findByOrderOrderIdOrderBySkuIdAsc(orderId)).thenReturn(List.of(item));
+        OrderFulfillmentRepository fulfillments = mock(OrderFulfillmentRepository.class);
+        OrderFulfillment fulfillment = mock(OrderFulfillment.class);
+        when(fulfillment.status()).thenReturn(FulfillmentStatus.UNFULFILLED);
+        when(fulfillments.findById(orderId)).thenReturn(Optional.of(fulfillment));
+        OrderRefundRepository refunds = mock(OrderRefundRepository.class);
+        when(refunds.refundedQuantitiesByOrder(orderId)).thenReturn(alreadyRefunded == 0 ? Map.of()
+                : Map.of(itemId, alreadyRefunded));
+        when(refunds.insertRequest(any(), any(), any(), any(), anyLong(), any(), any())).thenReturn(refundId);
+        when(refunds.paymentStatus(refundId)).thenReturn(OrderRefundPaymentStatus.NOT_APPLICABLE);
+        when(refunds.findByRefundId(refundId)).thenReturn(Optional.of(new RefundRecord(refundId, orderId, sellerId,
+                key, 0, OrderRefundStatus.PARTIALLY_RECORDED, Instant.parse("2026-01-01T00:00:00Z"), List.of())));
+        PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        OrderRefundServiceImpl service = new OrderRefundServiceImpl(transactions, orders, items, fulfillments, refunds,
+                mock(OrderReturnRepository.class), mock(InventoryService.class), mock(SettlementService.class),
+                mock(PaymentService.class), Clock.systemUTC(), Optional.empty(), seller -> false);
+
+        service.refund(new OrderRequest.Refund(sellerId, orderId, key,
+                List.of(new OrderRequest.Refund.Item(itemId, refundQuantity))));
+
+        ArgumentCaptor<Long> amount = ArgumentCaptor.forClass(Long.class);
+        ArgumentCaptor<OrderRefundStatus> status = ArgumentCaptor.forClass(OrderRefundStatus.class);
+        ArgumentCaptor<String> paymentKey = ArgumentCaptor.forClass(String.class);
+        verify(refunds).insertRequest(eq(orderId), eq(sellerId), eq(key), paymentKey.capture(), amount.capture(),
+                status.capture(), any());
+        return new RecordedRefund(amount.getValue(), status.getValue(), paymentKey.getValue());
+    }
+
+    /**
+     * 저장되는 환불 금액은 쿠폰 배분 스냅샷에서 나온 비례 금액이고(985/986/986), 누적 환불 수량이 주문 수량과
+     * 정확히 같아질 때만 FULLY_RECORDED다. 남은 수량 전부는 받고 한 개 더는 CONFLICT이며 그때는 아무것도 저장하지 않는다.
+     */
+    @Test
+    void recordsProportionalRefundAmountsAndFullyRecordedOnlyWhenEveryUnitIsRefunded() {
+        assertEquals(new RecordedRefund(985, OrderRefundStatus.PARTIALLY_RECORDED), recordRefund(0, 1));
+        assertEquals(new RecordedRefund(1_972, OrderRefundStatus.FULLY_RECORDED), recordRefund(1, 2));
+        assertEquals(new RecordedRefund(986, OrderRefundStatus.FULLY_RECORDED), recordRefund(2, 1));
+        assertEquals(new RecordedRefund(2_957, OrderRefundStatus.FULLY_RECORDED), recordRefund(0, 3));
+        assertEquals(OrderException.Code.CONFLICT, assertThrows(OrderException.class, () -> recordRefund(1, 3)).code());
+        assertEquals(OrderException.Code.CONFLICT, assertThrows(OrderException.class, () -> recordRefund(3, 1)).code());
+    }
+
+    /** 0 이하 수량 환불 요청과 129자 이상 멱등 키는 400(INVALID_REQUEST)이다. 128자 키는 받는다. */
+    @Test
+    void refundRequestsWithNonPositiveQuantityOrOverlongKeyAreRejectedUpFront() {
+        assertEquals(OrderException.Code.INVALID_REQUEST,
+                assertThrows(OrderException.class, () -> recordRefund(0, 0, "key", null)).code());
+        assertEquals(OrderException.Code.INVALID_REQUEST,
+                assertThrows(OrderException.class, () -> recordRefund(0, -1, "key", null)).code());
+        assertEquals(OrderException.Code.INVALID_REQUEST,
+                assertThrows(OrderException.class, () -> recordRefund(0, 1, "k".repeat(129), null)).code());
+        assertEquals(985, recordRefund(0, 1, "k".repeat(128), null).amountWon());
+    }
+
+    /**
+     * checkout 주문은 결제 계층에 넘기는 환불 키를 주문 id로 범위를 좁히고, 128자를 넘으면 SHA-256으로 줄인다.
+     * 정확히 128자는 그대로 둔다(다른 판매자의 같은 키와 섞이지 않으면서 결제 계층 한도를 지킨다).
+     */
+    @Test
+    void checkoutOrdersScopeThePaymentKeyByOrderAndHashOnlyWhenItWouldExceedTheLimit() {
+        UUID checkoutId = UUID.randomUUID();
+        // 접두사 "order:" + 36자 id + ":" = 43자. 키 85자면 128자, 86자면 129자.
+        String fitting = recordRefund(0, 1, "k".repeat(85), checkoutId).paymentKey();
+        String hashed = recordRefund(0, 1, "k".repeat(86), checkoutId).paymentKey();
+
+        assertEquals(128, fitting.length());
+        assertThat(fitting).startsWith("order:").endsWith(":" + "k".repeat(85));
+        assertThat(hashed).contains(":sha256:").hasSizeLessThanOrEqualTo(128);
+        assertEquals("k".repeat(5), recordRefund(0, 1, "k".repeat(5), null).paymentKey());
     }
 }
