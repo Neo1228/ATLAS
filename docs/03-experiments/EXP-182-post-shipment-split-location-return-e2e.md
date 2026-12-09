@@ -113,7 +113,7 @@ API: 출고 `POST /api/sellers/{sellerId}/orders/{orderId}/shipments`(`fulfillme
 
 ### 반품·출고 API 누적 요청
 
-![반품·출고 API 누적 요청](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1229/return-api-requests-by-status.png)
+![반품·출고 API 누적 요청](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1228/return-api-requests-by-status.png)
 
 - 1600x720, sha256 `7c6dc37f1efc2b09fede7469f162ccb007a25c9c2c799cbfaa406ddc2ccb699c`
 - 2026-12-09 12:48:38–12:50:35 UTC (21:48:38–21:50:35 KST), 첫 출고 전 요청 2초 전부터
@@ -121,42 +121,42 @@ API: 출고 `POST /api/sellers/{sellerId}/orders/{orderId}/shipments`(`fulfillme
 
 ### 출고 직후: location별 재고
 
-![출고 직후 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1229/shipped-location-stock.png)
+![출고 직후 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1228/shipped-location-stock.png)
 
 - 1600x500, sha256 `5e3cf44b825d2a0b37201ccfc51aa6dcf5d2704b74dbe2714b3bccb851c8763e`
 - A 2 / 0 / 0 / 2, B 3 / 1 / 0 / 2 (출고·배송 완료는 재고를 바꾸지 않음)
 
 ### 배송 완료 후: shipment
 
-![배송 완료 후 shipment](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1229/final-shipments.png)
+![배송 완료 후 shipment](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1228/final-shipments.png)
 
 - 1600x500, sha256 `9405aae9ec202459c9ad9716557adcae5999bc1257fadb7c2a9ebec00a6a5d35`
 - location A 2개 DELIVERED, location B 2개 DELIVERED
 
 ### B 출고분 반품 직후: location별 재고
 
-![B 반품 직후 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1229/after-b-return-location-stock.png)
+![B 반품 직후 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1228/after-b-return-location-stock.png)
 
 - 1600x500, sha256 `da924bbd4a353af2966cef713804bc42bcad74734b30dbb25736917e045ffce4`
 - A 2 / 0 / 0 / 2 (불변), B 3 / 2 / 0 / 1 (B에만 restock)
 
 ### B 출고분 반품 직후: location에 도착한 restock
 
-![B 반품 직후 restock](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1229/after-b-return-location-restock-ledger.png)
+![B 반품 직후 restock](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1228/after-b-return-location-restock-ledger.png)
 
 - 1600x500, sha256 `2acbf32358820acf363eab1d92277d387f6788fece2cd0c5b04c58bc17275b7b`
 - location B 한 행(수량 1), location A 행 0건
 
 ### 최종: 반품 행
 
-![최종 반품 행](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1229/final-returns.png)
+![최종 반품 행](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1228/final-returns.png)
 
 - 1600x500, sha256 `1b87cf5c18db5b4eb950fafac4976496a008b21aa422ad0563e6b411b79239c8`
 - 출처 shipment location → restock location: B→B, A→A (환불 1,000원씩 COMPLETED), 검수 실패 2건은 restock 0건
 
 ### 최종: location별 재고
 
-![최종 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1229/final-location-stock.png)
+![최종 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1228/final-location-stock.png)
 
 - 1600x500, sha256 `5ecc3e1cfede751de19edc710df830cfd4363a5a46cf537b80b164689ee9a8e9`
 - A 2 / 1 / 0 / 1, B 3 / 2 / 0 / 1
