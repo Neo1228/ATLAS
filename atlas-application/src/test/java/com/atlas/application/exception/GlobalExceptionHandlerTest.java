@@ -13,9 +13,15 @@ import com.atlas.inventory.exception.InventoryException;
 import com.atlas.order.exception.OrderException;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.settlement.exception.SettlementException;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.sql.SQLException;
 import java.util.UUID;
 import org.slf4j.MDC;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -31,7 +37,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 class GlobalExceptionHandlerTest {
 
-    private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
+    private static ObjectProvider<MeterRegistry> providerOf(MeterRegistry registry) {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("meters", registry);
+        return beans.getBeanProvider(MeterRegistry.class);
+    }
+
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    private final GlobalExceptionHandler handler = new GlobalExceptionHandler(providerOf(meters));
 
     @Test
     void malformedUuidPathVariableMapsToSafeClientError() throws Exception {
@@ -61,6 +74,23 @@ class GlobalExceptionHandlerTest {
         } finally {
             MDC.remove("requestId");
         }
+    }
+
+    @Test
+    void onlyTheRefundCapGuardIntegrityViolationBecomesConflictAndOtherIntegrityViolationsStayInternalErrors() {
+        var guard = handler.dataIntegrityViolation(new DataIntegrityViolationException("commit failed",
+                new SQLException("ERROR: payment_refund_exceeds_capture attempt=x refunded_won=1 capture_won=0",
+                        "23000")));
+        var unrelated = handler.dataIntegrityViolation(new DataIntegrityViolationException("duplicate",
+                new SQLException("ERROR: duplicate key value violates unique constraint", "23505")));
+        var unmarked = handler.dataIntegrityViolation(new DataIntegrityViolationException("generic",
+                new SQLException("ERROR: some other integrity violation", "23000")));
+
+        assertThat(guard.getStatusCode().value()).isEqualTo(HttpStatus.CONFLICT.value());
+        assertThat(guard.getBody().getProperties()).containsEntry("code", "REFUND_EXCEEDS_CAPTURE");
+        assertThat(unrelated.getStatusCode().value()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+        assertThat(unmarked.getStatusCode().value()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+        assertThat(meters.get("atlas.payment.refund.cap.guard.violations").counter().count()).isEqualTo(1.0);
     }
 
     @Test
