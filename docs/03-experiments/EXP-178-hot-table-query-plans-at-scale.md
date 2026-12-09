@@ -174,7 +174,7 @@
 | `payment_refund_operation_pending_idx` | 부분 인덱스 V39 | Q3 |
 | `order_refund_request_claim_rejected_idx` | 부분 인덱스 V39 | Q2 게이지 |
 
-- 두 인덱스는 조건에 맞는 행만 담아 3M에서 32 kB와 80 kB이며, 환불 행의 상태 갱신마다 인덱스 항목이 늘 수 있어 쓰기 비용을 같은 컨테이너에서 별도 측정
+- 두 인덱스는 조건에 맞는 행만 담아 3M에서 32 kB와 80 kB이며, 환불 행의 상태 갱신마다 인덱스 항목이 늘어나므로 쓰기 비용을 같은 컨테이너에서 별도 측정
 - 쓰기 비용 비교: 표 복사 2개(부분 인덱스 `wb_a`, 없음 `wb_b`)에 200,000행 INSERT 후 전부 `PENDING → COMPLETED` UPDATE, 3회 반복, load1 6–8
 
 | run | INSERT A / B (s) | UPDATE A / B (s) |
