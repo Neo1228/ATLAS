@@ -104,6 +104,10 @@ public class LoadSheddingFilter extends OncePerRequestFilter {
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(ThreadLocalRandom.current()
                 .nextInt(RETRY_AFTER_MIN_SECONDS, RETRY_AFTER_MAX_SECONDS + 1)));
+        if (properties.compactResponse()) {
+            response.getWriter().write(compactBody(request, priority));
+            return;
+        }
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
                 "Server is shedding lower-priority load");
         problem.setTitle("Service Unavailable");
@@ -111,5 +115,12 @@ public class LoadSheddingFilter extends OncePerRequestFilter {
         problem.setProperty("priority", priority.name());
         problem.setInstance(URI.create(request.getRequestURI()));
         objectMapper.writeValue(response.getOutputStream(), problem);
+    }
+
+    private static String compactBody(HttpServletRequest request, RequestPriority priority) {
+        String instance = request.getRequestURI().replace("\\", "\\\\").replace("\"", "\\\"");
+        return "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,"
+                + "\"detail\":\"Server is shedding lower-priority load\",\"instance\":\"" + instance + "\","
+                + "\"code\":\"LOAD_SHED\",\"priority\":\"" + priority.name() + "\"}";
     }
 }

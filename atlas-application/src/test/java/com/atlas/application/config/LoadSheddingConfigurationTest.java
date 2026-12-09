@@ -38,7 +38,7 @@ class LoadSheddingConfigurationTest {
     @Test
     void rejectsLimitsAboveTomcatThreadCountDirectly() {
         LoadSheddingProperties tooLarge = new LoadSheddingProperties(true, false, 50, 50, 50, 50, 50,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false);
         assertThatThrownBy(
                 () -> new LoadSheddingConfiguration.LoadSheddingLimitCheck(tooLarge, 40))
                 .isInstanceOf(IllegalStateException.class)
