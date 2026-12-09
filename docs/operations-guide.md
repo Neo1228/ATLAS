@@ -1463,7 +1463,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 같은 key 재전송과 동시 3요청은 refund와 restock 1회, 같은 key의 다른 body와 할당량 초과는 409
     - 3회 취소로 전량 환불 시 PayPal refund 합 286 cents = capture, 두 location 재고 초기값 복원, 검증 59건 전부 통과(run 1회)
   - 한계: 위치 분할 할당, 분할 주문의 단일 shipment 부분 반품·부분 환불, 원 shipment 재입고까지 근거
-    - 출고 이후 split-location remote 반품·환불·재입고의 실제 스택 검증 0건
+    - 출고 이후 split-location remote 반품, 환불, 재입고의 실제 스택 검증 0건
     - EXP-177은 단일 호스트 run 1회, 금액 한 조합, FX 고정 스냅샷(`SYNTHETIC_FIXTURE`)
     - 배송비와 출고 용량은 입력에 부재
 - 8단계 장애 주입

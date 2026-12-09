@@ -1,4 +1,4 @@
-# EXP-177: split-location remote 부분 취소 실제 스택 e2e
+# EXP-177: split-location remote 부분 취소 e2e
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `S0/P0`
 
@@ -40,8 +40,8 @@
 - 구성: ATLAS 호스트 프로세스 1개(JDK 25, `atlas.order-inventory-reservation.enabled=true`, `split-allocation-enabled=true`)
 - location runtime 2개: 각자 PostgreSQL 18.6, 고정 location ID `…0001`(A), `…0002`(B), Docker
 - 앱 PostgreSQL 18.6, Mailpit: Docker
-- PayPal: 실제 Sandbox(`api-m.sandbox.paypal.com`), stub·MockWebServer·fake provider 0건
-- 구매자 승인: headless Chromium이 Sandbox 구매자 계정으로 실제 PayPal 승인 화면 수행
+- PayPal: 실제 Sandbox(`api-m.sandbox.paypal.com`), stub, MockWebServer, fake provider 0건
+- 구매자 승인: headless Chromium의 Sandbox 구매자 계정 로그인과 실제 PayPal 승인 화면 승인
 - FX: BOK ECOS 키가 없어 `SYNTHETIC_FIXTURE` 1,400 KRW/USD 스냅샷만 DB에 삽입 (capture 286 USD cents = round(4,000 / 1,400 × 100))
 - seller 위치 표(`inventory_location`)는 runtime의 고정 ID로 SQL 삽입 (공개 API가 위치 ID를 새로 발급하므로 `SplitAllocationCheckoutIntegrationTest`와 같은 방식)
 - 재고와 예약은 location runtime HTTP만 사용
@@ -74,9 +74,9 @@
 | PayPal 쪽 refund 3건 합 | 286 cents = capture |
 | ledger capture / refund | 4,000원 / 4,000원 (refund journal 3건, 차대 불균형 0) |
 
-### location 재고 (initial / available / reserved / claimed)
+### location 재고
 
-| 시점 | A | B |
+| 시점 (initial / available / reserved / claimed) | A | B |
 |---|---|---|
 | 시딩 | 2 / 2 / 0 / 0 | 3 / 3 / 0 / 0 |
 | 분할 예약 후 | 2 / 0 / 2 / 0 | 3 / 1 / 2 / 0 |
@@ -96,7 +96,7 @@
 | location DB restock ledger | A 2, B 1 |
 | payment attempt | CAPTURED (종결) |
 | 주문 / workflow | PAID / CLAIMED |
-| 5초 뒤 재고·ledger·refund 건수 | 불변 (늦은 이중 restock 0건) |
+| 5초 뒤 재고, ledger, refund 건수 | 불변 (늦은 이중 restock 0건) |
 
 ## 해석
 
@@ -180,6 +180,6 @@
 | location 2곳 분할 예약 | S1, workflow 할당 A=2/B=2, location 재고 표 | 측정 1회 |
 | capture와 주문 PAID | S2, PayPal 직접 조회 | 측정 1회 |
 | 취소 restock의 지정 location 한정 도착 | S4, S6, location DB ledger, GUI 표 | 측정 1회 |
-| 재전송·동시 재전송의 refund·restock 1회 생성 | S5, S6 | 측정 1회(동시 3요청) |
+| 재전송과 동시 재전송의 refund, restock 1회 생성 | S5, S6 | 측정 1회(동시 3요청) |
 | 환불 합계와 capture의 일치(누적 반올림) | S7, PayPal 쪽 합 286 cents | 측정 1회(금액 한 조합) |
 | 출고 이후 split remote 경로 | 시험 0건 | 미검증 |

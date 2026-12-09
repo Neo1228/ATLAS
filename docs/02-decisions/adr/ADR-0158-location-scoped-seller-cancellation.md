@@ -372,7 +372,7 @@ Content-Type: application/json
 | `OrderRefundServiceImplLocationCancellationTest` | location 저장, allocation 초과, 다른 location, replay, exact restock |
 | `OrderRefundLifecycleIntegrationTest` | HTTP 취소, 재고 복원, replay |
 | `ModuleBoundaryTest` | order 계층 경계 |
-| [EXP-177](../../03-experiments/EXP-177-split-location-remote-e2e.md) | 실제 location 2개, 실제 PayPal Sandbox: 분할 예약, location A 취소, restock A 한정, replay·충돌·초과 409, 전량 환불 합계 |
+| [EXP-177](../../03-experiments/EXP-177-split-location-remote-e2e.md) | 실제 location 2개, 실제 PayPal Sandbox: 분할 예약, location A 취소, restock A 한정, replay, 충돌과 초과 409, 전량 환불 합계 |
 | `./gradlew check` | 전체 compile·test |
 | migration | V38 column·index |
 
