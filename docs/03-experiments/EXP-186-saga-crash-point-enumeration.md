@@ -314,7 +314,7 @@
 
 - 검증 77건 중 75건 통과
   - 실패 1: kill 직전 PayPal capture 수(기대 1, 실제 0)
-  - 실패 2: kill 직전 attempt 상태와 capture id(기대 CAPTURE_PENDING·없음, 실제 UNKNOWN·없음)
+  - 실패 2: kill 직전 attempt 상태와 capture id(기대 CAPTURE_PENDING이고 없음, 실제 UNKNOWN이고 없음)
 
 #### 실행하지 못한 부분
 
