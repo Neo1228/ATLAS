@@ -146,3 +146,75 @@ WHERE r.payment_refund_status = 'COMPLETED'
   AND (j.journal_id IS NULL
        OR j.gross_amount_won <> r.amount_won
        OR j.seller_id <> r.seller_id);
+
+-- 한 capture 의 환불 합계(우리 환불 작업 FAILED 제외 + provider 발 환불·역전·분쟁 차감 - 재입금)는 capture 원화와 PayPal 센트를
+-- 넘지 못한다. 합계 정의는 PaymentRefundRepository.refundedTotalsForAttempt 와 V40 의 payment_attempt_refunded 와 같다.
+SELECT 'PAYMENT_REFUND_EXCEEDS_CAPTURE' AS check_name, count(*) AS violations
+FROM payment_attempt a
+JOIN (
+    SELECT attempt_id, sum(amount_won) AS refunded_won, sum(provider_amount_minor) AS refunded_minor
+    FROM (
+        SELECT o.attempt_id, o.amount_won, o.provider_amount_minor
+        FROM payment_refund_operation o
+        WHERE o.refund_state <> 'FAILED'
+        UNION ALL
+        SELECT d.attempt_id,
+               CASE WHEN d.kind = 'CREDIT_BACK' THEN -d.amount_won ELSE d.amount_won END,
+               CASE WHEN d.kind = 'CREDIT_BACK' THEN -d.provider_amount_minor ELSE d.provider_amount_minor END
+        FROM payment_provider_adjustment d
+        WHERE d.attempt_id IS NOT NULL AND d.kind IN ('REFUND', 'REVERSAL', 'DISPUTE', 'CREDIT_BACK')
+          AND d.status IN ('POSTING', 'POSTED')
+    ) parts
+    GROUP BY attempt_id
+) r ON r.attempt_id = a.attempt_id
+WHERE a.total_won IS NOT NULL
+  AND (r.refunded_won > a.total_won
+       OR (a.provider_amount_minor IS NOT NULL AND r.refunded_minor > a.provider_amount_minor));
+
+-- 주문 항목별 환불 수량(FAILED 제외)은 주문 수량을 넘지 못한다. 환불·반품 경쟁이 같은 수량을 두 번 가져가면 여기서 보인다.
+SELECT 'ORDER_ITEM_REFUND_QUANTITY_EXCEEDS' AS check_name, count(*) AS violations
+FROM (
+    SELECT i.order_item_id
+    FROM order_item i
+    JOIN order_refund_request_item ri ON ri.order_item_id = i.order_item_id
+    JOIN order_refund_request r ON r.refund_id = ri.refund_id AND r.payment_refund_status <> 'FAILED'
+    GROUP BY i.order_item_id, i.quantity
+    HAVING sum(ri.quantity) > i.quantity
+) exceeded;
+
+-- 주문 환불 금액 합은 줄 합계(수량 x 단가 - 쿠폰 할인)를 넘지 못하고, 모든 수량이 환불된 주문은 정확히 같아야 한다.
+-- 쿠폰 할인을 단위로 안분하는 반올림 잔차(OrderItem.refundAmountWon)가 남으면 여기서 보인다.
+SELECT 'ORDER_REFUND_AMOUNT_RESIDUE' AS check_name, count(*) AS violations
+FROM (
+    SELECT i.order_id,
+           sum(i.quantity * i.unit_price_won - i.coupon_discount_won) AS line_total_won,
+           sum(i.quantity - coalesce(q.refunded_quantity, 0)) AS remaining_quantity
+    FROM order_item i
+    LEFT JOIN (
+        SELECT ri.order_item_id, sum(ri.quantity) AS refunded_quantity
+        FROM order_refund_request_item ri
+        JOIN order_refund_request r ON r.refund_id = ri.refund_id AND r.payment_refund_status <> 'FAILED'
+        GROUP BY ri.order_item_id
+    ) q ON q.order_item_id = i.order_item_id
+    GROUP BY i.order_id
+) lines
+JOIN (
+    SELECT order_id, sum(amount_won) AS refunded_won
+    FROM order_refund_request
+    WHERE payment_refund_status <> 'FAILED'
+    GROUP BY order_id
+) refunded ON refunded.order_id = lines.order_id
+WHERE refunded.refunded_won > lines.line_total_won
+   OR (lines.remaining_quantity = 0 AND refunded.refunded_won <> lines.line_total_won);
+
+-- 주문 환불과 연결된 결제 환불 작업의 금액은 같다. 주문 계층과 결제 계층이 다른 금액을 보면 환불 합이 어긋난다.
+SELECT 'ORDER_REFUND_PAYMENT_AMOUNT_MISMATCH' AS check_name, count(*) AS violations
+FROM order_refund_request r
+JOIN payment_refund_operation p ON p.refund_operation_id = r.payment_refund_operation_id
+WHERE r.payment_refund_status <> 'FAILED' AND p.amount_won <> r.amount_won;
+
+-- capture 분개의 총액은 결제 시도의 확정 금액과 같다(주문 단위 분개와 checkout 분개 모두 source_attempt_id 를 가진다).
+SELECT 'CAPTURE_JOURNAL_ATTEMPT_AMOUNT_MISMATCH' AS check_name, count(*) AS violations
+FROM settlement_journal j
+JOIN payment_attempt a ON a.attempt_id = j.source_attempt_id
+WHERE j.gross_amount_won <> a.total_won;
