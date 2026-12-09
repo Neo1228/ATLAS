@@ -55,11 +55,11 @@
 
 ## 부록: 가드 거절의 응답 계약 (2026-12-09, Issue #1227)
 
-### 문제
+### 부록 문제
 
 가드가 발동하면 `DataIntegrityViolationException`(SQLSTATE 23000)이 `GlobalExceptionHandler`의 일반 경로로 떨어져 HTTP 500 `INTERNAL_ERROR`로 응답했다. 호출자에게는 "돈이 움직이지 않았고 같은 요청을 다시 보내도 안전한가"가 필요하고, 운영자에게는 "앱 잠금이 뚫렸다는 신호"가 필요하다. 500 하나가 두 신호를 섞고 있었다.
 
-### 사실
+### 부록 사실
 
 | 항목 | 내용 |
 |---|---|
@@ -69,7 +69,7 @@
 | 주문 계층 | 결제 환불 예약이 주문 환불 예약과 한 트랜잭션이라 가드 거절은 주문 환불 요청과 정산 예약까지 함께 롤백. 남는 행 0건 |
 | 재시도 | 같은 Idempotency-Key로 다시 보내면 새 요청으로 처리되고, 앱이 현재 합계로 판단해 400(`Refund exceeds the captured payment amount`)으로 수렴 |
 
-### 대안
+### 부록 대안
 
 | 대안 | 호출자 | 운영자 | 판단 |
 |---|---|---|---|
@@ -77,20 +77,20 @@
 | (b) 500 유지, 로그와 metric만 | "서버 결함"으로 읽혀 게이트웨이와 클라이언트가 5xx 재시도 | 가용성 SLO(99.9%)가 한 건으로 흔들리고 원인과 무관한 5xx와 구분 불가 | ✗ 기각: 요청은 안전하게 거절됐는데 서버 장애로 기록 |
 | (c) 409 매핑 + ERROR 로그 + counter + 알림 | 정확한 신호, 재시도 안전 | 전용 알림이 발동 즉시 알림 | ✓ 결정 |
 
-### 결정
+### 부록 결정
 
 1. `GlobalExceptionHandler`가 `SQLSTATE 23000`이고 메시지에 `payment_refund_exceeds_capture`가 있는 무결성 위반을 HTTP 409 + `code: REFUND_EXCEEDS_CAPTURE`로 응답(기존 `SEPARATION_OF_DUTIES` 처리와 같은 방식, 새 클래스 0건). 다른 무결성 위반은 500 유지
 2. ERROR 로그에 가드 메시지(attempt id, 합계)를 남기고 counter `atlas.payment.refund.cap.guard.violations`(Prometheus `atlas_payment_refund_cap_guard_violations_total`)를 증가
 3. 알림 `AtlasRefundCapGuardTriggered`(10분 증가량 > 0, severity page, `observability/alerts.yml`)
 4. 정상 흐름에서 0이어야 하므로 이 counter가 0을 넘으면 사고로 취급: ERROR 로그의 attempt id로 `ledger-audit.sql`의 `PAYMENT_REFUND_EXCEEDS_CAPTURE`와 앱 잠금 경로를 점검
 
-### 검증
+### 부록 검증
 
 - `OrderRefundLifecycleIntegrationTest.refundCapDatabaseGuardRejectionIsConflictWithoutMovingMoneyAndRetryConverges`: 실제 PostgreSQL, 판매자 환불 HTTP 경로. 앱의 합계 읽기를 0으로 속여 가드만 남기고 409 `REFUND_EXCEEDS_CAPTURE`, 환불 작업 행 증가 0건, 주문 환불 요청 행 0건, PayPal 환불 호출 0건, ERROR 로그와 counter 1회, 같은 key 재시도가 400으로 수렴하고 counter 불변을 확인
 - `GlobalExceptionHandlerTest`: 표식이 없는 23000과 다른 SQLSTATE는 500 유지
 - `observability/alerts.test.yml`: 증가 시 발동, 증가 없으면 침묵(`promtool test rules`)
 
-### 재검토 조건
+### 부록 재검토 조건
 
 - 운영에서 counter가 0을 넘으면: 원인(잠금 누락 경로나 합계 정의 불일치)을 고치고, 클라이언트가 이 409를 재시도 루프로 처리하는 사례가 확인되면 코드와 응답 문구 재검토
 - 가드를 건너뛰는 정상 경로(예: provider 발 환불을 앱 잠금 없이 기록하는 경로)가 생길 때: 그 경로의 거절 응답 계약 별도 결정
