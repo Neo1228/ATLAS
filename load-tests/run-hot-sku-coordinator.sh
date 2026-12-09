@@ -167,6 +167,9 @@ services=(order-postgres order-mailpit location-postgres location app)
 if [[ "${OBSERVABILITY:-0}" == "1" ]]; then
   obs_profile=(--profile observability)
   services+=(prometheus grafana)
+  # arm마다 plugin을 다시 설치하지 않도록 관측 데이터를 외부 volume에 유지한다.
+  docker volume create atlas-observability-grafana >/dev/null
+  docker volume create atlas-observability-prometheus >/dev/null
 fi
 if [[ "$gate" == "redis" ]]; then
   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED=true
