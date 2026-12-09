@@ -28,7 +28,7 @@ CACHE = os.path.expanduser(os.environ.get('INTERFERENCE_CACHE', '~/.cache/atlas-
 RESULTS = os.path.join(CACHE, 'results')
 PROJECT = 'atlas-exp183'
 PORTS = {'ATLAS_GLOBAL_DB_PORT': '55483', 'ATLAS_GLOBAL_REDIS_PORT': '56483', 'ATLAS_GLOBAL_APP_A_PORT': '18083',
-         'ATLAS_GLOBAL_PROM_PORT': '19083', 'ATLAS_GLOBAL_GRAFANA_PORT': '13083', 'ATLAS_DB_POOL_MAX': '10'}
+         'ATLAS_GLOBAL_PROM_PORT': '19083', 'ATLAS_GLOBAL_GRAFANA_PORT': '13083', 'ATLAS_DB_POOL_MAX': '10', 'EXP183_MAIL_PORT': '18283'}
 BASE_URL = 'http://127.0.0.1:' + PORTS['ATLAS_GLOBAL_APP_A_PORT']
 ASPROF = os.environ.get('ASPROF_DIR', os.path.join(os.path.expanduser('~/Documents/ATLAS'), '.local/tools/async-profiler-4.0-linux-arm64'))
 QUERIES = '["atlas broad catalog item","atlas broad catalog","atlas needle","running shoes","운동화","backpack","coffee maker","dog food"]'
@@ -46,8 +46,11 @@ CHECKOUT_DURATION = 60
 STRESS_DURATION = 100
 
 
+K6_PASSWORD = 'Pw-' + os.urandom(12).hex()      # 실행마다 새로 만든 합성 계정 비밀번호, 출력하지 않음
+
+
 def env(extra=None):
-    e = dict(os.environ, **PORTS)
+    e = dict(os.environ, **PORTS, K6_TEST_ACCOUNT_PASSWORD=K6_PASSWORD, K6_MAIL_API_URL='http://127.0.0.1:' + PORTS['EXP183_MAIL_PORT'])
     e.update(extra or {})
     return e
 
@@ -106,10 +109,10 @@ def recreate_app(cfg):
 
 
 def checkout_k6(run_id, duration, summary_file, warm=False):
-    cmd = ['k6', 'run', '--quiet', '-e', f'BASE_URL={BASE_URL}', '-e', 'PROFILE=one-seller', '-e', f'RUN_ID={run_id}',
+    cmd = ['k6', 'run', '--quiet', '-e', f'BASE_URL={BASE_URL}', '-e', f'RUN_ID={run_id}',
            '-e', 'UNIT_PRICE_WON=1000', '-e', f'DURATION={duration}s', '-e', 'FIXED_VUS=6',
            '-e', 'SESSION_RATE_NUMERATOR=278', '-e', 'SESSION_RATE_TIME_UNIT=100s', '-e', f'SUMMARY_FILE={summary_file}',
-           os.path.join(ROOT, 'load-tests/buyer-checkout.js')]
+           os.path.join(HERE, 'checkout-session.js')]
     return cmd
 
 
