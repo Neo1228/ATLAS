@@ -176,13 +176,14 @@
 | [EXP-175-critical-limit-thread-budget.md](EXP-175-critical-limit-thread-budget.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | host load 5.91–11.82, limit별 n=2 |
 | [EXP-176-virtual-threads.md](EXP-176-virtual-threads.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | host load 4.09–5.99, arm별 n=1 |
 | [EXP-177-split-location-remote-e2e.md](EXP-177-split-location-remote-e2e.md) | - | - | 82s | seller 1; SKU 1; location 2 (A=2, B=3); order 1 (qty 4) | S0/P0 | yes | run 1회, host load1 6.93, 출고 이후 split remote 제외 |
+| [EXP-178-hot-table-query-plans-at-scale.md](EXP-178-hot-table-query-plans-at-scale.md) | - | 1 | plan 측정(질의당 6회) | 100k/1M/3M orders | - | yes | RPS not applicable; EXPLAIN 측정, 10M 미적재. |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 168 |
-| rate 미기록 | 93 |
+| 실험 파일 | 169 |
+| rate 미기록 | 94 |
 | VU/thread 미기록 | 73 |
 | 가정/공식 절 없음 | 0 |
 | rate는 있으나 VU 없음 | 0 |

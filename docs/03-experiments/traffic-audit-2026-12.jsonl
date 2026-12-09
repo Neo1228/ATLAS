@@ -166,3 +166,4 @@
 {"file": "EXP-175-critical-limit-thread-budget.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "host load 5.91–11.82, limit별 n=2"}
 {"file": "EXP-176-virtual-threads.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "host load 4.09–5.99, arm별 n=1"}
 {"file": "EXP-177-split-location-remote-e2e.md", "rate": null, "vus": null, "duration": "82s", "dataset": "seller 1; SKU 1; location 2 (A=2, B=3); order 1 (qty 4)", "profile": "S0/P0", "has_assumption": true, "gap": "run 1회, host load1 6.93, 출고 이후 split remote 제외"}
+{"file": "EXP-178-hot-table-query-plans-at-scale.md", "rate": null, "vus": "1", "duration": "plan 측정(질의당 6회)", "dataset": "100k/1M/3M orders", "profile": null, "has_assumption": true, "gap": "RPS not applicable; EXPLAIN 측정, 10M 미적재."}
