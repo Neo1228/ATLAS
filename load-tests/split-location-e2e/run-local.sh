@@ -53,8 +53,8 @@ cleanup() {
         kill -KILL "$app_pid" 2>/dev/null || :
         wait "$app_pid" 2>/dev/null || :
     fi
-    "${compose[@]}" --profile evidence down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
-    remaining=$("${compose[@]}" --profile evidence ps -aq 2>/dev/null) || cleanup_failed=1
+    "${compose[@]}" --profile evidence --profile crash down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+    remaining=$("${compose[@]}" --profile evidence --profile crash ps -aq 2>/dev/null) || cleanup_failed=1
     [[ -z $remaining ]] || cleanup_failed=1
     rm -rf "$private" || cleanup_failed=1
     if (( lock_held )); then bash "$root/.omp/scripts/measure-lock.sh" release "$lock_tag" >/dev/null 2>&1 || :; fi
@@ -161,7 +161,7 @@ if [[ $crash_flow == 1 ]]; then
     location_a_url="http://127.0.0.1:$TOXI_LOCATION_A_PORT"
     # 응답을 붙잡는 동안 앱이 읽기 timeout 으로 먼저 포기하지 않게 location 읽기 제한을 늘린다.
     # PayPal 읽기 제한도 늘린다(provider claim TTL = 3×(connect+read)+5초이므로 재기동 뒤 복구는 그 TTL 이 지나야 같은 호출을 다시 한다).
-    extra_args="$extra_args --atlas.order-inventory-reservation.read-timeout=PT30S --atlas.payment.paypal.read-timeout=PT20S"
+    extra_args="$extra_args --atlas.order-inventory-reservation.read-timeout=PT30S --atlas.order-inventory-reservation.recovery.lease-duration=PT90S --atlas.payment.paypal.read-timeout=PT20S"
     FLOWS=crash-flow.mjs
 fi
 export APP_EXTRA_ENV="ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN=$reservation_api_token INVENTORY_LOCATION_SERVICE_TOKEN=$INVENTORY_LOCATION_SERVICE_TOKEN ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS=$location_a=$location_a_url;$location_b=http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"

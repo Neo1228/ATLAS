@@ -31,8 +31,11 @@ async function toxi(method, path, body) {
   const res = await fetch(`${TOXI}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   if (!res.ok && !(method === 'DELETE' && res.status === 404)) throw new Error(`toxiproxy ${method} ${path}: ${res.status}`);
 }
-const hold = (proxy, stream) => toxi('POST', `/proxies/${proxy}/toxics`,
-  { name: `hold-${stream}`, type: 'latency', stream, toxicity: 1, attributes: { latency: HOLD_MS, jitter: 0 } });
+// PayPal capture는 TLS라 latency toxic(90s)를 downstream에 걸면 handshake 자체가 끝나지 않아 요청이 도착하지 않는다.
+// 대역폭 toxic은 handshake를 몇 초에 통과시키고 응답만 아주 느리게 흘려, capture는 만들어지고 앱은 제한 시간 안에 못 받는다.
+const hold = (proxy, stream, kind = 'latency') => toxi('POST', `/proxies/${proxy}/toxics`,
+  { name: `hold-${stream}`, type: kind, stream, toxicity: 1,
+    attributes: kind === 'bandwidth' ? { rate: 1 } : { latency: HOLD_MS, jitter: 0 } });
 const release = (proxy, stream) => toxi('DELETE', `/proxies/${proxy}/toxics/hold-${stream}`);
 
 async function healthy(timeoutMs) {
@@ -47,6 +50,11 @@ async function healthy(timeoutMs) {
 /** kill -9 로 즉사시키고 같은 환경으로 다시 띄운다. 재기동한 PID 는 run-local.sh 의 정리가 읽는 파일에 적는다. */
 async function killAndRestart(label) {
   const killedAtMs = Date.now();
+  // start-app.sh 가 exec 으로 JVM 이 되므로 보통 같은 PID다. PID가 사라졌으면 jar로 다시 찾는다.
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  if (!alive(appPid)) {
+    try { appPid = Number(execFileSync('pgrep', ['-f', 'atlas-application.jar'], { encoding: 'utf8' }).trim().split('\n')[0]); } catch { /* 아래 kill이 실패하면 그대로 알린다 */ }
+  }
   process.kill(appPid, 'SIGKILL');
   for (let i = 0; i < 40; i += 1) { try { process.kill(appPid, 0); await sleep(250); } catch { break; } }
   log('KILL -9', label);
@@ -108,13 +116,14 @@ async function k1() {
   const approvalUrl = submit.json?.paymentApprovalUrl;
   check('K1.0', '결제 제출이 승인 URL 을 반환', [200, true], [submit.status, Boolean(approvalUrl)]);
   const returnPath = await session.approve(approvalUrl);
-  await hold('paypal-capture', 'downstream');
+  await hold('paypal-capture', 'downstream', 'bandwidth');
   mark('k1-capture-held');
   const returning = api('GET', returnPath, { timeoutMs: HOLD_MS + 30_000 }); // 앱이 capture 응답을 기다리며 묶인다. 기다리지 않는다.
   returning.catch(() => {});
   const providerOrderId = await waitFor('provider-order', async () => attemptRow(checkoutId)[1], (v) => Boolean(v), 30_000);
   const truthAtKill = await waitFor('capture-at-paypal', () => providerCaptures(providerOrderId), (t) => t.count === 1, 60_000);
   const rowAtKill = attemptRow(checkoutId);
+  mark('k1-capture-created');
   check('K1.1', 'kill 직전: PayPal 에는 capture 1건이 이미 있다', 1, truthAtKill.count);
   check('K1.1', 'kill 직전: 앱 DB 는 capture 응답을 저장하기 전(CAPTURE_PENDING, capture id 없음)', ['CAPTURE_PENDING', ''], [rowAtKill[0], rowAtKill[2]]);
   check('K1.1', 'kill 직전: checkout 은 PAID 가 아니다', true, checkoutState(checkoutId) !== 'PAID');
