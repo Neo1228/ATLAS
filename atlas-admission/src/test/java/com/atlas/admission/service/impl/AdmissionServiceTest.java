@@ -56,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class AdmissionServiceTest {
@@ -430,20 +431,47 @@ class AdmissionServiceTest {
 
     /** hot SKU 대기열 join의 준비: K=2인 hot 정책, 현재 slot 점유 {@code active}, 앞선 대기자 {@code ahead}, 구매자 live ticket {@code live}. */
     private AdmissionResponse.SellerSkuQueueTicket joinHot(long active, long ahead, long live) {
-        AdmissionPolicy policy = new AdmissionPolicy(sellerId, skuId, 2);
+        return joinHot(admission, new AdmissionRequest.JoinSellerSkuQueue(sellerId, skuId, "buyer", "key"), active, ahead,
+                live);
+    }
+
+    private AdmissionResponse.SellerSkuQueueTicket joinHot(AdmissionServiceImpl service,
+            AdmissionRequest.JoinSellerSkuQueue request, long active, long ahead, long live) {
+        AdmissionPolicy policy = new AdmissionPolicy(sellerId, request.skuId(), 2);
         policy.setHotSku(true);
-        when(policies.findBySellerIdAndSkuId(sellerId, skuId)).thenReturn(Optional.of(policy));
-        when(sellerSkus.findOrderableSellerSku(sellerId, skuId, ProductSalesChannel.ONLINE_STORE))
-                .thenReturn(new CatalogResponse.SellerSku(sellerId, UUID.randomUUID(), skuId, "Product", 1000, null,
-                        null, null, 1000));
+        when(policies.findBySellerIdAndSkuId(eq(sellerId), anyString())).thenReturn(Optional.of(policy));
+        when(sellerSkus.findOrderableSellerSku(eq(sellerId), anyString(), eq(ProductSalesChannel.ONLINE_STORE)))
+                .thenReturn(new CatalogResponse.SellerSku(sellerId, UUID.randomUUID(), request.skuId(), "Product", 1000,
+                        null, null, null, 1000));
+        when(queueRepository.lockCounter(eq(sellerId), anyString())).thenReturn(true);
+        when(queueRepository.incrementSequence(eq(sellerId), anyString())).thenReturn(7L);
+        when(queueRepository.countLiveTickets(eq(sellerId), anyString(), anyString())).thenReturn(live);
+        when(tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(eq(sellerId), anyString())).thenReturn(active);
+        when(queueRepository.countWaitingAhead(eq(sellerId), anyString(), anyShort(), anyLong(), any(Instant.class)))
+                .thenReturn(ahead);
+        when(tickets.save(any(QueueTicket.class))).thenAnswer(call -> call.getArgument(0));
+        return service.joinSellerSkuQueue(request);
+    }
+
+    /** 캠페인 join의 준비: 열린 campaign, K=2 정책, 현재 slot 점유 {@code active}, 구매자 live ticket {@code live}. */
+    private AdmissionResponse.QueueTicket joinCampaign(AdmissionServiceImpl service, long active, long live) {
+        UUID campaignId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        when(campaigns.findOpenForAdmission(campaignId, skuId)).thenReturn(Optional.of(
+                new AdmissionResponse.Campaign(campaignId, sellerId, skuId, CampaignStatus.OPEN, Duration.ofMinutes(5))));
+        when(policies.findBySellerIdAndSkuId(sellerId, skuId))
+                .thenReturn(Optional.of(new AdmissionPolicy(sellerId, skuId, 2)));
         when(queueRepository.lockCounter(sellerId, skuId)).thenReturn(true);
         when(queueRepository.incrementSequence(sellerId, skuId)).thenReturn(7L);
         when(queueRepository.countLiveTickets(sellerId, skuId, "buyer")).thenReturn(live);
         when(tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(sellerId, skuId)).thenReturn(active);
-        when(queueRepository.countWaitingAhead(eq(sellerId), eq(skuId), anyShort(), anyLong(), any(Instant.class)))
-                .thenReturn(ahead);
-        when(tickets.save(any(QueueTicket.class))).thenAnswer(call -> call.getArgument(0));
-        return admission.joinSellerSkuQueue(new AdmissionRequest.JoinSellerSkuQueue(sellerId, skuId, "buyer", "key"));
+        when(tickets.save(any(QueueTicket.class))).thenAnswer(call -> {
+            QueueTicket saved = call.getArgument(0);
+            ReflectionTestUtils.setField(saved, "ticketId", ticketId);
+            when(tickets.findByCampaignIdAndTicketId(campaignId, ticketId)).thenReturn(Optional.of(saved));
+            return saved;
+        });
+        return service.join(new AdmissionRequest.JoinQueue(campaignId, skuId, "buyer", "key-" + active + "-" + live));
     }
 
     /** 점유 slot이 K 미만이면 바로 checkout slot을 얻고, K와 같으면 대기하며 그때 승격 조회를 하지 않는다(K+1번째 동시 checkout 없음). */
@@ -477,14 +505,33 @@ class AdmissionServiceTest {
         assertEquals(420, full.retryAfterSeconds());
     }
 
-    /** 구매자 live ticket이 한도(1)에 닿으면 거절하고, 한도 미만이면 받는다. */
+    /**
+     * 구매자 live ticket이 한도(1)에 닿으면 거절하고 한도 미만이면 받는다. 한도가 0이면 검사를 끈다(live ticket이 몇 개여도 받는다).
+     * hot SKU join과 campaign join 모두 같은 규칙이다.
+     */
     @Test
-    void hotJoinRefusesABuyerAtTheLiveTicketLimitButAcceptsOneBelowIt() {
+    void joinRefusesABuyerAtTheLiveTicketLimitAcceptsOneBelowItAndZeroTurnsTheLimitOff() {
+        AdmissionServiceImpl unlimited = new AdmissionServiceImpl(tickets, queueRepository, campaigns, policies,
+                sellerSkus, Clock.systemUTC(), mock(PlatformTransactionManager.class),
+                new AdmissionLimits(20, 100, Duration.ofMinutes(7), Duration.ofHours(2), 0), 100, Duration.ofSeconds(2));
+
         assertEquals(TicketStatus.CHECKOUT_ACTIVE, joinHot(0, 0, 0).status());
+        assertEquals(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
+                assertThrows(AdmissionException.class, () -> joinHot(0, 0, 1)).code());
+        assertEquals(TicketStatus.CHECKOUT_ACTIVE, joinHot(unlimited,
+                new AdmissionRequest.JoinSellerSkuQueue(sellerId, skuId, "buyer", "key"), 0, 0, 5).status());
 
-        AdmissionException limited = assertThrows(AdmissionException.class, () -> joinHot(0, 0, 1));
+        assertEquals(TicketStatus.CHECKOUT_ACTIVE, joinCampaign(admission, 0, 0).status());
+        assertEquals(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED,
+                assertThrows(AdmissionException.class, () -> joinCampaign(admission, 0, 1)).code());
+        assertEquals(TicketStatus.CHECKOUT_ACTIVE, joinCampaign(unlimited, 0, 5).status());
+    }
 
-        assertEquals(AdmissionException.Code.LIVE_TICKET_LIMIT_REACHED, limited.code());
+    /** campaign join도 점유 slot이 K 미만일 때만 checkout slot을 준다(K-1 -> 허용, K -> 대기). */
+    @Test
+    void campaignJoinGrantsASlotOnlyWhileActiveCheckoutsAreBelowK() {
+        assertEquals(TicketStatus.CHECKOUT_ACTIVE, joinCampaign(admission, 1, 0).status());
+        assertEquals(TicketStatus.WAITING, joinCampaign(admission, 2, 0).status());
     }
 
     /** 요청 필드 길이는 DB 열 한도(SKU 128, buyer 256, key 256)까지 받고 한 글자 넘으면 INVALID_REQUEST다. */
@@ -498,8 +545,8 @@ class AdmissionServiceTest {
         // 경계 값은 입력 검증을 지나 다음 단계(열려 있는 campaign 조회, 여기서는 없음)에서 멈춘다.
         assertThrows(CampaignException.class,
                 () -> admission.join(new AdmissionRequest.JoinQueue(campaignId, maxSku, maxBuyer, maxKey)));
-        assertThrows(AdmissionException.class,
-                () -> admission.joinSellerSkuQueue(new AdmissionRequest.JoinSellerSkuQueue(sellerId, maxSku, maxBuyer, maxKey)));
+        assertEquals(TicketStatus.CHECKOUT_ACTIVE, joinHot(admission,
+                new AdmissionRequest.JoinSellerSkuQueue(sellerId, maxSku, maxBuyer, maxKey), 0, 0, 0).status());
         for (AdmissionRequest.JoinQueue invalid : List.of(
                 new AdmissionRequest.JoinQueue(campaignId, maxSku + "s", maxBuyer, maxKey),
                 new AdmissionRequest.JoinQueue(campaignId, maxSku, maxBuyer + "b", maxKey),
@@ -544,5 +591,24 @@ class AdmissionServiceTest {
 
         verify(queueRepository, never()).tryLockCounter(sellerId, "s3");
         verify(queueRepository, never()).tryLockCounter(sellerId, "s4");
+    }
+
+    /** 후보를 모두 소진하면 다음 sweep은 처음(cursor 없음)부터 시작하고, 만료가 0건인 쌍은 승격 조회를 하지 않는다. */
+    @Test
+    void expirySweepRestartsFromTheBeginningAfterConsumingEveryCandidateAndDoesNotPromoteWhenNothingExpired() {
+        Instant due = Instant.now().minusSeconds(1);
+        when(queueRepository.findDueTicketCandidates(any(Instant.class), any(), anyInt(), any(Duration.class)))
+                .thenReturn(List.of(new DueTicketCandidate(UUID.randomUUID(), sellerId, "quiet", due)));
+        when(queueRepository.tryLockCounter(sellerId, "quiet")).thenReturn(QueueRepository.CounterLockResult.ACQUIRED);
+        when(queueRepository.expireDueTicketCandidates(eq(sellerId), eq("quiet"), any(), any(Instant.class)))
+                .thenReturn(0);
+
+        assertEquals(0, admission.expireDueTickets());
+        assertEquals(0, admission.expireDueTickets());
+
+        // 두 번째 호출의 cursor 인자가 null이어야 한다(후보를 다 소비했으므로 처음부터).
+        verify(queueRepository, times(2)).findDueTicketCandidates(any(Instant.class), isNull(), anyInt(),
+                any(Duration.class));
+        verify(tickets, never()).countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(eq(sellerId), eq("quiet"));
     }
 }

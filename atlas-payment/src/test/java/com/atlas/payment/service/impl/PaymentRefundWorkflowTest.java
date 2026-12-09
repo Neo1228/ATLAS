@@ -131,6 +131,12 @@ class PaymentRefundWorkflowTest {
         // 1원 = 0.00075달러: 센트로 반올림하면 0이라 PayPal 최소 단위 미만이다.
         assertEquals(PaymentException.Code.INVALID_REQUEST, rejected(1, "tiny").code());
         assertThat(reservedWon).isEmpty();
+
+        // 1,000원(75센트)을 환불한 뒤 1원 추가: 누적 1,001원도 75센트라 이번 환불은 0센트다. 0센트 환불을 예약하지 않는다.
+        workflow.prepareRefundOrder(orderId, "first", 1_000);
+        assertEquals(PaymentException.Code.INVALID_REQUEST, rejected(1, "one-won-more").code());
+        assertEquals(List.of(1_000L), reservedWon);
+        assertEquals(75, refundedCents);
     }
 
     /** provider 쪽 환불·차감이 capture 센트를 이미 소진했으면, 우리 원화 한도가 남아 있어도 환불하지 않는다. */

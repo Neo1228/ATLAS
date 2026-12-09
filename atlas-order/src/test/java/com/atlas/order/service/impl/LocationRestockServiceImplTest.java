@@ -3,6 +3,7 @@ package com.atlas.order.service.impl;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.LocationRestockService;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -153,6 +154,29 @@ class LocationRestockServiceImplTest {
         service.recoverDue(10);
 
         verify(restocks).finish("key", locationId, 4, LocationRestockState.NEEDS_REVIEW, "UNAVAILABLE", NOW, NOW);
+    }
+
+    /** 복구 정책은 최대 backoff가 기본 backoff 이상이어야 하고(같으면 허용), 복구 batch 크기는 1~1000이다. */
+    @Test
+    void recoveryPolicyAndBatchSizeBoundaries() {
+        LocationReservationRepository workflows = mock(LocationReservationRepository.class);
+        LocationRestockRepository restocks = mock(LocationRestockRepository.class);
+        LocationClient inventory = mock(LocationClient.class);
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+        assertThatThrownBy(() -> new LocationRestockServiceImpl(workflows, restocks, inventory, clock,
+                Duration.ofSeconds(30), Duration.ofSeconds(2), Duration.ofSeconds(1), 4))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new LocationRestockServiceImpl(workflows, restocks, inventory, clock,
+                Duration.ofSeconds(30), Duration.ofSeconds(1), Duration.ofSeconds(1), 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        LocationRestockService equalBackoff = new LocationRestockServiceImpl(workflows, restocks, inventory, clock,
+                Duration.ofSeconds(30), Duration.ofSeconds(1), Duration.ofSeconds(1), 1);
+
+        assertEquals(0, equalBackoff.recoverDue(1));
+        assertEquals(0, equalBackoff.recoverDue(1_000));
+        assertThatThrownBy(() -> equalBackoff.recoverDue(0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> equalBackoff.recoverDue(1_001)).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static LocationRestockService service(LocationReservationRepository workflows,
