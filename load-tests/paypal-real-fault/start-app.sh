@@ -4,6 +4,10 @@
 # - JVM hosts 파일로 api-m.sandbox.paypal.com 을 127.0.0.1 로 고정하고, 같은 호스트명의
 #   Toxiproxy 포트로 보낸다. TLS SNI·인증서 검증은 실제 Sandbox 호스트명 그대로 유지된다.
 # - DB·메일은 실험 전용 로컬 컨테이너만 허용한다.
+# - DIRECT_PAYPAL=YES: Toxiproxy 없이 실제 Sandbox 호스트로 직접 나간다(hosts 파일 불필요, 장애 주입 없는 e2e).
+# - APP_EXTRA_ENV: 비밀이 아닌 `NAME=value` 공백 구분 목록을 앱 환경에 더한다(예: location endpoint).
+# - APP_EXTRA_ARGS: `--property=value` 공백 구분 목록을 Spring 인자로 더한다. application.yml에 `${ENV}`가 없는
+#   하이픈 상위 경로(atlas.order-inventory-reservation.*)는 환경 변수가 닿지 않으므로 인자로만 켠다.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -16,8 +20,12 @@ mail_port=${MAIL_SMTP_PORT:-11025}
 
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 [[ -r $env_file ]] || fail '.env.local 이 없다'
-[[ -r $private/hosts && -r $private/jwt ]] || fail "$private/hosts, $private/jwt 가 필요하다"
-grep -q '^127\.0\.0\.1 api-m\.sandbox\.paypal\.com$' "$private/hosts" || fail 'hosts 파일이 Sandbox loopback 고정이 아니다'
+direct=${DIRECT_PAYPAL:-NO}
+[[ -r $private/jwt ]] || fail "$private/jwt 가 필요하다"
+if [[ $direct != YES ]]; then
+    [[ -r $private/hosts ]] || fail "$private/hosts 가 필요하다"
+    grep -q '^127\.0\.0\.1 api-m\.sandbox\.paypal\.com$' "$private/hosts" || fail 'hosts 파일이 Sandbox loopback 고정이 아니다'
+fi
 
 value() { grep -E "^$1=" "$env_file" | tail -1 | cut -d= -f2-; }
 client_id=$(value PAYPAL_CLIENT_ID); client_secret=$(value PAYPAL_CLIENT_SECRET)
@@ -26,8 +34,11 @@ client_id=$(value PAYPAL_CLIENT_ID); client_secret=$(value PAYPAL_CLIENT_SECRET)
 
 [[ $client_id != *$'\n'* && $client_secret != *$'\n'* ]] || fail 'Sandbox 자격 증명은 한 줄이어야 한다.'
 base="https://api-m.sandbox.paypal.com:$proxy_port"
+hosts_file="$private/hosts"
+local_proxy=true
+if [[ $direct == YES ]]; then base="https://api-m.sandbox.paypal.com"; hosts_file=''; local_proxy=false; fi
 # 자격 증명은 stdin으로 자식 shell에 전달하므로 정적 command 문자열에서만 환경변수로 확장한다.
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2086
 exec env -i PATH="$PATH" HOME="$private" \
   ATLAS_SERVER_ADDRESS=127.0.0.1 ATLAS_SERVER_PORT="$app_port" \
   ATLAS_PUBLIC_BASE_URL="http://127.0.0.1:$app_port" \
@@ -47,10 +58,12 @@ exec env -i PATH="$PATH" HOME="$private" \
   ATLAS_SETTLEMENT_PAYOUT_OPERATOR_ENABLED="${ATLAS_SETTLEMENT_PAYOUT_OPERATOR_ENABLED:-false}" \
   ATLAS_SETTLEMENT_PAYOUT_OPERATOR_IDENTITY="${ATLAS_SETTLEMENT_PAYOUT_OPERATOR_IDENTITY:-account}" \
   ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY="${ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY:-}" \
-  ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true \
+  ATLAS_PAYPAL_LOCAL_PROXY_ENABLED="$local_proxy" \
   ATLAS_PAYPAL_WEBHOOK_RETRY_ENABLED=false \
   ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED="${ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED:-true}" \
-  HOSTS_FILE="$private/hosts" \
+  ${APP_EXTRA_ENV:-} \
+  HOSTS_FILE="$hosts_file" \
+  APP_EXTRA_ARGS="${APP_EXTRA_ARGS:-}" \
   APP_EXTRA_JAVA_OPTS="${APP_EXTRA_JAVA_OPTS:-}" \
   APP_JAR="$root/atlas-application/build/libs/atlas-application.jar" \
   /bin/bash -c '
@@ -58,8 +71,8 @@ exec env -i PATH="$PATH" HOME="$private" \
     IFS= read -r PAYPAL_CLIENT_SECRET || exit 1
     export PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET
     # shellcheck disable=SC2086
-    exec java -Djdk.net.hosts.file="$HOSTS_FILE" $APP_EXTRA_JAVA_OPTS -jar "$APP_JAR" \
-      --management.endpoints.web.exposure.include=health,prometheus,metrics
+    exec java ${HOSTS_FILE:+-Djdk.net.hosts.file="$HOSTS_FILE"} $APP_EXTRA_JAVA_OPTS -jar "$APP_JAR" \
+      --management.endpoints.web.exposure.include=health,prometheus,metrics $APP_EXTRA_ARGS
   ' <<EOF
 $client_id
 $client_secret

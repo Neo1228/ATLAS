@@ -1,0 +1,215 @@
+{
+  "uid": "split-location-e2e",
+  "title": "split-location e2e (EXP-177)",
+  "schemaVersion": 41,
+  "version": 1,
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timezone": "Asia/Seoul",
+  "refresh": "",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "취소 API 누적 요청 수(status별): POST /api/sellers/{sellerId}/orders/{orderId}/cancellations",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "split-e2e-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "interval": "2s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "split-e2e-prom"
+          },
+          "expr": "sum by (status) (http_server_requests_seconds_count{uri=\"/api/sellers/{sellerId}/orders/{orderId}/cancellations\"})",
+          "legendFormat": "HTTP {{status}}",
+          "interval": "2s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "always",
+            "pointSize": 6,
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "location runtime DB: inventory_location_stock (location별 재고)",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT 'A' AS location, sku_id AS sku, initial_capacity AS initial, available_quantity AS available, reserved_quantity AS reserved, claimed_quantity AS claimed FROM inventory_location_stock WHERE sku_id LIKE 'split-%'",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "split-e2e-loc-a"
+          }
+        },
+        {
+          "refId": "B",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT 'B' AS location, sku_id AS sku, initial_capacity AS initial, available_quantity AS available, reserved_quantity AS reserved, claimed_quantity AS claimed FROM inventory_location_stock WHERE sku_id LIKE 'split-%'",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "split-e2e-loc-b"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "location runtime DB: inventory_reservation_restock (location에 도착한 restock)",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT 'A' AS location, sku_id AS sku, quantity, restock_key FROM inventory_reservation_restock ORDER BY created_at",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "split-e2e-loc-a"
+          }
+        },
+        {
+          "refId": "B",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT 'B' AS location, sku_id AS sku, quantity, restock_key FROM inventory_reservation_restock ORDER BY created_at",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "split-e2e-loc-b"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "app DB: order_refund_request_item (환불 항목, fulfillment location, 금액)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "split-e2e-app"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT CASE ri.fulfillment_location_id WHEN '00000000-0000-0000-0000-000000000001' THEN 'A' WHEN '00000000-0000-0000-0000-000000000002' THEN 'B' ELSE ri.fulfillment_location_id::text END AS location, ri.quantity, r.amount_won AS refund_won, r.payment_refund_status FROM order_refund_request_item ri JOIN order_refund_request r ON r.refund_id = ri.refund_id ORDER BY r.created_at",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "split-e2e-app"
+          }
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}
