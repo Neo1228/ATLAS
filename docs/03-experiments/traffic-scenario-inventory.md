@@ -177,12 +177,13 @@
 | [EXP-176-virtual-threads.md](EXP-176-virtual-threads.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | host load 4.09–5.99, arm별 n=1 |
 | [EXP-177-split-location-remote-e2e.md](EXP-177-split-location-remote-e2e.md) | - | - | 82s | seller 1; SKU 1; location 2 (A=2, B=3); order 1 (qty 4) | S0/P0 | yes | run 1회, host load1 6.93, 출고 이후 split remote 제외 |
 | [EXP-178-hot-table-query-plans-at-scale.md](EXP-178-hot-table-query-plans-at-scale.md) | N/A | 1 | plan 측정(질의당 6회) | 100k/1M/3M orders | - | yes | RPS not applicable; EXPLAIN 측정, 10M 미적재 |
+| [EXP-179-refund-money-invariants.md](EXP-179-refund-money-invariants.md) | closed-loop | 8/32/64 connections | 10s x 3 x 7 x 3; 30s x 7 | PG 1; capture 10,007원 라운드별 1 | P1/S1 | yes | host load1 10.5–30.9, 칸별 n=3, 앱 없는 SQL 수준 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 169 |
+| 실험 파일 | 170 |
 | rate 미기록 | 93 |
 | VU/thread 미기록 | 73 |
 | 가정/공식 절 없음 | 0 |
