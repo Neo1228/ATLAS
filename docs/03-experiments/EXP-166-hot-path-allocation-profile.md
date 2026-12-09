@@ -139,5 +139,5 @@ python3 load-tests/profiling/allocation-summary.py "$OUT/rate-300/app.jfr"
 
 - allocation flamegraph와 JFR allocation sample: 실제 300/s 부하 캡처
 - allocation weighted sample 33.2% recovery thread 2개 집중; HTTP worker 분산
-- 다음 단계: recovery thread stack별 allocation 원인 분리, 정착 후 재측정
+- 다음 단계: [EXP-167](EXP-167-recovery-allocation-and-settled-rerun.md) recovery thread stack별 allocation 원인 분리, 정착 후 재측정
 - 코드 변경: 그 근거 뒤 실시
