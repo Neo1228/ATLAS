@@ -152,6 +152,7 @@ def pool_size():
 def run_once(workload, clients, seconds, slot, arm, tag):
     gate = {"vm0": vm_load1(), "host0": host_load1(), "aiops": aiops(), "foreign0": foreign_cpu()}
     prep(arm)
+    idx_start = index_sizes()
     before = snapshot()
     waits, stop = {}, threading.Event()
     sampler = threading.Thread(target=sample_waits, args=(stop, waits), daemon=True)
@@ -191,7 +192,7 @@ def run_once(workload, clients, seconds, slot, arm, tag):
     discarded = gate["foreign1"] >= 150 or gate["foreign0"] >= 100 or gate["host0"] >= 12 or gate["aiops"] != 0 or failed > 0.005 * max(txns, 1)
     row = {"tag": tag, "workload": workload, "clients": clients, "slot": slot, "arm": arm,
            "status": "discarded" if discarded else "ok", "start": round(t0, 3), "end": round(t1, 3), **gate, **d,
-           "idx_bytes": sizes, "waits": waits}
+           "idx_bytes": sizes, "idx_start_bytes": idx_start, "waits": waits}
     with open(f"{OUT}/write-ab.tsv", "a") as f:
         f.write(json.dumps(row) + "\n")
     os.makedirs(f"{OUT}/write", exist_ok=True)

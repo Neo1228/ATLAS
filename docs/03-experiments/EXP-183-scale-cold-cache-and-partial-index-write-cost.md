@@ -1,8 +1,8 @@
 # EXP-183: 규모·cold cache와 V39 쓰기 비용
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `N/A`, VU `1 / 8 / 32`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md), rate `N/A`, VU `1 / 8 / 32`, S/P `-`
 
-- 상태: ✓ 사전 등록 완료 — 측정 0건(이 문서가 첫 측정 전에 push됨)
+- 상태: ✓ 완료 — 사전 등록(측정 0건) 후 3M·10M과 pgbench 3 cell 측정, V39 유지와 drift scan 키 구간 batch 적용
 - 날짜: 2026-12-10
 - 관련:
   - [#1231](https://github.com/Neo1228/ATLAS/issues/1231)
@@ -196,16 +196,149 @@
 - 오염 규칙: 게이트 위반, 끝 VM load1 > 8, pgbench 실패 트랜잭션 비율 > 0.5%, checkpoint가 팔마다 다르게 끼어든 run은 폐기하고 같은 순서 자리에 다시 실행(폐기 사실과 이유를 결과에 기록)
 - 표기: 중앙값과 범위 병기, 신뢰구간 주장 0건, 예측과 다른 결과는 예측 수정 0건으로 "예측과 다름"
 
-## 사전 등록 이탈 (측정 중 기록, 해당 결과 확인 전 또는 확인 직후 커밋)
+## 사전 등록 이탈 기록
 
 | 번호 | 이탈 | 이유와 영향 |
 |---|---|---|
-| X1 | pgbench cell마다 폐기 전제의 warm-up run 1회(20초) 추가 | 5초 smoke run에서 DDL 직후 첫 run이 두 팔 모두 느렸음. 기록하지 않는 run이라 순서와 n=5는 불변 |
-| X2 | Part 1 drift scan 10M warm 블록을 규모 문서 순서대로 1회 측정한 뒤, 같은 조건의 반복 블록 `s10m-r2`를 추가 | 첫 블록이 VM load1 3.8–7.5(타 에이전트 컨테이너 가동)에서 돌아 18–60초로 흔들림. 두 블록 모두 보고하고 대체하지 않음 |
-| X3 | H-d를 `statement_timeout=30000`을 걸고 돌리는 대신 `statement_timeout=300s`로 측정하고 실행 시간 < 30초 여부로 완료를 판정 | timeout으로 취소되면 시간 자료가 사라져서. 결과는 취소 여부와 같음(실행 시간이 상한이므로) |
-| X4 | cold 표본의 질의 부분 집합: Q1은 cursor 1,000과 중간, Q4는 FAILED count와 oldest, 나머지(PENDING·UNKNOWN count, cursor 100·10,000)는 warm만 | cold 표본 1개당 컨테이너 재시작이 필요해 40표본 이내로 제한. warm 값과 buffer는 전부 측정 |
+| X1 | pgbench cell마다 폐기 전제의 warm-up run 1회(20초) 추가 | 5초 smoke run에서 DDL 직후 첫 run이 두 팔 모두 느림, 기록 제외 run이라 순서와 n=5 불변 |
+| X2 | Part 1 drift scan 10M warm 블록 1회 측정 뒤 같은 조건의 반복 블록 `s10m-r2` 추가 | 첫 블록 5회가 60.0, 44.1, 22.2, 18.1, 18.0초로 단조 감소, 게이트(VM load1 끝 3.8) 통과라 부하 탓 아님. 원인 미확정(OS page cache 충전 추정). 두 블록 모두 보고, 대체 0건 |
+| X3 | H-d는 `statement_timeout=300s`로 측정하고 실행 시간 < 30초 여부로 완료 판정 | 취소되면 시간 자료 소실. 판정은 취소 여부와 동일(실행 시간이 상한) |
+| X4 | cold 표본은 일부 질의만(Q1 cursor 1,000과 중간, Q4 FAILED와 oldest) | cold 표본 1개당 컨테이너 재시작 필요로 40표본 이내 제한. warm 값과 buffer는 전부 측정 |
 | X5 | pgbench 폐기 규칙: 끝 VM load1 ≤ 8을 타 컨테이너 CPU 기준(시작 < 100%, 끝 < 150%)으로 대체 | 동시성 32에서는 bench 자신이 VM load1을 6–14까지 올려(첫 시도 cell 8 run 중 6건 폐기) 타 부하와 구분 불가. 첫 시도의 모든 run(폐기 포함)은 민감도 분석용으로 보관하고 cell을 처음부터 다시 실행 |
 | X6 | measure-lock 보유 시간 초과 약 1분(05:18:30 만료 뒤 05:19:40까지 runner가 돌았고 직후 강제 종료) | W-A 동시성 32 cell의 마지막 run 한 건이 다른 에이전트의 보유 구간과 겹침. 그 run은 기록 대상 밖 |
+
+## 결과 Part 1: 규모와 cold cache
+
+### 적재
+
+- 목표 10M 도달(`purchase_order` 10,000,100). 청크마다 디스크 여유 검사를 통과했고 적재 뒤 Docker 디스크 여유 17GiB(시작 36GiB, 다른 에이전트의 볼륨 사용분 포함)
+- 시간: 0–3M 적재 4분, 3M–10M 적재 약 11분, 인덱스 재생성 2분 15초(컨테이너 CPU 6, 측정은 CPU 2)
+
+| 표 | 3M 단계 | 10M 단계 |
+|---|---:|---:|
+| `purchase_order` | 3,000,100 | 10,000,100 |
+| `payment_attempt` | 3,000,000 | 10,000,000 |
+| `settlement_journal` | 2,907,415 | 9,690,445 |
+| `order_refund_request` | 197,910 | 660,524 |
+| `payment_refund_operation` | 197,870 | 660,484 |
+| DB 크기(인덱스 포함) | 3.8GB | 13GB(`purchase_order` 4.5GB, `payment_attempt` 3.4GB, `settlement_journal` 2.8GB) |
+
+- 게이트(Part 1): 3M 시작 VM load1 0.34, 10M warm 3.27→3.82, 10M cold 2.58→1.76, aiops 컨테이너 0개
+  - 같은 VM에 다른 에이전트 컨테이너(`omig-*`, `saga-*`)가 있었으나 대기 수준
+- 3M 단계 buffer는 EXP-178과 동일: Q1 8–12, Q2 749, Q3 97/306, 게이지 3, drift 검출 56건
+
+### H-a 고정 질의 buffer(`hit + read`)
+
+| 질의 | 3M 재측정 | 10M | 상한(2배) | 판정 |
+|---|---:|---:|---:|---|
+| Q1 cursor 100 / 1,000 / 10,000 / 중간 | 10 / 8 / 8 / 12 | 8 / 9 / 11 / 10 | 20 | ✓ |
+| Q2 목록 limit 100 | 749 | 849 | 1,500 | ✓ |
+| Q3 sweep limit 100 | 97 | 97 | 194 | ✓ |
+| Q3 sweep limit 500 | 306 | 485 | 612 | ✓(1.58배, 예측 505) |
+| Q4 PENDING / UNKNOWN / FAILED / oldest | 3 / 3 / 3 / 3 | 3 / 3 / 4 / 3 | 6 | ✓ |
+| 참고: COMPLETED count(앱 미사용, 판정 제외) | 10 | 29 | - | 2.9배(claim-rejected COMPLETED 행 수에 비례) |
+
+- **H-a 지지.** Q3 limit 500의 증가는 3M에서 대기 행이 312건뿐이라 전부 읽었고 10M에서는 500건에서 LIMIT이 멈춘 것(예측과 같은 설명)
+- warm 실행 시간(중앙값, ms) 3M → 10M: Q1 0.04–0.05 → 0.09–0.15, Q2 0.29 → 0.64, Q3 limit 100 0.12 → 0.46, limit 500 0.31 → 1.95, Q4 0.04–0.05 → 0.05–0.09
+
+### H-c cold 실행 시간(중앙값(범위) ms, 5표본)
+
+| 질의 | 3M | 10M | 10M `read` buffer |
+|---|---:|---:|---:|
+| Q1 cursor 1,000 | 0.28 (0.26–2.18) | 0.44 (0.25–1.44) | 9 |
+| Q1 cursor 중간 | 0.44 (0.40–1.33) | 0.40 (0.30–0.88) | 10 |
+| Q2 목록 | 1.10 (0.68–1.84) | 0.95 (0.69–3.06) | 13(나머지 836은 같은 page 재방문 hit) |
+| Q3 limit 100 | 6.39 (3.04–12.52) | 2.84 (2.43–71.02) | 97 |
+| Q3 limit 500 | 46.31 (13.17–112.93) | 14.94 (14.02–47.40) | 485 |
+| Q4 FAILED count | 0.25 (0.17–0.71) | 0.18 (0.17–0.54) | 4 |
+| Q4 oldest | 0.17 (0.14–0.28) | 0.15 (0.11–0.41) | 3 |
+
+- **H-c 지지**(10M 네 질의 p50 < 50ms, 최대 15ms). 예측(Q2·Q3 경계)과 달리 여유 큼
+- 해석 한계: 3M의 Q3 limit 500(46ms)이 10M(15ms)보다 느린 원인은 buffer가 아니라 표본 흩어짐(13–113ms)
+  - 호스트(macOS) 디스크 이미지 캐시는 대상 밖(`sudo -n true` 실패, `purge`는 암호 필요), 읽기 1회 0.03ms 수준(485회 14ms)
+  - 실제 NVMe 무작위 읽기(0.1ms 안팎 가정, 미측정)면 Q3 limit 500은 50ms 근처 가능. 결론은 "게스트 cold" 기준
+
+### H-b, H-d drift scan(단일 문장, 3 UNION ALL)
+
+| 규모 | warm 중앙값(범위) ms | buffer | cold 중앙값(범위) ms | cold/warm | hash batches, temp 쓰기 block |
+|---|---:|---:|---:|---:|---|
+| 3M | 1,700 (1,507–2,277) | 166,757 | 4,679 (4,227–4,814) | 2.75 | 32, 46,419 |
+| 10M 블록 1 | 22,222 (18,008–60,048) | 561,895 | 14,728 (13,702–25,213) | 0.66 | 128, 157,588 |
+| 10M 반복 블록 `s10m-r2` | 10,859 (9,945–10,913) | 562,547 | 동일 | 1.36 | 128, 157,588 |
+
+- (b1) buffer비 3.37배(2.33–4.33 안 ✓), 시간비는 cold 3.15배(✓), warm 6.4배(반복 블록)·13.1배(블록 1)로 범위 밖
+  - 등록 기준이 시간과 buffer 둘 다를 요구하므로 **H-b1 반증**: 읽는 양 선형, warm 시간 초선형
+  - 관찰: hash batch 32 → 128, temp 쓰기 3.4배, `payment_attempt`와 `settlement_journal`이 `shared_buffers` 1GB 초과로 `read` 538,438 block(약 4.2GB). 인과 분리 0건
+- (b2) cold ≥ 3배 warm: 3M 2.75배, 10M 0.66–1.36배. **H-b2 반증**(예측 1.2–2.5배와 같은 방향): drift scan은 디스크가 아니라 hash·CPU 병목
+- 3M warm 1.7초는 EXP-178의 6.1초(호스트 load1 4–13, buffer 동일)와 3.6배 차이. EXP-178 시간은 호스트 부하 값
+  - 내 예측 14–26초는 3M 기준값(6.1초)이 틀려 어긋남. 10M 반복 블록 실측 10.9초
+- H-d(`statement_timeout=30000`, 실행 시간 < 30초면 완료, 이탈 X3): warm 블록 1은 3/5 완료(60.0, 44.1초가 취소 대상), 반복 블록 5/5, cold 5/5(최대 25.2초)
+  - **warm 5/5 예측은 블록 1에서 반증, 반복 블록에서 충족.** 30초 한도와의 거리는 비안정
+
+### drift scan 결정 (판정 규칙 적용)
+
+- 규칙의 "하나라도 > 24초"에 해당(warm 블록 1의 60.0, 44.1초, cold 최대 25.2초) → 대안 비교 실행
+- 같은 10M DB, 같은 프로토콜(warm 1+5, cold 5), 결과 건수 152건으로 현행과 동일
+
+| 안 | warm 중앙값 ms | cold 중앙값(범위) ms | cold 문장 하나의 최대 ms | 쓰기 비용 |
+|---|---:|---:|---:|---|
+| 현행 단일 문장 | 10,859 | 14,728 (13,702–25,213) | 14,728 | 0 |
+| A1 `payment_attempt` 부분 인덱스 | 6,780 (6,462–6,972) | 9,237 (8,648–9,792) | 9,237 | 미측정(채택하려면 필요) |
+| A2 키 구간 batch(100,000행) | 11,592 (11,434–12,827) | 15,354 (15,112–16,718) | 563 | 0 |
+
+- 선택 기준 대조: A2는 (1) 문장 하나 ≤ 10초(최대 0.56초), (2) 합계 ≤ 현행 1.5배(1.07배 warm, 1.04배 cold), (3) 결과 같음, (4) 쓰기 비용 0 모두 만족. A1은 (4)를 측정하지 않아 채택 불가
+- **결정: A2 적용.** 총 시간은 줄지 않고(그래서 스캔 비용은 그대로 선형) 문장당 시간을 규모와 무관하게 묶어 30초 한도 절벽을 없앰. `ReconciliationFindingRepository.findDrifts`를 `refund_id`, `attempt_id`, `journal_id` 키 구간 100,000행 batch로 변경(Flyway 변경 0건, 롤백은 코드 되돌리기)
+- scanner 기본 비활성(`atlas.reconciliation.scanner.enabled=false`)은 유지: 켜면 10M에서 5분마다 코어 1개로 약 12–15초(약 4–5%)를 쓰고 규모에 선형이라 운영자가 켜는 선택으로 둠. 결정 대안 비교는 위 표
+
+## 결과 Part 2: V39 부분 인덱스의 쓰기 비용
+
+### 조건
+
+- 같은 10M DB(Part 1 그대로), 컨테이너 CPU 6, 팔 A(V39 인덱스 2개, `main` 상태)와 B(둘 다 DROP)를 run 사이에 전환
+- `pgbench -M prepared -T 60`, `synchronous_commit=on`, 자동 vacuum은 두 표에서 꺼 둠, run 사이 bench 행 삭제 + `VACUUM (ANALYZE)` + `CHECKPOINT`
+- 폐기 규칙은 사전 등록 이탈 X5(타 컨테이너 CPU): W-A 동시성 8, W-B 동시성 8·32 세 cell 모두 폐기 0건. W-A 동시성 32는 두 번째 시도의 착수 전에 lock 시간이 끝나(부모의 잠금 순번 조정, X6) 측정 0건
+- VM load1은 동시성 8에서 1.9–5.6, 32에서 7.9–13.6(32 client가 만드는 값 자체). 타 컨테이너 CPU는 시작 < 100%, 끝 < 150%
+- pool 185,163행(CAPTURED 결제 중 환불 없는 주문), run당 135,000–240,000 트랜잭션
+
+### 측정
+
+| 워크로드 | 동시성 | 팔 | TPS 중앙값(범위) | p95 ms 중앙값(범위) | WAL B/tx 중앙값 | FPI/tx | HOT% `payment_refund_operation` |
+|---|---|---:|---:|---|---:|---:|---:|
+| W-A 일반 환불 | 8 | A | 3,912 (2,733–3,931) | 4.06 (3.91–8.38) | 18,821 | 2.29 | 0 |
+| W-A 일반 환불 | 8 | B | 3,946 (3,512–4,002) | 4.38 (3.85–5.63) | 18,433 | 2.28 | 0 |
+| W-B claim 폭주 | 8 | A | 2,573 (2,259–2,755) | 9.37 (8.40–10.65) | 18,772 | 2.38 | 0 |
+| W-B claim 폭주 | 8 | B | 2,566 (2,324–2,837) | 9.29 (8.11–10.03) | 18,108 | 2.33 | 0 |
+| W-B claim 폭주 | 32 | A | 3,745 (3,046–3,921) | 26.06 (24.98–27.07) | 19,663 | 2.47 | 0 |
+| W-B claim 폭주 | 32 | B | 3,847 (2,634–3,985) | 25.45 (24.44–31.86) | 18,976 | 2.41 | 0 |
+
+| cell | TPS A/B | p95 A/B | WAL A/B | A가 B보다 느린 쌍 |
+|---|---:|---:|---:|---:|
+| W-A c=8 | 0.991 | 0.927 | 1.021 | 4/5 |
+| W-B c=8 | 1.003 | 1.009 | 1.037 | 3/5 |
+| W-B c=32 | 0.974 | 1.024 | 1.036 | 2/5 |
+| W-A c=32 | 측정 0건 | - | - | - |
+
+### 가설 판정
+
+| 가설 | 예측 | 결과 | 판정 |
+|---|---|---|---|
+| H-w1 TPS 비용 ≤ 5% | 네 셀 모두 A/B ≥ 0.95 | 세 셀 0.974–1.003, W-A c=32 측정 0건 | ✓ 부분(측정 3/4 cell에서 지지, A가 5쌍 중 4쌍에서 느린 W-A c=8은 경계) |
+| H-w2 WAL ≤ 5%(W-A), ≤ 8%(W-B) | A/B ≤ 1.05, 1.08 | 1.021, 1.037, 1.036 | ✓ 지지 |
+| H-w3 p95 ≤ 10% | A/B ≤ 1.10 | 0.927, 1.009, 1.024 | ✓ 지지 |
+| H-w4 W-A·W-B UPDATE는 두 팔 모두 HOT 아님 | 팔 차이 2%p 이내 | 두 팔 모두 HOT 0%(`n_tup_hot_upd`/`n_tup_upd` = 0) | ✓ 지지 |
+| H-w4 W-C(`refund_state`만 갱신) B HOT ≥ 50%, A ≤ 1% | - | W-C 측정 0건(잠금 순번 조정으로 cell 미실행) | ✗ 미측정 |
+| H-w5 인덱스 크기: 시작 pending ≤ 400kB, claim ≤ 1MB, run 직후 각 ≤ 20MB | - | 10M 시작(비어 있는 상태) pending 57kB, claim 246kB. run 직후 claim 12.7–43.5MB, pending 6.3–19.6MB | ✓ 시작값, ✗ run 직후(최대 43.5MB) |
+
+- H-w5 run 직후 초과의 원인: VACUUM은 인덱스 page를 회수하지 않아 죽은 항목이 남고(arm A run 사이 12.7–43.5MB), bench 행이 claim-rejected 인덱스에 유입
+  - 운영 데이터에는 bench 행이 없고 정기 VACUUM이 죽은 항목을 재사용하므로 기대값은 "비어 있는 상태" 열. 예측 수정 0건, "예측과 다름"으로 기록
+- 10M 비어 있는 상태의 인덱스 크기는 EXP-178 3M(32kB, 80kB)의 3.3배 안팎
+
+### 결정
+
+- 판정 규칙 "H-w1 네 셀 모두, H-w2·w3 만족 → V39 유지"에서 W-A c=32 측정 0건이라 조건 전체 충족 불가
+  - 얻은 세 셀은 TPS ≥ 0.974, WAL ≤ 1.037, p95 ≤ 1.024로 예측 안. TPS 쌍 방향은 W-A c=8 4/5, W-B 2–3/5로 갈림(부호가 팔이 아니라 시계열 위치와 함께 변함)
+- **결정: V39 유지.** 측정된 세 셀 어디에서도 5% 초과 쓰기 비용이 재현되지 않았고, 남은 한 셀(W-A 동시성 32)은 "측정 0건"으로 기록하며 후속으로 남김(재검토 조건: W-A 동시성 32를 같은 프로토콜로 측정할 때, 또는 환불 쓰기 경로나 두 인덱스 정의를 바꿀 때)
+- W-C(HOT 손실 상한)도 미측정으로 남김. 코드 읽기 기준 그 손실은 `provider_refund_id`가 불변인 상태 전이(시드 환불의 약 2.2%)에 한정되며, 이 크기를 5% 초과로 주장할 근거 0건
 
 ## 관측 계획과 GUI 증거
 
@@ -213,6 +346,36 @@
 - Grafana 패널(Docker Grafana + Prometheus + postgres-exporter + grafana-image-renderer, 1600×720, 절대 epoch ms, 빈 구간 없음): W-A 또는 W-B 대표 run의 A/B 연속 구간에서 TPS(커밋/s), WAL 생성률(`pg_stat_wal`), 락·I/O 대기 수
 - 이미지는 `evidence` 브랜치 `pr-<N>/`에 게시하고 raw URL, sha256, 시간 창을 문서에 기록
 - 원자료(plan JSON, pgbench 로그, TSV)는 저장소 밖 보관, 커밋 0건(`experiment-artifacts.md`)
+
+## 한계
+
+- 10M은 이 호스트의 디스크 한도에서 정한 최대 규모이고, 그보다 큰 규모는 외삽(등록한 drift scan 결정 규칙의 근거는 10M 실측)
+- "cold"는 VM 게스트 page cache만 비운 상태, macOS 호스트 디스크 이미지 캐시는 대상 밖(`sudo -n true` 실패, `purge`는 암호 필요)
+  - 읽기 1회 비용이 실제 NVMe보다 낮음, H-c의 50ms 여유와 H-b의 cold 배수는 이 한계 포함
+- 6개 표만 적재(EXP-178 3M은 9개 표). 측정 질의가 읽지 않는 표를 뺐으므로 buffer는 같고 page cache 경쟁과 디스크 총량이 다름
+- 합성 데이터(판매자 r³, 구매자 r² 편중). 가장 큰 판매자 값은 상한 시나리오
+- Part 2는 5 cell 중 3 cell만 측정(W-A 동시성 8, W-B 동시성 8·32). W-A 동시성 32와 W-C는 lock 잠금 순번 조정으로 미실행
+- Part 1 10M warm 첫 블록의 시간 흔들림(60 → 18초)의 원인은 확정 못 함. 반복 블록으로 재현 조건을 남김
+- 같은 VM에 다른 에이전트 컨테이너가 상시 있었고(대기 수준, X5 기준으로 판정) VM load1은 Part 2 동시성 32에서 8–13.6
+
+## 검증
+
+- `./gradlew :atlas-application:test --tests com.atlas.payment.PaymentRecoveryIntegrationTest --tests com.atlas.ModuleBoundaryTest`: 20 tests, 실패 0건(`.omp/scripts/fullcheck.sh` 태그 `scale1231`)
+- 새 테스트 `driftScanInKeyRangeBatchesFindsTheSameDriftsAsOneBigBatch`는 `findDrifts(int)`가 없는 변경 전 코드에서 컴파일 실패(동작 실패가 아님). batch 경계 비교(batch 1,000 대 2)가 검증 대상
+- 문서 검사: `doc-style.py` 통과, `markdownlint-cli2` 0 issues, korean-noun-style `check.py` 오류 0건
+- 원자료(plan JSON, pgbench 로그, TSV)는 저장소 밖 보관(`experiment-artifacts.md`)
+
+## 결론
+
+- 고정 질의 4개는 3.3배 규모에서 buffer 1.0–1.58배로 평평(H-a 지지), cold p50 15ms 이하(H-c 지지). 부분 인덱스와 keyset 성질이 10M에서 유지
+- drift scan은 읽는 양이 선형이나 warm 시간은 초선형(H-b1 반증), cold가 warm보다 느리지 않은 회차가 절반(H-b2 반증). 30초 `statement_timeout`까지의 거리가 블록에 따라 5–20초로 줄어 판정 규칙에 따라 키 구간 batch를 적용(ADR-0163)
+- V39 부분 인덱스의 쓰기 비용은 측정된 세 cell에서 TPS −2.6%–+0.3%(A/B 0.974–1.003), WAL B/tx +2.1%–3.7%, p95 A/B 0.927–1.024로 사전 등록 상한(5%, 5·8%, 10%) 안. 유지 결정, W-A 동시성 32와 W-C는 측정 0건으로 기록
+
+## 재현
+
+- 하네스: `load-tests/db-scale/` — `load.sh`(순수 함수 시드 적재), `indexes.sh`(적재 중 보조 인덱스 정리), `measure.py`(warm/cold EXPLAIN, 저장소 문장 추출), `drift-batches.py`(A2), `write-cost/write-ab.py`(pgbench A/B), `write-cost/write-report.py`, `observe/`(Prometheus + postgres-exporter + Grafana 패널), `pev2-capture.sh`
+- 순서: 컨테이너 기동 → Flyway V1–V40 → `indexes.sh drop` → `load.sh 0 3000000` → `indexes.sh restore` → 시나리오 → `measure.py s3m warm|cold` → 같은 방법으로 10M까지 추가 → `write-cost/write-ab.py setup|run|teardown`
+- 컨테이너: `postgres:18.6`, `shared_buffers=1GB`, `work_mem=4MB`, `random_page_cost=1.1`, `track_io_timing=on`, `max_wal_size=1536MB`
 
 ## 범위 밖 결정
 
@@ -222,8 +385,3 @@
 | `order_item`, 배송, `admission_ticket` 적재 | 측정 질의가 읽지 않음, 디스크 절약 | 그 표를 읽는 질의를 측정할 때 |
 | 10M 초과 규모 | 이 호스트의 디스크 한계 | 디스크 여유 확대 시 |
 | 동기 복제·replica | 단일 노드 | 복제 구성 측정 시 |
-
-## 재현
-
-- 하네스는 `load-tests/db-scale/`(적재, 인덱스 정리, 측정 스크립트). 원자료는 저장소 밖
-- 순서: 컨테이너 기동 → Flyway V1–V40 → `indexes.sh drop` → `load.sh 0 3000000` → `indexes.sh restore` → 측정 → 같은 방법으로 목표 규모까지 추가

@@ -36,15 +36,18 @@ for (workload, clients), rs in sorted(cells.items()):
         med[arm] = {"tps": statistics.median([r["tps"] for r in a]) if a else float("nan"),
                     "p95": statistics.median([r["p95_ms"] for r in a]) if a else float("nan"),
                     "wal": statistics.median(wal) if a else float("nan")}
-        idx = {}
+        idx, idx0 = {}, {}
         for r in a:
+            for k, v in r.get("idx_start_bytes", {}).items():
+                idx0.setdefault(k, []).append(v)
             for k, v in r["idx_bytes"].items():
                 idx.setdefault(k, []).append(v)
         print(f"- arm {arm} n={len(a)}: TPS {fmt([r['tps'] for r in a])}; p95 ms {fmt([r['p95_ms'] for r in a], 2)}; "
               f"avg ms {fmt([r['lat_avg_ms'] for r in a], 2)}; WAL B/tx {fmt(wal, 0)}; FPI/tx "
               f"{fmt([r['wal_fpi'] / max(r['txns'], 1) for r in a], 3)}; txns {fmt(tx, 0)}")
         print("  HOT% " + "; ".join(f"{t} {fmt(v)}" for t, v in hot.items()) + "; idx bytes after run "
-              + "; ".join(f"{k} {fmt(v, 0)}" for k, v in sorted(idx.items())))
+              + "; ".join(f"{k} {fmt(v, 0)}" for k, v in sorted(idx.items()))
+              + "; idx bytes at run start " + "; ".join(f"{k} {fmt(v, 0)}" for k, v in sorted(idx0.items())))
     by_slot = {}
     for r in ok:
         by_slot.setdefault(r["slot"], r)
