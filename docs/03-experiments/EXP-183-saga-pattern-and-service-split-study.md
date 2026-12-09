@@ -1,0 +1,270 @@
+# EXP-183: saga 패턴 비교와 서비스 분리 후보 채점
+
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 200/s 고정 도착; checkout 2.78 sessions/s + search 30 rps`, VU `saga worker 8; k6 max 50`, S/P `S2/P2`
+- 상태: 사전 등록(측정 전). 결과 절은 측정 뒤 채움
+- 날짜: 2026-12-10
+- 관련: [#1234](https://github.com/Neo1228/ATLAS/issues/1234), [ADR-0160](../02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0059](../02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0075](../02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [EXP-137](EXP-137-statement-parallel-query-vs-writes.md), [EXP-160](EXP-160-location-cell-isolation.md), [EXP-161](EXP-161-catalog-search-redis-cache.md), [EXP-177](EXP-177-split-location-remote-e2e.md), [EXP-182](EXP-182-post-shipment-split-location-return-e2e.md)
+
+## 문제
+
+- ADR-0160은 서비스 분리를 네 조건 중 둘 이상 성립할 때만 후보로 올리도록 정했지만 조건별 판정 수치와 후보별 점수는 기록 0건
+- ADR-0075(payment in-process)의 근거는 2026-11-25 한 번의 import 계수와 EXP-050 한 조건이며, 이후 Redis(admission gate, catalog cache, load shedding), Kafka(event log relay, HA)와 용량 실험이 쌓였지만 재채점 0건
+- 돈·재고 흐름의 saga 패턴은 DB 오케스트레이션으로 구현되어 있으나 Kafka 기반 대안과 같은 장애 주입 조건의 비교 0건
+- 질문 1: 어떤 후보 경계가 ADR-0160 조건 둘 이상을 수치로 만족하는가
+- 질문 2: 현재 DB 오케스트레이션 saga를 Kafka command/reply, choreography, outbox+inbox로 바꾸면 장애 수렴, 중복 효과, 비용이 어떻게 달라지는가
+- 부정 결과("분리가 정당화되지 않는다")도 데이터가 그렇게 말하면 기록
+
+## 범위 밖
+
+- Temporal, Camunda, service mesh 등 새 플랫폼. 가정 인프라는 PostgreSQL, Redis, Kafka, Docker Compose, Grafana/Prometheus/Jaeger
+- 운영 SLO 주장, 다중 host 측정, PayPal Sandbox 지연 분포 일반화
+- 다른 에이전트의 진행 중 작업: checkout crash point 열거(CrashPointEnumeration), online migration 안전성, 변이 테스트, Idempotency 계약 차등 검증, 10M 규모·인덱스 비용. 이 연구는 해당 파일을 수정하지 않고 결과를 상호 참조만 함
+
+## 사전 등록 시점에 알고 있던 것
+
+- 문서에서 읽은 사실(측정 스크립트 실행 전)
+  - ADR-0075: 결제 모듈이 다른 도메인 모듈을 import한 횟수 0, order 5개 클래스·application 16개 클래스가 결제를 호출(2026-11-25 `95519599` 기준)
+  - `ModularDataOwnershipTest`: 도메인 모듈의 타 모듈 table 직접 읽기·쓰기를 금지. `application`은 조립 계층이라 app table 읽기 허용, 쓰기 예외 3개(`admission_ticket`, `payment_provider_reconciliation_checkpoint`, `order_inventory_webhook_outbox`)
+  - `application.yml`: Tomcat max threads 40, Hikari 풀 10, catalog cache 기본 꺼짐(`atlas.catalog.cache.enabled=false`), TTL 30s
+  - Kafka는 `order_inventory_event` relay(opt-in)에만 사용. 다른 topic 0건
+  - EXP-137: settlement statement 병렬 쿼리의 쓰기 p95 악화 0건(A/B 0.986, 0.994)
+  - EXP-108: PayPal 10s·4/s에서 스레드 40개 점유는 성립, 무관 요청 지연은 `λ×h > 40`에서만 성립
+  - EXP-161(catalog): cache off 9.9/s, p95 11.0s, drop 587, cache on 30.0/s, p95 16.3ms
+  - EXP-131: 단일 재고 row 한계 772.7/s
+- 이 연구의 측정 run, 결합 계수 스크립트 실행, saga 하네스 smoke는 사전 등록 시점에 0건
+
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S2/P2: saga 비교는 합성 단계 서비스, 간섭 측정은 실제 앱 |
+| rate | saga 하네스 200 saga/s 고정 도착 30s; 간섭 측정 checkout 2.78 sessions/s(EXP-016 비율) + 검색 30 rps(P3, EXP-161) |
+| VU/thread | saga worker 8; k6 pre-allocated 20 / max 50; 앱 Tomcat 40 threads, Hikari 10 |
+| duration | saga 하네스 run당 60s(주입 포함); 간섭 run당 60s |
+| dataset | saga 하네스 saga 수 run당 6,000(200/s×30s); 간섭 측정 100k product(D2)와 200 seller |
+| 공식 | ADR-0160 `L=λ×W`, `K=λ×fanout`, `B=ceil(peak_λ/measured_λ_per_instance×S)`; 수렴 시간 `T_conv=terminal_ts−kill_ts` |
+| 판정 | 아래 "채점 rubric"과 "판정 규칙" |
+| 한계 | 단일 노트북, n=3, saga 대안 (b)(c)(d)는 합성 단계 서비스 위의 프로토콜 수준 구현 |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
+
+## 후보 경계
+
+경계는 `config/module-table-ownership.txt`의 table 소유와 코드 패키지로 고정한다. 측정 중 경계를 바꾸지 않는다.
+
+| 후보 | 소유 table(manifest owner) | 코드 위치 | 상위 흐름(보호 대상) |
+|---|---|---|---|
+| K0 inventory-location(대조군) | location scope `inventory_location_*`, `inventory_reservation*` | `atlas-inventory-location` | checkout 예약 |
+| K1 settlement | `settlement_*`, `seller_payout_profile*`, `paypal_balance_report_*`(owner settlement) | `atlas-settlement`와 application payout 조립 | capture 확정 |
+| K2 notification+audit outbox | `account_notification_*`(owner account), `domain_audit_event`(platform) | `atlas-account` 알림, application audit 조립 | 모든 상태 전이 |
+| K3 catalog search read path | `product`, `product_*`, `seller_sku`(owner catalog) 읽기 | `atlas-catalog` 검색, `GET /api/products/search` | checkout, 재고 예약 |
+| K4 admission queue | `admission_*`, `campaign`(owner admission), Redis gate | `atlas-admission` | checkout 진입 |
+| K5 order refund/return saga | `order_refund*`, `order_return*`, `order_inventory_restock`(owner order) | `atlas-order` 환불·반품 | 환불 합계 정합성 |
+| K6 payment | `payment_*`, `paypal_webhook_retry*`(owner payment) | `atlas-payment` | checkout, 환불 |
+
+- K0은 이미 분리된 대조군. 같은 rubric이 K0에 둘 이상을 주지 못하면 rubric 자체를 무효로 보고 수정 내역을 이탈 기록에 남김
+- 후보 정의는 manifest glob의 table 집합이며 실제 table 목록은 결과 절에 스키마 쿼리 출력으로 기록
+
+## 채점 rubric (ADR-0160 네 조건의 수치 정의)
+
+### C1 데이터 소유권 분리와 transaction 공유 0건
+
+세 지표를 모두 만족해야 성립
+
+| 지표 | 정의 | 측정 | 성립 기준 |
+|---|---|---|---|
+| m1.1 | 경계를 가로지르는 FK 수 | Flyway 전 migration을 적용한 PostgreSQL 18.6의 `pg_constraint`(`contype='f'`)에서 후보 table과 후보 밖 table을 잇는 FK | 0 |
+| m1.2 | 후보 table과 후보 밖 table을 같은 transaction에서 쓰는 transaction 모양 수 | 실제 스택 e2e(checkout→authorize→capture→ship→return→refund→restock)에서 `log_statement=mod`와 `%x`로 transaction별 쓰기 table 집합을 모아 owner 집합 크기 2 이상인 서로 다른 모양을 셈. 보조로 `@Transactional` 메서드가 다른 모듈 서비스를 호출하는 정적 호출 수 | 0 |
+| m1.3 | 후보 table에 대한 후보 밖 모듈의 SQL 쓰기 지점 수(읽기는 보고만) | Java SQL literal 정적 대조(`ModularDataOwnershipTest`와 같은 정규식) | 쓰기 0 |
+
+- outbox/event 경유 값 전달은 경계 횡단 transaction 제외(값 복사이며 FK·쓰기 공유 0건)
+- 후보가 outbox row를 상위 transaction 안에서 써야 하는 경우는 m1.2로 계수
+
+### C2 장애 격리로 보호할 상위 흐름 격리
+
+m2.1 또는 m2.2 중 하나 만족 시 성립, 측정값은 모델값보다 우선
+
+| 지표 | 정의 | 성립 기준 |
+|---|---|---|
+| m2.1 | Little 점유 `L_c=λ_c×W_c`(후보의 피크 도착률 × SLO 대상 p95 service time) | `L_c ≥ 12`(Tomcat max 40의 30%. ADR-0160 payment 분리 조건의 30% 규칙) |
+| m2.2 | 측정 간섭: 후보를 피크 `λ_c`로 자극할 때 보호 대상 흐름(checkout)의 p95 상승 | 기준선 대비 +30% 이상 그리고 절대 +20ms 이상, 또는 오류·drop이 +0.1%p 이상. 쌍 n=3 중 중앙값 |
+
+- 평가 구성 두 가지
+  - (i) 기본 구성
+  - (ii) 문서화된 권장 구성(기존 레버 켜짐: catalog cache, 우선순위 load shedding)
+  -> 성립 요구는 (ii) 기준
+- modular monolith 안의 기존 레버가 같은 증상을 없애면 분리 근거 아님(ADR-0160 결정 5)
+- m2.2를 측정한 후보는 모델 m2.1이 성립해도 m2.2가 불성립이면 C2 불성립
+- 측정하지 못한 후보는 m2.1만 적용하고 `모델값`이라고 표시. 입력(`λ_c`, `W_c`)은 출처 EXP와 조건을 함께 기록
+
+### C3 배포 주기 또는 자원 프로필 상이
+
+m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성립
+
+| 지표 | 정의 | 측정 | 성립 기준 |
+|---|---|---|---|
+| m3.1 | 주당 commit 수 비 | `origin/main` HEAD 기준 최근 90일, 후보 코드·migration 경로를 건드린 commit 수 ÷ 나머지 도메인 모듈의 중앙값(주당) | ≥ 2.0 또는 ≤ 0.5 |
+| m3.2 | 독립 변경 비율 | 후보를 건드린 commit 중 다른 도메인 모듈 main 코드를 함께 건드리지 않은 비율 | ≥ 70% |
+| m3.3 | CPU 비용 편중 | 간섭 측정 mixed run의 JFR에서 후보 경로 CPU 표본 점유 ÷ 후보 요청 점유(`ρ_c`) | `ρ_c ≥ 3` 그리고 CPU 점유 ≥ 10% |
+
+- 문서·테스트만 바꾼 commit은 main 코드 commit 제외(제외 규칙은 스크립트에 고정)
+
+### C4 보상과 멱등 계약을 기존 모듈이 소유
+
+| 지표 | 정의 | 성립 기준 |
+|---|---|---|
+| m4.1 | 후보 경계를 넘는 쓰기 연산(코드 호출 지점)마다 (i) 멱등 키 (ii) 보상 또는 전진 복구 소유자 (iii) 결과 불명(UNKNOWN) 재확인 경로가 있는 비율 | 100% |
+
+- 연산 목록은 호출 지점의 file:line 인용으로 결과 절에 표로 기록. 손으로 센 항목은 `수동 점검`으로 표시
+
+## 판정 규칙 (측정 전 고정)
+
+1. 후보 점수 = 성립한 조건 수(C1~C4)
+2. **분리 구현 조건**: 대조군 K0 점수 ≥ 2, 그리고 어떤 후보 K1~K6이 점수 ≥ 2이면서 C1이 성립
+   - C1 요구는 ADR-0160 문구보다 엄격한 이 연구의 안전 게이트 G1: C1 없는 분리는 분산 transaction이 필요하고 새 플랫폼 금지 전제와 충돌
+   - 점수 ≥ 2이지만 C1이 불성립한 후보가 나오면 구현하지 않고 "ADR-0160 문구 보강"을 결정 항목으로 기록
+3. 조건을 만족한 후보가 여럿이면 점수가 높은 것, 같으면 변경 호출 지점이 적은 것 하나만 구현
+4. 구현 조건 불충족 시 구조 변경 0건
+   - 후보별 수치 재검토 트리거를 ADR에 기록
+   - 값싸고 정당하면 트리거 관측 지표 추가
+5. 측정이 사전 등록 예측과 다르면 예측을 고치지 않고 "예측 대 결과" 표에 불일치로 기록
+
+## 사전 예측 (측정 전 고정)
+
+| ID | 예측 | 확신도 |
+|---|---|---|
+| P1 | K0 대조군: C1, C2, C4 성립(점수 ≥ 3) | 높은 편 |
+| P2 | K6 payment: m1.2 > 0(같은 transaction에서 order/payment/ledger 갱신)로 C1 불성립. C2는 `4/s×10s=40` 입력으로 m2.1 성립. C3 불성립 | 중간 |
+| P3 | K1 settlement: ledger를 capture 확정 transaction 안에서 쓰므로 C1 불성립. C2 불성립(EXP-137). 점수 ≤ 1 | 중간 |
+| P4 | K2 notification+audit: audit·outbox가 상태 변경과 같은 transaction이라 m1.2 > 0, C1 불성립 | 중간 |
+| P5 | K3 catalog search: C1 성립(읽기 전용). C2는 기본 구성(cache off)에서 m2.2 성립, 권장 구성(cache on)에서 불성립. 권장 구성 점수 ≤ 1 | 중간 |
+| P6 | K4 admission, K5 refund saga: C1 불성립(checkout·환불 transaction이 같은 DB 행을 갱신) | 중간 |
+| P7 | 종합: 구현 조건을 만족하는 후보 0개 → 구조 변경 없이 ADR 기록. 대안 가설 H_alt: K3가 권장 구성에서도 점수 ≥ 2 | 65% / 35% |
+
+## saga 패턴 비교 설계
+
+### 현재 패턴 문서화 (코드 읽기)
+
+- 흐름 둘: M(checkout→reservation→authorize→capture→ledger), R(return→refund→ledger reverse→restock)
+- 단계마다 현재 구현(DB 오케스트레이션, lease claim worker, outbox/event log), 보상, 멱등 키, 순서 가정을 file:line과 함께 결과 절에 표로 기록. 기존 ADR-0160 "Saga 경계" 표의 네 칸(로컬 transaction, provider call, 보상, 복구)을 모두 채움
+
+### 비교 대상 패턴
+
+| 패턴 | 상태 저장 | 단계 호출 | 이중 쓰기 방어 | 소비자 중복 방어 |
+|---|---|---|---|---|
+| (a) DB 오케스트레이션 | 오케스트레이터 DB row(상태, lease, attempt) | 워커가 `FOR UPDATE SKIP LOCKED`로 claim 후 단계 서비스 직접 호출 | 불필요(broker 미사용) | 단계 효과의 자연 키 UNIQUE |
+| (b) Kafka command/reply 오케스트레이션(단순) | 오케스트레이터 DB row | command/reply topic. commit 뒤 직접 produce, 타임아웃 sweeper가 재전송 | 방어 0건(commit과 produce 사이 유실 허용) | 단계 효과의 자연 키 UNIQUE |
+| (c) choreography(Kafka event log + 멱등 소비자) | 중앙 상태 0건, 서비스별 상태 | 서비스가 이전 이벤트를 구독해 자기 단계 수행, 다음 이벤트 발행 | 서비스별 outbox + relay(ADR-0067 방식) | 효과 자연 키 UNIQUE, inbox 없음, 효과 뒤 offset commit |
+| (d) outbox + inbox 오케스트레이션 | 오케스트레이터 DB row | command/reply topic | 오케스트레이터와 서비스 양쪽 outbox + relay | 양쪽 inbox(`processed_message`) 선행 중복 제거 + 효과 UNIQUE |
+
+### 합성 saga와 단계 서비스
+
+- 단계 서비스 3개, 각자 별도 PostgreSQL database: location(예약, 보상=release tombstone), payment(provider 중복, 멱등 키=`saga_id`, 보상=refund), ledger(journal, UNIQUE `(saga_id, kind)`)
+- provider 이중 서비스는 호출마다 지정 지연을 주고 멱등 키로 같은 응답을 재생. 거절 비율 5%(보상 경로를 일정하게 통과)
+- 효과 장부(`effect_log`): 각 서비스의 실제 효과를 append-only 행으로 기록, 중복 효과 계수에 사용
+- 완료 상태 = `COMPLETED`(예약 1, capture 1, ledger 1) 또는 `COMPENSATED`(예약 순 0, capture 순 0, ledger 0 또는 역분개)
+- 금전 불변식: 모든 saga가 위 둘 중 하나로 끝나고 효과 중복 0
+
+### 장애 주입 지점 (패턴마다 같은 지점)
+
+CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점을 재사용하고 이 표를 대응표로 교체(이탈 기록), 아니면 아래 지점을 직접 열거
+
+| ID | 주입 | 의미 |
+|---|---|---|
+| X1 | 오케스트레이터(또는 다음 단계 소비자)가 상태 commit 뒤 다음 단계 발송 전에 SIGKILL | commit 뒤 발송 유실 |
+| X2 | 단계 서비스가 효과 commit 뒤 응답·reply 전에 SIGKILL | 응답 유실, 재시도 |
+| X3 | provider capture 성공 뒤 로컬 기록 전 SIGKILL | UNKNOWN, 중복 capture 위험 |
+| X4 | capture 기록 뒤 ledger 단계 발송 전 SIGKILL | pivot 이후 전진 복구 |
+| X5 | ledger 효과 뒤 saga 종료 표시 전 SIGKILL | 종료 표시 유실 |
+| X6 | 모든 command/event 2회 전달(중복 전달) | 소비자 멱등 |
+| X7 | 한 saga의 단계 reply/event를 같은 파티션 순서와 다르게 지연(역전) | 순서 가정 |
+| X8 | Kafka broker `docker pause` 20s | broker 장애 |
+| X9 | 오케스트레이터 DB `docker pause` 10s | 상태 저장소 장애 |
+| X10 | provider 응답 지연 > timeout(결과 불명) | UNKNOWN 재확인 |
+
+- X1~X5: 프로세스 kill, 고정 지연 2s 뒤 재시작, run당 한 지점. 주입 시점 in-flight saga는 약 200/s × 평균 지연
+- (a)는 broker 미사용이라 X6~X8을 `N/A`로 표시, 0 계수 0건
+- 반복: 패턴 4 × 지점 10(해당 칸) × n=3, 순서 무작위(시드 고정, 시드 기록)
+
+### 지표
+
+| 지표 | 정의 |
+|---|---|
+| T_conv p50, p95 | 주입 시각 이후 비종료였던 saga의 `terminal_ts − kill_ts` 분포 |
+| 중복 효과 수 | `effect_log`에서 saga 한 건당 같은 (단계, kind) 효과가 2회 이상인 saga 수와 초과 효과 건수 |
+| stuck | 주입 후 120s에 비종료인 saga 수 |
+| 불일치 | 불변식 위반 saga 수(예: capture 1, 예약 release, 환불 없음) |
+| 평시 지연 | 주입 없는 run의 saga 완료 지연 p50/p95/p99, 처리량 |
+| 메시지·바이트 | saga당 Kafka 메시지 수와 value bytes, `K=λ×fanout`, 파티션 수식 `ceil(bytes/s ÷ 목표)` |
+| DB 비용 | saga당 DB statement 수와 transaction 수(서비스 합계) |
+| 운영 구성 요소 | 상시 구성 요소 수(broker, relay, sweeper, 오케스트레이터)와 SPOF별 저하·실패(Kafka, Redis, DB) |
+
+### 가설과 반증 기준
+
+| 가설 | 반증 기준 |
+|---|---|
+| S1 (a)는 모든 주입 지점에서 중복 0, stuck 0, 불일치 0이고 `T_conv p95 ≤ 재시작 2s + lease 5s + poll 0.5s + 여유 2s = 9.5s` | 어느 지점이든 위반 |
+| S2 (b)는 X1에서 command 유실로 stuck이 발생하고 sweeper 타임아웃(10s)에서야 수렴(`T_conv p50 ≥ 10s`) | X1 stuck 0이고 `T_conv p50 < 10s` |
+| S3 (c)는 X7(역전)에서 불일치가 1건 이상(순서를 `aggregate_version`으로 거르지 않는 소비자) | X7 불일치 0 |
+| S4 (d)는 모든 지점 중복 0, stuck 0, 불일치 0. 평시 DB statement가 (a)의 1.4배 이상 | 위반 또는 1.4배 미만 |
+| S5 평시 지연 p50은 (a)가 (b), (c), (d)의 0.5배 이하(broker 왕복 없음) | 0.5배 초과 |
+| S6 X8(broker 장애)에서 (a)는 영향 0, (b)(c)(d)는 20s 동안 진행 0건이고 복구 뒤 전부 수렴 | (a) 영향 있음 또는 (b)(c)(d) 복구 뒤 stuck |
+
+### 패턴 변경 판정 규칙 (측정 전 고정)
+
+- 현재 패턴 (a)를 유지하는 것이 기본
+- 아래 중 하나가 성립하면 해당 경계에서 대안으로 바꾸는 근거로 인정
+  1. (a)가 어느 주입 지점에서 중복, stuck, 불일치 > 0이고 같은 지점에서 대안은 0
+  2. 대안이 `T_conv p95`를 (a) 대비 50% 이상 줄이면서 중복, stuck, 불일치 0
+  3. 한 경계의 소비자(fanout)가 3개 이상이라 DB polling 비용이 `K=λ×fanout` 계산상 broker 비용보다 큼(ADR-0067 재검토 조건)
+- 위 규칙은 K로 산출한 값과 측정 값을 모두 표에 적은 뒤 적용
+
+## 간섭 측정 설계 (C2 m2.2, C3 m3.3)
+
+- 목적: K3 catalog search와 K1 settlement 읽기가 같은 JVM·DB pool을 쓰는 checkout을 느리게 하는가
+- 스택: `load-tests/evidence/stack.sh`의 app+PostgreSQL+Redis(권장 구성용), 100k product 시드(`load-tests/catalog-search/product-search-scale.sql`), `VACUUM ANALYZE`
+- 보호 대상 흐름: `load-tests/buyer-checkout.js`(`PAYMENT_MODE=checkout-only`)의 checkout. 보호 지표는 checkout p95와 오류율
+- 팔
+
+| 팔 | 자극 | 구성 |
+|---|---|---|
+| A0 | checkout만 | 기본 |
+| A1 | + 검색 30 rps(P3 모양) | 기본(cache off) |
+| A2 | + 검색 30 rps | 권장(cache on, TTL 30s) |
+| A3 | + settlement statement·ledger 읽기 | 기본 |
+
+- 팔마다 n=3, 블록(반복)마다 팔 순서 무작위, 팔당 60s, 앞 10s는 warm-up 제외
+- 같은 run에서 JFR 실행 표본을 모듈 패키지(`com.atlas.<module>`의 가장 깊은 도메인 프레임)로 귀속해 m3.3 입력으로 사용
+- 위생
+  - `.omp/scripts/measure-lock.sh` 짧은 획득 반복
+  - VM `load1 < 4`, host `load1 < 12`일 때만 시작, 시작·종료 값 기록
+  - aiops 컨테이너 기동 0건
+  - 기준 초과 run은 `오염` 표시, 결론 제외, 표에는 유지
+
+## 결합 측정 방법
+
+- 정적 결합: `scripts/coupling-audit.py`(표준 라이브러리만). 모듈 쌍별 import 수와 fan-in/out, 타 모듈 클래스 호출을 포함하는 `@Transactional` 메서드, 타 모듈 table SQL 지점
+- 스키마: 전 migration 적용 DB에서 FK, owner 대조
+- 실행 중 transaction: 실제 스택 e2e(`load-tests/split-location-e2e`)에 `log_statement=mod`, `log_line_prefix`에 `%x`와 `%p` 포함, transaction별 쓰기 table 집합
+- 쓰기 비율: transaction 모양별 table 쓰기 건수/요청 × 트래픽 가정의 요청 rate
+- 배포 주기 proxy: `git log --since=90.days origin/main` 경로별 commit 수
+- 원자료는 저장소 밖(`/tmp`)에 두고 집계 표는 이 문서에 옮김(experiment-artifacts 규칙). 스크립트 `scripts/coupling-audit.py`와 saga 하네스 `load-tests/saga-patterns/`는 재사용 하네스라 저장소에 올림
+
+## 구현 분기 (판정 규칙 2에 해당할 때만)
+
+- inventory-location 패턴을 따라 별도 bootable runtime과 별도 database, 기존 HTTP 계약 또는 Kafka event log와 outbox+inbox, 멱등 키, fencing
+- 기본 경로는 monolith, 분리는 opt-in. ArchUnit/`ModuleBoundaryTest`, 실제 PostgreSQL 통합 테스트
+- 같은 시나리오로 monolith와 분리를 비교(p50/p95/p99, 처리량, 분리 서비스 정지/지연, 중복 전달, 역전, broker 장애), n≥3 무작위, measure-lock
+
+## 관측 계획과 GUI 증거
+
+- 실제 Grafana 패널(공식 grafana-image-renderer, 1600×720)과 Jaeger trace, 증거는 `evidence` 브랜치 `pr-<N>/`에 게시하고 raw URL, sha256, 시간 범위를 이 문서와 PR 본문에 기록
+- 구현 0건이면 saga 장애·수렴 시나리오(실제 스택 run)를 같은 방식으로 캡처, HTML 표와 테스트 코드 화면 사용 0건
+- JFR/flamegraph는 CPU 질문이 생길 때(m3.3)만
+
+## 조건 변경 기록 (측정 중)
+
+없음. 측정 중 바뀐 조건은 이 절에 시각과 이유를 추가하고 위 표는 고치지 않는다.
+
+## 결과
+
+측정 뒤 채움
