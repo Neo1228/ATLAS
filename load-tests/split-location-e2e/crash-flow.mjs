@@ -8,6 +8,7 @@
 // 재기동한 앱의 복구 worker 가 같은 request ID·restock key 로 수렴시키는지, 이중 capture·환불·restock 이 0인지 확인한다.
 // 자격 증명·토큰·승인 URL·PayPal 식별자는 출력하거나 결과 파일에 남기지 않는다.
 import { spawn, execFileSync } from 'node:child_process';
+import net from 'node:net';
 import { openSync, writeFileSync, mkdirSync } from 'node:fs';
 import {
   sleep, ROOT, BASE, PRIVATE, LOC, EXPECT_A, EXPECT_B, BUY_QTY, UNIT_PRICE_WON, RUN, SETTLE_WAIT_MS, RESULTS_DIR,
@@ -15,7 +16,39 @@ import {
   workflowState, refundRows, restockRows, locationRestockLedger, ledger, placePaidSplitOrder, refundOperations,
 } from './stack.mjs';
 
+
+// PayPal capture용 TLS passthrough relay. handshake와 요청은 그대로 흘려보내 capture가 실제로 만들어지게 하고,
+// 그 뒤 서버→클라이언트 바이트를 붙잡아 "PayPal은 처리했고 앱은 응답을 저장하기 전"을 만든다.
+function startCaptureRelay(port) {
+  const state = { holding: false, clientBytes: 0, buffered: [], clients: new Set() };
+  const server = net.createServer((client) => {
+    const upstream = net.connect(443, 'api-m.sandbox.paypal.com');
+    state.clients.add({ client, upstream });
+    client.on('data', (chunk) => { state.clientBytes += chunk.length; upstream.write(chunk); });
+    upstream.on('data', (chunk) => {
+      // handshake 응답은 그대로 흘려보낸다. 클라이언트가 요청을 보낸 뒤의 응답만 붙잡는다.
+      if (!state.holding && state.clientBytes > 1500) { state.holding = true; }
+      if (state.holding) { state.buffered.push({ client, chunk }); return; }
+      client.write(chunk);
+    });
+    const close = () => { client.destroy(); upstream.destroy(); };
+    client.on('error', close); upstream.on('error', close);
+    client.on('close', () => upstream.destroy()); upstream.on('close', () => client.destroy());
+  });
+  server.listen(port, '127.0.0.1');
+  return {
+    hold() { state.holding = true; state.clientBytes = 0; state.buffered = []; },
+    release() {
+      state.holding = false;
+      for (const { client, chunk } of state.buffered) { try { client.write(chunk); } catch { /* 이미 닫힌 연결 */ } }
+      state.buffered = [];
+    },
+    close() { for (const { client, upstream } of state.clients) { client.destroy(); upstream.destroy(); } server.close(); },
+  };
+}
+
 const TOXI = process.env.TOXI_API_URL;
+const CAPTURE_RELAY = startCaptureRelay(Number(process.env.CAPTURE_RELAY_PORT || 19484));
 let appPid = Number(process.env.APP_PID);
 if (!TOXI || !appPid) throw new Error('TOXI_API_URL 과 APP_PID 가 필요하다(run-local.sh CRASH_FLOW=1)');
 const HOLD_MS = 90_000;
@@ -116,7 +149,7 @@ async function k1() {
   const approvalUrl = submit.json?.paymentApprovalUrl;
   check('K1.0', '결제 제출이 승인 URL 을 반환', [200, true], [submit.status, Boolean(approvalUrl)]);
   const returnPath = await session.approve(approvalUrl);
-  await hold('paypal-capture', 'downstream', 'bandwidth');
+  CAPTURE_RELAY.hold();
   mark('k1-capture-held');
   const returning = api('GET', returnPath, { timeoutMs: HOLD_MS + 30_000 }); // 앱이 capture 응답을 기다리며 묶인다. 기다리지 않는다.
   returning.catch(() => {});
@@ -132,7 +165,7 @@ async function k1() {
 
   mark('k1-kill');
   const times = await killAndRestart('K1 capture 응답 유실 중 kill -9');
-  await release('paypal-capture', 'downstream');
+  CAPTURE_RELAY.release();
   mark('k1-restarted');
   const state = await waitFor('k1-converged', async () => ({ checkout: checkoutState(checkoutId), attempt: attemptRow(checkoutId)[0], jobs: jobStatuses(checkoutId) }),
     (s) => s.checkout === 'PAID' && s.jobs === 'APPLY/COMPLETED', CONVERGE_MS);
@@ -240,6 +273,7 @@ try {
   mkdirSync(RESULTS_DIR, { recursive: true });
   writeFileSync(`${RESULTS_DIR}/summary.json`, JSON.stringify({ run: RUN, error: error.message, timeline, results, checks }, null, 2));
 } finally {
+  CAPTURE_RELAY.close();
   await closeBrowser();
 }
 process.exit(exitCode);

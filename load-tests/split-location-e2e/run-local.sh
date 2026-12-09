@@ -153,10 +153,11 @@ if [[ $crash_flow == 1 ]]; then
     # PayPal 은 JVM hosts 파일로 loopback Toxiproxy 에 고정한다(TLS SNI·인증서 검증은 실제 Sandbox 호스트명 그대로).
     # capture 만 따로 붙잡으려고 capture 전용 base URL 을 쓴다. location A 호출도 Toxiproxy 를 거친다.
     export TOXI_API_PORT=${TOXI_API_PORT:-19480} TOXI_PAYPAL_PORT=${TOXI_PAYPAL_PORT:-19481}
-    export TOXI_CAPTURE_PORT=${TOXI_CAPTURE_PORT:-19482} TOXI_LOCATION_A_PORT=${TOXI_LOCATION_A_PORT:-19483}
+    export CAPTURE_RELAY_PORT=${CAPTURE_RELAY_PORT:-19484} TOXI_LOCATION_A_PORT=${TOXI_LOCATION_A_PORT:-19483}
     printf '127.0.0.1 api-m.sandbox.paypal.com\n' > "$private/hosts"
     export DIRECT_PAYPAL=NO TOXI_PROXY_PORT="$TOXI_PAYPAL_PORT"
-    export ATLAS_PAYPAL_CAPTURE_BASE_URL="https://api-m.sandbox.paypal.com:$TOXI_CAPTURE_PORT"
+    # capture는 TLS passthrough relay(crash-flow.mjs)를 거친다. handshake는 통과시키고 응답만 붙잡으려면 proxy toxic으로는 안 된다.
+    export ATLAS_PAYPAL_CAPTURE_BASE_URL="https://api-m.sandbox.paypal.com:$CAPTURE_RELAY_PORT"
     export TOXI_API_URL="http://127.0.0.1:$TOXI_API_PORT"
     location_a_url="http://127.0.0.1:$TOXI_LOCATION_A_PORT"
     # 응답을 붙잡는 동안 앱이 읽기 timeout 으로 먼저 포기하지 않게 location 읽기 제한을 늘린다.
@@ -175,7 +176,6 @@ if [[ $crash_flow == 1 ]]; then
             -d "{\"name\":\"$1\",\"listen\":\"0.0.0.0:$2\",\"upstream\":\"$3\",\"enabled\":true}" >/dev/null
     }
     create_proxy paypal-sandbox 18481 api-m.sandbox.paypal.com:443
-    create_proxy paypal-capture 18482 api-m.sandbox.paypal.com:443
     create_proxy location-a 18483 inventory-location-a:8090
 fi
 bash "$real/start-app.sh" > "$private/application.log" 2>&1 &

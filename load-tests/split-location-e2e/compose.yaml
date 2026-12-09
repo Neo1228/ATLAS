@@ -42,7 +42,6 @@ services:
     ports:
       - "127.0.0.1:${TOXI_API_PORT:-19480}:8474"
       - "127.0.0.1:${TOXI_PAYPAL_PORT:-19481}:18481"
-      - "127.0.0.1:${TOXI_CAPTURE_PORT:-19482}:18482"
       - "127.0.0.1:${TOXI_LOCATION_A_PORT:-19483}:18483"
 
   # EVIDENCE=1: 앱 DB의 복구 큐 상태를 앱과 별개로 센다(grafana/crash-queries.yml). 앱 JVM 이 죽어도 지표가 끊기지 않는다.
