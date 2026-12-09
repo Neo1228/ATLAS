@@ -47,3 +47,14 @@ load-tests/profiling/capture-flamegraph.sh \
 - 동시에 두 asprof event 적용 0건
 - 프로파일 부하: 측정 부하와 같은 창, 별도 합성 workload 0건
 - 샘플 수 부족: 결론 대신 재실행
+
+## Stack 분리
+
+```sh
+python3 load-tests/profiling/allocation-summary.py "$OUT/rate-300/app.jfr"
+python3 load-tests/profiling/allocation-stacks.py "$OUT/rate-300/app.jfr"
+```
+
+- `allocation-summary.py`: class·thread별 weighted MB
+- `allocation-stacks.py`: thread prefix별 allocation stack과 sample 수
+- JFR은 `--stack-depth 64`로 읽기
