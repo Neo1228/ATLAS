@@ -718,7 +718,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percent",
-          "min": 0,
+          "min": 85,
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 10,
