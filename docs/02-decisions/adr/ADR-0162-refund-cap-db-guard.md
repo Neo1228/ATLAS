@@ -53,7 +53,7 @@
 - 환불 경로의 쓰기 TPS가 단일 `payment_attempt` 행 대기로 병목이 될 때(조건부 UPDATE 재검토)
 - 환불 합계 정의가 바뀔 때(함수, 저장소, 점검 파일 동시 변경)
 
-## 부록: 가드 거절의 응답 계약 (2026-12-09, Issue #1227)
+## 부록: 가드 거절의 응답 계약
 
 ### 부록 문제
 
@@ -79,7 +79,7 @@
 
 ### 부록 결정
 
-1. `GlobalExceptionHandler`가 `SQLSTATE 23000`이고 메시지에 `payment_refund_exceeds_capture`가 있는 무결성 위반을 HTTP 409 + `code: REFUND_EXCEEDS_CAPTURE`로 응답(기존 `SEPARATION_OF_DUTIES` 처리와 같은 방식, 새 클래스 0건). 다른 무결성 위반은 500 유지
+1. `GlobalExceptionHandler`가 `SQLSTATE 23000`과 표식 `payment_refund_exceeds_capture`를 가진 무결성 위반을 HTTP 409 + `code: REFUND_EXCEEDS_CAPTURE`로 응답(`SEPARATION_OF_DUTIES`와 같은 방식, 새 클래스 0건, 다른 무결성 위반은 500 유지)
 2. ERROR 로그에 가드 메시지(attempt id, 합계)를 남기고 counter `atlas.payment.refund.cap.guard.violations`(Prometheus `atlas_payment_refund_cap_guard_violations_total`)를 증가
 3. 알림 `AtlasRefundCapGuardTriggered`(10분 증가량 > 0, severity page, `observability/alerts.yml`)
 4. 정상 흐름에서 0이어야 하므로 이 counter가 0을 넘으면 사고로 취급: ERROR 로그의 attempt id로 `ledger-audit.sql`의 `PAYMENT_REFUND_EXCEEDS_CAPTURE`와 앱 잠금 경로를 점검
