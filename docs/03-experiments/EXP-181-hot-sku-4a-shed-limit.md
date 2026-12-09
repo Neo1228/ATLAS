@@ -112,13 +112,13 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 - dropped: k6가 시작하지 못한 iteration(`dropped_iterations`)
 - `good_rate = good / (good + bad + dropped)`. 원 기준 EXP-156 4개(완료 ≥ 1,900/s, dropped ≤ 1%, p95 ≤ 300ms, p99 ≤ 1s)와 재고 불변식은 **완화 없이** 함께 보고
 - 측정 `W_a`: k6 `admitted.avg`(클라이언트 관측 지연, 서버 점유 시간의 상한). 필터 내부 점유 시간은 아래 `L_obs`, `W`로 따로 보고
-- 503 분해: 앱 지표 `atlas_http_load_shedding_requests_total{result="shed",priority=…}`의 run 전후 차이(필터 판정 건수), 필터 점유 시간 `atlas_http_load_shedding_duration_seconds_{sum,count}`의 차이로 `L_obs = Δsum/Δt`와 `W = Δsum/Δcount`
+- 503 분해: 앱 지표 `atlas_http_load_shedding_requests_total{result="shed",priority=…}`의 run 전후 차이(필터 판정 건수), 필터 점유 시간 `atlas_http_load_shedding_duration_seconds_{sum,count}`의 run 전후 차이에서 `L_obs = Δsum/Δt`, `W = Δsum/Δcount` 계산
 
 ## 팔
 
 - 공통 구성(EXP-180 A 대조 팔과 같음): `GATE=redis RATES=2000 DURATION=60s SKUS=1 GENERATORS=1 K6_CPUS=1 MAX_VUS=3000 POLL=0`, 앱 1대 3 CPU/2g, Tomcat 40 threads, accept-count 100, Hikari 10, 같은 jar와 이미지
 - 한도 합계는 항상 40(= Tomcat threads)으로 유지해 기동 검사와 ADR-0157 불변식 준수
-  - critical을 올린 만큼 나머지 클래스를 줄임
+  - critical 증가분만큼 나머지 클래스 한도 감소
   - 4a workload는 critical 이외 트래픽 0건이라 재분배가 측정을 바꾸지 않는 것으로 가정, 재분배의 비용은 P4가 따로 확인
 
 | 팔 | critical | high | normal | low | background | 합계 | 질문 |
