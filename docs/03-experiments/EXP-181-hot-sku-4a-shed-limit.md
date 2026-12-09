@@ -217,3 +217,18 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
   - 채택 기준 1~5는 **조건 B의 n=3**으로 판정. 조건 A는 같은 한도가 외부 부하에서도 A8보다 나쁘지 않은지 보는 보조 정보(채택 조건 아님)
   - 오염 규칙(시작 load1 ≥ 6, 끝 load1 > 12, 다른 `atlasexp` 스택, k6 CPU 최대 ≥ 95%, 요약 부재)으로 폐기된 run은 같은 팔을 다시 실행. 재실행은 한 번에 팔당 부족분만
 - 조건 A 중 재실행 중단 1건: `r1-B16-1`은 run 도중 aiops가 정지되어 조건이 섞이므로 폐기
+
+## 사전 등록 이탈: 대기·폐기 기준의 load1 (2차 측정 블록 3 시작 전)
+
+| 항목 | 사전 등록 | 이탈 후 |
+|---|---|---|
+| 시작 대기 | host load1 < 6 | VM load1 < 4 이고 host load1 < 12 |
+| 폐기(끝 load1) | host load1 > 12 | VM load1 > 8 또는 host load1 > 12 |
+| 폐기(시작 load1) | host load1 ≥ 6 | VM load1 ≥ 4 또는 host load1 ≥ 12 |
+
+- 사유: aiops 컨테이너 정지(0개) 뒤에도 macOS host load1이 9~10으로 유지. 원인은 사용자 GUI 앱(Aside Helper, tty7-app 등)이고 측정 대상은 Colima VM 안의 스택. 같은 시점 `colima ssh -- cat /proc/loadavg`는 1분 평균 0.05
+- 이탈 시점: 2차 측정 10 run 완료 뒤(블록 1, 2) 블록 3의 첫 run 시작 전. 그 run은 아직 시작하지 않은 상태에서 구동기를 교체
+- 이탈 전 run(2차의 블록 1, 2와 1차 전부): VM load1 기록 0건(측정 당시 수집 안 함). host load1 시작/끝만 있음
+- 이탈 후 run: host와 VM load1 시작/끝을 모두 기록하고 표에 `게이트` 열로 구분
+- 팔, 예측, 채택 기준, 판정 규칙, k6 CPU ≥ 95% 폐기 규칙 변경 0건. 대기와 폐기의 load1 기준만 변경
+- 한계: VM load1은 VM 안 CPU 경합(앱·k6·DB·cAdvisor)을 측정하지만 macOS host와 Virtualization.framework가 쓰는 CPU는 VM load1에 나타나지 않는다. host 쪽 경합은 host load1(< 12)로만 제한
