@@ -250,7 +250,9 @@ snapshot() {
       curl -fsS --max-time 2 "$u/actuator/prometheus" 2>/dev/null \
         | awk -v inst="$i" '/^hikaricp_connections_timeout_total/ && inst == 0 {print "hikari_timeout_total|" $NF}
              /^atlas_order_admission_gate_total/ { r = $0; sub(/.*result="/, "", r); sub(/".*/, "", r); print "gate|" inst "|" r "|" $NF }
-             /^atlas_order_admission_gate_fail_open_total/ { r = $0; sub(/.*reason="/, "", r); sub(/".*/, "", r); print "fail_open|" inst "|" r "|" $NF }'
+             /^atlas_order_admission_gate_fail_open_total/ { r = $0; sub(/.*reason="/, "", r); sub(/".*/, "", r); print "fail_open|" inst "|" r "|" $NF }
+             /^atlas_http_load_shedding_requests/ { r = $0; sub(/.*result="/, "", r); sub(/".*/, "", r); p = $0; sub(/.*priority="/, "", p); sub(/".*/, "", p); print "load_shedding|" inst "|" p "|" r "|" $NF }
+             /^atlas_http_load_shedding_(in_flight|limit)/ { print "load_shedding_" $1 "|" inst "|" $NF }'
       i=$((i + 1))
     done
   } > "$file"
@@ -303,7 +305,7 @@ sample_loop() {
   while [[ -e "$flag" ]]; do
     ts="$(python3 -c 'import time; print(int(time.time()))')"
     curl -fsS --max-time 2 "$mgmt_url/actuator/prometheus" 2>/dev/null \
-      | awk -v ts="$ts" '/^(hikaricp_connections_(pending|active|max|idle|timeout_total)|process_cpu_usage|system_cpu_usage|tomcat_threads_busy_threads|jvm_threads_live_threads|atlas_order_admission_gate(_fail_open)?_total)[ {]/ {print ts, $0}' \
+      | awk -v ts="$ts" '/^(hikaricp_connections_(pending|active|max|idle|timeout_total)|process_cpu_usage|system_cpu_usage|tomcat_threads_busy_threads|jvm_threads_live_threads|atlas_order_admission_gate(_fail_open)?_total|atlas_http_load_shedding_(requests|in_flight|limit))[ {]/ {print ts, $0}' \
       >> "$dir/actuator.log" || true
     # shellcheck disable=SC2046
     docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' \
