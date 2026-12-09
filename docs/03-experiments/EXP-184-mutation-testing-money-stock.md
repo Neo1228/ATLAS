@@ -200,3 +200,39 @@ mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 �
 
 - P1c의 가정("전용 단위 시험이 있으면 핵심 순수 클래스는 80% 이상")은 기각. 전용 시험이 있는 M1, M2, M4, M5가 44.7~68.0%
 - 같은 데이터에서 눈에 띄는 점(사전 등록 밖 관찰): M2 `OrderItem`에는 환불 합 = 줄 합계를 12 × 5종 × 모든 할인 전수 검사(10만 건 이상)하는 시험이 있는데도 63.2%. 전수 시험의 보호 대상은 `refundAmountWon` 산술이고, 생존 21개는 생성자·인자 가드 18개와 getter 3개(산술 줄 생존 0건)
+
+### 표 2. 핵심 클래스(M1~M5, S1) 시험 보강 전후
+
+핵심 6개의 보강 시험은 1회만 추가했고 그 뒤 핵심 시험은 변경 0건. 아래 점수는 전부 같은 시험 집합의 값.
+
+| 코드 | 대상 | 전 mutant | 전 점수 | 후 mutant | 후 점수 | 남은 생존 | 동치 판정 | 동치 제외 점수 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| M1 | FxConversionService | 25 | 68.0% | 25 | 100.0% | 0 | 0 | 100.0% |
+| M2 | OrderItem | 57 | 63.2% | 57 | 87.7% | 7 | 6 | 98.0% |
+| M3 | allocateCouponDiscount (메서드) | 20 | 0.0% | 20 | 90.0% | 2 | 2 | 100.0% |
+| M4 | SettlementPolicy | 37 | 62.2% | 37 | 89.2% | 4 | 4 | 100.0% |
+| M5 | PayoutFxServiceImpl | 38 | 44.7% | 38 | 86.8% | 5 | 5 | 100.0% |
+| S1 | LocationAllocationPolicy | 26 | 88.5% | 26 | 100.0% | 0 | 0 | 100.0% |
+
+- 전 점수는 표 1 값. 후 점수는 `config/pitest/run.sh`로 재측정한 `mutations.xml` 값
+- M2의 동치 제외 점수 98.0% = 50 / (50 + 1). 남은 1개는 getter(`productName`)로, getter는 시험 대상이 아니라는 AGENTS.md 기준에 따라 미추가
+
+### 표 3. 핵심 클래스 생존자 분류와 근거
+
+동치 판정은 "어떤 입력에서도 관찰 가능한 동작(결과, 예외 종류)이 같음"을 대수 논증과 수치 확인으로 보인 것만. 메시지 문자열만 다른 경우는 동치로 셈(메시지를 단정하면 구현 결합).
+
+| mutant 위치 | 개수 | 분류 | 근거 |
+|---|---:|---|---|
+| OrderItem:58 `quantity <= 0 \|\| unitPriceWon <= 0` 경계·조건 제거 | 4 | 동치(중복 가드) | 수량 또는 단가가 0 이하이면 줄 총액 ≤ 0이라 바로 아래 `couponDiscountWon >= grossAmountWon`이 같은 `IllegalArgumentException`을 던짐 |
+| OrderItem:62 `couponDiscountWon >= grossAmountWon` 경계·조건 제거 | 2 | 동치(중복 가드) | 할인 ≥ 줄 총액이면 `ceil(할인/수량) ≥ 단가`라 65~67행의 단위 환불 가드가 같은 예외를 던짐 |
+| OrderItem:85 `productName()` 빈 문자열 반환 | 1 | getter | 시험 미추가 대상(AGENTS.md) |
+| CartCheckoutServiceImpl:537 `discountAmountWon >= subtotalWon` 경계·조건 제거 | 2 | 동치(도달 불가 + 중복 가드) | 호출부(430행)가 할인 ≥ 대상 소계를 먼저 거절하고, 설령 들어와도 569행 단위 환불 가드가 `OrderException`(INVALID_REQUEST)을 던짐 |
+| SettlementPolicy:30, :33 `rateBps > 10_000` 조건 제거 | 2 | 동치(중복 가드) | 개별 요율 > 10,000 bps이면 다른 요율 ≥ 0이라 37행 합계 가드가 같은 예외를 던짐. 음수 쪽(`< 0`)은 시험으로 사살 |
+| SettlementPolicy:66 `seller < 0` 조건 제거 | 1 | 동치(도달 불가) | 내림 두 번의 합은 `gross × (fee+reserve)/10,000 ≤ gross`. 요율 격자 `fee 0~10,000 × reserve 0~(10,000−fee) × gross 7종`에서 위반 0건 |
+| SettlementPolicy:74 `rateBps == 0` 단축 제거 | 1 | 동치(최적화) | 요율 0이면 BigDecimal 곱·나눗셈도 0 |
+| PayoutFxServiceImpl:18 `amountWon <= 0` 경계·조건 제거 | 2 | 동치(중복 가드) | 0원 입력은 `usdCents = 0`으로 26행에서 같은 예외 |
+| PayoutFxServiceImpl:26 `usdCents <= 0` 경계·조건 제거 | 2 | 동치(도달 불가) | 18행을 통과한 양수 입력의 `ceil(원 × 100 / 환율) ≥ 1`. 환율 47종 × 금액 3,300종(총 155,053건)에서 `usdCents ≤ 0` 0건 |
+| PayoutFxServiceImpl:29 `roundingExpenseWon < 0` 조건 제거 | 1 | 동치(도달 불가) | `usdCents ≥ 원 × 100 / 환율`이라 `ceil(usdCents × 환율 / 100) ≥ 원`. 같은 155,053건에서 음수 0건 |
+
+- 동치로 판정한 mutant 17개 전부가 **방어 코드**(도달 불가이거나 다른 가드와 중복). 이 가드들은 정책·입력 검증이 깨질 때를 대비한 이중 장치이며 결함이 아님. 삭제는 이 PR 범위 밖(mutation 점수를 위한 코드 삭제 0건)
+- "약한 단정"(줄은 지나가나 결과를 단정하지 않음)과 "미검증 분기"(`NO_COVERAGE`)는 보강 전 기준으로: M1, M2, M4, M5, S1의 전 생존 mutant 67개 중 `NO_COVERAGE`는 M4 getter 2개뿐. 나머지 65개는 줄을 지나지만 경계값·0값·음수·null 입력을 주지 않아 살아남은 약한 단정. M3은 20개 전부 `NO_COVERAGE`

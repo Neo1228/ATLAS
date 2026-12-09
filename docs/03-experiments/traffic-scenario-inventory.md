@@ -181,12 +181,13 @@
 | [EXP-180-hot-sku-4a-hypotheses.md](EXP-180-hot-sku-4a-hypotheses.md) | 2,000/s (ramp 0→2,000/10s) | pre 300 / max 3,000 (D 1,500) | 60s x 12 runs | SKU 1; stock 1,000 (B 0); location 1 | S3/P2 | yes | 단일 노트북, 팔당 n=3(C 2), dropped run 사이 변동 0.00~4.50%, 503 1.7~13% |
 | [EXP-181-hot-sku-4a-shed-limit.md](EXP-181-hot-sku-4a-shed-limit.md) | 2,000/s | pre 300 / max 3,000 | 60s x 52 runs (유효 판정 15) | SKU 1; stock 1,000; location 1; critical-limit 8/16/24/32/36 | S3/P2 | yes | 단일 노트북, 조건 3단계(aiops 31개 → 0개, 게이트 host → VM load1), 팔당 유효 n=3, 503 0.48~9.8% |
 | [EXP-182-post-shipment-split-location-return-e2e.md](EXP-182-post-shipment-split-location-return-e2e.md) | - | - | 139s | seller 1; SKU 1; location 2 (A=2, B=3); order 1 (qty 4); shipment 2 | S0/P0 | yes | run 1회, 락 획득 시 load1 13.31, 금액 한 조합, 장애 주입 제외 |
+| [EXP-184-mutation-testing-money-stock.md](EXP-184-mutation-testing-money-stock.md) | N/A: 요청 부하 없음(테스트 실행) | PIT thread 2 | 범위 13개, PIT 합계 약 3분 | 운영 클래스 13개 범위 mutant 1,804개(1차 기준선, M3은 메서드 20개), STRONGER | N/A | yes | 요청 부하 없음(테스트 품질 측정), rate N/A, 단일 호스트 load1 3~6 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 173 |
+| 실험 파일 | 174 |
 | rate 미기록 | 94 |
 | VU/thread 미기록 | 74 |
 | 가정/공식 절 없음 | 0 |
