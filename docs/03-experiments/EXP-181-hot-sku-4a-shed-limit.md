@@ -232,3 +232,4 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 - 이탈 후 run: host와 VM load1 시작/끝을 모두 기록하고 표에 `게이트` 열로 구분
 - 팔, 예측, 채택 기준, 판정 규칙, k6 CPU ≥ 95% 폐기 규칙 변경 0건. 대기와 폐기의 load1 기준만 변경
 - 한계: VM load1은 VM 안 CPU 경합(앱·k6·DB·cAdvisor)을 측정하지만 macOS host와 Virtualization.framework가 쓰는 CPU는 VM load1에 나타나지 않는다. host 쪽 경합은 host load1(< 12)로만 제한
+- 이탈 뒤 추가 블록: 블록 3(5 run)은 이탈 직후 실행. 이탈 뒤 기준(VM)으로 팔당 n=3을 채우기 위해 블록 4, 5를 추가. 같은 seed 1227의 shuffle을 이어서 사용한 순서(측정 전 고정): 블록 4 `E36,B16,A8,D32,C24`, 블록 5 `C24,D32,A8,E36,B16`
