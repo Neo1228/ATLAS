@@ -1,6 +1,6 @@
 {
   "uid": "atlas-hot-sku-4a",
-  "title": "ATLAS hot SKU 4a (EXP-180)",
+  "title": "ATLAS hot SKU 4a (EXP-180, EXP-181)",
   "tags": [
     "atlas",
     "hot-sku",
@@ -562,6 +562,170 @@
             "showPoints": "never",
             "spanNulls": false
           }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "load shedding 503 per second by priority (result=shed)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "atlas-prometheus"
+      },
+      "description": "k6 dropped_iterations 증가율(client 측 값, 빈 VU가 없어 시작하지 못한 iteration). 시계열이 없으면 0으로 표시",
+      "gridPos": {
+        "x": 0,
+        "y": 110,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          },
+          "expr": "sum by (priority) (rate(atlas_http_load_shedding_requests_total{job=\"atlas-application\",result=\"shed\"}[6s])) or vector(0)",
+          "interval": "1s",
+          "legendFormat": "{{priority}} shed/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "title": "critical in-flight vs limit",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "atlas-prometheus"
+      },
+      "description": "k6 dropped_iterations 증가율(client 측 값, 빈 VU가 없어 시작하지 못한 iteration). 시계열이 없으면 0으로 표시",
+      "gridPos": {
+        "x": 0,
+        "y": 120,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          },
+          "expr": "atlas_http_load_shedding_in_flight{job=\"atlas-application\",priority=\"critical\"}",
+          "interval": "1s",
+          "legendFormat": "critical in-flight"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          },
+          "expr": "atlas_http_load_shedding_limit{job=\"atlas-application\",priority=\"critical\"}",
+          "interval": "1s",
+          "legendFormat": "critical limit"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "title": "good-rate (200/201/202/409 share of all responses)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "atlas-prometheus"
+      },
+      "description": "k6 dropped_iterations 증가율(client 측 값, 빈 VU가 없어 시작하지 못한 iteration). 시계열이 없으면 0으로 표시",
+      "gridPos": {
+        "x": 0,
+        "y": 130,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          },
+          "expr": "100 * (sum(rate({__name__=~\"k6_coordinator_http_status_(200|201|202|409)_total\"}[6s])) or vector(0)) / (sum(rate({__name__=~\"k6_coordinator_http_status_([0-9]+|other)_total\"}[6s])) > 0)",
+          "interval": "1s",
+          "legendFormat": "good-rate %"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "max": 100
         },
         "overrides": []
       },

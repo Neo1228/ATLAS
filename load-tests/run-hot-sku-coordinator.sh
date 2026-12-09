@@ -272,6 +272,7 @@ snapshot() {
              /^atlas_order_admission_gate_total/ { r = $0; sub(/.*result="/, "", r); sub(/".*/, "", r); print "gate|" inst "|" r "|" $NF }
              /^atlas_order_admission_gate_fail_open_total/ { r = $0; sub(/.*reason="/, "", r); sub(/".*/, "", r); print "fail_open|" inst "|" r "|" $NF }
              /^atlas_http_load_shedding_requests/ { r = $0; sub(/.*result="/, "", r); sub(/".*/, "", r); p = $0; sub(/.*priority="/, "", p); sub(/".*/, "", p); print "load_shedding|" inst "|" p "|" r "|" $NF }
+             /^atlas_http_load_shedding_duration_seconds_(sum|count)/ { k = $0; sub(/^atlas_http_load_shedding_duration_seconds_/, "", k); sub(/[{].*/, "", k); p = $0; sub(/.*priority="/, "", p); sub(/".*/, "", p); print "lsdur|" inst "|" p "|" k "|" $NF }
              /^atlas_http_load_shedding_(in_flight|limit)/ { print "load_shedding_" $1 "|" inst "|" $NF }'
       i=$((i + 1))
     done
@@ -439,6 +440,18 @@ for rate in $rates; do
   # 컨테이너 ID|컨테이너 IP|호스트 published 8081 포트
   printf '%s' "$app_instances" > "$run_dir/app-instances.txt"
   stack_ready || { echo "stack did not become healthy; see $run_dir/app.log" >&2; dc logs --no-color app >"$run_dir/app.log" 2>&1 || true; exit 1; }
+  # EXP-181: 기동한 앱이 요청한 critical 한도로 떴는지 게이지로 확인한다. 어긋나면 이 run은 측정하지 않는다.
+  expected_critical_limit="${LOAD_SHEDDING_CRITICAL_LIMIT:-8}"
+  actual_critical_limit="$(curl -fsS --max-time 2 "$mgmt_url/actuator/prometheus" 2>/dev/null \
+    | awk '/^atlas_http_load_shedding_limit[{]priority="critical"/ {print int($NF)}' | head -n 1)"
+  printf 'critical=%s high=%s normal=%s low=%s background=%s tomcat_max_threads=%s actual_critical_gauge=%s\n' \
+    "$expected_critical_limit" "${LOAD_SHEDDING_HIGH_LIMIT:-12}" "${LOAD_SHEDDING_NORMAL_LIMIT:-12}" \
+    "${LOAD_SHEDDING_LOW_LIMIT:-6}" "${LOAD_SHEDDING_BACKGROUND_LIMIT:-2}" "${ATLAS_TOMCAT_MAX_THREADS:-40}" \
+    "${actual_critical_limit:-none}" > "$run_dir/load-shedding-limits.txt"
+  if [[ "$actual_critical_limit" != "$expected_critical_limit" ]]; then
+    echo "critical limit gauge ($actual_critical_limit) differs from LOAD_SHEDDING_CRITICAL_LIMIT ($expected_critical_limit)" >&2
+    exit 1
+  fi
   profile_cid=""
   if [[ "$profile" == "1" ]]; then
     profile_cid="${app_cids[0]}"
