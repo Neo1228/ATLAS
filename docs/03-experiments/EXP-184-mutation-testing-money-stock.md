@@ -2,7 +2,7 @@
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `N/A: 요청 부하 없음(PIT는 테스트 실행)`, VU `PIT threads 2`, S/P `N/A`
 
-- 상태: 사전 등록(측정 전). 결과 절은 측정 후 채움
+- 상태: 측정 완료(1차). 2차(PostgreSQL 통합 시험 포함)는 실행 실패, 아래 결과 절 참조
 - 날짜: 2026-12-10
 - 관련:
   - [#1235](https://github.com/Neo1228/ATLAS/issues/1235)
@@ -236,3 +236,87 @@ mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 �
 
 - 동치로 판정한 mutant 17개 전부가 **방어 코드**(도달 불가이거나 다른 가드와 중복). 이 가드들은 정책·입력 검증이 깨질 때를 대비한 이중 장치이며 결함이 아님. 삭제는 이 PR 범위 밖(mutation 점수를 위한 코드 삭제 0건)
 - "약한 단정"(줄은 지나가나 결과를 단정하지 않음)과 "미검증 분기"(`NO_COVERAGE`)는 보강 전 기준으로: M1, M2, M4, M5, S1의 전 생존 mutant 67개 중 `NO_COVERAGE`는 M4 getter 2개뿐. 나머지 65개는 줄을 지나지만 경계값·0값·음수·null 입력을 주지 않아 살아남은 약한 단정. M3은 20개 전부 `NO_COVERAGE`
+
+### 표 4. 오케스트레이션 클래스(O1~O7) 전후
+
+시험 보강은 핵심 클래스 뒤에 환불·재고·admission 경계 단정을 추가한 1회. 시험 파일을 더 늘리지 않았음.
+
+| 코드 | 대상 | mutant | 전 점수 | 후 점수 | 후 생존 | 후 미커버 |
+|---|---|---:|---:|---:|---:|---:|
+| O1 | OrderRefundServiceImpl | 334 | 33.8% | 40.7% | 74 | 124 |
+| O2 | LocationRestockServiceImpl | 105 | 25.7% | 63.8% | 29 | 9 |
+| O3 | PaymentRefundWorkflow | 185 | 0.5% | 16.2% | 32 | 123 |
+| O4 | SettlementServiceImpl | 177 | 48.0% | 62.1% | 52 | 15 |
+| O5 | InventoryServiceImpl | 268 | 13.8% | 42.9% | 51 | 102 |
+| O6 | AdmissionServiceImpl | 330 | 22.1% | 46.1% | 78 | 100 |
+| O7 | InventoryReservationServiceImpl | 202 | 0.0% | 0.0% | 0 | 202 |
+
+- 7개 클래스 모두 점수가 올랐으나(O7만 0.0% 그대로) 85%에는 한참 못 미침. 후 생존·미커버의 대부분은 `VOID_METHOD_CALLS`(저장소·정산 호출 제거), 반환값 치환, 조건 제거로, mock 기반 시험이 "그 호출이 있었는가"를 단정하는 층. 이 층을 점수만 보고 채우면 호출 횟수·순서 mock 단정이 늘어 AGENTS.md의 "구현 세부에 묶인 검증"이 됨. 그래서 사전 등록의 T3 방침(돈·재고 의미 생존자만 종결)에 따라 호출 제거·반환값 mutant는 종결 대상에서 제외
+- 돈·재고 산술 의미의 생존자(MathMutator·경계)만 추려 분류. 후 상태 기준 남은 것:
+
+| 위치 | 상태 | 분류 | 근거 |
+|---|---|---|---|
+| OrderRefundServiceImpl:209 `retryAttempts + 1` | 미커버 | 미검증 분기(2차 이관) | 재시도 회차 키 산술. `inspectedReturnRequest`는 반품 검수 SQL 경로라 통합 시험 소관 |
+| OrderRefundServiceImpl:255 `item.quantity() - alreadyRefunded` | 미커버 | 미검증 분기(2차 이관) | 운영자 환불 대상 수량. 동일 |
+| OrderRefundServiceImpl:222, 420, 615 경계 | 생존 | 약한 단정 | 운영자 신원 길이(128), 닫힌 반품 점유 수량 경계(`previouslyClaimed > quantity`)는 경계 입력 시험 부재. 420행은 정확히 한도까지 요청하는 시험이 필요하며 SQL 소관의 점유 계산과 함께 이관 |
+| PaymentRefundWorkflow:182, 183 `provider 잔액 ≤ 0` | 생존 | 동치(메시지만 다름) | 잔액이 소진되면 192행 `providerRefundAmount <= 0` 가드가 같은 `INVALID_REQUEST`를 던짐 |
+| PaymentRefundWorkflow:124, 314 | 생존·미커버 | 입력 가드 | 0원 환불은 시험으로 거절 확인. 해당 경계 mutant는 `amountWon <= 0`을 `< 0`으로 바꾸어도 0원이 192행의 0센트 가드로 같은 예외를 받아 동치 |
+| LocationRestockServiceImpl:199 backoff 상한 경계 | 생존 | 동치 | `delay > maxBackoff`일 때만 maxBackoff, 같으면 같은 값 |
+| InventoryServiceImpl:65, 77 `priority < 0` | 미커버 | 약한 단정(미추가) | 위치 CRUD는 재고 보존과 무관한 관리 입력 |
+| AdmissionServiceImpl:82, 490, 510 | 생존 | 약한 단정·시간 경계 | 정책 K 범위, 만료 sweep 시간 예산 산술. 시계 의존 단정은 test-hygiene 기준으로 미추가 |
+| SettlementServiceImpl:105 | 생존 | 동치 | 배분 합계 가드는 108~126행의 합계 비교와 겹침 |
+
+- 위 분류 중 동치 판정 근거를 코드로 재현해 확인한 것은 PaymentRefundWorkflow:182~183(0센트 가드)뿐이며 나머지는 코드 읽기 기반(확신도 중)
+- **진짜 결함 0건**. 도달 불가 방어 가드 17개는 결함이 아님. 따라서 코드 수정과 회귀 시험 0건(T5 해당 없음)
+
+### 2차 실행(PostgreSQL 통합 시험 포함) 시도
+
+- 범위 `inventory-location-it`(`InventoryReservationServiceImpl` + `InventoryReservationIntegrationTest`)를 `DOCKER_HOST`를 Colima 소켓으로 맞춰 실행
+- 결과: PIT가 "1 tests did not pass without mutation when calculating line coverage"로 중단. mutant 0개 평가. 이 구성의 2차 점수 확보 실패
+- 원인 미확정. 로그만으로는 컨테이너 기동 실패, PIT가 만드는 별도 JVM의 시험 격리, 시험 순서 중 무엇인지 구분 불가. 측정 잠금 대기가 약 2시간이라 재시도 불가
+- 결과적으로 O7(재고 location 서비스 예약 산술)은 이 실험에서 0.0%로 남은 상태. 재시도 조건: 위 원인 파악 후 `config/pitest/run.sh it`로 재실행
+
+### 예측 판정
+
+| 예측 | 판정 | 근거 |
+|---|---|---|
+| P1, P1b, P1d | 예측과 일치 | 표 1 |
+| P1c | 예측과 다름 | 기준선에서 S1만 80% 이상 |
+| P2 (조건류 ≥ 50%) | 예측과 일치 | 핵심 집합 기준선 생존·미커버 87개 중 조건·경계류 75개(86%) |
+| P2b (동치 ≤ 25%) | 예측과 일치 | 동치 17 / 87 = 19.5% |
+| P2c (약한 단정 > 미검증 분기) | 예측과 일치 | 65 대 22 |
+| P3 (진짜 결함 0~1) | 예측과 일치 | 0건 |
+| P4 (핵심 6개 후 ≥ 85%) | 예측과 일치 | 동치 제외 전과 무관하게 원점수도 86.8~100.0% |
+| P4b (시험 ≤ 25개, mutant 사살 중앙값 ≥ 2) | 예측과 다름 | 추가한 시험 메서드 43개(삭제 0개). 사살 중앙값은 미측정 |
+| P4c (모듈 시험 시간 증가 < 5초) | 예측과 일치 | 새 시험 클래스별 시험 시간 0.7~1.8초 |
+| P5, P5b | 예측과 일치 | 아래 비용 |
+| T1, T2 | 통과 | |
+| T3 (오케스트레이션 돈·재고 생존자 종결) | 미충족 | 위 표 중 약한 단정·미검증 분기를 닫지 못하고 2차 이관만 함(2차 실행 실패). 재검토 조건: 2차 실행 원인 파악 |
+
+- P4b의 시험 43개 중 삭제한 시험 0개: 기존 시험 중 구현 세부에 묶여 지우라는 근거(중복·불안정·구현 결합)를 찾은 것 0건
+
+### 비용과 CI 결정
+
+| 항목 | 값 |
+|---|---|
+| 1차 기준선 PIT 합계(범위 13개) | 168초(최대 `admission` 88초) |
+| 후 재측정 합계 | 약 160초(최대 `admission` 61초). 같은 범위 13개 |
+| PIT가 모듈 테스트에 더하는 시간 | 0초(`build`, `check`가 PIT를 읽지 않음) |
+| 새 시험이 `check`에 더하는 시간 | 클래스당 0.7~1.8초 |
+| 범위 클래스를 건드린 커밋 | 최근 30일 18건 / 전체 99건(`git log`, 범위 클래스 13개) |
+
+- 결정: **주 1회 + 수동 + 이 하네스 변경 PR에서만 도는 non-blocking workflow**(`.github/workflows/mutation-testing.yml`). P5b 기준(커밋 ≥ 10건/30일, 합계 ≤ 20분) 충족. 대안 비교: 미도입(점수가 회귀해도 알 길이 없음), nightly(30일에 18건 변경이라 매일은 낭비), 수동만(잊힘). PR마다 도는 CI 분 추가 0건
+- 최소 점수 게이트(`scopes.txt`의 최소 점수 열)는 비워 둠: 임의 기준을 주장하지 않는다는 AGENTS.md 기준. 현재는 보고만 하고 값은 아티팩트로 남김. 재검토 조건: 핵심 6개가 5주 연속 85% 이상이면 해당 열에 85를 채움
+- CI 실제 실행 시간은 PR의 workflow run에서 확인(PR 본문에 기록)
+
+## 시각화 결과
+
+- GUI: N/A. 시계열이나 상호작용 UI 산출물 0건. PIT HTML 리포트는 시험 코드 산출 HTML이라 증거로 미사용. 증거는 이 문서의 전후 점수 표(표 1~4)와 생존자 분류(표 3)
+
+## 한계와 재현
+
+- 후 재측정 조건: host load1 5.20, VM load1 0.78, aiops 0개, 측정 잠금 보유 상태. 시간 값은 맥락용이고 결론은 mutant 수와 점수
+- 점수는 PIT 1.30.2 `STRONGER` 기준이며 mutator를 바꾸면 값이 바뀜. `TIMED_OUT`은 검출로 집계
+- 동치 판정 중 코드 읽기만으로 한 것은 확신도 중. 수치 격자로 확인한 것은 PayoutFxServiceImpl:26·29(155,053건)와 SettlementPolicy:66
+- 재현: `config/pitest/run.sh all <태그>`(범위 13개). 원자료(`mutations.xml`)는 저장소 밖(`/tmp`, 각 모듈 `build/`)에 두고 커밋 대상에서 제외(experiment-artifacts)
+- 삭제한 파일 0개. 증거 폴더 0개. 시험 파일: 추가 2개(`CartCheckoutCouponAllocationTest`, `PaymentRefundWorkflowTest`), 수정 10개
