@@ -160,7 +160,7 @@
 ## 한계
 
 - 단일 호스트, 최종 run 1회, host load1 6.93 (다른 프로젝트 컨테이너가 같은 Colima VM 사용). 시간 값은 맥락용, 결론은 건수와 불변식 기준
-- 출고 이후 경로 제외: 분할 출고, 출고 뒤 부분 반품과 환불의 split-location remote 실제 스택은 미검증
+- 출고 이후 경로 제외: 분할 출고, 출고 뒤 부분 반품과 환불은 [EXP-182](EXP-182-post-shipment-split-location-return-e2e.md)가 같은 스택으로 검증
 - location runtime 2개는 같은 호스트의 Docker 컨테이너이며 다중 호스트와 장애 주입은 제외 (장애 수렴은 [EXP-064](EXP-064-location-fault-convergence.md) 범위)
 - FX는 `SYNTHETIC_FIXTURE` 고정 환율이며 BOK ECOS 실시간 환율 경로는 제외
 - PayPal Sandbox 1회라 Sandbox 쪽 간헐 오류는 관측 범위 밖
@@ -170,7 +170,7 @@
 ## 결론
 
 - 실제 location runtime 2개와 실제 PayPal Sandbox에서 split allocation 결제와 ADR-0158 location별 출고 전 취소가 단위 테스트와 같은 결과
-- stage 7의 `split-location remote 별도` 한계 해소, 출고 이후 split-location remote 경로는 한계로 유지
+- stage 7의 `split-location remote 별도` 한계 해소, 출고 이후 split-location remote 경로는 [EXP-182](EXP-182-post-shipment-split-location-return-e2e.md)가 이어서 검증
 - README와 operations guide의 stage 7 상태를 `검증 완료(...)`로 변경, 남은 한계는 같은 행에 기재
 
 ## 주장 표
@@ -182,4 +182,4 @@
 | 취소 restock의 지정 location 한정 도착 | S4, S6, location DB ledger, GUI 표 | 측정 1회 |
 | 재전송과 동시 재전송의 refund, restock 1회 생성 | S5, S6 | 측정 1회(동시 3요청) |
 | 환불 합계와 capture의 일치(누적 반올림) | S7, PayPal 쪽 합 286 cents | 측정 1회(금액 한 조합) |
-| 출고 이후 split remote 경로 | 시험 0건 | 미검증 |
+| 출고 이후 split remote 경로 | [EXP-182](EXP-182-post-shipment-split-location-return-e2e.md) | EXP-182 참조 |
