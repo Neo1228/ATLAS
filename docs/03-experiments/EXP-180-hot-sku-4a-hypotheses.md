@@ -11,7 +11,7 @@
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-148](EXP-148-hot-sku-cpu-profile.md), [EXP-156](EXP-156-hot-sku-multi-sku-gate.md), [EXP-157](EXP-157-hot-sku-multi-sku-jfr.md)
   - [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [ADR-0124](../02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
 
-**결론: dropped는 재현 가능한 한계가 아니라 `run 사이 변동(0.00~4.50%)`이었다. 대조군 A의 dropped는 0.01%, 0.04%, 1.44%로 같은 구성에서 100배 넘게 흔들리고, 완료·p95·p99·재고는 세 run 모두 기준을 통과한다. H1a는 지지(reject p99 6.5~14.3ms, admitted p99 41.5~95.4ms), H1b·H2a·H2b는 기각, H2m은 예측 충족이나 기제 분리 불가, H3는 기각(재고 0 팔도 dropped 4.50%인 run 1건, 앱 CPU 최대 263/300). 판정 규칙에 따라 코드 레버 0건.**
+**결론: dropped는 재현 가능한 한계가 아니라 `run 사이 변동(0.00~4.50%)`이었다. 대조군 A의 dropped는 0.01%, 0.04%, 1.44%로 같은 구성에서 100배 넘게 흔들린다. 완료, p95, p99, 재고는 세 run 모두 기준 통과. H1a는 지지(reject p99 6.5~14.3ms, admitted p99 41.5~95.4ms). H1b, H2a, H2b는 기각. H2m은 예측 충족이나 기제 분리 불가. H3는 기각(재고 0 팔도 dropped 4.50%인 run 1건, 앱 CPU 최대 263/300). 판정 규칙에 따라 코드 레버 0건.**
 
 ## 문제
 
@@ -301,29 +301,41 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 - critical 경로(`POST /api/internal/order-inventory/reservations`)는 `atlas.load-shedding.critical-limit`(기본 8) in-flight 상한 초과 시 즉시 503 응답
 - 11 run 중 503은 2,029~15,751건(1.7~13.1%). k6는 503을 완료로 세므로 dropped 지표 미포함
 - D 팔(1,500 VU) 503 8,785~15,751건으로 최대. VU 사전 할당 확대로 도착 집중이 커지고 in-flight 상한 도달 빈도가 늘어난 결과로 해석
-- 채택 기준 밖의 값이라 판정 제외. 단 구매자 관점에서 4a의 "완료"에 503이 섞인다는 사실은 별도 결정 필요
+- 채택 기준 밖의 값이라 판정 제외. 단 구매자 관점에서 4a의 "완료"에 503이 섞이는 사실은 별도 결정 대상
 
 ### 4a 판정
 
 - 네 기준을 n=3 전부 통과한 팔 0건 → 4a는 `부분` 유지
-- 실패의 성격은 이전 기록과 다름. 완료·p95·p99·재고·오류는 run 단위 통과, **dropped만 run 사이 변동으로 1% 초과**
+- 실패 성격은 이전 기록과 다름: 완료, p95, p99, 재고, 오류는 run 단위 통과, **dropped만 run 사이 변동으로 1% 초과**
 - 사전 등록 결정 규칙의 "H3 실패 → reject 경로 프로파일 후 최상위 소비자 하나 A/B"는 미실행(시간 예산). 후속 실험
 
 ### 시각화
 
 - 실제 Grafana 패널(grafana-image-renderer, 1600×720), 2026-12-09 17:47:30~17:48:12 KST, `RATES=2000 DURATION=40s STOCK=1000` 증거 실행(계측 스택 동시 실행이라 판정용 run이 아님)
 
-![dropped per second](EVIDENCE_DROPPED)
+![dropped per second](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1224/panel1.png)
 
-![completed per second](EVIDENCE_COMPLETED)
+- sha256 `1a995230a22409c89b2161b867c8c9f5d8a6e620e3ac69b935ea6345be1e7591`
 
-![reject p99](EVIDENCE_REJECT)
+![completed per second](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1224/panel2.png)
 
-![admitted p99](EVIDENCE_ADMITTED)
+- sha256 `47f5e15a080f40b5eebe65623fe8f9e6f320ad1d433e77ecc5af8851f9802d50`
 
-![app CPU](EVIDENCE_CPU)
+![reject p99](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1224/panel3.png)
 
-![in-flight](EVIDENCE_INFLIGHT)
+- sha256 `682099c2d6aac06684670a540f99120b6b1b161cd82e2324c71b6c482ea2d434`
+
+![admitted p99](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1224/panel4.png)
+
+- sha256 `77a019db66bd6c32c863eaa40e970a15214ccd924cd95d1a5069c99e3c9d0967`
+
+![app CPU](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1224/panel5.png)
+
+- sha256 `f782e1764dcde0d8fa5f0a82ae338fdb20a627e123def674e61f31d7b3fcd355`
+
+![in-flight](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1224/panel10.png)
+
+- sha256 `169c9833a19de663e21d402ad0cd8c700e07156261b0de9026d726a80e5d7727`
 
 - 이 실행은 dropped 0(dropped/s 패널 0), reject p99 8.5ms, admitted p99 44.9ms. 증거 run 수치는 판정 제외
 - JFR/flamegraph: N/A(시간 예산, H3 실패로 후속 과제)
@@ -339,6 +351,6 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 
 ## 검증 상태
 
-- `측정`: 팔 12 run(유효 11), 클래스별 지연, 503 건수, load1, 앱·위치·k6 CPU, 재고 불변식
+- `측정`: 팔 12 run(유효 11), 클래스별 지연, 503 건수, load1, 앱/위치/k6 CPU, 재고 불변식
 - `가정`: 0건. 사전 등록 예측은 측정 전 고정, 결과에 따른 수정 0건
 - `추가 검증`: reject 경로 JFR/async-profiler 프로파일(H3 실패 갈래, 미실행), dropped 변동 원인의 초 단위 표본, 503을 포함한 완료 정의
