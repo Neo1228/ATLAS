@@ -2,12 +2,25 @@ package com.atlas.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.atlas.application.exception.GlobalExceptionHandler;
+import com.atlas.payment.persistence.projection.RefundedTotals;
+import com.atlas.payment.repository.PaymentRefundRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.LoggerFactory;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.order.dto.response.RefundResponse;
 import com.atlas.order.dto.response.ReturnResponse;
@@ -104,6 +117,8 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private AccountService accountService;
     @Autowired private AccountRepository accountRepository;
+    @Autowired private MeterRegistry meters;
+    @MockitoSpyBean private PaymentRefundRepository paymentRefunds;
 
     @Test
     void returnRequestIsDeliveryGatedAndReceiptDoesNotRefundOrRestock() {
@@ -993,6 +1008,72 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(entriesForRefund(recovered.refundId())).containsExactly(
                 new Entry("PSP_CLEARING", "CREDIT", 450),
                 new Entry("SELLER_PAYABLE", "DEBIT", 450));
+    }
+
+    /**
+     * 환불 합계 DB 가드(V40, ADR-0162)가 거절하는 요청의 응답 계약. 앱이 잠금과 합계 검사로 먼저 거절하면 가드는 발동하지
+     * 않으므로, 이 시험은 앱의 합계 읽기를 0으로 속여(잠금 누락과 같은 결과) 가드만 남긴다. 판매자 환불 HTTP 경로가
+     * 409 {@code REFUND_EXCEEDS_CAPTURE}로 응답하고, 돈이 움직이지 않고(환불 작업 행, PayPal 환불 호출 0건), ERROR 로그와
+     * counter 를 남기며, 주문 환불 요청이 함께 롤백되고 같은 Idempotency-Key 재시도가 앱 검사로 수렴하는지 본다.
+     */
+    @Test
+    void refundCapDatabaseGuardRejectionIsConflictWithoutMovingMoneyAndRetryConverges() throws Exception {
+        Fixture fixture = paidOrder(3, 3, 200);
+        long captureCents = jdbc.queryForObject(
+                "SELECT provider_amount_minor FROM payment_attempt WHERE attempt_id = ?", Long.class,
+                fixture.paymentAttemptId());
+        // 대시보드 환불이 capture 600원 중 400원을 이미 가져갔다. 가드를 통과하는 합계(400 <= 600)다.
+        jdbc.update("""
+                INSERT INTO payment_refund_operation (refund_operation_id, attempt_id, capture_id, idempotency_key,
+                    amount_won, currency, provider_request_id, refund_state, created_at, updated_at,
+                    provider_amount_minor, provider_currency)
+                VALUES (?, ?, 'capture', 'seeded-400', 400, 'KRW', ?, 'COMPLETED', now(), now(), ?, 'USD')
+                """, UUID.randomUUID(), fixture.paymentAttemptId(), UUID.randomUUID(), captureCents * 2 / 3);
+        forgetRefundRequestIds();
+        double violationsBefore = meters.counter("atlas.payment.refund.cap.guard.violations").count();
+        Logger handlerLogger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        handlerLogger.addAppender(logs);
+        String body = """
+                {"items":[{"orderItemId":"%s","quantity":3}]}
+                """.formatted(fixture.orderItemId());
+        try {
+            doReturn(new RefundedTotals(0, 0)).when(paymentRefunds).refundedTotalsForAttempt(any());
+            mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/refund-records",
+                            fixture.sellerId(), fixture.orderId())
+                            .header("Idempotency-Key", "guard-refund-key")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("REFUND_EXCEEDS_CAPTURE"));
+        } finally {
+            reset(paymentRefunds);
+            handlerLogger.detachAppender(logs);
+        }
+        assertThat(jdbc.queryForObject("""
+                SELECT COALESCE(SUM(amount_won), 0) FROM payment_refund_operation WHERE attempt_id = ?
+                """, Long.class, fixture.paymentAttemptId())).as("only the seeded refund exists").isEqualTo(400L);
+        assertThat(refundRequestIds()).as("no PayPal refund call left the application").isEmpty();
+        // 결제 환불 예약이 주문 환불 예약과 한 트랜잭션이라 가드 거절은 주문 환불 요청과 정산 예약까지 함께 롤백한다.
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_refund_request WHERE order_id = ?",
+                Integer.class, fixture.orderId())).as("the order refund request rolled back with it").isZero();
+        assertThat(meters.counter("atlas.payment.refund.cap.guard.violations").count() - violationsBefore)
+                .isEqualTo(1.0);
+        assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.ERROR)
+                .anyMatch(event -> event.getFormattedMessage().contains("payment_refund_exceeds_capture"));
+
+        // 같은 키로 다시 보내면 앱이 현재 합계로 판단해 거절하므로 가드는 더 발동하지 않는다.
+        mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/refund-records",
+                        fixture.sellerId(), fixture.orderId())
+                        .header("Idempotency-Key", "guard-refund-key")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        assertThat(meters.counter("atlas.payment.refund.cap.guard.violations").count() - violationsBefore)
+                .isEqualTo(1.0);
+        assertThat(refundRequestIds()).isEmpty();
     }
 
     private String buyerRef(UUID orderId) {

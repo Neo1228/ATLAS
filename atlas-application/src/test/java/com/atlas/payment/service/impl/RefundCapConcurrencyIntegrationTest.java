@@ -94,7 +94,9 @@ class RefundCapConcurrencyIntegrationTest extends PayPalIntegrationTestSupport {
         Random random = new Random(20261209L);
         List<Long> amounts = new ArrayList<>();
         for (int index = 0; index < RACERS; index++) {
-            amounts.add(50L + random.nextInt(1_451));
+            // 10원 단위로만 뽑는다. 10,007원은 10의 배수가 아니라 수락 합이 capture 와 정확히 같아질 수 없고, 도착 순서와 무관하게
+            // 마지막 환불용 잔액(7원 이상)이 남는다. 아무 정수로 뽑으면 합이 10,007원에 닿는 순서에서 잔액 단정이 깨진다.
+            amounts.add(50L + 10L * random.nextInt(146));
         }
 
         Race race = race(orderId, amounts);

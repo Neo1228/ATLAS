@@ -303,3 +303,25 @@ tests:
             exp_annotations:
               summary: "LLM failover route is above 0.2 calls per second for 5 minutes"
               description: "The primary provider is failing often enough to keep the fallback busy. Check the provider failure rate and circuit state."
+
+  - name: refund cap DB guard alert fires once the counter increases and stays silent without violations
+    interval: 1m
+    input_series:
+      - series: 'atlas_payment_refund_cap_guard_violations_total{instance="a"}'
+        values: '0x9 1x20'
+      - series: 'atlas_payment_refund_cap_guard_violations_total{instance="b"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AtlasRefundCapGuardTriggered
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AtlasRefundCapGuardTriggered
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasRefundCapGuardTriggered
+              severity: page
+              service: atlas-application
+            exp_annotations:
+              summary: "Refund cap DB guard rejected a request"
+              description: "The V40 trigger refused a refund that the application check had accepted. Money did not move, but an application lock or the refund total definition is broken. Find the attempt id in the ERROR log (payment_refund_exceeds_capture) and run the PAYMENT_REFUND_EXCEEDS_CAPTURE ledger audit (ADR-0162)."

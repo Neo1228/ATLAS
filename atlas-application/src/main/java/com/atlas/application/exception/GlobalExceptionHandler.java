@@ -11,6 +11,8 @@ import com.atlas.order.exception.OrderException;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.order.exception.SubscriptionException;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -20,6 +22,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -47,10 +50,22 @@ public class GlobalExceptionHandler {
     private static final int RETRY_AFTER_MAX_SECONDS = 3;
 
     private static final String CHECK_VIOLATION = "23514";
+    private static final String INTEGRITY_CONSTRAINT_VIOLATION = "23000";
     private static final String SEPARATION_OF_DUTIES_MARKER = "_separation_of_duties";
+    private static final String REFUND_EXCEEDS_CAPTURE_MARKER = "payment_refund_exceeds_capture";
 
     private final SampledFailureLog capacityFailures = new SampledFailureLog(
             LOGGER, Clock.systemUTC(), Duration.ofMinutes(1));
+    /** MeterRegistry 가 없는 MVC slice 시험에서는 null 이다. 운영에서는 시작 때 0으로 등록해 첫 증가가 알림 규칙에 보이게 한다. */
+    private final Counter refundCapGuardViolations;
+
+    public GlobalExceptionHandler(ObjectProvider<MeterRegistry> meters) {
+        MeterRegistry registry = meters.getIfAvailable();
+        this.refundCapGuardViolations = registry == null ? null
+                : Counter.builder("atlas.payment.refund.cap.guard.violations")
+                        .description("환불 합계 DB 가드(V40)가 거절한 요청 수. 앱 잠금이 지켜지면 0이다(ADR-0162)")
+                        .register(registry);
+    }
 
     @ExceptionHandler({
             ApplicationException.class,
@@ -252,7 +267,13 @@ public class GlobalExceptionHandler {
 
     /**
      * 지급 운영자 감사 행의 DB trigger가 같은 사람의 연속 단계를 거절한 경우(V5, ADR-0092). 승인 트랜잭션은 이미
-     * 롤백됐고, 같은 사람이 다시 보내도 결과가 같으므로 409가 아니라 403으로 알린다. 다른 무결성 위반은 코드 결함이라 500으로 둔다.
+     * 롤백됐고, 같은 사람이 다시 보내도 결과가 같으므로 409가 아니라 403으로 알린다.
+     *
+     * <p>환불 합계 DB 가드(V40, ADR-0162)가 거절한 경우는 환불 트랜잭션이 커밋 직전에 롤백돼 돈이 움직이지 않았고(PayPal 호출은
+     * 커밋 뒤라 나가지 않는다), 같은 Idempotency-Key 로 다시 보내면 앱 검사가 현재 합계로 판단하므로 409 로 알린다. 앱이
+     * 잠금과 합계 검사로 먼저 거절하므로 이 가드의 발동은 잠금 누락이나 합계 정의 불일치 같은 결함의 신호다. 409 는 5xx 가용성
+     * 알림에 잡히지 않으므로 ERROR 로그와 counter({@code AtlasRefundCapGuardTriggered} 알림)로 따로 알린다. 다른 무결성 위반은
+     * 코드 결함이라 500으로 둔다.
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<ProblemDetail> dataIntegrityViolation(DataIntegrityViolationException exception) {
@@ -260,6 +281,13 @@ public class GlobalExceptionHandler {
         if (cause instanceof SQLException sql && CHECK_VIOLATION.equals(sql.getSQLState())
                 && cause.getMessage() != null && cause.getMessage().contains(SEPARATION_OF_DUTIES_MARKER)) {
             return response(HttpStatus.FORBIDDEN, "SEPARATION_OF_DUTIES", null);
+        }
+        if (cause instanceof SQLException sql && INTEGRITY_CONSTRAINT_VIOLATION.equals(sql.getSQLState())
+                && cause.getMessage() != null && cause.getMessage().contains(REFUND_EXCEEDS_CAPTURE_MARKER)) {
+            if (refundCapGuardViolations != null) refundCapGuardViolations.increment();
+            LOGGER.error("환불 합계 DB 가드가 거절했다. 앱 잠금 누락이나 합계 정의 불일치를 점검한다 (requestId={}) {}",
+                    MDC.get("requestId"), cause.getMessage());
+            return response(HttpStatus.CONFLICT, "REFUND_EXCEEDS_CAPTURE", null);
         }
         return internalError(exception);
     }
@@ -317,6 +345,7 @@ public class GlobalExceptionHandler {
             case "PAYMENT_PROVIDER_UNAVAILABLE" -> "결제 서비스에 일시적으로 연결할 수 없습니다. 결제 상태를 확인한 뒤 같은 요청으로 다시 시도해 주세요.";
             case "INSUFFICIENT_STOCK" -> "요청한 수량의 재고를 확보할 수 없습니다.";
             case "PRODUCT_NOT_ORDERABLE" -> "현재 주문할 수 없는 상품입니다.";
+            case "REFUND_EXCEEDS_CAPTURE" -> "환불 합계가 결제 금액을 넘어 처리하지 않았습니다. 이 요청으로 환불된 금액은 없습니다. 같은 Idempotency-Key 로 다시 요청하면 현재 환불 가능 금액으로 결과를 확인할 수 있습니다.";
             case "SEPARATION_OF_DUTIES" -> "이전 단계를 수행한 운영자는 이 단계를 수행할 수 없습니다. 다른 운영자가 처리해 주세요.";
             case "INTERNAL_ERROR" -> "서버에서 요청을 처리하지 못했습니다. 요청 ID를 고객 지원에 전달해 주세요.";
             case "SERVICE_UNAVAILABLE" -> "서버가 일시적으로 요청을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.";

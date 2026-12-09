@@ -214,7 +214,7 @@ COMMIT;
 ## 실패 경로
 
 - V40 트리거를 `FOR UPDATE`로 잠그면 환불 INSERT의 외래 키 `FOR KEY SHARE`와 맞물려 8개 잠금 없는 작성자 중 7개가 교착(40P01). `FOR NO KEY UPDATE`로 해결
-- 트리거 거절의 앱 표면: `DataIntegrityViolationException`(500). 정상 흐름은 앱 검사가 먼저 거절하므로 발동 0건, 잠금 우회 변이에서만 500
+- 트리거 거절의 앱 표면: 측정 당시 `DataIntegrityViolationException`(500), 발동은 잠금 우회 변이에서만. 후속 [Issue #1227](https://github.com/Neo1228/ATLAS/issues/1227)에서 409 `REFUND_EXCEEDS_CAPTURE`와 ERROR 로그, counter, 알림으로 변경([ADR-0162](../02-decisions/adr/ADR-0162-refund-cap-db-guard.md) 부록)
 - 롤백: `scripts/db/rollback/V40__undo_payment_refund_cap_guard.sql`(트리거 3개, 함수 2개 삭제, 데이터 미변경)
 - 적용 전 점검: `ledger-audit.sql`의 `PAYMENT_REFUND_EXCEEDS_CAPTURE` 0건 필요(기존 행 미검사)
 
@@ -225,7 +225,7 @@ COMMIT;
 - 단일 호스트, 단일 PostgreSQL 노드, 복제본·장애 전환 0건
 - H1~H5는 이 시험 규모(32~64 스레드, capture 1건)에서 성립 0건, 모든 조합의 증명은 아님
 - 다중 판매자 한 capture의 분쟁 환불(`MULTI_SELLER_CAPTURE`)은 운영자 검토로 분리되는 기존 동작이며 이번 범위 밖
-- 환불 FX 수정은 환율 스냅샷 1332.4 한 값으로 재현, 다른 환율의 값별 시험 0건(수정은 환율과 무관한 `capture 센트 - 1` 상한)
+- 환불 FX 수정은 환율 스냅샷 1332.4 한 값으로 재현. 후속([Issue #1227](https://github.com/Neo1228/ATLAS/issues/1227))에서 환율 격자 × capture 금액 × 시드 고정 분할 순열의 단위 시험으로 보강(`FxConversionServiceTest`, 반례 0건)
 
 ## 결론
 

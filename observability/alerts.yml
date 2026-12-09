@@ -83,6 +83,21 @@ groups:
           summary: "Seller balance checkpoint cursor is more than 10 minutes behind"
           description: "Cursor lag is {{ $value }} seconds and has stayed above 600 seconds for 15 minutes. A transaction holding an old xid (possibly idle in transaction) stops the checkpoint; balances stay correct but the unaggregated tail grows. Find it with pg_stat_activity backend_xid/xact_start (operations guide, seller balance checkpoint)."
 
+  - name: refund-cap-guard
+    interval: 15s
+    rules:
+      # ADR-0162: V40 DB 가드는 앱의 행 잠금과 합계 검사가 지켜지면 발동하지 않는다. 발동은 잠금 누락이나 환불 합계 정의
+      # 불일치 같은 결함의 신호다. 요청은 409(REFUND_EXCEEDS_CAPTURE)로 응답돼 5xx 가용성 알림에 잡히지 않으므로 따로 알린다.
+      - alert: AtlasRefundCapGuardTriggered
+        expr: sum(increase(atlas_payment_refund_cap_guard_violations_total[10m])) > 0
+        keep_firing_for: 10m
+        labels:
+          severity: page
+          service: atlas-application
+        annotations:
+          summary: "Refund cap DB guard rejected a request"
+          description: "The V40 trigger refused a refund that the application check had accepted. Money did not move, but an application lock or the refund total definition is broken. Find the attempt id in the ERROR log (payment_refund_exceeds_capture) and run the PAYMENT_REFUND_EXCEEDS_CAPTURE ledger audit (ADR-0162)."
+
   - name: notification-outbox-operational-gate
     interval: 15s
     rules:
