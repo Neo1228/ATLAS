@@ -481,5 +481,20 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 
 - saga 행렬: 실행 0/123 (우선순위 부분집합 54 run 대기). 재개 명령은 `SAGA_RESULTS=$HOME/.cache/atlas-saga-patterns/results python3 load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios base,X1,X3,X6,X8 --budget-min 22 --evidence`(측정 잠금 안에서)
 - 재개 조건: 측정 잠금 획득. 재개하면 이 절과 ADR-0163의 saga 표만 갱신
-- GUI: 간섭 측정 rep 1의 팔별 패널 9장(게시 위치는 PR 본문). saga 수렴 패널은 행렬 결과 없음으로 N/A
+- GUI: 아래 "GUI 증거" 절. saga 수렴 패널은 행렬 결과가 없어 N/A
 - 간섭 측정 무효 run 7개(세션 0건)의 원인 미확인, `run.py`에 진단 기록 추가
+
+## GUI 증거
+
+실제 Grafana 패널(공식 grafana-image-renderer, 1600x720), 간섭 측정 rep 1의 checkout 서버 측 p95(15 s rate). 데이터 출처는 같은 run의 Prometheus이며 시간 범위는 run 시작과 종료 epoch ms로 고정. 창 가장자리에 최대 약 20 s의 빈 구간이 있음(k6 setup과 앱 지표 첫 표본 차이).
+
+| 팔 | 구간(KST, 2026-12-10) | 파일 | sha256 |
+|---|---|---|---|
+| A1x 무보호 + 검색 30 rps | 03:14:15~03:15:56 | [A1x](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a1x-checkout-p95.png) | `b16c2a9407843d92c702cc9e861934794a9c291e53671d40c825635754c28047` |
+| A0c 권장 구성 기준선 | 03:18:45~03:19:54 | [A0c](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a0c-checkout-p95.png) | `8ec217aa02d22c77f556bfc078c055d746859f1d9452b60fe99b6bc0e7a16acc` |
+| A2 권장 구성 + 검색 30 rps | 03:19:54~03:21:35 | [A2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-checkout-p95.png) | `bbbe3f8ccfc8361238bbd1065db06fc6c1c253733b8b7de76b500c92836e87db` |
+
+- A1x: checkout POST p95가 1.3 s까지 상승, A2: 36 ms 이하. 표의 세션 p95(1,593 ms 대 69.7 ms)는 k6 측 값이며 이 패널은 서버 측 POST 값이라 수치가 다름
+- 제외한 패널: 검색 p95 패널은 req/s를 같은 축에 섞어 그려 단위가 틀려 게시 제외(dashboard는 분리해 수정, 스택이 내려가 재렌더링 0회). A0, A0x는 run 앞쪽 빈 구간이 길어 제외. A1(default)의 rep 1은 세션 0건 무효 run이라 제외
+- saga 수렴 패널과 Jaeger trace: 행렬과 위치 장애 e2e 실행 0회라 N/A
+
