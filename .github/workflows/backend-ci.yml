@@ -48,6 +48,30 @@ jobs:
             echo "문서만 변경되어 Java 검사를 건너뜁니다."
           fi
 
+  migration-lint:
+    name: Flyway migration lint
+    # PR 이 추가한 Flyway 마이그레이션이 데이터가 쌓인 DB 의 트래픽을 막는지(ACCESS EXCLUSIVE 아래 scan·재작성·인덱스 빌드)와
+    # Flyway 번호 충돌(중복, 기준 브랜치보다 낮은 번호, 열린 PR 의 같은 번호)을 병합 전에 막는다. 근거는 EXP-187.
+    # 문서만 바꾼 PR 도 번호 충돌은 볼 수 있어야 하므로 changes 결과와 무관하게 항상 돈다(수 초).
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Lint self-test and migrations
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          python3 scripts/db/migration_lint_test.py
+          python3 scripts/db/migration-lint.py --base "$BASE_SHA" --open-prs
+
   verify:
     name: Static checks and module tests
     needs: changes
@@ -161,7 +185,7 @@ jobs:
 
   backend:
     name: Java 25 and PostgreSQL integration checks
-    needs: [changes, verify, app-tests]
+    needs: [changes, verify, app-tests, migration-lint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -172,11 +196,16 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           VERIFY: ${{ needs.verify.result }}
           APP_TESTS: ${{ needs.app-tests.result }}
+          LINT: ${{ needs.migration-lint.result }}
           EVENT: ${{ github.event_name }}
         run: |
-          echo "code=$CODE changes=$CHANGES verify=$VERIFY app-tests=$APP_TESTS"
+          echo "code=$CODE changes=$CHANGES verify=$VERIFY app-tests=$APP_TESTS migration-lint=$LINT"
           if [ "$CHANGES" != "success" ]; then
             echo "변경 감지가 실패했습니다."; exit 1
+          fi
+          # main push 에서는 건너뛴다(skipped). PR 에서는 success 여야 한다.
+          if [ "$LINT" != "success" ] && [ "$LINT" != "skipped" ]; then
+            echo "Flyway 마이그레이션 lint 가 성공하지 않았습니다."; exit 1
           fi
           if [ "$CODE" = "true" ]; then
             # main push 는 app-tests 를 건너뛴다(PR 에서 같은 트리로 통과). PR 에서는 반드시 success 여야 한다.
