@@ -334,7 +334,7 @@ mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 �
 - 최소 점수 게이트(`scopes.txt`의 최소 점수 열)는 비워 둠: 임의 기준을 주장하지 않는다는 AGENTS.md 기준
   - 현재는 보고만 하고 값은 아티팩트로 남김
   - 재검토 조건: 핵심 6개가 5주 연속 85% 이상이면 해당 열에 85를 채움
-- CI 실제 실행 시간은 PR의 workflow run에서 확인(PR 본문에 기록)
+- CI 실제 실행(GitHub `ubuntu-latest`, PR #1239의 workflow run): job 4분 12초(설정 캐시 읽기 전용, 범위 13개, 통과). 로컬 합계 약 160초보다 느린 것은 콜드 Gradle 의존 해석과 러너 CPU 차이로 추정(미분해)
 
 ## 시각화 결과
 
