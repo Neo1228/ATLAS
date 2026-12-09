@@ -141,7 +141,7 @@ services:
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=1d"]
     volumes:
       - ./redis-sentinel/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    ports: ["127.0.0.1:19090:9090"]
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"]
     depends_on: [app]
     cpus: 1
     mem_limit: 512m
@@ -157,7 +157,7 @@ services:
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports: ["127.0.0.1:13000:3000"]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-13000}:3000"]
     depends_on: [prometheus]
     cpus: 1
     mem_limit: 512m
@@ -192,6 +192,7 @@ services:
       ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN: ${ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN:?Set ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN}
       INVENTORY_LOCATION_SERVICE_TOKEN: ${INVENTORY_LOCATION_SERVICE_TOKEN:?Set INVENTORY_LOCATION_SERVICE_TOKEN}
       ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS: "00000000-0000-0000-0000-000000000001=http://location:8090"
+      ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_HTTP_CLIENT: ${LOCATION_HTTP_CLIENT:-simple}
       ATLAS_ORDER_INVENTORY_RESERVATION_RECOVERY_WORKER_ENABLED: "true"
       # Admission gate is off unless the runner sets ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED=true (GATE=redis).
       ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_ENABLED:

@@ -166,12 +166,13 @@
 | [EXP-165-catalog-cache-singleflight.md](EXP-165-catalog-cache-singleflight.md) | 30/s | 24 | 30s | 200 seller × 500 product | S1/P2 | yes | lock TTL 2s; loader 11s |
 | [EXP-166-hot-path-allocation-profile.md](EXP-166-hot-path-allocation-profile.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | PENDING 7,918 |
 | [EXP-167-recovery-allocation-and-settled-rerun.md](EXP-167-recovery-allocation-and-settled-rerun.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | warmup만 settle, 측정 후 PENDING 8,859 |
+| [EXP-168-location-http-client-ab.md](EXP-168-location-http-client-ab.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | 순차 A/B, n=1 arm |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 158 |
+| 실험 파일 | 159 |
 | rate 미기록 | 92 |
 | VU/thread 미기록 | 72 |
 | 가정/공식 절 없음 | 0 |
