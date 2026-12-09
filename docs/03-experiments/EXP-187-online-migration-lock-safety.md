@@ -265,3 +265,17 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 - 예측: [squawk](https://squawkhq.com/)는 V1~V40의 `CREATE INDEX`와 `ADD CONSTRAINT` 부류를 직접 작성한 lint와 같은 파일에서 지적하고, Flyway 번호 규칙(중복, 순서, 열린 PR)은 지적 불가
 - 비용 비교 항목: 설치와 버전 고정, CI 시간, 허용 주석 문법, 오탐 수, Flyway `.sql.conf` 인식 여부
+
+## 사전 등록 추가 2 (2026-12-10, 1차 측정 중 관측 뒤 등록)
+
+- 경위: 연속 적용 1차 run(A1)에서 V2~V9는 정상 적용, V10이 29번 시도 29번 모두 교착(40P01)으로 실패
+  - 이 관측은 사전 등록에 없었으므로 **사후 가설**로 표기. V2~V9 측정값은 예측과 독립
+  - 교착 상세: 마이그레이션이 `settlement_seller_allocation`에 `ACCESS EXCLUSIVE`를 쥔 채 25초 가까이 `UPDATE`를 돌린 뒤, 마지막 문장에서 `settlement_entry`의 `ACCESS EXCLUSIVE`를 요청
+  - 부하의 원장 트랜잭션(분개 → 항목 → 배분 순서로 INSERT)은 항목에 `ROW EXCLUSIVE`를 쥔 채 배분 INSERT에서 마이그레이션을 기다림
+  - 1차 run의 V11 이후 값은 V10 실패 재시도의 반복이라 폐기(하네스 결함), 2차 run(A2)에서 V10 실패 시 부하를 멈추고 단독 적용해 V11 이후를 측정
+- 가설 H13(교착): 한 마이그레이션 파일이 기존 표 둘 이상을 `ACCESS EXCLUSIVE`로 건드리고 그 표들을 앱이 한 트랜잭션에서 건드리면, 표를 잠그는 순서가 앱과 다를 때 교착이 결정적
+  - 예측 H13a: 2차 run의 V10(부하 아래)도 교착으로 실패하고 DDL 쪽이 희생자(`deadlock_timeout` 1초 뒤 40P01, 이력 0건)
+  - 예측 H13b: V10의 `settlement_entry` 문장을 맨 앞으로 옮긴 변형(앱의 잠금 순서와 같게)은 교착 없이 성공, 단 원장 쓰기는 파일 실행 시간만큼 차단
+  - 예측 H13c: 교착 후 DB 상태는 V9 그대로(트랜잭션 DDL이라 부분 적용 0건)이며 재시도해도 같은 결과(결정적)
+  - 기각 조건: V10 변형이 교착하면 순서 가설 기각
+- 가설 H14: lint 규칙 `multi-table-lock`(한 파일이 기존 표 2개 이상의 `ALTER TABLE`)이 V1~V40에서 지적하는 파일은 V2, V10, V19, V25, V33 등이며, V10 외에는 부하 아래 교착 시험 0건이므로 "교착 가능성"이지 "교착 확정"이 아님(경고 수준 규칙으로 구현)
