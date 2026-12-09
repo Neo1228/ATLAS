@@ -257,6 +257,8 @@
 
 ### 수정 후 재측정(격리 구성)
 
+- 로컬 재현: 같은 하네스 2회차(run4, 06:30 KST, host load1 2.73→2.70, VM load1 1.20→0.87, aiops 0) BUILD SUCCESSFUL, 계약 위반 0건, 관측 80줄
+
 - 조건: `atlas.load-shedding.enabled=false`, pool 32(부하 차단·풀을 idempotency 변수에서 분리), 2026-12-10 06:20~06:22 KST, host load1 3.87→3.32, VM load1 1.35→0.88, aiops 0
 - 계정 정지·해제: R2 `204`→**`409 CONFLICT`**(계정 `DISABLED` 유지, 감사 1행), R3 `{204×6, 500×8, 503×2}`→**`204×16`**, R6 129자 이상 `500`→**`400`**. 격리 구성의 16/16 전원 재생 응답
 - order-refund R3: 기본 구성 `503×16` → 격리 구성 **`200×16`, 효과 1**. 503은 idempotency가 아니라 부하 차단(12)·pool(10) 대기에서 발생한 것임을 확인
