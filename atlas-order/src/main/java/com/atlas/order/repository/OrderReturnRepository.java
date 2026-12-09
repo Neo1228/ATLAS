@@ -45,8 +45,7 @@ public interface OrderReturnRepository extends JpaRepository<OrderReturn, UUID> 
             select r from OrderReturn r
             where r.sellerId = :sellerId
                 and (:status is null or r.status = :status)
-                and (r.requestedAt < :requestedAt
-                    or (r.requestedAt = :requestedAt and r.returnId < :returnId))
+                and (r.requestedAt, r.returnId) < (:requestedAt, :returnId)
             order by r.requestedAt desc, r.returnId desc
             """)
     List<OrderReturn> findSellerReturnsBefore(@Param("sellerId") UUID sellerId,
