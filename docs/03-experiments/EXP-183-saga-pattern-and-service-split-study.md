@@ -278,7 +278,7 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 
 ## 결과
 
-아래 결합 계측 수치는 `scripts/coupling-audit.py`의 출력이며 원자료는 저장소 밖 임시 폴더.
+아래 결합 계측 수치는 `scripts/coupling-audit.py`의 출력이며 원자료는 저장소 밖 임시 폴더
 
 ### m1.1 cross-boundary FK
 
