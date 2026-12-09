@@ -111,7 +111,7 @@
 
 ### 취소 API 누적 요청 (status별)
 
-![취소 API 누적 요청](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1218/cancel-requests-by-status.png)
+![취소 API 누적 요청](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1220/cancel-requests-by-status.png)
 
 - 1600x720, sha256 `9ea8767d8878b0f15873d5b6d90bb729739ccf861e28756ee7e2874f07563ae3`
 - 2026-12-09 04:53:56–04:54:58 UTC (13:53:56–13:54:58 KST), 첫 취소 요청 2초 전부터
@@ -120,28 +120,28 @@
 
 ### A 취소 직후: location별 재고
 
-![A 취소 직후 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1218/after-cancel-a-location-stock.png)
+![A 취소 직후 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1220/after-cancel-a-location-stock.png)
 
 - 1600x500, sha256 `677c19c8513133c1b0b720023df511d997af94145b04e8c283356613a1c58b9a`
 - A: initial 2 / available 2 / claimed 0, B: initial 3 / available 1 / claimed 2 (A에만 restock)
 
 ### A 취소 직후: location에 도착한 restock
 
-![A 취소 직후 restock ledger](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1218/after-cancel-a-location-restock-ledger.png)
+![A 취소 직후 restock ledger](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1220/after-cancel-a-location-restock-ledger.png)
 
 - 1600x500, sha256 `9f63e2f271ca9cff7a401121e62cd2cc4c907a7930e2cb731e2e55d045f75a4b`
 - location A 한 행(수량 2), location B 행 0건
 
 ### A 취소 직후: 환불 항목과 location
 
-![A 취소 직후 환불 항목](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1218/after-cancel-a-refund-items.png)
+![A 취소 직후 환불 항목](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1220/after-cancel-a-refund-items.png)
 
 - 1600x500, sha256 `493f73bac775411648ea2fba77b706cef9cbba47beec1b812e6593b4b7f84d2e`
 - location A, 수량 2, 2,000원, `COMPLETED`
 
 ### 전량 환불 뒤: location별 재고
 
-![전량 환불 뒤 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1218/final-location-stock.png)
+![전량 환불 뒤 location별 재고](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1220/final-location-stock.png)
 
 - 1600x500, sha256 `f01480fce98297e5f7d3d9e9215956af05ee0cec2095f1243fffa1adca6f75cd`
 - A 2/2/0/0, B 3/3/0/0
