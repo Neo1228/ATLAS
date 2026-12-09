@@ -1,10 +1,12 @@
 #!/bin/bash
 # 로컬 전용: location runtime 2개(별도 PostgreSQL) + 호스트 ATLAS + 실제 PayPal Sandbox로
-# split allocation 결제와 ADR-0158 location별 부분 취소를 검증한다. stub, MockWebServer, fake provider 는 없다.
+# split allocation 결제, ADR-0158 location별 출고 전 취소(flow.mjs), ADR-0061 출고 이후 반품 재입고(flow-return.mjs)를
+# 검증한다. stub, MockWebServer, fake provider 는 없다.
 # 구매자 승인은 Sandbox 구매자 계정으로 headless Chromium 이 실제 PayPal 화면에서 수행한다.
 # 필수: REAL_SANDBOX_OPT_IN=YES, git 제외 .env.local(Sandbox 자격 증명), Docker(infra 만), JDK 25, node.
 # 선택: EVIDENCE=1(Prometheus/Grafana/image renderer 기동), KEEP_STACK=1(끝난 뒤 스택 유지, 직접 정리),
-#       SKIP_BUILD=1(이미 빌드한 jar 사용), STOCK_A/STOCK_B/BUY_QTY/CANCEL_QTY(시나리오 수량).
+#       SKIP_BUILD=1(이미 빌드한 jar 사용), STOCK_A/STOCK_B/BUY_QTY/CANCEL_B_QTY(시나리오 수량),
+#       FLOWS="flow.mjs flow-return.mjs"(같은 스택에서 순서대로 실행할 시나리오, 기본 flow.mjs).
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -100,6 +102,11 @@ if ! (cd "$real" && node --input-type=module -e \
     (cd "$real" && npx playwright install chromium)
 fi
 
+# 호스트 전체 잠금은 빌드(Gradle)보다 먼저 잡는다. 다른 측정이 도는 동안 빌드가 CPU 를 쓰면 그쪽 결과를 오염시킨다.
+bash "$root/.omp/scripts/measure-lock.sh" acquire "$lock_tag" 30 >&2
+lock_held=1
+bash "$root/.omp/scripts/measure-lock.sh" status >&2 || :
+
 if [[ ${SKIP_BUILD:-} != 1 ]]; then
     if ! (cd "$root" && ./gradlew --no-daemon :atlas-application:bootJar :atlas-inventory-location:bootJar) > "$private/build.log" 2>&1; then
         tail -40 "$private/build.log" >&2
@@ -109,9 +116,6 @@ fi
 [[ -f $root/atlas-application/build/libs/atlas-application.jar && -f $root/atlas-inventory-location/build/libs/atlas-inventory-location.jar ]] \
     || fail 'bootJar 산출물이 없다(SKIP_BUILD 를 쓰려면 먼저 빌드한다).'
 
-bash "$root/.omp/scripts/measure-lock.sh" acquire "$lock_tag" 30 >&2
-lock_held=1
-bash "$root/.omp/scripts/measure-lock.sh" status >&2 || :
 
 profile_args=()
 if [[ ${EVIDENCE:-} == 1 ]]; then profile_args=(--profile evidence); fi
@@ -163,18 +167,20 @@ if [[ ${EVIDENCE:-} == 1 ]]; then
     done
     curl --noproxy '*' -fsS "$GRAFANA_URL/api/health" >/dev/null || fail 'Grafana 가 90초 안에 준비되지 않았다.'
 fi
-node "$harness/flow.mjs"
-printf '실험 결과(비밀 없음): %s\n' "$RESULTS_DIR" >&2
-
-# EVIDENCE=1: 표 패널은 flow 가 단계별로 이미 캡처했다. 시계열은 첫 취소 요청(counter 시작) 2초 전부터 자른다.
-# setup 구간(counter 없음)을 넣으면 빈 구간이 생긴다.
-if [[ ${EVIDENCE:-} == 1 ]]; then
-    # shellcheck disable=SC1091
-    source "$RESULTS_DIR/ids.env"
-    sleep 4 # 마지막 scrape(2초 간격)가 끝난 뒤 자른다
-    to_ms=$(( $(date +%s) * 1000 ))
-    RENDER_WIDTH=1600 RENDER_HEIGHT=720 bash "$root/load-tests/evidence/render-panel.sh" \
-        split-location-e2e 1 "$CANCEL_FROM_MS" "$to_ms" "$RESULTS_DIR/evidence/cancel-requests-by-status.png" >/dev/null
-    printf 'cancel-requests window: %s .. %s epoch ms\n' "$CANCEL_FROM_MS" "$to_ms" >&2
-    (cd "$RESULTS_DIR/evidence" && shasum -a 256 ./*.png) >&2
-fi
+# FLOWS: 같은 스택에서 순서대로 실행할 시나리오(기본 flow.mjs=출고 전 취소 EXP-177, flow-return.mjs=출고 이후 반품).
+# 시나리오마다 RESULTS_DIR 아래 하위 디렉터리에 summary.json 과 증거 PNG 를 남긴다. 하나라도 실패하면 이후 시나리오도
+# 끝까지 돌리고 마지막에 실패로 끝난다.
+flows_status=0
+for flow in ${FLOWS:-flow.mjs}; do
+    [[ -f $harness/$flow ]] || fail "시나리오 파일이 없다: $flow"
+    flow_results="$RESULTS_DIR/${flow%.mjs}"
+    mkdir -p "$flow_results"
+    printf '시나리오 실행: %s\n' "$flow" >&2
+    RESULTS_DIR="$flow_results" node "$harness/$flow" || flows_status=1
+    printf '실험 결과(비밀 없음): %s\n' "$flow_results" >&2
+    # EVIDENCE=1: 패널 캡처는 시나리오가 단계별로 이미 만들었다(표 패널은 그 시점 DB 값, 시계열은 시나리오 구간).
+    if [[ ${EVIDENCE:-} == 1 && -d $flow_results/evidence ]]; then
+        (cd "$flow_results/evidence" && shasum -a 256 ./*.png) >&2
+    fi
+done
+exit "$flows_status"
