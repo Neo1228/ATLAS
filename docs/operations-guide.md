@@ -866,20 +866,34 @@ COMMIT;
 
 ### 불변식 점검 (옵트인, 기본 꺼짐)
 
-13개 invariant를 읽기 전용 SQL로 점검
+18개 invariant를 읽기 전용 SQL로 점검
 
-- 점검 파일: `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`이 읽기 전용 점검 13개를 한 곳에 집약
+- 점검 파일: `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`이 읽기 전용 점검 18개를 한 곳에 집약
   - 항목: 분개 균형, 판매자별 균형, 항목 없는 분개, 분개 없는 항목
   - 항목(계속)
     - capture 수수료, 보류 스냅샷, 환불 청산액
     - 환불 예약과 분개, checkout 할당, 지급 분개와 지급 행
     - 주문 환불의 payment refund 완료와 settlement journal source 일치
+    - capture 환불 합계 상한(원화와 PayPal 센트), 주문 항목 환불 수량 상한, 주문 환불 금액과 줄 합계의 반올림 잔차
+    - 주문 환불과 결제 환불 작업의 금액 일치, capture 분개 총액과 결제 시도 확정 금액 일치(EXP-178)
 - 정상: 모든 `violations` 0
 - 사용: 앱(`SettlementLedgerAuditRepository`)과 운영자가 같은 파일
 
 - 켜기: `ATLAS_SETTLEMENT_LEDGER_AUDIT_ENABLED=true`(기본 `false`). `ATLAS_SETTLEMENT_LEDGER_AUDIT_POLL_INTERVAL`(기본 `PT1H`), `ATLAS_SETTLEMENT_LEDGER_AUDIT_INITIAL_DELAY`(기본 `PT1M`)
 - 지표: `settlement_ledger_audit_violations{check}`(점검별 건수), `settlement_ledger_audit_lastrunepochseconds`, 실패 계수기 `settlement_ledger_audit_refreshfailures_total`. 알림 예: `max(settlement_ledger_audit_violations) > 0`, `time() - settlement_ledger_audit_lastrunepochseconds > 7200`
 - 비용: 원장 전체를 읽는 질의라 데이터소스의 `statement_timeout`(기본 URL 30 s)이 적용되고, replica마다 개별 동작(읽기 전용). 켜기 전에 운영 크기에서 `psql -f`로 시간을 재고 주기를 정(EXP-111에 합성 원장 크기별 시간)
+
+### 환불 합계 상한 가드 (마이그레이션 V39, 항상 켜짐, ADR-0161)
+
+한 capture의 환불 합계(우리 환불 작업 + provider 발 환불·역전·분쟁 차감 − 재입금)가 capture 원화와 PayPal 센트를 넘으면 DB가 commit에서 거절
+
+- 대상: `payment_refund_operation` INSERT, `payment_provider_adjustment` INSERT와 `POSTING`/`POSTED` 전이(지연 제약 트리거 3개)
+- 거절: `payment_refund_exceeds_capture`(SQLSTATE 23000). 앱 경로는 `payment_attempt` 행 잠금 아래에서 먼저 같은 상한을 검사하므로 정상 흐름에서는 발동하지 않음
+- 잠금: 트리거는 `payment_attempt` 행에 `FOR NO KEY UPDATE`. 외래 키 검사의 `FOR KEY SHARE`와 충돌하지 않아 교착(40P01) 없음
+- 기존 행은 미검사. 적용 전 `ledger-audit.sql`의 `PAYMENT_REFUND_EXCEEDS_CAPTURE`가 0인지 확인
+- 롤백: `psql -v ON_ERROR_STOP=1 -1 -f scripts/db/rollback/V39__undo_payment_refund_cap_guard.sql`(소유 계정). 트리거 3개와 함수 2개만 삭제, 데이터 미변경
+- 앱 롤백: V39 이전 이미지로 되돌리는 경우에도 이 스크립트를 먼저 실행(V7 롤백과 같은 이유)
+- 운영 중 위반 행 정정: V7 정정 절차와 같은 break-glass(트리거 비활성화는 소유 계정만)
 
 ### 런타임 역할 분리 (옵트인)
 
