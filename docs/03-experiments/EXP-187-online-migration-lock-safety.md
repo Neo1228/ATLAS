@@ -227,3 +227,41 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 - 예측은 측정 뒤 수정 금지, 불일치는 결과 절에 "예측 불일치"로 기록
 - 시간(ms)은 호스트 맥락용, 판정은 차단 여부와 잠금 모드와 건수
 - 호스트 load1, VM load1, `aiops-*` 컨테이너 수를 런마다 기록하고 기준(VM < 4, 호스트 < 12) 초과 런은 오염으로 표시
+
+## 사전 등록 추가 (2026-12-10, 해당 측정 전 등록)
+
+- 정적 분류 자체 점검: V5에는 기존 표(`settlement_payout_operator_action`)에 비동시 `CREATE UNIQUE INDEX`가 있어 위 표의 M 대신 W(S)가 정답
+  - 표는 고치지 않고 결과 절에 예측 불일치로 기록(M 17개 → 16개, W 3개 → 4개)
+  - lint 구현 중 문장 단위로 다시 읽다가 발견한 항목이며 측정 데이터는 보기 전
+- 이 추가 가설의 측정 시작 시점: 본 절을 push한 뒤
+
+### H5d: 같은 트랜잭션 안의 NOT VALID + VALIDATE
+
+- 근거: `NOT VALID`의 `ALTER TABLE`이 쥔 `ACCESS EXCLUSIVE`는 커밋까지 유지되므로, 같은 Flyway 파일(트랜잭션 하나)의 `VALIDATE CONSTRAINT` scan은 그 잠금 안에서 실행
+- 예측 H5d1: V22를 `NOT VALID` + 같은 파일의 `VALIDATE`로 바꾼 변형의 차단 최대가 원 V22의 80% 이상(이점 소멸)
+- 예측 H5d2: `NOT VALID`와 `VALIDATE`를 파일 두 개로 나누면 차단 최대 100ms 미만(H5a)
+- lint 규칙 `validate-same-tx`의 근거
+
+### H6d: 롤백 뒤 재적용 순서
+
+- 예측 H6d1: V7, V10, V11, V39 롤백 뒤 기본 설정 `migrate`(outOfOrder=false)는 더 높은 번호가 이미 적용돼 있어 `Detected resolved migration not applied`로 거부, V40(최고 번호)만 재적용 성공
+- 예측 H6d2: `-outOfOrder=true`로는 5개 모두 재적용되고 스키마 덤프 차이 0줄
+- 예측 H6d3: 높은 번호부터 거꾸로(V40 → V39 → V11 → V10 → V7) 롤백하면 이력이 V38 이하가 되지 않음(V12~V38은 롤백 스크립트 0건), 따라서 기본 설정 재적용은 V7·V10·V11에서 불가
+- 롤백 스크립트 머리말의 "같은 이미지가 V7을 적용" 문장의 성립 조건을 확인하는 측정
+
+### H4d: 가드를 거는 위치
+
+- 예측 H4d1: Flyway 연결의 `initSql`(`SET lock_timeout='2s'`)과 파일 첫 줄 `SET LOCAL lock_timeout`은 H4b와 같은 결과(55P03, 차단 3초 이내)
+- 예측 H4d2: 앱 URL을 상속한 연결의 `statement_timeout=30000`은 30초를 넘는 마이그레이션(H3)을 취소해 재시도로도 통과 불가
+  - 취소는 안전(트랜잭션 DDL이라 이전 버전 유지), 단 마이그레이션 자체가 영구 실패
+
+### H11: 트랜잭션 밖 실행
+
+- 예측 H11a: `CREATE INDEX CONCURRENTLY`를 담은 일반 파일은 Flyway에서 `25001`(트랜잭션 블록 안)로 실패하고 이력 0건
+- 예측 H11b: 같은 이름의 `.sql.conf`에 `executeInTransaction=false`를 두면 성공
+- 예측 H11c: Spring Boot 내장 Flyway(같은 core)도 classpath `db/migration`의 `.sql.conf`를 인식, 통합 시험으로 확인
+
+### H12: squawk 비교
+
+- 예측: [squawk](https://squawkhq.com/)는 V1~V40의 `CREATE INDEX`와 `ADD CONSTRAINT` 부류를 직접 작성한 lint와 같은 파일에서 지적하고, Flyway 번호 규칙(중복, 순서, 열린 PR)은 지적 불가
+- 비용 비교 항목: 설치와 버전 고정, CI 시간, 허용 주석 문법, 오탐 수, Flyway `.sql.conf` 인식 여부
