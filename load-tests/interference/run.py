@@ -205,7 +205,7 @@ def run_arm(rep, cfg, arm, idx, args):
         if line.startswith('RESULT '):
             search = json.loads(line[7:])
     post = {'vm_load1': float(sh(['colima', 'ssh', '--', 'cat', '/proc/loadavg']).split()[0]), 'host_load1': os.getloadavg()[0]}
-    result = dict(name=name, rep=rep, config=cfg, arm=arm, idx=idx, checkout=summary, search=search, cpu_profile=cpu,
+    result = dict(name=name, rep=rep, config=cfg, arm=arm, idx=idx, start_epoch=t0, end_epoch=time.time(), checkout=summary, search=search, cpu_profile=cpu,
                   docker_stats=stats, pre=pre, post=post,
                   contaminated=pre['vm_load1'] >= args.vm_gate or pre['host_load1'] >= args.host_gate)
     json.dump(result, open(path, 'w'))
