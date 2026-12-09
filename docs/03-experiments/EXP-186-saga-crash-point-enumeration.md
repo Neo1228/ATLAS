@@ -2,7 +2,7 @@
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `1 thread(결정적 재생)`, S/P `S0/P0`
 
-- 상태: 사전 등록(측정 0건). 결과는 `결과` 절에 별도 커밋으로 추가
+- 상태: ✓ 완료(테스트 수준 전수 열거). 실스택 `kill -9`와 대안 비교 H3은 이 PR에서 실행 0건, `범위 밖 결정` 표에 재검토 조건 기록
 - 날짜: 2026-12-10
 - 관련:
   - [#1236](https://github.com/Neo1228/ATLAS/issues/1236)
@@ -231,7 +231,88 @@
 | PayPal 웹훅 재시도, 정산 지급 dispatch | 결제 saga 본선이 아님. 별도 outbox와 lease 경로 | 웹훅 경로에서 돈 이동 결함이 보고될 때 |
 | PostgreSQL 프로세스 crash(WAL 복구) | commit 원자성은 PG 책임. 이 실험은 애플리케이션 경계 | 동기 복제 failover 실험([EXP-066](EXP-066-db-outage-convergence.md) 후속) |
 | 다중 인스턴스 동시 crash | 소유자 잠금이 JVM 안 한정([EXP-118](EXP-118-multi-instance-assumption-audit.md)) | 인스턴스 2개 이상 상시 운영 결정 |
+| H3 대안 비교(씨딩 결함 M1~M3) | 작업 한도 안에서 미실행 | 이 열거가 실제 결함 1건을 찾았으므로 비교는 씨딩 결함 3개를 심고 같은 명령 재실행(M1 capture request ID 매번 새로 발급, M2 restock key 재시도마다 변경, M3 claim 기록 순서 반전) |
+| 실스택 `kill -9` 3시나리오 | 하네스 구동 미검증 | `REAL_SANDBOX_OPT_IN=YES CRASH_FLOW=1 EVIDENCE=1 load-tests/split-location-e2e/run-local.sh` 1회 실행과 Grafana 캡처 |
 | 시간 의존 동작(approval TTL, 29일 authorization 만료) | 컬럼 되감기로 치환. 실제 시간 경과 0건 | 실 Sandbox에서 deadline 경과 재현이 필요할 때 |
+
+## 결과
+
+- 사전 등록 커밋 `a7a0e1ec`(2026-12-10) 이후 측정. 예측 수정 0건, 불일치는 `예측과 다름`으로 기록
+- 환경: macOS arm64, JDK 25, Testcontainers `postgres:18.6`, 측정 잠금 보유 구간(시작 load1 호스트 2.75, VM 1.15, aiops 컨테이너 0), 호스트 load1 3.97~4.75
+- 실행 명령: `ATLAS_CRASH_SEED=20261210 ./gradlew :atlas-application:test --tests 'com.atlas.crash.SagaCrash*IntegrationTest'`(약 3분 45초)
+
+### 경계 수 (골든 실행에서 기계적으로 계수)
+
+| 시나리오 | 외부 호출 | DB 경계 | 합 |
+|---|---:|---:|---:|
+| PAY_LOCAL | 3 | 12 | 15 |
+| PAY_REMOTE | 5 | 19 | 24 |
+| PAY_SPLIT(location 2) | 7 | 20 | 27 |
+| PAY_CLAIM_REJECTED | 6 | 24 | 30 |
+| CANCEL_LOCAL | 3 | 14 | 17 |
+| CANCEL_REMOTE | 3 | 14 | 17 |
+| CANCEL_AFTER_APPROVAL_LOCAL | 4 | 16 | 20 |
+| CANCEL_AFTER_APPROVAL_REMOTE | 5 | 21 | 26 |
+| REFUND_LOCAL | 1 | 4 | 5 |
+| REFUND_REMOTE | 2 | 6 | 8 |
+| REFUND_SPLIT | 2 | 6 | 8 |
+| 합 | 41 | 156 | 197 |
+
+### 실행 수와 판정
+
+| 항목 | 값 |
+|---|---:|
+| 단일 crash 실행(경계 197 × 앞/뒤 × 복구 방식 2) | 788 |
+| 2회 crash 실행(시나리오당 6쌍 × 2, 시드 20261210 + 시나리오 순번) | 132 |
+| 비수렴 또는 불변식 위반(최종 실행) | 1(`REFUND_SPLIT` V1, 3번 경계 뒤, I8) |
+| 위 1건 재현(같은 지점만 재실행 7회, 클래스 전체 재실행 3회) | 0/10 |
+| 지점당 평균 시간 | 약 208ms |
+
+- 위반 1건: 수렴 후 복구 재실행에서 provider 호출 1건 증가(I8), 원인 확정 0건, 재현 0/10
+  - 단발 관측으로만 기록, 결함 판정 0건
+- 이 실행 뒤 I8 오류 메시지에 호출 경로를 넣도록 감사 코드를 고침(재발 시 경로가 남음)
+
+### 발견한 결함: 승인 deadline 뒤 worker의 capture 선행
+
+- 지점: `PAY_CLAIM_REJECTED`(원격 claim이 만료로 거절되는 구성)에서 14번(승인 시작 commit)~16번(승인 결과 저장) 경계 앞뒤 5개 지점이 V1(worker만)에서 `paid=false but captured=true`
+- 원인: `PaymentServiceImpl.resolveExpiredApproval`이 checkout에서 `reconcileCheckout`을 불러, 구매자 승인 뒤 authorize와 capture가 같은 호출 안에서 연속 실행
+  - 원격 재고 checkout의 capture 선행 조건: claim 확인([ADR-0064](../02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md))
+  - claim이 거절되면 청구 후 환불로 끝남
+- crash와 무관: 구매자가 승인만 하고 돌아오지 않으면 crash 0건에서도 재현
+  - 회귀 테스트 `abandonedApprovalIsNotCapturedBeforeTheRemoteClaimIsConfirmed`: 고치기 전 PayPal capture 요청 1건(기대 0), 고친 뒤 0건
+- 수정: checkout 경로를 승인 확인까지만 하는 `reconcileCheckoutAuthorization`으로 교체(3줄)
+  - claim 후 capture: 기존 owner 적용 경로가 담당
+- 수정 뒤 전체 재실행에서 같은 지점 5개 모두 통과
+
+### 가설 판정
+
+| 가설 | 판정 | 비고 |
+|---|---|---|
+| H1a PAY 경로 전 지점 수렴 | 부분 지지 | `PAY_LOCAL`, `PAY_REMOTE`, `PAY_SPLIT` 전 지점 통과. 결함은 claim 거절 구성에서 발견 |
+| H1b 취소, 환불, 재입고에서 비수렴 `≥ 1` | 기각(예측과 다름) | 취소 4개, 환불 3개 시나리오에서 결함 0건. I8 단발 1건은 재현 0/10 |
+| H1c 결함은 외부 호출 뒤 또는 auto-commit 연속 구간 | 기각(예측과 다름) | 결함은 crash 지점이 아니라 정상 경로의 순서 오류. crash 열거는 단지 V1 복구가 그 경로를 타게 함 |
+| H2 외부 호출 경계 수 | 지지 | 예측 범위 안(A 3, B 5, D 2, E 1) |
+| H2 DB 경계 수 | 기각(예측과 다름) | 실측 4~24, 예측 15~200. 예측이 3~10배 큼 |
+| H2 기존 3 case 비율 `≤ 2%` | 지지 | 3/197 = 1.5% |
+| H3 대안 비교(씨딩 결함) | 미실행 | 범위 밖 결정 표 참조 |
+| H4 2회 crash | 지지 | 132건 비수렴 0건 |
+| H5 복구 재실행 no-op | 지지(1건 예외) | 786/787 지점 no-op, 예외 1건은 재현 0/10 |
+
+### 실스택 kill -9
+
+- 실행 0건: 이 PR의 작업 한도 안에서 실제 PayPal Sandbox 런 실행 0건
+- 하네스 `load-tests/split-location-e2e/crash-flow.mjs`(K1 capture 응답 유실 중 kill, K2a restock 응답 유실 중 kill, K2b restock 요청 미도달 중 kill)와 `CRASH_FLOW=1` 구성, 복구 큐 패널 4개를 작성하고 문법만 확인(`bash -n`, `node --check`)
+- 그래서 하네스의 동작 여부는 미검증이며 Grafana 수렴 곡선 증거 0건
+- GUI: 테스트 수준 열거는 지점당 수백 ms의 결정적 재생이라 시계열 산출물이 없어 GUI N/A. 실스택 패널은 위 미실행 사유로 증거 0건
+
+### 한계
+
+- 단일 JVM, 단일 인스턴스, PayPal과 location은 프로토콜 수준 MockWebServer(location 모델은 실제 서비스 규칙의 코드 독해 수준 재현)
+- 시간은 lease와 backoff 컬럼 되감기로 치환, 실제 대기 0건
+- `Error` 기반 crash의 한계: JVM 즉사가 아니라 스택 해제 동반
+  - `finally`의 DB 쓰기가 즉사보다 관대하게 반영될 가능성
+  - 완화: 경계 훅이 죽은 프로세스의 이후 경계를 전부 차단
+- 경계 라벨 기준: 호출 stack의 production 메서드 이름(같은 commit 안의 질의 순서 구분 0건)
 
 ## 참고 자료
 
