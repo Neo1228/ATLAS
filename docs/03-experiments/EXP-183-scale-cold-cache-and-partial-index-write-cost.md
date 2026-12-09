@@ -1,0 +1,218 @@
+# EXP-183: 규모·cold cache와 V39 쓰기 비용
+
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `N/A`, VU `1 / 8 / 32`, S/P `-`
+
+- 상태: ✓ 사전 등록 완료 — 측정 0건(이 문서가 첫 측정 전에 push됨)
+- 날짜: 2026-12-10
+- 관련:
+  - [#1231](https://github.com/Neo1228/ATLAS/issues/1231)
+  - [EXP-178](EXP-178-hot-table-query-plans-at-scale.md), [ADR-0161](../02-decisions/adr/ADR-0161-keyset-row-comparison-and-refund-partial-indexes.md)
+  - [EXP-179](EXP-179-refund-money-invariants.md)(V40 환불 합계 trigger)
+
+## 문제
+
+- EXP-178(PR #1221)의 한계 두 가지가 정량 결과 없는 상태
+  - 3M 주문까지만 측정했고 10M 적재 0건, 측정은 warm cache(`read=0`)뿐이라 cold 디스크 I/O 측정 0건
+  - V39 부분 인덱스 2개의 쓰기 비용은 호스트 부하에 묻혀(3 run, run 사이 최대 2배) "관측 가능한 차이 없음"에 그침
+- 사용자 영향
+  - 판매자 콘솔 목록, 환불 sweep, metrics scrape가 큰 표에서도 상수 비용인지 모름
+  - reconciliation drift scan(`ReconciliationFindingScanner`, 5분 주기, 기본 비활성)은 3M에서 6.1초로 행 수에 선형이었고, 이 규모에서 얼마까지 가는지 모름
+  - 환불 쓰기 경로(결제 확정 뒤 모든 환불)가 인덱스 2개 때문에 느려지는지 모름
+
+### 사전 등록 시점에 알고 있던 것
+
+- EXP-178 3M 값(buffer): Q1 `ROW` 9–10, Q2 목록 750, Q3 sweep limit 100 97 / limit 500 306, 게이지 PENDING, UNKNOWN, FAILED 각 3과 oldest 3, drift scan 6,141.8 ms(run1 4,326.8) / 166,075 buffer
+- 코드 사실(`origin/main` 7ba314b9)
+  - `ReconciliationFindingRepository.findDrifts`의 `UNION ALL` 문장 하나를 `ReconciliationFindingService.scan`이 `@Transactional` 안에서 실행
+  - 앱 데이터소스 URL의 기본 옵션은 `statement_timeout=30000`(`application.yml`). 30초를 넘는 drift 문장은 결과 없이 실패
+  - 환불 쓰기 SQL: `PaymentRefundRepository.reserve`(INSERT PENDING), `updateResult`(`refund_state`, `provider_refund_id`, `provider_status`, `updated_at` 갱신), `OrderRefundRepository.insertRequest`, `linkPaymentOperation`, `updatePaymentStatus`
+  - V40의 `payment_refund_operation_within_capture`는 INSERT마다 커밋 직전에 `payment_attempt` 행의 `FOR NO KEY UPDATE` 잠금과 환불 합계 재조회가 선행
+  - `payment_refund_operation`의 기존 인덱스: 기본 키, `(attempt_id, idempotency_key)`, `provider_refund_id`(유일), `provider_request_id`(유일), `(capture_id, created_at)`. `order_refund_request`: 기본 키, `(order_id, idempotency_key)`, `payment_refund_operation_id`(유일), `(payment_refund_status, order_id)`, `order_id`
+- 이 실험의 측정 run, 하네스 smoke, pilot은 0건. 10M 적재 크기와 시간은 추정(3M 적재 9분 18초, 3M 표 합계 약 6GB)이고 적재 자체는 측정이 아니라 준비
+
+## 환경과 게이트
+
+| 항목 | 값 |
+|---|---|
+| 호스트 | macOS arm64 노트북, Colima VM 10 vCPU / 13GiB, Docker 디스크 여유 36GiB(시작 시점) |
+| DB | Docker `postgres:18.6`(공식 이미지), `shared_buffers=1GB`, `work_mem=4MB`, `random_page_cost=1.1`, `track_io_timing=on`, JIT 기본 on |
+| 스키마 | 저장소의 실제 Flyway V1–V40을 `flyway/flyway:11` 컨테이너로 적용 |
+| Part 1 컨테이너 | CPU 2(EXP-178과 같음), 적재 중에만 CPU 6 |
+| Part 2 컨테이너 | CPU 6, pgbench는 같은 컨테이너 안(이미지 포함), 팔에 무관하게 같은 배치 |
+| aiops 컨테이너 | 0개(부모가 정지, 측정 중 재시작 0건) |
+| 게이트 | run 시작 시 VM load1 < 4, host load1 < 12, aiops 0개. 끝 시 VM load1 ≤ 8이 아니면 폐기하고 같은 자리에 다시 실행 |
+| 잠금 | 모든 timed run은 `measure-lock.sh`를 보유하고 시작/끝의 VM load1, host load1, aiops 개수를 기록 |
+| 호스트 load1 | GUI 앱(Aside, Alt)으로 약 4–9로 부풀려 있고 VM은 약 0.1–1.3. 호스트 값은 공변량으로만 기록 |
+
+## Part 1: 규모와 cold cache
+
+### 데이터
+
+- EXP-178과 같은 생성기: 주문 번호 i의 순수 함수(`seed.rnd`, `seed.ts`, `seed.tuuid`), 판매자 20,000명(r³ 편중), 구매자 2,000,000명(r² 편중), cart 70%, 상태 PAID 약 87%, 환불은 PAID의 3%와 CANCELLED 전부
+- 적재 표 6개: 질의 4개와 drift scan이 읽는 `buyer_checkout`, `purchase_order`, `payment_attempt`, `settlement_journal`, `order_refund_request`, `payment_refund_operation`
+  - 읽지 않는 표(`order_item`, `order_shipment*`, `order_return`, `domain_audit_event`, `admission_ticket`)는 제외. EXP-178 3M은 9개 표라 buffer는 같고 디스크 총량과 page cache 경쟁이 다름(한계)
+- 시나리오 행: EXP-178과 같은 `INVENTORY_CLAIM_PENDING` checkout 100건(그중 40건에 claim-rejected 환불: PENDING 20, UNKNOWN 10, COMPLETED 10)
+- 규모 두 점을 같은 DB에서 연속 측정: 앞 번호부터 3M 적재 → 측정 → 3M에서 목표까지 추가 적재 → 측정(같은 조건 비교, EXP-178 값의 재현 확인 포함)
+- 목표 규모 10M(`purchase_order` 10,000,100). 청크(1M)마다 Docker 디스크 여유 ≥ 10GiB 검사, 못 채우면 도달한 최대 규모를 사용하고 사실과 이유를 결과에 기록(환산은 도달한 값 기준)
+- 적재 중에는 보조 인덱스를 지우고(기본 키·유일 제약 유지), 끝나면 저장해 둔 정의로 다시 만든 뒤 `VACUUM (ANALYZE)`
+- 두 규모 모두 V39 인덱스 포함 V1–V40의 모든 인덱스가 있는 상태로 측정
+
+### 측정 대상
+
+| ID | 질의(저장소 문장) | 3M 기준값(EXP-178, buffer) |
+|---|---|---:|
+| Q1 | 판매자 주문 다음 쪽 `findSellerOrdersBefore` 튜플 비교, 1위 판매자, cursor 100, 1,000, 10,000, 중간 | 10, 9, 9, 10 |
+| Q2 | claim 보상 대기 목록 `findPendingClaimCompensations`(limit 100) | 750 |
+| Q3 | 환불 sweep `listPendingForProviderReconciliation` limit 100 / limit 500 첫 쪽 | 97 / 306 |
+| Q4 | claim-rejected 게이지 `countClaimRejectedByPaymentStatus`(PENDING, UNKNOWN, FAILED)와 `oldestClaimRejectedPendingAt` | 3, 3, 3, 3 |
+| D | drift scan `findDrifts`(저장소 상수에서 추출해 그대로 실행) | 166,075 / 6,141.8 ms |
+
+- Q4 게이지는 `CheckoutFinalizationWorker`가 등록한 PENDING, UNKNOWN, FAILED 세 상태와 oldest만 계산. COMPLETED count는 앱이 쓰지 않으므로 참고값(3M 10)이며 판정 제외
+- 문장은 저장소 `*.java`의 텍스트 블록을 하네스가 추출해 `?`에 값을 채워 사용(복사본 0건). Q1은 JPQL이라 같은 의미의 SQL(`(created_at, order_id) < (…)`)
+
+### warm 측정
+
+- `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 질의마다 warm-up 1회 버리고 5회 실행, 실행 시간 중앙값과 `shared hit`/`read` buffer, I/O timing
+- drift scan(D)은 규모당 warm-up 1 + 5회
+
+### cold 측정
+
+- 한 cold 표본 = 컨테이너 재시작 → VM `sync; echo 3 > /proc/sys/vm/drop_caches` → 새 연결에서 질의 1개를 첫 실행으로 `EXPLAIN (ANALYZE, BUFFERS)` 1회
+- 질의마다 5표본(질의 사이 캐시 공유 0건), 중앙값 보고. 규모마다 같은 방법
+- cold 확인 기준: 표본의 `shared read` > 0과 `I/O Timings: shared read` > 0. 아니면 표본 폐기
+- 한계(등록): 비우는 대상은 VM 게스트 page cache뿐이고 macOS 호스트의 디스크 이미지 캐시는 대상 밖(`purge`는 sudo 필요, 가능 여부는 결과에 기록). "cold"는 게스트 기준
+
+### 가설과 예측(Part 1, 측정 전 수치 고정)
+
+| 번호 | 가설 | 수치 예측(반증 조건) |
+|---|---|---|
+| H-a | 고정 질의 4개는 규모가 3.3배가 돼도 읽는 양이 평평(keyset과 부분 인덱스의 성질) | 10M의 buffer(`hit+read`)가 3M 재측정값의 2배 이하. 상한: Q1 ≤ 20, Q2 ≤ 1,500, Q3 limit 100 ≤ 194, limit 500 ≤ 612, Q4 각 ≤ 6. 한 값이라도 초과하면 반증 |
+| H-b | drift scan은 규모에 선형, cold는 warm보다 3배 이상 느림 | (b1) 10M/3M의 warm 중앙값 시간비와 buffer비가 규모비(10M 환산 3.33)의 ±30%(2.33–4.33). (b2) cold 중앙값 ≥ 3 × warm 중앙값 |
+| H-c | 고정 질의 4개의 cold p50이 이 디스크에서 50ms 미만 | Q1, Q2, Q3(limit 500), Q4 네 질의의 cold 5표본 중앙값 실행 시간이 전부 < 50ms |
+| H-d | 앱의 `statement_timeout=30000`에서 drift scan이 10M에서 완료되는지 | `SET statement_timeout=30000`에서 warm 5회 전부 완료, cold는 완료 비율을 보고(예측 아래) |
+
+예측 근거와 내 사전 추정(결과 확인 전 고정)
+
+- H-a 예측값
+  - Q1: B-tree 깊이가 3M, 10M 모두 3단계(팬아웃 수백)라 약 10 buffer
+  - Q2: checkout 100건 × 약 7.5 buffer로 750 근처(상한 1,500)
+  - Q3 limit 500: 3M은 대기 행 312건뿐이라 306, 10M은 대기 행 약 1,000건이라 LIMIT 500에서 멈춰 약 505 buffer(1.65배, 상한 근접). limit 100은 약 100
+  - Q4: 인덱스 전용 3
+  - 추정 확신도 85%(높음), 가장 위험한 값은 Q3 limit 500
+- H-b1: 세 문장 모두 표 전체를 한 번 읽으므로 buffer는 행 수에 비례(3.33±5%). 시간은 10M에서 hash spill이 커지면 비선형 가능, 예측 14–26초(3M 6.1초 기준)
+  - 추정 확신도: 중간(65%)
+- H-b2: 이 scan은 디스크 대역폭이 아니라 CPU와 hash 처리(3M에서 166,075 buffer ≈ 1.3GB를 6.1초, 약 210MB/s)가 병목이고 순차 읽기는 NVMe에서 1GB/s 이상이라 cold/warm 비는 1.2–2.5배로 예상. 과제가 부여한 가설 ≥ 3배는 지지되지 않을 가능성이 큼
+  - 추정 확신도: ≥ 3배일 확률 30%(낮음)
+- H-c: Q1과 Q4는 3–10 buffer라 각 1–5ms로 통과. Q2(약 400개 무작위 페이지)와 Q3(약 500개 흩어진 heap 방문)는 페이지당 0.05–0.15ms(호스트 캐시 적중 포함)로 20–80ms라 50ms 경계 근처
+  - 추정 확신도: 전부 통과할 확률 40%(낮음), 위험 질의는 Q2와 Q3
+- H-d: warm 10M 예측 14–26초 < 30초, cold는 경계. 완료 비율은 warm 5/5, cold 2–5/5로 예측(확신도 낮음)
+
+### drift scan 판정 규칙 (측정 전 고정)
+
+| 조건(10M, `statement_timeout=30000`) | 결정 |
+|---|---|
+| warm과 cold 중앙값이 둘 다 ≤ 24초(timeout의 80%)이고 모든 run이 완료 | scanner 기본 비활성 유지가 충분한 보호. 문서에 환산 한계 규모 `N* = 현 규모 × 30초 / cold 중앙값`을 적고 `N* × 0.5`를 재검토 조건으로 기록. 코드 변경 0건 |
+| 하나라도 > 24초 또는 timeout 1건 이상 | 대안 두 개를 같은 DB·같은 프로토콜(warm 1+5, cold 5)로 비교한 뒤 선택 |
+
+- 대안 A1: `payment_attempt (attempt_id) WHERE state='CAPTURED' AND order_id IS NOT NULL` 부분 인덱스(EXP-178 3M에서 39% 감소), 큰 쓰기 표의 인덱스 증가라 채택 전제는 같은 pgbench 방식의 쓰기 비용 측정
+- 대안 A2: 키 범위 batch, 세 문장을 `attempt_id`와 `journal_id` 구간(기본 100,000행)별 별도 문장으로 반복(쓰기 비용 0건, 문장당 시간 제한)
+- 선택 기준: (1) cold에서 문장 하나의 최대 시간 ≤ 10초(timeout 1/3), (2) 10M 전체 scan 합이 현재 문장 이하의 1.5배, (3) 결과 집합(검출 건수)이 현재와 같음, (4) 쓰기 비용이 필요하면 Part 2 기준(TPS ≥ 0.95)을 만족. 모두 만족하는 쪽 중 변경 범위가 작은 쪽(A2 우선)
+- 선택한 대안이 코드 변경이면 Flyway(V41+, 롤백 스크립트) 또는 repository 수정과 회귀 테스트(`HotTableReadPathIntegrationTest` 확장)를 따로 커밋
+
+### 고정 질의 판정 규칙
+
+- H-a 반증 질의가 있으면 pev2 plan으로 원인을 진단하고, 원인이 인덱스·질의 형태이고 대안이 같은 규모에서 buffer를 상한 이하로 만들 때만 V41+로 고침. 아니면 음의 결과로 기록
+- H-c 반증은 코드 변경 사유가 아님: 질의 하나의 cold p50이 50ms를 넘더라도 buffer가 H-a 상한 이하면 디스크 특성으로 기록하고 변경 0건
+
+## Part 2: V39 부분 인덱스의 쓰기 비용
+
+### 질문과 팔
+
+- 질문: `payment_refund_operation_pending_idx`와 `order_refund_request_claim_rejected_idx`가 환불 쓰기 처리량, 지연, WAL, HOT update를 얼마나 바꾸는가
+- 팔 A: V39 인덱스 2개 보유(`main` 상태)
+- 팔 B: 두 인덱스 제거(V38 이전과 같은 쓰기 구조)
+- 같은 DB(Part 1의 10M 규모 표를 그대로 사용), 같은 컨테이너·설정. 팔 전환은 run 사이에 두 인덱스를 `DROP INDEX`/`CREATE INDEX`(비동시)로 바꿈
+- 순서: 셀(워크로드 × 동시성)마다 `A,B,B,A,A,B,B,A,A,B`(팔당 n=5, 인접한 두 run이 한 쌍). 순서는 측정 전 고정, 변경 0건
+- run 사이 위생: bench 행 삭제 → 두 표 `VACUUM (ANALYZE)` → `CHECKPOINT` → 팔 전환 → 통계 기준값 기록. 각 run은 `pgbench -M prepared -T 60`
+
+### 워크로드
+
+환불 행은 pgbench pool 표 `bench_pool(k, attempt_id, order_id, seller_id, capture_id)`(CAPTURED 결제 중 환불 없는 200,000건)에서 `random(1, 200000)`으로 고르고 모든 문장은 한 트랜잭션(`BEGIN … END`, `synchronous_commit` 기본 on). bench 행은 `amount_won = 1`로 표시해 정리
+
+| ID | 트랜잭션 | V39 인덱스 접촉 |
+|---|---|---|
+| W-A 일반 환불 | pool 조회 → `payment_refund_operation` INSERT(PENDING) → `order_refund_request` INSERT(PENDING, 일반 key) → `payment_refund_operation_id` 연결 UPDATE → `payment_refund_operation` UPDATE(`COMPLETED`, `provider_refund_id`, `provider_status`) → `order_refund_request.payment_refund_status` UPDATE | pending 인덱스 항목 1개 추가 |
+| W-B claim-rejected 폭주 | W-A와 같되 두 표의 key가 `claim-rejected:<uuid>` | 두 인덱스 모두 항목 추가 |
+| W-C HOT 탐침 | pool 조회 → `payment_refund_operation` INSERT(PENDING) → 같은 행의 `refund_state`만 `UNKNOWN`으로 UPDATE(`provider_refund_id` 불변) | pending 인덱스 조건 열 갱신 |
+
+- 트리거(V40)와 FK는 켠 상태(실제 경로와 같음). 이 비용은 두 팔 공통이라 인덱스 비용을 희석하므로 희석 정도(트랜잭션당 총 WAL 대비 인덱스 항목 WAL)를 함께 보고
+- 셀: W-A × 동시성 8, 32, W-B × 8, 32, W-C × 8(총 5셀 × 10 run = 50 run, run당 60초)
+- 호스트 시간 예산: 약 100–120분. 초과 시 W-C를 먼저 포기하고 범위 밖 결정으로 기록
+
+### 측정 항목
+
+- pgbench: TPS(연결 시간 제외), 평균 지연, p95 지연(트랜잭션 로그), 실패 건수
+- `pg_stat_wal.wal_bytes` run 전후 차이 ÷ 완료 트랜잭션 = WAL bytes/tx, `wal_fpi`, checkpoint 건수
+- `pg_stat_user_tables`: 두 표의 `n_tup_ins`, `n_tup_upd`, `n_tup_hot_upd` run 전후 차이
+- 인덱스 크기: 10M 시작 시 두 인덱스의 `pg_relation_size`, run 직후 크기
+- 대기: pg_stat_activity의 `wait_event_type` 표본(1초 간격)으로 Lock/IO/LWLock 비중
+- 같은 지표를 Prometheus(postgres-exporter)로 수집해 Grafana 패널로 캡처(관측 계획 절)
+
+### 가설과 예측(Part 2, 측정 전 수치 고정)
+
+| 번호 | 가설 | 수치 예측(반증 조건) |
+|---|---|---|
+| H-w1 | 쓰기 TPS 비용 ≤ 5% | W-A, W-B, 동시성 8과 32의 네 셀 모두 TPS 중앙값비 A/B ≥ 0.95. 반증은 비 < 0.95이면서 5쌍 중 4쌍 이상에서 A < B |
+| H-w2 | WAL bytes/tx 증가 ≤ 5%(W-A), ≤ 8%(W-B) | 중앙값 A/B ≤ 1.05(W-A), ≤ 1.08(W-B) |
+| H-w3 | p95 지연 증가 ≤ 10% | p95 중앙값 A/B ≤ 1.10(네 셀) |
+| H-w4 | W-A, W-B의 UPDATE는 두 팔 모두 HOT 아님(이미 인덱스 열을 바꿈). W-C는 B에서 HOT 가능, A에서 불가 | W-A, W-B: 표별 `n_tup_hot_upd/n_tup_upd`가 팔 사이 2%p 이내. W-C: HOT 비율 B ≥ 50%, A ≤ 1% |
+| H-w5 | 인덱스 크기가 작게 유지 | 10M 시작 시 pending ≤ 400kB, claim-rejected ≤ 1MB, run 직후(bench 행 포함) 각 ≤ 20MB |
+
+예측 근거(코드와 스키마 읽기, 측정 전)
+
+- H-w1, H-w2: 트랜잭션당 새 인덱스 항목은 W-A 1개(pending), W-B 2개
+  - 항목 하나의 WAL 약 70–150B, 트랜잭션 전체는 인덱스 5–9개의 항목과 heap 갱신 4건, V40 트리거의 attempt 잠금(WAL 포함)으로 수 kB
+  - 증가율 예측: W-A 약 2–3%, W-B 약 3–5%
+  - 추정 확신도: 중간(70%). 가장 위험한 값은 W-B WAL ≤ 8%와 동시성 32의 TPS(락 경합 변동)
+- H-w4 근거
+  - `updateResult`가 `provider_refund_id`(유일 인덱스 열)를 NULL에서 값으로 바꾸고 `updatePaymentStatus`는 `payment_refund_status`(기존 인덱스 열)를 바꾸므로, V39가 없어도 이 UPDATE들은 이미 HOT 아님
+  - `refund_state`는 V39 pending 인덱스의 WHERE 조건 열이고 PostgreSQL은 조건 열 갱신을 행의 조건 충족 여부와 무관하게 열 단위로 HOT 차단 열로 취급
+  - 따라서 HOT 손실은 `provider_refund_id`가 불변인 상태 전이(PENDING → UNKNOWN, FAILED)에 한정
+  - 이 경로는 시드 기준 환불의 약 2.2%(UNKNOWN 0.17%, FAILED 2%)이고 운영에서는 provider 장애 때
+  - 표 page가 fillfactor 100으로 가득 차면 B에서도 HOT 실패 가능, 그래서 W-C는 방금 INSERT한 행(같은 page에 여유)만 UPDATE
+  - 추정 확신도 85%(높음)
+- H-w5: 3M에서 32kB, 80kB였고 대기·claim-rejected 행이 규모에 비례해 약 3.3배(100kB, 270kB 예상)
+
+### 판정 규칙 (측정 전 고정)
+
+| 조건 | 결정 |
+|---|---|
+| H-w1(W-A와 W-B 네 셀 모두) 만족, H-w2·w3 만족 | V39 유지. HOT 손실은 W-C로 정량해 기록만 |
+| H-w1 반증(어느 셀이든) | 두 인덱스를 각각 빼고(`A1: pending만`, `A2: claim-rejected만`) 같은 셀·프로토콜로 추가 측정해 비용 기여를 분리. 비용 > 5%인 인덱스의 읽기 이득(Part 1의 buffer 감소)과 비교 |
+| H-w2 또는 H-w3만 반증 | 원인을 분해(인덱스 항목 수, FPI)하고 TPS가 통과하면 유지, 사유 기록 |
+| W-C 손실이 크고 상태 전이 비율(약 2.2%) 가중 시 환불 처리량의 5% 이상 | pending 인덱스를 조건 열이 불변인 형태로 바꾸는 대안(예: 조건 없이 `refund_state` 선두 인덱스) 비교 |
+| 읽기 이득이 쓰기 비용 초과 | V39 유지. 수정할 때만 V41+ migration, 롤백 스크립트, 회귀 테스트 |
+
+- 오염 규칙: 게이트 위반, 끝 VM load1 > 8, pgbench 실패 트랜잭션 비율 > 0.5%, checkpoint가 팔마다 다르게 끼어든 run은 폐기하고 같은 순서 자리에 다시 실행(폐기 사실과 이유를 결과에 기록)
+- 표기: 중앙값과 범위 병기, 신뢰구간 주장 0건, 예측과 다른 결과는 예측 수정 0건으로 "예측과 다름"
+
+## 관측 계획과 GUI 증거
+
+- pev2 실행 계획 캡처(`load-tests/evidence/explain-visual.sh`, Docker Playwright Chromium 1600×720): 최소 2개 질의의 warm 대 cold(Q3, Q2 우선), 가능하면 drift scan
+- Grafana 패널(Docker Grafana + Prometheus + postgres-exporter + grafana-image-renderer, 1600×720, 절대 epoch ms, 빈 구간 없음): W-A 또는 W-B 대표 run의 A/B 연속 구간에서 TPS(커밋/s), WAL 생성률(`pg_stat_wal`), 락·I/O 대기 수
+- 이미지는 `evidence` 브랜치 `pr-<N>/`에 게시하고 raw URL, sha256, 시간 창을 문서에 기록
+- 원자료(plan JSON, pgbench 로그, TSV)는 저장소 밖 보관, 커밋 0건(`experiment-artifacts.md`)
+
+## 범위 밖 결정
+
+| 항목 | 이유 | 재검토 조건 |
+|---|---|---|
+| 앱 레벨 부하(k6)로 환불 처리량 | DB 수준 질문이고 앱 경로는 EXP-179가 불변식으로 검증 | 환불 경로 변경 시 |
+| `order_item`, 배송, `admission_ticket` 적재 | 측정 질의가 읽지 않음, 디스크 절약 | 그 표를 읽는 질의를 측정할 때 |
+| 10M 초과 규모 | 이 호스트의 디스크 한계 | 디스크 여유 확대 시 |
+| 동기 복제·replica | 단일 노드 | 복제 구성 측정 시 |
+
+## 재현
+
+- 하네스는 `load-tests/db-scale/`(적재, 인덱스 정리, 측정 스크립트). 원자료는 저장소 밖
+- 순서: 컨테이너 기동 → Flyway V1–V40 → `indexes.sh drop` → `load.sh 0 3000000` → `indexes.sh restore` → 측정 → 같은 방법으로 목표 규모까지 추가
