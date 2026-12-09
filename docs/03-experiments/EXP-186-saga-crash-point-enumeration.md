@@ -1,6 +1,6 @@
 # EXP-186: saga crash 경계 전수 열거
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `1 thread(결정적 재생)`, S/P `S0/P0`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `N/A(요청률 개념 0건, 상태 공간 열거)`, VU `1 thread(결정적 재생)`, S/P `S0/P0`
 
 - 상태: ✓ 완료(테스트 수준 전수 열거). 실스택 `kill -9`와 대안 비교 H3은 이 PR에서 실행 0건, `범위 밖 결정` 표에 재검토 조건 기록
 - 날짜: 2026-12-10
