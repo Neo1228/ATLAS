@@ -20,11 +20,15 @@ const INVENTORY_TOKEN = __ENV.INVENTORY_LOCATION_SERVICE_TOKEN;
 const LOCATION_ID = __ENV.FULFILLMENT_LOCATION_ID;
 const SELLER_ID = '00000000-0000-0000-0000-000000000011';
 const RUN_ID = __ENV.RUN_ID;
+// STOCK=0이면 처음부터 품절인 SKU를 만든다. 순수 reject 경로 측정용(EXP-180 B 팔).
 const STOCK = Number(__ENV.STOCK || '100');
 // SKUS>1이면 같은 run의 독립 SKU 여러 개에 주문을 고르게 분산한다. STOCK은 SKU 하나당 수량이다.
 const SKUS = Number(__ENV.SKUS || '1');
 const RATE = Number(__ENV.RATE || '100');
 const DURATION = __ENV.DURATION || '20s';
+// EXECUTOR=ramp이면 0에서 RATE까지 RAMP_SECONDS 동안 선형으로 올린 뒤 나머지 시간 동안 RATE를 유지한다.
+const EXECUTOR = __ENV.EXECUTOR || 'constant';
+const RAMP_SECONDS = Number(__ENV.RAMP_SECONDS || '10');
 const PRE_VUS = Number(__ENV.PRE_VUS || '300');
 const MAX_VUS = Number(__ENV.MAX_VUS || '3000');
 const SUMMARY_FILE = __ENV.SUMMARY_FILE;
@@ -60,11 +64,16 @@ for (const [name, value] of Object.entries({ FULFILLMENT_LOCATION_ID: LOCATION_I
   if (!UUID_PATTERN.test(value)) throw new Error(`${name} must be a UUID`);
 }
 if (!Number.isSafeInteger(GENERATOR_ID) || GENERATOR_ID < 0 || GENERATOR_ID > 99) throw new Error('GENERATOR_ID must be an integer 0..99');
-if (!Number.isSafeInteger(STOCK) || STOCK < 1) throw new Error('STOCK must be a positive integer');
+if (!Number.isSafeInteger(STOCK) || STOCK < 0) throw new Error('STOCK must be a non-negative integer');
 if (!Number.isSafeInteger(SKUS) || SKUS < 1 || SKUS > 1000) throw new Error('SKUS must be an integer 1..1000');
 if (!Number.isSafeInteger(RATE) || RATE < 1) throw new Error('RATE must be a positive integer');
 if (!Number.isSafeInteger(MAX_VUS) || MAX_VUS < 1) throw new Error('MAX_VUS must be a positive integer');
 if (!/^\d+(s|m)$/.test(DURATION)) throw new Error('DURATION must look like 20s or 1m');
+if (EXECUTOR !== 'constant' && EXECUTOR !== 'ramp') throw new Error('EXECUTOR must be constant or ramp');
+const DURATION_SECONDS = DURATION.endsWith('m') ? Number(DURATION.slice(0, -1)) * 60 : Number(DURATION.slice(0, -1));
+if (EXECUTOR === 'ramp' && (!Number.isSafeInteger(RAMP_SECONDS) || RAMP_SECONDS < 1 || RAMP_SECONDS >= DURATION_SECONDS)) {
+  throw new Error('RAMP_SECONDS must be an integer in 1..DURATION-1');
+}
 
 const coordinatorHeaders = { 'X-Atlas-Service-Token': COORDINATOR_TOKEN, 'Content-Type': 'application/json' };
 const callbackHeaders = CALLBACK_URL ? { 'X-Reservation-Callback-Url': CALLBACK_URL } : {};
@@ -80,23 +89,42 @@ const pollReserved = new Counter('coordinator_poll_reserved');
 const pollRejected = new Counter('coordinator_poll_rejected');
 const pollPending = new Counter('coordinator_poll_pending');
 const allLatency = new Trend('coordinator_submit_latency_all', true);
+// 응답 클래스: admitted = 200/201/202(gate와 재고를 통과), rejected = 409. 5xx와 연결 오류는 other다.
+const admittedLatency = new Trend('coordinator_submit_latency_admitted', true);
+// 200/201/202/409 밖의 응답(load shedding 503, 연결 오류). 기존 other 지표는 POLL=0의 202를 함께 담아 따로 둔다.
+const errorLatency = new Trend('coordinator_submit_latency_error', true);
+// 클래스별로 이 값(ms)보다 오래 걸린 요청 수. 혼합 p99의 꼬리가 어느 클래스에서 왔는지 센다.
+// generator가 측정 대상을 바꾸지 않도록 sample은 느린 요청에서만 늘린다. 초 단위 시계열은 k6 안에서 만들지 않는다:
+// 지표를 초마다 만들면 k6 CPU가 40% 늘고 dropped와 503이 달라졌다(EXP-180 하네스 점검). 도착과 dropped 시계열은
+// k6가 1초마다 stdout에 쓰는 진행 줄(활성 VU, 누적 완료 수)에서 리포트가 복원한다.
+const SLOW_THRESHOLDS_MS = [100, 300, 1000];
+const slowCounters = Object.fromEntries(['admitted', 'rejected', 'other'].map((cls) => [
+  cls,
+  SLOW_THRESHOLDS_MS.map((ms) => new Counter(`coordinator_slow_${cls}_gt${ms}`)),
+]));
+
+function scenarioOptions() {
+  const common = { timeUnit: '1s', preAllocatedVUs: PRE_VUS, maxVUs: MAX_VUS, tags: { workload: 'hot-sku-coordinator' } };
+  if (EXECUTOR === 'ramp') {
+    return {
+      ...common,
+      executor: 'ramping-arrival-rate',
+      startRate: 0,
+      stages: [
+        { target: RATE, duration: `${RAMP_SECONDS}s` },
+        { target: RATE, duration: `${DURATION_SECONDS - RAMP_SECONDS}s` },
+      ],
+    };
+  }
+  return { ...common, executor: 'constant-arrival-rate', rate: RATE, duration: DURATION };
+}
 
 // 201/200 = RESERVED, 409 = FAILED/NEEDS_REVIEW (rejection), 202 = still pending: all are "expected" outcomes.
 http.setResponseCallback(http.expectedStatuses(200, 201, 202, 409));
 
 export const options = {
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
-  scenarios: {
-    hot_sku_coordinator: {
-      executor: 'constant-arrival-rate',
-      rate: RATE,
-      timeUnit: '1s',
-      duration: DURATION,
-      preAllocatedVUs: PRE_VUS,
-      maxVUs: MAX_VUS,
-      tags: { workload: 'hot-sku-coordinator' },
-    },
-  },
+  scenarios: { hot_sku_coordinator: scenarioOptions() },
 };
 
 function stockUrl(skuId) {
@@ -169,6 +197,26 @@ function orderIdForIteration() {
   return `${prefix}-0000-4000-8000-${suffix}`;
 }
 
+function countSlow(counters, latency) {
+  if (latency <= SLOW_THRESHOLDS_MS[0]) return;
+  for (let index = 0; index < SLOW_THRESHOLDS_MS.length; index += 1) {
+    if (latency > SLOW_THRESHOLDS_MS[index]) counters[index].add(1);
+  }
+}
+
+// admitted = 200/201/202, rejected = 409, 나머지(503 load shedding, 연결 오류)는 error다.
+function recordClass(status, latency) {
+  if (status === 200 || status === 201 || status === 202) {
+    admittedLatency.add(latency);
+    countSlow(slowCounters.admitted, latency);
+  } else if (status === 409) {
+    countSlow(slowCounters.rejected, latency);
+  } else {
+    errorLatency.add(latency);
+    countSlow(slowCounters.other, latency);
+  }
+}
+
 export default function (seed) {
   const skuIndex = (__VU + __ITER * 31 + GENERATOR_ID) % SKUS;
   const body = JSON.stringify({
@@ -186,6 +234,7 @@ export default function (seed) {
   (statusCounters.get(response.status) || otherStatus).add(1);
   const latency = response.timings.duration;
   allLatency.add(latency);
+  recordClass(response.status, latency);
   if (response.status === 202 && POLL) {
     let terminal = null;
     try {
@@ -265,11 +314,20 @@ export function handleSummary(data) {
     }
   }
   const iterations = metricValue(data, 'iterations', 'count') || 0;
+  const slowCounts = {};
+  for (const cls of ['admitted', 'rejected', 'other']) {
+    slowCounts[cls] = {};
+    SLOW_THRESHOLDS_MS.forEach((ms) => { slowCounts[cls][`gt${ms}`] = metricValue(data, `coordinator_slow_${cls}_gt${ms}`, 'count') || 0; });
+  }
   const seconds = data.state && data.state.testRunDurationMs ? data.state.testRunDurationMs / 1000 : null;
   const summary = {
     runId: RUN_ID,
     offeredRate: RATE,
     duration: DURATION,
+    executor: EXECUTOR,
+    rampSeconds: EXECUTOR === 'ramp' ? RAMP_SECONDS : 0,
+    preAllocatedVUs: PRE_VUS,
+    maxVUsConfigured: MAX_VUS,
     stock: STOCK,
     skus: SKUS,
     iterations,
@@ -278,11 +336,16 @@ export function handleSummary(data) {
     testRunSeconds: seconds,
     vusMax: metricValue(data, 'vus_max', 'max'),
     statusCounts,
+    summaryEpochMs: Date.now(),
+    testRunDurationMs: data.state ? data.state.testRunDurationMs : null,
+    slowCounts,
     latencyMs: {
       all: trendSummary(data, 'coordinator_submit_latency_all'),
+      admitted: trendSummary(data, 'coordinator_submit_latency_admitted'),
       reserved: trendSummary(data, 'coordinator_submit_latency_reserved'),
       rejected: trendSummary(data, 'coordinator_submit_latency_rejected'),
       other: trendSummary(data, 'coordinator_submit_latency_other'),
+      error: trendSummary(data, 'coordinator_submit_latency_error'),
     },
   };
   const outputs = { stdout: '' };
