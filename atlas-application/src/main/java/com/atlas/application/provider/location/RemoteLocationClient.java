@@ -7,11 +7,13 @@ import com.atlas.order.model.RemoteReservationStatus;
 import com.atlas.order.service.LocationClient;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
+import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -19,6 +21,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -35,6 +39,7 @@ public class RemoteLocationClient implements LocationClient {
     private final String serviceToken;
     private final Duration connectTimeout;
     private final Duration readTimeout;
+    private final String httpClient;
     private final LocationCellGuard cellGuard;
 
     public RemoteLocationClient(RestClient.Builder builder,
@@ -42,6 +47,7 @@ public class RemoteLocationClient implements LocationClient {
             @Value("${atlas.order-inventory-reservation.service-token:}") String serviceToken,
             @Value("${atlas.order-inventory-reservation.connect-timeout:250ms}") Duration connectTimeout,
             @Value("${atlas.order-inventory-reservation.read-timeout:PT2S}") Duration readTimeout,
+            @Value("${atlas.order-inventory-reservation.location.http-client:simple}") String httpClient,
             @Value("${atlas.order-inventory-reservation.bulkhead.max-concurrent-calls:0}") int maxConcurrentCalls,
             @Value("${atlas.order-inventory-reservation.circuit-breaker.enabled:false}") boolean circuitEnabled,
             @Value("${atlas.order-inventory-reservation.circuit-breaker.failure-threshold:3}") int failureThreshold,
@@ -55,6 +61,10 @@ public class RemoteLocationClient implements LocationClient {
         this.serviceToken = serviceToken;
         this.connectTimeout = connectTimeout;
         this.readTimeout = readTimeout;
+        this.httpClient = httpClient == null ? "simple" : httpClient.trim().toLowerCase(Locale.ROOT);
+        if (!this.httpClient.equals("simple") && !this.httpClient.equals("jdk")) {
+            throw new IllegalArgumentException("Inventory location HTTP client must be simple or jdk");
+        }
         if (serviceToken == null || serviceToken.length() < 32) {
             throw new IllegalStateException("Inventory service token must contain at least 32 characters");
         }
@@ -218,13 +228,25 @@ public class RemoteLocationClient implements LocationClient {
             throw new LocationClientException(LocationClientException.Failure.PERMANENT,
                     "LOCATION_ENDPOINT_MISSING", "No inventory service endpoint is configured for the location");
         }
-        return clients.computeIfAbsent(fulfillmentLocationId, ignored -> {
-            SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-            requestFactory.setConnectTimeout(connectTimeout);
-            requestFactory.setReadTimeout(readTimeout);
-            return builder.clone().baseUrl(endpoint.toString()).requestFactory(requestFactory)
-                    .defaultHeader("X-Atlas-Service-Token", serviceToken).build();
-        });
+        return clients.computeIfAbsent(fulfillmentLocationId, ignored -> builder.clone()
+                .baseUrl(endpoint.toString()).requestFactory(requestFactory())
+                .defaultHeader("X-Atlas-Service-Token", serviceToken).build());
+    }
+
+    private ClientHttpRequestFactory requestFactory() {
+        if (httpClient.equals("jdk")) {
+            HttpClient client = HttpClient.newBuilder()
+                    .connectTimeout(connectTimeout)
+                    .version(HttpClient.Version.HTTP_1_1)
+                    .build();
+            JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
+            factory.setReadTimeout(readTimeout);
+            return factory;
+        }
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(connectTimeout);
+        factory.setReadTimeout(readTimeout);
+        return factory;
     }
 
     private LocationClientException clientFailure(RestClientResponseException exception) {
