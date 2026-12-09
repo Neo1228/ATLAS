@@ -1,4 +1,4 @@
-# EXP-179: 환불·정산 금액 정합성 동시성과 반올림 위험의 PostgreSQL 증명
+# EXP-179: 환불 금액 정합성 PostgreSQL 증명
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `closed-loop`, VU `8/32/64 connections`, S/P `P1/S1`
 
@@ -175,9 +175,11 @@ COMMIT;
 
 ## GUI 증거
 
-공식 grafana-image-renderer로 도커 Grafana 12.1.1 + Prometheus 3.5.0 + postgres-exporter(`pg_stat_activity`)에서 렌더링. - 1600x720, 대표 칸 7개 구간(2026-12-09 05:23:35~05:27:48 UTC)
+공식 grafana-image-renderer로 도커 Grafana 12.1.1 + Prometheus 3.5.0 + postgres-exporter(`pg_stat_activity`)에서 렌더링
 
-- 구간 순서: 잠금 미사용, row lock, advisory lock, 조건부 UPDATE, SERIALIZABLE, 트리거만, row lock + advisory + 트리거. 칸 구간은 파란 음영 주석.
+- 1600x720, 대표 칸 7개 구간(2026-12-09 05:23:35~05:27:48 UTC)
+
+- 구간 순서: 잠금 미사용, row lock, advisory lock, 조건부 UPDATE, SERIALIZABLE, 트리거만, row lock + advisory + 트리거. 칸 구간은 파란 음영 주석
 
 ![commit rate](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1222/money-commit-rate.png)
 
