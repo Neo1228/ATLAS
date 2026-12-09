@@ -173,12 +173,13 @@
 | [EXP-172-critical-burst-limit.md](EXP-172-critical-burst-limit.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | limit별 n=2, host load 5.59–8.42 |
 | [EXP-173-compact-shed-body.md](EXP-173-compact-shed-body.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | limit 1, host load 2.16–7.48 |
 | [EXP-174-critical-wait.md](EXP-174-critical-wait.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | limit 1, host load 3.04–5.99 |
+| [EXP-175-critical-limit-thread-budget.md](EXP-175-critical-limit-thread-budget.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | host load 5.91–11.82, limit별 n=2 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 165 |
+| 실험 파일 | 166 |
 | rate 미기록 | 92 |
 | VU/thread 미기록 | 72 |
 | 가정/공식 절 없음 | 0 |
