@@ -208,7 +208,7 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
 | 2. 재고 잠금 전략 선택 | 검증 완료 |
 | 3. 독립 재고 위치 서비스 | 검증 완료 |
 | 4. 주문 재고 예약 workflow와 복구 | 검증 완료 |
-| 4a. 핫 SKU admission gate (선택) | 부분(2,000/s에서 run 단위 통과 2/3, dropped만 run 사이 변동 0.01~1.44%, 503 load shedding 1.7~13%) |
+| 4a. 핫 SKU admission gate (선택) | 부분(2,000/s에서 dropped는 run 사이 변동 0.01~1.44%. 503 load shedding은 한도 8~36 모두 유효 15 run에서 0.48~9.8%(good-rate 중앙값 94.2~99.5%), `critical-limit` 상향으로 0.1% 이하 도달 0건, 기본값 8 유지) |
 | 5. 독립 결제 서비스 | 미구현(ADR-0075에 따라 in-process 유지) |
 | 5a. 결제 결과 불명 복구 | 검증 완료 |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
@@ -227,7 +227,7 @@ PostgreSQL integration test에는 Docker 접근 필요. Colima에서는 현재 D
   - [EXP-065](docs/03-experiments/EXP-065-claim-cancel-race.md), [EXP-066](docs/03-experiments/EXP-066-db-outage-convergence.md)
 - 4a단계 핫 SKU admission gate (선택)
   - [ADR-0066](docs/02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](docs/03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](docs/03-experiments/EXP-062-admission-gate-paired-comparison.md)
-  - [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-156](docs/03-experiments/EXP-156-hot-sku-multi-sku-gate.md), [EXP-157](docs/03-experiments/EXP-157-hot-sku-multi-sku-jfr.md), [EXP-180](docs/03-experiments/EXP-180-hot-sku-4a-hypotheses.md)
+  - [EXP-063](docs/03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-156](docs/03-experiments/EXP-156-hot-sku-multi-sku-gate.md), [EXP-157](docs/03-experiments/EXP-157-hot-sku-multi-sku-jfr.md), [EXP-180](docs/03-experiments/EXP-180-hot-sku-4a-hypotheses.md), [EXP-181](docs/03-experiments/EXP-181-hot-sku-4a-shed-limit.md)
 - 5단계 독립 결제 서비스
   - [ADR-0038](docs/02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](docs/02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](docs/03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md)
   - [EXP-077](docs/03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](docs/03-experiments/EXP-081-paypal-double-vs-sandbox.md)

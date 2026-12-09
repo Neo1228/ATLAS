@@ -179,7 +179,7 @@
 | [EXP-178-hot-table-query-plans-at-scale.md](EXP-178-hot-table-query-plans-at-scale.md) | N/A | 1 | plan 측정(질의당 6회) | 100k/1M/3M orders | - | yes | RPS not applicable; EXPLAIN 측정, 10M 미적재 |
 | [EXP-179-refund-money-invariants.md](EXP-179-refund-money-invariants.md) | closed-loop | 8/32/64 connections | 10s x 3 x 7 x 3; 30s x 7 | PG 1; capture 10,007원 라운드별 1 | P1/S1 | yes | host load1 10.5–30.9, 칸별 n=3, 앱 없는 SQL 수준 |
 | [EXP-180-hot-sku-4a-hypotheses.md](EXP-180-hot-sku-4a-hypotheses.md) | 2,000/s (ramp 0→2,000/10s) | pre 300 / max 3,000 (D 1,500) | 60s x 12 runs | SKU 1; stock 1,000 (B 0); location 1 | S3/P2 | yes | 단일 노트북, 팔당 n=3(C 2), dropped run 사이 변동 0.00~4.50%, 503 1.7~13% |
-| [EXP-181-hot-sku-4a-shed-limit.md](EXP-181-hot-sku-4a-shed-limit.md) | 2,000/s | pre 300 / max 3,000 | 60s x 15 runs | SKU 1; stock 1,000; location 1; critical-limit 8/16/24/32/36 | S3/P2 | yes | 단일 노트북 + aiops 컨테이너 31개, 팔당 n=3, k6 도착은 Poisson 아님 |
+| [EXP-181-hot-sku-4a-shed-limit.md](EXP-181-hot-sku-4a-shed-limit.md) | 2,000/s | pre 300 / max 3,000 | 60s x 52 runs (유효 판정 15) | SKU 1; stock 1,000; location 1; critical-limit 8/16/24/32/36 | S3/P2 | yes | 단일 노트북, 조건 3단계(aiops 31개 → 0개, 게이트 host → VM load1), 팔당 유효 n=3, 503 0.48~9.8% |
 | [EXP-182-post-shipment-split-location-return-e2e.md](EXP-182-post-shipment-split-location-return-e2e.md) | - | - | 139s | seller 1; SKU 1; location 2 (A=2, B=3); order 1 (qty 4); shipment 2 | S0/P0 | yes | run 1회, 락 획득 시 load1 13.31, 금액 한 조합, 장애 주입 제외 |
 
 ## 집계
