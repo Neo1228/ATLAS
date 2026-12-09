@@ -11,7 +11,7 @@ APP_NAME_PATTERN = re.compile(r"-app-\d+$")
 
 
 def read_snapshot(path):
-    snap = {"tables": {}, "rows": {}, "gate": {}, "fail_open": {}, "load_shedding": {}}
+    snap = {"tables": {}, "rows": {}, "gate": {}, "fail_open": {}, "load_shedding": {}, "ls_duration": {}}
     for line in open(path):
         parts = line.rstrip("\n").split("|")
         key = parts[0]
@@ -36,6 +36,9 @@ def read_snapshot(path):
             snap["fail_open"][f"{parts[1]}:{parts[2]}"] = float(parts[3])
         elif key == "load_shedding" and len(parts) == 5:
             snap["load_shedding"][f"{parts[2]}:{parts[3]}"] = float(parts[4])
+        elif key == "lsdur" and len(parts) == 5:
+            # 필터 점유 시간(admitted) 누적 합과 건수. priority:sum 또는 priority:count
+            snap["ls_duration"][f"{parts[2]}:{parts[3]}"] = float(parts[4])
         elif key == "hikari_timeout_total":
             snap["hikari_timeout_total"] = float(parts[1])
     return snap
@@ -253,6 +256,50 @@ def analyze_drops(progress, executor, rate, ramp_seconds, seconds):
     }
 
 
+GOOD_STATUS = ("200", "201", "202", "409")
+
+
+def good_rate_summary(status, dropped):
+    """EXP-181 성공 지표. good은 200/201/202/409, bad는 그 밖의 응답(503, 5xx, 연결 오류 status 0).
+    good_rate = good / (good + bad + dropped). 원 EXP-156 기준(완료, dropped, p95, p99)은 이 값과 따로 판정한다."""
+    good = sum(v for k, v in status.items() if k in GOOD_STATUS)
+    bad = sum(v for k, v in status.items() if k not in GOOD_STATUS)
+    total = good + bad + dropped
+    return {
+        "good": good, "bad": bad, "bad_503": status.get("503", 0), "bad_conn_error": status.get("0", 0),
+        "bad_other_5xx": bad - status.get("503", 0) - status.get("0", 0), "dropped": dropped,
+        "good_rate": good / total if total else None,
+        "bad_503_fraction": status.get("503", 0) / total if total else None,
+    }
+
+
+def shed_by_priority(delta):
+    """앱 지표 atlas_http_load_shedding_requests_total의 run 전후 차이를 priority별 {admitted, shed, would_shed}로 묶는다."""
+    result = {}
+    for key, value in delta.items():
+        priority, outcome = key.split(":", 1)
+        result.setdefault(priority, {})[outcome] = value
+    return result
+
+
+def little_from_filter(before, after, test_run_seconds):
+    """priority별 필터 점유 시간 누적(admitted)에서 Little 값을 계산한다.
+    W = Δsum/Δcount (초), L_obs = Δsum/Δt (평균 동시 점유 수), 단 admitted 요청만의 값이다."""
+    result = {}
+    for key in after.get("ls_duration", {}):
+        priority, kind = key.split(":", 1)
+        if kind != "sum":
+            continue
+        d_sum = after["ls_duration"][key] - before.get("ls_duration", {}).get(key, 0.0)
+        d_count = after["ls_duration"].get(f"{priority}:count", 0.0) - before.get("ls_duration", {}).get(f"{priority}:count", 0.0)
+        result[priority] = {
+            "admitted_count": d_count,
+            "w_ms": (d_sum / d_count * 1000) if d_count else None,
+            "l_obs": (d_sum / test_run_seconds) if test_run_seconds else None,
+        }
+    return result
+
+
 def main():
     out, stock = sys.argv[1], int(sys.argv[2])
     rows = []
@@ -375,6 +422,11 @@ def main():
             "drop_analysis": analyze_drops(read_progress(os.path.join(run_dir, "k6.log")), summary.get("executor") or "constant",
                                            summary["offeredRate"], summary.get("rampSeconds") or 0, duration),
             "load_shedding_delta": {k: after["load_shedding"].get(k, 0) - before["load_shedding"].get(k, 0) for k in after["load_shedding"]},
+            "shed_by_priority": shed_by_priority({k: after["load_shedding"].get(k, 0) - before["load_shedding"].get(k, 0) for k in after["load_shedding"]}),
+            "good_rate": good_rate_summary(status, summary["droppedIterations"]),
+            "little_filter": little_from_filter(before, after, summary["testRunSeconds"]),
+            "load_shedding_limits": open(os.path.join(run_dir, "load-shedding-limits.txt")).read().strip()
+            if os.path.exists(os.path.join(run_dir, "load-shedding-limits.txt")) else None,
             "xact_raw": raw_xact, "xact_per_order_raw": raw_xact / iterations if iterations else None,
             "xact_per_order_net_of_idle": corrected_xact / iterations if iterations else None,
             "idle_xact_per_s": idle_rate, "window_s": window,
@@ -452,6 +504,13 @@ def main():
               f"admitted n={la_.get('count')} p95/p99/max={f(la_.get('p(95)'))}/{f(la_.get('p(99)'))}/{f(la_.get('max'))} "
               f"slow={r['slow_counts']} dropped reconstructed={ta.get('total_dropped_reconstructed')} first5={ta.get('dropped_first_5s')} "
               f"from10={ta.get('dropped_from_10s')}/{ta.get('scheduled_from_10s')} shed={r['load_shedding_delta']}")
+        gr = r["good_rate"]
+        crit = (r["little_filter"] or {}).get("critical") or {}
+        print(f"rate {r['rate']}: good_rate={f(gr['good_rate'] * 100 if gr['good_rate'] is not None else None, 3)}% "
+              f"good={gr['good']} bad={gr['bad']} (503={gr['bad_503']} conn={gr['bad_conn_error']} other5xx={gr['bad_other_5xx']}) "
+              f"dropped={gr['dropped']} bad503_fraction={f(gr['bad_503_fraction'] * 100 if gr['bad_503_fraction'] is not None else None, 3)}% "
+              f"filter critical admitted={f(crit.get('admitted_count'), 0)} W_ms={f(crit.get('w_ms'), 2)} L_obs={f(crit.get('l_obs'), 2)} "
+              f"shed_by_priority={r['shed_by_priority']} limits={r['load_shedding_limits']}")
     for r in rows:
         if "error" in r:
             continue
