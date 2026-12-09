@@ -29,6 +29,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.util.ClassUtils;
 
 /**
  * test scope 전용 crash 주입 배선. production 코드에 훅을 두지 않고 기존 seam 세 곳을 감싼다.
@@ -90,7 +91,7 @@ public class CrashInjectionConfiguration {
             return result;
         };
         return Proxy.newProxyInstance(contract.getClassLoader(),
-                org.springframework.util.ClassUtils.getAllInterfaces(target), handler);
+                ClassUtils.getAllInterfaces(target), handler);
     }
 
     private static String detail(Object[] args) {
