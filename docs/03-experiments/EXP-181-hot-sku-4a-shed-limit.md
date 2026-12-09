@@ -226,7 +226,8 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 | 폐기(끝 load1) | host load1 > 12 | VM load1 > 8 또는 host load1 > 12 |
 | 폐기(시작 load1) | host load1 ≥ 6 | VM load1 ≥ 4 또는 host load1 ≥ 12 |
 
-- 사유: aiops 컨테이너 정지(0개) 뒤에도 macOS host load1이 9~10으로 유지. 원인은 사용자 GUI 앱(Aside Helper, tty7-app 등)이고 측정 대상은 Colima VM 안의 스택. 같은 시점 `colima ssh -- cat /proc/loadavg`는 1분 평균 0.05
+- 사유: aiops 컨테이너 정지(0개) 뒤에도 macOS host load1이 9~10으로 유지
+  - 원인은 사용자 GUI 앱(Aside Helper, tty7-app 등)이고 측정 대상은 Colima VM 안의 스택. 같은 시점 `colima ssh -- cat /proc/loadavg`는 1분 평균 0.05
 - 이탈 시점: 2차 측정 10 run 완료 뒤(블록 1, 2) 블록 3의 첫 run 시작 전. 그 run은 아직 시작하지 않은 상태에서 구동기를 교체
 - 이탈 전 run(2차의 블록 1, 2와 1차 전부): VM load1 기록 0건(측정 당시 수집 안 함). host load1 시작/끝만 기록
 - 이탈 후 run: host와 VM load1 시작/끝을 모두 기록하고 표에 `게이트` 열로 구분
@@ -234,9 +235,12 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 - 한계: VM load1은 VM 안 CPU 경합(앱, k6, DB, cAdvisor)의 값
   - macOS host와 Virtualization.framework가 쓰는 CPU는 VM load1에 반영 0건
   - host 쪽 경합은 host load1(< 12)로만 제한
-- 이탈 뒤 추가 블록: 블록 3(5 run)은 이탈 직후 실행. 이탈 뒤 기준(VM)으로 팔당 n=3을 채우기 위해 블록 4, 5를 추가. 같은 seed 1227의 shuffle을 이어서 사용한 순서(측정 전 고정): 블록 4 `E36,B16,A8,D32,C24`, 블록 5 `C24,D32,A8,E36,B16`
-- 블록 3, 4의 A8, B16 run 4건이 k6 CPU ≥ 95%(오염 규칙)여서 폐기. 이탈 뒤 기준에서 A8, B16의 유효 run이 1건씩이라 같은 규칙으로 각 2건을 다시 실행. 순서는 `random.Random(1228).shuffle([A8-0,B16-0,A8-1,B16-1])`: `A8-1`, `B16-1`, `B16-0`, `A8-0`(측정 전 고정)
-- P4 guard 실행 중 하네스 결함 1건 발견(`compose run`이 한도 환경 변수 없이 application을 기본 한도로 재생성). 해당 run 2건은 폐기하고 `--no-deps`로 고친 뒤 다시 실행. 폐기 run의 수치는 문서화 0건
+- 이탈 뒤 추가 블록: 블록 3(5 run)은 이탈 직후 실행
+  - 이탈 뒤 기준(VM)으로 팔당 n=3을 채우기 위해 블록 4, 5를 추가. 같은 seed 1227의 shuffle을 이어서 사용한 순서(측정 전 고정): 블록 4 `E36,B16,A8,D32,C24`, 블록 5 `C24,D32,A8,E36,B16`
+- 블록 3, 4의 A8, B16 run 4건이 k6 CPU ≥ 95%(오염 규칙)여서 폐기
+  - 이탈 뒤 기준에서 A8, B16의 유효 run이 1건씩이라 같은 규칙으로 각 2건을 다시 실행. 순서는 `random.Random(1228).shuffle([A8-0,B16-0,A8-1,B16-1])`: `A8-1`, `B16-1`, `B16-0`, `A8-0`(측정 전 고정)
+- P4 guard 실행 중 하네스 결함 1건 발견(`compose run`이 한도 환경 변수 없이 application을 기본 한도로 재생성)
+  - 해당 run 2건은 폐기하고 `--no-deps`로 고친 뒤 다시 실행. 폐기 run의 수치는 문서화 0건
 
 ## 결과
 
@@ -245,7 +249,8 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 - 호스트 조건이 세 번 바뀌어 run 표를 셋으로 나눔(섞어 집계 0건)
   - `조건 A`: aiops 31개 상시 실행, 게이트 host load1 < 6. 1차 15 run + 재실행 7 run(표 1)
   - `조건 B1`: aiops 0개, 게이트 host load1 < 6, 2차 블록 1, 2의 10 run(표 2), VM load1 기록 0건
-  - `조건 B2`: aiops 0개, 게이트 VM load1 < 4 이고 host load1 < 12(사전 등록 이탈). 블록 3~5, 재실행 포함 20 run(표 3). **판정은 이 표의 유효 run만 사용**
+  - `조건 B2`: aiops 0개, 게이트 VM load1 < 4 이고 host load1 < 12(사전 등록 이탈)
+    - 블록 3~5, 재실행 포함 20 run(표 3). **판정은 이 표의 유효 run만 사용**
 - 판정 단위의 `유효`: 시작과 끝 load1 규칙 통과, k6 CPU 최대 < 95%, k6 요약 존재. 표의 `판정` 열에 폐기 사유 기재
 - 팔 5개 전부 유효 run n=3 확보(B2). A8, B16은 블록 3, 4의 4 run이 k6 CPU ≥ 95%로 폐기되어 재실행(`q7-*`) 4건으로 채움
 - 재고 불변식: 보고서가 있는 52 run 전부 `capacityConserved=true`, `notOversold=true`, nonterminal 0. Hikari timeout 0이 아닌 run은 2건(`r1-E36-0` 13건, `q1-D32` 1건)이며 둘 다 끝 load1 초과로 폐기된 run
@@ -340,7 +345,7 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 | 예측 | 사전 등록 값 | 관측(조건 B2 유효 run) | 판정 |
 |---|---|---|---|
 | P1a 503 비율 중앙값 비증가, `B16 ≤ 0.6×A8` | A8 ≥ B16 ≥ C24 ≥ D32 ≥ E36 | 중앙값 0.94, 0.51, 5.50, 4.29, 2.55% | **예측과 다름**(C24가 A8보다 큼) |
-| P1b E36의 503 ≤ 0.1%(측정 W_a ≤ 20.2ms run), C·D는 3/3 ≤ 0.1% 아님 | E36 ≤ 120건 | E36 유효 3 run 1,293, 3,063, 6,240건. 측정 W_a(k6 admitted 평균)는 41~142ms로 조건(≤ 20.2ms) 밖. C, D는 0/3 | 조건 해당 run 0건이라 **판정 불가(E36)**, C·D 부분은 예측대로 |
+| P1b E36의 503 ≤ 0.1%(측정 W_a ≤ 20.2ms run), C, D는 3/3 ≤ 0.1% 아님 | E36 ≤ 120건 | E36 유효 3 run 1,293, 3,063, 6,240건. 측정 W_a(k6 admitted 평균)는 41~142ms로 조건(≤ 20.2ms) 밖. C, D는 0/3 | 조건 해당 run 0건이라 **판정 불가(E36)**, C, D 부분은 예측대로 |
 | P1c 모델 ±50% 이내 run 비율 | 전체 ≥ 2/3 | 9/15 = 60%(A8 1/3, B16 0/3, C24 3/3, D32 2/3, E36 3/3) | **예측과 다름**(근소 미달). A8, B16은 `q7` 조용한 구간 run에서 모델이 503을 과대 예측 |
 | P2 올린 팔의 모든 run이 (i)~(vii) 통과 | 위반 0건 | B16 1/3, C24 2/3, D32 1/3, E36 1/3 run이 위반(reject p99 > 100ms, dropped > 1.5%, Hikari pending > 0 중 하나 이상) | **예측과 다름** |
 | P3 한도 16~32는 H5c 비지지, E36은 H5c 지지 후보 | 16~32 위반 < 2/3, E36 ≥ 2/3 | B16 1/3, C24 2/3, D32 1/3, E36 1/3 | C24는 **예측과 다름(H5c 지지 쪽)**, B16, D32는 예측대로, E36은 **예측과 다름** |
@@ -363,7 +368,8 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 ### P4 guard: 우선순위 shedding 보호
 
 - 실행: EXP-158 시나리오(`priority-load-shedding.js`, critical `POST /api/webhooks/paypal`, low `GET /api/products?limit=1`), 20s, 한도 합계 40
-- 첫 실행 2건은 하네스 결함(`compose run`이 application을 기본 한도로 재생성)으로 폐기. `--no-deps`로 고친 뒤 4건 실행. 시작 host load1 2.9~4.7(VM 안은 별도 측정 0건)
+- 첫 실행 2건은 하네스 결함(`compose run`이 application을 기본 한도로 재생성)으로 폐기
+  - `--no-deps`로 고친 뒤 4건 실행. 시작 host load1 2.9~4.7(VM 안은 별도 측정 0건)
 
 | 구성(critical/high/normal/low/background) | critical VU | critical 요청 | critical shed | low 요청 | low shed(비율) |
 |---|---:|---:|---:|---:|---:|
@@ -389,7 +395,8 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 
 ### 시각화
 
-- 실제 Grafana 패널(grafana-image-renderer, 1600×720). 팔마다 대표 1 run을 관측 스택(Prometheus, Grafana, cAdvisor, k6 remote write)과 함께 별도 실행. 판정 제외
+- 실제 Grafana 패널(grafana-image-renderer, 1600×720)
+  - 팔마다 대표 1 run을 관측 스택(Prometheus, Grafana, cAdvisor, k6 remote write)과 함께 별도 실행. 판정 제외
 - 패널: priority별 503/s, critical in-flight 대 limit, good-rate, 앱 CPU, reject p99, admitted p99
 
 - 대표 run 5건(팔별 1회, 조건 B2, 판정 제외). 시간 창은 k6 데이터가 있는 58초(KST, 2026-12-10)
@@ -495,7 +502,9 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 
 ### 한계
 
-- 호스트: 단일 노트북. 조건 A는 aiops 31개 상시 실행. 조건 B는 aiops 0개이나 macOS GUI 앱이 host load1을 9~11로 올림. VM 안 load1(0.04~5.9)은 조건 B2부터만 기록
+- 호스트: 단일 노트북
+  - 조건 A는 aiops 31개 상시 실행
+    - 조건 B는 aiops 0개이나 macOS GUI 앱이 host load1을 9~11로 올림. VM 안 load1(0.04~5.9)은 조건 B2부터만 기록
 - 팔 간 run이 같은 시간대에 섞이도록 블록 무작위화했으나 재실행(`q6`, `q7`)이 조용한 구간에 몰려 팔 중앙값에 블록 효과 혼입, 팔 효과와 시간대 효과 분리 불가
 - k6 CPU ≥ 95% 폐기 규칙으로 유효 run이 줄어 A8, B16은 재실행. generator 포화와 높은 503 구간의 연동 가능성(미검증, 503 응답이 빨라 iteration이 늘어나는 경로)
 - 모델 입력 `W_a`로 쓴 k6 admitted 평균 지연은 서버 점유 시간의 상한. 필터 내부 `W`와 큰 차이(예: 41ms 대 1.2ms)
