@@ -267,15 +267,94 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 
 | ID | 시각 | 변경 | 이유 | 판정에 미치는 영향 |
 |---|---|---|---|---|
-| D1 | 2026-12-10 02:35 KST | 배포 주기 창: 요청 90일, 실제 이력 43일(첫 commit 2026-10-29). 로컬 clone이 shallow(99 commit)여서 `git fetch --unshallow` 후 측정 | 저장소 이력이 90일 미만, m3.1은 같은 창 안의 비율이라 정의 유지 | 0건(창 길이만 보고) |
-| D2 | 같은 시각 | m1.2 실행 중 trace는 `%x` 대신 `%v`(virtual transaction id)로 transaction 묶음. 첫 파싱의 statement 첫 줄만 읽는 결함으로 모양 누락(`%x`는 첫 쓰기 시점에 0), 수정 전 표로 판정 규칙 변경 0건 | `log_statement=mod`에서 트리거 작성 행(`domain_audit_event`)은 statement 로그에 미표시 | K2는 트리거 6개를 정적 계수로 보충(m1.2 보조) |
-| D3 | 같은 시각 | m1.2 실행 중 trace의 흐름은 `split-location-e2e`의 `flow.mjs`(split 출고 전 취소)와 `flow-return.mjs`(출고 후 반품) 한 run(실제 PayPal Sandbox, 105/105 통과). 기본 로컬 재고 경로(flag off)의 checkout transaction은 간섭 측정 스택의 checkout k6로 보충 | 원격 예약 경로만으로는 기본 경로의 `inventory_pool` 같은 transaction 쓰기를 못 봄 | K0·K4의 m1.2 입력이 두 trace의 합집합 |
-| D4 | 같은 시각 | 간섭 측정: 팔 A3(settlement 읽기 자극) 제외, 팔 A0x/A1x(load shedding 끔, cache 끔)와 A0c(권장 구성 기준선) 추가. 보호 지표는 checkout 세션 지연(카트 2회 + checkout). 구성은 default(load shedding 켜짐, cache 끔), nosched, recommended(load shedding + cache 켜짐) 3개 | settlement 자극에 시드한 원장과 seller 소유 계정 오케스트레이션이 필요, EXP-137이 DB 수준 간섭 0건을 기측정. 기본 구성에 우선순위 load shedding이 기본 켜짐(LOW 한도 6)이라 무보호 참조 없이는 레버의 몫 분리 불가 | C2 판정은 (ii) 권장 구성 쌍(A0c→A2)으로만 함. K1은 m2.1 모델값(`모델값` 표시) |
-| D5 | 같은 시각 | m3.3 CPU 귀속: JFR 대신 async-profiler `itimer` collapsed 스택을 모듈로 귀속. 요청 점유는 k6 요청 수 비 | 앱 이미지가 JRE라 `jcmd` 부재, 하네스(EXP-148 계열)가 async-profiler 기사용 | 0건 |
-| D6 | 같은 시각 | saga 하네스: 단계 서비스에 자연 키 없는 4단계 NOTIFY(카운터 증가)를 추가. 관측 지표 `T_conv`의 시계는 같은 VM(runner 컨테이너)의 `time.time()`. 부하는 100 saga/s × 12s(run당 1,200건), 주입은 부하 시작 4s 뒤. Kafka consumer `session.timeout.ms=6000`, `heartbeat.interval.ms=2000`. (a)의 Idempotency-Key 테이블이 inbox 역할 | 등록한 3개 단계(예약, capture, ledger)는 모두 자연 키라 inbox 유무가 결과에 미반영. 200/s는 Python 서비스 프로세스 포화 위험이 있어 smoke에서 확인한 100/s로 하향. consumer 기본 `session.timeout.ms` 45s는 수렴 시간을 broker 설정이 결정 | S1~S6 판정 기준 불변. 중복 효과 지표가 NOTIFY에 대해서만 패턴을 가름 |
-| D7 | 같은 시각 | 한 saga 지점 X1은 패턴마다 소유 role이 다름: (a)(b)(d) 오케스트레이터, (c) order 서비스의 relay. X4: (a)(b)(d) 오케스트레이터, (c) payment 서비스 | choreography에는 오케스트레이터 부재 | 0건 |
-| D8 | 2026-12-10 02:50 KST | 간섭 측정의 보호 흐름: `buyer-checkout.js` 대신 `load-tests/interference/checkout-session.js`(카트 담기 2회, checkout, 취소). 지표는 세션 지연 p50/p95/p99와 checkout POST 지연 | smoke에서 `buyer-checkout.js`가 buyer당 두 번째 세션부터 409(미결제 checkout slot 규칙)라 반복 측정 불가. 세션 끝 취소가 slot을 반환하고 예약·보상 경로를 같이 지남 | 판정 기준 불변(보호 흐름의 p95 상승) |
+| D1 | 2026-12-10 02:28 KST | 배포 주기 창: 요청 90일, 실제 이력 43일(첫 commit 2026-10-29). 로컬 clone이 shallow(99 commit)여서 `git fetch --unshallow` 후 측정 | 저장소 이력이 90일 미만, m3.1은 같은 창 안의 비율이라 정의 유지 | 0건(창 길이만 보고) |
+| D2 | 02:28 KST | m1.2 실행 중 trace는 `%x` 대신 `%v`(virtual transaction id)로 transaction 묶음. 첫 파싱의 statement 첫 줄만 읽는 결함으로 모양 누락(`%x`는 첫 쓰기 시점에 0), 수정 전 표로 판정 규칙 변경 0건 | `log_statement=mod`에서 트리거 작성 행(`domain_audit_event`)은 statement 로그에 미표시 | K2는 트리거 6개를 정적 계수로 보충(m1.2 보조) |
+| D3 | 02:28 KST | m1.2 실행 중 trace의 흐름은 `split-location-e2e`의 `flow.mjs`(split 출고 전 취소)와 `flow-return.mjs`(출고 후 반품) 한 run(실제 PayPal Sandbox, 105/105 통과). 기본 로컬 재고 경로(flag off)의 checkout transaction은 간섭 측정 스택의 checkout k6로 보충 | 원격 예약 경로만으로는 기본 경로의 `inventory_pool` 같은 transaction 쓰기를 못 봄 | K0·K4의 m1.2 입력이 두 trace의 합집합 |
+| D4 | 02:28 KST | 간섭 측정: 팔 A3(settlement 읽기 자극) 제외, 팔 A0x/A1x(load shedding 끔, cache 끔)와 A0c(권장 구성 기준선) 추가. 보호 지표는 checkout 세션 지연(카트 2회 + checkout). 구성은 default(load shedding 켜짐, cache 끔), nosched, recommended(load shedding + cache 켜짐) 3개 | settlement 자극에 시드한 원장과 seller 소유 계정 오케스트레이션이 필요, EXP-137이 DB 수준 간섭 0건을 기측정. 기본 구성에 우선순위 load shedding이 기본 켜짐(LOW 한도 6)이라 무보호 참조 없이는 레버의 몫 분리 불가 | C2 판정은 (ii) 권장 구성 쌍(A0c→A2)으로만 함. K1은 m2.1 모델값(`모델값` 표시) |
+| D5 | 02:28 KST | m3.3 CPU 귀속: JFR 대신 async-profiler `itimer` collapsed 스택을 모듈로 귀속. 요청 점유는 k6 요청 수 비 | 앱 이미지가 JRE라 `jcmd` 부재, 하네스(EXP-148 계열)가 async-profiler 기사용 | 0건 |
+| D6 | 02:28 KST | saga 하네스: 단계 서비스에 자연 키 없는 4단계 NOTIFY(카운터 증가)를 추가. 관측 지표 `T_conv`의 시계는 같은 VM(runner 컨테이너)의 `time.time()`. 부하는 100 saga/s × 12s(run당 1,200건), 주입은 부하 시작 4s 뒤. Kafka consumer `session.timeout.ms=6000`, `heartbeat.interval.ms=2000`. (a)의 Idempotency-Key 테이블이 inbox 역할 | 등록한 3개 단계(예약, capture, ledger)는 모두 자연 키라 inbox 유무가 결과에 미반영. 200/s는 Python 서비스 프로세스 포화 위험이 있어 smoke에서 확인한 100/s로 하향. consumer 기본 `session.timeout.ms` 45s는 수렴 시간을 broker 설정이 결정 | S1~S6 판정 기준 불변. 중복 효과 지표가 NOTIFY에 대해서만 패턴을 가름 |
+| D7 | 02:28 KST | 한 saga 지점 X1은 패턴마다 소유 role이 다름: (a)(b)(d) 오케스트레이터, (c) order 서비스의 relay. X4: (a)(b)(d) 오케스트레이터, (c) payment 서비스 | choreography에는 오케스트레이터 부재 | 0건 |
+| D8 | 2026-12-10 02:32 KST | 간섭 측정의 보호 흐름: `buyer-checkout.js` 대신 `load-tests/interference/checkout-session.js`(카트 담기 2회, checkout, 취소). 지표는 세션 지연 p50/p95/p99와 checkout POST 지연 | smoke에서 `buyer-checkout.js`가 buyer당 두 번째 세션부터 409(미결제 checkout slot 규칙)라 반복 측정 불가. 세션 끝 취소가 slot을 반환하고 예약·보상 경로를 같이 지남 | 판정 기준 불변(보호 흐름의 p95 상승) |
 
-## 결과
+## 결과 (부분: 결합 계측만 완료, 간섭·saga 행렬·판정은 미완)
 
-측정 뒤 채움
+작성 시점의 실행 상태와 재개 명령은 PR 본문과 이 절 끝에 기록. 아래 수치는 `scripts/coupling-audit.py`의 출력이며 원자료는 저장소 밖 `/tmp`.
+
+### m1.1 cross-boundary FK
+
+- 전 migration V1~V40 적용 PostgreSQL 18.6, table 91개, FK 96개, cross-owner FK 23개
+
+| 후보 | table 수 | cross FK 수 |
+|---|---:|---:|
+| K1 settlement | 14 | 6 |
+| K2 notification+audit | 2 | 1 |
+| K3 catalog search | 6 | 12 |
+| K4 admission | 3 | 4 |
+| K5 refund/return | 7 | 8 |
+| K6 payment | 11 | 2 |
+
+### m1.2 실제 스택 e2e transaction 모양
+
+- 실제 PayPal Sandbox, `flow.mjs`와 `flow-return.mjs` 105/105 통과, 쓰기 transaction 13,445건, 모양 46개 중 owner 2개 이상 8개
+
+| 후보 | 후보 밖 table도 쓴 모양 수 | 대표 모양 |
+|---|---:|---|
+| K1 settlement | 4 | `buyer_checkout, order_fulfillment, purchase_order, settlement_entry, settlement_journal, settlement_seller_allocation` 한 transaction |
+| K5 refund/return | 4 | `order_refund_request, payment_refund_operation, settlement_payout, settlement_refund_reservation` 한 transaction |
+| K6 payment | 6 | 위 두 모양과 `buyer_checkout, payment_attempt, purchase_order` |
+| K2 notification+audit | 2 | `account_notification_outbox`와 `user_account, buyer` 같은 transaction. `domain_audit_event`는 트리거 6개(account 1, payment 2, settlement 3)가 같은 transaction에서 작성 |
+| K3 catalog search | 2 | seller 온보딩, SKU 등록(inventory 풀 생성) |
+| K4 admission | 0 | e2e 미경유(checkout 경로의 `admission_*` 쓰기는 정적 호출로 확인) |
+
+- 한계 1: 트리거 작성 행은 statement 로그에 미표시
+- 한계 2: 기본 로컬 재고 경로(flag off)는 이 trace에 부재(D3)
+
+### m1.2 정적 보조와 m1.3
+
+- `@Transactional`/`TransactionTemplate` 영역 중 타 모듈 서비스를 호출하는 영역: payment 14, settlement 12, catalog 10, inventory 8, account 5, order 3, admission 2(호출된 모듈 기준)
+- 타 모듈 소유 table SQL: 도메인 모듈 0건(`ModularDataOwnershipTest`), application만 접근(쓰기 3 = ADR-0141 예외 3개, 읽기 14)
+- K1 쓰기 0 읽기 1, K4 쓰기 1 읽기 2, K5 쓰기 0 읽기 2, K6 쓰기 1 읽기 6, K2·K3 0
+
+### 모듈 쌍 import
+
+- 도메인 모듈 사이 양방향 import 0쌍. payment, settlement, inventory, account는 fan-out 0인 leaf
+- 주요 쌍: order→payment 19(클래스 6), order→settlement 6, order→inventory 15, order→catalog 22, application→order 110, application→settlement 70, application→payment 67
+- `inventory-location`은 in/out import 0(HTTP 계약만)
+
+### m3.1과 m3.2 배포 주기
+
+- origin/main, 이력 43일, non-merge commit 714건
+
+| 후보 | commit 수 | 도메인 중앙값 대비 비 | 독립 변경 비율 | m3.1 | m3.2 |
+|---|---:|---:|---:|---|---|
+| K0 inventory-location | 9 | 0.64 | 33% | 미성립 | 미성립 |
+| K1 settlement | 34 | 2.43 | 59% | 성립 | 미성립 |
+| K2 notification+audit | 10 | 0.71 | 60% | 미성립 | 미성립 |
+| K3 catalog search | 16 | 1.14 | 81% | 미성립 | 성립 |
+| K4 admission | 14 | 1.00 | 36% | 미성립 | 미성립 |
+| K5 refund/return | 26 | 1.86 | 54% | 미성립 | 미성립 |
+| K6 payment | 36 | 2.57 | 53% | 성립 | 미성립 |
+
+- C3 주기 조건(m3.1과 m3.2 동시) 성립 후보 0개
+
+### 중간 판정 (C1과 C3 주기만, 나머지는 미측정)
+
+| 후보 | C1 | C3(주기) | 근거 |
+|---|---|---|---|
+| K1, K5, K6 | 불성립 | 불성립 | m1.2 > 0: capture·환불 확정 transaction이 order+payment+settlement를 함께 씀 |
+| K2 | 불성립 | 불성립 | outbox와 audit 트리거가 producer transaction 안에서 작성 |
+| K3 | 불성립 | 불성립 | m1.1 = 12(seller_sku에 admission, inventory, order FK), 예측 P5 불일치 기록 |
+| K4 | 불성립 | 불성립 | m1.1 = 4 |
+
+- 예측 P2, P3, P4, P6은 C1 불성립 방향이 일치. P5(K3 C1 성립)는 불일치
+- 구현 조건(점수 ≥ 2 그리고 C1 성립) 만족 후보 0개. 단 C2·C4·K0 대조군·saga 행렬이 미측정이라 최종 판정이 아님
+
+### 간섭 측정 첫 run (n=1, 반복 진행 중, 판정 전)
+
+- A1x(load shedding 끔, cache 끔, 검색 30 rps): checkout 세션 p50 128 ms, p95 1,593 ms, p99 2,733 ms, 오류 113/165, 검색 p95 1,356 ms. 기준선 팔 미완이라 비 계산 불가
+
+### 미완 항목과 재개
+
+- 간섭 측정: `python3 load-tests/interference/run.py run --reps 3 --seed 183 --profile` 진행 중, 요약은 `run.py summary`
+- saga 4패턴 행렬(123 run): `load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --budget-min 26`(같은 인자로 재개), 스모크 단계에서 (a) X1 수렴 5.0s(lease), (b)(c)(d) X1 6.2~8.8s(consumer session 6s), X6에서 (b)(c) 중복 효과 142~143건, (d) 0건 관측(n=1, 판정 아님)
+- ADR, decision-log, traffic inventory 행, GUI 증거, PR, CI: 작성 0건
