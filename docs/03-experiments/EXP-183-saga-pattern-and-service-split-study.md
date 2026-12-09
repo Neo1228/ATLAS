@@ -486,7 +486,7 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 
 ## GUI 증거
 
-실제 Grafana 패널(공식 grafana-image-renderer, 1600x720), 간섭 측정 rep 1의 checkout 서버 측 p95(15 s rate). 데이터 출처는 같은 run의 Prometheus이며 시간 범위는 run 시작과 종료 epoch ms로 고정. 창 가장자리에 최대 약 20 s의 빈 구간이 있음(k6 setup과 앱 지표 첫 표본 차이).
+실제 Grafana 패널(공식 grafana-image-renderer, 1600x720), 간섭 측정 rep 1의 checkout 서버 측 p95(15 s rate). 데이터 출처는 같은 run의 Prometheus이며 시간 범위는 run 시작과 종료 epoch ms로 고정. 창 가장자리에 최대 약 20 s의 빈 구간이 있음(k6 setup과 앱 지표 첫 표본 차이)
 
 | 팔 | 구간(KST, 2026-12-10) | 파일 | sha256 |
 |---|---|---|---|
@@ -494,7 +494,6 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 | A0c 권장 구성 기준선 | 03:18:45~03:19:54 | [A0c](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a0c-checkout-p95.png) | `8ec217aa02d22c77f556bfc078c055d746859f1d9452b60fe99b6bc0e7a16acc` |
 | A2 권장 구성 + 검색 30 rps | 03:19:54~03:21:35 | [A2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-checkout-p95.png) | `bbbe3f8ccfc8361238bbd1065db06fc6c1c253733b8b7de76b500c92836e87db` |
 
-- A1x: checkout POST p95가 1.3 s까지 상승, A2: 36 ms 이하. 표의 세션 p95(1,593 ms 대 69.7 ms)는 k6 측 값이며 이 패널은 서버 측 POST 값이라 수치가 다름
+- A1x: checkout POST p95 최대 1.3 s, A2: 36 ms 이하(표의 세션 p95 1,593 ms 대 69.7 ms는 k6 측 값, 이 패널은 서버 측 POST 값이라 수치 상이)
 - 제외한 패널: 검색 p95 패널은 req/s를 같은 축에 섞어 그려 단위가 틀려 게시 제외(dashboard는 분리해 수정, 스택이 내려가 재렌더링 0회). A0, A0x는 run 앞쪽 빈 구간이 길어 제외. A1(default)의 rep 1은 세션 0건 무효 run이라 제외
 - saga 수렴 패널과 Jaeger trace: 행렬과 위치 장애 e2e 실행 0회라 N/A
-
