@@ -1,7 +1,7 @@
 # EXP-185: Idempotency-Key 계약 차등 검증
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate 미해당(기능 계약 검증), 동시성 `16-way same key`, 시나리오당 요청 3~16건
-- 상태: ✓ 진행 — 사전 등록(측정 0건), 결과는 이 문서의 "결과" 절에 추가
+- 상태: ✓ 부분 완료 — 사전 등록(측정 0건) 후 수정 전 행렬 1회, 수정 3건과 회귀 테스트. 수정 후 재실행 미완("결과" 절)
 - 날짜: 2026-12-10
 - 관련:
   - [#1232](https://github.com/Neo1228/ATLAS/issues/1232)
@@ -192,6 +192,73 @@
   - 영향: 9·10번 campaign·hot SKU join의 key는 EXPIRED·CHECKOUT_FAILED 상태 30일 뒤 재사용 가능. 이 재사용이 이중 side effect를 만드는지는 구동 대상 아님(Clock 조작 필요), 코드 근거만 기록
 - 정정 2: key 컬럼 보유 테이블은 `V1__baseline.sql`만 센 20개가 아니라 모듈 마이그레이션 전체 23개(`inventory_reservation`, `inventory_reservation_restock`, `order_inventory_restock` 계열 포함). 구동 결과의 `IDEM-SCHEMA` 줄로 catalog 재집계
 - 정정 3: 엔드포인트는 method+path 기준 40개(controller 41행 중 중복 1). 인벤토리 20행은 같은 서비스 경로를 묶은 행
+
+## 결과
+
+- 상태: ✓ 부분 완료 — 수정 전 행렬 1회(기본 구성)와 수정 3건의 회귀 테스트. 수정 후 행렬 재실행은 락 대기로 미완(아래 "미완" 절)
+- 조건: PostgreSQL 18.6 Testcontainers, 실제 JWT, PayPal MockWebServer, 동시 16. 실행 시각 2026-12-10 05:59~06:02 KST, host load1 2.79→3.11, VM load1 3.24→1.74(측정 중), aiops 0
+- 구성: 기본 `atlas.load-shedding.high-limit=12`, pool 10. 아래 503은 부하 차단 계층의 정상 거절(정상 동작), idempotency 위반 0건
+
+### 계약 준수(수정 전, 12 endpoint)
+
+| endpoint | R1 순차 replay | R2 같은 key 다른 body | R3 16-way 동시 | R6 수용 상한 |
+|---|---|---|---|---|
+| cart-checkout | 200×3, 효과 1 | 409 CONFLICT, 효과 0 | 200×12 + 503×4, 효과 1 | 221 |
+| checkout-cancel | 200×3, 효과 1회 방출 | n/a(body 없음) | 200×12 + 503×4, 효과 1 | 221 |
+| order-refund | 200×3, 효과 1 | 409 CONFLICT | **503×16** | 128 |
+| order-return | 200×3, 효과 1 | 409 CONFLICT | 200×12 + 503×4 | 128 |
+| order-shipment | 200×3, 효과 1 | 409 CONFLICT | 200×10 + 503×6 | 128 |
+| order-reorder | 200×3, 효과 1 | 409 CONFLICT | 200×12 + 503×4 | 256 |
+| campaign-join | 201×3, 효과 1 | 409 CONFLICT | 201×12 + 503×4 | 256 |
+| hot-sku-join | 201×3, 효과 1 | n/a | 201×12 + 503×4 | 256 |
+| capacity-adjustment | 200×3, 효과 1 | 409 CONFLICT | 200×12 + 503×4 | 256 |
+| seller-payout-request | 201×3, 효과 1 | 409 CONFLICT | 201×12 + 503×4 | 128 |
+| account-suspension | 204×3, 효과 1 | **204(오류 0)** | **204×6 + 500×8 + 503×2**, 효과 1 | **128, 129 이상 500** |
+| webhook-requeue | 202×3, 효과 1 | 409 CONFLICT | 202×16 | 128 |
+
+- H1a(동시 같은 key side effect 1): **지지**. 12 endpoint 전부 증가분 1
+- H1b(동시 패자 중 비-2xx): **지지, 예측 endpoint 일치**. account-suspension 8/16이 `500 INTERNAL_ERROR`(unique 위반: `account_suspension_action_key_unique`)
+- order-refund의 503×16은 부하 차단(12) + pool(10) 대기 30초 초과. refund가 advisory lock과 provider 호출을 잡고 있어 12건이 pool 30초에서 `503 SERVICE_UNAVAILABLE`, 4건이 `503 LOAD_SHED`
+- R6: 상한이 128/221/256 세 종류. key 상한 검증이 없는 endpoint는 account-suspension 1개뿐
+
+### 실패한 첫 시도 뒤 재시도(R4)
+
+| endpoint | 첫 시도 | 재시도(같은 key) | key당 side effect |
+|---|---|---|---|
+| cart-checkout | 400 빈 cart | 200 | 1 |
+| order-return | 409 미배송 | 200 | 1 |
+| order-shipment | 409 미착수 | 200 | 1 |
+| order-reorder | 409 미종료 주문 | 200 | 1 |
+| campaign-join | 409 캠페인 미개방 | 201 | 1 |
+| capacity-adjustment | 409 재고 부족 | 200 | 1 |
+| seller-payout-request | 409 잔액 0 | 201 | 1 |
+| order-refund | 200(FAILED) | 200(provider 재개) | 1 |
+
+- H3: **지지**. 롤백된 실패는 key 행이 남지 않아 재시도가 실행. refund는 row가 남고 provider 호출을 재개(금액 재기록 0건)
+
+### tenant·범위·보존
+
+- H5a: 경로 소유 자원에 다른 tenant 토큰 + 같은 key → **403 FORBIDDEN, 유출 0건**(10 endpoint). 403 본문의 내부 식별자 0건
+- H5b: campaign join key에 buyer 미포함 → 다른 buyer가 key 선점 시 원래 buyer **409**(`squatter=201`, `victim=409`). hot SKU join도 동일. 응답 유출 0건
+- R7(같은 tenant, 같은 key, 다른 자원): 8 endpoint 재실행, webhook-requeue 1개 `409`(전역 key). 범위가 자원 범위인 나머지와 다름
+- H4: key table 23개 중 삭제 경로 1개(`admission_ticket`, 기본 활성 `P30D`). 나머지 22개 만료 0건. 사전 등록의 "문서화 0건"은 admission 한정 오류로 정정 절에 기록
+- H6: **지지**. 상한 3종 + account-suspension 129자 `500`
+- H7: **지지**. 다른 fact의 status는 전부 `409`, `code`는 `CONFLICT` 한 종류. draft 2.7의 `422` 사용처 0건. header 누락·공백은 12 endpoint 전부 `400 INVALID_REQUEST`
+
+### 수정(측정이 요구한 3건)
+
+| 결함 | 수정 전 측정 | 수정 | 회귀 테스트 |
+|---|---|---|---|
+| 같은 key 다른 action을 조용히 수락 | suspend key로 release → `204`, 계정 `DISABLED` 유지 | 감사 행 선점 후 action·actor·reason 비교, 불일치 `409` | `reusingASuspensionKeyForAnotherActionIsRejectedInsteadOfSilentlySucceeding` |
+| 동시 같은 key 패자 `500` | 16-way 중 8건 `500 INTERNAL_ERROR` | `INSERT ... ON CONFLICT DO NOTHING`로 key 선점, 패자는 커밋된 행을 읽어 재생 | `concurrentSuspensionsWithOneKeyAllSucceedAndLeaveOneAuditRow` |
+| key 129자가 `500` | 129~1000자 전부 `500 INTERNAL_ERROR` | 서비스에서 컬럼 폭(128) 검증 → `400` | `aKeyLongerThanTheAuditColumnIsABadRequestNotAServerError` |
+
+- 결정 기록: [ADR-0165](../02-decisions/adr/ADR-0165-idempotency-key-contract.md)
+
+### 미완
+
+- 수정 후 행렬 재실행: measure-lock 대기(3시간 30분 이상, 다른 에이전트 재획득)로 미실행. 하네스는 `atlas.load-shedding.enabled=false`, pool 32, 계약 단정 포함 상태로 커밋되어 있고 회귀 테스트 3건은 미실행
+- campaign join key 선점 수정: 근거(가용성 영향, 유출·중복 0건)와 비용(핫 경로 마이그레이션)을 비교해 보류. 재검토 조건은 ADR-0165 §6
 
 ## 정직한 한계(사전)
 
