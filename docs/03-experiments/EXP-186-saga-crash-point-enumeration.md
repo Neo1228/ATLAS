@@ -302,10 +302,54 @@
 
 ### 실스택 kill -9
 
-- 실행 0건: 이 PR의 작업 한도 안에서 실제 PayPal Sandbox 런 실행 0건
-- 하네스 `load-tests/split-location-e2e/crash-flow.mjs`(K1 capture 응답 유실 중 kill, K2a restock 응답 유실 중 kill, K2b restock 요청 미도달 중 kill)와 `CRASH_FLOW=1` 구성, 복구 큐 패널 4개를 작성하고 문법만 확인(`bash -n`, `node --check`)
-- 그래서 하네스의 동작 여부는 미검증이며 Grafana 수렴 곡선 증거 0건
-- GUI: 테스트 수준 열거는 지점당 수백 ms의 결정적 재생이라 시계열 산출물이 없어 GUI N/A. 실스택 패널은 위 미실행 사유로 증거 0건
+- 환경: 실제 PayPal Sandbox, 실제 location runtime 2개(각자 PostgreSQL), 호스트 ATLAS JVM, Toxiproxy + TLS passthrough relay로 응답을 붙잡은 채 `SIGKILL` 후 재기동
+- 실행: `REAL_SANDBOX_OPT_IN=YES CRASH_FLOW=1 EVIDENCE=1 load-tests/split-location-e2e/run-local.sh` (락 획득 시 load1 호스트 6.16·VM 1.15, aiops 컨테이너 0)
+- 재기동 뒤 복구는 앱 자신의 worker가 수행(별도 개입 0건). 시간 값은 맥락용
+
+| 시나리오 | kill 지점(실제 durable 상태) | 검증 | kill→healthy s | healthy→수렴 s | kill→수렴 s |
+|---|---|---|---:|---:|---:|
+| K1 | capture 요청 전송 후 응답 없음(앱 `UNKNOWN`, capture id 0). PayPal 쪽 capture 0건 | 부분(13/15) | 5.4 | 6.3 | 11.7 |
+| K2a | 환불 완료, location A가 restock 적용, 응답 유실 | 성공(10/10) | 5.4 | 85.1 | 90.5 |
+| K2b | 환불 완료, restock 의도 PENDING, location A에 요청 미도달 | 성공(10/10) | 5.4 | 85.1 | 90.5 |
+
+- 검증 77건 중 75건 통과
+  - 실패: K1.1 kill 직전: PayPal 에는 capture 1건이 이미 있다 (기대 1, 실제 0)
+  - 실패: K1.1 kill 직전: 앱 DB 는 capture 응답을 저장하기 전(CAPTURE_PENDING, capture id 없음) (기대 ["CAPTURE_PENDING", ""], 실제 ["UNKNOWN", ""])
+
+#### 실행하지 못한 부분
+
+- 목표했던 "PayPal에 capture가 생긴 뒤 응답 저장 전 kill"(K1 AFTER)은 실스택에서 재현 실패(2회)
+  - 두 번 모두 capture 요청이 PayPal에 도달하기 전에 앱이 `UNKNOWN`이 되어, kill 시점 PayPal capture 0건
+  - TLS handshake를 통과시키고 응답만 붙잡는 relay로 바꿔 재시도했으나 같은 결과(relay 도달 실패로 추정, 원인 미확정)
+  - 대신 이 실행은 "capture 요청이 상대에 닿지 못한 채 kill"을 검증했고, 재기동 뒤 복구가 capture 1건·정산 1건으로 수렴
+  - `capture가 이미 존재하는` 경우는 테스트 수준(P10 AFTER, MockWebServer)에서만 검증됨
+
+#### GUI 증거
+
+![k1-jobs-recovery-jobs](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-jobs-recovery-jobs.png)
+
+- sha256 `b9d2ee4e56ee1826b84edb92b59d98ce171df9564f06583ed0785f17afabaf66`, 06:07:20~06:07:52 KST, 패널 10 (1600×720)
+![k1-leases-leases-held](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-leases-leases-held.png)
+
+- sha256 `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811`, 06:07:20~06:07:52 KST, 패널 11 (1600×720)
+![k1-checkouts-checkouts-open](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-checkouts-checkouts-open.png)
+
+- sha256 `b5493a203076597c38ea4ac013fb98d1c41780c1b178a1ced82c0671dcfb5b0b`, 06:07:20~06:07:52 KST, 패널 13 (1600×720)
+![k2a-restock-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2a-restock-restock-intents.png)
+
+- sha256 `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd`, 06:08:19~06:10:09 KST, 패널 12 (1600×720)
+![k2a-leases-leases-held](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2a-leases-leases-held.png)
+
+- sha256 `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811`, 06:08:19~06:10:09 KST, 패널 11 (1600×720)
+![k2b-restock-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2b-restock-restock-intents.png)
+
+- sha256 `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd`, 06:10:28~06:12:19 KST, 패널 12 (1600×720)
+![k2b-leases-leases-held](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2b-leases-leases-held.png)
+
+- sha256 `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811`, 06:10:28~06:12:19 KST, 패널 11 (1600×720)
+
+- 패널: 복구 job 수(`atlas_crash_recovery_jobs`), 보유 lease 수(`atlas_crash_leases_held`), 재입고 의도 수(`atlas_crash_restock_intents`), 종료되지 않은 checkout 수(`atlas_crash_checkouts_open`). 앱 DB를 postgres-exporter가 직접 집계해 앱 JVM이 죽은 구간에도 선이 끊기지 않는다.
+- 시간 창은 kill 20초 전부터 수렴 시점까지이며 구간 밖 빈 공간을 넣지 않았다.
 
 ### 한계
 
