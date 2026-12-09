@@ -274,6 +274,7 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 | D5 | 같은 시각 | m3.3 CPU 귀속: JFR 대신 async-profiler `itimer` collapsed 스택을 모듈로 귀속. 요청 점유는 k6 요청 수 비 | 앱 이미지가 JRE라 `jcmd` 부재, 하네스(EXP-148 계열)가 async-profiler 기사용 | 0건 |
 | D6 | 같은 시각 | saga 하네스: 단계 서비스에 자연 키 없는 4단계 NOTIFY(카운터 증가)를 추가. 관측 지표 `T_conv`의 시계는 같은 VM(runner 컨테이너)의 `time.time()`. 부하는 100 saga/s × 12s(run당 1,200건), 주입은 부하 시작 4s 뒤. Kafka consumer `session.timeout.ms=6000`, `heartbeat.interval.ms=2000`. (a)의 Idempotency-Key 테이블이 inbox 역할 | 등록한 3개 단계(예약, capture, ledger)는 모두 자연 키라 inbox 유무가 결과에 미반영. 200/s는 Python 서비스 프로세스 포화 위험이 있어 smoke에서 확인한 100/s로 하향. consumer 기본 `session.timeout.ms` 45s는 수렴 시간을 broker 설정이 결정 | S1~S6 판정 기준 불변. 중복 효과 지표가 NOTIFY에 대해서만 패턴을 가름 |
 | D7 | 같은 시각 | 한 saga 지점 X1은 패턴마다 소유 role이 다름: (a)(b)(d) 오케스트레이터, (c) order 서비스의 relay. X4: (a)(b)(d) 오케스트레이터, (c) payment 서비스 | choreography에는 오케스트레이터 부재 | 0건 |
+| D8 | 2026-12-10 02:50 KST | 간섭 측정의 보호 흐름: `buyer-checkout.js` 대신 `load-tests/interference/checkout-session.js`(카트 담기 2회, checkout, 취소). 지표는 세션 지연 p50/p95/p99와 checkout POST 지연 | smoke에서 `buyer-checkout.js`가 buyer당 두 번째 세션부터 409(미결제 checkout slot 규칙)라 반복 측정 불가. 세션 끝 취소가 slot을 반환하고 예약·보상 경로를 같이 지남 | 판정 기준 불변(보호 흐름의 p95 상승) |
 
 ## 결과
 
