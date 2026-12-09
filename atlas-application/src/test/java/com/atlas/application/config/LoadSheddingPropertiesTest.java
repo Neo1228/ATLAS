@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 class LoadSheddingPropertiesTest {
     private final LoadSheddingProperties properties = new LoadSheddingProperties(true, false, 8, 12, 12, 6, 2,
-            Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+            Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false);
 
     @Test
     void mapsEachPriorityToItsConfiguredLimit() {
@@ -24,7 +24,7 @@ class LoadSheddingPropertiesTest {
     @Test
     void rejectsNonPositiveLimits() {
         assertThatThrownBy(() -> new LoadSheddingProperties(true, false, 0, 12, 12, 6, 2,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1))
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("positive");
     }
@@ -32,13 +32,13 @@ class LoadSheddingPropertiesTest {
     @Test
     void rejectsInvalidTimingAndAdaptiveValues() {
         assertThatThrownBy(() -> new LoadSheddingProperties(true, false, 8, 12, 12, 6, 2,
-                Duration.ZERO, Duration.ofSeconds(1), 20, 0.9, 1))
+                Duration.ZERO, Duration.ofSeconds(1), 20, 0.9, 1, false))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new LoadSheddingProperties(true, false, 8, 12, 12, 6, 2,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 0, 0.9, 1))
+                Duration.ofMillis(500), Duration.ofSeconds(1), 0, 0.9, 1, false))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new LoadSheddingProperties(true, false, 8, 12, 12, 6, 2,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 1.0, 1))
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 1.0, 1, false))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }
