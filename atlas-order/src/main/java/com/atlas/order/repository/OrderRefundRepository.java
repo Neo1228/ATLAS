@@ -302,16 +302,22 @@ public class OrderRefundRepository {
     }
 
     /**
-     * 진행 중 분쟁(주인 주문 또는 checkout, 보류 원화) 중 이 판매자의 주문에 걸린 것의 원화 합(ADR-0115·0116). 여러
-     * 판매자 checkout 의 분쟁은 담긴 판매자 모두에게 센다. 분쟁마다 주문 기본 키나 {@code (checkout_id, seller_id)} 유일
-     * 인덱스 한 번을 찾고, 왕복은 분쟁 수와 무관하게 한 번이다.
+     * 재고 claim 이 거절돼 보상 환불을 기다리는 checkout 과 그 환불의 결제 상태를 오래된 순으로 읽는다.
+     *
+     * <p>환불 key 는 {@code claim-rejected:<checkoutId>} 로 시작하지만, 키 접두사만으로 환불을 찾으면
+     * {@code LIKE} 패턴이 checkout 마다 달라 index 를 쓰지 못하고 checkout 한 건마다 {@code order_refund_request}
+     * 전체를 읽는다. 환불은 그 checkout 의 주문에 걸리므로 {@code purchase_order(checkout_id, seller_id)} 로 주문을
+     * 먼저 좁히고 {@code order_refund_request_order_id_idx} 로 찾는다(EXP-178: 환불 약 66,000건에서 1,113 ms → 0.35 ms).
      */
     public List<ClaimCompensationRow> findPendingClaimCompensations(int limit) {
         return jdbc.query("""
                 SELECT checkout.checkout_id, checkout.updated_at,
                        COALESCE((SELECT refund.payment_refund_status
-                                 FROM order_refund_request refund
-                                 WHERE refund.idempotency_key LIKE 'claim-rejected:' || checkout.checkout_id || '%'
+                                 FROM purchase_order purchase
+                                 JOIN order_refund_request refund
+                                   ON refund.order_id = purchase.order_id
+                                  AND refund.idempotency_key LIKE 'claim-rejected:' || checkout.checkout_id || '%'
+                                 WHERE purchase.checkout_id = checkout.checkout_id
                                  ORDER BY refund.created_at DESC, refund.refund_id DESC
                                  LIMIT 1), 'NOT_STARTED') AS refund_status
                 FROM buyer_checkout checkout
@@ -340,6 +346,11 @@ public class OrderRefundRepository {
                 """, Instant.class);
     }
 
+    /**
+     * 진행 중 분쟁(주인 주문 또는 checkout, 보류 원화) 중 이 판매자의 주문에 걸린 것의 원화 합(ADR-0115·0116). 여러
+     * 판매자 checkout 의 분쟁은 담긴 판매자 모두에게 센다. 분쟁마다 주문 기본 키나 {@code (checkout_id, seller_id)} 유일
+     * 인덱스 한 번을 찾고, 왕복은 분쟁 수와 무관하게 한 번이다.
+     */
     public long heldWonOwnedBySeller(UUID sellerId, UUID[] orderIds, UUID[] checkoutIds, long[] amountsWon) {
         if (orderIds.length != checkoutIds.length || orderIds.length != amountsWon.length) {
             throw new IllegalArgumentException("Held dispute columns must have the same length");
