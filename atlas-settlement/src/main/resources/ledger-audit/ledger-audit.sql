@@ -148,7 +148,7 @@ WHERE r.payment_refund_status = 'COMPLETED'
        OR j.seller_id <> r.seller_id);
 
 -- 한 capture 의 환불 합계(우리 환불 작업 FAILED 제외 + provider 발 환불·역전·분쟁 차감 - 재입금)는 capture 원화와 PayPal 센트를
--- 넘지 못한다. 합계 정의는 PaymentRefundRepository.refundedTotalsForAttempt 와 V39 의 payment_attempt_refunded 와 같다.
+-- 넘지 못한다. 합계 정의는 PaymentRefundRepository.refundedTotalsForAttempt 와 V40 의 payment_attempt_refunded 와 같다.
 SELECT 'PAYMENT_REFUND_EXCEEDS_CAPTURE' AS check_name, count(*) AS violations
 FROM payment_attempt a
 JOIN (

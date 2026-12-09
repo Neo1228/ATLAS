@@ -44,7 +44,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * 운영 상황을 만들므로 정합성은 payment_attempt 행 잠금과 advisory lock(ADR-0133)만으로 지켜져야 한다. 기존
  * {@code ConcurrentRefundGuardTest}는 전액 환불 4개만 겨뤘고 부분 환불 센트 반올림(ADR-0030)은 순차 호출로만 확인했다.
  *
- * <p>DB 층: V39 지연 제약 트리거가 앱 잠금 없이도 capture 초과 환불을 거절하는지, DB 함수와 앱 저장소의 환불 합계 정의가
+ * <p>DB 층: V40 지연 제약 트리거가 앱 잠금 없이도 capture 초과 환불을 거절하는지, DB 함수와 앱 저장소의 환불 합계 정의가
  * 같은지 본다. 잠금 없이 JDBC 로 환불 작업 행을 직접 넣는 트랜잭션들을 겨룬다.
  */
 @Testcontainers

@@ -1,8 +1,8 @@
--- EXP-178, ADR-0161: 한 capture 의 환불 합계가 capture 를 넘지 못하게 DB 가 마지막으로 지킨다.
+-- EXP-179, ADR-0162: 한 capture 의 환불 합계가 capture 를 넘지 못하게 DB 가 마지막으로 지킨다.
 --
 -- 앱은 payment_attempt 행 잠금과 advisory lock 아래에서 합계를 읽고 상한을 검사한다(ADR-0133). 이 잠금을 잡지 않는 경로가
 -- 하나라도 생기면(새 코드, 다른 복제본의 버그, 수동 SQL) 두 트랜잭션이 같은 합계를 읽고 각각 상한 안이라고 판단해
--- capture 를 넘겨 환불한다. 잠금을 뺀 변이 시험에서 10,007원 capture 에 38,445원이 받아들여졌다(EXP-178).
+-- capture 를 넘겨 환불한다. 잠금을 뺀 변이 시험에서 10,007원 capture 에 38,445원이 받아들여졌다(EXP-179).
 --
 -- 1. payment_attempt_refunded: DB 쪽 환불 합계의 단일 정의. 우리 환불 작업(FAILED 제외)과 provider 발 환불·역전·분쟁 차감
 --    (POSTING, POSTED)을 더하고 재입금(CREDIT_BACK)을 뺀다. 아래 트리거가 이 함수를 쓴다.
@@ -17,7 +17,7 @@
 -- 그렇게 거절됐다). NO KEY UPDATE 는 KEY SHARE 와 충돌하지 않고 NO KEY UPDATE 끼리만 줄을 세운다.
 --
 -- 기존 행은 검사하지 않는다(트리거는 새 쓰기에만 발동). 적용 전 점검: ledger-audit.sql 의 PAYMENT_REFUND_EXCEEDS_CAPTURE 가 0이어야 한다.
--- 롤백: scripts/db/rollback/V39__undo_payment_refund_cap_guard.sql.
+-- 롤백: scripts/db/rollback/V40__undo_payment_refund_cap_guard.sql.
 
 CREATE FUNCTION payment_attempt_refunded(p_attempt_id uuid, OUT amount_won bigint, OUT provider_amount_minor bigint)
     LANGUAGE sql STABLE
