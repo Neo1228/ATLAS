@@ -151,3 +151,52 @@
 ## 환경 기록 (측정마다)
 
 - 호스트 load1, VM load1(`colima ssh -- uptime`), aiops 컨테이너 수, `measure-lock.sh` 보유 여부, PIT/plugin/JDK 버전을 결과 절에 기록
+
+## 결과
+
+### 실행 조건
+
+| 항목 | 값 |
+|---|---|
+| 코드 기준 | `origin/main` 7ba314b9(운영 코드 변경 0건) + 이 문서 |
+| 도구 | PIT 1.30.2, gradle-pitest-plugin 1.19.0, pitest-junit5-plugin 1.2.3, mutator `STRONGER`, thread 2 |
+| 실행 환경 | JDK 25.0.5.1 (Homebrew openjdk@25), Gradle 9.8.2 |
+| 실행 방법 | `config/pitest/run.sh <범위> base 2`(범위마다 `measure-lock.sh` 잠금) |
+| 부하 | 범위 시작 시점 host load1 3.49~6.38, VM load1 0.57~2.74, aiops 컨테이너 0개 |
+| 시험 | 모듈 안 빠른 시험(1차). `inventory-location`은 Testcontainers 시험 2개 제외 |
+
+### 표 1. 1차 기준선(before): 빠른 시험만
+
+mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 계산. 점수 = 검출(KILLED+TIMED_OUT) / (검출 + 생존 + 미커버). 미커버 = 어떤 빠른 시험도 그 줄을 지나지 않음.
+
+| 코드 | 대상 | mutant | 검출 | 생존 | 미커버 | 점수 |
+|---|---|---:|---:|---:|---:|---:|
+| M1 | FxConversionService | 25 | 17 | 8 | 0 | 68.0% |
+| M2 | OrderItem | 57 | 36 | 21 | 0 | 63.2% |
+| M3 | CartCheckoutServiceImpl.allocateCouponDiscount (메서드) | 20 | 0 | 0 | 20 | 0.0% |
+| M4 | SettlementPolicy | 37 | 23 | 12 | 2 | 62.2% |
+| M5 | PayoutFxServiceImpl | 38 | 17 | 21 | 0 | 44.7% |
+| S1 | LocationAllocationPolicy | 26 | 23 | 3 | 0 | 88.5% |
+| O1 | OrderRefundServiceImpl | 334 | 113 | 92 | 129 | 33.8% |
+| O2 | LocationRestockServiceImpl | 105 | 27 | 25 | 53 | 25.7% |
+| O3 | PaymentRefundWorkflow | 185 | 1 | 1 | 183 | 0.5% |
+| O4 | SettlementServiceImpl | 177 | 85 | 55 | 37 | 48.0% |
+| O5 | InventoryServiceImpl | 268 | 37 | 41 | 190 | 13.8% |
+| O6 | AdmissionServiceImpl | 330 | 73 | 95 | 162 | 22.1% |
+| O7 | InventoryReservationServiceImpl | 202 | 0 | 0 | 202 | 0.0% |
+
+- M3은 `CartCheckoutServiceImpl` 전체 점수가 아니라 `allocateCouponDiscount` 메서드의 mutant 20개만 센 값. 클래스 전체는 mutant 297개 중 4개 검출(1.3%)
+- 실행 시간(PIT + Gradle, 데몬 예열 상태): 범위 13개 합계 168초, 최대 `admission` 88초(시험 안의 `Thread.sleep` 2.1초가 mutant마다 반복). 나머지는 3~14초
+
+### 기준선 예측 판정
+
+| 예측 | 판정 | 근거 |
+|---|---|---|
+| P1 (< 70% 클래스 ≥ 1) | 예측과 일치 | 13개 중 12개가 70% 미만(S1 88.5%만 이상) |
+| P1b (오케스트레이션 O1~O7 중 < 70% ≥ 4개) | 예측과 일치 | 7개 전부 70% 미만(0.0~48.0%) |
+| P1c (핵심 M1, M2, M4, M5, S1 각각 ≥ 80%) | 예측과 다름 | S1만 통과(88.5%). M1 68.0%, M2 63.2%, M4 62.2%, M5 44.7% |
+| P1d (M3 < 50%) | 예측과 일치 | 0.0%(20/20 미커버) |
+| P5 (합계 ≤ 30분, 모듈당 ≤ 10분) | 예측과 일치 | 합계 168초, 최대 88초 |
+
+- P1c의 가정("전용 단위 시험이 있으면 핵심 순수 클래스는 80% 이상")은 기각. 전용 시험이 있는 M1, M2, M4, M5가 44.7~68.0%
+- 같은 데이터에서 눈에 띄는 점(사전 등록 밖 관찰): M2 `OrderItem`에는 환불 합 = 줄 합계를 12 × 5종 × 모든 할인 전수 검사(10만 건 이상)하는 시험이 있는데도 63.2%. 전수 시험의 보호 대상은 `refundAmountWon` 산술이고, 생존 21개는 생성자·인자 가드 18개와 getter 3개(산술 줄 생존 0건)
