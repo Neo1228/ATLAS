@@ -1,4 +1,4 @@
-# EXP-186: saga durable 경계 전수 crash 열거와 수렴 검증
+# EXP-186: saga crash 경계 전수 열거
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `1 thread(결정적 재생)`, S/P `S0/P0`
 
@@ -12,11 +12,11 @@
 
 ## 문제
 
-- checkout, 결제, 예약, 환불, 재입고 saga는 단계마다 DB commit과 외부 호출(PayPal, location)을 번갈아 수행
+- checkout, 결제, 예약, 환불, 재입고 saga는 단계마다 DB commit과 외부 호출(PayPal, location)이 교대로 나타남
   - 프로세스가 어느 경계에서 죽어도 durable intent와 안정 request ID, lease 만료, worker 재시도로 수렴한다는 주장은 ADR-0038/0060이 설계로 제시
 - 증거는 점 3개와 확률 혼합
   - `PaymentWorkflowCrashWindowIntegrationTest`: provider 호출 전, capture 저장 후 owner 적용 전, 환불 응답 유실
-  - EXP-064/065/066: 요청·응답 유실, claim·cancel 경쟁, DB 장애를 확률적으로 섞은 수렴
+  - EXP-064/065/066: 요청 유실, 응답 유실, claim과 cancel 경쟁, DB 장애를 확률적으로 섞은 수렴
 - 경계가 총 몇 개인지 센 기록 0건. "모든 경계에서 수렴"은 미검증 주장이며, 3개 점이 전체의 몇 %인지도 불명
 - 한 문장 문제: 이 saga들의 durable 경계를 코드에서 빠짐없이 뽑아 각 경계에서 죽는 실행을 재생했을 때 전부 불변식을 지키며 종료 상태로 수렴하는가
 
@@ -31,7 +31,7 @@
 | 항목 | 값 |
 |---|---|
 | 프로필 | S0/P0: 부하 없는 결정적 재생. crash 열거는 처리량이 아니라 상태 공간 실험 |
-| rate | - (요청률 개념 없음. crash 지점마다 시나리오 1건을 단독 실행) |
+| rate | - (요청률 개념 0건, crash 지점마다 시나리오 1건 단독 실행) |
 | VU/thread | 1 thread, 시나리오는 한 스레드에서 순차 재생(동시성 비교는 [EXP-065](EXP-065-claim-cancel-race.md) 범위) |
 | duration | 지점당 수백 ms, 전체 수십 분 이내를 예산으로 설정 |
 | dataset | 지점마다 새 seller 1, SKU 1, 수량 1, order 1(location 모델은 지점마다 새 SKU) |
@@ -42,7 +42,9 @@
 
 ## crash 모델
 
-- crash의 정의: 프로세스가 임의 시점에 즉사(`kill -9`). 남는 것은 commit된 PostgreSQL 행, provider(PayPal)와 location 쪽에 이미 반영된 효과. 사라지는 것은 스레드 스택, 미commit transaction, JVM 메모리(소유자 잠금, token 캐시)
+- crash의 정의: 프로세스가 임의 시점에 즉사(`kill -9`)
+  - 남는 것: commit된 PostgreSQL 행, provider와 location 쪽에 이미 반영된 효과
+  - 사라지는 것: 스레드 스택, 미commit transaction, JVM 메모리(소유자 잠금, token 캐시)
 - 상태 공간 축소: durable 상태 관점에서 같은 결과를 만드는 지점은 하나의 동치류
   - DB 경계 앞: 해당 commit 이전 상태(미commit 작업은 롤백). 질의 중간 crash와 동치
   - DB 경계 뒤: commit 완료 직후 상태. commit 응답이 클라이언트에 도달하기 전 crash와 동치
@@ -51,7 +53,7 @@
 - 재현하는 장치(test scope 한정, production 코드 훅 0건)
   - DB 경계: `ProxyDataSourceBuilder`의 method listener로 `Connection.commit`, query listener로 auto-commit 쓰기 질의(JdbcTemplate 단건 UPDATE/INSERT)를 가로챔
   - 외부 경계: `PaymentProvider`, `LocationClient` bean을 `BeanPostProcessor`가 JDK proxy로 감싸 호출 앞뒤를 가로챔
-  - crash 신호: `Error` 하위 예외. production 코드의 `catch (RuntimeException)`이 삼키지 못하고 transaction은 롤백. production에 `catch (Throwable)` 0건(`git grep`)
+  - crash 신호: `Error` 하위 예외(`catch (RuntimeException)`이 삼키지 못하고 transaction 롤백, production의 `catch (Throwable)` 0건은 `git grep`으로 확인)
   - 재시작 모사: 스레드 종료 + 소유자 잠금 해제(finally) + lease와 backoff 컬럼 되감기(시간을 실제로 기다리지 않음). 앱 JVM 재기동은 실스택 런에서 실제 `kill -9`로 확인
 - 모사하지 않는 것: PostgreSQL 자체 crash(WAL 복구), 부분 commit(PG는 원자), 다중 인스턴스 동시 실행, 장시간 provider 장애
 
@@ -60,7 +62,9 @@
 - 열: 지점 ID, 경계, 앞에서 죽으면 / 뒤에서 죽으면 남는 durable 상태, 복구 주체, 기대 종료 상태
 - 복구 주체 약어: `PRW` = `PaymentRecoveryWorker.poll`(job lease → provider 재호출, owner 적용), `LRW` = `LocationReservationService.recoverDue`, `CFW` = `CheckoutFinalizationService.finalizeDue`, `LSW` = `LocationRestockService.recoverDue`, `EXP` = `expireDueCheckouts`, `RETRY` = 구매자가 같은 Idempotency-Key로 요청 재시도
 
-### 예약 단계 (`CartCheckoutServiceImpl`, `LocationReservationServiceImpl`, `ReservationWorkflowProcessor`)
+### 예약 단계
+
+- 대상: `CartCheckoutServiceImpl`, `LocationReservationServiceImpl`, `ReservationWorkflowProcessor`
 
 | ID | 경계 | 앞에서 죽으면 | 뒤에서 죽으면 | 복구 주체 | 기대 종료 상태 |
 |---|---|---|---|---|---|
@@ -70,7 +74,9 @@
 | R4 | `persistLocationTransitions` transaction | R3 뒤와 동일 | location 기록 `RESERVED`, workflow `RESERVED`, checkout은 `RESERVATION_PENDING` | `CFW` | checkout `RESERVED` |
 | R5 | `finalize` transaction(주문·checkout `RESERVED`, cart 비움) | R4 뒤와 동일 | `RESERVED` | 구매자 진행 또는 `EXP` | 진행 또는 `EXPIRED` |
 
-### 결제 단계 (`CheckoutPaymentServiceImpl.submit`, `PaymentServiceImpl`)
+### 결제 단계
+
+- 대상: `CheckoutPaymentServiceImpl.submit`, `PaymentServiceImpl`
 
 | ID | 경계 | 앞에서 죽으면 | 뒤에서 죽으면 | 복구 주체 | 기대 종료 상태 |
 |---|---|---|---|---|---|
@@ -91,7 +97,9 @@
 | P12 | `applyPaymentResult` transaction(정산 journal, 재고 claim, `PAID`, fulfillment, `markOwnerApplied`) | P11 뒤와 동일 | `PAID` 완결, job `APPLY`가 아직 `PENDING` | `PRW`(재적용은 no-op) | `PAID`, 정산 1건 |
 | P13 | `recovery.complete(job)` auto-commit | P12 뒤와 동일 | job `COMPLETED` | - | 종료 |
 
-### 취소·void 단계 (`CheckoutPaymentServiceImpl.cancel`, `finishRemoteCancellation`)
+### 취소와 void 단계
+
+- 대상: `CheckoutPaymentServiceImpl.cancel`, `finishRemoteCancellation`
 
 | ID | 경계 | 앞에서 죽으면 | 뒤에서 죽으면 | 복구 주체 | 기대 종료 상태 |
 |---|---|---|---|---|---|
@@ -101,7 +109,9 @@
 | X4 | `coordinator.cancel` → location `cancel` 호출과 `updateLocation(RELEASED)`, `finish(CANCELLED)` | location 예약 유지 | location 해제됨, 로컬 기록 `RELEASE_PENDING` | `LRW`(compensate) | workflow `CANCELLED`, location 재고 복귀 |
 | X5 | `finishRemoteCancellation` 마지막 transaction(`CANCELLED`) | X4 뒤와 동일 | `CANCELLED` | `CFW` | `CANCELLED` |
 
-### 환불·재입고 단계 (`OrderRefundServiceImpl`, `PaymentRefundWorkflow`, `LocationRestockServiceImpl`)
+### 환불과 재입고 단계
+
+- 대상: `OrderRefundServiceImpl`, `PaymentRefundWorkflow`, `LocationRestockServiceImpl`
 
 | ID | 경계 | 앞에서 죽으면 | 뒤에서 죽으면 | 복구 주체 | 기대 종료 상태 |
 |---|---|---|---|---|---|
@@ -114,7 +124,7 @@
 
 ## 시나리오
 
-- 시나리오 5개가 위 표의 지점을 모두 덮음. 각 시나리오는 지점마다 새 seller, SKU로 독립 실행
+- 시나리오 5개가 위 표의 지점 전부를 포함, 지점마다 새 seller와 SKU로 독립 실행
   - A. 로컬 재고 checkout → 승인 → capture → `PAID` (R1, R5, P1–P12)
   - B. 원격 location 1개 checkout → 승인 → claim → capture → `PAID` (R1–R5, P1–P13, C1–C3)
   - C. 원격 checkout 후 승인 대기에서 구매자 취소(void) (X1–X5)
@@ -131,16 +141,18 @@
 - 주장: durable intent, 안정 request ID, lease 만료, 멱등 location 계약 덕분에 정적 표의 모든 지점이 종료 상태로 수렴하고 불변식을 지킴
 - 예측(측정 전 고정)
   - H1a: 시나리오 A, B(결제 전진 경로)의 모든 지점(V1, V2)에서 수렴 라운드 `≤ 6`, 불변식 위반 0건
-  - H1b: 시나리오 C, D, E(취소, 환불, 재입고 경로)에서 비수렴 또는 불변식 위반 지점이 `≥ 1`개 존재. 신뢰도 약 35%. 근거: 이 경로들은 기존 crash 창 증거가 가장 얕고(환불 응답 유실 1건) 취소 경로는 `finishRemoteCancellation`이 transaction 밖에서 location 호출과 상태 전이를 섞음
+  - H1b: 시나리오 C, D, E(취소, 환불, 재입고 경로)에서 비수렴 또는 불변식 위반 지점 `≥ 1`개, 신뢰도 약 35%
+    - 근거 1: 이 경로의 기존 crash 증거가 가장 얕은 상태(환불 응답 유실 1건)
+    - 근거 2: 취소 경로의 `finishRemoteCancellation`이 transaction 밖 location 호출과 상태 전이를 혼합
   - H1c: 결함이 발견되면 그 지점은 외부 호출 뒤(provider가 이미 처리) 또는 auto-commit 연속 구간(R2, C2, C3) 중 하나. 이 두 계열이 아닌 곳에서 발견되면 예측 기각
 - 판정 규칙(측정 전 고정)
   - 지지: 열거 지점 전체에서 비수렴 0건
-  - 부분 지지: 비수렴이 있으나 전부 한 근본 원인으로 묶임(그 지점을 결함으로 기록하고 좁은 층에서 고침)
+  - 부분 지지: 비수렴이 있으나 근본 원인이 하나(그 지점을 결함으로 기록하고 좁은 층에서 수정)
   - 기각: 서로 다른 근본 원인 `≥ 3`개
 
 ### H2: 경계 수
 
-- 주장: 경계 수는 기존 증거(3 case)가 암시하는 범위보다 훨씬 많음
+- 주장: 경계 수는 기존 증거(3 case)가 암시하는 범위의 수십 배
 - 예측: 시나리오별 외부 호출 경계는 A 3(±1), B 5(±1), C 2~4, D 2(±1), E 1; DB 쓰기 경계(commit과 auto-commit 단건)는 A 40~120, B 70~200, C 40~120, D 20~70, E 15~50. 합 `N`은 190~560
 - 기존 3 case가 덮는 경계 비율: 합 `N`의 `≤ 2%`(3 case × 앞/뒤 중 1개 경계씩)
 
@@ -151,18 +163,22 @@
   - 결함 M1: capture 결과 저장 뒤 `markAttemptForApplication` 제거(재시작 뒤 owner 적용 소실)
   - 결함 M2: 원격 `claim` 응답 처리에서 위치 `CLAIMED` 기록 순서 변경(기록 전 workflow 종결)
   - 결함 M3: 환불 재시도에서 provider request ID를 매번 새로 발급(이중 환불 가능)
-- 예측: (c)는 M1~M3를 모두 검출. (a)는 M1만 검출(창 2와 일치). (b)는 `k = 3`에서 검출 확률 `≤ 20%`, 필요한 `k`는 (c)의 실패 지점 수 `f`와 전체 `N`에서 `1 − C(N−f, k)/C(N, k)`로 계산
+- 예측
+  - (c) 전수: M1~M3 전부 검출
+  - (a) 기존 3창: M1만 검출(창 2와 일치)
+  - (b) 무작위 `k = 3`: 검출 확률 `≤ 20%`
+  - 필요한 `k` 산식: (c)의 실패 지점 수 `f`와 전체 `N`에서 `1 − C(N−f, k)/C(N, k)`
 - 비용 지표: 실행당 평균 시간, 총 시간, 검출 결함 수, 결함당 비용
 
 ### H4: 2회 연속 crash
 
 - 주장: 복구 도중 두 번째 crash가 나도 수렴(복구 자체도 crash-safe)
 - 예측: 시드 고정 무작위 부분집합(시나리오당 `≥ 60`쌍)에서 비수렴 0건. 단 H1에서 발견된 결함 지점이 포함된 쌍은 제외하고 별도 보고
-- 시드는 결과 표에 기록. 쌍 선택은 시드만으로 재현 가능
+- 시드: 결과 표에 기록, 쌍 선택은 시드만으로 재현
 
 ### H5: 복구 재실행 no-op
 
-- 주장: 수렴 뒤 복구 worker를 다시 돌려도 DB 상태, provider 호출, location 이력이 변하지 않음
+- 주장: 수렴 후 복구 worker 재실행의 DB 상태, provider 호출, location 이력 변화 0건
 - 예측: 모든 수렴 지점에서 no-op. 위반이 있으면 그 지점은 결함으로 기록
 
 ## 불변식 (모든 지점의 수렴 뒤 단정)
@@ -170,7 +186,7 @@
 | ID | 불변식 | 확인 방법 |
 |---|---|---|
 | I1 | 종료 상태: checkout, 주문, attempt, 환불 작업, workflow, 재입고 의도가 비종료 상태 0건 | DB 질의 |
-| I2 | 재고 보존: `available + reserved + claimed`(로컬), location 모델의 `available + RESERVED + CLAIMED`가 초기값과 같음. 환불 완결 시 재입고 반영 | `InventoryService.find`, location 모델 |
+| I2 | 재고 보존: `available + reserved + claimed`(로컬), location 모델 `available + RESERVED + CLAIMED` = 초기값. 환불 완결 시 재입고 반영 | `InventoryService.find`, location 모델 |
 | I3 | capture 중복 0건: authorization당 capture ID 1개, 정산 capture journal `≤ 1` | PayPal stub 호출 기록, `settlement_journal` |
 | I4 | void와 capture 배타: 같은 authorization에 void와 capture가 모두 호출된 경우 0건. 어느 쪽도 아닌 authorization 0건 | stub 호출 기록 |
 | I5 | 환불 중복 0건: stub 환불 누계 = 완료 환불 합, 환불 ID 중복 0건 | stub 누계, 환불 작업 행 |
@@ -184,18 +200,21 @@
 - 열거 알고리즘
   1. 골든 실행: 시나리오를 crash 없이 재생하며 경계를 순서대로 기록(DB commit, auto-commit 쓰기, 외부 호출). 경계마다 호출 stack에서 production 메서드 이름과 대상 table을 뽑아 라벨 생성
   2. 경계 `i`(1..N)마다 새 fixture로 시나리오 재생 중 `i`번째 경계의 앞/뒤에서 crash 신호 발생
-  3. 복구: lease, backoff, 승인 deadline, checkout 만료 컬럼을 되감은 뒤 worker를 최대 12라운드 동기 호출. 모든 큐가 비면 종료
+  3. 복구: lease, backoff, 승인 deadline, checkout 만료 컬럼 되감기 후 worker 최대 12라운드 동기 호출, 모든 큐가 비면 종료
   4. 불변식 I1~I9 단정, 수렴 라운드 수 기록
 - 되감는 컬럼(되감지 않는 것: 금액, 상태, 요청 ID)
   - `payment_recovery_job.lease_until`, `available_at`, `payment_attempt.provider_call_claim_until`, 승인 deadline(V1만)
   - `order_inventory_reservation_workflow.lease_until`, `next_attempt_at`, `order_inventory_restock.next_attempt_at`, `buyer_checkout.finalizer_lease_until`, `purchase_order.checkout_expires_at`(V1만)
-- 2회 crash: 지점 `i`에서 crash → 복구 중 `j`번째 경계에서 두 번째 crash → 최종 복구. `(i, j)`는 시드 `S`로 뽑음
+- 2회 crash 순서: 지점 `i` crash, 복구 중 `j`번째 경계 crash, 최종 복구
+  - `(i, j)` 선택: 시드 `S`
 - 환경: Testcontainers `postgres:18.6`, PayPal은 `MockWebServer`(프로토콜 수준, 같은 `PayPal-Request-Id` 멱등 재현), location은 `MockWebServer` 위 상태 모델(예약 멱등, 취소 tombstone, restock key 멱등)
 - 실스택(헤드라인 2건): 실제 PayPal Sandbox + 실제 location runtime 2개 + 앱 JVM을 `kill -9`로 종료 후 재기동
   - 시나리오 1: capture 요청 전송 뒤 응답 저장 전 (P10 뒤)
   - 시나리오 2: claim과 환불 restock 사이 (D4와 D5 사이)
   - 기존 하네스 `load-tests/split-location-e2e`, `load-tests/paypal-real-fault` 방식 재사용(매개변수만 추가)
-- 호스트: `measure-lock.sh` 보유 구간에서 Gradle과 Docker 실행. VM load1 `< 4`, 호스트 load1 `< 12`일 때만 시작. 시작·끝 load1, aiops 컨테이너 수를 결과에 기록
+- 호스트: `measure-lock.sh` 보유 구간에서 Gradle과 Docker 실행
+  - 시작 조건: VM load1 `< 4`, 호스트 load1 `< 12`
+  - 결과에 기록: 시작과 끝 load1, aiops 컨테이너 수
 
 ## 관측 계획과 GUI 증거
 
