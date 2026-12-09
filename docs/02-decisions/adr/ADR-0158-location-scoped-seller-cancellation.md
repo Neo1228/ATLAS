@@ -362,7 +362,7 @@ Content-Type: application/json
 | 운영 | remote restock failure는 기존 recovery queue가 처리 |
 | UI | seller client는 API를 직접 호출 |
 | migration | V38 column add, backfill 0건 |
-| test | local 통합 test와 service unit test, split-location integration은 별도 |
+| test | local 통합 test와 service unit test. split-location remote는 [EXP-177](../../03-experiments/EXP-177-split-location-remote-e2e.md)이 실제 location 2개와 PayPal Sandbox로 1회 검증 |
 | 성능 | cancellation은 기존 refund와 같은 provider·ledger 비용 |
 
 ## 검증
@@ -372,6 +372,7 @@ Content-Type: application/json
 | `OrderRefundServiceImplLocationCancellationTest` | location 저장, allocation 초과, 다른 location, replay, exact restock |
 | `OrderRefundLifecycleIntegrationTest` | HTTP 취소, 재고 복원, replay |
 | `ModuleBoundaryTest` | order 계층 경계 |
+| [EXP-177](../../03-experiments/EXP-177-split-location-remote-e2e.md) | 실제 location 2개, 실제 PayPal Sandbox: 분할 예약, location A 취소, restock A 한정, replay·충돌·초과 409, 전량 환불 합계 |
 | `./gradlew check` | 전체 compile·test |
 | migration | V38 column·index |
 
@@ -388,7 +389,7 @@ Content-Type: application/json
 
 | 항목 | 기준 |
 |---|---|
-| split-location integration | remote location 2개 fixture |
+| split-location integration | 완료: [EXP-177](../../03-experiments/EXP-177-split-location-remote-e2e.md). 출고 이후 remote 경로는 미검증 |
 | shipment 이후 partial cancel | provider refund와 shipment state 계약 |
 | operator cancellation | seller suspension 경로와 audit |
 | UI | seller console의 location 선택 |

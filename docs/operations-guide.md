@@ -1359,7 +1359,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 | 5. 독립 결제 서비스 | 미구현(ADR-0075에 따라 in-process 유지) |
 | 5a. 결제 결과 불명 복구 | 검증 완료 |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
-| 7. 부분 이행, 부분 환불 | 부분(위치별 취소 local 검증, split-location remote 별도) |
+| 7. 부분 이행, 부분 환불 | 검증 완료(출고 전 위치별 취소는 실제 location 2개와 PayPal Sandbox에서 1회 검증, 출고 이후 split-location remote 반품·환불은 제외) |
 | 8. 장애 주입 | 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외) |
 
 단계별 근거, 측정값과 한계
@@ -1451,13 +1451,20 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 기본 실행에는 Kafka 불필요, 외부 consumer 요구가 없으면 relay 활성화 불필요
     - 앱 경로의 trigger 오버헤드와 실제 payload 크기는 `설계상 제외`(조건, 한계는 ADR-0067)
 - 7단계 부분 이행, 부분 환불
-  - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md)
+  - 상태: 검증 완료(출고 전 위치별 취소는 실제 location 2개와 PayPal Sandbox에서 1회 검증, 출고 이후 split-location remote 반품·환불은 제외)
+  - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [ADR-0158](02-decisions/adr/ADR-0158-location-scoped-seller-cancellation.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md), [EXP-177](03-experiments/EXP-177-split-location-remote-e2e.md)
     - `SplitAllocationCheckoutIntegrationTest` 3, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
     - `LocationReservationServiceIntegrationTest` 분할 주문 반품 3건
+    - 실제 스택: `load-tests/split-location-e2e/run-local.sh`(location runtime 2개, 호스트 ATLAS, 실제 PayPal Sandbox)
   - 측정값과 조건: location 3곳, SKU A 70, B 65, 주문 70건(결정적 입력 1회)
     - 단일 location만 허용하면 30건, 분할을 허용하면 65건 수락(분할 주문 35건), 초과 판매 0
+    - EXP-177: A=2, B=3 재고에 4개 구매, A 2개와 B 2개 분할 예약, Sandbox capture 후 PAID
+    - A location 2개 취소: 환불 2,000원(PayPal 143 cents), restock은 A에만 도착, B 불변
+    - 같은 key 재전송과 동시 3요청은 refund와 restock 1회, 같은 key의 다른 body와 할당량 초과는 409
+    - 3회 취소로 전량 환불 시 PayPal refund 합 286 cents = capture, 두 location 재고 초기값 복원, 검증 59건 전부 통과(run 1회)
   - 한계: 위치 분할 할당, 분할 주문의 단일 shipment 부분 반품·부분 환불, 원 shipment 재입고까지 근거
-    - 위치별 출고 전 취소는 ADR-0158, split-location remote 검증 별도
+    - 출고 이후 split-location remote 반품·환불·재입고의 실제 스택 검증 0건
+    - EXP-177은 단일 호스트 run 1회, 금액 한 조합, FX 고정 스냅샷(`SYNTHETIC_FIXTURE`)
     - 배송비와 출고 용량은 입력에 부재
 - 8단계 장애 주입
   - 상태: 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외)

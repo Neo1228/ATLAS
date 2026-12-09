@@ -175,17 +175,18 @@
 | [EXP-174-critical-wait.md](EXP-174-critical-wait.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | limit 1, host load 3.04–5.99 |
 | [EXP-175-critical-limit-thread-budget.md](EXP-175-critical-limit-thread-budget.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | host load 5.91–11.82, limit별 n=2 |
 | [EXP-176-virtual-threads.md](EXP-176-virtual-threads.md) | 300/s | max 500 | 60s | app 1; PG 1; location 1 | S3/P2 | yes | host load 4.09–5.99, arm별 n=1 |
+| [EXP-177-split-location-remote-e2e.md](EXP-177-split-location-remote-e2e.md) | - | - | 82s | seller 1; SKU 1; location 2 (A=2, B=3); order 1 (qty 4) | S0/P0 | yes | run 1회, host load1 6.93, 출고 이후 split remote 제외 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 167 |
-| rate 미기록 | 92 |
-| VU/thread 미기록 | 72 |
+| 실험 파일 | 168 |
+| rate 미기록 | 93 |
+| VU/thread 미기록 | 73 |
 | 가정/공식 절 없음 | 0 |
 | rate는 있으나 VU 없음 | 0 |
-| rate와 VU 모두 없음 | 72 |
+| rate와 VU 모두 없음 | 73 |
 
 ### rate는 있으나 VU가 없는 문서
 
