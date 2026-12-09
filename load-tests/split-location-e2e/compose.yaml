@@ -1,0 +1,78 @@
+# split-location e2e 보조 인프라(로컬 전용). location runtime 2개와 각 PostgreSQL은
+# ../compose-inventory-location.yaml 이 제공한다. 여기에는 앱 PostgreSQL, Mailpit과
+# EVIDENCE=1 일 때만 쓰는 관측 도구(Prometheus, Grafana, image renderer)만 둔다.
+# 공개 포트는 전부 loopback에만 바인딩한다.
+# include 는 포함한 파일의 상대 경로(jar bind mount)를 그 파일 위치 기준으로 푼다.
+include:
+  - path: ../compose-inventory-location.yaml
+
+x-label: &label
+  labels:
+    atlasexp: ${ATLAS_EXP_TAG:-split-location-e2e}
+
+services:
+  app-postgres:
+    <<: *label
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-atlas-real-local}
+    ports:
+      - "127.0.0.1:${APP_PG_PORT:-19443}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  mailpit:
+    <<: *label
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "127.0.0.1:${MAIL_SMTP_PORT:-19126}:1025"
+      - "127.0.0.1:${MAIL_API_PORT:-19125}:8025"
+
+  prometheus:
+    <<: *label
+    profiles: ["evidence"]
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./grafana/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${PROM_PORT:-19990}:9090"
+
+  grafana:
+    <<: *label
+    profiles: ["evidence"]
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-only-change-me}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_RENDERING_SERVER_URL: http://grafana-image-renderer:8081/render
+      GF_RENDERING_CALLBACK_URL: http://grafana:3000/
+      GF_RENDERING_RENDERER_TOKEN: local-render-token
+      INVENTORY_LOCATION_DB_PASSWORD: ${INVENTORY_LOCATION_DB_PASSWORD:-atlas-inventory-local-only}
+      APP_DB_PASSWORD: ${DB_PASSWORD:-atlas-real-local}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-13013}:3000"
+    depends_on:
+      - prometheus
+      - grafana-image-renderer
+
+  grafana-image-renderer:
+    <<: *label
+    profiles: ["evidence"]
+    # compose.yaml(루트)와 같은 pinned digest. 공식 Image Renderer만 쓴다.
+    image: grafana/grafana-image-renderer@sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e
+    environment:
+      AUTH_TOKEN: local-render-token
+    expose:
+      - "8081"
