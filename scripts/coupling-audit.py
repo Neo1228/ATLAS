@@ -198,6 +198,14 @@ def cmd_tx_static(_):
     print('### transaction 영역과 타 모듈 호출 (정적, 필드 타입 추적)\n')
     summary = [(m, regions[m], foreign_regions[m]) for m in MODULES]
     print(md_table(['module', 'transaction 영역 수', '타 모듈 호출 포함 영역 수'], summary))
+    callee_regions = collections.defaultdict(set)
+    for module, where, called, _ in rows:
+        for target in called.split(', '):
+            callee_regions[target].add(f'{module}:{where}')
+    print('\n#### 호출된 모듈별: 다른 모듈의 transaction 영역 안에서 호출된 영역 수\n')
+    print(md_table(['호출된 모듈', '호출한 transaction 영역 수', '호출 영역의 클래스'],
+                   [(t, len(v), ', '.join(sorted({w.split('.')[0] for w in v}))[:160])
+                    for t, v in sorted(callee_regions.items(), key=lambda kv: -len(kv[1]))]))
     print('\n#### 타 모듈 호출을 포함한 영역\n')
     print(md_table(['module', '클래스.메서드', '호출한 모듈', '호출'], sorted(rows)))
 
@@ -275,9 +283,16 @@ def cmd_sql(_):
     for (module, owner) in sorted(set(reads) | set(writes)):
         pair_rows.append((module, owner, reads[(module, owner)], writes[(module, owner)]))
     print(md_table(['접근 모듈', 'table owner', '읽기 지점', '쓰기 지점'], pair_rows))
-    print('\n#### 쓰기 지점 상세\n')
-    print(md_table(['접근 모듈', 'owner', 'table', '클래스 파일'],
-                   sorted((m, o, t, f) for (m, o, t, w, f) in rows if w)))
+    print('\n#### 접근 지점 상세(읽기/쓰기)\n')
+    print(md_table(['접근 모듈', 'owner', 'table', '읽기/쓰기', '클래스 파일'],
+                   sorted((m, o, t, '쓰기' if w else '읽기', f) for (m, o, t, w, f) in rows)))
+    print('\n#### 후보 경계별 타 모듈 SQL 접근 (m1.3)\n')
+    crows = []
+    for name, tokens in CANDIDATES.items():
+        r = sorted({(m, t, f) for (m, o, t, w, f) in rows if not w and in_candidate(t, tokens)})
+        w = sorted({(m, t, f) for (m, o, t, w2, f) in rows if w2 and in_candidate(t, tokens)})
+        crows.append((name, len(w), len(r), '; '.join(f'{t}@{f[:-5]}' for _, t, f in w + r)[:200]))
+    print(md_table(['후보', '쓰기 지점', '읽기 지점', 'table@클래스'], crows))
 
 
 def psql(container, database, query, user='atlas'):
