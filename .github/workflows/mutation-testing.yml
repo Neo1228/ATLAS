@@ -1,0 +1,47 @@
+name: Mutation testing (weekly, non-blocking)
+
+# 돈·재고 불변식 클래스의 mutation score를 주 1회 확인한다. PR마다 도는 검사가 아니다.
+# 이 workflow 자체나 config/pitest 를 바꾸는 PR에서만 PR 검사로도 돈다(그 변경이 실행 가능한지 확인).
+# 최소 점수 미만이면 실패하지만 필수 체크가 아니므로 병합을 막지 않는다. 설계와 측정은 EXP-184 참고.
+on:
+  schedule:
+    - cron: '0 18 * * 0' # 일요일 18:00 UTC = 월요일 03:00 KST
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/mutation-testing.yml
+      - config/pitest/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-testing-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pitest:
+    name: PIT mutation score of money and stock invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+      - name: Run PIT on the fast-test scopes
+        shell: bash
+        run: config/pitest/run.sh all ci 2
+      - name: Upload mutation reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pitest-reports
+          path: |
+            build/pitest-run/*.report
+            atlas-*/build/reports/pitest-ci-*/mutations.xml
+          retention-days: 14
