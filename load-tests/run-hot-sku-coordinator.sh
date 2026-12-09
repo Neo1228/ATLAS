@@ -31,6 +31,11 @@ settle_timeout=60
 # GATE=precheck uses the Redis-free availability pre-check gate (one location read per request, no order-DB write
 # before admission, no redis service). redis and precheck are mutually exclusive.
 gate="${GATE:-off}"
+# EXECUTOR=ramp: 도착률을 0에서 RATES까지 RAMP_SECONDS 동안 선형으로 올린 뒤 유지한다(EXP-180 C 팔). 기본 constant는 step.
+executor="${EXECUTOR:-constant}"
+ramp_seconds="${RAMP_SECONDS:-10}"
+# K6_RW=1: k6 지표를 1초 간격으로 Prometheus remote write로 보낸다. OBSERVABILITY=1이 필요하며 GUI 증거 실행에만 쓴다.
+k6_rw="${K6_RW:-0}"
 # POLL=1: k6가 202 workflow를 terminal까지 polling한다. 기본은 submit 처리량 측정.
 poll="${POLL:-0}"
 poll_interval_ms="${POLL_INTERVAL_MS:-1000}"
@@ -83,6 +88,18 @@ fi
 # 설정하지 않으면 애플리케이션 기본값을 쓴다.
 #   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT=PT0.05S
 #   ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN=PT10S
+if [[ "$executor" != "constant" && "$executor" != "ramp" ]]; then
+  echo 'EXECUTOR must be constant or ramp' >&2; exit 2
+fi
+if [[ ! "$ramp_seconds" =~ ^[1-9][0-9]*$ ]]; then
+  echo 'RAMP_SECONDS must be a positive integer' >&2; exit 2
+fi
+if [[ ! "$stock" =~ ^[0-9]+$ ]]; then
+  echo 'STOCK must be a non-negative integer' >&2; exit 2
+fi
+if [[ "$k6_rw" == "1" && "${OBSERVABILITY:-0}" != "1" ]]; then
+  echo 'K6_RW=1 requires OBSERVABILITY=1' >&2; exit 2
+fi
 case "$gate" in
   off|redis|redis-sentinel|precheck) ;;
   *) echo "GATE must be off, redis, redis-sentinel or precheck" >&2; exit 2 ;;
@@ -108,6 +125,9 @@ fi
 
 [[ "$duration" =~ ^([0-9]+)s$ ]] || { echo 'DURATION must look like 20s' >&2; exit 2; }
 duration_seconds="${BASH_REMATCH[1]}"
+if [[ "$executor" == "ramp" ]] && (( ramp_seconds >= duration_seconds )); then
+  echo 'RAMP_SECONDS must be smaller than DURATION' >&2; exit 2
+fi
 [[ "$skus" =~ ^[1-9][0-9]*$ ]] && (( skus <= 1000 )) || { echo 'SKUS must be an integer 1..1000' >&2; exit 2; }
 for rate in $rates; do
   [[ "$rate" =~ ^[1-9][0-9]*$ ]] || { echo "invalid rate: $rate" >&2; exit 2; }
@@ -166,7 +186,7 @@ obs_profile=()
 services=(order-postgres order-mailpit location-postgres location app)
 if [[ "${OBSERVABILITY:-0}" == "1" ]]; then
   obs_profile=(--profile observability)
-  services+=(prometheus grafana)
+  services+=(prometheus grafana grafana-image-renderer cadvisor)
   # arm마다 plugin을 다시 설치하지 않도록 관측 데이터를 외부 volume에 유지한다.
   docker volume create atlas-observability-grafana >/dev/null
   docker volume create atlas-observability-prometheus >/dev/null
@@ -264,18 +284,30 @@ run_k6() {
   # warmup은 JIT/풀 준비만 한다. callback을 붙이면 warmup outbox가 측정 창과 sink fault를 오염시킨다.
   local callback="${CALLBACK_URL:-}"
   local run_stock="$stock"
+  local run_executor="$executor"
+  local run_pre_vus="$pre_vus"
+  local rw_args=()
   if [[ "$name" == *k6-warm-* ]]; then
     callback=""
     run_stock="${warmup_stock:-$stock}"
+    run_executor=constant
+    run_pre_vus=""   # warmup은 100/s라 기본 VU면 충분하다. 큰 PRE_VUS를 warmup에서 두 번 만들지 않는다.
+  elif [[ "$k6_rw" == "1" ]]; then
+    rw_args=(-e K6_PROMETHEUS_RW_SERVER_URL=http://prometheus:9090/api/v1/write
+             -e K6_PROMETHEUS_RW_PUSH_INTERVAL=1s
+             -e "K6_PROMETHEUS_RW_TREND_STATS=p(95),p(99),max,count"
+             -e K6_PROMETHEUS_RW_STALE_MARKERS=true)
   fi
   dc run --no-deps -T --name "$name" \
     -e RUN_ID="$run_id" -e RATE="$rate" -e DURATION="$length" \
     -e STOCK="$run_stock" -e SKUS="$skus" -e SUMMARY_FILE="/results/$summary" \
     -e GENERATOR_ID="$generator" \
     -e POLL="$poll" -e POLL_INTERVAL_MS="$poll_interval_ms" -e POLL_TIMEOUT_MS="$poll_timeout_ms" \
-    -e MAX_VUS="$max_vus" -e PRE_VUS="$pre_vus" -e CALLBACK_URL="$callback" \
+    -e MAX_VUS="$max_vus" -e PRE_VUS="$run_pre_vus" -e CALLBACK_URL="$callback" \
     -e COORDINATOR_URLS="$coordinator_urls" \
-    k6 run /scenario.js >"$log" 2>&1 || true
+    -e EXECUTOR="$run_executor" -e RAMP_SECONDS="$ramp_seconds" \
+    ${rw_args[@]+"${rw_args[@]}"} \
+    k6 run ${rw_args[@]+-o experimental-prometheus-rw} /scenario.js >"$log" 2>&1 || true
   # k6가 요약 없이 끝날 때 원인을 남긴다. OOM으로 죽으면 OOMKilled=true, ExitCode=137이다.
   docker inspect --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' "$name" \
     >> "$(dirname "$log")/k6-container.txt" 2>/dev/null || true
@@ -365,6 +397,8 @@ for rate in $rates; do
   # 이 팔의 호스트 공변량. 시작/끝 load1과 같은 시간 다른 실험 스택의 라벨을 남긴다.
   printf '%s %s\n' "$(date +%s)" "$(uptime | sed 's/.*averages*: //')" > "$run_dir/load-before.txt"
   docker ps --format '{{.Label "atlasexp"}}' | grep -v '^$' | sort | uniq -c > "$run_dir/other-stacks.txt" || true
+  # 이 프로젝트 밖 컨테이너의 CPU. 같은 호스트에서 도는 다른 스택이 만드는 배경 부하다(스택 기동 전이라 전부 외부).
+  docker stats --no-stream --format '{{.Name}} {{.CPUPerc}}' > "$run_dir/other-containers-before.txt" 2>/dev/null || true
   dc up -d --scale "app=$app_replicas" "${services[@]}" >"$run_dir/compose-up.log" 2>&1
   # app replica 마다 컨테이너 IP(8080, k6가 접속)와 호스트 published 8081 포트(health 확인)를 모은다.
   # compose DNS(`app`)의 replica 분배에 기대지 않고 k6에 명시적 URL 배열을 넘긴다.
@@ -542,6 +576,7 @@ PYINV
   printf 'command_timeout=%s breaker_cooldown=%s fail_open=%s sentinel_enabled=%s sentinel_master=%s sentinel_nodes=%s k6_cpus=%s\n' "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_ENABLED}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_MASTER_ID:-none}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_SENTINEL_NODES:-none}" "${K6_CPUS:-1}" > "$run_dir/gate-config.txt"
   printf 'skus=%s stock_per_sku=%s poll=%s poll_interval_ms=%s poll_timeout_ms=%s max_vus=%s generators=%s app_cpus=%s tomcat_max_threads=%s accept_count=%s webhook_retry_budget_ratio=%s async_submit=%s security_observations=%s location_http_client=%s\n' "$skus" "$stock" "$poll" "$poll_interval_ms" "$poll_timeout_ms" "$max_vus" "$generators" "${APP_CPUS:-3}" "${ATLAS_TOMCAT_MAX_THREADS:-app-default}" "${ATLAS_TOMCAT_ACCEPT_COUNT:-app-default}" "${WEBHOOK_RETRY_BUDGET_RATIO:-app-default}" "${ATLAS_ORDER_INVENTORY_RESERVATION_ASYNC_SUBMIT:-app-default}" "${SECURITY_OBSERVATIONS:-true}" "${LOCATION_HTTP_CLIENT:-simple}" > "$run_dir/server-config.txt"
   printf '%s %s\n' "$k6_start" "$k6_end" > "$run_dir/k6-window.txt"
+  printf 'executor=%s ramp_seconds=%s pre_vus=%s max_vus=%s k6_rw=%s stock=%s\n' "$executor" "$ramp_seconds" "${pre_vus:-default-300}" "$max_vus" "$k6_rw" "$stock" > "$run_dir/experiment-config.txt"
   printf '%s\n' "$run_id" > "$run_dir/run-id.txt"
   printf '%s\n' "$skus" > "$run_dir/skus.txt"
   printf '%s\n' "$duration_seconds" > "$run_dir/duration-seconds.txt"
@@ -550,6 +585,7 @@ PYINV
 grep -ciE 'ERROR|Exception' "$run_dir/app.log" > "$run_dir/app-error-lines.txt" || true
   [[ "$keep_stack" == "1" ]] || dc down -v --remove-orphans >/dev/null 2>&1
   printf '%s %s\n' "$(date +%s)" "$(uptime | sed 's/.*averages*: //')" > "$run_dir/load-after.txt"
+  [[ "$keep_stack" == "1" ]] || docker stats --no-stream --format '{{.Name}} {{.CPUPerc}}' > "$run_dir/other-containers-after.txt" 2>/dev/null || true
 done
 
 release_run_lock

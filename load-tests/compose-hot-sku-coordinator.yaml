@@ -138,9 +138,10 @@ services:
   prometheus:
     profiles: ["observability"]
     image: prom/prometheus:v3.5.0
-    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=1d"]
+    # k6 remote write(K6_RW=1)를 받으려면 receiver를 켜야 한다.
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=1d", "--web.enable-remote-write-receiver"]
     volumes:
-      - ./redis-sentinel/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./hot-sku-coordinator-prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - atlas-observability-prometheus:/prometheus
     ports: ["127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"]
     depends_on: [app]
@@ -155,14 +156,43 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: local-only-change-me
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/atlas-redis-sentinel.json
+      # 패널 PNG 캡처는 공식 grafana-image-renderer로만 만든다(load-tests/evidence/render-panel.sh).
+      GF_RENDERING_SERVER_URL: http://grafana-image-renderer:8081/render
+      GF_RENDERING_CALLBACK_URL: http://grafana:3000/
+      GF_RENDERING_RENDERER_TOKEN: local-render-token
     volumes:
       - ../grafana/provisioning:/etc/grafana/provisioning:ro
       - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
       - atlas-observability-grafana:/var/lib/grafana
     ports: ["127.0.0.1:${GRAFANA_PORT:-13000}:3000"]
-    depends_on: [prometheus]
+    depends_on: [prometheus, grafana-image-renderer]
     cpus: 1
     mem_limit: 512m
+
+  grafana-image-renderer:
+    profiles: ["observability"]
+    # compose.yaml과 같은 digest. 패널 캡처 재현을 위해 고정한다.
+    image: grafana/grafana-image-renderer@sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e
+    environment:
+      AUTH_TOKEN: local-render-token
+    cpus: 1
+    mem_limit: 1g
+
+  cadvisor:
+    profiles: ["observability"]
+    # 컨테이너별 CPU 시계열(앱, 위치, k6)용. docker stats는 5초 표본이라 패널로 쓰지 않는다.
+    # v0.49.1은 Docker containerd image store에서 컨테이너를 찾지 못한다(layerdb mount-id 없음). v0.61.1에서 확인.
+    image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
+    command: ["--housekeeping_interval=2s", "--docker_only=true", "--disable_metrics=percpu,sched,tcp,udp,disk,diskIO,network,advtcp,process,hugetlb,referenced_memory,cpu_topology,resctrl"]
+    privileged: true
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    cpus: 0.5
+    mem_limit: 256m
   app:
     image: eclipse-temurin:25-jre
     command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/atlas-application.jar"]

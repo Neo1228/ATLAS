@@ -11,7 +11,7 @@ APP_NAME_PATTERN = re.compile(r"-app-\d+$")
 
 
 def read_snapshot(path):
-    snap = {"tables": {}, "rows": {}, "gate": {}, "fail_open": {}}
+    snap = {"tables": {}, "rows": {}, "gate": {}, "fail_open": {}, "load_shedding": {}}
     for line in open(path):
         parts = line.rstrip("\n").split("|")
         key = parts[0]
@@ -34,6 +34,8 @@ def read_snapshot(path):
                 snap["gate"][parts[1]] = float(parts[2])
         elif key == "fail_open":
             snap["fail_open"][f"{parts[1]}:{parts[2]}"] = float(parts[3])
+        elif key == "load_shedding" and len(parts) == 5:
+            snap["load_shedding"][f"{parts[2]}:{parts[3]}"] = float(parts[4])
         elif key == "hikari_timeout_total":
             snap["hikari_timeout_total"] = float(parts[1])
     return snap
@@ -169,7 +171,86 @@ def merge_summaries(summaries):
                 elif isinstance(value, (int, float)):
                     target[key] = max(target.get(key, value), value)
     merged["generators"] = len(summaries)
+    # EXP-180 필드.
+    for key in ("executor", "rampSeconds", "preAllocatedVUs", "maxVUsConfigured", "summaryEpochMs", "testRunDurationMs"):
+        merged[key] = summaries[0].get(key)
+    merged["slowCounts"] = {}
+    for x in summaries:
+        for cls, buckets in (x.get("slowCounts") or {}).items():
+            target = merged["slowCounts"].setdefault(cls, {})
+            for key, value in buckets.items():
+                target[key] = target.get(key, 0) + value
     return merged
+
+
+def scheduled_per_second(executor, rate, ramp_seconds, seconds):
+    """초 s에 도착하도록 예정된 iteration 수. constant는 rate, ramp는 0에서 rate까지 선형 증가의 적분."""
+    def cumulative(t):
+        if executor != "ramp":
+            return rate * t
+        return rate * t * t / (2 * ramp_seconds) if t <= ramp_seconds else rate * (ramp_seconds / 2 + (t - ramp_seconds))
+    return [cumulative(s + 1) - cumulative(s) for s in range(seconds)]
+
+
+def read_progress(path):
+    """k6 stdout의 1초 진행 줄을 [(경과 초, 활성 VU, 누적 완료 수)]로 읽는다. warmup 로그는 읽지 않는다."""
+    points = []
+    if not os.path.exists(path):
+        return points
+    pattern = re.compile(r"^running \((?:(\d+)m)?([0-9.]+)s\), (\d+)/\d+ VUs, (\d+) complete")
+    for line in open(path, errors="replace"):
+        m = pattern.match(line)
+        if m:
+            points.append((int(m.group(1) or 0) * 60 + float(m.group(2)), int(m.group(3)), int(m.group(4))))
+    return points
+
+
+def interpolate(points, t):
+    """(시각, 값) 점들 사이를 선형 보간한 t 시점의 값. 범위 밖은 끝 값."""
+    if t <= points[0][0]:
+        return points[0][1]
+    for (t0, v0), (t1, v1) in zip(points, points[1:]):
+        if t0 <= t <= t1:
+            return v0 + (v1 - v0) * (t - t0) / (t1 - t0) if t1 > t0 else v1
+    return points[-1][1]
+
+
+def analyze_drops(progress, executor, rate, ramp_seconds, seconds):
+    """초 단위 dropped 복원: 누적 dropped(t) = 누적 예정 도착(t) - 누적 완료(t) - 진행 중 iteration(t).
+
+    진행 중 iteration은 k6 진행 줄의 활성 VU 수다(VU 하나가 iteration 하나). k6 안에서 초 단위 지표를 만들지 않고
+    k6가 이미 쓰는 1초 진행 줄만 쓰므로 generator 부하가 늘지 않는다. 마지막 줄의 누적값은 k6 dropped_iterations와 대조한다.
+    """
+    if len(progress) < 5:
+        return None
+    scheduled = scheduled_per_second(executor, rate, ramp_seconds, seconds)
+    cumulative_scheduled = [(0.0, 0.0)]
+    for index, value in enumerate(scheduled):
+        cumulative_scheduled.append((index + 1.0, cumulative_scheduled[-1][1] + value))
+    cum = [(t, max(0.0, interpolate(cumulative_scheduled, t) - done - active)) for t, active, done in progress]
+    done_points = [(t, done) for t, _, done in progress]
+    at = [interpolate(cum, float(s)) for s in range(seconds + 1)]
+    by_second = []
+    for s in range(seconds):
+        dropped = max(0.0, at[s + 1] - at[s])
+        completed = interpolate(done_points, float(s + 1)) - interpolate(done_points, float(s))
+        by_second.append({"second": s, "scheduled": round(scheduled[s], 1), "completed": round(completed, 1),
+                          "dropped": round(dropped, 1),
+                          "active_vus": next((a for t, a, _ in progress if t >= s + 1), progress[-1][1])})
+    total = sum(x["dropped"] for x in by_second)
+    first5 = sum(x["dropped"] for x in by_second if x["second"] < 5)
+    from10 = [x for x in by_second if x["second"] >= 10]
+    scheduled_from10 = sum(x["scheduled"] for x in from10)
+    return {
+        "total_dropped_reconstructed": round(total, 1),
+        "dropped_first_5s": round(first5, 1),
+        "share_first_5s": (first5 / total) if total > 0 else None,
+        "dropped_from_10s": round(sum(x["dropped"] for x in from10), 1),
+        "scheduled_from_10s": round(scheduled_from10, 1),
+        "drop_ratio_from_10s": (sum(x["dropped"] for x in from10) / scheduled_from10) if scheduled_from10 else None,
+        "peak_active_vus": max(a for _, a, _ in progress),
+        "by_second": by_second,
+    }
 
 
 def main():
@@ -239,6 +320,10 @@ def main():
             inv_ok = invariant["capacityConserved"] and invariant["notOversold"]
         actuator = os.path.join(run_dir, "actuator.log")
         metric_window = read_window(run_dir)
+        if summary.get("summaryEpochMs") and summary.get("testRunDurationMs"):
+            # k6 VU 초기화(PRE_VUS가 크면 길다)를 빼고 시나리오가 돈 구간만 CPU 통계에 쓴다.
+            end_epoch = summary["summaryEpochMs"] / 1000
+            metric_window = (end_epoch - summary["testRunDurationMs"] / 1000 - 2, end_epoch + 1)
         cpu = docker_cpu(os.path.join(run_dir, "docker-stats.log"), metric_window)
         app_instances = {name: stats(values) for name, values in cpu.items() if APP_NAME_PATTERN.search(name)}
         replicas_path = os.path.join(run_dir, "app-replicas.txt")
@@ -282,6 +367,14 @@ def main():
             "reserved": reserved, "rejected_409": rejected, "pending_202": pending, "other": other,
             "status_counts": status,
             "latency_all": lat["all"], "latency_rejected": lat["rejected"], "latency_reserved": lat["reserved"],
+            "latency_admitted": lat.get("admitted"), "latency_error": lat.get("error"), "slow_counts": summary.get("slowCounts"),
+            "executor": summary.get("executor"), "ramp_seconds": summary.get("rampSeconds"),
+            "pre_allocated_vus": summary.get("preAllocatedVUs"),
+            "scheduled_offered": sum(scheduled_per_second(summary.get("executor") or "constant", summary["offeredRate"],
+                                                           summary.get("rampSeconds") or 0, duration)),
+            "drop_analysis": analyze_drops(read_progress(os.path.join(run_dir, "k6.log")), summary.get("executor") or "constant",
+                                           summary["offeredRate"], summary.get("rampSeconds") or 0, duration),
+            "load_shedding_delta": {k: after["load_shedding"].get(k, 0) - before["load_shedding"].get(k, 0) for k in after["load_shedding"]},
             "xact_raw": raw_xact, "xact_per_order_raw": raw_xact / iterations if iterations else None,
             "xact_per_order_net_of_idle": corrected_xact / iterations if iterations else None,
             "idle_xact_per_s": idle_rate, "window_s": window,
@@ -349,6 +442,16 @@ def main():
             continue
         print(f"rate {r['rate']}: generators={r['generators']} gate={r['gate_mode']} gate_delta={r['gate_delta']} fail_open_reason={r['gate_fail_open_reason']} workflow_rows/order={f(r['workflow_rows_per_order'], 3)} "
               f"redis_cpu={r['docker_cpu_pct_redis']}")
+    for r in rows:
+        if "error" in r:
+            continue
+        lr, la_ = r["latency_rejected"] or {}, r["latency_admitted"] or {}
+        ta = r["drop_analysis"] or {}
+        print(f"rate {r['rate']}: executor={r['executor']} pre_vus={r['pre_allocated_vus']} vus_max={r['vus_max']} "
+              f"rejected p95/p99/max={f(lr.get('p(95)'))}/{f(lr.get('p(99)'))}/{f(lr.get('max'))} "
+              f"admitted n={la_.get('count')} p95/p99/max={f(la_.get('p(95)'))}/{f(la_.get('p(99)'))}/{f(la_.get('max'))} "
+              f"slow={r['slow_counts']} dropped reconstructed={ta.get('total_dropped_reconstructed')} first5={ta.get('dropped_first_5s')} "
+              f"from10={ta.get('dropped_from_10s')}/{ta.get('scheduled_from_10s')} shed={r['load_shedding_delta']}")
     for r in rows:
         if "error" in r:
             continue
