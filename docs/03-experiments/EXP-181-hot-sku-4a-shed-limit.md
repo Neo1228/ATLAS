@@ -204,3 +204,16 @@ shed_adm(c) = λ·S·W_a/c − S     재고 소진 전 구간: permit c개를 ad
 - [Erlang B 공식과 가정(Wikipedia, 열어 확인)](https://en.wikipedia.org/wiki/Erlang_(unit)#Erlang_B_formula)
 - [Little's law](https://en.wikipedia.org/wiki/Little%27s_law): EXP-180이 인용한 출처, 이 작업에서 재확인 0건
 - 저장소 내 근거: `LoadSheddingFilter`, `AdaptiveConcurrencyLimiter`, `LoadSheddingConfiguration`, `RoutePriorityPolicy`, ADR-0157
+
+## 조건 변경 기록 (측정 중, 2차 측정 결과 확인 전)
+
+- 시점: 1차 측정(15 run + 재실행 일부)을 모은 뒤, 2차 측정 첫 run 시작 전
+- 1차 조건(`조건 A`): aiops 컨테이너 31개 상시 실행, 시작 load1 5.5~6.5
+- 부모 에이전트가 사용자 승인으로 aiops 컨테이너를 전부 정지(`aiops` 0개). 이후 run은 `조건 B`(조용한 호스트)
+- 1차 측정에서 이미 관찰한 것(예측 수정 0건): 한도별 503 비율 중앙값이 모두 3.8% 이상이라 P1b와 채택 기준 1은 조건 A에서 충족 run 0건. 이 사실을 안 상태에서 2차를 설계한 것이므로 2차는 독립 확증이 아니라 "외부 부하 제거 시 결론이 달라지는가"의 점검
+- 2차 측정 규칙: 팔, 기준, 판정 규칙, 오염 규칙 변경 0건. 아래만 추가
+  - 조건 A와 B의 run은 섞어 집계하지 않고 표를 분리
+  - 순서 seed 1227(`random.Random(1227)`로 블록마다 `[A8,B16,C24,D32,E36]`을 shuffle): 블록 1 `B16,C24,D32,A8,E36`, 블록 2 `A8,D32,B16,E36,C24`, 블록 3 `A8,B16,E36,D32,C24`
+  - 채택 기준 1~5는 **조건 B의 n=3**으로 판정. 조건 A는 같은 한도가 외부 부하에서도 A8보다 나쁘지 않은지 보는 보조 정보(채택 조건 아님)
+  - 오염 규칙(시작 load1 ≥ 6, 끝 load1 > 12, 다른 `atlasexp` 스택, k6 CPU 최대 ≥ 95%, 요약 부재)으로 폐기된 run은 같은 팔을 다시 실행. 재실행은 한 번에 팔당 부족분만
+- 조건 A 중 재실행 중단 1건: `r1-B16-1`은 run 도중 aiops가 정지되어 조건이 섞이므로 폐기
