@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { chromium } from 'playwright';
+import { createSandboxSession, now, sleep, uuidOnly } from './sandbox-session.mjs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:18980';
@@ -23,7 +23,6 @@ const PRIVATE = process.env.PRIVATE_DIR || '/tmp/atlas-real';
 const RESULTS_DIR = process.env.RESULTS_DIR || `${PRIVATE}/results`;
 const REPEAT = Number(process.env.REPEAT || 2);
 const UNIT_PRICE_WON = Number(process.env.UNIT_PRICE_WON || 1_000); // payout flow는 환율 반올림 상한을 넘도록 10,000원
-const SYNTHETIC_RATE = '1400.0000000000'; // 실측 환율 아님: SYNTHETIC_FIXTURE
 const RECOVERY_WAIT_MS = Number(process.env.RECOVERY_WAIT_MS || 150_000);
 const RECOVERY_WORKER_ENABLED = process.env.ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED !== 'false';
 const PAYOUT_E2E = process.env.PAYOUT_E2E === 'YES';
@@ -38,40 +37,6 @@ const log = (...xs) => console.error(new Date().toISOString().slice(11, 19), ...
 if (process.env.REAL_SANDBOX_OPT_IN !== 'YES') throw new Error('REAL_SANDBOX_OPT_IN=YES 가 필요하다');
 for (const url of [BASE, MAIL, TOXI]) {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url)) throw new Error('loopback URL 만 허용한다');
-}
-
-const envLocal = Object.fromEntries(readFileSync(`${ROOT}.env.local`, 'utf8').split('\n')
-  .filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-for (const k of ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET', 'PAYPAL_SANDBOX_BUYER_EMAIL', 'PAYPAL_SANDBOX_BUYER_PASSWORD']) {
-  if (!envLocal[k]) throw new Error(`.env.local 에 ${k} 가 없다`);
-}
-if (envLocal.PAYPAL_BASE_URL !== 'https://api-m.sandbox.paypal.com') throw new Error('Sandbox 전용');
-const ACCOUNT_PASSWORD = readFileSync(`${PRIVATE}/acctpw`, 'utf8').trim();
-
-const now = () => performance.now();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// ---------- 공통 HTTP ----------
-async function api(method, path, { token, body, headers = {}, timeoutMs = 60_000 } = {}) {
-  const start = now();
-  try {
-    const res = await fetch(`${BASE}${path}`, {
-      method,
-      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const text = await res.text();
-    let json = null;
-    try { json = text ? JSON.parse(text) : null; } catch { /* 본문 형식은 기록하지 않는다 */ }
-    return { status: res.status, json, ms: now() - start };
-  } catch (error) {
-    return { status: 0, json: null, ms: now() - start, error: error.name };
-  }
-}
-function expect(res, status, op) {
-  if (res.status !== status) throw new Error(`${op}: HTTP ${res.status} ${res.json?.code ?? ''}`);
-  return res.json;
 }
 
 // ---------- Toxiproxy ----------
@@ -105,129 +70,9 @@ function sql(query) {
   return execFileSync('docker', ['exec', '-i', PG_CONTAINER, 'psql', '-q', '-U', 'atlas', '-d', 'atlas', '-v', 'ON_ERROR_STOP=1', '-At', '-F', '\t'],
     { input: query, encoding: 'utf8' }).replace(/\r?\n$/, ''); // 앞쪽 빈 열(탭)을 보존한다
 }
-const uuidOnly = (v) => { if (!/^[0-9a-f-]{36}$/i.test(v)) throw new Error('UUID 아님'); return v; };
 
-// ---------- PayPal 진실 원천(직접 연결, Toxiproxy 미경유) ----------
-let paypalToken = null;
-async function paypalDirect(path) {
-  if (!paypalToken) {
-    const basic = Buffer.from(`${envLocal.PAYPAL_CLIENT_ID}:${envLocal.PAYPAL_CLIENT_SECRET}`).toString('base64');
-    const r = await fetch('https://api-m.sandbox.paypal.com/v1/oauth2/token', {
-      method: 'POST', headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=client_credentials',
-    });
-    if (!r.ok) throw new Error(`PayPal 직접 OAuth 실패: ${r.status}`);
-    paypalToken = (await r.json()).access_token;
-  }
-  const r = await fetch(`https://api-m.sandbox.paypal.com${path}`, { headers: { Authorization: `Bearer ${paypalToken}` } });
-  if (!r.ok) throw new Error(`PayPal 직접 조회 실패: ${r.status}`);
-  return r.json();
-}
-async function paypalTruth(providerOrderId) {
-  if (!providerOrderId) return { orderStatus: null, completedCaptures: 0, authorizations: [] };
-  const order = await paypalDirect(`/v2/checkout/orders/${encodeURIComponent(providerOrderId)}`);
-  const payments = order.purchase_units?.[0]?.payments ?? {};
-  const captures = (payments.captures ?? []).filter((c) => c.status === 'COMPLETED');
-  return {
-    orderStatus: order.status,
-    completedCaptures: captures.length,
-    capturedMinor: captures.reduce((s, c) => s + Math.round(Number(c.amount.value) * 100), 0),
-    authorizations: (payments.authorizations ?? []).map((a) => a.status),
-  };
-}
-
-// ---------- 계정·카탈로그 fixture (실제 앱 API) ----------
-async function verificationToken(email) {
-  for (let i = 0; i < 30; i += 1) {
-    const s = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}&limit=5`)).json();
-    const id = s.messages?.[0]?.ID;
-    if (id) {
-      const m = await (await fetch(`${MAIL}/api/v1/message/${id}`)).json();
-      const match = (m.Text || '').match(/one-time token:\s*(\S+)/i);
-      if (match) return match[1];
-    }
-    await sleep(500);
-  }
-  throw new Error('검증 메일 없음');
-}
-async function account(role, index, emailOverride = null) {
-  const email = emailOverride ?? `${RUN}-${role}-${index}@example.test`;
-  expect(await api('POST', '/api/auth/signup', { body: { email, password: ACCOUNT_PASSWORD } }), 202, 'signup');
-  expect(await api('POST', '/api/auth/verify-email', { body: { token: await verificationToken(email) } }), 204, 'verify');
-  const login = async () => {
-    const body = expect(await api('POST', '/api/auth/login', { body: { email, password: ACCOUNT_PASSWORD } }), 200, 'login');
-    return body.tokens ?? body;
-  };
-  return { ...(await login()), email, relogin: login };
-}
-async function setupCatalog(emailOverride = null, skuOverride = null) {
-  const seller = await account('seller', 0, emailOverride);
-  const sellerId = expect(await api('POST', '/api/sellers', { token: seller.accessToken }), 201, 'seller').sellerId;
-  const sellerToken = (await seller.relogin()).accessToken;
-  const product = expect(await api('POST', `/api/sellers/${sellerId}/products`,
-    { token: sellerToken, body: { name: `실제 Sandbox 장애 실험 ${RUN}`, description: 'EXP-050 실험 상품' } }), 201, 'product');
-  const skuId = skuOverride ?? `${RUN}-sku`;
-  expect(await api('POST', `/api/sellers/${sellerId}/products/${product.productId}/skus`,
-    { token: sellerToken, body: { skuId, priceWon: UNIT_PRICE_WON, initialStock: 500 } }), 201, 'sku');
-  return { sellerId, skuId, seller };
-}
-async function createCheckout(catalog, buyer, n) {
-  const ref = encodeURIComponent(buyer.buyerRef);
-  expect(await api('PUT', `/api/buyers/${ref}/cart/items/${catalog.sellerId}/${encodeURIComponent(catalog.skuId)}`,
-    { token: buyer.accessToken, body: { quantity: 1 } }), 200, 'cart');
-  const checkout = expect(await api('POST', `/api/buyers/${ref}/cart/checkout`,
-    { token: buyer.accessToken, headers: { 'Idempotency-Key': `${RUN}-checkout-${n}` } }), 200, 'checkout');
-  const checkoutId = uuidOnly(checkout.checkoutId);
-  // FX 만 합성: ATLAS 는 결제 제출 시 attempt 행을 INSERT ... ON CONFLICT DO NOTHING 으로
-  // 만든다. 같은 checkout 의 NOT_STARTED 행을 FX 스냅샷과 함께 먼저 넣어 BOK ECOS 조회를
-  // 건너뛴다. 실제 PayPal 금액은 이 스냅샷으로 결정되고 ADR-0030 불변식은 그대로 검증된다.
-  const totalWon = Number(checkout.totalWon);
-  if (!Number.isInteger(totalWon) || totalWon <= 0 || totalWon > 10_000) throw new Error('소액 checkout 만 허용한다');
-  sql(`INSERT INTO payment_attempt (attempt_id, checkout_id, state, payment_phase, authorization_active, total_won,
-      provider_currency, provider_amount_minor, fx_rate_won_per_usd, fx_rate_source, fx_rate_as_of)
-    VALUES (uuidv7(), '${checkoutId}', 'NOT_STARTED', 'AUTHORIZATION', false, ${totalWon},
-      'USD', round(${totalWon}::numeric / ${SYNTHETIC_RATE} * 100), ${SYNTHETIC_RATE}, 'SYNTHETIC_FIXTURE', current_date);`);
-  const inserted = sql(`SELECT count(*) FROM payment_attempt WHERE checkout_id = '${checkoutId}' AND fx_rate_source = 'SYNTHETIC_FIXTURE' AND state = 'NOT_STARTED';`);
-  if (inserted !== '1') throw new Error('FX fixture attempt 생성 실패');
-  return { checkoutId, buyer };
-}
-
-// ---------- 실제 PayPal 승인(headless) ----------
-let browser;
-async function approve(approvalUrl) {
-  if (!browser) browser = await chromium.launch({ headless: true });
-  // 승인마다 새 컨텍스트: 이전 승인의 PayPal 로그인 세션이 화면 순서를 바꾸지 않게 한다.
-  const context = await browser.newContext({ locale: 'en-US' });
-  const page = await context.newPage();
-  let returnUrl = null;
-  // 브라우저가 ATLAS return URL 로 돌아오는 순간을 가로채서, capture 호출은 실험 코드가
-  // 장애 조건을 건 뒤 직접 수행한다.
-  await page.route(`${BASE}/**`, async (route) => {
-    returnUrl = route.request().url();
-    await route.fulfill({ status: 204, body: '' });
-  });
-  page.setDefaultTimeout(15_000);
-  try {
-    // 실제 Sandbox 화면 순서(2026-11 확인): 이메일 → 비밀번호 → 결제 검토 → 승인 버튼 → return_url.
-    await page.goto(approvalUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page.locator('#email').fill(envLocal.PAYPAL_SANDBOX_BUYER_EMAIL);
-    await page.locator('#btnNext').click();
-    await page.locator('#password').fill(envLocal.PAYPAL_SANDBOX_BUYER_PASSWORD);
-    await page.locator('#btnLogin').click();
-    await page.locator('[data-testid="submit-button-initial"]').click({ timeout: 45_000 });
-    const deadline = Date.now() + 45_000;
-    while (!returnUrl && Date.now() < deadline) await sleep(250);
-    if (!returnUrl) throw new Error('PayPal 승인 후 return URL 로 돌아오지 않았다');
-    const u = new URL(returnUrl);
-    if (u.origin !== BASE || !/^\/api\/checkouts\/[0-9a-f-]{36}\/payment\/return$/.test(u.pathname)) throw new Error('예상 밖 return URL');
-    return `${u.pathname}${u.search}`;
-  } catch (error) {
-    mkdirSync(`${PRIVATE}/shots`, { recursive: true });
-    await page.screenshot({ path: `${PRIVATE}/shots/approve-${Date.now()}.png` }).catch(() => {});
-    throw error;
-  } finally {
-    await context.close();
-  }
-}
+const { envLocal, ACCOUNT_PASSWORD, api, expect, paypalDirect, paypalTruth, account, setupCatalog, createCheckout, approve, closeBrowser } =
+  createSandboxSession({ root: ROOT, base: BASE, mail: MAIL, privateDir: PRIVATE, sql, run: RUN, unitPriceWon: UNIT_PRICE_WON });
 
 async function prepareCaptureWarmup(catalog, counter) {
   const buyer = await account('capture-warmup', counter.n++);
@@ -675,7 +520,7 @@ async function payoutMain() {
     await loginThrottleProbe();
     console.log(JSON.stringify({ payoutE2E: { status: 'verified', success: successful.length, unclaimed: unclaimed.length } }));
   } finally {
-    await browser?.close();
+    await closeBrowser();
   }
 }
 
@@ -720,7 +565,7 @@ async function main() {
     await Promise.all([...activeCatalogStops].map((stopCatalog) => stopCatalog().catch(() => {})));
     await clearToxics().catch(() => {});
     await clearToxics(CAPTURE_PROXY).catch(() => {});
-    await browser?.close();
+    await closeBrowser();
     mkdirSync(RESULTS_DIR, { recursive: true });
     writeFileSync(`${RESULTS_DIR}/${RUN}.json`, `${JSON.stringify(report, null, 2)}\n`);
     console.log(`결과: ${RESULTS_DIR}/${RUN}.json`);

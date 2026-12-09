@@ -1,0 +1,9 @@
+# EVIDENCE=1 전용. 호스트에서 도는 ATLAS(run-local.sh 기본 APP_PORT=19981)를 2초 간격으로 수집한다.
+# APP_PORT 를 바꾸면 아래 target 포트도 같이 바꾼다(Prometheus 설정 파일은 환경 변수를 치환하지 못한다).
+global:
+  scrape_interval: 2s
+scrape_configs:
+  - job_name: atlas-application
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:19981"]

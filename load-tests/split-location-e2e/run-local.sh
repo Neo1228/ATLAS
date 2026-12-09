@@ -1,0 +1,180 @@
+#!/bin/bash
+# 로컬 전용: location runtime 2개(별도 PostgreSQL) + 호스트 ATLAS + 실제 PayPal Sandbox로
+# split allocation 결제와 ADR-0158 location별 부분 취소를 검증한다. stub, MockWebServer, fake provider 는 없다.
+# 구매자 승인은 Sandbox 구매자 계정으로 headless Chromium 이 실제 PayPal 화면에서 수행한다.
+# 필수: REAL_SANDBOX_OPT_IN=YES, git 제외 .env.local(Sandbox 자격 증명), Docker(infra 만), JDK 25, node.
+# 선택: EVIDENCE=1(Prometheus/Grafana/image renderer 기동), KEEP_STACK=1(끝난 뒤 스택 유지, 직접 정리),
+#       SKIP_BUILD=1(이미 빌드한 jar 사용), STOCK_A/STOCK_B/BUY_QTY/CANCEL_QTY(시나리오 수량).
+set -euo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/../.." && pwd)
+harness="$root/load-tests/split-location-e2e"
+real="$root/load-tests/paypal-real-fault"
+private=$(mktemp -d "${TMPDIR:-/tmp}/atlas-split-e2e.XXXXXXXX")
+chmod 700 "$private"
+project="atlas-split-e2e-$$-$RANDOM"
+export ATLAS_EXP_TAG=${ATLAS_EXP_TAG:-split-location-e2e}
+lock_tag="split-location-e2e-$$"
+lock_held=0
+app_pid=''
+cleanup_done=0
+compose=(docker compose --project-name "$project" -f "$harness/compose.yaml")
+# compose 파일이 필수로 요구하는 토큰. cleanup 이 어느 단계에서든 compose 를 부를 수 있도록 맨 처음 만든다.
+export INVENTORY_LOCATION_SERVICE_TOKEN
+INVENTORY_LOCATION_SERVICE_TOKEN=$(openssl rand -hex 32)
+
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+
+cleanup() {
+    local original_status=$?
+    trap - EXIT
+    trap '' INT TERM
+    (( cleanup_done )) && return "$original_status"
+    cleanup_done=1
+    if [[ ${KEEP_STACK:-} == 1 ]]; then
+        printf 'KEEP_STACK=1: 스택 유지. project=%s app_pid=%s private=%s\n' "$project" "$app_pid" "$private" >&2
+        printf '정리: kill %s; docker compose -p %s -f %s --profile evidence down -v --remove-orphans; measure-lock release %s\n' \
+            "$app_pid" "$project" "$harness/compose.yaml" "$lock_tag" >&2
+        return "$original_status"
+    fi
+    local cleanup_failed=0 remaining=''
+    if [[ -n $app_pid ]]; then
+        kill -TERM "$app_pid" 2>/dev/null || :
+        for _ in {1..20}; do kill -0 "$app_pid" 2>/dev/null || break; sleep 0.25; done
+        kill -KILL "$app_pid" 2>/dev/null || :
+        wait "$app_pid" 2>/dev/null || :
+    fi
+    "${compose[@]}" --profile evidence down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+    remaining=$("${compose[@]}" --profile evidence ps -aq 2>/dev/null) || cleanup_failed=1
+    [[ -z $remaining ]] || cleanup_failed=1
+    rm -rf "$private" || cleanup_failed=1
+    if (( lock_held )); then bash "$root/.omp/scripts/measure-lock.sh" release "$lock_tag" >/dev/null 2>&1 || :; fi
+    if (( cleanup_failed )); then
+        printf '%s\n' '격리 테스트 자원 정리에 실패했다.' >&2
+        (( original_status != 0 )) || original_status=1
+    fi
+    return "$original_status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+[[ ${REAL_SANDBOX_OPT_IN:-} == YES ]] || fail '실제 Sandbox 사용 확인을 위해 REAL_SANDBOX_OPT_IN=YES 를 지정해야 한다.'
+[[ -r "$root/.env.local" ]] || fail 'PayPal Sandbox 자격 증명이 든 git 제외 .env.local 이 필요하다.'
+grep -q '^PAYPAL_BASE_URL=https://api-m.sandbox.paypal.com$' "$root/.env.local" || fail '.env.local 은 실제 Sandbox URL 이어야 한다.'
+for command in docker java node openssl curl nc; do
+    command -v "$command" >/dev/null || fail "필수 실행 파일이 없다: $command"
+done
+if [[ -z ${JAVA_HOME:-} && -d /opt/homebrew/opt/openjdk@25 ]]; then export JAVA_HOME=/opt/homebrew/opt/openjdk@25; fi
+[[ -n ${JAVA_HOME:-} ]] && export PATH="$JAVA_HOME/bin:$PATH"
+java_version=$(java -version 2>&1 | head -1)
+[[ $java_version == *'"25'* ]] || fail 'JDK 25 가 필요하다(JAVA_HOME).'
+
+# 호스트 포트. 다른 스택과 겹치지 않도록 모두 바꿀 수 있다.
+export APP_PORT=${APP_PORT:-19981}
+export APP_PG_PORT=${APP_PG_PORT:-19443}
+export MAIL_SMTP_PORT=${MAIL_SMTP_PORT:-19126}
+export MAIL_API_PORT=${MAIL_API_PORT:-19125}
+export INVENTORY_LOCATION_PG_A_PORT=${INVENTORY_LOCATION_PG_A_PORT:-19451}
+export INVENTORY_LOCATION_PG_B_PORT=${INVENTORY_LOCATION_PG_B_PORT:-19452}
+export INVENTORY_LOCATION_A_PORT=${INVENTORY_LOCATION_A_PORT:-19461}
+export INVENTORY_LOCATION_B_PORT=${INVENTORY_LOCATION_B_PORT:-19462}
+export PROM_PORT=${PROM_PORT:-19990}
+export GRAFANA_PORT=${GRAFANA_PORT:-13013}
+for port in "$APP_PORT" "$APP_PG_PORT" "$MAIL_SMTP_PORT" "$MAIL_API_PORT" "$INVENTORY_LOCATION_PG_A_PORT" \
+        "$INVENTORY_LOCATION_PG_B_PORT" "$INVENTORY_LOCATION_A_PORT" "$INVENTORY_LOCATION_B_PORT"; do
+    if nc -z 127.0.0.1 "$port" 2>/dev/null; then fail "포트 $port 를 다른 프로세스가 사용 중이다."; fi
+done
+
+# 임시 비밀은 권한 600/700 파일과 이 프로세스의 환경에만 두고 종료 시 제거한다.
+openssl rand -base64 48 | tr -d '\n' > "$private/jwt"
+printf 'Local-%s\n' "$(openssl rand -hex 16)" > "$private/acctpw"
+reservation_api_token=$(openssl rand -hex 32)
+export DB_PASSWORD=${DB_PASSWORD:-atlas-real-local}
+location_a=00000000-0000-0000-0000-000000000001
+location_b=00000000-0000-0000-0000-000000000002
+
+if [[ ! -d $real/node_modules/playwright ]]; then (cd "$real" && npm ci --no-audit --no-fund); fi
+if ! (cd "$real" && node --input-type=module -e \
+        'import { chromium } from "playwright"; import { existsSync } from "node:fs"; process.exit(existsSync(chromium.executablePath()) ? 0 : 1)'); then
+    (cd "$real" && npx playwright install chromium)
+fi
+
+if [[ ${SKIP_BUILD:-} != 1 ]]; then
+    if ! (cd "$root" && ./gradlew --no-daemon :atlas-application:bootJar :atlas-inventory-location:bootJar) > "$private/build.log" 2>&1; then
+        tail -40 "$private/build.log" >&2
+        fail 'bootJar 빌드가 실패했다.'
+    fi
+fi
+[[ -f $root/atlas-application/build/libs/atlas-application.jar && -f $root/atlas-inventory-location/build/libs/atlas-inventory-location.jar ]] \
+    || fail 'bootJar 산출물이 없다(SKIP_BUILD 를 쓰려면 먼저 빌드한다).'
+
+bash "$root/.omp/scripts/measure-lock.sh" acquire "$lock_tag" 30 >&2
+lock_held=1
+bash "$root/.omp/scripts/measure-lock.sh" status >&2 || :
+
+profile_args=()
+if [[ ${EVIDENCE:-} == 1 ]]; then profile_args=(--profile evidence); fi
+"${compose[@]}" ${profile_args[@]+"${profile_args[@]}"} up -d --wait
+app_pg=$("${compose[@]}" ps -q app-postgres)
+pg_a=$("${compose[@]}" ps -q inventory-postgres-a)
+pg_b=$("${compose[@]}" ps -q inventory-postgres-b)
+[[ -n $app_pg && -n $pg_a && -n $pg_b ]] || fail '격리 PostgreSQL 컨테이너를 찾지 못했다.'
+
+# location runtime 은 compose healthcheck 가 없어 `up --wait` 가 끝나도 아직 부팅 중일 수 있다(호스트 load 가 높으면 30초 이상).
+# 토큰 없는 요청에 401 이 돌아오면 HTTP 서버가 뜬 것이다.
+for port in "$INVENTORY_LOCATION_A_PORT" "$INVENTORY_LOCATION_B_PORT"; do
+    for _ in $(seq 1 240); do
+        code=$(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:$port/internal/v1/fulfillment-locations/$location_a/stock/x/y" || true)
+        [[ $code == 401 ]] && break
+        sleep 1
+    done
+    [[ $code == 401 ]] || fail "location runtime 포트 $port 가 240초 안에 준비되지 않았다."
+done
+
+export PRIVATE_DIR="$private" BASE_URL="http://127.0.0.1:$APP_PORT" MAIL_API_URL="http://127.0.0.1:$MAIL_API_PORT"
+export DB_PORT="$APP_PG_PORT" DIRECT_PAYPAL=YES
+export APP_EXTRA_ENV="ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN=$reservation_api_token INVENTORY_LOCATION_SERVICE_TOKEN=$INVENTORY_LOCATION_SERVICE_TOKEN ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS=$location_a=http://127.0.0.1:$INVENTORY_LOCATION_A_PORT;$location_b=http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"
+export APP_EXTRA_ARGS="--atlas.order-inventory-reservation.enabled=true --atlas.order-inventory-reservation.split-allocation-enabled=true"
+export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true
+bash "$real/start-app.sh" > "$private/application.log" 2>&1 &
+app_pid=$!
+for _ in $(seq 1 150); do
+    if curl --noproxy '*' -fsS "$BASE_URL/actuator/health" >/dev/null 2>&1; then break; fi
+    if ! kill -0 "$app_pid" 2>/dev/null; then
+        tail -40 "$private/application.log" >&2
+        fail 'ATLAS 시작 실패. 비공개 임시 로그는 프로세스 종료 시 제거한다.'
+    fi
+    sleep 1
+done
+curl --noproxy '*' -fsS "$BASE_URL/actuator/health" >/dev/null || fail 'ATLAS 가 150초 안에 healthy 상태가 되지 않았다.'
+
+export PG_CONTAINER="$app_pg" LOCATION_PG_A_CONTAINER="$pg_a" LOCATION_PG_B_CONTAINER="$pg_b"
+export LOCATION_A_ID="$location_a" LOCATION_B_ID="$location_b"
+export LOCATION_A_URL="http://127.0.0.1:$INVENTORY_LOCATION_A_PORT" LOCATION_B_URL="http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"
+export RESULTS_DIR=${RESULTS_DIR:-${TMPDIR:-/tmp}/atlas-split-e2e-results/$(date +%Y%m%d-%H%M%S)}
+mkdir -p "$RESULTS_DIR"
+export REAL_SANDBOX_OPT_IN=YES
+if [[ ${EVIDENCE:-} == 1 ]]; then
+    export EVIDENCE GRAFANA_URL="http://127.0.0.1:$GRAFANA_PORT" GRAFANA_PASSWORD=${GRAFANA_PASSWORD:-local-only-change-me}
+    for _ in $(seq 1 90); do
+        if curl --noproxy '*' -fsS "$GRAFANA_URL/api/health" >/dev/null 2>&1; then break; fi
+        sleep 1
+    done
+    curl --noproxy '*' -fsS "$GRAFANA_URL/api/health" >/dev/null || fail 'Grafana 가 90초 안에 준비되지 않았다.'
+fi
+node "$harness/flow.mjs"
+printf '실험 결과(비밀 없음): %s\n' "$RESULTS_DIR" >&2
+
+# EVIDENCE=1: 표 패널은 flow 가 단계별로 이미 캡처했다. 시계열은 첫 취소 요청(counter 시작) 2초 전부터 자른다.
+# setup 구간(counter 없음)을 넣으면 빈 구간이 생긴다.
+if [[ ${EVIDENCE:-} == 1 ]]; then
+    # shellcheck disable=SC1091
+    source "$RESULTS_DIR/ids.env"
+    sleep 4 # 마지막 scrape(2초 간격)가 끝난 뒤 자른다
+    to_ms=$(( $(date +%s) * 1000 ))
+    RENDER_WIDTH=1600 RENDER_HEIGHT=720 bash "$root/load-tests/evidence/render-panel.sh" \
+        split-location-e2e 1 "$CANCEL_FROM_MS" "$to_ms" "$RESULTS_DIR/evidence/cancel-requests-by-status.png" >/dev/null
+    printf 'cancel-requests window: %s .. %s epoch ms\n' "$CANCEL_FROM_MS" "$to_ms" >&2
+    (cd "$RESULTS_DIR/evidence" && shasum -a 256 ./*.png) >&2
+fi

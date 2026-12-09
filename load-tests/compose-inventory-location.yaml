@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: atlas_inventory
       POSTGRES_PASSWORD: ${INVENTORY_LOCATION_DB_PASSWORD:-atlas-inventory-local-only}
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${INVENTORY_LOCATION_PG_A_PORT:-5433}:5432"
     volumes:
       - atlas-inventory-location-a-data:/var/lib/postgresql
     healthcheck:
@@ -22,7 +22,7 @@ services:
       POSTGRES_USER: atlas_inventory
       POSTGRES_PASSWORD: ${INVENTORY_LOCATION_DB_PASSWORD:-atlas-inventory-local-only}
     ports:
-      - "127.0.0.1:5434:5432"
+      - "127.0.0.1:${INVENTORY_LOCATION_PG_B_PORT:-5434}:5432"
     volumes:
       - atlas-inventory-location-b-data:/var/lib/postgresql
     healthcheck:
@@ -47,7 +47,7 @@ services:
     volumes:
       - ../atlas-inventory-location/build/libs/atlas-inventory-location.jar:/app/atlas-inventory-location.jar:ro
     ports:
-      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:${INVENTORY_LOCATION_A_PORT:-8090}:8090"
     restart: unless-stopped
 
   inventory-location-b:
@@ -66,7 +66,7 @@ services:
     volumes:
       - ../atlas-inventory-location/build/libs/atlas-inventory-location.jar:/app/atlas-inventory-location.jar:ro
     ports:
-      - "127.0.0.1:8091:8090"
+      - "127.0.0.1:${INVENTORY_LOCATION_B_PORT:-8091}:8090"
     restart: unless-stopped
 
 volumes:
