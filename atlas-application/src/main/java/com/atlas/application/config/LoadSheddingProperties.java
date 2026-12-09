@@ -18,7 +18,8 @@ public record LoadSheddingProperties(
         @DefaultValue("PT1S") Duration adjustInterval,
         @DefaultValue("20") int minSamples,
         @DefaultValue("0.9") double decreaseFactor,
-        @DefaultValue("1") int increaseStep) {
+        @DefaultValue("1") int increaseStep,
+        @DefaultValue("false") boolean compactResponse) {
     public LoadSheddingProperties {
         if (criticalLimit < 1 || highLimit < 1 || normalLimit < 1 || lowLimit < 1 || backgroundLimit < 1) {
             throw new IllegalArgumentException("Load shedding concurrency limits must be positive");

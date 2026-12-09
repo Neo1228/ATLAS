@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class LoadSheddingMetricsTest {
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final LoadSheddingProperties properties = new LoadSheddingProperties(true, false, 2, 3, 4, 5, 6,
-            Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+            Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false);
     private final AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, Clock.systemUTC());
     private final LoadSheddingMetrics metrics = new LoadSheddingMetrics(meters, limiter);
 

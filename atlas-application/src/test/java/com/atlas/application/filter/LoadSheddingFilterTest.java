@@ -67,6 +67,21 @@ class LoadSheddingFilterTest {
     }
 
     @Test
+    void compactResponseKeepsLoadShedContract() throws Exception {
+        Fixture fixture = fixture(false, 1, true);
+        assertThat(fixture.limiter.tryAcquire(RequestPriority.LOW)).isTrue();
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        fixture.filter.doFilter(request("GET", "/api/products/1"), response, chain);
+
+        assertThat(chain.getRequest()).isNull();
+        assertThat(response.getStatus()).isEqualTo(503);
+        assertThat(response.getHeader("Retry-After")).isIn("1", "2", "3");
+        assertThat(response.getContentAsString()).contains("LOAD_SHED", "LOW", "/api/products/1");
+    }
+
+    @Test
     void dryRunRecordsWouldShedAndLetsTheRequestThrough() throws Exception {
         Fixture fixture = fixture(true, 1);
         assertThat(fixture.limiter.tryAcquire(RequestPriority.LOW)).isTrue();
@@ -107,7 +122,7 @@ class LoadSheddingFilterTest {
             }
         };
         LoadSheddingProperties properties = new LoadSheddingProperties(true, false, 2, 2, 2, 2, 2,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false);
         AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
         LoadSheddingMetrics metrics = new LoadSheddingMetrics(new SimpleMeterRegistry(), limiter);
         LoadSheddingFilter filter = new LoadSheddingFilter(properties, new RoutePriorityPolicy(), limiter, metrics,
@@ -131,7 +146,7 @@ class LoadSheddingFilterTest {
             }
         };
         LoadSheddingProperties properties = new LoadSheddingProperties(true, false, 2, 2, 2, 2, 2,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false);
         AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
         LoadSheddingMetrics metrics = new LoadSheddingMetrics(new SimpleMeterRegistry(), limiter);
         LoadSheddingFilter filter = new LoadSheddingFilter(properties, new RoutePriorityPolicy(), limiter, metrics,
@@ -160,8 +175,12 @@ class LoadSheddingFilterTest {
     }
 
     private static Fixture fixture(boolean dryRun, int lowLimit) {
+        return fixture(dryRun, lowLimit, false);
+    }
+
+    private static Fixture fixture(boolean dryRun, int lowLimit, boolean compactResponse) {
         LoadSheddingProperties properties = new LoadSheddingProperties(true, dryRun, 1, 1, 1, lowLimit, 1,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1);
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, compactResponse);
         AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
         LoadSheddingMetrics metrics = new LoadSheddingMetrics(meters, limiter);

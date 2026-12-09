@@ -161,3 +161,4 @@
 {"file": "EXP-170-location-http-client-prewarmed-randomized.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "randomized block, client별 n=2"}
 {"file": "EXP-171-host-load-503-profile.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "host load 3.72–8.31, client별 n=1"}
 {"file": "EXP-172-critical-burst-limit.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "limit별 n=2, host load 5.59–8.42"}
+{"file": "EXP-173-compact-shed-body.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "limit 1, host load 2.16–7.48"}
