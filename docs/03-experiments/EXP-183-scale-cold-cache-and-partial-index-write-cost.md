@@ -196,6 +196,17 @@
 - 오염 규칙: 게이트 위반, 끝 VM load1 > 8, pgbench 실패 트랜잭션 비율 > 0.5%, checkpoint가 팔마다 다르게 끼어든 run은 폐기하고 같은 순서 자리에 다시 실행(폐기 사실과 이유를 결과에 기록)
 - 표기: 중앙값과 범위 병기, 신뢰구간 주장 0건, 예측과 다른 결과는 예측 수정 0건으로 "예측과 다름"
 
+## 사전 등록 이탈 (측정 중 기록, 해당 결과 확인 전 또는 확인 직후 커밋)
+
+| 번호 | 이탈 | 이유와 영향 |
+|---|---|---|
+| X1 | pgbench cell마다 폐기 전제의 warm-up run 1회(20초) 추가 | 5초 smoke run에서 DDL 직후 첫 run이 두 팔 모두 느렸음. 기록하지 않는 run이라 순서와 n=5는 불변 |
+| X2 | Part 1 drift scan 10M warm 블록을 규모 문서 순서대로 1회 측정한 뒤, 같은 조건의 반복 블록 `s10m-r2`를 추가 | 첫 블록이 VM load1 3.8–7.5(타 에이전트 컨테이너 가동)에서 돌아 18–60초로 흔들림. 두 블록 모두 보고하고 대체하지 않음 |
+| X3 | H-d를 `statement_timeout=30000`을 걸고 돌리는 대신 `statement_timeout=300s`로 측정하고 실행 시간 < 30초 여부로 완료를 판정 | timeout으로 취소되면 시간 자료가 사라져서. 결과는 취소 여부와 같음(실행 시간이 상한이므로) |
+| X4 | cold 표본의 질의 부분 집합: Q1은 cursor 1,000과 중간, Q4는 FAILED count와 oldest, 나머지(PENDING·UNKNOWN count, cursor 100·10,000)는 warm만 | cold 표본 1개당 컨테이너 재시작이 필요해 40표본 이내로 제한. warm 값과 buffer는 전부 측정 |
+| X5 | pgbench 폐기 규칙: 끝 VM load1 ≤ 8을 타 컨테이너 CPU 기준(시작 < 100%, 끝 < 150%)으로 대체 | 동시성 32에서는 bench 자신이 VM load1을 6–14까지 올려(첫 시도 cell 8 run 중 6건 폐기) 타 부하와 구분 불가. 첫 시도의 모든 run(폐기 포함)은 민감도 분석용으로 보관하고 cell을 처음부터 다시 실행 |
+| X6 | measure-lock 보유 시간 초과 약 1분(05:18:30 만료 뒤 05:19:40까지 runner가 돌았고 직후 강제 종료) | W-A 동시성 32 cell의 마지막 run 한 건이 다른 에이전트의 보유 구간과 겹침. 그 run은 기록 대상 밖 |
+
 ## 관측 계획과 GUI 증거
 
 - pev2 실행 계획 캡처(`load-tests/evidence/explain-visual.sh`, Docker Playwright Chromium 1600×720): 최소 2개 질의의 warm 대 cold(Q3, Q2 우선), 가능하면 drift scan
