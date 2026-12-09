@@ -1373,7 +1373,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 | 5. 독립 결제 서비스 | 미구현(ADR-0075에 따라 in-process 유지) |
 | 5a. 결제 결과 불명 복구 | 검증 완료 |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
-| 7. 부분 이행, 부분 환불 | 검증 완료(출고 전 위치별 취소는 실제 location 2개와 PayPal Sandbox에서 1회 검증, 출고 이후 split-location remote 반품·환불은 제외) |
+| 7. 부분 이행, 부분 환불 | 검증 완료(출고 전 위치별 취소와 출고 이후 분할 출고 반품의 출처 location restock을 실제 location 2개와 PayPal Sandbox에서 각 1회 검증, 한계는 금액 한 조합, 다중 order item 제외, 장애 주입 제외) |
 | 8. 장애 주입 | 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외) |
 
 단계별 근거, 측정값과 한계
@@ -1465,8 +1465,8 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 기본 실행에는 Kafka 불필요, 외부 consumer 요구가 없으면 relay 활성화 불필요
     - 앱 경로의 trigger 오버헤드와 실제 payload 크기는 `설계상 제외`(조건, 한계는 ADR-0067)
 - 7단계 부분 이행, 부분 환불
-  - 상태: 검증 완료(출고 전 위치별 취소는 실제 location 2개와 PayPal Sandbox에서 1회 검증, 출고 이후 split-location remote 반품·환불은 제외)
-  - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [ADR-0158](02-decisions/adr/ADR-0158-location-scoped-seller-cancellation.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md), [EXP-177](03-experiments/EXP-177-split-location-remote-e2e.md)
+  - 상태: 검증 완료(출고 전 위치별 취소와 출고 이후 분할 출고 반품의 출처 location restock을 실제 location 2개와 PayPal Sandbox에서 각 1회 검증, 한계는 금액 한 조합, 다중 order item 제외, 장애 주입 제외)
+  - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [ADR-0158](02-decisions/adr/ADR-0158-location-scoped-seller-cancellation.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md), [EXP-177](03-experiments/EXP-177-split-location-remote-e2e.md), [EXP-182](03-experiments/EXP-182-post-shipment-split-location-return-e2e.md)
     - `SplitAllocationCheckoutIntegrationTest` 3, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
     - `LocationReservationServiceIntegrationTest` 분할 주문 반품 3건
     - 실제 스택: `load-tests/split-location-e2e/run-local.sh`(location runtime 2개, 호스트 ATLAS, 실제 PayPal Sandbox)
@@ -1476,9 +1476,12 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - A location 2개 취소: 환불 2,000원(PayPal 143 cents), restock은 A에만 도착, B 불변
     - 같은 key 재전송과 동시 3요청은 refund와 restock 1회, 같은 key의 다른 body와 할당량 초과는 409
     - 3회 취소로 전량 환불 시 PayPal refund 합 286 cents = capture, 두 location 재고 초기값 복원, 검증 59건 전부 통과(run 1회)
-  - 한계: 위치 분할 할당, 분할 주문의 단일 shipment 부분 반품·부분 환불, 원 shipment 재입고까지 근거
-    - 출고 이후 split-location remote 반품, 환불, 재입고의 실제 스택 검증 0건
-    - EXP-177은 단일 호스트 run 1회, 금액 한 조합, FX 고정 스냅샷(`SYNTHETIC_FIXTURE`)
+    - EXP-182: 같은 구매를 A 2개, B 2개로 출고하고 배송 완료 뒤 B 출고분 1개와 A 출고분 1개를 반품
+    - 검수 환불의 restock은 출처 shipment의 location에만 도착(B→B, A→A, 반대편 불변), PayPal refund 2건 합 143 cents <= capture 286 cents, ledger 순합 2,000원
+    - 같은 key 재전송, 출처 생략 재전송, 같은 검수 동시 3요청은 refund와 restock 1회, 출고분 잔여 초과, 출처 모호, 배송 전 반품, 출고 뒤 취소, 직접 환불은 409, 검증 105건 전부 통과(run 1회)
+  - 한계: 위치 분할 할당, 분할 주문의 location별 출고 이후 부분 반품·부분 환불, 출처 shipment location 재입고까지 근거
+    - EXP-177, EXP-182는 단일 호스트 run 1회, 금액 한 조합(수량 4, 반품 수량 1), FX 고정 스냅샷(`SYNTHETIC_FIXTURE`)
+    - 다중 order item 반품, 반올림 경계 금액, restock 호출 장애 주입의 실제 스택 검증 0건
     - 배송비와 출고 용량은 입력에 부재
 - 8단계 장애 주입
   - 상태: 검증 완료(단일 호스트 반복, 다중 호스트·정기 자동 회귀 제외)
