@@ -200,6 +200,8 @@ def run_arm(rep, cfg, arm, idx, args):
         summary = json.load(open(summary_file))
     except (OSError, ValueError):
         summary = {'error': out_c[-300:]}
+    if not summary.get('completedCheckoutSessions'):
+        summary['void_k6_tail'] = out_c[-400:]   # 세션 0건 run의 원인을 남긴다(2026-12-10 run 7/18에서 원인 미확인)
     search = None
     for line in out_s.split('\n'):
         if line.startswith('RESULT '):

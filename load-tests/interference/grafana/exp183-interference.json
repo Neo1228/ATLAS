@@ -1,0 +1,267 @@
+{
+ "uid": "exp183-interference",
+ "title": "EXP-183 간섭 측정 (checkout 대 검색)",
+ "schemaVersion": 39,
+ "version": 1,
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "refresh": "",
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "checkout POST p95 (보호 대상, 15s rate)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri=\"/api/buyers/{buyerRef}/cart/checkout\"}[15s])))",
+     "legendFormat": "checkout p95",
+     "interval": "5s"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "refId": "B",
+     "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_requests_seconds_bucket{uri=\"/api/buyers/{buyerRef}/cart/checkout\"}[15s])))",
+     "legendFormat": "checkout p50",
+     "interval": "5s"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "검색 p95 (후보 K3 자극, 30 rps)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 10,
+    "w": 24,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{uri=\"/api/products/search\"}[15s])))",
+     "legendFormat": "search p95",
+     "interval": "5s"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "refId": "B",
+     "expr": "sum(rate(http_server_requests_seconds_count{uri=\"/api/products/search\"}[15s]))",
+     "legendFormat": "search req/s",
+     "interval": "5s"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "Hikari 연결 active와 pending (max 10)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 20,
+    "w": 24,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "refId": "A",
+     "expr": "max(hikaricp_connections_pending)",
+     "legendFormat": "hikari pending",
+     "interval": "5s"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "refId": "B",
+     "expr": "max(hikaricp_connections_active)",
+     "legendFormat": "hikari active",
+     "interval": "5s"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "checkout·검색 응답 5xx/s",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 30,
+    "w": 24,
+    "h": 10
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "refId": "A",
+     "expr": "sum by (uri) (rate(http_server_requests_seconds_count{uri=~\"/api/buyers/{buyerRef}/cart/checkout|/api/products/search\",status=~\"5..\"}[15s]))",
+     "legendFormat": "{{uri}}",
+     "interval": "5s"
+    }
+   ]
+  }
+ ],
+ "templating": {
+  "list": []
+ },
+ "annotations": {
+  "list": [
+   {
+    "builtIn": 1,
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "hide": true,
+    "iconColor": "rgba(0, 211, 255, 1)",
+    "name": "Annotations & Alerts",
+    "type": "dashboard"
+   },
+   {
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "iconColor": "orange",
+    "name": "arm",
+    "target": {
+     "type": "tags",
+     "tags": [
+      "arm"
+     ],
+     "limit": 100,
+     "matchAny": false
+    }
+   }
+  ]
+ }
+}

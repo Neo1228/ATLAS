@@ -1,7 +1,7 @@
 # EXP-183: saga 패턴 비교와 서비스 분리 후보 채점
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 200/s 고정 도착; checkout 2.78 sessions/s + search 30 rps`, VU `saga worker 8; k6 max 50`, S/P `S2/P2`
-- 상태: 사전 등록(측정 전). 결과 절은 측정 뒤 채움
+- 상태: 채점과 간섭 측정 완료, saga 행렬은 실행 0/123(smoke 2 run만 보존). 범위는 결과 절
 - 날짜: 2026-12-10
 - 관련: [#1234](https://github.com/Neo1228/ATLAS/issues/1234), [ADR-0160](../02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0059](../02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0075](../02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [EXP-137](EXP-137-statement-parallel-query-vs-writes.md), [EXP-160](EXP-160-location-cell-isolation.md), [EXP-161](EXP-161-catalog-search-redis-cache.md), [EXP-177](EXP-177-split-location-remote-e2e.md), [EXP-182](EXP-182-post-shipment-split-location-return-e2e.md)
 
@@ -276,9 +276,9 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 | D7 | 02:28 KST | 한 saga 지점 X1은 패턴마다 소유 role이 다름: (a)(b)(d) 오케스트레이터, (c) order 서비스의 relay. X4: (a)(b)(d) 오케스트레이터, (c) payment 서비스 | choreography에는 오케스트레이터 부재 | 0건 |
 | D8 | 2026-12-10 02:32 KST | 간섭 측정의 보호 흐름: `buyer-checkout.js` 대신 `load-tests/interference/checkout-session.js`(카트 담기 2회, checkout, 취소). 지표는 세션 지연 p50/p95/p99와 checkout POST 지연 | smoke에서 `buyer-checkout.js`가 buyer당 두 번째 세션부터 409(미결제 checkout slot 규칙)라 반복 측정 불가. 세션 끝 취소가 slot을 반환하고 예약·보상 경로를 같이 지남 | 판정 기준 불변(보호 흐름의 p95 상승) |
 
-## 결과 (부분: 결합 계측만 완료, 간섭·saga 행렬·판정은 미완)
+## 결과
 
-작성 시점의 실행 상태와 재개 명령은 PR 본문과 이 절 끝에 기록. 아래 수치는 `scripts/coupling-audit.py`의 출력이며 원자료는 저장소 밖 `/tmp`.
+아래 결합 계측 수치는 `scripts/coupling-audit.py`의 출력이며 원자료는 저장소 밖 `/tmp`.
 
 ### m1.1 cross-boundary FK
 
@@ -337,24 +337,150 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 
 - C3 주기 조건(m3.1과 m3.2 동시) 성립 후보 0개
 
-### 중간 판정 (C1과 C3 주기만, 나머지는 미측정)
+### C2 장애 격리 (m2.1 모델값과 m2.2 측정)
 
-| 후보 | C1 | C3(주기) | 근거 |
-|---|---|---|---|
-| K1, K5, K6 | 불성립 | 불성립 | m1.2 > 0: capture·환불 확정 transaction이 order+payment+settlement를 함께 씀 |
-| K2 | 불성립 | 불성립 | outbox와 audit 트리거가 producer transaction 안에서 작성 |
-| K3 | 불성립 | 불성립 | m1.1 = 12(seller_sku에 admission, inventory, order FK), 예측 P5 불일치 기록 |
-| K4 | 불성립 | 불성립 | m1.1 = 4 |
+- 입력은 모두 기존 EXP의 값이며 이 연구가 새로 잰 것은 K3의 m2.2 뿐
+- 성립 요구는 권장 구성 (ii) 기준. 기본 구성 (i)은 참고
 
-- 예측 P2, P3, P4, P6은 C1 불성립 방향이 일치. P5(K3 C1 성립)는 불일치
-- 구현 조건(점수 ≥ 2 그리고 C1 성립) 만족 후보 0개. 단 C2·C4·K0 대조군·saga 행렬이 미측정이라 최종 판정이 아님
+| 후보 | `λ_c` | `W_c` | `L_c` | 출처 | 권장 구성 (ii) 판정 |
+|---|---:|---:|---:|---|---|
+| K0 inventory-location | 40/s | 2 s | 80 | EXP-108 위치 칸 | 성립(모델값). 같은 칸 카탈로그 p95 7.3~7.5 s(대조 7~10 ms) |
+| K6 payment | 4/s | 10 s | 40 | EXP-108 PayPal 칸 | 불성립. 기본 구성은 성립이나 bulkhead 20/30(ADR-0098) 켜면 카탈로그 p95 6~8 ms, 포화 `D` 0.000 |
+| K3 catalog search | 30/s | 0.0163 s(cache on) | 0.49 | EXP-161, ADR-0160 | 불성립. 모델 `L<12`, 측정 m2.2 쌍 2개의 p95 비 0.82와 1.09 |
+| K1 settlement | 4 reader | 0.858 s | 3.4 | EXP-137 1m 판매자 | 불성립. 쓰기 p95 A/B 0.986~0.994, 요청 p95 B/A 1.011~1.032 |
+| K2 notification+audit | 0.116/s | 30 s | 3.5 | EXP-113 가정 | 불성립. outbox worker(A2) 안에서 탐침 10/10, p95 389 ms |
+| K5 refund/return | 0.0139/s | 10 s | 0.14 | EXP-128(20,000 captures/day)에 EXP-114 환불 비율 6% | 불성립 |
+| K4 admission | 2,000/s | 미측정 | 계산 불가 | EXP-060, EXP-138 | 불성립(gate 호출의 p95 service time 입력 0건) |
 
-### 간섭 측정 첫 run (n=1, 반복 진행 중, 판정 전)
+- K0의 `λ_c`, `W_c`는 위치 서비스 호출이 동기일 때의 값. 분리해도 동기 호출의 스레드 점유가 남는다는 점이 EXP-108에서 측정된 사실이고 `LocationCellGuard`(EXP-160)가 그 완화 장치
+- K6은 기본 구성에서 성립하지만 같은 증상을 modular monolith 안의 기존 레버가 없애므로 ADR-0160 결정 5에 따라 분리 근거 아님
 
-- A1x(load shedding 끔, cache 끔, 검색 30 rps): checkout 세션 p50 128 ms, p95 1,593 ms, p99 2,733 ms, 오류 113/165, 검색 p95 1,356 ms. 기준선 팔 미완이라 비 계산 불가
+### C3 자원 프로필 m3.3과 간섭 측정 결과 (K3)
 
-### 미완 항목과 재개
+- 간섭 측정: 3 구성 × 팔 6개 × rep 3 = 18 run 계획, 18 run 실행, 세션 0건으로 무효인 run 7개(아래 표에 표시), 유효 run 11개
+- 호스트 오염 run 0개(시작 VM load1 0.46~3.98, host load1 2.1~6.6, 게이트 VM 4, host 12)
+- 무효 run 7개의 원인은 k6 stdout을 저장하지 않아 확인 못 함. 같은 스택에서 5 s 재현 run은 정상(세션 14/14). `run.py`는 이후 무효 run의 k6 꼬리를 결과에 남기도록 고침
 
-- 간섭 측정: `python3 load-tests/interference/run.py run --reps 3 --seed 183 --profile` 진행 중, 요약은 `run.py summary`
-- saga 4패턴 행렬(123 run): `load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --budget-min 26`(같은 인자로 재개), 스모크 단계에서 (a) X1 수렴 5.0s(lease), (b)(c)(d) X1 6.2~8.8s(consumer session 6s), X6에서 (b)(c) 중복 효과 142~143건, (d) 0건 관측(n=1, 판정 아님)
-- ADR, decision-log, traffic inventory 행, GUI 증거, PR, CI: 작성 0건
+| 팔 | 구성 | 유효 run | checkout 세션 p95 ms(run별) | 오류 | 검색 p95 ms | 검색 오류율 |
+|---|---|---:|---|---|---|---|
+| A0 | default | 2 | 89.1, 75.7 | 0 | - | - |
+| A1 | default | 2 | 86.7, 114 | 0 | 1,005~1,044(3 run) | 0.388~0.397 |
+| A0x | nosched | 1 | 72.7 | 0 | - | - |
+| A1x | nosched | 1 | 1,593 | 113/164 세션 | 1,201~1,356(3 run) | 0~0.012 |
+| A0c | recommended | 2 | 84.7, 75.7 | 0 | - | - |
+| A2 | recommended | 3 | 69.7, 82.4, 79.4 | 0 | 9.3~9.8(3 run) | 0.006~0.010 |
+
+| 쌍 | 유효 쌍 | p95 비(쌍별) | p95 차 ms(쌍별) | m2.2 |
+|---|---:|---|---|---|
+| (ii) A0c→A2 권장 | 2 | 0.82, 1.09 | -15.0, +6.7 | 불성립 |
+| (i) A0→A1 기본 | 1 | 1.15 | +11.0 | 불성립. 검색 오류율 0.39는 load shedding이 검색을 쳐낸 값 |
+| 무보호 A0x→A1x | 1 | 21.91 | +1,520.3 | 성립(n=1, 오류+drop 69.5%p 증가) |
+
+- m2.2 규칙은 쌍 n=3 중앙값이지만 유효 쌍은 권장 구성 2, 기본 1, 무보호 1. 방향 일관. 판정 후보(K3)가 C1에서 먼저 탈락하므로 결정 불변. n 부족은 한계에 기록
+- 해석: 검색 30 rps는 checkout을 느리게 함(무보호 21.9배). 기존 레버 둘(load shedding, catalog cache)이 각각 그 증상을 제거하므로 분리 근거 아님
+- DB 자원 편중(`docker stats` 시점 값): A1 postgres CPU 502~936%, A2 3.3~8.2%, A0 3.3~7.6%. 검색 cache off의 DB 코어 사용 5~9개, cache on은 0.1개 미만
+- m3.3(JVM 표본, 사전 등록 정의): catalog 점유 A1 10.5~15.9%, 검색 요청 점유 82~100% → `ρ_c` 0.13~0.19로 기준 3 미달. DB CPU 편중은 사전 등록 m3.3 정의 밖이므로 판정 입력 0건
+- K1, K2, K4, K5, K6의 m3.3은 `checkout-only` 흐름에 해당 경로가 없어 미측정이므로 C3 불인정
+
+### C4 보상과 멱등 계약 m4.1 (수동 점검)
+
+- 경계를 넘는 쓰기 호출 지점마다 (i) 멱등 키 (ii) 보상 또는 전진 복구 소유자 (iii) UNKNOWN 재확인을 확인
+- K1의 (iii)은 in-process 호출이라 미해당. 분리 시 신규 항목이므로 충족으로 세지 않고 "분리 시 신규"로 표시
+
+| 후보 | 호출 지점 | (i) 멱등 키 | (ii) 소유자 | (iii) UNKNOWN | m4.1 |
+|---|---|---|---|---|---|
+| K0 | `LocationClient` 7개 연산 | `idempotencyKey`, `reservationId`, `restockKey` | `ReservationWorkflowProcessor`(`:92` RETRYABLE_UNKNOWN, `:33` CLAIM_RESULT_UNKNOWN) | 재시도와 NEEDS_REVIEW(`LocationRestockServiceImpl:185`) | 7/7 |
+| K1 | order에서 10개(`OrderServiceImpl:497`, `CheckoutPaymentServiceImpl:569`, `OrderRefundServiceImpl:291,452,506,823,894,902,903,1033`) | `ON CONFLICT`(source_attempt_id, source_refund_id, source_credit_back_id, refund_id: `SettlementJournalRepository:45,72,100`, `SettlementRefundReservationRepository:35`) | order 환불 상태 기계, `releaseRefundReservation`(`:291,:506`) | 분리 시 신규(in-process라 미해당) | 10/10(iii 제외) |
+| K2 | `AccountServiceImpl:571` 1개 | `ON CONFLICT (account_id, purpose)`(`AccountNotificationRepository:35`) | account 알림 worker의 lease와 attempts | at-least-once 재전송 허용(EXP-113 A2) | 1/1 |
+| K3 | 쓰기 0개(읽기 전용) | 미해당 | 미해당 | 미해당 | 0/0(공허하게 성립) |
+| K4 | order의 `releaseCheckoutSlot` 5개(`OrderServiceImpl:125,149,445,503,511`)와 `releaseSellerSkuCheckoutSlot` 1개(`CartCheckoutServiceImpl:344`) | 상태 가드 `checkoutSlotHeld()`(`AdmissionServiceImpl:436`) | order 취소 경로와 expiry sweeper(ADR-0146) | sweeper가 누수 slot 회수 | 6/6 |
+| K5 | `OrderRefundServiceImpl`의 payment 쓰기성 호출 10개(`:275,276,447,448,511,828` 포함), settlement, location restock | `paymentKey`, `refund_id`, `restockKey(refundId)`(`LocationRestockServiceImpl:70`) | order 환불 요청과 `retryRefundOperation`(`PaymentService:87`) | `resolveExpiredRefund`(`:103`), restock NEEDS_REVIEW | 연산 종류 전수 |
+| K6 | order에서 payment 쓰기성 호출 41개(전체 60개 중 `find*`와 `matches*` 제외. 예 `CheckoutPaymentServiceImpl:171,172,202,256,278,408,467,643`, `OrderServiceImpl:227,272`) | `idempotencyKey`, 자연 키 `checkoutId` | payment `reconcile*`(`PaymentService:24-41`), `markOwnerApplied` | `reconcile*`, `resolveExpiredApproval`(`:64`) | 연산 종류 전수 |
+
+- 수동 점검 범위: K0, K1, K2, K4는 호출 지점 전수. K5, K6은 payment 연산 종류별로 확인하고 같은 연산을 쓰는 호출 지점은 연산 결과를 재사용(호출 지점 전수 대조 0건)
+- C4는 7개 후보 모두 성립. modular monolith가 이미 계약을 소유하므로 후보를 가르지 못하는 조건
+
+### 채점표와 판정
+
+| 후보 | C1 | C2 | C3 | C4 | 점수 | 구현 조건(점수 2 이상이면서 C1) |
+|---|---|---|---|---|---:|---|
+| K0 inventory-location(대조군) | 성립 | 성립(모델값) | 불성립 | 성립 | 3 | 대조군 |
+| K1 settlement | 불성립 | 불성립 | 불성립 | 성립 | 1 | 아니오 |
+| K2 notification+audit | 불성립 | 불성립 | 불성립 | 성립 | 1 | 아니오 |
+| K3 catalog search | 불성립 | 불성립 | 불성립 | 성립 | 1 | 아니오 |
+| K4 admission | 불성립 | 불성립 | 불성립 | 성립 | 1 | 아니오 |
+| K5 refund/return | 불성립 | 불성립 | 불성립 | 성립 | 1 | 아니오 |
+| K6 payment | 불성립 | 불성립 | 불성립 | 성립 | 1 | 아니오 |
+
+- K0 C1: 별도 database(FK 불가), 도메인 모듈 import 입출력 0, 두 FK(`V1:40`, `V4:5`)는 location database 안쪽. 정의상 m1.2 0 (공유 transaction 불가)
+- K0 점수 3 ≥ 2이므로 rubric 유효(예측 P1 일치)
+- 판정 규칙 2: K1~K6 중 점수 2 이상 후보 0개 → 분리 구현 0건, 구조 변경 0건
+- K6 점수는 기본 구성 (i)에서 2(C2 성립). 단 C1이 불성립이므로 규칙 2에 해당하지 않고 "ADR-0160 문구 보강"(C1을 필요 조건으로 명시)을 결정 항목으로 기록
+
+### 예측 대 결과
+
+| ID | 결과 | 일치 |
+|---|---|---|
+| P1 | K0 점수 3(C1, C2, C4) | 일치 |
+| P2 | K6 C1 불성립 일치, C3 불성립 일치, C2는 기본 구성 성립이나 권장 구성(bulkhead)에서 불성립 | 부분 불일치: C2를 구성 무관하게 성립으로 예측 |
+| P3 | K1 C1 불성립, C2 불성립, 점수 1 | 일치 |
+| P4 | K2 C1 불성립(`account_notification_outbox`와 `user_account`, `buyer` 같은 transaction) | 일치 |
+| P5 | K3 C1 성립 예측, 실제 m1.1 12로 불성립. 기본 구성 m2.2 성립 예측, 실제 불성립(load shedding이 보호). 권장 구성 점수 1 | 불일치 2건, 점수 ≤1은 일치 |
+| P6 | K4, K5 C1 불성립 | 일치 |
+| P7 | 구현 후보 0개, H_alt(K3 권장 구성 점수 2 이상) 기각 | 일치 |
+
+### saga 패턴 비교 결과 (행렬 미실행, smoke 2 run)
+
+- 계획 123 run(패턴 4 × 지점 × n=3) 중 실행한 행렬 run 0개. 측정 잠금(`measure-lock.sh`)을 호스트의 다른 측정이 05:48 KST까지 점유해 획득 실패
+- 보존된 원자료: smoke 2 run(n=1, 판정 규칙의 n=3 미달). 이전 세션이 보고한 (b)(c)(d) X1과 X6 smoke는 원자료가 보존되지 않아 `local-only(에이전트 보고)`로만 표기
+- 우선순위 부분집합(base, X1, X3, X6, X8 × (a)~(d) × n=3, 54 run)을 `/tmp` 구동 스크립트로 잠금 대기열에 올려 둠. 결과가 나오면 같은 PR에 추가 push(이 문서의 표만 교체)
+
+| 패턴 | 지점 | n | stuck | 불일치 | 중복 효과 saga | `T_conv` p50 s | statement/saga | msg/saga | bytes/saga | 출처 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| (a) | X1 | 1 | 0 | 0 | 0 | 5.03 | 30.2 | 0 | 0 | 보존 smoke `001-a-X1-1` |
+| (d) | X1 | 1 | 0 | 0 | 0 | 6.21 | 40.9 | 6.78 | 417.6 | 보존 smoke `002-d-X1-1` |
+| (b)(c)(d) | X1 | 1 | - | - | - | 6.2~8.8 | - | - | - | local-only(에이전트 보고) |
+| (b)(c) | X6 | 1 | - | - | 142~143 | - | - | - | - | local-only(에이전트 보고) |
+| (d) | X6 | 1 | - | - | 0 | - | - | - | - | local-only(에이전트 보고) |
+
+- statement 비 (d)/(a) = 40.9/30.2 = 1.36. 이 값은 X1 run의 값이며 평시 base 측정이 아님
+- 중복 효과 142~143건은 자연 키 없는 NOTIFY 단계의 카운터 증가(D6). (b)(c)는 소비자 중복 방어가 없어 2회 전달이 그대로 효과가 되고 (d)의 inbox가 차단한 값으로 보고
+
+### 가설 판정
+
+| 가설 | 관측 | 판정 |
+|---|---|---|
+| S1 (a) 전 지점 중복, stuck, 불일치 0, `T_conv` p95 ≤ 9.5 s | X1 1 run만 0, 0, 0, 5.03 s | 미측정(n=1, 나머지 지점 0 run) |
+| S2 (b) X1 stuck, `T_conv` p50 ≥ 10 s | 보고값 6.2~8.8 s(원자료 미보존) | 미측정(원자료 없음) |
+| S3 (c) X7 불일치 1건 이상 | X7 0 run | 미측정(범위 밖 결정) |
+| S4 (d) 전 지점 0건, statement 1.4배 이상 | X1 1 run에서 1.36배, 0건 | 미측정(X1 외 지점 0 run) |
+| S5 평시 지연 (a) ≤ 0.5배 | base 0 run | 미측정 |
+| S6 X8 (a) 영향 0, 나머지 복구 뒤 수렴 | X8 0 run | 미측정 |
+
+- 위 6개는 사전 등록 반증 기준의 측정이 0건 또는 n=1이므로 지지 판정 0건, 반증 판정 0건
+
+### 패턴 변경 판정 규칙 적용
+
+| 규칙 | 적용 | 결과 |
+|---|---|---|
+| 1 (a)에서 중복, stuck, 불일치 > 0이고 대안은 0 | X1 (a)는 0건. 나머지 지점 0 run | 성립 근거 0건 |
+| 2 대안이 `T_conv` p95를 50% 이상 줄이면서 0건 | X1에서 (d) 6.21 s는 (a) 5.03 s보다 느림 | 성립 0건(n=1) |
+| 3 소비자 fanout 3개 이상으로 `K=λ×fanout`이 DB polling 비용 초과 | 코드의 Kafka 사용: topic 1개(`atlas.order-inventory.events`, `application.yml:459`), `@KafkaListener` 0개, producer 1개 | fanout 1이라 불성립. `K = λ × 1` |
+
+- 판정: 기본값 (a) 유지. 규칙 1과 2는 측정 범위가 좁아 변경 근거 0건은 약한 증거
+- SPOF 분석(코드와 기존 EXP로 읽은 값, 이 연구의 측정 아님)
+
+| 장애 | (a) DB 오케스트레이션 | (b)(c)(d) Kafka 기반 |
+|---|---|---|
+| Kafka broker | 영향 0(saga 경로에 broker 없음, relay는 opt-in. EXP-155 pause 20 s 후 DB event 2,000 / distinct 2,000 / lost 0) | 진행 중단. (d)는 outbox 행이 남아 복구 뒤 재개, (b)는 commit과 produce 사이 유실을 sweeper가 재전송, (c)는 서비스별 relay 의존 |
+| Redis | saga 영향 0. admission gate는 `fail-open` 명시 때만 통과(ADR-0066), catalog cache는 miss fallback, load shedding global budget은 정책 명시(ADR-0159) | 동일 |
+| 오케스트레이터 DB | 전체 중단(X9 0 run) | 오케스트레이터 중단, (c)는 서비스별 DB라 일부 단계는 계속 |
+| 상시 구성 요소 수 | 오케스트레이터 worker 1 | broker, relay, sweeper, 오케스트레이터 + (d)는 양쪽 outbox relay |
+
+### 미실행 항목과 재개
+
+- saga 행렬: 실행 0/123 (우선순위 부분집합 54 run 대기). 재개 명령은 `SAGA_RESULTS=$HOME/.cache/atlas-saga-patterns/results python3 load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios base,X1,X3,X6,X8 --budget-min 22 --evidence`(측정 잠금 안에서)
+- 재개 조건: 측정 잠금 획득. 재개하면 이 절과 ADR-0163의 saga 표만 갱신
+- GUI: 간섭 측정 rep 1의 팔별 패널 9장(게시 위치는 PR 본문). saga 수렴 패널은 행렬 결과 없음으로 N/A
+- 간섭 측정 무효 run 7개(세션 0건)의 원인 미확인, `run.py`에 진단 기록 추가
+
