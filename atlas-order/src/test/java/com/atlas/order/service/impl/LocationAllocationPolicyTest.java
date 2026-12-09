@@ -36,4 +36,24 @@ class LocationAllocationPolicyTest {
                 new Plan(W1, Map.of("A", 1)), new Plan(W2, Map.of("B", 1)));
         assertThat(LocationAllocationPolicy.plan(Map.of("A", 2), candidates, true)).isEmpty();
     }
+
+    /** 재고가 요구 수량과 정확히 같으면 그 location 한 곳이 담당한다(재고 ≥ 수량 경계). 한 개 모자라면 분할로 넘어간다. */
+    @Test
+    void stockEqualToTheRequiredQuantityCoversTheLineButOneShortDoesNot() {
+        assertThat(LocationAllocationPolicy.plan(ORDER,
+                List.of(new Candidate(W1, 0, Map.of("A", 1L, "B", 1L))), false))
+                .containsExactly(new Plan(W1, Map.of("A", 1, "B", 1)));
+        assertThat(LocationAllocationPolicy.plan(Map.of("A", 3),
+                List.of(new Candidate(W1, 0, Map.of("A", 2L)), new Candidate(W2, 1, Map.of("A", 1L))), true))
+                .containsExactly(new Plan(W1, Map.of("A", 2)), new Plan(W2, Map.of("A", 1)));
+    }
+
+    /** 요구 수량이 없으면 어떤 location도 예약하지 않는다. */
+    @Test
+    void noRequiredQuantityPlansNoReservation() {
+        List<Candidate> candidates = List.of(new Candidate(W1, 0, Map.of("A", 5L)));
+
+        assertThat(LocationAllocationPolicy.plan(null, candidates, true)).isEmpty();
+        assertThat(LocationAllocationPolicy.plan(Map.of(), candidates, true)).isEmpty();
+    }
 }

@@ -1,0 +1,30 @@
+// PIT mutation testing을 저장소 빌드에 넣지 않고 필요할 때만 붙이는 init script다.
+// 사용: scripts/mutation-test.sh (직접 쓰려면 ./gradlew --init-script config/pitest/pitest.init.gradle -Ppit.classes=... :atlas-x:pitest)
+// 일반 build/check는 이 파일을 읽지 않으므로 CI 시간과 의존 해석에 영향이 없다.
+initscript {
+    repositories { gradlePluginPortal() }
+    dependencies { classpath 'info.solidsoft.gradle.pitest:gradle-pitest-plugin:1.19.0' }
+}
+
+allprojects {
+    plugins.withId('java-library') {
+        apply plugin: info.solidsoft.gradle.pitest.PitestPlugin
+        pitest {
+            pitestVersion = '1.30.2'
+            junit5PluginVersion = '1.2.3'
+            targetClasses = (findProperty('pit.classes') ?: 'com.atlas.none.*').split(',') as List
+            targetTests = (findProperty('pit.tests') ?: 'com.atlas.*').split(',') as List
+            if (findProperty('pit.excludedTests')) excludedTestClasses = findProperty('pit.excludedTests').split(',') as List
+            mutators = [findProperty('pit.mutators') ?: 'STRONGER']
+            threads = (findProperty('pit.threads') ?: '2') as int
+            timeoutConstInMillis = 8000
+            timeoutFactor = 2.0
+            outputFormats = ['XML']
+            timestampedReports = false
+            reportDir = layout.buildDirectory.dir("reports/pitest-${findProperty('pit.tag') ?: 'run'}")
+            exportLineCoverage = true
+            failWhenNoMutations = false
+            mutationThreshold = 0
+        }
+    }
+}
