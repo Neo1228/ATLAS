@@ -77,22 +77,28 @@ public interface OrderRepository extends JpaRepository<PurchaseOrder, UUID> {
     /** 판매자 주문 목록 첫 페이지. keyset 이므로 COUNT/OFFSET 을 쓰지 않는다. */
     List<PurchaseOrder> findBySellerIdOrderByCreatedAtDescOrderIdDesc(UUID sellerId, Pageable pageable);
 
-    /** 판매자 주문 목록 다음 페이지. (created_at, order_id) 튜플 비교로 keyset 을 구현한다. */
+    /**
+     * 판매자 주문 목록 다음 페이지. {@code (created_at, order_id)} 튜플 비교로 keyset 을 구현한다.
+     *
+     * <p>{@code created_at < :c OR (created_at = :c AND order_id < :o)} 로 풀어 쓰면 PostgreSQL 은 이 조건을
+     * index 조건으로 쓰지 못하고 판매자의 가장 최신 행부터 cursor 까지 모두 읽은 뒤 filter 로 버린다. 읽는 양이 cursor
+     * 깊이에 비례한다(EXP-178). {@code purchase_order_seller_history_idx} 는 두 열이 모두 DESC 라 튜플 비교가 그대로
+     * index 조건이 된다.
+     */
     @Query("""
             select purchaseOrder from PurchaseOrder purchaseOrder
             where purchaseOrder.sellerId = :sellerId
-                and (purchaseOrder.createdAt < :createdAt
-                    or (purchaseOrder.createdAt = :createdAt and purchaseOrder.orderId < :orderId))
+                and (purchaseOrder.createdAt, purchaseOrder.orderId) < (:createdAt, :orderId)
             order by purchaseOrder.createdAt desc, purchaseOrder.orderId desc
             """)
     List<PurchaseOrder> findSellerOrdersBefore(@Param("sellerId") UUID sellerId,
             @Param("createdAt") Instant createdAt, @Param("orderId") UUID orderId, Pageable pageable);
 
+    /** 구매자 주문 목록 다음 페이지. 튜플 비교를 쓰는 이유는 {@link #findSellerOrdersBefore} 와 같다. */
     @Query("""
             select purchaseOrder from PurchaseOrder purchaseOrder
             where purchaseOrder.buyerRef = :buyerRef
-                and (purchaseOrder.createdAt < :createdAt
-                    or (purchaseOrder.createdAt = :createdAt and purchaseOrder.orderId < :orderId))
+                and (purchaseOrder.createdAt, purchaseOrder.orderId) < (:createdAt, :orderId)
             order by purchaseOrder.createdAt desc, purchaseOrder.orderId desc
             """)
     List<PurchaseOrder> findBuyerOrdersBefore(@Param("buyerRef") String buyerRef,
