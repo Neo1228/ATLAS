@@ -194,6 +194,12 @@ public final class PaymentRefundWorkflow {
                 } catch (IllegalArgumentException belowOneCent) {
                     throw invalidRequest("Refund amount is below the PayPal minimum");
                 }
+                // 누적 반올림이 마지막 센트를 먼저 가져가면 남은 원화(최대 약 0.5센트 분량)를 환불할 센트가 0이 된다. 10,007원
+                // capture 는 751센트인데 누적 10,000원도 751센트로 반올림된다. 원화 전액에 닿는 환불만 마지막 센트를 받는다.
+                if (totalAfterRefund < locked.getTotalWon()) {
+                    cumulativeProviderTarget = Math.min(cumulativeProviderTarget,
+                            locked.getProviderAmountMinor() - 1);
+                }
                 providerRefundAmount = Math.min(cumulativeProviderTarget - refundedProviderAmount,
                         remainingProviderAmount);
                 if (providerRefundAmount <= 0) {

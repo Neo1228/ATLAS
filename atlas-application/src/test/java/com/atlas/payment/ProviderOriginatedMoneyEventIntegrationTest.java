@@ -213,6 +213,33 @@ class ProviderOriginatedMoneyEventIntegrationTest extends PayPalIntegrationTestS
         assertThat(disputeHold.holdReason(paid.sellerId())).isEmpty();
     }
 
+    /**
+     * 분쟁 보류 중에 판매자가 직접 전액 환불해도 막히지 않고, 그 뒤 분쟁이 구매자 승소로 끝나도 같은 돈을 두 번 차감하지
+     * 않는다. 보류 행의 원화는 환불 전 값으로 남지만 분쟁이 끝나면 차감 없이 닫힌다(capture 남은 원화가 0이다).
+     */
+    @Test
+    void refundDuringOpenDisputeIsNotDebitedAgainWhenTheBuyerWinsTheDispute() {
+        Paid paid = paidOrder(10_000);
+        long before = sellerHeldWon(paid.sellerId());
+        String disputeId = "PP-D-" + UUID.randomUUID();
+        webhooks.handle(SIGNATURE, disputeEvent("CUSTOMER.DISPUTE.CREATED", disputeId, "OPEN", paid,
+                paid.providerAmount(), null, null));
+        assertThat(adjustmentStatus(disputeId)).isEqualTo("HOLD");
+
+        OrderRequest.Refund full = new OrderRequest.Refund(paid.sellerId(), paid.orderId(), "during-dispute",
+                List.of(new OrderRequest.Refund.Item(paid.orderItemId(), 1)));
+        assertThat(refunds.refund(full).paymentStatus()).isEqualTo(OrderRefundPaymentStatus.COMPLETED);
+        assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before - paid.totalWon());
+
+        webhooks.handle(SIGNATURE, disputeEvent("CUSTOMER.DISPUTE.RESOLVED", disputeId, "RESOLVED", paid,
+                paid.providerAmount(), "RESOLVED_BUYER_FAVOUR", paid.providerAmount()));
+
+        assertThat(adjustmentStatus(disputeId)).as("nothing remains to debit").isEqualTo("CLOSED");
+        assertThat(providerRefundJournals(paid.orderId())).containsExactly(paid.totalWon());
+        assertThat(sellerHeldWon(paid.sellerId())).isEqualTo(before - paid.totalWon());
+        assertThat(disputeHold.holdReason(paid.sellerId())).isEmpty();
+    }
+
     /** 판매자 패소면 돌려준 금액을 한 번 차감하고 보류를 푼다. 그 뒤 같은 capture 의 역전은 자동으로 빼지 않는다. */
     @Test
     void lostDisputeDebitsTheRefundedAmountOnceAndALaterReversalIsNotDebitedAgain() {
