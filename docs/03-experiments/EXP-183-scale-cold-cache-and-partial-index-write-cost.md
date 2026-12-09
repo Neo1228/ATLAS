@@ -340,12 +340,59 @@
 - **결정: V39 유지.** 측정된 세 셀 어디에서도 5% 초과 쓰기 비용이 재현되지 않았고, 남은 한 셀(W-A 동시성 32)은 "측정 0건"으로 기록하며 후속으로 남김(재검토 조건: W-A 동시성 32를 같은 프로토콜로 측정할 때, 또는 환불 쓰기 경로나 두 인덱스 정의를 바꿀 때)
 - W-C(HOT 손실 상한)도 미측정으로 남김. 코드 읽기 기준 그 손실은 `provider_refund_id`가 불변인 상태 전이(시드 환불의 약 2.2%)에 한정되며, 이 크기를 5% 초과로 주장할 근거 0건
 
-## 관측 계획과 GUI 증거
+## GUI: 실행 계획과 Grafana 패널
 
-- pev2 실행 계획 캡처(`load-tests/evidence/explain-visual.sh`, Docker Playwright Chromium 1600×720): 최소 2개 질의의 warm 대 cold(Q3, Q2 우선), 가능하면 drift scan
-- Grafana 패널(Docker Grafana + Prometheus + postgres-exporter + grafana-image-renderer, 1600×720, 절대 epoch ms, 빈 구간 없음): W-A 또는 W-B 대표 run의 A/B 연속 구간에서 TPS(커밋/s), WAL 생성률(`pg_stat_wal`), 락·I/O 대기 수
-- 이미지는 `evidence` 브랜치 `pr-<N>/`에 게시하고 raw URL, sha256, 시간 창을 문서에 기록
-- 원자료(plan JSON, pgbench 로그, TSV)는 저장소 밖 보관, 커밋 0건(`experiment-artifacts.md`)
+- pev2 1.25.0(저장소 `explain-visual.sh`의 고정 자산) + Docker Playwright Chromium 1600x720, 데이터는 10M DB의 중앙값 실행
+- Grafana 12.1.1 + grafana-image-renderer(저장소 compose와 같은 digest) + Prometheus 2초 scrape + postgres-exporter(커스텀 WAL·대기 질의), Part 2 W-A 동시성 8 cell의 arm A 실행(04:44:57–04:45:58 KST)과 arm B 실행(04:47:38–04:48:39 KST)
+
+### Q3 환불 sweep limit 500 (warm → cold)
+
+![Q3 warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-warm.png)
+
+![Q3 cold](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-cold.png)
+
+### Q2 claim 보상 대기 목록 (warm → cold)
+
+![Q2 warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q2-list100-warm.png)
+
+![Q2 cold](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q2-list100-cold.png)
+
+### drift scan 단일 문장 (warm → cold)
+
+![drift warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/d-drift-warm.png)
+
+![drift cold](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/d-drift-cold.png)
+
+### Part 2 W-A 동시성 8: arm A(V39 있음)와 arm B(V39 없음)
+
+![A tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-arma-tps.png)
+
+![B tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armb-tps.png)
+
+![A wal](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-arma-wal.png)
+
+![B wal](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armb-wal.png)
+
+![A waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-arma-waits.png)
+
+![B waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armb-waits.png)
+
+| 파일 | sha256 | 해상도 | 내용 |
+|---|---|---|---|
+| `q3-lim500-warm.png` | `e05c78708cf50ad4c5995295ea0086be9107f7e3de3951ed37178ffff0c77b32` | 1600x720 | 10M Q3 sweep limit 500 warm: 1.95ms, 485 buffer, Limit → Index Scan payment_refund_operation_pending_idx |
+| `q3-lim500-cold.png` | `7bc547770c32568765ff648cfc3bbe187688a56bcca24a456a949a2d556c9fd0` | 1600x720 | 10M Q3 sweep limit 500 cold: 14.94ms, 485 shared read, IO read 270MB/s |
+| `q2-list100-warm.png` | `db97b834a54251a4feebd9b18e9aba0b61c90e72ef6fa4eea350e6a4f585cef4` | 1600x720 | 10M Q2 claim list warm: 0.64ms, 849 buffer |
+| `q2-list100-cold.png` | `45041207a69075d2f7d4c464ff26815a67a560866611d777dbe786454cc6b262` | 1600x720 | 10M Q2 claim list cold: 0.95ms, 13 read + 836 hit |
+| `d-drift-warm.png` | `559bcd4637f7b404b5213b321a4e23bd4eecf27cb2af3b191d99e37a1767aaa2` | 1600x720 | 10M drift scan warm (반복 블록): 10.86s |
+| `d-drift-cold.png` | `2e1d00686388891b2f38a0900b023e85b145c8acfaf6c779bffad32910d11b4e` | 1600x720 | 10M drift scan cold: 14.73s, 538,532 read |
+| `wa-c8-armA-tps.png` | `bff907b719c12d719f07e05fc4507d43491586e679dcc272bd5338562a287816` | 1600x720 | W-A c=8 arm A(V39 있음) TPS: 커밋/s 3.0–5.5k |
+| `wa-c8-armA-wal.png` | `3751742e56ebae8d7a003d4667690cd279c49c75db4e050418c77cb328df30cb` | 1600x720 | W-A c=8 arm A WAL 생성률 |
+| `wa-c8-armA-waits.png` | `17278ea16bd3d683b16f207a5d1bd095d2bde4626daff23175ab197a7975ac5a` | 1600x720 | W-A c=8 arm A 대기(event type별 active backend) |
+| `wa-c8-armB-tps.png` | `52c8b57bd53c82da2688c0030a2c7fef8059c6f0ee1ffa0e5a86bd4817d8384a` | 1600x720 | W-A c=8 arm B(V39 없음) TPS: 04:46:37–04:47:37 |
+| `wa-c8-armB-wal.png` | `a973dc0821ea7d96e1fb8e3a4a271fc2fa4ee0c6e9a103a6d17e72ef48f6a993` | 1600x720 | W-A c=8 arm B WAL 생성률 |
+| `wa-c8-armB-waits.png` | `248f8ec2a8440b6792e3bb0f17f1fd5204920662563aa8366f6f69ba9aa8ee19` | 1600x720 | W-A c=8 arm B 대기(event type별 active backend) |
+
+- 캡처 시각: 2026-12-10 05:36–05:40 KST(pev2), 05:57–06:01 KST(Grafana 렌더). 패널 시간 창은 위 실행 구간
 
 ## 한계
 
