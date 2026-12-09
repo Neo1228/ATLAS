@@ -13,11 +13,14 @@ import com.atlas.inventory.exception.InventoryException;
 import com.atlas.order.exception.OrderException;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.settlement.exception.SettlementException;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.SQLException;
 import java.util.UUID;
 import org.slf4j.MDC;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -34,8 +37,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 class GlobalExceptionHandlerTest {
 
+    private static ObjectProvider<MeterRegistry> providerOf(MeterRegistry registry) {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("meters", registry);
+        return beans.getBeanProvider(MeterRegistry.class);
+    }
+
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-    private final GlobalExceptionHandler handler = new GlobalExceptionHandler(meters);
+    private final GlobalExceptionHandler handler = new GlobalExceptionHandler(providerOf(meters));
 
     @Test
     void malformedUuidPathVariableMapsToSafeClientError() throws Exception {

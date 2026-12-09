@@ -22,6 +22,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -55,12 +56,15 @@ public class GlobalExceptionHandler {
 
     private final SampledFailureLog capacityFailures = new SampledFailureLog(
             LOGGER, Clock.systemUTC(), Duration.ofMinutes(1));
+    /** MeterRegistry 가 없는 MVC slice 시험에서는 null 이다. 운영에서는 시작 때 0으로 등록해 첫 증가가 알림 규칙에 보이게 한다. */
     private final Counter refundCapGuardViolations;
 
-    public GlobalExceptionHandler(MeterRegistry meters) {
-        this.refundCapGuardViolations = Counter.builder("atlas.payment.refund.cap.guard.violations")
-                .description("환불 합계 DB 가드(V40)가 거절한 요청 수. 앱 잠금이 지켜지면 0이다(ADR-0162)")
-                .register(meters);
+    public GlobalExceptionHandler(ObjectProvider<MeterRegistry> meters) {
+        MeterRegistry registry = meters.getIfAvailable();
+        this.refundCapGuardViolations = registry == null ? null
+                : Counter.builder("atlas.payment.refund.cap.guard.violations")
+                        .description("환불 합계 DB 가드(V40)가 거절한 요청 수. 앱 잠금이 지켜지면 0이다(ADR-0162)")
+                        .register(registry);
     }
 
     @ExceptionHandler({
@@ -280,7 +284,7 @@ public class GlobalExceptionHandler {
         }
         if (cause instanceof SQLException sql && INTEGRITY_CONSTRAINT_VIOLATION.equals(sql.getSQLState())
                 && cause.getMessage() != null && cause.getMessage().contains(REFUND_EXCEEDS_CAPTURE_MARKER)) {
-            refundCapGuardViolations.increment();
+            if (refundCapGuardViolations != null) refundCapGuardViolations.increment();
             LOGGER.error("환불 합계 DB 가드가 거절했다. 앱 잠금 누락이나 합계 정의 불일치를 점검한다 (requestId={}) {}",
                     MDC.get("requestId"), cause.getMessage());
             return response(HttpStatus.CONFLICT, "REFUND_EXCEEDS_CAPTURE", null);

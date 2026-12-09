@@ -11,7 +11,8 @@ import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.application.exception.GlobalExceptionHandler;
 import com.atlas.catalog.exception.CatalogException;
 import com.atlas.catalog.service.ProductService;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,7 @@ class ProductControllerPaginationTest {
 
     private final ProductService service = mock(ProductService.class);
     private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new ProductController(service))
-            .setControllerAdvice(new GlobalExceptionHandler(new SimpleMeterRegistry()))
+            .setControllerAdvice(new GlobalExceptionHandler(new StaticListableBeanFactory().getBeanProvider(MeterRegistry.class)))
             .build();
     private final UUID sellerId = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private final UUID categoryId = UUID.fromString("00000000-0000-0000-0000-000000000002");
