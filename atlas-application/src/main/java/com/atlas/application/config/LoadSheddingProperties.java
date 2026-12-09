@@ -19,7 +19,8 @@ public record LoadSheddingProperties(
         @DefaultValue("20") int minSamples,
         @DefaultValue("0.9") double decreaseFactor,
         @DefaultValue("1") int increaseStep,
-        @DefaultValue("false") boolean compactResponse) {
+        @DefaultValue("false") boolean compactResponse,
+        @DefaultValue("PT0S") Duration criticalWait) {
     public LoadSheddingProperties {
         if (criticalLimit < 1 || highLimit < 1 || normalLimit < 1 || lowLimit < 1 || backgroundLimit < 1) {
             throw new IllegalArgumentException("Load shedding concurrency limits must be positive");
@@ -32,6 +33,9 @@ public record LoadSheddingProperties(
         }
         if (minSamples < 1 || decreaseFactor <= 0.5 || decreaseFactor >= 1.0 || increaseStep < 1) {
             throw new IllegalArgumentException("Load shedding adaptive parameters are invalid");
+        }
+        if (criticalWait == null || criticalWait.isNegative()) {
+            throw new IllegalArgumentException("Load shedding critical wait must not be negative");
         }
     }
 

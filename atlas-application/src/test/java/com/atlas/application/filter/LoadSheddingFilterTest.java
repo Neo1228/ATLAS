@@ -10,6 +10,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
@@ -64,6 +67,31 @@ class LoadSheddingFilterTest {
         assertThat(response.getContentAsString()).contains("LOAD_SHED", "LOW");
         assertThat(fixture.meters.counter("atlas.http.load_shedding.requests",
                 "priority", "low", "result", "shed").count()).isEqualTo(1);
+    }
+
+    @Test
+    void criticalRequestWaitsForBoundedPermit() throws Exception {
+        Fixture fixture = fixture(false, 1, false, Duration.ofMillis(50));
+        assertThat(fixture.limiter.tryAcquire(RequestPriority.CRITICAL)).isTrue();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            executor.submit(() -> {
+                try {
+                    Thread.sleep(10);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                }
+                fixture.limiter.release(RequestPriority.CRITICAL, 0);
+            });
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            fixture.filter.doFilter(request("POST", "/api/webhooks/paypal"), response, chain);
+            assertThat(chain.getRequest()).isNotNull();
+            assertThat(response.getStatus()).isEqualTo(200);
+        } finally {
+            executor.shutdown();
+            executor.awaitTermination(2, TimeUnit.SECONDS);
+        }
     }
 
     @Test
@@ -122,7 +150,7 @@ class LoadSheddingFilterTest {
             }
         };
         LoadSheddingProperties properties = new LoadSheddingProperties(true, false, 2, 2, 2, 2, 2,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false);
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false, Duration.ZERO);
         AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
         LoadSheddingMetrics metrics = new LoadSheddingMetrics(new SimpleMeterRegistry(), limiter);
         LoadSheddingFilter filter = new LoadSheddingFilter(properties, new RoutePriorityPolicy(), limiter, metrics,
@@ -146,7 +174,7 @@ class LoadSheddingFilterTest {
             }
         };
         LoadSheddingProperties properties = new LoadSheddingProperties(true, false, 2, 2, 2, 2, 2,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false);
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, false, Duration.ZERO);
         AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
         LoadSheddingMetrics metrics = new LoadSheddingMetrics(new SimpleMeterRegistry(), limiter);
         LoadSheddingFilter filter = new LoadSheddingFilter(properties, new RoutePriorityPolicy(), limiter, metrics,
@@ -175,12 +203,16 @@ class LoadSheddingFilterTest {
     }
 
     private static Fixture fixture(boolean dryRun, int lowLimit) {
-        return fixture(dryRun, lowLimit, false);
+        return fixture(dryRun, lowLimit, false, Duration.ZERO);
     }
 
     private static Fixture fixture(boolean dryRun, int lowLimit, boolean compactResponse) {
+        return fixture(dryRun, lowLimit, compactResponse, Duration.ZERO);
+    }
+
+    private static Fixture fixture(boolean dryRun, int lowLimit, boolean compactResponse, Duration criticalWait) {
         LoadSheddingProperties properties = new LoadSheddingProperties(true, dryRun, 1, 1, 1, lowLimit, 1,
-                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, compactResponse);
+                Duration.ofMillis(500), Duration.ofSeconds(1), 20, 0.9, 1, compactResponse, criticalWait);
         AdaptiveConcurrencyLimiter limiter = new AdaptiveConcurrencyLimiter(properties, CLOCK);
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
         LoadSheddingMetrics metrics = new LoadSheddingMetrics(meters, limiter);

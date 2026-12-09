@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.locks.LockSupport;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -62,7 +63,7 @@ public class LoadSheddingFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         RequestPriority priority = policy.priorityOf(request);
         long started = System.nanoTime();
-        boolean acquired = limiter.tryAcquire(priority);
+        boolean acquired = acquire(priority);
         if (!acquired) {
             metrics.recordShed(priority, properties.dryRun());
             if (!properties.dryRun()) {
@@ -96,6 +97,17 @@ public class LoadSheddingFilter extends OncePerRequestFilter {
             }
             if (globalToken != null && gate != null) gate.release(priority, globalToken);
         }
+    }
+
+    private boolean acquire(RequestPriority priority) {
+        if (limiter.tryAcquire(priority)) return true;
+        if (priority != RequestPriority.CRITICAL || properties.criticalWait().isZero()) return false;
+        long deadline = System.nanoTime() + properties.criticalWait().toNanos();
+        do {
+            LockSupport.parkNanos(1_000_000L);
+            if (limiter.tryAcquire(priority)) return true;
+        } while (System.nanoTime() < deadline);
+        return false;
     }
 
     private void reject(HttpServletRequest request, HttpServletResponse response, RequestPriority priority)
