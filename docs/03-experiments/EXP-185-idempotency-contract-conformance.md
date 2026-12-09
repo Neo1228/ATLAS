@@ -94,7 +94,7 @@
 
 ### 코드 읽기 사실(측정 전 확정)
 
-- key 컬럼을 가진 테이블 20개 중 **삭제 경로가 있는 테이블 1개**: `admission_ticket` tombstone purge(`atlas.admission.tombstone.purge-enabled`, 기본 비활성)
+- key 컬럼을 가진 테이블 20개(정정 1: 23개, 아래) 중 **삭제 경로가 있는 테이블 1개**: `admission_ticket` tombstone purge(`atlas.admission.tombstone.purge-enabled`, 정정 1: 기본 **활성**, 보존 30일)
   - 나머지 19개: 운영 코드 `DELETE` 0건, 감사 테이블은 append-only 트리거(V11) 보호
 - 오류 매핑: `IDEMPOTENCY_PAYLOAD_MISMATCH`(admission), `CONFLICT`(그 밖 전부) 모두 HTTP `409`, 응답 `code`는 `CONFLICT`
   - 같은 key 다른 fact와 일반 상태 충돌의 wire 수준 구분 불가
@@ -182,6 +182,16 @@
 | 보존 무기한 | 정리 도입의 정확성 위험(ADR-0077)으로 만료 계약 확정 전 도입 보류, 문서화 |
 
 - 중지 조건: 인벤토리 `구동` 행 전부가 R1~R6 결과를 가지고, 수정한 divergence마다 회귀 테스트의 수정 전 실패·수정 후 통과
+
+## 사전 등록 정정(측정 0건 시점, 하네스 구동 전)
+
+- 정정 시각: 하네스 첫 실행 전. 코드를 다시 읽다 찾은 사실 오류이며 예측은 바꾸지 않고 오류만 기록
+- 정정 1: `admission_ticket` tombstone purge는 기본 활성(`AdmissionTombstoneWorker`의 `matchIfMissing = true`, `application.yml`의 `purge-enabled: true`), 보존 기준 `P30D`, 하한 1일
+  - 이 보존 기간은 코드 주석과 `application.yml`에 "같은 Idempotency-Key 재요청이 기존 ticket을 돌려받는 기간"으로 명시
+  - H4의 "만료 정책 문서화 0건"은 admission 한정으로 틀린 서술. 문서화 0건 → admission 1건으로 정정하고 판정에서 이 정정을 반영
+  - 영향: 9·10번 campaign·hot SKU join의 key는 EXPIRED·CHECKOUT_FAILED 상태 30일 뒤 재사용 가능. 이 재사용이 이중 side effect를 만드는지는 구동 대상 아님(Clock 조작 필요), 코드 근거만 기록
+- 정정 2: key 컬럼 보유 테이블은 `V1__baseline.sql`만 센 20개가 아니라 모듈 마이그레이션 전체 23개(`inventory_reservation`, `inventory_reservation_restock`, `order_inventory_restock` 계열 포함). 구동 결과의 `IDEM-SCHEMA` 줄로 catalog 재집계
+- 정정 3: 엔드포인트는 method+path 기준 40개(controller 41행 중 중복 1). 인벤토리 20행은 같은 서비스 경로를 묶은 행
 
 ## 정직한 한계(사전)
 
