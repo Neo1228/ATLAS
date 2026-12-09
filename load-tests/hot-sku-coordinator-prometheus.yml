@@ -1,0 +1,14 @@
+# 핫 SKU 하네스(OBSERVABILITY=1)의 Prometheus 설정. 앱 지표와 컨테이너 CPU(cAdvisor)를 2초마다 수집한다.
+# k6 지표는 scrape가 아니라 remote write(K6_RW=1)로 들어온다.
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+
+scrape_configs:
+  - job_name: atlas-application
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["app:8081"]
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
