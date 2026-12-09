@@ -1,0 +1,19 @@
+-- EXP-183 하네스 스키마. 모든 database에 같은 superset을 만들고 서비스가 자기 table만 쓴다.
+CREATE TABLE IF NOT EXISTS saga (
+    id text PRIMARY KEY, state text NOT NULL, created_at double precision NOT NULL, terminal_at double precision,
+    lease_until double precision NOT NULL DEFAULT 0, attempt int NOT NULL DEFAULT 0, last_cmd_at double precision);
+CREATE INDEX IF NOT EXISTS saga_active ON saga (created_at) WHERE state NOT IN ('COMPLETED', 'COMPENSATED');
+CREATE INDEX IF NOT EXISTS saga_new ON saga (created_at) WHERE state = 'NEW';
+CREATE TABLE IF NOT EXISTS outbox (id bigserial PRIMARY KEY, topic text NOT NULL, key text NOT NULL, payload text NOT NULL,
+    sent boolean NOT NULL DEFAULT false);
+CREATE INDEX IF NOT EXISTS outbox_unsent ON outbox (id) WHERE NOT sent;
+CREATE TABLE IF NOT EXISTS inbox (msg_id text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS idempotency (key text PRIMARY KEY, result text NOT NULL);
+CREATE TABLE IF NOT EXISTS reservation (saga_id text PRIMARY KEY, state text NOT NULL);
+CREATE TABLE IF NOT EXISTS tombstone (saga_id text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS stock (id int PRIMARY KEY, available bigint NOT NULL CHECK (available >= 0));
+CREATE TABLE IF NOT EXISTS effect_log (id bigserial PRIMARY KEY, saga_id text NOT NULL, kind text NOT NULL);
+CREATE TABLE IF NOT EXISTS provider_capture (idem_key text PRIMARY KEY, result text NOT NULL, calls int NOT NULL);
+CREATE TABLE IF NOT EXISTS payment (saga_id text PRIMARY KEY, result text NOT NULL);
+CREATE TABLE IF NOT EXISTS ledger_entry (saga_id text NOT NULL, kind text NOT NULL, PRIMARY KEY (saga_id, kind));
+CREATE TABLE IF NOT EXISTS notify_counter (id int PRIMARY KEY, n bigint NOT NULL);

@@ -1,0 +1,769 @@
+#!/usr/bin/env python3
+"""EXP-183 saga 패턴 비교 하네스: 같은 합성 saga를 네 패턴으로 실행한다.
+
+saga: RESERVE(location) -> CAPTURE(payment, 5% 거절) -> LEDGER(ledger) -> NOTIFY(notify)
+거절이면 RELEASE(location)로 보상한다. 모든 단계 서비스는 별도 database와 별도 process다.
+
+패턴(PATTERN 환경 변수)
+  a  DB 오케스트레이션: saga row + lease claim worker, 단계는 HTTP + Idempotency-Key
+  b  Kafka command/reply(단순): commit 뒤 직접 produce, 타임아웃 sweeper 재전송, 효과 자연 키만
+  c  choreography: 서비스별 outbox relay, 이전 이벤트 구독, 효과 자연 키만, inbox 없음
+  d  outbox + inbox 오케스트레이션: 양쪽 outbox relay와 inbox 중복 제거
+
+주입은 CRASH_ROLE/CRASH_POINT/CRASH_AT_S 으로 한 process에 건다(os._exit(137), 정리·commit 없음).
+이 파일은 runner 컨테이너 안에서만 실행된다. 호스트 구동은 run.py.
+"""
+import collections
+import hashlib
+import http.client
+import http.server
+import json
+import os
+import random
+import socketserver
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+import psycopg
+from confluent_kafka import Consumer, Producer
+
+E = os.environ
+PATTERN = E.get('PATTERN', 'a')
+RUN = E.get('RUN', 'r0')
+OUT = E.get('OUT', '/out')
+ROLE = E.get('ROLE', 'supervisor')
+RATE = float(E.get('RATE', '100'))
+DURATION = float(E.get('DURATION', '15'))
+PROVIDER_MS = float(E.get('PROVIDER_MS', '20'))
+DECLINE_PCT = int(E.get('DECLINE_PCT', '5'))
+LEASE_S = float(E.get('LEASE_S', '5'))
+SWEEP_S = float(E.get('SWEEP_S', '10'))
+CALL_TIMEOUT_S = float(E.get('CALL_TIMEOUT_S', '1.0'))
+RESTART_DELAY_S = float(E.get('RESTART_DELAY_S', '2'))
+WORKERS = int(E.get('WORKERS', '8'))
+DUP = E.get('DUP', '0') == '1'            # X6: 모든 produce를 2회 전달
+STALE = E.get('STALE', '0') == '1'        # X7: 각 saga의 첫 메시지를 3초 뒤 다시 전달(역전)
+SLOW_PROVIDER = E.get('SLOW_PROVIDER', '0') == '1'   # X10: 일부 provider 응답이 timeout보다 늦음
+CRASH_ROLE = E.get('CRASH_ROLE', '')
+CRASH_POINT = E.get('CRASH_POINT', '')
+CRASH_AT_S = float(E.get('CRASH_AT_S', '5'))   # 부하 시작 후 이 시각 이후 첫 도달에서 종료
+ARMED = E.get('ARMED', '0') == '1'
+KAFKA = 'kafka:9092'
+DSN = {
+    'orch': 'host=pg-orch dbname=orch user=saga password=saga-local-only',
+    'loc': 'host=pg-svc dbname=loc user=saga password=saga-local-only',
+    'pay': 'host=pg-svc dbname=pay user=saga password=saga-local-only',
+    'led': 'host=pg-svc dbname=led user=saga password=saga-local-only',
+    'ntf': 'host=pg-svc dbname=ntf user=saga password=saga-local-only',
+}
+PORTS = {'location': 9101, 'payment': 9102, 'ledger': 9103, 'notify': 9104}
+SVC_DB = {'location': 'loc', 'payment': 'pay', 'ledger': 'led', 'notify': 'ntf'}
+TERMINAL = ('COMPLETED', 'COMPENSATED')
+STAT = collections.Counter()
+
+
+def t(name):
+    return f'{RUN}.{name}'
+
+
+def declines(saga):
+    return int(hashlib.md5(saga.encode()).hexdigest(), 16) % 100 < DECLINE_PCT
+
+
+_LOAD_START = None
+
+
+def load_start():
+    """supervisor가 부하 시작 시각을 파일에 적는다. 없으면 0(기동 직후)."""
+    global _LOAD_START
+    if _LOAD_START is None:
+        try:
+            with open(f'{OUT}/start_ts') as handle:
+                _LOAD_START = float(handle.read())
+        except (OSError, ValueError):
+            return 0.0
+    return _LOAD_START
+
+
+def slow(saga):
+    """X10: 부하 시작 3~8초 사이에 saga의 10%는 provider 응답이 호출자 timeout보다 늦다."""
+    if not SLOW_PROVIDER or int(hashlib.sha1(saga.encode()).hexdigest(), 16) % 10 != 0:
+        return False
+    return load_start() + 3 <= time.time() < load_start() + 8
+
+
+def crash(point):
+    """주입: 부하 시작 CRASH_AT_S초 뒤 이 process가 point를 처음 지날 때 즉시 종료한다."""
+    if ARMED and ROLE == CRASH_ROLE and point == CRASH_POINT and load_start() > 0 \
+            and time.time() >= load_start() + CRASH_AT_S:
+        if True:
+            with open(f'{OUT}/kill_ts', 'w') as handle:
+                handle.write(repr(time.time()))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os._exit(137)
+
+
+def connect(name):
+    for _ in range(60):
+        try:
+            return psycopg.connect(DSN[name], autocommit=False)
+        except psycopg.OperationalError:
+            time.sleep(0.5)
+    raise RuntimeError('db unavailable ' + name)
+
+
+def q(conn, sql, args=()):
+    STAT['stmt'] += 1
+    return conn.execute(sql, args)
+
+
+def commit(conn):
+    STAT['tx'] += 1
+    conn.commit()
+
+
+def flush_stats():
+    while True:
+        time.sleep(1)
+        with open(f'{OUT}/stats.{ROLE}.{os.getpid()}.json', 'w') as handle:
+            json.dump(dict(STAT), handle)
+
+
+# ---- 단계 효과 (모든 패턴 공통, 각 단계 서비스가 자기 DB에서 수행) ----------------------------------------------
+
+def step_reserve(conn, saga):
+    """location 예약. tombstone이 있으면 거절. 자연 키 saga_id. (결과, 이번 호출이 새 효과인가)"""
+    if q(conn, 'SELECT 1 FROM tombstone WHERE saga_id=%s', (saga,)).fetchone():
+        commit(conn)
+        return 'REJECTED', False
+    cur = q(conn, 'INSERT INTO reservation(saga_id,state) VALUES (%s,%s) ON CONFLICT DO NOTHING', (saga, 'RESERVED'))
+    new = cur.rowcount == 1
+    if new:
+        q(conn, 'UPDATE stock SET available=available-1 WHERE id=1')
+        q(conn, 'INSERT INTO effect_log(saga_id,kind) VALUES (%s,%s)', (saga, 'reserve'))
+    return 'RESERVED', new
+
+
+def step_release(conn, saga):
+    q(conn, 'INSERT INTO tombstone(saga_id) VALUES (%s) ON CONFLICT DO NOTHING', (saga,))
+    cur = q(conn, "UPDATE reservation SET state='RELEASED' WHERE saga_id=%s AND state='RESERVED'", (saga,))
+    new = cur.rowcount == 1
+    if new:
+        q(conn, 'UPDATE stock SET available=available+1 WHERE id=1')
+        q(conn, 'INSERT INTO effect_log(saga_id,kind) VALUES (%s,%s)', (saga, 'release'))
+    return 'RELEASED', new
+
+
+def step_capture(conn, saga):
+    """provider 이중 서비스(Request-Id=saga)가 먼저 commit, 그 뒤 로컬 기록. 둘 사이가 X3."""
+    time.sleep(PROVIDER_MS / 1000.0)
+    result = 'DECLINED' if declines(saga) else 'CAPTURED'
+    cur = q(conn, 'INSERT INTO provider_capture(idem_key,result,calls) VALUES (%s,%s,1) '
+                  'ON CONFLICT (idem_key) DO UPDATE SET calls=provider_capture.calls+1 RETURNING result,(xmax=0)',
+            (saga, result))
+    result, inserted = cur.fetchone()
+    if inserted and result == 'CAPTURED':
+        q(conn, 'INSERT INTO effect_log(saga_id,kind) VALUES (%s,%s)', (saga, 'capture'))
+    commit(conn)                                   # provider 쪽 효과 확정
+    if slow(saga):
+        time.sleep(3.0)                            # X10: 응답이 호출자 timeout보다 늦다
+    crash('X3')                                    # provider는 capture했지만 로컬 기록 전
+    cur = q(conn, 'INSERT INTO payment(saga_id,result) VALUES (%s,%s) ON CONFLICT DO NOTHING', (saga, result))
+    return result, cur.rowcount == 1
+
+
+def step_ledger(conn, saga):
+    cur = q(conn, 'INSERT INTO ledger_entry(saga_id,kind) VALUES (%s,%s) ON CONFLICT DO NOTHING', (saga, 'capture'))
+    new = cur.rowcount == 1
+    if new:
+        q(conn, 'INSERT INTO effect_log(saga_id,kind) VALUES (%s,%s)', (saga, 'ledger'))
+    return 'POSTED', new
+
+
+def step_notify(conn, saga):
+    """자연 키가 없는 효과: 카운터 증가. 호출마다 효과가 생긴다."""
+    q(conn, 'UPDATE notify_counter SET n=n+1 WHERE id=1')
+    q(conn, 'INSERT INTO effect_log(saga_id,kind) VALUES (%s,%s)', (saga, 'notify'))
+    return 'NOTIFIED', True
+
+
+STEPS = {
+    ('location', 'reserve'): step_reserve, ('location', 'release'): step_release,
+    ('payment', 'capture'): step_capture, ('ledger', 'post'): step_ledger, ('notify', 'notify'): step_notify,
+}
+# 단계 효과 직후(commit 전) 이름 -> X2 주입 지점
+AFTER_EFFECT = {('location', 'reserve'): 'X2'}
+
+
+# ---- Kafka 공통 ---------------------------------------------------------------------------------------------
+
+_producer = None
+_plock = threading.Lock()
+
+
+def producer():
+    global _producer
+    with _plock:
+        if _producer is None:
+            _producer = Producer({'bootstrap.servers': KAFKA, 'acks': 'all', 'enable.idempotence': True,
+                                  'linger.ms': 5, 'message.timeout.ms': 120000})
+        return _producer
+
+
+def produce(topic, key, payload):
+    body = json.dumps(payload, separators=(',', ':')).encode()
+    p = producer()
+    copies = 2 if DUP else 1
+    for _ in range(copies):
+        STAT['msg'] += 1
+        STAT['bytes'] += len(body)
+        p.produce(t(topic), key=key.encode(), value=body)
+    if STALE and payload.get('first'):
+        def later(topic=topic, key=key, body=body):
+            time.sleep(3.0)
+            producer().produce(t(topic), key=key.encode(), value=body)
+        threading.Thread(target=later, daemon=True).start()
+    p.poll(0)
+
+
+def consumer(group, topics):
+    c = Consumer({'bootstrap.servers': KAFKA, 'group.id': t(group), 'enable.auto.commit': False,
+                  'auto.offset.reset': 'earliest', 'session.timeout.ms': 6000, 'heartbeat.interval.ms': 2000,
+                  'fetch.wait.max.ms': 50})
+    c.subscribe([t(x) for x in topics])
+    return c
+
+
+def consume_loop(c, handle):
+    while True:
+        msg = c.poll(0.2)
+        if msg is None or msg.error():
+            continue
+        handle(json.loads(msg.value()))
+        c.commit(msg, asynchronous=False)
+
+
+def relay_loop(conn_name):
+    """outbox -> Kafka. 전송 확인 뒤에만 sent 표시(at-least-once)."""
+    conn = connect(conn_name)
+    while True:
+        rows = q(conn, 'SELECT id,topic,key,payload FROM outbox WHERE NOT sent ORDER BY id LIMIT 200').fetchall()
+        commit(conn)
+        if not rows:
+            time.sleep(0.05)
+            continue
+        crash('X1')                              # outbox commit 뒤, 전송 전
+        for _, topic, key, payload in rows:
+            produce(topic, key, json.loads(payload))
+        producer().flush(30)
+        q(conn, 'UPDATE outbox SET sent=true WHERE id = ANY(%s)', ([r[0] for r in rows],))
+        commit(conn)
+
+
+def outbox_add(conn, topic, saga, payload):
+    q(conn, 'INSERT INTO outbox(topic,key,payload) VALUES (%s,%s,%s)', (topic, saga, json.dumps(payload)))
+
+
+# ---- 단계 서비스 ---------------------------------------------------------------------------------------------
+
+def run_http_service(service):
+    """패턴 a: HTTP 단계 서비스. Idempotency-Key 테이블이 inbox 역할을 한다."""
+    local = threading.local()
+
+    def db():
+        if not hasattr(local, 'conn'):
+            local.conn = connect(SVC_DB[service])
+        return local.conn
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            step = self.path.strip('/')
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            saga, key = body['saga'], self.headers['Idempotency-Key']
+            conn = db()
+            try:
+                row = q(conn, 'SELECT result FROM idempotency WHERE key=%s', (key,)).fetchone()
+                if row:
+                    commit(conn)
+                    out = row[0]
+                else:
+                    out, _ = STEPS[(service, step)](conn, saga)
+                    q(conn, 'INSERT INTO idempotency(key,result) VALUES (%s,%s) ON CONFLICT DO NOTHING', (key, out))
+                    point = AFTER_EFFECT.get((service, step))
+                    commit(conn)
+                    if point:
+                        crash(point)             # 효과 commit 뒤, 응답 전
+            except Exception:
+                conn.rollback()
+                self.send_response(500)
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            data = json.dumps({'result': out}).encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+        daemon_threads = True
+        request_queue_size = 256
+
+    Server(('0.0.0.0', PORTS[service]), Handler).serve_forever()
+
+
+def run_message_service(service):
+    """패턴 b, c, d: Kafka 소비 서비스."""
+    conn = connect(SVC_DB[service])
+    inbox = PATTERN == 'd'
+    outbox = PATTERN in ('c', 'd')
+    if outbox:
+        threading.Thread(target=relay_loop, args=(SVC_DB[service],), daemon=True).start()
+    if PATTERN == 'c':
+        routes = {'location': {'ev.placed': ('reserve', 'ev.reserved'), 'ev.declined': ('release', 'ev.released')},
+                  'payment': {'ev.reserved': ('capture', None)},
+                  'ledger': {'ev.captured': ('post', 'ev.ledgered')},
+                  'notify': {'ev.ledgered': ('notify', 'ev.notified')}}[service]
+        topics = list(routes)
+    else:
+        routes = None
+        topics = [f'cmd.{service}']
+    c = consumer(f'svc.{service}', topics)
+    mapped = {}
+
+    def handle(msg):
+        saga = msg['saga']
+        if PATTERN == 'c':
+            # 토픽은 메시지에 없으므로 type으로 구분한다. type은 이벤트 이름이다.
+            step, out_topic = routes[msg['type']]
+        else:
+            step, out_topic = msg['type'], 'reply'
+        try:
+            if inbox and q(conn, 'INSERT INTO inbox(msg_id) VALUES (%s) ON CONFLICT DO NOTHING',
+                           (f'{saga}:{msg["type"]}',)).rowcount == 0:
+                commit(conn)
+                STAT['dup_skipped'] += 1
+                return
+            result, new = STEPS[(service, step)](conn, saga)
+            outs = []
+            if PATTERN == 'c':
+                if service == 'payment':
+                    out_topic = 'ev.declined' if result == 'DECLINED' else 'ev.captured'
+                if new:
+                    outs.append((out_topic, {'saga': saga, 'type': out_topic}))
+            else:
+                outs.append(('reply', {'saga': saga, 'type': result}))
+            if outbox:
+                for topic, payload in outs:
+                    outbox_add(conn, topic, saga, payload)
+            point = AFTER_EFFECT.get((service, step))
+            commit(conn)
+            if point:
+                crash(point)
+            if service == 'payment' and PATTERN == 'c':
+                crash('X4')                      # capture 기록 뒤, 다음 이벤트 발송 전
+            if not outbox:
+                for topic, payload in outs:
+                    produce(topic, saga, payload)
+                producer().poll(0)
+        except psycopg.Error:
+            conn.rollback()
+            time.sleep(0.2)
+            raise
+
+    consume_loop(c, handle)
+
+
+# ---- 오케스트레이터 -------------------------------------------------------------------------------------------
+
+NEXT = {  # 패턴 b, d: 상태 -> 다음 command
+    'RESERVING': ('location', 'reserve'), 'CAPTURING': ('payment', 'capture'), 'POSTING': ('ledger', 'post'),
+    'NOTIFYING': ('notify', 'notify'), 'RELEASING': ('location', 'release'),
+}
+REPLY = {  # (현재 상태, reply type) -> 다음 상태
+    ('RESERVING', 'RESERVED'): 'CAPTURING', ('CAPTURING', 'CAPTURED'): 'POSTING', ('CAPTURING', 'DECLINED'): 'RELEASING',
+    ('POSTING', 'POSTED'): 'NOTIFYING', ('NOTIFYING', 'NOTIFIED'): 'COMPLETED', ('RELEASING', 'RELEASED'): 'COMPENSATED',
+}
+
+
+def cmd_payload(saga, state, first=False):
+    service, step = NEXT[state]
+    payload = {'saga': saga, 'type': step}
+    if first:
+        payload['first'] = True
+    return service, payload
+
+
+def run_message_orchestrator():
+    conn = connect('orch')
+    inbox = PATTERN == 'd'
+    outbox = PATTERN == 'd'
+    if outbox:
+        threading.Thread(target=relay_loop, args=('orch',), daemon=True).start()
+
+    def send(service, saga, payload, own):
+        if outbox:
+            outbox_add(own, f'cmd.{service}', saga, payload)
+        else:
+            return (f'cmd.{service}', saga, payload)
+
+    def poll_new():
+        c2 = connect('orch')
+        while True:
+            now = time.time()
+            rows = q(c2, "UPDATE saga SET state='RESERVING',last_cmd_at=%s WHERE id IN (SELECT id FROM saga WHERE state='NEW' "
+                         "ORDER BY created_at LIMIT 100 FOR UPDATE SKIP LOCKED) RETURNING id", (now,)).fetchall()
+            pending = []
+            for (saga,) in rows:
+                service, payload = cmd_payload(saga, 'RESERVING', first=True)
+                pending.append(send(service, saga, payload, c2))
+            commit(c2)
+            if rows:
+                crash('X1')                      # 상태 commit 뒤, command 발송 전
+            for item in pending:
+                if item:
+                    produce(*item)
+            producer().poll(0)
+            if not rows:
+                time.sleep(0.05)
+
+    def sweep():
+        c3 = connect('orch')
+        while True:
+            time.sleep(1.0)
+            cutoff = time.time() - SWEEP_S
+            rows = q(c3, "SELECT id,state FROM saga WHERE state IN ('RESERVING','CAPTURING','POSTING','NOTIFYING','RELEASING') "
+                         "AND last_cmd_at < %s LIMIT 500", (cutoff,)).fetchall()
+            pending = []
+            for saga, state in rows:
+                q(c3, 'UPDATE saga SET last_cmd_at=%s WHERE id=%s AND state=%s', (time.time(), saga, state))
+                service, payload = cmd_payload(saga, state)
+                pending.append(send(service, saga, payload, c3))
+                STAT['resend'] += 1
+            commit(c3)
+            for item in pending:
+                if item:
+                    produce(*item)
+            producer().poll(0)
+
+    threading.Thread(target=poll_new, daemon=True).start()
+    threading.Thread(target=sweep, daemon=True).start()
+    c = consumer('orch', ['reply'])
+
+    def handle(msg):
+        saga, typ = msg['saga'], msg['type']
+        if inbox and q(conn, 'INSERT INTO inbox(msg_id) VALUES (%s) ON CONFLICT DO NOTHING', (f'{saga}:{typ}',)).rowcount == 0:
+            commit(conn)
+            STAT['dup_skipped'] += 1
+            return
+        row = q(conn, 'SELECT state FROM saga WHERE id=%s FOR UPDATE', (saga,)).fetchone()
+        state = row[0] if row else None
+        nxt = REPLY.get((state, typ))
+        if nxt is None:                           # 이미 지난 reply 또는 순서 역전: 상태 CAS 실패로 무시
+            commit(conn)
+            STAT['stale_ignored'] += 1
+            return
+        if nxt in TERMINAL:
+            crash('X5')                           # 마지막 reply 수신 뒤, 종료 표시 전
+            q(conn, 'UPDATE saga SET state=%s,terminal_at=%s WHERE id=%s', (nxt, time.time(), saga))
+            commit(conn)
+            return
+        q(conn, 'UPDATE saga SET state=%s,last_cmd_at=%s WHERE id=%s', (nxt, time.time(), saga))
+        service, payload = cmd_payload(saga, nxt)
+        pending = send(service, saga, payload, conn)
+        commit(conn)
+        if nxt == 'POSTING':
+            crash('X4')                           # capture 기록 뒤, ledger 발송 전
+        if pending:
+            produce(*pending)
+            producer().poll(0)
+
+    consume_loop(c, handle)
+
+
+def run_db_orchestrator():
+    """패턴 a: saga row를 lease로 claim하고 단계 서비스를 HTTP로 호출한다."""
+    stop = threading.Event()
+
+    def call(local, service, step, saga):
+        key = f'{saga}:{step}'
+        conns = local.__dict__.setdefault('http', {})
+        for attempt in range(2):
+            try:
+                c = conns.get(service)
+                if c is None:
+                    c = conns[service] = http.client.HTTPConnection('127.0.0.1', PORTS[service], timeout=CALL_TIMEOUT_S)
+                c.request('POST', '/' + step, json.dumps({'saga': saga}), {'Content-Type': 'application/json',
+                                                                             'Idempotency-Key': key})
+                r = c.getresponse()
+                data = r.read()
+                if r.status != 200:
+                    raise OSError('status %d' % r.status)
+                return json.loads(data)['result']
+            except (OSError, http.client.HTTPException):
+                conns.pop(service, None)
+                if attempt:
+                    raise
+        raise OSError('unreachable')
+
+    def persist(conn, saga, expect, to, terminal=False):
+        q(conn, 'UPDATE saga SET state=%s,terminal_at=%s,attempt=0 WHERE id=%s AND state=%s',
+          (to, time.time() if terminal else None, saga, expect))
+        commit(conn)
+
+    def run_one(local, conn, saga, state):
+        while state not in TERMINAL:
+            if state == 'NEW':
+                call(local, 'location', 'reserve', saga)
+                persist(conn, saga, 'NEW', 'RESERVED')
+                state = 'RESERVED'
+                crash('X1')                       # 상태 commit 뒤, 다음 호출 전
+            elif state == 'RESERVED':
+                result = call(local, 'payment', 'capture', saga)
+                nxt = 'DECLINED' if result == 'DECLINED' else 'CAPTURED'
+                persist(conn, saga, 'RESERVED', nxt)
+                state = nxt
+                if nxt == 'CAPTURED':
+                    crash('X4')                   # capture 기록 뒤, ledger 호출 전
+            elif state == 'CAPTURED':
+                call(local, 'ledger', 'post', saga)
+                persist(conn, saga, 'CAPTURED', 'LEDGERED')
+                state = 'LEDGERED'
+            elif state == 'LEDGERED':
+                call(local, 'notify', 'notify', saga)
+                crash('X5')                       # 마지막 단계 성공 뒤, 종료 표시 전
+                persist(conn, saga, 'LEDGERED', 'COMPLETED', terminal=True)
+                state = 'COMPLETED'
+            elif state == 'DECLINED':
+                call(local, 'location', 'release', saga)
+                persist(conn, saga, 'DECLINED', 'COMPENSATED', terminal=True)
+                state = 'COMPENSATED'
+
+    def worker():
+        local = threading.local()
+        conn = connect('orch')
+        while not stop.is_set():
+            now = time.time()
+            row = q(conn, 'UPDATE saga SET lease_until=%s,attempt=attempt+1 WHERE id=(SELECT id FROM saga WHERE '
+                          'state NOT IN (\'COMPLETED\',\'COMPENSATED\') AND lease_until<%s ORDER BY created_at '
+                          'LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,state,attempt', (now + LEASE_S, now)).fetchone()
+            commit(conn)
+            if row is None:
+                time.sleep(0.05)
+                continue
+            saga, state, attempt = row
+            try:
+                run_one(local, conn, saga, state)
+            except (OSError, http.client.HTTPException, psycopg.Error):
+                conn.rollback()
+                backoff = min(0.5 * 2 ** (attempt - 1), 4.0)
+                q(conn, 'UPDATE saga SET lease_until=%s WHERE id=%s', (time.time() + backoff, saga))
+                commit(conn)
+                STAT['retry'] += 1
+
+    for _ in range(WORKERS):
+        threading.Thread(target=worker, daemon=True).start()
+    while True:
+        time.sleep(3600)
+
+
+# ---- choreography의 order 서비스, client --------------------------------------------------------------------
+
+def run_order_choreography():
+    conn = connect('orch')
+    threading.Thread(target=relay_loop, args=('orch',), daemon=True).start()
+    c = consumer('order', ['ev.notified', 'ev.released'])
+
+    def handle(msg):
+        saga, typ = msg['saga'], msg['type']
+        target = 'COMPLETED' if typ == 'ev.notified' else 'COMPENSATED'
+        crash('X5')
+        cur = q(conn, "UPDATE saga SET state=%s,terminal_at=%s WHERE id=%s AND state NOT IN ('COMPLETED','COMPENSATED')",
+                (target, time.time(), saga))
+        commit(conn)
+        if cur.rowcount == 0:
+            STAT['stale_ignored'] += 1
+
+    consume_loop(c, handle)
+
+
+def run_client():
+    conn = connect('orch')
+    start = time.time()
+    n = 0
+    interval = 0.05
+    while time.time() - start < DURATION:
+        due = int((time.time() - start) * RATE) - n
+        for _ in range(max(due, 0)):
+            saga = uuid.uuid4().hex
+            q(conn, "INSERT INTO saga(id,state,created_at,lease_until) VALUES (%s,'NEW',%s,0)", (saga, time.time()))
+            if PATTERN == 'c':
+                outbox_add(conn, 'ev.placed', saga, {'saga': saga, 'type': 'ev.placed', 'first': True})
+            n += 1
+        commit(conn)
+        time.sleep(interval)
+    with open(f'{OUT}/offered', 'w') as handle:
+        handle.write(str(n))
+
+
+# ---- supervisor -------------------------------------------------------------------------------------------
+
+def roles():
+    if PATTERN == 'a':
+        return ['orch', 'location', 'payment', 'ledger', 'notify']
+    if PATTERN == 'c':
+        return ['order', 'location', 'payment', 'ledger', 'notify']
+    return ['orch', 'location', 'payment', 'ledger', 'notify']
+
+
+def run_role():
+    threading.Thread(target=flush_stats, daemon=True).start()
+    if ROLE == 'client':
+        run_client()
+        return
+    if ROLE == 'orch':
+        (run_db_orchestrator if PATTERN == 'a' else run_message_orchestrator)()
+    elif ROLE == 'order':
+        run_order_choreography()
+    else:
+        (run_http_service if PATTERN == 'a' else run_message_service)(ROLE)
+
+
+def ensure_topics():
+    """consumer가 아직 없는 topic을 구독하면 assignment에서 빠질 수 있어 run 시작 전에 모두 만든다."""
+    from confluent_kafka.admin import AdminClient, NewTopic
+    if PATTERN == 'a':
+        return
+    names = ['ev.placed', 'ev.reserved', 'ev.captured', 'ev.declined', 'ev.released', 'ev.ledgered', 'ev.notified'] \
+        if PATTERN == 'c' else ['cmd.location', 'cmd.payment', 'cmd.ledger', 'cmd.notify', 'reply']
+    admin = AdminClient({'bootstrap.servers': KAFKA})
+    for future in admin.create_topics([NewTopic(t(n), num_partitions=3, replication_factor=1) for n in names]).values():
+        try:
+            future.result(30)
+        except Exception as error:
+            if 'TOPIC_ALREADY_EXISTS' not in str(error):
+                raise
+
+
+def supervise():
+    ensure_topics()
+    procs = {}
+    armed_first = {r: True for r in roles()}
+
+    def spawn(role, armed):
+        env = dict(E, ROLE=role, ARMED='1' if armed else '0')
+        return subprocess.Popen([sys.executable, __file__, 'role'], env=env)
+
+    for role in roles():
+        procs[role] = spawn(role, armed_first[role] and role == CRASH_ROLE)
+    time.sleep(float(E.get('SETTLE_S', '6')))      # 서비스 기동, consumer group 안정화
+    with open(f'{OUT}/start_ts', 'w') as handle:
+        handle.write(repr(time.time()))
+    client = subprocess.Popen([sys.executable, __file__, 'role'], env=dict(E, ROLE='client', ARMED='0'))
+    stop_at = None
+    while True:
+        for role, p in list(procs.items()):
+            code = p.poll()
+            if code is not None:
+                if code == 137:
+                    time.sleep(RESTART_DELAY_S)
+                    procs[role] = spawn(role, False)
+                else:
+                    print('role exited', role, code, flush=True)
+                    procs[role] = spawn(role, False)
+        if os.path.exists(f'{OUT}/stop'):
+            for p in procs.values():
+                p.kill()
+            client.kill()
+            return
+        time.sleep(0.2)
+
+
+# ---- 관리 명령(runner 컨테이너 안에서 run.py가 호출) ---------------------------------------------------------
+
+def admin_init():
+    root = psycopg.connect(DSN['loc'].replace('dbname=loc', 'dbname=postgres'), autocommit=True)
+    for name in ('loc', 'pay', 'led', 'ntf'):
+        if not root.execute('SELECT 1 FROM pg_database WHERE datname=%s', (name,)).fetchone():
+            root.execute(f'CREATE DATABASE {name}')
+    schema = open(os.path.join(os.path.dirname(__file__), 'schema.sql')).read()
+    for name in DSN:
+        conn = connect(name)
+        conn.execute(schema)
+        conn.commit()
+        conn.close()
+    print('init ok')
+
+
+def admin_reset():
+    for name in DSN:
+        conn = connect(name)
+        conn.execute('TRUNCATE saga, outbox, inbox, idempotency, reservation, tombstone, effect_log, provider_capture, '
+                     'payment, ledger_entry RESTART IDENTITY')
+        conn.execute('DELETE FROM stock')
+        conn.execute('INSERT INTO stock VALUES (1, 100000000)')
+        conn.execute('DELETE FROM notify_counter')
+        conn.execute('INSERT INTO notify_counter VALUES (1, 0)')
+        conn.commit()
+        conn.close()
+    print('reset ok')
+
+
+def admin_pending():
+    conn = connect('orch')
+    n = conn.execute("SELECT count(*) FROM saga WHERE state NOT IN ('COMPLETED','COMPENSATED')").fetchone()[0]
+    total = conn.execute('SELECT count(*) FROM saga').fetchone()[0]
+    print(json.dumps({'pending': n, 'total': total}))
+
+
+def admin_collect():
+    result = {'sagas': [], 'effects': {}, 'provider_replayed': 0, 'stock': None}
+    conn = connect('orch')
+    result['sagas'] = [list(r) for r in conn.execute('SELECT id,state,created_at,terminal_at FROM saga').fetchall()]
+    for name in ('loc', 'pay', 'led', 'ntf'):
+        c = connect(name)
+        for saga, kind, n in c.execute('SELECT saga_id,kind,count(*) FROM effect_log GROUP BY 1,2').fetchall():
+            result['effects'].setdefault(saga, {})[kind] = n
+        if name == 'pay':
+            result['provider_replayed'] = c.execute('SELECT coalesce(sum(calls-1),0) FROM provider_capture').fetchone()[0]
+        if name == 'loc':
+            result['stock'] = c.execute('SELECT available FROM stock').fetchone()[0]
+            result['stock_start'] = 100000000
+        if name == 'ntf':
+            result['notify_counter'] = c.execute('SELECT n FROM notify_counter').fetchone()[0]
+        c.close()
+    stats = collections.Counter()
+    for name in os.listdir(OUT):
+        if name.startswith('stats.'):
+            with open(os.path.join(OUT, name)) as handle:
+                try:
+                    stats.update(json.load(handle))
+                except ValueError:
+                    pass
+    result['stats'] = dict(stats)
+    print(json.dumps(result))
+
+
+if __name__ == '__main__':
+    mode = sys.argv[1] if len(sys.argv) > 1 else 'supervise'
+    if mode == 'role':
+        run_role()
+    elif mode == 'init':
+        admin_init()
+    elif mode == 'reset':
+        admin_reset()
+    elif mode == 'pending':
+        admin_pending()
+    elif mode == 'collect':
+        admin_collect()
+    else:
+        supervise()
