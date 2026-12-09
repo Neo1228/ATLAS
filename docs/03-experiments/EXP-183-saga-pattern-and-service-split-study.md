@@ -247,7 +247,7 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 - 실행 중 transaction: 실제 스택 e2e(`load-tests/split-location-e2e`)에 `log_statement=mod`, `log_line_prefix`에 `%x`와 `%p` 포함, transaction별 쓰기 table 집합
 - 쓰기 비율: transaction 모양별 table 쓰기 건수/요청 × 트래픽 가정의 요청 rate
 - 배포 주기 proxy: `git log --since=90.days origin/main` 경로별 commit 수
-- 원자료는 저장소 밖(`/tmp`)에 두고 집계 표는 이 문서에 옮김(experiment-artifacts 규칙). 스크립트 `scripts/coupling-audit.py`와 saga 하네스 `load-tests/saga-patterns/`는 재사용 하네스라 저장소에 올림
+- 원자료는 저장소 밖 임시 폴더에 두고 집계 표는 이 문서에 옮김(experiment-artifacts 규칙). 스크립트 `scripts/coupling-audit.py`와 saga 하네스 `load-tests/saga-patterns/`는 재사용 하네스라 저장소에 올림
 
 ## 구현 분기 (판정 규칙 2에 해당할 때만)
 
@@ -278,7 +278,7 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 
 ## 결과
 
-아래 결합 계측 수치는 `scripts/coupling-audit.py`의 출력이며 원자료는 저장소 밖 `/tmp`.
+아래 결합 계측 수치는 `scripts/coupling-audit.py`의 출력이며 원자료는 저장소 밖 임시 폴더.
 
 ### m1.1 cross-boundary FK
 
@@ -433,7 +433,7 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 
 - 계획 123 run(패턴 4 × 지점 × n=3) 중 실행한 행렬 run 0개. 측정 잠금(`measure-lock.sh`)을 호스트의 다른 측정이 05:48 KST까지 점유해 획득 실패
 - 보존된 원자료: smoke 2 run(n=1, 판정 규칙의 n=3 미달). 이전 세션이 보고한 (b)(c)(d) X1과 X6 smoke는 원자료가 보존되지 않아 `local-only(에이전트 보고)`로만 표기
-- 우선순위 부분집합(base, X1, X3, X6, X8 × (a)~(d) × n=3, 54 run)을 `/tmp` 구동 스크립트로 잠금 대기열에 올려 둠. 결과가 나오면 같은 PR에 추가 push(이 문서의 표만 교체)
+- 우선순위 부분집합(base, X1, X3, X6, X8 × (a)~(d) × n=3, 54 run)을 저장소 밖 구동 스크립트로 잠금 대기열에 올려 둠. 결과가 나오면 같은 PR에 추가 push(이 문서의 표만 교체)
 
 | 패턴 | 지점 | n | stuck | 불일치 | 중복 효과 saga | `T_conv` p50 s | statement/saga | msg/saga | bytes/saga | 출처 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -495,5 +495,5 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 | A2 권장 구성 + 검색 30 rps | 03:19:54~03:21:35 | [A2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-checkout-p95.png) | `bbbe3f8ccfc8361238bbd1065db06fc6c1c253733b8b7de76b500c92836e87db` |
 
 - A1x: checkout POST p95 최대 1.3 s, A2: 36 ms 이하(표의 세션 p95 1,593 ms 대 69.7 ms는 k6 측 값, 이 패널은 서버 측 POST 값이라 수치 상이)
-- 제외한 패널: 검색 p95 패널은 req/s를 같은 축에 섞어 그려 단위가 틀려 게시 제외(dashboard는 분리해 수정, 스택이 내려가 재렌더링 0회). A0, A0x는 run 앞쪽 빈 구간이 길어 제외. A1(default)의 rep 1은 세션 0건 무효 run이라 제외
+- 제외한 패널: 검색 p95 패널은 req/s를 같은 축에 섞어 단위가 틀려 게시 제외(dashboard는 분리해 수정, 스택이 내려가 재렌더링 0회), A0, A0x는 run 앞쪽 빈 구간이 길어 제외. A1(default) rep 1은 세션 0건 무효 run
 - saga 수렴 패널과 Jaeger trace: 행렬과 위치 장애 e2e 실행 0회라 N/A

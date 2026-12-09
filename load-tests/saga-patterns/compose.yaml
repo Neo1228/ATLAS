@@ -66,7 +66,7 @@ services:
       kafka: {condition: service_healthy}
     volumes:
       - ./:/harness:ro
-      - ${OUT_DIR:-/tmp/saga-out}:/out
+      - ${OUT_DIR:-./out}:/out
     command: ["sleep", "infinity"]
 
   # GUI 증거(profile evidence): 하네스 DB(evidence_saga)를 실제 Grafana 패널로 그린다.
