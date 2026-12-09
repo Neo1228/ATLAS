@@ -164,3 +164,4 @@
 {"file": "EXP-173-compact-shed-body.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "limit 1, host load 2.16–7.48"}
 {"file": "EXP-174-critical-wait.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "limit 1, host load 3.04–5.99"}
 {"file": "EXP-175-critical-limit-thread-budget.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "host load 5.91–11.82, limit별 n=2"}
+{"file": "EXP-176-virtual-threads.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "host load 4.09–5.99, arm별 n=1"}
