@@ -885,7 +885,7 @@ COMMIT;
 
 ### 환불 합계 상한 가드 (V40, ADR-0162)
 
-한 capture의 환불 합계(우리 환불 작업 + provider 발 환불·역전·분쟁 차감 − 재입금)가 capture 원화와 PayPal 센트를 넘으면 DB가 commit에서 거절
+한 capture의 환불 합계(우리 환불 작업, provider 발 환불, 역전, 분쟁 차감을 더하고 재입금을 뺀 값)가 capture 원화와 PayPal 센트를 넘으면 DB가 commit에서 거절
 
 - 대상: `payment_refund_operation` INSERT, `payment_provider_adjustment` INSERT와 `POSTING`/`POSTED` 전이(지연 제약 트리거 3개)
 - 거절: `payment_refund_exceeds_capture`(SQLSTATE 23000). 앱 경로는 `payment_attempt` 행 잠금 아래에서 먼저 같은 상한을 검사하므로 정상 흐름에서 발동 0건

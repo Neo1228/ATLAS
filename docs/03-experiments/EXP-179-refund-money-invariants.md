@@ -22,7 +22,7 @@
 
 ## 질문
 
-- 환불·반품·정산 경로에서 PostgreSQL 통합 시험으로 증명되지 않은 금액 위험이 있는가
+- 환불, 반품, 정산 경로에서 PostgreSQL 통합 시험으로 증명되지 않은 금액 위험이 있는가
 - 있다면 가장 좁은 계층에서 고칠 수 있는가
 - capture 상한을 지키는 잠금 방식(row lock, advisory lock, 조건부 UPDATE, serializable 재시도, DB 트리거) 중 무엇이 경쟁에서 어떻게 움직이는가
 - 앱 잠금이 빠진 경로를 DB가 마지막으로 막을 가치가 있는가
@@ -102,7 +102,7 @@
 | 지연 제약 트리거만 | 41 | 0 | 2,402 | 0.5 | 6.1 | 67.8 | 2,736/0 | 63/13.4 | 11.0 |
 | row lock + advisory + 트리거 | 18 | 0 | 889 | 46.1 | 190.4 | 387.3 | 11/0 | 63/56.7 | 10.5 |
 
-- host load1은 대표 칸 10.5–13.5, 표 칸 11.0–30.9(칸별 값은 원자료). 칸 간 tx/s 편차 최대 10배, **절대 처리량은 비교 근거 제외**. 상한 초과 여부(0 또는 전부)와 방향만 결론에 사용
+- host load1: 대표 칸 10.5–13.5, 표 칸 11.0–30.9, 칸 간 tx/s 편차 최대 10배. 절대 처리량은 비교 근거 제외, 결론은 상한 초과 여부와 방향만 사용
 - 거절 열: 트리거 전략의 거절은 벤치 SQL의 단순 상한이 원화만 검사해 트리거가 센트 초과를 거절한 건수(재확인: 단일 라운드의 `refunded_minor=753 capture_minor=751` 거절). 실제 앱은 원화와 센트를 모두 검사
 - pgbench 18은 SQLSTATE 23000 건너뛰기 불가, 벤치에서만 같은 함수의 SQLSTATE를 40001로 교체(운영 함수는 23000)
 
@@ -175,7 +175,9 @@ COMMIT;
 
 ## GUI 증거
 
-공식 grafana-image-renderer로 도커 Grafana 12.1.1 + Prometheus 3.5.0 + postgres-exporter(`pg_stat_activity`)에서 렌더링. 1600x720, 대표 칸 7개 구간(2026-12-09 05:23:35–05:27:48 UTC). 시각 순서는 잠금 없음, row lock, advisory lock, 조건부 UPDATE, SERIALIZABLE, 트리거만, row lock + advisory + 트리거. 칸 구간은 파란 음영 주석.
+공식 grafana-image-renderer로 도커 Grafana 12.1.1 + Prometheus 3.5.0 + postgres-exporter(`pg_stat_activity`)에서 렌더링. - 1600x720, 대표 칸 7개 구간(2026-12-09 05:23:35~05:27:48 UTC)
+
+- 구간 순서: 잠금 미사용, row lock, advisory lock, 조건부 UPDATE, SERIALIZABLE, 트리거만, row lock + advisory + 트리거. 칸 구간은 파란 음영 주석.
 
 ![commit rate](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1222/money-commit-rate.png)
 
@@ -197,7 +199,7 @@ COMMIT;
 
 - 새 시험: `RefundCapConcurrencyIntegrationTest` 6, `ConcurrentRefundMoneyInvariantIntegrationTest` 4, `SettlementConcurrentLedgerInvariantIntegrationTest` 1, `ProviderOriginatedMoneyEventIntegrationTest` +1(12), `OrderItemTest` +1(8), `SettlementLedgerAuditIntegrationTest`(2) 모두 통과
 - 수정 전 코드에서 실패 확인: `lastSubCentWonOfACaptureStaysRefundableAfterTheRestIsRefunded`(750 기대, 751 실제), `smallItemRefundedAfterTheLargeOneStillReachesTheCaptureExactly`(PaymentException)
-- 회귀(수정·시험 추가 전 작업본 기준, 별도 실행): `atlas-order` 108, `atlas-payment` 100, `atlas-settlement` 108, `atlas-application` payment·order·settlement·application 하위 935(skipped 2, 실패 0)
+- 회귀(수정·시험 추가 전 작업본 기준, 별도 실행): `atlas-order` 108, `atlas-payment` 100, `atlas-settlement` 108, `atlas-application` 935(skipped 2, 실패 0)
 - V40 번호 변경(rebase 후 39 → 40) 뒤 최종 확인은 `최종 확인` 절
 - Colima가 한 번 중단돼 첫 회귀 실행의 60개 실패 원인은 Docker 연결 오류, 재기동 후 재실행의 실패는 0개
 
@@ -216,10 +218,10 @@ COMMIT;
 
 ## 한계
 
-- 칸 비교는 앱 없는 SQL 수준, 앱의 provider 호출·풀·직렬화 미포함
+- 칸 비교는 앱 없는 SQL 수준, 앱의 provider 호출, 풀, 직렬화 미포함
 - host load1 10.5–30.9, 칸별 n=3, 칸 간 편차 최대 10배, 처리량 순위는 결론 제외
 - 단일 호스트, 단일 PostgreSQL 노드, 복제본·장애 전환 0건
-- H1–H5는 이 시험 규모(32–64 스레드, capture 1건)에서 성립하지 않음을 확인, 모든 조합에 대한 증명은 아님
+- H1~H5는 이 시험 규모(32~64 스레드, capture 1건)에서 성립 0건, 모든 조합의 증명은 아님
 - 다중 판매자 한 capture의 분쟁 환불(`MULTI_SELLER_CAPTURE`)은 운영자 검토로 분리되는 기존 동작이며 이번 범위 밖
 - 환불 FX 수정은 환율 스냅샷 1332.4 한 값으로 재현, 다른 환율의 값별 시험 0건(수정은 환율과 무관한 `capture 센트 - 1` 상한)
 
