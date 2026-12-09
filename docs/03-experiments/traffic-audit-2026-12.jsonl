@@ -158,3 +158,4 @@
 {"file": "EXP-167-recovery-allocation-and-settled-rerun.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "warmup만 settle, 측정 후 PENDING 8,859"}
 {"file": "EXP-168-location-http-client-ab.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "순차 A/B, n=1 arm"}
 {"file": "EXP-169-location-http-client-crossover.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "client별 n=2, 순차 교차"}
+{"file": "EXP-170-location-http-client-prewarmed-randomized.md", "rate": "300/s", "vus": "max 500", "duration": "60s", "dataset": "app 1; PG 1; location 1", "profile": "S3/P2", "has_assumption": true, "gap": "randomized block, client별 n=2"}
