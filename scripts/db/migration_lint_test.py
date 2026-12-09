@@ -117,6 +117,20 @@ class ConfigDetection(unittest.TestCase):
         self.assertFalse(lint.concurrency_configured(None))
 
 
+class MultiTableLock(unittest.TestCase):
+    def test_two_existing_tables_in_one_file(self):
+        self.assertEqual(rules("ALTER TABLE a ADD COLUMN x int; ALTER TABLE b ADD COLUMN y int;"), ["multi-table-lock"])
+
+    def test_same_table_twice_or_new_table_is_clean(self):
+        self.assertEqual(rules("ALTER TABLE a ADD COLUMN x int; ALTER TABLE a ADD COLUMN y int;"), [])
+        self.assertEqual(rules("CREATE TABLE n (id int); ALTER TABLE n ADD COLUMN x int; ALTER TABLE a ADD COLUMN y int;"), [])
+
+    def test_allowed_with_reason(self):
+        sql = ("ALTER TABLE a ADD COLUMN x int;\n-- migration-lint: allow multi-table-lock -- 앱이 두 표를 같은 트랜잭션에서 쓰지 않는다\n"
+               "ALTER TABLE b ADD COLUMN y int;")
+        self.assertEqual(rules(sql), [])
+
+
 class Tokenizer(unittest.TestCase):
     def test_comments_strings_and_dollar_bodies_are_not_statements(self):
         sql = """
@@ -283,7 +297,7 @@ class RealHistory(unittest.TestCase):
 
     def test_known_blockers_are_flagged(self):
         self.assertIn("create-index", self.found["V39"])       # 사고 사례: 트랜잭션 안의 비동시 인덱스
-        self.assertEqual(self.found["V10"], {"bulk-dml", "set-not-null", "create-index"})
+        self.assertEqual(self.found["V10"], {"bulk-dml", "set-not-null", "create-index", "multi-table-lock"})
         self.assertIn("add-column-rewrite", self.found["V14"])
         for v in ("V4", "V19", "V20", "V22", "V25", "V26", "V28", "V30", "V33", "V38"):
             self.assertIn(v, self.found, v)

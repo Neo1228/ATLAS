@@ -18,6 +18,7 @@
   alter-column-type      ALTER COLUMN ... TYPE (재작성 가능)
   set-not-null           같은 파일에 앞선 검증된 CHECK (col IS NOT NULL)가 없는 SET NOT NULL
   add-column-rewrite     GENERATED ... STORED 또는 휘발성 DEFAULT 열 추가 (표 재작성)
+  multi-table-lock       한 파일이 기존 표 둘 이상을 ALTER (ACCESS EXCLUSIVE를 커밋까지 쥔 채 다음 표를 기다려 앱 트랜잭션과 교착, EXP-187 H13)
   bulk-dml               기존 표의 UPDATE/DELETE (행 잠금, 앞선 ALTER의 ACCESS EXCLUSIVE를 커밋까지 연장)
   validate-same-tx       NOT VALID 제약과 VALIDATE CONSTRAINT가 한 파일(한 트랜잭션)에 있음 (NOT VALID의 이점 소멸)
   version-duplicate      같은 디렉터리에 같은 Flyway 번호
@@ -343,6 +344,15 @@ def lint_sql(path: str, sql: str, extra_new_tables: set | None = None, concurren
             break
     for st in stmts:
         analyze_stmt(st, ctx, emit)
+    locked = []   # 기존 표를 처음 ALTER 하는 문장 순서
+    for st in stmts:
+        m = re.match(rf"ALTER TABLE (?:IF EXISTS )?(?:ONLY )?({IDENT}) ", st.text, re.I)
+        if m and norm(m.group(1)) not in ctx.new_tables and norm(m.group(1)) not in [t for t, _ in locked]:
+            locked.append((norm(m.group(1)), st))
+    if len(locked) >= 2:
+        names = ", ".join(t for t, _ in locked)
+        emit("multi-table-lock", locked[1][1], f"한 파일이 기존 표 {len(locked)}개({names})를 ALTER 한다. 첫 표의 ACCESS EXCLUSIVE를 쥔 채 "
+             "둘째 표를 기다리므로, 앱이 두 표를 반대 순서로 쓰면 교착한다(V10 실측 29/29). 표마다 마이그레이션을 나눈다")
     return findings
 
 
