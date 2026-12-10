@@ -279,6 +279,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 | D10 | 2026-12-10 10:38 KST | GUI 증거 도구를 질문에 맞춰 추가: compose profile `evidence`에 Kafka UI(`provectuslabs/kafka-ui:v0.7.2`)와 Jaeger(`jaegertracing/jaeger:2.23.0`)를 추가하고 `saga.py`에 `OTLP_URL`이 있을 때만 단계 span을 보내는 코드를 추가. 증거 run은 행렬과 별도 15 run(`--idx-base 100 --evidence --trace`, n=1, trace 전송 켜짐)으로 실행하고 행렬 54 run과 분리 | 중복 전달·메시지는 Kafka topic에서, 단계 사이 gap은 trace waterfall로만 확인 가능. 행렬 run은 `OTLP_URL`이 비어 있어 코드 경로가 동일 | 행렬 결과 불변. 증거 run의 지연은 trace 전송 때문에 행렬보다 느릴 수 있어 표에 넣지 않고 GUI 증거 절에만 사용 |
 | D11 | 2026-12-10 11:00 KST | 간섭 GUI 패널 3개를 같은 팔로 다시 실행(`--arms A1x,A0c,A2`, rep 1, n=1 각각)해 창 가장자리 빈 구간 제거. 앱·DB를 새로 만든 run이라 위 간섭 결과 표(18 run)와 합산 제외. checkout 패널은 p95 한 계열로 축소 | 기존 패널은 Prometheus 데이터가 내려간 스택에서 렌더링되어 창에 최대 약 20 s의 빈 가장자리 존재 | 간섭 판정 불변 |
 | D12 | 2026-12-10 11:10 KST | 장애 주입 지점 표를 EXP-186 지점으로 교체하지 않고 대응표만 추가(위 "장애 주입 지점" 절). 병합 확인 시점은 마지막 rebase | 사전 등록 문구는 병합 시 교체였으나 EXP-186 지점은 ATLAS 클래스 경계이고 이 하네스의 지점은 패턴 사이 동일 위치가 목적. 교체하면 (a)~(d)에 대응 지점이 없는 칸이 생김 | 판정 불변 |
+| D13 | 2026-12-10 KST (#1245 측정 전) | #1245 재개 조건: (1) X9의 S1 시간 기준을 `T_conv p95 ≤ 17.5 s`(정지 10 s + lease 5 s + poll 0.5 s + 여유 2 s)로 고정. X7, X10은 `T_conv` 정의 불가라 stuck, 불일치, 중복으로만 판정. (2) (d)의 개선 변형 d2(inbox 삽입을 효과·reply outbox와 같은 transaction으로 이동, 구현 환경 변수 `INBOX_LATE=1`)를 `run.py` 패턴 이름 `d2`로 추가하고 X3, X5, X6, X9 × n=3 = 12 run. (3) 재개 run은 `--idx-base 200`, d2 run은 `--idx-base 300`. (4) `analyze`에 `last_terminal_after_start`(부하 시작 기준 마지막 종료 시각) 추가: kill 또는 정지 기준이 없는 X7, X10의 지연 꼬리 비교용 | 기존 S1 기준 9.5 s는 kill 지점용이라 X9의 10 s 정지와 구조적 불일치. d2는 X3 stuck 원인 가설(H-d)을 A/B로 확인. idx 분리는 run 폴더와 topic 접두사의 충돌 방지 | 기존 54 run의 값과 판정 불변. 새 칸의 기준만 추가 |
 
 ## 결과
 
@@ -522,6 +523,68 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 - 후속: [#1245](https://github.com/Neo1228/ATLAS/issues/1245)에서 69 run을 실행
 - 재검토 조건: (d)를 채택 후보로 올리거나 (c)의 순서 가정(S3)을 판단해야 할 때. 재개 명령은 `SAGA_RESULTS=$HOME/.cache/atlas-saga-patterns/results python3 load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios X2,X4,X5,X7,X9,X10 --budget-min 22 --evidence`(측정 잠금 안에서)
 - 간섭 측정 무효 run 7개(세션 0건)의 원인 미확인. `run.py`는 무효 run의 k6 꼬리를 결과에 기록하도록 수정되어 있고 이번 재캡처 run 3개는 모두 세션 > 0
+
+### #1245 재개 사전 등록(2026-12-10 KST)
+
+이 절은 69 run과 d2 run 실행 전에 커밋하고 push. 아래 예측은 `saga.py` 코드 읽기(주입 지점별 commit 위치, 소비자 offset commit 시점, sweeper 조건)로 도출. 측정 0건 시점의 값이며 틀려도 고치지 않고 "예측 대 결과"에 불일치로 기록(판정 규칙 5)
+
+#### 지점별 구현 정의 (코드 읽기)
+
+| 지점 | 하네스 구현 | 패턴별 주입 process |
+|---|---|---|
+| X2 | location 서비스가 reserve 효과를 commit한 직후, 응답·reply 전에 `os._exit(137)` | (a) HTTP 서비스, (b)(d) 메시지 서비스, (c) 메시지 서비스. 모두 location |
+| X4 | capture 기록 뒤 ledger 단계 발송 전 | (a)(b)(d) 오케스트레이터(`POSTING` 상태 commit 뒤), (c) payment(capture commit 뒤 다음 이벤트 발송 전) |
+| X5 | 마지막 reply·이벤트 수신 뒤, 종료 표시 전 | (a)(b)(d) 오케스트레이터, (c) order 서비스 |
+| X7 | 각 saga의 첫 메시지(reserve command, (c)는 `ev.placed`)를 3 s 뒤 한 번 더 전달 | 주입 process 0개, kill 0건이라 `T_conv` 정의 불가 |
+| X9 | 오케스트레이터 DB 컨테이너(`pg-orch`)를 부하 시작 4 s 뒤 `docker pause` 10 s | kill 0건. `T_conv`는 pause 시작 시각 기준 |
+| X10 | 부하 시작 3~8 s 사이 saga의 10%는 provider commit 뒤 3.0 s 지연(호출자 timeout 1.0 s보다 늦음) | kill 0건, `T_conv` 정의 불가 |
+
+- X7은 순서가 바뀐 메시지 쌍이 아니라 오래된 첫 메시지가 saga 진행 뒤 늦게 재도착하는 모양(declined saga는 tombstone이 있는 상태에서 reserve가 다시 들어옴); 이 한계는 S3 판정에 그대로 적용(역전한 쌍이 아닌 늦은 중복 판정)
+- X10은 모든 패턴에서 같은 효과(provider commit 뒤 3 s 지연)를 주입. (a)는 호출자 HTTP timeout 1 s로 재시도하고, (b)(c)(d)는 호출 timeout이 없어 소비자 thread가 3 s 막힘(합성 서비스 모델의 선택이라 실제 구현의 timeout 설정과 다름 가능)
+- S1의 `T_conv p95 ≤ 9.5 s`는 kill 지점(재시작 2 s + lease 5 s + poll 0.5 s + 여유 2 s)에서 유도한 값; X9는 주입 자체가 10 s 정지라 `pause 10 s + lease 5 s + poll 0.5 s + 여유 2 s = 17.5 s`를 X9 기준으로 고정(D13)
+- X7, X10은 `T_conv`가 없어 stuck, 불일치, 중복 효과로만 S1 판정
+
+#### 지점별 예측
+
+| 지점 | (a) DB 오케스트레이션 | (b) command/reply 단순 | (c) choreography | (d) outbox+inbox |
+|---|---|---|---|---|
+| X2 | 0/0/0. `T_conv` p50 3~5 s, p95 ≤ 7 s. 재시작 2 s 뒤 같은 Idempotency-Key로 재시도해 저장된 결과를 재생 | 0/0/0. p50 7~10 s, p95 ≤ 12.5 s. offset 미commit이라 consumer group 재할당(session 6 s) 뒤 재전달, reserve는 자연 키라 효과 1 | 0/0/0. p50 6~7 s, p95 ≤ 7.5 s. 효과와 outbox가 같은 transaction이라 relay가 재시작 뒤 발송 | 0/0/0. p50 6~7 s, p95 ≤ 7.5 s. inbox, 효과, reply outbox가 한 transaction(reserve는 중간 commit 0건) |
+| X4 | 0/0/0. p50 4~6 s, p95 ≤ 7 s. lease 5 s 만료 뒤 `CAPTURED` 상태에서 ledger 호출 | 0/0/0. p50 10~12 s, p95 ≤ 12.8 s. ledger command 유실, sweeper 10 s 재전송(X1과 같은 모양). 중복 saga 0~2건/run 가능(NOTIFY 재전송 경합) | 0/0/0. p50 6~7 s, p95 ≤ 7.5 s. 이벤트가 같은 transaction으로 outbox에 기록 | 0/0/0. p50 6~7 s, p95 ≤ 7.5 s. 오케스트레이터 outbox에 command가 있어 relay가 재전송 |
+| X5 | 0/0/0. p50 4~6 s, p95 ≤ 7 s. notify를 같은 Idempotency-Key로 재호출해 효과 1 | 0/0/중복 0~5건/run. p50 7~9 s. 종료 표시가 빠진 saga의 reply 재전달(약 8 s)과 sweeper 재전송(10 s)이 경합하면 NOTIFY(자연 키 없음) 중복. 3 run 중 1 run 이상 중복 > 0은 50% | 0/0/0. p50 7~8 s. 종료 갱신이 상태 가드 UPDATE라 재전달해도 한 번 | 0/0/0. p50 7~8 s. inbox 행이 상태 갱신과 같은 transaction이라 rollback되어 재전달 후 정상 처리 |
+| X7 | 미해당(broker 미사용) | 0/0/0. stale reply는 상태 CAS로 무시(`stale_ignored` ≈ saga 수) | 0/0/0. 늦은 `ev.placed`는 reserve가 자연 키와 tombstone으로 거절해 다음 이벤트 발행 0건 | 0/0/0. inbox가 중복 command를 건너뜀(`dup_skipped` ≈ saga 수) |
+| X9 | 0/0/중복 0~2건/run. p50 10~12 s, p95 ≤ 17.5 s. lease가 10 s 정지 동안 만료되어 풀린 뒤 두 worker가 같은 saga의 notify를 동시에 호출하면 효과 2. 3 run 중 1 run 이상 중복 > 0은 40% | 0/0/중복 ≥ 1건/run(70%). p50 10~13 s, p95 ≤ 17.5 s. 정지 동안 `last_cmd_at`이 10 s를 넘겨 sweeper가 진행 중 saga에 command를 재전송 | 0/0/0. p50 8~10 s, p95 ≤ 12 s. 단계 서비스는 자기 DB로 계속 진행하고 order의 종료 표시와 client만 정지에 막힘 | 0/0/0. p50 10~13 s, p95 ≤ 17.5 s. sweeper 재전송 command는 inbox가 건너뜀 |
+| X10 | 0/0/0. 중복 0, `provider_replayed` > 0. 지연 p99 ≤ 20 s | 0/0/0(stuck 0은 70%, 120 s 초과 stuck이 생길 확률 30%). 지연 p99 ≥ 30 s. 느린 saga 약 50개가 소비자 thread 3개를 막고 sweeper가 command를 반복 재전송 | 0/0/0. 지연 p99 ≥ 30 s. 같은 소비자 정체, 재전송 0건 | 0/0/0. 지연 p99 ≥ 30 s. 재전송 command는 같은 partition에서 순차 처리되어 inbox가 건너뜀 |
+
+- (d)가 X3에서 겪은 stuck과 같은 유형(provider 효과 commit이 inbox 삽입까지 확정)은 provider commit을 transaction 중간에 두는 capture 단계에서만 발생. 새 지점 중 payment 서비스에서 kill하는 지점은 X4의 (c)뿐이고 (c)는 inbox가 없음 → (d)의 새 지점 stuck은 모두 0 예측
+- 예측 근거가 약한 칸: (b) X5와 (a), (b) X9의 중복(경합 시점이 `last_cmd_at`, lease 만료, redelivery 시각의 우연에 의존), (b) X10의 stuck(drain 약 50~90 s 대 deadline 120 s)
+
+#### 가설과 규칙의 예측
+
+| 대상 | 예측 | 확신도 |
+|---|---|---|
+| S1 (a 나머지 지점) | X2, X4, X5, X10은 지지. X9는 stuck, 불일치 0이지만 중복 가능성이 있어 반증 위험이 있는 지점(40%). X9의 시간 기준은 17.5 s | 지지 60% / 반증 40% |
+| S3 (c X7 순서 가정) | 불일치 0이어서 **반증**(S3은 불일치 ≥ 1을 예측하는 가설). 이유는 reserve가 자연 키(`ON CONFLICT DO NOTHING`)와 tombstone으로 순서에 무관하고, (c)는 새 효과가 없을 때 다음 이벤트를 발행하지 않기 때문. 이 하네스의 X7은 늦은 중복 한 종류만 주입(위 한계) | 반증 70% / 지지 30% |
+| 규칙 1 (a에서 중복, stuck, 불일치 > 0이고 같은 지점의 대안 0) | 성립 0건. 성립 가능한 칸은 X9에서 (a)에 중복이 나오고 (c)가 0인 경우뿐 | 성립 0건 75% |
+| 규칙 2 (대안이 `T_conv` p95를 (a) 대비 50% 이상 줄이고 0건) | 성립 0건. 재시작 2 s와 session 6 s가 있는 대안이 (a) 5 s의 절반(2.5 s 이하)에 도달 불가. X9의 `T_conv`는 정지 10 s가 하한이라 비교 의미 0 | 성립 0건 90% |
+| ADR-0163 결정 4 | 개정 불필요(규칙 1, 2 모두 불성립일 때). 규칙 1이 X9에서 성립하면 그 지점 한정으로 개정 검토 | |
+
+#### (d) X3 stuck 원인 가설과 d2 변형
+
+- 가설 H-d: X3의 (d) stuck(5건/3 run)은 `step_capture`가 provider 효과를 중간 commit할 때 같은 transaction의 inbox 행도 확정되기 때문. kill 뒤 재전달된 capture command는 inbox 중복으로 판정되어 reply 없이 폐기되고 saga의 `CAPTURING` 정체(증거 run 121 행 대조 관측의 일반화)
+- d2 정의: 단계 서비스가 inbox를 먼저 SELECT로 확인(읽기만)하고 inbox 삽입은 최종 효과 기록, reply outbox와 같은 transaction에서 commit(provider 효과 중간 commit과 분리); 오케스트레이터 쪽 inbox는 이미 상태 갱신, outbox와 같은 transaction이라 변경 0건
+- d2 예측
+  - X3: stuck 0/0/0, 불일치 0, 중복 효과 0(`T_conv` p95 ≤ 7 s, (b)(c)의 X3 6.6 s와 같은 범위); (d) 기존 stuck 5건의 원인이 H-d라면 d2에서 0건으로 소멸 예측; d2에서 stuck > 0이면 H-d 기각
+  - X5, X9: (d)와 같은 결과(0/0/0, `T_conv`도 같은 범위). d2가 회귀를 만들면 중복 > 0 또는 stuck > 0으로 드러남
+  - X6(중복 전달) 보호: d2도 중복 효과 0, `dup_skipped` ≥ 8,000(기존 (d) 9,368~9,496). inbox 확인이 SELECT로 바뀌어도 같은 partition 순차 처리라 막아냄
+  - 기존 (d) X3의 중복 4건(rep 2)은 원인 미확인. d2에서 0이면 같은 원인의 이차 증상으로 해석
+- 채택 기준(측정 전 고정): d2의 X3 stuck 0이고, X3, X5, X6, X9 어느 지점에서도 중복 효과 saga가 0일 때만 하네스 (d) 기준 구현을 d2로 바꿈. 하나라도 중복 > 0이면 바꾸지 않고 d2는 결과 표에만 기록
+- 규모: d2 X3, X5, X6, X9 × n=3 = 12 run. 과업 범위(X3, X5, X9)에 X6를 보호 지표로 추가(inbox 변경이 소비자 중복 방어를 깨는지 확인하는 유일한 지점)
+
+#### 실행 계획
+
+- 본 행렬: 지점 X2, X4, X5, X9, X10 × (a)(b)(c)(d) + X7 × (b)(c)(d), n=3 = 69 run; 인자는 이슈 #1245의 명령과 같은 `--reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios X2,X4,X5,X7,X9,X10`. 기존 54 run과 run 폴더, Kafka topic 접두사가 겹치지 않도록 `--idx-base 200`을 더함(결과 JSON 이름은 `idx-pattern-scenario-rep` 형식이라 충돌 0건)
+- d2: `--patterns d2 --scenarios X3,X5,X6,X9 --idx-base 300`
+- 측정 잠금: `measure-lock.sh acquire <tag> 30`을 chunk마다 잡고 chunk 사이 3분 휴식; 시작 전 VM load1 < 4, host load1 < 12를 확인해 두 값을 run마다 기록; 다른 스택과 시간이 겹친 run은 폐기 후 재실행
 
 ## GUI 증거
 
