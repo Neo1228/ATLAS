@@ -229,6 +229,7 @@
 | D-215 | ✓ 결정(가정) | 공개 검색 1초 공유 캐시 allowlist | [ADR-0125](../02-decisions/adr/ADR-0125-public-search-shared-cache.md), [EXP-139](../03-experiments/EXP-139-flash-sale-catalog-read-path.md) [#820](https://github.com/Neo1228/ATLAS/issues/820) |
 | D-218 | ✗ 기각 | 핫 SKU 2,000/s 한계는 재고 행이 아니라 앱 CPU, 버킷·배치와 queue 미채택 | [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-145](../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md), [#803](https://github.com/Neo1228/ATLAS/issues/803) |
 | D-219 | ✓ 결정 | 예약 생성 202와 workflow polling 계약 | [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md), [#963](https://github.com/Neo1228/ATLAS/issues/963) |
+| D-220 | ✓ 결정 | 온라인 마이그레이션 안전성: 직접 lint 채택, Flyway 트랜잭션 밖 실행, NOT VALID/VALIDATE, lock_timeout, V10 전진 수정 | [ADR-0166](../02-decisions/adr/ADR-0166-online-migration-lock-safety.md), [EXP-188](../03-experiments/EXP-188-online-migration-lock-safety.md), [#1233](https://github.com/Neo1228/ATLAS/issues/1233) |
 
 <!-- markdownlint-disable MD033 -->
 
@@ -408,6 +409,7 @@
 | [ADR-0125 — 공개 검색 1초 공유 캐시 채택](../02-decisions/adr/ADR-0125-public-search-shared-cache.md) | 검색 공유 캐시 allowlist, no-store 유지, replica 기각 | D-215 |
 | [ADR-0122 — 핫 SKU 재고 버킷 분할 기각](../02-decisions/adr/ADR-0122-inventory-stock-buckets.md) | 2,000/s 두 팔 기준 미달, 재고 불변식 통과 | D-212, [EXP-141](../03-experiments/EXP-141-hot-sku-bucket-split.md) |
 | [ADR-0129 — 예약 생성 202와 polling 계약](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md) | 202, Location header, terminal 상태, idempotent replay | D-219 |
+| [ADR-0166 — 온라인 마이그레이션 잠금 안전성](../02-decisions/adr/ADR-0166-online-migration-lock-safety.md) | 직접 lint, transactional-lock false, NOT VALID/VALIDATE, V10 전진 수정 | D-220, [EXP-188](../03-experiments/EXP-188-online-migration-lock-safety.md) |
 
 ## 검증 상태
 
