@@ -305,9 +305,11 @@ public class PaymentServiceImpl implements PaymentService {
             // 승인 화면 이탈 여부를 추정하지 않고 provider에 실제 상태를 확인한다. 승인 화면에서
             // 이탈했더라도 capture가 이미 확정됐을 수 있으므로, 조회 없이 void하면 자금 이동을
             // 놓친다.
+            // checkout은 승인 확인까지만 한다. 같은 호출에서 capture하면 원격 재고 claim을 확인하기 전에 돈이 움직인다.
+            // authorize 이후의 claim → capture는 owner 적용(CheckoutPaymentService.reconcile)이 이어 받는다.
             PaymentResponse reconciled = current.getCheckoutId() == null
                     ? reconcile(current.getOrderId(), idempotencyKey + ":get")
-                    : reconcileCheckout(current.getCheckoutId(), idempotencyKey + ":get");
+                    : reconcileCheckoutAuthorization(current.getCheckoutId(), idempotencyKey + ":get");
             if (reconciled.state().isTerminal() || !reconciled.authorizationActive()
                     || reconciled.state() != PaymentState.AUTHORIZATION_PENDING) {
                 return reconciled;
