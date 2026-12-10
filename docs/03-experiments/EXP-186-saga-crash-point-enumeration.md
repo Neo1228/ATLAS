@@ -292,7 +292,7 @@
 - 최초 실행의 `REFUND_SPLIT` 1건: ✓ 결정(가정) 같은 원인
   - 그 실행의 감사 메시지는 호출 경로를 남기지 않아 직접 확인 불가
   - 이전 개정의 재현 시도: 3번 경계 고정 재실행 7회(결과 `OK` 7/7), 클래스 전체 3회와 CI 2회 위반 0건
-  - 시각 의존 호출이라 재현이 안 된 것으로 설명 가능
+  - 호출 시각이 기동 60초·90초로 고정, 재현 0회와 모순 0건
   - 재검토 조건: 수정 뒤 `provider call on replay` 위반이 1건이라도 나오면 이 가정 폐기
 
 ### 발견한 결함: 승인 deadline 뒤 worker의 capture 선행
@@ -370,7 +370,9 @@
   - `k2a-jobs`, `k2b-jobs`(복구 job 수): job이 kill 전에 끝나 선이 평평, 복구 진행 표시 0건
   - `k2a-logs`, `k2b-logs`(Loki 로그 뷰): 실제 로그지만 `PayPalReconciliationWorker`의 Sandbox 거래 불일치 WARN이 화면을 채워 복구 흐름 표시 0건. LogQL에서 그 클래스를 제외하도록 질의 변경(변경 뒤 재실행 0회)
   - `k1-jobs`, `k1-leases`: K1이 의도한 상태(PayPal capture 1건, 앱 `CAPTURE_PENDING`) 도달 0회, 위 "실행하지 못한 부분" 참조
-- Jaeger trace: ✗ 0건. 앱 span 조회가 `Unexpected non-whitespace character after JSON at position 4`로 실패, trace 0건. 재검토 조건: `/api/traces` 응답 본문을 확인해 JSON 경로를 바로잡은 뒤 1회 실행
+- Jaeger trace: ✗ 0건
+  - 앱 span 조회 실패 메시지: `Unexpected non-whitespace character after JSON at position 4`
+  - 재검토 조건: `/api/traces` 응답 본문을 확인해 JSON 경로를 바로잡은 뒤 1회 실행
 
 #### 철회 목록
 
@@ -381,15 +383,15 @@
   - 이번 실행의 사전 확인에서 4개 지표가 시리즈 4, 4, 3, 5건으로 확인
   - 이전 개정의 "첫 질의만 시리즈 생성" 설명은 근거 없는 추정으로 정정
 
-| 철회 이미지 | 당시 패널 질의 | 사유 | sha256(철회 시점) |
-|---|---|---|---|
-| `k1-jobs-recovery-jobs.png` | `atlas_crash_recovery_jobs` | No data(이전 개정이 데이터 있음으로 오기) | `b9d2ee4e56ee1826b84edb92b59d98ce171df9564f06583ed0785f17afabaf66` |
-| `k1-checkouts-checkouts-open.png` | `atlas_crash_checkouts_open` | No data | `b5493a203076597c38ea4ac013fb98d1c41780c1b178a1ced82c0671dcfb5b0b` |
-| `k1-leases-leases-held.png` | `atlas_crash_leases_held` | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
-| `k2a-leases-leases-held.png` | `atlas_crash_leases_held` | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
-| `k2a-restock-restock-intents.png` | `atlas_crash_restock_intents` | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
-| `k2b-leases-leases-held.png` | `atlas_crash_leases_held` | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
-| `k2b-restock-restock-intents.png` | `atlas_crash_restock_intents` | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
+| 철회 이미지(경로, 링크 아님) | 당시 패널 질의 | 원 게시 시간 창(KST) | 사유 | sha256(철회 시점) |
+|---|---|---|---|---|
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-jobs-recovery-jobs.png` | `atlas_crash_recovery_jobs` | 06:07:20~06:07:52 | No data(이전 개정이 데이터 있음으로 오기) | `b9d2ee4e56ee1826b84edb92b59d98ce171df9564f06583ed0785f17afabaf66` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-checkouts-checkouts-open.png` | `atlas_crash_checkouts_open` | 06:07:20~06:07:52 | No data | `b5493a203076597c38ea4ac013fb98d1c41780c1b178a1ced82c0671dcfb5b0b` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-leases-leases-held.png` | `atlas_crash_leases_held` | 06:07:20~06:07:52 | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2a-leases-leases-held.png` | `atlas_crash_leases_held` | 06:08:19~06:10:09 | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2a-restock-restock-intents.png` | `atlas_crash_restock_intents` | 06:08:19~06:10:09 | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2b-leases-leases-held.png` | `atlas_crash_leases_held` | 06:10:28~06:12:19 | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2b-restock-restock-intents.png` | `atlas_crash_restock_intents` | 06:10:28~06:12:19 | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
 
 #### 하네스 정정(이번 실행에서 확인)
 
