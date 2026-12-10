@@ -67,15 +67,15 @@ class DomainAuditEventIntegrationTest {
 
         // 실제 저장소 코드로 정지 조치를 쓰고 롤백하면 로그도 남지 않는다.
         transactions.executeWithoutResult(status -> {
-            suspensions.apply(accountId, AccountSuspensionActionType.SUSPEND, "rolled-back-key", "operator-7",
+            suspensions.recordAction(accountId, AccountSuspensionActionType.SUSPEND, "rolled-back-key", "operator-7",
                     "contains a phone number 010-0000-0000", Instant.parse("2026-11-27T00:00:00Z"));
             status.setRollbackOnly();
         });
         assertThat(auditRows("account", accountId.toString())).isEmpty();
 
-        transactions.executeWithoutResult(status -> suspensions.apply(accountId, AccountSuspensionActionType.SUSPEND,
-                "kept-key", "operator-7", "contains a phone number 010-0000-0000",
-                Instant.parse("2026-11-27T00:00:01Z")));
+        transactions.executeWithoutResult(status -> suspensions.recordAction(accountId,
+                AccountSuspensionActionType.SUSPEND, "kept-key", "operator-7",
+                "contains a phone number 010-0000-0000", Instant.parse("2026-11-27T00:00:01Z")));
 
         List<Map<String, Object>> rows = auditRows("account", accountId.toString());
         assertThat(rows).hasSize(1);

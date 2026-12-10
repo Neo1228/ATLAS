@@ -11,6 +11,7 @@ public final class AccountException extends RuntimeException {
         RESOURCE_NOT_OWNED,
         INVALID_ACTION_TOKEN,
         MFA_CONFLICT,
+        IDEMPOTENCY_CONFLICT,
         INVALID_REQUEST
     }
 
