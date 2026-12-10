@@ -453,10 +453,15 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 ### 증거(Grafana)
 
-- 대시보드 `omig`(online migration), 포트 13190, 패널 1600×720
-- V14 창(05:21:20–05:23:10 KST): 패널 1 `Lock 대기 세션 수` — 05:22:00~05:22:45 동안 대기 세션 2. `mig_lock_waiting_sessions` 표본
-- H4-A1 창(06:11:00–06:19:00 KST): 패널 2 `워크로드 가장 오래 걸린 요청의 나이(30s 최대)` — 06:15:00 무렵 12.7s. 원 지표 `mig_wl_inflight_max_age_ms` 최대 10,050ms
-- 패널 2는 표본이 15s 간격이라 순간값 패널에서 긴 대기 1~2 표본이 사라져 `max_over_time(...[30s])`로 교체(원 지표 값 동일). 이미지 URL과 sha256은 PR 본문에 기록
+- 대시보드 `omig`(online migration), 포트 13190, 패널 1600×720, 창은 데이터 표본의 첫~마지막 시각에 맞춤(빈 구간 0)
+- V14 창(05:22:00–05:22:45 KST): 패널 1 `Lock 대기 세션 수 (표 잠금을 기다리는 질의, 5s 표본)`
+  - 창 전체가 대기 2로 평평한 계단: `product`의 `ACCESS EXCLUSIVE` 45초 동안 2개 질의가 표 잠금을 기다린 값
+  - 같은 구간 V14 exec 46,175ms와 일치, 원 지표 `mig_lock_waiting_sessions`
+- H4-A1 창(06:14:38–06:15:08 KST): 패널 2 `워크로드 최장 대기 (ms, 30s 최대)`
+  - 06:15:00에 12.7s 세로 spike(진행 중 최장 대기), 보조 선 `완료 질의 최대 지연`은 20ms 이하 유지
+  - 차단이 대기 중인 요청에만 쌓이고 완료 요청 지연은 정상이라는 뜻, 측정된 DDL 대기 13.18s와 일치
+  - 원 지표 `mig_wl_inflight_max_age_ms` 최대 10,050ms
+- 패널 2의 첫 선은 표본이 15초 간격이라 순간값 패널에서 10초 대기가 사라져 `max_over_time(...[30s])`로 교체(원 지표 값 동일), 두 번째 선은 원 지표 그대로
 - exporter 계열 `omig_blocked_*` 지표는 V14 구간에 표본 공백(50s)과 값 0을 기록해 증거에서 제외
 
 ### 한계
