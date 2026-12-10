@@ -4,7 +4,7 @@
 - 날짜: 2026-12-10
 - 관련 결정: [ADR-0160](ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0059](ADR-0059-independent-inventory-location-service.md), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md), [ADR-0067](ADR-0067-event-log-kafka-relay.md), [ADR-0075](ADR-0075-keep-payment-in-process.md), [ADR-0098](ADR-0098-paypal-call-bulkhead-opt-in.md)
 - 관련 실험: [EXP-183](../../03-experiments/EXP-183-saga-pattern-and-service-split-study.md)
-- 추적: [Issue #1234](https://github.com/Neo1228/ATLAS/issues/1234)
+- 추적: [Issue #1234](https://github.com/Neo1228/ATLAS/issues/1234), [Issue #1245](https://github.com/Neo1228/ATLAS/issues/1245)
 
 ## 문제
 
@@ -18,7 +18,7 @@
 1. **서비스 분리 구현 0건**: 후보 6개(settlement, notification+audit, catalog search, admission, refund/return, payment) 모두 점수 1, 점수 2 이상 후보 0개, modular monolith 유지
 2. **ADR-0160 결정 4 보강**: 네 조건 중 둘 이상에 더해 C1(데이터 소유권 분리, transaction 공유 0건)을 필요 조건으로 명시. C1 없는 분리는 분산 transaction을 요구해 새 플랫폼 금지 전제와 충돌
 3. **채점 수치 정의를 정본으로 채택**: EXP-183 "채점 rubric"의 m1.1~m4.1과 기준값. 대조군(이미 분리된 inventory-location)이 점수 3을 받아 rubric이 유효함을 확인
-4. **saga 패턴은 (a) DB 오케스트레이션 유지**(변경 근거 0건, 우월 증명 아님). 측정한 지점 X1, X3에서 (a)는 중복, stuck, 불일치 0건이고 `T_conv` p95 최대 5.07 s, (b)(c)(d)는 모두 더 느림. 비동기 경계가 필요해지면 (d) outbox+inbox만 허용하되 효과, inbox, reply outbox를 한 transaction에 넣는 조건과 provider 호출 위치 점검을 선행 조건으로 둠(X3에서 (d)는 stuck 5건). (b)(c)는 X6 중복 전달에서 중복 효과 1,130~1,152건이라 채택 0건. 행렬 54/54 run(전체 123 중 69 범위 밖)과 위 판정의 불일치 0건. 범위 밖 지점(X2, X4, X5, X7, X9, X10)이 (a)에서 중복, stuck, 불일치가 나오면 이 항목을 개정
+4. **saga 패턴은 (a) DB 오케스트레이션 유지, 구현 조건 추가**(변경 근거 0건, 우월 증명 아님). 행렬 123/123 run 실행 뒤 개정(2026-12-10, #1245): 지점 X1~X5, X10에서 (a)의 `T_conv` p95 최대 5.08 s이고 X2, X4, X5에서 (b)(c)(d)의 최대는 6.13 s 이상으로 (a) 대비 50% 이상 단축 0건, X9는 모든 패턴이 10.14~10.47 s(정지 10 s가 하한). 개정 이유: X9(오케스트레이터 DB pause 10 s)에서 Idempotency-Key를 SELECT한 뒤 효과를 실행하는 구 구현이 12 run 중 5 run에서 `notify`(자연 키 없는 효과)를 중복 실행(초과 9건), (b)(c)(d)는 0이라 판정 규칙 1이 성립. 해소: 효과 전에 key를 먼저 점유하는 a2가 9 run에서 0건이라 패턴 교체가 아닌 구현 조건으로 처리. **조건: 단계 서비스는 Idempotency-Key를 효과 실행 전에 점유하고 효과와 같은 transaction에서 결과를 확정**. 비동기 경계가 필요해지면 (d) outbox+inbox만 허용하되 inbox 중복 제거 행을 효과와 reply outbox를 확정하는 같은 transaction의 끝에서 commit하는 조건(d2)을 선행 조건으로 둠; 효과 실행 전에 inbox를 삽입한 구 (d)는 X3에서 stuck 5건, d2는 X3, X5, X6, X9와 회귀 6개 지점 모두 0건. (b)(c)는 X6 중복 전달에서 중복 효과 1,130~1,152건이라 채택 0건. (c)의 순서 가정 S3은 X7 불일치 0건으로 반증(한계: 늦은 중복 한 모양, 역전한 쌍은 미검증).
 5. **재검토 트리거를 수치로 고정**(아래 표). 관측 지표 추가 0건. 트리거 값의 출처는 `scripts/coupling-audit.py` 재실행과 기존 EXP 하네스
 
 ## 채점 결과
@@ -40,7 +40,7 @@
 
 ## saga 패턴 비교 (EXP-183)
 
-측정 범위는 행렬 54/54 run(패턴 (a) base, X1, X3, 패턴 (b)(c)(d) base, X1, X3, X6, X8, n=3, 오염 0)이며 합성 단계 서비스(Python, 단일 노트북, 단일 broker) 위의 상대 비교. 폐기 2 run은 재실행. 지점별 run별 값과 가설 판정은 EXP-183 결과 절
+측정 범위는 행렬 54/54 run(패턴 (a) base, X1, X3, 패턴 (b)(c)(d) base, X1, X3, X6, X8, n=3, 오염 0)과 #1245 재개 69/69 run(X2, X4, X5, X9, X10 × (a)(b)(c)(d), X7 × (b)(c)(d), n=3, 오염 0)이며 합성 단계 서비스(Python, 단일 노트북, 단일 broker) 위의 상대 비교. 폐기 5 run(2 + 3)은 재실행. 지점별 run별 값과 가설 판정은 EXP-183 결과 절
 
 | 항목 | (a) DB 오케스트레이션 | (b) Kafka command/reply 단순 | (c) choreography | (d) outbox+inbox |
 |---|---|---|---|---|
@@ -56,9 +56,10 @@
 | msg/saga | 0 | 7.9 | 4.9 | 7.9 |
 
 - 패턴 변경 판정 규칙 1(a가 위반하고 대안은 0): 성립 0건; 규칙 2(대안의 `T_conv` p95가 50% 이상 짧고 위반 0): 성립 0건, 모든 대안이 (a)보다 느림; 규칙 3(소비자 3개 이상): Kafka producer 1개, topic 1개, `@KafkaListener` 0개라 fanout 1, 불성립
-- 가설: S1, S2 지지, S4(d의 X3 stuck)와 S5(평시 지연 (a)/(b) 0.67)와 S6 엄격 기준(pause 동안 진행 3~7건) 반증, S3(X7)은 범위 밖 결정
-- (d)의 X3 stuck 원인: provider 효과 commit이 같은 transaction의 inbox 삽입을 확정해, kill 뒤 재전송된 command를 inbox가 reply 없이 버림. 증거 run 121에서 inbox 행 있음, payment 행과 reply outbox 없음, provider `CAPTURED calls=1`을 DB 행으로 확인
-- 측정 한계: 지점 6개(X2, X4, X5, X7, X9, X10)는 범위 밖 결정. n=3의 run 사이 분산이 큼(예: (a) X1 `T_conv` p50 5.05/5.02/2.73 s)
+- 가설: S2 지지, S1(X9 중복 5/12 run)과 S3(X7 불일치 0)과 S4(구 (d)의 X3 stuck)와 S5(평시 지연 (a)/(b) 0.67)와 S6 엄격 기준(pause 동안 진행 3~7건) 반증
+- (d)의 X3 stuck 원인: provider 효과 commit이 같은 transaction의 inbox 삽입을 확정해, kill 뒤 재전송된 command를 inbox가 reply 없이 버림. 증거 run 121에서 inbox 행 있음, payment 행과 reply outbox 없음, provider `CAPTURED calls=1`을 DB 행으로 확인; inbox 삽입을 최종 commit으로 옮긴 d2가 같은 인자에서 stuck 0/0/0으로 확인(#1245)
+- (a)의 X9 중복 원인: key를 SELECT한 뒤 효과를 실행하고 효과 transaction에서 INSERT해, lease 만료 경쟁의 동시 호출 둘이 모두 SELECT를 통과(check-then-act). 초과 효과는 `notify` 하나(종류를 기록한 3 run), Jaeger에서 `notify` span 둘이 1.8~5.0 ms 간격(#1245)
+- 측정 한계: n=3의 run 사이 분산이 큼(예: (a) X1 `T_conv` p50 5.05/5.02/2.73 s); X9 중복 비교는 5/12 대 0/9(Fisher 단측 p 0.039)로 방향성 근거; X7은 늦은 중복 한 모양; X10은 호출자 timeout 모델이 패턴마다 다름
 
 ## 재검토 트리거 (수치)
 
@@ -83,6 +84,7 @@
 | catalog search 분리 | cache on에서 `L_c` 0.49, 쌍 2개 p95 비 0.82와 1.09. C1 불성립 |
 | settlement worker 분리 | 공유 transaction 모양 4. 분개는 capture 확정 transaction 안에서 기록 |
 | saga를 Kafka command/reply로 이전 | fanout 1이라 규칙 3 불성립. X1 `T_conv` p95 최대 (a) 5.07 s 대 (b) 12.56 s로 수렴 시간 이득 0건(n=3) |
+| (a)를 (d)로 교체 | X9 중복은 a2(claim-first)로 0/9 해소, `T_conv` p95 최대는 X2, X4, X5에서 (a) 5.08 s 대 (d) 6.90 s이고 평시 statement는 d2가 (a)의 1.70배 |
 | 새 플랫폼(Temporal 등) | 범위 밖 |
 
 ## 결과
@@ -95,6 +97,6 @@
 
 - 단일 노트북 로컬 측정, saga 대안 (b)(c)(d)는 합성 단계 서비스 위의 프로토콜 수준 구현이며 운영 broker 구성이 아님
 - 간섭 측정의 유효 쌍 n 1~2(규칙은 3)
-- saga 행렬 실행 54/123(우선순위 부분집합 54/54, 69 범위 밖), 범위 밖 지점 X2, X4, X5, X7, X9, X10에서의 (a) 거동과 (c)의 순서 가정 S3은 측정 0건
+- saga 행렬 실행 123/123(54 run과 #1245 69 run); 추가로 변형 a2 30 run, d2 33 run, 구 (a) 진단 9 run 실행(증거 run 14 별도)
 - K4의 gate service time, K1, K2, K4, K5, K6의 m3.3은 미측정
 - 이력 43일로 배포 주기 비율의 창이 짧은 한계
