@@ -343,7 +343,7 @@
 ## 시각화
 
 - 도구: pev2 1.25.0(저장소 `explain-visual.sh`의 고정 자산, 로컬 HTML) + Docker Playwright Chromium 1600x720. Grafana 12.1.1 + grafana-image-renderer(저장소 compose와 같은 digest) + Prometheus 2초 scrape + postgres-exporter(커스텀 WAL·대기 질의)
-- pev2 캡처 6장은 10M DB의 중앙값 실행(질의별 warm 5회·cold 5표본), Q3 두 장은 pev2 Plan 탭에 buffers 표시를 켜고 plan 영역만 크롭(0,0)–(1120,360) 후 2배 확대한 2240x720 캡처. 이 plan은 Limit → Index Scan 2개 노드뿐이라 캔버스 여백이 큰 것이 plan 모양 자체이고, buffer 수치는 좌측 buffers 범례와 Raw 탭, EXP 표에 있음
+- pev2 캡처 6장은 10M DB의 중앙값 실행(질의별 warm 5회·cold 5표본), Q3 두 장은 pev2 Plan 탭에 buffers 표시를 켜고 plan 영역만 크롭(0,0)–(1120,360) 후 2배 확대한 2240x720 캡처. 이 plan은 Limit → Index Scan 2개 노드뿐이라 캔버스 여백이 큰 것이 plan 모양 자체이고, buffer 수치는 좌측 buffers 범례와 Raw 탭, EXP 표에 기재
 - Grafana 6장은 Part 2 W-A 동시성 8 cell의 arm A 실행(04:44:57–04:45:58 KST)과 arm B 실행(04:47:38–04:48:39 KST), 각 60초 run의 절대 epoch 창(05:57–06:01 KST 렌더)
 - 각 이미지 아래 한 줄: 무엇을 보면 되는지, run 조건, 결론과의 연결
 
