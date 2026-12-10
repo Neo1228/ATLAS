@@ -26,7 +26,12 @@ with sync_playwright() as p:
     b = p.chromium.launch(args=["--no-sandbox"])
     pg = b.new_page(viewport={"width": 1600, "height": 720})
     pg.goto("file://" + html + "?capture")
-    if tab == "raw":
+    if tab == "buffers":
+        pg.wait_for_selector("text=buffers", timeout=20000)
+        pg.get_by_text("buffers", exact=True).first.click()
+        pg.wait_for_selector("svg", timeout=20000)
+        pg.wait_for_timeout(1800)
+    elif tab == "raw":
         pg.wait_for_selector("text=Raw", timeout=20000)
         pg.get_by_text("Raw", exact=True).first.click()
         pg.wait_for_timeout(1500)

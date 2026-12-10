@@ -343,19 +343,19 @@
 ## 시각화
 
 - 도구: pev2 1.25.0(저장소 `explain-visual.sh`의 고정 자산, 로컬 HTML) + Docker Playwright Chromium 1600x720. Grafana 12.1.1 + grafana-image-renderer(저장소 compose와 같은 digest) + Prometheus 2초 scrape + postgres-exporter(커스텀 WAL·대기 질의)
-- pev2 캡처 6장은 10M DB의 중앙값 실행(질의별 warm 5회·cold 5표본), Q3 두 장은 2-node plan에서 buffer 수를 읽을 수 있도록 Raw 탭을 클릭해 캡처(06:20–06:26 KST)
+- pev2 캡처 6장은 10M DB의 중앙값 실행(질의별 warm 5회·cold 5표본), Q3 두 장은 pev2 Plan 탭에 buffers 표시(Hit/Read 색)를 켜서 캡처(07:1x KST). 이 plan은 Limit → Index Scan 2개 노드뿐이라 캔버스 여백이 큰 것이 plan 모양 자체이고, buffer 수치는 좌측 buffers 범례와 Raw 탭, EXP 표에 있음
 - Grafana 6장은 Part 2 W-A 동시성 8 cell의 arm A 실행(04:44:57–04:45:58 KST)과 arm B 실행(04:47:38–04:48:39 KST), 각 60초 run의 절대 epoch 창(05:57–06:01 KST 렌더)
 - 각 이미지 아래 한 줄: 무엇을 보면 되는지, run 조건, 결론과의 연결
 
-![q3-lim500-warm-buffers](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-warm-buffers.png)
+![q3-lim500-warm-buffers](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3b-warm.png)
 
-- `q3-lim500-warm-buffers.png` — Q3 환불 sweep limit 500, 10M, warm 5회 중앙값(1.95ms), pev2 Raw 탭에서 `Shared Hit Blocks 485`, `Actual Total Time 1.913`을 확인, H-a(485 buffer ≤ 612 상한)의 근거
-  - sha256 `40e7c8c419d4deb37c0dc20a694081ae1a0f61a6b07e378fe7b813297026c21f`, 1600x720
+- `q3b-warm.png` — Q3 환불 sweep limit 500, 10M, warm 5회 중앙값(1.95ms), pev2 Raw 탭에서 `Shared Hit Blocks 485`, `Actual Total Time 1.913`을 확인, H-a(485 buffer ≤ 612 상한)의 근거
+  - sha256 `c9ba2366a814f77333d910aae5ad5a73921c18575bbf1de567c0b16aaeffa415`, 1600x720
 
-![q3-lim500-cold-buffers](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-cold-buffers.png)
+![q3-lim500-cold-buffers](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3b-cold.png)
 
-- `q3-lim500-cold-buffers.png` — Q3 환불 sweep limit 500, 10M, cold 5표본 중앙값(14.94ms), 같은 탭에서 `Shared Read Blocks 485`, `Shared I/O Read Time`을 확인, H-c(cold p50 15ms < 50ms)와 게스트 cold 한계의 근거
-  - sha256 `9ca0fea7e9714a12e67560ed0dbe034b3998e174a3d08e7f6d41a5854b5c61bf`, 1600x720
+- `q3b-cold.png` — Q3 환불 sweep limit 500, 10M, cold 5표본 중앙값(14.94ms), 같은 탭에서 `Shared Read Blocks 485`, `Shared I/O Read Time`을 확인, H-c(cold p50 15ms < 50ms)와 게스트 cold 한계의 근거
+  - sha256 `f005619c6f56ea9fec99df2852a8dcbef87b2a00f19852dfe3da3f527f6f9de0`, 1600x720
 
 ![q2-list100-warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q2-list100-warm.png)
 
