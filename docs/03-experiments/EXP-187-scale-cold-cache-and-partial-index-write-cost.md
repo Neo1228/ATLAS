@@ -1,4 +1,4 @@
-# EXP-183: 규모·cold cache와 V39 쓰기 비용
+# EXP-187: 규모·cold cache와 V39 쓰기 비용
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md), rate `N/A`, VU `1 / 8 / 32`, S/P `-`
 
@@ -415,7 +415,7 @@
 ## 결론
 
 - 고정 질의 4개는 3.3배 규모에서 buffer 1.0–1.58배로 평평(H-a 지지), cold p50 15ms 이하(H-c 지지). 부분 인덱스와 keyset 성질이 10M에서 유지
-- drift scan은 읽는 양이 선형이나 warm 시간은 초선형(H-b1 반증), cold가 warm보다 느리지 않은 회차가 절반(H-b2 반증). 30초 `statement_timeout`까지의 거리가 블록에 따라 5–20초로 줄어 판정 규칙에 따라 키 구간 batch를 적용(ADR-0163)
+- drift scan은 읽는 양이 선형이나 warm 시간은 초선형(H-b1 반증), cold가 warm보다 느리지 않은 회차가 절반(H-b2 반증). 30초 `statement_timeout`까지의 거리가 블록에 따라 5–20초로 줄어 판정 규칙에 따라 키 구간 batch를 적용(ADR-0164)
 - V39 부분 인덱스의 쓰기 비용은 측정된 세 cell에서 TPS −2.6%–+0.3%(A/B 0.974–1.003), WAL B/tx +2.1%–3.7%, p95 A/B 0.927–1.024로 사전 등록 상한(5%, 5·8%, 10%) 안. 유지 결정, W-A 동시성 32와 W-C는 측정 0건으로 기록
 
 ## 재현

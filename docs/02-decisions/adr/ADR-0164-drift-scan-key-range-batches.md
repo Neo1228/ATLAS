@@ -1,9 +1,9 @@
-# ADR-0163: drift scan 키 구간 batch
+# ADR-0164: drift scan 키 구간 batch
 
 - 상태: Accepted
 - 날짜: 2026-12-10
 - 관련 결정: [ADR-0161](ADR-0161-keyset-row-comparison-and-refund-partial-indexes.md), [ADR-0135](ADR-0135-reconciliation-finding-operator-review.md)
-- 근거: [EXP-183](../../03-experiments/EXP-183-scale-cold-cache-and-partial-index-write-cost.md)
+- 근거: [EXP-187](../../03-experiments/EXP-187-scale-cold-cache-and-partial-index-write-cost.md)
 - 추적: [Issue #1231](https://github.com/Neo1228/ATLAS/issues/1231)
 
 ## 문제
