@@ -129,6 +129,23 @@ const leasesHeld = (checkoutId) => Number(sql(`SELECT
   + (SELECT count(*) FROM payment_recovery_job j JOIN payment_attempt a ON a.attempt_id = j.payment_attempt_id
        WHERE a.checkout_id = '${uuid(checkoutId)}' AND j.lease_until > now())`));
 
+const PROM = process.env.PROM_URL || 'http://127.0.0.1:19990';
+
+/** 질의가 from~to 사이에 시계열을 하나라도 돌려주면 캡처한다. 0건이면 캡처하지 않고 로그만 남긴다. */
+async function captureIfHasData(label, panels, exprs, fromMs, toMs) {
+  for (const expr of exprs) {
+    const url = `${PROM}/api/v1/query_range?query=${encodeURIComponent(expr)}&start=${fromMs / 1000}&end=${toMs / 1000}&step=2`;
+    const body = await (await fetch(url)).json();
+    const series = body?.data?.result ?? [];
+    const nonEmpty = series.filter((s) => (s.values ?? []).some(([, v]) => v !== 'NaN'));
+    if (nonEmpty.length === 0) { log('SKIP capture (no data)', label, expr); continue; }
+    capture(label, panels, fromMs, { to: toMs, height: 720 });
+    log('capture', label, 'series', nonEmpty.length);
+    return;
+  }
+  log('SKIP capture (all queries empty)', label);
+}
+
 async function providerCaptures(providerOrderId) {
   const order = await paypalDirect(`/v2/checkout/orders/${encodeURIComponent(providerOrderId)}`);
   const payments = order.purchase_units?.[0]?.payments ?? {};
@@ -191,9 +208,11 @@ async function k1() {
   const abandoned = abandonedClaims(checkoutId);
   log('K1 시간: kill→healthy', times.healthyAtMs - times.killedAtMs, 'ms, healthy→수렴', convergedAtMs - times.healthyAtMs, 'ms, abandoned claim', abandoned);
   await sleep(4000);
-  capture('k1-jobs', [[10, 'recovery-jobs']], scenarioStartMs, { to: Date.now(), height: 720 });
-  capture('k1-leases', [[11, 'leases-held']], times.killedAtMs - 20_000, { to: Date.now(), height: 720 });
-  capture('k1-checkouts', [[13, 'checkouts-open']], times.killedAtMs - 20_000, { to: Date.now(), height: 720 });
+  // 패널은 사전에 Prometheus 질의로 시계열이 있는지 확인하고, 없으면 캡처하지 않는다(No data 이미지를 증거로 남기지 않는다).
+  await captureIfHasData('k1-jobs', [[10, 'db-recovery-jobs'], [14, 'app-recovery-jobs']],
+    ['sum by (status) (atlas_payment_recovery_jobs)'], times.killedAtMs - 20_000, Date.now());
+  await captureIfHasData('k1-rate', [[16, 'recovery-claimed']],
+    ['sum by (outcome) (increase(atlas_payment_recovery_claimed_total[3m]))'], times.killedAtMs - 20_000, Date.now());
   return { scenarioStartMs, ...times, convergedAtMs, abandonedClaims: abandoned, capturedMinor: truthAfter.minor };
 }
 
@@ -249,8 +268,10 @@ async function k2(variant) {
     [BUY_QTY * UNIT_PRICE_WON - EXPECT_A * UNIT_PRICE_WON, 1, 0], [settled.capture - settled.refund, settled.refundJournals, settled.unbalanced]);
   check(`K2${variant}.2`, '수렴한 뒤 lease 가 남지 않는다', 0, leasesHeld(checkoutId));
   log(`K2${variant} 시간: kill→healthy`, times.healthyAtMs - times.killedAtMs, 'ms, healthy→수렴', convergedAtMs - times.healthyAtMs, 'ms');
-  capture(`k2${variant}-restock`, [[12, 'restock-intents']], scenarioStartMs, { to: Date.now(), height: 720 });
-  capture(`k2${variant}-leases`, [[11, 'leases-held']], times.killedAtMs - 20_000, { to: Date.now(), height: 720 });
+  await captureIfHasData(`k2${variant}-age`, [[15, 'recovery-age']],
+    ['sum by (stage) (atlas_order_inventory_recovery_oldest_due_age_seconds)'], times.killedAtMs - 20_000, Date.now());
+  await captureIfHasData(`k2${variant}-rate`, [[17, 'restock-processed']],
+    ['sum by (stage) (increase(atlas_order_inventory_recovery_processed_total[3m]))'], times.killedAtMs - 20_000, Date.now());
   return { scenarioStartMs, ...times, convergedAtMs };
 }
 
