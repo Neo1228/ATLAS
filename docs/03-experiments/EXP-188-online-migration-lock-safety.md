@@ -385,7 +385,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 ### 판정
 
-- 지지 = 방향, 크기, 기전 일치. 기각 = 예측과 반대 또는 기전 불일치. 부분 = 일부 조건만 충족
+- 지지 = 방향, 크기, 기전 일치 / 기각 = 예측과 반대 또는 기전 불일치 / 부분 = 일부 조건만 충족
 
 | 가설 | 판정 | 근거 숫자 |
 |---|---|---|
@@ -441,7 +441,8 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 ### V10 교착과 전진 수정
 
-- 관측: V10은 `settlement_seller_allocation`의 `ACCESS EXCLUSIVE`를 쥔 채 `UPDATE`를 12초 가까이 실행한 뒤 마지막 문장에서 `settlement_entry` 잠금. 앱 원장 트랜잭션은 `settlement_entry` → `settlement_item` → `settlement_seller_allocation` 순서의 `ROW EXCLUSIVE` 보유. 두 순서가 반대라 교착이 결정적
+- 관측: V10은 `settlement_seller_allocation`의 `ACCESS EXCLUSIVE`를 쥔 채 `UPDATE`를 12초 가까이 실행한 뒤 마지막 문장에서 `settlement_entry` 잠금
+- 앱 원장 트랜잭션은 `settlement_entry` → `settlement_item` → `settlement_seller_allocation` 순서의 `ROW EXCLUSIVE` 보유. 두 순서가 반대라 교착이 결정적
 - 재정렬 측정: `settlement_entry` 문장을 맨 앞으로 옮긴 V10 변형은 교착 0건, 12,290ms, 원장 쓰기 12.3s 차단. 순서 변경으로 교착 0건, 차단 시간 동일
 - 이미 적용된 V10은 수정 금지(운영 `flyway_schema_history` 이력과 체크섬). 대신
   - lint `multi-table-lock`이 같은 모양(V2, V10, V19, V25, V33, inventory V3)을 PR 단계에서 경고

@@ -1,4 +1,4 @@
-# ADR-0166: 온라인 마이그레이션 잠금 안전성 — 직접 lint 채택, 트랜잭션 밖 실행, NOT VALID/VALIDATE
+# ADR-0166: 온라인 마이그레이션 잠금 안전성
 
 - 상태: Accepted
 - 날짜: 2026-12-10
@@ -32,15 +32,18 @@
    - lint `mixed-concurrently`가 혼합 파일 차단
 4. **제약은 `NOT VALID` + 별도 마이그레이션의 `VALIDATE`**
    - 측정: `ADD CONSTRAINT CHECK` 281ms/5 op → `NOT VALID` + 다음 트랜잭션 `VALIDATE` 14ms/0 op
-   - 같은 파일(트랜잭션) 안의 `VALIDATE`는 `ACCESS EXCLUSIVE` 연장(151ms, 원본의 54%). 이득 일부 잔존하나 계획에서 제외. lint `validate-same-tx`가 같은 파일 조합을 경고
-   - `SET NOT NULL`은 검증된 `CHECK (col IS NOT NULL)`이 있으면 scan 생략(296ms/5 op → 8ms/0 op). PG18 `ADD CONSTRAINT ... NOT NULL ... NOT VALID`도 7ms/0 op
+   - 같은 파일(트랜잭션) 안의 `VALIDATE`는 `ACCESS EXCLUSIVE` 연장(151ms, 원본의 54%). 이득 일부 잔존하나 계획에서 제외
+   - lint `validate-same-tx`가 같은 파일 조합을 경고
+   - `SET NOT NULL`은 검증된 `CHECK (col IS NOT NULL)`이 있으면 scan 생략(296ms/5 op → 8ms/0 op)
+   - PG18 `ADD CONSTRAINT ... NOT NULL ... NOT VALID`도 7ms/0 op
 5. **`lock_timeout` 가드**
    - DDL은 긴 읽기 뒤에서 13.18s 대기, 그 표의 후속 질의 781건 적체. 세션 `lock_timeout=2s`, 파일 첫 줄 `SET LOCAL lock_timeout`, Flyway `initSql` 모두 1.95~1.98s에 55P03으로 중단, 차단 112건으로 감소
    - 마이그레이션 연결에 `lock_timeout` 설정. `statement_timeout=30000`(앱 URL 기본값)은 46초짜리 V14를 31.9s에 취소해 마이그레이션 영구 실패 — 긴 마이그레이션은 statement_timeout 상향 또는 분할
 6. **V10 교착은 전진 수정만**
    - V10은 `settlement_seller_allocation` 선잠금, `settlement_entry` 후잠금. 앱 원장 트랜잭션 순서(entry → item → allocation)와 반대라 교착이 결정적
    - 재정렬 변형은 교착 0건, 12,290ms(원본 무부하 11.8초와 같은 시간대)
-   - 이미 적용된 V10 수정 금지(이력, 체크섬). 새 파일은 앱 잠금 순서 준수, V10 재실행 상황(신규 환경, 복원)은 부하 정지 창에서 실행. lint `multi-table-lock`이 같은 모양을 경고
+   - 이미 적용된 V10 수정 금지(이력, 체크섬). 새 파일은 앱 잠금 순서 준수, V10 재실행 상황(신규 환경, 복원)은 부하 정지 창에서 실행
+   - lint `multi-table-lock`이 같은 모양을 경고
 
 ## 대안과 trade-off
 
