@@ -519,6 +519,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 - 범위 밖: 지점 X2, X4, X5, X9, X10((a)(b)(c)(d)), X7((b)(c)(d)) × n=3 = 69 run. 이유: 우선순위 부분집합(base, X1, X3, X6, X8)이 판정 규칙 1~3과 가설 S1~S6 중 5개를 결정하고, 나머지 지점은 판정 규칙의 방향을 바꾸기 어렵다고 보고 54 run에서 멈춤(이 판단은 예측이며 측정이 아님)
 - 대안: 부분집합 결과가 판정과 어긋나지 않아 54 run으로 종결. 불일치가 있었다면 해당 지점을 즉시 추가
+- 후속: [#1245](https://github.com/Neo1228/ATLAS/issues/1245)에서 69 run을 실행
 - 재검토 조건: (d)를 채택 후보로 올리거나 (c)의 순서 가정(S3)을 판단해야 할 때. 재개 명령은 `SAGA_RESULTS=$HOME/.cache/atlas-saga-patterns/results python3 load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios X2,X4,X5,X7,X9,X10 --budget-min 22 --evidence`(측정 잠금 안에서)
 - 간섭 측정 무효 run 7개(세션 0건)의 원인 미확인. `run.py`는 무효 run의 k6 꼬리를 결과에 기록하도록 수정되어 있고 이번 재캡처 run 3개는 모두 세션 > 0
 
