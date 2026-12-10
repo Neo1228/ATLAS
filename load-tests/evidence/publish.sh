@@ -6,7 +6,14 @@
 #
 # Works in a throwaway worktree, never touches the caller's checkout, and retries the push when another
 # publisher moved the branch. Creates the branch with its README when it does not exist yet.
-# Env: EVIDENCE_REMOTE (origin), EVIDENCE_BRANCH (evidence).
+#
+# Published names keep their case (only characters outside [A-Za-z0-9._-] become '-'): raw.githubusercontent.com
+# is case-sensitive, so lowercasing here made body URLs written from the local name 404. The exact raw URL of
+# every file is printed, and after the push each URL is requested and must return 200 with the same bytes
+# (retried for up to 60 s because the CDN lags behind the push).
+# Blank captures ("No data", single color) are refused before anything is pushed.
+# Env: EVIDENCE_REMOTE (origin), EVIDENCE_BRANCH (evidence), EVIDENCE_NO_VERIFY=1 (skip the URL check, e.g. offline
+#      or private repo), EVIDENCE_NO_BLANKCHECK=1 (skip the blank check), EVIDENCE_VERIFY_SECONDS (60).
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 ev_need git python3
@@ -20,11 +27,56 @@ branch="${EVIDENCE_BRANCH:-evidence}"
 names=()
 for f in "$@"; do
   [[ -f "$f" ]] || ev_die "no such file: $f"
-  name="$(basename "$f" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._\n-' '-')"
-  case "$name" in *.png|*.gif|*.jpg|*.jpeg|*.webp|*.svg) ;; *) ev_die "images only (png/gif/jpg/webp/svg): $f" ;; esac
+  name="$(basename "$f" | tr -c 'A-Za-z0-9._\n-' '-')"
+  case "$name" in *.png|*.gif|*.jpg|*.jpeg|*.webp|*.svg|*.PNG|*.GIF|*.JPG|*.JPEG|*.WEBP|*.SVG) ;; *) ev_die "images only (png/gif/jpg/webp/svg): $f" ;; esac
   (( $(wc -c <"$f") <= 10485760 )) || ev_die "larger than 10 MiB: $f"
+  lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+  for prev in ${names[@]+"${names[@]}"}; do
+    [[ "$(printf '%s' "$prev" | tr '[:upper:]' '[:lower:]')" != "$lower" ]] || ev_die "two files map to the same name (case-insensitive): $prev, $name"
+  done
   names+=("$name")
 done
+
+# Refuse blank captures before anything is pushed. The full local checker (.omp/scripts/evidence-check.py, untracked
+# harness) runs when present; the fallback below only catches "No data"/single-color images and needs Pillow.
+checker=""
+for c in "${EVIDENCE_CHECK:-}" "$EV_REPO_ROOT/.omp/scripts/evidence-check.py"; do
+  [[ -n "$c" && -f "$c" ]] && { checker="$c"; break; }
+done
+if [[ "${EVIDENCE_NO_BLANKCHECK:-0}" != 1 ]]; then
+  if [[ -n "$checker" ]]; then
+    python3 "$checker" "$pr" --files "$@" >&2 || ev_die "evidence-check.py rejected the images (fix the captures, do not publish)"
+  else
+    python3 - "$@" <<'PY' || ev_die "blank capture refused"
+import sys
+try:
+    from PIL import Image, ImageChops
+except ImportError:
+    print("publish.sh: Pillow missing, blank-image check skipped", file=sys.stderr); sys.exit(0)
+bad = 0
+for p in sys.argv[1:]:
+    if p.lower().endswith((".svg", ".gif")):
+        continue
+    try:
+        im = Image.open(p).convert("RGB")
+    except Exception as e:
+        print(f"publish.sh: cannot open {p}: {e}", file=sys.stderr); bad += 1; continue
+    w, h = im.size
+    bg = max(im.getcolors(w * h), key=lambda c: c[0])[1]          # most common color = background
+    mask = ImageChops.difference(im, Image.new("RGB", im.size, bg)).convert("L").point(lambda v: 255 if v > 24 else 0)
+    ink = mask.histogram()[255] / (w * h)
+    if ink < 0.004:
+        print(f"publish.sh: {p}: blank image (ink {ink:.2%})", file=sys.stderr); bad += 1; continue
+    body = mask.crop((2, int(h * 0.09), w - 2, h - 2)).getbbox()  # below the panel title row
+    if ink < 0.012 and body:
+        bw = (body[2] - body[0]) / w; bh = (body[3] - body[1]) / h
+        cx = (body[0] + body[2]) / 2 / w; cy = (body[1] + body[3]) / 2 / h + 0.09
+        if bw < 0.12 and bh < 0.08 and 0.35 < cx < 0.65 and 0.3 < cy < 0.7:
+            print(f'publish.sh: {p}: Grafana "No data" panel (only a title and a small centered label)', file=sys.stderr); bad += 1
+sys.exit(1 if bad else 0)
+PY
+  fi
+fi
 
 git_root="$(git -C "$EV_REPO_ROOT" rev-parse --show-toplevel)"
 slug="$(git -C "$git_root" remote get-url "$remote" | sed -E 's#^(git@[^:]+:|https?://[^/]+/)##; s#\.git$##')"
@@ -85,6 +137,31 @@ else
   done
 fi
 
+urls=()
 for name in "${names[@]}"; do
-  printf '![%s](https://raw.githubusercontent.com/%s/%s/pr-%s/%s)\n' "${name%.*}" "$slug" "$branch" "$pr" "$name"
+  url="https://raw.githubusercontent.com/$slug/$branch/pr-$pr/$name"
+  urls+=("$url")
+  printf '![%s](%s)\n' "${name%.*}" "$url"
 done
+
+# The URLs above are exactly what a PR body must contain. Prove each one is served (case-exact, same bytes).
+if [[ "${EVIDENCE_NO_VERIFY:-0}" != 1 ]]; then
+  ev_need curl
+  limit="${EVIDENCE_VERIFY_SECONDS:-60}"
+  i=0
+  for f in "$@"; do
+    url="${urls[$i]}"; i=$((i + 1))
+    want="$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$f")"
+    start=$SECONDS; got=""; code=000
+    while :; do
+      code="$(curl -sS -L -o "$wt/.verify" -w '%{http_code}' --max-time 30 "$url" 2>/dev/null || echo 000)"
+      if [[ "$code" == 200 ]]; then
+        got="$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$wt/.verify")"
+        [[ "$got" == "$want" ]] && break
+      fi
+      (( SECONDS - start < limit )) || ev_die "published URL not served as pushed after ${limit}s (HTTP $code${got:+, sha256 $got != $want}): $url"
+      sleep 3
+    done
+    echo "verified HTTP 200 sha256 $want $url" >&2
+  done
+fi
