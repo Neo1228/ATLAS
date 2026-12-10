@@ -349,62 +349,62 @@
 
 ![q3-lim500-warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-warm.png)
 
-- `q3-lim500-warm.png` — Q3 환불 sweep limit 500 · 10M · warm 5회 중앙값(1.95ms) · pev2 Raw 탭에서 `Shared Hit Blocks 485`, `Actual Total Time 1.913`을 확인 · H-a(485 buffer ≤ 612 상한)의 근거
+- `q3-lim500-warm.png` — Q3 환불 sweep limit 500, 10M, warm 5회 중앙값(1.95ms), pev2 Raw 탭에서 `Shared Hit Blocks 485`, `Actual Total Time 1.913`을 확인, H-a(485 buffer ≤ 612 상한)의 근거
   - sha256 `40e7c8c419d4deb37c0dc20a694081ae1a0f61a6b07e378fe7b813297026c21f`, 1600x720
 
 ![q3-lim500-cold](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-cold.png)
 
-- `q3-lim500-cold.png` — Q3 환불 sweep limit 500 · 10M · cold 5표본 중앙값(14.94ms) · 같은 탭에서 `Shared Read Blocks 485`, `Shared I/O Read Time`을 확인 · H-c(cold p50 15ms < 50ms)와 게스트 cold 한계의 근거
+- `q3-lim500-cold.png` — Q3 환불 sweep limit 500, 10M, cold 5표본 중앙값(14.94ms), 같은 탭에서 `Shared Read Blocks 485`, `Shared I/O Read Time`을 확인, H-c(cold p50 15ms < 50ms)와 게스트 cold 한계의 근거
   - sha256 `9ca0fea7e9714a12e67560ed0dbe034b3998e174a3d08e7f6d41a5854b5c61bf`, 1600x720
 
 ![q2-list100-warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q2-list100-warm.png)
 
-- `q2-list100-warm.png` — Q2 claim 보상 대기 목록 limit 100 · 10M · warm 5회 중앙값(0.64ms, 849 buffer) · Limit → Nested Loop의 `purchase_order_checkout_seller_unique`를 확인 · H-a(Q2 849 ≤ 1,500)
+- `q2-list100-warm.png` — Q2 claim 보상 대기 목록 limit 100, 10M, warm 5회 중앙값(0.64ms, 849 buffer), Limit → Nested Loop의 `purchase_order_checkout_seller_unique`를 확인, H-a(Q2 849 ≤ 1,500)
   - sha256 `db97b834a54251a4feebd9b18e9aba0b61c90e72ef6fa4eea350e6a4f585cef4`, 1600x720
 
 ![q2-list100-cold](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q2-list100-cold.png)
 
-- `q2-list100-cold.png` — Q2 claim 보상 대기 목록 · 10M · cold 5표본 중앙값(0.95ms, read 13 + hit 836) · 방문 page가 13개뿐임을 확인 · H-c
+- `q2-list100-cold.png` — Q2 claim 보상 대기 목록, 10M, cold 5표본 중앙값(0.95ms, read 13 + hit 836), 방문 page가 13개뿐임을 확인, H-c
   - sha256 `45041207a69075d2f7d4c464ff26815a67a560866611d777dbe786454cc6b262`, 1600x720
 
 ![d-drift-warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/d-drift-warm.png)
 
-- `d-drift-warm.png` — drift scan 단일 문장 · 10M · warm 반복 블록 5회 중앙값(10.86s, 562,547 buffer) · Append 아래 세 Hash Join과 hash batch를 확인 · H-b1 반증(읽기 3.37배, 시간 6.4배)
+- `d-drift-warm.png` — drift scan 단일 문장, 10M, warm 반복 블록 5회 중앙값(10.86s, 562,547 buffer), Append 아래 세 Hash Join과 hash batch를 확인, H-b1 반증(읽기 3.37배, 시간 6.4배)
   - sha256 `559bcd4637f7b404b5213b321a4e23bd4eecf27cb2af3b191d99e37a1767aaa2`, 1600x720
 
 ![d-drift-cold](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/d-drift-cold.png)
 
-- `d-drift-cold.png` — drift scan 단일 문장 · 10M · cold 5표본 중앙값(14.73s, read 538,532) · I/O read 시간이 대부분임을 확인 · H-b2 반증(cold/warm 1.36배)
+- `d-drift-cold.png` — drift scan 단일 문장, 10M, cold 5표본 중앙값(14.73s, read 538,532), I/O read 시간이 대부분임을 확인, H-b2 반증(cold/warm 1.36배)
   - sha256 `2e1d00686388891b2f38a0900b023e85b145c8acfaf6c779bffad32910d11b4e`, 1600x720
 
 ![wa-c8-armA-tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armA-tps.png)
 
-- `wa-c8-armA-tps.png` — W-A 일반 환불 · 10M · V39 인덱스 있음 · 동시성 8 · 60초 run(04:44:57–04:45:58 KST) · 커밋/s 3.0–5.5k · arm A TPS 3,912의 시계열 근거
+- `wa-c8-armA-tps.png` — W-A 일반 환불, 10M, V39 인덱스 있음, 동시성 8, 60초 run(04:44:57–04:45:58 KST), 커밋/s 3.0–5.5k, arm A TPS 3,912의 시계열 근거
   - sha256 `bff907b719c12d719f07e05fc4507d43491586e679dcc272bd5338562a287816`, 1600x720
 
 ![wa-c8-armB-tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armB-tps.png)
 
-- `wa-c8-armB-tps.png` — W-A 일반 환불 · 동시성 8 · V39 인덱스 제거 · 60초 run(04:47:38–04:48:39 KST) · arm B TPS 3,946 · A/B 0.991의 짝
+- `wa-c8-armB-tps.png` — W-A 일반 환불, 동시성 8, V39 인덱스 제거, 60초 run(04:47:38–04:48:39 KST), arm B TPS 3,946, A/B 0.991의 짝
   - sha256 `52c8b57bd53c82da2688c0030a2c7fef8059c6f0ee1ffa0e5a86bd4817d8384a`, 1600x720
 
 ![wa-c8-armA-wal](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armA-wal.png)
 
-- `wa-c8-armA-wal.png` — W-A 일반 환불 · 동시성 8 · arm A · 같은 run의 WAL 생성률 · H-w2(WAL 18,821 B/tx)의 근거
+- `wa-c8-armA-wal.png` — W-A 일반 환불, 동시성 8, arm A, 같은 run의 WAL 생성률, H-w2(WAL 18,821 B/tx)의 근거
   - sha256 `3751742e56ebae8d7a003d4667690cd279c49c75db4e050418c77cb328df30cb`, 1600x720
 
 ![wa-c8-armB-wal](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armB-wal.png)
 
-- `wa-c8-armB-wal.png` — W-A 일반 환불 · 동시성 8 · arm B · 같은 run의 WAL 생성률(18,433 B/tx) · A/B 1.021
+- `wa-c8-armB-wal.png` — W-A 일반 환불, 동시성 8, arm B, 같은 run의 WAL 생성률(18,433 B/tx), A/B 1.021
   - sha256 `a973dc0821ea7d96e1fb8e3a4a271fc2fa4ee0c6e9a103a6d17e72ef48f6a993`, 1600x720
 
 ![wa-c8-armA-waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armA-waits.png)
 
-- `wa-c8-armA-waits.png` — W-A 일반 환불 · 동시성 8 · arm A · wait event type별 active backend · Lock/IO 대기가 지배적이지 않음을 확인
+- `wa-c8-armA-waits.png` — W-A 일반 환불, 동시성 8, arm A, wait event type별 active backend, Lock/IO 대기가 지배적이지 않음을 확인
   - sha256 `17278ea16bd3d683b16f207a5d1bd095d2bde4626daff23175ab197a7975ac5a`, 1600x720
 
 ![wa-c8-armB-waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armB-waits.png)
 
-- `wa-c8-armB-waits.png` — W-A 일반 환불 · 동시성 8 · arm B · wait event type별 active backend · 팔 사이 대기 구성 차이가 작음을 확인
+- `wa-c8-armB-waits.png` — W-A 일반 환불, 동시성 8, arm B, wait event type별 active backend, 팔 사이 대기 구성 차이가 작음을 확인
   - sha256 `248f8ec2a8440b6792e3bb0f17f1fd5204920662563aa8366f6f69ba9aa8ee19`, 1600x720
 
 ## 한계
@@ -423,7 +423,7 @@
 - `./gradlew :atlas-application:test --tests com.atlas.payment.PaymentRecoveryIntegrationTest --tests com.atlas.ModuleBoundaryTest`: 20 tests, 실패 0건(`.omp/scripts/fullcheck.sh` 태그 `scale1231`)
 - 새 테스트 `driftScanInKeyRangeBatchesFindsTheSameDriftsAsOneBigBatch`는 `findDrifts(int)`가 없는 변경 전 코드에서 컴파일 실패(동작 실패가 아님). batch 경계 비교(batch 1,000 대 2)가 검증 대상
 - 문서 검사: `doc-style.py` 통과, `markdownlint-cli2` 0 issues, korean-noun-style `check.py` 오류 0건
-- 측정 run 수: Part 1 warm은 3M·10M 각 12 case × (버림 1 + 5) = 72 실행, cold는 각 8 case × 5표본 = 40(3M 폐기 1), 10M drift 반복 블록 5, A1 5+5, A2 warm 5 pass·cold 5 pass. Part 2는 3 cell × (warm-up 1 + 10 run) = 33 run(폐기 0)
+- 측정 run 수: Part 1 warm은 3M과 10M 각 12 case × (버림 1 + 5) = 72 실행, cold는 각 8 case × 5표본 = 40(3M 폐기 1), 10M drift 반복 블록 5, A1 5+5, A2 warm 5 pass·cold 5 pass. Part 2는 3 cell × (warm-up 1 + 10 run) = 33 run(폐기 0)
 - 원자료(plan JSON, pgbench 로그, TSV)는 저장소 밖 보관(`experiment-artifacts.md`)
 
 ## 결론
