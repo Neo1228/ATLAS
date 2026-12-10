@@ -65,7 +65,7 @@ class FlywayConcurrentMigrationIntegrationTest {
                             "application.yml 에 spring.flyway.postgresql.transactional-lock 이 없다");
                 }
             }
-            return "false".equals(String.valueOf(value));
+            return Boolean.parseBoolean(String.valueOf(value));
         }
     }
 }
