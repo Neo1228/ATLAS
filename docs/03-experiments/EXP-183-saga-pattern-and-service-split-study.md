@@ -1,7 +1,7 @@
 # EXP-183: saga 패턴 비교와 서비스 분리 후보 채점
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 200/s 고정 도착; checkout 2.78 sessions/s + search 30 rps`, VU `saga worker 8; k6 max 50`, S/P `S2/P2`
-- 상태: 채점과 간섭 측정 완료, saga 행렬은 실행 0/123(smoke 2 run만 보존). 범위는 결과 절
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 100/s 고정 도착 12s; checkout 2.78 sessions/s + search 30 rps`, VU `saga worker 8; checkout k6 fixed 6; search 8`, S/P `S2/P2`
+- 상태: 채점, 간섭 측정, saga 우선순위 부분집합 54/54 run 완료(전체 123 중 69는 범위 밖 결정). 범위는 결과 절
 - 날짜: 2026-12-10
 - 관련: [#1234](https://github.com/Neo1228/ATLAS/issues/1234), [ADR-0160](../02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0059](../02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0075](../02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-108](EXP-108-dependency-slowness-thread-saturation.md), [EXP-137](EXP-137-statement-parallel-query-vs-writes.md), [EXP-160](EXP-160-location-cell-isolation.md), [EXP-161](EXP-161-catalog-search-redis-cache.md), [EXP-177](EXP-177-split-location-remote-e2e.md), [EXP-182](EXP-182-post-shipment-split-location-return-e2e.md)
 
@@ -38,10 +38,10 @@
 | 항목 | 값 |
 |---|---|
 | 프로필 | S2/P2: saga 비교는 합성 단계 서비스, 간섭 측정은 실제 앱 |
-| rate | saga 하네스 200 saga/s 고정 도착 30s; 간섭 측정 checkout 2.78 sessions/s(EXP-016 비율) + 검색 30 rps(P3, EXP-161) |
+| rate | saga 하네스 100 saga/s 고정 도착 12s(D6, 200/s는 Python 서비스 포화 위험으로 하향); 간섭 측정 checkout 2.78 sessions/s(EXP-016 비율) + 검색 30 rps(P3, EXP-161) |
 | VU/thread | saga worker 8; k6 pre-allocated 20 / max 50; 앱 Tomcat 40 threads, Hikari 10 |
-| duration | saga 하네스 run당 60s(주입 포함); 간섭 run당 60s |
-| dataset | saga 하네스 saga 수 run당 6,000(200/s×30s); 간섭 측정 100k product(D2)와 200 seller |
+| duration | saga 하네스 run당 부하 12s + 수렴 대기(약 25s); 간섭 run당 60s |
+| dataset | saga 하네스 saga 수 run당 약 1,200(100/s×12s); 간섭 측정 100k product(D2)와 200 seller |
 | 공식 | ADR-0160 `L=λ×W`, `K=λ×fanout`, `B=ceil(peak_λ/measured_λ_per_instance×S)`; 수렴 시간 `T_conv=terminal_ts−kill_ts` |
 | 판정 | 아래 "채점 rubric"과 "판정 규칙" |
 | 한계 | 단일 노트북, n=3, saga 대안 (b)(c)(d)는 합성 단계 서비스 위의 프로토콜 수준 구현 |
@@ -263,7 +263,7 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 
 ## 조건 변경 기록 (측정 중)
 
-위 표는 고치지 않고 변경은 이 절에 시각과 이유를 추가, 아래 변경은 모두 간섭 측정 run과 saga 행렬 run보다 먼저 기록(결합 계측 일부는 실행 완료)
+위 표는 고치지 않고 변경은 이 절에 시각과 이유를 추가, 아래 변경은 모두 간섭 측정 run과 saga 행렬 run보다 먼저 기록(결합 계측 일부는 실행 완료). D9 이후는 행렬과 간섭 run 뒤에 추가한 항목(시각 표기)
 
 | ID | 시각 | 변경 | 이유 | 판정에 미치는 영향 |
 |---|---|---|---|---|
@@ -275,6 +275,9 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 | D6 | 02:28 KST | saga 하네스: 단계 서비스에 자연 키 없는 4단계 NOTIFY(카운터 증가)를 추가. 관측 지표 `T_conv`의 시계는 같은 VM(runner 컨테이너)의 `time.time()`. 부하는 100 saga/s × 12s(run당 1,200건), 주입은 부하 시작 4s 뒤. Kafka consumer `session.timeout.ms=6000`, `heartbeat.interval.ms=2000`. (a)의 Idempotency-Key 테이블이 inbox 역할 | 등록한 3개 단계(예약, capture, ledger)는 모두 자연 키라 inbox 유무가 결과에 미반영. 200/s는 Python 서비스 프로세스 포화 위험이 있어 smoke에서 확인한 100/s로 하향. consumer 기본 `session.timeout.ms` 45s는 수렴 시간을 broker 설정이 결정 | S1~S6 판정 기준 불변. 중복 효과 지표가 NOTIFY에 대해서만 패턴을 가름 |
 | D7 | 02:28 KST | 한 saga 지점 X1은 패턴마다 소유 role이 다름: (a)(b)(d) 오케스트레이터, (c) order 서비스의 relay. X4: (a)(b)(d) 오케스트레이터, (c) payment 서비스 | choreography에는 오케스트레이터 부재 | 0건 |
 | D8 | 2026-12-10 02:32 KST | 간섭 측정의 보호 흐름: `buyer-checkout.js` 대신 `load-tests/interference/checkout-session.js`(카트 담기 2회, checkout, 취소). 지표는 세션 지연 p50/p95/p99와 checkout POST 지연 | smoke에서 `buyer-checkout.js`가 buyer당 두 번째 세션부터 409(미결제 checkout slot 규칙)라 반복 측정 불가. 세션 끝 취소가 slot을 반환하고 예약·보상 경로를 같이 지남 | 판정 기준 불변(보호 흐름의 p95 상승) |
+| D9 | 2026-12-10 10:00 KST | saga 행렬 폐기 2 run(`045-d-X3-2`, `046-c-X6-1`)을 같은 인자로 재실행. 이유: 측정 잠금 없이 뜬 다른 에이전트의 idem GUI 스택과 시간이 겹침(09:46 KST 전후). `run.py`는 주입 전에 run이 끝나 `kill_ts`가 빈 파일일 때 실패하던 결함도 수정(`007-c-X3-3`) | 오염 run을 표에 넣지 않는다는 위생 규칙 | 판정에 쓰는 표는 폐기 2 run의 재실행값으로 교체. 폐기 값은 `results-discarded`에 보존 |
+| D10 | 2026-12-10 10:38 KST | GUI 증거 도구를 질문에 맞춰 추가: compose profile `evidence`에 Kafka UI(`provectuslabs/kafka-ui:v0.7.2`)와 Jaeger(`jaegertracing/jaeger:2.23.0`)를 추가하고 `saga.py`에 `OTLP_URL`이 있을 때만 단계 span을 보내는 코드를 추가. 증거 run은 행렬과 별도 15 run(`--idx-base 100 --evidence --trace`, n=1, trace 전송 켜짐)으로 실행해 행렬 54 run에 섞지 않음 | 중복 전달·메시지는 Kafka topic에서, 단계 사이 gap은 trace waterfall에서 봐야 보임. 행렬 run은 `OTLP_URL`이 비어 있어 코드 경로가 동일 | 행렬 결과 불변. 증거 run의 지연은 trace 전송 때문에 행렬보다 느릴 수 있어 표에 넣지 않고 GUI 증거 절에만 사용 |
+| D11 | 2026-12-10 11:00 KST | 간섭 GUI 패널 3개를 같은 팔로 다시 실행(`--arms A1x,A0c,A2`, rep 1, n=1 각각)해 창 가장자리 빈 구간을 없앰. 앱·DB를 새로 만든 run이라 위 간섭 결과 표(18 run)에 합치지 않음. checkout 패널은 p95 한 계열만 남김 | 기존 패널은 Prometheus 데이터가 내려간 스택에서 렌더링되어 창에 최대 약 20 s의 빈 가장자리가 있었음 | 간섭 판정 불변 |
 
 ## 결과
 
@@ -374,10 +377,11 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 |---|---:|---|---|---|
 | (ii) A0c→A2 권장 | 2 | 0.82, 1.09 | -15.0, +6.7 | 불성립 |
 | (i) A0→A1 기본 | 1 | 1.15 | +11.0 | 불성립. 검색 오류율 0.39는 load shedding이 검색을 쳐낸 값 |
-| 무보호 A0x→A1x | 1 | 21.91 | +1,520.3 | 성립(n=1, 오류+drop 69.5%p 증가) |
+| 무보호 A0x→A1x | 1 | 21.91 | +1,520.3 | 성립(n=1, 오류+drop 69.5%p 증가, 재캡처 A1x 199 ms로 미재현) |
 
 - m2.2 규칙은 쌍 n=3 중앙값이지만 유효 쌍은 권장 구성 2, 기본 1, 무보호 1(방향 일관, 판정 후보 K3가 C1에서 먼저 탈락하므로 결정 불변, n 부족은 한계에 기록)
-- 해석: 검색 30 rps는 checkout을 느리게 함(무보호 21.9배). 기존 레버 둘(load shedding, catalog cache)이 각각 그 증상을 제거하므로 분리 근거 아님
+- 해석: 검색 30 rps는 무보호 구성에서 checkout을 느리게 했음(21.9배, n=1). 기존 레버 둘(load shedding, catalog cache)이 각각 그 증상을 제거하므로 분리 근거 아님
+- 재현성: GUI 재캡처 run(D11)의 무보호 A1x는 세션 p95 199 ms, 오류 0으로 위 1,593 ms를 재현하지 못함(GUI 증거 절). 무보호 21.9배는 n=1이고 재현 0이라 낮은 확신, C2 판정(권장 구성 쌍)에는 영향 없음
 - DB 자원 편중(`docker stats` 시점 값): A1 postgres CPU 502~936%, A2 3.3~8.2%, A0 3.3~7.6%. 검색 cache off의 DB 코어 사용 5~9개, cache on은 0.1개 미만
 - m3.3(JVM 표본, 사전 등록 정의): catalog 점유 A1 10.5~15.9%, 검색 요청 점유 82~100% → `ρ_c` 0.13~0.19로 기준 3 미달. DB CPU 편중은 사전 등록 m3.3 정의 밖이므로 판정 입력 0건
 - K1, K2, K4, K5, K6의 m3.3은 `checkout-only` 흐름에 해당 경로가 없어 미측정이므로 C3 불인정
@@ -429,71 +433,133 @@ CrashPointEnumeration 결과가 병합되어 있으면 해당 문서의 지점�
 | P6 | K4, K5 C1 불성립 | 일치 |
 | P7 | 구현 후보 0개, H_alt(K3 권장 구성 점수 2 이상) 기각 | 일치 |
 
-### saga 패턴 비교 결과 (행렬 미실행, smoke 2 run)
+### saga 패턴 비교 결과 (행렬 54/54 run 실행)
 
-- 계획 123 run(패턴 4 × 지점 × n=3) 중 실행한 행렬 run 0개. 측정 잠금(`measure-lock.sh`)을 호스트의 다른 측정이 05:48 KST까지 점유해 획득 실패
-- 보존된 원자료: smoke 2 run(n=1, 판정 규칙의 n=3 미달). 이전 세션이 보고한 (b)(c)(d) X1과 X6 smoke는 원자료가 보존되지 않아 `local-only(에이전트 보고)`로만 표기
-- 우선순위 부분집합(base, X1, X3, X6, X8 × (a)~(d) × n=3, 54 run)을 저장소 밖 구동 스크립트로 잠금 대기열에 올려 둠. 결과가 나오면 같은 PR에 추가 push(이 문서의 표만 교체)
+- 계획 우선순위 부분집합: (a)는 base, X1, X3, (b)(c)(d)는 base, X1, X3, X6, X8, 칸 18개 × n=3 = 54 run. 전체 계획 123 run 중 54 실행, 69 범위 밖(아래 "범위 밖 결정")
+- 실행 54/54, 순서 무작위(`--seed 183`), 합성 saga 100/s × 12 s(run당 약 1,200건), 주입은 부하 시작 4 s 뒤, 오염 run 0개. 원자료는 저장소 밖 `~/.cache/atlas-saga-patterns/results`
+- 폐기 2 run: `045-d-X3-2`(09:43:14 KST 시작)와 `046-c-X6-1`(09:45:34 KST 시작)은 측정 잠금 없이 뜬 다른 에이전트의 idem GUI 스택(09:46 KST 전후)과 시간이 겹쳐 폐기(`results-discarded`로 이동, 표 제외). 같은 인자로 재실행(09:52:03~10:00:18 KST 시작)해 54/54를 채움
+- 부하 공변량: 행렬 전체의 시작 VM load1 최대 3.88, 시작 host load1 최대 11.21(`040-c-X1-1`, 게이트 host 12 미만이라 오염 0으로 집계). 재실행 구간(`045`~`054`)의 시작 VM load1 1.18~3.88, host load1 4.0~8.3
+- 한계: run 1회가 약 25 s(합성 saga 1,200건)이고 p95는 run 안의 분위수. run 사이 분산이 커서(예: (a) X1 `T_conv` p50 5.05/5.02/2.73) n=3 값을 모두 적음. 단일 노트북, 단일 broker, Python 합성 서비스(JVM 아님)라 절대 시간이 아니라 패턴 사이 상대 비교용
 
-| 패턴 | 지점 | n | stuck | 불일치 | 중복 효과 saga | `T_conv` p50 s | statement/saga | msg/saga | bytes/saga | 출처 |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| (a) | X1 | 1 | 0 | 0 | 0 | 5.03 | 30.2 | 0 | 0 | 보존 smoke `001-a-X1-1` |
-| (d) | X1 | 1 | 0 | 0 | 0 | 6.21 | 40.9 | 6.78 | 417.6 | 보존 smoke `002-d-X1-1` |
-| (b)(c)(d) | X1 | 1 | - | - | - | 6.2~8.8 | - | - | - | local-only(에이전트 보고) |
-| (b)(c) | X6 | 1 | - | - | 142~143 | - | - | - | - | local-only(에이전트 보고) |
-| (d) | X6 | 1 | - | - | 0 | - | - | - | - | local-only(에이전트 보고) |
+지점별 결과(run별 값은 rep 1/2/3 순서, `T_conv`는 주입 시각에 비종료였던 saga의 종료까지 시간, `-`는 값 없음)
 
-- statement 비 (d)/(a) = 40.9/30.2 = 1.36. 이 값은 X1 run의 값이며 평시 base 측정이 아님
-- 중복 효과 142~143건은 자연 키 없는 NOTIFY 단계의 카운터 증가(D6). (b)(c)는 소비자 중복 방어가 없어 2회 전달이 그대로 효과가 되고 (d)의 inbox가 차단한 값으로 보고
+| 패턴 | 지점 | run | stuck(run별) | 불일치 | 중복 효과 saga(run별) | 초과 효과(run별) | `T_conv` p50 s(run별) | `T_conv` p95 s(run별) | 주입 후 마지막 종료 s(최대) | 주입 시 in-flight(run별) |
+|---|---|---:|---|---|---|---|---|---|---|---|
+| (a) | X1 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 5.05/5.02/2.73 | 5.05/5.07/5.04 | 11.72 | 6/9/58 |
+| (a) | X3 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | -/4.10/4.18 | -/4.18/4.19 | 9.54 | 0/7/8 |
+| (b) | X1 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 12.00/10.35/6.16 | 12.06/12.38/12.56 | 12.56 | 10/13/12 |
+| (b) | X3 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 6.61/6.59/6.64 | 6.62/6.60/6.65 | 12.80 | 13/18/13 |
+| (b) | X6 | 3 | 0/0/0 | 0/0/0 | 1144/1152/1130 | 1144/1152/1130 | -/-/- | -/-/- | - | 0/0/0 |
+| (b) | X8 | 3 | 0/0/0 | 0/0/0 | 2/2/0 | 4/4/0 | 26.89/0.07/27.03 | 32.42/27.68/27.13 | 38.96 | 14/10/14 |
+| (c) | X1 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 5.99/6.03/6.14 | 6.14/6.09/6.26 | 9.50 | 57/36/34 |
+| (c) | X3 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 6.61/6.58/6.61 | 6.62/6.61/6.63 | 13.18 | 39/37/35 |
+| (c) | X6 | 3 | 0/0/0 | 0/0/0 | 1140/1147/1136 | 1140/1147/1136 | -/-/- | -/-/- | - | 0/0/0 |
+| (c) | X8 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 26.39/27.56/26.41 | 26.55/27.88/26.58 | 34.09 | 30/36/35 |
+| (d) | X1 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 6.40/6.46/6.33 | 6.46/6.53/6.38 | 12.83 | 25/24/25 |
+| (d) | X3 | 3 | 2/2/1 | 0/0/0 | 0/4/0 | 0/4/0 | 6.64/6.20/2.69 | 6.66/6.30/6.20 | 12.75 | 29/29/26 |
+| (d) | X6 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | -/-/- | -/-/- | - | 0/0/0 |
+| (d) | X8 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 26.25/26.54/26.99 | 27.33/26.74/27.04 | 33.43 | 33/23/41 |
+
+- `-`: X6는 주입 시각이 없어(중복 전달은 상시) `T_conv` 정의 불가. `(a) X3` rep 1은 주입 시점 in-flight saga가 0개
+- 주입 시점 in-flight 수가 run마다 달라 같은 지점의 `T_conv` p50이 run 사이에서 다름. (a) X1 rep 3(in-flight 58)의 p50 2.73 s는 lease 만료(5 s)까지 남은 시간이 짧은 saga가 많은 run
+- 중복 효과는 모두 자연 키 없는 NOTIFY 단계의 카운터 증가(D6). X6에서 (b)(c)는 소비자 중복 방어가 없어 1,130~1,152건, (d)는 inbox가 막아 0건(`dup_skipped` 9,368~9,496). (a)는 broker 미사용이라 해당 없음
+- (b) X8 중복 2 saga(rep 1, 2)는 broker pause 뒤 sweeper 재전송(`resend` 1,315~1,518)이 겹친 NOTIFY 중복
+- (b)(c) X3의 provider 재호출은 `provider_replayed` 1~3건이고 멱등 키가 같은 응답을 재생해 capture 효과 중복 0
+
+평시(base) 지연, 처리량, 비용
+
+| 패턴 | run | 완료(run별) | 지연 p50 s(run별) | p95 s(run별) | p99 s | 처리량 saga/s | statement/saga | tx/saga | msg/saga | bytes/saga |
+|---|---:|---|---|---|---|---|---|---|---|---|
+| (a) | 3 | 1196/1198/1198 | 0.096/0.088/0.090 | 0.137/0.116/0.117 | 0.141 | 99.4 | 25.8 | 11.2 | 0.0 | 0 |
+| (b) | 3 | 1197/1198/1197 | 0.135/0.143/0.132 | 1.536/1.527/1.573 | 2.040 | 98.7 | 20.3 | 9.6 | 7.9 | 483 |
+| (c) | 3 | 1195/1195/1195 | 0.255/0.171/0.179 | 2.115/2.144/2.275 | 2.662 | 98.6 | 21.0 | 9.4 | 4.9 | 327 |
+| (d) | 3 | 1196/1196/1196 | 0.305/0.306/0.439 | 1.809/1.781/1.945 | 2.259 | 97.5 | 39.8 | 13.3 | 7.9 | 484 |
+
+- msg/saga, bytes/saga는 producer가 보낸 Kafka 메시지와 value bytes를 saga 수로 나눈 값, (a)는 broker 미사용. `K = λ × fanout`에 λ = 100/s를 대입하면 (b) 약 790 msg/s, (c) 약 490 msg/s, (d) 약 790 msg/s
+- statement/saga 비: (d)/(a) = 39.8/25.8 = 1.54, (b)/(a) = 0.79, (c)/(a) = 0.81. 파티션 수식 `ceil(bytes/s ÷ 목표)`는 합성 하네스에 목표 처리량 입력이 없어 계산하지 않음
+
+#### X3의 (d) stuck 원인 (증거 run 121로 확인)
+
+- 같은 지점을 다시 실행한 `121-d-X3-1`에서 비종료 saga 2개를 DB 행으로 대조: payment 서비스 `inbox`에 `<saga>:capture`가 있고, `payment` 행과 payment 쪽 outbox reply가 없고, provider(`provider_capture`)는 `CAPTURED calls=1`
+- 원인(코드 읽기와 위 행 대조): `step_capture`가 provider 효과를 먼저 commit하는데(X3 지점) 이 commit이 같은 transaction의 inbox 삽입도 확정한다. kill 뒤 orchestrator가 재전송한 capture command는 inbox가 중복으로 보고 reply 없이 버려 saga가 `CAPTURING`에 머문다
+- 의미: inbox 중복 제거는 "효과와 reply outbox를 같은 transaction에 넣는다"는 조건 아래에서만 성립. 이 하네스의 (d)는 provider commit이 그 조건을 깨 stuck 5건(3 run 합)이 나옴. 설계 결함이 아니라 provider를 먼저 확정해야 하는 단계의 모델링 결과이고, 실제 구현이 provider 호출을 transaction 밖에 두면 같은 위험이 생김
 
 ### 가설 판정
 
 | 가설 | 관측 | 판정 |
 |---|---|---|
-| S1 (a) 전 지점 중복, stuck, 불일치 0, `T_conv` p95 ≤ 9.5 s | X1 1 run만 0, 0, 0, 5.03 s | 미측정(n=1, 나머지 지점 0 run) |
-| S2 (b) X1 stuck, `T_conv` p50 ≥ 10 s | 보고값 6.2~8.8 s(원자료 미보존) | 미측정(원자료 없음) |
-| S3 (c) X7 불일치 1건 이상 | X7 0 run | 미측정(범위 밖 결정) |
-| S4 (d) 전 지점 0건, statement 1.4배 이상 | X1 1 run에서 1.36배, 0건 | 미측정(X1 외 지점 0 run) |
-| S5 평시 지연 (a) ≤ 0.5배 | base 0 run | 미측정 |
-| S6 X8 (a) 영향 0, 나머지 복구 뒤 수렴 | X8 0 run | 미측정 |
-
-- 위 6개는 사전 등록 반증 기준의 측정이 0건 또는 n=1이므로 지지 판정 0건, 반증 판정 0건
+| S1 (a) 전 지점 중복, stuck, 불일치 0, `T_conv` p95 ≤ 9.5 s | X1, X3 모두 0, 0, 0. `T_conv` p95 최대 5.07 s(X1), 4.19 s(X3) | ✓ 지지(측정한 X1, X3 한정. X2, X4, X5, X9, X10은 범위 밖 결정) |
+| S2 (b) X1 stuck 발생 또는 `T_conv` p50 ≥ 10 s | stuck 0(120 s 기준), `T_conv` p50 12.00/10.35/6.16 s, p95 최대 12.56 s | ✓ 지지(중앙값 10.35 s ≥ 10 s이고 반증 조건의 "p50 < 10 s"가 성립하지 않음. 3 run 중 rep 3은 6.16 s) |
+| S3 (c) X7 불일치 1건 이상 | X7 0 run | 범위 밖 결정: 이유 X7이 우선순위 부분집합 밖, 대안 코드 읽기(`aggregate_version` 필터 부재)만 가능, 재검토 조건 (c)를 채택 후보로 올릴 때 |
+| S4 (d) 전 지점 중복, stuck, 불일치 0이고 평시 statement ≥ 1.4배 | X1, X6, X8은 0, 0, 0. X3는 stuck 5(2/2/1), 중복 4(rep 2). statement 비 1.54 | ✗ 반증(X3 stuck). 1.4배 이상은 지지 |
+| S5 평시 지연 p50 (a) ≤ (b), (c), (d)의 0.5배 | p50 (a) 0.090, (b) 0.135, (c) 0.179, (d) 0.306 s(run 중앙값). 비 0.67, 0.50, 0.29 | ✗ 반증((a)/(b) 0.67 > 0.5, (a)/(c)는 0.503) |
+| S6 X8에서 (a) 영향 0, (b)(c)(d)는 20 s 동안 진행 0건이고 복구 뒤 전부 수렴 | (b)(c)(d) 9/9 run stuck 0. 증거 run에서 pause 20 s 동안 종료 3(b), 7(c), 6(d)건(총 약 1,200건의 0.6% 이하), 재개 뒤 마지막 종료 +33.2(b), +33.0(c), +46.6(d) s | ✗ 엄격 기준 반증(20 s 동안 진행 3~7건). 복구 뒤 수렴은 지지. (a)는 broker 미사용이라 X8 해당 없음(정의상 영향 0) |
 
 ### 패턴 변경 판정 규칙 적용
 
 | 규칙 | 적용 | 결과 |
 |---|---|---|
-| 1 (a)에서 중복, stuck, 불일치 > 0이고 대안은 0 | X1 (a)는 0건. 나머지 지점 0 run | 성립 근거 0건 |
-| 2 대안이 `T_conv` p95를 50% 이상 줄이면서 0건 | X1에서 (d) 6.21 s는 (a) 5.03 s보다 느림 | 성립 0건(n=1) |
+| 1 (a)에서 중복, stuck, 불일치 > 0이고 같은 지점에서 대안 0 | (a)는 X1, X3에서 0건 | 성립 0건 |
+| 2 대안이 `T_conv` p95를 (a) 대비 50% 이상 줄이면서 0건 | X1 p95 최대: (a) 5.07, (b) 12.56, (c) 6.26, (d) 6.53 s. X3: (a) 4.19, (b) 6.65, (c) 6.63, (d) 6.66 s. 모든 대안이 (a)보다 느림 | 성립 0건 |
 | 3 소비자 fanout 3개 이상으로 `K=λ×fanout`이 DB polling 비용 초과 | 코드의 Kafka 사용: topic 1개(`atlas.order-inventory.events`, `application.yml:459`), `@KafkaListener` 0개, producer 1개 | fanout 1이라 불성립. `K = λ × 1` |
 
-- 판정: 기본값 (a) 유지. 규칙 1과 2는 측정 범위가 좁아 변경 근거 0건은 약한 증거
-- SPOF 분석(코드와 기존 EXP로 읽은 값, 이 연구의 측정 아님)
+- 판정: 기본값 (a) 유지(변경 근거 0건). 측정 범위 밖 지점이 있으므로 (a)의 우월 증명은 아님
+- 대안의 소비자 중복 방어: (b)(c)는 X6에서 중복 효과 1,130~1,152건, (d)는 0건이지만 X3에서 stuck. 비동기 경계가 필요해지면 (d)를 쓰되 효과, inbox, reply outbox를 한 transaction에 넣는 조건과 provider 호출 위치 점검이 선행 조건
+- SPOF 분석(코드와 기존 EXP에서 읽은 값 + 이번 X8 측정)
 
 | 장애 | (a) DB 오케스트레이션 | (b)(c)(d) Kafka 기반 |
 |---|---|---|
-| Kafka broker | 영향 0(saga 경로에 broker 없음, relay는 opt-in. EXP-155 pause 20 s 후 DB event 2,000 / distinct 2,000 / lost 0) | 진행 중단. (d)는 outbox 행이 남아 복구 뒤 재개, (b)는 commit과 produce 사이 유실을 sweeper가 재전송, (c)는 서비스별 relay 의존 |
+| Kafka broker | 영향 0(saga 경로에 broker 없음, relay는 opt-in. EXP-155 pause 20 s 후 DB event 2,000 / distinct 2,000 / lost 0) | X8 측정: pause 20 s 동안 진행 3~7건, 복구 뒤 stuck 0, `T_conv` p50 26.4~26.9 s, p95 최대 (b) 32.4, (c) 27.9, (d) 27.3 s |
 | Redis | saga 영향 0. admission gate는 `fail-open` 명시 때만 통과(ADR-0066), catalog cache는 miss fallback, load shedding global budget은 정책 명시(ADR-0159) | 동일 |
 | 오케스트레이터 DB | 전체 중단(X9 0 run) | 오케스트레이터 중단, (c)는 서비스별 DB라 일부 단계는 계속 |
 | 상시 구성 요소 수 | 오케스트레이터 worker 1 | broker, relay, sweeper, 오케스트레이터 + (d)는 양쪽 outbox relay |
 
-### 미실행 항목과 재개
+### 범위 밖 결정과 재개 (saga 행렬 69 run)
 
-- saga 행렬: 실행 0/123 (우선순위 부분집합 54 run 대기). 재개 명령은 `SAGA_RESULTS=$HOME/.cache/atlas-saga-patterns/results python3 load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios base,X1,X3,X6,X8 --budget-min 22 --evidence`(측정 잠금 안에서)
-- 재개 조건: 측정 잠금 획득. 재개하면 이 절과 ADR-0163의 saga 표만 갱신
-- GUI: 아래 "GUI 증거" 절. saga 수렴 패널은 행렬 결과가 없어 N/A
-- 간섭 측정 무효 run 7개(세션 0건)의 원인 미확인, `run.py`에 진단 기록 추가
+- 범위 밖: 지점 X2, X4, X5, X9, X10((a)(b)(c)(d)), X7((b)(c)(d)) × n=3 = 69 run. 이유: 우선순위 부분집합(base, X1, X3, X6, X8)이 판정 규칙 1~3과 가설 S1~S6 중 5개를 결정하고, 나머지 지점은 판정 규칙의 방향을 바꾸기 어렵다고 보고 54 run에서 멈춤(이 판단은 예측이며 측정이 아님)
+- 대안: 부분집합 결과가 판정과 어긋나지 않아 54 run으로 닫음. 어긋났다면 해당 지점을 즉시 추가
+- 재검토 조건: (d)를 채택 후보로 올리거나 (c)의 순서 가정(S3)을 판단해야 할 때. 재개 명령은 `SAGA_RESULTS=$HOME/.cache/atlas-saga-patterns/results python3 load-tests/saga-patterns/run.py run --reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios X2,X4,X5,X7,X9,X10 --budget-min 22 --evidence`(측정 잠금 안에서)
+- 간섭 측정 무효 run 7개(세션 0건)의 원인 미확인. `run.py`는 무효 run의 k6 꼬리를 결과에 기록하도록 수정되어 있고 이번 재캡처 run 3개는 모두 세션 > 0
 
 ## GUI 증거
 
-실제 Grafana 패널(공식 grafana-image-renderer, 1600x720), 간섭 측정 rep 1의 checkout 서버 측 p95(15 s rate). 데이터 출처는 같은 run의 Prometheus이며 시간 범위는 run 시작과 종료 epoch ms로 고정. 창 가장자리에 최대 약 20 s의 빈 구간이 있음(k6 setup과 앱 지표 첫 표본 차이)
+공통 조건: 모든 화면은 실제 도구 화면(Grafana 12.1.1 + grafana-image-renderer, Kafka UI v0.7.2, Jaeger 2.23.0)이며 HTML에 직접 그린 그래프나 표는 0건. 스택은 `load-tests/saga-patterns/compose.yaml`의 profile `evidence`. 시계열 창은 첫·마지막 표본에 맞추고 PNG를 열어 빈 plot과 No data가 없음을 확인. Grafana는 1600x720, Kafka UI와 Jaeger는 viewport 1600x720(캡처 2000x900, 배율 1.25). 증거 run은 행렬 54 run과 별도의 15 run(n=1, trace 전송 켜짐)이며 지연 값은 행렬 표를 쓴다(D10)
 
-| 팔 | 구간(KST, 2026-12-10) | 파일 | sha256 |
-|---|---|---|---|
-| A1x 무보호 + 검색 30 rps | 03:14:15~03:15:56 | [A1x](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a1x-checkout-p95.png) | `b16c2a9407843d92c702cc9e861934794a9c291e53671d40c825635754c28047` |
-| A0c 권장 구성 기준선 | 03:18:45~03:19:54 | [A0c](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a0c-checkout-p95.png) | `8ec217aa02d22c77f556bfc078c055d746859f1d9452b60fe99b6bc0e7a16acc` |
-| A2 권장 구성 + 검색 30 rps | 03:19:54~03:21:35 | [A2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-checkout-p95.png) | `bbbe3f8ccfc8361238bbd1065db06fc6c1c253733b8b7de76b500c92836e87db` |
+도구를 고른 이유: 수렴 시간과 in-flight는 하네스 결과가 DB 행이라 Grafana의 PostgreSQL 데이터소스로, 중복 전달과 메시지 수는 Kafka topic을 직접 봐야 하므로 Kafka UI, 단계 사이 gap과 재시도는 trace waterfall이 가장 직접적이라 Jaeger를 profile `evidence`에 추가(D10)
 
-- A1x: checkout POST p95 최대 1.3 s, A2: 36 ms 이하(표의 세션 p95 1,593 ms 대 69.7 ms는 k6 측 값, 이 패널은 서버 측 POST 값이라 수치 상이)
-- 제외한 패널: 검색 p95 패널은 req/s를 같은 축에 섞어 단위가 틀려 게시 제외(dashboard는 분리해 수정, 스택이 내려가 재렌더링 0회), A0, A0x는 run 앞쪽 빈 구간이 길어 제외. A1(default) rep 1은 세션 0건 무효 run
-- saga 수렴 패널과 Jaeger trace: 행렬과 위치 장애 e2e 실행 0회라 N/A
+### saga 수렴, 중복, 단계 gap
+
+| 화면 | 볼 것 | 조건 | 시간 창 | 파일 | sha256 |
+|---|---|---|---|---|---|
+| Grafana X1 in-flight | kill 직후 in-flight saga가 0으로 돌아오는 시점. (c) 약 +9.5 s, (a) +10.5 s(최대 250건), (b) +13 s, (d) +15.5 s(최대 약 730건) | 증거 run 105(a), 107(b), 112(c), 108(d), n=1, 100/s x 12 s, 주입은 부하 시작 4 s 뒤, trace 켜짐, 시작 VM load1 1.18~1.84, host 3.6~5.2 | 주입 -4~+16 s, 0.5 s 간격 41점(가상 시간축 2026-01-01 00:00:56~00:01:16 UTC, t=0은 00:01:00). 실제 run 시작 KST 10:40:25~10:46:20 | [exp183-saga-x1-inflight.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-saga-x1-inflight.png) | `da6868e4f54331313b367de529b79a768d844dac9342419db6636695747c73ac` |
+| Grafana X8 in-flight | broker pause 20 s 동안 in-flight가 거의 변하지 않는 평탄 구간(+8~+26 s)과 재개 뒤 소진. (b)(c) +33 s, (d) +47 s에 0 | 증거 run 110(b), 114(c), 106(d), n=1, pause 20 s, 시작 VM load1 0.85~1.91, host 3.6~6.3 | 주입 -4~+56 s, 0.5 s 간격. 가상 시간축 00:00:56~00:01:56 UTC(t=0 00:01:00). run 시작 KST 10:40:50~10:47:09 | [exp183-saga-x8-inflight.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-saga-x8-inflight.png) | `4406f613789e907e7cee5f15d62260943bcabc4d6e3cfd07d5285819a47e173e` |
+| Grafana X1 T_conv 막대 | 패턴별 `T_conv` p50(run 3개 중앙값)과 p95(run 3개 최대): (a) 5.02/5.07, (b) 10.3/12.6, (c) 6.03/6.26, (d) 6.40/6.53 s | 행렬 `evidence_result` 표(X1 9 run), 시간 축 없음 | 행렬 실행 KST 09:17:57~10:00:18 | [exp183-saga-x1-tconv.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-saga-x1-tconv.png) | `5941767266b192ecfc2489c7bc87a0f32a24922930db86c3cbe12f91e8f00a67` |
+| Grafana X3 T_conv 막대 | (a) 4.14/4.19, (b) 6.61/6.65, (c) 6.61/6.63, (d) 6.20/6.66 s | 행렬 X3 12 run(`(a) rep 1`은 in-flight 0이라 값 없음) | 행렬 실행 KST 09:17:57~10:00:18 | [exp183-saga-x3-tconv.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-saga-x3-tconv.png) | `f11f04a86d344b8da86fff54a04e68d5f945d8ef9f40c7d3eb157e6abe03c8f8` |
+| Grafana X8 T_conv 막대 | broker pause 20 s에서 (b) 26.9/32.4, (c) 26.4/27.9, (d) 26.5/27.3 s. 20 s pause에 6 s 안팎이 더 붙음 | 행렬 X8 9 run, (a)는 broker 미사용 | 행렬 실행 KST 09:17:57~10:00:18 | [exp183-saga-x8-tconv.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-saga-x8-tconv.png) | `f2d326e85b84e5e6259d4793176ac102006fb399ee89abae99a15929110721a6` |
+| Grafana X6 중복 효과 막대 | 2회 전달(X6)에서 (b) 1,142, (c) 1,141, (d) 0건. 평균은 run 3개 | 행렬 X6 9 run, 중복 효과는 NOTIFY 카운터(D6) | 행렬 실행 KST 09:17:57~10:00:18 | [exp183-saga-x6-duplicate-effects.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-saga-x6-duplicate-effects.png) | `27f821963b3309a4cea21d50013552702d62329b53283c901a2957b71bff01f1` |
+| Grafana X3 stuck 막대 | provider capture 직후 kill 뒤 120 s에도 끝나지 않은 saga: (a)(b)(c) 0, (d) 5(run 3개 합) | 행렬 X3 12 run | 행렬 실행 KST 09:17:57~10:00:18 | [exp183-saga-x3-stuck.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-saga-x3-stuck.png) | `aa9a865db62dd442ced7e183fe36950c34ad750e9483cdbeecc38e817d62d715` |
+| Jaeger (b) X1 가장 느린 saga | saga 생성 뒤 약 9.9 s 동안 단계 span 0건(command 유실, sweeper 대기), reserve가 약 9.9 s에, capture, post, notify가 약 12.7~12.8 s에 몰림 | 증거 run 107(b X1), trace `f7f39d5a3891cd6d1e87e0e19841677e`(saga `e818349779ef4af5a694defae7052b45`, 12.82 s, COMPLETED). 단계 span은 harness가 OTLP/HTTP로 전송, trace id는 saga id의 md5 | trace 시작 KST 10:41:54.588, 길이 12.8 s | [exp183-jaeger-b-x1-slowest-saga.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-jaeger-b-x1-slowest-saga.png) | `1f460ad61473914078988cdc100725eef40e6a624c66918271efacdd59438042` |
+| Jaeger (d) X3 stuck saga | `reserve` 446 us 뒤 `capture` span이 없고 root `saga`가 2.2분 열린 채 남음. `capture`는 kill된 process 안에서 끝나지 않아 span이 전송되지 않음(실패한 단계의 span은 이 harness에서 안 보임) | 증거 run 121(d X3), trace `ca2a250bd5d875ec03dd63227c906c65`(saga `d8aa4110596642269cb53a05c4d64e98`, CAPTURING). root 길이는 `evidence` 수집 시각(약 2.2분)까지 | trace 시작 KST 10:48:20.933 | [exp183-jaeger-d-x3-stuck-saga.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-jaeger-d-x3-stuck-saga.png) | `0ea7f04039f57a1f46145e44311bb1b4565b7744f2067304a0463d5484d80092` |
+| Kafka UI topic 목록 | `cmd.ledger` topic의 메시지 수: X6(2회 전달) run `r103`(d) 2,268, `r109`(b) 2,302가 같은 패턴의 비 X6 run(`r101` 1,138, `r107` 1,149, `r106` 1,128)의 약 2배 | Kafka UI v0.7.2(profile `evidence`), topic 이름의 `r<번호>`는 run 번호(증거 run 101~121), 목록은 주입 뒤 보존된 topic | 조회 시각 KST 10:52 전후(run 종료 뒤 topic 보존) | [exp183-kafkaui-cmd-ledger-topics.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-kafkaui-cmd-ledger-topics.png) | `12d6b43d3153a4917432115913038ab4368da5556699d2de30b62bbc692a67e7` |
+| Kafka UI 메시지(b X6) | `r109.cmd.ledger` partition 0의 offset 0~9: 같은 key(saga id)가 연속 offset 두 개씩 중복. (b)는 소비자 중복 방어가 없어 NOTIFY 효과가 중복으로 반영(1,151건) | 증거 run 109(b X6), Seek Type Offset 0, partition 0, 최대 500건 표시 | 메시지 timestamp KST 10:42:46 | [exp183-kafkaui-b-x6-cmd-ledger-messages.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-kafkaui-b-x6-cmd-ledger-messages.png) | `53609c131350dd8308494fe2adde3e9928b44458d504fabdc4d27ac6aeadaf72` |
+
+- 가상 시간축: 시계열 패널의 x축 시각 라벨은 주입 시각을 2026-01-01 00:01:00 UTC에 맞춘 값이라 실제 시각이 아님(여러 run을 t=0에 정렬하기 위함)
+- Jaeger (b) trace는 root(saga 전체 구간)와 단계 span 4개, 단계 span은 서비스 4개(location, payment, ledger, notify)의 프로세스 안에서 전송. 한계: process가 kill되면 그 단계의 span이 전송되지 않음, 재전송으로 중복 건너뜀(inbox)이 된 호출은 span이 없음
+- Kafka UI의 consumer lag는 주입 뒤 run이 끝나서 0이라 증거로 쓰지 않음
+
+### 간섭 측정 rep 1 (Grafana + Prometheus)
+
+checkout 서버 측 POST p95(15 s rate), 팔별 별도 run(D11). 데이터 출처는 같은 run의 Prometheus이며 창은 쿼리가 값을 낸 첫·마지막 표본(5 s 간격)
+
+| 화면 | 볼 것 | 조건 | 시간 창 | 파일 | sha256 |
+|---|---|---|---|---|---|
+| Grafana A1x checkout p95 | 무보호(load shedding 끔, cache 끔)에서 검색 30 rps를 얹은 checkout POST p95. 21~119 ms에서 움직이고 10:59:15~20에 최대 약 119 ms | `nosched` 구성, 팔 A1x rep 1, checkout k6 고정 6 VU 60 s + 검색 30 rps 100 s, 시작 VM load1 1.0, host 3.2. 같은 run의 세션 p95 199 ms, 오류 0, drop 0 | KST 10:58:38~11:00:08(앞 약 10 s는 측정 제외 warm-up 구간). 5 s 간격 19점 | [exp183-interference-rep1-a1x-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a1x-checkout-p95.png) | `d129e3a843c83a10261e2e367a88ea5b4e7a7a0d95d9d702df4f8b71f5e0d756` |
+| Grafana A2 checkout p95 | 권장 구성(load shedding 켜짐, cache 켜짐)에서 검색 30 rps를 얹은 checkout POST p95. 첫 표본 42.8 ms에서 내려와 21~27 ms에 머묾 | `recommended` 구성, 팔 A2 rep 1, 시작 VM load1 3.87, host 6.6. 세션 p95 72.7 ms, 오류 0, drop 0 | KST 11:01:01~11:02:26(앞 약 10 s는 warm-up). 5 s 간격 18점 | [exp183-interference-rep1-a2-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-checkout-p95.png) | `2e060bb9a2bf6b2c3b748def0f257b3ff9f9112b6b526cd2f9828110a453d9a9` |
+| Grafana A0c checkout p95 | 권장 구성 기준선(검색 없음)의 checkout POST p95. 22~26 ms | `recommended` 구성, 팔 A0c rep 1, 시작 VM load1 1.24, host 3.6. 세션 p95 72.0 ms, 오류 0, drop 0 | KST 11:03:08~11:04:08. 5 s 간격 13점 | [exp183-interference-rep1-a0c-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a0c-checkout-p95.png) | `42cade50b1024db151919aa237a41dab97e678b1b9dcb19a6ac2885436a39db5` |
+| Grafana A1x 검색 p95 | cache 끈 검색의 p95가 1.29~1.54 s로 높게 유지(검색 단독 지연) | A1x와 같은 run. 검색 오류율 0.0007 | KST 10:58:53~11:00:33. 5 s 간격 21점 | [exp183-interference-rep1-a1x-search-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a1x-search-p95.png) | `a3f84f941767526698d53f2ea8e6ccc9a41a5d24774e3d521dca413a96e94b23` |
+| Grafana A2 검색 p95 | cache 켠 검색 p95: 첫 표본 약 1.0 s(cache 채우기) 뒤 6~17 ms | A2와 같은 run. 검색 오류율 0.0087 | KST 11:01:16~11:03:01. 5 s 간격 22점 | [exp183-interference-rep1-a2-search-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-search-p95.png) | `60b4353d5f25474233cea9d92f08d399eec1b6e042cc11c2dd9fd109165427f8` |
+
+- 같은 팔을 새 스택으로 1회씩 다시 실행한 run(D11). 데이터 출처는 같은 run의 Prometheus이며 앱·DB를 새로 만들어 위 표의 18 run과 합치지 않음. 시작 VM load1 1.0~3.87, host 3.2~6.6으로 게이트(VM 4, host 12) 미만, 오염 0
+- 이 재캡처 A1x는 세션 p95 199 ms, 오류 0이라 앞선 A1x run(1,593 ms, 오류 113/164 세션)을 재현하지 못함. 같은 구성·시드에서 run 사이 변동이 큼. 기준선 A0x가 이 재캡처에 없어 비율은 계산하지 않았고 "무보호 21.9배"는 재현 n=1 중 0으로 낮은 확신으로 취급. C2 판정은 권장 구성 쌍이라 결정에는 영향 없음
+- 권장 구성 쌍 재캡처: A0c 72.0 ms → A2 72.7 ms, 비 1.01, 차 +0.7 ms(기존 쌍 0.82, 1.09와 같은 범위, m2.2 불성립 방향 유지)
+- 제외한 화면: A0, A0x, A1(default)은 이번 재캡처에 포함하지 않음(기준선 부족은 위 한계)

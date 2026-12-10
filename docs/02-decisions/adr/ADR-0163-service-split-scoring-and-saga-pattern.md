@@ -18,7 +18,7 @@
 1. **서비스 분리 구현 0건**: 후보 6개(settlement, notification+audit, catalog search, admission, refund/return, payment) 모두 점수 1, 점수 2 이상 후보 0개, modular monolith 유지
 2. **ADR-0160 결정 4 보강**: 네 조건 중 둘 이상에 더해 C1(데이터 소유권 분리, transaction 공유 0건)을 필요 조건으로 명시. C1 없는 분리는 분산 transaction을 요구해 새 플랫폼 금지 전제와 충돌
 3. **채점 수치 정의를 정본으로 채택**: EXP-183 "채점 rubric"의 m1.1~m4.1과 기준값. 대조군(이미 분리된 inventory-location)이 점수 3을 받아 rubric이 유효함을 확인
-4. **saga 패턴은 (a) DB 오케스트레이션 유지**(변경 근거 0건, 우월 증명 아님). 비동기 경계가 필요해지면 소비자 중복 방어가 있는 (d) outbox+inbox만 허용. (b)(c)는 소비자 중복 방어가 설계에 없으므로 채택 0건. 행렬 재측정(123 run 중 54 run 부분집합)이 위 판정과 어긋나면 이 항목을 개정
+4. **saga 패턴은 (a) DB 오케스트레이션 유지**(변경 근거 0건, 우월 증명 아님). 측정한 지점 X1, X3에서 (a)는 중복·stuck·불일치 0, `T_conv` p95 최대 5.07 s이고 (b)(c)(d)는 모두 더 느림. 비동기 경계가 필요해지면 (d) outbox+inbox만 허용하되 효과·inbox·reply outbox를 한 transaction에 넣는 조건과 provider 호출 위치 점검을 선행 조건으로 둠(X3에서 (d)는 stuck 5건). (b)(c)는 X6 중복 전달에서 중복 효과 1,130~1,152건이라 채택 0건. 행렬 54/54 run(전체 123 중 69 범위 밖)이 위 판정과 어긋나지 않음. 범위 밖 지점(X2, X4, X5, X7, X9, X10)이 (a)에서 중복·stuck·불일치를 내면 이 항목을 개정
 5. **재검토 트리거를 수치로 고정**(아래 표). 관측 지표 추가 0건. 트리거 값의 출처는 `scripts/coupling-audit.py` 재실행과 기존 EXP 하네스
 
 ## 채점 결과
@@ -40,18 +40,25 @@
 
 ## saga 패턴 비교 (EXP-183)
 
-측정 범위는 smoke 2 run(n=1)이라 대안 간 우열을 수치로 판정하지 않음. 설계상 차이와 SPOF 분석(코드와 기존 EXP에서 읽은 값)만 결정 근거로 사용
+측정 범위는 행렬 54/54 run(패턴 (a) base, X1, X3, 패턴 (b)(c)(d) base, X1, X3, X6, X8, n=3, 오염 0)이며 합성 단계 서비스(Python, 단일 노트북, 단일 broker) 위의 상대 비교. 폐기 2 run은 재실행. 지점별 run별 값과 가설 판정은 EXP-183 결과 절
 
 | 항목 | (a) DB 오케스트레이션 | (b) Kafka command/reply 단순 | (c) choreography | (d) outbox+inbox |
 |---|---|---|---|---|
-| 현재 사용 | 예 | 0건 | 0건 | 0건(event log relay는 outbox 방식) |
-| broker 장애 영향 | 0 | saga 중단 | saga 중단 | saga 중단, 복구 뒤 재개 |
+| 현재 사용 | 예 | 0건 | 0건 | 0건(event_log relay는 outbox 방식) |
 | 소비자 중복 방어 | 자연 키 UNIQUE | 자연 키만 | 자연 키만 | inbox + 자연 키 |
-| X1 smoke `T_conv` | 5.03 s(n=1) | 6.2~8.8 s(보고, 원자료 없음) | 보고 | 6.21 s(n=1) |
-| statement/saga | 30.2 | 미측정 | 미측정 | 40.9(비 1.36, X1 run) |
+| X1 `T_conv` p50 / p95 최대 | 5.02 / 5.07 s | 10.35 / 12.56 s | 6.03 / 6.26 s | 6.40 / 6.53 s |
+| X3 `T_conv` p50 / p95 최대 | 4.14 / 4.19 s | 6.61 / 6.65 s | 6.61 / 6.63 s | 6.20 / 6.66 s |
+| X3 stuck(3 run 합) | 0 | 0 | 0 | 5 |
+| X6 중복 효과(run별) | 해당 없음 | 1,144 / 1,152 / 1,130 | 1,140 / 1,147 / 1,136 | 0 / 0 / 0 |
+| X8 broker pause 20 s `T_conv` p50 / p95 최대 | 영향 0(broker 미사용) | 26.89 / 32.42 s | 26.39 / 27.88 s | 26.54 / 27.33 s |
+| 평시 지연 p50 / p95 | 0.090 / 0.117 s | 0.135 / 1.536 s | 0.179 / 2.144 s | 0.306 / 1.809 s |
+| statement/saga | 25.8 | 20.3 | 21.0 | 39.8(비 (d)/(a) 1.54) |
+| msg/saga | 0 | 7.9 | 4.9 | 7.9 |
 
-- 패턴 변경 판정 규칙 3(소비자 3개 이상): Kafka producer 1개, topic 1개, `@KafkaListener` 0개라 fanout 1, 불성립
-- 규칙 1과 2는 측정 범위가 좁아 변경 근거를 찾지 못했다는 뜻이며 (a)의 우월 증명이 아님
+- 패턴 변경 판정 규칙 1(a가 위반하고 대안은 0): 성립 0건. 규칙 2(대안의 `T_conv` p95가 50% 이상 짧고 위반 0): 성립 0건, 모든 대안이 (a)보다 느림. 규칙 3(소비자 3개 이상): Kafka producer 1개, topic 1개, `@KafkaListener` 0개라 fanout 1, 불성립
+- 가설: S1, S2 지지, S4(d의 X3 stuck)와 S5(평시 지연 (a)/(b) 0.67)와 S6 엄격 기준(pause 동안 진행 3~7건) 반증, S3(X7)은 범위 밖 결정
+- (d)의 X3 stuck 원인: provider 효과 commit이 같은 transaction의 inbox 삽입을 확정해, kill 뒤 재전송된 command를 inbox가 reply 없이 버림. 증거 run 121에서 inbox 행 있음, payment 행과 reply outbox 없음, provider `CAPTURED calls=1`을 DB 행으로 확인
+- 측정 한계: 지점 6개(X2, X4, X5, X7, X9, X10)는 범위 밖 결정. n=3의 run 사이 분산이 큼(예: (a) X1 `T_conv` p50 5.05/5.02/2.73 s)
 
 ## 재검토 트리거 (수치)
 
@@ -75,7 +82,7 @@
 | payment 서비스 분리 | C1 불성립(공유 transaction 모양 6), bulkhead가 같은 증상 제거. ADR-0075 유지 |
 | catalog search 분리 | cache on에서 `L_c` 0.49, 쌍 2개 p95 비 0.82와 1.09. C1 불성립 |
 | settlement worker 분리 | 공유 transaction 모양 4. 분개는 capture 확정 transaction 안에서 기록 |
-| saga를 Kafka command/reply로 이전 | fanout 1이라 규칙 3 불성립, 수렴 시간 이득 0건(n=1) |
+| saga를 Kafka command/reply로 이전 | fanout 1이라 규칙 3 불성립. X1 `T_conv` p95 최대 (a) 5.07 s 대 (b) 12.56 s로 수렴 시간 이득 0건(n=3) |
 | 새 플랫폼(Temporal 등) | 범위 밖 |
 
 ## 결과
@@ -88,6 +95,6 @@
 
 - 단일 노트북 로컬 측정, saga 대안 (b)(c)(d)는 합성 단계 서비스 위의 프로토콜 수준 구현이며 운영 broker 구성이 아님
 - 간섭 측정의 유효 쌍 n 1~2(규칙은 3)
-- saga 행렬 실행 0/123(smoke 2 run), 판정은 설계 차이와 규칙 3 계산에 의존
+- saga 행렬 실행 54/123(우선순위 부분집합 54/54, 69 범위 밖), 범위 밖 지점 X2, X4, X5, X7, X9, X10에서의 (a) 거동과 (c)의 순서 가정 S3은 측정 0건
 - K4의 gate service time, K1, K2, K4, K5, K6의 m3.3은 미측정
 - 이력 43일로 배포 주기 비율의 창이 짧은 한계
