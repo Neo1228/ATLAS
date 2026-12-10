@@ -46,6 +46,7 @@ RESTART_DELAY_S = float(E.get('RESTART_DELAY_S', '2'))
 WORKERS = int(E.get('WORKERS', '8'))
 CONSUMERS = int(E.get('CONSUMERS', '3'))     # 메시지 패턴의 consumer thread 수(= topic partition 수)
 DUP = E.get('DUP', '0') == '1'            # X6: 모든 produce를 2회 전달
+INBOX_LATE = E.get('INBOX_LATE', '0') == '1'   # 패턴 d2: 단계 서비스의 inbox 삽입을 효과·reply outbox와 같은 transaction 끝으로 옮김
 STALE = E.get('STALE', '0') == '1'        # X7: 각 saga의 첫 메시지를 3초 뒤 다시 전달(역전)
 SLOW_PROVIDER = E.get('SLOW_PROVIDER', '0') == '1'   # X10: 일부 provider 응답이 timeout보다 늦음
 CRASH_ROLE = E.get('CRASH_ROLE', '')
@@ -384,6 +385,7 @@ def run_http_service(service):
 def run_message_service(service):
     """패턴 b, c, d: Kafka 소비 서비스. partition 수(3)만큼 consumer thread를 둔다."""
     inbox = PATTERN == 'd'
+    inbox_late = inbox and INBOX_LATE
     outbox = PATTERN in ('c', 'd')
     if outbox:
         threading.Thread(target=relay_loop, args=(SVC_DB[service],), daemon=True).start()
@@ -406,9 +408,15 @@ def run_message_service(service):
             step, out_topic = routes[msg['type']]
         else:
             step, out_topic = msg['type'], 'reply'
+        inbox_id = f'{saga}:{msg["type"]}'
         try:
-            if inbox and q(conn, 'INSERT INTO inbox(msg_id) VALUES (%s) ON CONFLICT DO NOTHING',
-                           (f'{saga}:{msg["type"]}',)).rowcount == 0:
+            if inbox_late:
+                # d2: 확인만 한다. 삽입은 아래 최종 commit에서 한다(단계 안의 provider 중간 commit이 inbox를 확정하지 않도록).
+                if q(conn, 'SELECT 1 FROM inbox WHERE msg_id=%s', (inbox_id,)).fetchone():
+                    commit(conn)
+                    STAT['dup_skipped'] += 1
+                    return
+            elif inbox and q(conn, 'INSERT INTO inbox(msg_id) VALUES (%s) ON CONFLICT DO NOTHING', (inbox_id,)).rowcount == 0:
                 commit(conn)
                 STAT['dup_skipped'] += 1
                 return
@@ -424,6 +432,8 @@ def run_message_service(service):
             if outbox:
                 for topic, payload in outs:
                     outbox_add(conn, topic, saga, payload)
+            if inbox_late:
+                q(conn, 'INSERT INTO inbox(msg_id) VALUES (%s) ON CONFLICT DO NOTHING', (inbox_id,))
             point = AFTER_EFFECT.get((service, step))
             commit(conn)
             if point:
