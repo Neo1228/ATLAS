@@ -57,16 +57,16 @@ export function capture(label, panels, from, { to = Date.now() + 1000, height = 
  * 앱 로그의 WARN·ERROR 마지막 몇 줄(실패 원인 진단용). 긴 영숫자 토큰(PayPal ID, 토큰, URL 조각)은 가리고 줄당 200자만 남긴다.
  * 자격 증명·승인 URL·PayPal 식별자는 출력하지 않는다는 이 하네스의 원칙을 지킨다.
  */
-export function appLogDigest(lines = 8) {
+export function appLogDigest(lines = 8, { all = false } = {}) {
   try {
     const files = readdirSync(PRIVATE).filter((f) => /^application(-restart-\d+)?\.log$/.test(f)).sort();
     const picked = [];
     for (const file of files) {
       for (const line of readFileSync(`${PRIVATE}/${file}`, 'utf8').split('\n')) {
-        if (/\b(WARN|ERROR)\b/.test(line)) picked.push(line);
+        if (all || /\b(WARN|ERROR)\b/.test(line)) picked.push(line);
       }
     }
-    return picked.slice(-lines).map((line) => line.replace(/https?:\/\/\S+/g, '<url>').replace(/[A-Za-z0-9_-]{16,}/g, '<id>').slice(0, 200)).join('\n');
+    return picked.slice(-lines).map((line) => line.replace(/https?:\/\/\S+/g, '<url>').replace(/\b(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}\b/g, '<id>').slice(0, 200)).join('\n');
   } catch (error) {
     return `(앱 로그를 읽지 못함: ${error.message})`;
   }

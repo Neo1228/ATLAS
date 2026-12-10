@@ -859,6 +859,44 @@
           "mode": "multi"
         }
       }
+    },
+    {
+      "id": 18,
+      "type": "logs",
+      "title": "앱 로그(Loki, job=atlas-app): kill -9 뒤 재기동과 복구 worker 로그",
+      "datasource": {
+        "type": "loki",
+        "uid": "split-e2e-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 132,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "split-e2e-loki"
+          },
+          "expr": "{job=\"atlas-app\"} |~ \"(?i)started atlas|recover|restock|refund|reservation|claim|lease|capture|WARN|ERROR\"",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": false,
+        "dedupStrategy": "none",
+        "sortOrder": "Ascending",
+        "enableInfiniteScrolling": false
+      }
     }
   ],
   "templating": {

@@ -31,3 +31,8 @@ datasources:
     user: atlas
     jsonData: { database: atlas, sslmode: disable, postgresVersion: 1800 }
     secureJsonData: { password: "${APP_DB_PASSWORD}" }
+  - name: app-logs
+    uid: split-e2e-loki
+    type: loki
+    access: proxy
+    url: http://loki:3100

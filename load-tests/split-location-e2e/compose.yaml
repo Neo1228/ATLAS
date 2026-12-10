@@ -94,6 +94,23 @@ services:
       - prometheus
       - grafana-image-renderer
 
+  # OBS_EXTRA=1 전용(crash-flow.mjs 보조 관측): 앱 로그를 보는 Loki, 복구 worker 의 외부 호출을 보는 Jaeger(OTLP 4318).
+  loki:
+    <<: *label
+    profiles: ["obs"]
+    image: grafana/loki:3.5.0
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-19100}:3100"
+
+  jaeger:
+    <<: *label
+    profiles: ["obs"]
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-19686}:16686"
+      - "127.0.0.1:${JAEGER_OTLP_PORT:-19318}:4318"
+
   grafana-image-renderer:
     <<: *label
     profiles: ["evidence"]

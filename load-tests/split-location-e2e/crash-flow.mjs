@@ -47,6 +47,8 @@ function startCaptureRelay(port) {
   };
 }
 
+// OBS_EXTRA=1: 앱 로그(Loki)와 복구 worker trace(Jaeger) 캡처. 실패해도 검증 결과에 영향이 없다.
+const obs = process.env.OBS_EXTRA === '1' ? await import('./obs-extra.mjs') : null;
 const TOXI = process.env.TOXI_API_URL;
 const CAPTURE_RELAY = startCaptureRelay(Number(process.env.CAPTURE_RELAY_PORT || 19484));
 let appPid = Number(process.env.APP_PID);
@@ -298,6 +300,11 @@ async function k2(variant) {
     'sum by (state) (atlas_crash_restock_intents_intents)', times.killedAtMs - 20_000, Date.now());
   await captureIfHasData(`k2${variant}-jobs`, [[10, 'db-recovery-jobs']],
     'sum by (status) (atlas_crash_recovery_jobs_jobs)', times.killedAtMs - 20_000, Date.now());
+  if (obs) {
+    await obs.pushAppLogs();
+    await obs.captureLogs(`k2${variant}-logs`, times.killedAtMs - 5_000, Date.now());
+    await obs.captureRecoveryTrace(`k2${variant}-restock`, times.healthyAtMs, Date.now(), '/restock');
+  }
   return { scenarioStartMs, ...times, convergedAtMs };
 }
 
@@ -327,7 +334,7 @@ try {
   mkdirSync(RESULTS_DIR, { recursive: true });
   writeFileSync(`${RESULTS_DIR}/summary.json`, JSON.stringify({ run: RUN, error: error.message, timeline, results, checks }, null, 2));
 } finally {
-  try { mkdirSync(RESULTS_DIR, { recursive: true }); writeFileSync(`${RESULTS_DIR}/app-log-digest.txt`, `${appLogDigest(400)}\n`); } catch { /* 진단 파일 실패는 결과에 영향 없음 */ }
+  try { mkdirSync(RESULTS_DIR, { recursive: true }); writeFileSync(`${RESULTS_DIR}/app-log-digest.txt`, `${appLogDigest(400)}\n`); writeFileSync(`${RESULTS_DIR}/app-log-all.masked.txt`, `${appLogDigest(100000, { all: true })}\n`); } catch { /* 진단 파일 실패는 결과에 영향 없음 */ }
   CAPTURE_RELAY.close();
   await closeBrowser();
 }
