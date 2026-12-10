@@ -11,6 +11,7 @@ import com.atlas.account.model.AuthAttemptScope;
 import com.atlas.account.persistence.projection.AccountActionToken;
 import com.atlas.account.persistence.projection.AccountMfaSecret;
 import com.atlas.account.persistence.projection.AccountPrincipal;
+import com.atlas.account.persistence.projection.AccountSuspensionAction;
 import com.atlas.account.persistence.projection.ActiveRefreshFamily;
 import com.atlas.account.persistence.projection.RefreshTokenSession;
 import com.atlas.account.repository.AccountNotificationRepository;
@@ -53,6 +54,10 @@ public class AccountServiceImpl implements AccountService {
     private static final Duration REFRESH_TOKEN_LIFETIME = Duration.ofDays(7);
     private static final Duration REFRESH_FAMILY_LIFETIME = Duration.ofDays(30);
     private static final Duration MFA_CHALLENGE_LIFETIME = Duration.ofMinutes(5);
+    /** account_suspension_action.reason 컬럼 폭. */
+    private static final int MAX_SUSPENSION_REASON_LENGTH = 500;
+    /** account_suspension_action.idempotency_key 컬럼 폭. */
+    private static final int MAX_SUSPENSION_KEY_LENGTH = 128;
     private static final Logger LOGGER = LoggerFactory.getLogger(AccountServiceImpl.class);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final Runnable NO_DELIVERY = () -> { };
@@ -423,15 +428,27 @@ public class AccountServiceImpl implements AccountService {
     private void applySuspension(UUID accountId, AccountSuspensionActionType action, String reason, String actor,
             String idempotencyKey) {
         if (accountId == null || !StringUtils.hasText(reason) || !StringUtils.hasText(actor)
-                || !StringUtils.hasText(idempotencyKey) || reason.length() > 500) {
+                || !StringUtils.hasText(idempotencyKey) || reason.length() > MAX_SUSPENSION_REASON_LENGTH
+                || idempotencyKey.length() > MAX_SUSPENSION_KEY_LENGTH) {
             throw invalidRequest();
         }
         if (!suspensions.accountExists(accountId)) {
             throw new AccountException(Code.INVALID_REQUEST, "Unknown account: " + accountId);
         }
-        if (suspensions.actionRecorded(accountId, idempotencyKey)) return; // 재시도: 변화 없음
         Instant now = clock.instant();
-        boolean changed = suspensions.apply(accountId, action, idempotencyKey, actor, reason, now);
+        // key를 상태 변경보다 먼저 차지한다. 같은 key의 경쟁 요청은 unique 위반(500)이 아니라 커밋된 행을 읽어
+        // 재시도인지 판단하고, 같은 key로 다른 action·actor·reason을 보내면 첫 결과를 돌려주지 않고 거절한다.
+        if (!suspensions.recordAction(accountId, action, idempotencyKey, actor, reason, now)) {
+            AccountSuspensionAction prior = suspensions.findAction(accountId, idempotencyKey)
+                    .orElseThrow(() -> new AccountException(Code.INVALID_REQUEST,
+                            "Suspension action could not be recorded"));
+            if (prior.action() != action || !prior.actor().equals(actor) || !prior.reason().equals(reason)) {
+                throw new AccountException(Code.IDEMPOTENCY_CONFLICT,
+                        "Idempotency-Key was already used for a different suspension action");
+            }
+            return; // 같은 요청의 재시도: 상태 변화 없음
+        }
+        boolean changed = suspensions.applyStatus(accountId, action, now);
         if (changed && action == AccountSuspensionActionType.SUSPEND) {
             accounts.revokeAllRefreshFamilies(accountId, now);
             accounts.revokeMfaChallenges(accountId, now);

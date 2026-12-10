@@ -13,6 +13,13 @@ import com.atlas.account.dto.request.AccountRequest;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountService;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -85,6 +92,92 @@ class AccountSuspensionOperatorIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "SELECT closed_at IS NOT NULL FROM user_account WHERE account_id = ?", Boolean.class, accountId))
                 .isTrue();
+    }
+
+    /**
+     * 같은 key에 다른 action을 보내면 첫 결과를 조용히 돌려주지 않고 409로 거절한다(EXP-185 R2).
+     *
+     * <p>고치기 전에는 정지에 쓴 key로 해제를 보내면 204를 돌려주면서 계정이 DISABLED로 남았다. 운영자는 해제가 됐다고
+     * 읽지만 실제로는 아무 일도 일어나지 않는 응답이었다.
+     */
+    @Test
+    void reusingASuspensionKeyForAnotherActionIsRejectedInsteadOfSilentlySucceeding() throws Exception {
+        UUID accountId = newVerifiedAccount("long-enough-password-123");
+        mockMvc.perform(post("/api/internal/accounts/{id}/suspension", accountId)
+                        .with(httpBasic(OPERATOR, OPERATOR_PASSWORD))
+                        .header("Idempotency-Key", "suspend-then-release")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"fraud\"}"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/internal/accounts/{id}/suspension", accountId)
+                        .with(httpBasic(OPERATOR, OPERATOR_PASSWORD))
+                        .header("Idempotency-Key", "suspend-then-release")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"fraud\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+
+        assertThat(jdbc.queryForObject("SELECT status FROM user_account WHERE account_id = ?", String.class, accountId))
+                .isEqualTo("DISABLED");
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM account_suspension_action WHERE account_id = ?", Integer.class, accountId))
+                .isEqualTo(1);
+    }
+
+    /**
+     * 같은 key의 동시 요청에서 패자도 500이 아니라 204로 재생된다(EXP-185 R3).
+     *
+     * <p>고치기 전에는 선조회와 INSERT 사이에 경쟁이 생겨 패자가 unique 위반으로 500 INTERNAL_ERROR를 받았다
+     * (16-way 중 8건).
+     */
+    @Test
+    void concurrentSuspensionsWithOneKeyAllSucceedAndLeaveOneAuditRow() throws Exception {
+        UUID accountId = newVerifiedAccount("long-enough-password-123");
+        int attempts = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(attempts);
+        CyclicBarrier barrier = new CyclicBarrier(attempts);
+        List<Integer> statuses = new ArrayList<>();
+        try {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int i = 0; i < attempts; i++) {
+                futures.add(pool.submit(() -> {
+                    barrier.await(30, TimeUnit.SECONDS);
+                    return mockMvc.perform(post("/api/internal/accounts/{id}/suspension", accountId)
+                                    .with(httpBasic(OPERATOR, OPERATOR_PASSWORD))
+                                    .header("Idempotency-Key", "concurrent-suspend")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"reason\":\"fraud\"}"))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            for (Future<Integer> future : futures) {
+                statuses.add(future.get(60, TimeUnit.SECONDS));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(statuses).containsOnly(204);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM account_suspension_action WHERE account_id = ?", Integer.class, accountId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM user_account WHERE account_id = ?", String.class, accountId))
+                .isEqualTo("DISABLED");
+    }
+
+    /** key 상한은 감사 테이블 컬럼 폭(128)이다. 넘치면 500이 아니라 400이다(EXP-185 R6). */
+    @Test
+    void aKeyLongerThanTheAuditColumnIsABadRequestNotAServerError() throws Exception {
+        UUID accountId = newVerifiedAccount("long-enough-password-123");
+        mockMvc.perform(post("/api/internal/accounts/{id}/suspension", accountId)
+                        .with(httpBasic(OPERATOR, OPERATOR_PASSWORD))
+                        .header("Idempotency-Key", "k".repeat(129))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"fraud\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM account_suspension_action WHERE account_id = ?", Integer.class, accountId))
+                .isZero();
     }
 
     private UUID newVerifiedAccount(String password) {

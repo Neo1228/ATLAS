@@ -95,7 +95,8 @@ public class GlobalExceptionHandler {
                         response(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_FAILED", account.getMessage());
                 case INVALID_ACTION_TOKEN ->
                         response(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", account.getMessage());
-                case MFA_CONFLICT -> response(HttpStatus.CONFLICT, "CONFLICT", account.getMessage());
+                case MFA_CONFLICT, IDEMPOTENCY_CONFLICT ->
+                        response(HttpStatus.CONFLICT, "CONFLICT", account.getMessage());
                 case RESOURCE_NOT_OWNED -> response(HttpStatus.FORBIDDEN, "FORBIDDEN", account.getMessage());
                 case INVALID_REQUEST -> response(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", account.getMessage());
             };
