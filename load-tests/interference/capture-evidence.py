@@ -29,13 +29,22 @@ def proxy_get(path):
 
 
 def tight_window(expr, start_ms, end_ms):
-    """패널 쿼리가 값을 낸 첫 표본과 마지막 표본 시각만 창으로 돌려준다(빈 가장자리 0)."""
+    """패널 쿼리가 값을 낸 표본 중 가장 긴 연속 구간(표본 간격 5 s, 공백 10 s 초과면 끊음)의 첫·마지막 시각만 창으로 돌려준다.
+    다른 팔의 꼬리 표본과 팔 사이 공백이 창에 들어오지 않게 한다(빈 가장자리와 가운데 빈 구간 0)."""
     q = urllib.parse.urlencode({'query': expr, 'start': start_ms / 1000 - 30, 'end': end_ms / 1000 + 30, 'step': '5'})
     res = proxy_get('/api/v1/query_range?' + q)['data']['result']
-    ts = [float(v[0]) for r in res for v in r['values'] if v[1] not in ('NaN', '')]
+    ts = sorted({float(v[0]) for r in res for v in r['values'] if v[1] not in ('NaN', '')})
     if not ts:
         return None
-    return int(min(ts) * 1000), int(max(ts) * 1000)
+    segments, current = [], [ts[0]]
+    for t in ts[1:]:
+        if t - current[-1] > 10:
+            segments.append(current)
+            current = []
+        current.append(t)
+    segments.append(current)
+    best = max(segments, key=len)
+    return int(best[0] * 1000), int(best[-1] * 1000)
 
 
 def panel_expr(panel_id):

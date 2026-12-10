@@ -316,7 +316,7 @@ def main():
     run.add_argument('--arms', default='', help='쉼표로 고른 팔만 실행(GUI 재캡처용, 생략하면 구성의 모든 팔)')
     run.set_defaults(fn=cmd_run)
     args = parser.parse_args()
-    args.arms = [a for a in args.arms.split(',') if a]
+    args.arms = [a for a in getattr(args, 'arms', '').split(',') if a]
     args.fn(args)
 
 

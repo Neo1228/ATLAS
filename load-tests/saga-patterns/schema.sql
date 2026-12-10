@@ -21,3 +21,8 @@ CREATE TABLE IF NOT EXISTS notify_counter (id int PRIMARY KEY, n bigint NOT NULL
 CREATE TABLE IF NOT EXISTS evidence_saga (pattern text NOT NULL, scenario text NOT NULL, id text NOT NULL,
     created_at double precision NOT NULL, terminal_at double precision, state text NOT NULL,
     kill_ts double precision NOT NULL, start_ts double precision NOT NULL);
+-- GUI 증거용 행렬 결과 요약(run.py evidence-load가 results JSON에서 적재). reset이 지우지 않는다.
+CREATE TABLE IF NOT EXISTS evidence_result (name text PRIMARY KEY, pattern text NOT NULL, scenario text NOT NULL, rep int NOT NULL,
+    stuck int, inconsistent int, dup_sagas int, dup_excess int, conv_p50 double precision, conv_p95 double precision,
+    lat_p50 double precision, lat_p95 double precision, msg_per_saga double precision, bytes_per_saga double precision,
+    stmt_per_saga double precision);

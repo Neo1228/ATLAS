@@ -95,3 +95,25 @@ services:
     image: grafana/grafana-image-renderer@sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e
     environment:
       AUTH_TOKEN: local-render-token
+
+  # 증거 profile: Kafka topic·메시지·consumer group은 Kafka UI, saga 단계 gap과 재시도는 Jaeger trace로 본다.
+  # (b)(c)(d)의 중복 전달과 지연은 Grafana의 DB 시계열만으로는 메시지 단위로 보이지 않아 추가한다(EXP-183 GUI 증거).
+  kafka-ui:
+    <<: *label
+    profiles: ["evidence"]
+    image: provectuslabs/kafka-ui:v0.7.2
+    environment:
+      KAFKA_CLUSTERS_0_NAME: saga-kafka
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${SAGA_KAFKA_UI_PORT:-13185}:8080"
+    depends_on:
+      kafka: {condition: service_healthy}
+
+  jaeger:
+    <<: *label
+    profiles: ["evidence"]
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:${SAGA_JAEGER_PORT:-13186}:16686"

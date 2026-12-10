@@ -52,6 +52,7 @@ CRASH_ROLE = E.get('CRASH_ROLE', '')
 CRASH_POINT = E.get('CRASH_POINT', '')
 CRASH_AT_S = float(E.get('CRASH_AT_S', '5'))   # 부하 시작 후 이 시각 이후 첫 도달에서 종료
 ARMED = E.get('ARMED', '0') == '1'
+OTLP_URL = E.get('OTLP_URL', '')         # 비어 있으면 trace 전송 0건(행렬 run은 항상 비어 있음). 증거 run만 jaeger:4318
 KAFKA = 'kafka:9092'
 DSN = {
     'orch': 'host=pg-orch dbname=orch user=saga password=saga-local-only',
@@ -196,6 +197,64 @@ STEPS = {
     ('location', 'reserve'): step_reserve, ('location', 'release'): step_release,
     ('payment', 'capture'): step_capture, ('ledger', 'post'): step_ledger, ('notify', 'notify'): step_notify,
 }
+# ---- trace(증거 run 전용): saga id에서 trace id를 정해 process가 달라도 한 trace로 묶는다 ---------------------------
+
+_spans = collections.deque()
+
+
+def trace_ids(saga):
+    digest = hashlib.md5(saga.encode()).hexdigest()
+    return digest, hashlib.md5((saga + 'root').encode()).hexdigest()[:16]
+
+
+def emit_span(service, saga, name, start, end, attrs, root=False):
+    trace, root_id = trace_ids(saga)
+    attributes = [{'key': k, 'value': {'stringValue': str(v)}} for k, v in attrs.items()]
+    _spans.append((service, {'traceId': trace, 'spanId': root_id if root else uuid.uuid4().hex[:16],
+                             **({} if root else {'parentSpanId': root_id}), 'name': name, 'kind': 1,
+                             'startTimeUnixNano': str(int(start * 1e9)), 'endTimeUnixNano': str(int(end * 1e9)),
+                             'attributes': attributes}))
+
+
+def send_spans_forever():
+    host, _, port = OTLP_URL.partition(':')
+    while True:
+        time.sleep(0.5)
+        batch = collections.defaultdict(list)
+        while _spans:
+            service, span = _spans.popleft()
+            batch[service].append(span)
+        if not batch:
+            continue
+        body = json.dumps({'resourceSpans': [
+            {'resource': {'attributes': [{'key': 'service.name', 'value': {'stringValue': service}}]},
+             'scopeSpans': [{'scope': {'name': 'exp183-saga-harness'}, 'spans': spans}]} for service, spans in batch.items()]})
+        try:
+            conn = http.client.HTTPConnection(host, int(port or 4318), timeout=5)
+            conn.request('POST', '/v1/traces', body, {'Content-Type': 'application/json'})
+            conn.getresponse().read()
+            conn.close()
+        except OSError:
+            pass
+
+
+def traced(service, step, fn):
+    def wrapper(conn, saga):
+        start = time.time()
+        try:
+            out = fn(conn, saga)
+        except Exception as error:
+            emit_span(service, saga, step, start, time.time(), {'pattern': PATTERN, 'error': type(error).__name__})
+            raise
+        emit_span(service, saga, step, start, time.time(), {'pattern': PATTERN, 'result': out[0], 'new_effect': out[1]})
+        return out
+    return wrapper
+
+
+if OTLP_URL and ROLE != 'supervisor':
+    STEPS = {key: traced(key[0], key[1], fn) for key, fn in STEPS.items()}
+    threading.Thread(target=send_spans_forever, daemon=True).start()
+
 # 단계 효과 직후(commit 전) 이름 -> X2 주입 지점
 AFTER_EFFECT = {('location', 'reserve'): 'X2'}
 
@@ -733,6 +792,16 @@ def admin_evidence():
     conn.execute('INSERT INTO evidence_saga SELECT %s,%s,id,created_at,terminal_at,state,%s,%s FROM saga',
                  (E['PATTERN'], E['SCENARIO'], float(E['KILL_TS']), float(E['START_TS'])))
     conn.commit()
+    if OTLP_URL:
+        threading.Thread(target=send_spans_forever, daemon=True).start()
+        # saga 전체 구간을 root span으로 보낸다(단계 span의 parent)
+        now = time.time()
+        for saga, state, created, terminal in conn.execute('SELECT id,state,created_at,terminal_at FROM saga').fetchall():
+            emit_span('saga-lifecycle', saga, 'saga', created, terminal or now,
+                      {'pattern': E['PATTERN'], 'scenario': E['SCENARIO'], 'state': state}, root=True)
+        while _spans:
+            time.sleep(0.2)                         # 전송 thread가 비울 때까지
+        time.sleep(1)
     print('evidence ok')
 
 

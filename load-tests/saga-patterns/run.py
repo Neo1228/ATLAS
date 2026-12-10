@@ -108,6 +108,8 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
     env = {'PATTERN': pattern, 'RUN': f'r{idx}', 'OUT': f'/out/run-{idx}', 'RATE': str(args.rate),
            'DURATION': str(args.duration), 'CRASH_AT_S': str(args.crash_at), 'SETTLE_S': '6'}
     env.update(scenario_env(pattern, scenario))
+    if args.trace:
+        env['OTLP_URL'] = 'jaeger:4318'
     cmd = ['docker', 'exec']
     for k, v in env.items():
         cmd += ['-e', f'{k}={v}']
@@ -153,7 +155,8 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
     kill_vm = float(open(kill_file).read()) if os.path.exists(kill_file) and open(kill_file).read().strip() else None
     result = analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm)
     if args.evidence and (kill_vm or inject_vm):
-        admin('evidence', env={'PATTERN': pattern, 'SCENARIO': scenario, 'KILL_TS': repr(kill_vm or inject_vm), 'START_TS': repr(start_vm)})
+        admin('evidence', env={'PATTERN': pattern, 'SCENARIO': scenario, 'KILL_TS': repr(kill_vm or inject_vm), 'START_TS': repr(start_vm),
+                               **({'OTLP_URL': 'jaeger:4318'} if args.trace else {})})
     result.update(name=name, idx=idx, pattern=pattern, scenario=scenario, rep=rep, pre=pre, post=post,
                   contaminated=pre['vm_load1'] >= args.vm_gate or pre['host_load1'] >= args.host_gate,
                   rate=args.rate, duration=args.duration)
@@ -231,6 +234,22 @@ def cmd_up(args):
     print(admin('init'))
 
 
+def cmd_evidence_load(args):
+    """results JSON(오염·폐기 제외 폴더 그대로)를 evidence_result 표에 적재한다. Grafana 막대 패널의 입력이다."""
+    admin('init')
+    cols = ('stuck', 'inconsistent', 'dup_sagas', 'dup_excess', 'conv_p50', 'conv_p95', 'lat_p50', 'lat_p95',
+            'msg_per_saga', 'bytes_per_saga', 'stmt_per_saga')
+    rows = []
+    for f in sorted(os.listdir(RESULTS)):
+        if f.endswith('.json'):
+            r = json.load(open(os.path.join(RESULTS, f)))
+            vals = ['NULL' if r[c] is None else repr(float(r[c])) for c in cols]
+            rows.append(f"('{r['name']}','{r['pattern']}','{r['scenario']}',{r['rep']},{','.join(vals)})")
+    sql = 'TRUNCATE evidence_result; INSERT INTO evidence_result VALUES ' + ','.join(rows) + ';'
+    sh('docker', 'exec', f'{PROJECT}-pg-orch-1', 'psql', '-q', '-U', 'saga', '-d', 'orch', '-c', sql)
+    print(f'evidence_result: {len(rows)} rows')
+
+
 def cmd_down(args):
     subprocess.run([*COMPOSE, 'down', '-v', '--remove-orphans'], check=True, env=ENV)
 
@@ -247,7 +266,7 @@ def cmd_run(args):
     clock_skew = skew()
     print(f'matrix {len(matrix)} runs, seed {args.seed}, clock skew {clock_skew:.3f}s', flush=True)
     started = time.time()
-    for idx, (p, s, rep) in enumerate(matrix, 1):
+    for idx, (p, s, rep) in enumerate(matrix, args.idx_base + 1):
         if args.budget_min and time.time() - started > args.budget_min * 60:
             print('budget reached; resume with the same arguments', flush=True)
             return
@@ -295,6 +314,7 @@ def main():
     sub.add_parser('up').set_defaults(fn=cmd_up)
     sub.add_parser('down').set_defaults(fn=cmd_down)
     sub.add_parser('summary').set_defaults(fn=cmd_summary)
+    sub.add_parser('evidence-load').set_defaults(fn=cmd_evidence_load)
     run = sub.add_parser('run')
     run.add_argument('--patterns', default='abcd')
     run.add_argument('--scenarios', default='')
@@ -306,6 +326,8 @@ def main():
     run.add_argument('--deadline', type=float, default=DEADLINE_S)
     run.add_argument('--budget-min', type=float, default=0, help='이 시간(분)이 지나면 새 run을 시작하지 않는다(측정 잠금 짧게 잡기용, 같은 인자로 재개)')
     run.add_argument('--evidence', action='store_true', help='kill/pause 기준 시각과 saga 시각을 evidence_saga에 남긴다(GUI 증거 run용)')
+    run.add_argument('--trace', action='store_true', help='증거 run 전용: 단계 span을 jaeger(profile evidence)로 보낸다. 행렬 측정에는 쓰지 않는다')
+    run.add_argument('--idx-base', type=int, default=0, help='run 번호 시작값(증거 run이 행렬 run의 topic 이름과 겹치지 않게 100 등을 준다)')
     run.add_argument('--vm-gate', type=float, default=4.0)
     run.add_argument('--host-gate', type=float, default=12.0)
     run.set_defaults(fn=cmd_run)
