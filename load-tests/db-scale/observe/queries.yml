@@ -1,0 +1,26 @@
+bench_wal:
+  query: "SELECT wal_bytes::double precision AS bytes, wal_fpi::double precision AS fpi, wal_records::double precision AS records FROM pg_stat_wal"
+  metrics:
+    - bytes: {usage: "COUNTER", description: "WAL bytes generated"}
+    - fpi: {usage: "COUNTER", description: "WAL full-page images"}
+    - records: {usage: "COUNTER", description: "WAL records"}
+bench_wait:
+  query: |
+    SELECT t.type, COALESCE(c.n, 0)::double precision AS backends
+    FROM (VALUES ('CPU'), ('Lock'), ('LWLock'), ('IO'), ('IPC'), ('Client')) t(type)
+    LEFT JOIN (SELECT COALESCE(wait_event_type, 'CPU') AS type, count(*) AS n
+               FROM pg_stat_activity
+               WHERE datname = 'atlas' AND state = 'active' AND backend_type = 'client backend' AND pid <> pg_backend_pid()
+               GROUP BY 1) c ON c.type = t.type
+  metrics:
+    - type: {usage: "LABEL", description: "wait_event_type, CPU = not waiting"}
+    - backends: {usage: "GAUGE", description: "active client backends in that state"}
+bench_refund_tables:
+  query: |
+    SELECT relname, n_tup_ins::double precision AS ins, n_tup_upd::double precision AS upd, n_tup_hot_upd::double precision AS hot_upd
+    FROM pg_stat_user_tables WHERE relname IN ('payment_refund_operation', 'order_refund_request')
+  metrics:
+    - relname: {usage: "LABEL", description: "table"}
+    - ins: {usage: "COUNTER", description: "rows inserted"}
+    - upd: {usage: "COUNTER", description: "rows updated"}
+    - hot_upd: {usage: "COUNTER", description: "HOT updates"}

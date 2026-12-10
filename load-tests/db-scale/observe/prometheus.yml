@@ -1,0 +1,7 @@
+global:
+  scrape_interval: 2s
+  scrape_timeout: 2s
+scrape_configs:
+  - job_name: bench-postgres
+    static_configs:
+      - targets: ["exporter:9187"]
