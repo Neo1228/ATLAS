@@ -1,7 +1,7 @@
 # EXP-185: Idempotency-Key 계약 차등 검증
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate 미해당(기능 계약 검증), 동시성 `16-way same key`, 시나리오당 요청 3~16건
-- 상태: ✓ 부분 완료 — 사전 등록(측정 0건) 후 수정 전 행렬 1회, 수정 3건과 회귀 테스트. 수정 후 재실행 미완("결과" 절)
+- 상태: ✓ 완료 — 사전 등록(측정 0건) 후 수정 전 행렬, 수정 3건과 회귀 테스트, 수정 후 격리 구성 재측정, 16-way GUI 증거("결과" 절)
 - 날짜: 2026-12-10
 - 관련:
   - [#1232](https://github.com/Neo1228/ATLAS/issues/1232)
@@ -265,6 +265,118 @@
 - 나머지 10 endpoint: R1, R2, R6, R7 값이 수정 전과 동일(회귀 0건)
 - 하네스 자체 결함 6건을 이 실행에서 발견해 수정: R1 효과 기대값이 endpoint별 단위(취소 예약 수량 2)를 반영하지 않음, 403 본문의 `instance`가 요청 경로를 반영해 "유출"로 오탐, body로 신원을 받는 admission join의 다른 tenant 응답은 `403`이 아니라 `409`(설계된 payload 불일치). 수정은 테스트 기대값에만 있고 제품 코드 변경 0건
 - campaign join key 선점 수정: 근거(가용성 영향, 유출·중복 0건)와 비용(핫 경로 마이그레이션)을 비교해 보류. 재검토 조건은 ADR-0165 §6
+
+### 16-way 같은 key GUI 증거
+
+- 질문: 같은 `Idempotency-Key` 16개 동시 요청에서 상태 변경 1건만 실행되고 나머지 15건은 같은 `204`로 replay되는가
+- 도구 선택 이유
+  - Grafana + Prometheus: 18 round 누적 HTTP status 분포에 맞는 시계열 패널
+  - Jaeger: 요청 1건씩의 DB write 유무에 맞는 trace 목록 span 수와 waterfall(Prometheus는 요청 단위 DB write 관측 불가)
+- 대상: `POST /api/internal/accounts/{accountId}/suspension`(이 PR이 고친 endpoint, 인벤토리 19번)
+- 방법
+  - 스택: `load-tests/evidence/stack.sh up <tag> <commit>`, `EV_PROFILES=trace`(Jaeger 2.23.0 + OTel Java agent 2.34.0)
+  - overlay(저장소 미포함)가 환경 변수만 추가
+    - 운영자 endpoint 활성: `ATLAS_ACCOUNT_SUSPENSION_OPERATOR_ENABLED=true`, 사용자명과 비밀번호 32자 이상
+    - `ATLAS_LOAD_SHEDDING_ENABLED=false`, `ATLAS_DB_POOL_MAX=32`: 부하 차단과 pool을 idempotency 변수에서 분리, "수정 후 재측정"과 같은 격리 구성
+  - 구동: round 18회, round마다 새 계정 1행(`user_account` 직접 insert, 로그인 불가 fixture)과 새 key 1개, 같은 key, 같은 본문 POST 16개를 장벽으로 동시 발사, round 간격 10초
+  - 수정 전 commit `004c02cb`, 수정 후 commit `d8b17030`, 나머지 구성, 구동기, fixture 동일
+  - Grafana 패널 질의: `sum by (status) (http_server_requests_seconds_count{method="POST",uri="/api/internal/accounts/{accountId}/suspension"})`, 누적 counter, 선 하나가 status 하나
+  - 캡처: `render-panel.sh`(grafana-image-renderer `/render/d-solo`) 1600x720, light, `Asia/Seoul`. Jaeger는 `capture-url.sh` 1600 폭, 마지막 round 구간(12초 이하)을 검색 URL의 `start`, `end`로 고정
+- 한계
+  - 패널은 15초 scrape 표본의 누적값이므로 round 안의 순서 관측 불가
+  - 시간 범위는 첫 표본 격자부터 마지막 표본 격자까지, 왼쪽 끝 값이 0이 아닌 이유는 첫 scrape가 앞선 round를 이미 포함하기 때문
+  - Jaeger 수치는 마지막 round(16 trace)만 집계, 나머지 17 round의 trace 미집계
+  - 18 round 전체의 판정 근거는 아래 DB와 status 합계
+  - 단일 호스트, 앱 JVM 1개, 시간 값은 맥락용
+
+#### 실행 조건
+
+| 항목 | 수정 전 | 수정 후 |
+|---|---|---|
+| commit / 이미지 | `004c02cb` / `ev-004c02cb25e5` | `d8b17030` / `ev-d8b1703031ed` |
+| 요청 구간(KST) | 10:19:24.7 ~ 10:22:19.4 | 10:13:10.7 ~ 10:16:06.3 |
+| 패널 범위(KST) | 10:19:45 ~ 10:22:45 | 10:13:30 ~ 10:16:15 |
+| 시작 시점 부하 | host load1 4.87, VM load1 2.64 | host load1 5.92, VM load1 2.67 |
+| 종료 시점 부하 | host load1 5.31, VM load1 1.69 | host load1 3.92, VM load1 2.14 |
+| 같은 시각 다른 스택 | `saga-patterns` 라벨 컨테이너 4개(다른 에이전트), aiops 0 | 동일 |
+| 측정 잠금 | `measure-lock.sh` 태그 `idemgui`(10:00:49 획득, 종료 후 release) | 동일 |
+
+- 판정 근거: 건수와 불변식, 시간 값 미사용
+- 다른 스택이 CPU를 나눠 썼으므로 지연 시간 비교 제외
+
+#### 결과 수치(DB와 status 합계)
+
+| 항목 | 수정 전 | 수정 후 |
+|---|---|---|
+| 요청 수 | 288(18 × 16) | 288(18 × 16) |
+| HTTP status | `204`×252, `500`×36 | `204`×288 |
+| 비-2xx 비율 | 36/288 = 12.5% | 0 |
+| round별 `500` | 0~14건(round 0에서 14건, 이후 0~2건) | 0 |
+| `account_suspension_action` 행 | 18(key 18개, 계정 18개) | 18(key 18개, 계정 18개) |
+| 계정 `DISABLED` | 18/18 | 18/18 |
+| key당 감사 행 | 1 | 1 |
+
+- 효과 중복은 수정 전에도 0건(DB unique 제약). 수정 전의 결함은 패자 일부가 `500`을 받는 응답 균일성이었고, 수정 후 16/16이 같은 `204`
+- 마지막 round의 Jaeger trace(16개)
+
+| 항목 | 수정 전 | 수정 후 |
+|---|---|---|
+| 상태 변경 UPDATE를 가진 trace | 3(승자 1: 11 span, 패자 2: 7 span, 둘 다 `INSERT` span 오류) | 1(10 span: INSERT + UPDATE 4) |
+| write span이 없는 trace | 13(6 span) | 15(6~7 span, `INSERT ... ON CONFLICT DO NOTHING`이 0행 삽입 뒤 기존 행 SELECT) |
+| 오류 span이 있는 trace | 2 | 0 |
+
+#### 이미지
+
+1. 수정 전 status 분포
+
+   ![idem-before-status-1600x720](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1241/idem-before-status-1600x720.png)
+
+   - 볼 것: 초록 `HTTP 204`(252)와 빨강 `HTTP 500`(36)이 함께 늘어남. 500이 round마다 생김
+   - 조건: commit `004c02cb`, 18 round × 16-way, 구간 10:19:45~10:22:45 KST, 1600x720
+   - sha256: `1b308a1e8c263711a3173ea39874aff005f99b8e8ddd9e6e9b7a03e2a2e3e7de`
+
+2. 수정 후 status 분포
+
+   ![idem-after-status-1600x720](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1241/idem-after-status-1600x720.png)
+
+   - 볼 것: 선이 `HTTP 204` 하나뿐이고 16씩 계단으로 288까지 늘어남. `HTTP 500` 선 0개
+   - 조건: commit `d8b17030`, 같은 구동, 구간 10:13:30~10:16:15 KST, 1600x720
+   - sha256: `c8727076ef739beb2e8ca29687241365fdcc7047fc79a62b09fa9ad41eaaf2d2`
+
+3. 수정 전 마지막 round의 trace 16개(Jaeger 검색)
+
+   ![idem-before-jaeger-search-1600x1150](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1241/idem-before-jaeger-search-1600x1150.png)
+
+   - 볼 것: Spans 열에서 11 span 1개, 7 span 2개(각각 Errors 열 2, 빨간 표시), 나머지 13개가 6 span
+   - 조건: 검색 구간 10:22:14~10:22:22 KST, 연산 `POST /api/internal/accounts/{accountId}/suspension`, 1600x1150
+   - sha256: `740994cf469010d3cb384670465fdcafc4ffb4ab6affd1e6211b9e634bd6fbed`
+
+4. 수정 후 마지막 round의 trace 16개(Jaeger 검색)
+
+   ![idem-after-jaeger-search-1600x1150](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1241/idem-after-jaeger-search-1600x1150.png)
+
+   - 볼 것: 16개 중 10 span trace가 정확히 1개, 나머지 15개는 6~7 span. Errors 열 0건
+   - 조건: 검색 구간 10:16:00~10:16:12 KST, 1600x1150
+   - sha256: `331684f288be51aea35553c1e734e3988085e42456c5846281e7011004505791`
+
+5. 수정 후 승자 trace(10 span)
+
+   ![idem-after-jaeger-winner-1600x720](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1241/idem-after-jaeger-winner-1600x720.png)
+
+   - 볼 것: `INSERT account_suspension_action` 뒤에 `UPDATE user_account`, `refresh_token_family`, `account_refresh_token`, `account_mfa_challenge` 4개(상태 변경 실행)
+   - 조건: trace `492140897c90b8e88dc7d520e3608e95`, 1600x720
+   - sha256: `01b79908a57c9fb28a67af9db20a4ffbc1491734e3ea9961a2292e4bb7919c35`
+
+6. 수정 후 replay trace(7 span)
+
+   ![idem-after-jaeger-replay-1600x720](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1241/idem-after-jaeger-replay-1600x720.png)
+
+   - 볼 것: `INSERT`(key 선점 시도) 뒤에 `SELECT account_suspension_action`(커밋된 행 확인)만 있고 `UPDATE` 0개
+   - 조건: trace `9beba7bc3d2f42fbf31824d86eacef39`, 1600x720
+   - sha256: `7ff2cbda9e799659dc936a702b8898d834abe0c396628feb57dd34c74876a48a`
+
+- 게시 위치: 고아 브랜치 `evidence`의 `pr-1241/`
+- 미게시: 구동기, overlay, 원자료(`experiment-artifacts.md` 기준 저장소 밖 보관), 재현 절차는 방법 절에 기록
 
 ## 정직한 한계(사전)
 
