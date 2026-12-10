@@ -14,6 +14,7 @@ import collections
 import json
 import os
 import random
+import re
 import shutil
 import statistics
 import subprocess
@@ -32,6 +33,10 @@ ALL = {
     'b': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],
     'c': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],
     'd': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],
+    'a1': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X9', 'X10'],   # 구 (a): Idempotency-Key를 SELECT한 뒤 효과 실행(EXP-183 #1245 이전의 기준 구현)
+    'a2': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X9', 'X10'],   # 현재 (a)와 같음. EXP-183 #1245 결과 표의 이름
+    'd1': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],   # 구 (d): inbox를 효과 전에 삽입
+    'd2': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],   # (d)에서 inbox 삽입만 효과와 같은 transaction 끝으로 옮긴 변형
 }
 DEADLINE_S = 120
 
@@ -105,9 +110,13 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
         time.sleep(5)
     pre = {'vm_load1': vm_load1(), 'host_load1': os.getloadavg()[0]}
     admin('reset')
-    env = {'PATTERN': pattern, 'RUN': f'r{idx}', 'OUT': f'/out/run-{idx}', 'RATE': str(args.rate),
+    env = {'PATTERN': pattern[0], 'RUN': f'r{idx}', 'OUT': f'/out/run-{idx}', 'RATE': str(args.rate),
            'DURATION': str(args.duration), 'CRASH_AT_S': str(args.crash_at), 'SETTLE_S': '6'}
     env.update(scenario_env(pattern, scenario))
+    if pattern == 'd1':
+        env['INBOX_LATE'] = '0'
+    if pattern == 'a1':
+        env['CLAIM_FIRST'] = '0'
     if args.trace:
         env['OTLP_URL'] = 'jaeger:4318'
     cmd = ['docker', 'exec']
@@ -177,6 +186,7 @@ def analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm):
     effects = data['effects']
     ref = kill_vm if kill_vm is not None else inject_vm
     stuck = inconsistent = dup_sagas = dup_excess = 0
+    dup_ids = []
     latencies = []
     conv = []
     terminals = [s[3] for s in sagas if s[3]]
@@ -197,6 +207,7 @@ def analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm):
         excess = sum(max(0, n - 1) for n in e.values())
         if excess:
             dup_sagas += 1
+            dup_ids.append(saga)
             dup_excess += excess
         if ref is not None and created <= ref < terminal:
             conv.append(terminal - ref)
@@ -206,6 +217,7 @@ def analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm):
             excess = sum(max(0, n - 1) for n in e.values())
             if excess:
                 dup_sagas += 1
+                dup_ids.append(saga)
                 dup_excess += excess
     span = (max(terminals) - min(s[2] for s in sagas)) if terminals else None
     n_done = len(latencies)
@@ -218,6 +230,9 @@ def analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm):
         'conv_n': len(conv), 'conv_p50': pct(conv, 50), 'conv_p95': pct(conv, 95), 'conv_max': max(conv) if conv else None,
         'kill_ts': kill_vm, 'inject_ts': inject_vm, 'start_ts': start_vm,
         'last_terminal_after_ref': (max(terminals) - ref) if (terminals and ref) else None,
+        'dup_examples': dup_ids[:5],
+        'dup_kinds': dict(collections.Counter(k for e in effects.values() for k, n in e.items() for _ in range(max(0, n - 1)))),
+        'last_terminal_after_start': (max(terminals) - start_vm) if terminals else None,
         'stmt_per_saga': stats.get('stmt', 0) / max(len(sagas), 1), 'tx_per_saga': stats.get('tx', 0) / max(len(sagas), 1),
         'msg_per_saga': stats.get('msg', 0) / max(len(sagas), 1), 'bytes_per_saga': stats.get('bytes', 0) / max(len(sagas), 1),
         'dup_skipped': stats.get('dup_skipped', 0), 'stale_ignored': stats.get('stale_ignored', 0),
@@ -255,7 +270,7 @@ def cmd_down(args):
 
 
 def cmd_run(args):
-    patterns = list(args.patterns)
+    patterns = re.findall(r'[ad][12]|[abcd]', args.patterns)
     matrix = []
     for p in patterns:
         for s in (args.scenarios.split(',') if args.scenarios else ALL[p]):
