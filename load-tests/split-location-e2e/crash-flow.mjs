@@ -12,41 +12,53 @@ import net from 'node:net';
 import { openSync, writeFileSync, mkdirSync } from 'node:fs';
 import {
   sleep, ROOT, BASE, PRIVATE, LOC, EXPECT_A, EXPECT_B, BUY_QTY, UNIT_PRICE_WON, RUN, SETTLE_WAIT_MS, RESULTS_DIR,
-  capture, createSession, uuid, sql, checks, check, stock, waitFor, log,
+  capture, appLogDigest, createSession, uuid, sql, checks, check, stock, waitFor, log,
   workflowState, refundRows, restockRows, locationRestockLedger, ledger, placePaidSplitOrder, refundOperations,
 } from './stack.mjs';
 
 
-// PayPal capture용 TLS passthrough relay. handshake와 요청은 그대로 흘려보내 capture가 실제로 만들어지게 하고,
+// PayPal capture용 TLS passthrough relay. 평소에는 모든 바이트를 그대로 흘려보낸다(K2 의 정상 결제 capture 도 이 relay 를 지난다).
+// K1 이 hold() 를 부른 뒤에 열린 연결만, handshake 와 요청은 그대로 흘려보내 capture 가 실제로 만들어지게 하고
 // 그 뒤 서버→클라이언트 바이트를 붙잡아 "PayPal은 처리했고 앱은 응답을 저장하기 전"을 만든다.
+// 연결별로 센다. 이전 구현은 바이트 수와 holding 이 전역이라 hold() 를 부르지 않은 정상 capture 응답까지 붙잡아
+// 결제가 UNKNOWN 으로 끝났다(2026-12-10 실행: K2a 의 S2 가 PAYMENT_UNKNOWN).
 function startCaptureRelay(port) {
-  const state = { holding: false, clientBytes: 0, buffered: [], clients: new Set() };
+  const state = { armed: false, buffered: [], conns: new Set() };
   const server = net.createServer((client) => {
     const upstream = net.connect(443, 'api-m.sandbox.paypal.com');
-    state.clients.add({ client, upstream });
-    client.on('data', (chunk) => { state.clientBytes += chunk.length; upstream.write(chunk); });
+    // 새 연결은 handshake 바이트(약 600)를 지나 요청이 가야 하므로 1500 바이트 뒤부터, 무장 전에 열린(재사용) 연결은 요청 첫 바이트부터 센다.
+    const conn = { client, upstream, armed: state.armed, threshold: 1500, clientBytes: 0, holding: false };
+    state.conns.add(conn);
+    client.on('data', (chunk) => { conn.clientBytes += chunk.length; upstream.write(chunk); });
     upstream.on('data', (chunk) => {
-      // handshake 응답은 그대로 흘려보낸다. 클라이언트가 요청을 보낸 뒤의 응답만 붙잡는다.
-      if (!state.holding && state.clientBytes > 1500) { state.holding = true; }
-      if (state.holding) { state.buffered.push({ client, chunk }); return; }
+      // handshake 응답은 그대로 흘려보낸다. 무장한 연결에서 클라이언트가 요청을 보낸 뒤의 응답만 붙잡는다.
+      if (conn.armed && !conn.holding && conn.clientBytes > conn.threshold) { conn.holding = true; }
+      if (conn.holding) { state.buffered.push({ client, chunk }); return; }
       client.write(chunk);
     });
-    const close = () => { client.destroy(); upstream.destroy(); };
+    const close = () => { client.destroy(); upstream.destroy(); state.conns.delete(conn); };
     client.on('error', close); upstream.on('error', close);
-    client.on('close', () => upstream.destroy()); upstream.on('close', () => client.destroy());
+    client.on('close', () => { upstream.destroy(); state.conns.delete(conn); });
+    upstream.on('close', () => { client.destroy(); state.conns.delete(conn); });
   });
   server.listen(port, '127.0.0.1');
   return {
-    hold() { state.holding = true; state.clientBytes = 0; state.buffered = []; },
+    hold() {
+      state.armed = true; state.buffered = [];
+      for (const conn of state.conns) { conn.armed = true; conn.threshold = 0; conn.clientBytes = 0; }
+    },
     release() {
-      state.holding = false;
+      state.armed = false;
+      for (const conn of state.conns) conn.holding = false;
       for (const { client, chunk } of state.buffered) { try { client.write(chunk); } catch { /* 이미 닫힌 연결 */ } }
       state.buffered = [];
     },
-    close() { for (const { client, upstream } of state.clients) { client.destroy(); upstream.destroy(); } server.close(); },
+    close() { for (const { client, upstream } of state.conns) { client.destroy(); upstream.destroy(); } server.close(); },
   };
 }
 
+// OBS_EXTRA=1: 앱 로그(Loki)와 복구 worker trace(Jaeger) 캡처. 실패해도 검증 결과에 영향이 없다.
+const obs = process.env.OBS_EXTRA === '1' ? await import('./obs-extra.mjs') : null;
 const TOXI = process.env.TOXI_API_URL;
 const CAPTURE_RELAY = startCaptureRelay(Number(process.env.CAPTURE_RELAY_PORT || 19484));
 let appPid = Number(process.env.APP_PID);
@@ -129,6 +141,45 @@ const leasesHeld = (checkoutId) => Number(sql(`SELECT
   + (SELECT count(*) FROM payment_recovery_job j JOIN payment_attempt a ON a.attempt_id = j.payment_attempt_id
        WHERE a.checkout_id = '${uuid(checkoutId)}' AND j.lease_until > now())`));
 
+const PROM = process.env.PROM_URL || 'http://127.0.0.1:19990';
+
+/**
+ * 질의가 from~to 사이에 시계열을 돌려주고 값이 실제로 변할 때만 캡처한다. 0건(No data)이거나 값이 한 번도 변하지 않는 평평한 선이면
+ * 캡처하지 않고 로그만 남긴다. 변하지 않는 선은 복구가 일어났다는 증거가 못 된다.
+ */
+async function captureIfHasData(label, panels, expr, fromMs, toMs) {
+  const url = `${PROM}/api/v1/query_range?query=${encodeURIComponent(expr)}&start=${fromMs / 1000}&end=${toMs / 1000}&step=2`;
+  const body = await (await fetch(url)).json();
+  const series = (body?.data?.result ?? []).map((s) => (s.values ?? []).map(([, v]) => Number(v)).filter((v) => Number.isFinite(v)));
+  const nonEmpty = series.filter((values) => values.length > 0);
+  if (nonEmpty.length === 0) { log('SKIP capture (no data)', label, expr); return false; }
+  if (!nonEmpty.some((values) => Math.max(...values) !== Math.min(...values))) { log('SKIP capture (flat)', label, expr); return false; }
+  capture(label, panels, fromMs, { to: toMs, height: 720 });
+  log('capture', label, 'series', nonEmpty.length, 'samples', nonEmpty[0].length);
+  return true;
+}
+
+/** EVIDENCE=1 일 때 캡처 패널이 의존하는 지표 이름이 Prometheus 에 실제로 있는지 시나리오 전에 확인해 로그로 남긴다. */
+async function preflightMetrics() {
+  if (process.env.EVIDENCE !== '1') return;
+  const names = ['atlas_crash_recovery_jobs_jobs', 'atlas_crash_leases_held_leases', 'atlas_crash_restock_intents_intents',
+    'atlas_crash_checkouts_open_checkouts'];
+  const deadline = Date.now() + 60_000;
+  for (const name of names) {
+    let count = 0;
+    while (Date.now() < deadline) {
+      try { count = (await (await fetch(`${PROM}/api/v1/query?query=${encodeURIComponent(name)}`)).json())?.data?.result?.length ?? 0; } catch { count = 0; }
+      if (count > 0) break;
+      await sleep(2000);
+    }
+    log('preflight', name, 'series', count);
+  }
+  try {
+    const all = (await (await fetch(`${PROM}/api/v1/label/__name__/values`)).json())?.data ?? [];
+    log('preflight atlas_crash* names:', all.filter((n) => n.startsWith('atlas_crash')).join(','));
+  } catch { /* 진단 로그만 */ }
+}
+
 async function providerCaptures(providerOrderId) {
   const order = await paypalDirect(`/v2/checkout/orders/${encodeURIComponent(providerOrderId)}`);
   const payments = order.purchase_units?.[0]?.payments ?? {};
@@ -148,6 +199,9 @@ async function k1() {
   const submit = await api('POST', `/api/checkouts/${checkoutId}/payment`, { token: buyer.accessToken });
   const approvalUrl = submit.json?.paymentApprovalUrl;
   check('K1.0', '결제 제출이 승인 URL 을 반환', [200, true], [submit.status, Boolean(approvalUrl)]);
+  // 승인 URL 이 없으면(PayPal create-order 가 UNKNOWN 으로 끝난 경우 등) 응답의 상태 필드만 남기고 이 시나리오를 멈춘다.
+  // 승인 URL·토큰 같은 값은 남기지 않는다.
+  if (!approvalUrl) throw new Error(`K1 승인 URL 없음: status=${submit.status}, state=${submit.json?.state}, paymentState=${submit.json?.paymentState}, keys=${Object.keys(submit.json ?? {}).join(',')}\n${appLogDigest()}`);
   const returnPath = await session.approve(approvalUrl);
   CAPTURE_RELAY.hold();
   mark('k1-capture-held');
@@ -191,9 +245,12 @@ async function k1() {
   const abandoned = abandonedClaims(checkoutId);
   log('K1 시간: kill→healthy', times.healthyAtMs - times.killedAtMs, 'ms, healthy→수렴', convergedAtMs - times.healthyAtMs, 'ms, abandoned claim', abandoned);
   await sleep(4000);
-  capture('k1-jobs', [[10, 'recovery-jobs']], scenarioStartMs, { to: Date.now(), height: 720 });
-  capture('k1-leases', [[11, 'leases-held']], times.killedAtMs - 20_000, { to: Date.now(), height: 720 });
-  capture('k1-checkouts', [[13, 'checkouts-open']], times.killedAtMs - 20_000, { to: Date.now(), height: 720 });
+  // 패널은 사전에 Prometheus 질의로 시계열이 있는지 확인하고, 없으면 캡처하지 않는다(No data 이미지를 증거로 남기지 않는다).
+  // 앱 JVM 이 죽어도 끊기지 않는 DB 직접 집계(postgres-exporter 의 `<질의 이름>_<컬럼 이름>` 지표)만 캡처한다.
+  await captureIfHasData('k1-jobs', [[10, 'db-recovery-jobs']],
+    'sum by (status) (atlas_crash_recovery_jobs_jobs)', times.killedAtMs - 20_000, Date.now());
+  await captureIfHasData('k1-leases', [[11, 'db-leases']],
+    'sum by (holder) (atlas_crash_leases_held_leases)', times.killedAtMs - 20_000, Date.now());
   return { scenarioStartMs, ...times, convergedAtMs, abandonedClaims: abandoned, capturedMinor: truthAfter.minor };
 }
 
@@ -249,8 +306,15 @@ async function k2(variant) {
     [BUY_QTY * UNIT_PRICE_WON - EXPECT_A * UNIT_PRICE_WON, 1, 0], [settled.capture - settled.refund, settled.refundJournals, settled.unbalanced]);
   check(`K2${variant}.2`, '수렴한 뒤 lease 가 남지 않는다', 0, leasesHeld(checkoutId));
   log(`K2${variant} 시간: kill→healthy`, times.healthyAtMs - times.killedAtMs, 'ms, healthy→수렴', convergedAtMs - times.healthyAtMs, 'ms');
-  capture(`k2${variant}-restock`, [[12, 'restock-intents']], scenarioStartMs, { to: Date.now(), height: 720 });
-  capture(`k2${variant}-leases`, [[11, 'leases-held']], times.killedAtMs - 20_000, { to: Date.now(), height: 720 });
+  await captureIfHasData(`k2${variant}-restock`, [[12, 'db-restock-intents']],
+    'sum by (state) (atlas_crash_restock_intents_intents)', times.killedAtMs - 20_000, Date.now());
+  await captureIfHasData(`k2${variant}-jobs`, [[10, 'db-recovery-jobs']],
+    'sum by (status) (atlas_crash_recovery_jobs_jobs)', times.killedAtMs - 20_000, Date.now());
+  if (obs) {
+    await obs.pushAppLogs();
+    await obs.captureLogs(`k2${variant}-logs`, times.killedAtMs - 5_000, Date.now());
+    await obs.captureRecoveryTrace(`k2${variant}-restock`, times.healthyAtMs, Date.now(), '/restock');
+  }
   return { scenarioStartMs, ...times, convergedAtMs };
 }
 
@@ -259,12 +323,19 @@ let exitCode = 0;
 const results = {};
 const startedAtMs = Date.now();
 try {
-  results.k1 = await k1();
-  results.k2a = await k2('a');
-  results.k2b = await k2('b');
+  // 한 시나리오가 실패해도 나머지는 계속 돌려 각 증거(kill 시점·수렴 시각)를 따로 얻는다.
+  await preflightMetrics();
+  const errors = {};
+  for (const [name, scenario] of [['k2a', () => k2('a')], ['k2b', () => k2('b')], ['k1', k1]]) {
+    try { results[name] = await scenario(); } catch (error) {
+      errors[name] = error.message; console.error(`${name} 실패:`, error.message);
+      CAPTURE_RELAY.release(); // 실패한 시나리오가 붙잡아 둔 응답이 다음 시나리오에 섞이지 않게 한다.
+    }
+  }
+  if (Object.keys(errors).length) exitCode = 1;
   const failed = checks.filter((c) => !c.pass);
   mkdirSync(RESULTS_DIR, { recursive: true });
-  writeFileSync(`${RESULTS_DIR}/summary.json`, JSON.stringify({ run: RUN, startedAtMs, finishedAtMs: Date.now(), timeline, results, checks }, null, 2));
+  writeFileSync(`${RESULTS_DIR}/summary.json`, JSON.stringify({ run: RUN, startedAtMs, finishedAtMs: Date.now(), timeline, results, errors, checks }, null, 2));
   console.log(`\n${checks.length - failed.length}/${checks.length} checks passed`);
   if (failed.length) { exitCode = 1; for (const f of failed) console.log(`FAIL ${f.step} ${f.claim}: expected=${JSON.stringify(f.expected)} actual=${JSON.stringify(f.actual)}`); }
 } catch (error) {
@@ -273,6 +344,7 @@ try {
   mkdirSync(RESULTS_DIR, { recursive: true });
   writeFileSync(`${RESULTS_DIR}/summary.json`, JSON.stringify({ run: RUN, error: error.message, timeline, results, checks }, null, 2));
 } finally {
+  try { mkdirSync(RESULTS_DIR, { recursive: true }); writeFileSync(`${RESULTS_DIR}/app-log-digest.txt`, `${appLogDigest(400)}\n`); writeFileSync(`${RESULTS_DIR}/app-log-all.masked.txt`, `${appLogDigest(100000, { all: true })}\n`); } catch { /* 진단 파일 실패는 결과에 영향 없음 */ }
   CAPTURE_RELAY.close();
   await closeBrowser();
 }

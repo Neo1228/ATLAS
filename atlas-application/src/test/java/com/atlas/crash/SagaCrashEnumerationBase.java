@@ -3,6 +3,7 @@ package com.atlas.crash;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
+import com.atlas.application.service.PayPalReconciliationWorker;
 import com.atlas.application.service.PaymentRecoveryWorker;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
@@ -49,7 +50,9 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -90,6 +93,8 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
         properties.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
         properties.add("atlas.payment.paypal.webhook-retry.worker.enabled", () -> "false");
         properties.add("atlas.payment.recovery.worker.enabled", () -> "false");
+        // 대조 worker는 컨텍스트가 뜬 60초·90초 뒤 PayPal을 한 번씩 부른다. 그 호출이 I8의 provider 호출 집계에 섞이지 않게 끈다.
+        properties.add("atlas.payment.paypal.reconciliation.worker.enabled", () -> "false");
         properties.add("atlas.payment.recovery.initial-delay", () -> "PT0S");
         properties.add("atlas.order-inventory-reservation.enabled", () -> String.valueOf(remoteLocations));
         if (remoteLocations) {
@@ -118,6 +123,8 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     @Autowired private OrderService orders;
     @Autowired private PaymentService payments;
     @Autowired private PaymentRecoveryService recovery;
+    /** 복구 경로와 무관한 PayPal 대조 worker. 이 하네스의 provider 호출 집계에 섞이면 안 되므로 컨텍스트에 없어야 한다. */
+    @Autowired private ObjectProvider<PayPalReconciliationWorker> backgroundReconciliation;
 
     private PaymentRecoveryWorker worker;
 
@@ -205,6 +212,25 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     // ---------------------------------------------------------------------------------------------
     // 시험
     // ---------------------------------------------------------------------------------------------
+
+    /**
+     * PayPal 대조 worker는 컨텍스트가 뜬 60초와 90초 뒤에 PayPal 조회를 한 번씩 한다({@code @Scheduled initialDelay}).
+     * 그 호출이 I8의 "복구를 다시 돌려도 provider 호출이 늘지 않는다" 구간에 떨어지면 복구와 무관한데도 실패한다
+     * (CI 48441979515: {@code GET /v1/reporting/transactions x1}). 이 하네스에서 그 worker는 없어야 하고, 있다면
+     * 호출 집계가 바뀌어 이 시험이 먼저 실패한다.
+     */
+    @Test
+    void noBackgroundReconciliationCanTouchTheProviderCallCounts() {
+        Map<String, Integer> before = providerCalls();
+
+        backgroundReconciliation.ifAvailable(reconciliation -> {
+            reconciliation.reconcileDailyTransactions();
+            reconciliation.reconcileMissedDisputesAndRefunds();
+        });
+
+        assertThat(providerCalls()).isEqualTo(before);
+        assertThat(backgroundReconciliation.getIfAvailable()).isNull();
+    }
 
     @TestFactory
     Stream<DynamicTest> goldenRunConvergesAndEveryBoundaryIsListed() {

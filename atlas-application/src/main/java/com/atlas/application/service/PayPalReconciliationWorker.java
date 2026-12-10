@@ -31,9 +31,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** PayPal pull 대조는 provider/payment/ledger 불일치에 대해 읽기 전용이고 인스턴스 간 lease로 펜스된다. */
+/**
+ * PayPal pull 대조는 provider/payment/ledger 불일치에 대해 읽기 전용이고 인스턴스 간 lease로 펜스된다.
+ *
+ * <p>{@code atlas.payment.paypal.reconciliation.worker.enabled=false}로 끈다(기본 켜짐). 컨텍스트가 뜬 60초와 90초 뒤에
+ * PayPal을 한 번씩 부르므로, provider 호출 수를 세는 시험(saga crash 열거)은 이 worker를 꺼야 호출이 섞이지 않는다.
+ */
 @Component
 @ConditionalOnProperty(name = "atlas.payment.provider", havingValue = "paypal")
+@ConditionalOnProperty(name = "atlas.payment.paypal.reconciliation.worker.enabled", havingValue = "true",
+        matchIfMissing = true)
 public class PayPalReconciliationWorker {
     private static final Logger log = LoggerFactory.getLogger(PayPalReconciliationWorker.class);
     private static final String TRANSACTIONS_JOB = "paypal-transactions-daily";
