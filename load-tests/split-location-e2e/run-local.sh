@@ -58,8 +58,8 @@ cleanup() {
         kill -KILL "$app_pid" 2>/dev/null || :
         wait "$app_pid" 2>/dev/null || :
     fi
-    "${compose[@]}" --profile evidence --profile crash down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
-    remaining=$("${compose[@]}" --profile evidence --profile crash ps -aq 2>/dev/null) || cleanup_failed=1
+    "${compose[@]}" --profile evidence --profile crash --profile obs down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+    remaining=$("${compose[@]}" --profile evidence --profile crash --profile obs ps -aq 2>/dev/null) || cleanup_failed=1
     [[ -z $remaining ]] || cleanup_failed=1
     rm -rf "$private" || cleanup_failed=1
     if (( lock_held )); then bash "$root/.omp/scripts/measure-lock.sh" release "$lock_tag" >/dev/null 2>&1 || :; fi
@@ -133,6 +133,9 @@ profile_args=()
 if [[ ${EVIDENCE:-} == 1 ]]; then profile_args=(--profile evidence); fi
 crash_flow=${CRASH_FLOW:-0}
 if [[ $crash_flow == 1 ]]; then profile_args+=(--profile crash); fi
+# OBS_EXTRA=1(crash-flow 보조 관측): Loki(앱 로그 뷰)와 Jaeger(복구 worker trace). EVIDENCE=1 과 함께 쓴다.
+obs_extra=${OBS_EXTRA:-0}
+if [[ $obs_extra == 1 ]]; then profile_args+=(--profile obs); fi
 "${compose[@]}" ${profile_args[@]+"${profile_args[@]}"} up -d --wait
 app_pg=$("${compose[@]}" ps -q app-postgres)
 pg_a=$("${compose[@]}" ps -q inventory-postgres-a)
@@ -172,6 +175,14 @@ if [[ $crash_flow == 1 ]]; then
 fi
 export APP_EXTRA_ENV="ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN=$reservation_api_token INVENTORY_LOCATION_SERVICE_TOKEN=$INVENTORY_LOCATION_SERVICE_TOKEN ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS=$location_a=$location_a_url;$location_b=http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"
 export APP_EXTRA_ARGS="$extra_args"
+export JAEGER_PORT=${JAEGER_PORT:-19686} JAEGER_OTLP_PORT=${JAEGER_OTLP_PORT:-19318} LOKI_PORT=${LOKI_PORT:-19100}
+if [[ $obs_extra == 1 ]]; then
+    otel_jar=${ATLAS_OTEL_AGENT:-$HOME/.cache/atlas-evidence/agents/opentelemetry-javaagent-2.34.0.jar}
+    [[ -f $otel_jar ]] || fail "OpenTelemetry agent 가 없다: $otel_jar (load-tests/evidence/stack.sh 가 내려받는다)"
+    # 트레이스만 보낸다. 지표는 Micrometer/Prometheus 그대로. kill -9 로 죽는 앱이라 span 을 0.5초마다 내보낸다.
+    export APP_EXTRA_JAVA_OPTS="-javaagent:$otel_jar -Dotel.service.name=atlas-application -Dotel.exporter.otlp.endpoint=http://127.0.0.1:$JAEGER_OTLP_PORT -Dotel.exporter.otlp.protocol=http/protobuf -Dotel.metrics.exporter=none -Dotel.logs.exporter=none -Dotel.bsp.schedule.delay=500 -Dotel.instrumentation.methods.include=com.atlas.application.service.LocationRestockWorker[poll];com.atlas.application.service.PaymentRecoveryWorker[poll]"
+    export LOKI_URL="http://127.0.0.1:$LOKI_PORT" JAEGER_URL="http://127.0.0.1:$JAEGER_PORT"
+fi
 export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true
 if [[ $crash_flow == 1 ]]; then
     for _ in $(seq 1 30); do curl --noproxy '*' -fsS "$TOXI_API_URL/version" >/dev/null 2>&1 && break; sleep 1; done
@@ -180,7 +191,12 @@ if [[ $crash_flow == 1 ]]; then
         curl --noproxy '*' -fsS -X POST "$TOXI_API_URL/proxies" -H 'Content-Type: application/json' \
             -d "{\"name\":\"$1\",\"listen\":\"0.0.0.0:$2\",\"upstream\":\"$3\",\"enabled\":true}" >/dev/null
     }
-    create_proxy paypal-sandbox 18481 api-m.sandbox.paypal.com:443
+    # Colima VM 의 DNS 조회는 4초 걸린다(2026-12-10 측정 time_namelookup=4.00s). Toxiproxy 가 upstream 호스트명을 풀면 앱의
+    # PayPal connect timeout(2초)을 넘겨 결제 제출이 UNKNOWN 으로 끝난다. 호스트에서 한 번 풀어 IP 로 지정한다
+    # (TLS SNI·인증서 검증은 앱이 호스트명으로 하므로 영향 없음).
+    paypal_ip=$(python3 -c 'import socket; print(socket.gethostbyname("api-m.sandbox.paypal.com"))')
+    [[ $paypal_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'api-m.sandbox.paypal.com 의 IP 를 풀지 못했다.'
+    create_proxy paypal-sandbox 18481 "$paypal_ip:443"
     create_proxy location-a 18483 inventory-location-a:8090
 fi
 bash "$real/start-app.sh" > "$private/application.log" 2>&1 &

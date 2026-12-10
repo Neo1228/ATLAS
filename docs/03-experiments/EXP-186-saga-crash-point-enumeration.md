@@ -264,15 +264,36 @@
 |---|---:|
 | 단일 crash 실행(경계 197 × 앞/뒤 × 복구 방식 2) | 788 |
 | 2회 crash 실행(시나리오당 6쌍 × 2, 시드 20261210 + 시나리오 순번) | 132 |
-| 비수렴 또는 불변식 위반(최종 실행) | 1(`REFUND_SPLIT` V1, 3번 경계 뒤, I8) |
-| 위 1건 재현(같은 지점만 재실행 7회, 클래스 전체 재실행 3회) | 0/10 |
+| 불변식 위반(수정 전, 간헐) | 2회 관측(둘 다 I8): 최초 실행 `REFUND_SPLIT` V1 3번 경계 뒤, CI 48441979515 `CANCEL_REMOTE` V1 1번 경계 뒤 |
+| 수정 뒤 두 클래스 전체 재실행(시험 48개: `SagaCrashLocal…` 18 + `SagaCrashRemote…` 30) | 3회, 실패 0건 |
 | 지점당 평균 시간 | 약 208ms |
 
-- 위반 1건: 수렴 후 복구 재실행에서 provider 호출 1건 증가(I8), 원인 확정 0건, 재현 0/10
-  - 단발 관측으로만 기록, 결함 판정 0건
-  - 재현 시도 로그 요약: 환경 변수로 3번 경계만 고정한 재실행 7회(결과 `OK` 7/7), 클래스 전체 재실행 3회(위반 0건), 감사 코드 보강 뒤 CI 전체 실행 2회(위반 0건)
-  - 원인 미확정: 최초 관측은 호출 경로를 남기지 않는 감사 코드였고 로그 보존 0건, 경로 정보를 남기는 감사로 바꾼 뒤 재발 0건
-- 이 실행 뒤 I8 오류 메시지에 호출 경로를 넣도록 감사 코드를 고침(재발 시 경로가 남음)
+### I8 간헐 위반의 원인과 수정(CI 48441979515)
+
+- 관측: PR #1244 CI 4/4 샤드, `CANCEL_REMOTE` V1 `1/AFTER`(첫 DB commit 뒤)에서 I8 위반 1건
+  - 메시지: `provider call on replay: GET /v1/reporting/transactions x1`
+- 원인: 복구 코드가 아니라 같은 컨텍스트에 뜬 `PayPalReconciliationWorker`의 예약 호출
+  - `@Scheduled(initialDelay = 60_000)`(거래 대조)와 `initialDelay = 90_000`(분쟁 대조와 환불 대조)
+  - 컨텍스트 기동 60초와 90초 뒤 PayPal stub을 한 번씩 호출(`fixedDelay` 24시간, 클래스당 각 1회)
+  - I8은 수렴 뒤 복구 재실행 구간의 provider 호출 수 전체를 비교
+  - 그 구간에 이 호출이 떨어지면 복구와 무관하게 실패
+  - 호출 시각이 기동 시각으로 고정이라 어느 경계가 맞을지는 시험 진행 속도가 결정 → 간헐
+- 시간 일치 증거(CI 로그, 같은 클래스)
+  - 컨텍스트 `Started` 00:43:16.743
+  - 거래 대조 경고 00:44:16.754(+60.011초), 분쟁 대조 경고 00:44:46.744(+89.999초)
+  - 실패한 `CANCEL_REMOTE` 시험 구간 00:44:16~00:44:26(9.964초)
+- 원인 재현: 수정 전 트리에서 두 worker 메서드를 직접 호출
+  - stub 호출 집계 증가: `GET /v1/reporting/transactions` 1, `GET /v1/customer/disputes` 1, `POST /v1/oauth2/token` 1
+  - 회귀 시험 `noBackgroundReconciliationCanTouchTheProviderCallCounts`: 수정 전 실패, 수정 뒤 통과
+- 수정(운영 기본값 불변): `atlas.payment.paypal.reconciliation.worker.enabled`(기본 켜짐) 추가, crash 열거 컨텍스트에서 `false`
+  - `PayPalReconciliationWorkerEnabledTest` 3건: 기본 켜짐, `false`이면 꺼짐, provider가 PayPal이 아니면 꺼짐
+  - 대안 기각: I8 비교에서 두 경로만 제외
+  - 기각 이유: 환불 대조(`reconcileRefunds`)는 `getRefundSnapshot` 뒤 `applyRefund`로 DB 상태까지 바꿀 수 있어 호출 수만 가리면 부족
+- 최초 실행의 `REFUND_SPLIT` 1건: ✓ 결정(가정) 같은 원인
+  - 그 실행의 감사 메시지는 호출 경로를 남기지 않아 직접 확인 불가
+  - 이전 개정의 재현 시도: 3번 경계 고정 재실행 7회(결과 `OK` 7/7), 클래스 전체 3회와 CI 2회 위반 0건
+  - 호출 시각이 기동 60초·90초로 고정, 재현 0회와 모순 0건
+  - 재검토 조건: 수정 뒤 `provider call on replay` 위반이 1건이라도 나오면 이 가정 폐기
 
 ### 발견한 결함: 승인 deadline 뒤 worker의 capture 선행
 
@@ -291,14 +312,14 @@
 | 가설 | 판정 | 비고 |
 |---|---|---|
 | H1a PAY 경로 전 지점 수렴 | 부분 지지 | `PAY_LOCAL`, `PAY_REMOTE`, `PAY_SPLIT` 전 지점 통과. 결함은 claim 거절 구성에서 발견 |
-| H1b 취소, 환불, 재입고에서 비수렴 `≥ 1` | 기각(예측과 다름) | 취소 4개, 환불 3개 시나리오에서 결함 0건. I8 단발 1건은 재현 0/10 |
+| H1b 취소, 환불, 재입고에서 비수렴 `≥ 1` | 기각(예측과 다름) | 취소 4개, 환불 3개 시나리오에서 결함 0건. I8 간헐 2건은 복구 결함이 아니라 시험 컨텍스트의 PayPal 대조 worker 호출(위 절) |
 | H1c 결함은 외부 호출 뒤 또는 auto-commit 연속 구간 | 기각(예측과 다름) | 결함은 crash 지점이 아니라 정상 경로의 순서 오류. crash 열거는 단지 V1 복구가 그 경로를 타게 함 |
 | H2 외부 호출 경계 수 | 지지 | 예측 범위 안(A 3, B 5, D 2, E 1) |
 | H2 DB 경계 수 | 기각(예측과 다름) | 실측 4~24, 예측 15~200. 예측이 3~10배 큼 |
 | H2 기존 3 case 비율 `≤ 2%` | 지지 | 3/197 = 1.5% |
 | H3 대안 비교(씨딩 결함) | 미실행 | 범위 밖 결정 표 참조 |
 | H4 2회 crash | 지지 | 132건 비수렴 0건 |
-| H5 복구 재실행 no-op | 지지(1건 예외) | 786/787 지점 no-op, 예외 1건은 재현 0/10 |
+| H5 복구 재실행 no-op | 지지 | 최초 실행 786/787 지점 no-op, 예외 1건과 CI 1건은 시험 컨텍스트의 PayPal 대조 worker 호출로 확정. worker를 끈 뒤 전체 재실행 3회 위반 0건 |
 
 ### 실스택 kill -9
 
@@ -326,31 +347,56 @@
 
 #### GUI 증거
 
-![k1-jobs-recovery-jobs](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-jobs-recovery-jobs.png)
+- 도구: Grafana + Prometheus(공식 image renderer, 1600×720). 앱 JVM이 죽어도 끊기지 않도록 postgres-exporter가 DB에서 직접 센 값을 쓴 이유는 `kill -9` 동안 앱 gauge에 공백이 생기기 때문
+- 실행: 실제 PayPal Sandbox, location runtime 2개, `OBS_EXTRA=1 CRASH_FLOW=1 EVIDENCE=1 run-local.sh` 1회(검증 77건 중 75건 통과, 실패 2건은 K1 kill 직전 상태로 위 "실행하지 못한 부분")
+- 락 획득 시 load1 호스트 3.82, VM 1.6, aiops 컨테이너 0
+- 시간 값은 맥락용, 아래 두 장이 보이는 것은 "kill 직전 PENDING, 재기동 뒤 COMPLETED" 한 가지
 
-- sha256 `b9d2ee4e56ee1826b84edb92b59d98ce171df9564f06583ed0785f17afabaf66`, 06:07:20~06:07:52 KST, 패널 10 (1600×720)
-![k1-leases-leases-held](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-leases-leases-held.png)
+![k2a-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1244/k2a-restock-intents.png)
 
-- sha256 `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811`, 06:07:20~06:07:52 KST, 패널 11 (1600×720)
-![k1-checkouts-checkouts-open](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-checkouts-checkouts-open.png)
+- K2a(location A가 restock 적용 뒤 응답 유실): sha256 `b8025f4afc9bc0247523def749335ba70a6b9ce2be8984df7051677fc310f096`
+- 시간 창: 2026-12-10 11:13:30~11:15:30 KST, kill 11:13:50, 재기동 11:13:58, 수렴 11:15:21
+- 보는 법: 파란 `PENDING`이 kill 직후 1로 올라 `kill -9` 구간(붉은 영역)을 지나 11:15:21에 0으로 내려가고 초록 `COMPLETED`가 1이 됨. 재기동 뒤 앱 lease(90초)가 풀린 다음 복구 worker가 같은 restock key로 수렴
 
-- sha256 `b5493a203076597c38ea4ac013fb98d1c41780c1b178a1ced82c0671dcfb5b0b`, 06:07:20~06:07:52 KST, 패널 13 (1600×720)
-![k2a-restock-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2a-restock-restock-intents.png)
+![k2b-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1244/k2b-restock-intents.png)
 
-- sha256 `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd`, 06:08:19~06:10:09 KST, 패널 12 (1600×720)
-![k2a-leases-leases-held](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2a-leases-leases-held.png)
+- K2b(location A에 요청 미도달): sha256 `be4e73990e9510939d9c50e7c9cb7732811b8459caceaf1b391343d6713fba25`
+- 시간 창: 2026-12-10 11:15:46~11:17:46 KST, kill 11:16:06, 재기동 11:16:14, 수렴 11:17:37
+- 보는 법: `COMPLETED` 1(앞선 K2a 몫)이 유지되다가 `PENDING` 1이 11:16:08에 생기고 11:17:40에 `COMPLETED` 2로 바뀜. 값은 스택 전체 합계라 K2a 몫 포함
 
-- sha256 `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811`, 06:08:19~06:10:09 KST, 패널 11 (1600×720)
-![k2b-restock-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2b-restock-restock-intents.png)
+#### 게시하지 않은 캡처
 
-- sha256 `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd`, 06:10:28~06:12:19 KST, 패널 12 (1600×720)
-![k2b-leases-leases-held](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2b-leases-leases-held.png)
+- 이번 실행이 만든 6장은 아래 이유로 미게시(파일은 로컬 결과 폴더에만 존재)
+  - `k2a-jobs`, `k2b-jobs`(복구 job 수): job이 kill 전에 끝나 선이 평평, 복구 진행 표시 0건
+  - `k2a-logs`, `k2b-logs`(Loki 로그 뷰): 실제 로그지만 `PayPalReconciliationWorker`의 Sandbox 거래 불일치 WARN이 화면을 채워 복구 흐름 표시 0건. LogQL에서 그 클래스를 제외하도록 질의 변경(변경 뒤 재실행 0회)
+  - `k1-jobs`, `k1-leases`: K1이 의도한 상태(PayPal capture 1건, 앱 `CAPTURE_PENDING`) 도달 0회, 위 "실행하지 못한 부분" 참조
+- Jaeger trace: ✗ 0건
+  - 앱 span 조회 실패 메시지: `Unexpected non-whitespace character after JSON at position 4`
+  - 재검토 조건: `/api/traces` 응답 본문을 확인해 JSON 경로를 바로잡은 뒤 1회 실행
 
-- sha256 `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811`, 06:10:28~06:12:19 KST, 패널 11 (1600×720)
+#### 철회 목록
 
-- 패널: 복구 job 수(`atlas_crash_recovery_jobs`), 보유 lease 수(`atlas_crash_leases_held`), 재입고 의도 수(`atlas_crash_restock_intents`), 미종료 checkout 수(`atlas_crash_checkouts_open`)
-  - 앱 DB 직접 집계(postgres-exporter): 앱 JVM이 죽은 구간에도 선 유지
-- 시간 창: kill 20초 전~수렴 시점(구간 밖 빈 공간 0건)
+- 원래 게시한 7장은 전부 **No data** 화면이라 증거 사용 0건. 파일은 evidence 브랜치에 잔존, 문서·PR 본문 링크 0건
+  - 이전 개정이 "데이터가 있던 1장"이라 한 `k1-jobs-recovery-jobs.png`도 열어 보니 No data(철회 시점 sha256 대조 완료)
+- 원인: 패널이 `atlas_crash_recovery_jobs` 같은 질의 이름만 조회
+  - postgres-exporter 사용자 질의의 지표 이름은 `<질의 이름>_<컬럼 이름>`(예: `atlas_crash_recovery_jobs_jobs`)이라 시리즈 0건
+  - 이번 실행의 사전 확인에서 4개 지표가 시리즈 4, 4, 3, 5건으로 확인
+  - 이전 개정의 "첫 질의만 시리즈 생성" 설명은 근거 없는 추정으로 정정
+
+| 철회 이미지(경로, 링크 아님) | 당시 패널 질의 | 원 게시 시간 창(KST) | 사유 | sha256(철회 시점) |
+|---|---|---|---|---|
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-jobs-recovery-jobs.png` | `atlas_crash_recovery_jobs` | 06:07:20~06:07:52 | No data(이전 개정이 데이터 있음으로 오기) | `b9d2ee4e56ee1826b84edb92b59d98ce171df9564f06583ed0785f17afabaf66` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-checkouts-checkouts-open.png` | `atlas_crash_checkouts_open` | 06:07:20~06:07:52 | No data | `b5493a203076597c38ea4ac013fb98d1c41780c1b178a1ced82c0671dcfb5b0b` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k1-leases-leases-held.png` | `atlas_crash_leases_held` | 06:07:20~06:07:52 | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2a-leases-leases-held.png` | `atlas_crash_leases_held` | 06:08:19~06:10:09 | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2a-restock-restock-intents.png` | `atlas_crash_restock_intents` | 06:08:19~06:10:09 | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2b-leases-leases-held.png` | `atlas_crash_leases_held` | 06:10:28~06:12:19 | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1237/k2b-restock-restock-intents.png` | `atlas_crash_restock_intents` | 06:10:28~06:12:19 | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
+
+#### 하네스 정정(이번 실행에서 확인)
+
+- K2a의 첫 실행은 정상 결제 capture 응답이 `PAYMENT_UNKNOWN`으로 끝남: capture relay가 연결 단위가 아니라 전역 바이트 수로 붙잡은 탓에 `hold()` 전 정상 응답까지 붙잡힘. 연결별 무장으로 수정, 재실행에서 S2 통과
+- 결제 제출이 승인 URL 없이 200(`PAYMENT_UNKNOWN`): Colima VM의 DNS 조회가 4.00초(`time_namelookup`)라 Toxiproxy가 upstream 호스트명을 풀면 앱 connect timeout 2초를 넘김. 호스트에서 IP를 풀어 upstream에 지정해 해소(호스트 직접 조회 0.003초)
 
 ### 한계
 
