@@ -58,8 +58,8 @@ cleanup() {
         kill -KILL "$app_pid" 2>/dev/null || :
         wait "$app_pid" 2>/dev/null || :
     fi
-    "${compose[@]}" --profile evidence --profile crash down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
-    remaining=$("${compose[@]}" --profile evidence --profile crash ps -aq 2>/dev/null) || cleanup_failed=1
+    "${compose[@]}" --profile evidence --profile crash --profile obs down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+    remaining=$("${compose[@]}" --profile evidence --profile crash --profile obs ps -aq 2>/dev/null) || cleanup_failed=1
     [[ -z $remaining ]] || cleanup_failed=1
     rm -rf "$private" || cleanup_failed=1
     if (( lock_held )); then bash "$root/.omp/scripts/measure-lock.sh" release "$lock_tag" >/dev/null 2>&1 || :; fi

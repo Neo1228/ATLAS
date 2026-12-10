@@ -17,33 +17,43 @@ import {
 } from './stack.mjs';
 
 
-// PayPal capture용 TLS passthrough relay. handshake와 요청은 그대로 흘려보내 capture가 실제로 만들어지게 하고,
+// PayPal capture용 TLS passthrough relay. 평소에는 모든 바이트를 그대로 흘려보낸다(K2 의 정상 결제 capture 도 이 relay 를 지난다).
+// K1 이 hold() 를 부른 뒤에 열린 연결만, handshake 와 요청은 그대로 흘려보내 capture 가 실제로 만들어지게 하고
 // 그 뒤 서버→클라이언트 바이트를 붙잡아 "PayPal은 처리했고 앱은 응답을 저장하기 전"을 만든다.
+// 연결별로 센다. 이전 구현은 바이트 수와 holding 이 전역이라 hold() 를 부르지 않은 정상 capture 응답까지 붙잡아
+// 결제가 UNKNOWN 으로 끝났다(2026-12-10 실행: K2a 의 S2 가 PAYMENT_UNKNOWN).
 function startCaptureRelay(port) {
-  const state = { holding: false, clientBytes: 0, buffered: [], clients: new Set() };
+  const state = { armed: false, buffered: [], conns: new Set() };
   const server = net.createServer((client) => {
     const upstream = net.connect(443, 'api-m.sandbox.paypal.com');
-    state.clients.add({ client, upstream });
-    client.on('data', (chunk) => { state.clientBytes += chunk.length; upstream.write(chunk); });
+    // 새 연결은 handshake 바이트(약 600)를 지나 요청이 가야 하므로 1500 바이트 뒤부터, 무장 전에 열린(재사용) 연결은 요청 첫 바이트부터 센다.
+    const conn = { client, upstream, armed: state.armed, threshold: 1500, clientBytes: 0, holding: false };
+    state.conns.add(conn);
+    client.on('data', (chunk) => { conn.clientBytes += chunk.length; upstream.write(chunk); });
     upstream.on('data', (chunk) => {
-      // handshake 응답은 그대로 흘려보낸다. 클라이언트가 요청을 보낸 뒤의 응답만 붙잡는다.
-      if (!state.holding && state.clientBytes > 1500) { state.holding = true; }
-      if (state.holding) { state.buffered.push({ client, chunk }); return; }
+      // handshake 응답은 그대로 흘려보낸다. 무장한 연결에서 클라이언트가 요청을 보낸 뒤의 응답만 붙잡는다.
+      if (conn.armed && !conn.holding && conn.clientBytes > conn.threshold) { conn.holding = true; }
+      if (conn.holding) { state.buffered.push({ client, chunk }); return; }
       client.write(chunk);
     });
-    const close = () => { client.destroy(); upstream.destroy(); };
+    const close = () => { client.destroy(); upstream.destroy(); state.conns.delete(conn); };
     client.on('error', close); upstream.on('error', close);
-    client.on('close', () => upstream.destroy()); upstream.on('close', () => client.destroy());
+    client.on('close', () => { upstream.destroy(); state.conns.delete(conn); });
+    upstream.on('close', () => { client.destroy(); state.conns.delete(conn); });
   });
   server.listen(port, '127.0.0.1');
   return {
-    hold() { state.holding = true; state.clientBytes = 0; state.buffered = []; },
+    hold() {
+      state.armed = true; state.buffered = [];
+      for (const conn of state.conns) { conn.armed = true; conn.threshold = 0; conn.clientBytes = 0; }
+    },
     release() {
-      state.holding = false;
+      state.armed = false;
+      for (const conn of state.conns) conn.holding = false;
       for (const { client, chunk } of state.buffered) { try { client.write(chunk); } catch { /* 이미 닫힌 연결 */ } }
       state.buffered = [];
     },
-    close() { for (const { client, upstream } of state.clients) { client.destroy(); upstream.destroy(); } server.close(); },
+    close() { for (const { client, upstream } of state.conns) { client.destroy(); upstream.destroy(); } server.close(); },
   };
 }
 

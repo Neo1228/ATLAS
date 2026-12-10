@@ -270,18 +270,30 @@
 
 ### I8 간헐 위반의 원인과 수정(CI 48441979515)
 
-- 관측: PR #1244 CI 4/4 샤드, `CANCEL_REMOTE` V1 `1/AFTER`(첫 DB commit 뒤), I8 한 건 `provider call on replay: GET /v1/reporting/transactions x1`
-  - 최초 실행의 `REFUND_SPLIT` 1건은 감사 메시지에 호출 경로가 없었음. 이번에 경로가 남아 원인을 확정
-- 원인: 복구 코드가 아니라 테스트 컨텍스트에 함께 뜬 `PayPalReconciliationWorker`의 예약 호출
-  - `@Scheduled(initialDelay = 60_000)`(거래 대조)와 `initialDelay = 90_000`(분쟁·환불 대조)이 컨텍스트 기동 60초·90초 뒤 PayPal stub을 한 번씩 부름(`fixedDelay` 24시간이라 클래스당 각 1회)
-  - I8은 수렴한 뒤 복구를 다시 돌리는 구간의 provider 호출 수를 전부 비교하므로, 그 구간에 이 호출이 떨어지면 복구와 무관한데 실패
-  - 호출은 기동 뒤 정확히 60초·90초 시점에 한 번이라 시험 순서와 무관하게 어느 경계가 맞을지가 시각으로 정해짐 → 간헐
-- 시간 일치 증거(CI 로그, 같은 클래스 안): 컨텍스트 `Started` 00:43:16.743, 거래 대조 경고 00:44:16.754(+60.011초), 분쟁 대조 경고 00:44:46.744(+89.999초), 실패한 `CANCEL_REMOTE` 시험은 00:44:16~00:44:26(9.964초)
-- 원인 재현: 수정 전 트리에서 두 worker 메서드를 직접 호출하면 stub 호출 집계가 `GET /v1/reporting/transactions` 1, `GET /v1/customer/disputes` 1, `POST /v1/oauth2/token` 1 늘어남(회귀 시험 `noBackgroundReconciliationCanTouchTheProviderCallCounts`가 수정 전 실패, 수정 뒤 통과)
+- 관측: PR #1244 CI 4/4 샤드, `CANCEL_REMOTE` V1 `1/AFTER`(첫 DB commit 뒤)에서 I8 위반 1건
+  - 메시지: `provider call on replay: GET /v1/reporting/transactions x1`
+- 원인: 복구 코드가 아니라 같은 컨텍스트에 뜬 `PayPalReconciliationWorker`의 예약 호출
+  - `@Scheduled(initialDelay = 60_000)`(거래 대조)와 `initialDelay = 90_000`(분쟁 대조와 환불 대조)
+  - 컨텍스트 기동 60초와 90초 뒤 PayPal stub을 한 번씩 호출(`fixedDelay` 24시간, 클래스당 각 1회)
+  - I8은 수렴 뒤 복구 재실행 구간의 provider 호출 수 전체를 비교
+  - 그 구간에 이 호출이 떨어지면 복구와 무관하게 실패
+  - 호출 시각이 기동 시각으로 고정이라 어느 경계가 맞을지는 시험 진행 속도가 결정 → 간헐
+- 시간 일치 증거(CI 로그, 같은 클래스)
+  - 컨텍스트 `Started` 00:43:16.743
+  - 거래 대조 경고 00:44:16.754(+60.011초), 분쟁 대조 경고 00:44:46.744(+89.999초)
+  - 실패한 `CANCEL_REMOTE` 시험 구간 00:44:16~00:44:26(9.964초)
+- 원인 재현: 수정 전 트리에서 두 worker 메서드를 직접 호출
+  - stub 호출 집계 증가: `GET /v1/reporting/transactions` 1, `GET /v1/customer/disputes` 1, `POST /v1/oauth2/token` 1
+  - 회귀 시험 `noBackgroundReconciliationCanTouchTheProviderCallCounts`: 수정 전 실패, 수정 뒤 통과
 - 수정(운영 기본값 불변): `atlas.payment.paypal.reconciliation.worker.enabled`(기본 켜짐) 추가, crash 열거 컨텍스트에서 `false`
-  - 기본 켜짐, `false`일 때 꺼짐, provider가 PayPal이 아니면 꺼짐을 `PayPalReconciliationWorkerEnabledTest`가 확인(3건)
-  - 대안: I8 비교에서 두 경로를 제외 → worker의 `getRefundSnapshot` 호출이 DB 상태까지 바꿀 수 있어(`reconcileRefunds`) 호출 수만 가리면 부족해 기각
-- 이전 `REFUND_SPLIT` 1건: ✓ 결정(가정) 같은 원인(같은 I8 구간 충돌, 단 최초 감사가 경로를 남기지 않아 직접 확인은 불가). 재검토 조건: 수정 뒤 `provider call on replay` 위반이 1건이라도 나오면 가정 폐기
+  - `PayPalReconciliationWorkerEnabledTest` 3건: 기본 켜짐, `false`이면 꺼짐, provider가 PayPal이 아니면 꺼짐
+  - 대안 기각: I8 비교에서 두 경로만 제외
+  - 기각 이유: 환불 대조(`reconcileRefunds`)는 `getRefundSnapshot` 뒤 `applyRefund`로 DB 상태까지 바꿀 수 있어 호출 수만 가리면 부족
+- 최초 실행의 `REFUND_SPLIT` 1건: ✓ 결정(가정) 같은 원인
+  - 그 실행의 감사 메시지는 호출 경로를 남기지 않아 직접 확인 불가
+  - 이전 개정의 재현 시도: 3번 경계 고정 재실행 7회(결과 `OK` 7/7), 클래스 전체 3회와 CI 2회 위반 0건
+  - 시각 의존 호출이라 재현이 안 된 것으로 설명 가능
+  - 재검토 조건: 수정 뒤 `provider call on replay` 위반이 1건이라도 나오면 이 가정 폐기
 
 ### 발견한 결함: 승인 deadline 뒤 worker의 capture 선행
 
