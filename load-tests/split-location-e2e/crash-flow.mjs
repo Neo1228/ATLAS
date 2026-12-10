@@ -12,7 +12,7 @@ import net from 'node:net';
 import { openSync, writeFileSync, mkdirSync } from 'node:fs';
 import {
   sleep, ROOT, BASE, PRIVATE, LOC, EXPECT_A, EXPECT_B, BUY_QTY, UNIT_PRICE_WON, RUN, SETTLE_WAIT_MS, RESULTS_DIR,
-  capture, createSession, uuid, sql, checks, check, stock, waitFor, log,
+  capture, appLogDigest, createSession, uuid, sql, checks, check, stock, waitFor, log,
   workflowState, refundRows, restockRows, locationRestockLedger, ledger, placePaidSplitOrder, refundOperations,
 } from './stack.mjs';
 
@@ -131,19 +131,20 @@ const leasesHeld = (checkoutId) => Number(sql(`SELECT
 
 const PROM = process.env.PROM_URL || 'http://127.0.0.1:19990';
 
-/** 질의가 from~to 사이에 시계열을 하나라도 돌려주면 캡처한다. 0건이면 캡처하지 않고 로그만 남긴다. */
-async function captureIfHasData(label, panels, exprs, fromMs, toMs) {
-  for (const expr of exprs) {
-    const url = `${PROM}/api/v1/query_range?query=${encodeURIComponent(expr)}&start=${fromMs / 1000}&end=${toMs / 1000}&step=2`;
-    const body = await (await fetch(url)).json();
-    const series = body?.data?.result ?? [];
-    const nonEmpty = series.filter((s) => (s.values ?? []).some(([, v]) => v !== 'NaN'));
-    if (nonEmpty.length === 0) { log('SKIP capture (no data)', label, expr); continue; }
-    capture(label, panels, fromMs, { to: toMs, height: 720 });
-    log('capture', label, 'series', nonEmpty.length);
-    return;
-  }
-  log('SKIP capture (all queries empty)', label);
+/**
+ * 질의가 from~to 사이에 시계열을 돌려주고 값이 실제로 변할 때만 캡처한다. 0건(No data)이거나 값이 한 번도 변하지 않는 평평한 선이면
+ * 캡처하지 않고 로그만 남긴다. 변하지 않는 선은 복구가 일어났다는 증거가 못 된다.
+ */
+async function captureIfHasData(label, panels, expr, fromMs, toMs) {
+  const url = `${PROM}/api/v1/query_range?query=${encodeURIComponent(expr)}&start=${fromMs / 1000}&end=${toMs / 1000}&step=2`;
+  const body = await (await fetch(url)).json();
+  const series = (body?.data?.result ?? []).map((s) => (s.values ?? []).map(([, v]) => Number(v)).filter((v) => Number.isFinite(v)));
+  const nonEmpty = series.filter((values) => values.length > 0);
+  if (nonEmpty.length === 0) { log('SKIP capture (no data)', label, expr); return false; }
+  if (!nonEmpty.some((values) => Math.max(...values) !== Math.min(...values))) { log('SKIP capture (flat)', label, expr); return false; }
+  capture(label, panels, fromMs, { to: toMs, height: 720 });
+  log('capture', label, 'series', nonEmpty.length, 'samples', nonEmpty[0].length);
+  return true;
 }
 
 async function providerCaptures(providerOrderId) {
@@ -165,6 +166,9 @@ async function k1() {
   const submit = await api('POST', `/api/checkouts/${checkoutId}/payment`, { token: buyer.accessToken });
   const approvalUrl = submit.json?.paymentApprovalUrl;
   check('K1.0', '결제 제출이 승인 URL 을 반환', [200, true], [submit.status, Boolean(approvalUrl)]);
+  // 승인 URL 이 없으면(PayPal create-order 가 UNKNOWN 으로 끝난 경우 등) 응답의 상태 필드만 남기고 이 시나리오를 멈춘다.
+  // 승인 URL·토큰 같은 값은 남기지 않는다.
+  if (!approvalUrl) throw new Error(`K1 승인 URL 없음: status=${submit.status}, state=${submit.json?.state}, paymentState=${submit.json?.paymentState}, keys=${Object.keys(submit.json ?? {}).join(',')}\n${appLogDigest()}`);
   const returnPath = await session.approve(approvalUrl);
   CAPTURE_RELAY.hold();
   mark('k1-capture-held');
@@ -209,10 +213,11 @@ async function k1() {
   log('K1 시간: kill→healthy', times.healthyAtMs - times.killedAtMs, 'ms, healthy→수렴', convergedAtMs - times.healthyAtMs, 'ms, abandoned claim', abandoned);
   await sleep(4000);
   // 패널은 사전에 Prometheus 질의로 시계열이 있는지 확인하고, 없으면 캡처하지 않는다(No data 이미지를 증거로 남기지 않는다).
-  await captureIfHasData('k1-jobs', [[10, 'db-recovery-jobs'], [14, 'app-recovery-jobs']],
-    ['sum by (status) (atlas_payment_recovery_jobs)'], times.killedAtMs - 20_000, Date.now());
-  await captureIfHasData('k1-rate', [[16, 'recovery-claimed']],
-    ['sum by (outcome) (increase(atlas_payment_recovery_claimed_total[3m]))'], times.killedAtMs - 20_000, Date.now());
+  // 앱 JVM 이 죽어도 끊기지 않는 DB 직접 집계(postgres-exporter 의 `<질의 이름>_<컬럼 이름>` 지표)만 캡처한다.
+  await captureIfHasData('k1-jobs', [[10, 'db-recovery-jobs']],
+    'sum by (status) (atlas_crash_recovery_jobs_jobs)', times.killedAtMs - 20_000, Date.now());
+  await captureIfHasData('k1-leases', [[11, 'db-leases']],
+    'sum by (holder) (atlas_crash_leases_held_leases)', times.killedAtMs - 20_000, Date.now());
   return { scenarioStartMs, ...times, convergedAtMs, abandonedClaims: abandoned, capturedMinor: truthAfter.minor };
 }
 
@@ -268,10 +273,10 @@ async function k2(variant) {
     [BUY_QTY * UNIT_PRICE_WON - EXPECT_A * UNIT_PRICE_WON, 1, 0], [settled.capture - settled.refund, settled.refundJournals, settled.unbalanced]);
   check(`K2${variant}.2`, '수렴한 뒤 lease 가 남지 않는다', 0, leasesHeld(checkoutId));
   log(`K2${variant} 시간: kill→healthy`, times.healthyAtMs - times.killedAtMs, 'ms, healthy→수렴', convergedAtMs - times.healthyAtMs, 'ms');
-  await captureIfHasData(`k2${variant}-age`, [[15, 'recovery-age']],
-    ['sum by (stage) (atlas_order_inventory_recovery_oldest_due_age_seconds)'], times.killedAtMs - 20_000, Date.now());
-  await captureIfHasData(`k2${variant}-rate`, [[17, 'restock-processed']],
-    ['sum by (stage) (increase(atlas_order_inventory_recovery_processed_total[3m]))'], times.killedAtMs - 20_000, Date.now());
+  await captureIfHasData(`k2${variant}-restock`, [[12, 'db-restock-intents']],
+    'sum by (state) (atlas_crash_restock_intents_intents)', times.killedAtMs - 20_000, Date.now());
+  await captureIfHasData(`k2${variant}-jobs`, [[10, 'db-recovery-jobs']],
+    'sum by (status) (atlas_crash_recovery_jobs_jobs)', times.killedAtMs - 20_000, Date.now());
   return { scenarioStartMs, ...times, convergedAtMs };
 }
 
@@ -280,12 +285,18 @@ let exitCode = 0;
 const results = {};
 const startedAtMs = Date.now();
 try {
-  results.k1 = await k1();
-  results.k2a = await k2('a');
-  results.k2b = await k2('b');
+  // 한 시나리오가 실패해도 나머지는 계속 돌려 각 증거(kill 시점·수렴 시각)를 따로 얻는다.
+  const errors = {};
+  for (const [name, scenario] of [['k2a', () => k2('a')], ['k2b', () => k2('b')], ['k1', k1]]) {
+    try { results[name] = await scenario(); } catch (error) {
+      errors[name] = error.message; console.error(`${name} 실패:`, error.message);
+      CAPTURE_RELAY.release(); // 실패한 시나리오가 붙잡아 둔 응답이 다음 시나리오에 섞이지 않게 한다.
+    }
+  }
+  if (Object.keys(errors).length) exitCode = 1;
   const failed = checks.filter((c) => !c.pass);
   mkdirSync(RESULTS_DIR, { recursive: true });
-  writeFileSync(`${RESULTS_DIR}/summary.json`, JSON.stringify({ run: RUN, startedAtMs, finishedAtMs: Date.now(), timeline, results, checks }, null, 2));
+  writeFileSync(`${RESULTS_DIR}/summary.json`, JSON.stringify({ run: RUN, startedAtMs, finishedAtMs: Date.now(), timeline, results, errors, checks }, null, 2));
   console.log(`\n${checks.length - failed.length}/${checks.length} checks passed`);
   if (failed.length) { exitCode = 1; for (const f of failed) console.log(`FAIL ${f.step} ${f.claim}: expected=${JSON.stringify(f.expected)} actual=${JSON.stringify(f.actual)}`); }
 } catch (error) {
@@ -294,6 +305,7 @@ try {
   mkdirSync(RESULTS_DIR, { recursive: true });
   writeFileSync(`${RESULTS_DIR}/summary.json`, JSON.stringify({ run: RUN, error: error.message, timeline, results, checks }, null, 2));
 } finally {
+  try { mkdirSync(RESULTS_DIR, { recursive: true }); writeFileSync(`${RESULTS_DIR}/app-log-digest.txt`, `${appLogDigest(400)}\n`); } catch { /* 진단 파일 실패는 결과에 영향 없음 */ }
   CAPTURE_RELAY.close();
   await closeBrowser();
 }

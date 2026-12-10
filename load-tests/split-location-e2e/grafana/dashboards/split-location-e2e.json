@@ -439,7 +439,7 @@
     {
       "id": 10,
       "type": "timeseries",
-      "title": "복구 job 수(status별): atlas_crash_recovery_jobs (payment_recovery_job, 앱 DB 직접 집계)",
+      "title": "복구 job 수(status별, DB 직접 집계): atlas_crash_recovery_jobs_jobs (payment_recovery_job, 앱 JVM이 죽어도 끊기지 않음)",
       "datasource": {
         "type": "prometheus",
         "uid": "split-e2e-prom"
@@ -458,8 +458,167 @@
             "type": "prometheus",
             "uid": "split-e2e-prom"
           },
-          "expr": "atlas_crash_recovery_jobs",
+          "expr": "sum by (status) (atlas_crash_recovery_jobs_jobs)",
           "legendFormat": "{{status}}",
+          "interval": "2s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "풀리지 않은 lease 수(보유 테이블별, DB 직접 집계): atlas_crash_leases_held_leases",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "split-e2e-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 69,
+        "w": 24,
+        "h": 9
+      },
+      "interval": "2s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "split-e2e-prom"
+          },
+          "expr": "sum by (holder) (atlas_crash_leases_held_leases)",
+          "legendFormat": "{{holder}}",
+          "interval": "2s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "재입고 의도 수(state별, DB 직접 집계): atlas_crash_restock_intents_intents (order_inventory_restock)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "split-e2e-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 24,
+        "h": 9
+      },
+      "interval": "2s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "split-e2e-prom"
+          },
+          "expr": "sum by (state) (atlas_crash_restock_intents_intents)",
+          "legendFormat": "{{state}}",
+          "interval": "2s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "종료되지 않은 checkout 수(state별, DB 직접 집계): atlas_crash_checkouts_open_checkouts",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "split-e2e-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 87,
+        "w": 24,
+        "h": 9
+      },
+      "interval": "2s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "split-e2e-prom"
+          },
+          "expr": "sum by (state) (atlas_crash_checkouts_open_checkouts)",
+          "legendFormat": "{{state}}",
           "interval": "2s"
         }
       ],
@@ -499,7 +658,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 87,
+        "y": 96,
         "w": 24,
         "h": 9
       },
@@ -552,7 +711,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 96,
+        "y": 105,
         "w": 24,
         "h": 9
       },
@@ -605,7 +764,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 105,
+        "y": 114,
         "w": 24,
         "h": 9
       },
@@ -617,8 +776,8 @@
             "type": "prometheus",
             "uid": "split-e2e-prom"
           },
-          "expr": "sum by (outcome) (increase(atlas_payment_recovery_claimed_total[3m]))",
-          "legendFormat": "{{outcome}}",
+          "expr": "sum by (operation_type) (increase(atlas_payment_recovery_claimed_total[3m]))",
+          "legendFormat": "{{operation_type}}",
           "interval": "2s"
         }
       ],
@@ -651,14 +810,14 @@
     {
       "id": 17,
       "type": "timeseries",
-      "title": "원격 재고 복구 처리 건수(3분 증가, atlas_order_inventory_recovery_processed_total)",
+      "title": "원격 재고 복구 처리 건수(3분 증가, atlas_order_inventory_recovery_claimed_total)",
       "datasource": {
         "type": "prometheus",
         "uid": "split-e2e-prom"
       },
       "gridPos": {
         "x": 0,
-        "y": 114,
+        "y": 123,
         "w": 24,
         "h": 9
       },
@@ -670,7 +829,7 @@
             "type": "prometheus",
             "uid": "split-e2e-prom"
           },
-          "expr": "sum by (stage) (increase(atlas_order_inventory_recovery_processed_total[3m]))",
+          "expr": "sum by (stage) (increase(atlas_order_inventory_recovery_claimed_total[3m]))",
           "legendFormat": "{{stage}}",
           "interval": "2s"
         }

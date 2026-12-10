@@ -326,18 +326,21 @@
 
 #### GUI 증거: 철회
 
-- 원래 게시한 7장 중 6장이 **No data** 화면(교체 전 판본). 이미지 증거로서 철회
-  - 대상: `k1-checkouts`, `k1-leases`, `k2a-leases`, `k2a-restock`, `k2b-leases`, `k2b-restock`
-  - 원인: 그 패널의 의존 대상은 postgres-exporter 사용자 질의(`--extend.query-path`)
-  - 같은 파일의 첫 질의(`atlas_crash_recovery_jobs`)만 시계열 생성, 나머지 세 질의는 scrape 결과 시리즈 0건(질의 형태 차이 추정, exporter 로그 보존 0건이라 확정 0건)
-  - 데이터가 있던 1장(`k1-jobs-recovery-jobs`)도 함께 철회
-  - 패널 교체 뒤 재실행이 캡처 전 단계에서 실패해 대체 이미지 0건
-- 대체 절차(하네스에 반영, 이 PR의 코드 변경)
-  - 패널을 앱 gauge로 교체: `atlas_payment_recovery_jobs{status}`, `atlas_order_inventory_recovery_oldest_due_age_seconds{stage}`, `atlas_payment_recovery_claimed_total`, `atlas_order_inventory_recovery_processed_total`
-  - 캡처 전 Prometheus `query_range`로 시계열 1건 이상 확인, 0건이면 캡처 생략(No data 이미지 방지 장치)
-  - 재실행 결과: 결제 제출이 승인 URL 없이 200 반환, K1 캡처 전 중단(원인 미확정)
-  - 이번 개정의 이미지 산출 0건
-- 재검토 조건: 위 절차로 1회 실행해 시리즈가 있는 캡처 6장 이상(시나리오당 2장)을 얻으면, 그 sha256과 시간 창으로 이 절을 교체
+- 원래 게시한 7장은 전부 **No data** 화면이라 증거로 쓰지 않는다. 파일은 evidence 브랜치에 남아 있으나 문서·PR 본문에서 링크하지 않는다
+  - 이전 개정이 "데이터가 있던 1장"이라 한 `k1-jobs-recovery-jobs.png`도 열어 보니 No data(철회 시점 sha256 대조 완료)
+- 원인(정정): 패널이 `atlas_crash_recovery_jobs` 같은 질의 이름만 조회
+  - postgres-exporter 사용자 질의의 지표 이름은 `<질의 이름>_<컬럼 이름>`(예: `atlas_crash_recovery_jobs_jobs`)이라 패널 질의가 시리즈 0건
+  - 이전 개정의 "첫 질의만 시리즈 생성" 설명은 근거 없는 추정이었음(재검증 아래 참조)
+
+| 철회 이미지 | 당시 패널 질의 | 사유 | sha256(철회 시점) |
+|---|---|---|---|
+| `k1-jobs-recovery-jobs.png` | `atlas_crash_recovery_jobs` | No data(이전 개정이 데이터 있음으로 오기) | `b9d2ee4e56ee1826b84edb92b59d98ce171df9564f06583ed0785f17afabaf66` |
+| `k1-checkouts-checkouts-open.png` | `atlas_crash_checkouts_open` | No data | `b5493a203076597c38ea4ac013fb98d1c41780c1b178a1ced82c0671dcfb5b0b` |
+| `k1-leases-leases-held.png` | `atlas_crash_leases_held` | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `k2a-leases-leases-held.png` | `atlas_crash_leases_held` | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `k2a-restock-restock-intents.png` | `atlas_crash_restock_intents` | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
+| `k2b-leases-leases-held.png` | `atlas_crash_leases_held` | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
+| `k2b-restock-restock-intents.png` | `atlas_crash_restock_intents` | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
 
 ### 한계
 

@@ -6,7 +6,7 @@
 // - stub, MockWebServer, fake provider 는 없다. PayPal 은 실제 Sandbox 이고 구매자 승인은 headless Chromium 이 한다.
 // - 자격 증명·토큰·승인 URL·PayPal 식별자는 출력하거나 결과 파일에 남기지 않는다.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { createSandboxSession, sleep } from '../paypal-real-fault/sandbox-session.mjs';
 
 export { sleep };
@@ -50,6 +50,25 @@ export function capture(label, panels, from, { to = Date.now() + 1000, height = 
   for (const [panel, name] of panels) {
     execFileSync('bash', [`${ROOT}load-tests/evidence/render-panel.sh`, 'split-location-e2e', String(panel), String(from), String(to),
       `${RESULTS_DIR}/evidence/${label}-${name}.png`], { env: { ...process.env, RENDER_WIDTH: '1600', RENDER_HEIGHT: String(height) }, stdio: ['ignore', 'ignore', 'inherit'] });
+  }
+}
+
+/**
+ * 앱 로그의 WARN·ERROR 마지막 몇 줄(실패 원인 진단용). 긴 영숫자 토큰(PayPal ID, 토큰, URL 조각)은 가리고 줄당 200자만 남긴다.
+ * 자격 증명·승인 URL·PayPal 식별자는 출력하지 않는다는 이 하네스의 원칙을 지킨다.
+ */
+export function appLogDigest(lines = 8) {
+  try {
+    const files = readdirSync(PRIVATE).filter((f) => /^application(-restart-\d+)?\.log$/.test(f)).sort();
+    const picked = [];
+    for (const file of files) {
+      for (const line of readFileSync(`${PRIVATE}/${file}`, 'utf8').split('\n')) {
+        if (/\b(WARN|ERROR)\b/.test(line)) picked.push(line);
+      }
+    }
+    return picked.slice(-lines).map((line) => line.replace(/https?:\/\/\S+/g, '<url>').replace(/[A-Za-z0-9_-]{16,}/g, '<id>').slice(0, 200)).join('\n');
+  } catch (error) {
+    return `(앱 로그를 읽지 못함: ${error.message})`;
   }
 }
 
@@ -197,7 +216,7 @@ export async function placePaidSplitOrder(session, { sku = undefined, mark, stop
   const submit = await api('POST', `/api/checkouts/${checkoutId}/payment`, { token: buyer.accessToken });
   const approvalUrl = submit.json?.paymentApprovalUrl;
   check('S2', '결제 제출이 승인 URL 을 반환', [200, true], [submit.status, Boolean(approvalUrl)]);
-  if (!approvalUrl) throw new Error('승인 URL 없음');
+  if (!approvalUrl) throw new Error(`승인 URL 없음: status=${submit.status}, paymentState=${submit.json?.paymentState}\n${appLogDigest()}`);
   const returnPath = await approve(approvalUrl);
   const ret = await api('GET', returnPath, { timeoutMs: 60_000 });
   check('S2', '승인 return 이 PAID/CAPTURED', ['PAID', 'CAPTURED'], [ret.json?.state, ret.json?.paymentState]);
