@@ -283,7 +283,7 @@ class RepoRules(unittest.TestCase):
 
 
 class RealHistory(unittest.TestCase):
-    """병합된 V1~V40에 대한 기준 사례. 측정(EXP-187)과 같은 분류를 유지하는지 고정한다."""
+    """병합된 V1~V40에 대한 기준 사례. 측정(EXP-188)과 같은 분류를 유지하는지 고정한다."""
 
     @classmethod
     def setUpClass(cls):

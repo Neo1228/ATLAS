@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Flyway 마이그레이션이 데이터가 쌓인 운영 DB의 트래픽을 막는지 PR 단계에서 정적 검사한다.
 
-근거와 측정: docs/03-experiments/EXP-187-online-migration-lock-safety.md
+근거와 측정: docs/03-experiments/EXP-188-online-migration-lock-safety.md
 
   python3 scripts/db/migration-lint.py --base origin/main            # PR이 추가한 파일만 검사
   python3 scripts/db/migration-lint.py --base HEAD^1                 # CI(pull_request 병합 ref): 첫 부모가 최신 기준 브랜치
@@ -11,14 +11,14 @@
 규칙(전부 "기존 표" 대상: 같은 PR의 새 마이그레이션이 만든 표는 비어 있으므로 제외)
   create-index           CONCURRENTLY 없는 CREATE INDEX (SHARE 잠금, 쓰기 차단)
   concurrency-config     CONCURRENTLY를 쓰는데 모듈 application.yml에 spring.flyway.postgresql.transactional-lock: false 없음
-                         (Flyway 11 기본값은 자기 advisory-lock 트랜잭션을 기다리며 영구 정지, EXP-187 H11)
+                         (Flyway 11 기본값은 자기 advisory-lock 트랜잭션을 기다리며 영구 정지, EXP-188 H11)
   mixed-concurrently     한 파일에 CONCURRENTLY 문장과 다른 문장이 섞임 (Flyway가 거부, 파일을 나눈다)
   add-constraint         NOT VALID 없는 ADD CHECK/FOREIGN KEY, 기존 표에 REFERENCES 열 추가 (ACCESS EXCLUSIVE 아래 scan)
   add-unique             ADD UNIQUE/PRIMARY KEY (USING INDEX 아님): ACCESS EXCLUSIVE 아래 인덱스 빌드
   alter-column-type      ALTER COLUMN ... TYPE (재작성 가능)
   set-not-null           같은 파일에 앞선 검증된 CHECK (col IS NOT NULL)가 없는 SET NOT NULL
   add-column-rewrite     GENERATED ... STORED 또는 휘발성 DEFAULT 열 추가 (표 재작성)
-  multi-table-lock       한 파일이 기존 표 둘 이상을 ALTER (ACCESS EXCLUSIVE를 커밋까지 쥔 채 다음 표를 기다려 앱 트랜잭션과 교착, EXP-187 H13)
+  multi-table-lock       한 파일이 기존 표 둘 이상을 ALTER (ACCESS EXCLUSIVE를 커밋까지 쥔 채 다음 표를 기다려 앱 트랜잭션과 교착, EXP-188 H13)
   bulk-dml               기존 표의 UPDATE/DELETE (행 잠금, 앞선 ALTER의 ACCESS EXCLUSIVE를 커밋까지 연장)
   validate-same-tx       NOT VALID 제약과 VALIDATE CONSTRAINT가 한 파일(한 트랜잭션)에 있음 (NOT VALID의 이점 소멸)
   version-duplicate      같은 디렉터리에 같은 Flyway 번호
@@ -330,7 +330,7 @@ def lint_sql(path: str, sql: str, extra_new_tables: set | None = None, concurren
         if "migration-lint:" in c and not ALLOW_RE.search(c):
             findings.append(Finding(path, ln, "allow-syntax", "허용 주석 형식: `-- migration-lint: allow <규칙> -- <사유>` (사유 필수)"))
     concurrent = [st for st in stmts if CONCURRENT_STMT.search(st.text) and not st.text.upper().startswith("DO ")]
-    # CONCURRENTLY가 있는 파일은 Flyway가 트랜잭션 밖에서 실행한다(.sql.conf 불필요, EXP-187 H11)
+    # CONCURRENTLY가 있는 파일은 Flyway가 트랜잭션 밖에서 실행한다(.sql.conf 불필요, EXP-188 H11)
     ctx = Ctx(new_tables=set(extra_new_tables or ()), txn=not concurrent, concurrency_ok=concurrency_ok)
 
     def emit(rule, st, msg):

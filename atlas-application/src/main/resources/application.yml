@@ -78,6 +78,12 @@ spring:
   # 서버에서 같은 값으로 걸고, 그것은 동기 복제 대기를 끊지 않는다. SyncReplicationCancelGuardTest 가 고정한다.
   flyway:
     enabled: true
+    postgresql:
+      # CREATE INDEX CONCURRENTLY 마이그레이션이 멈추지 않게 한다. Flyway 11 기본값(트랜잭션 advisory lock)은 migrate 내내
+      # 자기 연결이 트랜잭션을 연 채로 남아 있어, CONCURRENTLY 가 그 트랜잭션이 끝나기를 기다리며 영구 정지한다
+      # (EXP-188 H11: 30초 뒤에도 virtualxid 대기 1건). false 면 세션 advisory lock 을 써서 같은 문장이 2초에 끝난다.
+      # 다중 인스턴스 기동의 직렬화는 그대로다(세션 lock 도 migrate 동안 쥔다). FlywayConcurrentMigrationIntegrationTest 가 고정한다.
+      transactional-lock: false
   jpa:
     open-in-view: false
     hibernate:

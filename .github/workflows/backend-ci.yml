@@ -51,7 +51,7 @@ jobs:
   migration-lint:
     name: Flyway migration lint
     # PR 이 추가한 Flyway 마이그레이션이 데이터가 쌓인 DB 의 트래픽을 막는지(ACCESS EXCLUSIVE 아래 scan·재작성·인덱스 빌드)와
-    # Flyway 번호 충돌(중복, 기준 브랜치보다 낮은 번호, 열린 PR 의 같은 번호)을 병합 전에 막는다. 근거는 EXP-187.
+    # Flyway 번호 충돌(중복, 기준 브랜치보다 낮은 번호, 열린 PR 의 같은 번호)을 병합 전에 막는다. 근거는 EXP-188.
     # 문서만 바꾼 PR 도 번호 충돌은 볼 수 있어야 하므로 changes 결과와 무관하게 항상 돈다(수 초).
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

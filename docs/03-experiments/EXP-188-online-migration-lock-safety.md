@@ -1,10 +1,10 @@
-# EXP-187: Flyway 마이그레이션의 온라인 안전성
+# EXP-188: Flyway 마이그레이션의 온라인 안전성
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `480 ops/s`, VU `28 connections`, S/P `-`
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `N/A(잠금 실험, 합성 480 ops/s 고정)`, VU `28 connections`, S/P `-`
 
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
-- 상태: 사전 등록(측정 0건), 결과와 판정은 측정 뒤 아래 절에 추가, 예측 수정 금지
+- 상태: ✓ 완료(측정 2 run + 팔 12개, 미측정 3항목은 결과 절에 이유 기록). 예측 수정 0건
 - 날짜: 2026-12-10
 - 관련:
   - [#1233](https://github.com/Neo1228/ATLAS/issues/1233)
@@ -34,7 +34,7 @@
 
 ## 정적 감사: 파일 단위 사전 예측
 
-PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.html), [CREATE INDEX](https://www.postgresql.org/docs/18/sql-createindex.html), [Explicit Locking](https://www.postgresql.org/docs/18/explicit-locking.html) 기준으로 읽은 예측이며 측정 전에 고정함
+PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.html), [CREATE INDEX](https://www.postgresql.org/docs/18/sql-createindex.html), [Explicit Locking](https://www.postgresql.org/docs/18/explicit-locking.html) 기준으로 읽은 예측이며 측정 전에 고정했다
 
 ### 판정 기호
 
@@ -200,7 +200,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 ### 부하
 
 - 표 12개 × (읽기 1, 쓰기 1) = 클래스 24개, 클래스당 20 ops/s 열린 모델(예정 시작 시각 기준 지연, coordinated omission 없음), 합계 480 ops/s, 연결 24개 + 표본 수집 연결
-- 읽기: 기본 키 점 조회. 쓰기: `UPDATE ... SET col = col`(관계 잠금은 `ROW EXCLUSIVE`로 INSERT와 같음) + 원장 한 클래스는 분개·항목 2개·배분을 한 트랜잭션에 INSERT(V7·V40 trigger를 실제로 지남)
+- 읽기: 기본 키 점 조회. 쓰기: `UPDATE ... SET col = col`(관계 잠금은 `ROW EXCLUSIVE`로 INSERT와 같음) + 원장 한 클래스는 분개, 항목 2개, 배분을 한 트랜잭션에 INSERT(V7, V40 trigger를 실제로 지남)
 - 표본: 100ms마다 `pg_stat_activity`(wait_event_type=Lock)와 `pg_locks`(마이그레이션 세션의 잠금 모드와 대기 세션의 `pg_blocking_pids`)
 
 ### 적용
@@ -246,7 +246,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 - 예측 H6d1: V7, V10, V11, V39 롤백 뒤 기본 설정 `migrate`(outOfOrder=false)는 더 높은 번호가 이미 적용돼 있어 `Detected resolved migration not applied`로 거부, V40(최고 번호)만 재적용 성공
 - 예측 H6d2: `-outOfOrder=true`로는 5개 모두 재적용되고 스키마 덤프 차이 0줄
-- 예측 H6d3: 높은 번호부터 거꾸로(V40 → V39 → V11 → V10 → V7) 롤백하면 이력이 V38 이하가 되지 않음(V12~V38은 롤백 스크립트 0건), 따라서 기본 설정 재적용은 V7·V10·V11에서 불가
+- 예측 H6d3: 높은 번호부터 거꾸로(V40 → V39 → V11 → V10 → V7) 롤백하면 이력이 V38 이하가 되지 않음(V12~V38은 롤백 스크립트 0건), 따라서 기본 설정 재적용은 V7, V10, V11에서 불가
 - 롤백 스크립트 머리말의 "같은 이미지가 V7을 적용" 문장의 성립 조건을 확인하는 측정
 
 ### H4d: 가드를 거는 위치
@@ -279,3 +279,191 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
   - 예측 H13c: 교착 후 DB 상태는 V9 그대로(트랜잭션 DDL이라 부분 적용 0건)이며 재시도해도 같은 결과(결정적)
   - 기각 조건: V10 변형이 교착하면 순서 가설 기각
 - 가설 H14: lint 규칙 `multi-table-lock`(한 파일이 기존 표 2개 이상의 `ALTER TABLE`)이 V1~V40에서 지적하는 파일은 V2, V10, V19, V25, V33 등이며, V10 외에는 부하 아래 교착 시험 0건이므로 "교착 가능성"이지 "교착 확정"이 아님(경고 수준 규칙으로 구현)
+
+## 결과
+
+### 측정 환경과 게이트
+
+- 단일 노트북(arm64), colima VM 안 Docker `postgres:18.6`(CPU 3, `shared_buffers=1GB`), 시드 2,811 MB
+- 부하: 클래스 24개 × 20 ops/s = 480 ops/s, 부하 연결 24 + 표본 1 + Flyway 1 + exporter 1 = 28 connections
+- `aiops-*` 컨테이너: 전 런 0개(정지 상태 유지). 다른 실험 스택(`scale-obs-*`, `atlas-scale-pg`)은 일부 상주
+- 런별 게이트(시작 시각의 load averages)
+
+| 런 | 시각(UTC) | 호스트 load1 | VM load1 | 게이트(VM<4, 호스트<12) |
+|---|---|---|---|---|
+| run1(A1, 재시도 폐기) | 19:44 | 6.13 | 2.84 | 통과, 측정 중 상승 |
+| run2(A2, 본 측정) | 20:18 | 8.47 | 10.80 | VM 초과, 종료 시 1.60 |
+| passB(statement_timeout) | 20:28 | 2.66 | 1.47 | 통과 |
+| H4/H5/H8(h45) | 21:12 | 2.90 | 0.37 | 통과 |
+| V2~V9(A3) | 21:39 | 2.39 | 0.06 | 통과 |
+| V10 재정렬(v10var) | 21:45 | 1.90 | 0.07 | 통과 |
+
+- 위반 기록: A2 시작 VM load1 10.80으로 기준 초과. A2 값은 오염 표시하고, A3, h45, v10var와 교차 확인한 항목만 판정에 사용
+- n: 파일별 A1 1회 + A2 1회, V2~V9는 A3에서 1회 추가(V4는 2회), V10은 부하 2회 + 무부하 1회 + 재정렬 1회, H4/H5/H8/H6 팔별 1회
+- 판정 임계: 클래스별 `max(200ms, 10 × 기준선 p99)`. 기준선 p99 최대 9.9ms(A2), 11.2ms(A3), 중앙값 4.2~5.2ms
+- 기준선 창: 마이그레이션 시작 25초 전부터 첫 마이그레이션 1초 전
+
+### 측정 결함과 처리
+
+- run1(A1)에서 V10이 교착으로 실패한 뒤 V11~V40 target이 전부 V10을 다시 실행해 29회 연속 40P01. V11 이후 값은 폐기하고 A2에서 V10 실패 시 부하를 멈춘 뒤 V10을 단독 적용하고 V11 이후를 측정
+- A2 V10 구간의 지연 최대 14.4s는 교착으로 쌓인 대기이고 V10 자신의 잠금 보유와 구분되지 않음 → V10은 "실패"로만 기록
+- V10 무부하 적용(11.8s) 동안 부하를 멈췄으므로 그 구간 지연은 해석에서 제외
+- 롤백 스키마 덤프 비교에서 재적용에 성공한 V40도 4줄 차이가 남음 → `pg_dump` 비교 잡음. "차이 0줄" 조건은 V10 외 판정에서 제외
+- V4가 A1 10.5s, A3 5.1s로 2배 차이. 같은 시드·같은 문장이며 페이지 캐시와 부하 위치 차이로 기록(판정은 차단 여부와 잠금 모드)
+- V40 팔에서 부하 쪽 `IntegrityConstraintViolation` 1건. V40은 `CREATE CONSTRAINT TRIGGER`만 추가하고 측정 중 부하 트랜잭션과 제약 검사가 겹친 것으로, 차단 판정과 무관
+
+### 파일별 측정
+
+- A2 run(V2~V9는 A3 run). exec는 `flyway_schema_history.execution_time`, 최대값은 완료 시각 기준 창 안의 지연
+- AE는 마이그레이션 세션이 쥔 `ACCESS EXCLUSIVE` 최장 연속 표본(100ms 간격, 표본 오차 ±100ms)
+
+| 버전 | 예측 | exec ms | 최대 읽기 ms | 최대 쓰기 ms | 임계 초과 op | AE 보유(표) |
+|---|---|---|---|---|---|---|
+| V2 | X(S) | 12 | 5 | 24 | 0 | - |
+| V3 | M | 7 | 3 | 8 | 0 | - |
+| V4 | X(H) | 5,161(A3) / 10,537(A1) | 5,118 / 10,527 | 5,124 / 10,579 | 201 / 424 | admission_ticket 5,219 / 10,545 |
+| V5 | M→W(사전 등록) | 20 | 3 | 7 | 0 | - |
+| V6 | M | 8 | 4 | 7 | 0 | refresh_token_family 100 |
+| V7 | M | 15 / 28 | 6 / 77 | 8 / 224 | 0 / 11 | - |
+| V8 | W(S) | 110 / 226 | 9 / 14 | 95 / 205 | 0 / 1 | - |
+| V9 | M | 18 | 7 | 19 | 0 | - |
+| V10 | X(H) | 교착 실패(40P01) | 14,444 | 14,438 | 801 | settlement_seller_allocation 14,383 |
+| V10 무부하 | - | 11,779 / 12,225 | 0 | 0 | 0 | - |
+| V10 재정렬 | - | 12,290 | 12,290 | 12,331 | 832 | entry·allocation 각 12,268 |
+| V11 | M | 15 / 22 | 7 / 12 | 48 / 36 | 0 | - |
+| V12 | X(H) | 84 / 74 | 55 / 54 | 52 / 76 | 0 | payment_recovery_job 100 |
+| V14 | X(H) | 46,175 | 46,192 | 46,286 | 1,863 | product 46,169 |
+| V15 | X(S) | 23 | 9 | 8 | 0 | order_return 100 |
+| V16 | M | 11 | 4 | 6 | 0 | - |
+| V18 | X(S) | 248 | 243 | 207 | 2 | payment_provider_adjustment 201 |
+| V19 | X(H) | 596 | 590 | 555 | 29 | adjustment 604, settlement_journal 503 |
+| V20 | W(H) | 1,432 | 39 | 1,431 | 26 | - |
+| V21 | X(S) | 762 | 733 | 763 | 23 | outbox 703 |
+| V22 | X(H) | 431 | 405 | 413 | 14 | payment_attempt 401 |
+| V23 | M | 10 | 8 | 12 | 0 | - |
+| V24 | M | 6 | 5 | 9 | 0 | - |
+| V25 | X(H) | 681 | 643 | 682 | 21 | admission_ticket·policy 각 703 |
+| V26 | X(H) | 179 | 174 | 169 | 0 | buyer_checkout 200 |
+| V27 | M | 19 | 8 | 26 | 0 | - |
+| V28 | X(S) | 62 | 32 | 50 | 0 | settlement_payout 100 |
+| V29 | M | 5 | 38 | 38 | 0 | - |
+| V30 | X(H) | 78 | 55 | 67 | 0 | buyer_checkout 100 |
+| V31 | M | 8 | 7 | 13 | 0 | - |
+| V32 | M | 4 | 5 | 11 | 0 | - |
+| V33 | X(H) | 688 | 675 | 664 | 20 | admission_ticket·counter 각 701 |
+| V34 | M | 5 | 5 | 10 | 0 | - |
+| V35 | M | 8 | 8 | 11 | 0 | - |
+| V36 | M | 18 | 43 | 84 | 0 | - |
+| V37 | X(S) | 9 | 12 | 19 | 0 | - |
+| V38 | X(H) | 64 | 24 | 62 | 0 | order_refund_request_item 100 |
+| V39 | W(H) | 65 | 8 | 53 | 0 | - |
+| V40 | M | 12 | 5 | 12 | 0 | - |
+
+- V10, V11, V12, V14, V15의 A1 창 값은 폐기(측정 결함 절). 표의 V11 이후는 A2, V2~V9는 A3
+
+### 가드와 대안 팔
+
+| 팔 | 조건 | 결과 |
+|---|---|---|
+| H4-A0 | 긴 읽기 15s, DDL 0건 | 최대 읽기 23ms, 최대 쓰기 27ms |
+| H4-A1 | 같은 읽기 + 무가드 `ADD COLUMN` | DDL 대기 13.18s, 최대 읽기 12,942ms, 쓰기 12,944ms, 임계 초과 781 op |
+| H4-A2 | 세션 `lock_timeout=2s` | 1.96s에 55P03, 최대 읽기 1,996ms, 쓰기 2,018ms, 112 op |
+| H4-A3 | 파일 첫 줄 `SET LOCAL lock_timeout` | 1.98s에 55P03, 최대 1,980/1,984ms |
+| H4-A5 | Flyway `initSql` | Flyway rc=1, 1.95s에 55P03, 최대 1,953/1,983ms |
+| H4-A6 | 읽기 없는 `ADD COLUMN` | 0.15s, 5/7ms |
+| H5-P | V22 원본 `ADD CONSTRAINT CHECK` | 281ms, 최대 281/260ms, 5 op |
+| H5-S | `NOT VALID` + 같은 파일 `VALIDATE` | 151ms, 151/180ms, 0 op, AE 100ms |
+| H5-T | `NOT VALID` + 다음 트랜잭션 `VALIDATE` | 14ms + 별도 15ms, 0 op |
+| H5-N1 | `SET NOT NULL` 단독 | 296ms, 5 op, AE 401ms |
+| H5-N2 | 검증된 `CHECK (col IS NOT NULL)` 뒤 `SET NOT NULL` | 8ms, 0 op |
+| H5-N3 | PG18 `ADD CONSTRAINT ... NOT NULL ... NOT VALID` | 7ms, 0 op |
+| H8-I1 | `CREATE INDEX`(order_item 1M) | 빌드 1,160ms, 최대 쓰기 950ms, 16 op |
+| H8-I2 | `CREATE INDEX CONCURRENTLY` | 빌드 1,240ms, 최대 읽기 10ms, 쓰기 21ms, 0 op |
+| H6-V39 롤백 | `DROP INDEX` 2개 | 190ms, 최대 5/9ms |
+| H6-V10 롤백 | `CREATE INDEX` + `DROP COLUMN` | 1,280ms, 최대 995/1,005ms, 39 op, 교착 1건 |
+| H6-V7/V11/V40 롤백 | trigger 삭제 등 | 190~220ms, 최대 읽기 21ms 이하 |
+
+### 판정
+
+- 지지 = 방향, 크기, 기전 일치. 기각 = 예측과 반대 또는 기전 불일치. 부분 = 일부 조건만 충족
+
+| 가설 | 판정 | 근거 숫자 |
+|---|---|---|
+| H1a 차단 집합 10개 포함 | 부분 지지(8/10) | V4, V10, V14, V19, V20, V22, V25, V33 포함. V26(0 op)·V30(0 op) 제외 |
+| H1b M 16개 차단 0 | 기각 | V7이 run1에서 224ms 11 op(trigger 생성 `SHARE ROW EXCLUSIVE`가 쓰기와 충돌). A3는 0 op |
+| H1c 20만행 이하 X, W 임계 미만 | 기각 | V21 733ms 23 op, V18 243ms 2 op. V2, V8, V12, V15, V28, V37, V38, V39는 0 op |
+| H2a 파일 앞 ALTER면 읽기도 막힘 | 부분 지지(4/5) | V4 99.9%, V25 94%, V26 103%, V33 102%. V38 39%(24/62ms) |
+| H2b 단독 인덱스는 읽기 3배 이하 | 기각(절대값 작음) | V20 읽기 39ms는 기준선 p99 5ms의 약 7.5배. 쓰기 1,431ms |
+| H2c V33 AE가 실행 시간의 90% 이상 | 지지 | AE 701ms / exec 688ms |
+| H3 실행 시간 자릿수 | 부분 지지(6/8) | V10 11.8~12.3s(5~60), V14 46.2s(10~120), V4 5.2~10.5s(3~40), V19 0.60s, V22 0.43s, V20 1.43s. V33 0.69s(예측 2~10), V25 0.68s(1~6)는 과대 예측 |
+| H3 파생: 30s 초과는 57014 | 지지 | passB V14가 31.9s에 취소(57014), 이력 0, rc=1 |
+| H4a 무가드 DDL이 긴 읽기 뒤 대기 | 지지 | DDL 13.18s 대기, 뒤 질의 781 op 차단 |
+| H4b lock_timeout=2s | 지지 | 1.96s에 55P03, 차단 112 op, 이력 0 |
+| H4c 앱 URL 옵션 미상속 | 미측정 | 이 실험에서 분리 측정 0건. EXP-111 H6 결과를 전제로만 사용 |
+| H4d1 initSql·SET LOCAL 위치 | 지지 | 둘 다 1.95~1.98s에 55P03 |
+| H4d2 statement_timeout 30s가 긴 마이그레이션 취소 | 지지 | V14 46.2s가 31.9s에 취소, 재시도로 통과 불가 |
+| H5a NOT VALID + 별도 VALIDATE | 지지 | 281ms/5 op → 14ms/0 op |
+| H5b 검증된 CHECK 뒤 SET NOT NULL | 지지 | 296ms/5 op → 8ms/0 op |
+| H5c PG18 NOT NULL NOT VALID | 지지 | 7ms/0 op |
+| H5d1 같은 트랜잭션 NOT VALID + VALIDATE는 이점 소멸 | 기각 | 151ms는 원본 281ms의 54%(예측 80% 이상). 차단 op는 5→0 |
+| H5d2 두 파일로 나눈 NOT VALID/VALIDATE | 지지 | 14ms, 0 op |
+| H6a 5개 롤백 성공 + 재적용 스키마 차이 0 | 기각 | 롤백 5/5 rc=0. 재적용은 V40만 기본 설정 성공, V10은 교착 실패. 재적용 성공한 V40도 덤프 4줄 차이(잡음) |
+| H6b V10 롤백·재적용 시간대 | 부분 지지 | 롤백 995/1,005ms 차단, 재적용 12.3s(최초 11.8s의 1.04배), 부하 아래 재적용은 교착 |
+| H6c V39 롤백 100ms 미만 | 지지 | 최대 5ms/9ms |
+| H6d1 기본 설정 재적용은 V40만 성공 | 지지 | V40 rc=0, V39, V11, V10, V7 rc=1(`not applied`) |
+| H6d2 outOfOrder는 5개 모두 | 부분 지지(4/5) | V40(대상 아님), V39, V11, V7 rc=0, V10 rc=1 교착 |
+| H6d3 역순 롤백 뒤 기본 재적용 불가 | 지지 | 이력은 V38 이하 유지 |
+| H7a lint가 차단 집합 10개를 모두 지적 | 지지 | audit 지적에 V4, V10, V14, V19, V20, V22, V25, V26, V30, V33 포함 |
+| H7b M 16개 지적 0 | 지지 | audit에서 M 파일 지적 0건 |
+| H7c 지적 파일 20개 이상 | 지지 | atlas-application 21파일 61건, inventory 2파일 포함 23파일 |
+| H8a CONCURRENTLY는 차단 0 | 지지 | 읽기 10ms, 쓰기 21ms, 0 op |
+| H8b 빌드 1.5~4배 | 기각 | 1.24s / 1.16s = 1.07배 |
+| H8 실패 경로(INVALID 인덱스 잔존) | 미측정 | 이 실험에서 중단 유도 0건 |
+| H9 Flyway 번호 오류 거부 | 부분 지지 | lint 단위 테스트로 규칙 고정(38건 통과), Flyway 자체 거부는 이 실험에서 재현 0건 |
+| H11a CONCURRENTLY 일반 파일은 25001로 실패 | 기각 | Flyway 11.20.3은 일반 파일도 트랜잭션 밖에서 실행(25001 없음). 대신 기본 트랜잭션 advisory lock에서 30s 넘게 정지(A1/B1) |
+| H11b `.sql.conf` executeInTransaction=false 필요 | 기각 | A2/B2(transactional-lock=false) 모두 2s에 성공, conf 유무 차이 0 |
+| H11c Spring Boot 내장 Flyway도 동작 | 지지 | `FlywayConcurrentMigrationIntegrationTest` 통과(아래 코드 변경) |
+| H12 squawk가 같은 파일 지적 | 부분 지지 | 핵심 규칙(인덱스, 제약, NOT NULL) 집합은 27파일로 직접 lint 21파일을 포함하되 V21 bulk DML 누락. 기본 실행은 33파일 1,260건으로 오탐 다수 |
+| H12 Flyway 번호 규칙 불가 | 지지 | squawk는 파일 번호와 열린 PR 미지원 |
+| H13a V10 부하 아래 교착 | 지지 | run2 40P01, run1 재시도 29회 모두 40P01 |
+| H13b entry 먼저 재정렬은 교착 0 | 지지 | rc=0, 12,290ms, 원장 쓰기 12.3s 차단 |
+| H13c 교착 뒤 V9 유지·재시도 결정적 | 지지 | 이력 0건, `current version 9`, 재시도 동일 결과 |
+| H14 multi-table-lock 지적 집합 | 지지 | V2, V10, V19, V25, V33 + inventory V3. 부하 교착 시험은 V10만 |
+
+### squawk 비교(H12)
+
+- 측정: `npx squawk-cli@1.0.0 atlas-application/.../migration/*.sql` 1회, 같은 호스트
+- 기본 실행: 33파일 1,260건. 스타일 규칙(`prefer-robust-stmts` 450, `prefer-text-field` 222)이 대부분
+- 이 실험의 규칙에 대응하는 핵심 규칙(`require-concurrent-index-creation`, `constraint-missing-not-valid`, `adding-foreign-key-constraint`, `disallowed-unique-constraint`, `adding-not-nullable-field`, `adding-field-with-default`, `require-concurrent-index-deletion`, `ban-drop-not-null`): 27파일
+- 직접 lint: 21파일 61건. 차집합은 V21(bulk DML) 하나이고, squawk 쪽 추가 12파일은 V1, V6, V9, V16, V23, V24, V27, V31, V32, V34, V35, V36(대부분 스타일 인접 규칙)
+- 실행 시간: squawk 1.0s(npx 기동 포함), 직접 lint 0.28s. 둘 다 Flyway `.sql.conf` 미해석, SQL만 해석
+- 결론: 직접 lint 유지. squawk의 누락(V21 bulk DML)과 Flyway 번호 미지원이 이 저장소의 두 사고 유형(긴 `UPDATE`, 번호 충돌) 미포함
+
+### V10 교착과 전진 수정
+
+- 관측: V10은 `settlement_seller_allocation`의 `ACCESS EXCLUSIVE`를 쥔 채 `UPDATE`를 12초 가까이 실행한 뒤 마지막 문장에서 `settlement_entry` 잠금. 앱 원장 트랜잭션은 `settlement_entry` → `settlement_item` → `settlement_seller_allocation` 순서의 `ROW EXCLUSIVE` 보유. 두 순서가 반대라 교착이 결정적
+- 재정렬 측정: `settlement_entry` 문장을 맨 앞으로 옮긴 V10 변형은 교착 0건, 12,290ms, 원장 쓰기 12.3s 차단. 순서 변경으로 교착 0건, 차단 시간 동일
+- 이미 적용된 V10은 수정 금지(운영 `flyway_schema_history` 이력과 체크섬). 대신
+  - lint `multi-table-lock`이 같은 모양(V2, V10, V19, V25, V33, inventory V3)을 PR 단계에서 경고
+  - 새 마이그레이션은 표를 잠그는 순서를 앱 트랜잭션 순서(entry → item → allocation)와 일치
+  - V10이 다시 실행되는 상황(신규 환경, 백업 복원)은 부하 정지 창에서 실행. 무부하 11.8초, 부하 아래 2 run 모두 실패
+  - 롤백 뒤 재적용도 동일. 롤백 1.0s 차단, 부하 아래 재적용 교착
+- 후속 수정(코드 아님): V10 재작성 마이그레이션 0건. 재작성은 새 환경에서만 유효, 기존 환경 효과 0건
+
+### 증거(Grafana)
+
+- 대시보드 `omig`(online migration), 포트 13190, 패널 1600×720
+- V14 창(05:21:20–05:23:10 KST): 패널 1 `Lock 대기 세션 수` — 05:22:00~05:22:45 동안 대기 세션 2. `mig_lock_waiting_sessions` 표본
+- H4-A1 창(06:11:00–06:19:00 KST): 패널 2 `워크로드 가장 오래 걸린 요청의 나이(30s 최대)` — 06:15:00 무렵 12.7s. 원 지표 `mig_wl_inflight_max_age_ms` 최대 10,050ms
+- 패널 2는 표본이 15s 간격이라 순간값 패널에서 긴 대기 1~2 표본이 사라져 `max_over_time(...[30s])`로 교체(원 지표 값 동일). 이미지 URL과 sha256은 PR 본문에 기록
+- exporter 계열 `omig_blocked_*` 지표는 V14 구간에 표본 공백(50s)과 값 0을 기록해 증거에서 제외
+
+### 한계
+
+- 단일 노트북, 단일 PostgreSQL 노드, 앱 계층 미포함(SQL 수준 부하). 복제 지연, vacuum, WAL 부피 제외
+- 페이지 캐시: 시드가 VM 메모리에 warm인 상태. 콜드 캐시 측정 0건
+- 파일별 n=1(A2), V4는 2회에서 2배 차이. 시간 값은 자릿수 판정에만 사용
+- A2 시작 VM load1 10.80으로 게이트 초과. A2 단독 의존 항목(V14 46.2s, V20 1.43s, V33 등)은 A3·h45와 값이 일치하는 범위에서만 인용
+- 부하 질의는 PK 점 조회와 `UPDATE ... SET col = col`(실제 앱 질의와 차이). 차단 여부·잠금 모드 판정 영향 적음, 지연 절대값에는 영향
+- `statement_timeout=30000`, `lock_timeout=5000`, `idle_in_transaction_session_timeout=60000`은 앱 URL 기본값
+- Flyway 11.20.3 OSS, PostgreSQL 18.6에 한정. Flyway 13 계열의 advisory lock 기본값은 확인 0건
