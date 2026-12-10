@@ -4,7 +4,7 @@
   capture-evidence.py [--out DIR]
 
 compose profile evidence의 Grafana(기본 127.0.0.1:13184)에서 saga-convergence 대시보드의 패널을 렌더링한다.
-시계열 패널의 창은 쿼리의 첫·마지막 표본(주입 -4s ~ +16s, X8은 +56s)에 맞춘다. 막대 패널은 시간 축이 없다.
+시계열 패널의 창은 쿼리의 첫·마지막 표본(주입 -4s ~ +16s, X8은 +56s, X9는 +24s)에 맞춘다. 막대 패널은 시간 축이 없다.
 """
 import argparse, hashlib, json, os, subprocess
 
@@ -14,7 +14,7 @@ T0 = 1767225660          # 대시보드 쿼리의 t=0(2026-01-01T00:01:00Z)
 PANELS = [
     (1, 'x1-inflight', (T0 - 4, T0 + 16)), (2, 'x8-inflight', (T0 - 4, T0 + 56)),
     (3, 'x1-tconv', None), (4, 'x3-tconv', None), (5, 'x8-tconv', None), (6, 'x6-duplicate-effects', None),
-    (7, 'x3-stuck', None),
+    (7, 'x3-stuck', None), (8, 'x9-inflight', (T0 - 4, T0 + 24)), (9, 'x9-duplicate-effects', None),
 ]
 
 

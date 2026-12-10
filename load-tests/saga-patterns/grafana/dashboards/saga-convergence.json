@@ -376,6 +376,110 @@
     "x": 0,
     "y": 60
    }
+  },
+  {
+   "type": "timeseries",
+   "title": "X9 오케스트레이터 DB pause 10s 이후 in-flight saga (t=0은 00:01:00, (a)(a2)는 DB 정지 동안 worker 정지)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X9' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225660 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 24, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X9'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "axisLabel": "in-flight saga"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 8,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 70
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "X9 DB pause 10s 중복 효과 (패턴별, 같은 지점 run 합계)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT '(' || pattern || ')' AS pattern, sum(dup_excess)::int AS \"중복 효과 건수(run 합)\"\nFROM evidence_result WHERE scenario='X9' GROUP BY pattern ORDER BY pattern",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "axisLabel": "건",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "pattern",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.7,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 9,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 80
+   }
   }
  ]
 }

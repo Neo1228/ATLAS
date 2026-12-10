@@ -46,8 +46,8 @@ RESTART_DELAY_S = float(E.get('RESTART_DELAY_S', '2'))
 WORKERS = int(E.get('WORKERS', '8'))
 CONSUMERS = int(E.get('CONSUMERS', '3'))     # 메시지 패턴의 consumer thread 수(= topic partition 수)
 DUP = E.get('DUP', '0') == '1'            # X6: 모든 produce를 2회 전달
-CLAIM_FIRST = E.get('CLAIM_FIRST', '0') == '1'   # 패턴 a2: (a)의 Idempotency-Key를 효과 실행 전에 먼저 점유(경쟁 호출을 key 행 잠금으로 직렬화)
-INBOX_LATE = E.get('INBOX_LATE', '0') == '1'   # 패턴 d2: 단계 서비스의 inbox 삽입을 효과·reply outbox와 같은 transaction 끝으로 옮김
+CLAIM_FIRST = E.get('CLAIM_FIRST', '1') == '1'   # (a)의 Idempotency-Key를 효과 실행 전에 먼저 점유(경쟁 호출을 key 행 잠금으로 직렬화). 0이면 SELECT 후 효과 실행(구 (a), EXP-183 #1245의 a1)
+INBOX_LATE = E.get('INBOX_LATE', '1') == '1'   # (d)의 inbox 삽입을 효과·reply outbox와 같은 transaction 끝으로 둠. 0이면 효과 실행 전 삽입(구 (d), EXP-183 #1245의 d1)
 STALE = E.get('STALE', '0') == '1'        # X7: 각 saga의 첫 메시지를 3초 뒤 다시 전달(역전)
 SLOW_PROVIDER = E.get('SLOW_PROVIDER', '0') == '1'   # X10: 일부 provider 응답이 timeout보다 늦음
 CRASH_ROLE = E.get('CRASH_ROLE', '')
