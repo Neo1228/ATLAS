@@ -3,22 +3,20 @@ package com.atlas.schema;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
-import org.springframework.boot.env.YamlPropertySourceLoader;
-import org.springframework.boot.flyway.autoconfigure.FlywayProperties;
-import org.springframework.core.env.PropertySource;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.yaml.snakeyaml.Yaml;
 
 /**
  * 마이그레이션이 CREATE INDEX CONCURRENTLY 를 쓸 수 있는지 고정한다. Flyway 11 기본값(트랜잭션 advisory lock)에서는
@@ -33,15 +31,13 @@ class FlywayConcurrentMigrationIntegrationTest {
 
     @Test
     void applicationYamlConfigurationLetsAConcurrentIndexMigrationFinish() throws Exception {
-        FlywayProperties properties = applicationFlywayProperties();
-        assertThat(properties.getPostgresql().getTransactionalLock())
-                .as("spring.flyway.postgresql.transactional-lock").isFalse();
+        boolean transactionalLock = applicationTransactionalLock();
+        assertThat(transactionalLock).as("spring.flyway.postgresql.transactional-lock").isFalse();
 
         Flyway flyway = Flyway.configure()
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .locations("classpath:db/concurrentlycheck")
-                .configuration(Map.of("flyway.postgresql.transactional.lock",
-                        String.valueOf(properties.getPostgresql().getTransactionalLock())))
+                .configuration(Map.of("flyway.postgresql.transactional.lock", String.valueOf(transactionalLock)))
                 .load();
 
         assertTimeoutPreemptively(Duration.ofSeconds(30), flyway::migrate);
@@ -56,11 +52,20 @@ class FlywayConcurrentMigrationIntegrationTest {
                 .containsExactly("1", "2");
     }
 
-    private static FlywayProperties applicationFlywayProperties() throws Exception {
-        List<PropertySource<?>> sources = new YamlPropertySourceLoader()
-                .load("application", new ClassPathResource("application.yml"));
-        return new Binder(ConfigurationPropertySources.from(sources))
-                .bind("spring.flyway", FlywayProperties.class)
-                .orElseThrow(() -> new IllegalStateException("application.yml 에 spring.flyway 가 없다"));
+    private static boolean applicationTransactionalLock() throws Exception {
+        // src/test/resources/application.yml 이 classpath 에서 먼저 잡히므로 운영 파일을 경로로 직접 읽는다.
+        Path main = Path.of("src/main/resources/application.yml");
+        try (InputStream in = Files.newInputStream(main)) {
+            Object value = new Yaml().load(in);
+            for (String key : List.of("spring", "flyway", "postgresql", "transactional-lock")) {
+                if (value instanceof Map<?, ?> map && map.containsKey(key)) {
+                    value = map.get(key);
+                } else {
+                    throw new IllegalStateException(
+                            "application.yml 에 spring.flyway.postgresql.transactional-lock 이 없다");
+                }
+            }
+            return "false".equals(String.valueOf(value));
+        }
     }
 }
