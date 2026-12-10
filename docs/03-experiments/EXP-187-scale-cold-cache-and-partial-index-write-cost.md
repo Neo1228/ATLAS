@@ -347,14 +347,14 @@
 - Grafana 6장은 Part 2 W-A 동시성 8 cell의 arm A 실행(04:44:57–04:45:58 KST)과 arm B 실행(04:47:38–04:48:39 KST), 각 60초 run의 절대 epoch 창(05:57–06:01 KST 렌더)
 - 각 이미지 아래 한 줄: 무엇을 보면 되는지, run 조건, 결론과의 연결
 
-![q3-lim500-warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-warm.png)
+![q3-lim500-warm-buffers](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-warm-buffers.png)
 
-- `q3-lim500-warm.png` — Q3 환불 sweep limit 500, 10M, warm 5회 중앙값(1.95ms), pev2 Raw 탭에서 `Shared Hit Blocks 485`, `Actual Total Time 1.913`을 확인, H-a(485 buffer ≤ 612 상한)의 근거
+- `q3-lim500-warm-buffers.png` — Q3 환불 sweep limit 500, 10M, warm 5회 중앙값(1.95ms), pev2 Raw 탭에서 `Shared Hit Blocks 485`, `Actual Total Time 1.913`을 확인, H-a(485 buffer ≤ 612 상한)의 근거
   - sha256 `40e7c8c419d4deb37c0dc20a694081ae1a0f61a6b07e378fe7b813297026c21f`, 1600x720
 
-![q3-lim500-cold](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-cold.png)
+![q3-lim500-cold-buffers](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q3-lim500-cold-buffers.png)
 
-- `q3-lim500-cold.png` — Q3 환불 sweep limit 500, 10M, cold 5표본 중앙값(14.94ms), 같은 탭에서 `Shared Read Blocks 485`, `Shared I/O Read Time`을 확인, H-c(cold p50 15ms < 50ms)와 게스트 cold 한계의 근거
+- `q3-lim500-cold-buffers.png` — Q3 환불 sweep limit 500, 10M, cold 5표본 중앙값(14.94ms), 같은 탭에서 `Shared Read Blocks 485`, `Shared I/O Read Time`을 확인, H-c(cold p50 15ms < 50ms)와 게스트 cold 한계의 근거
   - sha256 `9ca0fea7e9714a12e67560ed0dbe034b3998e174a3d08e7f6d41a5854b5c61bf`, 1600x720
 
 ![q2-list100-warm](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/q2-list100-warm.png)
@@ -377,34 +377,34 @@
 - `d-drift-cold.png` — drift scan 단일 문장, 10M, cold 5표본 중앙값(14.73s, read 538,532), I/O read 시간이 대부분임을 확인, H-b2 반증(cold/warm 1.36배)
   - sha256 `2e1d00686388891b2f38a0900b023e85b145c8acfaf6c779bffad32910d11b4e`, 1600x720
 
-![wa-c8-armA-tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armA-tps.png)
+![wa-c8-arma-tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-arma-tps.png)
 
-- `wa-c8-armA-tps.png` — W-A 일반 환불, 10M, V39 인덱스 있음, 동시성 8, 60초 run(04:44:57–04:45:58 KST), 커밋/s 3.0–5.5k, arm A TPS 3,912의 시계열 근거
+- `wa-c8-arma-tps.png` — W-A 일반 환불, 10M, V39 인덱스 있음, 동시성 8, 60초 run(04:44:57–04:45:58 KST), 커밋/s 3.0–5.5k, arm A TPS 3,912의 시계열 근거
   - sha256 `bff907b719c12d719f07e05fc4507d43491586e679dcc272bd5338562a287816`, 1600x720
 
-![wa-c8-armB-tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armB-tps.png)
+![wa-c8-armb-tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armb-tps.png)
 
-- `wa-c8-armB-tps.png` — W-A 일반 환불, 동시성 8, V39 인덱스 제거, 60초 run(04:47:38–04:48:39 KST), arm B TPS 3,946, A/B 0.991의 짝
+- `wa-c8-armb-tps.png` — W-A 일반 환불, 동시성 8, V39 인덱스 제거, 60초 run(04:47:38–04:48:39 KST), arm B TPS 3,946, A/B 0.991의 짝
   - sha256 `52c8b57bd53c82da2688c0030a2c7fef8059c6f0ee1ffa0e5a86bd4817d8384a`, 1600x720
 
-![wa-c8-armA-wal](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armA-wal.png)
+![wa-c8-arma-wal](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-arma-wal.png)
 
-- `wa-c8-armA-wal.png` — W-A 일반 환불, 동시성 8, arm A, 같은 run의 WAL 생성률, H-w2(WAL 18,821 B/tx)의 근거
+- `wa-c8-arma-wal.png` — W-A 일반 환불, 동시성 8, arm A, 같은 run의 WAL 생성률, H-w2(WAL 18,821 B/tx)의 근거
   - sha256 `3751742e56ebae8d7a003d4667690cd279c49c75db4e050418c77cb328df30cb`, 1600x720
 
-![wa-c8-armB-wal](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armB-wal.png)
+![wa-c8-armb-wal](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armb-wal.png)
 
-- `wa-c8-armB-wal.png` — W-A 일반 환불, 동시성 8, arm B, 같은 run의 WAL 생성률(18,433 B/tx), A/B 1.021
+- `wa-c8-armb-wal.png` — W-A 일반 환불, 동시성 8, arm B, 같은 run의 WAL 생성률(18,433 B/tx), A/B 1.021
   - sha256 `a973dc0821ea7d96e1fb8e3a4a271fc2fa4ee0c6e9a103a6d17e72ef48f6a993`, 1600x720
 
-![wa-c8-armA-waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armA-waits.png)
+![wa-c8-arma-waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-arma-waits.png)
 
-- `wa-c8-armA-waits.png` — W-A 일반 환불, 동시성 8, arm A, wait event type별 active backend, Lock/IO 대기가 지배적이지 않음을 확인
+- `wa-c8-arma-waits.png` — W-A 일반 환불, 동시성 8, arm A, wait event type별 active backend, Lock/IO 대기가 지배적이지 않음을 확인
   - sha256 `17278ea16bd3d683b16f207a5d1bd095d2bde4626daff23175ab197a7975ac5a`, 1600x720
 
-![wa-c8-armB-waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armB-waits.png)
+![wa-c8-armb-waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armb-waits.png)
 
-- `wa-c8-armB-waits.png` — W-A 일반 환불, 동시성 8, arm B, wait event type별 active backend, 팔 사이 대기 구성 차이가 작음을 확인
+- `wa-c8-armb-waits.png` — W-A 일반 환불, 동시성 8, arm B, wait event type별 active backend, 팔 사이 대기 구성 차이가 작음을 확인
   - sha256 `248f8ec2a8440b6792e3bb0f17f1fd5204920662563aa8366f6f69ba9aa8ee19`, 1600x720
 
 ## 한계
