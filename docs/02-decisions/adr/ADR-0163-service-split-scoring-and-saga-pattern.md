@@ -18,7 +18,7 @@
 1. **서비스 분리 구현 0건**: 후보 6개(settlement, notification+audit, catalog search, admission, refund/return, payment) 모두 점수 1, 점수 2 이상 후보 0개, modular monolith 유지
 2. **ADR-0160 결정 4 보강**: 네 조건 중 둘 이상에 더해 C1(데이터 소유권 분리, transaction 공유 0건)을 필요 조건으로 명시. C1 없는 분리는 분산 transaction을 요구해 새 플랫폼 금지 전제와 충돌
 3. **채점 수치 정의를 정본으로 채택**: EXP-183 "채점 rubric"의 m1.1~m4.1과 기준값. 대조군(이미 분리된 inventory-location)이 점수 3을 받아 rubric이 유효함을 확인
-4. **saga 패턴은 (a) DB 오케스트레이션 유지**(변경 근거 0건, 우월 증명 아님). 측정한 지점 X1, X3에서 (a)는 중복, stuck, 불일치 0건이고 `T_conv` p95 최대 5.07 s, (b)(c)(d)는 모두 더 느림. 비동기 경계가 필요해지면 (d) outbox+inbox만 허용하되 효과·inbox·reply outbox를 한 transaction에 넣는 조건과 provider 호출 위치 점검을 선행 조건으로 둠(X3에서 (d)는 stuck 5건). (b)(c)는 X6 중복 전달에서 중복 효과 1,130~1,152건이라 채택 0건. 행렬 54/54 run(전체 123 중 69 범위 밖)과 위 판정의 불일치 0건. 범위 밖 지점(X2, X4, X5, X7, X9, X10)이 (a)에서 중복, stuck, 불일치가 나오면 이 항목을 개정
+4. **saga 패턴은 (a) DB 오케스트레이션 유지**(변경 근거 0건, 우월 증명 아님). 측정한 지점 X1, X3에서 (a)는 중복, stuck, 불일치 0건이고 `T_conv` p95 최대 5.07 s, (b)(c)(d)는 모두 더 느림. 비동기 경계가 필요해지면 (d) outbox+inbox만 허용하되 효과, inbox, reply outbox를 한 transaction에 넣는 조건과 provider 호출 위치 점검을 선행 조건으로 둠(X3에서 (d)는 stuck 5건). (b)(c)는 X6 중복 전달에서 중복 효과 1,130~1,152건이라 채택 0건. 행렬 54/54 run(전체 123 중 69 범위 밖)과 위 판정의 불일치 0건. 범위 밖 지점(X2, X4, X5, X7, X9, X10)이 (a)에서 중복, stuck, 불일치가 나오면 이 항목을 개정
 5. **재검토 트리거를 수치로 고정**(아래 표). 관측 지표 추가 0건. 트리거 값의 출처는 `scripts/coupling-audit.py` 재실행과 기존 EXP 하네스
 
 ## 채점 결과
@@ -55,7 +55,7 @@
 | statement/saga | 25.8 | 20.3 | 21.0 | 39.8(비 (d)/(a) 1.54) |
 | msg/saga | 0 | 7.9 | 4.9 | 7.9 |
 
-- 패턴 변경 판정 규칙 1(a가 위반하고 대안은 0): 성립 0건. 규칙 2(대안의 `T_conv` p95가 50% 이상 짧고 위반 0): 성립 0건, 모든 대안이 (a)보다 느림. 규칙 3(소비자 3개 이상): Kafka producer 1개, topic 1개, `@KafkaListener` 0개라 fanout 1, 불성립
+- 패턴 변경 판정 규칙 1(a가 위반하고 대안은 0): 성립 0건; 규칙 2(대안의 `T_conv` p95가 50% 이상 짧고 위반 0): 성립 0건, 모든 대안이 (a)보다 느림; 규칙 3(소비자 3개 이상): Kafka producer 1개, topic 1개, `@KafkaListener` 0개라 fanout 1, 불성립
 - 가설: S1, S2 지지, S4(d의 X3 stuck)와 S5(평시 지연 (a)/(b) 0.67)와 S6 엄격 기준(pause 동안 진행 3~7건) 반증, S3(X7)은 범위 밖 결정
 - (d)의 X3 stuck 원인: provider 효과 commit이 같은 transaction의 inbox 삽입을 확정해, kill 뒤 재전송된 command를 inbox가 reply 없이 버림. 증거 run 121에서 inbox 행 있음, payment 행과 reply outbox 없음, provider `CAPTURED calls=1`을 DB 행으로 확인
 - 측정 한계: 지점 6개(X2, X4, X5, X7, X9, X10)는 범위 밖 결정. n=3의 run 사이 분산이 큼(예: (a) X1 `T_conv` p50 5.05/5.02/2.73 s)

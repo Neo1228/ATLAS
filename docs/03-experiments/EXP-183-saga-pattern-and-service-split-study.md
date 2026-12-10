@@ -440,7 +440,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 - 실행 54/54, 순서 무작위(`--seed 183`), 합성 saga 100/s × 12 s(run당 약 1,200건), 주입은 부하 시작 4 s 뒤, 오염 run 0개. 원자료는 저장소 밖 `~/.cache/atlas-saga-patterns/results`
 - 폐기 2 run: `045-d-X3-2`(09:43:14 KST 시작)와 `046-c-X6-1`(09:45:34 KST 시작)은 측정 잠금 없이 뜬 다른 에이전트의 idem GUI 스택(09:46 KST 전후)과 시간이 겹쳐 폐기(`results-discarded`로 이동, 표 제외). 같은 인자로 재실행(09:52:03~10:00:18 KST 시작)해 54/54를 채움
 - 부하 공변량: 행렬 전체의 시작 VM load1 최대 3.88, 시작 host load1 최대 11.21(`040-c-X1-1`, 게이트 host 12 미만이라 오염 0으로 집계). 재실행 구간(`045`~`054`)의 시작 VM load1 1.18~3.88, host load1 4.0~8.3
-- 한계: run 1회가 약 25 s(합성 saga 1,200건)이고 p95는 run 안의 분위수. run 사이 분산이 커서(예: (a) X1 `T_conv` p50 5.05/5.02/2.73) n=3 값을 모두 표기. 단일 노트북, 단일 broker, Python 합성 서비스(JVM 아님)라 절대 시간이 아니라 패턴 사이 상대 비교용
+- 한계: run 1회가 약 25 s(합성 saga 1,200건)이고 p95는 run 안의 분위수; run 사이 분산이 커서(예: (a) X1 `T_conv` p50 5.05/5.02/2.73) n=3 값을 모두 표기; 단일 노트북, 단일 broker, Python 합성 서비스(JVM 아님)라 절대 시간이 아니라 패턴 사이 상대 비교용
 
 지점별 결과(run별 값은 rep 1/2/3 순서, `T_conv`는 주입 시각에 비종료였던 saga의 종료까지 시간, `-`는 값 없음)
 
@@ -463,7 +463,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 - `-`: X6는 주입 시각이 없어(중복 전달은 상시) `T_conv` 정의 불가. `(a) X3` rep 1은 주입 시점 in-flight saga가 0개
 - 주입 시점 in-flight 수가 run마다 달라 같은 지점의 `T_conv` p50이 run 사이에서 다름. (a) X1 rep 3(in-flight 58)의 p50 2.73 s는 lease 만료(5 s)까지 남은 시간이 짧은 saga가 많은 run
-- 중복 효과는 모두 자연 키 없는 NOTIFY 단계의 카운터 증가(D6). X6에서 (b)(c)는 소비자 중복 방어가 없어 1,130~1,152건, (d)는 inbox가 막아 0건(`dup_skipped` 9,368~9,496). (a)는 broker 미사용이라 미해당
+- 중복 효과는 모두 자연 키 없는 NOTIFY 단계의 카운터 증가(D6); X6에서 (b)(c)는 소비자 중복 방어가 없어 1,130~1,152건, (d)는 inbox가 막아 0건(`dup_skipped` 9,368~9,496); (a)는 broker 미사용이라 미해당
 - (b) X8 중복 2 saga(rep 1, 2)는 broker pause 뒤 sweeper 재전송(`resend` 1,315~1,518)이 겹친 NOTIFY 중복
 - (b)(c) X3의 provider 재호출은 `provider_replayed` 1~3건이고 멱등 키가 같은 응답을 재생해 capture 효과 중복 0
 
@@ -483,7 +483,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 - 같은 지점을 다시 실행한 `121-d-X3-1`에서 비종료 saga 2개를 DB 행으로 대조: payment 서비스 `inbox`에 `<saga>:capture`가 있고, `payment` 행과 payment 쪽 outbox reply가 없고, provider(`provider_capture`)는 `CAPTURED calls=1`
 - 원인(코드 읽기와 위 행 대조): `step_capture`의 provider 효과 commit(X3 지점)이 같은 transaction의 inbox 삽입까지 확정. kill 뒤 orchestrator가 재전송한 capture command를 inbox가 중복으로 판정해 reply 없이 폐기, saga는 `CAPTURING`에 정체
-- 의미: inbox 중복 제거는 "효과와 reply outbox를 같은 transaction에 넣는다"는 조건 아래에서만 성립. 이 하네스의 (d)는 provider commit이 그 조건을 깨 stuck 5건(3 run 합)이 나옴. 설계 결함이 아니라 provider를 먼저 확정해야 하는 단계의 모델링 결과이고, 실제 구현이 provider 호출을 transaction 밖에 두면 같은 위험이 생김
+- 의미: inbox 중복 제거는 "효과와 reply outbox를 같은 transaction에 넣는다"는 조건 아래에서만 성립; 이 하네스의 (d)는 provider commit이 그 조건을 깨 stuck 5건(3 run 합)이 나옴; 설계 결함이 아니라 provider를 먼저 확정해야 하는 단계의 모델링 결과이고, 실제 구현이 provider 호출을 transaction 밖에 두면 같은 위험이 생김
 
 ### 가설 판정
 
@@ -545,7 +545,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 | Kafka UI 메시지(b X6) | `r109.cmd.ledger` partition 0의 offset 0~9: 같은 key(saga id)가 연속 offset 두 개씩 중복. (b)는 소비자 중복 방어가 없어 NOTIFY 효과가 중복으로 반영(1,151건) | 증거 run 109(b X6), Seek Type Offset 0, partition 0, 최대 500건 표시 | 메시지 timestamp KST 10:42:46 | [exp183-kafkaui-b-x6-cmd-ledger-messages.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-kafkaui-b-x6-cmd-ledger-messages.png) | `53609c131350dd8308494fe2adde3e9928b44458d504fabdc4d27ac6aeadaf72` |
 
 - 가상 시간축: 시계열 패널의 x축 시각 라벨은 주입 시각을 2026-01-01 00:01:00 UTC에 맞춘 값이라 실제 시각이 아님(여러 run을 t=0에 정렬하기 위함)
-- Jaeger (b) trace는 root(saga 전체 구간)와 단계 span 4개, 단계 span은 서비스 4개(location, payment, ledger, notify)의 프로세스 안에서 전송. 한계: process가 kill되면 그 단계의 span 전송 0건. inbox가 중복 건너뜀으로 처리한 호출도 span 0건
+- Jaeger (b) trace는 root(saga 전체 구간)와 단계 span 4개, 단계 span은 서비스 4개(location, payment, ledger, notify)의 프로세스 안에서 전송; 한계: process가 kill되면 그 단계의 span 전송 0건; inbox가 중복 건너뜀으로 처리한 호출도 span 0건
 - Kafka UI의 consumer lag: 조회 시점이 run 종료 뒤라 0이어서 증거 제외
 
 ### 간섭 측정 rep 1 (Grafana + Prometheus)
@@ -560,7 +560,7 @@ checkout 서버 측 POST p95(15 s rate), 팔별 별도 run(D11). 데이터 출�
 | Grafana A1x 검색 p95 | cache 끈 검색의 p95가 1.29~1.54 s로 높게 유지(검색 단독 지연) | A1x와 같은 run. 검색 오류율 0.0007 | KST 10:58:53~11:00:33. 5 s 간격 21점 | [exp183-interference-rep1-a1x-search-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a1x-search-p95.png) | `a3f84f941767526698d53f2ea8e6ccc9a41a5d24774e3d521dca413a96e94b23` |
 | Grafana A2 검색 p95 | cache 켠 검색 p95: 첫 표본 약 1.0 s(cache 채우기) 뒤 6~17 ms | A2와 같은 run. 검색 오류율 0.0087 | KST 11:01:16~11:03:01. 5 s 간격 22점 | [exp183-interference-rep1-a2-search-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-search-p95.png) | `60b4353d5f25474233cea9d92f08d399eec1b6e042cc11c2dd9fd109165427f8` |
 
-- 같은 팔을 새 스택으로 1회씩 다시 실행한 run(D11). 데이터 출처는 같은 run의 Prometheus이며 앱·DB를 새로 만들어 위 표의 18 run과 합산 제외. 시작 VM load1 1.0~3.87, host 3.2~6.6으로 게이트(VM 4, host 12) 미만, 오염 0
-- 이 재캡처 A1x는 세션 p95 199 ms, 오류 0이라 앞선 A1x run(1,593 ms, 오류 113/164 세션)과 불일치. 같은 구성·시드에서 run 사이 변동이 큼. 기준선 A0x가 이 재캡처에 없어 비율 계산 제외, "무보호 21.9배"는 재현 0건이므로 확신 낮음. C2 판정은 권장 구성 쌍이라 결정 영향 0건
+- 같은 팔을 새 스택으로 1회씩 다시 실행한 run(D11); 데이터 출처는 같은 run의 Prometheus이며 앱·DB를 새로 만들어 위 표의 18 run과 합산 제외; 시작 VM load1 1.0~3.87, host 3.2~6.6으로 게이트(VM 4, host 12) 미만, 오염 0
+- 이 재캡처 A1x는 세션 p95 199 ms, 오류 0이라 앞선 A1x run(1,593 ms, 오류 113/164 세션)과 불일치; 같은 구성·시드에서 run 사이 변동이 큼; 기준선 A0x가 이 재캡처에 없어 비율 계산 제외, "무보호 21.9배"는 재현 0건이므로 확신 낮음; C2 판정은 권장 구성 쌍이라 결정 영향 0건
 - 권장 구성 쌍 재캡처: A0c 72.0 ms → A2 72.7 ms, 비 1.01, 차 +0.7 ms(기존 쌍 0.82, 1.09와 같은 범위, m2.2 불성립 방향 유지)
 - 제외한 화면: A0, A0x, A1(default)은 이번 재캡처 대상 밖(기준선 부족은 위 한계)
