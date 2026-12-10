@@ -13,6 +13,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 spec = importlib.util.spec_from_file_location("migration_lint", os.path.join(HERE, "migration-lint.py"))
 lint = importlib.util.module_from_spec(spec)
+# Python 3.14 dataclass 는 cls.__module__ 이 sys.modules 에 없으면 실패한다. 실행 전에 등록한다.
+sys.modules["migration_lint"] = lint
 spec.loader.exec_module(lint)
 
 MIG = "mod/src/main/resources/db/migration"
