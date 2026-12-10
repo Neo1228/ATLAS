@@ -1,0 +1,13 @@
+# EXP-183 간섭 측정: compose-global-load-shedding.yaml 위에 겹치는 overlay.
+# - 다른 에이전트의 atlas-application:local 태그를 덮어쓰지 않도록 이미지 태그를 분리한다.
+# - privileged: async-profiler가 앱 JVM(PID 1)에 attach하려면 필요하다(모든 팔에 동일하게 적용).
+services:
+  app-a:
+    image: atlas-application:exp183
+    privileged: true
+    environment:
+      ATLAS_LOAD_SHEDDING_LOW_LIMIT: ${ATLAS_LOAD_SHEDDING_LOW_LIMIT:-6}
+      ATLAS_LOAD_SHEDDING_HIGH_LIMIT: ${ATLAS_LOAD_SHEDDING_HIGH_LIMIT:-12}
+  mailpit:
+    ports:
+      - "127.0.0.1:${EXP183_MAIL_PORT:-18283}:8025"

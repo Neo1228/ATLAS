@@ -23,6 +23,11 @@ lock_held=0
 app_pid=''
 cleanup_done=0
 compose=(docker compose --project-name "$project" -f "$harness/compose.yaml")
+# EXTRA_COMPOSE: ':'로 구분한 overlay compose 파일을 뒤에 겹친다(예: Jaeger와 OTel agent를 붙이는 compose.trace.yaml).
+if [[ -n ${EXTRA_COMPOSE:-} ]]; then
+    IFS=: read -r -a extra_compose_files <<<"$EXTRA_COMPOSE"
+    for extra_file in "${extra_compose_files[@]}"; do compose+=(-f "$extra_file"); done
+fi
 # compose 파일이 필수로 요구하는 토큰. cleanup 이 어느 단계에서든 compose 를 부를 수 있도록 맨 처음 만든다.
 export INVENTORY_LOCATION_SERVICE_TOKEN
 INVENTORY_LOCATION_SERVICE_TOKEN=$(openssl rand -hex 32)

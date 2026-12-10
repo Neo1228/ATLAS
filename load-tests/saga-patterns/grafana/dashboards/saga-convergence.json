@@ -1,0 +1,381 @@
+{
+ "uid": "saga-convergence",
+ "title": "EXP-183 saga 수렴",
+ "timezone": "utc",
+ "schemaVersion": 39,
+ "version": 2,
+ "time": {
+  "from": "2026-01-01T00:00:56.000Z",
+  "to": "2026-01-01T00:01:16.000Z"
+ },
+ "refresh": "",
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "X1 주입 이후 in-flight saga (t=0은 00:01:00, 오케스트레이터 또는 relay kill)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X1' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225660 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 16, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X1'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "axisLabel": "in-flight saga"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 1,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "X8 Kafka broker pause 20s 이후 in-flight saga (t=0은 00:01:00, (a)는 broker 미사용으로 없음)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X8' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225660 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 56, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X8'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "axisLabel": "in-flight saga"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 2,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 10
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "X1 수렴 시간 T_conv (패턴별, 초)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT '(' || pattern || ')' AS pattern,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY conv_p50) AS \"T_conv p50 (run 3개의 중앙값)\",\n       max(conv_p95) AS \"T_conv p95 (run 3개의 최대)\"\nFROM evidence_result WHERE scenario='X1' AND conv_p50 IS NOT NULL GROUP BY pattern ORDER BY pattern",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "axisLabel": "주입 시각 이후 종료까지",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "pattern",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.7,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 3,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 20
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "X3 수렴 시간 T_conv (패턴별, 초)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT '(' || pattern || ')' AS pattern,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY conv_p50) AS \"T_conv p50 (run 3개의 중앙값)\",\n       max(conv_p95) AS \"T_conv p95 (run 3개의 최대)\"\nFROM evidence_result WHERE scenario='X3' AND conv_p50 IS NOT NULL GROUP BY pattern ORDER BY pattern",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "axisLabel": "주입 시각 이후 종료까지",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "pattern",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.7,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 4,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 30
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "X8 수렴 시간 T_conv (패턴별, 초)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT '(' || pattern || ')' AS pattern,\n       percentile_cont(0.5) WITHIN GROUP (ORDER BY conv_p50) AS \"T_conv p50 (run 3개의 중앙값)\",\n       max(conv_p95) AS \"T_conv p95 (run 3개의 최대)\"\nFROM evidence_result WHERE scenario='X8' AND conv_p50 IS NOT NULL GROUP BY pattern ORDER BY pattern",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "axisLabel": "주입 시각 이후 종료까지",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "pattern",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.7,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 5,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 40
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "X6 2회 전달 시 중복 효과 (패턴별, (a)는 broker 미사용으로 없음)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT '(' || pattern || ')' AS pattern, round(avg(dup_excess))::int AS \"중복 효과 건수(run 3개 평균)\"\nFROM evidence_result WHERE scenario='X6' GROUP BY pattern ORDER BY pattern",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "axisLabel": "건",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "pattern",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.7,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 6,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 50
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "X3 provider capture 직후 kill: 120 s 뒤에도 끝나지 않은 saga (패턴별)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT '(' || pattern || ')' AS pattern, sum(stuck)::int AS \"120 s 뒤 비종료 saga(run 3개 합)\"\nFROM evidence_result WHERE scenario='X3' GROUP BY pattern ORDER BY pattern",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "axisLabel": "건",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "pattern",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.7,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 7,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 60
+   }
+  }
+ ]
+}

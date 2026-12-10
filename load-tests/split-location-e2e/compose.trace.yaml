@@ -1,0 +1,31 @@
+# EXP-183: split-location e2e에 Jaeger와 OTel Java agent를 겹친다(EXTRA_COMPOSE=<이 파일> run-local.sh).
+# location runtime 컨테이너는 JAVA_TOOL_OPTIONS로 agent를 받고, 호스트 앱은 APP_EXTRA_JAVA_OPTS로 받는다.
+# agent jar는 OTEL_AGENT_JAR(호스트 경로, Colima가 볼 수 있는 홈 아래)에서 읽기 전용으로 마운트한다.
+x-otel: &otel
+  JAVA_TOOL_OPTIONS: >-
+    -javaagent:/ev-agents/otel.jar
+    -Dotel.exporter.otlp.endpoint=http://jaeger:4318
+    -Dotel.exporter.otlp.protocol=http/protobuf
+    -Dotel.metrics.exporter=none -Dotel.logs.exporter=none
+    -Dotel.instrumentation.jdbc-datasource.enabled=true
+
+services:
+  jaeger:
+    labels:
+      atlasexp: ${ATLAS_EXP_TAG:-split-location-e2e}
+    image: jaegertracing/jaeger:${EV_JAEGER_VERSION:-2.23.0}
+    ports:
+      - "127.0.0.1:${JAEGER_UI_PORT:-26786}:16686"
+      - "127.0.0.1:${JAEGER_OTLP_PORT:-24318}:4318"
+  inventory-location-a:
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: inventory-location-a
+    volumes:
+      - ${OTEL_AGENT_JAR:?OTEL_AGENT_JAR}:/ev-agents/otel.jar:ro
+  inventory-location-b:
+    environment:
+      <<: *otel
+      OTEL_SERVICE_NAME: inventory-location-b
+    volumes:
+      - ${OTEL_AGENT_JAR:?OTEL_AGENT_JAR}:/ev-agents/otel.jar:ro
