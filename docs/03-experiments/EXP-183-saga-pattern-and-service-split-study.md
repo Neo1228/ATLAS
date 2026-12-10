@@ -280,6 +280,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 | D11 | 2026-12-10 11:00 KST | 간섭 GUI 패널 3개를 같은 팔로 다시 실행(`--arms A1x,A0c,A2`, rep 1, n=1 각각)해 창 가장자리 빈 구간 제거. 앱·DB를 새로 만든 run이라 위 간섭 결과 표(18 run)와 합산 제외. checkout 패널은 p95 한 계열로 축소 | 기존 패널은 Prometheus 데이터가 내려간 스택에서 렌더링되어 창에 최대 약 20 s의 빈 가장자리 존재 | 간섭 판정 불변 |
 | D12 | 2026-12-10 11:10 KST | 장애 주입 지점 표를 EXP-186 지점으로 교체하지 않고 대응표만 추가(위 "장애 주입 지점" 절). 병합 확인 시점은 마지막 rebase | 사전 등록 문구는 병합 시 교체였으나 EXP-186 지점은 ATLAS 클래스 경계이고 이 하네스의 지점은 패턴 사이 동일 위치가 목적. 교체하면 (a)~(d)에 대응 지점이 없는 칸이 생김 | 판정 불변 |
 | D13 | 2026-12-10 KST (#1245 측정 전) | #1245 재개 조건: (1) X9의 S1 시간 기준을 `T_conv p95 ≤ 17.5 s`(정지 10 s + lease 5 s + poll 0.5 s + 여유 2 s)로 고정. X7, X10은 `T_conv` 정의 불가라 stuck, 불일치, 중복으로만 판정. (2) (d)의 개선 변형 d2(inbox 삽입을 효과·reply outbox와 같은 transaction으로 이동, 구현 환경 변수 `INBOX_LATE=1`)를 `run.py` 패턴 이름 `d2`로 추가하고 X3, X5, X6, X9 × n=3 = 12 run. (3) 재개 run은 `--idx-base 200`, d2 run은 `--idx-base 300`. (4) `analyze`에 `last_terminal_after_start`(부하 시작 기준 마지막 종료 시각) 추가: kill 또는 정지 기준이 없는 X7, X10의 지연 꼬리 비교용 | 기존 S1 기준 9.5 s는 kill 지점용이라 X9의 10 s 정지와 구조적 불일치. d2는 X3 stuck 원인 가설(H-d)을 A/B로 확인. idx 분리는 run 폴더와 topic 접두사의 충돌 방지 | 기존 54 run의 값과 판정 불변. 새 칸의 기준만 추가 |
+| D14 | 2026-12-10 13:30 KST (69 run 본 행렬 66 run 확정 뒤, 3 run 재실행 전) | (1) `saga.py` `crash()`의 `kill_ts` 쓰기 경쟁 수정: 같은 process의 consumer thread 여러 개가 동시에 도달하면 한 thread가 파일을 연 직후 다른 thread의 `os._exit`로 빈 파일 발생. 락 안에서 한 번만 쓰도록 변경. 영향 run 3개(`220-d-X2-1`, `245-d-X4-3`, `262-d-X2-2`, 주입은 발생했으나 `T_conv` 기준 시각 소실)는 `results-discarded-1245`로 옮기고 같은 인자로 재실행. (2) 패턴 a2(아래 추가 사전 등록)와 진단 run 추가, `analyze`에 `dup_kinds`(초과 효과 종류별 건수) 추가 | (1) 주입 시각이 없으면 `T_conv` 산출 불가; D9에서 이미 한 번 드러난 결함. (2) 본 행렬에서 (a)의 X9 중복이 나와 원인 종류 확인과 수정 후보 A/B가 판정 규칙 1 해석의 선행 조건 | 기존 66 run의 값은 불변. 재실행 3 run은 새 값 |
 
 ## 결과
 
@@ -582,9 +583,23 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 #### 실행 계획
 
-- 본 행렬: 지점 X2, X4, X5, X9, X10 × (a)(b)(c)(d) + X7 × (b)(c)(d), n=3 = 69 run; 인자는 이슈 #1245의 명령과 같은 `--reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios X2,X4,X5,X7,X9,X10`. 기존 54 run과 run 폴더, Kafka topic 접두사가 겹치지 않도록 `--idx-base 200`을 더함(결과 JSON 이름은 `idx-pattern-scenario-rep` 형식이라 충돌 0건)
+- 본 행렬: 지점 X2, X4, X5, X9, X10 × (a)(b)(c)(d) + X7 × (b)(c)(d), n=3 = 69 run; 인자는 이슈 #1245의 명령과 같은 `--reps 3 --seed 183 --rate 100 --duration 12 --crash-at 4 --scenarios X2,X4,X5,X7,X9,X10`. 기존 54 run과 run 폴더, Kafka topic 접두사가 겹치지 않도록 `--idx-base 200`을 추가(결과 JSON 이름은 `idx-pattern-scenario-rep` 형식이라 충돌 0건)
 - d2: `--patterns d2 --scenarios X3,X5,X6,X9 --idx-base 300`
 - 측정 잠금: `measure-lock.sh acquire <tag> 30`을 chunk마다 잡고 chunk 사이 3분 휴식; 시작 전 VM load1 < 4, host load1 < 12를 확인해 두 값을 run마다 기록; 다른 스택과 시간이 겹친 run은 폐기 후 재실행
+
+#### 추가 사전 등록: (a)의 X9 중복과 a2 변형 (본 행렬 66 run을 본 뒤, a2와 진단 run 실행 전에 작성)
+
+- 이 절은 사후 추가분. 본 행렬 결과(66 run)에서 `(a) X9` 중복 효과 saga가 3/0/1(초과 효과 3/0/1)로 나온 것을 본 뒤 작성했으므로 이 관측에 대한 예측이 아니라 원인 가설과 수정 후보의 A/B 예측만 고정
+- 가설 H-a: 오케스트레이터 DB `pause` 10 s 동안 lease(5 s)가 만료되고, 해제 직후 이전 worker(이미 `notify`를 호출 중)와 새 worker(lease 재획득)가 같은 saga의 `notify`를 같은 `Idempotency-Key`로 동시에 호출. `(a)`의 서비스는 key를 SELECT로 확인한 뒤 효과를 실행하고 효과와 같은 transaction에서 key를 INSERT하므로, 두 호출이 모두 SELECT를 통과해 효과가 2회 실행(check-then-act). 효과 종류는 자연 키가 없는 `notify` 하나여야 함(`reserve`, `capture`, `ledger`는 자연 키 UNIQUE가 막음)
+- 진단 run: `(a) X9` n=3(`--idx-base 400`, 새 코드의 `dup_kinds` 기록). 예측: 3 run 중 1 run 이상 중복 > 0(본 행렬 2/3 발생), 초과 효과의 종류는 `notify`만. `reserve`, `capture`, `ledger` 초과가 나오면 H-a 기각
+- a2 정의: `(a)`의 단계 서비스가 효과 실행 전에 `INSERT INTO idempotency ... ON CONFLICT DO NOTHING`으로 key를 먼저 점유하고 효과 실행 뒤 결과를 UPDATE(같은 key를 쥔 transaction이 있으면 그쪽 commit까지 INSERT가 대기). `capture`의 provider 중간 commit이 빈 점유를 확정하면 빈 결과는 미완료로 보고 단계를 재실행(provider는 멱등 키로 재생)
+- a2 예측(n=3)
+  - X9: 중복 0/0/0, stuck 0, 불일치 0. `T_conv` p95 ≤ 17.5 s
+  - X3: 0/0/0. `T_conv` p95 ≤ 9.5 s로 `(a)`의 4.19 s 범위. `provider_replayed` > 0
+  - X10: 중복 0, stuck 0. 지연 p99는 `(a)`와 같은 범위(3.8~4.4 s)
+- 채택 기준: a2가 X9, X3, X10 어디서도 stuck, 불일치, 중복 효과 saga가 0이고 `T_conv` p95가 `(a)` 본 행렬 값의 1.5배 이내일 때만 하네스 (a) 기준 구현을 a2로 바꿈
+- 판정 규칙 1의 해석(측정 전 고정): 본 행렬에서 `(a) X9` 중복 > 0이고 (b)(c)(d)가 0이라면 규칙 1은 문자 그대로 성립. 이때 a2가 중복을 0으로 만들면 "패턴 교체"가 아니라 "(a)의 멱등 키 점유 순서 수정"으로 해소된 것으로 보고 ADR-0163 결정 4에 수정 조건만 추가하고 패턴은 유지. a2도 중복 > 0이면 ADR 결정 4를 X9 한정으로 개정
+- 실행: a2 X3, X9, X10 × n=3 = 9 run(`--patterns a2 --idx-base 500`), 진단 3 run. d2 12 run, 재실행 3 run과 같은 lock chunk
 
 ## GUI 증거
 

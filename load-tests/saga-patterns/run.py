@@ -33,6 +33,7 @@ ALL = {
     'b': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],
     'c': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],
     'd': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],
+    'a2': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X9', 'X10'],   # (a)에서 Idempotency-Key를 효과 전에 먼저 점유하는 변형
     'd2': ['base', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8', 'X9', 'X10'],   # (d)에서 inbox 삽입만 효과와 같은 transaction 끝으로 옮긴 변형
 }
 DEADLINE_S = 120
@@ -107,11 +108,13 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
         time.sleep(5)
     pre = {'vm_load1': vm_load1(), 'host_load1': os.getloadavg()[0]}
     admin('reset')
-    env = {'PATTERN': 'd' if pattern == 'd2' else pattern, 'RUN': f'r{idx}', 'OUT': f'/out/run-{idx}', 'RATE': str(args.rate),
+    env = {'PATTERN': {'a2': 'a', 'd2': 'd'}.get(pattern, pattern), 'RUN': f'r{idx}', 'OUT': f'/out/run-{idx}', 'RATE': str(args.rate),
            'DURATION': str(args.duration), 'CRASH_AT_S': str(args.crash_at), 'SETTLE_S': '6'}
     env.update(scenario_env(pattern, scenario))
     if pattern == 'd2':
         env['INBOX_LATE'] = '1'
+    if pattern == 'a2':
+        env['CLAIM_FIRST'] = '1'
     if args.trace:
         env['OTLP_URL'] = 'jaeger:4318'
     cmd = ['docker', 'exec']
@@ -222,6 +225,7 @@ def analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm):
         'conv_n': len(conv), 'conv_p50': pct(conv, 50), 'conv_p95': pct(conv, 95), 'conv_max': max(conv) if conv else None,
         'kill_ts': kill_vm, 'inject_ts': inject_vm, 'start_ts': start_vm,
         'last_terminal_after_ref': (max(terminals) - ref) if (terminals and ref) else None,
+        'dup_kinds': dict(collections.Counter(k for e in effects.values() for k, n in e.items() for _ in range(max(0, n - 1)))),
         'last_terminal_after_start': (max(terminals) - start_vm) if terminals else None,
         'stmt_per_saga': stats.get('stmt', 0) / max(len(sagas), 1), 'tx_per_saga': stats.get('tx', 0) / max(len(sagas), 1),
         'msg_per_saga': stats.get('msg', 0) / max(len(sagas), 1), 'bytes_per_saga': stats.get('bytes', 0) / max(len(sagas), 1),
@@ -260,7 +264,7 @@ def cmd_down(args):
 
 
 def cmd_run(args):
-    patterns = re.findall(r'd2|[abcd]', args.patterns)
+    patterns = re.findall(r'[ad]2|[abcd]', args.patterns)
     matrix = []
     for p in patterns:
         for s in (args.scenarios.split(',') if args.scenarios else ALL[p]):

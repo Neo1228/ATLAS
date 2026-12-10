@@ -46,6 +46,7 @@ RESTART_DELAY_S = float(E.get('RESTART_DELAY_S', '2'))
 WORKERS = int(E.get('WORKERS', '8'))
 CONSUMERS = int(E.get('CONSUMERS', '3'))     # 메시지 패턴의 consumer thread 수(= topic partition 수)
 DUP = E.get('DUP', '0') == '1'            # X6: 모든 produce를 2회 전달
+CLAIM_FIRST = E.get('CLAIM_FIRST', '0') == '1'   # 패턴 a2: (a)의 Idempotency-Key를 효과 실행 전에 먼저 점유(경쟁 호출을 key 행 잠금으로 직렬화)
 INBOX_LATE = E.get('INBOX_LATE', '0') == '1'   # 패턴 d2: 단계 서비스의 inbox 삽입을 효과·reply outbox와 같은 transaction 끝으로 옮김
 STALE = E.get('STALE', '0') == '1'        # X7: 각 saga의 첫 메시지를 3초 뒤 다시 전달(역전)
 SLOW_PROVIDER = E.get('SLOW_PROVIDER', '0') == '1'   # X10: 일부 provider 응답이 timeout보다 늦음
@@ -98,15 +99,19 @@ def slow(saga):
     return load_start() + 3 <= time.time() < load_start() + 8
 
 
+_crash_lock = threading.Lock()
+
+
 def crash(point):
     """주입: 부하 시작 CRASH_AT_S초 뒤 이 process가 point를 처음 지날 때 즉시 종료한다."""
     if ARMED and ROLE == CRASH_ROLE and point == CRASH_POINT and load_start() > 0 \
             and time.time() >= load_start() + CRASH_AT_S:
-        if True:
-            with open(f'{OUT}/kill_ts', 'w') as handle:
-                handle.write(repr(time.time()))
-                handle.flush()
-                os.fsync(handle.fileno())
+        with _crash_lock:   # consumer thread 여러 개가 동시에 도달해도 kill_ts를 한 번만 완전하게 쓴다(빈 파일 방지)
+            if not os.path.exists(f'{OUT}/kill_ts') or os.path.getsize(f'{OUT}/kill_ts') == 0:
+                with open(f'{OUT}/kill_ts', 'w') as handle:
+                    handle.write(repr(time.time()))
+                    handle.flush()
+                    os.fsync(handle.fileno())
             os._exit(137)
 
 
@@ -352,13 +357,23 @@ def run_http_service(service):
             saga, key = body['saga'], self.headers['Idempotency-Key']
             conn = db()
             try:
-                row = q(conn, 'SELECT result FROM idempotency WHERE key=%s', (key,)).fetchone()
+                if CLAIM_FIRST:
+                    # a2: key를 먼저 삽입한다. 같은 key를 쥔 다른 transaction이 있으면 그쪽 commit까지 여기서 기다린다.
+                    claimed = q(conn, "INSERT INTO idempotency(key,result) VALUES (%s,'') ON CONFLICT DO NOTHING", (key,)).rowcount == 1
+                    row = None if claimed else q(conn, 'SELECT result FROM idempotency WHERE key=%s', (key,)).fetchone()
+                    if row and row[0] == '':   # provider 중간 commit이 빈 점유를 확정한 경우: 단계를 다시 실행(provider는 멱등 키로 재생)
+                        row = None
+                else:
+                    row = q(conn, 'SELECT result FROM idempotency WHERE key=%s', (key,)).fetchone()
                 if row:
                     commit(conn)
                     out = row[0]
                 else:
                     out, _ = STEPS[(service, step)](conn, saga)
-                    q(conn, 'INSERT INTO idempotency(key,result) VALUES (%s,%s) ON CONFLICT DO NOTHING', (key, out))
+                    if CLAIM_FIRST:
+                        q(conn, 'UPDATE idempotency SET result=%s WHERE key=%s', (out, key))
+                    else:
+                        q(conn, 'INSERT INTO idempotency(key,result) VALUES (%s,%s) ON CONFLICT DO NOTHING', (key, out))
                     point = AFTER_EFFECT.get((service, step))
                     commit(conn)
                     if point:
