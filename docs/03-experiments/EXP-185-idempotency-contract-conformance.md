@@ -23,7 +23,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| 범위 안 | `Idempotency-Key` 헤더를 받는 HTTP endpoint 전체(인벤토리 절), 키 길이·fingerprint·동시성·실패 후 재시도·tenant 범위·보존 |
+| 범위 안 | `Idempotency-Key` 헤더를 받는 HTTP endpoint 전체(인벤토리 절). 키 길이, fingerprint, 동시성, 실패 후 재시도, tenant 범위, 보존 |
 | 범위 밖 | 부하 시험, 새 공통 idempotency 저장소(ADR-0134가 보류한 결정을 근거 없이 뒤집지 않음), PayPal provider 쪽 `PayPal-Request-Id` 의미 |
 | 환경 | PostgreSQL 18.6 Testcontainers, 실제 Spring Boot 컨텍스트, 실제 JWT(MockMvc), PayPal은 기존 MockWebServer(프로토콜 수준) |
 
@@ -71,7 +71,7 @@
 
 | # | endpoint | key 유일 범위(DB) | 길이 검증(서비스 / 컬럼) | 비교하는 fact | 저장하는 것 | 동시 같은 key 방어 | 구동 |
 |---|---|---|---|---|---|---|---|
-| 1 | `POST /api/buyers/{ref}/cart/checkout` | `buyer_checkout (buyer_ref, key)` | 221 / 256 | coupon 선택, cart 스냅샷, fingerprint(coupon·queue ticket·spending cap) | checkout + 자식 order row. 응답은 상태로 재구성 | cart row `FOR UPDATE` | 구동 |
+| 1 | `POST /api/buyers/{ref}/cart/checkout` | `buyer_checkout (buyer_ref, key)` | 221 / 256 | coupon 선택, cart 스냅샷, fingerprint(coupon, queue ticket, spending cap) | checkout + 자식 order row. 응답은 상태로 재구성 | cart row `FOR UPDATE` | 구동 |
 | 2 | `POST /api/checkouts/{id}/reconcile`, `/cancel` | 0건(key는 provider request id 파생 입력) | 221 / 미해당 | 0건, checkout 상태 기계 | 0건 | JVM 내 `OwnerLockRegistry`(`synchronized`, 인스턴스 간 보호 아님) | 구동(cancel) |
 | 3 | `POST /api/orders/{id}/reconcile`, `/cancel` | 0건 | 221 / 미해당 | 0건, order 상태 기계 | 0건 | JVM 내 `OwnerLockRegistry`(인스턴스 간 보호 아님) | 구동(cancel) |
 | 4 | `POST /api/orders/{id}/reorder` | `order_reorder_request (seller, buyer, key)` PK | 256 / 256 | source order id, `confirmMerge` | record만. replay 응답은 **현재 cart** | order 락 + `INSERT ON CONFLICT DO NOTHING` | 구동 |
@@ -175,7 +175,7 @@
 |---|---|
 | side effect 증가분 > 1(돈, 재고, 상태) | 코드 수정 + 회귀 테스트 필수 |
 | cross-tenant 응답 본문에 타 tenant 식별자 | 코드 수정 + 회귀 테스트 필수 |
-| 다른 fact가 오류 없이 성공하고 접근 통제·돈·재고에 영향 | 코드 수정(가장 좁은 계층) + 회귀 테스트 |
+| 다른 fact가 오류 없이 성공하고 접근 통제, 돈, 재고에 영향 | 코드 수정(가장 좁은 계층) + 회귀 테스트 |
 | 동시 패자의 비-`2xx`(side effect 정상) | 수정 대안 비교: 서비스 단 선조회 후 `ON CONFLICT` 정렬 vs 문서화. 운영자 endpoint 한정이면 문서화 선택 가능 |
 | status, `code`, 본문 모양 차이 | 통일 vs endpoint별 예외 문서화 비교. API 호환 깨짐 비용이 이득보다 크면 문서화 |
 | key 길이 비대칭 | ADR-0050 선례(하향 정렬)와 비교. 저장 컬럼 폭 초과 가능성이 있는 곳만 수정 |
@@ -189,7 +189,7 @@
 - 정정 1: `admission_ticket` tombstone purge는 기본 활성(`AdmissionTombstoneWorker`의 `matchIfMissing = true`, `application.yml`의 `purge-enabled: true`), 보존 기준 `P30D`, 하한 1일
   - 이 보존 기간은 코드 주석과 `application.yml`에 "같은 Idempotency-Key 재요청이 기존 ticket을 돌려받는 기간"으로 명시
   - H4의 "만료 정책 문서화 0건"은 admission 한정으로 틀린 서술. 문서화 0건 → admission 1건으로 정정하고 판정에서 이 정정을 반영
-  - 영향: 9·10번 campaign·hot SKU join의 key는 EXPIRED·CHECKOUT_FAILED 상태 30일 뒤 재사용 가능. 이 재사용이 이중 side effect를 만드는지는 구동 대상 아님(Clock 조작 필요), 코드 근거만 기록
+  - 영향: 9, 10번 campaign/hot SKU join의 key는 EXPIRED/CHECKOUT_FAILED 상태 30일 뒤 재사용 가능. 이 재사용의 이중 side effect 여부는 구동 대상 아님(Clock 조작 필요), 코드 근거만 기록
 - 정정 2: key 컬럼 보유 테이블은 `V1__baseline.sql`만 센 20개가 아니라 모듈 마이그레이션 전체 23개(`inventory_reservation`, `inventory_reservation_restock`, `order_inventory_restock` 계열 포함). 구동 결과의 `IDEM-SCHEMA` 줄로 catalog 재집계
 - 정정 3: 엔드포인트는 method+path 기준 40개(controller 41행 중 중복 1). 인벤토리 20행은 같은 서비스 경로를 묶은 행
 
@@ -234,22 +234,22 @@
 | seller-payout-request | 409 잔액 0 | 201 | 1 |
 | order-refund | 200(FAILED) | 200(provider 재개) | 1 |
 
-- H3: **지지**. 롤백된 실패는 key 행이 남지 않아 재시도가 실행. refund는 row가 남고 provider 호출을 재개(금액 재기록 0건)
+- H3: **지지**. 롤백된 실패는 key 행 부재로 재시도 실행, refund는 row 유지 후 provider 호출 재개(금액 재기록 0건)
 
 ### tenant·범위·보존
 
 - H5a: 경로 소유 자원에 다른 tenant 토큰 + 같은 key → **403 FORBIDDEN, 유출 0건**(10 endpoint). 403 본문의 내부 식별자 0건
-- H5b: campaign join key에 buyer 미포함 → 다른 buyer가 key 선점 시 원래 buyer **409**(`squatter=201`, `victim=409`). hot SKU join도 동일. 응답 유출 0건
+- H5b: campaign join key에 buyer 미포함, 선점 시 원래 buyer **409**(`squatter=201`, `victim=409`), hot SKU join 동일, 응답 유출 0건
 - R7(같은 tenant, 같은 key, 다른 자원): 8 endpoint 재실행, webhook-requeue 1개 `409`(전역 key). 범위가 자원 범위인 나머지와 다름
-- H4: key table 23개 중 삭제 경로 1개(`admission_ticket`, 기본 활성 `P30D`). 나머지 22개 만료 0건. 사전 등록의 "문서화 0건"은 admission 한정 오류로 정정 절에 기록
+- H4: key table 23개 중 삭제 경로 1개(`admission_ticket`, 기본 활성 `P30D`), 나머지 22개 만료 0건. 사전 등록의 "문서화 0건"은 admission 한정 오류로 정정 절 기록
 - H6: **지지**. 상한 3종 + account-suspension 129자 `500`
-- H7: **지지**. 다른 fact의 status는 전부 `409`, `code`는 `CONFLICT` 한 종류. draft 2.7의 `422` 사용처 0건. header 누락·공백은 12 endpoint 전부 `400 INVALID_REQUEST`
+- H7: **지지**. 다른 fact의 status 전부 `409`, `code`는 `CONFLICT` 한 종류, draft 2.7의 `422` 사용처 0건, header 누락과 공백은 12 endpoint 전부 `400 INVALID_REQUEST`
 
 ### 수정(측정이 요구한 3건)
 
 | 결함 | 수정 전 측정 | 수정 | 회귀 테스트 |
 |---|---|---|---|
-| 같은 key 다른 action을 조용히 수락 | suspend key로 release → `204`, 계정 `DISABLED` 유지 | 감사 행 선점 후 action·actor·reason 비교, 불일치 `409` | `reusingASuspensionKeyForAnotherActionIsRejectedInsteadOfSilentlySucceeding` |
+| 같은 key 다른 action을 조용히 수락 | suspend key로 release → `204`, 계정 `DISABLED` 유지 | 감사 행 선점 후 action, actor, reason 비교, 불일치 `409` | `reusingASuspensionKeyForAnotherActionIsRejectedInsteadOfSilentlySucceeding` |
 | 동시 같은 key 패자 `500` | 16-way 중 8건 `500 INTERNAL_ERROR` | `INSERT ... ON CONFLICT DO NOTHING`로 key 선점, 패자는 커밋된 행을 읽어 재생 | `concurrentSuspensionsWithOneKeyAllSucceedAndLeaveOneAuditRow` |
 | key 129자가 `500` | 129~1000자 전부 `500 INTERNAL_ERROR` | 서비스에서 컬럼 폭(128) 검증 → `400` | `aKeyLongerThanTheAuditColumnIsABadRequestNotAServerError` |
 
@@ -262,7 +262,7 @@
 - 조건: `atlas.load-shedding.enabled=false`, pool 32(부하 차단·풀을 idempotency 변수에서 분리), 2026-12-10 06:20~06:22 KST, host load1 3.87→3.32, VM load1 1.35→0.88, aiops 0
 - 계정 정지·해제: R2 `204`→**`409 CONFLICT`**(계정 `DISABLED` 유지, 감사 1행), R3 `{204×6, 500×8, 503×2}`→**`204×16`**, R6 129자 이상 `500`→**`400`**. 격리 구성의 16/16 전원 재생 응답
 - order-refund R3: 기본 구성 `503×16` → 격리 구성 **`200×16`, 효과 1**. 503은 idempotency가 아니라 부하 차단(12)·pool(10) 대기에서 발생한 것임을 확인
-- 나머지 10 endpoint: R1·R2·R6·R7 값이 수정 전과 동일(회귀 0건)
+- 나머지 10 endpoint: R1, R2, R6, R7 값이 수정 전과 동일(회귀 0건)
 - 하네스 자체 결함 6건을 이 실행에서 발견해 수정: R1 효과 기대값이 endpoint별 단위(취소 예약 수량 2)를 반영하지 않음, 403 본문의 `instance`가 요청 경로를 반영해 "유출"로 오탐, body로 신원을 받는 admission join의 다른 tenant 응답은 `403`이 아니라 `409`(설계된 payload 불일치). 수정은 테스트 기대값에만 있고 제품 코드 변경 0건
 - campaign join key 선점 수정: 근거(가용성 영향, 유출·중복 0건)와 비용(핫 경로 마이그레이션)을 비교해 보류. 재검토 조건은 ADR-0165 §6
 
