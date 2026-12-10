@@ -453,16 +453,17 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 ### 증거(Grafana)
 
+- 실행 조건: PostgreSQL 18.6 컨테이너 `omig-pg`, 읽기·쓰기 혼합 워크로드 상시 실행, V14는 `product`에 `ACCESS EXCLUSIVE` 45초 점유, H4-A1은 무가드 `ADD COLUMN`
 - 대시보드 `omig`(online migration), 포트 13190, 패널 1600×720, 창은 데이터 표본의 첫~마지막 시각에 맞춤(빈 구간 0)
-- V14 창(05:21:59–05:22:46 KST): 패널 1 `Lock 대기 세션 수 (표 잠금을 기다리는 질의, 5s 표본)`
+- V14 창(05:22:00–05:22:45 KST): 패널 1 `Lock 대기 세션 수 (표 잠금을 기다리는 질의, 5s 표본)`
   - 창 전체가 대기 2로 평평한 계단: `product`의 `ACCESS EXCLUSIVE` 45초 동안 2개 질의가 표 잠금을 기다린 값
   - 같은 구간 V14 exec 46,175ms와 일치, 원 지표 `mig_lock_waiting_sessions`
-  - 캡처: `evidence/pr-1242/exp188-v14-locks.png`, sha256 `bab76837f51ffc3f5a0b8d654adbdbaae08d8b81cb8af651aab2e0c9c20814c5`
-- H4-A1 창(06:14:50–06:18:10 KST): 패널 2 `워크로드 최장 대기 (ms, 30s 최대)`
+  - 캡처: `evidence/pr-1242/exp188-v14-locks-v2.png`, sha256 `cf0ec2249fa21cf6fda5ab06a789d26156ec3a386aee383c111bcf8e73cb83e0`
+- H4-A1 창(06:14:41–06:15:00 KST): 패널 2 `워크로드 최장 대기 (ms, 30s 최대)`
   - 06:15:00에 12.7s 세로 spike(진행 중 최장 대기), 보조 선 `완료 질의 최대 지연`은 20ms 이하 유지
   - 차단이 대기 중인 요청에만 쌓이고 완료 요청 지연은 정상이라는 뜻, 측정된 DDL 대기 13.18s와 일치
   - 원 지표 `mig_wl_inflight_max_age_ms` 최대 10,050ms
-  - 캡처: `evidence/pr-1242/h4-age-max.png`, sha256 `d2abb9de42e3ca081bcf72a94bd6a7d6c477e5a0c27a97e8843f63f2cd70d388`
+  - 캡처: `evidence/pr-1242/h4-a1-v3.png`, sha256 `7cac96c15e6b94856223383ab257b4eeb378d8df28b44ee5a2fd567f8a70121d`
 - 패널 2의 첫 선은 표본이 15초 간격이라 순간값 패널에서 10초 대기가 사라져 `max_over_time(...[30s])`로 교체(원 지표 값 동일), 두 번째 선은 원 지표 그대로
 - exporter 계열 `omig_blocked_*` 지표는 V14 구간에 표본 공백(50s)과 값 0을 기록해 증거에서 제외
 
