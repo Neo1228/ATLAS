@@ -7,3 +7,9 @@ scrape_configs:
     metrics_path: /actuator/prometheus
     static_configs:
       - targets: ["host.docker.internal:19981"]
+
+  # 앱 JVM이 죽어도 끊기지 않는 DB 직접 집계(crash-queries.yml). EVIDENCE=1 에서만 postgres-exporter 가 뜬다.
+  - job_name: app-db-queues
+    scrape_interval: 2s
+    static_configs:
+      - targets: ["app-postgres-exporter:9187"]

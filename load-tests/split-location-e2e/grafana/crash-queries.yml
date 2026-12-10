@@ -1,0 +1,56 @@
+# EVIDENCE=1 전용 postgres-exporter 질의(앱 PostgreSQL). 앱 JVM이 죽어도 지표가 끊기지 않도록 복구 큐 상태를 DB에서 직접 센다.
+# 라벨 조합은 값이 0이어도 매번 내보내 kill 구간에서 선이 사라지지 않게 한다.
+atlas_crash_recovery_jobs:
+  query: |
+    SELECT s.status, COALESCE(c.jobs, 0)::double precision AS jobs
+    FROM (VALUES ('PENDING'), ('WAITING_FOR_BUYER'), ('COMPLETED'), ('NEEDS_REVIEW')) AS s(status)
+    LEFT JOIN (SELECT status, count(*) AS jobs FROM payment_recovery_job GROUP BY status) c USING (status)
+  metrics:
+    - status:
+        usage: "LABEL"
+        description: "payment_recovery_job.status"
+    - jobs:
+        usage: "GAUGE"
+        description: "payment_recovery_job rows by status"
+
+atlas_crash_leases_held:
+  query: |
+    SELECT holder, n::double precision AS leases FROM (
+      SELECT 'payment_recovery_job' AS holder, count(*) AS n FROM payment_recovery_job WHERE lease_until > now()
+      UNION ALL SELECT 'payment_attempt_provider_claim', count(*) FROM payment_attempt WHERE provider_call_claim_until > now()
+      UNION ALL SELECT 'reservation_workflow', count(*) FROM order_inventory_reservation_workflow WHERE lease_until > now()
+      UNION ALL SELECT 'checkout_finalizer', count(*) FROM buyer_checkout WHERE finalizer_lease_until > now()
+    ) t
+  metrics:
+    - holder:
+        usage: "LABEL"
+        description: "table holding the lease"
+    - leases:
+        usage: "GAUGE"
+        description: "rows whose lease_until is still in the future"
+
+atlas_crash_restock_intents:
+  query: |
+    SELECT s.state, COALESCE(c.n, 0)::double precision AS intents
+    FROM (VALUES ('PENDING'), ('COMPLETED'), ('NEEDS_REVIEW')) AS s(state)
+    LEFT JOIN (SELECT restock_state AS state, count(*) AS n FROM order_inventory_restock GROUP BY 1) c USING (state)
+  metrics:
+    - state:
+        usage: "LABEL"
+        description: "order_inventory_restock.restock_state"
+    - intents:
+        usage: "GAUGE"
+        description: "restock intents by state (durable outbox of remote restock)"
+
+atlas_crash_checkouts_open:
+  query: |
+    SELECT s.state, COALESCE(c.n, 0)::double precision AS checkouts
+    FROM (VALUES ('RESERVATION_PENDING'), ('PAYMENT_PENDING'), ('PAYMENT_UNKNOWN'), ('INVENTORY_CLAIM_PENDING'), ('CANCEL_PENDING')) AS s(state)
+    LEFT JOIN (SELECT state, count(*) AS n FROM buyer_checkout GROUP BY state) c USING (state)
+  metrics:
+    - state:
+        usage: "LABEL"
+        description: "buyer_checkout.state"
+    - checkouts:
+        usage: "GAUGE"
+        description: "checkouts stuck in a non-terminal state that a worker must finish"

@@ -150,12 +150,13 @@ export function ledger(checkoutId, orderId) {
 }
 export const reservations = (key) => locSql(key, 'SELECT status, count(*) FROM inventory_reservation GROUP BY 1 ORDER BY 1').replaceAll('\t', ':').replaceAll('\n', ',');
 
-// S0~S2: seller·SKU·location 재고 시딩 → 분할 checkout(RESERVED) → 실제 Sandbox 승인·capture → PAID.
+// S0~S2: seller·SKU·location 재고 시딩 → 분할 checkout(RESERVED) → 실제 Sandbox 승인·capture → PAID. stopAfterReserve 면 RESERVED 에서 멈춘다.
 // flow.mjs(출고 전 취소)와 flow-return.mjs(출고 이후 반품)가 같은 시작점을 쓴다. sku 로 SKU 를 구분한다.
-export async function placePaidSplitOrder(session, { sku = undefined, mark }) {
+export async function placePaidSplitOrder(session, { sku = undefined, mark, stopAfterReserve = false, index = 0 }) {
   const { api, account, setupCatalog, createCheckout, approve, paypalDirect } = session;
   // 1) seller·SKU 와 location 재고. 모놀리스 재고는 location 예약 모드에서 쓰이지 않는다.
-  const catalog = await setupCatalog(null, sku);
+  // 같은 세션에서 주문을 여러 번 만들면(crash-flow.mjs) 계정 이메일이 겹치지 않도록 index 로 구분한다.
+  const catalog = await setupCatalog(index === 0 ? null : `${RUN}-seller-${index}@example.test`, sku);
   const { sellerId, skuId } = catalog;
   const sellerToken = () => catalog.seller.relogin().then((t) => t.accessToken);
   // 앱의 seller 위치 표(inventory_location)에 runtime 의 고정 location ID 를 등록한다. 공개 API 는 위치 ID 를 새로 만들므로
@@ -171,7 +172,7 @@ export async function placePaidSplitOrder(session, { sku = undefined, mark }) {
   check('S0', '시딩 직후 reserved/claimed 0', [0, 0, 0, 0], [initial.A.reserved, initial.A.claimed, initial.B.reserved, initial.B.claimed]);
 
   // 2) 분할 checkout: 어느 location 도 혼자 BUY_QTY 를 채우지 못한다.
-  const buyer = await account('buyer', 0);
+  const buyer = await account('buyer', index);
   mark('checkout');
   const item = await createCheckout(catalog, buyer, 1, BUY_QTY);
   const checkoutId = item.checkoutId;
@@ -187,6 +188,9 @@ export async function placePaidSplitOrder(session, { sku = undefined, mark }) {
   const afterReserve = { A: await stock('A', sellerId, skuId), B: await stock('B', sellerId, skuId) };
   check('S1', 'location 재고 A: available 0, reserved=할당', [STOCK_A - EXPECT_A, EXPECT_A], [afterReserve.A.available, afterReserve.A.reserved]);
   check('S1', 'location 재고 B: available=남은량, reserved=할당', [STOCK_B - EXPECT_B, EXPECT_B], [afterReserve.B.available, afterReserve.B.reserved]);
+
+  // crash-flow.mjs(EXP-186)는 결제 단계의 중간(capture 응답 전)에서 앱을 죽여야 하므로 RESERVED 까지만 만들고 돌려준다.
+  if (stopAfterReserve) return { catalog, buyer, sellerId, skuId, sellerToken, initial, afterReserve, checkoutId, orderId, orderItemId };
 
   // 3) 실제 Sandbox 승인과 capture
   mark('payment');

@@ -7,6 +7,8 @@
 # 선택: EVIDENCE=1(Prometheus/Grafana/image renderer 기동), KEEP_STACK=1(끝난 뒤 스택 유지, 직접 정리),
 #       SKIP_BUILD=1(이미 빌드한 jar 사용), STOCK_A/STOCK_B/BUY_QTY/CANCEL_B_QTY(시나리오 수량),
 #       FLOWS="flow.mjs flow-return.mjs"(같은 스택에서 순서대로 실행할 시나리오, 기본 flow.mjs).
+#       CRASH_FLOW=1: crash-flow.mjs(EXP-186) 전용 구성. Toxiproxy 를 띄워 PayPal capture 호출과 location A 호출을 proxy 로 보내고,
+#       응답을 붙잡은 채 앱 JVM 을 kill -9 한 뒤 재기동한다. 이 모드는 FLOWS 를 crash-flow.mjs 로 고정한다.
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -40,14 +42,19 @@ cleanup() {
         return "$original_status"
     fi
     local cleanup_failed=0 remaining=''
+    # crash-flow.mjs 가 kill -9 뒤에 다시 띄운 앱의 PID 를 이 파일에 적는다.
+    if [[ -r $private/app.pid ]]; then
+        restarted_pid=$(cat "$private/app.pid")
+        [[ $restarted_pid =~ ^[0-9]+$ ]] && kill -KILL "$restarted_pid" 2>/dev/null || :
+    fi
     if [[ -n $app_pid ]]; then
         kill -TERM "$app_pid" 2>/dev/null || :
         for _ in {1..20}; do kill -0 "$app_pid" 2>/dev/null || break; sleep 0.25; done
         kill -KILL "$app_pid" 2>/dev/null || :
         wait "$app_pid" 2>/dev/null || :
     fi
-    "${compose[@]}" --profile evidence down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
-    remaining=$("${compose[@]}" --profile evidence ps -aq 2>/dev/null) || cleanup_failed=1
+    "${compose[@]}" --profile evidence --profile crash down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+    remaining=$("${compose[@]}" --profile evidence --profile crash ps -aq 2>/dev/null) || cleanup_failed=1
     [[ -z $remaining ]] || cleanup_failed=1
     rm -rf "$private" || cleanup_failed=1
     if (( lock_held )); then bash "$root/.omp/scripts/measure-lock.sh" release "$lock_tag" >/dev/null 2>&1 || :; fi
@@ -119,6 +126,8 @@ fi
 
 profile_args=()
 if [[ ${EVIDENCE:-} == 1 ]]; then profile_args=(--profile evidence); fi
+crash_flow=${CRASH_FLOW:-0}
+if [[ $crash_flow == 1 ]]; then profile_args+=(--profile crash); fi
 "${compose[@]}" ${profile_args[@]+"${profile_args[@]}"} up -d --wait
 app_pg=$("${compose[@]}" ps -q app-postgres)
 pg_a=$("${compose[@]}" ps -q inventory-postgres-a)
@@ -138,11 +147,41 @@ done
 
 export PRIVATE_DIR="$private" BASE_URL="http://127.0.0.1:$APP_PORT" MAIL_API_URL="http://127.0.0.1:$MAIL_API_PORT"
 export DB_PORT="$APP_PG_PORT" DIRECT_PAYPAL=YES
-export APP_EXTRA_ENV="ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN=$reservation_api_token INVENTORY_LOCATION_SERVICE_TOKEN=$INVENTORY_LOCATION_SERVICE_TOKEN ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS=$location_a=http://127.0.0.1:$INVENTORY_LOCATION_A_PORT;$location_b=http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"
-export APP_EXTRA_ARGS="--atlas.order-inventory-reservation.enabled=true --atlas.order-inventory-reservation.split-allocation-enabled=true"
+location_a_url="http://127.0.0.1:$INVENTORY_LOCATION_A_PORT"
+extra_args="--atlas.order-inventory-reservation.enabled=true --atlas.order-inventory-reservation.split-allocation-enabled=true"
+if [[ $crash_flow == 1 ]]; then
+    # PayPal 은 JVM hosts 파일로 loopback Toxiproxy 에 고정한다(TLS SNI·인증서 검증은 실제 Sandbox 호스트명 그대로).
+    # capture 만 따로 붙잡으려고 capture 전용 base URL 을 쓴다. location A 호출도 Toxiproxy 를 거친다.
+    export TOXI_API_PORT=${TOXI_API_PORT:-19480} TOXI_PAYPAL_PORT=${TOXI_PAYPAL_PORT:-19481}
+    export CAPTURE_RELAY_PORT=${CAPTURE_RELAY_PORT:-19484} TOXI_LOCATION_A_PORT=${TOXI_LOCATION_A_PORT:-19483}
+    printf '127.0.0.1 api-m.sandbox.paypal.com\n' > "$private/hosts"
+    export DIRECT_PAYPAL=NO TOXI_PROXY_PORT="$TOXI_PAYPAL_PORT"
+    # capture는 TLS passthrough relay(crash-flow.mjs)를 거친다. handshake는 통과시키고 응답만 붙잡으려면 proxy toxic으로는 안 된다.
+    export ATLAS_PAYPAL_CAPTURE_BASE_URL="https://api-m.sandbox.paypal.com:$CAPTURE_RELAY_PORT"
+    export TOXI_API_URL="http://127.0.0.1:$TOXI_API_PORT"
+    location_a_url="http://127.0.0.1:$TOXI_LOCATION_A_PORT"
+    # 응답을 붙잡는 동안 앱이 읽기 timeout 으로 먼저 포기하지 않게 location 읽기 제한을 늘린다.
+    # PayPal 읽기 제한도 늘린다(provider claim TTL = 3×(connect+read)+5초이므로 재기동 뒤 복구는 그 TTL 이 지나야 같은 호출을 다시 한다).
+    extra_args="$extra_args --atlas.order-inventory-reservation.read-timeout=PT30S --atlas.order-inventory-reservation.recovery.lease-duration=PT90S --atlas.payment.paypal.read-timeout=PT20S"
+    FLOWS=crash-flow.mjs
+fi
+export APP_EXTRA_ENV="ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN=$reservation_api_token INVENTORY_LOCATION_SERVICE_TOKEN=$INVENTORY_LOCATION_SERVICE_TOKEN ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS=$location_a=$location_a_url;$location_b=http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"
+export APP_EXTRA_ARGS="$extra_args"
 export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true
+if [[ $crash_flow == 1 ]]; then
+    for _ in $(seq 1 30); do curl --noproxy '*' -fsS "$TOXI_API_URL/version" >/dev/null 2>&1 && break; sleep 1; done
+    curl --noproxy '*' -fsS "$TOXI_API_URL/version" >/dev/null || fail 'Toxiproxy API 가 시작되지 않았다.'
+    create_proxy() {
+        curl --noproxy '*' -fsS -X POST "$TOXI_API_URL/proxies" -H 'Content-Type: application/json' \
+            -d "{\"name\":\"$1\",\"listen\":\"0.0.0.0:$2\",\"upstream\":\"$3\",\"enabled\":true}" >/dev/null
+    }
+    create_proxy paypal-sandbox 18481 api-m.sandbox.paypal.com:443
+    create_proxy location-a 18483 inventory-location-a:8090
+fi
 bash "$real/start-app.sh" > "$private/application.log" 2>&1 &
 app_pid=$!
+# start-app.sh 는 exec 로 JVM 이 되므로 이 PID 가 곧 JVM 이다. crash-flow.mjs 가 kill -9 대상으로 쓴다.
+export APP_PID=$app_pid
 for _ in $(seq 1 150); do
     if curl --noproxy '*' -fsS "$BASE_URL/actuator/health" >/dev/null 2>&1; then break; fi
     if ! kill -0 "$app_pid" 2>/dev/null; then

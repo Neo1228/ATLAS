@@ -11,6 +11,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -65,6 +66,9 @@ public abstract class PayPalIntegrationTestSupport {
     private static final AtomicBoolean DISCONNECT_NEXT_AUTHORIZATION = new AtomicBoolean();
     private static final AtomicBoolean DISCONNECT_NEXT_REFUND = new AtomicBoolean();
     private static final AtomicInteger CAPTURE_REQUEST_COUNT = new AtomicInteger();
+    /** true면 구매자가 승인하기 전의 order를 PAYER_ACTION_REQUIRED로 보이고 authorize를 거절한다(실제 PayPal 동작). */
+    private static final AtomicBoolean STRICT_BUYER_APPROVAL = new AtomicBoolean();
+    private static final Set<String> APPROVED_ORDERS = ConcurrentHashMap.newKeySet();
     /** 외부 환율 API 호출 수. 결제 임계 경로의 외부 의존 횟수를 세는 데 쓴다. */
     private static final AtomicInteger EXCHANGE_RATE_REQUESTS = new AtomicInteger();
     /** PayPal stub 이 받은 요청을 경로별로 센다. 중복 provider 호출 진단에 쓴다. */
@@ -118,6 +122,10 @@ public abstract class PayPalIntegrationTestSupport {
     /** 다음 refund POST를 stub에 기록한 뒤 응답 없이 연결을 끊는다. */
     protected static void disconnectNextRefundResponse() { DISCONNECT_NEXT_REFUND.set(true); }
     protected static int captureRequestCount() { return CAPTURE_REQUEST_COUNT.get(); }
+    /** 구매자 승인 전 order를 승인 대기로 보이게 한다. 기본은 꺼져 있어 모든 order가 승인된 것으로 응답한다. */
+    protected static void requireBuyerApproval() { STRICT_BUYER_APPROVAL.set(true); }
+    /** 구매자가 PayPal 화면에서 이 order를 승인했다(ATLAS 호출 없음). */
+    protected static void approveAtPayPal(String providerOrderId) { APPROVED_ORDERS.add(providerOrderId); }
     protected static int exchangeRateRequestCount() { return EXCHANGE_RATE_REQUESTS.get(); }
 
     /** 경로별 provider 호출 수 스냅샷. */
@@ -136,6 +144,10 @@ public abstract class PayPalIntegrationTestSupport {
         }
     }
     protected static List<String> refundRequestIds() { return List.copyOf(REFUND_REQUEST_IDS); }
+    /** stub이 발급한 authorization ID와 그 PayPal order ID. 응답이 유실돼 우리 쪽에 저장되지 않은 authorization을 찾는 데 쓴다. */
+    protected static Map<String, String> authorizationOrderIds() { return Map.copyOf(AUTHORIZATION_ORDER_IDS); }
+    /** stub이 authorization마다 처리한 capture ID. 같은 authorization의 capture가 둘이면 이중 매입이다. */
+    protected static Map<String, String> captureIdsByAuthorization() { return Map.copyOf(CAPTURE_IDS_BY_AUTHORIZATION_ID); }
     /**
      * PayPal이 환불 요청의 {@code PayPal-Request-Id}를 잊은 상태(보관 45일이 지남)를 만든다. 이미 처리한 환불 누계는 남긴다.
      * 출처: https://developer.paypal.com/api/rest/requests/#paypal-request-id
@@ -185,6 +197,8 @@ public abstract class PayPalIntegrationTestSupport {
         DISCONNECT_NEXT_AUTHORIZATION.set(false);
         DISCONNECT_NEXT_REFUND.set(false);
         CAPTURE_REQUEST_COUNT.set(0);
+        STRICT_BUYER_APPROVAL.set(false);
+        APPROVED_ORDERS.clear();
         EXCHANGE_RATE_REQUESTS.set(0);
         PROVIDER_CALLS.clear();
         REFUND_REQUEST_IDS.clear();
@@ -260,6 +274,9 @@ public abstract class PayPalIntegrationTestSupport {
                     if (amount == null) return resourceNotFound();
                     MockResponse rejected = pollRejection("authorize");
                     if (rejected != null) return rejected;
+                    if (STRICT_BUYER_APPROVAL.get() && !APPROVED_ORDERS.contains(orderId)) {
+                        return unprocessable("ORDER_NOT_APPROVED", "Payer has not yet approved the Order for payment.");
+                    }
                     String requestId = request.getHeader("PayPal-Request-Id");
                     String authId;
                     synchronized (STUB_LOCK) {
@@ -300,7 +317,9 @@ public abstract class PayPalIntegrationTestSupport {
                     if (capturedId != null) {
                         return captured(orderId, capturedId, CAPTURES.getOrDefault(capturedId, amount), "COMPLETED");
                     }
-                    String orderStatus = nextStatus(ORDER_STATUSES, "APPROVED");
+                    String orderStatus = nextStatus(ORDER_STATUSES,
+                            STRICT_BUYER_APPROVAL.get() && !APPROVED_ORDERS.contains(orderId)
+                                    ? "PAYER_ACTION_REQUIRED" : "APPROVED");
                     String authorizationStatus = nextStatus(ORDER_AUTHORIZATION_STATUSES, null);
                     String captureStatus = nextStatus(ORDER_CAPTURE_STATUSES,
                             "COMPLETED".equals(orderStatus) ? "COMPLETED" : null);
