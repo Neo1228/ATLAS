@@ -93,6 +93,8 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
         properties.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
         properties.add("atlas.payment.paypal.webhook-retry.worker.enabled", () -> "false");
         properties.add("atlas.payment.recovery.worker.enabled", () -> "false");
+        // 대조 worker는 컨텍스트가 뜬 60초·90초 뒤 PayPal을 한 번씩 부른다. 그 호출이 I8의 provider 호출 집계에 섞이지 않게 끈다.
+        properties.add("atlas.payment.paypal.reconciliation.worker.enabled", () -> "false");
         properties.add("atlas.payment.recovery.initial-delay", () -> "PT0S");
         properties.add("atlas.order-inventory-reservation.enabled", () -> String.valueOf(remoteLocations));
         if (remoteLocations) {

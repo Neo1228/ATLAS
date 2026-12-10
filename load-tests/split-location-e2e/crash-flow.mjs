@@ -147,6 +147,27 @@ async function captureIfHasData(label, panels, expr, fromMs, toMs) {
   return true;
 }
 
+/** EVIDENCE=1 일 때 캡처 패널이 의존하는 지표 이름이 Prometheus 에 실제로 있는지 시나리오 전에 확인해 로그로 남긴다. */
+async function preflightMetrics() {
+  if (process.env.EVIDENCE !== '1') return;
+  const names = ['atlas_crash_recovery_jobs_jobs', 'atlas_crash_leases_held_leases', 'atlas_crash_restock_intents_intents',
+    'atlas_crash_checkouts_open_checkouts'];
+  const deadline = Date.now() + 60_000;
+  for (const name of names) {
+    let count = 0;
+    while (Date.now() < deadline) {
+      try { count = (await (await fetch(`${PROM}/api/v1/query?query=${encodeURIComponent(name)}`)).json())?.data?.result?.length ?? 0; } catch { count = 0; }
+      if (count > 0) break;
+      await sleep(2000);
+    }
+    log('preflight', name, 'series', count);
+  }
+  try {
+    const all = (await (await fetch(`${PROM}/api/v1/label/__name__/values`)).json())?.data ?? [];
+    log('preflight atlas_crash* names:', all.filter((n) => n.startsWith('atlas_crash')).join(','));
+  } catch { /* 진단 로그만 */ }
+}
+
 async function providerCaptures(providerOrderId) {
   const order = await paypalDirect(`/v2/checkout/orders/${encodeURIComponent(providerOrderId)}`);
   const payments = order.purchase_units?.[0]?.payments ?? {};
@@ -286,6 +307,7 @@ const results = {};
 const startedAtMs = Date.now();
 try {
   // 한 시나리오가 실패해도 나머지는 계속 돌려 각 증거(kill 시점·수렴 시각)를 따로 얻는다.
+  await preflightMetrics();
   const errors = {};
   for (const [name, scenario] of [['k2a', () => k2('a')], ['k2b', () => k2('b')], ['k1', k1]]) {
     try { results[name] = await scenario(); } catch (error) {
