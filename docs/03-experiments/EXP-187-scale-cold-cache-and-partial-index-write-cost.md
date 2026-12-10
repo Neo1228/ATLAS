@@ -363,7 +363,7 @@
 
 ![drift cold](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/d-drift-cold.png)
 
-### Part 2 W-A 동시성 8: arm A(V39 있음)와 arm B(V39 없음)
+### Part 2 W-A 동시성 8 두 팔(arm A·B)
 
 ![A tps](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-arma-tps.png)
 
