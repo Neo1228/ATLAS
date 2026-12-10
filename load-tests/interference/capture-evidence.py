@@ -5,11 +5,12 @@
 구간을 고정한다. 렌더러는 공식 grafana-image-renderer, 표준 라이브러리만 사용.
   capture-evidence.py [--rep 1] [--out DIR]
 """
-import argparse, base64, glob, hashlib, json, os, subprocess, urllib.request
+import argparse, base64, glob, hashlib, json, os, subprocess, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 CACHE = os.path.expanduser(os.environ.get('INTERFERENCE_CACHE', '~/.cache/atlas-interference'))
+EXPRS = {}
 PORT = os.environ.get('ATLAS_GLOBAL_GRAFANA_PORT', '13083')
 AUTH = 'Basic ' + base64.b64encode(f"admin:{os.environ.get('GRAFANA_PASSWORD', 'local-only-change-me')}".encode()).decode()
 URL = f'http://127.0.0.1:{PORT}'
@@ -21,6 +22,26 @@ def api(path, body=None):
     return json.load(urllib.request.urlopen(req, timeout=60))
 
 
+def proxy_get(path):
+    req = urllib.request.Request(URL + '/api/datasources/proxy/uid/atlas-prometheus' + path,
+                                 headers={'Authorization': AUTH})
+    return json.load(urllib.request.urlopen(req, timeout=60))
+
+
+def tight_window(expr, start_ms, end_ms):
+    """패널 쿼리가 값을 낸 첫 표본과 마지막 표본 시각만 창으로 돌려준다(빈 가장자리 0)."""
+    q = urllib.parse.urlencode({'query': expr, 'start': start_ms / 1000 - 30, 'end': end_ms / 1000 + 30, 'step': '5'})
+    res = proxy_get('/api/v1/query_range?' + q)['data']['result']
+    ts = [float(v[0]) for r in res for v in r['values'] if v[1] not in ('NaN', '')]
+    if not ts:
+        return None
+    return int(min(ts) * 1000), int(max(ts) * 1000)
+
+
+def panel_expr(panel_id):
+    return EXPRS[panel_id]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--rep', type=int, default=1)
@@ -28,14 +49,21 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     api('/api/dashboards/db', {'dashboard': json.load(open(os.path.join(HERE, 'grafana', 'exp183-interference.json'))), 'overwrite': True})
+    dash = json.load(open(os.path.join(HERE, 'grafana', 'exp183-interference.json')))
+    EXPRS.update({p['id']: p['targets'][0]['expr'] for p in dash['panels'] if p.get('targets')})
     runs = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(CACHE, 'results', '*.json')))]
     manifest = []
     stressed = {'A1', 'A1x', 'A2'}
     for r in sorted([r for r in runs if r['rep'] == a.rep], key=lambda r: r['start_epoch']):
         # 팔 사이에 앱 재시작·기동 대기 공백이 있어 팔마다 따로 렌더링한다(공백 없는 구간).
-        start, end = int(r['start_epoch'] * 1000), int(r['end_epoch'] * 1000)
+        pan_ms, pan_s = int(r['start_epoch'] * 1000), int(r['end_epoch'] * 1000)
         panels = ((1, 'checkout-p95'), (2, 'search-p95')) if r['arm'] in stressed else ((1, 'checkout-p95'),)
         for panel, name in panels:
+            win = tight_window(panel_expr(panel), pan_ms, pan_s)
+            if not win:
+                print('skip(no series)', r['arm'], name)
+                continue
+            start, end = win
             out = os.path.join(a.out, f"exp183-interference-rep{a.rep}-{r['arm']}-{name}.png")
             env = dict(os.environ, EV_GRAFANA_PORT=PORT, RENDER_WIDTH='1600', RENDER_HEIGHT='720')
             subprocess.run([os.path.join(ROOT, 'load-tests/evidence/render-panel.sh'), 'exp183-interference', str(panel), str(start), str(end), out],

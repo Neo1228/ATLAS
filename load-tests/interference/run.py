@@ -226,6 +226,8 @@ def cmd_run(args):
         cfgs = list(CONFIGS)
         rng.shuffle(cfgs)
         for cfg in cfgs:
+            if args.arms and not (set(CONFIGS[cfg][1]) & set(args.arms)):
+                continue          # 선택한 팔이 없는 구성은 앱 재생성도 건너뛴다(재캡처 run용)
             recreate_app(cfg)
             if args.profile:
                 sh(['docker', 'cp', ASPROF, f'{PROJECT}-app-a-1:/tmp/async-profiler'])
@@ -234,7 +236,7 @@ def cmd_run(args):
             # 워밍업: 측정 제외 checkout 20초
             subprocess.run(checkout_k6(f'w{rep}{cfg[:3]}{int(time.time()) % 100000}', 20, os.path.join(CACHE, 'warm.json')),
                            capture_output=True, env=env())
-            arms = list(CONFIGS[cfg][1])
+            arms = [a for a in CONFIGS[cfg][1] if not args.arms or a in args.arms]
             rng.shuffle(arms)
             for arm in arms:
                 idx += 1
@@ -311,8 +313,10 @@ def main():
     run.add_argument('--vm-gate', type=float, default=4.0)
     run.add_argument('--host-gate', type=float, default=12.0)
     run.add_argument('--profile', action='store_true')
+    run.add_argument('--arms', default='', help='쉼표로 고른 팔만 실행(GUI 재캡처용, 생략하면 구성의 모든 팔)')
     run.set_defaults(fn=cmd_run)
     args = parser.parse_args()
+    args.arms = [a for a in args.arms.split(',') if a]
     args.fn(args)
 
 

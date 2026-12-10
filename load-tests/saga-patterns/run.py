@@ -149,7 +149,8 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
         proc.kill()
     post = {'vm_load1': vm_load1(), 'host_load1': os.getloadavg()[0]}
     kill_file = os.path.join(host_out, 'kill_ts')
-    kill_vm = float(open(kill_file).read()) if os.path.exists(kill_file) else None
+    # 주입 전에 run이 끝나면 kill_ts가 빈 파일로 남는다(EXP-183 첫 행렬 run 007).
+    kill_vm = float(open(kill_file).read()) if os.path.exists(kill_file) and open(kill_file).read().strip() else None
     result = analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm)
     if args.evidence and (kill_vm or inject_vm):
         admin('evidence', env={'PATTERN': pattern, 'SCENARIO': scenario, 'KILL_TS': repr(kill_vm or inject_vm), 'START_TS': repr(start_vm)})
