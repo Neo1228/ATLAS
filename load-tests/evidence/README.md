@@ -205,7 +205,14 @@ load-tests/evidence/publish.sh 721 out/hikari-before.png out/hikari-after.png
 - **`publish.sh <pr> <files...>`**
   - 이미지 형식 png/gif/jpg/webp/svg, 10 MiB 이하를 임시 worktree에서 `evidence` 브랜치 `pr-<pr>/`로 커밋·push
   - `![이름](https://raw.githubusercontent.com/<owner>/<repo>/evidence/pr-<pr>/<이름>)` 줄 출력
-  - 파일 이름은 소문자·`[a-z0-9._-]`로 변경
+  - 파일 이름은 대소문자 유지, `[A-Za-z0-9._-]` 밖의 문자만 `-`로 변경(기존 `[a-z0-9._-]` 소문자 변환은 폐지)
+  - 소문자 변환을 폐지한 이유: raw URL은 대소문자를 구분해 로컬 이름으로 쓴 본문 URL이 404. 대소문자만 다른 두 파일은 거부
+  - 게시 전 빈 캡처(Grafana "No data", 단색 화면) 거부
+    - 로컬 하네스 `.omp/scripts/evidence-check.py` 존재 시 폭, 좌우 빈 구간, Raw JSON, 중복까지 검사하고 실패하면 게시 중단
+    - 하네스 부재 시 Pillow로 빈 화면만 검사(Pillow 미설치 시 건너뜀)
+  - push 후 출력한 URL마다 HTTP 200과 sha256 일치 확인
+    - CDN 지연 대비 최대 60초 재시도(`EVIDENCE_VERIFY_SECONDS`), 실패 시 비정상 종료
+    - 오프라인 또는 비공개 저장소는 `EVIDENCE_NO_VERIFY=1`, 빈 화면 검사 생략은 `EVIDENCE_NO_BLANKCHECK=1`
   - push 충돌 시 rebase 후 최대 5회 재시도
   - 브랜치 부재 시 README만 있는 고아 커밋 생성
   - `EVIDENCE_REMOTE`(origin), `EVIDENCE_BRANCH`(evidence)
