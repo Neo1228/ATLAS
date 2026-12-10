@@ -345,13 +345,41 @@
   - 대신 이 실행은 "capture 요청이 상대에 닿지 못한 채 kill"을 검증했고, 재기동 뒤 복구가 capture 1건·정산 1건으로 수렴
   - `capture가 이미 존재하는` 경우의 검증 범위: 테스트 수준(P10 AFTER, MockWebServer) 한정
 
-#### GUI 증거: 철회
+#### GUI 증거
 
-- 원래 게시한 7장은 전부 **No data** 화면이라 증거로 쓰지 않는다. 파일은 evidence 브랜치에 남아 있으나 문서·PR 본문에서 링크하지 않는다
+- 도구: Grafana + Prometheus(공식 image renderer, 1600×720). 앱 JVM이 죽어도 끊기지 않도록 postgres-exporter가 DB에서 직접 센 값을 쓴 이유는 `kill -9` 동안 앱 gauge에 공백이 생기기 때문
+- 실행: 실제 PayPal Sandbox, location runtime 2개, `OBS_EXTRA=1 CRASH_FLOW=1 EVIDENCE=1 run-local.sh` 1회(검증 77건 중 75건 통과, 실패 2건은 K1 kill 직전 상태로 위 "실행하지 못한 부분")
+- 락 획득 시 load1 호스트 3.82, VM 1.6, aiops 컨테이너 0
+- 시간 값은 맥락용, 아래 두 장이 보이는 것은 "kill 직전 PENDING, 재기동 뒤 COMPLETED" 한 가지
+
+![k2a-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1244/k2a-restock-intents.png)
+
+- K2a(location A가 restock 적용 뒤 응답 유실): sha256 `b8025f4afc9bc0247523def749335ba70a6b9ce2be8984df7051677fc310f096`
+- 시간 창: 2026-12-10 11:13:30~11:15:30 KST, kill 11:13:50, 재기동 11:13:58, 수렴 11:15:21
+- 보는 법: 파란 `PENDING`이 kill 직후 1로 올라 `kill -9` 구간(붉은 영역)을 지나 11:15:21에 0으로 내려가고 초록 `COMPLETED`가 1이 됨. 재기동 뒤 앱 lease(90초)가 풀린 다음 복구 worker가 같은 restock key로 수렴
+
+![k2b-restock-intents](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1244/k2b-restock-intents.png)
+
+- K2b(location A에 요청 미도달): sha256 `be4e73990e9510939d9c50e7c9cb7732811b8459caceaf1b391343d6713fba25`
+- 시간 창: 2026-12-10 11:15:46~11:17:46 KST, kill 11:16:06, 재기동 11:16:14, 수렴 11:17:37
+- 보는 법: `COMPLETED` 1(앞선 K2a 몫)이 유지되다가 `PENDING` 1이 11:16:08에 생기고 11:17:40에 `COMPLETED` 2로 바뀜. 값은 스택 전체 합계라 K2a 몫 포함
+
+#### 게시하지 않은 캡처
+
+- 이번 실행이 만든 6장은 아래 이유로 미게시(파일은 로컬 결과 폴더에만 존재)
+  - `k2a-jobs`, `k2b-jobs`(복구 job 수): job이 kill 전에 끝나 선이 평평, 복구 진행 표시 0건
+  - `k2a-logs`, `k2b-logs`(Loki 로그 뷰): 실제 로그지만 `PayPalReconciliationWorker`의 Sandbox 거래 불일치 WARN이 화면을 채워 복구 흐름 표시 0건. LogQL에서 그 클래스를 제외하도록 질의 변경(변경 뒤 재실행 0회)
+  - `k1-jobs`, `k1-leases`: K1이 의도한 상태(PayPal capture 1건, 앱 `CAPTURE_PENDING`) 도달 0회, 위 "실행하지 못한 부분" 참조
+- Jaeger trace: ✗ 0건. 앱 span 조회가 `Unexpected non-whitespace character after JSON at position 4`로 실패, trace 0건. 재검토 조건: `/api/traces` 응답 본문을 확인해 JSON 경로를 바로잡은 뒤 1회 실행
+
+#### 철회 목록
+
+- 원래 게시한 7장은 전부 **No data** 화면이라 증거 사용 0건. 파일은 evidence 브랜치에 잔존, 문서·PR 본문 링크 0건
   - 이전 개정이 "데이터가 있던 1장"이라 한 `k1-jobs-recovery-jobs.png`도 열어 보니 No data(철회 시점 sha256 대조 완료)
-- 원인(정정): 패널이 `atlas_crash_recovery_jobs` 같은 질의 이름만 조회
-  - postgres-exporter 사용자 질의의 지표 이름은 `<질의 이름>_<컬럼 이름>`(예: `atlas_crash_recovery_jobs_jobs`)이라 패널 질의가 시리즈 0건
-  - 이전 개정의 "첫 질의만 시리즈 생성" 설명은 근거 없는 추정이었음(재검증 아래 참조)
+- 원인: 패널이 `atlas_crash_recovery_jobs` 같은 질의 이름만 조회
+  - postgres-exporter 사용자 질의의 지표 이름은 `<질의 이름>_<컬럼 이름>`(예: `atlas_crash_recovery_jobs_jobs`)이라 시리즈 0건
+  - 이번 실행의 사전 확인에서 4개 지표가 시리즈 4, 4, 3, 5건으로 확인
+  - 이전 개정의 "첫 질의만 시리즈 생성" 설명은 근거 없는 추정으로 정정
 
 | 철회 이미지 | 당시 패널 질의 | 사유 | sha256(철회 시점) |
 |---|---|---|---|
@@ -362,6 +390,11 @@
 | `k2a-restock-restock-intents.png` | `atlas_crash_restock_intents` | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
 | `k2b-leases-leases-held.png` | `atlas_crash_leases_held` | No data | `141f73fad4694612277aaebb369cdda120361734493c9613c2021dba8d5f5811` |
 | `k2b-restock-restock-intents.png` | `atlas_crash_restock_intents` | No data | `971a0fab84d91b0253bdbf5c57e31569f22e552681a56e600e51bc36cea01fcd` |
+
+#### 하네스 정정(이번 실행에서 확인)
+
+- K2a의 첫 실행은 정상 결제 capture 응답이 `PAYMENT_UNKNOWN`으로 끝남: capture relay가 연결 단위가 아니라 전역 바이트 수로 붙잡은 탓에 `hold()` 전 정상 응답까지 붙잡힘. 연결별 무장으로 수정, 재실행에서 S2 통과
+- 결제 제출이 승인 URL 없이 200(`PAYMENT_UNKNOWN`): Colima VM의 DNS 조회가 4.00초(`time_namelookup`)라 Toxiproxy가 upstream 호스트명을 풀면 앱 connect timeout 2초를 넘김. 호스트에서 IP를 풀어 upstream에 지정해 해소(호스트 직접 조회 0.003초)
 
 ### 한계
 

@@ -10,7 +10,7 @@ const JAEGER = process.env.JAEGER_URL;
 const SERVICE = 'atlas-application';
 
 /** 대시보드 패널 18 의 질의와 같다. 구간 안에 줄이 있을 때만 캡처한다. */
-export const APP_LOGQL = '{job="atlas-app"} |~ "(?i)started atlas|recover|restock|refund|reservation|claim|lease|capture|WARN|ERROR"';
+export const APP_LOGQL = '{job="atlas-app"} |~ "(?i)started atlas|recover|restock|claim|lease" !~ "PayPalReconciliationWorker"';
 
 const mask = (line) => line.replace(/https?:\/\/\S+/g, '<url>').replace(/\b(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{16,}\b/g, '<id>').slice(0, 400);
 
