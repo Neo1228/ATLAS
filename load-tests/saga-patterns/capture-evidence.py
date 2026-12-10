@@ -4,7 +4,7 @@
   capture-evidence.py [--out DIR]
 
 compose profile evidence의 Grafana(기본 127.0.0.1:13184)에서 saga-convergence 대시보드의 패널을 렌더링한다.
-시계열 패널의 창은 쿼리의 첫·마지막 표본(주입 -4s ~ +16s, X8은 +56s, X9는 +24s)에 맞춘다. 막대 패널은 시간 축이 없다.
+시계열 패널의 창은 쿼리의 첫·마지막 표본(주입 -4s ~ +16s, X8은 +56s, X9는 +12s)에 맞춘다. 막대 패널은 시간 축이 없다.
 """
 import argparse, hashlib, json, os, subprocess
 
@@ -14,18 +14,22 @@ T0 = 1767225660          # 대시보드 쿼리의 t=0(2026-01-01T00:01:00Z)
 PANELS = [
     (1, 'x1-inflight', (T0 - 4, T0 + 16)), (2, 'x8-inflight', (T0 - 4, T0 + 56)),
     (3, 'x1-tconv', None), (4, 'x3-tconv', None), (5, 'x8-tconv', None), (6, 'x6-duplicate-effects', None),
-    (7, 'x3-stuck', None), (8, 'x9-inflight', (T0 - 4, T0 + 24)), (9, 'x9-duplicate-effects', None),
+    (7, 'x3-stuck', None), (8, 'x9-inflight', (T0 - 4, T0 + 12)), (9, 'x9-duplicate-effects', None),
 ]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default=os.path.expanduser('~/.cache/atlas-saga-patterns/evidence'))
+    ap.add_argument('--only', default='', help='쉼표로 구분한 패널 id만 캡처(예: 7,8,9)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     port = os.environ.get('SAGA_GRAFANA_PORT', '13184')
     manifest = []
+    only = {int(x) for x in a.only.split(',') if x}
     for panel, name, window in PANELS:
+        if only and panel not in only:
+            continue
         start, end = window or (T0 - 4, T0 + 16)
         out = os.path.join(a.out, f'exp183-saga-{name}.png')
         env = dict(os.environ, GRAFANA_URL=f'http://127.0.0.1:{port}', RENDER_WIDTH='1600', RENDER_HEIGHT='720')
