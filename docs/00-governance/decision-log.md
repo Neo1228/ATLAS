@@ -230,6 +230,10 @@
 | D-218 | ✗ 기각 | 핫 SKU 2,000/s 한계는 재고 행이 아니라 앱 CPU, 버킷·배치와 queue 미채택 | [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-145](../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md), [#803](https://github.com/Neo1228/ATLAS/issues/803) |
 | D-219 | ✓ 결정 | 예약 생성 202와 workflow polling 계약 | [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md), [#963](https://github.com/Neo1228/ATLAS/issues/963) |
 | D-220 | ✓ 결정 | 온라인 마이그레이션 안전성: 직접 lint 채택, Flyway 트랜잭션 밖 실행, NOT VALID/VALIDATE, lock_timeout, V10 전진 수정 | [ADR-0166](../02-decisions/adr/ADR-0166-online-migration-lock-safety.md), [EXP-188](../03-experiments/EXP-188-online-migration-lock-safety.md), [#1233](https://github.com/Neo1228/ATLAS/issues/1233) |
+| D-221 | ✗ 기각 | 정산 조회 투영의 기본 경로 도입: 필요 조건 H4(쓰기 p50 증가 10% 이하) 반증(쌍별 비 1.057·1.122·1.044), 정합 10/10 통과, 구현은 옵트인 보존 | [ADR-0167](../02-decisions/adr/ADR-0167-settlement-projection-event-driven.md), [EXP-189](../03-experiments/EXP-189-settlement-projection-distributed.md), [#1250](https://github.com/Neo1228/ATLAS/issues/1250) |
+| D-222 | ✗ 기각 | 상품 검색 저장소 도입: 세 후보 모두 검색 p95 100 ms 초과(오염 run), 현행 PostgreSQL 검색 유지는 ✓ 결정(가정) | [ADR-0168](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md), [EXP-190](../03-experiments/EXP-190-catalog-search-read-model.md), [#1251](https://github.com/Neo1228/ATLAS/issues/1251) |
+| D-223 | ✗ 기각 | 알림·감사 Kafka consumer group 기본 경로 승격: rebalance 중복 7건, peak 전달 지연 p99 42.5초 대 DB worker 1.13초, 옵트인(기본 꺼짐) 유지 | [ADR-0169](../02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md), [EXP-191](../03-experiments/EXP-191-notification-consumer-group-inbox.md), [#1252](https://github.com/Neo1228/ATLAS/issues/1252) |
+| D-224 | ✓ 결정(가정) | saga 패턴 3 broker 재판정: ADR-0163 결정 4(DB 오케스트레이션) 유지, choreography T_conv 2.0~3.9배, outbox+inbox X3 비종료 520건, C1은 reservation만 성립(유효 20/54 run, 오염 표기) | [ADR-0170](../02-decisions/adr/ADR-0170-saga-pattern-recheck-3broker.md), [EXP-192](../03-experiments/EXP-192-choreography-3broker-recheck.md), [#1253](https://github.com/Neo1228/ATLAS/issues/1253) |
 
 <!-- markdownlint-disable MD033 -->
 
@@ -410,6 +414,10 @@
 | [ADR-0122 — 핫 SKU 재고 버킷 분할 기각](../02-decisions/adr/ADR-0122-inventory-stock-buckets.md) | 2,000/s 두 팔 기준 미달, 재고 불변식 통과 | D-212, [EXP-141](../03-experiments/EXP-141-hot-sku-bucket-split.md) |
 | [ADR-0129 — 예약 생성 202와 polling 계약](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md) | 202, Location header, terminal 상태, idempotent replay | D-219 |
 | [ADR-0166 — 온라인 마이그레이션 잠금 안전성](../02-decisions/adr/ADR-0166-online-migration-lock-safety.md) | 직접 lint, transactional-lock false, NOT VALID/VALIDATE, V10 전진 수정 | D-220, [EXP-188](../03-experiments/EXP-188-online-migration-lock-safety.md) |
+| [ADR-0167 — 정산 조회 투영의 기본 경로 미도입](../02-decisions/adr/ADR-0167-settlement-projection-event-driven.md) | 필요 조건 H4 반증, 옵트인 보존, 재검토 트리거 수치 | D-221, [EXP-189](../03-experiments/EXP-189-settlement-projection-distributed.md) |
+| [ADR-0168 — 상품 검색 read model 이벤트 동기화](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md) | 저장소 도입 ✗, 현행 PostgreSQL 유지 ✓ 결정(가정) | D-222, [EXP-190](../03-experiments/EXP-190-catalog-search-read-model.md) |
+| [ADR-0169 — 알림·감사 Kafka consumer group](../02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md) | 기본 경로 승격 ✗, 옵트인 유지 | D-223, [EXP-191](../03-experiments/EXP-191-notification-consumer-group-inbox.md) |
+| [ADR-0170 — saga 패턴 3 broker 재판정](../02-decisions/adr/ADR-0170-saga-pattern-recheck-3broker.md) | DB 오케스트레이션 유지, 재검토 트리거 갱신 | D-224, [EXP-192](../03-experiments/EXP-192-choreography-3broker-recheck.md) |
 
 ## 검증 상태
 

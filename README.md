@@ -32,6 +32,8 @@ ATLAS: **PayPal AI Hackathon 참가용 이커머스 플랫폼**
 | `atlas-admission/` | FIFO queue와 ticket, checkout slot, Campaign 자격 |
 | `atlas-inventory/` | Stock pool, reservation, fulfillment location, transfer |
 | `atlas-inventory-location/` | 독립 Spring Boot runtime, process당 location 1개와 별도 PostgreSQL |
+| `atlas-settlement-projection/` | 정산 조회 투영 runtime, 별도 PostgreSQL, 기본 꺼짐(옵트인, ADR-0167) |
+| `atlas-catalog-search/` | 상품 검색 indexer와 검색 저장소 후보 runtime, 별도 저장소, 기본 꺼짐(옵트인, ADR-0168) |
 | `atlas-order/` | Seller별 주문, 배송, 반품, 환불, Buyer cart, subscription plan, invoice, dunning |
 | `atlas-payment/` | PayPal authorization/capture/refund, webhook, recovery |
 | `atlas-settlement/` | Capture/refund 내부 ledger, Seller별 allocation과 statement |
