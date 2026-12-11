@@ -12,6 +12,7 @@ import com.atlas.catalog.persistence.entity.SellerSku;
 import com.atlas.catalog.persistence.projection.ProductListingRow;
 import com.atlas.catalog.repository.ProductCategoryRepository;
 import com.atlas.catalog.repository.ProductCategoryAssignmentRepository;
+import com.atlas.catalog.repository.ProductChangeEventRepository;
 import com.atlas.catalog.repository.ProductListingProjectionRepository;
 import com.atlas.catalog.repository.ProductRepository;
 import com.atlas.catalog.repository.SellerRepository;
@@ -57,6 +58,7 @@ public class ProductServiceImpl implements ProductService {
     private final InventoryService inventory;
     private final Clock clock;
     private final ProductListingProjectionRepository listingProjections;
+    private final ProductChangeEventRepository changeEvents;
     private CatalogReadCache readCache = CatalogReadCache.noop();
 
     @Autowired(required = false)
@@ -78,6 +80,7 @@ public class ProductServiceImpl implements ProductService {
         // 목록 읽기 모델을 같은 트랜잭션에서 갱신한다. 별도 배치로 미루면 목록이
         // 신규 상품을 놓치는 창이 생긴다.
         listingProjections.refresh(product.getProductId(), clock.instant());
+        changeEvents.record(product.getProductId(), clock.instant());
         readCache.invalidateAfterCommit();
         return toResponse(product, additionalCategoryIds, product.getChannelAvailability().entrySet().stream()
                 .filter(Map.Entry::getValue).map(Map.Entry::getKey).sorted().toList());
@@ -116,6 +119,8 @@ public class ProductServiceImpl implements ProductService {
         // 먼저 flush 해야 방금 바꾼 값이 투영에 들어간다(측정으로 확인한 버그).
         Product saved = products.saveAndFlush(product);
         listingProjections.refresh(productId, clock.instant());
+        // 검색 read model 동기화용 outbox. 상태·채널 노출이 검색 결과에 영향을 주는 변경이다(ADR-0168).
+        changeEvents.record(productId, clock.instant());
         readCache.invalidateAfterCommit();
         return toResponse(saved);
     }
@@ -132,6 +137,8 @@ public class ProductServiceImpl implements ProductService {
         // 먼저 flush 해야 방금 바꾼 채널 상태가 투영에 들어간다.
         Product saved = products.saveAndFlush(product);
         listingProjections.refresh(productId, clock.instant());
+        // 검색 read model 동기화용 outbox. 상태·채널 노출이 검색 결과에 영향을 주는 변경이다(ADR-0168).
+        changeEvents.record(productId, clock.instant());
         readCache.invalidateAfterCommit();
         return toResponse(saved);
     }

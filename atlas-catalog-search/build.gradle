@@ -1,0 +1,30 @@
+plugins {
+    id 'org.springframework.boot' version '4.1.2'
+}
+
+// 상품 검색 read model의 indexer와 검색 API(ADR-0168). catalog 모듈과 코드로 의존하지 않고 Kafka 이벤트와 HTTP로만 만난다.
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    implementation 'io.micrometer:micrometer-registry-prometheus'
+    // 이벤트 consumer. 자동구성(starter)은 쓰지 않고 indexer를 켠 경우에만 직접 구성한다. 버전은 Boot BOM이 관리한다.
+    implementation 'org.apache.kafka:kafka-clients'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
+
+    testImplementation 'com.tngtech.archunit:archunit:1.5.1'
+    testImplementation platform('org.testcontainers:testcontainers-bom:2.0.5')
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-kafka'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+}
+
+tasks.named('bootJar') {
+    archiveFileName = 'atlas-catalog-search.jar'
+}
+
+// 모든 모듈이 공유하는 패키지 구조 규칙(config/archunit)을 이 모듈의 테스트로도 실행한다.
+sourceSets.test.java.srcDir rootProject.file('config/archunit')

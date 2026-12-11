@@ -20,6 +20,7 @@ import com.atlas.catalog.persistence.entity.Product;
 import com.atlas.catalog.persistence.entity.ProductCategory;
 import com.atlas.catalog.repository.ProductCategoryAssignmentRepository;
 import com.atlas.catalog.repository.ProductCategoryRepository;
+import com.atlas.catalog.repository.ProductChangeEventRepository;
 import com.atlas.catalog.repository.ProductListingProjectionRepository;
 import com.atlas.catalog.repository.ProductRepository;
 import com.atlas.catalog.repository.SellerRepository;
@@ -46,7 +47,8 @@ class ProductCategoryProductServiceTest {
     private final ProductListingProjectionRepository listingProjections =
             mock(ProductListingProjectionRepository.class);
     private final ProductServiceImpl service = new ProductServiceImpl(sellers, products, categories,
-            categoryAssignments, sellerSkus, inventory, Clock.systemUTC(), listingProjections);
+            categoryAssignments, sellerSkus, inventory, Clock.systemUTC(), listingProjections,
+            mock(ProductChangeEventRepository.class));
     private final UUID sellerId = UUID.randomUUID();
     private final UUID categoryId = UUID.randomUUID();
 
