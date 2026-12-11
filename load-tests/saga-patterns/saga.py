@@ -62,6 +62,7 @@ PARTITIONS = int(E.get('PARTITIONS', '3'))
 REPLICATION = int(E.get('REPLICATION', '1'))
 KEY_MODE = E.get('KEY_MODE', 'saga')       # saga: partition key = saga id(orderId). rand: 메시지마다 임의 key(EXP-192 대조군)
 STALE_DELAY_S = float(E.get('STALE_DELAY_S', '3.0'))     # X7: 첫 메시지를 다시 전달하는 지연
+STALE_ALL = E.get('STALE_ALL', '0') == '1'      # X7r: 첫 메시지만이 아니라 모든 메시지를 지연 재전달(진행 중인 saga 의 이전 단계 메시지가 뒤늦게 도착)
 STALE_JITTER_S = float(E.get('STALE_JITTER_S', '0'))     # X7r: 지연에 더하는 [0, jitter) 균등 난수(재전달이 원 처리와 겹치도록)
 SESSION_TIMEOUT_MS = int(E.get('SESSION_TIMEOUT_MS', '6000'))   # EXP-183 기본값. 분산 구성은 CPU 경합 때 가짜 rebalance 를 줄이려 더 길게 둔다
 FETCH_WAIT_MS = int(E.get('FETCH_WAIT_MS', '50'))          # consumer 가 빈 partition 에 거는 long poll. 데이터가 있으면 즉시 반환되므로 지연에는 영향이 없고 broker 요청 수만 줄인다
@@ -303,7 +304,7 @@ def produce(topic, key, payload):
         STAT['msg'] += 1
         STAT['bytes'] += len(body)
         p.produce(t(topic), key=message_key(key), value=body)
-    if STALE and payload.get('first'):
+    if STALE and (payload.get('first') or STALE_ALL):
         def later(topic=topic, key=key, body=body):
             time.sleep(STALE_DELAY_S + random.random() * STALE_JITTER_S)
             producer().produce(t(topic), key=message_key(key), value=body)
@@ -340,9 +341,11 @@ def relay_loop(conn_name):
     """outbox -> Kafka. 전송 확인 뒤에만 sent 표시(at-least-once)."""
     conn = connect(conn_name)
     while True:
-        rows = q(conn, 'SELECT id,topic,key,payload FROM outbox WHERE NOT sent ORDER BY id LIMIT 200').fetchall()
-        commit(conn)
+        # 같은 service 컨테이너가 둘 이상이면 relay 도 둘이다. SKIP LOCKED 로 batch 를 나눠 가져 같은 행을 두 번 보내지 않는다
+        # (EXP-192 에서 이 claim 이 없으면 instance 2개가 모든 행을 중복 전송함을 확인). 단일 instance 의 동작은 EXP-183 과 같다.
+        rows = q(conn, 'SELECT id,topic,key,payload FROM outbox WHERE NOT sent ORDER BY id LIMIT 200 FOR UPDATE SKIP LOCKED').fetchall()
         if not rows:
+            commit(conn)
             time.sleep(0.05)
             continue
         crash('X1')                              # outbox commit 뒤, 전송 전

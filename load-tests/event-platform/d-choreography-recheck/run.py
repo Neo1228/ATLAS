@@ -106,7 +106,7 @@ def scenario_env(pattern, scenario):
     elif scenario == 'X7':
         env['STALE'] = '1'
     elif scenario == 'X7r':
-        env.update(STALE='1', STALE_DELAY_S='0', STALE_JITTER_S='1.0')
+        env.update(STALE='1', STALE_ALL='1', STALE_DELAY_S='0', STALE_JITTER_S='1.5')
     return env, letter
 
 
