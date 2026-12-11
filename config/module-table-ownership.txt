@@ -1,4 +1,4 @@
-# 모듈별 table 소유권. scope는 datasource다. app은 application DB, location은 inventory-location 전용 DB다.
+# 모듈별 table 소유권. scope는 datasource다. app은 application DB, location은 inventory-location 전용 DB, projection은 settlement-projection 전용 DB다.
 # table token은 exact 이름 또는 끝에 *를 붙인 prefix다. exact가 prefix보다 먼저다.
 # platform은 application 조립 계층이 소유한 운영 table, legacy는 새 DB로 대체된 미사용 table이다.
 app account buyer
@@ -43,3 +43,4 @@ app legacy inventory_reservation
 location inventory-location inventory_location_*
 location inventory-location inventory_reservation
 location inventory-location inventory_reservation_*
+projection settlement-projection settlement_projection_*
