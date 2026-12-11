@@ -3,7 +3,8 @@
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `원장 항목 400/s(주문 100/s × 4), burst 1,200/s 60초; 조회 50/s`, VU `pgbench 8 clients; k6 constant-arrival-rate`, S/P `S2/P2`
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
 
-- 상태: 사전 등록(측정 전). 가설, 판정 규칙, run 수를 첫 측정 전에 고정
+- 상태: ✗ 기본 경로 미도입(필요 조건 H4 반증, 경계값). 가설과 판정 규칙은 첫 측정 전 커밋 `16950c0e`에 고정, 원장 크기 정정은 측정 전 커밋 `b361edd1`
+- 결과: 정합성 불변식(H3, H9)은 10회 검증 전부 통과, 시간 값은 호스트 load1 4~33 구간이라 맥락용
 - 날짜: 2026-12-11
 - 관련: [#1250](https://github.com/Neo1228/ATLAS/issues/1250), [ADR-0103](../02-decisions/adr/ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md), [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md)
 
@@ -119,9 +120,118 @@
   - 영향: 최상위 판매자 항목 20만 행에서 10만 행(ADR-0103 100k 칸과 같은 크기). 판정 규칙 불변
 - 정정 시각은 이 커밋이며 측정 run 0건 상태
 
+## 결과
+
+### 조건
+
+- 호스트: 단일 Colima VM, 다른 프로젝트 컨테이너가 같은 호스트에서 가동(load1 4~33), 측정 중 load1을 run마다 기록
+- 실스택: 원본 앱 JVM 1대 + 원본 PostgreSQL 18.6, Kafka KRaft 3 broker(12 partition, RF 3, min.insync 2), 투영 JVM 2대(consumer thread 6 + 6), 투영 PostgreSQL 18.6
+- 데이터: 원본 항목 200만 행(판매자 1,000명, 상위 10명이 100만 행), 투영 DB에 같은 항목을 `COPY`로 backfill 후 시작
+- 부하: pgbench 분개 100건/s(항목 400건/s), 조회 k6 50건/s(잔액 50% + 30일 합계 50%, 판매자 편중)
+- load1 규칙 적용: 시작 load1 < 8이고 끝 ≤ 12이면 clean. 실스택 run은 모두 clean 기준 밖(시작 load1 10.6~24.0), 비교 하네스 run은 21개 중 11개가 clean(표의 clean 열)
+- 하네스 결함 2건: 비교 하네스 첫 시도는 DB 이름 대소문자 불일치로 무효(수정 후 재실행), `REFRESH`의 오류를 삼켜 A4 refresh 시간 중 세 번째 이후(0.1~0.3 s)는 성공 여부 확인 불가
+
+### 투영 정합성과 장애 주입 (H2, H3, H9)
+
+| 단계 | 주입 | 항목 수(원본 = 투영) | 판매자 불일치 | drift 구간 | 이벤트 없는 항목 |
+|---|---|---|---|---|---|
+| steady | 100 tps 150 s | 2,060,100 | 0 / 1,000 | 0 | 0 |
+| F1 중복 | relay cursor를 3,000건 되돌려 재발행 | 변화 0건(중복 counter 1,376 + 1,624 = 3,000) | 0 | 0 | 0 |
+| F2 역전 | 신규 7,900건을 eventSeq 내림차순으로 topic에 직접 발행 | 2,068,000 | 0 | 0 | 0 |
+| steady2, 3 | 100 tps 120 s 2회 + 조회 | 2,115,460 / 2,163,596 | 0 / 0 | 0 / 0 | 0 |
+| F3 consumer | 투영 2대 90 s 중지 후 재개 | 2,199,252 | 0 | 0 | 0 |
+| F4 broker | broker 2번 120 s 중지 후 재개 | 2,246,888 | 0 | 0 | 0 |
+| F5 burst | 300 tps(항목 1,184건/s) 60 s | 2,318,080 | 0 | 0 | 0 |
+| steady4, 5 | 100 tps 120 s 2회 + 조회 | 2,364,856 / 2,413,200 | 0 / 0 | 0 / 0 | 0 |
+
+- 검증 방식: 판매자별 (지급 가능, 보류, 수수료, 항목 수)를 원본 SQL과 투영 SQL로 뽑아 `diff`(대사 작업과 별개 경로). 10회 모두 차이 0줄
+- 대사 작업: 판매자 구간 일치 counter 3,934(첫 가동), 8,874(재시작 뒤), drift 0
+- F2의 역전 표본: 같은 판매자 항목이 topic에서 eventSeq 역순으로 도착, 합계 불변이고 워터마크(`last_event_seq`) 감소 0건(통합 시험이 같은 불변식을 고정)
+
+| run | 항목 | lag p50 s | lag p99 s | 투영 조회 p95 ms(서버, 잔액/기간) | k6 p95 ms(전체) | 시작/끝 load1 |
+|---|---|---|---|---|---|---|
+| steady | 60,100 | 0.28 | 5.58 | 71 / 78 | - | 21.6 / 26.6 |
+| steady2 | 47,460 | 0.19 | 0.66 | 14 / 15 | 24.43 | 24.0 / 18.2 |
+| steady3 | 48,136 | 0.18 | 0.44 | 10 / 10 | 16.05 | 18.0 / 16.0 |
+| steady4 | 47,970 | 0.18 | 0.60 | 12 / 14 | 20.96 | 10.7 / 10.6 |
+| steady5 | 48,344 | 0.18 | 0.46 | 8 / 10 | 15.07 | 10.6 / 12.7 |
+
+- steady 첫 run: 투영 JVM 가동 직후(JIT 전, 투영 조회 p95 최대 745 ms)와 load1 21~33이 겹침. p99 5.58 s의 원인은 이 둘 중 무엇인지 확정 불가, 이후 4 run은 p99 0.44~0.66 s
+- 조회 지연은 서버 histogram(애플리케이션 처리 시간)과 k6(컨테이너 간 HTTP 포함) 두 값을 같이 기록. k6 값이 20 ms 경계 위아래(24.4, 16.1, 21.0, 15.1)
+
+| 주입 | 최대 relay 대기 항목 | 최대 group lag | lag p99 s | 재개·복구 후 drain 초(맥락용) | relay 실패 |
+|---|---|---|---|---|---|
+| F3 consumer 90 s 중지 | 72 | 38,155 | 49.4(밀린 항목의 나이) | 31 | 0 |
+| F4 broker 120 s 중지 | 208 | 100 | 0.98 | 11 | 0 |
+| F5 burst 1,184 항목/s 60 s | 296 | 240 | 2.09 | 10 | 0 |
+
+- F4: min.insync 2, RF 3에서 broker 1대가 멈춰도 idempotent producer가 계속 쓰기, 실패 counter 0, 유실 0
+
+### 원본 비교 (질문 3, 하네스 `compare/`, n = 3, 항목 200만 행, 쓰기 100 tps)
+
+| 암 | 종류 | clean | 쓰기 p50 ms | 쓰기 p95 ms | 잔액 p95 ms | 30일 합계 p95 ms |
+|---|---|---|---|---|---|---|
+| A0 현행(마감 + 꼬리) | W | 3/3 | 4.02 | 10.20 | - | - |
+| A3 outbox 트리거 ON | W | 3/3 | 4.48 | 10.74 | - | - |
+| A0 현행 | WR | 3/3 | 3.06 | 7.88 | 23.83 | 14.04 |
+| A0h 이력 전체 합산 | WR | 2/3 | 3.09 | 9.34 | 28.33 | 17.05 |
+| A1 덮는 인덱스 | WR | 1/3 | 3.06 | 8.72 | 25.63 | 15.57 |
+| A2 같은 트랜잭션 upsert | WR | 1/3 | 4.22 | 10.02 | 5.31 | 5.86 |
+| A4 materialized view | WR | 1/3 | 4.02 | 9.95 | 5.74 | 5.93 |
+
+- 값은 run 중앙값. W = 쓰기만, WR = 쓰기 + 조회 50건/s(같은 DB). A3의 조회는 투영 DB 담당, 원본 조회 칸 0
+- H4 쌍(A0 W 대 A3 W, 같은 round 인접 cell): p50 비 1.057, 1.122, 1.044(중앙값 1.057), p95 비 1.003, 1.053, 1.010
+- 순서 효과: round마다 W cell 두 개가 앞이라 W 대 WR 비교는 cell 위치에 오염(W 쪽이 느리게 나옴). A0 W와 A3 W는 서로 인접해 같은 방향 오염 아래서 비교
+- H6(조회 50건/s가 원본 쓰기를 악화): A0 WR 쓰기 p95 7.88 ms가 A0 W 10.20 ms보다 낮음 → 악화 관측 0건(위 순서 효과 포함)
+- A2: 쓰기 p50 +38%, p95 +27%(A0 WR 기준), 잔액·합계 p95 5~6 ms
+- A4: 읽기 5~6 ms. refresh 첫 두 번 3.5 s, 2.9 s, 지연 값은 최대 30 s + refresh 시간
+- 근거 범위: 호스트 load1 4~13 구간, 컨테이너 CPU 4개 제한, 같은 round 안 교대 실행
+
+## 가설별 판정
+
+| ID | 결과 | 판정 |
+|---|---|---|
+| H1 투영 조회 p95 ≤ 20 ms | 서버 p95 8~15 ms(첫 run 제외 4 run), k6 p95 15.1, 16.1, 21.0, 24.4 ms. clean run 0개 | 맥락값만 있음, 반증도 입증도 아님 |
+| H2 lag p99 ≤ 5 s | 5 run 중 4 run 0.44~0.66 s, 첫 run 5.58 s(load1 21~33, JVM 가동 직후) | clean run 0개라 반증으로 세지 않음, 첫 run 값은 사실로 기록 |
+| H3 drift 0, 합계 일치 | 10회 검증, 판매자 불일치 0, drift 구간 0 | ✓ 지지 |
+| H4 outbox 트리거 쓰기 p50 악화 ≤ 10% | 쌍별 1.057, 1.122, 1.044 | ✗ 반증(쌍 하나가 > 1.10, 엄격 해석) |
+| H5 현행 잔액 p95 ≤ 20 ms | 23.83 ms(22.30, 23.83, 25.29), A0h 28.33 ms | ✗ 반증(현행 조회가 목표 밖) |
+| H6 조회 50건/s가 쓰기 p95를 > 10% 악화 | 악화 0건 | ✗ 반증 |
+| H7 A2가 capture p95를 > 30% 악화 | p95 +27%, p50 +38% | 성립 안 함(p95 기준 30% 미달) |
+| H8 A4 refresh ≥ 10 s | 3.5, 2.9 s | ✗ 반증(≥ 10 s 아님), 그러나 ≤ 2 s도 아님 |
+| H9 중복 2회 전달 시 항목 수 불변 | 3,000건 재발행, 항목 수 변화 0, 중복 counter 3,000 | ✓ 지지 |
+
+## 판정
+
+- 판정: ✗ 기본 경로 미도입. ADR-0103 결정 1(투영 미도입) 유지, A3는 옵트인 전환안으로 남김
+- 규칙 적용
+  - 필요 조건(H1, H2, H3, H4, H9) 중 H4가 반증: 엄격 해석(쌍 하나라도 > 1.10)에서 1.122. 쌍 중앙값 1.057, p95 비 ≤ 1.053은 10% 안
+  - 충분 조건: H5 반증(현행 잔액 p95 23.8 ms > 20 ms) 성립
+  - 필요 조건 반증 시 `✗ 기각`이라는 사전 등록 규칙을 그대로 적용
+- 해석
+  - 정합성(H3, H9)은 3 broker, 중복·역전·consumer 중지·broker 중지·burst 전부 통과
+  - 쓰기 악화는 경계(중앙값 +5.7%, 최대 +12.2%)라 n = 3으로는 10% 선의 위아래 판별 불가
+  - 읽기 이득은 있음: 현행 잔액 p95 23.8 ms 대 투영 서버 p95 8~15 ms, A2와 A4는 원본에서 5~6 ms를 내지만 A2는 쓰기 p50 +38%, A4는 최대 30 s 오래된 값
+- 재검토 조건은 ADR-0167에 수치로 기록
+
+## GUI 증거
+
+- Grafana(공식 Image Renderer, 절대 시각 범위 20:19~20:41 KST, 패널 1~6 중 5개)
+  - 투영 lag p99: ![lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp189-panel-1.png)
+  - consumer group lag(F3의 38,155건 정점과 회복): ![group lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp189-panel-2.png)
+  - relay lag_events(F2 중 relay 정지 구간의 정점): ![relay lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp189-panel-3.png)
+  - 투영 조회 p95(첫 가동 직후 745 ms 정점과 안정 구간): ![read p95](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp189-panel-4.png)
+  - 대사 구간 일치(투영 JVM 재시작으로 누적값이 0으로 돌아가는 지점, drift 0 선): ![checksum](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp189-panel-6.png)
+- Kafka UI
+  - consumer group `atlas-settlement-projection`(멤버 12, 12 partition, total lag 0): ![group](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp189-kafkaui-group.png)
+  - topic partition 분포(12 partition, RF 3, ISR 36/36, 판매자 편중으로 partition 8이 82,850건, partition 0이 16,612건): ![topic](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp189-kafkaui-topic.png)
+- 시간축 해석 표시: 20:24~20:25 lag 정점은 F1, F2 주입(relay 정지와 재발행)이고 20:31~20:33 정점은 F3
+
 ## 검증 상태
 
-- 사전 등록 시점의 실행: 통합 시험과 계약 시험(Docker 없는 것)만 통과, 측정 run 0건
-- 측정 전제: 호스트 전체 잠금(`measure-lock.sh`) 구간만, load1 공변량 기록
-- 가정값: 트래픽 표 전부 `✓ 결정(가정)`, 실측 대체 대상
-- 결과, 판정, GUI 증거는 이 문서의 이후 커밋에서 같은 절 구조로 추가
+- 정합성 불변식: 실스택 10회 검증(판매자 1,000명 원본 대 투영 `diff`, drift 표, 이벤트 없는 항목 대조) 전부 차이 0
+- 통합 시험: 신규 Docker 시험 12건(원본 6, 투영 6)을 같은 명령으로 3회 통과, Docker 없는 신규 시험 9건(계약 2, 소비자 계약 3, 계층 4)과 기존 경계·소유권 시험도 통과
+- 시간 값: 호스트 load1 4~33 구간이라 clean 기준을 만족한 실스택 run 0개, 결론은 건수와 불변식으로만 냄
+- 비교 하네스: A0~A4 n = 3 중 clean은 A0, A3만 3/3, 나머지는 clean 1~2/3, 암 사이 순서 효과 포함
+- 하네스 결함: A4 refresh 3회차 이후 성공 여부 확인 불가, 첫 시도 1회 무효
+- 반입 제외: pgbench 원로그, k6 원자료는 저장소 밖(`~/atlas-eva-out`)
