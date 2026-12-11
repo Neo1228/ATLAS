@@ -15,12 +15,12 @@ scrape_configs:
   - job_name: indexer-pg
     metrics_path: /actuator/prometheus
     static_configs:
-      - targets: ["indexer-pg:8100"]
+      - targets: ["indexer-pg:8081"]
 
   - job_name: indexer-os
     metrics_path: /actuator/prometheus
     static_configs:
-      - targets: ["indexer-os:8100"]
+      - targets: ["indexer-os:8081"]
 
   - job_name: kafka-exporter
     static_configs:

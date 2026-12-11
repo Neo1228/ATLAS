@@ -31,10 +31,11 @@ wait_lag0() {
   done
 }
 
-# search_run <label> <host:port> <rate> <duration>: mix.js 를 실행하고 RESULT 한 줄을 $EVB_OUT/<label>.search 에 남긴다
+# search_run <label> <host:port> <rate> <duration> [path]: mix.js 를 실행하고 RESULT 한 줄을 $EVB_OUT/<label>.search 에 남긴다.
+# path 기본값은 원본 앱의 검색 API이고, 읽기 모델 JVM(indexer-pg, indexer-os)은 /api/read-model/products/search 를 준다.
 search_run() {
-  local label="$1" host="$2" rate="$3" dur="$4"
-  S k6 "$EVB_TAG" catalog-search/mix.js -e BASE_URL="http://$host" -e ARM="$label" -e RATE="$rate" -e DURATION="$dur" \
+  local label="$1" host="$2" rate="$3" dur="$4" path="${5:-/api/products/search}"
+  S k6 "$EVB_TAG" catalog-search/mix.js -e BASE_URL="http://$host" -e SEARCH_PATH="$path" -e ARM="$label" -e RATE="$rate" -e DURATION="$dur" \
     -e LIMIT=5 -e SEARCH_VUS=64 -e QUERIES_JSON="$QUERIES" 2>&1 | grep '^RESULT\|RESULT ' | sed 's/.*RESULT /RESULT /' > "$EVB_OUT/$label.search" || true
   cat "$EVB_OUT/$label.search"
 }

@@ -1,4 +1,6 @@
 dependencies {
     implementation 'org.apache.commons:commons-csv:1.14.1'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    // 정산 조회 투영(ADR-0167): 별도 PostgreSQL schema 이력.
+    implementation 'org.flywaydb:flyway-core'
 }

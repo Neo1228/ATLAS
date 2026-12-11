@@ -19,9 +19,13 @@
    - relay(`ProductChangeEventWorker`)는 `atlas.catalog.change-event-relay.enabled=true`일 때만 동작(기본 꺼짐, ADR-0067과 같은 방식). key는 productId, acks=all, idempotence=true
    - 같은 상품의 밀린 outbox 행은 한 이벤트(최신 상태, 최신 version)로 합쳐 전송. 전송이 실패하면 표시를 롤백해 다시 전송(at-least-once)
    - 이유: EXP-190에서 중복 500건과 순서 역전 12,980건 주입 뒤 B와 C 모두 원본과 어긋남 0. 이벤트 계약과 version-gated upsert는 저장소 결정과 별개로 재사용
-2. **별도 모듈 `atlas-catalog-search`(indexer + 후보 B, C 구현) 유지**
-   - 이유: 별도 JVM과 별도 PostgreSQL(read model)이라 atlas-inventory-location 선례처럼 모듈과 `config/module-table-ownership.txt`의 `search` scope를 분리. catalog 모듈에 코드 의존 0건, Kafka 이벤트와 HTTP로만 연결
-   - 새 table `product_search`는 이 모듈 migration `V1`, `product_change_event`는 application `V43`, 두 table 모두 manifest에 반영
+2. **별도 Gradle 모듈 없이 `atlas-catalog` 안에 두고, 별도 JVM·DB는 역할 설정으로 유지**
+   - 이유: 결정 3이 운영 전환 기각이라 별도 모듈로 둘 소유권 근거 약화. 별도 JVM과 별도 PostgreSQL(read model)은 같은 `atlas-application` 이미지를 역할 설정으로 띄워 유지
+   - 역할 설정: `atlas.catalog.search-read-model.enabled=true`(검색 API `/api/read-model/products/search`, 재색인 트리거, Kafka consumer만 켬, 기본 `false`), `atlas.scheduling.enabled=false`, 저장소 후보는 `store`(`postgres` | `opensearch`)
+   - 저장소 후보 두 가지는 `ProductSearchRepository` 인터페이스 아래 `PostgresProductSearchRepository`, `OpenSearchProductSearchRepository`. 별도 PostgreSQL은 `ProductSearchReadModelConfiguration`이 DataSource를 bean으로 만들지 않고 직접 들고 있어 앱 DB 자동구성을 유지하고, 별도 Flyway 이력 위치 `db/catalog-search`(V1)
+   - 재색인 전체 스캔은 앱 DB의 `product`를 `ProductChangeEventRepository.scanProducts`로 읽는 방식(별도 원본 접속 설정 없음)
+   - 계층 배치: 서비스는 `ProductSearchService`(검색, 반영, 재색인), HTTP는 `ProductSearchReadModelController`, Kafka consumer는 `ProductChangeEventConsumer`(application)
+   - table `product_search`는 `atlas-catalog`의 `db/catalog-search/V1`, `product_change_event`는 application `V43`, 두 table 모두 manifest에 반영(`search` scope의 소유 모듈은 `catalog`)
 3. **검색 저장소 운영 전환 `✗`**: B(별도 PostgreSQL 투영), C(OpenSearch 단일 노드) 모두 현 시점 기각
    - 근거: 사전 등록 H2(검색 p95 100 ms 이하, 2회 모두)를 충족한 후보 0개, 외부 부하 없는 2차 창에서 최선은 C 100건/s 2회차 149.3 ms(1회차 873.3 ms)
    - B는 A와 같은 SQL이라 같은 CPU 병목(pev2: `Bitmap Heap Scan` 318.5 ms/390 ms), 검색 p95 3,320.6~4,719.0 ms

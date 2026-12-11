@@ -25,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 원장 항목 이벤트 topic 의 공개 계약(ADR-0103, ADR-0167)을 고정한다. 필드 이름, JSON 형식, key, 중복 제거 헤더, 보내는 순서를
- * 바꾸면 이 시험이 실패한다. 소비자(atlas-settlement-projection)의 {@code SettlementEntryEventConsumerTest}가 같은 JSON 을
+ * 바꾸면 이 시험이 실패한다. 소비자(atlas-application)의 {@code SettlementEntryEventConsumerTest}가 같은 JSON 을
  * 읽는다. 바꿔야 하면 하위 호환 여부를 먼저 정하고, 깨지는 변경이면 {@code SCHEMA_VERSION}을 올린 뒤 두 시험을 함께 고친다.
  */
 class SettlementEntryEventPayloadContractTest {

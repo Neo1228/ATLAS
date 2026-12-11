@@ -3,7 +3,9 @@ package com.atlas.application.config;
 import com.atlas.application.security.AccountOwnershipInterceptor;
 import com.atlas.application.security.PublicReadCacheHeaderWriter;
 import com.atlas.application.security.InternalApiTokenAuthorization;
+import com.atlas.application.security.ServiceTokenAuthorization;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -33,11 +35,19 @@ public class ApiSecurityConfiguration implements WebMvcConfigurer {
 
     @Bean
     SecurityFilterChain apiSecurityFilterChain(HttpSecurity http,
-            ObjectProvider<InternalApiTokenAuthorization> internalApiToken) throws Exception {
+            ObjectProvider<InternalApiTokenAuthorization> internalApiToken,
+            @Qualifier("settlementProjectionTokenAuthorization")
+            ObjectProvider<ServiceTokenAuthorization> settlementProjectionToken,
+            @Qualifier("productSearchReadModelTokenAuthorization")
+            ObjectProvider<ServiceTokenAuthorization> productSearchReadModelToken) throws Exception {
         InternalApiTokenAuthorization available = internalApiToken.getIfAvailable();
         AuthorizationManager<RequestAuthorizationContext> internalApiTokenCheck = available != null
                 ? available
                 : (authentication, context) -> new AuthorizationDecision(false);
+        AuthorizationManager<RequestAuthorizationContext> settlementProjectionTokenCheck =
+                tokenCheckOrClosed(settlementProjectionToken);
+        AuthorizationManager<RequestAuthorizationContext> productSearchReadModelTokenCheck =
+                tokenCheckOrClosed(productSearchReadModelToken);
         return http.csrf(AbstractHttpConfigurer::disable)
                 .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
@@ -69,6 +79,13 @@ public class ApiSecurityConfiguration implements WebMvcConfigurer {
                         // 모호한 경로는 그보다 앞서 StrictHttpFirewall 이 거절한다.
                         .requestMatchers("/api/internal/order-inventory/**")
                         .access(internalApiTokenCheck)
+                        // 읽기 모델 JVM(ADR-0167, ADR-0168)의 내부 API도 같은 방식이다. 검색 API는 공개 조회다.
+                        .requestMatchers("/api/internal/settlement-projection/**")
+                        .access(settlementProjectionTokenCheck)
+                        .requestMatchers("/api/internal/read-model/products/**")
+                        .access(productSearchReadModelTokenCheck)
+                        .requestMatchers(HttpMethod.GET, "/api/read-model/products/search")
+                        .permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt -> { }))
                 .headers(headers -> headers
@@ -76,5 +93,11 @@ public class ApiSecurityConfiguration implements WebMvcConfigurer {
                         // 아래 필터가 공개 읽기 응답에만 캐시 정책을 다시 붙인다.
                         .addHeaderWriter(new PublicReadCacheHeaderWriter()))
                 .build();
+    }
+
+    private static AuthorizationManager<RequestAuthorizationContext> tokenCheckOrClosed(
+            ObjectProvider<ServiceTokenAuthorization> provider) {
+        ServiceTokenAuthorization check = provider.getIfAvailable();
+        return check != null ? check : (authentication, context) -> new AuthorizationDecision(false);
     }
 }

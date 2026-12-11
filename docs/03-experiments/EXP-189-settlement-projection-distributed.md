@@ -34,7 +34,7 @@
 |---|---|
 | 원본 outbox | V41 `settlement_entry_event`: 판매자 귀속 항목 삽입과 같은 트랜잭션에서 (tx_id, 항목 id, 판매자 id) 기록. 트리거는 만들고 꺼 둠, 켜기 전 비용 0 |
 | relay | `SettlementEntryEventWorker`: lease, xmin 안전 읽기, topic `atlas.settlement.ledger-entries`(12 partition, RF 3, min.insync 2), key = sellerId |
-| 투영 JVM | 모듈 `atlas-settlement-projection`: ledgerEntryId 유일 제약으로 중복 제거, `GREATEST`로 워터마크 전진, 일별 합과 판매자 잔액 |
+| 투영 JVM | 측정 당시 별도 Boot 모듈 `atlas-settlement-projection`(이후 `atlas-settlement` 안으로 합치고 같은 앱 이미지를 역할 설정으로 띄움, 아래 검증 상태): ledgerEntryId 유일 제약으로 중복 제거, `GREATEST`로 워터마크 전진, 일별 합과 판매자 잔액 |
 | 투영 DB | 별도 PostgreSQL 18.6, 원본 DB 직접 읽기 0건 |
 | 대사 | relay가 30초 간격으로 구간 (from, to]의 판매자별 (항목 수, 부호 있는 금액 합, 항목 hash xor)를 같은 key로 항목 뒤에 발행, 투영이 같은 구간을 자기 표에서 계산해 비교, 불일치 구간을 `settlement_projection_drift`에 기록 |
 | coverage audit | 원장 항목마다 이벤트 존재 여부를 1분 간격으로 대조(트리거 누락 탐지) |
@@ -234,4 +234,5 @@
 - 시간 값: 호스트 load1 4~33 구간이라 clean 기준을 만족한 실스택 run 0개, 결론은 건수와 불변식으로만 냄
 - 비교 하네스: A0~A4 n = 3 중 clean은 A0, A3만 3/3, 나머지는 clean 1~2/3, 암 사이 순서 효과 포함
 - 하네스 결함: A4 refresh 3회차 이후 성공 여부 확인 불가, 첫 시도 1회 무효
+- 구조 변경: 측정은 별도 Boot 모듈(JVM 힙 512 MiB)로 했고, 이후 모듈을 `atlas-settlement`로 합치고 앱 이미지 역할 설정으로 바꿈. 합친 구성의 시간 값은 이 문서에 없음, 같은 SQL과 같은 consumer 설정이라 정합성 불변식 시험은 같은 이름으로 이동
 - 반입 제외: pgbench 원로그, k6 원자료는 저장소 밖(`~/atlas-eva-out`)

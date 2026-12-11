@@ -12,24 +12,39 @@ x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
 
+# indexer 두 개는 원본 앱과 같은 이미지(atlas-application)이고 역할만 환경 변수로 나눈다(ADR-0168): HTTP(검색 API)와 Kafka consumer만 켜고
+# @Scheduled worker 전체는 끈다. 앱 DB(ATLAS_DB_URL)는 기동에 필요하고 재색인이 읽을 원본 PostgreSQL을 가리키며 연결은 2개로 줄인다.
+# 검색 데이터는 후보별 저장소(search-postgres 또는 opensearch)에만 쓴다. 메트릭은 관측 profile의 관리 포트(8081)에서 읽는다.
 x-indexer: &indexer
   <<: *label
-  image: eclipse-temurin:25-jre@sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0
-  command: ["java", "-Xms256m", "-Xmx384m", "-jar", "/app/atlas-catalog-search.jar"]
-  volumes:
-    - ./atlas-catalog-search/build/libs/atlas-catalog-search.jar:/app/atlas-catalog-search.jar:ro
+  image: ${ATLAS_APP_IMAGE:?run through stack.sh}
+  pull_policy: never
   mem_limit: 640m
   depends_on:
+    postgres: {condition: service_healthy}
     search-postgres: {condition: service_healthy}
     kafka-init: {condition: service_completed_successfully}
   environment: &indexer-env
-    CATALOG_SEARCH_DB_URL: jdbc:postgresql://search-postgres:5432/atlas_search
-    CATALOG_SEARCH_DB_USER: atlas_search
-    CATALOG_SEARCH_DB_PASSWORD: atlas-search-local-only
-    CATALOG_SEARCH_KAFKA: kafka-1:9092,kafka-2:9092,kafka-3:9092
-    ATLAS_CATALOG_SEARCH_SOURCE_URL: jdbc:postgresql://postgres:5432/atlas
-    ATLAS_CATALOG_SEARCH_SOURCE_USERNAME: atlas
-    ATLAS_CATALOG_SEARCH_SOURCE_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
+    SPRING_PROFILES_ACTIVE: observability
+    ATLAS_SERVER_ADDRESS: 0.0.0.0
+    MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+    JAVA_TOOL_OPTIONS: -Xms256m -Xmx384m
+    ATLAS_DB_URL: jdbc:postgresql://postgres:5432/atlas
+    ATLAS_DB_USER: atlas
+    ATLAS_DB_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
+    ATLAS_DB_POOL_MAX: 2
+    ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
+    ATLAS_PAYMENT_PROVIDER: disabled
+    PAYPAL_CLIENT_ID: disabled
+    PAYPAL_CLIENT_SECRET: disabled
+    ATLAS_SCHEDULING_ENABLED: "false"
+    ATLAS_LOAD_SHEDDING_ENABLED: "false"
+    ATLAS_CATALOG_SEARCH_READ_MODEL_ENABLED: "true"
+    ATLAS_CATALOG_SEARCH_READ_MODEL_SERVICE_TOKEN: evb-local-service-token-0123456789abcdef
+    ATLAS_CATALOG_SEARCH_READ_MODEL_DB_URL: jdbc:postgresql://search-postgres:5432/atlas_search
+    ATLAS_CATALOG_SEARCH_READ_MODEL_DB_USER: atlas_search
+    ATLAS_CATALOG_SEARCH_READ_MODEL_DB_PASSWORD: atlas-search-local-only
+    ATLAS_CATALOG_SEARCH_READ_MODEL_KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
 
 services:
   # Colima VM(12.6 GiB)을 다른 작업과 나눠 쓰므로 broker 힙을 512 MiB로 제한한다(compose.kafka.yaml 은 수정하지 않는다).
@@ -113,10 +128,10 @@ services:
     <<: *indexer
     environment:
       <<: *indexer-env
-      CATALOG_SEARCH_STORE: postgres
-      CATALOG_SEARCH_GROUP: ${EV_B_GROUP_PG:-catalog-search-pg}
+      ATLAS_CATALOG_SEARCH_READ_MODEL_STORE: postgres
+      ATLAS_CATALOG_SEARCH_READ_MODEL_GROUP: ${EV_B_GROUP_PG:-catalog-search-pg}
     ports:
-      - "127.0.0.1:${EV_INDEXER_PG_PORT:-28101}:8100"
+      - "127.0.0.1:${EV_INDEXER_PG_PORT:-28101}:8080"
 
   indexer-os:
     <<: *indexer
@@ -126,11 +141,11 @@ services:
       opensearch: {condition: service_healthy}
     environment:
       <<: *indexer-env
-      CATALOG_SEARCH_STORE: opensearch
-      CATALOG_SEARCH_GROUP: ${EV_B_GROUP_OS:-catalog-search-os}
-      CATALOG_SEARCH_OPENSEARCH_URL: http://opensearch:9200
+      ATLAS_CATALOG_SEARCH_READ_MODEL_STORE: opensearch
+      ATLAS_CATALOG_SEARCH_READ_MODEL_GROUP: ${EV_B_GROUP_OS:-catalog-search-os}
+      ATLAS_CATALOG_SEARCH_READ_MODEL_OPENSEARCH_URL: http://opensearch:9200
     ports:
-      - "127.0.0.1:${EV_INDEXER_OS_PORT:-28102}:8100"
+      - "127.0.0.1:${EV_INDEXER_OS_PORT:-28102}:8080"
 
   # 컨테이너별 CPU·메모리(Grafana 패널). Colima VM 안의 docker 데이터 경로를 그대로 읽는다.
   cadvisor:

@@ -409,6 +409,26 @@ atlas:
         enabled: ${ATLAS_SETTLEMENT_REPORT_OPERATOR_ENABLED:false}
         username: ${ATLAS_SETTLEMENT_REPORT_OPERATOR_USERNAME:}
         password: ${ATLAS_SETTLEMENT_REPORT_OPERATOR_PASSWORD:}
+    # 정산 조회 투영(ADR-0167, EXP-189). 기본 꺼짐이고 별도 JVM·별도 PostgreSQL에서 켠다: 켜면 이 JVM이 원장 항목 topic의
+    # consumer와 조회 API(/api/internal/settlement-projection)를 연다. 이 JVM의 나머지 scheduler worker는
+    # atlas.scheduling.enabled=false 로 끈다. 앱 DB(spring.datasource)와 투영 DB(아래 datasource)는 서로 다른 서버다.
+    projection:
+      enabled: ${ATLAS_SETTLEMENT_PROJECTION_ENABLED:false}
+      # 조회 API의 서비스 토큰(32자 이상). X-Atlas-Service-Token 헤더로 보낸다.
+      service-token: ${ATLAS_SETTLEMENT_PROJECTION_SERVICE_TOKEN:}
+      datasource:
+        url: ${ATLAS_SETTLEMENT_PROJECTION_DB_URL:jdbc:postgresql://127.0.0.1:5435/atlas_settlement_projection}
+        username: ${ATLAS_SETTLEMENT_PROJECTION_DB_USER:atlas_projection}
+        password: ${ATLAS_SETTLEMENT_PROJECTION_DB_PASSWORD:atlas-projection-local-only}
+        hikari:
+          maximum-pool-size: ${ATLAS_SETTLEMENT_PROJECTION_DB_POOL_MAX:20}
+          connection-timeout: 2000
+      consumer:
+        bootstrap-servers: ${ATLAS_SETTLEMENT_PROJECTION_KAFKA_BOOTSTRAP:localhost:9092}
+        topic: ${ATLAS_SETTLEMENT_PROJECTION_TOPIC:atlas.settlement.ledger-entries}
+        group-id: ${ATLAS_SETTLEMENT_PROJECTION_GROUP:atlas-settlement-projection}
+        concurrency: ${ATLAS_SETTLEMENT_PROJECTION_CONCURRENCY:4}
+        max-poll-records: ${ATLAS_SETTLEMENT_PROJECTION_MAX_POLL_RECORDS:500}
   order-inventory-reservation:
     enabled: false
     # 단일 location으로 처리할 수 없는 SellerOrder를 여러 location에 나눠 예약한다(분할 출고).
@@ -502,5 +522,32 @@ atlas:
       max-backoff: PT10S
       # 다른 소비자가 처리 중이라고 보는 기한. SMTP timeout 합(5초 × 3)보다 길어야 처리 중인 행을 가로채지 않는다.
       inbox-lease: PT30S
+  # 상품 검색 read model(ADR-0168, EXP-190). 기본 꺼짐이고 별도 JVM에서 켠다: 켜면 이 JVM이 상품 변경 topic의 consumer와
+  # 검색 API(/api/read-model/products/search), 재색인 트리거를 연다. 이 JVM의 나머지 scheduler worker는
+  # atlas.scheduling.enabled=false 로 끈다. 재색인은 앱 DB(spring.datasource)의 product를 읽는다.
+  catalog:
+    search-read-model:
+      enabled: ${ATLAS_CATALOG_SEARCH_READ_MODEL_ENABLED:false}
+      # 저장소 후보: postgres(별도 PostgreSQL 투영) | opensearch(검색 엔진).
+      store: ${ATLAS_CATALOG_SEARCH_READ_MODEL_STORE:postgres}
+      # 재색인 트리거(/api/internal/read-model/products/reindex)의 서비스 토큰(32자 이상).
+      service-token: ${ATLAS_CATALOG_SEARCH_READ_MODEL_SERVICE_TOKEN:}
+      opensearch:
+        url: ${ATLAS_CATALOG_SEARCH_READ_MODEL_OPENSEARCH_URL:http://127.0.0.1:9200}
+      datasource:
+        url: ${ATLAS_CATALOG_SEARCH_READ_MODEL_DB_URL:jdbc:postgresql://127.0.0.1:5436/atlas_search}
+        username: ${ATLAS_CATALOG_SEARCH_READ_MODEL_DB_USER:atlas_search}
+        password: ${ATLAS_CATALOG_SEARCH_READ_MODEL_DB_PASSWORD:atlas-search-local-only}
+        hikari:
+          maximum-pool-size: ${ATLAS_CATALOG_SEARCH_READ_MODEL_DB_POOL_MAX:20}
+          connection-timeout: 2000
+      consumer:
+        bootstrap-servers: ${ATLAS_CATALOG_SEARCH_READ_MODEL_KAFKA_BOOTSTRAP:localhost:9092}
+        topic: ${ATLAS_CATALOG_SEARCH_READ_MODEL_TOPIC:atlas.catalog.product-changes}
+        group-id: ${ATLAS_CATALOG_SEARCH_READ_MODEL_GROUP:catalog-search}
+        max-poll-records: ${ATLAS_CATALOG_SEARCH_READ_MODEL_MAX_POLL:500}
+  # 읽기 모델 JVM처럼 HTTP와 consumer만 쓰는 JVM은 false 로 @Scheduled worker 전체를 끈다. 기본은 켜짐이다.
+  scheduling:
+    enabled: ${ATLAS_SCHEDULING_ENABLED:true}
   audit:
     topic: ${ATLAS_AUDIT_TOPIC:atlas.audit.events}

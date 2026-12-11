@@ -98,8 +98,9 @@ class ModuleBoundaryTest {
                         "com.atlas.catalog.dto.response"));
         enforceAllowedDependencies(source, "com.atlas.inventory..",
                 append(javaAndPersistence, "com.atlas.inventory.."));
+        // flyway와 tools.jackson은 상품 검색 read model(ADR-0168)의 별도 PostgreSQL schema 이력과 upsert·OpenSearch JSON용이다.
         enforceAllowedDependencies(source, "com.atlas.catalog..",
-                append(javaAndPersistence, "com.atlas.catalog..",
+                append(javaAndPersistence, "com.atlas.catalog..", "org.flywaydb..", "tools.jackson..",
                         "com.atlas.inventory.service", "com.atlas.inventory.dto.request"));
         enforceAllowedDependencies(source, "com.atlas.order..",
                 append(javaAndPersistence, "com.atlas.order..",
@@ -117,8 +118,9 @@ class ModuleBoundaryTest {
                         "com.atlas.order.service", "com.atlas.order.dto.request", "com.atlas.order.dto.response"));
         enforceAllowedDependencies(source, "com.atlas.payment..",
                 append(javaAndPersistence, "com.atlas.payment..", "tools.jackson.."));
+        // flyway는 정산 조회 투영(ADR-0167)의 별도 PostgreSQL schema 이력용이다.
         enforceAllowedDependencies(source, "com.atlas.settlement..",
-                append(javaAndPersistence, "com.atlas.settlement..", "org.apache.commons.csv.."));
+                append(javaAndPersistence, "com.atlas.settlement..", "org.apache.commons.csv..", "org.flywaydb.."));
         enforceAllowedDependencies(source, "com.atlas.account..",
                 append(javaAndPersistence, "com.atlas.account..", "com.bastiaanjansen.otp.."));
         // LLM 클라이언트는 어떤 도메인 모듈에도, 같은 모듈의 쇼핑 비서에도 의존하지 않는다(ADR-0109).
