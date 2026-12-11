@@ -28,7 +28,7 @@ import time
 import uuid
 
 import psycopg
-from confluent_kafka import Consumer, Producer
+from confluent_kafka import Consumer, KafkaError, KafkaException, Producer
 
 E = os.environ
 PATTERN = E.get('PATTERN', 'a')
@@ -55,13 +55,23 @@ CRASH_POINT = E.get('CRASH_POINT', '')
 CRASH_AT_S = float(E.get('CRASH_AT_S', '5'))   # 부하 시작 후 이 시각 이후 첫 도달에서 종료
 ARMED = E.get('ARMED', '0') == '1'
 OTLP_URL = E.get('OTLP_URL', '')         # 비어 있으면 trace 전송 0건(행렬 run은 항상 비어 있음). 증거 run만 jaeger:4318
-KAFKA = 'kafka:9092'
+# 분산 구성(EXP-192)은 아래 환경 변수로 broker 주소, partition·replication, database 호스트, 서비스 호스트를 바꾼다.
+# 기본값은 EXP-183의 단일 broker, 단일 PostgreSQL, 한 컨테이너 구성과 같다.
+KAFKA = E.get('KAFKA', 'kafka:9092')
+PARTITIONS = int(E.get('PARTITIONS', '3'))
+REPLICATION = int(E.get('REPLICATION', '1'))
+KEY_MODE = E.get('KEY_MODE', 'saga')       # saga: partition key = saga id(orderId). rand: 메시지마다 임의 key(EXP-192 대조군)
+STALE_DELAY_S = float(E.get('STALE_DELAY_S', '3.0'))     # X7: 첫 메시지를 다시 전달하는 지연
+STALE_JITTER_S = float(E.get('STALE_JITTER_S', '0'))     # X7r: 지연에 더하는 [0, jitter) 균등 난수(재전달이 원 처리와 겹치도록)
+SESSION_TIMEOUT_MS = int(E.get('SESSION_TIMEOUT_MS', '6000'))   # EXP-183 기본값. 분산 구성은 CPU 경합 때 가짜 rebalance 를 줄이려 더 길게 둔다
+FETCH_WAIT_MS = int(E.get('FETCH_WAIT_MS', '50'))          # consumer 가 빈 partition 에 거는 long poll. 데이터가 있으면 즉시 반환되므로 지연에는 영향이 없고 broker 요청 수만 줄인다
+INSTANCE = E.get('INSTANCE', '')           # 같은 role 컨테이너가 여럿일 때 stats 파일 이름 충돌 방지
 DSN = {
-    'orch': 'host=pg-orch dbname=orch user=saga password=saga-local-only',
-    'loc': 'host=pg-svc dbname=loc user=saga password=saga-local-only',
-    'pay': 'host=pg-svc dbname=pay user=saga password=saga-local-only',
-    'led': 'host=pg-svc dbname=led user=saga password=saga-local-only',
-    'ntf': 'host=pg-svc dbname=ntf user=saga password=saga-local-only',
+    'orch': f"host={E.get('PG_HOST_ORCH', 'pg-orch')} dbname=orch user=saga password=saga-local-only",
+    'loc': f"host={E.get('PG_HOST_LOC', 'pg-svc')} dbname=loc user=saga password=saga-local-only",
+    'pay': f"host={E.get('PG_HOST_PAY', 'pg-svc')} dbname=pay user=saga password=saga-local-only",
+    'led': f"host={E.get('PG_HOST_LED', 'pg-svc')} dbname=led user=saga password=saga-local-only",
+    'ntf': f"host={E.get('PG_HOST_NTF', 'pg-svc')} dbname=ntf user=saga password=saga-local-only",
 }
 PORTS = {'location': 9101, 'payment': 9102, 'ledger': 9103, 'notify': 9104}
 SVC_DB = {'location': 'loc', 'payment': 'pay', 'ledger': 'led', 'notify': 'ntf'}
@@ -137,7 +147,7 @@ def commit(conn):
 def flush_stats():
     while True:
         time.sleep(1)
-        with open(f'{OUT}/stats.{ROLE}.{os.getpid()}.json', 'w') as handle:
+        with open(f'{OUT}/stats.{ROLE}.{INSTANCE}.{os.getpid()}.json', 'w') as handle:
             json.dump(dict(STAT), handle)
 
 
@@ -280,6 +290,11 @@ def producer():
         return _producer
 
 
+def message_key(saga):
+    """partition key. 기본은 saga id(orderId)라 같은 topic 안에서 한 saga의 메시지가 한 partition 순서로 간다."""
+    return saga.encode() if KEY_MODE == 'saga' else uuid.uuid4().hex.encode()
+
+
 def produce(topic, key, payload):
     body = json.dumps(payload, separators=(',', ':')).encode()
     p = producer()
@@ -287,19 +302,19 @@ def produce(topic, key, payload):
     for _ in range(copies):
         STAT['msg'] += 1
         STAT['bytes'] += len(body)
-        p.produce(t(topic), key=key.encode(), value=body)
+        p.produce(t(topic), key=message_key(key), value=body)
     if STALE and payload.get('first'):
         def later(topic=topic, key=key, body=body):
-            time.sleep(3.0)
-            producer().produce(t(topic), key=key.encode(), value=body)
+            time.sleep(STALE_DELAY_S + random.random() * STALE_JITTER_S)
+            producer().produce(t(topic), key=message_key(key), value=body)
         threading.Thread(target=later, daemon=True).start()
     p.poll(0)
 
 
 def consumer(group, topics):
     c = Consumer({'bootstrap.servers': KAFKA, 'group.id': t(group), 'enable.auto.commit': False,
-                  'auto.offset.reset': 'earliest', 'session.timeout.ms': 6000, 'heartbeat.interval.ms': 2000,
-                  'fetch.wait.max.ms': 50})
+                  'auto.offset.reset': 'earliest', 'session.timeout.ms': SESSION_TIMEOUT_MS,
+                  'heartbeat.interval.ms': SESSION_TIMEOUT_MS // 3, 'fetch.wait.max.ms': FETCH_WAIT_MS})
     c.subscribe([t(x) for x in topics])
     return c
 
@@ -310,7 +325,15 @@ def consume_loop(c, handle):
         if msg is None or msg.error():
             continue
         handle(json.loads(msg.value()))
-        c.commit(msg, asynchronous=False)
+        try:
+            c.commit(msg, asynchronous=False)
+        except KafkaException as error:
+            # rebalance 로 member 가 밀려난 commit 실패. 효과는 이미 반영됐고 offset 만 남으므로 새 담당 consumer 가 같은 메시지를
+            # 다시 받는다(at-least-once). process 를 죽이면 재시작이 또 rebalance 를 일으켜 연쇄한다(EXP-192 분산 구성에서 확인).
+            if error.args[0].code() not in (KafkaError.UNKNOWN_MEMBER_ID, KafkaError.ILLEGAL_GENERATION,
+                                           KafkaError.REBALANCE_IN_PROGRESS):
+                raise
+            STAT['commit_lost'] += 1
 
 
 def relay_loop(conn_name):
@@ -595,7 +618,7 @@ def run_db_orchestrator():
             try:
                 c = conns.get(service)
                 if c is None:
-                    c = conns[service] = http.client.HTTPConnection('127.0.0.1', PORTS[service], timeout=CALL_TIMEOUT_S)
+                    c = conns[service] = http.client.HTTPConnection(E.get('SVC_HOST_' + service.upper(), '127.0.0.1'), PORTS[service], timeout=CALL_TIMEOUT_S)
                 c.request('POST', '/' + step, json.dumps({'saga': saga}), {'Content-Type': 'application/json',
                                                                              'Idempotency-Key': key})
                 r = c.getresponse()
@@ -692,6 +715,8 @@ def run_order_choreography():
 
 def run_client():
     conn = connect('orch')
+    while not os.path.exists(f'{OUT}/start_ts') or os.path.getsize(f'{OUT}/start_ts') == 0:
+        time.sleep(0.05)                          # 분산 구성: 구동기가 start_ts를 쓸 때까지 대기(supervise 구성은 이미 존재)
     start = time.time()
     n = 0
     interval = 0.05
@@ -740,7 +765,7 @@ def ensure_topics():
     names = ['ev.placed', 'ev.reserved', 'ev.captured', 'ev.declined', 'ev.released', 'ev.ledgered', 'ev.notified'] \
         if PATTERN == 'c' else ['cmd.location', 'cmd.payment', 'cmd.ledger', 'cmd.notify', 'reply']
     admin = AdminClient({'bootstrap.servers': KAFKA})
-    for future in admin.create_topics([NewTopic(t(n), num_partitions=3, replication_factor=1) for n in names]).values():
+    for future in admin.create_topics([NewTopic(t(n), num_partitions=PARTITIONS, replication_factor=REPLICATION) for n in names]).values():
         try:
             future.result(30)
         except Exception as error:
@@ -785,10 +810,11 @@ def supervise():
 # ---- 관리 명령(runner 컨테이너 안에서 run.py가 호출) ---------------------------------------------------------
 
 def admin_init():
-    root = psycopg.connect(DSN['loc'].replace('dbname=loc', 'dbname=postgres'), autocommit=True)
-    for name in ('loc', 'pay', 'led', 'ntf'):
+    for name in ('loc', 'pay', 'led', 'ntf'):      # 서비스마다 database 호스트가 다를 수 있다(EXP-192)
+        root = psycopg.connect(DSN[name].replace(f'dbname={name}', 'dbname=postgres'), autocommit=True)
         if not root.execute('SELECT 1 FROM pg_database WHERE datname=%s', (name,)).fetchone():
             root.execute(f'CREATE DATABASE {name}')
+        root.close()
     schema = open(os.path.join(os.path.dirname(__file__), 'schema.sql')).read()
     for name in DSN:
         conn = connect(name)
@@ -828,6 +854,26 @@ def admin_evidence():
             time.sleep(0.2)                         # 전송 thread가 비울 때까지
         time.sleep(1)
     print('evidence ok')
+
+
+def admin_topics():
+    """분산 구성: 구동기가 run마다 한 번 topic을 만든다(supervise가 없으므로)."""
+    ensure_topics()
+    print('topics ok')
+
+
+def admin_cleanup():
+    """run이 끝나면 이 run의 topic을 지운다. RF 3, partition 12 topic이 run마다 쌓이면 broker가 포화된다."""
+    from confluent_kafka.admin import AdminClient
+    admin = AdminClient({'bootstrap.servers': KAFKA})
+    names = [n for n in admin.list_topics(timeout=30).topics if n.startswith(f'{RUN}.')]
+    if names:
+        for future in admin.delete_topics(names, operation_timeout=30).values():
+            try:
+                future.result(30)
+            except Exception as error:
+                print('delete failed', error)
+    print('cleanup', len(names))
 
 
 def admin_pending():
@@ -873,6 +919,10 @@ if __name__ == '__main__':
         admin_init()
     elif mode == 'reset':
         admin_reset()
+    elif mode == 'topics':
+        admin_topics()
+    elif mode == 'cleanup':
+        admin_cleanup()
     elif mode == 'pending':
         admin_pending()
     elif mode == 'evidence':

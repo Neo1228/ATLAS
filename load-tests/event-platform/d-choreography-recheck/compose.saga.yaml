@@ -1,0 +1,146 @@
+# 시나리오 D(#1253, EXP-192): 예약(location)·결제(payment)·원장(ledger)·알림(notify)·오케스트레이터가 각자 컨테이너와
+# 각자 PostgreSQL 인스턴스를 쓰는 saga 하네스. Kafka 3 broker는 ../compose.kafka.yaml(수정 금지)이 소유한다.
+#
+#   docker compose -p atlas-ev-<tag> -f ../compose.kafka.yaml -f compose.saga.yaml up -d --wait
+#
+# 구동은 run.py(같은 폴더)가 한다. 모든 컨테이너에 atlasexp 라벨이 붙고 evidence profile의 GUI 포트만 loopback에 연다.
+# 비밀은 없다(로컬 전용 합성 데이터). 서비스 프로세스는 JVM이 아니라 EXP-183 하네스(Python)와 같은 saga.py다.
+x-label: &label
+  labels:
+    atlasexp: ${EV_TAG:?run through run.py}
+
+x-pg: &pg
+  <<: *label
+  image: postgres:18.6
+  command: ["postgres", "-c", "fsync=on", "-c", "synchronous_commit=on", "-c", "max_connections=200"]
+  environment: &pg-env
+    POSTGRES_USER: saga
+    POSTGRES_PASSWORD: saga-local-only
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U saga"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+
+x-svc-env: &svc-env
+  KAFKA: kafka-1:9092,kafka-2:9092,kafka-3:9092
+  PARTITIONS: "12"
+  REPLICATION: "3"
+  SESSION_TIMEOUT_MS: "10000"
+  FETCH_WAIT_MS: "500"
+  PG_HOST_ORCH: pg-orch
+  PG_HOST_LOC: pg-loc
+  PG_HOST_PAY: pg-pay
+  PG_HOST_LED: pg-led
+  PG_HOST_NTF: pg-ntf
+  SVC_HOST_LOCATION: svc-location-1
+  SVC_HOST_PAYMENT: svc-payment-1
+  SVC_HOST_LEDGER: svc-ledger-1
+  SVC_HOST_NOTIFY: svc-notify-1
+
+x-svc: &svc
+  <<: *label
+  image: atlas-saga-harness:dist
+  command: ["python", "/harness/entry.py"]
+  volumes:
+    - ${EV_OUT_DIR:?run through run.py}:/out
+  depends_on:
+    pg-orch: {condition: service_healthy}
+    pg-loc: {condition: service_healthy}
+    pg-pay: {condition: service_healthy}
+    pg-led: {condition: service_healthy}
+    pg-ntf: {condition: service_healthy}
+    kafka-1: {condition: service_healthy}
+    kafka-2: {condition: service_healthy}
+    kafka-3: {condition: service_healthy}
+
+services:
+  pg-orch:
+    <<: *pg
+    environment: {<<: *pg-env, POSTGRES_DB: orch}
+  pg-loc:
+    <<: *pg
+    environment: {<<: *pg-env, POSTGRES_DB: loc}
+  pg-pay:
+    <<: *pg
+    environment: {<<: *pg-env, POSTGRES_DB: pay}
+  pg-led:
+    <<: *pg
+    environment: {<<: *pg-env, POSTGRES_DB: led}
+  pg-ntf:
+    <<: *pg
+    environment: {<<: *pg-env, POSTGRES_DB: ntf}
+
+  # 오케스트레이터 + 부하 생성기(패턴 c 에서는 order 서비스 + 부하 생성기)
+  svc-orch:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: orch+client, INSTANCE: "1", SERVICE_NAME: svc-orch}
+
+  svc-location-1:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: location, INSTANCE: "1", SERVICE_NAME: svc-location-1}
+  svc-location-2:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: location, INSTANCE: "2", SERVICE_NAME: svc-location-2}
+  svc-payment-1:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: payment, INSTANCE: "1", SERVICE_NAME: svc-payment-1}
+  svc-payment-2:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: payment, INSTANCE: "2", SERVICE_NAME: svc-payment-2}
+  svc-ledger-1:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: ledger, INSTANCE: "1", SERVICE_NAME: svc-ledger-1}
+  svc-ledger-2:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: ledger, INSTANCE: "2", SERVICE_NAME: svc-ledger-2}
+  svc-notify-1:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: notify, INSTANCE: "1", SERVICE_NAME: svc-notify-1}
+  svc-notify-2:
+    <<: *svc
+    environment: {<<: *svc-env, ROLES: notify, INSTANCE: "2", SERVICE_NAME: svc-notify-2}
+
+  # ---- GUI 증거(profile evidence): Prometheus(kafka-exporter lag), Grafana + 공식 Image Renderer, Jaeger ----
+  prometheus:
+    <<: *label
+    profiles: ["evidence"]
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes:
+      - ${EV_CONF_DIR:-.}/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${EV_D_PROM_PORT:-29190}:9090"
+
+  grafana:
+    <<: *label
+    profiles: ["evidence"]
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: local-only-change-me
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_RENDERING_SERVER_URL: http://grafana-image-renderer:8081/render
+      GF_RENDERING_CALLBACK_URL: http://grafana:3000/
+      GF_RENDERING_RENDERER_TOKEN: local-render-token
+    volumes:
+      - ${EV_CONF_DIR:-.}/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ${EV_CONF_DIR:-.}/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${EV_D_GRAFANA_PORT:-23192}:3000"
+    depends_on:
+      pg-orch: {condition: service_healthy}
+
+  grafana-image-renderer:
+    <<: *label
+    profiles: ["evidence"]
+    image: grafana/grafana-image-renderer@sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e
+    environment:
+      AUTH_TOKEN: local-render-token
+
+  jaeger:
+    <<: *label
+    profiles: ["evidence"]
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:${EV_D_JAEGER_PORT:-26692}:16686"

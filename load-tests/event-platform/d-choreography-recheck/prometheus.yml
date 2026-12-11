@@ -1,0 +1,8 @@
+# EXP-192 증거용 Prometheus: kafka-exporter 의 consumer group lag, topic partition 지표만 5초 주기로 수집한다.
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+scrape_configs:
+  - job_name: kafka
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
