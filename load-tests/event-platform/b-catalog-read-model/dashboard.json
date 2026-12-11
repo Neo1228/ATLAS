@@ -433,7 +433,7 @@
       "type": "prometheus",
       "uid": "atlas-prometheus"
      },
-     "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name=~\"atlas-ev-.*-(postgres|search-postgres|opensearch|search-pg|search-os|application)-1\"}[30s]))",
+     "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name=~\".*-(postgres|search-postgres|opensearch|indexer-pg|indexer-os|application)-1\"}[30s]))",
      "legendFormat": "{{name}}",
      "range": true
     }
@@ -485,7 +485,7 @@
       "type": "prometheus",
       "uid": "atlas-prometheus"
      },
-     "expr": "sum by (name) (container_memory_working_set_bytes{name=~\"atlas-ev-.*-(postgres|search-postgres|opensearch|search-pg|search-os|application)-1\"})",
+     "expr": "sum by (name) (container_memory_working_set_bytes{name=~\".*-(postgres|search-postgres|opensearch|indexer-pg|indexer-os|application)-1\"})",
      "legendFormat": "{{name}}",
      "range": true
     }

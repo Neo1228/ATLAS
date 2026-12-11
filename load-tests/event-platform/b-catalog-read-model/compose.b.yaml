@@ -15,10 +15,10 @@ x-label: &label
 x-indexer: &indexer
   <<: *label
   image: eclipse-temurin:25-jre@sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0
-  command: ["java", "-Xms256m", "-Xmx512m", "-jar", "/app/atlas-catalog-search.jar"]
+  command: ["java", "-Xms256m", "-Xmx384m", "-jar", "/app/atlas-catalog-search.jar"]
   volumes:
     - ./atlas-catalog-search/build/libs/atlas-catalog-search.jar:/app/atlas-catalog-search.jar:ro
-  mem_limit: 768m
+  mem_limit: 640m
   depends_on:
     search-postgres: {condition: service_healthy}
     kafka-init: {condition: service_completed_successfully}
@@ -32,6 +32,17 @@ x-indexer: &indexer
     ATLAS_CATALOG_SEARCH_SOURCE_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
 
 services:
+  # Colima VM(12.6 GiB)을 다른 작업과 나눠 쓰므로 broker 힙을 512 MiB로 제한한다(compose.kafka.yaml 은 수정하지 않는다).
+  kafka-1:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+  kafka-2:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+  kafka-3:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+
   # 쓰기 DB: 세 저장소의 서버 크기를 맞추려고 상한과 shared_buffers 를 둔다. 값은 EXP-123/126 의 측정 조건과 같다.
   postgres:
     command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB"]
@@ -101,7 +112,7 @@ services:
     environment:
       <<: *indexer-env
       CATALOG_SEARCH_STORE: postgres
-      CATALOG_SEARCH_GROUP: catalog-search-pg
+      CATALOG_SEARCH_GROUP: ${EV_B_GROUP_PG:-catalog-search-pg}
     ports:
       - "127.0.0.1:${EV_INDEXER_PG_PORT:-28101}:8100"
 
@@ -114,7 +125,7 @@ services:
     environment:
       <<: *indexer-env
       CATALOG_SEARCH_STORE: opensearch
-      CATALOG_SEARCH_GROUP: catalog-search-os
+      CATALOG_SEARCH_GROUP: ${EV_B_GROUP_OS:-catalog-search-os}
       CATALOG_SEARCH_OPENSEARCH_URL: http://opensearch:9200
     ports:
       - "127.0.0.1:${EV_INDEXER_OS_PORT:-28102}:8100"
