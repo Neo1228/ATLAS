@@ -1,6 +1,6 @@
 # EXP-190 실행 보조 함수. env.sh 다음에 source 한다. 원자료는 저장소 밖 $EVB_OUT 에 둔다.
 #   source env.sh <tag>; source run-lib.sh
-: "${EVB_OUT:=/tmp/evb-out/$(date +%Y%m%d-%H%M%S)}"
+: "${EVB_OUT:=$(mktemp -d -t evb-out)}"
 mkdir -p "$EVB_OUT"
 HERE_B="$R/load-tests/event-platform/b-catalog-read-model"
 QUERIES="$(cat "$HERE_B/queries.json")"
