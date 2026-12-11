@@ -26,11 +26,11 @@
    - coverage audit: 원장 항목마다 이벤트 존재 여부 대조(트리거 누락 탐지)
    - 켜는 절차: `docs/operations-guide.md` "정산 조회 투영" 절
 3. **새 Gradle 모듈 `atlas-settlement-projection`**
-   - 이유: 별도 JVM + 별도 PostgreSQL은 원본 DB를 읽지 않는 C1 데이터 소유권 분리가 성립하는 경우(ADR-0163 필요 조건). 투영 표는 이벤트에서만 채워지는 파생 데이터이고 원본과 transaction을 공유하지 않음
+   - 이유: 별도 JVM + 별도 PostgreSQL은 원본 DB를 읽지 않는 C1 데이터 소유권 분리가 성립하는 경우(ADR-0163 필요 조건). 투영 표는 이벤트로만 채우는 파생 데이터이며 원본과 transaction 공유 0건
    - 선례: `atlas-inventory-location`(독립 runtime, 별도 DB, 서비스 토큰 필터)
    - 변경: `settings.gradle`, `config/module-table-ownership.txt`(scope `projection`, `settlement_projection_*`), `ModularDataOwnershipTest`의 scope 매핑
    - 의존: 다른 atlas 모듈 main 의존 0건(계층 경계 시험이 강제), 원본과의 계약은 topic JSON 한 가지
-4. **topic 계약 `schemaVersion` 1**: 항목(`kind` = ENTRY)과 대사(`kind` = CHECKSUM). 소비자는 모르는 버전과 종류에서 멈춤. 생산자 필드 집합은 `SettlementEntryEventPayloadContractTest`, 소비자 해석은 `SettlementEntryEventConsumerTest`
+4. **topic 계약 `schemaVersion` 1**: 항목(`kind` = ENTRY)과 대사(`kind` = CHECKSUM). 소비자는 모르는 버전과 종류에서 멈춤. producer 필드 집합은 `SettlementEntryEventPayloadContractTest`, 소비자 해석은 `SettlementEntryEventConsumerTest`
 
 ## 측정 요약 (EXP-189)
 
