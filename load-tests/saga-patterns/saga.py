@@ -341,8 +341,8 @@ def relay_loop(conn_name):
     """outbox -> Kafka. 전송 확인 뒤에만 sent 표시(at-least-once)."""
     conn = connect(conn_name)
     while True:
-        # 같은 service 컨테이너가 둘 이상이면 relay 도 둘이다. SKIP LOCKED 로 batch 를 나눠 가져 같은 행을 두 번 보내지 않는다
-        # (EXP-192 에서 이 claim 이 없으면 instance 2개가 모든 행을 중복 전송함을 확인). 단일 instance 의 동작은 EXP-183 과 같다.
+        # 같은 service 의 컨테이너가 둘 이상이면 relay 도 둘이다. 둘 다 같은 미전송 행을 읽으면 이중 전송이 되므로
+        # FOR UPDATE SKIP LOCKED 로 batch 를 나눠 가진다(전송 확인 뒤 sent 표시와 같은 transaction 에서 해제). 단일 instance 는 EXP-183 과 같다.
         rows = q(conn, 'SELECT id,topic,key,payload FROM outbox WHERE NOT sent ORDER BY id LIMIT 200 FOR UPDATE SKIP LOCKED').fetchall()
         if not rows:
             commit(conn)

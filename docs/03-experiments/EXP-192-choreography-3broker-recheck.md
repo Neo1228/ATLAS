@@ -131,7 +131,7 @@
 
 - 구동: `load-tests/event-platform/d-choreography-recheck/run.py up`, `run.py run --patterns a,c,d --seed 192 --reps 3`, `run.py summary`. 결과 JSON은 저장소 밖(`~/.cache/atlas-ev-d192`)
 - C1: PostgreSQL 18.6 컨테이너에 `atlas-application` Flyway migration을 번호순 적용한 뒤 `python3 scripts/coupling-audit.py fk --container <컨테이너>`, `cadence`, `tx-static`, `sql`
-- 사전 등록 이전의 하네스 확인 run(base 1건씩, 판정 입력 0건)에서 outbox relay 중복 전송과 consumer offset commit 실패 처리를 수정. 이 run의 값은 표에서 제외
+- 사전 등록 이전의 하네스 확인 run(base 1건씩, 판정 입력 0건)에서 (c) base의 중복 효과 215~1,064건과 (d) base의 stuck 1,186건이 관찰되어 consumer offset commit 실패 처리, fetch 대기·session timeout 설정, outbox relay claim을 차례로 수정. 수정별 효과 분리 0건(한 번에 하나씩 재측정하지 않음)이며 이 run의 값은 표에서 제외
 
 ## 관측 계획과 GUI 증거
 

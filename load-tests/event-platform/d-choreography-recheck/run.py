@@ -119,7 +119,7 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
     host_out = os.path.join(OUT_DIR, run_dir)
     shutil.rmtree(host_out, ignore_errors=True)
     os.makedirs(host_out)
-    for _ in range(60):
+    for _ in range(max(1, int(args.gate_wait // 5))):
         if vm_load1() < args.vm_gate and os.getloadavg()[0] < args.host_gate:
             break
         time.sleep(5)
@@ -180,12 +180,21 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
             break
         time.sleep(1)
     data = json.loads(admin('collect', env={'OUT': f'/out/{run_dir}'}))
+    drain_s = None                                  # stuck 이 영구인지 느린 수렴인지 구분: 수렴 대기 만료 뒤 최대 120 s 더 기다려 비종료 0이 되는 시각
+    if state.get('pending', 0) > 0 or state.get('total', 0) < offered:
+        t_drain = time.time()
+        while time.time() - t_drain < 120:
+            state = json.loads(admin('pending'))
+            if state['total'] >= offered and state['pending'] == 0:
+                drain_s = time.time() - t_offered
+                break
+            time.sleep(2)
     open(os.path.join(host_out, 'stop'), 'w').close()
     post = {'vm_load1': vm_load1(), 'host_load1': os.getloadavg()[0]}
     kill_file = os.path.join(host_out, 'kill_ts')
     kill_vm = float(open(kill_file).read()) if os.path.exists(kill_file) and open(kill_file).read().strip() else None
     result = base.analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm)
-    result.update(extend(data), **extra)
+    result.update(extend(data), drain_s=drain_s, **extra)
     if args.evidence and (kill_vm or inject_vm):
         admin('evidence', env={'PATTERN': pattern, 'SCENARIO': scenario, 'KILL_TS': repr(kill_vm or inject_vm),
                                'START_TS': repr(start_vm), **({'OTLP_URL': 'jaeger:4318'} if args.trace else {})})
@@ -238,6 +247,22 @@ def cmd_up(args):
     shutil.copy(os.path.join(HERE, 'prometheus.yml'), os.path.join(CONF_DIR, 'prometheus.yml'))
     subprocess.run([*compose_cmd(args.evidence), 'up', '-d', '--wait'], check=True, env=ENV)
     print(admin('init'))
+
+
+def cmd_evidence_load(args):
+    """results JSON(오염 run 포함 전체)를 evidence_result 표에 적재한다. Grafana 막대 패널의 입력."""
+    admin('init')
+    cols = ('stuck', 'inconsistent', 'dup_sagas', 'dup_excess', 'conv_p50', 'conv_p95', 'lat_p50', 'lat_p95',
+            'msg_per_saga', 'bytes_per_saga', 'stmt_per_saga')
+    rows = []
+    for f in sorted(os.listdir(RESULTS)):
+        if f.endswith('.json'):
+            r = json.load(open(os.path.join(RESULTS, f)))
+            vals = ['NULL' if r[c] is None else repr(float(r[c])) for c in cols]
+            rows.append(f"('{r['name']}','{r['pattern']}','{r['scenario']}',{r['rep']},{','.join(vals)})")
+    sql = 'TRUNCATE evidence_result; INSERT INTO evidence_result VALUES ' + ','.join(rows) + ';'
+    sh('docker', 'exec', cname('pg-orch'), 'psql', '-q', '-U', 'saga', '-d', 'orch', '-c', sql)
+    print(f'evidence_result: {len(rows)} rows')
 
 
 def cmd_down(args):
@@ -296,6 +321,7 @@ def main():
     up.set_defaults(fn=cmd_up)
     sub.add_parser('down').set_defaults(fn=cmd_down)
     sub.add_parser('summary').set_defaults(fn=cmd_summary)
+    sub.add_parser('evidence-load').set_defaults(fn=cmd_evidence_load)
     run = sub.add_parser('run')
     run.add_argument('--patterns', default='a,c,d,c0,d0')
     run.add_argument('--scenarios', default='')
@@ -311,6 +337,7 @@ def main():
     run.add_argument('--trace', action='store_true')
     run.add_argument('--keep-topics', action='store_true', help='증거 run: Kafka UI 에서 topic 을 보도록 지우지 않는다')
     run.add_argument('--idx-base', type=int, default=0)
+    run.add_argument('--gate-wait', type=float, default=30, help='시작 부하 게이트를 기다리는 최대 초. 넘으면 오염 표시 후 실행')
     run.add_argument('--vm-gate', type=float, default=4.0)
     run.add_argument('--host-gate', type=float, default=12.0)
     run.set_defaults(fn=cmd_run)
