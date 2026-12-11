@@ -94,7 +94,7 @@ cells() {
       arm=${cell%%:*}; kind=${cell##*:}
       db="run_${arm}_${kind}_r${round}"
       say "round=$round arm=$arm kind=$kind"
-      docker exec "$CONTAINER" psql -X -q -U postgres -c "CREATE DATABASE $db TEMPLATE tmpl" >/dev/null
+      docker exec "$CONTAINER" psql -X -q -U postgres -c "CREATE DATABASE $db TEMPLATE tmpl STRATEGY file_copy" >/dev/null
       arm_ddl "$arm" "$db"
       psql_db "$db" -c "VACUUM (ANALYZE)" >/dev/null 2>&1 || true
       one_run "$arm" "$kind" "$round" "$db"
