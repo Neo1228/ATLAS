@@ -1,0 +1,43 @@
+server:
+  port: ${CATALOG_SEARCH_PORT:8100}
+
+spring:
+  application:
+    name: atlas-catalog-search
+  datasource:
+    url: ${CATALOG_SEARCH_DB_URL:jdbc:postgresql://127.0.0.1:5436/atlas_search}
+    username: ${CATALOG_SEARCH_DB_USER:atlas_search}
+    password: ${CATALOG_SEARCH_DB_PASSWORD:atlas-search-local-only}
+    hikari:
+      maximum-pool-size: ${CATALOG_SEARCH_POOL_SIZE:20}
+      connection-timeout: 2000
+  flyway:
+    # read model PostgreSQL을 쓰는 후보(postgres)만 schema가 필요하다. 검색 엔진 후보는 DB 없이 뜬다(아래 autoconfigure 제외).
+    enabled: ${CATALOG_SEARCH_FLYWAY_ENABLED:true}
+
+atlas:
+  catalog-search:
+    # 저장소 후보: postgres(별도 PostgreSQL 투영) | opensearch(검색 엔진). ADR-0168.
+    store: ${CATALOG_SEARCH_STORE:postgres}
+    opensearch:
+      url: ${CATALOG_SEARCH_OPENSEARCH_URL:http://127.0.0.1:9200}
+    indexer:
+      enabled: ${CATALOG_SEARCH_INDEXER_ENABLED:true}
+      bootstrap-servers: ${CATALOG_SEARCH_KAFKA:127.0.0.1:9092}
+      topic: ${CATALOG_SEARCH_TOPIC:atlas.catalog.product-changes}
+      group-id: ${CATALOG_SEARCH_GROUP:catalog-search}
+      max-poll-records: ${CATALOG_SEARCH_MAX_POLL:500}
+
+management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
