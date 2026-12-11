@@ -38,6 +38,12 @@ CREATE TABLE settlement_entry_event_cursor (
     CONSTRAINT settlement_entry_event_cursor_pkey PRIMARY KEY (consumer_group)
 );
 
+-- 이벤트 로그는 추가 전용이다(V7 원장, V11 order_inventory_event 와 같은 규칙. 보관·삭제는 ADR-0128 이 보류 중).
+CREATE TRIGGER settlement_entry_event_append_only BEFORE DELETE OR UPDATE ON settlement_entry_event
+    FOR EACH ROW EXECUTE FUNCTION reject_settlement_ledger_mutation();
+CREATE TRIGGER settlement_entry_event_no_truncate BEFORE TRUNCATE ON settlement_entry_event
+    FOR EACH STATEMENT EXECUTE FUNCTION reject_settlement_ledger_mutation();
+
 CREATE FUNCTION record_settlement_entry_event() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
