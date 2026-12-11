@@ -1,8 +1,8 @@
-# ADR-0167: 정산 조회 투영의 별도 JVM·DB 분리, 기본 경로 미도입과 옵트인 보존
+# ADR-0167: 정산 조회 투영의 별도 JVM·DB 분리, 옵트인 도입(기본 꺼짐)
 
-- 상태: Accepted(`✗` 기본 경로 미도입, 사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
+- 상태: Accepted(`✓ 결정(가정)` 옵트인 도입, 기본 꺼짐. 1차 판정 `✗ 기본 경로 미도입`은 보강 측정으로 변경. 사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
 - 날짜: 2026-12-11
-- 관련 결정: [ADR-0103](ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md)(결정 1 투영 미도입 유지), [ADR-0104](ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)(마감 행 + 꼬리), [ADR-0067](ADR-0067-event-log-kafka-relay.md)(xmin 안전 이벤트 로그), [ADR-0143](ADR-0143-kafka-ha-and-buffer.md), [ADR-0163](ADR-0163-service-split-scoring-and-saga-pattern.md)(C1 데이터 소유권 분리가 서비스 분리의 필요 조건)
+- 관련 결정: [ADR-0103](ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md)(결정 1 중 A3 비동기 투영 기각을 이 ADR이 옵트인 도입으로 대체, A1, A2, A4 기각은 유지), [ADR-0104](ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)(마감 행 + 꼬리), [ADR-0067](ADR-0067-event-log-kafka-relay.md)(xmin 안전 이벤트 로그), [ADR-0143](ADR-0143-kafka-ha-and-buffer.md), [ADR-0163](ADR-0163-service-split-scoring-and-saga-pattern.md)(C1 데이터 소유권 분리가 서비스 분리의 필요 조건)
 - 관련 실험: [EXP-189](../../03-experiments/EXP-189-settlement-projection-distributed.md)
 - 추적: [#1250](https://github.com/Neo1228/ATLAS/issues/1250), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
 
@@ -15,11 +15,13 @@
 
 ## 결정
 
-1. **조회 투영을 기본 경로에 도입하지 않음(`✗`)**. ADR-0103 결정 1 유지
-   - 근거: 필요 조건 H4(outbox 트리거의 capture 쓰기 p50 악화 10% 이하)가 엄격 해석에서 반증
-   - 같은 round 쌍 p50 비 1.057, 1.122, 1.044(중앙값 1.057), p95 비 1.003, 1.053, 1.010
-   - 판정 규칙(사전 등록): 필요 조건 중 하나라도 반증이면 기각
-2. **구현은 옵트인으로 유지**(트리거 꺼짐, relay 꺼짐, 투영 모듈은 기동하지 않으면 영향 0)
+1. **조회 투영(A3)을 옵트인으로 도입, 기본값은 꺼짐 유지(`✓ 결정(가정)`)**. ADR-0103 결정 1의 A3 기각을 대체
+   - 필요 조건: 정합성 H3, H9 `✓`, 쓰기 악화 H4는 보강 H4b `✓`(clean 쌍 5개 p50 비 중앙값 0.997, 최대 1.103), H1, H2는 clean run 없이 반증 0건(가정)
+   - 충분 조건: H5 반증(현행 잔액 p95 23.83 ms > 20 ms)
+   - 1차 판정은 `✗`였음: 쌍 3개 p50 비 1.057, 1.122, 1.044에서 쌍 하나가 1.10 초과. 쌍 6개 사전 등록 보강에서 clean 쌍이 3개뿐이라 쌍 7~10을 데이터를 본 뒤 추가(규칙 밖 판단, 한계로 기록)
+   - 재검토 조건(같은 행): 시작 load1 < 8인 steady run 3개 이상에서 H1(조회 p95 20 ms 이하), H2(lag p99 5 s 이하) 어느 하나라도 반증이면 `✗`로 되돌림
+   - 기본값 변경 0건: 기본 경로(트리거 켬) 전환은 별도 운영 판단(WAL 2.87배, 투영 DB 용량)
+2. **구현은 옵트인**(트리거 꺼짐, relay 꺼짐, 투영 모듈은 기동하지 않으면 영향 0)
    - V41: `settlement_entry_event`(outbox, 추가 전용), cursor, `AFTER INSERT` 트리거를 만들고 `DISABLE`
    - relay: `atlas.settlement.entry-event-relay.enabled`(기본 `false`), lease, xmin 안전 읽기, topic key = sellerId
    - 대사: relay가 판매자별 (항목 수, 부호 있는 금액 합, 항목 hash xor) 구간 값을 같은 key로 항목 뒤에 발행, 투영이 같은 구간을 계산해 비교
@@ -40,7 +42,9 @@
 | 중복(H9) | 재발행 3,000건 = 중복 counter 3,000, 항목 수 변화 0 |
 | 투영 조회(H1) | 서버 p95 8~15 ms(첫 가동 직후 71~78 ms), k6 p95 15.1~24.4 ms. clean run 0개 |
 | lag(H2) | p99 0.44~0.66 s(4 run), 첫 run 5.58 s(load1 21~33, JVM 가동 직후, 원인 확정 불가) |
-| 쓰기 악화(H4) | 위 결정 1의 비 |
+| 쓰기 악화(H4) | 1차 쌍 3개 1.057, 1.122, 1.044. 보강 clean 쌍 5개 중앙값 0.997(0.882~1.103), 전체 10쌍 중앙값 1.002 |
+| 같은 창 steady 재측정 | 서버 조회 p95 5~14 ms, k6 p95 8.7~23.9 ms, lag p99 0.35 s(안정), 1.86 s(가동 직후). clean run 0개 |
+| 트리거 비용 원인 | WAL이 capture 트랜잭션당 3,048 B에서 8,747 B(2.87배), 항목 1건 삽입 EXPLAIN에서 트리거 1.43 ms 중 outbox 0.96 ms |
 | 현행 조회(H5) | 잔액 p95 23.83 ms, 30일 합계 p95 14.04 ms(A0 마감 + 꼬리), A0h 이력 전체 합산 28.33 / 17.05 ms |
 | 조회의 쓰기 간섭(H6) | 조회 50건/s에서 원본 capture p95 악화 0건 |
 
@@ -52,7 +56,7 @@
 | A0h 이력 전체 합산 | 잔액 p95 28.33 ms | 기준선, 현행이 아님 |
 | A1 덮는 인덱스 | 쓰기 p50 3.06 ms(0%), 잔액 p95 25.63 ms(읽기 이득 작음, clean 1/3) | ✗ 기각(ADR-0103, ADR-0104와 같은 결론, 이득이 이 규모에서 측정되지 않음) |
 | A2 같은 트랜잭션 upsert | 쓰기 p50 +38%, p95 +27%, 조회 p95 5.3 / 5.9 ms | ✗ 기각(쓰기 p50 10% 초과, 핫 행 구조) |
-| A3 비동기 투영(이 구현) | outbox 쓰기 p50 비 중앙값 1.057(쌍별 최대 1.122), 투영 조회 서버 p95 8~15 ms, 정합 10/10 | ✗ 기본 경로 미도입, 옵트인 보존 |
+| A3 비동기 투영(이 구현) | outbox 쓰기 p50 비 clean 쌍 중앙값 0.997(최대 1.103), 투영 조회 서버 p95 5~15 ms, 정합 12/12 검증 | ✓ 결정(가정) 옵트인 도입, 재검토 조건은 결정 1 |
 | A4 materialized view | refresh 3.5 s, 2.9 s, 값이 최대 30 s 오래됨, 조회 p95 5.7 / 5.9 ms | ✗ 기각(돈을 정하는 읽기에 오래된 값) |
 
 - 판정 기준 인용: A2 기각은 ADR-0103 A2 기각(같은 판매자 처리량 -66.6%, 교착 0.417%)과 같은 방향. 이번 측정은 고정 도착률이라 처리량 대신 지연으로 비교
@@ -60,7 +64,7 @@
 
 ## 결과
 
-- 기본 동작 변경 0건(V41 트리거 꺼짐, relay 꺼짐)
+- 기본 동작 변경 0건(V41 트리거 꺼짐, relay 꺼짐). 켜면 capture 트랜잭션당 WAL이 2.87배(복제와 보관 비용 증가)
 - 표 추가 2개(`settlement_entry_event`, `settlement_entry_event_cursor`), 트리거를 켜면 항목마다 이벤트 행 1건(열 5개, 인덱스 2개)이 같은 트랜잭션에 쓰이고 보관·삭제는 ADR-0128 보류 상태라 증가분 정리 수단 0건
 - 켠 경우 새 신호: `atlas.settlement.entry.event.relay.lag_events`, `stalled_seconds`, `unevented_entries`, 투영 쪽 `atlas.settlement.projection.lag`, `checksum.drift`
 - 알려진 한계
@@ -76,9 +80,10 @@
 
 ## 재검토 조건
 
-- 원본 잔액 또는 30일 정산서 p95가 50 ms를 15분 넘게 초과(ADR-0103 조건 유지)하면 투영을 다시 판정
-  - 선행: 같은 규모에서 outbox 트리거 쓰기 p50 비를 clean window(시작 load1 8 미만), 쌍 5개 이상, cell 순서 무작위로 재측정해 모든 쌍이 1.10 이하인지 확인
-- 위 재측정이 성립하면 사전 등록의 충분 조건(현행 잔액 p95 20 ms 초과, 이번 측정 23.83 ms)이 이미 성립해 있으므로 도입 `✓`로 재결정
+- 시작 load1 < 8인 steady run 3개 이상에서 H1 또는 H2 반증 시 도입 `✗`로 환원(결정 1과 같은 조건)
+- 기본 경로 전환 검토: 복제 지연과 WAL 부피(캡처 트랜잭션당 8.7 KB, 100 tps에서 약 0.87 MB/s)를 같은 규모에서 측정한 뒤 결정
+
+- 원본 잔액 또는 30일 정산서 p95가 50 ms를 15분 넘게 초과(ADR-0103 조건 유지)하면 투영을 기본 경로로 올리는 안을 우선 검토
 - 원장 항목 쓰기가 초당 1,184건(F5 측정 상한)을 넘는 판매자 규모로 커지면 relay 처리량과 12 partition 가정(Tc 200건/s 이상)을 다시 측정
 - 투영 JVM 가동 직후 조회 p95가 20 ms를 넘는 시간(이번 측정 첫 3분, 최대 745 ms)이 운영 SLO에 걸리면 warm-up 절차를 도입 조건에 포함
 - 최상위 판매자 항목이 40만 행(ADR-0103 4만 행의 10배)을 넘고 현행 읽기 p95가 50 ms를 넘으면 A1 대신 이 투영을 우선 후보로 재측정

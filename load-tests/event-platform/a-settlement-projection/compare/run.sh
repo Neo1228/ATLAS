@@ -134,7 +134,33 @@ one_run() {  # arm kind round db
   psqlt "$db" -c "SELECT 'events', count(*) FROM settlement_entry_event" >> "$dir/meta.txt" 2>/dev/null || true
 }
 
+# H4 보강(EXP-189 "보강 측정"): a0:W 와 a3:W 를 같은 컨테이너에서 쌍으로 PAIRS번, 쌍 안 순서는 AB/BA 균형(절반씩)으로 섞는다.
+# 순서는 PAIR_SEED 로 고정한 난수라 같은 값이면 재현된다. cell 이름의 round 가 쌍 번호, order 는 meta 에 남긴다.
+pairs() {
+  mkdir -p "$OUT"
+  local n=${PAIRS:-6} start=${PAIR_START:-1} i first second seq=()
+  RANDOM=${PAIR_SEED:-189}
+  for i in $(seq 1 "$n"); do seq+=("$([ $((i % 2)) -eq 1 ] && echo ab || echo ba)"); done
+  # Fisher-Yates 로 AB/BA 순서열을 섞는다(개수는 그대로 유지되어 균형).
+  for ((i = ${#seq[@]} - 1; i > 0; i--)); do local j=$((RANDOM % (i + 1))) t=${seq[i]}; seq[i]=${seq[j]}; seq[j]=$t; done
+  for i in $(seq "$start" $((start + n - 1))); do
+    k=$((i - start))
+    if [ "${seq[$k]}" = ab ]; then first=a0; second=a3; else first=a3; second=a0; fi
+    for cell in "$first" "$second"; do
+      local db="run_${cell}_w_r${i}"
+      say "pair=$i order=${seq[$k]} arm=$cell"
+      docker exec "$CONTAINER" psql -X -q -U postgres -c "CREATE DATABASE $db TEMPLATE tmpl STRATEGY file_copy" >/dev/null
+      arm_ddl "$cell" "$db"
+      psql_db "$db" -c "VACUUM (ANALYZE)" >/dev/null 2>&1 || true
+      one_run "$cell" W "$i" "$db"
+      echo "order=${seq[$k]}" >> "$OUT/${cell}_W_r${i}/meta.txt"
+      docker exec "$CONTAINER" psql -X -q -U postgres -c "DROP DATABASE $db WITH (FORCE)" >/dev/null
+    done
+  done
+}
+
 case "$MODE" in
+  pairs) pairs ;;
   up) mkdir -p "$OUT"; up ;;
   cells) cells ;;
   summary) python3 "$HERE/summarize.py" "$OUT" "$WARMUP" ;;
