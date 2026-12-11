@@ -1,0 +1,383 @@
+{
+ "uid": "atlas-a-projection",
+ "title": "ATLAS 정산 조회 투영(EXP-189)",
+ "schemaVersion": 41,
+ "version": 1,
+ "editable": false,
+ "time": {
+  "from": "now-30m",
+  "to": "now"
+ },
+ "refresh": "5s",
+ "tags": [
+  "exp-189"
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "title": "투영 lag p99(초): 원장 항목 삽입부터 투영 적용까지",
+   "description": "목표 5초 이하인가? atlas.settlement.projection.lag 의 묶음별 표본 histogram p99(1분 rate).",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisLabel": ""
+     },
+     "min": 0,
+     "noValue": "0"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "histogram_quantile(0.99, sum by (le) (rate(atlas_settlement_projection_lag_seconds_bucket[1m])))",
+     "legendFormat": "p99"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "histogram_quantile(0.50, sum by (le) (rate(atlas_settlement_projection_lag_seconds_bucket[1m])))",
+     "legendFormat": "p50"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "consumer group lag(항목 수)",
+   "description": "Kafka 에 있으나 투영이 아직 소비하지 않은 레코드 수. kafka-exporter 의 group atlas-settlement-projection 합계.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisLabel": ""
+     },
+     "min": 0,
+     "noValue": "0"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum(kafka_consumergroup_lag{consumergroup=\"atlas-settlement-projection\",topic=\"atlas.settlement.ledger-entries\"})",
+     "legendFormat": "group lag"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "relay lag_events(원본 outbox 대기 항목)",
+   "description": "원본 DB outbox 에서 아직 Kafka 로 나가지 않은 항목 수(atlas.settlement.entry.event.relay.lag_events). broker 중지 때 자란다.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisLabel": ""
+     },
+     "min": 0,
+     "noValue": "0"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "max(atlas_settlement_entry_event_relay_lag_events)",
+     "legendFormat": "relay lag_events"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "rate(atlas_settlement_entry_event_relay_failed_total[1m])*60",
+     "legendFormat": "relay 실패/분"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "투영 조회 p95(초): 잔액과 30일 합계",
+   "description": "목표 20 ms 이하인가? 투영 JVM 의 http.server.requests p95(1분 rate), uri 별.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisLabel": ""
+     },
+     "min": 0,
+     "noValue": "0"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"settlement-projection\",uri=~\".*(balance|period)\"}[1m])))",
+     "legendFormat": "{{uri}}"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "title": "항목 적용 속도와 중복 건너뜀(항목/초)",
+   "description": "applied = 새로 적용, duplicate = ledgerEntryId 유일 제약이 걸러낸 중복 전달.",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisLabel": ""
+     },
+     "min": 0,
+     "noValue": "0"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum(rate(atlas_settlement_projection_entries_applied_total[30s]))",
+     "legendFormat": "applied/s"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum(rate(atlas_settlement_projection_entries_duplicate_total[30s]))",
+     "legendFormat": "duplicate/s"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "title": "대사 결과 누적(구간 수)",
+   "description": "match = 원본 대사 값과 일치한 판매자 구간, drift = 불일치(0이어야 한다).",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisLabel": ""
+     },
+     "min": 0,
+     "noValue": "0"
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum(atlas_settlement_projection_checksum_match_total)",
+     "legendFormat": "match"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum(atlas_settlement_projection_checksum_drift_total)",
+     "legendFormat": "drift"
+    }
+   ]
+  }
+ ],
+ "templating": {
+  "list": []
+ },
+ "annotations": {
+  "list": []
+ }
+}
