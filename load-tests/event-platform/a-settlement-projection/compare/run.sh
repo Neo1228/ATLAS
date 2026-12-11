@@ -138,21 +138,22 @@ one_run() {  # arm kind round db
 # 순서는 PAIR_SEED 로 고정한 난수라 같은 값이면 재현된다. cell 이름의 round 가 쌍 번호, order 는 meta 에 남긴다.
 pairs() {
   mkdir -p "$OUT"
-  local n=${PAIRS:-6} i first second seq=()
+  local n=${PAIRS:-6} start=${PAIR_START:-1} i first second seq=()
   RANDOM=${PAIR_SEED:-189}
   for i in $(seq 1 "$n"); do seq+=("$([ $((i % 2)) -eq 1 ] && echo ab || echo ba)"); done
   # Fisher-Yates 로 AB/BA 순서열을 섞는다(개수는 그대로 유지되어 균형).
   for ((i = ${#seq[@]} - 1; i > 0; i--)); do local j=$((RANDOM % (i + 1))) t=${seq[i]}; seq[i]=${seq[j]}; seq[j]=$t; done
-  for i in $(seq 1 "$n"); do
-    if [ "${seq[$((i - 1))]}" = ab ]; then first=a0; second=a3; else first=a3; second=a0; fi
+  for i in $(seq "$start" $((start + n - 1))); do
+    k=$((i - start))
+    if [ "${seq[$k]}" = ab ]; then first=a0; second=a3; else first=a3; second=a0; fi
     for cell in "$first" "$second"; do
       local db="run_${cell}_w_r${i}"
-      say "pair=$i order=${seq[$((i - 1))]} arm=$cell"
+      say "pair=$i order=${seq[$k]} arm=$cell"
       docker exec "$CONTAINER" psql -X -q -U postgres -c "CREATE DATABASE $db TEMPLATE tmpl STRATEGY file_copy" >/dev/null
       arm_ddl "$cell" "$db"
       psql_db "$db" -c "VACUUM (ANALYZE)" >/dev/null 2>&1 || true
       one_run "$cell" W "$i" "$db"
-      echo "order=${seq[$((i - 1))]}" >> "$OUT/${cell}_W_r${i}/meta.txt"
+      echo "order=${seq[$k]}" >> "$OUT/${cell}_W_r${i}/meta.txt"
       docker exec "$CONTAINER" psql -X -q -U postgres -c "DROP DATABASE $db WITH (FORCE)" >/dev/null
     done
   done
