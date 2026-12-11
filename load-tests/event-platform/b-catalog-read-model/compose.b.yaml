@@ -34,6 +34,9 @@ x-indexer: &indexer
     ATLAS_DB_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
     ATLAS_DB_POOL_MAX: 2
     ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
+    # 같은 jar 이므로 계정 모듈의 JavaMailSender bean 이 필요하다. 연결은 하지 않으니 host 만 있으면 된다(mailpit 의존은 두지 않는다).
+    SPRING_MAIL_HOST: mailpit
+    SPRING_MAIL_PORT: 1025
     ATLAS_PAYMENT_PROVIDER: disabled
     PAYPAL_CLIENT_ID: disabled
     PAYPAL_CLIENT_SECRET: disabled

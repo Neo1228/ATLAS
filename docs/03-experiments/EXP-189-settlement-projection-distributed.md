@@ -308,4 +308,5 @@
 - 비교 하네스: A0~A4 n = 3 중 clean은 A0, A3만 3/3, 나머지는 clean 1~2/3, 암 사이 순서 효과 포함
 - 하네스 결함: A4 refresh 3회차 이후 성공 여부 확인 불가, 첫 시도 1회 무효
 - 구조 변경: 측정은 별도 Boot 모듈(JVM 힙 512 MiB)로 했고, 이후 모듈을 `atlas-settlement`로 합치고 앱 이미지 역할 설정으로 바꿈. 합친 구성의 시간 값은 이 문서에 없음, 같은 SQL과 같은 consumer 설정이라 정합성 불변식 시험은 같은 이름으로 이동
+- 합친 뒤 스모크(2026-12-12): `e2e.sh up`, `enable`, `load 1 3 smoke 1`, `drain` 통과, 투영 JVM 2대가 `atlas-application` 이미지 role 설정으로 기동, 분개 4건(항목 16건) 투영 후 `GET /api/internal/settlement-projection/sellers/{id}/balance` 200. 첫 기동은 `JavaMailSender` bean 부재로 투영 JVM 기동 실패(`SPRING_MAIL_HOST` 추가로 해소), 대시보드 지표 9종은 Prometheus에서 조회 가능(`relay.failed`는 첫 실패 전 series 없음)
 - 반입 제외: pgbench 원로그, k6 원자료는 저장소 밖(`~/atlas-eva-out`)
