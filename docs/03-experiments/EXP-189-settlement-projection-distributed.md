@@ -3,7 +3,7 @@
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `원장 항목 400/s(주문 100/s × 4), burst 1,200/s 60초; 조회 50/s`, VU `pgbench 8 clients; k6 constant-arrival-rate`, S/P `S2/P2`
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
 
-- 상태: ✓ 결정(가정) 옵트인 도입(기본 꺼짐), 1차 판정 ✗ 기본 경로 미도입은 보강 측정으로 변경(아래 "보강 측정 결과"). 1차 근거는 H4 반증(n = 3, 경계값). 가설과 판정 규칙은 첫 측정 전 커밋 `16950c0e`에 고정, 원장 크기 정정은 측정 전 커밋 `b361edd1`
+- 상태: ✓ 결정(가정) 옵트인 도입(기본 꺼짐), 1차 판정 ✗ 기본 경로 미도입, 이후 보강 측정으로 변경(아래 "보강 측정 결과"). 1차 근거는 H4 반증(n = 3, 경계값). 가설과 판정 규칙은 첫 측정 전 커밋 `16950c0e`에 고정, 원장 크기 정정은 측정 전 커밋 `b361edd1`
 - 결과: 정합성 불변식(H3, H9)은 10회 검증 전부 통과, 시간 값은 호스트 load1 4~33 구간이라 맥락용
 - 날짜: 2026-12-11
 - 관련: [#1250](https://github.com/Neo1228/ATLAS/issues/1250), [ADR-0103](../02-decisions/adr/ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md), [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md)
@@ -100,7 +100,9 @@
 - 동률 처리: 비교 대상 중 필요 조건 통과가 A3뿐이면 A3와 A0만 비교
 - 호스트 load1 > 12 run은 `contaminated-load`로 제외, 시작 load1 < 8이 아닌 run은 머리 수치 제외
 
-## 장애 주입 (실스택, 3 broker, 투영 JVM 2대 × consumer thread 6 = 12)
+## 장애 주입 (실스택, 투영 JVM 2대)
+
+조건: 3 broker, 투영 JVM 2대 × consumer thread 6 = 12.
 
 | ID | 주입 | 판정 값 |
 |---|---|---|
@@ -167,7 +169,9 @@
 
 - F4: min.insync 2, RF 3에서 broker 1대가 멈춰도 idempotent producer가 계속 쓰기, 실패 counter 0, 유실 0
 
-### 원본 비교 (질문 3, 하네스 `compare/`, n = 3, 항목 200만 행, 쓰기 100 tps)
+### 원본 비교 (질문 3, n = 3, 항목 200만 행)
+
+조건: 하네스 `compare/`, 쓰기 100 tps.
 
 | 암 | 종류 | clean | 쓰기 p50 ms | 쓰기 p95 ms | 잔액 p95 ms | 30일 합계 p95 ms |
 |---|---|---|---|---|---|---|
@@ -209,7 +213,7 @@
   - 충분 조건: H5 반증(현행 잔액 p95 23.8 ms > 20 ms) 성립
   - 필요 조건 반증 시 `✗ 기각`이라는 사전 등록 규칙을 그대로 적용
 - 해석
-  - 정합성(H3, H9)은 3 broker, 중복·역전·consumer 중지·broker 중지·burst 전부 통과
+  - 정합성(H3, H9)은 3 broker에서 중복, 역전, consumer 중지, broker 중지, burst 전부 통과
   - 쓰기 악화는 경계(중앙값 +5.7%, 최대 +12.2%)라 n = 3으로는 10% 선의 위아래 판별 불가
   - 읽기 이득은 있음: 현행 잔액 p95 23.8 ms 대 투영 서버 p95 8~15 ms, A2와 A4는 원본에서 5~6 ms를 내지만 A2는 쓰기 p50 +38%, A4는 최대 30 s 오래된 값
 - 재검토 조건은 ADR-0167에 수치로 기록
@@ -295,7 +299,7 @@
 - 변경 근거(보강 사전 등록의 분기 적용)
   - 필요 조건: H3, H9 `✓`, H4는 H4b로 `✓`, H1, H2는 clean run이 없어 반증 0건(가정)
   - 충분 조건: H5 반증(현행 잔액 p95 23.83 ms > 20 ms)
-  - 이 분기는 사전 등록 본 규칙이 아니라 보강 사전 등록의 규칙 밖 분기이며, 쌍 7~10 추가가 데이터 의존이라는 한계 존재
+  - 이 분기는 사전 등록 본 규칙이 아니라 보강 사전 등록의 규칙 밖 분기이며, 쌍 7~10 추가가 데이터 의존이라는 한계 1건
 - 재검토 조건(같은 행): 시작 load1 < 8인 steady run 3개 이상에서 H1(조회 p95 ≤ 20 ms), H2(lag p99 ≤ 5 s)를 재측정해 어느 하나라도 반증이면 도입을 `✗`로 되돌림
 - "도입"의 범위: 이미 구현된 옵트인 경로(V41 트리거 `DISABLE`, relay 끔, 투영 JVM 별도 기동)를 지원 경로로 결정. 기본값 변경 0건. 기본 경로(트리거 켬)로의 전환은 운영 판단(WAL 2.87배, 투영 DB 용량이 원장과 같은 규모)
 

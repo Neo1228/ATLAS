@@ -303,7 +303,8 @@
 
 1. 환경: `source load-tests/event-platform/b-catalog-read-model/env.sh <tag>`(체크아웃은 `$HOME` 아래), `S up <tag> <commit>`
 2. 데이터: `product-search-relevance.sql`과 `product-search-scale.sql`을 한 psql 세션(`-v n=300000`)으로 실행, `VACUUM ANALYZE`
-3. 색인: `POST indexer-pg:8080/api/internal/read-model/products/reindex`(B, C는 `indexer-os`, 헤더 `X-Atlas-Service-Token`). 측정 당시 경로는 `POST indexer:8100/internal/reindex/scan`
+3. 색인: `POST indexer-pg:8080/api/internal/read-model/products/reindex`(B, C는 `indexer-os`, 헤더 `X-Atlas-Service-Token`)
+   - 측정 당시 경로는 `POST indexer:8100/internal/reindex/scan`
 4. hot set: `k6/write.js`(`MODE=seed`), 검색: `catalog-search/mix.js`, 쓰기: `k6/write.js`(`MODE=run`)
 5. 장애·정합: `inject.py`(역전, 중복), `consistency.py`, 서비스 중지는 `docker compose stop`
 6. 삭제 파일은 없고 원자료는 저장소 밖 임시 디렉터리에 보관
@@ -311,7 +312,7 @@
 ## 검증 상태
 
 - 구조 변경: 측정은 별도 Boot 모듈로 했고 이후 `atlas-catalog` 안으로 합침. 합친 구성의 시간 값은 이 문서에 없고, 정합성 시험은 같은 불변식으로 이동
-- 합친 뒤 스모크(2026-12-12): `source env.sh evb; S up evb HEAD`, `inject.py evb synth /tmp/x 4` 통과, indexer-pg와 indexer-os가 같은 `atlas-application` 이미지 role 설정으로 기동, 주입한 ACTIVE 상품이 두 `GET /api/read-model/products/search` 에서 검색 가능. 첫 기동은 `JavaMailSender` bean 부재로 indexer 기동 실패(`SPRING_MAIL_HOST` 추가로 해소), 대시보드 쿼리 10개 중 8개는 series 반환, 부하 전 지표 2개(원본 검색, 쓰기 PUT)는 요청이 없어 0개, cAdvisor 컨테이너별 CPU·메모리 2개 쿼리는 실패(Docker 29 containerd 스토어에서 cAdvisor가 컨테이너 레이어를 못 찾음, 합치기와 무관, `docker stats` 로 대체). relay(상품 변경 → outbox → relay) 경로는 이 스모크의 범위 밖
+- 합친 뒤 스모크(2026-12-12): `source env.sh evb; S up evb HEAD`, 합성 상품 4개 주입(`inject.py`의 synth 모드, 기대값 파일 출력, 상품 수 4) 통과, indexer-pg와 indexer-os가 같은 `atlas-application` 이미지 role 설정으로 기동, 주입한 ACTIVE 상품이 두 `GET /api/read-model/products/search` 에서 검색 가능. 첫 기동은 `JavaMailSender` bean 부재로 indexer 기동 실패(`SPRING_MAIL_HOST` 추가로 해소), 대시보드 쿼리 10개 중 8개는 series 반환, 부하 전 지표 2개(원본 검색, 쓰기 PUT)는 요청이 없어 0개, cAdvisor 컨테이너별 CPU·메모리 2개 쿼리는 실패(Docker 29 containerd 스토어에서 cAdvisor가 컨테이너 레이어를 못 찾음, 합치기와 무관, `docker stats` 로 대체). relay(상품 변경 → outbox → relay) 경로는 이 스모크의 범위 밖
 
 - ✓ 구현: outbox(V43), relay, indexer, 후보 B와 C의 저장소 구현, 통합 테스트 8건 통과
 - ✓ 정합(H4)과 broker 중지 회복: 중복 500건, 역전 12,980건, broker 55.6초 중지 뒤 두 저장소 어긋남 0
