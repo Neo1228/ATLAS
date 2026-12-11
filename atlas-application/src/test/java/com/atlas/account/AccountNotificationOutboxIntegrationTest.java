@@ -1,6 +1,7 @@
 package com.atlas.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.account.dto.request.AccountRequest;
 import com.atlas.account.model.AccountActionTokenPurpose;
@@ -151,6 +152,52 @@ class AccountNotificationOutboxIntegrationTest {
         accountService.resetPassword(emails.latest(email), NEW_PASSWORD);
         assertThat(passwordEncoder.matches(NEW_PASSWORD, jdbc.queryForObject(
                 "SELECT password_hash FROM user_account WHERE account_id = ?", String.class, accountId))).isTrue();
+    }
+
+    @Test
+    void kafkaRelayKeepsTheRowUntilThePublisherAcknowledgesAndReusesTheSameEventId() {
+        Instant start = startAt();
+        String email = newVerifiedAccount();
+        UUID accountId = accountIdOf(email);
+        accountService.requestPasswordReset(email, newOrigin());
+        List<String> eventIds = new ArrayList<>();
+
+        // broker가 멈춘 상황: 전달을 확인하지 못했으므로 행은 지우지 않고 backoff 뒤로 미룬다.
+        assertThatThrownBy(() -> notifications.relayDue(10, batch -> {
+            batch.forEach(request -> eventIds.add(request.eventId()));
+            throw new IllegalStateException("broker unavailable");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(outboxRows(accountId)).as("전달 확인 전에는 행이 남는다").isEqualTo(1);
+        assertThat(attempts(accountId)).isEqualTo(1);
+        assertThat(notifications.relayDue(10, batch -> batch.forEach(request -> eventIds.add(request.eventId()))))
+                .as("backoff 5초 전에는 다시 내보내지 않는다").isZero();
+
+        clock.set(start.plusSeconds(5));
+        assertThat(notifications.relayDue(10, batch -> batch.forEach(request -> eventIds.add(request.eventId()))))
+                .isEqualTo(1);
+        assertThat(outboxRows(accountId)).as("전달이 확인되면 행을 지운다").isZero();
+        assertThat(eventIds).as("같은 행의 재전송은 같은 eventId라 소비자 inbox가 중복을 거른다")
+                .hasSize(2).containsOnly(eventIds.getFirst());
+        assertThat(emails.sent(email)).as("relay는 메일을 보내지 않고 요청만 내보낸다").isEmpty();
+    }
+
+    @Test
+    void deliverSendsOneMailForAnActiveAccountAndNothingWhenTheMailIsNoLongerWanted() {
+        String pending = "deliver-" + UUID.randomUUID() + "@example.com";
+        UUID pendingId = accounts.createAccount(pending, passwordEncoder.encode(PASSWORD)).orElseThrow();
+        accounts.createBuyer(pendingId);
+        String verified = newVerifiedAccount();
+
+        assertThat(notifications.deliver(pendingId, AccountActionTokenPurpose.EMAIL_VERIFICATION.name(), Instant.now())
+                .sent()).isTrue();
+        assertThat(emails.sent(pending)).hasSize(1);
+        // 이미 확인된 계정의 가입 메일 요청은 보내지 않는다. 같은 요청을 다시 불러도 호출자가 중복을 거르는 것이 계약이다.
+        assertThat(notifications.deliver(accountIdOf(verified), AccountActionTokenPurpose.EMAIL_VERIFICATION.name(),
+                Instant.now()).outcome()).isEqualTo("skipped");
+        assertThat(emails.sent(verified)).isEmpty();
+        assertThatThrownBy(() -> notifications.deliver(UUID.randomUUID(),
+                AccountActionTokenPurpose.EMAIL_VERIFICATION.name(), Instant.now()))
+                .as("없는 계정은 재시도해도 같은 결과라 IllegalArgumentException").isInstanceOf(IllegalArgumentException.class);
     }
 
     private Instant startAt() {

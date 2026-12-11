@@ -91,6 +91,8 @@ services:
   application-2:
     <<: *atlas-jvm
     profiles: ["observability"]
+    ports:
+      - "127.0.0.1:${EV_APP2_PORT:-28182}:8080"
     environment:
       <<: *atlas-jvm-env
       ATLAS_NOTIFICATION_RELAY_ENABLED: ${EV_RELAY_ENABLED:-true}

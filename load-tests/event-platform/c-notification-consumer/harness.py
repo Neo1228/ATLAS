@@ -11,6 +11,12 @@
   watch <초> <out.csv>                1초마다 group lag 와 배정되지 않은 partition 수를 적는다
   group                              두 group 의 describe 를 출력한다
   toxic add <지연ms>|remove           SMTP 응답 지연(Toxiproxy, 서버 -> 클라이언트)을 건다/푼다
+  probe <초> <rps> [경로]             앱 JVM 2대에 GET 을 번갈아 보내 지연과 오류 수를 출력한다(기본 /api/products)
+  prom <start_ms> <end_ms> <식>        Prometheus 구간 질의의 평균, 최대, 마지막 값을 출력한다
+  offsets <topic>                    partition 별 log end offset 을 JSON 으로 출력한다
+  replay <원본topic> <before.json|-> <횟수> <대상topic> [포함문자열]  before 이후(없으면 처음부터)의 record 를 대상 topic 으로 횟수만큼 다시 발행한다
+  mailto <주소>                       Mailpit 이 그 주소로 받은 메일 수
+  analyze <lag.csv> <event_ms> <members>  event 뒤 처음으로 미배정 0, member 수 일치가 된 시각까지(재분배 시간), lag 최대와 lag 0 시각
 원자료(csv, json)는 저장소 밖(ATLAS_EVIDENCE_CACHE)에 둔다. 결론은 건수이고 시간 값은 맥락이다.
 """
 import csv
@@ -21,6 +27,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 
@@ -197,8 +204,109 @@ def cmd_toxic(tag, action, latency="0"):
                 raise
 
 
+def partition_offsets(tag, topic):
+    text = compose(tag, "exec", "-T", "kafka-1", "/opt/kafka/bin/kafka-get-offsets.sh",
+                   "--bootstrap-server", "kafka-1:9092", "--topic", topic, "--time", "-1")
+    result = {}
+    for line in text.splitlines():
+        parts = line.split(":")
+        if len(parts) == 3 and parts[1].isdigit():
+            result[int(parts[1])] = int(parts[2])
+    return result
+
+
+def cmd_offsets(tag, topic):
+    print(json.dumps(partition_offsets(tag, topic)))
+
+
+def cmd_replay(tag, topic, before_path, times, target, contains=""):
+    before = {} if before_path == "-" else {int(k): v for k, v in json.load(open(before_path)).items()}
+    end = partition_offsets(tag, topic)
+    lines = []
+    for partition, finish in sorted(end.items()):
+        start = before.get(partition, 0)
+        if finish <= start:
+            continue
+        text = compose(tag, "exec", "-T", "kafka-1", "/opt/kafka/bin/kafka-console-consumer.sh",
+                       "--bootstrap-server", "kafka-1:9092", "--topic", topic, "--partition", str(partition),
+                       "--offset", str(start), "--max-messages", str(finish - start), "--timeout-ms", "15000",
+                       "--property", "print.key=true", "--property", "key.separator=|")
+        lines += [line for line in text.splitlines() if "|" in line and contains in line]
+    payload = "\n".join(lines) + "\n"
+    for _ in range(int(times)):
+        run(["bash", STACK, "compose", tag, "exec", "-T", "kafka-1", "/opt/kafka/bin/kafka-console-producer.sh",
+             "--bootstrap-server", "kafka-1:9092", "--topic", target, "--property", "parse.key=true",
+             "--property", "key.separator=|"], stdin=payload)
+    print(json.dumps({"replayed_records": len(lines), "times": int(times), "target": target}))
+
+
+def cmd_mailto(tag, address):
+    query = urllib.parse.urlencode({"query": f"to:{address}"})
+    print(http("GET", f"{MAILPIT}/api/v1/search?{query}").get("messages_count", 0))
+
+
+def cmd_probe(tag, seconds, rps, path="/api/products"):
+    ports = [os.environ.get("EV_APP_PORT", "28180"), os.environ.get("EV_APP2_PORT", "28182")]
+    latencies, errors, sent = [], 0, 0
+    end = time.time() + float(seconds)
+    interval = 1.0 / float(rps)
+    next_at = time.time()
+    while time.time() < end:
+        port = ports[sent % len(ports)]
+        started = time.perf_counter()
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=10).read()
+            latencies.append((time.perf_counter() - started) * 1000)
+        except Exception:  # noqa: BLE001 - 오류는 건수로 센다
+            errors += 1
+        sent += 1
+        next_at += interval
+        time.sleep(max(0, next_at - time.time()))
+    print(json.dumps({"sent": sent, "errors": errors, "ms": {"p50": percentile(latencies, 0.5),
+                      "p95": percentile(latencies, 0.95), "p99": percentile(latencies, 0.99),
+                      "max": max(latencies) if latencies else None}}))
+
+
+def cmd_prom(tag, start_ms, end_ms, expr):
+    port = os.environ.get("EV_PROM_PORT", "29090")
+    query = urllib.parse.urlencode({"query": expr, "start": int(start_ms) / 1000, "end": int(end_ms) / 1000, "step": 5})
+    data = http("GET", f"http://127.0.0.1:{port}/api/v1/query_range?{query}")
+    out = []
+    for series in data["data"]["result"]:
+        values = [float(point[1]) for point in series["values"] if point[1] != "NaN"]
+        if values:
+            out.append({"metric": series["metric"], "mean": statistics.fmean(values), "max": max(values),
+                        "last": values[-1]})
+    print(json.dumps(out, indent=1))
+
+
+def cmd_analyze(tag, csv_path, event_ms, members):
+    event_ms, members = int(event_ms), int(members)
+    rows = [row for row in csv.DictReader(open(csv_path))]
+    out = {}
+    for group in GROUPS:
+        samples = [(int(r["epoch_ms"]), int(r["total_lag"]), int(r["unassigned_partitions"]), int(r["members"]))
+                   for r in rows if r["group"] == group]
+        after = [s_ for s_ in samples if s_[0] >= event_ms]
+        saw_disruption = False
+        recovered = None
+        for ts, lag, unassigned, count in after:
+            if unassigned > 0 or count != members:
+                saw_disruption = True
+            if saw_disruption and unassigned == 0 and count == members:
+                recovered = (ts - event_ms) / 1000
+                break
+        peak_ts, peak_lag = max(((ts, lag) for ts, lag, _, _ in samples), key=lambda x: x[1], default=(None, 0))
+        zero_ts = next((ts for ts, lag, _, _ in samples if peak_ts and ts > peak_ts and lag == 0), None)
+        out[group] = {"reassign_seconds_after_event": recovered, "peak_lag": peak_lag,
+                      "peak_at_s_after_event": None if peak_ts is None else (peak_ts - event_ms) / 1000,
+                      "lag_zero_s_after_event": None if zero_ts is None else (zero_ts - event_ms) / 1000}
+    print(json.dumps(out, indent=1))
+
+
 COMMANDS = {"seed": cmd_seed, "reset": cmd_reset, "load": cmd_load, "wait": cmd_wait, "report": cmd_report,
-            "watch": cmd_watch, "group": cmd_group, "toxic": cmd_toxic}
+            "watch": cmd_watch, "group": cmd_group, "toxic": cmd_toxic, "probe": cmd_probe, "prom": cmd_prom,
+            "analyze": cmd_analyze, "offsets": cmd_offsets, "replay": cmd_replay, "mailto": cmd_mailto}
 
 if __name__ == "__main__":
     if len(sys.argv) < 3 or sys.argv[2] not in COMMANDS:
