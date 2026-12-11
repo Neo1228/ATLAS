@@ -27,11 +27,14 @@
    - 대사: relay가 판매자별 (항목 수, 부호 있는 금액 합, 항목 hash xor) 구간 값을 같은 key로 항목 뒤에 발행, 투영이 같은 구간을 계산해 비교
    - coverage audit: 원장 항목마다 이벤트 존재 여부 대조(트리거 누락 탐지)
    - 켜는 절차: `docs/operations-guide.md` "정산 조회 투영" 절
-3. **새 Gradle 모듈 `atlas-settlement-projection`**
-   - 이유: 별도 JVM + 별도 PostgreSQL은 원본 DB를 읽지 않는 C1 데이터 소유권 분리가 성립하는 경우(ADR-0163 필요 조건). 투영 표는 이벤트로만 채우는 파생 데이터이며 원본과 transaction 공유 0건
-   - 선례: `atlas-inventory-location`(독립 runtime, 별도 DB, 서비스 토큰 필터)
-   - 변경: `settings.gradle`, `config/module-table-ownership.txt`(scope `projection`, `settlement_projection_*`), `ModularDataOwnershipTest`의 scope 매핑
-   - 의존: 다른 atlas 모듈 main 의존 0건(계층 경계 시험이 강제), 원본과의 계약은 topic JSON 한 가지
+3. **별도 Gradle 모듈 없이 `atlas-settlement` 안에 두고, 별도 JVM·DB는 역할 설정으로 유지**
+   - 이유: 결정 1이 기본 경로 미도입이라 별도 모듈로 둘 소유권 근거 약화. 별도 JVM + 별도 PostgreSQL 요구(원본 DB를 읽지 않는 C1 분리, ADR-0163 필요 조건)는 같은 `atlas-application` 이미지를 역할 설정으로 띄워 충족
+   - 역할 설정: `atlas.settlement.projection.enabled=true`(HTTP 조회 API `/api/internal/settlement-projection`과 Kafka consumer만 켬, 기본 `false`), `atlas.scheduling.enabled=false`(`@Scheduled` worker 전체 끔), 앱 DB는 기동용으로 연결 2개
+   - 투영 PostgreSQL: `SettlementProjectionConfiguration`이 DataSource를 bean으로 만들지 않고 직접 들고 있음(앱 DB 자동구성 유지), 별도 Flyway 이력 위치 `db/settlement-projection`(V1)
+   - 선례: ADR-0169의 별도 consumer JVM(`atlas.notification.consumer.enabled`)과 같은 앱 이미지 역할 분리
+   - 계층 배치: 서비스·저장소·DTO는 `atlas-settlement`(`SettlementProjectionService`와 `service.impl`), HTTP는 `atlas-application`의 `SettlementProjectionController`, Kafka 파싱과 metric은 `SettlementEntryEventConsumer`
+   - 변경: `settings.gradle`(모듈 제거), `config/module-table-ownership.txt`(scope `projection` 유지, 소유 모듈 `settlement`), `ModularDataOwnershipTest`(scope를 migration 위치와 저장소 파일로 판정)
+   - 값 계약: topic JSON은 `SettlementEntryEventResponse`(sealed)를 relay와 consumer가 같이 사용
 4. **topic 계약 `schemaVersion` 1**: 항목(`kind` = ENTRY)과 대사(`kind` = CHECKSUM). 소비자는 모르는 버전과 종류에서 멈춤. producer 필드 집합은 `SettlementEntryEventPayloadContractTest`, 소비자 해석은 `SettlementEntryEventConsumerTest`
 
 ## 측정 요약 (EXP-189)

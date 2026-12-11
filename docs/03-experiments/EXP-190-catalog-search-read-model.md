@@ -19,7 +19,7 @@
 ### 사전 등록 시점에 알고 있던 것
 
 - 위 기존 EXP 3건의 SQL 단위 지연과 `searchPublic`의 구조. 이 실험의 어떤 후보도 실행 0건
-- 구현 완료 항목: 상품 변경 outbox(V43), relay, indexer 모듈(`atlas-catalog-search`), 검색 저장소 후보 2종의 Repository 코드와 통합 테스트(version-gated upsert, Kafka 소비 중복·역전 수렴)
+- 구현 완료 항목: 상품 변경 outbox(V43), relay, indexer(측정 당시 별도 Boot 모듈 `atlas-catalog-search`, 이후 `atlas-catalog` 안으로 합침), 검색 저장소 후보 2종의 Repository 코드와 통합 테스트(version-gated upsert, Kafka 소비 중복·역전 수렴)
 - 구현 중 발견한 결함 1건: 신규 `product.version` 열 추가 뒤 `ProductRepository`의 native 쿼리 열 목록 누락으로 `CatalogIntegrationTest` 7건 실패. 열 목록에 `version` 추가로 수정(커밋 `c7d915b4`)
 - 호스트: Colima VM 12.6 GiB 메모리, 10 vCPU(다른 에이전트와 공유, 측정 잠금으로 직렬화)
 
@@ -42,7 +42,7 @@
 | 기호 | 후보 | 구성 | 같은 데이터를 두는 곳 |
 |---|---|---|---|
 | A | 현행 PostgreSQL 검색 | 앱 JVM이 쓰기 DB `product`를 `searchPublic`으로 검색 | 쓰기 DB |
-| B | 별도 PostgreSQL 투영 | indexer JVM(`atlas-catalog-search`, 힙 512 MiB)이 Kafka를 읽어 별도 PostgreSQL `product_search`를 갱신·검색. 쿼리는 `searchPublic`을 투영 table에 옮긴 것이고 n-gram 함수는 V14 사본 | 별도 PostgreSQL 18.6 |
+| B | 별도 PostgreSQL 투영 | indexer JVM(측정 당시 별도 Boot 모듈 `atlas-catalog-search`, 힙 512 MiB)이 Kafka를 읽어 별도 PostgreSQL `product_search`를 갱신·검색. 쿼리는 `searchPublic`을 투영 table에 옮긴 것이고 n-gram 함수는 V14 사본 | 별도 PostgreSQL 18.6 |
 | C | OpenSearch 2.19.1 한 노드 | 별도 indexer JVM이 같은 topic을 다른 consumer group으로 읽어 OpenSearch에 색인·검색. 힙 1 GiB, 샤드 1, 복제 0. version-gated upsert는 외부 version(`version_type=external`) | OpenSearch |
 
 - PostgreSQL read replica: 후보에서 제외, 별도 PostgreSQL 투영(B)이 대체
@@ -61,7 +61,7 @@
 | H3. 색인 lag p99가 5초 이하(쓰기 50건/s, 검색 500건/s 동시) | B 또는 C가 lag p99 > 5 s. lag은 outbox 행의 `occurred_at`부터 저장소 upsert 반환까지 |
 | H4. 중복과 순서 역전 뒤 최종 상태가 원본과 일치 | 주입 후 원본 대비 어긋난 상품 1건 이상(B, C 각각, version/status/onlineAvailable 비교) |
 | H5. 장애 뒤 회복 | indexer 60초 중지, broker 1대 60초 중지, burst 3배 60초 각각에서 재개·복구 뒤 consumer group lag 0까지 120초 초과, 또는 어긋난 상품 1건 이상 |
-| H6. 이벤트 로그 replay가 원본 전체 스캔보다 빠름 | replay(72시간 안, topic에 30만 건) 소요 ≥ 전체 스캔(`POST /internal/reindex/scan`) 소요(B, C 각각) |
+| H6. 이벤트 로그 replay가 원본 전체 스캔보다 빠름 | replay(72시간 안, topic에 30만 건) 소요 ≥ 전체 스캔(재색인 트리거, 측정 당시 `POST /internal/reindex/scan`) 소요(B, C 각각) |
 
 ### 판정 규칙
 
@@ -303,14 +303,16 @@
 
 1. 환경: `source load-tests/event-platform/b-catalog-read-model/env.sh <tag>`(체크아웃은 `$HOME` 아래), `S up <tag> <commit>`
 2. 데이터: `product-search-relevance.sql`과 `product-search-scale.sql`을 한 psql 세션(`-v n=300000`)으로 실행, `VACUUM ANALYZE`
-3. 색인: `POST indexer:8100/internal/reindex/scan`(B, C)
+3. 색인: `POST indexer-pg:8080/api/internal/read-model/products/reindex`(B, C는 `indexer-os`, 헤더 `X-Atlas-Service-Token`). 측정 당시 경로는 `POST indexer:8100/internal/reindex/scan`
 4. hot set: `k6/write.js`(`MODE=seed`), 검색: `catalog-search/mix.js`, 쓰기: `k6/write.js`(`MODE=run`)
 5. 장애·정합: `inject.py`(역전, 중복), `consistency.py`, 서비스 중지는 `docker compose stop`
 6. 삭제 파일은 없고 원자료는 저장소 밖 임시 디렉터리에 보관
 
 ## 검증 상태
 
-- ✓ 구현: outbox(V43), relay, indexer 모듈, 후보 B와 C의 저장소 구현, 통합 테스트 8건 통과
+- 구조 변경: 측정은 별도 Boot 모듈로 했고 이후 `atlas-catalog` 안으로 합침. 합친 구성의 시간 값은 이 문서에 없고, 정합성 시험은 같은 불변식으로 이동
+
+- ✓ 구현: outbox(V43), relay, indexer, 후보 B와 C의 저장소 구현, 통합 테스트 8건 통과
 - ✓ 정합(H4)과 broker 중지 회복: 중복 500건, 역전 12,980건, broker 55.6초 중지 뒤 두 저장소 어긋남 0
 - ✓ H1: 검색 동시 부하에서 A의 쓰기 p95 4.3~4.7 s(쓰기만 25.5 ms)
 - ✗ H2: 세 후보 모두 p95 100 ms 초과(최선 C 149.3 ms), 2차 창 run 시작 load1은 12.30~26.60으로 8 미만 기준 미충족(외부 간섭은 없고 자체 스택 부하)

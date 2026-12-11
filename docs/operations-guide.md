@@ -1215,6 +1215,13 @@ payload는 `schemaVersion`으로 버전을 관리
 | `checksum-interval` | `PT30S` | 판매자별 대사 값 발행 간격 |
 | `audit-interval`, `audit-margin`, `audit-overlap` | `PT1M`, `PT60S`, `PT5M` | 원장 대 이벤트 로그 coverage audit |
 
+- 투영 JVM: 원본 앱과 같은 `atlas-application` 이미지를 역할 설정으로 띄움(별도 모듈 없음)
+  - `atlas.settlement.projection.enabled=true`: 조회 API `/api/internal/settlement-projection/sellers/{id}/balance`, `period`와 Kafka consumer만 켬(기본 `false`)
+  - `atlas.scheduling.enabled=false`: `@Scheduled` worker 전체를 끔
+  - 투영 DB: `atlas.settlement.projection.datasource.url`, `username`, `password`(별도 PostgreSQL), schema는 `db/settlement-projection` Flyway 이력
+  - 앱 DB(`ATLAS_DB_URL`)도 기동에 필요하고 연결은 `ATLAS_DB_POOL_MAX=2`로 줄임
+  - 조회 API는 `atlas.settlement.projection.service-token`(32자 이상)을 `X-Atlas-Service-Token` 헤더로 요구
+  - consumer: `atlas.settlement.projection.consumer.bootstrap-servers`, `topic`, `group-id`, `concurrency`, `max-poll-records`
 - 켜는 순서
   - 투영 JVM과 투영 DB 기동, topic 생성
   - 원본 앱에 `enabled=true` 설정

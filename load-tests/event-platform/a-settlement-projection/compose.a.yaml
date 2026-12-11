@@ -1,7 +1,6 @@
 # 시나리오 A(정산 조회 투영) 실스택 오버레이(#1249, #1250). load-tests/event-platform/compose.kafka.yaml 과 함께 쓴다.
 #
 #   EV_COMPOSE_FILES=load-tests/event-platform/compose.kafka.yaml:load-tests/event-platform/a-settlement-projection/compose.a.yaml \
-#   EV_PROJECTION_JAR=$PWD/atlas-settlement-projection/build/libs/atlas-settlement-projection.jar \
 #   EV_PROFILES=loadtest bash load-tests/evidence/stack.sh up eva <commit>
 #
 # 구성: 원본 앱 JVM 1대(+ 원본 PostgreSQL, compose.yaml 의 application/postgres), Kafka 3 broker, 투영 JVM 2대, 투영 전용
@@ -10,24 +9,40 @@ x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
 
+# 투영 JVM은 원본 앱과 같은 이미지(atlas-application)이고 역할만 환경 변수로 나눈다(ADR-0167): HTTP(조회 API)와 Kafka consumer만 켜고
+# @Scheduled worker 전체는 끈다. 앱 DB(ATLAS_DB_URL)는 기동에 필요한 원본 PostgreSQL을 가리키고 연결은 2개로 줄이며, 투영 데이터는 전부
+# projection-postgres(별도 PostgreSQL)에만 쓴다. 메트릭은 관측 profile의 관리 포트(8081)에서 읽는다.
 x-projection: &projection
   <<: *label
-  image: eclipse-temurin:25-jre
-  command: ["java", "-XX:+UseG1GC", "-Xmx512m", "-jar", "/app/atlas-settlement-projection.jar"]
+  image: ${ATLAS_APP_IMAGE:?run through stack.sh}
+  pull_policy: never
   environment: &projection-env
-    SETTLEMENT_PROJECTION_PORT: 8095
-    SETTLEMENT_PROJECTION_DB_URL: jdbc:postgresql://projection-postgres:5432/atlas_settlement_projection
-    SETTLEMENT_PROJECTION_DB_USER: atlas_projection
-    SETTLEMENT_PROJECTION_DB_PASSWORD: projection-local-only
-    SETTLEMENT_PROJECTION_SERVICE_TOKEN: eva-local-service-token-0123456789abcdef
-    SETTLEMENT_PROJECTION_KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
-    SETTLEMENT_PROJECTION_TOPIC: atlas.settlement.ledger-entries
-    SETTLEMENT_PROJECTION_GROUP: atlas-settlement-projection
-    SETTLEMENT_PROJECTION_CONCURRENCY: 6
-    SETTLEMENT_PROJECTION_MAX_POLL_RECORDS: 500
-  volumes:
-    - ${EV_PROJECTION_JAR:?set EV_PROJECTION_JAR to the built jar}:/app/atlas-settlement-projection.jar:ro
+    SPRING_PROFILES_ACTIVE: observability
+    ATLAS_SERVER_ADDRESS: 0.0.0.0
+    MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+    JAVA_TOOL_OPTIONS: -XX:+UseG1GC -Xmx512m
+    ATLAS_DB_URL: jdbc:postgresql://postgres:5432/atlas
+    ATLAS_DB_USER: atlas
+    ATLAS_DB_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
+    ATLAS_DB_POOL_MAX: 2
+    ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
+    ATLAS_PAYMENT_PROVIDER: disabled
+    PAYPAL_CLIENT_ID: disabled
+    PAYPAL_CLIENT_SECRET: disabled
+    ATLAS_SCHEDULING_ENABLED: "false"
+    ATLAS_LOAD_SHEDDING_ENABLED: "false"
+    ATLAS_SETTLEMENT_PROJECTION_ENABLED: "true"
+    ATLAS_SETTLEMENT_PROJECTION_DB_URL: jdbc:postgresql://projection-postgres:5432/atlas_settlement_projection
+    ATLAS_SETTLEMENT_PROJECTION_DB_USER: atlas_projection
+    ATLAS_SETTLEMENT_PROJECTION_DB_PASSWORD: projection-local-only
+    ATLAS_SETTLEMENT_PROJECTION_SERVICE_TOKEN: eva-local-service-token-0123456789abcdef
+    ATLAS_SETTLEMENT_PROJECTION_KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    ATLAS_SETTLEMENT_PROJECTION_TOPIC: atlas.settlement.ledger-entries
+    ATLAS_SETTLEMENT_PROJECTION_GROUP: atlas-settlement-projection
+    ATLAS_SETTLEMENT_PROJECTION_CONCURRENCY: 6
+    ATLAS_SETTLEMENT_PROJECTION_MAX_POLL_RECORDS: 500
   depends_on:
+    postgres: {condition: service_healthy}
     projection-postgres: {condition: service_healthy}
     topic-init: {condition: service_completed_successfully}
   restart: unless-stopped
@@ -67,12 +82,12 @@ services:
   projection-1:
     <<: *projection
     ports:
-      - "127.0.0.1:${EV_PROJECTION_1_PORT:-28195}:8095"
+      - "127.0.0.1:${EV_PROJECTION_1_PORT:-28195}:8080"
 
   projection-2:
     <<: *projection
     ports:
-      - "127.0.0.1:${EV_PROJECTION_2_PORT:-28196}:8095"
+      - "127.0.0.1:${EV_PROJECTION_2_PORT:-28196}:8080"
 
   # 원본 앱: relay 켬(트리거는 e2e.sh enable 이 켠다). 원본 앱 JVM 은 relay 와 대사 값 발행만 맡는다.
   application:

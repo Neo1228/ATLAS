@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # EXP-189 실스택 하네스(원본 앱 + 원본 PG + Kafka 3 broker + 투영 JVM 2대 + 투영 PG). stack.sh 로 띄운 스택 위에서 쓴다.
 #
-#   TAG=eva COMMIT=<sha> EV_PROJECTION_JAR=... ./e2e.sh up|seed|enable|load|reads|verify|dup|reverse|
+#   TAG=eva COMMIT=<sha> ./e2e.sh up|seed|enable|load|reads|verify|dup|reverse|
 #                                               stop-consumers|start-consumers|stop-broker|start-broker|drain|mark|down
 #
 # 원자료와 시각 기록은 OUT(기본 ~/atlas-eva-out/e2e)에만 둔다. measure-lock.sh 잠금 구간에서만 쓴다.
@@ -15,7 +15,6 @@ TOPIC=atlas.settlement.ledger-entries
 GROUP=atlas-settlement-projection
 export EV_COMPOSE_FILES=${EV_COMPOSE_FILES:-$REPO/load-tests/event-platform/compose.kafka.yaml:$HERE/compose.a.yaml}
 export EV_PROFILES=${EV_PROFILES:-loadtest}
-export EV_PROJECTION_JAR=${EV_PROJECTION_JAR:-$REPO/atlas-settlement-projection/build/libs/atlas-settlement-projection.jar}
 export EV_KAFKA_UI_PORT=${EV_KAFKA_UI_PORT:-28080}
 mkdir -p "$OUT"
 
@@ -48,7 +47,6 @@ drain() {  # relay lag 0 과 group lag 0 이 연속 3회(2초 간격) 나올 때
 
 case "${1:-}" in
   up)
-    ( cd "$REPO" && ./gradlew -q :atlas-settlement-projection:bootJar )
     stack up "$TAG" "${COMMIT:?COMMIT=<sha>}"
     ;;
   seed)  # 원본에 항목 JOURNALS건 x 4 적재 + 투영에 같은 항목을 backfill(COPY)해 두 DB 를 같은 출발점에 둔다

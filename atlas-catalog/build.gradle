@@ -1,6 +1,9 @@
 dependencies {
     implementation project(':atlas-inventory')
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    // 상품 검색 read model(ADR-0168): 별도 PostgreSQL schema 이력(Flyway)과 OpenSearch·upsert의 JSON.
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'tools.jackson.core:jackson-databind'
     compileOnly "org.projectlombok:lombok:${rootProject.ext.lombokVersion}"
     annotationProcessor "org.projectlombok:lombok:${rootProject.ext.lombokVersion}"
 }

@@ -7,7 +7,7 @@ import { check } from 'k6';
 const RATE = Number(__ENV.READ_RATE || 50);
 const DURATION = __ENV.READ_DURATION || '120s';
 const TOKEN = __ENV.PROJECTION_TOKEN || 'eva-local-service-token-0123456789abcdef';
-const BASES = (__ENV.PROJECTION_BASES || 'http://projection-1:8095,http://projection-2:8095').split(',');
+const BASES = (__ENV.PROJECTION_BASES || 'http://projection-1:8080,http://projection-2:8080').split(',');
 
 export const options = {
   scenarios: {
@@ -35,12 +35,12 @@ export default function () {
   const id = sellerId(pick());
   const headers = { headers: { 'X-Atlas-Service-Token': TOKEN } };
   if (__ITER % 2 === 0) {
-    const res = http.get(`${base}/internal/v1/settlement/sellers/${id}/balance`, { ...headers, tags: { kind: 'balance' } });
+    const res = http.get(`${base}/api/internal/settlement-projection/sellers/${id}/balance`, { ...headers, tags: { kind: 'balance' } });
     check(res, { 'balance 200': (r) => r.status === 200 });
   } else {
     const to = new Date();
     const from = new Date(to.getTime() - 30 * 86400000);
-    const res = http.get(`${base}/internal/v1/settlement/sellers/${id}/period?from=${from.toISOString().slice(0, 10)}&to=${to.toISOString().slice(0, 10)}`,
+    const res = http.get(`${base}/api/internal/settlement-projection/sellers/${id}/period?from=${from.toISOString().slice(0, 10)}&to=${to.toISOString().slice(0, 10)}`,
       { ...headers, tags: { kind: 'period' } });
     check(res, { 'period 200': (r) => r.status === 200 });
   }

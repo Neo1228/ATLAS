@@ -18,6 +18,8 @@ import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://application:8080').replace(/\/$/, '');
+// 읽기 모델 JVM(ADR-0168)은 같은 앱 이미지의 /api/read-model/products/search 를 쓴다. 응답 필드는 같다.
+const SEARCH_PATH = __ENV.SEARCH_PATH || '/api/products/search';
 const ARM = __ENV.ARM || 'arm';
 const RATE = Number(__ENV.RATE || 25);
 const DURATION = __ENV.DURATION || '30s';
@@ -72,7 +74,7 @@ function iterationIndex() {
 export default function () {
   const i = iterationIndex();
   const q = QUERIES[i % QUERIES.length];
-  const url = `${BASE_URL}/api/products/search?q=${encodeURIComponent(q)}&limit=${LIMIT}`;
+  const url = `${BASE_URL}${SEARCH_PATH}?q=${encodeURIComponent(q)}&limit=${LIMIT}`;
   const res = http.get(url, {
     headers: { Accept: 'application/json' },
     tags: { name: 'search' },

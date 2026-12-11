@@ -160,7 +160,7 @@ class SettlementEntryEventIntegrationTest {
     @Test
     void sourceChecksumHashFormulaKeepsTheGoldenValueSharedWithTheProjection() {
         Ledger ledger = new Ledger();
-        // atlas-settlement-projection 의 SettlementProjectionIntegrationTest 가 같은 입력으로 같은 값을 단언한다.
+        // atlas-application 의 SettlementProjectionIntegrationTest 가 같은 입력으로 같은 값을 단언한다.
         Long hash = ledger.jdbc.queryForObject("""
                 SELECT hashtextextended('018f0000-0000-7000-8000-000000000001'::uuid::text || ':'
                     || '018f0000-0000-7000-8000-00000000000a'::uuid::text || ':' || 'SELLER_PAYABLE' || ':' || 'CREDIT'
