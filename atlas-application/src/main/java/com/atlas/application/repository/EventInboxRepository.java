@@ -1,6 +1,7 @@
 package com.atlas.application.repository;
 
 import com.atlas.application.model.EventInboxClaim;
+import com.atlas.application.model.EventInboxStatus;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -35,7 +36,7 @@ public class EventInboxRepository {
         if (changed == 1) return EventInboxClaim.CLAIMED;
         List<String> status = jdbc.queryForList(
                 "SELECT status FROM event_inbox WHERE consumer = ? AND event_id = ?", String.class, consumer, eventId);
-        return status.isEmpty() || "DONE".equals(status.getFirst()) ? EventInboxClaim.DUPLICATE
+        return status.isEmpty() || EventInboxStatus.DONE.name().equals(status.getFirst()) ? EventInboxClaim.DUPLICATE
                 : EventInboxClaim.IN_FLIGHT;
     }
 

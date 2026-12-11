@@ -1,5 +1,5 @@
 -- V41(원장 항목 이벤트 outbox)의 되돌리기. Flyway 커뮤니티판에는 자동 undo가 없다.
--- 소유 계정으로 한 트랜잭션에서 실행한다. 원장 항목은 건드리지 않고 트리거, 함수, 이벤트 표 2개만 지운다.
+-- 소유 계정으로 한 트랜잭션에서 실행한다. 원장 항목은 건드리지 않고 트리거, 함수 2개, 이벤트 표 2개만 지운다.
 --
 --   psql -v ON_ERROR_STOP=1 -1 -f scripts/db/rollback/V41__undo_settlement_entry_event_outbox.sql
 --
@@ -10,5 +10,6 @@ DROP TRIGGER IF EXISTS settlement_entry_event_capture ON settlement_entry;
 DROP FUNCTION IF EXISTS record_settlement_entry_event();
 DROP TABLE IF EXISTS settlement_entry_event_cursor;
 DROP TABLE IF EXISTS settlement_entry_event;
+DROP FUNCTION IF EXISTS reject_settlement_entry_event_mutation();
 
 DELETE FROM flyway_schema_history WHERE version = '41';

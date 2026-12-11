@@ -39,10 +39,20 @@ CREATE TABLE settlement_entry_event_cursor (
 );
 
 -- 이벤트 로그는 추가 전용이다(V7 원장, V11 order_inventory_event 와 같은 규칙. 보관·삭제는 ADR-0128 이 보류 중).
+-- 거부 함수는 V7(reject_settlement_ledger_mutation)·V11(reject_append_only_mutation) 것을 빌리지 않고 이 이력 전용으로 둔다.
+-- 빌리면 V7·V11 롤백 스크립트의 DROP FUNCTION 이 이 표의 트리거 의존성 때문에 실패해 앞선 버전 롤백이 막힌다.
+CREATE FUNCTION reject_settlement_entry_event_mutation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    RAISE EXCEPTION 'settlement_entry_event_is_append-only';
+END;
+$$;
+
 CREATE TRIGGER settlement_entry_event_append_only BEFORE DELETE OR UPDATE ON settlement_entry_event
-    FOR EACH ROW EXECUTE FUNCTION reject_settlement_ledger_mutation();
+    FOR EACH ROW EXECUTE FUNCTION reject_settlement_entry_event_mutation();
 CREATE TRIGGER settlement_entry_event_no_truncate BEFORE TRUNCATE ON settlement_entry_event
-    FOR EACH STATEMENT EXECUTE FUNCTION reject_settlement_ledger_mutation();
+    FOR EACH STATEMENT EXECUTE FUNCTION reject_settlement_entry_event_mutation();
 
 CREATE FUNCTION record_settlement_entry_event() RETURNS trigger
     LANGUAGE plpgsql
