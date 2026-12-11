@@ -1,4 +1,4 @@
-# ADR-0168: 상품 검색 read model의 이벤트 동기화 구현과 저장소 후보 판정
+# ADR-0168: 상품 검색 read model 동기화와 저장소 판정
 
 - 상태: 채택(구현은 옵트인 코드로 유지, 검색 저장소 도입은 `✗`, 현행 PostgreSQL 검색 유지는 `✓ 결정(가정)`)
 - 날짜: 2026-12-11
@@ -15,17 +15,17 @@
 ## 결정
 
 1. **상품 변경 이벤트 구현을 옵트인 코드로 유지**
-   - `product.version`(V43, JPA `@Version`)과 outbox `product_change_event`(V43)를 상품 생성·상태·채널 변경 트랜잭션에서 기록
+   - `product.version`(V43, JPA `@Version`)과 outbox `product_change_event`(V43)를 상품 생성, 상태 변경, 채널 변경 트랜잭션에서 기록
    - relay(`ProductChangeEventWorker`)는 `atlas.catalog.change-event-relay.enabled=true`일 때만 동작(기본 꺼짐, ADR-0067과 같은 방식). key는 productId, acks=all, idempotence=true
    - 같은 상품의 밀린 outbox 행은 한 이벤트(최신 상태, 최신 version)로 합쳐 전송. 전송이 실패하면 표시를 롤백해 다시 전송(at-least-once)
-   - 이유: EXP-190에서 중복 500건과 순서 역전 12,980건 주입 뒤 B와 C 모두 원본과 어긋남 0. 이벤트 계약과 version-gated upsert는 저장소 결정과 무관하게 재사용 가능
+   - 이유: EXP-190에서 중복 500건과 순서 역전 12,980건 주입 뒤 B와 C 모두 원본과 어긋남 0. 이벤트 계약과 version-gated upsert는 저장소 결정과 별개로 재사용
 2. **별도 모듈 `atlas-catalog-search`(indexer + 후보 B, C 구현) 유지**
    - 이유: 별도 JVM과 별도 PostgreSQL(read model)이라 atlas-inventory-location 선례처럼 모듈과 `config/module-table-ownership.txt`의 `search` scope를 분리. catalog 모듈에 코드 의존 0건, Kafka 이벤트와 HTTP로만 연결
    - 새 table `product_search`는 이 모듈 migration `V1`, `product_change_event`는 application `V43`, 두 table 모두 manifest에 반영
 3. **검색 저장소 도입 `✗`**: B(별도 PostgreSQL 투영), C(OpenSearch 단일 노드) 모두 기각
    - 근거: 사전 등록 H2(검색 p95 100 ms 이하)를 충족한 후보 0개(가장 좋은 값 C 50건/s p95 1,763.6 ms, 모든 run 호스트 load1 12.78~44.51의 오염 run)
-   - 비용: B는 PostgreSQL 1 + indexer JVM 1 추가, 인덱스 포함 349 MB 이중 저장, 같은 n-gram SQL이라 A와 같은 질의 비용. C는 OpenSearch 1(메모리 1.5 GiB, 힙 1 GiB) + indexer JVM 1 추가, 관련도 규칙이 PostgreSQL 함수와 따로 존재
-4. **현행 PostgreSQL 검색 유지 `✓ 결정(가정)`**: A가 우월하다는 근거가 아니라 대안이 H2를 충족하지 못한 결과. 가정: 현재 검색 peak 500건/s 미만
+   - 비용: B는 PostgreSQL 1 + indexer JVM 1 추가, 인덱스 포함 349 MB 이중 저장, 같은 n-gram SQL이라 A와 같은 질의 비용. C는 OpenSearch 1(메모리 1.5 GiB, 힙 1 GiB) + indexer JVM 1 추가, 관련도 규칙이 PostgreSQL 함수와 별도 정의
+4. **현행 PostgreSQL 검색 유지 `✓ 결정(가정)`**: 근거는 A의 우월성이 아니라 대안의 H2 미충족, 가정: 현재 검색 peak 500건/s 미만
    - 재검토 조건(하나라도 해당): ① 부하가 없는 창(load1 8 이하)에서 같은 300,120건에 A의 검색 p95가 50건/s에서 100 ms 초과 ② 운영 검색 peak가 100건/s 초과 ③ 검색 동시 부하 중 쓰기 API p95가 검색 0건/s 대비 1.5배 초과하며 B 또는 C가 같은 조건에서 쓰기 p95 악화 없이 검색 p95 100 ms 이하 ④ 상품 수가 300만 건 초과
    - 재검토 시 1순위는 C(오류율 0, 50건/s p50 106.9 ms). 이 때 라벨 질의 64건의 상위 5건 일치율을 먼저 측정
 

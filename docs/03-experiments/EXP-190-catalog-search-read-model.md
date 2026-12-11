@@ -141,7 +141,7 @@
 
 ### 검색 지연과 쓰기 경로 영향
 
-쓰기 부하는 모든 run에서 50건/s(hot set 1,000건, 상태·채널 변경). 쓰기만 60초(R0)일 때 쓰기 API p95 76.5 ms, 오류 4/3,000.
+쓰기 부하는 모든 run에서 50건/s(hot set 1,000건, 상태와 채널 변경), 쓰기만 60초(R0)일 때 쓰기 API p95 76.5 ms, 오류 4/3,000
 
 1차 matrix(검색 500건/s 60초, 쓰기 50건/s 동시, A는 load shedding 켠 상태):
 
@@ -182,7 +182,7 @@
 
 ### 정합: 중복, 순서 역전(H4)
 
-방법: 원본, B, C에서 `(product_id, version, status, online_available)`를 덤프해 집합 비교(`consistency.py`).
+방법: 원본, B, C에서 `(product_id, version, status, online_available)`를 덤프해 집합 비교(`consistency.py`)
 
 | 주입 | 건수 | 결과 |
 |---|---|---|
@@ -200,7 +200,7 @@
 | indexer 중지 | 쓰기 50건/s 100초 중 두 indexer 80.4초 중지 후 재개 | 중지 직전 lag B 692건, C 1,260건, 재개 직전 샘플 B 3,736건, C 3,746건. 재개 후 B는 약 32초, C는 약 62초 안에 lag 0(샘플 간격 30초 이상). 정합 어긋남 0(303,120행) |
 | broker 1대 중지 | 쓰기 50건/s 100초 중 `kafka-2`를 약 76초 중지(F4 구간) | 폐기. 이 구간 중 부모 에이전트가 호스트 잠금 순번 조정으로 스택을 내려(`down -v`) 원본 DB가 사라졌고 스크립트가 `service "postgres" is not running` 오류를 반복. 중지, 재개 시각만 남고 lag, 오류, 정합 값은 모두 무효 |
 
-- Kafka UI 캡처: 0건. `capture-url.sh`가 두 URL(consumer-groups, topic partitions)에서 headless Chrome 실패(원인 확정 불가), 이후 스택이 내려가 재시도 0건. consumer group lag는 위 Grafana 패널로 대체
+- Kafka UI 캡처 0건: `capture-url.sh`가 두 URL(consumer-groups, topic partitions)에서 headless Chrome 실패(원인 확정 불가), 이후 스택이 내려가 재시도 0건. consumer group lag는 위 Grafana 패널로 대체
 
 ### 재색인(H6)
 
