@@ -5,13 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.application.config.SettlementEntryEventConfiguration;
 import com.atlas.application.provider.event.SettlementEntryEventBrokerPublisher;
-import com.atlas.application.service.SettlementEntryEventWorker;
 import com.atlas.settlement.dto.response.SettlementEntryEventResponse;
 import com.atlas.settlement.repository.SettlementEntryEventRepository;
 import com.atlas.settlement.service.SettlementEntryEventPublisher;
 import com.atlas.settlement.service.SettlementEntryEventService;
 import com.atlas.settlement.service.impl.SettlementEntryEventServiceImpl;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -30,11 +28,8 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
@@ -85,7 +80,7 @@ class SettlementEntryEventIntegrationTest {
         String topic = TOPIC + ".relay";
 
         try (Relay relay = new Relay(ledger, topic, Duration.ZERO)) {
-            assertThat(relay.worker().relayOnce()).isEqualTo(9);
+            assertThat(relay.relay(relay.publisher)).isEqualTo(9);
             assertThat(relay.service.lagEvents()).as("보낸 뒤 cursor 뒤에 남은 항목").isZero();
             List<ConsumerRecord<String, String>> records = consume(topic, 12);
 
@@ -163,6 +158,17 @@ class SettlementEntryEventIntegrationTest {
     }
 
     @Test
+    void sourceChecksumHashFormulaKeepsTheGoldenValueSharedWithTheProjection() {
+        Ledger ledger = new Ledger();
+        // atlas-settlement-projection 의 SettlementProjectionIntegrationTest 가 같은 입력으로 같은 값을 단언한다.
+        Long hash = ledger.jdbc.queryForObject("""
+                SELECT hashtextextended('018f0000-0000-7000-8000-000000000001'::uuid::text || ':'
+                    || '018f0000-0000-7000-8000-00000000000a'::uuid::text || ':' || 'SELLER_PAYABLE' || ':' || 'CREDIT'
+                    || ':' || 9700::bigint::text, 0)""", Long.class);
+        assertThat(hash).isEqualTo(6_142_108_825_879_956_390L);
+    }
+
+    @Test
     void coverageAuditCountsEntriesWrittenWhileTheTriggerWasOff() {
         Ledger ledger = new Ledger();
         UUID seller = UUID.randomUUID();
@@ -204,7 +210,7 @@ class SettlementEntryEventIntegrationTest {
         return records;
     }
 
-    /** relay 한 벌: producer, publisher, service. worker 는 poll 한 번을 돌려 실패 counter 를 확인할 때만 쓴다. */
+    /** relay 한 벌: producer, publisher, service. */
     private static final class Relay implements AutoCloseable {
         final SettlementEntryEventServiceImpl service;
         final SettlementEntryEventBrokerPublisher publisher;
@@ -225,24 +231,9 @@ class SettlementEntryEventIntegrationTest {
             return service.relay(100, Duration.ofSeconds(30), checksumInterval, target);
         }
 
-        RelayOnce worker() {
-            return new RelayOnce(this);
-        }
-
         @Override
         public void close() {
             producers.destroy();
-        }
-    }
-
-    private record RelayOnce(Relay relay) {
-        int relayOnce() {
-            SettlementEntryEventWorker worker = new SettlementEntryEventWorker(relay.service, relay.publisher,
-                    new SimpleMeterRegistry(), 100, Duration.ofSeconds(30), Duration.ofSeconds(10),
-                    relay.checksumInterval, Duration.ofSeconds(60), Duration.ofMinutes(5));
-            int before = (int) relay.service.lagEvents();
-            worker.poll();
-            return before - (int) relay.service.lagEvents();
         }
     }
 
@@ -250,7 +241,6 @@ class SettlementEntryEventIntegrationTest {
     private static final class Ledger {
         final DataSource dataSource;
         final JdbcTemplate jdbc;
-        final TransactionTemplate tx;
 
         Ledger() {
             String schema = "entry_event_test_" + UUID.randomUUID().toString().replace("-", "");
@@ -263,7 +253,6 @@ class SettlementEntryEventIntegrationTest {
             Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
                     .locations("classpath:db/migration").load().migrate();
             jdbc = new JdbcTemplate(dataSource);
-            tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         }
 
         void enableTrigger() {
@@ -284,13 +273,13 @@ class SettlementEntryEventIntegrationTest {
         }
 
         void insertCapture(UUID seller, long gross, long fee, long reserve) {
-            tx.executeWithoutResult(status -> {
-                try (Connection connection = DataSourceUtils.getConnection(dataSource)) {
-                    insertCapture(connection, seller, gross, fee, reserve);
-                } catch (SQLException exception) {
-                    throw new IllegalStateException(exception);
-                }
-            });
+            try (Connection connection = dataSource.getConnection()) {
+                connection.setAutoCommit(false);
+                insertCapture(connection, seller, gross, fee, reserve);
+                connection.commit();
+            } catch (SQLException exception) {
+                throw new IllegalStateException(exception);
+            }
         }
 
         /** 커밋은 호출자가 한다. 분개 균형 지연 트리거는 커밋 때 검사한다. */

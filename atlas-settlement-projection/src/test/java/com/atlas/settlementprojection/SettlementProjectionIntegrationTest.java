@@ -33,8 +33,8 @@ class SettlementProjectionIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
 
-    /** 원본 쪽 대사 hash 식과 같은 입력의 기대값. atlas-application 의 SettlementEntryEventRepositoryParityTest 가 같은 값을 단언한다. */
-    static final long GOLDEN_ENTRY_HASH = -1_234_567_890_123L;
+    /** 원본 쪽 대사 hash 식과 같은 입력의 기대값. atlas-application 의 SettlementEntryEventIntegrationTest 가 같은 값을 단언한다. */
+    static final long GOLDEN_ENTRY_HASH = 6_142_108_825_879_956_390L;
 
     @Test
     void duplicateDeliveryChangesNothingAndIsCounted() {

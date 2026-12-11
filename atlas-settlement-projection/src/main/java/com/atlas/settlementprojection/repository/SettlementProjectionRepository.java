@@ -136,7 +136,7 @@ public class SettlementProjectionRepository {
                 SELECT ledger_entry_id, seller_id, account_code, entry_side, amount_won, recorded_at, tx_id, event_seq
                 FROM incoming
                 ON CONFLICT (ledger_entry_id) DO NOTHING
-                RETURNING seller_id, account_code, entry_side, amount_won, recorded_at, event_seq
+                RETURNING ledger_entry_id, seller_id, account_code, entry_side, amount_won, recorded_at, event_seq
             ), daily AS (
                 INSERT INTO settlement_projection_daily AS d
                     (seller_id, day, account_code, entry_side, amount_won, entry_count, last_event_seq)
