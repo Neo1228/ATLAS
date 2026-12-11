@@ -1,0 +1,64 @@
+package com.atlas.application.repository;
+
+import com.atlas.application.model.EventInboxClaim;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Kafka 소비자의 중복 제거 inbox(V42 {@code event_inbox}). {@code (consumer, event_id)} 유일 제약이 근거다(ADR-0169).
+ *
+ * <p>청구는 한 문장이다. 행이 없으면 넣고, 있으면 {@code CLAIMED}이면서 임대가 끝난 경우에만 이어받는다. 이미 {@code DONE}이거나
+ * 임대가 살아 있으면 0행이라 호출자가 상태를 읽어 {@link EventInboxClaim}을 정한다. 완료·반납은 청구한 소비자
+ * ({@code claimed_by})일 때만 반영된다.
+ */
+@Repository
+public class EventInboxRepository {
+    private final JdbcTemplate jdbc;
+
+    public EventInboxRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public EventInboxClaim claim(String consumer, String eventId, UUID claimedBy, Duration lease) {
+        int changed = jdbc.update("""
+                INSERT INTO event_inbox (consumer, event_id, claimed_by)
+                VALUES (?, ?, ?)
+                ON CONFLICT (consumer, event_id) DO UPDATE
+                SET claimed_by = EXCLUDED.claimed_by, claimed_at = clock_timestamp(),
+                    attempts = event_inbox.attempts + 1
+                WHERE event_inbox.status = 'CLAIMED'
+                  AND event_inbox.claimed_at < clock_timestamp() - make_interval(secs => ?)
+                """, consumer, eventId, claimedBy, lease.toMillis() / 1000.0);
+        if (changed == 1) return EventInboxClaim.CLAIMED;
+        List<String> status = jdbc.queryForList(
+                "SELECT status FROM event_inbox WHERE consumer = ? AND event_id = ?", String.class, consumer, eventId);
+        return status.isEmpty() || "DONE".equals(status.getFirst()) ? EventInboxClaim.DUPLICATE
+                : EventInboxClaim.IN_FLIGHT;
+    }
+
+    /** 외부 효과가 없는 소비자용. 청구와 완료를 한 문장으로 한다. 이미 있으면 false(중복)다. */
+    public boolean recordDone(String consumer, String eventId, String outcome) {
+        return jdbc.update("""
+                INSERT INTO event_inbox (consumer, event_id, status, outcome, claimed_by, done_at)
+                VALUES (?, ?, 'DONE', ?, ?, clock_timestamp())
+                ON CONFLICT (consumer, event_id) DO NOTHING
+                """, consumer, eventId, outcome, UUID.randomUUID()) == 1;
+    }
+
+    /** 효과가 끝났음을 기록한다. 임대를 잃어 다른 소비자가 이어받았다면 false다(효과는 이미 났다). */
+    public boolean complete(String consumer, String eventId, UUID claimedBy, String outcome) {
+        return jdbc.update("""
+                UPDATE event_inbox SET status = 'DONE', outcome = ?, done_at = clock_timestamp()
+                WHERE consumer = ? AND event_id = ? AND claimed_by = ? AND status = 'CLAIMED'
+                """, outcome, consumer, eventId, claimedBy) == 1;
+    }
+
+    /** 효과가 실패했을 때 청구를 반납해 재시도가 바로 다시 청구하게 한다. */
+    public void release(String consumer, String eventId, UUID claimedBy) {
+        jdbc.update("DELETE FROM event_inbox WHERE consumer = ? AND event_id = ? AND claimed_by = ? AND status = 'CLAIMED'",
+                consumer, eventId, claimedBy);
+    }
+}

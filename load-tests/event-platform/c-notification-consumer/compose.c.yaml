@@ -1,0 +1,139 @@
+# 시나리오 C(#1252, EXP-191) 오버레이: 알림·감사 outbox를 Kafka로 내보내는 앱 JVM 2대와 별도 JVM consumer group 3대.
+# 공통 Kafka(compose.kafka.yaml)와 함께 stack.sh 의 EV_COMPOSE_FILES 오버레이로 붙인다.
+#
+#   EV_COMPOSE_FILES=load-tests/event-platform/compose.kafka.yaml:load-tests/event-platform/c-notification-consumer/compose.c.yaml \
+#   EV_PROFILES=consumer bash load-tests/evidence/stack.sh up c1 <commit>
+#
+# 구성(모두 같은 앱 이미지, 역할만 환경 변수로 나눈다)
+#   application, application-2 : HTTP + relay(outbox/감사 로그 -> Kafka). DB 알림 worker는 꺼서 같은 행을 둘이 가져가지 않는다.
+#   consumer-1..3              : Kafka consumer group(알림, 감사). 수동 commit, inbox 중복 제거, DLQ. relay와 DB worker는 꺼 둔다.
+#   mailpit                    : 실제 SMTP(가짜 stub 아님). 받은 메일 수는 API(EV_MAILPIT_PORT)로 직접 센다.
+#   event-topics               : topic 4개(알림, 감사, 각 DLQ)를 partition 12, RF 3으로 만든다(auto create는 꺼져 있다).
+# 기준선(현행 DB worker) 측정은 EV_PROFILES 에 consumer 를 넣지 않고 EV_RELAY_ENABLED=false EV_DB_WORKER=true 로 띄운다.
+# 모든 컨테이너에 atlasexp 라벨(measure-lock.sh 가 소유자를 찾는다). 호스트 노출 포트는 loopback 전용이다.
+x-label: &label
+  labels:
+    atlasexp: ${EV_TAG:?run through stack.sh}
+
+x-kafka-bootstrap: &bootstrap kafka-1:9092,kafka-2:9092,kafka-3:9092
+
+x-atlas-jvm-env: &atlas-jvm-env
+  SPRING_PROFILES_ACTIVE: observability
+  ATLAS_SERVER_ADDRESS: 0.0.0.0
+  MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+  ATLAS_DB_URL: jdbc:postgresql://postgres:5432/atlas?options=-c%20statement_timeout%3D30000%20-c%20idle_in_transaction_session_timeout%3D60000%20-c%20lock_timeout%3D5000
+  ATLAS_DB_USER: atlas
+  ATLAS_DB_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
+  ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
+  # 모든 run 이 같은 경로를 쓰도록 EV_PROFILES=fault 의 Toxiproxy(smtp -> mailpit)를 거친다. toxic 이 없으면 투명하다.
+  SPRING_MAIL_HOST: ${ATLAS_SMTP_HOST:-mailpit}
+  SPRING_MAIL_PORT: ${ATLAS_SMTP_PORT:-1025}
+  ATLAS_SMTP_CONNECT_TIMEOUT_MS: ${EV_SMTP_TIMEOUT_MS:-3000}
+  ATLAS_SMTP_READ_TIMEOUT_MS: ${EV_SMTP_TIMEOUT_MS:-3000}
+  ATLAS_SMTP_WRITE_TIMEOUT_MS: ${EV_SMTP_TIMEOUT_MS:-3000}
+  ATLAS_PAYMENT_PROVIDER: disabled
+  PAYPAL_CLIENT_ID: disabled
+  PAYPAL_CLIENT_SECRET: disabled
+  ATLAS_NOTIFICATION_BOOTSTRAP_SERVERS: *bootstrap
+  ATLAS_PUBLIC_BASE_URL: http://127.0.0.1:18080
+  # 5개 JVM이 한 호스트를 나눠 쓰므로 heap을 고정한다.
+  JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m
+
+x-atlas-jvm: &atlas-jvm
+  <<: *label
+  image: ${ATLAS_APP_IMAGE:?run through stack.sh}
+  pull_policy: never
+  restart: "no"
+  depends_on:
+    postgres: {condition: service_healthy}
+    mailpit: {condition: service_started}
+    event-topics: {condition: service_completed_successfully}
+
+services:
+  event-topics:
+    <<: *label
+    image: apache/kafka:3.9.1
+    restart: "no"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        for topic in atlas.notification.events atlas.audit.events atlas.notification.events.dlq atlas.audit.events.dlq; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists \
+            --topic "$$topic" --partitions 12 --replication-factor 3
+        done
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+
+  mailpit:
+    <<: *label
+    environment:
+      # 기본 보관 상한 500통이면 큰 run 에서 앞 메일이 지워져 중복 계수가 틀린다. 0은 상한 없음이다.
+      MP_MAX_MESSAGES: "0"
+    ports:
+      - "127.0.0.1:${EV_MAILPIT_PORT:-28025}:8025"
+
+  application:
+    depends_on:
+      event-topics: {condition: service_completed_successfully}
+    environment:
+      ATLAS_NOTIFICATION_BOOTSTRAP_SERVERS: *bootstrap
+      ATLAS_NOTIFICATION_RELAY_ENABLED: ${EV_RELAY_ENABLED:-true}
+      ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED: ${EV_DB_WORKER:-false}
+      ATLAS_ACCOUNT_NOTIFICATION_WORKER_BATCH_SIZE: ${EV_DB_WORKER_BATCH:-500}
+      ATLAS_ACCOUNT_NOTIFICATION_WORKER_POLL_INTERVAL: ${EV_DB_WORKER_POLL:-PT0.1S}
+      ATLAS_SMTP_CONNECT_TIMEOUT_MS: ${EV_SMTP_TIMEOUT_MS:-3000}
+      ATLAS_SMTP_READ_TIMEOUT_MS: ${EV_SMTP_TIMEOUT_MS:-3000}
+      ATLAS_SMTP_WRITE_TIMEOUT_MS: ${EV_SMTP_TIMEOUT_MS:-3000}
+
+  application-2:
+    <<: *atlas-jvm
+    profiles: ["observability"]
+    environment:
+      <<: *atlas-jvm-env
+      ATLAS_NOTIFICATION_RELAY_ENABLED: ${EV_RELAY_ENABLED:-true}
+      ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED: ${EV_DB_WORKER:-false}
+      ATLAS_ACCOUNT_NOTIFICATION_WORKER_BATCH_SIZE: ${EV_DB_WORKER_BATCH:-500}
+      ATLAS_ACCOUNT_NOTIFICATION_WORKER_POLL_INTERVAL: ${EV_DB_WORKER_POLL:-PT0.1S}
+
+  consumer-1: &consumer
+    <<: *atlas-jvm
+    profiles: ["consumer"]
+    environment: &consumer-env
+      <<: *atlas-jvm-env
+      ATLAS_NOTIFICATION_CONSUMER_ENABLED: "true"
+      ATLAS_NOTIFICATION_CONSUMER_CONCURRENCY: ${EV_CONSUMER_CONCURRENCY:-1}
+      ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED: "false"
+    depends_on:
+      postgres: {condition: service_healthy}
+      mailpit: {condition: service_started}
+      event-topics: {condition: service_completed_successfully}
+      application: {condition: service_started}
+
+  consumer-2:
+    <<: *consumer
+  consumer-3:
+    <<: *consumer
+  # 확장 시험(partition 12 까지 consumer 를 늘릴 때) 전용. 기본 구성에서는 띄우지 않는다.
+  consumer-4:
+    <<: *consumer
+    profiles: ["consumer-scale"]
+  consumer-5:
+    <<: *consumer
+    profiles: ["consumer-scale"]
+  consumer-6:
+    <<: *consumer
+    profiles: ["consumer-scale"]
+
+  prometheus:
+    volumes: !override
+      - ./load-tests/event-platform/c-notification-consumer/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - atlas-prometheus-data:/prometheus
+
+  grafana:
+    # 시나리오 C 대시보드(uid atlas-event-c)만 /var/lib/grafana/dashboards 에 둔다. provisioning 은 공통 것을 그대로 쓴다.
+    volumes: !override
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./load-tests/event-platform/c-notification-consumer/grafana:/var/lib/grafana/dashboards:ro

@@ -4,14 +4,17 @@ import com.atlas.account.dto.response.AccountResponse;
 import com.atlas.account.model.AccountActionTokenPurpose;
 import com.atlas.account.model.AccountNotificationOutcome;
 import com.atlas.account.model.AccountNotificationStatus;
+import com.atlas.account.persistence.projection.AccountNotificationRecipient;
 import com.atlas.account.persistence.projection.ClaimedAccountNotification;
 import com.atlas.account.repository.AccountNotificationRepository;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountEmailSender;
+import com.atlas.account.service.AccountNotificationPublisher;
 import com.atlas.account.service.AccountNotificationService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -81,6 +84,59 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
     }
 
     @Override
+    public int relayDue(int limit, AccountNotificationPublisher publisher) {
+        List<ClaimedAccountNotification> claimed = new ArrayList<>();
+        for (int count = 0; count < limit; count++) {
+            ClaimedAccountNotification row = transactions.execute(status -> {
+                Instant now = clock.instant();
+                return notifications.claimNext(UUID.randomUUID(), now, now.plus(leaseDuration)).orElse(null);
+            });
+            if (row == null) break;
+            claimed.add(row);
+        }
+        if (claimed.isEmpty()) return 0;
+        try {
+            publisher.publish(claimed.stream().map(AccountNotificationServiceImpl::toRequest).toList());
+        } catch (RuntimeException failure) {
+            // 전달 여부를 알 수 없는 행은 지우지 않고 backoff로 다시 예약한다. 이미 도착했다면 소비자 inbox가 거른다.
+            claimed.forEach(row -> recordFailure(row, failure));
+            throw failure;
+        }
+        // complete가 false이면 임대가 끝나 다른 relay가 같은 행을 다시 청구한 것이다. 같은 eventId라 중복은 inbox가 거른다.
+        claimed.forEach(row -> notifications.complete(row.accountId(), row.purpose(), row.leaseOwner()));
+        return claimed.size();
+    }
+
+    @Override
+    public AccountResponse.NotificationDelivery deliver(UUID accountId, String purposeName, Instant requestedAt) {
+        AccountActionTokenPurpose purpose;
+        try {
+            purpose = AccountActionTokenPurpose.valueOf(purposeName);
+        } catch (IllegalArgumentException | NullPointerException invalid) {
+            throw new IllegalArgumentException("account notification purpose is invalid");
+        }
+        DeliveryClaim claim = transactions.execute(status -> {
+            AccountNotificationRecipient recipient = notifications.findRecipient(accountId)
+                    .orElseThrow(() -> new IllegalArgumentException("account notification target does not exist"));
+            if (!stillWanted(recipient.active(), recipient.emailVerified(), purpose)) return null;
+            return new DeliveryClaim(recipient.email(), actionTokens.issue(accountId, purpose));
+        });
+        AccountNotificationOutcome outcome = AccountNotificationOutcome.SKIPPED;
+        if (claim != null) {
+            ActionTokenIssuer.send(emailSender, purpose, claim.email(), claim.token());
+            outcome = AccountNotificationOutcome.SENT;
+        }
+        return new AccountResponse.NotificationDelivery(outcome.name().toLowerCase(Locale.ROOT),
+                outcome == AccountNotificationOutcome.SENT, Duration.between(requestedAt, clock.instant()));
+    }
+
+    private static AccountResponse.NotificationRequest toRequest(ClaimedAccountNotification row) {
+        long micros = ChronoUnit.MICROS.between(Instant.EPOCH, row.requestedAt());
+        return new AccountResponse.NotificationRequest(row.accountId() + ":" + row.purpose() + ":" + micros,
+                row.accountId(), row.purpose().name(), row.requestedAt());
+    }
+
+    @Override
     public AccountResponse.NotificationBacklog backlog() {
         Instant now = clock.instant();
         Duration oldest = notifications.oldestPendingRequestedAt()
@@ -108,8 +164,12 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
 
     /** 요청 뒤 계정이 비활성이 됐거나 확인 상태가 바뀌어 메일이 더는 의미 없으면 보내지 않는다. */
     private static boolean stillWanted(ClaimedAccountNotification row) {
-        if (!row.active()) return false;
-        return row.purpose() == AccountActionTokenPurpose.PASSWORD_RESET ? row.emailVerified() : !row.emailVerified();
+        return stillWanted(row.active(), row.emailVerified(), row.purpose());
+    }
+
+    private static boolean stillWanted(boolean active, boolean emailVerified, AccountActionTokenPurpose purpose) {
+        if (!active) return false;
+        return purpose == AccountActionTokenPurpose.PASSWORD_RESET ? emailVerified : !emailVerified;
     }
 
     private AccountNotificationOutcome send(Claim claim) {
@@ -148,6 +208,14 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
             delay = delay.multipliedBy(2);
         }
         return delay.compareTo(maxBackoff) > 0 ? maxBackoff : delay;
+    }
+
+    /** Kafka 경로에서 보낼 메일의 수신 주소와 이번에 발급한 평문 토큰(메모리에만 있다). */
+    private record DeliveryClaim(String email, String token) {
+        @Override
+        public String toString() {
+            return "DeliveryClaim[email=[REDACTED], token=[REDACTED]]";
+        }
     }
 
     /** 청구한 행과, 보낼 경우 이번에 발급한 평문 토큰(메모리에만 있다). */
