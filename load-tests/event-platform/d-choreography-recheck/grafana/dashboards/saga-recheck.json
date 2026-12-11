@@ -125,7 +125,7 @@
      "format": "table",
      "rawQuery": true,
      "editorMode": "code",
-     "rawSql": "SELECT scenario,\n       sum(stuck)::int FILTER (WHERE pattern='a') AS \"(a)\",\n       sum(stuck)::int FILTER (WHERE pattern='c') AS \"(c)\",\n       sum(stuck)::int FILTER (WHERE pattern='d') AS \"(d)\",\n       sum(stuck)::int FILTER (WHERE pattern='c0') AS \"(c0)\",\n       sum(stuck)::int FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
+     "rawSql": "SELECT scenario,\n       sum(stuck) FILTER (WHERE pattern='a') AS \"(a)\",\n       sum(stuck) FILTER (WHERE pattern='c') AS \"(c)\",\n       sum(stuck) FILTER (WHERE pattern='d') AS \"(d)\",\n       sum(stuck) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       sum(stuck) FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
      "datasource": {
       "type": "grafana-postgresql-datasource",
       "uid": "saga-orch"
@@ -178,7 +178,7 @@
      "format": "table",
      "rawQuery": true,
      "editorMode": "code",
-     "rawSql": "SELECT scenario,\n       sum(dup_excess)::int FILTER (WHERE pattern='a') AS \"(a)\",\n       sum(dup_excess)::int FILTER (WHERE pattern='c') AS \"(c)\",\n       sum(dup_excess)::int FILTER (WHERE pattern='d') AS \"(d)\",\n       sum(dup_excess)::int FILTER (WHERE pattern='c0') AS \"(c0)\",\n       sum(dup_excess)::int FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
+     "rawSql": "SELECT scenario,\n       (sum(dup_excess) FILTER (WHERE pattern='a'))::int AS \"(a)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c'))::int AS \"(c)\",\n       (sum(dup_excess) FILTER (WHERE pattern='d'))::int AS \"(d)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c0'))::int AS \"(c0)\",\n       (sum(dup_excess) FILTER (WHERE pattern='d0'))::int AS \"(d0)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
      "datasource": {
       "type": "grafana-postgresql-datasource",
       "uid": "saga-orch"

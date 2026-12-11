@@ -1,7 +1,7 @@
 # EXP-192: choreography 3 broker 서비스 분리 재측정과 saga 결정 재판정
 
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 100/s 12 s, burst 300/s 60 s`, VU `서비스 컨테이너 role당 2 instance, consumer thread 2`, S/P `S2/P2`
-- 상태: ✓ 결정(가정): 단계 1의 20 run과 C1 재판정으로 ADR-0163 결정 4 유지. 나머지 셀(burst, X6, X7r, 대조군 c0·d0)은 `범위 밖 결정` 표에 재검토 조건 기록
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 100/s 12 s, burst 300/s 60 s`, VU `서비스 컨테이너 role당 2 instance, consumer thread 6`, S/P `S2/P2`
+- 상태: ✓ 결정(가정): 단계 1의 20 run, GUI 증거 창의 9 run, C1 재판정으로 ADR-0163 결정 4 유지. 나머지 셀(burst, X6, 대조군 셀 대부분)은 `범위 밖 결정` 표에 재검토 조건 기록
 - 날짜: 2026-12-11
 - 관련:
   - [#1253](https://github.com/Neo1228/ATLAS/issues/1253), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
@@ -32,7 +32,7 @@
 | broker | 1대, replication factor 1, partition 3 | 3대, replication factor 3, min.insync.replicas 2, partition 12([`compose.kafka.yaml`](../../load-tests/event-platform/compose.kafka.yaml)) |
 | 서비스 배치 | 한 runner 컨테이너 안의 process 5개 | 컨테이너 9개(orchestrator, location·payment·ledger·notify 각 2 instance 중 role별 컨테이너) |
 | PostgreSQL | 인스턴스 2개(오케스트레이터, 단계 서비스 4 database 공유) | 인스턴스 5개(orch, loc, pay, led, ntf) |
-| consumer instance | role당 1 process, consumer thread 3 | role당 2 컨테이너, 컨테이너당 consumer thread 2(같은 consumer group) |
+| consumer instance | role당 1 process, consumer thread 3 | role당 2 컨테이너, 컨테이너당 consumer thread 3(`CONSUMERS` 기본값), role당 member 6(같은 consumer group) |
 | partition key | saga id(orderId) 고정, 변형 0건 | orderId 고정(기본)과 메시지마다 임의 key(대조군 `c0`, `d0`) |
 | 부하 | 100 saga/s 12 s | 100 saga/s 12 s와 burst 300 saga/s 60 s |
 | 주입 | X1~X10(process kill, `docker pause`) | X3, X6, X7, X9와 추가 3개(X7r 모든 메시지 지연 재전달, X8b broker 1대 SIGKILL, X11 rebalance 중 consumer kill) |
@@ -49,7 +49,7 @@
 |---|---|
 | 프로필 | S2/P2: 합성 단계 서비스, 실제 Kafka 3 broker와 PostgreSQL 18.6 5개 |
 | rate | peak 100 saga/s 12 s(1,200 saga), burst 300 saga/s 60 s(18,000 saga). #1249 가정: peak 100/s, burst 300/s 60 s, 주문당 단계 3개(재고 예약, 결제 capture, 원장 기록) + notify |
-| VU/thread | orchestrator worker 8(패턴 a), role당 consumer thread 4(2 컨테이너 × 2), 부하 생성기 1 |
+| VU/thread | orchestrator worker 8(패턴 a), role당 consumer thread 6(2 컨테이너 × 3), 부하 생성기 1 |
 | duration | run당 부하 12 s(burst 60 s) + 수렴 대기 최대 120 s(burst 180 s) |
 | dataset | saga는 run마다 reset, 거절률 5%(`md5(saga) % 100 < 5`로 결정적) |
 | 공식 | `T_conv = terminal_ts − 주입 시각`, `K = λ × fanout`(ADR-0160) |
@@ -201,9 +201,9 @@
 
 | ID | 판정 | 근거(건수) |
 |---|---|---|
-| H1 (c) key=orderId X7 불일치 0, stuck 0 | ✓ (X7 한정) | (c) X7 2 run 모두 stuck 0, 불일치 0, 중복 0. X7r(모든 메시지 지연 재전달) 실행 0건이라 X7r 성립 여부는 범위 밖 결정 |
-| H2 (c) 모든 주입에서 중복 효과 0 | ✓ 반증 0건(n<3) | (c) 유효 run 8개(X3 2, X7 2, X9 1, X8b 1, X11 2)에서 중복 0. 예측(반증 예상)과 다름. X6(모든 메시지 2회) 실행 0건이라 notify 중복 경로 미자극 |
-| H3 key 효과(c0 대 c) | 판정 입력 0건 | c0, d0 run 0건 |
+| H1 (c) key=orderId X7, X7r 불일치 0, stuck 0 | ✓ | (c) X7 2 run, X7r 1 run(`112-c-X7r-1`) 모두 stuck 0, 불일치 0 |
+| H2 (c) 모든 주입에서 중복 효과 0 | ✗ | X7r(모든 메시지를 [0, 1.5) s 지연 재전달) 1 run에서 중복 효과 saga 1,144건(전부 `notify`, 완료 saga 1,196건 중). X3, X7, X9, X8b, X11 (c) 11 run(단계 1 8 + 증거 run 3)은 0. 기제는 `notify`에 자연 키가 없고 (c)에 inbox가 없어 지연 재전달된 `ev.ledgered`가 `notify`를 한 번 더 실행하는 것(Jaeger trace에서 `ledger post`, `notify` span 2개씩) |
+| H3 key 효과(c0 대 c, d0 대 d) | (c) 차이 0, (d) 차이 1건(n=1) | X7r: (c) 1,144건 대 (c0) 1,140건으로 key 무관. (d) 0건 대 (d0) 6건: key를 임의로 두면 같은 saga의 메시지가 다른 partition·consumer로 가서 inbox 확인(SELECT)과 삽입 사이를 동시에 통과한 것으로 추정(분리 확인 0건, n=1이라 우연 배제 불가). base, X7의 대조군은 실행 0건 |
 | H4 (d) 모든 주입에서 stuck 0, 중복 0, 불일치 0 | ✗ | X3 1 run에서 120 s 뒤 비종료 520 saga(`007-d-X3-2`, 시작 VM load1 26.3, 종료 시 40.0). 중복 0, 불일치 0. (d)의 나머지 5 run(base, X7, X9, X8b 2)은 0 |
 | H5 (a) 모든 주입에서 stuck 0, 중복 0, 불일치 0 | ✓ (n<3) | (a) 6 run(base 3, X3 2, X9 1) 모두 0 |
 | H6 (c), (d) `T_conv` p95 (a) 대비 +50% 이내 | ✗ | 같은 주입 쌍 비교: X3 `T_conv` p95 최대 (a) 10.4 s, (c) 40.8 s(3.9배), (d) 125.5 s(12.1배); X9 (a) 10.6 s, (c) 21.1 s(2.0배), (d) 26.6 s(2.5배). 모두 1.5배 초과. 오염 구간이지만 모든 쌍이 같은 방향이고 EXP-183(깨끗한 창)의 평시 지연 p95 (a) 0.117 s 대 (c) 2.144 s, (d) 1.809 s와 같은 순서 |
@@ -235,28 +235,63 @@
 | 패턴 | 판정 | 어긋난 셀 |
 |---|---|---|
 | (a) DB 오케스트레이션(기준) | ✓ 결정(가정): n<3 | 0건. 재검토 조건: 셀당 n=3에서 stuck 1건 이상 또는 중복 1건 이상 |
-| (c) choreography(key=orderId) | ✗ | `T_conv` p95가 같은 주입 (a)의 2.0~3.9배(X3, X9). 불변식(stuck, 중복, 불일치) 위반 0건 |
-| (d) outbox+inbox | ✗ | X3 stuck 520(1 run), `T_conv` p95 (a)의 2.5~12.1배 |
+| (c) choreography(key=orderId) | ✗ | X7r 1 run에서 `notify` 중복 1,144건. `T_conv` p95가 같은 주입 (a)의 2.0~3.9배(X3, X9). 그 외 주입의 불변식 위반 0건 |
+| (d) outbox+inbox | ✗ | X3 stuck 520(1 run, 같은 조건 재실행 2 run은 0), `T_conv` p95 (a)의 2.5~12.1배(증거 run X3은 3.5배) |
 
 2. (규칙 3) ADR-0163 결정 4를 바꾸는 조건: (가) (a)의 위반 0건이라 불성립, (나) 대안의 `T_conv` p95가 (a)보다 길어 불성립, (다) 한 경계의 consumer fanout은 1(`@KafkaListener` 0개, Kafka producer 1개)로 불성립. 세 조건 모두 불성립이라 (a) 유지
-3. 가설 "partition key를 orderId로 고정하면 순서 역전이 사라지고 choreography의 stuck·중복이 (a) 수준으로 내려감": 불변식은 (a) 수준(stuck 0, 중복 0, 불일치 0, 보상 불량 0)에 도달해 H1, H2 방향은 지지. 단 EXP-183에서도 (c)의 X7 불일치는 0이었고(자연 키 단계) 이 실험의 대조군(c0, d0) 실행이 0건이라 **key 고정이 원인이라는 인과는 확인 못 함**. 지연은 (a) 대비 +50% 이내 기준을 만족하지 못해 도입 `✗`
+3. 가설 "partition key를 orderId로 고정하면 순서 역전이 사라지고 choreography의 stuck·중복이 (a) 수준으로 내려감": **절반 반증**. X7(첫 메시지 한 번 재전달)은 불변식 위반 0건이라 (a) 수준이지만 X7r(모든 메시지 지연 재전달)에서 (c)는 key를 orderId로 고정해도 `notify` 중복 1,144건(임의 key (c0) 1,140건과 동일). key 고정은 (c)의 중복을 줄이지 못하고, (d)에서만 임의 key가 중복 6건을 만듦(n=1). 지연은 (a) 대비 +50% 이내 기준을 넘어 도입 `✗`
+
+### GUI 증거와 추가 run
+
+- 측정 잠금 보유 구간 22:47~23:02(KST), 시작 VM load1 3.1~13.5, host load1 7.7~20.0. 단계 1 셀과 별개인 추가 run 9건(trace와 `evidence_saga` 적재 켬): 사전 등록 수치에 합산하지 않고 그림 근거와 H2, H3 판정에만 사용
+- 추가 run 값(stuck 0, 불일치 0, `comp_bad` 0, `stock_leak` 0은 9건 공통)
+
+| run | 패턴 | 시나리오 | 중복 효과 | T_conv p95 s | 지연 p95 s |
+|---|---|---|---:|---:|---:|
+| 101 | (c) | X3 | 0 | 13.5 | 13.4 |
+| 102 | (d) | X3 | 0 | 14.8 | 14.6 |
+| 103 | (a) | X3 | 0 | 4.2 | 3.3 |
+| 111 | (c0) | X7r | 1,140 | - | 24.6 |
+| 112 | (c) | X7r | 1,144 | - | 23.3 |
+| 121 | (d0) | X7r | 6 | - | 33.1 |
+| 122 | (d) | X7r | 0 | - | 41.3 |
+| 131 | (c) | X11 | 0 | 9.1 | 22.2 |
+| 141 | (c) | X11 | 0 | 23.7 | 22.7 |
+
+- X3 같은 주입 쌍(깨끗한 편인 창): (c) 13.5 s, (d) 14.8 s는 (a) 4.2 s의 3.2배, 3.5배로 H6 `✗` 유지
+- 화면(모두 실제 도구 화면, `evidence-check.py` 통과, 각 PNG를 열어 확인)
+
+| 질문 | 화면 | sha256 |
+|---|---|---|
+| X7r에서 한 saga의 모든 단계가 재전달되는가 | ![Jaeger (c) X7r](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-jaeger-c-x7r-completed-replayed.png) | `46a1a26e61537a9fa5481810f2cdd3d3b9437afd34e30fafa637dfebadbbaf66` |
+| (c)의 보상 경로(`capture` 거절 → `release`)가 payment kill 뒤 완결되는가 | ![Jaeger (c) X3 보상](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-jaeger-c-x3-compensated.png) | `700ee4eeab0eb1f13ad46dc3de101bde678cc80fd409d2aa46de267b2d1f7fef` |
+| (a)의 같은 보상 경로 | ![Jaeger (a) X3 보상](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-jaeger-a-x3-compensated.png) | `16cb9690eff70ef7a3250a5f31077c6fbbbfe69a1a3105935f062b1a8aa3f560` |
+| X11 중 consumer group lag | ![Kafka UI consumer group](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-kui-consumer-lag-x11.png) | `548900f0ae43e1b4e3891f3dd34000ab503d41b32576f3c2cf0aed6161e08c26` |
+| topic partition 분포(partition 12, replication factor 3, ISR 36/36) | ![Kafka UI topic](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-kui-topic-overview.png) | `55693d6522ee9ebec78a17029fdb3160b4a6d37ac3656c52a178f7ac3198f436` |
+| X11 in-flight saga 시계열 | ![Grafana X11](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-grafana-x11-inflight.png) | `55364465bd9609b5cf92690c2f81aae83c6f08d324f6a23f375a706e19b8aa92` |
+| 시나리오별 중복 효과 초과 건수 | ![Grafana 중복](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-grafana-duplicate-effects.png) | `116c67718ce6e1e048306ce9bd38928ecde7794be8274c586b72043e5276508d` |
+| 시나리오별 stuck | ![Grafana stuck](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-grafana-stuck.png) | `4e8ed6a7674cf19f86d40084d8c701ef2c577a20fb7960162fd9c32077b3709f` |
+| 시나리오별 saga 지연 p95 | ![Grafana 지연](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp192-grafana-saga-latency-p95.png) | `dc692f5bc68535d526fc99fb8e61146ce49202368d428f45ca0b594542555e35` |
+
+- 보는 법: Jaeger X7r trace는 8 span이며 `location reserve`, `payment capture`, `ledger post`, `notify`가 각 2개(재전달 뒤 `notify`가 2번 실행). 보상 trace는 `reserve` → `capture`(거절) → `release` 3 span이 10.7 s 구간에 걸쳐 있고 사이 간격이 payment kill과 재시작 구간. Kafka UI consumer group은 `r141.svc.payment` Members 6, Assigned Partitions 12, Total lag 133(X11 실행 중 캡처). Grafana 막대는 단계 1 유효 20 run과 추가 9 run의 모든 JSON(29 run)을 시나리오별로 합친 값
+- Grafana 패널 시간 창: X11 시계열은 절대 epoch 1767225656~1767225700(쿼리 t=0 기준 -4 s ~ +40 s). 막대 패널은 시간 축 0개
+- Jaeger trace 시계는 호스트 시각(2026-12-11 22:48~22:50 KST)이며 Grafana의 2026-01-01 시각은 쿼리의 합성 기준 시각이며 두 시각의 대응 0건
 
 ### 범위 밖 결정
 
 | 셀 | run 수 | 이유 | 재검토 조건 |
 |---|---:|---|---|
 | burst 300/s 60 s (H7) | 0 / 9 | 측정 잠금 확보 지연으로 단계 1 셀을 우선하고 남은 창 0개 | 연속 25분 이상 호스트 단독 확보 시 `run.py run --scenarios burst` |
-| X6, X7r, c0, d0 (H3) | 0 / 30 | 위 행과 동일. key 인과(H3) 판정 입력 0건 | (c)를 도입 후보로 다시 올릴 때 선행 필수 |
+| X6, X7r n=3, c0, d0 base·X7 (H3) | X7r 4 / 30 | X7r는 증거 창에서 (c), (c0), (d), (d0) 각 1 run만 실행 | (c) 또는 (d)를 도입 후보로 다시 올릴 때 선행 필수. 특히 (d0) 중복 6건의 n=3 재현 |
 | 단계 1 나머지 34 run | 0 / 34 | 위 행과 동일 | (c) 또는 (d)를 후보로 다시 올릴 때 n=3 완성 |
-| (d) X3 stuck 520의 영구 여부 | 0 | `drain_s` 도입 전 run 1건뿐 | `run.py run --patterns d --scenarios X3 --reps 3`에서 `drain_s` 기록 |
-| GUI 증거(Jaeger, Kafka UI, Grafana) | 0 | 같은 이유로 evidence profile 스택을 띄울 창 확보 0건 | 아래 "관측 계획" 3개를 같은 창에서 캡처(`capture-evidence.py`) |
+| (d) X3 stuck 520의 영구 여부 | 0 | `drain_s` 도입 전 run 1건뿐. 이후 같은 조건 2 run(진단 301, 증거 102)은 stuck 0 | `run.py run --patterns d --scenarios X3 --reps 3`에서 `drain_s` 기록 |
 
 ## 검증 상태
 
-- 실행 run: 단계 1 유효 20 run(계획 54), 오염 20, 폐기 3
+- 실행 run: 단계 1 유효 20 run(계획 54), 증거 창 추가 9 run, 오염 표기 단계 1 20/20 및 추가 9 중 VM load1 4 이상 시작 8건, 폐기 3
 - 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 시간 값은 맥락용
 - C1: `coupling-audit.py fk|tx-static|cadence` 재실행 완료, `trace`(PayPal Sandbox e2e)는 실행 0건이라 EXP-183 수집값 인용
-- GUI 증거(Jaeger, Kafka UI, Grafana)는 확보 0건이며 범위 밖 결정 표의 재검토 조건에 기록
+- GUI 증거: Jaeger 3, Kafka UI 2, Grafana 4 화면을 `evidence-check.py` 통과 후 직접 열어 확인하고 `publish.sh 1254`로 게시
 - 하네스(`saga.py`, `d-choreography-recheck/`)는 단일 instance 동작이 EXP-183과 같도록 환경 변수 기본값 유지, EXP-183 재현 run 0건
 
 ## 참고 자료
