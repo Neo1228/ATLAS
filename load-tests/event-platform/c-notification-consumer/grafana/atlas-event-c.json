@@ -1,0 +1,339 @@
+{
+ "uid": "atlas-event-c",
+ "title": "EXP-191 알림·감사 consumer group",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": false,
+ "time": {
+  "from": "now-30m",
+  "to": "now"
+ },
+ "refresh": "5s",
+ "timezone": "Asia/Seoul",
+ "tags": [
+  "exp-191"
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "type": "timeseries",
+   "title": "consumer group lag (건)",
+   "description": "kafka-exporter. 알림 group 과 감사 group 의 partition 합 lag",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~\"atlas-.*-consumer\"})",
+     "legendFormat": "{{consumergroup}}"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "type": "timeseries",
+   "title": "처리량: consumer 결과별 (건/s)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (outcome) (rate(atlas_notification_consumer_outcomes_total[15s]))",
+     "legendFormat": "{{outcome}}"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "type": "timeseries",
+   "title": "relay 발행 (건/s)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (kind) (rate(atlas_notification_relay_published_total[15s]))",
+     "legendFormat": "{{kind}}"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (kind) (rate(atlas_notification_relay_failures_total[15s]))",
+     "legendFormat": "실패 {{kind}}"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "timeseries",
+   "title": "consumer JVM 수와 DLQ 누적",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "count(up{job=\"notification-consumer\"} == 1)",
+     "legendFormat": "consumer JVM"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (topic) (kafka_topic_partition_current_offset{topic=~\".*dlq\"})",
+     "legendFormat": "{{topic}}"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "type": "timeseries",
+   "title": "record 처리 시간 평균 (초)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (consumer) (rate(atlas_notification_consumer_process_seconds_sum[15s])) / sum by (consumer) (rate(atlas_notification_consumer_process_seconds_count[15s]))",
+     "legendFormat": "{{consumer}}"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "timeseries",
+   "title": "DB outbox 대기 행 (현행 worker)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum(atlas_account_notification_pending)",
+     "legendFormat": "pending"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum(atlas_account_notification_failed)",
+     "legendFormat": "failed"
+    }
+   ]
+  }
+ ]
+}

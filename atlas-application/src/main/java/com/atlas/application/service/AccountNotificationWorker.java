@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -25,9 +25,12 @@ import org.springframework.stereotype.Component;
  * <p>{@code atlas.account.notification.outbox.enabled}가 기본값 {@code true}일 때 등록된다. 같은 키가 요청 경로를 outbox
  * 기록으로 바꾸므로, 켜고 끄는 일은 이 키 하나로 한다. {@code false}는 되돌림 스위치다(커밋 뒤 요청 스레드에서 직접
  * 전송). 끄면 남은 대기 행은 그대로 있다가 다시 켤 때 보낸다.
+ *
+ * <p>{@code atlas.account.notification.worker.enabled}는 기본값 {@code true}이고, 대기 행을 Kafka relay가 가져가는 JVM
+ * (ADR-0169)에서만 {@code false}로 둔다. outbox 기록은 그대로이고 이 worker만 빠진다.
  */
 @Component
-@ConditionalOnProperty(name = "atlas.account.notification.outbox.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnExpression("${atlas.account.notification.outbox.enabled:true} and ${atlas.account.notification.worker.enabled:true}")
 public class AccountNotificationWorker {
     private static final String OUTCOMES_METRIC = "atlas.account.notification.outcomes";
     private static final String DELAY_METRIC = "atlas.account.notification.delivery.delay";

@@ -38,6 +38,8 @@ app settlement paypal_balance_report_row
 app settlement paypal_balance_report_run
 app ai assistant_*
 app platform domain_audit_event
+app platform domain_audit_event_relay_cursor
+app platform event_inbox
 app platform reconciliation_finding
 app legacy inventory_reservation
 location inventory-location inventory_location_*

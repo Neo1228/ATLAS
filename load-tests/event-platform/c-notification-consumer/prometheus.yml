@@ -1,0 +1,33 @@
+# 시나리오 C(EXP-191) Prometheus 설정. load-tests/evidence/prometheus.evidence.yml 의 job 에 앱 JVM 2대, consumer JVM,
+# Kafka exporter(consumer group lag)를 더한다. 같은 컨테이너 경로(/etc/prometheus/prometheus.yml)로 덮어쓴다.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: atlas-application
+    metrics_path: /actuator/prometheus
+    scrape_interval: 15s
+    scrape_timeout: 14s
+    static_configs:
+      - targets: ["application:8081", "application-2:8081"]
+
+  - job_name: notification-consumer
+    metrics_path: /actuator/prometheus
+    scrape_interval: 5s
+    scrape_timeout: 4s
+    static_configs:
+      - targets: ["consumer-1:8081", "consumer-2:8081", "consumer-3:8081", "consumer-4:8081", "consumer-5:8081", "consumer-6:8081"]
+
+  - job_name: kafka-exporter
+    scrape_interval: 5s
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]

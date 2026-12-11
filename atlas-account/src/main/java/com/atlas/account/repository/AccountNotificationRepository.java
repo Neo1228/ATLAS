@@ -2,6 +2,7 @@ package com.atlas.account.repository;
 
 import com.atlas.account.model.AccountActionTokenPurpose;
 import com.atlas.account.model.AccountNotificationStatus;
+import com.atlas.account.persistence.projection.AccountNotificationRecipient;
 import com.atlas.account.persistence.projection.ClaimedAccountNotification;
 import com.atlas.account.persistence.projection.AccountNotificationOutboxStats;
 import java.sql.Timestamp;
@@ -81,6 +82,15 @@ public class AccountNotificationRepository {
                 SET available_at = ?, last_failure = ?, lease_owner = NULL
                 WHERE account_id = ? AND purpose = ? AND lease_owner = ?
                 """, Timestamp.from(availableAt), failure, accountId, purpose.name(), leaseOwner) == 1;
+    }
+
+    /** Kafka 경로의 소비 쪽이 읽는 현재 계정 상태. 수신 주소는 로그에 남지 않게 toString에서 가린다. */
+    public Optional<AccountNotificationRecipient> findRecipient(UUID accountId) {
+        return jdbc.query("""
+                SELECT email, status, email_verified_at IS NOT NULL AS email_verified
+                FROM user_account WHERE account_id = ?
+                """, (row, number) -> new AccountNotificationRecipient(row.getString("email"), "ACTIVE".equals(row.getString("status")),
+                row.getBoolean("email_verified")), accountId).stream().findFirst();
     }
 
     public boolean markFailed(UUID accountId, AccountActionTokenPurpose purpose, UUID leaseOwner, String failure) {
