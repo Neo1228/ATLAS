@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +21,7 @@ import java.util.function.BooleanSupplier;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -209,7 +211,7 @@ class NotificationEventKafkaIntegrationTest {
             var partitions = reader.partitionsFor(topic, Duration.ofSeconds(5));
             if (partitions == null || partitions.isEmpty()) return values;
             var assigned = partitions.stream()
-                    .map(info -> new org.apache.kafka.common.TopicPartition(topic, info.partition())).toList();
+                    .map(info -> new TopicPartition(topic, info.partition())).toList();
             reader.assign(assigned);
             reader.seekToBeginning(assigned);
             var ends = reader.endOffsets(assigned);
@@ -271,7 +273,7 @@ class NotificationEventKafkaIntegrationTest {
             if (remaining != null && remaining.getAndDecrement() > 0) {
                 throw new IllegalStateException("injected SMTP 451");
             }
-            sent.computeIfAbsent(email, key -> java.util.Collections.synchronizedList(new ArrayList<>())).add(token);
+            sent.computeIfAbsent(email, key -> Collections.synchronizedList(new ArrayList<>())).add(token);
         }
     }
 }
