@@ -1,0 +1,498 @@
+{
+ "uid": "atlas-b-catalog-read-model",
+ "title": "B 상품 검색 read model (EXP-190)",
+ "schemaVersion": 41,
+ "version": 1,
+ "editable": true,
+ "time": {
+  "from": "now-30m",
+  "to": "now"
+ },
+ "refresh": "",
+ "tags": [
+  "exp-190"
+ ],
+ "panels": [
+  {
+   "id": 1,
+   "title": "검색 p95 지연(ms), 후보별",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le, job) (rate(http_server_requests_seconds_bucket{uri=\"/api/products/search\"}[30s]))) * 1000",
+     "legendFormat": "{{job}}",
+     "range": true
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "검색 처리율(req/s), 후보별",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "reqps",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (job) (rate(http_server_requests_seconds_count{uri=\"/api/products/search\"}[30s]))",
+     "legendFormat": "{{job}}",
+     "range": true
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "색인 lag p99(s): 변경 시각부터 저장소 반영까지",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "histogram_quantile(0.99, sum by (le, job) (rate(catalog_search_index_lag_seconds_bucket[30s])))",
+     "legendFormat": "{{job}}",
+     "range": true
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Kafka consumer group lag(건)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (consumergroup) (kafka_consumergroup_lag{topic=\"atlas.catalog.product-changes\"})",
+     "legendFormat": "{{consumergroup}}",
+     "range": true
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "title": "outbox 미발행 행 수(쓰기 DB)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "atlas_catalog_change_relay_unpublished",
+     "legendFormat": "미발행",
+     "range": true
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "title": "indexer 반영/무시 건수(rate/s)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (job) (rate(catalog_search_index_applied_total[30s]))",
+     "legendFormat": "반영 {{job}}",
+     "range": true
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (job) (rate(catalog_search_index_ignored_total[30s]))",
+     "legendFormat": "무시(중복·낮은 version) {{job}}",
+     "range": true
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "title": "상품 변경 API p95 지연(ms), 쓰기 경로",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"atlas-application\",method=\"PUT\",uri=~\".*/products/.*\"}[30s]))) * 1000",
+     "legendFormat": "{{uri}}",
+     "range": true
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "title": "컨테이너 CPU(core)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 12,
+    "y": 24,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name=~\"atlas-ev-.*-(postgres|search-postgres|opensearch|search-pg|search-os|application)-1\"}[30s]))",
+     "legendFormat": "{{name}}",
+     "range": true
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "title": "컨테이너 메모리 working set",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "interval": "5s",
+   "gridPos": {
+    "x": 0,
+    "y": 32,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (name) (container_memory_working_set_bytes{name=~\"atlas-ev-.*-(postgres|search-postgres|opensearch|search-pg|search-os|application)-1\"})",
+     "legendFormat": "{{name}}",
+     "range": true
+    }
+   ]
+  }
+ ],
+ "templating": {
+  "list": []
+ }
+}
