@@ -110,6 +110,13 @@ def scenario_env(pattern, scenario):
     return env, letter
 
 
+def lock_holder_is_me(tag):
+    """측정 잠금 보유자가 이 tag 인지. 보유자가 바뀐 구간의 run 은 폐기 대상이라 run 시작 전에 확인한다."""
+    root = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+    first = sh('bash', os.path.join(root, '.omp', 'scripts', 'measure-lock.sh'), 'status', check=False).split('\n')[0]
+    return first.startswith(f'held by {tag} ')
+
+
 def run_one(idx, pattern, scenario, rep, args, clock_skew):
     name = f'{idx:03d}-{pattern}-{scenario}-{rep}'
     result_path = os.path.join(RESULTS, name + '.json')
@@ -284,6 +291,9 @@ def cmd_run(args):
         if args.budget_min and time.time() - started > args.budget_min * 60:
             print('budget reached; resume with the same arguments', flush=True)
             return
+        if args.lock_tag and not lock_holder_is_me(args.lock_tag):
+            print(f'lock holder is not {args.lock_tag}; stop before run {idx}', flush=True)
+            return
         run_one(idx, p, s, rep, args, clock_skew)
 
 
@@ -338,6 +348,7 @@ def main():
     run.add_argument('--keep-topics', action='store_true', help='증거 run: Kafka UI 에서 topic 을 보도록 지우지 않는다')
     run.add_argument('--idx-base', type=int, default=0)
     run.add_argument('--gate-wait', type=float, default=30, help='시작 부하 게이트를 기다리는 최대 초. 넘으면 오염 표시 후 실행')
+    run.add_argument('--lock-tag', default='', help='각 run 시작 전에 measure-lock 보유자가 이 tag 인지 확인하고 아니면 중단')
     run.add_argument('--vm-gate', type=float, default=4.0)
     run.add_argument('--host-gate', type=float, default=12.0)
     run.set_defaults(fn=cmd_run)
