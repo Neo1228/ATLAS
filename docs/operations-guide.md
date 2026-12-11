@@ -1219,7 +1219,7 @@ payload는 `schemaVersion`으로 버전을 관리
   - `atlas.settlement.projection.enabled=true`: 조회 API `/api/internal/settlement-projection/sellers/{id}/balance`, `period`와 Kafka consumer만 켬(기본 `false`)
   - `atlas.scheduling.enabled=false`: `@Scheduled` worker 전체를 끔
   - 투영 DB: `atlas.settlement.projection.datasource.url`, `username`, `password`(별도 PostgreSQL), schema는 `db/settlement-projection` Flyway 이력
-  - 앱 DB(`ATLAS_DB_URL`)도 기동에 필요하고 연결은 `ATLAS_DB_POOL_MAX=2`로 줄임
+  - 앱 DB(`ATLAS_DB_URL`)도 기동에 필요하고 연결 수는 `ATLAS_DB_POOL_MAX=2`로 축소
   - 조회 API는 `atlas.settlement.projection.service-token`(32자 이상)을 `X-Atlas-Service-Token` 헤더로 요구
   - consumer: `atlas.settlement.projection.consumer.bootstrap-servers`, `topic`, `group-id`, `concurrency`, `max-poll-records`
 - 켜는 순서
