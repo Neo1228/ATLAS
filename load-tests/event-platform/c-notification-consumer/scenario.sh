@@ -38,6 +38,7 @@ watch_pid=$!
 trap 'kill $watch_pid 2>/dev/null' EXIT
 dlq_before="$($H offsets atlas.notification.events.dlq | python3 -c 'import json,sys; print(sum(json.load(sys.stdin).values()))')"
 $H offsets atlas.notification.events > "$cache/$run.before.json"
+$H offsets atlas.notification.events.dlq > "$cache/$run.dlqbefore.json"
 
 probe_pid=""
 if [[ "$name" == "peak" || "$name" == "baseline" ]]; then
@@ -50,7 +51,8 @@ event_ms=""
 case "$name" in
   burst)
     # peak 30초, 3배 burst 60초, peak 30초. 계정은 이어서 쓴다.
-    ( $H load 200 300 30 1; $H load 600 900 60 6001; $H load 200 300 30 24001 ) > "$cache/$run.load.json" &
+    ( $H load 200 300 30 1; $H load 600 900 60 6001; $H load 200 300 30 42001 ) > "$cache/$run.load.json" &
+    # 계정은 겹치지 않게 1, 6001, 42001 부터 쓴다.
     expected_notif=$((200*30 + 600*60 + 200*30)); expected_audit=$((300*30 + 900*60 + 300*30))
     ;;
   *) $H load "$NOTIF" "$AUDIT" "$SECS" 1 > "$cache/$run.load.json" & ;;
@@ -87,12 +89,19 @@ wait "$load_pid"
 if [[ "$name" == "baseline" ]]; then
   drain="$($H wait 0 0 300)"
 else
-  drain="$($H wait "$expected_notif" "$expected_audit" 300)"
+  drain="$($H wait "$expected_notif" "$expected_audit" "${DRAIN_LIMIT:-300}")"
 fi
 sleep 5
+if [[ "$name" == "provider" ]]; then
+  # 원인(응답 지연)을 푼 뒤 이 run 에서 DLQ 로 간 record 를 원래 topic 으로 되돌리고 다시 drain 을 기다린다.
+  $H replay atlas.notification.events.dlq "$cache/$run.dlqbefore.json" 1 atlas.notification.events > "$cache/$run.dlqreplay.json"
+  drain="$($H wait "$expected_notif" "$expected_audit" 300)"
+  sleep 5
+fi
 t1="$(now_ms)"
 
 extra=""
+[[ "$name" == "provider" ]] && dlq_mid="$($H offsets atlas.notification.events.dlq | python3 -c 'import json,sys; print(sum(json.load(sys.stdin).values()))')"
 dlq_after="$($H offsets atlas.notification.events.dlq | python3 -c 'import json,sys; print(sum(json.load(sys.stdin).values()))')"
 case "$name" in
   poison|provider) extra=",\"dlq_added\":$((dlq_after - dlq_before))" ;;
@@ -122,6 +131,8 @@ analysis="{}"
 if [[ -n "$event_ms" ]]; then
   analysis="$($H analyze "$cache/$run.lag.csv" "$event_ms" "${EXPECT_MEMBERS:-3}")"
   printf '%s' "$analysis" > "$cache/$run.analysis.json"
+  $H rebalance "$event_ms" > "$cache/$run.rebalance.json"
+  echo "$event_ms" > "$cache/$run.event_ms"
 fi
 python3 - "$run" "$start_load1" "$(load1)" "$t0" "$t1" "$expected_notif" "$expected_audit" "$drain" "$extra" "$cache/$run.report.json" "$cache/$run.probe.json" <<'PY'
 import json, os, sys
@@ -134,6 +145,9 @@ out = {"run": run, "load1_start": l0, "load1_end": l1, "start_ms": int(t0), "end
        "inbox": report["inbox_consumer_status_count_extra_attempts"]}
 if extra:
     out.update(json.loads("{" + extra.lstrip(",") + "}"))
+reb = report_path.replace(".report.json", ".rebalance.json")
+if os.path.exists(reb):
+    out["rebalance"] = json.load(open(reb))
 if os.path.exists(probe_path):
     out["probe"] = json.load(open(probe_path))
 print(json.dumps(out))

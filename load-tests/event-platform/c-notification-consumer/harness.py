@@ -60,7 +60,21 @@ def http(method, url, body=None):
     request = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=60) as response:
         text = response.read().decode()
-        return json.loads(text) if text else {}
+        try:
+            return json.loads(text) if text else {}
+        except ValueError:  # Mailpit DELETE 는 평문 "ok" 를 돌려준다
+            return {}
+
+
+def stable_mail_count():
+    """수신이 멈출 때까지(3회 연속 같은 총 수) 기다린 뒤 총 수를 돌려준다. 진행 중 페이지 계수 오류를 막는다."""
+    previous, same = -1, 0
+    while same < 3:
+        total = http("GET", f"{MAILPIT}/api/v1/messages?limit=1").get("total", 0)
+        same = same + 1 if total == previous else 0
+        previous = total
+        time.sleep(2)
+    return previous
 
 
 def mail_messages():
@@ -137,8 +151,16 @@ def cmd_wait(tag, notifications, audits, limit):
                       "audit_done": audit_done}))
 
 
+def offsets_or_empty(tag):
+    try:
+        return {topic: topic_end_offsets(tag, topic) for topic in TOPICS}
+    except SystemExit:  # broker 가 내려가 있는 run(기준선 등)에서도 메일 계수는 한다
+        return {}
+
+
 def cmd_report(tag, expected):
     expected = int(expected)
+    stable_mail_count()
     messages = mail_messages()
     per_recipient = {}
     first_arrival = {}
@@ -164,7 +186,7 @@ def cmd_report(tag, expected):
                              "p99": percentile(delays, 0.99), "max": max(delays) if delays else None,
                              "mean": statistics.fmean(delays) if delays else None},
         "inbox_consumer_status_count_extra_attempts": inbox,
-        "topic_end_offsets": {topic: topic_end_offsets(tag, topic) for topic in TOPICS},
+        "topic_end_offsets": offsets_or_empty(tag),
     }
     print(json.dumps(result, indent=2, default=str))
 
@@ -245,6 +267,27 @@ def cmd_mailto(tag, address):
     print(http("GET", f"{MAILPIT}/api/v1/search?{query}").get("messages_count", 0))
 
 
+def cmd_rebalance(tag, event_ms):
+    """event 뒤 살아 있는 consumer JVM 의 'partitions assigned' 로그 시각(ms 단위)으로 재분배 완료 시각을 구한다."""
+    event = int(event_ms)
+    since = datetime.fromtimestamp(event / 1000 - 1).astimezone().isoformat()
+    names = run(["docker", "ps", "--filter", f"label=atlasexp={tag}", "--filter", "name=consumer-", "--format",
+                 "{{.Names}}"]).split()
+    last, count = None, 0
+    for name in names:
+        text = subprocess.run(["docker", "logs", "--timestamps", "--since", since, name], capture_output=True,
+                              text=True).stdout
+        for line in text.splitlines():
+            if "partitions assigned: [" not in line or "partitions assigned: []" in line:
+                continue
+            stamp = datetime.fromisoformat(line.split(" ", 1)[0][:26] + "+00:00").timestamp() * 1000
+            if stamp >= event:
+                count += 1
+                last = stamp if last is None else max(last, stamp)
+    print(json.dumps({"assigned_lines_after_event": count,
+                      "last_assignment_s_after_event": None if last is None else round((last - event) / 1000, 1)}))
+
+
 def cmd_probe(tag, seconds, rps, path="/api/products"):
     ports = [os.environ.get("EV_APP_PORT", "28180"), os.environ.get("EV_APP2_PORT", "28182")]
     latencies, errors, sent = [], 0, 0
@@ -306,7 +349,8 @@ def cmd_analyze(tag, csv_path, event_ms, members):
 
 COMMANDS = {"seed": cmd_seed, "reset": cmd_reset, "load": cmd_load, "wait": cmd_wait, "report": cmd_report,
             "watch": cmd_watch, "group": cmd_group, "toxic": cmd_toxic, "probe": cmd_probe, "prom": cmd_prom,
-            "analyze": cmd_analyze, "offsets": cmd_offsets, "replay": cmd_replay, "mailto": cmd_mailto}
+            "analyze": cmd_analyze, "offsets": cmd_offsets, "replay": cmd_replay, "mailto": cmd_mailto,
+            "rebalance": cmd_rebalance}
 
 if __name__ == "__main__":
     if len(sys.argv) < 3 or sys.argv[2] not in COMMANDS:
