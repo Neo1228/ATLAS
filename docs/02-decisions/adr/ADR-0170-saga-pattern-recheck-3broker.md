@@ -1,4 +1,4 @@
-# ADR-0170: saga 패턴 3 broker 재판정, DB 오케스트레이션 유지와 재검토 트리거 갱신
+# ADR-0170: saga 재판정, DB 오케스트레이션 유지
 
 - 상태: Accepted
 - 날짜: 2026-12-11
@@ -51,6 +51,6 @@
 ## 한계
 
 - 합성 단계 서비스(Python), 단일 노트북, 다른 에이전트와 호스트 공유로 유효 20 run 모두 시작 load 게이트 초과(VM load1 6.4~29.5, host load1 16.9~41.0): 지연 절대값은 맥락용이며 결론은 건수와 불변식
-- 목표 54 run 중 20 run(셀당 n 1~3)과 증거 창 추가 9 run. burst, X6, 대조군 base·X7은 실행 0건이며 X7r은 각 1 run. EXP-192 범위 밖 결정 표에 재검토 조건 기록
+- 목표 54 run 중 20 run(셀당 n 1~3)과 증거 창 추가 9 run, burst, X6, 대조군 base와 X7은 실행 0건, X7r은 각 1 run, EXP-192 범위 밖 결정 표에 재검토 조건 기록
 - GUI 증거(Jaeger trace 3, Kafka UI 2, Grafana 4)는 EXP-192 "GUI 증거와 추가 run" 절
 - m1.2(공유 transaction 모양)는 재수집 0건이고 EXP-183 값을 인용(`atlas-*/src/main` 변경 0건, `tx-static` 값 동일)

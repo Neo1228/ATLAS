@@ -1,6 +1,6 @@
-# ADR-0167: 정산 조회 투영의 별도 JVM·DB 분리, 옵트인 도입(기본 꺼짐)
+# ADR-0167: 정산 조회 투영의 JVM과 DB 분리, 옵트인 도입
 
-- 상태: Accepted(`✓ 결정(가정)` 옵트인 도입, 기본 꺼짐. 1차 판정 `✗ 기본 경로 미도입`은 보강 측정으로 변경. 사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
+- 상태: Accepted(`✓ 결정(가정)` 옵트인 도입, 기본 꺼짐, 1차 판정 `✗ 기본 경로 미도입`은 보강 측정으로 변경, 사용자 승인 전 에이전트 제안이며 승인 여부는 확인하지 못함)
 - 날짜: 2026-12-11
 - 관련 결정: [ADR-0103](ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md)(결정 1 중 A3 비동기 투영 기각을 이 ADR이 옵트인 도입으로 대체, A1, A2, A4 기각은 유지), [ADR-0104](ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)(마감 행 + 꼬리), [ADR-0067](ADR-0067-event-log-kafka-relay.md)(xmin 안전 이벤트 로그), [ADR-0143](ADR-0143-kafka-ha-and-buffer.md), [ADR-0163](ADR-0163-service-split-scoring-and-saga-pattern.md)(C1 데이터 소유권 분리가 서비스 분리의 필요 조건)
 - 관련 실험: [EXP-189](../../03-experiments/EXP-189-settlement-projection-distributed.md)
@@ -11,11 +11,11 @@
 - ADR-0103은 정산 조회 투영(A3)의 정확성만 확인하고 도입을 보류. 그 뒤 ADR-0104(V10)가 잔액 읽기를 마감 행 + 꼬리로 바꿈
 - 목표 3개(사전 등록): 투영 조회 p95 20 ms 이하, 투영 lag p99 5초 이하, drift 0
 - 원본 쓰기 경로 악화율은 ADR-0103 H4 기준(p50 10% 이하)
-- 분산 환경(JVM 여러 개, DB 분리, 3 broker Kafka)에서의 중복·역전·consumer 중지·broker 중지 측정 이력 0건
+- 분산 환경(JVM 여러 개, DB 분리, 3 broker Kafka)에서의 중복, 역전, consumer 중지, broker 중지 측정 이력 0건
 
 ## 결정
 
-1. **조회 투영(A3)을 옵트인으로 도입, 기본값은 꺼짐 유지(`✓ 결정(가정)`)**. ADR-0103 결정 1의 A3 기각을 대체
+1. **조회 투영(A3)을 옵트인으로 도입, 기본값은 꺼짐 유지(`✓ 결정(가정)`)**, ADR-0103 결정 1의 A3 기각을 대체
    - 필요 조건: 정합성 H3, H9 `✓`, 쓰기 악화 H4는 보강 H4b `✓`(clean 쌍 5개 p50 비 중앙값 0.997, 최대 1.103), H1, H2는 clean run 없이 반증 0건(가정)
    - 충분 조건: H5 반증(현행 잔액 p95 23.83 ms > 20 ms)
    - 1차 판정은 `✗`였음: 쌍 3개 p50 비 1.057, 1.122, 1.044에서 쌍 하나가 1.10 초과. 쌍 6개 사전 등록 보강에서 clean 쌍이 3개뿐이라 쌍 7~10을 데이터를 본 뒤 추가(규칙 밖 판단, 한계로 기록)
@@ -32,7 +32,7 @@
    - 역할 설정: `atlas.settlement.projection.enabled=true`(HTTP 조회 API `/api/internal/settlement-projection`과 Kafka consumer만 켬, 기본 `false`), `atlas.scheduling.enabled=false`(`@Scheduled` worker 전체 끔), 앱 DB는 기동용으로 연결 2개
    - 투영 PostgreSQL: `SettlementProjectionConfiguration`이 DataSource를 bean으로 만들지 않고 직접 들고 있음(앱 DB 자동구성 유지), 별도 Flyway 이력 위치 `db/settlement-projection`(V1)
    - 선례: ADR-0169의 별도 consumer JVM(`atlas.notification.consumer.enabled`)과 같은 앱 이미지 역할 분리
-   - 계층 배치: 서비스·저장소·DTO는 `atlas-settlement`(`SettlementProjectionService`와 `service.impl`), HTTP는 `atlas-application`의 `SettlementProjectionController`, Kafka 파싱과 metric은 `SettlementEntryEventConsumer`
+   - 계층 배치: 서비스, 저장소, DTO는 `atlas-settlement`(`SettlementProjectionService`와 `service.impl`), HTTP는 `atlas-application`의 `SettlementProjectionController`, Kafka 파싱과 metric은 `SettlementEntryEventConsumer`
    - 변경: `settings.gradle`(모듈 제거), `config/module-table-ownership.txt`(scope `projection` 유지, 소유 모듈 `settlement`), `ModularDataOwnershipTest`(scope를 migration 위치와 저장소 파일로 판정)
    - 값 계약: topic JSON은 `SettlementEntryEventResponse`(sealed)를 relay와 consumer가 같이 사용
 4. **topic 계약 `schemaVersion` 1**: 항목(`kind` = ENTRY)과 대사(`kind` = CHECKSUM). 소비자는 모르는 버전과 종류에서 멈춤. producer 필드 집합은 `SettlementEntryEventPayloadContractTest`, 소비자 해석은 `SettlementEntryEventConsumerTest`
@@ -78,7 +78,7 @@
 ## 롤백
 
 - 켠 경우: 트리거 `DISABLE`, relay 끔, 투영 JVM 중지
-- 완전 제거: `scripts/db/rollback/V41__undo_settlement_entry_event_outbox.sql`(원장 항목은 건드리지 않음), 투영 DB는 파생 데이터라 폐기 가능
+- 완전 제거: `scripts/db/rollback/V41__undo_settlement_entry_event_outbox.sql`(원장 항목은 건드리지 않음), 투영 DB는 파생 데이터이므로 폐기해도 무방
 - 원본 DB 스키마 영향: V41 표 2개와 함수 1개, 트리거 3개
 
 ## 재검토 조건
