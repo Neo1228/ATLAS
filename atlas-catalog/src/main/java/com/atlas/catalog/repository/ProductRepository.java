@@ -105,7 +105,7 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
                         get_byte(uuid_send(CAST(:cursorProduct AS uuid)), 8) # 128), 'hex') COLLATE "C"
                         AS product_sort_key
             )
-            SELECT p.product_id, p.seller_id, p.primary_category_id, p.name, p.description, p.status
+            SELECT p.product_id, p.seller_id, p.primary_category_id, p.name, p.description, p.status, p.version
             FROM product_listing p CROSS JOIN cursor_key c
             WHERE (CAST(:sellerId AS uuid) IS NULL OR p.seller_id = CAST(:sellerId AS uuid))
                 AND (CAST(:managementScope AS boolean) OR (p.status = 'ACTIVE'
@@ -193,10 +193,11 @@ public interface ProductRepository extends JpaRepository<Product, UUID> {
                 WHERE q.n > 0 AND (h.step = 2 OR q.n > q.min_hits)
                 ORDER BY h.step
             )
-            SELECT page.product_id, page.seller_id, page.primary_category_id, page.name, page.description, page.status
+            SELECT page.product_id, page.seller_id, page.primary_category_id, page.name, page.description, page.status,
+                   page.version
             FROM level l
             CROSS JOIN LATERAL (
-                SELECT r.product_id, r.seller_id, r.primary_category_id, r.name, r.description, r.status,
+                SELECT r.product_id, r.seller_id, r.primary_category_id, r.name, r.description, r.status, r.version,
                        count(*) OVER () AS found, min(y.score) OVER () AS last_score
                 FROM (
                     SELECT x.product_id, x.name_size, x.score
