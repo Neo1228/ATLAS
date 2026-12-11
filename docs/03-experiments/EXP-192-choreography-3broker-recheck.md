@@ -1,0 +1,265 @@
+# EXP-192: choreography 3 broker 서비스 분리 재측정과 saga 결정 재판정
+
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 100/s 12 s, burst 300/s 60 s`, VU `서비스 컨테이너 role당 2 instance, consumer thread 2`, S/P `S2/P2`
+- 상태: ✓ 결정(가정): 단계 1의 20 run과 C1 재판정으로 ADR-0163 결정 4 유지. 나머지 셀(burst, X6, X7r, 대조군 c0·d0)은 `범위 밖 결정` 표에 재검토 조건 기록
+- 날짜: 2026-12-11
+- 관련:
+  - [#1253](https://github.com/Neo1228/ATLAS/issues/1253), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
+  - [ADR-0160](../02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0163](../02-decisions/adr/ADR-0163-service-split-scoring-and-saga-pattern.md), [ADR-0170](../02-decisions/adr/ADR-0170-saga-pattern-recheck-3broker.md)
+  - [EXP-183](EXP-183-saga-pattern-and-service-split-study.md), [EXP-186](EXP-186-saga-crash-point-enumeration.md)
+  - [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md)
+
+## 문제
+
+- ADR-0163은 saga를 (a) DB 오케스트레이션으로 유지했고 그 근거인 EXP-183은 broker 1대(replication factor 1, partition 3)와 한 컨테이너 안의 서비스 process 위에서 측정
+- 3 broker(replication factor 3, min.insync.replicas 2, partition 12)와 서비스별 컨테이너·PostgreSQL, 같은 consumer group의 instance 2개에서 같은 결론이 유지되는지 측정 이력 0건
+- 가설(#1253): partition key를 orderId로 고정하면 순서 역전이 사라지고 (c) choreography의 stuck·중복이 (a) 수준으로 내려감
+- 질문 1: (a), (c), (d)가 분산 구성에서 stuck 0, 중복 효과 0, `T_conv` p95 (a) 대비 +50% 이내를 만족하는가
+- 질문 2: C1(데이터 소유권 분리, 분리 시 transaction 공유 0건)이 saga 세 서비스(reservation, payment, ledger)에서 성립하는가
+- 부정 결과(도입 ✗)도 정상 결과로 기록
+
+## 범위 밖
+
+- 운영 SLO 주장, 다중 host 측정, 병합 전 운영 용량 산정
+- ATLAS 운영 코드의 saga 이전: 이 실험은 합성 단계 서비스(Python, EXP-183 하네스)이며 서비스 프로세스가 JVM이 아님
+- 이 시나리오 밖의 도메인 이벤트 추가, Temporal·Camunda 등 새 플랫폼
+- PayPal Sandbox를 쓰는 실제 스택 e2e의 transaction 모양 재수집(자격 증명과 외부 호출이 필요). C1 m1.2는 EXP-183 수집값과 이후 변경 이력 비교로 대체하고 한계에 기록
+
+## EXP-183이 측정한 것과 하지 않은 것
+
+| 항목 | EXP-183 (#1234, #1245) | 이 실험(EXP-192) |
+|---|---|---|
+| broker | 1대, replication factor 1, partition 3 | 3대, replication factor 3, min.insync.replicas 2, partition 12([`compose.kafka.yaml`](../../load-tests/event-platform/compose.kafka.yaml)) |
+| 서비스 배치 | 한 runner 컨테이너 안의 process 5개 | 컨테이너 9개(orchestrator, location·payment·ledger·notify 각 2 instance 중 role별 컨테이너) |
+| PostgreSQL | 인스턴스 2개(오케스트레이터, 단계 서비스 4 database 공유) | 인스턴스 5개(orch, loc, pay, led, ntf) |
+| consumer instance | role당 1 process, consumer thread 3 | role당 2 컨테이너, 컨테이너당 consumer thread 2(같은 consumer group) |
+| partition key | saga id(orderId) 고정, 변형 0건 | orderId 고정(기본)과 메시지마다 임의 key(대조군 `c0`, `d0`) |
+| 부하 | 100 saga/s 12 s | 100 saga/s 12 s와 burst 300 saga/s 60 s |
+| 주입 | X1~X10(process kill, `docker pause`) | X3, X6, X7, X9와 추가 3개(X7r 모든 메시지 지연 재전달, X8b broker 1대 SIGKILL, X11 rebalance 중 consumer kill) |
+| outbox relay | 서비스당 1 process | 서비스당 2 instance, `FOR UPDATE SKIP LOCKED`로 batch 분할 |
+| C1 | `coupling-audit.py` fk, trace, cadence(V1~V40, origin/main 2026-12-10) | 같은 도구 재실행(아래 방법) |
+| 하지 않은 것 | 다중 broker, replication, 다중 consumer instance, rebalance, broker 1대 장애, 서비스별 컨테이너 | 운영 JVM 서비스(범위 밖), PayPal Sandbox 재수집 |
+
+- EXP-183의 (c) X7 불일치 0, (d) 구 구현 X3 stuck 5, (a) 구 구현 X9 중복 5/12 run은 모두 단일 broker·단일 process 위 값
+- 현재 기준 구현은 (a)=`a2`(Idempotency-Key 선점), (d)=`d2`(inbox 삽입을 효과와 같은 transaction 끝으로 이동). 이 실험의 (a), (d)는 그 구현
+
+## 트래픽 가정
+
+| 항목 | 값 |
+|---|---|
+| 프로필 | S2/P2: 합성 단계 서비스, 실제 Kafka 3 broker와 PostgreSQL 18.6 5개 |
+| rate | peak 100 saga/s 12 s(1,200 saga), burst 300 saga/s 60 s(18,000 saga). #1249 가정: peak 100/s, burst 300/s 60 s, 주문당 단계 3개(재고 예약, 결제 capture, 원장 기록) + notify |
+| VU/thread | orchestrator worker 8(패턴 a), role당 consumer thread 4(2 컨테이너 × 2), 부하 생성기 1 |
+| duration | run당 부하 12 s(burst 60 s) + 수렴 대기 최대 120 s(burst 180 s) |
+| dataset | saga는 run마다 reset, 거절률 5%(`md5(saga) % 100 < 5`로 결정적) |
+| 공식 | `T_conv = terminal_ts − 주입 시각`, `K = λ × fanout`(ADR-0160) |
+| 판정 | 아래 "판정 규칙" |
+| 한계 | 단일 노트북, 합성 서비스, 호스트를 다른 에이전트와 공유(load1을 공변량으로 기록) |
+| 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md), #1249 |
+
+## 구성
+
+- 서비스: `svc-orch`(패턴 a·d는 오케스트레이터, 패턴 c는 order 서비스, 부하 생성기 포함), `svc-location-{1,2}`, `svc-payment-{1,2}`, `svc-ledger-{1,2}`, `svc-notify-{1,2}`
+- database: `pg-orch`, `pg-loc`, `pg-pay`, `pg-led`, `pg-ntf`. 서비스는 자기 database만 쓰고 서비스 사이 FK·transaction 공유 0건
+- 패턴 (a)의 HTTP 호출 대상은 instance 1 한 곳(instance 2 유휴). (a)에는 broker가 없으므로 X8b, X11은 `미해당`으로 표시
+- 주입 무장은 instance 1 한 곳. X11은 payment 두 instance를 차례로 kill해 consumer group이 한 번 더 rebalance 되는 동안 나머지 instance가 죽는 모양
+- Kafka UI, kafka-exporter는 `compose.kafka.yaml`, Grafana, Image Renderer, Prometheus, Jaeger는 `evidence` profile
+- 하네스 변경은 `saga.py`의 환경 변수 추가(기본값은 EXP-183과 같음), outbox relay claim의 `FOR UPDATE SKIP LOCKED`, `STALE_ALL`, consumer offset commit 실패(`UNKNOWN_MEMBER_ID` 등) 무시. 단일 instance 동작은 EXP-183과 동일
+
+## 사전 등록
+
+### 시나리오와 run 수
+
+패턴: `a` DB 오케스트레이션, `c` choreography(partition key=orderId), `d` outbox+inbox(orderId), `c0`·`d0` 같은 패턴에서 key를 메시지마다 임의 값으로 둔 대조군. 모든 셀 n=3, 순서 무작위(seed 192), 한 run당 reset
+
+| 단계 | 셀 | run 수 |
+|---|---|---:|
+| 1 (필수, #1253 범위) | (a) base, burst, X3, X9 / (c)(d) base, burst, X3, X7, X9, X8b, X11 | (4 + 7 + 7) × 3 = 54 |
+| 2 (key 가설 대조) | (c)(d) X6, X7r / (c0)(d0) base, X7, X7r | (2 + 2 + 3 + 3) × 3 = 30 |
+| 합 | 28 셀 | 84 |
+
+- 단계 2를 시간 예산 안에 끝내지 못하면 남은 셀은 범위 밖 결정(이유, 재검토 조건)으로 기록하고 단계 1 판정만 산출
+- 호스트 부하 공변량: run 시작 직전 VM load1과 호스트 load1을 run별로 기록. 호스트 load1 12 이상 또는 VM load1 4 이상으로 시작한 run은 오염 표시이며 가능하면 재실행(결과 표에 오염 run 수를 별도 표기)
+- 측정은 `measure-lock.sh` 보유 구간에서만, 한 구간 40분 이하
+
+### 주입
+
+| ID | 주입 |
+|---|---|
+| base | 주입 0건 |
+| burst | 300 saga/s 60 s, 주입 0건 |
+| X3 | payment가 provider capture commit 뒤 로컬 기록 전 SIGKILL, 2 s 뒤 재시작(instance 1) |
+| X6 | 모든 메시지 2회 전달 |
+| X7 | 각 saga 첫 메시지를 3 s 뒤 한 번 더 전달(EXP-183과 같음) |
+| X7r | 모든 메시지를 [0, 1.5) s 무작위 지연으로 한 번 더 전달(진행 중 saga에 이전 단계 메시지가 뒤늦게 도착) |
+| X9 | 오케스트레이터 PostgreSQL `docker pause` 10 s |
+| X8b | broker 1대(kafka-1) SIGKILL 20 s 뒤 재기동 |
+| X11 | payment instance 1 kill, 3 s 뒤 재시작, 0.5 s 뒤 instance 2 kill(rebalance 중), 4 s 뒤 재시작 |
+
+주입 시각은 부하 시작 4 s 뒤(EXP-183과 같음)
+
+### 지표
+
+- stuck: 수렴 대기 만료 뒤에도 `COMPLETED`·`COMPENSATED`가 아닌 saga 수(부하 생성 건수 대비 생성되지 않은 saga 포함)
+- 중복 효과: `effect_log`에서 같은 (saga, 종류)가 2회 이상인 saga 수와 초과 건수(EXP-183 `analyze`와 같은 정의)
+- 불일치: 종료 상태가 기대(거절 → `COMPENSATED`)와 다르거나 효과 개수가 불변식과 다른 saga 수
+- 보상 결과: `COMPENSATED` saga 수와 그 중 순 효과가 0이 아닌 saga 수(`comp_bad`), 재고 누수 `stock_leak = (초기 재고 − 최종 재고) − COMPLETED 수`
+- `T_conv`: 주입 시각 이후 비종료였던 saga의 `terminal_ts − 주입 시각` p50, p95. X6, X7, X7r, base, burst는 주입 시각이 없어 `T_conv` 대신 saga 지연(생성 → 종료) p50, p95
+
+### 가설과 예측
+
+| ID | 가설 | 반증 조건 | 예측 |
+|---|---|---|---|
+| H1 | (c) key=orderId는 X7, X7r에서 불일치 0, stuck 0 | 한 run이라도 불일치 또는 stuck | 성립 예상. EXP-183 X7 불일치 0, reserve·capture·ledger가 자연 키라 지연 재전달이 새 효과 0건 |
+| H2 | (c) key=orderId는 모든 주입에서 중복 효과 0 | 중복 효과 saga 1건 이상 | 반증 예상. notify는 자연 키가 없고 (c)에 inbox가 없어 X3, X8b, X11의 재전달이 notify를 중복(EXP-183 X6 (c) 1,140건과 같은 기제) |
+| H3 | key 효과: (c0)의 X7r 불일치·중복 건수가 (c)보다 큼 | (c0)와 (c)의 X7r 불일치·중복 동일 | 차이 0 예상. 자연 키 단계는 partition 순서 비의존 |
+| H4 | (d)는 모든 주입에서 stuck 0, 중복 0, 불일치 0 | 위반 | 성립. d2의 inbox가 notify 중복을 막고, X3 stuck은 EXP-183 d2에서 0 |
+| H5 | (a)는 모든 주입에서 stuck 0, 중복 0, 불일치 0 | 위반 | 성립(a2) |
+| H6 | (c), (d)의 `T_conv` p95(또는 saga 지연 p95)가 (a) 대비 +50% 이내 | (a)의 1.5배 초과 | 반증 예상. EXP-183에서 평시 지연 p95 (a) 0.117 s 대 (c) 2.144 s, (d) 1.809 s이고 broker 왕복과 commit이 3 broker에서 늘어남 |
+| H7 | burst 300/s 60 s에서 (c), (d)는 stuck 0이고 saga 지연 p95가 수렴 대기 안에 끝남 | stuck 1건 이상 | 예측 불가. 서비스 process가 Python이라 포화 가능성(EXP-183 D6에서 200/s를 포화 위험으로 하향). 포화 시 하네스 한계로 기록하되 판정은 `✗` |
+| H8 | C1: saga 서비스 3개 모두 cross-boundary FK 0, 공유 transaction 모양 0 | 하나라도 0 초과 | 불성립 예상(payment FK 2, 모양 6, settlement FK 6, 모양 4가 EXP-183 값). reservation(inventory-location)은 성립 |
+
+### 판정 규칙 (측정 전 고정)
+
+1. 패턴 P는 단계 1의 모든 셀에서 stuck 0, 불일치 0, `comp_bad` 0, `stock_leak` 0, 중복 효과 0이고 saga 지연·`T_conv` p95가 같은 셀 (a)의 1.5배 이내일 때만 `✓`. 한 셀이라도 어긋나면 `✗`이며 어긋난 셀을 표에 기록
+2. 여기서 (a)의 해당 셀 값은 run별 p95 최대. (a)에 같은 주입이 없는 셀(X7, X8b, X11)은 `미해당`이므로 (c)(d)의 `T_conv`를 base의 (a) saga 지연 p95와 비교하지 않고 stuck, 불일치, 중복 0만 판정
+3. ADR-0163 결정 4(패턴 (a) 유지)를 바꾸는 조건(EXP-183 판정 규칙과 같음): (가) (a)가 어느 주입에서 중복·stuck·불일치 > 0이고 같은 주입에서 대안은 0, (나) 대안의 `T_conv` p95가 (a)보다 50% 이상 짧고 위반 0, (다) 한 경계의 consumer fanout 3개 이상. 하나도 성립하지 않으면 (a) 유지, 재검토 트리거 수치만 갱신
+4. C1은 saga 세 서비스 각각 m1.1(cross FK) 0, m1.2(공유 transaction 모양) 0이 모두 성립해야 `성립`. 하나라도 어긋나면 `불성립`이고 서비스별 DB 분리는 분산 transaction 요구로 판정
+5. 단계 1 셀 중 호스트 오염 run이 있으면 오염 run 제외 판정을 표에 병기
+
+### 방법
+
+- 구동: `load-tests/event-platform/d-choreography-recheck/run.py up`, `run.py run --patterns a,c,d --seed 192 --reps 3`, `run.py summary`. 결과 JSON은 저장소 밖(`~/.cache/atlas-ev-d192`)
+- C1: PostgreSQL 18.6 컨테이너에 `atlas-application` Flyway migration을 번호순 적용한 뒤 `python3 scripts/coupling-audit.py fk --container <컨테이너>`, `cadence`, `tx-static`, `sql`
+- 사전 등록 이전의 하네스 확인 run(base 1건씩, 판정 입력 0건)에서 (c) base의 중복 효과 215~1,064건과 (d) base의 stuck 1,186건이 관찰되어 consumer offset commit 실패 처리, fetch 대기·session timeout 설정, outbox relay claim을 차례로 수정. 수정별 효과 분리 0건(한 번에 하나씩 재측정하지 않음)이며 이 run의 값은 표에서 제외
+
+## 관측 계획과 GUI 증거
+
+| 질문 | 도구 | 화면 |
+|---|---|---|
+| X7r에서 순서 역전이 어디서 생기고 어떻게 무시되는가 | Jaeger | 한 saga의 단계 span과 늦게 도착한 재전달 span |
+| 보상 경로(capture 거절 → release)가 완결되는가 | Jaeger | `COMPENSATED` saga trace |
+| partition key별 분포, consumer group lag | Kafka UI | topic partition 분포, consumer group lag |
+| X8b·X11 동안 saga 진행 | Grafana(공식 Image Renderer) | in-flight saga 시계열, 패턴별 stuck·중복 막대 |
+
+원자료와 큰 산출물은 저장소에 올리지 않고 요약, sha256, 재생성 명령만 남긴다
+
+## 결과
+
+- 사전 등록 커밋(`61b0cc6c`) 이후 측정. 환경: macOS arm64 호스트의 Colima VM(CPU 10, 메모리 12.6 GiB), Kafka `apache/kafka:3.9.1` 3 broker, PostgreSQL 18.6 5개, 서비스 컨테이너 9개
+- 실행 명령: `run.py up`, `run.py run --patterns a,c,d --scenarios base,X3,X7,X9,X8b,X11 --reps 3 --seed 192`(`--budget-min` 구간 단위로 재개). 결과 JSON은 저장소 밖(`~/.cache/atlas-ev-d192/results`)
+- 호스트가 다른 에이전트·프로젝트(aiops 컨테이너 등)와 공유라 **모든 run이 사전 등록 게이트(시작 VM load1 4 미만, host load1 12 미만)를 넘어 시작**: VM load1 6.4~29.5, host load1 16.9~41.0. 게이트 초과 run을 재실행 시도는 측정 잠금 대기 1시간 45분 이상(앞 순번 에이전트가 연속 보유)에도 깨끗한 창을 얻지 못한 채 종료. 20 run 모두 오염이라 판정 규칙 5의 "오염 제외 판정"은 같은 집합이며, 지연·`T_conv` 절대값은 EXP-183(평시 (a) p95 0.117 s)보다 두 자릿수 크고 맥락용. **결론은 건수와 불변식으로만 냄**
+- 폐기: 잠금 보유자가 바뀐 구간(11:08~11:12, 보유자 판정이 `c-m1`로 넘어간 시점과 겹침)의 3 run(021 (c) base, 022 (d) X9, 023 (c) base)은 규칙에 따라 폐기하고 `results-discarded`로 이동, 대체 run 0건. 사전 등록 전 하네스 확인 run(base 각 1건)은 표에서 제외
+
+### 셀별 집계 (유효 20 run)
+
+| 패턴 | 시나리오 | run(오염) | stuck | 불일치 | 중복 효과 saga | 초과 효과 합 | 보상 saga(불량) | 재고 누수 | T_conv p50 중앙값 | T_conv p95 최대 | 지연 p50 / p95 중앙값 | load1 시작(VM/host) 최대 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| (a) | base | 3(3) | 0/0/0 | 0/0/0 | 0/0/0 | 0 | 54(0)/66(0)/68(0) | 0/0/0 | - | - | 10.330 / 15.022 | 21.13/31.8 |
+| (d) | base | 1(1) | 0 | 0 | 0 | 0 | 70(0) | 0 | - | - | 30.171 / 33.010 | 18.05/29.6 |
+| (a) | X3 | 2(2) | 0/0 | 0/0 | 0/0 | 0 | 64(0)/58(0) | 0/0 | 6.27 | 10.36 | 7.579 / 10.503 | 17.03/25.4 |
+| (c) | X3 | 2(2) | 0/0 | 0/0 | 0/0 | 0 | 76(0)/66(0) | 0/0 | 11.05 | 40.84 | 30.039 / 40.873 | 15.08/23.3 |
+| (d) | X3 | 1(1) | 520 | 0 | 0 | 0 | 49(0) | 519 | 111.17 | 125.46 | 122.363 / 131.436 | 26.33/30.3 |
+| (c) | X7 | 2(2) | 0/0 | 0/0 | 0/0 | 0 | 52(0)/45(0) | 0/0 | - | - | 38.396 / 41.165 | 18.25/26.8 |
+| (d) | X7 | 1(1) | 0 | 0 | 0 | 0 | 58(0) | 0 | - | - | 50.920 / 55.060 | 29.50/41.0 |
+| (a) | X9 | 1(1) | 0 | 0 | 0 | 0 | 30(0) | 0 | 10.39 | 10.58 | 0.409 / 10.625 | 14.14/23.9 |
+| (c) | X9 | 1(1) | 0 | 0 | 0 | 0 | 21(0) | 0 | 14.50 | 21.15 | 17.185 / 21.463 | 12.50/23.7 |
+| (d) | X9 | 1(1) | 0 | 0 | 0 | 0 | 26(0) | 0 | 22.22 | 26.59 | 24.360 / 27.848 | 15.03/23.6 |
+| (c) | X8b | 1(1) | 0 | 0 | 0 | 0 | 67(0) | 0 | 45.62 | 65.92 | 50.462 / 64.517 | 15.75/28.0 |
+| (d) | X8b | 2(2) | 0/0 | 0/0 | 0/0 | 0 | 43(0)/66(0) | 0/0 | 45.49 | 73.27 | 53.227 / 59.553 | 21.14/30.8 |
+| (c) | X11 | 2(2) | 0/0 | 0/0 | 0/0 | 0 | 52(0)/52(0) | 0/0 | 15.24 | 49.69 | 36.152 / 49.936 | 24.73/38.9 |
+
+- `run(오염)`: 오염 표기 run 수. 20 run 모두 오염
+- 셀당 n: 목표 3 대비 (a) base 3, X3 2, X9 1 / (c) X3 2, X7 2, X9 1, X8b 1, X11 2 / (d) base 1, X3 1, X7 1, X9 1, X8b 2. 사전 등록 단계 1(54 run) 대비 20 run(37%)만 실행
+
+### run별 값
+
+| run | 패턴 | 시나리오 | 시작 | VM load1 시작 | host load1 시작 | stuck | 불일치 | 중복 효과 | 보상 saga(불량) | 재고 누수 | T_conv p95 s | 지연 p95 s |
+|---|---|---|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| 001-c-X11-3 | (c) | X11 | 10:08:05 | 13.9 | 38.9 | 0 | 0 | 0 | 52(0) | 0 | 49.7 | 50.8 |
+| 002-a-base-2 | (a) | base | 10:09:54 | 21.1 | 31.8 | 0 | 0 | 0 | 54(0) | 0 | - | 18.4 |
+| 003-c-X8b-2 | (c) | X8b | 10:11:14 | 15.8 | 28.0 | 0 | 0 | 0 | 67(0) | 0 | 65.9 | 64.5 |
+| 004-a-base-1 | (a) | base | 10:13:39 | 21.1 | 26.7 | 0 | 0 | 0 | 66(0) | 0 | - | 9.9 |
+| 005-c-X11-1 | (c) | X11 | 10:14:54 | 24.7 | 24.7 | 0 | 0 | 0 | 52(0) | 0 | 47.7 | 49.1 |
+| 006-c-X7-2 | (c) | X7 | 10:16:41 | 18.2 | 26.8 | 0 | 0 | 0 | 52(0) | 0 | - | 22.9 |
+| 007-d-X3-2 | (d) | X3 | 10:18:12 | 26.3 | 30.3 | 520 | 0 | 0 | 49(0) | 519 | 125.5 | 131.4 |
+| 008-d-X7-1 | (d) | X7 | 10:21:29 | 29.5 | 41.0 | 0 | 0 | 0 | 58(0) | 0 | - | 55.1 |
+| 009-d-base-2 | (d) | base | 10:23:16 | 18.1 | 29.6 | 0 | 0 | 0 | 70(0) | 0 | - | 33.0 |
+| 010-a-base-3 | (a) | base | 10:24:49 | 15.5 | 23.5 | 0 | 0 | 0 | 68(0) | 0 | - | 15.0 |
+| 011-a-X3-2 | (a) | X3 | 10:26:07 | 17.0 | 25.4 | 0 | 0 | 0 | 64(0) | 0 | 10.4 | 14.6 |
+| 012-c-X9-1 | (c) | X9 | 10:27:23 | 12.5 | 23.7 | 0 | 0 | 0 | 21(0) | 0 | 21.1 | 21.5 |
+| 013-a-X3-1 | (a) | X3 | 10:28:37 | 16.4 | 24.3 | 0 | 0 | 0 | 58(0) | 0 | 4.7 | 6.4 |
+| 014-d-X8b-2 | (d) | X8b | 10:29:43 | 12.3 | 16.9 | 0 | 0 | 0 | 43(0) | 0 | 43.3 | 43.4 |
+| 015-c-X3-2 | (c) | X3 | 10:32:00 | 15.1 | 23.3 | 0 | 0 | 0 | 76(0) | 0 | 40.8 | 42.3 |
+| 016-d-X8b-3 | (d) | X8b | 10:33:46 | 21.1 | 30.8 | 0 | 0 | 0 | 66(0) | 0 | 73.3 | 75.7 |
+| 017-d-X9-1 | (d) | X9 | 10:36:15 | 15.0 | 23.6 | 0 | 0 | 0 | 26(0) | 0 | 26.6 | 27.8 |
+| 018-a-X9-2 | (a) | X9 | 10:37:35 | 14.1 | 23.9 | 0 | 0 | 0 | 30(0) | 0 | 10.6 | 10.6 |
+| 019-c-X3-1 | (c) | X3 | 10:38:34 | 8.5 | 17.7 | 0 | 0 | 0 | 66(0) | 0 | 39.5 | 39.4 |
+| 020-c-X7-1 | (c) | X7 | 11:07:20 | 6.4 | 19.2 | 0 | 0 | 0 | 45(0) | 0 | - | 59.4 |
+
+### 가설 판정
+
+| ID | 판정 | 근거(건수) |
+|---|---|---|
+| H1 (c) key=orderId X7 불일치 0, stuck 0 | ✓ (X7 한정) | (c) X7 2 run 모두 stuck 0, 불일치 0, 중복 0. X7r(모든 메시지 지연 재전달) 실행 0건이라 X7r 성립 여부는 범위 밖 결정 |
+| H2 (c) 모든 주입에서 중복 효과 0 | ✓ 반증 0건(n<3) | (c) 유효 run 8개(X3 2, X7 2, X9 1, X8b 1, X11 2)에서 중복 0. 예측(반증 예상)과 다름. X6(모든 메시지 2회) 실행 0건이라 notify 중복 경로 미자극 |
+| H3 key 효과(c0 대 c) | 판정 입력 0건 | c0, d0 run 0건 |
+| H4 (d) 모든 주입에서 stuck 0, 중복 0, 불일치 0 | ✗ | X3 1 run에서 120 s 뒤 비종료 520 saga(`007-d-X3-2`, 시작 VM load1 26.3, 종료 시 40.0). 중복 0, 불일치 0. (d)의 나머지 5 run(base, X7, X9, X8b 2)은 0 |
+| H5 (a) 모든 주입에서 stuck 0, 중복 0, 불일치 0 | ✓ (n<3) | (a) 6 run(base 3, X3 2, X9 1) 모두 0 |
+| H6 (c), (d) `T_conv` p95 (a) 대비 +50% 이내 | ✗ | 같은 주입 쌍 비교: X3 `T_conv` p95 최대 (a) 10.4 s, (c) 40.8 s(3.9배), (d) 125.5 s(12.1배); X9 (a) 10.6 s, (c) 21.1 s(2.0배), (d) 26.6 s(2.5배). 모두 1.5배 초과. 오염 구간이지만 모든 쌍이 같은 방향이고 EXP-183(깨끗한 창)의 평시 지연 p95 (a) 0.117 s 대 (c) 2.144 s, (d) 1.809 s와 같은 순서 |
+| H7 burst 300/s 60 s | 판정 입력 0건 | burst run 0건 |
+| H8 C1 | ✗(불성립) | 아래 C1 절 |
+
+- (d) X3의 stuck 520은 `drain_s`(수렴 대기 뒤 추가 120 s 동안 비종료 0 도달 시각)를 넣기 전의 run이라 영구 stuck인지 느린 수렴인지 구분 불가. 같은 조건 재실행 1건(진단 run, 표 제외)은 stuck 0, `T_conv` p95 34.2 s로 수렴. 원인 확정 불가: 부하 포화(해당 run 지연 p50 122 s, 완료 saga 679/1,199)와 (d)의 X3 경로 결함의 분리 불가. 판정 규칙은 stuck 1건 이상이면 `✗`이므로 `✗`로 둠(재검토 조건은 범위 밖 결정 표)
+- 보상 경로: `COMPENSATED` saga 합 1,083건(20 run, (a) 340건), 순 효과가 0이 아닌 saga(`comp_bad`) 0건, 재고 누수(`stock_leak`)는 (d) X3의 stuck run 519(stuck 520 중 예약만 반영된 saga)를 제외한 19 run에서 0건. 거절 saga(5%)의 capture 거절 → 재고 복원 경로와 "승인 후 서비스 kill 시 보상 완결"(X3, X11)이 (a), (c)에서 stuck 0, `comp_bad` 0
+
+### C1 재판정(saga 세 서비스)
+
+원자료는 저장소 밖(`/tmp`)이며 아래는 `c1-audit.sh`(migration 38개를 PostgreSQL 18.6에 번호순 적용, `coupling-audit.py fk`)와 `coupling-audit.py tx-static|cadence`의 출력
+
+| saga 서비스 | 대응 모듈 | m1.1 cross FK | m1.2 공유 transaction 모양(EXP-183 e2e 수집값) | 정적 보조: 다른 모듈의 transaction 영역이 이 모듈을 호출한 수 | C1 |
+|---|---|---:|---:|---:|---|
+| reservation | inventory-location(이미 별도 DB, 대조군 K0) | 0 | 0 | 미해당(HTTP 계약) | 성립 |
+| payment | payment(K6) | 2(`order_refund_request→payment_refund_operation`, `payment_attempt→buyer_checkout`) | 6 | 14 | 불성립 |
+| ledger | settlement(K1) | 6 | 4 | 12 | 불성립 |
+
+- 스키마 사실: table 91개, FK 96개, cross-owner FK 23개로 EXP-183(V1~V40)과 동일. origin/main의 EXP-183 이후 변경 3 commit 중 `atlas-*/src/main` 변경 0건
+- m1.2는 이 실험에서 다시 수집하지 않음: 실제 PayPal Sandbox 자격 증명이 필요한 e2e(`flow.mjs`)가 필요하고 EXP-183 수집 시점 이후 transaction 경계를 바꾸는 `atlas-*/src/main` 변경이 0건. 정적 보조(`tx-static`)가 EXP-183 값(payment 14, settlement 12)과 같음을 확인
+- 배포 주기 재계산(`cadence`, 최근 90일 이력 43일, non-merge commit 723건): payment 37 commit 단독 24%(application 동반 허용 51%), settlement 34 commit 단독 6%(동반 허용 59%). EXP-183(36 commit 53%, 34 commit 59%)과 같은 수준
+- 결론: saga 세 서비스를 서비스별 DB로 나누면 transaction 공유 0건이 성립하는 서비스는 reservation 하나. payment와 ledger를 분리하면 `CheckoutPaymentServiceImpl.applyPaymentResult`(inventory, payment, settlement 세 모듈을 한 transaction에서 호출)와 `OrderRefundServiceImpl.finalizeRefund`가 분산 transaction이 되어 새 플랫폼 금지 전제와 충돌
+
+### 판정 규칙 적용
+
+1. 패턴별 `✓`/`✗`(규칙 1)
+
+| 패턴 | 판정 | 어긋난 셀 |
+|---|---|---|
+| (a) DB 오케스트레이션(기준) | ✓ 결정(가정): n<3 | 0건. 재검토 조건: 셀당 n=3에서 stuck 1건 이상 또는 중복 1건 이상 |
+| (c) choreography(key=orderId) | ✗ | `T_conv` p95가 같은 주입 (a)의 2.0~3.9배(X3, X9). 불변식(stuck, 중복, 불일치) 위반 0건 |
+| (d) outbox+inbox | ✗ | X3 stuck 520(1 run), `T_conv` p95 (a)의 2.5~12.1배 |
+
+2. (규칙 3) ADR-0163 결정 4를 바꾸는 조건: (가) (a)의 위반 0건이라 불성립, (나) 대안의 `T_conv` p95가 (a)보다 길어 불성립, (다) 한 경계의 consumer fanout은 1(`@KafkaListener` 0개, Kafka producer 1개)로 불성립. 세 조건 모두 불성립이라 (a) 유지
+3. 가설 "partition key를 orderId로 고정하면 순서 역전이 사라지고 choreography의 stuck·중복이 (a) 수준으로 내려감": 불변식은 (a) 수준(stuck 0, 중복 0, 불일치 0, 보상 불량 0)에 도달해 H1, H2 방향은 지지. 단 EXP-183에서도 (c)의 X7 불일치는 0이었고(자연 키 단계) 이 실험의 대조군(c0, d0) 실행이 0건이라 **key 고정이 원인이라는 인과는 확인 못 함**. 지연은 (a) 대비 +50% 이내 기준을 만족하지 못해 도입 `✗`
+
+### 범위 밖 결정
+
+| 셀 | run 수 | 이유 | 재검토 조건 |
+|---|---:|---|---|
+| burst 300/s 60 s (H7) | 0 / 9 | 측정 잠금 확보 지연으로 단계 1 셀을 우선하고 남은 창 0개 | 연속 25분 이상 호스트 단독 확보 시 `run.py run --scenarios burst` |
+| X6, X7r, c0, d0 (H3) | 0 / 30 | 위 행과 동일. key 인과(H3) 판정 입력 0건 | (c)를 도입 후보로 다시 올릴 때 선행 필수 |
+| 단계 1 나머지 34 run | 0 / 34 | 위 행과 동일 | (c) 또는 (d)를 후보로 다시 올릴 때 n=3 완성 |
+| (d) X3 stuck 520의 영구 여부 | 0 | `drain_s` 도입 전 run 1건뿐 | `run.py run --patterns d --scenarios X3 --reps 3`에서 `drain_s` 기록 |
+| GUI 증거(Jaeger, Kafka UI, Grafana) | 0 | 같은 이유로 evidence profile 스택을 띄울 창 확보 0건 | 아래 "관측 계획" 3개를 같은 창에서 캡처(`capture-evidence.py`) |
+
+## 검증 상태
+
+- 실행 run: 단계 1 유효 20 run(계획 54), 오염 20, 폐기 3
+- 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 시간 값은 맥락용
+- C1: `coupling-audit.py fk|tx-static|cadence` 재실행 완료, `trace`(PayPal Sandbox e2e)는 실행 0건이라 EXP-183 수집값 인용
+- GUI 증거(Jaeger, Kafka UI, Grafana)는 확보 0건이며 범위 밖 결정 표의 재검토 조건에 기록
+- 하네스(`saga.py`, `d-choreography-recheck/`)는 단일 instance 동작이 EXP-183과 같도록 환경 변수 기본값 유지, EXP-183 재현 run 0건
+
+## 참고 자료
+
+- 저장소 내부: [EXP-183](EXP-183-saga-pattern-and-service-split-study.md), [EXP-186](EXP-186-saga-crash-point-enumeration.md), `load-tests/saga-patterns/saga.py`, `load-tests/event-platform/compose.kafka.yaml`
+- 외부 문서 열람 0건

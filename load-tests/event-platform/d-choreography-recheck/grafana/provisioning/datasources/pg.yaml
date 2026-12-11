@@ -1,0 +1,14 @@
+apiVersion: 1
+datasources:
+  - name: saga-orch
+    uid: saga-orch
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: pg-orch:5432
+    user: saga
+    jsonData:
+      database: orch
+      sslmode: disable
+      postgresVersion: 1800
+    secureJsonData:
+      password: saga-local-only
