@@ -23,7 +23,7 @@
    - 이유: 별도 JVM과 별도 PostgreSQL(read model)이라 atlas-inventory-location 선례처럼 모듈과 `config/module-table-ownership.txt`의 `search` scope를 분리. catalog 모듈에 코드 의존 0건, Kafka 이벤트와 HTTP로만 연결
    - 새 table `product_search`는 이 모듈 migration `V1`, `product_change_event`는 application `V43`, 두 table 모두 manifest에 반영
 3. **검색 저장소 운영 전환 `✗`**: B(별도 PostgreSQL 투영), C(OpenSearch 단일 노드) 모두 현 시점 기각
-   - 근거: 사전 등록 H2(검색 p95 100 ms 이하, 2회 모두)를 충족한 후보 0개. 외부 부하 없는 2차 창에서 최선은 C 100건/s 2회차 149.3 ms(1회차 873.3 ms)
+   - 근거: 사전 등록 H2(검색 p95 100 ms 이하, 2회 모두)를 충족한 후보 0개, 외부 부하 없는 2차 창에서 최선은 C 100건/s 2회차 149.3 ms(1회차 873.3 ms)
    - B는 A와 같은 SQL이라 같은 CPU 병목(pev2: `Bitmap Heap Scan` 318.5 ms/390 ms), 검색 p95 3,320.6~4,719.0 ms
 4. **현행 PostgreSQL 검색(A) 유지 `✗`**(2026-12-11 1차 창의 `✓ 결정(가정)` 철회): 2차 창에서 50건/s 검색 p95 4,718.5~4,944.3 ms, 쓰기 API p95 4,520.3~4,649.9 ms(검색 0건/s일 때 25.5 ms). 재검토 조건 ①(A의 50건/s p95 100 ms 초과)이 충족되어 발동
 5. **후속 후보 C `✓ 결정(가정)`**: 오류율 0, 2회차 p50 18 ms, 쓰기 p95 39.5~56.9 ms(검색 동시), consumer group lag 약 100건(2초분). 운영 전환까지의 재검토 조건(전부 충족 시 전환 판정):
@@ -59,7 +59,7 @@
 
 ## 결과와 충돌하는 결정
 
-- ADR-0163 K3(catalog search 점수 1, 분리 기각): 유지. 이 ADR은 서비스 분리가 아닌 읽기 투영이며 운영 전환은 `✗`. C 전환 판정 때 K3 재채점 필요(`m1.1` cross FK 12는 이벤트 투영이라 불변)
+- ADR-0163 K3(catalog search 점수 1, 분리 기각): 유지. 이 ADR은 서비스 분리가 아닌 읽기 투영이며 운영 전환은 `✗`, C 전환 판정 때 K3 재채점 필요(`m1.1` cross FK 12는 이벤트 투영이라 불변)
 - ADR-0143(Kafka HA, 72시간 버퍼): 이 변경 이벤트 topic도 같은 구성(partition 12, RF 3, `min.insync.replicas` 2) 사용. replay(72시간 안)와 전체 스캔 소요 비교는 범위 밖 결정(EXP-190 `범위 밖 결정` 표)
 - ADR-0109: 검색 SQL과 관련도 규칙 변경 0건
 
