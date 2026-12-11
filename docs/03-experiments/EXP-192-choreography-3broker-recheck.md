@@ -238,8 +238,8 @@
 | (c) choreography(key=orderId) | ✗ | X7r 1 run에서 `notify` 중복 1,144건. `T_conv` p95가 같은 주입 (a)의 2.0~3.9배(X3, X9). 그 외 주입의 불변식 위반 0건 |
 | (d) outbox+inbox | ✗ | X3 stuck 520(1 run, 같은 조건 재실행 2 run은 0), `T_conv` p95 (a)의 2.5~12.1배(증거 run X3은 3.5배) |
 
-2. (규칙 3) ADR-0163 결정 4를 바꾸는 조건: (가) (a)의 위반 0건이라 불성립, (나) 대안의 `T_conv` p95가 (a)보다 길어 불성립, (다) 한 경계의 consumer fanout은 1(`@KafkaListener` 0개, Kafka producer 1개)로 불성립. 세 조건 모두 불성립이라 (a) 유지
-3. 가설 "partition key를 orderId로 고정하면 순서 역전이 사라지고 choreography의 stuck·중복이 (a) 수준으로 내려감": **절반 반증**. X7(첫 메시지 한 번 재전달)은 불변식 위반 0건이라 (a) 수준이지만 X7r(모든 메시지 지연 재전달)에서 (c)는 key를 orderId로 고정해도 `notify` 중복 1,144건(임의 key (c0) 1,140건과 동일). key 고정은 (c)의 중복을 줄이지 못하고, (d)에서만 임의 key가 중복 6건을 만듦(n=1). 지연은 (a) 대비 +50% 이내 기준을 넘어 도입 `✗`
+1. (규칙 3) ADR-0163 결정 4를 바꾸는 조건: (가) (a)의 위반 0건이라 불성립, (나) 대안의 `T_conv` p95가 (a)보다 길어 불성립, (다) 한 경계의 consumer fanout은 1(`@KafkaListener` 0개, Kafka producer 1개)로 불성립. 세 조건 모두 불성립이라 (a) 유지
+2. 가설 "partition key를 orderId로 고정하면 순서 역전이 사라지고 choreography의 stuck·중복이 (a) 수준으로 내려감": **절반 반증**. X7(첫 메시지 한 번 재전달)은 불변식 위반 0건이라 (a) 수준이지만 X7r(모든 메시지 지연 재전달)에서 (c)는 key를 orderId로 고정해도 `notify` 중복 1,144건(임의 key (c0) 1,140건과 동일). key 고정은 (c)의 중복을 줄이지 못하고, (d)에서만 임의 key가 중복 6건을 만듦(n=1). 지연은 (a) 대비 +50% 이내 기준을 넘어 도입 `✗`
 
 ### GUI 증거와 추가 run
 
