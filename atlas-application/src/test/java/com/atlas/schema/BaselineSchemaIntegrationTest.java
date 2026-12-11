@@ -97,6 +97,12 @@ class BaselineSchemaIntegrationTest {
         assertThat(tableExists(jdbc, "settlement_refund_reservation")).isTrue();
         assertThat(tableExists(jdbc, "settlement_payout_dispatch_outbox")).isTrue();
         assertThat(tableExists(jdbc, "settlement_payout_operator_action")).isTrue();
+        assertThat(tableExists(jdbc, "settlement_entry_event")).isTrue();
+        assertThat(tableExists(jdbc, "settlement_entry_event_cursor")).isTrue();
+        assertThat(tableExists(jdbc, "event_inbox")).isTrue();
+        assertThat(tableExists(jdbc, "domain_audit_event_relay_cursor")).isTrue();
+        assertThat(tableExists(jdbc, "product_change_event")).isTrue();
+        assertThat(columnExists(jdbc, "product", "version")).isTrue();
         assertThat(jdbc.queryForObject("""
                 SELECT kcu.column_name
                 FROM information_schema.table_constraints tc
@@ -111,7 +117,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
-                Integer.class, schema)).isEqualTo(92); // 애플리케이션 테이블 91개(V5·V9·V10·V14·V16, V22 payment_attempt claim, V23 reconciliation checkpoint, V27 reservation webhook outbox, V31 event quarantine, V35 reconciliation finding, V36 subscription 포함)와 Flyway 이력 테이블
+                Integer.class, schema)).isEqualTo(97); // 애플리케이션 테이블 96개(V5·V9·V10·V14·V16, V22 payment_attempt claim, V23 reconciliation checkpoint, V27 reservation webhook outbox, V31 event quarantine, V35 reconciliation finding, V36 subscription, V41 원장 항목 outbox·cursor, V42 event_inbox·감사 relay cursor, V43 product_change_event 포함)와 Flyway 이력 테이블
     }
 
     @Test

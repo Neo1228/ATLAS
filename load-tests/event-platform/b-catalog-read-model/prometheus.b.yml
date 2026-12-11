@@ -1,0 +1,39 @@
+# EXP-190 전용 Prometheus 설정. load-tests/evidence/prometheus.evidence.yml 의 job 에 시나리오 B 대상을 더했다.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: atlas-application
+    metrics_path: /actuator/prometheus
+    scrape_interval: 15s
+    scrape_timeout: 14s
+    static_configs:
+      - targets: ["application:8081"]
+
+  # job 이름이 곧 검색 후보(B 투영, C 검색엔진)다. 패널 범례가 job 을 쓴다.
+  - job_name: indexer-pg
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["indexer-pg:8081"]
+
+  - job_name: indexer-os
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["indexer-os:8081"]
+
+  - job_name: kafka-exporter
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]

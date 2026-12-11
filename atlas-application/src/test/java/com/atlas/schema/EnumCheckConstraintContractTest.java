@@ -30,6 +30,7 @@ import com.atlas.payment.model.PaymentPhase;
 import com.atlas.payment.model.PaymentRecoveryJobStatus;
 import com.atlas.payment.model.PaymentRecoveryOperationType;
 import com.atlas.payment.model.PaymentRecoveryWorkStage;
+import com.atlas.application.model.EventInboxStatus;
 import com.atlas.application.model.ReconciliationFindingStatus;
 import com.atlas.payment.model.ProviderAdjustmentKind;
 import com.atlas.order.model.SubscriptionInvoiceStatus;
@@ -109,6 +110,7 @@ class EnumCheckConstraintContractTest {
             Map.entry("payment_recovery_job.operation_type", PaymentRecoveryOperationType.class),
             Map.entry("payment_recovery_job.work_stage", PaymentRecoveryWorkStage.class),
             Map.entry("reconciliation_finding.status", ReconciliationFindingStatus.class),
+            Map.entry("event_inbox.status", EventInboxStatus.class),
             Map.entry("subscription_plan.status", SubscriptionPlanStatus.class),
             Map.entry("subscription.status", SubscriptionStatus.class),
             Map.entry("subscription_invoice.status", SubscriptionInvoiceStatus.class),

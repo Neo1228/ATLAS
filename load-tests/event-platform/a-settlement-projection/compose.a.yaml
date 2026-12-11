@@ -1,0 +1,116 @@
+# 시나리오 A(정산 조회 투영) 실스택 오버레이(#1249, #1250). load-tests/event-platform/compose.kafka.yaml 과 함께 쓴다.
+#
+#   EV_COMPOSE_FILES=load-tests/event-platform/compose.kafka.yaml:load-tests/event-platform/a-settlement-projection/compose.a.yaml \
+#   EV_PROFILES=loadtest bash load-tests/evidence/stack.sh up eva <commit>
+#
+# 구성: 원본 앱 JVM 1대(+ 원본 PostgreSQL, compose.yaml 의 application/postgres), Kafka 3 broker, 투영 JVM 2대, 투영 전용
+# PostgreSQL, topic 생성(12 partition, RF 3). 원본과 투영은 DB, JVM, 네트워크 주소가 모두 다르다.
+x-label: &label
+  labels:
+    atlasexp: ${EV_TAG:?run through stack.sh}
+
+# 투영 JVM은 원본 앱과 같은 이미지(atlas-application)이고 역할만 환경 변수로 나눈다(ADR-0167): HTTP(조회 API)와 Kafka consumer만 켜고
+# @Scheduled worker 전체는 끈다. 앱 DB(ATLAS_DB_URL)는 기동에 필요한 원본 PostgreSQL을 가리키고 연결은 2개로 줄이며, 투영 데이터는 전부
+# projection-postgres(별도 PostgreSQL)에만 쓴다. 메트릭은 관측 profile의 관리 포트(8081)에서 읽는다.
+x-projection: &projection
+  <<: *label
+  image: ${ATLAS_APP_IMAGE:?run through stack.sh}
+  pull_policy: never
+  environment: &projection-env
+    SPRING_PROFILES_ACTIVE: observability
+    ATLAS_SERVER_ADDRESS: 0.0.0.0
+    MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+    JAVA_TOOL_OPTIONS: -XX:+UseG1GC -Xmx512m
+    ATLAS_DB_URL: jdbc:postgresql://postgres:5432/atlas
+    ATLAS_DB_USER: atlas
+    ATLAS_DB_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
+    ATLAS_DB_POOL_MAX: 2
+    ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
+    # 같은 jar 이므로 계정 모듈의 JavaMailSender bean 이 필요하다. 연결은 하지 않으니 host 만 있으면 된다(mailpit 의존은 두지 않는다).
+    SPRING_MAIL_HOST: mailpit
+    SPRING_MAIL_PORT: 1025
+    ATLAS_PAYMENT_PROVIDER: disabled
+    PAYPAL_CLIENT_ID: disabled
+    PAYPAL_CLIENT_SECRET: disabled
+    ATLAS_SCHEDULING_ENABLED: "false"
+    ATLAS_LOAD_SHEDDING_ENABLED: "false"
+    ATLAS_SETTLEMENT_PROJECTION_ENABLED: "true"
+    ATLAS_SETTLEMENT_PROJECTION_DB_URL: jdbc:postgresql://projection-postgres:5432/atlas_settlement_projection
+    ATLAS_SETTLEMENT_PROJECTION_DB_USER: atlas_projection
+    ATLAS_SETTLEMENT_PROJECTION_DB_PASSWORD: projection-local-only
+    ATLAS_SETTLEMENT_PROJECTION_SERVICE_TOKEN: eva-local-service-token-0123456789abcdef
+    ATLAS_SETTLEMENT_PROJECTION_KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    ATLAS_SETTLEMENT_PROJECTION_TOPIC: atlas.settlement.ledger-entries
+    ATLAS_SETTLEMENT_PROJECTION_GROUP: atlas-settlement-projection
+    ATLAS_SETTLEMENT_PROJECTION_CONCURRENCY: 6
+    ATLAS_SETTLEMENT_PROJECTION_MAX_POLL_RECORDS: 500
+  depends_on:
+    postgres: {condition: service_healthy}
+    projection-postgres: {condition: service_healthy}
+    topic-init: {condition: service_completed_successfully}
+  restart: unless-stopped
+
+services:
+  projection-postgres:
+    <<: *label
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas_settlement_projection
+      POSTGRES_USER: atlas_projection
+      POSTGRES_PASSWORD: projection-local-only
+    ports:
+      - "127.0.0.1:${EV_PROJECTION_PG_PORT:-25435}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas_projection -d atlas_settlement_projection"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  topic-init:
+    <<: *label
+    image: apache/kafka:3.9.1
+    restart: "no"
+    command:
+      - /bin/sh
+      - -c
+      - >
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists
+        --topic atlas.settlement.ledger-entries --partitions 12 --replication-factor 3
+        --config min.insync.replicas=2 --config retention.ms=259200000
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+
+  projection-1:
+    <<: *projection
+    ports:
+      - "127.0.0.1:${EV_PROJECTION_1_PORT:-28195}:8080"
+
+  projection-2:
+    <<: *projection
+    ports:
+      - "127.0.0.1:${EV_PROJECTION_2_PORT:-28196}:8080"
+
+  # 원본 앱: relay 켬(트리거는 e2e.sh enable 이 켠다). 원본 앱 JVM 은 relay 와 대사 값 발행만 맡는다.
+  application:
+    environment:
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_ENABLED: "true"
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_TOPIC: atlas.settlement.ledger-entries
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_AUDIT_MARGIN: PT60S
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_AUDIT_OVERLAP: PT120S
+    depends_on:
+      topic-init: {condition: service_completed_successfully}
+
+  prometheus:
+    volumes: !override
+      - ./load-tests/event-platform/a-settlement-projection/prometheus.a.yml:/etc/prometheus/prometheus.yml:ro
+      - atlas-prometheus-data:/prometheus
+
+  grafana:
+    volumes: !override
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./load-tests/event-platform/a-settlement-projection/dashboards:/var/lib/grafana/dashboards:ro
+    environment:
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/atlas-a-projection.json

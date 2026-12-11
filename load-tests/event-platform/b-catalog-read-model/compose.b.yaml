@@ -1,0 +1,173 @@
+# 시나리오 B(상품 검색 read model, EXP-190) 오버레이. load-tests/event-platform/compose.kafka.yaml 위에 겹쳐 쓴다.
+#
+#   EV_COMPOSE_FILES=$PWD/load-tests/event-platform/compose.kafka.yaml:$PWD/load-tests/event-platform/b-catalog-read-model/compose.b.yaml \
+#     load-tests/evidence/stack.sh up <tag> <commit>
+#
+# 후보 3개가 같은 크기의 "서버"(4 vCPU, 메모리 2 GiB)를 갖도록 세 저장소 컨테이너에 같은 상한을 둔다.
+#   A 현행   : postgres(쓰기 DB) 의 product 테이블을 atlas-application 이 검색
+#   B 투영   : search-postgres(별도 PostgreSQL)를 indexer-pg(별도 JVM)가 검색
+#   C 검색엔진: opensearch(한 노드, heap 1 GiB)를 indexer-os(별도 JVM)가 검색
+# indexer 두 개는 같은 topic 을 서로 다른 consumer group 으로 읽는다(같은 이벤트를 두 저장소에 적용하려는 것이다).
+x-label: &label
+  labels:
+    atlasexp: ${EV_TAG:?run through stack.sh}
+
+# indexer 두 개는 원본 앱과 같은 이미지(atlas-application)이고 역할만 환경 변수로 나눈다(ADR-0168): HTTP(검색 API)와 Kafka consumer만 켜고
+# @Scheduled worker 전체는 끈다. 앱 DB(ATLAS_DB_URL)는 기동에 필요하고 재색인이 읽을 원본 PostgreSQL을 가리키며 연결은 2개로 줄인다.
+# 검색 데이터는 후보별 저장소(search-postgres 또는 opensearch)에만 쓴다. 메트릭은 관측 profile의 관리 포트(8081)에서 읽는다.
+x-indexer: &indexer
+  <<: *label
+  image: ${ATLAS_APP_IMAGE:?run through stack.sh}
+  pull_policy: never
+  mem_limit: 640m
+  depends_on:
+    postgres: {condition: service_healthy}
+    search-postgres: {condition: service_healthy}
+    kafka-init: {condition: service_completed_successfully}
+  environment: &indexer-env
+    SPRING_PROFILES_ACTIVE: observability
+    ATLAS_SERVER_ADDRESS: 0.0.0.0
+    MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+    JAVA_TOOL_OPTIONS: -Xms256m -Xmx384m
+    ATLAS_DB_URL: jdbc:postgresql://postgres:5432/atlas
+    ATLAS_DB_USER: atlas
+    ATLAS_DB_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
+    ATLAS_DB_POOL_MAX: 2
+    ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
+    # 같은 jar 이므로 계정 모듈의 JavaMailSender bean 이 필요하다. 연결은 하지 않으니 host 만 있으면 된다(mailpit 의존은 두지 않는다).
+    SPRING_MAIL_HOST: mailpit
+    SPRING_MAIL_PORT: 1025
+    ATLAS_PAYMENT_PROVIDER: disabled
+    PAYPAL_CLIENT_ID: disabled
+    PAYPAL_CLIENT_SECRET: disabled
+    ATLAS_SCHEDULING_ENABLED: "false"
+    ATLAS_LOAD_SHEDDING_ENABLED: "false"
+    ATLAS_CATALOG_SEARCH_READ_MODEL_ENABLED: "true"
+    ATLAS_CATALOG_SEARCH_READ_MODEL_SERVICE_TOKEN: evb-local-service-token-0123456789abcdef
+    ATLAS_CATALOG_SEARCH_READ_MODEL_DB_URL: jdbc:postgresql://search-postgres:5432/atlas_search
+    ATLAS_CATALOG_SEARCH_READ_MODEL_DB_USER: atlas_search
+    ATLAS_CATALOG_SEARCH_READ_MODEL_DB_PASSWORD: atlas-search-local-only
+    ATLAS_CATALOG_SEARCH_READ_MODEL_KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+
+services:
+  # Colima VM(12.6 GiB)을 다른 작업과 나눠 쓰므로 broker 힙을 512 MiB로 제한한다(compose.kafka.yaml 은 수정하지 않는다).
+  kafka-1:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+  kafka-2:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+  kafka-3:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+
+  # 쓰기 DB: 세 저장소의 서버 크기를 맞추려고 상한과 shared_buffers 를 둔다. 값은 EXP-123/126 의 측정 조건과 같다.
+  postgres:
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB"]
+    cpus: 4
+    mem_limit: 2g
+
+  application:
+    environment:
+      # 후보 A 의 검색 성능을 재려면 load shedding(429)이 꺼져 있어야 한다. 켠 채로 500건/s 를 보내면 응답 대부분이 429 다(EXP-190 R1-A).
+      ATLAS_LOAD_SHEDDING_ENABLED: "false"
+      ATLAS_CATALOG_CHANGE_EVENT_RELAY_ENABLED: "true"
+      ATLAS_CATALOG_CHANGE_EVENT_RELAY_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+
+  kafka-init:
+    <<: *label
+    image: apache/kafka:3.9.1
+    restart: "no"
+    command: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka-1:9092", "--create", "--if-not-exists",
+              "--topic", "atlas.catalog.product-changes", "--partitions", "12", "--replication-factor", "3"]
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+
+  search-postgres:
+    <<: *label
+    image: postgres:18.6
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB"]
+    cpus: 4
+    mem_limit: 2g
+    environment:
+      POSTGRES_DB: atlas_search
+      POSTGRES_USER: atlas_search
+      POSTGRES_PASSWORD: atlas-search-local-only
+    volumes:
+      - search-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas_search -d atlas_search"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  opensearch:
+    <<: *label
+    image: opensearchproject/opensearch:2.19.1
+    cpus: 4
+    mem_limit: 2g
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    ports:
+      - "127.0.0.1:${EV_OPENSEARCH_PORT:-29200}:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  indexer-pg:
+    <<: *indexer
+    environment:
+      <<: *indexer-env
+      ATLAS_CATALOG_SEARCH_READ_MODEL_STORE: postgres
+      ATLAS_CATALOG_SEARCH_READ_MODEL_GROUP: ${EV_B_GROUP_PG:-catalog-search-pg}
+    ports:
+      - "127.0.0.1:${EV_INDEXER_PG_PORT:-28101}:8080"
+
+  indexer-os:
+    <<: *indexer
+    depends_on:
+      search-postgres: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+      opensearch: {condition: service_healthy}
+    environment:
+      <<: *indexer-env
+      ATLAS_CATALOG_SEARCH_READ_MODEL_STORE: opensearch
+      ATLAS_CATALOG_SEARCH_READ_MODEL_GROUP: ${EV_B_GROUP_OS:-catalog-search-os}
+      ATLAS_CATALOG_SEARCH_READ_MODEL_OPENSEARCH_URL: http://opensearch:9200
+    ports:
+      - "127.0.0.1:${EV_INDEXER_OS_PORT:-28102}:8080"
+
+  # 컨테이너별 CPU·메모리(Grafana 패널). Colima VM 안의 docker 데이터 경로를 그대로 읽는다.
+  cadvisor:
+    <<: *label
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    privileged: true
+    command: ["--docker_only=true", "--housekeeping_interval=5s", "--store_container_labels=false",
+              "--whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project"]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+
+  prometheus:
+    volumes: !override
+      - ./load-tests/event-platform/b-catalog-read-model/prometheus.b.yml:/etc/prometheus/prometheus.yml:ro
+      - atlas-prometheus-data:/prometheus
+
+volumes:
+  search-postgres-data:
+  opensearch-data:

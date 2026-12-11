@@ -1201,6 +1201,41 @@ payload는 `schemaVersion`으로 버전을 관리
 - 고정: 필드 집합은 `ReservationEventPayloadContractTest`
 - relay 도입: 이미 소비 중인 외부 소비자가 있다면 `schemaVersion` 필드가 추가된 것만 차이(필드 추가)
 
+## 정산 조회 투영 (V41, ADR-0167, 선택)
+
+원장 항목 삽입을 별도 JVM, 별도 PostgreSQL의 조회 투영으로 보내는 경로. 기본은 꺼짐(V41 트리거 `DISABLE`, relay 꺼짐). 근거와 판정은 [EXP-189](03-experiments/EXP-189-settlement-projection-distributed.md), [ADR-0167](02-decisions/adr/ADR-0167-settlement-projection-event-driven.md)
+
+| 속성(접두사 `atlas.settlement.entry-event-relay.`) | 기본값 | 의미 |
+|---|---|---|
+| `enabled` | `false` | relay와 coverage audit 활성화 |
+| `bootstrap-servers` | `localhost:9092` | Kafka 주소 |
+| `topic` | `atlas.settlement.ledger-entries` | key = sellerId, 12 partition 가정 |
+| `batch-size` | `100` | 한 번에 보내는 항목 수(상한 100) |
+| `poll-interval` | `PT0.2S` | relay poll 간격 |
+| `checksum-interval` | `PT30S` | 판매자별 대사 값 발행 간격 |
+| `audit-interval`, `audit-margin`, `audit-overlap` | `PT1M`, `PT60S`, `PT5M` | 원장 대 이벤트 로그 coverage audit |
+
+- 투영 JVM: 원본 앱과 같은 `atlas-application` 이미지를 역할 설정으로 띄움(별도 모듈 없음)
+  - `atlas.settlement.projection.enabled=true`: 조회 API `/api/internal/settlement-projection/sellers/{id}/balance`, `period`와 Kafka consumer만 켬(기본 `false`)
+  - `atlas.scheduling.enabled=false`: `@Scheduled` worker 전체를 끔
+  - 투영 DB: `atlas.settlement.projection.datasource.url`, `username`, `password`(별도 PostgreSQL), schema는 `db/settlement-projection` Flyway 이력
+  - 앱 DB(`ATLAS_DB_URL`)도 기동에 필요하고 연결 수는 `ATLAS_DB_POOL_MAX=2`로 축소
+  - 조회 API는 `atlas.settlement.projection.service-token`(32자 이상)을 `X-Atlas-Service-Token` 헤더로 요구
+  - consumer: `atlas.settlement.projection.consumer.bootstrap-servers`, `topic`, `group-id`, `concurrency`, `max-poll-records`
+- 켜는 순서
+  - 투영 JVM과 투영 DB 기동, topic 생성
+  - 원본 앱에 `enabled=true` 설정
+  - `ALTER TABLE settlement_entry ENABLE TRIGGER settlement_entry_event_capture`
+  - 트리거를 켜기 전 항목은 backfill: 원본 항목을 투영 `settlement_projection_entry`로 `COPY`하고 일별 합, 판매자 잔액을 SQL로 계산
+- 끄는 순서: 트리거 `DISABLE`, relay 끔, 필요 시 `scripts/db/rollback/V41__undo_settlement_entry_event_outbox.sql`
+- 신호
+  - `atlas.settlement.entry.event.relay.lag_events`: relay cursor 뒤 항목 수
+  - `atlas.settlement.entry.event.relay.stalled_seconds`: 열린 트랜잭션이 xmin horizon을 붙잡아 못 읽는 가장 오래된 항목의 나이. 값이 계속 자라면 장기 트랜잭션 점검
+  - `atlas.settlement.entry.event.unevented_entries`: 이벤트 없이 원장에 들어간 항목 수, 0이 아니면 트리거 꺼짐 또는 우회 삽입
+  - 투영 JVM: `atlas.settlement.projection.lag`(항목 삽입부터 적용), `entries.duplicate`, `checksum.drift`
+- drift 발생 시: `settlement_projection_drift` 행의 판매자와 구간으로 원인 확인 후, 해당 판매자 항목을 원장에서 다시 `COPY`(투영은 파생 데이터라 원장에서 언제든 재생성)
+- 계약: topic payload `schemaVersion`(현재 1), 소비자는 모르는 버전에서 멈춤. 필드 집합은 `SettlementEntryEventPayloadContractTest`
+
 ## EDA 전환 신호 (ADR-0103)
 
 [EXP-114](03-experiments/EXP-114-seller-statement-projection-and-transition-signals.md)에서 정한 신호와 임계값. 임계를 넘으면 오른쪽 전환을 **검토**(자동 전환 아님). 값은 모두 `✓ 결정(가정)`이며 운영 값을 처음 한 주 모은 뒤 다시 확인

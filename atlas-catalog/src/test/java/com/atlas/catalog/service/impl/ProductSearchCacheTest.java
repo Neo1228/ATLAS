@@ -12,6 +12,7 @@ import com.atlas.catalog.model.ProductStatus;
 import com.atlas.catalog.persistence.entity.Product;
 import com.atlas.catalog.repository.ProductCategoryAssignmentRepository;
 import com.atlas.catalog.repository.ProductCategoryRepository;
+import com.atlas.catalog.repository.ProductChangeEventRepository;
 import com.atlas.catalog.repository.ProductListingProjectionRepository;
 import com.atlas.catalog.repository.ProductRepository;
 import com.atlas.catalog.repository.SellerRepository;
@@ -36,7 +37,8 @@ class ProductSearchCacheTest {
     private final ProductServiceImpl service = new ProductServiceImpl(
             mock(SellerRepository.class), products, mock(ProductCategoryRepository.class),
             mock(ProductCategoryAssignmentRepository.class), sellerSkus, mock(InventoryService.class),
-            Clock.fixed(NOW, ZoneOffset.UTC), mock(ProductListingProjectionRepository.class));
+            Clock.fixed(NOW, ZoneOffset.UTC), mock(ProductListingProjectionRepository.class),
+            mock(ProductChangeEventRepository.class));
     private final FakeCache cache = new FakeCache();
     private final UUID sellerId = UUID.randomUUID();
     private final UUID productId = UUID.randomUUID();

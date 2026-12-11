@@ -1,11 +1,24 @@
 package com.atlas.application.config;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 @Configuration
 public class SchedulingConfiguration {
+    /**
+     * {@code @Scheduled} worker 전체의 스위치. 읽기 모델 JVM(정산 조회 투영, 상품 검색)처럼 HTTP와 consumer만 쓰는 JVM은
+     * {@code atlas.scheduling.enabled=false}로 끈다. 기본은 켜짐이다. 아래 scheduler pool은 그대로 만들어 두므로 끄더라도
+     * pool을 주입받는 bean은 영향이 없다.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @EnableScheduling
+    @ConditionalOnProperty(name = "atlas.scheduling.enabled", havingValue = "true", matchIfMissing = true)
+    static class ScheduledWorkers {
+    }
+
     // Expiry/auth sweep용 기본 풀. 결제 recovery, 주문 재고 recovery, webhook retry는 별도 풀을 쓴다.
     private static final int SCHEDULER_POOL_SIZE = 4;
 

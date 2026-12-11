@@ -1,0 +1,101 @@
+package com.atlas.settlement.service.impl;
+
+import com.atlas.settlement.dto.response.SettlementEntryEventResponse;
+import com.atlas.settlement.persistence.projection.SettlementEntryChecksum;
+import com.atlas.settlement.persistence.projection.SettlementEntryEvent;
+import com.atlas.settlement.persistence.projection.SettlementEntryEventCursor;
+import com.atlas.settlement.repository.SettlementBalanceCheckpointRepository;
+import com.atlas.settlement.repository.SettlementEntryEventRepository;
+import com.atlas.settlement.service.SettlementEntryEventPublisher;
+import com.atlas.settlement.service.SettlementEntryEventService;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+@Service
+public class SettlementEntryEventServiceImpl implements SettlementEntryEventService {
+    private final SettlementEntryEventRepository repository;
+
+    public SettlementEntryEventServiceImpl(SettlementEntryEventRepository repository) {
+        this.repository = repository;
+    }
+
+    @Override
+    public int relay(int batchSize, Duration leaseDuration, Duration checksumInterval,
+            SettlementEntryEventPublisher publisher) {
+        UUID leaseToken = UUID.randomUUID();
+        if (!repository.claimLease(RELAY_GROUP, leaseToken, leaseDuration)) return 0;
+        List<SettlementEntryEvent> batch;
+        long endTx;
+        long endSeq;
+        boolean sendChecksums;
+        try {
+            SettlementEntryEventCursor cursor = repository.cursor(RELAY_GROUP, checksumInterval);
+            batch = repository.readEvents(cursor, batchSize);
+            endTx = batch.isEmpty() ? cursor.txId() : batch.get(batch.size() - 1).txId();
+            endSeq = batch.isEmpty() ? cursor.eventSeq() : batch.get(batch.size() - 1).eventSeq();
+            boolean windowPending = endTx != cursor.checksumTxId() || endSeq != cursor.checksumEventSeq();
+            sendChecksums = cursor.checksumDue() && windowPending;
+            if (batch.isEmpty() && !sendChecksums) {
+                repository.releaseLease(RELAY_GROUP, leaseToken);
+                return 0;
+            }
+            List<SettlementEntryEventResponse.Checksum> checksums = sendChecksums
+                    ? repository.checksums(cursor.checksumTxId(), cursor.checksumEventSeq(), endTx, endSeq).stream()
+                            .map(sum -> toResponse(sum, cursor, endTx, endSeq)).toList()
+                    : List.of();
+            publisher.publish(batch.stream().map(SettlementEntryEventServiceImpl::toResponse).toList(), checksums);
+        } catch (RuntimeException exception) {
+            releaseAfterFailure(leaseToken, exception);
+            throw exception;
+        }
+        return repository.advanceFenced(RELAY_GROUP, endTx, endSeq, sendChecksums, leaseToken) ? batch.size() : 0;
+    }
+
+    @Override
+    public long auditCoverage(Duration margin, Duration overlap) {
+        UUID previous = repository.auditCursor(RELAY_GROUP);
+        UUID to = SettlementBalanceCheckpointRepository.uuidV7Floor(Instant.now().minus(margin));
+        long previousMillis = previous.getMostSignificantBits() >>> 16;
+        // 첫 대조(기록 없음)는 이력 전체가 아니라 overlap 만큼만 되돌아간다. 이벤트 로그를 켜기 전 항목은 backfill 이 맡는다.
+        Instant start = previousMillis == 0 ? Instant.now().minus(margin) : Instant.ofEpochMilli(previousMillis);
+        UUID from = SettlementBalanceCheckpointRepository.uuidV7Floor(start.minus(overlap));
+        if (Long.compareUnsigned(to.getMostSignificantBits(), from.getMostSignificantBits()) <= 0) return 0;
+        long unevented = repository.uneventedEntries(from, to);
+        repository.advanceAudit(RELAY_GROUP, to);
+        return unevented;
+    }
+
+    @Override
+    public long lagEvents() {
+        return repository.lagEvents(RELAY_GROUP);
+    }
+
+    @Override
+    public double stalledSeconds() {
+        return repository.stalledSeconds();
+    }
+
+    private void releaseAfterFailure(UUID leaseToken, RuntimeException failure) {
+        try {
+            repository.releaseLease(RELAY_GROUP, leaseToken);
+        } catch (RuntimeException releaseFailure) {
+            // lease 는 만료로도 풀리므로 반납 실패는 원래 실패에 덧붙이기만 한다.
+            failure.addSuppressed(releaseFailure);
+        }
+    }
+
+    private static SettlementEntryEventResponse.Entry toResponse(SettlementEntryEvent event) {
+        return new SettlementEntryEventResponse.Entry(event.eventSeq(), event.txId(), event.ledgerEntryId(),
+                event.sellerId(), event.journalId(), event.accountCode(), event.entrySide(), event.amountWon(),
+                event.recordedAt(), event.occurredAt());
+    }
+
+    private static SettlementEntryEventResponse.Checksum toResponse(SettlementEntryChecksum sum,
+            SettlementEntryEventCursor cursor, long toTx, long toSeq) {
+        return new SettlementEntryEventResponse.Checksum(sum.sellerId(), cursor.checksumTxId(),
+                cursor.checksumEventSeq(), toTx, toSeq, sum.entryCount(), sum.signedAmountWon(), sum.entryHash());
+    }
+}

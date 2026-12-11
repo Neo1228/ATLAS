@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -47,7 +48,8 @@ public class ReservationEventBrokerPublisher implements ReservationEventPublishe
     private final Duration awaitTimeout;
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    public ReservationEventBrokerPublisher(KafkaTemplate<String, String> kafka,
+    public ReservationEventBrokerPublisher(
+            @Qualifier("reservationEventKafkaTemplate") KafkaTemplate<String, String> kafka,
             @Value("${atlas.order-inventory-reservation.event-relay.topic:atlas.order-inventory.events}") String topic,
             @Value("${atlas.order-inventory-reservation.event-relay.send-timeout:PT10S}") Duration sendTimeout) {
         if (topic.isBlank()) throw new IllegalArgumentException("Invalid event relay topic");

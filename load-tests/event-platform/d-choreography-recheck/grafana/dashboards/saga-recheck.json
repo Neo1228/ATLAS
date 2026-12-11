@@ -1,0 +1,328 @@
+{
+ "uid": "saga-recheck-192",
+ "title": "EXP-192 saga 재측정(3 broker)",
+ "timezone": "utc",
+ "schemaVersion": 39,
+ "version": 1,
+ "time": {
+  "from": "2026-01-01T00:00:56.000Z",
+  "to": "2026-01-01T00:01:36.000Z"
+ },
+ "refresh": "",
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "X11 rebalance 중 consumer kill 이후 in-flight saga (t=0은 00:01:00, payment instance 1 kill 시각)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X11' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225660 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 30, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X11'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "axisLabel": "in-flight saga"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 1,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "X8b Kafka broker 1대 SIGKILL 20 s 이후 in-flight saga (t=0은 00:01:00)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "time_series",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH ref AS (SELECT pattern, kill_ts AS k FROM evidence_saga WHERE scenario='X8b' GROUP BY pattern, kill_ts)\nSELECT to_timestamp(1767225660 + g) AS time, '(' || r.pattern || ')' AS metric,\n       count(*) FILTER (WHERE s.created_at <= r.k + g AND (s.terminal_at IS NULL OR s.terminal_at > r.k + g)) AS inflight\nFROM ref r CROSS JOIN generate_series(-4, 60, 0.5) g\nJOIN evidence_saga s ON s.pattern = r.pattern AND s.scenario = 'X8b'\nGROUP BY 1, 2 ORDER BY 1",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "axisLabel": "in-flight saga"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 2,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 10
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "시나리오별 120 s 뒤 비종료 saga(stuck, run 3개 합)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT scenario,\n       sum(stuck) FILTER (WHERE pattern='a') AS \"(a)\",\n       sum(stuck) FILTER (WHERE pattern='c') AS \"(c)\",\n       sum(stuck) FILTER (WHERE pattern='d') AS \"(d)\",\n       sum(stuck) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       sum(stuck) FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "axisLabel": "stuck saga",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "scenario",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.8,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 3,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 20
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "시나리오별 중복 효과 초과 건수(run 3개 합)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT scenario,\n       (sum(dup_excess) FILTER (WHERE pattern='a'))::int AS \"(a)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c'))::int AS \"(c)\",\n       (sum(dup_excess) FILTER (WHERE pattern='d'))::int AS \"(d)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c0'))::int AS \"(c0)\",\n       (sum(dup_excess) FILTER (WHERE pattern='d0'))::int AS \"(d0)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "axisLabel": "초과 효과",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "scenario",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.8,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 4,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 30
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "시나리오별 saga 지연 p95 (run 3개 중 최대, 초)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT scenario,\n       max(lat_p95) FILTER (WHERE pattern='a') AS \"(a)\",\n       max(lat_p95) FILTER (WHERE pattern='c') AS \"(c)\",\n       max(lat_p95) FILTER (WHERE pattern='d') AS \"(d)\",\n       max(lat_p95) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       max(lat_p95) FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE lat_p95 IS NOT NULL GROUP BY scenario ORDER BY scenario",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "axisLabel": "saga 지연 p95",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "scenario",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.8,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 5,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 40
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "주입 시각 이후 수렴 시간 T_conv p95 (run 3개 중 최대, 초)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT scenario,\n       max(conv_p95) FILTER (WHERE pattern='a') AS \"(a)\",\n       max(conv_p95) FILTER (WHERE pattern='c') AS \"(c)\",\n       max(conv_p95) FILTER (WHERE pattern='d') AS \"(d)\",\n       max(conv_p95) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       max(conv_p95) FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE conv_p95 IS NOT NULL GROUP BY scenario ORDER BY scenario",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "axisLabel": "T_conv p95",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "scenario",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.8,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 6,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 50
+   }
+  }
+ ]
+}

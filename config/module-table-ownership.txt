@@ -1,4 +1,4 @@
-# 모듈별 table 소유권. scope는 datasource다. app은 application DB, location은 inventory-location 전용 DB다.
+# 모듈별 table 소유권. scope는 datasource다. app은 application DB, location은 inventory-location 전용 DB, search는 catalog 모듈의 상품 검색 read model 전용 DB, projection은 settlement 모듈의 정산 조회 투영 전용 DB다. search와 projection은 같은 모듈 안에서 db/catalog-search, db/settlement-projection migration 위치로 구분한다.
 # table token은 exact 이름 또는 끝에 *를 붙인 prefix다. exact가 prefix보다 먼저다.
 # platform은 application 조립 계층이 소유한 운영 table, legacy는 새 DB로 대체된 미사용 table이다.
 app account buyer
@@ -38,8 +38,12 @@ app settlement paypal_balance_report_row
 app settlement paypal_balance_report_run
 app ai assistant_*
 app platform domain_audit_event
+app platform domain_audit_event_relay_cursor
+app platform event_inbox
 app platform reconciliation_finding
 app legacy inventory_reservation
 location inventory-location inventory_location_*
 location inventory-location inventory_reservation
 location inventory-location inventory_reservation_*
+search catalog product_search
+projection settlement settlement_projection_*

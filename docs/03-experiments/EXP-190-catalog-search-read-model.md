@@ -1,0 +1,322 @@
+# EXP-190: 상품 검색 read model 동기화와 저장소 후보 비교
+
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — 추가할 행은 최종 보고에 기재(부모가 일괄 갱신)
+
+- 상태: ✓ 완료(부분, 2차 측정 창 포함), 사전 등록은 측정 전 커밋(`afaac863`, 원격 브랜치에 먼저 push), 결정은 [ADR-0168](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md)에 반영, 실행하지 못한 칸은 `범위 밖 결정` 표에 이유와 재검토 조건 기록
+- 날짜: 2026-12-11
+- 관련:
+  - [#1251](https://github.com/Neo1228/ATLAS/issues/1251), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
+  - [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [EXP-123](EXP-123-product-search-candidate-pruning-at-scale.md), [EXP-126](EXP-126-product-search-common-gram-top-tier.md), [EXP-135](EXP-135-product-search-http-mixed-load.md)
+  - [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md)
+
+## 문제
+
+- 현행 상품 검색: 쓰기 DB(PostgreSQL)의 `product` 테이블 조회, `ProductRepository.searchPublic`(n-gram GIN, EXP-126의 단계 탐색)
+  - 읽기 부하와 쓰기 부하의 공유 자원: 같은 PostgreSQL 인스턴스, 같은 Hikari pool, 같은 JVM
+- 기존 근거는 단일 DB 쿼리 지연(EXP-123/126, 30만 건 S p95 139.6 ms)과 혼합 부하 HTTP 한 경로(EXP-135)이고, 검색 부하가 상품 변경 쓰기 API 지연에 주는 영향, 검색 전용 저장소의 색인 lag, 순서 역전 후 정합, 재색인 소요는 측정 이력 0건
+- 한 문장 문제: 상품 변경 이벤트(outbox → Kafka 3 broker)로 검색 전용 저장소를 갱신하면 검색 p95, 쓰기 경로 영향, 색인 lag, 정합이 현행보다 나아지고 그 이득이 추가 구성요소 비용을 넘는가
+
+### 사전 등록 시점에 알고 있던 것
+
+- 위 기존 EXP 3건의 SQL 단위 지연과 `searchPublic`의 구조. 이 실험의 어떤 후보도 실행 0건
+- 구현 완료 항목: 상품 변경 outbox(V43), relay, indexer(측정 당시 별도 Boot 모듈 `atlas-catalog-search`, 이후 `atlas-catalog` 안으로 합침), 검색 저장소 후보 2종의 Repository 코드와 통합 테스트(version-gated upsert, Kafka 소비 중복·역전 수렴)
+- 구현 중 발견한 결함 1건: 신규 `product.version` 열 추가 뒤 `ProductRepository`의 native 쿼리 열 목록 누락으로 `CatalogIntegrationTest` 7건 실패. 열 목록에 `version` 추가로 수정(커밋 `c7d915b4`)
+- 호스트: Colima VM 12.6 GiB 메모리, 10 vCPU(다른 에이전트와 공유, 측정 잠금으로 직렬화)
+
+## 트래픽 가정
+
+상위 이슈 공통 가정(#1249)과 #1251 가정을 동일 적용, 모든 행은 `✓ 결정(가정)`
+
+| 항목 | 값 | 산식·근거 | 재검토 조건 |
+|---|---|---|---|
+| 상품 수(가정) | 1,000만 건 | #1251 | 실제 카탈로그 규모 확인 시 |
+| 상품 수(측정) | 300,120건(축소 비율 1/33.3) | EXP-123/126 생성기(`product-search-scale.sql`, n = 300000 + 고정 입력 120)와 같은 카탈로그라 현행 SQL 기준선 존재. 1,000만 건은 `product` 약 9.3 GiB, GIN 약 1.4 GiB(EXP-123 크기 표 × 33.3)로 컨테이너 2 GiB 초과, 이 호스트의 Colima VM(12.6 GiB, 다른 작업과 공유)에 후보 3개와 Kafka 3 broker 동시 기동 불가 | 판정이 후보 간 순위 차이 20% 이내로 갈리면 300만 건(1/3.3)으로 재측정 |
+| 상품 변경 | 평균 5건/s, peak 50건/s | #1251 | 실제 변경량 측정 시 |
+| 검색 peak | 500건/s | #1251: 상품 조회 peak 5,000건/s × 10% | 실제 검색 비율 측정 시 |
+| burst | peak의 3배 60초(쓰기 150건/s, 검색 1,500건/s) | #1249 | 실제 burst 관측 |
+| partition | 12, replication factor 3, `min.insync.replicas` 2, 보관 72시간 | #1249, ADR-0143 | 실측 consumer 처리량 100건/s 미만 |
+| 저장소 서버 크기 | 후보마다 4 vCPU, 컨테이너 메모리 2 GiB, JVM 후보는 힙 상한을 명시(OpenSearch 1 GiB) | 후보 간 자원 조건 통일 | 후보별 메모리 사용량이 상한의 90%를 넘으면 상한을 올려 재측정 |
+
+## 후보
+
+| 기호 | 후보 | 구성 | 같은 데이터를 두는 곳 |
+|---|---|---|---|
+| A | 현행 PostgreSQL 검색 | 앱 JVM이 쓰기 DB `product`를 `searchPublic`으로 검색 | 쓰기 DB |
+| B | 별도 PostgreSQL 투영 | indexer JVM(측정 당시 별도 Boot 모듈 `atlas-catalog-search`, 힙 512 MiB)이 Kafka를 읽어 별도 PostgreSQL `product_search`를 갱신·검색. 쿼리는 `searchPublic`을 투영 table에 옮긴 것이고 n-gram 함수는 V14 사본 | 별도 PostgreSQL 18.6 |
+| C | OpenSearch 2.19.1 한 노드 | 별도 indexer JVM이 같은 topic을 다른 consumer group으로 읽어 OpenSearch에 색인·검색. 힙 1 GiB, 샤드 1, 복제 0. version-gated upsert는 외부 version(`version_type=external`) | OpenSearch |
+
+- PostgreSQL read replica: 후보에서 제외, 별도 PostgreSQL 투영(B)이 대체
+  - 이유: replica는 쓰기 DB의 WAL을 그대로 복제해 `product` 전체와 GIN을 같은 크기로 하나 더 두는 방식, 검색 질의 비용(CPU, GIN 읽기)은 A와 동일하고 읽기가 쓰기 DB 밖으로 나가는 효과만 추가, 이 실험의 질문(이벤트로 동기화하는 read model)에 직접 답하는 후보는 B
+  - 재검토 조건: B 판정이 `✗`이고 A의 쓰기 영향 H1이 성립하면 replica를 추가 후보로 측정
+- C의 순위: PostgreSQL n-gram 점수와 불일치(한글 형태소 plugin 없이 ngram tokenizer 2~3 글자, `minimum_should_match` 40%). 라벨 질의 64건의 상위 5건 일치율을 별도 측정
+
+## 가설과 판정 규칙
+
+실행 전에 쓴 절, 측정 뒤 지표나 판정 기준 변경 금지, 변경이 필요하면 "사전 등록과 달라진 점"에 이유와 함께 기록
+
+| 가설 | 반증 기준(하나라도 해당하면 기각) |
+|---|---|
+| H1. 검색 읽기가 쓰기 경로를 압박(쓰기 API 지연 증가) | 쓰기 50건/s 동시 부하에서 A의 상품 변경 API p95가 검색 0건/s일 때의 1.5배 이하(2회 run 모두) |
+| H2. 후보의 검색 p95가 100 ms 이하(500건/s) | 2회 run 중 하나라도 p95 > 100 ms 이거나 오류율 > 0.1% 이거나 dropped iterations > 1% |
+| H3. 색인 lag p99가 5초 이하(쓰기 50건/s, 검색 500건/s 동시) | B 또는 C가 lag p99 > 5 s. lag은 outbox 행의 `occurred_at`부터 저장소 upsert 반환까지 |
+| H4. 중복과 순서 역전 뒤 최종 상태가 원본과 일치 | 주입 후 원본 대비 어긋난 상품 1건 이상(B, C 각각, version/status/onlineAvailable 비교) |
+| H5. 장애 뒤 회복 | indexer 60초 중지, broker 1대 60초 중지, burst 3배 60초 각각에서 재개·복구 뒤 consumer group lag 0까지 120초 초과, 또는 어긋난 상품 1건 이상 |
+| H6. 이벤트 로그 replay가 원본 전체 스캔보다 빠름 | replay(72시간 안, topic에 30만 건) 소요 ≥ 전체 스캔(재색인 트리거, 측정 당시 `POST /internal/reindex/scan`) 소요(B, C 각각) |
+
+### 판정 규칙
+
+- 도입 후보 `✓`: B 또는 C 중 H2, H3, H4, H5가 모두 성립하고, A가 H2에서 반증되었거나 H1이 성립한 경우. 둘 다 성립하면 메모리·운영 구성요소가 적은 쪽(B)을 우선하고, B의 p95만 100 ms를 넘고 C가 넘지 않을 때 C
+- 현행 유지 `✓ 결정(가정)`: A가 H2에서 반증되지 않고 H1이 기각된 경우. 재검토 조건의 수치는 ADR-0168에 기재
+- 관련도 일치율: B는 라벨 질의 64건의 상위 5건이 A와 64/64 일치 필요(같은 SQL). C는 일치율 기록, 채택 시 관련도 규칙 차이를 ADR에 기재
+- 시간 값은 맥락용, 결론은 건수와 불변식. 호스트 load average(1분)를 run마다 기록하고, 시작 시 load1 12 초과 run은 `오염`으로 표시해 재실행
+
+### run 수
+
+| 측정 | run | 구성 |
+|---|---|---|
+| 기준 쓰기 | 2 | 쓰기 50건/s 60초, 검색 0건/s |
+| 검색 p95 (A, B, C) | 후보마다 2 | 검색 500건/s 60초 + 쓰기 50건/s 동시. 순서 A,B,C,A,B,C(교대) |
+| 중복 주입, 순서 역전 주입 | 각 1 | 아래 장애 절차. 건수 검증이라 반복 1 |
+| indexer 중지 | 1 | 쓰기 50건/s 중 60초 |
+| broker 1대 중지 | 1 | 쓰기 50건/s 중 60초 |
+| burst 3배 | 후보마다 1 | 쓰기 150건/s + 검색 1,500건/s 60초 |
+| 재색인 | B, C 각 1 | 전체 스캔 대 replay |
+
+## 데이터와 방법
+
+- 원본: 쓰기 DB에 EXP-123 생성기로 300,120건, `ONLINE_STORE` 노출·`ACTIVE` 비율은 생성기 분포(INACTIVE 4%, 미노출 5%). `product.version`은 시드 전에 기본값 1로 설정(외부 version 0 회피)
+- hot set: API로 만든 상품 1,000건(쓰기 부하 대상, 변경 4단계 순환 INACTIVE, ACTIVE, 채널 false, 채널 true)
+- 검색 부하: `load-tests/catalog-search/mix.js`(64 라벨 질의, limit 5, constant-arrival-rate) 재사용
+- 쓰기 부하: `load-tests/event-platform/b-catalog-read-model/k6/write.js`
+- 환경: `load-tests/event-platform/compose.kafka.yaml`(Kafka 3 broker) + `b-catalog-read-model/compose.b.yaml`. 쓰기 DB와 B 저장소는 PostgreSQL 18.6(`shared_buffers=512MB`, `work_mem=16MB`, 4 vCPU, 2 GiB), C는 OpenSearch(4 vCPU, 2 GiB, 힙 1 GiB)
+- 지표: 앱, indexer Micrometer(`http_server_requests`, `catalog_search_index_lag_seconds`, `atlas_catalog_change_relay_unpublished`), kafka-exporter(consumer group lag), cadvisor(컨테이너 CPU, 메모리)
+- 정합 검사: 원본, B, C에서 `(product_id, version, status, online_available)`를 같은 정렬로 덤프해 줄 단위 diff. 어긋난 줄 수가 결과
+
+### 장애 절차
+
+| 장애 | 절차 | 지표 |
+|---|---|---|
+| 중복 | outbox 최근 행 N건의 `published_at`을 NULL로 되돌려 relay의 동일 이벤트 재전송 유도 | `catalog_search_index_ignored` 증가량, 정합 |
+| 순서 역전 | 합성 상품 2,000건에 version 1~5 이벤트를 무작위 순열과 중복으로 topic에 직접 생산, 실제 hot set 상품 1,000건에는 낮은 version의 낡은 상태 이벤트를 현재 이벤트 뒤에 생산 | 정합, 최종 version |
+| indexer 중지 | 쓰기 50건/s 중 두 indexer 컨테이너 60초 중지 후 재개 | consumer lag 최댓값, lag 0까지 시간, 정합 |
+| broker 1대 중지 | 쓰기 50건/s 중 `kafka-2` 60초 중지 후 재개 | 중지 구간 relay 실패 수, outbox 미발행 최댓값, lag 0까지 시간, 정합 |
+| burst | 쓰기 150건/s + 검색 1,500건/s 60초 | 검색 p95, dropped iterations, lag p99, 회복 시간 |
+| 재색인 | 전체 스캔: 저장소 비우고 `POST /internal/reindex/scan` 소요. replay: 저장소를 비우고 indexer를 새 consumer group으로 기동해 count가 원본과 같아질 때까지 소요(outbox 30만 행 → topic은 기동 전에 채워 둔다) | 소요 시간, 정합 |
+
+## 알려진 한계(사전 등록 시점)
+
+- 축소 규모(1/33.3): 상품·GIN이 컨테이너 메모리와 `shared_buffers` 안에 수용되어 디스크 읽기 압박 약화. A와 B의 지연에 유리한 방향, 원본 규모에서 후보 간 차이 확대 가능성
+- 한 호스트: 컨테이너 사이 CPU·디스크 경쟁 존재, 네트워크 지연 0에 가까움. 후보별 `cpus: 4` 상한은 동일하나 호스트 전체 부하는 공유
+- 검색 엔진: 한 노드·복제 0이라 가용성 비용(노드 3, 복제 1)이 표에 미반영. 자원 표는 한 노드 값이고 운영 구성의 배수는 ADR에 별도 기재
+- 상품 변경 이벤트의 가격: 이 시나리오 범위 밖이라 미포함(검색 SQL의 가격 필터 제외)
+- outbox 추가가 쓰기 경로에 주는 비용(outbox 없는 빌드와의 비교): 이 실험의 run에 미포함
+
+## 사전 등록과 달라진 점
+
+| 항목 | 사전 등록 | 실제 | 이유 |
+|---|---|---|---|
+| 후보 A 측정 설정 | 현행 앱 설정 | 1차 matrix(R1, R2)는 load shedding 켠 상태, 2차 matrix(S)는 `ATLAS_LOAD_SHEDDING_ENABLED=false` | R1-A 응답의 98.8%가 오류(load shedding 429로 추정, 상태 코드 분포는 기록 0건)라 A의 지연 값이 무효. 1차 A 값은 판정에서 제외, 2차를 사용 |
+| 검색 부하 | 500건/s 60초 2회 교대 | 1차 500건/s 60초 2회(A, B, C 교대), 2차 A 500, 100, 50건/s와 B, C 100, 50건/s 45초 1회 | 500건/s에서 세 후보 모두 포화(아래 결과)라 지속 가능한 rate를 찾으려고 내려서 재측정 |
+| 판정 규칙의 공백 | 후보가 H2를 충족하거나 A가 H2를 충족하는 경우만 규정 | 세 후보 모두 H2 미충족 | 이 경우의 판정을 측정 뒤에 정함: 도입 후보는 H2 충족 후보가 있을 때만 `✓`, 그 외 현행 유지를 `✓ 결정(가정)`으로 기록하고 재검토 조건을 수치로 기재(사전 등록 문구 변경 아님, 공백 보충) |
+| 시드 규모 | 300,120건 | 300,120건 | 변경 0건. 첫 시도(300,120건 생성 중 PostgreSQL crash recovery 1회, 원인은 docker inspect `OOMKilled=false`로 확인되지 않아 확정 불가)는 폐기하고 다시 생성 |
+
+## 결과
+
+### 환경과 오염
+
+- 측정 잠금(`measure-lock.sh`) 보유 상태에서 실행. 단, 다른 프로젝트 컨테이너(nrv-scalelogs-pg CPU 약 515%, aiops-*)가 호스트에서 계속 동작
+- 1분 load average: 1차 matrix 시작 시 12.78~44.51, 2차 matrix 시작 시 21.00~42.12. 규칙(시작 load1 12 초과는 `오염`)에 따라 **이 문서의 모든 지연, 처리량 값은 오염 run**이며, 값 자체가 아니라 후보 간 상대 경향과 건수, 불변식만 근거로 사용
+- 값의 위치: 원자료는 저장소 밖(저장소 밖 임시 디렉터리)에 두고 이 문서의 표만 정본
+
+### 상품 규모와 저장소 크기(300,120건, 측정)
+
+| 후보 | 데이터 크기 | 인덱스 | 메모리(docker stats, 부하 중) | 서버 상한 |
+|---|---|---|---|---|
+| A 현행(쓰기 DB) | `product` total 530 MB(인덱스 포함) | `product_search_grams_idx` GIN은 위 합계에 포함 | postgres 609 MiB | 4 vCPU, 2 GiB, `shared_buffers=512MB` |
+| B 별도 PostgreSQL | `product_search` total 349 MB | GIN 54 MB | search-postgres 479 MiB, indexer JVM 329 MiB(상한 640 MiB) | 4 vCPU, 2 GiB, indexer 힙 상한 384 MiB |
+| C OpenSearch 단일 노드 | 인덱스 56.5 MB(300,120 docs) | 위 값에 포함 | opensearch 1.46~1.52 GiB(상한 2 GiB, 힙 1 GiB), indexer JVM 330 MiB | 4 vCPU, 2 GiB, 힙 1 GiB, 샤드 1, 복제 0 |
+
+- 운영 구성 요소 수(센 값): A는 추가 0, B는 PostgreSQL 1 + indexer JVM 1 추가, C는 OpenSearch 1 + indexer JVM 1 추가(검색 엔진 분석기 설정이 PostgreSQL n-gram 함수와 따로 존재하므로 관련도 규칙이 두 곳에 존재)
+- 가용성 구성(노드 3, 복제 1)의 배수는 이 호스트에서 실행 0건. 한 노드 값만 표에 기재
+
+### 검색 지연과 쓰기 경로 영향
+
+쓰기 부하는 모든 run에서 50건/s(hot set 1,000건, 상태와 채널 변경), 쓰기만 60초(R0)일 때 쓰기 API p95 76.5 ms, 오류 4/3,000
+
+1차 matrix(검색 500건/s 60초, 쓰기 50건/s 동시, A는 load shedding 켠 상태):
+
+| run | 후보 | 검색 p50 / p95 ms | 검색 오류율 | dropped | 쓰기 p95 ms |
+|---|---|---:|---:|---:|---:|
+| R1 | A(무효, 429 추정) | 13.8 / 177.0 | 0.9877 | 1,262 | 262.6 |
+| R1 | B | 2,755.2 / 6,830.4 | 0.835 | 26,476 | 525.4 |
+| R1 | C | 2,370.4 / 6,643.7 | 0.0059 | 26,112 | 396.2 |
+| R2 | A(무효, 429 추정) | 209.3 / 1,927.5 | 0.9948 | 17,834 | 5,263.6 |
+| R2 | B | 8,951.9 / 19,602.6 | 0.9277 | 28,905 | 5,566.8 |
+| R2 | C | 10,813.7 / 15,002.9 | 0.972 | 28,917 | 1,590.6 |
+
+2차 matrix(검색 rate 별 45초, 쓰기 50건/s 50초 동시, A는 load shedding 끈 상태, 오염 run):
+
+| 후보 | 검색 rate | 검색 p50 / p95 ms | 검색 오류율 | dropped | 쓰기 p95 ms | 쓰기 오류 |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 500 | 6,492.7 / 8,092.8 | 0.7007 | 20,975 | 7,603.4 | 607 |
+| A | 100 | 5,346.1 / 7,654.1 | 0.6825 | 2,867 | 7,193.6 | 671 |
+| A | 50 | 4,508.6 / 5,812.8 | 0.6984 | 469 | 5,484.8 | 858 |
+| B | 100 | 2,934.8 / 5,530.9 | 0.9385 | 2,036 | 3,571.3 | 677 |
+| B | 50 | 2,194.4 / 4,693.1 | 0.885 | 138 | 665.4 | 13 |
+| C | 100 | 2,342.3 / 5,785.2 | 0 | 1,788 | 1,100.0 | 76 |
+| C | 50 | 106.9 / 1,763.6 | 0 | 69 | 425.5 | 19 |
+
+- 단건 요청(부하 없음, 같은 스택)은 세 후보 모두 200 응답과 상위 결과 정상 반환: 운동화 질의 B와 C의 첫 결과가 모두 `00000000-0000-0000-0000-000000000103`(상품 설명 포함)
+- 후보 B 오류의 원인: indexer 로그에 `HikariPool-1 - Connection is not available, request timed out after 2147ms (total=20, active=20, idle=0)` 확인. 후보 A와 C의 오류 원인은 응답 상태 코드를 기록하지 않아 확정 불가
+- 쓰기 p95는 R0 76.5 ms 대비 R1에서 A 3.4배, B 6.9배, C 5.2배. 쓰기 DB로 검색 질의가 가지 않는 B와 C에서도 같은 크기로 악화하므로, 쓰기 지연의 원인을 후보의 검색 질의와 호스트 포화(load1 20~44)와 분리 불가
+- EXP-126(DB 실행 시간만, 30만 건, S p50 9.3 ms, p95 139.6 ms, load1 약 3)과 이 문서의 HTTP 지연이 두 자릿수 이상 차이: HTTP 경로, 단일 앱 Hikari pool(20), 호스트 포화의 합. 원인별 분리 run 실행 0건
+
+![exp190-search-p95-by-candidate](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp190-search-p95-by-candidate.png)
+
+![exp190-write-api-p95](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp190-write-api-p95.png)
+
+![exp190-consumer-group-lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp190-consumer-group-lag.png)
+
+- 위 세 패널은 Grafana(공식 Image Renderer) 캡처, 범위 epoch ms 1796985474340~1796987100000(1차·2차 matrix 전체). 빈 구간은 구간 사이 유휴 시간과 포화 중 scrape 실패
+- 색인 lag 패널: `catalog-search-pg` 그룹 lag 최대 약 1,800건(2차 matrix 구간), `catalog-search-os` 최대 약 410건. 쓰기 50건/s 기준 약 36초분과 8초분(계산)
+
+### 정합: 중복, 순서 역전(H4)
+
+방법: 원본, B, C에서 `(product_id, version, status, online_available)`를 덤프해 집합 비교(`consistency.py`)
+
+| 주입 | 건수 | 결과 |
+|---|---|---|
+| 중복 | outbox 최근 500행의 `published_at`을 NULL로 되돌려 같은 이벤트 500건 재전송 | B와 C 모두 반영 0건, 무시 +500건(`catalog_search_index_ignored`). 정합 어긋남 0 |
+| 순서 역전 + 중복 | 합성 상품 2,000건(상품당 version 1~3, 4, 5 중 하나까지의 모든 version과 중복 2건, 무작위 순서)과 실제 hot set 상품 1,000건에 현재보다 낮은 version의 반대 상태 이벤트(낡은 이벤트) | topic에 이벤트 12,980건 추가(받은 건수 delta). B 반영 +3,460건, 무시 +9,520건, C 반영 +3,355건, 무시 +9,625건. 두 저장소 모두 303,120행에서 어긋남 0, 누락 0, 잘못된 값 0. lag 0까지 B 3.2초, C 9.8초 |
+| 실트래픽 | matrix 전체(쓰기 약 60,000건) 후 정합 | B와 C 모두 301,120행 어긋남 0 |
+
+- B의 반영 건수가 C와 다른 이유: 한 묶음(poll) 안에서 같은 상품의 가장 높은 version만 남기는 병합이 poll 경계에 따라 달라지기 때문(두 indexer의 poll 묶음이 다름). 최종 상태는 동일
+- 오류 유형 1건: 2차 matrix 중 후보 B indexer의 `catalog.search.index.failed` 27건(Hikari timeout으로 묶음 실패). 그 묶음은 offset을 commit하지 않고 `seek`로 되감아 다시 받았으며 최종 어긋남 0
+
+### 장애 주입(H5)
+
+| 장애 | 절차 | 결과 |
+|---|---|---|
+| indexer 중지 | 쓰기 50건/s 100초 중 두 indexer 80.4초 중지 후 재개 | 중지 직전 lag B 692건, C 1,260건, 재개 직전 샘플 B 3,736건, C 3,746건. 재개 후 B는 약 32초, C는 약 62초 안에 lag 0(샘플 간격 30초 이상). 정합 어긋남 0(303,120행) |
+| broker 1대 중지 | 쓰기 50건/s 100초 중 `kafka-2`를 약 76초 중지(F4 구간) | 폐기. 이 구간 중 부모 에이전트가 호스트 잠금 순번 조정으로 스택을 내려(`down -v`) 원본 DB가 사라졌고 스크립트가 `service "postgres" is not running` 오류를 반복. 중지, 재개 시각만 남고 lag, 오류, 정합 값은 모두 무효 |
+
+- Kafka UI 캡처 0건: `capture-url.sh`가 두 URL(consumer-groups, topic partitions)에서 headless Chrome 실패(원인 확정 불가), 이후 스택이 내려가 재시도 0건. consumer group lag는 위 Grafana 패널로 대체
+
+### 재색인(H6)
+
+| 방식 | 대상 | 소요 | 조건 |
+|---|---|---|---|
+| 원본 전체 스캔 | B | 459.7초(`indexed_at` 최솟값과 최댓값 차, 300,120건, 653건/s) | load1 31~36, 원본 읽기 전용 스캔, 2,000건 묶음 |
+| 원본 전체 스캔 | C | 218.6초 이내(5초 간격 polling으로 문서 수 300,120 도달) | load1 29~32 |
+| 이벤트 로그 replay | B, C | 실행 0건 | 범위 밖 결정 참조 |
+
+## 보강 측정(2차 창, 외부 부하 없는 호스트)
+
+- 조건: 다른 에이전트와 프로젝트 컨테이너 없음(aiops 일부 상주), 스택 기동 전 load1 5.2~9.1, 자체 스택(Kafka 3 broker, OpenSearch, PostgreSQL 2개, JVM 3개)과 k6가 만든 부하로 run 시작 load1 12.30~26.60, 사전 등록의 시작 load1 8 미만 기준은 미충족, 외부 간섭 없는 같은 구성의 값으로 앞 절의 오염 run을 대체
+- 데이터: 새 스택에 300,120건 재생성(`VACUUM ANALYZE`), 원본 전체 스캔으로 B와 C를 동시에 채움(두 저장소 모두 300,120건 도달까지 252초, 5초 간격 polling), 힙 설정은 앞 절과 동일
+- 순서: 검색 50건/s, 100건/s 각각 A,B,C,A,B,C 교대 2회, 35초 검색 + 쓰기 50건/s 40초 동시, load shedding 끔
+
+| 후보 | 검색 rate | run | 검색 p50 / p95 ms | 검색 오류율 | dropped | 쓰기 p95 ms | 쓰기 오류 | 시작 load1 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | 50 | 1 | 3,689.9 / 4,718.5 | 0.4537 | 193 | 4,520.3 | 606 | 12.30 |
+| B | 50 | 1 | 2,172.0 / 4,719.0 | 0.6952 | 118 | 884.1 | 26 | 20.30 |
+| C | 50 | 1 | 158.5 / 2,479.7 | 0 | 76 | 304.6 | 0 | 21.90 |
+| A | 50 | 2 | 4,006.8 / 4,944.3 | 0.6676 | 229 | 4,649.9 | 720 | 21.35 |
+| B | 50 | 2 | 2,033.3 / 4,569.3 | 0.7495 | 68 | 152.0 | 0 | 22.87 |
+| C | 50 | 2 | 18.0 / 248.9 | 0 | 0 | 56.9 | 0 | 24.79 |
+| A | 100 | 1 | 3,976.5 / 5,001.2 | 0.535 | 1,751 | 4,712.1 | 588 | 23.00 |
+| B | 100 | 1 | 2,035.3 / 3,320.6 | 0.7888 | 659 | 107.7 | 0 | 22.26 |
+| C | 100 | 1 | 61.2 / 873.3 | 0 | 80 | 148.5 | 0 | 22.97 |
+| A | 100 | 2 | 3,614.5 / 4,437.3 | 0.3854 | 1,530 | 4,323.9 | 552 | 23.54 |
+| B | 100 | 2 | 2,019.3 / 3,396.2 | 0.8147 | 656 | 89.0 | 0 | 24.24 |
+| C | 100 | 2 | 18.3 / 149.3 | 0 | 0 | 39.5 | 0 | 26.60 |
+
+- 쓰기만 50건/s 100초(F4 구간, 검색 0건/s): 쓰기 API p50 7.2 ms, p95 25.5 ms, 오류 0/5,000
+- H1: 검색 50~100건/s 동시에 A의 쓰기 p95는 4,323.9~4,712.1 ms(쓰기만 25.5 ms 대비 약 170~185배), 검색이 쓰기 DB로 가지 않는 B와 C의 2회차는 39.5~152.0 ms. 1회차 B 50건/s 884.1 ms와 C 304.6 ms는 첫 run(캐시 예열 전)
+- A의 오류 원인: 응답 503 3,420건과 200 3,380건(`http_server_requests`, 앞 절 matrix 누적), 앱 로그 `HikariPool-1 - Connection is not available, request timed out after 500ms (total=10, active=10, idle=0, waiting=32)`. B의 indexer 로그도 같은 Hikari timeout(`total=20`)
+- 병목 위치(pev2): B 저장소에서 "운동화"(한 단어, 흔한 질의)의 실행 계획 390 ms 중 `Bitmap Heap Scan on product_search` 318.5 ms(단계 1이 n-gram을 모두 가진 14,246행을 읽고 행마다 겹침 점수를 계산하는 노드), 같은 SQL의 단독 실행(유휴 호스트) 3회 162.7, 165.1, 307.7 ms, 4 vCPU 기준 처리 한계 약 24건/s(계산: 4 / 0.165), 관측 처리량(오류 응답 포함)은 B 46~81건/s로 같은 자릿수. A와 B는 같은 SQL이라 같은 병목, 저장소 분리(B)로는 이 병목 불변
+- EXP-126의 30만 건 S p50 9.3 ms와의 차이: EXP-126은 64개 질의 평균, 이 계획은 단계 1이 큰 한 단어 질의(EXP-126이 "남는 느린 질의"로 기록한 유형). 이 문서에서 64개 질의 각각의 DB 실행 시간 분포는 측정 0건
+
+![pev2 plan](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp190-pev2-plan-b-search.png)
+
+![clean 검색 p95](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp190-clean-search-p95-by-candidate.png)
+
+![clean consumer group lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp190-clean-consumer-group-lag.png)
+
+- Grafana 범위: epoch ms 1796998367040~1796998994110(검색 run 구간 전체). 후보 간 구간은 유휴라 선이 끊김
+- consumer group lag 패널: 검색 부하 중 B 최대 약 1,750건(쓰기 50건/s 기준 35초분, 계산), C 최대 약 100건(2초분)
+
+### broker 1대 중지(F4) 재실행
+
+- 절차: 쓰기 50건/s 100초(검색 0건/s) 중 20초 지점에 `kafka-2`를 55.6초 중지(`min.insync.replicas` 2, 2 broker 생존), 이후 재개
+- 쓰기 API: 5,000건 오류 0, p95 25.5 ms, outbox 미발행 행 최대 11건(3초 간격 샘플)
+- consumer group lag 샘플 최대: B 1건, C 27건
+- 재개 후 lag 0까지: B 1.8초, C 1.6초(`wait_lag0`, 샘플 간격 2초)
+- 정합: 원본 301,120행, B와 C 모두 어긋남 0, 누락 0
+
+![Kafka UI topic](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp190-kafka-ui-topic-partitions.png)
+
+![Kafka UI consumer groups](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1254/exp190-kafka-ui-consumer-groups.png)
+
+- Kafka UI 캡처: topic 개요(partition 12, replication factor 3, In Sync Replicas 36/36, 메시지 23,457건, partition별 replica 분포)와 consumer group 2개(lag 0, 상태 STABLE). 이전 실패 원인: 스크립트가 Chrome 오류 출력을 버려 확인 불가였고 이번에는 같은 명령이 성공, 처음 이미지는 존재하지 않는 `/partitions` 경로라 빈 화면이어서 개요 경로로 교체
+- 중지 중 캡처(`kui-partitions-down`)는 빈 SPA 화면이라 폐기
+
+## 판정
+
+| 가설 | 판정 | 근거 |
+|---|---|---|
+| H1 검색이 쓰기 경로를 압박 | ✓ | 2차 창에서 A의 쓰기 p95 4,323.9~4,712.1 ms(쓰기만 25.5 ms), B와 C 2회차 39.5~152.0 ms. 반증 기준(1.5배 이하) 초과. 앞 절 오염 run의 B와 C 악화는 호스트 포화와 일치(2차 창에서 재현 0건) |
+| H2 p95 100 ms 이하 | ✗ 세 후보 모두 | 최선은 C 100건/s 2회차 149.3 ms(1회차 873.3 ms), 50건/s 2회차 248.9 ms. A는 4,437.3~5,001.2 ms, B는 3,320.6~4,719.0 ms. 사전 등록은 2회 모두 100 ms 이하 요구 |
+| H3 색인 lag p99 5초 이하 | C ✓, B ✗ | lag p99 히스토그램 질의 0건, consumer group lag로 환산: C 최대 약 100건(2초분), B 검색 부하 중 최대 약 1,750건(35초분, 앞 절 최대 약 1,800건과 일치) |
+| H4 정합 | ✓ B, C | 중복 500건, 순서 역전 + 중복 12,980건, 실트래픽과 broker 중지 후 어긋남 0 |
+| H5 장애 후 회복 | ✗ burst 미실행 | indexer 중지(B 약 32초, C 약 62초, 어긋남 0)와 broker 중지(B 1.8초, C 1.6초, 어긋남 0)는 성립. burst 3배는 실행 0건이라 세 장애 모두 충족 조건 불성립 |
+| H6 replay가 전체 스캔보다 빠름 | 범위 밖 결정 | 전체 스캔 소요만 기록: B 459.7초와 C 218.6초 이내(1차 창, 외부 부하), 동시 스캔 252초(2차 창) |
+
+### 결론
+
+- 운영 전환(도입) `✗`: 사전 등록 규칙의 H2를 충족한 후보 0개. 구현 코드는 기본 꺼짐으로 유지
+- 현행 A 유지 `✗`(이전 판정 `✓ 결정(가정)` 철회): 근거였던 가정(A는 H2에서 반증되지 않거나 H1 기각)이 H2 반증(p95 4.4~5.0 s)과 H1 성립으로 깨짐. 1차 창 시점 ADR-0168의 재검토 조건 ①(A의 50건/s p95 100 ms 초과)이 충족되어 발동
+- 후속 후보 C `✓ 결정(가정)`: 운영 전환 전 단계의 우선 후보, 근거는 오류 0, 2회차 p50 18 ms, lag 2초분, 쓰기 p95 악화 0건, 도입 판정까지의 재검토 조건은 ADR-0168에 수치로 기재
+- 병목은 검색 SQL의 CPU(pev2 `Bitmap Heap Scan` 318.5 ms/390 ms)이고 B는 같은 SQL이라 개선 0건, 저장소 분리 이전에 단계 1 후보 14,246행 점수 계산 축소(EXP-126 후속)가 대안이며 대안 비교 실행 0건
+
+## 범위 밖 결정
+
+| 칸 | 이유 | 재검토 조건 |
+|---|---|---|
+| burst 3배 60초(쓰기 150건/s, 검색 1,500건/s) | 2차 창 시간 예산(25~30분)에서 제외, C도 100건/s p95 149.3 ms라 3배 부하의 값이 질문의 답 불가. 1차 창 F5 구간은 스택 종료와 겹쳐 폐기 | C가 H2를 충족하는 rate가 확인된 뒤 그 rate의 3배로 측정 |
+| 이벤트 로그 replay 소요(H6) | 두 창 모두 시간 예산 초과로 실행 0건 | C 도입 판정 때. replay는 outbox 30만 행을 먼저 발행해 topic을 채운 뒤 새 consumer group으로 측정 |
+| 라벨 질의 64건의 C 상위 5건 일치율 | 실행 0건 | C 도입 판정 때(후속 후보 C의 필수 조건) |
+| PostgreSQL read replica 후보 | 사전 등록의 제외 이유(검색 질의 비용이 A와 같음) 유지 | B 판정이 `✓`로 바뀌거나 A의 쓰기 영향이 H1 기준으로 분리 입증될 때 |
+| 1,000만 건 원본 규모 | 이 호스트 메모리 한계(12.6 GiB, 후보 3개와 Kafka 3 broker 동시 기동) | 호스트 24 GiB 이상 또는 300만 건 재측정에서 후보 순위 차이가 20% 이내 |
+| 가용성 구성(OpenSearch 3 노드) | 단일 호스트 | C 운영 전환 판정 때 |
+
+## 주장 표
+
+| 주장 | 증거 | 확신도 |
+|---|---|---|
+| version-gated upsert가 중복·역전 뒤에도 원본과 같은 상태로 수렴 | 주입 12,980건과 중복 500건, 두 저장소 어긋남 0, 통합 테스트 | 상 |
+| 이 호스트에서 세 후보 모두 검색 p95 100 ms 초과 | 2차 matrix 7개 run, 오염 run | 하(호스트 포화 변수와 분리 불가) |
+| indexer 80초 중지 뒤 B 32초, C 62초 안에 lag 0 | 샘플 4개(간격 30초 이상) | 중 |
+| B의 오류는 Hikari pool(20) 포화 | indexer 로그 `HikariPool-1` timeout | 중 |
+
+## 재현
+
+1. 환경: `source load-tests/event-platform/b-catalog-read-model/env.sh <tag>`(체크아웃은 `$HOME` 아래), `S up <tag> <commit>`
+2. 데이터: `product-search-relevance.sql`과 `product-search-scale.sql`을 한 psql 세션(`-v n=300000`)으로 실행, `VACUUM ANALYZE`
+3. 색인: `POST indexer-pg:8080/api/internal/read-model/products/reindex`(B, C는 `indexer-os`, 헤더 `X-Atlas-Service-Token`)
+   - 측정 당시 경로는 `POST indexer:8100/internal/reindex/scan`
+4. hot set: `k6/write.js`(`MODE=seed`), 검색: `catalog-search/mix.js`, 쓰기: `k6/write.js`(`MODE=run`)
+5. 장애·정합: `inject.py`(역전, 중복), `consistency.py`, 서비스 중지는 `docker compose stop`
+6. 삭제 파일은 없고 원자료는 저장소 밖 임시 디렉터리에 보관
+
+## 검증 상태
+
+- 구조 변경: 측정은 별도 Boot 모듈로 했고 이후 `atlas-catalog` 안으로 합침. 합친 구성의 시간 값은 이 문서에 없고, 정합성 시험은 같은 불변식으로 이동
+- 합친 뒤 스모크(2026-12-12): `source env.sh evb; S up evb HEAD`, 합성 상품 4개 주입(`inject.py`의 synth 모드, 기대값 파일 출력, 상품 수 4) 통과, indexer-pg와 indexer-os가 같은 `atlas-application` 이미지 role 설정으로 기동, 주입한 ACTIVE 상품이 두 `GET /api/read-model/products/search` 에서 검색 가능, 첫 기동은 `JavaMailSender` bean 부재로 indexer 기동 실패(`SPRING_MAIL_HOST` 추가로 해소), 대시보드 쿼리 10개 중 8개는 series 반환, 부하 전 지표 2개(원본 검색, 쓰기 PUT)는 요청이 없어 0개, cAdvisor 컨테이너별 CPU·메모리 2개 쿼리는 실패(Docker 29 containerd 스토어에서 cAdvisor가 컨테이너 레이어를 못 찾음, 합치기와 무관, `docker stats` 로 대체), relay(상품 변경 → outbox → relay) 경로는 이 스모크의 범위 밖
+
+- ✓ 구현: outbox(V43), relay, indexer, 후보 B와 C의 저장소 구현, 통합 테스트 8건 통과
+- ✓ 정합(H4)과 broker 중지 회복: 중복 500건, 역전 12,980건, broker 55.6초 중지 뒤 두 저장소 어긋남 0
+- ✓ H1: 검색 동시 부하에서 A의 쓰기 p95 4.3~4.7 s(쓰기만 25.5 ms)
+- ✗ H2: 세 후보 모두 p95 100 ms 초과(최선 C 149.3 ms), 2차 창 run 시작 load1은 12.30~26.60으로 8 미만 기준 미충족(외부 간섭은 없고 자체 스택 부하)
+- 범위 밖 결정: burst 3배, replay, 라벨 질의 일치율
+- 측정 한계: 합성 데이터 300,120건(1/33.3), 단일 호스트, 후보별 `cpus: 4`, 2차 창 run은 후보당 2회

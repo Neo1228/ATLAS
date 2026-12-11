@@ -3,6 +3,7 @@ package com.atlas;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -19,8 +20,10 @@ import org.junit.jupiter.api.Test;
  * 모듈별 table 소유권을 검사한다. Java package 경계만으로는 shared DB의 table 접근을 막을 수 없으므로,
  * migration이 만든 table과 Java SQL literal을 대조한다.
  *
- * <p>scope는 datasource다. inventory-location은 별도 PostgreSQL을 쓰므로 같은 이름의 table이 app scope와
- * location scope에 각각 존재할 수 있다. application은 조립 계층이라 모든 app table을 읽을 수 있다.
+ * <p>scope는 datasource다. inventory-location, 상품 검색 read model(catalog), 정산 조회 투영(settlement)은 별도 PostgreSQL을 쓰므로
+ * 같은 이름의 table이 app scope와 각자의 scope(location, search, projection)에 존재할 수 있다. 앞의 하나는 모듈 전체가 별도
+ * 서비스이고, 뒤의 둘은 도메인 모듈 안의 read model이라 migration 위치와 저장소 파일 이름으로 scope를 가른다.
+ * application은 조립 계층이라 모든 app table을 읽을 수 있다.
  */
 class ModularDataOwnershipTest {
 
@@ -32,6 +35,12 @@ class ModularDataOwnershipTest {
                     + "([a-z_][a-z0-9_]*)");
     private static final Pattern SQL_STATEMENT = Pattern.compile(
             "(?i)\\b(SELECT|INSERT|UPDATE|DELETE|TRUNCATE)\\b");
+    /** 도메인 모듈 안에서 별도 DB를 쓰는 read model의 migration 위치(db/ 아래 폴더)와 그 scope. */
+    private static final Map<String, String> READ_MODEL_MIGRATIONS = Map.of(
+            "catalog-search", "search", "settlement-projection", "projection");
+    /** 별도 DB의 SQL만 담은 저장소 파일과 그 scope. 같은 모듈의 나머지 파일은 app scope다. */
+    private static final Map<String, String> READ_MODEL_SOURCES = Map.of(
+            "PostgresProductSearchRepository.java", "search", "SettlementProjectionRepository.java", "projection");
     /** application이 조립·유지보수 책임으로 직접 쓰는 domain table. 새 항목은 ADR-0141에 이유를 먼저 적는다. */
     private static final Map<String, String> APPLICATION_WRITE_EXCEPTIONS = Map.of(
             "admission_ticket", "ADR-0088/ADR-0141 tombstone purge",
@@ -68,8 +77,8 @@ class ModularDataOwnershipTest {
 
         for (String module : List.of("account", "admission", "catalog", "inventory", "inventory-location",
                 "order", "payment", "settlement", "ai")) {
-            String scope = scopeOf(module);
             for (Path source : javaSources(root, module)) {
+                String scope = READ_MODEL_SOURCES.getOrDefault(source.getFileName().toString(), scopeOf(module));
                 for (String sql : sqlLiterals(Files.readString(source))) {
                     if (!SQL_STATEMENT.matcher(sql).find()) continue;
                     for (TableReference reference : references(sql)) {
@@ -156,19 +165,27 @@ class ModularDataOwnershipTest {
                     .filter(path -> path.getFileName().toString().startsWith("atlas-")).toList()) {
                 String name = module.getFileName().toString().substring("atlas-".length());
                 String scope = scopeOf(name);
-                Path migration = module.resolve("src/main/resources/db/migration");
-                if (!Files.isDirectory(migration)) continue;
-                try (Stream<Path> files = Files.list(migration)) {
-                    for (Path file : files.filter(path -> path.toString().endsWith(".sql")).toList()) {
-                        Matcher matcher = CREATE_TABLE.matcher(Files.readString(file));
-                        while (matcher.find()) {
-                            tables.add(new TableKey(scope, matcher.group(1).toLowerCase()));
-                        }
-                    }
-                }
+                Path resources = module.resolve("src/main/resources/db");
+                addMigrationTables(tables, resources.resolve("migration"), scope);
+                READ_MODEL_MIGRATIONS.forEach((folder, readModelScope) ->
+                        addMigrationTables(tables, resources.resolve(folder), readModelScope));
             }
         }
         return tables;
+    }
+
+    private static void addMigrationTables(Set<TableKey> tables, Path migration, String scope) {
+        if (!Files.isDirectory(migration)) return;
+        try (Stream<Path> files = Files.list(migration)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".sql")).toList()) {
+                Matcher matcher = CREATE_TABLE.matcher(Files.readString(file));
+                while (matcher.find()) {
+                    tables.add(new TableKey(scope, matcher.group(1).toLowerCase()));
+                }
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 
     private static List<Path> javaSources(Path root, String module) throws IOException {
@@ -226,7 +243,10 @@ class ModularDataOwnershipTest {
     }
 
     private static String scopeOf(String module) {
-        return module.equals("inventory-location") ? "location" : "app";
+        return switch (module) {
+            case "inventory-location" -> "location";
+            default -> "app";
+        };
     }
 
     private record OwnerRule(String scope, String owner, String token) {

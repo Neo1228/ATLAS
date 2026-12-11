@@ -80,6 +80,14 @@ public final class AccountResponse {
         }
     }
 
+    /**
+     * Kafka로 내보내는 알림 요청 하나(ADR-0169). 토큰·수신 주소는 담지 않는다(ADR-0102 결정 3). {@code eventId}는
+     * (계정, 목적, 요청 시각)에서 정해져 같은 행을 다시 내보내도 같은 값이라 소비자 inbox가 중복을 거른다.
+     */
+    public record NotificationRequest(String eventId, UUID accountId, String purpose,
+            Instant requestedAt) {
+    }
+
     /** 알림 outbox 적체. 대기 행이 없으면 {@code oldestPendingAge}는 0이다. */
     public record NotificationBacklog(long pending, long failed, Duration oldestPendingAge) {
     }
