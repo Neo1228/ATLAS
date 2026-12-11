@@ -33,7 +33,7 @@ public class ProductSourceScanRepository {
                 FROM product p
                 LEFT JOIN product_channel_availability c
                        ON c.product_id = p.product_id AND c.sales_channel = 'ONLINE_STORE'
-                WHERE p.product_id > COALESCE(?, '00000000-0000-0000-0000-000000000000')
+                WHERE p.product_id > COALESCE(CAST(? AS uuid), CAST('00000000-0000-0000-0000-000000000000' AS uuid))
                 ORDER BY p.product_id
                 LIMIT ?
                 """, (rs, row) -> new ProductSearchDocument(rs.getObject("product_id", UUID.class),

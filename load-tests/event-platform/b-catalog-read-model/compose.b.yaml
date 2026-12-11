@@ -51,6 +51,8 @@ services:
 
   application:
     environment:
+      # 후보 A 의 검색 성능을 재려면 load shedding(429)이 꺼져 있어야 한다. 켠 채로 500건/s 를 보내면 응답 대부분이 429 다(EXP-190 R1-A).
+      ATLAS_LOAD_SHEDDING_ENABLED: "false"
       ATLAS_CATALOG_CHANGE_EVENT_RELAY_ENABLED: "true"
       ATLAS_CATALOG_CHANGE_EVENT_RELAY_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
     depends_on:
