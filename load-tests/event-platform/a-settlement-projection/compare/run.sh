@@ -92,7 +92,7 @@ cells() {
   for round in $(seq 1 "$ROUNDS"); do
     for cell in $CELLS; do
       arm=${cell%%:*}; kind=${cell##*:}
-      db="run_${arm}_${kind}_r${round}"
+      db="run_${arm}_$(echo "$kind" | tr A-Z a-z)_r${round}"
       say "round=$round arm=$arm kind=$kind"
       docker exec "$CONTAINER" psql -X -q -U postgres -c "CREATE DATABASE $db TEMPLATE tmpl STRATEGY file_copy" >/dev/null
       arm_ddl "$arm" "$db"
