@@ -1,9 +1,9 @@
-# EXP-191: 알림·감사 Kafka consumer group과 inbox 중복 제거
+# EXP-191: 알림·감사 consumer group과 inbox
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `알림 200건/s + 감사 300건/s(peak, 60초), 3배 burst 60초`, VU `없음(SQL 생성기, consumer thread 3~12)`, S/P `S2/P2`
-- 상태: ✗ 기각(Kafka consumer group의 기본 경로 승격). 사전 등록은 commit `07a9e6b7`에서 고정했고 판정 규칙은 이후 변경 0건. 코드는 옵트인(기본 꺼짐)으로 유지
+- 상태: ✗ 기각(Kafka consumer group의 기본 경로 승격); 사전 등록은 commit `07a9e6b7`에서 고정했고 판정 규칙은 이후 변경 0건; 코드는 옵트인(기본 꺼짐)으로 유지
 - 날짜: 2026-12-11
-- 관련
+- 관련 문서
   - 이슈 [#1252](https://github.com/Neo1228/ATLAS/issues/1252), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
   - [ADR-0102](../02-decisions/adr/ADR-0102-account-notification-outbox-and-audit-stream.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md), [ADR-0163](../02-decisions/adr/ADR-0163-service-split-scoring-and-saga-pattern.md)
   - [EXP-113](EXP-113-account-notification-delivery-and-audit-stream.md), [EXP-061](EXP-061-event-log-fanout-and-replay.md)
@@ -12,7 +12,7 @@
 ## 문제
 
 - 알림·감사 outbox 소비 주체는 같은 JVM의 worker(ADR-0102). 전달 지연과 provider 장애가 주문 경로 JVM과 CPU, heap, DB 연결을 공유
-- ADR-0067 조건 1: consumer가 다른 서비스·DB 소속이라 DB 직접 읽기가 불가할 때 Kafka 기본 경로 승격을 재검토. 3 broker 구성에서 consumer 쪽 장애·중복 측정 이력 0건(#1249)
+- ADR-0067 조건 1: consumer가 다른 서비스 또는 DB 소속이라 DB 직접 읽기가 불가할 때 Kafka 기본 경로 승격을 재검토. 3 broker 구성에서 consumer 쪽 장애·중복 측정 이력 0건(#1249)
 - 한 문장 문제: outbox 소비를 별도 JVM의 consumer group으로 옮기면 중복 효과 0건과 재분배 30초 이하를 지키면서 장애 영향 범위가 줄어드는가
 
 ## 가설과 사전 등록 판정 규칙
@@ -49,7 +49,7 @@
 ## 구성
 
 - 서버 분리: 앱 JVM 2대(`application`, `application-2`, HTTP + relay), consumer JVM 3대(`consumer-1~3`, consumer group만), PostgreSQL 18.6 1대, Kafka KRaft 3 broker(partition 12, RF 3, `min.insync.replicas` 2), Mailpit(실제 SMTP), Toxiproxy(SMTP 앞단 지연 주입), 같은 앱 이미지의 역할 분리
-- 데이터 소유: consumer JVM은 앱과 같은 PostgreSQL을 사용. 토큰 발급(`account_action_token`)과 계정 상태 확인이 account 데이터 소유 영역에 속해 별도 DB를 만들면 C1(데이터 소유권 분리) 없이 분산 transaction이 됨(ADR-0163). 따라서 분리 범위는 JVM과 consumer group
+- 데이터 소유: consumer JVM은 앱과 같은 PostgreSQL을 사용; 토큰 발급(`account_action_token`)과 계정 상태 확인이 account 데이터 소유 영역에 속해 별도 DB를 만들면 C1(데이터 소유권 분리) 없이 분산 transaction이 됨(ADR-0163); 따라서 분리 범위는 JVM과 consumer group
 - 경로: outbox 행 → relay(앱 JVM) → `atlas.notification.events`(key accountId) → consumer group `atlas-notification-consumer` → inbox claim → 토큰 발급 + SMTP 전송 → inbox 완료 → offset commit. 감사: `domain_audit_event` → xmin 안전 cursor relay → `atlas.audit.events`(key aggregateId) → group `atlas-audit-consumer` → inbox 기록 → commit
 - 실패 경로: 재시도 3회(처음 포함, backoff 1초에서 두 배, 상한 10초), 재시도해도 같은 실패(깨진 payload, 없는 계정, 모르는 schemaVersion)는 즉시 `<topic>.dlq`, 다른 consumer가 처리 중인 이벤트(inbox 임대 30초)는 2초 간격으로 기다림. `session.timeout.ms` 10초, `heartbeat.interval.ms` 3초, `CooperativeStickyAssignor`
 - 기본값: relay와 consumer 모두 `atlas.notification.relay.enabled`, `atlas.notification.consumer.enabled` 기본 꺼짐. DB 알림 worker는 `atlas.account.notification.worker.enabled` 기본 켜짐
@@ -63,7 +63,7 @@
 - 부하 중 장애 주입: `docker kill -s KILL`(consumer), `docker stop kafka-2`, `docker stop consumer-3` / `docker start consumer-4`, Toxiproxy latency toxic
 - 재분배 시간: `kafka-consumer-groups.sh --describe`를 0.5초 간격으로 폴링해 미배정 partition(`CONSUMER-ID` `-`) 수가 0이 될 때까지
 - 환경 고정: `measure-lock.sh` 단독, 직전 `guard`, load average 기록, 시간 값은 맥락
-- 실행 횟수: H3 n=3, H1 n=3, H4 n=2, H2·H6·H7·H8·H9 n=2, burst n=1
+- 실행 횟수: H3 n=3, H1 n=3, H4 n=2, H2, H6~H9 n=2, burst n=1
 
 ## 알려진 한계(측정 전)
 
@@ -77,7 +77,7 @@
 ### 실행 목록과 호스트 부하
 
 - 단일 호스트(Colima VM 10 CPU, 12.6 GiB)에서 `measure-lock.sh` 보유 상태로 실행. 같은 호스트에 다른 프로젝트 컨테이너(aiops-*)가 상시 가동
-- load1 12 초과 구간은 오염으로 표시. 12 초과로 시작한 run(대부분)의 시간 값은 참고용이고 건수와 불변식만 판정에 사용. 시간 기준 판정(H4, H9, burst)은 이 한계 안에서 ✗이며 재검토 조건에 load1 12 이하 재측정을 둠
+- load1 12 초과 구간은 오염으로 표시. 12 초과로 시작한 run(대부분)의 시간 값은 참고용이고 건수와 불변식만 판정에 사용; 시간 기준 판정(H4, H9, burst)은 이 한계 안에서 ✗이며 재검토 조건에 load1 12 이하 재측정을 둠
 - 시간 값은 맥락용. 판정은 건수와 불변식
 
 | run | 내용 | load1 시작 → 끝 | 사용 |
@@ -115,13 +115,13 @@
 | H9 현행 DB worker 대비 | baseline: 12,000/12,000 전달, 전달 지연 p99 1.13초, probe `GET /api/products` p99 80 ms. Kafka peak-3: 전달 지연 p99 42.5초, probe p99 214 ms. 앱 JVM `process_cpu_usage` 수집 0건 | ✗ |
 | burst(120초 이하) | 부하 종료 뒤 알림 lag 0까지 약 327초, 감사 약 260초(lag 곡선 표본 기준). 중복 메일 27건(consumer `failed` 결과 27건과 일치), 누락 0건 | ✗ |
 
-- burst 계정 재사용 오류: 이 run의 세 번째 구간이 두 번째 구간과 같은 계정 6,000개를 다시 써서 outbox 행이 합쳐졌고(`(account, purpose)` 유일), 실제 알림 요청은 42,000건. 하네스의 시작 계정은 수정했고 burst 재실행 0건. 42,000건 기준 inbox `DONE` 42,000건, 누락 0건
-- baseline은 감사 이벤트를 소비하는 경로가 없어 알림만 비교. Kafka 경로는 같은 시간에 감사 18,000건도 처리
+- burst 계정 재사용 오류: 이 run의 세 번째 구간이 두 번째 구간과 같은 계정 6,000개를 다시 써서 outbox 행이 합쳐졌고(`(account, purpose)` 유일), 실제 알림 요청은 42,000건; 하네스의 시작 계정은 수정했고 burst 재실행 0건. 42,000건 기준 inbox `DONE` 42,000건, 누락 0건
+- baseline은 감사 이벤트를 소비하는 경로가 없어 알림만 비교; Kafka 경로의 같은 시간 감사 처리량은 18,000건
 
 ### 중복 메일 원인
 
 - burst 중복 27건은 consumer `outcome=failed` 27건과 같은 값. SMTP 읽기 timeout(3초)이 지난 뒤 서버(Mailpit)가 이미 받은 메일의 응답이 늦어 `deliver`가 예외를 던짐 → inbox claim 반납 → 재시도에서 두 번째 메일
-- 같은 창이 DB outbox 경로에도 존재(ADR-0102 C5: 응답 유실 뒤 종료 시 run마다 1통). inbox `(consumer, eventId)` 유일 제약은 효과가 끝난 이벤트의 재전달만 거르는 장치. SMTP가 받은 뒤 실패로 보인 호출은 거름 대상 아님
+- 같은 창이 DB outbox 경로에도 존재(ADR-0102 C5: 응답 유실 뒤 종료 시 run마다 1통); inbox `(consumer, eventId)` 유일 제약은 효과가 끝난 이벤트의 재전달만 거르는 장치; SMTP가 받은 뒤 실패로 보인 호출은 거름 대상 아님
 - rebalance 중복 7건의 `failed` 건수는 consumer 재생성 전 수집 0건이라 같은 원인 확정 불가(같은 패턴 추정)
 
 ### 인스턴스 수 산식 검증
@@ -170,7 +170,7 @@
 - ✗ Kafka consumer group의 기본 경로 승격 기각: H2 ✗, H4 ✗, H9 ✗, burst ✗, 산식 ✗. 같은 부하에서 현행 DB worker가 전달 지연 p99 1.13초 대 Kafka 경로 42.5초
 - ✓ 결정(가정) 옵트인 구현 유지(기본 꺼짐): 중복 이벤트 효과 0건(H1), poison이 partition을 막지 않음(H7), provider 지연과 broker 1대 중지의 누락 0건(H6, H8)
 - ✓ 결정(가정) ADR-0102 outbox 기본 경로 유지, 재검토 조건: 알림 요청이 peak 200건/s를 넘고 DB worker 지연 p99가 10초를 넘을 때
-- ADR-0067 조건 1(consumer가 다른 서비스·DB 소속): 불성립. consumer의 토큰 발급과 계정 상태 확인이 account DB를 사용해 C1(데이터 소유권 분리) 부재. 결정 기록은 [ADR-0169](../02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md)
+- ADR-0067 조건 1(consumer가 다른 서비스 또는 DB 소속): 불성립(consumer의 토큰 발급과 계정 상태 확인이 account DB를 사용해 C1(데이터 소유권 분리) 부재), 결정 기록 [ADR-0169](../02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md)
 
 ## 한계와 후속
 
@@ -185,4 +185,4 @@
 - 테스트: `NotificationEventKafkaIntegrationTest` 4건, `AccountNotificationOutboxIntegrationTest` 추가 2건 포함 9건 3회 연속 통과, `ModuleBoundaryTest` 등 구조 테스트 통과
 - 계산: Tc 37.5 ms, 효율 0.38, 121건/s는 위 표의 건수와 지연에서 역산(손 계산, 스크립트 출력 아님)
 - 가정: Tc 30 ms는 실측 37.5 ms와 ±50% 이내라 유지, burst 배율과 이벤트 크기는 이번에 실측 0건
-- 미실행: 앱 JVM CPU 비교, burst 재실행(계정 재사용 수정 뒤), H1·H6·H7의 사전 등록 n
+- 미실행: 앱 JVM CPU 비교, burst 재실행(계정 재사용 수정 뒤), H1, H6, H7의 사전 등록 n

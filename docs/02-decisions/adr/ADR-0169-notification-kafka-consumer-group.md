@@ -1,4 +1,4 @@
-# ADR-0169: 알림·감사 Kafka consumer group 옵트인 유지와 기본 경로 승격 기각
+# ADR-0169: 알림·감사 consumer 승격 기각, 옵트인 유지
 
 - 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
 - 날짜: 2026-12-11
@@ -8,12 +8,12 @@
 ## 문제
 
 - 알림 outbox와 감사 로그의 소비 주체는 앱 JVM의 worker(ADR-0102). Kafka consumer group으로 별도 JVM에 분리하면 장애 영향 범위가 줄고 중복 효과가 0이 되는지 측정 이력 0건
-- ADR-0067 조건 1(consumer가 다른 서비스·DB 소속이라 DB 직접 읽기 불가)의 성립 여부 재확인 필요
+- ADR-0067 조건 1(consumer가 다른 서비스·DB 소속이라 DB 직접 읽기 불가)의 성립 여부 재확인
 
 ## 결정
 
 1. ✗ **Kafka consumer group을 기본 경로로 승격하지 않음**. DB outbox worker(ADR-0102)가 기본 경로로 유지
-2. ✓ 결정(가정) **옵트인 구현 유지, 기본 꺼짐**: `atlas.notification.relay.enabled`, `atlas.notification.consumer.enabled` 기본 `false`. 재검토 조건: 아래 재검토 표
+2. ✓ 결정(가정) **옵트인 구현 유지, 기본 꺼짐**: `atlas.notification.relay.enabled`, `atlas.notification.consumer.enabled` 기본 `false`(재검토 조건은 아래 표)
 3. ✓ 결정(가정) **구현 계약 고정**(EXP-191 H1, H7, H8로 확인한 범위)
    - 순서: inbox claim → 토큰 발급과 SMTP 전송 → inbox 완료 → offset commit(수동 commit, 자동 commit 끔)
    - 중복 제거: `event_inbox` `(consumer, event_id)` 유일 제약. 알림 `eventId`는 `accountId:purpose:requestedAt(마이크로초)`라 같은 outbox 행의 재전송도 같은 값
@@ -38,7 +38,7 @@
 | 산식 | Tc 37.5 ms(가정 30 ms +25%) | 12 thread 실측 121건/s, 예측 320건/s의 38% |
 
 - 시간 값은 맥락용. load1 12 초과로 시작한 run이 대부분이라 시간 기준 ✗는 재측정 조건과 함께 둠
-- 중복 메일 27건은 consumer `outcome=failed` 27건과 일치. SMTP 읽기 timeout 뒤 서버가 이미 받은 메일을 재시도해 두 번째 메일이 나감. inbox 제약은 이 창을 막지 못하며 DB outbox 경로(ADR-0102 C5)와 같은 창
+- 중복 메일 27건은 consumer `outcome=failed` 27건과 일치; SMTP 읽기 timeout 뒤 서버가 이미 받은 메일을 재시도해 두 번째 메일이 나감; inbox 제약은 이 창을 막지 못하며 DB outbox 경로(ADR-0102 C5)와 같은 창
 
 ## 대안과 기각 사유
 
@@ -53,7 +53,7 @@
 
 - 옵트인 flag가 기본 꺼져 있어 코드 경로 변화 0건. 켠 환경은 `ATLAS_NOTIFICATION_RELAY_ENABLED=false`, `ATLAS_NOTIFICATION_CONSUMER_ENABLED=false`, `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=true`
 - outbox 대기 행은 relay가 지우기 전까지 DB에 남아 worker가 다시 가져감. Kafka에 이미 실린 이벤트는 consumer가 없으면 72시간 보관(ADR-0143) 뒤 만료
-- V42 표 2개는 유지. `flyway_schema_history` 행 삭제 금지. 보관 기간·정리 DDL은 ADR-0128 보류에 따라 추가 0건
+- V42 표 2개는 유지; `flyway_schema_history` 행 삭제 금지; 보관 기간·정리 DDL은 ADR-0128 보류에 따라 추가 0건
 
 ## 재검토 조건
 
