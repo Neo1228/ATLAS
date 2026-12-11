@@ -69,3 +69,34 @@ for (arm, kind), runs in sorted(table.items()):
     cl = [r for r in runs if r['clean'] and r['w']]
     med = lambda key, sub: f"{statistics.median([r[key][sub] for r in cl if r[key]]):.2f}" if any(r[key] for r in cl) else '-'
     print(f"| {arm} | {kind} | {len(cl)}/{len(runs)} | {med('w', 'p50')} | {med('w', 'p95')} | {med('rb', 'p95')} | {med('rp', 'p95')} |")
+
+# H4 쌍 비: 같은 round(쌍 번호)의 a0:W 와 a3:W. 어느 한쪽 시작 load1 이 8 이상이면 별도 표시.
+pairs = {}
+for (arm, kind), runs in table.items():
+    if kind != 'W' or arm not in ('a0', 'a3'):
+        continue
+    for run in runs:
+        if run['w']:
+            pairs.setdefault(run['round'], {})[arm] = run
+if pairs:
+    print()
+    print('| pair | order | load1 start a0/a3 | clean | p50 a0 | p50 a3 | p50 ratio a3/a0 | p95 ratio | tps a0/a3 |')
+    print('|---|---|---|---|---|---|---|---|---|')
+    ratios = []
+    for rnd in sorted(pairs, key=int):
+        pr = pairs[rnd]
+        if 'a0' not in pr or 'a3' not in pr:
+            continue
+        a0, a3 = pr['a0'], pr['a3']
+        clean = a0['clean'] and a3['clean'] and float(a0['load'][0]) < 8 and float(a3['load'][0]) < 8
+        order = 'AB' if True else ''
+        r50 = a3['w']['p50'] / a0['w']['p50']
+        r95 = a3['w']['p95'] / a0['w']['p95']
+        if clean:
+            ratios.append(r50)
+        meta = open(os.path.join(out, f"a0_W_r{rnd}", 'meta.txt')).read()
+        order = 'a0 먼저' if 'order=ab' in meta else 'a3 먼저'
+        print(f"| {rnd} | {order} | {a0['load'][0]}/{a3['load'][0]} | {'Y' if clean else 'N'} | {a0['w']['p50']:.2f} | {a3['w']['p50']:.2f} | "
+              f"{r50:.3f} | {r95:.3f} | {a0['w']['tps']:.1f}/{a3['w']['tps']:.1f} |")
+    if ratios:
+        print(f"\nclean 쌍 {len(ratios)}개 p50 비: 중앙값 {statistics.median(ratios):.3f}, 최대 {max(ratios):.3f}, 최소 {min(ratios):.3f}")
