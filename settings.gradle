@@ -10,5 +10,6 @@ include 'atlas-settlement'
 include 'atlas-account'
 include 'atlas-inventory-location'
 include 'atlas-catalog-search'
+include 'atlas-settlement-projection'
 include 'atlas-ai'
 

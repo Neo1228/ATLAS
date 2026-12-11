@@ -1,0 +1,98 @@
+# 시나리오 A(정산 조회 투영) 실스택 오버레이(#1249, #1250). load-tests/event-platform/compose.kafka.yaml 과 함께 쓴다.
+#
+#   EV_COMPOSE_FILES=load-tests/event-platform/compose.kafka.yaml:load-tests/event-platform/a-settlement-projection/compose.a.yaml \
+#   EV_PROJECTION_JAR=$PWD/atlas-settlement-projection/build/libs/atlas-settlement-projection.jar \
+#   EV_PROFILES=loadtest bash load-tests/evidence/stack.sh up eva <commit>
+#
+# 구성: 원본 앱 JVM 1대(+ 원본 PostgreSQL, compose.yaml 의 application/postgres), Kafka 3 broker, 투영 JVM 2대, 투영 전용
+# PostgreSQL, topic 생성(12 partition, RF 3). 원본과 투영은 DB, JVM, 네트워크 주소가 모두 다르다.
+x-label: &label
+  labels:
+    atlasexp: ${EV_TAG:?run through stack.sh}
+
+x-projection: &projection
+  <<: *label
+  image: eclipse-temurin:25-jre
+  command: ["java", "-XX:+UseG1GC", "-Xmx512m", "-jar", "/app/atlas-settlement-projection.jar"]
+  environment: &projection-env
+    SETTLEMENT_PROJECTION_PORT: 8095
+    SETTLEMENT_PROJECTION_DB_URL: jdbc:postgresql://projection-postgres:5432/atlas_settlement_projection
+    SETTLEMENT_PROJECTION_DB_USER: atlas_projection
+    SETTLEMENT_PROJECTION_DB_PASSWORD: projection-local-only
+    SETTLEMENT_PROJECTION_SERVICE_TOKEN: eva-local-service-token-0123456789abcdef
+    SETTLEMENT_PROJECTION_KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    SETTLEMENT_PROJECTION_TOPIC: atlas.settlement.ledger-entries
+    SETTLEMENT_PROJECTION_GROUP: atlas-settlement-projection
+    SETTLEMENT_PROJECTION_CONCURRENCY: 6
+    SETTLEMENT_PROJECTION_MAX_POLL_RECORDS: 500
+  volumes:
+    - ${EV_PROJECTION_JAR:?set EV_PROJECTION_JAR to the built jar}:/app/atlas-settlement-projection.jar:ro
+  depends_on:
+    projection-postgres: {condition: service_healthy}
+    topic-init: {condition: service_completed_successfully}
+  restart: unless-stopped
+
+services:
+  projection-postgres:
+    <<: *label
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas_settlement_projection
+      POSTGRES_USER: atlas_projection
+      POSTGRES_PASSWORD: projection-local-only
+    ports:
+      - "127.0.0.1:${EV_PROJECTION_PG_PORT:-25435}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas_projection -d atlas_settlement_projection"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  topic-init:
+    <<: *label
+    image: apache/kafka:3.9.1
+    restart: "no"
+    command:
+      - /bin/sh
+      - -c
+      - >
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists
+        --topic atlas.settlement.ledger-entries --partitions 12 --replication-factor 3
+        --config min.insync.replicas=2 --config retention.ms=259200000
+    depends_on:
+      kafka-1: {condition: service_healthy}
+      kafka-2: {condition: service_healthy}
+      kafka-3: {condition: service_healthy}
+
+  projection-1:
+    <<: *projection
+    ports:
+      - "127.0.0.1:${EV_PROJECTION_1_PORT:-28195}:8095"
+
+  projection-2:
+    <<: *projection
+    ports:
+      - "127.0.0.1:${EV_PROJECTION_2_PORT:-28196}:8095"
+
+  # 원본 앱: relay 켬(트리거는 e2e.sh enable 이 켠다). 원본 앱 JVM 은 relay 와 대사 값 발행만 맡는다.
+  application:
+    environment:
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_ENABLED: "true"
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_TOPIC: atlas.settlement.ledger-entries
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_AUDIT_MARGIN: PT60S
+      ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_AUDIT_OVERLAP: PT120S
+    depends_on:
+      topic-init: {condition: service_completed_successfully}
+
+  prometheus:
+    volumes: !override
+      - ./load-tests/event-platform/a-settlement-projection/prometheus.a.yml:/etc/prometheus/prometheus.yml:ro
+      - atlas-prometheus-data:/prometheus
+
+  grafana:
+    volumes: !override
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./load-tests/event-platform/a-settlement-projection/dashboards:/var/lib/grafana/dashboards:ro
+    environment:
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/atlas-a-projection.json
