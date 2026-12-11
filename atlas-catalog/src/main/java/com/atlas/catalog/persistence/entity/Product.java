@@ -14,6 +14,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.MapKeyColumn;
 import jakarta.persistence.MapKeyEnumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.UUID;
@@ -28,6 +29,10 @@ public class Product {
     @GeneratedValue
     @UuidGenerator(style = UuidGenerator.Style.VERSION_7)
     private UUID productId;
+
+    /** 변경 순번. 검색 read model의 version-gated upsert 기준이라 JPA가 변경마다 올린다(V43). */
+    @Version
+    private long version;
 
     @Column(nullable = false)
     private UUID sellerId;

@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test;
  * 모듈별 table 소유권을 검사한다. Java package 경계만으로는 shared DB의 table 접근을 막을 수 없으므로,
  * migration이 만든 table과 Java SQL literal을 대조한다.
  *
- * <p>scope는 datasource다. inventory-location은 별도 PostgreSQL을 쓰므로 같은 이름의 table이 app scope와
- * location scope에 각각 존재할 수 있다. application은 조립 계층이라 모든 app table을 읽을 수 있다.
+ * <p>scope는 datasource다. inventory-location과 catalog-search는 별도 PostgreSQL을 쓰므로 같은 이름의 table이 app scope와
+ * location, search scope에 각각 존재할 수 있다. application은 조립 계층이라 모든 app table을 읽을 수 있다.
  */
 class ModularDataOwnershipTest {
 
@@ -67,7 +67,7 @@ class ModularDataOwnershipTest {
         List<String> failures = new ArrayList<>();
 
         for (String module : List.of("account", "admission", "catalog", "inventory", "inventory-location",
-                "order", "payment", "settlement", "ai")) {
+                "catalog-search", "order", "payment", "settlement", "ai")) {
             String scope = scopeOf(module);
             for (Path source : javaSources(root, module)) {
                 for (String sql : sqlLiterals(Files.readString(source))) {
@@ -226,7 +226,11 @@ class ModularDataOwnershipTest {
     }
 
     private static String scopeOf(String module) {
-        return module.equals("inventory-location") ? "location" : "app";
+        return switch (module) {
+            case "inventory-location" -> "location";
+            case "catalog-search" -> "search";
+            default -> "app";
+        };
     }
 
     private record OwnerRule(String scope, String owner, String token) {

@@ -18,6 +18,7 @@ import com.atlas.catalog.exception.CatalogException.Code;
 import com.atlas.catalog.persistence.entity.Product;
 import com.atlas.catalog.persistence.entity.ProductCategory;
 import com.atlas.catalog.persistence.entity.SellerSku;
+import com.atlas.catalog.repository.ProductChangeEventRepository;
 import com.atlas.catalog.repository.ProductListingProjectionRepository;
 import com.atlas.catalog.repository.ProductRepository;
 import com.atlas.catalog.repository.ProductCategoryAssignmentRepository;
@@ -51,7 +52,8 @@ class ProductServiceImplTest {
             mock(ProductListingProjectionRepository.class);
     private final Instant now = Instant.parse("2026-01-01T00:00:00Z");
     private final ProductServiceImpl service = new ProductServiceImpl(sellers, products, categories,
-            categoryAssignments, sellerSkus, inventory, Clock.fixed(now, ZoneOffset.UTC), listingProjections);
+            categoryAssignments, sellerSkus, inventory, Clock.fixed(now, ZoneOffset.UTC), listingProjections,
+            mock(ProductChangeEventRepository.class));
     private final UUID sellerId = UUID.randomUUID();
     private final UUID productId = UUID.randomUUID();
 
