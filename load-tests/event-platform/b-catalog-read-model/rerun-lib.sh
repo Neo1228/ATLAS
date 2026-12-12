@@ -141,9 +141,6 @@ p95_run() {
 }
 # c_p95_run <n>: 이전 이름 호환(후보 C).
 c_p95_run() { p95_run C "$1"; }
-  pair_run "$label" indexer-os:8080 /api/read-model/products/search 100 35s 50 40s
-  echo "LAG $label os=$(lag catalog-search-os)"
-}
 
 # check_consistency <label> [pg|os|both]: 올라와 있는 후보 저장소만 검사한다(both 는 두 후보가 모두 떠 있을 때만).
 check_consistency() { python3 "$HERE_B/consistency.py" "$EVB_TAG" --store "${2:-both}" | tee "$EVB_OUT/consistency-$1.txt"; }
