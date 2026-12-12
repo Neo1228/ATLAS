@@ -134,6 +134,14 @@ c_p95_run() {
 # check_consistency <label> [pg|os|both]: 올라와 있는 후보 저장소만 검사한다(both 는 두 후보가 모두 떠 있을 때만).
 check_consistency() { python3 "$HERE_B/consistency.py" "$EVB_TAG" --store "${2:-both}" | tee "$EVB_OUT/consistency-$1.txt"; }
 
+# relevance_run <b|c>: 해당 후보만 올려 관련도 일치율(라벨 질의 64건, limit 5, A 대비)을 잰다. 후보 B 와 C 를 따로 부른다.
+relevance_run() {
+  local c="$1"
+  cand_up "$c" || return 1
+  wait_clean "rel-$c" 180 || { echo "DISCARD rel-$c (dirty start)"; return 1; }
+  python3 "$HERE_B/relevance.py" --cand "$(echo "$c" | tr a-z A-Z)" --out "$EVB_OUT/relevance-$c.json" | tee "$EVB_OUT/relevance-$c.txt"
+}
+
 # write_path_check: 합친 구조의 쓰기 경로(상품 변경 outbox, relay, Kafka, indexer)가 도는지 센다.
 write_path_check() {
   echo "OUTBOX $(sq "SELECT count(*) || ' total, ' || count(*) FILTER (WHERE published_at IS NOT NULL) || ' published, ' || count(*) FILTER (WHERE published_at IS NULL) || ' unpublished' FROM product_change_event")"
