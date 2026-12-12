@@ -32,7 +32,7 @@ esac
 
 # clean 규칙: 시작 호스트 load1 이 8 미만일 때만 시작한다. 최대 180초 기다려도 8 이상이면 이 run 은 폐기(종료코드 3).
 vmload() { colima ssh -- cat /proc/loadavg 2>/dev/null | cut -d' ' -f1; }
-for _ in $(seq 1 18); do
+for _ in $(seq 1 30); do
   [[ "$(load1)" == "" ]] && break
   awk -v l="$(load1)" 'BEGIN{exit !(l < 8)}' && break
   sleep 10
