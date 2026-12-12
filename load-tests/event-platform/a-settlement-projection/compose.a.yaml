@@ -22,6 +22,7 @@ x-projection: &projection
   pull_policy: never
   mem_limit: 960m
   cpus: 1
+  cpuset: "0-7"
   environment: &projection-env
     SPRING_PROFILES_ACTIVE: observability
     ATLAS_SERVER_ADDRESS: 0.0.0.0
@@ -64,6 +65,7 @@ services:
     image: postgres:18.6
     mem_limit: 1536m
     cpus: 1.5
+    cpuset: "0-7"
     environment:
       POSTGRES_DB: atlas_settlement_projection
       POSTGRES_USER: atlas_projection
@@ -106,6 +108,7 @@ services:
   application:
     mem_limit: 960m
     cpus: 0.75
+    cpuset: "0-7"
     environment:
       # 힙을 고정한다(기존에는 지정이 없어 VM 메모리의 25%가 상한이었다). EV_JAVA_TOOL_OPTIONS 는 stack.sh 가 만든 JFR·trace 옵션이다.
       JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m ${EV_JAVA_TOOL_OPTIONS:-}
@@ -121,6 +124,11 @@ services:
   postgres:
     mem_limit: 1536m
     cpus: 1.5
+    cpuset: "0-7"
+
+  # 부하 생성기(k6)는 SUT 와 다른 CPU(8-9). pgbench 는 원본 postgres 컨테이너 안에서 돌아 이 분리 밖이다(한계: README).
+  k6:
+    cpuset: "8-9"
 
   prometheus:
     volumes: !override

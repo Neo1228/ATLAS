@@ -136,11 +136,12 @@ one_run() {  # arm kind round db
     docker exec -d "$CONTAINER" sh -c "cd /tmp/pgb && pgbench -n -U postgres -d $db -f balance.sql@1 -f period.sql@1 -c 2 -j 1 -R $READ_RATE -T $total -l --log-prefix=r > r.out 2>&1"
   fi
   sleep $((total + 6))
+  throttle_line=$(bash "$GATE" end eva-cmp "$tag" | head -1)
   [ -n "$refresh_pid" ] && kill "$refresh_pid" 2>/dev/null || true
   docker exec "$CONTAINER" sh -c "cd /tmp/pgb && cat w.out; [ -f r.out ] && cat r.out || true" > "$dir/pgbench.out" 2>&1 || true
   docker exec "$CONTAINER" sh -c "cd /tmp/pgb && cat w.[0-9]* 2>/dev/null" > "$dir/w.log" || true
   docker exec "$CONTAINER" sh -c "cd /tmp/pgb && cat r.[0-9]* 2>/dev/null" > "$dir/r.log" || true
-  printf '%s\n' "load1_start=$start_load" "load1_end=$(load1)" "other_stack=$start_other" "gate=$gate" "gate_line=$gate_line" "arm=$arm" "kind=$kind" "round=$round" > "$dir/meta.txt"
+  printf '%s\n' "load1_start=$start_load" "load1_end=$(load1)" "other_stack=$start_other" "gate=$gate" "gate_line=$gate_line" "throttle=$throttle_line" "arm=$arm" "kind=$kind" "round=$round" > "$dir/meta.txt"
   psqlt "$db" -c "SELECT 'events', count(*) FROM settlement_entry_event" >> "$dir/meta.txt" 2>/dev/null || true
 }
 

@@ -14,7 +14,8 @@
 #
 # 자원 한도(#1255 측정 환경 교정, 산식과 전수 표는 load-tests/event-platform/README.md): 한도 합은 메모리 9,216 MiB(예산의 87%), cpus 8.0(VM 10 CPU 의 80%).
 # 앱 JVM 5대는 각 960m(힙 512 MiB = 512 x 1.6 + 128 = 947 MiB 를 32 MiB 단위로 올림), cpus 는 app 0.75, consumer 1.0. PostgreSQL 1g/cpus 1.25,
-# mailpit 512m(MP_MAX_MESSAGES=0 이라 메일이 쌓인다), Kafka broker 3대는 compose.kafka.yaml(각 960m/cpus 0.75).
+# mailpit 512m(MP_MAX_MESSAGES=0 이라 메일이 쌓인다), Kafka broker 3대는 compose.kafka.yaml(각 960m/cpus 0.75). 모든 SUT 는 cpuset 0-7.
+# 부하 생성기 harness.py 는 호스트 프로세스라 VM 밖이다. 부하 SQL(`ev_load`)은 postgres 컨테이너 안에서 돌아 이 분리 밖이다(한계: README).
 x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
@@ -50,6 +51,7 @@ x-atlas-jvm: &atlas-jvm
   restart: "no"
   mem_limit: 960m
   cpus: 0.75
+  cpuset: "0-7"
   depends_on:
     postgres: {condition: service_healthy}
     mailpit: {condition: service_started}
@@ -76,6 +78,7 @@ services:
   mailpit:
     <<: *label
     mem_limit: 512m
+    cpuset: "0-7"
     environment:
       # 기본 보관 상한 500통이면 큰 run 에서 앞 메일이 지워져 중복 계수가 틀린다. 0은 상한 없음이다.
       MP_MAX_MESSAGES: "0"
@@ -85,10 +88,12 @@ services:
   postgres:
     mem_limit: 1g
     cpus: 1.25
+    cpuset: "0-7"
 
   application:
     mem_limit: 960m
     cpus: 0.75
+    cpuset: "0-7"
     depends_on:
       event-topics: {condition: service_completed_successfully}
     environment:

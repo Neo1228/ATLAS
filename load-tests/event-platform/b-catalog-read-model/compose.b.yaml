@@ -30,6 +30,7 @@ x-indexer: &indexer
   # 다시 나면 EV_INDEXER_MEM=1280m 같은 값으로 올려 재실행한다(그 경우 스택 합이 예산 대비 늘어나므로 README 표를 같이 고친다).
   mem_limit: ${EV_INDEXER_MEM:-960m}
   cpus: 0.75
+  cpuset: "0-7"
   depends_on:
     postgres: {condition: service_healthy}
     kafka-init: {condition: service_completed_successfully}
@@ -69,11 +70,17 @@ services:
   postgres:
     command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB"]
     cpus: 2
+    cpuset: "0-7"
     mem_limit: 2g
+
+  # 부하 생성기(k6)는 SUT 와 다른 CPU(8-9)에 둔다.
+  k6:
+    cpuset: "8-9"
 
   application:
     mem_limit: 1376m
     cpus: 0.75
+    cpuset: "0-7"
     environment:
       # 힙 768 MiB(env.sh 에서 옮김, 한도 = 768 x 1.6 + 128 = 1,357 MiB 를 32 MiB 단위로 올림). EV_JAVA_TOOL_OPTIONS 는 stack.sh 의 JFR·trace 옵션이다.
       JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m ${EV_JAVA_TOOL_OPTIONS:-}
@@ -101,6 +108,7 @@ services:
     image: postgres:18.6
     command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB"]
     cpus: 2
+    cpuset: "0-7"
     mem_limit: 2g
     environment:
       POSTGRES_DB: atlas_search
@@ -121,6 +129,7 @@ services:
     profiles: ["cand-c"]
     image: opensearchproject/opensearch:2.19.1
     cpus: 2
+    cpuset: "0-7"
     mem_limit: ${EV_OPENSEARCH_MEM:-3g}
     environment:
       discovery.type: single-node

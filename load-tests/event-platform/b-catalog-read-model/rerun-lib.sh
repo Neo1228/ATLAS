@@ -31,8 +31,29 @@ stack_up() {
 # stack_down: 후보 profile 컨테이너와 볼륨까지 지운다(S down 은 켜지지 않은 profile 의 컨테이너를 남긴다).
 stack_down() { EVB_SC --profile loadtest down -v --remove-orphans; }
 
-# warmup [seconds]: (나) 기동·시드·후보 전환 뒤 JIT 와 cache 가 안정될 고정 대기. 기본 240초(EVB_WARMUP_S).
-warmup() { bash "$R/load-tests/event-platform/run-gate.sh" warmup "${1:-${EVB_WARMUP_S:-240}}" "b-${EVB_CAND:-base}"; }
+# warmup [max_windows]: (나) 부하 워밍업. 지금 올라와 있는 후보(EVB_CAND)에 검색 100건/s 15초 윈도를 반복해 첫 윈도를 폐기하고 이어진 3 윈도의 p95 가
+# 안정(run-gate.sh settle-check)일 때까지 한다. 부하 없는 sleep 은 쓰지 않는다. 안정 판정의 range 가 이 후보 구간의 A/A 노이즈 하한이다.
+warmup() {
+  local host path
+  case "${EVB_CAND:-none}" in
+    b) host=indexer-pg:8080; path=/api/read-model/products/search ;;
+    c) host=indexer-os:8080; path=/api/read-model/products/search ;;
+    *) host=application:8080; path=/api/products/search ;;
+  esac
+  bash "$R/load-tests/event-platform/run-gate.sh" warmup "b-${EVB_CAND:-base}" "${1:-${EVB_WARMUP_MAX_WINDOWS:-8}}" -- \
+    bash "$R/load-tests/event-platform/b-catalog-read-model/warm-window.sh" "$host" "$path" | tee -a "$EVB_OUT/warmup.log"
+  return "${PIPESTATUS[0]}"
+}
+
+# stack_stop: 창 끝에서 스택을 내리지 않고 멈춘다(볼륨과 데이터 유지). 멈춘 컨테이너는 guard 가 보지 않으므로 잠금을 release 해도 된다.
+# stack_resume: 다음 창에서 같은 EVB_TAG 로 이어서 기동한다(재적재와 재시드 생략, 후보 저장소는 cand_up 이 올린다).
+stack_stop() { EVB_SC stop; }
+stack_resume() {
+  bash "$R/load-tests/event-platform/run-gate.sh" pre "${EVB_LOCK_TAG:-$EVB_TAG}" || return $?
+  EVB_SC start postgres mailpit kafka-1 kafka-2 kafka-3 application prometheus grafana grafana-image-renderer node-exporter postgres-exporter kafka-exporter cadvisor >/dev/null 2>&1 || return 1
+  EVB_CAND=none
+  warmup
+}
 
 # 후보 저장소는 한 번에 하나만 올린다(자원 한도 합 예산: compose.b.yaml 머리 주석). 볼륨은 유지돼 stop 해도 데이터가 남는다.
 EVB_SC() { S compose "$EVB_TAG" --profile cand-b --profile cand-c "$@"; }
@@ -53,7 +74,7 @@ cand_up() {
   case "$c" in
     b) other=c; svcs="search-postgres indexer-pg"; port="$PG_PORT"; grp=catalog-search-pg ;;
     c) other=b; svcs="opensearch indexer-os"; port="$OS_PORT"; grp=catalog-search-os ;;
-    none) cand_down all; EVB_CAND=none; return 0 ;;
+    none) local prev="${EVB_CAND:-}"; cand_down all; EVB_CAND=none; [[ "$prev" == none ]] || warmup; return $? ;;
     *) echo "cand_up: b|c|none"; return 2 ;;
   esac
   cand_down "$other"
@@ -121,6 +142,7 @@ pair_run() {
   search_run "$label" "$host" "$srate" "$sdur" "$path"
   wait
   mark "$label-end"
+  bash "$R/load-tests/event-platform/run-gate.sh" end "$EVB_TAG" "$label" | tee -a "$EVB_OUT/clean.tsv"
   echo "WRITE $label $(cat "$EVB_OUT/$label.write")"
 }
 

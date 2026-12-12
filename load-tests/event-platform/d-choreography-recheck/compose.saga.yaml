@@ -3,9 +3,10 @@
 #
 #   docker compose -p atlas-ev-<tag> -f ../compose.kafka.yaml -f compose.saga.yaml up -d --wait
 #
-# 자원 한도(#1255 측정 환경 교정, 산식과 전수 표는 load-tests/event-platform/README.md): 한도 합은 메모리 9,280 MiB(예산의 88%), cpus 8.0(VM 10 CPU 의 80%).
-# 컨테이너 17개라 CPU 가 먼저 모자란다: Kafka broker 3대 cpus 0.5(compose.kafka.yaml 기본 0.75 를 이 파일이 덮음), PostgreSQL 5개 각 512m/cpus 0.4,
-# 서비스 9개 각 cpus 0.5(svc-orch 768m, 나머지 384m). Kafka 힙과 메모리 한도는 compose.kafka.yaml 값(512 MiB, 960m)을 그대로 쓴다.
+# 자원 한도(#1255 측정 환경 교정, 산식과 전수 표는 load-tests/event-platform/README.md): 한도 합은 메모리 9,408 MiB(예산의 89%).
+# 컨테이너 18개에 CFS quota(`cpus`)를 나누면 0.4~0.5 씩이라 Python 서비스가 throttle 로 꼬리 지연을 만든다(패턴 차이가 아니라 quota 차이로 읽힘).
+# 그래서 D 는 quota 를 빼고 cpuset 만 쓴다: SUT(broker 3, PostgreSQL 5, 서비스 8)는 cpuset 0-7(VM CPU 의 80%), 부하 생성기 svc-client 는 cpuset 8-9.
+# run 마다 run-gate.sh end 가 cpu.stat 의 nr_throttled 를 기록해 quota 가 없는지 확인한다. 메모리 한도와 Kafka 힙은 compose.kafka.yaml 값(512 MiB, 960m).
 #
 # 구동은 run.py(같은 폴더)가 한다. 모든 컨테이너에 atlasexp 라벨이 붙고 evidence profile의 GUI 포트만 loopback에 연다.
 # 비밀은 없다(로컬 전용 합성 데이터). 서비스 프로세스는 JVM이 아니라 EXP-183 하네스(Python)와 같은 saga.py다.
@@ -17,7 +18,7 @@ x-pg: &pg
   <<: *label
   image: postgres:18.6
   mem_limit: 512m
-  cpus: 0.4
+  cpuset: "0-7"
   command: ["postgres", "-c", "fsync=on", "-c", "synchronous_commit=on", "-c", "max_connections=200"]
   environment: &pg-env
     POSTGRES_USER: saga
@@ -48,7 +49,7 @@ x-svc: &svc
   <<: *label
   image: atlas-saga-harness:dist
   mem_limit: 384m
-  cpus: 0.5
+  cpuset: "0-7"
   command: ["python", "/harness/entry.py"]
   volumes:
     - ${EV_OUT_DIR:?run through run.py}:/out
@@ -63,9 +64,12 @@ x-svc: &svc
     kafka-3: {condition: service_healthy}
 
 services:
-  kafka-1: {cpus: 0.5}
-  kafka-2: {cpus: 0.5}
-  kafka-3: {cpus: 0.5}
+  kafka-1:
+    cpus: !reset null
+  kafka-2:
+    cpus: !reset null
+  kafka-3:
+    cpus: !reset null
 
   pg-orch:
     <<: *pg
@@ -83,11 +87,17 @@ services:
     <<: *pg
     environment: {<<: *pg-env, POSTGRES_DB: ntf}
 
-  # 오케스트레이터 + 부하 생성기(패턴 c 에서는 order 서비스 + 부하 생성기)
+  # 오케스트레이터(패턴 c 에서는 order 서비스)
   svc-orch:
     <<: *svc
-    mem_limit: 768m
-    environment: {<<: *svc-env, ROLES: orch+client, INSTANCE: "1", SERVICE_NAME: svc-orch}
+    mem_limit: 512m
+    environment: {<<: *svc-env, ROLES: orch, INSTANCE: "1", SERVICE_NAME: svc-orch}
+
+  # 부하 생성기를 오케스트레이터 프로세스와 분리한다(이전에는 svc-orch 가 orch+client 를 한 컨테이너에서 실행했다). CPU 8-9 에 둔다.
+  svc-client:
+    <<: *svc
+    cpuset: "8-9"
+    environment: {<<: *svc-env, ROLES: client, INSTANCE: "1", SERVICE_NAME: svc-client}
 
   svc-location-1:
     <<: *svc

@@ -10,7 +10,8 @@
 # 자원 한도(#1255 측정 환경 교정): Colima VM 10 CPU, 13 GiB 기준 예산 산식과 전수 표는 load-tests/event-platform/README.md 가 정본이다.
 #   broker 1대: 힙 512 MiB(KAFKA_HEAP_OPTS), mem_limit 960m(= 힙 x 1.6 + 128 MiB = 947 MiB 를 32 MiB 단위로 올림), cpus 0.75
 #   kafka-ui 는 JVM 이라 한도를 두고, 측정 창 밖(GUI 증거 캡처)에만 켜도록 profile(kafka-ui, evidence)로 분리했다.
-#   시나리오 오버레이가 broker 값을 바꿀 수 있다(D 는 컨테이너 17개라 cpus 0.5). 값을 바꾸면 README 표도 같이 고친다.
+#   시나리오 오버레이가 broker 값을 바꿀 수 있다(D 는 컨테이너 17개라 CFS quota 를 빼고 cpuset 만 쓴다). 값을 바꾸면 README 표도 같이 고친다.
+# CPU 분리(#1255 교정): SUT 컨테이너는 cpuset 0-7, 부하 생성기(k6, D 의 svc-client)는 cpuset 8-9 로 나눠 서로의 CPU 를 훔치지 않게 한다.
 x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
@@ -20,6 +21,7 @@ x-kafka-common: &kafka-common
   image: apache/kafka:3.9.1
   mem_limit: 960m
   cpus: 0.75
+  cpuset: "0-7"
   environment: &kafka-env
     KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
     KAFKA_PROCESS_ROLES: broker,controller

@@ -6,7 +6,7 @@
 #
 # 스택은 stack.sh 로 미리 띄운다(README 주석: compose.c.yaml). EV_COMPOSE_FILES, EV_PROFILES 는 띄운 때와 같게 둔다.
 # 원자료(lag csv, load json, report json)는 저장소 밖 $ATLAS_EVIDENCE_CACHE/out/<tag>/results 에 둔다.
-# 스택은 `bash load-tests/event-platform/run-gate.sh pre <tag>` 통과 뒤에 띄우고, 시드 후 `run-gate.sh warmup 180 c` 를 기다린다(#1255 교정).
+# 스택은 `bash load-tests/event-platform/run-gate.sh pre <tag>` 통과 뒤에 띄우고, 시드 후 `bash c-notification-consumer/warm-window.sh` 를 윈도로 하는 `run-gate.sh warmup c1 8 -- ...` 로 부하 워밍업을 한다(#1255 교정).
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 tag="${1:?tag}"; name="${2:?name}"; shift 2
@@ -23,6 +23,8 @@ container() { dc ps --format '{{.Name}}' "$1" | head -1; }
 NOTIF=200 AUDIT=300 SECS=60
 case "$name" in
   baseline) AUDIT=300 ;;
+  # peak: 도착률을 PEAK_NOTIF, PEAK_AUDIT, PEAK_SECS 로 바꾼다(#1255). saturate 로 잰 처리율 μ 의 0.8배 이하로 두어 ρ < 1 인 구간에서 재야 p99 가 run 길이(60초)의 인공물이 되지 않는다.
+  peak) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;
   broker) SECS=120 ;;
   provider) NOTIF=100 AUDIT=0 SECS=90 ;;
   poison) NOTIF=100 AUDIT=100 SECS=30 ;;
@@ -113,6 +115,7 @@ if [[ "$name" == "provider" ]]; then
   sleep 5
 fi
 t1="$(now_ms)"
+EV_THROTTLE="$(bash load-tests/event-platform/run-gate.sh end "$tag" "$run" | head -1)"; export EV_THROTTLE
 sleep 6
 failed_json="$($H failed "$t0")"
 cpu_json="[]"
@@ -159,7 +162,7 @@ import json, os, sys
 run, l0pack, l1, t0, t1, en, ea, drain, extra, report_path, probe_path = sys.argv[1:]
 report = json.load(open(report_path))
 l0, vm0, accounts, failed, cpu = l0pack.split("|", 4)
-out = {"gate": os.environ.get("EV_GATE_LINE", ""), "run": run, "load1_start": l0, "vm_load1_start": vm0, "ev_accounts": int(accounts), "failed": json.loads(failed),
+out = {"gate": os.environ.get("EV_GATE_LINE", ""), "throttle": os.environ.get("EV_THROTTLE", ""), "run": run, "load1_start": l0, "vm_load1_start": vm0, "ev_accounts": int(accounts), "failed": json.loads(failed),
        "app_cpu": json.loads(cpu), "load1_end": l1, "start_ms": int(t0), "end_ms": int(t1),
        "expected_notifications": int(en), "expected_audits": int(ea), "drain": json.loads(drain),
        "mails_total": report["mails_total"], "duplicate_mails": report["duplicate_mails"],
