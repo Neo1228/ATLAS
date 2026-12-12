@@ -69,22 +69,22 @@ case "$cmd" in
   start)
     stack="${1:?usage: run-gate.sh start <stack-tag> <label> [lock-tag] [max_wait_s]}"; label="${2:?label}"
     lock_tag="${3:-$stack}"; max="${4:-180}"; t0=$SECONDS
+    gtmp="$(mktemp -d)"; trap 'rm -rf "$gtmp"' EXIT
     cpus="$(vm_cpus)"; status=""; grc=0; idle="-"; pct="-"; why=""
     while :; do
-      bash "$LOCK" guard "$lock_tag" >/tmp/run-gate.guard.$$ 2>&1; grc=$?
+      bash "$LOCK" guard "$lock_tag" >$gtmp/guard 2>&1; grc=$?
       if [[ $grc == 7 ]]; then status=NOLOCK; why="guard_rc=7(잠금 없음)"; break; fi
       if [[ $grc == 0 ]]; then
-        idle="$(stack_cpu "$stack" 2>/tmp/run-gate.top.$$)"
+        idle="$(stack_cpu "$stack" 2>$gtmp/top)"
         pct="$(awk -v s="$idle" -v n="$cpus" 'BEGIN{printf "%.1f", s / n}')"
         if below "$pct" "$IDLE_PCT"; then status=CLEAN; break; fi
-        why="idle_cpu_pct=$pct(>= $IDLE_PCT) $(cat /tmp/run-gate.top.$$ 2>/dev/null)"
+        why="idle_cpu_pct=$pct(>= $IDLE_PCT) $(cat $gtmp/top 2>/dev/null)"
       else
-        why="guard_rc=$grc $(head -3 /tmp/run-gate.guard.$$ | tr '\n' ' ' | cut -c1-200)"
+        why="guard_rc=$grc $(head -3 $gtmp/guard | tr '\n' ' ' | cut -c1-200)"
       fi
       (( SECONDS - t0 >= max )) && { status=DIRTY; break; }
       sleep 5
     done
-    rm -f /tmp/run-gate.guard.$$ /tmp/run-gate.top.$$
     waited=$((SECONDS - t0)); h="$(host_load1)"; v="$(vm_load1)"
     rec start "$label" "$status" "$h" "$v" "$pct" "$grc" "$waited"
     echo "$status $label host_load1=$h vm_load1=$v(기록만) idle_cpu_pct=$pct(기준 < $IDLE_PCT, VM ${cpus} CPU) guard_rc=$grc waited_s=$waited${why:+ | $why}"
