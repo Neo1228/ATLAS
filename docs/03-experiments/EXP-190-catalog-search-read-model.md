@@ -283,8 +283,8 @@
 
 | 칸 | 이유 | 재검토 조건 |
 |---|---|---|
-| burst 3배 60초(쓰기 150건/s, 검색 1,500건/s) | A 실행 0건(창 시간 초과), B와 C는 #1255 재측정에서 실행(아래 재측정 결과) | A는 C와 B의 H2가 충족되는 rate가 확인된 뒤 그 rate의 3배로 측정 |
-| 이벤트 로그 replay 소요(H6) | 유효 run 0건: 시작 load1 10.88(VM 13.19)로 기준 미달에 이어 OpenSearch 컨테이너 OOMKilled로 폐기(아래 재측정 결과) | 호스트 단독 창에서 replay 단계 단독으로 재실행. OpenSearch 컨테이너 메모리 상한 2 GiB 초과 여부를 먼저 확인 |
+| burst 3배 60초(쓰기 150건/s, 검색 1,500건/s) | A는 보충 창에서도 시작 load1 16.34로 폐기(실행 0건), B와 C는 #1255 재측정에서 실행(아래 재측정 결과) | A는 C와 B의 H2가 충족되는 rate가 확인된 뒤 그 rate의 3배로 측정 |
+| 이벤트 로그 replay 소요(H6) | 유효 run 0건: 1회차 창은 시작 load1 10.88(VM 13.19)과 OpenSearch OOMKilled로 폐기, 보충 창은 호스트 load1 10.99, 14.90으로 2회 중단(아래 보충 창) | 호스트 단독 창에서 replay 단계 단독으로 재실행. OpenSearch 컨테이너 메모리 상한 2 GiB 초과 여부를 먼저 확인 |
 | 라벨 질의 64건의 C 상위 5건 일치율 | #1255 재측정에서 실행(아래 재측정 결과), C 집합 일치 1/64 | C 도입 판정 때 관련도 규칙 차이(분석기 설정) 조정 후 재측정 |
 | PostgreSQL read replica 후보 | 사전 등록의 제외 이유(검색 질의 비용이 A와 같음) 유지 | B 판정이 `✓`로 바뀌거나 A의 쓰기 영향이 H1 기준으로 분리 입증될 때 |
 | 1,000만 건 원본 규모 | 이 호스트 메모리 한계(12.6 GiB, 후보 3개와 Kafka 3 broker 동시 기동) | 호스트 24 GiB 이상 또는 300만 건 재측정에서 후보 순위 차이가 20% 이내 |
@@ -326,10 +326,10 @@
 ### 환경과 폐기 run
 
 - 이미지: 커밋 `f755af03`, 후보 서버 크기와 JVM 힙은 사전 등록과 동일, 시작 load1은 호스트와 Colima VM 값(표의 `호스트/VM`)
-- 적재와 핫셋 생성(판정 run 아님): 시드 300,120건 후 B와 C를 `reindex`로 동시 적재, 시작 load1 11.26이라 기준 미달, 핫셋 1,000건 생성이 같은 시각에 겹침. 참고 값: B 178.3초, C 63.9초(각 300,120건 scanned, applied)
-- 폐기 run 1건: replay(시작 load1 10.88, VM 13.19). 사유와 규칙 밖 판단은 아래 replay 절
-- 호스트 오염: 이 창은 락 만료 시각(11:08) 뒤에도 약 2시간 스택이 남아 다른 에이전트의 측정을 막았고 호스트 load1이 35까지 오름. 이 문서의 clean run은 모두 만료 전에 실행된 run
-- Grafana 캡처 0건: 동시 렌더 2회 실패(HTTP 500)와 뒤 단독 렌더 1회가 `No data`로 evidence-check 대상이 아님, 스택은 이후 내려 재캡처 불가. 값은 k6 `RESULT` 출력과 Prometheus 질의 출력만 근거(원자료는 저장소 밖)
+- 적재와 핫셋 생성(판정 run 아님): 시드 300,120건 후 B와 C를 `reindex`로 동시 적재, 시작 load1 11.26이라 기준 미달, 핫셋 1,000건 생성이 같은 시각에 겹침, 참고 값: B 178.3초, C 63.9초(각 300,120건 scanned, applied)
+- 폐기 run 1건: replay(시작 load1 10.88, VM 13.19), 사유와 규칙 밖 판단은 아래 replay 절
+- 호스트 오염: 이 창은 락 만료 시각(11:08) 뒤에도 약 2시간 스택이 남아 다른 에이전트의 측정을 막았고 호스트 load1이 35까지 오름, 이 문서의 clean run은 모두 만료 전에 실행된 run
+- Grafana 캡처 0건(1회차 창): 렌더 실패(HTTP 500)와 `No data`, 원인은 대시보드 정규식 미적용으로 보충 창에서 확정. 값은 k6 `RESULT` 출력과 Prometheus 질의 출력만 근거(원자료는 저장소 밖)
 
 ### W. 쓰기 경로 점검(합친 구조)
 
@@ -357,7 +357,7 @@
 
 - A의 빈 결과 질의 1건. B는 같은 SQL이라 사전 등록 기준(64/64) 충족. C는 임계값 0건으로 기록만, 일치율이 낮아 C 채택 시 분석기 설정과 점수 규칙 조정이 선행 조건
 
-### BURST. burst 3배 60초(쓰기 150건/s + 검색 1,500건/s)
+### BURST. burst 3배 60초
 
 | 후보 | 시작 load1 호스트/VM | 검색 p50 / p95 ms | 오류율 | dropped | 쓰기 p95 ms | 쓰기 오류 | lag 0까지(B, C) | lag p99(150초 창) | 정합 어긋남 |
 |---|---|---:|---:|---:|---:|---:|---|---|---:|
@@ -372,8 +372,36 @@
 ### REPLAY. 이벤트 로그 replay 대 전체 스캔(H6)
 
 - 유효 run 0건. 채움 단계: outbox 301,120행을 relay가 47.2초에 발행해 topic 메시지 323,098건(이전 쓰기 이벤트 포함)
-- 폐기 사유: 시작 load1 10.88(VM 13.19)로 기준 미달이었고 스크립트가 `DIRTY` 뒤에도 진행(규칙 밖 판단: 하네스 결함, 이후 `DIRTY`면 중단하도록 수정 필요). 진행 중 OpenSearch 컨테이너가 `OOMKilled=true`로 종료(같은 시각 Grafana 렌더 시도 2건과 겹침, 원인 확정 불가), B는 245,022행까지 적재 뒤 시간 초과
+- 폐기 사유: 시작 load1 10.88(VM 13.19)로 기준 미달이었고 스크립트가 `DIRTY` 뒤에도 진행(규칙 밖 판단: 하네스 결함, 이후 `DIRTY`면 중단하도록 수정 필요), 진행 중 OpenSearch 컨테이너가 `OOMKilled=true`로 종료(같은 시각 Grafana 렌더 시도 2건과 겹침, 원인 확정 불가), B는 245,022행까지 적재 뒤 시간 초과
 - H6 판정: 근거 부족으로 `범위 밖 결정` 유지
+
+## 보충 창(#1255, 2회차)
+
+- 목적: replay clean run 1회, burst A 1회, GUI 증거(Grafana 검색 p95와 consumer group lag, Kafka UI), 같은 이미지 `f755af03`, 락 태그와 스택 라벨 동일(`b-1255s`)
+- 적재 후(시드 300,120건, 전체 스캔 B 254.4초, C 89.9초, 핫셋 1,000건) 모든 판정 run이 시작 load1 기준 미달로 폐기: burst A는 호스트 16.34(VM 6.04), replay는 두 번 호스트 10.99(VM 5.36)와 14.90(VM 4.90), 대기 한도 205~242초 안에 8 미만 도달 0회
+- 원인: Colima VM load는 4.9~6.6으로 기준 안이었고 호스트 쪽 java 프로세스(다른 에이전트의 빌드와 Testcontainers)가 load를 올림, 규칙(호스트와 VM 모두 8 미만)에 따라 폐기, 규칙 밖 판단 없이 실행 0건으로 기록
+- 하네스 수정 2건: `replay` 단계가 `DIRTY`면 중단(수정 후 동작을 위 폐기 2건에서 확인), OpenSearch 메모리 상한을 `EV_OPENSEARCH_MEM`으로 조정 가능(이번 창은 3 GiB, 힙 1 GiB 유지, 적재 중 사용량 1.59 GiB)
+- OpenSearch 종료 원인: 1회차 창 컨테이너는 `docker inspect`에서 `OOMKilled=true`, 한도 2 GiB(힙 1 GiB), 직전 사용량 기록 0건이라 힙 외 사용량이 원인이라는 가설은 미검증, 3 GiB에서 replay 재실행 0건이라 해소 여부 미확인
+- 대시보드 `No data` 원인 확정: 1회차 창의 정규식 수정은 JSON 이스케이프(`\"`) 때문에 적용되지 않았고, 패널이 `uri="/api/products/search"`만 보아 읽기 모델 경로 후보 B와 C가 빠져 있었음, 이번에 `uri=~"/api/(read-model/)?products/search"`로 고쳐 데이터 표시 확인(아래 패널), 위 사전 등록의 "대시보드 수정" 항목은 이번 커밋에서 실제 적용
+- 값 한 건(판정 아님, 대시보드 검증용): 후보 C 100건/s 35초, 시작 load1 15.77(VM 5.20), 검색 p95 11,628.5 ms, 쓰기 p95 1,828.1 ms. 오염 run이라 판정 제외
+
+![exp190-r1255-search-p95-c](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp190-r1255-search-p95-c.png)
+
+- Grafana 검색 p95 패널(후보 C, `indexer-os`), 범위 epoch ms 1797097413721~1797097456629, 판정 외 오염 run이고 p95는 9.4 s에서 1.3 s로 내려가는 cold 구간
+- sha256 70a0352e1feb553e440e9a53e5f9fc817184989f5c3667c01264895552233ac4
+
+![exp190-r1255-consumer-group-lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp190-r1255-consumer-group-lag.png)
+
+- Grafana consumer group lag 패널: 같은 run의 쓰기 50건/s 중 `catalog-search-os` 최대 약 64건, `catalog-search-pg` 최대 약 17건, 부하 종료 뒤 0으로 회복
+- sha256 d1bcace40429074ed1a97c86fa6436148f2c90d3cbdd94174435f5ab9aece766
+
+![exp190-r1255-kafka-ui-consumer-groups](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp190-r1255-kafka-ui-consumer-groups.png)
+
+- Kafka UI Consumers 화면: 그룹 `catalog-search-os`와 `catalog-search-pg` 각각 멤버 1, lag 0, 상태 STABLE
+- sha256 68327e529916656d911304c6d00f3f72803be08949fe2ff9815f7c70df090608
+
+- 실행 0건: replay 유효 run, burst A, flamegraph, pev2(시간 예산과 clean 미달)
+- 판정 변경 0건: C 100건/s p95 연속 3회 미충족, H6 근거 부족, burst A 실행 0건이므로 ADR-0168과 D-222의 판정 유지
 
 ## 주장 표
 
@@ -404,5 +432,6 @@
 - ✓ H1: 검색 동시 부하에서 A의 쓰기 p95 4.3~4.7 s(쓰기만 25.5 ms)
 - ✗ H2: 세 후보 모두 p95 100 ms 초과(최선 C 149.3 ms), 2차 창 run 시작 load1은 12.30~26.60으로 8 미만 기준 미충족(외부 간섭은 없고 자체 스택 부하)
 - 재측정(#1255): 쓰기 경로 점검 통과, C 100건/s p95 3회 모두 100 ms 초과(2,835.0, 359.7, 199.8 ms)로 전환 재검토 조건 미충족, burst 3배 B와 C는 H2 ✗, H5 ✓, 관련도 B 64/64, C 1/64
-- 범위 밖 결정: burst 3배의 A, replay(유효 run 0건), Grafana 캡처 0건
+- 보충 창: replay와 burst A는 호스트 load1 기준 미달로 3회 폐기(유효 run 0건), GUI 증거 3장(Grafana 2, Kafka UI 1) 게시, 판정 변경 0건
+- 범위 밖 결정: burst 3배의 A, replay(유효 run 0건), flamegraph와 pev2 0건
 - 측정 한계: 합성 데이터 300,120건(1/33.3), 단일 호스트, 후보별 `cpus: 4`, 2차 창 run은 후보당 2회
