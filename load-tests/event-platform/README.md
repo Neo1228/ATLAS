@@ -198,11 +198,13 @@ bash load-tests/event-platform/run-gate.sh pre $TAG      # (가) 기준선 8 미
 kill $HB; <스택 down>; bash $M release $TAG
 ```
 
-- (나) 워밍업과 (다) run 시작 게이트는 창별 명령 안에 포함(`e2e.sh warmup`·`gate`, `rerun-lib.sh`의 `cand_up`·`wait_clean`, `scenario.sh`, `run.py`)
+- (나) 워밍업과 (다) run 시작 게이트는 창별 명령 안에 포함(`e2e.sh`의 `warmup`과 `gate`, `rerun-lib.sh`의 `cand_up`과 `wait_clean`, `scenario.sh`, `run.py`)
 - DIRTY 또는 DISCARD 출력: 그 run 폐기, 같은 셀 재시도(최대 3회), 계속 실패하면 실행 0건으로 기록
 - 앱 이미지: 창 전에 한 번 `bash load-tests/evidence/stack.sh image <commit>`(빌드 시간은 창 소요에 불포함), `<commit>`은 이 브랜치의 HEAD
 - 원자료는 저장소 밖: A `~/atlas-eva-out/e2e-1255env`, B `~/atlas-evb-out/<창>`, C `~/atlas-c1-out/<창>`, D `~/.cache/atlas-ev-d192/results-1255-env`
-- 캡처: `bash load-tests/evidence/render-panel.sh <uid> <panelId> <from_ms> <to_ms> $PNG/<이름>.png`, Kafka UI는 `capture-url.sh`. `PNG=~/.cache/atlas-evidence/png/1255-env`(저장소 밖). 창 끝에 `python3 .omp/scripts/evidence-check.py --files $PNG/<창>-*.png`와 `read`로 직접 열어 확인한 뒤 `publish.sh`
+- 캡처 도구: `bash load-tests/evidence/render-panel.sh <uid> <panelId> <from_ms> <to_ms> $PNG/<이름>.png`(Kafka UI는 `capture-url.sh`)
+- 캡처 위치: `PNG=~/.cache/atlas-evidence/png/1255-env`(저장소 밖)
+- 캡처 검증: 창 끝에 `python3 .omp/scripts/evidence-check.py --files $PNG/<창>-*.png`와 `read`로 직접 열어 확인한 뒤 `publish.sh`
 - Kafka UI는 창 끝에서만 기동: `bash load-tests/evidence/stack.sh compose <tag> --profile kafka-ui up -d kafka-ui`(D는 `up --evidence`)
 
 ### A-1: H1, H2 steady(EXP-189)
@@ -262,7 +264,7 @@ stack_down
 - OOMKilled 재발 시: `docker inspect -f '{{.State.OOMKilled}}' atlas-ev-evb-indexer-pg-1`로 확인, `stats` 마지막 사용량을 기록하고 `EV_INDEXER_MEM=1280m`(힙은 그대로 512 MiB)로 같은 창 안에서 `replay r2`를 한 번 더 실행(스택 한도 합 +640 MiB, 후보 B 기준 9,952 MiB 94.4%로 README 합계 표에 병기)
 - 3회차 창의 근거: 한도 640m, 힙 384 MiB의 indexer 2개가 replay 중 `OOMKilled=true`(B 245,500행, C 240,500행에서 정지). 이번 값 960m, 힙 512 MiB는 산식 값이고 이 구간 사용량 시계열은 이번 창이 처음
 - 판정 입력: `$EVB_OUT/replay.tsv`, `REPLAY`·`BOOT` 출력, B-1의 전체 스캔 소요(`scan-pg.ms`, `scan-os.ms`)와 비교(H6: replay < 전체 스캔), burst A의 `.search` 한 줄과 `LAGMAX`
-- 소요 69분: 기동·시드·핫셋 18, replay 45(채움 1 + 후보별 최대 20 + 전환·게이트 4), burst A 6
+- 소요 69분: 기동, 시드, 핫셋 18, replay 45(채움 1 + 후보별 최대 20 + 전환과 게이트 4), burst A 6
 - 산출물 캡처 4장(`b2-*`): `b2-replay-group-lag.png`(panel 4, `replay-b-start`부터 `replay-c-end`), `b2-container-mem.png`(panel 9, 같은 범위), `b2-burst-a-search-p95.png`(panel 1), `b2-burst-a-write-p95.png`(panel 7)
 
 ### B-3: burst C, B(EXP-190)
@@ -281,10 +283,10 @@ stack_down
 ```
 
 - 판정 입력: `burst` 출력(`RESULT`, `RECOVERY`, `LAGMAX`, `LAG_P99_150S`), H2(p95 100 ms 이하, 오류율 0.1% 이하, dropped 1% 이하), H5(종료 뒤 lag 0까지 120초 이내, 정합 어긋남 0)
-- 소요 58분: 기동·시드·스캔·핫셋 36, burst 2 × 5 + 후보 전환 12
+- 소요 58분: 기동, 시드, 스캔, 핫셋 36, burst 2 × 5 + 후보 전환 12
 - 산출물 캡처 4장(`b3-*`): `b3-burst-search-p95.png`(panel 1), `b3-burst-lag-p99.png`(panel 3), `b3-burst-outbox.png`(panel 5), `b3-kafkaui-groups.png`(`http://127.0.0.1:28080/ui/clusters/ev/consumer-groups`). 범위는 `marks.tsv`의 `burst-C-start`부터 `burst-B-end`까지
 
-### C-1: burst GUI, H2 rebalance n=3(EXP-191)
+### C-1: burst와 rebalance(EXP-191)
 
 ```bash
 export EV_COMPOSE_FILES=$PWD/load-tests/event-platform/compose.kafka.yaml:$PWD/load-tests/event-platform/c-notification-consumer/compose.c.yaml
@@ -305,7 +307,7 @@ $S down c1
 
 - `EV_CONSUMER_CONCURRENCY=4`: H3와 H5의 12 thread 값과 동일. 이전 창의 peak, burst, rebalance는 이 값의 기록이 0건이라 재측정에서 4로 고정하고 결과 표에 병기
 - 판정 입력: burst의 lag 0까지 초와 중복, 누락, `failed`(규칙 120초 이하), rebalance 3 run의 중복 메일과 `failed`(H2 n=3)
-- 소요 41분: 기동·시드·워밍업 14, burst 9.2 + 캡처 5, rebalance 3 × 4.2
+- 소요 41분: 기동, 시드, 워밍업 14, burst 9.2 + 캡처 5, rebalance 3 × 4.2
 - 산출물 캡처 4장(`c1-*`, uid `atlas-event-c`): `c1-burst-lag.png`(panel 1), `c1-burst-outcomes.png`(panel 2), `c1-rebalance-jvm.png`(panel 4, 마지막 rebalance run), `c1-kafkaui-group.png`(`http://127.0.0.1:28080/ui/clusters/ev/consumer-groups/atlas-notification-consumer`). 범위는 `results.jsonl`의 `start_ms`, `end_ms`
 
 ### C-2: 오염 run 재측정(EXP-191)
@@ -324,7 +326,7 @@ $S compose c1 --profile kafka-ui up -d kafka-ui; $S down c1
 - 대상: 1차 오염 run 중 clean 창에서 대체되지 않은 칸과 `kafka-1` OOM으로 폐기된 peak(H4), 한도 0건 포화에서 얻은 H5 Tc, provider-1
 - 제외(P1): dup, kill9, broker, poison(불변식 칸, 한도 영향 작음), baseline(DB worker 경로, 별도 스택)
 - 판정 입력: peak 3 run의 전달 지연 p99(규칙 10초 이하), saturate 2 run의 처리량과 Tc(예측 ±20%), provider의 DLQ와 누락
-- 소요 41분: 기동·시드·워밍업 14, peak 3 × 3.7, provider 9, saturate 2 × 2.6 + 재기동 2
+- 소요 41분: 기동, 시드, 워밍업 14, peak 3 × 3.7, provider 9, saturate 2 × 2.6 + 재기동 2
 - 산출물 캡처 4장(`c2-*`, uid `atlas-event-c`): `c2-peak-lag.png`(panel 1), `c2-peak-outcomes.png`(panel 2), `c2-peak-process-time.png`(panel 5), `c2-provider-dlq.png`(panel 4)
 
 ### D-1: burst(EXP-192)
