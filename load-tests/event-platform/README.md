@@ -4,18 +4,18 @@
 
 ## 교정 배경
 
-- 호스트 18 GiB 메모리, 11 core(성능 5, 효율 6). Colima VM은 10 CPU, 13 GiB(이슈 #1255 교정 작업의 측정값, EXP-190·191·192의 기록은 같은 VM의 12.6 GiB, 예산은 13 GiB로 계산하고 약 410 MiB 차이는 여유로 둠)
+- 호스트 18 GiB 메모리, 11 core(성능 5, 효율 6). Colima VM은 10 CPU, 13 GiB(이슈 #1255 교정 작업의 측정값, EXP-190, EXP-191, EXP-192의 기록은 같은 VM의 12.6 GiB, 예산은 13 GiB로 계산하고 약 410 MiB 차이는 여유로 둠)
 - 한 스택 기동 때 VM 안 메모리 사용 약 7.7 GiB, buff/cache 5.4 GiB, 호스트 free page 약 80 MB로 압박
-- 이전 compose: B만 일부 한도 보유, A·C·D는 컨테이너 한도 0건, B는 후보 3개 동시 기동으로 한도 합이 VM 메모리와 CPU 초과
+- 이전 compose: B만 일부 한도 보유, A, C, D는 컨테이너 한도 0건, B는 후보 3개 동시 기동으로 한도 합이 VM 메모리와 CPU 초과
 - 관측된 장애: OpenSearch `OOMKilled=true`(힙 1 GiB, 한도 2 GiB), C의 `kafka-1` `OOMKilled`(exit 137, 해당 run 폐기), B 시드 생성 중 PostgreSQL crash recovery 1회(원인 확정 불가)
-- 게이트 결함: run 시작 게이트가 "호스트 load1 < 8"이고 스택 기동 직후에 평가되어, 자기 스택의 기동·시드 부하가 기준을 넘겨 run 반복 폐기(C burst 3회, B replay 2회). 다른 프로젝트 컨테이너(aiops-*)의 상시 부하도 호스트 load1에 합산
+- 게이트 결함: run 시작 게이트가 "호스트 load1 < 8"이고 스택 기동 직후에 평가되어, 자기 스택의 기동과 시드 부하가 기준을 넘겨 run 반복 폐기(C burst 3회, B replay 2회). 다른 프로젝트 컨테이너(aiops-*)의 상시 부하도 호스트 load1에 합산
 
 ## 예산 산식(사전 고정)
 
 | 항목 | 산식 | 값 |
 |---|---|---|
 | VM 메모리 | 이슈 #1255 교정 작업의 측정값 | 13 GiB = 13,312 MiB |
-| 커널·캐시·도커 데몬 여유 | 고정 | 2 GiB = 2,048 MiB |
+| 커널, 캐시, 도커 데몬 여유 | 고정 | 2 GiB = 2,048 MiB |
 | 관측 도구(Prometheus, Grafana, exporter) | 고정 | 0.7 GiB = 717 MiB |
 | **스택 메모리 예산** | 13,312 − 2,048 − 717 | **10,547 MiB** |
 | JVM 컨테이너 한도 | `힙 × 1.6 + 128 MiB`를 32 MiB 단위로 올림 | 힙 256 MiB → 544m, 512 MiB → 960m, 768 MiB → 1,376m |
@@ -42,9 +42,11 @@
 
 ## 컨테이너별 한도 전수 표
 
-열 의미: 힙은 `-Xmx`, 한도는 `mem_limit`, cpus는 `cpus`. "이전"은 이 교정 전 `main` 또는 B·C 브랜치 값이다. 줄 번호는 이 문서 작성 시점의 파일 기준
+- 열 의미: 힙은 `-Xmx`, 한도는 `mem_limit`, cpus는 `cpus`, "이전"은 이 교정 전 `main` 또는 B, C 브랜치 값, 줄 번호는 이 문서 작성 시점의 파일 기준
 
-### 공통 Kafka(`compose.kafka.yaml`, A·B·C·D 공유)
+### 공통 Kafka
+
+- 파일: `compose.kafka.yaml`(A, B, C, D 공유)
 
 | 컨테이너 | 이전 | 이후 | 파일:줄 | 이유 |
 |---|---|---|---|---|
@@ -52,7 +54,9 @@
 | kafka-ui | 한도 0건, 항상 기동 | 힙 256 MiB, 한도 544m, profile `kafka-ui`·`evidence` | `compose.kafka.yaml:77-83` | JVM이 측정 중 상시 메모리를 씀. 캡처 때만 기동 |
 | kafka-exporter | 한도 0건 | 한도 0건(관측 도구 예산) | `compose.kafka.yaml:95` | Go 바이너리 |
 
-### 시나리오 A(EXP-189): 정산 조회 투영 실스택(`a-settlement-projection/compose.a.yaml`)
+### 시나리오 A(EXP-189) 실스택
+
+- 파일: `a-settlement-projection/compose.a.yaml`
 
 | 컨테이너 | 이전 | 이후 | 파일:줄 | 이유 |
 |---|---|---|---|---|
@@ -68,7 +72,9 @@
 - 비교 하네스(`a-settlement-projection/compare/run.sh`): 단일 PostgreSQL 컨테이너 `--cpus 4 --memory 6g`, `shared_buffers=2GB`, Kafka 0개, 한도 기존 보유와 스택 합 아님으로 한도 변경 0건
 - 스택 한도 합: 메모리 8,832 MiB, cpus 8.0
 
-### 시나리오 B(EXP-190): 상품 검색 read model(`b-catalog-read-model/compose.b.yaml`, B 브랜치 38459bc7 기준)
+### 시나리오 B(EXP-190) 검색 read model
+
+- 파일: `b-catalog-read-model/compose.b.yaml`(B 브랜치 38459bc7 기준)
 
 | 컨테이너 | 이전 | 이후 | 파일:줄 | 이유 |
 |---|---|---|---|---|
@@ -83,7 +89,9 @@
 | Kafka broker 3대 | 힙 512 MiB, 한도 0건(오버레이로 힙만 지정) | 공통 표(960m, cpus 0.75) | | 오버레이의 힙 지정 3블록 삭제(정본 1곳) |
 | 후보 기동 방식 | 3개 동시 | profile `cand-b`, `cand-c` 순차 | `compose.b.yaml:6-12` | 아래 합계 표 |
 
-### 시나리오 C(EXP-191): 알림·감사 consumer group(`c-notification-consumer/compose.c.yaml`)
+### 시나리오 C(EXP-191) consumer group
+
+- 파일: `c-notification-consumer/compose.c.yaml`
 
 | 컨테이너 | 이전 | 이후 | 파일:줄 | 이유 |
 |---|---|---|---|---|
@@ -98,7 +106,9 @@
 
 - 스택 한도 합: 메모리 9,216 MiB, cpus 8.0(mailpit 제외)
 
-### 시나리오 D(EXP-192, `d-choreography-recheck/compose.saga.yaml`)
+### 시나리오 D(EXP-192) choreography
+
+- 파일: `d-choreography-recheck/compose.saga.yaml`
 
 | 컨테이너 | 이전 | 이후 | 파일:줄 | 이유 |
 |---|---|---|---|---|
@@ -142,15 +152,15 @@
 
 ## 시작 게이트(`run-gate.sh`)
 
-이전 규칙: "run 시작 시 호스트 load1 < 8"(A·B·C), D는 VM load1 < 4와 호스트 load1 < 12(이후 재측정에서 둘 다 8).
+- 이전 규칙: "run 시작 시 호스트 load1 < 8"(A, B, C), D는 VM load1 < 4와 호스트 load1 < 12(이후 재측정에서 둘 다 8)
 
 | 단계 | 시점 | 규칙 | 구현 |
 |---|---|---|---|
 | (가) 기준선 | 스택 기동 전 | 호스트 load1 < 8(최대 300초 대기), `measure-lock.sh guard <tag>` 종료코드 0. 못 넘기면 스택 기동 중단(종료코드 3, 6, 7) | `run-gate.sh pre`, A `e2e.sh up`, A `compare/run.sh up`, B `stack_up`, D `run.py up` |
-| (나) 워밍업 | 기동·시드 뒤 | 시나리오별 고정 시간: A 300초, B 240초(후보 전환마다), C 180초, D 60초. 호스트 load1은 기록만 | `run-gate.sh warmup`, A `e2e.sh warmup`, B `cand_up`·`warmup`, C `scenario.sh` 머리 주석, D `run.py up --warmup-s` |
-| (다) run 시작 | 매 run 직전 | `guard <lock-tag>` 종료코드 0 + 이 스택 컨테이너의 유휴 CPU 합이 VM CPU의 25% 미만(10 CPU면 250%). 호스트·VM load1은 기록만. `--gate-wait` 안에 못 넘기면 DIRTY(폐기, 재실행) | `run-gate.sh start`, A `e2e.sh gate`·`compare/run.sh one_run`, B `wait_clean`, C `scenario.sh`, D `run_one` |
+| (나) 워밍업 | 기동과 시드 뒤 | 시나리오별 고정 시간: A 300초, B 240초(후보 전환마다), C 180초, D 60초. 호스트 load1은 기록만 | `run-gate.sh warmup`, A `e2e.sh warmup`, B `cand_up`·`warmup`, C `scenario.sh` 머리 주석, D `run.py up --warmup-s` |
+| (다) run 시작 | 매 run 직전 | `guard <lock-tag>` 종료코드 0 + 이 스택 컨테이너의 유휴 CPU 합이 VM CPU의 25% 미만(10 CPU면 250%). 호스트와 VM load1은 기록만. `--gate-wait` 안에 못 넘기면 DIRTY(폐기, 재실행) | `run-gate.sh start`, A `e2e.sh gate`·`compare/run.sh one_run`, B `wait_clean`, C `scenario.sh`, D `run_one` |
 
-- 근거: guard는 다른 프로젝트 컨테이너(aiops-*)를 제외한 실험 컨테이너와 잠금 소유자를 확인, 스택 유휴 CPU는 자기 스택의 기동·시드 잔여 부하를 직접 측정, 호스트 load1은 두 요인과 다른 프로젝트 부하의 합산이라 폐기 기준으로 부정확
+- 근거: guard는 다른 프로젝트 컨테이너(aiops-*)를 제외한 실험 컨테이너와 잠금 소유자를 확인, 스택 유휴 CPU는 자기 스택의 기동과 시드 잔여 부하를 직접 측정, 호스트 load1은 두 요인과 다른 프로젝트 부하의 합산이라 폐기 기준으로 부정확
 - 한계: 호스트 load1을 기준에서 제외하므로 호스트 쪽 프로세스(다른 에이전트의 gradle 빌드, Testcontainers)와 aiops 컨테이너 부하는 게이트의 관측 밖, 원인은 guard의 `aiops-*` foreign 제외와 컨테이너 밖 프로세스 비관측
 - 사례: EXP-190 보충 창의 VM load1 4.9~6.6 대 호스트 load1 10.99~16.34
 - 대응: gate 기록의 `host_load1`로 사후 확인, 호스트 load1이 높은 채 CLEAN인 run은 결과 표에서 별도 표기

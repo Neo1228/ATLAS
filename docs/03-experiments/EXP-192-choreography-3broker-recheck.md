@@ -398,7 +398,7 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 [#1255](https://github.com/Neo1228/ATLAS/issues/1255) 후속 교정. 사용자 지시("잘못된 가상환경이나 리소스 설정으로 진행됐거나 오염된 측정을 전부 교정하고 재이행")에 따라 이 절과 아래 "재측정 계획"을 재측정 run 전에 고정한다. 앞 절의 값과 판정은 변경하지 않고, 새 환경의 재측정이 끝난 뒤에만 갱신한다
 
 - 교정 근거와 컨테이너별 전수 표, 산식, 외부 출처: [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)
-- 교정 대상: 컨테이너 17개(Kafka 3, PostgreSQL 5, 서비스 9)의 한도 0건, Kafka 힙 기본 1 GiB, 시작 게이트의 호스트·VM load1 의존
+- 교정 대상: 컨테이너 17개(Kafka 3, PostgreSQL 5, 서비스 9)의 한도 0건, Kafka 힙 기본 1 GiB, 시작 게이트의 호스트와 VM load1 의존
 - 관측된 영향: 재측정 유효 32 run 중 20 run이 시작 VM load1 4 이상(4.04~7.76, 직전 run의 잔여 부하 의심), run 종료 시점 VM load1이 burst에서 17.8~32.6, burst 셀의 stuck이 한도 0건 포화에서 갈림((c) 583과 7,015 대 0, (d) 17,070 대 0)
 - 이 스택 한도 합: 메모리 9,280 MiB(예산 10,547 MiB의 88.0%), cpus 8.0(VM 10 CPU의 80%)
 
@@ -412,19 +412,19 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 | svc-location, payment, ledger, notify 각 2개 | 한도 0건 | 각 384m, cpus 0.5 | 위와 동일 |
 | kafka-ui | 상시 기동 | profile `evidence`로 분리 | 측정 중 544 MiB 절감, `run.py up --evidence` 때만 기동 |
 
-- 서비스 instance 수를 줄이는 대안은 쓰지 않음: X11(rebalance 중 kill)이 서비스당 2 instance를 전제함
+- 서비스 instance 수 축소 대안 미채택: X11(rebalance 중 kill)의 서비스당 2 instance 전제
 
 ### 시작 게이트 교정(사전 등록 규칙 변경)
 
 | 항목 | 이전 | 이후 | 바꾼 이유 |
 |---|---|---|---|
 | 폐기 기준 | 재측정: 시작 VM load1 8 미만과 호스트 load1 8 미만(`--strict-gate --vm-gate 8 --host-gate 8`), 단계 1: VM 4 미만과 호스트 12 미만 | (가) `run.py up` 전 호스트 load1 기준선 8 미만과 guard, (나) 기동 뒤 워밍업 60초, (다) run 시작 시 guard 종료코드 0과 스택 유휴 CPU 합이 VM CPU의 25% 미만(`--strict-gate`는 같은 의미로 유지) | VM load1은 직전 run의 잔여 부하와 부하 생성기를 포함, 재측정 32 run 중 20 run이 시작 VM load1 4 이상 |
-| 호스트·VM load1 | 폐기 기준 | 기록만(`pre`, `post`와 새 `gate` 줄) | 위와 동일 |
+| 호스트와 VM load1 | 폐기 기준 | 기록만(`pre`, `post`와 새 `gate` 줄) | 위와 동일 |
 | `--vm-gate`, `--host-gate` | 판정 인자 | 기록 전용(이전 명령줄과 호환) | |
 | `contaminated` 필드 | load1 비교 결과 | 게이트 결과(`not gate_ok`) | |
 | 구현 | `run.py` 내부 반복문 | `run-gate.sh`(정본) 호출 | |
 
-- 한계: guard는 컨테이너만 보므로 호스트 쪽 프로세스의 부하는 관측 밖, 재측정 32 run의 호스트 load1은 7.23~7.996이라 이 한계의 영향은 작음
+- 한계: guard는 컨테이너만 보므로 호스트 쪽 프로세스의 부하는 관측 밖, 재측정 32 run의 호스트 load1 7.23~7.996, 이 한계의 영향은 제한적
 
 ### 이전 결과에 주는 영향
 
@@ -432,12 +432,12 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 |---|---|---|---|
 | 단계 1 유효 20 run, 증거 창 9 run | 게이트 전부 초과(VM 6.4~29.5, 호스트 16.9~41.0), 한도 0건 | 오염 | 재측정(#1255) 32 run이 부분 대체, 남은 칸은 재측정 계획 |
 | 재측정 burst (c) 3, (d) 2, (a) 4 run(run 종료 VM load1 (c) 19.3~21.6, (d) 17.8~32.6) | 한도 0건, 포화 | 재실행 대상(필수): stuck이 포화에 의존((c) 583, 7,015 대 0, (d) 17,070 대 0) | 재측정 1번 |
-| 재측정 (d) X3 3 run(stuck 0) | 한도 0건 | 재실행 대상: R1 결론("영구 stuck 근거 0건")이 포화 조건과 분리되지 않음 | 재측정 4번 |
-| 재측정 X7r (c), (c0), (d), (d0) 각 3 run | 한도 0건, 시작 VM load1 4 이상인 run 포함 | 재실행 대상(권장): 재전달 타이밍이 CPU에 의존할 수 있음, R2 인과(n=3)와 R3 | 재측정 2·3번 |
+| 재측정 (d) X3 3 run(stuck 0) | 한도 0건 | 재실행 대상: R1 결론("영구 stuck 근거 0건")과 포화 조건의 분리 0건 | 재측정 4번 |
+| 재측정 X7r (c), (c0), (d), (d0) 각 3 run | 한도 0건, 시작 VM load1 4 이상인 run 포함 | 재실행 대상(권장): 재전달 타이밍의 CPU 의존 가능성, R2 인과(n=3)와 R3 | 재측정 2번과 3번 |
 | 재측정 X6 (c) 3, (d) 2 run | 한도 0건 | 재실행 대상(권장) | 재측정 4번 |
 | 재측정 (c0) X7 1, (d0) X7 2 run | 한도 0건 | 재실행 대상(낮음): 위반 0건 | 재측정 5번 |
 | 시작 VM load1 4 이상인 재측정 20 run | 직전 run 잔여 부하 의심 | 위 분류에 포함 | |
-| 앞 절의 20 run, 추가 9 run | 전부 게이트 초과 | 오염 유지 | 대체 대상 아님(건수·불변식 맥락) |
+| 앞 절의 20 run, 추가 9 run | 전부 게이트 초과 | 오염 유지 | 대체 대상 아님(건수와 불변식 맥락) |
 | 실행 0건 셀 20건((c)(d)(c0)(d0) base 12, (c0) X7 2, (d0) X7 1, (d) X6 1, (d) X3 3, (d) burst 1) | 게이트 초과로 시작 0건 | 새 게이트로 실행 가능성 증가 | 재측정 5번 |
 | C1 audit(`coupling-audit.py`) | 정적 분석 | 유지(환경 비의존) | 재실행 0건 |
 
@@ -455,7 +455,7 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 
 - 창 정의: `measure-lock.sh acquire` 1회, 기동 전 (가) 기준선 포함, 끝나면 `run.py down`과 release
 - 필요한 창: P1 3개(D-1~D-3, 합계 144분), P2 1개(D-4, 60분), P3 2개(D-5, D-6 각 60분, 합계 120분), 전체 6개 약 324분
-- 우선순위: 한도 0건에서 stuck이 갈린 burst와 R2·R3의 인과 판정 입력인 X7r이 P1, X6·X3은 위반 건수가 이미 0 또는 기제가 같아 P2, 실행 0건이던 셀은 판정 입력이 아니라 P3
+- 우선순위: 한도 0건에서 stuck이 갈린 burst와 R2와 R3의 인과 판정 입력인 X7r이 P1, X6과 X3은 위반 건수가 이미 0 또는 기제가 같아 P2, 실행 0건이던 셀은 판정 입력이 아니라 P3
 - 판정 변화 가능성: burst에서 stuck 분포가 바뀌면 R6과 ADR-0170, D-224의 burst 행을 갱신, X7r에서 (d0)의 중복 재현이 사라지면 R2 인과를 `✗`로 환원
 - 검증: `docker compose config -q`로 D 스택 구문 통과(evidence profile 포함, 실행 0건), `run.py` 컴파일과 게이트 스크립트 스텁 시험 통과, 스택 기동과 측정 run 0건, 위 소요 시간은 재측정 32 run의 결과 JSON 시각에서 환산한 예상값
 
