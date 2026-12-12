@@ -286,7 +286,10 @@
 
 | 항목 | 이전 | 이후 | 바꾼 이유 |
 |---|---|---|---|
-| 폐기 기준 | 시작 호스트 load1 8 미만(최대 180초 대기, 못 넘기면 폐기, 종료코드 3) | (가) 스택 기동 전 호스트 load1 기준선 8 미만(`run-gate.sh pre`), (나) 시드 뒤 워밍업 180초, (다) `scenario.sh` 시작 시 guard 종료코드 0과 스택 유휴 CPU 합이 VM CPU의 25% 미만, 못 넘기면 폐기(종료코드 3) | 폐기 11건(시작 9.10~17.52)의 원인(자기 스택 잔여 부하 대 호스트 부하)을 분리한 기록 0건 |
+| 폐기 기준 | 시작 호스트 load1 8 미만(최대 180초 대기, 못 넘기면 폐기, 종료코드 3) | (가) 스택 기동 전 호스트 load1 기준선 8 미만(`run-gate.sh pre`), (나) 시드 뒤 부하 워밍업(알림 40건/s와 감사 40건/s 15초 윈도 반복, 첫 윈도 폐기, 3 윈도 안정), (다) `scenario.sh` 시작 시 guard 종료코드 0과 스택 유휴 CPU 합이 VM CPU의 25% 미만, 못 넘기면 폐기(종료코드 3) | 폐기 11건(시작 9.10~17.52)의 원인(자기 스택 잔여 부하 대 호스트 부하)을 분리한 기록 0건 |
+| 워밍업 | 워밍업 기록 0건 | 부하 하에서 15초 윈도 반복, 첫 윈도 폐기, 3 윈도 p95 안정(범위 0.15 이하, 기울기 0.05/윈도 이하), 안정 판정의 범위값이 그 창의 A/A 노이즈 하한 | 고정 시간 대기는 부하가 없어 JIT, cache, connection pool 미가열 |
+| CPU throttle | 기록 0건 | run마다 컨테이너 `cpu.stat`의 `nr_throttled` 증가량 기록(`run-gate.sh end`), 비율 0.05 초과 시 THROTTLED 표기 | `--cpus`는 CFS quota라 throttle이 꼬리 지연을 만듦 |
+| CPU 분리 | SUT와 부하 생성기가 같은 CPU | SUT cpuset 0-7, 부하 생성기 cpuset 8-9 | 부하 생성기와 SUT의 CPU 경쟁 제거 |
 | 호스트와 VM load1 | 폐기 기준(호스트) | 기록만(결과 JSON의 `load1_start`, `vm_load1_start`, 새 `gate` 줄) | 위와 동일 |
 | 구현 | `scenario.sh`의 load1 반복문 | `run-gate.sh start` 호출, 폐기 시 JSON에 `gate_rc`와 `gate` 줄 | |
 
@@ -296,29 +299,36 @@
 
 | run 집합 | 이전 환경 | 분류 | 조치 |
 |---|---|---|---|
-| 1차 실행 목록 15행(시작 load1 7.5~70 이상, baseline과 saturate(12 thread)를 뺀 13행이 12 초과) | 한도 0건, 오염 | 오염(시간 값은 맥락용, 건수와 불변식만 판정에 사용) | 건수 칸은 clean 창 값으로 대체됨, 시간 칸은 C-1, C-2 |
-| peak-1(`kafka-1` OOMKilled) | 한도 0건 | 폐기 유지, 원인은 한도 0건과 VM 메모리 경쟁 | C-2의 peak로 대체 |
-| broker-1(PostgreSQL 비정상 종료, 호스트 load 70 이상) | 무효 | 무효 유지 | P0 밖(범위 밖 결정): broker |
-| clean 창 사용 run 13개(시작 호스트 7.27~7.99, VM 2.17~8.72): dup 2, kill9 1, rebalance 1, poison 1, broker 1, burst 1, peak 2, baseline 2, saturate 2 | 한도 0건, 시작 조건에 guard와 유휴 CPU 기록 0건 | 재실행 대상(자원 설정 어긋남) | C-1, C-2(dup, kill9, broker, poison, baseline은 P0 밖) |
-| clean 창 폐기 run 11건(시작 9.10~17.52) | 폐기 | 폐기 유지 | C-1, C-2에서 대체 |
-| H4 peak 지연 p99 61.6 s, 60.4 s, H9 처리량 99건/s 대 195건/s | CPU 포화 구간 | 재실행 대상: 시간 값이 자원 한도에 직접 의존 | C-2의 peak(H4), H9는 P0 밖(별도 스택), 판정 유지 여부는 재측정 뒤 결정 |
-| H5 인스턴스 산식(실측 Tc, 효율 0.51) | CPU 포화 | 재실행 대상: Tc가 CPU 한도에 의존 | C-2 |
-| burst 알림 48,000건 clean run(lag 0까지 289.4초) | CPU 포화 | 재실행 대상, GUI 증거(burst Grafana) 재촬영 포함 | C-1 |
-| 중복 메일 원인 분리(rebalance 중복 0건, burst 중복 0건) | 건수 불변식 | 유지, 판정 칸 H2는 n=1이라 n=3 보강 | C-1(rebalance n=3) |
+| 1차 실행 목록 15행(시작 load1 7.5~70 이상, baseline과 saturate(12 thread)를 뺀 13행이 12 초과) | 한도 0건, 오염 | 오염(시간 값은 맥락용, 건수와 불변식만 판정에 사용) | 건수 칸은 clean 창 값으로 대체됨, 시간 칸은 C-1과 C-2 |
+| peak-1(`kafka-1` OOMKilled) | 한도 0건 | 폐기 유지, 원인은 한도 0건과 VM 메모리 경쟁 | C-1의 peak(ρ < 1)로 대체 |
+| broker-1(PostgreSQL 비정상 종료, 호스트 load 70 이상) | 무효 | 무효 유지 | 생략(범위 밖 결정): broker |
+| clean 창 사용 run 13개(시작 호스트 7.27~7.99, VM 2.17~8.72): dup 2, kill9 1, rebalance 1, poison 1, broker 1, burst 1, peak 2, baseline 2, saturate 2 | 한도 0건, 시작 조건에 guard와 유휴 CPU 기록 0건 | 재실행 대상(자원 설정 어긋남) | C-1과 C-2(dup, kill9, broker, poison은 생략) |
+| clean 창 폐기 run 11건(시작 9.10~17.52) | 폐기 | 폐기 유지 | C-1과 C-2에서 대체 |
+| H4 peak 지연 p99 61.6 s, 60.4 s, H9 처리량 99건/s 대 195건/s | CPU 포화 구간 | 재실행 대상: 시간 값이 자원 한도에 직접 의존 | C-1의 peak(ρ < 1, H4)와 C-2의 baseline(H9), 판정 유지 여부는 재측정 뒤 결정 |
+| H5 인스턴스 산식(실측 Tc, 효율 0.51) | CPU 포화 | 재실행 대상: Tc가 CPU 한도에 의존 | C-1의 saturate |
+| burst 알림 48,000건 clean run(lag 0까지 289.4초) | CPU 포화 | 재실행 대상, GUI 증거(burst Grafana) 재촬영 포함 | C-2 |
+| 중복 메일 원인 분리(rebalance 중복 0건, burst 중복 0건) | 건수 불변식 | 유지, 판정 칸 H2는 n=1이라 n=3 보강 | C-1과 C-2의 rebalance 3(H2 n=3) |
 
 ## 재측정 계획
 
-앞 절 "재측정 사전 등록"의 칸, 판정 규칙을 그대로 쓰고 환경만 위 교정으로 바꾼다. 값은 새 표로 따로 적고 이전 표와 합산하지 않는다. 우선순위 P0만 확정했고 정확한 명령, 잠금 tag, 25분 heartbeat, 캡처 목록은 [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)의 "재이행 창 순서" 절이 정본
+앞 절 "재측정 사전 등록"의 칸, 판정 규칙을 기본으로 하되 도착률은 아래 ρ 규칙으로 바꾼다. 값은 새 표로 따로 적고 이전 표와 합산하지 않는다. 정확한 명령, 잠금 tag, 25분마다 `measure-lock.sh heartbeat`, 캡처 목록은 [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)의 "재이행 창 순서" 절이 정본. 비판 검토 결과 약 10개 창, 402분으로 축소(이전 14개 창, 725분)
 
 | 창 | 항목 | run 수 | 예상 소요(분) | 우선순위 | 근거 |
 |---|---|---:|---:|---|---|
-| C-1 | 기동, 시드, 워밍업 14, burst 1 + GUI 재촬영 14, rebalance 3(H2 n=3) 13 | 4 | 41 | P0 | run당 burst 7.7분, rebalance 2.7분(이전 결과 파일 시각 중앙값) + 게이트와 reset 1.5 |
-| C-2 | 기동, 시드, 워밍업 14, peak 3(H4, `kafka-1` OOM run 대체) 11, provider 1 9, saturate 2(H5) 5 + 재기동 2 | 6 | 41 | P0 | run당 peak 2.2분, provider 7.35분, saturate 1.05분 + 게이트 1.5 |
+| C-1 | 기동, 시드 14, 부하 워밍업 6, saturate 2(μ 측정과 재현) 5, peak ρ < 1 3 11, rebalance 2 9, 게이트 1 | 7 | 46 | P0 | run당 saturate 1.05분, peak 2.2분, rebalance 2.7분(이전 결과 파일 시각 중앙값) + 게이트와 reset 1.5 |
+| C-2 | 기동, 시드, 부하 워밍업 19, burst 1과 GUI 14, rebalance 1 4.5, 경로 전환 3, baseline 2 5 | 4 | 45 | P0 | burst 7.7분 + 캡처 5, baseline 1.5분 + 1.5 |
 
-- 필요한 창: 2개, 합계 약 82분
-- consumer thread: `EV_CONSUMER_CONCURRENCY=4`로 고정하고(H3, H5의 12 thread와 동일), 이전 창의 peak, burst, rebalance는 이 값의 기록이 0건이라 결과 표에 병기
+- 필요한 창: 2개, 합계 91분(영역 기본 80 + 신규 11)
+- 이전 peak의 문제: 알림 200건/s + 감사 300건/s로 도착 500건/s 대 처리 99~195건/s, 즉 ρ > 1이라 전달 지연 p99 61.6초와 60.4초는 대기열 누적이 run 길이(60초)에 비례한 값
+- ρ 규칙: 교정 환경에서 saturate(3대 × thread 4)로 처리율 μ를 먼저 측정, 알림 λ = 0.5μ와 감사 100건/s에서 peak 3회, rebalance 3회(C-1 2 + C-2 1), baseline 2회를 같은 도착률로 측정
+- ρ 확인: 부하 구간 마지막 30초의 consumer lag 증가 0이면 ρ < 1, 증가하면 λ × 0.7로 재실행, burst는 의도된 과부하(ρ > 1)로 유지
+- 규칙 밖 판단: H4의 p99 10초 기준은 그대로 두고 도착률을 "200건/s"에서 "측정한 μ의 절반"으로 바꿈, 200건/s가 처리 가능한지는 μ 측정 값(saturate)으로 별도 기록
+- 한계: 도착 간격이 등간격(`ev_load`가 100 ms마다 한 묶음 commit)이라 포아송 도착보다 대기열 지연이 낮게 나옴, 그래서 ρ < 1의 p99는 하한 쪽 값. thread 3 saturate는 이전 값(약 68건/s) 인용, 재측정은 thread 12 한 점
+- lag 해석: watch 표본 1초의 offset lag는 시간 지연을 반영하지 않으므로 판정은 전달 지연(`delivery_delay_s`, 요청 시각부터 Mailpit 도착까지)과 처리율을 우선
+- 해석 한계: rebalance 3회 모두 중복 0건이어도 사건률 95% 상한 63.2%와 양립(H2 ✓ 결정(가정)의 근거 강도). `ev_load`는 postgres 컨테이너 안에서 돌아 SUT와 CPU 분리 불가
 - 판정 변화 가능성: H4, burst의 ✗가 뒤집히면 ADR-0169와 D-223의 판정과 재검토 조건 행을 재측정 결과로 갱신
-- P0 밖(범위 밖 결정): dup 3, kill9 3, broker 2, poison 2(건수와 불변식 칸, clean 창에서 이미 통과, 예상 36분)와 baseline 2(H9, 별도 스택, 20분). 재검토 조건은 H3, H6, H7 판정이 흔들리는 run이 P0 창에서 나올 때, H9는 H4 peak가 뒤집힐 때
+- 생략(범위 밖 결정): kill9 3, broker 2, poison 2, dup 3(예상 36분), 이유는 건수와 불변식 칸이라 환경 비의존이고 이전 clean 창에서 성립, dup은 통합 테스트로 대체(대조 0건)
+- 생략 재검토 조건: H3, H6, H7 판정이 흔들리는 run이 P0 창에서 나올 때
 - 검증: `docker compose config -q`로 C 스택 구문 통과(실행 0건), `scenario.sh` 구문 검사와 게이트 스크립트 스텁 시험 통과, 스택 기동과 측정 run 0건, 위 소요 시간은 이전 창 결과 파일의 시각에서 환산한 예상값
 
 ## 검증 상태

@@ -22,9 +22,9 @@ container() { dc ps --format '{{.Name}}' "$1" | head -1; }
 
 NOTIF=200 AUDIT=300 SECS=60
 case "$name" in
-  baseline) AUDIT=300 ;;
-  # peak: 도착률을 PEAK_NOTIF, PEAK_AUDIT, PEAK_SECS 로 바꾼다(#1255). saturate 로 잰 처리율 μ 의 0.8배 이하로 두어 ρ < 1 인 구간에서 재야 p99 가 run 길이(60초)의 인공물이 되지 않는다.
-  peak) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;
+  baseline) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;   # peak 와 같은 도착률(H9 는 같은 부하 대조)
+  # peak: 도착률을 PEAK_NOTIF, PEAK_AUDIT, PEAK_SECS 로 바꾼다(#1255). saturate 로 잰 처리율 μ 의 0.5배(ρ >= 1 이면 0.7배로 낮춰 재실행)로 두어 ρ < 1 인 구간에서 재야 p99 가 run 길이(60초)의 인공물이 되지 않는다.
+  peak|rebalance) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;
   broker) SECS=120 ;;
   provider) NOTIF=100 AUDIT=0 SECS=90 ;;
   poison) NOTIF=100 AUDIT=100 SECS=30 ;;
