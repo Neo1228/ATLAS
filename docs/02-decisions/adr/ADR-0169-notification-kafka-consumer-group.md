@@ -30,22 +30,23 @@
 | 같은 이벤트 2회 더 전달 | 1,000건에 2,000건 재발행 | 메일 증가 0건, inbox `duplicate` +2,000건 |
 | poison message | 깨진 payload 2 + 없는 계정 3 주입 | DLQ 정확히 5건, 정상 3,000건 처리, DLQ 재발행 3건은 계정마다 메일 1통 |
 | provider 지연 초과 | SMTP 응답 8초 지연 30초 | DLQ 16건, 되돌린 뒤 9,000/9,000, 누락 0건, 중복 0건 |
-| broker 1대 중지 60초 | peak(알림 200건/s + 감사 300건/s) | 중복 0건, 누락 0건, 복귀 뒤 lag 0까지 약 75초 |
-| `kill -9` | consumer 4 thread | 마지막 재배정 로그 14.3초, 누락 0건 |
-| rebalance 중 중복 | consumer 1대 정지 뒤 추가 | **중복 메일 7건**(규칙은 0건) |
-| peak 전달 지연 | 알림 200건/s + 감사 300건/s 60초 | Kafka p99 42.5초, DB worker p99 1.13초 |
-| burst(3배 60초) | 알림 600건/s + 감사 900건/s | 부하 종료 뒤 lag 0까지 약 327초(목표 120초), 중복 메일 27건 |
-| 산식 | Tc 37.5 ms(가정 30 ms +25%) | 12 thread 실측 121건/s, 예측 320건/s의 38% |
+| broker 1대 중지 60초 | peak(알림 200건/s + 감사 300건/s), n=2 | 중복 0건, 누락 0건, 복귀 뒤 lag 0까지 약 75초와 52.6초 |
+| `kill -9` | consumer 4 thread, n=3 | 마지막 재배정 로그 14.3초와 12.3초, 누락 0건, 중복 메일 0건과 2건 |
+| rebalance 중 중복 | consumer 1대 정지 뒤 추가 | 첫 측정 중복 메일 7건(오염 run), clean 재측정 중복 0건, `failed` 0건 |
+| peak 전달 지연 | 알림 200건/s + 감사 300건/s 60초 | 첫 측정 Kafka p99 42.5초 대 DB worker 1.13초, clean 재측정 Kafka p99 61.6초와 60.4초 대 DB worker 5.24초와 1.06초 |
+| burst(3배 60초) | 알림 600건/s + 감사 900건/s | 첫 측정 lag 0까지 약 327초와 중복 27건(오염, 계정 재사용 오류), clean 재측정 289.4초(목표 120초), 중복 0건 |
+| 산식 | Tc 37.5 ms(첫 측정), 44 ms(clean 재측정, 가정 30 ms +47%) | 12 thread 실측 121건/s(첫 측정)와 약 140건/s(재측정), 예측의 38%와 51% |
 
-- 시간 값은 맥락용. load1 12 초과로 시작한 run이 대부분이라 시간 기준 ✗는 재측정 조건과 함께 둠
-- 중복 메일 27건은 consumer `outcome=failed` 27건과 일치; SMTP 읽기 timeout 뒤 서버가 이미 받은 메일을 재시도해 두 번째 메일이 나감; inbox 제약은 이 창을 막지 못하며 DB outbox 경로(ADR-0102 C5)와 같은 창
+- 첫 측정은 load1 12 초과로 시작한 run이 대부분이었고, 이슈 #1255 재측정은 시작 load1 8 미만 run만 판정에 사용(시간 기준 ✗ 결론 유지)
+- 첫 burst 중복 메일 27건은 consumer `outcome=failed` 27건과 일치, clean burst는 중복 0건과 `failed` 0건, 대조군 peak(rebalance 없음) 중복 5건은 `failed` 5건과 일치
+- 원인은 SMTP 읽기 timeout 뒤 서버가 이미 받은 메일을 재시도하는 창(부하 포화 때 발생)이고 rebalance 고유 원인 확인 0건; inbox 제약은 이 창을 막지 못하며 DB outbox 경로(ADR-0102 C5)와 같은 창
 
 ## 대안과 기각 사유
 
 | 대안 | 판단 |
 |---|---|
 | A. DB outbox worker 유지(기본) | 선택. 같은 부하에서 전달 지연 p99 1.13초, probe p99 80 ms |
-| B. Kafka consumer group 기본 승격 | ✗. 위 표의 중복 7건과 27건, 지연 p99 42.5초, burst 327초, 컨테이너 7개 추가(broker 3, consumer JVM 3, topic 생성 1)와 설정 키 19개 |
+| B. Kafka consumer group 기본 승격 | ✗. 위 표의 clean 재측정 지연 p99 약 60초(DB worker 5.24초 이하), burst 289.4초, 컨테이너 7개 추가(broker 3, consumer JVM 3, topic 생성 1)와 설정 키 19개 |
 | C. 별도 consumer JVM + 별도 DB | ✗ 미구현. 계정 표를 가르면 C1 부재로 분산 transaction(ADR-0163) |
 | D. DB worker 병렬도 증설 | 이번 범위 밖. 재검토 표 첫 행의 선행 후보 |
 
@@ -60,15 +61,15 @@
 | 조건 | 대응 |
 |---|---|
 | 알림 요청이 peak 200건/s 초과, DB worker 전달 지연 p99 10초 초과 | DB worker 병렬도(batch, thread) 증설을 먼저 측정, 그 뒤 Kafka 경로 재측정 |
-| load1 12 이하 재측정에서 Kafka 경로 peak 전달 지연 p99 10초 이하, 산식 예측의 80% 이상 처리량 | 기본 경로 승격 재논의 |
+| load1 8 미만 재측정에서 Kafka 경로 peak 전달 지연 p99 10초 이하(현재 약 60초), 산식 예측의 80% 이상 처리량(현재 51%) | 기본 경로 승격 재논의 |
 | consumer가 account DB 밖 데이터만 쓰는 알림 채널(SMS, 푸시) 추가 | ADR-0067 조건 1 재평가 |
 | 중복 메일이 사용자 문의로 확인 | SMTP 제공자의 멱등 키 또는 Message-ID 기반 중복 억제 검토. inbox만으로 이 창 차단 불가 |
 | `event_inbox` 행 수 1억 초과 또는 표 크기 10 GB 초과 | 보관 기간과 정리 방식 결정(ADR-0128 보류 해제 조건과 함께) |
 
 ## 검증 상태
 
-- 측정: EXP-191 사용 run과 오염 run 구분 표, 사전 등록 n보다 적게 실행한 칸 H1(n=1), H3(n=2), H6(n=1), H7(n=1)
+- 측정: EXP-191 사용 run과 오염 run 구분 표, 사전 등록 n 충족 H1 n=3, H3 n=3, H6 n=2, H7 n=2, H2는 clean run n=1
 - 테스트: `NotificationEventKafkaIntegrationTest` 4건 + `AccountNotificationOutboxIntegrationTest` 2건 추가, 9건 3회 연속 통과, 구조 테스트 통과
 - 가정: Tc 30 ms는 실측 37.5 ms와 ±50% 이내라 유지. burst 배율, 이벤트 크기는 실측 대체 0건
 - 한계: 단일 호스트(broker 3 + JVM 5 + PostgreSQL), 오염 run의 시간 값은 참고
-- 미실행: 앱 JVM CPU 비교, 계정 재사용을 고친 burst 재실행, rebalance 중복 7건의 `failed` 건수 수집
+- 재측정(이슈 #1255): H2는 ✗ → ✓ 결정(가정), 재검토 조건은 n=3 재실행에서 중복 1건 이상; 앱 JVM CPU 비교와 계정 재사용을 고친 burst는 실행 완료
