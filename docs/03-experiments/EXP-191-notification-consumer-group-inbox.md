@@ -72,6 +72,29 @@
 - inbox는 SMTP 전송과 같은 transaction이 아니어서 `SMTP가 받은 뒤 완료 기록 전 종료`와 `응답 지연 초과 뒤 재시도`에서 중복 메일이 가능. 이 창은 H3, H8에서 수치로 측정
 - 감사 consumer의 효과는 inbox 기록 자체, 외부 sink 0건. 감사 쪽 Tc는 DB 쓰기 한 번의 비용
 
+## 재측정 사전 등록(이슈 #1255)
+
+- 이 절은 재측정 전에 고정하며 위 가설과 판정 규칙(H1~H9)은 바꾸지 않음
+- 범위: 사전 등록 n 미달 4칸(H1 n=1→3, H3 n=2→3, H6 n=1→2, H7 n=1→2), 계정 재사용 오류를 고친 burst 1 run, rebalance 1 run(중복 메일과 `failed` 건수 동시 수집), peak 2 run, 기준선(DB worker) 2 run, 인스턴스 수 산식용 saturate 각 1 run
+- clean 규칙: run 시작 호스트 load1(`uptime`)이 8 이상이면 그 run을 폐기하고 재실행, 칸마다 재실행 2회까지이며 그래도 8 이상이면 그 칸은 실행 0건으로 기록
+- 시작 계정: burst 세 구간이 계정을 겹치지 않게 `1`, `6001`, `42001`에서 시작하고 `ev_seed`로 50,000개를 만든 뒤 run 시작 전에 `ev_account` 건수를 센다. 알림 요청 건수가 48,000건이 아니면 그 run은 무효
+- 판정 입력은 건수와 불변식이며 시간 값은 clean run에서만 판정에 사용
+
+| 칸 | 재측정 | 판정 규칙(측정 전 고정) |
+|---|---|---|
+| H1 | dup 2 run 추가(누적 n=3) | 메일 증가 0건, `duplicate` 결과 +2,000건이 3 run 모두 성립하면 ✓ 결정(가정) 유지, 한 run이라도 메일 1건 이상 증가하면 ✗ |
+| H3 | kill9 1 run 추가(누적 n=3, consumer thread 4) | 재배정 30초 이하, 누락 0건, 중복 메일 12건 이하(consumer thread 수)이면 ✓ 결정(가정), 초과하면 ✗ |
+| H6 | broker 1 run 추가(누적 n=2) | 중복 0건, 누락 0건, lag 0까지 120초 이하 모두 성립하면 ✓ 결정(가정) 유지 |
+| H7 | poison 1 run 추가(누적 n=2) | DLQ 정확히 5건, 정상 3,000건 전부 처리, 계정 생성 뒤 DLQ 3건 되돌리면 계정마다 메일 1통이면 ✓ 결정(가정) 유지 |
+| H2 원인 분리 | rebalance 1 run, 중복 메일 수와 알림 consumer `failed` 건수를 같은 run에서 수집, 대조군은 peak 2 run의 중복 메일과 `failed` 건수 | 중복 메일이 `failed` 건수 이하이면 원인은 SMTP 읽기 timeout 뒤 재시도 창, `failed` 건수 초과분이 있으면 rebalance 고유 원인. 중복 0건 초과이면 H2 ✗ 유지, 0건이면 H2는 n=1 ✓ 결정(가정) |
+| burst | 고친 계정으로 3배 60초 1 run | lag 0까지 120초 이하(기존 규칙)이면 ✓ 결정(가정), 초과하면 ✗ 유지. 중복 메일은 `failed` 건수와 비교해 원인 분리, 누락 0건 |
+| H4 | peak 2 run(Kafka 경로) | 전달 지연 p99 10초 이하, 누락 0건이 2 run 모두 성립하면 ✓ 결정(가정), 한 run이라도 초과하면 ✗ 유지 |
+| H9 | baseline 2 run(DB worker 경로)과 peak 2 run 대조, 앱 JVM `process_cpu_usage`(Prometheus `atlas-application` job 평균)를 이번에 수집 | 기존 규칙(처리량, probe p99, CPU 평균 모두 Kafka 경로 ≥ 또는 ≤ DB worker 경로)을 두 경로의 2 run 평균으로 판정 |
+| H5 | saturate: consumer JVM 3대 × thread 1과 3대 × thread 4 각 1 run | 기존 규칙(3대 예측 처리량과 실측 ±20% 이내이면 산식 ✓, Tc 가정 30 ms와 ±50% 초과 차이이면 가정 행 교체) |
+
+- 규칙에 없는 분기가 생기면 결과 절에 "규칙 밖 판단"으로 적음
+- 판정이 바뀌면 ADR-0169와 `decision-log` D-223 행을 같은 PR에서 수정
+
 ## 결과
 
 ### 실행 목록과 호스트 부하
