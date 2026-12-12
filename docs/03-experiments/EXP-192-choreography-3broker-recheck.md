@@ -355,7 +355,7 @@
 - 중복 효과는 전부 `notify`의 초과 실행. burst의 stuck 수는 수렴 대기 180 s 만료 시점 값이고 `drain_s`(부하 종료 시각 기준 비종료 0 도달 시각)는 (c) 185 s, 202 s(stuck 583, 7,015 run), (d) 17,070 run은 추가 120 s 뒤에도 비종료
 - 같은 burst에서 완료 saga 수: (a) 17,051~17,127, (c) 10,797~17,087, (d) 913(stuck run), 17,113
 
-### 가설 판정
+### 재측정 가설 판정
 
 | ID | 판정 | 근거(건수) |
 |---|---|---|
@@ -399,6 +399,7 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 - 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 재측정에서 R1~R7을 사전 등록 규칙대로 판정하고 규칙 밖 판단 2건을 표기
 - 실행 0건: 계획 51건 중 20건(base 4셀 12건, (c0) X7 2건, (d0) X7 1건, (d) X6 1건, (d) X3 3건, (d) burst 1건). 재검토 조건은 `범위 밖 결정(재측정 후)` 표
 - C1: `coupling-audit.py fk|tx-static|cadence` 재실행 완료, `trace`(PayPal Sandbox e2e)는 실행 0건이라 EXP-183 수집값 인용
+- 하네스(`saga.py`, `d-choreography-recheck/`)는 단일 instance 동작이 EXP-183과 같도록 환경 변수 기본값 유지, EXP-183 재현 run 0건, 재측정에서 `--strict-gate` 플래그 1개 추가(측정 로직 변경 0건)
 - GUI 증거: 단계 1 창 Jaeger 3, Kafka UI 2, Grafana 4(`publish.sh 1254`), 재측정 Grafana 3(`publish.sh 1256`)을 `evidence-check.py` 통과 후 직접 열어 확인
 
 ## 참고 자료

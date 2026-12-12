@@ -20,7 +20,7 @@
    - 규칙 2(대안 `T_conv` p95가 (a)보다 50% 이상 짧고 위반 0): 같은 주입 쌍에서 X3 (a) 10.4 s 대 (c) 40.8 s, (d) 125.5 s, X9 (a) 10.6 s 대 (c) 21.1 s, (d) 26.6 s로 모두 (a)가 짧아 불성립
    - 규칙 3(한 경계의 consumer 3개 이상): `@KafkaListener` 0개, fanout 1이라 불성립
 3. **(c) choreography key=orderId는 X3, X7, X9, X8b, X11의 11 run에서 불변식 위반 0건이지만 X7r(모든 메시지 지연 재전달) 1 run에서 `notify` 중복 1,144건**. `notify`에 자연 키가 없고 (c)에 inbox가 없기 때문이며 임의 key (c0)도 1,140건으로 같아 key 고정의 중복 감소 효과 0건. 가설의 "stuck·중복이 (a) 수준"은 X7(첫 메시지만)에서만 성립. 지연(`T_conv` p95 (a)의 2.0~3.9배)도 +50% 목표를 넘어 도입 `✗`
-   - clean 재측정: (c) X7r 3 run 중복 1,128~1,139건 대 (c0) 1,128~1,149건(중앙값 차이 0.8%)이라 key 무관 확정. (c) X6도 3 run 1,132~1,145건. burst에서 (c) 3 run 중 2 run이 수렴 대기 180 s 만료 시점에 stuck 1건 이상
+   - clean 재측정: (c) X7r 3 run 중복 1,128~1,139건 대 (c0) 1,128~1,149건(중앙값 차이 0.8%)이라 key 무관 확정, (c) X6도 3 run 1,132~1,145건, burst에서 (c) 3 run 중 2 run이 수렴 대기 180 s 만료 시점에 stuck 1건 이상
 4. **(d) outbox+inbox는 단계 1의 X3 1 run에서 stuck 520**(시작 VM load1 26.3). clean 창 재측정(#1255, 시작 load1 8 미만)에서 (d) X3 3 run 모두 stuck 0이고 부하 포화 증거는 burst: (c) stuck 583, 7,015는 `drain_s` 185 s, 202 s에 수렴(느린 수렴), (d) 17,070은 완료 913건에서 정체. X3 stuck 520은 재현 0건이며 영구 결함 근거 0건이므로 부하 포화로 판단하나, burst의 (d) stuck 때문에 (d)는 `✗` 유지. X7r에서 (d) key=orderId 3 run 모두 0건, 임의 key (d0) 3 run 모두 중복 3, 2, 3건: key=orderId는 (d)의 필수 조건(효과 크기 작음, 충분 조건은 (d) 3 run 0건에 한정)
 5. **C1(saga 서비스별 DB 분리 시 transaction 공유 0건)은 reservation만 성립**: payment cross FK 2, 공유 transaction 모양 6(`CheckoutPaymentServiceImpl.applyPaymentResult`가 inventory, payment, settlement를 한 transaction에서 호출), ledger(settlement) cross FK 6, 모양 4. payment와 ledger의 서비스 분리는 분산 transaction을 요구해 새 플랫폼 금지 전제와 충돌하므로 ADR-0163 결정 2(C1 필요 조건) 유지
 6. 재검토 트리거 갱신(아래 표)
