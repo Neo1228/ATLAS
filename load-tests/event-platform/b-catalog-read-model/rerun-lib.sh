@@ -133,6 +133,7 @@ burst() {
 # 저장소 행 수가 원본 상품 수와 같아질 때까지 잰다. 시간 시작은 indexer 컨테이너 기동 명령(JVM 기동 포함, 전체 스캔 쪽은 JVM 이미 실행)이다.
 replay() {
   local n t0 tf pgdone osdone pgc osc grp="${1:-r1}"
+  wait_clean "replay-$grp" 240 || { echo "DISCARD replay-$grp (dirty start, 중단)"; return 1; }
   n="$(sq 'SELECT count(*) FROM product')"
   mark replay-fill-start
   sq "INSERT INTO product_change_event(product_id) SELECT product_id FROM product" >/dev/null

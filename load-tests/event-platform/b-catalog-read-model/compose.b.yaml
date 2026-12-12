@@ -109,7 +109,7 @@ services:
     <<: *label
     image: opensearchproject/opensearch:2.19.1
     cpus: 4
-    mem_limit: 2g
+    mem_limit: ${EV_OPENSEARCH_MEM:-2g}
     environment:
       discovery.type: single-node
       DISABLE_SECURITY_PLUGIN: "true"

@@ -22,7 +22,7 @@ def top5(port, path, q):
     url = f"http://127.0.0.1:{port}{path}?q={urllib.parse.quote(q)}&limit=5"
     body = json.load(urllib.request.urlopen(url, timeout=60))
     items = body["items"] if isinstance(body, dict) and "items" in body else body
-    return [str(i["productId"]) for i in items]
+    return [str((i["product"] if "product" in i else i)["productId"]) for i in items]
 
 
 results = {k: [top5(p, path, q) for q in queries] for k, (p, path) in ports.items()}
