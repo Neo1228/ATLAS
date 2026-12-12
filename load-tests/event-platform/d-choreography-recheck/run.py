@@ -131,6 +131,9 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
             break
         time.sleep(5)
     pre = {'vm_load1': vm_load1(), 'host_load1': os.getloadavg()[0]}
+    if args.strict_gate and (pre['vm_load1'] >= args.vm_gate or pre['host_load1'] >= args.host_gate):
+        print(f'{name}: gate not met (VM {pre["vm_load1"]:.1f}, host {pre["host_load1"]:.1f}); skipped, no result file', flush=True)
+        return False
     admin('reset')
     rate, duration = (300.0, 60.0) if scenario == 'burst' else (args.rate, args.duration)
     sce_env, letter = scenario_env(pattern, scenario)
@@ -349,6 +352,7 @@ def main():
     run.add_argument('--idx-base', type=int, default=0)
     run.add_argument('--gate-wait', type=float, default=30, help='시작 부하 게이트를 기다리는 최대 초. 넘으면 오염 표시 후 실행')
     run.add_argument('--lock-tag', default='', help='각 run 시작 전에 measure-lock 보유자가 이 tag 인지 확인하고 아니면 중단')
+    run.add_argument('--strict-gate', action='store_true', help='게이트를 못 넘기면 run 을 시작하지 않고 건너뜀(결과 파일 없음, 같은 명령으로 재개 시 다시 시도)')
     run.add_argument('--vm-gate', type=float, default=4.0)
     run.add_argument('--host-gate', type=float, default=12.0)
     run.set_defaults(fn=cmd_run)
