@@ -357,7 +357,7 @@ for i in 1 2 3; do bash $C/scenario.sh c1 peak | tee -a $OUT/results.jsonl; done
 bash $C/scenario.sh c1 saturate | tee -a $OUT/results.jsonl     # 같은 스택에서 한 번 더(μ 재현성 확인, 같은 thread 4)
 for i in 1 2; do
   bash $C/scenario.sh c1 rebalance | tee -a $OUT/results.jsonl
-  $S compose c1 stop consumer-4; $S compose c1 up -d consumer-3; sleep 60   # 다음 rebalance 전에 consumer 3대로 복귀
+  ATLAS_APP_IMAGE=atlas-application:ev-<sha12> $S compose c1 --profile consumer-scale stop consumer-4; ATLAS_APP_IMAGE=atlas-application:ev-<sha12> $S compose c1 up -d --no-build consumer-3; sleep 60   # 다음 rebalance 전에 consumer 3대로 복귀
 done
 $S down c1
 ```

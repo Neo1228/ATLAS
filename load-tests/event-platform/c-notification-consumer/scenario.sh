@@ -82,7 +82,9 @@ case "$name" in
   rebalance)
     sleep 15; event_ms="$(now_ms)"; dc stop consumer-3 >/dev/null
     sleep 15
-    EV_PROFILES="${EV_PROFILES:-} consumer-scale" bash load-tests/evidence/stack.sh compose "$tag" up -d consumer-4 >/dev/null 2>&1 ;;
+    # ATLAS_APP_IMAGE 가 없으면 compose 가 consumer-4 를 새로 빌드하려다 조용히 실패한다(#1255 C-1 에서 확인): 실행 중인 consumer-1 의 이미지를 쓰고 --no-build 로 올린다.
+    ATLAS_APP_IMAGE="${ATLAS_APP_IMAGE:-$(docker inspect --format '{{.Config.Image}}' "$(container consumer-1)")}" \
+      EV_PROFILES="${EV_PROFILES:-} consumer-scale" bash load-tests/evidence/stack.sh compose "$tag" up -d --no-build consumer-4 >/dev/null 2>&1 ;;
   broker)
     sleep 20; event_ms="$(now_ms)"; dc stop kafka-2 >/dev/null
     sleep 60; dc start kafka-2 >/dev/null ;;
