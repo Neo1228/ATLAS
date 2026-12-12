@@ -406,7 +406,7 @@
 ## 보충 창(#1255, 3회차)
 
 - 구성: 같은 이미지 `f755af03`, OpenSearch 메모리 상한 3 GiB(`EV_OPENSEARCH_MEM`), 락 태그와 스택 라벨 `b-1255t`, 적재(전체 스캔 B 275.9초, C 80.8초, 핫셋 1,000건) 뒤 판정 run 시도
-- 시작 load1 기준 미달로 replay 3회 중단: 호스트 26.68, 13.35, 12.56(VM 4.25, 2.28, 1.88). VM과 스택은 유휴였고 호스트 쪽 java 프로세스(gradle, kotlin daemon)와 Testcontainers가 load를 올림. burst A는 시도 0건(replay 재시도로 창 소진)
+- 시작 load1 기준 미달로 replay 3회 중단: 호스트 26.68, 13.35, 12.56(VM 4.25, 2.28, 1.88); VM과 스택은 유휴였고 호스트 쪽 java 프로세스(gradle, kotlin daemon)와 Testcontainers가 load를 올림. burst A는 시도 0건(replay 재시도로 창 소진)
 - 참고 run 1회(판정 제외, 규칙 밖 판단): 호스트 load1 9.96(VM 2.32)에서 `EVB_ALLOW_DIRTY=1`로 진행. 채움 단계는 outbox 301,120행을 relay가 87.7초에 발행해 topic 메시지 302,120건
 - 참고 run 결과: 새 consumer group의 두 indexer 컨테이너가 모두 `OOMKilled=true`(종료 코드 137, 메모리 상한 640 MiB, JVM 힙 상한 384 MiB)로 종료, B는 245,500행(기동 후 182.2초), C는 240,500행(63.4초)에서 멈춰 목표 301,120건 도달 0회
 - 1회차 창의 B 245,022행 정지와 같은 위치대라 재현으로 판단. 원인은 replay 중 indexer JVM의 힙 외 메모리 또는 consumer 버퍼로 추정(`docker inspect`의 OOMKilled만 확인, 메모리 사용량 시계열 0건)
