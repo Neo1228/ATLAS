@@ -84,7 +84,7 @@ cand_up() {
   (( fresh )) || return 0
   for i in $(seq 1 60); do [[ "$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$port/")" != 000 ]] && break; sleep 3; done
   echo "CAND_UP $c lag0_s=$(wait_lag0 "$grp" 600)"
-  warmup
+  [[ -n "${EVB_SKIP_WARMUP:-}" ]] || warmup   # 빈 저장소의 워밍업은 의미가 없어 scan_fill 은 건너뛰고 스캔 뒤에 부른다
 }
 
 sq() { S psql "$EVB_TAG" -c "$1"; }                         # 쓰기 DB 한 줄 질의
@@ -105,12 +105,14 @@ seed_db() {
 
 # scan_fill: 원본 전체 스캔으로 B 와 C 를 채운다(H6 의 전체 스캔 소요). 후보를 하나씩 올려 따로 잰다(이전 창은 둘을 동시에 돌려 서로의 CPU 를 나눠 썼다).
 # 소요 ms 를 scan-<pg|os>.ms 에 남긴다.
+# 인자(pg, os)로 후보를 고를 수 있다(기본 둘 다). 스캔 전 cand_up 은 워밍업을 건너뛰고(빈 저장소), 스캔 뒤에 채워진 저장소로 워밍업한다.
 scan_fill() {
-  local c name cand port s
+  local c name cand port s sel="${*:-pg os}"
   mark scan-start
   for c in pg:b:$PG_PORT os:c:$OS_PORT; do
     IFS=: read -r name cand port <<<"$c"
-    cand_up "$cand" || return 1
+    [[ " $sel " == *" $name "* ]] || continue
+    EVB_SKIP_WARMUP=1 cand_up "$cand" || return 1
     wait_clean "scan-$name" 180 || { echo "DISCARD scan-$name (dirty start)"; return 1; }
     mark "scan-$name-start"; s=$(now_ms)
     curl -fsS -m 1800 -X POST -H "X-Atlas-Service-Token: $EVB_TOKEN" "http://127.0.0.1:$port/api/internal/read-model/products/reindex" > "$EVB_OUT/scan-$name.json"
@@ -118,6 +120,7 @@ scan_fill() {
     mark "scan-$name-end"
     echo "SCAN $name ms=$(cat "$EVB_OUT/scan-$name.ms") $(cat "$EVB_OUT/scan-$name.json") $([[ $name == pg ]] && echo "pg_rows=$(sq_search 'SELECT count(*) FROM product_search')" || echo "os_docs=$(os_count)")"
   done
+  warmup || return 1   # 마지막 후보(채워진 저장소)의 워밍업
   mark scan-end
 }
 
