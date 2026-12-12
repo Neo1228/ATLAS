@@ -36,7 +36,7 @@ wait_lag0() {
 search_run() {
   local label="$1" host="$2" rate="$3" dur="$4" path="${5:-/api/products/search}"
   S k6 "$EVB_TAG" catalog-search/mix.js -e BASE_URL="http://$host" -e SEARCH_PATH="$path" -e ARM="$label" -e RATE="$rate" -e DURATION="$dur" \
-    -e LIMIT=5 -e SEARCH_VUS=64 -e QUERIES_JSON="$QUERIES" 2>&1 | grep '^RESULT\|RESULT ' | sed 's/.*RESULT /RESULT /' > "$EVB_OUT/$label.search" || true
+    -e LIMIT=5 -e SEARCH_VUS="${SEARCH_VUS:-64}" -e QUERIES_JSON="$QUERIES" 2>&1 | grep '^RESULT\|RESULT ' | sed 's/.*RESULT /RESULT /' > "$EVB_OUT/$label.search" || true
   cat "$EVB_OUT/$label.search"
 }
 
