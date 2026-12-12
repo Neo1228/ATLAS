@@ -8,6 +8,9 @@
 #   run.sh down
 #
 # 원자료는 OUT(저장소 밖)에만 둔다. 반드시 measure-lock.sh 잠금 구간에서 실행한다.
+# 시작 게이트(#1255 교정, 정본은 ../../run-gate.sh): up 은 호스트 load1 기준선(8 미만)과 guard 를 확인하고, run 마다 guard 0 과 컨테이너
+# 유휴 CPU 합 < VM CPU 25% 를 판정해 meta.txt 의 gate=CLEAN|DIRTY 로 남긴다(DIRTY 는 실행하되 summary 에서 clean=N, 재실행 대상).
+# 호스트 load1 은 기록만 한다. 잠금 tag 가 다르면 LOCK_TAG 를 지정한다(기본 eva-cmp).
 # knobs: JOURNALS(기본 500000 = 항목 200만), TAIL(마감 뒤 꼬리 항목 수, 기본 120000 = 5분 x 400건/s),
 #        ROUNDS(3), RUN_SECONDS(40), WARMUP(10), WRITE_RATE(100), READ_RATE(50)
 set -euo pipefail
@@ -26,6 +29,8 @@ WARMUP=${WARMUP:-10}
 WRITE_RATE=${WRITE_RATE:-100}
 READ_RATE=${READ_RATE:-50}
 CELLS=${CELLS:-"a0:W a3:W a0:WR a0h:WR a1:WR a2:WR a4:WR"}
+GATE=$REPO/load-tests/event-platform/run-gate.sh
+LOCK_TAG=${LOCK_TAG:-eva-cmp}
 
 say() { echo "[$(date +%H:%M:%S)] $*"; }
 load1() { uptime | sed 's/.*averages*: //' | awk '{print $1}' | tr -d ,; }
@@ -34,6 +39,7 @@ psql_db() { local db=$1; shift; docker exec -i "$CONTAINER" psql -X -q -v ON_ERR
 psqlt() { local db=$1; shift; psql_db "$db" -tA "$@"; }
 
 up() {
+  bash "$GATE" pre "$LOCK_TAG" || exit $?
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
   docker run -d --name "$CONTAINER" --label atlasexp=eva-cmp --cpus 4 --memory 6g --shm-size 1g \
     -e POSTGRES_PASSWORD=x postgres:18.6 \
@@ -110,6 +116,10 @@ one_run() {  # arm kind round db
   docker cp "$HERE/write.sql" "$CONTAINER:/tmp/pgb/write.sql"
   for s in balance period; do docker cp "$HERE/$s-$arm.sql" "$CONTAINER:/tmp/pgb/$s.sql" 2>/dev/null || true; done
   start_load=$(load1); start_other=$(other_stack)
+  # 시작 게이트: 컨테이너 라벨은 atlasexp=eva-cmp. 잠금이 없으면(종료코드 7) 중단하고, 그 밖의 실패(DIRTY)는 실행하되 gate 에 남긴다.
+  gate_line=$(bash "$GATE" start eva-cmp "$tag" "$LOCK_TAG" "${GATE_WAIT_S:-120}") && gate=CLEAN || { rc=$?; gate=$([ "$rc" = 7 ] && echo NOLOCK || echo DIRTY); }
+  say "$gate_line"
+  [ "$gate" = NOLOCK ] && { echo "잠금 없음: measure-lock.sh acquire $LOCK_TAG 먼저"; exit 7; }
   if [ "$arm" = a4 ]; then
     ( while true; do
         t0=$(python3 -c 'import time;print(time.time())')
@@ -130,7 +140,7 @@ one_run() {  # arm kind round db
   docker exec "$CONTAINER" sh -c "cd /tmp/pgb && cat w.out; [ -f r.out ] && cat r.out || true" > "$dir/pgbench.out" 2>&1 || true
   docker exec "$CONTAINER" sh -c "cd /tmp/pgb && cat w.[0-9]* 2>/dev/null" > "$dir/w.log" || true
   docker exec "$CONTAINER" sh -c "cd /tmp/pgb && cat r.[0-9]* 2>/dev/null" > "$dir/r.log" || true
-  printf '%s\n' "load1_start=$start_load" "load1_end=$(load1)" "other_stack=$start_other" "arm=$arm" "kind=$kind" "round=$round" > "$dir/meta.txt"
+  printf '%s\n' "load1_start=$start_load" "load1_end=$(load1)" "other_stack=$start_other" "gate=$gate" "gate_line=$gate_line" "arm=$arm" "kind=$kind" "round=$round" > "$dir/meta.txt"
   psqlt "$db" -c "SELECT 'events', count(*) FROM settlement_entry_event" >> "$dir/meta.txt" 2>/dev/null || true
 }
 

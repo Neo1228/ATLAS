@@ -11,21 +11,57 @@ PROM="http://127.0.0.1:${EV_PROM_PORT:-29090}"
 
 vm_load1() { colima ssh -- cat /proc/loadavg 2>/dev/null | awk '{print $1}'; }
 
-# wait_clean <label> [max_s]: 호스트와 Colima VM 의 load1 이 모두 8 미만일 때까지 5초 간격으로 기다린다. 못 기다리면 DIRTY(반환 1).
+# wait_clean <label> [max_s]: run 시작 게이트(#1255 교정, 정본은 event-platform/run-gate.sh). 호스트와 VM load1 은 기록만 하고, guard 종료코드 0 과
+# 이 스택 컨테이너의 유휴 CPU 합이 VM CPU 의 25% 미만일 때 CLEAN(반환 0). max_s 안에 못 넘기면 DIRTY(반환 1), 잠금이 없으면 반환 7. 결과 줄은 clean.tsv 에 쌓인다.
 wait_clean() {
-  local label="$1" max="${2:-180}" t0=$SECONDS h v
-  while :; do
-    h="$(load1)"; v="$(vm_load1)"
-    if awk -v h="$h" -v v="$v" 'BEGIN{exit !(h<8 && v<8)}'; then
-      printf '%s\t%s\tCLEAN\t%s\t%s\t%s\n' "$(now_ms)" "$label" "$h" "$v" "$((SECONDS-t0))" >> "$EVB_OUT/clean.tsv"
-      echo "CLEAN $label host_load1=$h vm_load1=$v waited_s=$((SECONDS-t0))"; return 0
-    fi
-    if (( SECONDS-t0 >= max )); then
-      printf '%s\t%s\tDIRTY\t%s\t%s\t%s\n' "$(now_ms)" "$label" "$h" "$v" "$((SECONDS-t0))" >> "$EVB_OUT/clean.tsv"
-      echo "DIRTY $label host_load1=$h vm_load1=$v waited_s=$((SECONDS-t0))"; return 1
-    fi
-    sleep 5
-  done
+  local label="$1" max="${2:-180}" line rc
+  line="$(bash "$R/load-tests/event-platform/run-gate.sh" start "$EVB_TAG" "$label" "${EVB_LOCK_TAG:-$EVB_TAG}" "$max")"; rc=$?
+  printf '%s\t%s\t%s\n' "$(now_ms)" "$label" "$line" >> "$EVB_OUT/clean.tsv"
+  echo "$line"
+  return "$rc"
+}
+
+# stack_up [commit]: (가) 스택 기동 전 호스트 load1 기준선(8 미만)과 guard → 스택 기동. 후보 저장소는 올리지 않는다(cand_up).
+stack_up() {
+  bash "$R/load-tests/event-platform/run-gate.sh" pre "${EVB_LOCK_TAG:-$EVB_TAG}" || return $?
+  S up "$EVB_TAG" "${1:-${EVB_COMMIT:-HEAD}}"
+}
+# stack_down: 후보 profile 컨테이너와 볼륨까지 지운다(S down 은 켜지지 않은 profile 의 컨테이너를 남긴다).
+stack_down() { EVB_SC --profile loadtest down -v --remove-orphans; }
+
+# warmup [seconds]: (나) 기동·시드·후보 전환 뒤 JIT 와 cache 가 안정될 고정 대기. 기본 240초(EVB_WARMUP_S).
+warmup() { bash "$R/load-tests/event-platform/run-gate.sh" warmup "${1:-${EVB_WARMUP_S:-240}}" "b-${EVB_CAND:-base}"; }
+
+# 후보 저장소는 한 번에 하나만 올린다(자원 한도 합 예산: compose.b.yaml 머리 주석). 볼륨은 유지돼 stop 해도 데이터가 남는다.
+EVB_SC() { S compose "$EVB_TAG" --profile cand-b --profile cand-c "$@"; }
+cand_running() { [[ -n "$(EVB_SC ps -q --status running "$1" 2>/dev/null)" ]]; }
+
+# cand_down <b|c|all>: 후보 컨테이너를 멈춘다(indexer 먼저).
+cand_down() {
+  case "$1" in
+    b) EVB_SC stop indexer-pg search-postgres ;;
+    c) EVB_SC stop indexer-os opensearch ;;
+    all) EVB_SC stop indexer-pg indexer-os search-postgres opensearch ;;
+  esac >/dev/null 2>&1
+}
+
+# cand_up <b|c|none>: 다른 후보를 내리고 이 후보를 올린다. 새로 올린 경우에만 indexer 응답, consumer lag 0(멈춘 동안 쌓인 backlog 소화), warmup 을 기다린다.
+cand_up() {
+  local c="$1" other port grp svcs fresh=0 i
+  case "$c" in
+    b) other=c; svcs="search-postgres indexer-pg"; port="$PG_PORT"; grp=catalog-search-pg ;;
+    c) other=b; svcs="opensearch indexer-os"; port="$OS_PORT"; grp=catalog-search-os ;;
+    none) cand_down all; EVB_CAND=none; return 0 ;;
+    *) echo "cand_up: b|c|none"; return 2 ;;
+  esac
+  cand_down "$other"
+  cand_running "${svcs#* }" || fresh=1
+  EVB_SC up -d --wait $svcs >/dev/null 2>&1 || { echo "cand_up $c: compose up 실패"; return 1; }
+  EVB_CAND="$c"
+  (( fresh )) || return 0
+  for i in $(seq 1 60); do [[ "$(curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$port/")" != 000 ]] && break; sleep 3; done
+  echo "CAND_UP $c lag0_s=$(wait_lag0 "$grp" 600)"
+  warmup
 }
 
 sq() { S psql "$EVB_TAG" -c "$1"; }                         # 쓰기 DB 한 줄 질의
@@ -44,18 +80,22 @@ seed_db() {
   echo "SEED products=$(sq 'SELECT count(*) FROM product')"
 }
 
-# scan_fill: 원본 전체 스캔으로 B 와 C 를 동시에 채운다(H6 의 전체 스캔 소요, 2차 창과 같은 동시 조건). 소요 ms 를 scan-<pg|os>.ms 에 남긴다.
+# scan_fill: 원본 전체 스캔으로 B 와 C 를 채운다(H6 의 전체 스캔 소요). 후보를 하나씩 올려 따로 잰다(이전 창은 둘을 동시에 돌려 서로의 CPU 를 나눠 썼다).
+# 소요 ms 를 scan-<pg|os>.ms 에 남긴다.
 scan_fill() {
-  local c
+  local c name cand port s
   mark scan-start
-  for c in pg:$PG_PORT os:$OS_PORT; do
-    ( s=$(now_ms)
-      curl -fsS -m 1800 -X POST -H "X-Atlas-Service-Token: $EVB_TOKEN" "http://127.0.0.1:${c#*:}/api/internal/read-model/products/reindex" > "$EVB_OUT/scan-${c%%:*}.json"
-      echo $(( $(now_ms) - s )) > "$EVB_OUT/scan-${c%%:*}.ms" ) &
+  for c in pg:b:$PG_PORT os:c:$OS_PORT; do
+    IFS=: read -r name cand port <<<"$c"
+    cand_up "$cand" || return 1
+    wait_clean "scan-$name" 180 || { echo "DISCARD scan-$name (dirty start)"; return 1; }
+    mark "scan-$name-start"; s=$(now_ms)
+    curl -fsS -m 1800 -X POST -H "X-Atlas-Service-Token: $EVB_TOKEN" "http://127.0.0.1:$port/api/internal/read-model/products/reindex" > "$EVB_OUT/scan-$name.json"
+    echo $(( $(now_ms) - s )) > "$EVB_OUT/scan-$name.ms"
+    mark "scan-$name-end"
+    echo "SCAN $name ms=$(cat "$EVB_OUT/scan-$name.ms") $(cat "$EVB_OUT/scan-$name.json") $([[ $name == pg ]] && echo "pg_rows=$(sq_search 'SELECT count(*) FROM product_search')" || echo "os_docs=$(os_count)")"
   done
-  wait
   mark scan-end
-  echo "SCAN pg_ms=$(cat "$EVB_OUT/scan-pg.ms") $(cat "$EVB_OUT/scan-pg.json") os_ms=$(cat "$EVB_OUT/scan-os.ms") $(cat "$EVB_OUT/scan-os.json") pg_rows=$(sq_search 'SELECT count(*) FROM product_search') os_docs=$(os_count)"
 }
 
 # hotset: 핫셋 1,000건을 API 로 만든다(상품 생성 경로도 outbox 이벤트를 낸다).
@@ -82,15 +122,17 @@ pair_run() {
   echo "WRITE $label $(cat "$EVB_OUT/$label.write")"
 }
 
-# c_p95_run <n>: 후보 C 100건/s p95 연속 3회 중 n번째(검색 35초 + 쓰기 50건/s 40초 동시, 2차 창과 같은 구성).
+# c_p95_run <n>: 후보 C 100건/s p95 연속 3회 중 n번째(검색 35초 + 쓰기 50건/s 40초 동시, 2차 창과 같은 구성). 후보 C 만 올린다.
 c_p95_run() {
   local n="$1" label="c100-$1"
+  cand_up c || return 1
   wait_clean "$label" 180 || { echo "DISCARD $label (dirty start)"; return 1; }
   pair_run "$label" indexer-os:8080 /api/read-model/products/search 100 35s 50 40s
-  echo "LAG $label pg=$(lag catalog-search-pg) os=$(lag catalog-search-os)"
+  echo "LAG $label os=$(lag catalog-search-os)"
 }
 
-check_consistency() { python3 "$HERE_B/consistency.py" "$EVB_TAG" --store both | tee "$EVB_OUT/consistency-$1.txt"; }
+# check_consistency <label> [pg|os|both]: 올라와 있는 후보 저장소만 검사한다(both 는 두 후보가 모두 떠 있을 때만).
+check_consistency() { python3 "$HERE_B/consistency.py" "$EVB_TAG" --store "${2:-both}" | tee "$EVB_OUT/consistency-$1.txt"; }
 
 # write_path_check: 합친 구조의 쓰기 경로(상품 변경 outbox, relay, Kafka, indexer)가 도는지 센다.
 write_path_check() {
@@ -112,53 +154,76 @@ lag0_since() {
   done
 }
 
-# burst <A|B|C> <host:port> <path>: 쓰기 150건/s + 검색 1,500건/s 60초. 지연, 오류, dropped, lag 최대, 회복 시간, outbox 미발행.
+# burst <A|B|C> <host:port> <path>: 쓰기 150건/s + 검색 1,500건/s 60초. 지연, 오류, dropped, lag 최대, 회복 시간, outbox 미발행. 해당 후보만 올린다(A 는 후보 저장소 없음).
 burst() {
-  local cand="$1" host="$2" path="$3" label="burst-$1" t_end sampler
+  local cand="$1" host="$2" path="$3" label="burst-$1" t_end sampler gpg="" gos="" store=""
+  case "$cand" in
+    A) cand_up none || return 1 ;;
+    B) cand_up b || return 1; gpg=catalog-search-pg; store=pg ;;
+    C) cand_up c || return 1; gos=catalog-search-os; store=os ;;
+  esac
   wait_clean "$label" 200 || { echo "DISCARD $label (dirty start)"; return 1; }
   : > "$EVB_OUT/$label.lag"
   ( end=$((SECONDS+80)); while (( SECONDS < end )); do
-      echo "$(now_ms),$(lag catalog-search-pg),$(lag catalog-search-os),$(sq 'SELECT count(*) FROM product_change_event WHERE published_at IS NULL' 2>/dev/null)" >> "$EVB_OUT/$label.lag"; sleep 3; done ) &
+      echo "$(now_ms),$([[ -n "$gpg" ]] && lag "$gpg" || echo 0),$([[ -n "$gos" ]] && lag "$gos" || echo 0),$(sq 'SELECT count(*) FROM product_change_event WHERE published_at IS NULL' 2>/dev/null)" >> "$EVB_OUT/$label.lag"; sleep 3; done ) &
   sampler=$!
   SEARCH_VUS=300 pair_run "$label" "$host" "$path" 1500 60s 150 60s
   t_end="$(now_ms)"
   kill "$sampler" 2>/dev/null || true; wait "$sampler" 2>/dev/null || true
-  echo "RECOVERY $label pg_s=$(lag0_since catalog-search-pg "$t_end" 300) os_s=$(lag0_since catalog-search-os "$t_end" 300)"
+  echo "RECOVERY $label pg_s=$(recovery_s "$gpg" "$t_end") os_s=$(recovery_s "$gos" "$t_end")"
   echo "LAGMAX $label $(awk -F, '{if($2>a)a=$2; if($3>b)b=$3; if($4>c)c=$4} END{print "pg="a+0, "os="b+0, "outbox_unpublished="c+0}' "$EVB_OUT/$label.lag")"
   prom 'histogram_quantile(0.99, sum by (le, job) (increase(catalog_search_index_lag_seconds_bucket[150s])))' "$(python3 -c "import time;print(time.time())")" | sed "s/^/LAG_P99_150S $label /"
-  check_consistency "$label"
+  [[ -n "$store" ]] && check_consistency "$label" "$store"
+  return 0
 }
+# recovery_s <group> <t_end_ms>: 그 group 이 없으면(올리지 않은 후보) -, 있으면 lag 0 까지 걸린 초 또는 TIMEOUT(lag=n)
+recovery_s() { if [[ -z "$1" ]]; then echo -; else lag0_since "$1" "$2" 300 || true; fi; }
 
-# replay: 이벤트 로그 replay 소요(72시간 보관 안). outbox 에 원본 전 행을 넣어 topic 을 채우고, 두 저장소를 비운 뒤 indexer 를 새 consumer group 으로 기동해
-# 저장소 행 수가 원본 상품 수와 같아질 때까지 잰다. 시간 시작은 indexer 컨테이너 기동 명령(JVM 기동 포함, 전체 스캔 쪽은 JVM 이미 실행)이다.
+# replay [group-suffix]: 이벤트 로그 replay 소요(72시간 보관 안). outbox 에 원본 전 행을 넣어 topic 을 채운 뒤, 후보를 하나씩 저장소를 비우고 indexer 를
+# 새 consumer group 으로 기동해 저장소 행 수가 원본 상품 수와 같아질 때까지 잰다. 시간 시작은 indexer 컨테이너 기동 명령(JVM 기동 포함)이다.
+# 전체 스캔(scan_fill)과 같은 조건이 되도록 후보를 따로 잰다(이전 창은 두 후보를 동시에 돌렸다). 원자료는 $EVB_OUT/replay.tsv(경과 ms, 후보, 행 수).
 replay() {
-  local n t0 tf pgdone osdone pgc osc grp="${1:-r1}"
+  local n tf grp="${1:-r1}"
+  cand_up none
   wait_clean "replay-$grp" 240 || { echo "DISCARD replay-$grp (dirty start, 중단)"; return 1; }
   n="$(sq 'SELECT count(*) FROM product')"
   mark replay-fill-start
   sq "INSERT INTO product_change_event(product_id) SELECT product_id FROM product" >/dev/null
   tf="$(now_ms)"
-  until [[ "$(sq 'SELECT count(*) FROM product_change_event WHERE published_at IS NULL')" == 0 ]]; do sleep 2; (( $(now_ms) - tf < 900000 )) || { echo "RELAY TIMEOUT"; return 1; }; done
+  until [[ "$(sq 'SELECT count(*) FROM product_change_event WHERE published_at IS NULL')" == 0 ]]; do
+    sleep 2; (( $(now_ms) - tf < 900000 )) || { echo "RELAY TIMEOUT"; return 1; }
+  done
   echo "REPLAY_FILL rows=$n relay_s=$(python3 -c "print(round(($(now_ms)-$tf)/1000,1))") topic_messages=$(topic_total)"
-  S compose "$EVB_TAG" stop indexer-pg indexer-os >/dev/null 2>&1
-  sq_search "TRUNCATE product_search" >/dev/null
-  curl -fsS -X DELETE "http://127.0.0.1:$OSE_PORT/product_search" >/dev/null
+  : > "$EVB_OUT/replay.tsv"
+  replay_one b "$grp" "$n" || return 1
+  replay_one c "$grp" "$n" || return 1
+}
+
+# replay_one <b|c> <group-suffix> <target_rows>: 한 후보의 replay. 저장소만 올려 비우고, indexer 를 새 group 으로 띄워 센다.
+replay_one() {
+  local c="$1" grp="$2" n="$3" t0 ms_done="" cnt svc store
+  cand_down all
+  case "$c" in
+    b) svc=indexer-pg; store=pg; EVB_SC up -d --wait search-postgres >/dev/null 2>&1; sq_search "TRUNCATE product_search" >/dev/null ;;
+    c) svc=indexer-os; store=os; EVB_SC up -d --wait opensearch >/dev/null 2>&1; curl -fsS -X DELETE "http://127.0.0.1:$OSE_PORT/product_search" >/dev/null ;;
+  esac
   sleep 2
-  echo "REPLAY_CLEARED pg_rows=$(sq_search 'SELECT count(*) FROM product_search') os_docs=$(curl -s "http://127.0.0.1:$OSE_PORT/product_search/_count" | jq -r '.count // "index_gone"')"
-  : > "$EVB_OUT/replay.tsv"; pgdone=""; osdone=""
-  mark replay-start; t0="$(now_ms)"
-  EV_B_GROUP_PG="catalog-search-pg-$grp" EV_B_GROUP_OS="catalog-search-os-$grp" S compose "$EVB_TAG" up -d --force-recreate --no-deps indexer-pg indexer-os >/dev/null 2>&1
+  echo "REPLAY_CLEARED $c pg_rows=$([[ $c == b ]] && sq_search 'SELECT count(*) FROM product_search' || echo -) os_docs=$([[ $c == c ]] && { curl -s "http://127.0.0.1:$OSE_PORT/product_search/_count" | jq -r '.count // "index_gone"'; } || echo -)"
+  wait_clean "replay-$grp-$c" 240 || { echo "DISCARD replay-$grp-$c (dirty start, 중단)"; return 1; }
+  mark "replay-$c-start"; t0="$(now_ms)"
+  case "$c" in
+    b) EV_B_GROUP_PG="catalog-search-pg-$grp" EVB_SC up -d --force-recreate --no-deps indexer-pg >/dev/null 2>&1 ;;
+    c) EV_B_GROUP_OS="catalog-search-os-$grp" EVB_SC up -d --force-recreate --no-deps indexer-os >/dev/null 2>&1 ;;
+  esac
   while :; do
-    pgc="$(sq_search 'SELECT count(*) FROM product_search' 2>/dev/null || echo 0)"; osc="$(os_count)"
-    printf '%s\t%s\t%s\n' "$(( $(now_ms) - t0 ))" "$pgc" "$osc" >> "$EVB_OUT/replay.tsv"
-    [[ -z "$pgdone" && "${pgc:-0}" -ge "$n" ]] && pgdone=$(( $(now_ms) - t0 ))
-    [[ -z "$osdone" && "${osc:-0}" -ge "$n" ]] && osdone=$(( $(now_ms) - t0 ))
-    [[ -n "$pgdone" && -n "$osdone" ]] && break
-    (( $(now_ms) - t0 < 1200000 )) || { echo "REPLAY TIMEOUT pg=$pgc os=$osc"; break; }
+    if [[ $c == b ]]; then cnt="$(sq_search 'SELECT count(*) FROM product_search' 2>/dev/null || echo 0)"; else cnt="$(os_count)"; fi
+    printf '%s\t%s\t%s\n' "$(( $(now_ms) - t0 ))" "$c" "$cnt" >> "$EVB_OUT/replay.tsv"
+    [[ -z "$ms_done" && "${cnt:-0}" -ge "$n" ]] && { ms_done=$(( $(now_ms) - t0 )); break; }
+    (( $(now_ms) - t0 < 1200000 )) || { echo "REPLAY TIMEOUT $c count=$cnt"; break; }
     sleep 3
   done
-  mark replay-end
-  echo "REPLAY target=$n pg_ms=${pgdone:-TIMEOUT} os_ms=${osdone:-TIMEOUT}"
-  for s in indexer-pg indexer-os; do echo "BOOT $s $(docker logs "atlas-ev-$EVB_TAG-$s-1" 2>&1 | grep -o 'Started [A-Za-z]* in [0-9.]* seconds' | head -1)"; done
-  check_consistency replay
+  mark "replay-$c-end"
+  echo "REPLAY $c target=$n ms=${ms_done:-TIMEOUT}"
+  echo "BOOT $svc $(docker logs "atlas-ev-$EVB_TAG-$svc-1" 2>&1 | grep -o 'Started [A-Za-z]* in [0-9.]* seconds' | head -1)"
+  check_consistency "replay-$c" "$store"
 }

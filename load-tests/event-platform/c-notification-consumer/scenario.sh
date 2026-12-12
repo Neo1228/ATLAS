@@ -6,6 +6,7 @@
 #
 # 스택은 stack.sh 로 미리 띄운다(README 주석: compose.c.yaml). EV_COMPOSE_FILES, EV_PROFILES 는 띄운 때와 같게 둔다.
 # 원자료(lag csv, load json, report json)는 저장소 밖 $ATLAS_EVIDENCE_CACHE/out/<tag>/results 에 둔다.
+# 스택은 `bash load-tests/event-platform/run-gate.sh pre <tag>` 통과 뒤에 띄우고, 시드 후 `run-gate.sh warmup 180 c` 를 기다린다(#1255 교정).
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 tag="${1:?tag}"; name="${2:?name}"; shift 2
@@ -30,17 +31,15 @@ case "$name" in
   burst) ;;
 esac
 
-# clean 규칙: 시작 호스트 load1 이 8 미만일 때만 시작한다. 최대 180초 기다려도 8 이상이면 이 run 은 폐기(종료코드 3).
+# 시작 게이트(#1255 교정, 정본은 load-tests/event-platform/run-gate.sh): 호스트와 VM load1 은 기록만 하고, guard 종료코드 0 과 이 스택 컨테이너의 유휴 CPU 합이
+# VM CPU 의 25% 미만일 때 시작한다. EV_GATE_WAIT_S(기본 180)초 안에 못 넘기면 이 run 은 폐기(종료코드 3). 잠금 tag 는 EV_LOCK_TAG(기본 스택 tag).
 vmload() { colima ssh -- cat /proc/loadavg 2>/dev/null | cut -d' ' -f1; }
-for _ in $(seq 1 30); do
-  [[ "$(load1)" == "" ]] && break
-  awk -v l="$(load1)" 'BEGIN{exit !(l < 8)}' && break
-  sleep 10
-done
-if ! awk -v l="$(load1)" 'BEGIN{exit !(l < 8)}'; then
-  echo "{\"run\":\"$run\",\"discarded\":true,\"load1_start\":\"$(load1)\"}"
+gate_line="$(bash load-tests/event-platform/run-gate.sh start "$tag" "$run" "${EV_LOCK_TAG:-$tag}" "${EV_GATE_WAIT_S:-180}")"; gate_rc=$?
+if [[ $gate_rc != 0 ]]; then
+  python3 -c 'import json,sys; print(json.dumps({"run": sys.argv[1], "discarded": True, "gate_rc": int(sys.argv[2]), "gate": sys.argv[3], "load1_start": sys.argv[4]}, ensure_ascii=False))' "$run" "$gate_rc" "$gate_line" "$(load1)"
   exit 3
 fi
+export EV_GATE_LINE="$gate_line"
 $H reset >/dev/null
 start_load1="$(load1)"
 start_vm_load1="$(vmload)"
@@ -160,7 +159,7 @@ import json, os, sys
 run, l0pack, l1, t0, t1, en, ea, drain, extra, report_path, probe_path = sys.argv[1:]
 report = json.load(open(report_path))
 l0, vm0, accounts, failed, cpu = l0pack.split("|", 4)
-out = {"run": run, "load1_start": l0, "vm_load1_start": vm0, "ev_accounts": int(accounts), "failed": json.loads(failed),
+out = {"gate": os.environ.get("EV_GATE_LINE", ""), "run": run, "load1_start": l0, "vm_load1_start": vm0, "ev_accounts": int(accounts), "failed": json.loads(failed),
        "app_cpu": json.loads(cpu), "load1_end": l1, "start_ms": int(t0), "end_ms": int(t1),
        "expected_notifications": int(en), "expected_audits": int(ea), "drain": json.loads(drain),
        "mails_total": report["mails_total"], "duplicate_mails": report["duplicate_mails"],

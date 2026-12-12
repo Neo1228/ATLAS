@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # EXP-189 실스택 하네스(원본 앱 + 원본 PG + Kafka 3 broker + 투영 JVM 2대 + 투영 PG). stack.sh 로 띄운 스택 위에서 쓴다.
 #
-#   TAG=eva COMMIT=<sha> ./e2e.sh up|seed|enable|load|reads|verify|dup|reverse|
+#   TAG=eva COMMIT=<sha> ./e2e.sh up|warmup|gate|seed|enable|load|reads|verify|dup|reverse|
 #                                               stop-consumers|start-consumers|stop-broker|start-broker|drain|mark|down
 #
 # 원자료와 시각 기록은 OUT(기본 ~/atlas-eva-out/e2e)에만 둔다. measure-lock.sh 잠금 구간에서만 쓴다.
+# 시작 게이트(#1255 교정, 정본은 ../run-gate.sh): `up` 은 스택 기동 전 호스트 load1 기준선(8 미만)과 guard 를 확인하고, 시드가 끝나면 `warmup`
+# (WARMUP_S, 기본 300초)을 기다린 뒤, run 마다 `gate <label>` 을 부른다(종료코드 0 CLEAN 만 steady run 으로 채택, 1 DIRTY 는 폐기 후 재실행).
+# 호스트 load1(`mark` 줄의 load1=)은 기록만 하고 폐기 기준이 아니다. 잠금 tag 가 스택 tag 와 다르면 LOCK_TAG 를 지정한다.
 set -euo pipefail
 export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}
 REPO=${REPO:-$(git rev-parse --show-toplevel)}
 HERE=$REPO/load-tests/event-platform/a-settlement-projection
 TAG=${TAG:-eva}
 OUT=${OUT:-$HOME/atlas-eva-out/e2e}
+GATE=$REPO/load-tests/event-platform/run-gate.sh
+LOCK_TAG=${LOCK_TAG:-$TAG}
 TOPIC=atlas.settlement.ledger-entries
 GROUP=atlas-settlement-projection
 export EV_COMPOSE_FILES=${EV_COMPOSE_FILES:-$REPO/load-tests/event-platform/compose.kafka.yaml:$HERE/compose.a.yaml}
@@ -47,7 +52,15 @@ drain() {  # relay lag 0 과 group lag 0 이 연속 3회(2초 간격) 나올 때
 
 case "${1:-}" in
   up)
+    bash "$GATE" pre "$LOCK_TAG" || exit $?
     stack up "$TAG" "${COMMIT:?COMMIT=<sha>}"
+    ;;
+  warmup)  # seed 와 enable 뒤: JVM(JIT)과 cache 가 안정될 고정 시간(기본 300초)을 기다린다
+    bash "$GATE" warmup "${WARMUP_S:-300}" "e2e-$TAG"
+    ;;
+  gate)  # gate <label>: run 시작 직전 판정(guard 0 + 스택 유휴 CPU 합 < VM CPU 25%). 결과 줄은 $OUT/gate.log 에도 남는다
+    bash "$GATE" start "$TAG" "${2:?label}" "$LOCK_TAG" "${GATE_WAIT_S:-180}" | tee -a "$OUT/gate.log"
+    exit "${PIPESTATUS[0]}"
     ;;
   seed)  # 원본에 항목 JOURNALS건 x 4 적재 + 투영에 같은 항목을 backfill(COPY)해 두 DB 를 같은 출발점에 둔다
     JOURNALS=${JOURNALS:-500000}; TAIL=${TAIL:-120000}
