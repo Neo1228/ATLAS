@@ -84,7 +84,7 @@ PY
     ;;
   seed)  # 원본에 항목 JOURNALS건 x 4 적재 + 투영에 같은 항목을 backfill(COPY)해 두 DB 를 같은 출발점에 둔다
     JOURNALS=${JOURNALS:-500000}; TAIL=${TAIL:-120000}
-    src -v journals="$JOURNALS" < "$HERE/compare/seed.sql" >/dev/null
+    [ -n "${SEED_RESUME:-}" ] || src -v journals="$JOURNALS" < "$HERE/compare/seed.sql" >/dev/null   # SEED_RESUME=1: 항목 적재 뒤 실패한 seed 의 나머지 단계만 재실행
     src -v tail="$TAIL" < "$HERE/compare/after-seed.sql"
     src -c "COPY (SELECT entry_id, seller_id, account_code, entry_side, amount_won, recorded_at, 0, 0 FROM settlement_entry WHERE seller_id IS NOT NULL) TO STDOUT" \
       | prj -c "COPY settlement_projection_entry (ledger_entry_id, seller_id, account_code, entry_side, amount_won, recorded_at, tx_id, event_seq) FROM STDIN"
