@@ -261,6 +261,71 @@
 - 재측정에서 못 쓴 것: burst의 GUI 증거는 첫 창 stack을 내리면서 캡처 전에 사라져 재캡처 대상, baseline GUI 증거 0건(consumer 패널은 DB worker 경로에서 No data), Kafka UI 캡처 0건
 - 재생성: `load-tests/event-platform/c-notification-consumer/`의 `compose.c.yaml`, `harness.py`, `scenario.sh`. 원자료(lag csv, report json)는 저장소 밖에 두었고 위 표가 정본
 
+## 측정 환경 교정(규칙 밖 판단)
+
+[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 후속 교정. 사용자 지시("잘못된 가상환경이나 리소스 설정으로 진행됐거나 오염된 측정을 전부 교정하고 재이행")에 따라 이 절과 아래 "재측정 계획"을 재측정 run 전에 고정한다. 앞 절의 값과 판정은 변경하지 않고, 새 환경의 재측정이 끝난 뒤에만 갱신한다
+
+- 교정 근거와 컨테이너별 전수 표, 산식, 외부 출처: [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)
+- 교정 대상: 앱 JVM 5대와 Kafka broker 3대, PostgreSQL, mailpit의 컨테이너 한도 0건(앱 JVM 5대는 힙 512 MiB이고 `application`만 힙 지정 0건), Kafka 힙 기본 1 GiB, 시작 게이트의 호스트 load1 의존
+- 관측된 영향: 컨테이너 CPU가 먼저 포화(consumer JVM 84~113%씩, broker 약 100~120%씩, PostgreSQL 약 90%)해 효율 0.51을 partition 배정 한계가 아닌 CPU 한계로 추정했고, peak-1 중 `kafka-1`이 `OOMKilled=true`(exit 137), clean 창의 Kafka 경로 전달 지연 p99가 60 s대(61.6, 60.4 s)
+- 이 스택 한도 합: 메모리 9,216 MiB(예산 10,547 MiB의 87.4%), cpus 8.0(VM 10 CPU의 80%, mailpit 제외)
+
+### 자원 한도 교정(이전 → 이후)
+
+| 컨테이너 | 이전 | 이후 | 이유 |
+|---|---|---|---|
+| Kafka broker 3대 | 한도 0건, 힙 기본 1 GiB(관측 약 1.0 GiB씩) | 힙 512 MiB, 960m, cpus 0.75 | `kafka-1` OOMKilled 원인 후보(한도 0건과 VM 메모리 경쟁)를 한도로 정리 |
+| PostgreSQL | 한도 0건 | 1g, cpus 1.25 | 관측 CPU 약 90%, cpus 합 8.0에 맞춤 |
+| mailpit | 한도 0건 | 512m | `MP_MAX_MESSAGES=0`이라 메일 무제한 보관 |
+| application | 힙 지정 0건, 한도 0건 | 힙 512 MiB, 960m, cpus 0.75 | 앱 JVM 5대 힙 통일 |
+| application-2 | 힙 512 MiB, 한도 0건 | 힙 유지, 960m, cpus 0.75 | 관측 약 0.7 GiB가 한도 안 |
+| consumer-1, 2, 3 | 힙 512 MiB, 한도 0건 | 힙 유지, 960m, cpus 1.0 | 관측 약 0.6 GiB, 측정 대상이라 cpus를 앱보다 높게 |
+| kafka-ui | 상시 기동 | profile 분리 | 측정 중 544 MiB 절감 |
+
+### 시작 게이트 교정(사전 등록 규칙 변경)
+
+| 항목 | 이전 | 이후 | 바꾼 이유 |
+|---|---|---|---|
+| 폐기 기준 | 시작 호스트 load1 8 미만(최대 180초 대기, 못 넘기면 폐기, 종료코드 3) | (가) 스택 기동 전 호스트 load1 기준선 8 미만(`run-gate.sh pre`), (나) 시드 뒤 워밍업 180초, (다) `scenario.sh` 시작 시 guard 종료코드 0과 스택 유휴 CPU 합이 VM CPU의 25% 미만, 못 넘기면 폐기(종료코드 3) | 폐기 11건(시작 9.10~17.52)의 원인(자기 스택 잔여 부하 대 호스트 부하)을 분리한 기록 0건 |
+| 호스트·VM load1 | 폐기 기준(호스트) | 기록만(결과 JSON의 `load1_start`, `vm_load1_start`, 새 `gate` 줄) | 위와 동일 |
+| 구현 | `scenario.sh`의 load1 반복문 | `run-gate.sh start` 호출, 폐기 시 JSON에 `gate_rc`와 `gate` 줄 | |
+
+- 한계: guard는 컨테이너만 보므로 호스트 쪽 프로세스의 부하는 관측 밖, 호스트 load1이 높은 채 통과한 run은 결과 표에 `host_load1` 열을 별도로 둔다
+
+### 이전 결과에 주는 영향
+
+| run 집합 | 이전 환경 | 분류 | 조치 |
+|---|---|---|---|
+| 1차 실행 목록 15행(시작 load1 7.5~70 이상, baseline과 saturate(12 thread)를 뺀 13행이 12 초과) | 한도 0건, 오염 | 오염(시간 값은 맥락용, 건수·불변식만 판정에 사용) | 건수 칸은 clean 창 값으로 대체됨, 시간 칸은 재측정 1·2번 |
+| peak-1(`kafka-1` OOMKilled) | 한도 0건 | 폐기 유지, 원인은 한도 0건과 VM 메모리 경쟁 | 재측정 1번의 peak로 대체 |
+| broker-1(PostgreSQL 비정상 종료, 호스트 load 70 이상) | 무효 | 무효 유지 | 재측정 2번 |
+| clean 창 사용 run 13개(시작 호스트 7.27~7.99, VM 2.17~8.72): dup 2, kill9 1, rebalance 1, poison 1, broker 1, burst 1, peak 2, baseline 2, saturate 2 | 한도 0건, 시작 조건에 guard와 유휴 CPU 기록 0건 | 재실행 대상(자원 설정 어긋남) | 재측정 1·2·3번 |
+| clean 창 폐기 run 11건(시작 9.10~17.52) | 폐기 | 폐기 유지 | 재측정 1·2번에서 대체 |
+| H4 peak 지연 p99 61.6 s, 60.4 s, H9 처리량 99건/s 대 195건/s | CPU 포화 구간 | 재실행 대상: 시간 값이 자원 한도에 직접 의존 | 재측정 1·3번, 판정 ✗가 유지될지는 재측정 뒤 결정 |
+| H5 인스턴스 산식(실측 Tc, 효율 0.51) | CPU 포화 | 재실행 대상: Tc가 CPU 한도에 의존 | 재측정 1번 |
+| burst 알림 48,000건 clean run(lag 0까지 289.4초) | CPU 포화 | 재실행 대상, GUI 증거(burst Grafana) 재촬영 포함 | 재측정 1번 |
+| 중복 메일 원인 분리(rebalance 중복 0건, burst 중복 0건) | 건수 불변식 | 유지, 판정 칸 H2는 n=1이라 n=3 보강 | 재측정 2번 |
+
+## 재측정 계획
+
+앞 절 "재측정 사전 등록"의 칸, 판정 규칙을 그대로 쓰고 환경만 위 교정으로 바꾼다. 값은 새 표로 따로 적고 이전 표와 합산하지 않는다. 기동·시드 절차(스택 up, `ev_seed` 50,000 계정, 워밍업 180초)는 창마다 한 번이다
+
+| 순서 | 항목 | run 수 | 예상 소요(분) | 우선순위 | 창 | 근거 |
+|---|---|---:|---:|---|---|---|
+| 1 | 기동·시드·워밍업(Kafka 경로 스택) | 0 | 14 | P1 | C-1, C-2 | 기동 5 + 시드 6(기록 0건이라 가정) + 워밍업 3 |
+| 2 | peak 3(H4, kafka-1 OOM run 대체) | 3 | 11 | P1 | C-1 | run당 2.2분(`before.json`부터 `report.json`까지 파일 시각 중앙값) + 게이트·reset 1.5 |
+| 3 | saturate 2(H5: thread 12와 thread 3) | 2 | 5 | P1 | C-1 | run당 1.05분 + 1.5 |
+| 4 | rebalance 3(H2 n=3) | 3 | 13 | P1 | C-1 | run당 2.7분 + 1.5 |
+| 5 | burst 1 + GUI 증거 재촬영 | 1 | 14 | P1 | C-1 | run 7.7분 + 1.5, GUI 캡처 5(가정) |
+| 6 | kill9 3(H3), broker 2(H6), poison 2(H7), dup 3(H1) | 10 | 36 | P2 | C-2 | kill9 2.0, broker 3.0, poison 1.9, dup 1.7분 + 각 1.5 |
+| 7 | baseline 2(DB worker 경로, H9) | 2 | 20 | P1 | C-3 | 별도 스택(`EV_RELAY_ENABLED=false`, `EV_DB_WORKER=true`, consumer 없음): 기동·시드·워밍업 14 + run당 1.5분 + 1.5 × 2, 대조 peak는 순서 2의 값을 재사용 |
+
+- 창 정의: `measure-lock.sh acquire` 1회, 기동 전 (가) 기준선 포함, 끝나면 스택 down과 release
+- 필요한 창: 3개. C-1(순서 1~5) 57분, C-2(순서 1, 6) 50분, C-3(순서 1, 7) 20분, 합계 약 127분
+- 우선순위: 시간 값이 자원 한도에 직접 의존하는 H4, H5, H9, burst가 P1(순서 2~5, 7), 건수·불변식 칸 H1, H3, H6, H7은 한도 영향이 작아 P2
+- 판정 변화 가능성: H4, H9, burst의 ✗가 뒤집히면 ADR-0169와 D-223의 판정·재검토 조건 행을 재측정 결과로 갱신
+- 검증: `docker compose config -q`로 C 스택 구문 통과(실행 0건), `scenario.sh` 구문 검사와 게이트 스크립트 스텁 시험 통과, 스택 기동과 측정 run 0건, 위 소요 시간은 이전 창 결과 파일의 시각에서 환산한 예상값
+
 ## 검증 상태
 
 - 측정: 첫 측정은 위 표의 `사용` 열 기준, 재측정 사용 run 13개 전부 시작 호스트 load1 8 미만, 폐기 run 11건(시작 load1 9.10 이상)은 판정 제외
