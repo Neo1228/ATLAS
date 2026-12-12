@@ -59,7 +59,7 @@
       "type": "prometheus",
       "uid": "atlas-prometheus"
      },
-     "expr": "histogram_quantile(0.95, sum by (le, job) (rate(http_server_requests_seconds_bucket{uri=\"/api/products/search\"}[30s]))) * 1000",
+     "expr": "histogram_quantile(0.95, sum by (le, job) (rate(http_server_requests_seconds_bucket{uri=~\"/api/(read-model/)?products/search\"}[30s]))) * 1000",
      "legendFormat": "{{job}}",
      "range": true
     }
@@ -111,7 +111,7 @@
       "type": "prometheus",
       "uid": "atlas-prometheus"
      },
-     "expr": "sum by (job) (rate(http_server_requests_seconds_count{uri=\"/api/products/search\"}[30s]))",
+     "expr": "sum by (job) (rate(http_server_requests_seconds_count{uri=~\"/api/(read-model/)?products/search\"}[30s]))",
      "legendFormat": "{{job}}",
      "range": true
     }

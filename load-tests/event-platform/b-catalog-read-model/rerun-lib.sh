@@ -14,7 +14,9 @@ vm_load1() { colima ssh -- cat /proc/loadavg 2>/dev/null | awk '{print $1}'; }
 # wait_clean <label> [max_s]: run 시작 게이트(#1255 교정, 정본은 event-platform/run-gate.sh). 호스트와 VM load1 은 기록만 하고, guard 종료코드 0 과
 # 이 스택 컨테이너의 유휴 CPU 합이 VM CPU 의 25% 미만일 때 CLEAN(반환 0). max_s 안에 못 넘기면 DIRTY(반환 1), 잠금이 없으면 반환 7. 결과 줄은 clean.tsv 에 쌓인다.
 wait_clean() {
-  local label="$1" max="${2:-180}" line rc
+  # EVB_CLEAN_WAIT: 기본 대기 초 조정. 호스트 load1 로 폐기를 우회하는 변수(EVB_ALLOW_DIRTY)는 두지 않는다: DIRTY 는 항상 중단(DISCARD)이고,
+  # DIRTY 에서 억지로 돌린 run 은 판정 제외 참고 값으로만 EXP 에 기록한다(3회차 창의 참고 run 이 그 사례).
+  local label="$1" max="${2:-${EVB_CLEAN_WAIT:-180}}" line rc
   line="$(bash "$R/load-tests/event-platform/run-gate.sh" start "$EVB_TAG" "$label" "${EVB_LOCK_TAG:-$EVB_TAG}" "$max")"; rc=$?
   printf '%s\t%s\t%s\n' "$(now_ms)" "$label" "$line" >> "$EVB_OUT/clean.tsv"
   echo "$line"
@@ -122,11 +124,23 @@ pair_run() {
   echo "WRITE $label $(cat "$EVB_OUT/$label.write")"
 }
 
-# c_p95_run <n>: 후보 C 100건/s p95 연속 3회 중 n번째(검색 35초 + 쓰기 50건/s 40초 동시, 2차 창과 같은 구성). 후보 C 만 올린다.
-c_p95_run() {
-  local n="$1" label="c100-$1"
-  cand_up c || return 1
+# p95_run <A|B|C> <n>: 후보 100건/s p95 연속 3회 중 n번째(검색 35초 + 쓰기 50건/s 40초 동시, 2차 창과 같은 구성). 해당 후보만 올린다(A 는 후보 저장소 없음).
+# 라벨은 소문자 후보 + 100-n(c100-1 등). 후보마다 3회를 이어서 부르고 끝에 check_consistency 로 정합을 본다.
+p95_run() {
+  local cand="$1" n="$2" label host path
+  label="$(echo "$cand" | tr A-Z a-z)100-$n"
+  case "$cand" in
+    A) host=application:8080; path=/api/products/search; cand_up none || return 1 ;;
+    B) host=indexer-pg:8080; path=/api/read-model/products/search; cand_up b || return 1 ;;
+    C) host=indexer-os:8080; path=/api/read-model/products/search; cand_up c || return 1 ;;
+    *) echo "p95_run: A|B|C"; return 2 ;;
+  esac
   wait_clean "$label" 180 || { echo "DISCARD $label (dirty start)"; return 1; }
+  pair_run "$label" "$host" "$path" 100 35s 50 40s
+  echo "LAG $label pg=$(lag catalog-search-pg) os=$(lag catalog-search-os)"
+}
+# c_p95_run <n>: 이전 이름 호환(후보 C).
+c_p95_run() { p95_run C "$1"; }
   pair_run "$label" indexer-os:8080 /api/read-model/products/search 100 35s 50 40s
   echo "LAG $label os=$(lag catalog-search-os)"
 }

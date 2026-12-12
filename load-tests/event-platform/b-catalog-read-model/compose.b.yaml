@@ -26,7 +26,9 @@ x-indexer: &indexer
   <<: *label
   image: ${ATLAS_APP_IMAGE:?run through stack.sh}
   pull_policy: never
-  mem_limit: 960m
+  # 3회차 창의 replay 에서 한도 640m(힙 384 MiB)의 indexer 2개가 모두 OOMKilled(EXP-190). 산식 한도 960m 로 시작하고 replay 에서 OOMKilled 가
+  # 다시 나면 EV_INDEXER_MEM=1280m 같은 값으로 올려 재실행한다(그 경우 스택 합이 예산 대비 늘어나므로 README 표를 같이 고친다).
+  mem_limit: ${EV_INDEXER_MEM:-960m}
   cpus: 0.75
   depends_on:
     postgres: {condition: service_healthy}
