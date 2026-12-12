@@ -74,10 +74,10 @@
 
 ## 재측정 사전 등록(이슈 #1255)
 
-- 이 절은 재측정 전에 고정하며 위 가설과 판정 규칙(H1~H9)은 바꾸지 않음
+- 이 절은 재측정 전에 고정, 위 가설과 판정 규칙(H1~H9)은 변경 0건
 - 범위: 사전 등록 n 미달 4칸(H1 n=1→3, H3 n=2→3, H6 n=1→2, H7 n=1→2), 계정 재사용 오류를 고친 burst 1 run, rebalance 1 run(중복 메일과 `failed` 건수 동시 수집), peak 2 run, 기준선(DB worker) 2 run, 인스턴스 수 산식용 saturate 각 1 run
 - clean 규칙: run 시작 호스트 load1(`uptime`)이 8 이상이면 그 run을 폐기하고 재실행, 칸마다 재실행 2회까지이며 그래도 8 이상이면 그 칸은 실행 0건으로 기록
-- 시작 계정: burst 세 구간이 계정을 겹치지 않게 `1`, `6001`, `42001`에서 시작하고 `ev_seed`로 50,000개를 만든 뒤 run 시작 전에 `ev_account` 건수를 센다. 알림 요청 건수가 48,000건이 아니면 그 run은 무효
+- 시작 계정: burst 세 구간이 계정을 겹치지 않게 `1`, `6001`, `42001`에서 시작하고 `ev_seed`로 50,000개 생성, run 시작 전 `ev_account` 건수 확인, 알림 요청 건수가 48,000건이 아니면 그 run은 무효
 - 판정 입력은 건수와 불변식이며 시간 값은 clean run에서만 판정에 사용
 
 | 칸 | 재측정 | 판정 규칙(측정 전 고정) |
@@ -92,7 +92,7 @@
 | H9 | baseline 2 run(DB worker 경로)과 peak 2 run 대조, 앱 JVM `process_cpu_usage`(Prometheus `atlas-application` job 평균)를 이번에 수집 | 기존 규칙(처리량, probe p99, CPU 평균 모두 Kafka 경로 ≥ 또는 ≤ DB worker 경로)을 두 경로의 2 run 평균으로 판정 |
 | H5 | saturate: consumer JVM 3대 × thread 1과 3대 × thread 4 각 1 run | 기존 규칙(3대 예측 처리량과 실측 ±20% 이내이면 산식 ✓, Tc 가정 30 ms와 ±50% 초과 차이이면 가정 행 교체) |
 
-- 규칙에 없는 분기가 생기면 결과 절에 "규칙 밖 판단"으로 적음
+- 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 기록
 - 판정이 바뀌면 ADR-0169와 `decision-log` D-223 행을 같은 PR에서 수정
 
 ## 결과
