@@ -5,6 +5,10 @@
 #
 # 구성: 원본 앱 JVM 1대(+ 원본 PostgreSQL, compose.yaml 의 application/postgres), Kafka 3 broker, 투영 JVM 2대, 투영 전용
 # PostgreSQL, topic 생성(12 partition, RF 3). 원본과 투영은 DB, JVM, 네트워크 주소가 모두 다르다.
+#
+# 자원 한도(#1255 측정 환경 교정, 산식과 전수 표는 load-tests/event-platform/README.md): 이 스택의 한도 합은 메모리 8,832 MiB(예산의 84%),
+# cpus 8.0(VM 10 CPU 의 80%)이다. 원본·투영 PostgreSQL 각 1536m/cpus 1.5, 원본 앱 960m/cpus 0.75(힙 512 MiB), 투영 JVM 각 960m/cpus 1.0
+# (힙 512 MiB), Kafka broker 3대는 compose.kafka.yaml(각 960m/cpus 0.75). JVM 한도 = 힙 x 1.6 + 128 MiB 를 32 MiB 단위로 올림.
 x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
@@ -16,6 +20,8 @@ x-projection: &projection
   <<: *label
   image: ${ATLAS_APP_IMAGE:?run through stack.sh}
   pull_policy: never
+  mem_limit: 960m
+  cpus: 1
   environment: &projection-env
     SPRING_PROFILES_ACTIVE: observability
     ATLAS_SERVER_ADDRESS: 0.0.0.0
@@ -43,6 +49,8 @@ x-projection: &projection
     ATLAS_SETTLEMENT_PROJECTION_TOPIC: atlas.settlement.ledger-entries
     ATLAS_SETTLEMENT_PROJECTION_GROUP: atlas-settlement-projection
     ATLAS_SETTLEMENT_PROJECTION_CONCURRENCY: 6
+    # 투영 DB 풀: consumer thread 6 + 조회 여유 4. 기본 20 은 cpus 1.5 인 PostgreSQL 앞에서 대기만 늘린다(HikariCP pool sizing).
+    ATLAS_SETTLEMENT_PROJECTION_DB_POOL_MAX: 10
     ATLAS_SETTLEMENT_PROJECTION_MAX_POLL_RECORDS: 500
   depends_on:
     postgres: {condition: service_healthy}
@@ -54,6 +62,8 @@ services:
   projection-postgres:
     <<: *label
     image: postgres:18.6
+    mem_limit: 1536m
+    cpus: 1.5
     environment:
       POSTGRES_DB: atlas_settlement_projection
       POSTGRES_USER: atlas_projection
@@ -94,7 +104,11 @@ services:
 
   # 원본 앱: relay 켬(트리거는 e2e.sh enable 이 켠다). 원본 앱 JVM 은 relay 와 대사 값 발행만 맡는다.
   application:
+    mem_limit: 960m
+    cpus: 0.75
     environment:
+      # 힙을 고정한다(기존에는 지정이 없어 VM 메모리의 25%가 상한이었다). EV_JAVA_TOOL_OPTIONS 는 stack.sh 가 만든 JFR·trace 옵션이다.
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m ${EV_JAVA_TOOL_OPTIONS:-}
       ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_ENABLED: "true"
       ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
       ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_TOPIC: atlas.settlement.ledger-entries
@@ -102,6 +116,11 @@ services:
       ATLAS_SETTLEMENT_ENTRY_EVENT_RELAY_AUDIT_OVERLAP: PT120S
     depends_on:
       topic-init: {condition: service_completed_successfully}
+
+  # 원본 PostgreSQL(compose.yaml 의 postgres): 투영 쪽과 같은 크기로 맞춘다. e2e.sh load 의 pgbench 도 이 컨테이너 안에서 돈다.
+  postgres:
+    mem_limit: 1536m
+    cpus: 1.5
 
   prometheus:
     volumes: !override

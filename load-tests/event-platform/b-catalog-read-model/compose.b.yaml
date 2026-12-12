@@ -3,11 +3,18 @@
 #   EV_COMPOSE_FILES=$PWD/load-tests/event-platform/compose.kafka.yaml:$PWD/load-tests/event-platform/b-catalog-read-model/compose.b.yaml \
 #     load-tests/evidence/stack.sh up <tag> <commit>
 #
-# 후보 3개가 같은 크기의 "서버"(4 vCPU, 메모리 2 GiB)를 갖도록 세 저장소 컨테이너에 같은 상한을 둔다.
+# 후보 3개가 같은 크기의 "서버"(2 vCPU, 메모리 2 GiB, OpenSearch 만 힙 1 GiB 에 한도 3 GiB)를 갖도록 세 저장소 컨테이너에 같은 상한을 둔다.
 #   A 현행   : postgres(쓰기 DB) 의 product 테이블을 atlas-application 이 검색
 #   B 투영   : search-postgres(별도 PostgreSQL)를 indexer-pg(별도 JVM)가 검색
 #   C 검색엔진: opensearch(한 노드, heap 1 GiB)를 indexer-os(별도 JVM)가 검색
 # indexer 두 개는 같은 topic 을 서로 다른 consumer group 으로 읽는다(같은 이벤트를 두 저장소에 적용하려는 것이다).
+#
+# 자원 한도(#1255 측정 환경 교정, 산식과 전수 표는 load-tests/event-platform/README.md): 후보 3개를 동시에 올리면 한도 합이 메모리 13,344 MiB
+# (예산 10,547 MiB 의 126%, VM 13 GiB 초과), cpus 10.5(VM 10 CPU 초과)다. 그래서 후보 저장소를 profile 로 나눠 한 번에 한 후보만 올린다.
+#   기본(profile 없음)    postgres, application, Kafka 3대             메모리 6,304 MiB(60%), cpus 5.0   = 후보 A(현행)
+#   --profile cand-b      + search-postgres, indexer-pg                메모리 9,312 MiB(88%), cpus 7.75  = 후보 B
+#   --profile cand-c      + opensearch, indexer-os                     메모리 10,336 MiB(98%), cpus 7.75 = 후보 C
+# 후보 전환은 rerun-lib.sh 의 cand_up/cand_down(저장소 볼륨은 유지). JVM 한도 = 힙 x 1.6 + 128 MiB 를 32 MiB 단위로 올림.
 x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
@@ -19,20 +26,24 @@ x-indexer: &indexer
   <<: *label
   image: ${ATLAS_APP_IMAGE:?run through stack.sh}
   pull_policy: never
-  mem_limit: 640m
+  mem_limit: 960m
+  cpus: 0.75
   depends_on:
     postgres: {condition: service_healthy}
-    search-postgres: {condition: service_healthy}
     kafka-init: {condition: service_completed_successfully}
   environment: &indexer-env
     SPRING_PROFILES_ACTIVE: observability
     ATLAS_SERVER_ADDRESS: 0.0.0.0
     MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
-    JAVA_TOOL_OPTIONS: -Xms256m -Xmx384m
+    JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m
     ATLAS_DB_URL: jdbc:postgresql://postgres:5432/atlas
     ATLAS_DB_USER: atlas
     ATLAS_DB_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
     ATLAS_DB_POOL_MAX: 2
+    # 검색 요청 동시성 = 도착률 x 응답 시간(Little 의 법칙): steady 500건/s x 0.1 s = 50, burst 1,500건/s x 0.1 s = 150. 기본 40 스레드는 steady 에서도 모자란다.
+    ATLAS_TOMCAT_MAX_THREADS: 150
+    # 검색 저장소 풀 기본값(20)을 그대로 쓴다. cpus 2 인 PostgreSQL 앞의 연결은 2 x 코어 + 1 = 5 로도 포화하므로 20 은 대기 상한일 뿐이다.
+    ATLAS_CATALOG_SEARCH_READ_MODEL_DB_POOL_MAX: 20
     ATLAS_JWT_ALLOW_EPHEMERAL_KEY: "true"
     # 같은 jar 이므로 계정 모듈의 JavaMailSender bean 이 필요하다. 연결은 하지 않으니 host 만 있으면 된다(mailpit 의존은 두지 않는다).
     SPRING_MAIL_HOST: mailpit
@@ -50,25 +61,20 @@ x-indexer: &indexer
     ATLAS_CATALOG_SEARCH_READ_MODEL_KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
 
 services:
-  # Colima VM(12.6 GiB)을 다른 작업과 나눠 쓰므로 broker 힙을 512 MiB로 제한한다(compose.kafka.yaml 은 수정하지 않는다).
-  kafka-1:
-    environment:
-      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
-  kafka-2:
-    environment:
-      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
-  kafka-3:
-    environment:
-      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+  # broker 힙·한도는 compose.kafka.yaml 이 소유한다(힙 512 MiB, 960m, cpus 0.75).
 
   # 쓰기 DB: 세 저장소의 서버 크기를 맞추려고 상한과 shared_buffers 를 둔다. 값은 EXP-123/126 의 측정 조건과 같다.
   postgres:
     command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB"]
-    cpus: 4
+    cpus: 2
     mem_limit: 2g
 
   application:
+    mem_limit: 1376m
+    cpus: 0.75
     environment:
+      # 힙 768 MiB(env.sh 에서 옮김, 한도 = 768 x 1.6 + 128 = 1,357 MiB 를 32 MiB 단위로 올림). EV_JAVA_TOOL_OPTIONS 는 stack.sh 의 JFR·trace 옵션이다.
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m ${EV_JAVA_TOOL_OPTIONS:-}
       # 후보 A 의 검색 성능을 재려면 load shedding(429)이 꺼져 있어야 한다. 켠 채로 500건/s 를 보내면 응답 대부분이 429 다(EXP-190 R1-A).
       ATLAS_LOAD_SHEDDING_ENABLED: "false"
       ATLAS_CATALOG_CHANGE_EVENT_RELAY_ENABLED: "true"
@@ -89,9 +95,10 @@ services:
 
   search-postgres:
     <<: *label
+    profiles: ["cand-b"]
     image: postgres:18.6
     command: ["postgres", "-c", "shared_buffers=512MB", "-c", "work_mem=16MB"]
-    cpus: 4
+    cpus: 2
     mem_limit: 2g
     environment:
       POSTGRES_DB: atlas_search
@@ -105,11 +112,14 @@ services:
       timeout: 3s
       retries: 30
 
+  # 한도 3g: 힙 1g 에 한도 2g 였던 1차 창에서 OOMKilled=true 가 났다(EXP-190). 힙 상한 50% 규칙(Elastic, OpenSearch 문서)은 상한일 뿐이고
+  # 힙 외 사용(Lucene 파일 캐시, direct buffer)을 위해 힙의 3배를 둔다(적재 중 사용량 1.59 GiB 관측).
   opensearch:
     <<: *label
+    profiles: ["cand-c"]
     image: opensearchproject/opensearch:2.19.1
-    cpus: 4
-    mem_limit: ${EV_OPENSEARCH_MEM:-2g}
+    cpus: 2
+    mem_limit: ${EV_OPENSEARCH_MEM:-3g}
     environment:
       discovery.type: single-node
       DISABLE_SECURITY_PLUGIN: "true"
@@ -129,6 +139,11 @@ services:
 
   indexer-pg:
     <<: *indexer
+    profiles: ["cand-b"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      search-postgres: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
     environment:
       <<: *indexer-env
       ATLAS_CATALOG_SEARCH_READ_MODEL_STORE: postgres
@@ -138,8 +153,9 @@ services:
 
   indexer-os:
     <<: *indexer
+    profiles: ["cand-c"]
     depends_on:
-      search-postgres: {condition: service_healthy}
+      postgres: {condition: service_healthy}
       kafka-init: {condition: service_completed_successfully}
       opensearch: {condition: service_healthy}
     environment:

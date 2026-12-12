@@ -11,6 +11,10 @@
 #   event-topics               : topic 4개(알림, 감사, 각 DLQ)를 partition 12, RF 3으로 만든다(auto create는 꺼져 있다).
 # 기준선(현행 DB worker) 측정은 EV_PROFILES 에 consumer 를 넣지 않고 EV_RELAY_ENABLED=false EV_DB_WORKER=true 로 띄운다.
 # 모든 컨테이너에 atlasexp 라벨(measure-lock.sh 가 소유자를 찾는다). 호스트 노출 포트는 loopback 전용이다.
+#
+# 자원 한도(#1255 측정 환경 교정, 산식과 전수 표는 load-tests/event-platform/README.md): 한도 합은 메모리 9,216 MiB(예산의 87%), cpus 8.0(VM 10 CPU 의 80%).
+# 앱 JVM 5대는 각 960m(힙 512 MiB = 512 x 1.6 + 128 = 947 MiB 를 32 MiB 단위로 올림), cpus 는 app 0.75, consumer 1.0. PostgreSQL 1g/cpus 1.25,
+# mailpit 512m(MP_MAX_MESSAGES=0 이라 메일이 쌓인다), Kafka broker 3대는 compose.kafka.yaml(각 960m/cpus 0.75).
 x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
@@ -36,7 +40,7 @@ x-atlas-jvm-env: &atlas-jvm-env
   PAYPAL_CLIENT_SECRET: disabled
   ATLAS_NOTIFICATION_BOOTSTRAP_SERVERS: *bootstrap
   ATLAS_PUBLIC_BASE_URL: http://127.0.0.1:18080
-  # 5개 JVM이 한 호스트를 나눠 쓰므로 heap을 고정한다.
+  # 5개 JVM이 한 호스트를 나눠 쓰므로 heap을 고정한다(한도와 cpus 는 x-atlas-jvm).
   JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m
 
 x-atlas-jvm: &atlas-jvm
@@ -44,6 +48,8 @@ x-atlas-jvm: &atlas-jvm
   image: ${ATLAS_APP_IMAGE:?run through stack.sh}
   pull_policy: never
   restart: "no"
+  mem_limit: 960m
+  cpus: 0.75
   depends_on:
     postgres: {condition: service_healthy}
     mailpit: {condition: service_started}
@@ -69,16 +75,25 @@ services:
 
   mailpit:
     <<: *label
+    mem_limit: 512m
     environment:
       # 기본 보관 상한 500통이면 큰 run 에서 앞 메일이 지워져 중복 계수가 틀린다. 0은 상한 없음이다.
       MP_MAX_MESSAGES: "0"
     ports:
       - "127.0.0.1:${EV_MAILPIT_PORT:-28025}:8025"
 
+  postgres:
+    mem_limit: 1g
+    cpus: 1.25
+
   application:
+    mem_limit: 960m
+    cpus: 0.75
     depends_on:
       event-topics: {condition: service_completed_successfully}
     environment:
+      # 힙을 고정한다(기존에는 지정이 없어 VM 메모리의 25%가 상한이었다). EV_JAVA_TOOL_OPTIONS 는 stack.sh 가 만든 JFR·trace 옵션이다.
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx512m ${EV_JAVA_TOOL_OPTIONS:-}
       ATLAS_NOTIFICATION_BOOTSTRAP_SERVERS: *bootstrap
       ATLAS_NOTIFICATION_RELAY_ENABLED: ${EV_RELAY_ENABLED:-true}
       ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED: ${EV_DB_WORKER:-false}
@@ -102,6 +117,7 @@ services:
 
   consumer-1: &consumer
     <<: *atlas-jvm
+    cpus: 1
     profiles: ["consumer"]
     environment: &consumer-env
       <<: *atlas-jvm-env

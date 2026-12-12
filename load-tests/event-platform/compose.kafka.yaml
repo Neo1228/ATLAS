@@ -6,6 +6,11 @@
 #
 # 가정(#1249 공통 가정 표): partition 12, replication factor 3, min.insync.replicas 2, 보관 72시간(ADR-0143).
 # 호스트 노출 포트는 loopback 전용. 모든 컨테이너에 atlasexp 라벨(measure-lock.sh 가 소유자를 찾는다).
+#
+# 자원 한도(#1255 측정 환경 교정): Colima VM 10 CPU, 13 GiB 기준 예산 산식과 전수 표는 load-tests/event-platform/README.md 가 정본이다.
+#   broker 1대: 힙 512 MiB(KAFKA_HEAP_OPTS), mem_limit 960m(= 힙 x 1.6 + 128 MiB = 947 MiB 를 32 MiB 단위로 올림), cpus 0.75
+#   kafka-ui 는 JVM 이라 한도를 두고, 측정 창 밖(GUI 증거 캡처)에만 켜도록 profile(kafka-ui, evidence)로 분리했다.
+#   시나리오 오버레이가 broker 값을 바꿀 수 있다(D 는 컨테이너 17개라 cpus 0.5). 값을 바꾸면 README 표도 같이 고친다.
 x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
@@ -13,7 +18,10 @@ x-label: &label
 x-kafka-common: &kafka-common
   <<: *label
   image: apache/kafka:3.9.1
+  mem_limit: 960m
+  cpus: 0.75
   environment: &kafka-env
+    KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
     KAFKA_PROCESS_ROLES: broker,controller
     KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
     KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
@@ -65,10 +73,14 @@ services:
       - kafka-3-data:/var/lib/kafka/data
 
   # consumer group lag, topic 별 partition 분포, ISR 상태를 화면으로 본다(GUI 증거).
+  # JVM 이고 측정 중 상시 부하가 필요 없으므로 profile 로 분리한다: `--profile kafka-ui`(D 는 `run.py up --evidence`)로 캡처 직전에 켠다.
   kafka-ui:
     <<: *label
+    profiles: ["kafka-ui", "evidence"]
     image: ghcr.io/kafbat/kafka-ui:v1.2.0
+    mem_limit: 544m
     environment:
+      JAVA_OPTS: -Xms128m -Xmx256m
       KAFKA_CLUSTERS_0_NAME: ev
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
       DYNAMIC_CONFIG_ENABLED: "false"
