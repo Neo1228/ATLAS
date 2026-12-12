@@ -325,14 +325,14 @@
 
 ## clean 창 재측정 결과 (#1255)
 
-### 조건과 이탈 기록
+### 재측정 조건과 이탈 기록
 
 - 구성: 병합 뒤 `atlas-application` 이미지(커밋 `f755af03`)를 역할 설정으로 띄운 투영 JVM 2대(`-Xmx512m`, `ATLAS_SETTLEMENT_PROJECTION_ENABLED=true`, `ATLAS_SCHEDULING_ENABLED=false`), Kafka 3 broker, 원본과 투영 PostgreSQL 18.6, 원본 항목 200만 행 backfill
 - run마다 시작 load1을 호스트(`uptime`)와 Colima VM 두 곳에서 기록, 사전 등록 규칙대로 호스트 8 이상이면 시작 거부
 - 이탈 3건
   - `e2e.sh seed`의 마감 행 삽입이 `settlement_seller_balance_checkpoint_pkey` 중복으로 실패(앱 JVM의 마감 worker가 먼저 행을 만든 것으로 추정, 확정 불가). 원본 항목 200만 행 적재는 이미 끝난 상태라 투영 backfill 부분만 같은 SQL로 수동 실행, 투영 항목 2,000,000건 일치 확인. 마감 행은 투영 조회와 무관
   - 가동 직후 run(60초)은 시작 호스트 load1 8.34라 clean 기준 밖이며 판정에서 제외한다는 사전 등록 그대로 적용
-  - H4b 추가 쌍 5~6번째(쌍 15, 16)는 난수 시드 3190으로 실행(사전 등록 3189와 다름, 쌍 11~14만 3189). 시드는 쌍 안 순서만 바꾸므로 판정 규칙에는 영향 없음
+- H4b 추가 쌍 5~6번째(쌍 15, 16)는 난수 시드 3190으로 실행(사전 등록 3189와 다름, 쌍 11~14만 3189), 시드는 쌍 안 순서만 정하므로 판정 규칙 영향 0건
 
 ### H1, H2 steady run (시작 load1 < 8)
 
@@ -349,17 +349,19 @@
 - 서버 값과 lag는 Prometheus `increase`로 run 창(앞 15초 제외) 안에서 계산
 - 원본 대 투영 판매자별 비교: 4 run 모두 차이 0줄, `drift_rows` 0, 이벤트 없는 항목 0, 항목 수 원본 = 투영(2,071,468, 2,119,256, 2,166,912, 2,215,372)
 - 병합 전 값과 비교
-  - k6 p95: 병합 전 15.1~24.4 ms(load1 10~24)에서 4.2~14.1 ms로 낮음
-  - 서버 p95: 8~15 ms에서 2.3~8.6 ms로 낮음
-  - lag p99: 0.44~0.66 s에서 0.26~0.52 s로 낮음
-  - 부하 조건이 달라(병합 전 load1 10~24, 이번 6.7~7.4) 차이를 병합 효과로 귀속하지 않음. 이번 값은 "병합 뒤 구조도 목표 안"이라는 확인에 한정
+  - k6 p95: 병합 전 15.1~24.4 ms(load1 10~24)에서 4.2~14.1 ms로 하락
+  - 서버 p95: 8~15 ms에서 2.3~8.6 ms로 하락
+  - lag p99: 0.44~0.66 s에서 0.26~0.52 s로 하락
+  - 부하 조건이 달라(병합 전 load1 10~24, 이번 6.7~7.4) 병합 효과로 귀속 불가, 이번 값은 "병합 뒤 구조도 목표 안"이라는 확인에 한정
 - 첫 run(s1)이 이후 run보다 높음: JVM 가동 후 4분 시점이고 서버 p95 6.9 ms에서 2.3 ms로 내려가는 JIT 안정화 경향, 원인 확정 불가
 
 - Grafana(공식 Image Renderer, 절대 범위 10:11~10:23 KST, s1~s4 전 구간)
   - 투영 lag p99: ![lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp189-r-panel-1.png)
-    - 설명: p99 최대 0.8 s(s1 초반), 이후 0.25~0.35 s, 5 s 선 근처 0건. sha256 c8a64f982335aa85cd623f5bbb5f335260ea6ffc949730cdd4960aad1a0eb2e5
+    - 설명: p99 최대 0.8 s(s1 초반), 이후 0.25~0.35 s, 5 s 선 근처 0건
+  - sha256 c8a64f982335aa85cd623f5bbb5f335260ea6ffc949730cdd4960aad1a0eb2e5
   - 투영 조회 p95: ![read](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp189-r-panel-4.png)
-    - 설명: s1 초반 최대 22.5 ms 후 2~4 ms. 10:20의 23.5 ms 점은 s4 시작 직후 요청이 적은 1분 rate 창의 인공 점(s4 전체 k6 p95는 4.2 / 4.9 ms). sha256 d9150c387beb8655244c38535e525deead67c5927be519a74622fa666d748fb5
+    - 설명: s1 초반 최대 22.5 ms 후 2~4 ms, 10:20의 23.5 ms 점은 s4 시작 직후 요청이 적은 1분 rate 창의 인공 점(s4 전체 k6 p95는 4.2 / 4.9 ms)
+  - sha256 d9150c387beb8655244c38535e525deead67c5927be519a74622fa666d748fb5
 - Kafka UI consumer group `atlas-settlement-projection`(멤버 12, 12 partition, total lag 0): ![group](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp189-r-kafkaui-group.png)
   - sha256 3ab81ce995ae549cec66bd9e9917bbdf5c0bf19f062141d7ee3d2eecd1d406d2
 
@@ -385,7 +387,9 @@
 - H2: clean steady 4개 모두 lag p99 0.26~0.52 s로 5 s 이하, 반증 0건
 - H3, H9 동반 확인: 4 run 판매자 불일치 0, drift 0
 - H4b: 새 쌍 포함 11쌍에서 성립 유지
-- 규칙 적용 결과: 사전 등록 반증 조건 해당 0건이라 `✓ 결정(가정)` 유지, ADR-0167과 D-221의 판정은 변경 없음. 재검토 조건은 "시작 load1 < 8 steady run 3개 이상" 충족으로 소진해 "원장 항목 수나 조회 rate가 이 문서의 가정(항목 200만 행, 조회 50건/s)을 넘는 부하에서 재측정"으로 갱신
+- 규칙 적용 결과
+  - 사전 등록 반증 조건 해당 0건, `✓ 결정(가정)` 유지, ADR-0167과 D-221의 판정 변경 0건
+  - 재검토 조건: "시작 load1 < 8 steady run 3개 이상" 충족으로 소진, 이후 조건은 "원장 항목 수나 조회 rate가 이 문서의 가정(항목 200만 행, 조회 50건/s)을 넘는 부하에서 재측정"
 - 한계: 단일 host의 Colima VM 안 측정, 항목 200만 행 규모, run 길이 120초, 4 run의 시작 load1이 6.7~7.4로 8에 가까움(VM load 3.5~6.3)
 
 ## 검증 상태
