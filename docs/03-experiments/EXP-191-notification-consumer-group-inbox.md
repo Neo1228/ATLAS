@@ -257,14 +257,14 @@
 - 단일 호스트에 broker 3대와 JVM 5대가 CPU를 공유. 별도 호스트의 절대 처리량은 이 결과에서 도출 불가, 상대 비교와 불변식이 결론
 - 사전 등록 n 충족: H1 n=3, H3 n=3, H6 n=2, H7 n=2. H2는 clean run 1건이라 n=1
 - 두 번째 창(35분, 이슈 #1255 보충): burst 3회와 rebalance 2회가 모두 시작 load1 11.16~25.08로 폐기, 사용 run 0건. stack을 올린 직후 호스트 load1이 8 아래로 내려오지 않아 burst GUI 증거와 H2 n=3은 실행 0건, 재검토 조건은 stack 기동 뒤 load1 8 미만을 먼저 확보한 창
-- baseline에서 consumer 패널이 No data인 원인: 패널 1과 2는 consumer JVM과 Kafka exporter 지표만 질의하고 DB worker 경로는 이 지표를 내지 않음. baseline 증거는 패널 6(`atlas_account_notification_pending`)으로 캡처해야 하며 실행 0건
+- baseline에서 consumer 패널이 No data인 원인: 패널 1과 2는 consumer JVM과 Kafka exporter 지표만 질의하고 DB worker 경로는 이 지표를 발행하지 않는 구조. baseline 증거는 패널 6(`atlas_account_notification_pending`)으로 캡처해야 하며 실행 0건
 - 재측정에서 못 쓴 것: burst의 GUI 증거는 첫 창 stack을 내리면서 캡처 전에 사라져 재캡처 대상, baseline GUI 증거 0건(consumer 패널은 DB worker 경로에서 No data), Kafka UI 캡처 0건
 - 재생성: `load-tests/event-platform/c-notification-consumer/`의 `compose.c.yaml`, `harness.py`, `scenario.sh`. 원자료(lag csv, report json)는 저장소 밖에 두었고 위 표가 정본
 
 ## 검증 상태
 
-- 측정: 재측정 사용 run 13개 전부 시작 호스트 load1 8 미만, 폐기 run 11건(시작 load1 9.10 이상)은 판정 제외
+- 측정: 첫 측정은 위 표의 `사용` 열 기준, 재측정 사용 run 13개 전부 시작 호스트 load1 8 미만, 폐기 run 11건(시작 load1 9.10 이상)은 판정 제외
 - 테스트: `NotificationEventKafkaIntegrationTest` 4건, `AccountNotificationOutboxIntegrationTest` 추가 2건 포함 9건 3회 연속 통과, 이 재측정에서 코드 변경 0건
 - 계산: 처리량 99건/s, 195건/s, 68건/s, 140건/s, Tc 44 ms, 효율 0.51은 run JSON의 건수와 시간에서 역산(손 계산, 스크립트 출력 아님)
 - 가정: Tc 30 ms는 실측 44 ms와 ±50% 이내라 유지, burst 배율과 이벤트 크기는 이번에도 실측 대체 0건
-- 한계: Kafka 경로와 DB worker 경로를 서로 다른 stack에서 측정해 stack 기동 차이를 통제 0건, 호스트 uptime load1은 다른 프로젝트 컨테이너로 7.3~8 근처에서만 시작 가능
+- 한계: Kafka 경로와 DB worker 경로를 서로 다른 stack에서 측정해 stack 기동 차이를 통제 0건, 호스트 uptime load1은 다른 프로젝트 컨테이너 때문에 7.3~8 근처에서만 시작할 수 있었던 구조
