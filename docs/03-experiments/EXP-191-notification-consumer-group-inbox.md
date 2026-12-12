@@ -256,6 +256,8 @@
 
 - 단일 호스트에 broker 3대와 JVM 5대가 CPU를 공유. 별도 호스트의 절대 처리량은 이 결과에서 도출 불가, 상대 비교와 불변식이 결론
 - 사전 등록 n 충족: H1 n=3, H3 n=3, H6 n=2, H7 n=2. H2는 clean run 1건이라 n=1
+- 두 번째 창(35분, 이슈 #1255 보충): burst 3회와 rebalance 2회가 모두 시작 load1 11.16~25.08로 폐기, 사용 run 0건. stack을 올린 직후 호스트 load1이 8 아래로 내려오지 않아 burst GUI 증거와 H2 n=3은 실행 0건, 재검토 조건은 stack 기동 뒤 load1 8 미만을 먼저 확보한 창
+- baseline에서 consumer 패널이 No data인 원인: 패널 1과 2는 consumer JVM과 Kafka exporter 지표만 질의하고 DB worker 경로는 이 지표를 내지 않음. baseline 증거는 패널 6(`atlas_account_notification_pending`)으로 캡처해야 하며 실행 0건
 - 재측정에서 못 쓴 것: burst의 GUI 증거는 첫 창 stack을 내리면서 캡처 전에 사라져 재캡처 대상, baseline GUI 증거 0건(consumer 패널은 DB worker 경로에서 No data), Kafka UI 캡처 0건
 - 재생성: `load-tests/event-platform/c-notification-consumer/`의 `compose.c.yaml`, `harness.py`, `scenario.sh`. 원자료(lag csv, report json)는 저장소 밖에 두었고 위 표가 정본
 
