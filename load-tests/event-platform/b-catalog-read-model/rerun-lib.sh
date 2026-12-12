@@ -142,6 +142,16 @@ p95_run() {
 # c_p95_run <n>: 이전 이름 호환(후보 C).
 c_p95_run() { p95_run C "$1"; }
 
+# p95_series <A|B|C>: p95_run 을 연속 3회 CLEAN 으로 채운다. DISCARD(게이트 실패)는 같은 번호를 다시 시도하고 후보당 최대 6번 시도한다.
+p95_series() {
+  local cand="$1" n=1 tries=0
+  while (( n <= 3 && tries < 6 )); do
+    tries=$((tries+1))
+    if p95_run "$cand" "$n"; then n=$((n+1)); else sleep 30; fi
+  done
+  (( n > 3 )) || { echo "SERIES_INCOMPLETE $cand done=$((n-1)) tries=$tries"; return 1; }
+}
+
 # check_consistency <label> [pg|os|both]: 올라와 있는 후보 저장소만 검사한다(both 는 두 후보가 모두 떠 있을 때만).
 check_consistency() { python3 "$HERE_B/consistency.py" "$EVB_TAG" --store "${2:-both}" | tee "$EVB_OUT/consistency-$1.txt"; }
 

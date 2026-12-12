@@ -166,3 +166,205 @@
 - 대응: gate 기록의 `host_load1`로 사후 확인, 호스트 load1이 높은 채 CLEAN인 run은 결과 표에서 별도 표기
 - 기록: `~/.cache/atlas-evidence/gate/gate.tsv`(저장소 밖), `measure-lock.sh` 수정 0건
 - 이전 결과: 삭제 0건, 옛 규칙의 run은 각 EXP의 "측정 환경 교정(규칙 밖 판단)" 표에서 폐기 또는 재실행 대상으로 분류
+
+## 재이행 창 순서
+
+우선순위 P0만 확정한 8개 창. 순서는 A-1, B-1, B-2, B-3, C-1, C-2, D-1, D-2. 창마다 스택 down과 `measure-lock.sh release` 뒤 다음 창을 `acquire`(대기자가 있으면 3분 쿨다운). P0 밖 항목은 아래 "P0 밖 항목" 표에 재검토 조건과 함께 둠
+
+| 창 | 잠금 tag = `atlasexp` 라벨 | 항목 | 소요(분) | `acquire` 분 | 스택 한도 합(예산 대비) |
+|---|---|---|---:|---:|---|
+| A-1 | `eva` | H1, H2 steady 4 + 가동 직후 1 | 46 | 60 | 8,832 MiB(83.7%) |
+| B-1 | `evb` | 적재와 전체 스캔, 후보 3개 100건/s p95 각 3회 | 61 | 80 | 후보 A 6,304 / B 9,312 / C 10,336 MiB |
+| B-2 | `evb` | replay B, C 각 1, burst A 1 | 69 | 90 | B-1과 동일 |
+| B-3 | `evb` | burst C, B 각 1 | 58 | 80 | B-1과 동일 |
+| C-1 | `c1` | burst 1(GUI), rebalance 3(H2 n=3) | 41 | 60 | 9,216 MiB(87.4%) |
+| C-2 | `c1` | 오염 run 재측정: peak 3, provider 1, saturate 2 | 41 | 60 | 9,216 MiB(87.4%) |
+| D-1 | `d192` | burst (a)(c)(d) 각 3 | 60 | 90 | 9,280 MiB(88.0%) |
+| D-2 | `d192` | X7r (c)(c0)(d)(d0) 각 3 | 78 | 110 | 9,280 MiB(88.0%) |
+| 합계 | | 8개 창 | 454 | | |
+
+- 소요의 근거: EXP-189, EXP-190, EXP-191, EXP-192 각 "재측정 계획" 절의 환산값(기동과 시드 시간은 기록 0건이라 가정, 첫 창에서 실측해 갱신)
+- 이전 계획 대비: 14개 창, 725분에서 P0 8개 창, 454분으로 축소
+
+### 모든 창의 공통 절차
+
+```bash
+M=.omp/scripts/measure-lock.sh; TAG=<잠금 tag>          # 위 표의 tag. 스택 tag(EV_TAG)와 같아야 guard 가 내 컨테이너로 인식
+git fetch -q origin; bash $M status                      # 대기열과 라벨 컨테이너 확인
+bash $M acquire $TAG <acquire 분>                        # 창 시간 전체를 한 번에 잡는다(쿨다운 때문에 중간 해제 금지)
+( while sleep 1500; do bash $M heartbeat $TAG; done ) & HB=$!    # 25분마다
+bash load-tests/event-platform/run-gate.sh pre $TAG      # (가) 기준선 8 미만 + guard 0, 아니면 스택을 올리지 않는다
+#   ... 창별 명령(아래) ...
+kill $HB; <스택 down>; bash $M release $TAG
+```
+
+- (나) 워밍업과 (다) run 시작 게이트는 창별 명령 안에 포함(`e2e.sh warmup`·`gate`, `rerun-lib.sh`의 `cand_up`·`wait_clean`, `scenario.sh`, `run.py`)
+- DIRTY 또는 DISCARD 출력: 그 run 폐기, 같은 셀 재시도(최대 3회), 계속 실패하면 실행 0건으로 기록
+- 앱 이미지: 창 전에 한 번 `bash load-tests/evidence/stack.sh image <commit>`(빌드 시간은 창 소요에 불포함), `<commit>`은 이 브랜치의 HEAD
+- 원자료는 저장소 밖: A `~/atlas-eva-out/e2e-1255env`, B `~/atlas-evb-out/<창>`, C `~/atlas-c1-out/<창>`, D `~/.cache/atlas-ev-d192/results-1255-env`
+- 캡처: `bash load-tests/evidence/render-panel.sh <uid> <panelId> <from_ms> <to_ms> $PNG/<이름>.png`, Kafka UI는 `capture-url.sh`. `PNG=~/.cache/atlas-evidence/png/1255-env`(저장소 밖). 창 끝에 `python3 .omp/scripts/evidence-check.py --files $PNG/<창>-*.png`와 `read`로 직접 열어 확인한 뒤 `publish.sh`
+- Kafka UI는 창 끝에서만 기동: `bash load-tests/evidence/stack.sh compose <tag> --profile kafka-ui up -d kafka-ui`(D는 `up --evidence`)
+
+### A-1: H1, H2 steady(EXP-189)
+
+```bash
+export TAG=eva LOCK_TAG=eva COMMIT=<sha> OUT=$HOME/atlas-eva-out/e2e-1255env
+E="bash load-tests/event-platform/a-settlement-projection/e2e.sh"
+$E up && $E seed && $E enable && $E warmup               # up 안에 run-gate pre, warmup 300초
+steady() { for t in 1 2 3; do $E gate "$1" && break; sleep 30; done || return 1
+           { $E reads "$2" 50 "$1" & $E load 100 "$2" "$1"; wait; }; $E verify "$1"; }
+steady warm 60                                           # 가동 직후 run(판정 제외로 별도 표기)
+for s in s1 s2 s3 s4; do steady $s 120; done            # 게이트 통과 steady 3개 이상 필요, 최대 6회 시도
+$E down
+```
+
+- 판정 입력: k6 p95(`$OUT/<label>.k6.out`), lag p99(Prometheus `atlas_settlement_projection_lag_seconds` histogram `increase`, run 창에서 앞 15초 제외), `verify`의 `differing_lines`와 `drift_rows`
+- 소요 46분: 기동과 시드 20(가정), 워밍업 5, 측정 21(이전 창 `events.log`의 `trigger_enabled`부터 s4 종료까지 1,260초)
+- 산출물 캡처 4장(`a1-*`): `a1-lag-p99.png`(uid `atlas-a-projection` panel 1), `a1-read-p95.png`(panel 4), `a1-group-lag.png`(panel 2), `a1-kafkaui-group.png`(`http://127.0.0.1:28080/ui/clusters/ev/consumer-groups/atlas-settlement-projection`). 범위는 `$OUT/events.log`의 `load_start label=s1`부터 `load_end label=s4`까지 epoch ms
+
+### B-1: 적재, 후보 3개 100건/s p95(EXP-190)
+
+```bash
+source load-tests/event-platform/b-catalog-read-model/env.sh evb
+export EVB_COMMIT=<sha> EVB_OUT=$HOME/atlas-evb-out/b1
+B=load-tests/event-platform/b-catalog-read-model
+source $B/run-lib.sh; source $B/rerun-lib.sh
+stack_up && bash $B/import-dashboard.sh                  # stack_up 안에 run-gate pre
+seed_db                                                  # 300,120건
+scan_fill                                                # 후보 B 후 C 순차 적재(H6 전체 스캔), 후보마다 wait_clean, 워밍업 240초
+hotset
+p95_series C; write_path_check; check_consistency p100-c os
+p95_series B; check_consistency p100-b pg
+p95_series A
+stack_down
+```
+
+- 판정 입력: `$EVB_OUT/{c,b,a}100-{1,2,3}.search`(p95, 오류율, dropped), `.write`, 판정 규칙은 EXP-190 사전 등록의 C100 행(후보별로 같은 규칙 적용)
+- 소요 61분: 기동 3, 시드 10(가정), 스캔 18(B 4.2 + C 1.5 + 후보 전환 12), 핫셋 1, C100 9 run 18, 후보 전환 B 6, A 1 + 여유
+- 산출물 캡처 4장(`b1-*`, uid `atlas-b-catalog-read-model`): `b1-search-p95.png`(panel 1), `b1-write-p95.png`(panel 7), `b1-container-cpu.png`(panel 8), `b1-container-mem.png`(panel 9). 범위는 `$EVB_OUT/marks.tsv`의 `c100-1-start`부터 `a100-3-end`까지
+
+### B-2: replay B, C와 burst A(EXP-190)
+
+```bash
+source load-tests/event-platform/b-catalog-read-model/env.sh evb
+export EVB_COMMIT=<sha> EVB_OUT=$HOME/atlas-evb-out/b2
+B=load-tests/event-platform/b-catalog-read-model
+source $B/run-lib.sh; source $B/rerun-lib.sh
+stack_up && bash $B/import-dashboard.sh
+seed_db; hotset
+stats_loop replay 1800 & SL=$!                           # docker stats 5초 간격(메모리 시계열, 3회차 창 OOMKilled 원인 분리용)
+replay r1                                                # 후보 B, C 순차, 후보마다 wait_clean
+kill $SL
+burst A application:8080 /api/products/search
+stack_down
+```
+
+- OOMKilled 재발 시: `docker inspect -f '{{.State.OOMKilled}}' atlas-ev-evb-indexer-pg-1`로 확인, `stats` 마지막 사용량을 기록하고 `EV_INDEXER_MEM=1280m`(힙은 그대로 512 MiB)로 같은 창 안에서 `replay r2`를 한 번 더 실행(스택 한도 합 +640 MiB, 후보 B 기준 9,952 MiB 94.4%로 README 합계 표에 병기)
+- 3회차 창의 근거: 한도 640m, 힙 384 MiB의 indexer 2개가 replay 중 `OOMKilled=true`(B 245,500행, C 240,500행에서 정지). 이번 값 960m, 힙 512 MiB는 산식 값이고 이 구간 사용량 시계열은 이번 창이 처음
+- 판정 입력: `$EVB_OUT/replay.tsv`, `REPLAY`·`BOOT` 출력, B-1의 전체 스캔 소요(`scan-pg.ms`, `scan-os.ms`)와 비교(H6: replay < 전체 스캔), burst A의 `.search` 한 줄과 `LAGMAX`
+- 소요 69분: 기동·시드·핫셋 18, replay 45(채움 1 + 후보별 최대 20 + 전환·게이트 4), burst A 6
+- 산출물 캡처 4장(`b2-*`): `b2-replay-group-lag.png`(panel 4, `replay-b-start`부터 `replay-c-end`), `b2-container-mem.png`(panel 9, 같은 범위), `b2-burst-a-search-p95.png`(panel 1), `b2-burst-a-write-p95.png`(panel 7)
+
+### B-3: burst C, B(EXP-190)
+
+```bash
+source load-tests/event-platform/b-catalog-read-model/env.sh evb
+export EVB_COMMIT=<sha> EVB_OUT=$HOME/atlas-evb-out/b3
+B=load-tests/event-platform/b-catalog-read-model
+source $B/run-lib.sh; source $B/rerun-lib.sh
+stack_up && bash $B/import-dashboard.sh
+seed_db; scan_fill; hotset
+burst C indexer-os:8080 /api/read-model/products/search
+burst B indexer-pg:8080 /api/read-model/products/search
+bash load-tests/evidence/stack.sh compose evb --profile cand-b --profile cand-c --profile kafka-ui up -d kafka-ui
+stack_down
+```
+
+- 판정 입력: `burst` 출력(`RESULT`, `RECOVERY`, `LAGMAX`, `LAG_P99_150S`), H2(p95 100 ms 이하, 오류율 0.1% 이하, dropped 1% 이하), H5(종료 뒤 lag 0까지 120초 이내, 정합 어긋남 0)
+- 소요 58분: 기동·시드·스캔·핫셋 36, burst 2 × 5 + 후보 전환 12
+- 산출물 캡처 4장(`b3-*`): `b3-burst-search-p95.png`(panel 1), `b3-burst-lag-p99.png`(panel 3), `b3-burst-outbox.png`(panel 5), `b3-kafkaui-groups.png`(`http://127.0.0.1:28080/ui/clusters/ev/consumer-groups`). 범위는 `marks.tsv`의 `burst-C-start`부터 `burst-B-end`까지
+
+### C-1: burst GUI, H2 rebalance n=3(EXP-191)
+
+```bash
+export EV_COMPOSE_FILES=$PWD/load-tests/event-platform/compose.kafka.yaml:$PWD/load-tests/event-platform/c-notification-consumer/compose.c.yaml
+export EV_PROFILES="consumer fault" ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026 EV_CONSUMER_CONCURRENCY=4
+C=load-tests/event-platform/c-notification-consumer; S="bash load-tests/evidence/stack.sh"
+bash load-tests/event-platform/run-gate.sh pre c1 && $S up c1 <commit>
+python3 $C/harness.py c1 seed 50000
+bash load-tests/event-platform/run-gate.sh warmup 180 c1
+OUT=$HOME/atlas-c1-out/c1; mkdir -p $OUT
+bash $C/scenario.sh c1 burst | tee -a $OUT/results.jsonl             # 종료코드 3 = 게이트 폐기, 다시 실행
+for i in 1 2 3; do
+  bash $C/scenario.sh c1 rebalance | tee -a $OUT/results.jsonl
+  $S compose c1 stop consumer-4; $S compose c1 up -d consumer-3; sleep 60   # 다음 rebalance 전에 consumer 3대로 복귀
+done
+$S compose c1 --profile kafka-ui up -d kafka-ui
+$S down c1
+```
+
+- `EV_CONSUMER_CONCURRENCY=4`: H3와 H5의 12 thread 값과 동일. 이전 창의 peak, burst, rebalance는 이 값의 기록이 0건이라 재측정에서 4로 고정하고 결과 표에 병기
+- 판정 입력: burst의 lag 0까지 초와 중복, 누락, `failed`(규칙 120초 이하), rebalance 3 run의 중복 메일과 `failed`(H2 n=3)
+- 소요 41분: 기동·시드·워밍업 14, burst 9.2 + 캡처 5, rebalance 3 × 4.2
+- 산출물 캡처 4장(`c1-*`, uid `atlas-event-c`): `c1-burst-lag.png`(panel 1), `c1-burst-outcomes.png`(panel 2), `c1-rebalance-jvm.png`(panel 4, 마지막 rebalance run), `c1-kafkaui-group.png`(`http://127.0.0.1:28080/ui/clusters/ev/consumer-groups/atlas-notification-consumer`). 범위는 `results.jsonl`의 `start_ms`, `end_ms`
+
+### C-2: 오염 run 재측정(EXP-191)
+
+```bash
+# 스택 기동과 seed 는 C-1과 같음(EV_CONSUMER_CONCURRENCY=4)
+OUT=$HOME/atlas-c1-out/c2; mkdir -p $OUT
+for i in 1 2 3; do bash $C/scenario.sh c1 peak | tee -a $OUT/results.jsonl; done          # H4, kafka-1 OOM run 대체
+bash $C/scenario.sh c1 provider | tee -a $OUT/results.jsonl                                  # provider-1(오염) 대체
+bash $C/scenario.sh c1 saturate | tee -a $OUT/results.jsonl                                  # 3대 x thread 4 = 12 thread
+EV_CONSUMER_CONCURRENCY=1 $S compose c1 up -d --force-recreate consumer-1 consumer-2 consumer-3; sleep 90
+bash $C/scenario.sh c1 saturate | tee -a $OUT/results.jsonl                                  # 3대 x thread 1 = 3 thread
+$S compose c1 --profile kafka-ui up -d kafka-ui; $S down c1
+```
+
+- 대상: 1차 오염 run 중 clean 창에서 대체되지 않은 칸과 `kafka-1` OOM으로 폐기된 peak(H4), 한도 0건 포화에서 얻은 H5 Tc, provider-1
+- 제외(P1): dup, kill9, broker, poison(불변식 칸, 한도 영향 작음), baseline(DB worker 경로, 별도 스택)
+- 판정 입력: peak 3 run의 전달 지연 p99(규칙 10초 이하), saturate 2 run의 처리량과 Tc(예측 ±20%), provider의 DLQ와 누락
+- 소요 41분: 기동·시드·워밍업 14, peak 3 × 3.7, provider 9, saturate 2 × 2.6 + 재기동 2
+- 산출물 캡처 4장(`c2-*`, uid `atlas-event-c`): `c2-peak-lag.png`(panel 1), `c2-peak-outcomes.png`(panel 2), `c2-peak-process-time.png`(panel 5), `c2-provider-dlq.png`(panel 4)
+
+### D-1: burst(EXP-192)
+
+```bash
+export EV_D_TAG=d192 EV_D_RESULTS=results-1255-env
+R="python3 load-tests/event-platform/d-choreography-recheck/run.py"
+$R up --lock-tag d192 --warmup-s 60                      # 안에 run-gate pre, 이미지 빌드
+$R run --patterns a,c,d --scenarios burst --reps 3 --seed 192 --strict-gate --gate-wait 120 --lock-tag d192 --budget-min 75 --idx-base 2000
+$R summary
+$R up --evidence --lock-tag d192 --warmup-s 0 && $R evidence-load      # 캡처 때만 Grafana, Jaeger, Kafka UI 기동
+$R down
+```
+
+- 예산이 끝나면 같은 명령으로 재개(결과가 있는 run은 건너뜀)
+- 판정 입력: R6(burst 300/s 60초, 수렴 대기 180초 안 stuck 0), 규칙은 EXP-192 사전 등록 그대로. `contaminated` 필드는 게이트 결과
+- 소요 60분: 기동·워밍업 5, run 9 × 6.1(재측정 32 run의 인접 run 간격 중앙값 368초)
+- 산출물 캡처 4장(`d1-*`, uid `saga-recheck-192`, Grafana `127.0.0.1:23192`): `d1-stuck.png`(panel 3), `d1-latency-p95.png`(panel 5), `d1-tconv-p95.png`(panel 6), `d1-kafkaui-groups.png`(`http://127.0.0.1:28080`)
+
+### D-2: X7r n=3(EXP-192)
+
+```bash
+export EV_D_TAG=d192 EV_D_RESULTS=results-1255-env
+R="python3 load-tests/event-platform/d-choreography-recheck/run.py"
+$R up --lock-tag d192 --warmup-s 60
+$R run --patterns c,c0,d,d0 --scenarios X7r --reps 3 --seed 192 --strict-gate --gate-wait 120 --lock-tag d192 --budget-min 95 --idx-base 3000
+$R summary
+$R up --evidence --lock-tag d192 --warmup-s 0 && $R evidence-load
+$R down
+```
+
+- 판정 입력: R2((d0) X7r 중복 효과 saga 1건 이상 2 run 이상이고 (d) 3 run 모두 0이면 인과 성립), R3((c)와 (c0) 중앙값 차이 10% 이내)
+- 소요 78분: 기동·워밍업 5, run 12 × 6.1. 12 run이 한 창에 들어가지 않으면 같은 명령으로 두 번째 창에서 재개
+- 산출물 캡처 3장(`d2-*`, uid `saga-recheck-192`): `d2-duplicate-effects.png`(panel 4), `d2-stuck.png`(panel 3), `d2-latency-p95.png`(panel 5)
+
+### P0 밖 항목(범위 밖 결정)
+
+| 항목 | 이유 | 재검토 조건 |
+|---|---|---|
+| A: H4b 쌍 6개, A0h, A1, A2, A4 칸 | 쓰기 쌍 비와 암별 칸은 상대값이라 컨테이너 한도 영향이 작음, 판정 입력 아님 | H1, H2 재측정 뒤 쓰기 경로 판정이 바뀌는 근거가 생길 때 |
+| B: REL(관련도 일치율) | 저장소 내용 비교라 자원 비의존 | C 도입 판정 때 분석기 설정 조정 후 |
+| C: dup, kill9, broker, poison, baseline | 건수와 불변식 칸, 한도 0건 환경의 값이 clean 창에서 이미 통과 | H3, H6, H7 판정이 흔들리는 run이 P0 창에서 나올 때, H9는 H4 peak가 뒤집힐 때 |
+| D: X3, X6, base, (c0)(d0) X7 | 위반 건수 0 또는 기제가 같음, 실행 0건 셀은 판정 입력 아님 | burst나 X7r 결과가 R1, R5를 뒤집을 때 |
