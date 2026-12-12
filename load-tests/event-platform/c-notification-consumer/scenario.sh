@@ -30,8 +30,21 @@ case "$name" in
   burst) ;;
 esac
 
+# clean 규칙: 시작 호스트 load1 이 8 미만일 때만 시작한다. 최대 180초 기다려도 8 이상이면 이 run 은 폐기(종료코드 3).
+vmload() { colima ssh -- cat /proc/loadavg 2>/dev/null | cut -d' ' -f1; }
+for _ in $(seq 1 30); do
+  [[ "$(load1)" == "" ]] && break
+  awk -v l="$(load1)" 'BEGIN{exit !(l < 8)}' && break
+  sleep 10
+done
+if ! awk -v l="$(load1)" 'BEGIN{exit !(l < 8)}'; then
+  echo "{\"run\":\"$run\",\"discarded\":true,\"load1_start\":\"$(load1)\"}"
+  exit 3
+fi
 $H reset >/dev/null
 start_load1="$(load1)"
+start_vm_load1="$(vmload)"
+accounts="$(bash load-tests/evidence/stack.sh psql "$tag" -c 'SELECT count(*) FROM ev_account')"
 t0="$(now_ms)"
 $H watch 1800 "$cache/$run.lag.csv" &
 watch_pid=$!
@@ -46,13 +59,15 @@ if [[ "$name" == "peak" || "$name" == "baseline" ]]; then
   probe_pid=$!
 fi
 
+if [[ "$name" == "burst" && "${accounts:-0}" -lt 48000 ]]; then
+  echo "{\"run\":\"$run\",\"invalid\":\"ev_account $accounts < 48000(burst 알림 요청 건수)\"}"; exit 4
+fi
 expected_notif=$((NOTIF * SECS)); expected_audit=$((AUDIT * SECS))
 event_ms=""
 case "$name" in
   burst)
-    # peak 30초, 3배 burst 60초, peak 30초. 계정은 이어서 쓴다.
+    # peak 30초, 3배 burst 60초, peak 30초. 계정은 겹치지 않게 1, 6001, 42001 부터 쓴다(합 48,000).
     ( $H load 200 300 30 1; $H load 600 900 60 6001; $H load 200 300 30 42001 ) > "$cache/$run.load.json" &
-    # 계정은 겹치지 않게 1, 6001, 42001 부터 쓴다.
     expected_notif=$((200*30 + 600*60 + 200*30)); expected_audit=$((300*30 + 900*60 + 300*30))
     ;;
   *) $H load "$NOTIF" "$AUDIT" "$SECS" 1 > "$cache/$run.load.json" & ;;
@@ -99,6 +114,12 @@ if [[ "$name" == "provider" ]]; then
   sleep 5
 fi
 t1="$(now_ms)"
+sleep 6
+failed_json="$($H failed "$t0")"
+cpu_json="[]"
+if [[ "$name" == "peak" || "$name" == "baseline" ]]; then
+  cpu_json="$($H prom "$t0" "$t1" 'avg(process_cpu_usage{job="atlas-application"})')"
+fi
 
 extra=""
 [[ "$name" == "provider" ]] && dlq_mid="$($H offsets atlas.notification.events.dlq | python3 -c 'import json,sys; print(sum(json.load(sys.stdin).values()))')"
@@ -134,11 +155,13 @@ if [[ -n "$event_ms" ]]; then
   $H rebalance "$event_ms" > "$cache/$run.rebalance.json"
   echo "$event_ms" > "$cache/$run.event_ms"
 fi
-python3 - "$run" "$start_load1" "$(load1)" "$t0" "$t1" "$expected_notif" "$expected_audit" "$drain" "$extra" "$cache/$run.report.json" "$cache/$run.probe.json" <<'PY'
+python3 - "$run" "$start_load1|$start_vm_load1|$accounts|$failed_json|$cpu_json" "$(load1)" "$t0" "$t1" "$expected_notif" "$expected_audit" "$drain" "$extra" "$cache/$run.report.json" "$cache/$run.probe.json" <<'PY'
 import json, os, sys
-run, l0, l1, t0, t1, en, ea, drain, extra, report_path, probe_path = sys.argv[1:]
+run, l0pack, l1, t0, t1, en, ea, drain, extra, report_path, probe_path = sys.argv[1:]
 report = json.load(open(report_path))
-out = {"run": run, "load1_start": l0, "load1_end": l1, "start_ms": int(t0), "end_ms": int(t1),
+l0, vm0, accounts, failed, cpu = l0pack.split("|", 4)
+out = {"run": run, "load1_start": l0, "vm_load1_start": vm0, "ev_accounts": int(accounts), "failed": json.loads(failed),
+       "app_cpu": json.loads(cpu), "load1_end": l1, "start_ms": int(t0), "end_ms": int(t1),
        "expected_notifications": int(en), "expected_audits": int(ea), "drain": json.loads(drain),
        "mails_total": report["mails_total"], "duplicate_mails": report["duplicate_mails"],
        "missing_mails": report["missing_mails"], "delay_s": report["delivery_delay_s"],
