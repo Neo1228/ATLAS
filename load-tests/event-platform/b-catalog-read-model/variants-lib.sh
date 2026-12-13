@@ -85,15 +85,44 @@ app_variant() {
   done
   [[ "$code" == 200 ]] || { echo "app_variant $v: 검색 API 가 200 이 아님($code)"; return 1; }
   export EVB_VARIANT="$v"
-  echo "APP_VARIANT $v srp=$EV_SRP_ENABLED s1=$EV_SQL_S1"
-  warmup
+  echo "APP_VARIANT $v srp=$EV_SRP_ENABLED s1=$EV_SQL_S1 image=$(S compose "$EVB_TAG" ps application --format '{{.Image}}')"
+  warmup || return 1
+  warm_pair application:8080 /api/products/search
 }
 
 # act_sample <label> <delay_s>: run 한가운데의 연결 수를 application_name 별로 남긴다(검색 풀이 따로 서는지 확인: search-read 연결이 보여야 함).
 act_sample() {
   local label="$1"; sleep "$2"
-  { echo "PRIMARY"; sq "SELECT coalesce(nullif(application_name,''),'(none)') || ' ' || state || ' ' || count(*) FROM pg_stat_activity WHERE datname='atlas' AND backend_type='client backend' GROUP BY 1, state ORDER BY 1" ;
-    if [[ "${EVB_VARIANT:-}" == AR* ]]; then echo "REPLICA"; rq "SELECT coalesce(nullif(application_name,''),'(none)') || ' ' || state || ' ' || count(*) FROM pg_stat_activity WHERE datname='atlas' AND backend_type='client backend' GROUP BY 1, state ORDER BY 1"; fi; } > "$EVB_OUT/$label.act" 2>&1
+  { echo "PRIMARY"; sq "SELECT name || ' ' || state || ' ' || n FROM (SELECT coalesce(nullif(application_name,''),'(none)') AS name, state, count(*) AS n FROM pg_stat_activity WHERE datname='atlas' AND backend_type='client backend' GROUP BY 1, 2) x ORDER BY 1" ;
+    if [[ "${EVB_VARIANT:-}" == AR* ]]; then echo "REPLICA"; rq "SELECT name || ' ' || state || ' ' || n FROM (SELECT coalesce(nullif(application_name,''),'(none)') AS name, state, count(*) AS n FROM pg_stat_activity WHERE datname='atlas' AND backend_type='client backend' GROUP BY 1, 2) x ORDER BY 1"; fi; } > "$EVB_OUT/$label.act" 2>&1
+}
+
+# fresh_token: 쓰기 계정의 access token 을 run 직전에 받는다(검색이 앱을 포화시키면 쓰기 k6 의 setup 로그인이 실패한다).
+fresh_token() {
+  S k6 "$EVB_TAG" event-platform/b-catalog-read-model/k6/write.js -e MODE=token -e RUN_ID="$EVB_RUN_ID" 2>&1 | grep -o 'TOKEN [A-Za-z0-9._-]*' | head -1 | cut -d' ' -f2
+}
+# variant_pair <label> <host> <path> <search_rate> <search_dur> <write_rate> <write_dur>: pair_run 과 같되 쓰기 토큰을 미리 받아 넘긴다.
+variant_pair() {
+  local label="$1" host="$2" path="$3" srate="$4" sdur="$5" wrate="$6" wdur="$7" token
+  token="$(fresh_token)"; [[ -n "$token" ]] || { echo "NO_TOKEN $label"; return 1; }
+  mark "$label-start"
+  write_run "$label" "$wrate" "$wdur" -e PREAUTH_TOKEN="$token" > /dev/null &
+  local wpid=$!
+  search_run "$label" "$host" "$srate" "$sdur" "$path"
+  wait "$wpid"
+  mark "$label-end"
+  bash "$R/load-tests/event-platform/run-gate.sh" end "$EVB_TAG" "$label" | tee -a "$EVB_OUT/clean.tsv"
+  echo "WRITE $label $(cat "$EVB_OUT/$label.write")"
+}
+
+# warm_pair: 변형 전환 직후의 쓰기 경로 JIT 와 검색 풀을 데우는 판정 제외 run(검색 100건/s와 쓰기 100건/s 20초).
+warm_pair() {
+  local host="${1:-application:8080}" path="${2:-/api/products/search}" token
+  token="$(fresh_token)"; [[ -n "$token" ]] || return 1
+  write_run "warm-$EVB_VARIANT" 100 20s -e PREAUTH_TOKEN="$token" > /dev/null &
+  local wpid=$!
+  search_run "warm-$EVB_VARIANT" "$host" 100 20s "$path" > /dev/null
+  wait "$wpid"; echo "WARM_PAIR $EVB_VARIANT done"
 }
 
 # variant_run <variant> <n> [search_rate=100] [write_rate=100]: 검색(35초)과 쓰기(40초)를 동시에 내는 한 run. 변형은 app_variant 로 미리 올려 둔다.
@@ -107,7 +136,7 @@ variant_run() {
   wait_clean "$label" 180 || { echo "DISCARD $label (dirty start)"; return 1; }
   if [[ "$v" == AR* ]]; then repl_sample "$label" 44 & sampler=$!; fi
   act_sample "$label" 20 & act=$!
-  pair_run "$label" "$host" "$path" "$srate" 35s "$wrate" 40s
+  variant_pair "$label" "$host" "$path" "$srate" 35s "$wrate" 40s
   wait "$act" 2>/dev/null; [[ -n "$sampler" ]] && wait "$sampler" 2>/dev/null
   printf '%s\t%s\t%s\t%s\n' "$label" "$(cat "$EVB_OUT/$label.search" 2>/dev/null)" "$(cat "$EVB_OUT/$label.write" 2>/dev/null)" "$(grep -h "$label" "$EVB_OUT/clean.tsv" | tail -1)" >> "$EVB_OUT/variants.tsv"
   [[ "$v" == AR* ]] && repl_summary "$label" | tee -a "$EVB_OUT/variants.tsv"
@@ -126,11 +155,14 @@ variant_series() {
 
 # write_only_series: 검색 0건/s, 쓰기 100건/s 40초 3회(후보 A 상태에서). 쓰기 p95 악화 10% 판정의 기준선.
 write_only_series() {
-  local n=1 tries=0 label
+  local n=1 tries=0 label token
+  export EVB_VARIANT=A
+  token="$(fresh_token)"; write_run "w0-warm-1" 100 40s -e PREAUTH_TOKEN="$token" > /dev/null   # 판정 제외: 쓰기 경로 JIT 워밍(규칙 밖 판단)
+  token="$(fresh_token)"; write_run "w0-warm-2" 100 40s -e PREAUTH_TOKEN="$token" > /dev/null
   while (( n <= 3 && tries < 6 )); do
     tries=$((tries+1)); label="w0-$n"
     wait_clean "$label" 180 || { echo "DISCARD $label"; sleep 30; continue; }
-    mark "$label-start"; write_run "$label" 100 40s; mark "$label-end"
+    token="$(fresh_token)"; mark "$label-start"; write_run "$label" 100 40s -e PREAUTH_TOKEN="$token"; mark "$label-end"
     bash "$R/load-tests/event-platform/run-gate.sh" end "$EVB_TAG" "$label" | tee -a "$EVB_OUT/clean.tsv"
     printf '%s\t-\t%s\n' "$label" "$(cat "$EVB_OUT/$label.write")" >> "$EVB_OUT/variants.tsv"
     n=$((n+1))

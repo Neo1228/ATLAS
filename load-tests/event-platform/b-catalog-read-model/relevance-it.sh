@@ -4,7 +4,7 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"; cd "$ROOT" || exit 1
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock" TESTCONTAINERS_RYUK_DISABLED=true
-./gradlew --no-daemon --console=plain :atlas-application:test --tests "*ProductSearchRelevanceIntegrationTest" -i 2>&1 \
+./gradlew --no-daemon --console=plain :atlas-application:cleanTest :atlas-application:test --tests "*ProductSearchRelevanceIntegrationTest" -i 2>&1 \
   | grep -E "search relevance|search probe|BUILD" | head -20
 python3 - <<'PY'
 import re, sys
