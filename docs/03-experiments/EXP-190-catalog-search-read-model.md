@@ -1056,6 +1056,12 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 조건부 칸: A-R에서 `conflict with recovery` 오류가 나오면 `hot_standby_feedback=on` 1 run을 추가, A-S가 결과 동일이면서 A-P나 A-R이 부분 개선이면 합친 칸(A-PS, A-RS)을 실행, 아니면 실행 0건으로 기록
 - 산출물 캡처(`b3-*`, uid `atlas-b-catalog-read-model`): 검색 p95와 쓰기 p95 Grafana 패널, 컨테이너 CPU(있으면), 후보별 판정 요약 표는 문서 본문이 정본
 
+### 잠금 밖 실행 기록(사전 등록 시점까지)
+
+- `./gradlew :atlas-catalog:test`(Docker 없는 단위 시험 49건, `nice -n 15`, 워커 2), `:atlas-application:test --tests ModuleBoundaryTest|PackageLayoutRulesTest|ConfigEnvVarReachabilityTest`(정적 시험 31건, 같은 조건): 15:10~15:20 KST, 호스트 측정 잠금 없이 실행, Testcontainers 0건
+- `stack.sh image <commit>`(임시 worktree의 `bootJar`와 `docker build`, `nice -n 19`): 15:25 KST 1회 성공과 직전 시도 1회 실패, 컨테이너 기동 0건이고 호스트 CPU를 잠시 사용. 다른 창(C)의 load1 상승과 겹쳤는지는 확인 0건
+- 이후 Docker 시험(`ProductSearchRelevanceIntegrationTest`)은 창 B-3a의 잠금 안에서만 실행
+
 ### 공정 대안 비교의 한계(사전 등록 시점)
 
 - 한 호스트의 컨테이너 2개는 별도 물리 서버가 아니다: replica와 primary가 같은 디스크, 같은 코어(cpuset 0-7)를 쓰므로 별도 서버의 CPU 추가 효과는 CFS quota 2 vCPU로 근사하고 디스크 분리 효과는 반영 0건
