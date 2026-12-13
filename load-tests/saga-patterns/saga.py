@@ -51,6 +51,7 @@ DUP = E.get('DUP', '0') == '1'            # X6: 모든 produce를 2회 전달
 CLAIM_FIRST = E.get('CLAIM_FIRST', '1') == '1'   # (a)의 Idempotency-Key를 효과 실행 전에 먼저 점유(경쟁 호출을 key 행 잠금으로 직렬화). 0이면 SELECT 후 효과 실행(구 (a), EXP-183 #1245의 a1)
 C_IDEMPOTENT = E.get('C_IDEMPOTENT', '0') == '1'   # (c2) choreography 소비자에 inbox 를 둔다(#1259). 0이면 (c)는 EXP-183과 같이 inbox 없음
 NOTIFY_KEY = E.get('NOTIFY_KEY', '0') == '1'       # (c2) notify 효과에 자연 키 (saga, 단계)를 둔다. 0이면 호출마다 효과가 생긴다(EXP-183과 같음)
+MERGE_PAYLED = E.get('MERGE_PAYLED', '0') == '1'   # (am) payment 와 ledger 를 한 서비스·한 database 로 합쳐 capture 와 원장 기록을 로컬 ACID 한 transaction 으로 처리(#1259, 경계 비교). 0이면 EXP-183과 같음
 ARRIVAL = E.get('ARRIVAL', 'fixed')                # fixed: 등간격(EXP-183과 같음). poisson: 지수 분포 도착 간격(open 모델, #1259)
 ARRIVAL_TICK_S = float(E.get('ARRIVAL_TICK_S', '0.05'))   # 부하 생성기 반복 주기(commit 묶음 단위)
 ARRIVAL_SEED = int(E.get('ARRIVAL_SEED', '192'))
@@ -223,6 +224,17 @@ STEPS = {
     ('location', 'reserve'): step_reserve, ('location', 'release'): step_release,
     ('payment', 'capture'): step_capture, ('ledger', 'post'): step_ledger, ('notify', 'notify'): step_notify,
 }
+if MERGE_PAYLED:
+    _capture_only = STEPS[('payment', 'capture')]
+
+    def step_capture_and_ledger(conn, saga):
+        """(am) capture 결과가 CAPTURED 이면 같은 database, 같은 transaction 에서 원장 항목까지 기록한다. 둘 사이에 중간 상태가 없다."""
+        result, new = _capture_only(conn, saga)
+        if result == 'CAPTURED':
+            step_ledger(conn, saga)
+        return result, new
+
+    STEPS[('payment', 'capture')] = step_capture_and_ledger
 # ---- trace(증거 run 전용): saga id에서 trace id를 정해 process가 달라도 한 trace로 묶는다 ---------------------------
 
 _spans = collections.deque()
@@ -688,10 +700,10 @@ def run_db_orchestrator():
                 crash('X1')                       # 상태 commit 뒤, 다음 호출 전
             elif state == 'RESERVED':
                 result = call(local, 'payment', 'capture', saga)
-                nxt = 'DECLINED' if result == 'DECLINED' else 'CAPTURED'
+                nxt = 'DECLINED' if result == 'DECLINED' else ('LEDGERED' if MERGE_PAYLED else 'CAPTURED')
                 persist(conn, saga, 'RESERVED', nxt)
                 state = nxt
-                if nxt == 'CAPTURED':
+                if nxt != 'DECLINED':
                     crash('X4')                   # capture 기록 뒤, ledger 호출 전
             elif state == 'CAPTURED':
                 call(local, 'ledger', 'post', saga)

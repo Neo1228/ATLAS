@@ -47,9 +47,10 @@ base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)      # analyze, pct, scenario_env 를 그대로 재사용(EXP-183과 같은 판정 규칙)
 
 ALL = {
-    'a': ['base', 'burst', 'X3', 'X9'],
+    'a': ['base', 'burst', 'X3', 'X4', 'X5', 'X9'],
     'c': ['base', 'burst', 'X3', 'X6', 'X7', 'X7r', 'X9', 'X8b', 'X11'],
     'd': ['base', 'burst', 'X3', 'X6', 'X7', 'X7r', 'X9', 'X8b', 'X11'],
+    'am': ['base', 'X3', 'X4', 'X5'],     # (a) 에서 payment 와 ledger 를 한 서비스·한 database 로 합친 변형(#1259 경계 비교)
     'c2': ['base', 'burst', 'X3', 'X6', 'X7', 'X7r', 'X9', 'X8b', 'X11'],
     'c0': ['base', 'X6', 'X7', 'X7r'],
     'd0': ['base', 'X6', 'X7', 'X7r'],
@@ -117,8 +118,14 @@ def scenario_env(pattern, scenario):
     env = dict(KEY_MODE='rand' if pattern.endswith('0') else 'saga')
     if pattern == 'c2':
         env.update(C_IDEMPOTENT='1', NOTIFY_KEY='1')
+    if pattern == 'am':
+        env['MERGE_PAYLED'] = '1'
     if scenario == 'X3':
         env.update(CRASH_ROLE='payment', CRASH_POINT='X3')
+    elif scenario == 'X4':
+        env.update(CRASH_ROLE='orch', CRASH_POINT='X4')      # (a): 오케스트레이터가 payment 단계를 저장한 뒤 다음 호출 전
+    elif scenario == 'X5':
+        env.update(CRASH_ROLE='orch', CRASH_POINT='X5')      # (a): 마지막 단계 성공 뒤 종료 표시 전
     elif scenario == 'X6':
         env['DUP'] = '1'
     elif scenario == 'X7':
@@ -322,7 +329,10 @@ def extend(data):
                 and e.get('ledger', 0) == 0 and e.get('notify', 0) == 0):
             comp_bad += 1
     stock_delta = (data.get('stock_start', 0) - data['stock']) if data.get('stock') is not None else None
-    return {'compensated': len(compensated), 'completed_state': len(completed), 'comp_bad': comp_bad,
+    totals = collections.Counter()
+    for e in effects.values():
+        totals.update(e)
+    return {'effects_total': dict(totals), 'compensated': len(compensated), 'completed_state': len(completed), 'comp_bad': comp_bad,
             'stock_leak': (stock_delta - len(completed)) if stock_delta is not None else None}
 
 
@@ -422,7 +432,7 @@ def cmd_summary(args):
     groups = collections.defaultdict(list)
     for r in runs:
         groups[(r['pattern'], r['scenario'])].append(r)
-    order = {s: i for i, s in enumerate(['base', 'burst', 'X3', 'X6', 'X7', 'X7r', 'X9', 'X8b', 'X11', 'sat', 'rho', 'abs'])}
+    order = {s: i for i, s in enumerate(['base', 'burst', 'X3', 'X6', 'X7', 'X7r', 'X9', 'X8b', 'X11', 'sat', 'rho', 'abs', 'X4', 'X5'])}
     print('| 패턴 | 시나리오 | run(오염) | stuck | 불일치 | 중복 효과 saga | 초과 효과 합 | 보상 saga(불량) | 재고 누수 | T_conv p50 중앙값 | T_conv p95 최대 | 지연 p50 / p95 중앙값 | load1 시작(VM/host) 최대 |')
     print('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
     for (p, s), rs in sorted(groups.items(), key=lambda kv: (order[kv[0][1]], kv[0][0])):
@@ -495,6 +505,19 @@ def cmd_report(args):
                       f"{'/'.join(str(r.get('stock_leak')) for r in rs)} | {'/'.join(str(r.get('dup_skipped')) for r in rs)} | "
                       f"{'/'.join(str(r.get('inprogress_redo', '-')) for r in rs)} | {'/'.join(fmt(r.get('conv_p95'), 2) for r in rs)} | "
                       f"{'/'.join(fmt(r['lat_p95'], 2) for r in rs)} | {sum('THROTTLED' in (r.get('throttle') or '') for r in rs)} |")
+    print('\n### 경계 비교: (a) payment, ledger 분리 database 대 (am) 같은 database 한 transaction\n')
+    print('| 패턴 | 시나리오 | run | stuck | 불일치 | 중복 효과 saga | T_conv p50 s(run별) | T_conv p95 s(run별) | statement/saga(run별) | transaction/saga(run별) | 재시도 `retry`(run별) | `release` 효과/saga(run별) | THROTTLED |')
+    print('|---|---|---:|---|---|---|---|---|---|---|---|---|---|')
+    for scen in ('base', 'X3', 'X4', 'X5'):
+        for p in ('a', 'am'):
+            rs = cell(p, scen)
+            if rs:
+                print(f"| ({p}) | {scen} | {len(rs)} | {'/'.join(str(r['stuck']) for r in rs)} | {'/'.join(str(r['inconsistent']) for r in rs)} | "
+                      f"{'/'.join(str(r['dup_sagas']) for r in rs)} | {'/'.join(fmt(r.get('conv_p50'), 2) for r in rs)} | "
+                      f"{'/'.join(fmt(r.get('conv_p95'), 2) for r in rs)} | {'/'.join(fmt(r.get('stmt_per_saga'), 1) for r in rs)} | "
+                      f"{'/'.join(fmt(r.get('tx_per_saga'), 2) for r in rs)} | {'/'.join(str(r.get('retry')) for r in rs)} | "
+                      f"{'/'.join(fmt((r.get('effects_total') or {}).get('release', 0) / max(r['created'], 1), 4) for r in rs)} | "
+                      f"{sum('THROTTLED' in (r.get('throttle') or '') for r in rs)} |")
     print()
     for scen in ('X3', 'X9'):
         ref = [r['conv_p95'] for r in cell('a', scen) if r['conv_p95'] is not None]

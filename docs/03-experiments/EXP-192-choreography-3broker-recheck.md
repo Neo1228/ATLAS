@@ -583,6 +583,20 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 - 열람 0건: Garcia-Molina와 Salem 1987 본문(초록만), AWS saga-orchestration 규범 문서의 해당 문장 확인은 이 절에서 수행 0건
 - 한계: 공식 문서의 in-progress 규칙은 "reconcile stale records"를 요구하지만 이 하네스는 stale 판정 시간 규칙 없이 "in-progress가 남아 있으면 단계를 다시 실행"(provider는 Request-Id로 재생, 로컬 효과는 자연 키)으로 단순화
 
+### 토폴로지(서비스, 서버, database 배치)
+
+| 구성 | EXP-183 하네스 | 이 하네스(EXP-192, #1259) | ATLAS 운영 코드(참고) |
+|---|---|---|---|
+| 서비스 process 실행 환경 | Python process 5개를 runner 컨테이너 1개에 모음 | Python 컨테이너 10개(orch 1, client 1, location, payment, ledger, notify 각 2 instance), JVM 0개 | JVM 1개(`atlas-application`), `atlas-inventory-location`을 켜면 JVM 2개(기본은 꺼짐) |
+| PostgreSQL 인스턴스 | 2(오케스트레이터 1, 단계 서비스 4 database 공유 1) | 5(`pg-orch`, `pg-loc`, `pg-pay`, `pg-led`, `pg-ntf`), 인스턴스마다 database 1개 | 1(`atlas` database에 order, payment, settlement, inventory 모두), location을 켜면 `atlas_inventory` 별도 database 추가 |
+| 같은 database를 쓰는 쌍 | 단계 서비스 4개는 같은 인스턴스의 다른 database라 연결과 transaction은 분리 | 0쌍(모든 서비스가 자기 인스턴스). 예외: (am) 변형에서 payment와 ledger가 `pg-pay` 하나를 씀(`pg-led`는 유휴) | order, payment, settlement, inventory가 같은 database. `applyPaymentResult`가 한 `transactions.execute`로 payment, 정산 기록, 재고 확정, 주문 PAID를 처리 |
+| 오케스트레이터 | runner 안 process | `svc-orch` 1개(패턴 a, d), 패턴 c는 order 서비스 역할로 같은 컨테이너 | `ReservationWorkflowProcessor`와 `payment_recovery_job`이 같은 application JVM 안 durable workflow |
+| 부하 생성기 | 서비스와 같은 컨테이너 | `svc-client`(cpuset 8-9) | k6 등 외부 |
+| Kafka | broker 1대 | broker 3대 | 이벤트 로그 relay용 3 broker(ADR-0143) |
+
+- 서비스 사이 FK와 transaction 공유는 이 하네스에서 (am) 외 0건
+- 서비스 JVM 수는 하네스가 Python이라 0, 운영 코드의 JVM 수는 위 표의 코드 경계(`RemoteLocationClient`는 기본 꺼짐)를 읽은 값, 이 실험의 실행 0건
+
 ### 변형 (c2)와 하네스 변경
 
 | 항목 | (c) | (c2) |
@@ -603,14 +617,15 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 
 | 단계 | 셀 | run 수 | 목적 |
 |---|---|---:|---|
-| S1 포화 처리율 `sat` | (a), (c), (c2), (d) 각 1(맨 앞), 같은 창 끝 또는 다음 창에서 각 1(재현성) | 4 + 4 | 800 saga/s를 8 s 주입해 대기열을 비우지 않은 상태의 처리율 μ를 잼. μ = 완료 시각 10~90 분위 구간의 처리율, `sat_valid` = 그 구간의 모든 완료 시점에 도착한 수 − 완료한 수가 0 초과 |
+| S1 포화 처리율 `sat` | (a), (c), (c2), (d) 각 1(맨 앞), D-6에서 (a), (c2) 각 1(재현성) | 4 + 2 | 800 saga/s를 8 s 주입해 대기열을 비우지 않은 상태의 처리율 μ를 잼. μ = 완료 시각 10~90 분위 구간의 처리율, `sat_valid` = 그 구간의 모든 완료 시점에 도착한 수 − 완료한 수가 0 초과 |
 | S2 같은 ρ burst `rho` | (a), (c), (c2), (d) 각 3 | 12 | Poisson 도착 λ = 0.5 × 앞 S1의 μ(앞 run 값, 재현성 run 제외), 60 s, 수렴 대기 180 s |
 | S3 (d) X3 잔여 | (d) X3 | 3 | 교정 환경 누적 6(앞 절 3 + 3) |
 | S4 c2 불변식 | (c2) X6, X7r, X3, X9 각 4 | 16 | 팔당 n=4 |
 | S5 대조와 기준 | (c) X6, X7r 각 2, (a) X3, X9 각 2 | 8 | (c)의 중복 기제가 이 환경에서 재현되는지(대조), (a)의 T_conv 기준 |
-| 합 | | 43 | |
+| S6 경계 비교 | (a) 대 (am) X4, X5 각 3, base 각 2 | 16 | payment와 ledger 사이의 경계가 분리 database일 때와 같은 database 한 transaction일 때의 재시도와 복구 비용 |
+| 합 | | 61 | |
 
-- 창: D-5(S1 앞 4, S2, S3, 약 37분), D-6(S4, S5, S1 재현성 4, 약 33분). 각 창은 `acquire d192 50`으로 창 전체를 한 번에 잡고, 창마다 스택 `down`과 release
+- 창: D-5(S1 앞 4, S2, S3, S5의 (a) X3, X9, 약 39분), D-6(S4, S5의 (c) 대조, S6, S1 재현성 2, 약 39분). 각 창은 `acquire d192 55`로 창 전체를 한 번에 잡고, 창마다 스택 `down`과 release
 - 순번: 호스트 잠금 순번 D → B → C → A 중 D. 다른 에이전트가 먼저 잡고 있으면 그 release 뒤에 acquire
 - 생략(범위 밖 결정): 같은 절대 도착률의 Poisson 비교(`abs` 시나리오는 구현만, 실행 0건), (c2) X7, X8b, X11, burst 300/s. 재검토 조건은 같은 ρ 비교에서 (a)와 (c2)의 μ 차이가 2배 이상이라 절대 부하 차이가 결론을 가를 때
 - 게이트: `run-gate.sh pre/warmup/start/end`와 `--strict-gate --gate-wait 120`. DIRTY 또는 DISCARD는 폐기 후 같은 셀 재시도(최대 3회)
@@ -626,6 +641,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | Q5 | 규칙 2(대안의 `T_conv` p95가 (a)보다 50% 이상 짧고 위반 0)는 Q1, Q3, Q4가 모두 ✓일 때만 성립 | 하나라도 ✗면 불성립. 성립하면 ADR-0163 결정 4를 개정 후보로 올리고 ADR-0170 결정 1과 D-224를 수정, 단 ADR-0163 결정 2(C1 필요 조건)가 payment, ledger 서비스 분리를 막으므로 개정 확정이 아니라 후보 상향이며 확정 조건은 C1 트리거 충족. 불성립이면 결정 4 유지, ADR-0170과 D-224는 이 재이행의 수치만 갱신 |
 | Q6 | (d) X3 stuck 0 | 교정 환경 누적 6 run 모두 stuck 0이면 R1 "재현 0건"을 6 run으로 갱신(상한 정확식 1 − 0.05^(1/6) = 39.3%). 1 run이라도 stuck이면 그 run의 `drain_s`, 시작 조건을 기록하고 R1을 `✗` |
 | Q7 | μ 재현성 | 같은 패턴의 앞과 뒤 μ가 20% 이내면 "재현", 넘으면 λ는 앞 값 그대로 두고 비교 결과에 μ 변동을 병기(규칙 밖 판단) |
+| Q8 | 어느 경계를 분리하면 saga 보상이 필요해지는가 | 판정 입력은 (a)와 (am)의 X4, X5(각 3 run)와 모든 run의 `release` 효과 수. (1) 불변식(stuck, 불일치, 중복) 0이면 두 변형 모두 복구, (2) `T_conv` p95와 statement, transaction, 재시도 횟수의 차이는 run별 값으로 표기(두 변형의 p95 범위가 겹치면 "차이 0건", A/A 하한은 같은 창의 워밍업 값), (3) 보상(`release`)이 일어나는 경계는 capture 거절(5%)이 reserve 이후에 오는 location와 payment 사이이며, ledger 경계는 capture 이후에 거절이 없어 보상 호출 0건인지 `release` 효과 수와 단계별 효과로 확인. 이 규칙은 숫자를 표기하는 것이며 ✓ 또는 ✗ 판정 대상이 아님 |
 
 - 판정을 바꾸는 입력은 게이트 CLEAN run만. THROTTLED 표기 run은 꼬리 지연을 quota 효과로 분리해 표기
 - 이 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 표기
