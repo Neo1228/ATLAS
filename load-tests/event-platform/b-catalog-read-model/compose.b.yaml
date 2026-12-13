@@ -14,6 +14,7 @@
 #   기본(profile 없음)    postgres, application, Kafka 3대             메모리 6,304 MiB(60%), cpus 5.0   = 후보 A(현행)
 #   --profile cand-b      + search-postgres, indexer-pg                메모리 9,312 MiB(88%), cpus 7.75  = 후보 B
 #   --profile cand-c      + opensearch, indexer-os                     메모리 10,336 MiB(98%), cpus 7.75 = 후보 C
+#                         + search-os(#1261, 후보 C 위에 더하는 검색 전용 JVM)  메모리 11,104 MiB(105%, 예산 초과는 EXP-190 "규칙 밖 판단"), CFS quota 합 6.25
 # 후보 전환은 rerun-lib.sh 의 cand_up/cand_down(저장소 볼륨은 유지). JVM 한도 = 힙 x 1.6 + 128 MiB 를 32 MiB 단위로 올림.
 #
 # #1259 공정 대안(variants-lib.sh): 같은 application 컨테이너를 환경 변수만 바꿔 다시 만든다(EV_SRP_*, EV_SQL_S1).
@@ -186,6 +187,26 @@ services:
       ATLAS_CATALOG_SEARCH_READ_MODEL_OPENSEARCH_URL: http://opensearch:9200
     ports:
       - "127.0.0.1:${EV_INDEXER_OS_PORT:-28102}:8080"
+
+  # #1261: 검색 전용 JVM. 같은 이미지에 search-only=true 만 켜서 Kafka consumer 와 재색인 트리거 없이 검색 API 만 받는다. 색인은 indexer-os 가 맡고
+  # 둘 다 같은 OpenSearch 를 가리킨다(쓰기 API 를 연 application 과도 다른 프로세스다). 후보 C 의 profile 에 속해 cand_up 이 올리지 않고
+  # split-lib.sh 의 search_up 이 올린다. 힙 384 MiB, 한도 768m(= 384 x 1.6 + 128 = 742 을 32 MiB 단위로 올림).
+  search-os:
+    <<: *indexer
+    profiles: ["cand-c"]
+    mem_limit: ${EV_SEARCH_MEM:-768m}
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka-init: {condition: service_completed_successfully}
+      opensearch: {condition: service_healthy}
+    environment:
+      <<: *indexer-env
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx384m
+      ATLAS_CATALOG_SEARCH_READ_MODEL_SEARCH_ONLY: "true"
+      ATLAS_CATALOG_SEARCH_READ_MODEL_STORE: opensearch
+      ATLAS_CATALOG_SEARCH_READ_MODEL_OPENSEARCH_URL: http://opensearch:9200
+    ports:
+      - "127.0.0.1:${EV_SEARCH_OS_PORT:-28103}:8080"
 
   # A-R: PostgreSQL streaming replica(hot standby). 쓰기 DB 와 같은 서버 크기(2 vCPU, 2 GiB, shared_buffers 512MB).
   # 데이터는 postgres-replica-init 가 pg_basebackup -R(standby.signal, primary_conninfo)로 만들고, 복제 슬롯 evb_replica 로 WAL 을 붙잡아
