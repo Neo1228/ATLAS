@@ -596,6 +596,72 @@
 | C100 연속 3회 | 충족 | ADR-0168 결정 5의 첫 재검토 조건 충족, 나머지 조건은 유지 |
 | H6, REL | 실행 0건 | 범위 밖 결정 유지 |
 
+## 재이행 2차(broker quota 제거, #1255)
+
+1차 재이행의 모든 run이 THROTTLED였고 최상위는 Kafka broker(CFS quota `cpus 0.75`, 비율 0.15~0.17)였다. 통합 브랜치에서 broker quota를 빼고 cpuset 0-7만 남겨(`compose.kafka.yaml`) 판정 셀만 다시 실행. 1차 값은 지우지 않고 아래 표에서 비교
+
+### 범위와 근거
+
+- 재실행: C100 후보 C 연속 3회, burst C 1회(한 창에서 스택 기동, 시드 300,120건, 후보 C 스캔, 핫셋, C100, burst 순서)
+- 재실행 0건: 후보 B, A의 C100과 burst. 1차 값이 오류율 0.50~0.74(burst B 0.677, burst A 0.5554)이고 최상위 throttle 컨테이너가 broker 아닌 `search-postgres`(비율 0.29~0.35)와 `postgres`(0.42~0.44)로 SQL 병목이 지배하는 구성이라 broker quota 제거의 영향이 작다는 추정(검증 run 0건)
+- 오버레이(`compose.b.yaml`)의 다른 quota는 유지: `postgres`, `search-postgres`, `opensearch` cpus 2는 세 저장소 서버 크기 통일 조건(2 vCPU), `application`, indexer cpus 0.75는 출하 설정이라 변경 0건. 이번 run에서 THROTTLED 상위는 C100 1회차 `application`(비율 0.062)과 burst C `opensearch`(비율 0.257, 623/794 기간)로 모두 후보 서버 크기 한도 자체의 포화. 이를 풀면 후보 서버 크기가 통일 조건에서 벗어나므로 풀지 않고 해석 한계로 기록
+- 이미지 `atlas-application:ev-b8e6fcf9245a`(1차와 동일, 이후 커밋의 변경은 load-tests와 docs뿐), 잠금 tag와 스택 라벨 `evb`, 호스트 load1은 기록만, 스택 기동 전 기준선 4.01, `guard` 0, 유휴 CPU 합 7.6~18.1%, 폐기 run 0건
+- 시작 load1: c100-1 호스트 11.65(VM 2.51)로 이슈의 8 미만 기준 초과, 교정 게이트는 기록만이라 폐기 0건. c100-1은 쓰기 오류 23건, 쓰기 p99 1,394.3 ms(호스트 쪽 부하가 SUT 쪽 쓰기 경로에도 영향을 준 것으로 추정, 검증 0건)
+
+### C100. 후보 C 100건/s p95 연속 3회
+
+| run | 시작 load1 호스트/VM | 검색 p50 / p95 ms | 오류율 | dropped | 쓰기 p95 ms | THROTTLED 비율(상위) |
+|---|---|---:|---:|---:|---:|---|
+| c100-1 | 11.65 / 2.51 | 5.4 / 18.3 | 0 | 0 | 52.9 | 0.062(`application`) |
+| c100-2 | 7.68 / 3.17 | 5.3 / 25.0 | 0 | 0 | 10.8 | 0.028(`opensearch`) |
+| c100-3 | 7.76 / 2.39 | 4.9 / 15.2 | 0 | 0 | 14.2 | 0.027(`application`) |
+
+- 판정: 사전 등록 규칙 충족 유지(3회 모두 p95 100 ms 이하, 오류율 0, dropped 0). 통계 해석은 1차와 같이 p95 초과 확률의 95% 상한 63.2%와 양립
+- 1차(18.8, 15.9, 14.8 ms)와 비교: p95는 18.3, 25.0, 15.2 ms로 같은 자릿수, 범위 안 차이이고 THROTTLED 비율은 0.152~0.164에서 0.027~0.062로 하락(c100-2, c100-3은 사전 등록 임계 0.05 미만 `THROTTLE_OK`). p95가 broker quota 제거 뒤에도 줄지 않은 점은 C100 부하(100건/s)의 병목이 broker가 아니었다는 추정과 일치하고, 이 구간에서는 quota가 지연의 요인이 아니었음을 시사. 쓰기 p95는 7.4~9.0 ms에서 10.8~52.9 ms로 올랐고 이 차이는 c100-1의 시작 시점 호스트 load1 11.65와 겹치며 원인 분리 run 0건
+- W: outbox 6,947행(미발행 0), relay 발행 6,947, topic 6,947, indexer 반영 6,895, 무시 52, 정합 어긋남 0
+
+![exp190-r1255-b3-c100-search-p95](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/b3-c100-search-p95.png)
+
+- Grafana 검색 p95 패널(후보 C `indexer-os`, 2차 창), 범위 epoch ms 1797121133472~1797121303383, 두 번의 봉우리(39 ms, 38 ms)는 run 시작 직후이고 서버 측 p95는 12~39 ms
+- sha256 1b477fc148b7220e521846c98fe368ca3e564eaaea5641c3bece10e8acccb174
+
+### BURST C 1회
+
+| 비교 | 시작 load1 호스트/VM | 처리율 rps | 검색 p50 / p95 ms | 오류율 | dropped | 쓰기 p95 ms | lag 0까지 | lag 최대 | 정합 어긋남 | THROTTLED 비율(상위) |
+|---|---|---:|---:|---:|---:|---:|---|---|---:|---|
+| 1차 | 7.08 / 3.18 | 207.7 | 4,274.2 / 5,623.4 | 0 | 77,130 | 34.0 | 3.2초 | 101건 | 0 | 0.390(`opensearch`) |
+| 2차 | 6.85 / 2.00 | 278.7 | 3,261.3 / 3,872.1 | 0 | 72,965 | 28.4 | 1.2초 | 32건 | 0 | 0.257(`opensearch`) |
+
+- 판정: H2 ✗ 유지(p95 3,872.1 ms, 처리율 목표 1,500건/s의 18.6%, dropped 1% 초과). H5 ✓ 유지(lag 0까지 1.2초, 어긋남 0). 후보당 1회라 존재 확인
+- 1차 대비: p95는 5,623.4에서 3,872.1 ms로 31% 하락, 처리율은 207.7에서 278.7건/s로 34% 상승. 방향은 broker quota 제거와 일치하지만 1회씩이고 1차는 이 창과 다른 스택 상태(후보 B 사용 뒤)에서 돌아 효과 크기는 확정 불가. ✗ 판정은 불변이고 남은 병목은 `opensearch` cpus 2의 throttle(비율 0.257)
+
+### 색인 lag p99의 30초 상한
+
+- 원인 확인: `ProductChangeEventConsumer`의 `catalog.search.index.lag` 타이머는 `publishPercentileHistogram()`만 설정한 Micrometer 기본 버킷이고, 실행 중인 Prometheus의 `catalog_search_index_lag_seconds_bucket`은 `le` 0.001에서 30.0까지 유한 버킷 68개와 `+Inf`. `histogram_quantile`은 분위수가 `+Inf` 버킷에 들어가면 가장 높은 유한 경계인 30을 돌려주므로 1차의 "p99 = 30초"는 lag이 30초 초과인 이벤트가 전체의 1% 이상이라는 뜻이고 실제 p99 값이 아님
+- 1차 30초의 가능한 원인(추정, 검증 0건): 1차 burst C 직전 `cand_up c`가 후보 C를 막 올려 멈춰 있던 동안 쌓인 backlog 이벤트(변경 시각이 오래된)를 150초 질의 창 안에서 처리
+- 2차 보완: (a) 후보 C가 막 올라온 상태가 아니라 스캔과 C100 3회 뒤의 연속 가동 구간에서 돌려 backlog 영향을 제거, (b) 150초 창의 누적 버킷에서 분위수가 속한 버킷 경계를 확인. burst C 창의 이벤트 12,290건 중 0.447 s 이하 99.29%, 0.536 s 이하 99.94%, 0.716 s 이하 100%(30초 초과 0건). `histogram_quantile` p99 0.44 s, 종단 시각 지표 `RECOVERY`(burst 종료부터 lag 0까지) 1.2초, `LAGMAX` 32건과 일치
+- 판정 연결: H3(색인 lag p99 5초 이하)는 후보 C에서 이 run 기준 성립(p99 0.44 s), 후보 B는 이 2차에서 재실행 0건이라 1차 값(burst 중 B 30초 상한) 유지. 하네스에는 `increase(..._bucket[150s])`의 `le`별 값을 출력하는 질의가 없어 이번엔 Prometheus 질의를 직접 사용(재현: `sum by (le) (increase(catalog_search_index_lag_seconds_bucket{job="indexer-os"}[200s]))`)
+
+![exp190-r1255-b3-burst-c-search-p95](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/b3-burst-C-search-p95.png)
+
+- Grafana 검색 p95 패널(후보 C burst, 2차 창), 범위 epoch ms 1797121308439~1797121400237, 서버 측 p95가 부하 시작 뒤 약 1.07 s로 오른 뒤 0.67 s까지 내려옴(k6 p95 3,872.1 ms와 계측 위치가 달라 값이 다름)
+- sha256 99df179ed6f59db23bb99f9435289feb14ea996d5bfd92474586c5d4d17b254a
+
+![exp190-r1255-b3-burst-c-lag-p99](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/b3-burst-C-lag-p99.png)
+
+- Grafana 색인 lag p99 패널(후보 C burst, 2차 창), 범위 epoch ms 1797121308439~1797121400237, p99 0.34~0.57 s로 30초 상한 미도달
+- sha256 bec1bf97426685f6d24a07658410c4b1d870e720e98f414c097deed959f90962
+
+### 재이행 2차 판정 요약
+
+| 가설 | 2차 판정 | 비고 |
+|---|---|---|
+| C100 연속 3회 | 충족 유지 | p95 18.3, 25.0, 15.2 ms, 오류 0, dropped 0 |
+| H2 burst C | ✗ 유지 | p95 3,872.1 ms |
+| H5 burst C | ✓ 유지 | lag 0까지 1.2초, 어긋남 0 |
+| H3 lag p99 | C 성립(0.44 s) | 1차 30초는 히스토그램 최상위 버킷 한계, 후보 B 재측정 0건 |
+| 후보 B, A | 1차 유지 | 2차 재실행 0건(위 근거) |
+
 ## 주장 표
 
 | 주장 | 증거 | 확신도 |
