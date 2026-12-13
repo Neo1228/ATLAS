@@ -1,7 +1,7 @@
 # EXP-191: 알림·감사 consumer group과 inbox
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `알림 200건/s + 감사 300건/s(peak, 60초), 3배 burst 60초`, VU `없음(SQL 생성기, consumer thread 3~12)`, S/P `S2/P2`
-- 상태: ✗ 기각(Kafka consumer group의 기본 경로 승격); 사전 등록은 commit `07a9e6b7`에서 고정했고 판정 규칙은 이후 변경 0건; 코드는 옵트인(기본 꺼짐)으로 유지; 이슈 #1255 clean 창 재측정에서 H2만 ✗ → ✓ 결정(가정), 나머지 ✗ 유지; 이슈 #1257 재이행 3차(같은 도착률 DB worker baseline, thread 3·6·12 saturate)에서 승격 재논의 조건 불충족, 산식 선형성 ✗(2차 ✓ 정정)
+- 상태: ✗ 기각(Kafka consumer group의 기본 경로 승격); 사전 등록은 commit `07a9e6b7`에서 고정했고 판정 규칙은 이후 변경 0건; 코드는 옵트인(기본 꺼짐)으로 유지; 이슈 #1255 clean 창 재측정에서 H2만 ✗ → ✓ 결정(가정), 나머지 ✗ 유지; 이슈 #1257 재이행 3차(같은 도착률 DB worker baseline, thread 3, 6, 12 saturate)에서 승격 재논의 조건 불충족, 산식 선형성 ✗(2차 ✓ 정정)
 - 날짜: 2026-12-11
 - 관련 문서
   - 이슈 [#1252](https://github.com/Neo1228/ATLAS/issues/1252), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
@@ -559,7 +559,7 @@
 ### 규칙 밖 판단과 해석 한계
 
 - CPU 비교의 비대칭: Kafka 경로는 감사 100건/s도 relay와 consumer로 처리하나 DB worker 경로는 감사 소비 0건. 감사 비용을 분리한 run이 0건이라 H9′-c의 Kafka 값 11.3 core-초 중 감사 몫은 분리 불가(record 처리 시간 패널 기준 감사 2~3 ms 대 알림 15~21 ms)
-- 워밍업 차이: DB worker baseline의 JVM CPU가 run마다 0.60, 0.48, 0.32 core로 내려가 JIT 안정 전 값이 섞인 구조. Kafka peak는 JVM 재기동 약 3분 뒤 1 run. 가장 낮은 baseline-3(2.55)와 비교해도 Kafka는 4.4배
+- 워밍업 차이: DB worker baseline의 JVM CPU가 run마다 0.60, 0.48, 0.32 core로 내려가 JIT 안정 전 값이 섞인 구조이고 Kafka peak는 JVM 재기동 약 3분 뒤 1 run, 가장 낮은 baseline-3(2.55)와 비교해도 Kafka는 4.4배
 - broker CPU: DB worker 경로에서도 broker 3대가 유휴 상태로 합 2.94~3.15 core 사용(cgroup 증가분), Kafka peak는 3.66 core. DB worker 경로에서는 broker 자체가 불필요하나 H9′-c의 JVM 합 규칙에서 제외
 - 같은 도착률 비교는 도착 간격이 등간격이라 p99가 하한 쪽, Kafka 쪽은 같은 창 n=1과 다른 창 인용 3 run이라 창 효과 분리 run 0건
 - 재 run의 μ가 첫 run과 최대 19%(thread 12: 455 대 370) 다름. 선형성 ✗ 판정은 첫 run과 평균 모두 같은 방향
@@ -592,7 +592,7 @@
 
 ## 판정
 
-- ✗ Kafka consumer group의 기본 경로 승격 기각 유지(재이행 3차 갱신): 같은 도착률(알림 130건/s + 감사 100건/s)에서 DB worker baseline 3 run은 p99 0.14~0.16초, Kafka peak는 0.38초로 둘 다 SLO 가정(10초 이하)을 충족해 지연 동등, JVM CPU 합은 알림 1,000건당 Kafka 11.3 대 DB worker 2.6~4.8 core-초로 Kafka가 높고 probe p99도 79.3 ms 대 15.6~49.6 ms로 높아 Kafka 경로의 우위 근거 0건, ADR-0169 재검토 조건 중 산식 처리량 80% 이상은 thread 3·6·12 같은 창 3점에서 효율 0.74, 0.53(2차 101%는 한 점 우연)이라 불충족으로 정정, 승격 재논의 조건 불충족, 승격 실행 0건
+- ✗ Kafka consumer group의 기본 경로 승격 기각 유지(재이행 3차 갱신): 같은 도착률(알림 130건/s + 감사 100건/s)에서 DB worker baseline 3 run은 p99 0.14~0.16초, Kafka peak는 0.38초로 둘 다 SLO 가정(10초 이하)을 충족해 지연 동등, JVM CPU 합은 알림 1,000건당 Kafka 11.3 대 DB worker 2.6~4.8 core-초로 Kafka가 높고 probe p99도 79.3 ms 대 15.6~49.6 ms로 높아 Kafka 경로의 우위 근거 0건, ADR-0169 재검토 조건 중 산식 처리량 80% 이상은 thread 3, 6, 12 같은 창 3점에서 효율 0.74, 0.53(2차 101%는 한 점 우연)이라 불충족으로 정정, 승격 재논의 조건 불충족, 승격 실행 0건
 - ✓ 결정(가정) 옵트인 구현 유지(기본 꺼짐): 중복 이벤트 효과 0건(H1, n=3), poison이 partition을 막지 않음(H7, n=2), rebalance 중 중복 0건(H2, n=3, 재이행 갱신), provider 지연과 broker 1대 중지의 누락 0건(H6 n=2, H8)
 - ✓ 결정(가정) ADR-0102 outbox 기본 경로 유지(재이행 3차 보강): DB worker(batch 500, poll 100 ms, worker thread 2)의 처리율 341건/s, 알림 130건/s에서 ρ 0.38, 재검토 조건: 알림 요청이 약 240건/s(μ_db 341건/s의 0.7배)를 넘고 DB worker 지연 p99가 10초를 넘을 때
 - ✓ 결정(가정) Kafka 경로 Tc 14 ms(재이행 3차 thread 3 처리율 213건/s에서 역산, 가정 30 ms 교체), 재검토 조건: 실제 알림 SMTP provider 응답 시간 측정
