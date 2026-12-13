@@ -875,6 +875,67 @@
 - 재검토 조건: 투영 JVM과 DB에 CFS quota를 다시 두거나, 항목 1,000만 행 또는 조회 200건/s를 넘는 부하, 또는 칸 C50(1,000만 행 + 50건/s)을 측정해 행 수 요인을 분리하려는 경우 CLEAN steady 3개 이상에서 H1(k6 p95 20 ms 이하), H2(lag p99 5 s 이하)를 다시 측정, 어느 하나라도 반증이면 `✗`
 - 한계: 환경 하나(단일 호스트, 1창과 2창 사이 호스트 load1 7.5~10.4), 1창 반증과 2창 성립의 원인 분리 0건
 
+## 재이행 4차 사전 등록 (#1261, 측정 전)
+
+이슈 [#1261](https://github.com/Neo1228/ATLAS/issues/1261)의 시나리오 A 항목. 아래 규칙은 첫 측정 run 전에 고정하고, 앞 절의 값과 합산하지 않음
+
+### 질문과 배경 (4차)
+
+- 질문: 3차 2창에서 항목 1,000만 행·조회 200건/s의 CLEAN steady 3개가 k6 p95 20 ms 이하로 통과했으나 두 요인(행 수, 조회 rate)을 동시에 올린 칸이라, 어느 요인이 지연을 움직이는지 분리 불가
+- 이번에 실행할 칸 2개(CFS quota 없는 구성, 3차 2창과 같은 구성)
+  - C50: 항목 1,000만 행, 조회 50건/s(행 수 요인 단독, 조회 rate는 가정 값)
+  - R200: 항목 200만 행, 조회 200건/s(rate 요인 단독, 행 수는 가정 값)
+- 비교 대상(같은 quota 없는 구성의 3차 2창 값, 합산 0건): Q(1,000만 행, 200건/s) steady 3개 k6 p95 잔액 3.70~5.77 ms, 30일 합계 4.85~7.46 ms, R200 1개 잔액 2.30 ms, 30일 합계 2.85 ms
+- 행 수 × 조회 rate의 2 × 2 배치: 3차 2창의 Q, R200에 이번 C50이 더해져 세 칸이 채워짐. 가정 칸(200만 행, 50건/s)의 quota 없는 값은 0건이고 quota 있는 재이행 2차 값(k6 p95 3.5~5.6 ms, 투영 JVM `cpus 1.0`)만 있어 구성이 다름
+- 데이터 보존 확인: 3차 2창이 끝날 때 `stack.sh down`이 `down -v`로 볼륨을 지움. 이 창 시작 전 `docker volume ls`에 `atlas-ev-*` 볼륨 0개, 호스트 외부 경로의 시드 사본 0개라 재사용 불가, 1,000만 행 시드를 다시 수행(3차 2창 실측 558초, 3차 1창 실측 1,021초)
+
+### 외부 근거(열람해 확인한 문장만 수록) (4차)
+
+| 출처 | 유형 | 신뢰 근거 | 확인한 문장(원문) |
+|---|---|---|---|
+| [NIST/SEMATECH e-Handbook of Statistical Methods, 5.3.3.3 Full factorial designs](https://www.itl.nist.gov/div898/handbook/pri/section3/pri333.htm)(2026-12-13 열람) | 공식 | 미국 국립표준기술연구소의 통계 방법 핸드북 | "A design with all possible high/low combinations of all the input factors is called a full factorial design in two levels.", "If there are k factors, each at 2 levels, a full factorial design has 2 k runs."(표 3.2: 요인 2개는 4 run) |
+| [NIST/SEMATECH e-Handbook, 5.3.3.3.1 Two-level full factorial designs](https://www.itl.nist.gov/div898/handbook/pri/section3/pri3331.htm)(2026-12-13 열람) | 공식 | 같은 핸드북 | "The orthogonality property is important because it eliminates correlation between the estimates of the main effects and interactions." |
+| [Wikipedia, One-factor-at-a-time method](https://en.wikipedia.org/wiki/One-factor-at-a-time_method)(2026-12-13 열람) | 사설 | 백과 2차 자료, 각주 원문 열람 0건 | "OFAT cannot estimate interactions", "OFAT requires more runs for the same precision in effect estimation" |
+| [PostgreSQL 18 문서, 자원 설정 `shared_buffers`](https://www.postgresql.org/docs/18/runtime-config-resource.html)(2026-12-13 열람) | 공식 | 프로젝트 1차 문서 | "The default is typically 128 megabytes (128MB), but might be less if your kernel settings will not support it" |
+| [dbi services 블로그, PostgreSQL Shared Buffers vs free RAM](https://www.dbi-services.com/blog/postgresql-shared-buffers-vs-free-ram)(2026-12-13 열람) | 사설 | PostgreSQL 컨설팅 업체 글, 벤치 도구(pgio)와 실행 조건 공개. 작성 시점이 수년 전이라 PostgreSQL 18과 이 워크로드에서 재현 확인 0건 | "You will never get optimal performance when the frequent read set doesn’t fit in shared buffers." |
+
+- 이 근거가 설계에 주는 것
+  - NIST: 요인 2개가 각각 2 수준이면 완전 배치는 4칸이고, 3차 2창과 이번 창으로 3칸이 생김. 칸마다 run 1~3개라 요인 효과의 통계 검정은 하지 않고 방향 표기만 함
+  - Wikipedia: 한 요인씩 바꾸는 방식(OFAT)은 상호작용을 추정하지 못한다는 한계. 이번 C50, R200은 OFAT에 해당하므로 "행 수와 rate의 상호작용"은 판정에서 제외하고 Q와의 비교에 한정해 표기
+  - PostgreSQL 문서와 dbi services 글: 투영 PostgreSQL 컨테이너는 `shared_buffers` 설정 0건(기본 128 MB 가정, 측정 때 `SHOW shared_buffers`로 확인)이고 행 수가 5배면 읽는 집합이 buffer cache를 넘을 가능성이 있다는 후보 기제. 이 글의 벤치는 다른 구성이라 이번 구성의 성립 여부는 진단 값(아래)으로 확인, 가정 0건
+- 한계: 위 출처에서 "지연 p95 20 ms" 같은 수치 기준 직접 제시 0건. 20 ms는 ADR-0167의 내부 목표(외부 근거 0건)이고 이 사전 등록의 기준 변경 0건
+
+### 측정 설계 (4차)
+
+- 구성: 3차 2창과 동일(이미지 커밋 `b8e6fcf9`, 원본 앱, 원본·투영 PostgreSQL, 투영 JVM 2대, Kafka 3 broker, `EV_A_CPUS_PROJECTION=0 EV_A_CPUS_PG=0 EV_A_CPUS_APP=0`로 `cpus`(CFS quota) 제거, `cpuset` 0-7과 부하 생성기 cpuset 8-9 유지, 메모리 한도와 힙 동일)
+- 칸 순서(규칙 밖 판단 1): C50 → R200. 3차 2창 사전 등록의 순서(R200 → Q, C50)와 반대
+  - 이유: 칸 C50은 3차 2창에서 실행 0건으로 남은 유일한 칸이라 창 시간 부족 위험이 있을 때 먼저 확보. R200은 3차 2창의 1회 값 보유
+- run 하나: 스택 기동 → 시드 → `e2e.sh enable` → 부하 워밍업(`e2e.sh warmup`, 해당 조회 rate) → 게이트(`e2e.sh gate`, 최대 3회) → 분개 100건/s + 조회 해당 rate 120초 → `endrun` → `verify`
+- 부하 워밍업 UNSTABLE 처리(규칙 밖 판단 2, 3차 사전 등록의 분기를 이번 지시로 대체): 8 윈도에서 UNSTABLE이면 상한 14 윈도로 워밍업을 한 번 더 실행하고, 그래도 UNSTABLE이면 run은 진행하되 "참고 run(판정 제외)"으로 기록, 창 폐기 0건
+- 게이트가 DIRTY이거나 `verify`가 DISCARD를 출력하면 그 run 폐기, 같은 칸 재시도 최대 3회, 계속 실패하면 그 칸 실행 0건으로 기록
+- R200 시작 조건(규칙 밖 판단 3): C50 종료와 스택 down 시점의 창 경과가 21분 이하일 때만 시작(R200이 약 13분이라 35분 안에 끝나는 한도). 초과하면 R200 실행 0건으로 기록하고 3차 2창의 R200 1개 값을 비교 기준으로만 사용
+- 진단 값(판정 입력 아님): 투영 DB의 `SHOW shared_buffers`, `pg_total_relation_size`(`settlement_projection_entry`, `settlement_projection_daily`)와 `pg_stat_database`의 `blks_hit`, `blks_read` 증가량(run 전후, 투영 DB), 시드 소요 초
+- 시간 예산: 잠금은 `acquire eva 35` 한 번(35분), 칸 C50 약 21분(기동 2.5, 시드 9.3~10 가정, 워밍업 3.5, run 3.5, 캡처 1.5), 칸 R200 약 13분(기동 2.5, 시드 2, 워밍업 3.5, run 3.5, 캡처 1.5)
+- 판정 값 정의는 1창, 2창과 동일: H1' = k6 p95(잔액, 30일 합계 각각), H2' = `atlas_settlement_projection_lag_seconds` histogram p99(run 창 앞 15초 제외, 두 JVM 합산, 스택을 내리기 전에 Prometheus에서 질의), 정합성 = `differing_lines` 0과 `drift_rows` 0
+
+### 가설과 판정 규칙(측정 전 고정) (4차)
+
+| ID | 가설 | 판정 규칙 |
+|---|---|---|
+| HC50 | 1,000만 행·조회 50건/s에서 CLEAN run의 k6 p95(잔액, 30일 합계)와 lag p99가 20 ms, 5 s 이하 | 어느 하나라도 초과하면 반증 관측 1/1 |
+| HR200 | 200만 행·조회 200건/s에서 같은 값이 20 ms, 5 s 이하 | 같은 규칙 |
+| HF | 행 수 요인(C50 대 Q)과 rate 요인(R200 대 Q)이 k6 p95를 움직임 | 칸 값이 Q 3개 steady의 [최소, 최대] 범위 밖이면 "범위 밖, 방향 표기", 안이면 "Q 범위 이내, 요인 효과 분리 불가"(규칙 밖 판단 4) |
+
+- 값은 칸마다 run 1개이고 n = 1이라 통계 검정, 신뢰구간, 0건/n 상한 표기 0건(3/n이 1을 넘어 의미 없음). 방향과 20 ms 초과 여부만 기록
+- 채택 run: 게이트 CLEAN이고 THROTTLE_OK, 워밍업이 14 윈도 안에 STABLE이거나 UNSTABLE이어도 마지막 윈도 p95가 10 ms 이하(3차 사전 등록의 분기). 14 윈도 후에도 UNSTABLE이고 마지막 윈도 p95가 10 ms 초과이면 참고 run(판정 제외)
+- 도착률 미달: k6 `dropped_iterations`가 요청 수의 0.1%를 넘으면 "도착률 미달(포화)"로 표기, p95는 그대로 적용
+- D-221, ADR-0167 변경 규칙(3차 2창 "칸 C50, R200은 판정 입력 제외"의 적용)
+  - 정합성 불변식(`differing_lines` 0, `drift_rows` 0) 위반 run이 1개라도 있으면 규칙과 무관하게 반증, `✗`로 환원
+  - 채택 run의 k6 p95 또는 lag p99 초과가 1/1이면 상태는 `✓ 결정(가정)` 유지(n = 1이라 3차 사전 등록의 "CLEAN steady 3개 이상에서 반증" 조건에 미달), 재검토 조건에 "해당 칸의 CLEAN steady 3개 이상 재측정, 이번 1/1 초과 관측"을 적고 D-221 행에도 같은 문장 반영
+  - 채택 run이 모두 20 ms, 5 s 이하이면 상태 유지, 재검토 조건의 "1,000만 행과 조회 50건/s 칸으로 행 수 요인 분리" 항목을 이번 값(n = 1)으로 갱신하고 칸 R200은 2개 값으로 갱신
+  - 칸이 실행 0건이거나 참고 run이면 상태와 재검토 조건 변경 0건, 사유만 기록
+- 한계: 단일 호스트, pgbench가 원본 PostgreSQL 컨테이너 안에서 동작해 SUT와 CPU 분리 불가, 호스트 load1은 기록만, 칸마다 스택을 새로 기동하므로 칸 간 차이에 스택 재기동과 시드 직후 상태(autovacuum, checkpoint 시점)의 혼입
+
 ## 검증 상태
 
 - 정합성 불변식: 실스택 10회 검증(판매자 1,000명 원본 대 투영 `diff`, drift 표, 이벤트 없는 항목 대조) 전부 차이 0
