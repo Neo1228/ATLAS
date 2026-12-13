@@ -1265,7 +1265,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 질문 1: 쓰기 API를 연 앱 JVM(`application`)과 다른 프로세스의 검색 전용 JVM(같은 `atlas-application` 이미지, 검색 엔드포인트만 노출)에서 검색 100건/s와 쓰기 100건/s를 동시에 보낼 때 쓰기 p95가 W0 기준 안(+10% 규칙)인가
 - 질문 2: 기준 밖이면 원인은 refresh interval, translog 설정, 워밍업 시간(JIT) 중 무엇인가. 한 칸에서 한 요인만 바꿔 분리
 - 해석 주의: 쓰기 부하의 대상 API(`PUT` 상품 변경)는 PostgreSQL과 outbox에만 쓰고 OpenSearch 접근 0건(`application` 환경에 `ATLAS_CATALOG_SEARCH_READ_MODEL_*` 설정 0건, `compose.b.yaml`)
-  - 그래서 쓰기 p95에 대한 OpenSearch 설정의 영향은 같은 호스트의 CPU와 디스크 fsync 경합을 거치는 간접 경로에 한정
+  - 그래서 OpenSearch 설정이 쓰기 p95에 주는 영향은 같은 호스트의 CPU와 디스크 fsync 경합을 거치는 간접 경로에 한정
   - 검색 전용 JVM 분리는 앱 계층의 프로세스 분리이고 OpenSearch 노드(한 노드, 복제 0)는 색인과 검색을 함께 맡는 그대로
 
 ### 외부 근거 조사(#1261)
@@ -1327,7 +1327,9 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 순서와 시간: 한 번에 `acquire evb 35`, 이미지 빌드 포함, 칸은 위 표 순서이고 남은 시간(창 길이에서 캡처 예비 150초를 뺀 값)이 칸의 필요 시간보다 짧으면 그 칸부터 실행 0건으로 기록(필요 시간: SPLIT 200초, W1 130초, REFRESH 170초, TRANSLOG 170초, LATER 230초, UNSPLIT 240초)
 - 소요 예산(과거 창 측정값으로 계산): 이미지 빌드 약 2분, 기동 2~3분, 시드 약 4분(3분 49초), 핫셋 약 0.5분, W0 약 4분, 후보 C 기동과 적재 약 2분, 검색 전용 JVM 기동과 워밍업 약 2분, 캡처와 정리 약 2.5분. run 한 번 약 52초
 - 부하: 검색 `catalog-search/mix.js` 100건/s 35초(64 라벨 질의, limit 5, `constant-arrival-rate`), 쓰기 `write.js` 100건/s 40초(핫셋 1,000건), 부하 생성기 cpuset 8-9, 쓰기 토큰은 run 직전에 선취득
-- 게이트와 폐기: `run-gate.sh`의 `pre`, `warmup`, `start`, `end`. 시작 DIRTY와 DISCARD는 폐기 후 같은 번호로 최대 3회 재시도, 계속 실패하면 실행 0건. 검색 전용 JVM의 부하 워밍업이 UNSTABLE이면 상한 14 윈도로 한 번 더 시도, 그래도 불안정하면 그 사실을 기록하고 SPLIT는 계속 진행하되 판정 제외 참고 run으로 표기
+- 게이트와 폐기: `run-gate.sh`의 `pre`, `warmup`, `start`, `end`
+  - 시작 DIRTY와 DISCARD는 폐기 후 같은 번호로 최대 3회 재시도, 계속 실패하면 실행 0건
+  - 검색 전용 JVM의 부하 워밍업이 UNSTABLE이면 상한 14 윈도로 한 번 더 시도, 그래도 불안정하면 그 사실을 기록하고 SPLIT는 계속 진행하되 판정 제외 참고 run으로 표기
 
 ### 판정 규칙(#1261)
 
@@ -1364,8 +1366,13 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 
 ### 증거 계획
 
-- Grafana(`atlas-b-catalog-read-model`): 검색 p95(패널 1, `search-os` job), 색인 lag p99(패널 3), 쓰기 API p95(패널 7, 칸 전체 구간). 대시보드 적재와 렌더러 응답을 부하 시작 전에 확인하고, 절대 epoch ms 범위를 `marks.tsv`의 run 경계에 맞추며, 스택을 내리기 전(Prometheus 볼륨 삭제 전)에 캡처. OpenSearch 기동 중 렌더는 OOMKilled 이력(#1255)이 있어 OpenSearch 계열을 멈춘 뒤 캡처
-- flamegraph: LATER 1회차에 `application`(쓰기 API JVM) PID 1에 async-profiler(cpu, 스레드별) 36초 부착. 질문은 "쓰기 p95의 CPU가 요청 경로인가 컴파일러 스레드와 GC인가". 판정 칸이 아니라서 판정 입력 아님
+- Grafana(`atlas-b-catalog-read-model`): 검색 p95(패널 1, `search-os` job), 색인 lag p99(패널 3), 쓰기 API p95(패널 7, 칸 전체 구간)
+  - 대시보드 적재와 렌더러 응답을 부하 시작 전에 확인하고, 절대 epoch ms 범위를 `marks.tsv`의 run 경계에 맞춤
+  - 스택을 내리기 전(Prometheus 볼륨 삭제 전)에 캡처
+  - OpenSearch 기동 중 렌더는 OOMKilled 이력(#1255)이 있어 OpenSearch 계열을 멈춘 뒤 캡처
+- flamegraph: LATER 1회차에 `application`(쓰기 API JVM) PID 1에 async-profiler(cpu, 스레드별) 36초 부착
+  - 질문: 쓰기 p95의 CPU 시간이 요청 경로인가 컴파일러 스레드와 GC인가
+  - 판정 칸이 아니라서 판정 입력 아님
 - pev2: 대상 0건(쓰기 API와 검색 전용 JVM의 검색이 PostgreSQL 실행 계획 문제가 아님)
 
 ### 한계(사전 등록 시점)
