@@ -815,7 +815,7 @@
 
 | 항목 | 규칙 |
 |---|---|
-| 구성 | 후보 C 한 개(현행 분석기), OpenSearch 3 GiB, indexer 960m. B의 replay는 범위 밖(이 이슈의 C 후보 전환 근거와 무관) |
+| 구성 | 후보 C 한 개, OpenSearch 3 GiB, indexer 960m. 설정은 창 전에 제품 코드에 반영한 C1(커밋 `a149adf9`, 이미지 `ev-a149adf9eed0`)이라 전체 스캔과 replay 소요 모두 C1 색인 설정의 값. B의 replay는 범위 밖(이 이슈의 C 후보 전환 근거와 무관) |
 | 절차 | `rerun-lib.sh`의 `replay`의 채움 단계(outbox 전 행 → relay → topic)와 `replay_one c`. 같은 창에서 `scan_fill os`로 전체 스캔 소요도 잼 |
 | 시작 게이트 | `run-gate.sh pre/warmup/start`, DIRTY/DISCARD는 폐기 후 재시도 최대 3회, 재시도 소진 시 실행 0건 |
 | 판정 | replay 소요(JVM 기동 포함) < 전체 스캔 소요이면 H6 성립, 아니면 반증. OOMKilled 발생 시 run 폐기와 원인 기록 |
@@ -828,7 +828,8 @@
 | 잠금 | 순번 B → C, tag `evb`, `acquire evb 40`, 25분 전에 `heartbeat` 수동 1회, 끝나면 스택 down과 `release` |
 | 순서와 우선순위 | 1) `stack_up`, 시드 300,120건, 2) 관련도 전체(C0, C1, C2, P1 색인과 질의, 라벨 코퍼스), 3) `scan_fill os`와 replay, 4) GUI 캡처(Grafana consumer group lag, replay 구간), 예산이 부족하면 뒤 칸부터 실행 0건 |
 | 소요 예상(분) | 기동과 시드 15(가정, 이전 창 기록 없음), 후보 색인 4개 × 2분, 관련도 질의 3, replay 8, 캡처 3, 정리 3 합계 약 40 |
-| 하네스 변경 | `relevance.py`: `--labels`(라벨 지표), `relevance_variants.py`(후보 인덱스 생성과 질의), `opensearch-nori.Dockerfile`, `compose.b.yaml`의 OpenSearch 이미지를 환경 변수로 교체 가능하게 함 |
+| 하네스 변경 | `relevance_variants.py`와 `relevance_lib.py`(후보 인덱스 생성, 질의, 지표), `opensearch-nori.Dockerfile`, `compose.b.yaml`의 OpenSearch 이미지를 환경 변수로 교체 가능하게 변경, `relevance.py` 변경 0건 |
+| 제품 코드 | `OpenSearchProductSearchRepository`의 분석기와 질의를 C1 설정으로 변경(`a149adf9`, 창 전). 창에서 `relevance.py --cand C`(제품 경로)와 `relevance_variants.py`의 C1(하네스 경로)이 같은 상위 5건을 내는지 대조. C1이 주 기준을 충족하지 못하면 이 변경을 되돌리고 창의 replay 값은 C1 설정의 값으로만 기록 |
 
 ## 주장 표
 
