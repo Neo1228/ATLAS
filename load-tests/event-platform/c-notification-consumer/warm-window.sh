@@ -9,5 +9,6 @@ tag="${1:?tag}"; n="${WINDOW_N:-1}"
 H="python3 load-tests/event-platform/c-notification-consumer/harness.py $tag"
 $H reset >/dev/null
 $H load 40 40 15 $((48001 + ((n - 1) % 3) * 600)) >/dev/null
-$H wait 600 600 120 >/dev/null
+# DB worker 경로(WARM_PATH=db)에는 inbox 가 없으므로 outbox 가 빌 때까지만 기다린다(#1257). 안 그러면 inbox 기대수 600 에 닿지 못해 윈도마다 120초를 채운다.
+if [[ "${WARM_PATH:-kafka}" == "db" ]]; then $H wait 0 0 120 >/dev/null; else $H wait 600 600 120 >/dev/null; fi
 $H report 600 | python3 -c 'import json,sys; print(json.load(sys.stdin)["delivery_delay_s"]["p95"])'

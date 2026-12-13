@@ -127,7 +127,7 @@ services:
   opensearch:
     <<: *label
     profiles: ["cand-c"]
-    image: opensearchproject/opensearch:2.19.1
+    image: ${EV_OPENSEARCH_IMAGE:-opensearchproject/opensearch:2.19.1}
     cpus: 2
     cpuset: "0-7"
     mem_limit: ${EV_OPENSEARCH_MEM:-3g}
