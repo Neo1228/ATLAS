@@ -790,7 +790,7 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 | K-c CPU | T2 20.6, T3 16.1과 12.1 core-초/1,000건. 같은 창이지만 T2는 `THROTTLED`라 방향 확신도 낮은 편. 규칙의 "T2 두 run의 범위"는 T2 1 run이라 성립하지 않아 차이 판정 0건 |
 | 결론 규칙(어느 토폴로지에서 Kafka가 정당화되는가) | (나) 해당: T3가 기준을 충족해도 같은 도착률에서 T1 대비 지연과 CPU 이점 근거 0건(T1 p99 3.52~18.9초는 오염으로 판정 제외, T1 CPU 6.3~9.1 대 T3 12.1~16.1 core-초/1,000건). 분리 DB 자체가 Kafka의 지연과 처리 이점을 만들었다는 근거 0건. Kafka 정당화 근거는 소유권 분리(consumer가 별도 서비스 또는 DB 소속, ADR-0067 조건 1)로 한정 |
 
-- 분리 DB의 원자성 영향: inbox와 토큰 쓰기는 모두 `postgres-c`라 한 트랜잭션이고, 원본 DB의 outbox 삭제와는 별개 트랜잭션; relay kill로 재발행 가능 창이 생겼으나 `duplicate` 결과 약 3~4건을 inbox가 걸렀고 메일 중복 0건; SMTP는 DB 트랜잭션 참여 불가라 E31의 in-progress → completed 흐름이 그대로 필요
+- 분리 DB의 원자성 영향: inbox와 토큰 쓰기는 모두 `postgres-c`라 한 트랜잭션이고, 원본 DB의 outbox 삭제와는 별개 트랜잭션; relay kill로 재발행 가능 창이 생겼으나 `duplicate` 결과 약 3~4건을 inbox가 걸렀고 메일 중복 0건; SMTP는 DB 트랜잭션 참여 불가라 E31의 in-progress → completed 흐름 유지 대상
 - 한계: 계정 사본은 시드 시점 정적 복사(실제 계정 동기화 경로 구현 0건), 각 토폴로지 run 수 1~2건, T2와 T3를 같은 스택에서 consumer 재기동으로 전환(JVM 가열 상태가 다름), T1은 1창의 다른 시점 값, 호스트 load1 9.74~12.16, 앞 사전 등록의 T2 `relaykill`, `dup` 셀 실행 0건
 - 재검토 조건: consumer를 별도 서비스로 분리하는 설계 확정 시 계정 사본 동기화 경로를 포함해 T2와 T3 각 3 run 이상으로 재측정
 

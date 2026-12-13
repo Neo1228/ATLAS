@@ -63,7 +63,7 @@
 | 알림 요청이 peak 200건/s 초과(DB worker 처리율 341건/s는 batch 500, poll 100 ms 설정 한정, worker thread 2, 이 호스트의 0.7배인 약 240건/s 근처; 출하 기본값은 31.8~33.4건/s), DB worker 전달 지연 p99 10초 초과 | DB worker 병렬도(batch, thread) 증설을 먼저 측정, 그 뒤 Kafka 경로 재측정 |
 | 출하 기본값 DB worker(batch 20, poll 1초)의 처리율이 알림 130건/s 미만(재이행 4차, 이슈 #1259: μ 31.8~33.4건/s, ρ 4.1) | DB worker 설정(batch, poll 간격) 조정의 측정이 선행. 위 첫 행의 341건/s와 ρ 0.38은 batch 500, poll 100 ms 설정 한정. 감사 소비를 뺀 Kafka 비교는 실행 0건(게이트 폐기)이라 2창 이월 |
 | 재이행 3차 판정(이슈 #1257): peak 전달 지연 p99는 충족(0.26~0.38초, 10초 이하), burst는 충족(42.2초, 2차), 산식 처리량 80% 이상은 같은 창 3점 비교에서 불충족(thread 6에서 0.70~0.74, thread 12에서 0.49~0.53, 2차의 101%는 한 점 우연으로 정정). 같은 도착률 DB worker baseline은 완료: p99 0.14~0.16초(Kafka 0.38초, 지연 동등), 알림 1,000건당 JVM CPU 합 Kafka 11.3 대 DB worker 2.6~4.8 core-초, probe p99 Kafka 79.3 ms 대 DB worker 15.6~49.6 ms | 승격 재논의 조건 불충족, 승격 0건. 재충족 조건: 같은 창에서 thread 수에 비례하는 처리율(효율 0.8 이상) 또는 Kafka 경로의 JVM CPU 합이 DB worker 이하(감사 소비 비용을 뺀 비교 포함) |
-| consumer가 account DB 밖 데이터만 쓰는 알림 채널(SMS, 푸시) 추가, 또는 consumer를 별도 서비스·DB로 분리하는 설계 확정 | ADR-0067 조건 1 재평가. 재이행 4차 K-DB(consumer 전용 PostgreSQL, 같은 도착률): 분리 DB 구성도 p99 1.08~1.38초, 중복 메일 0건(relay `kill -9` 포함)이나 T1(DB worker) 대비 지연·CPU 이점 근거 0건이라 Kafka 정당화는 소유권 분리에 한정(1~2 run 관측, EXP-191) |
+| consumer가 account DB 밖 데이터만 쓰는 알림 채널(SMS, 푸시) 추가, 또는 consumer를 별도 서비스 또는 DB로 분리하는 설계 확정 | ADR-0067 조건 1 재평가. 재이행 4차 K-DB(consumer 전용 PostgreSQL, 같은 도착률): 분리 DB 구성도 p99 1.08~1.38초, 중복 메일 0건(relay `kill -9` 포함)이나 T1(DB worker) 대비 지연과 CPU 이점 근거 0건이라 Kafka 정당화는 소유권 분리에 한정(1~2 run 관측, EXP-191) |
 | 중복 메일이 사용자 문의로 확인 | SMTP 제공자의 멱등 키 또는 Message-ID 기반 중복 억제 검토. inbox만으로 이 창 차단 불가 |
 | `event_inbox` 행 수 1억 초과 또는 표 크기 10 GB 초과 | 보관 기간과 정리 방식 결정(ADR-0128 보류 해제 조건과 함께) |
 
@@ -78,4 +78,4 @@
 - 재이행(이슈 #1255, 교정 환경): H4는 도착률 μ의 0.5배 한정 ✓ 결정(가정), H2는 rebalance 3 run 중복 0건으로 n=3 ✓ 결정(가정), burst ✗ 유지, H9 ✗ 유지, 산식 ✗ 유지, 승격 기각(✗)은 유지; 재이행 2차(broker quota 제거): H4 ✓ 결정(가정)(p99 0.26~0.31초), burst ✓ 결정(가정)(42.2초), 산식 ✓ 결정(가정)(101%), H9 ✗ 유지, 승격 기각(✗)은 H9와 운영 복잡도로 유지
 - 재이행 3차(이슈 #1257): 같은 도착률 DB worker baseline 3 run과 Kafka peak 1 run, DB worker saturate(μ 341건/s), Kafka thread 3, 6, 12 saturate 각 2 run(μ 213, 316, 455건/s 첫 run), 사용 run 11건 모두 `CLEAN`, H9 같은 도착률 비교 완료(지연 동등, CPU와 probe는 Kafka가 높음), 산식 ✓ → ✗ 정정, 승격 재논의 조건 불충족이라 승격 기각(✗) 유지, 외부 근거와 사전 등록은 EXP-191 "재이행 3차 사전 등록" 참조
 - 재이행 4차(이슈 #1259) 1창: 출하 기본값 DB worker saturate 2 run(μ 31.8, 33.4건/s, ρ 4.1)으로 DB worker 처리율 근거가 설정 한정임을 확인, Kafka 감사 제외 run은 게이트 폐기로 실행 0건, KIP-848은 broker 3.9.1에서 GA 아님(GA는 Kafka 4.0, EXP-191 E27~E29)이라 시험 생략, 호스트 load1 9.22~25.20 구간이라 시간 값은 오염 포함
-- 재이행 4차 2창(이슈 #1259): K-DB 변형 3 run(T2 1, T3 2), 모두 `CLEAN`, 누락 0건, 중복 메일 0건, 분리 DB가 지연·CPU 이점을 만든다는 근거 0건, 승격 기각(✗) 유지
+- 재이행 4차 2창(이슈 #1259): K-DB 변형 3 run(T2 1, T3 2), 모두 `CLEAN`, 누락 0건, 중복 메일 0건, 분리 DB가 지연과 CPU 이점을 만든다는 근거 0건, 승격 기각(✗) 유지
