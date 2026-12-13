@@ -193,19 +193,29 @@ def cmd_report(tag, expected):
 
 
 def cmd_watch(tag, seconds, out_path):
+    # group 마다 별도 스레드가 쉬지 않고 describe 한다(직렬 호출은 표본 간격이 10~15초였음, #1255 재이행 2차). 간격 = describe 한 번의 시간.
+    import threading
     end = time.time() + float(seconds)
+    lock = threading.Lock()
     with open(out_path, "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["epoch_ms", "group", "total_lag", "partitions", "unassigned_partitions", "members"])
-        while time.time() < end:
-            for group in GROUPS:
+
+        def loop(group):
+            while time.time() < end:
                 rows = describe(tag, group)
                 unassigned = sum(1 for row in rows if row["member"] in ("-", ""))
                 members = len({row["member"] for row in rows if row["member"] not in ("-", "")})
-                writer.writerow([int(time.time() * 1000), group, sum(row["lag"] for row in rows), len(rows), unassigned,
-                                 members])
-            handle.flush()
-            time.sleep(0.5)
+                with lock:
+                    writer.writerow([int(time.time() * 1000), group, sum(row["lag"] for row in rows), len(rows), unassigned,
+                                     members])
+                    handle.flush()
+
+        threads = [threading.Thread(target=loop, args=(group,), daemon=True) for group in GROUPS]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
 
 
 def cmd_group(tag):

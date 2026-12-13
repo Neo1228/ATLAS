@@ -50,7 +50,7 @@
 
 | 컨테이너 | 이전 | 이후 | 파일:줄 | 이유 |
 |---|---|---|---|---|
-| kafka-1, 2, 3 | 한도 0건, cpus 0건, 힙은 `kafka-server-start.sh` 기본 1 GiB(B만 오버레이로 512 MiB) | 힙 512 MiB, 한도 960m, CFS quota 없음(cpuset 0-7) | `compose.kafka.yaml:21-24` | 산식 512 × 1.6 + 128 = 947 → 960m. 한도 없는 broker 3대가 VM 메모리를 다퉈 C의 `kafka-1`이 OOMKilled(exit 137). B가 쓰던 힙 512 MiB를 공통값으로 승격 |
+| kafka-1, 2, 3 | 한도 0건, cpus 0건, 힙은 `kafka-server-start.sh` 기본 1 GiB(B만 오버레이로 512 MiB) | 힙 512 MiB, 한도 960m, CFS quota 해제, cpuset 0-7 | `compose.kafka.yaml:21-24` | 산식 512 × 1.6 + 128 = 947 → 960m. 한도 없는 broker 3대가 VM 메모리를 다퉈 C의 `kafka-1`이 OOMKilled(exit 137). B가 쓰던 힙 512 MiB를 공통값으로 승격 |
 | kafka-ui | 한도 0건, 항상 기동 | 힙 256 MiB, 한도 544m, profile `kafka-ui`·`evidence` | `compose.kafka.yaml:77-83` | JVM이 측정 중 상시 메모리를 씀. 캡처 때만 기동 |
 | kafka-exporter | 한도 0건 | 한도 0건(관측 도구 예산) | `compose.kafka.yaml:95` | Go 바이너리 |
 
@@ -359,7 +359,7 @@ for i in 1 2 3; do bash $C/scenario.sh c1 peak | tee -a $OUT/results.jsonl; done
 bash $C/scenario.sh c1 saturate | tee -a $OUT/results.jsonl     # 같은 스택에서 한 번 더(μ 재현성 확인, 같은 thread 4)
 for i in 1 2; do
   bash $C/scenario.sh c1 rebalance | tee -a $OUT/results.jsonl
-  $S compose c1 stop consumer-4; $S compose c1 up -d consumer-3; sleep 60   # 다음 rebalance 전에 consumer 3대로 복귀
+  ATLAS_APP_IMAGE=atlas-application:ev-<sha12> $S compose c1 --profile consumer-scale stop consumer-4; ATLAS_APP_IMAGE=atlas-application:ev-<sha12> $S compose c1 up -d --no-build consumer-3; sleep 60   # 다음 rebalance 전에 consumer 3대로 복귀
 done
 $S down c1
 ```
