@@ -611,7 +611,8 @@
 ### 질문과 배경
 
 - 질문 1: 트리거 켜짐의 WAL 2.87배(capture 트랜잭션 1건당 3,048 B → 8,747 B) 중 full-page image(FPI, 체크포인트 뒤 페이지 첫 수정 때 8 KB 전체를 WAL에 쓰는 기록)의 비중은 얼마인가
-  - 기존 측정(`cause.sh`)의 한계: 트리거 켜짐 run을 먼저, 꺼짐 run을 나중에 같은 DB에서 CHECKPOINT 없이 이어 잰 방식. 먼저 돈 쪽만 체크포인트 직후의 첫 수정 FPI를 치렀을 가능성이 있어 2.87배가 체크포인트 조건에 오염됐는지 분리 불가
+  - 기존 측정(`cause.sh`)의 한계: 트리거 켜짐 run을 먼저, 꺼짐 run을 나중에 같은 DB에서 CHECKPOINT 없이 이어 잰 방식
+  - 먼저 돈 쪽만 체크포인트 직후의 첫 수정 FPI를 치렀을 가능성이 있어 2.87배가 체크포인트 조건에 오염됐는지 분리 불가
 - 질문 2: 항목 1,000만 행, 조회 200건/s(ADR-0167 가정 200만 행, 50건/s의 5배와 4배)에서 H1(조회 k6 p95 20 ms 이하), H2(lag p99 5 s 이하)가 유지되는가
   - ADR-0167 재검토 조건이 "가정을 넘는 부하에서 재측정"이라 이 질문이 그 조건의 이행
 
@@ -628,7 +629,8 @@
 | [EDB 블로그, Basics of Tuning Checkpoints](https://www.enterprisedb.com/blog/basics-tuning-checkpoints) | 사설 | 같은 저자 | "full-page writes may be a major source of WAL write amplification" |
 | [pganalyze, 5mins of Postgres E10](http://pganalyze.com/blog/5mins-postgres-max-wal-size-full-page-writes-uuid-bigint) | 사설 | PostgreSQL 모니터링 업체, 위 EDB 글의 해설(2차 자료) | "typically there's a short burst of full-page writes right after a checkpoint" |
 
-- 이 근거가 설계에 주는 것: FPI 비중은 "체크포인트 직후 구간"과 "그 뒤 구간"에서 다르게 나오므로 구간을 나눠 잼. 인덱스 키가 순차인지 무작위인지가 FPI 양을 좌우하므로 outbox 인덱스(`ledger_entry_id` UUIDv7, `(tx_id, event_seq)`)는 순차 삽입이라 FPI 증가가 작을 것이라는 예측이 근거에서 나옴. 예측이므로 측정 결과로 확인
+- 이 근거가 설계에 주는 것: FPI 비중은 "체크포인트 직후 구간"과 "그 뒤 구간"에서 다르게 나오므로 구간을 나눠 잼
+- 인덱스 키가 순차인지 무작위인지가 FPI 양을 좌우하므로 outbox 인덱스(`ledger_entry_id` UUIDv7, `(tx_id, event_seq)`)는 순차 삽입이라 FPI 증가가 작을 것이라는 예측이 근거에서 나옴. 예측이므로 측정 결과로 확인
 
 ### 측정 설계
 
@@ -637,7 +639,8 @@
   - 구간 전후로 `pg_stat_wal`의 `wal_records`, `wal_fpi`, `wal_bytes`와 `pg_current_wal_flush_lsn()` 기록, `pg_walinspect`의 `fpi_size` 합으로 FPI 바이트 교차 확인
   - s1 = 체크포인트 직후 3,000건(FPI 최대), s3 = 6,000건 뒤(FPI 감소 구간)
 - 반복: 암마다 n = 3, 순서는 a0 a3 a3 a0 a0 a3(교차), 게이트 DIRTY는 폐기 후 재시도(최대 3회)
-- 단위: capture 트랜잭션 1건당 바이트 = 구간 증가량 ÷ 3,000. FPI 바이트는 `fpi_size`(교차로 `wal_fpi` × 8,192가 상한)
+- 단위: capture 트랜잭션 1건당 바이트 = 구간 증가량 ÷ 3,000
+- FPI 바이트는 `fpi_size`(교차로 `wal_fpi` × 8,192가 상한)
 
 ### 가설과 판정 규칙(측정 전 고정)
 
@@ -647,13 +650,16 @@
 | F2 | 증가분 `wal_bytes(켜짐) − wal_bytes(꺼짐)` 중 FPI 증가분 `fpi_size(켜짐) − fpi_size(꺼짐)`의 비중이 s1에서 0.5 이상(FPI 주도) | 비중 < 0.5이면 트리거 자체 레코드가 주도, FPI 주도 아님 |
 | F3 | s3의 FPI 비중이 s1보다 0.2 이상 낮은 값(체크포인트 간격 의존) | 차이 < 0.2이면 체크포인트 간격 무관 |
 
-- 값은 run 3개 중앙값과 범위를 같이 표기. 켜짐 3개와 꺼짐 3개가 완전히 분리되면 Fisher 정확 검정 양측 p = 0.10(단측 0.05)이라 방향만 판정하고 유의성 주장 0건. 완전 분리가 아니면 "분리 불가"로 표기하고 판정 대신 범위만 기록
-- 결과가 ADR-0167에 주는 효과: F1~F3의 어느 결과든 D-221 판정 입력(H1, H2, H4b)이 아니라 재검토 조건의 WAL 수치 표기만 바꿈(2.87배를 조건부 값으로 한정하거나 확정). D-221 변경 규칙은 아래 H1', H2'
+- 값은 run 3개 중앙값과 범위를 같이 표기
+- 켜짐 3개와 꺼짐 3개가 완전히 분리되면 Fisher 정확 검정 양측 p = 0.10(단측 0.05)이라 방향만 판정하고 유의성 주장 0건. 완전 분리가 아니면 "분리 불가"로 표기하고 판정 대신 범위만 기록
+- 결과가 ADR-0167에 주는 효과: F1~F3의 어느 결과든 D-221 판정 입력(H1, H2, H4b)이 아니라 재검토 조건의 WAL 수치 표기만 바꿈(2.87배를 조건부 값으로 한정하거나 확정)
+- D-221 변경 규칙은 아래 H1', H2'
 
 ### 가정 초과 부하 재검증(H1', H2')
 
 - 구성: A-1과 같은 스택(투영 JVM 2대, Kafka 3 broker, 원본·투영 PostgreSQL 각 1536m, cpuset 분리, 이미지 커밋 `b8e6fcf9`), 항목 1,000만 행(`JOURNALS=2500000`, 분개 250만 × 항목 4), 분개 100건/s는 유지, 조회 200건/s(잔액 50% + 30일 합계 50%)
-- 규칙 밖 판단 1건: 시드(원본 적재, 투영 backfill)가 스택 기동 후 20분 안에 끝나지 않으면 `JOURNALS=1250000`(500만 행)으로 줄여 다시 시작하고 이유와 걸린 시간을 기록. 줄이면 H1', H2'의 판정 범위도 500만 행으로 한정하고 ADR-0167의 재검토 조건에는 1,000만 행을 남김
+- 규칙 밖 판단 1건: 시드(원본 적재, 투영 backfill)가 스택 기동 후 20분 안에 끝나지 않으면 `JOURNALS=1250000`(500만 행)으로 줄여 다시 시작하고 이유와 걸린 시간을 기록
+- 줄이면 H1', H2'의 판정 범위도 500만 행으로 한정하고 ADR-0167의 재검토 조건에는 1,000만 행을 남김
 - run: 부하 워밍업(`e2e.sh warmup`, 조회 200건/s) 뒤 steady 120초 × 3(최대 5회 시도), 게이트(`run-gate.sh`) CLEAN만 채택, 매 run `verify`
 - 판정 값(A-1과 동일 정의): H1' = k6 p95(잔액, 30일 합계 각각), H2' = `atlas_settlement_projection_lag_seconds` histogram p99(run 창 앞 15초 제외, 두 JVM 합산)
 - 판정 규칙
