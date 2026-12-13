@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.sql.Connection;
+import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -17,7 +18,7 @@ import org.springframework.mock.env.MockEnvironment;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 class ProductSearchReadPoolConfigurationTest {
-    private static final String SEARCH_TX = "com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts";
+    private static final String SEARCH_TX = "catalog-search-tx";
 
     private final DataSource app = mock(DataSource.class);
 
@@ -60,7 +61,7 @@ class ProductSearchReadPoolConfigurationTest {
         verify(app).getConnection();
 
         // 다른 읽기 전용 transaction: 앱 풀
-        TransactionSynchronizationManager.setCurrentTransactionName("com.atlas.catalog.service.impl.ProductServiceImpl.getProduct");
+        TransactionSynchronizationManager.setCurrentTransactionName("catalog-get-tx");
         TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
         routed.getConnection().createStatement();
 
@@ -70,7 +71,7 @@ class ProductSearchReadPoolConfigurationTest {
 
         // 읽기 전용 검색 transaction: 검색 풀(127.0.0.1:1 은 열려 있지 않아 연결이 실패한다, 앱 풀은 더 호출되지 않는다)
         TransactionSynchronizationManager.setCurrentTransactionName(SEARCH_TX);
-        assertThatThrownBy(() -> routed.getConnection().createStatement()).isInstanceOf(java.sql.SQLException.class);
+        assertThatThrownBy(() -> routed.getConnection().createStatement()).isInstanceOf(SQLException.class);
         verify(app, times(3)).getConnection();
         processor.postProcessBeforeDestruction(routed, "dataSource");
     }
@@ -78,7 +79,7 @@ class ProductSearchReadPoolConfigurationTest {
     @Test
     void reportsNoSearchPoolCallsWhenTheSearchTransactionNameIsNotConfigured() throws Exception {
         MockEnvironment environment = enabled().withProperty(
-                "atlas.catalog.search-read-pool.routed-transactions", "com.example.Other.method");
+                "atlas.catalog.search-read-pool.routed-transactions", "other-tx");
         Connection appConnection = mock(Connection.class);
         when(app.getConnection()).thenReturn(appConnection);
         DataSource routed = (DataSource) processor(environment).postProcessAfterInitialization(app, "dataSource");
@@ -98,6 +99,7 @@ class ProductSearchReadPoolConfigurationTest {
     private static MockEnvironment enabled() {
         return new MockEnvironment()
                 .withProperty("atlas.catalog.search-read-pool.enabled", "true")
+                .withProperty("atlas.catalog.search-read-pool.routed-transactions", SEARCH_TX)
                 .withProperty("atlas.catalog.search-read-pool.url", "jdbc:postgresql://127.0.0.1:1/atlas")
                 .withProperty("atlas.catalog.search-read-pool.username", "atlas")
                 .withProperty("atlas.catalog.search-read-pool.password", "atlas")

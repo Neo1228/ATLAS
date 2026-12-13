@@ -48,9 +48,8 @@ public class ProductSearchReadPoolConfiguration {
                     return bean;
                 }
                 searchPool = searchPool(environment);
-                Set<String> routed = new HashSet<>(Arrays.asList(environment.getProperty(
-                        PREFIX + ".routed-transactions",
-                        "com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts").split(",")));
+                Set<String> routed = new HashSet<>(Arrays.asList(environment.getRequiredProperty(
+                        PREFIX + ".routed-transactions").split(",")));
                 LazyConnectionDataSourceProxy proxy = new LazyConnectionDataSourceProxy(
                         new SearchRoutingDataSource(appDataSource, searchPool, routed));
                 // 기본값을 알려 주지 않으면 프록시가 첫 getConnection 에서 연결 하나를 잡아 확인한다(어느 풀이 잡힐지 정할 수 없다).
