@@ -470,7 +470,7 @@ def cmd_report(args):
         rs = cell(p, 'sat')
         if rs:
             print(f"| ({p}) | {len(rs)}({','.join(str(r['idx']) for r in rs)}) | {'/'.join(fmt(r.get('mu'), 1) for r in rs)} | "
-                  f"{'/'.join(str(r.get('sat_valid')) for r in rs)} | {'/'.join(str(r['completed']) + '/' + str(r['offered']) for r in rs)} | "
+                  f"{'/'.join(str(r.get('sat_valid')) for r in rs)} | {' ; '.join(str(r['completed']) + '/' + str(r['offered']) for r in rs)} | "
                   f"{'/'.join(fmt(r.get('last_terminal_after_start'), 1) for r in rs)} | {sum('THROTTLED' in (r.get('throttle') or '') for r in rs)} |")
     for scen, title in (('rho', '같은 ρ(Poisson, λ = ρ x μ)'), ('abs', '같은 절대 도착률(Poisson)')):
         if not any(cell(p, scen) for p in ('a', 'c', 'c2', 'd')):
@@ -482,7 +482,7 @@ def cmd_report(args):
             rs = cell(p, scen)
             if rs:
                 print(f"| ({p}) | {len(rs)} | {'/'.join(fmt(r['rate'], 1) for r in rs)} | {'/'.join(fmt(r.get('rho_target')) for r in rs)} | "
-                      f"{'/'.join(str(r['completed']) + '/' + str(r['offered']) for r in rs)} | {'/'.join(str(r['stuck']) for r in rs)} | "
+                      f"{' ; '.join(str(r['completed']) + '/' + str(r['offered']) for r in rs)} | {'/'.join(str(r['stuck']) for r in rs)} | "
                       f"{'/'.join(str(r['dup_sagas']) for r in rs)} | {'/'.join(str(r['inconsistent']) for r in rs)} | "
                       f"{'/'.join(fmt(r['lat_p50'], 3) for r in rs)} | {'/'.join(fmt(r['lat_p95'], 3) for r in rs)} | "
                       f"{'/'.join(fmt(r['lat_p99'], 3) for r in rs)} | {'/'.join(fmt(r.get('inflight_mean'), 0) for r in rs)} | "
