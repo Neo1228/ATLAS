@@ -160,6 +160,10 @@ class ProductSearchRelevanceIntegrationTest {
             String sql = ProductRepository.class.getMethod("searchPublic", String.class, Long.class, Long.class,
                     Instant.class, int.class).getAnnotation(Query.class).value();
             assertThat(sql).contains("level AS MATERIALIZED");
+            // EXP-190(#1259): 단계 1의 겹침 수 재계산을 생략한 변형도 같은 원래 식과 대조한다.
+            String knownHitsSql = ProductRepository.class.getMethod("searchPublicKnownStageOneHits", String.class,
+                    Long.class, Long.class, Instant.class, int.class).getAnnotation(Query.class).value();
+            assertThat(knownHitsSql).contains("l.step = 1 OR g = ANY (p.search_grams)");
             String probeOnly = sql.substring(0, sql.indexOf("SELECT page.product_id")) + """
                     SELECT q.n, q.min_hits, l.probe, ARRAY(
                            SELECT g FROM unnest(q.grams) g WHERE g <> ALL (l.probe)) AS rest
@@ -183,6 +187,9 @@ class ProductSearchRelevanceIntegrationTest {
                 MapSqlParameterSource parameters = parameters(label.query(), 5, null, null);
                 topFive.put(label.queryId(), named.query(sql, parameters, KEY));
                 assertSameAsReference(named, sql, label.query(), null, null);
+                assertSameAsReference(named, knownHitsSql, label.query(), null, null);
+                assertThat(named.query(knownHitsSql, parameters, KEY)).as("known-hits variant of %s", label.query())
+                        .isEqualTo(topFive.get(label.queryId()));
                 Map<String, Object> probe = named.queryForMap(probeOnly, parameters);
                 int n = (Integer) probe.get("n");
                 List<String> chosen = strings(probe.get("probe"));
@@ -216,6 +223,8 @@ class ProductSearchRelevanceIntegrationTest {
             for (Label label : labels) {
                 assertSameAsReference(named, sql, label.query(), null, null);
                 assertSameAsReference(named, sql, label.query(), 10_000L, 30_000L);
+                assertSameAsReference(named, knownHitsSql, label.query(), null, null);
+                assertSameAsReference(named, knownHitsSql, label.query(), 10_000L, 30_000L);
             }
             return new Run(ctype, labels, topFive);
         } finally {

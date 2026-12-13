@@ -37,7 +37,7 @@ function seconds(d) {
 }
 const TOTAL_S = seconds(DURATION);
 
-const scenarios = MODE === 'seed'
+const scenarios = MODE === 'seed' || MODE === 'token'
   ? { seed: { executor: 'shared-iterations', vus: 1, iterations: 1, maxDuration: '600s' } }
   : BURST_FOR_S > 0
     ? { write: {
@@ -63,6 +63,12 @@ export const options = {
 const VOCAB = ['운동화', '러닝화', '백팩', '텀블러', '이어폰', '프라이팬', '선크림', '패딩', '충전기', '의자'];
 
 export function setup() {
+  // MODE=token: 로그인만 하고 `TOKEN <jwt>` 한 줄을 낸다. 검색이 앱을 포화시킨 run 에서 쓰기 k6 의 setup 로그인이 실패해 쓰기가
+  // 0건이 된 사례(EXP-190 #1259 창 B-3a 1차)를 막으려고, run 직전에 받은 토큰을 PREAUTH_TOKEN 으로 넘긴다.
+  if (MODE === 'token') {
+    console.log(`TOKEN ${loginBuyer(BASE_URL, RUN_ID, 'seller', 0).accessToken}`);
+    return null;
+  }
   if (MODE === 'seed') {
     const account = registerBuyer(BASE_URL, RUN_ID, 'seller', 0);
     const sellerId = createSellerProfile(BASE_URL, account);
@@ -83,12 +89,13 @@ export function setup() {
   if (!hot.sellerId || !Array.isArray(hot.productIds) || hot.productIds.length === 0) {
     throw new Error('HOTSET_JSON is required for MODE=run');
   }
+  if (__ENV.PREAUTH_TOKEN) return { hot, token: __ENV.PREAUTH_TOKEN };
   const account = loginBuyer(BASE_URL, RUN_ID, 'seller', 0);
   return { hot, token: account.accessToken };
 }
 
 export default function (data) {
-  if (MODE === 'seed') return;
+  if (MODE === 'seed' || MODE === 'token') return;
   const hot = data.hot;
   const m = hot.productIds.length;
   const n = exec.scenario.iterationInTest;

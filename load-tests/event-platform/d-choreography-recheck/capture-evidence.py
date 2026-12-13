@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """EXP-192 GUI 증거 캡처(표준 라이브러리만 사용). evidence profile 스택(run.py up --evidence)에서 실행한다.
 
-  capture-evidence.py grafana [--out DIR]       Grafana 패널 6개를 공식 grafana-image-renderer 로 1600x720 PNG 로 캡처
+  capture-evidence.py grafana [--out DIR]       Grafana 패널 9개를 공식 grafana-image-renderer 로 1600x720 PNG 로 캡처
   capture-evidence.py url <url> <name> [--out DIR]   Kafka UI, Jaeger 화면을 headless Chrome 으로 캡처(capture-url.sh)
 
 Grafana 시계열 패널의 시간 창은 쿼리의 첫·마지막 표본에 맞춘 절대 epoch(2026-01-01T00:01:00Z 기준 t=0).
@@ -15,7 +15,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 T0 = 1767225660
 PANELS = [(1, 'x11-inflight', (T0 - 4, T0 + 30)), (2, 'x8b-inflight', (T0 - 4, T0 + 60)), (3, 'stuck', None),
-          (4, 'duplicate-effects', None), (5, 'saga-latency-p95', None), (6, 'tconv-p95', None)]
+          (4, 'duplicate-effects', None), (5, 'saga-latency-p95', None), (6, 'tconv-p95', None),
+          (7, 'saturation-mu', None), (8, 'rho-latency-p95', None), (9, 'boundary-tconv', None)]
 
 
 def main():

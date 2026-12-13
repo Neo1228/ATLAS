@@ -53,6 +53,15 @@ def psql(tag, sql, *flags):
     return run(["bash", STACK, "psql", tag, *flags], stdin=sql).strip()
 
 
+def inbox_psql(tag, sql, *flags):
+    """event_inbox 가 있는 DB 에 질의한다. 기본은 앱 DB(postgres). 분리 DB 변형(K-DB, 이슈 #1259)은 EV_INBOX_SERVICE=postgres-c 로 consumer 전용 PostgreSQL 을 가리킨다."""
+    service = os.environ.get("EV_INBOX_SERVICE", "postgres")
+    if service == "postgres":
+        return psql(tag, sql, *flags)
+    return run(["bash", STACK, "compose", tag, "exec", "-T", service, "psql", "-XAt", "-v", "ON_ERROR_STOP=1",
+                "-U", "atlas", "-d", "atlas", *flags], stdin=sql).strip()
+
+
 def compose(tag, *args):
     return run(["bash", STACK, "compose", tag, *args])
 
@@ -123,8 +132,8 @@ def cmd_seed(tag, accounts):
 
 
 def cmd_reset(tag):
-    psql(tag, "DELETE FROM event_inbox; DELETE FROM account_notification_outbox; "
-              "UPDATE ev_account SET requested_at = NULL; DELETE FROM ev_run;")
+    psql(tag, "DELETE FROM account_notification_outbox; UPDATE ev_account SET requested_at = NULL; DELETE FROM ev_run;")
+    inbox_psql(tag, "DELETE FROM event_inbox;")
     http("DELETE", f"{MAILPIT}/api/v1/messages")
 
 
@@ -139,11 +148,11 @@ def cmd_load(tag, notification_rate, audit_rate, seconds, first_seq="1"):
 def cmd_wait(tag, notifications, audits, limit):
     started = time.time()
     while time.time() - started < float(limit):
-        row = psql(tag, "SELECT (SELECT count(*) FROM account_notification_outbox WHERE status='PENDING'),"
-                        "(SELECT count(*) FROM event_inbox WHERE consumer='account-notification' AND status='DONE'),"
-                        "(SELECT count(*) FROM event_inbox WHERE consumer='domain-audit' AND status='DONE');",
-                   "-F", ",").split(",")
-        pending, notif_done, audit_done = (int(value) for value in row)
+        pending = int(psql(tag, "SELECT count(*) FROM account_notification_outbox WHERE status='PENDING';"))
+        row = inbox_psql(tag, "SELECT (SELECT count(*) FROM event_inbox WHERE consumer='account-notification' AND status='DONE'),"
+                              "(SELECT count(*) FROM event_inbox WHERE consumer='domain-audit' AND status='DONE');",
+                         "-F", ",").split(",")
+        notif_done, audit_done = (int(value) for value in row)
         if pending == 0 and notif_done >= int(notifications) and audit_done >= int(audits):
             print(json.dumps({"drained": True, "seconds": round(time.time() - started, 1), "pending": pending,
                               "notification_done": notif_done, "audit_done": audit_done}))
@@ -176,7 +185,7 @@ def cmd_report(tag, expected):
         requested[email] = float(epoch)
     delays = [first_arrival[email].timestamp() - requested[email] for email in per_recipient if email in requested]
     duplicates = sum(count - 1 for count in per_recipient.values() if count > 1)
-    inbox = psql(tag, "SELECT consumer, status, count(*), sum(attempts) - count(*) FROM event_inbox GROUP BY 1,2 ORDER BY 1,2;",
+    inbox = inbox_psql(tag, "SELECT consumer, status, count(*), sum(attempts) - count(*) FROM event_inbox GROUP BY 1,2 ORDER BY 1,2;",
                  "-F", ",").splitlines()
     result = {
         "expected_notifications": expected,

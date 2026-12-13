@@ -202,6 +202,10 @@
 - 0건 결과의 해석: n=3의 "0건"은 95% 상한 63.2%까지의 사건률과 양립. 그래서 "재현 0건, 근거 0건"을 "발생 0"으로 단정하는 표현 금지
 - n=3 표현 정정: 앞 절의 R2 인과 "n=3", R1 "영구 stuck 근거 0건", H2 "중복 0건"은 표본 한계 안의 관측으로 해석. 재측정 계획의 팔당 n은 4로 올림
 - 효과 크기가 작은 값(saga 1,123~1,142건 중 2~3건)은 검정력이 낮아 n 확대 외에 해소 수단 0건
+- 단측과 양측의 구분: 3 대 3 완전 분리의 Fisher 정확 검정은 단측 p=0.05, 양측 p=0.10(위 첫 항목과 같은 값). 방향을 사전에 정한 가설(예: key 고정이 중복을 줄임)만 단측을 쓰고 사전 등록에 방향이 없으면 양측으로 판정
+- 팔당 n과 검정력: 0.9 대 0 사건률 차이를 양측 0.05로 검출할 검정력은 팔당 n=4에서 0.66, n=6에서 0.89. n=4는 탐색 수준, n=6부터 판정 수준으로 취급
+  - n 부족 셀: 판정 대신 상한 표기(0건/n의 95% 상한 3/n)
+- 외부 근거: Elastic, [Seven tips for better Elasticsearch benchmarks](https://www.elastic.co/blog/seven-tips-for-better-elasticsearch-benchmarks)(2026-12-13 열람) "you need to repeat the same experiment multiple times and conduct a statistical significance test."
 
 ### 도착 간격과 queueing 지연
 
@@ -341,6 +345,23 @@ stack_down
 - 판정 입력: `burst` 출력(`RESULT`, `RECOVERY`, `LAGMAX`, `LAG_P99_150S`), H2(p95 100 ms 이하, 오류율 0.1% 이하, dropped 1% 이하), H5(종료 뒤 lag 0까지 120초 이내, 정합 어긋남 0). 종단 지표(`LAG_P99_150S`, `RECOVERY`)를 offset lag 표본보다 우선
 - 소요 51분: 재개와 워밍업 6, C100 후보 B 3 run 6 + 전환 6, C100 후보 A 3 run 6 + 전환 3, burst 3 × 5 + 전환 6, 캡처 3
 - 산출물 캡처 4장(`b2-*`): `b2-burst-search-p95.png`(panel 1), `b2-burst-lag-p99.png`(panel 3), `b2-burst-outbox.png`(panel 5), `b2-kafkaui-groups.png`(`http://127.0.0.1:28080/ui/clusters/ev/consumer-groups`). 범위는 `marks.tsv`의 `burst-C-start`부터 `burst-A-end`까지
+
+### B-3: 공정 대안 비교(EXP-190 #1259)
+
+```bash
+export EVB_COMMIT=<sha>                                  # 이 브랜치의 이미지 커밋
+B=load-tests/event-platform/b-catalog-read-model
+bash $B/window-b3.sh c                                   # acquire evb 110분. 안에서 stack_resume, replica 초기화, 후보 C 적재, W0, A, A-S, A-P, A-R, C, (조건부) A-PS, A-RS
+bash $B/window-b3-topup.sh                               # 후보 C 보충 run(연속 run을 못 채웠을 때), 끝에 status-breakdown.py. 캡처 단계는 대시보드 미적재로 실패. 증거 창은 `window-b3-evidence.sh`(EXP-190 "GUI 증거")
+python3 $B/summarize-variants.py $EVB_OUT/variants.tsv   # 사전 등록 규칙(연속 3회 통과) 판정 표
+```
+
+- 창 `a`(`window-b3.sh a`): 기동, 시드, 핫셋, replica 초기화, DB 단 비교(`sql_bench`)까지 하고 스택을 정지. 창 `c`가 그 볼륨을 이어받는 구조
+- 판정 입력: `variants.tsv`(run 줄), `status-breakdown.tsv`(응답 상태와 Hikari 대기), `*.repl`(`pg_stat_replication`의 `replay_lag` 표본), `sql-bench.report`
+- 후보 전환: `variants-lib.sh`의 `app_variant <A|AS|AP|APS|AR|ARS>`가 같은 이미지의 `application` 컨테이너를 환경 변수(`EV_SRP_*`, `EV_SQL_S1`)만 바꿔 다시 만들고 replica는 AR 계열에서만 기동(profile `cand-r`)
+- 자원: A 기본 6,304 MiB에 replica 2,048 MiB를 더해 8,352 MiB(예산 10,547 MiB의 79.2%), `cpus` 7.0
+- 실측 소요: 창 `c` 1시간 10분(기동 재개 2분, 후보 C 스캔 41초, W0 4분, 후보 6종 run 3개씩과 전환 워밍 약 50분), 보충 창 8분. 1차 시도 2회는 유효 run 0건(EXP-190 "공정 대안 비교의 환경과 폐기 run")
+- 교훈: heartbeat는 4분 간격(25분은 세션 무활동 15분 규칙에 걸려 잠금 회수), 창 스크립트는 환경 변수를 직접 지정(`ATLAS_APP_IMAGE` 잔존 방지), 쓰기 k6의 토큰은 run 직전에 취득
 
 ### C-1: saturate, peak, rebalance(EXP-191)
 

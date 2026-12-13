@@ -1,0 +1,53 @@
+# 시나리오 C 변형 K-DB(이슈 #1259): consumer JVM 이 자기 PostgreSQL(postgres-c)에 inbox, 토큰, 계정 사본을 쓰고
+# outbox 원본 DB(postgres)와 분리된 구성. Kafka 가 DB 간 전달 경계가 된다.
+#
+#   EV_COMPOSE_FILES=<compose.kafka.yaml>:<compose.c.yaml>:<이 파일> EV_PROFILES="consumer fault" bash load-tests/evidence/stack.sh up c1 <commit>
+#   EV_CONSUMER_DB_HOST=postgres     consumer 가 앱 DB 를 씀(같은 DB 통제군)
+#   EV_CONSUMER_DB_HOST=postgres-c   consumer 가 자기 DB 를 씀(K-DB)
+#
+# postgres-c 는 앱 JVM 이 기동할 때 Flyway 로 스키마를 만든다(제품 코드와 마이그레이션 변경 0건). 계정 사본(user_account)은
+# harness 가 `kdbseed` 로 앱 DB 에서 복사한다: consumer 가 토큰 발급과 계정 상태 확인에 쓰는 데이터를 consumer 쪽이 소유한다고 가정한 구성이다.
+# 이 파일은 앱 코드를 바꾸지 않으므로 outbox 행을 지우는 relay 는 원본 DB, inbox 와 효과(토큰)는 consumer DB 에 있다.
+# 한도: 1g, cpus 1.0(이 변형만 추가된 컨테이너). 스택 cpus 합은 9.0으로 README 예산 8.0 을 넘고, 모든 SUT 는 cpuset 0-7 을 공유하므로 CFS quota 경합은 없고 같은 CPU 를 나눈다.
+x-label: &label
+  labels:
+    atlasexp: ${EV_TAG:?run through stack.sh}
+
+x-consumer-db: &consumer-db
+  environment:
+    ATLAS_DB_URL: jdbc:postgresql://${EV_CONSUMER_DB_HOST:-postgres}:5432/atlas?options=-c%20statement_timeout%3D30000%20-c%20idle_in_transaction_session_timeout%3D60000%20-c%20lock_timeout%3D5000
+
+services:
+  postgres-c:
+    <<: *label
+    image: postgres:18.6
+    restart: "no"
+    mem_limit: 1g
+    cpus: 1.0
+    cpuset: "0-7"
+    environment:
+      POSTGRES_DB: atlas
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: ${ATLAS_DB_PASSWORD:-atlas-local-only}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  consumer-1:
+    <<: *consumer-db
+    depends_on:
+      postgres-c: {condition: service_healthy}
+  consumer-2:
+    <<: *consumer-db
+    depends_on:
+      postgres-c: {condition: service_healthy}
+  consumer-3:
+    <<: *consumer-db
+    depends_on:
+      postgres-c: {condition: service_healthy}
+  consumer-4:
+    <<: *consumer-db
+    depends_on:
+      postgres-c: {condition: service_healthy}

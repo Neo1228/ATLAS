@@ -1,7 +1,7 @@
 # EXP-192: choreography 3 broker 재측정
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 100/s 12 s, burst 300/s 60 s`, VU `서비스 컨테이너 role당 2 instance, consumer thread 6`, S/P `S2/P2`
-- 상태: ✓ 결정(가정): 단계 1의 20 run, GUI 증거 창의 9 run, C1 재판정, clean 창 재측정 32 run(#1255), 교정 환경 재이행 18 run(#1255)으로 ADR-0163 결정 4 유지(재이행에서 (c)가 burst 지연 셀의 규칙 7(나)를 충족해 개정 후보로 올림, 변경 보류 사유는 재이행 결과 절). 재측정 후 실행 0건 셀은 `범위 밖 결정(재측정 후)` 표에 재검토 조건 기록
+- 상태: ✓ 결정(가정): 단계 1의 20 run, GUI 증거 창의 9 run, C1 재판정, clean 창 재측정 32 run(#1255), 교정 환경 재이행 18 run(#1255), 같은 ρ 비교와 (c2) 변형 61 run(#1259)으로 ADR-0163 결정 4 유지(#1255 재이행에서 올린 (c)의 개정 후보 상향은 #1259에서 같은 ρ 비교로 철회, 근거는 "#1259 재이행 결과" 절). 재측정 후 실행 0건 셀은 `범위 밖 결정(재측정 후)` 표에 재검토 조건 기록
 - 날짜: 2026-12-11
 - 관련:
   - [#1253](https://github.com/Neo1228/ATLAS/issues/1253), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
@@ -17,6 +17,31 @@
 - 질문 1: (a), (c), (d)가 분산 구성에서 stuck 0, 중복 효과 0, `T_conv` p95 (a) 대비 +50% 이내를 만족하는가
 - 질문 2: C1(데이터 소유권 분리, 분리 시 transaction 공유 0건)이 saga 세 서비스(reservation, payment, ledger)에서 성립하는가
 - 부정 결과(도입 ✗)도 정상 결과로 기록
+
+## 실험 의미 (#1259)
+
+- 이 실험은 서비스별 DB로 가상 분리한 합성 구성에서 어떤 패턴이 맞는지 고르는 시험이며 현재 코드 변경이 아님
+- 현재 코드: 단일 app DB 구간은 로컬 ACID transaction(`CheckoutPaymentServiceImpl.java:517` `applyPaymentResult`)이고 saga 보상은 외부 PayPal과 교차 DB location 경계에 한정
+- 용어: "saga (a) DB 오케스트레이션"의 본체는 다단계 durable workflow(process manager). 정의와 경계 표는 [ADR-0163 saga 용어 정의](../02-decisions/adr/ADR-0163-service-split-scoring-and-saga-pattern.md#saga-용어-정의-1259)
+- 과거 문서, 디렉터리(`load-tests/saga-patterns/`), 파일명의 "saga"는 개명 0건(historical)
+
+### 외부 근거
+
+| 출처 | 유형 | 열람한 문장 | 신뢰 근거 |
+|---|---|---|---|
+| [microservices.io, Saga](https://microservices.io/patterns/data/saga.html) | 사설(패턴 정의 저자 Chris Richardson의 사이트) | "Since Orders and Customers are in different databases owned by different services the application cannot simply use a local ACID transaction." | 패턴 카탈로그의 정의 출처 |
+| [Azure Architecture Center, Saga](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga) | 공식(Microsoft) | "Maintain data consistency in distributed systems by coordinating a sequence of local transactions across multiple services." | 벤더 공식 아키텍처 가이드 |
+| [AWS Prescriptive Guidance, Saga orchestration](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga-orchestration.html) | 공식(AWS) | "In distributed systems that follow a database-per-service design pattern, the two-phase commit is not an option." | 벤더 공식 설계 패턴 문서 |
+| [Enterprise Integration Patterns, Process Manager](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html) | 사설(Hohpe, Woolf 저서의 패턴 사이트) | "Use a central processing unit, a Process Manager, to maintain the state of the sequence and determine the next processing step based on intermediate results." | 메시징 패턴 표준 참고서, 영속 상태 기반 단계 진행의 일반명 |
+| [NServiceBus, Sagas](https://docs.particular.net/nservicebus/sagas/) | 공식(제품 문서) | "Design processes with multiple remote calls to use sagas." | 상용 메시징 프레임워크, 영속 상태 기계에도 saga 명칭 사용 |
+| [MassTransit, Saga](https://masstransit.io/documentation/patterns/saga) | 공식(제품 문서) | "MassTransit supports this with consumer sagas and saga state machines." | 오픈소스 프레임워크, 같은 용례 |
+| [Azure Architecture Center, Idempotent Consumer](https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer) | 공식(Microsoft) | "Avoid this failure window by writing the deduplication marker and the business side effects in the same transaction." / "Record the key with an in-progress state, and then perform the external action." | inbox(중복 제거 표식)의 설계 기준, 외부 호출은 in-progress, 외부 호출, completed 순서 |
+| [Schroeder 외, "Open Versus Closed", NSDI 2006](https://www.usenix.org/legacy/event/nsdi06/tech/full_papers/schroeder/schroeder.pdf) | 학술(USENIX NSDI) | "for a fixed load, the mean response time for an open system model can exceed that for a closed system model by an order of magnitude or more" | 동료 심사 논문, burst 셀의 open 도착 모델 선택 근거 |
+| [Brendan Gregg, Active Benchmarking](https://www.brendangregg.com/activebenchmarking.html) | 사설(성능 분석 분야 저명 엔지니어) | "analyze the performance of all components involved using other tools, to identify the true limiter of the benchmark." | 벤치마크 중 실제 한계 요인 식별 기준, 포화 셀(ρ > 1)의 해석에 적용 |
+| [Elastic, Seven tips for better Elasticsearch benchmarks](https://www.elastic.co/blog/seven-tips-for-better-elasticsearch-benchmarks) | 공식(벤더 블로그) | "you need to repeat the same experiment multiple times and conduct a statistical significance test." | 반복과 유의성 검정 요구, 팔당 n 판단에 적용 |
+
+- 열람 방법: `fetch-doc.py`로 본문을 열어 위 문장을 확인(2026-12-13). Garcia-Molina, Salem 1987은 초록만 확인해 본문 인용 0건
+- 한계: 출처 문장은 패턴의 일반 정의이며 ATLAS 수치의 근거가 아님. 수치 판정은 이 문서의 사전 등록 규칙이 유지
 
 ## 범위 밖
 
@@ -562,16 +587,242 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | (a) burst n=1 | 1 / 3 | D-1 명세가 (a)를 1 run으로 한정 | (c) 도입 재검토 때 (a) burst n=3 |
 | (d0) X7r 중복의 인과 확정 | 4 대 4 | Fisher 양측 p=0.143으로 0.05 미달 | (d0) 팔 n 확대(양측 0.05 이하는 4 대 4 완전 분리) 또는 창 편차 원인 분리 |
 
+## #1259 사전 등록: c2 셀과 같은 ρ burst
+
+[#1259](https://github.com/Neo1228/ATLAS/issues/1259)의 시나리오 D 재이행. 이 절은 측정 전에 고정하고, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`(`EV_D_RESULTS=results-1259`, 앞 절 값과 합산하지 않음)
+
+### 외부 근거(열람해 확인한 문장만)
+
+| 근거 | 출처 유형, 신뢰 근거 | 확인한 문장 | 이 실험의 용도 |
+|---|---|---|---|
+| [Azure Architecture Center, Idempotent Consumer](https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer) | 공식 문서, 클라우드 벤더의 아키텍처 가이드 | "writing the deduplication marker and the business side effects in the same transaction", 외부 처리는 "Record the key with an in-progress state, and then perform the external action"과 "Update the record to completed and store the outcome", in-progress 기록은 "a previous attempt might be partially completed or is being processed by another consumer" | (c2) inbox 구현 규칙. 같은 transaction 규칙은 reserve, release, ledger, notify, in-progress 규칙은 외부 provider를 호출하는 capture에 적용 |
+| 같은 문서 | 같은 문서 | "Prefer naturally idempotent operations"와 자연 멱등 연산에는 중복 제거 장부가 필요 없다는 취지의 문장 | notify 자연 키 (orderId, 단계)의 근거. reserve, capture, ledger는 이미 자연 키 |
+| [microservices.io, Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html) | 실무자 사설(Chris Richardson, 서적 Microservices Patterns 저자의 패턴 카탈로그) | "Make a consumer idempotent by having it record the IDs of processed messages in the database", 트랜잭션 안에서 message ID를 삽입하고 중복이면 롤백 후 무시 | (c2)의 "마커를 먼저 삽입, 충돌이면 rollback" 구조. 공식 문서와 같은 결론이라 교차 확인 |
+| [Enterprise Integration Patterns, Idempotent Receiver](https://www.enterpriseintegrationpatterns.com/patterns/messaging/IdempotentReceiver.html) | 서적 저자 사이트(Hohpe, Woolf), 패턴 이름의 원전 | "How can a message receiver deal with duplicate messages?" | (c)가 중복을 받는 구성이라는 문제 정의 |
+| [Schroeder, Wierman, Harchol-Balter, NSDI 2006, Open Versus Closed](https://www.usenix.org/legacy/event/nsdi06/tech/full_papers/schroeder/schroeder.pdf) | 동료 심사 학술 논문 | "for a fixed load, the mean response time for an open system model can exceed that for a closed system model by an order of magnitude or more", 비교는 두 모델의 load ρ를 같게 두고 수행, open 모델의 도착은 Poisson | 같은 ρ에서 비교하는 근거와 도착 모델 선택. 논문의 값은 평균 응답 시간이고 이 실험의 p95와 직접 대응하는 값 0건 |
+| [Marc Brooker, Open and closed, omission and collapse](https://brooker.co.za/blog/2023/05/10/open-closed.html) | 실무자 사설(AWS 엔지니어), 위 논문을 인용한 해설 | "a closed benchmark running against a system which will be open in production could significantly under estimate the tail latency", 예시에서 p99 1 ms 미만 대 25 ms 초과 | 등간격 도착(고정 간격)이 꼬리 지연을 낮게 만든다는 한계 서술 |
+| [Brendan Gregg, Active Benchmarking](https://www.brendangregg.com/activebenchmarking.html) | 실무자 사설(성능 분석 분야에서 널리 인용), 방법론 | "analyze the performance of all components involved using other tools, to identify the true limiter of the benchmark" | 패턴 차이가 아니라 워커 용량 차이인지 분리하기 위해 μ를 먼저 재고 실제 한계 요인(`docker stats`, throttle)을 run과 함께 기록 |
+| [Wikipedia, M/D/1 queue](https://en.wikipedia.org/wiki/M/D/1_queue) | 백과사전(2차 자료, 교과서 공식 요약) | M/M/1의 평균 대기열 길이는 M/D/1의 2배 | 변동성이 큰 쪽의 대기가 길다는 방향만 사용(수치 예측에는 쓰지 않음) |
+| [microservices.io, Saga](https://microservices.io/patterns/data/saga.html)와 [Enterprise Integration Patterns, Process Manager](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html) | 실무자 사설과 서적 저자 사이트 | "Since Orders and Customers are in different databases owned by different services the application cannot simply use a local ACID transaction", Process Manager는 "Use a central processing unit, a Process Manager, to maintain the state of the sequence" | 용어 정의는 ADR 보정 항목의 범위이며 이 절은 열람 사실만 기록. 이 하네스의 (a)는 중앙 상태를 둔 오케스트레이션 |
+
+- 열람 0건: Garcia-Molina와 Salem 1987 본문(초록만), AWS saga-orchestration 규범 문서의 해당 문장 확인은 이 절에서 수행 0건
+- 한계: 공식 문서의 in-progress 규칙은 "reconcile stale records"를 요구하지만 이 하네스는 stale 판정 시간 규칙 없이 "in-progress가 남아 있으면 단계를 다시 실행"(provider는 Request-Id로 재생, 로컬 효과는 자연 키)으로 단순화
+
+### 토폴로지(서비스, 서버, database 배치)
+
+| 구성 | EXP-183 하네스 | 이 하네스(EXP-192, #1259) | ATLAS 운영 코드(참고) |
+|---|---|---|---|
+| 서비스 process 실행 환경 | Python process 5개를 runner 컨테이너 1개에 모음 | Python 컨테이너 10개(orch 1, client 1, location, payment, ledger, notify 각 2 instance), JVM 0개 | JVM 1개(`atlas-application`), `atlas-inventory-location`을 켜면 JVM 2개(기본은 꺼짐) |
+| PostgreSQL 인스턴스 | 2(오케스트레이터 1, 단계 서비스 4 database 공유 1) | 5(`pg-orch`, `pg-loc`, `pg-pay`, `pg-led`, `pg-ntf`), 인스턴스마다 database 1개 | 1(`atlas` database에 order, payment, settlement, inventory 모두), location을 켜면 `atlas_inventory` 별도 database 추가 |
+| 같은 database를 쓰는 쌍 | 단계 서비스 4개는 같은 인스턴스의 다른 database라 연결과 transaction은 분리 | 0쌍(모든 서비스가 자기 인스턴스). 예외: (am) 변형에서 payment와 ledger가 `pg-pay` 하나를 씀(`pg-led`는 유휴) | order, payment, settlement, inventory가 같은 database. `applyPaymentResult`가 한 `transactions.execute`로 payment, 정산 기록, 재고 확정, 주문 PAID를 처리 |
+| 오케스트레이터 | runner 안 process | `svc-orch` 1개(패턴 a, d), 패턴 c는 order 서비스 역할로 같은 컨테이너 | `ReservationWorkflowProcessor`와 `payment_recovery_job`이 같은 application JVM 안 durable workflow |
+| 부하 생성기 | 서비스와 같은 컨테이너 | `svc-client`(cpuset 8-9) | k6 등 외부 |
+| Kafka | broker 1대 | broker 3대 | 이벤트 로그 relay용 3 broker(ADR-0143) |
+
+- 서비스 사이 FK와 transaction 공유는 이 하네스에서 (am) 외 0건
+- 서비스 JVM 수는 하네스가 Python이라 0, 운영 코드의 JVM 수는 위 표의 코드 경계(`RemoteLocationClient`는 기본 꺼짐)를 읽은 값, 이 실험의 실행 0건
+
+### 변형 (c2)와 하네스 변경
+
+| 항목 | (c) | (c2) |
+|---|---|---|
+| inbox | 0개 | 소비자마다 `inbox(msg_id, state)`, msg_id는 `saga:이벤트 이름` |
+| 마커와 효과 | 해당 0건 | reserve, release, ledger, notify는 마커 삽입(`ON CONFLICT DO NOTHING`)을 효과와 outbox 기록과 같은 transaction 첫머리에 둠. 충돌이면 commit만 하고 건너뜀 |
+| 외부 호출(capture) | 해당 0건 | in-progress 마커 commit, provider 호출(provider는 Request-Id 멱등), 로컬 기록과 outbox와 같은 transaction에서 `DONE` |
+| notify | 호출마다 카운터 증가, 자연 키 0건 | `notify_key(saga_id, step)` 고유 키를 먼저 삽입, 충돌이면 효과 0건 |
+| partition key | orderId | orderId |
+
+- 코드: `load-tests/saga-patterns/saga.py`의 환경 변수 `C_IDEMPOTENT`, `NOTIFY_KEY`(기본 0이라 EXP-183, (c) 동작 불변), `run.py`의 패턴 이름 `c2`
+- notify의 한계: 이 하네스의 notify 효과는 로컬 DB 카운터라 효과와 키가 같은 transaction에 들어감. 실제 메일 발송 같은 외부 호출이면 capture와 같은 in-progress 규칙이 필요하고 이 하네스의 모델링 대상 0건
+- 부하 생성기: 환경 변수 `ARRIVAL=poisson`(지수 분포 도착 간격, open 모델)과 `ARRIVAL_TICK_S`, 기본값 `fixed`는 기존 등간격 그대로
+- 도착 시각 기록: 생성기가 늦어도 "도착해야 했던 시각"을 `created_at`에 적어 생성기 지연이 응답 시간에서 빠지지 않게 하고(coordinated omission 방지) 최대 지연을 `gen_lag_max`로 기록
+- 한계: 도착은 10 ms 단위 tick마다 묶어 commit하므로 도착 시각 해상도가 약 10 ms, 생성기는 Python 단일 process, 서비스 시간이 일정하지 않은 점은 변동성(Kingman 공식의 변동 항)에 포함
+
+### 측정 설계
+
+| 단계 | 셀 | run 수 | 목적 |
+|---|---|---:|---|
+| S1 포화 처리율 `sat` | (a), (c), (c2), (d) 각 1(맨 앞), D-6에서 (a), (c2) 각 1(재현성) | 4 + 2 | 800 saga/s를 8 s 주입해 대기열을 비우지 않은 상태의 처리율 μ를 잼. μ = 완료 시각 10~90 분위 구간의 처리율, `sat_valid` = 그 구간의 모든 완료 시점에 도착한 수 − 완료한 수가 0 초과 |
+| S2 같은 ρ burst `rho` | (a), (c), (c2), (d) 각 3 | 12 | Poisson 도착 λ = 0.5 × 앞 S1의 μ(앞 run 값, 재현성 run 제외), 60 s, 수렴 대기 180 s |
+| S3 (d) X3 잔여 | (d) X3 | 3 | 교정 환경 누적 6(앞 절 3 + 3) |
+| S4 c2 불변식 | (c2) X6, X7r, X3, X9 각 4 | 16 | 팔당 n=4 |
+| S5 대조와 기준 | (c) X6, X7r 각 2, (a) X3, X9 각 2 | 8 | (c)의 중복 기제가 이 환경에서 재현되는지(대조), (a)의 T_conv 기준 |
+| S6 경계 비교 | (a) 대 (am) X4, X5 각 3, base 각 2 | 16 | payment와 ledger 사이의 경계가 분리 database일 때와 같은 database 한 transaction일 때의 재시도와 복구 비용 |
+| 합 | | 61 | |
+
+- 창: D-5(S1 앞 4, S2, S3, S5의 (a) X3, X9, 약 39분), D-6(S4, S5의 (c) 대조, S6, S1 재현성 2, 약 39분). 각 창은 `acquire d192 55`로 창 전체를 한 번에 잡고, 창마다 스택 `down`과 release
+- 순번: 호스트 잠금 순번 D → B → C → A 중 D. 다른 에이전트가 먼저 잡고 있으면 그 release 뒤에 acquire
+- 생략(범위 밖 결정): 같은 절대 도착률의 Poisson 비교(`abs` 시나리오는 구현만, 실행 0건), (c2) X7, X8b, X11, burst 300/s. 재검토 조건은 같은 ρ 비교에서 (a)와 (c2)의 μ 차이가 2배 이상이라 절대 부하 차이가 결론을 가를 때
+- 게이트: `run-gate.sh pre/warmup/start/end`와 `--strict-gate --gate-wait 120`. DIRTY 또는 DISCARD는 폐기 후 같은 셀 재시도(최대 3회)
+
+### 가설과 판정 규칙(측정 전 고정)
+
+| ID | 가설 | 판정 규칙 |
+|---|---|---|
+| Q1 | (c2)는 X6, X7r, X3, X9 모든 run에서 중복 효과 0, stuck 0, 불일치 0, `comp_bad` 0, `stock_leak` 0 | 16 run 모두 충족하면 ✓, 한 run이라도 어긋나면 ✗(어긋난 셀 기록). 0건이 n=4이면 run 단위 95% 상한은 정확식 1 − 0.05^(1/4) = 52.7%, saga 단위는 약 3/(4 × 완료 saga 수)이며 둘 다 함께 기재 |
+| Q2 | (c)의 X6, X7r 중복(앞 절 1,128~1,145건)이 이 교정 환경에서도 재현되고 (c2)에서 사라짐 | (c) 대조 4 run 중 중복 saga가 1 이상인 run이 있으면 "재현", (c2) Q1 ✓이면 중복 제거 효과는 inbox와 notify 키 두 변경의 합(분리 실험 0건). (c) 대조에서 중복 0이면 Q1의 0건은 기제 부재로도 설명되어 인과 서술 금지 |
+| Q3 | (c2)의 X3, X9 `T_conv` p95가 (a)의 1.5배 이내 | (a) X3, X9 각 2 run의 p95 최대 대비 (c2) 4 run의 p95 최대가 1.5 이하이면 ✓. X6, X7r은 (a)에 같은 주입이 없어 `미해당`(EXP-192 규칙 2 그대로) |
+| Q4 | 같은 ρ=0.5 Poisson 도착에서 (c2)의 p95가 (a)의 0.5배 이하이고 위반 0 | (1) 각 run의 `inflight_growth`(부하 마지막 10 s 평균 in-flight − 앞 10 s 평균) ≤ 0.5 × λ이면 ρ < 1 확인, 초과하면 그 run은 ρ ≥ 1 인공물로 표기하고 λ × 0.7로 같은 셀 재실행. (2) 각 패턴 3 run 모두 stuck 0, 중복 0, 불일치 0. (3) 지연 p95의 (c2)/(a): run별 p95 중앙값의 비 ≤ 0.5이고 최악 비(c2 최대 대 (a) 최소) ≤ 0.5이면 ✓, 아니면 ✗. (c)와 (d)도 같은 식으로 계산해 기록, 판정 대상은 중복 0이 가능한 (c2) |
+| Q5 | 규칙 2(대안의 `T_conv` p95가 (a)보다 50% 이상 짧고 위반 0)는 Q1, Q3, Q4가 모두 ✓일 때만 성립 | 하나라도 ✗면 불성립. 성립하면 ADR-0163 결정 4를 개정 후보로 올리고 ADR-0170 결정 1과 D-224를 수정, 단 ADR-0163 결정 2(C1 필요 조건)가 payment, ledger 서비스 분리를 막으므로 개정 확정이 아니라 후보 상향이며 확정 조건은 C1 트리거 충족. 불성립이면 결정 4 유지, ADR-0170과 D-224는 이 재이행의 수치만 갱신 |
+| Q6 | (d) X3 stuck 0 | 교정 환경 누적 6 run 모두 stuck 0이면 R1 "재현 0건"을 6 run으로 갱신(상한 정확식 1 − 0.05^(1/6) = 39.3%). 1 run이라도 stuck이면 그 run의 `drain_s`, 시작 조건을 기록하고 R1을 `✗` |
+| Q7 | μ 재현성 | 같은 패턴의 앞과 뒤 μ가 20% 이내면 "재현", 넘으면 λ는 앞 값 그대로 두고 비교 결과에 μ 변동을 병기(규칙 밖 판단) |
+| Q8 | 어느 경계를 분리하면 saga 보상이 필요해지는가 | 판정 입력은 (a)와 (am)의 X4, X5(각 3 run)와 모든 run의 `release` 효과 수. (1) 불변식(stuck, 불일치, 중복) 0이면 두 변형 모두 복구, (2) `T_conv` p95와 statement, transaction, 재시도 횟수의 차이는 run별 값으로 표기(두 변형의 p95 범위가 겹치면 "차이 0건", A/A 하한은 같은 창의 워밍업 값), (3) 보상(`release`)이 일어나는 경계는 capture 거절(5%)이 reserve 이후에 오는 location와 payment 사이이며, ledger 경계는 capture 이후에 거절이 없어 보상 호출 0건인지 `release` 효과 수와 단계별 효과로 확인. 이 규칙은 숫자를 표기하는 것이며 ✓ 또는 ✗ 판정 대상이 아님 |
+
+- 판정을 바꾸는 입력은 게이트 CLEAN run만. THROTTLED 표기 run은 꼬리 지연을 quota 효과로 분리해 표기
+- 이 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 표기
+- 도착 모델 한계: S2는 Poisson(open 모델), 앞 절의 burst 300/s는 등간격이라 직접 비교 대상 0건, 앞 절의 (a) burst 포화(완료 17,05x/18,000)는 이 설계가 분리하려는 요인
+
+## #1259 재이행 결과
+
+[#1259](https://github.com/Neo1228/ATLAS/issues/1259) 재이행. 앞 절들의 값과 판정은 그대로 두고 이 절에 추가. 위 "#1259 사전 등록" 절의 규칙을 그대로 적용, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`
+
+### 창과 실행(#1259)
+
+- 유효 run 61건(계획 61건 중 61건), 전부 게이트 CLEAN, 폐기 0건, `THROTTLED` 0건(`nr_throttled=0`, `nr_periods`가 0인 구성이라 quota 효과 부재의 확인이며 CPU 포화 부재의 근거는 아님)
+- 측정 창 2개: 창 D-5(2026-12-13 17:52 시작, 1,977 s)에 S1 앞 4, S2 12, S3 3, S5 (a) 4 = 23 run, 창 D-6(20:18 시작)에 S4 16, S5 (c) 4, S6 16, S1 재현성 2 = 38 run
+- 증거 전용 잠금 1회(측정 0 run, GUI 캡처 전용)는 아래 GUI 증거 절
+- 창에 이르기까지: 측정 창 취득 6회 중 4회가 측정 0 run으로 끝남, 15:50 창은 기준선 호스트 load1 23.3으로 300 s 대기 후 `BASELINE_FAIL`, 16:12 창은 28.8로 900 s 대기 후 `BASELINE_FAIL`, 17:17 창은 기준선 통과(7.73) 뒤 부하 워밍업 8 윈도가 모두 UNSTABLE(`base` p95 28.8 → 7.6 s)이라 스택 정지, 19:36 창은 다른 실험의 컨테이너(`atlasexp=evb`)가 남아 `guard` 종료코드 6
+- 규칙 밖 판단: 부하 워밍업 상한을 8에서 14 윈도로 올림(첫 윈도 폐기 후 3 윈도 안정은 그대로), D-5 창은 윈도 7에서 STABLE(범위 0.106, 기울기 0.004), D-6 창은 윈도 4에서 STABLE(범위 0.145, 기울기 0.041)
+- 호스트 load1(run 시작, 기록만): 5.27~11.59, 61 run 중 29 run이 8 이상, VM load1 2.08~9.66. 워밍업 시작 시점의 CPU 상위 프로세스는 Colima VM(`com.apple.Virtualization.VirtualMachine`) 외에 보안 소프트웨어(`com.trendmicro.icore.es.systemextension`, `iCoreService`)가 각각 41.5~55.5%(합 약 100%)였고, 이 프로세스 부하는 창 시작 직후 워밍업 윈도 4개 지연의 변동과 같은 시간대에 관측(인과 확정 불가)
+- 워밍업 B 창 윈도별 p95: 7.9, 1.9, 2.2, 2.1 s, D-5 창: 25.4, 5.5, 2.5, 2.3, 2.2, 2.0, 2.3 s
+
+### S1 포화 처리율 μ
+
+| 패턴 | run(idx) | μ saga/s(run별) | 유효(대기열 비지 않음) | 완료/주입 | 종료까지 s |
+|---|---|---|---|---|---|
+| (a) | 2(6002, 7402) | 109.4/104.1 | True/True | 6,388/6,388 ; 6,396/6,396 | 58.6/61.8 |
+| (c) | 1(6001) | 233.5 | True | 6,371/6,371 | 31.6 |
+| (c2) | 2(6003, 7401) | 222.2/150.9 | True/True | 6,370/6,370 ; 6,375/6,375 | 34.1/45.8 |
+| (d) | 1(6004) | 255.5 | True | 6,394/6,394 | 42.8 |
+
+- (a)의 μ는 앞과 뒤가 4.8% 차이로 재현, (c2)는 222.2 대 150.9로 32.1% 차이라 Q7 기준(20% 이내) 초과이며 λ는 앞 값(222.2)으로 고정(규칙대로), 두 run의 호스트 load1은 6.1과 10.2(기록만)이고 원인 확정 불가
+- 앞 절 burst 300/s에 대입: 300/109.4 = ρ 2.7이라 (a)는 포화, (c) 300/233.5 = ρ 1.3, (d) 300/255.5 = ρ 1.2
+- 말단 지연 산식: 부하 60 s 동안 쌓이는 양 ÷ 처리율로 구한 값은 (a) 약 105 s, (c) 약 17 s이고 재이행의 burst 지연 p95 (a) 96.7 s, (c) 18.3~19.6 s와 같은 크기. 앞 절 "(c) 지연이 (a)보다 80% 짧다"는 패턴 차이가 아니라 (a)만 ρ > 1이었던 차이로 설명(분리 시험이 아니라 산식 대조)
+- (d)는 같은 산식으로 약 10 s가 기대되지만 관측 59~72 s라 이 산식으로 설명되지 않음, 원인 확정 불가
+
+### S2 같은 ρ=0.5 Poisson burst
+
+| 패턴 | λ saga/s | 완료/주입(run별) | stuck | 중복 saga | 불일치 | 지연 p50 s(run별) | 지연 p95 s(run별) | 지연 p99 s(run별) | in-flight 평균 | 증가량(마지막 10 s − 앞 10 s) | 생성기 지연 최대 s |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| (a) | 54.7 | 3,174 ; 3,236 ; 3,314 | 0/0/0 | 0/0/0 | 0/0/0 | 0.050/0.051/0.049 | 0.092/0.097/0.092 | 0.115/0.120/0.118 | 3/3/3 | 1/−1/−2 | 0.005/0.010/0.008 |
+| (c) | 116.8 | 6,962 ; 7,059 ; 6,932 | 0/0/0 | 0/0/0 | 0/0/0 | 0.158/0.157/0.160 | 0.551/0.510/0.570 | 2.384/2.366/2.353 | 27/27/28 | 2/2/1 | 0.039/0.095/0.050 |
+| (c2) | 111.1 | 6,626 ; 6,629 ; 6,662 | 0/0/0 | 0/0/0 | 0/0/0 | 0.160/0.163/0.158 | 0.465/1.303/1.054 | 2.399/2.473/2.896 | 24/31/29 | 0/1/−2 | 0.048/0.031/0.067 |
+| (d) | 127.7 | 7,709 ; 7,678 ; 7,580 | 0/0/0 | 0/0/0 | 0/0/0 | 0.443/0.455/0.399 | 1.359/2.071/1.140 | 2.058/3.238/2.011 | 73/88/62 | −2/−54/8 | 0.031/0.040/0.032 |
+
+- ρ < 1 확인: 12 run 모두 in-flight 증가량이 0.5 × λ 이하(최대 증가 (d) +8.2, 기준 63.9), 재실행 0건
+- p95 비 (c)/(a): 중앙값 대 중앙값 5.98, 최악 6.21, 최선 5.28, (c2)/(a): 중앙값 11.43, 최악 14.19, 최선 4.82, (d)/(a): 중앙값 14.74
+- 같은 ρ에서 (a)의 p95가 가장 짧고 (c)와 (c2)는 p50이 0.16 s로 (a) 0.05 s의 3배, 꼬리(p99)는 2.4~2.9 s로 (a) 0.12 s의 약 20배
+- 한계: 같은 ρ 비교는 λ가 패턴마다 다름((a) 54.7, (c) 116.8), 같은 절대 도착률 비교(`abs`)는 실행 0건
+- 생성기 지연: 생성기 지연 최대 95 ms는 (c)의 p95 0.55 s의 17%라 꼬리 지연의 일부일 수 있고 (a)의 최대 10 ms는 p95 0.09 s의 11%
+
+### S4와 S5: (c2)의 불변식과 대조
+
+| 패턴 | 시나리오 | run | stuck | 불일치 | 중복 효과 saga | 초과 효과 합 | `comp_bad` | 재고 누수 | `dup_skipped`(run별) | T_conv p95 s(run별) | 지연 p95 s(run별) |
+|---|---|---:|---|---|---|---|---|---|---|---|---|
+| (c2) | X3 | 4 | 0/0/0/0 | 0/0/0/0 | 0/0/0/0 | 0 | 0/0/0/0 | 0/0/0/0 | 0/0/0/0 | 11.74/11.63/12.08/11.89 | 9.96/10.40/10.01/10.51 |
+| (c2) | X6 | 4 | 0/0/0/0 | 0/0/0/0 | 0/0/0/0 | 0 | 0/0/0/0 | 0/0/0/0 | 4,722/4,731/4,740/4,724 | - | 2.76/2.43/2.54/2.53 |
+| (c2) | X7r | 4 | 0/0/0/0 | 0/0/0/0 | 0/0/0/0 | 0 | 0/0/0/0 | 0/0/0/0 | 4,514/4,551/4,513/4,541 | - | 2.78/2.40/2.62/2.39 |
+| (c2) | X9 | 4 | 0/0/0/0 | 0/0/0/0 | 0/0/0/0 | 0 | 0/0/0/0 | 0/0/0/0 | 0/0/0/0 | 10.39/10.24/10.25/10.30 | 11.12/2.92/2.75/10.50 |
+| (c) 대조 | X6 | 2 | 0/0 | 0/0 | 1,129/1,136 | 2,265 | 0/0 | 0/0 | 0/0 | - | 10.87/6.72 |
+| (c) 대조 | X7r | 2 | 0/0 | 0/0 | 1,141/1,130 | 2,271 | 0/0 | 0/0 | 0/0 | - | 12.50/9.44 |
+| (a) 기준 | X3 | 2 | 0/0 | 0/0 | 0/0 | 0 | 0/0 | 0/0 | 0/0 | 4.19/4.16 | 2.20/2.19 |
+| (a) 기준 | X9 | 2 | 0/0 | 0/0 | 0/0 | 0 | 0/0 | 0/0 | 0/0 | 10.22/10.57 | 0.19/10.56 |
+| (d) | X3 | 3 | 0/0/0 | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 43/41/60 | 12.20/12.33/12.46 | 10.23/10.07/10.38 |
+
+- 중복은 전부 `notify`의 초과 실행, (c) 대조 4 run 모두 1,129~1,141 saga(완료 saga의 94.2~95.5%)에서 재현, (c2) 16 run은 0건
+- (c2) 0건의 상한: run 단위 0/4의 95% 상한 52.7%(정확식), saga 단위로는 셀당 완료 saga 합 X6 4,790, X7r 4,782, X3 4,783, X9 1,645이므로 3/n이 각각 약 0.063%, 0.063%, 0.063%, 0.18%
+- 변경 효과의 분리: (c2)는 inbox와 notify 자연 키를 한 번에 넣은 구성이라 두 변경 중 어느 쪽이 중복을 없앴는지 분리 0건. notify 자연 키만 넣은 팔과 inbox만 넣은 팔은 실행 0건
+- (d) X3: 교정 환경 누적 6 run(앞 3 + 이번 3) 모두 stuck 0, 95% 상한 39.3%
+
+### S6 경계 비교: payment와 ledger의 database 분리
+
+| 패턴 | 시나리오 | run | stuck/불일치/중복 | T_conv p95 s(run별) | statement/saga(run별) | transaction/saga(run별) | `release` 효과/saga(run별) |
+|---|---|---:|---|---|---|---|---|
+| (a) 분리 | base | 2 | 0/0/0 | - | 26.2/26.1 | 11.55/11.47 | 0.0418/0.0642 |
+| (am) 합침 | base | 2 | 0/0/0 | - | 23.4/23.4 | 9.65/9.64 | 0.0434/0.0577 |
+| (a) 분리 | X4 | 3 | 0/0/0 | 5.06/5.03/5.08 | 25.6/25.9/25.8 | 10.97/11.19/11.11 | 0.0567/0.0601/0.0501 |
+| (am) 합침 | X4 | 3 | 0/0/0 | 5.01/5.07/5.10 | 23.1/23.1/23.2 | 9.35/9.42/9.43 | 0.0484/0.0544/0.0469 |
+| (a) 분리 | X5 | 3 | 0/0/0 | 5.07/5.07/5.04 | 25.8/25.7/25.8 | 11.16/11.09/11.11 | 0.0475/0.0502/0.0467 |
+| (am) 합침 | X5 | 3 | 0/0/0 | 5.03/5.06/5.05 | 23.1/23.1/23.0 | 9.36/9.34/9.31 | 0.0459/0.0418/0.0351 |
+
+- 두 변형의 X4, X5 `T_conv` p95는 5.01~5.10 s로 겹쳐 차이 0건, 값은 `LEASE_S` 5 s(오케스트레이터 lease 만료)와 같은 크기라 복구 시간의 지배 요인은 경계가 아니라 lease
+- 비용 차이는 한 번의 commit과 호출: (am)은 saga당 transaction 약 15%(11.1 → 9.4), statement 약 10%(25.8 → 23.1) 적음, base와 X4, X5 모두 같은 방향
+- 보상(`release`)은 두 변형에서 saga당 0.035~0.064로 같은 크기이고 이는 capture 거절률 5% 전후(`md5(saga) % 100 < 5`)와 같은 값. 즉 보상 호출은 reserve(location)와 capture(payment) 경계에서만 생기고 payment와 ledger 경계는 합쳐도 분리해도 보상 호출 0건(ledger 단계에 거절 경로가 없는 하네스의 가정)
+- 한계: (am)은 ledger 단계에 거절이 없다는 가정, 합친 쪽의 `X3`(provider capture 직후 kill)은 실행 0건, 분리 쪽 X3 2 run은 HTTP 재시도 `retry` 559~568건(합친 쪽 X3는 실행 0건)
+
+### 가설 판정(사전 등록 규칙 그대로)
+
+| ID | 판정 | 근거(건수) |
+|---|---|---|
+| Q1 (c2) 불변식 | ✓ | 16 run 모두 stuck, 불일치, 중복, `comp_bad`, 재고 누수 0. 상한은 위 S4 절 |
+| Q2 (c) 중복의 재현과 (c2)에서 소멸 | ✓ (인과 분리 0건) | (c) 대조 4 run 모두 중복 1,129~1,141 saga, (c2) 16 run 0건. inbox와 notify 키 두 변경의 합 |
+| Q3 (c2) `T_conv` p95가 (a)의 1.5배 이내 | ✗ | X3: (c2) 최대 12.08 s 대 (a) 최대 4.19 s, 비 2.89. X9: 10.39 s 대 10.57 s, 비 0.98(충족). X3 한 셀이 어긋나 불성립 |
+| Q4 같은 ρ=0.5에서 (c2)의 p95가 (a)의 0.5배 이하 | ✗ | 중앙값 비 11.43(최선 4.82). (c) 5.98, (d) 14.74도 모두 0.5 초과이고 방향이 반대((a)가 가장 짧음). 위반 0, ρ < 1은 충족 |
+| Q5 규칙 2 성립 | ✗ 불성립 | Q3, Q4 모두 ✗. ADR-0163 결정 4 유지 |
+| Q6 (d) X3 stuck 0 | ✓ 결정(가정) | 교정 환경 누적 6 run 모두 0건, 상한 39.3% |
+| Q7 μ 재현성 | (a) 재현, (c2) 32.1% 차이 | 규칙대로 λ는 앞 값 고정, 변동은 비교 결과에 병기 |
+| Q8 경계 | 표기만 | 위 S6 절 |
+
+- 규칙 밖 판단: 앞 절 "재이행 결과"의 R7 (나) "(c)가 burst 셀에서 성립해 개정 후보 상향"은 철회. 근거는 (a)의 포화 ρ 2.7과 같은 ρ에서의 역전(위 S1, S2)이며, 앞 판정 규칙 문구 자체는 그 시점에는 충족이었으나 비교가 패턴 차이를 분리하지 못했다는 점이 이번 측정으로 드러남
+- 규칙 밖 판단: S6의 합친 변형 (am)은 지시 변경(경계 비교 추가)으로 사전 등록에 후속 추가했고 측정 전 커밋에 포함, 실행은 계획한 16 run 전부
+- 규칙 밖 판단: 호스트 load1이 8 이상으로 시작한 run이 61 run 중 29 run(기록만)이라 이 run들을 별도 표기하지 않고 값만 기록. 같은 ρ 비교의 (a) 3 run은 호스트 load1 7.9~9.3으로 (c)의 6.6~7.8과 같은 범위
+- X3 지연 해석(추정, 분리 시험 0건): (c2)와 (d)의 X3 `T_conv` p95 11.6~12.5 s는 `SESSION_TIMEOUT_MS` 10 s의 consumer group 재배정 대기와 같은 크기이고 (a)의 4.2 s는 HTTP 재시도와 lease 5 s의 합과 같은 크기
+
+### 결론: 어느 경계를 분리하면 saga 보상이 필요해지는가
+
+| 경계 | 이 실험의 수치 | 필요한 장치 |
+|---|---|---|
+| location 예약 ↔ payment capture | 보상 호출이 saga의 5% 전후(거절률)에서 발생, `release` 효과 0.035~0.064/saga | 보상(saga), 별도 database일 때만 |
+| payment ↔ 외부 provider | X3(capture commit 뒤, 로컬 기록 전 kill)에서 provider 재생 필요, (a) 2 run에서 재시도 559~568건 | 외부 호출 멱등 키(보상이 아니라 재생) |
+| payment ↔ ledger | 합치면 transaction 약 15%, statement 약 10% 감소, 복구 시간 차이 0건, 보상 호출 0건 | 보상 불필요, 순방향 재시도와 멱등 키 |
+| ledger ↔ notify | 보상 호출 0건, notify는 효과 키가 없으면 중복(1,129~1,141 saga), 키를 두면 0건 | 자연 키 또는 inbox |
+
+- 이 하네스에서 보상(saga)이 필요한 경계는 "앞 단계 효과를 취소해야 하는 실패 경로가 있는 경계" 하나(reserve와 capture)였고, 나머지 경계는 순방향 재시도와 멱등성으로 충분
+- ATLAS 운영 코드 대응: 같은 DB의 `applyPaymentResult`는 로컬 ACID transaction이라 saga 보상이 필요한 경계 해당 0건. 필요한 경계는 별도 database의 location 호출(`RemoteLocationClient`, 기본 꺼짐)과 외부 PayPal 호출
+- 한계: 합성 서비스, 실패 경로는 capture 거절 5%와 주입 kill뿐, 실제 서비스 시간 분포와 다름
+
+### GUI 증거(#1259 재이행)
+
+Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널 4개이며 입력은 `evidence_result` 표에 적재한 #1259 결과 JSON 61 run(막대 패널이라 시간 축 0개). 증거 전용 잠금 1회(측정 0 run)에서 캡처
+
+![Grafana 포화 처리율](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/exp192-grafana-saturation-mu.png)
+
+패턴별 포화 처리율 μ(sat run 평균): (a) 107, (c) 234, (c2) 187(222.2와 150.9의 평균), (d) 256 saga/s
+
+sha256 `3891268b352d71231a09389a7827c81cfb8efb907cc85f088614cb99f5b2598d`
+
+![Grafana 같은 ρ 지연](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/exp192-grafana-rho-latency-p95.png)
+
+같은 ρ=0.5 Poisson 도착의 지연 p95(run 3개의 최소, 중앙값, 최대): (a) 91.8~96.6 ms, (c) 510~570 ms, (c2) 465 ms~1.30 s, (d) 1.14~2.07 s
+
+sha256 `2f984e4b33df6a2031eadbe957f21c90ffc53a5ee7ec8168fa814b463f2325f8`
+
+![Grafana T_conv 비교](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/exp192-grafana-tconv-p95.png)
+
+주입 시각 이후 `T_conv` p95 최대: X3에서 (a) 4.19 s 대 (d) 12.46 s, (c2) 12.08 s, X4와 X5에서 (a)와 (am) 5.06~5.10 s, X9에서 (a) 10.57 s 대 (c2) 10.39 s
+
+sha256 `bdc4630893d6ae9ac1af4728c32e03c3e13d6521d8c5c3603800a4039e56ee1f`
+
+![Grafana 경계 비교](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/exp192-grafana-boundary-tconv.png)
+
+X4, X5의 `T_conv` p95 최대, (a) 분리 database 5.08 s와 5.07 s 대 (am) 같은 database 5.10 s와 5.06 s
+
+sha256 `1e4ede00725cc9a2f4fd413032cb6431e3e9cb7111885078c8af4e0722efb91a`
+
+- 중복 효과 패널(패널 4)은 캡처했으나 `evidence-check.py`가 플롯 좌우 빈 구간(데이터가 왼쪽 2% 뒤에 시작, 오른쪽 18% 앞에서 끝남, 허용 8%)으로 거부해 게재 0건, 값은 위 S4 표의 (c) 대조 1,129~1,141 saga 대 (c2) 0건. 시나리오 열 9개 중 X6, X7r 두 열만 0이 아니어서 생긴 빈 구간이라 패널 SQL을 X6, X7r과 (c), (c2)로 좁힌 재캡처가 필요하며 실행 0건(증거 잠금 1회 사용)
+- Jaeger, Kafka UI, flamegraph 미사용: 질문이 건수와 처리율 비교이고 측정 후 스택 정지 시점의 consumer group 화면은 데이터 0건
+
 ## 검증 상태
 
-- 실행 run: 단계 1 유효 20 run(계획 54, 오염 20/20), 증거 창 추가 9 run, 재측정 유효 32 run(계획 51), 교정 환경 재이행 18 run(계획 18, 전부 게이트 CLEAN, 폐기 0건) 외 증거용 1 run(판정 제외)
-- 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 재이행에서 burst stuck은 (c) 3 run, (d) 3 run, (a) 1 run 모두 0건이고 사건률 95% 상한은 (c), (d) 각각 63.2%와 양립, (d0) X7r 중복 3/4 run, (d) 0/4 run(Fisher 양측 p=0.143)
-- 하네스(`d-choreography-recheck/`): 재이행 중 코드 수정 0건, cpuset 분리와 `svc-client` 분리, 부하 워밍업, 시작 게이트, throttle 기록을 이 창에서 처음 실행해 확인(throttle은 quota 부재라 `nr_periods` 0)
-- 실행 0건: (c)(c0) X7r와 X6, (c) X3, X8b, X11, base, X7, (d) X3 계획 6 중 3, (a) burst n=3 중 2. 재검토 조건은 `범위 밖 결정(재이행 후)` 표
-- 한계: 환경 교정 항목을 한 번에 바꿔 항목별 효과 분리 0건, 호스트 load1은 18 run 중 11 run이 시작 때 8 이상(기록만), `T_conv` p95 Grafana 패널은 증거 검사 거부로 실행 0건
-- C1과 GUI 증거: C1은 `coupling-audit.py` 결과를 앞 절에서 인용하고 `trace`(PayPal Sandbox e2e)는 실행 0건, 재이행 GUI 증거는 Grafana 4장과 Kafka UI 1장(`publish.sh 1256`)을 `evidence-check.py` 통과 후 직접 열어 확인
+- 실행 run: #1259는 계획 61 run 중 61 run(전부 CLEAN, 폐기 0건, 측정 0 run인 시도 4회), 이전은 단계 1 유효 20 run(계획 54, 오염 20/20), 증거 창 추가 9 run, 재측정 유효 32 run(계획 51), 교정 환경 재이행 18 run(계획 18)과 판정 제외 증거용 1 run
+- 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 재이행에서 burst stuck은 (c) 3 run, (d) 3 run, (a) 1 run 모두 0건이고 사건률 95% 상한은 (c), (d) 각각 63.2%와 양립, (d0) X7r 중복 3/4 run, (d) 0/4 run(Fisher 양측 p=0.143); #1259: (c2) 16 run 위반 0건((c) 대조 4 run 중복 1,129~1,141 saga), 같은 ρ=0.5 지연 p95 (a) 0.092~0.097 s 대 (c) 0.510~0.570 s로 규칙 2 불성립, 결정 4 유지
+- 하네스(`d-choreography-recheck/`): 재이행 중 코드 수정 0건, cpuset 분리와 `svc-client` 분리, 부하 워밍업, 시작 게이트, throttle 기록을 이 창에서 처음 실행해 확인(throttle은 quota 부재라 `nr_periods` 0); #1259: `c2`, `am`, `ARRIVAL=poisson`, `sat`, `rho` 추가(기본값은 EXP-183 동일), 환경 변수 `C_IDEMPOTENT`, `NOTIFY_KEY`, `MERGE_PAYLED`
+- 실행 0건: (c)(c0) X7r, (c) X3, X8b, X11, base, X7, (c2) X7, X8b, X11, burst 300/s, (am) X3, 같은 절대 도착률 `abs`, notify 자연 키만 또는 inbox만 넣은 팔. 재검토 조건은 사전 등록 절의 범위 밖 결정과 `범위 밖 결정(재이행 후)` 표
+- 한계: 환경 교정 항목을 한 번에 바꿔 항목별 효과 분리 0건, 호스트 load1이 시작 때 8 이상인 run이 #1255 재이행 18 run 중 11 run과 #1259 61 run 중 29 run(기록만), (c2) 포화 처리율 재현성 32.1% 차이, 같은 ρ 비교는 λ가 패턴마다 다름
+- C1과 GUI 증거: C1은 `coupling-audit.py` 결과를 앞 절에서 인용하고 `trace`(PayPal Sandbox e2e)는 실행 0건, GUI 증거는 "#1259 재이행 결과" 절의 Grafana 4장(`publish.sh 1260`, `evidence-check.py` 통과 후 직접 열어 확인), 중복 패널 1장은 검사 거부로 게재 0건
 
 ## 참고 자료
 
 - 저장소 내부: [EXP-183](EXP-183-saga-pattern-and-service-split-study.md), [EXP-186](EXP-186-saga-crash-point-enumeration.md), `load-tests/saga-patterns/saga.py`, `load-tests/event-platform/compose.kafka.yaml`
-- 외부 문서 열람 0건
+- 외부 문서(2026-12-13 열람): Azure Idempotent Consumer 패턴, microservices.io Idempotent Consumer와 Saga, Enterprise Integration Patterns의 Idempotent Receiver와 Process Manager, Schroeder 외 NSDI 2006 논문, Brooker 블로그, Gregg Active Benchmarking, Wikipedia M/D/1과 Kingman 공식, Grafana k6 open과 closed 모델 문서. 문장과 출처 유형은 "#1259 사전 등록" 절의 표
+- 열람 0건: Garcia-Molina와 Salem 1987 본문, AWS saga-orchestration 규범 문서의 해당 문장

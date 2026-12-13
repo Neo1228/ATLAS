@@ -39,6 +39,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,10 +61,17 @@ public class ProductServiceImpl implements ProductService {
     private final ProductListingProjectionRepository listingProjections;
     private final ProductChangeEventRepository changeEvents;
     private CatalogReadCache readCache = CatalogReadCache.noop();
+    private boolean stageOneHitsKnown;
 
     @Autowired(required = false)
     void setReadCache(CatalogReadCache readCache) {
         this.readCache = readCache == null ? CatalogReadCache.noop() : readCache;
+    }
+
+    /** 검색 SQL 변형 선택(EXP-190, #1259). 기본 꺼짐이면 {@code searchPublic}을 그대로 쓴다. */
+    @Autowired(required = false)
+    void setStageOneHitsKnown(@Value("${atlas.catalog.search.stage-one-hits-known:false}") boolean stageOneHitsKnown) {
+        this.stageOneHitsKnown = stageOneHitsKnown;
     }
 
     @Override
@@ -333,7 +341,9 @@ public class ProductServiceImpl implements ProductService {
         String cacheKey = searchCacheKey(version, text, minPriceWon, maxPriceWon, limit);
         return readCache.getOrLoad(cacheKey, () -> {
             Instant asOf = clock.instant().truncatedTo(ChronoUnit.MICROS);
-            List<Product> ranked = products.searchPublic(text, minPriceWon, maxPriceWon, asOf, limit);
+            List<Product> ranked = stageOneHitsKnown
+                    ? products.searchPublicKnownStageOneHits(text, minPriceWon, maxPriceWon, asOf, limit)
+                    : products.searchPublic(text, minPriceWon, maxPriceWon, asOf, limit);
             return new CatalogResponse.ProductListingPage(
                     ranked.isEmpty() ? List.of() : toListings(ranked, asOf), null);
         });

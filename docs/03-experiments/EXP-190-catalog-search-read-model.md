@@ -2,7 +2,7 @@
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — 추가할 행은 최종 보고에 기재(부모가 일괄 갱신)
 
-- 상태: ✓ 완료(부분, 2차 측정 창과 #1257 후속 측정 포함), 사전 등록은 측정 전 커밋(`afaac863`, 원격 브랜치에 먼저 push), 결정은 [ADR-0168](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md)에 반영, 실행하지 못한 칸은 `범위 밖 결정` 표에 이유와 재검토 조건 기록
+- 상태: ✓ 완료(부분, 2차 측정 창과 #1257 후속 측정, #1259 공정 대안 비교 포함), 사전 등록은 측정 전 커밋(`afaac863`, 원격 브랜치에 먼저 push), 결정은 [ADR-0168](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md)에 반영, 실행하지 못한 칸은 `범위 밖 결정` 표에 이유와 재검토 조건 기록
 - 날짜: 2026-12-11
 - 관련:
   - [#1251](https://github.com/Neo1228/ATLAS/issues/1251), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
@@ -45,7 +45,7 @@
 | B | 별도 PostgreSQL 투영 | indexer JVM(측정 당시 별도 Boot 모듈 `atlas-catalog-search`, 힙 512 MiB)이 Kafka를 읽어 별도 PostgreSQL `product_search`를 갱신·검색. 쿼리는 `searchPublic`을 투영 table에 옮긴 것이고 n-gram 함수는 V14 사본 | 별도 PostgreSQL 18.6 |
 | C | OpenSearch 2.19.1 한 노드 | 별도 indexer JVM이 같은 topic을 다른 consumer group으로 읽어 OpenSearch에 색인·검색. 힙 1 GiB, 샤드 1, 복제 0. version-gated upsert는 외부 version(`version_type=external`) | OpenSearch |
 
-- PostgreSQL read replica: 후보에서 제외, 별도 PostgreSQL 투영(B)이 대체
+- PostgreSQL read replica: 후보에서 제외, 별도 PostgreSQL 투영(B)이 대체(#1259에서 제외를 철회하고 A-R로 측정, 결과는 "공정 대안 재검토 결과(#1259 B)")
   - 이유: replica는 쓰기 DB의 WAL을 그대로 복제해 `product` 전체와 GIN을 같은 크기로 하나 더 두는 방식, 검색 질의 비용(CPU, GIN 읽기)은 A와 동일하고 읽기가 쓰기 DB 밖으로 나가는 효과만 추가, 이 실험의 질문(이벤트로 동기화하는 read model)에 직접 답하는 후보는 B
   - 재검토 조건: B 판정이 `✗`이고 A의 쓰기 영향 H1이 성립하면 replica를 추가 후보로 측정
 - C의 순위: PostgreSQL n-gram 점수와 불일치(한글 형태소 plugin 없이 ngram tokenizer 2~3 글자, `minimum_should_match` 40%). 라벨 질의 64건의 상위 5건 일치율을 별도 측정
@@ -943,6 +943,318 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 후보 B의 replay, 가용성 구성(노드 3, 복제 1), burst와 쓰기 동시 부하에서의 C1 지연
 - pev2와 flamegraph: 병목이 SQL이 아니라 일치율 측정이라 대상 0건
 
+## 공정 대안 재검토 사전 등록(#1259 B)
+
+이 절은 측정 전에 커밋한다. 측정 뒤 지표나 판정 기준은 바꾸지 않고, 바꿔야 하면 "사전 등록과 달라진 점"에 이유와 함께 적는다
+
+### 감사 지적과 범위
+
+- 지적: 현행 검색 경로(A)의 기각(ADR-0168 결정 4)이 connection pool 분리, 검색 SQL 단계 축소, 읽기 전용 replica를 시험하지 않은 채 내려졌다는 외부 자료 대조 감사의 결과([#1259](https://github.com/Neo1228/ATLAS/issues/1259))
+- 기존 근거의 빈칸: A와 B의 병목은 같은 SQL의 CPU(pev2 `Bitmap Heap Scan` 318.5 ms/390 ms)라고만 기록했고, 대안 비교 실행 0건(ADR-0168 결정 6, 대안 비교표의 PostgreSQL read replica 행 "측정 0건")
+- 범위: A의 변형 5종과 후보 C(C1 설정)를 같은 데이터, 같은 이미지, 같은 open model 부하(검색 100건/s와 쓰기 100건/s 동시)에서 비교하고 저장소·서버 토폴로지(단일 DB, 별도 풀, replica, 별도 검색 엔진)별로 어느 것이 충분한지 판정
+- 범위 밖: 가용성 구성(OpenSearch 3 노드), replay(H6), 관련도 재측정(#1257 완료), 1,000만 건 규모
+
+### 외부 근거 조사
+
+열람해 확인한 문장만 적는다(열람은 `fetch-doc.py`와 `web_search`, 2026-12-13). 출처 유형 열의 "공식"은 제품 프로젝트의 문서, "사설"은 개인·기업 블로그와 위키
+
+| 주제 | 확인한 내용 | 출처 | 유형, 신뢰 근거 |
+|---|---|---|---|
+| 한글 n-gram과 GIN | `pg_trgm`은 GiST와 GIN 연산자 클래스를 제공하고 `%`와 `<->`를 지원, `<->` 순서 질의(KNN)는 "can be implemented quite efficiently by GiST indexes, but not by GIN indexes", 유사도 문턱은 `pg_trgm.similarity_threshold`(기본 0.3) | [pg_trgm](https://www.postgresql.org/docs/current/pgtrgm.html) | 공식, 프로젝트 본 문서 |
+| 한글 2-gram | pg_bigm은 pg_trgm을 바탕으로 2-gram(bigram) 색인을 제공하고(pg_trgm은 3-gram), AWS 블로그는 "full-text search optimized for Asian languages (such as Japanese, Chinese, and Korean)"로 소개 | [pg_bigm 문서](https://github.com/pgbigm/pg_bigm/blob/master/docs/pg_bigm_en.md), [AWS 블로그](https://aws.amazon.com/blogs/database/index-types-supported-in-amazon-aurora-postgresql-and-amazon-rds-for-postgresql-using-extensions-bloom-pg_trgm-and-pg_bigm) | 공식(확장 저장소), 클라우드 사업자 기술 블로그(사설) |
+| 후보 전부 점수 계산 | "Ranking can be expensive since it requires consulting the tsvector of each matching document, which can be I/O bound and therefore slow" | [PostgreSQL 전문 검색 순위](https://www.postgresql.org/docs/current/textsearch-controls.html) | 공식 |
+| 후보 전부 점수 계산 | "Postgres must score every matching document—there's no efficient way to retrieve just the top-N most relevant results"(GIN은 순위 계산에 최적화되지 않음) | [Neon 블로그](https://neon.com/blog/postgres-full-text-search-vs-elasticsearch) | 사설, 관리형 PostgreSQL 사업자의 비교 글 |
+| 후보 전부 점수 계산 | "we have fetch all those rows from heap, calculate relevance for each of them and sort them", 색인이 순위 순서로 돌려주는 RUM 확장으로 TOP-N을 힙 전체 읽기 없이 처리 | [Korotkov 블로그](https://akorotkov.github.io/blog/2018/02/17/fulltext-search-made-almost-right/) | 사설, RUM 확장 저자의 개인 블로그 |
+| pool 크기 | `connections = ((core_count * 2) + effective_spindle_count)`, "Once the number of threads exceeds the number of CPU cores, you're going slower by adding more threads", Oracle 시연에서 연결 2048개를 96개로 줄임 | [HikariCP About Pool Sizing](https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing) | 사설(라이브러리 저자 위키), PostgreSQL 프로젝트 산식을 인용 |
+| pool 분리 | consumer가 서비스마다 connection pool을 두면 "If a service begins to fail, it only affects the connection pool assigned for that service", 분리 수단으로 "processes, thread pools, and semaphores", 컨테이너는 격리와 비용의 "good balance" | [Azure Bulkhead 패턴](https://learn.microsoft.com/en-us/azure/architecture/patterns/bulkhead) | 공식(클라우드 사업자 아키텍처 센터) |
+| pool 라우팅 | `LazyConnectionDataSourceProxy`의 읽기 전용 transaction용 DataSource 별도 지정 기능("special support for a read-only DataSource to use during a read-only transaction") | [Spring Framework API](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/datasource/LazyConnectionDataSourceProxy.html) | 공식 |
+| replica 질의 취소 | WAL 재생과 standby 질의가 충돌하면 `max_standby_streaming_delay` 뒤 질의를 취소, `hot_standby_feedback`은 "prevents VACUUM from removing recently-dead rows and so cleanup conflicts do not occur"이나 primary에 "undesirable table bloat" 가능, 긴 질의는 "other sessions on the standby server to not see recent changes" | [Hot Standby](https://www.postgresql.org/docs/current/hot-standby.html), [복제 설정](https://www.postgresql.org/docs/current/runtime-config-replication.html) | 공식 |
+| replica 질의 취소 | "It moves one, from the standby to the primary"(`hot_standby_feedback`은 문제를 standby에서 primary로 옮김, 비용은 primary의 bloat) | [The Build 블로그](https://thebuild.com/blog/all-your-gucs-in-a-row-hot_standby_feedback) | 사설, PostgreSQL 설정 항목별 해설 시리즈의 개인 블로그 |
+| 복제 지연 | `replay_lag`는 "approximates the delay before recent transactions became visible to queries" | [모니터링 통계](https://www.postgresql.org/docs/current/monitoring-stats.html) | 공식 |
+| replica 크기와 지연 | 읽기 replica가 primary보다 작으면 복제 지연 발생, "at least as large as the primary instance" 권장, replica CPU 90% 초과도 지연 원인 | [Cloud SQL 복제 지연](https://docs.cloud.google.com/sql/docs/postgres/replication/replication-lag) | 공식(클라우드 사업자), PostgreSQL 관리형 서비스 문서 |
+| replica의 읽기 용량 | "Replicas might help with throughput, but not always", 노드 3개와 샤드 1개면 복제본 2개로 "all nodes handle requests" | [Elastic 검색 속도 가이드](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/search-speed) | 공식(검색 엔진), 검색 엔진 쪽 같은 질문 |
+| 읽기 모델 정합 | 읽기 저장소는 쓰기 저장소의 읽기 전용 replica 형태 가능, "The read model is eventually consistent with the write model" | [Azure CQRS 패턴](https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs) | 공식 |
+| 부하 모델 | 같은 부하에서 open 모델의 평균 응답이 closed 모델보다 "an order of magnitude or more" 큰 경우 존재 | [Schroeder 외, NSDI 2006](https://www.usenix.org/legacy/event/nsdi06/tech/full_papers/schroeder/schroeder.pdf) | 학회 논문(동료 심사) |
+| 병목 식별 | 벤치마크가 도는 동안 "identify the true limiter of the benchmark", 결과에 한계 요인 병기 | [Brendan Gregg Active Benchmarking](https://www.brendangregg.com/activebenchmarking.html) | 사설, 성능 분석 전문가의 개인 사이트(인용 빈도 확인 0건) |
+
+- 열람 0건: EDB의 `hot_standby_feedback` 글(페이지 틀만 추출되어 본문 문장 확인 0건)
+- 외부 자료가 시험 설계에 준 것 3가지: 후보 전부 점수 계산은 PostgreSQL 일반 한계이고(Neon, Korotkov) GiST KNN이 아니면 순서 질의의 조기 종료가 없다(pg_trgm), pool 크기는 코어의 2배 근처가 상한(Hikari), replica 이득은 복제 지연과 질의 취소 설정에 달림(PostgreSQL 공식, The Build)
+- 해석(공식 문서의 직접 문장 아님): `pg_trgm` `<->`와 GiST의 상위 5건 조기 종료는 상품명 trigram 거리라는 다른 점수 규칙이라 ADR-0109의 점수(이름 2배 가중 겹침, 40% 문턱)와 상위 결과가 달라 이번 비교에서 제외하고 "관련도 규칙 변경" 안건으로 분리
+
+### 후보와 저장소·서버 토폴로지
+
+같은 `atlas-application` 이미지(이 PR의 커밋)에서 application 컨테이너를 환경 변수만 바꿔 다시 만든다. 후보마다 같은 300,120건 데이터, 같은 쓰기 경로(outbox와 relay 켜짐)를 쓴다
+
+| 후보 | 저장소·서버 토폴로지 | 구성 | 제품 코드 |
+|---|---|---|---|
+| A | 단일 DB, 단일 풀 | 현행. 검색과 쓰기가 PostgreSQL 한 서버(2 vCPU)와 Hikari pool 10을 공유 | 변경 0건 |
+| A-S | 단일 DB, 단일 풀 | 검색 SQL의 단계 1 겹침 수 재계산 생략(결과 동일 변형) | `searchPublicKnownStageOneHits`, `atlas.catalog.search.stage-one-hits-known`(기본 꺼짐) |
+| A-P | 단일 DB, 별도 풀 | 검색 transaction만 크기 5, 연결 대기 500 ms의 별도 풀로 보냄. 서버 동일 | `ProductSearchReadPoolConfiguration`, `atlas.catalog.search-read-pool.*`(기본 꺼짐) |
+| A-PS | 단일 DB, 별도 풀 | A-P와 A-S 합침 | 위 둘 |
+| A-R | replica | 검색 transaction을 streaming replica(별도 PostgreSQL 컨테이너 2 vCPU, `pg_basebackup -R`, 복제 슬롯)로 보냄. pool 크기 5 | A-P와 같은 설정, url만 replica |
+| A-RS | replica | A-R과 A-S 합침 | 위 둘 |
+| C | 별도 검색 엔진 | OpenSearch 2.19.1 한 노드, C1 분석기 설정(`grams-v2`), indexer JVM이 Kafka로 색인 | 변경 0건 |
+| (조건부) A-R2 | replica 2대 | `loadBalanceHosts=true`로 두 replica에 분산 | 같은 설정, url만 다중 호스트 |
+
+- 서버 크기 통일: PostgreSQL primary, replica, OpenSearch 모두 2 vCPU(cpuset 0-7, CFS quota `cpus 2`), PostgreSQL은 메모리 2 GiB, `shared_buffers=512MB`, `work_mem=16MB`, OpenSearch는 힙 1 GiB와 3 GiB 한도
+- 자원 예산: A 기본 6,304 MiB, `cpus` 5.0에 replica 2,048 MiB, `cpus` 2.0을 더해 8,352 MiB(예산 10,547 MiB의 79.2%), `cpus` 7.0(예산 8.0 이하). A-R2는 `cpus` 9.0으로 예산 8.0 초과라 조건부 칸으로만 두고 실행하면 규칙 밖 판단으로 표기
+- 후보 순차 기동: replica와 OpenSearch는 해당 후보 run에서만 기동(profile `cand-r`, `cand-c`), 후보를 바꿀 때 application을 다시 만들고 부하 워밍업을 새로 실행
+- A-P의 pool 크기 5: HikariCP 산식 `core_count * 2 + effective_spindle_count`에서 코어 2, 캐시된 데이터셋이라 spindle 0을 넣은 값 5(PostgreSQL 서버 2 vCPU 기준)
+- 구현에 숨기는 두 설정의 기본값은 꺼짐이고 기본 상태의 코드 경로는 이전과 동일(`ProductSearchSqlVariantTest`, `ProductSearchReadPoolConfigurationTest`, `ProductSearchRelevanceIntegrationTest`의 원래 식 대조)
+
+### DB 단 비교(사전 등록 SQL 변형)
+
+- 방법: 300,120건 DB에서 라벨 질의 64건 × limit 5를 변형별로 번갈아 5바퀴(표본 320), `EXPLAIN (ANALYZE, BUFFERS)` 실행 시간(앱과 네트워크 제외), `load-tests/catalog-search/variants/bench.sql`의 측정 함수 재사용
+- S1: 단계 1의 겹침 수 `hits`를 상품마다 `search_grams` 배열을 열어 세지 않고 검색어 n-gram 수 n으로 대체, 단계 1의 후보가 `search_grams @> 검색어 n-gram 전부`이므로 `hits = n`이 항상 성립한다는 논증이며 결과 동일 요구
+- K1000, K3000: GIN 후보 행을 1,000행, 3,000행에서 자르는 근사(EXP-123 B1000의 후속). 후보 수를 줄이면 얼마나 빠르고 결과가 얼마나 달라지는지 보는 대조군이며 채택 후보 아님
+- 일치율: 질의별 상위 5건의 순서까지 같은 수(exact)와 집합이 같은 수(set)의 S 대비 집계
+
+### 공정 대안 판정 규칙
+
+| 항목 | 규칙 | 근거 |
+|---|---|---|
+| 통과(후보별) | 같은 후보의 연속 3 run 모두 ① 검색 p95 ≤ 100 ms ② 검색 오류율 0과 쓰기 오류 0 ③ 검색 dropped ≤ 1%(3,500건 중 35건) ④ 쓰기 p95 ≤ 쓰기 기준 | 이슈 #1259 판정 기준, EXP-190 H2의 p95와 dropped 기준, 오류 0은 이슈 기준 |
+| 쓰기 기준 | W0(검색 0건/s, 쓰기 100건/s 40초 3 run)의 p95 중앙값 × 1.10과 W0 p95 최댓값 중 큰 값 | ADR-0103 H4(쓰기 지연 증가 10% 이하)를 p95로 적용, W0 3 run의 범위가 10% 보다 크면 그 범위가 노이즈 하한 |
+| 시도 한도 | 후보당 최대 6번 시도, 게이트 DIRTY와 DISCARD는 폐기 후 같은 번호 재시도, 연속 3회를 못 채우면 그 후보는 `SERIES_INCOMPLETE`로 기록하고 판정 대신 상한 표기 | README 공통 절차 |
+| 표본 해석 | 3회 연속 통과와 연속 3회 중 1회 미달 모두 표본 3의 관측이고, 통과의 p95 초과 확률 95% 상한은 63.2%와 양립 | rule of three(1 − 0.05^(1/3)) |
+| A-S 결과 동일성 | S1 대 S의 상위 5건 순서 일치 64/64이고 `ProductSearchRelevanceIntegrationTest`의 원래 식 대조 통과이면 "결과 동일", 하나라도 다르면 A-S, A-PS, A-RS를 부하 run에서 제외하고 DB 단 값만 기록 | 결과를 바꾸는 축소는 관련도 규칙 변경이라 이 비교의 대상 아님(EXP-126 H2와 같은 기준) |
+| K 변형 | 상위 5건 순서 일치가 64/64가 아니면 "결과가 바뀜"으로 기각, 일치율과 속도비를 기록 | EXP-123 B1000 기각 기준 |
+| A-R 신선도 | `pg_stat_replication`의 `replay_lag` p99 ≤ 5 s(2초 간격 표본), 넘으면 A-R 통과 불가 | ADR-0168 H3 색인 lag p99 5초 이하와 같은 기준 |
+| A-R 질의 취소 | 검색 오류에 `conflict with recovery`가 한 건이라도 있으면 오류 0 규칙 위반, `pg_stat_database_conflicts` 증가량을 기록 | PostgreSQL Hot Standby 문서 |
+| 한계 요인 기록 | run마다 컨테이너 CPU throttle(`run-gate.sh end`), 연결 수의 `application_name` 분포(검색 풀이 따로 서는지), 검색 오류 원인 분류를 기록 | Active Benchmarking |
+| 규칙 밖 분기 | 위에 없는 분기는 `규칙 밖 판단` 표기와 이유 기재 | 저장소 규약 |
+
+- 검색만 통과하거나 쓰기만 통과하는 후보는 통과 아님, 항목별 결과의 표 분리 기재
+- 측정 전에 기록하는 예측(맞았는지는 결과에서 확인)
+  - A: 3회 모두 ✗(이전 재이행 p95 4,759.8~4,800.8 ms)
+  - A-P: 쓰기 p95는 쓰기 기준 안으로 복귀, 검색은 서버 CPU 포화로 ✗(막히는 위치만 이동)
+  - A-R: 쓰기는 기준 안, 검색은 replica 2 vCPU의 처리 한계로 ✗ 우세(B와 같은 SQL, B의 이전 p95 3,259.0~3,656.6 ms)
+  - A-S: 결과 동일이면 DB 단 평균 실행 시간 감소, 100건/s 통과 조건은 서버 용량이 부하의 약 2배 이상
+  - C: 통과(이전 쓰기 50건/s 조건에서 p95 14.8~18.8 ms)
+- 용량 산식(결과에서 계산): 서버 CPU 2개에서 검색 100건/s를 감당하려면 질의 평균 CPU 시간 ≤ 20 ms(이용률 100%), 이용률 0.7 목표면 14 ms 이하. DB 단 평균 실행 시간으로 이용률 ρ = 100/s × 평균 / 2 CPU를 변형별로 계산해 표에 기재
+- 토폴로지 결론 규칙: 통과한 A 변형이 하나라도 있으면 "내부 개선(해당 토폴로지)으로 충분", 없고 C만 통과하면 "별도 검색 엔진 근거 유지", 통과 후보가 없으면 C의 재검토 조건 재설정
+
+### ADR과 결정 로그 연결 규칙
+
+| 결과 | ADR-0168 | D-222 |
+|---|---|---|
+| A 변형 중 통과 1건 이상 | 결정 4(현행 기각)를 그 변형의 조건부 채택으로 개정하고 결정 5(C 후속)의 "인프라 도입 근거" 문구를 "내부 개선 우선, C는 재검토 조건 충족 때"로 개정, 결정 6(병행 대안)을 결과로 대체 | 판정 문구와 근거 수정, 상태는 `✓ 결정(가정)`과 재검토 조건 |
+| A 변형 모두 ✗, C ✓ | 결정 4 유지, 공정 대안 시험 결과를 근거로 보강, 결정 5(C 후속) 유지, 결정 6을 "실행 완료, 대안 ✗"로 개정, 대안 비교표의 replica 행을 측정값으로 대체 | 근거 열에 공정 대안 결과 추가, 상태 `✗` 유지 |
+| A 변형 모두 ✗, C ✗ | 결정 5의 재검토 조건을 새 값으로 갱신 | 근거 수정 |
+| 일부 칸만 실행 | 실행한 칸만 판정, 나머지는 실행 0건과 이유 | 판정이 바뀐 칸에 한해 수정 |
+
+### 창 계획과 run 수
+
+| 창 | 잠금 tag | 순서 | 소요(분) |
+|---|---|---|---:|
+| B-3a | `evb` | 기동, 시드 300,120건, 핫셋, replica 초기화, DB 단 비교, 후보 C 적재(전체 스캔), W0 3, A 3, A-S 3, A-P 3, A-PS 3 | 75 |
+| B-3b | `evb` | 재개, A-R 3, A-RS 3, C 3, (조건부) A-R2 3와 질의 취소 설정 변경 1 run | 65 |
+
+- run마다 검색 100건/s 35초와 쓰기 100건/s 40초 동시(k6 `constant-arrival-rate`, open model), 쓰기 대상은 핫셋 1,000건
+- 판정 run 앞에 부하 워밍업(`warmup`)과 게이트(`run-gate.sh pre`, `warmup`, `start`, `end`)를 거치고 폐기 규칙은 README 공통 절차
+- 두 창은 호스트 잠금 순번(D, B, C, A) 중 B의 순번에 맞춰 `acquire evb <분>`으로 창 전체를 한 번에 잡고 25분마다 `heartbeat`
+- 조건부 칸: A-R에서 `conflict with recovery` 오류가 나오면 `hot_standby_feedback=on` 1 run을 추가, A-S가 결과 동일이면서 A-P나 A-R이 부분 개선이면 합친 칸(A-PS, A-RS)을 실행, 아니면 실행 0건으로 기록
+- 산출물 캡처(`b3-*`, uid `atlas-b-catalog-read-model`): 검색 p95와 쓰기 p95 Grafana 패널, 컨테이너 CPU(있으면), 후보별 판정 요약 표는 문서 본문이 정본
+
+### 잠금 밖 실행 기록(사전 등록 시점까지)
+
+- `./gradlew :atlas-catalog:test`(Docker 없는 단위 시험 49건, `nice -n 15`, 워커 2), `:atlas-application:test --tests ModuleBoundaryTest|PackageLayoutRulesTest|ConfigEnvVarReachabilityTest`(정적 시험 31건, 같은 조건): 15:10~15:20 KST, 호스트 측정 잠금 없이 실행, Testcontainers 0건
+- `stack.sh image <commit>`(임시 worktree의 `bootJar`와 `docker build`, `nice -n 19`): 15:25 KST 1회 성공과 직전 시도 1회 실패, 컨테이너 기동 0건이고 호스트 CPU를 잠시 사용. 다른 창(C)의 load1 상승과 겹쳤는지는 확인 0건
+- 이후 Docker 시험(`ProductSearchRelevanceIntegrationTest`)은 창 B-3a의 잠금 안에서만 실행
+
+### 공정 대안 비교의 한계(사전 등록 시점)
+
+- 한 호스트의 컨테이너 2개는 별도 물리 서버가 아니다: replica와 primary가 같은 디스크, 같은 코어(cpuset 0-7)를 쓰므로 별도 서버의 CPU 추가 효과는 CFS quota 2 vCPU로 근사하고 디스크 분리 효과는 반영 0건
+- 축소 규모(1/33.3)와 합성 카탈로그, 후보당 3 run이라 작은 차이는 해석 0건
+- A-R의 복제 지연은 쓰기 100건/s 40초 구간의 값이고 vacuum 충돌의 이 구간 발생 0건 가능성(질의 취소 0건과 재발 0건은 별개)
+- 쓰기 100건/s는 핫셋 1,000건만 바꾸는 부하라 `product`의 dead tuple 발생 패턴의 운영 대비 차이 가능성
+
+## 공정 대안 재검토 결과(#1259 B)
+
+사전 등록(위 "공정 대안 재검토 사전 등록(#1259 B)")의 후보, 부하, 판정 규칙 그대로 실행한 결과. 이전 표와 합산하지 않고 새 표로 기록하고 앞 절의 값과 판정은 지우지 않음. 이미지 `atlas-application:ev-2f92f2f8d0d7`(커밋 `2f92f2f8`), 스택 라벨과 잠금 tag `evb`, 원자료는 저장소 밖(`~/atlas-evb-out/b13`)
+
+### 공정 대안 비교의 환경과 폐기 run
+
+- 데이터: 300,120건 시드와 핫셋 1,000건(창 B-3a 2차 시도 17:29~17:33, 시드 3분 49초, 그 스택의 볼륨을 창 `c`가 이어받음), replica는 `pg_basebackup -R -C -S evb_replica`(복제 슬롯 `evb_replica`)로 초기화, 후보 C는 전체 스캔 40.9초(scanned 301,120, applied 300,120, 정합 어긋남 0)
+- 판정 창: 호스트 잠금 보유 1시간 10분(18:25~19:36 KST), 후보 C 보충 창(20:10~20:18)은 같은 데이터 볼륨의 스택을 다시 올려 실행(보충 사유는 아래 "규칙 밖 판단")
+- 게이트: `run-gate.sh`의 pre, warmup, start, end. run 시작 호스트 load1은 5.09~11.24(기록만, 8 이상 run 10개는 표의 시작 load1 열에 표기), 모든 run `guard` 종료코드 0, 스택 유휴 CPU 합은 시작 판정 기준(25% 미만) 안
+- THROTTLED: 후보 A, A-S, A-P, A-R 계열 전 run에서 비율 0.317~0.599(최상위 컨테이너는 쓰기 DB `postgres` 또는 `postgres-replica`, 2 vCPU 한도), W0와 후보 C의 4, 5회차는 0.021 이하
+- 폐기 시도: 창의 1차 시도 2회(15:28 시작분과 16:48 시작분)는 유효 run 0건, 원자료는 `b13/attempt1` 보존, 판정 입력 제외
+  - ① 호스트 load1 기준선 실패(22.12)
+  - ② 다른 에이전트의 Testcontainers 컨테이너로 `guard` 6
+  - ③ 25분 간격 heartbeat가 세션 무활동 15분 규칙에 걸려 잠금 회수(`guard` 7)
+  - ④ 이전 셸의 `ATLAS_APP_IMAGE`로 변형 기동 실패
+  - ⑤ 검색 포화 중 쓰기 k6의 setup 로그인 실패로 쓰기 0건
+- 하네스 수정 5건(위 원인 대응): 창 스크립트가 환경 변수를 직접 지정, 쓰기 토큰을 run 직전에 선취득(`write.js` `MODE=token`과 `PREAUTH_TOKEN`), heartbeat 4분 간격, 단계 실패 시 중단과 잠금 반납, 변형 전환 직후 판정 제외 워밍 pair
+
+### DB 단 비교(질의 64건, limit 5, 5바퀴, 표본 320)
+
+| 변형 | p50 ms | p95 ms | 평균 ms | 후보 행 평균 | 상위 5건 순서 일치 | 집합 일치 | 100건/s 이용률 ρ(2 vCPU) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| S(현행) | 33.7 | 261.1 | 71.4 | 5,722 | 기준 | 기준 | 3.57 |
+| S1(단계 1 겹침 수 생략) | 32.4 | 260.4 | 68.9 | 5,722 | 64/64 | 64/64 | 3.45 |
+| K1000(후보 1,000행 절단) | 25.6 | 66.7 | 29.8 | 877 | 38/64 | 38/64 | 1.49 |
+| K3000(후보 3,000행 절단) | 32.2 | 105.2 | 41.8 | 1,844 | 50/64 | 50/64 | 2.09 |
+
+- 측정 조건: 창 B-3a 2차 시도의 같은 스택, 시작 호스트 load1 8.97, 끝 5.86, 값은 `EXPLAIN (ANALYZE, BUFFERS)` 실행 시간이라 앱과 네트워크 시간 제외, 계측 비용 포함
+- ρ = 100건/s × 평균 실행 시간 ÷ 2 CPU(계산): 모든 변형이 1 이상이라 서버 2 vCPU 한 대는 100건/s를 이론상 감당 못 함. 질의 p95만으로도 S 261.1 ms, S1 260.4 ms로 100 ms 초과
+- A-S 결과 동일성: S1은 순서까지 64/64 일치(사전 등록 "결과 동일" 충족), 속도비 S/S1 1.04배로 이득 4%, 원인 분리 run 0건. 근사 변형 K1000, K3000은 속도비 2.39배, 1.71배이나 일치 38/64, 50/64라 결과가 바뀜(사전 등록 기각 기준)
+- 관련도 통합 시험(`ProductSearchRelevanceIntegrationTest`, 원래 식 대조): 실행 결과는 아래 "검증 상태"
+
+### 부하 비교(검색 100건/s, 쓰기 100건/s 동시)
+
+기준선 W0(검색 0건/s, 쓰기 100건/s 40초 3 run, 앞에 판정 제외 워밍 2회): 쓰기 p95 6.1, 5.8, 6.5 ms(중앙값 6.1, 최대 6.5, 범위/평균 0.114), 오류 0, p50 3.0, 2.9, 2.9 ms. 쓰기 기준(사전 등록 식) = max(6.1 × 1.10, 6.5) = 6.7 ms
+
+| 토폴로지 | 후보 | run | 시작 load1 | 검색 p50 / p95 ms | 검색 오류율 | dropped | 검색 성공 rps(계산) | 쓰기 p95 ms | 쓰기 오류 | 최상위 throttle 비율, 컨테이너 |
+|---|---|---:|---:|---|---:|---:|---:|---:|---:|---|
+| 단일 DB, 단일 풀 | A | 1 | 6.32 | 3,393.5 / 3,978.4 | 0.285 | 1,461 | 39.9 | 4,063.6 | 545 | 0.494 postgres |
+| 단일 DB, 단일 풀 | A | 2 | 5.09 | 3,574.4 / 4,169.1 | 0.3012 | 1,534 | 37.3 | 4,276.8 | 529 | 0.468 postgres |
+| 단일 DB, 단일 풀 | A | 3 | 8.37 | 3,765.8 / 4,406.3 | 0.3466 | 1,633 | 33.3 | 4,383.9 | 555 | 0.464 postgres |
+| 단일 DB, SQL 축소 | A-S | 1 | 10.28 | 3,752.7 / 4,551.0 | 0.3561 | 1,632 | 32.6 | 4,524.6 | 590 | 0.503 postgres |
+| 단일 DB, SQL 축소 | A-S | 2 | 8.65 | 3,758.5 / 4,388.1 | 0.3649 | 1,632 | 32.4 | 4,421.8 | 536 | 0.476 postgres |
+| 단일 DB, SQL 축소 | A-S | 3 | 5.44 | 3,793.7 / 4,407.3 | 0.3842 | 1,652 | 31.0 | 4,482.3 | 589 | 0.478 postgres |
+| 단일 DB, 별도 풀 | A-P | 1 | 7.17 | 2,463.9 / 2,700.9 | 0.5834 | 711 | 32.7 | 2,090.4 | 0 | 0.578 postgres |
+| 단일 DB, 별도 풀 | A-P | 2 | 7.43 | 2,576.2 / 2,851.6 | 0.7207 | 818 | 21.1 | 2,176.9 | 0 | 0.492 postgres |
+| 단일 DB, 별도 풀 | A-P | 3 | 6.50 | 2,606.7 / 2,927.1 | 0.7926 | 864 | 15.3 | 2,204.5 | 0 | 0.486 postgres |
+| 단일 DB, 별도 풀(합침) | A-PS | 1 | 6.38 | 2,611.7 / 2,921.7 | 0.7987 | 906 | 14.7 | 2,259.2 | 0 | 0.599 postgres |
+| 단일 DB, 별도 풀(합침) | A-PS | 2 | 9.83 | 2,463.4 / 2,741.9 | 0.5488 | 727 | 35.2 | 2,105.2 | 0 | 0.479 postgres |
+| 단일 DB, 별도 풀(합침) | A-PS | 3 | 9.42 | 2,528.7 / 2,814.4 | 0.6654 | 786 | 25.5 | 2,175.4 | 0 | 0.487 postgres |
+| replica | A-R | 1 | 11.24 | 2,282.6 / 2,608.6 | 0.5697 | 594 | 35.3 | 2,009.6 | 0 | 0.472 postgres-replica |
+| replica | A-R | 2 | 10.74 | 2,509.2 / 2,765.7 | 0.6532 | 766 | 26.7 | 2,103.2 | 0 | 0.339 postgres-replica |
+| replica | A-R | 3 | 9.43 | 2,554.7 / 2,845.1 | 0.7475 | 804 | 19.1 | 2,153.2 | 0 | 0.317 postgres-replica |
+| replica(합침) | A-RS | 1 | 6.56 | 2,561.5 / 2,856.6 | 0.7647 | 862 | 17.4 | 2,162.5 | 0 | 0.433 postgres-replica |
+| replica(합침) | A-RS | 2 | 8.18 | 2,552.3 / 2,863.0 | 0.7917 | 814 | 15.7 | 2,152.0 | 0 | 0.340 postgres-replica |
+| replica(합침) | A-RS | 3 | 7.61 | 2,460.0 / 2,732.0 | 0.5878 | 708 | 32.3 | 2,093.1 | 0 | 0.329 postgres-replica |
+| 별도 검색 엔진 | C | 1 | 5.26 | 11.2 / 853.7 | 0 | 47 | 98.7 | 510.1 | 6 | 0.235 application |
+| 별도 검색 엔진 | C | 2 | 8.35 | 8.1 / 60.5 | 0 | 0 | 100.0 | 25.2 | 0 | 0.086 opensearch |
+| 별도 검색 엔진 | C | 3 | 5.75 | 6.9 / 21.8 | 0 | 0 | 100.0 | 34.3 | 0 | 0.064 application |
+| 별도 검색 엔진 | C | 4 | 6.24 | 6.8 / 22.3 | 0 | 0 | 100.0 | 11.5 | 0 | 0.021 application |
+| 별도 검색 엔진 | C | 5 | 6.18 | 6.7 / 19.5 | 0 | 0 | 100.0 | 8.6 | 0 | 0.015 application |
+
+- 열 설명: 오류율은 k6 요청 실패 비율(응답 503과 시간 초과), 성공 rps = 요청 수 × (1 − 오류율) ÷ 35초. C의 1, 2회차는 보충 창 이전(판정 창, 후보 C 부하 워밍업이 UNSTABLE 5회로 시도 한도를 소진), 3~5회차는 보충 창
+- 응답 상태(Prometheus `http_server_requests_seconds_count`, run 구간)
+  - A: 검색 503 668~778건, 쓰기 503 281~299건, `HikariPool-1` 연결 대기 최대 35~38, 시간 초과 1,399~1,537건
+  - A-P, A-R 계열: 쓰기 503 0건, `HikariPool-1` 대기와 시간 초과 0건, 검색 503 1,769~2,487건
+  - 해석: 쓰기 풀이 검색과 분리됐다는 직접 증거
+- 연결 수(`pg_stat_activity`의 `application_name`, run 20초 지점): A는 `PostgreSQL JDBC Driver` active 8~10이 한 풀을 공유, A-P는 `PostgreSQL JDBC Driver` idle 10과 `search-read` active 5(검색 풀이 따로 서고 포화), A-R은 primary에 `search-read` 0건이고 replica에 `search-read` active 4~5
+- 검색 pool(크기 5)의 메트릭: 검색 풀은 `DataSourceBuilder`로 직접 만든 풀이라 Micrometer 풀 지표 0건. 풀 시간 초과 건수는 응답 503으로만 확인
+
+### 복제 지연과 질의 취소(후보 A-R, A-RS)
+
+| run | `replay_lag` p99 s(2초 간격 표본 19~20개) | 최대 s | 미반영 WAL 최대 바이트 |
+|---|---:|---:|---:|
+| A-R 1 | 14.538 | 14.538 | 1,981,344 |
+| A-R 2 | 25.941 | 25.941 | 3,269,008 |
+| A-R 3 | 28.257 | 28.257 | 5,102,472 |
+| A-RS 1 | 17.486 | 17.486 | 2,416,544 |
+| A-RS 2 | 32.062 | 32.062 | 7,937,968 |
+| A-RS 3 | 24.717 | 24.717 | 3,395,520 |
+
+- 신선도 기준(사전 등록: `replay_lag` p99 ≤ 5 s): 6 run 모두 14.5~32.1 s라 미충족(검색 지연과 별개로 A-R 통과 불가)
+- 표본 해석: 2초 간격 표본이 run당 19~20개라 p99가 최대와 같고 지연은 run 안에서 단조 증가
+  - replica 컨테이너 throttle 비율 0.317~0.472
+  - 질의가 replica CPU를 소진해 WAL 재생이 늦어졌다는 해석은 원인 분리 run 0건
+- 질의 취소: `pg_stat_database_conflicts`의 `confl_snapshot` 누계가 A-R 3 run 뒤 391건(0,0,391,0,0 = tablespace, lock, snapshot, bufferpin, deadlock), 이 값은 replica 기동 뒤 워밍 윈도와 워밍 pair를 포함한 누계라 run별 분리 불가. run 구간 검색 응답 상태는 200과 503뿐이고 취소 오류의 응답 코드 분류 0건
+- `hot_standby_feedback=on` run과 A-R2(replica 2대) 실행 0건: 사전 등록 조건(`conflict with recovery` 오류 확인)을 응답 상태로 확인하지 못했고, replica 1대가 이미 처리율 상한이라(아래 해석) 두 칸의 판정 영향이 없다고 판단. A-R2는 자원 예산(`cpus` 9.0 > 8.0)도 초과
+
+### 사전 등록 판정 규칙 적용
+
+| 후보 | 토폴로지 | ① 검색 p95 ≤ 100 ms | ② 검색 오류 0, 쓰기 오류 0 | ③ dropped ≤ 35 | ④ 쓰기 p95 ≤ 6.7 ms | 판정 |
+|---|---|---|---|---|---|---|
+| A | 단일 DB, 단일 풀 | ✗ 3/3(3,978.4~4,406.3 ms) | ✗ | ✗ 1,461~1,633 | ✗(4,063.6~4,383.9 ms) | ✗ |
+| A-S | 단일 DB, SQL 축소 | ✗ 3/3(4,388.1~4,551.0 ms) | ✗ | ✗ | ✗(4,421.8~4,524.6 ms) | ✗ |
+| A-P | 단일 DB, 별도 풀 | ✗ 3/3(2,700.9~2,927.1 ms) | ✗(검색 오류만, 쓰기 오류 0) | ✗ 711~864 | ✗(2,090.4~2,204.5 ms) | ✗ |
+| A-PS | 단일 DB, 별도 풀 | ✗ 3/3(2,741.9~2,921.7 ms) | ✗ | ✗ | ✗(2,105.2~2,259.2 ms) | ✗ |
+| A-R | replica | ✗ 3/3(2,608.6~2,845.1 ms) | ✗ | ✗ 594~804 | ✗(2,009.6~2,153.2 ms), 신선도 ✗ | ✗ |
+| A-RS | replica | ✗ 3/3(2,732.0~2,863.0 ms) | ✗ | ✗ | ✗(2,093.1~2,162.5 ms), 신선도 ✗ | ✗ |
+| C | 별도 검색 엔진 | 1회차 ✗(853.7 ms), 2~5회차 ✓(60.5, 21.8, 22.3, 19.5 ms) | 1회차 ✗(쓰기 오류 6건), 2~5회차 ✓ | 1회차 ✗(47건), 2~5회차 ✓(0건) | ✗ 5/5(8.6~510.1 ms, 가장 낮은 8.6 ms) | ✗ |
+
+- C의 연속 3회(검색 ①~③)
+  - 사전 등록 문구 그대로: 첫 3 run(853.7, 60.5, 21.8 ms) 중 1회차 초과로 ✗
+  - 규칙 밖 판단(병기): 2~5회차 4 run 연속 통과(2~4회차와 3~5회차가 각각 3연속)
+  - 1회차 초과 원인: 후보 C 전환 직후의 JIT와 OpenSearch cache로 추정(직전 워밍업이 UNSTABLE 5회 뒤 STABLE range 0.086, `application` throttle 255/435), 확정 run 0건
+- C의 쓰기 기준(④) ✗: 쓰기 p95 8.6~34.3 ms(2~5회차)가 기준 6.7 ms 초과
+  - W0 대비 배수: 1.4배(8.6 ms), 1.9배(11.5 ms), 4.1배(25.2 ms), 5.6배(34.3 ms)
+  - 절대값은 모두 두 자릿수 ms 이하이나 사전 등록의 10% 규칙(A/A 하한 보정 후 6.7 ms) 미충족
+  - 해상도: W0 범위(5.8~6.5 ms)와 기준 6.7 ms의 차이 0.2 ms, 5회차(8.6 ms)와 W0 최대(6.5 ms)의 차이 2.1 ms
+- 통과 후보 0개. 사전 등록 연결 규칙의 "A 변형 모두 ✗, C ✗" 행 적용(아래 결론)
+
+### 한계 요인(Active Benchmarking)
+
+- A와 A-S: 쓰기 DB `postgres`(2 vCPU)의 CPU throttle 0.46~0.50과 Hikari 풀 10개 모두 점유(`pg_stat_activity` active 8~10, 대기 최대 38). 검색과 쓰기가 같은 연결을 기다려 쓰기 503이 261~314건
+- A-P, A-PS, A-R, A-RS: 검색 쪽 한계는 검색 서버의 CPU
+  - A-P는 `postgres` throttle 0.48~0.60, A-R은 `postgres-replica` throttle 0.32~0.47(이 컨테이너가 최상위)
+  - 검색 성공 rps 14.7~35.3(계산), 서버 한 대당 약 15~35건/s 수준
+  - 처리율이 도착률 100건/s에 못 미쳐(ρ ≥ 1) dropped 594~906건, p95 2.6~2.9 s(검색 풀 대기 500 ms 상한과 질의 실행의 합)
+- A-P, A-R의 쓰기 p95 2.0~2.2 s: DB 연결 대기 아님
+  - `HikariPool-1` 대기와 시간 초과 0건, 쓰기 503 0건
+  - `application` 컨테이너(JVM, `cpus 0.75`)의 throttle 비율이 A-R 1회차 225/430, A-P 1회차 120/430로 높은 값
+  - 검색 요청이 같은 Tomcat 스레드와 CPU를 쓰는 것과 일치하나 검색 전용 JVM 대조 run 0건이라 원인 확정 0건
+- C: 검색은 `indexer-os` JVM과 OpenSearch가 맡아 쓰기 DB와 `application` JVM에서 검색 부하 0건. 쓰기 p95는 W0의 1.4~5.6배(8.6~34.3 ms)로 늘어나 `application`(throttle 0.015~0.235)과 같은 cpuset 0-7을 쓰는 OpenSearch, `indexer-os`, Kafka broker 3대의 CPU 경쟁과 일치하나 요인 분리 run 0건
+
+### 해석(결과에서 계산한 값과 규칙 밖 판단 구분)
+
+- 계산: 서버(replica) 증설의 효과는 처리율 증가에 한정, 질의 한 건의 지연 감소 0건
+  - 2 vCPU 서버 한 대의 검색 처리율 약 15~35건/s(성공 rps), 질의 p95는 DB 단 261 ms
+  - p95 100 ms는 replica 대수와 무관하게 불가, 100건/s 처리에는 최소 약 4대(100 ÷ 약 30)
+- 계산: 결과를 바꾸지 않는 SQL 축소는 이 질의 구조에서 효과 4%, 효과가 큰 축소는 결과를 바꿈
+  - K1000은 질의 p95를 66.7 ms로 줄이나 상위 5건이 38/64만 일치
+  - S1(결과 동일)의 이득은 4%
+- 풀 분리(A-P)는 쓰기 오류를 545~555건에서 0건으로 줄이고 쓰기 p95를 4.1~4.4 s에서 2.1~2.2 s로 낮췄으나 쓰기 기준(6.7 ms)의 300배 이상. 검색 지연은 4.0~4.4 s에서 2.7~2.9 s로만 줄어 검색 서버 CPU 포화는 그대로
+- replica(A-R)는 쓰기 DB를 검색에서 완전히 분리해도 검색 p95 2.6~2.8 s, 신선도 14.5~28.3 s로 두 기준 모두 불통과. replica 크기를 primary와 같게 둔 조건(Cloud SQL 문서 권고)에서의 결과
+- 규칙 밖 판단: 검색 전용 JVM을 둔 구성(검색 JVM, 별도 풀, 같은 DB)은 시험 0건
+  - 쓰기 p95 2.0~2.2 s가 JVM 공유 때문이면 그 구성이 쓰기 쪽을 개선할 가능성
+  - 검색 쪽 한계(서버 CPU 포화, 처리율 15~35건/s)는 JVM 분리로 불변, 검색 판정 ①에 영향 0건
+  - 쓰기 판정 ④ 영향은 실행 0건
+
+### 규칙 밖 판단과 사전 등록과 달라진 점
+
+| 항목 | 사전 등록 | 실제 | 이유 |
+|---|---|---|---|
+| 창 구성 | 창 2개(B-3a, B-3b) | 창 1개(`window-b3.sh c`)와 후보 C 보충 창 1개 | 1차 시도 2회 실패(위 "폐기 시도")와 잠금 대기 시간 |
+| 후보 C 연속 3회 | 첫 3 run | C 5 run(판정 창 2 + 보충 창 3), 판정은 사전 등록 문구와 2~5회차 읽기를 병기 | 후보 C 전환 직후 워밍업 UNSTABLE 5회(8 윈도 안 range 0.222~0.402)가 `variant_series`의 시도 6회를 소진 |
+| 판정 제외 워밍 | 부하 워밍업(`warmup`) | W0 앞 쓰기 40초 워밍 2회, 변형 전환 직후 검색+쓰기 20초 워밍 pair 추가 | 폐기 창의 첫 W0 run p95 1,049.5 ms로 쓰기 경로 JIT 영향 관측 |
+| 합친 칸 A-PS, A-RS | 조건부(S1 결과 동일 64/64이고 A-S가 A보다 0.8배 미만이거나 A-P의 쓰기가 기준 안) | 조건 불충족인데 실행 | 조건 판정 함수의 종료코드가 `tee` 파이프에 가려 항상 참. 실행 결과(전부 ✗)는 참고 표기이며 판정 규칙의 후보 목록에 포함 |
+| A-R2, `hot_standby_feedback` run | 조건부 | 실행 0건 | 위 복제 지연 절 |
+| 검색 풀 지표 | 미규정 | `search-read` 풀 Micrometer 지표 0건 | 풀을 `DataSourceBuilder`로 직접 생성 |
+| 쓰기 k6 로그인 | run 안 setup 로그인 | run 직전 토큰 선취득 | 1차 시도에서 검색 포화로 setup 로그인이 실패해 쓰기 0건 |
+
+### GUI 증거
+
+증거 전용 창(판정 입력 아님, 라벨 `v-<후보>-9`): 판정 창의 Grafana 캡처는 대시보드 미적재(`Dashboard not found`)로 실패했고 `stack_down`이 Prometheus 볼륨을 지워 재캡처가 불가능해 새 스택에서 다시 실행(시작 전 대시보드 적재 200 확인, renderer 응답 확인). 호스트 잠금 보유 중 실행, 검색 100건/s 60초 + 쓰기 100건/s 65초
+
+| 증거 run | 검색 p95 ms(k6) | 검색 오류율 | 쓰기 p95 ms | 쓰기 오류 |
+|---|---:|---:|---:|---:|
+| A(`v-A-9`) | 5,098.7 | 0.51 | 4,773.3 | 1,000 |
+| A-P(`v-AP-9`) | 3,216.2 | 0.7655 | 2,365.0 | 10 |
+
+![exp190-r1259-search-p95-a](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/b3-search-p95-a.png)
+
+- Grafana 검색 p95 패널(후보 A `atlas-application`), 범위 데이터 구간 22:29:00~22:30:30 KST(run 시작 15초 전부터 종료 10초 뒤), 서버 측 p95 1.2~1.5 s는 처리를 끝낸 요청만 집계해 k6 p95(5,098.7 ms)와 다름
+- sha256 e1368eac3baad549022824be4db846e3c1b0d42e85c7f79f383cda166a3ed3e2
+
+![exp190-r1259-search-p95-ap](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/b3-search-p95-ap.png)
+
+- Grafana 검색 p95 패널(후보 A-P, 별도 검색 풀), 같은 방식의 데이터 구간
+- sha256 5bb303efeda4517b58c7bc5ff19d58f02a4c491f6b1da7c92fc8aad6a3487b77
+
+![exp190-r1259-pev2-plan-a](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/b3-pev2-plan-a.png)
+
+- pev2 실행 계획(후보 A `searchPublic`, 질의 "운동화", 300,120건, 유휴 상태 1회): Execution time 110 ms, `product`의 `Bitmap Heap Scan`과 그 위 `Nested Loop`가 시간 대부분, 단계 1의 점수 계산 지점
+- sha256 2b73973036d9f06ed8769acecee8ad7e6648a2bccbe2f0b68376d8e6c67d0146
+
+- 게시 0건: 쓰기 p95 패널 2장(A, A-P)은 `evidence-check.py`가 플롯 좌우 빈 구간(11%, 10%)으로 거절했고 스택이 내려가 재캡처 0건, 후보 C 증거 run과 consumer lag 패널은 후보 C 전환 워밍업이 20 윈도에서도 UNSTABLE(range 0.373)이라 run 0건. 쓰기 p95와 C의 값은 위 표의 k6 `RESULT` 줄과 `status-breakdown.tsv`가 근거
+- 증거 창 실행 이력: 1차(21:42) 다른 스택의 컨테이너로 `guard` 6, 2차 `render-panel.sh` 인자 순서 오류로 캡처 0장, 3차(22:14) 위 결과. 같은 하네스 수정: `window-b3-evidence.sh`의 `rend` 인자 순서
+
+### 결론(사전 등록 연결 규칙: A 변형 모두 ✗, C ✗)
+
+- 내부 개선(connection pool 분리, 결과 동일 SQL 축소, 읽기 replica)만으로는 100건/s 검색 + 100건/s 쓰기를 못 감당: 3 토폴로지(별도 풀, replica, SQL 축소) 모두 검색 p95 2.6 s 이상, 신선도(A-R) 14.5 s 이상. 사전 등록 규칙의 "통과한 A 변형" 0개
+- 인프라(OpenSearch) 도입 근거: 유지, 근거의 형태가 바뀜
+  - 이전 근거: 현행 SQL의 CPU 병목에 따른 저장소 분리 요구
+  - 이번 근거: 풀 분리, replica, 결과 동일 SQL 축소를 시험한 결과 검색 p95가 100 ms의 26배 이상(2,608.6 ms 이상), 별도 검색 엔진(C)만 100건/s에서 p95 19.5~60.5 ms(2~5회차)
+- 그러나 C도 사전 등록 규칙을 통과하지 못함: 쓰기 p95 W0 대비 +10% 규칙 ✗(1.4~5.6배), 1회차 p95 ✗. 그래서 ADR-0168 결정 5(후속 후보 C `✓ 결정(가정)`)의 재검토 조건에 쓰기 영향 조건을 추가하고 전환은 계속 `✗`
+- 남은 쟁점(실행 0건): 검색 전용 JVM 구성, replica 3대 이상(처리율은 늘지만 p95는 질의 p95에 묶임), 쓰기 p95 8.6~34.3 ms의 요인 분리
+
 ## 주장 표
 
 | 주장 | 증거 | 확신도 |
@@ -953,6 +1265,9 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 | B의 오류는 Hikari pool(20) 포화 | indexer 로그 `HikariPool-1` timeout | 중 |
 | C의 관련도는 설정 조정(C1)으로 사용자 품질 기준을 충족하나 SQL과 의미 동치는 아님 | 라벨 코퍼스 nDCG@5 0.7776(A 0.7705), 300,120건 집합 일치 47/64, 같은 질의 64건과 같은 코퍼스에서 C0 10/64 | 중(질의 64건, nDCG 차이의 95% 구간이 0을 포함) |
 | 이벤트 로그 replay가 전체 스캔보다 느림(C, C1 설정) | replay 103.5초, 전체 스캔 42.4초, 1회 | 하(실행 1회) |
+| 내부 개선 3종(풀 분리, 결과 동일 SQL 축소, streaming replica)은 검색 100건/s에서 p95 2.6 s 이상 | A-P, A-S, A-R 각 3 run 모두 ✗(2,608.6~4,551.0 ms), DB 단 질의 p95 261 ms | 중(합성 카탈로그 300,120건, 후보당 3 run, 한 호스트) |
+| replica 증설은 처리율을 늘리나 질의 p95는 못 줄임 | DB 단 p95 261 ms, 서버 한 대당 성공 rps 약 15~35건/s | 하(계산, replica 2대 이상 실행 0건) |
+| 후보 C는 검색 p95 100 ms 안이나 쓰기 10% 규칙은 미충족 | C 2~5회차 검색 p95 19.5~60.5 ms, 쓰기 p95 8.6~34.3 ms 대 W0 5.8~6.5 ms | 중(5 run, 요인 분리 0건) |
 
 ## 재현
 
@@ -978,4 +1293,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 보충 창: replay와 burst A는 호스트 load1 기준 미달로 3회 폐기(유효 run 0건), GUI 증거 3장(Grafana 2, Kafka UI 1) 게시, 판정 변경 0건
 - 범위 밖 결정: burst 3배의 A, replay(유효 run 0건), flamegraph와 pev2 0건
 - 후속 측정(#1257): 관련도 후보 3종과 대조군의 일치율, 라벨 품질, replay 1회 실행(C1 설정 주 기준 ✓, 보조 기준 ✗, H6 ✗), C1 검색 지연 3회 18.9~21.0 ms는 판정 입력 아님
+- 공정 대안 비교(#1259): A, A-S, A-P, A-PS, A-R, A-RS 각 3 run, C 5 run, W0 3 run, 통과 후보 0개(내부 개선 3종 ✗, C는 검색 ✓와 쓰기 10% 규칙 ✗)
+- 공정 대안의 시험: `:atlas-catalog:test` 49건(Docker 없는 단위 시험), `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과. `ProductSearchRelevanceIntegrationTest`(원래 식 대조)는 3회 실행에서 모두 skipped 1(Docker 미감지, 원인 확인 0건)이라 실행 0건이고 S1 결과 동일성은 DB 단 64/64 일치로만 확인
+- 공정 대안의 GUI 증거: 게시 3장(검색 p95 A와 A-P, pev2), 쓰기 p95와 후보 C 패널은 게시 0건(위 "GUI 증거"). 실행하지 못한 칸: A-R2, `hot_standby_feedback` run, 검색 전용 JVM 구성
 - 측정 한계: 합성 데이터 300,120건(1/33.3), 단일 호스트, 후보별 `cpus: 4`, 2차 창 run은 후보당 2회

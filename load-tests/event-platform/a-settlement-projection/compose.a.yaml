@@ -13,6 +13,7 @@ x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}
 
+# CFS quota 해제(#1259 재이행 3차 2창): EV_A_CPUS_PROJECTION=0 EV_A_CPUS_PG=0 EV_A_CPUS_APP=0 이면 `cpus: 0`(quota 없음, cpuset 0-7만).
 # 투영 JVM은 원본 앱과 같은 이미지(atlas-application)이고 역할만 환경 변수로 나눈다(ADR-0167): HTTP(조회 API)와 Kafka consumer만 켜고
 # @Scheduled worker 전체는 끈다. 앱 DB(ATLAS_DB_URL)는 기동에 필요한 원본 PostgreSQL을 가리키고 연결은 2개로 줄이며, 투영 데이터는 전부
 # projection-postgres(별도 PostgreSQL)에만 쓴다. 메트릭은 관측 profile의 관리 포트(8081)에서 읽는다.
@@ -21,7 +22,7 @@ x-projection: &projection
   image: ${ATLAS_APP_IMAGE:?run through stack.sh}
   pull_policy: never
   mem_limit: 960m
-  cpus: 1
+  cpus: ${EV_A_CPUS_PROJECTION:-1}
   cpuset: "0-7"
   environment: &projection-env
     SPRING_PROFILES_ACTIVE: observability
@@ -64,7 +65,7 @@ services:
     <<: *label
     image: postgres:18.6
     mem_limit: 1536m
-    cpus: 1.5
+    cpus: ${EV_A_CPUS_PG:-1.5}
     cpuset: "0-7"
     environment:
       POSTGRES_DB: atlas_settlement_projection
@@ -107,7 +108,7 @@ services:
   # 원본 앱: relay 켬(트리거는 e2e.sh enable 이 켠다). 원본 앱 JVM 은 relay 와 대사 값 발행만 맡는다.
   application:
     mem_limit: 960m
-    cpus: 0.75
+    cpus: ${EV_A_CPUS_APP:-0.75}
     cpuset: "0-7"
     environment:
       # 힙을 고정한다(기존에는 지정이 없어 VM 메모리의 25%가 상한이었다). EV_JAVA_TOOL_OPTIONS 는 stack.sh 가 만든 JFR·trace 옵션이다.
@@ -123,7 +124,7 @@ services:
   # 원본 PostgreSQL(compose.yaml 의 postgres): 투영 쪽과 같은 크기로 맞춘다. e2e.sh load 의 pgbench 도 이 컨테이너 안에서 돈다.
   postgres:
     mem_limit: 1536m
-    cpus: 1.5
+    cpus: ${EV_A_CPUS_PG:-1.5}
     cpuset: "0-7"
 
   # 부하 생성기(k6)는 SUT 와 다른 CPU(8-9). pgbench 는 원본 postgres 컨테이너 안에서 돌아 이 분리 밖이다(한계: README).

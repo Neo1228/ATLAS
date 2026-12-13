@@ -159,6 +159,30 @@
 - 미해결: "PostgreSQL 내부 최적화로 충분했는가", 이 결정의 가장 큰 빈칸
 - 운영 관측: gate fail-open 지속 여부(`atlas.order.admission.gate{result=fail_open}`), 알람 기준 설정 소요
 
+### 도입 근거의 약점 (#1259)
+
+- Redis gate 도입 근거와 no-infra(Redis 없이 precheck만 쓰는 구성)의 구분 불가: 이 ADR의 상태 절이 이미 기록
+  - EXP-062: 1,000/s 처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066(팔당 n=6)이라 1.0을 포함
+  - EXP-063: 2,000/s 중앙값 Redis 1,964/s, precheck 1,974/s(팔당 n=4)로 구분 불가
+  - EXP-145(#803, 팔당 1회): 완료 precheck 1,563.6/s, redis 1,890.5/s지만 같은 팔 두 번의 차이가 10.2%라 팔 간 차이 해석 불가
+  - 결론: 이 ADR이 지지하는 것은 "거절 요청을 앞단에서 막으면 주문 DB tx가 5.770에서 0.034로 준다"까지이며 Redis가 precheck보다 낫다는 주장 아님. 옵트인 유지의 근거
+- Redis는 정본이 아니고 location 조건부 UPDATE가 최종 판정이므로 오버셀 0은 Redis 데이터 손실과 무관하게 유지. 그러나 Redis 쪽 오차는 오거절(재고가 있는데 gate가 거절)이나 불필요한 통과로만 나타남
+- Redis 복제 일관성의 공식 한계: Redis Sentinel 공식 문서 "Sentinel + Redis distributed system does not guarantee that acknowledged writes are retained during failures, since Redis uses asynchronous replication."([Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/), 2026-12-13 열람)
+  - 영향: failover 뒤 gate 수량이 되돌아갈 수 있는 구간 발생
+  - TTL 5초 재충전: 구간을 줄이나 제거 0건
+- fail-closed 기본값의 가용성 리스크: Redis 오류 시 503을 반환하므로 정본이 아닌 Redis가 주문 가용성의 의존성이 됨. 정본 경로(location PostgreSQL)는 살아 있어도 gate 장애가 곧 주문 거절
+  - EXP-163(ADR-0144): failover 구간 fail-closed 443건, 명시적 fail-open 442건
+  - Sentinel 도입은 이 의존성을 없애지 않고 교체 시간을 줄일 뿐
+- 재검토 조건 수치 갱신(규칙 밖 판단: 측정 0건, 판단 기준 제안)
+
+| 조건 | 수치 | 결과 |
+|---|---|---|
+| 같은 세션 짝 비교의 Redis/precheck 완료 비 | 팔당 n ≥ 6에서 중앙값 1.10 이상이고 범위 하한 1.0 초과(n=6 팔 간 완전 분리의 Fisher 양측 p=0.002) | 충족 시 Redis gate를 기본 후보로 승격 검토 |
+| 같은 비교가 1.0을 포함 | 현재 EXP-062 0.986~1.066 | precheck 단일 구성을 기본으로 두고 Redis gate는 location 읽기 절감이 필요한 규모의 옵션으로만 유지 |
+| fail-closed 503이 한 번의 Redis 장애에서 오류 예산을 초과 | EXP-163 443건을 기준선으로, 같은 부하에서 이보다 길어지면 | fail-open 기본 또는 gate 우회 breaker 검토 |
+
+- 결정은 바뀌지 않음: 옵트인, 기본 비활성, 정본은 location PostgreSQL. 위 절은 근거 약점의 기록이며 도입 결정의 환원 아님
+
 ## 재검토 결과: #803 사전 고정 조건 (2026-12-02)
 
 - 조건: 재고 1,000 / offered 2,000/s / 60초 / `run-hot-sku-coordinator.sh`, 팔당 1회
