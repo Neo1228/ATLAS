@@ -334,6 +334,104 @@
      "legendFormat": "failed"
     }
    ]
+  },
+  {
+   "id": 7,
+   "type": "timeseries",
+   "title": "DB worker 처리량: outcome별 (건/s, 현행 worker)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "sum by (outcome) (rate(atlas_account_notification_outcomes_total[30s]))",
+     "legendFormat": "{{outcome}}"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "type": "timeseries",
+   "title": "JVM CPU: 앱 JVM 대 consumer JVM (process_cpu_usage 평균)",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "atlas-prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 24,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "showPoints": "never",
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "atlas-prometheus"
+     },
+     "expr": "avg by (job) (process_cpu_usage{job=~\"atlas-application|notification-consumer\"})",
+     "legendFormat": "{{job}}"
+    }
+   ]
   }
  ]
 }

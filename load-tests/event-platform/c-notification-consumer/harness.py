@@ -17,6 +17,7 @@
   replay <원본topic> <before.json|-> <횟수> <대상topic> [포함문자열]  before 이후(없으면 처음부터)의 record 를 대상 topic 으로 횟수만큼 다시 발행한다
   failed <start_ms>                  start 이후 consumer outcome=failed 증가량(consumer 별, JVM 별)을 Prometheus 에서 센다. 중지된 JVM 의 계수도 포함한다
   mailto <주소>                       Mailpit 이 그 주소로 받은 메일 수
+  lag0 <제한초>                       두 group 의 lag 합 0, 미배정 partition 0 이 될 때까지 기다린다
   analyze <lag.csv> <event_ms> <members>  event 뒤 처음으로 미배정 0, member 수 일치가 된 시각까지(재분배 시간), lag 최대와 lag 0 시각
 원자료(csv, json)는 저장소 밖(ATLAS_EVIDENCE_CACHE)에 둔다. 결론은 건수이고 시간 값은 맥락이다.
 """
@@ -224,6 +225,20 @@ def cmd_group(tag):
             print(group, row)
 
 
+def cmd_lag0(tag, limit):
+    """두 group 의 lag 합이 0 이고 미배정 partition 이 없을 때까지 기다린다(#1257). DB worker 경로에서 쌓인 감사 행은 relay 를 켜면 cursor 가 처음부터 읽어 감사 topic 에 한꺼번에 올라가므로, Kafka 경로 run 전에 비운다."""
+    started = time.time()
+    while time.time() - started < float(limit):
+        rows = [row for group in GROUPS for row in describe(tag, group)]
+        lag = sum(row["lag"] for row in rows)
+        unassigned = sum(1 for row in rows if row["member"] in ("-", ""))
+        if rows and lag == 0 and unassigned == 0:
+            print(json.dumps({"lag0": True, "seconds": round(time.time() - started, 1), "partitions": len(rows)}))
+            return
+        time.sleep(2)
+    print(json.dumps({"lag0": False, "seconds": float(limit), "lag": lag, "unassigned": unassigned}))
+
+
 def cmd_toxic(tag, action, latency="0"):
     base = f"{TOXI}/proxies/smtp/toxics"
     if action == "add":
@@ -385,7 +400,7 @@ def cmd_analyze(tag, csv_path, event_ms, members):
 COMMANDS = {"seed": cmd_seed, "reset": cmd_reset, "load": cmd_load, "wait": cmd_wait, "report": cmd_report,
             "watch": cmd_watch, "group": cmd_group, "toxic": cmd_toxic, "probe": cmd_probe, "prom": cmd_prom,
             "analyze": cmd_analyze, "offsets": cmd_offsets, "replay": cmd_replay, "mailto": cmd_mailto,
-            "rebalance": cmd_rebalance, "failed": cmd_failed}
+            "rebalance": cmd_rebalance, "failed": cmd_failed, "lag0": cmd_lag0}
 
 if __name__ == "__main__":
     if len(sys.argv) < 3 or sys.argv[2] not in COMMANDS:

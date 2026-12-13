@@ -2,7 +2,9 @@
 # 시나리오 C(EXP-191) 한 run: 초기화, 부하, 장애 주입, drain 대기, 계수까지 하고 결과 JSON 한 줄을 stdout 으로 낸다.
 #
 #   scenario.sh <tag> <name> [인자]
-#   name: peak | burst | kill9 <consumer> | rebalance | broker | provider | dup | poison | saturate | baseline
+#   name: peak | burst | kill9 <consumer> | rebalance | broker | provider | dup | poison | saturate | baseline | dbsaturate
+#   dbsaturate: DB worker 경로(relay 끔, EV_DB_WORKER=true)의 처리율 μ. 알림 SAT_NOTIF(기본 600)건/s 를 SAT_SECS(기본 5)초 넣고 outbox 가 빌 때까지의 시간을 잰다(#1257).
+#   RUN_NOTE: 결과 JSON 의 config 필드에 그대로 적는다(예: consumer thread 수, worker batch 와 poll 간격).
 #
 # 스택은 stack.sh 로 미리 띄운다(README 주석: compose.c.yaml). EV_COMPOSE_FILES, EV_PROFILES 는 띄운 때와 같게 둔다.
 # 원자료(lag csv, load json, report json)는 저장소 밖 $ATLAS_EVIDENCE_CACHE/out/<tag>/results 에 둔다.
@@ -19,6 +21,15 @@ kexec() { dc exec -T kafka-1 "$@"; }
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }
 load1() { uptime | sed 's/.*load averages*: *//' | cut -d' ' -f1 | tr -d ','; }
 container() { dc ps --format '{{.Name}}' "$1" | head -1; }
+# cgroup cpu.stat 의 usage_usec 를 이 스택 컨테이너마다 읽는다(#1257: 앱 JVM CPU 만 비교하면 소비 작업이 옮겨 간 consumer JVM 의 CPU 가 빠진다).
+cpu_usage_snapshot() {
+  local id name raw
+  for id in $(docker ps -q --filter "label=atlasexp=$tag"); do
+    name="$(docker inspect -f '{{.Name}}' "$id" | tr -d /)"
+    raw="$(docker exec "$id" cat /sys/fs/cgroup/cpu.stat 2>/dev/null | awk '$1=="usage_usec"{print $2}')"
+    printf '%s %s\n' "$name" "${raw:-0}"
+  done
+}
 
 NOTIF=200 AUDIT=300 SECS=60
 case "$name" in
@@ -30,6 +41,7 @@ case "$name" in
   poison) NOTIF=100 AUDIT=100 SECS=30 ;;
   dup) NOTIF=100 AUDIT=0 SECS=10 ;;
   saturate) NOTIF=600 AUDIT=0 SECS=5 ;;
+  dbsaturate) NOTIF=${SAT_NOTIF:-600}; AUDIT=0; SECS=${SAT_SECS:-5} ;;
   burst) ;;
 esac
 
@@ -65,6 +77,8 @@ if [[ "$name" == "burst" && "${accounts:-0}" -lt 48000 ]]; then
 fi
 expected_notif=$((NOTIF * SECS)); expected_audit=$((AUDIT * SECS))
 event_ms=""
+cpu_t_begin="$(python3 -c 'import time; print(time.time())')"
+cpu_begin="$(cpu_usage_snapshot)"
 case "$name" in
   burst)
     # peak 30초, 3배 burst 60초, peak 30초. 계정은 겹치지 않게 1, 6001, 42001 부터 쓴다(합 48,000).
@@ -104,8 +118,10 @@ esac
 
 wait "$load_pid"
 [[ -n "$probe_pid" ]] && wait "$probe_pid"
-if [[ "$name" == "baseline" ]]; then
-  drain="$($H wait 0 0 300)"
+cpu_t_end="$(python3 -c 'import time; print(time.time())')"
+cpu_end="$(cpu_usage_snapshot)"
+if [[ "$name" == "baseline" || "$name" == "dbsaturate" ]]; then
+  drain="$($H wait 0 0 "${DRAIN_LIMIT:-300}")"
 else
   drain="$($H wait "$expected_notif" "$expected_audit" "${DRAIN_LIMIT:-300}")"
 fi
@@ -125,6 +141,22 @@ if [[ "$name" == "peak" || "$name" == "baseline" ]]; then
   cpu_json="$($H prom "$t0" "$t1" 'avg(process_cpu_usage{job="atlas-application"})')"
 fi
 
+db_outcomes="[]"
+if [[ "$name" == "baseline" || "$name" == "dbsaturate" ]]; then
+  db_outcomes="$($H prom "$t0" "$t1" 'sum by (outcome) (atlas_account_notification_outcomes_total)')"
+fi
+cpu_json_cores="$(python3 - "$cpu_t_begin" "$cpu_t_end" <<PYC
+import json, sys
+t0, t1 = float(sys.argv[1]), float(sys.argv[2])
+def load(text):
+    return {line.split()[0]: int(line.split()[1]) for line in text.strip().splitlines() if line.strip()}
+b, e = load('''$cpu_begin'''), load('''$cpu_end''')
+wall = max(t1 - t0, 1e-9)
+cores = {name: round((e[name] - b[name]) / 1e6 / wall, 3) for name in e if name in b}
+jvm = round(sum(v for k, v in cores.items() if k.startswith(('application', 'consumer')) or '-application' in k or '-consumer' in k), 3)
+print(json.dumps({"window_s": round(wall, 1), "cores": cores, "jvm_cores_sum": jvm, "stack_cores_sum": round(sum(cores.values()), 3)}))
+PYC
+)"
 extra=""
 [[ "$name" == "provider" ]] && dlq_mid="$($H offsets atlas.notification.events.dlq | python3 -c 'import json,sys; print(sum(json.load(sys.stdin).values()))')"
 dlq_after="$($H offsets atlas.notification.events.dlq | python3 -c 'import json,sys; print(sum(json.load(sys.stdin).values()))')"
@@ -159,9 +191,9 @@ if [[ -n "$event_ms" ]]; then
   $H rebalance "$event_ms" > "$cache/$run.rebalance.json"
   echo "$event_ms" > "$cache/$run.event_ms"
 fi
-python3 - "$run" "$start_load1|$start_vm_load1|$accounts|$failed_json|$cpu_json" "$(load1)" "$t0" "$t1" "$expected_notif" "$expected_audit" "$drain" "$extra" "$cache/$run.report.json" "$cache/$run.probe.json" <<'PY'
+python3 - "$run" "$start_load1|$start_vm_load1|$accounts|$failed_json|$cpu_json" "$(load1)" "$t0" "$t1" "$expected_notif" "$expected_audit" "$drain" "$extra" "$cache/$run.report.json" "$cache/$run.probe.json" "$cpu_json_cores" "$db_outcomes" "${RUN_NOTE:-}" <<'PY'
 import json, os, sys
-run, l0pack, l1, t0, t1, en, ea, drain, extra, report_path, probe_path = sys.argv[1:]
+run, l0pack, l1, t0, t1, en, ea, drain, extra, report_path, probe_path, cpu_cores, db_outcomes, note = sys.argv[1:]
 report = json.load(open(report_path))
 l0, vm0, accounts, failed, cpu = l0pack.split("|", 4)
 out = {"gate": os.environ.get("EV_GATE_LINE", ""), "throttle": os.environ.get("EV_THROTTLE", ""), "run": run, "load1_start": l0, "vm_load1_start": vm0, "ev_accounts": int(accounts), "failed": json.loads(failed),
@@ -169,7 +201,8 @@ out = {"gate": os.environ.get("EV_GATE_LINE", ""), "throttle": os.environ.get("E
        "expected_notifications": int(en), "expected_audits": int(ea), "drain": json.loads(drain),
        "mails_total": report["mails_total"], "duplicate_mails": report["duplicate_mails"],
        "missing_mails": report["missing_mails"], "delay_s": report["delivery_delay_s"],
-       "inbox": report["inbox_consumer_status_count_extra_attempts"]}
+       "inbox": report["inbox_consumer_status_count_extra_attempts"],
+       "cpu_load_window": json.loads(cpu_cores), "db_outcomes": json.loads(db_outcomes), "config": note}
 if extra:
     out.update(json.loads("{" + extra.lstrip(",") + "}"))
 reb = report_path.replace(".report.json", ".rebalance.json")

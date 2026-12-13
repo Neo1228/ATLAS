@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# 이슈 #1257 시나리오 C 측정 창(EXP-191 "재이행 3차"). 잠금을 한 번 잡은 뒤 단계별로 부른다.
+#
+#   window-1257.sh up                  DB worker 경로로 스택 기동(relay 끔, consumer 없음), seed 50000, 부하 워밍업
+#   window-1257.sh db                  baseline 3 run + DB worker saturate 1 run(batch 500, poll 100 ms)
+#   window-1257.sh dbdefault           출하 기본값(batch 20, poll 1 s)으로 앱 2대를 다시 띄워 saturate 1 run(선택 셀)
+#   window-1257.sh kswitch <thread>    Kafka 경로로 전환(relay 켬, DB worker 끔, consumer 3대 x thread), lag 0 대기, 부하 워밍업
+#   window-1257.sh kconc <thread>      consumer 3대만 새 thread 수로 다시 띄우고 lag 0 대기, 부하 워밍업
+#   window-1257.sh peak <thread>       Kafka 경로 알림 130건/s + 감사 100건/s 60초 1 run
+#   window-1257.sh sat <thread>        Kafka 경로 saturate 1 run(알림 3,000건 5초 주입)
+#   window-1257.sh down                스택 down
+#
+# 잠금 acquire, release 와 25분 heartbeat 는 README 공통 절차대로 호출하는 쪽이 한다(이 스크립트는 run 마다 heartbeat 를 한 번 보낸다).
+# 결과 JSON 은 $OUT/results.jsonl, 폐기 run 은 $OUT/discarded.jsonl 에 쌓인다(저장소 밖).
+set -uo pipefail
+cd "$(dirname "$0")/../../.."
+TAG=c1
+C=load-tests/event-platform/c-notification-consumer
+S="bash load-tests/evidence/stack.sh"
+M=.omp/scripts/measure-lock.sh
+COMMIT="$(git rev-parse f755af03d970)"
+export ATLAS_APP_IMAGE="atlas-application:ev-f755af03d970"
+OUT="${OUT:-$HOME/atlas-c1-out/1257}"; mkdir -p "$OUT"
+export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}"
+export EV_COMPOSE_FILES="$PWD/load-tests/event-platform/compose.kafka.yaml:$PWD/$C/compose.c.yaml"
+export ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026 EV_LOCK_TAG=$TAG
+# 같은 도착률: 직전 재이행 peak(2차)와 동일. ev_load 는 100 ms 마다 도착률 ÷ 10 의 정수 건을 넣는다.
+export PEAK_NOTIF=130 PEAK_AUDIT=100 PEAK_SECS=60
+
+db_env() { export EV_PROFILES="fault" EV_RELAY_ENABLED=false EV_DB_WORKER=true EV_DB_WORKER_BATCH="${1:-500}" EV_DB_WORKER_POLL="${2:-PT0.1S}"; }
+kafka_env() { export EV_PROFILES="consumer fault" EV_RELAY_ENABLED=true EV_DB_WORKER=false EV_CONSUMER_CONCURRENCY="$1"; }
+app_ready() {   # application 의 health 가 UP 이 되고 application-2 도 같은 시간 안에 기동하도록 8초 더 기다린다
+  for _ in $(seq 1 90); do curl -fsS -o /dev/null --max-time 2 "http://127.0.0.1:${EV_MGMT_PORT:-28181}/actuator/health" && { sleep 8; return 0; }; sleep 2; done
+  return 1
+}
+warm() { bash load-tests/event-platform/run-gate.sh warmup $TAG 8 -- bash $C/warm-window.sh $TAG; }
+
+summary() {
+  python3 - "$1" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1].strip().splitlines()[-1])
+if d.get("discarded"):
+    print("DISCARD", d.get("run"), d.get("gate_rc"), d.get("gate"))
+    raise SystemExit
+dl = d.get("delay_s") or {}
+cpu = d.get("cpu_load_window") or {}
+drain = d.get("drain") or {}
+print(json.dumps({"run": d["run"], "config": d.get("config"), "load1": d.get("load1_start"), "gate": (d.get("gate") or "")[:40], "throttle": (d.get("throttle") or "")[:60],
+                  "mails": f'{d.get("mails_total")}/{d.get("expected_notifications")}', "dup": d.get("duplicate_mails"), "missing": d.get("missing_mails"),
+                  "p50": dl.get("p50"), "p99": dl.get("p99"), "max": dl.get("max"), "drain_s": drain.get("seconds"), "drained": drain.get("drained"),
+                  "jvm_cores": cpu.get("jvm_cores_sum"), "stack_cores": cpu.get("stack_cores_sum"), "app_cpu": d.get("app_cpu")}, ensure_ascii=False))
+PY
+}
+
+# cell <name> <note>: 게이트 폐기(종료코드 3)는 최대 3회까지 같은 셀을 다시 한다.
+cell() {
+  local name="$1" note="$2" line rc try
+  for try in 1 2 3; do
+    bash $M heartbeat $TAG >/dev/null 2>&1
+    line="$(RUN_NOTE="$note" bash $C/scenario.sh $TAG "$name")"; rc=$?
+    if [[ $rc == 0 ]]; then printf '%s\n' "$line" | tail -1 >> "$OUT/results.jsonl"; summary "$line"; return 0; fi
+    if [[ $rc == 3 ]]; then printf '%s\n' "$line" | tail -1 >> "$OUT/discarded.jsonl"; echo "DISCARD try=$try"; summary "$line"; continue; fi
+    echo "FAIL rc=$rc $line" | tail -3; return $rc
+  done
+  return 3
+}
+
+case "${1:-}" in
+  up)
+    db_env 500 PT0.1S
+    bash load-tests/event-platform/run-gate.sh pre $TAG || exit $?
+    $S up $TAG "$COMMIT" || exit $?
+    python3 $C/harness.py $TAG seed 50000 || exit $?
+    WARM_PATH=db warm
+    ;;
+  db)
+    db_env 500 PT0.1S
+    for i in 1 2 3; do cell baseline "DB worker batch 500 poll 100ms worker thread 2 (JVM 2 x 1)"; done
+    SAT_NOTIF=600 SAT_SECS=5 cell dbsaturate "DB worker batch 500 poll 100ms 알림 3,000건 5초 주입"
+    ;;
+  dbdefault)
+    db_env 20 PT1S
+    $S compose $TAG up -d --no-build --force-recreate application application-2 >/dev/null 2>&1; app_ready
+    SAT_NOTIF=600 SAT_SECS=1 cell dbsaturate "DB worker 출하 기본값 batch 20 poll 1s 알림 600건 1초 주입, 재기동 뒤 워밍업 0건"
+    ;;
+  kswitch)
+    kafka_env "${2:?thread per JVM}"
+    $S compose $TAG up -d --no-build --force-recreate application application-2 consumer-1 consumer-2 consumer-3 >/dev/null 2>&1; app_ready
+    python3 $C/harness.py $TAG lag0 240
+    warm
+    python3 $C/harness.py $TAG lag0 120
+    ;;
+  kconc)
+    kafka_env "${2:?thread per JVM}"
+    $S compose $TAG up -d --no-build --force-recreate consumer-1 consumer-2 consumer-3 >/dev/null 2>&1; app_ready
+    python3 $C/harness.py $TAG lag0 120
+    warm
+    ;;
+  peak)
+    kafka_env "${2:?thread per JVM}"
+    cell peak "Kafka consumer 3 JVM x thread $2 = $((3 * $2)) thread, 알림 130건/s + 감사 100건/s"
+    ;;
+  sat)
+    kafka_env "${2:?thread per JVM}"
+    cell saturate "Kafka consumer 3 JVM x thread $2 = $((3 * $2)) thread, 알림 3,000건 5초 주입"
+    ;;
+  down)
+    $S down $TAG
+    ;;
+  *) sed -n 2,14p "$0"; exit 2 ;;
+esac
