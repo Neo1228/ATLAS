@@ -136,7 +136,7 @@ variant_run() {
   wait_clean "$label" 180 || { echo "DISCARD $label (dirty start)"; return 1; }
   if [[ "$v" == AR* ]]; then repl_sample "$label" 44 & sampler=$!; fi
   act_sample "$label" 20 & act=$!
-  variant_pair "$label" "$host" "$path" "$srate" 35s "$wrate" 40s
+  variant_pair "$label" "$host" "$path" "$srate" "${EVB_SDUR:-35s}" "$wrate" "${EVB_WDUR:-40s}"
   wait "$act" 2>/dev/null; [[ -n "$sampler" ]] && wait "$sampler" 2>/dev/null
   printf '%s\t%s\t%s\t%s\n' "$label" "$(cat "$EVB_OUT/$label.search" 2>/dev/null)" "$(cat "$EVB_OUT/$label.write" 2>/dev/null)" "$(grep -h "$label" "$EVB_OUT/clean.tsv" | tail -1)" >> "$EVB_OUT/variants.tsv"
   [[ "$v" == AR* ]] && repl_summary "$label" | tee -a "$EVB_OUT/variants.tsv"

@@ -1221,10 +1221,30 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 
 ### GUI 증거
 
-- 게시 이미지 0건: 판정 창의 Grafana 캡처는 대시보드 미적재(`Dashboard not found` 화면)로 실패했고, 보충 창이 끝날 때 `stack_down`이 Prometheus 볼륨을 지워 이력 재캡처 불가
-- 재캡처 창(새 스택, 후보별 1 run) 신청 취소: 부모 지시(추가 창 신청 금지, 남은 측정은 후보 C 보충 run이 마지막)
-- 대체 근거: run별 k6 `RESULT` 줄, `status-breakdown.tsv`(Prometheus 응답 상태와 Hikari 대기), `pg_stat_activity` 연결 수 표본(`*.act`), `*.repl`(복제 지연), `clean.tsv`(throttle), 모두 저장소 밖 `~/atlas-evb-out/b13`
-- 후속 재캡처 조건: 다음 측정 창에서 `import-dashboard.sh` 실행 뒤 run마다 `render-panel.sh`(uid `atlas-b-catalog-read-model`, 패널 1과 7)와 `stack_down` 전에 캡처
+증거 전용 창(판정 입력 아님, 라벨 `v-<후보>-9`): 판정 창의 Grafana 캡처는 대시보드 미적재(`Dashboard not found`)로 실패했고 `stack_down`이 Prometheus 볼륨을 지워 재캡처가 불가능해 새 스택에서 다시 실행(시작 전 대시보드 적재 200 확인, renderer 응답 확인). 호스트 잠금 보유 중 실행, 검색 100건/s 60초 + 쓰기 100건/s 65초
+
+| 증거 run | 검색 p95 ms(k6) | 검색 오류율 | 쓰기 p95 ms | 쓰기 오류 |
+|---|---:|---:|---:|---:|
+| A(`v-A-9`) | 5,098.7 | 0.51 | 4,773.3 | 1,000 |
+| A-P(`v-AP-9`) | 3,216.2 | 0.7655 | 2,365.0 | 10 |
+
+![exp190-r1259-search-p95-a](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/b3-search-p95-a.png)
+
+- Grafana 검색 p95 패널(후보 A `atlas-application`), 범위 데이터 구간 22:29:00~22:30:30 KST(run 시작 15초 전부터 종료 10초 뒤), 서버 측 p95 1.2~1.5 s는 처리를 끝낸 요청만 집계해 k6 p95(5,098.7 ms)와 다름
+- sha256 e1368eac3baad549022824be4db846e3c1b0d42e85c7f79f383cda166a3ed3e2
+
+![exp190-r1259-search-p95-ap](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/b3-search-p95-ap.png)
+
+- Grafana 검색 p95 패널(후보 A-P, 별도 검색 풀), 같은 방식의 데이터 구간
+- sha256 5bb303efeda4517b58c7bc5ff19d58f02a4c491f6b1da7c92fc8aad6a3487b77
+
+![exp190-r1259-pev2-plan-a](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/b3-pev2-plan-a.png)
+
+- pev2 실행 계획(후보 A `searchPublic`, 질의 "운동화", 300,120건, 유휴 상태 1회): Execution time 110 ms, `product`의 `Bitmap Heap Scan`과 그 위 `Nested Loop`가 시간 대부분, 단계 1의 점수 계산 지점
+- sha256 2b73973036d9f06ed8769acecee8ad7e6648a2bccbe2f0b68376d8e6c67d0146
+
+- 게시 0건: 쓰기 p95 패널 2장(A, A-P)은 `evidence-check.py`가 플롯 좌우 빈 구간(11%, 10%)으로 거절했고 스택이 내려가 재캡처 0건, 후보 C 증거 run과 consumer lag 패널은 후보 C 전환 워밍업이 20 윈도에서도 UNSTABLE(range 0.373)이라 run 0건. 쓰기 p95와 C의 값은 위 표의 k6 `RESULT` 줄과 `status-breakdown.tsv`가 근거
+- 증거 창 실행 이력: 1차(21:42) 다른 스택의 컨테이너로 `guard` 6, 2차 `render-panel.sh` 인자 순서 오류로 캡처 0장, 3차(22:14) 위 결과. 같은 하네스 수정: `window-b3-evidence.sh`의 `rend` 인자 순서
 
 ### 결론(사전 등록 연결 규칙: A 변형 모두 ✗, C ✗)
 
@@ -1275,5 +1295,5 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 후속 측정(#1257): 관련도 후보 3종과 대조군의 일치율, 라벨 품질, replay 1회 실행(C1 설정 주 기준 ✓, 보조 기준 ✗, H6 ✗), C1 검색 지연 3회 18.9~21.0 ms는 판정 입력 아님
 - 공정 대안 비교(#1259): A, A-S, A-P, A-PS, A-R, A-RS 각 3 run, C 5 run, W0 3 run, 통과 후보 0개(내부 개선 3종 ✗, C는 검색 ✓와 쓰기 10% 규칙 ✗)
 - 공정 대안의 시험: `:atlas-catalog:test` 49건(Docker 없는 단위 시험), `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과. `ProductSearchRelevanceIntegrationTest`(원래 식 대조)는 3회 실행에서 모두 skipped 1(Docker 미감지, 원인 확인 0건)이라 실행 0건이고 S1 결과 동일성은 DB 단 64/64 일치로만 확인
-- 공정 대안의 GUI 증거: 게시 0건(위 "GUI 증거"), 실행하지 못한 칸: A-R2, `hot_standby_feedback` run, 검색 전용 JVM 구성, 재캡처
+- 공정 대안의 GUI 증거: 게시 3장(검색 p95 A와 A-P, pev2), 쓰기 p95와 후보 C 패널은 게시 0건(위 "GUI 증거"). 실행하지 못한 칸: A-R2, `hot_standby_feedback` run, 검색 전용 JVM 구성
 - 측정 한계: 합성 데이터 300,120건(1/33.3), 단일 호스트, 후보별 `cpus: 4`, 2차 창 run은 후보당 2회
