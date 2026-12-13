@@ -2,12 +2,13 @@
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — 추가할 행은 최종 보고에 기재(부모가 일괄 갱신)
 
-- 상태: ✓ 완료(부분, 2차 측정 창과 #1257 후속 측정, #1259 공정 대안 비교 포함), 사전 등록은 측정 전 커밋(`afaac863`, 원격 브랜치에 먼저 push), 결정은 [ADR-0168](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md)에 반영, 실행하지 못한 칸은 `범위 밖 결정` 표에 이유와 재검토 조건 기록
+- 상태: ✓ 완료(부분, 2차 측정 창과 #1257 후속 측정, #1259 공정 대안 비교, #1261 검색 전용 JVM 분리와 요인 분리 포함), 사전 등록은 측정 전 커밋(`afaac863`, 원격 브랜치에 먼저 push), 결정은 [ADR-0168](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md)에 반영, 실행하지 못한 칸은 `범위 밖 결정` 표에 이유와 재검토 조건 기록
 - 날짜: 2026-12-11
 - 관련:
   - [#1251](https://github.com/Neo1228/ATLAS/issues/1251), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
   - [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [EXP-123](EXP-123-product-search-candidate-pruning-at-scale.md), [EXP-126](EXP-126-product-search-common-gram-top-tier.md), [EXP-135](EXP-135-product-search-http-mixed-load.md)
   - [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md)
+  - [#1261](https://github.com/Neo1228/ATLAS/issues/1261)(검색 전용 JVM과 쓰기 p95 요인 분리)
 
 ## 문제
 
@@ -1381,6 +1382,152 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - n=2 칸은 방향만 제시, 원인 확정 아님
 - 쓰기 p95는 한 자릿수 ms 대라 W0 범위(0.7 ms)와 기준 폭(0.2 ms)이 해상도 한계
 
+## 검색 전용 JVM 결과(#1261 B)
+
+사전 등록(위 "검색 전용 JVM 사전 등록(#1261 B)")의 구성, 부하, 판정 규칙 그대로 실행한 결과. 이전 표와 합산하지 않고 새 표로 기록하고 앞 절의 값과 판정은 지우지 않음. 이미지 `atlas-application:ev-d7aa60a8cd7a`(커밋 `d7aa60a8`, 사전 등록 커밋), 스택 라벨과 잠금 tag `evb`, 원자료는 저장소 밖(`~/atlas-evb-out/b4`)
+
+### 검색 전용 JVM 창의 환경과 게이트
+
+- 창: 호스트 잠금 보유 29분 19초(00:12:35~00:41:54 KST, 요청 35분), 스택 기동 56초, 시드 3분 31초(300,120건), 핫셋 20초, W0 4분 25초, 후보 C 기동 49초, 전체 스캔 40.2초(scanned 301,120, applied 300,120), 검색 전용 JVM 기동과 부하 워밍업 2분 3초, 칸 7종 전부 실행(`SKIP` 0건)
+- 게이트: 모든 run `guard` 종료코드 0, 시작 호스트 load1 5.19~7.79(8 미만), 스택 유휴 CPU 합 8.0~22.3%(25% 미만), DIRTY와 DISCARD 0건
+  - `w0-3`(30초 대기)과 `w1-1`(18초 대기)은 게이트 안에서 유휴 CPU 40.6%와 35.6%를 보고 기다린 뒤 CLEAN(재시도 소진 0건)
+- 부하 워밍업
+  - 검색 전용 JVM(`search-os`): 6 윈도에 STABLE(range 0.068, slope 0.034), 윈도별 p95 2,883.1, 171.4, 53.0, 26.0, 24.4, 24.3 ms
+  - UNSPLIT 전환의 `indexer-os`: 6 윈도에 STABLE(range 0.034), 윈도별 p95 1,844.0, 23.7, 18.1, 20.9, 20.2, 20.4 ms
+  - 14 윈도 재시도 0건
+- THROTTLED: 칸 run 11개 모두 비율 0.003~0.046(0.05 이하), 값의 위치는 `clean.tsv`
+- OOMKilled와 재시작: 검색 전용 JVM 기동 직후와 칸 종료 뒤 두 시점에서 전 컨테이너 `oom=false`, `restarts=0`(자원 예산 105.3% 초과 구성의 완화 조건 충족)
+- 호스트 전체 부하: 모든 run `guard` 종료코드 0이라 남의 실험 컨테이너 0건, 창 시작 전 `docker ps`의 다른 컨테이너는 `buildx_buildkit_pax-deploy0` 1개
+
+### W0, W1과 칸별 run
+
+W0(검색 0건/s, 쓰기 100건/s 40초 3 run, 앞에 판정 제외 워밍 2회): 쓰기 p95 7.6, 8.2, 6.6 ms(중앙값 7.6, 최대 8.2, 범위/평균 0.214), p50 4.0, 4.1, 3.1 ms, 오류 0. 쓰기 기준(사전 등록 식) = max(7.6 × 1.10, 8.2) = 8.4 ms. W0는 시드 직후(후보 C 기동 전)에 잼
+
+W1(검색 0건/s, 쓰기 100건/s, OpenSearch와 두 JVM 가동 후 2 run): 쓰기 p95 6.3, 5.5 ms(중앙값 5.9), p50 2.9, 2.8 ms, 오류 0
+
+| 칸 | run | 시작 load1 | 검색 p50 / p95 ms | 검색 오류율 | dropped | 쓰기 p50 / p95 ms | 쓰기 오류 | ① 검색 | ② 오류 | ③ dropped | ④ 쓰기 | throttle 비율 |
+|---|---:|---:|---|---:|---:|---|---:|---|---|---|---|---:|
+| SPLIT | 1 | 6.14 | 8.4 / 292.5 | 0 | 7 | 3.6 / 10.7 | 0 | ✗ | ✓ | ✓ | ✗ | 0.046 |
+| SPLIT | 2 | 6.71 | 7.6 / 24.1 | 0 | 0 | 3.8 / 8.8 | 0 | ✓ | ✓ | ✓ | ✗ | 0.018 |
+| SPLIT | 3 | 5.71 | 7.6 / 55.1 | 0 | 0 | 3.8 / 11.2 | 0 | ✓ | ✓ | ✓ | ✗ | 0.032 |
+| REFRESH(5s) | 1 | 5.94 | 6.2 / 19.5 | 0 | 0 | 3.1 / 7.0 | 0 | ✓ | ✓ | ✓ | ✓ | 0.004 |
+| REFRESH(5s) | 2 | 7.36 | 6.5 / 19.5 | 0 | 0 | 3.3 / 7.4 | 0 | ✓ | ✓ | ✓ | ✓ | 0.003 |
+| TRANSLOG(`async`) | 1 | 5.48 | 6.6 / 22.2 | 0 | 0 | 3.3 / 7.8 | 0 | ✓ | ✓ | ✓ | ✓ | 0.010 |
+| TRANSLOG(`async`) | 2 | 5.98 | 6.4 / 19.8 | 0 | 0 | 3.4 / 7.1 | 0 | ✓ | ✓ | ✓ | ✓ | 0.005 |
+| LATER(워밍 3쌍 뒤) | 1 | 6.28 | 6.7 / 24.6 | 0 | 0 | 3.3 / 8.6 | 0 | ✓ | ✓ | ✓ | ✗ | 0.014 |
+| LATER(워밍 3쌍 뒤) | 2 | 5.19 | 6.8 / 25.8 | 0 | 0 | 3.4 / 7.9 | 0 | ✓ | ✓ | ✓ | ✓ | 0.010 |
+| UNSPLIT | 1 | 5.76 | 6.8 / 22.2 | 0 | 0 | 3.4 / 7.8 | 0 | ✓ | ✓ | ✓ | ✓ | 0.012 |
+| UNSPLIT | 2 | 7.79 | 7.1 / 24.6 | 0 | 0 | 3.4 / 8.9 | 0 | ✓ | ✓ | ✓ | ✗ | 0.008 |
+
+- 열 설명: 검색 오류율은 k6 요청 실패 비율, ③은 dropped ≤ 35, ④는 쓰기 p95 ≤ 8.4 ms. SPLIT, LATER는 검색 요청 대상이 `search-os`, UNSPLIT는 `indexer-os`
+- 앞뒤 OpenSearch 통계(`_stats`): 모든 run에서 flush 0회, 색인 문서 약 4,000건과 translog 연산 약 4,000건, merge 4~5회(REFRESH만 1회), refresh 횟수와 시간은 아래 표
+
+| 칸 | refresh 횟수 | refresh 시간 합 ms | merge |
+|---|---:|---:|---:|
+| W1(검색 0건/s) | 40, 40 | 570, 531 | 4, 5 |
+| SPLIT | 40, 40, 40 | 1,042, 868, 853 | 5, 4, 5 |
+| REFRESH(5s) | 9, 8 | 242, 207 | 1, 1 |
+| TRANSLOG(`async`) | 41, 41 | 639, 676 | 4, 5 |
+| LATER | 40, 40 | 797, 772 | 4, 4 |
+| UNSPLIT | 40, 40 | 637, 642 | 5, 4 |
+
+### SPLIT 판정 규칙 적용
+
+| 항목 | 결과 | 판정 |
+|---|---|---|
+| ① 검색 p95 ≤ 100 ms, 3연속(첫 회차 포함) | 292.5, 24.1, 55.1 ms: 1회차 초과 | ✗ |
+| ② 검색 오류 0, 쓰기 오류 0 | 3 run 모두 0 | ✓ |
+| ③ dropped ≤ 35 | 7, 0, 0 | ✓ |
+| ④ 쓰기 p95 ≤ 8.4 ms | 10.7, 8.8, 11.2 ms: 3 run 모두 초과 | ✗ |
+| SPLIT 통과 | ①과 ④ 미충족 | **✗** |
+
+- 사전 등록 예측 대조: SPLIT 검색 ①~③ 통과 예측 중 ①이 1회차에서 어긋남(3회 중 1회 초과), 쓰기 ④ 미통과 예측은 일치, W1이 W0보다 높다는 예측은 반대(W1 5.9 ms < W0 7.6 ms), TRANSLOG와 REFRESH 효과 작음 예측은 칸 값과 일치하나 아래 시간 교란 때문에 확정 0건, LATER 예측(SPLIT 1회차보다 낮고 2~3회차와 비슷)은 쓰기에서 불일치(8.6, 7.9 ms로 SPLIT 2회차 8.8 ms와 비슷하나 3회차 11.2 ms보다 낮음), UNSPLIT와 SPLIT 차이 0건 예측은 중앙값 기준 2.3 ms 차이로 어긋남
+- 규칙 밖 병기(검색): SPLIT 2~3회차와 이후 모든 run(10 run)이 검색 p95 ≤ 55.1 ms, 첫 회차 292.5 ms 한 번만 초과. 사전 등록 문구는 첫 회차 포함이라 SPLIT는 ✗
+- 표본 해석: 검색 p95 > 100 ms 사건 1건/11 run(1회차). 검색 ① 통과 10건/10건의 초과 확률 95% 상한은 약 26%(1 − 0.05^(1/10) = 25.9%)와 양립
+
+### 요인 분리(사전 등록 규칙)
+
+E = SPLIT 쓰기 p95 중앙값 10.7 − W0 중앙값 7.6 = 3.1 ms(W0 대비 1.41배)
+
+| 칸 | 쓰기 p95 ms | 중앙값 | SPLIT 대비 낮음, E 대비 | 원인 후보 규칙 | 결과 |
+|---|---|---:|---|---|---|
+| REFRESH(5s) | 7.0, 7.4 | 7.2 | 3.5 ms, 113% | ≥ 50% E, 모든 run ≤ SPLIT 최솟값 8.8 | 원인 후보 |
+| TRANSLOG(`async`) | 7.8, 7.1 | 7.45 | 3.2 ms, 105% | 같은 규칙 | 원인 후보 |
+| LATER(워밍 3쌍) | 8.6, 7.9 | 8.25 | 2.4 ms, 79% | 같은 규칙 | 원인 후보 = **시간 효과와 분리 안 됨** |
+| UNSPLIT | 7.8, 8.9 | 8.35 | 2.3 ms, 76% | 8.9 > SPLIT 최솟값 8.8 | 분리 안 됨 |
+
+- 계산 출처: `summarize-split.py`의 출력(`$EVB_OUT/summary.txt`)이고 표의 "SPLIT 대비 낮음"은 SPLIT 중앙값 10.7 ms에서 칸 중앙값을 뺀 값
+- 시간 효과 규칙 적용: LATER(설정을 기본으로 되돌리고 워밍 3쌍 더)도 원인 후보 기준을 만족하므로, REFRESH와 TRANSLOG의 낮은 값을 설정 변경 효과로 단독 확정 불가. 세 칸 모두 SPLIT보다 뒤에 실행된 시간 순서 칸
+- W1 해석 규칙: W1 중앙값 − W0 중앙값 = −1.7 ms, E의 50% 이상 아님이므로 "상주 프로세스가 만든 상승" 근거 0건. 오히려 W0가 W1보다 높아 W0는 시드 직후라 기준선이 높게 잡혔을 가능성(후보 C 기동 전, 시드 뒤 PostgreSQL 후처리 잔여가 원인인지 확인하는 run 0건)
+- UNSPLIT 해석 규칙: UNSPLIT와 SPLIT 중앙값 차이 2.3 ms가 W0 A/A 하한(범위/평균 0.214)보다 커서 "JVM 분리의 효과 0건" 조건 불충족. 그러나 같은 시간 위치의 대조(규칙 밖 판단 아래)는 다른 결론
+
+### 규칙 밖 판단(측정 뒤 계산)
+
+사전 등록 밖의 비교이고 판정 입력이 아님. 같은 데이터에서 계산한 값이며 n=2~3이라 방향 제시에 한정
+
+| 비교 | 값 | 해석 |
+|---|---|---|
+| 검색이 있는 칸 대 W1(검색 0건/s) | 쓰기 p95 중앙값 W1 5.9 대 REFRESH 7.2, TRANSLOG 7.45, LATER 8.25, UNSPLIT 8.35(W1의 1.22~1.42배), SPLIT 10.7(1.81배) | 검색 100건/s가 쓰기 p95를 W1보다 1.3~2.5 ms(SPLIT은 4.8 ms) 올린 것과 일치, 같은 호스트의 CPU 경합(OpenSearch 2 CPU quota 안의 검색 처리와 cpuset 0-7 공유)과 일치하나 요인 분리 run 0건 |
+| JVM 분리 효과: LATER(`search-os`) 대 UNSPLIT(`indexer-os`) | 쓰기 p95 중앙값 8.25 대 8.35 ms, 차이 0.1 ms | 같은 시간 위치의 두 칸에서 검색 JVM을 바꿔도 쓰기 p95 차이 0.1 ms. W0 범위(1.6 ms) 안이라 JVM 분리 효과 0건. 두 칸 모두 n=2이고 UNSPLIT 앞에 부하 워밍업 1회 추가 |
+| W1 기준 쓰기 기준 | max(5.9 × 1.10, 6.3) = 6.5 ms | 이 기준을 적용하면 검색이 있는 11 run 전부 초과(최솟값 REFRESH 7.0 ms). W1이 사전 등록 기준(W0)보다 낮아 W0 기준(8.4 ms)이 W1 기준(6.5 ms)보다 느슨한 값 |
+| 검색 p95의 1회차와 이후 | SPLIT 1회차 292.5 ms(서버 측 Grafana 패널 p95 최대 약 640 ms), 이후 10 run 19.5~55.1 ms | 부하 워밍업은 검색 요청만 보내므로 색인 경로(Kafka consumer, bulk 요청, refresh로 만든 새 segment)는 SPLIT 1회차에 처음 쓰기 부하와 겹침. 일치하나 확정 run 0건(검색만의 워밍업 윈도 5, 6은 24.4, 24.3 ms로 안정) |
+
+### 워밍업과 JIT 관찰
+
+- 새로 뜬 JVM의 첫 부하 윈도 p95: `search-os` 2,883.1 ms, `indexer-os`(UNSPLIT 전환 시점, 이전에 스캔 중 색인만 사용) 1,844.0 ms. 둘째 윈도는 171.4 ms와 23.7 ms로 내려옴
+  - 외부 근거(Quarkus, Azul 블로그): 새 JVM은 인터프리터와 C1, C2 컴파일 단계를 거치고 CPU가 모자라면 컴파일 스레드가 밀림. 이 관찰과 일치하나 `jdk.CompilerQueueUtilization` 같은 컴파일러 큐 기록 0건이라 JIT가 원인이라는 확정 0건
+- 다음 시험에 쓸 점: 검색 전용 JVM의 부하 워밍업을 "검색 + 색인(쓰기 부하)" 쌍으로 확장해야 첫 회차의 판정 일치성이 올라감. 이번 창은 사전 등록(`README`의 검색만 윈도) 그대로라 변경 0건
+
+### flamegraph 해석(LATER 1회차)
+
+![exp190-r1261-application-cpu](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/b4-flamegraph-application-cpu.png)
+
+- async-profiler CPU(스레드별), 쓰기 API JVM(`application`) PID 1에 36초 부착, 같은 구간 `v-LATER-1`(검색 `search-os` 100건/s + 쓰기 100건/s). 총 804 샘플(HTML의 level 0 폭), 샘플 22개/s(기본 간격 10 ms 가정 시 약 0.22 core, `cpus 0.75` 한도의 약 3분의 1)
+- 스레드별 합(HTML의 frame 폭을 파싱한 값, 스크립트는 로컬 임시)
+  - `http-nio-8080-exec-*` 10개 스레드 715 샘플(88.9%): 쓰기 요청 경로(스택 맨 아래 `org/apache/tomcat`, `org/springframework`, `com/atlas`)
+  - `http-nio-8080-Poller` 27(3.4%), `atlas-catalog-change-relay-1` 14(1.7%), Kafka producer network thread 12(1.5%)
+  - HotSpot `VM Thread` 11(1.4%), C1과 C2 컴파일러 스레드 합 4(0.5%)
+- 자기 시간 상위 프레임: `libc.so.6` 17.3%, `itable stub` 2.9%, `ConcurrentHashMap.get` 1.7%. 단일 hot spot 0건
+- 해석: 이 run(워밍 3쌍 뒤)에서 쓰기 API JVM의 CPU 시간 대부분은 요청 경로이고 컴파일러와 GC 스레드는 합 약 2%. 쓰기 p95의 시간 중 CPU 경로가 JIT 컴파일 경합이라는 근거 0건이며, 쓰기 p95에 남은 요인(1.3~2.5 ms)은 이 프로파일의 CPU 시간 밖(락 대기, fsync, 호스트 CPU 경합 중 `application`이 받은 시간 지연)일 가능성과 일치하나 확인 run 0건
+- 한계: 한 run, 한 프로파일, `application` JVM만 대상(OpenSearch와 `search-os` JVM, PostgreSQL 프로파일 0건)
+  - 36초 샘플링이 토큰 취득 구간(부하 시작 전 수 초)부터 시작해 쓰기 40초의 마지막 몇 초가 구간 밖일 가능성
+
+### GUI 증거(#1261)
+
+라벨 `v-SPLIT-*`와 칸 전체 구간의 실제 Grafana 렌더(`grafana-image-renderer`, 대시보드 uid `atlas-b-catalog-read-model`). 대시보드 적재(`/api/dashboards/uid` 200)와 렌더러 응답을 시드 전에 확인했고, 범위는 `marks.tsv`의 절대 epoch ms에서 run 시작 15초 전부터 종료 10초 뒤이며 스택을 내리기 전에 캡처
+
+![exp190-r1261-search-p95-split](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/b4-search-p95-split.png)
+
+- Grafana 검색 p95 패널(`search-os`, SPLIT 3 run), 범위 00:25:54~00:28:44 KST, 1회차 구간(00:26:10~00:26:50)에 서버 측 p95가 약 640 ms까지 올랐다가 내려오고 3회차 시작(00:28:00)에 약 130 ms 상승, 서버 측 지표는 30초 `rate` 창의 분위수라 k6 p95(292.5, 55.1 ms)와 값이 다름
+- sha256 58fe57009dbf467f2ce29b4bfe2dd08178ac2dda35feb87af47421e5fd47d9c3
+
+![exp190-r1261-write-p95-cells](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/b4-write-p95-cells.png)
+
+- Grafana 상품 변경 API p95 패널(`application`, 상태 변경과 채널 변경 PUT 두 경로), 범위 00:26:00~00:41:20 KST(SPLIT 시작부터 UNSPLIT 끝까지), 값은 대부분 3~13 ms 사이에서 움직이고 00:28:00 근처에 일시 상승(상태 변경 약 19 ms, 채널 변경 약 52 ms)이 SPLIT 3회차 구간에 위치. 선 사이 끊김은 요청이 없는 run 사이 구간
+- sha256 d37d12d8ff6b4e117c05a4ca6d5febb55adcb7d3654ab981cbc3bd33795e08db
+
+- flamegraph(위 절): sha256 eca757cb9f6b748a8f4286f7af8953067fba439a11c9dbbced94b867c5774c3c, 1600x3420
+- 게시 0건: 색인 lag p99 패널(패널 3)은 `evidence-check.py`가 플롯 왼쪽 24% 빈 구간으로 거절했고 스택이 내려가 재캡처 0건. pev2는 질문에 맞지 않아 대상 0건(사전 등록)
+
+### 검색 전용 JVM 사전 등록과 달라진 점
+
+| 항목 | 사전 등록 | 실제 | 이유 |
+|---|---|---|---|
+| 이미지 빌드 시점 | 잠금 안에서 빌드 | 이미지 캐시 적중으로 빌드 0초 | 같은 커밋 이전 빌드가 로컬 이미지로 존재 |
+| 창 시간 | 35분 | 29분 19초 | 칸을 전부 실행하고 남은 예비 시간 5분 41초 |
+| W0 위치 | 시드 직후 | 시드 직후 | 변경 0건(사전 등록의 알려진 교란, 결과 W1 < W0로 영향 확인) |
+| 요인 분리 판정 | 규칙대로 | 규칙대로 + 규칙 밖 비교 3건 | 위 "규칙 밖 판단" 표, 판정 입력 아님 |
+| 색인 lag 패널 | 증거 계획에 포함 | 게시 0건 | 위 GUI 증거 |
+
+### 결론(#1261, 연결 규칙: SPLIT 미통과)
+
+- SPLIT 판정 ✗: 검색 1회차 p95 292.5 ms(① 초과)와 쓰기 p95 10.7, 8.8, 11.2 ms(④ 기준 8.4 ms 초과). 오류 0, dropped 7, 0, 0
+- JVM 분리 자체의 쓰기 효과: 같은 시간 위치의 LATER(`search-os`) 8.2 ms 대 UNSPLIT(`indexer-os`) 8.3 ms로 0.1 ms(규칙 밖 비교), 사전 등록 규칙은 "조건 불충족"(2.3 ms 차이, 시간 순서 교란)
+- 1회차 쓰기 p95 초과의 원인: refresh 5s, translog `async`, 워밍업 시간 세 칸이 모두 SPLIT보다 낮고 서로 분리 안 됨(세 칸 모두 SPLIT 뒤에 실행). 설정 변경 단독 효과 확정 0건
+  - 운영 설정 권고 0건: translog `async`는 내구성 완화, refresh 5초는 검색 반영 지연 증가라 근거 없이 채택 불가
+- 이번 측정이 남긴 가장 큰 쟁점은 기준선: W0(시드 직후 7.6 ms)가 W1(후보 C 가동 뒤 검색 0건/s, 5.9 ms)보다 높아 W0 기준 10%(8.4 ms)가 느슨. W1 기준(6.5 ms)이면 검색이 있는 전 run(7.0~11.2 ms)이 초과해 "검색 100건/s가 쓰기 p95를 1.3~2.5 ms 올림"과 일치
+- ADR-0168 결정 5의 후속 후보 C 재검토 조건 중 쓰기 영향 조건: 충족 0건 유지, 판정 변경 0건(전환 `✗`와 D-222 `✗` 유지). 조건 문구에 기준선(W1)과 시험 설계를 갱신
+
 ## 주장 표
 
 | 주장 | 증거 | 확신도 |
@@ -1394,6 +1541,10 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 | 내부 개선 3종(풀 분리, 결과 동일 SQL 축소, streaming replica)은 검색 100건/s에서 p95 2.6 s 이상 | A-P, A-S, A-R 각 3 run 모두 ✗(2,608.6~4,551.0 ms), DB 단 질의 p95 261 ms | 중(합성 카탈로그 300,120건, 후보당 3 run, 한 호스트) |
 | replica 증설은 처리율을 늘리나 질의 p95는 못 줄임 | DB 단 p95 261 ms, 서버 한 대당 성공 rps 약 15~35건/s | 하(계산, replica 2대 이상 실행 0건) |
 | 후보 C는 검색 p95 100 ms 안이나 쓰기 10% 규칙은 미충족 | C 2~5회차 검색 p95 19.5~60.5 ms, 쓰기 p95 8.6~34.3 ms 대 W0 5.8~6.5 ms | 중(5 run, 요인 분리 0건) |
+| 검색 전용 JVM 분리(SPLIT)는 쓰기 p95 기준과 검색 1회차 p95 모두 미통과 | SPLIT 쓰기 p95 10.7, 8.8, 11.2 ms 대 기준 8.4 ms, 검색 1회차 292.5 ms(이후 10 run 19.5~55.1 ms) | 중(한 창, 3 run) |
+| JVM 분리 자체의 쓰기 p95 효과는 관측 0.1 ms | LATER(`search-os`) 8.25 대 UNSPLIT(`indexer-os`) 8.35 ms(규칙 밖 비교, 각 n=2) | 하(n=2, 시간 위치 교란) |
+| refresh 5초, translog `async`, 워밍업 시간은 서로 분리 안 됨 | REFRESH 7.2, TRANSLOG 7.45, LATER 8.25 ms 모두 SPLIT 10.7 ms보다 낮고 SPLIT보다 뒤에 실행 | 하(n=2, 순서 교란) |
+| 검색 100건/s는 쓰기 p95를 검색 0건/s(W1)보다 1.3~2.5 ms 올림 | W1 5.9 ms 대 검색 있는 칸 7.2~8.35 ms(SPLIT 10.7 ms) | 하(규칙 밖 비교, n=2, 호스트 CPU 경합과 일치하나 분리 run 0건) |
 
 ## 재현
 
@@ -1404,6 +1555,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 4. hot set: `k6/write.js`(`MODE=seed`), 검색: `catalog-search/mix.js`, 쓰기: `k6/write.js`(`MODE=run`)
 5. 장애·정합: `inject.py`(역전, 중복), `consistency.py`, 서비스 중지는 `docker compose stop`
 6. 삭제 파일은 없고 원자료는 저장소 밖 임시 디렉터리에 보관
+7. 검색 전용 JVM 창(#1261): `EVB_COMMIT=<sha> bash load-tests/event-platform/b-catalog-read-model/window-b4.sh`(35분 창, 안에서 `acquire evb`, 기동, 시드, W0, 후보 C 적재, `search-os`, 칸 7종, 캡처, `stack_down`), 요약은 `summarize-split.py <variants.tsv> <os-stats.tsv>`
 
 ## 검증 상태
 
@@ -1423,3 +1575,6 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 공정 대안의 시험: `:atlas-catalog:test` 49건(Docker 없는 단위 시험), `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과. `ProductSearchRelevanceIntegrationTest`(원래 식 대조)는 3회 실행에서 모두 skipped 1(Docker 미감지, 원인 확인 0건)이라 실행 0건이고 S1 결과 동일성은 DB 단 64/64 일치로만 확인
 - 공정 대안의 GUI 증거: 게시 3장(검색 p95 A와 A-P, pev2), 쓰기 p95와 후보 C 패널은 게시 0건(위 "GUI 증거"). 실행하지 못한 칸: A-R2, `hot_standby_feedback` run, 검색 전용 JVM 구성
 - 측정 한계: 합성 데이터 300,120건(1/33.3), 단일 호스트, 후보별 `cpus: 4`, 2차 창 run은 후보당 2회
+- 검색 전용 JVM(#1261): `search-only` 역할 설정(기본 꺼짐)과 시험 3건(`ProductSearchReadModelRoleTest`, 변경 전 실패와 변경 후 통과), 창 1개 실행(칸 7종, 유효 run 11개와 W0 3, W1 2), SPLIT 판정 ✗(검색 1회차 292.5 ms, 쓰기 p95 10.7, 8.8, 11.2 ms 대 기준 8.4 ms), 요인 분리는 시간 효과와 분리 안 됨, JVM 분리 효과 관측 0.1 ms, 판정 변경 0건(ADR-0168 결정 5 조건 문구 갱신, D-222 `✗` 유지)
+- 검색 전용 JVM의 시험: `:atlas-application:test`의 `ProductSearchReadModelRoleTest` 3건, `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과(Docker 없음), `checkstyleMain`과 `checkstyleTest` 통과
+- 검색 전용 JVM의 GUI 증거: 게시 3장(검색 p95 SPLIT, 쓰기 API p95 전 칸, `application` CPU flamegraph), 색인 lag p99 패널은 게시 0건

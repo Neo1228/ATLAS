@@ -85,6 +85,7 @@
 | indexer 검색 DB 풀(`..._DB_POOL_MAX`) | 기본 20(명시 0건) | 20(명시) | `compose.b.yaml:46` | cpus 2 인 PostgreSQL에는 큰 값이지만 B 쪽 대기 상한이며 C(OpenSearch)는 풀을 안 씀 |
 | indexer 앱 DB 풀(`ATLAS_DB_POOL_MAX`) | 2 | 2 유지 | `compose.b.yaml:42` | 앱 DB 전용, 재색인 읽기에만 사용, 검색 저장소 풀은 별도 설정 |
 | indexer Tomcat 스레드 | 기본 40 | 150 | `compose.b.yaml:44` | Little의 법칙: steady 500건/s × 0.1 s = 50(40 초과), burst 1,500건/s × 0.1 s = 150 |
+| search-os(#1261, 검색 전용 JVM) | 0개(없음) | 힙 384 MiB, 768m, cpus 0.75, profile `cand-c`, 포트 28103 | `compose.b.yaml`의 `search-os` | 같은 이미지에 `search-only` 역할(기본 꺼짐)만 켠 JVM. 산식 384 × 1.6 + 128 = 742 → 768m. 후보 C 위에 더하면 11,104 MiB(예산의 105.3%)라 예산 초과(EXP-190 "검색 전용 JVM 사전 등록"의 규칙 밖 판단), CFS quota 합 6.25 |
 | application(후보 A, 원본 앱 JVM) | 힙 768 MiB(`env.sh`), 한도 0건, cpus 0건 | 힙 768 MiB(compose로 이동), 1376m, cpus 0.75 | `compose.b.yaml:72-77` | 산식 1,357 → 1376m. 후보 A는 출하 기본값(Tomcat 40, DB 풀 10)이 측정 대상이라 변경 0건 |
 | Kafka broker 3대 | 힙 512 MiB, 한도 0건(오버레이로 힙만 지정) | 공통 표(960m, cpus 0.75) | | 오버레이의 힙 지정 3블록 삭제(정본 1곳) |
 | 후보 기동 방식 | 3개 동시 | profile `cand-b`, `cand-c` 순차 | `compose.b.yaml:6-12` | 아래 합계 표 |
@@ -362,6 +363,19 @@ python3 $B/summarize-variants.py $EVB_OUT/variants.tsv   # 사전 등록 규칙(
 - 자원: A 기본 6,304 MiB에 replica 2,048 MiB를 더해 8,352 MiB(예산 10,547 MiB의 79.2%), `cpus` 7.0
 - 실측 소요: 창 `c` 1시간 10분(기동 재개 2분, 후보 C 스캔 41초, W0 4분, 후보 6종 run 3개씩과 전환 워밍 약 50분), 보충 창 8분. 1차 시도 2회는 유효 run 0건(EXP-190 "공정 대안 비교의 환경과 폐기 run")
 - 교훈: heartbeat는 4분 간격(25분은 세션 무활동 15분 규칙에 걸려 잠금 회수), 창 스크립트는 환경 변수를 직접 지정(`ATLAS_APP_IMAGE` 잔존 방지), 쓰기 k6의 토큰은 run 직전에 취득
+
+### B-4: 검색 전용 JVM과 요인 분리(EXP-190)
+
+```bash
+export EVB_COMMIT=<sha>                                  # 이 브랜치의 커밋
+bash load-tests/event-platform/b-catalog-read-model/window-b4.sh   # acquire evb 35분. 기동, 시드, W0, 후보 C 적재, search-os, 칸 7종, 캡처, stack_down
+python3 load-tests/event-platform/b-catalog-read-model/summarize-split.py $EVB_OUT/variants.tsv $EVB_OUT/os-stats.tsv
+```
+
+- 칸: SPLIT(판정), W1(검색 0건/s), REFRESH(`refresh_interval` 5s), TRANSLOG(`translog.durability` `async`), LATER(기본값, 워밍 3쌍 뒤), UNSPLIT(검색을 `indexer-os`로). 설정은 `PUT product_search/_settings`로 한 번에 하나만 바꿈
+- 실측 소요: 잠금 29분 19초(기동 56초, 시드 3분 31초, W0 4분 25초, 후보 C 기동과 적재 1분 39초, `search-os` 기동과 워밍업 2분 3초, 칸 7종 약 15분, 캡처와 정리 약 40초)
+- 이미지 빌드는 같은 커밋의 캐시가 있으면 0초. 창 시작에서 빌드하면 잠금 시간에 포함되므로 사전 `stack.sh image <commit>`을 권장
+- 산출물 캡처 3장(`b4-*`): 검색 p95(패널 1), 쓰기 API p95(패널 7), `application` CPU flamegraph(`capture-url.sh`로 HTML을 높이 3,420 px로 캡처)
 
 ### C-1: saturate, peak, rebalance(EXP-191)
 
