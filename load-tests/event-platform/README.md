@@ -410,7 +410,7 @@ $R down
 - 통계 해석: burst (c)(d) n=1은 가설 검정이 아닌 존재 확인, stuck 0이면 D-4에서 각 2회 추가(0건 3번이면 재발률 95% 상한 63.2%와 양립)
 - X3 해석: (d) X3 3 run이 모두 stuck 0이어도 "영구 stuck 근거 0건"은 같은 상한 안의 관측
 - 소요 51분: 기동 5, 부하 워밍업 6, run 7 × 6.1 = 43 중 예산 안 일부(burst 3 run + X3 3 run = 6 run 37) + 캡처 3
-- 실측(#1255 재이행, D-1 창): 잠금 07:00~07:43 KST 43분에 D-1, D-4, D-2, D-3 18 run과 캡처까지 완료. 기동 15초(이미지 캐시), 워밍업 윈도 4개 150초, burst run 약 144초, X3 run 약 42초, X7r run 약 38초. 계획의 run당 6.1분(burst stuck 포화 포함 값)보다 짧았고 값은 이 환경 한정
+- 실측(#1255 재이행, D-1 창): 잠금 07:00~07:43 KST 43분에 D-1, D-4, D-2, D-3 18 run과 캡처까지 완료(기동 15초(이미지 캐시), 워밍업 윈도 4개 150초, burst run 약 144초, X3 run 약 42초, X7r run 약 38초), 계획의 run당 6.1분(burst stuck 포화 포함 값)보다 짧았고 값은 이 환경 한정
 - 산출물 캡처 4장(`d1-*`, uid `saga-recheck-192`, Grafana `127.0.0.1:23192`): `d1-stuck.png`(panel 3), `d1-latency-p95.png`(panel 5), `d1-tconv-p95.png`(panel 6), `d1-kafkaui-groups.png`(`http://127.0.0.1:28080`)
 
 ### D-2, D-3: X7r (d)(d0) 팔당 n=4(EXP-192)
