@@ -496,7 +496,7 @@
 
 - 창: 잠금 tag `c1`, `acquire c1 50`(목표 사용 40분). 순번은 시나리오 B 다음
 - 시간 규칙: 4번 셀은 창 시작 18분이 지났으면 생략, 9번 셀은 창 시작 40분이 지났으면 생략하고 실행 0건으로 기록(그 경우 H5′는 thread 6, 12의 두 점)
-- 무효와 폐기: 게이트 DIRTY 또는 DISCARD는 폐기 후 같은 셀 재시도(최대 3회), 알림 요청 건수가 7,800건이 아니면 무효, 첫 윈도가 아닌 워밍업의 `UNSTABLE`은 규칙 밖 판단으로 기록하고 진행
+- 무효와 폐기: 게이트 DIRTY 또는 DISCARD는 폐기 후 같은 셀 재시도(최대 3회), 알림 요청 건수가 7,800건이 아니면 무효, 첫 윈도가 아닌 워밍업의 `UNSTABLE`은 규칙 밖 판단으로 기록한 뒤 측정 계속
 - 하네스 변경(자기 디렉터리): `scenario.sh`에 `dbsaturate` 셀과 컨테이너 cgroup CPU 증가분(`cpu_load_window`)과 DB worker outcome 수집, `warm-window.sh`의 DB worker 경로 대기(`WARM_PATH=db`, 이전에는 inbox 600건을 기다려 윈도마다 120초를 채움), `harness.py`의 `lag0`, Grafana 패널 7(DB worker 처리량)과 8(JVM CPU), 단계 실행 스크립트 `window-1257.sh`
 - 증거 계획: 패널 6(`atlas_account_notification_pending`, 이전에 baseline 패널이 No data였던 원인은 패널 1, 2가 consumer JVM 지표만 질의해서), 패널 7, 패널 8, Kafka peak의 패널 1, 2
 
