@@ -9,6 +9,10 @@
 #   window-1259.sh peak on|off         Kafka 경로 peak 1 run. on 은 알림 130건/s + 감사 100건/s, off 는 감사 0건/s(감사 처리 비용 분리)
 #   window-1259.sh down                스택 down
 #
+#   window-1259.sh kup 4              (KDB=1) Kafka 경로로 바로 기동(consumer 는 EV_CONSUMER_DB_HOST 의 DB), seed 50000, lag 0, 부하 워밍업
+#   window-1259.sh kdbswitch          (KDB=1) consumer 를 postgres-c 로 다시 띄우고 계정 사본 복사, lag 0, 부하 워밍업. 이 호출 전에 EV_CONSUMER_DB_HOST=postgres-c EV_INBOX_SERVICE=postgres-c 를 export
+#   window-1259.sh dup                알림 1,000건 처리 뒤 같은 record 를 2회 더 발행(중복 메일 0건 기대)
+#   window-1259.sh relaykill          peak 부하 중 relay 를 가진 앱 JVM 하나를 kill -9
 # 잠금 acquire, release 와 25분 heartbeat 는 README 공통 절차대로 호출하는 쪽이 한다(이 스크립트는 run 마다 heartbeat 를 한 번 보낸다).
 # 결과 JSON 은 $OUT/results.jsonl, 폐기 run 은 $OUT/discarded.jsonl, 단계 시각은 $OUT/marks.tsv 에 쌓인다(모두 저장소 밖).
 set -uo pipefail
@@ -22,6 +26,8 @@ export ATLAS_APP_IMAGE="atlas-application:ev-f755af03d970"
 OUT="${OUT:-$HOME/atlas-c1-out/1259}"; mkdir -p "$OUT"
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}"
 export EV_COMPOSE_FILES="$PWD/load-tests/event-platform/compose.kafka.yaml:$PWD/$C/compose.c.yaml"
+# K-DB 변형(창 2): KDB=1 이면 consumer 전용 PostgreSQL(postgres-c) 오버레이를 붙인다. 같은 DB 통제군은 EV_CONSUMER_DB_HOST=postgres(기본), K-DB 는 postgres-c 와 EV_INBOX_SERVICE=postgres-c 를 호출 쪽에서 export 한다.
+[[ "${KDB:-0}" == 1 ]] && export EV_COMPOSE_FILES="$EV_COMPOSE_FILES:$PWD/$C/compose.kdb.yaml"
 export ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026 EV_LOCK_TAG=$TAG
 # 같은 도착률: 직전 재이행 peak(2차)와 동일. ev_load 는 100 ms 마다 도착률 ÷ 10 의 정수 건을 넣는다.
 export PEAK_NOTIF=130 PEAK_AUDIT=100 PEAK_SECS=60   # 감사 제외 run 은 peak off 가 PEAK_AUDIT=0 으로 덮어쓴다
@@ -91,6 +97,10 @@ case "${1:-}" in
     cell baseline "DB worker batch 500 poll 100ms worker thread 2 (JVM 2 x 1) 알림 130건/s + 감사 100건/s(감사 소비 0건)"
     mark dbtuned-end
     ;;
+  dbbase)
+    db_env 500 PT0.1S
+    mark dbbase-start; cell baseline "DB worker batch 500 poll 100ms worker thread 2 (JVM 2 x 1) 알림 130건/s + 감사 100건/s(감사 소비 0건), 같은 스택 둘째 run"; mark dbbase-end
+    ;;
   kswitch)
     kafka_env "${2:?thread per JVM}"
     mark kswitch-start
@@ -113,6 +123,41 @@ case "${1:-}" in
       off) mark peak-off-start; PEAK_AUDIT=0 cell peak "Kafka consumer 3 JVM x thread 4 = 12 thread, 알림 130건/s + 감사 0건/s(감사 제외)"; mark peak-off-end ;;
       *) exit 2 ;;
     esac
+    ;;
+  kup)
+    kafka_env "${2:?thread per JVM}"
+    mark kup-start
+    bash load-tests/event-platform/run-gate.sh pre $TAG || exit $?
+    $S up $TAG "$COMMIT" || exit $?
+    python3 $C/harness.py $TAG seed 50000 || exit $?
+    app_ready
+    python3 $C/harness.py $TAG lag0 240
+    warm
+    python3 $C/harness.py $TAG lag0 120
+    mark kup-end
+    ;;
+  kdbswitch)
+    kafka_env 4
+    mark kdbswitch-start
+    $S compose $TAG up -d --no-build --force-recreate consumer-1 consumer-2 consumer-3 >/dev/null 2>&1
+    for _ in $(seq 1 90); do
+      [[ "$($S compose $TAG exec -T postgres-c psql -XAt -U atlas -d atlas -c "SELECT to_regclass('public.event_inbox') IS NOT NULL AND to_regclass('public.user_account') IS NOT NULL" 2>/dev/null)" == t ]] && break; sleep 2
+    done
+    $S compose $TAG exec -T postgres pg_dump -a -t user_account -U atlas atlas | $S compose $TAG exec -T postgres-c psql -XAt -q -U atlas -d atlas >/dev/null
+    $S compose $TAG exec -T postgres-c psql -XAt -U atlas -d atlas -c "SELECT 'consumer_db_user_account=' || count(*) FROM user_account"
+    sleep 20
+    python3 $C/harness.py $TAG lag0 120
+    warm
+    python3 $C/harness.py $TAG lag0 120
+    mark kdbswitch-end
+    ;;
+  dup)
+    kafka_env 4
+    mark dup-start; cell dup "Kafka consumer 3 JVM x thread 4, 알림 1,000건 처리 뒤 같은 record 2회 재발행, consumer DB=${EV_CONSUMER_DB_HOST:-postgres}"; mark dup-end
+    ;;
+  relaykill)
+    kafka_env 4
+    mark relaykill-start; PEAK_AUDIT=100 cell relaykill "Kafka consumer 3 JVM x thread 4, 알림 130건/s + 감사 100건/s 중 20초에 application(relay) kill -9, consumer DB=${EV_CONSUMER_DB_HOST:-postgres}"; $S compose $TAG up -d --no-build application >/dev/null 2>&1; app_ready; mark relaykill-end
     ;;
   down)
     mark down

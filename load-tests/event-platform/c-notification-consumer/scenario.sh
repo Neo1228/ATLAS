@@ -2,8 +2,9 @@
 # 시나리오 C(EXP-191) 한 run: 초기화, 부하, 장애 주입, drain 대기, 계수까지 하고 결과 JSON 한 줄을 stdout 으로 낸다.
 #
 #   scenario.sh <tag> <name> [인자]
-#   name: peak | burst | kill9 <consumer> | rebalance | broker | provider | dup | poison | saturate | baseline | dbsaturate
+#   name: peak | burst | kill9 <consumer> | relaykill | rebalance | broker | provider | dup | poison | saturate | baseline | dbsaturate
 #   dbsaturate: DB worker 경로(relay 끔, EV_DB_WORKER=true)의 처리율 μ. 알림 SAT_NOTIF(기본 600)건/s 를 SAT_SECS(기본 5)초 넣고 outbox 가 빌 때까지의 시간을 잰다(#1257).
+#   relaykill: peak 와 같은 부하 중 20초에 앱 JVM(relay 를 가진 application)을 kill -9. relay 의 at-least-once 재전송이 inbox 에서 걸러지는지 중복 메일로 센다(#1259).
 #   RUN_NOTE: 결과 JSON 의 config 필드에 그대로 적는다(예: consumer thread 수, worker batch 와 poll 간격).
 #
 # 스택은 stack.sh 로 미리 띄운다(README 주석: compose.c.yaml). EV_COMPOSE_FILES, EV_PROFILES 는 띄운 때와 같게 둔다.
@@ -35,7 +36,7 @@ NOTIF=200 AUDIT=300 SECS=60
 case "$name" in
   baseline) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;   # peak 와 같은 도착률(H9 는 같은 부하 대조)
   # peak: 도착률을 PEAK_NOTIF, PEAK_AUDIT, PEAK_SECS 로 바꾼다(#1255). saturate 로 잰 처리율 μ 의 0.5배(ρ >= 1 이면 0.7배로 낮춰 재실행)로 두어 ρ < 1 인 구간에서 재야 p99 가 run 길이(60초)의 인공물이 되지 않는다.
-  peak|rebalance) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;
+  peak|rebalance|relaykill) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;
   broker) SECS=120 ;;
   provider) NOTIF=100 AUDIT=0 SECS=90 ;;
   poison) NOTIF=100 AUDIT=100 SECS=30 ;;
@@ -92,6 +93,9 @@ load_pid=$!
 case "$name" in
   kill9)
     sleep 20; victim="$(container "${1:?consumer service}")"; event_ms="$(now_ms)"
+    docker kill -s KILL "$victim" >/dev/null ;;
+  relaykill)
+    sleep 20; victim="$(container application)"; event_ms="$(now_ms)"
     docker kill -s KILL "$victim" >/dev/null ;;
   rebalance)
     sleep 15; event_ms="$(now_ms)"; dc stop consumer-3 >/dev/null
