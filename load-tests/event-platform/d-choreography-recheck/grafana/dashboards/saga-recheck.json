@@ -114,7 +114,7 @@
   },
   {
    "type": "barchart",
-   "title": "시나리오별 120 s 뒤 비종료 saga(stuck, run 3개 합)",
+   "title": "시나리오별 120 s 뒤 비종료 saga(stuck, 적재된 run 전체 합)",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "saga-orch"
@@ -125,7 +125,7 @@
      "format": "table",
      "rawQuery": true,
      "editorMode": "code",
-     "rawSql": "SELECT scenario,\n       sum(stuck) FILTER (WHERE pattern='a') AS \"(a)\",\n       sum(stuck) FILTER (WHERE pattern='c') AS \"(c)\",\n       sum(stuck) FILTER (WHERE pattern='d') AS \"(d)\",\n       sum(stuck) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       sum(stuck) FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
+     "rawSql": "SELECT scenario,\n       sum(stuck) FILTER (WHERE pattern='a') AS \"(a)\",\n       sum(stuck) FILTER (WHERE pattern='c') AS \"(c)\",\n       sum(stuck) FILTER (WHERE pattern='d') AS \"(d)\",\n       sum(stuck) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       sum(stuck) FILTER (WHERE pattern='d0') AS \"(d0)\",\n       sum(stuck) FILTER (WHERE pattern='c2') AS \"(c2)\",\n       sum(stuck) FILTER (WHERE pattern='am') AS \"(am)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
      "datasource": {
       "type": "grafana-postgresql-datasource",
       "uid": "saga-orch"
@@ -167,7 +167,7 @@
   },
   {
    "type": "barchart",
-   "title": "시나리오별 중복 효과 초과 건수(run 3개 합)",
+   "title": "시나리오별 중복 효과 초과 건수(적재된 run 전체 합)",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "saga-orch"
@@ -178,7 +178,7 @@
      "format": "table",
      "rawQuery": true,
      "editorMode": "code",
-     "rawSql": "SELECT scenario,\n       (sum(dup_excess) FILTER (WHERE pattern='a'))::int AS \"(a)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c'))::int AS \"(c)\",\n       (sum(dup_excess) FILTER (WHERE pattern='d'))::int AS \"(d)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c0'))::int AS \"(c0)\",\n       (sum(dup_excess) FILTER (WHERE pattern='d0'))::int AS \"(d0)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
+     "rawSql": "SELECT scenario,\n       (sum(dup_excess) FILTER (WHERE pattern='a'))::int AS \"(a)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c'))::int AS \"(c)\",\n       (sum(dup_excess) FILTER (WHERE pattern='d'))::int AS \"(d)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c0'))::int AS \"(c0)\",\n       (sum(dup_excess) FILTER (WHERE pattern='d0'))::int AS \"(d0)\",\n       (sum(dup_excess) FILTER (WHERE pattern='c2'))::int AS \"(c2)\",\n       (sum(dup_excess) FILTER (WHERE pattern='am'))::int AS \"(am)\"\nFROM evidence_result WHERE true GROUP BY scenario ORDER BY scenario",
      "datasource": {
       "type": "grafana-postgresql-datasource",
       "uid": "saga-orch"
@@ -220,7 +220,7 @@
   },
   {
    "type": "barchart",
-   "title": "시나리오별 saga 지연 p95 (run 3개 중 최대, 초)",
+   "title": "시나리오별 saga 지연 p95 (적재된 run 전체 중 최대, 초)",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "saga-orch"
@@ -231,7 +231,7 @@
      "format": "table",
      "rawQuery": true,
      "editorMode": "code",
-     "rawSql": "SELECT scenario,\n       max(lat_p95) FILTER (WHERE pattern='a') AS \"(a)\",\n       max(lat_p95) FILTER (WHERE pattern='c') AS \"(c)\",\n       max(lat_p95) FILTER (WHERE pattern='d') AS \"(d)\",\n       max(lat_p95) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       max(lat_p95) FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE lat_p95 IS NOT NULL GROUP BY scenario ORDER BY scenario",
+     "rawSql": "SELECT scenario,\n       max(lat_p95) FILTER (WHERE pattern='a') AS \"(a)\",\n       max(lat_p95) FILTER (WHERE pattern='c') AS \"(c)\",\n       max(lat_p95) FILTER (WHERE pattern='d') AS \"(d)\",\n       max(lat_p95) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       max(lat_p95) FILTER (WHERE pattern='d0') AS \"(d0)\",\n       max(lat_p95) FILTER (WHERE pattern='c2') AS \"(c2)\",\n       max(lat_p95) FILTER (WHERE pattern='am') AS \"(am)\"\nFROM evidence_result WHERE lat_p95 IS NOT NULL GROUP BY scenario ORDER BY scenario",
      "datasource": {
       "type": "grafana-postgresql-datasource",
       "uid": "saga-orch"
@@ -273,7 +273,7 @@
   },
   {
    "type": "barchart",
-   "title": "주입 시각 이후 수렴 시간 T_conv p95 (run 3개 중 최대, 초)",
+   "title": "주입 시각 이후 수렴 시간 T_conv p95 (적재된 run 전체 중 최대, 초)",
    "datasource": {
     "type": "grafana-postgresql-datasource",
     "uid": "saga-orch"
@@ -284,7 +284,7 @@
      "format": "table",
      "rawQuery": true,
      "editorMode": "code",
-     "rawSql": "SELECT scenario,\n       max(conv_p95) FILTER (WHERE pattern='a') AS \"(a)\",\n       max(conv_p95) FILTER (WHERE pattern='c') AS \"(c)\",\n       max(conv_p95) FILTER (WHERE pattern='d') AS \"(d)\",\n       max(conv_p95) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       max(conv_p95) FILTER (WHERE pattern='d0') AS \"(d0)\"\nFROM evidence_result WHERE conv_p95 IS NOT NULL GROUP BY scenario ORDER BY scenario",
+     "rawSql": "SELECT scenario,\n       max(conv_p95) FILTER (WHERE pattern='a') AS \"(a)\",\n       max(conv_p95) FILTER (WHERE pattern='c') AS \"(c)\",\n       max(conv_p95) FILTER (WHERE pattern='d') AS \"(d)\",\n       max(conv_p95) FILTER (WHERE pattern='c0') AS \"(c0)\",\n       max(conv_p95) FILTER (WHERE pattern='d0') AS \"(d0)\",\n       max(conv_p95) FILTER (WHERE pattern='c2') AS \"(c2)\",\n       max(conv_p95) FILTER (WHERE pattern='am') AS \"(am)\"\nFROM evidence_result WHERE conv_p95 IS NOT NULL GROUP BY scenario ORDER BY scenario",
      "datasource": {
       "type": "grafana-postgresql-datasource",
       "uid": "saga-orch"
@@ -322,6 +322,165 @@
     "w": 24,
     "x": 0,
     "y": 50
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "패턴별 포화 처리율 μ (saga/s, sat run 값)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT pattern, round(avg(mu)::numeric, 1) AS \"μ saga/s\" FROM evidence_result WHERE scenario='sat' AND mu IS NOT NULL GROUP BY pattern ORDER BY pattern",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "axisLabel": "패턴별 포화 처리율 μ (saga/s, sat run 값)",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "pattern",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.8,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 7,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 60
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "같은 ρ=0.5 Poisson burst 지연 p95 (run 3개의 최소, 중앙값, 최대, 초)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT pattern, min(lat_p95) AS \"최소\", (percentile_cont(0.5) WITHIN GROUP (ORDER BY lat_p95))::numeric(10,3) AS \"중앙값\", max(lat_p95) AS \"최대\" FROM evidence_result WHERE scenario='rho' AND lat_p95 IS NOT NULL GROUP BY pattern ORDER BY pattern",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "axisLabel": "같은 ρ=0.5 Poisson burst 지연 p95 (run 3개의 최소, 중앙값, 최대, 초)",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "pattern",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.8,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 8,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 70
+   }
+  },
+  {
+   "type": "barchart",
+   "title": "X4, X5 T_conv p95 (a) 대 (am) (run 3개 중 최대, 초)",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "saga-orch"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT scenario, max(conv_p95) FILTER (WHERE pattern='a') AS \"(a) 분리 database\", max(conv_p95) FILTER (WHERE pattern='am') AS \"(am) 같은 database\" FROM evidence_result WHERE scenario IN ('X4','X5') AND conv_p95 IS NOT NULL GROUP BY scenario ORDER BY scenario",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "saga-orch"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "axisLabel": "X4, X5 T_conv p95 (a) 대 (am) (run 3개 중 최대, 초)",
+      "fillOpacity": 80
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "xField": "scenario",
+    "showValue": "always",
+    "orientation": "vertical",
+    "barWidth": 0.7,
+    "groupWidth": 0.8,
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "id": 9,
+   "gridPos": {
+    "h": 10,
+    "w": 24,
+    "x": 0,
+    "y": 80
    }
   }
  ]
