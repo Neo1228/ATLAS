@@ -203,7 +203,8 @@
 - n=3 표현 정정: 앞 절의 R2 인과 "n=3", R1 "영구 stuck 근거 0건", H2 "중복 0건"은 표본 한계 안의 관측으로 해석. 재측정 계획의 팔당 n은 4로 올림
 - 효과 크기가 작은 값(saga 1,123~1,142건 중 2~3건)은 검정력이 낮아 n 확대 외에 해소 수단 0건
 - 단측과 양측의 구분: 3 대 3 완전 분리의 Fisher 정확 검정은 단측 p=0.05, 양측 p=0.10(위 첫 항목과 같은 값). 방향을 사전에 정한 가설(예: key 고정이 중복을 줄임)만 단측을 쓰고 사전 등록에 방향이 없으면 양측으로 판정
-- 팔당 n과 검정력: 0.9 대 0 사건률 차이를 양측 0.05로 검출할 검정력은 팔당 n=4에서 0.66, n=6에서 0.89. n=4는 판정이 아닌 탐색 수준이고 n=6부터 판정 수준으로 취급. n 부족 셀은 판정 대신 상한 표기(0건/n의 95% 상한 3/n)
+- 팔당 n과 검정력: 0.9 대 0 사건률 차이를 양측 0.05로 검출할 검정력은 팔당 n=4에서 0.66, n=6에서 0.89. n=4는 탐색 수준, n=6부터 판정 수준으로 취급
+  - n 부족 셀: 판정 대신 상한 표기(0건/n의 95% 상한 3/n)
 - 외부 근거: Elastic, [Seven tips for better Elasticsearch benchmarks](https://www.elastic.co/blog/seven-tips-for-better-elasticsearch-benchmarks)(2026-12-13 열람) "you need to repeat the same experiment multiple times and conduct a statistical significance test."
 
 ### 도착 간격과 queueing 지연

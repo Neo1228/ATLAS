@@ -89,7 +89,7 @@
 | [Enterprise Integration Patterns, Process Manager](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html) | 사설(Hohpe, Woolf 저서의 패턴 사이트) | "Use a central processing unit, a Process Manager, to maintain the state of the sequence and determine the next processing step based on intermediate results." | 메시징 패턴의 표준 참고서, 영속 상태로 단계를 진행하는 구조의 일반명 |
 | [NServiceBus, Sagas](https://docs.particular.net/nservicebus/sagas/) | 공식(제품 문서) | "Design processes with multiple remote calls to use sagas." | 상용 메시징 프레임워크의 saga 정의, 영속 상태 기계에도 saga 명칭을 사용하는 용례 확인 |
 | [MassTransit, Saga](https://masstransit.io/documentation/patterns/saga) | 공식(제품 문서) | "MassTransit supports this with consumer sagas and saga state machines." | 오픈소스 프레임워크 문서, 같은 용례 확인 |
-| Garcia-Molina, Salem, "Sagas", SIGMOD 1987 | 학술 원전 | 본문 열람 0건(초록만 확인) | 정의 문장을 인용하지 않음 |
+| Garcia-Molina, Salem, "Sagas", SIGMOD 1987 | 학술 원전 | 본문 열람 0건(초록만 확인) | 정의 문장 인용 0건 |
 
 - 열람 방법: `fetch-doc.py`로 본문을 열어 위 문장을 확인(2026-12-13). Garcia-Molina, Salem 1987은 초록만 확인해 본문 인용 0건
 - 해석: 공식 3건과 사설 2건이 모두 "서비스별 DB 또는 여러 서비스에 걸친 일관성"을 saga 전제로 둠. 프레임워크 2건은 영속 상태 기계에도 saga 명칭을 쓰므로 업계 용례는 혼재하며 정확한 일반명은 Process Manager

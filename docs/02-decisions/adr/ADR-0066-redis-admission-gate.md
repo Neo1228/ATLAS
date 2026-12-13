@@ -167,7 +167,9 @@
   - EXP-145(#803, 팔당 1회): 완료 precheck 1,563.6/s, redis 1,890.5/s지만 같은 팔 두 번의 차이가 10.2%라 팔 간 차이 해석 불가
   - 결론: 이 ADR이 지지하는 것은 "거절 요청을 앞단에서 막으면 주문 DB tx가 5.770에서 0.034로 준다"까지이며 Redis가 precheck보다 낫다는 주장 아님. 옵트인 유지의 근거
 - Redis는 정본이 아니고 location 조건부 UPDATE가 최종 판정이므로 오버셀 0은 Redis 데이터 손실과 무관하게 유지. 그러나 Redis 쪽 오차는 오거절(재고가 있는데 gate가 거절)이나 불필요한 통과로만 나타남
-- Redis 복제 일관성의 공식 한계: Redis Sentinel 공식 문서 "Sentinel + Redis distributed system does not guarantee that acknowledged writes are retained during failures, since Redis uses asynchronous replication."([Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/), 2026-12-13 열람). failover 뒤 gate 수량이 되돌아갈 수 있음. TTL 5초 재충전이 한계를 줄이나 제거하지 않음
+- Redis 복제 일관성의 공식 한계: Redis Sentinel 공식 문서 "Sentinel + Redis distributed system does not guarantee that acknowledged writes are retained during failures, since Redis uses asynchronous replication."([Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/), 2026-12-13 열람)
+  - 영향: failover 뒤 gate 수량이 되돌아갈 수 있는 구간 존재
+  - TTL 5초 재충전: 구간을 줄이나 제거 0건
 - fail-closed 기본값의 가용성 리스크: Redis 오류 시 503을 반환하므로 정본이 아닌 Redis가 주문 가용성의 의존성이 됨. 정본 경로(location PostgreSQL)는 살아 있어도 gate 장애가 곧 주문 거절
   - EXP-163(ADR-0144): failover 구간 fail-closed 443건, 명시적 fail-open 442건
   - Sentinel 도입은 이 의존성을 없애지 않고 교체 시간을 줄일 뿐
