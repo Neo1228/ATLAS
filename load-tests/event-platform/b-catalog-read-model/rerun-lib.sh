@@ -249,8 +249,8 @@ replay() {
   done
   echo "REPLAY_FILL rows=$n relay_s=$(python3 -c "print(round(($(now_ms)-$tf)/1000,1))") topic_messages=$(topic_total)"
   : > "$EVB_OUT/replay.tsv"
-  replay_one b "$grp" "$n" || return 1
-  replay_one c "$grp" "$n" || return 1
+  local c
+  for c in ${EVB_REPLAY_CANDS:-b c}; do replay_one "$c" "$grp" "$n" || return 1; done   # EVB_REPLAY_CANDS=c 로 후보 C 만(#1257)
 }
 
 # replay_one <b|c> <group-suffix> <target_rows>: 한 후보의 replay. 저장소만 올려 비우고, indexer 를 새 group 으로 띄워 센다.
