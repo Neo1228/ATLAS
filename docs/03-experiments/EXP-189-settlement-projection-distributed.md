@@ -604,6 +604,78 @@
 - Kafka UI: 이 창 종료 때 `atlas-settlement-projection`의 멤버 12, total lag 0, STABLE이 1차 캡처와 바이트 동일한 화면이라 1차 이미지를 그대로 인용
 - 원자료: `~/atlas-eva-out/e2e-1255env-r2b`(저장소 밖)
 
+## 재이행 3차 사전 등록 (#1259, 측정 전)
+
+이슈 [#1259](https://github.com/Neo1228/ATLAS/issues/1259)의 시나리오 A 항목. 아래 판정 규칙은 첫 측정 run 전에 고정하고, 앞 절의 값과 합산하지 않는다
+
+### 질문과 배경
+
+- 질문 1: 트리거 켜짐의 WAL 2.87배(capture 트랜잭션 1건당 3,048 B → 8,747 B) 중 full-page image(FPI, 체크포인트 뒤 페이지 첫 수정 때 8 KB 전체를 WAL에 쓰는 기록)의 비중은 얼마인가
+  - 기존 측정(`cause.sh`)의 한계: 트리거 켜짐 run을 먼저, 꺼짐 run을 나중에 같은 DB에서 CHECKPOINT 없이 이어 잰 방식. 먼저 돈 쪽만 체크포인트 직후의 첫 수정 FPI를 치렀을 가능성이 있어 2.87배가 체크포인트 조건에 오염됐는지 분리 불가
+- 질문 2: 항목 1,000만 행, 조회 200건/s(ADR-0167 가정 200만 행, 50건/s의 5배와 4배)에서 H1(조회 k6 p95 20 ms 이하), H2(lag p99 5 s 이하)가 유지되는가
+  - ADR-0167 재검토 조건이 "가정을 넘는 부하에서 재측정"이라 이 질문이 그 조건의 이행
+
+### 외부 근거(열람해 확인한 문장만 수록)
+
+| 출처 | 유형 | 신뢰 근거 | 확인한 문장(원문) |
+|---|---|---|---|
+| [PostgreSQL 18 문서, WAL 설정 `full_page_writes`](https://www.postgresql.org/docs/18/runtime-config-wal.html) | 공식 | 프로젝트 1차 문서 | "writes the entire content of each disk page to WAL during the first modification of that page after a checkpoint", "one way to reduce the cost of full-page writes is to increase the checkpoint interval parameters" |
+| [PostgreSQL 18 문서, `wal_compression`](https://www.postgresql.org/docs/18/runtime-config-wal.html) | 공식 | 같은 문서 | 기본값 `off`(FPI를 압축하지 않는 상태가 이 측정의 구성) |
+| [PostgreSQL 18 문서, WAL 구성](https://www.postgresql.org/docs/18/wal-configuration.html) | 공식 | 프로젝트 1차 문서 | "a smaller checkpoint interval increases the volume of output to the WAL", "the first modification of a data page after each checkpoint results in logging the entire page content" |
+| [PostgreSQL 18 문서, `pg_stat_wal`](https://www.postgresql.org/docs/18/monitoring-stats.html) | 공식 | 같은 문서 | `wal_records`, `wal_fpi`("Total number of WAL full page images generated"), `wal_bytes`("Total amount of WAL generated in bytes") |
+| [PostgreSQL 18 문서, `pg_walinspect`](https://www.postgresql.org/docs/18/pgwalinspect.html) | 공식 | 같은 문서 | `pg_get_wal_stats`가 `fpi_size`, `combined_size`를 구간 LSN 범위로 반환 |
+| [EDB 블로그, Tomas Vondra, On the impact of full-page writes(2016)](https://www.enterprisedb.com/blog/impact-full-page-writes) | 사설 | PostgreSQL 전문 업체 EDB 엔지니어의 글, 벤치 구성과 그래프 공개. 2016년 글이라 PostgreSQL 9.x 기준이고 18에서 수치 재현 확인 0건 | "For most workloads, most full-page writes happen right after a checkpoint, and then disappear until the next checkpoint", "As only the first modification to a page triggers the full-page write, only a tiny fraction of the WAL records are FPIs"(순차 키 대비 UUID 키 인덱스의 WAL 약 2 GB 대 40 GB 이상) |
+| [EDB 블로그, Basics of Tuning Checkpoints](https://www.enterprisedb.com/blog/basics-tuning-checkpoints) | 사설 | 같은 저자 | "full-page writes may be a major source of WAL write amplification" |
+| [pganalyze, 5mins of Postgres E10](http://pganalyze.com/blog/5mins-postgres-max-wal-size-full-page-writes-uuid-bigint) | 사설 | PostgreSQL 모니터링 업체, 위 EDB 글의 해설(2차 자료) | "typically there's a short burst of full-page writes right after a checkpoint" |
+
+- 이 근거가 설계에 주는 것: FPI 비중은 "체크포인트 직후 구간"과 "그 뒤 구간"에서 다르게 나오므로 구간을 나눠 잼. 인덱스 키가 순차인지 무작위인지가 FPI 양을 좌우하므로 outbox 인덱스(`ledger_entry_id` UUIDv7, `(tx_id, event_seq)`)는 순차 삽입이라 FPI 증가가 작을 것이라는 예측이 근거에서 나옴. 예측이므로 측정 결과로 확인
+
+### 측정 설계
+
+- 환경: 비교 하네스 컨테이너(PostgreSQL 18.6, `--cpus 4 --memory 6g`, `shared_buffers=2GB`, `checkpoint_timeout=30min`, `max_wal_size=8GB`, `full_page_writes=on`, `wal_compression=off`)와 항목 200만 행 템플릿(기존 2.87배와 같은 데이터)
+- run 하나: 템플릿 복사로 새 DB → 암 설정(a0 = 트리거 꺼짐, a3 = 켜짐) → `VACUUM (ANALYZE)` → 게이트(`run-gate.sh start`) → `CHECKPOINT` → 구간 3개(s1, s2, s3) 연속, 구간 하나 = `write.sql` 3,000건(client 1, 속도 제한 없음, 100건/s로 30초와 같은 트랜잭션 수)
+  - 구간 전후로 `pg_stat_wal`의 `wal_records`, `wal_fpi`, `wal_bytes`와 `pg_current_wal_flush_lsn()` 기록, `pg_walinspect`의 `fpi_size` 합으로 FPI 바이트 교차 확인
+  - s1 = 체크포인트 직후 3,000건(FPI 최대), s3 = 6,000건 뒤(FPI 감소 구간)
+- 반복: 암마다 n = 3, 순서는 a0 a3 a3 a0 a0 a3(교차), 게이트 DIRTY는 폐기 후 재시도(최대 3회)
+- 단위: capture 트랜잭션 1건당 바이트 = 구간 증가량 ÷ 3,000. FPI 바이트는 `fpi_size`(교차로 `wal_fpi` × 8,192가 상한)
+
+### 가설과 판정 규칙(측정 전 고정)
+
+| ID | 가설 | 판정 규칙 |
+|---|---|---|
+| F1 | 같은 체크포인트 조건의 s1에서 트리거 켜짐 대 꺼짐의 `wal_bytes` 비 중앙값이 2.0 이상(2.87배가 재현) | 비 중앙값 < 2.0이면 반증, 2.87배는 체크포인트 조건 오염 또는 구성 차이로 기록 |
+| F2 | 증가분 `wal_bytes(켜짐) − wal_bytes(꺼짐)` 중 FPI 증가분 `fpi_size(켜짐) − fpi_size(꺼짐)`의 비중이 s1에서 0.5 이상(FPI 주도) | 비중 < 0.5이면 트리거 자체 레코드가 주도, FPI 주도 아님 |
+| F3 | s3의 FPI 비중이 s1보다 0.2 이상 낮은 값(체크포인트 간격 의존) | 차이 < 0.2이면 체크포인트 간격 무관 |
+
+- 값은 run 3개 중앙값과 범위를 같이 표기. 켜짐 3개와 꺼짐 3개가 완전히 분리되면 Fisher 정확 검정 양측 p = 0.10(단측 0.05)이라 방향만 판정하고 유의성 주장 0건. 완전 분리가 아니면 "분리 불가"로 표기하고 판정 대신 범위만 기록
+- 결과가 ADR-0167에 주는 효과: F1~F3의 어느 결과든 D-221 판정 입력(H1, H2, H4b)이 아니라 재검토 조건의 WAL 수치 표기만 바꿈(2.87배를 조건부 값으로 한정하거나 확정). D-221 변경 규칙은 아래 H1', H2'
+
+### 가정 초과 부하 재검증(H1', H2')
+
+- 구성: A-1과 같은 스택(투영 JVM 2대, Kafka 3 broker, 원본·투영 PostgreSQL 각 1536m, cpuset 분리, 이미지 커밋 `b8e6fcf9`), 항목 1,000만 행(`JOURNALS=2500000`, 분개 250만 × 항목 4), 분개 100건/s는 유지, 조회 200건/s(잔액 50% + 30일 합계 50%)
+- 규칙 밖 판단 1건: 시드(원본 적재, 투영 backfill)가 스택 기동 후 20분 안에 끝나지 않으면 `JOURNALS=1250000`(500만 행)으로 줄여 다시 시작하고 이유와 걸린 시간을 기록. 줄이면 H1', H2'의 판정 범위도 500만 행으로 한정하고 ADR-0167의 재검토 조건에는 1,000만 행을 남김
+- run: 부하 워밍업(`e2e.sh warmup`, 조회 200건/s) 뒤 steady 120초 × 3(최대 5회 시도), 게이트(`run-gate.sh`) CLEAN만 채택, 매 run `verify`
+- 판정 값(A-1과 동일 정의): H1' = k6 p95(잔액, 30일 합계 각각), H2' = `atlas_settlement_projection_lag_seconds` histogram p99(run 창 앞 15초 제외, 두 JVM 합산)
+- 판정 규칙
+  - CLEAN steady 3개 이상에서 어느 run이든 H1' k6 p95 > 20 ms 또는 H2' lag p99 > 5 s이면 반증, ADR-0167과 D-221을 `✗`로 환원(D-221의 "가정 규모를 넘는 부하에서 반증되면 ✗로 환원")
+  - CLEAN steady가 3개 미만이면 판정 대신 확보 개수와 0건/n 95% 상한(3/n)을 표기하고 D-221 변경 0건
+  - 전부 성립하면 `✓ 결정(가정)` 유지, 재검토 조건을 "항목 1,000만 행과 조회 200건/s를 넘는 부하(또는 운영 관측 규모)"로 갱신
+  - 정합성 불변식(`differing_lines` 0, `drift_rows` 0)은 어느 run에서든 위반이면 규칙과 무관하게 반증
+- 도착률 미달: k6 `dropped_iterations`가 요청 수의 0.1%를 넘는 run은 "도착률 미달(포화)"로 표기하고 그 사실을 한계로 기록, p95 판정은 그대로 적용(미달 run의 p95를 제외하지 않음)
+- 워밍업 UNSTABLE 이후 분기(A-1에서 규칙 밖 판단이었던 것을 이번에는 사전 등록): 윈도 p95가 20 ms의 절반(10 ms) 이하이면 steady 진행, 초과이면 윈도를 최대 8개까지 늘려 재시도하고 그래도 10 ms 초과이면 steady 진행하되 UNSTABLE 표기
+- 통계 한계: n = 3은 "문제 0건"의 확률 상한 63.2%까지 양립(1 − 0.05^(1/3))
+
+### 창 계획
+
+| 순서 | 내용 | 예상(분) | 근거 |
+|---|---|---:|---|
+| 1 | 비교 컨테이너 기동, 마이그레이션, 시드 200만 행 | 2 | 이전 `cmp3` 기동 로그 34초 |
+| 2 | FPI 분리 run 6개 | 6 | run당 DB 복사, VACUUM, 구간 3개 약 1분(가정) |
+| 3 | 스택 기동, 시드 1,000만 행(원본 적재와 투영 backfill), 워밍업 | 18 | 200만 행 적재 34초에서 5배 외삽(가정), 투영 COPY와 인덱스는 외삽 불확실 |
+| 4 | steady 3개와 verify | 10 | 120초 × 3 + 게이트와 drain |
+| 5 | GUI 캡처와 스택 down | 5 | |
+| 합계 | | 41 | 이슈 계획 35분보다 6분 길며 시드 크기 때문, 잠금은 55분으로 한 번에 취득 |
+
 ## 검증 상태
 
 - 정합성 불변식: 실스택 10회 검증(판매자 1,000명 원본 대 투영 `diff`, drift 표, 이벤트 없는 항목 대조) 전부 차이 0
