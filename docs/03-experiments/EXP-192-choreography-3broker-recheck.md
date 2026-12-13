@@ -1,7 +1,7 @@
 # EXP-192: choreography 3 broker 재측정
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 100/s 12 s, burst 300/s 60 s`, VU `서비스 컨테이너 role당 2 instance, consumer thread 6`, S/P `S2/P2`
-- 상태: ✓ 결정(가정): 단계 1의 20 run, GUI 증거 창의 9 run, C1 재판정, clean 창 재측정 32 run(#1255)으로 ADR-0163 결정 4 유지. 재측정 후 실행 0건 셀은 `범위 밖 결정(재측정 후)` 표에 재검토 조건 기록
+- 상태: ✓ 결정(가정): 단계 1의 20 run, GUI 증거 창의 9 run, C1 재판정, clean 창 재측정 32 run(#1255), 교정 환경 재이행 18 run(#1255)으로 ADR-0163 결정 4 유지(재이행에서 (c)가 burst 지연 셀의 규칙 7(나)를 충족해 개정 후보로 올림, 변경 보류 사유는 재이행 결과 절). 재측정 후 실행 0건 셀은 `범위 밖 결정(재측정 후)` 표에 재검토 조건 기록
 - 날짜: 2026-12-11
 - 관련:
   - [#1253](https://github.com/Neo1228/ATLAS/issues/1253), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
@@ -467,14 +467,109 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 - 생략(범위 밖 결정): (c)(c0) X7r(key 무관 판정 R3는 앞 절에서 1,129 대 1,138로 차이 0.8%), X6, (c) X3, X8b, X11 반복, (c0)(d0) base와 X7. 재검토 조건은 (d)(d0) X7r 결과가 앞 절과 반대로 나올 때 (c)(c0) X7r, burst 재측정에서 (c) 결과가 뒤집힐 때 (c) 반복 셀, R4 판정이 필요해질 때 base와 X7
 - 검증: `docker compose config -q`로 D 스택 구문 통과(evidence profile 포함, 실행 0건), `run.py` 컴파일과 게이트 스크립트 스텁 시험 통과, 스택 기동과 측정 run 0건, 위 소요 시간은 재측정 32 run의 결과 JSON 시각에서 환산한 예상값
 
+## 재이행 결과(교정된 환경)
+
+[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 재이행. 앞 절들의 값과 판정은 그대로 두고 이 절에 추가. 위 "측정 환경 교정"과 "재측정 계획"의 환경(cpuset 분리, 메모리 한도, Kafka 힙 512 MiB, 부하 워밍업, 새 시작 게이트)에서 측정, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1255-env`
+
+### 창과 실행
+
+- 잠금 tag `d192` 한 번 획득(07:00~07:43 KST, 43분, 신청 70분)에 창 D-1, D-2, D-3, 조건부 D-4를 이어서 실행. 창 사이에 스택을 `down`하고 다시 `up`한 것은 D-2와 D-3 사이 1회(D-3의 배치 변수), D-4는 D-1의 burst (c)(d) stuck 0 조건이 충족되어 D-1 스택에서 바로 실행
+- 실행 18 run(계획 D-1 6 + D-2 4 + D-3 4 + D-4 4 = 18 중 18), 전부 게이트 CLEAN(guard 0, 스택 유휴 CPU 합 VM CPU의 25% 미만), 폐기 0건, DIRTY 재시도 0건
+- 증거용 별도 run 1건(`9101-d-burst-1`, 결과 디렉터리 `results-1255-env-evrun`, Kafka UI 캡처용 `--keep-topics`)은 판정에 쓰지 않음, stuck 0
+- THROTTLED 표기 run 0건: `run-gate.sh end`는 전 run `THROTTLE_OK nr_throttled=0 nr_periods=0`. SUT가 CFS quota 없이 cpuset만 쓰므로 `nr_periods`가 0이고 throttle 비율은 정의상 0(quota 효과 부재의 확인이며 CPU 포화 부재의 근거는 아님)
+- 호스트 load1(run 시작, 결과 JSON의 `pre`, 기록만): 6.51~10.08. 18 run 중 11 run이 8 이상이고 VM load1은 2.48~11.20. 이슈 #1255 본문의 "시작 load1 8 미만" 기준이 아니라 README 시작 게이트(스택 기동 전 호스트 기준선 8 미만 + guard + 유휴 CPU 25% 미만)를 적용했기 때문이며, 호스트 load1에는 직전 run의 자기 스택 부하가 포함. 이 11 run을 별도 표기로 구분하지 않고 값만 기록
+- 부하 워밍업(`run.py warmup`): 1회차 스택 4 윈도에서 STABLE(윈도 2~4의 지연 p95 1.944, 1.878, 1.943 s, 범위 0.035), 2회차 스택(D-3) 5 윈도(4 윈도째 범위 0.202, 기울기 0.101로 UNSTABLE, 5 윈도째 STABLE, 범위 0.008). 첫 윈도 p95 5.9 s는 폐기 윈도. 이 창의 A/A 노이즈 하한은 0.008~0.035. 윈도당 약 35 s
+
+### 첫 기동 확인과 하네스 수정
+
+- 분리 구성의 동작 확인(D-1 초반): `docker inspect`로 `svc-client` cpuset 8-9와 SUT 17개 컨테이너(broker 3, PostgreSQL 5, 서비스 9) cpuset 0-7, 전 컨테이너 `CpuQuota=0`, 메모리 한도 `svc-orch` 512m, 단계 서비스 384m, `svc-client` 384m, broker 960m 확인. `svc-orch`의 PID 1 `entry.py`는 `ROLES=orch`만, `svc-client`는 `ROLES=client`만 실행하고 `run.py warmup`과 18 run 전부 완주(오류와 재시작 0건)
+- 하네스 수정: 0건. `run.py warmup`, cpuset 분리, `svc-client` 분리, `run-gate.sh start/end`에서 결함이 나오지 않아 코드 변경 0건
+- 관찰: 이 구성에서 kafka-1~3의 유휴 샘플 CPU가 run 직전 100% 안팎으로 보이는 구간이 있었고(`run-gate.sh start` 로그의 `top:` 줄) 기준 25%를 넘어 재샘플 대기 18~30 s가 발생한 판정 run 4건(2001, 4001, 4002, 4003)과 워밍업 1 윈도. 대기 안에 CLEAN이 되어 폐기 0건
+
+### 셀별 집계(유효 18 run)
+
+| 패턴 | 시나리오 | run | stuck(run별) | 중복 효과 saga(run별) | 불일치 | `comp_bad` | 재고 누수 | 지연 p95 s(run별) | `T_conv` p95 s |
+|---|---|---:|---|---|---:|---:|---|---|---|
+| (a) | burst | 1 | 0 | 0 | 0 | 0 | 0 | 96.7 | - |
+| (c) | burst | 3 | 0/0/0 | 0/0/0 | 0 | 0 | 0/0/0 | 18.3/18.8/19.6 | - |
+| (d) | burst | 3 | 0/0/0 | 0/0/0 | 0 | 0 | 0/0/0 | 61.4/72.0/59.2 | - |
+| (d) | X3 | 3 | 0/0/0 | 0/0/0 | 0 | 0 | 0/0/0 | 10.3/10.5/10.3 | 12.2/12.3/12.1 |
+| (d) | X7r | 4 | 0/0/0/0 | 0/0/0/0 | 0 | 0 | 0/0/0/0 | 4.2/5.0/2.5/2.8 | - |
+| (d0) | X7r | 4 | 0/0/0/0 | 2/2/0/1 | 0 | 0 | 0/0/0/0 | 4.2/4.4/4.2/2.0 | - |
+
+- 시나리오 순서: 창별 `seed 192`(D-1), `192`(D-2), `193`(D-3), `194`(D-4)의 무작위 순서. 배치(창)별 (d0) X7r 중복 saga: D-2 2/2, D-3 0/1
+- burst 부하 18,000 saga 중 `COMPLETED` 수: (a) 17,119, (c) 17,049/17,089/17,083, (d) 17,076/17,095/17,065(나머지는 거절률 5%의 `COMPENSATED`)
+- `drain_s`: burst와 X3 전 run에서 수렴 대기 안에 비종료 0 도달이라 기록 대상 0건
+- 중복 효과는 전부 `notify`의 초과 실행(d0의 초과 합 5건)
+- 앞 절(한도 0건)과의 비교: burst stuck (c) 583/7,015/0 → 0/0/0, (d) 17,070/0 → 0/0/0, 지연 p95 (a) 104.1~131.0 → 96.7 s, (c) 165.9~202.0 → 18.3~19.6 s, (d) 174.3~231.0 → 59.2~72.0 s. (d0) X7r 중복 3/2/3 → 2/2/0/1(합 8 → 5, run당 평균 2.7 → 1.25)
+- 달라진 이유: 확정 불가. 환경 교정 항목(cpuset 분리와 quota 제거, 메모리 한도, Kafka 힙 512 MiB, 부하 생성기 분리, 워밍업)을 한 번에 바꿨고 항목별 분리 실험 0건이라 어느 항목의 효과인지 구분 불가. burst의 stuck이 한도 0건의 포화에 의존했다는 앞 절의 추정과 같은 방향이나 이 run들로 그 추정을 검정한 것은 아님
+
+### 재이행 가설 판정(사전 등록 규칙 그대로)
+
+| ID | 판정 | 근거(건수) |
+|---|---|---|
+| R1 (d) X3 stuck 520은 부하 포화 | ✓ 결정(가정): 영구 stuck 근거 0건, 재현 0건 | (d) X3 3 run(계획 6 중 3) 모두 stuck 0, `drain_s` 대상 0건. 사건률 95% 상한 63.2%(3/n)와 양립. 규칙 밖 판단: 이전 3 run(한도 0건 환경)과 합산하지 않음, 합 6 run은 별개 환경 |
+| R2 (d)에서 key=orderId가 중복의 원인 | ✓ 인과 성립(규칙 문구 기준, 통계 근거 약함) | 재정의 기준 "(d0) 4 run 중 2 이상, (d) 4 run 모두 0": (d0) 중복 run 3/4(2, 2, 0, 1건), (d) 0/4. Fisher 정확 검정 단측 p=0.071, 양측 p=0.143(3 대 0 분리, 4 대 4 완전 분리가 아님)이라 유의수준 0.05 미달. 앞 절 3 대 3(3/2/3건)보다 효과가 작고 창 사이 편차 존재(D-2 2/2, D-3 0/1). 규칙 밖 판단: 규칙은 성립이나 인과의 통계적 확정은 아님 |
+| R6 burst 300/s 60 s | ✓ (c), (d), (a) | (a) 1 run stuck 0, (c) 3 run, (d) 3 run 모두 수렴 대기 180 s 안에 stuck 0. 사건률 95% 상한: (c), (d) 각각 0/3이라 63.2%, (a) 0/1이라 95%와 양립. 앞 절의 stuck 583/7,015/17,070은 이 환경에서 재현 0건 |
+| R7 ADR-0163 결정 4 유지 | ✓ 유지(규칙 밖 판단 병기) | (가) (a) 위반 0건이라 불성립. (나) burst 셀에서 (c) 지연 p95 18.3~19.6 s는 (a) 96.7 s보다 80~81% 짧고 위반 0이라 **성립**, (d) 59.2~72.0 s는 26~39% 짧아 불성립. (다) fanout 1이라 불성립. 규칙 7은 하나라도 성립하면 개정 후보 상향이므로 (c)를 개정 후보로 상향. 규칙 밖 판단: (나)는 burst 한 셀에서만 성립했고 (a) burst가 n=1, (c)의 X6와 X7r `notify` 중복 1,128~1,145건(앞 절, 이 환경에서 재측정 0건)이 남아 결정 4 변경은 보류 |
+
+- R3, R4, R5: 이 재이행에서 실행 0건(범위 밖 결정, 앞 절 판정 유지)
+- 판정 변화: ADR-0163 결정 4는 변경 0건. ADR-0170의 burst 근거와 (c)(d) 재검토 트리거 수치, D-224 행을 수정
+
+### GUI 증거(재이행 run)
+
+Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널과 Kafka UI. 막대 패널이라 시간 축 0개이고 입력은 `evidence_result` 표에 적재한 결과 JSON. 패널 제목의 "run 3개"는 적재된 run 전체(셀당 n은 위 표)이고 "120 s"는 burst에서는 180 s
+
+![Grafana stuck 재이행](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d1-stuck.png)
+
+시나리오별 stuck: burst (a), (c), (d)와 X3 (d), X7r (d), (d0) 모두 0
+
+sha256 `93fae18018a6c339933cb18dc689d3d632ea78a36bffd3390a353cce4b977ab2`
+
+![Grafana 지연 재이행](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d1-latency-p95.png)
+
+시나리오별 saga 지연 p95 최대: burst에서 (a)가 가장 길고(약 97 s), (c) 약 20 s, (d) 약 72 s. 이 패널은 D-3 종료 뒤 적재 시점의 18 run 기준과 D-2 종료 뒤 적재(14 run)가 같은 그림이라 한 장만 실음
+
+sha256 `4a6828a378519b369907e7062bb3f8ceebc308c684008c3c9d86a1a090199c27`
+
+![Grafana 중복 효과 D-2](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d2-duplicate-effects.png)
+
+D-2 종료 시점 X7r 중복 초과 건수: (d0) 4(2 run 합), (d) 0
+
+sha256 `3824956cb2cad1043ceb9c75794bbc19fd63e8e02b79afcd54690e955a2ee7fd`
+
+![Grafana 중복 효과 D-3](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d3-duplicate-effects.png)
+
+D-3 종료 시점(D-2와 D-3 누적) X7r 중복 초과 건수: (d0) 5(4 run 합), (d) 0(4 run 합)
+
+sha256 `afa6a3a0a3e290bf7ecdb242119e5f449c25ef022284ea527f0159928df83548`
+
+![Kafka UI consumer group](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d1-kafkaui-groups.png)
+
+증거 run(`r9101`, (d) burst 진행 중 캡처): 서비스 role별 consumer group의 Members 6(2 컨테이너 × thread 3), orchestrator group Members 3, Consumer Lag은 orch 5,618, payment 405, location 161, ledger 2, notify 1이고 상태 STABLE. 이전 run `r4004`의 group은 EMPTY
+
+sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
+
+- `T_conv` p95 패널은 `evidence-check.py`가 플롯 좌우 빈 구간(데이터가 (d) X3 한 칸뿐)으로 거부해 게재 0건. 값은 위 표의 (d) X3 `T_conv` p95 12.1~12.3 s. 재캡처는 스택 종료 뒤라 실행 0건
+- Jaeger, flamegraph 미사용: 질문이 건수 비교이고 trace 단위 질문은 앞 절 화면이 담당
+
+### 범위 밖 결정(재이행 후)
+
+| 셀 | run 수 | 이유 | 재검토 조건 |
+|---|---:|---|---|
+| (c)(c0) X7r, X6, (c) X3·X8b·X11, base, X7 | 0 | 재이행 계획의 생략 항목. 이 환경에서 (c)의 `notify` 중복(X6, X7r 1,128~1,145건)은 재측정 0건 | (c)를 도입 후보로 다시 올릴 때 선행, 규칙 7(나)의 (c) burst 셀 성립이 근거가 되면 즉시 |
+| (d) X3 계획 6 중 | 3 | 예산 안 3 run만 계획(D-1 명세) | R1을 n=6으로 올릴 때 |
+| (a) burst n=1 | 1 / 3 | D-1 명세가 (a)를 1 run으로 한정 | (c) 도입 재검토 때 (a) burst n=3 |
+| (d0) X7r 중복의 인과 확정 | 4 대 4 | Fisher 양측 p=0.143으로 0.05 미달 | (d0) 팔 n 확대(양측 0.05 이하는 4 대 4 완전 분리) 또는 창 편차 원인 분리 |
+
 ## 검증 상태
 
-- 실행 run: 단계 1 유효 20 run(계획 54, 오염 20/20), 증거 창 추가 9 run, 재측정 유효 32 run(계획 51, 시작 VM load1 7.76 이하, 호스트 load1 7.996 이하), 게이트 초과로 시작하지 않은 시도 43건
-- 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 재측정에서 R1~R7을 사전 등록 규칙대로 판정하고 규칙 밖 판단 2건을 표기
-- 실행 0건: 계획 51건 중 20건(base 4셀 12건, (c0) X7 2건, (d0) X7 1건, (d) X6 1건, (d) X3 3건, (d) burst 1건). 재검토 조건은 `범위 밖 결정(재측정 후)` 표
-- C1: `coupling-audit.py fk|tx-static|cadence` 재실행 완료, `trace`(PayPal Sandbox e2e)는 실행 0건이라 EXP-183 수집값 인용
-- 하네스(`saga.py`, `d-choreography-recheck/`)는 단일 instance 동작이 EXP-183과 같도록 환경 변수 기본값 유지, EXP-183 재현 run 0건, 재측정에서 `--strict-gate` 플래그 1개 추가(측정 로직 변경 0건)
-- GUI 증거: 단계 1 창 Jaeger 3, Kafka UI 2, Grafana 4(`publish.sh 1254`), 재측정 Grafana 3(`publish.sh 1256`)을 `evidence-check.py` 통과 후 직접 열어 확인
+- 실행 run: 단계 1 유효 20 run(계획 54, 오염 20/20), 증거 창 추가 9 run, 재측정 유효 32 run(계획 51), 교정 환경 재이행 18 run(계획 18, 전부 게이트 CLEAN, 폐기 0건) 외 증거용 1 run(판정 제외)
+- 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 재이행에서 burst stuck은 (c) 3 run, (d) 3 run, (a) 1 run 모두 0건이고 사건률 95% 상한은 (c), (d) 각각 63.2%와 양립. (d0) X7r 중복 3/4 run, (d) 0/4 run(Fisher 양측 p=0.143)
+- 하네스: 재이행 중 코드 수정 0건. cpuset 분리와 `svc-client` 분리, 부하 워밍업, 시작 게이트, throttle 기록을 이 창에서 처음 실행해 확인(throttle은 quota 부재라 `nr_periods` 0)
+- 실행 0건: (c)(c0) X7r·X6, (c) X3·X8b·X11, base, X7, (d) X3 계획 6 중 3, (a) burst n=3 중 2. 재검토 조건은 `범위 밖 결정(재이행 후)` 표
+- 한계: 환경 교정 항목을 한 번에 바꿔 항목별 효과 분리 0건, 호스트 load1은 18 run 중 11 run이 시작 때 8 이상(기록만), `T_conv` p95 Grafana 패널은 증거 검사 거부로 실행 0건
+- C1과 GUI 증거: C1은 `coupling-audit.py` 결과를 앞 절에서 인용, 재이행 GUI 증거는 Grafana 4장과 Kafka UI 1장(`publish.sh 1256`)을 `evidence-check.py` 통과 후 직접 열어 확인
 
 ## 참고 자료
 
