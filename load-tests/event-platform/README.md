@@ -342,6 +342,24 @@ stack_down
 - 소요 51분: 재개와 워밍업 6, C100 후보 B 3 run 6 + 전환 6, C100 후보 A 3 run 6 + 전환 3, burst 3 × 5 + 전환 6, 캡처 3
 - 산출물 캡처 4장(`b2-*`): `b2-burst-search-p95.png`(panel 1), `b2-burst-lag-p99.png`(panel 3), `b2-burst-outbox.png`(panel 5), `b2-kafkaui-groups.png`(`http://127.0.0.1:28080/ui/clusters/ev/consumer-groups`). 범위는 `marks.tsv`의 `burst-C-start`부터 `burst-A-end`까지
 
+### B-3: 공정 대안 비교(EXP-190 #1259)
+
+```bash
+export EVB_COMMIT=<sha>                                  # 이 브랜치의 이미지 커밋
+B=load-tests/event-platform/b-catalog-read-model
+bash $B/window-b3.sh c                                   # acquire evb 110분. 안에서 stack_resume, replica 초기화, 후보 C 적재, W0, A, A-S, A-P, A-R, C, (조건부) A-PS, A-RS
+bash $B/window-b3-topup.sh                               # 후보 C 보충 run(연속 run을 못 채웠을 때), 끝에 status-breakdown.py 와 캡처
+bash $B/window-b3-evidence.sh                            # 새 스택에서 후보별 1 run + Grafana 캡처(판정 입력 아님)
+python3 $B/summarize-variants.py $EVB_OUT/variants.tsv   # 사전 등록 규칙(연속 3회 통과) 판정 표
+```
+
+- 창 `a`(`window-b3.sh a`): 기동, 시드, 핫셋, replica 초기화, DB 단 비교(`sql_bench`)까지 하고 스택을 정지. 창 `c`는 그 볼륨을 이어받음
+- 판정 입력: `variants.tsv`(run 줄), `status-breakdown.tsv`(응답 상태와 Hikari 대기), `*.repl`(`pg_stat_replication`의 `replay_lag` 표본), `sql-bench.report`
+- 후보 전환: `variants-lib.sh`의 `app_variant <A|AS|AP|APS|AR|ARS>`가 같은 이미지의 `application` 컨테이너를 환경 변수(`EV_SRP_*`, `EV_SQL_S1`)만 바꿔 다시 만들고 replica는 AR 계열에서만 기동(profile `cand-r`)
+- 자원: A 기본 6,304 MiB에 replica 2,048 MiB를 더해 8,352 MiB(예산 10,547 MiB의 79.2%), `cpus` 7.0
+- 실측 소요: 창 `c` 1시간 10분(기동 재개 2분, 후보 C 스캔 41초, W0 4분, 후보 6종 run 3개씩과 전환 워밍 약 50분), 보충 창 8분. 1차 시도 2회는 유효 run 0건(EXP-190 "공정 대안 비교의 환경과 폐기 run")
+- 교훈: heartbeat는 4분 간격(25분은 세션 무활동 15분 규칙에 걸려 잠금 회수), 창 스크립트는 환경 변수를 직접 지정(`ATLAS_APP_IMAGE` 잔존 방지), 쓰기 k6의 토큰은 run 직전에 받음
+
 ### C-1: saturate, peak, rebalance(EXP-191)
 
 ```bash

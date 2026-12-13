@@ -16,6 +16,7 @@ bash "$M" acquire "$TAG" "${EVB_LOCK_MIN:-60}" || { echo "FAIL acquire"; exit 3;
 finish() { kill "$HB" 2>/dev/null; step "release"; bash "$M" release "$TAG" | tee -a "$LOG"; }
 trap finish EXIT
 step "EVIDENCE window start commit=$EVB_COMMIT"
+try relevance_it bash "$HERE/relevance-it.sh"
 try stack_up_retry bash -c 'for i in 1 2 3; do source '"$HERE"'/env.sh '"$TAG"'; source '"$HERE"'/run-lib.sh; source '"$HERE"'/rerun-lib.sh; stack_up && exit 0; sleep 20; done; exit 1'
 bash "$HERE/import-dashboard.sh" >/dev/null 2>&1 || step "FAIL import-dashboard"
 try seed_db seed_db
