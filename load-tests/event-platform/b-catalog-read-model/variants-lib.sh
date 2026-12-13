@@ -108,8 +108,9 @@ variant_run() {
   if [[ "$v" == AR* ]]; then repl_sample "$label" 55 & sampler=$!; fi
   act_sample "$label" 20 & act=$!
   pair_run "$label" "$host" "$path" "$srate" 35s "$wrate" 40s
-  wait "$act" 2>/dev/null; [[ -n "$sampler" ]] && { wait "$sampler" 2>/dev/null; repl_summary "$label" | tee -a "$EVB_OUT/variants.tsv"; }
+  wait "$act" 2>/dev/null; [[ -n "$sampler" ]] && wait "$sampler" 2>/dev/null
   printf '%s\t%s\t%s\t%s\n' "$label" "$(cat "$EVB_OUT/$label.search" 2>/dev/null)" "$(cat "$EVB_OUT/$label.write" 2>/dev/null)" "$(grep -h "$label" "$EVB_OUT/clean.tsv" | tail -1)" >> "$EVB_OUT/variants.tsv"
+  [[ "$v" == AR* ]] && repl_summary "$label" | tee -a "$EVB_OUT/variants.tsv"
   echo "ACT $label: $(tr '\n' ';' < "$EVB_OUT/$label.act")"
 }
 

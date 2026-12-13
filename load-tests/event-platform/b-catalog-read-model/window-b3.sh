@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# EXP-190(#1259) 공정 대안 비교 창. 사전 등록: EXP-190 "공정 대안 재검토 사전 등록(#1259 B)".
+#   window-b3.sh a   B-3a: 기동, 시드, 핫셋, replica 초기화, DB 단 비교, 후보 C 적재, W0, A, A-S, A-P, (조건부) A-PS
+#   window-b3.sh b   B-3b: 재개, A-R, (조건부) A-RS, C, 조건부 칸
+# 환경: EVB_COMMIT(이미지 커밋), EVB_OUT(기본 ~/atlas-evb-out/b13), 잠금 분 EVB_LOCK_MIN(a 80, b 70). 잠금 tag 와 스택 tag 는 evb.
+# 창 전체를 acquire 한 번으로 잡고 25분마다 heartbeat, 끝나면 스택을 정지(a) 또는 삭제(b)하고 release 한다.
+# 단계가 실패해도 다음 단계를 계속하고(실패는 $EVB_OUT/window.log 에 FAIL 로 남김) 창 시간 안에 끝낸다.
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../../.." && pwd)"
+cd "$ROOT" || exit 1
+WHICH="${1:?a|b}"
+TAG=evb
+M=".omp/scripts/measure-lock.sh"
+export EVB_OUT="${EVB_OUT:-$HOME/atlas-evb-out/b13}"; mkdir -p "$EVB_OUT"
+export EVB_COMMIT="${EVB_COMMIT:?image commit}"
+source "$HERE/env.sh" "$TAG"; source "$HERE/run-lib.sh"; source "$HERE/rerun-lib.sh"; source "$HERE/variants-lib.sh"
+LOG="$EVB_OUT/window.log"
+step() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
+try() { local name="$1"; shift; step "BEGIN $name"; "$@" 2>&1 | tee -a "$LOG"; local rc=${PIPESTATUS[0]}; step "END $name rc=$rc"; (( rc == 0 )) || step "FAIL $name rc=$rc"; return 0; }
+
+# 조건부 칸 판정(사전 등록): 합친 칸은 S1 이 결과 동일(64/64)이고 A-S 의 검색 p95 중앙값이 A 의 0.8배 미만이거나 A-P 의 쓰기가 쓰기 기준 안일 때만.
+cond_combo() {  # cond_combo <P|R>
+  python3 - "$EVB_OUT" "$1" <<'PY'
+import json, re, statistics, sys
+out, kind = sys.argv[1], sys.argv[2]
+rep = open(out + "/sql-bench.report").read() if __import__("os").path.exists(out + "/sql-bench.report") else ""
+m = re.search(r"^S1\t\d+\t[\d.]+\t[\d.]+\t[\d.]+\t\d+\t(\d+)\t", rep, re.M)
+exact = int(m.group(1)) if m else -1
+def runs(label_prefix):
+    res = []
+    for line in open(out + "/variants.tsv"):
+        f = line.rstrip("\n").split("\t")
+        if f[0].startswith(label_prefix) and len(f) > 2 and "RESULT" in f[1]:
+            s = json.loads(f[1].split("RESULT ", 1)[1])["search"]["p95"]
+            w = json.loads(f[2].split("RESULT ", 1)[1])
+            res.append((s, w))
+    return res
+def write_p95(w):
+    return w["write"]["p95"]
+w0 = []
+for line in open(out + "/variants.tsv"):
+    f = line.rstrip("\n").split("\t")
+    if f[0].startswith("w0-") and "RESULT" in f[2]:
+        w0.append(write_p95(json.loads(f[2].split("RESULT ", 1)[1])))
+base = max(statistics.median(w0) * 1.10, max(w0)) if w0 else float("inf")
+a = [s for s, _ in runs("v-A-")]; as_ = [s for s, _ in runs("v-AS-")]
+ok_s = bool(a and as_ and statistics.median(as_) < 0.8 * statistics.median(a))
+key = "v-AP-" if kind == "P" else "v-AR-"
+ok_w = bool(runs(key)) and all(write_p95(w) <= base for _, w in runs(key))
+print("COND combo=%s exact=%d ok_s=%s ok_w=%s write_base=%.1f" % (kind, exact, ok_s, ok_w, base))
+sys.exit(0 if exact == 64 and (ok_s or ok_w) else 1)
+PY
+}
+
+step "WINDOW b3$WHICH start commit=$EVB_COMMIT out=$EVB_OUT"
+bash "$M" status | tee -a "$LOG"
+git fetch -q origin
+bash "$M" acquire "$TAG" "${EVB_LOCK_MIN:-$([[ $WHICH == a ]] && echo 80 || echo 70)}" || { step "FAIL acquire"; exit 3; }
+( while sleep 1500; do bash "$M" heartbeat "$TAG"; done ) & HB=$!
+finish() { kill "$HB" 2>/dev/null; step "release"; bash "$M" release "$TAG" | tee -a "$LOG"; }
+trap finish EXIT
+step "lock held, host load $(load1)"
+
+if [[ "$WHICH" == a ]]; then
+  try stack_up stack_up && bash "$HERE/import-dashboard.sh" >/dev/null 2>&1
+  try smoke_ap bash -c 'source '"$HERE"'/env.sh '"$TAG"'; source '"$HERE"'/run-lib.sh; source '"$HERE"'/rerun-lib.sh; source '"$HERE"'/variants-lib.sh; app_variant AP && curl -s "http://127.0.0.1:'"$APP_PORT"'/api/products/search?q=%EC%9A%B4%EB%8F%99%ED%99%94&limit=5" | head -c 200'
+  try seed_db seed_db
+  try hotset hotset
+  try replica_init replica_init
+  try sql_bench sql_bench
+  try scan_fill_c scan_fill os
+  try cand_none cand_up none
+  try w0 write_only_series
+  for v in A AS AP; do try "app_$v" app_variant "$v"; try "series_$v" variant_series "$v"; done
+  if cond_combo P | tee -a "$LOG"; then try app_APS app_variant APS; try series_APS variant_series APS; else step "SKIP APS (condition not met)"; fi
+  try stack_stop stack_stop
+else
+  try stack_resume stack_resume
+  try conflicts_before bash -c 'echo CONFLICTS_BEFORE; true'
+  try app_AR app_variant AR
+  CONF0="$(replica_conflicts 2>/dev/null)"; step "CONFLICTS_BEFORE $CONF0"
+  try series_AR variant_series AR
+  step "CONFLICTS_AFTER $(replica_conflicts 2>/dev/null)"
+  if cond_combo R | tee -a "$LOG"; then try app_ARS app_variant ARS; try series_ARS variant_series ARS; else step "SKIP ARS (condition not met)"; fi
+  try series_C variant_series C
+  try consistency check_consistency b3-c os
+  try stack_down stack_down
+fi
+step "WINDOW b3$WHICH end"
