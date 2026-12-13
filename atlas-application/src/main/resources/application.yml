@@ -526,6 +526,23 @@ atlas:
   # 검색 API(/api/read-model/products/search), 재색인 트리거를 연다. 이 JVM의 나머지 scheduler worker는
   # atlas.scheduling.enabled=false 로 끈다. 재색인은 앱 DB(spring.datasource)의 product를 읽는다.
   catalog:
+    # 상품 검색 질의 전용 읽기 풀(EXP-190, #1259). 기본 꺼짐. 켜면 검색 transaction(읽기 전용, routed-transactions)만 이 풀로 보내고
+    # 쓰기와 나머지 읽기는 spring.datasource 풀을 쓴다. url 이 비면 앱 DB 와 같은 서버(풀만 분리), 값이 있으면 그 서버(streaming replica).
+    # username, password 가 비면 spring.datasource 값을 쓴다. 풀이 작은 것이 이득이다(HikariCP pool sizing: 코어 x 2 + 유효 디스크 수).
+    search-read-pool:
+      enabled: ${ATLAS_CATALOG_SEARCH_READ_POOL_ENABLED:false}
+      url: ${ATLAS_CATALOG_SEARCH_READ_POOL_URL:}
+      username: ${ATLAS_CATALOG_SEARCH_READ_POOL_USERNAME:}
+      password: ${ATLAS_CATALOG_SEARCH_READ_POOL_PASSWORD:}
+      routed-transactions: ${ATLAS_CATALOG_SEARCH_READ_POOL_ROUTED:com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts}
+      hikari:
+        pool-name: search-read
+        maximum-pool-size: ${ATLAS_CATALOG_SEARCH_READ_POOL_MAX:5}
+        # 쓰기 풀과 같은 500 ms: 풀이 차면 오래 기다리지 않고 실패시켜 Tomcat 스레드를 붙잡지 않는다.
+        connection-timeout: ${ATLAS_CATALOG_SEARCH_READ_POOL_TIMEOUT_MS:500}
+    # 검색 SQL 변형 선택(EXP-190, #1259). 기본 꺼짐. true 면 단계 1의 겹침 수 재계산을 생략한 searchPublicKnownStageOneHits 를 쓴다(결과 동일).
+    search:
+      stage-one-hits-known: ${ATLAS_CATALOG_SEARCH_STAGE_ONE_HITS_KNOWN:false}
     search-read-model:
       enabled: ${ATLAS_CATALOG_SEARCH_READ_MODEL_ENABLED:false}
       # 저장소 후보: postgres(별도 PostgreSQL 투영) | opensearch(검색 엔진).
