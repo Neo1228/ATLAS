@@ -20,6 +20,11 @@ step() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
 # 함수를 현재 셸에서 실행한다(파이프의 하위 셸이면 EVB_CAND, EVB_VARIANT 같은 상태가 다음 단계로 넘어가지 않는다).
 try() { local name="$1" rc; shift; step "BEGIN $name"; "$@" > >(tee -a "$LOG") 2>&1; rc=$?; sleep 1; step "END $name rc=$rc"; (( rc == 0 )) || step "FAIL $name rc=$rc"; return 0; }
 
+# must: 실패하면 창을 중단하고 잠금을 반납한다(스택이 없는 채 뒤 단계를 돌며 잠금을 붙들던 2026-12-13 첫 시도의 결함 수정).
+must() { try "$@"; (( $(grep -c "^\[[0-9:]*\] FAIL $1 " "$LOG") == 0 )) || { step "ABORT window at $1"; exit 4; }; }
+# stack_up_retry: 기준선(호스트 load1 < 8)을 못 넘기면 5분씩 최대 3번 다시 시도하고, 그래도 안 되면 중단한다(다른 에이전트의 부하는 통제 불가).
+stack_up_retry() { local i; for i in 1 2 3; do stack_up && return 0; step "stack_up 시도 $i 실패(rc=$?)"; [[ "$(EVB_SC ps -q postgres 2>/dev/null)" ]] && return 0; sleep 20; done; return 1; }
+
 # 조건부 칸 판정(사전 등록): 합친 칸은 S1 이 결과 동일(64/64)이고 A-S 의 검색 p95 중앙값이 A 의 0.8배 미만이거나 A-P 의 쓰기가 쓰기 기준 안일 때만.
 cond_combo() {  # cond_combo <P|R>
   python3 - "$EVB_OUT" "$1" <<'PY'
@@ -65,13 +70,13 @@ trap finish EXIT
 step "lock held, host load $(load1)"
 
 if [[ "$WHICH" == a ]]; then
-  try relevance_it bash -c 'export JAVA_HOME=/opt/homebrew/opt/openjdk@25 DOCKER_HOST=unix://$HOME/.colima/default/docker.sock; ./gradlew --no-daemon -q :atlas-application:test --tests "*ProductSearchRelevanceIntegrationTest" -i 2>&1 | grep -E "search relevance|search probe|PASSED|FAILED|BUILD" | head -20'
-  try stack_up stack_up
+  try relevance_it bash "$HERE/relevance-it.sh"
+  must stack_up_retry stack_up_retry
   bash "$HERE/import-dashboard.sh" >/dev/null 2>&1
   try smoke_ap app_variant AP   # 빈 DB 에서 검색 풀 배선 확인(검색 API 200)
-  try seed_db seed_db
-  try hotset hotset
-  try replica_init replica_init
+  must seed_db seed_db
+  must hotset hotset
+  must replica_init replica_init
   try sql_bench sql_bench
   try scan_fill_c scan_fill os
   try cand_none cand_up none
