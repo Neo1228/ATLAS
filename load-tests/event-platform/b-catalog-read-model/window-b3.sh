@@ -17,7 +17,8 @@ export EVB_COMMIT="${EVB_COMMIT:?image commit}"
 source "$HERE/env.sh" "$TAG"; source "$HERE/run-lib.sh"; source "$HERE/rerun-lib.sh"; source "$HERE/variants-lib.sh"
 LOG="$EVB_OUT/window.log"
 step() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
-try() { local name="$1"; shift; step "BEGIN $name"; "$@" 2>&1 | tee -a "$LOG"; local rc=${PIPESTATUS[0]}; step "END $name rc=$rc"; (( rc == 0 )) || step "FAIL $name rc=$rc"; return 0; }
+# 함수를 현재 셸에서 실행한다(파이프의 하위 셸이면 EVB_CAND, EVB_VARIANT 같은 상태가 다음 단계로 넘어가지 않는다).
+try() { local name="$1" rc; shift; step "BEGIN $name"; "$@" > >(tee -a "$LOG") 2>&1; rc=$?; sleep 1; step "END $name rc=$rc"; (( rc == 0 )) || step "FAIL $name rc=$rc"; return 0; }
 
 # 조건부 칸 판정(사전 등록): 합친 칸은 S1 이 결과 동일(64/64)이고 A-S 의 검색 p95 중앙값이 A 의 0.8배 미만이거나 A-P 의 쓰기가 쓰기 기준 안일 때만.
 cond_combo() {  # cond_combo <P|R>
@@ -56,15 +57,18 @@ PY
 step "WINDOW b3$WHICH start commit=$EVB_COMMIT out=$EVB_OUT"
 bash "$M" status | tee -a "$LOG"
 git fetch -q origin
-bash "$M" acquire "$TAG" "${EVB_LOCK_MIN:-$([[ $WHICH == a ]] && echo 80 || echo 70)}" || { step "FAIL acquire"; exit 3; }
-( while sleep 1500; do bash "$M" heartbeat "$TAG"; done ) & HB=$!
+bash "$M" acquire "$TAG" "${EVB_LOCK_MIN:-$([[ $WHICH == a ]] && echo 90 || echo 70)}" || { step "FAIL acquire"; exit 3; }
+# heartbeat 는 이 셸의 job 이 아니어야 한다(pair_run 의 인자 없는 wait 가 heartbeat 루프를 기다리다 멈춘 사고가 있었다): disown.
+( while sleep 1500; do bash "$M" heartbeat "$TAG"; done ) & HB=$!; disown "$HB"
 finish() { kill "$HB" 2>/dev/null; step "release"; bash "$M" release "$TAG" | tee -a "$LOG"; }
 trap finish EXIT
 step "lock held, host load $(load1)"
 
 if [[ "$WHICH" == a ]]; then
-  try stack_up stack_up && bash "$HERE/import-dashboard.sh" >/dev/null 2>&1
-  try smoke_ap bash -c 'source '"$HERE"'/env.sh '"$TAG"'; source '"$HERE"'/run-lib.sh; source '"$HERE"'/rerun-lib.sh; source '"$HERE"'/variants-lib.sh; app_variant AP && curl -s "http://127.0.0.1:'"$APP_PORT"'/api/products/search?q=%EC%9A%B4%EB%8F%99%ED%99%94&limit=5" | head -c 200'
+  try relevance_it bash -c 'export JAVA_HOME=/opt/homebrew/opt/openjdk@25 DOCKER_HOST=unix://$HOME/.colima/default/docker.sock; ./gradlew --no-daemon -q :atlas-application:test --tests "*ProductSearchRelevanceIntegrationTest" -i 2>&1 | grep -E "search relevance|search probe|PASSED|FAILED|BUILD" | head -20'
+  try stack_up stack_up
+  bash "$HERE/import-dashboard.sh" >/dev/null 2>&1
+  try smoke_ap app_variant AP   # 빈 DB 에서 검색 풀 배선 확인(검색 API 200)
   try seed_db seed_db
   try hotset hotset
   try replica_init replica_init

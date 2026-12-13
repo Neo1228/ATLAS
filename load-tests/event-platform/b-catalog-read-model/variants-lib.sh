@@ -105,7 +105,7 @@ variant_run() {
     host=indexer-os:8080; path=/api/read-model/products/search; export EVB_VARIANT=C
   fi
   wait_clean "$label" 180 || { echo "DISCARD $label (dirty start)"; return 1; }
-  if [[ "$v" == AR* ]]; then repl_sample "$label" 55 & sampler=$!; fi
+  if [[ "$v" == AR* ]]; then repl_sample "$label" 44 & sampler=$!; fi
   act_sample "$label" 20 & act=$!
   pair_run "$label" "$host" "$path" "$srate" 35s "$wrate" 40s
   wait "$act" 2>/dev/null; [[ -n "$sampler" ]] && wait "$sampler" 2>/dev/null
