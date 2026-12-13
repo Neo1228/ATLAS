@@ -85,6 +85,15 @@ def vm_load1():
     return float(dx('svc-orch', 'cat', '/proc/loadavg').split()[0])
 
 
+GATE = os.path.join(LOAD_TESTS, 'event-platform', 'run-gate.sh')
+
+
+def run_gate(*args):
+    """run-gate.sh(pre|warmup|start)를 부른다. (종료코드, 출력). 규칙의 정본은 그 스크립트다."""
+    r = subprocess.run(['bash', GATE, *args], capture_output=True, text=True, env=ENV)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
 def skew():
     samples = []
     for _ in range(5):
@@ -126,11 +135,16 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
     host_out = os.path.join(OUT_DIR, run_dir)
     shutil.rmtree(host_out, ignore_errors=True)
     os.makedirs(host_out)
-    for _ in range(max(1, int(args.gate_wait // 5))):
-        if vm_load1() < args.vm_gate and os.getloadavg()[0] < args.host_gate:
-            break
-        time.sleep(5)
-    pre = {'vm_load1': vm_load1(), 'host_load1': os.getloadavg()[0]}
+    # 시작 게이트(#1255 교정): 호스트·VM load1 은 기록만 하고, guard 종료코드 0 과 스택 유휴 CPU 합 < VM CPU 25% 일 때 CLEAN(정본은 ../run-gate.sh).
+    gate_rc, gate_line = run_gate('start', TAG, name, args.lock_tag or TAG, str(int(args.gate_wait)))
+    print(gate_line.splitlines()[0] if gate_line else f'{name}: gate rc {gate_rc}', flush=True)
+    if gate_rc == 7:
+        raise SystemExit(f'{name}: lock holder is not {args.lock_tag or TAG}; stop (measure-lock.sh acquire first)')
+    gate_ok = gate_rc == 0
+    pre = {'vm_load1': vm_load1(), 'host_load1': os.getloadavg()[0], 'gate': gate_line.splitlines()[0] if gate_line else ''}
+    if args.strict_gate and not gate_ok:
+        print(f'{name}: gate not met; skipped, no result file', flush=True)
+        return False
     admin('reset')
     rate, duration = (300.0, 60.0) if scenario == 'burst' else (args.rate, args.duration)
     sce_env, letter = scenario_env(pattern, scenario)
@@ -198,6 +212,7 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
             time.sleep(2)
     open(os.path.join(host_out, 'stop'), 'w').close()
     post = {'vm_load1': vm_load1(), 'host_load1': os.getloadavg()[0]}
+    throttle = run_gate('end', TAG, name)[1].splitlines()[0] if gate_ok else ''
     kill_file = os.path.join(host_out, 'kill_ts')
     kill_vm = float(open(kill_file).read()) if os.path.exists(kill_file) and open(kill_file).read().strip() else None
     result = base.analyze(pattern, scenario, offered, data, kill_vm, inject_vm, start_vm)
@@ -207,8 +222,8 @@ def run_one(idx, pattern, scenario, rep, args, clock_skew):
                                'START_TS': repr(start_vm), **({'OTLP_URL': 'jaeger:4318'} if args.trace else {})})
     if not args.keep_topics:
         admin('cleanup', env=env)
-    result.update(name=name, idx=idx, pattern=pattern, scenario=scenario, rep=rep, pre=pre, post=post,
-                  contaminated=pre['vm_load1'] >= args.vm_gate or pre['host_load1'] >= args.host_gate,
+    result.update(name=name, idx=idx, pattern=pattern, scenario=scenario, rep=rep, pre=pre, post=post, throttle=throttle,
+                  contaminated=not gate_ok,
                   rate=rate, duration=duration, run_ts=start_host)
     os.makedirs(RESULTS, exist_ok=True)
     with open(result_path, 'w') as handle:
@@ -244,6 +259,11 @@ def extend(data):
 
 
 def cmd_up(args):
+    # (가) 스택 기동 전: 호스트 load1 기준선(8 미만)과 guard. 통과하지 못하면 스택을 올리지 않는다.
+    rc, out = run_gate('pre', args.lock_tag or TAG)
+    print(out, flush=True)
+    if rc:
+        raise SystemExit(rc)
     sh('docker', 'build', '-q', '-t', IMAGE, '-f', os.path.join(HERE, 'Dockerfile'), LOAD_TESTS)
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(CONF_DIR, exist_ok=True)
@@ -254,6 +274,34 @@ def cmd_up(args):
     shutil.copy(os.path.join(HERE, 'prometheus.yml'), os.path.join(CONF_DIR, 'prometheus.yml'))
     subprocess.run([*compose_cmd(args.evidence), 'up', '-d', '--wait'], check=True, env=ENV)
     print(admin('init'))
+    print('다음 단계: (나) 부하 워밍업은 `run.py warmup`(부하 윈도 반복, 첫 윈도 폐기, 3 윈도 안정). 부하 없는 sleep 대기는 쓰지 않는다', flush=True)
+
+
+def cmd_warmup(args):
+    """(나) 부하 워밍업: (d) base 를 윈도로 반복(결과는 results-warmup 에 따로 둔다). 첫 윈도는 폐기하고 이어진 3 윈도의 지연 p95 가 안정일 때까지.
+    서비스는 Python 이라 JIT 워밍업은 없고 PostgreSQL shared_buffers, Kafka page cache, topic 메타데이터, 연결 풀이 대상이다. 안정 판정은 run-gate.sh settle-check."""
+    global RESULTS
+    RESULTS = RESULTS + '-warmup'
+    shutil.rmtree(RESULTS, ignore_errors=True)
+    clock_skew = skew()
+    args.strict_gate = True
+    values = []
+    for window in range(1, args.max_windows + 1):
+        run_one(9000 + window, 'd', 'base', window, args, clock_skew)
+        path = os.path.join(RESULTS, f'{9000 + window:03d}-d-base-{window}.json')
+        if not os.path.exists(path):
+            print(f'warmup window {window}: 게이트 미통과로 결과 0건', flush=True)
+            continue
+        value = json.load(open(path))['lat_p95']
+        print(f'WARMUP window={window} lat_p95={value}', flush=True)
+        if window > 1 and value is not None:
+            values.append(value)
+        if len(values) >= 3:
+            rc, out = run_gate('settle-check', *[str(v) for v in values])
+            print(out, flush=True)
+            if rc == 0:
+                return
+    raise SystemExit('UNSTABLE: 최대 윈도 안에 안정 판정 0건')
 
 
 def cmd_evidence_load(args):
@@ -323,16 +371,7 @@ def cmd_summary(args):
               f"{max(r['pre']['vm_load1'] for r in rs):.2f}/{max(r['pre']['host_load1'] for r in rs):.1f} |")
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    sub = parser.add_subparsers(dest='cmd', required=True)
-    up = sub.add_parser('up')
-    up.add_argument('--evidence', action='store_true', help='Prometheus, Grafana, Image Renderer, Jaeger 도 기동')
-    up.set_defaults(fn=cmd_up)
-    sub.add_parser('down').set_defaults(fn=cmd_down)
-    sub.add_parser('summary').set_defaults(fn=cmd_summary)
-    sub.add_parser('evidence-load').set_defaults(fn=cmd_evidence_load)
-    run = sub.add_parser('run')
+def add_run_args(run):
     run.add_argument('--patterns', default='a,c,d,c0,d0')
     run.add_argument('--scenarios', default='')
     run.add_argument('--reps', type=int, default=3)
@@ -347,10 +386,29 @@ def main():
     run.add_argument('--trace', action='store_true')
     run.add_argument('--keep-topics', action='store_true', help='증거 run: Kafka UI 에서 topic 을 보도록 지우지 않는다')
     run.add_argument('--idx-base', type=int, default=0)
-    run.add_argument('--gate-wait', type=float, default=30, help='시작 부하 게이트를 기다리는 최대 초. 넘으면 오염 표시 후 실행')
-    run.add_argument('--lock-tag', default='', help='각 run 시작 전에 measure-lock 보유자가 이 tag 인지 확인하고 아니면 중단')
-    run.add_argument('--vm-gate', type=float, default=4.0)
-    run.add_argument('--host-gate', type=float, default=12.0)
+    run.add_argument('--gate-wait', type=float, default=30, help='run 시작 게이트(guard 0 + 스택 유휴 CPU 합 < VM 25%%)를 기다리는 최대 초. 넘으면 오염 표시 후 실행')
+    run.add_argument('--lock-tag', default='', help='측정 잠금 tag(기본은 스택 tag). 각 run 시작 전에 보유자를 확인하고 아니면 중단')
+    run.add_argument('--strict-gate', action='store_true', help='게이트를 못 넘기면 run 을 시작하지 않고 건너뜀(결과 파일 없음, 같은 명령으로 재개 시 다시 시도)')
+    run.add_argument('--vm-gate', type=float, default=4.0, help='기록 전용(#1255 교정 전 규칙). 폐기 기준이 아니다. 이전 명령줄과 호환하려고 남김')
+    run.add_argument('--host-gate', type=float, default=12.0, help='기록 전용(#1255 교정 전 규칙). 폐기 기준이 아니다')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest='cmd', required=True)
+    up = sub.add_parser('up')
+    up.add_argument('--evidence', action='store_true', help='Prometheus, Grafana, Image Renderer, Jaeger, Kafka UI 도 기동')
+    up.add_argument('--lock-tag', default='', help='guard 에 넘길 측정 잠금 tag(기본은 스택 tag)')
+    up.set_defaults(fn=cmd_up)
+    sub.add_parser('down').set_defaults(fn=cmd_down)
+    sub.add_parser('summary').set_defaults(fn=cmd_summary)
+    sub.add_parser('evidence-load').set_defaults(fn=cmd_evidence_load)
+    run = sub.add_parser('run')
+    add_run_args(run)
+    warm = sub.add_parser('warmup')
+    add_run_args(warm)
+    warm.add_argument('--max-windows', type=int, default=8)
+    warm.set_defaults(fn=cmd_warmup)
     run.set_defaults(fn=cmd_run)
     args = parser.parse_args()
     args.fn(args)

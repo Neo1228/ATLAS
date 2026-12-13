@@ -49,8 +49,11 @@ for d in sorted(glob.glob(os.path.join(out, '*_r*'))):
     rf = os.path.join(d, 'refresh_seconds.txt')
     if os.path.exists(rf):
         refresh = [float(x) for x in open(rf).read().split()]
-    clean = float(meta.get('load1_start', 0)) < 8 and float(meta.get('load1_end', 0)) <= 12
-    table.setdefault(key, []).append(dict(round=meta['round'], w=w, rb=rb, rp=rp, refresh=refresh, clean=clean,
+    # #1255 교정: gate(run-gate.sh: guard 0 + 스택 유휴 CPU < VM 25%) 가 있는 run 은 그 결과가 clean 이다. load1 은 기록만 한다.
+    # gate 줄이 없는 이전 run(교정 전)은 옛 규칙(시작 load1 < 8, 끝 load1 <= 12)으로만 판정하고 legacy 로 센다.
+    legacy = 'gate' not in meta
+    clean = (float(meta.get('load1_start', 0)) < 8 and float(meta.get('load1_end', 0)) <= 12) if legacy else meta['gate'] == 'CLEAN'
+    table.setdefault(key, []).append(dict(round=meta['round'], w=w, rb=rb, rp=rp, refresh=refresh, clean=clean, legacy=legacy,
                                           load=(meta.get('load1_start'), meta.get('load1_end')), other=meta.get('other_stack', '')))
 
 fmt = lambda s, k: f"{s[k]:.2f}" if s else '-'
@@ -58,7 +61,7 @@ print('| arm | kind | round | clean | load1 start/end | write p50 ms | write p95
 print('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
 for (arm, kind), runs in sorted(table.items()):
     for run in runs:
-        print(f"| {arm} | {kind} | {run['round']} | {'Y' if run['clean'] else 'N'} | {run['load'][0]}/{run['load'][1]} | "
+        print(f"| {arm} | {kind} | {run['round']} | {('Y' if run['clean'] else 'N') + ('(legacy)' if run['legacy'] else '')} | {run['load'][0]}/{run['load'][1]} | "
               f"{fmt(run['w'], 'p50')} | {fmt(run['w'], 'p95')} | {fmt(run['w'], 'tps')} | "
               f"{fmt(run['rb'], 'p50')} | {fmt(run['rb'], 'p95')} | {fmt(run['rp'], 'p50')} | {fmt(run['rp'], 'p95')} | "
               f"{','.join(f'{x:.1f}' for x in run['refresh']) or '-'} |")
@@ -88,7 +91,8 @@ if pairs:
         if 'a0' not in pr or 'a3' not in pr:
             continue
         a0, a3 = pr['a0'], pr['a3']
-        clean = a0['clean'] and a3['clean'] and float(a0['load'][0]) < 8 and float(a3['load'][0]) < 8
+        # 짝의 두 run 이 모두 clean 이어야 한다(gate 가 있으면 gate, 없으면 옛 load1 규칙: run 단위 clean 에 이미 반영돼 있다).
+        clean = a0['clean'] and a3['clean']
         order = 'AB' if True else ''
         r50 = a3['w']['p50'] / a0['w']['p50']
         r95 = a3['w']['p95'] / a0['w']['p95']

@@ -15,6 +15,7 @@
   prom <start_ms> <end_ms> <식>        Prometheus 구간 질의의 평균, 최대, 마지막 값을 출력한다
   offsets <topic>                    partition 별 log end offset 을 JSON 으로 출력한다
   replay <원본topic> <before.json|-> <횟수> <대상topic> [포함문자열]  before 이후(없으면 처음부터)의 record 를 대상 topic 으로 횟수만큼 다시 발행한다
+  failed <start_ms>                  start 이후 consumer outcome=failed 증가량(consumer 별, JVM 별)을 Prometheus 에서 센다. 중지된 JVM 의 계수도 포함한다
   mailto <주소>                       Mailpit 이 그 주소로 받은 메일 수
   analyze <lag.csv> <event_ms> <members>  event 뒤 처음으로 미배정 0, member 수 일치가 된 시각까지(재분배 시간), lag 최대와 lag 0 시각
 원자료(csv, json)는 저장소 밖(ATLAS_EVIDENCE_CACHE)에 둔다. 결론은 건수이고 시간 값은 맥락이다.
@@ -192,19 +193,29 @@ def cmd_report(tag, expected):
 
 
 def cmd_watch(tag, seconds, out_path):
+    # group 마다 별도 스레드가 쉬지 않고 describe 한다(직렬 호출은 표본 간격이 10~15초였음, #1255 재이행 2차). 간격 = describe 한 번의 시간.
+    import threading
     end = time.time() + float(seconds)
+    lock = threading.Lock()
     with open(out_path, "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["epoch_ms", "group", "total_lag", "partitions", "unassigned_partitions", "members"])
-        while time.time() < end:
-            for group in GROUPS:
+
+        def loop(group):
+            while time.time() < end:
                 rows = describe(tag, group)
                 unassigned = sum(1 for row in rows if row["member"] in ("-", ""))
                 members = len({row["member"] for row in rows if row["member"] not in ("-", "")})
-                writer.writerow([int(time.time() * 1000), group, sum(row["lag"] for row in rows), len(rows), unassigned,
-                                 members])
-            handle.flush()
-            time.sleep(0.5)
+                with lock:
+                    writer.writerow([int(time.time() * 1000), group, sum(row["lag"] for row in rows), len(rows), unassigned,
+                                     members])
+                    handle.flush()
+
+        threads = [threading.Thread(target=loop, args=(group,), daemon=True) for group in GROUPS]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
 
 
 def cmd_group(tag):
@@ -323,6 +334,30 @@ def cmd_prom(tag, start_ms, end_ms, expr):
     print(json.dumps(out, indent=1))
 
 
+def prom_instant(expr, at_s=None):
+    port = os.environ.get("EV_PROM_PORT", "29090")
+    params = {"query": expr}
+    if at_s is not None:
+        params["time"] = at_s
+    data = http("GET", f"http://127.0.0.1:{port}/api/v1/query?{urllib.parse.urlencode(params)}")
+    return data["data"]["result"]
+
+
+def cmd_failed(tag, start_ms):
+    """start 이후 outcome=failed 증가량. 계수는 JVM 마다 따로 있고 중지된 JVM 의 계수는 구간 최댓값으로 읽는다."""
+    start_s = int(start_ms) / 1000
+    window = int(time.time() - start_s) + 10
+    base = {(r["metric"].get("instance"), r["metric"].get("consumer")): float(r["value"][1])
+            for r in prom_instant('atlas_notification_consumer_outcomes_total{outcome="failed"}', start_s)}
+    out, total = {}, 0
+    for r in prom_instant(f'max_over_time(atlas_notification_consumer_outcomes_total{{outcome="failed"}}[{window}s])'):
+        key = (r["metric"].get("instance"), r["metric"].get("consumer"))
+        added = int(round(float(r["value"][1]) - base.get(key, 0.0)))
+        out.setdefault(key[1], {})[key[0]] = added
+        total += added
+    print(json.dumps({"failed_added": total, "by_consumer": out}))
+
+
 def cmd_analyze(tag, csv_path, event_ms, members):
     event_ms, members = int(event_ms), int(members)
     rows = [row for row in csv.DictReader(open(csv_path))]
@@ -350,7 +385,7 @@ def cmd_analyze(tag, csv_path, event_ms, members):
 COMMANDS = {"seed": cmd_seed, "reset": cmd_reset, "load": cmd_load, "wait": cmd_wait, "report": cmd_report,
             "watch": cmd_watch, "group": cmd_group, "toxic": cmd_toxic, "probe": cmd_probe, "prom": cmd_prom,
             "analyze": cmd_analyze, "offsets": cmd_offsets, "replay": cmd_replay, "mailto": cmd_mailto,
-            "rebalance": cmd_rebalance}
+            "rebalance": cmd_rebalance, "failed": cmd_failed}
 
 if __name__ == "__main__":
     if len(sys.argv) < 3 or sys.argv[2] not in COMMANDS:

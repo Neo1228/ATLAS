@@ -6,6 +6,7 @@
 #
 # 스택은 stack.sh 로 미리 띄운다(README 주석: compose.c.yaml). EV_COMPOSE_FILES, EV_PROFILES 는 띄운 때와 같게 둔다.
 # 원자료(lag csv, load json, report json)는 저장소 밖 $ATLAS_EVIDENCE_CACHE/out/<tag>/results 에 둔다.
+# 스택은 `bash load-tests/event-platform/run-gate.sh pre <tag>` 통과 뒤에 띄우고, 시드 후 `bash c-notification-consumer/warm-window.sh` 를 윈도로 하는 `run-gate.sh warmup c1 8 -- ...` 로 부하 워밍업을 한다(#1255 교정).
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 tag="${1:?tag}"; name="${2:?name}"; shift 2
@@ -21,7 +22,9 @@ container() { dc ps --format '{{.Name}}' "$1" | head -1; }
 
 NOTIF=200 AUDIT=300 SECS=60
 case "$name" in
-  baseline) AUDIT=300 ;;
+  baseline) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;   # peak 와 같은 도착률(H9 는 같은 부하 대조)
+  # peak: 도착률을 PEAK_NOTIF, PEAK_AUDIT, PEAK_SECS 로 바꾼다(#1255). saturate 로 잰 처리율 μ 의 0.5배(ρ >= 1 이면 0.7배로 낮춰 재실행)로 두어 ρ < 1 인 구간에서 재야 p99 가 run 길이(60초)의 인공물이 되지 않는다.
+  peak|rebalance) NOTIF=${PEAK_NOTIF:-200}; AUDIT=${PEAK_AUDIT:-300}; SECS=${PEAK_SECS:-60} ;;
   broker) SECS=120 ;;
   provider) NOTIF=100 AUDIT=0 SECS=90 ;;
   poison) NOTIF=100 AUDIT=100 SECS=30 ;;
@@ -30,8 +33,19 @@ case "$name" in
   burst) ;;
 esac
 
+# 시작 게이트(#1255 교정, 정본은 load-tests/event-platform/run-gate.sh): 호스트와 VM load1 은 기록만 하고, guard 종료코드 0 과 이 스택 컨테이너의 유휴 CPU 합이
+# VM CPU 의 25% 미만일 때 시작한다. EV_GATE_WAIT_S(기본 180)초 안에 못 넘기면 이 run 은 폐기(종료코드 3). 잠금 tag 는 EV_LOCK_TAG(기본 스택 tag).
+vmload() { colima ssh -- cat /proc/loadavg 2>/dev/null | cut -d' ' -f1; }
+gate_line="$(bash load-tests/event-platform/run-gate.sh start "$tag" "$run" "${EV_LOCK_TAG:-$tag}" "${EV_GATE_WAIT_S:-180}")"; gate_rc=$?
+if [[ $gate_rc != 0 ]]; then
+  python3 -c 'import json,sys; print(json.dumps({"run": sys.argv[1], "discarded": True, "gate_rc": int(sys.argv[2]), "gate": sys.argv[3], "load1_start": sys.argv[4]}, ensure_ascii=False))' "$run" "$gate_rc" "$gate_line" "$(load1)"
+  exit 3
+fi
+export EV_GATE_LINE="$gate_line"
 $H reset >/dev/null
 start_load1="$(load1)"
+start_vm_load1="$(vmload)"
+accounts="$(bash load-tests/evidence/stack.sh psql "$tag" -c 'SELECT count(*) FROM ev_account')"
 t0="$(now_ms)"
 $H watch 1800 "$cache/$run.lag.csv" &
 watch_pid=$!
@@ -46,13 +60,15 @@ if [[ "$name" == "peak" || "$name" == "baseline" ]]; then
   probe_pid=$!
 fi
 
+if [[ "$name" == "burst" && "${accounts:-0}" -lt 48000 ]]; then
+  echo "{\"run\":\"$run\",\"invalid\":\"ev_account $accounts < 48000(burst 알림 요청 건수)\"}"; exit 4
+fi
 expected_notif=$((NOTIF * SECS)); expected_audit=$((AUDIT * SECS))
 event_ms=""
 case "$name" in
   burst)
-    # peak 30초, 3배 burst 60초, peak 30초. 계정은 이어서 쓴다.
+    # peak 30초, 3배 burst 60초, peak 30초. 계정은 겹치지 않게 1, 6001, 42001 부터 쓴다(합 48,000).
     ( $H load 200 300 30 1; $H load 600 900 60 6001; $H load 200 300 30 42001 ) > "$cache/$run.load.json" &
-    # 계정은 겹치지 않게 1, 6001, 42001 부터 쓴다.
     expected_notif=$((200*30 + 600*60 + 200*30)); expected_audit=$((300*30 + 900*60 + 300*30))
     ;;
   *) $H load "$NOTIF" "$AUDIT" "$SECS" 1 > "$cache/$run.load.json" & ;;
@@ -66,7 +82,9 @@ case "$name" in
   rebalance)
     sleep 15; event_ms="$(now_ms)"; dc stop consumer-3 >/dev/null
     sleep 15
-    EV_PROFILES="${EV_PROFILES:-} consumer-scale" bash load-tests/evidence/stack.sh compose "$tag" up -d consumer-4 >/dev/null 2>&1 ;;
+    # ATLAS_APP_IMAGE 가 없으면 compose 가 consumer-4 를 새로 빌드하려다 조용히 실패한다(#1255 C-1 에서 확인): 실행 중인 consumer-1 의 이미지를 쓰고 --no-build 로 올린다.
+    ATLAS_APP_IMAGE="${ATLAS_APP_IMAGE:-$(docker inspect --format '{{.Config.Image}}' "$(container consumer-1)")}" \
+      EV_PROFILES="${EV_PROFILES:-} consumer-scale" bash load-tests/evidence/stack.sh compose "$tag" up -d --no-build consumer-4 >/dev/null 2>&1 ;;
   broker)
     sleep 20; event_ms="$(now_ms)"; dc stop kafka-2 >/dev/null
     sleep 60; dc start kafka-2 >/dev/null ;;
@@ -99,6 +117,13 @@ if [[ "$name" == "provider" ]]; then
   sleep 5
 fi
 t1="$(now_ms)"
+EV_THROTTLE="$(bash load-tests/event-platform/run-gate.sh end "$tag" "$run" | head -1)"; export EV_THROTTLE
+sleep 6
+failed_json="$($H failed "$t0")"
+cpu_json="[]"
+if [[ "$name" == "peak" || "$name" == "baseline" ]]; then
+  cpu_json="$($H prom "$t0" "$t1" 'avg(process_cpu_usage{job="atlas-application"})')"
+fi
 
 extra=""
 [[ "$name" == "provider" ]] && dlq_mid="$($H offsets atlas.notification.events.dlq | python3 -c 'import json,sys; print(sum(json.load(sys.stdin).values()))')"
@@ -134,11 +159,13 @@ if [[ -n "$event_ms" ]]; then
   $H rebalance "$event_ms" > "$cache/$run.rebalance.json"
   echo "$event_ms" > "$cache/$run.event_ms"
 fi
-python3 - "$run" "$start_load1" "$(load1)" "$t0" "$t1" "$expected_notif" "$expected_audit" "$drain" "$extra" "$cache/$run.report.json" "$cache/$run.probe.json" <<'PY'
+python3 - "$run" "$start_load1|$start_vm_load1|$accounts|$failed_json|$cpu_json" "$(load1)" "$t0" "$t1" "$expected_notif" "$expected_audit" "$drain" "$extra" "$cache/$run.report.json" "$cache/$run.probe.json" <<'PY'
 import json, os, sys
-run, l0, l1, t0, t1, en, ea, drain, extra, report_path, probe_path = sys.argv[1:]
+run, l0pack, l1, t0, t1, en, ea, drain, extra, report_path, probe_path = sys.argv[1:]
 report = json.load(open(report_path))
-out = {"run": run, "load1_start": l0, "load1_end": l1, "start_ms": int(t0), "end_ms": int(t1),
+l0, vm0, accounts, failed, cpu = l0pack.split("|", 4)
+out = {"gate": os.environ.get("EV_GATE_LINE", ""), "throttle": os.environ.get("EV_THROTTLE", ""), "run": run, "load1_start": l0, "vm_load1_start": vm0, "ev_accounts": int(accounts), "failed": json.loads(failed),
+       "app_cpu": json.loads(cpu), "load1_end": l1, "start_ms": int(t0), "end_ms": int(t1),
        "expected_notifications": int(en), "expected_audits": int(ea), "drain": json.loads(drain),
        "mails_total": report["mails_total"], "duplicate_mails": report["duplicate_mails"],
        "missing_mails": report["missing_mails"], "delay_s": report["delivery_delay_s"],

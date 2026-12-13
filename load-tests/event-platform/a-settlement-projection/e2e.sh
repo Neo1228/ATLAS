@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
 # EXP-189 실스택 하네스(원본 앱 + 원본 PG + Kafka 3 broker + 투영 JVM 2대 + 투영 PG). stack.sh 로 띄운 스택 위에서 쓴다.
 #
-#   TAG=eva COMMIT=<sha> ./e2e.sh up|seed|enable|load|reads|verify|dup|reverse|
+#   TAG=eva COMMIT=<sha> ./e2e.sh up|warmup|gate|seed|enable|load|reads|verify|dup|reverse|
 #                                               stop-consumers|start-consumers|stop-broker|start-broker|drain|mark|down
 #
 # 원자료와 시각 기록은 OUT(기본 ~/atlas-eva-out/e2e)에만 둔다. measure-lock.sh 잠금 구간에서만 쓴다.
+# 시작 게이트(#1255 교정, 정본은 ../run-gate.sh): `up` 은 스택 기동 전 호스트 load1 기준선(8 미만)과 guard 를 확인하고, 시드와 `enable` 뒤
+# `warmup` 이 부하 하에서 15초 윈도(분개 100건/s + 조회 50건/s)를 반복해 첫 윈도를 폐기하고 이어진 3 윈도의 조회 p95 가 안정(range 0.15 이하,
+# 기울기 0.05/윈도 이하)일 때 끝낸다(최대 WARMUP_MAX_WINDOWS=8). 안정 판정의 (최대-최소)/평균이 이 창의 A/A 노이즈 하한이다.
+# run 마다 `gate <label>`(종료코드 0 CLEAN 만 steady run 으로 채택, 1 DIRTY 는 폐기 후 재실행)과 끝에 `endrun <label>`(CPU throttle 기록)을 부른다.
+# 호스트 load1(`mark` 줄의 load1=)은 기록만 한다. 잠금 tag 가 스택 tag 와 다르면 LOCK_TAG 를 지정한다.
 set -euo pipefail
 export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}
 REPO=${REPO:-$(git rev-parse --show-toplevel)}
 HERE=$REPO/load-tests/event-platform/a-settlement-projection
 TAG=${TAG:-eva}
 OUT=${OUT:-$HOME/atlas-eva-out/e2e}
+GATE=$REPO/load-tests/event-platform/run-gate.sh
+LOCK_TAG=${LOCK_TAG:-$TAG}
 TOPIC=atlas.settlement.ledger-entries
 GROUP=atlas-settlement-projection
 export EV_COMPOSE_FILES=${EV_COMPOSE_FILES:-$REPO/load-tests/event-platform/compose.kafka.yaml:$HERE/compose.a.yaml}
@@ -47,11 +54,37 @@ drain() {  # relay lag 0 과 group lag 0 이 연속 3회(2초 간격) 나올 때
 
 case "${1:-}" in
   up)
+    bash "$GATE" pre "$LOCK_TAG" || exit $?
     stack up "$TAG" "${COMMIT:?COMMIT=<sha>}"
+    ;;
+  warmup)  # seed 와 enable 뒤: 부하 하에서 15초 윈도를 반복해 조회 p95 가 안정될 때까지(첫 윈도는 폐기)
+    bash "$GATE" warmup "e2e-$TAG" "${WARMUP_MAX_WINDOWS:-8}" -- "$0" _window
+    ;;
+  _window)  # 윈도 하나: 쓰기 100건/s 와 조회 50건/s 를 15초 동시에 넣고 조회 p95(ms)를 마지막 줄에 출력
+    lab="settle-${WINDOW_N:-0}"
+    { "$0" reads 15 50 "$lab" >/dev/null 2>&1 & "$0" load 100 15 "$lab" >/dev/null 2>&1; wait; }
+    python3 - "$OUT/$lab.k6.out" <<'PY'
+import re, sys
+text = open(sys.argv[1]).read()
+for line in text.splitlines():
+    if line.lstrip().startswith('http_req_duration') and '{' not in line.split(':')[0]:
+        m = re.search(r'p\(95\)=([\d.]+)(µs|ms|s)', line)
+        if m:
+            v = float(m.group(1)) * {'µs': 0.001, 'ms': 1.0, 's': 1000.0}[m.group(2)]
+            print(f'{v:.2f}'); sys.exit(0)
+print('NaN')
+PY
+    ;;
+  endrun)  # endrun <label>: run 끝에 컨테이너 cpu.stat 의 throttle 증가량을 기록
+    bash "$GATE" end "$TAG" "${2:?label}" | tee -a "$OUT/gate.log"
+    ;;
+  gate)  # gate <label>: run 시작 직전 판정(guard 0 + 스택 유휴 CPU 합 < VM CPU 25%). 결과 줄은 $OUT/gate.log 에도 남는다
+    bash "$GATE" start "$TAG" "${2:?label}" "$LOCK_TAG" "${GATE_WAIT_S:-180}" | tee -a "$OUT/gate.log"
+    exit "${PIPESTATUS[0]}"
     ;;
   seed)  # 원본에 항목 JOURNALS건 x 4 적재 + 투영에 같은 항목을 backfill(COPY)해 두 DB 를 같은 출발점에 둔다
     JOURNALS=${JOURNALS:-500000}; TAIL=${TAIL:-120000}
-    src -v journals="$JOURNALS" < "$HERE/compare/seed.sql" >/dev/null
+    [ -n "${SEED_RESUME:-}" ] || src -v journals="$JOURNALS" < "$HERE/compare/seed.sql" >/dev/null   # SEED_RESUME=1: 항목 적재 뒤 실패한 seed 의 나머지 단계만 재실행
     src -v tail="$TAIL" < "$HERE/compare/after-seed.sql"
     src -c "COPY (SELECT entry_id, seller_id, account_code, entry_side, amount_won, recorded_at, 0, 0 FROM settlement_entry WHERE seller_id IS NOT NULL) TO STDOUT" \
       | prj -c "COPY settlement_projection_entry (ledger_entry_id, seller_id, account_code, entry_side, amount_won, recorded_at, tx_id, event_seq) FROM STDIN"

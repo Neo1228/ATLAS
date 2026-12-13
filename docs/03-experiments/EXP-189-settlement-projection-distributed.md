@@ -3,7 +3,7 @@
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `원장 항목 400/s(주문 100/s × 4), burst 1,200/s 60초; 조회 50/s`, VU `pgbench 8 clients; k6 constant-arrival-rate`, S/P `S2/P2`
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
 
-- 상태: ✓ 결정(가정) 옵트인 도입(기본 꺼짐), 1차 판정 ✗ 기본 경로 미도입, 이후 보강 측정으로 변경(아래 "보강 측정 결과"). 1차 근거는 H4 반증(n = 3, 경계값), 가설과 판정 규칙은 첫 측정 전 커밋 `16950c0e`에 고정, 원장 크기 정정은 측정 전 커밋 `b361edd1`
+- 상태: ✓ 결정(가정) 옵트인 도입(기본 꺼짐, #1255 clean 창 재측정에서 유지), 1차 판정 ✗ 기본 경로 미도입, 이후 보강 측정으로 변경(아래 "보강 측정 결과"). 1차 근거는 H4 반증(n = 3, 경계값), 가설과 판정 규칙은 첫 측정 전 커밋 `16950c0e`에 고정, 원장 크기 정정은 측정 전 커밋 `b361edd1`
 - 결과: 정합성 불변식(H3, H9)은 10회 검증 전부 통과, 시간 값은 호스트 load1 4~33 구간이라 맥락용
 - 날짜: 2026-12-11
 - 관련: [#1250](https://github.com/Neo1228/ATLAS/issues/1250), [ADR-0103](../02-decisions/adr/ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md), [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md)
@@ -303,11 +303,314 @@
 - 재검토 조건(같은 행): 시작 load1 < 8인 steady run 3개 이상에서 H1(조회 p95 ≤ 20 ms), H2(lag p99 ≤ 5 s)를 재측정해 어느 하나라도 반증이면 도입을 `✗`로 되돌림
 - "도입"의 범위: 이미 구현된 옵트인 경로(V41 트리거 `DISABLE`, relay 끔, 투영 JVM 별도 기동)를 지원 경로로 결정. 기본값 변경 0건, 기본 경로(트리거 켬)로의 전환은 운영 판단(WAL 2.87배, 투영 DB 용량이 원장과 같은 규모)
 
+## clean 창 재측정 사전 등록 (#1255, 첫 재측정 run 전)
+
+- 배경: 최종 판정의 재검토 조건(시작 load1 < 8인 steady run 3개 이상에서 H1, H2 재측정)과 모듈 병합 뒤 구조(`atlas-application` 이미지의 역할 설정)에서 지연과 lag를 처음 재는 측정
+- 대상: 같은 이미지 role 설정의 투영 JVM 2대(힙 512 MiB 유지), Kafka 3 broker, 항목 200만 행 backfill, 이 하네스의 `e2e.sh` 그대로
+- run 정의
+  - 가동 직후 run 1개(60초): JIT 전 구간이라 별도 표기, 판정에서 제외
+  - steady run: 분개 100건/s(항목 400건/s) 120초와 조회 50건/s 120초를 같은 시각에 시작, run 사이 `drain`으로 lag 0 확인
+  - 목표 3개 이상, 창 25~35분 안에서 가능한 만큼, 최대 6회 시도
+- clean 기준: run 시작 시 호스트 load1(`uptime`)과 Colima VM load1을 기록하고 둘 중 하나라도 8 이상이면 그 run 폐기 후 재실행, 끝 load1 > 12이면 `contaminated-load`로 폐기
+- 판정 값
+  - H1: k6 p95(client 관측, 컨테이너 간 HTTP 포함)를 판정 값으로 사전 고정, 잔액과 30일 합계 각각. 서버 histogram p95는 같이 기록하는 맥락값
+  - H2: run 창(앞 15초 제외) 안의 `atlas_settlement_projection_lag_seconds` histogram p99(Prometheus `increase` 기준), 2 JVM 합산
+  - 정합성: run마다 `verify`의 `differing_lines`와 `drift_rows`
+- 판정 규칙
+  - clean steady run 3개 이상에서 어느 run이든 H1 k6 p95 > 20 ms 또는 H2 lag p99 > 5 s이면 반증, ADR-0167과 D-221을 `✗`로 환원
+  - clean steady run이 3개 미만이면 결론 불가, 재검토 조건은 유지하고 확보 개수를 기록
+  - 전부 성립하면 `✓ 결정(가정)` 유지, 재검토 조건을 "운영 규모 부하에서 재측정"으로 갱신
+- 병합 전 수치(위 "결과" 표)와 비교: 서버 조회 p95 8~15 ms, k6 p95 15.1~24.4 ms, lag p99 0.44~0.66 s(안정 구간). 이 값은 모두 load1 10~24 구간이라 차이의 방향만 보고 원인 귀속(병합 여부 대 호스트 부하) 확정 불가
+- H4b 추가 쌍: 실스택을 내린 뒤 `compare/run.sh pairs`로 A0 대 A3 쓰기 쌍을 추가, 시드 3189(기존 189, 2189와 다름), 시작 load1 < 8인 쌍만 채택. 판정은 기존 clean 쌍 5개와 합쳐 같은 규칙(clean 쌍 ≥ 5, 중앙값 ≤ 1.10, 최대 ≤ 1.15)을 적용하고 새 쌍만의 중앙값도 병기, 창이 모자라면 실행 0건으로 기록
+
+## clean 창 재측정 결과 (#1255)
+
+### 재측정 조건과 이탈 기록
+
+- 구성: 병합 뒤 `atlas-application` 이미지(커밋 `f755af03`)를 역할 설정으로 띄운 투영 JVM 2대(`-Xmx512m`, `ATLAS_SETTLEMENT_PROJECTION_ENABLED=true`, `ATLAS_SCHEDULING_ENABLED=false`), Kafka 3 broker, 원본과 투영 PostgreSQL 18.6, 원본 항목 200만 행 backfill
+- run마다 시작 load1을 호스트(`uptime`)와 Colima VM 두 곳에서 기록, 사전 등록 규칙대로 호스트 8 이상이면 시작 거부
+- 이탈 3건
+  - `e2e.sh seed`의 마감 행 삽입이 `settlement_seller_balance_checkpoint_pkey` 중복으로 실패(앱 JVM의 마감 worker가 먼저 행을 만든 것으로 추정, 확정 불가)
+    - 원본 항목 200만 행 적재는 이미 끝난 상태라 투영 backfill 부분만 같은 SQL로 수동 실행, 투영 항목 2,000,000건 일치 확인, 마감 행은 투영 조회와 무관
+  - 가동 직후 run(60초)은 시작 호스트 load1 8.34라 clean 기준 밖이며 판정에서 제외한다는 사전 등록 그대로 적용
+- H4b 추가 쌍 5~6번째(쌍 15, 16)는 난수 시드 3190으로 실행(사전 등록 3189와 다름, 쌍 11~14만 3189), 시드는 쌍 안 순서만 정하므로 판정 규칙 영향 0건
+
+### H1, H2 steady run (시작 load1 < 8)
+
+| run | 시작 load1 호스트/VM | 끝 호스트 | 서버 조회 p95 ms(잔액/30일 합계) | k6 p95 ms(잔액/30일 합계) | lag p50 s | lag p99 s | 판매자 불일치 | drift |
+|---|---|---|---|---|---|---|---|---|
+| 가동 직후(60 s, 판정 제외) | 8.34 / 2.76 | 9.28 | - | - | - | - | 0 | 0 |
+| s1 | 6.67 / 6.26 | 8.48 | 6.9 / 8.6 | 12.52 / 14.07 | 0.17 | 0.52 | 0 | 0 |
+| s2 | 7.15 / 4.25 | 7.65 | 3.1 / 3.4 | 5.58 / 5.98 | 0.16 | 0.28 | 0 | 0 |
+| s3 | 7.14 / 3.52 | 6.25 | 2.3 / 2.8 | 4.39 / 4.64 | 0.16 | 0.26 | 0 | 0 |
+| s4 | 7.35 / 3.81 | 7.61 | 2.3 / 2.9 | 4.24 / 4.85 | 0.16 | 0.28 | 0 | 0 |
+
+- 폐기한 run 0개(시작 거부 0건), clean steady run 4개, 끝 load1 최대 8.48(12 이하)
+- 각 run은 분개 100건/s 120초와 조회 50건/s 120초 동시, k6 요청 6,000~6,001건 중 실패 0건
+- 서버 값과 lag는 Prometheus `increase`로 run 창(앞 15초 제외) 안에서 계산
+- 원본 대 투영 판매자별 비교: 4 run 모두 차이 0줄, `drift_rows` 0, 이벤트 없는 항목 0, 항목 수 원본 = 투영(2,071,468, 2,119,256, 2,166,912, 2,215,372)
+- 병합 전 값과 비교
+  - k6 p95: 병합 전 15.1~24.4 ms(load1 10~24)에서 4.2~14.1 ms로 하락
+  - 서버 p95: 8~15 ms에서 2.3~8.6 ms로 하락
+  - lag p99: 0.44~0.66 s에서 0.26~0.52 s로 하락
+  - 부하 조건이 달라(병합 전 load1 10~24, 이번 6.7~7.4) 병합 효과로 귀속 불가, 이번 값은 "병합 뒤 구조도 목표 안"이라는 확인에 한정
+- 첫 run(s1)이 이후 run보다 높음: JVM 가동 후 4분 시점이고 서버 p95 6.9 ms에서 2.3 ms로 내려가는 JIT 안정화 경향, 원인 확정 불가
+
+- Grafana(공식 Image Renderer, 절대 범위 10:11~10:23 KST, s1~s4 전 구간)
+  - 투영 lag p99: ![lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp189-r-panel-1.png)
+    - 설명: p99 최대 0.8 s(s1 초반), 이후 0.25~0.35 s, 5 s 선 근처 0건
+  - sha256 c8a64f982335aa85cd623f5bbb5f335260ea6ffc949730cdd4960aad1a0eb2e5
+  - 투영 조회 p95: ![read](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp189-r-panel-4.png)
+    - 설명: s1 초반 최대 22.5 ms 후 2~4 ms, 10:20의 23.5 ms 점은 s4 시작 직후 요청이 적은 1분 rate 창의 인공 점(s4 전체 k6 p95는 4.2 / 4.9 ms)
+  - sha256 d9150c387beb8655244c38535e525deead67c5927be519a74622fa666d748fb5
+- Kafka UI consumer group `atlas-settlement-projection`(멤버 12, 12 partition, total lag 0): ![group](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/exp189-r-kafkaui-group.png)
+  - sha256 3ab81ce995ae549cec66bd9e9917bbdf5c0bf19f062141d7ee3d2eecd1d406d2
+
+### H4b 추가 쌍
+
+- 방법: `compare/run.sh pairs`, 쌍 11~16, run 30 s(앞 8 s 제외), 쌍마다 새 DB, 시작 load1 4.4~7.6(전부 clean)
+
+| 쌍 | 순서 | 시작 load1 a0/a3 | p50 A0 ms | p50 A3 ms | p50 비 | p95 비 |
+|---|---|---|---|---|---|---|
+| 11 | A3 먼저 | 5.65/7.02 | 3.67 | 3.46 | 0.941 | 0.926 |
+| 12 | A0 먼저 | 4.39/4.76 | 3.54 | 3.79 | 1.070 | 1.061 |
+| 13 | A3 먼저 | 7.59/7.33 | 4.04 | 4.06 | 1.004 | 0.930 |
+| 14 | A0 먼저 | 6.24/6.60 | 4.09 | 3.83 | 0.937 | 1.041 |
+| 15 | A3 먼저 | 5.52/5.19 | 3.76 | 4.07 | 1.082 | 1.068 |
+| 16 | A0 먼저 | 6.45/5.68 | 3.98 | 4.11 | 1.032 | 1.016 |
+
+- 새 쌍 6개: p50 비 중앙값 1.018, 최대 1.082. 기존 clean 쌍 5개와 합친 11개: 중앙값 1.004, 최대 1.103, 최소 0.882
+- 합친 11쌍이 H4b 규칙(clean 쌍 ≥ 5, 중앙값 ≤ 1.10, 최대 ≤ 1.15) 충족
+
+### 재측정 판정
+
+- H1: clean steady 4개 모두 k6 p95 ≤ 14.1 ms(잔액 4.2~12.5, 30일 합계 4.6~14.1)로 20 ms 이하, 반증 0건
+- H2: clean steady 4개 모두 lag p99 0.26~0.52 s로 5 s 이하, 반증 0건
+- H3, H9 동반 확인: 4 run 판매자 불일치 0, drift 0
+- H4b: 새 쌍 포함 11쌍에서 성립 유지
+- 규칙 적용 결과
+  - 사전 등록 반증 조건 해당 0건, `✓ 결정(가정)` 유지, ADR-0167과 D-221의 판정 변경 0건
+  - 재검토 조건: "시작 load1 < 8 steady run 3개 이상" 충족으로 소진, 이후 조건은 "원장 항목 수나 조회 rate가 이 문서의 가정(항목 200만 행, 조회 50건/s)을 넘는 부하에서 재측정"
+- 한계: 단일 host의 Colima VM 안 측정, 항목 200만 행 규모, run 길이 120초, 4 run의 시작 load1이 6.7~7.4로 8에 가까움(VM load 3.5~6.3)
+
+## 측정 환경 교정(규칙 밖 판단)
+
+[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 후속 교정. 사용자 지시("잘못된 가상환경이나 리소스 설정으로 진행됐거나 오염된 측정을 전부 교정하고 재이행")에 따라 이 절과 아래 "재측정 계획"을 재측정 run 전에 고정한다. 앞 절의 값과 판정은 변경하지 않고, 새 환경의 재측정이 끝난 뒤에만 갱신한다
+
+- 교정 근거와 컨테이너별 전수 표, 산식, 외부 출처: [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)
+- 교정 대상: 스택 컨테이너 한도 0건(원본 앱 JVM은 힙 지정 0건이라 VM 13 GiB의 25%인 약 3.2 GiB가 상한), Kafka broker 힙 기본 1 GiB, 시작 게이트의 호스트 load1 의존(자기 스택의 기동과 시드 부하가 판정에 합산)
+- 이 스택 한도 합: 메모리 8,832 MiB(예산 10,547 MiB의 83.7%), cpus 8.0(VM 10 CPU의 80%)
+
+### 자원 한도 교정(이전 → 이후)
+
+| 컨테이너 | 이전 | 이후 | 이유 |
+|---|---|---|---|
+| Kafka broker 3대 | 한도 0건, 힙 기본 1 GiB | 힙 512 MiB, 960m, cpus 0.75 | 산식 512 × 1.6 + 128 = 947 → 960m |
+| 원본 PostgreSQL | 한도 0건 | 1536m, cpus 1.5 | 한도 합을 예산 안으로 조정, 사용량 관측 0건이라 EXP-190 관측(609 MiB)의 2.5배 |
+| 투영 PostgreSQL | 한도 0건 | 1536m, cpus 1.5 | 위와 동일 |
+| 원본 앱 JVM | 힙 지정 0건, 한도 0건 | 힙 512 MiB, 960m, cpus 0.75 | relay와 대사만 담당 |
+| 투영 JVM 2대 | 힙 512 MiB, 한도 0건 | 힙 유지, 960m, cpus 1.0 | 산식 947 → 960m |
+| 투영 DB 풀 | 기본 20 | 10 | consumer thread 6 + 조회 여유 4 |
+| kafka-ui | 상시 기동 | profile 분리(GUI 증거 캡처 때만) | 측정 중 544 MiB 절감 |
+
+### 시작 게이트 교정(사전 등록 규칙 변경)
+
+| 항목 | 이전 | 이후 | 바꾼 이유 |
+|---|---|---|---|
+| 폐기 기준 | run 시작 호스트 load1 8 미만, 끝 12 이하 | (가) 스택 기동 전 호스트 load1 기준선 8 미만, (나) 부하 워밍업(15초 윈도 반복, 첫 윈도 폐기, 3 윈도 안정), (다) run 시작 시 `measure-lock.sh guard` 종료코드 0과 스택 유휴 CPU 합이 VM CPU의 25% 미만 | 호스트 load1은 자기 스택의 기동과 시드 부하와 다른 프로젝트 부하의 합산 |
+| 호스트와 VM load1 | 폐기 기준 | 기록만 | 위와 동일 |
+| 워밍업 | 가동 직후 run 1개(60초)를 별도 표기 | 부하 하에서 15초 윈도 반복, 첫 윈도 폐기, 3 윈도 p95 안정(범위 0.15 이하, 기울기 0.05/윈도 이하), 안정 판정의 범위값이 그 창의 A/A 노이즈 하한 | 고정 시간 대기는 부하가 없어 JIT, cache, connection pool 미가열 |
+| CPU throttle | 기록 0건 | run마다 컨테이너 `cpu.stat`의 `nr_throttled` 증가량 기록(`run-gate.sh end`), 비율 0.05 초과 시 THROTTLED 표기 | `--cpus`는 CFS quota라 throttle이 꼬리 지연을 만듦 |
+| CPU 분리 | SUT와 부하 생성기가 같은 CPU | SUT cpuset 0-7, 부하 생성기 cpuset 8-9 | 부하 생성기와 SUT의 CPU 경쟁 제거 |
+| 구현 | 수동 기록 | `run-gate.sh`, `e2e.sh`의 `up`, `warmup`, `gate`, `endrun`, `compare/run.sh`(meta의 `gate`) | 정본은 `load-tests/event-platform/run-gate.sh` |
+
+- 한계: guard는 컨테이너만 보므로 호스트 쪽 프로세스(다른 에이전트의 빌드)의 부하는 관측 밖, 각 run의 호스트 load1을 기록해 사후 표기
+
+### 이전 결과에 주는 영향
+
+| run 집합 | 이전 환경 | 분류 | 조치 |
+|---|---|---|---|
+| 1차 실스택 run(시작 load1 10.6~24.0) | 오염, 한도 0건 | 오염(시간 값은 맥락용) | 대체 완료(clean 창 재측정), A-1이 새 환경 값으로 다시 대체 |
+| 보강 창 steady 2 run(시작 load1 20.3, 15.7) | 오염 | 오염 | 대체 완료 |
+| clean 창 가동 직후 run(시작 호스트 8.34) | 판정 제외 | 제외 유지 | 판정 제외 유지, A-1의 부하 워밍업 윈도(첫 윈도 폐기)가 대체 |
+| clean 창 steady s1~s4(시작 호스트 6.67~7.35, VM 3.52~6.26) | 한도 0건, 앱 JVM 힙 약 3.2 GiB 상한, guard·유휴 CPU 기록 0건 | 재실행 대상(자원 설정 어긋남) | A-1 |
+| 정합성 verify 10회(차이 0) | 불변식 | 유지 | 유지, A-1 steady마다 같은 검사 재실행 |
+| 비교 하네스 `cmp` 21 run | 단일 PostgreSQL 컨테이너 `--cpus 4 --memory 6g`(한도 정상), 11 run만 clean | 한도 정상, 오염 run 10건 | 생략(범위 밖 결정): A0h, A1, A2, A4 칸 |
+| H4b 쌍 1~10(`cmp2`, clean 쌍 4, 5, 6, 7, 10) | 컨테이너 한도 정상, 시작 호스트 load1 5.92~7.21 | 유지, 새 게이트의 유휴 CPU 기록 0건 | 유지, A-2에서 쌍 6개 추가 |
+| H4b 쌍 11~16(`cmp3`) | 시작 호스트 load1 4.39~7.59 | 유지, 같은 이유 | A-2의 쌍 21~26으로 대체 |
+
+- 시작 조건 재확인(분석만, 실행 0건): 비교 하네스 `meta.txt` 53건(`cmp` 21, `cmp2` 20, `cmp3` 12) 모두 `other_stack` 공백이라 다른 실험 컨테이너 동시 가동 0건. guard 동등 조건은 충족하고, 스택 유휴 CPU 합은 기록 0건, 새 규칙의 (다)는 재측정에서 처음 확인
+- 쌍 clean 판정(옛 규칙): 시작 호스트 load1 8 미만. 새 규칙에서도 호스트 load1 8 이상인 쌍(1, 2, 3, 8, 9)은 이미 clean 아님으로 분류되어 있어 변경 0건
+
+## 재측정 계획
+
+앞 절 "clean 창 재측정"과 같은 하네스, 판정 규칙(H1 k6 p95 20 ms 이하, H2 lag p99 5 s 이하, H4b 쌍 규칙)을 새 환경(위 교정)에서 반복한다. 값은 새 표로 따로 적고 이전 표와 합산하지 않는다. 정확한 명령, 잠금 tag, 25분마다 `measure-lock.sh heartbeat`, 캡처 목록은 [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)의 "재이행 창 순서" 절이 정본. 비판 검토 결과 약 10개 창, 402분으로 축소(이전 14개 창, 725분)
+
+| 창 | 항목 | run 수 | 예상 소요(분) | 우선순위 | 근거 |
+|---|---|---:|---:|---|---|
+| A-1 | H1, H2 steady 3(+부하 워밍업 윈도 판정 제외) | 3(시도 최대 5) | 47 | P0 | 이전 창 `events.log` 측정 구간 1,260초에서 s4 제외 20분 + 기동과 시드 20(가정) + 부하 워밍업과 A/A 7 |
+| A-2 | H4b 쌍 6(a0 대 a3, 12 run)과 A/A 2 run | 14 | 35 | P0 | 이전 `cmp3`의 run당 약 39초 × 14 = 9분 + 기동, 마이그레이션, 시드 16(가정) + 신규 5 |
+
+- 필요한 창: 2개, 합계 82분(영역 기본 70 + 신규 12)
+- 판정 연결: 게이트 통과 steady 3개 이상에서 사전 등록 규칙 그대로 판정, 3개 미만이면 결론 불가로 기록. steady 3개 p95의 범위가 창의 A/A 하한 이내이면 run 간 차이 0건으로 기록
+- H4b: 쌍 6개에 같은 규칙(clean 쌍 ≥ 5, p50 비 중앙값 ≤ 1.10, 최대 ≤ 1.15)을 적용, 비가 A/A 하한 이내이면 차이 0건. 이전 clean 쌍과 합산하지 않고 새 표로 기록
+- 부하 워밍업이 이전 "가동 직후 run 1개(60초)"를 대체: 첫 윈도 폐기 뒤 3 윈도 안정에서 steady 시작
+- 해석 한계: steady 3개는 p95 상한 판정(반증 조건 1개라도 위반 시 ✗)에는 충분하지만 "문제 0건"의 확률 상한은 n=3에서 63.2%(1 − 0.05^(1/3))까지 양립. pgbench는 원본 postgres 컨테이너 안에서 돌아 SUT와 CPU 분리 불가
+- 생략(범위 밖 결정): A0h, A1, A2, A4 칸(예상 18분), 이유는 상대 비교라 판정 입력 제외, 환경 의존 낮은 칸, 재검토 조건은 H4b 쌍 중앙값이 1.10 초과 또는 A2, A4 채택 논의가 생길 때
+- 검증: `docker compose config -q`로 A 스택 구문 통과(실행 0건), 게이트 스크립트는 docker·guard 스텁으로 종료코드 0, 1, 3, 6, 7 동작 확인, 스택 기동과 측정 run 0건(호스트 측정 창 보호), 위 소요 시간은 이전 창의 파일 시각과 기록에서 환산한 예상값
+
+## 재이행 결과 (#1255, 교정된 하네스의 A-1, A-2)
+
+위 "측정 환경 교정"과 "재측정 계획"의 환경(자원 한도, `run-gate.sh` 게이트, cpuset 분리)에서 실행한 결과, 앞 절 값과 합산하지 않음
+
+### 재이행 조건과 이탈 기록
+
+- 구성: 커밋 `b8e6fcf9`의 `atlas-application` 이미지(`ev-b8e6fcf9245a`) 투영 JVM 2대(`-Xmx512m`), Kafka 3 broker(힙 512 MiB, 한도 960m, cpus 0.75), 원본·투영 PostgreSQL 각 1536m, cpus 1.5, 원본 항목 200만 행 backfill
+- 창: A-1(잠금 tag `eva`, 2026-12-13 04:06 취득, 약 22분 뒤 release), A-2(`eva-cmp`, 04:28 취득, 약 14분 뒤 release), 둘 다 보유자 확인 뒤 실행, 창마다 스택 down 확인(라벨 컨테이너 0개)
+- 하네스 수정(A-1 창 안, 규칙 밖 판단)
+  - `e2e.sh seed`가 `after-seed.sql`의 마감 행 INSERT에서 `settlement_seller_balance_checkpoint_pkey` 중복으로 실패. 앞 clean 창과 같은 증상, 앱 JVM의 마감 worker가 스택 기동 직후 같은 판매자 1,000명 행을 먼저 넣은 것이 원인 후보이고 확정 불가
+  - 수정: `after-seed.sql`의 INSERT에 `ON CONFLICT (seller_id) DO UPDATE`(시드 계산값으로 덮어씀) 추가, `e2e.sh seed`에 `SEED_RESUME=1`(항목 적재 뒤 실패한 seed의 나머지 단계만 재실행) 추가. 항목 200만 행 적재는 이미 끝난 상태라 `SEED_RESUME=1`로 마감 행, 투영 backfill(2,000,000건), 집계 테이블 적재만 다시 실행, 투영 항목 2,000,000건 일치 확인
+  - 이후 상태: 비교 하네스는 앱 JVM 없는 단일 PostgreSQL이라 충돌 0건, 이 수정이 결과에 주는 영향 0건
+- 부하 워밍업(`e2e.sh warmup`): 15초 윈도 8개 실행, 첫 윈도 p95 1,030 ms(폐기), 이어진 7개 윈도 p95 7.40, 9.05, 4.75, 4.52, 5.85, 4.65, 5.91 ms
+  - 규칙은 8 윈도 안 안정 판정이고 결과는 UNSTABLE(마지막 3 윈도 범위 0.230 > 0.15, 기울기 0.005/윈도 ≤ 0.05), 이 창의 A/A 노이즈 하한 0.230
+  - 해석: 불안정 판정이지만 p95 절대값이 4.5~9 ms로 판정 기준 20 ms의 절반 이하라 steady 진행, 판정 규칙(20 ms, 5 s) 영향 0건. 사전 규칙에 UNSTABLE 이후 분기가 없어 이 진행은 규칙 밖 판단
+- 게이트: s1, s2, s3 모두 CLEAN 첫 시도(s2는 같은 호스트의 다른 프로젝트 Testcontainers 컨테이너로 guard_rc=6이 1회 나와 30초 대기 뒤 재시도에서 통과), 폐기한 run 0개
+- THROTTLED: 3 run 모두 THROTTLED 표기(`nr_throttled`/`nr_periods` 비율 0.144~0.157, 상위는 전부 `kafka-1`, `kafka-2`, `kafka-3`, cpus 0.75 quota)
+
+### H1, H2 steady run
+
+| run | 시작 호스트 load1 | VM load1 | 스택 유휴 CPU % | k6 p95 ms 잔액 / 30일 합계 | 서버 조회 p95 ms | lag p50 s | lag p99 s | 판매자 불일치 | drift | THROTTLE 비율 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| s1 | 15.17 | 3.42 | 23.1 | 4.77 / 5.31 | 2.75 | 0.18 | 0.63 | 0 | 0 | 0.157 |
+| s2 | 9.03 | 2.06 | 18.4 | 3.73 / 4.10 | 2.12 | 0.18 | 0.52 | 0 | 0 | 0.144 |
+| s3 | 13.44 | 2.44 | 11.0 | 4.26 / 4.85 | 2.30 | 0.18 | 0.47 | 0 | 0 | 0.155 |
+
+- 값 출처: k6 p95는 `s<N>.k6.out`, lag와 서버 p95는 Prometheus `increase`(run 창에서 앞 15초 제외, 서버 값은 두 조회 URI 합산이라 맥락값), 불일치와 drift는 run마다 `verify`
+- 호스트 load1은 기록만(새 규칙). 시작 load1 9.03~15.17은 옛 규칙(8 미만)이면 3 run 모두 폐기 대상, 새 규칙의 guard와 유휴 CPU 기준(25% 미만)은 3 run 모두 통과
+  - VM load1 2.06~3.42, 호스트 load1 상승 원인은 같은 호스트의 다른 에이전트 작업이 후보이나 확정 불가
+- 각 run은 분개 100건/s 120초와 조회 50건/s 120초 동시, k6 요청 6,000~6,001건 중 실패 0건
+- 정합성: 3 run 모두 `differing_lines` 0, `drift_rows` 0, 이벤트 없는 항목 0, 최종 원본 = 투영 = 2,192,508행
+- run 간 차이: k6 p95의 (최대 − 최소) / 평균 잔액 0.245, 30일 합계 0.255로 이 창의 A/A 노이즈 하한 0.230보다 큼. "run 간 차이 없음" 표기 0건(절대 차이 1.0~1.2 ms)
+
+- 판정(사전 등록 규칙 그대로)
+  - H1: clean steady 3개 모두 k6 p95 ≤ 5.31 ms로 20 ms 이하, 반증 0건
+  - H2: 3개 모두 lag p99 0.47~0.63 s로 5 s 이하, 반증 0건
+  - 규칙 적용 결과: 반증 조건 해당 0건, `✓ 결정(가정)` 유지, ADR-0167과 D-221의 판정 변경 0건
+  - 표본 한계: n=3이라 "문제 0건"의 확률 상한은 63.2%까지 양립
+
+- 앞 clean 창(s1~s4)과 비교
+  - k6 p95: 4.2~14.1 ms → 3.7~5.3 ms로 같은 방향이면서 폭 축소
+  - lag p99: 0.26~0.52 s → 0.47~0.63 s로 소폭 상승. 같은 부하에서 Kafka broker 3대가 cpus 0.75 quota에 걸려 THROTTLED(비율 0.14~0.16)된 것이 후보 원인이나, 이 창은 한 번뿐이고 broker throttle과 lag를 연결하는 대조(quota 해제 run)가 0건이라 추정이며 확정 불가
+  - 환경 교정 효과로 단정하지 않음: 앞 창은 힙 지정 없는 앱 JVM과 한도 0건, 이번은 한도 있는 스택이라 두 값의 차이는 한도, 게이트, 워밍업, 호스트 부하 어느 쪽에서 왔는지 분리 불가
+
+- Grafana(절대 범위 04:13:30~04:23:30 KST, s1~s3 전 구간, 사이 빈 곳은 run 사이 drain 구간에 부하와 요청이 없어 rate가 비는 것)
+  - 투영 lag p99: ![lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/a1-lag-p99.png)
+    - 설명: p99 최대 0.86 s(s1 초반), 이후 0.4~0.7 s, 5 s 선 근처 0건
+  - sha256 0869fd55ec55fdd0b243afad5b5be9b132799f9fdaf220daad75587a02029e45
+  - 투영 조회 p95: ![read](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/a1-read-p95.png)
+    - 설명: 잔액과 30일 합계 모두 1.5~3.5 ms, 한 점이 7 ms이고 s1 끝 구간의 요청이 적은 1분 rate 창의 점으로 s1 전체 k6 p95는 4.77 / 5.31 ms
+  - sha256 3ebf97621c947cbd6c9cc84ea57c7143602bae2198435eb5ffd9a18211d882c9
+  - consumer group lag: ![group](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/a1-group-lag.png)
+    - 설명: 부하 중 최대 430건 순간 상승 뒤 바로 0으로 복귀, 지속 적체 0건
+  - sha256 2fefeca507736432e162a744f48425b2367e8550b6e15889d876e63ebafbb3de
+- Kafka UI consumer group `atlas-settlement-projection`(멤버 12, 12 partition, total lag 0): ![kafkaui](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/a1-kafkaui-group.png)
+  - sha256 acb69d43e2461cdac47231df44743d86873020983e5b55bb9c56c9381329ebbc
+
+### H4b 쓰기 쌍 21~26과 A/A
+
+- 방법: `compare/run.sh`(단일 PostgreSQL 컨테이너 `--cpus 4 --memory 6g`), A/A는 같은 a0 암 2 run, 쌍은 시드 3191로 순서 균형, run 30 s(앞 8 s 제외), 쌍마다 새 DB. 모든 run이 게이트 CLEAN(스택 유휴 CPU 0.0~0.2%), THROTTLE_OK(`nr_throttled` 0)
+- A/A: a0 run 2개의 p50 5.32, 4.80 ms(차이 / 평균 0.103), p95 10.08, 9.70 ms(0.038). 이 창의 p50 노이즈 하한 0.103
+
+| 쌍 | 순서 | 시작 load1 a0/a3 | p50 A0 ms | p50 A3 ms | p50 비 | p95 비 |
+|---|---|---|---|---|---|---|
+| 21 | A3 먼저 | 3.80/4.98 | 7.20 | 5.92 | 0.822 | 0.729 |
+| 22 | A0 먼저 | 3.26/5.14 | 7.26 | 7.24 | 0.997 | 0.998 |
+| 23 | A0 먼저 | 5.42/3.40 | 7.01 | 7.36 | 1.051 | 1.034 |
+| 24 | A3 먼저 | 4.33/4.18 | 6.97 | 7.13 | 1.024 | 1.012 |
+| 25 | A0 먼저 | 3.56/3.00 | 7.31 | 7.22 | 0.988 | 1.009 |
+| 26 | A3 먼저 | 3.32/3.96 | 7.16 | 7.12 | 0.995 | 1.003 |
+
+- 판정(H4b 규칙 그대로, 이전 clean 쌍과 합산하지 않음): clean 쌍 6개(≥ 5), p50 비 중앙값 0.996(≤ 1.10), 최대 1.051(≤ 1.15)로 성립. 비 1.051 이하는 A/A 하한 0.103 이내, 쌍 21의 0.822는 하한 밖이고 방향이 A3 쪽 낮음이라 규칙에 위반 0건
+- 이상값: 쌍 21의 A3 p50 5.92 ms와 A/A 두 run의 p50 4.8~5.3 ms가 쌍 22~26의 7.0~7.4 ms보다 낮은 값. 창의 초반 run(시드 직후) 3개가 낮은 값이라 시드 직후 캐시 상태가 원인 후보, 확정 불가, 판정은 중앙값 규칙이라 영향 0건
+- 앞 쌍 11~16(중앙값 1.018, 최대 1.082)과 값 방향 동일, 직접 합산 0건
+- 캡처 0장(상대값 표가 정본, pgbench 단일 컨테이너)
+- 원자료: `~/atlas-eva-out/e2e-1255env`, `~/atlas-eva-out/cmp-1255env`(저장소 밖)
+
+## 재이행 2차: broker quota 제거 (#1255)
+
+1차 재이행의 THROTTLED 원인을 제거한 환경에서 A-1만 다시 실행한 결과, 1차 값을 지우지 않고 아래에 추가
+
+### 2차 조건과 이탈 기록
+
+- 변경: Kafka broker의 CFS quota(`cpus` 0.75) 제거, cpuset 0-7만 유지(`compose.kafka.yaml`, 상위 브랜치 `231365ca`)
+  - 근거: 1차 3 run의 THROTTLED 상위 컨테이너가 전부 broker, `kafka-1`의 `nr_periods` 82~93%가 throttle(부모 확인)
+  - A 오버레이(`compose.a.yaml`)는 broker `cpus`를 따로 지정하지 않아 변경 0건, 주석 문구만 정정
+- 같은 구성: 커밋 `b8e6fcf9` 이미지, 투영 JVM 2대, 항목 200만 행, 같은 `e2e.sh`(1차에서 고친 시드 포함)
+- 이탈 1건(중단한 창 1개): 같은 날 먼저 시도한 창에서 내 실행 스크립트가 `wait`를 쓰면서 백그라운드 heartbeat 루프를 함께 기다려 s1 뒤에서 약 57분 멈췄고, 잠금 만료(08:36:58) 직후 다른 에이전트가 잠금을 가져가 중단
+  - s1은 THROTTLE 기록이 멈춘 구간을 포함해 희석(`nr_periods` 120,412), s2는 `THROTTLE_OK` 비율 0.010이나 종료 시각이 만료 10초 뒤, s3 실행 0건. 판정 사용 0건(폐기)
+  - 같은 셀을 새 창에서 처음부터 재실행, 아래 값이 전부 이 창의 값
+- 부하 워밍업: 15초 윈도 8개, 첫 윈도 p95 140.5 ms(폐기), 이어진 7개 6.77, 9.71, 4.30, 4.12, 4.74, 3.91, 3.88 ms
+  - 판정 UNSTABLE(마지막 3 윈도 범위 0.206 > 0.15, 기울기 0.103/윈도 > 0.05), 이 창의 A/A 하한 0.206
+  - 윈도 p95가 판정 기준 20 ms의 절반 이하라 1차와 같이 steady 진행(사전 규칙에 UNSTABLE 이후 분기 0건이라 규칙 밖 판단)
+- 게이트: s1, s2, s3 모두 CLEAN(guard 0, 스택 유휴 CPU 18.3%, 14.2%, 10.0%). s1과 s3은 첫 시도의 유휴 CPU가 30.6%, 36.3%(기준 25% 이상, 상위 broker 3대)라 대기 뒤 재시도에서 통과, 폐기한 run 0개
+
+### 2차 H1, H2 steady run
+
+| run | 시작 호스트 load1 | VM load1 | k6 p95 ms 잔액 / 30일 합계 | 서버 조회 p95 ms | lag p50 s | lag p99 s | 판매자 불일치 | drift | THROTTLE 비율 |
+|---|---|---|---|---|---|---|---|---|---|
+| s1 | 4.41 | 1.85 | 3.87 / 4.12 | 2.47 | 0.16 | 0.25 | 0 | 0 | 0.004 |
+| s2 | 5.29 | 2.62 | 3.54 / 4.21 | 2.40 | 0.16 | 0.25 | 0 | 0 | 0.004 |
+| s3 | 6.17 | 2.65 | 4.77 / 5.61 | 3.00 | 0.16 | 0.70 | 0 | 0 | 0.011 |
+
+- 값 출처와 산식은 1차 표와 동일(k6 `s<N>.k6.out`, lag와 서버 p95는 Prometheus `increase`와 run 창 앞 15초 제외, 정합성은 run마다 `verify`)
+- THROTTLE: 3 run 모두 THROTTLE_OK(비율 0.004~0.011, 기준 0.05 이하), 상위는 `application`과 투영 JVM의 소량(`nr_throttled` 23~67)이고 broker는 상위 3개에서 제외. 1차의 THROTTLED(0.144~0.157, broker 상위)가 해소
+- 정합성: 3 run 모두 `differing_lines` 0, `drift_rows` 0, 이벤트 없는 항목 0
+- 호스트 load1은 기록만. 시작 4.41~6.17로 옛 규칙(8 미만)도 3 run 모두 통과, 끝 load1 최대 8.53
+- 판정(사전 등록 규칙 그대로)
+  - H1: clean steady 3개 모두 k6 p95 ≤ 5.61 ms로 20 ms 이하, 반증 0건
+  - H2: 3개 모두 lag p99 0.25~0.70 s로 5 s 이하, 반증 0건
+  - 규칙 적용 결과: 반증 0건, `✓ 결정(가정)` 유지, ADR-0167과 D-221 변경 0건. n=3이라 "문제 0건"의 확률 상한 63.2%까지 양립
+- run 간 차이: k6 p95의 (최대 − 최소) / 평균 잔액 0.303, 30일 합계 0.321로 창의 A/A 하한 0.206보다 큼, "run 간 차이 없음" 표기 0건
+  - s3이 s1, s2보다 높음(lag p99 0.70 s 대 0.25 s), s3 시작 직전 호스트 load1이 가장 높았으나 원인 확정 불가
+
+### 1차 대비
+
+| 지표 | 1차(broker quota 있음) | 2차(broker quota 없음) |
+|---|---|---|
+| THROTTLE 비율 | 0.144~0.157(THROTTLED 3/3) | 0.004~0.011(THROTTLE_OK 3/3) |
+| k6 p95 ms(잔액, 30일 합계) | 3.73~4.77, 4.10~5.31 | 3.54~4.77, 4.12~5.61 |
+| lag p99 s | 0.47~0.63 | 0.25~0.70 |
+| lag p50 s | 0.18 | 0.16 |
+
+- 변화: lag p50은 0.18에서 0.16 s로 소폭, lag p99의 s1, s2는 0.47~0.63에서 0.25 s로 하락, s3은 0.70 s로 1차 범위 밖 상승. k6 p95는 범위 겹침(차이 0건에 가까움)
+- 해석(추정): broker quota 제거가 lag p99를 낮췄을 가능성이 있으나 3 run 중 s3이 반대이고 run 간 차이가 A/A 하한보다 커 단정 불가. 조회 지연(k6 p95)은 읽기 경로가 broker를 거치지 않아 영향 작음이 일관되나 이 비교만으로는 확정 불가
+
+### A-2(H4b 쌍) 재실행 0건의 근거
+
+- 비교 하네스는 단일 PostgreSQL 컨테이너(`--cpus 4 --memory 6g`)에서 pgbench를 돌리고 Kafka broker 0개라 broker quota가 개입하는 경로 0건
+- 쌍 6개와 A/A 2 run을 합친 14 run 전부 `meta.txt`의 `throttle`이 THROTTLE_OK, `nr_throttled` 0(14/14)
+- 판정 값이 두 arm의 쓰기 p50 비라 공통 환경 효과가 상쇄. 따라서 재실행하지 않고 1차 결과를 유지
+
+- Grafana(절대 범위 09:28:30~09:36:30 KST, s1~s3 전 구간, run 사이 빈 곳 없음)
+  - 투영 lag p99: ![lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/a1r2-lag-p99.png)
+    - 설명: p99가 0.24~0.31 s에서 s3 구간(09:34:40 이후)에 최대 0.82 s로 상승, 5 s 선 근처 0건
+  - sha256 f0162662faa4f997cf24c9cc87207b6c4b7a01b0e33fb1065bdf73db79b1cf84
+  - 투영 조회 p95: ![read](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/a1r2-read-p95.png)
+    - 설명: 잔액 1.9~2.9 ms, 30일 합계 2.4~3.6 ms로 20 ms 선 근처 0건
+  - sha256 f98e8ab73218add9ee14c5bbdf9fbf92bdb63ce3aa6cf0c423dbdde9de64e4ae
+  - consumer group lag: ![group](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/a1r2-group-lag.png)
+    - 설명: 대부분 0이고 최대 430건 순간 상승 뒤 즉시 0 복귀, 지속 적체 0건
+  - sha256 2efca3e776960c19138dddb2348fc48c64cbd0e68ce4fca7a1f25f2dcc4646c9
+- Kafka UI: 이 창 종료 때 `atlas-settlement-projection`의 멤버 12, total lag 0, STABLE이 1차 캡처와 바이트 동일한 화면이라 1차 이미지를 그대로 인용
+- 원자료: `~/atlas-eva-out/e2e-1255env-r2b`(저장소 밖)
+
 ## 검증 상태
 
 - 정합성 불변식: 실스택 10회 검증(판매자 1,000명 원본 대 투영 `diff`, drift 표, 이벤트 없는 항목 대조) 전부 차이 0
 - 통합 시험: 신규 Docker 시험 12건(원본 6, 투영 6)을 같은 명령으로 3회 통과, Docker 없는 신규 시험 9건(계약 2, 소비자 계약 3, 계층 4)과 기존 경계·소유권 시험도 통과
-- 시간 값: 호스트 load1 4~33 구간이라 clean 기준을 만족한 실스택 run 0개, 결론은 건수와 불변식으로만 냄
+- 재이행 1차(#1255 A-1, A-2, 한도·게이트 교정 환경): steady 3개 CLEAN(k6 p95 3.7~5.3 ms, lag p99 0.47~0.63 s, 불일치와 drift 0), THROTTLED 3개(Kafka broker quota), 부하 워밍업 UNSTABLE, H4b 쌍 6개 성립(중앙값 0.996, 최대 1.051), 판정 변경 0건
+- 재이행 2차(broker quota 제거, A-1만): steady 3개 CLEAN, THROTTLE_OK(0.004~0.011), k6 p95 3.5~5.6 ms, lag p99 0.25~0.70 s, 불일치와 drift 0, 부하 워밍업 UNSTABLE, 판정 변경 0건, A-2는 broker 비개입이라 재실행 0건
+- 시간 값: 1차 측정은 호스트 load1 4~33 구간이라 clean 실스택 run 0개, #1255 재측정에서 시작 load1 < 8 steady run 4개(조회 k6 p95 4.2~14.1 ms, lag p99 0.26~0.52 s)와 H4b 쌍 6개를 추가
 - 보강: 쌍 10개 중 clean 5개, 쌍 7~10은 데이터를 본 뒤 추가, 같은 창 steady 2 run은 clean 기준(시작 load1 < 8) 밖
 - 비교 하네스: A0~A4 n = 3 중 clean은 A0, A3만 3/3, 나머지는 clean 1~2/3, 암 사이 순서 효과 포함
 - 하네스 결함: A4 refresh 3회차 이후 성공 여부 확인 불가, 첫 시도 1회 무효
