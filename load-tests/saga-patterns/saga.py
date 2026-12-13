@@ -9,6 +9,8 @@ saga: RESERVE(location) -> CAPTURE(payment, 5% 거절) -> LEDGER(ledger) -> NOTI
   b  Kafka command/reply(단순): commit 뒤 직접 produce, 타임아웃 sweeper 재전송, 효과 자연 키만
   c  choreography: 서비스별 outbox relay, 이전 이벤트 구독, 효과 자연 키만, inbox 없음
   d  outbox + inbox 오케스트레이션: 양쪽 outbox relay와 inbox 중복 제거
+  c2 (PATTERN=c, C_IDEMPOTENT=1, NOTIFY_KEY=1) choreography + inbox + notify 자연 키(#1259): 중복 제거 마커와 효과를 같은 transaction 에,
+     외부 호출(payment capture)은 in-progress 기록 -> 호출 -> completed(Azure Idempotent Consumer 패턴). run.py 가 이름 c2 로 부른다
 
 주입은 CRASH_ROLE/CRASH_POINT/CRASH_AT_S 으로 한 process에 건다(os._exit(137), 정리·commit 없음).
 이 파일은 runner 컨테이너 안에서만 실행된다. 호스트 구동은 run.py.
@@ -47,6 +49,11 @@ WORKERS = int(E.get('WORKERS', '8'))
 CONSUMERS = int(E.get('CONSUMERS', '3'))     # 메시지 패턴의 consumer thread 수(= topic partition 수)
 DUP = E.get('DUP', '0') == '1'            # X6: 모든 produce를 2회 전달
 CLAIM_FIRST = E.get('CLAIM_FIRST', '1') == '1'   # (a)의 Idempotency-Key를 효과 실행 전에 먼저 점유(경쟁 호출을 key 행 잠금으로 직렬화). 0이면 SELECT 후 효과 실행(구 (a), EXP-183 #1245의 a1)
+C_IDEMPOTENT = E.get('C_IDEMPOTENT', '0') == '1'   # (c2) choreography 소비자에 inbox 를 둔다(#1259). 0이면 (c)는 EXP-183과 같이 inbox 없음
+NOTIFY_KEY = E.get('NOTIFY_KEY', '0') == '1'       # (c2) notify 효과에 자연 키 (saga, 단계)를 둔다. 0이면 호출마다 효과가 생긴다(EXP-183과 같음)
+ARRIVAL = E.get('ARRIVAL', 'fixed')                # fixed: 등간격(EXP-183과 같음). poisson: 지수 분포 도착 간격(open 모델, #1259)
+ARRIVAL_TICK_S = float(E.get('ARRIVAL_TICK_S', '0.05'))   # 부하 생성기 반복 주기(commit 묶음 단위)
+ARRIVAL_SEED = int(E.get('ARRIVAL_SEED', '192'))
 INBOX_LATE = E.get('INBOX_LATE', '1') == '1'   # (d)의 inbox 삽입을 효과·reply outbox와 같은 transaction 끝으로 둠. 0이면 효과 실행 전 삽입(구 (d), EXP-183 #1245의 d1)
 STALE = E.get('STALE', '0') == '1'        # X7: 각 saga의 첫 메시지를 3초 뒤 다시 전달(역전)
 SLOW_PROVIDER = E.get('SLOW_PROVIDER', '0') == '1'   # X10: 일부 provider 응답이 timeout보다 늦음
@@ -204,7 +211,9 @@ def step_ledger(conn, saga):
 
 
 def step_notify(conn, saga):
-    """자연 키가 없는 효과: 카운터 증가. 호출마다 효과가 생긴다."""
+    """기본은 자연 키가 없는 효과: 카운터 증가, 호출마다 효과가 생긴다. NOTIFY_KEY=1(c2)이면 (saga, 단계) 자연 키를 먼저 삽입하고 이미 있으면 효과 0건."""
+    if NOTIFY_KEY and q(conn, "INSERT INTO notify_key(saga_id,step) VALUES (%s,'notify') ON CONFLICT DO NOTHING", (saga,)).rowcount == 0:
+        return 'NOTIFIED', False
     q(conn, 'UPDATE notify_counter SET n=n+1 WHERE id=1')
     q(conn, 'INSERT INTO effect_log(saga_id,kind) VALUES (%s,%s)', (saga, 'notify'))
     return 'NOTIFIED', True
@@ -423,10 +432,35 @@ def run_http_service(service):
     Server(('0.0.0.0', PORTS[service]), Handler).serve_forever()
 
 
+def idempotent_gate(conn, service, step, inbox_id):
+    """(c2) Azure Idempotent Consumer: 중복이면 True(이미 처리했으니 건너뜀).
+    - 외부 호출 단계(payment capture, provider 가 별도 commit): in-progress 마커를 먼저 commit -> 호출 -> 호출 뒤 completed. in-progress 가 남아 있으면 이전 시도가
+      일부만 끝났을 수 있으므로 단계를 다시 실행한다(provider 는 Request-Id 로 재생, 로컬 효과는 자연 키)
+    - 그 밖의 단계: 마커 삽입을 효과·outbox 와 같은 transaction 에 둔다(고유 제약이 동시 중복의 중재자: 먼저 쥔 transaction 의 commit 까지 기다린 뒤 충돌로 중복 판정)"""
+    if (service, step) == ('payment', 'capture'):
+        row = q(conn, 'SELECT state FROM inbox WHERE msg_id=%s', (inbox_id,)).fetchone()
+        if row and row[0] == 'DONE':
+            commit(conn)
+            STAT['dup_skipped'] += 1
+            return True
+        if row:
+            STAT['inprogress_redo'] += 1
+        else:
+            q(conn, "INSERT INTO inbox(msg_id,state) VALUES (%s,'IN_PROGRESS') ON CONFLICT DO NOTHING", (inbox_id,))
+        commit(conn)
+        return False
+    if q(conn, "INSERT INTO inbox(msg_id,state) VALUES (%s,'DONE') ON CONFLICT DO NOTHING", (inbox_id,)).rowcount == 0:
+        commit(conn)
+        STAT['dup_skipped'] += 1
+        return True
+    return False
+
+
 def run_message_service(service):
     """패턴 b, c, d: Kafka 소비 서비스. partition 수(3)만큼 consumer thread를 둔다."""
     inbox = PATTERN == 'd'
     inbox_late = inbox and INBOX_LATE
+    c_idem = PATTERN == 'c' and C_IDEMPOTENT
     outbox = PATTERN in ('c', 'd')
     if outbox:
         threading.Thread(target=relay_loop, args=(SVC_DB[service],), daemon=True).start()
@@ -451,7 +485,10 @@ def run_message_service(service):
             step, out_topic = msg['type'], 'reply'
         inbox_id = f'{saga}:{msg["type"]}'
         try:
-            if inbox_late:
+            if c_idem:
+                if idempotent_gate(conn, service, step, inbox_id):
+                    return
+            elif inbox_late:
                 # d2: 확인만 한다. 삽입은 아래 최종 commit에서 한다(단계 안의 provider 중간 commit이 inbox를 확정하지 않도록).
                 if q(conn, 'SELECT 1 FROM inbox WHERE msg_id=%s', (inbox_id,)).fetchone():
                     commit(conn)
@@ -475,6 +512,8 @@ def run_message_service(service):
                     outbox_add(conn, topic, saga, payload)
             if inbox_late:
                 q(conn, 'INSERT INTO inbox(msg_id) VALUES (%s) ON CONFLICT DO NOTHING', (inbox_id,))
+            if c_idem and (service, step) == ('payment', 'capture'):
+                q(conn, "UPDATE inbox SET state='DONE' WHERE msg_id=%s", (inbox_id,))
             point = AFTER_EFFECT.get((service, step))
             commit(conn)
             if point:
@@ -722,17 +761,40 @@ def run_client():
         time.sleep(0.05)                          # 분산 구성: 구동기가 start_ts를 쓸 때까지 대기(supervise 구성은 이미 존재)
     start = time.time()
     n = 0
-    interval = 0.05
-    while time.time() - start < DURATION:
-        due = int((time.time() - start) * RATE) - n
-        for _ in range(max(due, 0)):
-            saga = uuid.uuid4().hex
-            q(conn, "INSERT INTO saga(id,state,created_at,lease_until) VALUES (%s,'NEW',%s,0)", (saga, time.time()))
-            if PATTERN == 'c':
-                outbox_add(conn, 'ev.placed', saga, {'saga': saga, 'type': 'ev.placed', 'first': True})
-            n += 1
-        commit(conn)
-        time.sleep(interval)
+
+    def inject(created):
+        saga = uuid.uuid4().hex
+        q(conn, "INSERT INTO saga(id,state,created_at,lease_until) VALUES (%s,'NEW',%s,0)", (saga, created))
+        if PATTERN == 'c':
+            outbox_add(conn, 'ev.placed', saga, {'saga': saga, 'type': 'ev.placed', 'first': True})
+
+    if ARRIVAL == 'poisson':
+        # open 모델: 도착은 완료와 무관하게 지수 분포 간격(평균 1/RATE). created_at 은 생성기가 늦어도 "도착해야 했던 시각"으로 적어
+        # 생성기 지연이 응답 시간에서 빠지지 않게 한다(coordinated omission 방지). 가장 늦은 도착 지연은 gen_lag 파일에 남긴다.
+        rng = random.Random(ARRIVAL_SEED)
+        next_t = rng.expovariate(RATE)
+        lag_max = 0.0
+        while next_t < DURATION:
+            now = time.time() - start
+            if next_t > now:
+                time.sleep(min(next_t - now, ARRIVAL_TICK_S))
+                continue
+            while next_t < DURATION and next_t <= now:
+                lag_max = max(lag_max, now - next_t)
+                inject(start + next_t)
+                n += 1
+                next_t += rng.expovariate(RATE)
+            commit(conn)
+        with open(f'{OUT}/gen_lag', 'w') as handle:
+            handle.write(repr(lag_max))
+    else:
+        while time.time() - start < DURATION:
+            due = int((time.time() - start) * RATE) - n
+            for _ in range(max(due, 0)):
+                inject(time.time())
+                n += 1
+            commit(conn)
+            time.sleep(0.05)
     with open(f'{OUT}/offered', 'w') as handle:
         handle.write(str(n))
 
@@ -831,7 +893,7 @@ def admin_reset():
     for name in DSN:
         conn = connect(name)
         conn.execute('TRUNCATE saga, outbox, inbox, idempotency, reservation, tombstone, effect_log, provider_capture, '
-                     'payment, ledger_entry RESTART IDENTITY')
+                     'payment, ledger_entry, notify_key RESTART IDENTITY')
         conn.execute('DELETE FROM stock')
         conn.execute('INSERT INTO stock VALUES (1, 100000000)')
         conn.execute('DELETE FROM notify_counter')
