@@ -1,6 +1,6 @@
 # ADR-0167: 정산 조회 투영의 JVM과 DB 분리, 옵트인 도입
 
-- 상태: Accepted(`✓ 결정(가정)` 옵트인 도입, 기본 꺼짐, 재이행 3차 2창 #1259에서 CPU quota 해제 구성의 항목 1,000만 행·조회 200건/s 측정으로 1창의 `✗` 환원을 되돌림, 사용자 승인 전 에이전트 제안이며 승인 여부는 확인하지 못함)
+- 상태: Accepted(`✓ 결정(가정)` 옵트인 도입, 기본 꺼짐, 재이행 3차 2창 #1259에서 CPU quota 해제 구성의 항목 1,000만 행·조회 200건/s 측정으로 1창의 `✗` 환원을 되돌림, 재이행 4차 #1261에서 칸 C50, R200 반증 0건으로 상태 유지, 사용자 승인 전 에이전트 제안이며 승인 여부는 확인하지 못함)
 - 날짜: 2026-12-11
 - 관련 결정: [ADR-0103](ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md)(결정 1 중 A3 비동기 투영 기각을 이 ADR이 옵트인 도입으로 대체, A1, A2, A4 기각은 유지), [ADR-0104](ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)(마감 행 + 꼬리), [ADR-0067](ADR-0067-event-log-kafka-relay.md)(xmin 안전 이벤트 로그), [ADR-0143](ADR-0143-kafka-ha-and-buffer.md), [ADR-0163](ADR-0163-service-split-scoring-and-saga-pattern.md)(C1 데이터 소유권 분리가 서비스 분리의 필요 조건)
 - 관련 실험: [EXP-189](../../03-experiments/EXP-189-settlement-projection-distributed.md)
@@ -23,7 +23,11 @@
    - 재이행 3차 1창(#1259, CPU quota 있음, 항목 1,000만 행, 조회 200건/s, CLEAN steady 4개): H2 lag p99 0.50~1.61 s로 반증 0건, H1 k6 p95는 s2가 잔액 72.95 ms와 30일 합계 420.61 ms, s4의 30일 합계가 21.27 ms로 20 ms 초과, 위 재검토 조건의 반증이 성립해 이 1창에서는 `✗`로 환원(D-221 동시 수정)
    - 1창 환원 범위: 항목 1,000만 행과 조회 200건/s의 단일 구성(투영 JVM 2대 각 `cpus 1.0`)이고 행 수와 조회 rate를 분리하지 않았으며 s2는 CPU THROTTLED(0.094)
    - 재이행 3차 2창(#1259, 원본 앱, 원본·투영 PostgreSQL, 투영 JVM의 CFS quota 제거, cpuset만): 항목 1,000만 행과 조회 200건/s의 CLEAN steady 3개 k6 p95 3.70~7.46 ms, lag p99 화면 값 0.41 s 이하, 불일치와 drift 0으로 반증 0건이라 `✓ 결정(가정)` 복귀(quota와 호스트 부하가 함께 바뀌어 1창 반증의 원인이 quota라고 단정 불가)
-   - 재검토 조건(같은 행): 투영 JVM과 DB에 CFS quota를 다시 두거나, 항목 1,000만 행 또는 조회 200건/s를 넘는 부하, 또는 1,000만 행과 조회 50건/s 칸으로 행 수 요인을 분리하려는 경우 CLEAN steady 3개 이상에서 H1(k6 p95 20 ms 이하), H2(lag p99 5 s 이하) 어느 하나라도 반증이면 `✗`로 환원
+   - 재이행 4차(#1261, 같은 quota 해제 구성): 항목 1,000만 행과 조회 50건/s(C50) 4 run k6 p95 잔액 2.91~4.04 ms, 30일 합계 3.44~4.92 ms, 항목 200만 행과 조회 200건/s(R200) 4 run 잔액 2.23~2.61 ms, 30일 합계 2.55~2.97 ms
+     - lag p99 0.245 s와 0.242 s(2창 1 run씩), 불일치와 drift 0으로 반증 0건
+     - 3차 2창 Q(1,000만 행, 200건/s) 중앙값 대비 행 수 요인(R200에서 Q) 약 1.9~2.0배, rate 요인(C50에서 Q) 약 1.2~1.4배, 두 요인 모두 20 ms 근처 도달 0건
+     - 칸당 독립 스택 2개이고 run 간 변동이 요인 차이와 같은 크기라 통계 주장 0건, 상태 변경 0건
+   - 재검토 조건(같은 행): 투영 JVM과 DB에 CFS quota를 다시 두거나, 항목 1,000만 행 또는 조회 200건/s를 넘는 부하일 때 CLEAN steady 3개 이상에서 H1(k6 p95 20 ms 이하), H2(lag p99 5 s 이하) 어느 하나라도 반증이면 `✗`로 환원. 행 수와 조회 rate 요인 분리는 4차에서 이행
    - 기본값 변경 0건: 기본 경로(트리거 켬) 전환은 별도 운영 판단(트리거 켬의 WAL 증가분 capture 트랜잭션당 약 1.05~1.13 KB, 투영 DB 용량)
 2. **구현은 옵트인**(트리거 꺼짐, relay 꺼짐, 투영 모듈은 기동하지 않으면 영향 0)
    - V41: `settlement_entry_event`(outbox, 추가 전용), cursor, `AFTER INSERT` 트리거를 만들고 `DISABLE`
