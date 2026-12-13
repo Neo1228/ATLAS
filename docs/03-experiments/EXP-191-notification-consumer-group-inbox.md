@@ -754,6 +754,11 @@
 - KIP-848 새 consumer rebalance protocol: 이 스택의 broker는 `apache/kafka:3.9.1`(`compose.kafka.yaml`)이고 E27, E28에서 확인한 GA 시점은 Kafka 4.0; E29는 3.9 문서의 3.7 항목에서 early access와 "프로덕션 환경에는 권장하지 않음"을 확인; 3.9.1에서 GA 아님이라 시험 생략, 재검토 조건: broker 4.x 업그레이드
 - static membership(`group.instance.id`): 앱은 `NotificationEventConfiguration`의 `partition.assignment.strategy`를 `CooperativeStickyAssignor`로 명시하고 `session-timeout` 10초, 재분배 실측 12.3초와 14.3초(H3)가 30초 기준 안이라 static membership의 추가 이점 측정 대상 0건. `group.instance.id` 설정은 코드에서 확인 0건이며 시험 생략
 
+### 후속 조정(4차, 메인 에이전트 지시)
+
+- 감사 제외 Kafka run(P-d, P-e): 실행 0건으로 종결, 재검토 조건: 호스트 load1 10 미만에서 감사 제외 peak 2 run과 같은 창 DB worker 1 run을 확보할 수 있는 창
+- K-DB: 25분 창 1개, 셀 1개로 축소. 같은 도착률(알림 130건/s + 감사 100건/s)에서 T3(Kafka + 분리 DB) peak 1 run과 `relaykill` 1 run의 중복 메일 건수를 T1(1창의 baseline 2 run)과 비교, T2 통제군 0건. 다른 에이전트 창이 모두 끝난 뒤 대기열 맨 끝에서 신청하고 4시간 안에 잠금이 안 잡히면 실행 0건으로 종결. 위 K-DB 계획의 2창 구성(T2 통제군, dup)은 이 조정으로 대체
+
 ### 재이행 4차 GUI 증거
 
 - Grafana 패널 6: 출하 기본값 DB worker의 outbox 대기 행. 알림 3,000건 주입 뒤 최대 약 5,200행에서 약 85~90초에 걸쳐 선형으로 줄어드는 곡선 2개(dbsaturate 2 run)
@@ -787,7 +792,7 @@
 - baseline에서 consumer 패널이 No data인 원인: 패널 1과 2는 consumer JVM과 Kafka exporter 지표만 질의하고 DB worker 경로는 이 지표를 발행하지 않는 구조. baseline 증거는 패널 6(`atlas_account_notification_pending`)으로 캡처해야 하며 실행 0건
 - 재측정에서 못 쓴 것: burst의 GUI 증거는 첫 창 stack을 내리면서 캡처 전에 사라져 재캡처 대상, baseline GUI 증거 0건(consumer 패널은 DB worker 경로에서 No data), Kafka UI 캡처 0건
 - 재이행 3차(이슈 #1257): baseline 패널 No data는 패널 6, 7로 해소(위 GUI 증거), 선택 셀(출하 기본값 batch 20, poll 1초의 DB worker saturate)은 시간 규칙으로 실행 0건, 감사 비용을 뺀 Kafka run과 별도 호스트 측정은 실행 0건
-- 재이행 4차(이슈 #1259) 1창: 호스트 load1 9.22~25.20으로 시간 값이 오염되어 P-c, P-d, P-e는 판정 0건, 감사 제외 peak는 다른 에이전트의 Testcontainers 컨테이너로 게이트 폐기 3회. 다중 DB 변형 K-DB와 감사 제외 재시도는 2창으로 이월
+- 재이행 4차(이슈 #1259) 1창: 호스트 load1 9.22~25.20으로 시간 값이 오염되어 P-c, P-d, P-e는 판정 0건, 감사 제외 peak는 다른 에이전트의 Testcontainers 컨테이너로 게이트 폐기 3회. 감사 제외 재시도는 실행 0건으로 종결, K-DB는 25분 창 1개 셀로 축소
 - KIP-848과 static membership 시험은 생략(위 "생략한 시험과 근거(4차)"), 재검토 조건: broker 4.x 업그레이드
 - 재생성: `load-tests/event-platform/c-notification-consumer/`의 `compose.c.yaml`, `harness.py`, `scenario.sh`. 원자료(lag csv, report json)는 저장소 밖에 두었고 위 표가 정본
 
