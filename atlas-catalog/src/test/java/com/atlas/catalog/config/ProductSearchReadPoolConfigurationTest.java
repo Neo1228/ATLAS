@@ -1,0 +1,107 @@
+package com.atlas.catalog.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.sql.Connection;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.config.DestructionAwareBeanPostProcessor;
+import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
+import org.springframework.mock.env.MockEnvironment;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+class ProductSearchReadPoolConfigurationTest {
+    private static final String SEARCH_TX = "com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts";
+
+    private final DataSource app = mock(DataSource.class);
+
+    @AfterEach
+    void clearTransaction() {
+        TransactionSynchronizationManager.setCurrentTransactionName(null);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+    }
+
+    @Test
+    void leavesTheAppDataSourceAloneWhenDisabled() {
+        MockEnvironment environment = new MockEnvironment();
+
+        Object bean = processor(environment).postProcessAfterInitialization(app, "dataSource");
+
+        assertThat(bean).isSameAs(app);
+    }
+
+    @Test
+    void ignoresDataSourcesThatAreNotTheAppDataSource() {
+        DataSource other = mock(DataSource.class);
+
+        Object bean = processor(enabled()).postProcessAfterInitialization(other, "someOtherDataSource");
+
+        assertThat(bean).isSameAs(other);
+    }
+
+    @Test
+    void routesOnlyTheReadOnlySearchTransactionToTheSearchPool() throws Exception {
+        DestructionAwareBeanPostProcessor processor = processor(enabled());
+        Connection appConnection = mock(Connection.class);
+        when(app.getConnection()).thenReturn(appConnection);
+        DataSource routed = (DataSource) processor.postProcessAfterInitialization(app, "dataSource");
+        assertThat(routed).isInstanceOf(LazyConnectionDataSourceProxy.class);
+
+        // 쓰기 transaction: 앱 풀
+        TransactionSynchronizationManager.setCurrentTransactionName(SEARCH_TX);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+        routed.getConnection().createStatement();
+        verify(app).getConnection();
+
+        // 다른 읽기 전용 transaction: 앱 풀
+        TransactionSynchronizationManager.setCurrentTransactionName("com.atlas.catalog.service.impl.ProductServiceImpl.getProduct");
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        routed.getConnection().createStatement();
+
+        // 이름 없는 transaction: 앱 풀
+        TransactionSynchronizationManager.setCurrentTransactionName(null);
+        routed.getConnection().createStatement();
+
+        // 읽기 전용 검색 transaction: 검색 풀(127.0.0.1:1 은 열려 있지 않아 연결이 실패한다, 앱 풀은 더 호출되지 않는다)
+        TransactionSynchronizationManager.setCurrentTransactionName(SEARCH_TX);
+        assertThatThrownBy(() -> routed.getConnection().createStatement()).isInstanceOf(java.sql.SQLException.class);
+        verify(app, times(3)).getConnection();
+        processor.postProcessBeforeDestruction(routed, "dataSource");
+    }
+
+    @Test
+    void reportsNoSearchPoolCallsWhenTheSearchTransactionNameIsNotConfigured() throws Exception {
+        MockEnvironment environment = enabled().withProperty(
+                "atlas.catalog.search-read-pool.routed-transactions", "com.example.Other.method");
+        Connection appConnection = mock(Connection.class);
+        when(app.getConnection()).thenReturn(appConnection);
+        DataSource routed = (DataSource) processor(environment).postProcessAfterInitialization(app, "dataSource");
+
+        TransactionSynchronizationManager.setCurrentTransactionName(SEARCH_TX);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        routed.getConnection().createStatement();
+
+        verify(app).getConnection();
+    }
+
+    private static DestructionAwareBeanPostProcessor processor(MockEnvironment environment) {
+        return ProductSearchReadPoolConfiguration.productSearchReadPoolPostProcessor(environment);
+    }
+
+    /** 검색 풀 서버는 열려 있지 않은 포트라 풀이 연결을 못 잡고 곧바로 실패한다. */
+    private static MockEnvironment enabled() {
+        return new MockEnvironment()
+                .withProperty("atlas.catalog.search-read-pool.enabled", "true")
+                .withProperty("atlas.catalog.search-read-pool.url", "jdbc:postgresql://127.0.0.1:1/atlas")
+                .withProperty("atlas.catalog.search-read-pool.username", "atlas")
+                .withProperty("atlas.catalog.search-read-pool.password", "atlas")
+                .withProperty("atlas.catalog.search-read-pool.hikari.maximum-pool-size", "2")
+                .withProperty("atlas.catalog.search-read-pool.hikari.connection-timeout", "250");
+    }
+}
