@@ -26,6 +26,14 @@
 5. **C1(saga 서비스별 DB 분리 시 transaction 공유 0건)은 reservation만 성립**: payment cross FK 2, 공유 transaction 모양 6(`CheckoutPaymentServiceImpl.applyPaymentResult`가 inventory, payment, settlement를 한 transaction에서 호출), ledger(settlement) cross FK 6, 모양 4. payment와 ledger의 서비스 분리는 분산 transaction을 요구해 새 플랫폼 금지 전제와 충돌하므로 ADR-0163 결정 2(C1 필요 조건) 유지
 6. 재검토 트리거 갱신(아래 표)
 
+## saga 용어 정의 (#1259)
+
+- 이 ADR의 "(a) DB 오케스트레이션"의 본체: 다단계 durable workflow(process manager, 영속 상태로 다음 단계를 정하는 관리자)
+- saga 보상: 외부 PayPal과 교차 DB location 경계에 한정. 단일 app DB 구간(`CheckoutPaymentServiceImpl.java:517` `applyPaymentResult`)은 로컬 ACID
+- 결정 5의 "공유 transaction 모양"은 이 로컬 ACID 구간을 서비스별 DB로 가상 분리하면 분산 transaction이 필요해지는 정도의 측정이며 현재 코드의 saga 여부 판정이 아님
+- 정의 본문, 경계 파일:줄 표, 외부 근거 표: [ADR-0163 saga 용어 정의](ADR-0163-service-split-scoring-and-saga-pattern.md#saga-용어-정의-1259)
+- 과거 문서와 디렉터리, 파일명의 "saga"는 개명 0건(historical)
+
 ## 재검토 트리거 (수치)
 
 | 항목 | EXP-192 현재값 | 재검토 트리거 |

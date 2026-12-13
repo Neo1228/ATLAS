@@ -18,6 +18,31 @@
 - 질문 2: C1(데이터 소유권 분리, 분리 시 transaction 공유 0건)이 saga 세 서비스(reservation, payment, ledger)에서 성립하는가
 - 부정 결과(도입 ✗)도 정상 결과로 기록
 
+## 실험 의미 (#1259)
+
+- 이 실험은 서비스별 DB로 가상 분리한 합성 구성에서 어떤 패턴이 맞는지 고르는 시험이며 현재 코드 변경이 아님
+- 현재 코드: 단일 app DB 구간은 로컬 ACID transaction(`CheckoutPaymentServiceImpl.java:517` `applyPaymentResult`)이고 saga 보상은 외부 PayPal과 교차 DB location 경계에 한정
+- 용어: "saga (a) DB 오케스트레이션"의 본체는 다단계 durable workflow(process manager). 정의와 경계 표는 [ADR-0163 saga 용어 정의](../02-decisions/adr/ADR-0163-service-split-scoring-and-saga-pattern.md#saga-용어-정의-1259)
+- 과거 문서, 디렉터리(`load-tests/saga-patterns/`), 파일명의 "saga"는 개명 0건(historical)
+
+### 외부 근거
+
+| 출처 | 유형 | 열람한 문장 | 신뢰 근거 |
+|---|---|---|---|
+| [microservices.io, Saga](https://microservices.io/patterns/data/saga.html) | 사설(패턴 정의 저자 Chris Richardson의 사이트) | "Since Orders and Customers are in different databases owned by different services the application cannot simply use a local ACID transaction." | 패턴 카탈로그의 정의 출처 |
+| [Azure Architecture Center, Saga](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga) | 공식(Microsoft) | "Maintain data consistency in distributed systems by coordinating a sequence of local transactions across multiple services." | 벤더 공식 아키텍처 가이드 |
+| [AWS Prescriptive Guidance, Saga orchestration](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga-orchestration.html) | 공식(AWS) | "In distributed systems that follow a database-per-service design pattern, the two-phase commit is not an option." | 벤더 공식 설계 패턴 문서 |
+| [Enterprise Integration Patterns, Process Manager](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html) | 사설(Hohpe, Woolf 저서의 패턴 사이트) | "Use a central processing unit, a Process Manager, to maintain the state of the sequence and determine the next processing step based on intermediate results." | 메시징 패턴 표준 참고서, 영속 상태 기반 단계 진행의 일반명 |
+| [NServiceBus, Sagas](https://docs.particular.net/nservicebus/sagas/) | 공식(제품 문서) | "Design processes with multiple remote calls to use sagas." | 상용 메시징 프레임워크, 영속 상태 기계에도 saga 명칭 사용 |
+| [MassTransit, Saga](https://masstransit.io/documentation/patterns/saga) | 공식(제품 문서) | "MassTransit supports this with consumer sagas and saga state machines." | 오픈소스 프레임워크, 같은 용례 |
+| [Azure Architecture Center, Idempotent Consumer](https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer) | 공식(Microsoft) | "Avoid this failure window by writing the deduplication marker and the business side effects in the same transaction." / "Record the key with an in-progress state, and then perform the external action." | inbox(중복 제거 표식)의 설계 기준, 외부 호출은 in-progress, 외부 호출, completed 순서 |
+| [Schroeder 외, "Open Versus Closed", NSDI 2006](https://www.usenix.org/legacy/event/nsdi06/tech/full_papers/schroeder/schroeder.pdf) | 학술(USENIX NSDI) | "for a fixed load, the mean response time for an open system model can exceed that for a closed system model by an order of magnitude or more" | 동료 심사 논문, burst 셀의 open 도착 모델 선택 근거 |
+| [Brendan Gregg, Active Benchmarking](https://www.brendangregg.com/activebenchmarking.html) | 사설(성능 분석 분야 저명 엔지니어) | "analyze the performance of all components involved using other tools, to identify the true limiter of the benchmark." | 벤치마크 중 실제 한계 요인 식별 기준, 포화 셀(ρ > 1)의 해석에 적용 |
+| [Elastic, Seven tips for better Elasticsearch benchmarks](https://www.elastic.co/blog/seven-tips-for-better-elasticsearch-benchmarks) | 공식(벤더 블로그) | "you need to repeat the same experiment multiple times and conduct a statistical significance test." | 반복과 유의성 검정 요구, 팔당 n 판단에 적용 |
+
+- 열람 방법: `fetch-doc.py`로 본문을 열어 위 문장을 확인(2026-12-13). Garcia-Molina, Salem 1987은 초록만 확인해 본문 인용 0건
+- 한계: 출처 문장은 패턴의 일반 정의이며 ATLAS 수치의 근거가 아님. 수치 판정은 이 문서의 사전 등록 규칙이 유지
+
 ## 범위 밖
 
 - 운영 SLO 주장, 다중 host 측정, 병합 전 운영 용량 산정
