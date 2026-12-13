@@ -562,7 +562,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | (a) burst n=1 | 1 / 3 | D-1 명세가 (a)를 1 run으로 한정 | (c) 도입 재검토 때 (a) burst n=3 |
 | (d0) X7r 중복의 인과 확정 | 4 대 4 | Fisher 양측 p=0.143으로 0.05 미달 | (d0) 팔 n 확대(양측 0.05 이하는 4 대 4 완전 분리) 또는 창 편차 원인 분리 |
 
-## #1259 재이행 사전 등록(c2 셀, 같은 ρ burst, (d) X3 잔여)
+## #1259 사전 등록: c2 셀과 같은 ρ burst
 
 [#1259](https://github.com/Neo1228/ATLAS/issues/1259)의 시나리오 D 재이행. 이 절은 측정 전에 고정하고, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`(`EV_D_RESULTS=results-1259`, 앞 절 값과 합산하지 않음)
 
@@ -595,7 +595,8 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 
 - 코드: `load-tests/saga-patterns/saga.py`의 환경 변수 `C_IDEMPOTENT`, `NOTIFY_KEY`(기본 0이라 EXP-183, (c) 동작 불변), `run.py`의 패턴 이름 `c2`
 - notify의 한계: 이 하네스의 notify 효과는 로컬 DB 카운터라 효과와 키가 같은 transaction에 들어감. 실제 메일 발송 같은 외부 호출이면 capture와 같은 in-progress 규칙이 필요하고 이 하네스의 모델링 대상 0건
-- 부하 생성기: 환경 변수 `ARRIVAL=poisson`(지수 분포 도착 간격, open 모델)과 `ARRIVAL_TICK_S`. 도착 시각은 생성기가 늦어도 "도착해야 했던 시각"을 `created_at`에 적어 생성기 지연이 응답 시간에서 빠지지 않게 하고(coordinated omission 방지) 최대 지연을 `gen_lag_max`로 기록. 기본값 `fixed`는 기존 등간격 그대로
+- 부하 생성기: 환경 변수 `ARRIVAL=poisson`(지수 분포 도착 간격, open 모델)과 `ARRIVAL_TICK_S`, 기본값 `fixed`는 기존 등간격 그대로
+- 도착 시각 기록: 생성기가 늦어도 "도착해야 했던 시각"을 `created_at`에 적어 생성기 지연이 응답 시간에서 빠지지 않게 하고(coordinated omission 방지) 최대 지연을 `gen_lag_max`로 기록
 - 한계: 도착은 10 ms 단위 tick마다 묶어 commit하므로 도착 시각 해상도가 약 10 ms, 생성기는 Python 단일 process, 서비스 시간이 일정하지 않은 점은 변동성(Kingman 공식의 변동 항)에 포함
 
 ### 측정 설계
