@@ -545,6 +545,9 @@ atlas:
       stage-one-hits-known: ${ATLAS_CATALOG_SEARCH_STAGE_ONE_HITS_KNOWN:false}
     search-read-model:
       enabled: ${ATLAS_CATALOG_SEARCH_READ_MODEL_ENABLED:false}
+      # 검색 전용 역할(EXP-190, #1261). 기본 꺼짐. true 면 Kafka consumer(색인)와 재색인 트리거를 열지 않고 검색 API만 받는다.
+      # 색인은 같은 저장소를 읽는 다른 JVM(search-only=false)이 맡는다.
+      search-only: ${ATLAS_CATALOG_SEARCH_READ_MODEL_SEARCH_ONLY:false}
       # 저장소 후보: postgres(별도 PostgreSQL 투영) | opensearch(검색 엔진).
       store: ${ATLAS_CATALOG_SEARCH_READ_MODEL_STORE:postgres}
       # 재색인 트리거(/api/internal/read-model/products/reindex)의 서비스 토큰(32자 이상).

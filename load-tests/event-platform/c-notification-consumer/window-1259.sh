@@ -7,6 +7,7 @@
 #   window-1259.sh kswitch 4           Kafka 경로로 전환(relay 켬, DB worker 끔, consumer 3대 x thread 4), lag 0 대기, 부하 워밍업
 #   window-1259.sh ksat 4              Kafka 경로 saturate 1 run(알림 3,000건 5초 주입, 이 창의 μ)
 #   window-1259.sh peak on|off         Kafka 경로 peak 1 run. on 은 알림 130건/s + 감사 100건/s, off 는 감사 0건/s(감사 처리 비용 분리)
+#   window-1259.sh dbafter             (이슈 #1261) Kafka 셀 뒤 consumer 를 멈추고 DB worker 경로로 전환, 부하 워밍업, baseline 1 run
 #   window-1259.sh down                스택 down
 #
 #   window-1259.sh kup 4              (KDB=1) Kafka 경로로 바로 기동(consumer 는 EV_CONSUMER_DB_HOST 의 DB), seed 50000, lag 0, 부하 워밍업
@@ -158,6 +159,17 @@ case "${1:-}" in
   relaykill)
     kafka_env 4
     mark relaykill-start; PEAK_AUDIT=100 cell relaykill "Kafka consumer 3 JVM x thread 4, 알림 130건/s + 감사 100건/s 중 20초에 application(relay) kill -9, consumer DB=${EV_CONSUMER_DB_HOST:-postgres}"; $S compose $TAG up -d --no-build application >/dev/null 2>&1; app_ready; mark relaykill-end
+    ;;
+  dbafter)
+    # 이슈 #1261: Kafka 셀을 끝낸 같은 스택에서 DB worker(batch 500, poll 100 ms) 경로로 전환해 baseline 1 run. 유휴 consumer JVM 이 JVM CPU 합에 섞이지 않게 먼저 멈춘다.
+    mark dbafter-start
+    kafka_env 4
+    $S compose $TAG stop consumer-1 consumer-2 consumer-3 >/dev/null 2>&1
+    db_env 500 PT0.1S
+    $S compose $TAG up -d --no-build --force-recreate application application-2 >/dev/null 2>&1; app_ready
+    WARM_PATH=db warm
+    cell baseline "DB worker batch 500 poll 100ms worker thread 2 (JVM 2 x 1) 알림 130건/s + 감사 100건/s(감사 소비 0건), Kafka 셀 뒤 같은 스택(consumer JVM 정지)"
+    mark dbafter-end
     ;;
   down)
     mark down

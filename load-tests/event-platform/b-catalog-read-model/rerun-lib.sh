@@ -38,6 +38,7 @@ warmup() {
   case "${EVB_CAND:-none}" in
     b) host=indexer-pg:8080; path=/api/read-model/products/search ;;
     c) host=indexer-os:8080; path=/api/read-model/products/search ;;
+    cs) host=search-os:8080; path=/api/read-model/products/search ;;   # #1261 검색 전용 JVM(split-lib.sh)
     *) host=application:8080; path=/api/products/search ;;
   esac
   bash "$R/load-tests/event-platform/run-gate.sh" warmup "b-${EVB_CAND:-base}" "${1:-${EVB_WARMUP_MAX_WINDOWS:-8}}" -- \
@@ -63,8 +64,8 @@ cand_running() { [[ -n "$(EVB_SC ps -q --status running "$1" 2>/dev/null)" ]]; }
 cand_down() {
   case "$1" in
     b) EVB_SC stop indexer-pg search-postgres ;;
-    c) EVB_SC stop indexer-os opensearch ;;
-    all) EVB_SC stop indexer-pg indexer-os search-postgres opensearch ;;
+    c) EVB_SC stop search-os indexer-os opensearch ;;
+    all) EVB_SC stop search-os indexer-pg indexer-os search-postgres opensearch ;;
   esac >/dev/null 2>&1
 }
 

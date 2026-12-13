@@ -22,6 +22,12 @@ scrape_configs:
     static_configs:
       - targets: ["indexer-os:8081"]
 
+  # #1261: 검색 전용 JVM(search-os). job 이름이 패널 범례다.
+  - job_name: search-os
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["search-os:8081"]
+
   - job_name: kafka-exporter
     static_configs:
       - targets: ["kafka-exporter:9308"]
