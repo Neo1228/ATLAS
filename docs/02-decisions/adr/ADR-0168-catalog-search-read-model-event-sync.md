@@ -22,6 +22,7 @@
 2. **별도 Gradle 모듈 없이 `atlas-catalog` 안에 두고, 별도 JVM·DB는 역할 설정으로 유지**
    - 이유: 결정 3이 운영 전환 기각이라 별도 모듈로 둘 소유권 근거 약화. 별도 JVM과 별도 PostgreSQL(read model)은 같은 `atlas-application` 이미지를 역할 설정으로 띄워 유지
    - 역할 설정: `atlas.catalog.search-read-model.enabled=true`(검색 API `/api/read-model/products/search`, 재색인 트리거, Kafka consumer만 켬, 기본 `false`), `atlas.scheduling.enabled=false`, 저장소 후보는 `store`(`postgres` | `opensearch`)
+   - 검색 전용 역할(#1261): `atlas.catalog.search-read-model.search-only=true`(기본 `false`)이면 Kafka consumer와 재색인 트리거의 토큰 검사기를 만들지 않고 검색 API만 수신. 색인은 `search-only=false`인 다른 JVM이 맡고 둘이 같은 저장소를 가리킴, 결정 5의 쓰기 영향 시험용이며 운영 구성 결정 아님
    - 저장소 후보 두 가지는 `ProductSearchRepository` 인터페이스 아래 `PostgresProductSearchRepository`, `OpenSearchProductSearchRepository`. 별도 PostgreSQL은 `ProductSearchReadModelConfiguration`이 DataSource를 bean으로 만들지 않고 직접 들고 있어 앱 DB 자동구성을 유지하고, 별도 Flyway 이력 위치 `db/catalog-search`(V1)
    - 재색인 전체 스캔은 앱 DB의 `product`를 `ProductChangeEventRepository.scanProducts`로 읽는 방식(별도 원본 접속 설정 없음)
    - 계층 배치: 서비스는 `ProductSearchService`(검색, 반영, 재색인), HTTP는 `ProductSearchReadModelController`, Kafka consumer는 `ProductChangeEventConsumer`(application)
@@ -38,9 +39,11 @@
      - **분석기·점수 비동치 한계(확정)**: 300,120건에서 상위 5건 집합 일치 47/64, overlap@5 0.8906으로 보조 기준(집합 ≥ 0.9)은 미충족. 남은 17개 질의의 원인은 5위 경계 동점 처리의 근사 오차로 추정(검증 0건); nori+ngram 후보(C2)는 라벨 품질 기준을 충족하나 일치율이 7/64라 선택하지 않았고, nori plugin이 공식 이미지에 없어 파생 이미지를 빌드해야 하는 운영 비용
      - 갱신 규칙: 검색 SQL(A)의 점수 규칙이 바뀌면 V14 함수, 이 분석기 설정, `ProductSearchGramContractTest`, EXP-190의 관련도 측정을 동시에 갱신(규칙이 SQL과 분석기 설정 두 곳에 존재하는 중복 SSOT의 알려진 비용)
    - 색인 lag p99 5초 이하를 히스토그램으로 확인(2차 창은 consumer group lag로 환산)
-   - 쓰기 영향(#1259 추가): 검색 100건/s와 쓰기 100건/s 동시에서 쓰기 p95가 검색 0건/s 기준선(W0) 대비 +10% 이내(A/A 하한 보정 6.7 ms)
-     - 현재 **미충족**: C의 쓰기 p95 8.6~34.3 ms(2~5회차), W0 5.8~6.5 ms
-     - 요인 분리 run 0건(OpenSearch, indexer JVM, Kafka broker 3대와 같은 cpuset 0-7의 CPU 경쟁과 일치)
+   - 쓰기 영향(#1259 추가, #1261 갱신): 검색 100건/s와 쓰기 100건/s 동시에서 쓰기 p95가 검색 0건/s 기준선 대비 +10% 이내
+     - 현재 **미충족**: #1259 C 쓰기 p95 8.6~34.3 ms(2~5회차) 대 W0 5.8~6.5 ms(기준 6.7 ms). #1261 검색 전용 JVM 구성(SPLIT 3 run)도 쓰기 p95 10.7, 8.8, 11.2 ms 대 기준 8.4 ms(W0 7.6 ms)와 검색 1회차 p95 292.5 ms로 미통과
+     - 요인 분리(#1261, 칸당 n=2): refresh 5초 7.2 ms, translog `async` 7.45 ms, 워밍업 3쌍 뒤 기본 설정 8.25 ms가 모두 SPLIT 10.7 ms보다 낮아 서로 분리 안 됨(세 칸 모두 SPLIT 뒤에 실행한 시간 순서 교란), JVM 분리 자체의 효과는 같은 시간 위치 대조에서 0.1 ms(8.25 대 8.35 ms)
+     - 기준선 결함(#1261): W0(시드 직후 7.6 ms)가 후보 C 가동 뒤 검색 0건/s(W1) 5.9 ms보다 높아 기준이 느슨, W1 기준(6.5 ms)이면 검색 있는 11 run(7.0~11.2 ms) 전부 초과, 검색 100건/s가 쓰기 p95를 1.3~2.5 ms 올림(규칙 밖 비교, 호스트 CPU 경합과 일치하나 분리 run 0건)
+     - 갱신한 조건: 기준선을 후보 C 가동 상태의 검색 0건/s run(W1 정의)으로 재고, 검색 전용 JVM의 부하 워밍업에 쓰기 부하를 포함해 SPLIT 연속 3 run이 쓰기 p95 기준 안이고 검색 p95 100 ms 이하(첫 회차 포함)일 때 충족. 설정 변경(refresh, translog)은 운영 권고 아님
    - 이벤트 로그 replay(72시간 안) 소요를 전체 스캔과 비교: **H6 ✗**(#1257, C1 설정, 1회): replay 103.5초(JVM 기동 38.2초 포함, 뺀 값 약 65.4초)가 전체 스캔 42.4초보다 느림, OOMKilled 0건(indexer 960m, OpenSearch 3 GiB), 정합 어긋남 0. 이전 시도는 유효 run 0건(#1255 replay run은 load1 기준 미달과 OpenSearch OOMKilled로 폐기, 보충 창도 호스트 load1 10.99, 14.90으로 중단, 3회차 참고 run은 indexer 컨테이너 OOMKilled로 B 245,500행, C 240,500행에서 정지)
    - 가용성 구성(노드 3, 복제 1)의 메모리·디스크 배수 측정
 6. **병행 대안 비교 완료(#1259, ✗)**: 단계 1(n-gram을 모두 가진 14,246행의 점수 계산) 축소, connection pool 분리, streaming replica를 C와 같은 부하(검색 100건/s, 쓰기 100건/s 동시)에서 비교
@@ -73,6 +76,7 @@
 | 검색 p95(2차 창) | A 4,437.3~5,001.2 ms, B 3,320.6~4,719.0 ms, C 149.3~873.3 ms(100건/s), 500건/s는 1차 창에서 세 후보 모두 포화 | 같은 문서 |
 | 쓰기 API p95 | 검색 0건/s 25.5 ms, 검색 50~100건/s 동시 A 4,323.9~4,712.1 ms, B 2회차 89.0~152.0 ms, C 2회차 39.5~56.9 ms | 같은 문서 |
 | 공정 대안(#1259, 검색 100건/s와 쓰기 100건/s 동시) | A 3,978.4~4,406.3 ms, A-S 4,388.1~4,551.0 ms, A-P 2,700.9~2,927.1 ms, A-R 2,608.6~2,845.1 ms, C 19.5~60.5 ms(2~5회차, 1회차 853.7 ms). 쓰기 p95 W0 5.8~6.5 ms 대 A 4,063.6~4,383.9 ms, A-P 2,090.4~2,204.5 ms, C 8.6~34.3 ms | EXP-190 "공정 대안 재검토 결과(#1259 B)" |
+| 검색 전용 JVM(#1261, 검색 100건/s와 쓰기 100건/s 동시) | SPLIT 쓰기 p95 10.7, 8.8, 11.2 ms(W0 7.6 ms, W1 5.9 ms), 검색 p95 292.5, 24.1, 55.1 ms, 이후 칸 쓰기 7.0~8.9 ms, 검색 19.5~25.8 ms | EXP-190 "검색 전용 JVM 결과(#1261 B)" |
 | broker 1대 55.6초 중지 | 쓰기 오류 0/5,000, lag 0까지 B 1.8초, C 1.6초, 어긋남 0 | 같은 문서 |
 
 ## 결과와 충돌하는 결정
@@ -98,4 +102,5 @@
 - replay 재측정 조건에 indexer 컨테이너 메모리 상한 상향 추가(상한 640 MiB에서 OOMKilled 재현)
 - 후속(#1257): 관련도 조건 충족(C1 설정, 라벨 nDCG@5 0.7776, 한국어 recall@5 0.9254, 집합 일치 47/64는 보조 기준 미충족으로 비동치 한계 확정), replay H6 ✗(103.5초 대 전체 스캔 42.4초, 1회), C1 검색 100건/s p95 18.9~21.0 ms(쓰기 동시 부하 없음, 판정 입력 아님), 운영 전환 `✗` 유지
 - 재이행(#1259): 공정 대안 비교(A-S, A-P, A-PS, A-R, A-RS, C) 통과 후보 0개, 내부 개선 3종 ✗(검색 p95 2.6 s 이상), C는 검색 ✓(2~5회차)이나 쓰기 10% 규칙 ✗(1.4~5.6배)라 결정 5에 쓰기 영향 조건 추가, 판정 변경 0건
+- 재이행(#1261): 검색 전용 JVM(`search-only` 역할, 기본 꺼짐) 창 1개, SPLIT 3 run ✗(검색 1회차 292.5 ms, 쓰기 p95 10.7, 8.8, 11.2 ms 대 기준 8.4 ms, 오류 0), 요인 분리 refresh, translog, 워밍업 시간은 서로 분리 안 됨, JVM 분리 효과 관측 0.1 ms, 판정 변경 0건(전환 `✗` 유지)
 - 범위 밖 결정: burst 3배의 A, replay(재검토 조건은 결정 5)

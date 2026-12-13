@@ -21,7 +21,7 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,9 +32,12 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>consumer는 이 thread 하나가 소유한다(KafkaConsumer는 thread-safe가 아니다). group id를 새로 주면 topic의 보관 구간
  * 전체를 replay하고(재색인), 같은 group이면 commit된 offset부터 이어 받는다.
+ *
+ * <p>{@code atlas.catalog.search-read-model.search-only=true}인 JVM(검색 전용 역할, 기본 꺼짐)은 이 consumer를 만들지 않아 색인을
+ * 다른 JVM에 맡기고 검색 요청만 받는다(EXP-190, #1261).
  */
 @Component
-@ConditionalOnProperty(name = "atlas.catalog.search-read-model.enabled", havingValue = "true")
+@ConditionalOnExpression("${atlas.catalog.search-read-model.enabled:false} and !${atlas.catalog.search-read-model.search-only:false}")
 public class ProductChangeEventConsumer {
     private static final Logger LOGGER = LoggerFactory.getLogger(ProductChangeEventConsumer.class);
 
