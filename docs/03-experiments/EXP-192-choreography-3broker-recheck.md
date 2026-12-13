@@ -562,6 +562,74 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | (a) burst n=1 | 1 / 3 | D-1 명세가 (a)를 1 run으로 한정 | (c) 도입 재검토 때 (a) burst n=3 |
 | (d0) X7r 중복의 인과 확정 | 4 대 4 | Fisher 양측 p=0.143으로 0.05 미달 | (d0) 팔 n 확대(양측 0.05 이하는 4 대 4 완전 분리) 또는 창 편차 원인 분리 |
 
+## #1259 재이행 사전 등록(c2 셀, 같은 ρ burst, (d) X3 잔여)
+
+[#1259](https://github.com/Neo1228/ATLAS/issues/1259)의 시나리오 D 재이행. 이 절은 측정 전에 고정하고, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`(`EV_D_RESULTS=results-1259`, 앞 절 값과 합산하지 않음)
+
+### 외부 근거(열람해 확인한 문장만)
+
+| 근거 | 출처 유형, 신뢰 근거 | 확인한 문장 | 이 실험의 용도 |
+|---|---|---|---|
+| [Azure Architecture Center, Idempotent Consumer](https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer) | 공식 문서, 클라우드 벤더의 아키텍처 가이드 | "writing the deduplication marker and the business side effects in the same transaction", 외부 처리는 "Record the key with an in-progress state, and then perform the external action"과 "Update the record to completed and store the outcome", in-progress 기록은 "a previous attempt might be partially completed or is being processed by another consumer" | (c2) inbox 구현 규칙. 같은 transaction 규칙은 reserve, release, ledger, notify, in-progress 규칙은 외부 provider를 호출하는 capture에 적용 |
+| 같은 문서 | 같은 문서 | "Prefer naturally idempotent operations"와 자연 멱등 연산에는 중복 제거 장부가 필요 없다는 취지의 문장 | notify 자연 키 (orderId, 단계)의 근거. reserve, capture, ledger는 이미 자연 키 |
+| [microservices.io, Idempotent Consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html) | 실무자 사설(Chris Richardson, 서적 Microservices Patterns 저자의 패턴 카탈로그) | "Make a consumer idempotent by having it record the IDs of processed messages in the database", 트랜잭션 안에서 message ID를 삽입하고 중복이면 롤백 후 무시 | (c2)의 "마커를 먼저 삽입, 충돌이면 rollback" 구조. 공식 문서와 같은 결론이라 교차 확인 |
+| [Enterprise Integration Patterns, Idempotent Receiver](https://www.enterpriseintegrationpatterns.com/patterns/messaging/IdempotentReceiver.html) | 서적 저자 사이트(Hohpe, Woolf), 패턴 이름의 원전 | "How can a message receiver deal with duplicate messages?" | (c)가 중복을 받는 구성이라는 문제 정의 |
+| [Schroeder, Wierman, Harchol-Balter, NSDI 2006, Open Versus Closed](https://www.usenix.org/legacy/event/nsdi06/tech/full_papers/schroeder/schroeder.pdf) | 동료 심사 학술 논문 | "for a fixed load, the mean response time for an open system model can exceed that for a closed system model by an order of magnitude or more", 비교는 두 모델의 load ρ를 같게 두고 수행, open 모델의 도착은 Poisson | 같은 ρ에서 비교하는 근거와 도착 모델 선택. 논문의 값은 평균 응답 시간이고 이 실험의 p95와 직접 대응하는 값 0건 |
+| [Marc Brooker, Open and closed, omission and collapse](https://brooker.co.za/blog/2023/05/10/open-closed.html) | 실무자 사설(AWS 엔지니어), 위 논문을 인용한 해설 | "a closed benchmark running against a system which will be open in production could significantly under estimate the tail latency", 예시에서 p99 1 ms 미만 대 25 ms 초과 | 등간격 도착(고정 간격)이 꼬리 지연을 낮게 만든다는 한계 서술 |
+| [Brendan Gregg, Active Benchmarking](https://www.brendangregg.com/activebenchmarking.html) | 실무자 사설(성능 분석 분야에서 널리 인용), 방법론 | "analyze the performance of all components involved using other tools, to identify the true limiter of the benchmark" | 패턴 차이가 아니라 워커 용량 차이인지 분리하기 위해 μ를 먼저 재고 실제 한계 요인(`docker stats`, throttle)을 run과 함께 기록 |
+| [Wikipedia, M/D/1 queue](https://en.wikipedia.org/wiki/M/D/1_queue) | 백과사전(2차 자료, 교과서 공식 요약) | M/M/1의 평균 대기열 길이는 M/D/1의 2배 | 변동성이 큰 쪽의 대기가 길다는 방향만 사용(수치 예측에는 쓰지 않음) |
+| [microservices.io, Saga](https://microservices.io/patterns/data/saga.html)와 [Enterprise Integration Patterns, Process Manager](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html) | 실무자 사설과 서적 저자 사이트 | "Since Orders and Customers are in different databases owned by different services the application cannot simply use a local ACID transaction", Process Manager는 "Use a central processing unit, a Process Manager, to maintain the state of the sequence" | 용어 정의는 ADR 보정 항목의 범위이며 이 절은 열람 사실만 기록. 이 하네스의 (a)는 중앙 상태를 둔 오케스트레이션 |
+
+- 열람 0건: Garcia-Molina와 Salem 1987 본문(초록만), AWS saga-orchestration 규범 문서의 해당 문장 확인은 이 절에서 수행 0건
+- 한계: 공식 문서의 in-progress 규칙은 "reconcile stale records"를 요구하지만 이 하네스는 stale 판정 시간 규칙 없이 "in-progress가 남아 있으면 단계를 다시 실행"(provider는 Request-Id로 재생, 로컬 효과는 자연 키)으로 단순화
+
+### 변형 (c2)와 하네스 변경
+
+| 항목 | (c) | (c2) |
+|---|---|---|
+| inbox | 0개 | 소비자마다 `inbox(msg_id, state)`, msg_id는 `saga:이벤트 이름` |
+| 마커와 효과 | 해당 0건 | reserve, release, ledger, notify는 마커 삽입(`ON CONFLICT DO NOTHING`)을 효과와 outbox 기록과 같은 transaction 첫머리에 둠. 충돌이면 commit만 하고 건너뜀 |
+| 외부 호출(capture) | 해당 0건 | in-progress 마커 commit, provider 호출(provider는 Request-Id 멱등), 로컬 기록과 outbox와 같은 transaction에서 `DONE` |
+| notify | 호출마다 카운터 증가, 자연 키 0건 | `notify_key(saga_id, step)` 고유 키를 먼저 삽입, 충돌이면 효과 0건 |
+| partition key | orderId | orderId |
+
+- 코드: `load-tests/saga-patterns/saga.py`의 환경 변수 `C_IDEMPOTENT`, `NOTIFY_KEY`(기본 0이라 EXP-183, (c) 동작 불변), `run.py`의 패턴 이름 `c2`
+- notify의 한계: 이 하네스의 notify 효과는 로컬 DB 카운터라 효과와 키가 같은 transaction에 들어감. 실제 메일 발송 같은 외부 호출이면 capture와 같은 in-progress 규칙이 필요하고 이 하네스의 모델링 대상 0건
+- 부하 생성기: 환경 변수 `ARRIVAL=poisson`(지수 분포 도착 간격, open 모델)과 `ARRIVAL_TICK_S`. 도착 시각은 생성기가 늦어도 "도착해야 했던 시각"을 `created_at`에 적어 생성기 지연이 응답 시간에서 빠지지 않게 하고(coordinated omission 방지) 최대 지연을 `gen_lag_max`로 기록. 기본값 `fixed`는 기존 등간격 그대로
+- 한계: 도착은 10 ms 단위 tick마다 묶어 commit하므로 도착 시각 해상도가 약 10 ms, 생성기는 Python 단일 process, 서비스 시간이 일정하지 않은 점은 변동성(Kingman 공식의 변동 항)에 포함
+
+### 측정 설계
+
+| 단계 | 셀 | run 수 | 목적 |
+|---|---|---:|---|
+| S1 포화 처리율 `sat` | (a), (c), (c2), (d) 각 1(맨 앞), 같은 창 끝 또는 다음 창에서 각 1(재현성) | 4 + 4 | 800 saga/s를 8 s 주입해 대기열을 비우지 않은 상태의 처리율 μ를 잼. μ = 완료 시각 10~90 분위 구간의 처리율, `sat_valid` = 그 구간의 모든 완료 시점에 도착한 수 − 완료한 수가 0 초과 |
+| S2 같은 ρ burst `rho` | (a), (c), (c2), (d) 각 3 | 12 | Poisson 도착 λ = 0.5 × 앞 S1의 μ(앞 run 값, 재현성 run 제외), 60 s, 수렴 대기 180 s |
+| S3 (d) X3 잔여 | (d) X3 | 3 | 교정 환경 누적 6(앞 절 3 + 3) |
+| S4 c2 불변식 | (c2) X6, X7r, X3, X9 각 4 | 16 | 팔당 n=4 |
+| S5 대조와 기준 | (c) X6, X7r 각 2, (a) X3, X9 각 2 | 8 | (c)의 중복 기제가 이 환경에서 재현되는지(대조), (a)의 T_conv 기준 |
+| 합 | | 43 | |
+
+- 창: D-5(S1 앞 4, S2, S3, 약 37분), D-6(S4, S5, S1 재현성 4, 약 33분). 각 창은 `acquire d192 50`으로 창 전체를 한 번에 잡고, 창마다 스택 `down`과 release
+- 순번: 호스트 잠금 순번 D → B → C → A 중 D. 다른 에이전트가 먼저 잡고 있으면 그 release 뒤에 acquire
+- 생략(범위 밖 결정): 같은 절대 도착률의 Poisson 비교(`abs` 시나리오는 구현만, 실행 0건), (c2) X7, X8b, X11, burst 300/s. 재검토 조건은 같은 ρ 비교에서 (a)와 (c2)의 μ 차이가 2배 이상이라 절대 부하 차이가 결론을 가를 때
+- 게이트: `run-gate.sh pre/warmup/start/end`와 `--strict-gate --gate-wait 120`. DIRTY 또는 DISCARD는 폐기 후 같은 셀 재시도(최대 3회)
+
+### 가설과 판정 규칙(측정 전 고정)
+
+| ID | 가설 | 판정 규칙 |
+|---|---|---|
+| Q1 | (c2)는 X6, X7r, X3, X9 모든 run에서 중복 효과 0, stuck 0, 불일치 0, `comp_bad` 0, `stock_leak` 0 | 16 run 모두 충족하면 ✓, 한 run이라도 어긋나면 ✗(어긋난 셀 기록). 0건이 n=4이면 run 단위 95% 상한은 정확식 1 − 0.05^(1/4) = 52.7%, saga 단위는 약 3/(4 × 완료 saga 수)이며 둘 다 함께 기재 |
+| Q2 | (c)의 X6, X7r 중복(앞 절 1,128~1,145건)이 이 교정 환경에서도 재현되고 (c2)에서 사라짐 | (c) 대조 4 run 중 중복 saga가 1 이상인 run이 있으면 "재현", (c2) Q1 ✓이면 중복 제거 효과는 inbox와 notify 키 두 변경의 합(분리 실험 0건). (c) 대조에서 중복 0이면 Q1의 0건은 기제 부재로도 설명되어 인과 서술 금지 |
+| Q3 | (c2)의 X3, X9 `T_conv` p95가 (a)의 1.5배 이내 | (a) X3, X9 각 2 run의 p95 최대 대비 (c2) 4 run의 p95 최대가 1.5 이하이면 ✓. X6, X7r은 (a)에 같은 주입이 없어 `미해당`(EXP-192 규칙 2 그대로) |
+| Q4 | 같은 ρ=0.5 Poisson 도착에서 (c2)의 p95가 (a)의 0.5배 이하이고 위반 0 | (1) 각 run의 `inflight_growth`(부하 마지막 10 s 평균 in-flight − 앞 10 s 평균) ≤ 0.5 × λ이면 ρ < 1 확인, 초과하면 그 run은 ρ ≥ 1 인공물로 표기하고 λ × 0.7로 같은 셀 재실행. (2) 각 패턴 3 run 모두 stuck 0, 중복 0, 불일치 0. (3) 지연 p95의 (c2)/(a): run별 p95 중앙값의 비 ≤ 0.5이고 최악 비(c2 최대 대 (a) 최소) ≤ 0.5이면 ✓, 아니면 ✗. (c)와 (d)도 같은 식으로 계산해 기록, 판정 대상은 중복 0이 가능한 (c2) |
+| Q5 | 규칙 2(대안의 `T_conv` p95가 (a)보다 50% 이상 짧고 위반 0)는 Q1, Q3, Q4가 모두 ✓일 때만 성립 | 하나라도 ✗면 불성립. 성립하면 ADR-0163 결정 4를 개정 후보로 올리고 ADR-0170 결정 1과 D-224를 수정, 단 ADR-0163 결정 2(C1 필요 조건)가 payment, ledger 서비스 분리를 막으므로 개정 확정이 아니라 후보 상향이며 확정 조건은 C1 트리거 충족. 불성립이면 결정 4 유지, ADR-0170과 D-224는 이 재이행의 수치만 갱신 |
+| Q6 | (d) X3 stuck 0 | 교정 환경 누적 6 run 모두 stuck 0이면 R1 "재현 0건"을 6 run으로 갱신(상한 정확식 1 − 0.05^(1/6) = 39.3%). 1 run이라도 stuck이면 그 run의 `drain_s`, 시작 조건을 기록하고 R1을 `✗` |
+| Q7 | μ 재현성 | 같은 패턴의 앞과 뒤 μ가 20% 이내면 "재현", 넘으면 λ는 앞 값 그대로 두고 비교 결과에 μ 변동을 병기(규칙 밖 판단) |
+
+- 판정을 바꾸는 입력은 게이트 CLEAN run만. THROTTLED 표기 run은 꼬리 지연을 quota 효과로 분리해 표기
+- 이 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 표기
+- 도착 모델 한계: S2는 Poisson(open 모델), 앞 절의 burst 300/s는 등간격이라 직접 비교 대상 0건, 앞 절의 (a) burst 포화(완료 17,05x/18,000)는 이 설계가 분리하려는 요인
+
 ## 검증 상태
 
 - 실행 run: 단계 1 유효 20 run(계획 54, 오염 20/20), 증거 창 추가 9 run, 재측정 유효 32 run(계획 51), 교정 환경 재이행 18 run(계획 18, 전부 게이트 CLEAN, 폐기 0건) 외 증거용 1 run(판정 제외)
