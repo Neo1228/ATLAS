@@ -809,6 +809,89 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
   - ![c5-kafka-lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/c5-kafka-lag.png)
   - sha256 `89e955df374c8fd3fdf5521f88773a10d97cd44a0daad2b0bf29eb04164de0ed`
 
+## 재이행 5차 사전 등록(이슈 #1261)
+
+[#1261](https://github.com/Neo1228/ATLAS/issues/1261)의 시나리오 C(P1). 이 절은 측정 run 전에 고정하며 앞 절의 판정 규칙(H1~H9, 재측정, 재이행 2차~4차)은 변경 0건
+
+### 공백과 범위(5차)
+
+- 공백 1: 감사 소비 비용을 뺀 Kafka run은 4차 1창에서 게이트 폐기 3회(호스트 load1 44.9~50.5)로 실행 0건이라 ADR-0169 재검토 조건 "Kafka JVM CPU 합이 DB worker 이하(감사 소비 비용을 뺀 비교)"의 판정 입력 0건
+- 공백 2: T2(Kafka + 같은 DB) 대 T3(Kafka + 분리 DB)의 비교는 T2 peak 1 run(`THROTTLED`, `nr_throttled` 419)과 T2 `relaykill` 실행 0건이라 같은 DB에서 relay 재발행 창의 중복 메일 측정 0건
+- 공백 3: 같은 창 비교의 run 수가 T2 감사 포함 1 run, DB worker 2 run(다른 창)이라 같은 창 변동 측정 0건
+- 이번 창의 셀(순서 고정): T2 기동과 부하 워밍업 → T2 peak 감사 제외 1 → T2 peak 감사 포함 1 → T2 peak 감사 제외 2 → T2 `relaykill` 1 → consumer JVM 정지 뒤 DB worker 경로 전환, 부하 워밍업, DB worker baseline 1
+- 순서의 이유: 감사 포함 run을 감사 제외 run 사이에 끼워(off, on, off) 시간 경과에 따른 변동을 양쪽에 분산(E38의 interleaved 측정). DB worker는 consumer JVM 정지 뒤 마지막에 배치해 유휴 consumer JVM의 JVM CPU 합 혼입 차단
+- 감사 제외 구현: 4차와 같이 감사 도착률 0건/s(감사 consumer 끄는 설정 0건이라 relay와 유휴 listener 비용은 남음)
+- 범위 밖: 제품 코드와 출하 기본값 변경, 승격 실행, T3 재측정(4차 2창 값 인용), 운영 SLO 주장, KIP-848과 static membership(4차에서 생략 사유 기록)
+
+### 외부 근거(5차)
+
+열람해 확인한 문장만 인용. 사설 자료는 신뢰 판단을 따로 적음
+
+| ID | 출처 | 유형과 신뢰 판단 | 확인한 내용 | 설정과 규칙에 미친 영향 |
+|---|---|---|---|---|
+| E34 | [Linux kernel, Control Group v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) | 공식(커널 문서). `cpu.stat`의 `usage_usec`와 `nr_throttled`를 직접 확인 | `cpu.stat`는 `usage_usec`, `user_usec`, `system_usec`를 cgroup과 하위 cgroup 안 모든 process에 대해 항상 보고하고, `nr_periods`, `nr_throttled`, `throttled_usec` 등은 cpu controller가 켜졌을 때 fair-class scheduler 대상 process만 집계. 시간 단위는 마이크로초 | JVM CPU 합을 컨테이너 cgroup `usage_usec` 증가분으로 계산하는 현 산식(알림 1,000건당 core-초)의 근거. 증가분 ÷ 창 길이 = 사용 core 수 |
+| E35 | [Linux kernel, CFS Bandwidth Control](https://docs.kernel.org/scheduler/sched-bwc.html) | 공식(커널 문서) | quota를 다 쓰면 그 period의 나머지 동안 thread가 throttle되고 다음 period에 quota가 채워짐. `nr_throttled`는 throttle된 횟수, `nr_periods`는 경과한 period 수. CPU 한계에 걸린 application은 `nr_periods`와 `nr_throttled`가 거의 같아지리라 기대 | run마다 `nr_throttled ÷ nr_periods`(기준 0.05)로 `THROTTLED`를 표기하는 현 규칙의 근거. throttle은 CPU 총량이 아니라 지연 쪽에 영향을 주므로 `THROTTLED` run의 지연 값에 꼬리표를 붙이고 CPU 합은 같은 방식으로 계산 |
+| E36 | [Apache Kafka 4.1, Design: Message Delivery Semantics](https://kafka.apache.org/41/design/design/) | 공식 | producer가 network 오류를 만나면 오류가 commit 전인지 후인지 알 수 없고, 0.11.0.0 이전에는 응답을 못 받으면 재전송 외 선택이 없어 at-least-once가 됨. 0.11.0.0부터 idempotent producer 옵션이 재전송에 따른 log 중복 항목을 차단(producer ID와 sequence number) | relay가 발행 직후 `kill -9`되면 같은 outbox 행이 재발행될 수 있는 근거(relay 쪽 at-least-once). consumer inbox가 이 중복을 걸러야 하므로 T2 `relaykill`의 중복 메일 수가 그 검증. 이 스택의 relay가 idempotent producer를 쓰는지는 이번에 코드 확인 0건 |
+| E37 | [Wikipedia, Rule of three (statistics)](https://en.wikipedia.org/wiki/Rule_of_three_(statistics)) | 사설(백과사전). 문장이 통계 교재 서술과 일치해 산식 확인용으로만 사용 | 사건이 n회 시행에서 0번 나오면 사건률의 95% 신뢰구간은 0에서 3/n. n이 30보다 클 때 좋은 근사. 정확한 경계는 (1 − p)^n = 0.05에서 유도 | 이 문서의 "0건/n의 95% 상한"을 n이 작을 때 정확식 1 − 0.05^(1/n)로 계산: n=1 95.0%, n=2 77.6%, n=3 63.2%. 3/n은 n=1~3에서 과대(3, 1.5, 1.0)라 사용 0건 |
+| E38 | [Georges, Buytaert, Eeckhout, Statistically Rigorous Java Performance Evaluation(OOPSLA 2007)](https://users.elis.ugent.be/~leeckhou/papers/oopsla07-stat.pdf) | 학술 논문(저자 Ghent University). 2007년 자료이고 JVM 버전이 지금과 다르나 통계 방법론은 유효 | JIT 컴파일, thread 스케줄링, GC가 run 간 변동의 원인. 표본 n이 30보다 작으면 Student의 t 분포로 신뢰구간을 계산하고, 두 대안의 구간이 겹치면 차이가 무작위 변동일 가능성을 배제 못 함. best-of 방식보다 평균과 신뢰구간이 낫다는 주장. 측정 방식의 구분에 back-to-back(`aaabbb`)과 interleaved(`ababab`) 포함 | 같은 창 run이 2 이하라 신뢰구간 계산은 하지 않고 모든 run 값을 그대로 표기, 두 값의 차이를 "겹침" 판정 없이 범위로 비교. 한 시점에 한 대안만 몰아 재는 편향을 피하려 off, on, off로 교차(순서 이유) |
+
+- 열람 0건: 이 스택의 relay의 `enable.idempotence` 사용 여부 코드와 설정 확인(이번 범위 밖, 위 E36의 "확인 0건"), `kafka-1` quota 제거 뒤 broker CPU가 병목에서 벗어난 정도의 외부 근거
+- 충돌: E37은 3/n을 말하나 n이 작을 때 정확식과 크게 다름(E37 자신이 n이 30보다 클 때의 근사라고 적음). 정확식 채택, 3/n 표기 사용 0건
+- 근거가 모자란 기준: 감사 몫 50%, ρ와 p99 10초는 내부 가정(외부 근거 0건), 4차의 규칙을 그대로 사용
+
+### 외부 근거에 따른 설정과 규칙(5차)
+
+| 항목 | 값 | 연결한 근거 |
+|---|---|---|
+| JVM CPU 합 | 앱 JVM 2대 + consumer JVM 3대의 cgroup `usage_usec` 증가분 ÷ 알림 7,800건 × 1,000 = 알림 1,000건당 core-초(부하 시작부터 drain 끝까지가 아니라 `scenario.sh`의 부하 구간 창, 4차와 같은 정의) | E34 |
+| `THROTTLED` 표기 | `nr_throttled ÷ nr_periods` 0.05 초과이면 그 run에 표기하고 상위 throttle 컨테이너를 기록 | E35 |
+| 중복 메일 규칙 | `relaykill`의 중복 메일 0건 초과이면 `failed` 건수와 비교해 원인(SMTP 읽기 timeout 재시도 창 대 relay 재발행 창) 분리 | E36 |
+| run 수와 통계 | 모든 run 값을 그대로 표기, 0건/n 상한은 정확식(n=1 95.0%, n=2 77.6%) | E37, E38 |
+| run 순서 | off, on, off(교차) | E38 |
+
+### 사전 등록 판정(5차)
+
+가정 수치는 모두 `✓ 결정(가정)`이며 실측으로 대체. 사용 run의 조건: 게이트 `CLEAN`, 알림 요청 건수가 7,800건, 알림 메일 7,800/7,800이 아니면 누락으로 기록
+
+- 도착률: 알림 130건/s + 감사 100건/s 60초(감사 제외 run은 감사 0건/s), 앱 이미지 `atlas-application:ev-f755af03d970`, thread 4 × consumer JVM 3대 = 12 thread(4차와 동일)
+- 시간 값 오염 규칙: 시작 호스트 load1이 20 초과이면 그 run의 시간 값은 판정 제외(4차에서 고정한 규칙 그대로, 4차 1창 결과를 본 뒤 정한 값이라 이번에는 사전 고정으로 승계)
+- 판정 입력은 `results.jsonl`의 건수, 시각, `cpu_load_window.jvm_cores_sum`, `window_s`, `delay_s.p99`, `probe`, `failed`, `duplicate_mails`
+- x = `jvm_cores_sum` × `window_s` ÷ 7,800 × 1,000(core-초 / 알림 1,000건)
+
+| 칸 | 가설 | 측정 | 판정 규칙(측정 전 고정) |
+|---|---|---|---|
+| Q-a 지연 | T2 감사 제외 run과 DB worker baseline이 SLO 가정(p99 10초 이하, 누락 0건)을 충족 | 감사 제외 2 run, 감사 포함 1 run, DB worker 1 run의 종단 시각 전달 지연 p99(요청 시각 → Mailpit 도착)와 누락 | 각 run이 p99 10초 이하이고 누락 0건이면 그 run 충족. 같은 창 Kafka와 DB worker가 모두 충족이면 "지연 동등(승격 근거 0건)", DB worker만 위반이면 "Kafka 지연 근거 있음", Kafka만 위반이면 "지연 근거 0건". 시작 호스트 load1 20 초과 run은 이 칸에서 제외하고 사유 표기 |
+| Q-b CPU 감사 몫 | 감사 소비·relay 비용이 Kafka JVM CPU 합의 일부 | x_off1, x_off2(감사 제외), x_on(감사 포함 1 run) | 감사 몫 = x_on − (x_off1 + x_off2) ÷ 2. 몫이 x_on의 50% 이상이면 "감사가 비대칭의 주원인", 50% 미만이면 "부분 원인"(50%는 4차의 가정). x_off1과 x_off2가 서로 20% 넘게 다르면 규칙 밖 판단으로 기록하고 두 값 모두 표기하며 몫은 두 값에서 각각 계산한 범위. THROTTLED 표기는 CPU 합 판정에서 제외 0건, 기록만 |
+| Q-c CPU 재판정(재검토 조건) | 감사를 뺀 Kafka JVM CPU 합이 같은 창 DB worker 이하 | x_off1, x_off2 대 같은 창 DB worker 1 run의 x_db | 두 x_off가 모두 x_db 이하이면 ADR-0169 재검토 조건 "Kafka JVM CPU 합이 DB worker 이하(감사 비용을 뺀 비교)" 충족. 한 run만 이하이면 "경계"(충족 아님). 둘 다 초과이면 불충족. 4차와 3차의 DB worker 값(2.55~4.78, 6.31, 9.11 core-초/1,000건)은 다른 창이라 참고만(규칙 밖 판단: 같은 창 x_db가 이 범위 밖이면 창 효과 가능성으로 기록) |
+| Q-d probe | 앱 JVM 응답 지연이 DB worker 이하 | 감사 제외 2 run과 DB worker 1 run의 `GET /api/products` 20건/s p99 | 두 감사 제외 run이 모두 DB worker 이하이면 ✓. 아니면 ✗(기존 H9 규칙). DB worker가 1 run이라 규칙 밖 판단으로 3차 DB worker 3 run 최댓값 49.6 ms(인용)도 함께 적고, 같은 창 값 기준으로만 판정 |
+| Q-e 중복 제거(T2 relaykill) | 같은 DB의 inbox가 relay 재발행 창의 중복 메일을 차단 | T2 `relaykill` 1 run(peak 중 20초에 relay를 가진 `application`을 `kill -9`)의 `duplicate_mails`, 누락, `failed`, consumer `duplicate` 결과 증가량 | 중복 메일 0건이고 누락 0건이면 "T2 중복 0건(n=1, 0건/1의 95% 상한 95.0%)". 중복 메일 1건 이상이면 `failed` 건수 이하이면 원인 SMTP 읽기 timeout 재시도 창, 초과분은 relay 재발행 창으로 분리, ADR-0169 계약 3(중복 제거)에 위반 건수 추가. T3(4차 2창, 중복 0건)와의 비교는 "T3보다 늘리지 않음" 여부로 한정 |
+| Q-f T2 THROTTLED 대조 | T2 peak 감사 포함의 `THROTTLED`가 호스트 오염이 아닌 구성 한계인지 | 이번 창 T2 3 run의 `nr_throttled ÷ nr_periods`와 상위 throttle 컨테이너, 4차 2창 T2 1 run(419, `THROTTLED`)과 비교 | 이번 창 3 run 중 `THROTTLED`가 몇 run이고 상위 컨테이너가 무엇인지 건수로 기록. 3 run 모두 `THROTTLE_OK`이면 4차 T2 값은 호스트 시점 영향, 모두 `THROTTLED`이면 구성 한계 쪽(둘 다 추정, 확정 0건) |
+
+### 문서 수정 규칙(5차)
+
+- (가) Q-c 충족: ADR-0169 재검토 조건 표 3번째 행의 "Kafka JVM CPU 합이 DB worker 이하" 항목을 "감사 비용을 뺀 비교에서 충족(이슈 #1261, 같은 창 n)"으로 갱신, 측정값 병기. 승격 재논의 조건 판정은 3차 규칙 그대로: 지연 동등이면서 Q-c 충족과 Q-d ✓ 모두 성립할 때만 "재논의 조건 충족", 그 외 "재논의 조건 불충족". D-223은 재검토 조건 문구와 근거 수치만 갱신하고 상태(✗)는 어느 경우에도 변경 0건(승격 실행은 범위 밖)
+- (나) Q-c 불충족 또는 경계: ADR-0169 재검토 조건 표의 해당 행과 D-223의 "감사 소비를 뺀 비교는 실행 0건" 문구를 측정값(x_off1, x_off2, x_db, 감사 몫)으로 교체, 재논의 조건 불충족 유지
+- (다) Q-e가 중복 메일 1건 이상: ADR-0169 계약 3과 근거 표에 위반 건수와 원인 분리를 추가하고 D-223에 반영
+- (라) 위 칸의 실행 0건이 있으면 해당 문구는 "실행 0건"과 이유로 두고 판정 변경 0건
+- 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 기록
+
+### 실행 계획과 무효 규칙(5차)
+
+| 순서 | 셀 | run 수 | 우선순위 | 시간 규칙(창 시작 기준) |
+|---|---|---:|---|---|
+| 1 | T2 기동(`kup 4`), seed 50,000, 부하 워밍업 | 1 | P0 | 제한 0건 |
+| 2 | T2 peak 감사 제외 1 | 1 | P0 | 제한 0건 |
+| 3 | T2 peak 감사 포함 1 | 1 | P0 | 제한 0건 |
+| 4 | T2 peak 감사 제외 2 | 1 | P0 | 창 시작 20분 이후이면 시작하지 않고 실행 0건 |
+| 5 | T2 `relaykill` | 1 | P1 | 창 시작 22분 이후이면 시작하지 않고 실행 0건 |
+| 6 | consumer JVM 정지, DB worker 전환(`dbafter`), 부하 워밍업, baseline | 1 | P0 | 창 시작 25분 이후이면 5번을 건너뛰고 6번을 먼저 함(P0 우선) |
+
+- 창: 잠금 tag `c1`, `acquire c1 35`, 25분마다 `heartbeat`, 순번은 시나리오 B 다음, 끝나면 스택 down과 release
+- 무효와 폐기: 게이트 `DIRTY` 또는 `DISCARD`는 폐기 후 같은 셀 재시도(최대 3회), 계속 실패하면 실행 0건. 알림 요청 건수가 7,800건이 아니면 무효
+- 부하 워밍업 `UNSTABLE`: 상한 14 윈도로 재시도하고 그래도 불안정하면 판정 제외 참고 run으로 기록, 창 폐기 0건(규칙 밖 판단)
+- 하네스 변경(자기 디렉터리): `window-1259.sh`에 `dbafter` 단계(consumer 정지, DB worker 전환, 워밍업, baseline) 추가, 나머지 단계와 `scenario.sh`는 4차와 동일. 제품 코드 변경 0건
+- 증거 계획: Grafana 패널 8(JVM CPU, 감사 제외와 포함 구간), 패널 1과 2(T2 peak와 relaykill의 lag와 처리량), 패널 7(DB worker 처리량)
+
 ## 판정
 
 - ✗ Kafka consumer group의 기본 경로 승격 기각 유지(재이행 3차 갱신): 같은 도착률(알림 130건/s + 감사 100건/s)에서 DB worker baseline 3 run은 p99 0.14~0.16초, Kafka peak는 0.38초로 둘 다 SLO 가정(10초 이하)을 충족해 지연 동등, JVM CPU 합은 알림 1,000건당 Kafka 11.3 대 DB worker 2.6~4.8 core-초로 Kafka가 높고 probe p99도 79.3 ms 대 15.6~49.6 ms로 높아 Kafka 경로의 우위 근거 0건, ADR-0169 재검토 조건 중 산식 처리량 80% 이상은 thread 3, 6, 12 같은 창 3점에서 효율 0.74, 0.53(2차 101%는 한 점 우연)이라 불충족으로 정정, 승격 재논의 조건 불충족, 승격 실행 0건
