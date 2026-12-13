@@ -662,7 +662,7 @@
 
 메인 에이전트 지시(사용자 질문 반영)로 추가. 같은 창에서 측정하지 않고 두 번째 창에서 측정하며, 이 절은 그 측정 전에 고정
 
-- 질문: ADR-0067 조건 1(consumer가 다른 서비스 또는 DB 소속이라 DB 직접 읽기 불가) 불성립 판정이 "consumer가 같은 account DB를 쓰는 구성" 탓인지. consumer가 자기 PostgreSQL에 inbox와 효과(토큰 발급과 계정 상태 확인에 쓰는 표)를 두고 outbox 원본 DB와 분리되면 Kafka가 DB 간 전달 경계가 됨
+- 질문: ADR-0067 조건 1(consumer가 다른 서비스 또는 DB 소속이라 DB 직접 읽기 불가) 불성립 판정이 "consumer가 같은 account DB를 쓰는 구성" 탓인지. consumer가 자기 PostgreSQL에 inbox와 효과(토큰 발급과 계정 상태 확인에 쓰는 표)를 두고 outbox 원본 DB와 분리되면 DB 간 전달 경계는 Kafka
 - 토폴로지 3종(같은 도착률: 알림 130건/s + 감사 100건/s 60초, 같은 앱 이미지, 같은 컨테이너 한도)
 
 | 토폴로지 | 경로 | outbox 원본 DB | inbox와 효과 DB | 이 문서의 측정 위치 |
@@ -689,7 +689,7 @@
 | K-a 지연·처리 | T3가 같은 도착률에서 T2와 같은 기준(ρ 0.7 이하, p99 10초 이하, 누락 0건)을 충족 | 2창 T2 peak 2 run(통제군)과 T3 peak 2 run, 각 알림 130건/s + 감사 100건/s 60초, T3의 ρ는 1창 `ksat`의 μ_k로 130 ÷ μ_k를 재사용(T3 단독 saturate 실행 0건) | 4 run 모두 p99 10초 이하, 누락 0건이면 충족. 한 run이라도 어긋나면 그 토폴로지 위반 |
 | K-b 중복 제거 | T3의 분리 DB가 중복 메일을 늘리는 정도 0건 | (1) `dup` 각 1 run(알림 1,000건 처리 뒤 같은 record 2회 재발행) (2) `relaykill` 각 1 run(peak 중 relay 앱 JVM `kill -9` → 같은 outbox 행 재발행 창), 중복 메일 수(`duplicate_mails`), consumer `failed` 건수 | `dup`은 메일 증가 0건이고 inbox `duplicate` 결과가 재발행 건수와 일치하면 ✓. `relaykill`은 T3의 `duplicate_mails`가 T2의 `duplicate_mails` 이하이고 누락 0건이면 "T3가 T2보다 중복을 늘리지 않음". 0건 초과는 `failed` 건수와 비교해 원인(SMTP 읽기 timeout 재시도 창 대 relay 재발행 창) 분리 |
 | K-c CPU | 분리 DB가 consumer JVM CPU를 바꿈 | T2 peak 2 run과 T3 peak 2 run의 알림 1,000건당 JVM CPU 합(앱 JVM 2대 + consumer JVM 3대) | 두 값의 차가 T2 두 run의 범위 이하이면 "차이 0건", 초과이면 방향만 기록. DB 컨테이너 CPU는 별도 열(`stack_cores`) |
-| 결론 규칙 | 어느 토폴로지에서 Kafka가 정당화되는가 | 1창과 2창 전부 | (가) T1이 기준 충족이면 "T1에서 Kafka 정당화 근거 0건"(1창 P-a, P-e). (나) T3가 기준과 K-b를 충족해도 T1 대비 같은 도착률에서 지연과 CPU 이점이 없으면 "분리 DB 자체가 Kafka의 지연·처리 이점을 만들지 않음, 정당화 근거는 소유권 분리(consumer가 별도 서비스·DB)에 한정". (다) T3가 K-b를 위반하면 "분리 DB에서 inbox가 효과 중복을 못 막는 창 확인", 이 경우 ADR-0169에 위반 건수를 추가. ADR-0067 조건 1은 "consumer가 다른 서비스 또는 DB 소속"이므로 K-DB는 조건 1을 구성으로 만족시킨 변형이며 이 실험은 그 변형이 추가 이점을 주는지의 측정 |
+| 결론 규칙 | 어느 토폴로지에서 Kafka가 정당화되는가 | 1창과 2창 전부 | (가) T1이 기준 충족이면 "T1에서 Kafka 정당화 근거 0건"(1창 P-a, P-e). (나) T3가 기준과 K-b를 충족해도 T1 대비 같은 도착률에서 지연과 CPU 이점이 없으면 "분리 DB 자체가 Kafka의 지연과 처리 이점을 만들지 않음, 정당화 근거는 소유권 분리(consumer가 별도 서비스 또는 DB)에 한정". (다) T3가 K-b를 위반하면 "분리 DB에서 inbox가 효과 중복을 못 막는 창 확인", 이 경우 ADR-0169에 위반 건수를 추가. ADR-0067 조건 1은 "consumer가 다른 서비스 또는 DB 소속"이므로 K-DB는 조건 1을 구성으로 만족시킨 변형이며 이 실험은 그 변형이 추가 이점을 주는지의 측정 |
 
 - 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 기록
 - 통계: 각 칸 run 수가 1~2라 0건이어도 사건률 95% 상한 63.2%(n=3)가 아니라 n=2의 77.6%, n=1의 95%와 양립
