@@ -662,6 +662,163 @@
 | H3 lag p99 | C 성립(0.44 s) | 1차 30초는 히스토그램 최상위 버킷 한계, 후보 B 재측정 0건 |
 | 후보 B, A | 1차 유지 | 2차 재실행 0건(위 근거) |
 
+## 외부 근거(#1257)
+
+열람은 `fetch-doc.py`와 `read`로 본문을 직접 연 것에 한정, 아래 표의 "확인한 문장"은 그 본문에서 옮긴 요지다. 출처 유형은 공식(제품 문서, 소스, 학술 논문)과 사설(기업 블로그, 개인 블로그, 벤더 글)로 나누고, 신뢰 판단은 저자와 소속, 재현 가능한 설정 공개 여부로 적는다. 사설 자료는 근거 강도를 "사례"로 한정하고 설정값의 단독 근거로 쓰지 않는다
+
+### 분석기와 질의 설정
+
+| # | 유형 | 출처 | 확인한 문장 요약 | 신뢰 판단 | 설정에 미친 영향 |
+|---|---|---|---|---|---|
+| E1 | 공식 | [OpenSearch ngram tokenizer](https://docs.opensearch.org/latest/analyzers/tokenizers/ngram/) | `min_gram` 기본 1, `max_gram` 기본 2, 둘의 차이 상한은 `index.max_ngram_diff`(기본 1) | 제품 문서, 예제 요청 공개 | 현행 2~3 혼합은 기본 한도 안임을 확인, C1은 같은 길이로 고정 |
+| E2 | 공식 | [Elasticsearch N-gram tokenizer](https://www.elastic.co/docs/reference/text-analysis/analysis-ngram-tokenizer) | "min_gram과 max_gram을 같은 값으로 두는 것이 보통 합리적", 길이가 짧을수록 일치 문서가 늘고 품질이 낮아짐, 길이 3(tri-gram)이 출발점 | 제품 문서 | C1: 한글 2-gram 고정, 영숫자 3-gram 고정(A와 같은 길이) |
+| E3 | 공식 | [Elasticsearch Edge n-gram tokenizer](https://www.elastic.co/docs/reference/text-analysis/analysis-edgengram-tokenizer) | 색인과 검색에 같은 분석기를 쓰는 것이 일반 권고지만 edge_ngram은 색인 시점에만 쓰고 검색어는 사용자가 친 그대로 검색 | 제품 문서 | edge n-gram은 접두어 자동완성용이라 어절 중간 일치("잠옷" 대 "강아지잠옷")를 못 잡아 후보에서 제외 |
+| E4 | 공식 | [Elasticsearch multi_match](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-multi-match-query), [OpenSearch multi_match](https://docs.opensearch.org/latest/query-dsl/full-text/multi-match/) | `best_fields`는 가장 좋은 필드 하나의 점수를 쓰고, "`operator`와 `minimum_should_match`가 필드마다 따로 적용되어 의도와 다를 가능성이 큼" | 제품 문서 두 곳이 같은 내용 | 현행 C(`name^2`, `description` 필드별 40%)와 A(이름+설명 합집합 기준)의 후보 조건이 달라지는 원인 1건 확인, C1은 합친 필드(`all`)에 한 번만 적용 |
+| E5 | 공식 | [OpenSearch minimum_should_match](https://docs.opensearch.org/latest/query-dsl/minimum-should-match/) | 양의 백분율은 "가장 가까운 정수로 내림", 음의 백분율은 "허용하는 불일치 수를 내림" | 제품 문서 | A의 요구 일치 수 ⌈2n/5⌉와 C의 40% 내림이 n에 따라 다름. C1은 `-60%`(요구 수 = n − ⌊0.6n⌋ = ⌈0.4n⌉) 사용 |
+| E6 | 공식 | [Elasticsearch similarity](https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity), [OpenSearch similarity](https://docs.opensearch.org/latest/field-types/mapping-parameters/similarity/) | BM25가 기본(k1 1.2, b 0.75)이며 짧은 필드(이름)에 유리하다고 문서화, `boolean`은 "상수 점수 1 또는 0, 일치 여부만 볼 때 사용" | 제품 문서 | A의 점수(겹침 수 가중합)는 IDF와 길이 정규화가 없으므로 C1은 `boolean` 유사도로 일치 수를 세어 같은 구조로 맞춤 |
+| E7 | 공식 | [Elastic Practical BM25 Part 2](https://www.elastic.co/blog/practical-bm25-part-2-the-bm25-algorithm-and-its-variables) | 필드 길이는 term 수 기준, 평균보다 긴 필드의 점수는 내려가고 짧으면 올라감 | 제품 개발사 블로그 | ngram은 토큰 수가 글자 수에 비례하므로 설명이 긴 상품의 BM25 점수가 눌림, 현행 C 순위가 A의 "이름이 짧은 상품 우선"과 다른 방향일 가설(C0 재현에서 확인) |
+| E8 | 공식 | [Elastic Nori 소개](https://www.elastic.co/blog/nori-the-official-elasticsearch-plugin-for-korean-language-analysis), [nori_tokenizer](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-nori-tokenizer) | 6.4부터 공식 plugin `analysis-nori`, `decompound_mode`는 `none`, `discard`(기본), `mixed`(원형 유지) | 제품 문서와 제작자 글 | C2의 토크나이저는 `mixed`(복합명사 원형과 분해형 모두 색인) |
+| E9 | 공식 | [Lucene `KoreanPartOfSpeechStopFilter` 소스](https://raw.githubusercontent.com/apache/lucene/main/lucene/analysis/nori/src/java/org/apache/lucene/analysis/ko/KoreanPartOfSpeechStopFilter.java), [nori_part_of_speech](https://www.elastic.co/docs/reference/elasticsearch/plugins/analysis-nori-speech) | 기본 제거 품사에 조사(`JKS`~`JX`)와 어미(`EP`, `EF`, `EC`, `ETN`, `ETM`)가 있고, 접두사 `XPN`도 기본 제거되어 "비급여"가 "급여"가 됨 | 소스 직접 확인 | nori는 A의 `catalog_search_terms`(조사 제거)와 같은 효과를 분석기 안에서 제공, 접두사 손실은 한계로 기록(C2 기본 stoptags 유지) |
+| E10 | 공식 | [OpenSearch additional plugins](https://docs.opensearch.org/latest/install-and-configure/additional-plugins/index/) | `analysis-nori`: 추가 plugin 목록에 수록. 이 저장소의 `opensearchproject/opensearch:2.19.1` 이미지 `plugins` 디렉터리 목록 직접 확인: 포함 0건 | 문서와 직접 확인 | C2에는 `opensearch-plugin install analysis-nori`를 얹은 파생 이미지가 필요(운영 이미지 변경 비용), 하네스는 `opensearch-nori.Dockerfile` |
+| E11 | 공식 | [PostgreSQL pg_trgm](https://www.postgresql.org/docs/current/pgtrgm.html) | 비단어 문자를 무시하고 단어 앞에 공백 2개, 뒤에 1개를 붙여 trigram 추출, `similarity`는 0~1 | 제품 문서 | 현행 A는 pg_trgm이 아니라 V14 함수(한글 2-gram, 영숫자 3-gram, 앞뒤 공백 1개). V14 주석이 C ctype에서 pg_trgm이 한글을 버린다고 기록. "trigram similarity와 BM25의 차이"가 아니라 "겹침 수 가중합과 BM25의 차이"가 실제 대조 |
+
+### 한국어 검색 사례(사설)
+
+| # | 유형 | 출처 | 확인한 문장 요약 | 신뢰 판단 | 설정에 미친 영향 |
+|---|---|---|---|---|---|
+| K1 | 사설(기업) | [스포카 기술 블로그, 2025-03](https://spoqa.github.io/2025/03/04/es-dev.html) | 품목명 검색에서 Nori 필드와 Nori+N-gram 필드를 가중치 10 대 5로 두고, 유통사마다 품목명이 달라 전체 데이터 기준 IDF가 오히려 역효과라 IDF 제외 점수를 검토. 2025-01 검색 결과 성공률 98.6%, 검색 목적 달성률 73.6% | 실서비스 설정과 수치 공개, 단일 사례 | C2의 필드 가중치를 10 대 5 비율(nori 대 ngram)로 고정. IDF 역효과 보고는 C1(`boolean`)의 설계 이유 보강 |
+| K2 | 사설(개인) | [lamttic, 2020-03](https://lamttic.github.io/2020/03/10/01.html) | nori가 인식하지 못하는 형태소나 일부 포함 키워드는 검색 결과에 안 나오는 문제가 있어 nori와 ngram을 함께 사용 | 개인 글, 설정 공개 | C2가 nori 단독이 아닌 nori+ngram 구성인 이유 |
+| K3 | 사설(개인) | [programming-tree, 2025-03](https://programming-tree.tistory.com/146) | 일반 n-gram은 인덱스가 크고 "지잠" 같은 의미 없는 일치가 생겨 edge n-gram 채택 | 개인 학습 글, 측정 수치 0건 | **K1, K2와 결론이 엇갈림**: K1, K2는 일반 ngram을 보조 필드로 유지, K3는 일반 ngram을 배제. 이 실험은 둘 다 측정하지 않고 E3(공식)에 따라 edge는 제외, 일반 ngram의 잡음은 C2에서 가중치로 낮춰 다룸 |
+| K4 | 사설(기업) | [당근 검색팀 텀분절, 2022-01](https://medium.com/daangn/%EC%A0%9C%EA%B0%80-%EB%93%B1%EB%A1%9D%ED%95%9C-%EB%AC%BC%EA%B1%B4%EC%9D%B4-%EB%B3%B4%EC%9D%B4%EC%A7%80-%EC%95%8A%EC%95%84%EC%9A%94-%ED%85%80%EB%B6%84%EC%A0%88-30117c95c5fc) | 삼성노트북 검색 중 26%가 띄어쓰기를 포함, 형태소 분석이 "테니스라켓"을 "테, 니스, 라켓"으로 쪼개는 오분석이 있어 사전 보강 필요 | 대규모 실서비스 운영팀 | nori 단독의 재현율 한계 근거, 라벨 질의의 띄어쓰기 변형("보조 배터리", "선 크림", "기계식키보드")을 C2 판정 때 별도 확인 |
+| K5 | 사설(개인) | [김종민(Elastic 한국), 2019-08](http://kimjmin.net/2019/08/2019-08-how-to-analyze-korean/) | `decompound_mode` 기본값은 `discard`이고 `mixed`로 바꾸면 "홍대입구" 원형 term 저장 | Elastic 소속 엔지니어의 개인 글 | E8과 같은 결론, C2 `mixed` 선택 보강 |
+| K6 | 사설(기업) | [우아한형제들, 2024-11](https://techblog.woowahan.com/20161) | 검색 API 개선에서 "운영 버전과 변경 버전의 API 응답값 차이"를 비교하는 스크립트로 성능 개선이 응답을 바꾸지 않았음을 검증 | 대규모 서비스 운영팀 | 응답 동치 검증은 의미를 바꾸지 않는 변경(성능, 리팩터링)에서 쓰인 사례, 분석기 교체는 의미가 바뀌므로 동치 목표의 적용 범위를 P1(같은 의미를 다른 저장소에 옮긴 경우)로 한정 |
+
+### 일치율 지표와 판정 기준
+
+| # | 유형 | 출처 | 확인한 문장 요약 | 신뢰 판단 | 설정에 미친 영향 |
+|---|---|---|---|---|---|
+| M1 | 사설(벤더) | [exuverse, Solr→ES 마이그레이션](https://www.exuverse.com/solr-to-elasticsearch-migration) | "같은 결과가 목표가 아니다, 목표는 사용자에게 보이는 퇴행 0건이며 판정 목록(graded 0~3)으로 측정", "top-10 겹침이 낮아도 자동으로 나쁜 것이 아니고 겹침이 낮고 nDCG도 낮을 때가 문제" | 저자 불명 벤더 블로그, 수치 근거 0건, 같은 주장을 M2가 부분 지지 | 판정 기준의 주(主)를 사용자 품질(라벨 nDCG, recall)로 정하는 근거 1 |
+| M2 | 사설(벤더) | [mironsoft, Solr→ES](https://www.mironsoft.de/en/blog/elasticsearch-magento-search-migration-from-solr) | 완전한 동일성은 현실적 목표가 아니고(TF-IDF 대 BM25), 순서와 관련도의 "큰 편차"는 스키마 매핑 오류나 boost 누락 신호 | 벤더 블로그, 저자 불명 | M1과 같은 방향이되 "큰 편차는 설정 오류 신호"라는 점에서 보조 기준(일치율)을 버리지 않고 기록하는 근거 |
+| M3 | 공식 | [Elastic Test-Driven Relevance Tuning](https://elastic.co/blog/test-driven-relevance-tuning-of-elasticsearch-using-the-ranking-evaluation-api), [Ranking Evaluation API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-rank-eval) | "사용자가 만족할지는 결국 유일하게 의미 있는 지표이지만 예측하기 어렵고", 어떤 설정이 맞는지 정확한 선택 기준 제시 불가. `rank_eval`이 DCG(`normalize`로 nDCG)를 지원 | 제품 개발사 | 라벨(등급 2, 1)에 기반한 nDCG@5, recall@5를 주 기준으로 사용(정의는 기존 `ProductSearchRelevanceIntegrationTest`와 동일) |
+| M4 | 공식 | [Webber, Moffat, Zobel, "A similarity measure for indefinite rankings"(RBO), ACM TOIS 2010](https://dl.acm.org/doi/10.1145/1852102.1852106), 본문 PDF는 저자 공개본 | 서로 다른 검색 엔진의 같은 질의 결과처럼 불완전한 순위 비교에서 필요한 성질: 겹치지 않는 항목 처리, 상위 순위에 가중, 평가 깊이에 단조 | 동료 심사 학술지 | overlap@5는 순위 가중 0, 5개 안의 위치 차이 미반영. 그래서 순서 일치와 공통 항목 Kendall tau-b를 함께 기록하고 RBO는 구현 0건(k=5의 잘린 prefix에서 RBO의 추가 정보량이 작다는 가설, 검증 0건) |
+| M5 | 공식(초록만) | [Fagin, Kumar, Sivakumar, "Comparing Top k Lists", SIAM J. Discrete Math 2003](https://epubs.siam.org/doi/10.1137/S0895480102412856) | 초록: "top k 목록 사이의 여러 거리 척도를 제안, 일부는 metric이고 일부는 아님" | 검색 결과의 초록 문장만 확인, 본문 열람 0건(PDF 404와 403) | 거리 척도 선택의 정당화에만 사용, 설정과 기준값에는 영향 0건 |
+| M6 | 공개 백과 | [Kendall rank correlation](https://en.wikipedia.org/wiki/Kendall_rank_correlation_coefficient) | 동점이 있으면 tau-a는 ±1에 못 닿고, tau-b가 동점을 보정 | 편집 위키, 정의 확인용 | A의 top-5가 점수 동점으로 정해지는 질의가 있으므로 tau-b 사용 |
+
+### 열람하지 못한 자료
+
+| 출처 | 시도 | 결과 |
+|---|---|---|
+| 요기요 "형태소 분석기의 한계와 극복" | `fetch-doc.py`, 직접 | HTTP 403, 프록시는 Cloudflare 확인 화면("Just a moment...")이라 본문 0건, 열람 0건 |
+| Lee 1997(SIGIR) 결과 집합 겹침과 관련도, Spoerri 2005 | 직접, 프록시 | CAPTCHA와 403, 열람 0건 |
+| Fagin 본문 PDF(저자 공개본 두 곳) | 직접, 프록시 | HTTP 404 두 건, 열람 0건 |
+| Manning IR 교재 Evaluation 장 | `fetch-doc.py` | 본문 파일 생성 0건, 열람 0건 |
+
+### 사설 자료 사이의 엇갈림과 외부 근거의 한계
+
+- 일반 ngram의 채택 여부: K1, K2는 nori 보조 필드로 유지, K3는 배제(공식 E3는 edge n-gram을 접두어용으로 규정). 세 글 모두 한국어 검색 품질의 수치 비교를 싣지 않아(K1만 성공률 수치) 어느 쪽이 맞는지 이 자료만으로 판정 불가, 그래서 C2에서 가중치(10 대 5)로 낮추고 이 실험의 라벨로 직접 측정
+- 일치율 대 품질: M1은 "일치가 목표가 아님", M2는 "큰 편차는 오류 신호". 서로 모순되지 않지만 강조점이 다르므로 주 기준을 품질, 보조 기준을 일치율로 이중 등록
+- **외부에서 일치율 수치 기준(overlap@5 0.8, 집합 일치 0.9)을 직접 제시한 자료 열람 0건**: 아래 사전 등록의 보조 기준값은 이슈가 예시한 값이며 외부 근거가 없는 관례 값(규칙 밖 판단)으로 표기
+- 사설 자료는 모두 사례이고 재현 실험 공개 0건, 설정 변경의 직접 이유는 공식 자료(E1~E11)에 두고 사설은 후보 구성과 한계 서술에만 사용
+
+## 현행 검색 질의의 의미(코드로 확정, #1257)
+
+### A와 C 대조
+
+| 항목 | A: `ProductRepository.searchPublic`와 V14 함수 | C: `OpenSearchProductSearchRepository` 현행 |
+|---|---|---|
+| 질의 정규화 | `catalog_search_terms`: 3음절 이상 한글 어절 끝 조사 하나 제거(`으로·에서·에게·하고·을·를·이·가·은·는·로·에·도·와·과·랑`), 요청 동사 16개 제거 | 없음, 원문 그대로 분석 |
+| 토큰 | `catalog_search_grams`: 한글은 음절 2-gram, 영숫자는 3-gram, 어절마다 앞뒤 공백 1개 패딩, 중복 제거. pg_trgm 아님 | `ngram` tokenizer 2~3 혼합, 패딩 0, 중복 유지, 글자·숫자만 |
+| 후보 조건 | 질의 n-gram n개 중 ⌈2n/5⌉개 이상이 이름+설명 합집합에 존재(이름이 모두 포함하면 통과) | `multi_match` `best_fields`에 `minimum_should_match` 40%, 필드별(이름 따로, 설명 따로) 적용에 내림(E4, E5) |
+| 점수 | 2×(이름에 있는 질의 n-gram 수) + (이름+설명에 있는 질의 n-gram 수), 이름이 질의 n-gram을 모두 가지면 3n | BM25(IDF, 필드 길이 정규화)의 필드별 최댓값(E6, E7) |
+| 동점 | 이름 n-gram 수 적은 순, `product_id` 순(결정적) | 정의 0건(Lucene 문서 순서) |
+| 필터 | `ACTIVE`, `ONLINE_STORE` 노출 | 동일(`status`, `online_available` term 필터) |
+| 가격 조건 | `minPriceWon`·`maxPriceWon` 지원 | 이 시나리오에서 0건(둘 다 미사용) |
+
+- A 점수 정리: 질의 n-gram마다 이름에 있으면 3점, 설명에만 있으면 1점의 합이고, 이름이 모두 포함하는 경우의 3n과 일치
+- 원인 후보와 사전 분류(측정 전 코드 대조): 필터는 같아 원인 아님, 정규화 부재(조사가 붙은 질의 16건 후보), 토큰 체계 차이(패딩, 2~3 혼합), 후보 조건의 필드별 적용과 내림, 점수 체계 차이(BM25 대 겹침 수), 동점 규칙 차이. "분석기 차이"와 "점수·필터 의미 차이" 중 어느 쪽인지는 아래 후보 사다리(C0, C1, P1)에서 한 요소씩 바꿔 분리
+
+## 후속 측정 사전 등록(#1257, 측정 전 커밋)
+
+[#1257](https://github.com/Neo1228/ATLAS/issues/1257)의 B 범위. 측정 전 커밋하는 절이며 측정 뒤 지표와 판정 기준 변경 금지, 규칙에 없는 분기는 `규칙 밖 판단`으로 기록
+
+### 기지 사항(사전 등록 시점)
+
+- 이전 측정(#1255): C의 상위 5건 집합 일치 1/64, overlap@5 평균 0.275(`relevance.py`, 300,120건 카탈로그), 원인 분리 실행 0건
+- 현행 A의 라벨 지표는 `ProductSearchRelevanceIntegrationTest`가 recall@5 0.956, nDCG@5 0.771로 고정 단언(상품 120개, 라벨 질의 64건, 라벨은 검색 방식을 돌리기 전에 작성)
+- replay(H6) 유효 run 0건, 마지막 시도는 indexer 컨테이너 OOMKilled(상한 640 MiB)였고 교정 뒤 한도는 960m, OpenSearch 3 GiB
+- 후보 설계 단계의 실행: 코드 대조 외에 이 문서의 후보 실행 0건
+- 하네스 동작 확인(스모크): 후보 구성 확정 뒤 별도 단기 잠금 안에서 라벨 120개 상품으로만 수행, 결과는 판정에 쓰지 않고 하네스 결함 수정에만 사용
+### 기준 선택: 동치 목표 대 사용자 품질 목표
+
+| 기준 | 정의 | 선택 여부와 근거 |
+|---|---|---|
+| 동치 목표 | 상위 5건이 A와 동일(집합, 순서) | **보조 기준으로 기록**. 외부 자료(M1, M2)가 서로 다른 분석기의 완전한 동일성을 비현실적 목표로 보고, A의 상위 5건 자체가 점수 동점으로 정해지는 질의가 있어(아래 동점 검사) 질의에 따라 집합 일치의 정의가 불안정. 단 큰 편차는 설정 오류 신호(M2)라 버리지 않고 기록 |
+| 사용자 품질 목표 | 라벨(등급 2, 1) 대비 recall@5, nDCG@5의 A 대비 비열세 | **주 기준**. M1, M3: 목표는 사용자에게 보이는 퇴행 0건이고 판정 목록으로 측정. 라벨은 검색 방식 전에 작성된 고정 입력이고 A의 값이 CI 시험에 고정되어 있어 같은 정의로 후보 측정 가능 |
+
+- 선택 이유: A의 라벨 nDCG@5 0.771, recall@5 0.956은 정답이 아니므로 "A와 같음"보다 "라벨 대비 A보다 나쁘지 않음"이 사용자 관점에 가까운 기준
+- 단 동치 목표를 달성한 후보가 있으면 그 사실(A의 의미를 다른 저장소로 이전 가능)을 ADR에 따로 기록
+
+### 후보
+
+모든 후보는 같은 OpenSearch 노드에 별도 인덱스로 만든다(`opensearch` 컨테이너 힙 1 GiB, 한도 3 GiB, 샤드 1, 복제 0, 하네스 파생 이미지로 nori plugin 포함). 인덱스는 후보마다 재생성한다. 색인 소스는 쓰기 DB `product`와 판매 채널 노출 열
+
+| 후보 | 구성 | 목적 |
+|---|---|---|
+| C0 | 현행: `ngram` 2~3, `multi_match` `best_fields`(`name^2`, `description`), `minimum_should_match` 40% | 이전 값(집합 1/64, overlap@5 0.275) 재현. 재현이 안 되면 이전 값을 신뢰하지 않고 이번 값으로 대체 |
+| C1 | 동치 근사(플러그인 없는 네이티브 설정): 한글 전용·영숫자 전용 분석기 각 1개가 `pattern_replace`로 다른 문자를 공백으로 바꾸고 어절을 `_어절_`로 패딩, `ngram` 한글 2-2와 영숫자 3-3, 모든 필드 `similarity: boolean`. `all`(이름+설명 `copy_to`)에 `-60%`를 한 번 적용해 후보를 만들고, 점수는 이름 필드 `should`(boost 2)와 `all` 일치 수의 합, 정렬은 점수, 이름 토큰 수(`token_count`), `_id` 순 | 설정만으로 A의 후보 조건, 점수, 동점 규칙을 어디까지 맞추는지(동치 목표 후보) |
+| C2 | 사용자 품질: `nori_tokenizer`(`decompound_mode: mixed`), `nori_part_of_speech` 기본 stoptags, `lowercase`를 쓰는 `name`·`description` 필드와 현행 ngram 보조 필드(`.gram`)의 하이브리드. `multi_match` 두 개를 `should`로 묶음: nori 필드 `name^10`, `description^5`, ngram 필드 `name.gram^5`, `description.gram^2.5`(`minimum_should_match` 40%) | 한국어 형태소 분석의 조사 제거와 부분 일치를 함께 쓰는 사례(K1, K2) 구성의 품질 |
+| P1 | 대조군(제품 후보 아님): 파이썬에서 V14 함수와 같은 규칙으로 질의 정규화와 n-gram을 만들어 키워드 배열로 색인, 점수는 상수 점수 합(A 식), 정렬은 점수, 이름 n-gram 수, `product_id` | 하네스 검증(P1이 A와 64/64 같아야 함)과 동점 검사 도구. 제품에 넣으려면 SQL 함수 규칙을 자바에 중복 구현해야 해(SSOT 위반, 계약 시험 필요) 선택 대상에서 제외 |
+
+- C1과 C2의 값(가중치 10 대 5, 2 대 1 비율)은 사전 등록 값 그대로 쓰고 측정 뒤 튜닝 0회
+- 가중치 `description^5`, `.gram^2.5`는 현행 이름 대 설명 비율(2 대 1)을 유지한 값이며 외부 근거 0건(규칙 밖 판단)
+- 후보 수를 3개(C0 제외)로 한정: C1은 동치 목표, C2는 사용자 품질 목표, P1은 대조군. 후보를 더 늘려 튜닝하면 라벨 120개에 과적합 위험이라 0회로 고정
+
+### 지표
+
+| 기호 | 정의 | 코퍼스 |
+|---|---|---|
+| M-set | 상위 5건 집합이 A와 같은 질의 수(64건 중) | 300,120건 |
+| M-order | 순서까지 같은 질의 수 | 300,120건 |
+| M-ov5 | overlap@5 평균(`relevance.py` 정의: 공통 건수 / min(5, \|A\|), 양쪽 빈 결과는 1) | 300,120건 |
+| M-tau | 공통 항목이 2개 이상인 질의의 Kendall tau-b 평균 | 300,120건 |
+| M-free | 위 M-set, M-ov5를 "5위와 6위의 A 점수가 다른 질의"(동점 없음)만으로 계산. 점수는 P1 인덱스의 점수(A 식)로 구하고, P1이 A와 64/64 같을 때만 유효 | 300,120건 |
+| M-rec, M-ndcg | 라벨 recall@5, nDCG@5(이득 2^등급 − 1, 정의는 `ProductSearchRelevanceIntegrationTest`와 같음), 그룹: 전체, 한국어 4종(`ko`, `ko-particle`, `ko-attr`, `ko-typo`), `ko-particle` | 라벨 상품 120개만 색인한 별도 인덱스(A의 고정 단언과 같은 코퍼스) |
+
+- 기준 A: 앱 `GET /api/products/search?limit=5`(300,120건 코퍼스), 라벨 코퍼스의 A는 CI 시험이 고정한 값 0.956, 0.771과 P1의 라벨 코퍼스 값이 같을 때만 질의별 비교에 P1을 A 대용으로 사용
+- 라벨 코퍼스 분리 이유: 300,120건의 합성 상품이 이름에 같은 명사를 넣어 라벨 상품을 밀어내므로 라벨 recall이 0에 가까워 의미 소실
+- 300,120건의 라벨 지표: 참고 기록, 판정 입력 제외
+
+### 판정 규칙
+
+| 항목 | 규칙 |
+|---|---|
+| 주 기준(사용자 품질) 충족 | 후보가 라벨 코퍼스에서 (a) 전체 nDCG@5 ≥ 0.721(A 0.771 − 0.05), (b) 한국어 recall@5 ≥ 0.85, (c) `ko-particle` recall@5 ≥ 0.85. (b), (c)는 기존 CI 시험 임계값, (a)의 여유 0.05는 외부 근거 없는 관례 값(규칙 밖 판단), 질의별 부트스트랩 95% 구간은 참고 기록 |
+| 보조 기준(동치) 충족 | M-free의 집합 일치율 ≥ 0.9 **그리고** M-ov5 ≥ 0.8. 이슈가 예시한 값이며 외부 근거 없는 관례 값(규칙 밖 판단). 64건 전체 값도 함께 기록 |
+| 전환 재검토 조건 2 충족 | C1, C2 중 하나라도 주 기준 충족 |
+| 선택 | 주 기준을 충족한 후보가 둘이면 (1) 보조 기준도 충족한 후보, (2) 플러그인이 필요 없는 후보(C1), (3) nDCG@5가 높은 후보 순 |
+| 충족 후보 0개 | "분석기 비동치 한계"를 ADR-0168에 확정하고 조건 2는 미충족으로 둠 |
+| P1 검증 | P1이 A와 64건 중 1건이라도 순서까지 다르면 하네스 결함으로 보고 M-free와 질의별 비교를 실행 0건으로 처리(P1 값은 결함 원인 기록으로만) |
+| 문서 연동 | 조건 2 충족이면 ADR-0168 결정 5와 D-222를 수정. 충족 없음이면 ADR-0168 결정 5만 한계 확정으로 갱신하고 D-222 판정 변경 0건(이미 "나머지 조건 유지") |
+
+### replay(H6) 사전 등록
+
+| 항목 | 규칙 |
+|---|---|
+| 구성 | 후보 C 한 개(현행 분석기), OpenSearch 3 GiB, indexer 960m. B의 replay는 범위 밖(이 이슈의 C 후보 전환 근거와 무관) |
+| 절차 | `rerun-lib.sh`의 `replay`의 채움 단계(outbox 전 행 → relay → topic)와 `replay_one c`. 같은 창에서 `scan_fill os`로 전체 스캔 소요도 잼 |
+| 시작 게이트 | `run-gate.sh pre/warmup/start`, DIRTY/DISCARD는 폐기 후 재시도 최대 3회, 재시도 소진 시 실행 0건 |
+| 판정 | replay 소요(JVM 기동 포함) < 전체 스캔 소요이면 H6 성립, 아니면 반증. OOMKilled 발생 시 run 폐기와 원인 기록 |
+| 해석 | run 1회라 존재 확인이고 통계 주장 0건 |
+
+### 창 계획
+
+| 항목 | 값 |
+|---|---|
+| 잠금 | 순번 B → C, tag `evb`, `acquire evb 40`, 25분 전에 `heartbeat` 수동 1회, 끝나면 스택 down과 `release` |
+| 순서와 우선순위 | 1) `stack_up`, 시드 300,120건, 2) 관련도 전체(C0, C1, C2, P1 색인과 질의, 라벨 코퍼스), 3) `scan_fill os`와 replay, 4) GUI 캡처(Grafana consumer group lag, replay 구간), 예산이 부족하면 뒤 칸부터 실행 0건 |
+| 소요 예상(분) | 기동과 시드 15(가정, 이전 창 기록 없음), 후보 색인 4개 × 2분, 관련도 질의 3, replay 8, 캡처 3, 정리 3 합계 약 40 |
+| 하네스 변경 | `relevance.py`: `--labels`(라벨 지표), `relevance_variants.py`(후보 인덱스 생성과 질의), `opensearch-nori.Dockerfile`, `compose.b.yaml`의 OpenSearch 이미지를 환경 변수로 교체 가능하게 함 |
+
 ## 주장 표
 
 | 주장 | 증거 | 확신도 |
