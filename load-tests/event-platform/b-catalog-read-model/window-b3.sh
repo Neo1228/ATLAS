@@ -18,7 +18,7 @@ source "$HERE/env.sh" "$TAG"; source "$HERE/run-lib.sh"; source "$HERE/rerun-lib
 LOG="$EVB_OUT/window.log"
 step() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
 # 함수를 현재 셸에서 실행한다(파이프의 하위 셸이면 EVB_CAND, EVB_VARIANT 같은 상태가 다음 단계로 넘어가지 않는다).
-try() { local name="$1" rc; shift; step "BEGIN $name"; "$@" > >(tee -a "$LOG") 2>&1; rc=$?; sleep 1; step "END $name rc=$rc"; (( rc == 0 )) || step "FAIL $name rc=$rc"; return 0; }
+try() { local name="$1" rc; shift; bash "$M" guard "$TAG" >/dev/null 2>&1; [[ $? == 7 ]] && { step "ABORT: 잠금을 잃음(guard rc=7) before $name"; exit 5; }; step "BEGIN $name"; "$@" > >(tee -a "$LOG") 2>&1; rc=$?; sleep 1; step "END $name rc=$rc"; (( rc == 0 )) || step "FAIL $name rc=$rc"; return 0; }
 
 # must: 실패하면 창을 중단하고 잠금을 반납한다(스택이 없는 채 뒤 단계를 돌며 잠금을 붙들던 2026-12-13 첫 시도의 결함 수정).
 must() { try "$@"; (( $(grep -c "^\[[0-9:]*\] FAIL $1 " "$LOG") == 0 )) || { step "ABORT window at $1"; exit 4; }; }
@@ -64,7 +64,8 @@ bash "$M" status | tee -a "$LOG"
 git fetch -q origin
 bash "$M" acquire "$TAG" "${EVB_LOCK_MIN:-$([[ $WHICH == a ]] && echo 90 || echo 70)}" || { step "FAIL acquire"; exit 3; }
 # heartbeat 는 이 셸의 job 이 아니어야 한다(pair_run 의 인자 없는 wait 가 heartbeat 루프를 기다리다 멈춘 사고가 있었다): disown.
-( while sleep 1500; do bash "$M" heartbeat "$TAG"; done ) & HB=$!; disown "$HB"
+# 4분마다: 25분 간격은 첫 시도에서 "세션이 15분 조용함"으로 잠금이 회수된 원인이었다(스택 기동 전에는 라벨 컨테이너도 없다).
+( while sleep 240; do bash "$M" heartbeat "$TAG"; done ) & HB=$!; disown "$HB"
 finish() { kill "$HB" 2>/dev/null; step "release"; bash "$M" release "$TAG" | tee -a "$LOG"; }
 trap finish EXIT
 step "lock held, host load $(load1)"
