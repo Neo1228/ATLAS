@@ -3,7 +3,7 @@
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `원장 항목 400/s(주문 100/s × 4), burst 1,200/s 60초; 조회 50/s`, VU `pgbench 8 clients; k6 constant-arrival-rate`, S/P `S2/P2`
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
 
-- 상태: ✓ 결정(가정) 옵트인 도입(기본 꺼짐, 재이행 3차 2창 #1259에서 quota 해제 구성의 항목 1,000만 행·조회 200건/s steady 3개가 H1, H2 성립해 1창의 `✗` 환원을 되돌림), 1차 판정 ✗ 기본 경로 미도입, 이후 보강 측정으로 변경(아래 "보강 측정 결과"). 1차 근거는 H4 반증(n = 3, 경계값), 가설과 판정 규칙은 첫 측정 전 커밋 `16950c0e`에 고정, 원장 크기 정정은 측정 전 커밋 `b361edd1`
+- 상태: ✓ 결정(가정) 옵트인 도입(기본 꺼짐, 재이행 3차 2창 #1259에서 quota 해제 구성의 항목 1,000만 행·조회 200건/s steady 3개가 H1, H2 성립해 1창의 `✗` 환원을 되돌림, 재이행 4차 #1261에서 칸 C50, R200 반증 0건으로 상태 유지), 1차 판정 ✗ 기본 경로 미도입, 이후 보강 측정으로 변경(아래 "보강 측정 결과"). 1차 근거는 H4 반증(n = 3, 경계값), 가설과 판정 규칙은 첫 측정 전 커밋 `16950c0e`에 고정, 원장 크기 정정은 측정 전 커밋 `b361edd1`
 - 결과: 정합성 불변식(H3, H9)은 10회 검증 전부 통과, 시간 값은 호스트 load1 4~33 구간이라 맥락용
 - 날짜: 2026-12-11
 - 관련: [#1250](https://github.com/Neo1228/ATLAS/issues/1250), [ADR-0103](../02-decisions/adr/ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md), [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0143](../02-decisions/adr/ADR-0143-kafka-ha-and-buffer.md), [EXP-114](EXP-114-seller-statement-projection-and-transition-signals.md)
@@ -872,8 +872,183 @@
 ### 재이행 3차 2창 판정
 
 - D-221과 ADR-0167: `✗`(1창 반증)에서 `✓ 결정(가정)` 옵트인 도입으로 복귀(기본 꺼짐 유지)
-- 재검토 조건: 투영 JVM과 DB에 CFS quota를 다시 두거나, 항목 1,000만 행 또는 조회 200건/s를 넘는 부하, 또는 칸 C50(1,000만 행 + 50건/s)을 측정해 행 수 요인을 분리하려는 경우 CLEAN steady 3개 이상에서 H1(k6 p95 20 ms 이하), H2(lag p99 5 s 이하)를 다시 측정, 어느 하나라도 반증이면 `✗`
+- 재검토 조건: 투영 JVM과 DB에 CFS quota를 다시 두거나, 항목 1,000만 행 또는 조회 200건/s를 넘는 부하일 때 CLEAN steady 3개 이상에서 H1(k6 p95 20 ms 이하), H2(lag p99 5 s 이하)를 다시 측정, 어느 하나라도 반증이면 `✗`
 - 한계: 환경 하나(단일 호스트, 1창과 2창 사이 호스트 load1 7.5~10.4), 1창 반증과 2창 성립의 원인 분리 0건
+
+## 재이행 4차 사전 등록 (#1261, 측정 전)
+
+이슈 [#1261](https://github.com/Neo1228/ATLAS/issues/1261)의 시나리오 A 항목. 아래 규칙은 첫 측정 run 전에 고정하고, 앞 절의 값과 합산하지 않음
+
+### 질문과 배경 (4차)
+
+- 질문: 3차 2창에서 항목 1,000만 행·조회 200건/s의 CLEAN steady 3개가 k6 p95 20 ms 이하로 통과했으나 두 요인(행 수, 조회 rate)을 동시에 올린 칸이라, 어느 요인이 지연을 움직이는지 분리 불가
+- 이번에 실행할 칸 2개(CFS quota 없는 구성, 3차 2창과 같은 구성)
+  - C50: 항목 1,000만 행, 조회 50건/s(행 수 요인 단독, 조회 rate는 가정 값)
+  - R200: 항목 200만 행, 조회 200건/s(rate 요인 단독, 행 수는 가정 값)
+- 비교 대상(같은 quota 없는 구성의 3차 2창 값, 합산 0건): Q(1,000만 행, 200건/s) steady 3개 k6 p95 잔액 3.70~5.77 ms, 30일 합계 4.85~7.46 ms, R200 1개 잔액 2.30 ms, 30일 합계 2.85 ms
+- 행 수 × 조회 rate의 2 × 2 배치: 3차 2창의 Q, R200에 이번 C50이 더해져 세 칸이 채워짐. 가정 칸(200만 행, 50건/s)의 quota 없는 값은 0건이고 quota 있는 재이행 2차 값(k6 p95 3.5~5.6 ms, 투영 JVM `cpus 1.0`)만 있어 구성이 다름
+- 데이터 보존 확인: 3차 2창이 끝날 때 `stack.sh down`이 `down -v`로 볼륨을 지움. 이 창 시작 전 `docker volume ls`에 `atlas-ev-*` 볼륨 0개, 호스트 외부 경로의 시드 사본 0개라 재사용 불가, 1,000만 행 시드를 다시 수행(3차 2창 실측 558초, 3차 1창 실측 1,021초)
+
+### 외부 근거(열람해 확인한 문장만 수록) (4차)
+
+| 출처 | 유형 | 신뢰 근거 | 확인한 문장(원문) |
+|---|---|---|---|
+| [NIST/SEMATECH e-Handbook of Statistical Methods, 5.3.3.3 Full factorial designs](https://www.itl.nist.gov/div898/handbook/pri/section3/pri333.htm)(2026-12-13 열람) | 공식 | 미국 국립표준기술연구소의 통계 방법 핸드북 | "A design with all possible high/low combinations of all the input factors is called a full factorial design in two levels.", "If there are k factors, each at 2 levels, a full factorial design has 2 k runs."(표 3.2: 요인 2개는 4 run) |
+| [NIST/SEMATECH e-Handbook, 5.3.3.3.1 Two-level full factorial designs](https://www.itl.nist.gov/div898/handbook/pri/section3/pri3331.htm)(2026-12-13 열람) | 공식 | 같은 핸드북 | "The orthogonality property is important because it eliminates correlation between the estimates of the main effects and interactions." |
+| [Wikipedia, One-factor-at-a-time method](https://en.wikipedia.org/wiki/One-factor-at-a-time_method)(2026-12-13 열람) | 사설 | 백과 2차 자료, 각주 원문 열람 0건 | "OFAT cannot estimate interactions", "OFAT requires more runs for the same precision in effect estimation" |
+| [PostgreSQL 18 문서, 자원 설정 `shared_buffers`](https://www.postgresql.org/docs/18/runtime-config-resource.html)(2026-12-13 열람) | 공식 | 프로젝트 1차 문서 | "The default is typically 128 megabytes (128MB), but might be less if your kernel settings will not support it" |
+| [dbi services 블로그, PostgreSQL Shared Buffers vs free RAM](https://www.dbi-services.com/blog/postgresql-shared-buffers-vs-free-ram)(2026-12-13 열람) | 사설 | PostgreSQL 컨설팅 업체 글, 벤치 도구(pgio)와 실행 조건 공개. 작성 시점이 수년 전이라 PostgreSQL 18과 이 워크로드에서 재현 확인 0건 | "You will never get optimal performance when the frequent read set doesn’t fit in shared buffers." |
+
+- 이 근거가 설계에 주는 것
+  - NIST: 요인 2개가 각각 2 수준이면 완전 배치는 4칸이고, 3차 2창과 이번 창으로 3칸이 생김. 칸마다 run 1~3개라 요인 효과의 통계 검정은 하지 않고 방향 표기만 함
+  - Wikipedia: 한 요인씩 바꾸는 방식(OFAT)은 상호작용을 추정하지 못한다는 한계. 이번 C50, R200은 OFAT에 해당하므로 "행 수와 rate의 상호작용"은 판정에서 제외하고 Q와의 비교에 한정해 표기
+  - PostgreSQL 문서와 dbi services 글: 투영 PostgreSQL 컨테이너는 `shared_buffers` 설정 0건(기본 128 MB 가정, 측정 때 `SHOW shared_buffers`로 확인)이고 행 수가 5배면 읽는 집합이 buffer cache를 넘을 가능성이 있다는 후보 기제. 이 글의 벤치는 다른 구성이라 이번 구성의 성립 여부는 진단 값(아래)으로 확인, 가정 0건
+- 한계: 위 출처에서 "지연 p95 20 ms" 같은 수치 기준 직접 제시 0건. 20 ms는 ADR-0167의 내부 목표(외부 근거 0건)이고 이 사전 등록의 기준 변경 0건
+
+### 측정 설계 (4차)
+
+- 구성: 3차 2창과 동일(이미지 커밋 `b8e6fcf9`, 원본 앱, 원본·투영 PostgreSQL, 투영 JVM 2대, Kafka 3 broker, `EV_A_CPUS_PROJECTION=0 EV_A_CPUS_PG=0 EV_A_CPUS_APP=0`로 `cpus`(CFS quota) 제거, `cpuset` 0-7과 부하 생성기 cpuset 8-9 유지, 메모리 한도와 힙 동일)
+- 칸 순서(규칙 밖 판단 1): C50 → R200. 3차 2창 사전 등록의 순서(R200 → Q, C50)와 반대
+  - 이유: 칸 C50은 3차 2창에서 실행 0건으로 남은 유일한 칸이라 창 시간 부족 위험이 있을 때 먼저 확보. R200은 3차 2창의 1회 값 보유
+- run 하나: 스택 기동 → 시드 → `e2e.sh enable` → 부하 워밍업(`e2e.sh warmup`, 해당 조회 rate) → 게이트(`e2e.sh gate`, 최대 3회) → 분개 100건/s + 조회 해당 rate 120초 → `endrun` → `verify`
+- 부하 워밍업 UNSTABLE 처리(규칙 밖 판단 2, 3차 사전 등록의 분기를 이번 지시로 대체)
+  - 상한을 처음부터 14 윈도로 한 번 실행(`WARMUP_MAX_WINDOWS=14`, 3 윈도 안정이면 14 전에도 종료), 8 윈도 뒤 UNSTABLE이면 14 윈도로 재시도하는 순서와 같은 판정 규칙, 이미 가열한 윈도 반복 회피
+  - 14 윈도 후에도 UNSTABLE이면 run은 진행하되 "참고 run(판정 제외)"으로 기록, 창 폐기 0건
+- 게이트가 DIRTY이거나 `verify`가 DISCARD를 출력하면 그 run 폐기, 같은 칸 재시도 최대 3회, 계속 실패하면 그 칸 실행 0건으로 기록
+- R200 시작 조건(규칙 밖 판단 3): C50 종료와 스택 down 시점의 창 경과가 22분 이하일 때만 시작(R200이 최소 약 12분이라 35분 안에 끝나는 한도). 초과하면 R200 실행 0건으로 기록하고 3차 2창의 R200 1개 값을 비교 기준으로만 사용
+- 진단 값(판정 입력 아님): 투영 DB의 `SHOW shared_buffers`, `pg_total_relation_size`(`settlement_projection_entry`, `settlement_projection_daily`)와 `pg_stat_database`의 `blks_hit`, `blks_read` 증가량(run 전후, 투영 DB), 시드 소요 초
+- 시간 예산: 잠금은 `acquire eva 35` 한 번(35분), 칸 C50 약 21분(기동 2.5, 시드 9.3~10 가정, 워밍업 3.5, run 3.5, 캡처 1.5), 칸 R200 약 13분(기동 2.5, 시드 2, 워밍업 3.5, run 3.5, 캡처 1.5)
+- 판정 값 정의는 1창, 2창과 동일: H1' = k6 p95(잔액, 30일 합계 각각), H2' = `atlas_settlement_projection_lag_seconds` histogram p99(run 창 앞 15초 제외, 두 JVM 합산, 스택을 내리기 전에 Prometheus에서 질의), 정합성 = `differing_lines` 0과 `drift_rows` 0
+
+### 가설과 판정 규칙(측정 전 고정) (4차)
+
+| ID | 가설 | 판정 규칙 |
+|---|---|---|
+| HC50 | 1,000만 행·조회 50건/s에서 CLEAN run의 k6 p95(잔액, 30일 합계)와 lag p99가 20 ms, 5 s 이하 | 어느 하나라도 초과하면 반증 관측 1/1 |
+| HR200 | 200만 행·조회 200건/s에서 같은 값이 20 ms, 5 s 이하 | 같은 규칙 |
+| HF | 행 수 요인(C50 대 Q)과 rate 요인(R200 대 Q)이 k6 p95를 움직임 | 칸 값이 Q 3개 steady의 [최소, 최대] 범위 밖이면 "범위 밖, 방향 표기", 안이면 "Q 범위 이내, 요인 효과 분리 불가"(규칙 밖 판단 4) |
+
+- 값은 칸마다 run 1개이고 n = 1이라 통계 검정, 신뢰구간, 0건/n 상한 표기 0건(3/n이 1을 넘어 의미 없음). 방향과 20 ms 초과 여부만 기록
+- 채택 run: 게이트 CLEAN이고 THROTTLE_OK, 워밍업이 14 윈도 안에 STABLE이거나 UNSTABLE이어도 마지막 윈도 p95가 10 ms 이하(3차 사전 등록의 분기). 14 윈도 후에도 UNSTABLE이고 마지막 윈도 p95가 10 ms 초과이면 참고 run(판정 제외)
+- 도착률 미달: k6 `dropped_iterations`가 요청 수의 0.1%를 넘으면 "도착률 미달(포화)"로 표기, p95는 그대로 적용
+- D-221, ADR-0167 변경 규칙(3차 2창 "칸 C50, R200은 판정 입력 제외"의 적용)
+  - 정합성 불변식(`differing_lines` 0, `drift_rows` 0) 위반 run이 1개라도 있으면 규칙과 무관하게 반증, `✗`로 환원
+  - 채택 run의 k6 p95 또는 lag p99 초과가 1/1이면 상태는 `✓ 결정(가정)` 유지(n = 1이라 3차 사전 등록의 "CLEAN steady 3개 이상에서 반증" 조건에 미달), 재검토 조건에 "해당 칸의 CLEAN steady 3개 이상 재측정, 이번 1/1 초과 관측"을 적고 D-221 행에도 같은 문장 반영
+  - 채택 run이 모두 20 ms, 5 s 이하이면 상태 유지, 재검토 조건의 "1,000만 행과 조회 50건/s 칸으로 행 수 요인 분리" 항목을 이번 값(n = 1)으로 갱신하고 칸 R200은 2개 값으로 갱신
+  - 칸이 실행 0건이거나 참고 run이면 상태와 재검토 조건 변경 0건, 사유만 기록
+- 한계: 단일 호스트, pgbench가 원본 PostgreSQL 컨테이너 안에서 동작해 SUT와 CPU 분리 불가, 호스트 load1은 기록만, 칸마다 스택을 새로 기동하므로 칸 간 차이에 스택 재기동과 시드 직후 상태(autovacuum, checkpoint 시점)의 혼입
+
+### 재측정 창 추가 등록 (4차, 1창 값을 본 뒤, 규칙 밖 판단)
+
+- 사유: 1창(잠금 01:00~01:29, 약 29분)의 구동 스크립트 결함 2건
+  - 결함 1: steady 로그와 pgbench 로그가 같은 파일(`<label>.log`)이라 서로 덮어써 채택 판정 문자열이 사라짐, 그 결과 run 1개 채택 뒤 종료해야 할 루프가 칸마다 run 3개를 모두 실행(3개 모두 게이트 CLEAN, 정합성 통과)
+  - 결함 2: 같은 원인으로 run 뒤 Prometheus 질의(lag p99)와 Grafana 캡처 단계가 건너뛰어진 채 스택이 내려가 두 칸의 lag p99와 Grafana 화면이 기록 0건
+- 1창 값의 취급: k6 p95, 게이트, 정합성은 원자료에 남아 있어 아래 결과 절에 모두 수록, 제외 run 0개. lag p99와 Grafana는 기록 0건
+- 2창 구성: 결함을 고친 같은 구동 스크립트로 C50, R200 각 새 스택, 각 steady 1개(첫 CLEAN run에서 종료)만 실행해 lag p99(Prometheus 질의)와 Grafana 화면을 확보. 구성, 판정 값 정의, 판정 규칙은 위와 동일
+- 2창 시간 예산: 잠금 26분, C50 약 14.5분(이 스택의 1창 시드 356초), R200은 C50 종료 시점 경과 17분 이하일 때만 시작
+- 판정 처리: 1창 3개와 2창 1개는 서로 다른 스택의 run이라 합산하지 않고 스택별로 표기
+
+## 재이행 4차 결과 (#1261, quota 해제 구성)
+
+위 "재이행 4차 사전 등록"과 "재측정 창 추가 등록"의 규칙을 그대로 적용한 결과이고, 3차 값과 합산하지 않음
+
+### 창과 이탈 기록 (4차)
+
+- 창 2개(잠금 tag `eva`, 재신청 사이 대기열 0건)
+  - 1창: 01:00:43 취득 → 01:29:19 release, 29분. 순서 B(`evb`), C(`c1`) 보유자의 release 뒤 첫 취득
+  - 2창: 01:29:40 취득 → 01:48:03 release, 18분
+  - 두 창 모두 사전 등록 상한(30분) 안
+- 데이터 보존 확인: 3차 2창의 `down -v`가 볼륨을 지웠고 호스트 외부 경로의 시드 사본이 0개라 재사용 0건, 칸마다 시드 재실행
+  - 시드 소요: C50 356초(1창), 341초(2창), R200 42초(1창), 40초(2창). 3차 2창의 1,000만 행 558초, 3차 1창의 1,021초와 비교해 단축(같은 `e2e.sh seed`, 호스트 부하 차이가 후보이고 원인은 확정 불가)
+- 이탈 3건
+  - 구동 스크립트 결함 1건(위 추가 등록): 채택 판정 문자열을 덮어써 1창에서 칸마다 run 3개가 돌고 lag p99와 Grafana가 기록 0건
+  - 2창 구동 스크립트의 첫 시작이 도구 호출 deadline을 상속받아 시작 1분 뒤 중단, 스택이 올라온 채로 같은 스크립트를 deadline 없이 다시 시작(측정 run 0건 손실, 스택 기동 30초 재실행)
+  - 2창 C50 run의 게이트가 첫 확인에서 스택 유휴 CPU 43.1%(Kafka broker 3대 각 127~152%)로 기준 초과, 19초 대기 뒤 2.8%로 CLEAN
+- 원자료: `~/atlas-eva-out/e2e-1261-c50`, `e2e-1261-r200`(1창), `e2e-1261b-c50`, `e2e-1261b-r200`(2창, 저장소 밖), 구동 스크립트 `~/atlas-eva-out/w4-driver.sh`
+
+### 칸별 steady run
+
+- 구성: 3차 2창과 동일(이미지 커밋 `b8e6fcf9`, CFS quota 없음, 투영 PostgreSQL `shared_buffers` 128 MB 기본값 확인)
+- 부하 워밍업(`WARMUP_MAX_WINDOWS=14`): 4개 스택 모두 STABLE, 윈도 수 9(C50 1창), 6(C50 2창), 5(R200 1창), 9(R200 2창), 첫 윈도 p95 17.46~31.20 ms는 폐기
+- THROTTLE: 8 run 모두 `nr_throttled` 0, `nr_periods` 0(quota 없는 구성에서 항상 0이라 구성상 결과)
+- 도착률 미달: 8 run 모두 `dropped_iterations` 0, 요청 실패 0
+
+| 스택 | run | 시작 호스트 load1 | VM load1 | 유휴 CPU % | k6 p95 ms 잔액 / 30일 합계 | k6 p99 ms 잔액 / 30일 합계 | lag p99 s | 불일치 / drift | 요청 수 |
+|---|---|---|---|---|---|---|---|---|---|
+| C50 1창 | c501 | 6.93 | 5.02 | 12.3 | 2.91 / 3.44 | 5.42 / 5.30 | 기록 0건 | 0 / 0 | 6,000 |
+| C50 1창 | c502 | 5.45 | 6.41 | 13.8 | 3.36 / 4.49 | 6.12 / 8.46 | 기록 0건 | 0 / 0 | 6,001 |
+| C50 1창 | c503 | 6.75 | 7.70 | 16.2 | 3.41 / 4.92 | 5.95 / 8.42 | 기록 0건 | 0 / 0 | 6,001 |
+| C50 2창 | c501 | 5.99 | 3.21 | 2.8 | 4.04 / 4.91 | 6.19 / 8.32 | 0.245 | 0 / 0 | 6,001 |
+| R200 1창 | r2001 | 6.91 | 4.52 | 16.5 | 2.61 / 2.97 | 4.87 / 5.94 | 기록 0건 | 0 / 0 | 24,000 |
+| R200 1창 | r2002 | 9.55 | 3.68 | 4.1 | 2.23 / 2.55 | 4.30 / 4.65 | 기록 0건 | 0 / 0 | 24,000 |
+| R200 1창 | r2003 | 8.79 | 4.67 | 3.5 | 2.54 / 2.91 | 5.38 / 5.75 | 기록 0건 | 0 / 0 | 24,001 |
+| R200 2창 | r2001 | 6.55 | 4.91 | 7.1 | 2.32 / 2.81 | 4.65 / 5.63 | 0.242 | 0 / 0 | 24,000 |
+
+- 값 출처: k6 p95, p99는 `<label>.k6.out`의 `{ kind:balance }`, `{ kind:period }` 줄, lag p99는 2창에서 스택을 내리기 전 Prometheus `histogram_quantile(0.99, sum by (le) (increase(atlas_settlement_projection_lag_seconds_bucket[105s])))`(run 창에서 앞 15초 제외, 두 JVM 합산), p50은 C50 0.154 s, R200 0.154 s
+- 정합성: 8 run 모두 `differing_lines` 0, `drift_rows` 0, 원본 = 투영 행 수 일치(C50 10,084,464~10,197,428행, R200 2,078,644~2,174,896행)
+- 진단(판정 입력 아님, 투영 DB `pg_stat_database`의 run 전후 증가량)
+  - C50 `blks_hit` 비율 0.9799~0.9901, R200 0.9764~0.9983
+  - `blks_read`는 OS page cache 적중도 포함하므로 디스크 읽기 비율이 아님
+  - 두 칸의 적중률 범위가 겹쳐 행 수 효과의 원인으로 buffer cache 적중률 차이를 지지하는 값 0건
+- 크기: 투영 항목 표 C50 1,581~1,603 MiB, R200 321~346 MiB(약 4.8배), 일 합계 표 C50 102 MiB(58.8만 행), R200 71 MiB(46.7~46.9만 행). 30일 합계 조회가 읽는 표는 항목 표가 아니라 일 합계 표라 읽는 집합 증가는 1.3배 안팎
+
+### 판정(사전 등록 규칙 그대로)
+
+| ID | 결과 | 판정 |
+|---|---|---|
+| HC50 | 4 run 모두 k6 p95 ≤ 4.92 ms, lag p99 0.245 s(2창 1회) | 반증 0건 |
+| HR200 | 4 run 모두 k6 p95 ≤ 2.97 ms, lag p99 0.242 s(2창 1회) | 반증 0건 |
+| HF | 아래 표 | 분리 결과 표기 |
+
+- HF 적용 방식(규칙 밖 판단 5): 사전 등록은 칸당 run 1개를 전제했으나 1창에서 칸당 3개가 실행되어 8 run 전부에 같은 규칙을 적용(어느 run도 제외하지 않음). 기준은 3차 2창 Q의 steady 3개 범위(잔액 3.70~5.77 ms, 30일 합계 4.85~7.46 ms)
+
+| 칸 | 잔액 p95 대 Q 범위 | 30일 합계 p95 대 Q 범위 |
+|---|---|---|
+| C50(1,000만 행, 50건/s) 4 run | 범위 밖 아래 3(2.91, 3.36, 3.41), 범위 안 1(4.04) | 범위 밖 아래 2(3.44, 4.49), 범위 안 2(4.91, 4.92) |
+| R200(200만 행, 200건/s) 4 run | 범위 밖 아래 4(2.23~2.61) | 범위 밖 아래 4(2.55~2.97) |
+
+- 해석(추정과 한계)
+  - 같은 1,000만 행에서 조회 50건/s(C50)의 p95는 200건/s(Q) 이하, 20 ms의 1/4 이하
+  - 같은 200건/s에서 200만 행(R200)의 p95는 1,000만 행(Q) 이하
+  - 두 요인 모두 k6 p95를 올리는 방향, 어느 쪽도 20 ms 근처 도달 0건
+  - 행 수 요인(R200 → Q): 잔액 p95 2.23~2.61 ms에서 3.70~5.77 ms, 30일 합계 2.55~2.97 ms에서 4.85~7.46 ms로 중앙값 기준 약 1.9배(잔액 2.43 → 4.67 ms), 약 2.0배(30일 합계 2.86 → 5.83 ms), 범위 비교이며 통계 검정 0건
+  - rate 요인(C50 → Q): 잔액 2.91~4.04 ms에서 3.70~5.77 ms, 30일 합계 3.44~4.92 ms에서 4.85~7.46 ms로 중앙값 기준 약 1.4배(잔액 3.38 → 4.67 ms), 약 1.2배(30일 합계 4.70 → 5.83 ms), 범위가 겹침(C50 2창의 4.04, 4.91 ms가 Q 범위 안)
+  - 두 요인의 상호작용: OFAT 한계로 추정 0건. 가정 칸(200만 행, 50건/s)의 quota 없는 값이 0건이라 2 × 2 배치는 세 칸
+  - 호스트 load1 5.45~9.55, 창 사이 같은 칸의 차이(C50 잔액 2.91~3.41 대 4.04 ms)가 요인 차이와 같은 크기라 run 간 변동 배제 불가
+  - 3차 1창의 반증 값(k6 p95 72.95, 420.61 ms 등)은 quota가 없는 이 구성의 어느 칸에서도 재현 0건. 반증 run의 원인이 행 수나 조회 rate 단독이 아니라는 점의 방향만 보이고, quota 효과 확정은 여전히 불가(3차 2창 판정과 같음)
+- 표본 한계: 칸당 한 스택 안의 run 3개(같은 시드, 같은 JVM 가열 상태)와 다른 스택의 1개라 독립 반복이 아님. 0건/n 상한(3/n) 표기 대신 방향 표기
+
+### Grafana와 pev2
+
+- 2창의 C50, R200 스택에서 스택을 내리기 전에 캡처(절대 범위는 `events.log`의 부하 구간, 앞 30초와 뒤 20초 여유)
+  - C50 투영 조회 p95(01:38:25~01:41:07 KST): ![c50 read](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/c50-read-p95.png)
+    - 설명: 잔액 2.2~3.3 ms, 30일 합계 3.1~4.2 ms로 20 ms 선 근처 0건, 앞 1분이 높은 것은 JVM 가열의 연장
+  - sha256 be75b15f79685fe7113e54ae05553094931e24274993f7251f67565805e4929e
+  - C50 투영 lag p99: ![c50 lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/c50-lag-p99.png)
+    - 설명: p99 241~280 ms, p50 152~160 ms로 5 s 선과 3자릿수 차이(패널 제목의 단위 "초"는 축 표기 ms와 같은 값)
+  - sha256 3de81aa74d9050ac7e0c9b98a4883402aa8d786cda335351a99dc98ecca769a9
+  - R200 투영 조회 p95(01:44:55~01:47:40 KST): ![r200 read](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/r200-read-p95.png)
+    - 설명: 잔액 1.1~1.4 ms, 30일 합계 1.5~1.7 ms
+  - sha256 f74ec7cfacd02ad906501f4a3e95d338306bcf1602aa2b6b59d12f6b18c5ed2e
+  - R200 투영 lag p99: ![r200 lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/r200-lag-p99.png)
+    - 설명: p99 241~259 ms, p50 151~158 ms
+  - sha256 73c1e8d0493c30289f6c65c4b039f6eea7b4731e844111decf3fe815e6426f72
+- pev2(30일 합계 질의의 실행 계획, 같은 시드 직후 스택에서 run 뒤 `EXPLAIN (ANALYZE, BUFFERS)`, 판매자 `seller-11`)
+  - 항목 1,000만 행(C50, 일 합계 58.8만 행): ![c50 plan](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/c50-period-plan.png)
+    - 설명: Bitmap Index Scan → Bitmap Heap Scan → Sort → GroupAggregate, 실행 1.34 ms, shared hit 29 / read 2
+  - sha256 b51bdbe8d85abb850635c85783d3e12ff11607c521954891127828402285b1b7
+  - 항목 200만 행(R200, 일 합계 46.7만 행): ![r200 plan](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/r200-period-plan.png)
+    - 설명: Index Scan → HashAggregate → Sort, 실행 0.216 ms, shared hit 6 / read 0
+  - sha256 1ad2fe9b740b2dcae61eee707f6e23ae141991bbd35d8aa837b0ab389d377991
+  - 해석(추정): 행 수가 늘면 같은 질의의 계획 모양이 Index Scan에서 Bitmap Heap Scan으로 바뀌고 서버 실행이 0.2 ms에서 1.3 ms로 늘어, 행 수 요인이 지연에 주는 효과의 한 경로. 두 값 모두 k6 p95(수 ms)에 비해 작아 지연 차이를 이 질의 시간만으로 설명 불가, 표본은 질의 1회씩이라 통계 주장 0건
+
+### 재이행 4차 판정
+
+- HC50, HR200 반증 0건, 정합성 반증 0건
+- D-221과 ADR-0167: `✓ 결정(가정)` 유지(상태 변경 0건), 재검토 조건 갱신
+  - 갱신 전 항목 "1,000만 행과 조회 50건/s 칸으로 행 수 요인을 분리하려는 경우"는 이행됨: C50 4 run(1,000만 행, 50건/s) k6 p95 잔액 2.91~4.04 ms, 30일 합계 3.44~4.92 ms, R200 4 run(200만 행, 200건/s) 잔액 2.23~2.61 ms, 30일 합계 2.55~2.97 ms
+  - 새 재검토 조건: 투영 JVM과 DB에 CFS quota를 다시 두거나, 항목 1,000만 행 또는 조회 200건/s를 넘는 부하일 때 CLEAN steady 3개 이상에서 H1(k6 p95 20 ms 이하), H2(lag p99 5 s 이하) 어느 하나라도 반증이면 `✗`. 두 요인 분리 값 보유(위 표), 중앙값 기준 행 수 요인(약 1.9~2.0배)이 rate 요인(약 1.2~1.4배)보다 큰 방향으로 기록
+- 한계: 단일 호스트, 칸당 독립 스택 2개, 호스트 load1 5.45~9.55, 3차 2창과 환경 차이(호스트 부하, 스택 재기동) 배제 불가
 
 ## 검증 상태
 
@@ -881,6 +1056,7 @@
 - 통합 시험: 신규 Docker 시험 12건(원본 6, 투영 6)을 같은 명령으로 3회 통과, Docker 없는 신규 시험 9건(계약 2, 소비자 계약 3, 계층 4)과 기존 경계·소유권 시험도 통과
 - 재이행 1차(#1255 A-1, A-2, 한도·게이트 교정 환경): steady 3개 CLEAN(k6 p95 3.7~5.3 ms, lag p99 0.47~0.63 s, 불일치와 drift 0), THROTTLED 3개(Kafka broker quota), 부하 워밍업 UNSTABLE, H4b 쌍 6개 성립(중앙값 0.996, 최대 1.051), 판정 변경 0건
 - 재이행 2차(broker quota 제거, A-1만): steady 3개 CLEAN, THROTTLE_OK(0.004~0.011), k6 p95 3.5~5.6 ms, lag p99 0.25~0.70 s, 불일치와 drift 0, 부하 워밍업 UNSTABLE, 판정 변경 0건, A-2는 broker 비개입이라 재실행 0건
+- 재이행 4차(#1261, CPU quota 해제): 항목 1,000만 행과 조회 50건/s(C50) 4 run k6 p95 잔액 2.91~4.04 ms, 30일 합계 3.44~4.92 ms, 항목 200만 행과 조회 200건/s(R200) 4 run 잔액 2.23~2.61 ms, 30일 합계 2.55~2.97 ms, 2창 lag p99 0.245 s와 0.242 s, 불일치와 drift 0, 반증 0건이라 D-221과 ADR-0167 상태 변경 0건, 사전 등록 칸당 1 run과 달리 구동 스크립트 결함으로 1창에서 칸당 3 run 실행
 - 재이행 3차 2창(#1259, CPU quota 해제): 항목 1,000만 행·조회 200건/s steady 3개 k6 p95 3.70~7.46 ms, lag p99 화면 값 0.41 s 이하, 불일치와 drift 0, D-221과 ADR-0167 `✓ 결정(가정)` 복귀, 칸 C50 실행 0건
 - 재이행 3차 1차 창(#1259, CPU quota 있음): WAL 증가는 FPI 증가분 0, 트리거 자체 레코드 +12건(꺼짐 대비 1.11~1.36배, 2.87배는 순서 효과 추정), 항목 1,000만 행·조회 200건/s에서 CLEAN steady 4개 중 2개가 k6 p95 20 ms 초과라 D-221과 ADR-0167 `✗` 환원, lag p99 0.50~1.61 s와 정합성 불변식 반증 0건
 - 시간 값: 1차 측정은 호스트 load1 4~33 구간이라 clean 실스택 run 0개, #1255 재측정에서 시작 load1 < 8 steady run 4개(조회 k6 p95 4.2~14.1 ms, lag p99 0.26~0.52 s)와 H4b 쌍 6개를 추가
