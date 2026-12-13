@@ -1255,6 +1255,125 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 - 그러나 C도 사전 등록 규칙을 통과하지 못함: 쓰기 p95 W0 대비 +10% 규칙 ✗(1.4~5.6배), 1회차 p95 ✗. 그래서 ADR-0168 결정 5(후속 후보 C `✓ 결정(가정)`)의 재검토 조건에 쓰기 영향 조건을 추가하고 전환은 계속 `✗`
 - 남은 쟁점(실행 0건): 검색 전용 JVM 구성, replica 3대 이상(처리율은 늘지만 p95는 질의 p95에 묶임), 쓰기 p95 8.6~34.3 ms의 요인 분리
 
+## 검색 전용 JVM 사전 등록(#1261 B)
+
+이 절은 측정 전에 커밋하고 원격 브랜치에 먼저 push한다. 측정 뒤 지표나 판정 기준은 바꾸지 않고, 바꿔야 하면 "검색 전용 JVM 사전 등록과 달라진 점"에 이유와 함께 적는다
+
+### 배경과 질문
+
+- 이전 결과(#1259): 후보 C의 검색 p95는 2~5회차 19.5~60.5 ms로 100 ms 이하이나 쓰기 p95가 8.6~34.3 ms로 W0(5.8~6.5 ms)의 1.4~5.6배라 `+10%` 규칙 ✗, 1회차 검색 p95 853.7 ms ✗(후보 C 전환 직후), 요인 분리 run 0건, 검색 전용 JVM 구성 실행 0건
+- 질문 1: 쓰기 API를 연 앱 JVM(`application`)과 다른 프로세스의 검색 전용 JVM(같은 `atlas-application` 이미지, 검색 엔드포인트만 노출)에서 검색 100건/s와 쓰기 100건/s를 동시에 보낼 때 쓰기 p95가 W0 기준 안(+10% 규칙)인가
+- 질문 2: 기준 밖이면 원인은 refresh interval, translog 설정, 워밍업 시간(JIT) 중 무엇인가. 한 칸에서 한 요인만 바꿔 분리
+- 해석 주의: 쓰기 부하의 대상 API(`PUT` 상품 변경)는 PostgreSQL과 outbox에만 쓰고 OpenSearch 접근 0건(`application` 환경에 `ATLAS_CATALOG_SEARCH_READ_MODEL_*` 설정 0건, `compose.b.yaml`)
+  - 그래서 쓰기 p95에 대한 OpenSearch 설정의 영향은 같은 호스트의 CPU와 디스크 fsync 경합을 거치는 간접 경로에 한정
+  - 검색 전용 JVM 분리는 앱 계층의 프로세스 분리이고 OpenSearch 노드(한 노드, 복제 0)는 색인과 검색을 함께 맡는 그대로
+
+### 외부 근거 조사(#1261)
+
+열람해 확인한 문장만 적는다(열람은 `fetch-doc.py`, 2026-12-14). "공식"은 제품 프로젝트의 문서, "사설"은 개인·기업 블로그와 벤더 글
+
+| 주제 | 확인한 내용 | 출처 | 유형, 신뢰 근거 |
+|---|---|---|---|
+| refresh 비용 | "The operation that consists of making changes visible to search - called a refresh - is costly, and calling it often while there is ongoing indexing activity can hurt indexing speed." | [Elastic 색인 속도 가이드](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed) | 공식(Elasticsearch 프로젝트), OpenSearch의 상위 코드 계열 |
+| refresh 기본 동작 | "By default, OpenSearch refreshes indexes every second. OpenSearch only refreshes indexes that have received at least one search request in the last 30 seconds."(OpenSearch), Elastic은 검색 대기 최적화를 끄려면 "set the refresh interval explicitly"라고 설명 | [OpenSearch 색인 속도 튜닝](https://docs.opensearch.org/latest/tuning-your-cluster/performance-tuning/indexing-speed/), 위 Elastic 문서 | 공식 |
+| refresh 값 | "If your application can tolerate increasing the amount of time between when a document is indexed and when it becomes visible, you can increase the `index.refresh_interval` to a larger value, for example, `30s`" | OpenSearch 색인 속도 튜닝(위) | 공식 |
+| refresh의 자원 | "Refresh operations are resource intensive."와 "fewer refresh operations can conserve these resources for other tasks", 이어 "less frequent refreshes also imply a longer wait for newly indexed documents to become searchable" | [OpenSearch 블로그 Optimize Refresh Interval](https://opensearch.org/blog/optimize-refresh-interval) | 프로젝트 블로그, 저자는 AWS 솔루션 아키텍트(벤더 소속, 일반 설명) |
+| translog 내구성 | `index.translog.durability`가 `request`면 "OpenSearch fsyncs and commits the translog on the primary and every allocated replica before it acknowledges an index, delete, update, or bulk request"(요청마다 fsync), `async`는 백그라운드, `sync_interval` 기본 5s | [OpenSearch 인덱스 설정](https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/) | 공식 |
+| translog flush 크기 | `flush_threshold_size` 기본 512 MB, "Because flushes are resource-intensive operations, reducing the frequency of translogs improves indexing performance", 순수 색인 부하에서는 힙의 25% 예시 | OpenSearch 색인 속도 튜닝(위) | 공식 |
+| 색인 버퍼와 힙 | "In most cases, the default value of 10% of JVM memory is sufficient. You can try increasing it to up to 25%", "Setting the Java min and max heap sizes to 50% of the RAM size shows better indexing performance on EC2 instances" | OpenSearch 색인 속도 튜닝(위) | 공식, 힙 값은 EC2 벤치마크 환경 한정 |
+| 색인과 검색 분리 | 검색 노드 역할과 search replica로 "segregate indexing and search workloads across different hardware", 이점은 "Process indexing and search workloads in parallel and isolate them from each other to improve overall system throughput and ensure predictable performance", 전제는 remote store와 segment replication | [OpenSearch 색인·검색 부하 분리](https://docs.opensearch.org/latest/tuning-your-cluster/performance-tuning/separate-index-and-search-workloads/), [OpenSearch 블로그](https://opensearch.org/blog/improve-opensearch-cluster-performance-by-separating-search-and-indexing-workloads) | 공식, 블로그는 프로젝트 블로그. 전통 구성에서는 "The primary shard handles both indexing and search operations"라 한 노드, 복제 0 구성(이 실험)에는 해당 기능 적용 불가 |
+| JIT 워밍업과 CPU 경합 | "If those threads can't get CPU time, the application stays on slower code longer."(C2 컴파일러 스레드), Spring 앱은 워밍업 구간에서 C2 스레드의 대기가 합 140-180%, 30초 쉰 뒤 처리량이 약 3,300에서 약 7,800 req/s로 상승, 진단은 JFR의 `jdk.Compilation`, `jdk.CompilerQueueUtilization` | [Quarkus 블로그 When the JIT can't keep up](https://quarkus.io/blog/when-the-jit-cant-keep-up/) | 사설(Quarkus 프로젝트 블로그, 프레임워크 경쟁 비교 글이라 이해관계 있음), RHEL 성능 랩 4 core 고정 조건 |
+| JIT 워밍업 | "your machines are running at their slowest and are splitting their available CPU power between handling requests and performing expensive JIT optimizations" | [Azul 블로그](https://www.azul.com/blog/make-java-fleets-warm-up-faster-on-aws) | 사설(JVM 벤더 Azul, 자사 제품 홍보 글) |
+| 벤치마크 워밍업 | 벤치마크에 "Define an explicit warm-up phase"를 두라는 권고 | [Elastic 블로그 Seven tips](https://www.elastic.co/blog/seven-tips-for-better-elasticsearch-benchmarks) | 공식(Elastic 블로그), 앞 절 README에서도 인용 |
+
+- 열람 0건: 검색과 색인을 다른 프로세스로 나누는 앱 계층 권고를 직접 서술한 공식 문서, OpenSearch 단일 노드에서 refresh 5초와 쓰기 API 지연의 관계를 직접 측정한 자료. 위 근거는 설정 값과 해석 가능한 기제의 출처이고 이 실험 결과의 출처가 아님
+- 설계에 준 것 3가지
+  - refresh는 색인 중 호출 빈도에 비례해 비용이 들고 기본 1초이며 명시 설정이 검색 대기 최적화를 끈다: 인덱스 생성 설정에 `refresh_interval 1s`가 명시되어 있어 검색 0건/s에서도 1초마다 refresh(`OpenSearchProductSearchRepository`의 `SETTINGS`), 그래서 W1(검색 0건/s)에서 refresh 효과를 검색 부하와 분리 불가
+  - translog `request`는 색인 요청마다 fsync: 쓰기 API의 PostgreSQL WAL fsync와 같은 VM 디스크를 쓰는 경합의 후보, `async`는 내구성을 `sync_interval`(5초) 단위로 완화하는 비교용 설정(운영 권장 아님)
+  - `flush_threshold_size`는 바꾸지 않음: 색인량이 100건/s 안팎이라 40초 run의 translog 증가는 수 MB 규모로 추정(문서 크기 측정 0건, 계산)이고 기본 512 MB에 못 닿아 flush 설정을 바꿔도 일의 양 변화 0건. 이 추정은 `os-stats.tsv`의 flush 횟수와 translog 크기 차이로 같은 창에서 확인
+- 힙(`-Xmx`)과 색인 버퍼 크기는 바꾸지 않음: 이슈의 "힙" 요인은 이 창의 범위 밖(실행 0건), 이유는 한 창 35분에 칸을 더 넣을 수 없고 OpenSearch 힙 1 GiB와 한도 3 GiB는 #1255 교정 값(OOMKilled 반증 후 확정)이기 때문
+
+### 구성
+
+같은 `atlas-application` 이미지(이 브랜치의 HEAD)에서 컨테이너와 환경 변수만 달리한다. 데이터는 300,120건과 핫셋 1,000건, 쓰기 경로는 outbox와 relay 켜짐, OpenSearch는 2.19.1 한 노드(힙 1 GiB, 한도 3 GiB, `cpus 2`, 복제 0), 분석기는 C1(`grams-v2`)
+
+| 구성 | 프로세스 | 검색 요청 대상 |
+|---|---|---|
+| SPLIT | 쓰기 API `application`, 색인 `indexer-os`(Kafka consumer), 검색 `search-os`(검색 전용)가 모두 다른 프로세스, 같은 OpenSearch | `search-os` |
+| UNSPLIT | 컨테이너는 SPLIT과 같고 검색을 `indexer-os`(색인과 검색 겸용, #1259의 후보 C)로 보냄 | `indexer-os` |
+
+- 제품 코드(기본 꺼짐): `atlas.catalog.search-read-model.search-only`(환경 변수 `ATLAS_CATALOG_SEARCH_READ_MODEL_SEARCH_ONLY`, 기본 `false`)
+  - `true`면 `ProductChangeEventConsumer`(Kafka consumer, 색인)와 재색인 트리거 토큰 검사기를 만들지 않고 검색 API(`GET /api/read-model/products/search`)만 받음, 재색인 경로는 토큰 검사기가 없어 닫힘(`ApiSecurityConfiguration`의 기존 규칙)
+  - Docker 없는 시험 3건(`ProductSearchReadModelRoleTest`): 꺼짐, 색인과 검색 겸용, 검색 전용. 변경 전에는 검색 전용 시험이 실패(consumer bean이 남음), 변경 후 3건 통과
+- compose: `search-os`(profile `cand-c`, 힙 384 MiB, 한도 768m, `cpus 0.75`, cpuset 0-7, 포트 28103), Prometheus job `search-os`, 대시보드 패널 8, 9의 컨테이너 이름 정규식에 `search-os` 추가
+- 자원 예산 규칙 밖 판단: 후보 C의 한도 합 10,336 MiB(예산 10,547 MiB의 98.0%)에 `search-os` 768 MiB를 더해 11,104 MiB(105.3%, VM 13,312 MiB의 83.4%)
+  - 이유: 검색 전용 JVM이 색인 JVM과 별개 프로세스여야 한다는 이 실험의 구성 요건
+  - 완화: 한도는 상한이고 관측 사용량은 한도보다 낮음(OpenSearch 1.46~1.59 GiB 대 한도 3 GiB, indexer 약 330 MiB 대 960 MiB), 창 끝과 시작에 `docker inspect`의 `OOMKilled`와 재시작 수를 기록, 하나라도 나오면 그 시각 이후 run 무효
+  - CFS quota 합은 `application` 0.75 + `indexer-os` 0.75 + `search-os` 0.75 + `postgres` 2 + `opensearch` 2 = 6.25(Kafka는 quota 없음), 예산 8.0 이하
+
+### 칸, run 수, 시간 예산
+
+| 칸 | 바꾼 것(한 번에 하나) | run | 목적 |
+|---|---|---:|---|
+| W0 | 검색 0건/s, 쓰기 100건/s, 후보 저장소 0개 | 3(앞에 판정 제외 워밍 2) | 쓰기 기준선. #1259와 같은 정의 |
+| SPLIT | 기본 설정(refresh 1s, translog `request`), 검색 `search-os` | 3 | **판정 칸**. 첫 회차 포함 연속 3회 |
+| W1 | SPLIT 상태에서 검색 0건/s | 2 | 검색 부하 없이도 쓰기 p95가 W0 위인가(같은 호스트의 상주 프로세스 효과) |
+| REFRESH | `refresh_interval` 1s → 5s | 2(앞에 판정 제외 워밍 1쌍) | refresh 요인 |
+| TRANSLOG | `translog.durability` `request` → `async` | 2(앞에 판정 제외 워밍 1쌍) | fsync 요인 |
+| LATER | 설정을 기본으로 되돌리고 판정 제외 워밍 3쌍 더(검색 100건/s + 쓰기 100건/s 20초) | 2 | 워밍업 시간 요인과 순서 효과의 대조(REFRESH, TRANSLOG가 SPLIT보다 뒤라서 더 데워져 있음) |
+| UNSPLIT | 검색을 `indexer-os`로 | 2(앞에 부하 워밍업) | JVM 분리 효과의 직접 대조 |
+
+- 설정 변경은 열려 있는 인덱스의 동적 설정 API(`PUT product_search/_settings`)로 컨테이너를 다시 만들지 않고 바꾸며, 바꾼 값은 `GET _settings`로 같은 창에서 기록
+- 순서와 시간: 한 번에 `acquire evb 35`, 이미지 빌드 포함, 칸은 위 표 순서이고 남은 시간(창 길이에서 캡처 예비 150초를 뺀 값)이 칸의 필요 시간보다 짧으면 그 칸부터 실행 0건으로 기록(필요 시간: SPLIT 200초, W1 130초, REFRESH 170초, TRANSLOG 170초, LATER 230초, UNSPLIT 240초)
+- 소요 예산(과거 창 측정값으로 계산): 이미지 빌드 약 2분, 기동 2~3분, 시드 약 4분(3분 49초), 핫셋 약 0.5분, W0 약 4분, 후보 C 기동과 적재 약 2분, 검색 전용 JVM 기동과 워밍업 약 2분, 캡처와 정리 약 2.5분. run 한 번 약 52초
+- 부하: 검색 `catalog-search/mix.js` 100건/s 35초(64 라벨 질의, limit 5, `constant-arrival-rate`), 쓰기 `write.js` 100건/s 40초(핫셋 1,000건), 부하 생성기 cpuset 8-9, 쓰기 토큰은 run 직전에 선취득
+- 게이트와 폐기: `run-gate.sh`의 `pre`, `warmup`, `start`, `end`. 시작 DIRTY와 DISCARD는 폐기 후 같은 번호로 최대 3회 재시도, 계속 실패하면 실행 0건. 검색 전용 JVM의 부하 워밍업이 UNSTABLE이면 상한 14 윈도로 한 번 더 시도, 그래도 불안정하면 그 사실을 기록하고 SPLIT는 계속 진행하되 판정 제외 참고 run으로 표기
+
+### 판정 규칙(#1261)
+
+| 항목 | 규칙 | 근거 |
+|---|---|---|
+| SPLIT 통과 | 첫 회차를 포함한 연속 3 run 모두 ① 검색 p95 ≤ 100 ms ② 검색 오류율 0과 쓰기 오류 0 ③ 검색 dropped ≤ 35(3,500건의 1%) ④ 쓰기 p95 ≤ 쓰기 기준 | 이슈 #1261 판정 기준, #1259 규칙과 동일 |
+| 쓰기 기준 | 같은 창 W0 3 run의 p95 중앙값 × 1.10과 W0 p95 최댓값 중 큰 값 | #1259 쓰기 기준(ADR-0103 H4 10%를 p95로 적용, W0 범위가 10%보다 크면 그 범위가 노이즈 하한) |
+| 요인 분리 | E = SPLIT 쓰기 p95 중앙값 − W0 중앙값. 칸 X가 "원인 후보"이려면 E > 0, SPLIT 중앙값 − X 중앙값 ≥ 0.5 E, X의 모든 run ≤ SPLIT의 최솟값. 그렇지 않으면 "분리 안 됨" | 규칙 밖 판단(외부 자료에 임계 제시 0건, n=2로 확정이 아닌 후보 판정) |
+| 시간 효과 | REFRESH 또는 TRANSLOG가 원인 후보여도 LATER도 같은 기준을 만족하면 "시간 효과와 분리 안 됨"으로 표기 | 순서 교란 대조 |
+| W1 해석 | W1 중앙값 − W0 중앙값이 E의 50% 이상이면 쓰기 p95 상승은 검색 요청과 무관한 상주 프로세스(OpenSearch, indexer, Kafka 소비)가 만든 것으로 표기 | 규칙 밖 판단 |
+| UNSPLIT 해석 | UNSPLIT과 SPLIT의 쓰기 p95 중앙값 차이가 W0의 A/A 하한(W0 범위/평균) 이내이면 "JVM 분리의 효과 0건"으로 표기 | #1259 A/A 하한 규칙 |
+| 표본 해석 | n=3 통과는 기준 초과 확률의 95% 상한 63.2%와 양립, n=2 칸은 방향만 제시. 한 창 한 호스트라 일반화 0건 | rule of three |
+| 규칙 밖 분기 | 위에 없는 분기는 `규칙 밖 판단` 표기와 이유 기재 | 저장소 규약 |
+
+- 측정 전에 기록하는 예측(맞았는지는 결과에서 확인)
+  - SPLIT: 검색 ①~③은 통과(#1259 C 2~5회차 19.5~60.5 ms, 3~5회차는 20 ms 안팎), 쓰기 ④는 미통과 예상(쓰기 API가 OpenSearch에 접근하지 않고 같은 cpuset과 디스크를 공유, #1259 C 4~5회차 8.6~11.5 ms)
+  - W1: W0보다 높은 값 예상(상주 프로세스와 색인 consumer가 같은 호스트 자원 사용)
+  - TRANSLOG: 효과 작음 예상(쓰기 API의 fsync는 PostgreSQL 쪽, OpenSearch 색인 fsync는 consumer 배치 단위)
+  - REFRESH: 효과 작음 예상(색인량이 적어 refresh 한 번의 일이 작은 규모)
+  - LATER: SPLIT 첫 회차보다 낮고 2~3회차와 비슷
+  - UNSPLIT: SPLIT과 차이 0건(OpenSearch 엔진이 같고 앱 JVM 3개 중 검색 JVM만 바뀜)
+- 측정 전 알려진 교란: W0는 시드 직후(재시작 없이)에 재서 #1259의 W0(재개 뒤)와 시점이 다름, 칸 순서가 시간 순서(REFRESH, TRANSLOG가 뒤)라 LATER로 대조, 설정 변경 직후 판정 제외 워밍 1쌍은 JIT 영향이 설정 영향과 섞이는 정도의 완화에 그치고 제거 0건
+
+### ADR과 결정 로그 연결 규칙(#1261)
+
+| 결과 | ADR-0168 결정 5 | D-222 |
+|---|---|---|
+| SPLIT 3 run 통과(④ 포함) | 쓰기 영향 조건을 "검색 전용 JVM 구성에서 충족(1개 창)"으로 갱신하고 `search-only` 역할을 후속 구성으로 기록. 전환 판정은 replay H6 ✗와 가용성 구성 실행 0건 때문에 계속 `✗` | 근거 열에 추가, 상태 `✗` 유지 |
+| SPLIT 3 run 미통과와 원인 후보 존재 | 재검토 조건의 쓰기 영향 항목에 원인 후보와 설정 값, 다음 시험(그 설정으로 SPLIT 재측정)을 추가 | 근거 수정, 상태 `✗` 유지 |
+| SPLIT 3 run 미통과와 원인 후보 0건 | 쓰기 영향 조건 유지, 요인 분리 결과(분리 안 됨)를 근거로 기록, 후보 C 후속 지정 유지 | 근거 수정, 상태 `✗` 유지 |
+| SPLIT 3 run 미충족(실행 0건) | 변경 0건 | 변경 0건 |
+
+- 결정 5의 전환 판정("전부 충족 시")은 쓰기 영향 조건 하나가 충족돼도 발동하지 않음: replay H6 ✗(103.5초 대 42.4초)와 가용성 구성(노드 3, 복제 1) 실행 0건이 남아 있기 때문
+
+### 증거 계획
+
+- Grafana(`atlas-b-catalog-read-model`): 검색 p95(패널 1, `search-os` job), 색인 lag p99(패널 3), 쓰기 API p95(패널 7, 칸 전체 구간). 대시보드 적재와 렌더러 응답을 부하 시작 전에 확인하고, 절대 epoch ms 범위를 `marks.tsv`의 run 경계에 맞추며, 스택을 내리기 전(Prometheus 볼륨 삭제 전)에 캡처. OpenSearch 기동 중 렌더는 OOMKilled 이력(#1255)이 있어 OpenSearch 계열을 멈춘 뒤 캡처
+- flamegraph: LATER 1회차에 `application`(쓰기 API JVM) PID 1에 async-profiler(cpu, 스레드별) 36초 부착. 질문은 "쓰기 p95의 CPU가 요청 경로인가 컴파일러 스레드와 GC인가". 판정 칸이 아니라서 판정 입력 아님
+- pev2: 대상 0건(쓰기 API와 검색 전용 JVM의 검색이 PostgreSQL 실행 계획 문제가 아님)
+
+### 한계(사전 등록 시점)
+
+- 한 호스트 한 창이고 한 노드 OpenSearch라 처리 격리는 앱 계층에 한정, 가용성 구성은 범위 밖
+- n=2 칸은 방향만 제시, 원인 확정 아님
+- 쓰기 p95는 한 자릿수 ms 대라 W0 범위(0.7 ms)와 기준 폭(0.2 ms)이 해상도 한계
+
 ## 주장 표
 
 | 주장 | 증거 | 확신도 |
