@@ -8,7 +8,7 @@
 #
 # 자원 한도(#1255 측정 환경 교정, 산식과 전수 표는 load-tests/event-platform/README.md): 이 스택의 한도 합은 메모리 8,832 MiB(예산의 84%),
 # cpus 8.0(VM 10 CPU 의 80%)이다. 원본·투영 PostgreSQL 각 1536m/cpus 1.5, 원본 앱 960m/cpus 0.75(힙 512 MiB), 투영 JVM 각 960m/cpus 1.0
-# (힙 512 MiB), Kafka broker 3대는 compose.kafka.yaml(각 960m/cpus 0.75). JVM 한도 = 힙 x 1.6 + 128 MiB 를 32 MiB 단위로 올림.
+# (힙 512 MiB), Kafka broker 3대는 compose.kafka.yaml(각 960m, CFS quota 없음(cpuset 0-7)). JVM 한도 = 힙 x 1.6 + 128 MiB 를 32 MiB 단위로 올림.
 x-label: &label
   labels:
     atlasexp: ${EV_TAG:?run through stack.sh}

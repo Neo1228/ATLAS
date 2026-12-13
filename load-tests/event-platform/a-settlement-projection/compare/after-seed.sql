@@ -13,7 +13,8 @@ SELECT e.seller_id,
        COALESCE(SUM(CASE WHEN account_code = 'PLATFORM_FEE' THEN CASE WHEN entry_side = 'CREDIT' THEN amount_won ELSE -amount_won END ELSE 0 END), 0)
   FROM settlement_entry e, upd
  WHERE e.seller_id IS NOT NULL AND e.entry_id < upd.entry_id
- GROUP BY e.seller_id;
+ GROUP BY e.seller_id
+ON CONFLICT (seller_id) DO UPDATE SET payable_won = EXCLUDED.payable_won, reserve_won = EXCLUDED.reserve_won, fee_won = EXCLUDED.fee_won;
 VACUUM (ANALYZE);
 SELECT 'journals' AS what, count(*) FROM settlement_journal
 UNION ALL SELECT 'entries', count(*) FROM settlement_entry
