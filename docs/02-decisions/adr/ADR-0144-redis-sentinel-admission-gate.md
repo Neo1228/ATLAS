@@ -51,6 +51,14 @@
 - [EXP-163](../03-experiments/EXP-163-redis-sentinel-app-failover.md): app e2e fail-closed 443건, fail-open 442건, 복구 admitted 재개
 - 한계: 단일 호스트, app 1대, network partition 제외
 
+## 한계 (#1259)
+
+- 도입 근거의 약점: Redis gate 자체가 no-infra precheck와 처리량으로 구분되지 않음을 [ADR-0066](ADR-0066-redis-admission-gate.md)이 이미 기록(1,000/s 비 중앙값 1.007, 범위 0.986~1.066, 2,000/s 1,964/s 대 1,974/s). Sentinel 도입은 "Redis를 쓴다"를 전제로 한 가용성 결정이며 Redis 사용 자체의 이득을 입증하지 않음
+- 공식 문서의 일관성 한계: "Sentinel + Redis distributed system does not guarantee that acknowledged writes are retained during failures, since Redis uses asynchronous replication."([Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/), 2026-12-13 열람). failover 직후 gate 수량이 되돌아가는 구간이 있으며 정본이 location PostgreSQL이라 오버셀은 막히지만 오거절과 불필요한 통과는 가능
+- fail-closed 기본값: 비정본 Redis가 주문 가용성의 의존성. Sentinel은 교체 시간을 줄이나 의존성 자체는 유지(EXP-163 failover 구간 fail-closed 443건, fail-open 442건)
+- 재검토 조건 수치(규칙 밖 판단, 측정 0건): standalone 대비 failover 1회당 503 건수와 지속 시간이 오류 예산을 넘거나 ADR-0066의 짝 비교가 팔당 n ≥ 6에서 Redis/precheck 비 1.0을 포함하면 Sentinel 구성보다 precheck 단일 구성을 우선 검토
+- 결정은 바뀌지 않음: standalone 기본, Sentinel 옵트인 유지
+
 ## 외부 기준
 
 - Redis, [Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/): monitoring, failover, quorum

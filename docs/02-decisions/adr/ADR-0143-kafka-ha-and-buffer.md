@@ -23,6 +23,14 @@
 - Kafka UI: 로컬 증거 도구
 - application 코드, topic 이름, relay cursor: 변경 0건
 
+## partition 수 확정 (#1259)
+
+- 두 값의 위치: `infra/kafka-ha/compose.yaml:67`은 topic `atlas.order-inventory.events`를 `--partitions 6`으로 생성, `load-tests/event-platform/compose.kafka.yaml:7`(주석)과 `:38`(`KAFKA_NUM_PARTITIONS: 12`)은 분산 실험 공통 broker 기본값 12
+- 확정: 이 ADR의 결정값은 6이며 대상은 `atlas.order-inventory.events`(운영 relay topic의 로컬 HA 기준). 12는 #1249 분산 실험(EXP-189, EXP-190, EXP-191, EXP-192) 전용 가정이며 시나리오 하네스가 topic을 명시 생성(`compose.a.yaml:90`, `compose.b.yaml:99`, `compose.c.yaml:71`, 모두 `--partitions 12`)하고 `KAFKA_AUTO_CREATE_TOPICS_ENABLE=false`라 기본값 12는 자동 생성에 쓰이지 않음
+- 근거 분리: 6은 broker 3대에 replica 18개(6 x 3)를 두는 EXP-161의 ISR 12/18 구성과 일치. 12는 #1249 공통 가정 표의 실험 설계값(EXP-192 가정: role당 2 instance, consumer thread 6)이며 EXP-161의 근거가 아님
+- 불일치 해소 범위: 문서 확정만. 두 compose 파일의 값 변경 0건. 운영 topic을 12로 키우려면 relay key 순서와 cursor 계약을 확인하는 별도 결정 필요
+- 구성 공통점: 두 compose 모두 `KAFKA_PROCESS_ROLES: broker,controller`(combined 모드). Apache Kafka 공식 문서 "Combined mode can be used in development environments, but it should be avoided in critical deployment environments."([KRaft](https://kafka.apache.org/documentation/#kraft), 2026-12-13 열람)에 따라 이 구성은 로컬 증거용이며 운영 근거 아님(이 ADR의 "운영 배포는 3 AZ managed Kafka 전제"와 일치)
+
 ## 대안
 
 | 대안 | 판정 |

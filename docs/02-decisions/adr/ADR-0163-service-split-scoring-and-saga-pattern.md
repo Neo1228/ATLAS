@@ -61,6 +61,39 @@
 - (a)의 X9 중복 원인: key를 SELECT한 뒤 효과를 실행하고 효과 transaction에서 INSERT해, lease 만료 경쟁의 동시 호출 둘이 모두 SELECT를 통과(check-then-act). 초과 효과는 `notify` 하나(종류를 기록한 3 run), Jaeger에서 `notify` span 둘이 1.8~5.0 ms 간격(#1245)
 - 측정 한계: n=3의 run 사이 분산이 큼(예: (a) X1 `T_conv` p50 5.05/5.02/2.73 s); X9 중복 비교는 5/12 대 0/9(Fisher 단측 p 0.039)로 방향성 근거; X7은 늦은 중복 한 모양; X10은 호출자 timeout 모델이 패턴마다 다름
 
+## saga 용어 정의 (#1259)
+
+- 본체 명칭: 다단계 durable workflow(process manager, 중간 결과에 따라 다음 단계를 정하는 영속 상태 관리자). 이 ADR과 ADR-0170의 "saga (a) DB 오케스트레이션"은 이 본체를 가리킴
+- saga 보상(compensating transaction)의 적용 범위: 외부 PayPal과 교차 DB location 경계에 한정
+- 단일 app DB 안의 구간: 로컬 ACID transaction이며 saga 아님
+- 과거 문서, 디렉터리(`load-tests/saga-patterns/`), 파일명의 "saga"는 개명 0건(historical)
+- 정의 기준: 서비스별 DB를 가정하므로 로컬 ACID transaction 하나로 묶을 수 없는 구간만 saga
+
+### 경계 분류 (main b48e7956 기준, 직접 열어 확인한 파일:줄)
+
+| 구간 | 위치 | 분류 |
+|---|---|---|
+| 결제 결과 반영(payment, settlement 기록, 재고 claim, order PAID) | `CheckoutPaymentServiceImpl.java:517`(`applyPaymentResult`), 한 `transactions.execute`가 `:525`에서 시작, `settlement.recordCheckoutCapture` `:569`, `inventory.claimAll` `:582`, 주문 PAID `:584`, checkout PAID `:588` | 단일 app DB 로컬 ACID, saga 아님 |
+| claim 전 승인 확인과 거절 시 void | `CheckoutPaymentServiceImpl.java:267`(`claimBeforeCapture`), REJECTED 분기의 `voidCheckoutAuthorization` `:278` | 외부 PayPal과 location claim의 보상(saga 보상) |
+| claim 거절 환불 준비 | `CheckoutPaymentServiceImpl.java:434`(`prepareClaimRejectedRefunds`) | 외부 PayPal 환불 보상 |
+| 교차 DB location 예약과 보상 | `ReservationWorkflowProcessor.java:64`(`claim`), `:370`(`compensate`), `atlas-application/.../RemoteLocationClient.java:35`, 활성 조건 `:34`(`atlas.order-inventory-reservation.enabled=true`, 기본값 `application.yml:433` false) | 별도 DB runtime 호출의 보상(saga 보상), 기본 꺼짐 |
+| durable workflow 상태(보상 아님) | `V1__baseline.sql:525`(`order_inventory_reservation_workflow`), `:780`(`payment_recovery_job`) | process manager의 영속 상태, 재시도와 lease 추적 |
+
+### 정의의 외부 근거
+
+| 출처 | 유형 | 열람한 문장 | 신뢰 근거 |
+|---|---|---|---|
+| [microservices.io, Saga](https://microservices.io/patterns/data/saga.html) | 사설(패턴 정의 저자 Chris Richardson의 사이트) | "Since Orders and Customers are in different databases owned by different services the application cannot simply use a local ACID transaction." | 패턴 카탈로그의 정의 출처, saga 용어의 전제가 서비스별 DB |
+| [Azure Architecture Center, Saga](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga) | 공식(Microsoft) | "Maintain data consistency in distributed systems by coordinating a sequence of local transactions across multiple services." | 벤더 공식 아키텍처 가이드 |
+| [AWS Prescriptive Guidance, Saga orchestration](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga-orchestration.html) | 공식(AWS) | "In distributed systems that follow a database-per-service design pattern, the two-phase commit is not an option." | 벤더 공식 설계 패턴 문서 |
+| [Enterprise Integration Patterns, Process Manager](https://www.enterpriseintegrationpatterns.com/patterns/messaging/ProcessManager.html) | 사설(Hohpe, Woolf 저서의 패턴 사이트) | "Use a central processing unit, a Process Manager, to maintain the state of the sequence and determine the next processing step based on intermediate results." | 메시징 패턴의 표준 참고서, 영속 상태로 단계를 진행하는 구조의 일반명 |
+| [NServiceBus, Sagas](https://docs.particular.net/nservicebus/sagas/) | 공식(제품 문서) | "Design processes with multiple remote calls to use sagas." | 상용 메시징 프레임워크의 saga 정의, 영속 상태 기계에도 saga 명칭을 사용하는 용례 확인 |
+| [MassTransit, Saga](https://masstransit.io/documentation/patterns/saga) | 공식(제품 문서) | "MassTransit supports this with consumer sagas and saga state machines." | 오픈소스 프레임워크 문서, 같은 용례 확인 |
+| Garcia-Molina, Salem, "Sagas", SIGMOD 1987 | 학술 원전 | 본문 열람 0건(초록만 확인) | 정의 문장을 인용하지 않음 |
+
+- 열람 방법: `fetch-doc.py`로 본문을 열어 위 문장을 확인(2026-12-13). Garcia-Molina, Salem 1987은 초록만 확인해 본문 인용 0건
+- 해석: 공식 3건과 사설 2건이 모두 "서비스별 DB 또는 여러 서비스에 걸친 일관성"을 saga 전제로 둠. 프레임워크 2건은 영속 상태 기계에도 saga 명칭을 쓰므로 업계 용례는 혼재하며 정확한 일반명은 Process Manager
+
 ## 재검토 트리거 (수치)
 
 모든 행은 `✓ 결정(가정)`. 아래 수치는 현재값에서 트리거로 넘어가는 선이며 측정 명령은 `python3 scripts/coupling-audit.py <fk|trace|cadence>`와 `load-tests/interference/run.py`.

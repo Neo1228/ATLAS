@@ -417,7 +417,7 @@
 | [ADR-0167 — 정산 조회 투영의 JVM과 DB 분리, 옵트인 도입](../02-decisions/adr/ADR-0167-settlement-projection-event-driven.md) | 옵트인 도입(기본 꺼짐) ✓ 결정(가정), ADR-0103 A3 기각 대체 | D-221, [EXP-189](../03-experiments/EXP-189-settlement-projection-distributed.md) |
 | [ADR-0168 — 상품 검색 read model 이벤트 동기화](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md) | 기본 경로 전환 ✗, 후보 C 후속 지정 | D-222, [EXP-190](../03-experiments/EXP-190-catalog-search-read-model.md) |
 | [ADR-0169 — 알림·감사 Kafka consumer group](../02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md) | 기본 경로 승격 ✗, 옵트인 유지 | D-223, [EXP-191](../03-experiments/EXP-191-notification-consumer-group-inbox.md) |
-| [ADR-0170 — saga 재판정, DB 오케스트레이션 유지](../02-decisions/adr/ADR-0170-saga-pattern-recheck-3broker.md) | DB 오케스트레이션 유지, 재검토 트리거 갱신 | D-224, [EXP-192](../03-experiments/EXP-192-choreography-3broker-recheck.md) |
+| [ADR-0170 — saga 재판정, DB 오케스트레이션 유지](../02-decisions/adr/ADR-0170-saga-pattern-recheck-3broker.md) | DB 오케스트레이션 유지, 재검토 트리거 갱신 (saga 용어 정의: [ADR-0163](../02-decisions/adr/ADR-0163-service-split-scoring-and-saga-pattern.md#saga-용어-정의-1259)) | D-224, [EXP-192](../03-experiments/EXP-192-choreography-3broker-recheck.md) |
 
 ## 검증 상태
 
