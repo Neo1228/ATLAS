@@ -352,7 +352,7 @@ stack_down
 export EVB_COMMIT=<sha>                                  # 이 브랜치의 이미지 커밋
 B=load-tests/event-platform/b-catalog-read-model
 bash $B/window-b3.sh c                                   # acquire evb 110분. 안에서 stack_resume, replica 초기화, 후보 C 적재, W0, A, A-S, A-P, A-R, C, (조건부) A-PS, A-RS
-bash $B/window-b3-topup.sh                               # 후보 C 보충 run(연속 run을 못 채웠을 때), 끝에 status-breakdown.py. 캡처 단계는 대시보드 미적재로 실패(EXP-190 "GUI 증거")
+bash $B/window-b3-topup.sh                               # 후보 C 보충 run(연속 run을 못 채웠을 때), 끝에 status-breakdown.py. 캡처 단계는 대시보드 미적재로 실패. 증거 창은 `window-b3-evidence.sh`(EXP-190 "GUI 증거")
 python3 $B/summarize-variants.py $EVB_OUT/variants.tsv   # 사전 등록 규칙(연속 3회 통과) 판정 표
 ```
 
