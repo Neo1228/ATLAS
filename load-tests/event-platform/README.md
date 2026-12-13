@@ -50,7 +50,7 @@
 
 | 컨테이너 | 이전 | 이후 | 파일:줄 | 이유 |
 |---|---|---|---|---|
-| kafka-1, 2, 3 | 한도 0건, cpus 0건, 힙은 `kafka-server-start.sh` 기본 1 GiB(B만 오버레이로 512 MiB) | 힙 512 MiB, 한도 960m, CFS quota 없음(cpuset 0-7) | `compose.kafka.yaml:21-24` | 산식 512 × 1.6 + 128 = 947 → 960m. 한도 없는 broker 3대가 VM 메모리를 다퉈 C의 `kafka-1`이 OOMKilled(exit 137). B가 쓰던 힙 512 MiB를 공통값으로 승격 |
+| kafka-1, 2, 3 | 한도 0건, cpus 0건, 힙은 `kafka-server-start.sh` 기본 1 GiB(B만 오버레이로 512 MiB) | 힙 512 MiB, 한도 960m, CFS quota 해제, cpuset 0-7 | `compose.kafka.yaml:21-24` | 산식 512 × 1.6 + 128 = 947 → 960m. 한도 없는 broker 3대가 VM 메모리를 다퉈 C의 `kafka-1`이 OOMKilled(exit 137). B가 쓰던 힙 512 MiB를 공통값으로 승격 |
 | kafka-ui | 한도 0건, 항상 기동 | 힙 256 MiB, 한도 544m, profile `kafka-ui`·`evidence` | `compose.kafka.yaml:77-83` | JVM이 측정 중 상시 메모리를 씀. 캡처 때만 기동 |
 | kafka-exporter | 한도 0건 | 한도 0건(관측 도구 예산) | `compose.kafka.yaml:95` | Go 바이너리 |
 
