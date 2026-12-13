@@ -1221,13 +1221,16 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 
 ### GUI 증거
 
-IMAGES_PLACEHOLDER
+- 게시 이미지 0건: 판정 창의 Grafana 캡처는 대시보드 미적재(`Dashboard not found` 화면)로 실패했고, 보충 창이 끝날 때 `stack_down`이 Prometheus 볼륨을 지워 이력 재캡처 불가
+- 재캡처 창(새 스택, 후보별 1 run) 신청 취소: 부모 지시(추가 창 신청 금지, 남은 측정은 후보 C 보충 run이 마지막)
+- 대체 근거: run별 k6 `RESULT` 줄, `status-breakdown.tsv`(Prometheus 응답 상태와 Hikari 대기), `pg_stat_activity` 연결 수 표본(`*.act`), `*.repl`(복제 지연), `clean.tsv`(throttle), 모두 저장소 밖 `~/atlas-evb-out/b13`
+- 후속 재캡처 조건: 다음 측정 창에서 `import-dashboard.sh` 실행 뒤 run마다 `render-panel.sh`(uid `atlas-b-catalog-read-model`, 패널 1과 7)와 `stack_down` 전에 캡처
 
 ### 결론(사전 등록 연결 규칙: A 변형 모두 ✗, C ✗)
 
 - 내부 개선(connection pool 분리, 결과 동일 SQL 축소, 읽기 replica)만으로는 100건/s 검색 + 100건/s 쓰기를 못 감당: 3 토폴로지(별도 풀, replica, SQL 축소) 모두 검색 p95 2.6 s 이상, 신선도(A-R) 14.5 s 이상. 사전 등록 규칙의 "통과한 A 변형" 0개
 - 인프라(OpenSearch) 도입 근거: 유지, 근거의 형태가 바뀜
-  - 이전 근거: 현행 SQL의 CPU 병목이라 저장소 분리 필요
+  - 이전 근거: 현행 SQL의 CPU 병목에 따른 저장소 분리 요구
   - 이번 근거: 풀 분리, replica, 결과 동일 SQL 축소를 시험한 결과 검색 p95가 100 ms의 26배 이상(2,608.6 ms 이상), 별도 검색 엔진(C)만 100건/s에서 p95 19.5~60.5 ms(2~5회차)
 - 그러나 C도 사전 등록 규칙을 통과하지 못함: 쓰기 p95 W0 대비 +10% 규칙 ✗(1.4~5.6배), 1회차 p95 ✗. 그래서 ADR-0168 결정 5(후속 후보 C `✓ 결정(가정)`)의 재검토 조건에 쓰기 영향 조건을 추가하고 전환은 계속 `✗`
 - 남은 쟁점(실행 0건): 검색 전용 JVM 구성, replica 3대 이상(처리율은 늘지만 p95는 질의 p95에 묶임), 쓰기 p95 8.6~34.3 ms의 요인 분리
@@ -1270,5 +1273,7 @@ IMAGES_PLACEHOLDER
 - 보충 창: replay와 burst A는 호스트 load1 기준 미달로 3회 폐기(유효 run 0건), GUI 증거 3장(Grafana 2, Kafka UI 1) 게시, 판정 변경 0건
 - 범위 밖 결정: burst 3배의 A, replay(유효 run 0건), flamegraph와 pev2 0건
 - 후속 측정(#1257): 관련도 후보 3종과 대조군의 일치율, 라벨 품질, replay 1회 실행(C1 설정 주 기준 ✓, 보조 기준 ✗, H6 ✗), C1 검색 지연 3회 18.9~21.0 ms는 판정 입력 아님
-- 공정 대안 비교(#1259): 후보 A-S, A-P, A-PS, A-R, A-RS는 각 3 run, C는 5 run, W0는 3 run. 통과 후보 0개, 내부 개선 3종 ✗, C는 검색 ✓와 쓰기 10% 규칙 ✗. 검증 명령과 실행 결과는 아래 "검증 상태 보충(#1259)"
+- 공정 대안 비교(#1259): A, A-S, A-P, A-PS, A-R, A-RS 각 3 run, C 5 run, W0 3 run, 통과 후보 0개(내부 개선 3종 ✗, C는 검색 ✓와 쓰기 10% 규칙 ✗)
+- 공정 대안의 시험: `:atlas-catalog:test` 49건(Docker 없는 단위 시험), `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과. `ProductSearchRelevanceIntegrationTest`(원래 식 대조)는 3회 실행에서 모두 skipped 1(Docker 미감지, 원인 확인 0건)이라 실행 0건이고 S1 결과 동일성은 DB 단 64/64 일치로만 확인
+- 공정 대안의 GUI 증거: 게시 0건(위 "GUI 증거"), 실행하지 못한 칸: A-R2, `hot_standby_feedback` run, 검색 전용 JVM 구성, 재캡처
 - 측정 한계: 합성 데이터 300,120건(1/33.3), 단일 호스트, 후보별 `cpus: 4`, 2차 창 run은 후보당 2회
