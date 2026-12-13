@@ -651,7 +651,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 
 [#1259](https://github.com/Neo1228/ATLAS/issues/1259) 재이행. 앞 절들의 값과 판정은 그대로 두고 이 절에 추가. 위 "#1259 사전 등록" 절의 규칙을 그대로 적용, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`
 
-### 창과 실행
+### 창과 실행(#1259)
 
 - 유효 run 61건(계획 61건 중 61건), 전부 게이트 CLEAN, 폐기 0건, `THROTTLED` 0건(`nr_throttled=0`, `nr_periods`가 0인 구성이라 quota 효과 부재의 확인이며 CPU 포화 부재의 근거는 아님)
 - 측정 창 2개: 창 D-5(2026-12-13 17:52 시작, 1,977 s)에 S1 앞 4, S2 12, S3 3, S5 (a) 4 = 23 run, 창 D-6(20:18 시작)에 S4 16, S5 (c) 4, S6 16, S1 재현성 2 = 38 run
@@ -756,6 +756,37 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 - ATLAS 운영 코드 대응: 같은 DB의 `applyPaymentResult`는 로컬 ACID transaction이라 saga 보상이 필요한 경계 해당 0건. 필요한 경계는 별도 database의 location 호출(`RemoteLocationClient`, 기본 꺼짐)과 외부 PayPal 호출
 - 한계: 합성 서비스, 실패 경로는 capture 거절 5%와 주입 kill뿐, 실제 서비스 시간 분포와 다름
 
+### GUI 증거(#1259 재이행)
+
+Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널 4개이며 입력은 `evidence_result` 표에 적재한 #1259 결과 JSON 61 run(막대 패널이라 시간 축 0개). 증거 전용 잠금 1회(측정 0 run)에서 캡처
+
+![Grafana 포화 처리율](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/exp192-grafana-saturation-mu.png)
+
+패턴별 포화 처리율 μ(sat run 평균): (a) 107, (c) 234, (c2) 187(222.2와 150.9의 평균), (d) 256 saga/s
+
+sha256 `3891268b352d71231a09389a7827c81cfb8efb907cc85f088614cb99f5b2598d`
+
+![Grafana 같은 ρ 지연](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/exp192-grafana-rho-latency-p95.png)
+
+같은 ρ=0.5 Poisson 도착의 지연 p95(run 3개의 최소, 중앙값, 최대): (a) 91.8~96.6 ms, (c) 510~570 ms, (c2) 465 ms~1.30 s, (d) 1.14~2.07 s
+
+sha256 `2f984e4b33df6a2031eadbe957f21c90ffc53a5ee7ec8168fa814b463f2325f8`
+
+![Grafana T_conv 비교](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/exp192-grafana-tconv-p95.png)
+
+주입 시각 이후 `T_conv` p95 최대: X3에서 (a) 4.19 s 대 (d) 12.46 s, (c2) 12.08 s, X4와 X5에서 (a)와 (am) 5.06~5.10 s, X9에서 (a) 10.57 s 대 (c2) 10.39 s
+
+sha256 `bdc4630893d6ae9ac1af4728c32e03c3e13d6521d8c5c3603800a4039e56ee1f`
+
+![Grafana 경계 비교](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/exp192-grafana-boundary-tconv.png)
+
+X4, X5의 `T_conv` p95 최대, (a) 분리 database 5.08 s와 5.07 s 대 (am) 같은 database 5.10 s와 5.06 s
+
+sha256 `1e4ede00725cc9a2f4fd413032cb6431e3e9cb7111885078c8af4e0722efb91a`
+
+- 중복 효과 패널(패널 4)은 캡처했으나 `evidence-check.py`가 플롯 좌우 빈 구간(데이터가 왼쪽 2% 뒤에 시작, 오른쪽 18% 앞에서 끝남, 허용 8%)으로 거부해 게재 0건, 값은 위 S4 표의 (c) 대조 1,129~1,141 saga 대 (c2) 0건. 시나리오 열 9개 중 X6, X7r 두 열만 0이 아니어서 생긴 빈 구간이라 패널 SQL을 X6, X7r과 (c), (c2)로 좁힌 재캡처가 필요하며 실행 0건(증거 잠금 1회 사용)
+- Jaeger, Kafka UI, flamegraph 미사용: 질문이 건수와 처리율 비교이고 측정 후 스택 정지 시점의 consumer group 화면은 데이터 0건
+
 ## 검증 상태
 
 - 실행 run: #1259는 계획 61 run 중 61 run(전부 CLEAN, 폐기 0건, 측정 0 run인 시도 4회), 이전은 단계 1 유효 20 run(계획 54, 오염 20/20), 증거 창 추가 9 run, 재측정 유효 32 run(계획 51), 교정 환경 재이행 18 run(계획 18)과 판정 제외 증거용 1 run
@@ -763,7 +794,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 - 하네스(`d-choreography-recheck/`): 재이행 중 코드 수정 0건, cpuset 분리와 `svc-client` 분리, 부하 워밍업, 시작 게이트, throttle 기록을 이 창에서 처음 실행해 확인(throttle은 quota 부재라 `nr_periods` 0); #1259: `c2`, `am`, `ARRIVAL=poisson`, `sat`, `rho` 추가(기본값은 EXP-183 동일), 환경 변수 `C_IDEMPOTENT`, `NOTIFY_KEY`, `MERGE_PAYLED`
 - 실행 0건: (c)(c0) X7r, (c) X3, X8b, X11, base, X7, (c2) X7, X8b, X11, burst 300/s, (am) X3, 같은 절대 도착률 `abs`, notify 자연 키만 또는 inbox만 넣은 팔. 재검토 조건은 사전 등록 절의 범위 밖 결정과 `범위 밖 결정(재이행 후)` 표
 - 한계: 환경 교정 항목을 한 번에 바꿔 항목별 효과 분리 0건, 호스트 load1이 시작 때 8 이상인 run이 #1255 재이행 18 run 중 11 run과 #1259 61 run 중 29 run(기록만), (c2) 포화 처리율 재현성 32.1% 차이, 같은 ρ 비교는 λ가 패턴마다 다름
-- C1과 GUI 증거: C1은 `coupling-audit.py` 결과를 앞 절에서 인용하고 `trace`(PayPal Sandbox e2e)는 실행 0건, GUI 증거는 "#1259 재이행 결과" 절의 Grafana 화면(게시 후 갱신)
+- C1과 GUI 증거: C1은 `coupling-audit.py` 결과를 앞 절에서 인용하고 `trace`(PayPal Sandbox e2e)는 실행 0건, GUI 증거는 "#1259 재이행 결과" 절의 Grafana 4장(`publish.sh 1260`, `evidence-check.py` 통과 후 직접 열어 확인), 중복 패널 1장은 검사 거부로 게재 0건
 
 ## 참고 자료
 
