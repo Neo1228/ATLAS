@@ -51,7 +51,7 @@
   - GUC: `shared_buffers=2GB`, `max_wal_size=8GB`, `checkpoint_timeout=30min`, `track_io_timing=on`
   - 셀 앞 `CHECKPOINT`, 셀 뒤 그 셀이 쓴 행 삭제 + `VACUUM`
 
-### 팔과 셀
+### 조건과 셀
 
 - A(기본): 독자 세션 `max_parallel_workers_per_gather` 기본값(2)
 - B(병렬 비활성): 독자 트랜잭션 안에서만 `SET LOCAL max_parallel_workers_per_gather = 0`

@@ -4,7 +4,7 @@
 
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
-- 상태: ✓ 완료, CPU 분포 프로파일. 성능 팔은 JFR 오버헤드로 정본 제외
+- 상태: ✓ 완료, CPU 분포 프로파일. 성능 조건은 JFR 오버헤드로 정본 제외
 - 날짜: 2026-12-07
 - 관련:
   - [#1084](https://github.com/Neo1228/ATLAS/issues/1084)
@@ -15,7 +15,7 @@
 
 ## 문제
 
-EXP-156의 SKU 10개 팔은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 237.1%, VU 6,000 팔 최대 303.6%였다. precheck 다중 SKU 경로의 CPU가 요청 처리, 409 거절, 보안 필터, JSON, admitted 위치 예약, GC/JIT/JFR 오버헤드 중 어디에 쓰이는지 JFR로 분해한다.
+EXP-156의 SKU 10개 조건은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 237.1%, VU 6,000 조건 최대 303.6%였다. precheck 다중 SKU 경로의 CPU가 요청 처리, 409 거절, 보안 필터, JSON, admitted 위치 예약, GC/JIT/JFR 오버헤드 중 어디에 쓰이는지 JFR로 분해한다.
 
 ## 질문
 
@@ -35,7 +35,7 @@ EXP-156의 SKU 10개 팔은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 2
 - 측정 잠금 `measure-lock.sh` 단독 실행
 - 시작/끝 load1: 5.25 → 10.84. 같은 시간 다른 `atlasexp` 스택 0건
 
-## 실행 결과 (프로파일 팔)
+## 실행 결과 (프로파일 조건)
 
 | 항목 | 값 |
 |---|---:|
@@ -52,7 +52,7 @@ EXP-156의 SKU 10개 팔은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 2
 | 재고 불변식 | `available=0`, `reserved=1,000`, `claimed=0` |
 
 - JFR 기록 overhead·끝 load1 10.84: EXP-156 비프로파일 팔(1,916.5/s, dropped 4.2%, p95 495.4 ms)과 성능 비교 제외
-- 프로파일 분포용 팔, 네 기준 판정 팔 아님
+- 프로파일 분포용 조건, 네 기준 판정 조건 아님
 
 ## 프로파일 모집단
 
@@ -120,7 +120,7 @@ EXP-156의 SKU 10개 팔은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 2
 ## 해석
 
 - 앱 CPU: 단일 hotspot 아님; servlet, security, JSON, JDBC, metrics 넓은 분포, 단일 메서드로 2,000/s 격차 제거 근거 0
-- 409 예외: 이 팔 기여 소(`OrderException` leaf 0.2%, `fillInStackTrace` 상위 leaf 0)
+- 409 예외: 이 조건 기여 소(`OrderException` leaf 0.2%, `fillInStackTrace` 상위 leaf 0)
 - 보안/Micrometer: 스택 존재 비중 큼; `SecurityObservationConfiguration`은 filter chain 요청 관측 off, authn/z만 유지, 추가 제거는 authn/z A/B 검증
 - JSON 9.9%: 409 응답 body·actuator scrape 혼합, 거절 body 단순화는 별도 A/B
 - admitted 623 timeout: CPU보다 tail 문제; 위치 CPU 최대 49.4%로 포화 아님, timeout, 연결 재사용, 동시성 검토 대상
@@ -128,7 +128,7 @@ EXP-156의 SKU 10개 팔은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 2
 
 ## 다음 최적화 후보
 
-1. 인증·인가 observation A/B: `SecurityObservationSettings`에서 authn/authz 관측을 끈 팔과 비교, 효과 `추가 검증`
+1. 인증·인가 observation A/B: `SecurityObservationSettings`에서 authn/authz 관측을 끈 조건과 비교, 효과 `추가 검증`
 2. 409 응답 JSON 단순화: error body 필드와 `ProblemDetail` 생성 비용 비교, 효과 `추가 검증`
 3. 위치 호출 timeout·연결 재사용: `SocketTimeoutException` 623건의 timeout 분포와 keep-alive 재사용 확인, 효과 `추가 검증`
 4. GC/throttling: 힙·GC 설정 변경 없이 현재 43 pause/1.42s의 기여 분리, 효과 `추가 검증`
@@ -154,8 +154,8 @@ EXP-156의 SKU 10개 팔은 완료 1,916.5/s였지만 앱 CPU가 paired 최대 2
 
 ## 한계
 
-- 팔당 n=1. JFR on/off paired 아님
-- JFR overhead: 처리량, CPU, dropped가 비프로파일 팔과 다름, 분포 해석 전용
+- 조건당 n=1. JFR on/off paired 아님
+- JFR overhead: 처리량, CPU, dropped가 비프로파일 조건과 다름, 분포 해석 전용
 - 시작/끝 load1 5.25 → 10.84, 중간 load 시계열 0건
 - `jdk.ExecutionSample`: wall-clock 표본, CPU 시간 비율과 완전 일치 아님
 - 스택 존재 비중: 중첩 호출 각각 집계, 합계 100% 아님

@@ -23,7 +23,7 @@
    - 허용 주석: `-- migration-lint: allow <규칙> -- <사유>`(사유 필수)
    - squawk 기각. 기본 실행 33파일 1,260건으로 오탐 다수, V21 bulk DML 누락, Flyway 번호와 열린 PR 미지원(측정: squawk 27파일 대 직접 lint 21파일, V21만 차집합)
 2. **Flyway `postgresql.transactional-lock: false`**
-   - 근거: 기본값에서 `CREATE INDEX CONCURRENTLY` 파일이 30초 뒤에도 virtualxid 대기. false에서 같은 파일 2초 종료(팔 A1/B1 대 A2/B2)
+   - 근거: 기본값에서 `CREATE INDEX CONCURRENTLY` 파일이 30초 뒤에도 virtualxid 대기. false에서 같은 파일 2초 종료(조건 A1/B1 대 A2/B2)
    - 세션 advisory lock도 migrate 동안 유지되어 다중 인스턴스 기동 직렬화는 그대로
    - 고정: `FlywayConcurrentMigrationIntegrationTest`가 `application.yml` 값을 읽어 30초 안에 migrate가 끝나고 인덱스가 valid인지 확인
 3. **CONCURRENTLY 파일은 파일 하나에 문장 하나**

@@ -1125,7 +1125,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
   - 방어 가능한 결론은 "거절 주문이 durable 쓰기를 만든다"와 "그 쓰기를 없애면 포화 지점이 크게 밀린다"는 자릿수 수준
 - 교차 비교(EXP-062, 063): 두 방식의 처리량 차이는 run 간 잡음(A/A 대조 4.2%) 안
   - 조건: precheck / Redis gate 1,000/s / 보강 jar 2,000/s
-- 미재현: EXP-062의 Redis 팔 2회(1,501/s, 1,683/s)는 `fail_open`을 동반했으나 보강 jar에서는 13회 모두 `fail_open` 0회(원인 미확정)
+- 미재현: EXP-062의 Redis 조건 2회(1,501/s, 1,683/s)는 `fail_open`을 동반했으나 보강 jar에서는 13회 모두 `fail_open` 0회(원인 미확정)
 - EXP-062, 063은 Apple M3 Pro, Colima VM 8 vCPU에서 컨테이너 CPU 한도 합이 vCPU를 넘는 과할당 조건. 모든 구성요소가 한 호스트에서 실행
 
 - 재현 도구: Docker, JDK 25, `python3`
@@ -1582,10 +1582,10 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 다중 SKU: 총 재고 1,000, 2,000/s, 60초, precheck, 앱 1대 3 CPU, k6 2대
     - SKU 1개(각 1,000): 1,862.6/s, dropped 6.9%, p95 1,545.3 ms, p99 4,813.8 ms
     - SKU 10개(각 100): 1,916.5/s, dropped 4.2%, p95 495.4 ms, p99 2,862.1 ms
-    - 두 팔 재고 불변식 통과, Hikari timeout 0, nonterminal 0
+    - 두 조건 재고 불변식 통과, Hikari timeout 0, nonterminal 0
     - JFR: 요청 스레드 3,382 samples, 상위 leaf 2.25% 이하; 보안 81.5%, Micrometer 23.1%, JSON 9.9%, JDBC 7.7%; 409 경로 CPU hotspot 0; SocketTimeout 623
   - 한계: 기준선과 gate는 세션이 달라 퍼센트 개선을 근거로 미사용
-    - EXP-156은 팔당 1회이고 k6 VU 상한에 민감. VU를 6,000으로 올린 SKU 10개 팔은 1,906.6/s, p95 1,640.5 ms로 네 기준 미달
+    - EXP-156은 조건당 1회이고 k6 VU 상한에 민감. VU를 6,000으로 올린 SKU 10개 조건은 1,906.6/s, p95 1,640.5 ms로 네 기준 미달
     - 실제 네트워크 지연 run은 미실시
     - Redis 복구 뒤 breaker close는 단위 테스트로 확인, 부하 run은 미실시
 - 5단계 독립 결제 서비스

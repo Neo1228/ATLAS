@@ -245,16 +245,16 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 - 목적: K3 catalog search와 K1 settlement 읽기가 같은 JVM·DB pool을 쓰는 checkout을 느리게 하는가
 - 스택: `load-tests/evidence/stack.sh`의 app+PostgreSQL+Redis(권장 구성용), 100k product 시드(`load-tests/catalog-search/product-search-scale.sql`), `VACUUM ANALYZE`
 - 보호 대상 흐름: `load-tests/buyer-checkout.js`(`PAYMENT_MODE=checkout-only`)의 checkout. 보호 지표는 checkout p95와 오류율
-- 팔
+- 조건
 
-| 팔 | 자극 | 구성 |
+| 조건 | 자극 | 구성 |
 |---|---|---|
 | A0 | checkout만 | 기본 |
 | A1 | + 검색 30 rps(P3 모양) | 기본(cache off) |
 | A2 | + 검색 30 rps | 권장(cache on, TTL 30s) |
 | A3 | + settlement statement·ledger 읽기 | 기본 |
 
-- 팔마다 n=3, 블록(반복)마다 팔 순서 무작위, 팔당 60s, 앞 10s는 warm-up 제외
+- 팔마다 n=3, 블록(반복)마다 조건 순서 무작위, 조건당 60s, 앞 10s는 warm-up 제외
 - 같은 run에서 JFR 실행 표본을 모듈 패키지(`com.atlas.<module>`의 가장 깊은 도메인 프레임)로 귀속해 m3.3 입력으로 사용
 - 위생
   - `.omp/scripts/measure-lock.sh` 짧은 획득 반복
@@ -292,7 +292,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 | D1 | 2026-12-10 02:28 KST | 배포 주기 창: 요청 90일, 실제 이력 43일(첫 commit 2026-10-29). 로컬 clone이 shallow(99 commit)여서 `git fetch --unshallow` 후 측정 | 저장소 이력이 90일 미만, m3.1은 같은 창 안의 비율이라 정의 유지 | 0건(창 길이만 보고) |
 | D2 | 02:28 KST | m1.2 실행 중 trace는 `%x` 대신 `%v`(virtual transaction id)로 transaction 묶음. 첫 파싱의 statement 첫 줄만 읽는 결함으로 모양 누락(`%x`는 첫 쓰기 시점에 0), 수정 전 표로 판정 규칙 변경 0건 | `log_statement=mod`에서 트리거 작성 행(`domain_audit_event`)은 statement 로그에 미표시 | K2는 트리거 6개를 정적 계수로 보충(m1.2 보조) |
 | D3 | 02:28 KST | m1.2 실행 중 trace의 흐름은 `split-location-e2e`의 `flow.mjs`(split 출고 전 취소)와 `flow-return.mjs`(출고 후 반품) 한 run(실제 PayPal Sandbox, 105/105 통과). 기본 로컬 재고 경로(flag off)의 checkout transaction은 간섭 측정 스택의 checkout k6로 보충 | 원격 예약 경로만으로는 기본 경로의 `inventory_pool` 같은 transaction 쓰기를 못 봄 | K0·K4의 m1.2 입력이 두 trace의 합집합 |
-| D4 | 02:28 KST | 간섭 측정: 팔 A3(settlement 읽기 자극) 제외, 팔 A0x/A1x(load shedding 끔, cache 끔)와 A0c(권장 구성 기준선) 추가. 보호 지표는 checkout 세션 지연(카트 2회 + checkout). 구성은 default(load shedding 켜짐, cache 끔), nosched, recommended(load shedding + cache 켜짐) 3개 | settlement 자극에 시드한 원장과 seller 소유 계정 오케스트레이션이 필요, EXP-137이 DB 수준 간섭 0건을 기측정. 기본 구성에 우선순위 load shedding이 기본 켜짐(LOW 한도 6)이라 무보호 참조 없이는 레버의 몫 분리 불가 | C2 판정은 (ii) 권장 구성 쌍(A0c→A2)으로만 함. K1은 m2.1 모델값(`모델값` 표시) |
+| D4 | 02:28 KST | 간섭 측정: 조건 A3(settlement 읽기 자극) 제외, 조건 A0x/A1x(load shedding 끔, cache 끔)와 A0c(권장 구성 기준선) 추가. 보호 지표는 checkout 세션 지연(카트 2회 + checkout). 구성은 default(load shedding 켜짐, cache 끔), nosched, recommended(load shedding + cache 켜짐) 3개 | settlement 자극에 시드한 원장과 seller 소유 계정 오케스트레이션이 필요, EXP-137이 DB 수준 간섭 0건을 기측정. 기본 구성에 우선순위 load shedding이 기본 켜짐(LOW 한도 6)이라 무보호 참조 없이는 레버의 몫 분리 불가 | C2 판정은 (ii) 권장 구성 쌍(A0c→A2)으로만 함. K1은 m2.1 모델값(`모델값` 표시) |
 | D5 | 02:28 KST | m3.3 CPU 귀속: JFR 대신 async-profiler `itimer` collapsed 스택을 모듈로 귀속. 요청 점유는 k6 요청 수 비 | 앱 이미지가 JRE라 `jcmd` 부재, 하네스(EXP-148 계열)가 async-profiler 기사용 | 0건 |
 | D6 | 02:28 KST | saga 하네스: 단계 서비스에 자연 키 없는 4단계 NOTIFY(카운터 증가)를 추가. 관측 지표 `T_conv`의 시계는 같은 VM(runner 컨테이너)의 `time.time()`. 부하는 100 saga/s × 12s(run당 1,200건), 주입은 부하 시작 4s 뒤. Kafka consumer `session.timeout.ms=6000`, `heartbeat.interval.ms=2000`. (a)의 Idempotency-Key 테이블이 inbox 역할 | 등록한 3개 단계(예약, capture, ledger)는 모두 자연 키라 inbox 유무가 결과에 미반영. 200/s는 Python 서비스 프로세스 포화 위험이 있어 smoke에서 확인한 100/s로 하향. consumer 기본 `session.timeout.ms` 45s는 수렴 시간을 broker 설정이 결정 | S1~S6 판정 기준 불변. 중복 효과 지표가 NOTIFY에 대해서만 패턴을 가름 |
 | D7 | 02:28 KST | 한 saga 지점 X1은 패턴마다 소유 role이 다름: (a)(b)(d) 오케스트레이터, (c) order 서비스의 relay. X4: (a)(b)(d) 오케스트레이터, (c) payment 서비스 | choreography에는 오케스트레이터 부재 | 0건 |
@@ -387,11 +387,11 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 ### C3 자원 프로필 m3.3과 간섭 측정 결과 (K3)
 
-- 간섭 측정: 3 구성 × 팔 6개 × rep 3 = 18 run 계획, 18 run 실행, 세션 0건으로 무효인 run 7개(아래 표에 표시), 유효 run 11개
+- 간섭 측정: 3 구성 × 조건 6개 × rep 3 = 18 run 계획, 18 run 실행, 세션 0건으로 무효인 run 7개(아래 표에 표시), 유효 run 11개
 - 호스트 오염 run 0개(시작 VM load1 0.46~3.98, host load1 2.1~6.6, 게이트 VM 4, host 12)
 - 무효 run 7개의 원인은 k6 stdout을 저장하지 않아 확인 못 함(같은 스택의 5 s 재현 run은 세션 14/14 정상), `run.py`가 이후 무효 run의 k6 꼬리를 결과에 기록하도록 수정
 
-| 팔 | 구성 | 유효 run | checkout 세션 p95 ms(run별) | 오류 | 검색 p95 ms | 검색 오류율 |
+| 조건 | 구성 | 유효 run | checkout 세션 p95 ms(run별) | 오류 | 검색 p95 ms | 검색 오류율 |
 |---|---|---:|---|---|---|---|
 | A0 | default | 2 | 89.1, 75.7 | 0 | - | - |
 | A1 | default | 2 | 86.7, 114 | 0 | 1,005~1,044(3 run) | 0.388~0.397 |
@@ -915,13 +915,13 @@ checkout 서버 측 POST p95(15 s rate), 팔별 별도 run(D11). 데이터 출�
 
 | 화면 | 볼 것 | 조건 | 시간 창 | 파일 | sha256 |
 |---|---|---|---|---|---|
-| Grafana A1x checkout p95 | 무보호(load shedding 끔, cache 끔)에서 검색 30 rps를 얹은 checkout POST p95. 21~119 ms에서 움직이고 10:59:15~20에 최대 약 119 ms | `nosched` 구성, 팔 A1x rep 1, checkout k6 고정 6 VU 60 s + 검색 30 rps 100 s, 시작 VM load1 1.0, host 3.2. 같은 run의 세션 p95 199 ms, 오류 0, drop 0 | KST 10:58:38~11:00:08(앞 약 10 s는 측정 제외 warm-up 구간). 5 s 간격 19점 | [exp183-interference-rep1-a1x-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a1x-checkout-p95.png) | `d129e3a843c83a10261e2e367a88ea5b4e7a7a0d95d9d702df4f8b71f5e0d756` |
-| Grafana A2 checkout p95 | 권장 구성(load shedding 켜짐, cache 켜짐)에서 검색 30 rps를 얹은 checkout POST p95. 첫 표본 42.8 ms에서 내려와 21~27 ms에 머묾 | `recommended` 구성, 팔 A2 rep 1, 시작 VM load1 3.87, host 6.6. 세션 p95 72.7 ms, 오류 0, drop 0 | KST 11:01:01~11:02:26(앞 약 10 s는 warm-up). 5 s 간격 18점 | [exp183-interference-rep1-a2-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-checkout-p95.png) | `2e060bb9a2bf6b2c3b748def0f257b3ff9f9112b6b526cd2f9828110a453d9a9` |
-| Grafana A0c checkout p95 | 권장 구성 기준선(검색 없음)의 checkout POST p95. 22~26 ms | `recommended` 구성, 팔 A0c rep 1, 시작 VM load1 1.24, host 3.6. 세션 p95 72.0 ms, 오류 0, drop 0 | KST 11:03:08~11:04:08. 5 s 간격 13점 | [exp183-interference-rep1-a0c-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a0c-checkout-p95.png) | `42cade50b1024db151919aa237a41dab97e678b1b9dcb19a6ac2885436a39db5` |
+| Grafana A1x checkout p95 | 무보호(load shedding 끔, cache 끔)에서 검색 30 rps를 얹은 checkout POST p95. 21~119 ms에서 움직이고 10:59:15~20에 최대 약 119 ms | `nosched` 구성, 조건 A1x rep 1, checkout k6 고정 6 VU 60 s + 검색 30 rps 100 s, 시작 VM load1 1.0, host 3.2. 같은 run의 세션 p95 199 ms, 오류 0, drop 0 | KST 10:58:38~11:00:08(앞 약 10 s는 측정 제외 warm-up 구간). 5 s 간격 19점 | [exp183-interference-rep1-a1x-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a1x-checkout-p95.png) | `d129e3a843c83a10261e2e367a88ea5b4e7a7a0d95d9d702df4f8b71f5e0d756` |
+| Grafana A2 checkout p95 | 권장 구성(load shedding 켜짐, cache 켜짐)에서 검색 30 rps를 얹은 checkout POST p95. 첫 표본 42.8 ms에서 내려와 21~27 ms에 머묾 | `recommended` 구성, 조건 A2 rep 1, 시작 VM load1 3.87, host 6.6. 세션 p95 72.7 ms, 오류 0, drop 0 | KST 11:01:01~11:02:26(앞 약 10 s는 warm-up). 5 s 간격 18점 | [exp183-interference-rep1-a2-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-checkout-p95.png) | `2e060bb9a2bf6b2c3b748def0f257b3ff9f9112b6b526cd2f9828110a453d9a9` |
+| Grafana A0c checkout p95 | 권장 구성 기준선(검색 없음)의 checkout POST p95. 22~26 ms | `recommended` 구성, 조건 A0c rep 1, 시작 VM load1 1.24, host 3.6. 세션 p95 72.0 ms, 오류 0, drop 0 | KST 11:03:08~11:04:08. 5 s 간격 13점 | [exp183-interference-rep1-a0c-checkout-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a0c-checkout-p95.png) | `42cade50b1024db151919aa237a41dab97e678b1b9dcb19a6ac2885436a39db5` |
 | Grafana A1x 검색 p95 | cache 끈 검색의 p95가 1.29~1.54 s로 높게 유지(검색 단독 지연) | A1x와 같은 run. 검색 오류율 0.0007 | KST 10:58:53~11:00:33. 5 s 간격 21점 | [exp183-interference-rep1-a1x-search-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a1x-search-p95.png) | `a3f84f941767526698d53f2ea8e6ccc9a41a5d24774e3d521dca413a96e94b23` |
 | Grafana A2 검색 p95 | cache 켠 검색 p95: 첫 표본 약 1.0 s(cache 채우기) 뒤 6~17 ms | A2와 같은 run. 검색 오류율 0.0087 | KST 11:01:16~11:03:01. 5 s 간격 22점 | [exp183-interference-rep1-a2-search-p95.png](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1238/exp183-interference-rep1-a2-search-p95.png) | `60b4353d5f25474233cea9d92f08d399eec1b6e042cc11c2dd9fd109165427f8` |
 
-- 같은 팔을 새 스택으로 1회씩 다시 실행한 run(D11); 데이터 출처는 같은 run의 Prometheus이며 앱·DB를 새로 만들어 위 표의 18 run과 합산 제외; 시작 VM load1 1.0~3.87, host 3.2~6.6으로 게이트(VM 4, host 12) 미만, 오염 0
+- 같은 조건을 새 스택으로 1회씩 다시 실행한 run(D11); 데이터 출처는 같은 run의 Prometheus이며 앱·DB를 새로 만들어 위 표의 18 run과 합산 제외; 시작 VM load1 1.0~3.87, host 3.2~6.6으로 게이트(VM 4, host 12) 미만, 오염 0
 - 이 재캡처 A1x는 세션 p95 199 ms, 오류 0이라 앞선 A1x run(1,593 ms, 오류 113/164 세션)과 불일치; 같은 구성·시드에서 run 사이 변동이 큼; 기준선 A0x가 이 재캡처에 없어 비율 계산 제외, "무보호 21.9배"는 재현 0건이라 낮은 확신으로 취급; C2 판정은 권장 구성 쌍이라 결정 영향 0건
 - 권장 구성 쌍 재캡처: A0c 72.0 ms → A2 72.7 ms, 비 1.01, 차 +0.7 ms(기존 쌍 0.82, 1.09와 같은 범위, m2.2 불성립 방향 유지)
 - 제외한 화면: A0, A0x, A1(default)은 이번 재캡처 대상 밖(기준선 부족은 위 한계)

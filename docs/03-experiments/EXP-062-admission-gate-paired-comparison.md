@@ -4,7 +4,7 @@
 
 - 질문: 같은 세션과 조건에서 precheck(품절 음성 캐시)와 Redis gate의 처리량·비용 차이, 이 호스트의 run 간 잡음
 - 관련: [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](EXP-060-hot-sku-admission-gate.md), [점검표](experiment-checklist.md), [ADR-0068](../02-decisions/adr/ADR-0068-external-research-direction-review.md)
-- 상태: 탐색 실험, 팔당 3~6회, 단일 호스트
+- 상태: 탐색 실험, 조건당 3~6회, 단일 호스트
 - 보강: EXP-060의 약점(세션이 다른 기준선, gate 실행이 도착률당 1~2회)을 점검표대로 보완한 설계
 - 날짜: 2026-11-23(결과 파일 시각 09:46까지)
 
@@ -34,14 +34,14 @@
 - CPU 한도 합계가 VM vCPU 초과(precheck 9.25, Redis 10.25)
 - 입력: 재고 100인 SKU 1개, 워밍업 10초, 측정 30초
 - 도착률: 1,000/s와 2,000/s
-- 반복: 1,000/s는 팔당 6회, 2,000/s는 팔당 3회(남은 블록은 시간 때문에 생략)
-- jar: precheck는 품절 음성 캐시(기본 TTL 1초) 포함 빌드. Redis 팔은 이 시점의 Redis gate(반환 경로 `confirm`/`release` 추가 **이전** 빌드)
+- 반복: 1,000/s는 조건당 6회, 2,000/s는 조건당 3회(남은 블록은 시간 때문에 생략)
+- jar: precheck는 품절 음성 캐시(기본 TTL 1초) 포함 빌드. Redis 조건은 이 시점의 Redis gate(반환 경로 `confirm`/`release` 추가 **이전** 빌드)
 - 재현: `GATE=precheck|redis RATES=<rate> DURATION=30s LOCATION_CPUS=2 load-tests/run-hot-sku-coordinator.sh`
 - 원본: 결과 원본은 로컬 디렉터리(Git 제외)의 `hot-sku-coordinator/paired/<순번>-<팔>-<도착률>/`에 있어 저장소만으로는 재현·검증 불가
 
 ## 결과(중앙값, 괄호는 최소~최대)
 
-| 도착률(주문/s) | 팔 | n | completed/s | dropped(요청 도착률×30초) | 주문DB tx/요청(유휴 미차감) | location 호출(tx)/요청 | location CPU 평균 |
+| 도착률(주문/s) | 조건 | n | completed/s | dropped(요청 도착률×30초) | 주문DB tx/요청(유휴 미차감) | location 호출(tx)/요청 | location CPU 평균 |
 | ---: | --- | ---: | --- | --- | --- | --- | --- |
 | 1,000 | precheck | 6 | 988 (937~996) | 314 (95~1,826) | 0.048 | 0.0255 | 17% (한도 200%) |
 | 1,000 | Redis | 6 | 996 (982~999) | 60 (3~448) | 0.040 | 0.0082 | 3% |
@@ -89,8 +89,8 @@
 
 ## 한계
 
-- 팔당 3~6회, A/A 2회뿐. 고정 ABBA 순서로 완전 무작위가 아닌 설계, 시간 추세는 교차로 상쇄했을 뿐 직접 측정 0건
-- CPU 한도 합이 VM vCPU 초과로 두 팔 모두 과할당, Redis 팔이 더 큼
+- 조건당 3~6회, A/A 2회뿐. 고정 ABBA 순서로 완전 무작위가 아닌 설계, 시간 추세는 교차로 상쇄했을 뿐 직접 측정 0건
+- CPU 한도 합이 VM vCPU 초과로 두 조건 모두 과할당, Redis 조건이 더 큼
 - k6 CPU 평균 80% 초과 run: 14(92%), 17(86%), 최대가 80%를 넘은 run도 있어 부하 생성기 영향 가능성
 - 재고 100 단일 SKU, 30초 구간. 다수 SKU(Zipf)의 음성 캐시·Redis 카운터 이득 차이 측정 0건
 - p99는 드롭된 반복이 빠진 완료분 값이라 표에 미기재

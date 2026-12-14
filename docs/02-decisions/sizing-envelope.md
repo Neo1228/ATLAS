@@ -124,7 +124,7 @@ Hikari max × 앱 인스턴스 수 ≤ max_connections × 0.8
 
 현재 compose hot-SKU 측정 구성은 PostgreSQL `max_connections`를 별도로 올리지 않아 이미지 기본 **100**, 앱 Hikari `maximum-pool-size` **10**, 앱 최대 3대. 앱 3대 기준 필요 연결 30 ≤ 100 × 0.8 = 80으로 예산 안. pooler는 이 구성에서 불필요, 앱 4대 이상이나 pool 상향 시 재계산
 
-thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 완료 1,928.7/s, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%, 200 threads는 완료 1,894.3/s, p95 202.1ms, p99 2,275.0ms, 앱 CPU 최대 254.3%. 두 팔 모두 Hikari pending 0, fail_open 0
+thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 완료 1,928.7/s, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%, 200 threads는 완료 1,894.3/s, p95 202.1ms, p99 2,275.0ms, 앱 CPU 최대 254.3%. 두 조건 모두 Hikari pending 0, fail_open 0
 
 - p95 기준 필요 동시 요청 `1,928.7 × 0.2596 ≈ 501`, 실제 40 threads의 p95 259.6ms 달성, p95는 thread 수가 아니라 앱 CPU와 gate 경로의 공동 결정이므로 단순 곱셈의 thread 산정 금지
 - p99 기준 `1,928.7 × 2.0615 ≈ 3,976`은 현재 3 CPU 앱이 만들지 못하는 동시성. p99 1s를 thread 상향으로 맞추지 않고 overload에서 거절과 backpressure로 대기 시간을 제한

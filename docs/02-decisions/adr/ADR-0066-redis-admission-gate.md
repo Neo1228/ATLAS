@@ -3,12 +3,12 @@
 - 상태: Accepted(보강 중), 옵트인(`atlas.order-inventory-reservation.admission-gate.enabled`), 기본 비활성
   - [ADR-0068](ADR-0068-external-research-direction-review.md) 외부 조사: 반환 경로 부재, 근사 카운터 문제, 단순 대안(품절 음성 캐시) 확인
   - 보강 범위: 반환 경로(`release`/`confirm`), pending 반영
-  - 같은 세션 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md)): 1,000/s 처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066, 팔당 n=6
-  - 2,000/s: 보강 전 빌드 Redis 팔이 precheck보다 불안정, 팔당 n=3
+  - 같은 세션 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md)): 1,000/s 처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066, 조건당 n=6
+  - 2,000/s: 보강 전 빌드 Redis 조건이 precheck보다 불안정, 조건당 n=3
   - 기본 gate 후보: 품절 음성 캐시 precheck, Redis gate는 location 읽기 절감이 필요한 규모의 옵션
   - 보강 jar 재비교([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md)): 2,000/s 처리량 구분 불가
-    - 중앙값: Redis 1,964/s, 팔당 n=4
-    - 중앙값: precheck 1,974/s, 팔당 n=4
+    - 중앙값: Redis 1,964/s, 조건당 n=4
+    - 중앙값: precheck 1,974/s, 조건당 n=4
 - 날짜: 2026-11-23
 - 이름 변경(2026-11-24)
   - `StockAdmissionService` → `StockAdmissionControl`
@@ -91,7 +91,7 @@
 
 ## 용량 가정
 
-- 프로필: `P2` / `S3`; 실제 EXP-060은 재고 100 / 20초 / app 3 CPU, EXP-062/063은 1,000/2,000/s 30초 / 팔당 n=3–6
+- 프로필: `P2` / `S3`; 실제 EXP-060은 재고 100 / 20초 / app 3 CPU, EXP-062/063은 1,000/2,000/s 30초 / 조건당 n=3–6
 - 실제 노드: `P2`의 app 4 CPU / stock 1,000 / 60초와 불일치; 2,000/s `S3` offered와 재고 / 측정 시간이 다름
 - 실측: 1,000/s 383.0–525.0→991.3–992.2, 2,000/s 1,907.4–1,959.2, 주문당 tx 5.75–5.94→0.01–0.02, 오버셀 0
 - 산정: 거절 요청의 durable tx 제거가 포화 지점을 약 1,000→2,000/s로 이동; Redis 중지 시 189/s(breaker 없음)→595–626/s
@@ -132,7 +132,7 @@
   - 보강 jar `fail_open`: 0회, 재현 실패([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md))
   - command timeout 5ms 결함 주입(n=1): 같은 증상, `fail_open` 10,016회, 268/s
   - timeout 200ms: 유지 지지 자료만 존재, breaker cool-down은 2초 1점만 측정해 미결
-  - 보강 jar 짝 비교(2,000/s, 팔당 n=4) location 호출/요청: Redis 0.0042, precheck 0.0133
+  - 보강 jar 짝 비교(2,000/s, 조건당 n=4) location 호출/요청: Redis 0.0042, precheck 0.0133
 
 ## 근거 보강
 
@@ -140,14 +140,14 @@
 - 측정 환경/표본: EXP-060 Compose 단일 호스트, JDK 25 / PostgreSQL 18.6 / Redis 7.4, 앱 2 GiB / order PG 2 GiB / location 1 GiB, 20초 run; 반복 수는 용량 가정 절과 동일; EXP-145 k6 1 CPU/3g
 - 가정: TTL 5초 재충전, 단일 Redis 노드, 오버셀 0 불변식, 거절 비율은 입력으로 고정
 - 공식/재계산: 주문당 DB tx `5.770 → 0.034` = 99.4% 감소(약 170배); 2,000/s offered에서 완료 1,890.5/s = 94.5%; app CPU 281.8%/300% = 93.9%로 CPU 한계
-- 신뢰도/한계: 측정(단일 호스트 / 반복 부족), EXP-060 자체 해석 주의로 퍼센트 개선 인용 배제, 같은 팔 완료 차이 10.2%, 운영 Redis 장애 / 복구 표본 `설계상 제외`(단일 호스트 주입 범위)
+- 신뢰도/한계: 측정(단일 호스트 / 반복 부족), EXP-060 자체 해석 주의로 퍼센트 개선 인용 배제, 같은 조건 완료 차이 10.2%, 운영 Redis 장애 / 복구 표본 `설계상 제외`(단일 호스트 주입 범위)
 - 정본: [capacity-claim-register](../capacity-claim-register.md) ADR-0066 행, [external-capacity-review](../external-capacity-review.md) §4.3, [capacity-model](../capacity-model.md) §11
 
 ## 한계와 재검토 조건
 
 - 측정 규모: 단일 호스트, 조건당 반복 부족
   - EXP-060: 기준선 n=3, Redis gate n=2
-  - EXP-062: 팔당 3~6회, EXP-063: 팔당 4회
+  - EXP-062: 조건당 3~6회, EXP-063: 조건당 4회
   - Redis: 동일 호스트, 신뢰구간과 부호 검정 미실시
 - Redis 장애 시 처리량: 정상 시(991.3~992.2/s) 미회복
   - 1,000/s 중지 후 완료 속도: breaker 없음 189/s(n=1), breaker 적용 595~626/s(n=2), [EXP-060](../../03-experiments/EXP-060-hot-sku-admission-gate.md)
@@ -162,9 +162,9 @@
 ### 도입 근거의 약점 (#1259)
 
 - Redis gate 도입 근거와 no-infra(Redis 없이 precheck만 쓰는 구성)의 구분 불가: 이 ADR의 상태 절이 이미 기록
-  - EXP-062: 1,000/s 처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066(팔당 n=6)이라 1.0을 포함
-  - EXP-063: 2,000/s 중앙값 Redis 1,964/s, precheck 1,974/s(팔당 n=4)로 구분 불가
-  - EXP-145(#803, 팔당 1회): 완료 precheck 1,563.6/s, redis 1,890.5/s지만 같은 팔 두 번의 차이가 10.2%라 팔 간 차이 해석 불가
+  - EXP-062: 1,000/s 처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066(조건당 n=6)이라 1.0을 포함
+  - EXP-063: 2,000/s 중앙값 Redis 1,964/s, precheck 1,974/s(조건당 n=4)로 구분 불가
+  - EXP-145(#803, 조건당 1회): 완료 precheck 1,563.6/s, redis 1,890.5/s지만 같은 조건 두 번의 차이가 10.2%라 조건 간 차이 해석 불가
   - 결론: 이 ADR이 지지하는 것은 "거절 요청을 앞단에서 막으면 주문 DB tx가 5.770에서 0.034로 준다"까지이며 Redis가 precheck보다 낫다는 주장 아님. 옵트인 유지의 근거
 - Redis는 정본이 아니고 location 조건부 UPDATE가 최종 판정이므로 오버셀 0은 Redis 데이터 손실과 무관하게 유지. 그러나 Redis 쪽 오차는 오거절(재고가 있는데 gate가 거절)이나 불필요한 통과로만 나타남
 - Redis 복제 일관성의 공식 한계: Redis Sentinel 공식 문서 "Sentinel + Redis distributed system does not guarantee that acknowledged writes are retained during failures, since Redis uses asynchronous replication."([Sentinel](https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/), 2026-12-13 열람)
@@ -177,7 +177,7 @@
 
 | 조건 | 수치 | 결과 |
 |---|---|---|
-| 같은 세션 짝 비교의 Redis/precheck 완료 비 | 팔당 n ≥ 6에서 중앙값 1.10 이상이고 범위 하한 1.0 초과(n=6 팔 간 완전 분리의 Fisher 양측 p=0.002) | 충족 시 Redis gate를 기본 후보로 승격 검토 |
+| 같은 세션 짝 비교의 Redis/precheck 완료 비 | 조건당 n ≥ 6에서 중앙값 1.10 이상이고 범위 하한 1.0 초과(n=6 조건 간 완전 분리의 Fisher 양측 p=0.002) | 충족 시 Redis gate를 기본 후보로 승격 검토 |
 | 같은 비교가 1.0을 포함 | 현재 EXP-062 0.986~1.066 | precheck 단일 구성을 기본으로 두고 Redis gate는 location 읽기 절감이 필요한 규모의 옵션으로만 유지 |
 | fail-closed 503이 한 번의 Redis 장애에서 오류 예산을 초과 | EXP-163 443건을 기준선으로, 같은 부하에서 이보다 길어지면 | fail-open 기본 또는 gate 우회 breaker 검토 |
 
@@ -185,7 +185,7 @@
 
 ## 재검토 결과: #803 사전 고정 조건 (2026-12-02)
 
-- 조건: 재고 1,000 / offered 2,000/s / 60초 / `run-hot-sku-coordinator.sh`, 팔당 1회
+- 조건: 재고 1,000 / offered 2,000/s / 60초 / `run-hot-sku-coordinator.sh`, 조건당 1회
   - 대조군 `GATE=off`, `GATE=precheck`, `GATE=redis`를 한 세션에서 연속 실행
   - 스택: 앱 3 CPU, 주문 DB 2 CPU, 위치 1 CPU, k6 1 CPU/3g(하네스 기본값)
 - 측정: [EXP-145](../../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md)
@@ -198,7 +198,7 @@
 - 판정
   - 거절 비용은 100배 줄었지만 앱 CPU가 3코어 한도(최대 268.6~281.8%)에 닿아 완료가 1,900/s 미달
   - 주문 DB 평균 8.2~12.5%, 위치 평균 8.1~11.5%로 두 DB는 한계 아님
-  - 같은 팔 두 번의 완료 차이 10.2%로 단일 window 판정의 분산이 큼
+  - 같은 조건 두 번의 완료 차이 10.2%로 단일 window 판정의 분산이 큼
   - 게이트 기본 적용 근거 부재. 옵트인 유지
 - 이전 시도: 2026-12-02 15:44 window은 하네스 중복 실행으로 무효. PR #959 가드 뒤 단독 재실행([EXP-145](../../03-experiments/EXP-145-hot-sku-precheck-2000-baseline.md))
 - [EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md)와 차이: 60초 지속(30초), 재고 1,000(100), 위치 1 CPU(2)

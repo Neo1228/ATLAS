@@ -77,7 +77,7 @@
 - relay 중단: [EXP-089](EXP-089-kafka-outage-repeated.md), `load-tests/kafka-outage/`, 조건 10종 × n=5, 로컬 단일 broker
 - 첫 전달 순서: [EXP-091](EXP-091-kafka-first-delivery-order.md), 첫 전달 순서 역행 원인 규명과 덩어리 전송 수정
 - [EXP-091] 수치: 운영 클래스 수정 전 11/144, 수정 후 0/144 시행-단계, 리밸런스+역행 입력 시험 7회, 재현기는 DB 없는 메모리 로그
-- 실 스택: [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md), 앱 2대, PostgreSQL, lease에서 `pause20` 팔당 35회
+- 실 스택: [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md), 앱 2대, PostgreSQL, lease에서 `pause20` 조건당 35회
 - [EXP-100] 결과: 수정 전 2/35 대 수정 후 0/35(차이 단독 p = 0.49), 정상 부하 처리량 동일, 포화 처리량은 설계상 제외(정상 부하만 측정)
 - 읽기 계약: `ReservationEventConsumerContractIntegrationTest`(EXP-067, PR #518에서 병합 대기)
 - 소비자 조건: 테스트 전용 참조 구현, 운영 소비자 부재

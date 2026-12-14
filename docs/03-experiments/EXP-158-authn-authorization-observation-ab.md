@@ -37,18 +37,18 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 ## clean 재시도 (JFR=0)
 
 - 2026-12-07 19:58~20:01, 교차 순서 ON → OFF → OFF → ON
-- 앞 두 팔만 clean window. 뒤 두 팔은 `aiops-*` Docker 재시작과 load1 11~33으로 제외
+- 앞 두 팔만 clean window. 뒤 두 조건은 `aiops-*` Docker 재시작과 load1 11~33으로 제외
 - `SECURITY_OBSERVATIONS=true|false`, `SKUS=10`, 총 재고 1,000, 2,000/s, 60초, 2 generator, async submit false
 
-| 팔 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 |
+| 조건 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | ON | true | 4.20→4.19 | 1,943.8 | 2.8% | 361.2 | 1,762.5 | 82.9/179.6 | 5.1/11.6 | 25.8/33.3 |
 | OFF | false | 3.79→5.39 | 1,941.3 | 2.9% | 27.6 | 1,852.4 | 84.1/125.5 | 6.0/17.9 | 35.6/62.7 |
 
 - 완료 차이 0.1%, dropped 차이 0.1pp. 처리량 개선 0
 - p95 333.6ms 감소, p99 89.9ms 증가, 앱 CPU 평균 1.2pp 증가·최대 54.1pp 감소
-- 재고 불변식: 두 팔 모두 `available=0`, `reserved=1,000`, `claimed=0`, Hikari timeout 0
-- 뒤 두 팔은 제외: OFF 1,914.0/s, 앱 CPU 최대 415.4%; ON 887.1/s, 앱 CPU 최대 447.7%
+- 재고 불변식: 두 조건 모두 `available=0`, `reserved=1,000`, `claimed=0`, Hikari timeout 0
+- 뒤 두 조건은 제외: OFF 1,914.0/s, 앱 CPU 최대 415.4%; ON 887.1/s, 앱 CPU 최대 447.7%
 
 ## clean 재시도 2 (JFR=0)
 
@@ -56,7 +56,7 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 - `aiops-*` Docker 종료, local LLM 중지, 시작 load1 1.88~3.59
 - 동일 조건: SKU 10개, 총 재고 1,000, 2,000/s, 60초, 2 generator, async submit false
 
-| 팔 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 |
+| 조건 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | OFF | false | 1.88→4.73 | 1,945.5 | 2.7% | 11.4 | 1,688.6 | 85.6/152.7 | 6.7/23.6 | 34.2/50.3 |
 | ON | true | 3.59→6.07 | 1,947.2 | 2.6% | 9.3 | 1,659.8 | 87.0/171.5 | 6.0/17.3 | 31.6/43.4 |
@@ -67,12 +67,12 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 
 ## 탐색 결과 (오염)
 
-| 팔 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 | Hikari timeout | nonterminal |
+| 조건 | enabled | 시작→끝 load1 | 완료/s | dropped | p95 ms | p99 ms | 앱 CPU 평균/최대 | 위치 CPU 평균/최대 | k6 CPU 평균/최대 | Hikari timeout | nonterminal |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | OFF | false | 10.13→17.82 | 903.9 | 52.3% | 9,368.4 | 10,094.9 | 274.3/361.4 | 67.2/115.3 | 115.6/141.0 | 6 | 0 |
 | ON | true | 10.56→13.82 | 1,602.3 | 19.9% | 3,694.1 | 6,034.4 | 271.3/335.0 | 25.1/43.0 | 82.4/111.0 | 0 | 0 |
 
-- 두 팔 모두 재고 불변식 통과: `available=0`, `reserved=1,000`, `claimed=0`
+- 두 조건 모두 재고 불변식 통과: `available=0`, `reserved=1,000`, `claimed=0`
 - OFF 팔: k6·위치 CPU 1 CPU 한도, 앱 CPU 최대 361.4%; 낮은 완료의 observation 효과 해석 제외
 - ON 앱 CPU 최대 335.0%: 3코어 한도
 - 호스트: `atlasexp` 라벨 없는 `aiops-*` Docker와 local `llama-server` 동시 실행; `other-stacks.txt`는 `atlasexp` 라벨만 집계, 이 부하 기록 0
@@ -124,7 +124,7 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 
 ## 한계
 
-- 팔당 n=1, paired 아님; OFF/ON 순서 차이, 시간에 따른 호스트 상태 변화 혼입
+- 조건당 n=1, paired 아님; OFF/ON 순서 차이, 시간에 따른 호스트 상태 변화 혼입
 - 시작/끝 load1 10~18; `atlasexp` 라벨 없는 `aiops-*` Docker와 local LLM 동시 실행
 - JFR overhead 양팔 존재, OFF 포화로 상대 비교 곤란
 - JFR wall-clock 표본·스택 존재 비중: CPU 시간 비율과 완전 일치 아님
@@ -133,7 +133,7 @@ EXP-157에서 Micrometer/Observation이 요청 스택의 23.1%에 나타났다. 
 ## 후속
 
 1. 호스트 idle 조건에서 2회 이상 교차 순서 A/B
-2. JFR 없는 순수 성능 팔 2회 이상
+2. JFR 없는 순수 성능 조건 2회 이상
 3. authn/authz 관측 제거가 실제 요청 지연에 미치는 영향 분리
 4. 기본값 유지 판정은 clean window 전까지 유지
 

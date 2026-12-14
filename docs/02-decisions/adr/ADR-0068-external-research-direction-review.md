@@ -59,10 +59,10 @@
   - ② 재시드: "승인 후 예약 전" 수량 제외용 pending 계정 추가
   - ③ 거절 메시지: DB 확정 소진과 구분
   - ④ Redis 미사용 변형(`PrecheckStockAdmissionControl`): 품절 음성 캐시(기본 1초)
-- 짝 반복 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md), 같은 세션, 팔당 n=6)
+- 짝 반복 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md), 같은 세션, 조건당 n=6)
   - 1,000/s: 잡음 범위 내 동일(처리량 비 중앙값 1.007)
   - 2,000/s: precheck 안정 우위, 기본 gate 후보 precheck 선정
-- 보강 jar 재비교([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), 2,000/s, 팔당 n=4)
+- 보강 jar 재비교([EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), 2,000/s, 조건당 n=4)
   - 처리량 구분 0건: 중앙값 Redis 1,964/s, precheck 1,974/s
 
 ## 3. saga/예약 구조: 구조 유지와 운영 공백 보완

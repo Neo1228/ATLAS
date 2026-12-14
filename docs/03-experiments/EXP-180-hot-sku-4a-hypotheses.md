@@ -4,14 +4,14 @@
 
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
-- 상태: ✓ 완료 — 사전 등록(측정 0건) 후 팔 12개 측정, 가설별 판정 아래. 4a는 `부분` 유지
+- 상태: ✓ 완료 — 사전 등록(측정 0건) 후 조건 12개 측정, 가설별 판정 아래. 4a는 `부분` 유지
 - 날짜: 2026-12-09
 - 관련:
   - [#1223](https://github.com/Neo1228/ATLAS/issues/1223)
   - [EXP-145](EXP-145-hot-sku-precheck-2000-baseline.md), [EXP-148](EXP-148-hot-sku-cpu-profile.md), [EXP-156](EXP-156-hot-sku-multi-sku-gate.md), [EXP-157](EXP-157-hot-sku-multi-sku-jfr.md)
   - [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [ADR-0124](../02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md), [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md)
 
-**결론: dropped는 재현 가능한 한계가 아니라 `run 사이 변동(0.00~4.50%)`이었다. 대조군 A의 dropped는 0.01%, 0.04%, 1.44%로 같은 구성에서 100배 넘게 흔들린다. 완료, p95, p99, 재고는 세 run 모두 기준 통과. H1a는 지지(reject p99 6.5~14.3ms, admitted p99 41.5~95.4ms). H1b, H2a, H2b는 기각. H2m은 예측 충족이나 기제 분리 불가. H3는 기각(재고 0 팔도 dropped 4.50%인 run 1건, 앱 CPU 최대 263/300). 판정 규칙에 따라 코드 레버 0건.**
+**결론: dropped는 재현 가능한 한계가 아니라 `run 사이 변동(0.00~4.50%)`이었다. 대조군 A의 dropped는 0.01%, 0.04%, 1.44%로 같은 구성에서 100배 넘게 흔들린다. 완료, p95, p99, 재고는 세 run 모두 기준 통과. H1a는 지지(reject p99 6.5~14.3ms, admitted p99 41.5~95.4ms). H1b, H2a, H2b는 기각. H2m은 예측 충족이나 기제 분리 불가. H3는 기각(재고 0 조건도 dropped 4.50%인 run 1건, 앱 CPU 최대 263/300). 판정 규칙에 따라 코드 레버 0건.**
 
 ## 문제
 
@@ -34,7 +34,7 @@
 - 위 집계 수치와, 앞선 EXP 본문에 적힌 해석 두 개
   - EXP-148 결론: 보안 필터 관측 제거 뒤에도 p99는 "admitted 경로 3.19s로 잔존"(다른 구성)
   - EXP-157: admitted 위치 호출의 SocketTimeout 623건이 p99와 dropped를 지배한다는 해석(precheck, 다중 SKU, 동기 submit 구성)
-- 클래스별(reject 대 admitted) 지연 분리, 초 단위 dropped 시계열, 품절 상태 시작(stock 0) 팔은 기존 문서 0건
+- 클래스별(reject 대 admitted) 지연 분리, 초 단위 dropped 시계열, 품절 상태 시작(stock 0) 조건은 기존 문서 0건
 - 기존 실행 원자료의 클래스별 값 사전 조회 0건
 
 ## 트래픽 가정
@@ -42,23 +42,23 @@
 | 항목 | 값 |
 |---|---|
 | 프로필 | S3/P2: 단일 SKU 폭주, 거절 99% 이상 |
-| rate | 2,000 req/s (step 팔 3개), 0→2,000 ramp 10초 후 유지 (ramp 팔 1개) |
-| VU/thread | k6 pre-allocated 300 / max 3,000 (D 팔은 1,500/3,000, 아래 정정 1), 앱 Tomcat 40 threads |
-| duration | 60s, 팔당 n=3 |
-| dataset | SKU 1개, 재고 1,000(B 팔은 0), location 1개, seller 1 |
+| rate | 2,000 req/s (step 조건 3개), 0→2,000 ramp 10초 후 유지 (ramp 조건 1개) |
+| VU/thread | k6 pre-allocated 300 / max 3,000 (D 조건은 1,500/3,000, 아래 정정 1), 앱 Tomcat 40 threads |
+| duration | 60s, 조건당 n=3 |
+| dataset | SKU 1개, 재고 1,000(B 조건은 0), location 1개, seller 1 |
 | 공식 | `N=λT`, `f=S/N`, `t_s=S/λ`, `L=λW`(클래스별), `drop_s=scheduled_s-started_s`, `drop_ratio=dropped/(completed+dropped)` |
 | 판정 | 아래 "판정 규칙" 참조 |
-| 한계 | 단일 호스트에서 k6, 앱, PostgreSQL 2개, 위치 runtime이 CPU 공유, open model만(재시도 없음), 팔당 n=3 |
+| 한계 | 단일 호스트에서 k6, 앱, PostgreSQL 2개, 위치 runtime이 CPU 공유, open model만(재시도 없음), 조건당 n=3 |
 | 출처 | [traffic-scenario-inventory.md](traffic-scenario-inventory.md) |
 
 ## 가설과 예측
 
 ### H1: 모집단 artifact (혼합 p99)
 
-- 주장(부모 작성): reject(409) 클래스 p99 ≤ 100ms, admitted 클래스 p99가 혼합 p99 약 930ms 전체 담당
+- 사전 주장: reject(409) 클래스 p99 ≤ 100ms, admitted 클래스 p99가 혼합 p99 약 930ms 전체 담당
 - 예측
-  - H1a: A 팔 세 run 모두 reject p99 ≤ 100ms
-  - H1b: A 팔 세 run 모두 혼합 p99와 같은 값 이상(≥ 혼합 p99)인 요청 중 admitted 비중이 ≥ 50%
+  - H1a: A 조건 세 run 모두 reject p99 ≤ 100ms
+  - H1b: A 조건 세 run 모두 혼합 p99와 같은 값 이상(≥ 혼합 p99)인 요청 중 admitted 비중이 ≥ 50%
 - **사전 분석(측정 전): H1b는 산술적으로 약하다.** 아래 "p99 모집단 산식" 참조
   - 혼합 p99는 admitted 분포와 무관하게 reject 클래스 분위 `p98.99`~`p99.83` 구간에 위치
   - reject p99 ≤ 100ms이면서 혼합 p99 ≈ 930ms가 되려면 전체의 0.17%(약 200건) 이상의 **reject**가 930ms를 넘어야 함
@@ -67,21 +67,21 @@
 
 ### H2: stock 소진 transient (dropped 시간 분포)
 
-- 주장(부모 작성): 2.4% dropped는 첫 몇 초에 집중, 정상 상태는 거의 0건
+- 사전 주장: 2.4% dropped는 첫 몇 초에 집중, 정상 상태는 거의 0건
 - 예측
-  - H2a: A 팔 세 run 모두 `t < 5s` 구간의 dropped가 전체 dropped의 ≥ 90%
-  - H2b: A 팔 세 run 모두 `t ≥ 10s` 구간 dropped가 해당 구간 offered의 ≤ 0.1%
-- 하위 가설 H2m(기제): drop의 원인은 서버가 아니라 k6의 mid-test VU 초기화(D 팔 VU 1,500으로 정정, 정정 1)
+  - H2a: A 조건 세 run 모두 `t < 5s` 구간의 dropped가 전체 dropped의 ≥ 90%
+  - H2b: A 조건 세 run 모두 `t ≥ 10s` 구간 dropped가 해당 구간 offered의 ≤ 0.1%
+- 하위 가설 H2m(기제): drop의 원인은 서버가 아니라 k6의 mid-test VU 초기화(D 조건 VU 1,500으로 정정, 정정 1)
   - 근거 1: 기준선 `preAllocatedVUs=300`, `maxVUs=3,000`
   - 근거 2: [k6 문서](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/dropped-iterations/)의 arrival-rate executor는 빈 VU 부재 시 drop, "테스트 시작 시점이면 VU를 더 할당"이 해법
   - 근거 3: [VU allocation 문서](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/arrival-rate-vu-allocation/)의 경고: `maxVUs` 동적 할당의 generator 과부하와 결과 왜곡 가능성
   - 예측: D 팔(pre-allocated 1,500, 정정 1)은 세 run 모두 dropped ≤ 1%
-  - D 팔이 실패하면 H2m 기각: drop의 원인은 VU 부족이 아니라 서버 지연으로 VU가 묶인 것
+  - D 조건이 실패하면 H2m 기각: drop의 원인은 VU 부족이 아니라 서버 지연으로 VU가 묶인 것
 
 ### H3: reject 경로 steady-state 용량
 
-- 주장(부모 작성): stock 0 시작의 순수 reject 경로는 2,000/s에서 기준 통과, 앱 CPU는 232/300보다 훨씬 낮은 값
-- 예측: B 팔 세 run 모두 dropped ≤ 1%, p95 ≤ 300ms, p99 ≤ 1s, 앱 CPU 최대 ≤ 200/300(232의 약 86%)
+- 사전 주장: stock 0 시작의 순수 reject 경로는 2,000/s에서 기준 통과, 앱 CPU는 232/300보다 훨씬 낮은 값
+- 예측: B 조건 세 run 모두 dropped ≤ 1%, p95 ≤ 300ms, p99 ≤ 1s, 앱 CPU 최대 ≤ 200/300(232의 약 86%)
 - "훨씬 낮다"는 말을 숫자로 고정: 최대 ≤ 200/300. 200 초과 232 이하면 H3 지지 보류가 아니라 **기각**(애매한 구간을 지지로 읽지 않음)
 
 ### H4: admitted burst 격리
@@ -127,21 +127,21 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 - 한계: k6 arrival-rate는 queueless라 drop된 요청은 지연 분포에서 빠짐([Scylla: coordinated omission](https://www.scylladb.com/2021/04/22/on-coordinated-omission/), [Tene 슬라이드](https://qconsf.com/sf2012/dl/qcon-sanfran-2012/slides/GilTene_HowNotToMeasureLatency.pdf)). p95/p99는 완료 요청만의 값이므로 항상 완료율, dropped와 함께 보고
 - 클래스별 SLO 분리의 외부 근거: [Google SRE book, SLO 장](https://sre.google/sre-book/service-level-objectives/)(이질적 workload는 class별 SLO), 모니터링 장(성공·실패 지연을 구분 추적). "현재 성능에 맞춰 목표를 잡지 말라"는 원칙에 따라 **기준값은 class별로도 원 기준 그대로** 유지
 
-## 팔
+## 조건
 
 - 공통 구성(EXP-148 기준선 재현): `GATE=redis RATES=2000 DURATION=60s SKUS=1 GENERATORS=1 K6_CPUS=1 POLL=0 MAX_VUS=3000`
   - 앱 1대 3 CPU/2g, Tomcat 40 threads, accept-count 100, Hikari 10, 위치 1 CPU, 주문 DB 2 CPU, 위치 DB 1 CPU, k6 1 CPU/3g
   - 이외 모든 compose 기본값 유지(async submit 기본값 `true`, [ADR-0129](../02-decisions/adr/ADR-0129-async-reservation-202-polling-contract.md))
-  - 재현 가능성 확인은 결과 커밋에서: A 팔이 EXP-148 기준선(1,947~1,951/s, dropped 2.4~2.6%, p99 932~939ms)을 ±5%/±1.0%p 범위에서 재현하지 못하면 "이 호스트의 현재 상태가 기준선과 다름"으로 먼저 기록
+  - 재현 가능성 확인은 결과 커밋에서: A 조건이 EXP-148 기준선(1,947~1,951/s, dropped 2.4~2.6%, p99 932~939ms)을 ±5%/±1.0%p 범위에서 재현하지 못하면 "이 호스트의 현재 상태가 기준선과 다름"으로 먼저 기록
 
-| 팔 | 재고 | 도착 모델 | pre-allocated VU | 질문 |
+| 조건 | 재고 | 도착 모델 | pre-allocated VU | 질문 |
 |---|---:|---|---:|---|
 | A control | 1,000 | step 2,000/s | 300 | H1, H2 기준 |
 | B sold-out | 0 | step 2,000/s | 300 | H3 |
 | C ramp | 1,000 | 0→2,000 (10s) 후 2,000 유지 | 300 | H4(a) |
 | D prealloc | 1,000 | step 2,000/s | 1,500(정정 1) | H2m |
 
-- 순서: 팔 4개 × 블록 3개, 블록 안 순서는 `random.Random(1223).shuffle`로 사전 고정
+- 순서: 조건 4개 × 블록 3개, 블록 안 순서는 `random.Random(1223).shuffle`로 사전 고정
 
 | 블록 | 순서 |
 |---|---|
@@ -150,7 +150,7 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 | 3 | A → B → D → C |
 
 - 블록 1의 명목 순서 일치는 seed 결과이며 변경 0건
-- GUI 캡처 run: A, B, C 각 1회를 관측 스택(Prometheus, Grafana, cAdvisor, k6 remote write)과 함께 별도 실행. 숫자 판정에는 쓰지 않고(계측 오버헤드), 팔 n=3 run과의 일치 여부만 기록
+- GUI 캡처 run: A, B, C 각 1회를 관측 스택(Prometheus, Grafana, cAdvisor, k6 remote write)과 함께 별도 실행. 숫자 판정에는 쓰지 않고(계측 오버헤드), 조건 n=3 run과의 일치 여부만 기록
 
 ## 기준
 
@@ -165,10 +165,10 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 | 재고 보존 | `available+reserved+claimed=initial`, 초과 판매 0 | | |
 | 오류 | Hikari timeout 0, nonterminal 0 | | |
 
-- C 팔의 완료 기준은 offered가 110,000이라 `1,900/s`가 도달 불가능: `completed ≥ 0.95 × scheduled`로 정규화(1,900/2,000 = 95%와 같은 비율)
-- B 팔은 admitted 0건이라 admitted 열 미해당. 재고 보존은 `initial=0`, `reserved=0`
+- C 조건의 완료 기준은 offered가 110,000이라 `1,900/s`가 도달 불가능: `completed ≥ 0.95 × scheduled`로 정규화(1,900/2,000 = 95%와 같은 비율)
+- B 조건은 admitted 0건이라 admitted 열 미해당. 재고 보존은 `initial=0`, `reserved=0`
 - 5xx 건수와 503 load shedding 건수는 기준이 아니라 **보고 항목**(포함하면 원 기준이 바뀜)
-- 판정 단위: n=3 중 **세 run 모두** 통과해야 팔 통과
+- 판정 단위: n=3 중 **세 run 모두** 통과해야 조건 통과
 - 표기: 중앙값과 범위 병기, 신뢰구간 주장 0건
 
 ## 판정 규칙 (측정 전 고정)
@@ -207,18 +207,18 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 
 ## 정정과 보완 (측정 전)
 
-- 시점: 하네스 smoke 3회(rate 300, 15~20s, 재고 50 또는 0) 이후, 가설 팔 측정 0건 상태
+- 시점: 하네스 smoke 3회(rate 300, 15~20s, 재고 50 또는 0) 이후, 가설 조건 측정 0건 상태
 - 사전 등록 커밋은 `8d86104`(2026-12-09 16:33 KST)이며 이 절은 별도 커밋으로 추가
 
-| 번호 | 정정 | 근거(smoke, 가설 팔 데이터 아님) |
+| 번호 | 정정 | 근거(smoke, 가설 조건 데이터 아님) |
 |---|---|---|
-| 1 | D 팔 pre-allocated VU 3,000 → 1,500 | smoke(재고 0, 300/s, VU 3,000, remote write 켬): VU 초기화 약 19초, k6 CPU 약 100%, RSS 2.7GiB, reject p99 2,304ms(서버 지연이 아니라 generator 포화). smoke(재고 0, 300/s, VU 1,500, remote write 끔): k6 CPU 33~37%, reject p99 24.4ms |
+| 1 | D 조건 pre-allocated VU 3,000 → 1,500 | smoke(재고 0, 300/s, VU 3,000, remote write 켬): VU 초기화 약 19초, k6 CPU 약 100%, RSS 2.7GiB, reject p99 2,304ms(서버 지연이 아니라 generator 포화). smoke(재고 0, 300/s, VU 1,500, remote write 끔): k6 CPU 33~37%, reject p99 24.4ms |
 | 2 | VU 산정 | `L_admitted ≤ S = 1,000`(admitted 전부가 동시에 진행하는 상한) + reject 약 40 + 여유 50% ≈ 1,500 |
 | 3 | 클래스 정의 | admitted = 200/201/202, reject = 409, 나머지(5xx, 연결 오류)는 other로 분리 보고. 503은 smoke(300/s)에서 이미 관측되어 보고 항목으로 확정 |
 | 4 | 시계열 정의 | `drop_s`는 시나리오 시작 기준으로 iteration이 시작된 초(응답 시점이 아님) 버킷. 합은 k6 `dropped_iterations`와 대조 |
-| 5 | generator 부하 최소화 | 요청당 sample을 1개만 추가(클래스별 도착 counter). 느린 요청 counter와 VU 표본(2% 추출)은 드물게 기록. 판정 팔은 remote write 끔 |
+| 5 | generator 부하 최소화 | 요청당 sample을 1개만 추가(클래스별 도착 counter). 느린 요청 counter와 VU 표본(2% 추출)은 드물게 기록. 판정 조건은 remote write 끔 |
 
-- 정정 1 이후에도 k6가 포화(CPU 최대 ≥ 95%)하면 해당 run은 "generator 포화"로 표기하고 팔 판정에서 제외 후 재실행(오염 규칙과 같은 취급)
+- 정정 1 이후에도 k6가 포화(CPU 최대 ≥ 95%)하면 해당 run은 "generator 포화"로 표기하고 조건 판정에서 제외 후 재실행(오염 규칙과 같은 취급)
 
 ## 범위 밖 결정
 
@@ -236,20 +236,20 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 - [k6 open vs closed model](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/), [k6 ramping-arrival-rate](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/ramping-arrival-rate/)
 - [Google SRE book: Service Level Objectives](https://sre.google/sre-book/service-level-objectives/), [Handling Overload](https://sre.google/sre-book/handling-overload/)
 - [Alibaba Cloud: 秒杀 시스템](https://help.aliyun.com/zh/redis/use-cases/use-apsaradb-for-redis-to-build-a-business-system-that-can-handle-flash-sales), [Thoughtworks: 秒杀 架构](https://www.thoughtworks.com/zh-cn/insights/blog/evolutionary-architecture/design-of-high-concurrency): 흐름이 층마다 줄어 소진 뒤 요청을 앞단에서 거르는 구조
-- 한계: Flipkart 실제 엔지니어링 글은 찾지 못했고, "step이 ramp보다 가혹하다"를 직접 명시한 문서는 열어 본 것 중 0건. C 팔 실측으로만 확인
+- 한계: Flipkart 실제 엔지니어링 글은 찾지 못했고, "step이 ramp보다 가혹하다"를 직접 명시한 문서는 열어 본 것 중 0건. C 조건 실측으로만 확인
 
 ## 결과
 
 ### 팔별 원자료 (정본)
 
 - 공통: `RATES=2000 DURATION=60s GATE=redis SKUS=1 GENERATORS=1 K6_CPUS=1 MAX_VUS=3000`, 앱 3 CPU, Tomcat 40 threads
-- 공통 조건 밖 배경 부하: Colima VM 안에서 다른 프로젝트 컨테이너(aiops 20여 개)가 계속 실행(팔마다 `other-containers-before/after.txt`) 중. 팔 시작/끝 load1 기록
+- 공통 조건 밖 배경 부하: Colima VM 안에서 다른 프로젝트 컨테이너(aiops 20여 개)가 계속 실행(팔마다 `other-containers-before/after.txt`) 중. 조건 시작/끝 load1 기록
 - dropped는 k6 `dropped_iterations`(권위값). 완료/s는 `iterations / testRunSeconds`
 - 클래스: reject = 409, admitted = 200/201/202, error = 503(load shedding)
-- b1-C는 끝 load1 23.85로 오염(규칙: 끝 load1 > 12) → 판정에서 제외, C 팔 유효 n=2
+- b1-C는 끝 load1 23.85로 오염(규칙: 끝 load1 > 12) → 판정에서 제외, C 조건 유효 n=2
 - A의 block 1 자리는 하네스 점검 run(무거운 초 단위 지표)이 사용 후 폐기. 같은 조건의 최종 하네스 run은 b9-A(추가 실행, 순서 위반 아님)
 
-| run | 팔 | load1 시작→끝 | 완료/s | 완료/예정 | dropped | p95 ms | p99 ms | reject n p99/max | admitted n p95/p99 | 503 n p99 | 앱 CPU 평균/최대 | 위치 최대 | k6 CPU 평균/최대 |
+| run | 조건 | load1 시작→끝 | 완료/s | 완료/예정 | dropped | p95 ms | p99 ms | reject n p99/max | admitted n p95/p99 | 503 n p99 | 앱 CPU 평균/최대 | 위치 최대 | k6 CPU 평균/최대 |
 |---|---|---|---:|---:|---:|---:|---:|---|---|---|---:|---|
 | b2-A | A 대조 | 3.85→8.37 | 1,970.4 | 0.986 | 1,724 (1.44%) | 21.1 | 88.0 | 409 p99 64.7 / max 325.7 | 1,000 43.1/56.7 | 10,974 195.5 | 146/302 | 35 | 54/113 |
 | b3-A | A 대조 | 3.72→4.21 | 1,999.3 | 1.000 | 11 (0.01%) | 6.3 | 40.0 | 409 p99 14.3 / max 187.0 | 1,000 25.8/41.5 | 5,705 106.0 | 119/321 | 31 | 45/65 |
@@ -268,9 +268,9 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 - A 3 run: `reserved=1,000`, `available=0`. B 3 run: `initial=0`, `reserved=0`
 - 503은 k6가 "완료"로 세므로 dropped 미포함. 별도 보고 항목(아래)
 
-### 팔 요약과 채택 기준
+### 조건 요약과 채택 기준
 
-| 팔 | n | 완료/s 중앙값(범위) | dropped 중앙값(범위) | p95 중앙값 | p99 중앙값 | 네 기준 전부 통과 run |
+| 조건 | n | 완료/s 중앙값(범위) | dropped 중앙값(범위) | p95 중앙값 | p99 중앙값 | 네 기준 전부 통과 run |
 |---|---:|---|---|---|---|---:|
 | A 대조 | 3 | 1,998.3 (1,970.4~1,999.3) | 0.04% (0.01~1.44%) | 8.6 | 57.6 | 2/3 (b3-A, b9-A) |
 | B 품절 | 3 | 1,997.2 (1,909.1~1,999.4) | 0.00% (0.00~4.50%) | 3.0 | 14.3 | 2/3 (b1-B, b2-B) |
@@ -278,7 +278,7 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 | D prealloc | 3 | 1,994.2 (1,985.5~1,998.7) | 0.18% (0.00~0.69%) | 85.0 | 308.5 | 3/3 |
 
 - "네 기준 전부 통과"는 완료 ≥1,900/s(또는 C의 95% 정규화), dropped ≤1%, p95 ≤300ms, p99 ≤1s, 불변식, 오류 0을 그 run 하나에서 모두 만족한다는 뜻
-- A 팔도 run 단위로는 2/3 통과. 즉 4a 미달의 실체는 **한 run도 통과 불가가 아니라, 같은 구성에서 3 run 중 1 run이 무너지는 불안정**
+- A 조건도 run 단위로는 2/3 통과. 즉 4a 미달의 실체는 **한 run도 통과 불가가 아니라, 같은 구성에서 3 run 중 1 run이 무너지는 불안정**
 - D 팔(p99 중앙값 308.5ms)은 dropped를 0 근처로 낮추는 대신 tail 증가. 표본 추가 없이 VU만 늘렸는데도 p99가 오른 원인은 미분해
 
 ### 가설별 판정
@@ -289,8 +289,8 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 | H1b 혼합 p99 초과 요청의 admitted ≥ 50% | A 3 run 모두 | admitted 비중 0.83%(1,000/120,000)로 최대 83%, 실제 admitted는 p99 56.7~95.4ms에 1,000건 중 수십 건만 위치. 혼합 p99 40~88ms 구간은 대부분 reject | **기각**(사전 산식대로 산술 상한 83%이고, 실측도 reject 우세) |
 | H2a dropped의 ≥90%가 t<5s | A 3 run 모두 | 첫 5초 몫 4.5%, 20.8%, 14.5% | **기각** |
 | H2b t≥10s dropped ≤0.1% | A 3 run 모두 | 1.93%, 0.03%, 0.20% | **기각**(2/3 위반) |
-| H2m D 팔 dropped ≤1% | D 3 run 모두 | 0.00%, 0.18%, 0.69% | 예측 충족. 단 대조군 A도 2/3가 ≤1%라 **VU 초기화 기제 단독 증명 불가** |
-| H3 품절 팔 네 기준+CPU ≤200/300 | B 3 run 모두 | dropped 4.50%인 run 1건(b3-B), 앱 CPU 최대 238·263 | **기각** |
+| H2m D 조건 dropped ≤1% | D 3 run 모두 | 0.00%, 0.18%, 0.69% | 예측 충족. 단 대조군 A도 2/3가 ≤1%라 **VU 초기화 기제 단독 증명 불가** |
+| H3 품절 조건 네 기준+CPU ≤200/300 | B 3 run 모두 | dropped 4.50%인 run 1건(b3-B), 앱 CPU 최대 238·263 | **기각** |
 
 - H2 기각으로 "burst 격리" 레버(H4 b, c)의 전제 소멸. H3 기각으로 판정 규칙의 "레버 작업 중단 → reject 경로 프로파일" 갈래
 - H2a 기각의 형태: dropped는 첫 5초 집중이 아닌 정상 상태 분산. "소진 transient" 부정, **정상 상태의 간헐적 VU/처리량 부족**을 지시
@@ -305,7 +305,7 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 
 ### 4a 판정
 
-- 네 기준을 n=3 전부 통과한 팔 0건 → 4a는 `부분` 유지
+- 네 기준을 n=3 전부 통과한 조건 0건 → 4a는 `부분` 유지
 - 실패 성격은 이전 기록과 다름: 완료, p95, p99, 재고, 오류는 run 단위 통과, **dropped만 run 사이 변동으로 1% 초과**
 - 사전 등록 결정 규칙의 "H3 실패 → reject 경로 프로파일 후 최상위 소비자 하나 A/B"는 미실행(시간 예산). 후속 실험
 
@@ -343,7 +343,7 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 ### 한계
 
 - 단일 호스트에 다른 프로젝트 컨테이너 20여 개 상시 실행(배경 CPU 5~40%). 팔마다 시작/끝 load1만 기록, 1초 표본 0건
-- 팔당 n=3(오염 1건 제외로 C는 2), 신뢰구간 미산출. dropped 변동 폭이 커서 중앙값만으로 안정성 주장 불가
+- 조건당 n=3(오염 1건 제외로 C는 2), 신뢰구간 미산출. dropped 변동 폭이 커서 중앙값만으로 안정성 주장 불가
 - dropped 재구성(초 단위)은 k6 진행 줄 기반이라 정상 상태에서 권위값과 2~30% 차이. 판정은 권위값만 사용
 - 503을 완료로 세는 k6 계약 때문에 "완료 ≥1,900/s"는 구매자 성공률과 다른 값
 - 계측 스택(Prometheus, cAdvisor, remote write) 실행은 증거용 1회, 판정 제외
@@ -351,6 +351,6 @@ drop_s   = scheduled_s − started_s  초 s의 예정 도착 수 − 시작된 i
 
 ## 검증 상태
 
-- `측정`: 팔 12 run(유효 11), 클래스별 지연, 503 건수, load1, 앱/위치/k6 CPU, 재고 불변식
+- `측정`: 조건 12 run(유효 11), 클래스별 지연, 503 건수, load1, 앱/위치/k6 CPU, 재고 불변식
 - `가정`: 0건. 사전 등록 예측은 측정 전 고정, 결과에 따른 수정 0건
 - `추가 검증`: reject 경로 JFR/async-profiler 프로파일(H3 실패 갈래, 미실행), dropped 변동 원인의 초 단위 표본, 503을 포함한 완료 정의

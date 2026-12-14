@@ -21,12 +21,12 @@
 | `atlas-application/` | Spring Boot 실행, HTTP API, 보안, 공통 오류, Flyway migration, load shedding |
 | `atlas-account/` | Buyer account, Seller profile, JWT와 refresh session revoke |
 | `atlas-catalog/` | Seller, Product, category, SKU, 가격, 판매 상태, coupon, 관련도 검색, 선택적 Redis read cache |
-| `atlas-admission/` | FIFO queue와 ticket, checkout slot, Campaign 자격 |
-| `atlas-inventory/` | Stock pool, reservation, fulfillment location, transfer |
+| `atlas-admission/` | 선착순 대기열과 입장권(ticket), 결제 진입 슬롯, Campaign 참여 자격 |
+| `atlas-inventory/` | 재고 수량 관리, 예약, 출고 위치(location), 위치 간 이동 |
 | `atlas-inventory-location/` | 독립 Spring Boot runtime, process당 location 1개와 별도 PostgreSQL |
 | `atlas-order/` | Seller별 주문, 배송, 반품, 환불, cart, subscription plan, invoice, dunning |
 | `atlas-payment/` | PayPal authorization/capture/refund, webhook, 결과 불명 복구 |
-| `atlas-settlement/` | Capture/refund 내부 ledger, Seller별 allocation, statement, payout |
+| `atlas-settlement/` | 결제·환불 내역을 기록하는 내부 원장(ledger), Seller별 정산 배분, 정산서, 지급 |
 | `atlas-ai/` | 쇼핑 비서와 반품 권고 LLM 구현. 도메인 모듈은 이 모듈에 의존하지 않고 기본은 꺼짐 |
 
 각 기능의 API 동작과 운영 절차는 [기능 상세와 운영 가이드](docs/operations-guide.md), 모듈 경계는 [ADR-0003](docs/02-decisions/adr/ADR-0003-gradle-module-boundaries.md) 참조
@@ -55,13 +55,13 @@ PayPal API 호출은 DB transaction 밖에서 수행한다. 확인된 응답만 
 | 구성 | 켜는 설정 | 상세 |
 |---|---|---|
 | 독립 inventory-location | `atlas.order-inventory-reservation.enabled`, `location-endpoints` | [운영 가이드](docs/operations-guide.md#독립-inventory-location-실행) |
-| 핫 SKU Redis admission gate | `atlas.order-inventory-reservation.admission-gate.enabled`, `redis-uri` | [운영 가이드](docs/operations-guide.md#핫-sku-admission-gate-선택) |
-| 과부하 load shedding | `atlas.load-shedding.global.enabled` | [운영 가이드](docs/operations-guide.md#과부하-load-shedding-adr-0157) |
+| 특정 상품 주문 폭주 방어(hot SKU admission gate, Redis) | `atlas.order-inventory-reservation.admission-gate.enabled`, `redis-uri` | [운영 가이드](docs/operations-guide.md#핫-sku-admission-gate-선택) |
+| 과부하 시 요청 거절(load shedding) | `atlas.load-shedding.global.enabled` | [운영 가이드](docs/operations-guide.md#과부하-load-shedding-adr-0157) |
 | 공개 상품 검색 Redis read cache | `spring.catalog.cache.enabled` | [운영 가이드](docs/operations-guide.md#공개-상품-검색-redis-read-cache-선택) |
-| 이벤트 로그 Kafka relay | `atlas.order-inventory-reservation.event-relay.enabled` | [운영 가이드](docs/operations-guide.md#이벤트-로그와-kafka-relay-선택) |
-| 정산 조회 투영(별도 JVM·DB) | `atlas.settlement.projection.enabled` | [운영 가이드](docs/operations-guide.md#정산-조회-투영-v41-adr-0167-선택) |
-| 상품 검색 read model | `atlas.catalog.search-read-model.enabled` | [운영 가이드](docs/operations-guide.md#상품-검색-read-model-선택-adr-0168) |
-| 알림·감사 Kafka consumer | `atlas.notification.relay.enabled`, `consumer.enabled` | [운영 가이드](docs/operations-guide.md#알림감사-kafka-relay와-consumer-adr-0169) |
+| 예약 이벤트 Kafka 발행(outbox relay) | `atlas.order-inventory-reservation.event-relay.enabled` | [운영 가이드](docs/operations-guide.md#이벤트-로그와-kafka-relay-선택) |
+| 정산 조회용 복제 모델(projection, 별도 JVM·DB) | `atlas.settlement.projection.enabled` | [운영 가이드](docs/operations-guide.md#정산-조회-투영-v41-adr-0167-선택) |
+| 상품 검색용 조회 모델(read model) | `atlas.catalog.search-read-model.enabled` | [운영 가이드](docs/operations-guide.md#상품-검색-read-model-선택-adr-0168) |
+| 알림·감사 이벤트 소비(Kafka consumer) | `atlas.notification.relay.enabled`, `consumer.enabled` | [운영 가이드](docs/operations-guide.md#알림감사-kafka-relay와-consumer-adr-0169) |
 | PayPal Payouts | `atlas.payment.paypal.payouts.enabled` | [운영 가이드](docs/operations-guide.md#paypal-payouts-sandbox-opt-in) |
 | LLM 쇼핑 비서(OpenAI 우선, local fallback) | `atlas.llm.enabled`, `atlas.llm.multi-provider` | [운영 가이드](docs/operations-guide.md#쇼핑-비서-실행-예) |
 
@@ -109,4 +109,5 @@ PostgreSQL integration test는 Docker 접근이 필요하다. Colima에서는 �
 | AI 비서, 반품 권고, 모델 평가 | [ADR-0109](docs/02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md), [ADR-0110](docs/02-decisions/adr/ADR-0110-seller-return-refund-recommendation.md), [EXP-122](docs/03-experiments/EXP-122-local-qwen-live-model-evaluation.md) |
 | 코드 규칙, 테스트, 패키지 구조 | [저장소 작업 규칙](AGENTS.md) |
 | 외부 참고자료와 적용 한계 | [참고 자료 목록](docs/00-governance/reference-register.md) |
+| 용어 표기 기준과 저장소 약어(H1, 4a 등) | [용어 표기 기준](docs/00-governance/terminology.md) |
 | 기능별 API 동작과 운영 절차 | [기능 상세와 운영 가이드](docs/operations-guide.md) |

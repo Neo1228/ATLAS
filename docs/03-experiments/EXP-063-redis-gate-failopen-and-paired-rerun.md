@@ -2,7 +2,7 @@
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000/s`, VU `VU 미해당: EXP-060 paired baseline`, S/P `-`
 
-- 질문 1: [EXP-062](EXP-062-admission-gate-paired-comparison.md)의 Redis 팔 2000/s 두 run의 gate `fail_open` 지연 원인
+- 질문 1: [EXP-062](EXP-062-admission-gate-paired-comparison.md)의 Redis 조건 2000/s 두 run의 gate `fail_open` 지연 원인
 - 질문 2: 반환 경로(`confirm`/`release`)와 pending 반영 재시드 jar에서의 재현 여부
 - 질문 3: 재현 실패 시 `fail_open` 발생 조건
 - 질문 4: 보강 jar의 Redis gate와 precheck의 동일 조건 차이
@@ -41,7 +41,7 @@
 - 증상 목록: `fail_open`↑/앱 ERROR↑/workflow 행 추가/k6 CPU 포화/처리량 하락
 - 연쇄 1: Redis 명령 timeout → `fail_open`
 - 연쇄 2: `fail_open`의 PostgreSQL 경로 부하, 이후 지연
-- 대조 arm: 기본 timeout 팔
+- 대조 arm: 기본 timeout 조건
 - EXP-062 두 run의 명령 timeout 원인: **확정 불가**. 당시 WARN 예외 클래스 미기록, 같은 빌드 재현 실패
 - 짝 비교(ABBA 4회) 처리량: precheck 1974/s 대 Redis 1964/s, 차이 미검출
 - 비용 카운트: Redis 우위. location 호출 0.0042 대 0.0133/요청, workflow 행 추가 0 대 약 28
@@ -88,7 +88,7 @@
 - location jar: 기존 빌드
 - 한도 1: app 3, order-postgres 2, location 2, location-postgres 1
 - 한도 2: k6 1(진단, 가설 a) 또는 2(그 외), Redis 1, mailpit 0.25
-- 한도 합계: 11.25(Redis 팔, k6 2) / 10.25(precheck 팔), VM 8 vCPU 초과
+- 한도 합계: 11.25(Redis 조건, k6 2) / 10.25(precheck 조건), VM 8 vCPU 초과
 - 점검표 "합계 ≤ vCPU−2" 미준수
 - 호스트 상태: 다른 작업과 공유, 측정 구간 평균 load1 4.3~12.5
 - 동시 실행: 다른 작업 gradle, Docker 컨테이너
@@ -147,7 +147,7 @@
 
 run 순서별 개별 값
 
-| 순서 | run | 팔 | completed/s | dropped | k6 CPU 평균/최대 (한도 200%) | 구간 load1 | 추가 workflow 행 |
+| 순서 | run | 조건 | completed/s | dropped | k6 CPU 평균/최대 (한도 200%) | 구간 load1 | 추가 workflow 행 |
 | ---: | --- | --- | ---: | ---: | --- | ---: | ---: |
 | 1 | p4-precheck-1 | precheck | 1,965 | 998 | 63.7/124.3 | 4.70 | 26 |
 | 2 | p4-redis-1 | Redis | 1,967 | 941 | 50.2/108.9 | 4.92 | 0 |
@@ -164,7 +164,7 @@ run 순서별 개별 값
 
 중앙값(최소~최대):
 
-| 팔 | n | completed/s | dropped(요청 60,000) | 주문DB tx/요청 | location 호출(tx)/요청 | 추가 workflow 행 | k6 CPU 평균 (한도 200%) |
+| 조건 | n | completed/s | dropped(요청 60,000) | 주문DB tx/요청 | location 호출(tx)/요청 | 추가 workflow 행 | k6 CPU 평균 (한도 200%) |
 | --- | ---: | --- | --- | --- | --- | --- | --- |
 | precheck | 4 | 1,974 (1,965~1,982) | 746 (497~998) | 0.0271 (0.0269~0.0275) | 0.0133 (0.0125~0.0146) | 28 (26~33) | 41 (35~64) |
 | Redis | 4 | 1,964 (1,931~1,979) | 998 (510~1,989) | 0.0246 (0.0238~0.0256) | 0.0042 (0.0041~0.0044) | 0 (0~0) | 58 (50~82) |
@@ -176,8 +176,8 @@ run 순서별 개별 값
 - "추가 workflow 행" 정의: workflow 행 수 − 정상값 100
 - completed/s 비: 중앙값 0.995(범위 0.974~1.007)
 - P/P 대조: 두 값 차 1.5%, 잡음 범위
-- dropped: 두 팔 요청 60,000건 대비 0.8~3.3%, 점검표 0.1% 기준 초과
-- knee: 두 팔 offered load 근처로 `설계상 제외`(부하 탐색 범위 밖)
+- dropped: 두 조건 요청 60,000건 대비 0.8~3.3%, 점검표 0.1% 기준 초과
+- knee: 두 조건 offered load 근처로 `설계상 제외`(부하 탐색 범위 밖)
 - 카운트 차이: 잡음 초과
 - location 호출/요청: Redis 0.0042 대 precheck 0.0133(범위 비겹침, 약 3.2배)
 - workflow 행: Redis 0, precheck 26~33
@@ -229,7 +229,7 @@ run 순서별 개별 값
 - 규모 차이: EXP-062 `fail_open` 309/440회, workflow 행 409/540으로 이번 결함 주입(10016회, 10015행)보다 훨씬 작은 규모
 - 형태 추정: 짧은 timeout 묶음 한두 번의 breaker 쿨다운(2초) 통과 형태, 지속 장애 아님
 - 확정 한계: 당시 로그 부재로 **확정 불가**
-- **재현 실패 이유 ①**: 당시 Redis 팔은 반환 경로/pending 반영 이전 빌드
+- **재현 실패 이유 ①**: 당시 Redis 조건은 반환 경로/pending 반영 이전 빌드
 - ① 검토: 그 빌드 Lua 스크립트가 더 가벼워 빌드 차이만으로 timeout 증가를 보기 어려운 구조
 - **재현 실패 이유 ②**: 호스트 간섭. 당시 k6 CPU 평균 86~92%(한도 100%)로 포화, 호스트 공유 상태
 - ② 검토: 이번 run에서는 load1과 처리량의 일관 관계 확인 불가(가설 a)
@@ -241,7 +241,7 @@ run 순서별 개별 값
 - 약점 3: 통과 요청은 기존(gate 없는) 경로 비용 그대로 부담
 - 기존 경로 비용: 요청당 DB tx 약 6, 결과 4의 6.09
 - **처리량 비교**: 보강 jar에서 Redis와 precheck는 2000/s에서 차이 미검출
-- 미검출 한계: 두 팔의 offered load 부착 가능성(knee는 `설계상 제외`)
+- 미검출 한계: 두 조건의 offered load 부착 가능성(knee는 `설계상 제외`)
 - 구분 항목: 비용 카운트
 - 비용: Redis는 location 호출/durable 행 절감, 대가로 Redis 의존과 breaker 약점 부담
 
@@ -299,8 +299,8 @@ fail-open 제거 대신 fail-open 발생 시 비용 제한 방향. 구현은 이
 - 통계: 신뢰구간/부호 검정 미실시
 - 점검표 n≥5(효과 30% 미만이면 10 이상) 미충족
 - 순서: 고정 ABBA. 호스트 공유로 load1 4~12.5 변동, 시간 추세/호스트 부하 직접 통제 실패
-- 샘플러 비용 미비교: Redis 팔만 `docker exec redis-cli INFO` 호출 초당 3회 추가(precheck 팔 없음)
-- 대조 부재: 샘플러 미가동 대조 run 부재. Redis 팔 불리 방향 비대칭, 크기는 `가정`
+- 샘플러 비용 미비교: Redis 팔만 `docker exec redis-cli INFO` 호출 초당 3회 추가(precheck 조건 없음)
+- 대조 부재: 샘플러 미가동 대조 run 부재. Redis 조건 불리 방향 비대칭, 크기는 `가정`
 - CPU 한도 합: VM vCPU 초과(10.25~11.25 대 8)
 - k6 CPU 한도: 진단/가설 a 1, 나머지 2
 - 짝 비교 k6 CPU: 최대 코어 환산 127%로 한도 2 대비 63%, 평균 최대 82%(한도 2 대비 41%)
@@ -310,7 +310,7 @@ fail-open 제거 대신 fail-open 발생 시 비용 제한 방향. 구현은 이
 - 미기록: Hikari 풀 변동, checkpoint 포함 여부
 - 표본: 재고 100 단일 SKU, 요청의 99.8% 이상 설계상 거절
 - `설계상 제외`: 다수 SKU, 꼬리 SKU gate 오버헤드. 단일 SKU는 "메커니즘 확인" 한정
-- dropped: 두 팔 모두 0.1% 기준 초과
+- dropped: 두 조건 모두 0.1% 기준 초과
 - completed/s: offered 2000 부착으로 knee 이하 차이 구분 불가
 - p99: 드롭 반복 제외 완료분 값으로 표 미수록(결함 주입 p99 11.5초도 같은 이유의 하한)
 - 결함 주입 두 번째 run: k6 비정상 종료로 제외

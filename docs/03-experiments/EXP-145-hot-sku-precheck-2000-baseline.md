@@ -9,12 +9,12 @@
   - [ADR-0122](../02-decisions/adr/ADR-0122-inventory-stock-buckets.md), [ADR-0066](../02-decisions/adr/ADR-0066-redis-admission-gate.md), [ADR-0054](../02-decisions/adr/ADR-0054-flash-sale-contention-removal.md), [ADR-0042](../02-decisions/adr/ADR-0042-fixed-node-capacity-methodology.md)
   - [EXP-141](EXP-141-hot-sku-bucket-split.md), [EXP-131](EXP-131-hot-sku-order-coordinator-ceiling-baseline.md), [EXP-062](EXP-062-admission-gate-paired-comparison.md), [EXP-063](EXP-063-redis-gate-failopen-and-paired-rerun.md)
 
-**결론: 게이트가 주문측 비용을 100배 줄였지만(5.770 → 0.034 tx/요청) clean window에서도 네 기준 미달. 가장 가까운 redis 팔의 완료는 1,890.5/s(기준의 99.5%). 다음 한계는 재고 행이 아니라 앱(3코어 포화).**
+**결론: 게이트가 주문측 비용을 100배 줄였지만(5.770 → 0.034 tx/요청) clean window에서도 네 기준 미달. 가장 가까운 redis 조건의 완료는 1,890.5/s(기준의 99.5%). 다음 한계는 재고 행이 아니라 앱(3코어 포화).**
 
 ## 문제
 
 - #803의 후보 두 개 중 버킷 행 분산은 이미 구현, 측정, 기각 상태
-  - [EXP-141](EXP-141-hot-sku-bucket-split.md): 버킷 8행 팔 970.1/s, 같은 조건 대조군 602.1/s, 네 기준 모두 미달
+  - [EXP-141](EXP-141-hot-sku-bucket-split.md): 버킷 8행 조건 970.1/s, 같은 조건 대조군 602.1/s, 네 기준 모두 미달
   - [ADR-0122](../02-decisions/adr/ADR-0122-inventory-stock-buckets.md): 버킷 분할 미채택, 재고 단일 행 경로 유지
   - 이 실험의 버킷 재구현 배제
 - ADR-0122가 남긴 다음 레버: 거절 주문 1건의 주문측 총비용
@@ -71,10 +71,10 @@
   - precheck: 16.44 → 12.86
   - redis: 12.86 → 8.01
   - redis 재시도(별도 window): 7.52 → 10.09
-- 앞 팔의 종료 값 = 다음 팔의 시작 값(k6 종료와 스택 정리 부하). precheck·redis는 12를 넘는 값에서 시작했으므로 그 절대값은 정본으로 쓰지 않고, 12 미만에서 시작한 off와 redis 재시도, 8.01로 끝난 redis를 함께 기록
+- 앞 조건의 종료 값 = 다음 조건의 시작 값(k6 종료와 스택 정리 부하). precheck·redis는 12를 넘는 값에서 시작했으므로 그 절대값은 정본으로 쓰지 않고, 12 미만에서 시작한 off와 redis 재시도, 8.01로 끝난 redis를 함께 기록
 - 완료/s = k6 완료 iteration 수 / `testRunSeconds`
 
-| 팔 | 시작/끝 load1 | 완료/s | dropped | p95 ms | p99 ms | tx/요청 | 앱 CPU 평균/최대 | 주문 DB 평균/최대 | 위치 평균/최대 |
+| 조건 | 시작/끝 load1 | 완료/s | dropped | p95 ms | p99 ms | tx/요청 | 앱 CPU 평균/최대 | 주문 DB 평균/최대 | 위치 평균/최대 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | off | 7.12→16.44 | 212.8 | 87.4% | 16,762.7 | 18,668.9 | 5.770 | 160.6/241.7 | 81.0/121.5 | 76.5/99.6 |
 | precheck | 16.44→12.86 | 1,563.6 | 21.5% | 1,091.1 | 3,710.0 | 0.041 | 138.1/280.1 | 10.7/40.5 | 18.9/90.9 |
@@ -85,19 +85,19 @@
 - 오류: precheck·redis 앱 ERROR 0줄, Hikari timeout 0, nonterminal 0. off는 Hikari timeout 34, 앱 ERROR 113줄
 - 판정: 네 기준 모두 미달
   - redis: 완료 1,890.5/s(기준 1,900의 99.5%), dropped 5.4%, p95 408.0 ms, p99 1,325.6 ms
-  - 같은 팔 두 번(redis)의 완료 차이 193.1/s(10.2%), p95 차이 250.3 ms. 단일 window 판정 분산 큼
+  - 같은 조건 두 번(redis)의 완료 차이 193.1/s(10.2%), p95 차이 250.3 ms. 단일 window 판정 분산 큼
 
 ### 탐색 window (오염, 참고)
 
 - 실행 2026-12-02 14:37~14:52, 한 작업에서 3팔 연속
-  - 시작 load1 6.30, 대조군 직후 14.23, precheck 직후 17.90, 마지막 팔 직후 21.65
+  - 시작 load1 6.30, 대조군 직후 14.23, precheck 직후 17.90, 마지막 조건 직후 21.65
   - 다른 실험 스택 라벨 0건
 - 오염 근거
   - 같은 조건의 기존 대조군([EXP-141](EXP-141-hot-sku-bucket-split.md), 2026-12-01, load1 3.1~7.9)은 602.1/s인데 이번 대조군은 246.7/s(2.4배 악화)
-  - load1이 팔 사이에 3배 넘게 변해 팔 간 순서도 방향 근거 약화
+  - load1이 조건 사이에 3배 넘게 변해 조건 간 순서도 방향 근거 약화
 - 값은 원인 귀속 탐색에만 사용
 
-| 팔 | 완료/s | dropped | p95 ms | p99 ms | tx/요청 | 앱 CPU 평균/최대 | 주문 DB 평균/최대 | 위치 평균/최대 | Hikari timeout |
+| 조건 | 완료/s | dropped | p95 ms | p99 ms | tx/요청 | 앱 CPU 평균/최대 | 주문 DB 평균/최대 | 위치 평균/최대 | Hikari timeout |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | off | 246.7 | 84.1% | 18,918.1 | 20,219.1 | 5.848 | 173.4/244.3 | 94.9/134.1 | 75.1/113.7 | 25 |
 | precheck | 938.2 | 52.1% | 2,389.5 | 6,710.6 | 0.056 | 148.8/276.5 | 16.1/44.8 | 29.5/102.6 | 0 |
@@ -110,10 +110,10 @@
 - 이전 판 표의 괄호 값(318.3, 960.2, 1,502.8)은 완료 수를 60초 window으로 나눈 환산값
   - 분자·분모와 적용 이유를 문서에 적지 않았고 네 기준 판정에 쓰지 않아 삭제
 - dropped는 `dropped / (완료 + dropped)`. 하네스가 도착률을 못 지킨 건수이고, 서버 지연이 VU를 묶은 결과
-- 재고 불변식: 세 팔 모두 통과
+- 재고 불변식: 세 조건 모두 통과
   - `available=0`, `reserved=1,000`, `claimed=0`, capacityConserved true, notOversold true
   - 대조군은 응답 시점 201 997건 + 202 3건, 정착 뒤 RESERVED 1,000
-- 오류: precheck/redis 팔 앱 ERROR 0줄, Hikari timeout 0, nonterminal 0
+- 오류: precheck/redis 조건 앱 ERROR 0줄, Hikari timeout 0, nonterminal 0
   - 대조군은 Hikari timeout 25, 앱 ERROR 84줄
 - Redis gate: admitted 1,000, rejected 89,166, fail_open 0
 
@@ -134,7 +134,7 @@ Execution Time: 0.366 ms
 
 ### 대기 표본
 
-| 팔 | 위치 `Lock/transactionid` 최대 | 위치 미허가 잠금 최대 | 주문 `CPU` 표본 | 주문 `LWLock/WALWrite` 최대 |
+| 조건 | 위치 `Lock/transactionid` 최대 | 위치 미허가 잠금 최대 | 주문 `CPU` 표본 | 주문 `LWLock/WALWrite` 최대 |
 |---|---:|---:|---:|---:|
 | off | 18 | 19 | 4 | 5 |
 | precheck | 18 | 19 | 1 | 0 |
@@ -146,7 +146,7 @@ Execution Time: 0.366 ms
 ### 중복 실행 사고와 가드
 
 - 2026-12-02 15:44~16:05 시도는 같은 산출물 디렉터리를 쓰는 하네스 3개가 겹쳐 실행되어 무효
-  - 증상: 대조군 44.2/s, Hikari timeout 394, 앱 ERROR 1,517줄, 구간 load1 27, redis 팔 요약 부재
+  - 증상: 대조군 44.2/s, Hikari timeout 394, 앱 ERROR 1,517줄, 구간 load1 27, redis 조건 요약 부재
 - PR #959가 산출물 디렉터리 원자 잠금, 살아 있는 소유자 확인, 기존 `rate-*/summary.json` OUT 거부를 추가
 - 위 clean window = 그 가드 뒤 단독 실행 결과
 
@@ -155,10 +155,10 @@ Execution Time: 0.366 ms
 - 거절 비용의 실재
   - 주문측 tx/요청이 5.848 → 0.056(precheck) / 0.045(redis)로 100배 감소
   - 완료는 246.7 → 938.2 → 1,429.9/s로 5.8배 상승
-  - 재고 불변식은 세 팔 모두 통과. 거절 비용만 줄이고 초과 판매 0건
+  - 재고 불변식은 세 조건 모두 통과. 거절 비용만 줄이고 초과 판매 0건
 - 다음 한계는 앱
-  - redis 팔 앱 CPU 최대 298.9%로 3코어 한도에 닿았고, 같은 시각 주문 DB 평균 15.3%, 위치 평균 17.1%다
-  - precheck 팔도 앱 최대 276.5%, 주문 DB 16.1%다
+  - redis 조건 앱 CPU 최대 298.9%로 3코어 한도에 닿았고, 같은 시각 주문 DB 평균 15.3%, 위치 평균 17.1%다
+  - precheck 조건도 앱 최대 276.5%, 주문 DB 16.1%다
   - 두 DB가 유휴에 가까운데 완료가 1,900/s에 못 미친다 → 재고 행·주문 DB가 아니라 앱이 한계
 - 버킷과 위치 단일 writer 배치가 이 천장을 바꾸지 못하는 이유
   - 게이트가 거절 99%를 위치 호출 전 종료. 위치 도달은 120,000건 중 1,000건
@@ -175,13 +175,13 @@ Execution Time: 0.366 ms
 - 실제 노드: `P2`의 app 4 CPU와 불일치; 2,000/s / stock 1,000 / 5초 polling 부하 조건만 일치, 앱 코어는 3으로 축소
 - 실측 clean window: off 212.8/s, precheck 1,563.6/s, redis 1,890.5/s(재시도 1,697.4/s); 네 기준(≥1,900/s, dropped ≤1%, p95 ≤300 ms, p99 ≤1 s) 전부 미달
 - 산정: 거절 1건당 주문측 tx 5.848→0.041(precheck)/0.034(redis), 완료 212.8→1,890.5/s; 앱 CPU 최대 281.8%로 3코어 포화, 주문 DB 평균 8.2–12.5%
-- 신뢰도: 측정(팔당 n=1); 누락 가정: 반복 / 신뢰구간, load1 12 이상에서 시작한 팔의 절대값
+- 신뢰도: 측정(조건당 n=1); 누락 가정: 반복 / 신뢰구간, load1 12 이상에서 시작한 조건의 절대값
 - 상세: [capacity-claim-register#exp-145](../02-decisions/capacity-claim-register.md#5-문서별-등록)
 
 ## 한계
 
-- 팔당 n=1, 신뢰구간 미산출. 값은 탐색값이고 clean window 정본 미확보
-- 팔 사이 load1이 6.30 → 21.65 변동, 같은 조건 기존 대조군 대비 2.4배 악화. 절대값으로 "2,000/s 불가" 확정 배제
+- 조건당 n=1, 신뢰구간 미산출. 값은 탐색값이고 clean window 정본 미확보
+- 조건 사이 load1이 6.30 → 21.65 변동, 같은 조건 기존 대조군 대비 2.4배 악화. 절대값으로 "2,000/s 불가" 확정 배제
 - JFR 60초: 실행한 두 번 모두 유효 window 미확보
   - 한 번은 fail_open 1,750건으로 붕괴(211.2/s 수준), 한 번은 중복 실행 사고 구간
   - 그 붕괴 실행의 young GC 정지 87~411 ms 관측은 가설일 뿐 판정 근거 아님
@@ -195,7 +195,7 @@ Execution Time: 0.366 ms
 ## 판단
 
 - #803 조건에서 clean window 네 실행 모두 네 기준 미달. 게이트의 기본 적용 근거 없음, 옵트인 유지
-- 원인 귀속 유지: 재고 행이 아니라 앱 CPU. redis 팔 앱 CPU 최대 268.6~281.8%인 같은 시각 주문 DB 평균 8.2~12.5%, 위치 평균 8.1~11.5%
+- 원인 귀속 유지: 재고 행이 아니라 앱 CPU. redis 조건 앱 CPU 최대 268.6~281.8%인 같은 시각 주문 DB 평균 8.2~12.5%, 위치 평균 8.1~11.5%
 - 후속 후보
   - (가) 앱 인스턴스 증설에서 같은 2,000/s 측정: "단일 앱 한계"와 "수평 확장 후 한계" 분리
   - (나) 게이트 경로 CPU 프로파일(JFR/async-profiler)로 요청당 비용 귀속: 게이트 조회, JSON, 예외, 서블릿 중 어디인지
