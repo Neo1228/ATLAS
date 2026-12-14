@@ -25,7 +25,7 @@
 | 결제 결과 불명 | 완료·거절 미해당, 동일 attempt와 request ID 재대조, 두 번째 attempt 금지 | `PaymentState`, `PaymentServiceImpl`, `OrderServiceImpl`; BR-003/INV-004 |
 | 재고 hold | checkout 예약, capture 확정 시 claim, 불명확 시 유지, non-payment 후 반환 | `InventoryServiceImpl`, `CheckoutPaymentServiceImpl`, BR-002/BR-003/INV-004 |
 | 금액과 통화 | snapshot·checkout total 기준, 원장 KRW, USD FX 스냅샷 | `PurchaseOrder`, `OrderItem`, ADR-0011/ADR-0013/ADR-0024/ADR-0030 |
-| 환불 소유권 | Order는 자격·수량·검수, Payment는 환불 | `OrderRefundServiceImpl`, `PaymentRefundOperation`, ADR-0013/ADR-0026 |
+| 환불 소유권 | Order는 자격, 수량, 검수, Payment는 환불 | `OrderRefundServiceImpl`, `PaymentRefundOperation`, ADR-0013/ADR-0026 |
 | Settlement | capture/refund 회계 기록, operational status 대체 미해당 | `SettlementServiceImpl`, ADR-0011, D-066/D-068 |
 | Checkout expiry | Unsubmitted `RESERVED`만 sweep, submitted/pending/unknown은 TTL 해제 금지 | `OrderServiceImpl`, `CheckoutPaymentServiceImpl`, ADR-0010/ADR-0016 |
 | Webhook | 서명: sender authenticity만, event: ID·facts 대조, duplicate 1회 | `PayPalWebhookService`, `PaymentServiceImpl`; ADR-0026 |
