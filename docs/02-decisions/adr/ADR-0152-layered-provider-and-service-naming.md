@@ -36,10 +36,10 @@
 
 | 규칙 | 기준 |
 |---|---|
-| Controller | HTTP binding, validation, response mapping |
-| Application service | use-case orchestration, transaction boundary |
+| Controller | HTTP 바인딩·검증·응답 매핑 |
+| Application service | use-case 조율과 트랜잭션 경계 |
 | Provider | 외부 시스템 adapter |
-| Settlement service | payout·settlement invariant |
+| Settlement service | payout·settlement 불변식 |
 | Repository | SQL, row mapping |
 | Application service → provider | 금지 |
 | Provider → application service.impl | 금지 |

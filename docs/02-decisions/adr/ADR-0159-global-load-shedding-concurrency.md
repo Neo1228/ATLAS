@@ -65,7 +65,7 @@ return 1
 | key | `atlas:load-shedding:global:<priority>` |
 | member | UUID lease token |
 | score | `client now + lease` |
-| limit | priority global limit |
+| limit | 우선순위별 global 한도 |
 | key TTL | `lease × 2` |
 | release | `ZREM key token` |
 | expired cleanup | `ZREMRANGEBYSCORE -inf now` |
@@ -116,7 +116,7 @@ return 1
 | `atlas.http.load_shedding.global.failure` | result | fail_open, fail_closed |
 | `atlas.http.load_shedding.global` | priority | global budget |
 | `atlas.http.load_shedding.in_flight` | priority | local in-flight |
-| `atlas.http.load_shedding.limit` | priority | local adaptive limit |
+| `atlas.http.load_shedding.limit` | priority | local 적응형 한도 |
 
 - sellerId, buyerRef, requestId, token tag 미사용
 - global rejected가 critical 발생 시 `AtlasCriticalRequestShed`와 함께 확인
@@ -198,12 +198,12 @@ atlas:
 | gate A 2 permits, gate B 1 permit | limit 2에서 B 거절 |
 | A release 1 | B 재시도 admitted |
 | lease 100ms, 250ms sleep | 새 permit admitted |
-| Redis down, fail-open | local only admitted |
+| Redis down, fail-open | local 한도만 적용해 통과 |
 | Redis down, fail-closed | 503 |
 | LOW/NORMAL global | NOT_APPLICABLE |
-| filter global reject | local permit released |
-| fail-open token null | global release 미호출 |
-| two replicas same Redis | budget 공유 |
+| filter의 global 거절 | local permit 해제 |
+| fail-open 시 token이 null | global release 미호출 |
+| replica 2개가 같은 Redis 사용 | budget 공유 |
 
 ## 운영 체크리스트
 
@@ -214,7 +214,7 @@ atlas:
 | 3 | Redis ACL, TLS, timeout |
 | 4 | fail-open 정책과 alert |
 | 5 | local limit 합계 |
-| 6 | dashboard global reject/fail metric |
+| 6 | dashboard의 global 거절·실패 metric |
 | 7 | rollback flag |
 | 8 | key TTL과 lease duration |
 
@@ -226,7 +226,7 @@ atlas:
 | 2 | Redis 연결과 ACL 확인 |
 | 3 | replica 1에서 global enabled, canary |
 | 4 | replica 2에서 shared budget 확인 |
-| 5 | critical global reject alert |
+| 5 | critical 우선순위의 global 거절 alert |
 | 6 | fail-open과 fail-closed 비교 |
 | 7 | limit 조정 |
 
@@ -235,7 +235,7 @@ atlas:
 | class | 역할 |
 |---|---|
 | `GlobalConcurrencyGate` | 계약 |
-| `RedisGlobalConcurrencyGate` | Lua acquire, release |
+| `RedisGlobalConcurrencyGate` | Lua 스크립트로 acquire(점유)와 release(해제) |
 | `GlobalLoadSheddingProperties` | 설정, 검증 |
 | `GlobalLoadSheddingConfiguration` | RedisClient, gate bean |
 | `LoadSheddingFilter` | local + global 순서 |
@@ -245,11 +245,11 @@ atlas:
 
 | 날짜 | 결정 |
 |---|---|
-| 2026-12-08 | global gate opt-in, default false |
+| 2026-12-08 | global gate는 opt-in(기본값 false) |
 | 2026-12-08 | CRITICAL/HIGH only |
 | 2026-12-08 | sorted set lease with TTL |
 | 2026-12-08 | fail-open default |
-| 2026-12-08 | local + global two-stage |
+| 2026-12-08 | local과 global 2단계 적용 |
 
 ## 확인 질문
 
@@ -327,14 +327,14 @@ atlas:
 
 | 자료 | 사용 |
 |---|---|
-| ADR-0157 | local priority filter |
+| ADR-0157 | 우선순위별 local filter |
 | ADR-0066 | Redis admission gate |
 | ADR-0119 | Sentinel failover |
 | Redis sorted set | lease score |
 | AWS load shedding | early reject |
 | Netflix prioritized shedding | user priority |
 | Lettuce | Redis client |
-| Testcontainers | Redis integration test |
+| Testcontainers | Redis 통합 테스트 |
 
 ## Metric label
 
@@ -364,7 +364,7 @@ atlas:
 | test | 확인 |
 |---|---|
 | `RedisGlobalConcurrencyGateTest` | shared budget, release, TTL, fail-open, fail-closed |
-| `GlobalLoadSheddingPropertiesTest` | limit mapping, validation |
+| `GlobalLoadSheddingPropertiesTest` | limit 설정 매핑과 검증 |
 | `LoadSheddingFilterTest` | global reject, local release, 503 |
 | `ModuleBoundaryTest` | application filter·config 경계 |
 | `./gradlew check` | 전체 |
@@ -387,5 +387,5 @@ atlas:
 | multi-instance load test | replica 2, global limit sweep |
 | Redis Cluster | hash tag와 cross-slot 회피 |
 | fair queue | priority starvation 증거 |
-| global fairness | token per instance quota |
+| global fairness | instance별 token quota |
 | alert | fail_open 지속과 critical global reject |
