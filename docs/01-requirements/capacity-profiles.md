@@ -13,7 +13,7 @@
 | `P2` | read path 탐색 | 30 rps | 100k product | p95 < 300ms, drop < 1% | EXP-161 |
 | `P3` | read path cache off | 30 rps | 100k product | p95 < 300ms, drop < 1% | EXP-161 |
 | `H1` | hot SKU 단일 row | 1,000/s | 1 SKU, 1k stock | p95 < 300ms, drop < 1% | EXP-131 |
-| `H2` | hot SKU multi SKU | 1,000/s | 4 SKU | p95 < 300ms, drop < 1% | EXP-156 |
+| `H2` | hot SKU 재고 분산 | 2,000/s | SKU 1개(재고 1,000)와 SKU 10개(각 100) | 완료 ≥ 1,900/s, dropped ≤ 1%, p95 ≤ 300ms, p99 ≤ 1s | EXP-156 |
 | `G1` | 2 replica global gate | 12 critical VU | 2 app, 1 Redis | critical shed 0 | EXP-159 |
 | `K1` | Kafka pause | 100 event/s | 20s pause | lost 0, first-delivery 위반 0 | EXP-155 |
 | `F1` | 장애 주입 | 10 rps | 1 app, dependency fault | 불변식 위반 0 | EXP-070 |
@@ -55,7 +55,7 @@ request_rate = offered × Σ(step_ratio)
 
 - 사용자 행동이 아니라 재고 row 경쟁 실험. read 단계 혼합 0건
 - offered는 예약 요청 rate. 재고 수량과 성공 조건을 함께 기록
-- `H2`는 4 SKU를 같은 주문에 넣어 multi-row lock 범위 검토
+- `H2`는 총 재고 1,000을 SKU 10개로 나눠 재고 행 경합이 줄어드는지 검토. 같은 주문에 여러 SKU를 넣는 multi-row lock 조건은 측정 0건
 
 ### G1 global gate
 
@@ -210,10 +210,10 @@ python3 load-tests/capacity-model.py \
 
 | 출력 | 값 | 해석 |
 |---|---:|---|
-| `little_concurrency` | 330.401 | 24 VU 상한 초과 |
+| `little_concurrency` | 330.417 | 24 VU 상한 초과 |
 | `miss_rps` | 4.77 | cache miss DB read |
 | `db_qps` | 4.77 | cache off 30/s 대비 6.3배 감소 |
-| `redis_ops_per_s` | 97.55 | version + hit/miss 경로 |
+| `redis_ops_per_s` | 99.54 | version + hit/miss 경로 |
 | `required_pool` | null | DB hold time 미입력 |
 
 - `required_pool`을 채우려면 miss의 DB connection hold time을 따로 측정
