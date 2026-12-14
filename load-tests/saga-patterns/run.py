@@ -7,8 +7,12 @@
   run.py summary                    results 폴더의 JSON을 Markdown 표로 집계
   run.py down                       컨테이너와 볼륨 삭제
 
-결과와 run 산출물은 저장소 밖(~/.cache/atlas-saga-patterns)에 둔다. 비밀은 없다(합성 데이터, 로컬 전용).
+결과와 run 산출물은 저장소 밖($ATLAS_LOCAL/cache/saga-patterns)에 둔다. 비밀은 없다(합성 데이터, 로컬 전용).
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../lib'))
+import atlas_local  # noqa: E402
 import argparse
 import collections
 import json
@@ -22,7 +26,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CACHE = os.path.expanduser(os.environ.get('SAGA_CACHE', '~/.cache/atlas-saga-patterns'))
+CACHE = os.environ.get('SAGA_CACHE') or atlas_local.path('cache', 'saga-patterns')
 OUT_DIR = os.path.join(CACHE, 'out')
 RESULTS = os.path.expanduser(os.environ.get('SAGA_RESULTS', os.path.join(CACHE, 'results')))
 PROJECT = 'atlas-saga'

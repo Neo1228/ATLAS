@@ -14,6 +14,10 @@ Migrated copy of the EXP-118 H1e harness. ATLAS_REPO is the repository root; app
 expected next to this file (they are not part of this migration). ATLAS_MIA_OUT is the experiment artifact
 root; this script reads <ATLAS_MIA_OUT>/pids/app1.pid. Not executed in this PR.
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../../lib'))
+import atlas_local  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -36,7 +40,7 @@ ap.add_argument("--label", default="")
 a = ap.parse_args()
 REPO = os.environ.get("ATLAS_REPO") or os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 H = os.path.join(REPO, "load-tests", "multi-instance", "auth")
-OUT = os.environ.get("ATLAS_MIA_OUT") or os.path.join(os.path.expanduser("~"), ".cache", "atlas-mia")
+OUT = os.environ.get("ATLAS_MIA_OUT") or atlas_local.path("out", "mia")
 BASE = "http://127.0.0.1:18101"
 PASSWORD = "long-enough-password-123"
 PENV = [l.strip() for l in open(H + "/paypal.env") if l.strip() and not l.startswith("#")]

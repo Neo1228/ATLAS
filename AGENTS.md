@@ -51,6 +51,7 @@ ATLAS는 **PayPal AI Hackathon** 참가용 이커머스 플랫폼. 상품 탐색
 | `config/checkstyle/checkstyle.xml` | Java Checkstyle 규칙 |
 | `compose.yaml`, `observability/` | PostgreSQL, 실험 관측 환경 |
 | `load-tests/` | 시나리오별 k6 스크립트 |
+| `.local/` | 로컬 산출물 단일 루트(git 제외): `wt/`(worktree), `out/`(측정 원자료), `cache/`(캡처·에셋 캐시), `tmp/`. 경로 정의는 `load-tests/lib/atlas-local.sh`와 `atlas_local.py`, `ATLAS_LOCAL`로 재정의 |
 | `docs/00-governance/`, `docs/01-requirements/`, `docs/02-decisions/`, `docs/03-experiments/` | 결정, 요구사항, ADR, 검증 근거의 정본 |
 | `docs/operations-guide.md` | README에서 옮긴 기능별 API 동작과 운영 절차 |
 | `.github/` | Issue/PR 템플릿과 CI workflow |

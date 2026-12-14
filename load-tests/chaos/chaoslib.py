@@ -2,10 +2,14 @@
 """Shared helpers for the chaos harness: state, HTTP, psql and account seeding.
 
 The harness runs from a checkout but writes every secret, log and result under
-$CHAOS_WORK (default ~/.cache/atlas-chaos). Only this file, the runners and the
+$CHAOS_WORK (default $ATLAS_LOCAL/cache/chaos). Only this file, the runners and the
 k6 scenario are tracked.
 """
 
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../lib'))
+import atlas_local  # noqa: E402
 import json
 import os
 import re
@@ -26,9 +30,7 @@ DOCKER_HOST = os.environ.get("DOCKER_HOST") or "unix://" + os.path.expanduser(
 
 
 def load_state(path=None):
-    path = path or os.environ.get("CHAOS_STATE") or os.path.expanduser(
-        "~/.cache/atlas-chaos/state.env"
-    )
+    path = path or os.environ.get("CHAOS_STATE") or atlas_local.path("cache", "chaos", "state.env")
     state = {}
     with open(path, encoding="utf-8") as handle:
         for line in handle:

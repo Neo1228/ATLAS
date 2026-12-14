@@ -10,11 +10,12 @@
 # 스택은 stack.sh 로 미리 띄운다(README 주석: compose.c.yaml). EV_COMPOSE_FILES, EV_PROFILES 는 띄운 때와 같게 둔다.
 # 원자료(lag csv, load json, report json)는 저장소 밖 $ATLAS_EVIDENCE_CACHE/out/<tag>/results 에 둔다.
 # 스택은 `bash load-tests/event-platform/run-gate.sh pre <tag>` 통과 뒤에 띄우고, 시드 후 `bash c-notification-consumer/warm-window.sh` 를 윈도로 하는 `run-gate.sh warmup c1 8 -- ...` 로 부하 워밍업을 한다(#1255 교정).
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/atlas-local.sh"
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 tag="${1:?tag}"; name="${2:?name}"; shift 2
 H="python3 load-tests/event-platform/c-notification-consumer/harness.py $tag"
-cache="${ATLAS_EVIDENCE_CACHE:-$HOME/.cache/atlas-evidence}/out/$tag/results"
+cache="${ATLAS_EVIDENCE_CACHE:-$ATLAS_LOCAL/cache/evidence}/out/$tag/results"
 mkdir -p "$cache"
 run="$name-$(date +%H%M%S)"
 dc() { bash load-tests/evidence/stack.sh compose "$tag" "$@"; }

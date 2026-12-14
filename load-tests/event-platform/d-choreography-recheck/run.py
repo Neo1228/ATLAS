@@ -14,9 +14,13 @@
       sat(포화 처리율 μ 측정: 800/s x 8 s 를 한꺼번에 밀어 넣고 drain), rho(Poisson 도착, 도착률 λ = --rho x 앞서 잰 μ, 60 s),
       abs(Poisson 도착, 모든 패턴 같은 절대 도착률 --abs-rate, 60 s) (#1259)
 
-결과와 run 산출물은 저장소 밖(~/.cache/atlas-ev-d192)에 둔다. 서비스 컨테이너는 saga-patterns/saga.py 를 그대로 쓰며
+결과와 run 산출물은 저장소 밖($ATLAS_LOCAL/cache/d192)에 둔다. 서비스 컨테이너는 saga-patterns/saga.py 를 그대로 쓰며
 (EXP-183 하네스, JVM 아님) 컨테이너 PID 1(entry.py)이 run 폴더의 env.json 에 맞춰 role 을 띄운다.
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../../lib'))
+import atlas_local  # noqa: E402
 import argparse
 import collections
 import importlib.util
@@ -32,7 +36,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOAD_TESTS = os.path.abspath(os.path.join(HERE, '..', '..'))
-CACHE = os.path.expanduser(os.environ.get('EV_D_CACHE', '~/.cache/atlas-ev-d192'))
+CACHE = os.environ.get('EV_D_CACHE') or atlas_local.path('cache', 'd192')
 OUT_DIR = os.path.join(CACHE, 'out')
 CONF_DIR = os.path.join(CACHE, 'conf')
 RESULTS = os.path.join(CACHE, os.environ.get('EV_D_RESULTS', 'results'))

@@ -13,13 +13,14 @@
 # Host processes are used because PayPalProperties only accepts a loopback base
 # URL. Secrets are generated per invocation into $CHAOS_WORK/state.env (mode 600)
 # and never written into the repository.
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 echo "RETIRED: PayPal stub removed; rerun against the real PayPal sandbox with PAYPAL_BASE_URL. See load-tests/REAL_PROVIDER.md." >&2
 exit 2
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=${ATLAS_REPO:-$(cd "$HERE/../.." && pwd)}
-WORK=${CHAOS_WORK:-$HOME/.cache/atlas-chaos}
+WORK=${CHAOS_WORK:-$ATLAS_LOCAL/cache/chaos}
 PROJECT=${CHAOS_PROJECT:-atlas-chaos}
 export CHAOS_TAG=${CHAOS_TAG:-$PROJECT}
 STATE="$WORK/state.env"

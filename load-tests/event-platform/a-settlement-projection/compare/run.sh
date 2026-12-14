@@ -13,6 +13,7 @@
 # 호스트 load1 은 기록만 한다. 잠금 tag 가 다르면 LOCK_TAG 를 지정한다(기본 eva-cmp).
 # knobs: JOURNALS(기본 500000 = 항목 200만), TAIL(마감 뒤 꼬리 항목 수, 기본 120000 = 5분 x 400건/s),
 #        ROUNDS(3), RUN_SECONDS(40), WARMUP(10), WRITE_RATE(100), READ_RATE(50)
+source "$(dirname "${BASH_SOURCE[0]}")/../../../lib/atlas-local.sh"
 set -euo pipefail
 export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}
 MODE=${1:-all}
@@ -20,7 +21,7 @@ REPO=${REPO:-$(git rev-parse --show-toplevel)}
 HERE=$REPO/load-tests/event-platform/a-settlement-projection/compare
 MIG=$REPO/atlas-application/src/main/resources/db/migration
 CONTAINER=${CONTAINER:-atlas-eva-cmp}
-OUT=${OUT:-$HOME/atlas-eva-out/cmp}
+OUT=${OUT:-$ATLAS_LOCAL/out/eva/cmp}
 JOURNALS=${JOURNALS:-500000}
 TAIL=${TAIL:-120000}
 ROUNDS=${ROUNDS:-3}

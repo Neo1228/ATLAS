@@ -9,12 +9,14 @@
 #       FLOWS="flow.mjs flow-return.mjs"(같은 스택에서 순서대로 실행할 시나리오, 기본 flow.mjs).
 #       CRASH_FLOW=1: crash-flow.mjs(EXP-186) 전용 구성. Toxiproxy 를 띄워 PayPal capture 호출과 location A 호출을 proxy 로 보내고,
 #       응답을 붙잡은 채 앱 JVM 을 kill -9 한 뒤 재기동한다. 이 모드는 FLOWS 를 crash-flow.mjs 로 고정한다.
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
 harness="$root/load-tests/split-location-e2e"
 real="$root/load-tests/paypal-real-fault"
-private=$(mktemp -d "${TMPDIR:-/tmp}/atlas-split-e2e.XXXXXXXX")
+mkdir -p "$ATLAS_LOCAL/tmp"
+private=$(mktemp -d "$ATLAS_LOCAL/tmp/split-e2e.XXXXXXXX")
 chmod 700 "$private"
 project="atlas-split-e2e-$$-$RANDOM"
 export ATLAS_EXP_TAG=${ATLAS_EXP_TAG:-split-location-e2e}
@@ -177,7 +179,7 @@ export APP_EXTRA_ENV="ATLAS_ORDER_INVENTORY_RESERVATION_API_TOKEN=$reservation_a
 export APP_EXTRA_ARGS="$extra_args"
 export JAEGER_PORT=${JAEGER_PORT:-19686} JAEGER_OTLP_PORT=${JAEGER_OTLP_PORT:-19318} LOKI_PORT=${LOKI_PORT:-19100}
 if [[ $obs_extra == 1 ]]; then
-    otel_jar=${ATLAS_OTEL_AGENT:-$HOME/.cache/atlas-evidence/agents/opentelemetry-javaagent-2.34.0.jar}
+    otel_jar=${ATLAS_OTEL_AGENT:-$ATLAS_LOCAL/cache/evidence/agents/opentelemetry-javaagent-2.34.0.jar}
     [[ -f $otel_jar ]] || fail "OpenTelemetry agent 가 없다: $otel_jar (load-tests/evidence/stack.sh 가 내려받는다)"
     # 트레이스만 보낸다. 지표는 Micrometer/Prometheus 그대로. kill -9 로 죽는 앱이라 span 을 0.5초마다 내보낸다.
     export APP_EXTRA_JAVA_OPTS="-javaagent:$otel_jar -Dotel.service.name=atlas-application -Dotel.exporter.otlp.endpoint=http://127.0.0.1:$JAEGER_OTLP_PORT -Dotel.exporter.otlp.protocol=http/protobuf -Dotel.metrics.exporter=none -Dotel.logs.exporter=none -Dotel.bsp.schedule.delay=500 -Dotel.instrumentation.methods.include=com.atlas.application.service.LocationRestockWorker[poll];com.atlas.application.service.PaymentRecoveryWorker[poll]"
@@ -216,7 +218,7 @@ curl --noproxy '*' -fsS "$BASE_URL/actuator/health" >/dev/null || fail 'ATLAS �
 export PG_CONTAINER="$app_pg" LOCATION_PG_A_CONTAINER="$pg_a" LOCATION_PG_B_CONTAINER="$pg_b"
 export LOCATION_A_ID="$location_a" LOCATION_B_ID="$location_b"
 export LOCATION_A_URL="http://127.0.0.1:$INVENTORY_LOCATION_A_PORT" LOCATION_B_URL="http://127.0.0.1:$INVENTORY_LOCATION_B_PORT"
-export RESULTS_DIR=${RESULTS_DIR:-${TMPDIR:-/tmp}/atlas-split-e2e-results/$(date +%Y%m%d-%H%M%S)}
+export RESULTS_DIR=${RESULTS_DIR:-$ATLAS_LOCAL/out/split-e2e/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$RESULTS_DIR"
 export REAL_SANDBOX_OPT_IN=YES
 if [[ ${EVIDENCE:-} == 1 ]]; then

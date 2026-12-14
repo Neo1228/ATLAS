@@ -170,7 +170,7 @@
 - 한계: 호스트 load1을 기준에서 제외하므로 호스트 쪽 프로세스(다른 에이전트의 gradle 빌드, Testcontainers)와 aiops 컨테이너 부하는 게이트의 관측 밖, 원인은 guard의 `aiops-*` foreign 제외와 컨테이너 밖 프로세스 비관측
 - 사례: EXP-190 보충 창의 VM load1 4.9~6.6 대 호스트 load1 10.99~16.34
 - 대응: gate 기록의 `host_load1`로 사후 확인, 호스트 load1이 높은 채 CLEAN인 run은 결과 표에서 별도 표기
-- 기록: `~/.cache/atlas-evidence/gate/gate.tsv`(저장소 밖), `measure-lock.sh` 수정 0건
+- 기록: `$ATLAS_LOCAL/cache/evidence/gate/gate.tsv`(저장소 밖), `measure-lock.sh` 수정 0건
 - 이전 결과: 삭제 0건, 옛 규칙의 run은 각 EXP의 "측정 환경 교정(규칙 밖 판단)" 표에서 폐기 또는 재실행 대상으로 분류
 
 ## 측정 방법의 한계와 근거
@@ -265,16 +265,16 @@ kill $HB; <스택 down 또는 정지>; bash $M release $TAG
 - 판정 값에 붙이는 표기: 각 run의 `THROTTLED` 여부, 창의 A/A 노이즈 하한(`gate.tsv`의 `warmup` 행), 호스트 load1(기록만)
 - DIRTY 또는 DISCARD 출력: 그 run 폐기, 같은 셀 재시도(최대 3회), 계속 실패하면 실행 0건으로 기록
 - 앱 이미지: 창 전에 한 번 `bash load-tests/evidence/stack.sh image <commit>`(빌드 시간은 창 소요에 불포함), `<commit>`은 이 브랜치의 HEAD
-- 원자료는 저장소 밖: A `~/atlas-eva-out/e2e-1255env`, B `~/atlas-evb-out/b12`, C `~/atlas-c1-out/<창>`, D `~/.cache/atlas-ev-d192/results-1255-env`
+- 원자료는 저장소 밖: A `$ATLAS_LOCAL/out/eva/e2e-1255env`, B `$ATLAS_LOCAL/out/evb/b12`, C `$ATLAS_LOCAL/out/c1/<창>`, D `$ATLAS_LOCAL/cache/d192/results-1255-env`
 - 캡처 도구: `bash load-tests/evidence/render-panel.sh <uid> <panelId> <from_ms> <to_ms> $PNG/<이름>.png`(Kafka UI는 `capture-url.sh`)
-- 캡처 위치: `PNG=~/.cache/atlas-evidence/png/1255-env`(저장소 밖)
+- 캡처 위치: `PNG=$ATLAS_LOCAL/cache/evidence/png/1255-env`(저장소 밖)
 - 캡처 검증: 창 끝에 `python3 .omp/scripts/evidence-check.py --files $PNG/<창>-*.png`와 `read`로 직접 열어 확인한 뒤 `publish.sh`
 - Kafka UI는 창 끝에서만 기동: `bash load-tests/evidence/stack.sh compose <tag> --profile kafka-ui up -d kafka-ui`(D는 `up --evidence`)
 
 ### A-1: H1, H2 steady(EXP-189)
 
 ```bash
-export TAG=eva LOCK_TAG=eva COMMIT=<sha> OUT=$HOME/atlas-eva-out/e2e-1255env
+export TAG=eva LOCK_TAG=eva COMMIT=<sha> OUT=$ATLAS_LOCAL/out/eva/e2e-1255env
 E="bash load-tests/event-platform/a-settlement-projection/e2e.sh"
 $E up && $E seed && $E enable
 $E warmup                                                # 부하 윈도(쓰기 100건/s + 조회 50건/s 15초) 반복, 첫 윈도 폐기, 3 윈도 안정까지. 이전 "가동 직후 run"을 대체
@@ -292,7 +292,7 @@ $E down
 ### A-2: H4b 쓰기 쌍 6개와 A/A(EXP-189)
 
 ```bash
-export LOCK_TAG=eva-cmp OUT=$HOME/atlas-eva-out/cmp-1255env JOURNALS=500000
+export LOCK_TAG=eva-cmp OUT=$ATLAS_LOCAL/out/eva/cmp-1255env JOURNALS=500000
 RUN="bash load-tests/event-platform/a-settlement-projection/compare/run.sh"
 $RUN up                                                  # 안에 run-gate pre. 컨테이너 라벨 eva-cmp
 CELLS="a0:W" ROUNDS=2 $RUN cells                         # A/A: 같은 암 2회(a0_W_r1, a0_W_r2). 노이즈 하한 = |p50 차|/평균
@@ -309,7 +309,7 @@ $RUN summary; $RUN down
 
 ```bash
 source load-tests/event-platform/b-catalog-read-model/env.sh evb
-export EVB_COMMIT=<sha> EVB_OUT=$HOME/atlas-evb-out/b12
+export EVB_COMMIT=<sha> EVB_OUT=$ATLAS_LOCAL/out/evb/b12
 B=load-tests/event-platform/b-catalog-read-model
 source $B/run-lib.sh; source $B/rerun-lib.sh
 stack_up && bash $B/import-dashboard.sh                  # stack_up 안에 run-gate pre
@@ -329,7 +329,7 @@ stack_stop                                               # 볼륨과 데이터 �
 
 ```bash
 source load-tests/event-platform/b-catalog-read-model/env.sh evb
-export EVB_COMMIT=<sha> EVB_OUT=$HOME/atlas-evb-out/b12     # B-1과 같은 디렉터리(hotset.json 재사용)
+export EVB_COMMIT=<sha> EVB_OUT=$ATLAS_LOCAL/out/evb/b12     # B-1과 같은 디렉터리(hotset.json 재사용)
 B=load-tests/event-platform/b-catalog-read-model
 source $B/run-lib.sh; source $B/rerun-lib.sh
 stack_resume                                             # run-gate pre, 정지한 기본 컨테이너 재기동, 응용 부하 워밍업. 재적재 생략
@@ -386,7 +386,7 @@ C=load-tests/event-platform/c-notification-consumer; S="bash load-tests/evidence
 bash load-tests/event-platform/run-gate.sh pre c1 && $S up c1 <commit>
 python3 $C/harness.py c1 seed 50000
 bash load-tests/event-platform/run-gate.sh warmup c1 8 -- bash $C/warm-window.sh c1     # 부하 윈도(알림 40건/s + 감사 40건/s 15초), 첫 윈도 폐기
-OUT=$HOME/atlas-c1-out/c1; mkdir -p $OUT
+OUT=$ATLAS_LOCAL/out/c1/c1; mkdir -p $OUT
 bash $C/scenario.sh c1 saturate | tee -a $OUT/results.jsonl     # 3대 x thread 4 = 12 thread. μ = 3,000건 / (주입 5초 + drain 초)
 #   λ = 0.5 x μ 알림(정수 내림), 감사 100건/s 로 PEAK_* 를 정한다(예: μ 140 이면 PEAK_NOTIF=70)
 export PEAK_NOTIF=<0.5 x μ> PEAK_AUDIT=100 PEAK_SECS=60
@@ -410,7 +410,7 @@ $S down c1
 
 ```bash
 # 기동, seed, 부하 워밍업은 C-1과 같음(EV_CONSUMER_CONCURRENCY=4, PEAK_* 는 C-1에서 정한 값 재사용)
-OUT=$HOME/atlas-c1-out/c2; mkdir -p $OUT
+OUT=$ATLAS_LOCAL/out/c1/c2; mkdir -p $OUT
 bash $C/scenario.sh c1 burst | tee -a $OUT/results.jsonl                                    # 종료코드 3 = 게이트 폐기, 다시 실행(burst 는 의도된 과부하 ρ > 1)
 bash $C/scenario.sh c1 rebalance | tee -a $OUT/results.jsonl                                 # rebalance 누적 n=3
 $S compose c1 --profile kafka-ui up -d kafka-ui                                              # burst GUI 캡처는 이 시점

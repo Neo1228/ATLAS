@@ -36,14 +36,14 @@ load-tests/chaos/run.sh matrix db-stop,redis-stop
 ```
 
 - `run.sh`: 준비·빌드 뒤 호스트 측정 잠금(`measure-lock.sh acquire chaos-954 40`) 획득, 종료 시 해제
-- 결과 경로: `~/.cache/atlas-chaos/results/<timestamp>-<mode>/`
+- 결과 경로: `$ATLAS_LOCAL/cache/chaos/results/<timestamp>-<mode>/`
   - `report.md`: 집계 표와 판정
   - `report.json`: 시나리오별 원자료
   - `<scenario>/summary.json`: k6 요약
   - `<scenario>/probe/timeline.jsonl`: canary 체크아웃 3초 간격 시계열
   - `<scenario>/scenario.json`: 해당 시나리오의 audit, SLO, Prometheus 값
 - `KEEP_STACK=1`: 종료 시 스택 보존. 디버깅 뒤 `stack.sh down`으로 정리
-- 비밀: 실행마다 생성해 `~/.cache/atlas-chaos/state.env`(0600)에만 저장, 저장소 미포함
+- 비밀: 실행마다 생성해 `$ATLAS_LOCAL/cache/chaos/state.env`(0600)에만 저장, 저장소 미포함
 
 ## 장애 matrix
 

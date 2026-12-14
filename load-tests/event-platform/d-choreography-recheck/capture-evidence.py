@@ -6,6 +6,10 @@
 
 Grafana 시계열 패널의 시간 창은 쿼리의 첫·마지막 표본에 맞춘 절대 epoch(2026-01-01T00:01:00Z 기준 t=0).
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../../lib'))
+import atlas_local  # noqa: E402
 import argparse
 import hashlib
 import os
@@ -23,12 +27,12 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
     g = sub.add_parser('grafana')
-    g.add_argument('--out', default=os.path.expanduser('~/.cache/atlas-ev-d192/evidence'))
+    g.add_argument('--out', default=atlas_local.path('cache', 'd192', 'evidence'))
     g.add_argument('--only', default='')
     u = sub.add_parser('url')
     u.add_argument('url')
     u.add_argument('name')
-    u.add_argument('--out', default=os.path.expanduser('~/.cache/atlas-ev-d192/evidence'))
+    u.add_argument('--out', default=atlas_local.path('cache', 'd192', 'evidence'))
     u.add_argument('--size', default='1600x1000')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)

@@ -2,11 +2,12 @@
 # EXP-190(#1259) 창 B-3 보충(두 번째 잠금): window-b3.sh c 가 후보 C 에서 연속 run 을 채우지 못했다(부하 워밍업 UNSTABLE 5회로 시도 한도 소진, C 2 run).
 # 같은 데이터 볼륨의 스택을 다시 올려(stack_down 이 도중에 중단돼 볼륨은 남음) C run 3개(v-C-3~5)를 보충하고 후보 C 를 내린 뒤 Grafana 캡처,
 # 정합 검사, 요약을 하고 스택을 삭제한다.
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/atlas-local.sh"
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ROOT="$(cd "$HERE/../../.." && pwd)"; cd "$ROOT" || exit 1
 unset ATLAS_APP_IMAGE EV_TAG
 TAG=evb; M=".omp/scripts/measure-lock.sh"
-export EVB_OUT="${EVB_OUT:-$HOME/atlas-evb-out/b13}" EVB_COMMIT="${EVB_COMMIT:?}"
+export EVB_OUT="${EVB_OUT:-$ATLAS_LOCAL/out/evb/b13}" EVB_COMMIT="${EVB_COMMIT:?}"
 source "$HERE/env.sh" "$TAG"; source "$HERE/run-lib.sh"; source "$HERE/rerun-lib.sh"; source "$HERE/variants-lib.sh"
 LOG="$EVB_OUT/window.log"
 step() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
@@ -16,7 +17,7 @@ bash "$M" acquire "$TAG" "${EVB_LOCK_MIN:-50}" || { echo "FAIL acquire"; exit 3;
 finish() { kill "$HB" 2>/dev/null; step "release"; bash "$M" release "$TAG" | tee -a "$LOG"; }
 trap finish EXIT
 step "TOPUP start (lock acquired)"
-PNG="${PNG:-$HOME/.cache/atlas-evidence/png/1259-b}"; mkdir -p "$PNG"
+PNG="${PNG:-$ATLAS_LOCAL/cache/evidence/png/1259-b}"; mkdir -p "$PNG"
 
 bash load-tests/event-platform/run-gate.sh pre "$TAG" || { step "FAIL baseline"; exit 4; }
 EVB_SC up -d --no-build postgres mailpit kafka-1 kafka-2 kafka-3 kafka-init prometheus grafana grafana-image-renderer node-exporter postgres-exporter kafka-exporter cadvisor > /dev/null 2>&1 || step "FAIL resume infra"

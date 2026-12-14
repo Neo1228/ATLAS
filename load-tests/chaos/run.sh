@@ -11,11 +11,12 @@
 #
 # Requirements: JDK 25 (JDK25_HOME or a 25 JAVA_HOME), Docker
 # (Colima), k6, python3.
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=${ATLAS_REPO:-$(cd "$HERE/../.." && pwd)}
-WORK=${CHAOS_WORK:-$HOME/.cache/atlas-chaos}
+WORK=${CHAOS_WORK:-$ATLAS_LOCAL/cache/chaos}
 LOCK=${CHAOS_LOCK:-$ROOT/.omp/scripts/measure-lock.sh}
 TAG=${CHAOS_LOCK_TAG:-chaos-954}
 MODE=${1:-baseline}

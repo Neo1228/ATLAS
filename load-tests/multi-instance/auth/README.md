@@ -28,7 +28,7 @@ EXP-118의 2-JVM 계수에 쓴 구동 스크립트의 저장소 이관본. **원
 | `MIA_DB_NAME` | 선택. PostgreSQL 데이터베이스 이름(기본 `atlas`) |
 | `DOCKER_HOST` | 선택. 미지정·`~/.colima/default/docker.sock` 존재 시 해당 소켓 사용 |
 
-`ATLAS_MIA_OUT` 미지정 시 `~/.cache/atlas-mia` 사용. `ATLAS_REPO` 미지정 시 이 파일 기준 세 단계 위를
+`ATLAS_MIA_OUT` 미지정 시 `$ATLAS_LOCAL/out/mia` 사용. `ATLAS_REPO` 미지정 시 이 파일 기준 세 단계 위를
 저장소 루트로 간주
 
 ## 실행 명령
@@ -38,7 +38,7 @@ EXP-118의 2-JVM 계수에 쓴 구동 스크립트의 저장소 이관본. **원
 
 ```bash
 export ATLAS_REPO=$(git rev-parse --show-toplevel)
-export ATLAS_MIA_OUT=${ATLAS_MIA_OUT:-$HOME/atlas-mia}
+export ATLAS_MIA_OUT=${ATLAS_MIA_OUT:-$ATLAS_LOCAL/out/mia}
 mkdir -p "$ATLAS_MIA_OUT/out" "$ATLAS_MIA_OUT/pids"
 
 # 라운드로빈 프록시 18100 -> 앱 18101·18102·18103, PayPal stub 18190

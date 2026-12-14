@@ -16,13 +16,14 @@
 #      EV_JAVA_OPTS_EXTRA more JVM flags for the app (e.g. -XX:StartFlightRecording=filename=/ev-out/app.jfr);
 #      EV_COMPOSE_FILES extra overlays, ':'-separated, applied last (scenario-specific wiring);
 #      ENV_FILE optional --env-file (e.g. .env.local; never printed). Use the same env for every subcommand.
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 ev_need docker git curl
 
 OTEL_AGENT_VERSION=2.34.0
 OTEL_AGENT_SHA256=da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac8509555d
-cache="${ATLAS_EVIDENCE_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/atlas-evidence}"
+cache="${ATLAS_EVIDENCE_CACHE:-$ATLAS_LOCAL/cache/evidence}"
 export EV_AGENT_DIR="$cache/agents"
 mkdir -p "$EV_AGENT_DIR"
 # Methods traced as internal spans when "trace" is on (SMTP send, LLM call, assistant tool call); classes that do

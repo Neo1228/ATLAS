@@ -19,9 +19,10 @@
 #   PHASES (3) broker pauses each trial takes, BATCH (500) relay batch, REPLICAS (2),
 #   RATE (20) workflows/s, LOAD_SECONDS (50), PAUSE_AFTER_S (10), PAUSE_S (20), DRAIN_S (90),
 #   PORT (19093), FIX_COMMIT (d6b4d4ed, the #660 fix whose parent is the before arm),
-#   WORK ($HOME/atlas-ev/exp143/build) extracted classes, OUT ($HOME/atlas-ev/exp143/<arm>-<round>).
+#   WORK ($ATLAS_LOCAL/out/exp143/build) extracted classes, OUT ($ATLAS_LOCAL/out/exp143/<arm>-<round>).
 # The broker container is named atlasexp-real143 and labelled atlasexp=real143; it is removed on exit.
 # DOCKER_HOST must point at the Docker socket (Colima does not set it for you).
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/atlas-local.sh"
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -48,8 +49,8 @@ drain="${DRAIN_S:-90}"
 port="${PORT:-19093}"
 container="atlasexp-real143"
 fix_commit="${FIX_COMMIT:-d6b4d4ed}"
-work="${WORK:-$HOME/atlas-ev/exp143/build}"
-out="${OUT:-$HOME/atlas-ev/exp143/$arm-$round}"
+work="${WORK:-$ATLAS_LOCAL/out/exp143/build}"
+out="${OUT:-$ATLAS_LOCAL/out/exp143/$arm-$round}"
 java_bin="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 javac_bin="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
 

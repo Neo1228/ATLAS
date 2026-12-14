@@ -16,6 +16,7 @@
 #   window-1259.sh relaykill          peak 부하 중 relay 를 가진 앱 JVM 하나를 kill -9
 # 잠금 acquire, release 와 25분 heartbeat 는 README 공통 절차대로 호출하는 쪽이 한다(이 스크립트는 run 마다 heartbeat 를 한 번 보낸다).
 # 결과 JSON 은 $OUT/results.jsonl, 폐기 run 은 $OUT/discarded.jsonl, 단계 시각은 $OUT/marks.tsv 에 쌓인다(모두 저장소 밖).
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/atlas-local.sh"
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 TAG=c1
@@ -24,7 +25,7 @@ S="bash load-tests/evidence/stack.sh"
 M=.omp/scripts/measure-lock.sh
 COMMIT="$(git rev-parse f755af03d970)"
 export ATLAS_APP_IMAGE="atlas-application:ev-f755af03d970"
-OUT="${OUT:-$HOME/atlas-c1-out/1259}"; mkdir -p "$OUT"
+OUT="${OUT:-$ATLAS_LOCAL/out/c1/1259}"; mkdir -p "$OUT"
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}"
 export EV_COMPOSE_FILES="$PWD/load-tests/event-platform/compose.kafka.yaml:$PWD/$C/compose.c.yaml"
 # K-DB 변형(창 2): KDB=1 이면 consumer 전용 PostgreSQL(postgres-c) 오버레이를 붙인다. 같은 DB 통제군은 EV_CONSUMER_DB_HOST=postgres(기본), K-DB 는 postgres-c 와 EV_INBOX_SERVICE=postgres-c 를 호출 쪽에서 export 한다.

@@ -39,6 +39,7 @@
 # `docker compose -p $project ... down -v --remove-orphans`. No raw data is written outside OUT.
 # No password is printed; DB_PASSWORD is generated per run and passed by env.
 
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 set -Eeuo pipefail
 
 workdir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -57,7 +58,7 @@ project="atlas-kafka-crash-$run_id"
 tag="kafka-crash-$run_id"
 topic="atlas.kafka-crash.$run_id"
 out=${OUT:-"$repo_root/.local/kafka-crash/$run_id"}
-stage="$HOME/.cache/atlas-kafka-crash/$run_id"
+stage="$ATLAS_LOCAL/cache/kafka-crash/$run_id"
 stage_out="$stage/out"
 lib="$stage/lib"
 classes="$stage/classes"

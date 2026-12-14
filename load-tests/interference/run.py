@@ -9,8 +9,12 @@
   run.py summary   results 폴더 집계(Markdown)
   run.py down      컨테이너와 볼륨 삭제
 
-결과는 저장소 밖(~/.cache/atlas-interference)에 둔다. 비밀 없음(로컬 합성 데이터).
+결과는 저장소 밖($ATLAS_LOCAL/cache/interference)에 둔다. 비밀 없음(로컬 합성 데이터).
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../lib'))
+import atlas_local  # noqa: E402
 import argparse
 import collections
 import json
@@ -24,7 +28,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-CACHE = os.path.expanduser(os.environ.get('INTERFERENCE_CACHE', '~/.cache/atlas-interference'))
+CACHE = os.environ.get('INTERFERENCE_CACHE') or atlas_local.path('cache', 'interference')
 RESULTS = os.path.join(CACHE, 'results')
 PROJECT = 'atlas-exp183'
 PORTS = {'ATLAS_GLOBAL_DB_PORT': '55483', 'ATLAS_GLOBAL_REDIS_PORT': '56483', 'ATLAS_GLOBAL_APP_A_PORT': '18083',
