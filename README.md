@@ -12,13 +12,9 @@
 
 ## 실행 구조
 
-![ATLAS 핵심 구조](docs/images/architecture.png)
+![ATLAS 실행 구조](docs/images/architecture.png)
 
-## 선택 구성 그림
-
-![ATLAS 선택 구성](docs/images/architecture-optional.png)
-
-편집 원본은 [architecture.drawio](docs/images/architecture.drawio)와 [architecture-optional.drawio](docs/images/architecture-optional.drawio). 실선은 기본 경로, 점선은 선택 구성과 비동기 경로. 기술 로고는 [Simple Icons](https://simpleicons.org)(CC0), Mailpit은 [공식 저장소](https://github.com/axllent/mailpit) 로고, 한국은행은 [한국은행 누리집](https://www.bok.or.kr) 공개 아이콘이며 각 상표는 소유자 귀속, 제품 식별 용도
+편집 원본은 [architecture.drawio](docs/images/architecture.drawio). 실선은 기본 경로, 점선은 선택 구성과 비동기 경로. 기술 로고는 [Simple Icons](https://simpleicons.org)(CC0), Mailpit은 [공식 저장소](https://github.com/axllent/mailpit) 로고, 한국은행은 [한국은행 누리집](https://www.bok.or.kr) 공개 아이콘이며 각 상표는 소유자 귀속, 제품 식별 용도
 
 ## 현재 기능과 모듈
 
