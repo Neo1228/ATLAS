@@ -1,6 +1,6 @@
 # ADR-0096: Spring Batch 미도입
 
-- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함, 결정 로그 D-175, `운영 게이트`)
+- 상태: Accepted(에이전트 제안, 사용자 승인 2026-12-14, 결정 로그 D-175, `운영 게이트`)
 - 날짜: 2026-11-26
 - 관련 결정: [ADR-0031](ADR-0031-bounded-application-scheduler.md), [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)
 - 근거: [EXP-107](../../03-experiments/EXP-107-balance-report-import-scale.md)
@@ -62,7 +62,7 @@
 - 한계: 단일 DB, 합성 CSV(전부 `Sale`, 일치 후보 mock), PayPal 실제 보고서 아닌 데이터 측정 기반
   - Spring Batch 6 동작(재시작, 자원 없는 저장소): 공식 문서 요약 수준 확인, 직접 시험 부재
   - Spring Boot 4.1.2 호환 조합: 시험 부재
-- 사용자 승인: 에이전트 제안, `운영 게이트`(승인 전)
+- 사용자 승인: 2026-12-14 확인
 
 ## 실패 경로와 되돌리기
 
@@ -74,4 +74,4 @@
 - 잔액 보고서 처리: `측정`(EXP-107, 9,999행 / 518,147바이트, 합성 CSV)
 - 실제 PayPal 보고서 / 다중 DB: `설계상 제외`(합성 데이터, 단일 DB)
 - Spring Batch 6 재시작 / Boot 4.1.2 호환: `추가 검증`(공식 문서 요약만, 직접 시험 부재)
-- 사용자 승인: `운영 게이트`(에이전트 제안, 승인 전)
+- 사용자 승인: 2026-12-14 확인

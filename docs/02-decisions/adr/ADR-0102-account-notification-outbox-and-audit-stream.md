@@ -1,6 +1,6 @@
 # ADR-0102: 알림 outbox와 감사 스트림
 
-- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
+- 상태: Accepted(에이전트 제안, 사용자 승인 2026-12-14)
 - 날짜: 2026-11-27
 - 관련 결정: [ADR-0067](ADR-0067-event-log-kafka-relay.md)(예약 이벤트 로그), [ADR-0099](ADR-0099-location-call-bulkhead-opt-in.md)(옵트인 기본값 규칙), D-181
 - 근거: [EXP-113](../../03-experiments/EXP-113-account-notification-delivery-and-audit-stream.md), 이슈 [#718](https://github.com/Neo1228/ATLAS/issues/718)

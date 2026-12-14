@@ -1,6 +1,6 @@
 # ADR-0101: 폴링 인덱스와 환불 교착 수정
 
-- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
+- 상태: Accepted(에이전트 제안, 사용자 승인 2026-12-14)
 - 날짜: 2026-11-27
 - 관련 결정: [ADR-0038](ADR-0038-durable-payment-recovery-workflow.md), [ADR-0046](ADR-0046-order-payment-transactional-outbox.md), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md)
 - 근거: [EXP-112](../../03-experiments/EXP-112-queue-wakeup-lock-crossdb-alternatives.md), 이슈 [#715](https://github.com/Neo1228/ATLAS/issues/715)
@@ -111,7 +111,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_settlement_payout_dispatch_leased
 - 블록 수, HOT, WAL: 호스트 부하와 무관한 서버 쪽 개수
 - 측정 0건: 이력 50만(결제 복구), 10만(지급) 초과 규모의 인덱스 크기와 갱신 비용
   - 지급 인덱스: `LEASED` 행만 담아 크기가 backlog에 비례(8 KB)
-- 사용자 승인: 확인 0건
+- 사용자 승인: 2026-12-14 확인
 
 ## 검증 상태
 

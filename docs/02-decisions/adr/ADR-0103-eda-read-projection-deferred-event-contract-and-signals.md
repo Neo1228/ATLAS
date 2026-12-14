@@ -1,6 +1,6 @@
 # ADR-0103: 투영 보류와 이벤트 계약 버전
 
-- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
+- 상태: Accepted(에이전트 제안, 사용자 승인 2026-12-14)
 - 날짜: 2026-11-27
 - 관련 결정: [ADR-0067](ADR-0067-event-log-kafka-relay.md)(이벤트 로그, 옵트인 relay), [ADR-0087](ADR-0087-consumer-contract-first-delivery-order-and-rebalance.md)(consumer 규약), D-182
   - 원장, 락: [ADR-0100](ADR-0100-settlement-ledger-guards.md)(원장 추가 전용·균형), [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)(판매자 advisory 락)

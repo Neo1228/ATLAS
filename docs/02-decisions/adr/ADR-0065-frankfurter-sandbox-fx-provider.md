@@ -1,6 +1,6 @@
 # ADR-0065: 무가입 Frankfurter FX provider
 
-- 상태: 채택(구현 완료, 단위 테스트 1건 통과, 실 endpoint 호출은 [D-128](../../00-governance/decision-log.md#d-128)의 검증 전 항목)
+- 상태: 채택(구현 완료, 단위 테스트 1건 통과, 실 endpoint 호출은 [EXP-102](../../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md)에서 검증, [D-262](../../00-governance/decision-log.md))
 - 날짜: 2026-11-22
 - 관련 결정: [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0030](ADR-0030-paypal-currency-boundary.md), [FR-002](../../01-requirements/requirements-index.md)
 

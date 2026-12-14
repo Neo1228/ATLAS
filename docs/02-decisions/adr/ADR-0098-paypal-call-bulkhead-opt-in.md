@@ -1,6 +1,6 @@
 # ADR-0098: PayPal 호출 스레드 bulkhead 옵트인
 
-- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함, 결정 로그 D-176)
+- 상태: Accepted(에이전트 제안, 사용자 승인 2026-12-14, 결정 로그 D-176)
 - 날짜: 2026-11-26
 - 관련 결정: [ADR-0055](ADR-0055-extreme-load-boundaries-and-infra-gates.md)(서킷 브레이커: 점진 복구 없는 도입 금지), [ADR-0075](ADR-0075-keep-payment-in-process.md)
 - 관련 결정: [ADR-0030](ADR-0030-paypal-currency-boundary.md)(UNKNOWN 복구)
@@ -78,7 +78,7 @@
   - 웹훅 검증 경로 대표 사용, 구매자 `POST /payment` 부하 미경유(같은 `PayPalRestClient`)
   - 호스트 공유, 시간 값은 맥락
   - 위치 서비스 40/s 한 점만 측정(20/s 범위 밖: 예산)
-- 사용자 승인: `운영 게이트`, 에이전트 제안, 승인 전 기본값 0 유지
+- 사용자 승인: 2026-12-14 확인, 기본값 0(꺼짐) 유지
 
 ## 실패 경로와 되돌리기
 

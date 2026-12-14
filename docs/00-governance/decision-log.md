@@ -270,6 +270,8 @@
 | D-258 | ✓ 확정 | capture 환불 합계 상한의 DB 지연 제약 트리거(V40)와 마지막 센트 보존 | [ADR-0162](../02-decisions/adr/ADR-0162-refund-cap-db-guard.md), [#1219](https://github.com/Neo1228/ATLAS/issues/1219), [#1227](https://github.com/Neo1228/ATLAS/issues/1227), [EXP-179](../03-experiments/EXP-179-refund-money-invariants.md) |
 | D-259 | ✓ 확정 | drift scan을 기본 키 구간 100,000행 batch로 분할, scanner 기본 비활성 유지 | [ADR-0164](../02-decisions/adr/ADR-0164-drift-scan-key-range-batches.md), [#1231](https://github.com/Neo1228/ATLAS/issues/1231), [EXP-187](../03-experiments/EXP-187-scale-cold-cache-and-partial-index-write-cost.md) |
 | D-260 | ✓ 확정 | `Idempotency-Key` 공통 계약: key 선점 뒤 side effect, 사실 불일치는 `409`(`422` 미도입) | [ADR-0165](../02-decisions/adr/ADR-0165-idempotency-key-contract.md), [#1232](https://github.com/Neo1228/ATLAS/issues/1232), [EXP-185](../03-experiments/EXP-185-idempotency-contract-conformance.md) |
+| D-261 | ✓ 확정 | 에이전트가 제안한 ADR-0096, 0098, 0099, 0100, 0101, 0102, 0103, 0105, 0106, 0118을 사용자가 전체 승인. 이전 D-175~D-177, D-179~D-182, D-184, D-185, D-205, D-206의 `가정` 중 승인 여부 부분 해소 | 사용자 승인, 2026-12-14; [ADR-0096](../02-decisions/adr/ADR-0096-do-not-adopt-spring-batch.md), [ADR-0118](../02-decisions/adr/ADR-0118-payout-hold-does-not-consume-dispatch-attempts.md) |
+| D-262 | ✓ 확정 | Frankfurter 환율 공급자 live 호출 검증 완료: 지급 e2e에서 실제 Frankfurter 1345.4 KRW/USD(기준일 2026-11-25)를 스냅샷에 고정. D-128 "live 검증 전" 해소 | [EXP-102](../03-experiments/EXP-102-payout-sandbox-e2e-and-q013-closure.md), [ADR-0065](../02-decisions/adr/ADR-0065-frankfurter-sandbox-fx-provider.md), [D-128](decision-log.md) |
 
 <!-- markdownlint-disable MD033 -->
 
