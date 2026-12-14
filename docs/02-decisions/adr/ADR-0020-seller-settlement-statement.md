@@ -56,8 +56,8 @@ ATLAS는 local ledger simulation. PSP evidence 대조, Seller 지급, 실제 자
 |---|---|---|
 | `recorded_at` 기준 | Order 생성, Payment event 시각 | 내부 명세의 기록 시점을 재현 가능하게 유지; 서로 다른 업무 시각 혼합 배제 |
 | Seller allocation 기준 | checkout gross를 각 Seller에 반복 | 다중 Seller에서 총액 중복을 방지; allocation 합은 원 checkout gross와 대응 |
-| Signed ledger movement | 잔액, payout 추정 | 현재 데이터는 internal receivable/payable posting뿐; bank/PSP settlement evidence 부재 |
-| Stateless keyset cursor | offset, persistent statement snapshot | `recorded_at`과 journal ID로 deterministic query; 서버 측 snapshot 저장은 local read path의 범위를 넘으며 cross-request 고정 미보장 |
+| 부호가 있는 원장 변동액 | 잔액, payout 추정 | 현재 데이터는 internal receivable/payable posting뿐; bank/PSP settlement evidence 부재 |
+| 서버에 상태를 두지 않는 keyset cursor | offset 방식, 영속 명세서 snapshot 방식 | `recorded_at`과 journal ID로 deterministic query; 서버 측 snapshot 저장은 local read path의 범위를 넘으며 cross-request 고정 미보장 |
 | 기존 PostgreSQL/JdbcTemplate | 별도 reporting DB, Search, broker | 현재 ledger source와 transaction 경계를 재사용. Query plan 증거 전 추가 schema, infra 금지 |
 
 ## 결과와 한계

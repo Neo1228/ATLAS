@@ -1,6 +1,6 @@
 # ADR-0096: Spring Batch 미도입
 
-- 상태: 제안(사용자 승인 전, `운영 게이트`)
+- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함, 결정 로그 D-175, `운영 게이트`)
 - 날짜: 2026-11-26
 - 관련 결정: [ADR-0031](ADR-0031-bounded-application-scheduler.md), [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)
 - 근거: [EXP-107](../../03-experiments/EXP-107-balance-report-import-scale.md)

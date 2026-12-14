@@ -61,7 +61,7 @@ flowchart LR
 | Admission | Ticket, key, sequence, retry, 재진입 | 순번 기록은 D-039 참조 |
 | Inventory | 재고 pool, 예약, claim/release, 수량 보존 | PostgreSQL 동시성 SQL은 [ADR-0004](ADR-0004-jpa-and-sql-boundary.md) 참조. 성능 비교 미실시 |
 | Order/Checkout | Buyer 흐름 조정, test window, 주문 상태 전이 | PSP operation 상태는 Payment 모듈 소유 |
-| Payment | PayPal Sandbox authorization/capture/refund, webhook | provider 경계와 상태는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조 |
+| Payment | PayPal Sandbox의 authorization, capture, refund 호출과 webhook 수신 | provider 경계와 상태는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조 |
 
 > [!NOTE]
 > 이 ADR은 초기 modular-monolith와 transaction 경계 결정 기록

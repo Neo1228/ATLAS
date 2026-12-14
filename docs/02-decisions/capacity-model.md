@@ -202,7 +202,7 @@ batch_rate      = batch_requests ÷ poll_interval
 | 영역 | 외부 기준 | ATLAS 정책 |
 | --- | --- | --- |
 | 사용률 | 피크 50% 계획, tail 여유 | 계획 50%, 경고 70%, hard 80% |
-| 재시도 | full jitter, retry budget, idempotent only | 예약 outbox: full jitter, per-poll `max(1, ceil(claimed × 0.1))`(claim 1~9는 100%), 초과 `defer`. PayPal 큐: half jitter, budget 0 |
+| 재시도 | full jitter, retry budget, 멱등 요청만 재시도 | 예약 outbox: full jitter, per-poll `max(1, ceil(claimed × 0.1))`(claim 1~9는 100%), 초과 `defer`. PayPal 큐: half jitter, budget 0 |
 | 과부하 | 초기 load shedding, 우선순위 | health/checkout/polling/batch 순, 초과 시 503 + `Retry-After` |
 | 장애 용량 | 앱 N+2, 정적 예비 용량 | T2/T3에 N+2·PG failover reserve 명시 |
 | tail | hedged request, tail-tolerant | idempotent read만 검토, write hedging 금지 |

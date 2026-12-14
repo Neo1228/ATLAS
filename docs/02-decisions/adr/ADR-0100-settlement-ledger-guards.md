@@ -1,6 +1,6 @@
 # ADR-0100: 원장 추가 전용·균형 가드와 옵트인 점검
 
-- 상태: 제안(사용자 승인 전, `운영 게이트`)
+- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함, 결정 로그 D-179, `운영 게이트`)
 - 날짜: 2026-11-27
 - 관련 결정: [ADR-0052](ADR-0052-settlement-fee-reserve-payout.md)(수수료, 보류, 지급 원장)
 - 관련 결정: [ADR-0099](ADR-0099-location-call-bulkhead-opt-in.md)(옵트인 기본값 규칙), D-170(Live gate LG-1)

@@ -1,6 +1,6 @@
 # ADR-0098: PayPal 호출 스레드 bulkhead 옵트인
 
-- 상태: 제안(사용자 승인 전, 승인 대기)
+- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함, 결정 로그 D-176)
 - 날짜: 2026-11-26
 - 관련 결정: [ADR-0055](ADR-0055-extreme-load-boundaries-and-infra-gates.md)(서킷 브레이커: 점진 복구 없는 도입 금지), [ADR-0075](ADR-0075-keep-payment-in-process.md)
 - 관련 결정: [ADR-0030](ADR-0030-paypal-currency-boundary.md)(UNKNOWN 복구)
