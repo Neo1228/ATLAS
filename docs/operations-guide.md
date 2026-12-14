@@ -2098,7 +2098,7 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 | Kafka bytes | events × event bytes | partition 목표와 비교 |
 | instance 수 | offered / measured per instance | CPU, p99, drop 함께 |
 
-- cache hit는 DB read 0건이지만 version read는 남음
+- cache hit는 DB read 0건이지만 version read 잔존
 - p95가 SLO를 넘으면 capacity 인정 불가. drop과 error를 함께 확인
 - instance 증설로 풀리지 않는 병목: 단일 row lock, 단일 Redis key, 단일 pool
 - provider call latency는 DB hold time에서 제외
