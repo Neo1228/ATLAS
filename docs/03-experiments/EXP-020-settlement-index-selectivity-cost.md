@@ -146,7 +146,7 @@
 - Full range에서 planner가 index를 미선택, API median도 증가
 - Write sample에서 index size와 WAL 증가 확인
 - Statement latency는 표본 범위 중첩, commit/FSYNC 및 end-to-end path 측정 대상
-- **Production migration 보류:** 실제 기간 선택도와 다양한 timestamp 분포, cold-cache 근거 부족
+- **Production migration 보류:** 실제 기간 선택도와 여러 timestamp 분포, cold-cache 근거 부족
 - 동시 요청과 end-to-end transaction 근거 전까지 index 미채택
 
 ## 참고 자료
