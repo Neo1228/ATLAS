@@ -116,7 +116,7 @@
 
 ### PgBouncer 측정 결과
 
-- 설정: `로컬 산출물/compose.capacity-pooler.yaml`(transaction mode, `DEFAULT_POOL_SIZE=24`, `MAX_DB_CONNECTIONS=32`)
+- 설정: `compose.capacity-pooler.yaml`(로컬 전용 compose override, 저장소 미포함; transaction mode, `DEFAULT_POOL_SIZE=24`, `MAX_DB_CONNECTIONS=32`)
 - 조건: 앱을 pooler 경유, 동일 160 it/s
 
 | 구성 | 완료/계획 | 드롭 | p95 (ms) | PG backends |

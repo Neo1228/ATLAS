@@ -37,7 +37,7 @@
 - 반복: 1,000/s는 팔당 6회, 2,000/s는 팔당 3회(남은 블록은 시간 때문에 생략)
 - jar: precheck는 품절 음성 캐시(기본 TTL 1초) 포함 빌드. Redis 팔은 이 시점의 Redis gate(반환 경로 `confirm`/`release` 추가 **이전** 빌드)
 - 재현: `GATE=precheck|redis RATES=<rate> DURATION=30s LOCATION_CPUS=2 load-tests/run-hot-sku-coordinator.sh`
-- 원본: 결과 원본은 `로컬 산출물 디렉터리/hot-sku-coordinator/paired/<순번>-<팔>-<도착률>/`에 있고 git 제외 대상이라 저장소만으로는 재현·검증 불가
+- 원본: 결과 원본은 Git 제외 로컬 디렉터리의 `hot-sku-coordinator/paired/<순번>-<팔>-<도착률>/`에 있고 git 제외 대상이라 저장소만으로는 재현·검증 불가
 
 ## 결과(중앙값, 괄호는 최소~최대)
 

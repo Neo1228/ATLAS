@@ -188,7 +188,7 @@
 - 앱: `atlas-application.jar`(이 브랜치, `clean` 없이 bootJar)
 - 인프라: PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0, Mailpit v1.34.0(기존 `compose.toxiproxy.yaml` 이미지, `atlasexp=t2` 라벨)
 - provider: 실제 PayPal Sandbox(`api-m.sandbox.paypal.com`)만 사용
-- 자격 증명: 하네스가 `.env로컬 산출물`에서 프로세스 안에서만 읽기, 미출력
+- 자격 증명: 하네스가 `.env.local`에서 프로세스 안에서만 읽기, 미출력
 - 신규 도구: 0건, 기존 `playwright` Chromium, Node 내장 `fetch`, Python 표준 라이브러리만 사용
 - 공개 환율: `api.frankfurter.dev`(ECB 기준, 가입 불필요), JVM `hosts`에 이 호스트만 추가 고정
 - 호스트 공유: 시간 값 미기재, 판정은 횟수/불변식

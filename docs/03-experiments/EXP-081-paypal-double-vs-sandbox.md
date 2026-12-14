@@ -41,7 +41,7 @@
 ## 환경과 방법
 
 - 대상 host: `api-m.sandbox.paypal.com` 단일, 타 host 스크립트 중단, Live endpoint 0회
-- 자격 증명: git 제외 `.env로컬 산출물`, 프로세스 내부 읽기 전용, 출력 0회
+- 자격 증명: git 제외 `.env.local`, 프로세스 내부 읽기 전용, 출력 0회
 - 구매자 승인: Sandbox 구매자 계정, headless Chromium(Playwright) 클릭, EXP-050과 같은 화면 순서, 사람 개입 0회
 - 기존 표본: HTTP requests n=108(스크립트 6회), 주문 생성 n=24(재전송 포함), 구매자 승인 주문 n=4
   - 승인 주문 4건 경로: authorize, capture, refund, void
@@ -50,7 +50,7 @@
 - 기록: 응답 본문 로컬 보관, 저장소에는 식별자/구매자/판매자 정보/`debug_id`/링크 치환 18건만
   - 경로: `atlas-payment/src/test/resources/paypal-sandbox/responses.json`
 - 치환 검사: 원본 ID/이메일 문자열 잔존 0건, 스크립트 검사
-- 하네스: Python 요청 스크립트/Node 승인 스크립트, 저장소 미포함(자격 증명/로컬 `.env로컬 산출물` 의존), 재현 방식 EXP-073과 동일
+- 하네스: Python 요청 스크립트/Node 승인 스크립트, 저장소 미포함(자격 증명/로컬 `.env.local` 의존), 재현 방식 EXP-073과 동일
 - 응답 지연: 지표 제외, 공유 호스트 부하와 Sandbox 처리 시간 분리 불가, 속도 결론 0건
   - 재측정 조건: 아래 종결 결과의 confounder 항목
 
@@ -245,7 +245,7 @@
 
 - 실행일: 2026-11-26
 - 호출 host: `https://api-m.sandbox.paypal.com` 단일
-- 자격 증명: 저장소 밖 `.env로컬 산출물`, 프로세스 내부 읽기, 출력 0회
+- 자격 증명: 저장소 밖 `.env.local`, 프로세스 내부 읽기, 출력 0회
 - 집계 항목 1: `status`, `name`, `details[0].issue`
 - 집계 항목 2: `details[].issue`, JSON 최상위 키
 - 문서 미기재: 응답 본문, credentials, account/order/authorization/capture/refund IDs
@@ -254,7 +254,7 @@
 - 호출 모양: ATLAS식 `POST /v2/checkout/orders` 본문, 실제 buyer approval, Payments v2 authorize/capture/refund
 - 실행 위치: 저장소 밖 임시 디렉터리, `node <script>` 명령
 - 스크립트: 일회성 raw probe, 저장소 커밋 0건
-- 명령 인자/환경변수 override: 0건, 자격 증명/buyer 입력은 `.env로컬 산출물`
+- 명령 인자/환경변수 override: 0건, 자격 증명/buyer 입력은 `.env.local`
 
 | 범위 | 실행 명령 | 실행 수 |
 | --- | --- | ---: |
