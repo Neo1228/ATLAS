@@ -177,7 +177,7 @@
   - 다음 실험 대상: Fail-fast, bounded DB lock wait, retry budget, overload metrics
 - Two-location tail-latency 차이: 1회 synthetic run
   - 미배제: 다른 load shape, client-side distribution, pool saturation, VM cache/warmness 영향
-- 2026-11-20 측정 원본: k6 실행기·fixture 모두 `로컬 산출물` 전용
+- 2026-11-20 측정 원본: k6 실행기·fixture 모두 Git 제외 로컬 디렉터리 전용
   - 현재 사본의 한계: reservation item `sellerId` 누락, V65 이전 stock route 사용
   - 현재 계약의 재현 기준 사용 배제
 - V65 seller-scoped 계약 추적 시나리오: [distributed-coordinator.js](../../load-tests/distributed-coordinator.js)
@@ -254,14 +254,14 @@
   - 각 경로 1회 실행, Sandbox 결과의 운영 PayPal 지연·실패율 대표성 배제
   - PayPal 게스트 화면 버튼 구성 변동: Playwright 승인 스크립트의 후보 버튼 순차 탐색
   - 실행 스크립트(`run-sandbox.sh`), 승인·환불 스크립트(`refund-sandbox.sh`), 정지 스크립트(`stop-sandbox.sh`)
-  - Playwright 승인 helper: Git 제외 로컬 산출물 디렉터리/distributed-fulfillment/ 아래 일회성 로컬 도구, 저장소 미보존
-  - 자격 증명: Git 제외 `.env로컬 산출물`
+  - Playwright 승인 helper: Git 제외 로컬 디렉터리의 `distributed-fulfillment/` 아래 일회성 로컬 도구, 저장소 미보존
+  - 자격 증명: Git 제외 `.env.local`
 
 ## 재현
 
 - 이 문서 수치(2026-11-20 측정) 원본: k6 summary, 실행 로그, fixture
   - 실행 스크립트, 승인 스크립트, 환불 스크립트, service token: 같은 원본 구성
-  - 위치: git-ignore된 `로컬 산출물` 디렉터리/distributed-fulfillment/ 전용
+  - 위치: git-ignore된 로컬 디렉터리의 `distributed-fulfillment/` 전용
   - 저장소만으로 재현 불가, 조건·수치는 본문 이전 값이 전부
 - 저장소 추적 도구: `load-tests/distributed-coordinator.js`(coordinator HTTP API k6 시나리오)
   - `load-tests/run-distributed-coordinator.sh`

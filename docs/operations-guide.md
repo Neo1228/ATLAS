@@ -360,7 +360,7 @@ PayPal Payouts 자동 송금: 구매자 결제와 별도 경로, 기본 비활�
   - USD 지급 스냅샷, audit reason
 - 제한: API는 임의 receiver email 미수신, 미반환
 
-활성화 전 PayPal Sandbox Business 계정의 Payouts 권한과 recipient profile 적격성을 확인. JWT/MFA와 다른 전용 32-byte recipient encryption key를 생성. 아래 값을 `.env로컬 산출물`에 설정하고 현재 shell에만 로드
+활성화 전 PayPal Sandbox Business 계정의 Payouts 권한과 recipient profile 적격성을 확인. JWT/MFA와 다른 전용 32-byte recipient encryption key를 생성. 아래 값을 `.env.local`에 설정하고 현재 shell에만 로드
 
 ```sh
 ATLAS_PAYPAL_PAYOUTS_ENABLED=true
@@ -440,15 +440,15 @@ UPDATE payout_operator_account SET revoked_at = now() WHERE account_id = '<opera
 - 도구: JDK 25, Docker Compose. Compose가 `build/libs`의 JAR을 bind mount하므로 아래 `bootJar` 단계를 먼저 실행
 - PostgreSQL: location A/B가 각각 사용
 - coordinator: PostgreSQL과 loopback-only Mailpit SMTP는 추적되는 [`load-tests/compose-order-coordinator.yaml`](../load-tests/compose-order-coordinator.yaml)에서 함께 제공
-- 파일: Compose 정의는 저장소. service token 같은 비밀값을 담는 `inventory.env`만 git-ignore된 `로컬 산출물`에 유지
+- 파일: Compose 정의는 저장소. service token 같은 비밀값을 담는 `inventory.env`만 git-ignore된 로컬 디렉터리에 유지
 - 네트워크: 기존 root `postgres` volume 미사용. internal API와 모든 host port는 loopback에만 bind
 
 ```sh
-mkdir -p 로컬 산출물 디렉터리/distributed-fulfillment
-if [ ! -f .env로컬 산출물 ]; then cp .env.example .env로컬 산출물; fi
-chmod 600 .env로컬 산출물
+mkdir -p .local/distributed-fulfillment
+if [ ! -f .env.local ]; then cp .env.example .env.local; fi
+chmod 600 .env.local
 set -a
-. ./.env로컬 산출물
+. ./.env.local
 set +a
 if [ -z "${ATLAS_JWT_SIGNING_SECRET:-}" ]; then
   export ATLAS_JWT_SIGNING_SECRET="$(openssl rand -base64 32)"
@@ -469,11 +469,11 @@ location_b=00000000-0000-0000-0000-000000000002
   printf 'SPRING_MAIL_HOST=127.0.0.1\nSPRING_MAIL_PORT=1025\n'
   printf 'ATLAS_SERVER_PORT=%s\nATLAS_JWT_SIGNING_SECRET=%s\n' \
     "$ATLAS_SERVER_PORT" "$ATLAS_JWT_SIGNING_SECRET"
-} > 로컬 산출물 디렉터리/distributed-fulfillment/inventory.env
-chmod 600 로컬 산출물 디렉터리/distributed-fulfillment/inventory.env
+} > .local/distributed-fulfillment/inventory.env
+chmod 600 .local/distributed-fulfillment/inventory.env
 ./gradlew --no-daemon :atlas-inventory-location:bootJar :atlas-application:bootJar
 # JAR는 bind mount이므로 다시 빌드한 JAR을 적용하려면 container를 재생성한다(`--force-recreate`). DB volume은 유지된다.
-docker compose --env-file 로컬 산출물 디렉터리/distributed-fulfillment/inventory.env \
+docker compose --env-file .local/distributed-fulfillment/inventory.env \
   -p atlas-inventory -f load-tests/compose-inventory-location.yaml -f load-tests/compose-order-coordinator.yaml up -d --wait --force-recreate
 ```
 
@@ -486,7 +486,7 @@ docker compose --env-file 로컬 산출물 디렉터리/distributed-fulfillment/
 
 ```sh
 set -a
-. ./로컬 산출물 디렉터리/distributed-fulfillment/inventory.env
+. ./.local/distributed-fulfillment/inventory.env
 set +a
 java -jar atlas-application/build/libs/atlas-application.jar
 ```
@@ -532,7 +532,7 @@ curl -X POST http://127.0.0.1:8082/api/internal/order-inventory/reservations \
 - 기록: K6는 unique `RUN_ID`로 seller-scoped stock을 seed. HTTP status별 응답, p95/p99, reserved/pending/rejected 수, stock conservation 기록
 - 대조: `DB_CONTAINER` 설정 시 실제 iteration 수와 DB workflow 수를 대조. backlog가 모두 `RESERVED`로 수렴할 때까지 대기
 - 자원: Dropped iteration은 별도 보고. `K6_CPUS`, `K6_MEMORY`로 부하 생성기 자원 제한
-- 한계: 합성 profile이며 production capacity, SLO 대상 제외. 측정 결과는 [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md)에 있고 JSON은 git-ignore된 로컬 산출물 디렉터리에만 잔존
+- 한계: 합성 profile이며 production capacity, SLO 대상 제외. 측정 결과는 [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md)에 있고 JSON은 git-ignore된 로컬 디렉터리에만 잔존
 
 - `TRANSPORT_RETRIES=1`: 별도 실행에서 HTTP status 0 또는 5xx 뒤 같은 요청 본문과 `Idempotency-Key`로 최대 한 번 재시도
 - `POLL=0`: 202 접수 처리량만 측정. 기본은 202 workflow를 terminal까지 polling
@@ -548,7 +548,7 @@ curl -X POST http://127.0.0.1:8082/api/internal/order-inventory/reservations \
 
 ```sh
 set -a
-. ./로컬 산출물 디렉터리/distributed-fulfillment/inventory.env
+. ./.local/distributed-fulfillment/inventory.env
 set +a
 DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=250 DURATION=30s ./load-tests/run-distributed-coordinator.sh
 DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s ./load-tests/run-distributed-coordinator.sh
@@ -556,7 +556,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 ```
 
 - API: Location A/B는 각각 `http://127.0.0.1:8090`, `http://127.0.0.1:8091`
-- 저장소: K6 scenario, runner와 Compose 정의는 추적되는 `load-tests/`. 실행 JSON과 service token만 git-ignore된 로컬 산출물 디렉터리에 보관
+- 저장소: K6 scenario, runner와 Compose 정의는 추적되는 `load-tests/`. 실행 JSON과 service token만 git-ignore된 로컬 디렉터리에 보관
 - 근거: Inventory 경계와 수치는 [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md). coordinator/lease 정책은 [ADR-0060](02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0064](02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md) 참조
 
 느린 SQL 감지는 Java `DataSource` decorator로 선택 활성화
@@ -569,7 +569,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 - 감지기 활성, 비활성 상태는 startup INFO 로그로 기록
 - 세부 조건, 한계: [EXP-025](03-experiments/EXP-025-slow-query-detection.md)
 
-기본 API 주소: `http://127.0.0.1:8080`. `.env로컬 산출물`은 Spring 자동 로드 대상이 아니므로 위 예시처럼 shell 환경 변수로 전달. Gradle project path는 [`settings.gradle`](../settings.gradle)에 지정되며 `:atlas-application`의 대상은 `atlas-application/`. 운영 규칙은 [저장소 작업 지침](../AGENTS.md) 참고
+기본 API 주소: `http://127.0.0.1:8080`. `.env.local`은 Spring 자동 로드 대상이 아니므로 위 예시처럼 shell 환경 변수로 전달. Gradle project path는 [`settings.gradle`](../settings.gradle)에 지정되며 `:atlas-application`의 대상은 `atlas-application/`. 운영 규칙은 [저장소 작업 지침](../AGENTS.md) 참고
 
 ### 부하 측정의 PayPal·ECOS stub
 
@@ -594,13 +594,13 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 - PayPal Sandbox: [buyer-checkout](../load-tests/buyer-checkout.js)의 `paypal-sandbox-order-smoke`는 order 1회 생성, `paypal-sandbox-verify`는 수동 Buyer approval 뒤 `CAPTURED`, `PAID` 확인. Gate4 smoke도 1회만 허용; 기본 부하의 PSP 호출 0건
 - Coupon redemption: coupon cap 경합 검증만 수행. 결제 부하와 분리
 - 요약은 기본 stdout 출력. 파일 저장 시 `SUMMARY_FILE`을 지정하고 `atlas-application/build/k6-results/` 사용
-- 테스트 계정 비밀번호, PayPal credential은 무시 파일 `.env로컬 산출물`에 보관. 코드, 명령 인자, 결과 파일에 기록 금지
+- 테스트 계정 비밀번호, PayPal credential은 무시 파일 `.env.local`에 보관. 코드, 명령 인자, 결과 파일에 기록 금지
 - Buyer checkout 진단: `K6_DEBUG_ERRORS=true`는 stage, HTTP status, error code만 출력. Response body, token 미출력
 - Buyer 미결 checkout 상한: `buyer-checkout.js`, `coupon-redemption.js`는 VU마다 Buyer 하나로 결제하지 않은 checkout을 반복 생성
   - 영향: 운영 기본값이면 두 번째 반복부터 409, 400 발생
     - 기본값: Buyer당 미결 checkout 1건, 예약 수량 합 50개, 만료 hold SKU 재checkout 30분 쿨다운(ADR-0113)
   - 주의: `coupon-redemption.js` limited 모드는 409를 쿠폰 상한 경합으로 세므로 결과의 조용한 오류
-  - 실행 전 `.env로컬 산출물` 설정 후 application 재기동
+  - 실행 전 `.env.local` 설정 후 application 재기동
     - `ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS=1000000`
     - `ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS=2147483647`
     - `ATLAS_CHECKOUT_BUYER_LIMIT_EXPIRED_HOLD_COOLDOWN=PT0S`
@@ -611,7 +611,7 @@ K6 Compose app 준비 (처음 실행, Java 변경 후):
 
 ```sh
 ./gradlew --no-daemon :atlas-application:bootJar
-docker compose --env-file .env로컬 산출물 --profile loadtest up -d --build application
+docker compose --env-file .env.local --profile loadtest up -d --build application
 ```
 
 `Started AtlasApplication` 로그 확인 후 K6 시나리오 실행
@@ -619,7 +619,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest up -d --build 
 로컬 5초 checkout pilot:
 
 ```sh
-docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
+docker compose --env-file .env.local --profile loadtest run --rm \
   -e RUN_ID=local-pilot-001 \
   -e PROFILE=one-seller \
   -e UNIT_PRICE_WON=1000 \
@@ -637,11 +637,11 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 
 - Business app credentials, BOK ECOS API key(기본 provider 사용 시) 또는 무가입 Frankfurter provider
 - Sandbox Buyer 계정
-- `.env로컬 산출물`: `ATLAS_PAYMENT_PROVIDER=paypal`, Sandbox `PAYPAL_BASE_URL`, `ATLAS_PUBLIC_BASE_URL=http://127.0.0.1:18080`, `ATLAS_PAYMENT_RETURN_PORT=18080`
-- 승인 callback 준비: `docker compose --env-file .env로컬 산출물 up -d --build --wait application` (host `18080` → container `8080`)
+- `.env.local`: `ATLAS_PAYMENT_PROVIDER=paypal`, Sandbox `PAYPAL_BASE_URL`, `ATLAS_PUBLIC_BASE_URL=http://127.0.0.1:18080`, `ATLAS_PAYMENT_RETURN_PORT=18080`
+- 승인 callback 준비: `docker compose --env-file .env.local up -d --build --wait application` (host `18080` → container `8080`)
 - `bootRun` 사용 시 `ATLAS_PUBLIC_BASE_URL`을 실제로 열어 둔 app port와 일치
 
-- 무가입 FX source: `.env로컬 산출물`에 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter` 명시
+- 무가입 FX source: `.env.local`에 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter` 명시
   - 사용: ECB 일별 USD/KRW 기준환율. source, 기준일을 payment snapshot에 저장
   - 거부: 7일 초과, 유효하지 않은 값
   - 한계: 실시간 PayPal 환율이나 은행 체결률 미해당
@@ -656,7 +656,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 PayPal Sandbox order 생성:
 
 ```sh
-docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
+docker compose --env-file .env.local --profile loadtest run --rm \
   -e RUN_ID=paypal-smoke-001 \
   -e PROFILE=one-seller \
   -e UNIT_PRICE_WON=1000 \
@@ -669,7 +669,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 Capture, inventory, settlement 확인:
 
 ```sh
-docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
+docker compose --env-file .env.local --profile loadtest run --rm \
   -e RUN_ID=paypal-smoke-001 \
   -e PROFILE=one-seller \
   -e UNIT_PRICE_WON=1000 \
@@ -1078,7 +1078,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 - 재현 도구: Docker, JDK 25, `python3`
 - 선행: 두 JAR 생성(compose가 `build/libs`의 JAR bind mount)
 - 격리: 스크립트는 격리된 임시 container/network만 쓰며 종료 시 정리
-- 산출물: git-ignore된 로컬 산출물 디렉터리에만 기록 → 저장소에서 원본 결과 내려받기 불가
+- 산출물: git-ignore된 로컬 디렉터리에만 기록 → 저장소에서 원본 결과 내려받기 불가
 
 ```sh
 ./gradlew --no-daemon :atlas-inventory-location:bootJar :atlas-application:bootJar
@@ -1103,7 +1103,7 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 | `K6_CPUS` | `1` | k6 container CPU 한도 |
 | `LOCATION_CPUS` | `1` | inventory-location container CPU 한도 |
 | `APP_POOL_SIZE` | `10` | 애플리케이션 Hikari 최대 pool 크기 |
-| `OUT` | 로컬 산출물 디렉터리(타임스탬프별 하위 경로) | 결과 디렉터리 |
+| `OUT` | Git 제외 로컬 디렉터리(타임스탬프별 하위 경로) | 결과 디렉터리 |
 
 - `APP_POOL_SIZE`는 `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`보다 우선
 - `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN`은 미설정 시 애플리케이션 기본값(`PT0.2S`, `PT2S`, `true`)을 쓰고 환경에 설정하면 Redis gate로 전달
@@ -1178,7 +1178,7 @@ curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
 - 정확성: `load-tests/event-log-gap-check.sh`
 - 측정: 쓰기 8개가 400건씩 총 3,200건을 쓴 1회 실행에서 현행 방식(`event_seq > cursor`)은 1,013건 누락, xmin 안전 방식은 누락 0건([EXP-061](03-experiments/EXP-061-event-log-fanout-and-replay.md))
 
-측정은 아래 스크립트로 재현. 결과는 git-ignore된 로컬 산출물 디렉터리에만 기록
+측정은 아래 스크립트로 재현. 결과는 git-ignore된 로컬 디렉터리에만 기록
 
 ```sh
 # 이벤트 로그 fan-out·replay. 기본값은 RATE=500, DURATION=60(초 단위 정수), CONSUMERS=3, BATCH=500, POLL_MS=200이다.

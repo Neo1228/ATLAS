@@ -65,7 +65,7 @@
    - exponential backoff+jitter, 최대 8회 후 `NEEDS_REVIEW` 전이 유지
 6. `/api/internal/order-inventory/**` 보호: 별도 service token, feature flag 기본 비활성
    - Compose 정의: `load-tests/compose-order-coordinator.yaml` 추적
-   - service token env 파일: git-ignore 로컬 산출물 디렉터리에만 배치
+   - service token env 파일: git-ignore된 로컬 디렉터리에만 배치
    - coordinator DB: 기존 root PostgreSQL volume과 분리
    - 기존 account module SMTP bean 구성용 loopback-only Mailpit sink 기동
    - Mailpit: 이 workflow의 업무 의존성과 무관

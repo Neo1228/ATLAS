@@ -20,12 +20,12 @@
 
 ## 결정
 
-1. **노드 스펙 명시 고정**: `로컬 산출물/compose.capacity-node.yaml`의 애플리케이션 `cpus: 2.0` / `mem_limit: 2g` 선언
+1. **노드 스펙 명시 고정**: `compose.capacity-node.yaml`(로컬 전용 compose override, 저장소 미포함)의 애플리케이션 `cpus: 2.0` / `mem_limit: 2g` 선언
    - PostgreSQL: `cpus: 2.0` / `mem_limit: 2g` / `max_connections=60` / `shared_buffers=256MB`
    - 실험 문서의 이 값 "노드 스펙" 인용
 2. **단일 노드 한계 선재현**: 포화 신호 지표 특정 후 확장 논의
    - 포화 신호: 드롭/p95 급증/Hikari pending/PG 연결/버퍼
-3. **분산 단계 애플리케이션 replica만 증가**: `로컬 산출물/compose.capacity-distributed.yaml`의 동일 per-container 스펙 replica 3개
+3. **분산 단계 애플리케이션 replica만 증가**: `compose.capacity-distributed.yaml`(로컬 전용 compose override, 저장소 미포함)의 동일 per-container 스펙 replica 3개
    - nginx round-robin 배치, PostgreSQL 유지, 개선 폭의 "replica 수" 귀속
 4. **인스턴스별 scrape**: `observability/prometheus-distributed.yml`의 `app-a`/`app-b`/`app-c` target 등록, `instance_name` 라벨 부착
    - 합산 평균의 포화 은폐

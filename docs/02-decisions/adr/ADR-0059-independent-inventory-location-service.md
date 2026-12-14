@@ -72,7 +72,7 @@
 9. 저장소 추적 범위
    - coordinator 부하 scenario(`load-tests/distributed-coordinator.js`)
    - Compose 정의(`load-tests/compose-inventory-location.yaml`)
-   - fault-injection fixture, 원본 실행 결과, service token: git-ignore 로컬 산출물 디렉터리 `distributed-fulfillment/`
+   - fault-injection fixture, 원본 실행 결과, service token: git-ignore된 로컬 디렉터리 `distributed-fulfillment/`
    - GitHub 기록 범위: production code, functional regression test
    - 함께 기록: 측정 조건, 결과, 한계
 

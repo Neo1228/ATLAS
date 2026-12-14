@@ -35,7 +35,7 @@
 - 실행 도구: [`distributed-coordinator.js`](../../load-tests/distributed-coordinator.js), [`run-distributed-coordinator.sh`](../../load-tests/run-distributed-coordinator.sh)(k6 image 2.3.0 고정)
 - 입력 환경 변수: `RATE`/`DURATION`/`LOCATIONS`/`MAX_VUS`/`TRANSPORT_RETRIES`
 - 반복: 결과 표의 각 행 = 1회 실행(n = 1)
-- 표 미기재 실행: `로컬 산출물` 보관, 선택 기준 미기록
+- 표 미기재 실행: Git 제외 로컬 디렉터리 보관, 선택 기준 미기록
 - 50 order/s: 1회, iterations 251, dropped 0
 - 250 order/s: 1회, iterations 7,296, dropped 204
 - 10,000 VU 계열: 3회, iterations `19,105`/`18,656`/`18,784`, dropped `10,797`/`11,346`/`11,117`
@@ -58,7 +58,7 @@
 | 1,000/s × 30초 / 1 | 10,000 VU, k6 4 CPU/6 GiB | 22,003 / 363.95/s | 7,899 | 26,803.69 / 27,122.84 ms | 14,681 `RESERVED`, nonterminal 0 |
 | 1,000/s × 30초 / 2 | 10,000 VU, k6 4 CPU/6 GiB | 17,111 / 275.47/s | 12,257 | 33,446.55 / 33,700.99 ms | 13,464 `RESERVED`, nonterminal 0 |
 
-- 표의 iterations, dropped, p95/p99: `로컬 산출물` k6 summary와 대조
+- 표의 iterations, dropped, p95/p99: Git 제외 로컬 디렉터리 k6 summary와 대조
 - 마지막 열 DB workflow 수: runner 출력에서 옮김, 원본 runner 로그 미보존으로 작성 중 재대조 불가
 
 - 4,000-VU profile: 시작 요청 `http_req_failed=0`, target arrival 유지 실패로 dropped iteration 발생

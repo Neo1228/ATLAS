@@ -34,7 +34,7 @@
 
 - 대상: `api-m.sandbox.paypal.com`만 허용
   - 다른 호스트에서 스크립트 중단, Live endpoint 호출 0회
-- 자격 증명: git 제외 `.env로컬 산출물`에서 프로세스 내부만 읽기, 출력 0건
+- 자격 증명: git 제외 `.env.local`에서 프로세스 내부만 읽기, 출력 0건
   - 출력에는 상태 코드와 비밀 아닌 필드만, 문서 응답 예시는 식별자 치환
 - 호출 1: 앱 `PayPalPayoutsRestClient`와 같은 요청 모양(`recipient_type=EMAIL`, USD, `PayPal-Request-Id` 헤더)의 Python 직접 호출
   - 지급 1.00 USD 4건 생성, 중복 `sender_batch_id` 재전송 5회 거부
@@ -42,7 +42,7 @@
   - 저장소 미반영 임시 테스트로 생성, 같은 요청 재전송, 조회 실행
   - 이 호출로 1.00 USD 지급 2건 추가(수정 후 1건, 수정 전 1건)
 - 수취인: Sandbox 개인 계정 1개, PayPal 계정 없는 임의 이메일 1개
-- 하네스: 저장소 미반영(Sandbox 자격 증명과 로컬 `.env로컬 산출물` 의존)
+- 하네스: 저장소 미반영(Sandbox 자격 증명과 로컬 `.env.local` 의존)
 
 ## 결과
 

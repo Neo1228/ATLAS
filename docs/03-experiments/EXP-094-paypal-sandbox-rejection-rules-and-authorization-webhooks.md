@@ -275,7 +275,7 @@
 - 실행: `PAYMENT.AUTHORIZATION.CREATED`와 `PAYMENT.AUTHORIZATION.VOIDED` 도착, 실제 void는 `PAYMENT.AUTHORIZATION.VOIDED` 발송
 - 실행: authorization A는 void, B는 capture, 시뮬레이터(`simulate-event`)로 `VOIDED` 1회 추가
 - 검증: 도착 본문마다 운영 `PayPalRestClient.verifyWebhook`과 같은 모양으로 `verify-webhook-signature`, 한 글자 변조 사본도 호출(음성 통제)
-- 하네스 결함 1건: 첫 실행의 터널 주소 정규식이 안내 문구 `admin로컬 산출물host.run`을 포착, PayPal이 엉뚱한 곳으로 전송, 도착 0건
+- 하네스 결함 1건: 첫 실행의 터널 주소 정규식이 안내 문구 `admin.localhost.run`을 포착, PayPal이 엉뚱한 곳으로 전송, 도착 0건
 - 결함 처리: 같은 실행의 터널 양성 대조 실패("닿지 않음")로 분모 제외, 정규식 수정과 양성 대조 실패 시 중단 적용 후 3회 실행
 - 3회 실행(양성 대조 통과) 관측:
 
@@ -472,10 +472,10 @@
 
 ### 실행 조건과 명령
 
-- 호출 대상: `https://api-m.sandbox.paypal.com`만, `.env로컬 산출물`의 `PAYPAL_BASE_URL`이 다르면 중단
+- 호출 대상: `https://api-m.sandbox.paypal.com`만, `.env.local`의 `PAYPAL_BASE_URL`이 다르면 중단
 - 필수 옵트인: `REAL_SANDBOX_OPT_IN=YES`(없으면 중단)
 - 자격 증명: `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, 구매자 승인용 `PAYPAL_SANDBOX_BUYER_EMAIL`, `PAYPAL_SANDBOX_BUYER_PASSWORD`
-- 자격 증명 출처: `.env로컬 산출물` 또는 `ENV_FILE`, 프로세스 내부에서만 읽기, 미출력·미저장
+- 자격 증명 출처: `.env.local` 또는 `ENV_FILE`, 프로세스 내부에서만 읽기, 미출력·미저장
 - 구매자 승인: `playwright`(headless Chromium)로 승인 링크 로그인·제출, `return_url`은 `http://127.0.0.1:18981`, 가로채 204 응답(EXP-086 방식)
 - 옵션: `PHASES`(`orders`/`auth`/`hunt`/`mock`), `REPS`(주문 변이별 반복 3)
 - 옵션: `AUTH_N`(authorization 수 8), `SEED`(순서 시드 94)

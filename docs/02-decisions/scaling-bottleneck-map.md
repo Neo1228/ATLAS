@@ -192,9 +192,9 @@ ATLAS_POOL_SIZE=5 \
 ATLAS_DB_URL="jdbc:postgresql://pgbouncer:5432/atlas" \
 ATLAS_POOLER_SIZE=48 ATLAS_POOLER_MAX_DB=52 \
 docker compose -f compose.yaml \
-  -f 로컬 산출물/compose.capacity-node.yaml \
-  -f 로컬 산출물/compose.capacity-distributed.yaml \
-  -f 로컬 산출물/compose.capacity-pooler.yaml \
+  -f compose.capacity-node.yaml \
+  -f compose.capacity-distributed.yaml \
+  -f compose.capacity-pooler.yaml \
   --profile observability --profile loadtest up -d
 ```
 
