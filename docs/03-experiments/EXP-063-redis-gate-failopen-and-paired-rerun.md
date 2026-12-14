@@ -341,7 +341,7 @@ GATE=redis RATES=2000 DURATION=30s \
 #       ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN=PT2S      (기본값)
 ```
 
-결과 원본은 Git 제외 로컬 디렉터리의 `redis-failopen/exp061/<라벨>/`(`analysis.json`/`series.csv`/`app.log`/`redis-slowlog.last`)와 각 run의 k6 요약에 있고 git에서 제외되어 저장소만으로는 재현·검증 불가. 디렉터리 이름 `exp061`은 작업 당시 이름이며 [EXP-061](EXP-061-event-log-fanout-and-replay.md)과 무관. 집계 도구는 `load-tests/redis-gate/`의 `aggregate.py`, `analyze.py`, `sampler.py`
+결과 원본은 로컬 디렉터리(Git 제외)의 `redis-failopen/exp061/<라벨>/`(`analysis.json`/`series.csv`/`app.log`/`redis-slowlog.last`)와 각 run의 k6 요약에 있어 저장소만으로는 재현·검증 불가. 디렉터리 이름 `exp061`은 작업 당시 이름이며 [EXP-061](EXP-061-event-log-fanout-and-replay.md)과 무관. 집계 도구는 `load-tests/redis-gate/`의 `aggregate.py`, `analyze.py`, `sampler.py`
 
 ## 정정
 

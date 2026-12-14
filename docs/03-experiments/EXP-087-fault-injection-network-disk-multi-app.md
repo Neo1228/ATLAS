@@ -523,7 +523,7 @@ ONLY="location-b-partition net-delay" load-tests/fault-injection/run-expansion-m
 RUNS=3 load-tests/fault-injection/dns-cache-probe.sh
 ```
 
-- 결과 위치: Git 제외 로컬 디렉터리의 `fault-injection/<시각>/<조건>/run-<n>/`(git 무시)
+- 결과 위치: 로컬 디렉터리(Git 제외)의 `fault-injection/<시각>/<조건>/run-<n>/`
 - 재시도 3조건: 첫 실행 하네스 수정 뒤 별도 디렉터리 재실행
 
 ## 후속 제안(적용하지 않음)

@@ -187,7 +187,7 @@
 CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 ```
 
-- 산출물: Git 제외 로컬 디렉터리의 `kafka-outage/<시각>/<조건>/run-<n>/`(git 제외)의 `result.json`, `samples.csv`, `topic-run.tsv`, 적용 로그 발췌, `summary.md` 요약
+- 산출물: 로컬 디렉터리(Git 제외)의 `kafka-outage/<시각>/<조건>/run-<n>/`의 `result.json`, `samples.csv`, `topic-run.tsv`, 적용 로그 발췌, `summary.md` 요약
 - 리소스 삭제: 실행 종료 시 compose 프로젝트 라벨 삭제, 실행 후 `atlasexp=f3` 라벨의 컨테이너/볼륨/네트워크 0개 확인
 - 호스트 부하(`uptime` load average): 실행 전 13.5(첫 캠페인)에서 5.0(마지막)까지 변동
 

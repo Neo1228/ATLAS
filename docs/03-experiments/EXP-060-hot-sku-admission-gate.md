@@ -45,7 +45,7 @@
 - 지표 주문당 DB tx: order DB 트랜잭션 증가량에서 유휴 시간분 제외 후 주문 수로 나눈 값
 - 기준선: [ADR-0046](../02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md) 원칙(원격 호출의 DB 트랜잭션 밖 실행)을 그대로 따르는 현재 구현
 - 재현: `load-tests/run-hot-sku-coordinator.sh`(gate = `GATE=redis` 또는 `GATE=precheck`)
-- 결과 원본: Git 제외 로컬 디렉터리의 `hot-sku-coordinator/`, git 제외로 저장소만으로 재현·검증 불가
+- 결과 원본: 로컬 디렉터리(Git 제외)의 `hot-sku-coordinator/`, 저장소만으로 재현·검증 불가
 
 ## 결과
 
