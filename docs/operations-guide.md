@@ -89,6 +89,39 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - 검색 API는 유지
   - 스키마 삭제는 ADR-0109 "롤백" 순서 준수
 
+### 쇼핑 비서 실행 예
+
+OpenAI를 첫 공급자로 두고 local OpenAI 호환 endpoint를 fallback으로 두는 실행. API key는 shell 환경 변수로만 넣고 파일과 로그에 남기지 않음
+
+```sh
+export OPENAI_API_KEY=...   # shell only
+ATLAS_LLM_ENABLED=true ATLAS_LLM_MULTI_PROVIDER=true ATLAS_LLM_OPENAI_MODEL=gpt-4o-mini \
+  ATLAS_LLM_OPENAI_BASE_URL=https://api.openai.com/v1 ./gradlew :atlas-application:bootRun
+```
+
+- failover 조건, 계측 이름, circuit 값: 위 "다중 공급자" 항목
+- local fallback 변경: `ATLAS_LLM_LOCAL_BASE_URL`, `ATLAS_LLM_LOCAL_MODEL`(둘 중 하나가 비면 해당 공급자 제외)
+
+키 없이 로컬 [Ollama](https://ollama.com)의 Qwen으로 실행: OpenAI 호환 `/v1` endpoint면 어느 모델이든 사용 가능. README "로컬 개발"의 shell에서 이어서 실행하고, `TOKEN`, `BUYER_REF`는 로그인 응답의 `accessToken`, `buyerRef`([계정 인증·복구](#계정-인증복구))
+
+```sh
+OLLAMA_HOST=127.0.0.1:11434 ollama serve &   # 이 기기에서만 듣는다
+ollama pull qwen2.5:3b
+ATLAS_LLM_ENABLED=true ATLAS_LLM_BASE_URL=http://127.0.0.1:11434/v1 ATLAS_LLM_MODEL=qwen2.5:3b \
+  ATLAS_LLM_READ_TIMEOUT=PT120S ./gradlew :atlas-application:bootRun
+curl -X PUT "localhost:8080/api/buyers/$BUYER_REF/assistant/spending-cap" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"capWon": 100000}'
+curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"message": "요가 매트 2개 담아줘"}'
+```
+
+- 응답의 `cart`(서버 계산 장바구니)와 `toolCalls`(도구별 실행, 거절과 사유)가 정본
+  - 결제는 앱이 보여 준 `cart.totalWon`을 구매자가 확인해 다음 차례에 `"confirmedTotalWon"`으로 보내야 `start_checkout`이 PayPal 승인 링크 생성
+  - 상한이 없으면 결제 미시작
+- 환율 공급자 기본값 `bok-ecos`는 `BOK_ECOS_API_KEY`가 없으면 환율을 읽지 못해 `start_checkout`이 `PAYMENT_PROVIDER_UNAVAILABLE`로 실패(#748 관측). key 없이 시연하려면 같은 shell에 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter` 추가([PayPal Sandbox](#paypal-sandbox))
+- 판매자 반품 권고는 LLM 없이 결정 규칙으로 응답하고, 활성 조건과 모델 평가는 [판매자 반품 권고](#판매자-반품-권고-v15-adr-0110)
+- 되돌리기: `ATLAS_LLM_ENABLED=false`로 재시작(대화 API는 503 `ASSISTANT_DISABLED`, 검색과 반품 권고는 그대로). 끝나면 `ollama stop qwen2.5:3b`와 `ollama serve` 중지
+
 ## 계정 인증·복구
 
 가입부터 MFA, 비밀번호 재설정까지의 API 계약과 시도 한도
@@ -115,7 +148,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - 0은 무한이므로 미사용
 - 기본(`ATLAS_ACCOUNT_NOTIFICATION_OUTBOX_ENABLED=true`, 설정하지 않아도 켜짐)
   - 기록: 요청 transaction이 `account_notification_outbox`(V9)에 (계정, 목적) 행만 기록. 토큰, 토큰 해시, 수신 주소는 outbox에 부재
-  - 전송: 전용 scheduler 스레드(`atlas-account-notification-`)의 worker가 1초마다 행 하나를 청구하고 토큰을 발급해 전송
+  - 전송: 전용 scheduler 스레드(`atlas-account-notification-`)의 worker가 1초마다 행 하나를 claim하고 토큰을 발급해 전송
   - 합산: 같은 목적의 재요청은 대기 행 하나로
   - 결과: 커밋 직후 종료와 SMTP 오류 30초에서 잃은 메일 0통(EXP-113 C1 0/60, C3 60/60 전달)
   - 비용: 전달 지연(정상 p95 약 2.4초), SMTP 수신 뒤 완료 기록 전 종료 시 같은 사용자에게 중복 1통(앞 메일 토큰 무효)
@@ -244,7 +277,7 @@ LIMIT 20;
   - 행위자, 본문: `actor`(원본에 없으면 NULL) / `payload`(원본 행에서 `reason` / `idempotency_key` / `request_facts_sha256`를 뺀 jsonb)
 - 운영자별 조치: `SELECT occurred_at, event_type, aggregate_type, aggregate_id FROM domain_audit_event WHERE actor = '<account id>' ORDER BY occurred_at DESC LIMIT 100;`
 - 대상별 이력: `SELECT occurred_at, event_type, actor FROM domain_audit_event WHERE aggregate_type = 'payout' AND aggregate_id = '<payout id>' ORDER BY occurred_at;` 사유 원문은 `source_table`, `source_id`로 원본에서 조회
-- 소비자 연결 시 ADR-0067과 같이 `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 범위까지만 읽어 커밋 순서 역전 회피
+- consumer 연결 시 ADR-0067과 같이 `tx_id < pg_snapshot_xmin(pg_current_snapshot())` 범위까지만 읽어 커밋 순서 역전 회피
 - 새 감사 테이블 생성 시 `record_domain_audit_event()`의 `CASE`에 매핑을 더하고 `AFTER INSERT` 트리거 적용
   - 매핑 부재 시 그 테이블의 INSERT 실패(누락의 조용한 통과 방지)
   - 운영자 조치가 아닌 잦은 쓰기 경로(판매자, 구매자 요청마다 쓰는 테이블)는 넣기 전에 EXP-113 H21과 같은 방법으로 쓰기 비용 측정
@@ -346,6 +379,23 @@ CSV 한 파일을 업로드해 report와 capture/refund를 exact ID로 대조하
 - `Transfer ID`는 PayPal 문서상 bank statement line과 대조할 식별자. 은행 거래 내역을 별도로 받지 않는 본 endpoint는 은행 입금 수령을 증명하지 않으며 payout 결과에 `NOT_VERIFIED_FROM_PAYPAL_REPORT_ALONE` 표시
 - 원본 report 저장이나 자동 SFTP 수집 미지원. 결과 응답만으로 감사 기록 생성 가능하나 보존 시 report hash와 결과를 접근 통제된 외부 감사 저장소에 보관
 
+## 검증된 거래 정합성
+
+- 한정 판매 재고 행 하나의 처리 한계: 약 772.7/s, offered 1,000/s에서 dropped 4,548건, p95 2.7초. 앱 인스턴스 증가만으로 같은 재고 행 병목이 풀리지 않는 조건은 [EXP-131](03-experiments/EXP-131-hot-sku-order-coordinator-ceiling-baseline.md)
+- 2-JVM 동시 PayPal 반환: capture 호출 196건 → 100건, request ID별 중복 호출 96건 → 0건. 조건과 반복 수는 [EXP-132](03-experiments/EXP-132-two-jvm-payment-capture-remeasurement.md)
+- Kafka `pause20`: DB event 2,000건, topic distinct 2,000건, lost 0, first-delivery 위반 0
+  - 중복 2/8/10 → 108/108/108, reconnect 원인 분리는 후속. [EXP-155](03-experiments/EXP-155-kafka-pause20-before-after.md)
+- 주문 환불, capture, 정산 journal 장기 drift: read-only finding과 운영자 조회, 해결 API, 자동 자금 이동 0건([ADR-0135](02-decisions/adr/ADR-0135-reconciliation-finding-operator-review.md))
+
+## DB 스키마 baseline과 마이그레이션
+
+DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.sql` 하나로 시작
+
+- 이전 증분 마이그레이션(V1~V75): 배포 전이라 같은 최종 스키마를 만드는 기준 마이그레이션으로 대체
+- 이전 버전 로컬 DB: Flyway 이력 불일치 → `docker compose down -v`로 볼륨 삭제 후 재기동
+- 이후 변경: 이미 있는 마지막 번호 다음 번호(`V<다음 번호>__...`)로 추가
+- 새로 시작: 빈 데이터베이스에서 시작하는 경우만 지원하고 기존 데이터의 자동 변환, backfill은 미지원([ADR-0006](02-decisions/adr/ADR-0006-v6-clean-start.md), 구 V6 결정. 현재 baseline에 기존 행을 검사해 중단하는 guard는 없음)
+
 ## 선택 구성 실행
 
 기본 비활성인 선택 구성을 켜는 절차
@@ -360,7 +410,7 @@ PayPal Payouts 자동 송금: 구매자 결제와 별도 경로, 기본 비활�
   - USD 지급 스냅샷, audit reason
 - 제한: API는 임의 receiver email 미수신, 미반환
 
-활성화 전 PayPal Sandbox Business 계정의 Payouts 권한과 recipient profile 적격성을 확인. JWT/MFA와 다른 전용 32-byte recipient encryption key를 생성. 아래 값을 `.env로컬 산출물`에 설정하고 현재 shell에만 로드
+활성화 전 PayPal Sandbox Business 계정의 Payouts 권한과 recipient profile 적격성을 확인. JWT/MFA와 다른 전용 32-byte recipient encryption key를 생성. 아래 값을 `.env.local`에 설정하고 현재 shell에만 로드
 
 ```sh
 ATLAS_PAYPAL_PAYOUTS_ENABLED=true
@@ -440,15 +490,16 @@ UPDATE payout_operator_account SET revoked_at = now() WHERE account_id = '<opera
 - 도구: JDK 25, Docker Compose. Compose가 `build/libs`의 JAR을 bind mount하므로 아래 `bootJar` 단계를 먼저 실행
 - PostgreSQL: location A/B가 각각 사용
 - coordinator: PostgreSQL과 loopback-only Mailpit SMTP는 추적되는 [`load-tests/compose-order-coordinator.yaml`](../load-tests/compose-order-coordinator.yaml)에서 함께 제공
-- 파일: Compose 정의는 저장소. service token 같은 비밀값을 담는 `inventory.env`만 git-ignore된 `로컬 산출물`에 유지
+- 파일: Compose 정의는 저장소. service token 같은 비밀값을 담는 `inventory.env`만 git-ignore된 `$ATLAS_LOCAL/out`에 유지
 - 네트워크: 기존 root `postgres` volume 미사용. internal API와 모든 host port는 loopback에만 bind
 
 ```sh
-mkdir -p 로컬 산출물 디렉터리/distributed-fulfillment
-if [ ! -f .env로컬 산출물 ]; then cp .env.example .env로컬 산출물; fi
-chmod 600 .env로컬 산출물
+. load-tests/lib/atlas-local.sh   # ATLAS_LOCAL 정의
+mkdir -p "$ATLAS_LOCAL/out/distributed-fulfillment"
+if [ ! -f .env.local ]; then cp .env.example .env.local; fi
+chmod 600 .env.local
 set -a
-. ./.env로컬 산출물
+. ./.env.local
 set +a
 if [ -z "${ATLAS_JWT_SIGNING_SECRET:-}" ]; then
   export ATLAS_JWT_SIGNING_SECRET="$(openssl rand -base64 32)"
@@ -469,11 +520,11 @@ location_b=00000000-0000-0000-0000-000000000002
   printf 'SPRING_MAIL_HOST=127.0.0.1\nSPRING_MAIL_PORT=1025\n'
   printf 'ATLAS_SERVER_PORT=%s\nATLAS_JWT_SIGNING_SECRET=%s\n' \
     "$ATLAS_SERVER_PORT" "$ATLAS_JWT_SIGNING_SECRET"
-} > 로컬 산출물 디렉터리/distributed-fulfillment/inventory.env
-chmod 600 로컬 산출물 디렉터리/distributed-fulfillment/inventory.env
+} > "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env"
+chmod 600 "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env"
 ./gradlew --no-daemon :atlas-inventory-location:bootJar :atlas-application:bootJar
 # JAR는 bind mount이므로 다시 빌드한 JAR을 적용하려면 container를 재생성한다(`--force-recreate`). DB volume은 유지된다.
-docker compose --env-file 로컬 산출물 디렉터리/distributed-fulfillment/inventory.env \
+docker compose --env-file "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env" \
   -p atlas-inventory -f load-tests/compose-inventory-location.yaml -f load-tests/compose-order-coordinator.yaml up -d --wait --force-recreate
 ```
 
@@ -485,8 +536,9 @@ docker compose --env-file 로컬 산출물 디렉터리/distributed-fulfillment/
 - 경계: Internal coordinator route는 remote reservation, location별 상태, 부분 실패 보상, 재조정을 별도로 검증
 
 ```sh
+. load-tests/lib/atlas-local.sh
 set -a
-. ./로컬 산출물 디렉터리/distributed-fulfillment/inventory.env
+. "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env"
 set +a
 java -jar atlas-application/build/libs/atlas-application.jar
 ```
@@ -532,7 +584,7 @@ curl -X POST http://127.0.0.1:8082/api/internal/order-inventory/reservations \
 - 기록: K6는 unique `RUN_ID`로 seller-scoped stock을 seed. HTTP status별 응답, p95/p99, reserved/pending/rejected 수, stock conservation 기록
 - 대조: `DB_CONTAINER` 설정 시 실제 iteration 수와 DB workflow 수를 대조. backlog가 모두 `RESERVED`로 수렴할 때까지 대기
 - 자원: Dropped iteration은 별도 보고. `K6_CPUS`, `K6_MEMORY`로 부하 생성기 자원 제한
-- 한계: 합성 profile이며 production capacity, SLO 대상 제외. 측정 결과는 [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md)에 있고 JSON은 git-ignore된 로컬 산출물 디렉터리에만 잔존
+- 한계: 합성 profile이며 production capacity, SLO 대상 제외. 측정 결과는 [EXP-059](03-experiments/EXP-059-order-reservation-load-and-idempotent-replay.md)에 있고 JSON은 git-ignore된 로컬 디렉터리에만 잔존
 
 - `TRANSPORT_RETRIES=1`: 별도 실행에서 HTTP status 0 또는 5xx 뒤 같은 요청 본문과 `Idempotency-Key`로 최대 한 번 재시도
 - `POLL=0`: 202 접수 처리량만 측정. 기본은 202 workflow를 terminal까지 polling
@@ -547,8 +599,9 @@ curl -X POST http://127.0.0.1:8082/api/internal/order-inventory/reservations \
 - 확인: 재시도 횟수, 회복 여부, status별 응답을 요약에 기록 → 응답 유실 후에도 workflow가 단일 건으로 수렴하는지 확인
 
 ```sh
+. load-tests/lib/atlas-local.sh
 set -a
-. ./로컬 산출물 디렉터리/distributed-fulfillment/inventory.env
+. "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env"
 set +a
 DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=250 DURATION=30s ./load-tests/run-distributed-coordinator.sh
 DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s ./load-tests/run-distributed-coordinator.sh
@@ -556,7 +609,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 ```
 
 - API: Location A/B는 각각 `http://127.0.0.1:8090`, `http://127.0.0.1:8091`
-- 저장소: K6 scenario, runner와 Compose 정의는 추적되는 `load-tests/`. 실행 JSON과 service token만 git-ignore된 로컬 산출물 디렉터리에 보관
+- 저장소: K6 scenario, runner와 Compose 정의는 추적되는 `load-tests/`. 실행 JSON과 service token만 git-ignore된 로컬 디렉터리에 보관
 - 근거: Inventory 경계와 수치는 [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md). coordinator/lease 정책은 [ADR-0060](02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0064](02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md) 참조
 
 느린 SQL 감지는 Java `DataSource` decorator로 선택 활성화
@@ -569,7 +622,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 - 감지기 활성, 비활성 상태는 startup INFO 로그로 기록
 - 세부 조건, 한계: [EXP-025](03-experiments/EXP-025-slow-query-detection.md)
 
-기본 API 주소: `http://127.0.0.1:8080`. `.env로컬 산출물`은 Spring 자동 로드 대상이 아니므로 위 예시처럼 shell 환경 변수로 전달. Gradle project path는 [`settings.gradle`](../settings.gradle)에 지정되며 `:atlas-application`의 대상은 `atlas-application/`. 운영 규칙은 [저장소 작업 지침](../AGENTS.md) 참고
+기본 API 주소: `http://127.0.0.1:8080`. `.env.local`은 Spring 자동 로드 대상이 아니므로 위 예시처럼 shell 환경 변수로 전달. Gradle project path는 [`settings.gradle`](../settings.gradle)에 지정되며 `:atlas-application`의 대상은 `atlas-application/`. 운영 규칙은 [저장소 작업 지침](../AGENTS.md) 참고
 
 ### 부하 측정의 PayPal·ECOS stub
 
@@ -594,13 +647,13 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 - PayPal Sandbox: [buyer-checkout](../load-tests/buyer-checkout.js)의 `paypal-sandbox-order-smoke`는 order 1회 생성, `paypal-sandbox-verify`는 수동 Buyer approval 뒤 `CAPTURED`, `PAID` 확인. Gate4 smoke도 1회만 허용; 기본 부하의 PSP 호출 0건
 - Coupon redemption: coupon cap 경합 검증만 수행. 결제 부하와 분리
 - 요약은 기본 stdout 출력. 파일 저장 시 `SUMMARY_FILE`을 지정하고 `atlas-application/build/k6-results/` 사용
-- 테스트 계정 비밀번호, PayPal credential은 무시 파일 `.env로컬 산출물`에 보관. 코드, 명령 인자, 결과 파일에 기록 금지
+- 테스트 계정 비밀번호, PayPal credential은 무시 파일 `.env.local`에 보관. 코드, 명령 인자, 결과 파일에 기록 금지
 - Buyer checkout 진단: `K6_DEBUG_ERRORS=true`는 stage, HTTP status, error code만 출력. Response body, token 미출력
 - Buyer 미결 checkout 상한: `buyer-checkout.js`, `coupon-redemption.js`는 VU마다 Buyer 하나로 결제하지 않은 checkout을 반복 생성
   - 영향: 운영 기본값이면 두 번째 반복부터 409, 400 발생
     - 기본값: Buyer당 미결 checkout 1건, 예약 수량 합 50개, 만료 hold SKU 재checkout 30분 쿨다운(ADR-0113)
   - 주의: `coupon-redemption.js` limited 모드는 409를 쿠폰 상한 경합으로 세므로 결과의 조용한 오류
-  - 실행 전 `.env로컬 산출물` 설정 후 application 재기동
+  - 실행 전 `.env.local` 설정 후 application 재기동
     - `ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS=1000000`
     - `ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS=2147483647`
     - `ATLAS_CHECKOUT_BUYER_LIMIT_EXPIRED_HOLD_COOLDOWN=PT0S`
@@ -611,7 +664,7 @@ K6 Compose app 준비 (처음 실행, Java 변경 후):
 
 ```sh
 ./gradlew --no-daemon :atlas-application:bootJar
-docker compose --env-file .env로컬 산출물 --profile loadtest up -d --build application
+docker compose --env-file .env.local --profile loadtest up -d --build application
 ```
 
 `Started AtlasApplication` 로그 확인 후 K6 시나리오 실행
@@ -619,7 +672,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest up -d --build 
 로컬 5초 checkout pilot:
 
 ```sh
-docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
+docker compose --env-file .env.local --profile loadtest run --rm \
   -e RUN_ID=local-pilot-001 \
   -e PROFILE=one-seller \
   -e UNIT_PRICE_WON=1000 \
@@ -637,11 +690,11 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 
 - Business app credentials, BOK ECOS API key(기본 provider 사용 시) 또는 무가입 Frankfurter provider
 - Sandbox Buyer 계정
-- `.env로컬 산출물`: `ATLAS_PAYMENT_PROVIDER=paypal`, Sandbox `PAYPAL_BASE_URL`, `ATLAS_PUBLIC_BASE_URL=http://127.0.0.1:18080`, `ATLAS_PAYMENT_RETURN_PORT=18080`
-- 승인 callback 준비: `docker compose --env-file .env로컬 산출물 up -d --build --wait application` (host `18080` → container `8080`)
+- `.env.local`: `ATLAS_PAYMENT_PROVIDER=paypal`, Sandbox `PAYPAL_BASE_URL`, `ATLAS_PUBLIC_BASE_URL=http://127.0.0.1:18080`, `ATLAS_PAYMENT_RETURN_PORT=18080`
+- 승인 callback 준비: `docker compose --env-file .env.local up -d --build --wait application` (host `18080` → container `8080`)
 - `bootRun` 사용 시 `ATLAS_PUBLIC_BASE_URL`을 실제로 열어 둔 app port와 일치
 
-- 무가입 FX source: `.env로컬 산출물`에 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter` 명시
+- 무가입 FX source: `.env.local`에 `ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter` 명시
   - 사용: ECB 일별 USD/KRW 기준환율. source, 기준일을 payment snapshot에 저장
   - 거부: 7일 초과, 유효하지 않은 값
   - 한계: 실시간 PayPal 환율이나 은행 체결률 미해당
@@ -656,7 +709,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 PayPal Sandbox order 생성:
 
 ```sh
-docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
+docker compose --env-file .env.local --profile loadtest run --rm \
   -e RUN_ID=paypal-smoke-001 \
   -e PROFILE=one-seller \
   -e UNIT_PRICE_WON=1000 \
@@ -669,7 +722,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 Capture, inventory, settlement 확인:
 
 ```sh
-docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
+docker compose --env-file .env.local --profile loadtest run --rm \
   -e RUN_ID=paypal-smoke-001 \
   -e PROFILE=one-seller \
   -e UNIT_PRICE_WON=1000 \
@@ -767,7 +820,7 @@ docker compose --env-file .env로컬 산출물 --profile loadtest run --rm \
 - PayPal 발 사건(ADR-0111, V16 `payment_provider_adjustment`)
   - 자동: 대시보드 환불과 capture 역전은 웹훅과 같은 트랜잭션에서 판매자 원장을 차감, `status='POSTED'`
   - 검토: capture 거절, 여러 판매자 checkout의 환불, capture 남은 금액을 넘는 환불은 돈을 움직이지 않고 `status='REVIEW'`(사유 `review_reason`)로 잔존
-  - 대기열: `SELECT * FROM payment_provider_adjustment WHERE status = 'REVIEW' ORDER BY updated_at`
+  - 검토 queue: `SELECT * FROM payment_provider_adjustment WHERE status = 'REVIEW' ORDER BY updated_at`
   - 수동 정정: 판매자에게서 뺄 금액을 운영자가 정하면 원장 정정 절차(아래 break-glass)로 기록
   - 짝 없음: 우리 operation과 capture 모두 짝이 없는 환불, 역전은 예전처럼 웹훅 재시도 뒤 dead letter로 이동
 - 분쟁(ADR-0115 1절, V18)
@@ -950,7 +1003,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 2. T 이후에 만들어진 결제, 환불, 지급은 DB에 행 부재이므로 PayPal에서 T 이후 구간을 대조
    - 캡처, 환불: PayPal Balance report를 올려 대사(위 "PayPal Balance report 대사")
      - DB에 없는 캡처, 환불은 `UNMATCHED`로 표시
-     - 구매자가 청구됐으나 주문이 없는 경우이므로 환불 또는 수동 반영을 결정
+     - 구매자 결제는 완료됐으나 주문이 없는 경우이므로 환불 또는 수동 반영을 결정
    - 지급: Balance report는 지급 결과를 증명 불가(`NOT_VERIFIED_FROM_PAYPAL_REPORT_ALONE`)
      - 대조: PayPal 지급 내역에서 T 이후 배치를 모두 열어 복원된 `settlement_payout`/`settlement_payout_dispatch_outbox`와 `sender_batch_id`로 일치
      - 위험: 복원 DB에 없는 지급은 이미 판매자에게 나간 돈이므로 해당 판매자의 지급 가능 잔액 과대
@@ -1072,13 +1125,13 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
   - 방어 가능한 결론은 "거절 주문이 durable 쓰기를 만든다"와 "그 쓰기를 없애면 포화 지점이 크게 밀린다"는 자릿수 수준
 - 교차 비교(EXP-062, 063): 두 방식의 처리량 차이는 run 간 잡음(A/A 대조 4.2%) 안
   - 조건: precheck / Redis gate 1,000/s / 보강 jar 2,000/s
-- 미재현: EXP-062의 Redis 팔 2회(1,501/s, 1,683/s)는 `fail_open`을 동반했으나 보강 jar에서는 13회 모두 `fail_open` 0회(원인 미확정)
+- 미재현: EXP-062의 Redis 조건 2회(1,501/s, 1,683/s)는 `fail_open`을 동반했으나 보강 jar에서는 13회 모두 `fail_open` 0회(원인 미확정)
 - EXP-062, 063은 Apple M3 Pro, Colima VM 8 vCPU에서 컨테이너 CPU 한도 합이 vCPU를 넘는 과할당 조건. 모든 구성요소가 한 호스트에서 실행
 
 - 재현 도구: Docker, JDK 25, `python3`
 - 선행: 두 JAR 생성(compose가 `build/libs`의 JAR bind mount)
 - 격리: 스크립트는 격리된 임시 container/network만 쓰며 종료 시 정리
-- 산출물: git-ignore된 로컬 산출물 디렉터리에만 기록 → 저장소에서 원본 결과 내려받기 불가
+- 산출물: git-ignore된 로컬 디렉터리에만 기록 → 저장소에서 원본 결과 내려받기 불가
 
 ```sh
 ./gradlew --no-daemon :atlas-inventory-location:bootJar :atlas-application:bootJar
@@ -1103,7 +1156,7 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 | `K6_CPUS` | `1` | k6 container CPU 한도 |
 | `LOCATION_CPUS` | `1` | inventory-location container CPU 한도 |
 | `APP_POOL_SIZE` | `10` | 애플리케이션 Hikari 최대 pool 크기 |
-| `OUT` | 로컬 산출물 디렉터리(타임스탬프별 하위 경로) | 결과 디렉터리 |
+| `OUT` | Git 제외 로컬 디렉터리(타임스탬프별 하위 경로) | 결과 디렉터리 |
 
 - `APP_POOL_SIZE`는 `SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE`보다 우선
 - `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_COMMAND_TIMEOUT`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_BREAKER_COOLDOWN`, `ATLAS_ORDER_INVENTORY_RESERVATION_ADMISSION_GATE_FAIL_OPEN`은 미설정 시 애플리케이션 기본값(`PT0.2S`, `PT2S`, `true`)을 쓰고 환경에 설정하면 Redis gate로 전달
@@ -1178,7 +1231,7 @@ curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
 - 정확성: `load-tests/event-log-gap-check.sh`
 - 측정: 쓰기 8개가 400건씩 총 3,200건을 쓴 1회 실행에서 현행 방식(`event_seq > cursor`)은 1,013건 누락, xmin 안전 방식은 누락 0건([EXP-061](03-experiments/EXP-061-event-log-fanout-and-replay.md))
 
-측정은 아래 스크립트로 재현. 결과는 git-ignore된 로컬 산출물 디렉터리에만 기록
+측정은 아래 스크립트로 재현. 결과는 git-ignore된 로컬 디렉터리에만 기록
 
 ```sh
 # 이벤트 로그 fan-out·replay. 기본값은 RATE=500, DURATION=60(초 단위 정수), CONSUMERS=3, BATCH=500, POLL_MS=200이다.
@@ -1196,10 +1249,10 @@ payload는 `schemaVersion`으로 버전을 관리
 - 버전: topic payload는 `schemaVersion`(현재 1) 포함
   - 필드 추가: 같은 버전
   - 이름, 형식, 뜻 변경 또는 삭제: 버전 상향
-  - 소비자: 모르는 버전을 건너뛰지 말고 중단(건너뛰면 offset이 지나가 그 이벤트 소실)
+  - consumer: 모르는 버전을 건너뛰지 말고 중단(건너뛰면 offset이 지나가 그 이벤트 소실)
 - key: `workflowId`. 중복 제거 헤더는 `event-id`(`workflowId:aggregateVersion`)
 - 고정: 필드 집합은 `ReservationEventPayloadContractTest`
-- relay 도입: 이미 소비 중인 외부 소비자가 있다면 `schemaVersion` 필드가 추가된 것만 차이(필드 추가)
+- relay 도입: 이미 외부 consumer가 소비 중이라면 `schemaVersion` 필드가 추가된 것만 차이(필드 추가)
 
 ## 정산 조회 투영 (V41, ADR-0167, 선택)
 
@@ -1234,7 +1287,67 @@ payload는 `schemaVersion`으로 버전을 관리
   - `atlas.settlement.entry.event.unevented_entries`: 이벤트 없이 원장에 들어간 항목 수, 0이 아니면 트리거 꺼짐 또는 우회 삽입
   - 투영 JVM: `atlas.settlement.projection.lag`(항목 삽입부터 적용), `entries.duplicate`, `checksum.drift`
 - drift 발생 시: `settlement_projection_drift` 행의 판매자와 구간으로 원인 확인 후, 해당 판매자 항목을 원장에서 다시 `COPY`(투영은 파생 데이터라 원장에서 언제든 재생성)
-- 계약: topic payload `schemaVersion`(현재 1), 소비자는 모르는 버전에서 멈춤. 필드 집합은 `SettlementEntryEventPayloadContractTest`
+- 계약: topic payload `schemaVersion`(현재 1), consumer는 모르는 버전에서 멈춤. 필드 집합은 `SettlementEntryEventPayloadContractTest`
+
+## 공개 상품 검색 Redis read cache (선택)
+
+`GET /api/products/search` 결과를 Redis에 두는 read cache. 기본은 꺼짐이며 꺼진 상태에서는 어댑터를 만들지 않음. 근거는 [EXP-161](03-experiments/EXP-161-catalog-search-redis-cache.md), [EXP-165](03-experiments/EXP-165-catalog-cache-singleflight.md)
+
+| 속성(접두사 `atlas.catalog.cache.`) | 환경 변수 | 기본값 | 의미 |
+|---|---|---|---|
+| `enabled` | `ATLAS_CATALOG_CACHE_ENABLED` | `false` | cache 활성화 |
+| `redis-uri` | `ATLAS_CATALOG_CACHE_REDIS_URI` | `redis://127.0.0.1:6379` | Redis 주소(활성 시 필수) |
+| `ttl` | `ATLAS_CATALOG_CACHE_TTL` | `PT30S` | 항목 TTL(양수). 실제 TTL은 기본값에 0~20% jitter 추가 |
+
+- 무효화: 상품 쓰기 transaction commit 뒤 version key(`catalog:search:version`) 1개를 증가. cache 키에 version 포함, 이전 항목 조회 0건
+- cache miss: Redis `SET NX PX` lease를 잡은 요청 하나(leader)만 DB 조회, 나머지는 짧게 대기 후 cache 읽기. 대기 시간 초과 시 직접 조회(fallback)
+- Redis 장애: 검색 실패가 아닌 miss로 처리하고, 오류 뒤 1초 동안 Redis 호출을 건너뛰며 DB로 조회
+- 신호: `atlas.catalog.read_cache.hit`, `miss`, `error`, `invalidate`, `singleflight.leader`, `singleflight.wait`, `singleflight.fallback`. dashboard는 `grafana/dashboards/atlas-catalog-cache.json`
+- 기본 TTL 30초의 근거: 2초는 broad search 11초보다 짧아 cache가 효과 없었고 30초에서 회복(EXP-165)
+- 한계: write가 많은 Seller catalog에서는 version 증가 빈도 상승으로 hit ratio 하락 가능. write 부하와 무효화 동시 측정 0건(EXP-161)
+- 끄는 순서: `ATLAS_CATALOG_CACHE_ENABLED=false`로 재시작
+- 앞단 nginx cache(공개 GET): `docker compose --profile edge-cache up`으로만 기동하는 `catalog-edge-cache`(host `127.0.0.1:18082`). `Authorization` 요청은 우회, 동시 miss는 합침
+
+## 상품 검색 read model (선택, ADR-0168)
+
+상품 변경 이벤트로 채우는 별도 저장소의 검색 경로. 별도 Gradle 모듈 없이 `atlas-catalog` 안에 두고, 별도 JVM과 DB는 같은 `atlas-application` 이미지를 역할 설정으로 띄움. 기본은 모두 꺼짐이며 운영 전환은 기각([ADR-0168](02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md), [EXP-190](03-experiments/EXP-190-catalog-search-read-model.md))
+
+| 역할 | 켜는 속성 | 동작 |
+|---|---|---|
+| 원본 앱: 변경 이벤트 relay | `atlas.catalog.change-event-relay.enabled=true` | `product_change_event`(V43) outbox를 Kafka topic으로 전송(key = productId, at-least-once). 기본값: `topic=atlas.catalog.product-changes`, `batch-size=200`, `poll-interval=PT0.2S`, `send-timeout=PT10S`, `published-retention=PT72H` |
+| 읽기 모델 JVM | `atlas.catalog.search-read-model.enabled=true` | consumer(색인), 검색 API `GET /api/read-model/products/search`, 재색인 트리거 `POST /api/internal/read-model/products/reindex` |
+| 검색 전용 JVM | `search-read-model.search-only=true` | consumer와 재색인 트리거 없이 검색 API만. 색인은 `search-only=false`인 다른 JVM이 같은 저장소에 수행 |
+
+- 저장소: `atlas.catalog.search-read-model.store` = `postgres`(기본, 별도 PostgreSQL 투영, `datasource.url` 기본 `jdbc:postgresql://127.0.0.1:5436/atlas_search`) 또는 `opensearch`(`opensearch.url` 기본 `http://127.0.0.1:9200`)
+- consumer: `consumer.bootstrap-servers`(`localhost:9092`), `topic`, `group-id`(`catalog-search`), `max-poll-records`(500)
+- 재색인 트리거: `service-token`(32자 이상). 앱 DB의 `product`를 전체 스캔해 재색인
+- 읽기 모델 JVM에는 `ATLAS_SCHEDULING_ENABLED=false`로 `@Scheduled` worker 전체를 끔(기본 `true`)
+- 검색 질의 전용 읽기 풀(선택, `atlas.catalog.search-read-pool.enabled`, 기본 `false`): `ProductServiceImpl.searchProducts` transaction만 별도 풀(`maximum-pool-size` 5, `connection-timeout` 500 ms)로 보냄. `url`이 비면 앱 DB와 같은 서버의 풀 분리, 값이 있으면 그 서버(streaming replica)
+- 검색 SQL 변형: `atlas.catalog.search.stage-one-hits-known`(기본 `false`)이 `true`이면 단계 1의 겹침 수 재계산을 생략(결과 동일)
+- 계약: 이벤트는 같은 상품의 밀린 행을 최신 version 하나로 합쳐 전송하고, 읽기 모델은 version-gated upsert로 중복과 순서 역전을 흡수
+- 끄는 순서: relay와 읽기 모델 flag를 끄고 재시작. outbox 행은 `published-retention` 뒤 정리, Kafka의 이벤트는 보관 기간 뒤 만료
+- 판정: 후보 B(별도 PostgreSQL)와 C(OpenSearch 단일 노드)의 운영 전환은 모두 기각, 현행 PostgreSQL 검색 유지 판정도 철회. 재검토 조건과 수치는 ADR-0168
+
+## 알림·감사 Kafka relay와 consumer (ADR-0169)
+
+알림 outbox와 감사 로그를 Kafka로 내보내는 relay와 별도 JVM의 consumer group. 기본 경로는 DB outbox worker([인증 메일 전달](#인증-메일-전달-outbox-adr-0102))이고 승격은 기각. 근거는 [ADR-0169](02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md), [EXP-191](03-experiments/EXP-191-notification-consumer-group-inbox.md)
+
+| 속성(접두사 `atlas.notification.`) | 기본값 | 의미 |
+|---|---|---|
+| `relay.enabled` | `false` | outbox와 `domain_audit_event`를 topic으로 전송(`ATLAS_NOTIFICATION_RELAY_ENABLED`) |
+| `consumer.enabled` | `false` | 알림 consumer(`atlas-notification-consumer`)와 감사 consumer(`atlas-audit-consumer`) 활성(`ATLAS_NOTIFICATION_CONSUMER_ENABLED`) |
+| `topic`, `bootstrap-servers` | `atlas.notification.events`, `localhost:9092` | 알림 topic, Kafka 주소. 감사 topic은 `atlas.audit.topic`(`atlas.audit.events`) |
+| `relay.batch-size`, `relay.send-timeout`, `relay.lease-duration` | `200`, `PT10S`, `PT30S` | 한 묶음 크기, 전송 한도, 감사 cursor를 쥐는 relay 하나의 lease(`send-timeout`보다 5초 이상 길게) |
+| `consumer.concurrency` | `1` | JVM당 consumer thread 수. 용량 산식의 consumer 수는 thread 합 |
+| `consumer.max-attempts`, `initial-backoff`, `max-backoff` | `3`, `PT1S`, `PT10S` | 처음 시도를 포함한 횟수. 넘기면 `<topic>.dlq`로 이동 |
+| `consumer.session-timeout`, `heartbeat-interval`, `max-poll-records` | `PT10S`, `PT3S`, `20` | rebalance 상한과 poll 크기 |
+| `consumer.inbox-lease` | `PT30S` | 다른 consumer가 처리 중인 이벤트를 가로채지 않는 기한. SMTP timeout 합보다 길게 |
+
+- 처리 순서: `event_inbox` claim, 토큰 발급과 SMTP 전송, inbox 완료, offset commit. `(consumer, event_id)` 유일 제약으로 중복 제거
+- JVM 역할 분리: relay를 켠 JVM은 `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=false`로 DB 알림 worker를 꺼 같은 행을 둘이 가져가지 않게 함. consumer는 별도 JVM
+- 신호: `atlas.notification.relay.published`, `atlas.notification.relay.failures`, `atlas.notification.consumer.outcomes`, `atlas.notification.consumer.process`, `atlas.notification.consumer.end_to_end`
+- 롤백: `ATLAS_NOTIFICATION_RELAY_ENABLED=false`, `ATLAS_NOTIFICATION_CONSUMER_ENABLED=false`, `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=true`로 재시작. 남은 outbox 행은 DB worker가 다시 가져가고 V42 표 2개는 유지
+- 한계: 중복 메일 방지는 inbox만으로 SMTP 읽기 timeout 뒤 재시도 창 차단 불가(DB outbox 경로와 같은 창, ADR-0169)
 
 ## EDA 전환 신호 (ADR-0103)
 
@@ -1381,6 +1494,10 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 
 - 상태: `검증 완료`(근거 문서와 테스트, 실험 존재) / `부분`(일부만 근거) / `미구현`
 - 해석: 실험은 모두 로컬 단일 호스트의 탐색적 측정이라 운영 보장 대상 제외. 수치는 각 문서의 조건(workload, n, 환경)과 함께 해석
+- 환불 합계 상한 DB 가드와 금액 정합성 증명: [ADR-0162](02-decisions/adr/ADR-0162-refund-cap-db-guard.md), [EXP-179](03-experiments/EXP-179-refund-money-invariants.md)
+- 용량 산식과 saga 경계(saga 용어 정의: [ADR-0163](02-decisions/adr/ADR-0163-service-split-scoring-and-saga-pattern.md#saga-용어-정의-1259)): [ADR-0160](02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md), [트래픽 프로필](01-requirements/capacity-profiles.md)
+- 전체 실험 RPS/TPS/VU 인벤토리: [traffic-scenario-inventory.md](03-experiments/traffic-scenario-inventory.md)
+- 환불 내부 owner nested class 검증: `OrderRefundStructureTest`, `OrderRefundProviderAdjustmentTest`
 
 테스트 baseline: `./gradlew clean check --no-build-cache --rerun-tasks --no-daemon` 기준 746건
 
@@ -1465,10 +1582,10 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 다중 SKU: 총 재고 1,000, 2,000/s, 60초, precheck, 앱 1대 3 CPU, k6 2대
     - SKU 1개(각 1,000): 1,862.6/s, dropped 6.9%, p95 1,545.3 ms, p99 4,813.8 ms
     - SKU 10개(각 100): 1,916.5/s, dropped 4.2%, p95 495.4 ms, p99 2,862.1 ms
-    - 두 팔 재고 불변식 통과, Hikari timeout 0, nonterminal 0
+    - 두 조건 재고 불변식 통과, Hikari timeout 0, nonterminal 0
     - JFR: 요청 스레드 3,382 samples, 상위 leaf 2.25% 이하; 보안 81.5%, Micrometer 23.1%, JSON 9.9%, JDBC 7.7%; 409 경로 CPU hotspot 0; SocketTimeout 623
   - 한계: 기준선과 gate는 세션이 달라 퍼센트 개선을 근거로 미사용
-    - EXP-156은 팔당 1회이고 k6 VU 상한에 민감. VU를 6,000으로 올린 SKU 10개 팔은 1,906.6/s, p95 1,640.5 ms로 네 기준 미달
+    - EXP-156은 조건당 1회이고 k6 VU 상한에 민감. VU를 6,000으로 올린 SKU 10개 조건은 1,906.6/s, p95 1,640.5 ms로 네 기준 미달
     - 실제 네트워크 지연 run은 미실시
     - Redis 복구 뒤 breaker close는 단위 테스트로 확인, 부하 run은 미실시
 - 5단계 독립 결제 서비스
@@ -1971,7 +2088,7 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 
 - 기준: [ADR-0160](02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md), [capacity-profiles.md](01-requirements/capacity-profiles.md)
 - 계산기: `python3 load-tests/capacity-model.py --offered <rps> --p95-ms <ms> [--hit-ratio <0..1>]`
-- 입력 누락 값은 `null`; 임의 기본값을 넣지 0건
+- 입력 누락 값은 `null`; 임의 기본값 입력 금지
 
 | 신호 | 확인 | 판정 |
 |---|---|---|
@@ -1981,8 +2098,8 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 | Kafka bytes | events × event bytes | partition 목표와 비교 |
 | instance 수 | offered / measured per instance | CPU, p99, drop 함께 |
 
-- cache hit는 DB read 0건이지만 version read는 남는
-- p95가 SLO를 넘으면 capacity가 미해당; drop과 error를 함께 본
-- instance 증설은 단일 row lock, 단일 Redis key, 단일 pool 병목을 풀지 0건
-- provider call latency를 DB hold time에 넣지 0건
+- cache hit는 DB read 0건이지만 version read 잔존
+- p95가 SLO를 넘으면 capacity 인정 불가. drop과 error를 함께 확인
+- instance 증설로 풀리지 않는 병목: 단일 row lock, 단일 Redis key, 단일 pool
+- provider call latency는 DB hold time에서 제외
 - saga 단계는 로컬 transaction, provider call, 보상, 복구 worker를 모두 기록

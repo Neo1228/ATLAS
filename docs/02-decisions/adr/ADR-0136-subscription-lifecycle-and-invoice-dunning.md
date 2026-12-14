@@ -1,4 +1,4 @@
-# ADR-0136: subscription 청구와 dunning
+# ADR-0136: subscription billing와 dunning
 
 - 상태: Accepted(1단계)
 - 날짜: 2026-12-07
@@ -9,7 +9,7 @@
 
 ## 배경
 
-- 반복 구매 상품의 plan, 구독 상태, 청구 주기, 실패 재시도 부재
+- 반복 구매 상품의 plan, 구독 상태, billing 주기, 실패 재시도 부재
 - 현재 PayPal provider의 merchant-initiated capture와 vault 미지원
 - 자동 결제 우선 구현의 위험: provider 계약과 dunning의 미검증 결합
 
@@ -20,7 +20,7 @@
 1. `atlas-order` 모듈의 subscription 하위 도메인
    - `subscription_plan`, `subscription`, `subscription_invoice`
    - seller plan API, buyer subscribe/pause/resume/skip/cancel API
-2. 청구
+2. billing
    - ACTIVE 구독의 `next_billing_at`이 지나면 기간 invoice 생성
    - `(subscription_id, period_start)` unique로 반복 worker 멱등
    - invoice 생성 뒤 다음 기간으로 전진

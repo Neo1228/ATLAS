@@ -1,6 +1,6 @@
 # ADR-0078: Seller 지급 운영자 통제와 Live gate
 
-- 상태: 채택(제안 PR, 병합은 통합 담당), Sandbox 전용
+- 상태: 채택, Sandbox 전용
   - 갱신: 운영자 사람별 신원과 승인자 ≠ 검증자 강제는 [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md)에서 구현
   - 사실 1의 "없음" 행(사람별 신원, 운영자 간 maker-checker): 기준 커밋 546d8002 시점 사실
   - gate 7 행: 현재 상태

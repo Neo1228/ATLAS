@@ -276,7 +276,7 @@
 FAULTS="order-db-kill app-oom" RUNS=5 load-tests/fault-injection/run-fault-injection.sh
 ```
 
-- 결과 경로: `로컬 산출물/fault-injection/<시각>/<조건>/run-<n>/`(git 무시)
+- 결과 경로: 로컬 디렉터리(Git 제외)의 `fault-injection/<시각>/<조건>/run-<n>/`
   - 파일: `requests.jsonl`, `result.json`, `meta.json`, 컨테이너 로그
   - 추가: 실행 전후 `uptime`, `docker stats` 요약
   - 종료 시 조건별 표 출력

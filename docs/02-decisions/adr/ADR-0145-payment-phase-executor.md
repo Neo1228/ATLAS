@@ -8,7 +8,7 @@
 
 ## 맥락
 
-`PaymentServiceImpl` 919줄은 세 변경 이유를 함께 가졌다.
+`PaymentServiceImpl` 919줄은 세 변경 이유를 함께 담고 있었다.
 
 | 변경 이유 | 예 |
 |---|---|
@@ -16,7 +16,7 @@
 | phase 상태 전이와 provider 호출 | reservePhase, finalizePhase, performPhase |
 | 환불·webhook 위임 | PaymentRefundWorkflow, PaymentWebhookProcessor |
 
-공개 API는 유지하면서 provider 호출과 phase 전이만 분리할 수 있었다. refund·webhook은 이미 별도 협력자에 위임돼 있어 줄일 코드가 없었다.
+공개 API는 유지하면서 provider 호출과 phase 전이만 분리하는 것으로 충분했다. refund·webhook은 이미 별도 협력자에 위임돼 있어 줄일 코드가 없었다.
 
 ## 결정
 

@@ -96,7 +96,7 @@ Content-Type: application/json
 
 - `order_refund_request_item.fulfillment_location_id`가 location 정본
 - 한 주문의 복수 cancellation은 item,location별 수량 합 검증
-- 동일 SKU가 복수 location에 있어도 location row별 분리
+- 동일 SKU가 복수 location에 걸쳐 있어도 location row별 분리
 
 ## Idempotency
 

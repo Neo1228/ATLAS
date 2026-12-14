@@ -1,7 +1,7 @@
 # EXP-192: choreography 3 broker 재측정
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `saga 100/s 12 s, burst 300/s 60 s`, VU `서비스 컨테이너 role당 2 instance, consumer thread 6`, S/P `S2/P2`
-- 상태: ✓ 결정(가정): 단계 1의 20 run, GUI 증거 창의 9 run, C1 재판정, clean 창 재측정 32 run(#1255), 교정 환경 재이행 18 run(#1255), 같은 ρ 비교와 (c2) 변형 61 run(#1259)으로 ADR-0163 결정 4 유지(#1255 재이행에서 올린 (c)의 개정 후보 상향은 #1259에서 같은 ρ 비교로 철회, 근거는 "#1259 재이행 결과" 절). 재측정 후 실행 0건 셀은 `범위 밖 결정(재측정 후)` 표에 재검토 조건 기록
+- 상태: ✓ 결정(가정): 단계 1의 20 run, GUI 증거 창의 9 run, C1 재판정, clean 창 재측정 32 run(#1255), 교정 환경 재실행 18 run(#1255), 같은 ρ 비교와 (c2) 변형 61 run(#1259)으로 ADR-0163 결정 4 유지(#1255 재실행에서 올린 (c)의 개정 후보 상향은 #1259에서 같은 ρ 비교로 철회, 근거는 "#1259 재실행 결과" 절). 재측정 후 실행 0건 셀은 `범위 밖 결정(재측정 후)` 표에 재검토 조건 기록
 - 날짜: 2026-12-11
 - 관련:
   - [#1253](https://github.com/Neo1228/ATLAS/issues/1253), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
@@ -38,7 +38,7 @@
 | [Azure Architecture Center, Idempotent Consumer](https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer) | 공식(Microsoft) | "Avoid this failure window by writing the deduplication marker and the business side effects in the same transaction." / "Record the key with an in-progress state, and then perform the external action." | inbox(중복 제거 표식)의 설계 기준, 외부 호출은 in-progress, 외부 호출, completed 순서 |
 | [Schroeder 외, "Open Versus Closed", NSDI 2006](https://www.usenix.org/legacy/event/nsdi06/tech/full_papers/schroeder/schroeder.pdf) | 학술(USENIX NSDI) | "for a fixed load, the mean response time for an open system model can exceed that for a closed system model by an order of magnitude or more" | 동료 심사 논문, burst 셀의 open 도착 모델 선택 근거 |
 | [Brendan Gregg, Active Benchmarking](https://www.brendangregg.com/activebenchmarking.html) | 사설(성능 분석 분야 저명 엔지니어) | "analyze the performance of all components involved using other tools, to identify the true limiter of the benchmark." | 벤치마크 중 실제 한계 요인 식별 기준, 포화 셀(ρ > 1)의 해석에 적용 |
-| [Elastic, Seven tips for better Elasticsearch benchmarks](https://www.elastic.co/blog/seven-tips-for-better-elasticsearch-benchmarks) | 공식(벤더 블로그) | "you need to repeat the same experiment multiple times and conduct a statistical significance test." | 반복과 유의성 검정 요구, 팔당 n 판단에 적용 |
+| [Elastic, Seven tips for better Elasticsearch benchmarks](https://www.elastic.co/blog/seven-tips-for-better-elasticsearch-benchmarks) | 공식(벤더 블로그) | "you need to repeat the same experiment multiple times and conduct a statistical significance test." | 반복과 유의성 검정 요구, 조건당 n 판단에 적용 |
 
 - 열람 방법: `fetch-doc.py`로 본문을 열어 위 문장을 확인(2026-12-13). Garcia-Molina, Salem 1987은 초록만 확인해 본문 인용 0건
 - 한계: 출처 문장은 패턴의 일반 정의이며 ATLAS 수치의 근거가 아님. 수치 판정은 이 문서의 사전 등록 규칙이 유지
@@ -420,7 +420,7 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 
 ## 측정 환경 교정(규칙 밖 판단)
 
-[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 후속 교정. 사용자 지시("잘못된 가상환경이나 리소스 설정으로 진행됐거나 오염된 측정을 전부 교정하고 재이행")에 따라 이 절과 아래 "재측정 계획"을 재측정 run 전에 고정한다. 앞 절의 값과 판정은 변경하지 않고, 새 환경의 재측정이 끝난 뒤에만 갱신한다
+[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 후속 교정. 사용자 지시("잘못된 가상환경이나 리소스 설정으로 진행됐거나 오염된 측정을 전부 교정하고 재실행")에 따라 이 절과 아래 "재측정 계획"을 재측정 run 전에 고정한다. 앞 절의 값과 판정은 변경하지 않고, 새 환경의 재측정이 끝난 뒤에만 갱신한다
 
 - 교정 근거와 컨테이너별 전수 표, 산식, 외부 출처: [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)
 - 교정 대상: 컨테이너 17개(Kafka 3, PostgreSQL 5, 서비스 9)의 한도 0건, Kafka 힙 기본 1 GiB, 시작 게이트의 호스트와 VM load1 의존
@@ -473,18 +473,18 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 
 ## 재측정 계획
 
-앞 절 "재측정 사전 등록"의 셀, 판정 규칙(R1~R7)을 기본으로 하되 R2의 표본 크기는 아래로 바꾼다. 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1255-env`(`EV_D_RESULTS=results-1255-env`, 앞 절 값과 합산하지 않음). 정확한 명령, 잠금 tag, 25분마다 `measure-lock.sh heartbeat`, 캡처 목록은 [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)의 "재이행 창 순서" 절이 정본. 비판 검토 결과 약 10개 창, 402분으로 축소(이전 14개 창, 725분)
+앞 절 "재측정 사전 등록"의 셀, 판정 규칙(R1~R7)을 기본으로 하되 R2의 표본 크기는 아래로 바꾼다. 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1255-env`(`EV_D_RESULTS=results-1255-env`, 앞 절 값과 합산하지 않음). 정확한 명령, 잠금 tag, 25분마다 `measure-lock.sh heartbeat`, 캡처 목록은 [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)의 "재실행 창 순서" 절이 정본. 비판 검토 결과 약 10개 창, 402분으로 축소(이전 14개 창, 725분)
 
 | 창 | 항목 | run 수 | 예상 소요(분) | 우선순위 | 근거 |
 |---|---|---:|---:|---|---|
 | D-1 | burst (a)(c)(d) 각 1, (d) X3 3, 기동 5, 부하 워밍업 6 | 6 | 51 | P0 | run당 6.1분(재측정 32 run의 인접 run 간격 25건 중앙값 368초) × 6 = 37 + 8 |
 | D-2 | X7r (d)(d0) 각 2 | 4 | 37 | P0 | 4 × 6.1 = 24 + 기동 5 + 부하 워밍업 5 + 캡처 3 |
-| D-3 | X7r (d)(d0) 각 2(팔당 누적 4) | 4 | 38 | P0 | 위와 동일, 창은 배치 변수로 기록 |
+| D-3 | X7r (d)(d0) 각 2(조건당 누적 4) | 4 | 38 | P0 | 위와 동일, 창은 배치 변수로 기록 |
 | D-4(조건부) | burst (c)(d) 각 2 추가: D-1에서 stuck 0이면 실행 | 4 | 38 | P1 | 4 × 6.1 + 14 |
 
 - 필요한 창: 필수 3개 126분(영역 기본 110 + 신규 16), 조건부 1개 38분
 - 표본 크기 정정: 사전 등록 R2의 기준은 "(d0) 3 run 중 2 이상, (d) 3 run 모두 0", 3 대 3 완전 분리의 Fisher 정확 검정은 양측 p=0.10으로 유의수준 0.05 미달
-- 정정안: 팔당 n=4(4 대 4 완전 분리의 양측 p=0.029)로 올리고 "(d0) 4 run 중 2 이상, (d) 4 run 모두 0"을 인과 성립 기준으로 사용(규칙 밖 판단)
+- 정정안: 조건당 n=4(4 대 4 완전 분리의 양측 p=0.029)로 올리고 "(d0) 4 run 중 2 이상, (d) 4 run 모두 0"을 인과 성립 기준으로 사용(규칙 밖 판단)
 - 0건 해석: (d) X3 3 run과 burst (c)(d) 추가 2회에서 stuck 0이어도 사건률 95% 상한은 n=3에서 63.2%, n=1에서 95%와 양립. "영구 stuck 근거 0건", "재발 0건"은 이 상한 안의 관측
 - 구성 변경: 부하 생성기를 `svc-orch`에서 `svc-client`로 분리(cpuset 8-9), SUT는 CFS quota 0건에 cpuset 0-7, run마다 `throttle` 필드(`nr_throttled` 비율)를 기록, THROTTLED run의 꼬리 지연은 quota 효과로 분리, 앞 절의 지연 값(패턴 비교의 H6 비율)은 17개 컨테이너 quota 0.4~0.5가 만든 throttle 차이일 가능성이 있어 직접 비교 불가
 - 도착 모델 한계: 부하 생성기가 고정 간격이라 포아송 도착보다 대기열 지연이 낮게 나옴
@@ -492,9 +492,9 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 - 생략(범위 밖 결정): (c)(c0) X7r(key 무관 판정 R3는 앞 절에서 1,129 대 1,138로 차이 0.8%), X6, (c) X3, X8b, X11 반복, (c0)(d0) base와 X7. 재검토 조건은 (d)(d0) X7r 결과가 앞 절과 반대로 나올 때 (c)(c0) X7r, burst 재측정에서 (c) 결과가 뒤집힐 때 (c) 반복 셀, R4 판정이 필요해질 때 base와 X7
 - 검증: `docker compose config -q`로 D 스택 구문 통과(evidence profile 포함, 실행 0건), `run.py` 컴파일과 게이트 스크립트 스텁 시험 통과, 스택 기동과 측정 run 0건, 위 소요 시간은 재측정 32 run의 결과 JSON 시각에서 환산한 예상값
 
-## 재이행 결과(교정된 환경)
+## 재실행 결과(교정된 환경)
 
-[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 재이행. 앞 절들의 값과 판정은 그대로 두고 이 절에 추가. 위 "측정 환경 교정"과 "재측정 계획"의 환경(cpuset 분리, 메모리 한도, Kafka 힙 512 MiB, 부하 워밍업, 새 시작 게이트)에서 측정, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1255-env`
+[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 재실행. 앞 절들의 값과 판정은 그대로 두고 이 절에 추가. 위 "측정 환경 교정"과 "재측정 계획"의 환경(cpuset 분리, 메모리 한도, Kafka 힙 512 MiB, 부하 워밍업, 새 시작 게이트)에서 측정, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1255-env`
 
 ### 창과 실행
 
@@ -529,7 +529,7 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 - 앞 절(한도 0건)과의 비교: burst stuck (c) 583/7,015/0 → 0/0/0, (d) 17,070/0 → 0/0/0, 지연 p95 (a) 104.1~131.0 → 96.7 s, (c) 165.9~202.0 → 18.3~19.6 s, (d) 174.3~231.0 → 59.2~72.0 s. (d0) X7r 중복 3/2/3 → 2/2/0/1(합 8 → 5, run당 평균 2.7 → 1.25)
 - 달라진 이유: 확정 불가, 환경 교정 항목(cpuset 분리와 quota 제거, 메모리 한도, Kafka 힙 512 MiB, 부하 생성기 분리, 워밍업)을 한 번에 바꿨고 항목별 분리 실험 0건이라 어느 항목의 효과인지 구분 불가. burst의 stuck이 한도 0건의 포화에 의존했다는 앞 절의 추정과 같은 방향이나 이 run들로 그 추정을 검정한 것은 아님
 
-### 재이행 가설 판정(사전 등록 규칙 그대로)
+### 재실행 가설 판정(사전 등록 규칙 그대로)
 
 | ID | 판정 | 근거(건수) |
 |---|---|---|
@@ -538,20 +538,20 @@ Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널
 | R6 burst 300/s 60 s | ✓ (c), (d), (a) | (a) 1 run stuck 0, (c) 3 run, (d) 3 run 모두 수렴 대기 180 s 안에 stuck 0. 사건률 95% 상한: (c), (d) 각각 0/3이라 63.2%, (a) 0/1이라 95%와 양립. 앞 절의 stuck 583/7,015/17,070은 이 환경에서 재현 0건 |
 | R7 ADR-0163 결정 4 유지 | ✓ 유지(규칙 밖 판단 병기) | (가) (a) 위반 0건이라 불성립. (나) burst 셀에서 (c) 지연 p95 18.3~19.6 s는 (a) 96.7 s보다 80~81% 짧고 위반 0이라 **성립**, (d) 59.2~72.0 s는 26~39% 짧아 불성립. (다) fanout 1이라 불성립. 규칙 7은 하나라도 성립하면 개정 후보 상향이므로 (c)를 개정 후보로 상향. 규칙 밖 판단: (나)는 burst 한 셀에서만 성립했고 (a) burst가 n=1, (c)의 X6와 X7r `notify` 중복 1,128~1,145건(앞 절, 이 환경에서 재측정 0건)이 남아 결정 4 변경은 보류 |
 
-- R3, R4, R5: 이 재이행에서 실행 0건(범위 밖 결정, 앞 절 판정 유지)
+- R3, R4, R5: 이 재실행에서 실행 0건(범위 밖 결정, 앞 절 판정 유지)
 - 판정 변화: ADR-0163 결정 4는 변경 0건. ADR-0170의 burst 근거와 (c)(d) 재검토 트리거 수치, D-224 행을 수정
 
-### GUI 증거(재이행 run)
+### GUI 증거(재실행 run)
 
 Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널과 Kafka UI. 막대 패널이라 시간 축 0개이고 입력은 `evidence_result` 표에 적재한 결과 JSON. 패널 제목의 "run 3개"는 적재된 run 전체(셀당 n은 위 표)이고 "120 s"는 burst에서는 180 s
 
-![Grafana stuck 재이행](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d1-stuck.png)
+![Grafana stuck 재실행](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d1-stuck.png)
 
 시나리오별 stuck: burst (a), (c), (d)와 X3 (d), X7r (d), (d0) 모두 0
 
 sha256 `93fae18018a6c339933cb18dc689d3d632ea78a36bffd3390a353cce4b977ab2`
 
-![Grafana 지연 재이행](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d1-latency-p95.png)
+![Grafana 지연 재실행](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/d1-latency-p95.png)
 
 시나리오별 saga 지연 p95 최대: burst에서 (a)가 가장 길고(약 97 s), (c) 약 20 s, (d) 약 72 s. 이 패널은 D-3 종료 뒤 적재 시점의 18 run 기준과 D-2 종료 뒤 적재(14 run)가 같은 그림이라 한 장만 실음
 
@@ -578,18 +578,18 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 - `T_conv` p95 패널은 `evidence-check.py`가 플롯 좌우 빈 구간(데이터가 (d) X3 한 칸뿐)으로 거부해 게재 0건, 값은 위 표의 (d) X3 `T_conv` p95 12.1~12.3 s, 재캡처는 스택 종료 뒤라 실행 0건
 - Jaeger, flamegraph 미사용: 질문이 건수 비교이고 trace 단위 질문은 앞 절 화면이 담당
 
-### 범위 밖 결정(재이행 후)
+### 범위 밖 결정(재실행 후)
 
 | 셀 | run 수 | 이유 | 재검토 조건 |
 |---|---:|---|---|
-| (c)(c0) X7r, X6, (c) X3, X8b, X11, base, X7 | 0 | 재이행 계획의 생략 항목. 이 환경에서 (c)의 `notify` 중복(X6, X7r 1,128~1,145건)은 재측정 0건 | (c)를 도입 후보로 다시 올릴 때 선행, 규칙 7(나)의 (c) burst 셀 성립이 근거가 되면 즉시 |
+| (c)(c0) X7r, X6, (c) X3, X8b, X11, base, X7 | 0 | 재실행 계획의 생략 항목. 이 환경에서 (c)의 `notify` 중복(X6, X7r 1,128~1,145건)은 재측정 0건 | (c)를 도입 후보로 다시 올릴 때 선행, 규칙 7(나)의 (c) burst 셀 성립이 근거가 되면 즉시 |
 | (d) X3 계획 6 중 | 3 | 예산 안 3 run만 계획(D-1 명세) | R1을 n=6으로 올릴 때 |
 | (a) burst n=1 | 1 / 3 | D-1 명세가 (a)를 1 run으로 한정 | (c) 도입 재검토 때 (a) burst n=3 |
-| (d0) X7r 중복의 인과 확정 | 4 대 4 | Fisher 양측 p=0.143으로 0.05 미달 | (d0) 팔 n 확대(양측 0.05 이하는 4 대 4 완전 분리) 또는 창 편차 원인 분리 |
+| (d0) X7r 중복의 인과 확정 | 4 대 4 | Fisher 양측 p=0.143으로 0.05 미달 | (d0) 조건 n 확대(양측 0.05 이하는 4 대 4 완전 분리) 또는 창 편차 원인 분리 |
 
 ## #1259 사전 등록: c2 셀과 같은 ρ burst
 
-[#1259](https://github.com/Neo1228/ATLAS/issues/1259)의 시나리오 D 재이행. 이 절은 측정 전에 고정하고, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`(`EV_D_RESULTS=results-1259`, 앞 절 값과 합산하지 않음)
+[#1259](https://github.com/Neo1228/ATLAS/issues/1259)의 시나리오 D 재실행. 이 절은 측정 전에 고정하고, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`(`EV_D_RESULTS=results-1259`, 앞 절 값과 합산하지 않음)
 
 ### 외부 근거(열람해 확인한 문장만)
 
@@ -645,7 +645,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | S1 포화 처리율 `sat` | (a), (c), (c2), (d) 각 1(맨 앞), D-6에서 (a), (c2) 각 1(재현성) | 4 + 2 | 800 saga/s를 8 s 주입해 대기열을 비우지 않은 상태의 처리율 μ를 잼. μ = 완료 시각 10~90 분위 구간의 처리율, `sat_valid` = 그 구간의 모든 완료 시점에 도착한 수 − 완료한 수가 0 초과 |
 | S2 같은 ρ burst `rho` | (a), (c), (c2), (d) 각 3 | 12 | Poisson 도착 λ = 0.5 × 앞 S1의 μ(앞 run 값, 재현성 run 제외), 60 s, 수렴 대기 180 s |
 | S3 (d) X3 잔여 | (d) X3 | 3 | 교정 환경 누적 6(앞 절 3 + 3) |
-| S4 c2 불변식 | (c2) X6, X7r, X3, X9 각 4 | 16 | 팔당 n=4 |
+| S4 c2 불변식 | (c2) X6, X7r, X3, X9 각 4 | 16 | 조건당 n=4 |
 | S5 대조와 기준 | (c) X6, X7r 각 2, (a) X3, X9 각 2 | 8 | (c)의 중복 기제가 이 환경에서 재현되는지(대조), (a)의 T_conv 기준 |
 | S6 경계 비교 | (a) 대 (am) X4, X5 각 3, base 각 2 | 16 | payment와 ledger 사이의 경계가 분리 database일 때와 같은 database 한 transaction일 때의 재시도와 복구 비용 |
 | 합 | | 61 | |
@@ -663,7 +663,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | Q2 | (c)의 X6, X7r 중복(앞 절 1,128~1,145건)이 이 교정 환경에서도 재현되고 (c2)에서 사라짐 | (c) 대조 4 run 중 중복 saga가 1 이상인 run이 있으면 "재현", (c2) Q1 ✓이면 중복 제거 효과는 inbox와 notify 키 두 변경의 합(분리 실험 0건). (c) 대조에서 중복 0이면 Q1의 0건은 기제 부재로도 설명되어 인과 서술 금지 |
 | Q3 | (c2)의 X3, X9 `T_conv` p95가 (a)의 1.5배 이내 | (a) X3, X9 각 2 run의 p95 최대 대비 (c2) 4 run의 p95 최대가 1.5 이하이면 ✓. X6, X7r은 (a)에 같은 주입이 없어 `미해당`(EXP-192 규칙 2 그대로) |
 | Q4 | 같은 ρ=0.5 Poisson 도착에서 (c2)의 p95가 (a)의 0.5배 이하이고 위반 0 | (1) 각 run의 `inflight_growth`(부하 마지막 10 s 평균 in-flight − 앞 10 s 평균) ≤ 0.5 × λ이면 ρ < 1 확인, 초과하면 그 run은 ρ ≥ 1 인공물로 표기하고 λ × 0.7로 같은 셀 재실행. (2) 각 패턴 3 run 모두 stuck 0, 중복 0, 불일치 0. (3) 지연 p95의 (c2)/(a): run별 p95 중앙값의 비 ≤ 0.5이고 최악 비(c2 최대 대 (a) 최소) ≤ 0.5이면 ✓, 아니면 ✗. (c)와 (d)도 같은 식으로 계산해 기록, 판정 대상은 중복 0이 가능한 (c2) |
-| Q5 | 규칙 2(대안의 `T_conv` p95가 (a)보다 50% 이상 짧고 위반 0)는 Q1, Q3, Q4가 모두 ✓일 때만 성립 | 하나라도 ✗면 불성립. 성립하면 ADR-0163 결정 4를 개정 후보로 올리고 ADR-0170 결정 1과 D-224를 수정, 단 ADR-0163 결정 2(C1 필요 조건)가 payment, ledger 서비스 분리를 막으므로 개정 확정이 아니라 후보 상향이며 확정 조건은 C1 트리거 충족. 불성립이면 결정 4 유지, ADR-0170과 D-224는 이 재이행의 수치만 갱신 |
+| Q5 | 규칙 2(대안의 `T_conv` p95가 (a)보다 50% 이상 짧고 위반 0)는 Q1, Q3, Q4가 모두 ✓일 때만 성립 | 하나라도 ✗면 불성립. 성립하면 ADR-0163 결정 4를 개정 후보로 올리고 ADR-0170 결정 1과 D-224를 수정, 단 ADR-0163 결정 2(C1 필요 조건)가 payment, ledger 서비스 분리를 막으므로 개정 확정이 아니라 후보 상향이며 확정 조건은 C1 트리거 충족. 불성립이면 결정 4 유지, ADR-0170과 D-224는 이 재실행의 수치만 갱신 |
 | Q6 | (d) X3 stuck 0 | 교정 환경 누적 6 run 모두 stuck 0이면 R1 "재현 0건"을 6 run으로 갱신(상한 정확식 1 − 0.05^(1/6) = 39.3%). 1 run이라도 stuck이면 그 run의 `drain_s`, 시작 조건을 기록하고 R1을 `✗` |
 | Q7 | μ 재현성 | 같은 패턴의 앞과 뒤 μ가 20% 이내면 "재현", 넘으면 λ는 앞 값 그대로 두고 비교 결과에 μ 변동을 병기(규칙 밖 판단) |
 | Q8 | 어느 경계를 분리하면 saga 보상이 필요해지는가 | 판정 입력은 (a)와 (am)의 X4, X5(각 3 run)와 모든 run의 `release` 효과 수. (1) 불변식(stuck, 불일치, 중복) 0이면 두 변형 모두 복구, (2) `T_conv` p95와 statement, transaction, 재시도 횟수의 차이는 run별 값으로 표기(두 변형의 p95 범위가 겹치면 "차이 0건", A/A 하한은 같은 창의 워밍업 값), (3) 보상(`release`)이 일어나는 경계는 capture 거절(5%)이 reserve 이후에 오는 location와 payment 사이이며, ledger 경계는 capture 이후에 거절이 없어 보상 호출 0건인지 `release` 효과 수와 단계별 효과로 확인. 이 규칙은 숫자를 표기하는 것이며 ✓ 또는 ✗ 판정 대상이 아님 |
@@ -672,9 +672,9 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 - 이 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 표기
 - 도착 모델 한계: S2는 Poisson(open 모델), 앞 절의 burst 300/s는 등간격이라 직접 비교 대상 0건, 앞 절의 (a) burst 포화(완료 17,05x/18,000)는 이 설계가 분리하려는 요인
 
-## #1259 재이행 결과
+## #1259 재실행 결과
 
-[#1259](https://github.com/Neo1228/ATLAS/issues/1259) 재이행. 앞 절들의 값과 판정은 그대로 두고 이 절에 추가. 위 "#1259 사전 등록" 절의 규칙을 그대로 적용, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`
+[#1259](https://github.com/Neo1228/ATLAS/issues/1259) 재실행. 앞 절들의 값과 판정은 그대로 두고 이 절에 추가. 위 "#1259 사전 등록" 절의 규칙을 그대로 적용, 결과 JSON은 저장소 밖 `~/.cache/atlas-ev-d192/results-1259`
 
 ### 창과 실행(#1259)
 
@@ -697,7 +697,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 
 - (a)의 μ는 앞과 뒤가 4.8% 차이로 재현, (c2)는 222.2 대 150.9로 32.1% 차이라 Q7 기준(20% 이내) 초과이며 λ는 앞 값(222.2)으로 고정(규칙대로), 두 run의 호스트 load1은 6.1과 10.2(기록만)이고 원인 확정 불가
 - 앞 절 burst 300/s에 대입: 300/109.4 = ρ 2.7이라 (a)는 포화, (c) 300/233.5 = ρ 1.3, (d) 300/255.5 = ρ 1.2
-- 말단 지연 산식: 부하 60 s 동안 쌓이는 양 ÷ 처리율로 구한 값은 (a) 약 105 s, (c) 약 17 s이고 재이행의 burst 지연 p95 (a) 96.7 s, (c) 18.3~19.6 s와 같은 크기. 앞 절 "(c) 지연이 (a)보다 80% 짧다"는 패턴 차이가 아니라 (a)만 ρ > 1이었던 차이로 설명(분리 시험이 아니라 산식 대조)
+- 말단 지연 산식: 부하 60 s 동안 쌓이는 양 ÷ 처리율로 구한 값은 (a) 약 105 s, (c) 약 17 s이고 재실행의 burst 지연 p95 (a) 96.7 s, (c) 18.3~19.6 s와 같은 크기. 앞 절 "(c) 지연이 (a)보다 80% 짧다"는 패턴 차이가 아니라 (a)만 ρ > 1이었던 차이로 설명(분리 시험이 아니라 산식 대조)
 - (d)는 같은 산식으로 약 10 s가 기대되지만 관측 59~72 s라 이 산식으로 설명되지 않음, 원인 확정 불가
 
 ### S2 같은 ρ=0.5 Poisson burst
@@ -731,7 +731,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 
 - 중복은 전부 `notify`의 초과 실행, (c) 대조 4 run 모두 1,129~1,141 saga(완료 saga의 94.2~95.5%)에서 재현, (c2) 16 run은 0건
 - (c2) 0건의 상한: run 단위 0/4의 95% 상한 52.7%(정확식), saga 단위로는 셀당 완료 saga 합 X6 4,790, X7r 4,782, X3 4,783, X9 1,645이므로 3/n이 각각 약 0.063%, 0.063%, 0.063%, 0.18%
-- 변경 효과의 분리: (c2)는 inbox와 notify 자연 키를 한 번에 넣은 구성이라 두 변경 중 어느 쪽이 중복을 없앴는지 분리 0건. notify 자연 키만 넣은 팔과 inbox만 넣은 팔은 실행 0건
+- 변경 효과의 분리: (c2)는 inbox와 notify 자연 키를 한 번에 넣은 구성이라 두 변경 중 어느 쪽이 중복을 없앴는지 분리 0건. notify 자연 키만 넣은 조건과 inbox만 넣은 조건은 실행 0건
 - (d) X3: 교정 환경 누적 6 run(앞 3 + 이번 3) 모두 stuck 0, 95% 상한 39.3%
 
 ### S6 경계 비교: payment와 ledger의 database 분리
@@ -763,7 +763,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | Q7 μ 재현성 | (a) 재현, (c2) 32.1% 차이 | 규칙대로 λ는 앞 값 고정, 변동은 비교 결과에 병기 |
 | Q8 경계 | 표기만 | 위 S6 절 |
 
-- 규칙 밖 판단: 앞 절 "재이행 결과"의 R7 (나) "(c)가 burst 셀에서 성립해 개정 후보 상향"은 철회. 근거는 (a)의 포화 ρ 2.7과 같은 ρ에서의 역전(위 S1, S2)이며, 앞 판정 규칙 문구 자체는 그 시점에는 충족이었으나 비교가 패턴 차이를 분리하지 못했다는 점이 이번 측정으로 드러남
+- 규칙 밖 판단: 앞 절 "재실행 결과"의 R7 (나) "(c)가 burst 셀에서 성립해 개정 후보 상향"은 철회. 근거는 (a)의 포화 ρ 2.7과 같은 ρ에서의 역전(위 S1, S2)이며, 앞 판정 규칙 문구 자체는 그 시점에는 충족이었으나 비교가 패턴 차이를 분리하지 못했다는 점이 이번 측정으로 드러남
 - 규칙 밖 판단: S6의 합친 변형 (am)은 지시 변경(경계 비교 추가)으로 사전 등록에 후속 추가했고 측정 전 커밋에 포함, 실행은 계획한 16 run 전부
 - 규칙 밖 판단: 호스트 load1이 8 이상으로 시작한 run이 61 run 중 29 run(기록만)이라 이 run들을 별도 표기하지 않고 값만 기록. 같은 ρ 비교의 (a) 3 run은 호스트 load1 7.9~9.3으로 (c)의 6.6~7.8과 같은 범위
 - X3 지연 해석(추정, 분리 시험 0건): (c2)와 (d)의 X3 `T_conv` p95 11.6~12.5 s는 `SESSION_TIMEOUT_MS` 10 s의 consumer group 재배정 대기와 같은 크기이고 (a)의 4.2 s는 HTTP 재시도와 lease 5 s의 합과 같은 크기
@@ -781,7 +781,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 - ATLAS 운영 코드 대응: 같은 DB의 `applyPaymentResult`는 로컬 ACID transaction이라 saga 보상이 필요한 경계 해당 0건. 필요한 경계는 별도 database의 location 호출(`RemoteLocationClient`, 기본 꺼짐)과 외부 PayPal 호출
 - 한계: 합성 서비스, 실패 경로는 capture 거절 5%와 주입 kill뿐, 실제 서비스 시간 분포와 다름
 
-### GUI 증거(#1259 재이행)
+### GUI 증거(#1259 재실행)
 
 Grafana(공식 Image Renderer, 대시보드 `saga-recheck-192`)의 막대 패널 4개이며 입력은 `evidence_result` 표에 적재한 #1259 결과 JSON 61 run(막대 패널이라 시간 축 0개). 증거 전용 잠금 1회(측정 0 run)에서 캡처
 
@@ -814,12 +814,12 @@ sha256 `1e4ede00725cc9a2f4fd413032cb6431e3e9cb7111885078c8af4e0722efb91a`
 
 ## 검증 상태
 
-- 실행 run: #1259는 계획 61 run 중 61 run(전부 CLEAN, 폐기 0건, 측정 0 run인 시도 4회), 이전은 단계 1 유효 20 run(계획 54, 오염 20/20), 증거 창 추가 9 run, 재측정 유효 32 run(계획 51), 교정 환경 재이행 18 run(계획 18)과 판정 제외 증거용 1 run
-- 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 재이행에서 burst stuck은 (c) 3 run, (d) 3 run, (a) 1 run 모두 0건이고 사건률 95% 상한은 (c), (d) 각각 63.2%와 양립, (d0) X7r 중복 3/4 run, (d) 0/4 run(Fisher 양측 p=0.143); #1259: (c2) 16 run 위반 0건((c) 대조 4 run 중복 1,129~1,141 saga), 같은 ρ=0.5 지연 p95 (a) 0.092~0.097 s 대 (c) 0.510~0.570 s로 규칙 2 불성립, 결정 4 유지
-- 하네스(`d-choreography-recheck/`): 재이행 중 코드 수정 0건, cpuset 분리와 `svc-client` 분리, 부하 워밍업, 시작 게이트, throttle 기록을 이 창에서 처음 실행해 확인(throttle은 quota 부재라 `nr_periods` 0); #1259: `c2`, `am`, `ARRIVAL=poisson`, `sat`, `rho` 추가(기본값은 EXP-183 동일), 환경 변수 `C_IDEMPOTENT`, `NOTIFY_KEY`, `MERGE_PAYLED`
+- 실행 run: #1259는 계획 61 run 중 61 run(전부 CLEAN, 폐기 0건, 측정 0 run인 시도 4회), 이전은 단계 1 유효 20 run(계획 54, 오염 20/20), 증거 창 추가 9 run, 재측정 유효 32 run(계획 51), 교정 환경 재실행 18 run(계획 18)과 판정 제외 증거용 1 run
+- 결론 근거: 건수와 불변식(stuck, 중복, 불일치, `comp_bad`, `stock_leak`). 재실행에서 burst stuck은 (c) 3 run, (d) 3 run, (a) 1 run 모두 0건이고 사건률 95% 상한은 (c), (d) 각각 63.2%와 양립, (d0) X7r 중복 3/4 run, (d) 0/4 run(Fisher 양측 p=0.143); #1259: (c2) 16 run 위반 0건((c) 대조 4 run 중복 1,129~1,141 saga), 같은 ρ=0.5 지연 p95 (a) 0.092~0.097 s 대 (c) 0.510~0.570 s로 규칙 2 불성립, 결정 4 유지
+- 하네스(`d-choreography-recheck/`): 재실행 중 코드 수정 0건, cpuset 분리와 `svc-client` 분리, 부하 워밍업, 시작 게이트, throttle 기록을 이 창에서 처음 실행해 확인(throttle은 quota 부재라 `nr_periods` 0); #1259: `c2`, `am`, `ARRIVAL=poisson`, `sat`, `rho` 추가(기본값은 EXP-183 동일), 환경 변수 `C_IDEMPOTENT`, `NOTIFY_KEY`, `MERGE_PAYLED`
 - 실행 0건: (c)(c0) X7r, (c) X3, X8b, X11, base, X7, (c2) X7, X8b, X11, burst 300/s, (am) X3, 같은 절대 도착률 `abs`, notify 자연 키만 또는 inbox만 넣은 팔. 재검토 조건은 사전 등록 절의 범위 밖 결정과 `범위 밖 결정(재이행 후)` 표
-- 한계: 환경 교정 항목을 한 번에 바꿔 항목별 효과 분리 0건, 호스트 load1이 시작 때 8 이상인 run이 #1255 재이행 18 run 중 11 run과 #1259 61 run 중 29 run(기록만), (c2) 포화 처리율 재현성 32.1% 차이, 같은 ρ 비교는 λ가 패턴마다 다름
-- C1과 GUI 증거: C1은 `coupling-audit.py` 결과를 앞 절에서 인용하고 `trace`(PayPal Sandbox e2e)는 실행 0건, GUI 증거는 "#1259 재이행 결과" 절의 Grafana 4장(`publish.sh 1260`, `evidence-check.py` 통과 후 직접 열어 확인), 중복 패널 1장은 검사 거부로 게재 0건
+- 한계: 환경 교정 항목을 한 번에 바꿔 항목별 효과 분리 0건, 호스트 load1이 시작 때 8 이상인 run이 #1255 재실행 18 run 중 11 run과 #1259 61 run 중 29 run(기록만), (c2) 포화 처리율 재현성 32.1% 차이, 같은 ρ 비교는 λ가 패턴마다 다름
+- C1과 GUI 증거: C1은 `coupling-audit.py` 결과를 앞 절에서 인용하고 `trace`(PayPal Sandbox e2e)는 실행 0건, GUI 증거는 "#1259 재실행 결과" 절의 Grafana 4장(`publish.sh 1260`, `evidence-check.py` 통과 후 직접 열어 확인), 중복 패널 1장은 검사 거부로 게재 0건
 
 ## 참고 자료
 

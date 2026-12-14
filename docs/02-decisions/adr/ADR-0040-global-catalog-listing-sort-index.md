@@ -1,6 +1,6 @@
 # ADR-0040: Global listing UUID 정렬 index
 
-- 상태: Proposed
+- 상태: Accepted(구현 완료)
 - 날짜: 2026-11-17
 - 추적: [Issue #305](https://github.com/Neo1228/ATLAS/issues/305)
 
@@ -48,7 +48,7 @@
 - EXP-028 100k product synthetic workload, 단일 PostgreSQL 18.6 session
 - warm cache, `LIMIT 101` exact-order index 전후 median
 
-| workload | index 전 | index 후 | 개선 |
+| workload | index 전 | index 후 | 개선 배율 |
 | --- | ---: | ---: | ---: |
 | global, no keyword | 277.666 ms [253.674–289.980] | 35.717 ms [25.219–45.695] | 7.8× |
 | broad substring (10%) | 241.486 ms [229.246–307.392] | 31.816 ms [25.256–36.940] | 7.6× |

@@ -1,7 +1,7 @@
 # EXP-191: 알림·감사 consumer group과 inbox
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `알림 200건/s + 감사 300건/s(peak, 60초), 3배 burst 60초`, VU `없음(SQL 생성기, consumer thread 3~12)`, S/P `S2/P2`
-- 상태: ✗ 기각(Kafka consumer group의 기본 경로 승격); 사전 등록은 commit `07a9e6b7`에서 고정했고 판정 규칙은 이후 변경 0건; 코드는 옵트인(기본 꺼짐)으로 유지; 이슈 #1255 clean 창 재측정에서 H2만 ✗ → ✓ 결정(가정), 나머지 ✗ 유지; 이슈 #1257 재이행 3차(같은 도착률 DB worker baseline, thread 3, 6, 12 saturate)에서 승격 재논의 조건 불충족, 산식 선형성 ✗(2차 ✓ 정정); 이슈 #1259 재이행 4차(1창)에서 출하 기본값(batch 20, poll 1초) DB worker는 μ 31.8~33.4건/s, ρ 4.1로 알림 130건/s 처리 불가, 감사 제외 Kafka run은 게이트 폐기로 실행 0건
+- 상태: ✗ 기각(Kafka consumer group의 기본 경로 승격); 사전 등록은 commit `07a9e6b7`에서 고정했고 판정 규칙은 이후 변경 0건; 코드는 옵트인(기본 꺼짐)으로 유지; 이슈 #1255 clean 창 재측정에서 H2만 ✗ → ✓ 결정(가정), 나머지 ✗ 유지; 이슈 #1257 재실행 3차(같은 도착률 DB worker baseline, thread 3, 6, 12 saturate)에서 승격 재논의 조건 불충족, 산식 선형성 ✗(2차 ✓ 정정); 이슈 #1259 재실행 4차(1창)에서 출하 기본값(batch 20, poll 1초) DB worker는 μ 31.8~33.4건/s, ρ 4.1로 알림 130건/s 처리 불가, 감사 제외 Kafka run은 게이트 폐기로 실행 0건
 - 날짜: 2026-12-11
 - 관련 문서
   - 이슈 [#1252](https://github.com/Neo1228/ATLAS/issues/1252), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)
@@ -245,7 +245,7 @@
   - ![grafana-rerun-peak-consumer-outcomes-rate](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/EXP-191-rerun-grafana-peak-consumer-outcomes-rate.png)
   - sha256 `16016b492b44aa52cae6fe3e9c10b16dafea2d101d8f39ccfd08429eaefcad04`, 감사 `recorded` 약 260건/s, 알림 `sent` 최대 약 150건/s, `failed`는 하단 선
 
-## 재이행 결과(이슈 #1255, C-1·C-2 교정 환경)
+## 재실행 결과(이슈 #1255, C-1·C-2 교정 환경)
 
 교정된 하네스(자원 한도, 시작 게이트, 부하 워밍업, 도착률 ρ 규칙)로 C-1과 C-2 창을 실행한 결과. 위 "재측정 결과" 절의 값은 지우지 않고 이 절에서 이전 값과 비교
 
@@ -266,7 +266,7 @@
 - 영향 run: C-1의 첫 두 rebalance(`rebalance-061119`는 consumer-3 정지만 수행, `rebalance-061438`은 앞 run이 consumer-3를 복구하지 못해 멤버 변화 0건이라 무효)는 아래 rebalance 판정 n에서 제외하고 표에는 기록
 - C-2 시작 때 이전 창이 남긴 `consumer-4` 컨테이너(`down`이 profile 밖 서비스를 지우지 못함)를 `docker rm -f`로 제거
 
-### 실행 목록(재이행)
+### 실행 목록(재실행)
 
 | run | 내용 | 호스트 load1 시작 | 결과 |
 |---|---|---:|---|
@@ -282,9 +282,9 @@
 - ρ 확인: `lag.csv` 표본 간격이 10~15초라 부하 구간 마지막 30초에 2~3개뿐이어서 기울기 규칙은 판정에 부적합(peak-1은 표본 2개 중 마지막이 77건). 규칙 밖 판단으로 부하 종료 뒤 lag 0까지 걸린 시간(0.1~1.3초)과 최대 lag(77, 124, 108건, 도착률 100건/s의 약 1초 분량 안팎)로 ρ < 1을 확인했고 λ × 0.7 재실행은 발생 0건
 - peak의 probe(앱 JVM `GET /api/products` 20건/s) p99 38.1 ms, 30.9 ms, 26.4 ms, 앱 JVM `process_cpu_usage` 평균 0.137, 0.094, 0.067
 
-### 칸별 판정(재이행)
+### 칸별 판정(재실행)
 
-| 칸 | 재이행 값 | 이전 값 | 판정 |
+| 칸 | 재실행 값 | 이전 값 | 판정 |
 |---|---|---|---|
 | H4 | 도착률 μ의 0.5배(알림 100건/s)에서 peak 3 run 전달 지연 p99 1.01, 1.24, 1.20초(규칙 10초 이하), 누락 0건 3 run 모두 | 알림 200건/s에서 p99 61.6초, 60.4초 | ✓ 결정(가정), 범위는 "측정한 μ의 0.5배"에 한정. 알림 200건/s는 이번 μ(약 202건/s)와 같아 ρ ≈ 1이고 그 도착률의 실행은 0건 |
 | H2 | rebalance 3 run(leave + join) 중복 0건, `failed` 0건, 누락 0건 | n=1에서 중복 0건 | ✓ 결정(가정) n=3, 0건/3의 사건률 95% 상한 63.2%와 양립 |
@@ -297,7 +297,7 @@
 - rebalance 전달 지연 p99(3.66, 7.46, 13.40초)는 peak p99(1.0~1.2초)보다 길고 run 간 차이가 큼. rebalance 동안 consumer 멤버 변화가 지연을 만든 것으로 추정하나 판정 입력 아님(규칙은 중복과 누락)
 - 판정이 바뀌는 칸: H4 ✗ → ✓ 결정(가정)(범위 한정), H2 n=1 → n=3. 기본 경로 승격 결정은 burst ✗, H9 ✗, 산식 ✗(75%, 기준 80% 미만)가 남아 ✗ 유지, ADR-0169와 D-223의 사유와 재검토 조건 수치를 갱신
 
-### 재이행 GUI 증거
+### 재실행 GUI 증거
 
 - Grafana peak 3 run 구간 consumer group lag(알림 최대 70건, 감사 최대 47건, 매 run 0으로 복귀)
   - ![c1-peak-lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/c1-peak-lag.png)
@@ -327,7 +327,7 @@
   - ![c2-baseline-outbox](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/c2-baseline-outbox.png)
   - sha256 `b2ecafe90f96877af49b77aae29c2ce51b15e512bdf1b1dc15aca0113497b764`
 
-### 재이행 한계
+### 재실행 한계
 
 - ρ < 1 확인은 표본 간격 때문에 규칙의 기울기 대신 lag 0 복귀 시간으로 대체
 - 모든 run이 THROTTLED(`kafka-1` quota), 지연 값은 quota 효과를 포함하며 quota를 푼 대조 run은 실행 0건
@@ -335,9 +335,9 @@
 - rebalance 3 run은 시작 시점과 멤버 구성이 같지만 run 간 p99 차이가 큼(3.66~13.40초), 사건률 판정은 n=3에서 상한 63.2%와 양립
 - 앱 이미지는 `f755af03d970` 재사용, 소스 차이 0개
 
-## 재이행 2차(broker quota 제거)
+## 재실행 2차(broker quota 제거)
 
-1차 재이행의 THROTTLED(전 run에서 `kafka-1`이 `nr_periods`의 82~93%)가 교정에서 건 broker CFS quota(cpus 0.75)였음이 확인돼, 통합 브랜치가 `compose.kafka.yaml`에서 quota를 빼고 cpuset 0-7만 남김(`231365ca`). 같은 앱 이미지(`f755af03d970`)와 하네스로 판정 셀(saturate, peak, burst)만 한 창에서 다시 실행. 사전 등록 판정 규칙은 그대로이고, rebalance는 건수와 불변식 칸이라 재실행 0건
+1차 재실행의 THROTTLED(전 run에서 `kafka-1`이 `nr_periods`의 82~93%)가 교정에서 건 broker CFS quota(cpus 0.75)였음이 확인돼, 통합 브랜치가 `compose.kafka.yaml`에서 quota를 빼고 cpuset 0-7만 남김(`231365ca`). 같은 앱 이미지(`f755af03d970`)와 하네스로 판정 셀(saturate, peak, burst)만 한 창에서 다시 실행. 사전 등록 판정 규칙은 그대로이고, rebalance는 건수와 불변식 칸이라 재실행 0건
 
 - 창: 잠금 `c1` 08:37~09:12 실사용, broker는 `docker inspect`로 `NanoCpus 0`, `CpusetCpus 0-7`, `CpuQuota 0` 확인
 - THROTTLED: 사용 run 7건 모두 `THROTTLE_OK`(`nr_throttled / nr_periods` 0.003~0.019, 기준 0.05 이하), 1차는 0.182~0.261, 상위는 application, consumer, postgres로 바뀜(각 1~179 period)
@@ -372,7 +372,7 @@
 - ρ 값: peak는 ρ = 130 ÷ 275 = 0.47, 알림 200건/s이면 ρ = 0.73으로 처리 가능한 구간이나 실행 0건
 - 한계: `ev_load`와 `psql`이 postgres 컨테이너 안에서 돌아 SUT와 CPU 분리 불가, 도착 간격 등간격이라 p99는 하한 쪽 값, 호스트 load1 시작이 8 이상인 run이 saturate, peak 2~3(게이트는 컨테이너 유휴 CPU 기준 통과)
 
-### 재이행 2차 GUI 증거
+### 재실행 2차 GUI 증거
 
 - Grafana peak 3 run 구간 consumer group lag(알림 최대 21건, 감사 최대 10건, 매 run 0으로 복귀)
   - ![c3-peak-lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/c3-peak-lag.png)
@@ -396,13 +396,13 @@
   - ![c3-kafkaui-group](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1256/c3-kafkaui-group.png)
   - sha256 `638f68399504965ce16fe74ddd9bb765ee58cbac92c7ead73f463ffc909e0213`
 
-## 재이행 3차 사전 등록(이슈 #1257)
+## 재실행 3차 사전 등록(이슈 #1257)
 
-[#1257](https://github.com/Neo1228/ATLAS/issues/1257)의 시나리오 C. 이 절은 측정 run 전에 고정하며 앞 절의 판정 규칙(H1~H9, 재측정, 재이행 2차)은 변경 0건
+[#1257](https://github.com/Neo1228/ATLAS/issues/1257)의 시나리오 C. 이 절은 측정 run 전에 고정하며 앞 절의 판정 규칙(H1~H9, 재측정, 재실행 2차)은 변경 0건
 
 ### 공백과 범위
 
-- H9 공백: DB worker baseline은 알림 100건/s + 감사 100건/s(재이행 1차)에서만 측정, 2차 Kafka peak는 알림 130건/s + 감사 100건/s라 도착률이 달라 직접 비교 불가
+- H9 공백: DB worker baseline은 알림 100건/s + 감사 100건/s(재실행 1차)에서만 측정, 2차 Kafka peak는 알림 130건/s + 감사 100건/s라 도착률이 달라 직접 비교 불가
 - H5 공백: 2차 산식 일치(예측 272건/s 대비 실측 275건/s, 101%)는 입력 68건/s가 이전 환경의 thread 3 값이라 한 점 비교
 - 이번 창의 셀: 같은 도착률(알림 130건/s + 감사 100건/s)의 DB worker baseline 3 run, DB worker 처리율 saturate 1 run, 같은 창의 Kafka peak 1 run, Kafka 경로 saturate thread 3, 6, 12
 - 범위 밖: 기본 경로 승격의 실제 변경(재논의 조건 충족 여부만 기록), 운영 SLO 주장(아래 SLO는 가정), D 시나리오 셀
@@ -500,9 +500,9 @@
 - 하네스 변경(자기 디렉터리): `scenario.sh`에 `dbsaturate` 셀과 컨테이너 cgroup CPU 증가분(`cpu_load_window`)과 DB worker outcome 수집, `warm-window.sh`의 DB worker 경로 대기(`WARM_PATH=db`, 이전에는 inbox 600건을 기다려 윈도마다 120초를 채움), `harness.py`의 `lag0`, Grafana 패널 7(DB worker 처리량)과 8(JVM CPU), 단계 실행 스크립트 `window-1257.sh`
 - 증거 계획: 패널 6(`atlas_account_notification_pending`, 이전에 baseline 패널이 No data였던 원인은 패널 1, 2가 consumer JVM 지표만 질의해서), 패널 7, 패널 8, Kafka peak의 패널 1, 2
 
-## 재이행 3차 결과(이슈 #1257)
+## 재실행 3차 결과(이슈 #1257)
 
-위 "재이행 3차 사전 등록"의 규칙 그대로 판정. 값은 `results.jsonl`의 건수, 시각, cgroup `cpu.stat`에서 계산(원자료는 저장소 밖)
+위 "재실행 3차 사전 등록"의 규칙 그대로 판정. 값은 `results.jsonl`의 건수, 시각, cgroup `cpu.stat`에서 계산(원자료는 저장소 밖)
 
 ### 창과 게이트
 
@@ -529,7 +529,7 @@
 - drain은 `wait`가 1초 간격으로 확인한 값이라 μ에 ±1초 오차(drain 3.8초면 μ 약 320~366건/s)
 - baseline의 전달 지연 p99는 `ev_load`가 100 ms마다 한 묶음을 넣는 등간격 도착에서 잰 하한 쪽 값
 
-### 칸별 판정(재이행 3차)
+### 칸별 판정(재실행 3차)
 
 | 칸 | 측정값 | 판정 |
 |---|---|---|
@@ -564,7 +564,7 @@
 - 같은 도착률 비교는 도착 간격이 등간격이라 p99가 하한 쪽, Kafka 쪽은 같은 창 n=1과 다른 창 인용 3 run이라 창 효과 분리 run 0건
 - 재 run의 μ가 첫 run과 최대 19%(thread 12: 455 대 370) 다름. 선형성 ✗ 판정은 첫 run과 평균 모두 같은 방향
 
-### 재이행 3차 GUI 증거
+### 재실행 3차 GUI 증거
 
 - Grafana 패널 6: DB worker baseline 3 run과 dbsaturate 구간 outbox 대기 행(최대 14행, 대부분 0~1행, `failed` 0)
   - ![c4-db-worker-outbox-pending](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1258/c4-db-worker-outbox-pending.png)
@@ -582,7 +582,7 @@
   - ![c4-kafka-peak-outcomes](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1258/c4-kafka-peak-outcomes.png)
   - sha256 `dfcc549246e877c9cce112dd7640a8be98573e11f570d96abf10f68e4767a110`
 
-### 재이행 3차 판정 요약
+### 재실행 3차 판정 요약
 
 - ✗ 승격 재논의 조건 불충족: 같은 도착률에서 두 경로 모두 p99 10초 이하(지연 동등)이고, Kafka 경로의 JVM CPU 합이 DB worker의 3.0배(알림 1,000건당 11.3 대 평균 3.7 core-초)이며 probe p99도 높아 지연과 CPU 모두 Kafka 경로의 우위 근거 0건
 - ✗ 산식 선형성: thread 3, 6, 12에서 μ 213, 316, 455건/s(e 0.74, 0.53), 2차의 "산식 101%" 판정은 한 점 우연으로 정정
@@ -590,9 +590,9 @@
 - ✓ 결정(가정) Tc 실측 교체: 가정 30 ms 대신 14 ms(thread 3 기준 역산)
 - 재검토 조건: 알림 요청이 DB worker μ_db 341건/s(이 호스트) 근처인 약 240건/s를 넘고 DB worker p99가 10초를 넘을 때, 또는 감사 소비를 뺀 Kafka run으로 CPU 비대칭이 해소되는 값이 나올 때
 
-## 재이행 4차 사전 등록(이슈 #1259)
+## 재실행 4차 사전 등록(이슈 #1259)
 
-[#1259](https://github.com/Neo1228/ATLAS/issues/1259)의 시나리오 C(P1). 이 절은 측정 run 전에 고정하며 앞 절의 판정 규칙(H1~H9, 재측정, 재이행 2차와 3차)은 변경 0건
+[#1259](https://github.com/Neo1228/ATLAS/issues/1259)의 시나리오 C(P1). 이 절은 측정 run 전에 고정하며 앞 절의 판정 규칙(H1~H9, 재측정, 재실행 2차와 3차)은 변경 0건
 
 ### 공백과 범위(4차)
 
@@ -655,7 +655,7 @@
 - 창: 잠금 tag `c1`, 목표 사용 35~40분, 잠금 취득은 순번(D, B 다음 C)을 지킴
 - 무효와 폐기: 게이트 DIRTY 또는 DISCARD는 폐기 후 같은 셀 재시도(최대 3회), peak의 알림 요청 건수가 7,800건이 아니면 무효, saturate의 알림 요청 건수가 3,000건이 아니면 무효
 - 워밍업 `UNSTABLE`(첫 윈도 외)은 규칙 밖 판단으로 기록하고 측정을 계속. 출하 기본값의 DB 경로는 도착률 40건/s의 워밍업 부하가 μ_def 예측(약 36건/s)을 넘는 구성이라 윈도마다 queue가 쌓이는 구조이므로 이 경우 `UNSTABLE`은 예상되며 그 사실을 같은 절에 기록
-- 하네스 변경(자기 디렉터리): `window-1259.sh` 추가(재이행 3차의 `window-1257.sh`와 같은 구조, 감사 제외 peak와 단계 시각 기록). 제품 코드 변경 0건
+- 하네스 변경(자기 디렉터리): `window-1259.sh` 추가(재실행 3차의 `window-1257.sh`와 같은 구조, 감사 제외 peak와 단계 시각 기록). 제품 코드 변경 0건
 - 증거 계획: Grafana 패널 6과 7(출하 기본값 DB worker의 outbox 대기 행과 처리량), 패널 1과 2(Kafka peak의 lag와 처리량), 패널 8(JVM CPU의 감사 포함 대 제외)
 
 ### 다중 DB 변형 K-DB 사전 등록(4차)
@@ -698,16 +698,16 @@
 
 ### 1창에서 못 한 칸의 재시도 사전 등록(4차)
 
-1창 결과(아래 "재이행 4차 결과") 뒤, 2창 측정 전에 고정. 1창의 감사 제외 peak 3회가 다른 에이전트의 Testcontainers 컨테이너(호스트 load1 44.9~50.5)로 게이트 폐기되어 실행 0건이고, 감사 포함 peak는 호스트 load1 25.2에서 1 run
+1창 결과(아래 "재실행 4차 결과") 뒤, 2창 측정 전에 고정. 1창의 감사 제외 peak 3회가 다른 에이전트의 Testcontainers 컨테이너(호스트 load1 44.9~50.5)로 게이트 폐기되어 실행 0건이고, 감사 포함 peak는 호스트 load1 25.2에서 1 run
 
 - 2창에 같은 판정 규칙의 P-c, P-d를 다시 넣음: T2 peak를 감사 포함, 감사 제외, 감사 포함, 감사 제외 순으로 4 run. K-DB의 K-a 통제군 2 run과 같은 run을 씀(T2 감사 포함 2 run)
 - 1창의 감사 포함 1 run(p99 31.6초, 호스트 load1 25.2)은 오염으로 분류하고 P-c의 n에 합산 0건. 이 분류 규칙(호스트 load1 20 초과이면 시간 판정 제외)은 1창 결과를 본 뒤 고정한 값이라 규칙 밖 판단
 - P-e의 같은 창 DB worker x_db는 1창의 2 run(9.11, 6.31)으로 대체하고 2창에서 DB worker 재측정 0건. 두 창의 값을 섞은 비교라 창 효과 분리 0건을 한계로 표기
 - 시작 게이트: 3차와 동일. 단 DIRTY 원인이 다른 에이전트의 컨테이너인 경우 같은 셀을 재시도 3회까지 하고 그래도 안 되면 실행 0건
 
-## 재이행 4차 결과(이슈 #1259)
+## 재실행 4차 결과(이슈 #1259)
 
-위 "재이행 4차 사전 등록(이슈 #1259)"의 규칙 그대로 판정. 값은 `results.jsonl`의 건수, 시각, cgroup `cpu.stat`에서 계산(원자료는 저장소 밖, 산식은 μ = 알림 건수 ÷ (주입 초 + drain 초)와 JVM CPU core-초 = core × 창 길이 ÷ 알림 건수 × 1,000)
+위 "재실행 4차 사전 등록(이슈 #1259)"의 규칙 그대로 판정. 값은 `results.jsonl`의 건수, 시각, cgroup `cpu.stat`에서 계산(원자료는 저장소 밖, 산식은 μ = 알림 건수 ÷ (주입 초 + drain 초)와 JVM CPU core-초 = core × 창 길이 ÷ 알림 건수 × 1,000)
 
 ### 창과 게이트(4차 1창)
 
@@ -794,7 +794,7 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 - 한계: 계정 사본은 시드 시점 정적 복사(실제 계정 동기화 경로 구현 0건), 각 토폴로지 run 수 1~2건, T2와 T3를 같은 스택에서 consumer 재기동으로 전환(JVM 가열 상태가 다름), T1은 1창의 다른 시점 값, 호스트 load1 9.74~12.16, 앞 사전 등록의 T2 `relaykill`, `dup` 셀 실행 0건
 - 재검토 조건: consumer를 별도 서비스로 분리하는 설계 확정 시 계정 사본 동기화 경로를 포함해 T2와 T3 각 3 run 이상으로 재측정
 
-### 재이행 4차 GUI 증거
+### 재실행 4차 GUI 증거
 
 - Grafana 패널 6: 출하 기본값 DB worker의 outbox 대기 행. 알림 3,000건 주입 뒤 최대 약 5,200행에서 약 85~90초에 걸쳐 선형으로 줄어드는 곡선 2개(dbsaturate 2 run)
   - ![c5-db-default-pending](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/c5-db-default-pending.png)
@@ -809,9 +809,9 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
   - ![c5-kafka-lag](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/c5-kafka-lag.png)
   - sha256 `89e955df374c8fd3fdf5521f88773a10d97cd44a0daad2b0bf29eb04164de0ed`
 
-## 재이행 5차 사전 등록(이슈 #1261)
+## 재실행 5차 사전 등록(이슈 #1261)
 
-[#1261](https://github.com/Neo1228/ATLAS/issues/1261)의 시나리오 C(P1). 이 절은 측정 run 전에 고정하며 앞 절의 판정 규칙(H1~H9, 재측정, 재이행 2차~4차)은 변경 0건
+[#1261](https://github.com/Neo1228/ATLAS/issues/1261)의 시나리오 C(P1). 이 절은 측정 run 전에 고정하며 앞 절의 판정 규칙(H1~H9, 재측정, 재실행 2차~4차)은 변경 0건
 
 ### 공백과 범위(5차)
 
@@ -892,9 +892,9 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 - 하네스 변경(자기 디렉터리): `window-1259.sh`에 `dbafter` 단계(consumer 정지, DB worker 전환, 워밍업, baseline) 추가, 나머지 단계와 `scenario.sh`는 4차와 동일. 제품 코드 변경 0건
 - 증거 계획: Grafana 패널 8(JVM CPU, 감사 제외와 포함 구간), 패널 1과 2(T2 peak와 relaykill의 lag와 처리량), 패널 7(DB worker 처리량)
 
-## 재이행 5차 결과(이슈 #1261)
+## 재실행 5차 결과(이슈 #1261)
 
-위 "재이행 5차 사전 등록"의 규칙 그대로 판정. 값은 `results.jsonl`의 건수, 시각, cgroup `cpu.stat`에서 계산(원자료는 저장소 밖, x = `jvm_cores_sum` × `window_s` ÷ 7,800 × 1,000을 손 계산)
+위 "재실행 5차 사전 등록"의 규칙 그대로 판정. 값은 `results.jsonl`의 건수, 시각, cgroup `cpu.stat`에서 계산(원자료는 저장소 밖, x = `jvm_cores_sum` × `window_s` ÷ 7,800 × 1,000을 손 계산)
 
 ### 창과 게이트(5차)
 
@@ -941,7 +941,7 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 - 앞 판정의 한계: 모든 칸이 n=1~2라 0건/n의 사건률 상한이 큼(n=1 95.0%, n=2 77.6%), `ev_load`와 `psql`이 postgres 컨테이너 안에서 돌아 SUT와 CPU 분리 불가, 도착 간격이 등간격이라 p99는 하한 쪽 값
 - consumer `duplicate` 결과 증가량 측정 0건(질의 결과 빈 값, `relaykill` 중 앱 JVM kill로 series가 끊긴 것으로 추정하나 확인 0건). 중복 판정은 Mailpit 수신 주소별 메일 수와 inbox 추가 시도 0건으로 충분
 
-### 재이행 5차 GUI 증거
+### 재실행 5차 GUI 증거
 
 - Grafana T2 peak 3 run(감사 제외, 감사 포함, 감사 제외) 처리량. 첫 봉우리와 셋째 봉우리는 알림 `sent`만, 가운데 봉우리는 감사 `recorded` 약 100건/s 동반
   - ![c7-t2-peaks-outcomes](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1262/c7-t2-peaks-outcomes.png)
@@ -958,13 +958,13 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 
 ## 판정
 
-- ✗ Kafka consumer group의 기본 경로 승격 기각 유지(재이행 3차 갱신): 같은 도착률(알림 130건/s + 감사 100건/s)에서 DB worker baseline 3 run은 p99 0.14~0.16초, Kafka peak는 0.38초로 둘 다 SLO 가정(10초 이하)을 충족해 지연 동등, JVM CPU 합은 알림 1,000건당 Kafka 11.3 대 DB worker 2.6~4.8 core-초로 Kafka가 높고 probe p99도 79.3 ms 대 15.6~49.6 ms로 높아 Kafka 경로의 우위 근거 0건, ADR-0169 재검토 조건 중 산식 처리량 80% 이상은 thread 3, 6, 12 같은 창 3점에서 효율 0.74, 0.53(2차 101%는 한 점 우연)이라 불충족으로 정정, 승격 재논의 조건 불충족, 승격 실행 0건
-- ✓ 결정(가정) 옵트인 구현 유지(기본 꺼짐): 중복 이벤트 효과 0건(H1, n=3), poison이 partition을 막지 않음(H7, n=2), rebalance 중 중복 0건(H2, n=3, 재이행 갱신), provider 지연과 broker 1대 중지의 누락 0건(H6 n=2, H8)
-- ✓ 결정(가정) ADR-0102 outbox 기본 경로 유지(재이행 3차 보강): DB worker(batch 500, poll 100 ms, worker thread 2)의 처리율 341건/s, 알림 130건/s에서 ρ 0.38, 재검토 조건: 알림 요청이 약 240건/s(μ_db 341건/s의 0.7배)를 넘고 DB worker 지연 p99가 10초를 넘을 때
-- ✗ 출하 기본값 DB worker(batch 20, poll 1초, 재이행 4차 1창): μ 31.8~33.4건/s, 알림 130건/s에서 ρ 4.1(기준 0.7 이하)이라 위 ADR-0102 보강의 ρ 0.38은 batch 500, poll 100 ms 설정 한정. 출하 기본값을 바꾸는 결정은 범위 밖이라 후속(DB worker 설정 조정)으로 남김
-- 감사 제외 Kafka run과 같은 창 CPU 재판정(재이행 4차): 실행 0건(게이트 폐기 3회), ADR-0169 재검토 조건 중 "감사 소비 비용을 뺀 비교"는 판정 0건, 2창 이월
-- 감사 제외 Kafka run과 같은 창 CPU 재판정(재이행 5차, 이슈 #1261): T2 감사 제외 2 run x 10.32, 6.06 core-초/1,000건 대 같은 창 DB worker 5.04로 불충족(감사 몫 3.6~43.4%, 부분 원인), 지연 p99 0.25~0.48초 대 0.19초로 동등, probe p99 Kafka 48.5~50.5 ms 대 37.7 ms, T2 `relaykill` 중복 메일 0건(n=1), 승격 재논의 조건 불충족, 승격 ✗ 유지
-- ✓ 결정(가정) Kafka 경로 Tc 14 ms(재이행 3차 thread 3 처리율 213건/s에서 역산, 가정 30 ms 교체), 재검토 조건: 실제 알림 SMTP provider 응답 시간 측정
+- ✗ Kafka consumer group의 기본 경로 승격 기각 유지(재실행 3차 갱신): 같은 도착률(알림 130건/s + 감사 100건/s)에서 DB worker baseline 3 run은 p99 0.14~0.16초, Kafka peak는 0.38초로 둘 다 SLO 가정(10초 이하)을 충족해 지연 동등, JVM CPU 합은 알림 1,000건당 Kafka 11.3 대 DB worker 2.6~4.8 core-초로 Kafka가 높고 probe p99도 79.3 ms 대 15.6~49.6 ms로 높아 Kafka 경로의 우위 근거 0건, ADR-0169 재검토 조건 중 산식 처리량 80% 이상은 thread 3, 6, 12 같은 창 3점에서 효율 0.74, 0.53(2차 101%는 한 점 우연)이라 불충족으로 정정, 승격 재논의 조건 불충족, 승격 실행 0건
+- ✓ 결정(가정) 옵트인 구현 유지(기본 꺼짐): 중복 이벤트 효과 0건(H1, n=3), poison이 partition을 막지 않음(H7, n=2), rebalance 중 중복 0건(H2, n=3, 재실행 갱신), provider 지연과 broker 1대 중지의 누락 0건(H6 n=2, H8)
+- ✓ 결정(가정) ADR-0102 outbox 기본 경로 유지(재실행 3차 보강): DB worker(batch 500, poll 100 ms, worker thread 2)의 처리율 341건/s, 알림 130건/s에서 ρ 0.38, 재검토 조건: 알림 요청이 약 240건/s(μ_db 341건/s의 0.7배)를 넘고 DB worker 지연 p99가 10초를 넘을 때
+- ✗ 출하 기본값 DB worker(batch 20, poll 1초, 재실행 4차 1창): μ 31.8~33.4건/s, 알림 130건/s에서 ρ 4.1(기준 0.7 이하)이라 위 ADR-0102 보강의 ρ 0.38은 batch 500, poll 100 ms 설정 한정. 출하 기본값을 바꾸는 결정은 범위 밖이라 후속(DB worker 설정 조정)으로 남김
+- 감사 제외 Kafka run과 같은 창 CPU 재판정(재실행 4차): 실행 0건(게이트 폐기 3회), ADR-0169 재검토 조건 중 "감사 소비 비용을 뺀 비교"는 판정 0건, 2창 이월
+- 감사 제외 Kafka run과 같은 창 CPU 재판정(재실행 5차, 이슈 #1261): T2 감사 제외 2 run x 10.32, 6.06 core-초/1,000건 대 같은 창 DB worker 5.04로 불충족(감사 몫 3.6~43.4%, 부분 원인), 지연 p99 0.25~0.48초 대 0.19초로 동등, probe p99 Kafka 48.5~50.5 ms 대 37.7 ms, T2 `relaykill` 중복 메일 0건(n=1), 승격 재논의 조건 불충족, 승격 ✗ 유지
+- ✓ 결정(가정) Kafka 경로 Tc 14 ms(재실행 3차 thread 3 처리율 213건/s에서 역산, 가정 30 ms 교체), 재검토 조건: 실제 알림 SMTP provider 응답 시간 측정
 - ADR-0067 조건 1(consumer가 다른 서비스 또는 DB 소속): 불성립(consumer의 토큰 발급과 계정 상태 확인이 account DB를 사용해 C1(데이터 소유권 분리) 부재), 결정 기록 [ADR-0169](../02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md)
 
 ## 한계와 후속
@@ -974,14 +974,14 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 - 두 번째 창(35분, 이슈 #1255 보충): burst 3회와 rebalance 2회가 모두 시작 load1 11.16~25.08로 폐기, 사용 run 0건. stack을 올린 직후 호스트 load1이 8 아래로 내려오지 않아 burst GUI 증거와 H2 n=3은 실행 0건, 재검토 조건은 stack 기동 뒤 load1 8 미만을 먼저 확보한 창
 - baseline에서 consumer 패널이 No data인 원인: 패널 1과 2는 consumer JVM과 Kafka exporter 지표만 질의하고 DB worker 경로는 이 지표를 발행하지 않는 구조. baseline 증거는 패널 6(`atlas_account_notification_pending`)으로 캡처해야 하며 실행 0건
 - 재측정에서 못 쓴 것: burst의 GUI 증거는 첫 창 stack을 내리면서 캡처 전에 사라져 재캡처 대상, baseline GUI 증거 0건(consumer 패널은 DB worker 경로에서 No data), Kafka UI 캡처 0건
-- 재이행 3차(이슈 #1257): baseline 패널 No data는 패널 6, 7로 해소(위 GUI 증거), 선택 셀(출하 기본값 batch 20, poll 1초의 DB worker saturate)은 시간 규칙으로 실행 0건, 감사 비용을 뺀 Kafka run과 별도 호스트 측정은 실행 0건
-- 재이행 4차(이슈 #1259) 1창: 호스트 load1 9.22~25.20으로 시간 값이 오염되어 P-c, P-d, P-e는 판정 0건, 감사 제외 peak는 다른 에이전트의 Testcontainers 컨테이너로 게이트 폐기 3회. 감사 제외 재시도는 실행 0건으로 종결, K-DB는 25분 창 1개 셀로 축소해 2창(20분)에서 실행
+- 재실행 3차(이슈 #1257): baseline 패널 No data는 패널 6, 7로 해소(위 GUI 증거), 선택 셀(출하 기본값 batch 20, poll 1초의 DB worker saturate)은 시간 규칙으로 실행 0건, 감사 비용을 뺀 Kafka run과 별도 호스트 측정은 실행 0건
+- 재실행 4차(이슈 #1259) 1창: 호스트 load1 9.22~25.20으로 시간 값이 오염되어 P-c, P-d, P-e는 판정 0건, 감사 제외 peak는 다른 에이전트의 Testcontainers 컨테이너로 게이트 폐기 3회. 감사 제외 재시도는 실행 0건으로 종결, K-DB는 25분 창 1개 셀로 축소해 2창(20분)에서 실행
 - KIP-848과 static membership 시험은 생략(위 "생략한 시험과 근거(4차)"), 재검토 조건: broker 4.x 업그레이드
 - 재생성: `load-tests/event-platform/c-notification-consumer/`의 `compose.c.yaml`, `harness.py`, `scenario.sh`. 원자료(lag csv, report json)는 저장소 밖에 두었고 위 표가 정본
 
 ## 측정 환경 교정(규칙 밖 판단)
 
-[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 후속 교정. 사용자 지시("잘못된 가상환경이나 리소스 설정으로 진행됐거나 오염된 측정을 전부 교정하고 재이행")에 따라 이 절과 아래 "재측정 계획"을 재측정 run 전에 고정한다. 앞 절의 값과 판정은 변경하지 않고, 새 환경의 재측정이 끝난 뒤에만 갱신한다
+[#1255](https://github.com/Neo1228/ATLAS/issues/1255) 후속 교정. 사용자 지시("잘못된 가상환경이나 리소스 설정으로 진행됐거나 오염된 측정을 전부 교정하고 재실행")에 따라 이 절과 아래 "재측정 계획"을 재측정 run 전에 고정한다. 앞 절의 값과 판정은 변경하지 않고, 새 환경의 재측정이 끝난 뒤에만 갱신한다
 
 - 교정 근거와 컨테이너별 전수 표, 산식, 외부 출처: [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)
 - 교정 대상: 앱 JVM 5대와 Kafka broker 3대, PostgreSQL, mailpit의 컨테이너 한도 0건(앱 JVM 5대는 힙 512 MiB이고 `application`만 힙 지정 0건), Kafka 힙 기본 1 GiB, 시작 게이트의 호스트 load1 의존
@@ -1029,7 +1029,7 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 
 ## 재측정 계획
 
-앞 절 "재측정 사전 등록"의 칸, 판정 규칙을 기본으로 하되 도착률은 아래 ρ 규칙으로 바꾼다. 값은 새 표로 따로 적고 이전 표와 합산하지 않는다. 정확한 명령, 잠금 tag, 25분마다 `measure-lock.sh heartbeat`, 캡처 목록은 [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)의 "재이행 창 순서" 절이 정본. 비판 검토 결과 약 10개 창, 402분으로 축소(이전 14개 창, 725분)
+앞 절 "재측정 사전 등록"의 칸, 판정 규칙을 기본으로 하되 도착률은 아래 ρ 규칙으로 바꾼다. 값은 새 표로 따로 적고 이전 표와 합산하지 않는다. 정확한 명령, 잠금 tag, 25분마다 `measure-lock.sh heartbeat`, 캡처 목록은 [load-tests/event-platform/README.md](../../load-tests/event-platform/README.md)의 "재실행 창 순서" 절이 정본. 비판 검토 결과 약 10개 창, 402분으로 축소(이전 14개 창, 725분)
 
 | 창 | 항목 | run 수 | 예상 소요(분) | 우선순위 | 근거 |
 |---|---|---:|---:|---|---|
@@ -1051,9 +1051,9 @@ sha256 `fd452fd3b6295f3aaa24344abe938269d359acfbefadc05bab38f7a73d673841`
 
 ## 검증 상태
 
-- 측정: 첫 측정은 위 표의 `사용` 열 기준, 재측정 사용 run 13개 전부 시작 호스트 load1 8 미만, 폐기 run 11건(시작 load1 9.10 이상)은 판정 제외; 재이행 3차(이슈 #1257)는 사용 run 11건 모두 `CLEAN`과 `THROTTLE_OK`, 폐기 0건, 시작 호스트 load1 5.25~10.43(8 이상 4건 표기), 창 안 시작 게이트 대기 10분은 다른 에이전트의 Testcontainers 컨테이너 때문
+- 측정: 첫 측정은 위 표의 `사용` 열 기준, 재측정 사용 run 13개 전부 시작 호스트 load1 8 미만, 폐기 run 11건(시작 load1 9.10 이상)은 판정 제외; 재실행 3차(이슈 #1257)는 사용 run 11건 모두 `CLEAN`과 `THROTTLE_OK`, 폐기 0건, 시작 호스트 load1 5.25~10.43(8 이상 4건 표기), 창 안 시작 게이트 대기 10분은 다른 에이전트의 Testcontainers 컨테이너 때문
 - 테스트: `NotificationEventKafkaIntegrationTest` 4건, `AccountNotificationOutboxIntegrationTest` 추가 2건 포함 9건 3회 연속 통과, 이 재측정에서 코드 변경 0건
 - 계산: 처리량 99건/s, 195건/s, 68건/s, 140건/s, Tc 44 ms, 효율 0.51은 run JSON의 건수와 시간에서 역산(손 계산, 스크립트 출력 아님); 3차의 μ = 3,000 ÷ (5 + drain), 알림 1,000건당 JVM CPU core-초 = (앱과 consumer 컨테이너 cgroup `usage_usec` 증가분 ÷ 창 길이) × 창 길이 ÷ 7,800 × 1,000, 효율 e = μ(N) ÷ (N/3 × μ(3))를 `results.jsonl`에서 손 계산(스크립트 출력 아님)
 - 가정: Tc 30 ms는 실측 44 ms와 ±50% 이내라 유지, burst 배율과 이벤트 크기는 이번에도 실측 대체 0건; 3차에서 Tc 가정 30 ms는 실측 14 ms로 교체, SLO 가정(p99 10초 이하)은 외부 근거 0건
 - 한계: Kafka 경로와 DB worker 경로를 서로 다른 stack에서 측정해 stack 기동 차이를 통제 0건, 호스트 uptime load1은 다른 프로젝트 컨테이너 때문에 7.3~8 근처에서만 시작할 수 있었던 구조; 3차는 감사 소비 비용을 분리한 Kafka run 0건, Kafka peak 1 run(같은 창)과 다른 창 인용 3 run, 외부 근거 표 23건은 열람 확인이고 인용 문장 확인에 실패한 자료 3건(Uber, Brandur, 2ndQuadrant)은 표 밖
-- 재이행(이슈 #1255): C-1과 C-2 사용 run 13건 모두 `CLEAN`, `THROTTLED` 13건(`kafka-1` quota), μ, p99, 처리량 대비율은 `results.jsonl`의 `drain`, `delay_s`와 위 산식으로 계산(μ = 3,000 ÷ (5 + drain), 예측 대비 = μ ÷ (68 × 4)); 2차(broker quota 제거)는 사용 run 7건 모두 `CLEAN`과 `THROTTLE_OK`(0.003~0.019), μ 275건/s, burst lag 0 42.2초, 예측 대비 101%를 같은 방식으로 계산, 중단한 137건/s 설정 2 run은 판정 제외; 재이행 4차(이슈 #1259) 1창: 사용 run 6건 모두 `CLEAN`, 폐기 3건(`DIRTY`, 호스트 load1 44.9~50.5), 시작 호스트 load1 9.22~25.20으로 시간 값은 오염 포함; μ_def = 3,000 ÷ (5 + drain), x = core × 창 길이 ÷ 7,800 × 1,000을 손 계산(스크립트 출력 아님); SLO 가정(p99 10초 이하)과 ρ 0.7 기준은 외부 근거가 사설 자료 1건(E24)이라 가정; 감사 제외 run, K-DB 변형, 2창은 실행 0건; K-DB 2창(이슈 #1259): 사용 run 3건 모두 `CLEAN`, 폐기 0건, 시작 호스트 load1 9.74~12.16, JVM CPU core-초/1,000건과 DB core는 cgroup 증가분에서 손 계산(스크립트 출력 아님), T2 relaykill·dup 실행 0건, 계정 사본은 정적 복사; 재이행 5차(이슈 #1261): 사용 run 6건 모두 `CLEAN`과 `THROTTLE_OK`(0.006~0.042), 폐기 0건, 시작 호스트 load1 6.30~12.38, x = `jvm_cores_sum` × `window_s` ÷ 7,800 × 1,000을 `results.jsonl`에서 손 계산(스크립트 출력은 요약 helper), 감사 몫 3.6~43.4%와 x_off 두 run 70% 차이는 n=2 한계, consumer `duplicate` 결과 증가량 측정 0건, Grafana 4장은 `read`로 확인하고 `evidence-check.py` 통과 뒤 게시
+- 재실행(이슈 #1255): C-1과 C-2 사용 run 13건 모두 `CLEAN`, `THROTTLED` 13건(`kafka-1` quota), μ, p99, 처리량 대비율은 `results.jsonl`의 `drain`, `delay_s`와 위 산식으로 계산(μ = 3,000 ÷ (5 + drain), 예측 대비 = μ ÷ (68 × 4)); 2차(broker quota 제거)는 사용 run 7건 모두 `CLEAN`과 `THROTTLE_OK`(0.003~0.019), μ 275건/s, burst lag 0 42.2초, 예측 대비 101%를 같은 방식으로 계산, 중단한 137건/s 설정 2 run은 판정 제외; 재실행 4차(이슈 #1259) 1창: 사용 run 6건 모두 `CLEAN`, 폐기 3건(`DIRTY`, 호스트 load1 44.9~50.5), 시작 호스트 load1 9.22~25.20으로 시간 값은 오염 포함; μ_def = 3,000 ÷ (5 + drain), x = core × 창 길이 ÷ 7,800 × 1,000을 손 계산(스크립트 출력 아님); SLO 가정(p99 10초 이하)과 ρ 0.7 기준은 외부 근거가 사설 자료 1건(E24)이라 가정; 감사 제외 run, K-DB 변형, 2창은 실행 0건; K-DB 2창(이슈 #1259): 사용 run 3건 모두 `CLEAN`, 폐기 0건, 시작 호스트 load1 9.74~12.16, JVM CPU core-초/1,000건과 DB core는 cgroup 증가분에서 손 계산(스크립트 출력 아님), T2 relaykill·dup 실행 0건, 계정 사본은 정적 복사; 재실행 5차(이슈 #1261): 사용 run 6건 모두 `CLEAN`과 `THROTTLE_OK`(0.006~0.042), 폐기 0건, 시작 호스트 load1 6.30~12.38, x = `jvm_cores_sum` × `window_s` ÷ 7,800 × 1,000을 `results.jsonl`에서 손 계산(스크립트 출력은 요약 helper), 감사 몫 3.6~43.4%와 x_off 두 run 70% 차이는 n=2 한계, consumer `duplicate` 결과 증가량 측정 0건, Grafana 4장은 `read`로 확인하고 `evidence-check.py` 통과 뒤 게시

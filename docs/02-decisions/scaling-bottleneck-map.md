@@ -100,7 +100,7 @@ pool 25 -> 125 clients (52의 240%, 48초까지 대기)
 
 pool 25에서 `show pools`는 `cl_active=125, cl_waiting=0, maxwait=48`. 클라이언트 125개가 서버 연결 52개를 나눠 쓰며 **48초까지 대기**
 
-`cl_waiting=0`인데 지연이 큰 이유 — pgbouncer가 클라이언트 연결을 **이미 받아들인 뒤** 쿼리 실행 시점에 서버 연결 대기. 즉 클라이언트 대기열에 미표시
+`cl_waiting=0`인데 지연이 큰 이유 — pgbouncer가 클라이언트 연결을 **이미 받아들인 뒤** 쿼리 실행 시점에 서버 연결 대기. 즉 클라이언트 queue에 미표시
 
 **교훈:** pool 크기는 앱 설정이 아니라 **총합 예산**. `replica 수 × replica당 pool ≤ pooler 서버 연결 상한` 우선 확인, 상한 초과 시 "더 많은 연결"이 "더 긴 대기"로 전환
 
@@ -192,9 +192,9 @@ ATLAS_POOL_SIZE=5 \
 ATLAS_DB_URL="jdbc:postgresql://pgbouncer:5432/atlas" \
 ATLAS_POOLER_SIZE=48 ATLAS_POOLER_MAX_DB=52 \
 docker compose -f compose.yaml \
-  -f 로컬 산출물/compose.capacity-node.yaml \
-  -f 로컬 산출물/compose.capacity-distributed.yaml \
-  -f 로컬 산출물/compose.capacity-pooler.yaml \
+  -f compose.capacity-node.yaml \
+  -f compose.capacity-distributed.yaml \
+  -f compose.capacity-pooler.yaml \
   --profile observability --profile loadtest up -d
 ```
 

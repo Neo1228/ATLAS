@@ -1,6 +1,6 @@
 # ADR-0089: 반품 요청 기간과 검수 마감
 
-- 상태: 채택(제안 PR, 병합은 통합 담당)
+- 상태: 채택
   - 7일, 5영업일: **가정**, "바꿀 조건" 발생 시 재결정
 - 날짜: 2026-11-25
 - 관련: [ADR-0085](ADR-0085-v1-scope-channel-operator-and-payout-decisions.md), [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md)(설정 record 패턴), [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md)
@@ -49,7 +49,7 @@
   - 비용: 스케줄러, 상태 전이, 환불 호출
   - 위험: Seller 확인 전 물건의 환불, provider 호출이라 되돌리기 곤란
   - 판단: 기각
-    - Steel-man: 구매자 대기와 Seller 방치의 확실한 차단
+    - Steel-man: 구매자 대기와 Seller 방치의 차단
     - 반박: 이득은 Seller 검수 주도권 정책 결정, 오분류 환불은 돈이 먼저 나간 뒤 발견
     - 원칙: 사람의 결정 기록 없는 자동 환불 배제
 - **D. 검수 초과 시 자동 환불**
@@ -123,10 +123,10 @@
 - **REQUESTED 상태의 반품은 기간 미적용**
   - 기간 적용 범위: 요청에만
   - 문제: 요청 뒤 구매자 미발송 또는 Seller 수령 확인 부재 시 수량 무기한 점유
-  - 수령 기한: 미정
+  - 수령 기한: 결정 전
 - **공휴일**: 미지원, 공휴일 포함 시 초과 알림 선행(보수적 방향)
 - **gauge 확인 주체**: 저장소에 Prometheus 알림 규칙 부재(`observability/`에 scrape 설정만)
-  - gauge 값 출력과 임계값 호출 주체 미정
+  - gauge 값 출력과 임계값 호출 주체 결정 전
 - **배송 완료 시각 신뢰**
   - `delivered_at` 기록 주체: Seller 호출
   - Seller 처리 지연: 구매자 기간 시작 지연(구매자 불리 없음)

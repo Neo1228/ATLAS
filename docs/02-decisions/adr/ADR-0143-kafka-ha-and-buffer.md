@@ -45,7 +45,7 @@
 | managed Kafka 3 AZ | 운영 권장, 로컬 재현·비용 제약 |
 | Redis queue | 내구성, replay, partition 계약 0, Kafka 대체 불가 |
 | PostgreSQL outbox 유지 | 원본 outbox 유지, downstream event 재생·버퍼 부족 |
-| consumer/ingress buffer 추가 | 현재 소비자 계약 0, 필요 시 별도 ADR |
+| consumer/ingress buffer 추가 | 현재 consumer 계약 0, 필요 시 별도 ADR |
 
 ## 결과
 

@@ -58,7 +58,7 @@
   - 영향: failover 직후 gate 수량이 되돌아가는 구간 발생
   - 정본이 location PostgreSQL이라 오버셀 차단, 오거절과 불필요한 통과 발생 여지
 - fail-closed 기본값: 비정본 Redis가 주문 가용성의 의존성. Sentinel은 교체 시간을 줄이나 의존성 자체는 유지(EXP-163 failover 구간 fail-closed 443건, fail-open 442건)
-- 재검토 조건 수치(규칙 밖 판단, 측정 0건): standalone 대비 failover 1회당 503 건수와 지속 시간이 오류 예산을 넘거나 ADR-0066의 짝 비교가 팔당 n ≥ 6에서 Redis/precheck 비 1.0을 포함하면 Sentinel 구성보다 precheck 단일 구성을 우선 검토
+- 재검토 조건 수치(규칙 밖 판단, 측정 0건): standalone 대비 failover 1회당 503 건수와 지속 시간이 오류 예산을 넘거나 ADR-0066의 짝 비교가 조건당 n ≥ 6에서 Redis/precheck 비 1.0을 포함하면 Sentinel 구성보다 precheck 단일 구성을 우선 검토
 - 결정은 바뀌지 않음: standalone 기본, Sentinel 옵트인 유지
 
 ## 외부 기준

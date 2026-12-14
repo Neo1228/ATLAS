@@ -1,6 +1,6 @@
 # ADR-0005: Seller-SKU 공유 재고와 전역 FIFO/K
 
-- 상태: ✓ 확정
+- 상태: ✓ 확정, 일부 대체(기존 데이터 전환은 ADR-0006, K policy 소유는 ADR-0008)
 - 날짜: 2026-11-03
 - 담당: 프로젝트 책임자
 - 관련 결정: [D-049](../../00-governance/decision-log.md)
@@ -56,7 +56,7 @@
 - **재고:** Seller-SKU 등록 시 `initialStock` 설정, pool 1회 생성
 - Campaign 생성은 재고 생성·증가 미수행
 - 재고 pool/reservation은 `atlas-inventory` 소유
-- **대기열:** 모든 Campaign이 Seller-SKU 전역 FIFO와 K 공유
+- **queue:** 모든 Campaign이 Seller-SKU 전역 FIFO와 K 공유
 - 새 Seller-SKU 등록 시 `maxActiveCheckouts` 설정
 - **K 값:** Seller-SKU 등록 시 새 값 설정
 - 과거 Campaign K 합산·보존 배제 ([D-055](../../00-governance/decision-log.md))
@@ -134,5 +134,5 @@ flowchart LR
 - MySQL, location, 대규모 운영 구조 그대로 적용 배제
 - [REF-101](../../00-governance/reference-register.md): Alibaba Cloud Community의 Redis Snap-Up 사례에서 재고 차감 시점과 timeout release 절충 검토
 - Redis 구조, 규모 수치 적용 배제
-- [REF-102/103](../../00-governance/reference-register.md): Meituan 대기열 모델 글에서 순서, 병렬 처리 절충 참고
+- [REF-102/103](../../00-governance/reference-register.md): Meituan queue 모델 글에서 순서, 병렬 처리 절충 참고
 - Campaign 간 전역 FIFO/K는 외부 권고가 아니라 소유자 결정

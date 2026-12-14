@@ -37,7 +37,7 @@
 
 - 스레드 3개: 현재 독립 스케줄 작업 수 근거 상한, 부하 측정 기반 최적 처리량 미해당
 - 작업 수 변경, 운영 scheduler 지연·DB pool 측정 결과 변경 시 재검토
-- `ThreadPoolTaskScheduler` 작업 대기열 크기: 미제한
+- `ThreadPoolTaskScheduler` 작업 queue 크기: 미제한
 - 일반 작업 제출용 bounded queue 미해당
 - 만료 작업 내부 병렬 처리·처리량: 미증가
 - DB transaction·잠금 동작: 불변

@@ -4,7 +4,7 @@
 
 - 트래픽·용량 가정: [2026-12 실험 트래픽·용량 가정](traffic-assumptions-2026-12.md)
 
-- 상태: ✓ 완료(측정 2 run + 팔 12개, 미측정 3항목은 결과 절에 이유 기록). 예측 수정 0건
+- 상태: ✓ 완료(측정 2 run + 조건 12개, 미측정 3항목은 결과 절에 이유 기록). 예측 수정 0건
 - 날짜: 2026-12-10
 - 관련:
   - [#1233](https://github.com/Neo1228/ATLAS/issues/1233)
@@ -194,7 +194,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 - Docker `postgres:18.6`(CPU 3, `shared_buffers=1GB`, `max_wal_size=8GB`), 저장소의 실제 Flyway V1 스키마 위에 SQL `generate_series` 결정적 적재, FK·trigger는 적재 세션에서만 `session_replication_role=replica`
 - 행 수: `payment_attempt` 1,000,000, `order_item` 1,000,000, `settlement_journal` 1,000,000, `settlement_entry` 2,000,000, `settlement_seller_allocation` 1,000,000, `admission_ticket` 1,000,000, `buyer_checkout` 700,000, `purchase_order` 300,000, `product` 100,000, `payment_recovery_job` 200,000, `payment_refund_operation` 100,000, `order_refund_request` 100,000, `order_refund_request_item` 150,000, `settlement_payout` 50,000, `settlement_payout_dispatch_outbox` 50,000, `order_return` 50,000, `user_account` 100,000
-- DB 크기 2,811 MB, 템플릿 DB로 보관해 런마다 같은 데이터로 되돌림
+- DB 크기 2,811 MB, 템플릿 DB로 보관해 런마다 같은 데이터로 rollback
 - V16 이후에 `payment_provider_adjustment` 100,000행 적재(표가 V16에서 생김)
 
 ### 부하
@@ -361,9 +361,9 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 - V10, V11, V12, V14, V15의 A1 창 값은 폐기(측정 결함 절). 표의 V11 이후는 A2, V2~V9는 A3
 
-### 가드와 대안 팔
+### 가드와 대안 조건
 
-| 팔 | 조건 | 결과 |
+| 조건 | 조건 | 결과 |
 |---|---|---|
 | H4-A0 | 긴 읽기 15s, DDL 0건 | 최대 읽기 23ms, 최대 쓰기 27ms |
 | H4-A1 | 같은 읽기 + 무가드 `ADD COLUMN` | DDL 대기 13.18s, 최대 읽기 12,942ms, 쓰기 12,944ms, 임계 초과 781 op |

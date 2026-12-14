@@ -114,7 +114,7 @@ search_products  get_product  add_to_cart  update_cart  preview_checkout  start_
   - 거절 2: 범위 밖 값(수량 1~10), UUID, SKU 형식 위반
   - 가격: 인자 수신 0건, 판매 가능 SKU에서 재독
 - 공개 판매(`ONLINE_STORE`) 불가 SKU: 거절
-  - 캠페인 대기열 전용 SKU 해당 → 비서의 admission 대기열 우회 0건
+  - 캠페인 queue 전용 SKU 해당 → 비서의 admission queue 우회 0건
 - 돈 이동 도구(capture, refund), 상한 변경 도구: 0건
 - 상한: 차례당 도구 호출 8회, 모델 호출 5회
 
@@ -145,7 +145,7 @@ search_products  get_product  add_to_cart  update_cart  preview_checkout  start_
 4. **MCP: 도구 목록만 같은 모양**
    - `GET /api/assistant/tools`: MCP `tools/list` Tool 객체 모양(`name`, `description`, `inputSchema`) 반환
    - MCP 서버(JSON-RPC 실행 경로): 0건
-   - 근거: 소비자 0건, 실행 경로 추가 시 4~6 정책·구매자 인증을 두 곳에서 유지
+   - 근거: consumer 0건, 실행 경로 추가 시 4~6 정책·구매자 인증을 두 곳에서 유지
 5. **개인정보**
    - 프롬프트: `buyerRef`, 주소, 이메일 미포함
      - 검증: `ShoppingAssistantIntegrationTest`가 모든 LLM 요청 본문의 `buyerRef` 부재 확인

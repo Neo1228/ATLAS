@@ -67,9 +67,9 @@
 ## 문제
 
 - 가정한 요구
-  - 예약 상태 변경을 settlement ledger, availability projection, audit 3개 소비자가 각자 offset으로 수신
-  - 소비자 버그 수정 후 과거부터 재읽기
-  - 소비자 3개, 초당 500건, 7일 재생(제안값)
+  - 예약 상태 변경을 settlement ledger, availability projection, audit 3개 consumer가 각자 offset으로 수신
+  - consumer 버그 수정 후 과거부터 재읽기
+  - consumer 3개, 초당 500건, 7일 재생(제안값)
 - 기존 큐: [ADR-0053](ADR-0053-shared-infra-adoption-gates.md) 기준 작업 항목 큐, 한 작업을 한 worker가 가져감
 - 독립 offset, 재생: 기존 큐에 없는 능력
 
@@ -82,7 +82,7 @@
   - **cursor는 xmin 안전 방식**
   - 상태: 로그, trigger, cursor 구현 완료, 위 통합 테스트로 확인
 - Kafka relay: 옵트인(`atlas.order-inventory-reservation.event-relay.enabled`, 기본 비활성)
-  - 대상: 소비자가 다른 서비스, DB 소속이어서 order DB 직접 읽기 불가한 경우(아래 조건 1)
+  - 대상: consumer가 다른 서비스, DB 소속이어서 order DB 직접 읽기 불가한 경우(아래 조건 1)
   - 기본 구성: 브로커 의존 배제
 - Kafka 비기본 경로 근거: 아래 측정
   - 재검토: 아래 세 조건 중 하나의 측정 확인 시
@@ -109,7 +109,7 @@
   - lag 최대: 1,229건, 968건(약 0.12초치 이하)
   - 종료 시 lag: 951건, 90건
   - 같은 쓰기 속도, batch 500/poll 200ms: lag 226,209건
-- 중간 측정(5,000건/s 이상) lag 증가: harness 소비자 설정 한계
+- 중간 측정(5,000건/s 이상) lag 증가: harness consumer 설정 한계
   - 연결당 상한: 500건/0.2초 = 2,500건/s
   - consumer 3개 → 12개: lag 75,276건, 76,284건으로 유사
   - PostgreSQL 한계 아님
@@ -143,7 +143,7 @@
 
 다음 중 하나가 **측정으로 확인될 때** Kafka 기본 경로 승격을 재검토
 
-- 조건 1: 소비자가 다른 서비스, DB 소속이어서 order DB 직접 읽기 불가
+- 조건 1: consumer가 다른 서비스, DB 소속이어서 order DB 직접 읽기 불가
   - cursor 기반 pull API로 지연, 운영 요구 미충족 시
   - 5단계 이후 결제 등 독립 시스템 분리 포함
 - 조건 2: 7일 이상 보관의 OLTP DB 부담

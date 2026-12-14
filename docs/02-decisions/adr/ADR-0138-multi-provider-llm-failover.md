@@ -8,7 +8,7 @@
 
 ## 맥락
 
-`atlas-ai`는 OpenAI 호환 `POST /chat/completions` 한 공급자만 지원한다. 공급자 장애나 429/5xx에서 다른 공급자로 넘어갈 수 없고, OpenAI와 로컬 모델을 함께 쓰려면 base URL과 model을 바꾸며 재시작해야 한다. API key는 환경 변수에만 두는 기존 계약을 유지해야 한다.
+`atlas-ai`는 OpenAI 호환 `POST /chat/completions` 한 공급자만 지원한다. 공급자 장애나 429/5xx에서 다른 공급자로 넘어가지 못하고, OpenAI와 로컬 모델을 함께 쓰려면 base URL과 model을 바꾸며 재시작해야 한다. API key는 환경 변수에만 두는 기존 계약을 유지해야 한다.
 
 ## 결정
 

@@ -2,7 +2,7 @@
 
 - 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
 - 날짜: 2026-11-27
-- 관련 결정: [ADR-0067](ADR-0067-event-log-kafka-relay.md)(이벤트 로그, 옵트인 relay), [ADR-0087](ADR-0087-consumer-contract-first-delivery-order-and-rebalance.md)(소비자 규약), D-182
+- 관련 결정: [ADR-0067](ADR-0067-event-log-kafka-relay.md)(이벤트 로그, 옵트인 relay), [ADR-0087](ADR-0087-consumer-contract-first-delivery-order-and-rebalance.md)(consumer 규약), D-182
   - 원장, 락: [ADR-0100](ADR-0100-settlement-ledger-guards.md)(원장 추가 전용·균형), [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)(판매자 advisory 락)
 - 근거: [EXP-114](../../03-experiments/EXP-114-seller-statement-projection-and-transition-signals.md), 이슈 [#719](https://github.com/Neo1228/ATLAS/issues/719)
 
@@ -40,7 +40,7 @@
 3. **공개 이벤트 계약에 `schemaVersion`(1)**
    - 필드 추가: 같은 버전
    - 이름, 형식, 뜻 변경과 삭제: 버전 상향
-   - 소비자: 모르는 버전에서 정지
+   - consumer: 모르는 버전에서 정지
    - 계약 시험 고정 대상: 필드 집합, 형식, key, 중복 제거 헤더
    - 재현: 필드 이름 변경에도 기존 시험 8건 전부 통과(H9)
    - Kafka relay: 옵트인 유지, 기본 꺼짐
@@ -52,7 +52,7 @@
    - 새 지표 0건: 원장 삽입 지연, 핫 SKU 경합(EXP-114 표의 이유)
 
 - 기본값 규칙
-  - 계약 필드: 추가 필드, 기존 소비자 영향 0건
+  - 계약 필드: 추가 필드, 기존 consumer 영향 0건
   - 타이머: 기존 claim 호출 계측만
   - DB 통계 게이지: 주기 질의 발생 → 옵트인
 
@@ -77,7 +77,7 @@
 
 ## 롤백
 
-- 공개 계약: `schemaVersion` 필드 제거 + 계약 시험 기대값, 참조 소비자 검사 수정
+- 공개 계약: `schemaVersion` 필드 제거 + 계약 시험 기대값, 참조 consumer 검사 수정
 - 신호 지표: `atlas.observability.database-signals.enabled=false`(기본)
   - claim 타이머: Micrometer `MeterFilter`로 차단
 - 스키마, 데이터 변경: 0건(마이그레이션 0건)
@@ -90,4 +90,4 @@
     - 변형 1: INCLUDE 없는 `(seller_id, account_code, recorded_at)`
     - 변형 2: 계정별 부분 인덱스
 - A1 뒤에도 판매자 하나가 항목 표의 상당 부분(EXP-114 1m 판매자: 40%)이면 A3 재측정
-- relay 활성화와 외부 소비자 발생 시 `schemaVersion` 2 필요 변경 전에 소비자 목록과 이관 기간 결정
+- relay 활성화와 외부 consumer 발생 시 `schemaVersion` 2 필요 변경 전에 consumer 목록과 이관 기간 결정

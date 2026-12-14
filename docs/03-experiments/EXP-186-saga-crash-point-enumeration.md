@@ -300,7 +300,7 @@
 - 지점: `PAY_CLAIM_REJECTED`(원격 claim이 만료로 거절되는 구성)에서 14번(승인 시작 commit)~16번(승인 결과 저장) 경계 앞뒤 5개 지점이 V1(worker만)에서 `paid=false but captured=true`
 - 원인: `PaymentServiceImpl.resolveExpiredApproval`이 checkout에서 `reconcileCheckout`을 불러, 구매자 승인 뒤 authorize와 capture가 같은 호출 안에서 연속 실행
   - 원격 재고 checkout의 capture 선행 조건: claim 확인([ADR-0064](../02-decisions/adr/ADR-0064-order-inventory-just-in-time-lease-claims.md))
-  - claim이 거절되면 청구 후 환불로 끝남
+  - claim이 거절되면 capture 후 환불로 끝남
 - crash와 무관: 구매자가 승인만 하고 돌아오지 않으면 crash 0건에서도 재현
   - 회귀 테스트 `abandonedApprovalIsNotCapturedBeforeTheRemoteClaimIsConfirmed`: 고치기 전 PayPal capture 요청 1건(기대 0), 고친 뒤 0건
 - 수정: checkout 경로를 승인 확인까지만 하는 `reconcileCheckoutAuthorization`으로 교체(3줄)

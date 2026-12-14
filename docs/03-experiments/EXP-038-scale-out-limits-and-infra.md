@@ -116,7 +116,7 @@
 
 ### PgBouncer 측정 결과
 
-- 설정: `로컬 산출물/compose.capacity-pooler.yaml`(transaction mode, `DEFAULT_POOL_SIZE=24`, `MAX_DB_CONNECTIONS=32`)
+- 설정: `compose.capacity-pooler.yaml`(로컬 전용 compose override, 저장소 미포함; transaction mode, `DEFAULT_POOL_SIZE=24`, `MAX_DB_CONNECTIONS=32`)
 - 조건: 앱을 pooler 경유, 동일 160 it/s
 
 | 구성 | 완료/계획 | 드롭 | p95 (ms) | PG backends |
@@ -222,7 +222,7 @@
 | `max_fails=0` (기존) | **6 실패 / 20 (30%)** | 계속 실패 |
 | `max_fails=3 fail_timeout=10s` + `proxy_next_upstream` | 4 실패 / 10 | **0 실패 / 30** |
 
-- 개선: 죽은 replica 회전 제외 시 실패 **0**
+- 실패 감소: 죽은 replica 회전 제외 시 실패 **0**
 - 잔여 4–6건: nginx peer 비정상 표시 전 **감지 구간** 실패
 
 ### 남은 한계

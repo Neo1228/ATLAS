@@ -29,7 +29,7 @@
 
 ## 검증 상태
 
-- 로컬 기전: `측정`(팔당 n=250~400, 탐침 실패 770건 전부 `fail_open`>0)
+- 로컬 기전: `측정`(조건당 n=250~400, 탐침 실패 770건 전부 `fail_open`>0)
 - CI 관찰: `측정`(#668 이후 43 run 중 Redis 6회, `FAILED` 0, 95% 상한 39.3%)
 - 원 사건(7655f063) 예외 클래스: `설계상 제외`(원 XML / 로그 부재, 원인 귀속 범위 밖)
 - `clean check` 전체 재실행: `설계상 제외`(약 24분, 운영 코드 무변경)
@@ -61,15 +61,15 @@
 
 | ID | 가설 | 지표 | 사전 예측 | 반증 조건 | 결정 영향 |
 | --- | --- | --- | --- | --- | --- |
-| H1 | Redis 명령·첫 연결 핸드셰이크 200ms 초과 → fail-open | 실패율, `fail_open`, WARN 클래스, 지연 | 자연 부하 0~1%, n=200이면 0건 가능 | `fail_open`=0, WARN 부재 또는 30초 팔 동일 실패율 | timeout 의존 테스트 수정, 운영 200ms 유지 |
+| H1 | Redis 명령·첫 연결 핸드셰이크 200ms 초과 → fail-open | 실패율, `fail_open`, WARN 클래스, 지연 | 자연 부하 0~1%, n=200이면 0건 가능 | `fail_open`=0, WARN 부재 또는 30초 조건 동일 실패율 | timeout 의존 테스트 수정, 운영 200ms 유지 |
 | H2 | 반환·승인 실제 경쟁 또는 Lua 논리 결함 | `fail_open` 0 실패 | 0건 | `fail_open`≥1인 실패 전부 | 운영 결함 시 ADR-0094 및 회귀 테스트 |
 | H3 | 고정 key 충돌·이전 실행 잔여 상태 | 동일 컨테이너 2연속 결과 | 통과 | 2연속 재생 전부 통과 | 재사용 설정 부재 |
 | H4 | 컨테이너 준비 순서·첫 호출 연결 실패 | WARN 클래스, 실행 순서 | 0건 | `RedisConnectionException` 실패 0건 | retry 미추가 |
-| H5 | 이웃 클래스 동일 JVM CPU·GC 경쟁 | 팔별 실패율, 지연 p99 | 단독 팔과 동일 | 이웃 팔 실패율 ≤ 단독, 분포 불변 | shard 구성 유지 |
+| H5 | 이웃 클래스 동일 JVM CPU·GC 경쟁 | 팔별 실패율, 지연 p99 | 단독 조건과 동일 | 이웃 조건 실패율 ≤ 단독, 분포 불변 | shard 구성 유지 |
 
 - H1 상세: 실패는 Redis 명령 또는 첫 연결 핸드셰이크가 200ms를 넘겨 `RedisCommandTimeoutException`이 나고 fail-open으로 `true`가 된 것, 호스트 부하가 원인
-- H1 반증: 실패 run의 `fail_open` 0·WARN 부재, 또는 같은 환경에서 timeout 30초 팔과 200ms 팔의 동일 실패율
-- H1 예측: 자연 부하(load1 약 5/11코어)에서 200ms 팔 실패율 0~1%, n=200이면 0건 가능, 호출 지연 최댓값과 200ms의 여유는 측정
+- H1 반증: 실패 run의 `fail_open` 0·WARN 부재, 또는 같은 환경에서 timeout 30초 조건과 200ms 조건의 동일 실패율
+- H1 예측: 자연 부하(load1 약 5/11코어)에서 200ms 조건 실패율 0~1%, n=200이면 0건 가능, 호출 지연 최댓값과 200ms의 여유는 측정
 - H1 결정: 확정 시 모의 지연 없이 timeout을 키우고 `fail_open`을 단정, 운영 기본값 200ms는 EXP-063 근거로 유지
 - H2 반증: 관측 실패가 모두 `fail_open`≥1이면 H2는 그 실패를 설명하지 못하므로 기각, 실패 0건이면 실패율 상한만 확보
 - H2 예측: 0건(단일 스레드 순차 호출, Lua 스크립트는 Redis에서 원자적)
@@ -81,8 +81,8 @@
 - H4 예측: 0건
 - H4 결정: 컨테이너 미준비 원인으로 기각, WARN `RedisConnectionException`은 `ConnectedEvent` 뒤 연결 초기화 timeout, 추가 retry 미채택
 - H4 재검토: 재발 시 WARN 시각과 container healthy/connected timestamp를 XML·Docker inspect로 보존
-- H5 반증: 이웃을 붙인 팔의 실패율이 단독 팔 이하이고 호출 지연 분포도 이동미실시
-- H5 예측: 단독 팔과 동일(0~1%)
+- H5 반증: 이웃을 붙인 조건의 실패율이 단독 조건 이하이고 호출 지연 분포도 이동미실시
+- H5 예측: 단독 조건과 동일(0~1%)
 - H5 결정: 기각 시 shard 구성 유지
 
 - H1·H4: 둘 다 fail-open 경로, 예외 클래스로 구분
@@ -90,11 +90,11 @@
 
 ## 통제
 
-- 무변경 통제: 실제 테스트 클래스(수정 0건)를 팔 A로 반복, 탐침 복사본의 timeout 200ms 팔이 A와 같은 결과여야 탐침 신뢰
+- 무변경 통제: 실제 테스트 클래스(수정 0건)를 조건 A로 반복, 탐침 복사본의 timeout 200ms 조건이 A와 같은 결과여야 탐침 신뢰
 - 음성 통제: 탐침 명령 timeout 1ms
   - 기대: 같은 101행 단정과 `fail_open`>0으로 거의 모든 run 실패
   - 실패 0이면 0건 결과를 "재현 안 됨"으로 사용 불가
-- 같은 환경 전후: 팔은 라운드마다 `A, B, C, ...` 교대 실행, 호스트 부하 변화의 한 팔 집중 방지, 라운드마다 `load average` 기록
+- 같은 환경 전후: 조건은 라운드마다 `A, B, C, ...` 교대 실행, 호스트 부하 변화의 한 조건 집중 방지, 라운드마다 `load average` 기록
 - 표본: 팔마다 새 JVM·새 컨테이너, n ≥ 200, 0건이면 세 번의 법칙 상한 3/n(n=200이면 1.5%), 결론은 건수와 불변식(`fail_open` 유무)만 사용
 - 교란 요인 기록: 호스트 load average, 형제 에이전트 부하 실험, Docker 컨테이너 수, 프로브 복사본과 실제 클래스 차이
 
@@ -102,14 +102,14 @@
 
 첫 탐침 실행(n=3, 자연 부하) 관찰 2건
 
-- Lettuce `CommandListener` 측정 Redis 명령 지연 1~3ms, 200ms 대비 충분히 낮은 수준
+- Lettuce `CommandListener` 측정 Redis 명령 지연 1~3ms, 200ms 대비 낮은 수준
 - 클래스 첫 실행 테스트가 이 `release...` 테스트, 그 첫 `admit()` 전체(연결 포함) 약 170~300ms
-- 위 관찰로 아래 가설 추가, 두 가설의 팔은 이 절 작성 시점 실행 전, 결과 2·3에서 측정
+- 위 관찰로 아래 가설 추가, 두 가설의 조건은 이 절 작성 시점 실행 전, 결과 2·3에서 측정
 
 | ID | 가설 | 반증 조건 | 지표 | 사전 예측 | 결정 영향 |
 | --- | --- | --- | --- | --- | --- |
-| H6 | 호스트/JVM 전체 200ms 이상 정지(GC/CPU 기아)로 명령 timeout 선행 만료 | GC 정지 <100ms, 실패 0건, 또는 CPU 기아 지연 <200ms, 실패 0건 | 팔별 실패율, GC 정지, 지연 상위 | 두 팔 0건 | H1 원인이 정지임을 입증, timeout 의존 제거 근거 |
-| H7 | 첫 `admit()` 지연은 연결 수립(Netty·DNS)이며 timeout 구간 밖 | timeout 30ms 팔 `probe30`의 첫 테스트 실패 | 팔별(30ms) 실패율, 첫 admit 지연 | 30ms 팔 0건, 음성 통제(1ms)만 실패 | 기각 시 연결 시간이 timeout에 포함, H1/H4 설명 변경 |
+| H6 | 호스트/JVM 전체 200ms 이상 정지(GC/CPU 기아)로 명령 timeout 선행 만료 | GC 정지 <100ms, 실패 0건, 또는 CPU 기아 지연 <200ms, 실패 0건 | 팔별 실패율, GC 정지, 지연 상위 | 두 조건 0건 | H1 원인이 정지임을 입증, timeout 의존 제거 근거 |
+| H7 | 첫 `admit()` 지연은 연결 수립(Netty·DNS)이며 timeout 구간 밖 | timeout 30ms 조건 `probe30`의 첫 테스트 실패 | 팔별(30ms) 실패율, 첫 admit 지연 | 30ms 조건 0건, 음성 통제(1ms)만 실패 | 기각 시 연결 시간이 timeout에 포함, H1/H4 설명 변경 |
 
 - H6 상세: 오래 사는 테스트 JVM(512MB 힙, 앞선 클래스 수십 개)에서만 발생 가능성
 - H6 결정: 1건이라도 나오면 H1의 구체적 원인이 정지임을 입증, 테스트 timeout 의존 제거 근거
@@ -117,15 +117,15 @@
 
 ## 사전 등록 이후 추가 2(본 루프 결과 뒤, 측정 전 커밋)
 
-- 시점: 본 루프(팔 4개, 팔당 n=250) 종료 뒤 작성, 본 루프 집계는 결과 절
-- 관찰: timeout 30ms 팔 실패 12건 중 10건이 `release...` 테스트 `c` 단정
+- 시점: 본 루프(조건 4개, 조건당 n=250) 종료 뒤 작성, 본 루프 집계는 결과 절
+- 관찰: timeout 30ms 조건 실패 12건 중 10건이 `release...` 테스트 `c` 단정
 - WARN 클래스: `RedisCommandTimeoutException`이 아닌 `RedisConnectionException`, `fail_open`=3(`a`~`c` 전부 통과)
 - 의미: H7(연결은 timeout 구간 밖)과 모순
 - 연결 단계 측정 루프 `P3Connect`(콜드 JVM마다 `connect()` 1회·첫 EVAL 1회)는 이 절 커밋 몇 분 전 시작, 이 결과는 사전 등록 검증이 아닌 사후 가설 검증
 
 | ID | 가설 | 반증 조건 | 지표 | 예측 | 결정 영향 |
 | --- | --- | --- | --- | --- | --- |
-| H8 | 첫 연결 초기화(HELLO)가 timeout 안에 끝나지 않음 → fail-open·2초 breaker | 초기화 시간 >30ms 비율이 T=30 팔 실패 비율(4.8%)과 95% 구간 밖 불일치 | 팔별 connect 실패율, 초기화 시간 분포, 예외 문구 | 초기화 >30ms 비율 = T=30 실패 비율 4.8%, T=200은 n=400에서 0건 | 일치 시 기전 확정, T=200 0건은 원 실패의 꼬리 가능성만 |
+| H8 | 첫 연결 초기화(HELLO)가 timeout 안에 끝나지 않음 → fail-open·2초 breaker | 초기화 시간 >30ms 비율이 T=30 조건 실패 비율(4.8%)과 95% 구간 밖 불일치 | 팔별 connect 실패율, 초기화 시간 분포, 예외 문구 | 초기화 >30ms 비율 = T=30 실패 비율 4.8%, T=200은 n=400에서 0건 | 일치 시 기전 확정, T=200 0건은 원 실패의 꼬리 가능성만 |
 | H9 | CPU 기아(nice 15 JVM, hog 22개) T=200 초기화 timeout | 초기화 최댓값 <200ms, T=200 실패 0건 | T=200 실패율, 초기화 p99/max | 초기화 상승, 200ms 미만(미정) | 실패 시 원 실패 계열의 CPU 기아 재현, 테스트 timeout 분리 |
 
 - H8 상세: T가 작을수록 빈발
@@ -154,7 +154,7 @@
   - 실행기: JUnit Platform Launcher로 클래스 1회 실행
   - 컨테이너: 클래스마다 Testcontainers가 `redis:7.4-alpine` 신규 기동
 - Gradle 미경유라 CI shard 필터 미사용, shard 팔만 `atlas.test.shard=1/4` 필터 적용(Redis 테스트는 가중치표 기준 shard 1/4 배정)
-- 팔
+- 조건
   - `real`: 수정 전 실제 테스트 클래스, 변경 0건
   - `probe200`: 같은 소스 복사본에 계측 추가, timeout 200ms
   - 계측: 명령 지연 `CommandListener`, 호출별 지연, `fail_open` 카운터, timeout 시스템 속성
@@ -169,13 +169,13 @@
 - 원칙: 다른 프로세스(`nice 0`) 방해 없이 유휴 CPU만 사용
 - 실측: load1 중앙값 약 110~200(계획 약 100 초과)
 - 판정 규칙: 한 run의 어떤 테스트라도 실패하면 그 run 실패
-- 원인 귀속: 탐침 팔은 `fail_open` 카운터, 실제 클래스는 WARN 줄(`unreachable...` 테스트의 `RedisConnectionException` 1줄 제외, 그 밖의 `RedisConnectionException`·`RedisCommandTimeoutException` 줄이 fail-open 증거)
+- 원인 귀속: 탐침 조건은 `fail_open` 카운터, 실제 클래스는 WARN 줄(`unreachable...` 테스트의 `RedisConnectionException` 1줄 제외, 그 밖의 `RedisConnectionException`·`RedisCommandTimeoutException` 줄이 fail-open 증거)
 
-## 결과 1: 자연 부하·콜드 JVM (팔당 n=250)
+## 결과 1: 자연 부하·콜드 JVM (조건당 n=250)
 
 - 조건: load1 중앙값 10.0, 최대 16.7
 
-| 팔 | run 실패 | 실패한 테스트(건) | `fail_open` 0인 실패 |
+| 조건 | run 실패 | 실패한 테스트(건) | `fail_open` 0인 실패 |
 | --- | --- | --- | --- |
 | `real` (수정 전 실제 클래스) | **0/250** (세 번의 법칙 상한 1.2%) | - | 미해당 |
 | `probe200` (무변경 통제) | **0/250** | - | 미해당 |
@@ -189,7 +189,7 @@
 - `neg1` 나머지 3 run의 release 통과 이유는 확정 불가(원 구동기·원자료 부재)
 - 탐침 복사본과 실제 클래스 결과 동일(둘 다 0/250)
 - 해석: 계측의 결과 영향 0건(건수 기준, 실제 클래스 지연 분포는 `설계상 제외`, 탐침은 Lettuce `CommandListener` 값)
-- 탐침 팔 실패 테스트 770건(이 절 `probe30` 13 + `neg1` 747, 결과 3 `probe200` 10)
+- 탐침 조건 실패 테스트 770건(이 절 `probe30` 13 + `neg1` 747, 결과 3 `probe200` 10)
 - 판정: 전부 해당 테스트 `fail_open`>0, `fail_open`=0 실패 0건
 - `probe30` 실패 12 run 중 release 10 run의 WARN은 `RedisConnectionException`
   - 원인: 연결 초기화 timeout(결과 2)
@@ -213,7 +213,7 @@
 
 - `connect()` 전체: p50 257~261ms, 최댓값 500~568ms(Netty, DNS 리졸버 초기화 포함), timeout 200ms에서도 실패 0
 - 해석: 연결 전체가 아니라 연결 직후 핸드셰이크 구간만 timeout 적용
-- 첫 `EVAL`: p50 6ms, 최댓값 24ms(timeout 10000 팔)
+- 첫 `EVAL`: p50 6ms, 최댓값 24ms(timeout 10000 조건)
 - 실행 판정: handshake >30ms 비율 11–19%, 30ms-arm fail rate 3.75%로 사전 예측 불일치
 - 결정: handshake elapsed만으로 H8 failure rate 설명 불가
 - 대안: Lettuce timeout interval 계측
@@ -221,7 +221,7 @@
 
 ## 결과 3: CPU 기아 (load1 110~200)
 
-| 측정 | 팔 | 실패 | 비고 |
+| 측정 | 조건 | 실패 | 비고 |
 | --- | --- | --- | --- |
 | 연결 단계 (콜드 JVM) | timeout 200ms | 2/40 | 초기화 1, 명령 1, p50 82, p99 234, max 234ms |
 | 연결 단계 | timeout 30ms | 33/41 (80%) | 핸드셰이크 p50 55ms |
@@ -239,7 +239,7 @@
   - 이유: 명령 timeout 뒤 breaker 2초 동안 전부 통과
   - 이번 로컬 실패에서는 미실패
 
-## 결과 4: 지연 주입과 변이 확인 (결정적 팔)
+## 결과 4: 지연 주입과 변이 확인 (결정적 조건)
 
 - 수정: `RedisStockAdmissionControlTest.gate()`의 명령 timeout 200ms → 30초, 코드 변경은 이 줄과 주석뿐
 - 비교: 같은 환경에서 변경 전 소스와 수정 소스 교대 실행
@@ -250,11 +250,11 @@
 | 0.4초 pause/0.15초 unpause, 변이 사본(30초→200ms), n=12 | **12/12 run 실패**(release 4, concurrent 7, manySkus 12) | 0/12 |
 | CPU 기아 (결과 3과 같은 조건), 교대 n=60 | 3/60 (manySkus 3, release 1) | 0/60 (상한 5%) |
 
-- 변이 절차: 수정 파일을 `$TMPDIR`에 백업, `Duration.ofSeconds(30)`→`Duration.ofMillis(200)` 사본 컴파일로 위 팔 실패 확인
+- 변이 절차: 수정 파일을 `$TMPDIR`에 백업, `Duration.ofSeconds(30)`→`Duration.ofMillis(200)` 사본 컴파일로 위 조건 실패 확인
 - 복원 확인: 작업 파일과 백업의 바이트 단위 `cmp` 일치, 변이는 사본에만 적용
-- 변경 전 소스 팔 합: CPU 기아 `real` 6/45 + `orig` 3/60 = 9/105
+- 변경 전 소스 조건 합: CPU 기아 `real` 6/45 + `orig` 3/60 = 9/105
 - 비교: 수정 0/60, 단측 Fisher 정확 검정 p=0.015
-- 합산 주의: 두 팔은 서로 다른 시간대 측정이라 참고용, 같은 라운드 교대 쌍(3/60 대 0/60)만의 p=0.12로 유의성 미확보
+- 합산 주의: 두 조건은 서로 다른 시간대 측정이라 참고용, 같은 라운드 교대 쌍(3/60 대 0/60)만의 p=0.12로 유의성 미확보
 - 결정적 팔: 지연 주입 10/10 대 0/10, pause 12/12 대 0/12가 수정 효과를 입증
 - H3 통제: 같은 Redis 컨테이너에 `release...` 시나리오를 `@RepeatedTest(3)`로 연속 3번 재생, 3/3 통과
 - 컨테이너 재사용: 저장소 `testcontainers.reuse.enable` 부재, 사용자 `testcontainers.properties` 부재
@@ -276,7 +276,7 @@
 | H4 | 제어 timeout 경로와 원 사건 분리 종결 | WARN `RedisConnectionException`, `ConnectedEvent` 뒤 초기화 timeout, 원 사건 readiness timestamp 부재 |
 | H5 | 효과 미입증, shard 변경 0건 | shard JVM Redis 0/48, standalone 0/250, 작은 표본 |
 | H6 | GC 원인 미지지, CPU 기아 경로 재현 | GC max 20.7ms(n=12), CPU 기아 동일 fail-open |
-| H7 | **기각** | 30ms 팔 12/250 실패, 9건이 `Connection initialization timed out after 30 millisecond(s)`, 사전 예측 0건 불일치 |
+| H7 | **기각** | 30ms 조건 12/250 실패, 9건이 `Connection initialization timed out after 30 millisecond(s)`, 사전 예측 0건 불일치 |
 | H8 | 정량 연관성 미입증 | init timeout 9/15, handshake 11–19% 대 fail 3.75%, 나머지 6/15 |
 | H9 | **확인** | 연결 단계 2/40, 클래스 6/45, 핸드셰이크 최댓값 234~248ms, 사전 예측 불일치 |
 
@@ -358,7 +358,7 @@
 - pause 주입: 테스트 컨테이너(라벨 `org.testcontainers=true`, 이미지 `redis:7.4-alpine`)에 `docker exec redis-cli info clients`의 `connected_clients` ≥2일 때만 `docker pause`, 0.4초 뒤 `docker unpause`, 0.15초 휴지 반복
 - pause 선행 조건: 연결 전 pause 시 컨테이너 시작 대기 실패(`ContainerLaunchException`), 첫 시도(변이 15건 실패) 폐기
 - 집계: run마다 한 줄 JSON을 저장소 밖 임시 폴더에 축적
-  - 필드 1: 팔, 라운드, load1
+  - 필드 1: 조건, 라운드, load1
   - 필드 2: 테스트별 상태, 메시지, WARN 예외 클래스 건수
   - 팔별 집계: 위 표
 - 팔별 n: 표에 기록
@@ -372,7 +372,7 @@
 - 컨테이너 확인 한계: Testcontainers 기동 컨테이너는 라벨 부착 불가(탐침 복사본 제외) → 이미지로 확인
 - 교란 요인: 같은 호스트 다른 에이전트 부하 실험(load1 5~16, CPU 기아 구간 최대 약 240)
 - 호스트 스왑: 8GB 중 약 6.9GB(측정 시작 1회)
-- 완화: 본 루프 1,000 run 연속 55분을 라운드마다 팔 교대로 실행해 시간대 영향 분산
+- 완화: 본 루프 1,000 run 연속 55분을 라운드마다 조건 교대로 실행해 시간대 영향 분산
 
 ## EXP-105 종결 결과
 

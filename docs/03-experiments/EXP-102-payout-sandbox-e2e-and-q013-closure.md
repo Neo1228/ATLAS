@@ -188,7 +188,7 @@
 - 앱: `atlas-application.jar`(이 브랜치, `clean` 없이 bootJar)
 - 인프라: PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0, Mailpit v1.34.0(기존 `compose.toxiproxy.yaml` 이미지, `atlasexp=t2` 라벨)
 - provider: 실제 PayPal Sandbox(`api-m.sandbox.paypal.com`)만 사용
-- 자격 증명: 하네스가 `.env로컬 산출물`에서 프로세스 안에서만 읽기, 미출력
+- 자격 증명: 하네스가 `.env.local`에서 프로세스 안에서만 읽기, 미출력
 - 신규 도구: 0건, 기존 `playwright` Chromium, Node 내장 `fetch`, Python 표준 라이브러리만 사용
 - 공개 환율: `api.frankfurter.dev`(ECB 기준, 가입 불필요), JVM `hosts`에 이 호스트만 추가 고정
 - 호스트 공유: 시간 값 미기재, 판정은 횟수/불변식
@@ -468,7 +468,7 @@ Currency conversion is not available for payouts to the following countries and 
 - 인프라: 이 브랜치 `bootJar`, PostgreSQL, Toxiproxy, Mailpit
 - 실제 Sandbox: PayPal Sandbox만 사용
 - 실행 자원: 위 컨테이너 구성
-- 정리: `atlasexp=claims` 라벨 컨테이너는 종료 시 제거, 잔여 0
+- 컨테이너 제거: `atlasexp=claims` 라벨 컨테이너는 종료 시 제거, 잔여 0
 - 실행 조건: 통과/실패만 확인, 호스트 잠금 없이 `nice`
 
 | 관측 | 결과(3회, 지급 15건) | 문서 주장 |

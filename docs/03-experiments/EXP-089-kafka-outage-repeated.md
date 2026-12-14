@@ -187,8 +187,8 @@
 CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 ```
 
-- 산출물: `로컬 산출물/kafka-outage/<시각>/<조건>/run-<n>/`(git 제외)의 `result.json`, `samples.csv`, `topic-run.tsv`, 적용 로그 발췌, `summary.md` 요약
-- 정리: 실행 종료 시 compose 프로젝트 라벨 삭제, 실행 후 `atlasexp=f3` 라벨의 컨테이너/볼륨/네트워크 0개 확인
+- 산출물: 로컬 디렉터리(Git 제외)의 `kafka-outage/<시각>/<조건>/run-<n>/`의 `result.json`, `samples.csv`, `topic-run.tsv`, 적용 로그 발췌, `summary.md` 요약
+- 리소스 삭제: 실행 종료 시 compose 프로젝트 라벨 삭제, 실행 후 `atlasexp=f3` 라벨의 컨테이너/볼륨/네트워크 0개 확인
 - 호스트 부하(`uptime` load average): 실행 전 13.5(첫 캠페인)에서 5.0(마지막)까지 변동
 
 ## 후속 제안(적용하지 않음)
@@ -259,7 +259,7 @@ CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 | 500 ms | 10 | 6 | 156, 159, 176, 178, 244, 264 | 2 | 0 | 0 | 10/10 |
 
 - 중복 발생 회 비율: 4/10 대 6/10, 양측 Fisher 정확 검정 p = 0.66
-- 판정: 지터 0의 중복 발생으로 가설 반증, 중복 건수 규모(150~270)도 두 팔 동일
+- 판정: 지터 0의 중복 발생으로 가설 반증, 중복 건수 규모(150~270)도 두 조건 동일
 - 진술 범위: 중복 원인의 지터 배제까지, 2초 고정 지연의 중복 생성 기전(요청 단위 재전송 여부)은 요청별 trace 부재로 미주장(결정, 대안: request별 send/timeout trace, 재검토 조건은 위 범위 결정과 동일)
 - 유지: 누락 0, 첫 전달 위반 0, `passed` 20/20회
 

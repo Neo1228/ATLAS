@@ -9,7 +9,7 @@
 
 | 문제 | 결과 |
 |---|---|
-| 외부 adapter가 service.impl에 위치 | 계층 탐색 비용 증가 |
+| 외부 adapter가 service.impl 안에 배치 | 계층 탐색 비용 증가 |
 | interface 이름과 구현 이름 불일치 | layout audit R6 위반 |
 | service.impl adapter 이름 | layout audit R7 위반 |
 | application adapter가 HTTP DTO 변환만 소유 | 짧은 class 증가 |

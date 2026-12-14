@@ -76,7 +76,7 @@ Execution Time: 409.979 ms
 
 ### 선택도가 높은 키워드 (`needle`, 100k 중 10건)
 
-| 항목 | 변경 전 | 변경 후 | 개선 |
+| 항목 | 변경 전 | 변경 후 | 개선 배율 |
 | --- | ---: | ---: | ---: |
 | Execution Time | 409.979 ms | 8.725 ms | **47배** |
 | Shared buffers | 92,826 | 554 | **168배** |
@@ -124,11 +124,11 @@ Execution Time: 409.979 ms
 
 ```bash
 # 1) 시드
-docker compose -f compose.yaml -f 로컬 산출물/compose.capacity-node.yaml exec -T postgres \
+docker compose -f compose.yaml -f compose.capacity-node.yaml exec -T postgres \
   psql -U atlas -d atlas -v sellers=200 -v products_per_seller=500 \
   -f - < load-tests/seed-catalog-read.sql
 
 # 2) 계획 비교 (변경 전 predicate는 position(...), 변경 후는 LIKE ... ESCAPE)
-docker compose -f compose.yaml -f 로컬 산출물/compose.capacity-node.yaml exec -T postgres \
+docker compose -f compose.yaml -f compose.capacity-node.yaml exec -T postgres \
   psql -U atlas -d atlas -c "EXPLAIN (ANALYZE, BUFFERS) <listing query>"
 ```

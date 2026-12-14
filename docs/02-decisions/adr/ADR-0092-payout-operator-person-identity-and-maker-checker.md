@@ -1,6 +1,6 @@
 # ADR-0092: 지급 운영자 신원과 직무 분리 trigger
 
-- 상태: 채택(제안 PR, 병합은 통합 담당)
+- 상태: 채택
   - 범위: Sandbox 전용
   - Live 지급: [ADR-0078](ADR-0078-payout-operator-controls-production-gate.md)의 나머지 gate 폐쇄 후 별도 결정
 - 날짜: 2026-11-25
@@ -83,7 +83,7 @@
   - 쌍: 단독
   - 4-eyes: **미적용, 열린 위험**
   - 이유: provider 결과의 운영자 판정 조치, 같은 사람의 승인과 재큐·판정 허용
-  - 보완: 증거 참조 기록과 provider 사실 대조, 4-eyes 아님
+  - 보완 통제: 증거 참조 기록과 provider 사실 대조, 4-eyes 아님
   - 후속: Live 전 정책 결정
 - **기타 운영자 chain**
   - 대상: 계정 정지, 해제, 결제 복구

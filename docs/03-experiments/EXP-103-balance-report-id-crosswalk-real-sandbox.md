@@ -39,7 +39,7 @@
 
 ## 문제
 
-- Q-006 상태: "실 merchant report 확인 대기"의 모호한 상태(◐)
+- Q-006 상태: "실 merchant report 확인 대기"의 모호한 상태(미결 표기)
 - 미기재 1: 확인 가능 범위의 확인 여부
 - 미기재 2: 확인 불가 항목의 사유
 
@@ -99,7 +99,7 @@
 - 대상: `api-m.sandbox.paypal.com`과 공식 문서 호스트만
 - 스크립트 가드: 다른 base URL이면 중단
 - Live endpoint: 미호출
-- 자격 증명: git 제외 `.env로컬 산출물`에서 프로세스 내부만 읽기, 출력/문서 이전 금지
+- 자격 증명: git 제외 `.env.local`에서 프로세스 내부만 읽기, 출력/문서 이전 금지
 - 새 Sandbox 결제: `intent=AUTHORIZE` 주문 생성, ATLAS 본문과 같은 `payment_source.paypal.experience_context`
 - 승인: Sandbox 구매자 계정 headless Chromium 승인 화면 클릭, `load-tests/paypal-real-fault/real-flow.mjs` 화면 순서
 - 결제 흐름 1: authorize
@@ -226,7 +226,7 @@
 
 | 대안 | 판단 |
 | --- | --- |
-| 미조치(◐ 유지) | 기각. 확인 항목과 gate 분리 대상 혼재 |
+| 미조치(미결 표기 유지) | 기각. 확인 항목과 gate 분리 대상 혼재 |
 | Transaction Search 교차 검증 + 파서 수정 + Live gate(채택) | ID 규칙 근거를 실제 기록으로 닫고, 확인 전 항목은 `운영 게이트`로 분리 |
 | merchant 계정을 만들어 SFTP 보고서 확보 | 이 저장소로 불가(report access 활성화는 PayPal 지원 요청, 계정 로그인 필요) |
 | 대사 원천을 Transaction Search로 교체 | 범위 밖. D-085 선택을 뒤집는 새 ADR 필요, 색인 지연이 약 1.7~2.2시간 |

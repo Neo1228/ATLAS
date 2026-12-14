@@ -8,7 +8,7 @@
 
 ## 맥락
 
-`OrderRefundServiceImpl` 814줄은 환불 예약·확정, claim 거절 보상, provider adjustment, 확정 원장 반영을 함께 가졌다. 각 영역은 독립 변경 이유를 가진다.
+`OrderRefundServiceImpl` 814줄은 환불 예약·확정, claim 거절 보상, provider adjustment, 확정 원장 반영을 함께 담고 있었다. 각 영역은 독립 변경 이유가 있다.
 
 ## 결정
 
@@ -205,4 +205,4 @@
 - top-level helper 금지 규칙은 ModuleBoundaryTest 강제
 - 이 문서는 구조 결정만 기록하며 성능 수치 주장 0건
 
-- nested 구조 검증은 owner public API test와 ModuleBoundaryTest를 함께 쓴다.
+- nested 구조 검증: owner public API test와 ModuleBoundaryTest 병행

@@ -118,7 +118,7 @@
 - 한계(계속): ATLAS 애플리케이션, 결제 요청, 동시 부하 미사용
 - 요청 범위: 토큰 발급만, 주문 생성·capture 0건
 - 첫 실행: reset 제거 후 복구 호출 미포함, 복구 주장 0건
-- 정리: 결제 검증 밖 우회 경로라 OAuth 전용 워크플로 모드·probe 스크립트를 이 브랜치에서 제거
+- 코드 제거: 결제 검증 밖 우회 경로라 OAuth 전용 워크플로 모드·probe 스크립트를 이 브랜치에서 제거
 
 ## 취소 요청 뒤 capture 경쟁 정정
 
@@ -142,7 +142,7 @@
 - 실행: `load-tests/paypal-real-fault/start-app.sh`, 실제 ATLAS jar + 실험 전용 PostgreSQL 18.6·Mailpit 컨테이너
 - hosts: `api-m.sandbox.paypal.com`을 loopback 고정, 같은 호스트명 Toxiproxy 포트를 거쳐 실제 Sandbox 전달
 - TLS: SNI·인증서 검증 실제 호스트명 유지
-- 자격 증명: git 제외 `.env로컬 산출물`에서만 읽기
+- 자격 증명: git 제외 `.env.local`에서만 읽기
 - 흐름: `load-tests/paypal-real-fault/real-flow.mjs`
 - 생성: 실제 API로 판매자, 상품, 구매자, 장바구니
 - 흐름(계속): checkout 생성
@@ -196,7 +196,7 @@
 REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 ```
 
-- 사전 입력: `.env로컬 산출물`에 Sandbox Client ID/Secret, Personal buyer 이메일·비밀번호
+- 사전 입력: `.env.local`에 Sandbox Client ID/Secret, Personal buyer 이메일·비밀번호
 - runner: 별도 Compose project로 PostgreSQL 18.6, Mailpit, Toxiproxy 기동, ATLAS는 host JVM
 - 경로: PostgreSQL, SMTP, PayPal 트래픽이 각각 로컬 Toxiproxy listener 통과
 - TLS: SNI·인증서 검증 실제 `api-m.sandbox.paypal.com` 유지
@@ -355,7 +355,7 @@ REAL_SANDBOX_OPT_IN=YES bash load-tests/paypal-real-fault/run-local.sh
 - 2026-11-20 catalog/order matrix: 별도 warmup·무작위 순서 없이 조건별 3회 순차
 - 2026-11-22, capture matrix: 측정별 fault-free capture warmup 후 조건별 3회 순차
 - 한계: 조건 순서 무작위화 0건, 다른 프로세스·cache 영향 배제는 `설계상 제외`
-- 자격 증명: 사용자 허가 Aside 세션에서 확보, git 제외 `.env로컬 산출물` 보관, 출력·commit 0건
+- 자격 증명: 사용자 허가 Aside 세션에서 확보, git 제외 `.env.local` 보관, 출력·commit 0건
 - BOK ECOS 키: `운영 게이트`(외부 키 필요, 수용 기준은 실환율 스냅샷 일치, 차단 대상은 FX 금액 주장). 현재 FX 스냅샷은 `SYNTHETIC_FIXTURE`
 - 2026-11-20 order-lookup matrix: capture POST fault 0건
 - 초기 cold TLS reset/latency: provider capture 0/5, post-commit response loss 증거 아님

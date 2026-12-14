@@ -51,7 +51,7 @@
 - `poll`: relay처럼 현재분(최대 500) 읽어 전송
 - `full`: 500건 적립 시만 전송(relay 밀린 상태 묶음)
 
-| 조건 | 팔 | 시행-단계 | 역행 단계 | 역행 키 | 중복 | 누락 | passed |
+| 조건 | 조건 | 시행-단계 | 역행 단계 | 역행 키 | 중복 | 누락 | passed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `pause20`, `poll` | before | 32 | **0** | 0 | 8,530 | 0 | 32/32 |
 | `pause20`, `poll` | after | 24 | **0** | 0 | 480 | 0 | 24/24 |
@@ -90,7 +90,7 @@
 - 가설: 비재현 원인 = claim 경로·호스트 부하
 - 조건: claim 1~5 ms 지연(`u^2` 편향, 중앙값 2 ms, p95 5 ms)
 - 조건: CPU 스피너 load1 20~30 상승
-- 예상: `before` 팔 첫 전달 역행 1건 이상
+- 예상: `before` 조건 첫 전달 역행 1건 이상
 - 반증 조건: `before` n=24 시행-단계 역행 0
 - 표본: 8 시행 × 3 단계 = 24단계, 0이면 95% 상한 3/24 = 12.5%
 - 검정력: 역행 비율 5.7~7.6%에서 1건 이상 확률 82~85%
@@ -106,7 +106,7 @@
 - 앱 jar `kafka-clients`: 4.2.2
 - Gradle 캐시: 4.1.2
 - 가설: batch 재배치·epoch 처리 버전 차이
-- 실행: 4.1.2 클래스패스 맨 앞, `before` 팔, claim 지연·부하 주입 미적용
+- 실행: 4.1.2 클래스패스 맨 앞, `before` 조건, claim 지연·부하 주입 미적용
 
 | 클라이언트 | 조건 | 시행-단계 | 역행 | 중복 | 누락 |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -160,7 +160,7 @@
 ## 재실행 명령 (EXP-143)
 
 ```sh
-# 클래스패스 준비: :atlas-application:bootJar 한 번(JDK 25 toolchain). before 팔은 #660 부모 커밋 소스를 앞에 놓는다.
+# 클래스패스 준비: :atlas-application:bootJar 한 번(JDK 25 toolchain). before 조건은 #660 부모 커밋 소스를 앞에 놓는다.
 ARM=before ROUND=p20a TRIALS=8 PHASES=3 \
   load-tests/kafka-outage/real-mode/run-real-mode.sh
 ARM=after  ROUND=p20a TRIALS=8 PHASES=3 \
@@ -199,7 +199,7 @@ ARM=before ROUND=cl412 TRIALS=8 PHASES=3 KAFKA_CLIENTS_JAR=<kafka-clients-4.1.2.
 - 클래스 정체(시작 줄): before `CHUNK_BYTES=false producer={batch.size=null, linger.ms=5}`, after `CHUNK_BYTES=true producer={batch.size=131072, linger.ms=1000}`, `clients=4.2.2`
 - 산출물: `run-<arm>.json`(조건, 시작과 종료 load1, 단계별 pause 시각과 길이, 단계별 relay lag 최대, 단계 표, 합계)
 
-| 실행 | 팔 | 시행-단계 | 역행 단계 | 역행 키 | 중복 | 누락 | load1 1분(시작→종료) | 단계별 load1 | 0건 상한 |
+| 실행 | 조건 | 시행-단계 | 역행 단계 | 역행 키 | 중복 | 누락 | load1 1분(시작→종료) | 단계별 load1 | 0건 상한 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: |
 | `pause20`(`p20v2`) | before | 24 | 0 | 0 | 9,607 | 0 | 8.4→14.3 | 15.6, 13.0, 14.8 | 12.5% |
 | `pause20`(`p20v2`) | after | 24 | 0 | 0 | 3,806 | 0 | 15.3→22.6 | 14.8, 16.6, 21.8 | 12.5% |
@@ -230,12 +230,12 @@ ARM=before ROUND=cl412 TRIALS=8 PHASES=3 KAFKA_CLIENTS_JAR=<kafka-clients-4.1.2.
 - 20초 중복만 866 대 2,106으로 다름: 두 실행 모두 역행 0, 차이 크기 미주장
 
 - 원 조건 load1 대조: 원 캠페인 `real` 20~30, 이번 before 실행 8~17
-- `p20v2` after 3단계 21.8: 수정 후 팔 1단계만 구간에 닿음, before 팔은 구간 미달
+- `p20v2` after 3단계 21.8: 수정 후 조건 1단계만 구간에 닿음, before 조건은 구간 미달
 - 공유 호스트 load1이 실행 중 5~22로 변해 before 팔로 20~30을 유지한 실행 0건
 - 판정: 하네스 재실행 ✓, 원 조건 수치 재현 ✗(before 0/24, 스윕 0/48, load1 구간 미달)
 - 새 위반률 주장 없음: 정본은 운영 클래스 11/144, 실제 스택 2/35 유지
 - 별도 조건: EXP-100의 claim 지연·고부하 0/48(오염 조건), EXP-091 `none` 모드 0/108(load1 20~36)은 이 표와 합산 제외
-- 차이 원인: 위 "실제 2/35·11/144와의 차이" 1~4 유지, 이번 실행은 여기에 before 팔 load1 8~17, n=24와 48(원 캠페인 144), DB와 앱 JVM 부재 추가
+- 차이 원인: 위 "실제 2/35·11/144와의 차이" 1~4 유지, 이번 실행은 여기에 before 조건 load1 8~17, n=24와 48(원 캠페인 144), DB와 앱 JVM 부재 추가
 - GUI: 이 하네스는 broker와 consumer 콘솔 UI 미기동. 토픽과 오프셋은 감사 consumer와 `steps-<arm>.tsv`로 교차 확인, GUI 캡처 0건
 - 원자료: 저장소 미보관, 아래 명령으로 재생성
 
@@ -259,7 +259,7 @@ ARM=negctl ROUND=c1 TRIALS=1 PHASES=1 LOAD_SECONDS=10 NEG_KEYS=5 \
 bash .omp/scripts/measure-lock.sh release exp843-real
 ```
 
-- 확인 절: 시작 줄 `publisher=` 값의 팔 일치 여부, `run-<arm>.json`의 `totals.steps`와 표 시행-단계의 일치 여부
+- 확인 절: 시작 줄 `publisher=` 값의 조건 일치 여부, `run-<arm>.json`의 `totals.steps`와 표 시행-단계의 일치 여부
 
 ## 근거 보강
 

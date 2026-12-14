@@ -444,7 +444,7 @@ H1/H2/H4 상세 수치:
 
 `load-tests/paypal-real-fault/authorization-window.mjs`: Sandbox 전용
 
-- 호출 대상: `api-m.sandbox.paypal.com`, 자격 증명 `.env로컬 산출물`(출력 없음)
+- 호출 대상: `api-m.sandbox.paypal.com`, 자격 증명 `.env.local`(출력 없음)
 - 흐름 1: access token, `POST /v2/checkout/orders`(intent AUTHORIZE, USD 1.00)
 - 흐름 2: headless buyer 승인, `/authorize`, 조회, reauthorize
 - 흐름 2 후속: void, 재void, void 후 capture
@@ -888,7 +888,7 @@ SWEEP_KS=5,10,20,50,100 SWEEP_TTLS=30,60,120,300 SWEEP_SEEDS=1,2,3,4,5 \
 SWEEP_ABANDON_AFTER=0 SWEEP_KS=5,20,50 SWEEP_TTLS=30,120,300 SWEEP_SEEDS=1,2,3 \
   load-tests/admission-sweep/run.sh $TMPDIR/atlas-...
 python3 load-tests/admission-sweep/aggregate.py $TMPDIR/atlas-...
-# Q-004 Sandbox (.env로컬 산출물 필요, 별도 worktree는 ENV_FILE로 지정)
+# Q-004 Sandbox (.env.local 필요, 별도 worktree는 ENV_FILE로 지정)
 cd load-tests/paypal-real-fault && npm ci
 REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 ```
@@ -946,6 +946,6 @@ REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 
 ### authorization-window
 
-- Sandbox 전용: `api-m.sandbox.paypal.com`만 호출, 자격 증명 `.env로컬 산출물`(출력 0)
+- Sandbox 전용: `api-m.sandbox.paypal.com`만 호출, 자격 증명 `.env.local`(출력 0)
   - 실행: `REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs`
   - 흐름: 본문 "Sandbox에서 관찰한 것" 절, 결과 파일 미저장, 본문 표 정본

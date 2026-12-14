@@ -8,7 +8,7 @@
 
 ## 맥락
 
-`AdmissionServiceImpl` 602줄은 입장 정책·대기열 승격과 만료 sweep을 함께 가졌다. 만료 sweep은 cursor, 별도 transaction, candidate window라는 독립 변경 이유를 가진다.
+`AdmissionServiceImpl` 602줄은 입장 정책·queue 승격과 만료 sweep을 함께 담고 있었다. 만료 sweep은 cursor, 별도 transaction, candidate window라는 독립 변경 이유가 있다.
 
 ## 결정
 

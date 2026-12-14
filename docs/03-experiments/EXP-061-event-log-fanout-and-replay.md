@@ -3,7 +3,7 @@
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `500-10,000 writes/s`, VU `VU 미해당: writer 4 connections, consumer 3-12`, S/P `P5/S4`
 
 - 질문: 예약 상태 변경을 settlement ledger, availability projection, audit이 각자 offset으로 100% 받고 버그 수정 뒤 과거부터 다시 읽는 상황에서 PostgreSQL의 append-only 로그와 consumer group별 cursor의 충분성, 충분하지 않은 지점
-- 상태: 탐색 실험(구성당 1~2회, 단일 호스트, 합성 이벤트). 제품 요구 수치(소비자 3개, 초당 500건, 7일 재생)는 **제안값**, 실측 운영 비율은 설계상 제외(합성 이벤트로 처리량 상한만 측정)
+- 상태: 탐색 실험(구성당 1~2회, 단일 호스트, 합성 이벤트). 제품 요구 수치(consumer 3개, 초당 500건, 7일 재생)는 **제안값**, 실측 운영 비율은 설계상 제외(합성 이벤트로 처리량 상한만 측정)
 - 날짜: 2026-11-23(fanout 실행 03:42~03:50, 로컬 시각)
 - 관련: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), [ADR-0053](../02-decisions/adr/ADR-0053-shared-infra-adoption-gates.md)(브로커 도입 조건)
 
@@ -74,7 +74,7 @@
 
 - 정정 재현: `load-tests/event-log-gap-check.sh`(writer 8개 × 400건)
 - lag, fan-out: `RATE=<쓰기/s> DURATION=<초> CONSUMERS=<n> BATCH=<n> POLL_MS=<ms> load-tests/run-event-log-fanout.sh`(기본값 RATE=500, DURATION=60, CONSUMERS=3, BATCH=500, POLL_MS=200)
-- lag 표본과 writer, consumer 로그는 `로컬 산출물/event-log-fanout/fanout-<시각>/`에 있고 git 제외라 저장소만으로는 재현·검증 불가
+- lag 표본과 writer, consumer 로그는 로컬 디렉터리(Git 제외)의 `event-log-fanout/fanout-<시각>/`에 있어 저장소만으로는 재현·검증 불가
 - 재생 시간과 이벤트당 바이트는 스크립트 표준 출력으로만 확인, 원본 파일 부재
 
 ## 검증 상태
@@ -82,4 +82,4 @@
 - `측정`: lag / 처리량, throwaway PostgreSQL 18.6(2 CPU/2 GiB), 30~45초, 합성 이벤트 3,200~300,836건, 구성당 1~2회
 - `계산`: 저장 `302,400,000건 × 171 bytes ≈ 51.7 GB`(7일 × 500건/s 선형 외삽), consumer 상한 `batch ÷ poll`
 - `설계상 제외`: 앱 trigger/outbox 오버헤드, payload 전송 / 역직렬화, 7일 보관 vacuum / 파티션 운영, 다중 노드 / consumer 재시작
-- `가정`: 제품 요구 수치(소비자 3개, 초당 500건, 7일 재생)는 제안값, 1회 실행 합성 지연
+- `가정`: 제품 요구 수치(consumer 3개, 초당 500건, 7일 재생)는 제안값, 1회 실행 합성 지연

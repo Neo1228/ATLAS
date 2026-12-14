@@ -118,7 +118,7 @@
   - 기각(앱 코드 기록): 쓰기 경로마다 수정과 모듈 공용 기록기
   - 기각(`order_inventory_event` 재사용): 예약 workflow 전용 열 구조
   - 기각(CDC, Kafka): 인프라 추가
-  - 소비자 연결: `tx_id` + ADR-0067의 xmin 안전 cursor, 소비자는 이번 범위 밖
+  - consumer 연결: `tx_id` + ADR-0067의 xmin 안전 cursor, consumer는 이번 범위 밖
 - 한계
   - `actor` 열: 원본에 행위자가 있는 행만 채움
   - 원본 UPDATE, DELETE 가드: 일부 테이블 0건(후속 [#720](https://github.com/Neo1228/ATLAS/issues/720))
@@ -151,7 +151,7 @@
   - 플래그 해제: 유실 수용 결정이므로 기록
 - 알림: SMS, 푸시 채널 추가 시 outbox 채널 열 또는 채널별 테이블 결정
 - 감사: 로그 행 하루 100만 건 초과 또는 표 크기 10 GB 초과 시 월 단위 분할과 보존 기간 결정
-- 감사: 외부 감사, 분석 소비자 발생 시(리뷰 T3) `tx_id` cursor 소비자 또는 Kafka relay(ADR-0067) 확장
+- 감사: 외부 감사, 분석 consumer 발생 시(리뷰 T3) `tx_id` cursor consumer 또는 Kafka relay(ADR-0067) 확장
 - 감사: 새 감사 테이블 시 `record_domain_audit_event` 매핑 추가, 시험 대상 목록 수정
 - 감사: 요청마다 쓰는 테이블(재고 조정 등) 편입 시 H21 방식으로 쓰기 비용 재측정
   - 조건: 임계 안일 때만 편입
@@ -161,6 +161,6 @@
 - 측정: EXP-113 n=3, 커밋 직후 30/30 유실, SMTP 오류 60/60 유실, outbox 0/60
 - 계산: C2 503 114→0, C3 복구 뒤 ≤7.2초, 재고 trigger c=1 p99 +44.8%와 c=8 +136.3%
 - 가정: 시간 값은 맥락, 결론은 건수, 재고 조정은 원본 테이블 조회
-- 설계상 제외: 다중 인스턴스 worker 경합, 실제 메일 제공자 지연, 감사 소비자
+- 설계상 제외: 다중 인스턴스 worker 경합, 실제 메일 제공자 지연, 감사 consumer
 - 운영 게이트: 사용자 승인 확인, 재검토 조건 지표
 - 추가 검증: [#718](https://github.com/Neo1228/ATLAS/issues/718), [#720](https://github.com/Neo1228/ATLAS/issues/720), EXP-113

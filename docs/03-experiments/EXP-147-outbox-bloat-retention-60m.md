@@ -122,7 +122,7 @@ outbox 5종을 하나의 bloat 문제로 묶지 않고, 각 성격의 60분 고�
 - 감사와 예약 이벤트의 트리거 INSERT 경로 제외(EXP-113이 트리거 비용 측정)
 - Kafka 전송과 직렬화 비용 제외. relay는 DB cursor 전진만
 - 단일 호스트, 조건당 1회. 비율 차이의 3 run 비겹침 규칙 미적용
-- PostgreSQL autovacuum 기본값. EXP-112가 측정한 튜닝 팔은 재실행 배제
+- PostgreSQL autovacuum 기본값. EXP-112가 측정한 튜닝 조건은 재실행 배제
 
 ## 실행 전 하네스 수정
 

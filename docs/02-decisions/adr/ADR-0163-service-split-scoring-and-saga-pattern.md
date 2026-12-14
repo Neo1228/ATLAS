@@ -45,7 +45,7 @@
 | 항목 | (a) DB 오케스트레이션 | (b) Kafka command/reply 단순 | (c) choreography | (d) outbox+inbox |
 |---|---|---|---|---|
 | 현재 사용 | 예 | 0건 | 0건 | 0건(event_log relay는 outbox 방식) |
-| 소비자 중복 방어 | 자연 키 UNIQUE | 자연 키만 | 자연 키만 | inbox + 자연 키 |
+| consumer 중복 방어 | 자연 키 UNIQUE | 자연 키만 | 자연 키만 | inbox + 자연 키 |
 | X1 `T_conv` p50 / p95 최대 | 5.02 / 5.07 s | 10.35 / 12.56 s | 6.03 / 6.26 s | 6.40 / 6.53 s |
 | X3 `T_conv` p50 / p95 최대 | 4.14 / 4.19 s | 6.61 / 6.65 s | 6.61 / 6.63 s | 6.20 / 6.66 s |
 | X3 stuck(3 run 합) | 0 | 0 | 0 | 5 |
@@ -55,7 +55,7 @@
 | statement/saga | 25.8 | 20.3 | 21.0 | 39.8(비 (d)/(a) 1.54) |
 | msg/saga | 0 | 7.9 | 4.9 | 7.9 |
 
-- 패턴 변경 판정 규칙 1(a가 위반하고 대안은 0): 성립 0건; 규칙 2(대안의 `T_conv` p95가 50% 이상 짧고 위반 0): 성립 0건, 모든 대안이 (a)보다 느림; 규칙 3(소비자 3개 이상): Kafka producer 1개, topic 1개, `@KafkaListener` 0개라 fanout 1, 불성립
+- 패턴 변경 판정 규칙 1(a가 위반하고 대안은 0): 성립 0건; 규칙 2(대안의 `T_conv` p95가 50% 이상 짧고 위반 0): 성립 0건, 모든 대안이 (a)보다 느림; 규칙 3(consumer 3개 이상): Kafka producer 1개, topic 1개, `@KafkaListener` 0개라 fanout 1, 불성립
 - 가설: S2 지지, S1(X9 중복 5/12 run)과 S3(X7 불일치 0)과 S4(구 (d)의 X3 stuck)와 S5(평시 지연 (a)/(b) 0.67)와 S6 엄격 기준(pause 동안 진행 3~7건) 반증
 - (d)의 X3 stuck 원인: provider 효과 commit이 같은 transaction의 inbox 삽입을 확정해, kill 뒤 재전송된 command를 inbox가 reply 없이 버림. 증거 run 121에서 inbox 행 있음, payment 행과 reply outbox 없음, provider `CAPTURED calls=1`을 DB 행으로 확인; inbox 삽입을 최종 commit으로 옮긴 d2가 같은 인자에서 stuck 0/0/0으로 확인(#1245)
 - (a)의 X9 중복 원인: key를 SELECT한 뒤 효과를 실행하고 효과 transaction에서 INSERT해, lease 만료 경쟁의 동시 호출 둘이 모두 SELECT를 통과(check-then-act). 초과 효과는 `notify` 하나(종류를 기록한 3 run), Jaeger에서 `notify` span 둘이 1.8~5.0 ms 간격(#1245)
@@ -67,7 +67,7 @@
 - saga 보상(compensating transaction)의 적용 범위: 외부 PayPal과 교차 DB location 경계에 한정
 - 단일 app DB 안의 구간: 로컬 ACID transaction이며 saga 아님
 - 과거 문서, 디렉터리(`load-tests/saga-patterns/`), 파일명의 "saga"는 개명 0건(historical)
-- 정의 기준: 서비스별 DB를 가정하므로 로컬 ACID transaction 하나로 묶을 수 없는 구간만 saga
+- 정의 기준: 서비스별 DB를 가정하므로 로컬 ACID transaction 하나로 묶지 못하는 구간만 saga
 
 ### 경계 분류 (main b48e7956 기준, 직접 열어 확인한 파일:줄)
 
@@ -107,7 +107,7 @@
 | K5 refund/return | 모양 4, `λ_c` 0.0139/s | 모양 0이고 환불 1.2/s 이상(103,680건/일, 현재 가정의 약 86배) |
 | K6 payment | 모양 6, bulkhead 켠 `D` 0.000 | 모양 0이고 bulkhead를 켠 상태에서도 비결제 API p95가 +30%와 +20 ms 이상 악화 |
 | 서비스 일반 | 도메인 모듈 간 양방향 import 0쌍 | 한 쌍이라도 양방향이면 해당 쌍 먼저 정리 |
-| saga 패턴 | 소비자 fanout 1 | 경계 하나의 소비자 3개 이상(`K = λ × fanout`로 DB polling 비용이 broker 비용을 초과) |
+| saga 패턴 | consumer fanout 1 | 경계 하나의 consumer 3개 이상(`K = λ × fanout`로 DB polling 비용이 broker 비용을 초과) |
 
 ## 대안
 

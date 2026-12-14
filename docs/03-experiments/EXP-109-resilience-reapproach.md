@@ -226,7 +226,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 ### 3a 실제 Sandbox 지연
 
 - 도구: 로컬 전용 파이썬 클라이언트(저장소 미포함)
-- 자격 증명: `.env로컬 산출물`에서 프로세스 안에서만 읽기, 출력·기록 0건
+- 자격 증명: `.env.local`에서 프로세스 안에서만 읽기, 출력·기록 0건
 - 연결: 1개 재사용(keep-alive), 호출 간격 최소 1/3 s(≤3 req/s), 순차 실행
 - 연산 5종: OAuth 토큰 발급, create order(`intent=AUTHORIZE`, 구매자 미승인), get order
 - 연산 5종(계속): 미승인 주문 authorize(422 `ORDER_NOT_APPROVED` 정상), 가짜 서명 웹훅 검증
@@ -918,7 +918,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 
 ### 실제 Sandbox 지연 측정기 (파이썬 약 60줄)
 
-- 자격 증명(`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_BASE_URL`): `.env로컬 산출물`에서 프로세스 안에서만 읽기, 출력·기록 0건
+- 자격 증명(`PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_BASE_URL`): `.env.local`에서 프로세스 안에서만 읽기, 출력·기록 0건
 - 연결: HTTPS 1개(keep-alive), 순차 호출, 시작 간격 최소 1/3 s(≤3 req/s)
 - 사이클 1: `POST /v1/oauth2/token`(Basic, `grant_type=client_credentials`)
 - 사이클 2: `POST /v2/checkout/orders`(`intent=AUTHORIZE`, `purchase_units[0].amount` 10.00 USD)

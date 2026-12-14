@@ -1,6 +1,6 @@
 # ADR-0029: 주문 결제·재고 복구 계약
 
-- 상태: ✓ 확정
+- 상태: ✓ 확정, 일부 대체(durable dispatch와 local application은 ADR-0046)
 - 날짜: 2026-11-10
 
 ## 배경

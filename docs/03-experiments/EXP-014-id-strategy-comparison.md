@@ -66,7 +66,7 @@ psql -X -v ON_ERROR_STOP=1 -d atlas_id_bench \
 - SQL: `current_database()`가 `atlas_id_bench`가 아니면 즉시 실패
 - 해당 DB의 `exp014_id_strategy` 스키마만 삭제 후 재생성
 - 실행 후: 확인용 스키마 유지
-- 정리: DB 이름 재확인 후 해당 스키마만 삭제
+- 사후 삭제: DB 이름 재확인 후 해당 스키마만 삭제
 - 기록: SQL 출력 / CPU / RAM / OS / 저장 장치 / PostgreSQL 설정 / 동일 호스트 부하 여부
 
 ## 결과

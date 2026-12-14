@@ -39,7 +39,7 @@
 | 스키마 | 저장소의 실제 Flyway V1–V40을 `flyway/flyway:11` 컨테이너로 적용 |
 | Part 1 컨테이너 | CPU 2(EXP-178과 같음), 적재 중에만 CPU 6 |
 | Part 2 컨테이너 | CPU 6, pgbench는 같은 컨테이너 안(이미지 포함), 팔에 무관하게 같은 배치 |
-| aiops 컨테이너 | 0개(부모가 정지, 측정 중 재시작 0건) |
+| aiops 컨테이너 | 0개(측정 전 정지, 측정 중 재시작 0건) |
 | 게이트 | run 시작 시 VM load1 < 4, host load1 < 12, aiops 0개. 끝 시 VM load1 ≤ 8이 아니면 폐기하고 같은 자리에 다시 실행 |
 | 잠금 | 모든 timed run은 `measure-lock.sh`를 보유하고 시작/끝의 VM load1, host load1, aiops 개수를 기록 |
 | 호스트 load1 | GUI 앱(Aside, Alt)으로 약 4–9로 부풀려 있고 VM은 약 0.1–1.3. 호스트 값은 공변량으로만 기록 |
@@ -126,14 +126,14 @@
 
 ## Part 2: V39 부분 인덱스의 쓰기 비용
 
-### 질문과 팔
+### 질문과 조건
 
 - 질문: `payment_refund_operation_pending_idx`와 `order_refund_request_claim_rejected_idx`가 환불 쓰기 처리량, 지연, WAL, HOT update를 얼마나 바꾸는가
-- 팔 A: V39 인덱스 2개 보유(`main` 상태)
-- 팔 B: 두 인덱스 제거(V38 이전과 같은 쓰기 구조)
-- 같은 DB(Part 1의 10M 규모 표를 그대로 사용), 같은 컨테이너·설정. 팔 전환은 run 사이에 두 인덱스를 `DROP INDEX`/`CREATE INDEX`(비동시)로 바꿈
-- 순서: 셀(워크로드 × 동시성)마다 `A,B,B,A,A,B,B,A,A,B`(팔당 n=5, 인접한 두 run이 한 쌍). 순서는 측정 전 고정, 변경 0건
-- run 사이 위생: bench 행 삭제 → 두 표 `VACUUM (ANALYZE)` → `CHECKPOINT` → 팔 전환 → 통계 기준값 기록. 각 run은 `pgbench -M prepared -T 60`
+- 조건 A: V39 인덱스 2개 보유(`main` 상태)
+- 조건 B: 두 인덱스 제거(V38 이전과 같은 쓰기 구조)
+- 같은 DB(Part 1의 10M 규모 표를 그대로 사용), 같은 컨테이너·설정. 조건 전환은 run 사이에 두 인덱스를 `DROP INDEX`/`CREATE INDEX`(비동시)로 바꿈
+- 순서: 셀(워크로드 × 동시성)마다 `A,B,B,A,A,B,B,A,A,B`(조건당 n=5, 인접한 두 run이 한 쌍). 순서는 측정 전 고정, 변경 0건
+- run 사이 위생: bench 행 삭제 → 두 표 `VACUUM (ANALYZE)` → `CHECKPOINT` → 조건 전환 → 통계 기준값 기록. 각 run은 `pgbench -M prepared -T 60`
 
 ### 워크로드
 
@@ -145,7 +145,7 @@
 | W-B claim-rejected 폭주 | W-A와 같되 두 표의 key가 `claim-rejected:<uuid>` | 두 인덱스 모두 항목 추가 |
 | W-C HOT 탐침 | pool 조회 → `payment_refund_operation` INSERT(PENDING) → 같은 행의 `refund_state`만 `UNKNOWN`으로 UPDATE(`provider_refund_id` 불변) | pending 인덱스 조건 열 갱신 |
 
-- 트리거(V40)와 FK는 켠 상태(실제 경로와 같음). 이 비용은 두 팔 공통이라 인덱스 비용을 희석하므로 희석 정도(트랜잭션당 총 WAL 대비 인덱스 항목 WAL)를 함께 보고
+- 트리거(V40)와 FK는 켠 상태(실제 경로와 같음). 이 비용은 두 조건 공통이라 인덱스 비용을 희석하므로 희석 정도(트랜잭션당 총 WAL 대비 인덱스 항목 WAL)를 함께 보고
 - 셀: W-A × 동시성 8, 32, W-B × 8, 32, W-C × 8(총 5셀 × 10 run = 50 run, run당 60초)
 - 호스트 시간 예산: 약 100–120분. 초과 시 W-C를 먼저 포기하고 범위 밖 결정으로 기록
 
@@ -165,7 +165,7 @@
 | H-w1 | 쓰기 TPS 비용 ≤ 5% | W-A, W-B, 동시성 8과 32의 네 셀 모두 TPS 중앙값비 A/B ≥ 0.95. 반증은 비 < 0.95이면서 5쌍 중 4쌍 이상에서 A < B |
 | H-w2 | WAL bytes/tx 증가 ≤ 5%(W-A), ≤ 8%(W-B) | 중앙값 A/B ≤ 1.05(W-A), ≤ 1.08(W-B) |
 | H-w3 | p95 지연 증가 ≤ 10% | p95 중앙값 A/B ≤ 1.10(네 셀) |
-| H-w4 | W-A, W-B의 UPDATE는 두 팔 모두 HOT 아님(이미 인덱스 열을 바꿈). W-C는 B에서 HOT 가능, A에서 불가 | W-A, W-B: 표별 `n_tup_hot_upd/n_tup_upd`가 팔 사이 2%p 이내. W-C: HOT 비율 B ≥ 50%, A ≤ 1% |
+| H-w4 | W-A, W-B의 UPDATE는 두 조건 모두 HOT 아님(이미 인덱스 열을 바꿈). W-C는 B에서 HOT 가능, A에서 불가 | W-A, W-B: 표별 `n_tup_hot_upd/n_tup_upd`가 조건 사이 2%p 이내. W-C: HOT 비율 B ≥ 50%, A ≤ 1% |
 | H-w5 | 인덱스 크기가 작게 유지 | 10M 시작 시 pending ≤ 400kB, claim-rejected ≤ 1MB, run 직후(bench 행 포함) 각 ≤ 20MB |
 
 예측 근거(코드와 스키마 읽기, 측정 전)
@@ -200,7 +200,7 @@
 
 | 번호 | 이탈 | 이유와 영향 |
 |---|---|---|
-| X1 | pgbench cell마다 폐기 전제의 warm-up run 1회(20초) 추가 | 5초 smoke run에서 DDL 직후 첫 run이 두 팔 모두 느림, 기록 제외 run이라 순서와 n=5 불변 |
+| X1 | pgbench cell마다 폐기 전제의 warm-up run 1회(20초) 추가 | 5초 smoke run에서 DDL 직후 첫 run이 두 조건 모두 느림, 기록 제외 run이라 순서와 n=5 불변 |
 | X2 | Part 1 drift scan 10M warm 블록 1회 측정 뒤 같은 조건의 반복 블록 `s10m-r2` 추가 | 첫 블록 5회가 60.0, 44.1, 22.2, 18.1, 18.0초로 단조 감소, 게이트(VM load1 끝 3.8) 통과라 부하 탓 아님. 원인 미확정(OS page cache 충전 추정). 두 블록 모두 보고, 대체 0건 |
 | X3 | H-d는 `statement_timeout=300s`로 측정하고 실행 시간 < 30초 여부로 완료 판정 | 취소되면 시간 자료 소실. 판정은 취소 여부와 동일(실행 시간이 상한) |
 | X4 | cold 표본은 일부 질의만(Q1 cursor 1,000과 중간, Q4 FAILED와 oldest) | cold 표본 1개당 컨테이너 재시작 필요로 40표본 이내 제한. warm 값과 buffer는 전부 측정 |
@@ -294,7 +294,7 @@
 
 ### 조건
 
-- 같은 10M DB(Part 1 그대로), 컨테이너 CPU 6, 팔 A(V39 인덱스 2개, `main` 상태)와 B(둘 다 DROP)를 run 사이에 전환
+- 같은 10M DB(Part 1 그대로), 컨테이너 CPU 6, 조건 A(V39 인덱스 2개, `main` 상태)와 B(둘 다 DROP)를 run 사이에 전환
 - `pgbench -M prepared -T 60`, `synchronous_commit=on`, 자동 vacuum은 두 표에서 꺼 둠, run 사이 bench 행 삭제 + `VACUUM (ANALYZE)` + `CHECKPOINT`
 - 폐기 규칙은 사전 등록 이탈 X5(타 컨테이너 CPU): W-A 동시성 8, W-B 동시성 8·32 세 cell 모두 폐기 0건. W-A 동시성 32는 두 번째 시도의 착수 전에 lock 시간이 끝나(부모의 잠금 순번 조정, X6) 측정 0건
 - VM load1은 동시성 8에서 1.9–5.6, 32에서 7.9–13.6(32 client가 만드는 값 자체). 타 컨테이너 CPU는 시작 < 100%, 끝 < 150%
@@ -302,7 +302,7 @@
 
 ### 측정
 
-| 워크로드 | 동시성 | 팔 | TPS 중앙값(범위) | p95 ms 중앙값(범위) | WAL B/tx 중앙값 | FPI/tx | HOT% `payment_refund_operation` |
+| 워크로드 | 동시성 | 조건 | TPS 중앙값(범위) | p95 ms 중앙값(범위) | WAL B/tx 중앙값 | FPI/tx | HOT% `payment_refund_operation` |
 |---|---|---:|---:|---|---:|---:|---:|
 | W-A 일반 환불 | 8 | A | 3,912 (2,733–3,931) | 4.06 (3.91–8.38) | 18,821 | 2.29 | 0 |
 | W-A 일반 환불 | 8 | B | 3,946 (3,512–4,002) | 4.38 (3.85–5.63) | 18,433 | 2.28 | 0 |
@@ -325,7 +325,7 @@
 | H-w1 TPS 비용 ≤ 5% | 네 셀 모두 A/B ≥ 0.95 | 세 셀 0.974–1.003, W-A c=32 측정 0건 | ✓ 부분(측정 3/4 cell에서 지지, A가 5쌍 중 4쌍에서 느린 W-A c=8은 경계) |
 | H-w2 WAL ≤ 5%(W-A), ≤ 8%(W-B) | A/B ≤ 1.05, 1.08 | 1.021, 1.037, 1.036 | ✓ 지지 |
 | H-w3 p95 ≤ 10% | A/B ≤ 1.10 | 0.927, 1.009, 1.024 | ✓ 지지 |
-| H-w4 W-A·W-B UPDATE는 두 팔 모두 HOT 아님 | 팔 차이 2%p 이내 | 두 팔 모두 HOT 0%(`n_tup_hot_upd`/`n_tup_upd` = 0) | ✓ 지지 |
+| H-w4 W-A·W-B UPDATE는 두 조건 모두 HOT 아님 | 조건 차이 2%p 이내 | 두 조건 모두 HOT 0%(`n_tup_hot_upd`/`n_tup_upd` = 0) | ✓ 지지 |
 | H-w4 W-C(`refund_state`만 갱신) B HOT ≥ 50%, A ≤ 1% | - | W-C 측정 0건(잠금 순번 조정으로 cell 미실행) | ✗ 미측정 |
 | H-w5 인덱스 크기: 시작 pending ≤ 400kB, claim ≤ 1MB, run 직후 각 ≤ 20MB | - | 10M 시작(비어 있는 상태) pending 57kB, claim 246kB. run 직후 claim 12.7–43.5MB, pending 6.3–19.6MB | ✓ 시작값, ✗ run 직후(최대 43.5MB) |
 
@@ -336,7 +336,7 @@
 ### 결정
 
 - 판정 규칙 "H-w1 네 셀 모두, H-w2·w3 만족 → V39 유지"에서 W-A c=32 측정 0건이라 조건 전체 충족 불가
-  - 얻은 세 셀은 TPS ≥ 0.974, WAL ≤ 1.037, p95 ≤ 1.024로 예측 안. TPS 쌍 방향은 W-A c=8 4/5, W-B 2–3/5로 갈림(부호가 팔이 아니라 시계열 위치와 함께 변함)
+  - 얻은 세 셀은 TPS ≥ 0.974, WAL ≤ 1.037, p95 ≤ 1.024로 예측 안. TPS 쌍 방향은 W-A c=8 4/5, W-B 2–3/5로 갈림(부호가 조건이 아니라 시계열 위치와 함께 변함)
 - **결정: V39 유지.** 측정된 세 셀 어디에서도 5% 초과 쓰기 비용이 재현되지 않았고, 남은 한 셀(W-A 동시성 32)은 "측정 0건"으로 기록하며 후속으로 남김(재검토 조건: W-A 동시성 32를 같은 프로토콜로 측정할 때, 또는 환불 쓰기 경로나 두 인덱스 정의를 바꿀 때)
 - W-C(HOT 손실 상한)도 미측정으로 남김. 코드 읽기 기준 그 손실은 `provider_refund_id`가 불변인 상태 전이(시드 환불의 약 2.2%)에 한정되며, 이 크기를 5% 초과로 주장할 근거 0건
 
@@ -404,7 +404,7 @@
 
 ![wa-c8-armb-waits](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1240/wa-c8-armb-waits.png)
 
-- `wa-c8-armb-waits.png` — W-A 일반 환불, 동시성 8, arm B, wait event type별 active backend, 팔 사이 대기 구성 차이가 작음을 확인
+- `wa-c8-armb-waits.png` — W-A 일반 환불, 동시성 8, arm B, wait event type별 active backend, 조건 사이 대기 구성 차이가 작음을 확인
   - sha256 `248f8ec2a8440b6792e3bb0f17f1fd5204920662563aa8366f6f69ba9aa8ee19`, 1600x720
 
 ## 한계

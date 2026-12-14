@@ -134,7 +134,7 @@ load-tests/chaos/run.sh baseline
 load-tests/chaos/run.sh matrix
 ```
 
-- 결과: `~/.cache/atlas-chaos/results/<timestamp>-<mode>/report.md`
+- 결과: `$ATLAS_LOCAL/cache/chaos/results/<timestamp>-<mode>/report.md`
 - 원자료 JSON과 로그: 같은 디렉터리 보관, 저장소 미포함
 - 실패 시 원인과 재현 명령: `matrix.log`와 `stack-up.log` 기록
 

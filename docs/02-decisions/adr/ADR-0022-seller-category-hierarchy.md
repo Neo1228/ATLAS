@@ -9,7 +9,7 @@
 
 ## 배경
 
-D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller storefront의 상위 분류 기반 하위 상품 탐색은 미지원. Global taxonomy owner와 공통 분류 기준은 미정, Seller 분류만 확장
+D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller storefront의 상위 분류 기반 하위 상품 탐색은 미지원. Global taxonomy owner와 공통 분류 기준은 결정 전, Seller 분류만 확장
 
 ## 결정
 
@@ -44,7 +44,7 @@ D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller store
 |---|---|
 | Flat category 유지 | 구조는 가장 단순하지만 상, 하위 탐색 요구 미충족 |
 | Seller-owned single-parent tree | 소유권과 단일 모델 유지, storefront 확장, cycle 검사와 recursive query 비용 |
-| Global taxonomy, Seller mapping | 공통 marketplace 탐색에 유리, taxonomy owner와 변경 정책 미정 |
+| Global taxonomy, Seller mapping | 공통 marketplace 탐색에 유리, taxonomy owner와 변경 정책 결정 전 |
 | Closure table, materialized path | subtree read는 빠르지만 중복 관계와 write 동기화 필요, query evidence 전 미도입 |
 | Seller row lock | 같은 Seller parent 변경 직렬화의 correctness guard, 동시성 비용은 측정 뒤 재검토 |
 

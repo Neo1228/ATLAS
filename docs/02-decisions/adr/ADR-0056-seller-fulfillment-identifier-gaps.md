@@ -107,7 +107,7 @@ String returnPath = attempt.getCheckoutId() == null
 
 판매자의 자기 지급 "송금 완료" 표시 배제. 이 전이는 **외부 송금 결과와 결합되는 운영 절차**. 기존 `PaymentRecoveryOperatorController` 패턴(Basic 인증, 별도 역할, `ConditionalOnProperty`) 준수
 
-실제 송금 주체, 주기 미정. 이 API는 **운영자의 외부 송금 완료 후 결과 기록 경로**, 송금 자체 미수행
+실제 송금 주체, 주기 결정 전. 이 API는 **운영자의 외부 송금 완료 후 결과 기록 경로**, 송금 자체 미수행
 
 ## 소유권
 
