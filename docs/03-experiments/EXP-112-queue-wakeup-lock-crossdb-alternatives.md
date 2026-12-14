@@ -52,7 +52,7 @@
 - claim 문장: `status`/ `available_at` 불변/ `lease_token`/ `lease_until`/ `attempt_count`/ `last_attempt_at`/ `updated_at`만 변경
 - 상태 전이: `markForApplication`은 `available_at`, `markApplied`, `complete`는 `status` 변경
 - 재예약: `available_at` 변경
-- 결론: claim은 HOT 가능, 전이·재예약은 불가 예상(조사 문서의 "claim 0%"는 상태 변경 가상 청구)
+- 결론: claim은 HOT 가능, 전이·재예약은 불가 예상(조사 문서의 "claim 0%"는 상태 변경 가상 claim)
 
 ### 워크로드 (정상 상태, 팔마다 같은 시드)
 
@@ -64,7 +64,7 @@
 - `paypal_webhook_retry`: 5건/s, claim 후 30% 재예약, 70% 종료, 워커 1초 폴링
 - `order_inventory_reservation_workflow`: 30건/s, PENDING → claim / RESERVED / CLAIMED 전이
 - `settlement_payout_dispatch_outbox`: 2건/s, claim → 증거 기록 / WAITING_PROVIDER 또는 COMPLETED, worker 5초 폴링, 과거 완료 10만
-- `order_inventory_event_cursor`: 소비자 그룹 1행을 0.2초마다 청구, 갱신(커서 전진·임대 갱신)
+- `order_inventory_event_cursor`: 소비자 그룹 1행을 0.2초마다 claim, 갱신(커서 전진·임대 갱신)
 - 자동 vacuum: 기본값(`autovacuum_vacuum_scale_factor=0.2`/ 임계 50/ `naptime=1min`)/ 팔 A2/ A5만 테이블별 값 변경
 - run: 10분(워밍업 60초 제외), 같은 팔 3 run 동시, run마다 별도 컨테이너(CPU 2개 제한)
 
@@ -75,8 +75,8 @@
 | A0 | 현행 스키마 |
 | A1 | 큐 5개 `fillfactor=75`(인덱스는 기본값) |
 | A2 | 큐 5개 테이블별 자동 vacuum(`scale_factor=0.02`, 임계 50, `cost_limit` 기본 유지)만 변경 |
-| A3 | `payment_recovery_job` 임대/시도 분리(`payment_recovery_job_lease`, `fillfactor=70`), 청구 SQL 변경 시제품 |
-| A4 | A0 스키마에서 청구만 변형: poll당 하나씩 10번 대신 한 문장 `UPDATE ... WHERE id IN (SELECT ... FOR UPDATE SKIP LOCKED LIMIT 10)` |
+| A3 | `payment_recovery_job` 임대/시도 분리(`payment_recovery_job_lease`, `fillfactor=70`), claim SQL 변경 시제품 |
+| A4 | A0 스키마에서 claim만 변형: poll당 하나씩 10번 대신 한 문장 `UPDATE ... WHERE id IN (SELECT ... FOR UPDATE SKIP LOCKED LIMIT 10)` |
 | A5 | A0 스키마 + 부분 인덱스 2개: `payment_recovery_job (recovery_job_id) WHERE status = 'WAITING_FOR_BUYER'`, `settlement_payout_dispatch_outbox (lease_until) WHERE status = 'LEASED'` |
 
 ### 측정 지표 (run마다, 테이블별)
@@ -85,18 +85,18 @@
 - 크기: 테이블·인덱스 증가(`pg_relation_size`)
 - WAL: 총 WAL 바이트(`pg_current_wal_lsn` 차와 `pg_stat_wal`), 완료 일감당 WAL
 - 지연: claim 호출 p50/p95/p99(클라이언트 측정, 호출당), 생성→capture 대기(`now - available_at`)
-- 처리량: 청구/s, 완료/s, 호스트 load1
+- 처리량: claim/s, 완료/s, 호스트 load1
 
 ### 가설과 반증 조건 (실행 전 등록)
 
 | # | 가설 | 반증(발동) 조건 | 지표 | 발동 시 |
 |---|---|---|---|---|
 | Q1 | A0 `payment_recovery_job` HOT 비율(`n_tup_hot_upd/n_tup_upd`) 30% 미만(정상 경로 두 갱신의 인덱스 열 변경) | 3 run 중 30% 이상 | 위 지표 | 조사 문서 HOT 가설 정정 |
-| Q2 | A0 claim 문장 단독 HOT 비율 50% 이상(인덱스 열 불변) | 50% 미만 | 청구 구간 `pg_stat_xact_user_tables` | fillfactor 없이 HOT 불가로 정정 |
+| Q2 | A0 claim 문장 단독 HOT 비율 50% 이상(인덱스 열 불변) | 50% 미만 | claim 구간 `pg_stat_xact_user_tables` | fillfactor 없이 HOT 불가로 정정 |
 | Q3 | A1은 A0보다 HOT 20%p 이상 높고 완료 일감당 WAL 15% 이상 감소 | 3 run [min,max] 겹침, 차이 기준 미만 | HOT 비율, WAL/일감 | A1 미채택 |
 | Q4 | A2는 claim p99를 A0보다 20% 이상 낮춤 | 겹침, 20% 미만 | p99 | autovacuum 튜닝 미채택 |
-| Q5 | A3는 청구·완료 경로 본표 갱신을 청구에서 제거/ WAL/일감 30% 이상 감소/ p50 20% 이하 증가 | WAL 감소 30% 미만/ p50 증가 20% 초과 | WAL/일감/ p50 | 분리 미채택 |
-| Q6 | A4는 일감당 질의 수 5배 이상 감소, 청구 처리량 A0 이상 유지 | 질의 5배 미만, 처리량 감소 | `pg_stat_statements` calls, 처리량 | 변형 미채택 |
+| Q5 | A3는 claim·완료 경로 본표 갱신을 claim에서 제거/ WAL/일감 30% 이상 감소/ p50 20% 이하 증가 | WAL 감소 30% 미만/ p50 증가 20% 초과 | WAL/일감/ p50 | 분리 미채택 |
+| Q6 | A4는 일감당 질의 수 5배 이상 감소, claim 처리량 A0 이상 유지 | 질의 5배 미만, 처리량 감소 | `pg_stat_statements` calls, 처리량 | 변형 미채택 |
 | Q7 | 어떤 팔도 A0 대비 p99 claim 지연 10% 초과 악화 0건(회귀 가드) | 10% 초과 악화 | p99 | 해당 팔 기각 |
 | Q8 | 이력 50만 + 정상 10분에서 A0 `n_dead_tup`는 라이브 행의 20% 이하 유지 | 20% 초과 | `n_dead_tup/n_live_tup` | 큐 vacuum 튜닝 필요로 정정 |
 
@@ -136,7 +136,7 @@
   - 안전망 폴링 유지)로 바꾼 구현, 앱 통합 시험 수준 PostgreSQL에서 enqueue→claim 지연 측정
 - 비교군: 현행 폴링(1초)
 - 별도: 순수 SQL 시제품으로 NOTIFY 커밋 비용 측정
-- 측정 (a): enqueue 커밋 시각 → 청구 완료 시각 지연 분포(n=500건/조건, 조건당 run 3개)
+- 측정 (a): enqueue 커밋 시각 → claim 완료 시각 지연 분포(n=500건/조건, 조건당 run 3개)
 - 측정 (b): 유휴 질의 부하, 일감 0일 때 `pg_stat_statements` calls/s
 - 측정 (c): 전용 리스너 연결의 Hikari 풀(10)과 서버 연결 수 영향
 - 측정 (d): NOTIFY의 커밋 처리량 영향(동시 커밋 클라이언트 1/8/32, NOTIFY 유무, 5초×3 run)
@@ -370,7 +370,7 @@
 
 ### Q2 별도 시험: claim 문장 단독 HOT 비율 (부하 무관 개수)
 
-- `payment_recovery_job`에 `PENDING` 1500행, 청구 SQL 하나씩 1500회, `fillfactor` 100 대 75 각 n=3, 직전 `VACUUM`
+- `payment_recovery_job`에 `PENDING` 1500행, claim SQL 하나씩 1500회, `fillfactor` 100 대 75 각 n=3, 직전 `VACUUM`
 
 | `fillfactor` | HOT 비율 (3 run) |
 |---|---|
@@ -394,7 +394,7 @@
 | # | 결과(수치, n) | 반증 발동 여부 | 해석 |
 |---|---|---|---|
 | Q1 | HOT 3.4%(동시 3 run), 3.5–3.6%(쌍 2 run) | 미발동(< 30%) | 정상 경로 두 갱신의 인덱스 열 변경, HOT 불가 |
-| Q2 | claim 단독 HOT 78.0–78.4%(n=3, ff 100), 100%(ff 75) | 미발동(≥ 50%) | 실제 부하 3.4%, 청구 대상은 방금 삽입된 꽉 찬 페이지 |
+| Q2 | claim 단독 HOT 78.0–78.4%(n=3, ff 100), 100%(ff 75) | 미발동(≥ 50%) | 실제 부하 3.4%, claim 대상은 방금 삽입된 꽉 찬 페이지 |
 | Q3 | A1 HOT 3.6–3.8% 대 A0 3.5–3.7%(+0.1%p)/ WAL 0.98배/ 크기 1.9배 | 발동(HOT +20%p 미달/ WAL −15% 미달) | 새 페이지 25% 공백/ 크기 2배/ HOT 불변 |
 | Q4 | A2 claim p99 비 0.98–1.11, 자동 vacuum 5회, 죽은 튜플 14.0 → 3.3% | 발동(p99 −20% 미달) | vacuum은 돌지만 p99 개선 0 |
 | Q5 | A3 WAL/일감 0.99–1.00배, claim p50 비 0.92–0.94, HOT 0.0% | 발동(WAL −30% 미달) | 정상 경로 인덱스 열 갱신 유지, WAL 동일 |
@@ -407,7 +407,7 @@
 
 - Q3: 표+인덱스 17360–17512 KB 대 8864–9520 KB(약 1.9배), 실제 부하 갱신은 `status`·`available_at` 인덱스 열 변경
 - Q4: 죽은 튜플 최대 17,806–18,163, vacuum은 돌지만 claim p99 불변
-- Q5: 본표 HOT 비율 0.0%(HOT였던 청구 갱신이 작은 표로 이동)
+- Q5: 본표 HOT 비율 0.0%(HOT였던 claim 갱신이 작은 표로 이동)
 - Q7 다른 팔 p99 비: A1 0.77–1.23, A2 0.98–1.11, A3 0.89–0.92, A4 0.83–1.29
 - Q7: A5 1.10 초과는 쌍 run 4개 중 1개(window 2), 같은 window A0도 17.6 → 22.7 ms로 흔들림
 - Q9: 위험 지표 질의(지급 backlog 집계)도 9,246
@@ -436,7 +436,7 @@
 
 ### 실행 조건 (깨우기, 폴링 대 LISTEN)
 
-- 실제 workflow 삽입, 청구 SQL(`LocationReservationRepository.claimNextDue`와 같은 문장)을 PostgreSQL 18.6 컨테이너(CPU 2)에 직접 실행
+- 실제 workflow 삽입, claim SQL(`LocationReservationRepository.claimNextDue`와 같은 문장)을 PostgreSQL 18.6 컨테이너(CPU 2)에 직접 실행
 - 앱 코드 경로에 NOTIFY를 심은 변형은 미제작(아래 결정 이유)
 - run마다 `workflow` 표를 비우고 시작
 - 본표: 호스트 잠금 보유 재실행, run 시작 `measure-lock.sh status` load1 2.5~6.5(1분 평균), 라벨 컨테이너는 `queuetx`(이 실험)뿐으로 사전 등록 기준상 오염 아님
@@ -445,9 +445,9 @@
 ### 하네스 결함 찾기 (첫 시도 NOTIFY 표본 n=11, 0의 원인)
 
 - 원인: psycopg `notifies()` 제너레이터는 **제너레이터 실행 중 도착한 알림만** 수신
-- 첫 하네스: 알림 하나 수신 후 제너레이터 종료, 청구 비우기, 새 제너레이터 개시 → 비우는 동안 도착 알림 폐기
-  - 그 행은 안전망 폴링(30 s)에서야 청구
-- 고침: 별도 스레드가 `notifies()`를 계속 실행하며 `Event` 설정, 워커는 `Event.wait(30 s)` 뒤 `clear()`하고 청구 비움(비우는 중 알림 도착 시 Event 재설정)
+- 첫 하네스: 알림 하나 수신 후 제너레이터 종료, claim 비우기, 새 제너레이터 개시 → 비우는 동안 도착 알림 폐기
+  - 그 행은 안전망 폴링(30 s)에서야 claim
+- 고침: 별도 스레드가 `notifies()`를 계속 실행하며 `Event` 설정, 워커는 `Event.wait(30 s)` 뒤 `clear()`하고 claim 비움(비우는 중 알림 도착 시 Event 재설정)
 - 확인: 고친 하네스 NOTIFY run 3개가 도착 5/s × 20 s에서 n=67, 100, 96으로 모든 행 포착(폴링 run n=79~107)
 - 설계 제약: **리스너는 알림 수신 제너레이터를 계속 열어 두고, 알림은 신호일 뿐이라 놓침 시 안전망 폴링이 복구**
 
@@ -476,7 +476,7 @@
 | 폴링 0.2 s | 98 | 4.9 |
 | NOTIFY + 안전망 30 s | 0 | 0.0(30 s 안전망이 20 s 안에 발동하지 않음, 기대 0.033/s) |
 
-- 실제 앱 JAR 60초 유휴 `pg_stat_statements`(이력 0): 앱 전체 48.5 호출/s, 이 중 workflow 청구 0.98/s
+- 실제 앱 JAR 60초 유휴 `pg_stat_statements`(이력 0): 앱 전체 48.5 호출/s, 이 중 workflow claim 0.98/s
 
 ### W4 NOTIFY 커밋 처리량 영향
 
@@ -1545,7 +1545,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
   - `enqueueAttempt`(INSERT … ON CONFLICT DO NOTHING) → 50~300 ms 뒤 `markAttemptForApplication`, 20 ms 뒤 `markAttemptApplied`
   - 3%는 지연 2초 뒤 worker 경로
 - (2) 결제 복구 worker 2개: 1초마다 `expireExhausted`, `resumeExpiredApprovalWaits(10)`, `claimNextDue(1)` 최대 10번(일감 없으면 중단)
-- 청구 일감: 200 ms 처리 뒤 80%는 `markForApplication`+`complete`, 나머지는 `reschedule`
+- claim 일감: 200 ms 처리 뒤 80%는 `markForApplication`+`complete`, 나머지는 `reschedule`
 - (3) workflow: 도착 30/s INSERT, worker 1초마다 `claimNextDue` 일감 없을 때까지 최대 100번, 10 ms 처리 뒤 90% `RESERVED` → `CLAIMED`, 10% `RETRY_PENDING`
 - (4) webhook: 도착 5/s, worker 1초마다 reaper·`claimDue` 최대 10번, 30% 실패 재예약, 70% 완료(DELETE)
 - (5) 지급: 도착 2/s, worker 5초마다 `claim(10)`, 증거 기록 뒤 60% `WAITING_PROVIDER`, 40% `COMPLETED`
@@ -1577,12 +1577,12 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 #### 영역 2
 
 - 컨테이너에 V1~V6 적용/한 프로세스에서 producer 스레드(도착 5/s 포아송
-  - 삽입 뒤 삽입 시각 기록)와 워커 스레드(폴링: 주기마다 청구 소진 반복/주기 1 s 또는 0.2 s) 실행/청구 시각에서 삽입 시각 차감
+  - 삽입 뒤 삽입 시각 기록)와 워커 스레드(폴링: 주기마다 claim 소진 반복/주기 1 s 또는 0.2 s) 실행/claim 시각에서 삽입 시각 차감
 - run 시작: `DELETE FROM order_inventory_reservation_workflow`
-- NOTIFY 변형: 삽입과 `pg_notify('wf_due','')`를 한 트랜잭션, 리스너 연결 하나를 별도 스레드가 `notifies()`(시간 제한 없음)로 계속 실행, 알림마다 `threading.Event` 설정, 워커는 `Event.wait(30)` 뒤 `clear()`하고 청구 소진
+- NOTIFY 변형: 삽입과 `pg_notify('wf_due','')`를 한 트랜잭션, 리스너 연결 하나를 별도 스레드가 `notifies()`(시간 제한 없음)로 계속 실행, 알림마다 `threading.Event` 설정, 워커는 `Event.wait(30)` 뒤 `clear()`하고 claim 소진
 - 유휴 칸: producer 없는 같은 구조로 20초 동안 claim 호출 수만 집계
 - W4: `pgbench -n -c {1,8,32} -T 5 -f`로 `BEGIN; INSERT INTO wk(p) VALUES ('x'); END;`와 같은 문장에 `SELECT pg_notify('wk','')`를 더한 스크립트 3회씩, `LISTEN wk` psql 연결 하나가 0.2초마다 질의로 알림 소진
-- 폐기 첫 하네스: 알림 하나 수신 후 `notifies(timeout=30, stop_after=1)` 제너레이터 종료, 청구 소진, 새 제너레이터 개시로 소진 중 도착 알림 폐기
+- 폐기 첫 하네스: 알림 하나 수신 후 `notifies(timeout=30, stop_after=1)` 제너레이터 종료, claim 소진, 새 제너레이터 개시로 소진 중 도착 알림 폐기
 
 ### 실행 기록과 편차
 
