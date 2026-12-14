@@ -8,7 +8,7 @@
 
 ## 맥락
 
-`CheckoutPaymentServiceImpl` 841줄은 결제 승인, 취소 흐름, 결과 반영, 응답 조립, 만료 sweep을 함께 가졌다. 결과 반영과 만료 sweep은 각각 독립 변경 이유를 가진다.
+`CheckoutPaymentServiceImpl` 841줄은 결제 승인, 취소 흐름, 결과 반영, 응답 조립, 만료 sweep을 함께 담고 있었다. 결과 반영과 만료 sweep은 각각 독립 변경 이유가 있다.
 
 ## 결정
 

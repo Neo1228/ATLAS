@@ -1,6 +1,6 @@
 # ADR-0150: Service 분해 경계
 
-- 상태: 채택, #1128 강제 분리 되돌림
+- 상태: 채택, #1128 강제 분리 revert
 - 날짜: 2026-12-08
 - 관련:
   - [#1128](https://github.com/Neo1228/ATLAS/issues/1128)
@@ -27,7 +27,7 @@
 
 ## 결과
 
-- #1136 Payment, #1137 Admission, #1138 Order, #1139 Checkout의 강제 분리를 되돌림
+- #1136 Payment, #1137 Admission, #1138 Order, #1139 Checkout의 강제 분리를 revert
 - `PaymentServiceImpl` 919줄, `AdmissionServiceImpl` 602줄, `OrderServiceImpl` 627줄, `CheckoutPaymentServiceImpl` 841줄
 - 새 top-level 보조 class 0건
 - repository 구현: `Jdbc*Store` -> `Jdbc*Repository`, `DatabaseReservationStatusReader` -> `DatabaseReservationStatusRepository`

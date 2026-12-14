@@ -69,7 +69,7 @@ ATLAS는 local ledger simulation. PSP evidence 대조, Seller 지급, 실제 자
 - 동시에 새로 기록되는 movement가 있으면 전체 기간 재조회 요건
 - Read-only query는 기존 journal/idempotency/posting transaction 변경 미실시
 - 신규 외부 dependency, migration, index 부재
-- Seller 인증/tenant isolation, payout, external PSP/bank reconciliation, fee/reserve, tax, accounting correction은 미정 또는 제외
+- Seller 인증/tenant isolation, payout, external PSP/bank reconciliation, fee/reserve, tax, accounting correction은 결정 전 또는 제외
 - PostgreSQL integration tests verify capture, Seller allocation, refund reversal, period boundary, cursor paging/scope, aggregate beyond one row's long range, and read-only behavior
 - 성능 실측, 부하 시험 미실시
 

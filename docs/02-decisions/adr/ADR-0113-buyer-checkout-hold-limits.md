@@ -73,7 +73,7 @@
      - 실패하지 않은 우리 환불(`payment_refund_operation`)
      - 원장 차감 대상 provider 발 환불
      - 역전(`payment_provider_adjustment`, POSTING, POSTED)의 원화와 센트 합
-   - 소비자: 우리 환불(`PaymentRefundWorkflow`), provider 사건 기록(`ProviderAdjustmentRecorder`)
+   - consumer: 우리 환불(`PaymentRefundWorkflow`), provider 사건 기록(`ProviderAdjustmentRecorder`)
    - 이전 결함: 우리 환불이 우리 operation만 계산
      - 결과: 대시보드 환불, 역전 뒤 우리 환불의 남은 capture 초과 요청
    - 회귀 시험: `ProviderOriginatedMoneyEventIntegrationTest.ourRefundDashboardRefundAndReversalShareOneRemainingCapture`

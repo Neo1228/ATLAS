@@ -8,7 +8,7 @@
 
 ## 맥락
 
-`OrderRefundServiceImpl` 814줄은 환불 예약·확정, claim 거절 보상, provider adjustment, 확정 원장 반영을 함께 가졌다. 각 영역은 독립 변경 이유를 가진다.
+`OrderRefundServiceImpl` 814줄은 환불 예약·확정, claim 거절 보상, provider adjustment, 확정 원장 반영을 함께 담고 있었다. 각 영역은 독립 변경 이유가 있다.
 
 ## 결정
 

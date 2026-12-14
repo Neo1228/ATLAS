@@ -108,7 +108,7 @@ DISPATCHING/SENT/UNKNOWN/UNCLAIMED/NEEDS_REVIEW → FAILED (provider 또는 감�
 | 수수료를 별도 테이블로 | 복식부기 항등식 파괴, 잔액 계산 두 곳 분리 |
 | 지급 금액을 호출자가 지정 | 잔액 초과 지급 요청 차단 불가 |
 | 지급 전 잔액을 materialized view 로 | 환불, 수수료 변경 시 재계산 시점 불일치. 항상 entry 계산이 정확 |
-| 외부 송금 API 연동 | 송금 주체와 정산 주기 미정. 이 ADR 책임 범위는 원장과 상태까지 |
+| 외부 송금 API 연동 | 송금 주체와 정산 주기 결정 전. 이 ADR 책임 범위는 원장과 상태까지 |
 
 ## 한계
 

@@ -8,7 +8,7 @@
 ## 배경
 
 - 주문, 재고, 결제, 정산의 정합성과 장애 복구 검증용 구조 요구
-- 팀 규모, 부하, 배포 제약은 미정. 독립 서비스 운영 근거 부재
+- 팀 규모, 부하, 배포 제약은 결정 전. 독립 서비스 운영 근거 부재
 
 ## 판단 기준
 
@@ -36,7 +36,7 @@
 - PostgreSQL은 영속 데이터의 기준 저장소
 - 모듈 소유권, 짧은 transaction은 [D-038](../../00-governance/decision-log.md), campaign counter 순번 발급은 [D-039](../../00-governance/decision-log.md) 참조
 - 로컬 schema/migration은 [Issue #72](https://github.com/Neo1228/ATLAS/issues/72)에서 구현
-- 운영 isolation, lock 복구는 미정
+- 운영 isolation, lock 복구는 결정 전
 - 별도 queue/cache/broker는 기본 구성 미포함
 - queue/cache/broker는 부하 시험에서 병목과 비교 가능한 이점 확인 시에만 검토 (D-037, Q-008)
 - Gate 2의 Buyer 흐름 기준과 Gate 3 설계 승인. 초기 실행 작업은 [Issue #72](https://github.com/Neo1228/ATLAS/issues/72)에서 추적
@@ -57,7 +57,7 @@ flowchart LR
 
 | 모듈 | 현재 범위의 책임 | 경계 |
 |---|---|---|
-| Campaign | 현재 Campaign/SKU와 판매 시작 상태 | 자격 정책은 미정 |
+| Campaign | 현재 Campaign/SKU와 판매 시작 상태 | 자격 정책은 결정 전 |
 | Admission | Ticket, key, sequence, retry, 재진입 | 순번 기록은 D-039 참조 |
 | Inventory | 재고 pool, 예약, claim/release, 수량 보존 | PostgreSQL 동시성 SQL은 [ADR-0004](ADR-0004-jpa-and-sql-boundary.md) 참조. 성능 비교 미실시 |
 | Order/Checkout | Buyer 흐름 조정, test window, 주문 상태 전이 | PSP operation 상태는 Payment 모듈 소유 |
@@ -88,13 +88,13 @@ flowchart LR
 - 모듈별 table과 쓰기 소유권 분리, 모듈 간 호출은 공개 API 제한, 다른 모듈 repository 직접 접근 금지
 - **Transaction:** 도메인 불변조건을 지키는 데 필요한 짧은 transaction 사용
 - 같은 local transaction에 모듈 API 참여 가능하나 PSP network call은 transaction 밖 실행
-- isolation, 실제 경계, schema, lock 복구는 미정
+- isolation, 실제 경계, schema, lock 복구는 결정 전
 - **Queue 순번:** Admission은 Campaign counter row를 초기화, 잠근 뒤 같은 transaction에서 ticket 기록 ([D-039](../../00-governance/decision-log.md))
 - 첫 적격 join 시 row 생성, commit 순서는 PostgreSQL 보존
 - 같은 Campaign의 경합은 승인된 측정 대상이며 아직 실측 전
 - PostgreSQL sequence는 gap 발생, commit 순서 미보장 ([REF-057](../../00-governance/reference-register.md))
 - **경계 검사:** ArchUnit 1.5.1 test-scope 규칙이 `package-info` annotation 없이 Gradle 모듈 간 허용 package 의존 검사 ([REF-098](../../00-governance/reference-register.md)). 검사 결과는 작성한 규칙만 확인하며 도메인 정확성, 성능 미보장
-- 승인된 Q-008 부하 profile 사용. 단위, 계산, 미정 입력은 아래 표 기록, 운영 목표 미설정
+- 승인된 Q-008 부하 profile 사용. 단위, 계산, 결정 전 입력은 아래 표 기록, 운영 목표 미설정
 - 로컬 재고 기준: 조건부 atomic `UPDATE`와 주문별 transaction lock
 - 운영 lock 방식·성능: `운영 게이트`(승인된 부하 환경 필요, 수용 기준 = 비교 가능한 처리량, 차단 대상 = 운영 lock 선택), 처리 용량 추정 배제
 - 초기 구현 작업은 [Issue #72](https://github.com/Neo1228/ATLAS/issues/72)에서 추적. 현재 PayPal Sandbox operation과 payment recovery는 [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0029](ADR-0029-order-payment-recovery-contract.md) 참조
@@ -112,8 +112,8 @@ flowchart LR
 Q-008 합성 workload:
 
 - 기준: Buyer session 10,000/60분(약 2.8 session/s), 2×, 4× 단계
-- 미정: burst 구간, think time, 동시성, request mix 및 실행 환경과 자원 설정 ([Q-008](../../01-requirements/requirements-index.md#assumptions-and-open-questions))
-- EXP-013은 로컬 20분 측정, 대기열 경합은 `추가 검증`(EXP-013 후속) ([보고서](../../03-experiments/EXP-013-gate4-20-minute-calibration.md))
+- 결정 전: burst 구간, think time, 동시성, request mix 및 실행 환경과 자원 설정 ([Q-008](../../01-requirements/requirements-index.md#assumptions-and-open-questions))
+- EXP-013은 로컬 20분 측정, queue 경합은 `추가 검증`(EXP-013 후속) ([보고서](../../03-experiments/EXP-013-gate4-20-minute-calibration.md))
 - **저장소 경계:** 저장소와 배포 단위는 각각 하나. 배포 주기, 팀, 데이터 및 보안 책임 또는 측정된 확장성 제약의 독립 시에만 분리 검토
 - **의존성 선택:** 유지관리 중인 라이브러리와 직접 구현을 기능, 운영, 보안, 라이선스 비용으로 비교
 - 대안과 실행, 테스트, 빌드 적용 범위 기록 ([Issue #75](https://github.com/Neo1228/ATLAS/issues/75))
@@ -132,7 +132,7 @@ Q-008 합성 workload:
   - Shopify: 의미상 package 이름과 runtime 의존 불일치 가능성 지적
   - ArchUnit: ATLAS가 정한 package 규칙만 검사, 도메인 경계 보증 배제
 - [REF-056~058](../../00-governance/reference-register.md): PostgreSQL lock/sequence 의미와 vendor 재고 사례
-- 운영 PostgreSQL 버전은 미정, vendor 성능 주장은 독립 검증 전
+- 운영 PostgreSQL 버전은 결정 전, vendor 성능 주장은 독립 검증 전
 
 ## 용량 가정
 
@@ -148,5 +148,5 @@ Q-008 합성 workload:
 - 모듈 경계 / 의존성: `측정`(ArchUnit, 작성한 규칙만)
 - 처리 용량 / Little: `계산`(합성 입력 10,000 sessions/60분)
 - 운영 lock / 성능: `운영 게이트`(승인 부하 환경, 비교 처리량)
-- 대기열 경합 / W와 DB QPS: `추가 검증`(EXP-013 후속)
+- queue 경합 / W와 DB QPS: `추가 검증`(EXP-013 후속)
 - 운영 isolation / schema와 lock 복구: `설계상 제외`(초기 구조 결정 범위, schema는 ADR-0004)

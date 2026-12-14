@@ -40,7 +40,7 @@ Internal ledger는 확인된 capture/refund 기록. Provider/bank statement reco
 
 - 내부 capture 상태와 현재 `OrderItem` snapshot만으로 외부 PSP 계약을 가장하지 않고 Q-006의 원장 영역 독립 검증
 - 단순 capture-event log는 계정 잔액을 표현하지 못하므로 owner가 선택한 이중기입 계약에 맞지 않아 제외
-- 수수료, 보류, 지급, 환불까지 함께 계산하는 모델은 Q-006 미정 정책을 전제로 다음 단계로 이연
+- 수수료, 보류, 지급, 환불까지 함께 계산하는 모델은 Q-006 결정 전 정책을 전제로 다음 단계로 이연
 
 ## 검증
 

@@ -15,7 +15,7 @@
 
 - 웹훅 처리 범위: 우리가 시작한 capture와 환불만
 - PayPal 대시보드 환불: `payment_refund_operation`에 같은 refund id 부재
-  - 경로: 재시도 대기열을 거쳐 운영자 dead letter로 종결
+  - 경로: 재시도 queue을 거쳐 운영자 dead letter로 종결
 - `PAYMENT.CAPTURE.REVERSED`와 `PAYMENT.CAPTURE.DENIED`, `CUSTOMER.DISPUTE.*`: 처리 완료 표시만, 효과 0건
 - 결과: 구매자 돈은 PayPal에서 반환, 판매자 지급 가능액(`SELLER_PAYABLE`)은 미감소
 - 손실 구조: 보류율과 수수료율 기본값 0 bps, 지급 가능액은 capture 때 적립 → 차액이 플랫폼 손실
@@ -45,7 +45,7 @@
 
 1. 새 표 `payment_provider_adjustment`(V16)에 PayPal 기원 사건 기록
    - 환불과 역전: 같은 refund id 공간 → provider 자원 id 하나당 1행(부분 유일 인덱스)
-   - 성격: 원장이 아니라 원장 반영 사실과 검토 대기열 보관
+   - 성격: 원장이 아니라 원장 반영 사실과 검토 queue 보관
 2. 우리 operation과 짝 없는 환불의 판별 순서
    - 전제: 우리 환불은 operation commit 뒤 PayPal 호출
    - 1단계: 웹훅 도착 시 같은 결제 시도에 refund id 없는 우리 operation(FAILED 제외) 존재 시 우리 환불 가능성으로 보고 재시도
@@ -87,7 +87,7 @@
 |---|---|---|
 | 외부 환불을 `payment_refund_operation`에 넣고 `reconcilePayPalRefund`로 반영 | 그 경로는 `order_refund_request`(품목, 수량) 전제, 외부 환불에는 품목 부재 | ✗ 기각 |
 | 응답이 끊긴 우리 환불과 외부 환불을 `custom_id`로 구분 | 공식 `refund` 스키마에 `custom_id` 존재, 배포 전 환불에는 값 부재 | ✗ 기각 |
-| 분쟁 생성 때 판매자 지급 보류 또는 보류금 이동 | 결과 코드만으로 판매자 차감 여부 미정(`RESOLVED_WITH_PAYOUT`), 돈을 움직이는 결정은 역전 사건이 확정 | ✗ 기각 |
+| 분쟁 생성 때 판매자 지급 보류 또는 보류금 이동 | 결과 코드만으로 판매자 차감 여부 결정 전(`RESOLVED_WITH_PAYOUT`), 돈을 움직이는 결정은 역전 사건이 확정 | ✗ 기각 |
 | 다중 판매자 capture 부분 환불을 배분액 비율로 분할 | 환불된 판매자 상품이 사건에 없음, 비율 배분은 다른 판매자에게 손실 전가 | ✗ 기각(검토로 보냄) |
 | 위 1~7 | `ProviderOriginatedMoneyEventIntegrationTest` 4건과 아래 변이 시험 | ✓ 채택 |
 

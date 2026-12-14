@@ -4,7 +4,7 @@
   - 지시: 사용자 "남은 한계를 근거가 있으면 닫는다, 스스로 고른다"
   - 가정: 기본값 15분, 2시간
 - 날짜: 2026-11-30
-- 관련 결정: [ADR-0113](ADR-0113-buyer-checkout-hold-limits.md) 결정 6(만료 쿨다운), [ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 3절(취소 보유 합), [ADR-0088](ADR-0088-admission-tombstone-purge-and-live-ticket-limit.md)(캠페인 대기열 live ticket 상한)
+- 관련 결정: [ADR-0113](ADR-0113-buyer-checkout-hold-limits.md) 결정 6(만료 쿨다운), [ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 3절(취소 보유 합), [ADR-0088](ADR-0088-admission-tombstone-purge-and-live-ticket-limit.md)(캠페인 queue live ticket 상한)
 - 근거: 이슈 [#783](https://github.com/Neo1228/ATLAS/issues/783), [EXP-127](../../03-experiments/EXP-127-multi-account-low-stock-hoarding-mitigations.md), 회귀 시험 `CheckoutBuyerHoldLimitIntegrationTest.accountsTakingTurnsCannotKeepALowStockSkuHeldButOtherBuyersStillCan`, D-203
 
 ## 문제
@@ -17,7 +17,7 @@
   - 네 번째 계정이 놓는 순간 첫 계정의 쿨다운 종료, 재점유 성립
 - 관측 근거 #750(main, 시간 1/10 축소)
   - 일반 구매자: 6분 동안 hold 11번, `INSUFFICIENT_STOCK` 277번
-- ADR-0113 "결과": 식별자 발급 통제 밖의 남은 노출로 분류, 캠페인 대기열 권장
+- ADR-0113 "결과": 식별자 발급 통제 밖의 남은 노출로 분류, 캠페인 queue 권장
 - 계정 비용: 로그인은 이미 이메일 확인 요구(`AccountRepository.findAccount`) → 계정 하나 = 이메일 주소 하나
 
 ## 결정
@@ -61,16 +61,16 @@
 | 안 | 일반 hold / 재고 부족 | hoarder 보유 몫 | 일반 구매자 오차단 | 판단 |
 |---|---|---|---|---|
 | 현행(main) | 13 / 599 | 0.985 | 0 | 기각, 노출 유지 |
-| (a) 캠페인 대기열(기존 Seller API, slot = 재고 5) | 618 / 0 | 0.793 | 0 | 운영자 도구로 잔존 |
+| (a) 캠페인 queue(기존 Seller API, slot = 재고 5) | 618 / 0 | 0.793 | 0 | 운영자 도구로 잔존 |
 | (b) SKU 미결제 보유 예산 | 404 / 192 | **0.312** | 0 | 채택 |
 | (c) 계정 나이, 이메일 확인 관문 | `추가 검증` | — | — | 기각 |
 | (d) 현행 유지 + 탐지 지표 | 현행 동일 | 0.985 | 0 | 기각 |
 | Buyer별 쿨다운 30분 → 2시간 | `계산` | (b)와 같은 산술 | — | 기각 |
 
-- (a) 캠페인 대기열
+- (a) 캠페인 queue
   - hoarder가 여전히 재고의 80% 점유
   - Seller가 SKU마다 미리 상품 `ONLINE_STORE` 채널(상품 단위)을 끄고 Campaign을 열어야 함
-  - 구매자 흐름이 대기열로 전환, ticket당 1개
+  - 구매자 흐름이 queue로 전환, ticket당 1개
   - 자동 이전: cart checkout이 그 SKU를 거절하고 ticket을 요구하는 새 코드 요구
 - (c) 계정 나이, 이메일 확인 관문
   - 이메일 확인은 이미 로그인 조건 → 효과 0
@@ -85,7 +85,7 @@
   - 계정 4개: 10/130 × 4 ≈ 31%(측정 0.312)
   - 재고 상시 점유: 2시간 10분마다 이메일 확인을 마친 계정 13개 필요(현행 4개)
   - 취소 혼합: 계정당 약 15분 → 9개
-  - 그보다 많은 계정을 쓰는 hoarder: 이 결정으로도 미차단, 그런 SKU는 캠페인 대기열로 이전(운영 가이드)
+  - 그보다 많은 계정을 쓰는 hoarder: 이 결정으로도 미차단, 그런 SKU는 캠페인 queue로 이전(운영 가이드)
 - 정상 Buyer 지연: 예산 초과 SKU에서 한 번 결제 없이 놓으면 쿨다운 30분 대신 최대 2시간 대기
   - 미차단: 처음 사는 Buyer, 5분 안쪽으로 짧게 취소한 Buyer(하네스 일반 구매자 409 0건)
 - 질의 비용: 대부분의 checkout은 Buyer 범위 질의 하나 추가
@@ -106,7 +106,7 @@
 
 - SKU 예산 409 민원 발생 시: 구간 축소 또는 예산 증액
 - 운영 가이드의 SKU별 질의에서 재고가 많은 SKU가 15 재고·분 초과 시: 정상 이탈 차단 여부 확인 후 값 측정
-- 2시간 10분마다 계정 13개 이상 독점 SKU 발견 시: 캠페인 대기열 이전, 또는 재고 적은 SKU의 자동 대기열 코드 측정
+- 2시간 10분마다 계정 13개 이상 독점 SKU 발견 시: 캠페인 queue 이전, 또는 재고 적은 SKU의 자동 queue 코드 측정
 - 원격 예약 모드 location 조회 실패로 판매 가능 수량 0인 경우: 재고 과소 계산으로 예산 조기 발동, 그런 거절 발생 시 재고 계산 변경
 
 ## 검증 상태
@@ -115,4 +115,4 @@
 - 일반 구매자 오차단: `측정`, 같은 하네스 409 0건
 - SKU 질의 비용: `측정`, 1백만 행 임시 표에서 309행 / buffer 314
 - 계정 나이 / 쿨다운 2시간 대안: `추가 검증`, EXP-127 하네스
-- 13계정 이상 hoarder: `설계상 제외`, 운영 가이드의 캠페인 대기열 이전
+- 13계정 이상 hoarder: `설계상 제외`, 운영 가이드의 캠페인 queue 이전

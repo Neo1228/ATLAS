@@ -130,7 +130,7 @@
   - 본문 접근 불가: Queue-it 문서, AWS Builders' Library 두 글, Helland — `설계상 제외`(제목·요지만 인용, 수치 인용 0건)
 - Coupang/Taobao Redis 사전 차감 1차 자료: 미발견
 - 결제 쪽 restore 호출 전 기록 코드, Uber 재고 예약 자료: 미열람
-- Kafka 이전 임계값(소비자 5~10개, 수천 건/s 등): 조사자 제안, 출처 값 부재
+- Kafka 이전 임계값(consumer 5~10개, 수천 건/s 등): 조사자 제안, 출처 값 부재
 
 ## 검증 상태
 

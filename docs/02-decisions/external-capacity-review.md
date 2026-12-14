@@ -27,7 +27,7 @@
 
 - [Netflix Performance Under Load](https://netflixtechblog.com/performance-under-load-3e6fa9a60581): Little's Law 기반 adaptive concurrency limit. 정적 permit만으로는 부하 변화에 대응 불가
 - [Netflix Service-Level Prioritized Load Shedding](https://netflixtechblog.com/enhancing-netflix-reliability-with-service-level-prioritized-load-shedding-e735e6ce8f7d): 사용자 요청과 백그라운드 작업의 우선순위 분리
-- [Confluent consumer lag](https://docs.confluent.io/platform/current/monitor/monitor-consumer-lag.html): lag는 생산-소비 지연이며 소비자 처리량 부족의 직접 신호
+- [Confluent consumer lag](https://docs.confluent.io/platform/current/monitor/monitor-consumer-lag.html): lag는 생산-소비 지연이며 consumer 처리량 부족의 직접 신호
 - [PostgreSQL wiki connections](https://wiki.postgresql.org/wiki/Number_Of_Database_Connections): 연결 수보다 동시 실행 작업과 pool 크기 조정이 중요
 - [Shopify BFCM readiness](https://shopify.engineering/bfcm-readiness-2025): 피크 전 반복 load test, game day, 병목 제거
 

@@ -32,7 +32,7 @@
   - 재고 예약과 멱등 기록
   - Cart 변경
 - 신규 비가용 요청은 전체 거절
-- Campaign 생성, 오픈, 신규 대기열 진입 시 `CAMPAIGN` 가용 여부 확인
+- Campaign 생성, 오픈, 신규 queue 진입 시 `CAMPAIGN` 가용 여부 확인
 - 기존 idempotency key는 기존 ticket 재생, 상품 비가용 시 신규 ticket 미생성
 - 기존 admitted ticket의 상품 비가용 상태에서 Campaign 주문 시도 시
   - slot 해제와 `CHECKOUT_FAILED` commit
@@ -63,7 +63,7 @@ flowchart LR
     Seller[Seller 상태 변경] --> Catalog[Catalog Product 상태와 채널 가용성]
     Catalog --> Public[공개 목록·상세: ACTIVE + ONLINE_STORE]
     Catalog --> Cart[Cart checkout·Reorder: ONLINE_STORE 검사]
-    Catalog --> Admission[Campaign·대기열 진입: CAMPAIGN 검사]
+    Catalog --> Admission[Campaign·queue 진입: CAMPAIGN 검사]
     Catalog --> CampaignOrder[Campaign 주문 시작: CAMPAIGN 재검사]
     CampaignOrder -->|가능| Order[Order 생성 후 Inventory 예약]
     CampaignOrder -->|불가| Release[Queue slot 해제·CHECKOUT_FAILED commit]

@@ -71,7 +71,7 @@
    - Mailpit: 이 workflow의 업무 의존성과 무관
 7. 메시지 broker, Saga framework 미도입
    - 현 단일 coordinator의 durable state table, bounded worker로 commit 후 응답 유실, 부분 실패, 재시작 증명
-   - broker 비교 시점: 독립 소비자 fan-out, event replay, 처리량 측정 요구 발생
+   - broker 비교 시점: 독립 consumer fan-out, event replay, 처리량 측정 요구 발생
    - 원 계획 6단계 질문: "동기 호출의 지연, 장애 전파를 비동기로 개선할 필요성"
    - EXP-053 분해 측정: 원격 location을 즉시 응답 stub으로 교체해도 처리율 동일 포화
    - 지배 비용: order당 약 7.8개 개별 DB transaction
@@ -79,7 +79,7 @@
    - broker 도입 시 같은 쓰기의 consumer 쪽 이동에 그침
    - 복구 경로: 예약 workflow, checkout 확정, 환불 재입고, payment recovery
    - 복구 방식: DB 상태 bounded batch polling, 재시작·중복 처리 내성
-   - broker 재비교 조건: 소비자별 독립 수신 요구(배송, 알림, 정산 분리), polling 비용 측정 확인
+   - broker 재비교 조건: consumer별 독립 수신 요구(배송, 알림, 정산 분리), polling 비용 측정 확인
 8. Buyer cart checkout: feature flag on 시에만 workflow 연결
    - flag off 기본 경로: 기존 `InventoryService.reserveAll`을 checkout transaction 안에서 호출
    - flag on checkout transaction 단일 commit 항목
