@@ -205,4 +205,4 @@
 - top-level helper 금지 규칙은 ModuleBoundaryTest 강제
 - 이 문서는 구조 결정만 기록하며 성능 수치 주장 0건
 
-- nested 구조 검증은 owner public API test와 ModuleBoundaryTest를 함께 쓴다.
+- nested 구조 검증: owner public API test와 ModuleBoundaryTest 병행

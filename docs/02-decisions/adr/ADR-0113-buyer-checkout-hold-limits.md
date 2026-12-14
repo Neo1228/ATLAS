@@ -110,10 +110,10 @@
 - 남은 노출
   - 취소: 처음 쿨다운 미포함
     - 이유: window 끝 직전 취소 반복 시 계속 점유
-    - 보완: [ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 3절이 취소한 hold의 보유 시간 합(30분 안 5분 이상)을 같은 쿨다운에 포함
+    - 보완 조치: [ADR-0115](ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md) 3절이 취소한 hold의 보유 시간 합(30분 안 5분 이상)을 같은 쿨다운에 포함
   - Buyer 식별자 다중 사용: 식별자마다 별도 점유
     - 식별자 발급 통제: 이 결정 범위 밖
-- 확실한 SKU 보호: 캠페인 대기열(ADR-0088)
+- SKU 보호: 캠페인 대기열(ADR-0088)
 - 비용: checkout마다 미결 checkout 계산 질의 1회 추가
   - 사용 인덱스: `buyer_checkout_key_unique(buyer_ref, ...)`, `purchase_order_checkout_seller_unique(checkout_id, ...)`, `order_item_order_sku_unique(order_id, ...)`
 

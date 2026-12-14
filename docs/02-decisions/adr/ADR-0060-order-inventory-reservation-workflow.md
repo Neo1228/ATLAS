@@ -159,7 +159,7 @@
 | 예약 성공 즉시 완료 처리 | 경로, 상태 수 감소 | 응답 지연 중 TTL 종료 reservation 완료 오인 위험, expiry 저장, 최종 TTL 검사 선택 |
 | checkout transaction 내 `submit` 원격 예약 | 호출 경로 단일 | DB connection, cart lock 점유, rollback 시 고아 예약, 호출 commit 뒤 |
 | 취소도 `COMPENSATING`/`FAILED` 표현 | 상태 수 감소 | 요청 취소, 시스템 실패 구분 불가, 재시도 중 보상 경로 혼입, `CANCEL_PENDING`/`CANCELLED` 분리 |
-| 매입 후 원격 claim, 실패 시 환불 | 기존 local 흐름과 동일 순서 | 만료 재고 실청구, 환불 실패 신규 경로, AUTHORIZE 승인/매입 분리 활용 |
+| 매입 후 원격 claim, 실패 시 환불 | 기존 local 흐름과 동일 순서 | 만료 재고 실제 capture, 환불 실패 신규 경로, AUTHORIZE 승인/매입 분리 활용 |
 | 환불 transaction 내 원격 restock | 환불 상태, 재고 동시 정합으로 오인 | 원격 지연 중 DB transaction 점유, rollback 시 재고만 증가, 호출은 commit 뒤 |
 
 ## 실패 시나리오와 검증 결과

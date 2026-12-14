@@ -222,7 +222,7 @@
 | `max_fails=0` (기존) | **6 실패 / 20 (30%)** | 계속 실패 |
 | `max_fails=3 fail_timeout=10s` + `proxy_next_upstream` | 4 실패 / 10 | **0 실패 / 30** |
 
-- 개선: 죽은 replica 회전 제외 시 실패 **0**
+- 실패 감소: 죽은 replica 회전 제외 시 실패 **0**
 - 잔여 4–6건: nginx peer 비정상 표시 전 **감지 구간** 실패
 
 ### 남은 한계

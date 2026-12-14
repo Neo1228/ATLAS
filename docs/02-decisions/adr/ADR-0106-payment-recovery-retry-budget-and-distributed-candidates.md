@@ -78,7 +78,7 @@
   - 변이 확인: 이 구성은 H3(b) 시험 실패
 - 한도를 PayPal authorization 만료(3일 honor)에 맞춤(F1 원안): window 24시간이 honor 72시간보다 짧아 window이 먼저 종료
   - window이 실제로 쓰이게 된 지금 만료 연동의 추가 보호 0건, `authorization_expires_at`은 이미 검토 목록(V3)
-- 시도 한도 없이 window만: window 설정 오류(예: 매우 긴 값) 때 상한 소멸
+- 시도 한도 없이 window만: window 설정 오류(예: 과도하게 긴 값) 때 상한 소멸
   - 202는 기본 구성에서 판정에 끼지 않으면서 상한 유지
 
 ## 결과

@@ -468,7 +468,7 @@ Currency conversion is not available for payouts to the following countries and 
 - 인프라: 이 브랜치 `bootJar`, PostgreSQL, Toxiproxy, Mailpit
 - 실제 Sandbox: PayPal Sandbox만 사용
 - 실행 자원: 위 컨테이너 구성
-- 정리: `atlasexp=claims` 라벨 컨테이너는 종료 시 제거, 잔여 0
+- 컨테이너 제거: `atlasexp=claims` 라벨 컨테이너는 종료 시 제거, 잔여 0
 - 실행 조건: 통과/실패만 확인, 호스트 잠금 없이 `nice`
 
 | 관측 | 결과(3회, 지급 15건) | 문서 주장 |
