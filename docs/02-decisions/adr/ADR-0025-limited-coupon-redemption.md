@@ -58,9 +58,9 @@
 |---|---|---|---|
 | Capture 때만 cap 차감 | 예약 상태 부재 | 결제 전에 capacity를 초과 예약해 capture 시점에 처리 불가 주문 발생 | 기각 |
 | Checkout에서 즉시 최종 차감 | 구현 단순 | 결제 실패, 취소, unknown 복구가 cap을 과소/과다 계산 | 기각 |
-| Checkout reservation + capture finalization | 초과 발급 차단, 결제 실패, reconciliation을 상태로 표현 | PSP 미확정 동안 capacity가 일시 점유되고 counter/ledger 필요 | 채택 |
+| Checkout 예약과 capture 확정 | 초과 발급 차단, 결제 실패, reconciliation을 상태로 표현 | PSP 미확정 동안 capacity가 일시 점유되고 counter/ledger 필요 | 채택 |
 | Per-customer limit | 개인별 반복 사용 제어 | 현재 buyer 식별자는 인증 identity 미해당 | 보류 |
-| Redis/distributed lock | 여러 DB shard/worker에 확장 가능 | 현재 단일 local PostgreSQL 범위에 불필요한 consistency plane 추가 | 기각 |
+| Redis 등 분산 락(distributed lock) | 여러 DB shard/worker에 확장 가능 | 현재 단일 local PostgreSQL 범위에 불필요한 consistency plane 추가 | 기각 |
 
 ## 판단 근거
 
