@@ -77,19 +77,19 @@
 | ADR-0122 | stock buckets | 1,900/s 시도 | `P2`/`S3` | bucket 기각, gate·DB 한도 |
 | ADR-0069 | naming/runtime config | 100 req/s 배선 | `P0`/`S0` | 배선 확인, 용량 주장 아님 |
 | ADR-0037 | refresh family token | DB QPS 지불 | `P2`/`S1` | 요청률 비례, pool 후속 |
-| ADR-0051 | FX cache single flight | 외부 FX | `P2`/`S2` | single-flight, timeout |
+| ADR-0051 | FX cache single flight | 외부 FX | `P2`/`S2` | 중복 호출 합치기(single-flight)와 timeout |
 | ADR-0022 | seller category | RPS 미주장 | `P0`/`S0` | 기능·정합성 |
-| ADR-0066 | redis admission gate | 2,000/s gate | `P2`/`S3` | fail-open, timeout, VU |
+| ADR-0066 | redis admission gate | 2,000/s gate | `P2`/`S3` | fail-open 동작과 timeout, VU 수 |
 | ADR-0099 | location bulkhead | bulkhead opt-in | `P2`/`S2` | 동시성, timeout |
-| ADR-0032 | paypal webhook retry | retry queue | `P2`/`S2` | queue drain, retry |
+| ADR-0032 | paypal webhook retry | retry queue | `P2`/`S2` | queue 소진(drain)과 retry |
 | ADR-0048 | auth attempt throttle | throttle | `P2`/`S1` | 요청률, lock |
-| EXP-145 | hot-sku precheck 2k | 2,000/s precheck | `P2`/`S3` | precheck gate, CPU |
+| EXP-145 | hot-sku precheck 2k | 2,000/s precheck | `P2`/`S3` | precheck gate와 CPU 사용량 |
 | EXP-141 | hot-sku bucket split | bucket | `P2`/`S3` | bucket 기각, gate |
 | EXP-058 | order reservation submit capacity | submit capacity | `P2`/`S3` | 202/409, queue |
-| EXP-059 | order reservation load | reservation load | `P2`/`S3` | idempotent replay, p99 |
-| EXP-056 | reservation recovery capacity | recovery | `P2`/`S3` | worker drain, VU |
+| EXP-059 | order reservation load | reservation load | `P2`/`S3` | 멱등 replay와 p99 |
+| EXP-056 | reservation recovery capacity | recovery | `P2`/`S3` | worker의 queue 소진과 VU 수 |
 | EXP-060 | hot-sku admission gate | gate baseline | `P2`/`S3` | A/A, 383–525/s |
-| EXP-061 | event log fanout | event log | `P5`/`S4` | append cost, replay |
+| EXP-061 | event log fanout | event log | `P5`/`S4` | append 비용과 replay |
 | EXP-085 | fault injection repeated | failure matrix | `P2`/`S3` | 7 invariants, RPS 아님 |
 | EXP-104 | fault injection closeout | failure matrix | `P2`/`S3` | 7 invariants, RPS 아님 |
 
