@@ -1,6 +1,6 @@
 # ADR-0073: shard 의존성 verify 캐시 반입
 
-- 상태: 채택(제안 PR, 병합은 통합 담당)
+- 상태: 채택
 - 날짜: 2026-11-24
 - 근거: [EXP-075](../../03-experiments/EXP-075-ci-pipeline-reliability.md), [Issue #600](https://github.com/Neo1228/ATLAS/issues/600)
 - 이어받는 결정: [ADR-0070](ADR-0070-parallel-backend-ci.md)(shard 병렬화), [EXP-030](../../03-experiments/EXP-030-ci-build-duration.md)

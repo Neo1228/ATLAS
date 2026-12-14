@@ -1,6 +1,6 @@
 # ADR-0085: V1 채널, 운영자 역할, 잔여 범위, 지급 일정
 
-- 상태: 채택(제안 PR, 병합은 통합 담당), 문서 결정, 코드 변경 0건
+- 상태: 채택, 문서 결정, 코드 변경 0건
 - 날짜: 2026-11-25
 - 관련: [ADR-0027](ADR-0027-account-jwt-authentication.md), [ADR-0052](ADR-0052-settlement-fee-reserve-payout.md), [ADR-0057](ADR-0057-financial-operation-outbox-and-payout-reconciliation.md)
 - 관련: [ADR-0078](ADR-0078-payout-operator-controls-production-gate.md), [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md)

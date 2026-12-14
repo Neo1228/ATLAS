@@ -1,6 +1,6 @@
 # ADR-0079: PayPal 확정 거절 분류와 만료 기록
 
-- 상태: 채택(제안 PR, 병합은 통합 담당), Sandbox 전용
+- 상태: 채택, Sandbox 전용
   - Live 전환 전 아래 가정 표 재확인
 - 날짜: 2026-11-25
 - 관련: [ADR-0026](ADR-0026-paypal-sandbox-payments.md), [ADR-0030](ADR-0030-paypal-currency-boundary.md), [ADR-0038](ADR-0038-durable-payment-recovery-workflow.md), [ADR-0047](ADR-0047-abandoned-approval-deadline.md)

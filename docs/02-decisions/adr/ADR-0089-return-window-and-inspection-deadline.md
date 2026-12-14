@@ -1,6 +1,6 @@
 # ADR-0089: 반품 요청 기간과 검수 마감
 
-- 상태: 채택(제안 PR, 병합은 통합 담당)
+- 상태: 채택
   - 7일, 5영업일: **가정**, "바꿀 조건" 발생 시 재결정
 - 날짜: 2026-11-25
 - 관련: [ADR-0085](ADR-0085-v1-scope-channel-operator-and-payout-decisions.md), [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md)(설정 record 패턴), [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md)

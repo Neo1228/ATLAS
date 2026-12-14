@@ -1,6 +1,6 @@
 # ADR-0084: Checkout TTL과 capture 목표
 
-- 상태: 채택(제안 PR, 병합은 통합 담당)
+- 상태: 채택
   - 아래 p50/p95/p99와 처리량: **측정값이 아닌 목표(가정)**
 - 날짜: 2026-11-25
 - 관련: [ADR-0047](ADR-0047-abandoned-approval-deadline.md); [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md); [EXP-033](../../03-experiments/EXP-033-remote-capacity-matrix.md); [EXP-037](../../03-experiments/EXP-037-tiny-node-to-scale-out.md); [EXP-038](../../03-experiments/EXP-038-scale-out-limits-and-infra.md); [EXP-085](../../03-experiments/EXP-085-fault-injection-repeated.md); [EXP-086](../../03-experiments/EXP-086-admission-k-ttl-and-authorize-window.md); [EXP-090](../../03-experiments/EXP-090-admission-lock-failure-and-tombstone-size.md)

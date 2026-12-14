@@ -1,6 +1,6 @@
 # ADR-0092: 지급 운영자 신원과 직무 분리 trigger
 
-- 상태: 채택(제안 PR, 병합은 통합 담당)
+- 상태: 채택
   - 범위: Sandbox 전용
   - Live 지급: [ADR-0078](ADR-0078-payout-operator-controls-production-gate.md)의 나머지 gate 폐쇄 후 별도 결정
 - 날짜: 2026-11-25
