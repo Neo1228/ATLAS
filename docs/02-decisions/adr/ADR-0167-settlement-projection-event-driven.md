@@ -43,7 +43,7 @@
    - 계층 배치: 서비스, 저장소, DTO는 `atlas-settlement`(`SettlementProjectionService`와 `service.impl`), HTTP는 `atlas-application`의 `SettlementProjectionController`, Kafka 파싱과 metric은 `SettlementEntryEventConsumer`
    - 변경: `settings.gradle`(모듈 제거), `config/module-table-ownership.txt`(scope `projection` 유지, 소유 모듈 `settlement`), `ModularDataOwnershipTest`(scope를 migration 위치와 저장소 파일로 판정)
    - 값 계약: topic JSON은 `SettlementEntryEventResponse`(sealed)를 relay와 consumer가 같이 사용
-4. **topic 계약 `schemaVersion` 1**: 항목(`kind` = ENTRY)과 대사(`kind` = CHECKSUM). 소비자는 모르는 버전과 종류에서 멈춤. producer 필드 집합은 `SettlementEntryEventPayloadContractTest`, 소비자 해석은 `SettlementEntryEventConsumerTest`
+4. **topic 계약 `schemaVersion` 1**: 항목(`kind` = ENTRY)과 대사(`kind` = CHECKSUM). consumer는 모르는 버전과 종류에서 멈춤. producer 필드 집합은 `SettlementEntryEventPayloadContractTest`, consumer 해석은 `SettlementEntryEventConsumerTest`
 
 ## 측정 요약 (EXP-189)
 

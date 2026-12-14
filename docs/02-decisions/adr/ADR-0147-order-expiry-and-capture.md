@@ -8,7 +8,7 @@
 
 ## 맥락
 
-`OrderServiceImpl` 627줄은 주문 API, 결제 반영, 만료 sweep, capture settlement 기록을 함께 가졌다. 만료 sweep과 capture 기록은 각각 독립 변경 이유를 가진다.
+`OrderServiceImpl` 627줄은 주문 API, 결제 반영, 만료 sweep, capture settlement 기록을 함께 담고 있었다. 만료 sweep과 capture 기록은 각각 독립 변경 이유가 있다.
 
 ## 결정
 

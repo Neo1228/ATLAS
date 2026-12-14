@@ -63,8 +63,8 @@
 | 범위 | endpoint | 판정 |
 |---|---|---|
 | buyer + key | cart checkout | 재사용은 `409`, 다른 buyer의 같은 key는 독립 |
-| buyer + key | hot SKU 대기열 join | 독립 |
-| campaign + key | campaign 대기열 join | **buyer 미포함**. 다른 buyer가 key를 선점하면 원래 buyer가 `409`(EXP-185 R5) |
+| buyer + key | hot SKU queue join | 독립 |
+| campaign + key | campaign queue join | **buyer 미포함**. 다른 buyer가 key를 선점하면 원래 buyer가 `409`(EXP-185 R5) |
 | order + key | 환불, 반납, 배송 | 다른 주문의 같은 key는 독립 |
 | seller + buyer + key | reorder | 독립 |
 | seller + key | 지급 요청, 지급 프로필 | 독립 |
@@ -76,7 +76,7 @@
 - 전역 key 2개(운영자 감사)의 전제: 운영자 한 명이 사건마다 새 key 사용. 다른 사건의 같은 key는 `409`(측정)
 - campaign join의 buyer 미포함은 알려진 결함으로 유지
   - 영향: 가용성(다른 buyer의 key 선점 시 해당 key 사용 buyer 차단). 응답 유출·중복 효과 0건(측정: `leaked=false`, ticket 1건)
-  - 수정 비용: unique 제약 `(campaign_id, buyer_ref, key)` 마이그레이션 + replay 조회 경로 변경. 대기열은 핫 경로
+  - 수정 비용: unique 제약 `(campaign_id, buyer_ref, key)` 마이그레이션 + replay 조회 경로 변경. queue은 핫 경로
   - 재검토 조건: 예측 가능한 key client 확인 또는 선점 `409` 관측
 - key는 UUID 권고를 문서화(draft 2.2). 예측 가능한 key는 이 범위 문제를 악화
 

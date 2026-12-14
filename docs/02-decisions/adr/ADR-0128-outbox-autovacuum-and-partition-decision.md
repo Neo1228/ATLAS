@@ -11,7 +11,7 @@
 
 - `account_notification_outbox`의 테이블별 autovacuum은 운영 reschedule/delete 비율 확인 뒤 재검토
 - fillfactor는 후보 제외. claim과 reschedule이 부분 인덱스 키 `available_at`을 바꿔 HOT update 불가
-- 이벤트·감사 로그 파티션은 [ADR-0067](ADR-0067-event-log-kafka-relay.md)의 7일 재생 전제와 [ADR-0102](ADR-0102-account-notification-outbox-and-audit-stream.md)의 미정 retention 정책을 바꾸지 않고 미도입
+- 이벤트·감사 로그 파티션은 [ADR-0067](ADR-0067-event-log-kafka-relay.md)의 7일 재생 전제와 [ADR-0102](ADR-0102-account-notification-outbox-and-audit-stream.md)의 retention 정책(결정 전)을 바꾸지 않고 미도입
 - 이 결정으로 migration, 테이블 DDL, retention 정책 변경 0건
 
 ## 근거
@@ -41,7 +41,7 @@ T5는 1,000 outbox writes/s 가정에서 이벤트 49.3GiB, 감사 29.6GiB, 7일
 
 - 이벤트·감사 테이블의 PK와 파티션 키 불일치로 전역 유일성 약화
 - [ADR-0067](ADR-0067-event-log-kafka-relay.md)은 7일 재생 전제, 7일 미만 retention은 ADR 수정 없이 금지
-- [ADR-0102](ADR-0102-account-notification-outbox-and-audit-stream.md)의 retention은 미정, 파티션 detach·DROP 주기를 정할 근거 0건
+- [ADR-0102](ADR-0102-account-notification-outbox-and-audit-stream.md)의 retention은 결정 전, 파티션 detach·DROP 주기를 정할 근거 0건
 - 쓰기량 증가에도 7일 보존과 전역 키를 유지하는 범위에서는 파티션 도입 보류
 
 ## 운영 계측
