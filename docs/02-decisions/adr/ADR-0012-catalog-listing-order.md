@@ -33,9 +33,9 @@ Q-010은 상품 탐색의 우선순위와 세부 기능을 미정으로 유지. 
 
 | 영역 | 상태 | 기준 |
 |---|---|---|
-| Pagination, keyword, category filtering | 구현 완료 | [FR-012](../../01-requirements/requirements-index.md), [ADR-0019](ADR-0019-seller-product-categories.md), [ADR-0022](ADR-0022-seller-category-hierarchy.md) |
-| Ranking, personalization, new-product priority | 정책 결정 전 | [Q-010](../../01-requirements/requirements-index.md) |
-| Query performance, index | 측정 후 결정 | [EXP-015](../../03-experiments/EXP-015-catalog-listing-performance.md), [EXP-018](../../03-experiments/EXP-018-read-query-performance.md) |
+| 페이지네이션, keyword 검색, category 필터링 | 구현 완료 | [FR-012](../../01-requirements/requirements-index.md), [ADR-0019](ADR-0019-seller-product-categories.md), [ADR-0022](ADR-0022-seller-category-hierarchy.md) |
+| 정렬 순위(ranking), 개인화, 신상품 우선 노출 | 정책 결정 전 | [Q-010](../../01-requirements/requirements-index.md) |
+| 쿼리 성능과 index | 측정 후 결정 | [EXP-015](../../03-experiments/EXP-015-catalog-listing-performance.md), [EXP-018](../../03-experiments/EXP-018-read-query-performance.md) |
 
 ## 검증
 

@@ -71,8 +71,8 @@ sequenceDiagram
 |---|---|
 | Shipment, 부분 출고 | SellerOrder별 여러 Shipment와 OrderItem 수량 분할: [D-073](../../00-governance/decision-log.md), [ADR-0018](ADR-0018-seller-order-shipments.md) |
 | Inventory location | SellerOrder마다 모든 line을 처리할 active location 하나 선택: [D-072](../../00-governance/decision-log.md), [ADR-0017](ADR-0017-seller-fulfillment-locations.md) |
-| Return, refund | Delivered 이후 Seller receipt와 OrderItem inspection 기준: [D-071](../../00-governance/decision-log.md), [ADR-0013](ADR-0013-pre-shipment-refund-recording.md), [ADR-0026](ADR-0026-paypal-sandbox-payments.md) |
-| Identity, ownership | Buyer/Seller resource 권한은 authenticated account로 검증: [D-082](../../00-governance/decision-log.md), [ADR-0027](ADR-0027-account-jwt-authentication.md) |
+| 반품과 환불 | Delivered 이후 Seller receipt와 OrderItem inspection 기준: [D-071](../../00-governance/decision-log.md), [ADR-0013](ADR-0013-pre-shipment-refund-recording.md), [ADR-0026](ADR-0026-paypal-sandbox-payments.md) |
+| 계정 identity와 소유권 | Buyer/Seller resource 권한은 authenticated account로 검증: [D-082](../../00-governance/decision-log.md), [ADR-0027](ADR-0027-account-jwt-authentication.md) |
 
 ## 검증
 

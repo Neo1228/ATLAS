@@ -53,10 +53,10 @@ D-067/ADR-0012는 목록 정렬만 규정. 이 ADR은 Seller-owned category filt
 
 | 선택 | 대안 | 이유, 절충 |
 |---|---|---|
-| Seller-owned category | global canonical taxonomy | 분류 주체와 taxonomy governance 부재, Seller별 storefront 분류로 시작 |
-| flat, single category | hierarchy, multi-category, tag | 교차 분류와 이동/삭제 의미를 추가하지 않고 기본 탐색 경로에서 먼저 검증 |
-| PostgreSQL listing query + filter index | Elasticsearch, recommendation, ML ranking | 정확도·지연 한계 입증 데이터 없음, equality predicate에 composite index 적용 |
-| legacy v1 + category v2 cursor | 모든 cursor를 v2로 강제 전환 | category 없는 기존 페이지 재개를 유지하면서 새 filter를 payload에 명시 |
+| Seller가 소유하는 category | 전역 공통 표준 taxonomy | 분류 주체와 taxonomy governance 부재, Seller별 storefront 분류로 시작 |
+| 평면 구조의 단일 category | 계층 구조, 다중 category, tag | 교차 분류와 이동/삭제 의미를 추가하지 않고 기본 탐색 경로에서 먼저 검증 |
+| PostgreSQL 목록 조회 쿼리와 filter index | Elasticsearch 검색, 추천, ML ranking | 정확도·지연 한계 입증 데이터 없음, equality predicate에 composite index 적용 |
+| 기존 v1 cursor와 category용 v2 cursor 병행 | 모든 cursor를 v2로 강제 전환 | category 없는 기존 페이지 재개를 유지하면서 새 filter를 payload에 명시 |
 
 composite index는 query-shape 결정이며, 측정된 성능 향상 주장과 무관
 
