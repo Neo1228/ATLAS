@@ -385,7 +385,7 @@ CSV 한 파일을 업로드해 report와 capture/refund를 exact ID로 대조하
 - 2-JVM 동시 PayPal 반환: capture 호출 196건 → 100건, request ID별 중복 호출 96건 → 0건. 조건과 반복 수는 [EXP-132](03-experiments/EXP-132-two-jvm-payment-capture-remeasurement.md)
 - Kafka `pause20`: DB event 2,000건, topic distinct 2,000건, lost 0, first-delivery 위반 0
   - 중복 2/8/10 → 108/108/108, reconnect 원인 분리는 후속. [EXP-155](03-experiments/EXP-155-kafka-pause20-before-after.md)
-- 주문 환불, capture, 정산 journal 장기 drift: read-only finding과 운영자 조회, 해결 API. 자동 자금 이동 0건. [ADR-0135](02-decisions/adr/ADR-0135-reconciliation-finding-operator-review.md)
+- 주문 환불, capture, 정산 journal 장기 drift: read-only finding과 운영자 조회, 해결 API, 자동 자금 이동 0건([ADR-0135](02-decisions/adr/ADR-0135-reconciliation-finding-operator-review.md))
 
 ## DB 스키마 baseline과 마이그레이션
 
@@ -1328,7 +1328,7 @@ payload는 `schemaVersion`으로 버전을 관리
 - 끄는 순서: relay와 읽기 모델 flag를 끄고 재시작. outbox 행은 `published-retention` 뒤 정리, Kafka의 이벤트는 보관 기간 뒤 만료
 - 판정: 후보 B(별도 PostgreSQL)와 C(OpenSearch 단일 노드)의 운영 전환은 모두 기각, 현행 PostgreSQL 검색 유지 판정도 철회. 재검토 조건과 수치는 ADR-0168
 
-## 알림·감사 Kafka relay와 consumer (선택, ADR-0169)
+## 알림·감사 Kafka relay와 consumer (ADR-0169)
 
 알림 outbox와 감사 로그를 Kafka로 내보내는 relay와 별도 JVM의 consumer group. 기본 경로는 DB outbox worker([인증 메일 전달](#인증-메일-전달-outbox-adr-0102))이고 승격은 기각. 근거는 [ADR-0169](02-decisions/adr/ADR-0169-notification-kafka-consumer-group.md), [EXP-191](03-experiments/EXP-191-notification-consumer-group-inbox.md)
 
