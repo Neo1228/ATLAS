@@ -1,6 +1,6 @@
 # ADR-0044: 실제 구매 여정 기반 부하 시나리오
 
-- 상태: Proposed
+- 상태: Accepted(구현 완료)
 - 날짜: 2026-11-19
 - 추적: [#346](https://github.com/Neo1228/ATLAS/issues/346)
 

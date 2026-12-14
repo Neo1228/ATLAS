@@ -1,6 +1,6 @@
 # ADR-0042: 고정 노드 스펙 용량 측정 순서
 
-- 상태: Proposed
+- 상태: Accepted(구현 완료)
 - 날짜: 2026-11-18
 - 추적: [Issue #342](https://github.com/Neo1228/ATLAS/issues/342)
 

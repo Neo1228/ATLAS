@@ -109,7 +109,7 @@
      - 단일 location 부재 시 `split-allocation-enabled`에서만 SKU 수량 분할(기본 비활성)
      - 분할 주문: `fulfillmentLocationId` 공백, location별 내역 workflow 기록
 9. 이름, package: 모듈 소유와 기존 계층 준수
-   - `atlas-application`: `HttpLocationClient`, 내부 HTTP, 보안 adapter 소유
+   - `atlas-application`: `RemoteLocationClient`, 내부 HTTP, 보안 adapter 소유
    - `atlas-order`: `LocationClient`, coordinator, workflow repository 소유
    - `LocationClientException`: 기존 `OrderException`과 같은 `com.atlas.order.exception` 배치
    - `CheckoutFinalizationService`: coordinator와 같은 `com.atlas.order.service` 배치

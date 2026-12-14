@@ -1,6 +1,6 @@
 # ADR-0040: Global listing UUID 정렬 index
 
-- 상태: Proposed
+- 상태: Accepted(구현 완료)
 - 날짜: 2026-11-17
 - 추적: [Issue #305](https://github.com/Neo1228/ATLAS/issues/305)
 
