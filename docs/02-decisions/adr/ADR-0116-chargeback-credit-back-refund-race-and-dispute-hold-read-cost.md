@@ -125,7 +125,7 @@
 | 안 | 근거 | 결정 |
 |---|---|---|
 | 판매자 승소 결과의 같은 capture 역전 자동 복원 | 역전-분쟁 연결과 반환 금액 근거 0건, 미반환 돈 입금 시 플랫폼 손실 | ✗ 기각 |
-| 분쟁 자원 `fund_movements` CREDIT의 자동 재입금 | 웹훅 본문 실림 근거 0건, 부재 시 동작 미정 | ✗ 기각 |
+| 분쟁 자원 `fund_movements` CREDIT의 자동 재입금 | 웹훅 본문 실림 근거 0건, 부재 시 동작 결정 전 | ✗ 기각 |
 | IPN `Canceled_Reversal` 수신 | REST 웹훅과 다른 검증 방식의 예전 경로 신설, 현재 IPN 미수신 | ✗ 기각(재검토 조건) |
 | 역전 분개 수정 또는 삭제 | V7 추가 전용 트리거 거절, 감사 이력 소실 | ✗ 기각 |
 | 음수 환불 분개 복원 | `gross_amount_won > 0` 제약, 정산서와 원장 점검의 환불 의미 훼손 | ✗ 기각 |
@@ -256,7 +256,7 @@
 - 결정적 시험 2건: 시험 전용 연결로 한 행 보유, 경합 경로를 그 행 앞에 1개씩 대기
 - 대기 확인: 그 연결 뒤 대기 연결 수(`pg_blocking_pids`)
 - 실패 조건: 대기 전 경로 종료
-- 행 해제 후: 먼저 선 경로 우선 진행(PostgreSQL 행 잠금 대기열)
+- 행 해제 후: 먼저 선 경로 우선 진행(PostgreSQL 행 잠금 queue)
 
 - `operatorResolutionAndRefundWebhookQueueOnTheRefundOperationRow`
   - 환불 작업 행 보유

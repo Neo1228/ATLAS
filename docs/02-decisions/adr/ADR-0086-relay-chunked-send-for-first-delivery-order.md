@@ -53,7 +53,7 @@
 - 측정 조건: 단일 broker, 로컬 호스트, 공유 머신, pause 20초
 - 미검토: 장기 중단, 다중 broker, `min.insync.replicas`
 - 순서 약속 범위: "첫 전달" 한정, 실패 묶음 재전송은 낮은 버전을 높은 버전 뒤에 재적재(재전달)
-  - 중복 제거와 정렬: 소비자 책임([ADR-0087](ADR-0087-consumer-contract-first-delivery-order-and-rebalance.md))
+  - 중복 제거와 정렬: consumer 책임([ADR-0087](ADR-0087-consumer-contract-first-delivery-order-and-rebalance.md))
 - `가정`: batch 260,925개 중 순서 이탈 10개, 원인 미판별
 
 ## 검증 상태

@@ -10,7 +10,7 @@
 - Reorder 동작
   - terminal Cart Order의 line을 Buyer Cart에 합산
   - 같은 `Idempotency-Key` 재시도의 재합산 방지용 `order_reorder_request` record([Q-012](../../01-requirements/requirements-index.md#assumptions-and-open-questions))
-- 미정 항목
+- 결정 전 항목
   - record 보존 기간
   - 정리 job 필요 여부
 - 요구사항 색인 지침: storage 영향의 실측 전 운영 규모 해석 배제
@@ -102,7 +102,7 @@
   - 통합 테스트 `terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge`: 같은 key 재시도에서 Cart 수량 5 유지 확인
 - record 수동 삭제: 같은 key 재시도 재합산
   - 운영 중 수동 삭제 금지
-- 되돌리기: 문서 전용 PR, revert 시 Q-012 미정 복귀
+- 되돌리기: 문서 전용 PR, revert 시 Q-012 결정 전 복귀
   - 이후 정리 도입 시 삭제 행 복구 0건
   - 도입 전 선행: 재시도 window 계약, 만료 규칙
 
