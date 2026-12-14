@@ -12,7 +12,7 @@
 
 ![ATLAS 실행 구조](docs/images/architecture.png)
 
-편집 원본은 [architecture.drawio](docs/images/architecture.drawio). 실선은 기본 경로, 점선은 선택·비동기 경로
+편집 원본은 [architecture.drawio](docs/images/architecture.drawio). 실선은 기본 경로, 점선은 선택(기본 꺼짐)·비동기 경로
 
 기술 로고는 [Simple Icons](https://simpleicons.org)(CC0). 각 상표는 소유자 귀속, 제품 식별 용도
 
