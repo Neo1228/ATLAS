@@ -1,6 +1,6 @@
 # ADR-0105: 감사·이벤트 테이블 추가 전용 가드
 
-- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
+- 상태: Accepted(에이전트 제안, 사용자 승인 2026-12-14)
 - 날짜: 2026-11-28
 - 관련 결정: [ADR-0100](ADR-0100-settlement-ledger-guards.md)(원장 V7 가드, 런타임 역할 분리), [ADR-0102](ADR-0102-account-notification-outbox-and-audit-stream.md)(통합 감사 로그, 원본 가드 후속)
 - 관련 결정: [ADR-0014](ADR-0014-seller-inventory-capacity-adjustment.md), INV-006(재고 조정 감사), [ADR-0067](ADR-0067-event-log-kafka-relay.md)(예약 이벤트 로그)

@@ -2,7 +2,7 @@
 
 - 상태: Accepted
   - 근거: 사용자 지시 "증거가 탄탄한 업그레이드만 적극 채택"에 따른 에이전트 결정
-  - 승인: 사용자 승인 여부 `가정`, 지시 문구 해석이며 명시 승인 기록 0건
+  - 승인: 사용자 승인 2026-12-14 확인
   - C4: 사용자의 "묻지 말고 수치로 결정" 지시에 따라 `✓ 결정(가정)` 표기
 - 날짜: 2026-11-28
 - 관련 결정: [ADR-0038](ADR-0038-durable-payment-recovery-workflow.md)(복구 워크플로), [ADR-0047](ADR-0047-abandoned-approval-deadline.md)
@@ -125,6 +125,6 @@
 - `측정`: `PaymentRecoveryRetryBudgetIntegrationTest`, 3일 장애 `RECOVERY_WINDOW_EXPIRED` 2회
 - `측정`: 버려진 claim 8회 `ABANDONED_CLAIMS`, 늦은 기록 차단 확인
 - `계산`: 511.5 + (M−11) × 450 ≥ 86,400, M=202
-- `가정`: 사용자 승인 여부, 지시 문구 해석이며 명시 승인 기록 0건
+- 사용자 승인: 2026-12-14 확인(이전 `가정` 해소)
 - `추가 검증`: G1 location fencing token, #730 이관
 - `설계상 제외`: F2, F3, E3 후보 코드 변경, 각 재검토 조건까지 보류
