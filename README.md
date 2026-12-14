@@ -67,7 +67,7 @@ PayPal API 호출은 DB transaction 밖에서 수행한다. 확인된 응답만 
 
 ## 로컬 개발
 
-필요 도구는 JDK 25와 Docker Compose. PostgreSQL 18.6은 `compose.yaml`로 실행한다. 환경 변수 예시는 [.env.example](.env.example). 저장소 root에서 다음 순서로 준비한다.
+필요 도구는 JDK 25와 Docker Compose이며, PostgreSQL 18.6은 `compose.yaml`로 실행한다. 환경 변수 예시는 [.env.example](.env.example)이고, 저장소 root에서 다음 순서로 준비한다.
 
 ```sh
 export JAVA_HOME="<JDK 25 home>"

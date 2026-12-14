@@ -38,7 +38,7 @@
 | 가상 사용자 | VU(가상 사용자, vuser) | [우아한형제들](https://techblog.woowahan.com/15398/) |
 | 처리량 | 처리량, TPS, RPS | [토스](https://toss.tech/article/milvus-optimization-and-sizing) |
 | 유실 | 유실(메시지·요청이 사라짐) | [올리브영](https://oliveyoung.tech/2024-10-16/oliveyoung-scm-oms-kafka/), [토스](https://toss.tech/article/kafka-distribution-3) |
-| 선점·해제 | 점유(claim)·해제(release) | [컬리](https://helloworld.kurly.com/blog/distributed-redisson-lock/) |
+| 선점과 해제 | 점유(claim), 해제(release) | [컬리](https://helloworld.kurly.com/blog/distributed-redisson-lock/) |
 | 테스트 데이터 | 테스트 데이터(seed는 코드·스크립트 이름에만) | [카카오페이](https://tech.kakaopay.com/post/given-test-code-2/) |
 | 정상 상태 | 정상 상태(steady state) | [올리브영](https://oliveyoung.tech/2025-10-28/oliveyoung-zero-downtime-oauth2-migration/) |
 
@@ -58,7 +58,7 @@
 - **4a, 4단계**: 분산 이행 8단계 중 4단계(주문 재고 예약)의 하위 단계로 핫 SKU admission gate를 가리킴. 표는 [단계별 근거](../operations-guide.md#분산-이행-단계별-근거)
 - **S/P 코드**(예: S3/P2): 트래픽 시나리오와 패턴 코드. 정의는 [용량 프로필](../01-requirements/capacity-profiles.md)과 [트래픽 인벤토리](../03-experiments/traffic-scenario-inventory.md)
 - **조건**: A/B 비교에서 실험 변수가 다른 한 쪽(영어 arm). 이전 문서의 "팔"을 이 표기로 교체
-- **재실행**: 같은 실험을 다시 돌림. 이전 문서의 "재이행"을 교체. "이행"은 주문 이행(fulfillment), 분산 이행(migration)에만 사용
+- **재실행**: 같은 실험을 다시 돌림, 이전 문서의 "재이행"을 교체. "이행"은 주문 이행(fulfillment)과 분산 이행(migration)에만 사용
 - **사전 등록**: 측정 전에 가설과 판정 기준을 문서에 고정하는 절차(pre-registration)
 - **판정 기호**: `✓`는 확정 또는 결정, `✗`는 기각, 자세한 범례는 [결정 로그](decision-log.md) 상단
 - **X 0건**: 측정 결과에서는 관측 횟수 0, 규칙 문장에서는 금지를 의미. 규칙은 가능하면 "금지"나 "하지 않음" 대신 구체적 행위로 기술
