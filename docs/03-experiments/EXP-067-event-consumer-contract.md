@@ -1,9 +1,9 @@
-# EXP-067: DB 안 이벤트 소비자 계약 성립 여부
+# EXP-067: DB 안 이벤트 consumer 계약 성립 여부
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `-`, VU `-`, S/P `-`
 
-- 질문: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)의 소비자 책임(중복 제거, 적용 순서) 이행에 필요한 성질의 성립 여부
-- 필요 성질: 읽기 순서, 재읽기 동일성, cursor 단조 증가, 소비자 그룹별 독립
+- 질문: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)의 consumer 책임(중복 제거, 적용 순서) 이행에 필요한 성질의 성립 여부
+- 필요 성질: 읽기 순서, 재읽기 동일성, cursor 단조 증가, consumer group별 독립
 - 상태: 확인 완료
 - 성격: 결정적 통합 테스트, 저장소 포함(PostgreSQL 컨테이너 1개, 약 9초)
 - 날짜: 2026-11-24
@@ -37,7 +37,7 @@
 - 성질 (2): `advance` 전 같은 그룹 재읽기 시 같은 묶음
 - 성질 (3): `advance` 뒤 다음 묶음은 cursor 이후 시작, 기수신 이벤트 재수신 0
 - 성질 (4): 오래된 이벤트로 `advance` 재호출 시 cursor 후진 0
-- 성질 (5): 소비자 그룹별 cursor 독립, 느린 그룹은 전체 이벤트 조회
+- 성질 (5): consumer group별 cursor 독립, 느린 그룹은 전체 이벤트 조회
 
 ## 결과
 
@@ -62,29 +62,29 @@
 
 ## 이 결과가 증명하는 것과 아닌 것
 
-- 증명: 위 조건에서 DB 안 소비자의 순서, 재읽기, 단조 cursor, 그룹 독립 신뢰
+- 증명: 위 조건에서 DB 안 consumer의 순서, 재읽기, 단조 cursor, 그룹 독립 신뢰
 - 증명하지 못한 항목:
   - **중복 제거**: 같은 `event-id` 2회 전달(Kafka 최소 한 번) 미포함
-  - 테스트 범위: DB 안 소비자 한정
-  - 중복 처리: 소비자 구현 책임, 저장소에 소비자 구현 0
+  - 테스트 범위: DB 안 consumer 한정
+  - 중복 처리: consumer 구현 책임, 저장소에 consumer 구현 0
   - 서로 다른 workflow 이벤트 간 전역 순서: `(tx_id, event_seq)` 커밋 순서 일치는 [EXP-061](EXP-061-event-log-fanout-and-replay.md)과 `ReservationEventReadIntegrationTest` 담당
-  - ADR-0067 명시: 같은 workflow 안에서도 드물게 순서 역전 가능, 소비자 대응은 `aggregate_version` 기준 정합
+  - ADR-0067 명시: 같은 workflow 안에서도 드물게 순서 역전 가능, consumer 대응은 `aggregate_version` 기준 정합
   - 순서 역전 입력: 미생성
-  - 동시 다중 소비자 프로세스의 같은 그룹 읽기: 이 테스트는 단일 스레드
-  - 소비자 처리 중 사망 후 `advance` 이전 재시작: 재읽기 동일성만 확인
+  - 동시 다중 consumer 프로세스의 같은 그룹 읽기: 이 테스트는 단일 스레드
+  - consumer 처리 중 사망 후 `advance` 이전 재시작: 재읽기 동일성만 확인
 
 ## 검증 상태
 
 - 읽기 순서, 재읽기, cursor 단조, 그룹 독립: `측정`(통합 테스트 2건, 약 9초)
 - 변이 검출: `측정`(가드 두 줄 삭제 시 첫 테스트 실패, 복원 후 통과)
 - 전역 순서: `측정`(EXP-061, `(tx_id, event_seq)`)
-- 같은 `event-id` 2회 전달 / 중복 제거: `설계상 제외`(Kafka 최소 한 번, 소비자 구현 책임)
-- 다중 소비자 프로세스 / 순서 역전 입력: `설계상 제외`(단일 스레드)
-- 저장소 소비자 구현: `부재`(계약 테스트만)
+- 같은 `event-id` 2회 전달 / 중복 제거: `설계상 제외`(Kafka 최소 한 번, consumer 구현 책임)
+- 다중 consumer 프로세스 / 순서 역전 입력: `설계상 제외`(단일 스레드)
+- 저장소 consumer 구현: `부재`(계약 테스트만)
 
 ## 근거 보강
 
-- 주장: DB 안 이벤트 소비자의 읽기 순서, 재읽기 동일성, cursor 단조 증가, 그룹별 독립 성립; - 측정 환경/표본: PostgreSQL 18.6 컨테이너 1개, workflow 6개, 약 9초, 테스트 2건, 단일 스레드; - 가정: 같은 그룹 재읽기가 같은 묶음, `advance` 가드 `(old) < (new)`가 후진 차단, Kafka 최소 한 번 전달의 중복 제거는 소비자 책임; - 공식/재계산: 용량 공식 미해당; 관측 lag는 빠른 그룹 0, 느린 그룹 이벤트 수와 동일; 변이(가드 두 줄 삭제) 시 첫 테스트 실패로 검출력 확인; - 신뢰도/한계: 결정적 통합 테스트, 같은 `event-id` 2회 전달 / 다중 소비자 프로세스 / 전역 순서 역전 입력 미포함, RPS 주장 미해당; - 연결: outbox / 이벤트 전달 용량 공식은 [capacity-claim-register](../02-decisions/capacity-claim-register.md) §4, EXP-067은 문서별 등록(§5) 대상 외; ## 재현
+- 주장: DB 안 이벤트 consumer의 읽기 순서, 재읽기 동일성, cursor 단조 증가, 그룹별 독립 성립; - 측정 환경/표본: PostgreSQL 18.6 컨테이너 1개, workflow 6개, 약 9초, 테스트 2건, 단일 스레드; - 가정: 같은 그룹 재읽기가 같은 묶음, `advance` 가드 `(old) < (new)`가 후진 차단, Kafka 최소 한 번 전달의 중복 제거는 consumer 책임; - 공식/재계산: 용량 공식 미해당; 관측 lag는 빠른 그룹 0, 느린 그룹 이벤트 수와 동일; 변이(가드 두 줄 삭제) 시 첫 테스트 실패로 검출력 확인; - 신뢰도/한계: 결정적 통합 테스트, 같은 `event-id` 2회 전달 / 다중 consumer 프로세스 / 전역 순서 역전 입력 미포함, RPS 주장 미해당; - 연결: outbox / 이벤트 전달 용량 공식은 [capacity-claim-register](../02-decisions/capacity-claim-register.md) §4, EXP-067은 문서별 등록(§5) 대상 외; ## 재현
 
 ```sh
 ./gradlew :atlas-application:test --tests com.atlas.order.ReservationEventConsumerContractIntegrationTest
