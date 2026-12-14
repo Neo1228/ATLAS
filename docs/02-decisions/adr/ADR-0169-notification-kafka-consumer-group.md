@@ -1,6 +1,6 @@
 # ADR-0169: 알림·감사 consumer 승격 기각, 옵트인 유지
 
-- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함)
+- 상태: Accepted(기본 경로 승격 기각 [D-223](../../00-governance/decision-log.md), 옵트인 구현 유지, `atlas.notification.consumer.enabled` 기본 꺼짐; 사용자 승인 전 에이전트 제안, 승인 여부는 확인하지 못함)
 - 날짜: 2026-12-11
 - 관련 결정: [ADR-0102](ADR-0102-account-notification-outbox-and-audit-stream.md), [ADR-0067](ADR-0067-event-log-kafka-relay.md), [ADR-0143](ADR-0143-kafka-ha-and-buffer.md), [ADR-0163](ADR-0163-service-split-scoring-and-saga-pattern.md), [ADR-0128](ADR-0128-outbox-autovacuum-and-partition-decision.md)
 - 근거: [EXP-191](../../03-experiments/EXP-191-notification-consumer-group-inbox.md), 이슈 [#1252](https://github.com/Neo1228/ATLAS/issues/1252), 상위 [#1249](https://github.com/Neo1228/ATLAS/issues/1249)

@@ -1,6 +1,6 @@
 # ADR-0066: 소진 SKU 주문의 Redis gate 거절
 
-- 상태: Accepted(보강 중), 옵트인(`atlas.order-inventory-reservation.admission-gate.enabled`), 기본 비활성
+- 상태: Accepted(보강 완료: 반환 경로 `release`/`confirm`과 pending 반영, [EXP-063](../../03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md) 재비교), 옵트인(`atlas.order-inventory-reservation.admission-gate.enabled`), 기본 비활성
   - [ADR-0068](ADR-0068-external-research-direction-review.md) 외부 조사: 반환 경로 부재, 근사 카운터 문제, 단순 대안(품절 음성 캐시) 확인
   - 보강 범위: 반환 경로(`release`/`confirm`), pending 반영
   - 같은 세션 짝 비교([EXP-062](../../03-experiments/EXP-062-admission-gate-paired-comparison.md)): 1,000/s 처리량 비 Redis/precheck 중앙값 1.007, 범위 0.986~1.066, 조건당 n=6

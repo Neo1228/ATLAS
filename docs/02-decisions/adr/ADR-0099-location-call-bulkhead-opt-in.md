@@ -1,6 +1,6 @@
 # ADR-0099: 위치 서비스 호출 스레드 상한 옵트인
 
-- 상태: 제안(사용자 승인 전, `운영 게이트`)
+- 상태: Accepted(사용자 승인 전 에이전트 제안; 승인 여부는 확인하지 못함, 결정 로그 D-177, `운영 게이트`)
 - 날짜: 2026-11-27
 - 관련 결정: [ADR-0098](ADR-0098-paypal-call-bulkhead-opt-in.md)(PayPal 호출 상한), [ADR-0055](ADR-0055-extreme-load-boundaries-and-infra-gates.md)(breaker: 점진 복구 없는 도입 금지)
 - 관련 결정: [ADR-0084](ADR-0084-checkout-ttl-authorize-slo-and-load-contract.md)(부하 계약)
