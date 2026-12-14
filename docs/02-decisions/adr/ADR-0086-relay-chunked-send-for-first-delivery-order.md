@@ -33,7 +33,7 @@
 - [EXP-091](../../03-experiments/EXP-091-kafka-first-delivery-order.md): 운영 클래스, 같은 재현기와 부하, 교차 라운드 비교
   - 수정 전 11/144, 수정 후 0/144(95% 상한 2.1%, Fisher p=0.0008, 탐색)
   - 대안 실패: `max.in.flight=1` 3/108, producer 교체 10/108, replica 1대 14/108(원래 설정 14/216)
-- 변이 시험: 덩어리 상한 제거, 덩어리 사이 ack 대기 제거 → `ReservationEventBrokerPublisherTest` 실패
+- 변이 시험: 덩어리 상한 제거, 덩어리 사이 ack 대기 제거 → `KafkaReservationEventPublisherTest` 실패
 
 ## 가정
 

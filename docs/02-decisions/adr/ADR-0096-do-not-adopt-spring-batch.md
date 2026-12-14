@@ -23,7 +23,7 @@
 | 부류 | 작업 | 이미 하는 방식 | Batch가 더하는 것 | 판단 |
 |---|---|---|---|---|
 | lease/claim 폴링 | `PaymentRecoveryWorker`, `PayPalWebhookRetryWorker`, `PayoutDispatchWorker`, `ReservationEventWorker`, `LocationReservationWorker`, `LocationRestockWorker`(6개) | 행 단위 claim과 lease, 같은 DB에서 여러 인스턴스 경쟁에도 한 행은 한 번만 | 부재. 끝나지 않는 큐 소비, "끝나면 재시작" 모델 부적합 | 미해당 |
-| 만료, 정리 sweep | `AdmissionTombstoneWorker`, `AuthThrottleMaintenanceWorker`, `InventoryReservationExpiryWorker`, `CheckoutFinalizationWorker` | 제한된 batch 크기, `SKIP LOCKED`, 지표 | 이력 테이블뿐. sweep 1회 몇 ms~초, 다음 주기 동일 작업 반복 | 미해당 |
+| 만료, 정리 sweep | `AdmissionTombstoneMaintenanceWorker`, `AuthThrottleMaintenanceWorker`, `InventoryReservationExpiryWorker`, `CheckoutFinalizationWorker` | 제한된 batch 크기, `SKIP LOCKED`, 지표 | 이력 테이블뿐. sweep 1회 몇 ms~초, 다음 주기 동일 작업 반복 | 미해당 |
 | 지표 gauge | `ScheduledExpiryMetricsWorker`, `ReturnInspectionMetrics`, `PayoutRiskMetrics` | 주기적 count 질의 | 부재 | 미해당 |
 | 유한 데이터셋 가져오기 | 잔액 보고서(`PayPalBalanceReportRunIngestionService`) | 보고서 SHA-256 중복 방지, 메모리 내 파싱 후 **한 트랜잭션** 저장(`createRunIfAbsent`) | 청크 재시작, skip | 아래 측정 |
 
