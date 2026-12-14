@@ -63,7 +63,7 @@ cell 간 transaction은 원래 없다. 재고 정본은 각 cell의 row lock과 
   - cell A permit 점유 중 cell B 호출 성공
   - 동시 실패 2회 뒤 circuit open, 전송 0건
   - cooldown 뒤 probe 성공, 이후 정상 호출
-- `HttpLocationClientTest`
+- `RemoteLocationClientTest`
   - 기존 unknown status·bulkhead 거절 계약 유지
 - `./gradlew :atlas-application:test --tests 'com.atlas.application.service.impl.*Location*'`
 - 한계: 실제 다중 cell 지연·장애 부하 측정은 별도 실험. circuit 기본 on 전 운영 지표 확인 선행
