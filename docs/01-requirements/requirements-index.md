@@ -33,13 +33,13 @@ Campaign은 Seller-SKU를 참조해 재고, FIFO/K 공유
 
 FR-002: 기능 / ✓ PayPal Sandbox 구현 / P1
 
-재고 hold 이후 PayPal buyer approval 및 authorization/capture를 단계
+재고 hold 이후 PayPal buyer approval 및 authorization/capture를 단계별로 수행
 확인된 capture만 재고 claim
 응답이 불명확하면 같은 payment attempt와 hold를 유지하고 provider 상태를 재조정
 
 주문, 정산 원장은 KRW, PayPal 요청은 ADR-0030의 고정 USD 환율 스냅샷 사용
 PayPal credential 또는 선택한 환율 provider의 유효한 최신 quote가 없으면 요청 거절
-기본 BOK ECOS는 API key가 필요하고, local/Sandbox는 무가입 Frankfurter를 명시적으로 선택 옵션
+기본 BOK ECOS는 API key가 필요하고, local/Sandbox는 무가입 Frankfurter를 명시적으로 선택하는 옵션 제공
 
 연결: [FR-017/BR-017/INV-014](requirements-index.md), [Q-004/Q-005/Q-008](#assumptions-and-open-questions), [D-081/D-128](../00-governance/decision-log.md),
 [ADR-0026](../02-decisions/adr/ADR-0026-paypal-sandbox-payments.md), [ADR-0030](../02-decisions/adr/ADR-0030-paypal-currency-boundary.md), [ADR-0065](../02-decisions/adr/ADR-0065-frankfurter-sandbox-fx-provider.md), [Issue #191](https://github.com/Neo1228/ATLAS/issues/191)
@@ -216,7 +216,7 @@ suites, 218 tests, 0 failures/errors/skips; `bootJar` 성공
 Local k6 비교: [EXP-023](../03-experiments/EXP-023-coupon-redemption-capacity.md); 운영 용량으로 해석 금지
 
 Seller는 선택적으로 전체 사용 한도를 설정하고 예약, 사용 완료, 잔여 횟수를 조회
-사용량 제한 쿠폰은 Checkout 중 예약하고, capture 확정 후에만 사용 완료로 사용 완료
+사용량 제한 쿠폰은 Checkout 중 예약하고, capture 확정 후에만 사용 완료로 전환
 비결제가 확정된 경우에만 예약 해제; 결제 결과가 불명확하면 대조 완료까지 예약 유지
 
 연결: [BR-016/INV-013](requirements-index.md), [D-080](../00-governance/decision-log.md), [ADR-0025](../02-decisions/adr/ADR-0025-limited-coupon-redemption.md), [Issue #189](https://github.com/Neo1228/ATLAS/issues/189)
@@ -265,7 +265,8 @@ Live 지급은 열지 않는다: 보내는 국가 적격성, Payouts 활성화, 
 FR-020: 기능 / ✓ 구현 / 미정
 
 상품 관련도 검색 `GET /api/products/search`.
-DB의 LC_CTYPE에 의존하지 않는 n-gram 방식으로 탐색
+DB의 LC_CTYPE에 의존하지 않는 n-gram 방식으로 검색
+선택 구성(기본 꺼짐): 공개 검색 Redis read cache([EXP-161](../03-experiments/EXP-161-catalog-search-redis-cache.md), [EXP-165](../03-experiments/EXP-165-catalog-cache-singleflight.md)), 이벤트로 채우는 검색 read model(운영 전환 기각, [D-222](../00-governance/decision-log.md), [ADR-0168](../02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md))
 
 연결: [D-188](../00-governance/decision-log.md), [ADR-0109](../02-decisions/adr/ADR-0109-shopping-assistant-and-ctype-independent-search.md)
 
@@ -321,6 +322,22 @@ NFR-002: 비기능 / ✓ Gate 2 보고 profile / 미정
 metric 계약은 Q-008 기준
 
 연결: [Q-008](#assumptions-and-open-questions), [Issue #66](https://github.com/Neo1228/ATLAS/issues/66)
+
+FR-026: 기능 / ✓ 구현 / 미정
+
+출고 전 split location 주문에서 Seller가 order item과 fulfillment location 단위로 수량을 취소
+`POST /api/sellers/{sellerId}/orders/{orderId}/cancellations`는 location별 할당량과 기존 취소 수량을 검증하고, 환불 확정 시 지정 location에만 재입고
+기존 refund, settlement, payment 경로와 Seller ownership, Idempotency-Key 규칙 재사용
+
+연결: [ADR-0158](../02-decisions/adr/ADR-0158-location-scoped-seller-cancellation.md), [EXP-177](../03-experiments/EXP-177-split-location-remote-e2e.md), [운영 가이드](../operations-guide.md#위치별-출고-전-부분-취소-adr-0158), [Issue #1163](https://github.com/Neo1228/ATLAS/issues/1163)
+
+NFR-003: 비기능 / ✓ 구현(local filter 기본 켜짐, 2-replica global gate 기본 꺼짐) / 미정
+
+HTTP 진입에서 priority(`CRITICAL`, `HIGH`, `NORMAL`, `LOW`, `BACKGROUND`)별 in-flight 상한을 적용하고, 초과 요청은 queue 없이 503 `LOAD_SHED`와 `Retry-After`로 거절
+2 replica 이상에서는 Redis global budget으로 CRITICAL, HIGH를 제한
+핫 SKU critical-limit 8~36의 효과와 한계는 [EXP-181](../03-experiments/EXP-181-hot-sku-4a-shed-limit.md)
+
+연결: [ADR-0157](../02-decisions/adr/ADR-0157-prioritized-load-shedding.md), [ADR-0159](../02-decisions/adr/ADR-0159-global-load-shedding-concurrency.md), [EXP-158](../03-experiments/EXP-158-prioritized-load-shedding.md), [EXP-159](../03-experiments/EXP-159-two-replica-global-load-shedding.md), [운영 가이드](../operations-guide.md#과부하-load-shedding-adr-0157)
 
 <!-- markdownlint-disable MD033 -->
 
