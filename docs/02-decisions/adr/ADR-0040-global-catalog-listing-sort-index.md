@@ -50,7 +50,7 @@
 
 | workload | index 전 | index 후 | 개선 배율 |
 | --- | ---: | ---: | ---: |
-| global, no keyword | 277.666 ms [253.674–289.980] | 35.717 ms [25.219–45.695] | 7.8× |
+| 전역 조회(keyword 조건 제외) | 277.666 ms [253.674–289.980] | 35.717 ms [25.219–45.695] | 7.8× |
 | broad substring (10%) | 241.486 ms [229.246–307.392] | 31.816 ms [25.256–36.940] | 7.6× |
 | needle substring (1%) | 238.280 ms [223.249–256.797] | 45.883 ms [44.241–50.776] | 5.2× |
 
@@ -76,7 +76,7 @@
 - leading key `seller_sort_key` baseline index, `seller_id = ?` equality 결합 불가
 - 로컬 합성 측정(100 seller, 100k Product, warm cache, first page)
 
-| seller-scoped first page | plan | time |
+| Seller 범위 첫 페이지 | plan | time |
 | --- | --- | ---: |
 | index 이전 | `product_seller_idx` + Sort | 2.469 ms |
 | index 적용 후 | `product_listing_sort_idx` ordered scan | 21.008 ms |
