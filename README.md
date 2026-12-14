@@ -4,17 +4,21 @@
 
 - 흐름: 상품 탐색, 장바구니, PayPal 결제 → Seller별 주문 이행, 반품·환불 → 정산
 - 정합성: 결제, 재고, 원장 불변식을 PostgreSQL 통합 테스트로 검증
-- 구조: Gradle multi-module Spring Boot **modular monolith**(모듈 10개, 프로세스 1개). 선택 구성은 설정으로만 켜고 기본값은 꺼짐
+- 구조: Gradle multi-module Spring Boot **modular monolith**(모듈 10개, 프로세스 1개). 선택 구성은 설정으로만 켜서 사용
 
 > [!IMPORTANT]
 > PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env.local`에만 보관
 > Spring 애플리케이션은 `.env.local`을 자동으로 읽지 않으므로 실행 shell에서 export
 
-![ATLAS 실행 구조](docs/images/architecture.png)
+## 실행 구조
 
-편집 원본은 [architecture.drawio](docs/images/architecture.drawio). 실선은 기본 경로, 점선은 선택 구성과 비동기 경로
+![ATLAS 핵심 구조](docs/images/architecture.png)
 
-기술 로고는 [Simple Icons](https://simpleicons.org)(CC0), Mailpit은 [공식 저장소](https://github.com/axllent/mailpit) 로고, 한국은행은 [한국은행 누리집](https://www.bok.or.kr) 공개 아이콘. 각 상표는 소유자 귀속, 제품 식별 용도
+## 선택 구성 그림
+
+![ATLAS 선택 구성](docs/images/architecture-optional.png)
+
+편집 원본은 [architecture.drawio](docs/images/architecture.drawio)와 [architecture-optional.drawio](docs/images/architecture-optional.drawio). 실선은 기본 경로, 점선은 선택 구성과 비동기 경로. 기술 로고는 [Simple Icons](https://simpleicons.org)(CC0), Mailpit은 [공식 저장소](https://github.com/axllent/mailpit) 로고, 한국은행은 [한국은행 누리집](https://www.bok.or.kr) 공개 아이콘이며 각 상표는 소유자 귀속, 제품 식별 용도
 
 ## 현재 기능과 모듈
 
@@ -29,7 +33,7 @@
 | `atlas-order/` | Seller별 주문, 배송, 반품, 환불, cart, subscription plan, invoice, dunning |
 | `atlas-payment/` | PayPal authorization/capture/refund, webhook, 결과 불명 복구 |
 | `atlas-settlement/` | 결제·환불 내역을 기록하는 내부 원장(ledger), Seller별 정산 배분, 정산서, 지급 |
-| `atlas-ai/` | 쇼핑 비서와 반품 권고 LLM 구현. 도메인 모듈은 이 모듈에 의존하지 않고 기본은 꺼짐 |
+| `atlas-ai/` | 쇼핑 비서와 반품 권고 LLM 구현. 도메인 모듈은 이 모듈에 의존하지 않고 설정으로만 사용 |
 
 각 기능의 API 동작과 운영 절차는 [기능 상세와 운영 가이드](docs/operations-guide.md), 모듈 경계는 [ADR-0003](docs/02-decisions/adr/ADR-0003-gradle-module-boundaries.md) 참조
 
@@ -52,7 +56,7 @@ flowchart LR
 
 PayPal API 호출은 DB transaction 밖에서 수행한다. 확인된 응답만 주문, 재고, ledger 상태에 반영하고, 결과가 불명확하면 기존 attempt를 확인할 때까지 재고 hold를 유지한다.
 
-### 선택 구성(기본 꺼짐)
+### 선택 구성 설정
 
 | 구성 | 켜는 설정 | 상세 |
 |---|---|---|
