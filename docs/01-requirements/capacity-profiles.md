@@ -1,7 +1,7 @@
 # 용량 프로필과 트래픽 가정
 
 - 목적: 부하 시나리오를 만들 때 쓰는 offered, 사용자 행동, dataset, SLO를 같은 기준으로 고정
-- 적용: 로컬 탐색 실험과 운영 전 검증; 운영 SLO 보장 문서가 미해당
+- 적용: 로컬 탐색 실험과 운영 전 검증; 운영 SLO 보장 문서 아님
 - 산식: [ADR-0160](../02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md)
 - 계산기: `load-tests/capacity-model.py`
 
@@ -19,9 +19,9 @@
 | `F1` | 장애 주입 | 10 rps | 1 app, dependency fault | 불변식 위반 0 | EXP-070 |
 | `S1` | settlement batch | batch size 1,000 | 100 seller | ledger drift 0 | ADR-0135 |
 
-- `offered`는 완료 rate가 미해당; drop이 있는 실험은 완료와 offered를 분리
-- `SLO`는 실험 판정 기준 운영 계약과 상이
-- `dataset`은 seed script와 row count를 함께 기록 row count가 없으면 capacity 비교가 미해당
+- `offered`는 완료 rate와 다름. drop이 있는 실험은 완료와 offered를 분리
+- `SLO`는 실험 판정 기준이며 운영 계약과 별개
+- `dataset`은 seed script와 row count를 함께 기록. row count가 없으면 capacity 비교 불가
 
 ## 사용자 행동 가정
 
@@ -35,15 +35,15 @@
 | 관련도 검색 | 40% | `GET /api/products/search?q=...` |
 | 상품 상세 | 35% | `GET /api/products/{id}` |
 
-- `offered`는 이 5단계의 합이 아니라 사용자 도착 rate; 요청 rate는 단계 비율의 합으로 계산
-- P2는 검색 query 8개 고정 실제 long tail은 별도 dataset 대상
-- P3는 cache adapter 미생성 arm P2와 같은 시각 창, 같은 dataset, 같은 VU를 사용
+- `offered`는 이 5단계의 합이 아니라 사용자 도착 rate. 요청 rate는 단계 비율의 합으로 계산
+- P2는 검색 query 8개 고정. 실제 long tail은 별도 dataset 대상
+- P3는 cache adapter를 만들지 않은 arm. P2와 같은 시각 창, 같은 dataset, 같은 VU 사용
 
 ```text
 request_rate = offered × Σ(step_ratio)
 ```
 
-- 예: offered 30, step 합 2.65면 HTTP request rate는 79.5/s; k6 `http_reqs`와 비교해 검증
+- 예: offered 30, step 합 2.65면 HTTP request rate는 79.5/s. k6 `http_reqs`와 비교해 검증
 
 ### H1/H2 hot SKU
 
@@ -53,9 +53,9 @@ request_rate = offered × Σ(step_ratio)
 | stock seed | setup 1회 | 관리 API |
 | teardown | 1회 | stock 복원 |
 
-- 사용자 행동이 아니라 재고 row 경쟁 실험 read 단계를 섞지 0건
-- offered는 예약 요청 rate; 재고 수량과 성공 조건을 함께 기록
-- `H2`는 4 SKU를 같은 주문에 넣어 multi-row lock 범위를 검토
+- 사용자 행동이 아니라 재고 row 경쟁 실험. read 단계 혼합 0건
+- offered는 예약 요청 rate. 재고 수량과 성공 조건을 함께 기록
+- `H2`는 4 SKU를 같은 주문에 넣어 multi-row lock 범위 검토
 
 ### G1 global gate
 
@@ -67,8 +67,8 @@ request_rate = offered × Σ(step_ratio)
 | window | 15s |
 
 - critical VU는 사용자 rate가 아니라 동시 요청 수
-- global limit은 두 app 합계 동시 4건 `limit × app`으로 해석0건
-- critical shed 0이 판정 기준 rejected total은 arm에 따라 상이
+- global limit은 두 app 합계 동시 4건. `limit × app`으로 해석 금지
+- critical shed 0이 판정 기준. rejected total은 arm마다 다름
 
 ## dataset 기준
 
@@ -80,7 +80,7 @@ request_rate = offered × Σ(step_ratio)
 | `D4` | 1 SKU, 1k stock | hot SKU seed | EXP-131 |
 | `D5` | 4 SKU, 1k stock each | hot SKU seed | EXP-156 |
 
-- product row와 SKU row를 따로 센; product 수만 적으면 검색 비용을 재현할 수 0건
+- product row와 SKU row를 따로 집계. product 수만 적으면 검색 비용 재현 불가
 - index, `ANALYZE`, cache TTL을 dataset과 함께 기록
 - row count는 seed 뒤 `SELECT count(*)` 결과만 사용
 
@@ -98,8 +98,8 @@ request_rate = offered × Σ(step_ratio)
 | Kafka lost | relay check | 0 |
 | 불변식 위반 | 통합 검사 | 0 |
 
-- p95만 통과하고 dropped가 크면 capacity가 미해당; 완료량을 함께 검토
-- error 0이어도 p99가 SLO를 10배 넘으면 운영 후보가 미해당
+- p95만 통과하고 dropped가 크면 capacity 인정 불가. 완료량을 함께 검토
+- error 0이어도 p99가 SLO를 10배 넘으면 운영 후보 제외
 - cache 실험은 hit ratio와 miss p95를 함께 기록
 
 ## 산식 예
@@ -111,10 +111,10 @@ pool = ceil(DB QPS × db_hold_s × safety)
 Redis ops/s = offered × (1 + hit_ops × h + miss_ops × (1 - h))
 ```
 
-- `p95_s`는 같은 arm의 값 cache off p95를 cache on pool 계산에 쓰지 0건
-- `db_hold_s`는 DB가 connection을 쥔 시간 HTTP p95를 그대로 쓰지 0건
-- `safety`는 1.3 기본 근거가 다른 값이면 문서에 기록
-- `Redis ops`는 version read를 모든 요청에 포함 실제 구현과 다르면 조정
+- `p95_s`는 같은 arm의 값만 사용. cache off p95의 cache on pool 계산 사용 금지
+- `db_hold_s`는 DB가 connection을 쥔 시간. HTTP p95로 대체 금지
+- `safety`는 기본 1.3. 근거가 다른 값이면 문서에 기록
+- `Redis ops`는 version read를 모든 요청에 포함. 실제 구현과 다르면 조정
 
 ## 측정 체크리스트
 
@@ -125,7 +125,7 @@ Redis ops/s = offered × (1 + hit_ops × h + miss_ops × (1 - h))
 - [ ] Redis ops/error, Kafka lag/lost 기록
 - [ ] drop, error, p95, p99 기록
 - [ ] GUI 캡처 경로와 sha256 기록
-- [ ] 한계와 미측정 항목 기록
+- [ ] 한계와 측정하지 않은 항목 기록
 
 ## seller write 시나리오
 
@@ -137,8 +137,8 @@ Redis ops/s = offered × (1 + hit_ops × h + miss_ops × (1 - h))
 | 재고 조정 | 20% | inventory location command |
 | 주문 상태 조회 | 10% | seller order read |
 
-- seller write는 read path와 dataset이 상이; catalog cache hit를 capacity 근거로 쓰지 0건
-- write는 catalog version bump를 생성; cache hit ratio가 하락하는 조건을 함께 기록
+- seller write는 read path와 dataset이 다름. catalog cache hit의 capacity 근거 사용 금지
+- write는 catalog version bump를 생성. cache hit ratio가 하락하는 조건을 함께 기록
 - 같은 seller의 동시 write는 advisory lock 또는 row lock 범위를 기록
 
 ## payment 시나리오
@@ -151,8 +151,8 @@ Redis ops/s = offered × (1 + hit_ops × h + miss_ops × (1 - h))
 | UNKNOWN | 별도 fault arm |
 
 - provider latency는 p95와 timeout을 함께 기록
-- capture는 DB transaction 밖; pool hold time에 provider latency를 넣지 0건
-- UNKNOWN은 성공/실패로 추정0건; 기존 attempt 재확인 rate를 따로 집계
+- capture는 DB transaction 밖. pool hold time에서 provider latency 제외
+- UNKNOWN은 성공/실패로 추정 금지. 기존 attempt 재확인 rate를 따로 집계
 - 2 JVM 중복 capture는 EXP-132의 196 → 100 조건을 사용
 
 ## settlement 시나리오
@@ -164,11 +164,11 @@ Redis ops/s = offered × (1 + hit_ops × h + miss_ops × (1 - h))
 | payout batch | 일 1회, seller 1,000 |
 | reconciliation | 실패·drift만 재처리 |
 
-- settlement는 online read path와 SLO가 상이; p95 결제 SLO와 batch 완료 시간을 분리
-- payout provider call은 transaction 밖; batch 실패가 capture를 막지 0건
+- settlement는 online read path와 SLO가 다름. p95 결제 SLO와 batch 완료 시간을 분리
+- payout provider call은 transaction 밖. batch 실패가 capture를 막는 경우 0건
 - drift finding은 자동 자금 이동 0건, 운영자 검토 경로를 사용
 
-## 미측정
+## 측정 범위 밖
 
 - 운영 peak traffic
 - 실제 query long tail
@@ -181,7 +181,7 @@ Redis ops/s = offered × (1 + hit_ops × h + miss_ops × (1 - h))
 
 - 새 실험은 프로필 ID를 먼저 선택
 - 프로필과 다른 dataset/SLO를 쓰면 새 ID를 생성
-- 같은 ID로 조건을 바꾸면 이전 결과와 비교0건
+- 같은 ID로 조건을 바꾸면 이전 결과와 비교 금지
 
 ## 실패 시나리오
 
@@ -196,10 +196,10 @@ Redis ops/s = offered × (1 + hit_ops × h + miss_ops × (1 - h))
 | settlement drift | payout 보류 | finding | 자동 지급 0 |
 
 - 각 실패는 정상 capacity와 별도 arm으로 측정
-- 실패 arm의 p95를 정상 arm capacity로 사용0건
+- 실패 arm의 p95를 정상 arm capacity로 사용 금지
 - fallback이 성공해도 p95가 SLO를 넘으면 capacity 판정은 실패
 - 복구 시간과 backlog 소진 시간을 함께 기록
-- 보상 실패는 `NEEDS_REVIEW`로 끝내고 수량을 추정0건
+- 보상 실패는 `NEEDS_REVIEW`로 끝내고 수량 추정 금지
 
 ## 계산 예
 
@@ -210,16 +210,16 @@ python3 load-tests/capacity-model.py \
 
 | 출력 | 값 | 해석 |
 |---|---:|---|
-| `little_concurrency` | 330.401 | 24 VU 상한 초과 |
+| `little_concurrency` | 330.417 | 24 VU 상한 초과 |
 | `miss_rps` | 4.77 | cache miss DB read |
 | `db_qps` | 4.77 | cache off 30/s 대비 6.3배 감소 |
-| `redis_ops_per_s` | 97.55 | version + hit/miss 경로 |
+| `redis_ops_per_s` | 99.54 | version + hit/miss 경로 |
 | `required_pool` | null | DB hold time 미입력 |
 
 - `required_pool`을 채우려면 miss의 DB connection hold time을 따로 측정
-- `required_instances`를 채우려면 같은 dataset에서 instance당 측정 처리량을 넣는
-- `required_partitions`를 채우려면 event bytes와 partition 목표를 넣는
-- 출력값을 운영 SLO로 쓰지 0건; 실험 조건과 함께 참조
+- `required_instances`를 채우려면 같은 dataset에서 instance당 측정 처리량 입력
+- `required_partitions`를 채우려면 event bytes와 partition 목표 입력
+- 출력값의 운영 SLO 사용 금지. 실험 조건과 함께 참조
 
-- 입력과 출력의 단위를 섞지 0건; rate는 초, service time은 초, byte는 byte
+- 입력과 출력의 단위 혼용 금지: rate는 초, service time은 초, byte는 byte
 - 계산기 출력은 JSON이므로 experiment artifact 저장 대상
