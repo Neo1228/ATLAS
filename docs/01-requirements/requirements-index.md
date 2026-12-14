@@ -33,7 +33,7 @@ Campaign은 Seller-SKU를 참조해 재고, FIFO/K 공유
 
 FR-002: 기능 / ✓ PayPal Sandbox 구현 / P1
 
-재고 hold 이후 PayPal buyer approval 및 authorization/capture를 단계별로 수행
+재고 hold 이후 PayPal buyer approval 및 authorization/capture를 단계별 호출
 확인된 capture만 재고 claim
 응답이 불명확하면 같은 payment attempt와 hold를 유지하고 provider 상태를 재조정
 

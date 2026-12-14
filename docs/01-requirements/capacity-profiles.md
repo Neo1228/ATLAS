@@ -210,10 +210,10 @@ python3 load-tests/capacity-model.py \
 
 | 출력 | 값 | 해석 |
 |---|---:|---|
-| `little_concurrency` | 330.417 | 24 VU 상한 초과 |
+| `little_concurrency` | 330.401 | 24 VU 상한 초과 |
 | `miss_rps` | 4.77 | cache miss DB read |
 | `db_qps` | 4.77 | cache off 30/s 대비 6.3배 감소 |
-| `redis_ops_per_s` | 99.54 | version + hit/miss 경로 |
+| `redis_ops_per_s` | 97.55 | version + hit/miss 경로 |
 | `required_pool` | null | DB hold time 미입력 |
 
 - `required_pool`을 채우려면 miss의 DB connection hold time을 따로 측정
