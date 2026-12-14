@@ -36,7 +36,7 @@
 
 | 규칙 | 기준 |
 |---|---|
-| Controller | HTTP 바인딩·검증·응답 매핑 |
+| Controller | HTTP 바인딩, 검증, 응답 매핑 |
 | Application service | use-case 조율과 트랜잭션 경계 |
 | Provider | 외부 시스템 adapter |
 | Settlement service | payout·settlement 불변식 |
