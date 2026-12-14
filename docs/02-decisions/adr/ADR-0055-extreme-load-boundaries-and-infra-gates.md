@@ -118,7 +118,7 @@ JD 사례: Redis 예약 쓰기 수신, DB 회계만. 불변식 `DB.available == 
 | JD 재고 예약 | Redis 쓰기 + DB 회계 + 대조 작업 | 버킷/사전차감 시 필수 |
 | Meituan 결제 | 트랜잭션 안 외부 호출 = "위험도 5성" | ATLAS 는 이미 provider 를 밖에서 호출 |
 | Mayur (인도) | 2.4초 결제 호출을 트랜잭션에 넣어 풀 고갈, DB CPU 4% | 같은 위험 형태. `idle_in_transaction` 상한이 자동 방어 |
-| Flipkart Big Billion Days | 락 경합이 CPU 보다 먼저 스레드 고갈 | bounded gate + fast-fail |
+| Flipkart Big Billion Days | 락 경합이 CPU 보다 먼저 스레드 고갈 | 상한을 둔 gate와 즉시 거절(fast-fail) |
 | Zalando | 서킷 브레이커 진동 | 점진 복구 없이 브레이커 도입 금지 |
 
 ## 결제 정합성: exactly-once 부재
