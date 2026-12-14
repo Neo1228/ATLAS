@@ -89,7 +89,7 @@ sequenceDiagram
   - timeout, unknown-result recovery
   - 중복 ledger posting 방지
 - Sandbox smoke test: GitHub Actions Secrets 또는 환경 변수로 credential 전달
-- `.env.local`: ignore 대상, commit/log 금지
+- `.env`와 `.env.local`: ignore 대상, commit/log 금지
 - Webhook signature verification: PayPal developer account 등록 Sandbox `PAYPAL_WEBHOOK_ID` 필수
 - Protected API: JWT와 principal/resource ownership 검증
 - `buyerRef`, `checkoutId`: 식별자, 권한 증거 미해당 ([ADR-0027](ADR-0027-account-jwt-authentication.md))

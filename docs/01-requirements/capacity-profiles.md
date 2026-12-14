@@ -220,6 +220,7 @@ python3 load-tests/capacity-model.py \
 - `required_instances`를 채우려면 같은 dataset에서 instance당 측정 처리량 입력
 - `required_partitions`를 채우려면 event bytes와 partition 목표 입력
 - 출력값의 운영 SLO 사용 금지. 실험 조건과 함께 참조
+- 정정: 이전 표의 `little_concurrency` 330.401, `redis_ops_per_s` 97.55는 계산기 출력(330.417, 99.54)과 달라 계산기 출력으로 교체
 
 - 입력과 출력의 단위 혼용 금지: rate는 초, service time은 초, byte는 byte
 - 계산기 출력은 JSON이므로 experiment artifact 저장 대상
