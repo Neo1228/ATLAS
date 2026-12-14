@@ -19,7 +19,7 @@ const TOXI = process.env.TOXI_API_URL || 'http://127.0.0.1:18475';
 const PROXY = process.env.TOXI_PROXY_NAME || 'paypal-sandbox';
 const CAPTURE_PROXY = process.env.TOXI_CAPTURE_PROXY_NAME || 'paypal-capture';
 const PG_CONTAINER = process.env.PG_CONTAINER || 'atlas-real-pg';
-const PRIVATE = process.env.PRIVATE_DIR || '/tmp/atlas-real';
+const PRIVATE = process.env.PRIVATE_DIR || (() => { throw new Error('PRIVATE_DIR 가 필요하다(run-local.sh 또는 start-app.sh 가 설정)'); })();
 const RESULTS_DIR = process.env.RESULTS_DIR || `${PRIVATE}/results`;
 const REPEAT = Number(process.env.REPEAT || 2);
 const UNIT_PRICE_WON = Number(process.env.UNIT_PRICE_WON || 1_000); // payout flow는 환율 반올림 상한을 넘도록 10,000원

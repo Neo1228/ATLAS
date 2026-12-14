@@ -2,13 +2,14 @@
 # EXP-190(#1259) GUI 증거 전용 창(판정 입력 아님): 새 스택에서 후보 A, A-P, C 를 증거 run 1회씩(검색 100건/s + 쓰기 100건/s, 60초/65초) 돌리고
 # 스택을 내리기 전에 Grafana 패널(검색 p95, 쓰기 API p95, consumer lag)과 후보 A 의 SQL 단계 1 pev2 plan 을 캡처한다. 이전 판정 창의 캡처는
 # 대시보드 미적재(Dashboard not found)로 실패했고 stack_down 이 Prometheus 볼륨을 지워 재캡처가 불가능했다.
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/atlas-local.sh"
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ROOT="$(cd "$HERE/../../.." && pwd)"; cd "$ROOT" || exit 1
 unset ATLAS_APP_IMAGE EV_TAG
 TAG=evb; M=".omp/scripts/measure-lock.sh"
-export EVB_OUT="${EVB_OUT:-$HOME/atlas-evb-out/b13e}" EVB_COMMIT="${EVB_COMMIT:?}" EVB_SDUR=60s EVB_WDUR=65s EVB_WARMUP_MAX_WINDOWS=20; mkdir -p "$EVB_OUT"
+export EVB_OUT="${EVB_OUT:-$ATLAS_LOCAL/out/evb/b13e}" EVB_COMMIT="${EVB_COMMIT:?}" EVB_SDUR=60s EVB_WDUR=65s EVB_WARMUP_MAX_WINDOWS=20; mkdir -p "$EVB_OUT"
 source "$HERE/env.sh" "$TAG"; source "$HERE/run-lib.sh"; source "$HERE/rerun-lib.sh"; source "$HERE/variants-lib.sh"
-LOG="$EVB_OUT/window.log"; PNG="${PNG:-$HOME/.cache/atlas-evidence/png/1259-b}"; mkdir -p "$PNG"
+LOG="$EVB_OUT/window.log"; PNG="${PNG:-$ATLAS_LOCAL/cache/evidence/png/1259-b}"; mkdir -p "$PNG"
 step() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
 try() { local name="$1" rc; shift; step "BEGIN $name"; "$@" > >(tee -a "$LOG") 2>&1; rc=$?; sleep 1; step "END $name rc=$rc"; return $rc; }
 must() { try "$@" || { step "ABORT at $1"; exit 4; }; }
@@ -28,7 +29,7 @@ source "$ROOT/load-tests/evidence/lib.sh" 2>/dev/null
 must dashboard_loaded dash_ready
 # rend <panel> <out.png> <from_ms> <to_ms>: render-panel.sh 의 인자 순서는 <uid> <panel> <from> <to> <out>
 rend() { RENDER_WIDTH=1200 RENDER_HEIGHT=480 bash load-tests/evidence/render-panel.sh atlas-b-catalog-read-model "$1" "$3" "$4" "$2"; }
-must renderer_ok rend 1 /tmp/b1259/render-probe.png "$(( $(now_ms) - 120000 ))" "$(now_ms)"
+must renderer_ok rend 1 $PNG/render-probe.png "$(( $(now_ms) - 120000 ))" "$(now_ms)"
 if [[ -z "${RESUME:-}" ]]; then must seed_db seed_db; must hotset hotset; try scan_fill_c scan_fill os; fi   # 증거 run 은 판정 입력이 아니라 워밍업 UNSTABLE 이어도 계속
 try cand_none cand_up none
 # pev2: 후보 A 의 SQL(searchPublic) 한 질의의 실행 계획(단계 1이 14,246행 안팎을 읽는 흔한 한 단어 질의)

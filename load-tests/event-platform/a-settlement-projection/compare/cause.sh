@@ -3,10 +3,11 @@
 #  1) 항목 1건 삽입의 EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)(트리거 시간이 Trigger 항목으로 나온다) -> pev2 PNG
 #  2) capture 트랜잭션 1건당 WAL 바이트(트리거 꺼짐 대 켜짐, 단일 client 고정 횟수)
 # compare/run.sh up 으로 만든 컨테이너와 템플릿 DB(tmpl)에서 실행한다. 원자료는 OUT 에만 둔다.
+source "$(dirname "${BASH_SOURCE[0]}")/../../../lib/atlas-local.sh"
 set -euo pipefail
 export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}
 CONTAINER=${CONTAINER:-atlas-eva-cmp}
-OUT=${OUT:-$HOME/atlas-eva-out/cmp}
+OUT=${OUT:-$ATLAS_LOCAL/out/eva/cmp}
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT"
 P() { docker exec -i "$CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$1" "${@:2}"; }

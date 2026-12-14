@@ -14,8 +14,12 @@ warm: one discarded warm-up, then --repeat executions in one cache-hot state.
 cold: per sample, restart the postgres container, drop the VM page cache, open a new connection and run the case once.
       A sample whose plan shows no shared read is discarded and retried (not cold).
 
-Env: DB_CONTAINER (atlas-scale-pg), DB_USER, DB_NAME, OUT (/tmp/scale-run), REPO (checkout root), COLD_TIMEOUT_S (600).
+Env: DB_CONTAINER (atlas-scale-pg), DB_USER, DB_NAME, OUT ($ATLAS_LOCAL/out/scale-run), REPO (checkout root), COLD_TIMEOUT_S (600).
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../lib'))
+import atlas_local  # noqa: E402
 import json
 import os
 import re
@@ -27,7 +31,7 @@ import time
 CONTAINER = os.environ.get("DB_CONTAINER", "atlas-scale-pg")
 USER = os.environ.get("DB_USER", "atlas")
 DB = os.environ.get("DB_NAME", "atlas")
-OUT = os.environ.get("OUT", "/tmp/scale-run")
+OUT = os.environ.get("OUT") or atlas_local.path("out", "scale-run")
 REPO = os.environ.get("REPO", os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 ORDER_REPO = "atlas-order/src/main/java/com/atlas/order/repository/OrderRefundRepository.java"

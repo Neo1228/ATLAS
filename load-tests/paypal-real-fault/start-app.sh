@@ -8,11 +8,12 @@
 # - APP_EXTRA_ENV: 비밀이 아닌 `NAME=value` 공백 구분 목록을 앱 환경에 더한다(예: location endpoint).
 # - APP_EXTRA_ARGS: `--property=value` 공백 구분 목록을 Spring 인자로 더한다. application.yml에 `${ENV}`가 없는
 #   하이픈 상위 경로(atlas.order-inventory-reservation.*)는 환경 변수가 닿지 않으므로 인자로만 켠다.
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
 env_file="$root/.env.local"
-private=${PRIVATE_DIR:-/tmp/atlas-real}
+private=${PRIVATE_DIR:-$ATLAS_LOCAL/tmp/real}
 app_port=${APP_PORT:-18980}
 proxy_port=${TOXI_PROXY_PORT:-18443}
 db_port=${DB_PORT:-15442}

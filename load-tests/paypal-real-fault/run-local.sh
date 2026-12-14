@@ -3,9 +3,11 @@
 set -euo pipefail
 umask 077
 root=$(cd "$(dirname "$0")/../.." && pwd)
+source "$root/load-tests/lib/atlas-local.sh"
 harness="$root/load-tests/paypal-real-fault"
 compose_file="$root/load-tests/compose.toxiproxy.yaml"
-private=$(mktemp -d "${TMPDIR:-/tmp}/atlas-paypal-fault.XXXXXXXX")
+mkdir -p "$ATLAS_LOCAL/tmp"
+private=$(mktemp -d "$ATLAS_LOCAL/tmp/paypal-fault.XXXXXXXX")
 chmod 700 "$private"
 project="atlas-paypal-fault-$$-$RANDOM"
 app_pid=''

@@ -19,9 +19,9 @@
 
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25
-OUT=~/atlas-eva-out/cmp JOURNALS=500000 bash load-tests/event-platform/a-settlement-projection/compare/run.sh up
-OUT=~/atlas-eva-out/cmp bash load-tests/event-platform/a-settlement-projection/compare/run.sh cells
-OUT=~/atlas-eva-out/cmp bash load-tests/event-platform/a-settlement-projection/compare/run.sh summary
+OUT=$ATLAS_LOCAL/out/eva/cmp JOURNALS=500000 bash load-tests/event-platform/a-settlement-projection/compare/run.sh up
+OUT=$ATLAS_LOCAL/out/eva/cmp bash load-tests/event-platform/a-settlement-projection/compare/run.sh cells
+OUT=$ATLAS_LOCAL/out/eva/cmp bash load-tests/event-platform/a-settlement-projection/compare/run.sh summary
 bash load-tests/event-platform/a-settlement-projection/compare/run.sh down
 ```
 
@@ -31,7 +31,7 @@ bash load-tests/event-platform/a-settlement-projection/compare/run.sh down
 ## 실스택 하네스(`e2e.sh`)
 
 ```sh
-cd ~/atlas-wt-1249-a-run   # Colima는 $HOME 아래 checkout만 bind mount 가능
+cd $ATLAS_LOCAL/wt/1249-a-run   # Colima는 $HOME 아래 checkout만 bind mount 가능
 export TAG=eva COMMIT=<sha> JAVA_HOME=/opt/homebrew/opt/openjdk@25
 E=load-tests/event-platform/a-settlement-projection/e2e.sh
 bash $E up && bash $E seed && bash $E enable

@@ -40,7 +40,7 @@ load-tests/multi-instance/run.sh after
 
 - JDK: 25 필요(`JDK25_HOME` 또는 macOS `java_home -v 25`)
 - jar 재사용: `ATLAS_JAR_BEFORE`, `ATLAS_JAR_AFTER`에 경로 지정
-- 작업 디렉터리: `ATLAS_CAPTURE_WORK`(기본 `~/.cache/atlas-capture-2jvm`)에 jar, 로그, 결과 JSON 생성
+- 작업 디렉터리: `ATLAS_CAPTURE_WORK`(기본 `$ATLAS_LOCAL/cache/capture-2jvm`)에 jar, 로그, 결과 JSON 생성
 - 결과 JSON: 저장소 미포함
 - BEFORE jar: `git archive HEAD`에 #798 코드 diff의 reverse 적용, 저장소 파일 무변경
 - 중단 조건: `run.sh`가 HEAD에 `8a592d24`의 조상 여부 확인, revert한 트리에 claim 코드 잔존 시 중단

@@ -14,8 +14,12 @@ Gate per run (recorded): other containers' CPU < 100% at the start and < 150% at
 containers; otherwise the run is marked `discarded` and the slot is repeated. VM load1 is recorded as a covariate (the
 original rule, start < 4 and end <= 8, could not hold at 32 clients because the bench itself drives the load average). Hold measure-lock.sh around each cell.
 
-Env: DB_CONTAINER (atlas-scale-pg), DB_USER, DB_NAME, OUT (/tmp/scale-run), REPO (checkout root).
+Env: DB_CONTAINER (atlas-scale-pg), DB_USER, DB_NAME, OUT ($ATLAS_LOCAL/out/scale-run), REPO (checkout root).
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../../lib'))
+import atlas_local  # noqa: E402
 import glob
 import json
 import os
@@ -27,7 +31,7 @@ import time
 CONTAINER = os.environ.get("DB_CONTAINER", "atlas-scale-pg")
 USER = os.environ.get("DB_USER", "atlas")
 DB = os.environ.get("DB_NAME", "atlas")
-OUT = os.environ.get("OUT", "/tmp/scale-run")
+OUT = os.environ.get("OUT") or atlas_local.path("out", "scale-run")
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.environ.get("REPO", os.path.abspath(os.path.join(HERE, "..", "..", "..")))
 V39 = os.path.join(REPO, "atlas-application/src/main/resources/db/migration/V39__refund_sweep_partial_indexes.sql")

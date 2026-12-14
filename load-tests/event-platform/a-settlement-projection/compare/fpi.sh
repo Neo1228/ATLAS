@@ -7,9 +7,10 @@
 #   fpi.sh <OUT>      compare/run.sh up 으로 만든 컨테이너(atlas-eva-cmp, 템플릿 tmpl)에서 실행. 잠금 구간에서만.
 # 기록: $OUT/fpi.tsv 한 줄 = arm rep seg txns wal_records wal_fpi wal_bytes fpi_size combined_size(pg_walinspect). 원자료는 저장소 밖.
 # knobs: REPS(3), SEGS(3), TXNS(3000, 구간당 capture 분개 수), ORDER("a0 a3 a3 a0 a0 a3" 교차), LOCK_TAG(eva)
+source "$(dirname "${BASH_SOURCE[0]}")/../../../lib/atlas-local.sh"
 set -euo pipefail
 export DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}
-OUT=${1:-${OUT:-$HOME/atlas-eva-out/fpi}}
+OUT=${1:-${OUT:-$ATLAS_LOCAL/out/eva/fpi}}
 REPO=${REPO:-$(git rev-parse --show-toplevel)}
 HERE=$REPO/load-tests/event-platform/a-settlement-projection/compare
 GATE=$REPO/load-tests/event-platform/run-gate.sh

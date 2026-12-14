@@ -13,10 +13,14 @@ The run must hold the host measure lock. `run.sh` acquires it; calling this
 script directly is for a stack that is already up and already locked.
 
 Usage:
-  matrix.py --state ~/.cache/atlas-chaos/state.env --mode baseline --out DIR
+  matrix.py --state $ATLAS_LOCAL/cache/chaos/state.env --mode baseline --out DIR
   matrix.py --state ... --mode matrix --scenarios db-stop,redis-stop
 """
 
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../lib'))
+import atlas_local  # noqa: E402
 import argparse
 import hashlib
 import json
@@ -74,7 +78,7 @@ def compose_env(state):
     env["LOCATION_DB_PASSWORD"] = state["LOCATION_DB_PASSWORD"]
     env["CHAOS_TAG"] = state.get("CHAOS_PROJECT", "atlas-chaos")
     env["PROMETHEUS_CONFIG"] = os.path.join(
-        state.get("CHAOS_WORK", os.path.expanduser("~/.cache/atlas-chaos")),
+        state.get("CHAOS_WORK", atlas_local.path("cache", "chaos")),
         "prometheus", "prometheus.yml")
     return env
 
@@ -594,7 +598,7 @@ def pct(value):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--state", default=os.path.expanduser("~/.cache/atlas-chaos/state.env"))
+    parser.add_argument("--state", default=atlas_local.path("cache", "chaos", "state.env"))
     parser.add_argument("--mode", choices=("baseline", "matrix"), default="baseline")
     parser.add_argument("--scenarios", default="")
     parser.add_argument("--out", required=True)

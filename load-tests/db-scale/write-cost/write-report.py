@@ -6,12 +6,16 @@
 Per cell (workload, clients): median [min-max] of TPS, p95, WAL bytes per transaction, HOT ratio, and the paired TPS
 comparison (slots 1+2, 3+4, ... are adjacent pairs; a pair counts when both runs are `ok`).
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../../lib'))
+import atlas_local  # noqa: E402
 import json
 import os
 import statistics
 import sys
 
-path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.environ.get("OUT", "/tmp/scale-run"), "write-ab.tsv")
+path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.environ.get("OUT") or atlas_local.path("out", "scale-run"), "write-ab.tsv")
 rows = [json.loads(l) for l in open(path) if l.strip()]
 cells = {}
 for r in rows:

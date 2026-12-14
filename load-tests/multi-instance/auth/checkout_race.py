@@ -19,6 +19,10 @@ Per trial: PUT cart item -> POST cart/checkout -> POST /api/checkouts/{id}/payme
 After all trials and --settle-seconds, final states are read from the DB.
 Output: one JSON summary line on stdout; per-trial TSV under $ATLAS_MIA_OUT/out/.
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../../lib'))
+import atlas_local  # noqa: E402
 import argparse
 import http.client
 import json
@@ -32,7 +36,7 @@ from collections import Counter
 from urllib.parse import urlparse, parse_qs
 
 PASSWORD = "mia-local-only-Passw0rd!"
-OUT_ROOT = os.environ.get("ATLAS_MIA_OUT") or os.path.join(os.path.expanduser("~"), ".cache", "atlas-mia")
+OUT_ROOT = os.environ.get("ATLAS_MIA_OUT") or atlas_local.path("out", "mia")
 OUT_DIR = os.path.join(OUT_ROOT, "out")
 DOCKER_ENV = dict(os.environ)
 if "DOCKER_HOST" not in DOCKER_ENV:

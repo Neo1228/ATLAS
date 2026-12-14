@@ -57,7 +57,7 @@ load-tests/evidence/stack.sh down before
   - 장애 중 DB gauge의 pool 대기로 `/actuator/prometheus` 수 초 소요
   - 기본 5초 수집은 실패, 그래프 끊김(#721 측정)
   - 나머지 job은 `observability/prometheus.yml`과 동일
-- **캐시**: `ATLAS_EVIDENCE_CACHE`(기본 `~/.cache/atlas-evidence`, 저장소 밖)
+- **캐시**: `ATLAS_EVIDENCE_CACHE`(기본 `$ATLAS_LOCAL/cache/evidence`, git 제외)
   - `agents/`: OTel agent
   - `out/<tag>/`: 앱 컨테이너 `/ev-out`, JFR 기록 등
   - pev2 자산

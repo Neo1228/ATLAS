@@ -18,8 +18,9 @@
 #   throttle: run 끝의 THROTTLED 줄(nr_throttled/nr_periods)이 EV_THROTTLE_WARN(기본 0.05)을 넘으면 그 run 의 꼬리 지연은 quota 효과로 표기한다.
 #   종료코드: 0 CLEAN, 1 DIRTY(max_wait_s 안에 기준을 못 넘김), 3 기준선 실패, 6 guard 가 남의 컨테이너를 찾음, 7 이 tag 가 잠금을 쥐고 있지 않음.
 #
-# 기록: $EV_GATE_LOG(기본 ~/.cache/atlas-evidence/gate/gate.tsv)에 한 줄(epoch_ms, 단계, label, 상태, host_load1, vm_load1, idle_cpu_pct, guard_rc, waited_s).
+# 기록: $EV_GATE_LOG(기본 $ATLAS_LOCAL/cache/evidence/gate/gate.tsv)에 한 줄(epoch_ms, 단계, label, 상태, host_load1, vm_load1, idle_cpu_pct, guard_rc, waited_s).
 # 이 파일은 `.omp/scripts/measure-lock.sh` 를 수정하지 않고 호출만 한다. CPU 는 `docker stats --no-stream` 두 번 중 큰 합을 쓴다(100% = 1 CPU).
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -27,7 +28,7 @@ LOCK="${EV_MEASURE_LOCK:-$ROOT/.omp/scripts/measure-lock.sh}"
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}"
 BASELINE_MAX="${EV_GATE_BASELINE_MAX:-8}"
 IDLE_PCT="${EV_GATE_IDLE_PCT:-25}"
-LOG="${EV_GATE_LOG:-${ATLAS_EVIDENCE_CACHE:-$HOME/.cache/atlas-evidence}/gate/gate.tsv}"
+LOG="${EV_GATE_LOG:-${ATLAS_EVIDENCE_CACHE:-$ATLAS_LOCAL/cache/evidence}/gate/gate.tsv}"
 mkdir -p "$(dirname "$LOG")"
 
 now_ms() { python3 -c 'import time; print(int(time.time()*1000))'; }

@@ -5,11 +5,15 @@
 구간을 고정한다. 렌더러는 공식 grafana-image-renderer, 표준 라이브러리만 사용.
   capture-evidence.py [--rep 1] [--out DIR]
 """
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '../lib'))
+import atlas_local  # noqa: E402
 import argparse, base64, glob, hashlib, json, os, subprocess, urllib.parse, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-CACHE = os.path.expanduser(os.environ.get('INTERFERENCE_CACHE', '~/.cache/atlas-interference'))
+CACHE = os.environ.get('INTERFERENCE_CACHE') or atlas_local.path('cache', 'interference')
 EXPRS = {}
 PORT = os.environ.get('ATLAS_GLOBAL_GRAFANA_PORT', '13083')
 AUTH = 'Basic ' + base64.b64encode(f"admin:{os.environ.get('GRAFANA_PASSWORD', 'local-only-change-me')}".encode()).decode()

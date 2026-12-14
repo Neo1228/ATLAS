@@ -8,11 +8,12 @@
 # numbers uses pev2's Raw tab (the full EXPLAIN JSON including Shared Hit/Read Blocks and I/O timings), clicked by the
 # screenshot script instead of drawing anything.
 #
-# Work files live under ~/.cache/atlas-evidence/shots (Colima shares only the home directory with the VM).
+# Work files live under $ATLAS_LOCAL/cache/evidence/shots (Colima shares only the home directory with the VM).
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/atlas-local.sh"
 set -euo pipefail
 plan="${1:?plan.json}"; out="${2:?out.png}"; title="${3:?title}"; query="${4:--}"
 here="$(cd "$(dirname "$0")" && pwd)"
-work="${ATLAS_EVIDENCE_CACHE:-$HOME/.cache/atlas-evidence}/shots"
+work="${ATLAS_EVIDENCE_CACHE:-$ATLAS_LOCAL/cache/evidence}/shots"
 mkdir -p "$work"
 base="$(basename "$out" .png)"
 fake="$work/fake-chrome.sh"

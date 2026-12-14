@@ -2,9 +2,10 @@
 # EXP-190(#1259) 공정 대안 비교 창. 사전 등록: EXP-190 "공정 대안 재검토 사전 등록(#1259 B)".
 #   window-b3.sh a   B-3a: 기동, 시드, 핫셋, replica 초기화, DB 단 비교, 후보 C 적재, W0, A, A-S, A-P, (조건부) A-PS
 #   window-b3.sh b   B-3b: 재개, A-R, (조건부) A-RS, C, 조건부 칸
-# 환경: EVB_COMMIT(이미지 커밋), EVB_OUT(기본 ~/atlas-evb-out/b13), 잠금 분 EVB_LOCK_MIN(a 80, b 70). 잠금 tag 와 스택 tag 는 evb.
+# 환경: EVB_COMMIT(이미지 커밋), EVB_OUT(기본 $ATLAS_LOCAL/out/evb/b13), 잠금 분 EVB_LOCK_MIN(a 80, b 70). 잠금 tag 와 스택 tag 는 evb.
 # 창 전체를 acquire 한 번으로 잡고 25분마다 heartbeat, 끝나면 스택을 정지(a) 또는 삭제(b)하고 release 한다.
 # 단계가 실패해도 다음 단계를 계속하고(실패는 $EVB_OUT/window.log 에 FAIL 로 남김) 창 시간 안에 끝낸다.
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/atlas-local.sh"
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -14,7 +15,7 @@ WHICH="${1:?a|b|c}"
 unset ATLAS_APP_IMAGE EV_TAG
 TAG=evb
 M=".omp/scripts/measure-lock.sh"
-export EVB_OUT="${EVB_OUT:-$HOME/atlas-evb-out/b13}"; mkdir -p "$EVB_OUT"
+export EVB_OUT="${EVB_OUT:-$ATLAS_LOCAL/out/evb/b13}"; mkdir -p "$EVB_OUT"
 export EVB_COMMIT="${EVB_COMMIT:?image commit}"
 source "$HERE/env.sh" "$TAG"; source "$HERE/run-lib.sh"; source "$HERE/rerun-lib.sh"; source "$HERE/variants-lib.sh"
 LOG="$EVB_OUT/window.log"

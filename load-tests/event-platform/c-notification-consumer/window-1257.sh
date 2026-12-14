@@ -12,6 +12,7 @@
 #
 # 잠금 acquire, release 와 25분 heartbeat 는 README 공통 절차대로 호출하는 쪽이 한다(이 스크립트는 run 마다 heartbeat 를 한 번 보낸다).
 # 결과 JSON 은 $OUT/results.jsonl, 폐기 run 은 $OUT/discarded.jsonl 에 쌓인다(저장소 밖).
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/atlas-local.sh"
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 TAG=c1
@@ -20,7 +21,7 @@ S="bash load-tests/evidence/stack.sh"
 M=.omp/scripts/measure-lock.sh
 COMMIT="$(git rev-parse f755af03d970)"
 export ATLAS_APP_IMAGE="atlas-application:ev-f755af03d970"
-OUT="${OUT:-$HOME/atlas-c1-out/1257}"; mkdir -p "$OUT"
+OUT="${OUT:-$ATLAS_LOCAL/out/c1/1257}"; mkdir -p "$OUT"
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}"
 export EV_COMPOSE_FILES="$PWD/load-tests/event-platform/compose.kafka.yaml:$PWD/$C/compose.c.yaml"
 export ATLAS_SMTP_HOST=toxiproxy ATLAS_SMTP_PORT=11026 EV_LOCK_TAG=$TAG

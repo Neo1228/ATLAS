@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # EXP-190(#1261) 검색 전용 JVM 분리와 쓰기 p95 요인 분리 창. 사전 등록: EXP-190 "검색 전용 JVM 사전 등록(#1261 B)".
-#   window-b4.sh      환경: EVB_COMMIT(이미지 커밋), EVB_OUT(기본 ~/atlas-evb-out/b4), 창 길이 EVB_WINDOW_S(기본 2100초 = 35분)
+#   window-b4.sh      환경: EVB_COMMIT(이미지 커밋), EVB_OUT(기본 $ATLAS_LOCAL/out/evb/b4), 창 길이 EVB_WINDOW_S(기본 2100초 = 35분)
 # 창 전체를 acquire 한 번으로 잡는다(잠금 tag 와 스택 tag 는 evb). 4분마다 heartbeat. 칸은 사전 등록 순서대로 돌리고 남은 시간이 모자라면 그 칸부터 실행하지 않는다.
 # 이미지는 잠금 안에서 빌드한다(rerun-lib.sh 를 source 할 때 S image 가 돈다). 빌드 시간도 창 35분에 포함된다.
+source "$(dirname "${BASH_SOURCE[0]}")/../../lib/atlas-local.sh"
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -10,10 +11,10 @@ cd "$ROOT" || exit 1
 unset ATLAS_APP_IMAGE EV_TAG
 TAG=evb
 M=".omp/scripts/measure-lock.sh"
-export EVB_OUT="${EVB_OUT:-$HOME/atlas-evb-out/b4}"; mkdir -p "$EVB_OUT"
+export EVB_OUT="${EVB_OUT:-$ATLAS_LOCAL/out/evb/b4}"; mkdir -p "$EVB_OUT"
 export EVB_COMMIT="${EVB_COMMIT:?image commit}"
 LIMIT_S="${EVB_WINDOW_S:-2100}"; CAPTURE_RESERVE_S="${EVB_CAPTURE_RESERVE_S:-150}"
-PNG="${PNG:-$HOME/.cache/atlas-evidence/png/1261-b}"; mkdir -p "$PNG"
+PNG="${PNG:-$ATLAS_LOCAL/cache/evidence/png/1261-b}"; mkdir -p "$PNG"
 LOG="$EVB_OUT/window.log"
 step() { echo "[$(date +%H:%M:%S)] t+$(( SECONDS - ${T0:-$SECONDS} ))s $*" | tee -a "$LOG"; }
 try() { local name="$1" rc; shift; bash "$M" guard "$TAG" >/dev/null 2>&1; [[ $? == 7 ]] && { step "ABORT: 잠금을 잃음(guard rc=7) before $name"; exit 5; }; step "BEGIN $name"; "$@" > >(tee -a "$LOG") 2>&1; rc=$?; sleep 1; step "END $name rc=$rc"; (( rc == 0 )) || step "FAIL $name rc=$rc"; return 0; }
