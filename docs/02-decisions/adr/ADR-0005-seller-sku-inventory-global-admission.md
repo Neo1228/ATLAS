@@ -1,6 +1,6 @@
 # ADR-0005: Seller-SKU 공유 재고와 전역 FIFO/K
 
-- 상태: ✓ 확정, 일부 대체됨(기존 데이터 전환은 ADR-0006, K policy 소유는 ADR-0008)
+- 상태: ✓ 확정, 일부 대체(기존 데이터 전환은 ADR-0006, K policy 소유는 ADR-0008)
 - 날짜: 2026-11-03
 - 담당: 프로젝트 책임자
 - 관련 결정: [D-049](../../00-governance/decision-log.md)

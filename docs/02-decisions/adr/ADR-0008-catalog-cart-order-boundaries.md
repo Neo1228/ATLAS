@@ -1,6 +1,6 @@
 # ADR-0008: Catalog·Cart·Order 경계
 
-- 상태: ✓ 확정, 일부 대체됨(Cart와 주문 cardinality는 ADR-0016)
+- 상태: ✓ 확정, 일부 대체(Cart와 주문 cardinality는 ADR-0016)
 - 날짜: 2026-11-04
 - 담당자: Project Owner
 - 관련 결정: [D-058~D-063, D-071](../../00-governance/decision-log.md)
