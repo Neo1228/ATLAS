@@ -8,7 +8,7 @@
 ## 배경
 
 - ATLAS 목표: 전체 이커머스 플랫폼
-- 기존 Buyer 경로: Campaign, 대기열을 거치는 한정판매 한정
+- 기존 Buyer 경로: Campaign, queue을 거치는 한정판매 한정
 - 일반 상품, 장바구니, 주문 흐름 부재
 - 기존 `campaign-module`은 Seller와 Seller-SKU까지 소유
 - 당시 독립 상품 구매 흐름 부재 ([ADR-0003/D-054](ADR-0003-gradle-module-boundaries.md))
@@ -72,7 +72,7 @@
 - `(sellerId, buyerRef, idempotencyKey)` 재시도는 같은 source Order에 1회만 적용
 - 다른 source Order 재사용 시 conflict
 - V8은 Order 소유 Reorder idempotency 기록만 추가
-- Cleanup/retention 정책은 [Q-012](../../01-requirements/requirements-index.md#assumptions-and-open-questions)에서 미정
+- Cleanup/retention 정책은 [Q-012](../../01-requirements/requirements-index.md#assumptions-and-open-questions)에서 결정 전
 
 ## 결과와 한계
 

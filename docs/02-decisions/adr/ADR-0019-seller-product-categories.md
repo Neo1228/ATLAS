@@ -68,8 +68,8 @@ composite index는 query-shape 결정이며, 측정된 성능 향상 주장과 �
 - V18은 `product(seller_id, category_id, product_id)` index로 Seller/category equality predicate를 지원. 추가 index, 성능 개선 주장은 representative local data와 `EXPLAIN` 확인 뒤 결정
 - Cursor payload와 Product response에 category 정보 추가. 클라이언트는 Seller-scoped category list를 사용해 filter 선택
 - Category 필터는 sellerId 데이터 소유 관계를 검증하지만 인증, 인가, tenant isolation과 무관
-- Global taxonomy, category lifecycle/archive, 여러 Category 할당은 미정 또는 제외
-- 재고/가격 filter, ranking, Search engine, ML도 미정 또는 제외
+- Global taxonomy, category lifecycle/archive, 여러 Category 할당은 결정 전 또는 제외
+- 재고/가격 filter, ranking, Search engine, ML도 결정 전 또는 제외
 - 검증 범위는 PostgreSQL correctness 한정
 - 외부 scale, 사용자 수, 처리용량, production SLO는 미추정
 

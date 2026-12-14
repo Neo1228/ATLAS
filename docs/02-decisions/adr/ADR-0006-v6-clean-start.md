@@ -11,7 +11,7 @@
 
 - ADR-0005의 초기 데이터 전환안
   - 대상: V1–V5 Campaign 데이터의 Seller-SKU 구조 전환
-  - 전제: 소유권 mapping, 재고, K, 대기열 통합
+  - 전제: 소유권 mapping, 재고, K, queue 통합
 - 소유자 결정: 기존 데이터 보존 없이 새로 시작
 - 추정 mapping이나 자동 병합은 Campaign 오결합, 조용한 초기화는 데이터 손실 유발
 

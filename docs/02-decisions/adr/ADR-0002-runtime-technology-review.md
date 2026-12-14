@@ -90,7 +90,7 @@
 - **공유 package:** root에는 공통 예외 처리와 Clock 설정만 배치
 - 공통 domain utility나 복수 구현체 부재로 `common` module 생성 보류
 - **보안:** Authentication/Tenant 격리, metrics/tracing/alerts
-- **운영:** backup/deployment/PSP 복구 미승인, 미정
+- **운영:** backup/deployment/PSP 복구 미승인, 결정 전
 - “보통 필요” 이유만으로 runtime dependency 추가 금지
 - 승인된 기능과 운영 경계 확인
 

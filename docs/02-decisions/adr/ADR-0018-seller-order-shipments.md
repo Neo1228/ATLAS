@@ -63,7 +63,7 @@ Pre-shipment direct refund는 `UNFULFILLED`/`IN_PROGRESS` 상태에서 허용. R
 - `shipped_at`은 net shippable quantity 전체 dispatch 시각, `delivered_at`은 전체 delivery 완료 시각
 - Aggregate quantity는 64-bit 계산. OrderItem별 quantity는 기존 integer 범위 유지
 - Return flow는 전체 SellerOrder delivery 이후라는 기존 계약 유지
-- Write-off, reinspection, return window, 분실, 파손, 재배송, multi-location fulfillment는 미정 또는 제외
+- Write-off, reinspection, return window, 분실, 파손, 재배송, multi-location fulfillment는 결정 전 또는 제외
 - API의 `sellerId`는 소유권 확인용 요청값일 뿐 인증, 인가, Tenant 격리와 무관
 - PostgreSQL 테스트는 local correctness 검증
 - 외부 사용자 수, 처리용량, production SLO 미보장

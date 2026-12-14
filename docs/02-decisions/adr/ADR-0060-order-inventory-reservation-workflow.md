@@ -71,7 +71,7 @@
    - Mailpit: 이 workflow의 업무 의존성과 무관
 7. 메시지 broker, Saga framework 미도입
    - 현 단일 coordinator의 durable state table, bounded worker로 commit 후 응답 유실, 부분 실패, 재시작 증명
-   - broker 비교 시점: 독립 소비자 fan-out, event replay, 처리량 측정 요구 발생
+   - broker 비교 시점: 독립 consumer fan-out, event replay, 처리량 측정 요구 발생
    - 원 계획 6단계 질문: "동기 호출의 지연, 장애 전파를 비동기로 개선할 필요성"
    - EXP-053 분해 측정: 원격 location을 즉시 응답 stub으로 교체해도 처리율 동일 포화
    - 지배 비용: order당 약 7.8개 개별 DB transaction
@@ -79,7 +79,7 @@
    - broker 도입 시 같은 쓰기의 consumer 쪽 이동에 그침
    - 복구 경로: 예약 workflow, checkout 확정, 환불 재입고, payment recovery
    - 복구 방식: DB 상태 bounded batch polling, 재시작·중복 처리 내성
-   - broker 재비교 조건: 소비자별 독립 수신 요구(배송, 알림, 정산 분리), polling 비용 측정 확인
+   - broker 재비교 조건: consumer별 독립 수신 요구(배송, 알림, 정산 분리), polling 비용 측정 확인
 8. Buyer cart checkout: feature flag on 시에만 workflow 연결
    - flag off 기본 경로: 기존 `InventoryService.reserveAll`을 checkout transaction 안에서 호출
    - flag on checkout transaction 단일 commit 항목
@@ -159,7 +159,7 @@
 | 예약 성공 즉시 완료 처리 | 경로, 상태 수 감소 | 응답 지연 중 TTL 종료 reservation 완료 오인 위험, expiry 저장, 최종 TTL 검사 선택 |
 | checkout transaction 내 `submit` 원격 예약 | 호출 경로 단일 | DB connection, cart lock 점유, rollback 시 고아 예약, 호출 commit 뒤 |
 | 취소도 `COMPENSATING`/`FAILED` 표현 | 상태 수 감소 | 요청 취소, 시스템 실패 구분 불가, 재시도 중 보상 경로 혼입, `CANCEL_PENDING`/`CANCELLED` 분리 |
-| 매입 후 원격 claim, 실패 시 환불 | 기존 local 흐름과 동일 순서 | 만료 재고 실청구, 환불 실패 신규 경로, AUTHORIZE 승인/매입 분리 활용 |
+| 매입 후 원격 claim, 실패 시 환불 | 기존 local 흐름과 동일 순서 | 만료 재고 실 capture, 환불 실패 신규 경로, AUTHORIZE 승인/매입 분리 활용 |
 | 환불 transaction 내 원격 restock | 환불 상태, 재고 동시 정합으로 오인 | 원격 지연 중 DB transaction 점유, rollback 시 재고만 증가, 호출은 commit 뒤 |
 
 ## 실패 시나리오와 검증 결과
