@@ -10,11 +10,11 @@
 > PayPal Sandbox API 사용. 자격 증명은 Git 제외 대상인 `.env.local`에만 보관
 > Spring 애플리케이션은 `.env.local`을 자동으로 읽지 않으므로 실행 shell에서 export
 
-### 핵심 구조
+## 실행 구조
 
 ![ATLAS 핵심 구조](docs/images/architecture.png)
 
-### 선택 구성
+## 선택 구성 그림
 
 ![ATLAS 선택 구성](docs/images/architecture-optional.png)
 
