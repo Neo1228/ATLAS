@@ -115,7 +115,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
   - 0은 무한이므로 미사용
 - 기본(`ATLAS_ACCOUNT_NOTIFICATION_OUTBOX_ENABLED=true`, 설정하지 않아도 켜짐)
   - 기록: 요청 transaction이 `account_notification_outbox`(V9)에 (계정, 목적) 행만 기록. 토큰, 토큰 해시, 수신 주소는 outbox에 부재
-  - 전송: 전용 scheduler 스레드(`atlas-account-notification-`)의 worker가 1초마다 행 하나를 청구하고 토큰을 발급해 전송
+  - 전송: 전용 scheduler 스레드(`atlas-account-notification-`)의 worker가 1초마다 행 하나를 claim하고 토큰을 발급해 전송
   - 합산: 같은 목적의 재요청은 대기 행 하나로
   - 결과: 커밋 직후 종료와 SMTP 오류 30초에서 잃은 메일 0통(EXP-113 C1 0/60, C3 60/60 전달)
   - 비용: 전달 지연(정상 p95 약 2.4초), SMTP 수신 뒤 완료 기록 전 종료 시 같은 사용자에게 중복 1통(앞 메일 토큰 무효)

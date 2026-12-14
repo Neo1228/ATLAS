@@ -194,7 +194,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 - Docker `postgres:18.6`(CPU 3, `shared_buffers=1GB`, `max_wal_size=8GB`), 저장소의 실제 Flyway V1 스키마 위에 SQL `generate_series` 결정적 적재, FK·trigger는 적재 세션에서만 `session_replication_role=replica`
 - 행 수: `payment_attempt` 1,000,000, `order_item` 1,000,000, `settlement_journal` 1,000,000, `settlement_entry` 2,000,000, `settlement_seller_allocation` 1,000,000, `admission_ticket` 1,000,000, `buyer_checkout` 700,000, `purchase_order` 300,000, `product` 100,000, `payment_recovery_job` 200,000, `payment_refund_operation` 100,000, `order_refund_request` 100,000, `order_refund_request_item` 150,000, `settlement_payout` 50,000, `settlement_payout_dispatch_outbox` 50,000, `order_return` 50,000, `user_account` 100,000
-- DB 크기 2,811 MB, 템플릿 DB로 보관해 런마다 같은 데이터로 되돌림
+- DB 크기 2,811 MB, 템플릿 DB로 보관해 런마다 같은 데이터로 rollback
 - V16 이후에 `payment_provider_adjustment` 100,000행 적재(표가 V16에서 생김)
 
 ### 부하

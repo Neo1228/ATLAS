@@ -102,7 +102,7 @@
 
 첫 탐침 실행(n=3, 자연 부하) 관찰 2건
 
-- Lettuce `CommandListener` 측정 Redis 명령 지연 1~3ms, 200ms 대비 충분히 낮은 수준
+- Lettuce `CommandListener` 측정 Redis 명령 지연 1~3ms, 200ms 대비 낮은 수준
 - 클래스 첫 실행 테스트가 이 `release...` 테스트, 그 첫 `admit()` 전체(연결 포함) 약 170~300ms
 - 위 관찰로 아래 가설 추가, 두 가설의 팔은 이 절 작성 시점 실행 전, 결과 2·3에서 측정
 

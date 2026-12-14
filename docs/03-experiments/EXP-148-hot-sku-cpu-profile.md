@@ -202,7 +202,7 @@ D-218의 generator CPU 한계 귀속은 철회 상태
 - 기준선은 k6 1대(1 CPU)로 2,000/s 사용. k6 CPU 최대 65~83%, 앱 CPU 최대 215~232%, dropped 2.42~2.61%, fail_open 0건
 - generator를 2대로 나누고 각 2 CPU를 준 팔은 k6 CPU 최대 95%(2 CPU 한도)로 여유 확보. 대신 앱 CPU가 294%까지 오르고 fail_open 857건이 발생해 dropped 5.10%, p99 2,865ms로 악화
 - 같은 2-generator 구성의 1,800/s 팔도 앱 CPU 299%, fail_open 279건, dropped 7.57%, p99 3,276ms. 도착률을 낮춰도 앱 CPU 포화와 breaker 동시 발생
-- 따라서 기준선 dropped 2.4%는 서버 자원 하나의 평형값 미해당. generator가 1 CPU 한도에 가까워 서버를 충분히 밀지 못한 값이고, generator 여유를 주면 앱 CPU 포화와 gate breaker 선노출
+- 따라서 기준선 dropped 2.4%는 서버 자원 하나의 평형값 미해당. generator가 1 CPU 한도에 가까워 서버를 밀지 못한 값이고, generator 여유를 주면 앱 CPU 포화와 gate breaker 선노출
 - 3대 팔의 dropped 51.93%는 k6 CPU 최대 104%로 generator 포화라 앱 용량 근거 미사용
 
 | 팔 | 앱 | generator | k6 CPU 한도 | 완료/s | dropped | dropped 비율 | p95 ms | p99 ms | 앱 CPU 최대 | fail_open | breaker_open | timeout |
@@ -279,7 +279,7 @@ D-218의 generator CPU 한계 귀속은 철회 상태
 - 2대·3대 팔은 확장 효과를 판정할 근거 부족 — 2대는 k6 CPU 최대 96%로 generator 여유가 작고, 3대는 k6 104%로 포화
 - 2대 1,800/s clean window은 427/s, dropped 72.81%, p95 21,594ms로 확장 전보다 악화. 다만 gate fail_open 7,070이 원인이므로 순수 확장 효과와 분리 미해당
 - 따라서 이 실험은 수평 확장의 이득 유무 미확정. 2026-12-04 clean 2대 재측정은 아래 clean 절에 별도 기록했고, 같은 fail_open 증폭으로 이득 0건
-- 확장을 다시 측정하려면 generator를 분산하거나 k6 CPU를 충분히 올린 뒤, fail_open 0을 확인한 팔에서 비교 대상
+- 확장을 다시 측정하려면 generator를 분산하거나 k6 CPU를 올린 뒤, fail_open 0을 확인한 팔에서 비교 대상
 
 ## clean 재측정 (2026-12-04)
 
