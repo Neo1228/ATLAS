@@ -216,6 +216,33 @@ groups:
           summary: "LLM failover route is above 0.2 calls per second for 5 minutes"
           description: "The primary provider is failing often enough to keep the fallback busy. Check the provider failure rate and circuit state."
 
+  - name: event-boundary-health
+    interval: 15s
+    rules:
+      # ADR-0179 K2 trigger: 가장 오래된 감사 PENDING 이벤트가 300초를 넘어 10분 지속되면
+      # notification+audit outbox의 별도 경계 재검토 조건을 확인한다.
+      - alert: AtlasAuditRelayBacklogOld
+        expr: max(atlas_domain_audit_relay_oldest_lag_seconds) > 300
+        for: 10m
+        keep_firing_for: 5m
+        labels:
+          severity: page
+          service: Atlas-application
+        annotations:
+          summary: "Domain audit relay backlog is older than 5 minutes"
+          description: "The oldest unread domain_audit_event behind the relay cursor is {{ $value | humanizeDuration }} old. Check Kafka relay failures, lease contention, or an old transaction holding the xmin horizon. See ADR-0179 K2 and the event health panel."
+
+      - alert: AtlasEventInboxExpiredLease
+        expr: max(atlas_event_inbox_expired_leases) > 0
+        for: 5m
+        keep_firing_for: 5m
+        labels:
+          severity: warning
+          service: Atlas-application
+        annotations:
+          summary: "Event inbox has claims with expired leases"
+          description: "At least one event_inbox row is CLAIMED with an expired lease for 5 minutes. A consumer may be stuck or repeatedly crashing before completing or releasing the event. Check the consumer log, Kafka lag, and the event inbox panel."
+
   - name: load-shedding
     interval: 15s
     rules:

@@ -6,6 +6,8 @@ import com.atlas.account.model.AccountActionTokenPurpose;
 import com.atlas.account.repository.AccountNotificationRepository;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountEmailSender;
+import com.atlas.application.repository.DomainAuditEventRepository;
+import com.atlas.application.repository.EventInboxRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -93,6 +95,8 @@ class NotificationEventKafkaIntegrationTest {
     @Autowired private RecordingEmailSender emails;
     @Autowired private MeterRegistry meters;
     @Autowired @Qualifier("notificationEventKafkaTemplate") private KafkaTemplate<String, String> kafka;
+    @Autowired private EventInboxRepository inbox;
+    @Autowired private DomainAuditEventRepository auditEvents;
 
     @Test
     void outboxRowReachesTheConsumerOnceAndRedeliveryOfTheSameEventSendsNoSecondMail() throws Exception {
@@ -176,6 +180,54 @@ class NotificationEventKafkaIntegrationTest {
                 Integer.class)).isEqualTo(25);
         assertThat(recordsOf(AUDIT_TOPIC, null)).as("relay는 같은 행을 두 번 내보내지 않는다")
                 .filteredOn(value -> value.contains("\"actor\":\"tester\"")).hasSize(25 + 1);
+    }
+
+    @Test
+    void inboxBacklogAndAuditRelayQueriesExposeOperationalState() {
+        String consumer = "backlog-" + UUID.randomUUID();
+        String eventPrefix = "event-" + UUID.randomUUID();
+        String group = "backlog-group-" + UUID.randomUUID();
+        long claimedBefore = inbox.claimedCount();
+        long doneBefore = inbox.doneCount();
+        long expiredBefore = inbox.expiredLeaseCount(Duration.ofSeconds(30));
+        long auditBefore = auditEvents.lagEvents(group);
+        try {
+            jdbc.update("""
+                    INSERT INTO event_inbox(consumer, event_id, status, claimed_by, claimed_at)
+                    VALUES (?, ?, 'CLAIMED', ?, now() - interval '2 minutes')
+                    """, consumer, eventPrefix + "-expired", UUID.randomUUID());
+            jdbc.update("""
+                    INSERT INTO event_inbox(consumer, event_id, status, claimed_by, claimed_at)
+                    VALUES (?, ?, 'CLAIMED', ?, now())
+                    """, consumer, eventPrefix + "-active", UUID.randomUUID());
+            jdbc.update("""
+                    INSERT INTO event_inbox(consumer, event_id, status, outcome, claimed_by, claimed_at, done_at)
+                    VALUES (?, ?, 'DONE', 'recorded', ?, now() - interval '3 minutes', now() - interval '2 minutes')
+                    """, consumer, eventPrefix + "-done", UUID.randomUUID());
+            jdbc.update("""
+                    INSERT INTO domain_audit_event(occurred_at, source_table, source_id, event_type, aggregate_type,
+                                                   aggregate_id, actor, payload)
+                    VALUES (now() - interval '5 minutes', 'test', ?, 'TEST_BACKLOG', 'test', 'backlog', 'backlog-tester',
+                            '{}'::jsonb)
+                    """, eventPrefix);
+
+            assertThat(inbox.claimedCount()).isEqualTo(claimedBefore + 2);
+            assertThat(inbox.doneCount()).isEqualTo(doneBefore + 1);
+            assertThat(inbox.expiredLeaseCount(Duration.ofSeconds(30))).isEqualTo(expiredBefore + 1);
+            assertThat(inbox.oldestClaimedAgeSeconds()).isGreaterThanOrEqualTo(119);
+            assertThat(inbox.oldestDoneAgeSeconds()).isGreaterThanOrEqualTo(119);
+            assertThat(auditEvents.lagEvents(group)).isGreaterThanOrEqualTo(auditBefore + 1);
+            assertThat(auditEvents.oldestLagSeconds(group)).isGreaterThanOrEqualTo(299);
+            assertThat(auditEvents.stalledSeconds()).isGreaterThanOrEqualTo(0);
+            assertThat(meters.find("atlas.event.inbox.claimed").gauge()).isNotNull();
+            assertThat(meters.find("atlas.event.inbox.expired_leases").gauge()).isNotNull();
+            assertThat(meters.find("atlas.event.inbox.oldest_claimed_age_seconds").gauge()).isNotNull();
+            assertThat(meters.find("atlas.domain.audit.relay.lag_events").gauge()).isNotNull();
+            assertThat(meters.find("atlas.domain.audit.relay.oldest_lag_seconds").gauge()).isNotNull();
+            assertThat(meters.find("atlas.domain.audit.relay.stalled_seconds").gauge()).isNotNull();
+        } finally {
+            jdbc.update("DELETE FROM event_inbox WHERE consumer = ?", consumer);
+        }
     }
 
     private Account newAccount() {

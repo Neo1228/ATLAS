@@ -5,6 +5,7 @@ import com.atlas.account.service.AccountNotificationService;
 import com.atlas.application.persistence.projection.DomainAuditEventRow;
 import com.atlas.application.repository.DomainAuditEventRepository;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -67,6 +68,17 @@ public class NotificationEventRelayScheduler {
         this.meters = meters;
         this.batchSize = batchSize;
         this.auditLease = auditLease;
+        Gauge.builder("atlas.domain.audit.relay.lag_events", auditEvents,
+                        repository -> repository.lagEvents(AUDIT_GROUP))
+                .description("감사 relay cursor 뒤에 남은 이벤트 수").register(meters);
+        Gauge.builder("atlas.domain.audit.relay.oldest_lag_seconds", auditEvents,
+                        repository -> repository.oldestLagSeconds(AUDIT_GROUP))
+                .baseUnit("seconds").description("감사 relay backlog 중 가장 오래된 이벤트의 나이").register(meters);
+        Gauge.builder("atlas.domain.audit.relay.stalled_seconds", auditEvents,
+                        DomainAuditEventRepository::stalledSeconds)
+                .baseUnit("seconds")
+                .description("커밋됐지만 오래 열린 transaction의 xmin horizon 때문에 읽지 못하는 감사 이벤트 나이")
+                .register(meters);
     }
 
     @Scheduled(fixedDelayString = "${atlas.notification.relay.poll-interval:PT0.1S}",

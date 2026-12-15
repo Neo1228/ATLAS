@@ -325,3 +325,43 @@ tests:
             exp_annotations:
               summary: "Refund cap DB guard rejected a request"
               description: "The V40 trigger refused a refund that the application check had accepted. Money did not move, but an application lock or the refund total definition is broken. Find the attempt id in the ERROR log (payment_refund_exceeds_capture) and run the PAYMENT_REFUND_EXCEEDS_CAPTURE ledger audit (ADR-0162)."
+
+  - name: domain audit relay backlog alert fires after 10 minutes above 300s and resolves
+    interval: 1m
+    input_series:
+      - series: 'atlas_domain_audit_relay_oldest_lag_seconds{instance="application:8081",job="Atlas-application"}'
+        values: '400x25 0x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AtlasAuditRelayBacklogOld
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasAuditRelayBacklogOld
+              severity: page
+              service: Atlas-application
+            exp_annotations:
+              summary: "Domain audit relay backlog is older than 5 minutes"
+              description: "The oldest unread domain_audit_event behind the relay cursor is 6m 40s old. Check Kafka relay failures, lease contention, or an old transaction holding the xmin horizon. See ADR-0179 K2 and the event health panel."
+      - eval_time: 36m
+        alertname: AtlasAuditRelayBacklogOld
+        exp_alerts: []
+
+  - name: expired event inbox lease alert fires after 5 minutes and resolves
+    interval: 1m
+    input_series:
+      - series: 'atlas_event_inbox_expired_leases{instance="application:8081",job="Atlas-application"}'
+        values: '1x20 0x10'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: AtlasEventInboxExpiredLease
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasEventInboxExpiredLease
+              severity: warning
+              service: Atlas-application
+            exp_annotations:
+              summary: "Event inbox has claims with expired leases"
+              description: "At least one event_inbox row is CLAIMED with an expired lease for 5 minutes. A consumer may be stuck or repeatedly crashing before completing or releasing the event. Check the consumer log, Kafka lag, and the event inbox panel."
+      - eval_time: 30m
+        alertname: AtlasEventInboxExpiredLease
+        exp_alerts: []
