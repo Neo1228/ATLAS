@@ -41,6 +41,7 @@
 - 전환하지 않은 특수 4개 클래스: custom collation database clone, `pg_stat_statements` preload, role SQL 복사와 Flyway owner 분리, Toxiproxy network alias 적용 대상
 - `FlywayConcurrentMigrationIntegrationTest`: `createEmpty()` database에서 59개 migration을 직접 실행하고 통과
 - `SettlementEntryEventIntegrationTest`: 수정 전 main과 공유 컨테이너 모두 같은 millisecond UUIDv7 경계에서 `expected 3L but was 0L` 재현, 고정 `Clock` 뒤 통과
+- CI static job에서 `AdServingServiceImplTest`의 25ms 내부 deadline이 첫 Mockito·transaction 초기화 지연으로 실패; 입찰 단위 시험 helper deadline을 1초로 고정
 - `checkstyleTest`, `compileTestJava`, import 정리 후 표본 실행 통과
 
 ## GUI 캡처
