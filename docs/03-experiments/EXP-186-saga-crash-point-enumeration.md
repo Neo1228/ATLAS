@@ -239,7 +239,7 @@
 
 - 사전 등록 커밋 `a7a0e1ec`(2026-12-10) 이후 측정. 예측 수정 0건, 불일치는 `예측과 다름`으로 기록
 - 환경: macOS arm64, JDK 25, Testcontainers `postgres:18.6`, 측정 잠금 보유 구간(시작 load1 호스트 2.75, VM 1.15, aiops 컨테이너 0), 호스트 load1 3.97~4.75
-- 실행 명령: `ATLAS_CRASH_SEED=20261210 ./gradlew :atlas-application:test --tests 'com.atlas.crash.SagaCrash*IntegrationTest'`(약 3분 45초)
+- 실행 명령: `ATLAS_CRASH_SEED=20261210 ./gradlew :Atlas-application:test --tests 'com.atlas.crash.SagaCrash*IntegrationTest'`(약 3분 45초)
 
 ### 경계 수 (골든 실행에서 기계적으로 계수)
 

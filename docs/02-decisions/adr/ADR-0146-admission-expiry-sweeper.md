@@ -42,8 +42,8 @@
 
 ## 검증
 
-- `./gradlew :atlas-admission:test`
-- `./gradlew :atlas-admission:checkstyleMain :atlas-admission:checkstyleTest`
+- `./gradlew :Atlas-admission:test`
+- `./gradlew :Atlas-admission:checkstyleMain :Atlas-admission:checkstyleTest`
 - `AdmissionServiceTest`: join, promotion, slot, expiry
 - `AdmissionExpirySweepPolicyTest`: batch/time budget
 - 한계: 성능 측정 아님, 구조 분리

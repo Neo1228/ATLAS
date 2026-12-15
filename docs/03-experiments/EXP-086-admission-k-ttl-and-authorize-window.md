@@ -911,8 +911,8 @@ REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 
 - 구성: 실제 `AdmissionService`·`OrderService`(재고 예약/결제 제출), PostgreSQL 18.6(Testcontainers, 라벨 `atlasexp=c2`)
   - 시간만 가상 시계, 같은 시드 = 같은 (K, TTL) 난수열, 칸끼리 짝 비교
-- 실행: `run.sh`가 하네스를 `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사
-  - Gradle: `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionKTtlSweepExperiment'`
+- 실행: `run.sh`가 하네스를 `Atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사
+  - Gradle: `./gradlew --no-daemon --no-build-cache :Atlas-application:cleanTest :Atlas-application:test --tests 'com.atlas.experiment.AdmissionKTtlSweepExperiment'`
   - 종료: 복사본 삭제, 일반 `check` 제외, 출력 칸당 JSON 1줄(jsonl)
 - 환경 변수 기본: `SWEEP_KS`, `SWEEP_TTLS`, `SWEEP_SEEDS`
 - 환경 변수 기본: `SWEEP_BUYERS`, `SWEEP_STOCK`

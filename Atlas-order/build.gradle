@@ -1,0 +1,23 @@
+plugins {
+    // 반품 권고 라벨 60건(EXP-121)과 평가 집계를 order 시험과 AI 모듈의 실제 모델 하네스가 함께 쓴다.
+    id 'java-test-fixtures'
+}
+
+configurations {
+    // fixtures가 읽는 운영 클래스(ReturnRecommendationRules 등)의 Spring 애너테이션을 컴파일러가 풀 수 있게 운영과 같은
+    // 라이브러리를 컴파일에만 보인다. 실행 경로로 퍼지지 않는다.
+    testFixturesCompileOnly.extendsFrom implementation
+}
+
+dependencies {
+    implementation project(':Atlas-admission')
+    implementation project(':Atlas-inventory')
+    implementation project(':Atlas-payment')
+    implementation project(':Atlas-catalog')
+    implementation project(':Atlas-settlement')
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    compileOnly "org.projectlombok:lombok:${rootProject.ext.lombokVersion}"
+    annotationProcessor "org.projectlombok:lombok:${rootProject.ext.lombokVersion}"
+}

@@ -27,11 +27,11 @@
 
 ## 검증
 
-- [`SchedulingConcurrencyTest`](../../../atlas-application/src/test/java/com/atlas/application/config/SchedulingConcurrencyTest.java): 설정 pool 3과 테스트용 pool 1/3 latch 실행 비교
+- [`SchedulingConcurrencyTest`](../../../Atlas-application/src/test/java/com/atlas/application/config/SchedulingConcurrencyTest.java): 설정 pool 3과 테스트용 pool 1/3 latch 실행 비교
 - 동시 실행·대기 동작만 검증, 처리량 benchmark 미해당
 - 500 ms: 동기화 대기 구간, SLO 미해당
-- 구현: [SchedulingConfiguration](../../../atlas-application/src/main/java/com/atlas/application/config/SchedulingConfiguration.java), [AdmissionServiceImpl](../../../atlas-admission/src/main/java/com/atlas/admission/service/impl/AdmissionServiceImpl.java)
-- 테스트: [SchedulingConfigurationTest](../../../atlas-application/src/test/java/com/atlas/application/config/SchedulingConfigurationTest.java)
+- 구현: [SchedulingConfiguration](../../../Atlas-application/src/main/java/com/atlas/application/config/SchedulingConfiguration.java), [AdmissionServiceImpl](../../../Atlas-admission/src/main/java/com/atlas/admission/service/impl/AdmissionServiceImpl.java)
+- 테스트: [SchedulingConfigurationTest](../../../Atlas-application/src/test/java/com/atlas/application/config/SchedulingConfigurationTest.java)
 
 ## 결과와 한계
 

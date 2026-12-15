@@ -7,7 +7,7 @@
 # converge, audits the three databases (audit_invariants.py) and removes the project.
 # The audit counts only this run's rows. See docs/03-experiments/EXP-085-fault-injection-repeated.md.
 #
-# Usage (build the jars once: ./gradlew :atlas-application:bootJar :atlas-inventory-location:bootJar):
+# Usage (build the jars once: ./gradlew :Atlas-application:bootJar :Atlas-inventory-location:bootJar):
 #   load-tests/fault-injection/run-fault-injection.sh
 #   FAULTS="none order-db-kill" RUNS=5 load-tests/fault-injection/run-fault-injection.sh
 #
@@ -99,11 +99,11 @@ syn_reset="${SYN_RESET:-0}"
 timestamp="$(date +%Y%m%d-%H%M%S)"
 out="${OUT:-$repo_root/.local/fault-injection/$timestamp}"
 
-APP_JAR="${APP_JAR:-$repo_root/atlas-application/build/libs/atlas-application.jar}"
-LOCATION_JAR="${LOCATION_JAR:-$repo_root/atlas-inventory-location/build/libs/atlas-inventory-location.jar}"
+APP_JAR="${APP_JAR:-$repo_root/Atlas-application/build/libs/Atlas-application.jar}"
+LOCATION_JAR="${LOCATION_JAR:-$repo_root/Atlas-inventory-location/build/libs/Atlas-inventory-location.jar}"
 for jar in "$APP_JAR" "$LOCATION_JAR"; do
   [[ -f "$jar" ]] || {
-    echo "missing $jar; run ./gradlew :atlas-application:bootJar :atlas-inventory-location:bootJar" >&2
+    echo "missing $jar; run ./gradlew :Atlas-application:bootJar :Atlas-inventory-location:bootJar" >&2
     exit 2
   }
 done

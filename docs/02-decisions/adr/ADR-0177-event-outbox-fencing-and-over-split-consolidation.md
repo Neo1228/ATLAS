@@ -13,7 +13,7 @@
 - 정산 entry 이벤트 소비자는 필수 숫자 필드가 없거나 문자열이어도 `asLong()` 기본값 0으로 조용히 처리했다.
 - 정산 audit cursor는 늦게 도착한 이전 window가 더 큰 cursor를 뒤로 옮길 수 있었다.
 - 도메인에 같은 경로·같은 service를 쓰는 controller가 쪼개져 있었고, 위치 예약 item DTO와 cart snapshot·금액 변환·payout 운영자 감사 기록이 중복됐다.
-- `atlas-ad`, `atlas-ai`, `atlas-inventory-location`은 각각 별도 테이블/런타임/LLM 경계로 분리 근거가 있어 모듈 병합 대상이 아니다.
+- `Atlas-ad`, `Atlas-ai`, `Atlas-inventory-location`은 각각 별도 테이블/런타임/LLM 경계로 분리 근거가 있어 모듈 병합 대상이 아니다.
 
 ## 결정
 
@@ -35,7 +35,7 @@
    - `cartMatchesOrderItemSnapshot`을 `CartCheckoutServiceImpl` static method로 합치고 `CheckoutFinalizationServiceImpl` 중복을 제거한다.
    - `minorUnits`를 `ProviderAdjustmentRecorder` 한 곳에 두고 `PayPalPullReconciliationServiceImpl` 중복을 제거한다.
    - payout 운영자 감사 기록 중복을 `PayoutOperatorActionStore.recordOrConflict` 한 곳으로 합친다.
-   - `atlas-ad`, `atlas-ai`, `atlas-inventory-location` 모듈은 분리 유지한다.
+   - `Atlas-ad`, `Atlas-ai`, `Atlas-inventory-location` 모듈은 분리 유지한다.
 
 ## 대안과 trade-off
 
@@ -49,7 +49,7 @@
 - 이벤트 publisher 공통 전송 규칙 1곳, 중복 loop 제거
 - inbox 경합·webhook lease fencing·정산 cursor 역행·느슨한 숫자 파싱으로 인한 조용한 오류 가능성 감소
 - controller 5개·DTO 1개·중복 로직 3곳 제거, 모듈 경계는 유지
-- `atlas-application` V61 migration 추가
+- `Atlas-application` V61 migration 추가
 
 ## 검증
 
@@ -60,4 +60,4 @@
 
 - 정산 projection consumer의 poison event 운영자 quarantine/DLQ 재생 경로는 별도 작업이다.
 - product change relay의 DB transaction 밖 publish 전환(lease token 도입)은 후속 migration·EXP-091 재검증이 필요하다.
-- 모듈 분리(`atlas-inventory-location` 등)는 측정·deploy 예제가 의존하므로 유지한다.
+- 모듈 분리(`Atlas-inventory-location` 등)는 측정·deploy 예제가 의존하므로 유지한다.

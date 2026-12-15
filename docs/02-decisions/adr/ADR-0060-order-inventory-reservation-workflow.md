@@ -39,7 +39,7 @@
 
 ## 결정
 
-1. `atlas-order`의 주문별 workflow, location별 명령, SKU allocation을 같은 PostgreSQL에 기록
+1. `Atlas-order`의 주문별 workflow, location별 명령, SKU allocation을 같은 PostgreSQL에 기록
    - workflow, location 명령: remote HTTP 호출보다 앞선 단일 transaction 생성
    - V62: intent, 상태, lease 저장
    - V63: 원격 reservation의 `remote_expires_at` 저장
@@ -109,11 +109,11 @@
      - 단일 location 부재 시 `split-allocation-enabled`에서만 SKU 수량 분할(기본 비활성)
      - 분할 주문: `fulfillmentLocationId` 공백, location별 내역 workflow 기록
 9. 이름, package: 모듈 소유와 기존 계층 준수
-   - `atlas-application`: `HttpLocationClient`, 내부 HTTP, 보안 adapter 소유
-   - `atlas-order`: `LocationClient`, coordinator, workflow repository 소유
+   - `Atlas-application`: `HttpLocationClient`, 내부 HTTP, 보안 adapter 소유
+   - `Atlas-order`: `LocationClient`, coordinator, workflow repository 소유
    - `LocationClientException`: 기존 `OrderException`과 같은 `com.atlas.order.exception` 배치
    - `CheckoutFinalizationService`: coordinator와 같은 `com.atlas.order.service` 배치
-   - `atlas-inventory-location`: `com.atlas.inventorylocation` 아래 `controller/service/dto/repository/exception/security` package
+   - `Atlas-inventory-location`: `com.atlas.inventorylocation` 아래 `controller/service/dto/repository/exception/security` package
    - `InventoryLocationLayerBoundaryTest`: 의존 방향 검증
    - 모듈 횡단 범용 service 계층 미추가
 10. 취소: 실패 보상과 다른 상태로 기록
@@ -265,7 +265,7 @@ main 18커밋(#421~#443) 통합 뒤 읽기 전용 감사 3건, 통합 테스트�
   - `LocationReservationServiceIntegrationTest.secondLocationStockFailureCompensatesEarlierReservation`: B 재고 실패 시 A 예약 cancel 보상
   - `LocationReservationServiceIntegrationTest.cancelReleasesEveryReservedLocationAndRepeatedCancelIsNoOp`: A/B 예약 모두 release, 반복 cancel no-op
   - `SplitAllocationCheckoutIntegrationTest.splitOrderShipsPerLocationWithinEachAllocation`: W1 반품 refund/restock, W2 재고 0 유지
-  - 실행: `TESTCONTAINERS_RYUK_DISABLED=true ./gradlew :atlas-application:test --tests com.atlas.order.LocationReservationServiceIntegrationTest --tests com.atlas.order.SplitAllocationCheckoutIntegrationTest`
+  - 실행: `TESTCONTAINERS_RYUK_DISABLED=true ./gradlew :Atlas-application:test --tests com.atlas.order.LocationReservationServiceIntegrationTest --tests com.atlas.order.SplitAllocationCheckoutIntegrationTest`
   - 결과: 통과(2026-12-08)
 - 남은 미구현: 독립 결제 시스템(5단계)
 - 범위 한계: PayPal unknown-result 복구, claim-before-capture 테스트 보유

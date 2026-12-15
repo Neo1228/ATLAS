@@ -18,7 +18,7 @@
 
 - Testcontainers PostgreSQL 18.6에서 진행 중 transaction 백엔드 PID를 **별도 커넥션**에서 `pg_terminate_backend(pid)`로 종료
 - 무작위 타이밍이 아니라 INSERT 직후 같은 transaction 안 종료 요청 방식의 **경계 지정**
-- 테스트: `atlas-application/src/test/java/com/atlas/settlement/SettlementDbFailureAtomicityIntegrationTest.java`
+- 테스트: `Atlas-application/src/test/java/com/atlas/settlement/SettlementDbFailureAtomicityIntegrationTest.java`
 
 ## 결과
 

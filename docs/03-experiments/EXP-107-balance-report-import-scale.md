@@ -48,7 +48,7 @@
 - 실패 주입: 행 번호 500 예외 `BEFORE INSERT` 트리거, 2,000행 보고서 업로드
 - 저장소: Spring 컨텍스트(`@EnableTransactionManagement`, `DataSourceTransactionManager`) 획득, 프록시 적용 상태
 - 호스트: Apple Silicon Mac, Colima VM. 다른 에이전트 실험 컨테이너와 같은 머신, load average 9~30 변동
-- 실행: `./gradlew :atlas-application:test --tests <임시 클래스>`
+- 실행: `./gradlew :Atlas-application:test --tests <임시 클래스>`
 - 9,999행 값 5개: 서로 다른 gradle 실행(컨테이너와 JVM 새로)에서 획득
 
 ## 결과
@@ -108,7 +108,7 @@
 
 ## 삭제한 파일의 내용
 
-- 임시 측정 클래스 `BalanceReportImportScaleExperiment`(약 130줄)를 `atlas-application/src/test/java/com/atlas/experiment/`에 복사, 1회 실행 후 삭제(PR 미포함). 로컬 사본은 작성자의 `~/atlas-local-experiment-drivers/`
+- 임시 측정 클래스 `BalanceReportImportScaleExperiment`(약 130줄)를 `Atlas-application/src/test/java/com/atlas/experiment/`에 복사, 1회 실행 후 삭제(PR 미포함). 로컬 사본은 작성자의 `~/atlas-local-experiment-drivers/`
 - 동작: Testcontainers PostgreSQL 18.6 위에 `BaselineSchema` 적용
 - 크기별 합성 CSV로 `reconcile`을 두 번 호출, 시간, 저장 행 수, 힙 차 기록
 - 실패 주입: `fail_row_500` 트리거 함수를 만들고 Spring 컨텍스트의 프록시 저장소로 2,000행 보고서 업로드, 실행 수와 행 수 변화 집계

@@ -25,11 +25,11 @@
 - 대상: 문서가 추가 전용, 불변, 감사 행이라 쓰는 테이블 전부
   - 문서: 요구사항, ADR, 결정 로그, 운영 가이드
 - 선별: `docs/`에서 `append-only|추가 전용|immutable|감사 행` 검색, 테이블 대응
-- `atlas-inventory-location`(독립 실행 모듈) 마이그레이션 4개: 그런 서술·트리거 0
-- 사용처 집계 범위: 운영 코드(`atlas-*/src/main/**`, 마이그레이션 제외)
+- `Atlas-inventory-location`(독립 실행 모듈) 마이그레이션 4개: 그런 서술·트리거 0
+- 사용처 집계 범위: 운영 코드(`Atlas-*/src/main/**`, 마이그레이션 제외)
 - JPA 엔터티: 0개(`@Entity|@Table(` 0건) → SQL 문자열이 유일한 쓰기 경로
 - 여러 줄 문자열 포함: 파일 전체 정규식 `\b(UPDATE|DELETE\s+FROM|TRUNCATE(\s+TABLE)?)\s+(ONLY\s+)?<테이블>\b`
-- 교차 확인: 한 줄 검색 `git grep -hPi '<같은 정규식>' -- 'atlas-*/src/main/**' ':!**/db/migration/**' | wc -l`
+- 교차 확인: 한 줄 검색 `git grep -hPi '<같은 정규식>' -- 'Atlas-*/src/main/**' ':!**/db/migration/**' | wc -l`
   - 16개 테이블 모두 같은 수
 - upsert(`INSERT ... ON CONFLICT ... DO UPDATE`): 운영 코드 13줄, 모두 대상 밖 테이블(`order_inventory_event_cursor`, `seller_payout_profile` 등)
 - CASCADE 외래 키: 대상 테이블을 부모로 두는 `ON DELETE|UPDATE CASCADE|SET NULL` 0개
@@ -249,7 +249,7 @@ run별 값(두 번째 시도, 같은 라운드의 두 암)
 - 코드·마이그레이션: 이 PR의 마지막 커밋과 동일, 이후 커밋은 문서뿐
 - 결과: `BUILD SUCCESSFUL in 8m 50s`
 - 시험: 결과 XML 203개, 시험 1,189개, 실패 0
-- `:atlas-application:test`: 실제 실행
+- `:Atlas-application:test`: 실제 실행
 - 다른 모듈 `test`: 입력 불변으로 빌드 캐시(`FROM-CACHE`)
 
 ## 가설 판정 요약

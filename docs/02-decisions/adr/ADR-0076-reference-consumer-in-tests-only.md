@@ -19,7 +19,7 @@
 
 - 범위: 테스트 한정 참조 consumer
 - 운영 consumer: 미생성
-- 구현: `ReservationEventReferenceConsumer`(`atlas-application` 테스트 소스, 신규 의존성 0건)
+- 구현: `ReservationEventReferenceConsumer`(`Atlas-application` 테스트 소스, 신규 의존성 0건)
   - 적용 단위: `(workflowId, aggregateVersion)`당 1회
   - 적용 표시와 부수 효과: 단일 트랜잭션
   - offset commit: 적용 후 별도 수행(at-least-once)

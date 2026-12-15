@@ -27,7 +27,7 @@ cleanup() {
   "$ROOT/.omp/scripts/measure-lock.sh" release "$TAG" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-mkdir -p "$OUT" atlas-application/build/k6-results
+mkdir -p "$OUT" Atlas-application/build/k6-results
 
 run_arm() {
   local arm="$1" enabled="$2" expect="$3"
@@ -48,7 +48,7 @@ run_arm() {
     fi
     sleep 2
   done
-  local summary="atlas-application/build/k6-results/${RUN_ID}-${arm}.json"
+  local summary="Atlas-application/build/k6-results/${RUN_ID}-${arm}.json"
   LOAD_RUN_ID="$RUN_ID" \
   BASE_URL=http://application:8080 \
   EXPECT_SHED="$expect" \
@@ -66,7 +66,7 @@ run_arm() {
     -e LOW_VUS="${LOAD_LOW_VUS:-20}" \
     k6 run /scripts/priority-load-shedding.js \
     --summary-export "/results/$(basename "$summary")" | tee "$OUT/${arm}.log"
-  cp "atlas-application/build/k6-results/$(basename "$summary")" "$OUT/${arm}.json"
+  cp "Atlas-application/build/k6-results/$(basename "$summary")" "$OUT/${arm}.json"
 }
 
 # EXP-181: LOAD_ARMS=enabled처럼 일부 arm만 실행할 수 있다. 기본은 EXP-158과 같은 두 arm.

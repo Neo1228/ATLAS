@@ -13,7 +13,7 @@
 ## 조건
 
 - 코드 기준: `perf/1297-spring-resource-optimization`
-- 테스트/CI 기준: `atlas-application` test class 180개, 최근 성공 Backend CI 실행 `49469427452`, `49472833452`의 `CLASSTIME`
+- 테스트/CI 기준: `Atlas-application` test class 180개, 최근 성공 Backend CI 실행 `49469427452`, `49472833452`의 `CLASSTIME`
 - 외부 공식 문서 조사: ADR-0176의 Micrometer, JDK 25, Jackson, Spring transaction/TestContext, JUnit, Gradle, Testcontainers 링크
 - 부하·지연 측정: 이번 회차에서 별도 load 실험 미실행(구조·설정 변경과 회귀 검증만 수행)
 
@@ -43,7 +43,7 @@
 
 ### 실행 명령
 
-- targeted: `./gradlew :atlas-order:test --tests 'com.atlas.order.service.impl.CartCheckoutAllocationPolicyTest' --tests 'com.atlas.order.service.impl.CheckoutBehaviorTest' :atlas-application:test --tests 'com.atlas.ModuleBoundaryTest' --tests 'com.atlas.application.provider.location.RemoteLocationClientCellGuardTest' --tests 'com.atlas.account.AuthAttemptLimiterIntegrationTest' --tests 'com.atlas.ad.AdServingIntegrationTest' --tests '*SchedulerTest' --console=plain` → BUILD SUCCESSFUL
+- targeted: `./gradlew :Atlas-order:test --tests 'com.atlas.order.service.impl.CartCheckoutAllocationPolicyTest' --tests 'com.atlas.order.service.impl.CheckoutBehaviorTest' :Atlas-application:test --tests 'com.atlas.ModuleBoundaryTest' --tests 'com.atlas.application.provider.location.RemoteLocationClientCellGuardTest' --tests 'com.atlas.account.AuthAttemptLimiterIntegrationTest' --tests 'com.atlas.ad.AdServingIntegrationTest' --tests '*SchedulerTest' --console=plain` → BUILD SUCCESSFUL
 - 전체: `./gradlew clean check --console=plain` → BUILD SUCCESSFUL (10m 49s, exit 0)
 
 ### 추가 정리 (2026-12-15)
@@ -59,7 +59,7 @@
 
 ### GUI 캡처 (PR #1298)
 
-- 실제 Grafana `atlas-ad` 대시보드 패널 2·3, `ad-bid-load.js` RATE=100 60초 부하, 2026-12-15 15:54~15:55 KST
+- 실제 Grafana `Atlas-ad` 대시보드 패널 2·3, `ad-bid-load.js` RATE=100 60초 부하, 2026-12-15 15:54~15:55 KST
 - PNG 2장 SHA-256: `d3817a04c14d74b67c146ac9bb9d92e0e8176908aa53dcdd4e68666e39fbafcf`(`res1297-ad-outcome.png`), `8ae30b26446f7b073e92bd5464f5358265f47a58bf2bfa15ac7dea9193911aaa`(`res1297-ad-nobid.png`)
 - `evidence/pr-1298/`에 게시·HTTP 200·sha256 일치 확인
 
@@ -77,7 +77,25 @@
   - controller 5개 병합: webhook retry history→`PayPalWebhookOperatorController`, inventory adjustment→`InventoryLocationController`, seller-sku admission policy→`HotSkuQueueController`, balance report ingestion→`PayPalBalanceReportOperatorController`, seller campaign close→`CampaignController`
   - 중복 DTO `LocationReservationItemRequest`→`LocationReservationRequest.Item`
   - 중복 helper 3곳 병합: checkout cart snapshot, payment minorUnits, payout operator action 기록
-  - 모듈 경계 결론: `atlas-ad`, `atlas-ai`, `atlas-inventory-location`은 별도 테이블/런타임/LLM 경계로 분리 유지
+  - 모듈 경계 결론: `Atlas-ad`, `Atlas-ai`, `Atlas-inventory-location`은 별도 테이블/런타임/LLM 경계로 분리 유지
+
+### 모듈 명칭·설정·약한 nested 병합 (ADR-0178, D-271)
+
+- top-level module 디렉터리·Gradle project 이름을 `Atlas-*`(첫 글자 대문자, 나머지 소문자)로 통일. rootProject `Atlas`, jar·Docker build context·CI task·문서·스크립트 경로 동시 갱신. Java package `com.atlas.*`, Docker image tag, Kafka group, thread 이름은 런타임 계약이라 소문자 유지
+- 메인 체크아웃의 오래된 ignored `ATLAS-*` 디렉터리 삭제
+- 죽은·중복 설정 정리:
+  - `spring.catalog.cache.*` YAML을 실제 `atlas.catalog.cache.*`로 이동, README 수정
+  - 사용하지 않는 `spring.security.oauth2.client.*` PayPal block·테스트 override 삭제
+  - `AdProperties.defaultStatsDays` 제거(`AdConfiguration`+`@EnableConfigurationProperties`는 constructor binding에 필요해 유지)
+  - 중복 `LlmCircuitSettings`→`LlmProperties.CircuitBreaker` 통일
+- subagent 약한 nested 병합(같은 layer·owner 안, cross-layer 책임 이동 금지):
+  - application 12개 top-level 정리(설정 property holder 4개 nested, config bean·security converter·exception helper·controller route 같은 layer 병합)
+  - order·payment 18개 정리(DTO/projection record를 같은 persistence/dto layer의 owner nested로; payment repository 1개 통합)
+  - settlement·catalog·admission·account·ai·ad·inventory·inventory-location 46개 정리(projection record를 `*Projections` container nested로, composite id/entity 내부 nested, assistant repository 2개→1개)
+  - 경계 crossing으로 판단한 `ClientOrigin`(security→controller), `InventoryErrorResponse`(dto→exception), `RefundHeader`(projection→repository)는 원래 layer·package로 복원
+  - controller는 HTTP handler만 유지; 다른 layer helper/logic 침범 금지 확인
+
+- 검증: `./gradlew clean check --console=plain` → `BUILD SUCCESSFUL in 1h 51m 24s`(exit 0, 86 tasks: 29 executed, 56 cache, 1 up-to-date). 호스트 부하와 179개 integration test class 실행 시간이 포함됐다.
 
 ## 한계
 

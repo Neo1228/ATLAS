@@ -13,7 +13,7 @@
 - 일반 CRUD는 각 모듈의 JPA entity와 Spring Data `JpaRepository` 담당
 - Entity는 `.persistence.entity`, repository는 module-private `.repository` 배치
 - 별도 mapper, generic base, custom ORM 미추가
-- DB schema는 `atlas-application`의 Flyway migration 단독 소유
+- DB schema는 `Atlas-application`의 Flyway migration 단독 소유
 - Hibernate는 `ddl-auto=validate` 사용, schema 자동 생성·변경 금지
 - Entity 간 module relation 대신 ID 저장, 모듈 간 연동은 공개 `.service` contract와 `.dto`로 연결
 - PostgreSQL lock, atomic update, sequence allocation 필요 경로만 module-private `.repository` 대상

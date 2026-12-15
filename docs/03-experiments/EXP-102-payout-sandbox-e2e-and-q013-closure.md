@@ -185,7 +185,7 @@
 
 ### 실행 환경과 도구
 
-- 앱: `atlas-application.jar`(이 브랜치, `clean` 없이 bootJar)
+- 앱: `Atlas-application.jar`(이 브랜치, `clean` 없이 bootJar)
 - 인프라: PostgreSQL 18.6 컨테이너, Toxiproxy 2.12.0, Mailpit v1.34.0(기존 `compose.toxiproxy.yaml` 이미지, `atlasexp=t2` 라벨)
 - provider: 실제 PayPal Sandbox(`api-m.sandbox.paypal.com`)만 사용
 - 자격 증명: 하네스가 `.env.local`에서 프로세스 안에서만 읽기, 미출력

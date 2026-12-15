@@ -351,7 +351,7 @@
 - 변경 구성: 마이그레이션·플래그 부재, rollback은 `git revert <fix 커밋>`
 - 실행: 임시 브랜치에서 fix 커밋 revert(`hasExpired` 0건 확인)
 - 기존 테스트: `PayPalSandboxResponseReplayTest` 11건, `PayPalPaymentProviderTest` 1건, `PayPalPaymentProviderStatusTest` 2건, 14건 전부 통과
-- 컴파일: `atlas-application` 테스트 컴파일 확인, 임시 브랜치 삭제
+- 컴파일: `Atlas-application` 테스트 컴파일 확인, 임시 브랜치 삭제
 - 범위: 단위 테스트까지, PostgreSQL 통합 테스트로 되돌린 코드는 설계상 제외(단위 테스트 범위)
 
 ## 교란 요인

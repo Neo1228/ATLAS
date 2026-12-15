@@ -25,7 +25,7 @@
   - Docker VM: 8 CPU/약 12.6 GiB
   - 배치: Application = 호스트 JVM
   - 배치: PostgreSQL·inventory-location = Docker Compose 격리 새 project/volume
-  - 이전 `atlas-inventory` stack, DB volume: 재사용·수정 배제
+  - 이전 `Atlas-inventory` stack, DB volume: 재사용·수정 배제
 - 고부하 profile k6 container: 4 CPU/6 GiB 제한
 - Application, PostgreSQL, inventory-location container: 고정 CPU/memory quota 미설정
 - 결과 해석: 같은 host/VM 자원 공유, 용량 한계·다른 머신 비교 불가

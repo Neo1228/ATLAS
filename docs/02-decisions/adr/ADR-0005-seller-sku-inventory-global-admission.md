@@ -55,7 +55,7 @@
 - 이 ADR은 그 보안 경계 미변경
 - **재고:** Seller-SKU 등록 시 `initialStock` 설정, pool 1회 생성
 - Campaign 생성은 재고 생성·증가 미수행
-- 재고 pool/reservation은 `atlas-inventory` 소유
+- 재고 pool/reservation은 `Atlas-inventory` 소유
 - **queue:** 모든 Campaign이 Seller-SKU 전역 FIFO와 K 공유
 - 새 Seller-SKU 등록 시 `maxActiveCheckouts` 설정
 - **K 값:** Seller-SKU 등록 시 새 값 설정
@@ -117,7 +117,7 @@ flowchart LR
 - Campaign 간 reserve/claim/release 뒤 재고 보존식 유지 확인
 - V6 빈 DB 시작과 데이터 보유 DB의 fail-safe는 [D-055](../../00-governance/decision-log.md), [ADR-0006](ADR-0006-v6-clean-start.md) 기준 검증
 - 기존 data mapping/aggregate test 미요구
-- `./gradlew --no-daemon check :atlas-application:bootJar` 통과
+- `./gradlew --no-daemon check :Atlas-application:bootJar` 통과
 - 부하 시험 미실시
 
 ## 재검토 조건

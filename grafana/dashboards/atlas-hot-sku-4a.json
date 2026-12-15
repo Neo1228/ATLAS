@@ -394,7 +394,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "hikaricp_connections_active{job=\"atlas-application\"}",
+          "expr": "hikaricp_connections_active{job=\"Atlas-application\"}",
           "interval": "1s",
           "legendFormat": "active"
         }
@@ -445,7 +445,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "hikaricp_connections_pending{job=\"atlas-application\"}",
+          "expr": "hikaricp_connections_pending{job=\"Atlas-application\"}",
           "interval": "1s",
           "legendFormat": "pending"
         }
@@ -496,7 +496,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "sum(http_server_requests_active_seconds_gcount{job=\"atlas-application\"})",
+          "expr": "sum(http_server_requests_active_seconds_gcount{job=\"Atlas-application\"})",
           "interval": "1s",
           "legendFormat": "in-flight"
         }
@@ -598,7 +598,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "sum by (priority) (rate(atlas_http_load_shedding_requests_total{job=\"atlas-application\",result=\"shed\"}[6s])) or vector(0)",
+          "expr": "sum by (priority) (rate(atlas_http_load_shedding_requests_total{job=\"Atlas-application\",result=\"shed\"}[6s])) or vector(0)",
           "interval": "1s",
           "legendFormat": "{{priority}} shed/s"
         }
@@ -649,7 +649,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "atlas_http_load_shedding_in_flight{job=\"atlas-application\",priority=\"critical\"}",
+          "expr": "atlas_http_load_shedding_in_flight{job=\"Atlas-application\",priority=\"critical\"}",
           "interval": "1s",
           "legendFormat": "critical in-flight"
         },
@@ -659,7 +659,7 @@
             "type": "prometheus",
             "uid": "atlas-prometheus"
           },
-          "expr": "atlas_http_load_shedding_limit{job=\"atlas-application\",priority=\"critical\"}",
+          "expr": "atlas_http_load_shedding_limit{job=\"Atlas-application\",priority=\"critical\"}",
           "interval": "1s",
           "legendFormat": "critical limit"
         }

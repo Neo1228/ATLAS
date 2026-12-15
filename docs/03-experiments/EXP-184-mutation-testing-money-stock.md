@@ -34,7 +34,7 @@
 
 ### 사전 등록 시점에 알고 있던 것
 
-- 시험 수(`git ls-tree` 기준 `src/test` Java 파일): atlas-application 212, atlas-payment 22, atlas-order 20, atlas-settlement 9, atlas-admission 4, atlas-inventory-location 5, atlas-inventory 3
+- 시험 수(`git ls-tree` 기준 `src/test` Java 파일): Atlas-application 212, Atlas-payment 22, Atlas-order 20, Atlas-settlement 9, Atlas-admission 4, Atlas-inventory-location 5, Atlas-inventory 3
 - 모듈 안 빠른 시험이 이름으로 가리키는 클래스(`grep -w`, 모듈 시험 수 / application 시험 수): FxConversionService 7/6, OrderItem 7/1, OrderRefundServiceImpl 4/0, CartCheckoutServiceImpl.AllocationPolicy 1/1, SettlementPolicy 2/1, PayoutFxServiceImpl 3/4, SettlementServiceImpl 1/0, InventoryServiceImpl 1/0, AdmissionServiceImpl 1/3, PaymentRefunds 1/3, InventoryReservationServiceImpl 0/0
 - `CartCheckoutServiceImpl.allocateCouponDiscount`(쿠폰 할인 배분, `private static`)는 이름으로 가리키는 시험 0건
 - PIT 실행 가능성은 범위 밖 클래스(`AdmissionLimits`)로만 확인했고 점수는 사전 등록 대상이 아님(방법 절)

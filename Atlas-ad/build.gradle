@@ -1,0 +1,10 @@
+// 광고 입찰·집행(OpenRTB DSP) 모듈. 판매자 소재가 실제 판매 가능 SKU인지 검증하고,
+// 전환을 실제 PAID 주문에 연결하기 위해 catalog·order의 공개 계약만 의존한다.
+dependencies {
+    implementation project(':Atlas-catalog')
+    implementation project(':Atlas-order')
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-json'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+}

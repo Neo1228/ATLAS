@@ -65,7 +65,7 @@
 - relay 설정: `RELAY_BATCH_SIZE=500`(위반 설정, EXP-089, EXP-091 R2, `base`와 동일)
 - 앱 기본값: send-timeout PT10S, lease PT30S, poll PT0.2S
 - 운영 기본 묶음 100: 탐색 조건으로만 유지(아래)
-- BEFORE: `origin/main`(3f734147)에서 #660 커밋(d6b4d4ed)의 `atlas-application/src/main` 변경 4개 파일만 되돌려 별도 worktree `bootJar`
+- BEFORE: `origin/main`(3f734147)에서 #660 커밋(d6b4d4ed)의 `Atlas-application/src/main` 변경 4개 파일만 되돌려 별도 worktree `bootJar`
 - BEFORE 대상 파일: `KafkaReservationEventPublisher`, `ReservationEventConfiguration`, `ReservationEventScheduler`, `application.yml` 주석
 - AFTER: `origin/main` 그대로 `bootJar`
 - jar 구분: 해당 클래스 존재 여부(`CHUNK_BYTES`)
@@ -304,7 +304,7 @@ flowchart LR
 - 블록 명령: `SEGMENTS=1 APP_JAR=<jar> CONDITIONS=pause20 RUNS=5 RELAY_BATCH_SIZE=500 TAG=p4 OUT=<dir> load-tests/kafka-outage/run-kafka-outage.sh`
 - 블록 스크립트: `load-tests/kafka-outage/run-kafka-outage.sh`
 - 블록 순서: B A A B A B B A B A A B A B 교차
-- BEFORE jar: `git show d6b4d4ed -- atlas-application/src/main`을 `git apply -R`, `:atlas-application:bootJar`
+- BEFORE jar: `git show d6b4d4ed -- Atlas-application/src/main`을 `git apply -R`, `:Atlas-application:bootJar`
 - AFTER jar: `origin/main` 그대로
 - 집계 열: `first_delivery_violations`(역행 키 수, 위반 시행 = 1 이상), `lost`, `passed`
 - 처리량: `samples.csv`(1초 간격 `max_seq`, `cursor_seq`, `lag`)의 부하 시작 5초 뒤~종료 `cursor_seq` 증가량÷시간
@@ -496,7 +496,7 @@ flowchart LR
 | 주장 | 다시 실행한 것 | 관측(n) | 판정 |
 | --- | --- | --- | --- |
 | 커밋 시험 통과 | publisher·consumer 통합 시험(Testcontainers Kafka, PostgreSQL) | 7/7 통과(단위 2, 통합 5) | 재현 |
-| 수정의 역행 차단 | #660 `atlas-application/src/main` hunk 4개 파일 rollback | publisher 시험 2건 실패, 통합 5건 통과 | 재현 |
+| 수정의 역행 차단 | #660 `Atlas-application/src/main` hunk 4개 파일 rollback | publisher 시험 2건 실패, 통합 5건 통과 | 재현 |
 | 덩어리 상한·ack 대기 제거 | `chunkBytes + size > CHUNK_BYTES` `false`, `awaitChunk(sends);` 제거 | 같은 2건 실패 | 재현(n=2) |
 | 실제 스택 35회·10건 | `run-kafka-outage.sh` compose 스택 각 35회 | 재실행 미실시 | 재현 불가 |
 | EXP-091 첫 시행 쏠림 | 초기하 p=0.00825, Fisher p=0.0353 산술 재계산 | 문서와 동일 | 재현(계산만) |

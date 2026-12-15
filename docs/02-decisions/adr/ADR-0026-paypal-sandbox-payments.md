@@ -28,10 +28,10 @@
 - Webhook: PayPal 서명 확인 후 event ID 중복 제거
 - Provider 결과 확인 뒤 checkout, coupon, inventory, 원장 변경 적용
 - 모듈 책임
-  - `atlas-payment`: PayPal API, provider operation, PaymentAttempt 상태
-  - `atlas-order`: 구매자 승인/결제 상태와 환불 정책
-  - `atlas-settlement`: 확인된 capture/refund의 내부 원장 기록
-  - `atlas-application`: HTTP 경로, 설정, Flyway migration
+  - `Atlas-payment`: PayPal API, provider operation, PaymentAttempt 상태
+  - `Atlas-order`: 구매자 승인/결제 상태와 환불 정책
+  - `Atlas-settlement`: 확인된 capture/refund의 내부 원장 기록
+  - `Atlas-application`: HTTP 경로, 설정, Flyway migration
 - PayPal credentials 부재 시 payment request `PROVIDER_UNAVAILABLE` 실패
 - 비결제 기능: 계속 사용 유지
 - Settlement ledger: PayPal 확인 capture/refund만 기록

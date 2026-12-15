@@ -21,11 +21,11 @@
 - 앱과 k6 모두 선택적 Compose 프로파일로 실행, 선행 앱 JAR 생성과 서비스 시작
 
 ```sh
-./gradlew :atlas-application:bootJar
+./gradlew :Atlas-application:bootJar
 docker compose --profile observability up --build -d application postgres-exporter prometheus grafana
 ```
 
-- App image build context: `atlas-application/Dockerfile`과 `atlas-application/build/libs/atlas-application.jar` 두 파일
+- App image build context: `Atlas-application/Dockerfile`과 `Atlas-application/build/libs/Atlas-application.jar` 두 파일
 - API와 management port는 host publish 0
 - Compose 내부 k6, Prometheus가 `application:8080/8081` 접근
 - PostgreSQL `5432`, exporter `9187`, Prometheus `9090`, Grafana `3000`은 host loopback publish만

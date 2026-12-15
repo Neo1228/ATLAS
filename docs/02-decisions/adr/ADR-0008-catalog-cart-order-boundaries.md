@@ -31,13 +31,13 @@
 
 | 모듈 | 소유 책임 | 의존 방향 |
 |---|---|---|
-| `atlas-catalog` | Seller, Product, seller-owned Seller-SKU, 현재 가격 | `atlas-inventory`의 재고 pool 생성 계약 |
-| `cart-module` | Buyer당 하나의 Cart와 `(sellerId, skuId)` line을 가진 CartItem | `atlas-catalog`의 SKU 유효성, 표시 계약 |
-| `campaign-module` | Campaign 생성, 상태, 판매 자격 | `atlas-catalog`의 Seller-SKU 계약 |
-| `atlas-admission` | FIFO ticket, 전역 sequence, SKU별 `maxActiveCheckouts` policy | Campaign, Catalog 계약 |
-| `atlas-inventory` | Seller-SKU stock pool, 주문별 여러 SKU reservation | 독립 계약 |
-| `atlas-order` | BuyerCheckout, PurchaseOrder/OrderItem, 결제 조정, fulfillment | Admission, Catalog, Cart, Inventory, Payment contracts |
-| `atlas-payment` | PaymentAttempt, provider operation, resource state, adapter | 독립 계약 |
+| `Atlas-catalog` | Seller, Product, seller-owned Seller-SKU, 현재 가격 | `Atlas-inventory`의 재고 pool 생성 계약 |
+| `cart-module` | Buyer당 하나의 Cart와 `(sellerId, skuId)` line을 가진 CartItem | `Atlas-catalog`의 SKU 유효성, 표시 계약 |
+| `campaign-module` | Campaign 생성, 상태, 판매 자격 | `Atlas-catalog`의 Seller-SKU 계약 |
+| `Atlas-admission` | FIFO ticket, 전역 sequence, SKU별 `maxActiveCheckouts` policy | Campaign, Catalog 계약 |
+| `Atlas-inventory` | Seller-SKU stock pool, 주문별 여러 SKU reservation | 독립 계약 |
+| `Atlas-order` | BuyerCheckout, PurchaseOrder/OrderItem, 결제 조정, fulfillment | Admission, Catalog, Cart, Inventory, Payment contracts |
+| `Atlas-payment` | PaymentAttempt, provider operation, resource state, adapter | 독립 계약 |
 
 - `SellerSku`는 하나 이상의 SKU variant를 가진 Seller Product 소속
 - 현재 단순 필드만 지원, 옵션 조합, promotion, 가격 이력 미추가

@@ -68,8 +68,8 @@
 ```text
 host 127.0.0.1
   paypal_stub.py                   성공 전용 PayPal, capture 요청 hold, 호출 계수
-  atlas-application (JDK 25)       buyer/order/payment/ledger + order-side workflow
-  atlas-inventory-location         location 예약 CLAIMED 효과
+  Atlas-application (JDK 25)       buyer/order/payment/ledger + order-side workflow
+  Atlas-inventory-location         location 예약 CLAIMED 효과
 docker
   order-postgres                   buyer-side DB (정지 대상, atlas_order)
   location-postgres                location 예약·재고 (atlas_inventory)
@@ -209,7 +209,7 @@ S1은 `GET /_control/state`의 `distinct_capture_ids`와 `payment_attempt.provid
 ## 결과
 
 - 실행: `load-tests/payment-failover/run.sh authorized` 1회, run id `pf-222651-56778`, JDK 25.0.5.1
-- prebuilt jar: `atlas-application.jar` sha256 `357e61e6…`, `atlas-inventory-location.jar` sha256 `391120aa…`
+- prebuilt jar: `Atlas-application.jar` sha256 `357e61e6…`, `Atlas-inventory-location.jar` sha256 `391120aa…`
 - 브랜치 기준 커밋 `bb2f5233`, jar 빌드 시점 트리는 별도 확인 0건, hash만 기록
 - measure lock: arm 시작 전 `held by payfail until 22:30:08`, load1 `4.88 5.45 5.94`; teardown 뒤 load1 `6.46 5.73 6.00`. 다른 labelled stack 0건
 - 정지 전 fence:

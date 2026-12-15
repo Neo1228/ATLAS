@@ -401,7 +401,7 @@
 
 - SQL 하네스(E1/되돌리기/비용/계획): 저장소 밖
 - 파일 5개: 한 폴더(`$TMPDIR/exp096`)에 같은 이름, 실행
-- 선행: Docker, `psql` 포함 `postgres:18.6`, 저장소 `atlas-application/src/main/resources/db/migration/V*.sql`
+- 선행: Docker, `psql` 포함 `postgres:18.6`, 저장소 `Atlas-application/src/main/resources/db/migration/V*.sql`
 - 경로: `run.sh`는 `$HERE/../..`로 루트 탐색, `load-tests/operator-separation/` 배치 또는 `ROOT` 수정
 
 ```sh
@@ -409,7 +409,7 @@
 N=200 TAG=h7 OUT=$TMPDIR/exp096-out ./run.sh
 
 # E2 앱 수준(Testcontainers). H7_ROUNDS로 동시 승인 라운드 수를 올린다(기본 3).
-H7_ROUNDS=100 ./gradlew --no-build-cache :atlas-application:cleanTest :atlas-application:test \
+H7_ROUNDS=100 ./gradlew --no-build-cache :Atlas-application:cleanTest :Atlas-application:test \
   --tests com.atlas.settlement.PayoutOperatorMakerCheckerIntegrationTest
 ```
 
@@ -429,7 +429,7 @@ H7_ROUNDS=100 ./gradlew --no-build-cache :atlas-application:cleanTest :atlas-app
 - (2) 검증: 운영자 Basic으로 `POST /api/internal/settlement/payout-profiles/{sellerId}/verify`(`profileVersion=1`)
 - (3) 동시 승인: `CyclicBarrier(2)` 두 스레드가 같은 자격 증명으로 `POST /api/internal/settlement/payouts/{payoutId}/approve`, 서로 다른 Idempotency-Key
 - (4) 판독: 검증 상태 코드 / 승인 응답 / `PAYOUT_APPROVED` 행 수 / outbox 행 수 / 검증·승인 actor
-- 명령: `H7_ROUNDS=100 ./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests <탐침 클래스>`
+- 명령: `H7_ROUNDS=100 ./gradlew --no-daemon --no-build-cache :Atlas-application:cleanTest :Atlas-application:test --tests <탐침 클래스>`
 - 캐시: 처음 두 번 `FROM-CACHE` 재사용으로 라운드 수 미반영, `--no-build-cache` 결과 사용
 - 출력(n=100): `rounds=100 sameCredentialVerifyAndApproveAccepted=100 verifierEqualsApproverActorRounds=100 approvedRowsTotal=200 roundsWithDuplicateApprovalRows=100 outboxRows=100`
 - 이전(n=3): `approvedRowsTotal=6 roundsWithDuplicateApprovalRows=3 outboxRows=3`
@@ -730,7 +730,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 N="${N:-200}"
 TAG="${TAG:-h7}"
 OUT="${OUT:-$TMPDIR/exp096-out}"
-MIGRATIONS="$ROOT/atlas-application/src/main/resources/db/migration"
+MIGRATIONS="$ROOT/Atlas-application/src/main/resources/db/migration"
 NAME="${TAG}-pg-opsep"
 mkdir -p "$OUT"
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }

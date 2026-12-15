@@ -46,8 +46,8 @@ MAIL_SMTP_PORT=${MAIL_SMTP_PORT:-18726}
 PROMETHEUS_PORT=${PROMETHEUS_PORT:-18790}
 LOCATION_A_ID=${LOCATION_A_ID:-00000000-0000-0000-0000-000000000001}
 LOCATION_B_ID=${LOCATION_B_ID:-00000000-0000-0000-0000-000000000002}
-APP_JAR=${APP_JAR:-$ROOT/atlas-application/build/libs/atlas-application.jar}
-LOCATION_JAR=${LOCATION_JAR:-$ROOT/atlas-inventory-location/build/libs/atlas-inventory-location.jar}
+APP_JAR=${APP_JAR:-$ROOT/Atlas-application/build/libs/Atlas-application.jar}
+LOCATION_JAR=${LOCATION_JAR:-$ROOT/Atlas-inventory-location/build/libs/Atlas-inventory-location.jar}
 # JDK 25 selection: explicit JDK25_HOME, then a 25 JAVA_HOME (CI), then the
 # macOS java_home registry, then a Homebrew prefix. No machine path is hardcoded.
 if [[ -n ${JDK25_HOME:-} ]]; then
@@ -164,7 +164,7 @@ prepare() {
   [[ -n ${JDK25:-} && -x $JDK25/bin/java ]] || die "JDK 25 required: set JDK25_HOME"
   log "building bootJars with $JDK25 (not under the measure lock)"
   ( cd "$ROOT" && JAVA_HOME="$JDK25" ./gradlew --no-daemon -q \
-      :atlas-application:bootJar :atlas-inventory-location:bootJar -x test )
+      :Atlas-application:bootJar :Atlas-inventory-location:bootJar -x test )
   log "jars: $APP_JAR $LOCATION_JAR"
 }
 

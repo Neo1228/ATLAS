@@ -1,5 +1,8 @@
 # ADR-0069: 계층형 이름과 런타임 설정 축소
 
+> 2026-12-15 갱신: 모듈 디렉터리·Gradle project 이름은 [ADR-0178](ADR-0178-module-casing-and-config-cleanup.md)로 `Atlas-*` 통일. Java package `com.atlas.*`와 runtime image/group/thread 이름은 소문자 규칙 유지.
+
+
 - 상태: Accepted(구현, 검증 완료)
 - 날짜: 2026-11-23
 - 관련 결정: [ADR-0058](ADR-0058-distributed-fulfillment-stage-one-baseline.md), [ADR-0059](ADR-0059-independent-inventory-location-service.md), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md)
@@ -88,7 +91,7 @@
   - Spring Modulith 모듈 정의: 모듈 = 기반 패키지의 직접 하위 패키지
   - Gradle 프로젝트·디렉터리: 동일 이름 `atlas-<모듈>`
   - 배제: 대문자 접두어, `-module` 접미어, `projectDir` 매핑
-  - 부팅 jar 이름: 프로젝트 이름 기반 `atlas-application.jar`
+  - 부팅 jar 이름: 프로젝트 이름 기반 `Atlas-application.jar`
   - 모듈 루트 패키지: `com.atlas.<모듈>` 한 단계, 상호 비중첩
   - `inventory-location` 루트: `com.atlas.inventorylocation`
   - `com.atlas.inventory` 하위 타 모듈 배치 금지: `inventory..` 허용 규칙의 해당 모듈 확장

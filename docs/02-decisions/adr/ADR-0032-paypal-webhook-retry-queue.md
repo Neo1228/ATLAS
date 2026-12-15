@@ -140,7 +140,7 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 PENDING 행�
   - 운영 UPDATE 4건 모두 종결
   - D-116 "append-only" 표현은 [EXP-116](../../03-experiments/EXP-116-audit-table-append-only-guards.md)에서 정정
 - lease token: 저장 시 상관관계 전용, 운영자 응답 미포함
-- 상세 스키마: [V33 migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/ATLAS-application/src/main/resources/db/migration/V33__paypal_webhook_retry_attempt_history.sql) 참조 (#529에서 기준 스키마로 통합되기 전 커밋)
+- 상세 스키마: [V33 migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/Atlas-application/src/main/resources/db/migration/V33__paypal_webhook_retry_attempt_history.sql) 참조 (#529에서 기준 스키마로 통합되기 전 커밋)
 - 운영자 read model: [D-089](../../00-governance/decision-log.md#d-089) opt-in 설정, 별도 Basic 인증, `PAYMENT_WEBHOOK_RETRY_OPERATOR` 권한 경계 공유
 - GET 제공: `/api/internal/payment/paypal/webhook-retries` 아래 요약, PENDING 목록, 이벤트별 이력
 - 조회: 큐 claim, lease 갱신, 재시도 미수행

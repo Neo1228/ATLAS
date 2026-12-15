@@ -22,7 +22,7 @@
 
 ## 설계
 
-- `atlas-catalog`는 `CatalogReadCache` port만 소유; Redis, Jackson, transaction synchronization은 `atlas-application` adapter 담당
+- `Atlas-catalog`는 `CatalogReadCache` port만 소유; Redis, Jackson, transaction synchronization은 `Atlas-application` adapter 담당
 - cache key는 `catalog:search:v1:<version>:<base64 query>:<minPrice>:<maxPrice>:<limit>`
 - write는 `afterCommit`에서 version 증가; rollback이면 version 증가 0건
 - Redis 오류는 `find` miss로 처리; 검색은 DB로 fallback하고 `atlas_catalog_read_cache_error_total` 기록

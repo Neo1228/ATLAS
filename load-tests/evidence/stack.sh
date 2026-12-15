@@ -51,17 +51,17 @@ image_for() {
   (
     trap 'git -C "$EV_REPO_ROOT" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"' EXIT
     cd "$wt"
-    ./gradlew --no-daemon -q :atlas-application:bootJar -x test >&2
+    ./gradlew --no-daemon -q :Atlas-application:bootJar -x test >&2
     jar=""
-    for f in atlas-application/build/libs/*.jar; do
+    for f in Atlas-application/build/libs/*.jar; do
       [[ "$f" == *-plain.jar || ! -f "$f" ]] || { jar="$f"; break; }
     done
     [[ -n "$jar" ]] || ev_die "no boot jar built at $sha"
-    [[ "$jar" == atlas-application/build/libs/atlas-application.jar ]] \
-      || cp "$jar" atlas-application/build/libs/atlas-application.jar
-    dockerfile="atlas-application/Dockerfile"
-    [[ -f "$dockerfile" ]] || dockerfile="$EV_REPO_ROOT/atlas-application/Dockerfile"
-    docker build -q -t "$img" --label "atlas.commit=$sha" -f "$dockerfile" atlas-application >&2
+    [[ "$jar" == Atlas-application/build/libs/Atlas-application.jar ]] \
+      || cp "$jar" Atlas-application/build/libs/Atlas-application.jar
+    dockerfile="Atlas-application/Dockerfile"
+    [[ -f "$dockerfile" ]] || dockerfile="$EV_REPO_ROOT/Atlas-application/Dockerfile"
+    docker build -q -t "$img" --label "atlas.commit=$sha" -f "$dockerfile" Atlas-application >&2
   ) || ev_die "image build failed for $sha"
   echo "$img"
 }
@@ -78,7 +78,7 @@ otel_agent() {
   fi
   # Traces only; metrics stay on Micrometer/Prometheus so dashboards do not change when tracing is on.
   # jdbc-datasource adds DataSource#getConnection spans, i.e. the Hikari wait inside a request.
-  echo "-javaagent:/ev-agents/$(basename "$jar") -Dotel.service.name=atlas-application" \
+  echo "-javaagent:/ev-agents/$(basename "$jar") -Dotel.service.name=Atlas-application" \
     "-Dotel.exporter.otlp.endpoint=http://jaeger:4318 -Dotel.exporter.otlp.protocol=http/protobuf" \
     "-Dotel.metrics.exporter=none -Dotel.logs.exporter=none" \
     "-Dotel.instrumentation.jdbc-datasource.enabled=true" \

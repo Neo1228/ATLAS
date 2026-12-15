@@ -170,7 +170,7 @@
 
 ## 재현
 
-1. V1~ 마이그레이션 적용 DB에서 `psql -v n=300000 -f atlas-application/src/test/resources/search/product-search-relevance.sql -f load-tests/catalog-search/product-search-scale.sql`(한 세션)
+1. V1~ 마이그레이션 적용 DB에서 `psql -v n=300000 -f Atlas-application/src/test/resources/search/product-search-relevance.sql -f load-tests/catalog-search/product-search-scale.sql`(한 세션)
 2. `VACUUM ANALYZE product; VACUUM ANALYZE product_channel_availability;`
 3. `ProductRepository.searchPublic`의 SQL 문자열을 변형별로 `INSERT INTO bench_variant VALUES ('A2', '<SQL>')`
 4. A0: main(e2d5217e)의 같은 문자열

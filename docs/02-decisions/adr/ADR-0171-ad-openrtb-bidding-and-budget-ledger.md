@@ -1,4 +1,4 @@
-# ADR-0171: OpenRTB 광고 입찰과 예산 원장(atlas-ad)
+# ADR-0171: OpenRTB 광고 입찰과 예산 원장(Atlas-ad)
 
 - 상태: 채택
 - 날짜: 2026-12-15
@@ -45,9 +45,9 @@
 
 ## 결정
 
-1. **새 Gradle 모듈 `atlas-ad`(`com.atlas.ad`)로 분리**
+1. **새 Gradle 모듈 `Atlas-ad`(`com.atlas.ad`)로 분리**
    - 광고주 캠페인, 소재, 예산 버킷, 입찰 예약, 이벤트, 원장을 이 모듈 table과 서비스가 소유(후속 ADR-0173에서 catalog, order 공개 계약 의존 추가)
-   - HTTP 경계는 `atlas-application`의 `controller.ad`가 노출하고, 서비스는 `AdCampaignService`(광고주 관리, 조회)와 `AdServingService`(입찰, 이벤트, 만료 회수) 두 계약으로 나눔
+   - HTTP 경계는 `Atlas-application`의 `controller.ad`가 노출하고, 서비스는 `AdCampaignService`(광고주 관리, 조회)와 `AdServingService`(입찰, 이벤트, 만료 회수) 두 계약으로 나눔
    - 이유: 계획의 DSP 역할은 기존 주문, 결제 원장과 다른 불변식(예산, 입찰, 노출)을 가지므로 모듈 경계 근거를 가짐
 2. **OpenRTB 2.x 부분집합과 내부 단일 입찰자**
    - `POST /api/ad/openrtb2/bid`는 `id`, `imp`(banner w/h, bidfloor, bidfloorcur), `site.id`, `tmax`, `cur`를 받고 `seatbid.bid`를 돌려줌. 입찰 불가는 `204`
@@ -87,6 +87,6 @@
 ## 영향
 
 - 새 모듈 jar 의존과 application controller, scheduler, migration 1개(V44) 추가
-- `ad_*` table은 `atlas-ad` 소유. 다른 모듈의 직접 읽기, 쓰기 0건
+- `ad_*` table은 `Atlas-ad` 소유. 다른 모듈의 직접 읽기, 쓰기 0건
 - 관리 API 경로 `/api/sellers/{sellerId}/ad-campaigns/**`, 입찰 경로 `/api/ad/openrtb2/bid`, 결과 통지 `/api/ad/auction-results`, 이벤트 `/api/ad/events`
 - 후속 후보: Prebid Server 연동, 비동기 통계 집계, 다중 bidder 경매, 외부 광고주 계정 모델(전환 attribution은 ADR-0173에서 일부 구현)

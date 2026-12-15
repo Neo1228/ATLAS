@@ -10,7 +10,7 @@
 - 광고 입찰, 인증 제한, 장바구니 fingerprint, 상품 검색 핫패스가 요청마다 Micrometer meter를 다시 등록하거나 `MessageDigest.getInstance("SHA-256")`, `JsonMapper`를 새로 만든다.
 - 위치별 동시 호출 제한은 설정에 없는 UUID마다 cell과 gauge를 영구히 만들어 무한히 증가할 수 있다.
 - Hikari `validation-timeout`이 `connection-timeout`보다 길고, 보조 read pool·inventory-location 모듈은 주 연결 풀 설정과 기준이 다르다.
-- 테스트 shard 가중치가 실제 `atlas-application` 테스트 클래스 180개 중 91개만 포함해 무거운 통합 테스트가 이름 해시로 배치된다.
+- 테스트 shard 가중치가 실제 `Atlas-application` 테스트 클래스 180개 중 91개만 포함해 무거운 통합 테스트가 이름 해시로 배치된다.
 - 서비스 계층에 `Worker`, `Processor`, `Workflow` 접미사와 단일 호출자 전용 보조 클래스가 남아 있고, `Worker`/`Jdbc*Repository` 이름이 같은 책임의 다른 클래스와 섞여 있다.
 - 실험 raw JSON/log/text 덤프가 저장소에 추적되고, 재사용 하네스 파일 일부가 `.gitignore`와 충돌한다.
 
@@ -23,10 +23,10 @@
    - `RemoteLocationClient.CellGuard`: cell 생성 전에 `RemoteLocationClient`가 설정된 location endpoint를 확인하고, cell별 meter를 cell 생성 시 한 번 등록한다.
 2. **transaction·연결 설정 정렬**
    - 읽기 전용 조회(`CheckoutFinalizerLeaseRepository.holds`, `CartCheckoutServiceImpl.preview`, `AdCampaignServiceImpl` 조회)에 `readOnly = true`를 적용한다.
-   - Hikari `validation-timeout`을 `connection-timeout`보다 짧게 두고, 보조 read pool과 `atlas-inventory-location` 기본값을 같은 기준으로 맞춘다.
+   - Hikari `validation-timeout`을 `connection-timeout`보다 짧게 두고, 보조 read pool과 `Atlas-inventory-location` 기본값을 같은 기준으로 맞춘다.
    - Hibernate JDBC batch 50과 insert/update 정렬, PostgreSQL URL의 `reWriteBatchedInserts`·`tcpKeepAlive`를 켠다. JUnit 메서드 timeout 120초, class 수명주기 timeout 300초, timeout thread dump를 설정한다.
 3. **테스트·CI 자원**
-   - 최근 성공한 Backend CI 실행 2회의 `CLASSTIME`에서 `atlas-application` shard 가중치 180개 클래스를 생성한다. 5회 미만 수집이라 기준선 참고값이며, CI에서 재확인한다.
+   - 최근 성공한 Backend CI 실행 2회의 `CLASSTIME`에서 `Atlas-application` shard 가중치 180개 클래스를 생성한다. 5회 미만 수집이라 기준선 참고값이며, CI에서 재확인한다.
    - 확인된 테스트 클래스 이름 변경과 shard 가중치 키를 함께 맞춘다.
 4. **프로덕션 코드 구조 정리**
    - 예약 주기 실행 클래스는 `*Scheduler`, 결제 helper는 `PaymentRefunds`/`PaymentWebhooks`, 예약 상태 전이 helper는 `ReservationTransitions`로 이름을 정렬한다. `service..` 최상위 클래스에 `Worker`/`Processor`/`Workflow`/`Applier`/`Helper`/`Util`/`Manager`/`Support` 접미사를 금지하는 ArchUnit 규칙을 추가한다.

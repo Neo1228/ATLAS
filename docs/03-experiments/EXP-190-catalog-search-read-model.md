@@ -20,7 +20,7 @@
 ### 사전 등록 시점에 알고 있던 것
 
 - 위 기존 EXP 3건의 SQL 단위 지연과 `searchPublic`의 구조. 이 실험의 어떤 후보도 실행 0건
-- 구현 완료 항목: 상품 변경 outbox(V43), relay, indexer(측정 당시 별도 Boot 모듈 `atlas-catalog-search`, 이후 `atlas-catalog` 안으로 합침), 검색 저장소 후보 2종의 Repository 코드와 통합 테스트(version-gated upsert, Kafka 소비 중복·역전 수렴)
+- 구현 완료 항목: 상품 변경 outbox(V43), relay, indexer(측정 당시 별도 Boot 모듈 `atlas-catalog-search`, 이후 `Atlas-catalog` 안으로 합침), 검색 저장소 후보 2종의 Repository 코드와 통합 테스트(version-gated upsert, Kafka 소비 중복·역전 수렴)
 - 구현 중 발견한 결함 1건: 신규 `product.version` 열 추가 뒤 `ProductRepository`의 native 쿼리 열 목록 누락으로 `CatalogIntegrationTest` 7건 실패. 열 목록에 `version` 추가로 수정(커밋 `c7d915b4`)
 - 호스트: Colima VM 12.6 GiB 메모리, 10 vCPU(다른 에이전트와 공유, 측정 잠금으로 직렬화)
 
@@ -368,8 +368,8 @@
 
 - 실행 0건 칸: burst 3배 60초, 이벤트 로그 replay 소요(H6), 후보 C 100건/s p95 연속 3회, 라벨 질의 64건 관련도 일치율
 - 2차 창의 C 100건/s p95는 873.3 ms(1회차), 149.3 ms(2회차), 두 run의 시작 load1은 22.97과 26.60이라 8 미만 기준 미충족
-- 합친 구조(별도 모듈 없이 `atlas-application` 이미지의 role 설정)에서 쓰기 경로(상품 변경 outbox, relay)를 부하 run으로 돈 기록 0건, 스모크는 합성 이벤트 주입 경로만 확인
-- 이미지: 커밋 `f755af03`의 `atlas-application` 한 개로 앱, indexer-pg(후보 B), indexer-os(후보 C)를 role 설정만 달리해 기동, 저장소 서버 크기와 JVM 힙은 위 사전 등록과 동일
+- 합친 구조(별도 모듈 없이 `Atlas-application` 이미지의 role 설정)에서 쓰기 경로(상품 변경 outbox, relay)를 부하 run으로 돈 기록 0건, 스모크는 합성 이벤트 주입 경로만 확인
+- 이미지: 커밋 `f755af03`의 `Atlas-application` 한 개로 앱, indexer-pg(후보 B), indexer-os(후보 C)를 role 설정만 달리해 기동, 저장소 서버 크기와 JVM 힙은 위 사전 등록과 동일
 
 ### clean 규칙
 
@@ -984,7 +984,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 
 ### 후보와 저장소·서버 토폴로지
 
-같은 `atlas-application` 이미지(이 PR의 커밋)에서 application 컨테이너를 환경 변수만 바꿔 다시 만든다. 후보마다 같은 300,120건 데이터, 같은 쓰기 경로(outbox와 relay 켜짐)를 쓴다
+같은 `Atlas-application` 이미지(이 PR의 커밋)에서 application 컨테이너를 환경 변수만 바꿔 다시 만든다. 후보마다 같은 300,120건 데이터, 같은 쓰기 경로(outbox와 relay 켜짐)를 쓴다
 
 | 후보 | 저장소·서버 토폴로지 | 구성 | 제품 코드 |
 |---|---|---|---|
@@ -1059,7 +1059,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 
 ### 잠금 밖 실행 기록(사전 등록 시점까지)
 
-- `./gradlew :atlas-catalog:test`(Docker 없는 단위 시험 49건, `nice -n 15`, 워커 2), `:atlas-application:test --tests ModuleBoundaryTest|PackageLayoutRulesTest|ConfigEnvVarReachabilityTest`(정적 시험 31건, 같은 조건): 15:10~15:20 KST, 호스트 측정 잠금 없이 실행, Testcontainers 0건
+- `./gradlew :Atlas-catalog:test`(Docker 없는 단위 시험 49건, `nice -n 15`, 워커 2), `:Atlas-application:test --tests ModuleBoundaryTest|PackageLayoutRulesTest|ConfigEnvVarReachabilityTest`(정적 시험 31건, 같은 조건): 15:10~15:20 KST, 호스트 측정 잠금 없이 실행, Testcontainers 0건
 - `stack.sh image <commit>`(임시 worktree의 `bootJar`와 `docker build`, `nice -n 19`): 15:25 KST 1회 성공과 직전 시도 1회 실패, 컨테이너 기동 0건이고 호스트 CPU를 잠시 사용. 다른 창(C)의 load1 상승과 겹쳤는지는 확인 0건
 - 이후 Docker 시험(`ProductSearchRelevanceIntegrationTest`)은 창 B-3a의 잠금 안에서만 실행
 
@@ -1231,7 +1231,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 
 ![exp190-r1259-search-p95-a](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/b3-search-p95-a.png)
 
-- Grafana 검색 p95 패널(후보 A `atlas-application`), 범위 데이터 구간 22:29:00~22:30:30 KST(run 시작 15초 전부터 종료 10초 뒤), 서버 측 p95 1.2~1.5 s는 처리를 끝낸 요청만 집계해 k6 p95(5,098.7 ms)와 다름
+- Grafana 검색 p95 패널(후보 A `Atlas-application`), 범위 데이터 구간 22:29:00~22:30:30 KST(run 시작 15초 전부터 종료 10초 뒤), 서버 측 p95 1.2~1.5 s는 처리를 끝낸 요청만 집계해 k6 p95(5,098.7 ms)와 다름
 - sha256 e1368eac3baad549022824be4db846e3c1b0d42e85c7f79f383cda166a3ed3e2
 
 ![exp190-r1259-search-p95-ap](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1260/b3-search-p95-ap.png)
@@ -1263,7 +1263,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 ### 배경과 질문
 
 - 이전 결과(#1259): 후보 C의 검색 p95는 2~5회차 19.5~60.5 ms로 100 ms 이하이나 쓰기 p95가 8.6~34.3 ms로 W0(5.8~6.5 ms)의 1.4~5.6배라 `+10%` 규칙 ✗, 1회차 검색 p95 853.7 ms ✗(후보 C 전환 직후), 요인 분리 run 0건, 검색 전용 JVM 구성 실행 0건
-- 질문 1: 쓰기 API를 연 앱 JVM(`application`)과 다른 프로세스의 검색 전용 JVM(같은 `atlas-application` 이미지, 검색 엔드포인트만 노출)에서 검색 100건/s와 쓰기 100건/s를 동시에 보낼 때 쓰기 p95가 W0 기준 안(+10% 규칙)인가
+- 질문 1: 쓰기 API를 연 앱 JVM(`application`)과 다른 프로세스의 검색 전용 JVM(같은 `Atlas-application` 이미지, 검색 엔드포인트만 노출)에서 검색 100건/s와 쓰기 100건/s를 동시에 보낼 때 쓰기 p95가 W0 기준 안(+10% 규칙)인가
 - 질문 2: 기준 밖이면 원인은 refresh interval, translog 설정, 워밍업 시간(JIT) 중 무엇인가. 한 칸에서 한 요인만 바꿔 분리
 - 해석 주의: 쓰기 부하의 대상 API(`PUT` 상품 변경)는 PostgreSQL과 outbox에만 쓰고 OpenSearch 접근 0건(`application` 환경에 `ATLAS_CATALOG_SEARCH_READ_MODEL_*` 설정 0건, `compose.b.yaml`)
   - 그래서 OpenSearch 설정이 쓰기 p95에 주는 영향은 같은 호스트의 CPU와 디스크 fsync 경합을 거치는 간접 경로에 한정
@@ -1296,7 +1296,7 @@ C1이 질의 구조를 키워(4개 match, 정렬 스크립트) 지연이 달라�
 
 ### 구성
 
-같은 `atlas-application` 이미지(이 브랜치의 HEAD)에서 컨테이너와 환경 변수만 달리한다. 데이터는 300,120건과 핫셋 1,000건, 쓰기 경로는 outbox와 relay 켜짐, OpenSearch는 2.19.1 한 노드(힙 1 GiB, 한도 3 GiB, `cpus 2`, 복제 0), 분석기는 C1(`grams-v2`)
+같은 `Atlas-application` 이미지(이 브랜치의 HEAD)에서 컨테이너와 환경 변수만 달리한다. 데이터는 300,120건과 핫셋 1,000건, 쓰기 경로는 outbox와 relay 켜짐, OpenSearch는 2.19.1 한 노드(힙 1 GiB, 한도 3 GiB, `cpus 2`, 복제 0), 분석기는 C1(`grams-v2`)
 
 | 구성 | 프로세스 | 검색 요청 대상 |
 |---|---|---|
@@ -1559,8 +1559,8 @@ E = SPLIT 쓰기 p95 중앙값 10.7 − W0 중앙값 7.6 = 3.1 ms(W0 대비 1.41
 
 ## 검증 상태
 
-- 구조 변경: 측정은 별도 Boot 모듈로 했고 이후 `atlas-catalog` 안으로 합침. 합친 구성의 시간 값은 이 문서에 없고, 정합성 시험은 같은 불변식으로 이동
-- 합친 뒤 스모크(2026-12-12): `source env.sh evb; S up evb HEAD`, 합성 상품 4개 주입(`inject.py`의 synth 모드, 기대값 파일 출력, 상품 수 4) 통과, indexer-pg와 indexer-os가 같은 `atlas-application` 이미지 role 설정으로 기동, 주입한 ACTIVE 상품이 두 `GET /api/read-model/products/search` 에서 검색 가능, 첫 기동은 `JavaMailSender` bean 부재로 indexer 기동 실패(`SPRING_MAIL_HOST` 추가로 해소), 대시보드 쿼리 10개 중 8개는 series 반환, 부하 전 지표 2개(원본 검색, 쓰기 PUT)는 요청이 없어 0개, cAdvisor 컨테이너별 CPU·메모리 2개 쿼리는 실패(Docker 29 containerd 스토어에서 cAdvisor가 컨테이너 레이어를 못 찾음, 합치기와 무관, `docker stats` 로 대체), relay(상품 변경 → outbox → relay) 경로는 이 스모크의 범위 밖
+- 구조 변경: 측정은 별도 Boot 모듈로 했고 이후 `Atlas-catalog` 안으로 합침. 합친 구성의 시간 값은 이 문서에 없고, 정합성 시험은 같은 불변식으로 이동
+- 합친 뒤 스모크(2026-12-12): `source env.sh evb; S up evb HEAD`, 합성 상품 4개 주입(`inject.py`의 synth 모드, 기대값 파일 출력, 상품 수 4) 통과, indexer-pg와 indexer-os가 같은 `Atlas-application` 이미지 role 설정으로 기동, 주입한 ACTIVE 상품이 두 `GET /api/read-model/products/search` 에서 검색 가능, 첫 기동은 `JavaMailSender` bean 부재로 indexer 기동 실패(`SPRING_MAIL_HOST` 추가로 해소), 대시보드 쿼리 10개 중 8개는 series 반환, 부하 전 지표 2개(원본 검색, 쓰기 PUT)는 요청이 없어 0개, cAdvisor 컨테이너별 CPU·메모리 2개 쿼리는 실패(Docker 29 containerd 스토어에서 cAdvisor가 컨테이너 레이어를 못 찾음, 합치기와 무관, `docker stats` 로 대체), relay(상품 변경 → outbox → relay) 경로는 이 스모크의 범위 밖
 
 - ✓ 구현: outbox(V43), relay, indexer, 후보 B와 C의 저장소 구현, 통합 테스트 8건 통과
 - ✓ 정합(H4)과 broker 중지 회복: 중복 500건, 역전 12,980건, broker 55.6초 중지 뒤 두 저장소 어긋남 0
@@ -1572,9 +1572,9 @@ E = SPLIT 쓰기 p95 중앙값 10.7 − W0 중앙값 7.6 = 3.1 ms(W0 대비 1.41
 - 범위 밖 결정: burst 3배의 A, replay(유효 run 0건), flamegraph와 pev2 0건
 - 후속 측정(#1257): 관련도 후보 3종과 대조군의 일치율, 라벨 품질, replay 1회 실행(C1 설정 주 기준 ✓, 보조 기준 ✗, H6 ✗), C1 검색 지연 3회 18.9~21.0 ms는 판정 입력 아님
 - 공정 대안 비교(#1259): A, A-S, A-P, A-PS, A-R, A-RS 각 3 run, C 5 run, W0 3 run, 통과 후보 0개(내부 개선 3종 ✗, C는 검색 ✓와 쓰기 10% 규칙 ✗)
-- 공정 대안의 시험: `:atlas-catalog:test` 49건(Docker 없는 단위 시험), `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과. `ProductSearchRelevanceIntegrationTest`(원래 식 대조)는 3회 실행에서 모두 skipped 1(Docker 미감지, 원인 확인 0건)이라 실행 0건이고 S1 결과 동일성은 DB 단 64/64 일치로만 확인
+- 공정 대안의 시험: `:Atlas-catalog:test` 49건(Docker 없는 단위 시험), `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과. `ProductSearchRelevanceIntegrationTest`(원래 식 대조)는 3회 실행에서 모두 skipped 1(Docker 미감지, 원인 확인 0건)이라 실행 0건이고 S1 결과 동일성은 DB 단 64/64 일치로만 확인
 - 공정 대안의 GUI 증거: 게시 3장(검색 p95 A와 A-P, pev2), 쓰기 p95와 후보 C 패널은 게시 0건(위 "GUI 증거"). 실행하지 못한 칸: A-R2, `hot_standby_feedback` run, 검색 전용 JVM 구성
 - 측정 한계: 합성 데이터 300,120건(1/33.3), 단일 호스트, 후보별 `cpus: 4`, 2차 창 run은 후보당 2회
 - 검색 전용 JVM(#1261): `search-only` 역할 설정(기본 꺼짐)과 시험 3건(`ProductSearchReadModelRoleTest`, 변경 전 실패와 변경 후 통과), 창 1개 실행(칸 7종, 유효 run 11개와 W0 3, W1 2), SPLIT 판정 ✗(검색 1회차 292.5 ms, 쓰기 p95 10.7, 8.8, 11.2 ms 대 기준 8.4 ms), 요인 분리는 시간 효과와 분리 안 됨, JVM 분리 효과 관측 0.1 ms, 판정 변경 0건(ADR-0168 결정 5 조건 문구 갱신, D-222 `✗` 유지)
-- 검색 전용 JVM의 시험: `:atlas-application:test`의 `ProductSearchReadModelRoleTest` 3건, `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과(Docker 없음), `checkstyleMain`과 `checkstyleTest` 통과
+- 검색 전용 JVM의 시험: `:Atlas-application:test`의 `ProductSearchReadModelRoleTest` 3건, `ModuleBoundaryTest` 11건, `PackageLayoutRulesTest` 17건, `ConfigEnvVarReachabilityTest` 3건 통과(Docker 없음), `checkstyleMain`과 `checkstyleTest` 통과
 - 검색 전용 JVM의 GUI 증거: 게시 3장(검색 p95 SPLIT, 쓰기 API p95 전 칸, `application` CPU flamegraph), 색인 lag p99 패널은 게시 0건

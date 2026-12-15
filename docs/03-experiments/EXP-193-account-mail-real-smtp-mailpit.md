@@ -29,7 +29,7 @@
 
 ## 조건
 
-- 앱: `atlas-application.jar`(bootJar, JDK 25), 로컬 프로세스 1개, 알림 outbox 기본 경로
+- 앱: `Atlas-application.jar`(bootJar, JDK 25), 로컬 프로세스 1개, 알림 outbox 기본 경로
 - DB: PostgreSQL 18.6(Docker, 포트 55432)
 - SMTP: Mailpit v1.34.0(Docker, SMTP 51025, 웹 58025), `SPRING_MAIL_HOST=127.0.0.1`, `SPRING_MAIL_PORT=51025`, `ATLAS_ACCOUNT_MAIL_FROM=atlas@example.test`
 - 호스트 load average 4.78(실행 직전), 측정 목적 부하 실험 아님

@@ -15,13 +15,13 @@ ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 �
 
 ## 확인한 사실
 
-- `atlas-order`, `atlas-inventory`, `atlas-payment`, `atlas-settlement` 모듈: 주문/재고/결제/정산 책임 분리 modular monolith
+- `Atlas-order`, `Atlas-inventory`, `Atlas-payment`, `Atlas-settlement` 모듈: 주문/재고/결제/정산 책임 분리 modular monolith
 - 주문 진입: `CartCheckoutService`/`CheckoutPaymentService`, 이행: `OrderFulfillmentService`. Seller fulfillment location·shipment 개념 기존재
 - 기존 통합 테스트: `LocationRoutedCheckoutIntegrationTest`, `InventoryConcurrencyIntegrationTest`, `OrderShipmentIntegrationTest`
 - 기존 통합 테스트: `OrderRefundLifecycleIntegrationTest`, `BuyerFlowIntegrationTest`, `PaymentWorkflowCrashWindowIntegrationTest`
 - 기존 coverage: 주문/위치/동시성/shipment/refund. Refund provider 응답 유실 후 owner-side 적용 recovery worker 완료 crash-window 회귀 테스트 부재
 - JDK: 기본 PATH 21.0.13.1, Java 25 `/opt/homebrew/opt/openjdk@25` 설치, Gradle 자동 탐지 실패
-- 최초 `:atlas-application:test`: `languageVersion=25` toolchain 미탐색, 테스트 실행 전 중단. `JAVA_HOME` 지정 재실행
+- 최초 `:Atlas-application:test`: `languageVersion=25` toolchain 미탐색, 테스트 실행 전 중단. `JAVA_HOME` 지정 재실행
 
 ## 결정
 
@@ -86,10 +86,10 @@ ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 �
 
 모듈별 테스트 수(합 746):
 
-- `atlas-account` 29, `atlas-admission` 19, `atlas-application` 507
-- `ATLAS-campaign` 10, `ATLAS-cart` 7, `atlas-catalog` 37
-- `atlas-inventory` 5, `atlas-inventory-location` 20, `atlas-order` 48
-- `atlas-payment` 38, `atlas-settlement` 26
+- `Atlas-account` 29, `Atlas-admission` 19, `Atlas-application` 507
+- `ATLAS-campaign` 10, `ATLAS-cart` 7, `Atlas-catalog` 37
+- `Atlas-inventory` 5, `Atlas-inventory-location` 20, `Atlas-order` 48
+- `Atlas-payment` 38, `Atlas-settlement` 26
 
 이 ADR 이후 분산 이행 단계(ADR-0059~0064) 추가/변경 테스트 클래스의 같은 실행 기준 수. 위 6개 클래스와 별개, 단일 실행 기준 수로 이후 변경 여지
 
@@ -113,7 +113,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 # 아래 두 줄은 macOS에서 Colima로 Docker를 쓰는 환경에만 필요하다. Docker Desktop이나 Linux에서는 생략한다.
 export DOCKER_HOST="$(docker context inspect colima --format '{{ .Endpoints.docker.Host }}')"
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
-./gradlew --no-daemon :atlas-application:test \
+./gradlew --no-daemon :Atlas-application:test \
   --tests 'com.atlas.inventory.InventoryConcurrencyIntegrationTest' \
   --tests 'com.atlas.order.LocationRoutedCheckoutIntegrationTest' \
   --tests 'com.atlas.order.OrderShipmentIntegrationTest' \

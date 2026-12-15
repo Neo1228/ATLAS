@@ -10,8 +10,8 @@
 #   ./run.sh claim-before-commit              # stop after location CLAIMED, before buyer commit
 #
 # Preconditions (checked, never built here; no Gradle is run):
-#   * atlas-application/build/libs/atlas-application.jar
-#   * atlas-inventory-location/build/libs/atlas-inventory-location.jar
+#   * Atlas-application/build/libs/Atlas-application.jar
+#   * Atlas-inventory-location/build/libs/Atlas-inventory-location.jar
 #   * JDK 25 (bootJar toolchain) and python3
 #   * docker with postgres:18.6 and axllent/mailpit:v1.34.0 already pulled
 #
@@ -31,10 +31,10 @@ case "$POINT" in
   *) echo "usage: $0 [authorized|capture-before-ledger|claim-before-commit]" >&2; exit 2 ;;
 esac
 
-APP_JAR="${APP_JAR:-$REPO/atlas-application/build/libs/atlas-application.jar}"
-LOCATION_JAR="${LOCATION_JAR:-$REPO/atlas-inventory-location/build/libs/atlas-inventory-location.jar}"
-[[ -f "$APP_JAR" ]] || { echo "missing $APP_JAR (build once: ./gradlew :atlas-application:bootJar)" >&2; exit 2; }
-[[ -f "$LOCATION_JAR" ]] || { echo "missing $LOCATION_JAR (build once: ./gradlew :atlas-inventory-location:bootJar)" >&2; exit 2; }
+APP_JAR="${APP_JAR:-$REPO/Atlas-application/build/libs/Atlas-application.jar}"
+LOCATION_JAR="${LOCATION_JAR:-$REPO/Atlas-inventory-location/build/libs/Atlas-inventory-location.jar}"
+[[ -f "$APP_JAR" ]] || { echo "missing $APP_JAR (build once: ./gradlew :Atlas-application:bootJar)" >&2; exit 2; }
+[[ -f "$LOCATION_JAR" ]] || { echo "missing $LOCATION_JAR (build once: ./gradlew :Atlas-inventory-location:bootJar)" >&2; exit 2; }
 
 command -v docker >/dev/null || { echo "docker is required" >&2; exit 2; }
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 2; }

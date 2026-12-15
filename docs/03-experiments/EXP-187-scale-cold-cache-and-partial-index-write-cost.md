@@ -420,7 +420,7 @@
 
 ## 검증
 
-- `./gradlew :atlas-application:test --tests com.atlas.payment.PaymentRecoveryIntegrationTest --tests com.atlas.ModuleBoundaryTest`: 20 tests, 실패 0건(`.omp/scripts/fullcheck.sh` 태그 `scale1231`)
+- `./gradlew :Atlas-application:test --tests com.atlas.payment.PaymentRecoveryIntegrationTest --tests com.atlas.ModuleBoundaryTest`: 20 tests, 실패 0건(`.omp/scripts/fullcheck.sh` 태그 `scale1231`)
 - 새 테스트 `driftScanInKeyRangeBatchesFindsTheSameDriftsAsOneBigBatch`는 `findDrifts(int)`가 없는 변경 전 코드에서 컴파일 실패(동작 실패가 아님). batch 경계 비교(batch 1,000 대 2)가 검증 대상
 - 문서 검사: `doc-style.py` 통과, `markdownlint-cli2` 0 issues, korean-noun-style `check.py` 오류 0건
 - 측정 run 수: Part 1 warm은 3M과 10M 각 12 case × (버림 1 + 5) = 72 실행, cold는 각 8 case × 5표본 = 40(3M 폐기 1), 10M drift 반복 블록 5, A1 5+5, A2 warm 5 pass·cold 5 pass. Part 2는 3 cell × (warm-up 1 + 10 run) = 33 run(폐기 0)

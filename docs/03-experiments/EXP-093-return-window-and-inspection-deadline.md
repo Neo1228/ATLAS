@@ -191,12 +191,12 @@
 ## 재현
 
 - 환경: JDK 25, Testcontainers PostgreSQL 18.6, `DOCKER_HOST` Colima
-- 통합 시험: `./gradlew --no-daemon --console=plain :atlas-application:test --tests 'com.atlas.order.OrderReturnWindowIntegrationTest'`
-- 단위 시험: `./gradlew --no-daemon --console=plain :atlas-order:test --tests '*ReturnPolicyTest'`
-- 기본값 시험: `./gradlew --no-daemon --console=plain :atlas-application:test --tests '*ReturnPolicyDefaultsTest'`
-- 경계 행렬: 임시 `ReturnWindowProbeIntegrationTest`를 같은 source set에 배치, `EXP093_OUT=<결과 파일> ./gradlew --no-daemon --console=plain :atlas-application:test --tests 'com.atlas.order.ReturnWindowProbeIntegrationTest'`
+- 통합 시험: `./gradlew --no-daemon --console=plain :Atlas-application:test --tests 'com.atlas.order.OrderReturnWindowIntegrationTest'`
+- 단위 시험: `./gradlew --no-daemon --console=plain :Atlas-order:test --tests '*ReturnPolicyTest'`
+- 기본값 시험: `./gradlew --no-daemon --console=plain :Atlas-application:test --tests '*ReturnPolicyDefaultsTest'`
+- 경계 행렬: 임시 `ReturnWindowProbeIntegrationTest`를 같은 source set에 배치, `EXP093_OUT=<결과 파일> ./gradlew --no-daemon --console=plain :Atlas-application:test --tests 'com.atlas.order.ReturnWindowProbeIntegrationTest'`
 - 기준선 코드: `82345acd`, 변경 후 코드: 이 PR 구현
-- race 탐침: `EXP093_ROUNDS=30 EXP093_THREADS=8 EXP093_OUT=<결과 파일> ./gradlew --no-daemon --console=plain :atlas-application:test --rerun --tests 'com.atlas.order.BoundaryRaceRoundsIntegrationTest'`
+- race 탐침: `EXP093_ROUNDS=30 EXP093_THREADS=8 EXP093_OUT=<결과 파일> ./gradlew --no-daemon --console=plain :Atlas-application:test --rerun --tests 'com.atlas.order.BoundaryRaceRoundsIntegrationTest'`
   - 라운드별 신규 주문/재고 3, 경계 8개, +1초 4개
 - 임시 탐침/raw TSV: Git 미포함, 집계/매개변수는 문서 보존
 
@@ -365,7 +365,7 @@
 | clean origin/main | `d6b4d4ed` | 5 | 18 | 0/5 |
 | H3 branch | `ed9cfbf3` | 5 | 18 | 0/5 |
 
-- 명령(각 worktree 5회): `./gradlew --no-daemon --console=plain :atlas-application:test --rerun --tests 'com.atlas.order.LocationReservationServiceIntegrationTest'`
+- 명령(각 worktree 5회): `./gradlew --no-daemon --console=plain :Atlas-application:test --rerun --tests 'com.atlas.order.LocationReservationServiceIntegrationTest'`
 - 두 worktree 10회: 18/18 통과, 0/10 실패
 - 단독 재실행 18/18 + 두 번째 clean check 클래스 18/18: 최초 실패 뒤 0/12 실패
 - rule-of-three 95% 상한: 3/12=25%
@@ -483,7 +483,7 @@
 ## EXP-105 종결 결과
 
 - **G1 — provider 실패 뒤 재검수:** 위 후속 점검(2026-11-26) 절이 실행으로 종결(#679, D-173), 이 PR 재기록 0건
-- **G2 — 공휴일:** `git grep -n -E "BusinessDay|BusinessCalendar|holiday|Holiday|isBusinessDay|calendar" -- atlas-order/src/main/java/com/atlas/order atlas-order/src/test/java/com/atlas/order` 결과 달력 주입 지점 0개
+- **G2 — 공휴일:** `git grep -n -E "BusinessDay|BusinessCalendar|holiday|Holiday|isBusinessDay|calendar" -- Atlas-order/src/main/java/com/atlas/order Atlas-order/src/test/java/com/atlas/order` 결과 달력 주입 지점 0개
   - `ReturnPolicy.java`는 월~금만 계산
   - V1: 2026-12-21 월요일 수령, 5일 때 12-25 포함 12-29 00:00 KST 마감
   - 같은 날 휴일 skip 시 12-30 00:00 KST, 하루 조기 표시 concrete example
@@ -528,8 +528,8 @@ PY
   - 첫 명령: PostgreSQL 통합 클래스 7 tests, 둘째: 단위 클래스 21 tests
 
 ```bash
-./gradlew --no-daemon --console=plain compileJava compileTestJava checkstyleMain checkstyleTest :atlas-application:test --tests 'com.atlas.order.OrderReturnWindowIntegrationTest'
-./gradlew --no-daemon --console=plain compileJava compileTestJava checkstyleMain checkstyleTest :atlas-order:test --tests '*ReturnPolicyTest'
+./gradlew --no-daemon --console=plain compileJava compileTestJava checkstyleMain checkstyleTest :Atlas-application:test --tests 'com.atlas.order.OrderReturnWindowIntegrationTest'
+./gradlew --no-daemon --console=plain compileJava compileTestJava checkstyleMain checkstyleTest :Atlas-order:test --tests '*ReturnPolicyTest'
 ```
 
 - **변이 결과:**

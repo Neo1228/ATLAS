@@ -18,7 +18,7 @@ ADR-0104의 "마감 행 + 꼬리"(Ae)를 before(V10 이전, 이력 전체 합산
 
 | 파일 | 역할 |
 |---|---|
-| `schema.sql` | 측정용 표, 함수, 트리거. 정의는 `ATLAS-application/src/main/resources/db/migration`의 V1, V7, V10에서 이전 |
+| `schema.sql` | 측정용 표, 함수, 트리거. 정의는 `Atlas-application/src/main/resources/db/migration`의 V1, V7, V10에서 이전 |
 | `seed.sql` | 결정적 시드(대상 판매자 392,000 항목 + 배경 원장), 마감 커서, 마감 행, 시드 검사 3종 |
 | `indexes.sql` | 시드 뒤 생성하는 기본 키·인덱스(V1 정의와 동일)와 `ANALYZE` |
 | `refund-before.sql` | pgbench 스크립트. 락 + 이력 전체 보류 잔액 + 분개 1 + 항목 3. `@SELLER@` UUID 치환 |

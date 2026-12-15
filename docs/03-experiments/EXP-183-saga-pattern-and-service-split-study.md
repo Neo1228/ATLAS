@@ -75,13 +75,13 @@
 
 | 후보 | 소유 table(manifest owner) | 코드 위치 | 상위 흐름(보호 대상) |
 |---|---|---|---|
-| K0 inventory-location(대조군) | location scope `inventory_location_*`, `inventory_reservation*` | `atlas-inventory-location` | checkout 예약 |
-| K1 settlement | `settlement_*`, `seller_payout_profile*`, `paypal_balance_report_*`(owner settlement) | `atlas-settlement`와 application payout 조립 | capture 확정 |
-| K2 notification+audit outbox | `account_notification_*`(owner account), `domain_audit_event`(platform) | `atlas-account` 알림, application audit 조립 | 모든 상태 전이 |
-| K3 catalog search read path | `product`, `product_*`, `seller_sku`(owner catalog) 읽기 | `atlas-catalog` 검색, `GET /api/products/search` | checkout, 재고 예약 |
-| K4 admission queue | `admission_*`, `campaign`(owner admission), Redis gate | `atlas-admission` | checkout 진입 |
-| K5 order refund/return saga | `order_refund*`, `order_return*`, `order_inventory_restock`(owner order) | `atlas-order` 환불·반품 | 환불 합계 정합성 |
-| K6 payment | `payment_*`, `paypal_webhook_retry*`(owner payment) | `atlas-payment` | checkout, 환불 |
+| K0 inventory-location(대조군) | location scope `inventory_location_*`, `inventory_reservation*` | `Atlas-inventory-location` | checkout 예약 |
+| K1 settlement | `settlement_*`, `seller_payout_profile*`, `paypal_balance_report_*`(owner settlement) | `Atlas-settlement`와 application payout 조립 | capture 확정 |
+| K2 notification+audit outbox | `account_notification_*`(owner account), `domain_audit_event`(platform) | `Atlas-account` 알림, application audit 조립 | 모든 상태 전이 |
+| K3 catalog search read path | `product`, `product_*`, `seller_sku`(owner catalog) 읽기 | `Atlas-catalog` 검색, `GET /api/products/search` | checkout, 재고 예약 |
+| K4 admission queue | `admission_*`, `campaign`(owner admission), Redis gate | `Atlas-admission` | checkout 진입 |
+| K5 order refund/return saga | `order_refund*`, `order_return*`, `order_inventory_restock`(owner order) | `Atlas-order` 환불·반품 | 환불 합계 정합성 |
+| K6 payment | `payment_*`, `paypal_webhook_retry*`(owner payment) | `Atlas-payment` | checkout, 환불 |
 
 - K0은 이미 분리된 대조군. 같은 rubric이 K0에 둘 이상을 주지 못하면 rubric 자체를 무효로 보고 수정 내역을 이탈 기록에 남김
 - 후보 정의는 manifest glob의 table 집합이며 실제 table 목록은 결과 절에 스키마 쿼리 출력으로 기록

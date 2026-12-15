@@ -26,7 +26,7 @@ services:
   application:
     image: atlas-application:local
     build:
-      context: ./atlas-application
+      context: ./Atlas-application
       dockerfile: Dockerfile
     profiles: ["observability", "loadtest", "edge-cache"]
     environment:
@@ -204,7 +204,7 @@ services:
       K6_MAIL_API_URL: ${K6_MAIL_API_URL:-http://mailpit:8025}
     volumes:
       - ./load-tests:/scripts:ro
-      - ./atlas-application/build/k6-results:/results
+      - ./Atlas-application/build/k6-results:/results
     depends_on:
       - application
       - mailpit

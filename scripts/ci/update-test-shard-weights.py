@@ -23,8 +23,8 @@ import subprocess
 import sys
 import tempfile
 
-TARGET = "atlas-application/src/test/resources/ci/test-shard-weights.properties"
-LOCAL_RESULTS = "atlas-application/build/test-results/test/TEST-*.xml"
+TARGET = "Atlas-application/src/test/resources/ci/test-shard-weights.properties"
+LOCAL_RESULTS = "Atlas-application/build/test-results/test/TEST-*.xml"
 CLASSTIME = re.compile(r"CLASSTIME (\S+) ([\d.]+)")
 JOB_PREFIX = "Application tests"
 HEADER = [
@@ -281,7 +281,7 @@ def main():
     else:
         runs = latest_runs(args.runs, args.cache)
     if not runs or not runs[0]["classes"]:
-        sys.exit("가중치로 쓸 실행 결과가 없습니다. --runs N, --run <id> 또는 로컬에서 ./gradlew :atlas-application:test 후 --local을 쓰세요.")
+        sys.exit("가중치로 쓸 실행 결과가 없습니다. --runs N, --run <id> 또는 로컬에서 ./gradlew :Atlas-application:test 후 --local을 쓰세요.")
 
     weights = report(runs, args.shards, read_weights())
     if args.shard_counts:

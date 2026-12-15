@@ -36,7 +36,7 @@ services:
     depends_on:
       inventory-postgres-a:
         condition: service_healthy
-    command: ["java", "-jar", "/app/atlas-inventory-location.jar"]
+    command: ["java", "-jar", "/app/Atlas-inventory-location.jar"]
     environment:
       INVENTORY_LOCATION_PORT: 8090
       INVENTORY_LOCATION_DB_URL: jdbc:postgresql://inventory-postgres-a:5432/atlas_inventory_a
@@ -45,7 +45,7 @@ services:
       INVENTORY_LOCATION_SERVICE_TOKEN: ${INVENTORY_LOCATION_SERVICE_TOKEN:?Set INVENTORY_LOCATION_SERVICE_TOKEN to a random value of at least 32 characters}
       FULFILLMENT_LOCATION_ID: 00000000-0000-0000-0000-000000000001
     volumes:
-      - ../atlas-inventory-location/build/libs/atlas-inventory-location.jar:/app/atlas-inventory-location.jar:ro
+      - ../Atlas-inventory-location/build/libs/Atlas-inventory-location.jar:/app/Atlas-inventory-location.jar:ro
     ports:
       - "127.0.0.1:${INVENTORY_LOCATION_A_PORT:-8090}:8090"
     restart: unless-stopped
@@ -55,7 +55,7 @@ services:
     depends_on:
       inventory-postgres-b:
         condition: service_healthy
-    command: ["java", "-jar", "/app/atlas-inventory-location.jar"]
+    command: ["java", "-jar", "/app/Atlas-inventory-location.jar"]
     environment:
       INVENTORY_LOCATION_PORT: 8090
       INVENTORY_LOCATION_DB_URL: jdbc:postgresql://inventory-postgres-b:5432/atlas_inventory_b
@@ -64,7 +64,7 @@ services:
       INVENTORY_LOCATION_SERVICE_TOKEN: ${INVENTORY_LOCATION_SERVICE_TOKEN:?Set INVENTORY_LOCATION_SERVICE_TOKEN to a random value of at least 32 characters}
       FULFILLMENT_LOCATION_ID: 00000000-0000-0000-0000-000000000002
     volumes:
-      - ../atlas-inventory-location/build/libs/atlas-inventory-location.jar:/app/atlas-inventory-location.jar:ro
+      - ../Atlas-inventory-location/build/libs/Atlas-inventory-location.jar:/app/Atlas-inventory-location.jar:ro
     ports:
       - "127.0.0.1:${INVENTORY_LOCATION_B_PORT:-8091}:8090"
     restart: unless-stopped

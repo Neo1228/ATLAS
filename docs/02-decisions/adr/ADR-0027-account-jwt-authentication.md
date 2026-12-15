@@ -153,10 +153,10 @@ sequenceDiagram
 - Application/security dependency boundary: ArchUnit 확인
 - Email verification, password reset, optional TOTP MFA: D-084 구현, 검증 완료
 - [EXP-101](../../03-experiments/EXP-101-account-authentication-promise-matrix.md) sentence-to-assertion matrix 참조
-- Account workflow: [AccountService](../../../atlas-account/src/main/java/com/atlas/account/service/AccountService.java), [AccountController](../../../atlas-application/src/main/java/com/atlas/application/controller/account/AccountController.java)
-- Ownership/schema: [AccountOwnershipInterceptor](../../../atlas-application/src/main/java/com/atlas/application/security/AccountOwnershipInterceptor.java), [V25 account migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/ATLAS-application/src/main/resources/db/migration/V25__account_identity.sql) (#529에서 기준 스키마로 통합되기 전 커밋)
-- Unit tests: [AccountServiceTest](../../../atlas-account/src/test/java/com/atlas/account/service/AccountServiceTest.java), [AccountSecurityConfigurationTest](../../../atlas-account/src/test/java/com/atlas/account/config/AccountSecurityConfigurationTest.java)
-- Security tests: [AccountJwtConfigurationTest](../../../atlas-application/src/test/java/com/atlas/application/config/AccountJwtConfigurationTest.java), [AccountOwnershipInterceptorTest](../../../atlas-application/src/test/java/com/atlas/application/security/AccountOwnershipInterceptorTest.java)
+- Account workflow: [AccountService](../../../Atlas-account/src/main/java/com/atlas/account/service/AccountService.java), [AccountController](../../../Atlas-application/src/main/java/com/atlas/application/controller/account/AccountController.java)
+- Ownership/schema: [AccountOwnershipInterceptor](../../../Atlas-application/src/main/java/com/atlas/application/security/AccountOwnershipInterceptor.java), [V25 account migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/Atlas-application/src/main/resources/db/migration/V25__account_identity.sql) (#529에서 기준 스키마로 통합되기 전 커밋)
+- Unit tests: [AccountServiceTest](../../../Atlas-account/src/test/java/com/atlas/account/service/AccountServiceTest.java), [AccountSecurityConfigurationTest](../../../Atlas-account/src/test/java/com/atlas/account/config/AccountSecurityConfigurationTest.java)
+- Security tests: [AccountJwtConfigurationTest](../../../Atlas-application/src/test/java/com/atlas/application/config/AccountJwtConfigurationTest.java), [AccountOwnershipInterceptorTest](../../../Atlas-application/src/test/java/com/atlas/application/security/AccountOwnershipInterceptorTest.java)
 
 ## 참고 자료
 

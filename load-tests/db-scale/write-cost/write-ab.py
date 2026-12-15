@@ -34,7 +34,7 @@ DB = os.environ.get("DB_NAME", "atlas")
 OUT = os.environ.get("OUT") or atlas_local.path("out", "scale-run")
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.environ.get("REPO", os.path.abspath(os.path.join(HERE, "..", "..", "..")))
-V39 = os.path.join(REPO, "atlas-application/src/main/resources/db/migration/V39__refund_sweep_partial_indexes.sql")
+V39 = os.path.join(REPO, "Atlas-application/src/main/resources/db/migration/V39__refund_sweep_partial_indexes.sql")
 INDEXES = ("payment_refund_operation_pending_idx", "order_refund_request_claim_rejected_idx")
 TABLES = ("payment_refund_operation", "order_refund_request")
 

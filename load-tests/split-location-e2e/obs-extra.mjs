@@ -7,7 +7,7 @@ import { ROOT, PRIVATE, RESULTS_DIR, capture, log } from './stack.mjs';
 
 const LOKI = process.env.LOKI_URL;
 const JAEGER = process.env.JAEGER_URL;
-const SERVICE = 'atlas-application';
+const SERVICE = 'Atlas-application';
 
 /** 대시보드 패널 18 의 질의와 같다. 구간 안에 줄이 있을 때만 캡처한다. */
 export const APP_LOGQL = '{job="atlas-app"} |~ "(?i)started atlas|recover|restock|claim|lease" !~ "PayPalReconciliationScheduler"';

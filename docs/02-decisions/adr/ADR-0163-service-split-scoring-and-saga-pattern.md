@@ -76,7 +76,7 @@
 | 결제 결과 반영(payment, settlement 기록, 재고 claim, order PAID) | `CheckoutPaymentServiceImpl.java:517`(`applyPaymentResult`), 한 `transactions.execute`가 `:525`에서 시작, `settlement.recordCheckoutCapture` `:569`, `inventory.claimAll` `:582`, 주문 PAID `:584`, checkout PAID `:588` | 단일 app DB 로컬 ACID, saga 아님 |
 | claim 전 승인 확인과 거절 시 void | `CheckoutPaymentServiceImpl.java:267`(`claimBeforeCapture`), REJECTED 분기의 `voidCheckoutAuthorization` `:278` | 외부 PayPal과 location claim의 보상(saga 보상) |
 | claim 거절 환불 준비 | `CheckoutPaymentServiceImpl.java:434`(`prepareClaimRejectedRefunds`) | 외부 PayPal 환불 보상 |
-| 교차 DB location 예약과 보상 | `ReservationTransitions.java:64`(`claim`), `:370`(`compensate`), `atlas-application/.../RemoteLocationClient.java:35`, 활성 조건 `:34`(`atlas.order-inventory-reservation.enabled=true`, 기본값 `application.yml:433` false) | 별도 DB runtime 호출의 보상(saga 보상), 기본 꺼짐 |
+| 교차 DB location 예약과 보상 | `ReservationTransitions.java:64`(`claim`), `:370`(`compensate`), `Atlas-application/.../RemoteLocationClient.java:35`, 활성 조건 `:34`(`atlas.order-inventory-reservation.enabled=true`, 기본값 `application.yml:433` false) | 별도 DB runtime 호출의 보상(saga 보상), 기본 꺼짐 |
 | durable workflow 상태(보상 아님) | `V1__baseline.sql:525`(`order_inventory_reservation_workflow`), `:780`(`payment_recovery_job`) | process manager의 영속 상태, 재시도와 lease 추적 |
 
 ### 정의의 외부 근거

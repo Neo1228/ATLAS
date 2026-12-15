@@ -11,7 +11,7 @@
 | `metrics.sql` | `pg_stat_user_tables`, WAL, status별 행 수, relay lag 한 표본 |
 | `scripts/*.sql` | pgbench 진입점. `notif_complete/reschedule`, `recovery`, `payout`, `event/audit_insert/rollback`, `probe_*`, `relay_tick` |
 
-- 스키마: `ATLAS-application/src/main/resources/db/migration`의 `V1..V12` 그대로 적용. 벤치 전용 열과 인덱스 0건
+- 스키마: `Atlas-application/src/main/resources/db/migration`의 `V1..V12` 그대로 적용. 벤치 전용 열과 인덱스 0건
 - 앱 worker: 미기동
   - `bench.sql`이 `AccountNotificationRepository`, `PaymentRecoveryRepository`, `PayoutDispatchRepository`, `ReservationEventRepository`의 문장을 복사, 같은 트랜잭션 단위로 실행
   - 감사와 예약 이벤트는 로그 테이블 INSERT 직접 실행. 트리거 경로 비용은 EXP-113 측정값으로 대체

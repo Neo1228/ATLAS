@@ -11,7 +11,7 @@
 - 환율 근거 고정: source와 기준일을 payment attempt에 고정, 재시도와 환불에서 같은 근거 사용([ADR-0030](ADR-0030-paypal-currency-boundary.md))
 - 기본 BOK ECOS provider: API key 요구
 - 사용자 요청: 회원가입이나 API key 없는 무료 환율 API로 PayPal Sandbox 실행
-- [`FrankfurterExchangeRateProvider`](../../../atlas-payment/src/main/java/com/atlas/payment/provider/exchange/FrankfurterExchangeRateProvider.java): keyless ECB 일별 기준환율 endpoint 기존 제공
+- [`FrankfurterExchangeRateProvider`](../../../Atlas-payment/src/main/java/com/atlas/payment/provider/exchange/FrankfurterExchangeRateProvider.java): keyless ECB 일별 기준환율 endpoint 기존 제공
 - 주의: 이 값은 실시간 PayPal quote나 은행 체결률 아님
 
 ## 결정

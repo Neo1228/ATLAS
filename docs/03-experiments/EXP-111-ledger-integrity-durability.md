@@ -183,7 +183,7 @@
 
 ### 불변식 점검 질의 (H1, H1n)
 
-- 질의 소유: `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql` 한 파일, 9개 점검(읽기 전용)
+- 질의 소유: `Atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql` 한 파일, 9개 점검(읽기 전용)
 - 균형 정의: 고전 복식부기 아님, 이 모델의 계정·방향 규칙
 - capture: `PSP_CLEARING` 차변 = `SELLER_PAYABLE` 대변 + `PLATFORM_FEE` 대변 + `SELLER_RESERVE` 대변
 - 환불: `PSP_CLEARING` 대변 = `SELLER_RESERVE` 차변 + `SELLER_PAYABLE` 차변

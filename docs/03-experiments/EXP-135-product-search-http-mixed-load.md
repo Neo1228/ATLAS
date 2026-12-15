@@ -29,7 +29,7 @@
 | A `search` | 25 rps, 30 s | 0 | HTTP 검색 기준선 |
 | B `mix` | 25 rps, 30 s | 25 unit/s, 30 s | 동시 상품 상태, SKU 가격 변경 |
 
-- 카탈로그: EXP-123/126과 같은 시드 파일(`atlas-application/src/test/resources/search/product-search-relevance.sql`, `load-tests/catalog-search/product-search-scale.sql`)로 합성 10만 + 고정 120개
+- 카탈로그: EXP-123/126과 같은 시드 파일(`Atlas-application/src/test/resources/search/product-search-relevance.sql`, `load-tests/catalog-search/product-search-scale.sql`)로 합성 10만 + 고정 120개
 - 질의: `search_fixture_query`의 64개 라벨 질의 / `limit=5` / 가격 조건 0건 — EXP-126의 DB p50/p95와 같은 질의 집합 / 규모 / limit
 - 쓰기: 상품 쓰기 엔드포인트가 JWT를 요구하므로(`ApiSecurityConfiguration.java:63-72`), 앱이 내는 것과 같은 단일 행 UPDATE를 psql 한 세션에서 실행
   - 짝수 unit: `seller_sku.price_won` 변경
@@ -160,7 +160,7 @@
 ## 재현
 
 1. `load-tests/evidence/stack.sh up <tag> <commit>`로 스택 기동(앱 이미지는 커밋별 캐시)
-2. 같은 psql 세션에서 고정 입력과 규모 시드를 잇달아 실행: `atlas-application/src/test/resources/search/product-search-relevance.sql` + `load-tests/catalog-search/product-search-scale.sql`(`-v n=100000`), 이어서 `VACUUM ANALYZE product, product_channel_availability, seller_sku, product_listing_projection`.
+2. 같은 psql 세션에서 고정 입력과 규모 시드를 잇달아 실행: `Atlas-application/src/test/resources/search/product-search-relevance.sql` + `load-tests/catalog-search/product-search-scale.sql`(`-v n=100000`), 이어서 `VACUUM ANALYZE product, product_channel_availability, seller_sku, product_listing_projection`.
 3. 보조 시드: 고정 120 상품과 쓰기풀 200 상품에 SKU 1개씩, 채널 available 상품 전체에 `product_listing_projection` 행
 4. 검색 부하는 `load-tests/catalog-search/mix.js`(이 PR)를 `-e QUERIES_JSON=<64개 질의>` `-e RATE=25 -e DURATION=30s -e LIMIT=5`로 세 번(warm 8 s, A, B) 실행
 5. 쓰기 arm B는 같은 30초 동안 psql 한 세션에서 750 unit을 실행: 짝수 unit `UPDATE seller_sku SET price_won = ... WHERE seller_id = '<시드 셀러>' AND sku_id = 'mix-<i>'`, 홀수 unit `UPDATE product SET status = CASE WHEN status='ACTIVE' THEN 'INACTIVE' ELSE 'ACTIVE' END WHERE product_id = md5('catalog:'||i)::uuid`와 `UPDATE product_listing_projection SET status = (SELECT status FROM product WHERE product_id = ...), updated_at = now() WHERE product_id = ...`, 각 unit 뒤 `pg_sleep(1/25)`.

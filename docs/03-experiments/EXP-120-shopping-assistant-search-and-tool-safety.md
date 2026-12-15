@@ -42,7 +42,7 @@
 | 질의 | 64건, 7종 구성, 상세 아래 |
 | 라벨 | 등급 2(의도 정확 일치)와 등급 1(같은 종류), 실행 전 작성, 작성자 1명 |
 | 지표 | recall@5와 nDCG@5, 상세 아래 |
-| 고정 입력 | `atlas-application/src/test/resources/search/product-search-relevance.sql`(상품, 라벨), `ProductSearchRelevanceIntegrationTest`의 같은 파일 출시 SQL 재생 |
+| 고정 입력 | `Atlas-application/src/test/resources/search/product-search-relevance.sql`(상품, 라벨), `ProductSearchRelevanceIntegrationTest`의 같은 파일 출시 SQL 재생 |
 
 - 데이터베이스: compose와 Testcontainers 동일 이미지, `CREATE DATABASE ... TEMPLATE template0 LC_CTYPE 'C' LC_COLLATE 'C'`
 - ctype: 확인 쿼리는 `datctype` 열 포함

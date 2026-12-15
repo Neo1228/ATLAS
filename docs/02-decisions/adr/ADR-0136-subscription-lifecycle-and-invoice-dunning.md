@@ -17,7 +17,7 @@
 
 **1단계는 plan, subscription lifecycle, invoice 생성, dunning 상태까지 구현하고 auto-charge는 후속으로 분리한다.**
 
-1. `atlas-order` 모듈의 subscription 하위 도메인
+1. `Atlas-order` 모듈의 subscription 하위 도메인
    - `subscription_plan`, `subscription`, `subscription_invoice`
    - seller plan API, buyer subscribe/pause/resume/skip/cancel API
 2. billing

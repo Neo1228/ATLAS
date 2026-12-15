@@ -272,7 +272,7 @@
 ## 재현
 
 ```bash
-./gradlew :atlas-application:bootJar :atlas-inventory-location:bootJar
+./gradlew :Atlas-application:bootJar :Atlas-inventory-location:bootJar
 FAULTS="order-db-kill app-oom" RUNS=5 load-tests/fault-injection/run-fault-injection.sh
 ```
 

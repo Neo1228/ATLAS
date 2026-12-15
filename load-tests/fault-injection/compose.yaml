@@ -21,9 +21,9 @@ x-postgres: &postgres
 x-location: &location
   image: eclipse-temurin:25-jre
   labels: *labels
-  command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/atlas-inventory-location.jar"]
+  command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/Atlas-inventory-location.jar"]
   volumes:
-    - ${LOCATION_JAR:-../../atlas-inventory-location/build/libs/atlas-inventory-location.jar}:/app/atlas-inventory-location.jar:ro
+    - ${LOCATION_JAR:-../../Atlas-inventory-location/build/libs/Atlas-inventory-location.jar}:/app/Atlas-inventory-location.jar:ro
   healthcheck:
     test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8090 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
     interval: 2s
@@ -36,7 +36,7 @@ x-location: &location
 x-app: &app
   image: eclipse-temurin:25-jre
   labels: *labels
-  command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/atlas-application.jar"]
+  command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/Atlas-application.jar"]
   depends_on:
     order-postgres:
       condition: service_healthy
@@ -71,7 +71,7 @@ x-app: &app
     ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_CIRCUIT_OPEN_DURATION: ${LOCATION_CIRCUIT_OPEN_DURATION:-PT10S}
     JAVA_TOOL_OPTIONS: ${APP_JAVA_TOOL_OPTIONS:-}
   volumes:
-    - ${APP_JAR:-../../atlas-application/build/libs/atlas-application.jar}:/app/atlas-application.jar:ro
+    - ${APP_JAR:-../../Atlas-application/build/libs/Atlas-application.jar}:/app/Atlas-application.jar:ro
     - ${FI_DIR:-.}/jvm-negative-dns-ttl0.security:/app/jvm-negative-dns-ttl0.security:ro
   ports:
     - "127.0.0.1::8080"

@@ -125,7 +125,7 @@
    - lock 상태와 load1를 기록
    - base backup 및 WAL archive를 실제 별도 failure domain으로 전송
    - archival lag / target timestamp / restore start / promotion / audit end를 수집
-   - restore 후 `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`의 9개 invariant 모두 0 필수
+   - restore 후 `Atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`의 9개 invariant 모두 0 필수
    - 저장소 분리 여부를 증명 불가 시 미시작
 4. raw logs/CSV/JSON/실행 결과는 repo 밖에 보관하고, 보고서에는 집계 표만 기록
 

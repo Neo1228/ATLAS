@@ -28,9 +28,9 @@
 
 ### 1. 범위와 domain ownership
 
-- `atlas-payment`: buyer capture/refund와 PayPal provider contract 소유
+- `Atlas-payment`: buyer capture/refund와 PayPal provider contract 소유
 - 기존 `payment_attempt`, `payment_refund_operation`, `payment_recovery_job`: durable provider evidence, unknown recovery 기제공 → 전면 rewrite 미실시
-- `atlas-settlement`: Seller payable, payout reservation, fee/reserve policy, payout FX rounding, immutable ledger journal 소유
+- `Atlas-settlement`: Seller payable, payout reservation, fee/reserve policy, payout FX rounding, immutable ledger journal 소유
 - `PayoutFx` contract: KRW payable→USD minor unit 계산과 1% rounding 상한을 settlement가 소유하고, application은 provider quote를 `PayoutFx.Quote`로 전달
 - `SellerPayoutProfile` model: profile submit/confirm/verify/active 전이 결정을 settlement가 소유
 - 기존 `SellerPayoutProfilePolicy` 판정은 model method로 통합
@@ -39,9 +39,9 @@
 - `PayoutManualOperator`: PayPal 미호출 수동 승인, 송금 표시, 확인, provider review 해소를 settlement가 소유
 - application manual adapter: HTTP DTO 변환만 담당
 - application 책임: account 확인, idempotency 검증, persistence orchestration
-- `atlas-application`: 두 domain 사이 operator/API orchestration, payout dispatch outbox, scheduler 소유
-- `atlas-application` 추가 소유: provider reconciliation, metrics
-- Migration: 계속 `atlas-application` 관리
+- `Atlas-application`: 두 domain 사이 operator/API orchestration, payout dispatch outbox, scheduler 소유
+- `Atlas-application` 추가 소유: provider reconciliation, metrics
+- Migration: 계속 `Atlas-application` 관리
 - 외부 PayPal call: DB transaction 밖 실행
 - Payout 승인 상태와 outbox intent: 같은 PostgreSQL transaction commit
 - Provider 결과: application orchestration 경유 settlement 조건부 상태 전이 반영

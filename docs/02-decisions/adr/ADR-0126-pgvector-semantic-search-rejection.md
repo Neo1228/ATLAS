@@ -66,7 +66,7 @@
 - EXP-140 생성과 쓰기: 군집 36초 / 난수 124초(load1 9.91) / 삽입은 색인 없음 3.5초 / HNSW 11.5초(3.3배)
 - EXP-140 질의: 깨끗한 window(load1 6.5~7.0)에서 top-10 기준, HNSW ef_search 40과 기존 n-gram top-5 비교
 - EXP-140 필터: 상태/채널/가격 ≥ 9만원(통과율 11.0%) 필터에서 `LIMIT 10` 기준, `hnsw.iterative_scan='relaxed_order'`는 10행을 채우지만 p95가 0.9 → 2.6 ms로 증가
-- 임베딩 공급자: `atlas-ai`에는 채팅 클라이언트만 존재, 호스트에 `OPENAI_API_KEY`가 없고 `OPENAI_BASE_URL`의 `/embeddings`는 401, 로컬 Ollama에는 `qwen2.5` 생성 모델뿐
+- 임베딩 공급자: `Atlas-ai`에는 채팅 클라이언트만 존재, 호스트에 `OPENAI_API_KEY`가 없고 `OPENAI_BASE_URL`의 `/embeddings`는 401, 로컬 Ollama에는 `qwen2.5` 생성 모델뿐
 - 품질: 사전 등록 지표는 미계산이고, 합성 벡터 관련도 대체는 `설계상 제외`(의미 관련도 근거가 아님)이며, ANN 회수율(ef_search 40) 60/64는 근사 오차일 뿐 의미 품질과 무관
 - ADR-0053: 기존 n-gram은 10만 상품 p95 49.9 ms
 - ADR-0053 한계: 앞으로의 병목 미발생 주장 배제

@@ -75,13 +75,13 @@ D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller store
 - Catalog integration: 동시 반대 방향 move에서 하나만 commit
 - subtree pagination, cursor v4/legacy 호환성
 - public, Seller visibility
-- 결합 검증: `./gradlew --no-daemon --rerun-tasks check :atlas-application:bootJar`
+- 결합 검증: `./gradlew --no-daemon --rerun-tasks check :Atlas-application:bootJar`
 - 결과: 40 suites, 200 tests, 0 failures/errors/skips, `bootJar` 성공
 - 동시성 correctness 확인이며 부하, 성능 benchmark는 아님
 
 ## 검증 상태
 
-- `측정`: `./gradlew --rerun-tasks check :atlas-application:bootJar`, 40 suites, 200 tests, 실패 0
+- `측정`: `./gradlew --rerun-tasks check :Atlas-application:bootJar`, 40 suites, 200 tests, 실패 0
 - `측정`: PostgreSQL Testcontainers V19→V20 upgrade, 기존 Category/Product 보존
 - `가정`: category 깊이 / 팬아웃, subtree 크기, 동시 parent 변경률
 - `설계상 제외`: 부하 / 성능 benchmark, RPS/TPS와 production SLO
@@ -123,5 +123,5 @@ D-074의 flat category는 Seller별 분류와 상품 필터 제공. Seller store
 - 이전 singular `categoryId` 계약의 호환 경로 미제공
 - V29는 기존 `category_id`를 `primary_category_id`로 rename, additional assignment table 생성
 - 기존 Product 연결과 same-Seller FK 보존
-- `:atlas-catalog:test`와 `:atlas-application:compileTestJava` 통과
+- `:Atlas-catalog:test`와 `:Atlas-application:compileTestJava` 통과
 - 신규 PostgreSQL Testcontainers 검증은 Docker provider 초기화 실패로 실행 0건

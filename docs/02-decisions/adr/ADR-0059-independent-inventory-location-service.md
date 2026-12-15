@@ -35,9 +35,9 @@
 ## 결정
 
 1. 새 runtime 구성
-   - root Gradle project `:atlas-inventory-location`, 디렉터리 `atlas-inventory-location`
+   - root Gradle project `:Atlas-inventory-location`, 디렉터리 `Atlas-inventory-location`
    - package `com.atlas.inventorylocation`
-   - 기존 `atlas-inventory` 재고 책임의 별도 process 호스팅, 새 도메인 이름 0건
+   - 기존 `Atlas-inventory` 재고 책임의 별도 process 호스팅, 새 도메인 이름 0건
 2. service instance별 단일 `FULFILLMENT_LOCATION_ID` 소유
    - 해당 location의 PostgreSQL만 읽기·쓰기
    - Compose 구성: location A/B와 각자 database 분리, 장애·정합성 경계 재현

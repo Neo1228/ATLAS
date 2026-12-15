@@ -40,7 +40,7 @@
 
 ## 검증
 
-- `./gradlew :atlas-order:test`
-- `./gradlew :atlas-order:checkstyleMain :atlas-order:checkstyleTest`
+- `./gradlew :Atlas-order:test`
+- `./gradlew :Atlas-order:checkstyleMain :Atlas-order:checkstyleTest`
 - `CheckoutCaptureFencePostgresIntegrationTest`, `CheckoutCancelWithoutAttemptIntegrationTest`
 - 한계: 성능 측정 아님, 구조 분리

@@ -10,7 +10,7 @@
 # database and the topic; each repetition is told apart by its own workflow set.
 # See docs/03-experiments/EXP-089-kafka-outage-repeated.md.
 #
-# Usage (build the jar once: ./gradlew :atlas-application:bootJar):
+# Usage (build the jar once: ./gradlew :Atlas-application:bootJar):
 #   load-tests/kafka-outage/run-kafka-outage.sh
 #   CONDITIONS="control pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 #
@@ -54,8 +54,8 @@ timestamp="$(date +%Y%m%d-%H%M%S)"
 out="${OUT:-$repo_root/.local/kafka-outage/$timestamp}"
 nettools_image="ghcr.io/alexei-led/pumba-alpine-nettools:latest"
 
-APP_JAR="${APP_JAR:-$repo_root/atlas-application/build/libs/atlas-application.jar}"
-[[ -f "$APP_JAR" ]] || { echo "missing $APP_JAR; run ./gradlew :atlas-application:bootJar" >&2; exit 2; }
+APP_JAR="${APP_JAR:-$repo_root/Atlas-application/build/libs/Atlas-application.jar}"
+[[ -f "$APP_JAR" ]] || { echo "missing $APP_JAR; run ./gradlew :Atlas-application:bootJar" >&2; exit 2; }
 export APP_JAR
 for condition in $conditions; do
   case "$condition" in

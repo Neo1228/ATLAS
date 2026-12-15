@@ -4,7 +4,7 @@
 # in-memory event log with the relay's lease loop. No PostgreSQL, no application JVM.
 #
 # The arm is chosen by the classpath, not by a flag:
-#   after   classes from the current checkout's :atlas-application:bootJar (main, fix #660 applied)
+#   after   classes from the current checkout's :Atlas-application:bootJar (main, fix #660 applied)
 #   before  the same class names compiled from the parent of the fix commit (no chunked send,
 #           linger.ms 5, default batch.size)
 # The driver prints the loaded class identity (CHUNK_BYTES field and producer batch.size/linger.ms)
@@ -54,12 +54,12 @@ out="${OUT:-$ATLAS_LOCAL/out/exp143/$arm-$round}"
 java_bin="${JAVA_HOME:+$JAVA_HOME/bin/}java"
 javac_bin="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
 
-app_rel="atlas-application/src/main/java/com/atlas/application"
-jar="$repo_root/ATLAS-application/build/libs/atlas-application.jar"
+app_rel="Atlas-application/src/main/java/com/atlas/application"
+jar="$repo_root/Atlas-application/build/libs/Atlas-application.jar"
 
 if [ ! -f "$jar" ]; then
   echo "building $jar (JDK 25 toolchain required)" >&2
-  (cd "$repo_root" && ./gradlew :atlas-application:bootJar -x test --console=plain -q)
+  (cd "$repo_root" && ./gradlew :Atlas-application:bootJar -x test --console=plain -q)
 fi
 
 # Classes and dependency jars of the application as the running app sees them.

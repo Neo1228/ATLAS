@@ -260,7 +260,7 @@
 
 ## 검증
 
-- `./gradlew :atlas-application:test --tests com.atlas.schema.HotTableReadPathIntegrationTest` 4건 통과, 변경 전 코드에서 2건, V39 없이 2건 실패
+- `./gradlew :Atlas-application:test --tests com.atlas.schema.HotTableReadPathIntegrationTest` 4건 통과, 변경 전 코드에서 2건, V39 없이 2건 실패
 - `ModuleBoundaryTest` 통과
 - 측정 원자료(plan JSON, TSV)는 `experiment-artifacts.md`에 따라 저장소 밖 보관
 

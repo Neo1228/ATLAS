@@ -174,14 +174,14 @@
 
 | 명령 | 목적 |
 |---|---|
-| `./gradlew :atlas-settlement:test --tests '*SettlementPayoutApprovalCandidateTest'` | candidate 경계 |
-| `./gradlew :atlas-settlement:test --tests '*SettlementPayoutStateGuardTest'` | state guard |
-| `./gradlew :atlas-application:test --tests '*PayoutApprovalStateDelegationTest'` | delegation |
-| `./gradlew :atlas-application:test --tests '*PayoutDispatchApprovalServiceTest'` | plan 준비 |
-| `./gradlew :atlas-application:test --tests '*PayoutDispatchApprovalCommitServiceTest'` | commit·replay |
-| `./gradlew :atlas-application:checkstyleMain` | main style |
-| `./gradlew :atlas-application:checkstyleTest` | test style |
-| `./gradlew :atlas-settlement:check` | settlement check |
+| `./gradlew :Atlas-settlement:test --tests '*SettlementPayoutApprovalCandidateTest'` | candidate 경계 |
+| `./gradlew :Atlas-settlement:test --tests '*SettlementPayoutStateGuardTest'` | state guard |
+| `./gradlew :Atlas-application:test --tests '*PayoutApprovalStateDelegationTest'` | delegation |
+| `./gradlew :Atlas-application:test --tests '*PayoutDispatchApprovalServiceTest'` | plan 준비 |
+| `./gradlew :Atlas-application:test --tests '*PayoutDispatchApprovalCommitServiceTest'` | commit·replay |
+| `./gradlew :Atlas-application:checkstyleMain` | main style |
+| `./gradlew :Atlas-application:checkstyleTest` | test style |
+| `./gradlew :Atlas-settlement:check` | settlement check |
 
 ## 후속
 

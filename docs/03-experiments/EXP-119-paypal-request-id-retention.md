@@ -62,7 +62,7 @@ sequenceDiagram
 
 - stub: 통합 시험의 PayPal stub(`PayPalIntegrationTestSupport`, MockWebServer). 환불은 `PayPal-Request-Id`마다 한 번만 처리, capture별 환불 누계 초과 시 `REFUND_AMOUNT_EXCEEDED`, `CAPTURE_FULLY_REFUNDED`로 거절. 보관 기간 끝은 `forgetRefundRequestIds()`(키 기억만 삭제, 누계 유지)로 흉내
 - 칸: 시험 `OrderRefundLifecycleIntegrationTest.unknownRefundOlderThanPayPalRequestIdRetentionIsNotResent`. 수량 2 주문(단가 125원)에서 1개 환불(stub 환불 금액 0.09 USD). 첫 POST는 stub 처리 뒤 연결 종료. 작업 행 `created_at`을 46일 앞으로 이동, 키 망각 뒤 같은 멱등 키로 환불 재요청. 센 값: stub 환불 누계, 환불 POST 수(`providerCalls`)
-- 실행: `./gradlew :atlas-application:test --tests '<시험>' --rerun` 3번. 수가 결정적이라 호스트 잠금 없이 실행(시간 값 미사용)
+- 실행: `./gradlew :Atlas-application:test --tests '<시험>' --rerun` 3번. 수가 결정적이라 호스트 잠금 없이 실행(시간 값 미사용)
 
 ## 결과
 

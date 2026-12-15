@@ -116,9 +116,9 @@
 - 재생 시험 원응답: 이 기록에서 추출
 - 앱 설정 1: `ATLAS_LLM_ENABLED`, `ATLAS_LLM_BASE_URL`, `ATLAS_LLM_MODEL`
 - 앱 설정 2: `ATLAS_LLM_READ_TIMEOUT=PT120S`, 키 미제공
-- 하네스(쇼핑): `ShoppingAssistantLiveModelEvaluation`(atlas-application, Testcontainers PostgreSQL 18.6, 가짜 PayPal)
-- 하네스(반품): `ReturnRecommendationLiveReviewEvaluation`(atlas-order, 2026-11-30 D-207로 atlas-ai 시험으로 이전)
-  - 실행 명령: `./gradlew :atlas-ai:test --tests '*ReturnRecommendationLiveReviewEvaluation'`
+- 하네스(쇼핑): `ShoppingAssistantLiveModelEvaluation`(Atlas-application, Testcontainers PostgreSQL 18.6, 가짜 PayPal)
+- 하네스(반품): `ReturnRecommendationLiveReviewEvaluation`(Atlas-order, 2026-11-30 D-207로 Atlas-ai 시험으로 이전)
+  - 실행 명령: `./gradlew :Atlas-ai:test --tests '*ReturnRecommendationLiveReviewEvaluation'`
 - 실행 조건: 두 하네스 모두 `ATLAS_LLM_LIVE_EVAL=true`일 때만 실행
 - CI: `check`에서 건너뜀
 - 모든 생성: 호스트 측정 잠금(`llmeval`) 보유

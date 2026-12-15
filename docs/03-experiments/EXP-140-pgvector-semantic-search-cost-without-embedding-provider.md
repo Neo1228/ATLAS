@@ -151,7 +151,7 @@ HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 
 
 의미 품질 지표는 라벨 64건의 **recall@10과 nDCG@10**(relevant=2, partial=1)으로 사전 등록. 임베딩 공급자가 없어 값 계산 불가
 
-- 저장소 설정에 임베딩 모델, 엔드포인트 키 0건. `atlas-ai`는 채팅 클라이언트(`OpenAiChatClient`)뿐
+- 저장소 설정에 임베딩 모델, 엔드포인트 키 0건. `Atlas-ai`는 채팅 클라이언트(`OpenAiChatClient`)뿐
 - 호스트에 `OPENAI_API_KEY`가 없고, `OPENAI_BASE_URL`(로컬 8787)의 `/embeddings`는 `401 invalid_api_key`를 반환
 - 로컬 Ollama에는 `qwen2.5` 생성 모델만 있고 임베딩 모델 0건
 
@@ -207,7 +207,7 @@ HNSW의 색인 자체 회수율(정확한 top-10 대비)은 군집 벡터에서 
 ## 재현
 
 1. 두 컨테이너를 기동: `docker run -d --name pg18 -e POSTGRES_PASSWORD=... -p 55432:5432 postgres:18.6 -c shared_buffers=512MB -c work_mem=16MB`, 같은 명령으로 `pgvector/pgvector:pg18`을 55433에
-2. V1~V24를 순서대로 적용한 뒤 고정 입력과 생성기를 한 세션에서 실행: `psql -v n=100000 -f atlas-application/src/test/resources/search/product-search-relevance.sql -f load-tests/catalog-search/product-search-scale.sql`, 이어서 `VACUUM ANALYZE product; VACUUM ANALYZE product_channel_availability;`.
+2. V1~V24를 순서대로 적용한 뒤 고정 입력과 생성기를 한 세션에서 실행: `psql -v n=100000 -f Atlas-application/src/test/resources/search/product-search-relevance.sql -f load-tests/catalog-search/product-search-scale.sql`, 이어서 `VACUUM ANALYZE product; VACUUM ANALYZE product_channel_availability;`.
 3. 기준선은 `bench_variant`에 `searchPublic` 문자열을 넣고 `bench_run`/`bench_report`(EXP-123 하네스)로 64건 × 5바퀴
 4. 벡터는 `product_vector(product_id uuid PRIMARY KEY, embedding vector(384))`에 `md5(product_id || ':' || g)` 난수 384개를 넣어 생성하고, HNSW는 `CREATE INDEX ... USING hnsw (embedding vector_cosine_ops) WITH (m=16, ef_construction=64)`, IVFFlat은 `lists=100`.
 5. 질의 64개는 `bench_vec`에 넣고 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`을 5바퀴 돌려 `Execution Time`을 수집. 정확한 top-10은 `enable_indexscan=off`, `enable_bitmapscan=off`로 같은 질의를 돌려 비교

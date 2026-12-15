@@ -175,10 +175,10 @@ API: 출고 `POST /api/sellers/{sellerId}/orders/{orderId}/shipments`(`fulfillme
 
 - 단일 호스트, 최종 run 1회, 락 획득 시 load1 13.31 (직전 다른 에이전트 측정). 시간 값은 맥락용, 결론은 건수와 불변식 기준
 - 수량 4, 단가 1,000원, 반품 수량 1 한 가지 조합. 반올림 경계 금액과 한 반품 요청에 두 shipment 걸침(한 줄에 shipment 1개 제약)은 시험 대상이 아님
-- 반품 줄은 한 order item. 복수 order item, 쿠폰 할인 안분은 [`ConcurrentRefundMoneyInvariantIntegrationTest`](../../atlas-application/src/test/java/com/atlas/order/ConcurrentRefundMoneyInvariantIntegrationTest.java) 범위
+- 반품 줄은 한 order item. 복수 order item, 쿠폰 할인 안분은 [`ConcurrentRefundMoneyInvariantIntegrationTest`](../../Atlas-application/src/test/java/com/atlas/order/ConcurrentRefundMoneyInvariantIntegrationTest.java) 범위
 - 같은 검수 동시 3요청의 응답 코드 분포는 run 1회 관측(3건 모두 200)이고 200/409 비율 미고정
 - location runtime 2개는 같은 호스트의 Docker 컨테이너이며 다중 호스트와 restock 호출 장애 주입은 제외 (장애 수렴은 [EXP-064](EXP-064-location-fault-convergence.md) 범위)
-- 반품 기간 경계와 검수 마감은 [`ReturnPolicy`](../../atlas-order/src/main/java/com/atlas/order/config/ReturnPolicy.java) 단위 시험 범위, 이 run은 기간 내 요청만
+- 반품 기간 경계와 검수 마감은 [`ReturnPolicy`](../../Atlas-order/src/main/java/com/atlas/order/config/ReturnPolicy.java) 단위 시험 범위, 이 run은 기간 내 요청만
 - 반품 권고 LLM 검토 층은 꺼짐(기본값). 규칙 결과만 사용
 - FX는 `SYNTHETIC_FIXTURE` 고정 환율이며 BOK ECOS 실시간 환율 경로는 제외
 - PayPal Sandbox 1회라 Sandbox 쪽 간헐 오류는 관측 범위 밖

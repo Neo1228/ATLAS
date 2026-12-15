@@ -10,8 +10,8 @@
 ## 전제
 
 - JDK 25 (bootJar toolchain)
-- `atlas-application/build/libs/atlas-application.jar`
-- `atlas-inventory-location/build/libs/atlas-inventory-location.jar`
+- `Atlas-application/build/libs/Atlas-application.jar`
+- `Atlas-inventory-location/build/libs/Atlas-inventory-location.jar`
 - Docker와 `postgres:18.6`, `axllent/mailpit:v1.34.0` 이미지
 - 하네스의 Gradle 실행 0
 
@@ -36,8 +36,8 @@ KEEP_STACK=1 load-tests/payment-failover/run.sh            # 컨테이너 보존
 ```text
 host 127.0.0.1
   paypal_stub.py                   성공 전용 PayPal + capture hold + 호출 계수
-  atlas-application (JDK 25)       buyer/order/payment/ledger + order-side workflow
-  atlas-inventory-location         location 예약 CLAIMED 효과
+  Atlas-application (JDK 25)       buyer/order/payment/ledger + order-side workflow
+  Atlas-inventory-location         location 예약 CLAIMED 효과
 docker
   order-postgres                   buyer-side DB (정지 대상)
   location-postgres                location 예약·재고

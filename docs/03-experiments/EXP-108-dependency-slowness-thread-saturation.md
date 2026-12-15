@@ -110,7 +110,7 @@
 
 ## 측정 방법 (사전 등록)
 
-- 대상: `9a14fe4c`의 `atlas-application` bootJar, 별도 JVM(JDK 25, `-Xms1g -Xmx1g`)
+- 대상: `9a14fe4c`의 `Atlas-application` bootJar, 별도 JVM(JDK 25, `-Xms1g -Xmx1g`)
 - PayPal: `ATLAS_PAYMENT_PROVIDER=paypal`·로컬 가짜 서버(`ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true`)
 - 위치 서비스 endpoint: 로컬 가짜 서버
 - PostgreSQL: 18.6 컨테이너(`max_connections=200`)
@@ -394,7 +394,7 @@
 | M2: 거절하면서도 호출을 먼저 보냄 | 2 실패(1, 2번) |
 
 - 변이 복원: `cmp` 동일 확인
-- 기존 `atlas-payment` 시험: 통과(`:atlas-payment:test`)
+- 기존 `Atlas-payment` 시험: 통과(`:Atlas-payment:test`)
 
 ## 후속
 
@@ -531,7 +531,7 @@ docker exec -i <이름> psql -U atlas -d atlas -v sellers=20 -v products_per_sel
 # 앱(기준 jar: 이 PR의 기준 커밋 9a14fe4c의 bootJar)
 ATLAS_PAYMENT_PROVIDER=paypal PAYPAL_BASE_URL=http://127.0.0.1:<PayPal 포트> ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true \
 PAYPAL_CLIENT_ID=<가짜> PAYPAL_CLIENT_SECRET=<가짜> PAYPAL_WEBHOOK_ID=<가짜> ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter \
-java -Xms1g -Xmx1g -jar atlas-application.jar --server.port=<앱 포트> --management.server.port=<관리 포트> \
+java -Xms1g -Xmx1g -jar Atlas-application.jar --server.port=<앱 포트> --management.server.port=<관리 포트> \
   --spring.profiles.active=observability --atlas.order-inventory-reservation.enabled=true \
   --atlas.order-inventory-reservation.api-token=<32자 이상> --atlas.order-inventory-reservation.service-token=<32자 이상> \
   "--atlas.order-inventory-reservation.location-endpoints=<위치 ID>=http://127.0.0.1:<위치 포트>"

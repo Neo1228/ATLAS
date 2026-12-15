@@ -45,10 +45,10 @@
 
 ### 대상 경로와 데이터
 
-- Controller: [`SellerSettlementStatementController`](../../atlas-application/src/main/java/com/atlas/application/controller/settlement/SellerSettlementStatementController.java)
-- Service: [`SettlementServiceImpl.getSellerStatement`](../../atlas-settlement/src/main/java/com/atlas/settlement/service/impl/SettlementServiceImpl.java)
-- Repository: [`SettlementJournalRepository`](../../atlas-settlement/src/main/java/com/atlas/settlement/repository/SettlementJournalRepository.java)
-- 기존 의미·페이지 검증: [`SettlementStatementIntegrationTest`](../../atlas-application/src/test/java/com/atlas/settlement/SettlementStatementIntegrationTest.java)
+- Controller: [`SellerSettlementStatementController`](../../Atlas-application/src/main/java/com/atlas/application/controller/settlement/SellerSettlementStatementController.java)
+- Service: [`SettlementServiceImpl.getSellerStatement`](../../Atlas-settlement/src/main/java/com/atlas/settlement/service/impl/SettlementServiceImpl.java)
+- Repository: [`SettlementJournalRepository`](../../Atlas-settlement/src/main/java/com/atlas/settlement/repository/SettlementJournalRepository.java)
+- 기존 의미·페이지 검증: [`SettlementStatementIntegrationTest`](../../Atlas-application/src/test/java/com/atlas/settlement/SettlementStatementIntegrationTest.java)
 - EXP-018 100k fixture: Seller 100명, checkout journal 100,000건
 - Allocation 100,000건, balanced entry 200,000건
 - 금액 100 KRW, `recorded_at` 초당 1건, Seller 1의 allocation 1,000건

@@ -428,7 +428,7 @@
       "type": "prometheus",
       "uid": "atlas-prometheus"
      },
-     "expr": "avg by (job) (process_cpu_usage{job=~\"atlas-application|notification-consumer\"})",
+     "expr": "avg by (job) (process_cpu_usage{job=~\"Atlas-application|notification-consumer\"})",
      "legendFormat": "{{job}}"
     }
    ]

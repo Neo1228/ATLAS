@@ -54,8 +54,8 @@
 
 ## 검증
 
-- `./gradlew :atlas-payment:test`
-- `./gradlew :atlas-payment:checkstyleMain :atlas-payment:checkstyleTest`
+- `./gradlew :Atlas-payment:test`
+- `./gradlew :Atlas-payment:checkstyleMain :Atlas-payment:checkstyleTest`
 - `PaymentCaptureCancellationFenceTest`: capture 예약·취소 fence
 - `PaymentServiceImplWebhookLockTest`: owner lock 적용
 - `PaymentWebhooksAuthorizationEventTest`: authorization webhook

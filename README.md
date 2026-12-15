@@ -20,17 +20,17 @@
 
 | 모듈 디렉터리 | 책임 |
 |---|---|
-| `atlas-application/` | Spring Boot 실행, HTTP API, 보안, 공통 오류, Flyway migration, load shedding |
-| `atlas-account/` | Buyer account, Seller profile, JWT와 refresh session revoke |
-| `atlas-catalog/` | Seller, Product, category, SKU, 가격, 판매 상태, coupon, 관련도 검색, 선택적 Redis read cache |
-| `atlas-admission/` | 선착순 대기열과 입장권(ticket), 결제 진입 슬롯, Campaign 참여 자격 |
-| `atlas-inventory/` | 재고 수량 관리, 예약, 출고 위치(location), 위치 간 이동 |
-| `atlas-inventory-location/` | 독립 Spring Boot runtime, process당 location 1개와 별도 PostgreSQL |
-| `atlas-order/` | Seller별 주문, 배송, 반품, 환불, cart, subscription plan, invoice, dunning |
-| `atlas-payment/` | PayPal authorization/capture/refund, webhook, 결과 불명 복구 |
-| `atlas-settlement/` | 결제·환불 내역을 기록하는 내부 원장(ledger), Seller별 정산 배분, 정산서, 지급 |
-| `atlas-ai/` | 쇼핑 비서와 반품 권고 LLM 구현. 도메인 모듈은 이 모듈에 의존하지 않고 설정으로만 사용 |
-| `atlas-ad/` | 광고 캠페인, 소재, 예산과 OpenRTB 입찰, 노출, 클릭, 전환 이벤트, 예산 원장 |
+| `Atlas-application/` | Spring Boot 실행, HTTP API, 보안, 공통 오류, Flyway migration, load shedding |
+| `Atlas-account/` | Buyer account, Seller profile, JWT와 refresh session revoke |
+| `Atlas-catalog/` | Seller, Product, category, SKU, 가격, 판매 상태, coupon, 관련도 검색, 선택적 Redis read cache |
+| `Atlas-admission/` | 선착순 대기열과 입장권(ticket), 결제 진입 슬롯, Campaign 참여 자격 |
+| `Atlas-inventory/` | 재고 수량 관리, 예약, 출고 위치(location), 위치 간 이동 |
+| `Atlas-inventory-location/` | 독립 Spring Boot runtime, process당 location 1개와 별도 PostgreSQL |
+| `Atlas-order/` | Seller별 주문, 배송, 반품, 환불, cart, subscription plan, invoice, dunning |
+| `Atlas-payment/` | PayPal authorization/capture/refund, webhook, 결과 불명 복구 |
+| `Atlas-settlement/` | 결제·환불 내역을 기록하는 내부 원장(ledger), Seller별 정산 배분, 정산서, 지급 |
+| `Atlas-ai/` | 쇼핑 비서와 반품 권고 LLM 구현. 도메인 모듈은 이 모듈에 의존하지 않고 설정으로만 사용 |
+| `Atlas-ad/` | 광고 캠페인, 소재, 예산과 OpenRTB 입찰, 노출, 클릭, 전환 이벤트, 예산 원장 |
 
 각 기능의 API 동작과 운영 절차는 [기능 상세와 운영 가이드](docs/operations-guide.md), 모듈 경계는 [ADR-0003](docs/02-decisions/adr/ADR-0003-gradle-module-boundaries.md) 참조
 
@@ -60,7 +60,7 @@ PayPal API 호출은 DB transaction 밖에서 수행한다. 확인된 응답만 
 | 독립 inventory-location | `atlas.order-inventory-reservation.enabled`, `location-endpoints` | [운영 가이드](docs/operations-guide.md#독립-inventory-location-실행) |
 | 특정 상품 주문 폭주 방어(hot SKU admission gate, Redis) | `atlas.order-inventory-reservation.admission-gate.enabled`, `redis-uri` | [운영 가이드](docs/operations-guide.md#핫-sku-admission-gate-선택) |
 | 과부하 시 요청 거절(load shedding) | `atlas.load-shedding.global.enabled` | [운영 가이드](docs/operations-guide.md#과부하-load-shedding-adr-0157) |
-| 공개 상품 검색 Redis read cache | `spring.catalog.cache.enabled` | [운영 가이드](docs/operations-guide.md#공개-상품-검색-redis-read-cache-선택) |
+| 공개 상품 검색 Redis read cache | `atlas.catalog.cache.enabled` | [운영 가이드](docs/operations-guide.md#공개-상품-검색-redis-read-cache-선택) |
 | 예약 이벤트 Kafka 발행(outbox relay) | `atlas.order-inventory-reservation.event-relay.enabled` | [운영 가이드](docs/operations-guide.md#이벤트-로그와-kafka-relay-선택) |
 | 정산 조회용 복제 모델(projection, 별도 JVM·DB) | `atlas.settlement.projection.enabled` | [운영 가이드](docs/operations-guide.md#정산-조회-투영-v41-adr-0167-선택) |
 | 상품 검색용 조회 모델(read model) | `atlas.catalog.search-read-model.enabled` | [운영 가이드](docs/operations-guide.md#상품-검색-read-model-선택-adr-0168) |
@@ -83,7 +83,7 @@ set -a
 . ./.env.local
 set +a
 docker compose up -d --wait postgres
-./gradlew :atlas-application:bootRun
+./gradlew :Atlas-application:bootRun
 ```
 
 - compose 기본 서비스는 PostgreSQL. application과 메일 서버(Mailpit)는 `observability`, `loadtest`, `edge-cache` 프로파일에서 함께 기동
@@ -92,7 +92,7 @@ docker compose up -d --wait postgres
 ### 검증
 
 ```sh
-./gradlew --no-daemon check :atlas-application:bootJar
+./gradlew --no-daemon check :Atlas-application:bootJar
 git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 ```
 

@@ -23,7 +23,7 @@
 
 ## 결정
 
-- `atlas-order` 안에서 주문, 결제와 분리된 fulfillment lifecycle 관리
+- `Atlas-order` 안에서 주문, 결제와 분리된 fulfillment lifecycle 관리
 - 새 Gradle 모듈이나 별도 서비스 미추가
 - 모든 `PAID` Order에 fulfillment record 1건
 - `CART`와 `CAMPAIGN` 주문 모두 대상

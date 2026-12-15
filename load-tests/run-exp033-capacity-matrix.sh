@@ -91,7 +91,7 @@ case "$workload" in
         ;;
 esac
 
-results_dir="atlas-application/build/k6-results"
+results_dir="Atlas-application/build/k6-results"
 api_url="http://127.0.0.1:18080"
 prometheus_url="http://127.0.0.1:9090"
 grafana_url="http://127.0.0.1:3000"
@@ -305,7 +305,7 @@ for spec in "${scenarios[@]}"; do
         'expiry_duration_max|max_over_time(atlas_expiry_sweep_duration_seconds_max[3m])'
         'expiry_runs|increase(atlas_expiry_sweep_runs_total[3m])'
         'expiry_changed|increase(atlas_expiry_sweep_changed_total[3m])'
-        'application_up|up{job="atlas-application"}'
+        'application_up|up{job="Atlas-application"}'
         # datname="atlas" excludes the template1/postgres databases, which otherwise
         # inflate the connection and block counters by roughly 4x on a fresh stack.
         'postgres_connections|sum(pg_stat_database_numbackends{datname="atlas"})'

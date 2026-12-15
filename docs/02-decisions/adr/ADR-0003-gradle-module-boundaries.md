@@ -24,24 +24,24 @@
 ## 결정
 
 - ATLAS는 Spring Boot modular monolith
-- `:atlas-application`이 다른 Gradle project 조립, 실행
+- `:Atlas-application`이 다른 Gradle project 조립, 실행
 - 후속 결정은 Catalog, Cart, Fulfillment, Settlement와 Account 경계 확장
 - Gradle project 추가는 독립 서비스 분리 미해당
 
 | Gradle project path | 소유 책임 |
 |---|---|
-| `:atlas-application` | Spring Boot 실행, HTTP/controller, 보안, 오류 설정, Flyway |
-| `:atlas-account` | Account, Buyer/Seller identity 연결, JWT, refresh session |
-| `:atlas-catalog` | Seller, Product/category/SKU, 가격과 판매 channel |
-| `:atlas-admission` | FIFO queue, ticket, idempotency, checkout slot, Campaign과 판매 자격(구 `campaign-module`) |
-| `:atlas-inventory` | 재고 pool, 예약, location, adjustment, transfer |
-| `:atlas-inventory-location` | 별도 프로세스·DB의 location 재고 서비스(ADR-0059) |
-| `:atlas-order` | Buyer-wide Cart/CartItem(구 `cart-module`), BuyerCheckout, SellerOrder/OrderItem, 배송, 환불 및 반품 |
-| `:atlas-payment` | PayPal provider operation, PaymentAttempt, webhook, recovery |
-| `:atlas-settlement` | Capture/refund ledger, Seller allocation과 statement |
-| `:atlas-ai` | LLM client, 쇼핑 비서, 반품 검토 구현(ADR-0109) |
+| `:Atlas-application` | Spring Boot 실행, HTTP/controller, 보안, 오류 설정, Flyway |
+| `:Atlas-account` | Account, Buyer/Seller identity 연결, JWT, refresh session |
+| `:Atlas-catalog` | Seller, Product/category/SKU, 가격과 판매 channel |
+| `:Atlas-admission` | FIFO queue, ticket, idempotency, checkout slot, Campaign과 판매 자격(구 `campaign-module`) |
+| `:Atlas-inventory` | 재고 pool, 예약, location, adjustment, transfer |
+| `:Atlas-inventory-location` | 별도 프로세스·DB의 location 재고 서비스(ADR-0059) |
+| `:Atlas-order` | Buyer-wide Cart/CartItem(구 `cart-module`), BuyerCheckout, SellerOrder/OrderItem, 배송, 환불 및 반품 |
+| `:Atlas-payment` | PayPal provider operation, PaymentAttempt, webhook, recovery |
+| `:Atlas-settlement` | Capture/refund ledger, Seller allocation과 statement |
+| `:Atlas-ai` | LLM client, 쇼핑 비서, 반품 검토 구현(ADR-0109) |
 
-- 후속 변경: `cart`는 `order`, `campaign`은 `admission`으로 병합([ADR-0071](ADR-0071-merge-small-campaign-cart-modules.md)). `inventory-location`과 `atlas-ai`는 이후 추가
+- 후속 변경: `cart`는 `order`, `campaign`은 `admission`으로 병합([ADR-0071](ADR-0071-merge-small-campaign-cart-modules.md)). `inventory-location`과 `Atlas-ai`는 이후 추가
 - Gradle dependency graph는 각 디렉터리의 `build.gradle` 기준
 - `ModuleBoundaryTest`가 허용 경계 검증, 모듈 간 호출은 public `.service`와 DTO 계약 사용
 - 현재 모듈 개요는 [README](../../../README.md#현재-기능과-모듈) 참고
@@ -82,7 +82,7 @@
 - **CRUD, schema:** 일반 CRUD는 JPA, schema는 Flyway 소유
 - Hibernate는 `ddl-auto=validate`
 - **특화 SQL:** PostgreSQL 전용 lock, sequence, guarded update만 `.repository`에서 JDBC/native SQL 담당
-- **HTTP:** controller, transport DTO, 설정, 오류 변환은 `atlas-application` 소유
+- **HTTP:** controller, transport DTO, 설정, 오류 변환은 `Atlas-application` 소유
 - HTTP/domain request 분리는 입력 모양이나 validation 규칙 차이 시에만 허용
 - **Transaction:** 불변조건 기준 경계 설정
 - Admission counter+ticket, Inventory pool+reservation은 한 transaction
@@ -95,7 +95,7 @@
 
 ## 결과와 한계
 
-- `atlas-application`은 Spring Boot application 조립, 실행
+- `Atlas-application`은 Spring Boot application 조립, 실행
 - Gradle dependency graph와 ArchUnit test가 module 방향, public contract 검사
 - 현재 module 책임은 [README](../../../README.md#현재-기능과-모듈) 기준
 - JPA와 PostgreSQL SQL 범위, 절충은 ADR-0004 기록

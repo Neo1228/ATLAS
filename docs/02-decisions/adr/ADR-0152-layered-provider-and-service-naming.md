@@ -155,16 +155,16 @@
 
 | 명령 | 목적 |
 |---|---|
-| `./gradlew :atlas-application:test --tests '*ProviderLayerContractTest'` | provider 경계 |
-| `./gradlew :atlas-application:test --tests '*RemoteLocationClientTest'` | HTTP adapter |
-| `./gradlew :atlas-application:test --tests '*StockAdmissionGateTest'` | Redis adapter |
-| `./gradlew :atlas-application:test --tests '*EventBrokerPublishersReservationTest'` | Kafka adapter |
-| `./gradlew :atlas-settlement:test --tests '*PayoutFxServiceImplTest'` | FX 계산 |
-| `./gradlew :atlas-settlement:test --tests '*PayoutDispatchOutcomeServiceImplTest'` | outcome 전이 |
-| `./gradlew :atlas-settlement:test --tests '*PayoutManualOperatorServiceImplTest'` | manual 명령 |
-| `./gradlew :atlas-application:checkstyleMain` | main style |
-| `./gradlew :atlas-application:checkstyleTest` | test style |
-| `./gradlew :atlas-settlement:check` | settlement check |
+| `./gradlew :Atlas-application:test --tests '*ProviderLayerContractTest'` | provider 경계 |
+| `./gradlew :Atlas-application:test --tests '*RemoteLocationClientTest'` | HTTP adapter |
+| `./gradlew :Atlas-application:test --tests '*StockAdmissionGateTest'` | Redis adapter |
+| `./gradlew :Atlas-application:test --tests '*EventBrokerPublishersReservationTest'` | Kafka adapter |
+| `./gradlew :Atlas-settlement:test --tests '*PayoutFxServiceImplTest'` | FX 계산 |
+| `./gradlew :Atlas-settlement:test --tests '*PayoutDispatchOutcomeServiceImplTest'` | outcome 전이 |
+| `./gradlew :Atlas-settlement:test --tests '*PayoutManualOperatorServiceImplTest'` | manual 명령 |
+| `./gradlew :Atlas-application:checkstyleMain` | main style |
+| `./gradlew :Atlas-application:checkstyleTest` | test style |
+| `./gradlew :Atlas-settlement:check` | settlement check |
 
 ## 운영 체크
 

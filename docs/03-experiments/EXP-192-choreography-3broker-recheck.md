@@ -155,7 +155,7 @@
 ### 방법
 
 - 구동: `load-tests/event-platform/d-choreography-recheck/run.py up`, `run.py run --patterns a,c,d --seed 192 --reps 3`, `run.py summary`. 결과 JSON은 저장소 밖(`~/.cache/atlas-ev-d192`)
-- C1: PostgreSQL 18.6 컨테이너에 `atlas-application` Flyway migration을 번호순 적용한 뒤 `python3 scripts/coupling-audit.py fk --container <컨테이너>`, `cadence`, `tx-static`, `sql`
+- C1: PostgreSQL 18.6 컨테이너에 `Atlas-application` Flyway migration을 번호순 적용한 뒤 `python3 scripts/coupling-audit.py fk --container <컨테이너>`, `cadence`, `tx-static`, `sql`
 - 사전 등록 이전의 하네스 확인 run(base 1건씩, 판정 입력 0건)에서 (c) base의 중복 효과 215~1,064건과 (d) base의 stuck 1,186건이 관찰되어 consumer offset commit 실패 처리, fetch 대기·session timeout 설정, outbox relay claim을 차례로 수정. 수정별 효과 분리 0건(한 번에 하나씩 재측정하지 않음)이며 이 run의 값은 표에서 제외
 
 ## 관측 계획과 GUI 증거
@@ -248,8 +248,8 @@
 | payment | payment(K6) | 2(`order_refund_request→payment_refund_operation`, `payment_attempt→buyer_checkout`) | 6 | 14 | 불성립 |
 | ledger | settlement(K1) | 6 | 4 | 12 | 불성립 |
 
-- 스키마 사실: table 91개, FK 96개, cross-owner FK 23개로 EXP-183(V1~V40)과 동일. origin/main의 EXP-183 이후 변경 3 commit 중 `atlas-*/src/main` 변경 0건
-- m1.2는 이 실험에서 다시 수집하지 않음: 실제 PayPal Sandbox 자격 증명이 필요한 e2e(`flow.mjs`)가 필요하고 EXP-183 수집 시점 이후 transaction 경계를 바꾸는 `atlas-*/src/main` 변경이 0건. 정적 보조(`tx-static`)가 EXP-183 값(payment 14, settlement 12)과 같음을 확인
+- 스키마 사실: table 91개, FK 96개, cross-owner FK 23개로 EXP-183(V1~V40)과 동일. origin/main의 EXP-183 이후 변경 3 commit 중 `Atlas-*/src/main` 변경 0건
+- m1.2는 이 실험에서 다시 수집하지 않음: 실제 PayPal Sandbox 자격 증명이 필요한 e2e(`flow.mjs`)가 필요하고 EXP-183 수집 시점 이후 transaction 경계를 바꾸는 `Atlas-*/src/main` 변경이 0건. 정적 보조(`tx-static`)가 EXP-183 값(payment 14, settlement 12)과 같음을 확인
 - 배포 주기 재계산(`cadence`, 최근 90일 이력 43일, non-merge commit 723건): payment 37 commit 단독 24%(application 동반 허용 51%), settlement 34 commit 단독 6%(동반 허용 59%). EXP-183(36 commit 53%, 34 commit 59%)과 같은 수준
 - 결론: saga 세 서비스를 서비스별 DB로 나누면 transaction 공유 0건이 성립하는 서비스는 reservation 하나. payment와 ledger를 분리하면 `CheckoutPaymentServiceImpl.applyPaymentResult`(inventory, payment, settlement 세 모듈을 한 transaction에서 호출)와 `OrderRefundServiceImpl.finalizeRefund`가 분산 transaction이 되어 새 플랫폼 금지 전제와 충돌
 
@@ -612,7 +612,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 
 | 구성 | EXP-183 하네스 | 이 하네스(EXP-192, #1259) | ATLAS 운영 코드(참고) |
 |---|---|---|---|
-| 서비스 process 실행 환경 | Python process 5개를 runner 컨테이너 1개에 모음 | Python 컨테이너 10개(orch 1, client 1, location, payment, ledger, notify 각 2 instance), JVM 0개 | JVM 1개(`atlas-application`), `atlas-inventory-location`을 켜면 JVM 2개(기본은 꺼짐) |
+| 서비스 process 실행 환경 | Python process 5개를 runner 컨테이너 1개에 모음 | Python 컨테이너 10개(orch 1, client 1, location, payment, ledger, notify 각 2 instance), JVM 0개 | JVM 1개(`Atlas-application`), `Atlas-inventory-location`을 켜면 JVM 2개(기본은 꺼짐) |
 | PostgreSQL 인스턴스 | 2(오케스트레이터 1, 단계 서비스 4 database 공유 1) | 5(`pg-orch`, `pg-loc`, `pg-pay`, `pg-led`, `pg-ntf`), 인스턴스마다 database 1개 | 1(`atlas` database에 order, payment, settlement, inventory 모두), location을 켜면 `atlas_inventory` 별도 database 추가 |
 | 같은 database를 쓰는 쌍 | 단계 서비스 4개는 같은 인스턴스의 다른 database라 연결과 transaction은 분리 | 0쌍(모든 서비스가 자기 인스턴스). 예외: (am) 변형에서 payment와 ledger가 `pg-pay` 하나를 씀(`pg-led`는 유휴) | order, payment, settlement, inventory가 같은 database. `applyPaymentResult`가 한 `transactions.execute`로 payment, 정산 기록, 재고 확정, 주문 PAID를 처리 |
 | 오케스트레이터 | runner 안 process | `svc-orch` 1개(패턴 a, d), 패턴 c는 order 서비스 역할로 같은 컨테이너 | `ReservationTransitions`와 `payment_recovery_job`이 같은 application JVM 안 durable workflow |

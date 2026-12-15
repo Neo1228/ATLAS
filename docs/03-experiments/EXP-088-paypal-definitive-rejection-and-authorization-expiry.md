@@ -48,7 +48,7 @@
 ## 환경과 방법
 
 - 코드: 수정 전 `origin/main` a9c41a55에 새 테스트·대역 확장 추가 작업 트리, 수정 후 이 브랜치
-- 테스트: `PayPalDefinitiveRejectionIntegrationTest`(atlas-application, PostgreSQL 18.6 Testcontainers, PayPal MockWebServer 대역)
+- 테스트: `PayPalDefinitiveRejectionIntegrationTest`(Atlas-application, PostgreSQL 18.6 Testcontainers, PayPal MockWebServer 대역)
 - 복구: `PaymentRecoveryScheduler` 운영 값(최대 시도 8회, 24시간 window), 재시도 간격만 1~5ms, 같은 스레드 `poll()` 20회
 - 실행 대상: 주문, 재고, 체크아웃은 실제 서비스
 - 대역 확장: `queueRejection(operation, status, issue)`로 다음 요청 하나에 EXP-081 모양 오류 본문(`name`, `details[].issue`) 제공
@@ -97,7 +97,7 @@
 - 만료·void 흐름: 같은 시도의 두 번째 `reconcile`도 PayPal 재호출 0회
 - 재고 수치: available 1, reserved 0, claimed 0
 - `PayPalDefinitiveRejectionIntegrationTest` 9건 통과(실패 0, 건너뜀 0)
-- 실행: `./gradlew :atlas-application:test --tests '*PayPalDefinitiveRejectionIntegrationTest'`
+- 실행: `./gradlew :Atlas-application:test --tests '*PayPalDefinitiveRejectionIntegrationTest'`
 
 ## 결과 3: 변이 검증
 
@@ -162,8 +162,8 @@
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_RYUK_DISABLED=true
-./gradlew :atlas-application:test --tests '*PayPalDefinitiveRejectionIntegrationTest'
-./gradlew :atlas-payment:test --tests '*PayPalSandboxResponseReplayTest'
+./gradlew :Atlas-application:test --tests '*PayPalDefinitiveRejectionIntegrationTest'
+./gradlew :Atlas-payment:test --tests '*PayPalSandboxResponseReplayTest'
 ```
 
 - 수정 전 동작: `origin/main`에 대역 확장(`PayPalIntegrationTestSupport`)과 같은 테스트 클래스(G2 확인 제외)만 추가, 같은 명령으로 실패

@@ -51,10 +51,10 @@
 
 ## 검증
 
-- `atlas-admission:test`: 36 tests
-- `atlas-order:test`: 92 tests
-- `atlas-payment:test`: 100 tests
-- `:atlas-application:compileJava`, `compileTestJava`, `checkstyleMain`
+- `Atlas-admission:test`: 36 tests
+- `Atlas-order:test`: 92 tests
+- `Atlas-payment:test`: 100 tests
+- `:Atlas-application:compileJava`, `compileTestJava`, `checkstyleMain`
 - 성능 측정 아님, 구조 판단
 
 ## 기준

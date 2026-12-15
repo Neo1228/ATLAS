@@ -51,7 +51,7 @@
 ## 코드 읽기 재현 후보 (`origin/main` 57e6ccd7)
 
 1. **인증 주체 한도 초과.**
-   - `AuthAttemptLimiterImpl.tryAcquire`(`atlas-account/.../AuthAttemptLimiterImpl.java:56-68`): `activeSubjectFailures` 읽기, 한도(기본 10) 비교만
+   - `AuthAttemptLimiterImpl.tryAcquire`(`Atlas-account/.../AuthAttemptLimiterImpl.java:56-68`): `activeSubjectFailures` 읽기, 한도(기본 10) 비교만
    - 실패 기록: `recordSubjectFailure`, PBKDF2 검증 뒤 `AccountServiceImpl.login`(`AccountServiceImpl.java:191-209`) 기록
    - 검증 1회 수십 ms(ADR-0048 47.7~58.3 ms), 그 사이 시도는 모두 한도 확인 통과
    - 출처 축: 원자적 upsert(`incrementOriginAttempts`), 출처별 60 유지
@@ -206,29 +206,29 @@ flowchart TD
 - **안전**: 이유가 DB 쪽 장치
 - **정합성 결함**: 돈/재고/권한/데이터 불변식 파괴, 멱등 미흡수 외부 부작용
 - **성능 저하**: 효율/지표/부하/한도 N배
-- 검색: `rg`로 `synchronized|ReentrantLock|Semaphore|ConcurrentHashMap|Atomic*|volatile|@Scheduled|CommandLineRunner|ApplicationRunner|@PostConstruct|@EventListener|Files\.|Instant\.now|clock\.instant` 패턴, `atlas-*/src/main` 전체 호출부 판독
+- 검색: `rg`로 `synchronized|ReentrantLock|Semaphore|ConcurrentHashMap|Atomic*|volatile|@Scheduled|CommandLineRunner|ApplicationRunner|@PostConstruct|@EventListener|Files\.|Instant\.now|clock\.instant` 패턴, `Atlas-*/src/main` 전체 호출부 판독
 - 줄 번호 37개: 원문 재대조
 
 ### JVM 안의 잠금 지점
 
 | 지점 | 무엇을 지키나 | 인스턴스가 여럿이면 | 분류 |
 |---|---|---|---|
-| `atlas-order/.../OrderServiceImpl.java:55`, `:591`, `OwnerLocks.java:8-33` | 단일 판매자 주문의 결제 제출, 대조, 취소 직렬화 | 다른 JVM 차단 불가, `lockOrder`(`OrderRepository.java:25` PESSIMISTIC_WRITE) 행 잠금, `applyPayment`(`:417-456`)는 잠금 밖 스냅숏 결정 | 정합성 결함(H2) |
-| `atlas-payment/.../PaymentServiceImpl.java:169`, `:802`, `PaymentRefunds.java:266`, `PaymentWebhooks.java:190` | 결제 단계 예약, PayPal 호출, 확정 직렬화 | 결제 행 안전: 예약 잠금(`:520-564`), 확정·요청 id 펜스(`:585-587`), 웹훅 `ON CONFLICT (event_id) DO NOTHING`(`PaymentWebhookEventRepository.java:21`). 남는 지점 동일 `PayPal-Request-Id` 중복 | 성능 저하(외부 호출 중복). 결과 반영은 위 행의 결함 |
-| `atlas-admission/.../AdmissionServiceImpl.java:56`, `:239-300` (`synchronized` + 메모리 cursor) | 만료 sweep 한 번에 하나, 다음 tick 위치 | 인스턴스마다 매 초 후보 조회. 판매자 SKU 카운터는 `FOR UPDATE SKIP LOCKED`(`QueueRepository.java:78`), 표 갱신은 상태 조건부 | 성능 저하(distributed-readiness 2절과 같음) |
-| `atlas-application/.../RedisStockAdmissionControl.java:215`, `:234` | Redis 시드, 연결 초기화 | 인스턴스 사이는 `SET NX`(`:225`) 담당 | 안전 |
-| `atlas-payment/.../CachingExchangeRateProvider.java:50-57` | 환율 단일 비행, 캐시 | 외부 호출 N배(실패 backoff로 상한). 금액은 결제 시도마다 행 잠금 아래 첫 값으로 고정(`PaymentServiceImpl.java:451-461`) | 성능 저하(ADR-0051, 0053이 이미 정함) |
-| `atlas-payment/.../PaymentRecoveryServiceImpl.java:36-37`, `:69`; `ScheduledExpiryMetricsScheduler.java:73` | 지표 스냅숏, 로그 | 지표, 로그만 | 안전 |
+| `Atlas-order/.../OrderServiceImpl.java:55`, `:591`, `OwnerLocks.java:8-33` | 단일 판매자 주문의 결제 제출, 대조, 취소 직렬화 | 다른 JVM 차단 불가, `lockOrder`(`OrderRepository.java:25` PESSIMISTIC_WRITE) 행 잠금, `applyPayment`(`:417-456`)는 잠금 밖 스냅숏 결정 | 정합성 결함(H2) |
+| `Atlas-payment/.../PaymentServiceImpl.java:169`, `:802`, `PaymentRefunds.java:266`, `PaymentWebhooks.java:190` | 결제 단계 예약, PayPal 호출, 확정 직렬화 | 결제 행 안전: 예약 잠금(`:520-564`), 확정·요청 id 펜스(`:585-587`), 웹훅 `ON CONFLICT (event_id) DO NOTHING`(`PaymentWebhookEventRepository.java:21`). 남는 지점 동일 `PayPal-Request-Id` 중복 | 성능 저하(외부 호출 중복). 결과 반영은 위 행의 결함 |
+| `Atlas-admission/.../AdmissionServiceImpl.java:56`, `:239-300` (`synchronized` + 메모리 cursor) | 만료 sweep 한 번에 하나, 다음 tick 위치 | 인스턴스마다 매 초 후보 조회. 판매자 SKU 카운터는 `FOR UPDATE SKIP LOCKED`(`QueueRepository.java:78`), 표 갱신은 상태 조건부 | 성능 저하(distributed-readiness 2절과 같음) |
+| `Atlas-application/.../RedisStockAdmissionControl.java:215`, `:234` | Redis 시드, 연결 초기화 | 인스턴스 사이는 `SET NX`(`:225`) 담당 | 안전 |
+| `Atlas-payment/.../CachingExchangeRateProvider.java:50-57` | 환율 단일 비행, 캐시 | 외부 호출 N배(실패 backoff로 상한). 금액은 결제 시도마다 행 잠금 아래 첫 값으로 고정(`PaymentServiceImpl.java:451-461`) | 성능 저하(ADR-0051, 0053이 이미 정함) |
+| `Atlas-payment/.../PaymentRecoveryServiceImpl.java:36-37`, `:69`; `ScheduledExpiryMetricsScheduler.java:73` | 지표 스냅숏, 로그 | 지표, 로그만 | 안전 |
 
 ### 메모리 상태·캐시·한도
 
 | 지점 | 용도 | 인스턴스가 여럿이면 | 분류 |
 |---|---|---|---|
-| `atlas-account/.../AuthAttemptLimiterImpl.java:56-68`, `AccountServiceImpl.java:191-209`, `:298-308` | 인증 주체 한도(로그인, MFA) | DB 합산이지만 읽고 판단한 뒤 검증 후 기록, 동시 한도 초과. 처리 상한은 인스턴스 수 비례 | 정합성 결함(H1) |
-| `atlas-account/.../AuthThrottleRepository.java:40-58` | 인증 출처 한도 | 원자적 upsert | 안전 |
-| `atlas-application/.../PrecheckStockAdmissionControl.java:36` | 품절 음성 캐시(TTL 1초) | 인스턴스마다 TTL마다 location 1회 추가 읽기, 재입고 뒤 TTL 과거절. 최종 판정은 조건부 갱신 | 성능 저하 |
+| `Atlas-account/.../AuthAttemptLimiterImpl.java:56-68`, `AccountServiceImpl.java:191-209`, `:298-308` | 인증 주체 한도(로그인, MFA) | DB 합산이지만 읽고 판단한 뒤 검증 후 기록, 동시 한도 초과. 처리 상한은 인스턴스 수 비례 | 정합성 결함(H1) |
+| `Atlas-account/.../AuthThrottleRepository.java:40-58` | 인증 출처 한도 | 원자적 upsert | 안전 |
+| `Atlas-application/.../PrecheckStockAdmissionControl.java:36` | 품절 음성 캐시(TTL 1초) | 인스턴스마다 TTL마다 location 1회 추가 읽기, 재입고 뒤 TTL 과거절. 최종 판정은 조건부 갱신 | 성능 저하 |
 | `RedisStockAdmissionControl.java:113-114` | fail-open breaker | 인스턴스별 개별 개방 | 성능 저하 |
-| `atlas-application/.../LocationCallBulkhead.java:23`, `atlas-payment/.../PayPalCallBulkhead.java:23`, `:28` | 요청 스레드의 외부 호출 동시 상한 | 클러스터 상한 N × 설정값. 스레드 보호 목적은 인스턴스별, 외부 quota는 설정값 = 전체 ÷ N | 성능 저하 |
+| `Atlas-application/.../LocationCallBulkhead.java:23`, `Atlas-payment/.../PayPalCallBulkhead.java:23`, `:28` | 요청 스레드의 외부 호출 동시 상한 | 클러스터 상한 N × 설정값. 스레드 보호 목적은 인스턴스별, 외부 quota는 설정값 = 전체 ÷ N | 성능 저하 |
 | `HttpLocationClient.java:33` | location별 RestClient | 설정 수로 한정 | 안전 |
 | `SampledFailureLog.java:21`, 각 worker의 `AtomicLong` 로그 간격 | 로그 표본 | 로그량 N배 | 성능 저하 |
 | `AccountNotificationScheduler.java:38-41`, `DatabaseSignalMetrics.java:44-45`, `LedgerAuditMetrics.java:31-32`, `PayoutRiskMetrics.java:16`, `ReturnInspectionMetrics.java:18`, `PayoutDispatchScheduler.java:44` | DB에서 읽은 전체 값 게이지 | 인스턴스마다 같은 전체 값 산출. 대시보드에서 `sum`이면 N배 | 성능 저하(관측) |
@@ -249,7 +249,7 @@ flowchart TD
 | 예약 이벤트 relay (`ReservationEventRepository.java:76`, `:96`) | lease + 펜스 전진. lease 만료 뒤 재전송은 `event-id` 헤더 기반 consumer 필터 | 안전(ADR-0067) |
 | 원장 점검, DB 신호, 지급 위험, 반품 검수 지표 (`LedgerAuditMetrics.java:40`, `DatabaseSignalMetrics.java:55`, `PayoutRiskMetrics.java:32`, `ReturnInspectionMetrics.java:26`) | 장치 0곳. 모든 인스턴스가 읽기 질의 실행 | 성능 저하(읽기 N배) |
 | 인증 카운터, admission tombstone 정리 (`AuthThrottleRepository.java:82-100`, `QueueRepository.java:124-140`) | 정리는 정확성과 무관, tombstone은 `SKIP LOCKED` | 안전 |
-| location 서비스 예약 만료 (`atlas-inventory-location/.../InventoryReservationRepository.java:84-88`) | `SKIP LOCKED` + 조건부 전이 | 안전 |
+| location 서비스 예약 만료 (`Atlas-inventory-location/.../InventoryReservationRepository.java:84-88`) | `SKIP LOCKED` + 조건부 전이 | 안전 |
 
 ### 시작·세션·시계·파일·배포
 

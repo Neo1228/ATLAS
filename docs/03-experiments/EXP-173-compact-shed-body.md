@@ -83,7 +83,7 @@
 ## 검증
 
 - `LoadSheddingFilterTest` compact body contract test
-- `:atlas-application:test --tests '*LoadShedding*'` 통과
+- `:Atlas-application:test --tests '*LoadShedding*'` 통과
 - `checkstyleMain/Test` 통과
 - 기본 `compact-response=false` 유지
 - 4 arm summary/report 확인

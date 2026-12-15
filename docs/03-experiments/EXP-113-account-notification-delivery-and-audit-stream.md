@@ -39,7 +39,7 @@
 - 내부 이벤트(`ApplicationEventPublisher`, `@TransactionalEventListener`, `@Async`, `@EnableAsync`) 사용처: 운영 코드 0곳
 - 기존 DB 큐 패턴: `paypal_webhook_retry`(임대, 재예약, 완료)
 - 기존 DB 큐 패턴: `settlement_payout_dispatch_outbox`, `payment_recovery_job`
-- worker 위치: `atlas-application/service`, 전용 scheduler: `SchedulingConfiguration`
+- worker 위치: `Atlas-application/service`, 전용 scheduler: `SchedulingConfiguration`
 
 ## 비교할 안
 
@@ -716,5 +716,5 @@ public class AccountEmailEventListener {
 
 ### 변이 확인 구동(`mut.sh`, `mut2.sh`)
 
-- 변이마다 운영 코드 `perl` 수정, `./gradlew :atlas-application:test --tests <클래스>` 실행, `git checkout` 복원
+- 변이마다 운영 코드 `perl` 수정, `./gradlew :Atlas-application:test --tests <클래스>` 실행, `git checkout` 복원
 - 변이 내용: 본문 표

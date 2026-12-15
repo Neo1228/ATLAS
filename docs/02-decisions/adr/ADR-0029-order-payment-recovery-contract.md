@@ -153,8 +153,8 @@ sequenceDiagram
 - 구버전: DB phase arbitration 미지원
 - 첫 전환: 기존 결제 인스턴스·진행 중 owner 작업 drain
 - 모든 활성 인스턴스 새 상태 전이 지원 후 다중 인스턴스 traffic 허용
-- 구현: [PaymentServiceImpl](../../../atlas-payment/src/main/java/com/atlas/payment/service/impl/PaymentServiceImpl.java), [PaymentAttemptRepository](../../../atlas-payment/src/main/java/com/atlas/payment/repository/PaymentAttemptRepository.java)
-- 동시 capture/void 검증: [PaymentLifecycleIntegrationTest](../../../atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java)
+- 구현: [PaymentServiceImpl](../../../Atlas-payment/src/main/java/com/atlas/payment/service/impl/PaymentServiceImpl.java), [PaymentAttemptRepository](../../../Atlas-payment/src/main/java/com/atlas/payment/repository/PaymentAttemptRepository.java)
+- 동시 capture/void 검증: [PaymentLifecycleIntegrationTest](../../../Atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java)
 
 ## 구매자 결제 상태 조회
 

@@ -43,7 +43,7 @@ SKU 하나의 `inventory_location_stock` 행을 조건부 UPDATE로 갱신하는
 ### 방법
 
 - 구현(프로토타입, 측정 뒤 제거):
-  - `atlas-inventory-location` 재고를 `inventory_location_stock_bucket` 8행으로 분할
+  - `Atlas-inventory-location` 재고를 `inventory_location_stock_bucket` 8행으로 분할
   - 예약은 idempotency key, SKU로 시작 버킷을 정하고 부족하면 8회까지 대체
   - 예약 item이 버킷 번호를 가져 claim / release / expiry / restore가 같은 버킷 복원. `/availability`, `findStock`은 버킷 합계 뷰 독취
   - 기준 미달로 이 코드는 브랜치에서 제거 → `inventory-location`은 단일 행 경로 유지. 제거 파일: V26 마이그레이션, 버킷 repository/service/projection 변경, 버킷 테스트 2개

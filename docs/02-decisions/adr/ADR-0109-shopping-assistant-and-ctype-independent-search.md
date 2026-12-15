@@ -7,12 +7,12 @@
 - 근거: [EXP-123](../../03-experiments/EXP-123-product-search-candidate-pruning-at-scale.md)(규모 측정과 후보 탐색, 2026-11-29 갱신, 이슈 [#759](https://github.com/Neo1228/ATLAS/issues/759))
 - 근거: [EXP-126](../../03-experiments/EXP-126-product-search-common-gram-top-tier.md)(단계 탐색, 2026-11-30 갱신, 이슈 [#784](https://github.com/Neo1228/ATLAS/issues/784))
 - 이름 변경(D-197, [#761](https://github.com/Neo1228/ATLAS/issues/761)): 모듈 이름 교체
-  - `atlas-llm` → `atlas-ai`
+  - `atlas-llm` → `Atlas-ai`
   - `atlas-assistant` → `atlas-agent`
   - 패키지: `com.atlas.ai`, `com.atlas.agent`
   - 이 문서: 새 이름 반영
   - 유지: 설정 키 `atlas.llm.*`, 환경 변수 `ATLAS_LLM_*`(LLM 엔드포인트 지칭 운영 계약)
-- 모듈 병합(2026-11-30, D-207, [#793](https://github.com/Neo1228/ATLAS/issues/793)): 쇼핑 비서 모듈을 `atlas-ai`(`com.atlas.ai`) 하나로 병합
+- 모듈 병합(2026-11-30, D-207, [#793](https://github.com/Neo1228/ATLAS/issues/793)): 쇼핑 비서 모듈을 `Atlas-ai`(`com.atlas.ai`) 하나로 병합
   - 쇼핑 비서: 같은 모듈의 `service`, `service.impl`, `repository`, `persistence.projection`
   - LLM 클라이언트 패키지: `provider`, `config`
   - LLM 클라이언트 타입: `ChatCompletion*`, `LlmException`, `ChatRole`
@@ -74,7 +74,7 @@
    - compose, Testcontainers ctype 고정안: 미채택
      - 운영 데이터베이스 고정 불가
      - 고정 시에도 같은 SQL의 환경별 결과 차이 조건 잔존
-2. **LLM 클라이언트: 새 모듈 `atlas-ai`**
+2. **LLM 클라이언트: 새 모듈 `Atlas-ai`**
    - 호출: OpenAI 호환 `POST /chat/completions` 1개를 기존 `RestClient`(JDK `HttpClient`)로, SDK 미사용
    - 근거: 사용 기능이 tool calling 포함 chat completions 1개라 SDK 절감 코드 규모가 작은 편
    - SDK 도입 시: HTTP 스택, JSON 라이브러리, 재시도 정책 2벌
@@ -90,15 +90,15 @@
    - 예산: 호출자 전달 대화별 잔여 토큰 0 이하 시 호출 0건, `max_tokens` 축소
    - `usage` 부재: 프롬프트 문자 수 + `max_tokens`로 과대 추정
    - 프롬프트 토큰: 호출 전 추정 불가 → 상한 초과 폭이 호출 1회 프롬프트 크기
-   - 모듈 위치(2026-11-30 D-207 갱신): 쇼핑 비서와 같은 `atlas-ai` 모듈
+   - 모듈 위치(2026-11-30 D-207 갱신): 쇼핑 비서와 같은 `Atlas-ai` 모듈
      - LLM 클라이언트 클래스: 도메인 모듈·쇼핑 비서 의존 0건
      - `ModuleBoundaryTest`: 이 클래스들을 이름·위치로 선별, 의존을 Java, Spring, Jackson으로 제한
      - order 반품 검토: order 소유 계약 경유
-3. **쇼핑 비서: AI 모듈 `atlas-ai`(2026-11-30 D-207 갱신)**
+3. **쇼핑 비서: AI 모듈 `Atlas-ai`(2026-11-30 D-207 갱신)**
    - 사용 기능: catalog 검색, order 장바구니, checkout, llm
    - 소유: 대화, 상한 테이블
-   - `atlas-order` 배치 시: order가 LLM 대화 상태·프롬프트까지 소유
-   - `atlas-application` 배치 시: SQL·도메인 규칙이 진입점 모듈로 유입
+   - `Atlas-order` 배치 시: order가 LLM 대화 상태·프롬프트까지 소유
+   - `Atlas-application` 배치 시: SQL·도메인 규칙이 진입점 모듈로 유입
    - `ModuleBoundaryTest`: 다른 모듈의 `service`, `dto`, `model`, `exception`만 사용으로 제한
 4. **도구 6개, 전부 서버 재검증**
 
@@ -154,9 +154,9 @@ search_products  get_product  add_to_cart  update_cart  preview_checkout  start_
 ```mermaid
 sequenceDiagram
     participant B as 구매자 앱
-    participant A as atlas-ai(쇼핑 비서)
+    participant A as Atlas-ai(쇼핑 비서)
     participant L as LLM(OpenAI 호환)
-    participant O as atlas-order
+    participant O as Atlas-order
     participant P as PayPal
     B->>A: POST /assistant/turns {message, confirmedTotalWon?}
     A->>L: messages + tools(6)
@@ -184,7 +184,7 @@ sequenceDiagram
 | 검색: n-gram + 정규화(출시안) | 두 ctype recall@5 0.956, nDCG@5 0.771 | ✓ 채택 |
 | LLM: SDK 의존 추가 | 엔드포인트 1개, HTTP/JSON/재시도 경로 2벌 | ✗ 기각 |
 | LLM: 쇼핑 비서 모듈 내 배치 | 순환 의존, D-207 계약으로 해소 | ✓ 채택(D-207) |
-| 비서: `atlas-order`, `atlas-application` | 위 결정 3 | ✗ 기각 |
+| 비서: `Atlas-order`, `Atlas-application` | 위 결정 3 | ✗ 기각 |
 | 무상태 대화(클라이언트 기록 전송) | 위 결정 7 | ✗ 기각 |
 | 상한 검사를 도구에만 | 미리보기·checkout 사이 가격 상승 미검출(EXP-120 M1) | ✗ 기각 |
 | 구매자 확인 없이 상한만 | 주입으로 결제 시작, 재고 예약·장바구니 비움 발생 | ✗ 기각 |
@@ -245,4 +245,4 @@ sequenceDiagram
 - 실제 키 종단 평가 가능 시: EXP-120 주입 문구 20건을 실제 모델에 투입, 정책 밖 호출 시도 수·응답 교체 비율 측정
   - 현재: 대본 모델로 서버 정책만 확인
 - 응답 교체가 정상 대화의 5% 초과: 금액 표기 해석 규칙 확장
-- 다른 AI 기능의 `atlas-ai` 사용 개시: 대화별 예산 외 전역 비용 상한(일별) 검토
+- 다른 AI 기능의 `Atlas-ai` 사용 개시: 대화별 예산 외 전역 비용 상한(일별) 검토

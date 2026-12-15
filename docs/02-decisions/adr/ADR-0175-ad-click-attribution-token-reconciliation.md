@@ -20,7 +20,7 @@
 2. **commerce의 범용 attribution 슬롯**
    - `shopping_cart_item.attribution_token`(V53), `order_item.attribution_token`(V54) 추가. 광고 전용 FK와 enum 0건
    - 장바구니 담기 API 선택 `attributionToken`을 최대 128자로 정규화해 저장. 수량 변경 요청 token 부재 시 기존 token 유지
-   - checkout이 cart item 스냅숏을 주문 항목으로 복사. cart와 order는 atlas-ad 의존 0건
+   - checkout이 cart item 스냅숏을 주문 항목으로 복사. cart와 order는 Atlas-ad 의존 0건
 3. **전환 API의 token 대조**
    - `/api/ad/events`의 `CONVERSION`은 주문 항목 `attributionToken`과 예약 token 일치, 판매자와 상품/sku 일치, PAID, CHARGED, 클릭, 귀속 창, 전환 가치 조건을 모두 통과해야 수용
    - token 불일치 또는 token 없는 주문은 `EVENT_CONFLICT` 거절

@@ -7,7 +7,7 @@
 #   ./run.sh after          main (claim active)
 #
 # BEFORE is built from `git archive HEAD` plus the reverse of #798's production
-# diff (atlas-payment + atlas-application/src/main, which includes V22). No
+# diff (Atlas-payment + Atlas-application/src/main, which includes V22). No
 # worktree and no repository file is touched; the build tree lives in /tmp.
 #
 # Everything is local: docker only runs postgres:18.6 and mailpit. No PayPal
@@ -68,17 +68,17 @@ build_arm() {
   git -C "$ROOT" archive HEAD | tar -x -C "$tree"
   if [[ $arm == before ]]; then
     git -C "$ROOT" diff "$CLAIM_COMMIT^" "$CLAIM_COMMIT" -- \
-      atlas-payment atlas-application/src/main \
-      atlas-application/src/test/java/com/atlas/payment > "$HERE/claim-prod.patch"
+      Atlas-payment Atlas-application/src/main \
+      Atlas-application/src/test/java/com/atlas/payment > "$HERE/claim-prod.patch"
     ( cd "$tree" && git apply -R "$HERE/claim-prod.patch" )
     if grep -q providerCallClaim \
-        "$tree/atlas-payment/src/main/java/com/atlas/payment/service/impl/PaymentServiceImpl.java"; then
+        "$tree/Atlas-payment/src/main/java/com/atlas/payment/service/impl/PaymentServiceImpl.java"; then
       die "BEFORE tree still contains the #798 claim code"
     fi
   fi
   echo "building jar for $arm from $(git -C "$ROOT" rev-parse --short HEAD) ..." >&2
-  ( cd "$tree" && ./gradlew --no-daemon -q :atlas-application:bootJar -x test ) >&2
-  cp "$tree/atlas-application/build/libs/atlas-application.jar" "$jar"
+  ( cd "$tree" && ./gradlew --no-daemon -q :Atlas-application:bootJar -x test ) >&2
+  cp "$tree/Atlas-application/build/libs/Atlas-application.jar" "$jar"
   echo "$jar"
 }
 

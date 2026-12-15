@@ -514,7 +514,7 @@
 ## 재현
 
 ```bash
-./gradlew :atlas-application:bootJar :atlas-inventory-location:bootJar
+./gradlew :Atlas-application:bootJar :Atlas-inventory-location:bootJar
 # 전체 매트릭스(약 2.5시간 + 재시도 3조건 반복)
 RUNS=5 RUNS_DNS=3 load-tests/fault-injection/run-expansion-matrix.sh
 # 일부만

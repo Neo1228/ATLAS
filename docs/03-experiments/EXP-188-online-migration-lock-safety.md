@@ -29,7 +29,7 @@
 
 - Flyway 외 도구(Liquibase, sqitch, pgroll)로의 교체
 - 운영 배포 파이프라인(blue/green, 롤링) 변경
-- `atlas-inventory-location` 모듈 마이그레이션의 실측(정적 분류만 포함, 같은 기제)
+- `Atlas-inventory-location` 모듈 마이그레이션의 실측(정적 분류만 포함, 같은 기제)
 - 복제 지연과 WAL 부피(별도 질문)
 
 ## 정적 감사: 파일 단위 사전 예측
@@ -99,7 +99,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 - 집계(위 표의 기호를 센 값): 37개 파일(V13, V17은 없음) 중 M 17, W 3(V8, V20, V39), X 17
 - X 17개 중 규모 H는 11개(V4, V10, V12, V14, V19, V22, V25, V26, V30, V33, V38)
 - 잠금 큐 위험은 위 기호와 별개: `ALTER TABLE`은 짧아도 같은 표의 긴 트랜잭션 뒤에서 대기하고, 후속 질의 전부가 그 뒤에 적체
-- `atlas-inventory-location` 모듈: V2(`DROP`/`ADD CONSTRAINT CHECK`, `inventory_reservation`), V3(`ADD COLUMN` → 전체 `UPDATE` → `SET NOT NULL` → 기본 키 교체, 표 2개)는 X(H)이고 같은 기제. V4는 M
+- `Atlas-inventory-location` 모듈: V2(`DROP`/`ADD CONSTRAINT CHECK`, `inventory_reservation`), V3(`ADD COLUMN` → 전체 `UPDATE` → `SET NOT NULL` → 기본 키 교체, 표 2개)는 X(H)이고 같은 기제. V4는 M
 
 ## 가설과 예측
 
@@ -415,7 +415,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 | H6d3 역순 롤백 뒤 기본 재적용 불가 | 지지 | 이력은 V38 이하 유지 |
 | H7a lint가 차단 집합 10개를 모두 지적 | 지지 | audit 지적에 V4, V10, V14, V19, V20, V22, V25, V26, V30, V33 포함 |
 | H7b M 16개 지적 0 | 지지 | audit에서 M 파일 지적 0건 |
-| H7c 지적 파일 20개 이상 | 지지 | atlas-application 21파일 61건, inventory 2파일 포함 23파일 |
+| H7c 지적 파일 20개 이상 | 지지 | Atlas-application 21파일 61건, inventory 2파일 포함 23파일 |
 | H8a CONCURRENTLY는 차단 0 | 지지 | 읽기 10ms, 쓰기 21ms, 0 op |
 | H8b 빌드 1.5~4배 | 기각 | 1.24s / 1.16s = 1.07배 |
 | H8 실패 경로(INVALID 인덱스 잔존) | 미측정 | 이 실험에서 중단 유도 0건 |
@@ -432,7 +432,7 @@ PostgreSQL 18 [ALTER TABLE](https://www.postgresql.org/docs/18/sql-altertable.ht
 
 ### squawk 비교(H12)
 
-- 측정: `npx squawk-cli@1.0.0 atlas-application/.../migration/*.sql` 1회, 같은 호스트
+- 측정: `npx squawk-cli@1.0.0 Atlas-application/.../migration/*.sql` 1회, 같은 호스트
 - 기본 실행: 33파일 1,260건. 스타일 규칙(`prefer-robust-stmts` 450, `prefer-text-field` 222)이 대부분
 - 이 실험의 규칙에 대응하는 핵심 규칙(`require-concurrent-index-creation`, `constraint-missing-not-valid`, `adding-foreign-key-constraint`, `disallowed-unique-constraint`, `adding-not-nullable-field`, `adding-field-with-default`, `require-concurrent-index-deletion`, `ban-drop-not-null`): 27파일
 - 직접 lint: 21파일 61건. 차집합은 V21(bulk DML) 하나이고, squawk 쪽 추가 12파일은 V1, V6, V9, V16, V23, V24, V27, V31, V32, V34, V35, V36(대부분 스타일 인접 규칙)

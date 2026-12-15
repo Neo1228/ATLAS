@@ -94,7 +94,7 @@
 - 표 계수는 `SplitAllocationCheckoutIntegrationTest.singleLocationPolicyStopsAtThirtyWhileSplitReachesSixtyFive` assertion과 동일
 - 단일 정책 값: 수락 30 / 거절 40 / W3 잔여 0 / 초과 판매 0 / 분할 0
 - 분할 허용 정책 값: 수락 65 / 거절 5 / W3 잔여 0 / 초과 판매 0 / 분할 35
-- 명령: `./gradlew :atlas-application:test --tests 'com.atlas.order.SplitAllocationCheckoutIntegrationTest'`
-- 명령: `./gradlew :atlas-order:test --tests 'com.atlas.order.service.impl.CartCheckoutAllocationPolicyTest'`
+- 명령: `./gradlew :Atlas-application:test --tests 'com.atlas.order.SplitAllocationCheckoutIntegrationTest'`
+- 명령: `./gradlew :Atlas-order:test --tests 'com.atlas.order.service.impl.CartCheckoutAllocationPolicyTest'`
 - JDK 25와 Testcontainers 설정은 [ADR-0058](../02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md) 명령 준수
 - 별도 측정 결과 파일 0; 값은 테스트 assertion이므로 git-ignore 원본 불필요

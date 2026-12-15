@@ -550,9 +550,9 @@
 | `LocationRepository.transfer` | 구 `<seller>:<sku>:<key>`/ 신 `encode(seller, sku, key)`/ 구→신 순 | (판매자/ SKU/ 이전 키) | xact | `InventoryServiceImpl.transfer` 1곳 |
 
 - advisory 락 이름 공간은 데이터베이스 단위 분리
-- `atlas-application`은 `atlas-inventory`를 포함해 order DB 하나에 재고 테이블도 보유(`V1__baseline.sql`의 `inventory_pool`, `inventory_reservation`)
+- `Atlas-application`은 `Atlas-inventory`를 포함해 order DB 하나에 재고 테이블도 보유(`V1__baseline.sql`의 `inventory_pool`, `inventory_reservation`)
 - 이 구성에서 위 8개 템플릿은 모두 같은 락 공간 사용
-- 위치 서비스 분리 시(`atlas-inventory-location`, 자체 DB) 재고 키 3개만 그 DB에 있고 다른 템플릿과 미충돌
+- 위치 서비스 분리 시(`Atlas-inventory-location`, 자체 DB) 재고 키 3개만 그 DB에 있고 다른 템플릿과 미충돌
 - 아래 판정은 더 나쁜 쪽(단일 DB) 기준
 
 #### 형식 언어 판정 (3a-1)
@@ -1234,7 +1234,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 #### 데이터
 
-- 실제 스키마(`atlas-application` 마이그레이션 V1~V6, 새 마이그레이션 없음)를 `postgres:18.6` 컨테이너에 적용
+- 실제 스키마(`Atlas-application` 마이그레이션 V1~V6, 새 마이그레이션 없음)를 `postgres:18.6` 컨테이너에 적용
 - 컨테이너: `--cpus 2 --memory 2g`/ 라벨 `atlasexp=queuetx`/ 기본 설정(`shared_buffers=128MB`/ `max_pred_locks_per_transaction=64`/ `max_pred_locks_per_relation=-2`/ `max_pred_locks_per_page=2`)
 - 연결: 처리량 칸/S1 외 정확성 칸 `max_connections=100`, S1 shard 칸/구조 칸 `max_connections=300`
 - 템플릿 DB 생성 후 run마다 `CREATE DATABASE … TEMPLATE` 복제

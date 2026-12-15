@@ -183,7 +183,7 @@
 ## 재현
 
 ```sh
-./gradlew :atlas-application:bootJar   # Colima 등 Docker VM이 jar 경로를 읽을 수 있어야 한다
+./gradlew :Atlas-application:bootJar   # Colima 등 Docker VM이 jar 경로를 읽을 수 있어야 한다
 CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 ```
 

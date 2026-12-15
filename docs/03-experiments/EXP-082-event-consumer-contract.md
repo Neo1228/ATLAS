@@ -114,7 +114,7 @@
 
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_RYUK_DISABLED=true
-./gradlew --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.order.ReservationEventConsumerKafkaIntegrationTest'
+./gradlew --no-build-cache :Atlas-application:cleanTest :Atlas-application:test --tests 'com.atlas.order.ReservationEventConsumerKafkaIntegrationTest'
 ```
 
 ## 검증 상태

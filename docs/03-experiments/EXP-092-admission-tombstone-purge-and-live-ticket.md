@@ -443,7 +443,7 @@
 - cutoff: 단계별 1회 계산
 - 명령: `TAG=h2 run-purge-plan.sh $TMPDIR/출력`(환경 변수 `SIZES`, `REPS`, `BASE_N`, `STEPS`)
 - 결과: `단계 DB 변형 반복 ms hit read 인덱스` TSV(`results.tsv`), 표는 최소/중앙/최대·buffer 범위
-- **계측 Java(`LiveTicketProbeExperiment`)**: `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사, Gradle 1회 실행 후 삭제
+- **계측 Java(`LiveTicketProbeExperiment`)**: `Atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사, Gradle 1회 실행 후 삭제
 - 조립: 실제 `AdmissionServiceImpl` + `AdmissionLimits`(`maxLiveTicketsPerBuyer` 0 또는 1)
 - 조건: control(규칙 끔·인덱스 없음); 규칙+V4; 규칙+인덱스 0건; 유일 부분 인덱스만; 규칙+인덱스+정리 loop
 - 인덱스: 조건마다 `DROP/CREATE INDEX`, 조건 순서는 고정 시드 무작위

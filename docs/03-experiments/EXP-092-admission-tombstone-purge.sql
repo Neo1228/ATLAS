@@ -1,7 +1,7 @@
 -- EXP-092 재현: 정리 문장이 읽는 buffer가 표 크기와 "영영 못 지우는 오래된 행" 수에 따라 어떻게 변하는가.
 -- 실행(컨테이너에는 label을 붙이고 끝나면 지운다):
 --   docker run --rm -d --label atlasexp=h2 -e POSTGRES_PASSWORD=x --name h2-pg postgres:18.6
---   for f in atlas-application/src/main/resources/db/migration/V[123]__*.sql; do
+--   for f in Atlas-application/src/main/resources/db/migration/V[123]__*.sql; do
 --     docker exec -i h2-pg psql -U postgres -q -f - < "$f"; done      # V4는 아래에서 직접 적용한다
 --   docker exec -i h2-pg psql -U postgres -v ON_ERROR_STOP=1 -v n=1000000 \
 --     < docs/03-experiments/EXP-092-admission-tombstone-purge.sql

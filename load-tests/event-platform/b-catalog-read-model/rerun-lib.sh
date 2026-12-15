@@ -98,7 +98,7 @@ topic_total() { kaf /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server kafka
 # seed_db: 쓰기 DB 에 300,120건(EXP-123 생성기). product.version 기본값 1(외부 version 0 회피).
 seed_db() {
   sq "ALTER TABLE product ALTER COLUMN version SET DEFAULT 1" >/dev/null
-  cat "$R/atlas-application/src/test/resources/search/product-search-relevance.sql" "$R/load-tests/catalog-search/product-search-scale.sql" \
+  cat "$R/Atlas-application/src/test/resources/search/product-search-relevance.sql" "$R/load-tests/catalog-search/product-search-scale.sql" \
     | S psql "$EVB_TAG" -v n=300000 > "$EVB_OUT/seed.log" 2>&1
   sq "VACUUM ANALYZE product" >/dev/null; sq "VACUUM ANALYZE product_channel_availability" >/dev/null
   echo "SEED products=$(sq 'SELECT count(*) FROM product')"

@@ -165,7 +165,7 @@
 - FX는 `SYNTHETIC_FIXTURE` 고정 환율이며 BOK ECOS 실시간 환율 경로는 제외
 - PayPal Sandbox 1회라 Sandbox 쪽 간헐 오류는 관측 범위 밖
 - 한 order item에 location 2곳을 한 요청으로 담는 취소는 API가 허용하지 않아 시험 대상이 아님
-- 수량 4와 단가 1,000원 한 가지 조합만 실행. 반올림 경계 금액은 [`PaymentLifecycleIntegrationTest`](../../atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java) 범위
+- 수량 4와 단가 1,000원 한 가지 조합만 실행. 반올림 경계 금액은 [`PaymentLifecycleIntegrationTest`](../../Atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java) 범위
 
 ## 결론
 

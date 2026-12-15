@@ -122,12 +122,12 @@ lock_held=1
 bash "$root/.omp/scripts/measure-lock.sh" status >&2 || :
 
 if [[ ${SKIP_BUILD:-} != 1 ]]; then
-    if ! (cd "$root" && ./gradlew --no-daemon :atlas-application:bootJar :atlas-inventory-location:bootJar) > "$private/build.log" 2>&1; then
+    if ! (cd "$root" && ./gradlew --no-daemon :Atlas-application:bootJar :Atlas-inventory-location:bootJar) > "$private/build.log" 2>&1; then
         tail -40 "$private/build.log" >&2
         fail 'bootJar 빌드가 실패했다.'
     fi
 fi
-[[ -f $root/atlas-application/build/libs/atlas-application.jar && -f $root/atlas-inventory-location/build/libs/atlas-inventory-location.jar ]] \
+[[ -f $root/Atlas-application/build/libs/Atlas-application.jar && -f $root/Atlas-inventory-location/build/libs/Atlas-inventory-location.jar ]] \
     || fail 'bootJar 산출물이 없다(SKIP_BUILD 를 쓰려면 먼저 빌드한다).'
 
 
@@ -182,7 +182,7 @@ if [[ $obs_extra == 1 ]]; then
     otel_jar=${ATLAS_OTEL_AGENT:-$ATLAS_LOCAL/cache/evidence/agents/opentelemetry-javaagent-2.34.0.jar}
     [[ -f $otel_jar ]] || fail "OpenTelemetry agent 가 없다: $otel_jar (load-tests/evidence/stack.sh 가 내려받는다)"
     # 트레이스만 보낸다. 지표는 Micrometer/Prometheus 그대로. kill -9 로 죽는 앱이라 span 을 0.5초마다 내보낸다.
-    export APP_EXTRA_JAVA_OPTS="-javaagent:$otel_jar -Dotel.service.name=atlas-application -Dotel.exporter.otlp.endpoint=http://127.0.0.1:$JAEGER_OTLP_PORT -Dotel.exporter.otlp.protocol=http/protobuf -Dotel.metrics.exporter=none -Dotel.logs.exporter=none -Dotel.bsp.schedule.delay=500 -Dotel.instrumentation.methods.include=com.atlas.application.service.LocationRestockScheduler[poll];com.atlas.application.service.PaymentRecoveryScheduler[poll]"
+    export APP_EXTRA_JAVA_OPTS="-javaagent:$otel_jar -Dotel.service.name=Atlas-application -Dotel.exporter.otlp.endpoint=http://127.0.0.1:$JAEGER_OTLP_PORT -Dotel.exporter.otlp.protocol=http/protobuf -Dotel.metrics.exporter=none -Dotel.logs.exporter=none -Dotel.bsp.schedule.delay=500 -Dotel.instrumentation.methods.include=com.atlas.application.service.LocationRestockScheduler[poll];com.atlas.application.service.PaymentRecoveryScheduler[poll]"
     export LOKI_URL="http://127.0.0.1:$LOKI_PORT" JAEGER_URL="http://127.0.0.1:$JAEGER_PORT"
 fi
 export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true

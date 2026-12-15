@@ -369,8 +369,8 @@
 | 범위 | 클래스(시험 수) | 결과 |
 | --- | --- | --- |
 | 신규·수정 28건 | `AccountCredentialLifecycleIntegrationTest`(9), `AccountOwnershipIntegrationTest`(7), `AccountJwtConfigurationTest`(12) | 28/28 통과, 실패 0, skipped 0 |
-| `atlas-application`의 `com.atlas.account.*`·JWT | 위 3개 + `AccountAuthenticationIntegrationTest`(12), `AuthAttemptLimiterIntegrationTest`(8), `AccountSuspensionOperatorIntegrationTest`(1), `LoginConnectionPoolIntegrationTest`(2) | 51/51 통과 |
-| `atlas-account` 모듈 | `AccountServiceTest`(23), `AccountSecurityConfigurationTest`(1), `AccountMfaSecretProtectorTest`(3), `SmtpAccountEmailSenderTest`(2) | 29/29 통과 |
+| `Atlas-application`의 `com.atlas.account.*`·JWT | 위 3개 + `AccountAuthenticationIntegrationTest`(12), `AuthAttemptLimiterIntegrationTest`(8), `AccountSuspensionOperatorIntegrationTest`(1), `LoginConnectionPoolIntegrationTest`(2) | 51/51 통과 |
+| `Atlas-account` 모듈 | `AccountServiceTest`(23), `AccountSecurityConfigurationTest`(1), `AccountMfaSecretProtectorTest`(3), `SmtpAccountEmailSenderTest`(2) | 29/29 통과 |
 
 - 합계 80/80 통과, 실패 0, skipped 0(`--no-build-cache cleanTest`, 캐시 재생 0건)
 

@@ -34,7 +34,7 @@ services:
   app-a:
     image: atlas-application:local
     build:
-      context: ./atlas-application
+      context: ./Atlas-application
       dockerfile: Dockerfile
     environment: &app-env
       SPRING_PROFILES_ACTIVE: observability

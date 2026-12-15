@@ -1,0 +1,45 @@
+package com.atlas.application.config;
+
+import com.atlas.application.provider.catalog.RedisCatalogReadCache;
+import com.atlas.catalog.service.CatalogReadCache;
+import tools.jackson.databind.ObjectMapper;
+import io.lettuce.core.RedisClient;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "atlas.catalog.cache.enabled", havingValue = "true")
+@EnableConfigurationProperties(CatalogCacheConfiguration.CatalogCacheProperties.class)
+public class CatalogCacheConfiguration {
+    @Bean(destroyMethod = "shutdown")
+    RedisClient catalogCacheRedisClient(CatalogCacheProperties properties) {
+        return RedisClient.create(properties.redisUri());
+    }
+
+    @Bean
+    CatalogReadCache catalogReadCache(RedisClient catalogCacheRedisClient, ObjectMapper mapper,
+            MeterRegistry meters, CatalogCacheProperties properties) {
+        return new RedisCatalogReadCache(catalogCacheRedisClient, mapper, properties.ttl(), meters);
+    }
+
+    @ConfigurationProperties(prefix = "atlas.catalog.cache")
+    public record CatalogCacheProperties(
+            @DefaultValue("false") boolean enabled,
+            @DefaultValue("redis://127.0.0.1:6379") String redisUri,
+            @DefaultValue("PT30S") Duration ttl) {
+        public CatalogCacheProperties {
+            if (enabled && (redisUri == null || redisUri.isBlank())) {
+                throw new IllegalArgumentException("Catalog cache Redis URI is required");
+            }
+            if (ttl == null || ttl.isZero() || ttl.isNegative()) {
+                throw new IllegalArgumentException("Catalog cache TTL must be positive");
+            }
+        }
+    }
+}

@@ -155,10 +155,10 @@ flowchart TD
 - 증명 미해당: 11:34~11:37 측정 잠금 실행, load1 5.9~6.4 환경이라 시간 값 근거 배제
 
 ```sh
-./gradlew :atlas-application:test --tests com.atlas.order.LocationFaultConvergenceIntegrationTest
+./gradlew :Atlas-application:test --tests com.atlas.order.LocationFaultConvergenceIntegrationTest
 ```
 
-- seed별 요약: `atlas-application/build/fault-convergence/` 축적, git 제외
+- seed별 요약: `Atlas-application/build/fault-convergence/` 축적, git 제외
 - 위 수치: 2026-11-23 실행의 표준 출력 발췌
 
 ## 검증 상태

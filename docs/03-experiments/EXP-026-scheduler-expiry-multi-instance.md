@@ -12,10 +12,10 @@
 - Duplicate state change 부재 확인
 - Multi-context 경합은 Admission의 per-Seller-SKU counter 경로만 측정
 - Standalone Order와 grouped BuyerCheckout은 기존 단일 context 상태 전이 테스트 범위
-- Scheduler pool control: [`SchedulingConcurrencyTest`](../../atlas-application/src/test/java/com/atlas/application/config/SchedulingConcurrencyTest.java)
-- Multi-context scenario: [`ScheduledExpiryMultiInstanceIntegrationTest`](../../atlas-application/src/test/java/com/atlas/ScheduledExpiryMultiInstanceIntegrationTest.java)
-- [OrderServiceImpl.expireDueOrders](../../atlas-order/src/main/java/com/atlas/order/service/impl/OrderServiceImpl.java): `checkout_id IS NULL` standalone Order만 처리, misleading method name 교정
-- [CheckoutPaymentServiceImpl.expireDueCheckouts](../../atlas-order/src/main/java/com/atlas/order/service/impl/CheckoutPaymentServiceImpl.java): `checkout_id IS NOT NULL` BuyerCheckout 대상
+- Scheduler pool control: [`SchedulingConcurrencyTest`](../../Atlas-application/src/test/java/com/atlas/application/config/SchedulingConcurrencyTest.java)
+- Multi-context scenario: [`ScheduledExpiryMultiInstanceIntegrationTest`](../../Atlas-application/src/test/java/com/atlas/ScheduledExpiryMultiInstanceIntegrationTest.java)
+- [OrderServiceImpl.expireDueOrders](../../Atlas-order/src/main/java/com/atlas/order/service/impl/OrderServiceImpl.java): `checkout_id IS NULL` standalone Order만 처리, misleading method name 교정
+- [CheckoutPaymentServiceImpl.expireDueCheckouts](../../Atlas-order/src/main/java/com/atlas/order/service/impl/CheckoutPaymentServiceImpl.java): `checkout_id IS NOT NULL` BuyerCheckout 대상
 - 두 SQL 대상 간 중복 부재
 
 ## 환경과 workload
@@ -47,7 +47,7 @@
 ## 재현 방법
 
 ```sh
-./gradlew --no-daemon :atlas-application:test
+./gradlew --no-daemon :Atlas-application:test
 --tests com.atlas.application.config.SchedulingConcurrencyTest
 --tests com.atlas.ScheduledExpiryMultiInstanceIntegrationTest
 ```
@@ -79,7 +79,7 @@
 - 각 run에서 해당 campaign의 ticket 전부 `EXPIRED`, `checkout_slot_held=false`
 - Seller-SKU sequence 값 불변
 - Concurrent invocations는 1번만 상태 변경
-- 전체 검증: `./gradlew --no-daemon clean check :atlas-application:bootJar` 성공
+- 전체 검증: `./gradlew --no-daemon clean check :Atlas-application:bootJar` 성공
 - 59 test suites 277 tests, failure/error/skip 0
 
 ## 해석과 한계

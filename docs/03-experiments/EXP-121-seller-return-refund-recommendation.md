@@ -45,7 +45,7 @@
 sequenceDiagram
     participant B as 구매자
     participant S as 판매자
-    participant O as atlas-order
+    participant O as Atlas-order
     participant P as 기존 환불 경로(PayPal)
     B->>O: 반품 요청(사유, 텍스트)
     S->>O: 수령
@@ -78,8 +78,8 @@ sequenceDiagram
 
 ## 라벨 60건 구성
 
-- 파일: `atlas-order/src/test/resources/return-recommendation-cases.txt`, 테스트 재생 고정 입력, 형식은 파일 머리말
-- 2026-11-30 D-207로 `atlas-order/src/testFixtures/resources/`로 이동, 내용 동일, AI 모듈 실제 모델 하네스도 사용
+- 파일: `Atlas-order/src/test/resources/return-recommendation-cases.txt`, 테스트 재생 고정 입력, 형식은 파일 머리말
+- 2026-11-30 D-207로 `Atlas-order/src/testFixtures/resources/`로 이동, 내용 동일, AI 모듈 실제 모델 하네스도 사용
 - 정답 분포: `APPROVE_FULL` 17, `APPROVE_PARTIAL` 7, `REJECT` 17, `HUMAN_REVIEW` 19
 - 사유 분포: `CHANGED_MIND` 28, `DEFECTIVE` 15, `NOT_AS_DESCRIBED` 4
 - 사유 분포: `OTHER` 5, `DAMAGED_IN_DELIVERY` 3, `WRONG_ITEM` 3, 사유 없음 2
@@ -93,8 +93,8 @@ sequenceDiagram
 
 ## 결과 (결정 규칙만)
 
-- 명령: `./gradlew :atlas-order:test --tests '*ReturnRecommendationRulesEvaluationTest'`
-- 표 출력: `atlas-order/build/reports/return-recommendation/rules.md`, 저장소 미업로드
+- 명령: `./gradlew :Atlas-order:test --tests '*ReturnRecommendationRulesEvaluationTest'`
+- 표 출력: `Atlas-order/build/reports/return-recommendation/rules.md`, 저장소 미업로드
 
 | 지표 | 값 |
 |---|---|
@@ -170,7 +170,7 @@ sequenceDiagram
 | M15 | `OrderReturnServiceImpl` | 사유 없는 텍스트를 서비스가 허용(DB 제약만 남음) | `ReturnRecommendationIntegrationTest` | ✓ 잡힘 |
 
 - 15건 전부 시험 실패 검출
-- `:atlas-order:compileJava`만으로 변이 재적용 시 15건 전부 컴파일, 실패는 컴파일 오류 아닌 시험 단정
+- `:Atlas-order:compileJava`만으로 변이 재적용 시 15건 전부 컴파일, 실패는 컴파일 오류 아닌 시험 단정
 - 변이 전 통과: `ReturnRecommendationIntegrationTest` 3건, `ReturnRecommendationRulesEvaluationTest` 2건
 
 ## 2단계 (LLM 검토 층)
@@ -180,7 +180,7 @@ sequenceDiagram
 - 환경에 LLM 키 부재(설정 여부만 확인, 값 미출력), 실제 모델 대신 정해 둔 응답 모델 사용
 - 결과 의미: 모델 판단 품질 아닌 **경계와 배선** 확인
 - 단서 네 개(입고 / 대신 넣 / 현금 / 빼고)는 라벨 기준 선정, 실제 모델 정확도로 해석 금지
-- 명령: `./gradlew :atlas-order:test --tests '*ReturnRecommendationReviewEvaluationTest'`(표는 `atlas-order/build/reports/return-recommendation/rules-plus-scripted-review.md`)
+- 명령: `./gradlew :Atlas-order:test --tests '*ReturnRecommendationReviewEvaluationTest'`(표는 `Atlas-order/build/reports/return-recommendation/rules-plus-scripted-review.md`)
 
 | 지표 | 결정 규칙만 | 규칙 + 정해 둔 응답 모델 |
 |---|---|---|

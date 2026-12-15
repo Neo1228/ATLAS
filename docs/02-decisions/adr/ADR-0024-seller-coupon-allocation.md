@@ -61,7 +61,7 @@
   - 기술 표준 아닌 보조 product 사례 전용
 - Proportional allocation: line별 net amount 합계를 SellerOrder 결제액과 일치, 할인 배분 보존
   - 대가: 계산 코드와 snapshot 저장량 증가
-- [SettlementServiceImpl](../../../atlas-settlement/src/main/java/com/atlas/settlement/service/impl/SettlementServiceImpl.java): 환불 posting 0원 거절
+- [SettlementServiceImpl](../../../Atlas-settlement/src/main/java/com/atlas/settlement/service/impl/SettlementServiceImpl.java): 환불 posting 0원 거절
   - Coupon allocation은 무료 item unit 미생성
 - V1은 사용 횟수 제한 없이 재사용 허용
 - Finite global cap은 [ADR-0025](ADR-0025-limited-coupon-redemption.md)에서 별도 redemption state machine과 함께 추가

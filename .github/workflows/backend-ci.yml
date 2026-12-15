@@ -101,7 +101,7 @@ jobs:
         run: >-
           ./gradlew --no-daemon
           -I .github/gradle/resolve-test-runtime-classpaths.init.gradle
-          check -x :atlas-application:test resolveTestRuntimeClasspath
+          check -x :Atlas-application:test resolveTestRuntimeClasspath
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -144,7 +144,7 @@ jobs:
           ATLAS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: |
           touch "$RUNNER_TEMP/before-gradle"
-          ./gradlew --no-daemon :atlas-application:test
+          ./gradlew --no-daemon :Atlas-application:test
       - name: Summarize executed tests
         if: always()
         run: |
@@ -162,7 +162,7 @@ jobs:
           import glob, re
           total = failed = 0
           times = []
-          for path in glob.glob('atlas-application/build/test-results/test/TEST-*.xml'):
+          for path in glob.glob('Atlas-application/build/test-results/test/TEST-*.xml'):
               head = open(path, encoding='utf-8').read(1500)
               m = re.search(r'name="([^"]+)" tests="(\d+)" skipped="(\d+)" failures="(\d+)" errors="(\d+)".*?time="([\d.]+)"', head)
               if m:

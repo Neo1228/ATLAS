@@ -32,7 +32,7 @@
 - 결과: `BUILD SUCCESSFUL`
 - JUnit XML 합계: 클래스 169개, 테스트 999건, 실패 0, 건너뜀 0
 - 소스 집계: `@Test`/`@ParameterizedTest` 926건, 파라미터 테스트의 실행 수 증가
-- 실행 범위: `atlas-application` 테스트만 실제 실행, 클래스별 시간 합 281초
+- 실행 범위: `Atlas-application` 테스트만 실제 실행, 클래스별 시간 합 281초
 - 나머지 모듈 `test`: Gradle 빌드 캐시 복원(`FROM-CACHE`), 시간은 이전 실행 값
 - 최장 클래스(합 281초): `LocationFaultConvergenceIntegrationTest` 21.6초, `BuyerFlowIntegrationTest` 19.5초
 - 다음 순위: `PayoutDispatchProviderIntegrationTest` 19.2초, `LocationReservationServiceIntegrationTest` 18.0초
@@ -152,7 +152,7 @@
 
 | 변이 | 변경 | 결과 |
 |---|---|---|
-| no-change | `./gradlew --no-daemon --console=plain :atlas-application:test --tests 'com.atlas.application.service.PayPalWebhookServiceTest'` | 3/3 통과, `BUILD SUCCESSFUL` |
+| no-change | `./gradlew --no-daemon --console=plain :Atlas-application:test --tests 'com.atlas.application.service.PayPalWebhookServiceTest'` | 3/3 통과, `BUILD SUCCESSFUL` |
 | negative 1 | 체크아웃, 주문 재조정 모두를 owner-lock lambda 안으로 이동 | 3/3 실패 |
 | negative 2 | 체크아웃 재조정과 그 안의 `findByAttemptId`를 lock 안으로 이동, 주문 재조정은 밖 | 2/3 실패, `findByAttemptId` 잠금 밖 단정 추가 발동 |
 | negative 3 | 원래 `findByAttemptId`는 밖, 체크아웃 `reconcile` 호출만 `withPayPalWebhookOwnerLock`으로 감쌈 | 대상 테스트 1/3 실패, 다른 2건 통과 |
