@@ -18,6 +18,7 @@
 - catalog `SellerService`, `ProductService`, `SellerSkuService`와 order `OrderService` 실제 서비스 사용
 - 실행 명령: `./gradlew :atlas-ad:check :atlas-application:test --tests 'com.atlas.ad.AdServingIntegrationTest' --tests 'com.atlas.schema.BaselineSchemaIntegrationTest' --tests 'com.atlas.schema.EnumCheckConstraintContractTest' --console=plain`
 - 2026-12-15 실행 결과: BUILD SUCCESSFUL
+- 로컬 evidence stack(commit 60d97c2)에서 campaign, creative, order를 재현 SQL로 seed하고 `/api/ad/openrtb2/bid`, `/api/ad/auction-results`, `/api/ad/events` 실제 호출
 
 ## 시나리오와 결과
 
@@ -36,3 +37,20 @@
 
 - 광고 소재와 전환의 실제 판매 상품과 주문 연결과 분산 중복 입찰 방지 동작 확인
 - 정지 판매자·판매 중단 상품의 입찰 시점 라이브 검증, 체크아웃 clickId 자동 귀속은 후속 범위
+
+## 실제 E2E 호출
+
+- 입찰 `POST /api/ad/openrtb2/bid` → 경매 `POST /api/ad/auction-results` outcome `WON` → `IMPRESSION` → `CLICK` → `CONVERSION`(orderId 포함) 12회 반복
+- 결과: `ad_event` IMPRESSION 12, CLICK 12, CONVERSION 12. CONVERSION 12건 모두 `order_id` 기록
+- 브라우저·HTTP 클라이언트는 seed한 PAID 주문과 실제 상품이 일치하는 흐름을 사용. catalog 소재 검증과 네거티브 경로는 위 통합 테스트에서 검증
+
+## 시각화 근거
+
+- 파일: `evidence/pr-1288/ad1288-events.png` (Grafana `atlas-ad` panel 4, 공식 grafana-image-renderer `/render/d-solo`)
+- 캡처 시각: 2026-12-15 12:02 KST(03:02 UTC)
+- 시간 창: 2026-12-15 12:01:18–12:01:45 KST (epoch 1797303678–1797303705)
+- 생성 명령: `load-tests/evidence/render-panel.sh atlas-ad 4 1797303678 1797303705 .local/out/ad1288-events.png`
+- 입력 데이터: 위 실제 E2E 12회의 `atlas_ad_event_total` counter. CLICK accepted, CONVERSION accepted, IMPRESSION charged 세 계열이 같은 비율(0.4 ops/s)로 겹쳐 파란 선 1개로 표시
+- sha256: `ad71e639ec1f1d1c4358b33994cf24cbc7459e13afe20257be51a516adfde494`
+
+![광고 이벤트 수집 결과](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1288/ad1288-events.png)
