@@ -33,7 +33,8 @@ public class AdCampaignController {
             @Valid @RequestBody AdHttpRequest.CreateCampaign request) {
         return campaigns.createCampaign(sellerId, new AdRequest.CreateCampaign(request.name(), request.dailyBudgetWon(),
                 request.bidCpm(), request.startsAt(), request.endsAt(), request.siteIds(), request.widths(),
-                request.heights()));
+                request.heights(), request.pacing(), request.frequencyCapLimit(),
+                request.frequencyCapWindowSeconds()));
     }
 
     @GetMapping("/api/sellers/{sellerId}/ad-campaigns")

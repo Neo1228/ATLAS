@@ -7,6 +7,7 @@ import com.atlas.ad.exception.AdException;
 import com.atlas.ad.model.AdEventType;
 import com.atlas.ad.model.AdLedgerEntryType;
 import com.atlas.ad.model.AdNoBidReason;
+import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.model.AdReservationStatus;
 import com.atlas.ad.model.Money;
 import com.atlas.ad.persistence.projection.AdCampaign;
@@ -17,6 +18,7 @@ import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.repository.AdCampaignRepository;
 import com.atlas.ad.repository.AdEventRepository;
 import com.atlas.ad.repository.AdLedgerRepository;
+import com.atlas.ad.service.AdFrequencyCap;
 import com.atlas.ad.service.AdServingService;
 import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.order.exception.OrderException;
@@ -52,12 +54,14 @@ public class AdServingServiceImpl implements AdServingService {
     private final AdLedgerRepository ledger;
     private final AdProperties properties;
     private final OrderService orders;
+    private final Optional<AdFrequencyCap> frequencyCap;
     private final Clock clock;
     private final MeterRegistry metrics;
 
     public AdServingServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
             AdBidRepository bids, AdEventRepository events, AdLedgerRepository ledger,
-            AdProperties properties, OrderService orders, Clock clock, MeterRegistry metrics) {
+            AdProperties properties, OrderService orders, Optional<AdFrequencyCap> frequencyCap, Clock clock,
+            MeterRegistry metrics) {
         this.campaigns = campaigns;
         this.budgets = budgets;
         this.bids = bids;
@@ -65,6 +69,7 @@ public class AdServingServiceImpl implements AdServingService {
         this.ledger = ledger;
         this.properties = properties;
         this.orders = orders;
+        this.frequencyCap = frequencyCap;
         this.clock = clock;
         this.metrics = metrics;
     }
@@ -91,13 +96,14 @@ public class AdServingServiceImpl implements AdServingService {
             }
             long deadlineMs = Math.min(tmax, properties.internalDeadlineMillis());
             String siteId = request.site() == null || request.site().id() == null ? "" : request.site().id();
+            String userId = request.user() == null ? null : request.user().id();
             List<AdResponse.OpenRtbBid.SeatBid> seats = new ArrayList<>();
             for (AdRequest.OpenRtbBid.Imp imp : request.imp()) {
                 if (elapsedMs(started) >= deadlineMs) {
                     noBid(AdNoBidReason.DEADLINE);
                     break;
                 }
-                AdResponse.OpenRtbBid.SeatBid seat = bidImp(request.id(), imp, siteId, started, deadlineMs);
+                AdResponse.OpenRtbBid.SeatBid seat = bidImp(request.id(), imp, siteId, userId, started, deadlineMs);
                 if (seat != null) {
                     seats.add(seat);
                 }
@@ -119,7 +125,7 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     private AdResponse.OpenRtbBid.SeatBid bidImp(String requestId, AdRequest.OpenRtbBid.Imp imp,
-            String siteId, long started, long deadlineMs) {
+            String siteId, String userId, long started, long deadlineMs) {
         if (imp == null || imp.id() == null || imp.id().isBlank() || imp.banner() == null
                 || imp.banner().w() == null || imp.banner().h() == null || imp.banner().w() <= 0
                 || imp.banner().h() <= 0) {
@@ -159,29 +165,55 @@ public class AdServingServiceImpl implements AdServingService {
             }
             int shardCount = properties.budgetShards();
             int startShard = Math.floorMod((requestId + ":" + imp.id()).hashCode(), shardCount);
-            int chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost);
+            int chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost,
+                    campaign.pacing(), now);
             if (chosenShard < 0 && !budgets.hasDayBuckets(campaignId, budgetDate)) {
                 // 날짜가 바뀐 첫 입찰이나 활성화 뒤 버킷이 없을 때만 만든다. 매 입찰 INSERT ON CONFLICT는
                 // 예산 샤드 분산 효과를 덮는 추가 쓰기 경합이 된다.
                 budgets.ensureBuckets(campaignId, budgetDate, shardCount, campaign.dailyBudgetWon());
-                chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost);
+                chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost,
+                        campaign.pacing(), now);
             }
             if (chosenShard < 0) {
                 lastReason = AdNoBidReason.BUDGET_EXHAUSTED;
                 continue;
             }
             UUID bidId = UUID.randomUUID();
+            String frequencyKey = null;
+            if (campaign.frequencyCapLimit() > 0) {
+                if (userId == null || userId.isBlank()) {
+                    frequencyCapMetric("missing_identity");
+                } else if (frequencyCap.isEmpty()) {
+                    budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
+                    lastReason = AdNoBidReason.FREQUENCY_CAP_UNAVAILABLE;
+                    frequencyCapMetric("unavailable");
+                    continue;
+                } else {
+                    frequencyKey = frequencyKey(campaignId, userId);
+                    if (!frequencyCap.get().tryReserve(frequencyKey, bidId.toString(),
+                            Duration.ofSeconds(campaign.frequencyCapWindowSeconds()),
+                            campaign.frequencyCapLimit())) {
+                        budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
+                        lastReason = AdNoBidReason.FREQUENCY_CAPPED;
+                        frequencyCapMetric("capped");
+                        continue;
+                    }
+                    frequencyCapMetric("reserved");
+                }
+            }
             Instant expiresAt = now.plusMillis(properties.reservationTtlMillis());
             try {
                 if (!bids.insertReservation(bidId, requestId, imp.id(), campaignId,
                         UUID.fromString(creative.creativeId()), budgetDate, chosenShard,
-                        impressionCost, expiresAt, now)) {
+                        impressionCost, expiresAt, now, frequencyKey)) {
                     budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
+                    releaseFrequency(frequencyKey, bidId);
                     noBid(AdNoBidReason.DUPLICATE_REQUEST);
                     return null;
                 }
             } catch (RuntimeException exception) {
                 budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
+                releaseFrequency(frequencyKey, bidId);
                 throw exception;
             }
             BigDecimal price = BigDecimal.valueOf(campaign.bidCpmMicros(), 6).setScale(6, RoundingMode.UNNECESSARY);
@@ -201,10 +233,10 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     private int reserveAcrossShards(UUID campaignId, LocalDate budgetDate, int startShard, int shardCount,
-            long impressionCost) {
+            long impressionCost, AdPacing pacing, Instant now) {
         for (int offset = 0; offset < shardCount; offset++) {
             int shard = (startShard + offset) % shardCount;
-            if (budgets.reserve(campaignId, budgetDate, shard, impressionCost)) {
+            if (budgets.reserve(campaignId, budgetDate, shard, impressionCost, pacing, now)) {
                 return shard;
             }
         }
@@ -238,6 +270,7 @@ public class AdServingServiceImpl implements AdServingService {
                     budgets.release(UUID.fromString(reservation.campaignId()),
                             LocalDate.parse(reservation.budgetDate()), reservation.shardNo(),
                             reservation.amountMicros());
+                    releaseFrequency(reservation.frequencyKey(), bidId);
                     current = AdReservationStatus.RELEASED;
                 } else if (current != AdReservationStatus.RELEASED) {
                     throw new AdException(AdException.Code.INVALID_REQUEST,
@@ -264,15 +297,23 @@ public class AdServingServiceImpl implements AdServingService {
         Instant receivedAt = Instant.now(clock);
         Instant occurredAt = request.occurredAt() == null ? receivedAt : request.occurredAt();
         String orderIdText = type == AdEventType.CONVERSION ? request.orderId() : null;
-        String hash = eventHash(request.eventId(), type, bidId, occurredAt, orderIdText);
+        long conversionValueMicros = type == AdEventType.CONVERSION
+                ? resolveConversion(request, bidId, occurredAt, false).valueMicros() : 0L;
+        String hash = eventHash(request.eventId(), type, bidId, occurredAt, orderIdText, conversionValueMicros);
         AdResponse.EventResult duplicate = duplicateOrConflict(request.eventId(), hash, type);
         if (duplicate != null) {
             return duplicate;
         }
         if (type != AdEventType.IMPRESSION) {
-            UUID orderId = type == AdEventType.CONVERSION
-                    ? validateConversion(request, bidId, occurredAt) : null;
-            if (!events.insertEvent(request.eventId(), type, bidId, occurredAt, receivedAt, hash, orderId)) {
+            UUID orderId = null;
+            Long valueMicros = null;
+            if (type == AdEventType.CONVERSION) {
+                ConversionAttribution attribution = resolveConversion(request, bidId, occurredAt, true);
+                orderId = attribution.orderId();
+                valueMicros = attribution.valueMicros();
+            }
+            if (!events.insertEvent(request.eventId(), type, bidId, occurredAt, receivedAt, hash, orderId,
+                    valueMicros)) {
                 AdResponse.EventResult raced = duplicateOrConflict(request.eventId(), hash, type);
                 if (raced != null) {
                     return raced;
@@ -280,35 +321,53 @@ public class AdServingServiceImpl implements AdServingService {
                 throw new AdException(AdException.Code.EVENT_CONFLICT, "Event id conflict");
             }
             eventMetric(type, "accepted");
+            if (valueMicros != null) {
+                Counter.builder("atlas.ad.conversion.value_micros").register(metrics).increment(valueMicros);
+            }
             return new AdResponse.EventResult(request.eventId(), type.name(), false, false, 0);
         }
         return chargeImpression(request, bidId, occurredAt, receivedAt, hash);
     }
 
+    private record ConversionAttribution(UUID orderId, long valueMicros) {
+    }
+
     /**
-     * 전환을 실제 광고주 주문에 연결한다. 예약 행 잠금으로 같은 bid의 전환을 직렬화하고, PAID 주문의
-     * 항목이 캠페인 판매자와 소재 상품에 일치하며 최근 클릭(귀속 창)이 있을 때만 수용한다.
+     * 전환을 실제 광고주 주문에 연결한다. PAID 주문 항목이 캠페인 판매자와 소재 상품에 일치하면
+     * 일치 항목 금액 합계를 전환 가치로 귀속한다. finalCheck는 예약 행 잠금, 중복 전환, 클릭 존재와
+     * last-click 귀속 창까지 확인한다.
      */
-    private UUID validateConversion(AdRequest.Event request, UUID bidId, Instant occurredAt) {
+    private ConversionAttribution resolveConversion(AdRequest.Event request, UUID bidId, Instant occurredAt,
+            boolean finalCheck) {
         if (request.orderId() == null || request.orderId().isBlank()) {
             throw new AdException(AdException.Code.INVALID_REQUEST, "orderId is required for CONVERSION");
         }
         UUID orderId = parseUuid(request.orderId());
-        AdBidReservation reservation = bids.findReservationForUpdate(bidId)
-                .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST, "Bid not found: " + bidId));
-        if (events.hasEvent(bidId, AdEventType.CONVERSION)) {
-            throw new AdException(AdException.Code.EVENT_CONFLICT, "Conversion already recorded for bid");
-        }
-        if (reservation.status() != AdReservationStatus.CHARGED) {
-            throw new AdException(AdException.Code.EVENT_CONFLICT,
-                    "Conversion requires a charged impression, bid status=" + reservation.status());
-        }
-        if (reservation.creativeId() == null) {
-            throw new AdException(AdException.Code.EVENT_CONFLICT, "Bid has no creative attribution");
+        AdBidReservation reservation = finalCheck
+                ? bids.findReservationForUpdate(bidId)
+                        .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST,
+                                "Bid not found: " + bidId))
+                : bids.findReservation(bidId)
+                        .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST,
+                                "Bid not found: " + bidId));
+        if (finalCheck) {
+            if (events.hasEvent(bidId, AdEventType.CONVERSION)) {
+                throw new AdException(AdException.Code.EVENT_CONFLICT, "Conversion already recorded for bid");
+            }
+            if (reservation.status() != AdReservationStatus.CHARGED) {
+                throw new AdException(AdException.Code.EVENT_CONFLICT,
+                        "Conversion requires a charged impression, bid status=" + reservation.status());
+            }
+            if (reservation.creativeId() == null) {
+                throw new AdException(AdException.Code.EVENT_CONFLICT, "Bid has no creative attribution");
+            }
         }
         UUID campaignId = UUID.fromString(reservation.campaignId());
         AdCampaign campaign = campaigns.findCampaign(campaignId)
                 .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST, "Campaign not found"));
+        if (reservation.creativeId() == null) {
+            throw new AdException(AdException.Code.EVENT_CONFLICT, "Bid has no creative attribution");
+        }
         AdCreative creative = campaigns.findCreative(campaignId, UUID.fromString(reservation.creativeId()))
                 .orElseThrow(() -> new AdException(AdException.Code.EVENT_CONFLICT, "Creative not found"));
         OrderViewResponse.Order order;
@@ -324,25 +383,38 @@ public class AdServingServiceImpl implements AdServingService {
             throw new AdException(AdException.Code.EVENT_CONFLICT,
                     "Conversion requires PAID order, state=" + order.state());
         }
-        boolean matches = order.items().stream().anyMatch(item ->
-                item.sellerId() != null && item.sellerId().toString().equals(campaign.sellerId())
-                        && ((creative.productId() != null && item.productId() != null
-                        && item.productId().toString().equals(creative.productId()))
-                        || (creative.landingSkuId() != null && creative.landingSkuId().equals(item.skuId()))));
-        if (!matches) {
+        long valueMicros = 0L;
+        boolean matched = false;
+        for (OrderViewResponse.Item item : order.items()) {
+            boolean sameItem = item.sellerId() != null
+                    && item.sellerId().toString().equals(campaign.sellerId())
+                    && ((creative.productId() != null && item.productId() != null
+                    && item.productId().toString().equals(creative.productId()))
+                    || (creative.landingSkuId() != null && creative.landingSkuId().equals(item.skuId())));
+            if (!sameItem) continue;
+            matched = true;
+            try {
+                valueMicros = Math.addExact(valueMicros, Math.multiplyExact(item.lineTotalWon(), 1_000_000L));
+            } catch (ArithmeticException overflow) {
+                throw new AdException(AdException.Code.INVALID_REQUEST, "Conversion value overflow");
+            }
+        }
+        if (!matched) {
             throw new AdException(AdException.Code.EVENT_CONFLICT,
                     "Order item does not match advertised product or seller");
         }
-        Optional<Instant> latestClick = events.findLatestClickAt(bidId);
-        if (latestClick.isEmpty()) {
-            throw new AdException(AdException.Code.EVENT_CONFLICT, "Conversion requires a prior click");
+        if (finalCheck) {
+            Optional<Instant> latestClick = events.findLatestClickAt(bidId);
+            if (latestClick.isEmpty()) {
+                throw new AdException(AdException.Code.EVENT_CONFLICT, "Conversion requires a prior click");
+            }
+            if (occurredAt.isBefore(latestClick.get())
+                    || occurredAt.isAfter(latestClick.get().plusMillis(properties.attributionWindowMillis()))) {
+                throw new AdException(AdException.Code.EVENT_CONFLICT,
+                        "Conversion is outside the last-click attribution window");
+            }
         }
-        if (occurredAt.isBefore(latestClick.get())
-                || occurredAt.isAfter(latestClick.get().plusMillis(properties.attributionWindowMillis()))) {
-            throw new AdException(AdException.Code.EVENT_CONFLICT,
-                    "Conversion is outside the last-click attribution window");
-        }
-        return orderId;
+        return new ConversionAttribution(orderId, valueMicros);
     }
 
     private AdResponse.EventResult chargeImpression(AdRequest.Event request, UUID bidId, Instant occurredAt,
@@ -369,11 +441,12 @@ public class AdServingServiceImpl implements AdServingService {
         if (!reservation.expiresAt().isAfter(receivedAt)) {
             bids.transitionReservation(bidId, AdReservationStatus.WON, AdReservationStatus.EXPIRED);
             budgets.release(campaignId, budgetDate, reservation.shardNo(), reservation.amountMicros());
+            releaseFrequency(reservation.frequencyKey(), bidId);
             eventMetric(AdEventType.IMPRESSION, "expired");
             return new AdResponse.EventResult(request.eventId(), AdEventType.IMPRESSION.name(), false, false, 0);
         }
         if (!events.insertEvent(request.eventId(), AdEventType.IMPRESSION, bidId, occurredAt, receivedAt,
-                hash, null)) {
+                hash, null, null)) {
             AdResponse.EventResult conflict = duplicateOrConflict(request.eventId(), hash, AdEventType.IMPRESSION);
             if (conflict != null) {
                 return conflict;
@@ -415,6 +488,7 @@ public class AdServingServiceImpl implements AdServingService {
                 budgets.release(UUID.fromString(reservation.campaignId()),
                         LocalDate.parse(reservation.budgetDate()), reservation.shardNo(),
                         reservation.amountMicros());
+                releaseFrequency(reservation.frequencyKey(), UUID.fromString(reservation.bidId()));
                 expired++;
             }
         }
@@ -447,6 +521,15 @@ public class AdServingServiceImpl implements AdServingService {
         }
     }
 
+    private void releaseFrequency(String frequencyKey, UUID bidId) {
+        if (frequencyKey == null || frequencyKey.isBlank() || frequencyCap.isEmpty()) return;
+        frequencyCap.get().release(frequencyKey, bidId.toString());
+    }
+
+    private void frequencyCapMetric(String result) {
+        Counter.builder("atlas.ad.frequency_cap").tag("result", result).register(metrics).increment();
+    }
+
     private void noBid(AdNoBidReason reason) {
         Counter.builder("atlas.ad.no_bid").tag("reason", reason.name()).register(metrics).increment();
     }
@@ -467,12 +550,21 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     private static String eventHash(String eventId, AdEventType type, UUID bidId, Instant occurredAt,
-            String orderId) {
+            String orderId, long valueMicros) {
+        String payload = eventId + "|" + type.name() + "|" + bidId + "|" + occurredAt + "|"
+                + (orderId == null ? "" : orderId);
+        if (type == AdEventType.CONVERSION) payload += "|" + valueMicros;
+        return sha256(payload);
+    }
+
+    private static String frequencyKey(UUID campaignId, String userId) {
+        return "atlas:ad:freq:" + campaignId + ":" + sha256(campaignId + "|" + userId.trim());
+    }
+
+    private static String sha256(String value) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String payload = eventId + "|" + type.name() + "|" + bidId + "|" + occurredAt + "|"
-                    + (orderId == null ? "" : orderId);
-            return HexFormat.of().formatHex(digest.digest(payload.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }

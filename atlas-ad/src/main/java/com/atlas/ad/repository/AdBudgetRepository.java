@@ -1,7 +1,11 @@
 package com.atlas.ad.repository;
 
+import com.atlas.ad.model.AdPacing;
 import java.sql.Date;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -60,14 +64,29 @@ public class AdBudgetRepository {
         return updated == shards;
     }
 
-    /** 선택한 샤드의 한도를 넘지 않을 때만 예약 금액을 늘린다. 영향 행 1개면 성공이다. */
-    public boolean reserve(UUID campaignId, LocalDate date, int shardNo, long amountMicros) {
+    /**
+     * 선택한 샤드의 한도를 넘지 않을 때만 예약 금액을 늘린다. EVEN pacing이면 UTC 하루 경과 비율만큼
+     * 줄어든 한도를 쓴다. 샤드별 조건부 UPDATE라 여러 인스턴스가 동시에 예약해도 합계 한도를 넘지 않는다.
+     */
+    public boolean reserve(UUID campaignId, LocalDate date, int shardNo, long amountMicros,
+            AdPacing pacing, Instant now) {
+        long elapsedMicros = elapsedMicros(date, now);
         return jdbc.update("""
                 UPDATE ad_budget_bucket
                 SET reserved_micros = reserved_micros + ?
                 WHERE campaign_id = ? AND budget_date = ? AND shard_no = ?
-                  AND spent_micros + reserved_micros + ? <= limit_won * 1000000
-                """, amountMicros, campaignId, Date.valueOf(date), shardNo, amountMicros) == 1;
+                  AND spent_micros + reserved_micros + ? <=
+                      CASE WHEN ? THEN
+                          (limit_won * 1000000::numeric * ?::numeric / 86400000000::numeric)::bigint
+                      ELSE limit_won * 1000000 END
+                """, amountMicros, campaignId, Date.valueOf(date), shardNo, amountMicros,
+                pacing == AdPacing.EVEN, elapsedMicros) == 1;
+    }
+
+    private static long elapsedMicros(LocalDate date, Instant now) {
+        Instant dayStart = date.atStartOfDay(ZoneOffset.UTC).toInstant();
+        long micros = Duration.between(dayStart, now).toMillis() * 1000L;
+        return Math.max(0, Math.min(86_400_000_000L, micros));
     }
 
     public boolean release(UUID campaignId, LocalDate date, int shardNo, long amountMicros) {

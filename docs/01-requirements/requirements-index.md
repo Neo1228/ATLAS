@@ -325,6 +325,14 @@ FR-028: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 
 연결: [ADR-0173](../02-decisions/adr/ADR-0173-ad-retail-media-order-attribution.md), [D-266](../00-governance/decision-log.md), [#1287](https://github.com/Neo1228/ATLAS/issues/1287)
 
+FR-029: 기능 / ✓ 구현(PostgreSQL·Redis 통합 검증) / 미정
+
+캠페인은 `ASAP`·`EVEN` pacing을 선택하고 `EVEN`은 UTC 하루 경과 비율만큼 샤드 예산을 예약
+캠페인은 사용자 빈도 상한과 창을 설정하고 Redis sorted set sliding window Lua로 인스턴스 간 공유
+전환은 일치하는 PAID 주문 항목 금액을 전환 가치로 귀속하고 `/stats`에 전환 금액과 ROAS를 제공
+
+연결: [ADR-0174](../02-decisions/adr/ADR-0174-ad-pacing-frequency-cap-value.md), [D-267](../00-governance/decision-log.md), [#1289](https://github.com/Neo1228/ATLAS/issues/1289)
+
 NFR-001: 비기능 / ✓ 구현 / P1
 
 Authenticated Buyer, Seller 간 데이터, 권한 격리

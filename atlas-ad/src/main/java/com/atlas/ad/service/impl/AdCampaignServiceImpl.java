@@ -5,6 +5,7 @@ import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
 import com.atlas.ad.exception.AdException;
 import com.atlas.ad.model.AdCampaignStatus;
+import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.model.Money;
 import com.atlas.ad.persistence.projection.AdCampaign;
 import com.atlas.ad.persistence.projection.AdCreative;
@@ -19,6 +20,7 @@ import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.service.SellerSkuService;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -61,7 +63,8 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         Instant now = Instant.now(clock);
         campaigns.insertCampaign(campaignId, sellerId, request.name().trim(), request.dailyBudgetWon(),
                 Money.parseCpmMicros(request.bidCpm()), request.startsAt(), request.endsAt(),
-                joinStrings(request.siteIds()), joinInts(request.widths()), joinInts(request.heights()), now);
+                joinStrings(request.siteIds()), joinInts(request.widths()), joinInts(request.heights()), now,
+                parsePacing(request.pacing()), frequencyCapLimit(request), frequencyCapWindowSeconds(request));
         return campaignResponse(requireCampaign(campaignId));
     }
 
@@ -220,6 +223,35 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         }
         validatePositiveInts(request.widths(), "widths");
         validatePositiveInts(request.heights(), "heights");
+        parsePacing(request.pacing());
+        frequencyCapLimit(request);
+        frequencyCapWindowSeconds(request);
+    }
+
+    private static AdPacing parsePacing(String value) {
+        if (value == null || value.isBlank()) return AdPacing.ASAP;
+        try {
+            return AdPacing.valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException exception) {
+            throw new AdException(AdException.Code.INVALID_REQUEST, "pacing must be ASAP or EVEN");
+        }
+    }
+
+    private static int frequencyCapLimit(AdRequest.CreateCampaign request) {
+        int limit = request.frequencyCapLimit() == null ? 0 : request.frequencyCapLimit();
+        if (limit < 0) {
+            throw new AdException(AdException.Code.INVALID_REQUEST, "frequencyCapLimit must not be negative");
+        }
+        return limit;
+    }
+
+    private static int frequencyCapWindowSeconds(AdRequest.CreateCampaign request) {
+        int window = request.frequencyCapWindowSeconds() == null ? 3600 : request.frequencyCapWindowSeconds();
+        if (window <= 0) {
+            throw new AdException(AdException.Code.INVALID_REQUEST,
+                    "frequencyCapWindowSeconds must be positive");
+        }
+        return window;
     }
 
     private static void validatePositiveInts(List<Integer> values, String name) {
@@ -269,7 +301,8 @@ public class AdCampaignServiceImpl implements AdCampaignService {
                 campaign.status(), campaign.dailyBudgetWon(),
                 BigDecimal.valueOf(campaign.bidCpmMicros(), 6).toPlainString(), campaign.startsAt(),
                 campaign.endsAt(), splitStrings(campaign.siteIds()), splitInts(campaign.widths()),
-                splitInts(campaign.heights()));
+                splitInts(campaign.heights()), campaign.pacing(), campaign.frequencyCapLimit(),
+                campaign.frequencyCapWindowSeconds());
     }
 
     private static AdResponse.Creative creativeResponse(AdCreative creative) {
@@ -279,7 +312,11 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     }
 
     private static AdResponse.Stats statsResponse(AdStats stats) {
+        BigDecimal roas = stats.spendMicros() == 0
+                ? BigDecimal.ZERO
+                : BigDecimal.valueOf(stats.conversionValueMicros())
+                        .divide(BigDecimal.valueOf(stats.spendMicros()), 6, RoundingMode.HALF_UP);
         return new AdResponse.Stats(stats.campaignId(), stats.date(), stats.impressions(), stats.clicks(),
-                stats.conversions(), stats.spendMicros());
+                stats.conversions(), stats.spendMicros(), stats.conversionValueMicros(), roas);
     }
 }

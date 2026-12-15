@@ -18,7 +18,14 @@ public final class AdHttpRequest {
             @NotNull Instant endsAt,
             List<@NotBlank String> siteIds,
             List<@Min(1) Integer> widths,
-            List<@Min(1) Integer> heights) {
+            List<@Min(1) Integer> heights,
+            @Size(max = 8) String pacing,
+            @Min(0) Integer frequencyCapLimit,
+            @Min(1) Integer frequencyCapWindowSeconds) {
+        public CreateCampaign(String name, long dailyBudgetWon, String bidCpm, Instant startsAt, Instant endsAt,
+                List<String> siteIds, List<Integer> widths, List<Integer> heights) {
+            this(name, dailyBudgetWon, bidCpm, startsAt, endsAt, siteIds, widths, heights, null, null, null);
+        }
     }
 
     public record UpdateDailyBudget(@Min(1) long dailyBudgetWon) {

@@ -23,7 +23,9 @@ public class AdStatsRepository {
                        count(ledger.entry_id) AS impressions,
                        count(*) FILTER (WHERE event.event_type = 'CLICK') AS clicks,
                        count(*) FILTER (WHERE event.event_type = 'CONVERSION') AS conversions,
-                       COALESCE(sum(ledger.amount_micros), 0) AS spend_micros
+                       COALESCE(sum(ledger.amount_micros), 0) AS spend_micros,
+                       COALESCE(sum(event.value_micros) FILTER (WHERE event.event_type = 'CONVERSION'), 0)
+                           AS conversion_value_micros
                 FROM ad_event event
                 JOIN ad_bid_reservation reservation ON reservation.bid_id = event.bid_id
                 LEFT JOIN ad_billing_ledger ledger
@@ -33,7 +35,8 @@ public class AdStatsRepository {
                 GROUP BY day ORDER BY day
                 """, (row, number) -> new AdStats(campaignId.toString(),
                 row.getDate("day").toLocalDate().toString(), row.getLong("impressions"),
-                row.getLong("clicks"), row.getLong("conversions"), row.getLong("spend_micros")),
+                row.getLong("clicks"), row.getLong("conversions"), row.getLong("spend_micros"),
+                row.getLong("conversion_value_micros")),
                 campaignId, Timestamp.from(from.atStartOfDay(ZoneOffset.UTC).toInstant()),
                 Timestamp.from(to.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()));
     }

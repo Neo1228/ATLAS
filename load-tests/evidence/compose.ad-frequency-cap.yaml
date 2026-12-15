@@ -1,0 +1,16 @@
+# Evidence overlay: add Redis shared frequency cap provider for atlas-ad.
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 1s
+      retries: 30
+  application:
+    environment:
+      ATLAS_AD_FREQUENCY_CAP_ENABLED: "true"
+      ATLAS_AD_FREQUENCY_CAP_REDIS_URI: redis://redis:6379
+      ATLAS_AD_FREQUENCY_CAP_COMMAND_TIMEOUT: PT0.2S
+      ATLAS_AD_FREQUENCY_CAP_FAIL_OPEN: "true"
