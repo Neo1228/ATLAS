@@ -4,7 +4,8 @@
 - 날짜: 2026-12-15
 - 관련: [#1283](https://github.com/Neo1228/ATLAS/issues/1283), 외부 계획 문서(저장소 밖)
 - 관련 결정: [D-264](../00-governance/decision-log.md)
-- 관련 실험: [EXP-194](../../03-experiments/EXP-194-ad-bid-serving-baseline.md)
+- 관련 실험: [EXP-194](../../03-experiments/EXP-194-ad-bid-serving-baseline.md), [EXP-195](../../03-experiments/EXP-195-ad-budget-hot-row-sharding.md)
+- 후속 결정: [ADR-0172](ADR-0172-ad-budget-bucket-sharding.md)
 
 ## 문제
 
