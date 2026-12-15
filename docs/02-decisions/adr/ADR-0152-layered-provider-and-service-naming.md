@@ -20,7 +20,7 @@
 | 대상 | 위치 | 이름 |
 |---|---|---|
 | HTTP location adapter | application.provider.location | RemoteLocationClient |
-| location bulkhead | application.provider.location | LocationCellGuard |
+| location bulkhead | application.provider.location | RemoteLocationClient.CellGuard |
 | Kafka event adapter | application.provider.event | ReservationEventBrokerPublisher |
 | Redis admission adapter | application.provider.admission | StockAdmissionGate |
 | payout FX service | settlement.service | PayoutFxService |
@@ -59,14 +59,14 @@
 | RemoteLocationClient | 0건 | provider adapter |
 | ReservationEventBrokerPublisher | 0건 | provider adapter |
 | StockAdmissionGate | 0건 | provider adapter |
-| LocationCellGuard | 내부 | provider 내부 협력 class |
+| RemoteLocationClient.CellGuard | 내부 | provider 내부 협력 class |
 
 ## 이동
 
 | 이전 | 이후 |
 |---|---|
 | application.service.impl.RemoteLocationClient | application.provider.location.RemoteLocationClient |
-| application.service.impl.LocationCellGuard | application.provider.location.LocationCellGuard |
+| application.service.impl.RemoteLocationClient.CellGuard | application.provider.location.RemoteLocationClient.CellGuard |
 | application.service.impl.ReservationEventBrokerPublisher | application.provider.event.ReservationEventBrokerPublisher |
 | application.service.impl.StockAdmissionGate | application.provider.admission.StockAdmissionGate |
 | application.service.payout.PayoutManualOperatorService | 제거, controller가 settlement service 호출 |
@@ -86,7 +86,7 @@
 | provider | 외부 시스템 | domain port |
 |---|---|---|
 | RemoteLocationClient | inventory location HTTP | LocationClient |
-| LocationCellGuard | 내부 | 내부 bulkhead |
+| RemoteLocationClient.CellGuard | 내부 | 내부 bulkhead |
 | ReservationEventBrokerPublisher | Kafka | ReservationEventPublisher |
 | StockAdmissionGate | Redis | StockAdmissionControl |
 

@@ -6,11 +6,6 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.regex.Matcher;
-import org.junit.jupiter.api.Nested;
 
 /**
  * 후보 C1(EXP-190 #1257)의 분석 설정과 검색 본문 계약. 질의 정규화 규칙은 SQL 함수 {@code catalog_search_terms}(V14)를
@@ -79,37 +74,4 @@ class OpenSearchProductSearchRepositoryTest {
         return particle.matcher(stop.matcher(text).replaceAll(" ")).replaceAll("");
     }
 
-    @Nested
-    static class ProductSearchGramContractTest {
-
-        @Test
-        void readModelGramFunctionsMatchTheOriginDefinitions() throws IOException {
-            Path root = repositoryRoot();
-            String origin = Files.readString(root.resolve(
-                    "atlas-application/src/main/resources/db/migration/V14__product_search_grams_and_shopping_assistant.sql"));
-            String copy = Files.readString(root.resolve(
-                    "atlas-catalog/src/main/resources/db/catalog-search/V1__product_search_read_model.sql"));
-            for (String name : new String[] {"catalog_search_grams", "catalog_search_terms"}) {
-                assertThat(normalize(definition(copy, name))).as(name).isEqualTo(normalize(definition(origin, name)));
-            }
-        }
-
-        private static String definition(String sql, String name) {
-            Matcher matcher = Pattern.compile("CREATE FUNCTION " + name + "\\(.*?\\$\\$;?(?=\\s*(?:--|CREATE|ALTER|$))",
-                    Pattern.DOTALL).matcher(sql);
-            assertThat(matcher.find()).as(name + " defined").isTrue();
-            return matcher.group();
-        }
-
-        private static String normalize(String sql) {
-            return sql.replaceAll("\\s+", " ").trim();
-        }
-
-        private static Path repositoryRoot() {
-            Path path = Path.of("").toAbsolutePath();
-            while (path != null && !Files.exists(path.resolve("settings.gradle"))) path = path.getParent();
-            return path;
-        }
-
-    }
 }

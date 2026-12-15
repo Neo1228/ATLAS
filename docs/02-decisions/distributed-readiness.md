@@ -18,7 +18,7 @@ ATLAS는 단일 모듈러 모놀리스로 시작. EXP-037/038에서 application 
 | 만료 sweep | advisory lock으로 1개만 수행 | 무영향(중복 조회 제거됨) | 안전 |
 | payment recovery | lease + `SKIP LOCKED`, `PROVIDER`/`APPLY` stage | 무영향(중복 호출은 provider request-id, 중복 owner 적용은 업무 키로 흡수 처리) | 안전 |
 | webhook retry | `SKIP LOCKED` + lease | 무영향 | 안전 |
-| **owner 단위 직렬화** | `OwnerLockRegistry`는 JVM-local 효율 장치, payment provider mutation phase에는 V22 DB claim | 같은 attempt의 새 jar 요청은 `payment_attempt` claim 아래 provider 호출 1회. mixed old/new 배포 구간은 PayPal idempotency가 금전 효과를 보호 | 주의, 세부는 [ADR-0120](adr/ADR-0120-provider-phase-claims-across-instances.md) |
+| **owner 단위 직렬화** | `OwnerLocks`는 JVM-local 효율 장치, payment provider mutation phase에는 V22 DB claim | 같은 attempt의 새 jar 요청은 `payment_attempt` claim 아래 provider 호출 1회. mixed old/new 배포 구간은 PayPal idempotency가 금전 효과를 보호 | 주의, 세부는 [ADR-0120](adr/ADR-0120-provider-phase-claims-across-instances.md) |
 | **admission sweep cursor** | 인메모리 `expiryCursor` | replica마다 다른 위치에서 스캔 | 주의(효율만) |
 | **벽시계 직접 사용** | `Instant.now()` 다수 | 노드 간 시계 차이 | 주의 |
 | **통화 가정** | KRW↔USD 하드코딩 | 다통화 확장 시 재설계 | 제약 |
@@ -27,12 +27,12 @@ ATLAS는 단일 모듈러 모놀리스로 시작. EXP-037/038에서 application 
 
 ## 1. owner 단위 직렬화의 인스턴스 간 무효
 
-`OrderServiceImpl`과 `PaymentServiceImpl`은 같은 주문, 결제의 동시 요청의 `OwnerLockRegistry` 직렬화
+`OrderServiceImpl`과 `PaymentServiceImpl`은 같은 주문, 결제의 동시 요청의 `OwnerLocks` 직렬화
 
 ```java
 // OrderServiceImpl.java:63
-private static final OwnerLockRegistry ORDER_LOCKS = new OwnerLockRegistry();
-// OwnerLockRegistry.java:18
+private static final OwnerLocks ORDER_LOCKS = new OwnerLocks();
+// OwnerLocks.java:18
 synchronized (entry) { return action.get(); }
 ```
 
@@ -49,7 +49,7 @@ synchronized (entry) { return action.get(); }
 | 주문 취소 `cancel` | 보유 | `lockOrder`와 provider phase claim | 취소, capture 결과는 기존 상태 전이 계약 준수, provider 결과 반영은 claim 소유자만 |
 | 주문 만료 sweep | 미보유(advisory lock) | 조건부 `UPDATE` + `PESSIMISTIC_WRITE` | 안전 |
 
-즉 상태 전이는 DB 락, 조건부 갱신이 보호, 같은 JVM의 `OwnerLockRegistry`는 경합 감소용 효율 장치로 잔존. provider mutation 중복 호출은 [ADR-0120](adr/ADR-0120-provider-phase-claims-across-instances.md)의 DB claim으로 새 jar replica 간 차단, PayPal request ID는 만료, rolling 배포 구간의 보조 안전장치
+즉 상태 전이는 DB 락, 조건부 갱신이 보호, 같은 JVM의 `OwnerLocks`는 경합 감소용 효율 장치로 잔존. provider mutation 중복 호출은 [ADR-0120](adr/ADR-0120-provider-phase-claims-across-instances.md)의 DB claim으로 새 jar replica 간 차단, PayPal request ID는 만료, rolling 배포 구간의 보조 안전장치
 
 ### 다중 인스턴스에서 달라지는 것
 
@@ -177,7 +177,7 @@ read replica 도입 시 **read-after-write 경로는 replica 전송 제외.** `b
 
 기존 `AdmissionServiceImpl.expiryCursor`는 replica마다 due-ticket candidate 조회 반복에 따른 효율 비용으로 잔존. 쓰기는 `FOR UPDATE SKIP LOCKED`, 조건부 상태 전이가 보호하므로 새 correctness 결함 근거 부재. Inventory-location expiry worker도 같은 `SKIP LOCKED` 계약. 세 인스턴스가 같은 due-ticket set 처리 시 후보 조회 행 수와 실제 상태 전이를 분리 측정하는 시나리오에서 조회 비용의 운영 예산 초과 증거 발생 시 cursor 공유, 질의 변경 재비교
 
-이 재검사는 정적 diff 분류, 부하 측정 배제. 이번 라운드 코드 변경은 실제 중복 provider call을 재현한 `OwnerLockRegistry` 결제 경로로 한정, 나머지 per-instance metric, log throttle은 EXP-118의 효율 분류 유지
+이 재검사는 정적 diff 분류, 부하 측정 배제. 이번 라운드 코드 변경은 실제 중복 provider call을 재현한 `OwnerLocks` 결제 경로로 한정, 나머지 per-instance metric, log throttle은 EXP-118의 효율 분류 유지
 
 ## 검증 상태
 

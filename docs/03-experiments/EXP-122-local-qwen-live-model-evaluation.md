@@ -323,3 +323,5 @@
 - `계산`: 과제 성공 ±1 변동, 3b 잘못 내림 14/14, 1.5b 신호 0/4
 - `설계상 제외`: 다른 과제 경로 안정성(3과제 × 3회 범위, 확인 0건)
 - `가정`: 모델 쪽 변동과 코드 구성 차이의 구분은 대안 해석으로 유지
+
+- 저장소 정리: 두 평가 하네스(`ShoppingAssistantLiveModelEvaluation`, `ReturnRecommendationLiveReviewEvaluation`)는 실험 후 제거. 라벨·결과·설정·판정은 본 문서와 EXP-124·EXP-125에 보관.

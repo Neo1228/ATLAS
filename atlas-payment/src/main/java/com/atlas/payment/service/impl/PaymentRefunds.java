@@ -1,8 +1,8 @@
 package com.atlas.payment.service.impl;
 
-import static com.atlas.payment.service.impl.PaymentPreconditions.invalidRequest;
-import static com.atlas.payment.service.impl.PaymentPreconditions.notFound;
-import static com.atlas.payment.service.impl.PaymentPreconditions.validateOwnerAndKey;
+import static com.atlas.payment.service.impl.PaymentServiceImpl.Preconditions.invalidRequest;
+import static com.atlas.payment.service.impl.PaymentServiceImpl.Preconditions.notFound;
+import static com.atlas.payment.service.impl.PaymentServiceImpl.Preconditions.validateOwnerAndKey;
 
 import com.atlas.payment.persistence.projection.RefundedTotals;
 import com.atlas.payment.dto.response.PaymentRefundResponse;
@@ -41,7 +41,7 @@ public final class PaymentRefunds {
     /** {@code payment_refund_operation.provider_refund_id}(varchar 64)에 들어가는 PayPal 자원 id 모양. */
     private static final Pattern PROVIDER_REFUND_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final int MAX_ACTOR_LENGTH = 128;
-    private final OwnerLockRegistry ownerLocks;
+    private final PaymentServiceImpl.OwnerLocks ownerLocks;
     private final PaymentAttemptRepository repository;
     private final PaymentRefundRepository refunds;
     private final PaymentRecoveryRepository recovery;
@@ -51,7 +51,7 @@ public final class PaymentRefunds {
     private final IdGenerator ids;
     private final Clock clock;
 
-    public PaymentRefunds(OwnerLockRegistry ownerLocks, PaymentAttemptRepository repository,
+    public PaymentRefunds(PaymentServiceImpl.OwnerLocks ownerLocks, PaymentAttemptRepository repository,
             PaymentRefundRepository refunds, PaymentRecoveryRepository recovery, TransactionTemplate transactions,
             PaymentProvider psp,
             @Value("${atlas.payment.recovery.initial-delay:PT30S}") Duration recoveryInitialDelay,
@@ -351,10 +351,10 @@ public final class PaymentRefunds {
     }
 
     private PaymentAttempt requireOrder(UUID orderId) {
-        return PaymentPreconditions.requireOrder(repository, orderId);
+        return PaymentServiceImpl.Preconditions.requireOrder(repository, orderId);
     }
 
     private PaymentAttempt requireCheckout(UUID checkoutId) {
-        return PaymentPreconditions.requireCheckout(repository, checkoutId);
+        return PaymentServiceImpl.Preconditions.requireCheckout(repository, checkoutId);
     }
 }

@@ -59,7 +59,7 @@
 2. **결제 결과 역전.**
    - `CheckoutPaymentServiceImpl.completeApproval`(`CheckoutPaymentServiceImpl.java:185-194`): 계층 스냅숏이 `CAPTURE_PENDING`/`AUTHORIZATION_PENDING`/`UNKNOWN`이면 `applyPaymentResult`(`:379-498`) 전달
    - `applyPaymentResult`: checkout 행 잠금 뒤 현재 상태 미조회, 스냅숏으로 자식 주문·checkout 상태 결정(`:459-476`)
-   - 같은 JVM: `OwnerLockRegistry`(`PaymentServiceImpl.java:169`, `:802`)가 다른 스레드 캡처 종료까지 스냅숏 읽기 차단
+   - 같은 JVM: `OwnerLocks`(`PaymentServiceImpl.java:169`, `:802`)가 다른 스레드 캡처 종료까지 스냅숏 읽기 차단
    - 다른 인스턴스: 차단 불가
    - B가 캡처 중 읽은 `CAPTURE_PENDING`, A가 `PAID` 커밋 뒤 쓰면 `PAYMENT_PENDING` 역전
    - A의 `markOwnerApplied` 호출 상태, 복구 worker 재정합 부재로 읽는 지점(측정 대상)
@@ -69,7 +69,7 @@
 ```mermaid
 flowchart TD
     S["단일 인스턴스 가정: JVM 잠금·메모리 한도·@Scheduled·앱 시계·기동 순서"] --> C1["후보 1 인증 주체 한도: 읽기 → 검증 47.7~58.3 ms → 기록 (한도 10)"]
-    S --> C2["후보 2 결제 결과 역전: CAPTURE_PENDING 스냅숏, OwnerLockRegistry JVM-local"]
+    S --> C2["후보 2 결제 결과 역전: CAPTURE_PENDING 스냅숏, OwnerLocks JVM-local"]
     S --> C3["후보 3 JWT 임시 키: allow-ephemeral-key=true"]
     C1 --> G1["가드: 조건부 upsert 예약 (JVM-local → shared)"]
     C2 --> G2["가드: 행 잠금 아래 결제 시도 현재 상태 재조회 (shared DB)"]
@@ -213,7 +213,7 @@ flowchart TD
 
 | 지점 | 무엇을 지키나 | 인스턴스가 여럿이면 | 분류 |
 |---|---|---|---|
-| `atlas-order/.../OrderServiceImpl.java:55`, `:591`, `OwnerLockRegistry.java:8-33` | 단일 판매자 주문의 결제 제출, 대조, 취소 직렬화 | 다른 JVM 차단 불가, `lockOrder`(`OrderRepository.java:25` PESSIMISTIC_WRITE) 행 잠금, `applyPayment`(`:417-456`)는 잠금 밖 스냅숏 결정 | 정합성 결함(H2) |
+| `atlas-order/.../OrderServiceImpl.java:55`, `:591`, `OwnerLocks.java:8-33` | 단일 판매자 주문의 결제 제출, 대조, 취소 직렬화 | 다른 JVM 차단 불가, `lockOrder`(`OrderRepository.java:25` PESSIMISTIC_WRITE) 행 잠금, `applyPayment`(`:417-456`)는 잠금 밖 스냅숏 결정 | 정합성 결함(H2) |
 | `atlas-payment/.../PaymentServiceImpl.java:169`, `:802`, `PaymentRefunds.java:266`, `PaymentWebhooks.java:190` | 결제 단계 예약, PayPal 호출, 확정 직렬화 | 결제 행 안전: 예약 잠금(`:520-564`), 확정·요청 id 펜스(`:585-587`), 웹훅 `ON CONFLICT (event_id) DO NOTHING`(`PaymentWebhookEventRepository.java:21`). 남는 지점 동일 `PayPal-Request-Id` 중복 | 성능 저하(외부 호출 중복). 결과 반영은 위 행의 결함 |
 | `atlas-admission/.../AdmissionServiceImpl.java:56`, `:239-300` (`synchronized` + 메모리 cursor) | 만료 sweep 한 번에 하나, 다음 tick 위치 | 인스턴스마다 매 초 후보 조회. 판매자 SKU 카운터는 `FOR UPDATE SKIP LOCKED`(`QueueRepository.java:78`), 표 갱신은 상태 조건부 | 성능 저하(distributed-readiness 2절과 같음) |
 | `atlas-application/.../RedisStockAdmissionControl.java:215`, `:234` | Redis 시드, 연결 초기화 | 인스턴스 사이는 `SET NX`(`:225`) 담당 | 안전 |

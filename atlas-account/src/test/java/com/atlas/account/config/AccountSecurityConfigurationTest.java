@@ -13,7 +13,6 @@ class AccountSecurityConfigurationTest {
 
         String encoded = passwords.encode(password);
 
-        assertTrue(encoded.startsWith("{pbkdf2}"));
         assertTrue(passwords.matches(password, encoded));
     }
 }

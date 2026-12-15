@@ -18,7 +18,7 @@ cell 간 transaction은 원래 없다. 재고 정본은 각 cell의 row lock과 
 
 ## 결정
 
-- `LocationCellGuard`
+- `RemoteLocationClient.CellGuard`
   - `locationId`별 semaphore, `max-concurrent-calls`를 cell 상한으로 해석
   - 요청 스레드와 복구 worker가 같은 cell permit 공유
   - 초과 호출: 전송 전 `RETRYABLE_UNKNOWN`(`INVENTORY_BUSY`)
@@ -59,7 +59,7 @@ cell 간 transaction은 원래 없다. 재고 정본은 각 cell의 row lock과 
 
 ## 검증
 
-- `LocationCellGuardTest`
+- `RemoteLocationClientCellGuardTest`
   - cell A permit 점유 중 cell B 호출 성공
   - 동시 실패 2회 뒤 circuit open, 전송 0건
   - cooldown 뒤 probe 성공, 이후 정상 호출

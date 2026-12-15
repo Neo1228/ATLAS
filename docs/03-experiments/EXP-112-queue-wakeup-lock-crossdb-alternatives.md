@@ -741,7 +741,7 @@
 - FK `KEY SHARE`는 아래 캡처에서 관측
 - 최소 수정: `PaymentRefundRepository.updateResult`가 UPDATE 앞에서 같은 행을 `SELECT 1 … FOR UPDATE`로 선획득
 - 이후 문장(UPDATE/ `FOR UPDATE` 재조회)은 그대로/ 같은 트랜잭션 안이라 추가 대기 없음/ 동작 보존(행 갱신 순서만 변경)/ 커밋 `eaa293c743`
-- 회귀 시험: `RefundOperationRowLockIntegrationTest`(PostgreSQL 18.6 Testcontainers, 실제 서비스 호출, `OwnerLockRegistry` 우회)
+- 회귀 시험: `RefundOperationRowLockIntegrationTest`(PostgreSQL 18.6 Testcontainers, 실제 서비스 호출, `OwnerLocks` 우회)
 - 시험: 같은 멱등 키 환불 두 건을 장벽으로 동시에 250회 호출, 어떤 호출도 예외 없이 종료
 - 수정 적용 시 통과, 수정 되돌린 변이 시 실패(250회 중 7회 `SQLSTATE 40P01`)
 - 수정 뒤 같은 RR 구동: 시도 1500회, `40P01` 서버 로그 0줄, 집계 {R:OK=3000}
@@ -813,7 +813,7 @@
 
 - Spring Boot 통합 시험 한 클래스/ `PayPalIntegrationTestSupport` 상속/ 실제 서비스 빈(`OrderRefundService`/ `SettlementService`/ `SettlementPayoutService`/ `PayoutDispatchApprovalService`/ `PayoutDispatchScheduler`/ `InventoryService`) 호출
 - DB: Testcontainers `postgres:18.6`/ 연결 옵션은 앱 실제 값 `lock_timeout=5000`/ `statement_timeout=30000`/ `idle_in_transaction_session_timeout=60000`/ `deadlock_timeout` 기본 1 s/ `log_lock_waits=on`/ 컨테이너 2 CPU/ 2 GB
-- 프로세스 안 `OwnerLockRegistry`(결제 소유자 단위 JVM 락)는 `@MockitoSpyBean`으로 우회, 복제본 동시 실행 흉내, 직렬화는 DB 락만 담당
+- 프로세스 안 `OwnerLocks`(결제 소유자 단위 JVM 락)는 `@MockitoSpyBean`으로 우회, 복제본 동시 실행 흉내, 직렬화는 DB 락만 담당
 - 준비: 판매자 1/SKU 2(`k1`/`k2`)/결제 완료 주문 2건(각 1500개)을 서비스 호출로 생성/지급 프로필 삽입
   - PayPal 지급 API는 실제 Sandbox 응답 모양 가짜 서버로 대체
 - 시도 한 번: 조합 경로마다 스레드 하나, `CyclicBarrier` 정렬, 스레드마다 `{0, 0, 20µs, 100µs, 500µs, 2ms, 6ms, 15ms}` 중 하나 선택 후 `0~그 값` 균등 지연, 같은 판매자/결제 완료 주문/SKU 공유
@@ -859,7 +859,7 @@
 
 - 실코드 구동: load1 약 30, `nice 19`, 개수 시험이라 타이밍 미해석, 측정 잠금 미사용
 - 실코드 시도 수는 R 포함 조합이 R 미포함보다 소(조합별 표), 5,000회 이상은 실코드만으로 충족, 복제에는 불변식 검사 미실시
-- 프로세스 안 `OwnerLockRegistry` 우회, 네 경로 한 JVM 겹침은 복제본 다중 겹침의 대리일 뿐
+- 프로세스 안 `OwnerLocks` 우회, 네 경로 한 JVM 겹침은 복제본 다중 겹침의 대리일 뿐
 - P 경로 987건은 업무 예외 중단(락 획득 뒤)/ 경로별 성공 실행 R 1279/ P 3423/ S 4560/ I 4510
 - 복제는 락 식별/순서만 동일, 실제 SQL/제약/인덱스 락(유니크 인덱스 대기) 미재현, 유니크 키 충돌 대기는 실코드 구동에서만 겹침
 - 양성 대조는 window 길이에 민감(window 없음 83.0%/5 ms 91.3%/20 ms 98.3~98.5%/100 ms 99.7~100%)

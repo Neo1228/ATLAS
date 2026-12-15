@@ -20,7 +20,7 @@
    - `AdServingServiceImpl`: 결과·사유·이벤트 조합별 `Counter`/`Timer`를 생성 시 한 번 등록하고, SHA-256은 `ThreadLocal<MessageDigest>`와 `HexFormat`을 재사용한다.
    - `AuthAttemptLimiterImpl`, `CartCheckoutServiceImpl`: SHA-256 digest와 hex 변환을 `ThreadLocal`/`HexFormat`으로 재사용한다.
    - `OpenSearchProductSearchRepository`: 검색 본문 직렬화에 기존 `JsonMapper`를 재사용한다.
-   - `LocationCellGuard`: cell 생성 전에 `RemoteLocationClient`가 설정된 location endpoint를 확인하고, cell별 meter를 cell 생성 시 한 번 등록한다.
+   - `RemoteLocationClient.CellGuard`: cell 생성 전에 `RemoteLocationClient`가 설정된 location endpoint를 확인하고, cell별 meter를 cell 생성 시 한 번 등록한다.
 2. **transaction·연결 설정 정렬**
    - 읽기 전용 조회(`CheckoutFinalizerLeaseRepository.holds`, `CartCheckoutServiceImpl.preview`, `AdCampaignServiceImpl` 조회)에 `readOnly = true`를 적용한다.
    - Hikari `validation-timeout`을 `connection-timeout`보다 짧게 두고, 보조 read pool과 `atlas-inventory-location` 기본값을 같은 기준으로 맞춘다.
@@ -36,6 +36,11 @@
    - 실험 raw JSON/log/JSONL/text 덤프는 git에서 제외하고 로컬 작업 폴더에 남긴다. 문서의 집계 표를 정본으로 유지하고 raw 파일을 가리키던 링크를 수정한다.
    - 재사용 하네스 `catalog-read-capacity.js`, `seed-catalog-read.sql`은 `.gitignore` 예외로 추적을 유지한다.
    - 근거 화면 PNG와 재현 스크립트·설정은 남긴다.
+
+6. **남은 helper class 삭제와 테스트 대규모 정리**
+   - 단일 호출자·공유 helper를 소유 클래스 nested로 합치고 top-level class를 삭제: `PaymentServiceImpl.Preconditions`, `CartCheckoutServiceImpl.HoldLimits`, `OrderServiceImpl.HistoryReader`, `LocationReservationServiceImpl.MetricsSnapshot`, `LocationReservationServiceImpl.RequestNormalizer`, `OrderServiceImpl.OwnerLocks`, `PaymentServiceImpl.OwnerLocks`, `RemoteLocationClient.CellGuard`, `ShoppingAssistantServiceImpl.ReplyAmountGuard`, `ShoppingAssistantServiceImpl.ReplyLanguageGuard`.
+   - 테스트는 돈·재고·권한·동시성·transaction·복구 불변식을 남기고 중복 보안 fixture, 내부 상수·annotation·로그 문자열·private reflection·live 모델 실험 하네스, mocked SQL 세부 검증을 삭제·축약.
+   - 제거한 실험 하네스·raw 데이터의 결과·설정·판정은 각 EXP/ADR 마크다운과 기존 해시 표에 보관. 추적되는 PNG 증거와 재현 스크립트는 유지.
 
 ## 대안과 trade-off
 
@@ -54,7 +59,7 @@
 
 ## 검증
 
-- `./gradlew clean check --console=plain` → BUILD SUCCESSFUL(9m 8s, exit 0), targeted `ModuleBoundaryTest`·`AdServingIntegrationTest`·`LocationCellGuardTest`·`AuthAttemptLimiterIntegrationTest`·`PaymentRefundsTest`·`SettlementServiceImplTest`·Scheduler tests 통과. 상세는 `EXP-199` 참고.
+- `./gradlew clean check --console=plain` → BUILD SUCCESSFUL(10m 49s, exit 0), targeted `ModuleBoundaryTest`·`AdServingIntegrationTest`·`RemoteLocationClientCellGuardTest`·`AuthAttemptLimiterIntegrationTest`·`PaymentRefundsTest`·`SettlementServiceImplTest`·Scheduler tests 통과. 상세는 `EXP-199` 참고.
 - 외부 근거 확인 출처:
   - Micrometer registry 성능 지침: https://docs.micrometer.io/micrometer/reference/concepts/registry.html
   - JDK 25 `MessageDigest`: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/MessageDigest.html

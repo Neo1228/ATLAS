@@ -1,6 +1,6 @@
 package com.atlas.payment.service.impl;
 
-import static com.atlas.payment.service.impl.PaymentPreconditions.invalidRequest;
+import static com.atlas.payment.service.impl.PaymentServiceImpl.Preconditions.invalidRequest;
 
 import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
 import com.atlas.payment.dto.response.PaymentDisputeHoldResponse;
@@ -39,7 +39,7 @@ import org.springframework.util.IdGenerator;
  */
 @Component
 public final class PaymentWebhooks {
-    private final OwnerLockRegistry ownerLocks;
+    private final PaymentServiceImpl.OwnerLocks ownerLocks;
     private final PaymentAttemptRepository repository;
     private final PaymentRefundRepository refunds;
     private final PaymentWebhookEventRepository webhookEvents;
@@ -49,7 +49,7 @@ public final class PaymentWebhooks {
     private final Clock clock;
     private final ProviderAdjustmentRecorder adjustments;
 
-    public PaymentWebhooks(OwnerLockRegistry ownerLocks, PaymentAttemptRepository repository,
+    public PaymentWebhooks(PaymentServiceImpl.OwnerLocks ownerLocks, PaymentAttemptRepository repository,
             PaymentRefundRepository refunds, PaymentWebhookEventRepository webhookEvents,
             PaymentRecoveryRepository recovery, PaymentProviderAdjustmentRepository providerAdjustments,
             TransactionTemplate transactions, PaymentProvider psp, IdGenerator ids, Clock clock) {

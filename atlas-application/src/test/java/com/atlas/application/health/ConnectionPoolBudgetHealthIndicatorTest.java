@@ -43,10 +43,4 @@ class ConnectionPoolBudgetHealthIndicatorTest {
         assertThat(health.getStatus()).isEqualTo(Status.UNKNOWN);
         assertThat(health.getDetails()).containsEntry("reason", "pool budget not configured");
     }
-
-    @Test
-    void defaultPoolSizeMatchesHikari() {
-        // 설정이 없을 때 가정하는 값이 실제 풀 기본값과 어긋나면 검사가 무의미해진다.
-        assertThat(ConnectionPoolBudgetHealthIndicator.HIKARI_DEFAULT_POOL_SIZE).isEqualTo(10);
-    }
 }

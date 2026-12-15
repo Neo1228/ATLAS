@@ -62,7 +62,7 @@ cell A `POST /reservations` access log, 단위 ms
 - cell B 장애 중 cell A p95: control 동일. global permit이면 다른 cell permit 소진 가능, 이 조건 A 보호
 - circuit on/off A p95·p99 차이 0, circuit on의 cell A 악화 0 범위
 - circuit B 호출 skip: 이 실행 미확정. app actuator scrape 빈 결과, partition 중 B access log도 skip 신호 0
-- circuit skip: `LocationCellGuardTest` 단위 검증(open 전송 0, cooldown probe)
+- circuit skip: `RemoteLocationClientCellGuardTest` 단위 검증(open 전송 0, cooldown probe)
 
 ## 한계
 

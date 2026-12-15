@@ -25,7 +25,7 @@ import com.atlas.payment.repository.PaymentAttemptRepository;
 import com.atlas.payment.repository.PaymentRecoveryRepository;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.payment.service.impl.FxConversionService;
-import com.atlas.payment.service.impl.OwnerLockRegistry;
+import com.atlas.payment.service.impl.PaymentServiceImpl.OwnerLocks;
 import com.atlas.payment.service.impl.PaymentRefunds;
 import com.atlas.payment.service.impl.PaymentServiceImpl;
 import com.atlas.payment.service.impl.PaymentWebhooks;
@@ -59,7 +59,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /**
  * 같은 주문에 동시 결제 제출이 몰려도 결제 시도와 provider 호출이 1회인지 고정한다.
  *
- * <p>프로덕션 replica 가 2대 이상이면 {@code OwnerLockRegistry}(JVM 전역 synchronized)가 두
+ * <p>프로덕션 replica 가 2대 이상이면 {@code OwnerLocks}(JVM 전역 synchronized)가 두
  * 요청을 직렬화하지 못한다. 이 테스트는 그 상황에서 DB 가 최종 방어선으로 충분한지 확인한다.
  *
  * <p>주의: provider 호출 수는 <b>경로별</b>로 세야 한다. 이전에 {@code takeRequest} 로 큐 전체를
@@ -215,7 +215,7 @@ class CrossInstancePaymentRaceTest extends PayPalIntegrationTestSupport {
     }
 
     private PaymentServiceImpl newPaymentService(PaymentProvider provider) {
-        OwnerLockRegistry instanceLocks = new OwnerLockRegistry();
+        OwnerLocks instanceLocks = new OwnerLocks();
         return new PaymentServiceImpl(paymentAttempts, recovery, transactionManager, provider, fxConversionService,
                 instanceLocks, refundWorkflow, webhookProcessor, new JdkIdGenerator(), Clock.systemUTC(),
                 "http://127.0.0.1:8080", Duration.ofSeconds(30), Duration.ofMinutes(30),

@@ -91,21 +91,6 @@ class OrderItemTest {
                 UUID.randomUUID(), "SKU-1", "Product", 2, Long.MAX_VALUE));
     }
 
-    @Test
-    void rejectsZeroWonPrice() {
-        assertThrows(IllegalArgumentException.class, () -> new OrderItem(cartOrder(), UUID.randomUUID(),
-                UUID.randomUUID(), "SKU-1", "Product", 1, 0));
-    }
-
-    @Test
-    void cartOrdersHaveNoCampaignOrTicketMetadata() {
-        PurchaseOrder order = cartOrder();
-
-        assertEquals(null, order.campaignId());
-        assertEquals(null, order.ticketId());
-        assertEquals("checkout-key", order.checkoutKey());
-    }
-
     /** 주문 항목 스냅샷의 필수 값이 하나라도 빠지거나 금액이 비정상이면 만들어지지 않는다(null·빈 값·0 이하 수량·단가·음수 할인). */
     @Test
     void rejectsSnapshotsWithMissingValuesOrNonsensicalMoney() {

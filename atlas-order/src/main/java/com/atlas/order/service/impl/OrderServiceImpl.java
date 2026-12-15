@@ -52,19 +52,24 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.function.IntFunction;
+import org.springframework.data.domain.PageRequest;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public final class OrderServiceImpl implements OrderService {
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 221;
 
-    private static final OwnerLockRegistry ORDER_LOCKS = new OwnerLockRegistry();
+    private static final OwnerLocks ORDER_LOCKS = new OwnerLocks();
 
     private final OrderRepository repository;
     private final OrderItemRepository items;
     private final OrderFulfillmentService fulfillmentService;
     private final BuyerLockRepository buyerLockRepository;
     private final TransactionTemplate transactions;
-    private final OrderHistoryReader history;
+    private final HistoryReader history;
     private final AdmissionService admission;
     private final InventoryService inventory;
     private final PaymentService payments;
@@ -90,7 +95,7 @@ public final class OrderServiceImpl implements OrderService {
         this.buyerLockRepository = Objects.requireNonNull(buyerLockRepository);
         this.fulfillmentService = Objects.requireNonNull(fulfillmentService);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
-        this.history = new OrderHistoryReader(repository, this.transactions);
+        this.history = new HistoryReader(repository, this.transactions);
         this.admission = Objects.requireNonNull(admission);
         this.inventory = Objects.requireNonNull(inventory);
         this.payments = Objects.requireNonNull(payments);
@@ -661,4 +666,120 @@ public final class OrderServiceImpl implements OrderService {
     }
 
     private record CheckoutStartOutcome(OrderViewResponse.Order response, CatalogException failure) { }
+    static final class HistoryReader {
+
+    private static final int DEFAULT_PAGE_SIZE = 10;
+    private static final int MAX_PAGE_SIZE = 100;
+
+    private final OrderRepository repository;
+    private final TransactionTemplate transactions;
+
+    HistoryReader(OrderRepository repository, TransactionTemplate transactions) {
+        this.repository = Objects.requireNonNull(repository);
+        this.transactions = Objects.requireNonNull(transactions);
+    }
+
+    OrderViewResponse.HistoryPage buyerHistory(String buyerRef, Integer requestedLimit, String cursor) {
+        if (buyerRef == null || buyerRef.isBlank()) {
+            throw new OrderException(OrderException.Code.INVALID_REQUEST, "Buyer reference is required");
+        }
+        return page(requestedLimit, cursor,
+                fetch -> repository.findByBuyerRefOrderByCreatedAtDescOrderIdDesc(buyerRef, PageRequest.of(0, fetch)),
+                (position, fetch) -> repository.findBuyerOrdersBefore(
+                        buyerRef, position.createdAt(), position.orderId(), PageRequest.of(0, fetch)));
+    }
+
+    OrderViewResponse.HistoryPage sellerHistory(UUID sellerId, Integer requestedLimit, String cursor) {
+        if (sellerId == null) {
+            throw new OrderException(OrderException.Code.INVALID_REQUEST, "Seller is required");
+        }
+        return page(requestedLimit, cursor,
+                fetch -> repository.findBySellerIdOrderByCreatedAtDescOrderIdDesc(sellerId, PageRequest.of(0, fetch)),
+                (position, fetch) -> repository.findSellerOrdersBefore(
+                        sellerId, position.createdAt(), position.orderId(), PageRequest.of(0, fetch)));
+    }
+
+    private OrderViewResponse.HistoryPage page(Integer requestedLimit, String cursor,
+            IntFunction<List<PurchaseOrder>> firstPage, AfterCursor nextPage) {
+        int limit = requestedLimit == null ? DEFAULT_PAGE_SIZE : requestedLimit;
+        if (limit < 1 || limit > MAX_PAGE_SIZE) {
+            throw new OrderException(OrderException.Code.INVALID_REQUEST, "Order history limit is out of range");
+        }
+        Cursor position = decode(cursor);
+        int fetch = limit + 1;
+        List<PurchaseOrder> fetched = Objects.requireNonNull(transactions.execute(status -> position == null
+                ? firstPage.apply(fetch)
+                : nextPage.fetch(position, fetch)));
+        boolean hasNext = fetched.size() > limit;
+        List<PurchaseOrder> page = hasNext ? fetched.subList(0, limit) : fetched;
+        List<OrderViewResponse.HistoryPage.Entry> orders = page.stream()
+                .map(order -> new OrderViewResponse.HistoryPage.Entry(order.orderId(), order.checkoutId(),
+                        order.sellerId(), order.source(), order.state(), order.createdAt()))
+                .toList();
+        return new OrderViewResponse.HistoryPage(orders, hasNext ? encode(page.get(page.size() - 1)) : null);
+    }
+
+    private static Cursor decode(String cursor) {
+        if (cursor == null || cursor.isBlank()) return null;
+        try {
+            String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+            String[] parts = decoded.split("\\|", -1);
+            if (parts.length != 3 || !"v1".equals(parts[0])) {
+                throw new IllegalArgumentException("Malformed cursor");
+            }
+            return new Cursor(Instant.parse(parts[1]), UUID.fromString(parts[2]));
+        } catch (RuntimeException exception) {
+            throw new OrderException(OrderException.Code.INVALID_REQUEST, "Invalid order history cursor");
+        }
+    }
+
+    private static String encode(PurchaseOrder order) {
+        String value = "v1|" + order.createdAt() + "|" + order.orderId();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @FunctionalInterface
+    private interface AfterCursor {
+        List<PurchaseOrder> fetch(Cursor position, int fetchSize);
+    }
+
+    private record Cursor(Instant createdAt, UUID orderId) { }
+    }
+
+
+    static final class OwnerLocks {
+
+    private final ConcurrentHashMap<UUID, Entry> entries = new ConcurrentHashMap<>();
+
+    <T> T withLock(UUID ownerId, Supplier<T> action) {
+        Entry entry = entries.compute(ownerId, (key, current) -> {
+            Entry selected = current == null ? new Entry() : current;
+            selected.references++;
+            return selected;
+        });
+        try {
+            synchronized (entry) {
+                return action.get();
+            }
+        } finally {
+            entries.compute(ownerId, (key, current) -> {
+                if (current != entry) {
+                    throw new IllegalStateException("소유자 잠금 항목이 예상과 다릅니다");
+                }
+                current.references--;
+                return current.references == 0 ? null : current;
+            });
+        }
+    }
+
+    int registeredKeyCount() {
+        return entries.size();
+    }
+
+    private static final class Entry {
+        private int references;
+    }
+    }
+
+
 }

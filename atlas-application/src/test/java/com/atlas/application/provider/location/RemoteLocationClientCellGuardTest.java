@@ -16,13 +16,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
-class LocationCellGuardTest {
+class RemoteLocationClientCellGuardTest {
     private static final UUID CELL_A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
     private static final UUID CELL_B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
 
     @Test
     void workerThreadsShareTheSamePermitLimitPerCell() throws Exception {
-        LocationCellGuard guard = new LocationCellGuard(1, false, 1, Duration.ofSeconds(1), Clock.systemUTC(),
+        RemoteLocationClient.CellGuard guard = new RemoteLocationClient.CellGuard(1, false, 1, Duration.ofSeconds(1), Clock.systemUTC(),
                 new SimpleMeterRegistry());
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -48,7 +48,7 @@ class LocationCellGuardTest {
 
     @Test
     void slowCellDoesNotConsumeAnotherCellsPermit() throws Exception {
-        LocationCellGuard guard = new LocationCellGuard(1, false, 1, Duration.ofSeconds(1), Clock.systemUTC(),
+        RemoteLocationClient.CellGuard guard = new RemoteLocationClient.CellGuard(1, false, 1, Duration.ofSeconds(1), Clock.systemUTC(),
                 new SimpleMeterRegistry());
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -74,7 +74,7 @@ class LocationCellGuardTest {
     @Test
     void circuitOpensAfterFailuresAndAllowsOneProbeAfterCooldown() {
         MutableClock clock = new MutableClock(Instant.parse("2026-12-08T00:00:00Z"));
-        LocationCellGuard guard = new LocationCellGuard(0, true, 2, Duration.ofSeconds(5), clock,
+        RemoteLocationClient.CellGuard guard = new RemoteLocationClient.CellGuard(0, true, 2, Duration.ofSeconds(5), clock,
                 new SimpleMeterRegistry());
 
         for (int i = 0; i < 2; i++) {

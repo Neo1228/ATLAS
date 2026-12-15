@@ -8,7 +8,7 @@ Each operation is one checkout/payment attempt:
      one to instance B (no proxy: the port selects the JVM).
 
 The two returns are the "same capture twice". BEFORE (#798 reverted) each JVM
-has its own OwnerLockRegistry, so both run authorize + capture: 2 provider
+has its own OwnerLocks, so both run authorize + capture: 2 provider
 calls per request id. AFTER (#798 claim) the DB claim lets one instance run the
 phase and the second returns an in-progress snapshot: 1 call per request id.
 

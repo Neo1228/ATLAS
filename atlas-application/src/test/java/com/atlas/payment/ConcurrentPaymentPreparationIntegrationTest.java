@@ -33,7 +33,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /**
  * 동시 결제 준비가 중복 attempt/중복 provider 호출을 만들지 않는지 실경로로 검증한다.
  *
- * <p>이 테스트는 단일 Spring context의 {@code OwnerLockRegistry}를 공유하므로 호출이 직렬화된다.
+ * <p>이 테스트는 단일 Spring context의 {@code OwnerLocks}를 공유하므로 호출이 직렬화된다.
  * 따라서 DB unique constraint의 다중 replica 경합을 증명하지 않는다. 그 경합은
  * {@code CrossInstancePaymentRaceTest}의 separate-instance lock 구성에서 다룬다.
  *

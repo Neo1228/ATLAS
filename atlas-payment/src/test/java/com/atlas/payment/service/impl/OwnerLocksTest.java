@@ -1,4 +1,4 @@
-package com.atlas.order.service.impl;
+package com.atlas.payment.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -11,10 +11,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
-class OwnerLockRegistryTest {
+class OwnerLocksTest {
     @Test
     void serializesOneOwnerWithoutBlockingDifferentOwnerWithSameFormerStripe() throws Exception {
-        OwnerLockRegistry locks = new OwnerLockRegistry();
+        PaymentServiceImpl.OwnerLocks locks = new PaymentServiceImpl.OwnerLocks();
         UUID ownerId = new UUID(0, 0);
         UUID collidingOwnerId = new UUID(0, 256);
         assertThat(Math.floorMod(ownerId.hashCode(), 256))
@@ -64,7 +64,7 @@ class OwnerLockRegistryTest {
 
     @Test
     void releasesOwnerEntryAfterActionFailure() {
-        OwnerLockRegistry locks = new OwnerLockRegistry();
+        PaymentServiceImpl.OwnerLocks locks = new PaymentServiceImpl.OwnerLocks();
         UUID ownerId = UUID.randomUUID();
 
         assertThatThrownBy(() -> locks.withLock(ownerId, () -> {

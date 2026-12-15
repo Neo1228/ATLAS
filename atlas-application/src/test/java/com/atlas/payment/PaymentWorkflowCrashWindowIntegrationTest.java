@@ -293,7 +293,7 @@ class PaymentWorkflowCrashWindowIntegrationTest extends PayPalIntegrationTestSup
     @Test
     void staleApprovalSnapshotFromAnotherInstanceDoesNotUndoAPaidCheckout() {
         // 인스턴스 B가 결제 계층에서 CAPTURE_PENDING 스냅숏을 읽은 직후 인스턴스 A가 캡처와 PAID 반영을 끝낸
-        // 순간이다. 결제 소유자 잠금(OwnerLockRegistry)은 JVM 안에서만 직렬화하므로 다른 인스턴스의 읽기를 막지
+        // 순간이다. 결제 소유자 잠금(OwnerLocks)은 JVM 안에서만 직렬화하므로 다른 인스턴스의 읽기를 막지
         // 못한다(EXP-118 H2). 한 JVM에서 재현하려고 B가 받은 스냅숏을 completeCheckoutApproval의 응답으로 준다.
         CheckoutResponse reserved = reservedCheckout();
         UUID checkoutId = reserved.checkoutId();

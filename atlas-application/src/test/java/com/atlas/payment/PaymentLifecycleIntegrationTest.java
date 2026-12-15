@@ -51,7 +51,7 @@ import com.atlas.payment.repository.PaymentWebhookEventRepository;
 import com.atlas.payment.service.impl.FxConversionService;
 import com.atlas.payment.service.PayPalWebhookOperatorService;
 import com.atlas.payment.service.PaymentService;
-import com.atlas.payment.service.impl.OwnerLockRegistry;
+import com.atlas.payment.service.impl.PaymentServiceImpl.OwnerLocks;
 import com.atlas.payment.service.impl.PayPalWebhookRetryServiceImpl;
 import com.atlas.payment.service.impl.PaymentRefunds;
 import com.atlas.payment.service.impl.PaymentServiceImpl;
@@ -888,7 +888,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
 
         private ObservedPaymentService(PaymentAttemptRepository attempts, PaymentRecoveryRepository recovery,
                 PlatformTransactionManager transactionManager, PaymentProvider provider,
-                FxConversionService fxConversionService, OwnerLockRegistry locks,
+                FxConversionService fxConversionService, OwnerLocks locks,
                 PaymentRefunds refundWorkflow, PaymentWebhooks webhookProcessor, JdkIdGenerator ids,
                 String publicBaseUrl, CountDownLatch webhookLockAttempted,
                 AtomicReference<Thread> webhookLockThread) {
@@ -998,7 +998,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
 
     private PaymentServiceImpl observedPaymentService(PaymentProvider provider, CountDownLatch webhookLockAttempted,
             AtomicReference<Thread> webhookLockThread) {
-        OwnerLockRegistry locks = new OwnerLockRegistry();
+        OwnerLocks locks = new OwnerLocks();
         JdkIdGenerator ids = new JdkIdGenerator();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         Duration recoveryDelay = Duration.ofSeconds(30);
@@ -1013,7 +1013,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     private PaymentServiceImpl paymentService(PaymentProvider provider) {
-        OwnerLockRegistry locks = new OwnerLockRegistry();
+        OwnerLocks locks = new OwnerLocks();
         JdkIdGenerator ids = new JdkIdGenerator();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         Duration recoveryDelay = Duration.ofSeconds(30);

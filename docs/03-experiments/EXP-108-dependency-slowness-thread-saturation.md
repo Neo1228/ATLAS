@@ -53,7 +53,7 @@
 - 첫 provider 호출 앞 FX 스냅샷: `PaymentServiceImpl.ensureFxSnapshot`(`:433-464`)
 - 환율 API: 읽기 3 s, `FrankfurterExchangeRateProvider.java:41`, 같은 요청 스레드
 - 기존 완화: 실패 뒤 15 s 재호출 억제(`application.yml` `failure-backoff`)
-- 같은 owner(주문, checkout) provider 호출: `OwnerLockRegistry.java:20` `synchronized` 직렬화(`PaymentServiceImpl.java:801`)
+- 같은 owner(주문, checkout) provider 호출: `OwnerLocks.java:20` `synchronized` 직렬화(`PaymentServiceImpl.java:801`)
 - 같은 owner 중복 요청: 두 번째 스레드의 잠금 대기
 - 코드 관찰(측정 0건): `OrderServiceImpl.java:187`·`CheckoutPaymentServiceImpl.java:130`의 `payments.prepareInitial`/`prepareCheckout`
 - 호출 위치: 호출자 DB transaction 내부, `withOwnerLock` 사용(`PaymentServiceImpl.java:94,105`)
@@ -400,7 +400,7 @@
 
 - 위치 서비스 호출 동시 상한: 재검토 조건 ADR-0098 ③
 - 코드 관찰(측정 0건): `OrderServiceImpl.java:187`·`CheckoutPaymentServiceImpl.java:130`의 `prepareInitial`/`prepareCheckout`
-- 대기 지점: 호출자 DB transaction 내 `OwnerLockRegistry` `synchronized`
+- 대기 지점: 호출자 DB transaction 내 `OwnerLocks` `synchronized`
 - 조건: 같은 주문 중복 제출, PayPal 호출 스레드의 잠금 보유
 - 대기 상한: PayPal 읽기 상한
 - 판단: 측정 전 결함 단정 0건

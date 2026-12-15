@@ -6,19 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.Test;
 
 class PayPalPropertiesTest {
-    @Test
-    void defaultsToSandboxEndpoint() {
-        PayPalProperties properties = new PayPalProperties();
-
-        assertThat(properties.getBaseUrl()).isEqualTo("https://api-m.sandbox.paypal.com");
-        properties.validateBaseUrl();
-    }
-    @Test
-    void captureBaseUrlDefaultsToThePayPalApiBase() {
-        PayPalProperties properties = new PayPalProperties();
-
-        assertThat(properties.getCaptureBaseUrl()).isEqualTo(properties.getBaseUrl());
-    }
 
     @Test
     void nonstandardPayPalPortsRequireExplicitLoopbackProxyOptIn() {

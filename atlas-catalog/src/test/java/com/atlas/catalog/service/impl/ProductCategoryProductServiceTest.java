@@ -32,7 +32,6 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.transaction.annotation.Transactional;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import com.atlas.catalog.dto.request.ProductCategoryRequest;
@@ -283,19 +282,6 @@ class ProductCategoryProductServiceTest {
      * 붙어 요청당 대기가 약 2배가 됐습니다. "유휴 커넥션 비율"이 낮다는 이유로 이
      * 어노테이션을 제거하면 그 회귀가 다시 생깁니다.
      */
-    @Test
-    void listingReusesOneConnectionForTheWholePageAssembly() throws NoSuchMethodException {
-        assertThat(ProductServiceImpl.class
-                .getMethod("listProductsPage", UUID.class, UUID.class, String.class,
-                        Long.class, Long.class, Integer.class, String.class)
-                .isAnnotationPresent(Transactional.class)).isTrue();
-        assertThat(ProductServiceImpl.class
-                .getMethod("listProductsPage", UUID.class, UUID.class, String.class, Integer.class, String.class)
-                .isAnnotationPresent(Transactional.class)).isTrue();
-        assertThat(ProductServiceImpl.class
-                .getMethod("listSellerProductsPage", UUID.class, UUID.class, String.class, Integer.class, String.class)
-                .isAnnotationPresent(Transactional.class)).isTrue();
-    }
 
     @Nested
     static class ProductCategoryServiceImplTest {

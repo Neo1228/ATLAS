@@ -28,7 +28,7 @@ final class PaymentServiceFactory {
             PaymentWebhookEventRepository webhookEvents, PaymentRecoveryRepository recovery,
             PlatformTransactionManager transactionManager, PaymentProvider psp,
             FxConversionService fxConversionService, String publicBaseUrl) {
-        OwnerLockRegistry locks = new OwnerLockRegistry();
+        PaymentServiceImpl.OwnerLocks locks = new PaymentServiceImpl.OwnerLocks();
         JdkIdGenerator ids = new JdkIdGenerator();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         PaymentRefunds refundWorkflow = new PaymentRefunds(locks, attempts, refunds, recovery,

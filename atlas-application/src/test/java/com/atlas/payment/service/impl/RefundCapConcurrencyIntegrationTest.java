@@ -1,5 +1,7 @@
 package com.atlas.payment.service.impl;
 
+import com.atlas.payment.service.impl.PaymentServiceImpl.OwnerLocks;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,7 +42,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * 환불 합계 상한을 두 층으로 확인한다.
  *
  * <p>앱 층: 서로 다른 idempotency key 의 부분 환불 64개가 동시에 몰려도 환불 합계가 capture 의 원(KRW)과 PayPal 센트를 넘지
- * 않고, 마지막 잔액 환불로 정확히 캡처 금액에 닿는지 본다. {@link OwnerLockRegistry}(JVM 전역)를 우회해 replica 가 여럿인
+ * 않고, 마지막 잔액 환불로 정확히 캡처 금액에 닿는지 본다. {@link OwnerLocks}(JVM 전역)를 우회해 replica 가 여럿인
  * 운영 상황을 만들므로 정합성은 payment_attempt 행 잠금과 advisory lock(ADR-0133)만으로 지켜져야 한다. 기존
  * {@code ConcurrentRefundGuardTest}는 전액 환불 4개만 겨뤘고 부분 환불 센트 반올림(ADR-0030)은 순차 호출로만 확인했다.
  *
@@ -74,7 +76,7 @@ class RefundCapConcurrencyIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PaymentRefundRepository refunds;
     @Autowired private PlatformTransactionManager transactions;
-    @MockitoSpyBean private OwnerLockRegistry ownerLocks;
+    @MockitoSpyBean private OwnerLocks ownerLocks;
 
     @BeforeEach
     void bypassJvmOwnerLock() {

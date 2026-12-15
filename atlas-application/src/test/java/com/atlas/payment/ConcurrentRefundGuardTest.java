@@ -29,7 +29,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /**
  * 같은 결제에 동시 환불 요청이 몰릴 때 DB 가 초과 환불을 막는지 확인한다.
  *
- * <p>프로덕션 replica 가 2대 이상이면 {@code OwnerLockRegistry}(JVM 전역)가 두 요청을
+ * <p>프로덕션 replica 가 2대 이상이면 {@code OwnerLocks}(JVM 전역)가 두 요청을
  * 직렬화하지 못한다. 이 테스트는 그 상황을 가정하고, DB 계층만으로 정합성이 유지되는지 본다.
  *
  * <p>주의: 단일 JVM 이므로 인메모리 락이 실제로는 동작한다. 다만 두 요청이 서로 다른

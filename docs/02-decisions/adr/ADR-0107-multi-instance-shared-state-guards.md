@@ -44,7 +44,7 @@
 2. **결제 결과는 checkout(주문) 행 잠금 아래에서 재조회**
    - 대상: `CheckoutPaymentServiceImpl.applyPaymentResult`, `OrderServiceImpl.applyPayment`
    - 방식: 호출자 스냅숏 대신 잠금 획득 뒤 읽은 결제 상태로 checkout과 주문 상태 결정
-   - `OwnerLockRegistry`: 효율(같은 JVM 중복 PayPal 호출 감소) 목적만 유지
+   - `OwnerLocks`: 효율(같은 JVM 중복 PayPal 호출 감소) 목적만 유지
 3. **lease를 잃은 claim은 기록된 상태로 응답(EXP-117 G1)**
    - `finish()`: lease token으로 막힌 기록의 결과 반환
    - `claim()`: CLAIMED 기록 시에만 CLAIMED 응답
@@ -102,7 +102,7 @@
 - 인증 주체 한도: 인스턴스 수와 무관하게 window마다 검증까지 가는 시도를 한도 이하로 차단
   - 대가: 한도 초과 동시 시도(올바른 비밀번호 포함)의 일시 거절, 검증 중 종료의 유령 예약
 - 결제 결과 반영: 인스턴스 수와 무관하게 앞으로만 이동
-  - 같은 JVM: `OwnerLockRegistry`가 중복 PayPal 호출 감소
+  - 같은 JVM: `OwnerLocks`가 중복 PayPal 호출 감소
   - 다른 JVM: `PayPal-Request-Id` 멱등이 흡수(EXP-118 P-N2: 요청 id 100개에 capture 호출 110~126건, 최종 상태 모두 `PAID`, `CAPTURED`)
 - claim 결과: lease 펜스와 불일치 0건, "매입은 됐는데 재고는 풀림" 경로 0건
 - 만료 sweep 락 연결: sweep 동안(시간 예산 2초 + 행 잠금 대기 5초 이내) idle in transaction으로 관측
@@ -114,7 +114,7 @@
 - 중복 호출 수: 인스턴스 2대에서 요청 id 100개에 capture 호출 113, 112건(P-N2-base), 126, 110건(P-N2-fix)
 - 중복 호출 수: 1대에서는 100건(EXP-118 P칸 표)
   - 흡수: 결제 결과 위반 0건
-- 출처: `OwnerLockRegistry`는 JVM 안 잠금이라 같은 checkout의 두 요청이 다른 인스턴스로 향하면 둘 다 `CAPTURE_PENDING`에서 capture 단계 예약 가능(`PaymentServiceImpl.canExecutePhase`)
+- 출처: `OwnerLocks`는 JVM 안 잠금이라 같은 checkout의 두 요청이 다른 인스턴스로 향하면 둘 다 `CAPTURE_PENDING`에서 capture 단계 예약 가능(`PaymentServiceImpl.canExecutePhase`)
   - 결과: 같은 capture 요청 id 전송
 - 의존: 이 흡수는 PayPal이 그 id를 기억하는 동안만 성립
   - 중복은 원 요청 진행 중(`CAPTURE_PENDING`)에 발생, 원 요청과의 간격이 capture 응답 시간 이내라 문서상 보관 기간(6시간~45일)보다 짧은 간격

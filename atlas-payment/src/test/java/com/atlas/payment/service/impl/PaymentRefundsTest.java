@@ -90,7 +90,7 @@ class PaymentRefundsTest {
                 });
         PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        workflow = new PaymentRefunds(new OwnerLockRegistry(), attempts, refunds,
+        workflow = new PaymentRefunds(new PaymentServiceImpl.OwnerLocks(), attempts, refunds,
                 mock(PaymentRecoveryRepository.class), new TransactionTemplate(transactionManager), psp,
                 Duration.ofSeconds(30), new JdkIdGenerator(), Clock.systemUTC());
     }

@@ -531,7 +531,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             }
             // 결제 결과는 checkout 행을 잠근 뒤 다시 읽는다. 호출자가 들고 온 스냅숏은 잠금 밖에서 읽은 값이라,
             // 다른 인스턴스가 그 사이 캡처를 끝내고 PAID를 커밋했으면 오래된 값이다. 결제 소유자 잠금
-            // (OwnerLockRegistry)은 JVM 안에서만 직렬화하므로 인스턴스가 둘 이상이면 이 재조회만이 PAID를
+            // (OrderServiceImpl.OwnerLocks)은 JVM 안에서만 직렬화하므로 인스턴스가 둘 이상이면 이 재조회만이 PAID를
             // PAYMENT_PENDING으로 되돌리는 쓰기를 막는다(EXP-118 H2). 결제 상태는 앞으로만 가므로 잠금 아래에서
             // 읽은 값은 스냅숏보다 오래되지 않는다.
             PaymentResponse payment = Objects.requireNonNullElse(payments.findCheckout(checkoutId), snapshot);

@@ -1,5 +1,7 @@
 package com.atlas.payment.service.impl;
 
+import com.atlas.payment.service.impl.PaymentServiceImpl.OwnerLocks;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
@@ -42,7 +44,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  *
  * <p>EXP-112 3b에서 찾은 교착: 결제 환불 작업 행을 한쪽은 UPDATE(FOR NO KEY UPDATE) 뒤 FOR UPDATE 로,
  * 다른 쪽은 FK 갱신의 FOR KEY SHARE 뒤 FOR UPDATE 로 올리다 서로를 기다렸다. 프로세스 안
- * {@link OwnerLockRegistry} 는 여러 복제본이 도는 운영 환경에서 서로를 막지 못하므로 우회한다.
+ * {@link OwnerLocks} 는 여러 복제본이 도는 운영 환경에서 서로를 막지 못하므로 우회한다.
  */
 @Testcontainers
 @SpringBootTest
@@ -77,7 +79,7 @@ class RefundOperationRowLockIntegrationTest extends PayPalIntegrationTestSupport
     @Autowired private CheckoutPaymentService checkoutPayments;
     @Autowired private OrderRefundService refunds;
     @Autowired private JdbcTemplate jdbc;
-    @MockitoSpyBean private OwnerLockRegistry ownerLocks;
+    @MockitoSpyBean private OwnerLocks ownerLocks;
 
     @Test
     void concurrentRefundsWithTheSameKeyDoNotDeadlock() throws Exception {

@@ -9,6 +9,4 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-restclient'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     implementation 'org.springframework.boot:spring-boot-starter-json'
-    // 반품 권고 검토의 실제 모델 하네스(ReturnRecommendationLiveReviewEvaluation, EXP-122)가 order의 라벨 60건을 쓴다.
-    testImplementation testFixtures(project(':atlas-order'))
 }

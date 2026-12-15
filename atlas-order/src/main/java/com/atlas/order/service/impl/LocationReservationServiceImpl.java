@@ -38,6 +38,13 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import java.util.function.DoubleSupplier;
+import java.util.Comparator;
+import java.util.regex.Pattern;
+import com.atlas.order.dto.request.LocationReservationRequest.LocationAllocation;
+import java.util.TreeMap;
+import com.atlas.order.dto.request.LocationReservationRequest.Item;
+import com.atlas.order.persistence.projection.ReservationWorkflowItemRecord;
 
 public class LocationReservationServiceImpl implements LocationReservationService {
     /**
@@ -52,9 +59,9 @@ public class LocationReservationServiceImpl implements LocationReservationServic
     private final Clock clock;
     private final Duration leaseDuration;
     private final ReservationTransitions transitions;
-    private final GaugeSnapshot needsReviewSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
-    private final GaugeSnapshot needsReviewClaimedSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
-    private final GaugeSnapshot oldestDueSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
+    private final MetricsSnapshot needsReviewSnapshot = new MetricsSnapshot(Duration.ofSeconds(5));
+    private final MetricsSnapshot needsReviewClaimedSnapshot = new MetricsSnapshot(Duration.ofSeconds(5));
+    private final MetricsSnapshot oldestDueSnapshot = new MetricsSnapshot(Duration.ofSeconds(5));
 
     public LocationReservationServiceImpl(LocationReservationRepository repository,
             LocationClient inventory,
@@ -166,9 +173,9 @@ public class LocationReservationServiceImpl implements LocationReservationServic
 
     private ReservationWorkflowSnapshot persistIntent(UUID candidateId, String idempotencyKey,
             LocationReservationRequest request, String callbackUrl) {
-        ReservationRequestNormalizer.validateIdempotencyKey(idempotencyKey);
+        RequestNormalizer.validateIdempotencyKey(idempotencyKey);
         if (request == null || request.orderId() == null) throw invalid("Order id is required");
-        List<ReservationWorkflowLocationPlan> plans = ReservationRequestNormalizer.normalize(request.allocations());
+        List<ReservationWorkflowLocationPlan> plans = RequestNormalizer.normalize(request.allocations());
         if (plans.isEmpty()) throw invalid("At least one fulfillment location is required");
 
         ReservationWorkflowSnapshot workflow = repository.save(
@@ -323,7 +330,7 @@ public class LocationReservationServiceImpl implements LocationReservationServic
 
     @Override
     public long needsReviewCount(boolean claimedResidual) {
-        GaugeSnapshot snapshot = claimedResidual ? needsReviewClaimedSnapshot : needsReviewSnapshot;
+        MetricsSnapshot snapshot = claimedResidual ? needsReviewClaimedSnapshot : needsReviewSnapshot;
         return (long) snapshot.get(() -> repository.countNeedsReview(claimedResidual));
     }
 
@@ -396,5 +403,78 @@ public class LocationReservationServiceImpl implements LocationReservationServic
                 workflow.idempotencyKey(), workflow.state(), locations, workflow.createdAt(),
                 workflow.updatedAt(), replayed);
     }
+
+    static final class MetricsSnapshot {
+
+    private final long ttlNanos;
+    private long refreshedAt;
+    private double value;
+
+    MetricsSnapshot(Duration ttl) {
+        this.ttlNanos = ttl.toNanos();
+    }
+
+    synchronized double get(DoubleSupplier loader) {
+        long now = System.nanoTime();
+        if (refreshedAt != 0 && now - refreshedAt < ttlNanos) return value;
+        value = loader.getAsDouble();
+        refreshedAt = now;
+        return value;
+    }
+    }
+
+
+    static final class RequestNormalizer {
+
+    private static final Pattern SKU_IDENTIFIER = Pattern.compile("[A-Za-z0-9._-]{1,96}");
+
+    private RequestNormalizer() {
+    }
+
+    static void validateIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
+            throw invalid("Idempotency-Key must contain between 1 and 128 characters");
+        }
+    }
+
+    static List<ReservationWorkflowLocationPlan> normalize(List<LocationAllocation> allocations) {
+        if (allocations == null || allocations.isEmpty()) {
+            throw invalid("At least one fulfillment location is required");
+        }
+        Map<UUID, TreeMap<UUID, TreeMap<String, Integer>>> grouped = new TreeMap<>();
+        for (LocationAllocation allocation : allocations) {
+            if (allocation == null || allocation.fulfillmentLocationId() == null
+                    || allocation.items() == null || allocation.items().isEmpty()) {
+                throw invalid("Each fulfillment location allocation must contain items");
+            }
+            for (Item item : allocation.items()) {
+                if (item == null || item.sellerId() == null || item.skuId() == null
+                        || !SKU_IDENTIFIER.matcher(item.skuId()).matches() || item.quantity() < 1) {
+                    throw invalid("Seller, SKU, and positive quantity are required");
+                }
+                try {
+                    grouped.computeIfAbsent(allocation.fulfillmentLocationId(), ignored -> new TreeMap<>())
+                            .computeIfAbsent(item.sellerId(), ignored -> new TreeMap<>())
+                            .merge(item.skuId(), item.quantity(), Math::addExact);
+                } catch (ArithmeticException exception) {
+                    throw invalid("Aggregated inventory quantity is out of range");
+                }
+            }
+        }
+        List<ReservationWorkflowLocationPlan> plans = new ArrayList<>(grouped.size());
+        grouped.forEach((locationId, sellerItems) -> {
+            List<ReservationWorkflowItemRecord> items = new ArrayList<>();
+            sellerItems.forEach((sellerId, skuItems) -> skuItems.forEach((skuId, quantity) ->
+                    items.add(new ReservationWorkflowItemRecord(sellerId, skuId, quantity))));
+            plans.add(new ReservationWorkflowLocationPlan(locationId, List.copyOf(items)));
+        });
+        return List.copyOf(plans);
+    }
+
+    private static OrderException invalid(String message) {
+        return new OrderException(OrderException.Code.INVALID_REQUEST, message);
+    }
+    }
+
 
 }

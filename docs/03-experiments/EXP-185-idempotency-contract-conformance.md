@@ -72,8 +72,8 @@
 | # | endpoint | key 유일 범위(DB) | 길이 검증(서비스 / 컬럼) | 비교하는 fact | 저장하는 것 | 동시 같은 key 방어 | 구동 |
 |---|---|---|---|---|---|---|---|
 | 1 | `POST /api/buyers/{ref}/cart/checkout` | `buyer_checkout (buyer_ref, key)` | 221 / 256 | coupon 선택, cart 스냅샷, fingerprint(coupon, queue ticket, spending cap) | checkout + 자식 order row. 응답은 상태로 재구성 | cart row `FOR UPDATE` | 구동 |
-| 2 | `POST /api/checkouts/{id}/reconcile`, `/cancel` | 0건(key는 provider request id 파생 입력) | 221 / 미해당 | 0건, checkout 상태 기계 | 0건 | JVM 내 `OwnerLockRegistry`(`synchronized`, 인스턴스 간 보호 아님) | 구동(cancel) |
-| 3 | `POST /api/orders/{id}/reconcile`, `/cancel` | 0건 | 221 / 미해당 | 0건, order 상태 기계 | 0건 | JVM 내 `OwnerLockRegistry`(인스턴스 간 보호 아님) | 구동(cancel) |
+| 2 | `POST /api/checkouts/{id}/reconcile`, `/cancel` | 0건(key는 provider request id 파생 입력) | 221 / 미해당 | 0건, checkout 상태 기계 | 0건 | JVM 내 `OwnerLocks`(`synchronized`, 인스턴스 간 보호 아님) | 구동(cancel) |
+| 3 | `POST /api/orders/{id}/reconcile`, `/cancel` | 0건 | 221 / 미해당 | 0건, order 상태 기계 | 0건 | JVM 내 `OwnerLocks`(인스턴스 간 보호 아님) | 구동(cancel) |
 | 4 | `POST /api/orders/{id}/reorder` | `order_reorder_request (seller, buyer, key)` PK | 256 / 256 | source order id, `confirmMerge` | record만. replay 응답은 **현재 cart** | order 락 + `INSERT ON CONFLICT DO NOTHING` | 구동 |
 | 5 | `POST /api/sellers/{s}/orders/{o}/refund-records`, `/cancellations` | `order_refund_request (order_id, key)` | 128 / 128 | seller, line(item, qty), 취소 location | refund row(금액 포함). replay는 저장 row | `pg_advisory_xact_lock(order, key)` + order row 락 | 구동(refund) |
 | 6 | `POST /api/buyers/{ref}/orders/{o}/returns` | `order_return (order_id, key)` | 128 / 128 | buyer, seller, line, reason, note | return row | order 락 | 구동 |

@@ -44,7 +44,7 @@ public class LocationRestockServiceImpl implements LocationRestockService {
     private final Duration baseBackoff;
     private final Duration maxBackoff;
     private final int maxAttempts;
-    private final GaugeSnapshot oldestDueSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
+    private final LocationReservationServiceImpl.MetricsSnapshot oldestDueSnapshot = new LocationReservationServiceImpl.MetricsSnapshot(Duration.ofSeconds(5));
 
     public LocationRestockServiceImpl(LocationReservationRepository workflows,
             LocationRestockRepository restocks, LocationClient inventory, Clock clock,

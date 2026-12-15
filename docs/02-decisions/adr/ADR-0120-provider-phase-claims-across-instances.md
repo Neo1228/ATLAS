@@ -9,7 +9,7 @@
 ## 문제
 
 - 원 제목 요지: 결제 provider 단계 동시 실행은 PostgreSQL claim으로 인스턴스 간 차단
-- `OwnerLockRegistry`: JVM 내부만 유효
+- `OwnerLocks`: JVM 내부만 유효
 - 현재 payment phase: 짧은 DB transaction에서 `payment_attempt` 잠금, `*_PENDING` 전환, transaction 종료 뒤 PayPal 호출
 - 다른 JVM 요청: `CAPTURE_PENDING`을 실행 가능 상태로 읽어 같은 capture 중복 전송
 - EXP-118 bootJar 2-instance run: request ID 100개당 capture 호출 110~126건
@@ -37,7 +37,7 @@
    - 같은 PayPal request ID와 기존 reconciliation: 네트워크 응답 불명 또는 프로세스 종료 뒤 금전 효과 중복 방지 보조 안전장치
    - 승인 만료 sweep(`resolveExpiredApproval`): claim 생존 동안 해당 attempt를 `VOIDED`로 미종료
      - 이유: 진행 중 `/authorize`의 authorization id 유실 시 나중 void 대상 상실
-6. `OwnerLockRegistry` 역할
+6. `OwnerLocks` 역할
    - 같은 JVM 경합 감소 효율 장치, correctness는 PostgreSQL claim 의존
    - `completeApproval`: PayPal order GET 조회로 claim 미획득
    - 다른 인스턴스의 claim 보유: `finalizePhase`가 상태 미기록, 현재 상태 반환
@@ -47,7 +47,7 @@
 
 | 대안 | 근거 | 결정 |
 |---|---|---|
-| JVM `OwnerLockRegistry` 유지 | EXP-118 2 instances 100개 operation에 110~126 provider calls | 기각: 다른 JVM 직렬화 불가 |
+| JVM `OwnerLocks` 유지 | EXP-118 2 instances 100개 operation에 110~126 provider calls | 기각: 다른 JVM 직렬화 불가 |
 | DB row lock을 provider HTTP 종료까지 유지 | provider 요청 최대 read timeout 10초 | 기각 |
 | DB row lock을 provider HTTP 종료까지 유지(계속) | 장기 transaction의 DB connection·row lock 점유 | 기각 |
 | DB row lock을 provider HTTP 종료까지 유지(계속) | AGENTS.md provider network call 경계 충돌 | 기각 |

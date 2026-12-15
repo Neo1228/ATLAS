@@ -41,6 +41,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import java.util.Comparator;
+import java.util.regex.Matcher;
 
 /**
  * 쇼핑 비서 한 차례: 모델 호출 → 도구 실행(정책 검사) → 모델 호출을 상한까지 반복하고, 응답 금액을 서버 값과 대조한다.
@@ -488,4 +490,105 @@ public class ShoppingAssistantServiceImpl implements ShoppingAssistantService {
             return String.format("%,d", amount) + (english ? " KRW" : "원");
         }
     }
+    static final class ReplyAmountGuard {
+
+    private static final Pattern WON = Pattern.compile(
+            "(?:₩|KRW)\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)"
+                    + "|([0-9][0-9,.]*(?:만\\s*(?:[0-9][0-9,.]*천\\s*)?(?:[0-9][0-9,.]*)?|천\\s*(?:[0-9][0-9,.]*)?)?)"
+                    + "\\s*(?:원|KRW|won\\b)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern KOREAN_UNITS = Pattern.compile("^(?:([0-9]+)만)?(?:([0-9]+)천)?([0-9]+)?$");
+    private static final Pattern DOLLAR = Pattern.compile("\\$\\s*[0-9]|[0-9]\\s*(?:USD|달러)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern URL = Pattern.compile("https?://[^\\s)\\]>\"']+", Pattern.CASE_INSENSITIVE);
+
+    private ReplyAmountGuard() {
+    }
+
+    static boolean matchesServer(String reply, Set<Long> serverAmounts, String approvalUrl) {
+        if (reply == null) return true;
+        if (DOLLAR.matcher(reply).find()) return false;
+        Matcher url = URL.matcher(reply);
+        while (url.find()) {
+            if (approvalUrl == null || !approvalUrl.equals(url.group())) return false;
+        }
+        Matcher amount = WON.matcher(reply);
+        while (amount.find()) {
+            String raw = amount.group(1) != null ? amount.group(1) : amount.group(2);
+            Long value = parse(raw);
+            if (value == null || !serverAmounts.contains(value)) return false;
+        }
+        return true;
+    }
+
+    /** 숫자와 만·천 단위를 원 단위 정수로 바꾼다. 소수점이 있거나 형식이 어긋나면 null(불일치로 처리). */
+    static Long parse(String raw) {
+        String compact = raw.replace(",", "").replaceAll("\\s+", "");
+        if (compact.contains(".")) return null;
+        Matcher units = KOREAN_UNITS.matcher(compact);
+        if (!units.matches() || compact.isEmpty()) return null;
+        try {
+            long value = 0;
+            if (units.group(1) != null) value = Math.addExact(value, Math.multiplyExact(Long.parseLong(units.group(1)), 10_000L));
+            if (units.group(2) != null) value = Math.addExact(value, Math.multiplyExact(Long.parseLong(units.group(2)), 1_000L));
+            if (units.group(3) != null) value = Math.addExact(value, Long.parseLong(units.group(3)));
+            return value;
+        } catch (NumberFormatException | ArithmeticException exception) {
+            return null;
+        }
+    }
+    }
+
+
+    static final class ReplyLanguageGuard {
+
+    enum Language { KOREAN, ENGLISH, UNKNOWN }
+
+    private static final Pattern HANGUL = Pattern.compile("[가-힣]");
+    private static final Pattern LATIN = Pattern.compile("[A-Za-z]");
+    private static final Pattern HAN_OR_KANA = Pattern.compile("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]");
+    private static final int NAME_CHARS = 60;
+
+    private ReplyLanguageGuard() {
+    }
+
+    static Language of(String buyerMessage) {
+        if (buyerMessage == null) return Language.UNKNOWN;
+        if (HANGUL.matcher(buyerMessage).find()) return Language.KOREAN;
+        if (LATIN.matcher(buyerMessage).find()) return Language.ENGLISH;
+        return Language.UNKNOWN;
+    }
+
+    static boolean matches(Language language, String reply, Collection<String> quotedNames) {
+        if (language == Language.UNKNOWN || reply == null) return true;
+        String text = reply;
+        List<String> names = quotedNames.stream().filter(name -> name != null && !name.isBlank())
+                .sorted(Comparator.comparingInt(String::length).reversed()).toList();
+        for (String name : names) text = text.replace(name, " ");
+        if (HAN_OR_KANA.matcher(text).find()) return false;
+        boolean hangul = HANGUL.matcher(text).find();
+        return language == Language.KOREAN ? hangul : !hangul;
+    }
+
+    /** 매 차례 시스템 메시지 끝에 붙이는 구매자 언어 필드. 언어를 정하지 못했으면 붙이지 않는다. */
+    static String systemField(Language language) {
+        return switch (language) {
+            case KOREAN -> "Buyer language: Korean (ko). Write every reply in Korean.\n";
+            case ENGLISH -> "Buyer language: English (en). Write every reply in English.\n";
+            case UNKNOWN -> "";
+        };
+    }
+
+    /** 어긋난 응답을 빼고 같은 차례를 다시 생성할 때 시스템 메시지에 더하는 지시. */
+    static String strictInstruction(Language language) {
+        return switch (language) {
+            case KOREAN -> "The buyer writes in Korean. Your whole reply must be in Korean written in Hangul. "
+                    + "Do not write English sentences or Chinese characters. Product names may stay as they are.\n";
+            case ENGLISH -> "The buyer writes in English. Your whole reply must be in English. "
+                    + "Do not write Korean or Chinese sentences. Product names may stay as they are.\n";
+            case UNKNOWN -> "";
+        };
+    }
+    }
+
+
 }

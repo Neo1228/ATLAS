@@ -66,9 +66,9 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     private final CheckoutPaymentService checkoutPayments;
     private final TransactionTemplate transactions;
     private final Clock clock;
-    private final GaugeSnapshot reservationPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
-    private final GaugeSnapshot cancelPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
-    private final GaugeSnapshot inventoryClaimPendingSnapshot = new GaugeSnapshot(Duration.ofSeconds(5));
+    private final LocationReservationServiceImpl.MetricsSnapshot reservationPendingSnapshot = new LocationReservationServiceImpl.MetricsSnapshot(Duration.ofSeconds(5));
+    private final LocationReservationServiceImpl.MetricsSnapshot cancelPendingSnapshot = new LocationReservationServiceImpl.MetricsSnapshot(Duration.ofSeconds(5));
+    private final LocationReservationServiceImpl.MetricsSnapshot inventoryClaimPendingSnapshot = new LocationReservationServiceImpl.MetricsSnapshot(Duration.ofSeconds(5));
     private long lastFailureLogNanos;
 
     public CheckoutFinalizationServiceImpl(LocationReservationService coordinator,
@@ -95,7 +95,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
                 && state != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) {
             throw new IllegalArgumentException("Unsupported checkout recovery state");
         }
-        GaugeSnapshot snapshot = switch (state) {
+        LocationReservationServiceImpl.MetricsSnapshot snapshot = switch (state) {
             case RESERVATION_PENDING -> reservationPendingSnapshot;
             case CANCEL_PENDING -> cancelPendingSnapshot;
             default -> inventoryClaimPendingSnapshot;

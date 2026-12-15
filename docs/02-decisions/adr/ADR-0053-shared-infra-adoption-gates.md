@@ -105,7 +105,7 @@ Kafka(retained partitioned replay)와 RabbitMQ(routing) 선택은 **replay 의�
 
 ### 외부 락으로 해결하려 했던 것
 
-`OwnerLockRegistry` JVM 로컬(`OwnerLockRegistry.java:8-29`). replica 2대의 같은 주문 동시 결제 제출 시 두 스레드 병렬 진행(`OrderServiceImpl.java:63,595-596`, `PaymentServiceImpl.java:44,1032`)
+`OwnerLocks` JVM 로컬(`OwnerLocks.java:8-29`). replica 2대의 같은 주문 동시 결제 제출 시 두 스레드 병렬 진행(`OrderServiceImpl.java:63,595-596`, `PaymentServiceImpl.java:44,1032`)
 
 ### 왜 정확성 문제가 아닌가
 

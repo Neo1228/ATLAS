@@ -1,8 +1,5 @@
 package com.atlas.payment.service.impl;
 
-import static com.atlas.payment.service.impl.PaymentPreconditions.invalidRequest;
-import static com.atlas.payment.service.impl.PaymentPreconditions.notFound;
-import static com.atlas.payment.service.impl.PaymentPreconditions.validateOwnerAndKey;
 
 import com.atlas.payment.dto.response.FxResponse;
 import com.atlas.payment.dto.response.PaymentProviderResponse;
@@ -42,11 +39,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.IdGenerator;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.stereotype.Component;
 
 @Service
 public class PaymentServiceImpl implements PaymentService {
 
-    private final OwnerLockRegistry ownerLocks;
+    private final OwnerLocks ownerLocks;
     private final PaymentRefunds refunds;
     private final PaymentWebhooks webhooks;
 
@@ -65,7 +64,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Autowired
     public PaymentServiceImpl(PaymentAttemptRepository repository, PaymentRecoveryRepository recovery,
             PlatformTransactionManager transactionManager, PaymentProvider psp,
-            FxConversionService fxConversionService, OwnerLockRegistry ownerLocks,
+            FxConversionService fxConversionService, OwnerLocks ownerLocks,
             PaymentRefunds refunds, PaymentWebhooks webhooks, IdGenerator ids, Clock clock,
             @Value("${ATLAS_PUBLIC_BASE_URL:http://127.0.0.1:8080}") String publicBaseUrl,
             @Value("${atlas.payment.recovery.initial-delay:PT30S}") Duration recoveryInitialDelay,
@@ -110,7 +109,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse prepareInitial(UUID orderId, BigDecimal amount) {
-        if (orderId == null) throw invalidRequest("orderId required");
+        if (orderId == null) throw Preconditions.invalidRequest("orderId required");
         long amountWon = amountWon(amount);
         return withOwnerLock(orderId, () -> {
             PaymentAttempt attempt = preparePaymentAttempt(orderId, null, amountWon);
@@ -121,7 +120,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse prepareCheckout(UUID checkoutId, BigDecimal amount) {
-        if (checkoutId == null) throw invalidRequest("checkoutId required");
+        if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId required");
         long amountWon = amountWon(amount);
         return withOwnerLock(checkoutId, () -> {
             PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
@@ -132,7 +131,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse submitInitial(UUID orderId, BigDecimal amount) {
-        if (orderId == null) throw invalidRequest("orderId required");
+        if (orderId == null) throw Preconditions.invalidRequest("orderId required");
         long amountWon = amountWon(amount);
         return withOwnerLock(orderId, () -> {
             PaymentAttempt attempt = preparePaymentAttempt(orderId, null, amountWon);
@@ -144,7 +143,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse submitCheckout(UUID checkoutId, BigDecimal amount) {
-        if (checkoutId == null) throw invalidRequest("checkoutId required");
+        if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId required");
         long amountWon = amountWon(amount);
         return withOwnerLock(checkoutId, () -> {
             PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
@@ -168,7 +167,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     private static void verifyPreparedAmount(PaymentAttempt attempt, long amountWon) {
         if (attempt.getTotalWon() == null || attempt.getTotalWon() != amountWon) {
-            throw invalidRequest("PayPal amount does not match the stored payment attempt");
+            throw Preconditions.invalidRequest("PayPal amount does not match the stored payment attempt");
         }
     }
 
@@ -185,17 +184,17 @@ public class PaymentServiceImpl implements PaymentService {
     private PaymentResponse completeApprovalForOwner(UUID orderId, UUID checkoutId,
             String providerOrderId) {
         if ((orderId == null) == (checkoutId == null) || providerOrderId == null
-                || providerOrderId.isBlank()) throw invalidRequest("A provider order ID is required");
+                || providerOrderId.isBlank()) throw Preconditions.invalidRequest("A provider order ID is required");
         UUID ownerId = orderId == null ? checkoutId : orderId;
         return withOwnerLock(ownerId, () -> {
             PhaseStart start = transactions.execute(status -> {
                 PaymentAttempt current = orderId == null
                         ? repository.findWithLockByCheckoutId(checkoutId)
-                                .orElseThrow(() -> notFound("No payment attempt for checkout: " + checkoutId))
+                                .orElseThrow(() -> Preconditions.notFound("No payment attempt for checkout: " + checkoutId))
                         : repository.findWithLockByOrderId(orderId)
-                                .orElseThrow(() -> notFound("No payment attempt for order: " + orderId));
+                                .orElseThrow(() -> Preconditions.notFound("No payment attempt for order: " + orderId));
                 if (!Objects.equals(current.getProviderOrderId(), providerOrderId)) {
-                    throw invalidRequest("PayPal approval does not match the payment attempt");
+                    throw Preconditions.invalidRequest("PayPal approval does not match the payment attempt");
                 }
                 if (current.getPaymentPhase() != PaymentPhase.AUTHORIZATION
                         || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
@@ -220,7 +219,7 @@ public class PaymentServiceImpl implements PaymentService {
     }
     @Override
     public PaymentResponse reconcile(UUID orderId, String idempotencyKey) {
-        validateOwnerAndKey(orderId, idempotencyKey, "orderId");
+        Preconditions.validateOwnerAndKey(orderId, idempotencyKey, "orderId");
         return withOwnerLock(orderId, () -> {
             PaymentAttempt attempt = transactions.execute(status -> requireOrder(orderId));
             if (attempt.getState().isTerminal()) return toResponse(attempt);
@@ -230,7 +229,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse reconcileCheckout(UUID checkoutId, String idempotencyKey) {
-        validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
+        Preconditions.validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
         return withOwnerLock(checkoutId, () -> {
             PaymentAttempt attempt = transactions.execute(status -> requireCheckout(checkoutId));
             if (attempt.getState().isTerminal()) return toResponse(attempt);
@@ -240,7 +239,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse submitCheckoutAuthorization(UUID checkoutId, BigDecimal amount) {
-        if (checkoutId == null) throw invalidRequest("checkoutId required");
+        if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId required");
         long amountWon = amountWon(amount);
         return withOwnerLock(checkoutId, () -> {
             PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
@@ -252,7 +251,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse reconcileCheckoutAuthorization(UUID checkoutId, String idempotencyKey) {
-        validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
+        Preconditions.validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
         return withOwnerLock(checkoutId, () -> {
             PaymentAttempt attempt = transactions.execute(status -> requireCheckout(checkoutId));
             if (attempt.getState().isTerminal()) return toResponse(attempt);
@@ -262,7 +261,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse reconcileForCancellation(UUID orderId, String idempotencyKey) {
-        validateOwnerAndKey(orderId, idempotencyKey, "orderId");
+        Preconditions.validateOwnerAndKey(orderId, idempotencyKey, "orderId");
         return withOwnerLock(orderId, () -> {
             PaymentAttempt attempt = transactions.execute(status -> requireOrder(orderId));
             if (attempt.getState().isTerminal()) return toResponse(attempt);
@@ -274,7 +273,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse reconcileCheckoutForCancellation(UUID checkoutId, String idempotencyKey) {
-        validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
+        Preconditions.validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
         return withOwnerLock(checkoutId, () -> {
             PaymentAttempt attempt = transactions.execute(status -> requireCheckout(checkoutId));
             if (attempt.getState().isTerminal()) return toResponse(attempt);
@@ -287,16 +286,16 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     public PaymentResponse resolveExpiredApproval(UUID attemptId, String idempotencyKey) {
         if (attemptId == null || idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw invalidRequest("attemptId and idempotencyKey required");
+            throw Preconditions.invalidRequest("attemptId and idempotencyKey required");
         }
         PaymentAttempt loaded = Objects.requireNonNull(transactions.execute(status ->
                 repository.findWithLockByAttemptId(attemptId)
-                        .orElseThrow(() -> notFound("No payment attempt: " + attemptId))));
+                        .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId))));
         UUID ownerId = loaded.getCheckoutId() == null ? loaded.getOrderId() : loaded.getCheckoutId();
         return withOwnerLock(ownerId, () -> {
             PaymentAttempt current = Objects.requireNonNull(transactions.execute(status ->
                     repository.findWithLockByAttemptId(attemptId)
-                            .orElseThrow(() -> notFound("No payment attempt: " + attemptId))));
+                            .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId))));
             // 이미 확정된 결과(capture/void/decline)는 뒤집지 않는다. owner 적용만 남았다.
             if (current.getState().isTerminal() || current.getProviderOrderId() == null
                     || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
@@ -320,7 +319,7 @@ public class PaymentServiceImpl implements PaymentService {
             // 승인 대기 flag를 함께 내려야 APPLY 단계로 넘어갈 수 있다.
             PaymentAttempt closed = Objects.requireNonNull(transactions.execute(status -> {
                 PaymentAttempt latest = repository.findWithLockByAttemptId(attemptId)
-                        .orElseThrow(() -> notFound("No payment attempt: " + attemptId));
+                        .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
                 // 다른 인스턴스가 지금 authorization을 호출 중이면 위 pending은 "승인 전"의 증거가 아니다.
                 // 이때 VOIDED로 닫으면 그 호출이 만든 authorization을 우리가 기록하지 못해 추적할 수 없게 된다.
                 if (latest.getProviderCallClaimUntil() != null
@@ -345,13 +344,13 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse voidAuthorization(UUID orderId, String idempotencyKey) {
-        validateOwnerAndKey(orderId, idempotencyKey, "orderId");
+        Preconditions.validateOwnerAndKey(orderId, idempotencyKey, "orderId");
         return withOwnerLock(orderId, () -> voidAuthorizationForOwner(orderId, null, idempotencyKey));
     }
 
     @Override
     public PaymentResponse voidCheckoutAuthorization(UUID checkoutId, String idempotencyKey) {
-        validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
+        Preconditions.validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
         return withOwnerLock(checkoutId, () -> voidAuthorizationForOwner(null, checkoutId, idempotencyKey));
     }
 
@@ -359,9 +358,9 @@ public class PaymentServiceImpl implements PaymentService {
         PaymentAttempt attempt = transactions.execute(status -> {
             PaymentAttempt current = orderId == null
                     ? repository.findWithLockByCheckoutId(checkoutId)
-                            .orElseThrow(() -> notFound("No payment attempt for checkout: " + checkoutId))
+                            .orElseThrow(() -> Preconditions.notFound("No payment attempt for checkout: " + checkoutId))
                     : repository.findWithLockByOrderId(orderId)
-                            .orElseThrow(() -> notFound("No payment attempt for order: " + orderId));
+                            .orElseThrow(() -> Preconditions.notFound("No payment attempt for order: " + orderId));
             if (!current.isAuthorizationActive() || current.getState() == PaymentState.VOIDED) {
                 return current;
             }
@@ -383,7 +382,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
 
     public PaymentResponse find(UUID orderId) {
-        if (orderId == null) throw invalidRequest("orderId required");
+        if (orderId == null) throw Preconditions.invalidRequest("orderId required");
         PaymentAttempt attempt = repository.findByOrderId(orderId).orElse(null);
         return attempt == null ? null : toResponse(attempt);
     }
@@ -391,21 +390,21 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
 
     public PaymentResponse findCheckout(UUID checkoutId) {
-        if (checkoutId == null) throw invalidRequest("checkoutId required");
+        if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId required");
         PaymentAttempt attempt = repository.findByCheckoutId(checkoutId).orElse(null);
         return attempt == null ? null : toResponse(attempt);
     }
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void prohibitNewCheckoutCapture(UUID checkoutId) {
-        if (checkoutId == null) throw invalidRequest("checkoutId is required");
+        if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId is required");
         repository.findWithLockByCheckoutId(checkoutId).ifPresent(this::prohibitNewCapture);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void prohibitNewOrderCapture(UUID orderId) {
-        if (orderId == null) throw invalidRequest("orderId is required");
+        if (orderId == null) throw Preconditions.invalidRequest("orderId is required");
         repository.findWithLockByOrderId(orderId).ifPresent(this::prohibitNewCapture);
     }
 
@@ -417,7 +416,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public boolean abandonUnstartedCheckout(UUID checkoutId) {
-        if (checkoutId == null) throw invalidRequest("checkoutId required");
+        if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId required");
         return Boolean.TRUE.equals(transactions.execute(status -> {
             PaymentAttempt attempt = repository.findWithLockByCheckoutId(checkoutId).orElse(null);
             if (attempt == null) return true;
@@ -448,17 +447,17 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse findByAttemptId(UUID attemptId) {
-        if (attemptId == null) throw invalidRequest("attemptId required");
+        if (attemptId == null) throw Preconditions.invalidRequest("attemptId required");
         PaymentAttempt attempt = repository.findById(attemptId).orElse(null);
         return attempt == null ? null : toResponse(attempt);
     }
 
     @Override
     public void markOwnerApplied(UUID attemptId) {
-        if (attemptId == null) throw invalidRequest("attemptId required");
+        if (attemptId == null) throw Preconditions.invalidRequest("attemptId required");
         transactions.execute(status -> {
             PaymentAttempt attempt = repository.findWithLockByAttemptId(attemptId)
-                    .orElseThrow(() -> notFound("No payment attempt: " + attemptId));
+                    .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
             if (attempt.getState().isTerminal() && !attempt.isAuthorizationActive()) {
                 recovery.markAttemptApplied(attemptId);
             }
@@ -470,27 +469,27 @@ public class PaymentServiceImpl implements PaymentService {
     private void ensureFxSnapshot(UUID attemptId) {
         if (!psp.requiresFxSnapshot()) return;
         PaymentAttempt attempt = Objects.requireNonNull(transactions.execute(status ->
-                repository.findById(attemptId).orElseThrow(() -> notFound("No payment attempt: " + attemptId))));
+                repository.findById(attemptId).orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId))));
         if (attempt.hasFxSnapshot()) return;
         if (attempt.getPaymentPhase() != PaymentPhase.AUTHORIZATION || attempt.getProviderOrderId() != null
                 || attempt.getTotalWon() == null || attempt.getTotalWon() <= 0) {
-            throw invalidRequest("A saved FX snapshot is required for this PayPal operation");
+            throw Preconditions.invalidRequest("A saved FX snapshot is required for this PayPal operation");
         }
 
         FxResponse.FxConversion conversion;
         try {
             conversion = fxConversionService.convertKrwToUsdCents(attempt.getTotalWon());
         } catch (IllegalArgumentException | ArithmeticException invalidAmount) {
-            throw invalidRequest("PayPal 결제 금액이 허용 범위를 벗어났습니다");
+            throw Preconditions.invalidRequest("PayPal 결제 금액이 허용 범위를 벗어났습니다");
         }
         long providerAmount = conversion.usdCents();
-        if (providerAmount <= 0) throw invalidRequest("Payment amount is below the PayPal minimum");
+        if (providerAmount <= 0) throw Preconditions.invalidRequest("Payment amount is below the PayPal minimum");
         transactions.execute(status -> {
             PaymentAttempt current = repository.findWithLockByAttemptId(attemptId)
-                    .orElseThrow(() -> notFound("No payment attempt: " + attemptId));
+                    .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
             if (!current.hasFxSnapshot()) {
                 if (!Objects.equals(current.getTotalWon(), attempt.getTotalWon())) {
-                    throw invalidRequest("Payment amount changed while preparing the FX snapshot");
+                    throw Preconditions.invalidRequest("Payment amount changed while preparing the FX snapshot");
                 }
                 current.setFxSnapshot(conversion.quote().wonPerUsd(), conversion.quote().source(),
                         conversion.quote().asOfDate(), providerAmount, "USD");
@@ -588,7 +587,7 @@ public class PaymentServiceImpl implements PaymentService {
     private PhaseStart reservePhase(UUID attemptId, PaymentPhase phase, boolean continueCapture) {
         return transactions.execute(status -> {
             PaymentAttempt current = repository.findWithLockByAttemptId(attemptId)
-                    .orElseThrow(() -> notFound("No payment attempt: " + attemptId));
+                    .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
             // AUTHORIZED만 아직 캡처를 예약하지 않은 상태다. PENDING과 UNKNOWN은
             // provider에 전달됐을 수 있으므로 계속 복구해야 한다.
             if (phase == PaymentPhase.CAPTURE && current.getState() == PaymentState.AUTHORIZED
@@ -665,7 +664,7 @@ public class PaymentServiceImpl implements PaymentService {
             PaymentProviderResponse.Outcome outcome) {
         return transactions.execute(status -> {
             PaymentAttempt current = repository.findWithLockByAttemptId(start.attempt().getAttemptId())
-                    .orElseThrow(() -> notFound("No payment attempt: " + start.attempt().getAttemptId()));
+                    .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + start.attempt().getAttemptId()));
             if (start.claimToken() != null
                     && !Objects.equals(start.claimToken(), current.getProviderCallClaimToken())) {
                 return current;
@@ -832,12 +831,12 @@ public class PaymentServiceImpl implements PaymentService {
 
     private PaymentRequest providerRequest(PaymentAttempt attempt, PaymentPhase phase) {
         if (psp.requiresFxSnapshot() && !attempt.hasFxSnapshot()) {
-            throw invalidRequest("A saved FX snapshot is required for this PayPal operation");
+            throw Preconditions.invalidRequest("A saved FX snapshot is required for this PayPal operation");
         }
         Long amount = psp.requiresFxSnapshot() ? attempt.getProviderAmountMinor() : attempt.getTotalWon();
         String providerCurrency = psp.requiresFxSnapshot() ? attempt.getProviderCurrency() : psp.providerCurrency();
         if (amount == null || amount <= 0 || providerCurrency == null || providerCurrency.isBlank()) {
-            throw invalidRequest("저장된 결제 금액이 없어 결제를 진행할 수 없습니다");
+            throw Preconditions.invalidRequest("저장된 결제 금액이 없어 결제를 진행할 수 없습니다");
         }
         String createId = stableRequestId(attempt, "create-order");
         String authorizeId = stableRequestId(attempt, "authorize");
@@ -888,12 +887,12 @@ public class PaymentServiceImpl implements PaymentService {
 
     private static long amountWon(BigDecimal amount) {
         if (amount == null || amount.signum() <= 0) {
-            throw invalidRequest("A positive payment amount is required");
+            throw Preconditions.invalidRequest("A positive payment amount is required");
         }
         try {
             return amount.setScale(0, RoundingMode.UNNECESSARY).longValueExact();
         } catch (ArithmeticException invalid) {
-            throw invalidRequest("Payment amount must be a whole number of won");
+            throw Preconditions.invalidRequest("Payment amount must be a whole number of won");
         }
     }
 
@@ -902,11 +901,11 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     private PaymentAttempt requireOrder(UUID orderId) {
-        return PaymentPreconditions.requireOrder(repository, orderId);
+        return Preconditions.requireOrder(repository, orderId);
     }
 
     private PaymentAttempt requireCheckout(UUID checkoutId) {
-        return PaymentPreconditions.requireCheckout(repository, checkoutId);
+        return Preconditions.requireCheckout(repository, checkoutId);
     }
 
     private static PaymentResponse toResponse(PaymentAttempt attempt) {
@@ -919,4 +918,71 @@ public class PaymentServiceImpl implements PaymentService {
     private static IllegalStateException invalidResult(PaymentPhase phase, PaymentProviderResponse.Outcome result) {
         return new IllegalStateException("Provider result " + result + " is invalid for " + phase);
     }
+    static final class Preconditions {
+
+    private Preconditions() {
+    }
+
+    static PaymentException invalidRequest(String message) {
+        return new PaymentException(PaymentException.Code.INVALID_REQUEST, message);
+    }
+
+    static PaymentException notFound(String message) {
+        return new PaymentException(PaymentException.Code.ATTEMPT_NOT_FOUND, message);
+    }
+
+    static void validateOwnerAndKey(UUID ownerId, String idempotencyKey, String ownerName) {
+        if (ownerId == null || idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw invalidRequest(ownerName + " and idempotencyKey required");
+        }
+    }
+
+    static PaymentAttempt requireOrder(PaymentAttemptRepository repository, UUID orderId) {
+        return repository.findByOrderId(orderId)
+                .orElseThrow(() -> notFound("No payment attempt for order: " + orderId));
+    }
+
+    static PaymentAttempt requireCheckout(PaymentAttemptRepository repository, UUID checkoutId) {
+        return repository.findByCheckoutId(checkoutId)
+                .orElseThrow(() -> notFound("No payment attempt for checkout: " + checkoutId));
+    }
+    }
+
+
+    @Component
+    public static final class OwnerLocks {
+
+    private final ConcurrentHashMap<UUID, Entry> entries = new ConcurrentHashMap<>();
+
+    <T> T withLock(UUID ownerId, Supplier<T> action) {
+        Entry entry = entries.compute(ownerId, (key, current) -> {
+            Entry selected = current == null ? new Entry() : current;
+            selected.references++;
+            return selected;
+        });
+        try {
+            synchronized (entry) {
+                return action.get();
+            }
+        } finally {
+            entries.compute(ownerId, (key, current) -> {
+                if (current != entry) {
+                    throw new IllegalStateException("소유자 잠금 항목이 예상과 다릅니다");
+                }
+                current.references--;
+                return current.references == 0 ? null : current;
+            });
+        }
+    }
+
+    int registeredKeyCount() {
+        return entries.size();
+    }
+
+    private static final class Entry {
+        private int references;
+    }
+    }
+
+
 }

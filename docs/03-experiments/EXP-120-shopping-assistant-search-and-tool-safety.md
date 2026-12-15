@@ -222,7 +222,7 @@ S에서 recall@5 1 미만 7건:
   - tool_calls 해석과 `max_tokens`의 잔여 예산(250) 축소 전송
   - 503 뒤 재시도 1회 성공(요청 2건), 응답 시간 초과는 재시도 없이 `TIMEOUT`(요청 1건)
   - 예산 0이면 요청 0건
-- 응답 문장 대조(`ReplyAmountGuardTest`)
+- 응답 문장 대조(`ShoppingAssistantServiceImpl.ReplyAmountGuardTest`)
   - 통과: "39,000원", "78000 KRW"
   - 통과: "₩50,000"
   - 통과: "3만 9천원"과 발급 승인 링크

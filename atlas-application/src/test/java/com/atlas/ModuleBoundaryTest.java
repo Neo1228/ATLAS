@@ -162,12 +162,11 @@ class ModuleBoundaryTest {
     /** 기존 service.impl의 협력 class. 새 class는 ServiceImpl로만 추가한다. */
     private static final Set<String> EXISTING_SERVICE_COLLABORATORS = Set.of(
             "AccessTokenService", "AccountEmailSenderImpl", "AccountMfaSecretProtector", "ActionTokenIssuer",
-            "AuthAttemptLimiterImpl", "BuyerHoldLimits", "FxConversionService",
-            "GaugeSnapshot", "OrderHistoryReader",
-            "OwnerLockRegistry", "PayPalBalanceReportParserImpl", "PaymentPreconditions", "PaymentRefunds",
+            "AuthAttemptLimiterImpl", "FxConversionService",
+            "PayPalBalanceReportParserImpl", "PaymentRefunds",
             "PaymentWebhooks", "ProviderAdjustmentRecorder",
-            "ReplyAmountGuard", "ReplyLanguageGuard", "ReservationEventBrokerPublisher",
-            "ReservationRequestNormalizer", "ReservationTransitions",
+            "ReservationEventBrokerPublisher",
+            "ReservationTransitions",
             "ReturnRecommendationReviewLlmImpl", "ReturnRecommendationReviewer", "ReturnRecommendationRules", "SellerAccountStandingImpl",
             "SettlementPolicy", "SettlementReconciliationQueryImpl", "ShoppingTools", "StockAdmissionGate");
 

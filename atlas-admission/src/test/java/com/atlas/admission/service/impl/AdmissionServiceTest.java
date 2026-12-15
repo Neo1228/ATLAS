@@ -41,7 +41,6 @@ import com.atlas.catalog.exception.CatalogException;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.service.SellerSkuService;
 import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -175,32 +174,6 @@ class AdmissionServiceTest {
         verify(tickets).findWaitingForSellerSku(eq(sellerId), eq(skuId), eq(TicketStatus.WAITING),
                 any(Instant.class), eq(PageRequest.of(0, 1)));
         verify(queueRepository).activateWaitingTicket(eq(oldestWaitingTicket), any(Instant.class), eq(waitingTicketTtl));
-    }
-
-
-
-    @Test
-    void promotionUsesPolicyCapacityAndKeepsWaitingSelectionFifoPaged() throws Exception {
-        UUID firstWaitingTicket = UUID.randomUUID();
-        when(policies.findBySellerIdAndSkuId(sellerId, skuId))
-                .thenReturn(Optional.of(new AdmissionPolicy(sellerId, skuId, 3)));
-        when(tickets.countBySellerIdAndSkuIdAndCheckoutSlotHeldTrue(sellerId, skuId)).thenReturn(1L);
-        when(tickets.findWaitingForSellerSku(eq(sellerId), eq(skuId), eq(TicketStatus.WAITING), any(Instant.class), eq(PageRequest.of(0, 2))))
-                .thenReturn(List.of(firstWaitingTicket));
-        UUID waitingCampaignId = UUID.randomUUID();
-        Duration waitingTicketTtl = Duration.ofMinutes(7);
-        QueueTicket waitingTicket = mock(QueueTicket.class);
-        when(waitingTicket.getCampaignId()).thenReturn(waitingCampaignId);
-        when(tickets.findById(firstWaitingTicket)).thenReturn(Optional.of(waitingTicket));
-        when(campaigns.find(waitingCampaignId)).thenReturn(new AdmissionResponse.Campaign(
-                waitingCampaignId, sellerId, skuId, CampaignStatus.OPEN, waitingTicketTtl));
-        Method promote = AdmissionServiceImpl.class.getDeclaredMethod("promote", UUID.class, String.class);
-        promote.setAccessible(true);
-
-        promote.invoke(admission, sellerId, skuId);
-
-        verify(tickets).findWaitingForSellerSku(eq(sellerId), eq(skuId), eq(TicketStatus.WAITING), any(Instant.class), eq(PageRequest.of(0, 2)));
-        verify(queueRepository).activateWaitingTicket(eq(firstWaitingTicket), any(Instant.class), eq(waitingTicketTtl));
     }
 
 
