@@ -49,7 +49,7 @@
 - 파일: `evidence/pr-1288/ad1288-events.png` (Grafana `atlas-ad` panel 4, 공식 grafana-image-renderer `/render/d-solo`)
 - 캡처 시각: 2026-12-15 12:02 KST(03:02 UTC)
 - 시간 창: 2026-12-15 12:01:18–12:01:45 KST (epoch 1797303678–1797303705)
-- 생성 명령: `load-tests/evidence/render-panel.sh atlas-ad 4 1797303678 1797303705 .local/out/ad1288-events.png`
+- 생성 명령: `load-tests/evidence/render-panel.sh atlas-ad 4 1797303678 1797303705 <out.png>`
 - 입력 데이터: 위 실제 E2E 12회의 `atlas_ad_event_total` counter. CLICK accepted, CONVERSION accepted, IMPRESSION charged 세 계열이 같은 비율(0.4 ops/s)로 겹쳐 파란 선 1개로 표시
 - sha256: `ad71e639ec1f1d1c4358b33994cf24cbc7459e13afe20257be51a516adfde494`
 

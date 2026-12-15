@@ -320,8 +320,8 @@ Seller는 광고 캠페인, 소재, 일일 예산과 입찰 CPM을 관리하고 
 FR-028: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 
 광고 소재는 catalog에서 실제 판매 가능한 Seller SKU와 상품에 연결되고 OpenRTB 랜딩이 실제 상품 API를 가리킴
-전환 이벤트는 `OrderService`의 PAID 주문과 판매자·상품 일치, 선행 클릭과 last-click 귀속 창을 검증한 뒤 bid당 1건만 수용
-같은 OpenRTB `request_id`·`imp_id` 재시도는 다중 인스턴스에서 중복 예약 없이 no-bid로 처리
+전환 이벤트는 `OrderService`의 PAID 주문과 판매자, 상품 일치, 선행 클릭과 last-click 귀속 창을 검증한 뒤 bid당 1건만 수용
+같은 OpenRTB `request_id`와 `imp_id` 재시도는 다중 인스턴스에서 중복 예약 없이 no-bid 응답
 
 연결: [ADR-0173](../02-decisions/adr/ADR-0173-ad-retail-media-order-attribution.md), [D-266](../00-governance/decision-log.md), [#1287](https://github.com/Neo1228/ATLAS/issues/1287)
 
