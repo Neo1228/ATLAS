@@ -21,6 +21,7 @@ import com.atlas.order.model.OrderSource;
 import com.atlas.order.model.OrderState;
 import com.atlas.order.repository.BuyerLockRepository;
 import com.atlas.order.repository.ExpirySweepLockRepository;
+import com.atlas.order.repository.OrderAttributionRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.config.ExpirySweepPolicy;
@@ -35,6 +36,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +74,7 @@ public final class OrderServiceImpl implements OrderService {
     private final ExpirySweepPolicy expirySweep;
     private final ExpirySweepLockRepository expirySweepLock;
     private SellerAccountStanding sellerStanding;
+    private OrderAttributionRepository orderAttributions;
 
     public OrderServiceImpl(PlatformTransactionManager transactionManager, OrderRepository repository,
             OrderItemRepository items, BuyerLockRepository buyerLockRepository,
@@ -168,6 +171,11 @@ public final class OrderServiceImpl implements OrderService {
     @Autowired(required = false)
     void setSellerStanding(SellerAccountStanding sellerStanding) {
         this.sellerStanding = sellerStanding;
+    }
+
+    @Autowired(required = false)
+    void setOrderAttributions(OrderAttributionRepository orderAttributions) {
+        this.orderAttributions = orderAttributions;
     }
 
     private OrderViewResponse.Order submitPaymentLocked(UUID orderId) {
@@ -590,7 +598,8 @@ public final class OrderServiceImpl implements OrderService {
                 ? order.paymentAttemptId() : payment == null ? null : payment.attemptId();
         List<OrderViewResponse.Item> itemResponses = orderItems.stream().map(item -> new OrderViewResponse.Item(
                 item.orderItemId(), item.productId(), item.sellerId(), item.skuId(), item.productName(),
-                item.quantity(), item.unitPriceWon(), item.couponDiscountWon(), item.lineTotalWon())).toList();
+                item.quantity(), item.unitPriceWon(), item.couponDiscountWon(), item.lineTotalWon(),
+                item.attributionToken())).toList();
         long totalPriceWon = 0;
         for (OrderItem item : orderItems) totalPriceWon = Math.addExact(totalPriceWon, item.lineTotalWon());
         ReservationStatus inventoryState = reservations.isEmpty() ? null : reservations.get(0).status();
@@ -599,6 +608,19 @@ public final class OrderServiceImpl implements OrderService {
                 ticket == null ? null : ticket.status(), order.source(), order.fulfillmentLocationId(),
                 itemResponses, totalPriceWon, order.sellerCouponCode(), order.couponDiscountWon(),
                 payment == null ? null : payment.approvalUrl());
+    }
+
+    @Override
+    public List<OrderViewResponse.PaidAttribution> findPaidAttributions(Collection<String> attributionTokens) {
+        if (attributionTokens == null || attributionTokens.isEmpty()) return List.of();
+        if (orderAttributions == null) {
+            throw new IllegalStateException("Order attribution repository is unavailable");
+        }
+        return orderAttributions.findPaidByTokens(attributionTokens).stream()
+                .map(row -> new OrderViewResponse.PaidAttribution(row.orderId(), row.orderItemId(),
+                        row.sellerId(), row.productId(), row.skuId(), row.lineTotalWon(),
+                        row.attributionToken()))
+                .toList();
     }
 
     private static boolean invalidIdempotencyKey(String idempotencyKey) {

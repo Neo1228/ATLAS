@@ -67,7 +67,10 @@ public final class OrderHttpRequest {
     public record Reorder(@NotNull Boolean confirmExistingCartMerge) {
     }
 
-    public record SetCartItemQuantity(@Positive int quantity) {
+    public record SetCartItemQuantity(@Positive int quantity, @Size(max = 128) String attributionToken) {
+        public SetCartItemQuantity(int quantity) {
+            this(quantity, null);
+        }
     }
 
     /** 배송 완료 구매 상품에 남길 buyer review 요청입니다. */

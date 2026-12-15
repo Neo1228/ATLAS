@@ -52,12 +52,22 @@ public final class OrderViewResponse {
      */
     public record Item(UUID orderItemId, UUID productId, UUID sellerId, String skuId,
                                     String productName, int quantity, long unitPriceWon,
-                                    long couponDiscountWon, long lineTotalWon) {
+                                    long couponDiscountWon, long lineTotalWon, String attributionToken) {
+        public Item(UUID orderItemId, UUID productId, UUID sellerId, String skuId, String productName,
+                    int quantity, long unitPriceWon, long couponDiscountWon, long lineTotalWon) {
+            this(orderItemId, productId, sellerId, skuId, productName, quantity, unitPriceWon,
+                    couponDiscountWon, lineTotalWon, null);
+        }
+
         public Item(UUID productId, UUID sellerId, String skuId, String productName,
                                  int quantity, long unitPriceWon) {
             this(null, productId, sellerId, skuId, productName, quantity, unitPriceWon, 0,
-                    Math.multiplyExact(unitPriceWon, quantity));
+                    Math.multiplyExact(unitPriceWon, quantity), null);
         }
+    }
+
+    public record PaidAttribution(UUID orderId, UUID orderItemId, UUID sellerId, UUID productId,
+                                  String skuId, long lineTotalWon, String attributionToken) {
     }
 
     public record Fulfillment(UUID orderId, FulfillmentStatus status, Instant createdAt,

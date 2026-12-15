@@ -283,7 +283,8 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
 
             List<OrderItem> snapshots = seller.lines().stream().map(line -> new OrderItem(savedChild,
                     line.sku().productId(), seller.sellerId(), line.sku().skuId(), line.sku().productName(),
-                    line.cartItem().quantity(), line.sku().effectivePriceWon(), line.couponDiscountWon())).toList();
+                    line.cartItem().quantity(), line.sku().effectivePriceWon(), line.couponDiscountWon(),
+                    line.cartItem().attributionToken())).toList();
             orderItems.saveAll(snapshots);
 
             List<InventoryRequest.ReserveInventoryBatch.Item> reservations = seller.lines().stream()

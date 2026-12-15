@@ -38,15 +38,23 @@ public class CartItem {
     @Column(name = "quantity", nullable = false)
     private int quantity;
 
+    @Column(name = "attribution_token", length = 128)
+    private String attributionToken;
+
     protected CartItem() {
     }
 
     CartItem(Cart cart, UUID sellerId, String skuId, int quantity) {
+        this(cart, sellerId, skuId, quantity, null);
+    }
+
+    CartItem(Cart cart, UUID sellerId, String skuId, int quantity, String attributionToken) {
         this.cart = cart;
         this.cartId = cart.cartId();
         this.sellerId = sellerId;
         this.skuId = skuId;
         this.quantity = quantity;
+        this.attributionToken = attributionToken;
     }
 
     public UUID cartItemId() {
@@ -65,7 +73,15 @@ public class CartItem {
         return quantity;
     }
 
+    public String attributionToken() {
+        return attributionToken;
+    }
+
     void setQuantity(int quantity) {
         this.quantity = quantity;
+    }
+
+    void setAttributionToken(String attributionToken) {
+        this.attributionToken = attributionToken;
     }
 }

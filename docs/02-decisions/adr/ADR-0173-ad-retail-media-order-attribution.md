@@ -3,7 +3,7 @@
 - 상태: 채택
 - 날짜: 2026-12-15
 - 관련: [#1287](https://github.com/Neo1228/ATLAS/issues/1287), [ADR-0171](ADR-0171-ad-openrtb-bidding-and-budget-ledger.md), [ADR-0172](ADR-0172-ad-budget-bucket-sharding.md), [EXP-196](../../03-experiments/EXP-196-ad-retail-media-attribution.md)
-- 관련 결정: [D-266](../00-governance/decision-log.md)
+- 관련 결정: [D-266](../00-governance/decision-log.md), 후속 [ADR-0175](ADR-0175-ad-click-attribution-token-reconciliation.md)
 
 ## 문제
 

@@ -7,6 +7,8 @@ import java.util.UUID;
 public interface CartService {
     CartResponse find(String buyerRef);
     CartResponse setItemQuantity(UUID sellerId, String buyerRef, String skuId, int quantity);
+    CartResponse setItemQuantity(UUID sellerId, String buyerRef, String skuId, int quantity,
+            String attributionToken);
     CartResponse mergeItems(OrderRequest.ReorderCart request);
     CartResponse removeItem(UUID sellerId, String buyerRef, String skuId);
     void clearItems(String buyerRef);

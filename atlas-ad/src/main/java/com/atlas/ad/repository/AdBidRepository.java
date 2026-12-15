@@ -2,6 +2,7 @@ package com.atlas.ad.repository;
 
 import com.atlas.ad.model.AdReservationStatus;
 import com.atlas.ad.persistence.projection.AdBidReservation;
+import com.atlas.ad.persistence.projection.AdConversionCandidate;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -24,20 +25,22 @@ public class AdBidRepository {
 
     public boolean insertReservation(UUID bidId, String requestId, String impId, UUID campaignId,
             UUID creativeId, LocalDate budgetDate, int shardNo, long amountMicros, Instant expiresAt, Instant now,
-            String frequencyKey) {
+            String frequencyKey, String attributionToken) {
         return jdbc.update("""
                 INSERT INTO ad_bid_reservation(bid_id, request_id, imp_id, campaign_id, creative_id, budget_date,
-                                               shard_no, amount_micros, status, expires_at, created_at, frequency_key)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RESERVED', ?, ?, ?)
+                                               shard_no, amount_micros, status, expires_at, created_at, frequency_key,
+                                               attribution_token)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RESERVED', ?, ?, ?, ?)
                 ON CONFLICT (request_id, imp_id) DO NOTHING
                 """, bidId, requestId, impId, campaignId, creativeId, Date.valueOf(budgetDate), shardNo,
-                amountMicros, Timestamp.from(expiresAt), Timestamp.from(now), frequencyKey) == 1;
+                amountMicros, Timestamp.from(expiresAt), Timestamp.from(now), frequencyKey,
+                attributionToken) == 1;
     }
 
     public Optional<AdBidReservation> findReservation(UUID bidId) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
                 FROM ad_bid_reservation WHERE bid_id = ?
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
@@ -45,7 +48,7 @@ public class AdBidRepository {
     public Optional<AdBidReservation> findReservationForUpdate(UUID bidId) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
                 FROM ad_bid_reservation WHERE bid_id = ? FOR UPDATE
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
@@ -59,7 +62,7 @@ public class AdBidRepository {
     public List<AdBidReservation> findExpiredActive(Instant now, int limit) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
                 FROM ad_bid_reservation
                 WHERE status IN ('RESERVED', 'WON') AND expires_at <= ?
                 ORDER BY expires_at
@@ -74,9 +77,38 @@ public class AdBidRepository {
                 SET status = 'EXPIRED'
                 WHERE bid_id = ? AND status IN ('RESERVED', 'WON') AND expires_at <= ?
                 RETURNING bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                          amount_micros, status, expires_at, created_at, frequency_key
+                          amount_micros, status, expires_at, created_at, frequency_key, attribution_token
                 """, AdBidRepository::mapReservation, bidId, Timestamp.from(now));
         return rows.stream().findFirst();
+    }
+
+    /** 클릭이 있고 아직 전환되지 않은 CHARGED 예약과 주문 대조용 소재·캠페인 정보를 조회한다. */
+    public List<AdConversionCandidate> findConversionCandidates(Instant minClickAt, int limit) {
+        return jdbc.query("""
+                SELECT r.bid_id, r.campaign_id, r.creative_id, r.attribution_token,
+                       c.seller_id, cr.product_id, cr.landing_sku_id, max(e.occurred_at) AS click_at
+                FROM ad_bid_reservation r
+                JOIN ad_campaign c ON c.campaign_id = r.campaign_id
+                JOIN ad_creative cr ON cr.creative_id = r.creative_id
+                JOIN ad_event e ON e.bid_id = r.bid_id AND e.event_type = 'CLICK'
+                WHERE r.status = 'CHARGED' AND r.attribution_token IS NOT NULL
+                  AND e.occurred_at >= ?
+                  AND NOT EXISTS (SELECT 1 FROM ad_event conv
+                                  WHERE conv.bid_id = r.bid_id AND conv.event_type = 'CONVERSION')
+                GROUP BY r.bid_id, r.campaign_id, r.creative_id, r.attribution_token,
+                         c.seller_id, cr.product_id, cr.landing_sku_id
+                ORDER BY max(e.occurred_at), r.bid_id
+                LIMIT ?
+                """, (row, number) -> new AdConversionCandidate(
+                row.getObject("bid_id", UUID.class).toString(),
+                row.getObject("campaign_id", UUID.class).toString(),
+                row.getObject("creative_id", UUID.class).toString(),
+                row.getString("attribution_token"),
+                row.getObject("seller_id", UUID.class).toString(),
+                uuidString(row, "product_id"),
+                row.getString("landing_sku_id"),
+                row.getTimestamp("click_at").toInstant()),
+                Timestamp.from(minClickAt), limit);
     }
 
     public long activeReservationMicros(UUID campaignId) {
@@ -99,6 +131,6 @@ public class AdBidRepository {
                 row.getDate("budget_date").toLocalDate().toString(), row.getInt("shard_no"),
                 row.getLong("amount_micros"), AdReservationStatus.valueOf(row.getString("status")),
                 row.getTimestamp("expires_at").toInstant(), row.getTimestamp("created_at").toInstant(),
-                row.getString("frequency_key"));
+                row.getString("frequency_key"), row.getString("attribution_token"));
     }
 }

@@ -45,6 +45,9 @@ public class OrderItem {
     @Column(name = "coupon_discount_won", nullable = false, updatable = false)
     private long couponDiscountWon;
 
+    @Column(name = "attribution_token", length = 128, updatable = false)
+    private String attributionToken;
+
     protected OrderItem() { }
 
     public OrderItem(PurchaseOrder order, UUID productId, UUID sellerId, String skuId,
@@ -54,6 +57,12 @@ public class OrderItem {
 
     public OrderItem(PurchaseOrder order, UUID productId, UUID sellerId, String skuId,
                      String productName, int quantity, long unitPriceWon, long couponDiscountWon) {
+        this(order, productId, sellerId, skuId, productName, quantity, unitPriceWon, couponDiscountWon, null);
+    }
+
+    public OrderItem(PurchaseOrder order, UUID productId, UUID sellerId, String skuId,
+                     String productName, int quantity, long unitPriceWon, long couponDiscountWon,
+                     String attributionToken) {
         if (order == null || productId == null || sellerId == null || skuId == null || skuId.isBlank()
                 || productName == null || productName.isBlank() || quantity <= 0 || unitPriceWon <= 0) {
             throw new IllegalArgumentException("Invalid order item snapshot");
@@ -75,6 +84,8 @@ public class OrderItem {
         this.quantity = quantity;
         this.unitPriceWon = unitPriceWon;
         this.couponDiscountWon = couponDiscountWon;
+        this.attributionToken = attributionToken == null || attributionToken.isBlank()
+                ? null : attributionToken.trim();
     }
 
     public UUID orderItemId() { return orderItemId; }
@@ -88,6 +99,10 @@ public class OrderItem {
     public long couponDiscountWon() { return couponDiscountWon; }
     public long lineTotalWon() {
         return Math.subtractExact(Math.multiplyExact(unitPriceWon, quantity), couponDiscountWon);
+    }
+
+    public String attributionToken() {
+        return attributionToken;
     }
 
     public long refundAmountWon(int refundQuantity, int previouslyRefundedQuantity) {

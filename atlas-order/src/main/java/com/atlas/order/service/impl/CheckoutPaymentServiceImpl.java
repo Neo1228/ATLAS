@@ -826,7 +826,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         List<OrderViewResponse.Item> itemResponses = orderItems.stream()
                 .map(item -> new OrderViewResponse.Item(item.orderItemId(), item.productId(), item.sellerId(),
                         item.skuId(), item.productName(), item.quantity(), item.unitPriceWon(),
-                        item.couponDiscountWon(), item.lineTotalWon()))
+                        item.couponDiscountWon(), item.lineTotalWon(), item.attributionToken()))
                 .toList();
         long total = 0;
         for (OrderItem item : orderItems) {

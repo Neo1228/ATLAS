@@ -1,6 +1,7 @@
 package com.atlas.order.service;
 
 import com.atlas.order.dto.response.OrderViewResponse;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,4 +34,7 @@ public interface OrderService {
     /** 판매자만 자기 주문의 항목 식별자와 이행 필드를 조회한다. */
     OrderViewResponse.SellerOrderDetail findSellerOrder(UUID sellerId, UUID orderId);
     Optional<UUID> findDeliveredOrderItemId(String buyerRef, UUID productId);
+
+    /** PAID 주문 항목 중 attribution token과 비딩 attribution을 조회한다. 광고 전환 reconciliation용이다. */
+    List<OrderViewResponse.PaidAttribution> findPaidAttributions(Collection<String> attributionTokens);
 }

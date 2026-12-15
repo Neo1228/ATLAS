@@ -50,14 +50,21 @@ public class Cart {
     }
 
     public void setItemQuantity(UUID sellerId, String skuId, int quantity) {
+        setItemQuantity(sellerId, skuId, quantity, null);
+    }
+
+    public void setItemQuantity(UUID sellerId, String skuId, int quantity, String attributionToken) {
         CartItem matching = items.stream()
                 .filter(item -> item.sellerId().equals(sellerId) && item.skuId().equals(skuId))
                 .findFirst()
                 .orElse(null);
         if (matching == null) {
-            items.add(new CartItem(this, sellerId, skuId, quantity));
+            items.add(new CartItem(this, sellerId, skuId, quantity, attributionToken));
         } else {
             matching.setQuantity(quantity);
+            if (attributionToken != null) {
+                matching.setAttributionToken(attributionToken);
+            }
         }
     }
 
