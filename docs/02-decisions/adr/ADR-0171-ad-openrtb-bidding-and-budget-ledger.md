@@ -12,6 +12,35 @@
 - 입찰 경로에서 예산 한도 확인과 예약이 분리되면 동시 입찰 때 한도 초과 집행이 생김
 - 노출 이벤트 재전송이나 같은 입찰의 노출 중복이 과금을 두 번 남기면 안 됨
 
+## 도메인 모델과 불변식
+
+| 개념 | 이 시스템의 의미 | 소유 |
+|---|---|---|
+| 광고주(Advertiser) | ATLAS Seller. 캠페인과 소재의 소유자 | `ad_campaign.seller_id` |
+| 캠페인(Campaign) | 기간·사이트·지면·일일 예산·입찰 CPM을 가진 집행 단위 | `ad_campaign` |
+| 소재(Creative) | 제목·이미지 URL·랜딩 SKU·크기를 가진 표시 단위 | `ad_creative` |
+| 노출 지면(Placement/Site) | `site.id`와 `banner.w/h`로 표현되는 외부 매체 지면 | 입찰 요청 |
+| 입찰(Bid) | 캠페인의 CPM으로 한 번의 노출 기회에 제시하는 가격. 현재 first-price | `ad_bid_reservation` |
+| 예약(Reservation) | 입찰 응답~노출 사이에 잡아 둔 예산. 상태 전이로 소유권을 표현 | `ad_bid_reservation` |
+| 노출(Impression) | 실제 렌더링 확인. 과금이 발생하는 유일한 이벤트 | `ad_event`, `ad_billing_ledger` |
+| Win/Loss notice | 경매 결과 통지. 승리만 노출 과금 대상, 패배는 예산 즉시 해제 | `ad_bid_reservation` |
+| 일일 예산 버킷 | UTC 날짜별 한도와 `spent`, `reserved`의 합을 유지하는 원장 | `ad_budget_bucket` |
+
+도메인 불변식:
+
+1. `spent_micros + reserved_micros <= limit_won * 1,000,000`이 모든 버킷 행에서 항상 성립
+2. 입찰은 `RESERVED -> WON|CHARGED|RELEASED|EXPIRED`, `WON -> CHARGED|EXPIRED`만 허용. 과금은 `CHARGED` 상태에서 한 번
+3. 같은 `(request_id, imp_id, campaign_id)` 입찰 응답은 멱등이며, 같은 bid의 노출은 한 번만 과금
+4. 이벤트 `event_id`는 payload 해시와 함께 대조하고, 다른 payload로 재사용하면 거절
+5. 과금 합계는 `ad_billing_ledger`의 `CHARGE` 합과 같고, 예약 합계는 활성 예약 금액 합과 일치(`reconcile`)
+6. 만료된 예약은 아무도 과금하지 않은 사실을 상태 전이로 남기고 예산을 돌려줌
+
+운영자·매체·광고주의 책임 경계:
+
+- 광고주 API는 캠페인·소재·예산·성과 조회만 다루고, 노출·클릭 수집은 매체 호출 경로로 분리
+- 예산의 정합성은 애플리케이션 락이나 캐시가 아니라 PostgreSQL 조건부 UPDATE와 원장 제약으로 보장
+- 외부 광고주 결제(지갑 입금)는 이 모듈 범위 밖. 현재 예산은 가상의 일일 한도이고 실제 정산과 분리
+
 ## 결정
 
 1. **새 Gradle 모듈 `atlas-ad`(`com.atlas.ad`)로 분리**
