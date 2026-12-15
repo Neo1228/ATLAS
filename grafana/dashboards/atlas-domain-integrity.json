@@ -168,7 +168,7 @@
     },
     {
       "id": 4,
-      "title": "EDA dead-lettered events",
+      "title": "Settlement projection dead-lettered events",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -177,7 +177,7 @@
       "gridPos": {
         "x": 0,
         "y": 14,
-        "w": 24,
+        "w": 12,
         "h": 7
       },
       "fieldConfig": {
@@ -213,10 +213,54 @@
           "refId": "A",
           "legendFormat": "settlement projection",
           "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Catalog search dead-lettered events",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "atlas-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
         },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
         {
           "expr": "sum(catalog_search_index_dead_lettered_total) or vector(0)",
-          "refId": "B",
+          "refId": "A",
           "legendFormat": "catalog search index",
           "interval": "1s"
         }
