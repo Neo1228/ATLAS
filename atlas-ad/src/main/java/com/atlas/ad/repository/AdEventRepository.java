@@ -18,13 +18,14 @@ public class AdEventRepository {
     }
 
     public boolean insertEvent(String eventId, AdEventType type, UUID bidId, Instant occurredAt,
-            Instant receivedAt, String payloadHash, UUID orderId) {
+            Instant receivedAt, String payloadHash, UUID orderId, Long valueMicros) {
         return jdbc.update("""
-                INSERT INTO ad_event(event_id, event_type, bid_id, occurred_at, received_at, payload_hash, order_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO ad_event(event_id, event_type, bid_id, occurred_at, received_at, payload_hash,
+                                     order_id, value_micros)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_id) DO NOTHING
                 """, eventId, type.name(), bidId, Timestamp.from(occurredAt), Timestamp.from(receivedAt),
-                payloadHash, orderId) == 1;
+                payloadHash, orderId, valueMicros) == 1;
     }
 
     public boolean hasEvent(UUID bidId, AdEventType type) {

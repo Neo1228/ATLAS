@@ -1,6 +1,7 @@
 package com.atlas.ad.dto.response;
 
 import com.atlas.ad.model.AdCampaignStatus;
+import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.model.AdReservationStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -12,7 +13,8 @@ public final class AdResponse {
 
     public record Campaign(String campaignId, String sellerId, String name, AdCampaignStatus status,
             long dailyBudgetWon, String bidCpm, Instant startsAt, Instant endsAt,
-            List<String> siteIds, List<Integer> widths, List<Integer> heights) {
+            List<String> siteIds, List<Integer> widths, List<Integer> heights, AdPacing pacing,
+            int frequencyCapLimit, int frequencyCapWindowSeconds) {
     }
 
     public record Creative(String creativeId, String campaignId, String name, String headline, String imageUrl,
@@ -35,7 +37,7 @@ public final class AdResponse {
     }
 
     public record Stats(String campaignId, String date, long impressions, long clicks, long conversions,
-            long spendMicros) {
+            long spendMicros, long conversionValueMicros, BigDecimal roas) {
     }
 
     public record LedgerEntry(String entryId, String bidId, String eventId, String type, long amountMicros,

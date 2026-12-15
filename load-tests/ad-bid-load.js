@@ -5,6 +5,8 @@ const BASE_URL = (__ENV.BASE_URL || '').replace(/\/$/, '');
 const SITE_ID = __ENV.AD_SITE_ID || 'search';
 const RATE = Number(__ENV.RATE || '100');
 const DURATION = __ENV.DURATION || '30s';
+const USER_ID = __ENV.AD_USER_ID || '';
+const USER_POOL = Number(__ENV.AD_USER_POOL || '0');
 
 if (!BASE_URL) throw new Error('BASE_URL is required');
 if (!Number.isInteger(RATE) || RATE < 1) throw new Error('RATE must be a positive integer');
@@ -29,13 +31,17 @@ export const options = {
 };
 
 export default function () {
-  const body = JSON.stringify({
+  const userId = USER_ID
+    || (USER_POOL > 0 ? `k6-user-${(__VU * 100000 + __ITER) % USER_POOL}` : '');
+  const payload = {
     id: `k6-${__VU}-${__ITER}-${Date.now()}`,
     site: { id: SITE_ID, domain: 'shop.example' },
     imp: [{ id: 'imp-1', banner: { w: 300, h: 250 }, bidfloor: 1, bidfloorcur: 'KRW' }],
     tmax: 50,
     cur: ['KRW'],
-  });
+  };
+  if (userId) payload.user = { id: userId };
+  const body = JSON.stringify(payload);
   const response = http.post(`${BASE_URL}/api/ad/openrtb2/bid`, body, {
     headers: { 'Content-Type': 'application/json' },
     tags: { endpoint: 'ad_bid' },

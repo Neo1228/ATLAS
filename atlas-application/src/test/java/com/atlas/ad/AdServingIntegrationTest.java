@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
 import com.atlas.ad.exception.AdException;
+import com.atlas.ad.model.AdPacing;
+import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.service.AdCampaignService;
 import com.atlas.ad.service.AdServingService;
 import com.atlas.catalog.dto.request.ProductRequest;
@@ -16,6 +18,8 @@ import com.atlas.catalog.service.SellerService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -35,7 +39,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers
 @SpringBootTest(properties = {
@@ -50,12 +56,18 @@ class AdServingIntegrationTest {
             .withUsername("atlas")
             .withPassword("atlas");
 
+    @Container
+    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
+            .withExposedPorts(6379);
+
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
         properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("spring.datasource.hikari.maximum-pool-size", () -> "32");
+        properties.add("atlas.ad.frequency-cap.enabled", () -> "true");
+        properties.add("atlas.ad.frequency-cap.redis-uri", () -> "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379));
     }
 
     @Autowired private AdCampaignService campaigns;
@@ -63,12 +75,18 @@ class AdServingIntegrationTest {
     @Autowired private SellerService sellers;
     @Autowired private ProductService products;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private AdBudgetRepository budgets;
     @Autowired private MockMvc mockMvc;
 
     private record Fixture(UUID sellerId, UUID campaignId, UUID productId, String skuId) {
     }
 
     private Fixture createCampaign(long dailyBudgetWon) {
+        return createCampaign(dailyBudgetWon, "ASAP", 0, 3600);
+    }
+
+    private Fixture createCampaign(long dailyBudgetWon, String pacing, int frequencyCapLimit,
+            int frequencyCapWindowSeconds) {
         UUID sellerId = sellers.createSeller().sellerId();
         UUID productId = products.createProduct(sellerId,
                 new ProductRequest.CreateProduct("ad-product-" + UUID.randomUUID(), null)).productId();
@@ -77,7 +95,8 @@ class AdServingIntegrationTest {
         Instant startsAt = Instant.now().minus(Duration.ofMinutes(1));
         AdResponse.Campaign campaign = campaigns.createCampaign(sellerId, new AdRequest.CreateCampaign(
                 "sponsored", dailyBudgetWon, "1000", startsAt, startsAt.plus(Duration.ofDays(30)),
-                List.of(sellerId.toString()), List.of(300), List.of(250)));
+                List.of(sellerId.toString()), List.of(300), List.of(250), pacing, frequencyCapLimit,
+                frequencyCapWindowSeconds));
         UUID campaignId = UUID.fromString(campaign.campaignId());
         campaigns.createCreative(sellerId, campaignId, new AdRequest.CreateCreative(
                 "hero", "Best product", "https://img.example/ad.png", skuId, 300, 250));
@@ -86,10 +105,15 @@ class AdServingIntegrationTest {
     }
 
     private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId) {
+        return bidRequest(sellerId, requestId, null);
+    }
+
+    private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId, String userId) {
         return new AdRequest.OpenRtbBid(sellerId + ":" + requestId,
                 List.of(new AdRequest.OpenRtbBid.Imp("imp-1",
                         new AdRequest.OpenRtbBid.Banner(300, 250), new BigDecimal("1"), "KRW")),
-                new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), 50, List.of("KRW"));
+                new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), 50, List.of("KRW"),
+                userId == null ? null : new AdRequest.OpenRtbBid.User(userId));
     }
 
     @Test
@@ -151,6 +175,38 @@ class AdServingIntegrationTest {
     }
 
     @Test
+    void evenPacingLimitsEarlyDayBudget() {
+        Fixture fixture = createCampaign(16);
+        UUID campaignId = fixture.campaignId();
+        LocalDate date = LocalDate.ofInstant(Instant.now(), ZoneOffset.UTC);
+        budgets.ensureBuckets(campaignId, date, 8, 16);
+        Instant dayStart = date.atStartOfDay(ZoneOffset.UTC).toInstant();
+        long cost = 1_000_000L;
+        assertThat(budgets.reserve(campaignId, date, 0, cost, AdPacing.EVEN, dayStart.plus(Duration.ofHours(6))))
+                .isFalse();
+        assertThat(budgets.reserve(campaignId, date, 0, cost, AdPacing.EVEN, dayStart.plus(Duration.ofHours(12))))
+                .isTrue();
+        assertThat(budgets.reserve(campaignId, date, 0, cost, AdPacing.EVEN, dayStart.plus(Duration.ofHours(12))))
+                .isFalse();
+        assertThat(budgets.reserve(campaignId, date, 0, cost, AdPacing.ASAP, dayStart)).isTrue();
+    }
+
+    @Test
+    void distributedFrequencyCapSharedByInstancesAndReleasedOnLost() {
+        Fixture fixture = createCampaign(10, "ASAP", 1, 3600);
+        UUID sellerId = fixture.sellerId();
+        AdResponse.OpenRtbBid first = serving.bid(bidRequest(sellerId, "cap-1", "buyer-a"));
+        assertThat(first).isNotNull();
+        assertThat(serving.bid(bidRequest(sellerId, "cap-2", "buyer-a"))).isNull();
+        AdResponse.OpenRtbBid otherBuyer = serving.bid(bidRequest(sellerId, "cap-3", "buyer-b"));
+        assertThat(otherBuyer).isNotNull();
+        String bidId = first.seatbid().getFirst().bid().getFirst().id();
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "LOST"))));
+        assertThat(serving.bid(bidRequest(sellerId, "cap-4", "buyer-a"))).isNotNull();
+    }
+
+    @Test
     void creativeRequiresOrderableCatalogSku() {
         UUID sellerId = sellers.createSeller().sellerId();
         Instant startsAt = Instant.now().minus(Duration.ofMinutes(1));
@@ -183,9 +239,19 @@ class AdServingIntegrationTest {
         AdResponse.EventResult conversion = serving.collectEvent(new AdRequest.Event(
                 "conv-1", "CONVERSION", bidId, clickAt.plusMillis(2), orderId.toString()));
         assertThat(conversion.type()).isEqualTo("CONVERSION");
+        AdResponse.EventResult replay = serving.collectEvent(new AdRequest.Event(
+                "conv-1", "CONVERSION", bidId, clickAt.plusMillis(2), orderId.toString()));
+        assertThat(replay.duplicate()).isTrue();
         assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
                 "conv-2", "CONVERSION", bidId, clickAt.plusMillis(3), orderId.toString())))
                 .isInstanceOf(AdException.class);
+        assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
+                "conv-1", "CONVERSION", bidId, clickAt.plusMillis(2), paidOrder(fixture).toString())))
+                .isInstanceOf(AdException.class);
+        AdResponse.Stats stats = campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst();
+        assertThat(stats.conversions()).isEqualTo(1);
+        assertThat(stats.conversionValueMicros()).isEqualTo(10_000_000_000L);
+        assertThat(stats.roas()).isEqualByComparingTo(new BigDecimal("10000"));
     }
 
     private UUID paidOrder(Fixture fixture) {

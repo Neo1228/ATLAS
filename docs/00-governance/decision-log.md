@@ -276,6 +276,7 @@
 | D-264 | ✓ 확정 | OpenRTB 광고 입찰·집행 모듈 `atlas-ad` 도입: 모듈 경계, KRW micro-won 예산 조건부 UPDATE, 노출 멱등 과금, OpenRTB 부분집합, 초기 동기 DB | [ADR-0171](../02-decisions/adr/ADR-0171-ad-openrtb-bidding-and-budget-ledger.md), [#1283](https://github.com/Neo1228/ATLAS/issues/1283) |
 | D-265 | ✓ 확정 | 광고 일일 예산 버킷을 캠페인, 날짜, 샤드로 분산(기본 8)해 hot row 경합 완화. 예약 행이 샤드 소유, 합계 한도 유지, 지연 버킷 생성 | [ADR-0172](../02-decisions/adr/ADR-0172-ad-budget-bucket-sharding.md), [EXP-195](../03-experiments/EXP-195-ad-budget-hot-row-sharding.md), [#1285](https://github.com/Neo1228/ATLAS/issues/1285) |
 | D-266 | ✓ 확정 | 광고 소재를 실제 판매 가능 SKU, 상품에 연결하고 전환을 PAID 주문, 최근 클릭, 상품 일치로 검증. `(request_id, imp_id)` 유일성으로 분산 중복 입찰 멱등 처리 | [ADR-0173](../02-decisions/adr/ADR-0173-ad-retail-media-order-attribution.md), [EXP-196](../03-experiments/EXP-196-ad-retail-media-attribution.md), [#1287](https://github.com/Neo1228/ATLAS/issues/1287) |
+| D-267 | ✓ 확정 | 광고 EVEN pacing, Redis sliding window 빈도 제한, 전환 가치와 ROAS 귀속을 추가 | [ADR-0174](../02-decisions/adr/ADR-0174-ad-pacing-frequency-cap-value.md), [EXP-197](../03-experiments/EXP-197-ad-pacing-frequency-cap-load.md), [#1289](https://github.com/Neo1228/ATLAS/issues/1289) |
 
 <!-- markdownlint-disable MD033 -->
 
@@ -463,6 +464,7 @@
 | [ADR-0171 — OpenRTB 광고 입찰과 예산 원장](../02-decisions/adr/ADR-0171-ad-openrtb-bidding-and-budget-ledger.md) | `atlas-ad` 모듈, OpenRTB 부분집합, 조건부 UPDATE 예산, 멱등 이벤트, 만료 회수 | D-264 |
 | [ADR-0172 — 광고 예산 버킷 hot row 경합과 샤딩](../02-decisions/adr/ADR-0172-ad-budget-bucket-sharding.md) | 예산 샤드 8개, 예약 샤드 기록, 합계 한도 유지, 1샤드 대비 8샤드 shed 3.25% -> 0.25% | D-265 |
 | [ADR-0173 — 광고 소재·전환을 실제 판매 상품과 PAID 주문에 연결](../02-decisions/adr/ADR-0173-ad-retail-media-order-attribution.md) | catalog SKU 검증, 실제 상품 랜딩, PAID 주문, 클릭, 상품 일치 전환 귀속, 다중 인스턴스 중복 입찰 멱등성 | D-266 |
+| [ADR-0174 — 광고 pacing, 분산 빈도 제한, 전환 가치 귀속](../02-decisions/adr/ADR-0174-ad-pacing-frequency-cap-value.md) | EVEN pacing, Redis sliding window frequency cap, PAID 항목 금액 기반 전환 가치·ROAS | D-267 |
 | [ADR-0044 — 실제 구매 여정 기반 부하 시나리오](../02-decisions/adr/ADR-0044-journey-based-load-scenarios.md) | 실제 구매 여정 기반 부하 시나리오: 장바구니 추가 세션의 6%, 체크아웃 시도 장바구니 추가의 25%, 쓰기 직후 read-after-write 검증 | D-225 |
 | [ADR-0070 — Backend CI 병렬 shard와 문서 검사 제외](../02-decisions/adr/ADR-0070-parallel-backend-ci.md) | Backend CI를 `changes`, `verify`, `app-tests`(4 shard), `backend` 판정 4단계로 분할, `docs/`와 Markdown 전용 PR은 Java 검사 생략 | D-226 |
 | [ADR-0072 — 인프라 목록, 문서 근거, 저장소 반입 기준](../02-decisions/adr/ADR-0072-infrastructure-inventory-and-assumptions.md) | 인프라 목록 조사 결과 기록과 저장소 반입 기준: 일회성 하네스는 로컬 보관, 재현 절차는 문서에 기록 | D-227 |

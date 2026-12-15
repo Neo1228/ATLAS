@@ -2,6 +2,7 @@ package com.atlas.ad.repository;
 
 import com.atlas.ad.model.AdCampaignStatus;
 import com.atlas.ad.model.AdCreativeStatus;
+import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.persistence.projection.AdCampaign;
 import com.atlas.ad.persistence.projection.AdCreative;
 import java.sql.ResultSet;
@@ -24,19 +25,22 @@ public class AdCampaignRepository {
 
     public void insertCampaign(UUID campaignId, UUID sellerId, String name, long dailyBudgetWon,
             long bidCpmMicros, Instant startsAt, Instant endsAt, String siteIds, String widths, String heights,
-            Instant now) {
+            Instant now, AdPacing pacing, int frequencyCapLimit, int frequencyCapWindowSeconds) {
         jdbc.update("""
                 INSERT INTO ad_campaign(campaign_id, seller_id, name, status, daily_budget_won, bid_cpm_micros,
-                                        starts_at, ends_at, site_ids, widths, heights, created_at)
-                VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?)
+                                        starts_at, ends_at, site_ids, widths, heights, created_at,
+                                        pacing, frequency_cap_limit, frequency_cap_window_seconds)
+                VALUES (?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, campaignId, sellerId, name, dailyBudgetWon, bidCpmMicros,
-                Timestamp.from(startsAt), Timestamp.from(endsAt), siteIds, widths, heights, Timestamp.from(now));
+                Timestamp.from(startsAt), Timestamp.from(endsAt), siteIds, widths, heights, Timestamp.from(now),
+                pacing.name(), frequencyCapLimit, frequencyCapWindowSeconds);
     }
 
     public Optional<AdCampaign> findCampaign(UUID campaignId) {
         return jdbc.query("""
                 SELECT campaign_id, seller_id, name, status, daily_budget_won, bid_cpm_micros,
-                       starts_at, ends_at, site_ids, widths, heights, created_at
+                       starts_at, ends_at, site_ids, widths, heights, created_at,
+                       pacing, frequency_cap_limit, frequency_cap_window_seconds
                 FROM ad_campaign WHERE campaign_id = ?
                 """, AdCampaignRepository::mapCampaign, campaignId).stream().findFirst();
     }
@@ -44,7 +48,8 @@ public class AdCampaignRepository {
     public List<AdCampaign> listCampaigns(UUID sellerId) {
         return jdbc.query("""
                 SELECT campaign_id, seller_id, name, status, daily_budget_won, bid_cpm_micros,
-                       starts_at, ends_at, site_ids, widths, heights, created_at
+                       starts_at, ends_at, site_ids, widths, heights, created_at,
+                       pacing, frequency_cap_limit, frequency_cap_window_seconds
                 FROM ad_campaign WHERE seller_id = ? ORDER BY created_at DESC, campaign_id
                 """, AdCampaignRepository::mapCampaign, sellerId);
     }
@@ -97,7 +102,8 @@ public class AdCampaignRepository {
     public List<AdCampaign> findBiddableCampaigns(Instant now, String siteId, int width, int height) {
         return jdbc.query("""
                 SELECT campaign_id, seller_id, name, status, daily_budget_won, bid_cpm_micros,
-                       starts_at, ends_at, site_ids, widths, heights, created_at
+                       starts_at, ends_at, site_ids, widths, heights, created_at,
+                       pacing, frequency_cap_limit, frequency_cap_window_seconds
                 FROM ad_campaign
                 WHERE status = 'ACTIVE' AND starts_at <= ? AND ends_at > ?
                   AND (site_ids = '' OR position(',' || ? || ',' in ',' || site_ids || ',') > 0)
@@ -120,7 +126,8 @@ public class AdCampaignRepository {
                 row.getLong("bid_cpm_micros"), row.getTimestamp("starts_at").toInstant(),
                 row.getTimestamp("ends_at").toInstant(), row.getString("site_ids"),
                 row.getString("widths"), row.getString("heights"),
-                row.getTimestamp("created_at").toInstant());
+                row.getTimestamp("created_at").toInstant(), AdPacing.valueOf(row.getString("pacing")),
+                row.getInt("frequency_cap_limit"), row.getInt("frequency_cap_window_seconds"));
     }
 
     private static String uuidString(ResultSet row, String column) throws SQLException {
