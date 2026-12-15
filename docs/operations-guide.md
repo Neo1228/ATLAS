@@ -1345,7 +1345,8 @@ payload는 `schemaVersion`으로 버전을 관리
 
 - 처리 순서: `event_inbox` claim, 토큰 발급과 SMTP 전송, inbox 완료, offset commit. `(consumer, event_id)` 유일 제약으로 중복 제거
 - JVM 역할 분리: relay를 켠 JVM은 `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=false`로 DB 알림 worker를 꺼 같은 행을 둘이 가져가지 않게 함. consumer는 별도 JVM
-- 신호: `atlas.notification.relay.published`, `atlas.notification.relay.failures`, `atlas.notification.consumer.outcomes`, `atlas.notification.consumer.process`, `atlas.notification.consumer.end_to_end`
+- 신호: `atlas.notification.relay.published`, `atlas.notification.relay.failures`, `atlas.notification.consumer.outcomes`, `atlas.notification.consumer.process`, `atlas.notification.consumer.end_to_end`, `atlas.domain.audit.relay.lag_events`, `atlas.domain.audit.relay.oldest_lag_seconds`, `atlas.domain.audit.relay.stalled_seconds`, `atlas.event.inbox.claimed`, `atlas.event.inbox.done`, `atlas.event.inbox.expired_leases`, `atlas.event.inbox.oldest_claimed_age_seconds`, `atlas.event.inbox.oldest_done_age_seconds`
+- 경보·화면: `AtlasAuditRelayBacklogOld`(oldest lag 300초 초과 10분), `AtlasEventInboxExpiredLease`(만료 lease 1건 이상 5분), `atlas-incident-local` panel 13~16 ([ADR-0181](02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md))
 - 롤백: `ATLAS_NOTIFICATION_RELAY_ENABLED=false`, `ATLAS_NOTIFICATION_CONSUMER_ENABLED=false`, `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=true`로 재시작. 남은 outbox 행은 DB worker가 다시 가져가고 V42 표 2개는 유지
 - 한계: 중복 메일 방지는 inbox만으로 SMTP 읽기 timeout 뒤 재시도 창 차단 불가(DB outbox 경로와 같은 창, ADR-0169)
 

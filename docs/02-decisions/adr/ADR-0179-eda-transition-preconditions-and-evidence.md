@@ -2,7 +2,7 @@
 
 - 상태: 채택(조사 기록, EDA 메시징 전환 구현 0건)
 - 날짜: 2026-12-15
-- 관련: [#1299](https://github.com/Neo1228/ATLAS/issues/1299), [ADR-0103](ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md), [ADR-0141](ADR-0141-module-table-ownership.md), [ADR-0160](ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0163](ADR-0163-service-split-scoring-and-saga-pattern.md), [ADR-0177](ADR-0177-event-outbox-fencing-and-over-split-consolidation.md), [ADR-0178](ADR-0178-module-casing-and-config-cleanup.md)
+- 관련: [#1299](https://github.com/Neo1228/ATLAS/issues/1299), [ADR-0103](ADR-0103-eda-read-projection-deferred-event-contract-and-signals.md), [ADR-0141](ADR-0141-module-table-ownership.md), [ADR-0160](ADR-0160-capacity-model-and-saga-boundaries.md), [ADR-0163](ADR-0163-service-split-scoring-and-saga-pattern.md), [ADR-0177](ADR-0177-event-outbox-fencing-and-over-split-consolidation.md), [ADR-0178](ADR-0178-module-casing-and-config-cleanup.md), 후속 [ADR-0181](ADR-0181-event-boundary-backlog-inbox-observability.md)
 - 관련 결정: [D-272](../00-governance/decision-log.md)
 - 관련 실험: [EXP-200](../../03-experiments/EXP-200-eda-boundary-ownership-and-fairness-metric.md)
 - 관련 자료: [reference-register](../../00-governance/reference-register.md) REF-141~REF-146
