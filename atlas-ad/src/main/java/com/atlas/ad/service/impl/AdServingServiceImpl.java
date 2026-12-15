@@ -151,18 +151,26 @@ public class AdServingServiceImpl implements AdServingService {
                 lastReason = AdNoBidReason.INVALID_REQUEST;
                 continue;
             }
-            budgets.ensureBucket(campaignId, budgetDate, campaign.dailyBudgetWon());
-            if (!budgets.reserve(campaignId, budgetDate, impressionCost)) {
+            int shardCount = properties.budgetShards();
+            int startShard = Math.floorMod((requestId + ":" + imp.id()).hashCode(), shardCount);
+            int chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost);
+            if (chosenShard < 0 && !budgets.hasDayBuckets(campaignId, budgetDate)) {
+                // 날짜가 바뀐 첫 입찰이나 활성화 뒤 버킷이 없을 때만 만든다. 매 입찰 INSERT ON CONFLICT는
+                // 예산 샤드 분산 효과를 덮는 추가 쓰기 경합이 된다.
+                budgets.ensureBuckets(campaignId, budgetDate, shardCount, campaign.dailyBudgetWon());
+                chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost);
+            }
+            if (chosenShard < 0) {
                 lastReason = AdNoBidReason.BUDGET_EXHAUSTED;
                 continue;
             }
             UUID bidId = UUID.randomUUID();
             Instant expiresAt = now.plusMillis(properties.reservationTtlMillis());
             try {
-                bids.insertReservation(bidId, requestId, imp.id(), campaignId, budgetDate,
+                bids.insertReservation(bidId, requestId, imp.id(), campaignId, budgetDate, chosenShard,
                         impressionCost, expiresAt, now);
             } catch (RuntimeException exception) {
-                budgets.release(campaignId, budgetDate, impressionCost);
+                budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
                 throw exception;
             }
             BigDecimal price = BigDecimal.valueOf(campaign.bidCpmMicros(), 6).setScale(6, RoundingMode.UNNECESSARY);
@@ -179,6 +187,17 @@ public class AdServingServiceImpl implements AdServingService {
         return campaigns.findActiveCreatives(campaignId).stream()
                 .filter(creative -> creative.width() == width && creative.height() == height)
                 .findFirst().orElse(null);
+    }
+
+    private int reserveAcrossShards(UUID campaignId, LocalDate budgetDate, int startShard, int shardCount,
+            long impressionCost) {
+        for (int offset = 0; offset < shardCount; offset++) {
+            int shard = (startShard + offset) % shardCount;
+            if (budgets.reserve(campaignId, budgetDate, shard, impressionCost)) {
+                return shard;
+            }
+        }
+        return -1;
     }
 
     @Override
@@ -206,7 +225,8 @@ public class AdServingServiceImpl implements AdServingService {
                 if (current == AdReservationStatus.RESERVED) {
                     bids.transitionReservation(bidId, AdReservationStatus.RESERVED, AdReservationStatus.RELEASED);
                     budgets.release(UUID.fromString(reservation.campaignId()),
-                            LocalDate.parse(reservation.budgetDate()), reservation.amountMicros());
+                            LocalDate.parse(reservation.budgetDate()), reservation.shardNo(),
+                            reservation.amountMicros());
                     current = AdReservationStatus.RELEASED;
                 } else if (current != AdReservationStatus.RELEASED) {
                     throw new AdException(AdException.Code.INVALID_REQUEST,
@@ -274,7 +294,7 @@ public class AdServingServiceImpl implements AdServingService {
         LocalDate budgetDate = LocalDate.parse(reservation.budgetDate());
         if (!reservation.expiresAt().isAfter(receivedAt)) {
             bids.transitionReservation(bidId, AdReservationStatus.WON, AdReservationStatus.EXPIRED);
-            budgets.release(campaignId, budgetDate, reservation.amountMicros());
+            budgets.release(campaignId, budgetDate, reservation.shardNo(), reservation.amountMicros());
             eventMetric(AdEventType.IMPRESSION, "expired");
             return new AdResponse.EventResult(request.eventId(), AdEventType.IMPRESSION.name(), false, false, 0);
         }
@@ -286,7 +306,7 @@ public class AdServingServiceImpl implements AdServingService {
             throw new AdException(AdException.Code.EVENT_CONFLICT, "Event id conflict");
         }
         if (!bids.transitionReservation(bidId, AdReservationStatus.WON, AdReservationStatus.CHARGED)
-                || !budgets.charge(campaignId, budgetDate, reservation.amountMicros())) {
+                || !budgets.charge(campaignId, budgetDate, reservation.shardNo(), reservation.amountMicros())) {
             throw new IllegalStateException("Impression charge transition failed for bid " + bidId);
         }
         ledger.insertLedgerEntry(UUID.randomUUID(), bidId, request.eventId(), AdLedgerEntryType.CHARGE,
@@ -318,7 +338,8 @@ public class AdServingServiceImpl implements AdServingService {
             Optional<AdBidReservation> claimed = bids.expireReservation(UUID.fromString(reservation.bidId()), now);
             if (claimed.isPresent()) {
                 budgets.release(UUID.fromString(reservation.campaignId()),
-                        LocalDate.parse(reservation.budgetDate()), reservation.amountMicros());
+                        LocalDate.parse(reservation.budgetDate()), reservation.shardNo(),
+                        reservation.amountMicros());
                 expired++;
             }
         }

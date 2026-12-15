@@ -172,6 +172,9 @@ class AdServingIntegrationTest {
         pool.shutdownNow();
         // 예약 단위가 1원이고 예산이 10원이므로 성공한 입찰은 정확히 10건이다.
         assertThat(wonBids).isEqualTo(10);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM ad_budget_bucket WHERE campaign_id = ?", Integer.class, campaignId))
+                .isEqualTo(8);
         Long reserved = jdbc.queryForObject(
                 "SELECT sum(reserved_micros) FROM ad_budget_bucket WHERE campaign_id = ?", Long.class,
                 campaignId);

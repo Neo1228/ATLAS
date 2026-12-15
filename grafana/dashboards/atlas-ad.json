@@ -219,6 +219,56 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "광고 입찰 진입 load shedding 거절",
+      "description": "priority normal 요청 중 load shedding으로 거절된 초당 건수(이 부하 실험에서는 광고 입찰만 요청).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "atlas-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          },
+          "expr": "sum(rate(atlas_http_load_shedding_requests_total{priority=\"normal\",result=\"shed\"}[30s]))",
+          "legendFormat": "shed/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     }
   ]
 }
