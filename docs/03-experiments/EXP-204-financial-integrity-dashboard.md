@@ -1,13 +1,13 @@
-# EXP-204 금융 무결성 대시보드와 도메인 사례집 근거
+# EXP-204 금융 무결성 대시보드 검증
 
 - 상태: 검증 완료
 - 날짜: 2026-12-16
-- 관련: [도메인 난제와 ATLAS 해법](../01-requirements/domain-hard-problems.md), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md), [ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md)
+- 관련: [결제·정산·광고 정합성 설계 검토](../02-decisions/transaction-integrity-design.md), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md), [ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md)
 
 ## 목적
 
 - 원장 의미 불변식 점검과 음수 seller payable 위험 gauge가 실제 Grafana 패널에서 값으로 보이는지 확인한다.
-- 사례집의 주장을 추상 설명이 아니라 실행한 시나리오의 수치와 GUI 캡처로 뒷받침한다.
+- 설계 검토 문서의 서술을 추상 설명이 아니라 실행한 시나리오의 수치와 GUI 캡처로 뒷받침한다.
 
 ## 환경과 조건
 

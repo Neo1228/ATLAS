@@ -1,7 +1,10 @@
-# 도메인 난제와 ATLAS 해법
+# 결제·정산·광고 정합성 설계 검토
 
-> [!NOTE]
-> 이 문서는 결제·정산·재고·광고 도메인에서 기업이 실제로 겪는 어려운 문제를 공식 문서와 코드·시험·실험 근거로 대조한 기록이다. 외부 사례의 규모와 구조를 그대로 적용하지 않았으며, ATLAS가 아직 해결하지 못한 경계도 함께 적는다.
+- 상태: 설계 검토, 공식 문서·구현·시험 근거 대조
+- 날짜: 2026-12-16
+- 관련: [reference-register](../00-governance/reference-register.md), [EXP-204](../03-experiments/EXP-204-financial-integrity-dashboard.md)
+
+결제·정산·광고에서 발생하는 정합성 문제를 공식 문서와 ATLAS 구현으로 대조한 기록. 외부 사례의 규모와 구조는 ATLAS에 그대로 적용하지 않았고, 아직 해결하지 못한 경계도 함께 적는다.
 
 ## 1. 실제 돈의 불변식: append-only 원장과 coherence 점검
 
@@ -20,13 +23,13 @@
 
 | 문제 | ATLAS 구현 | 확인 근거 |
 |---|---|---|
-| 전표 추가만 허용 | `settlement_journal`·`settlement_entry`에 append-only 트리거, 차변·대변 합계 deferred 제약, 소유자 XOR 제약 | [ADR-0011](../02-decisions/adr/ADR-0011-gross-capture-settlement-ledger.md), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md) |
+| 전표 추가만 허용 | `settlement_journal`·`settlement_entry`에 append-only 트리거, 차변·대변 합계 deferred 제약, 소유자 XOR 제약 | [ADR-0011](adr/ADR-0011-gross-capture-settlement-ledger.md), [ADR-0100](adr/ADR-0100-settlement-ledger-guards.md) |
 | 장부와 업무 의미 일치 | 읽기 전용 `ledger-audit.sql`의 18개 점검(분개 불일치, capture/refund split, refund reservation, checkout allocation, payout 분개, checkpoint drift 등) | `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`, `SettlementLedgerAuditService` |
-| 판매자 잔액의 깊이 제한 | `settlement_seller_balance_checkpoint`와 cursor로 마감 행 뒤의 꼬리만 합산. 시도 사이 마감이 움직이면 다시 읽는다 | [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), `SettlementPayoutRepository.negativePayableExposure` |
-| 외부 provider와 대조 | PayPal report와 내부 원장을 대조하고, 차이는 `reconciliation_finding`으로 남겨 운영자가 원인·조치를 기록 | [ADR-0033](../02-decisions/adr/ADR-0033-paypal-balance-report-reconciliation-history.md), [ADR-0119](../02-decisions/adr/ADR-0119-provider-truth-reconciliation-and-pull.md), [ADR-0135](../02-decisions/adr/ADR-0135-reconciliation-finding-operator-review.md) |
-| 증거 보관 | 원장 지속성·잠금·환불 불변식 실험과 GUI 대시보드 | [EXP-111](../03-experiments/EXP-111-ledger-integrity-durability.md), [EXP-179](../03-experiments/EXP-179-refund-money-invariants.md), [EXP-204](../03-experiments/EXP-204-domain-integrity-dashboard.md) |
+| 판매자 잔액의 깊이 제한 | `settlement_seller_balance_checkpoint`와 cursor로 마감 행 뒤의 꼬리만 합산. 시도 사이 마감이 움직이면 다시 읽는다 | [ADR-0104](adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), `SettlementPayoutRepository.negativePayableExposure` |
+| 외부 provider와 대조 | PayPal report와 내부 원장을 대조하고, 차이는 `reconciliation_finding`으로 남겨 운영자가 원인·조치를 기록 | [ADR-0033](adr/ADR-0033-paypal-balance-report-reconciliation-history.md), [ADR-0119](adr/ADR-0119-provider-truth-reconciliation-and-pull.md), [ADR-0135](adr/ADR-0135-reconciliation-finding-operator-review.md) |
+| 증거 보관 | 원장 지속성·잠금·환불 불변식 실험과 GUI 대시보드 | [EXP-111](../03-experiments/EXP-111-ledger-integrity-durability.md), [EXP-179](../03-experiments/EXP-179-refund-money-invariants.md), [EXP-204](../03-experiments/EXP-204-financial-integrity-dashboard.md) |
 
-**희소한 부분**은 전표의 DB 제약·append-only 가드·업무 의미 점검·운영자 조사 기록을 한 PostgreSQL 안에서 연결한 점이다. 외부 ledger 서비스 없이도 commit 시점의 대차 불변식을 보장하고, 별도 점검이 "합은 맞지만 의미가 틀린" 분개를 탐지한다.
+**ATLAS 구현 특징**은 전표의 DB 제약·append-only 가드·업무 의미 점검·운영자 조사 기록을 한 PostgreSQL 안에서 연결한 점이다. 외부 ledger 서비스 없이도 commit 시점의 대차 불변식을 보장하고, 별도 점검이 "합은 맞지만 의미가 틀린" 분개를 탐지한다.
 
 **남은 한계**는 자동 수정이 없다는 점이다. 대조 차이는 운영자가 원인을 확인해 조치하며, 대량 원장의 주기 점검 비용은 운영 크기에서 다시 측정해야 한다.
 
@@ -45,13 +48,13 @@ Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 �
 
 | 문제 | ATLAS 구현 | 확인 근거 |
 |---|---|---|
-| 환불·분쟁이 지급 가능 금액을 줄임 | capture 전표와 refund 전표를 분리하고 `SELLER_PAYABLE`의 부호 있는 합으로 잔액을 계산 | [ADR-0011](../02-decisions/adr/ADR-0011-gross-capture-settlement-ledger.md), [ADR-0111](../02-decisions/adr/ADR-0111-provider-originated-refunds-and-disputes.md) |
-| 지급 전에 예약·보류 반영 | payout 요청은 pending payout·refund reservation·hold·분쟁 금액을 차감하고, 음수면 지급을 거절한다 | [ADR-0052](../02-decisions/adr/ADR-0052-settlement-fee-reserve-payout.md), [ADR-0115](../02-decisions/adr/ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md), [ADR-0116](../02-decisions/adr/ADR-0116-chargeback-credit-back-refund-race-and-dispute-hold-read-cost.md) |
-| 판매자 판매 중지·보류 | 정지·폐쇄 판매자의 판매를 막고 지급을 보류 | [ADR-0112](../02-decisions/adr/ADR-0112-seller-suspension-stops-sales-and-holds-payouts.md) |
-| 음수 잔액 관측 | 판매자·계정 라벨 없이 음수 잔액 판매자 수와 금액 합계를 gauge로 제공 | `PayoutRiskMetrics`, [EXP-204](../03-experiments/EXP-204-domain-integrity-dashboard.md) |
-| 운영자 통제 | payout 승인·보류·재시도·조사 결정에 사람 신원과 maker-checker 절차를 둔다 | [ADR-0078](../02-decisions/adr/ADR-0078-payout-operator-controls-production-gate.md), [ADR-0092](../02-decisions/adr/ADR-0092-payout-operator-person-identity-and-maker-checker.md) |
+| 환불·분쟁이 지급 가능 금액을 줄임 | capture 전표와 refund 전표를 분리하고 `SELLER_PAYABLE`의 부호 있는 합으로 잔액을 계산 | [ADR-0011](adr/ADR-0011-gross-capture-settlement-ledger.md), [ADR-0111](adr/ADR-0111-provider-originated-refunds-and-disputes.md) |
+| 지급 전에 예약·보류 반영 | payout 요청은 pending payout·refund reservation·hold·분쟁 금액을 차감하고, 음수면 지급을 거절한다 | [ADR-0052](adr/ADR-0052-settlement-fee-reserve-payout.md), [ADR-0115](adr/ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md), [ADR-0116](adr/ADR-0116-chargeback-credit-back-refund-race-and-dispute-hold-read-cost.md) |
+| 판매자 판매 중지·보류 | 정지·폐쇄 판매자의 판매를 막고 지급을 보류 | [ADR-0112](adr/ADR-0112-seller-suspension-stops-sales-and-holds-payouts.md) |
+| 음수 잔액 관측 | 판매자·계정 라벨 없이 음수 잔액 판매자 수와 금액 합계를 gauge로 제공 | `PayoutRiskMetrics`, [EXP-204](../03-experiments/EXP-204-financial-integrity-dashboard.md) |
+| 운영자 통제 | payout 승인·보류·재시도·조사 결정에 사람 신원과 maker-checker 절차를 둔다 | [ADR-0078](adr/ADR-0078-payout-operator-controls-production-gate.md), [ADR-0092](adr/ADR-0092-payout-operator-person-identity-and-maker-checker.md) |
 
-**희소한 부분**은 음수 잔액을 단순 오류로 숨기지 않고, 지급 가능 금액 계산·보류 사유·운영자 결정·감사 기록으로 분리한 점이다. 판매자별 잔액을 전체 이력 없이 계산하기 위해 checkpoint와 꼬리 재읽기로 깊이를 제한한다.[ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)
+**ATLAS 구현 특징**은 음수 잔액을 단순 오류로 숨기지 않고, 지급 가능 금액 계산·보류 사유·운영자 결정·감사 기록으로 분리한 점이다. 판매자별 잔액을 전체 이력 없이 계산하기 위해 checkpoint와 꼬리 재읽기로 깊이를 제한한다.[ADR-0104](adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)
 
 **남은 한계**는 외부 은행 계좌 자동 출금이나 플랫폼 대출·충당금 제도가 없다는 점이다. 현재 음수 잔액은 이후 수입과 상계하고 필요한 동안 지급을 막는 방식이다. 규제 지역의 고객 자금 분리·신탁 계좌는 ATLAS 범위 밖이며, 실제 서비스 전에 별도 법무·정산 요건이 필요하다.
 
@@ -65,15 +68,15 @@ Monzo는 payment lifecycle에서 잘못된 상태를 잡는 coherence check를 �
 
 | 문제 | ATLAS 구현 | 확인 근거 |
 |---|---|---|
-| provider 호출과 DB 상태 분리 | provider phase claim, 요청 idempotency key, 결과 미확정 상태를 별도로 기록하고 DB transaction 밖에서 호출 | [ADR-0029](../02-decisions/adr/ADR-0029-order-payment-recovery-contract.md), [ADR-0038](../02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md) |
-| 재시도 폭주 제한 | full jitter 전략과 retry budget, 다중 인스턴스 claim fencing | [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md) |
-| provider 사실 우선 대조 | PayPal webhook·조회·report로 실제 결과를 확인하고 내부 상태와 대조, 차이는 reconciliation finding으로 기록 | [ADR-0033](../02-decisions/adr/ADR-0033-paypal-balance-report-reconciliation-history.md), [ADR-0119](../02-decisions/adr/ADR-0119-provider-truth-reconciliation-and-pull.md) |
+| provider 호출과 DB 상태 분리 | provider phase claim, 요청 idempotency key, 결과 미확정 상태를 별도로 기록하고 DB transaction 밖에서 호출 | [ADR-0029](adr/ADR-0029-order-payment-recovery-contract.md), [ADR-0038](adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0120](adr/ADR-0120-provider-phase-claims-across-instances.md) |
+| 재시도 폭주 제한 | full jitter 전략과 retry budget, 다중 인스턴스 claim fencing | [ADR-0106](adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md) |
+| provider 사실 우선 대조 | PayPal webhook·조회·report로 실제 결과를 확인하고 내부 상태와 대조, 차이는 reconciliation finding으로 기록 | [ADR-0033](adr/ADR-0033-paypal-balance-report-reconciliation-history.md), [ADR-0119](adr/ADR-0119-provider-truth-reconciliation-and-pull.md) |
 | crash 지점 검증 | saga-crash-point 열거 실험과 결제 실패·복구 통합 시험 | [EXP-186](../03-experiments/EXP-186-saga-crash-point-enumeration.md), [EXP-128](../03-experiments/EXP-128-paypal-transaction-and-webhook-pull-reconciliation.md) |
-| claim 거절 보상 | 재고 복원 없이 결제·정산 환불만 준비하고, 실패한 보상 환불은 운영자가 새 idempotency key로 재시도 | [ADR-0149](../02-decisions/adr/ADR-0149-refund-claim-provider-ledger.md), `OrderRefundService` |
+| claim 거절 보상 | 재고 복원 없이 결제·정산 환불만 준비하고, 실패한 보상 환불은 운영자가 새 idempotency key로 재시도 | [ADR-0149](adr/ADR-0149-refund-claim-provider-ledger.md), `OrderRefundService` |
 
-**희소한 부분**은 "timeout = 실패"로 처리하지 않고, provider 결과 미확정과 내부 복구 대기 상태를 상태 기계로 분리한 점이다. crash 지점을 열거해 각 지점의 복구 결과를 시험으로 확인한 기록도 함께 남긴다.[EXP-186](../03-experiments/EXP-186-saga-crash-point-enumeration.md)
+**ATLAS 구현 특징**은 "timeout = 실패"로 처리하지 않고, provider 결과 미확정과 내부 복구 대기 상태를 상태 기계로 분리한 점이다. crash 지점을 열거해 각 지점의 복구 결과를 시험으로 확인한 기록도 함께 남긴다.[EXP-186](../03-experiments/EXP-186-saga-crash-point-enumeration.md)
 
-**남은 한계**는 PayPal Sandbox와 실제 Live 계정의 동작 차이다. Live gate와 provider 보고서의 식별자 교차 증명은 별도 운영 확인이 필요하다.[ADR-0095](../02-decisions/adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)
+**남은 한계**는 PayPal Sandbox와 실제 Live 계정의 동작 차이다. Live gate와 provider 보고서의 식별자 교차 증명은 별도 운영 확인이 필요하다.[ADR-0095](adr/ADR-0095-balance-report-id-crosswalk-evidence-and-live-gate.md)
 
 ## 4. 광고 전환의 사후 보정(restatement/retraction)
 
@@ -81,9 +84,9 @@ Monzo는 payment lifecycle에서 잘못된 상태를 잡는 coherence check를 �
 
 - **Google Ads conversion adjustments**: 전환 값이나 발생 시각을 바로잡는 restatement와 이미 기록한 전환을 제거하는 retraction을 별도 adjustment로 보낸다. 원래 전환을 수정하지 않고 보정 이력을 쌓는 API 모델이다.[^google-adjustments]
 
-### ATLAS 현재 해법과 다음 난제
+### 현재 구현과 남은 경계
 
-ATLAS는 클릭 attribution token을 장바구니·주문 항목에 전파하고, `PAID` 주문 항목과 클릭 기록을 서버에서 멱등 대조해 전환을 기록한다.[ADR-0173](../02-decisions/adr/ADR-0173-ad-retail-media-order-attribution.md), [ADR-0175](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [EXP-198](../03-experiments/EXP-198-ad-click-token-reconciliation.md)
+ATLAS는 클릭 attribution token을 장바구니·주문 항목에 전파하고, `PAID` 주문 항목과 클릭 기록을 서버에서 멱등 대조해 전환을 기록한다.[ADR-0173](adr/ADR-0173-ad-retail-media-order-attribution.md), [ADR-0175](adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [EXP-198](../03-experiments/EXP-198-ad-click-token-reconciliation.md)
 
 아직 해결하지 않은 경계는 **결제 후 환불·분쟁·부분 취소**가 전환 가치를 바꾸는 경우다. 현재 전환은 `PAID` 시점 기준으로 잠기므로, 환불이 발생해도 원 전환을 소급 수정하지 않는다.
 
@@ -96,7 +99,7 @@ ATLAS는 클릭 attribution token을 장바구니·주문 항목에 전파하고
 
 이 항목은 구현 전 설계이며, 후속 이슈 [#1308](https://github.com/Neo1228/ATLAS/issues/1308)에서 시나리오와 처리량 한도를 먼저 정한다.
 
-## 5. 외부 사례를 그대로 복사하지 않은 지점
+## 5. 외부 사례와 ATLAS 구현의 차이
 
 - ATLAS는 단일 PostgreSQL과 modular monolith를 유지한다. Stripe Ledger 같은 별도 ledger 서비스나 외부 ledger API를 운영하지 않는다.
 - 대차 불변식은 DB 제약으로 강제하지만, 의미 불변식은 읽기 전용 점검으로 분리한다. 점검 실패가 자동으로 원장을 고치지 않는다.
