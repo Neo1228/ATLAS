@@ -115,6 +115,13 @@
 | REF-151 | PostgreSQL, CREATE DATABASE / doc | https://www.postgresql.org/docs/current/sql-createdatabase.html | 2026-12-15 | `TEMPLATE`로 database 복제, 복제 중 template DB 다른 세션 연결 불가 | ✓ 공식 문서; ATLAS template 복제 실험은 EXP-203 |
 | REF-152 | Spring Framework, Context Caching / doc | https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/caching.html | 2026-12-15 | 컨텍스트 캐시 키에 dynamic property source 포함, fork 시 static cache 초기화 | ✓ 공식 문서; ATLAS context 재사용은 실험 결과 한정 |
 | REF-153 | Testcontainers, Manual container lifecycle control / doc | https://java.testcontainers.org/test_framework_integration/manual_lifecycle_control/ | 2026-12-15 | 여러 클래스 공유 singleton container는 extension 미지원, static 초기화 패턴 사용 | ✓ 공식 문서; ATLAS SharedPostgresContainer 구현 근거 |
+| REF-154 | Stripe, Ledger: Stripe’s system for tracking and validating money movement / blog | https://stripe.com/blog/ledger-stripe-system-for-tracking-and-validating-money-movement | 2026-12-16 | 불변 event, double-entry bookkeeping, 잔액·외부 보고 대조 | ✓ 공식 블로그; Stripe 인프라·규모의 ATLAS 이식 0 |
+| REF-155 | Monzo, Processing payments safely at scale / blog | https://monzo.com/blog/2022/02/08/processing-payments-safely-at-scale | 2026-12-16 | payment lifecycle coherence check, reconciliation, monitoring·alerting 병행 | ✓ 공식 블로그; Monzo silo·infra의 ATLAS 이식 0 |
+| REF-157 | Stripe, Risk and liability management with Connect / docs | https://docs.stripe.com/connect/risk-management | 2026-12-16 | refund·chargeback negative balance, 책임 분리, 자동 출금·platform reserve 상계 | ✓ 공식 문서; Stripe Connect 정책의 ATLAS 이식 0 |
+| REF-158 | Stripe, Balances / docs | https://docs.stripe.com/connect/account-balances | 2026-12-16 | available·pending 잔액 구분과 지급·환불 반영 시점 | ✓ 공식 문서; ATLAS payout 계산은 자체 구현 |
+| REF-159 | Stripe, Refunds / docs | https://docs.stripe.com/refunds | 2026-12-16 | 환불 수수료·부분 환불·플랫폼/판매자 부담 | ✓ 공식 문서; Stripe 수수료 정책의 ATLAS 이식 0 |
+| REF-160 | Stripe, Funds segregation for separate charges and transfers / docs | https://docs.stripe.com/connect/funds-segregation | 2026-12-16 | separate charges and transfers 지정 자금 추적·할당 | ✓ 공식 문서; ATLAS는 규제 자금 분리 범위 밖 |
+| REF-161 | Google Ads API, Conversion adjustments / docs | https://developers.google.com/google-ads/api/docs/conversions/upload-adjustments | 2026-12-16 | 기존 전환을 수정하지 않는 restatement·retraction adjustment | ✓ 공식 문서; ATLAS 광고 전환 보정은 설계 후보 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록
@@ -174,3 +181,4 @@
 - [ADR-0180](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md): REF-147/148 transaction 경계와 Hikari pool 대기
 - [ADR-0181](../02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md): REF-149/150 alerting rule과 gauge 동작
 - [ADR-0182](../02-decisions/adr/ADR-0182-shared-test-postgres-container.md): REF-151~153 template database, test context cache, singleton container
+- [도메인 난제와 ATLAS 해법](../01-requirements/domain-hard-problems.md): REF-154, REF-155, REF-157~161 결제·정산·광고 전환 외부 사례 대조

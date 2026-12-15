@@ -103,6 +103,7 @@ PostgreSQL integration test는 Docker 접근이 필요하다. Colima에서는 �
 | 확인할 내용 | 정본 |
 |---|---|
 | 기능 요구사항, 불변조건, 미결정 정책 | [요구사항 인덱스](docs/01-requirements/requirements-index.md) |
+| 도메인 난제와 외부 사례 대조 | [도메인 난제와 ATLAS 해법](docs/01-requirements/domain-hard-problems.md) |
 | 트래픽 프로필과 용량 산식 | [용량 프로필](docs/01-requirements/capacity-profiles.md), [ADR-0160](docs/02-decisions/adr/ADR-0160-capacity-model-and-saga-boundaries.md) |
 | 승인된 결정과 현재 상태 | [결정 로그](docs/00-governance/decision-log.md) |
 | 설계 결정과 근거 | [설계 결정 기록(ADR)](docs/02-decisions/adr/) |
