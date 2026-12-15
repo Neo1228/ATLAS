@@ -38,7 +38,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
         "atlas.scheduling.enabled=false"
 })
 @AutoConfigureMockMvc
-class AdBiddingIntegrationTest {
+class AdServingIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
             .withDatabaseName("atlas")
@@ -63,7 +63,7 @@ class AdBiddingIntegrationTest {
         AdResponse.Campaign campaign = campaigns.createCampaign(sellerId, new AdRequest.CreateCampaign(
                 "sponsored", dailyBudgetWon, "1000", startsAt, startsAt.plus(Duration.ofDays(30)),
                 List.of(sellerId.toString()), List.of(300), List.of(250)));
-        campaigns.addCreative(sellerId, UUID.fromString(campaign.campaignId()), new AdRequest.CreateCreative(
+        campaigns.createCreative(sellerId, UUID.fromString(campaign.campaignId()), new AdRequest.CreateCreative(
                 "hero", "Best product", "https://img.example/ad.png", "SKU-1", 300, 250));
         campaigns.activateCampaign(sellerId, UUID.fromString(campaign.campaignId()));
         return UUID.fromString(campaign.campaignId());
@@ -122,7 +122,7 @@ class AdBiddingIntegrationTest {
         assertThat(reconciliation.reservedMicros()).isEqualTo(1_000_000L);
 
         serving.collectEvent(new AdRequest.Event("evt-click", "CLICK", bid1, Instant.now()));
-        List<AdResponse.Stats> stats = campaigns.stats(sellerId, campaignId, null, null);
+        List<AdResponse.Stats> stats = campaigns.listStats(sellerId, campaignId, null, null);
         assertThat(stats).singleElement().satisfies(row -> {
             assertThat(row.impressions()).isEqualTo(1);
             assertThat(row.clicks()).isEqualTo(1);

@@ -11,7 +11,8 @@ import com.atlas.ad.persistence.projection.AdStats;
 import com.atlas.ad.repository.AdBidRepository;
 import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.repository.AdCampaignRepository;
-import com.atlas.ad.repository.AdEventRepository;
+import com.atlas.ad.repository.AdLedgerRepository;
+import com.atlas.ad.repository.AdStatsRepository;
 import com.atlas.ad.service.AdCampaignService;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -29,15 +30,17 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     private final AdCampaignRepository campaigns;
     private final AdBudgetRepository budgets;
     private final AdBidRepository bids;
-    private final AdEventRepository events;
+    private final AdLedgerRepository ledger;
+    private final AdStatsRepository stats;
     private final Clock clock;
 
     public AdCampaignServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
-            AdBidRepository bids, AdEventRepository events, Clock clock) {
+            AdBidRepository bids, AdLedgerRepository ledger, AdStatsRepository stats, Clock clock) {
         this.campaigns = campaigns;
         this.budgets = budgets;
         this.bids = bids;
-        this.events = events;
+        this.ledger = ledger;
+        this.stats = stats;
         this.clock = clock;
     }
 
@@ -89,7 +92,7 @@ public class AdCampaignServiceImpl implements AdCampaignService {
 
     @Override
     @Transactional
-    public AdResponse.Campaign changeDailyBudget(UUID sellerId, UUID campaignId, long dailyBudgetWon) {
+    public AdResponse.Campaign updateDailyBudget(UUID sellerId, UUID campaignId, long dailyBudgetWon) {
         if (dailyBudgetWon <= 0) {
             throw new AdException(AdException.Code.INVALID_REQUEST, "dailyBudgetWon must be positive");
         }
@@ -106,7 +109,7 @@ public class AdCampaignServiceImpl implements AdCampaignService {
 
     @Override
     @Transactional
-    public AdResponse.Creative addCreative(UUID sellerId, UUID campaignId, AdRequest.CreateCreative request) {
+    public AdResponse.Creative createCreative(UUID sellerId, UUID campaignId, AdRequest.CreateCreative request) {
         AdCampaign campaign = requireOwned(sellerId, campaignId);
         if (campaign.status() == AdCampaignStatus.ENDED) {
             throw new AdException(AdException.Code.CAMPAIGN_NOT_ACTIVE, "Ended campaign cannot get new creative");
@@ -139,21 +142,21 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     }
 
     @Override
-    public List<AdResponse.Stats> stats(UUID sellerId, UUID campaignId, LocalDate from, LocalDate to) {
+    public List<AdResponse.Stats> listStats(UUID sellerId, UUID campaignId, LocalDate from, LocalDate to) {
         requireOwned(sellerId, campaignId);
         LocalDate end = to == null ? today() : to;
         LocalDate start = from == null ? end.minusDays(6) : from;
         if (start.isAfter(end)) {
             throw new AdException(AdException.Code.INVALID_REQUEST, "from must not be after to");
         }
-        return events.stats(campaignId, start, end).stream().map(AdCampaignServiceImpl::statsResponse).toList();
+        return stats.stats(campaignId, start, end).stream().map(AdCampaignServiceImpl::statsResponse).toList();
     }
 
     @Override
-    public List<AdResponse.LedgerEntry> ledger(UUID sellerId, UUID campaignId, int limit) {
+    public List<AdResponse.LedgerEntry> listLedger(UUID sellerId, UUID campaignId, int limit) {
         requireOwned(sellerId, campaignId);
         int bounded = Math.max(1, Math.min(limit, 200));
-        return events.listLedger(campaignId, bounded).stream()
+        return ledger.listLedger(campaignId, bounded).stream()
                 .map(entry -> new AdResponse.LedgerEntry(entry.entryId(), entry.bidId(), entry.eventId(),
                         entry.type().name(), entry.amountMicros(), entry.createdAt()))
                 .toList();
@@ -163,7 +166,7 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     public AdResponse.Reconciliation reconcile(UUID sellerId, UUID campaignId) {
         requireOwned(sellerId, campaignId);
         long spent = budgets.spentMicros(campaignId);
-        long chargeLedger = events.chargeLedgerMicros(campaignId);
+        long chargeLedger = ledger.chargeLedgerMicros(campaignId);
         long reserved = budgets.reservedMicros(campaignId);
         long activeReservations = bids.activeReservationMicros(campaignId);
         boolean matched = spent == chargeLedger && reserved == activeReservations;

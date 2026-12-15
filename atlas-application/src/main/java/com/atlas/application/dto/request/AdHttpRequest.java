@@ -21,7 +21,7 @@ public final class AdHttpRequest {
             List<@Min(1) Integer> heights) {
     }
 
-    public record ChangeBudget(@Min(1) long dailyBudgetWon) {
+    public record UpdateDailyBudget(@Min(1) long dailyBudgetWon) {
     }
 
     public record CreateCreative(@Size(max = 120) String name,

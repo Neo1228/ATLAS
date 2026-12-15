@@ -1,7 +1,7 @@
 package com.atlas.ad.repository;
 
 import com.atlas.ad.model.AdReservationStatus;
-import com.atlas.ad.persistence.projection.AdReservation;
+import com.atlas.ad.persistence.projection.AdBidReservation;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -32,7 +32,7 @@ public class AdBidRepository {
                 amountMicros, Timestamp.from(expiresAt), Timestamp.from(now));
     }
 
-    public Optional<AdReservation> findReservation(UUID bidId) {
+    public Optional<AdBidReservation> findReservation(UUID bidId) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, budget_date, amount_micros, status,
                        expires_at, created_at
@@ -40,7 +40,7 @@ public class AdBidRepository {
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
 
-    public Optional<AdReservation> findReservationForUpdate(UUID bidId) {
+    public Optional<AdBidReservation> findReservationForUpdate(UUID bidId) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, budget_date, amount_micros, status,
                        expires_at, created_at
@@ -54,7 +54,7 @@ public class AdBidRepository {
                 next.name(), bidId, expected.name()) == 1;
     }
 
-    public List<AdReservation> findExpiredActive(Instant now, int limit) {
+    public List<AdBidReservation> findExpiredActive(Instant now, int limit) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, budget_date, amount_micros, status,
                        expires_at, created_at
@@ -66,8 +66,8 @@ public class AdBidRepository {
     }
 
     /** 만료 예약 하나를 원자적으로 EXPIRED로 옮긴다. 이긴 트랜잭션만 예산을 해제한다. */
-    public Optional<AdReservation> expireReservation(UUID bidId, Instant now) {
-        List<AdReservation> rows = jdbc.query("""
+    public Optional<AdBidReservation> expireReservation(UUID bidId, Instant now) {
+        List<AdBidReservation> rows = jdbc.query("""
                 UPDATE ad_bid_reservation
                 SET status = 'EXPIRED'
                 WHERE bid_id = ? AND status IN ('RESERVED', 'WON') AND expires_at <= ?
@@ -85,8 +85,8 @@ public class AdBidRepository {
         return value == null ? 0 : value;
     }
 
-    private static AdReservation mapReservation(ResultSet row, int number) throws SQLException {
-        return new AdReservation(row.getObject("bid_id", UUID.class).toString(),
+    private static AdBidReservation mapReservation(ResultSet row, int number) throws SQLException {
+        return new AdBidReservation(row.getObject("bid_id", UUID.class).toString(),
                 row.getString("request_id"), row.getString("imp_id"),
                 row.getObject("campaign_id", UUID.class).toString(),
                 row.getDate("budget_date").toLocalDate().toString(),

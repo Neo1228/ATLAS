@@ -13,10 +13,10 @@ public interface AdCampaignService {
     AdResponse.Campaign pauseCampaign(UUID sellerId, UUID campaignId);
     AdResponse.Campaign findCampaign(UUID sellerId, UUID campaignId);
     List<AdResponse.Campaign> listCampaigns(UUID sellerId);
-    AdResponse.Campaign changeDailyBudget(UUID sellerId, UUID campaignId, long dailyBudgetWon);
-    AdResponse.Creative addCreative(UUID sellerId, UUID campaignId, AdRequest.CreateCreative request);
+    AdResponse.Campaign updateDailyBudget(UUID sellerId, UUID campaignId, long dailyBudgetWon);
+    AdResponse.Creative createCreative(UUID sellerId, UUID campaignId, AdRequest.CreateCreative request);
     List<AdResponse.Creative> listCreatives(UUID sellerId, UUID campaignId);
-    List<AdResponse.Stats> stats(UUID sellerId, UUID campaignId, LocalDate from, LocalDate to);
-    List<AdResponse.LedgerEntry> ledger(UUID sellerId, UUID campaignId, int limit);
+    List<AdResponse.Stats> listStats(UUID sellerId, UUID campaignId, LocalDate from, LocalDate to);
+    List<AdResponse.LedgerEntry> listLedger(UUID sellerId, UUID campaignId, int limit);
     AdResponse.Reconciliation reconcile(UUID sellerId, UUID campaignId);
 }

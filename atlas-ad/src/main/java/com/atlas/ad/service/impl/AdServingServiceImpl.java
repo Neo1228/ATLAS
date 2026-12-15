@@ -11,11 +11,12 @@ import com.atlas.ad.model.AdReservationStatus;
 import com.atlas.ad.model.Money;
 import com.atlas.ad.persistence.projection.AdCampaign;
 import com.atlas.ad.persistence.projection.AdCreative;
-import com.atlas.ad.persistence.projection.AdReservation;
+import com.atlas.ad.persistence.projection.AdBidReservation;
 import com.atlas.ad.repository.AdBidRepository;
 import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.repository.AdCampaignRepository;
 import com.atlas.ad.repository.AdEventRepository;
+import com.atlas.ad.repository.AdLedgerRepository;
 import com.atlas.ad.service.AdServingService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -44,17 +45,19 @@ public class AdServingServiceImpl implements AdServingService {
     private final AdBudgetRepository budgets;
     private final AdBidRepository bids;
     private final AdEventRepository events;
+    private final AdLedgerRepository ledger;
     private final AdProperties properties;
     private final Clock clock;
     private final MeterRegistry metrics;
 
     public AdServingServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
-            AdBidRepository bids, AdEventRepository events, AdProperties properties, Clock clock,
-            MeterRegistry metrics) {
+            AdBidRepository bids, AdEventRepository events, AdLedgerRepository ledger,
+            AdProperties properties, Clock clock, MeterRegistry metrics) {
         this.campaigns = campaigns;
         this.budgets = budgets;
         this.bids = bids;
         this.events = events;
+        this.ledger = ledger;
         this.properties = properties;
         this.clock = clock;
         this.metrics = metrics;
@@ -187,7 +190,7 @@ public class AdServingServiceImpl implements AdServingService {
         List<AdResponse.BidOutcome> outcomes = new ArrayList<>();
         for (AdRequest.AuctionResults.Result item : request.results()) {
             UUID bidId = parseUuid(item.bidId());
-            AdReservation reservation = bids.findReservationForUpdate(bidId)
+            AdBidReservation reservation = bids.findReservationForUpdate(bidId)
                     .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST, "Bid not found: " + bidId));
             String outcome = item.outcome() == null ? "" : item.outcome().toUpperCase();
             AdReservationStatus current = reservation.status();
@@ -252,14 +255,14 @@ public class AdServingServiceImpl implements AdServingService {
             Instant receivedAt, String hash) {
         // 같은 bid의 노출 이벤트는 예약 행 잠금으로 직렬화한다. 중복 노출이 DB unique index에 걸리기 전에
         // 상태로 판단해 불필요한 제약 위반과 transaction abort를 피한다.
-        AdReservation reservation = bids.findReservationForUpdate(bidId)
+        AdBidReservation reservation = bids.findReservationForUpdate(bidId)
                 .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST, "Bid not found: " + bidId));
         AdResponse.EventResult raced = duplicateOrConflict(request.eventId(), hash, AdEventType.IMPRESSION);
         if (raced != null) {
             return raced;
         }
         if (reservation.status() == AdReservationStatus.CHARGED
-                || events.findLedgerByBidAndType(bidId, AdLedgerEntryType.CHARGE).isPresent()) {
+                || ledger.findLedgerByBidAndType(bidId, AdLedgerEntryType.CHARGE).isPresent()) {
             eventMetric(AdEventType.IMPRESSION, "duplicate_impression");
             return new AdResponse.EventResult(request.eventId(), AdEventType.IMPRESSION.name(), false, false, 0);
         }
@@ -286,7 +289,7 @@ public class AdServingServiceImpl implements AdServingService {
                 || !budgets.charge(campaignId, budgetDate, reservation.amountMicros())) {
             throw new IllegalStateException("Impression charge transition failed for bid " + bidId);
         }
-        events.insertLedgerEntry(UUID.randomUUID(), bidId, request.eventId(), AdLedgerEntryType.CHARGE,
+        ledger.insertLedgerEntry(UUID.randomUUID(), bidId, request.eventId(), AdLedgerEntryType.CHARGE,
                 reservation.amountMicros(), receivedAt);
         eventMetric(AdEventType.IMPRESSION, "charged");
         return new AdResponse.EventResult(request.eventId(), AdEventType.IMPRESSION.name(), false, true,
@@ -311,8 +314,8 @@ public class AdServingServiceImpl implements AdServingService {
     public int expireDue() {
         Instant now = Instant.now(clock);
         int expired = 0;
-        for (AdReservation reservation : bids.findExpiredActive(now, properties.expiryBatchSize())) {
-            Optional<AdReservation> claimed = bids.expireReservation(UUID.fromString(reservation.bidId()), now);
+        for (AdBidReservation reservation : bids.findExpiredActive(now, properties.expiryBatchSize())) {
+            Optional<AdBidReservation> claimed = bids.expireReservation(UUID.fromString(reservation.bidId()), now);
             if (claimed.isPresent()) {
                 budgets.release(UUID.fromString(reservation.campaignId()),
                         LocalDate.parse(reservation.budgetDate()), reservation.amountMicros());

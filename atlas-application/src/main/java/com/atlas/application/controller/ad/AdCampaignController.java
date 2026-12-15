@@ -3,7 +3,6 @@ package com.atlas.application.controller.ad;
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
 import com.atlas.ad.service.AdCampaignService;
-import com.atlas.ad.service.AdServingService;
 import com.atlas.application.dto.request.AdHttpRequest;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
@@ -11,7 +10,6 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,13 +20,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-public class AdController {
+public class AdCampaignController {
     private final AdCampaignService campaigns;
-    private final AdServingService serving;
 
-    public AdController(AdCampaignService campaigns, AdServingService serving) {
+    public AdCampaignController(AdCampaignService campaigns) {
         this.campaigns = campaigns;
-        this.serving = serving;
     }
 
     @PostMapping("/api/sellers/{sellerId}/ad-campaigns")
@@ -61,17 +57,17 @@ public class AdController {
     }
 
     @PutMapping("/api/sellers/{sellerId}/ad-campaigns/{campaignId}/budget")
-    public AdResponse.Campaign changeBudget(@PathVariable UUID sellerId, @PathVariable UUID campaignId,
-            @Valid @RequestBody AdHttpRequest.ChangeBudget request) {
-        return campaigns.changeDailyBudget(sellerId, campaignId, request.dailyBudgetWon());
+    public AdResponse.Campaign updateBudget(@PathVariable UUID sellerId, @PathVariable UUID campaignId,
+            @Valid @RequestBody AdHttpRequest.UpdateDailyBudget request) {
+        return campaigns.updateDailyBudget(sellerId, campaignId, request.dailyBudgetWon());
     }
 
     @PostMapping("/api/sellers/{sellerId}/ad-campaigns/{campaignId}/creatives")
     @ResponseStatus(HttpStatus.CREATED)
-    public AdResponse.Creative addCreative(@PathVariable UUID sellerId, @PathVariable UUID campaignId,
+    public AdResponse.Creative createCreative(@PathVariable UUID sellerId, @PathVariable UUID campaignId,
             @Valid @RequestBody AdHttpRequest.CreateCreative request) {
-        return campaigns.addCreative(sellerId, campaignId, new AdRequest.CreateCreative(request.name(), request.headline(),
-                request.imageUrl(), request.landingSkuId(), request.width(), request.height()));
+        return campaigns.createCreative(sellerId, campaignId, new AdRequest.CreateCreative(request.name(),
+                request.headline(), request.imageUrl(), request.landingSkuId(), request.width(), request.height()));
     }
 
     @GetMapping("/api/sellers/{sellerId}/ad-campaigns/{campaignId}/creatives")
@@ -80,36 +76,20 @@ public class AdController {
     }
 
     @GetMapping("/api/sellers/{sellerId}/ad-campaigns/{campaignId}/stats")
-    public List<AdResponse.Stats> stats(@PathVariable UUID sellerId, @PathVariable UUID campaignId,
+    public List<AdResponse.Stats> listStats(@PathVariable UUID sellerId, @PathVariable UUID campaignId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return campaigns.stats(sellerId, campaignId, from, to);
+        return campaigns.listStats(sellerId, campaignId, from, to);
     }
 
     @GetMapping("/api/sellers/{sellerId}/ad-campaigns/{campaignId}/ledger")
-    public List<AdResponse.LedgerEntry> ledger(@PathVariable UUID sellerId, @PathVariable UUID campaignId,
+    public List<AdResponse.LedgerEntry> listLedger(@PathVariable UUID sellerId, @PathVariable UUID campaignId,
             @RequestParam(defaultValue = "50") int limit) {
-        return campaigns.ledger(sellerId, campaignId, limit);
+        return campaigns.listLedger(sellerId, campaignId, limit);
     }
 
     @GetMapping("/api/sellers/{sellerId}/ad-campaigns/{campaignId}/reconciliation")
     public AdResponse.Reconciliation reconciliation(@PathVariable UUID sellerId, @PathVariable UUID campaignId) {
         return campaigns.reconcile(sellerId, campaignId);
-    }
-
-    @PostMapping("/api/ad/openrtb2/bid")
-    public ResponseEntity<AdResponse.OpenRtbBid> bid(@RequestBody AdRequest.OpenRtbBid request) {
-        AdResponse.OpenRtbBid response = serving.bid(request);
-        return response == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(response);
-    }
-
-    @PostMapping("/api/ad/auction-results")
-    public List<AdResponse.BidOutcome> auctionResults(@Valid @RequestBody AdRequest.AuctionResults request) {
-        return serving.applyAuctionResults(request);
-    }
-
-    @PostMapping("/api/ad/events")
-    public AdResponse.EventResult event(@Valid @RequestBody AdRequest.Event request) {
-        return serving.collectEvent(request);
     }
 }
