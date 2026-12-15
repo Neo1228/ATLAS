@@ -44,10 +44,13 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class AdServingServiceImpl implements AdServingService {
@@ -74,6 +77,8 @@ public class AdServingServiceImpl implements AdServingService {
     private final Optional<AdFrequencyCap> frequencyCap;
     private final Clock clock;
     private final MeterRegistry metrics;
+    private final TransactionTemplate transactions;
+    private final TransactionTemplate readTransactions;
     private final Map<AdNoBidReason, Counter> noBidCounters;
     private final Map<String, Counter> bidOutcomeCounters;
     private final Map<String, Timer> bidTimers;
@@ -85,7 +90,7 @@ public class AdServingServiceImpl implements AdServingService {
     public AdServingServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
             AdBidRepository bids, AdEventRepository events, AdLedgerRepository ledger,
             AdProperties properties, OrderService orders, Optional<AdFrequencyCap> frequencyCap, Clock clock,
-            MeterRegistry metrics) {
+            MeterRegistry metrics, PlatformTransactionManager transactionManager) {
         this.campaigns = campaigns;
         this.budgets = budgets;
         this.bids = bids;
@@ -96,6 +101,10 @@ public class AdServingServiceImpl implements AdServingService {
         this.frequencyCap = frequencyCap;
         this.clock = clock;
         this.metrics = metrics;
+        this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+        readOnly.setReadOnly(true);
+        this.readTransactions = readOnly;
         this.noBidCounters = new EnumMap<>(AdNoBidReason.class);
         for (AdNoBidReason reason : AdNoBidReason.values()) {
             noBidCounters.put(reason, Counter.builder("atlas.ad.no_bid").tag("reason", reason.name())
@@ -127,7 +136,6 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     @Override
-    @Transactional
     public AdResponse.OpenRtbBid bid(AdRequest.OpenRtbBid request) {
         long started = System.nanoTime();
         String outcome = "no_bid";
@@ -188,35 +196,116 @@ public class AdServingServiceImpl implements AdServingService {
         int height = imp.banner().h();
         Instant now = Instant.now(clock);
         LocalDate budgetDate = LocalDate.ofInstant(now, ZoneOffset.UTC);
-        List<AdCampaign> candidates = campaigns.findBiddableCampaigns(now, siteId, width, height);
-        if (candidates.isEmpty()) {
-            noBid(AdNoBidReason.NO_ACTIVE_CAMPAIGN);
+        BidSelection selection = biddableCandidates(now, siteId, width, height, imp.bidfloor());
+        if (selection.candidates().isEmpty()) {
+            noBid(elapsedMs(started) >= deadlineMs ? AdNoBidReason.DEADLINE : selection.lastReason());
             return null;
         }
-        AdNoBidReason lastReason = AdNoBidReason.NO_ACTIVE_CAMPAIGN;
-        for (AdCampaign campaign : candidates) {
+        AdNoBidReason lastReason = selection.lastReason();
+        for (Candidate candidate : selection.candidates()) {
             if (elapsedMs(started) >= deadlineMs) {
                 noBid(AdNoBidReason.DEADLINE);
                 return null;
             }
+            AdCampaign campaign = candidate.campaign();
+            AdCreative creative = candidate.creative();
             UUID campaignId = UUID.fromString(campaign.campaignId());
-            if (imp.bidfloor() != null && BigDecimal.valueOf(campaign.bidCpmMicros(), 6)
-                    .compareTo(imp.bidfloor()) < 0) {
-                lastReason = AdNoBidReason.FLOOR_ABOVE_BID;
+            UUID bidId = UUID.randomUUID();
+            String attributionToken = "ad_" + UUID.randomUUID();
+            String frequencyKey = null;
+            boolean frequencyReserved = false;
+            if (campaign.frequencyCapLimit() > 0) {
+                if (userId == null || userId.isBlank()) {
+                    frequencyCapMetric("missing_identity");
+                } else if (frequencyCap.isEmpty()) {
+                    lastReason = AdNoBidReason.FREQUENCY_CAP_UNAVAILABLE;
+                    frequencyCapMetric("unavailable");
+                    continue;
+                } else {
+                    frequencyKey = frequencyKey(campaignId, userId);
+                    if (!frequencyCap.get().tryReserve(frequencyKey, bidId.toString(),
+                            Duration.ofSeconds(campaign.frequencyCapWindowSeconds()),
+                            campaign.frequencyCapLimit())) {
+                        lastReason = AdNoBidReason.FREQUENCY_CAPPED;
+                        frequencyCapMetric("capped");
+                        continue;
+                    }
+                    frequencyReserved = true;
+                    frequencyCapMetric("reserved");
+                }
+            }
+            if (elapsedMs(started) >= deadlineMs) {
+                if (frequencyReserved) releaseFrequency(frequencyKey, bidId);
+                noBid(AdNoBidReason.DEADLINE);
+                return null;
+            }
+            ReserveResult result;
+            try {
+                result = reserveBid(bidId, requestId, imp.id(), campaign, creative, budgetDate,
+                        candidate.impressionCost(), now, frequencyKey, attributionToken);
+            } catch (RuntimeException exception) {
+                if (frequencyReserved) releaseFrequency(frequencyKey, bidId);
+                throw exception;
+            }
+            if (result == ReserveResult.DUPLICATE) {
+                if (frequencyReserved) releaseFrequency(frequencyKey, bidId);
+                noBid(AdNoBidReason.DUPLICATE_REQUEST);
+                return null;
+            }
+            if (result == ReserveResult.BUDGET_EXHAUSTED) {
+                if (frequencyReserved) releaseFrequency(frequencyKey, bidId);
+                lastReason = AdNoBidReason.BUDGET_EXHAUSTED;
                 continue;
             }
-            AdCreative creative = matchingCreative(campaignId, width, height);
-            if (creative == null) {
-                lastReason = AdNoBidReason.SIZE_MISMATCH;
-                continue;
+            BigDecimal price = BigDecimal.valueOf(campaign.bidCpmMicros(), 6).setScale(6, RoundingMode.UNNECESSARY);
+            AdResponse.OpenRtbBid.Bid bid = new AdResponse.OpenRtbBid.Bid(bidId.toString(), imp.id(), price,
+                    creative.creativeId(), creative.creativeId(), campaignId.toString(),
+                    advertisementMarkup(creative, campaignId, bidId, attributionToken), width, height);
+            return new AdResponse.OpenRtbBid.SeatBid(List.of(bid), campaignId.toString());
+        }
+        noBid(elapsedMs(started) >= deadlineMs ? AdNoBidReason.DEADLINE : lastReason);
+        return null;
+    }
+
+    private BidSelection biddableCandidates(Instant now, String siteId, int width, int height,
+            BigDecimal bidfloor) {
+        return readTransactions.execute(status -> {
+            List<AdCampaign> candidates = campaigns.findBiddableCampaigns(now, siteId, width, height);
+            if (candidates.isEmpty()) {
+                return new BidSelection(List.of(), AdNoBidReason.NO_ACTIVE_CAMPAIGN);
             }
-            long impressionCost = Money.impressionCostMicros(campaign.bidCpmMicros());
-            if (impressionCost <= 0) {
-                lastReason = AdNoBidReason.INVALID_REQUEST;
-                continue;
+            List<Candidate> matching = new ArrayList<>();
+            AdNoBidReason lastReason = AdNoBidReason.NO_ACTIVE_CAMPAIGN;
+            for (AdCampaign campaign : candidates) {
+                if (bidfloor != null && BigDecimal.valueOf(campaign.bidCpmMicros(), 6)
+                        .compareTo(bidfloor) < 0) {
+                    lastReason = AdNoBidReason.FLOOR_ABOVE_BID;
+                    continue;
+                }
+                UUID campaignId = UUID.fromString(campaign.campaignId());
+                AdCreative creative = matchingCreative(campaignId, width, height);
+                if (creative == null) {
+                    lastReason = AdNoBidReason.SIZE_MISMATCH;
+                    continue;
+                }
+                long impressionCost = Money.impressionCostMicros(campaign.bidCpmMicros());
+                if (impressionCost <= 0) {
+                    lastReason = AdNoBidReason.INVALID_REQUEST;
+                    continue;
+                }
+                matching.add(new Candidate(campaign, creative, impressionCost));
             }
+            return new BidSelection(List.copyOf(matching), lastReason);
+        });
+    }
+
+    private ReserveResult reserveBid(UUID bidId, String requestId, String impId, AdCampaign campaign,
+            AdCreative creative, LocalDate budgetDate, long impressionCost, Instant now,
+            String frequencyKey, String attributionToken) {
+        UUID campaignId = UUID.fromString(campaign.campaignId());
+        ReserveResult result = transactions.execute(status -> {
             int shardCount = properties.budgetShards();
-            int startShard = Math.floorMod((requestId + ":" + imp.id()).hashCode(), shardCount);
+            int startShard = Math.floorMod((requestId + ":" + impId).hashCode(), shardCount);
             int chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost,
                     campaign.pacing(), now);
             if (chosenShard < 0 && !budgets.hasDayBuckets(campaignId, budgetDate)) {
@@ -227,56 +316,18 @@ public class AdServingServiceImpl implements AdServingService {
                         campaign.pacing(), now);
             }
             if (chosenShard < 0) {
-                lastReason = AdNoBidReason.BUDGET_EXHAUSTED;
-                continue;
-            }
-            UUID bidId = UUID.randomUUID();
-            String attributionToken = "ad_" + UUID.randomUUID();
-            String frequencyKey = null;
-            if (campaign.frequencyCapLimit() > 0) {
-                if (userId == null || userId.isBlank()) {
-                    frequencyCapMetric("missing_identity");
-                } else if (frequencyCap.isEmpty()) {
-                    budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
-                    lastReason = AdNoBidReason.FREQUENCY_CAP_UNAVAILABLE;
-                    frequencyCapMetric("unavailable");
-                    continue;
-                } else {
-                    frequencyKey = frequencyKey(campaignId, userId);
-                    if (!frequencyCap.get().tryReserve(frequencyKey, bidId.toString(),
-                            Duration.ofSeconds(campaign.frequencyCapWindowSeconds()),
-                            campaign.frequencyCapLimit())) {
-                        budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
-                        lastReason = AdNoBidReason.FREQUENCY_CAPPED;
-                        frequencyCapMetric("capped");
-                        continue;
-                    }
-                    frequencyCapMetric("reserved");
-                }
+                return ReserveResult.BUDGET_EXHAUSTED;
             }
             Instant expiresAt = now.plusMillis(properties.reservationTtlMillis());
-            try {
-                if (!bids.insertReservation(bidId, requestId, imp.id(), campaignId,
-                        UUID.fromString(creative.creativeId()), budgetDate, chosenShard,
-                        impressionCost, expiresAt, now, frequencyKey, attributionToken)) {
-                    budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
-                    releaseFrequency(frequencyKey, bidId);
-                    noBid(AdNoBidReason.DUPLICATE_REQUEST);
-                    return null;
-                }
-            } catch (RuntimeException exception) {
-                budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
-                releaseFrequency(frequencyKey, bidId);
-                throw exception;
+            if (!bids.insertReservation(bidId, requestId, impId, campaignId,
+                    UUID.fromString(creative.creativeId()), budgetDate, chosenShard,
+                    impressionCost, expiresAt, now, frequencyKey, attributionToken)) {
+                status.setRollbackOnly();
+                return ReserveResult.DUPLICATE;
             }
-            BigDecimal price = BigDecimal.valueOf(campaign.bidCpmMicros(), 6).setScale(6, RoundingMode.UNNECESSARY);
-            AdResponse.OpenRtbBid.Bid bid = new AdResponse.OpenRtbBid.Bid(bidId.toString(), imp.id(), price,
-                    creative.creativeId(), creative.creativeId(), campaignId.toString(),
-                    advertisementMarkup(creative, campaignId, bidId, attributionToken), width, height);
-            return new AdResponse.OpenRtbBid.SeatBid(List.of(bid), campaignId.toString());
-        }
-        noBid(lastReason);
-        return null;
+            return ReserveResult.RESERVED;
+        });
+        return result == null ? ReserveResult.BUDGET_EXHAUSTED : result;
     }
 
     private AdCreative matchingCreative(UUID campaignId, int width, int height) {
@@ -297,11 +348,19 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     @Override
-    @Transactional
     public List<AdResponse.BidOutcome> applyAuctionResults(AdRequest.AuctionResults request) {
         if (request == null || request.results() == null || request.results().isEmpty()) {
             throw new AdException(AdException.Code.INVALID_REQUEST, "results are required");
         }
+        List<FrequencyRelease> releases = new ArrayList<>();
+        List<AdResponse.BidOutcome> outcomes = transactions.execute(status ->
+                applyAuctionResults(request, releases));
+        releaseFrequencies(releases);
+        return outcomes;
+    }
+
+    private List<AdResponse.BidOutcome> applyAuctionResults(AdRequest.AuctionResults request,
+            List<FrequencyRelease> releases) {
         List<AdResponse.BidOutcome> outcomes = new ArrayList<>();
         for (AdRequest.AuctionResults.Result item : request.results()) {
             UUID bidId = parseUuid(item.bidId());
@@ -323,7 +382,7 @@ public class AdServingServiceImpl implements AdServingService {
                     budgets.release(UUID.fromString(reservation.campaignId()),
                             LocalDate.parse(reservation.budgetDate()), reservation.shardNo(),
                             reservation.amountMicros());
-                    releaseFrequency(reservation.frequencyKey(), bidId);
+                    releases.add(new FrequencyRelease(reservation.frequencyKey(), bidId));
                     current = AdReservationStatus.RELEASED;
                 } else if (current != AdReservationStatus.RELEASED) {
                     throw new AdException(AdException.Code.INVALID_REQUEST,
@@ -339,8 +398,16 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     @Override
-    @Transactional
     public AdResponse.EventResult collectEvent(AdRequest.Event request) {
+        List<FrequencyRelease> releases = new ArrayList<>();
+        AdResponse.EventResult result = transactions.execute(status ->
+                collectEventInTransaction(request, releases));
+        releaseFrequencies(releases);
+        return result;
+    }
+
+    private AdResponse.EventResult collectEventInTransaction(AdRequest.Event request,
+            List<FrequencyRelease> releases) {
         validateEvent(request);
         AdEventType type = parseEventType(request.type());
         UUID bidId = parseUuid(request.bidId());
@@ -379,10 +446,23 @@ public class AdServingServiceImpl implements AdServingService {
             }
             return new AdResponse.EventResult(request.eventId(), type.name(), false, false, 0);
         }
-        return chargeImpression(request, bidId, occurredAt, receivedAt, hash);
+        return chargeImpression(request, bidId, occurredAt, receivedAt, hash, releases);
     }
 
     private record ConversionAttribution(UUID orderId, long valueMicros) {
+    }
+
+    private record FrequencyRelease(String frequencyKey, UUID bidId) {
+    }
+
+    private record Candidate(AdCampaign campaign, AdCreative creative, long impressionCost) {
+    }
+
+    private record BidSelection(List<Candidate> candidates, AdNoBidReason lastReason) {
+    }
+
+    private enum ReserveResult {
+        RESERVED, BUDGET_EXHAUSTED, DUPLICATE
     }
 
     /**
@@ -473,7 +553,7 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     private AdResponse.EventResult chargeImpression(AdRequest.Event request, UUID bidId, Instant occurredAt,
-            Instant receivedAt, String hash) {
+            Instant receivedAt, String hash, List<FrequencyRelease> releases) {
         // 같은 bid의 노출 이벤트는 예약 행 잠금으로 직렬화한다. 중복 노출이 DB unique index에 걸리기 전에
         // 상태로 판단해 불필요한 제약 위반과 transaction abort를 피한다.
         AdBidReservation reservation = bids.findReservationForUpdate(bidId)
@@ -496,7 +576,7 @@ public class AdServingServiceImpl implements AdServingService {
         if (!reservation.expiresAt().isAfter(receivedAt)) {
             bids.transitionReservation(bidId, AdReservationStatus.WON, AdReservationStatus.EXPIRED);
             budgets.release(campaignId, budgetDate, reservation.shardNo(), reservation.amountMicros());
-            releaseFrequency(reservation.frequencyKey(), bidId);
+            releases.add(new FrequencyRelease(reservation.frequencyKey(), bidId));
             eventMetric(AdEventType.IMPRESSION, "expired");
             return new AdResponse.EventResult(request.eventId(), AdEventType.IMPRESSION.name(), false, false, 0);
         }
@@ -533,24 +613,30 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     @Override
-    @Transactional
     public int expireDue() {
         Instant now = Instant.now(clock);
-        int expired = 0;
-        for (AdBidReservation reservation : bids.findExpiredActive(now, properties.expiryBatchSize())) {
-            Optional<AdBidReservation> claimed = bids.expireReservation(UUID.fromString(reservation.bidId()), now);
-            if (claimed.isPresent()) {
-                budgets.release(UUID.fromString(reservation.campaignId()),
-                        LocalDate.parse(reservation.budgetDate()), reservation.shardNo(),
-                        reservation.amountMicros());
-                releaseFrequency(reservation.frequencyKey(), UUID.fromString(reservation.bidId()));
-                expired++;
+        List<FrequencyRelease> releases = new ArrayList<>();
+        Integer expired = transactions.execute(status -> {
+            int count = 0;
+            for (AdBidReservation reservation : bids.findExpiredActive(now, properties.expiryBatchSize())) {
+                Optional<AdBidReservation> claimed = bids.expireReservation(UUID.fromString(reservation.bidId()), now);
+                if (claimed.isPresent()) {
+                    budgets.release(UUID.fromString(reservation.campaignId()),
+                            LocalDate.parse(reservation.budgetDate()), reservation.shardNo(),
+                            reservation.amountMicros());
+                    releases.add(new FrequencyRelease(reservation.frequencyKey(),
+                            UUID.fromString(reservation.bidId())));
+                    count++;
+                }
             }
+            return count;
+        });
+        int count = expired == null ? 0 : expired;
+        if (count > 0) {
+            expiredCounter.increment(count);
         }
-        if (expired > 0) {
-            expiredCounter.increment(expired);
-        }
-        return expired;
+        releaseFrequencies(releases);
+        return count;
     }
 
     @Override
@@ -657,6 +743,12 @@ public class AdServingServiceImpl implements AdServingService {
     private void releaseFrequency(String frequencyKey, UUID bidId) {
         if (frequencyKey == null || frequencyKey.isBlank() || frequencyCap.isEmpty()) return;
         frequencyCap.get().release(frequencyKey, bidId.toString());
+    }
+
+    private void releaseFrequencies(List<FrequencyRelease> releases) {
+        for (FrequencyRelease release : releases) {
+            releaseFrequency(release.frequencyKey(), release.bidId());
+        }
     }
 
     private void frequencyCapMetric(String result) {

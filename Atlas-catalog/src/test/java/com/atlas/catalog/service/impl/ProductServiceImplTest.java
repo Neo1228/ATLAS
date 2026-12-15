@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class ProductServiceImplTest {
     private final SellerRepository sellers = mock(SellerRepository.class);
@@ -53,7 +54,7 @@ class ProductServiceImplTest {
     private final Instant now = Instant.parse("2026-01-01T00:00:00Z");
     private final ProductServiceImpl service = new ProductServiceImpl(sellers, products, categories,
             categoryAssignments, sellerSkus, inventory, Clock.fixed(now, ZoneOffset.UTC), listingProjections,
-            mock(ProductChangeEventRepository.class));
+            mock(ProductChangeEventRepository.class), mock(PlatformTransactionManager.class));
     private final UUID sellerId = UUID.randomUUID();
     private final UUID productId = UUID.randomUUID();
 

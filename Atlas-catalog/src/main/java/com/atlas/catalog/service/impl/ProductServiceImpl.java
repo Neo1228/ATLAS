@@ -37,20 +37,21 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@RequiredArgsConstructor
 public class ProductServiceImpl implements ProductService {
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DEFAULT_SEARCH_LIMIT = 10;
     private static final int MAX_SEARCH_LIMIT = 20;
     private static final int MAX_SEARCH_QUERY_LENGTH = 100;
+    private static final String SEARCH_TRANSACTION_NAME = ProductServiceImpl.class.getName() + ".searchProducts";
     private final SellerRepository sellers;
     private final ProductRepository products;
     private final ProductCategoryRepository categories;
@@ -60,8 +61,29 @@ public class ProductServiceImpl implements ProductService {
     private final Clock clock;
     private final ProductListingProjectionRepository listingProjections;
     private final ProductChangeEventRepository changeEvents;
+    private final TransactionTemplate searchTransactions;
     private CatalogReadCache readCache = CatalogReadCache.noop();
     private boolean stageOneHitsKnown;
+
+    public ProductServiceImpl(SellerRepository sellers, ProductRepository products,
+            ProductCategoryRepository categories, ProductCategoryAssignmentRepository categoryAssignments,
+            SellerSkuRepository sellerSkus, InventoryService inventory, Clock clock,
+            ProductListingProjectionRepository listingProjections, ProductChangeEventRepository changeEvents,
+            PlatformTransactionManager transactionManager) {
+        this.sellers = sellers;
+        this.products = products;
+        this.categories = categories;
+        this.categoryAssignments = categoryAssignments;
+        this.sellerSkus = sellerSkus;
+        this.inventory = inventory;
+        this.clock = clock;
+        this.listingProjections = listingProjections;
+        this.changeEvents = changeEvents;
+        TransactionTemplate template = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        template.setReadOnly(true);
+        template.setName(SEARCH_TRANSACTION_NAME);
+        this.searchTransactions = template;
+    }
 
     @Autowired(required = false)
     void setReadCache(CatalogReadCache readCache) {
@@ -321,7 +343,6 @@ public class ProductServiceImpl implements ProductService {
      * 목록 API의 커서 페이지와 달리 상위 {@code limit}건만 돌려준다(관련도 순서는 커서로 이어 받을 안정 키가 없다).
      */
     @Override
-    @Transactional(readOnly = true)
     public CatalogResponse.ProductListingPage searchProducts(String query, Long minPriceWon, Long maxPriceWon,
             Integer requestedLimit) {
         String text = query == null ? "" : query.strip();
@@ -339,7 +360,13 @@ public class ProductServiceImpl implements ProductService {
         }
         long version = readCache.version();
         String cacheKey = searchCacheKey(version, text, minPriceWon, maxPriceWon, limit);
-        return readCache.getOrLoad(cacheKey, () -> {
+        return readCache.getOrLoad(cacheKey,
+                () -> searchInTransaction(text, minPriceWon, maxPriceWon, limit));
+    }
+
+    private CatalogResponse.ProductListingPage searchInTransaction(String text, Long minPriceWon,
+            Long maxPriceWon, int limit) {
+        return searchTransactions.execute(status -> {
             Instant asOf = clock.instant().truncatedTo(ChronoUnit.MICROS);
             List<Product> ranked = stageOneHitsKnown
                     ? products.searchPublicKnownStageOneHits(text, minPriceWon, maxPriceWon, asOf, limit)
