@@ -1,6 +1,7 @@
 package com.atlas.catalog.service.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -23,6 +24,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +32,11 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Nested;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
@@ -42,7 +49,7 @@ class ProductSearchCacheTest {
             mock(SellerRepository.class), products, mock(ProductCategoryRepository.class),
             mock(ProductCategoryAssignmentRepository.class), sellerSkus, mock(InventoryService.class),
             Clock.fixed(NOW, ZoneOffset.UTC), mock(ProductListingProjectionRepository.class),
-            mock(ProductChangeEventRepository.class));
+            mock(ProductChangeEventRepository.class), new TestTransactionManager());
     private final FakeCache cache = new FakeCache();
     private final UUID sellerId = UUID.randomUUID();
     private final UUID productId = UUID.randomUUID();
@@ -58,6 +65,22 @@ class ProductSearchCacheTest {
         assertEquals(first, second);
         verify(products, times(1)).searchPublic("shoe", null, null, NOW, 10);
         assertEquals(1, cache.puts);
+    }
+
+    @Test
+    void cacheIoRunsOutsideSearchTransactionAndLoaderRunsAsNamedReadOnlyTransaction() {
+        service.setReadCache(cache);
+        when(products.searchPublic("tx", null, null, NOW, 10)).thenAnswer(invocation -> {
+            assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+            assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+            assertEquals(ProductServiceImpl.class.getName() + ".searchProducts",
+                    TransactionSynchronizationManager.getCurrentTransactionName());
+            return List.of();
+        });
+
+        service.searchProducts("tx", null, null, null);
+
+        assertTrue(cache.transactionStates.stream().noneMatch(Boolean::booleanValue));
     }
 
     @Test
@@ -79,19 +102,45 @@ class ProductSearchCacheTest {
 
     private static final class FakeCache implements CatalogReadCache {
         private final Map<String, CatalogResponse.ProductListingPage> pages = new HashMap<>();
+        private final List<Boolean> transactionStates = new ArrayList<>();
         private long version;
         private int puts;
         private int invalidations;
 
-        @Override public long version() { return version; }
+        @Override public long version() {
+            transactionStates.add(TransactionSynchronizationManager.isActualTransactionActive());
+            return version;
+        }
         @Override public Optional<CatalogResponse.ProductListingPage> find(String key) {
+            transactionStates.add(TransactionSynchronizationManager.isActualTransactionActive());
             return Optional.ofNullable(pages.get(key));
         }
         @Override public void put(String key, CatalogResponse.ProductListingPage page, Duration ttl) {
+            transactionStates.add(TransactionSynchronizationManager.isActualTransactionActive());
             pages.put(key, page);
             puts++;
         }
         @Override public void invalidateAfterCommit() { version++; invalidations++; }
+    }
+
+    private static final class TestTransactionManager implements PlatformTransactionManager {
+        @Override
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            TransactionSynchronizationManager.setCurrentTransactionReadOnly(definition.isReadOnly());
+            TransactionSynchronizationManager.setCurrentTransactionName(definition.getName());
+            return new SimpleTransactionStatus(true);
+        }
+
+        @Override
+        public void commit(TransactionStatus status) {
+            TransactionSynchronizationManager.clear();
+        }
+
+        @Override
+        public void rollback(TransactionStatus status) {
+            TransactionSynchronizationManager.clear();
+        }
     }
 
     @Nested
@@ -103,7 +152,8 @@ class ProductSearchCacheTest {
                 mock(SellerRepository.class), products, mock(ProductCategoryRepository.class),
                 mock(ProductCategoryAssignmentRepository.class), mock(SellerSkuRepository.class),
                 mock(InventoryService.class), Clock.fixed(NOW, ZoneOffset.UTC),
-                mock(ProductListingProjectionRepository.class), mock(ProductChangeEventRepository.class));
+                mock(ProductListingProjectionRepository.class), mock(ProductChangeEventRepository.class),
+                new TestTransactionManager());
 
         @Test
         void usesTheCurrentSearchSqlByDefault() {

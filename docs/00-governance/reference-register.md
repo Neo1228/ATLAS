@@ -108,6 +108,8 @@
 | REF-144 | DoorDash, How DoorDash transitioned from a code monolith to microservices / blog | https://doordash.engineering/2020/12/02/how-doordash-transitioned-from-a-monolith-to-microservices | 2026-12-15 | 2018년 신뢰성 문제, 2019년 성장 뒤 모놀리스 결합, 테스트 대기, 배포 취약성, 2019년 말 기능 동결, 도메인 격리 | 검토 한계: 배달 도메인 정성 사례, ATLAS 처리량 수치 0 |
 | REF-145 | Modern Treasury, Behind the Scenes: How We Built Ledgers for High Throughput / blog | https://www.moderntreasury.com/journal/behind-the-scenes-how-we-built-ledgers-for-high-throughput | 2026-12-15 | 1,200 transactions(4,800 entries)/s 쓰기, 3,600 reads/s, p90 쓰기 297ms와 읽기 89ms, 동기 응답 요구 | 검토 한계: 벤더 부하 시험, ATLAS 단일 PostgreSQL·workload와 차이 |
 | REF-146 | RudderStack, Lessons from scaling PostgreSQL queues to 100k events per second / blog | https://www.rudderstack.com/blog/scaling-postgres-queue | 2026-12-15 | dataset 상한 100,000행, 100,000 jobs×10 retries×2=2,000,000행 bloat, 물리 쓰기 약 3배 증폭, PostgreSQL 큐 유지 | 검토 한계: RudderStack 환경 수치, ATLAS 재현 0 |
+| REF-147 | Spring Framework, Programmatic Transaction Management / doc | https://docs.spring.io/spring-framework/reference/data-access/transaction/programmatic.html | 2026-12-15 | TransactionTemplate callback으로 transaction 자원 획득과 정리를 분리, imperative 흐름 권장 | ✓ 공식 문서; ATLAS 직접 측정 대체 0 |
+| REF-148 | HikariCP, README / doc | https://github.com/brettwooldridge/HikariCP | 2026-12-15 | pool maximum 도달과 유휴 연결 부재 시 getConnection이 connectionTimeout까지 대기 | ✓ 공식 문서; ATLAS pool 값은 실험 조건 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록
@@ -164,3 +166,4 @@
 - `운영 게이트`: ATLAS retry budget 수치 / 구현 검증(구현과 부하 시험이 수용 기준)
 
 - [ADR-0179](../02-decisions/adr/ADR-0179-eda-transition-preconditions-and-evidence.md): REF-141~146 EDA 전환 5W1H 외부 근거
+- [ADR-0180](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md): REF-147/148 transaction 경계와 Hikari pool 대기

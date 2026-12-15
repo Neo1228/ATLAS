@@ -36,6 +36,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import com.atlas.catalog.dto.request.ProductCategoryRequest;
 import org.junit.jupiter.api.Nested;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class ProductCategoryProductServiceTest {
     private final SellerRepository sellers = mock(SellerRepository.class);
@@ -49,7 +50,7 @@ class ProductCategoryProductServiceTest {
             mock(ProductListingProjectionRepository.class);
     private final ProductServiceImpl service = new ProductServiceImpl(sellers, products, categories,
             categoryAssignments, sellerSkus, inventory, Clock.systemUTC(), listingProjections,
-            mock(ProductChangeEventRepository.class));
+            mock(ProductChangeEventRepository.class), mock(PlatformTransactionManager.class));
     private final UUID sellerId = UUID.randomUUID();
     private final UUID categoryId = UUID.randomUUID();
 

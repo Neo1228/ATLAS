@@ -5,6 +5,7 @@ const BASE_URL = (__ENV.BASE_URL || '').replace(/\/$/, '');
 const SITE_ID = __ENV.AD_SITE_ID || 'search';
 const RATE = Number(__ENV.RATE || '100');
 const DURATION = __ENV.DURATION || '30s';
+const TMAX = Number(__ENV.AD_TMAX || '50');
 const USER_ID = __ENV.AD_USER_ID || '';
 const USER_POOL = Number(__ENV.AD_USER_POOL || '0');
 
@@ -37,7 +38,7 @@ export default function () {
     id: `k6-${__VU}-${__ITER}-${Date.now()}`,
     site: { id: SITE_ID, domain: 'shop.example' },
     imp: [{ id: 'imp-1', banner: { w: 300, h: 250 }, bidfloor: 1, bidfloorcur: 'KRW' }],
-    tmax: 50,
+    tmax: TMAX,
     cur: ['KRW'],
   };
   if (userId) payload.user = { id: userId };

@@ -1,0 +1,26 @@
+# Evidence overlay for the external I/O transaction-boundary experiment.
+# Redis is reached through the fault-profile Toxiproxy proxy. App pool is small so
+# DB connection hold appears as pending connections instead of being hidden by a large pool.
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 1s
+      retries: 30
+  application:
+    environment:
+      ATLAS_DB_POOL_MAX: "4"
+      ATLAS_OBSERVABILITY_DATABASE_SIGNALS_ENABLED: "false"
+      ATLAS_LOAD_SHEDDING_ENABLED: "false"
+      ATLAS_CATALOG_CACHE_ENABLED: "true"
+      ATLAS_CATALOG_CACHE_REDIS_URI: redis://toxiproxy:6379
+      ATLAS_CATALOG_CACHE_TTL: PT30S
+      ATLAS_AD_FREQUENCY_CAP_ENABLED: "true"
+      ATLAS_AD_FREQUENCY_CAP_REDIS_URI: redis://toxiproxy:6379
+      ATLAS_AD_FREQUENCY_CAP_COMMAND_TIMEOUT: PT1S
+      ATLAS_AD_FREQUENCY_CAP_FAIL_OPEN: "true"
+      ATLAS_AD_BUDGET_SHARDS: "1"
+      ATLAS_AD_INTERNAL_DEADLINE_MILLIS: "1000"
