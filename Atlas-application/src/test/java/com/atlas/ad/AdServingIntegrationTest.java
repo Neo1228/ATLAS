@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -341,13 +342,18 @@ class AdServingIntegrationTest {
     }
 
     private UUID paidOrder(Fixture fixture, String attributionToken) {
+        return paidOrder(fixture, attributionToken, 1);
+    }
+
+    private UUID paidOrder(Fixture fixture, String attributionToken, int quantity) {
         UUID orderId = UUID.randomUUID();
         UUID checkoutId = UUID.randomUUID();
+        long total = 10_000L * quantity;
         jdbc.update("""
                 INSERT INTO buyer_checkout(checkout_id, buyer_ref, idempotency_key, state, total_won,
                                            created_at, updated_at)
-                VALUES (?, 'ad-buyer', ?, 'PAID', 10000, now(), now())
-                """, checkoutId, "ad-checkout-" + checkoutId);
+                VALUES (?, 'ad-buyer', ?, 'PAID', ?, now(), now())
+                """, checkoutId, "ad-checkout-" + checkoutId, total);
         jdbc.update("""
                 INSERT INTO purchase_order(order_id, seller_id, buyer_ref, state, checkout_expires_at,
                                            created_at, updated_at, order_source, checkout_id)
@@ -356,10 +362,77 @@ class AdServingIntegrationTest {
         jdbc.update("""
                 INSERT INTO order_item(order_item_id, order_id, product_id, seller_id, sku_id, product_name,
                                        quantity, unit_price_won, attribution_token)
-                VALUES (?, ?, ?, ?, ?, 'Ad product', 1, 10000, ?)
+                VALUES (?, ?, ?, ?, ?, 'Ad product', ?, 10000, ?)
                 """, UUID.randomUUID(), orderId, fixture.productId(), fixture.sellerId(), fixture.skuId(),
-                attributionToken);
+                quantity, attributionToken);
         return orderId;
+    }
+
+    @Test
+    void refundsAdjustConversionValueIdempotentlyWithoutMutatingOriginalConversion() {
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-adjust"));
+        String bidId = response.seatbid().getFirst().bid().getFirst().id();
+        String token = attributionToken(bidId);
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
+        Instant clickAt = Instant.now().minusSeconds(5);
+        serving.collectEvent(new AdRequest.Event("adj-imp", "IMPRESSION", bidId, clickAt.minusSeconds(1)));
+        serving.collectEvent(new AdRequest.Event("adj-click", "CLICK", bidId, clickAt));
+        UUID orderId = paidOrder(fixture, token, 2);
+        UUID orderItemId = jdbc.queryForObject(
+                "SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
+        assertThat(serving.reconcileConversions()).isEqualTo(1);
+        String conversionEventId = jdbc.queryForObject(
+                "SELECT event_id FROM ad_event WHERE bid_id = ? AND event_type = 'CONVERSION'",
+                String.class, UUID.fromString(bidId));
+        AdResponse.Stats initial = campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst();
+        assertThat(initial.conversions()).isEqualTo(1);
+        assertThat(initial.conversionValueMicros()).isEqualTo(20_000_000_000L);
+
+        UUID pendingRefund = UUID.randomUUID();
+        insertRefund(orderId, fixture.sellerId(), orderItemId, pendingRefund, 10_000L, "PENDING");
+        assertThat(serving.reconcileConversionAdjustments()).isZero();
+        assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst().conversionValueMicros())
+                .isEqualTo(20_000_000_000L);
+
+        jdbc.update("UPDATE order_refund_request SET payment_refund_status = 'COMPLETED' WHERE refund_id = ?",
+                pendingRefund);
+        assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
+        AdResponse.Stats afterFirst = campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst();
+        assertThat(afterFirst.conversions()).isEqualTo(1);
+        assertThat(afterFirst.conversionValueMicros()).isEqualTo(10_000_000_000L);
+
+        UUID completedRefund = UUID.randomUUID();
+        insertRefund(orderId, fixture.sellerId(), orderItemId, completedRefund, 10_000L, "COMPLETED");
+        assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
+        assertThat(serving.reconcileConversionAdjustments()).isZero();
+        AdResponse.Stats afterFull = campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst();
+        assertThat(afterFull.conversions()).isZero();
+        assertThat(afterFull.conversionValueMicros()).isZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT value_micros FROM ad_event WHERE event_id = ?", Long.class, conversionEventId))
+                .isEqualTo(20_000_000_000L);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM ad_conversion_adjustment WHERE conversion_event_id = ?",
+                Integer.class, conversionEventId)).isEqualTo(2);
+        assertThatThrownBy(() -> jdbc.update(
+                "UPDATE ad_event SET value_micros = 0 WHERE event_id = ?", conversionEventId))
+                .isInstanceOf(DataAccessException.class);
+    }
+
+    private void insertRefund(UUID orderId, UUID sellerId, UUID orderItemId, UUID refundId, long amountWon,
+            String paymentStatus) {
+        jdbc.update("""
+                INSERT INTO order_refund_request(refund_id, order_id, seller_id, idempotency_key, amount_won,
+                                                 refund_status, created_at, payment_refund_status)
+                VALUES (?, ?, ?, ?, ?, 'PARTIALLY_RECORDED', now(), ?)
+                """, refundId, orderId, sellerId, "refund-" + refundId, amountWon, paymentStatus);
+        jdbc.update("""
+                INSERT INTO order_refund_request_item(refund_id, order_item_id, quantity)
+                VALUES (?, ?, 1)
+                """, refundId, orderItemId);
     }
 
     @Test

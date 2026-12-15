@@ -7,6 +7,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -43,6 +44,7 @@ public class ProductChangeEventConsumer {
 
     private final ProductSearchService search;
     private final MeterRegistry meters;
+    private final Clock clock;
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final Properties consumerConfig = new Properties();
     private final String topic;
@@ -56,13 +58,14 @@ public class ProductChangeEventConsumer {
     private volatile boolean running;
     private Thread thread;
 
-    public ProductChangeEventConsumer(ProductSearchService search, MeterRegistry meters,
+    public ProductChangeEventConsumer(ProductSearchService search, MeterRegistry meters, Clock clock,
             @Value("${atlas.catalog.search-read-model.consumer.bootstrap-servers:localhost:9092}") String bootstrapServers,
             @Value("${atlas.catalog.search-read-model.consumer.topic:atlas.catalog.product-changes}") String topic,
             @Value("${atlas.catalog.search-read-model.consumer.group-id:catalog-search}") String groupId,
             @Value("${atlas.catalog.search-read-model.consumer.max-poll-records:500}") int maxPollRecords) {
         this.search = search;
         this.meters = meters;
+        this.clock = clock;
         this.topic = topic;
         consumerConfig.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         consumerConfig.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
@@ -133,7 +136,7 @@ public class ProductChangeEventConsumer {
             changes.add(change);
         }
         int appliedCount = upsert.record(() -> search.index(changes));
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         for (ProductChangeResponse change : changes) {
             if (change.occurredAt() != null) lag.record(Duration.between(change.occurredAt(), now));
         }

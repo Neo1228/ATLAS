@@ -475,6 +475,7 @@ public class AdmissionServiceImpl implements AdmissionService {
         int attemptedPairs = 0;
         int consumedRows = 0;
         int expired = 0;
+        boolean skippedBusy = false;
         DueTicketCursor lastConsumed = expiryCursor;
         for (DueTicketCandidate candidate : candidates) {
             if (System.nanoTime() >= deadline && consumedRows > 0) break;
@@ -500,7 +501,11 @@ public class AdmissionServiceImpl implements AdmissionService {
                                         .toList(),
                                 now);
                     });
-                    expired += changed == null || changed < 0 ? 0 : changed;
+                    if (changed != null && changed == -1) {
+                        skippedBusy = true;
+                    } else {
+                        expired += changed == null || changed < 0 ? 0 : changed;
+                    }
                 } catch (MissingAdmissionCounterException exception) {
                     LOGGER.error("Admission expiry candidate has no counter; sellerId={} skuId={}",
                             pair.sellerId(), pair.skuId());
@@ -512,8 +517,9 @@ public class AdmissionServiceImpl implements AdmissionService {
             lastConsumed = candidate.cursor();
             consumedRows++;
         }
-        expiryCursor = lastConsumed;
-        if (consumedRows == candidates.size() && candidates.size() < expirySweepPolicy.candidateWindowSize()) {
+        expiryCursor = skippedBusy ? null : lastConsumed;
+        if (!skippedBusy && consumedRows == candidates.size()
+                && candidates.size() < expirySweepPolicy.candidateWindowSize()) {
             expiryCursor = null;
         }
         return expired;

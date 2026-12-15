@@ -359,7 +359,7 @@ class CheckoutBehaviorTest {
 
     /**
      * 만료 sweep 테스트는 실제로 후보 조회까지 진행해야 하므로 락을 항상 허용합니다.
-     * 락으로 인한 skip 동작 자체는 JdbcExpirySweepLockRepositoryTest가 검증합니다.
+     * 락으로 인한 skip 동작 자체는 ExpirySweepLockRepositoryTest가 검증합니다.
      */
     private static ExpirySweepLockRepository sweepLock() {
         ExpirySweepLockRepository lock = mock(ExpirySweepLockRepository.class);

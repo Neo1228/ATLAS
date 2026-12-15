@@ -22,6 +22,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -31,6 +32,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -52,6 +54,7 @@ public class PaymentRecoveryScheduler {
     private final CheckoutPaymentService checkouts;
     private final OrderRefundService refunds;
     private final MeterRegistry meters;
+    private final Clock clock;
     private final int batchSize;
     private final Duration leaseDuration;
     private final int maxAttempts;
@@ -70,6 +73,26 @@ public class PaymentRecoveryScheduler {
             CheckoutPaymentService checkouts,
             OrderRefundService refunds,
             MeterRegistry meters,
+            int batchSize,
+            Duration leaseDuration,
+            int maxAttempts,
+            int maxAbandonedClaims,
+            Duration maxAge,
+            Duration baseBackoff,
+            Duration maxBackoff) {
+        this(recovery, payments, orders, checkouts, refunds, meters, Clock.systemUTC(), batchSize, leaseDuration,
+                maxAttempts, maxAbandonedClaims, maxAge, baseBackoff, maxBackoff);
+    }
+
+    @Autowired
+    public PaymentRecoveryScheduler(
+            PaymentRecoveryService recovery,
+            PaymentService payments,
+            OrderService orders,
+            CheckoutPaymentService checkouts,
+            OrderRefundService refunds,
+            MeterRegistry meters,
+            Clock clock,
             @Value("${atlas.payment.recovery.batch-size:10}") int batchSize,
             @Value("${atlas.payment.recovery.lease-duration:PT60S}") Duration leaseDuration,
             @Value("${atlas.payment.recovery.max-attempts:202}") int maxAttempts,
@@ -83,6 +106,7 @@ public class PaymentRecoveryScheduler {
         this.checkouts = Objects.requireNonNull(checkouts);
         this.refunds = Objects.requireNonNull(refunds);
         this.meters = Objects.requireNonNull(meters);
+        this.clock = Objects.requireNonNull(clock);
         if (batchSize < 1 || batchSize > 100 || maxAttempts < 1 || maxAbandonedClaims < 1
                 || leaseDuration.isNegative() || leaseDuration.isZero()
                 || maxAge.isNegative() || maxAge.isZero()
@@ -150,7 +174,7 @@ public class PaymentRecoveryScheduler {
         try {
             // 승인 화면에서 이탈한 결제는 callback이 없어 WAITING_FOR_BUYER에 머문다. deadline이
             // 지난 job을 되돌려 provider 상태 확인과 owner 적용을 다시 태운다.
-            int resumed = recovery.resumeExpiredApprovalWaits(batchSize);
+            int resumed = recovery.resumeExpiredApprovalWaits(batchSize, clock.instant());
             if (resumed > 0) {
                 Counter.builder("atlas.payment.recovery.approval.resumed").register(meters)
                         .increment(resumed);
@@ -247,7 +271,7 @@ public class PaymentRecoveryScheduler {
     private boolean approvalWindowExpired(PaymentResponse payment) {
         return payment.state() == PaymentState.AUTHORIZATION_PENDING
                 && (payment.approvalExpiresAt() == null
-                    || !Instant.now().isBefore(payment.approvalExpiresAt()));
+                    || !clock.instant().isBefore(payment.approvalExpiresAt()));
     }
 
     private void reconcilePaymentOwner(PaymentRecoveryResponse.Job job, PaymentResponse payment) {

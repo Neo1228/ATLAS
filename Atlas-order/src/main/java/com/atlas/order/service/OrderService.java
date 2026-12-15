@@ -40,4 +40,7 @@ public interface OrderService {
 
     /** 특정 PAID 주문의 항목 attribution을 조회한다. 공개 주문 응답에 token을 노출하지 않고 전환을 검증할 때 쓴다. */
     List<OrderViewResponse.PaidAttribution> findPaidAttributionsForOrder(UUID orderId);
+
+    /** 완료된 환불을 주문 항목별 금액으로 조회한다. 광고 전환 보정 대조용 읽기 계약이다. */
+    List<OrderViewResponse.AttributionRefund> findAttributionRefunds(UUID orderId);
 }

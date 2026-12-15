@@ -11,6 +11,7 @@ import com.atlas.settlement.model.PayPalBalanceReportRowStatus;
 import com.atlas.settlement.model.PayPalBalanceReportRun;
 import com.atlas.settlement.service.PayPalBalanceReportOperatorService;
 import com.atlas.settlement.service.PayPalBalanceReportStore;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -33,9 +34,11 @@ public class PayPalBalanceReportOperatorServiceImpl implements PayPalBalanceRepo
             PayPalBalanceReportRowStatus.DUPLICATE);
 
     private final PayPalBalanceReportStore store;
+    private final Clock clock;
 
-    public PayPalBalanceReportOperatorServiceImpl(PayPalBalanceReportStore store) {
+    public PayPalBalanceReportOperatorServiceImpl(PayPalBalanceReportStore store, Clock clock) {
         this.store = Objects.requireNonNull(store, "store");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     @Override
@@ -110,7 +113,7 @@ public class PayPalBalanceReportOperatorServiceImpl implements PayPalBalanceRepo
         }
 
         PayPalBalanceReportDisposition candidate = new PayPalBalanceReportDisposition(UUID.randomUUID(), runId,
-                rowNumber, disposition, actor, cleanReason, idempotencyKey, Instant.now().truncatedTo(ChronoUnit.MICROS));
+                rowNumber, disposition, actor, cleanReason, idempotencyKey, Instant.now(clock).truncatedTo(ChronoUnit.MICROS));
         if (store.insertDispositionIfAbsent(candidate).isPresent()) {
             return toResponse(candidate);
         }

@@ -464,7 +464,7 @@ public class PaymentRecoveryRepository {
      * job을 {@code PENDING}으로 재개해 provider 상태 조회와 owner 적용을 다시 태운다. 재개
      * 사유를 {@code last_error_code}에 남겨 자동 재개와 buyer callback을 구분한다.
      */
-    public int resumeExpiredApprovalWaits(int limit) {
+    public int resumeExpiredApprovalWaits(int limit, Instant now) {
         if (limit < 1 || limit > MAX_BATCH_SIZE) {
             throw new IllegalArgumentException("limit must be between 1 and 100");
         }
@@ -479,7 +479,7 @@ public class PaymentRecoveryRepository {
                       -- 진입 시 항상 deadline을 남기므로, NULL은 즉시 확정 대상으로 본다. 그렇지
                       -- 않으면 이 행들은 재개 대상에서도 만료 대상에서도 빠져 영원히 남는다.
                       AND (attempt.approval_expires_at IS NULL
-                           OR attempt.approval_expires_at <= CURRENT_TIMESTAMP)
+                           OR attempt.approval_expires_at <= ?)
                     ORDER BY attempt.approval_expires_at NULLS FIRST, work.recovery_job_id
                     LIMIT ?
                     FOR UPDATE OF work SKIP LOCKED
@@ -487,15 +487,15 @@ public class PaymentRecoveryRepository {
                 UPDATE payment_recovery_job AS work
                 SET status = 'PENDING',
                     attempt_count = 0,
-                    retry_window_started_at = CURRENT_TIMESTAMP,
-                    available_at = CURRENT_TIMESTAMP,
+                    retry_window_started_at = ?,
+                    available_at = ?,
                     lease_token = NULL,
                     lease_until = NULL,
                     last_error_code = 'APPROVAL_WINDOW_EXPIRED',
-                    updated_at = CURRENT_TIMESTAMP
+                    updated_at = ?
                 FROM expired
                 WHERE work.recovery_job_id = expired.recovery_job_id
-                """, limit);
+                """, Timestamp.from(now), limit, Timestamp.from(now), Timestamp.from(now), Timestamp.from(now));
     }
 
     /**

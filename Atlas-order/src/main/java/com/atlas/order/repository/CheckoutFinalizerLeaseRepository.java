@@ -1,7 +1,6 @@
 package com.atlas.order.repository;
 
-import java.sql.Timestamp;
-import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,24 +16,37 @@ public class CheckoutFinalizerLeaseRepository {
         this.jdbc = jdbc;
     }
 
+    /** claim과 만료 판정 모두 DB 시각을 쓴다. 노드 간 Clock 차이가 lease 소유권을 뒤집지 않게 한다. */
     @Transactional
-    public List<UUID> claim(String state, int limit, Instant now, Instant leaseUntil, UUID owner) {
+    public List<UUID> claim(String state, int limit, Duration leaseDuration, UUID owner) {
         return jdbc.query("""
                 WITH due AS (
                     SELECT checkout_id
                     FROM buyer_checkout
                     WHERE state = ?
-                      AND (finalizer_lease_until IS NULL OR finalizer_lease_until <= ?)
+                      AND (finalizer_lease_until IS NULL OR finalizer_lease_until <= clock_timestamp())
                     ORDER BY created_at, checkout_id
                     LIMIT ? FOR UPDATE SKIP LOCKED
                 )
                 UPDATE buyer_checkout checkout
-                SET finalizer_lease_owner = ?, finalizer_lease_until = ?
+                SET finalizer_lease_owner = ?, finalizer_lease_until = clock_timestamp()
+                        + make_interval(secs => ?)
                 FROM due
                 WHERE checkout.checkout_id = due.checkout_id
                 RETURNING checkout.checkout_id
                 """, (resultSet, rowNum) -> resultSet.getObject("checkout_id", UUID.class),
-                state, Timestamp.from(now), limit, owner, Timestamp.from(leaseUntil));
+                state, limit, owner, leaseDuration.toMillis() / 1000.0);
+    }
+
+    /** 긴 batch를 처리하는 동안 lease를 같은 owner 조건으로 갱신한다. */
+    @Transactional
+    public boolean renew(UUID checkoutId, UUID owner, Duration leaseDuration) {
+        if (checkoutId == null || owner == null) return false;
+        return jdbc.update("""
+                UPDATE buyer_checkout
+                SET finalizer_lease_until = clock_timestamp() + make_interval(secs => ?)
+                WHERE checkout_id = ? AND finalizer_lease_owner = ?
+                """, leaseDuration.toMillis() / 1000.0, checkoutId, owner) == 1;
     }
 
     /**

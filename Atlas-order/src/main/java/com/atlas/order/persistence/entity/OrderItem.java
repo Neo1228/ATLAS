@@ -106,12 +106,19 @@ public class OrderItem {
     }
 
     public long refundAmountWon(int refundQuantity, int previouslyRefundedQuantity) {
+        return refundAmountWon(quantity, unitPriceWon, couponDiscountWon, refundQuantity,
+                previouslyRefundedQuantity);
+    }
+
+    /** 주문 항목 스냅숏의 수량·단가·할인으로 환불 금액을 계산한다. 환불 대조 read model과 같은 식을 쓴다. */
+    public static long refundAmountWon(int orderedQuantity, long unitPriceWon, long couponDiscountWon,
+            int refundQuantity, int previouslyRefundedQuantity) {
         int endQuantity = Math.addExact(previouslyRefundedQuantity, refundQuantity);
-        if (refundQuantity <= 0 || previouslyRefundedQuantity < 0 || endQuantity > quantity) {
+        if (refundQuantity <= 0 || previouslyRefundedQuantity < 0 || endQuantity > orderedQuantity) {
             throw new IllegalArgumentException("Refund quantity exceeds order item snapshot");
         }
-        long discountPerUnit = couponDiscountWon / quantity;
-        int discountRemainder = (int) (couponDiscountWon % quantity);
+        long discountPerUnit = couponDiscountWon / orderedQuantity;
+        int discountRemainder = (int) (couponDiscountWon % orderedQuantity);
         int previouslyDiscountedUnits = Math.min(previouslyRefundedQuantity, discountRemainder);
         int newlyDiscountedUnits = Math.min(endQuantity, discountRemainder) - previouslyDiscountedUnits;
         long refundDiscountWon = Math.addExact(Math.multiplyExact(discountPerUnit, refundQuantity),

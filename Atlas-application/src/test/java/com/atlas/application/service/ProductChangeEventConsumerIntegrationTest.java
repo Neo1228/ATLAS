@@ -8,6 +8,7 @@ import com.atlas.catalog.service.impl.ProductSearchServiceImpl;
 import com.atlas.support.ReadModelTestDatabase;
 import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Properties;
@@ -44,7 +45,7 @@ class ProductChangeEventConsumerIntegrationTest {
         // 재색인 경로(원본 DB)는 이 시험의 대상이 아니라 원본 저장소는 넘기지 않는다.
         ProductSearchServiceImpl search = new ProductSearchServiceImpl(
                 new PostgresProductSearchRepository(dataSource), null);
-        ProductChangeEventConsumer consumer = new ProductChangeEventConsumer(search, new SimpleMeterRegistry(),
+        ProductChangeEventConsumer consumer = new ProductChangeEventConsumer(search, new SimpleMeterRegistry(), Clock.systemUTC(),
                 KAFKA.getBootstrapServers(), TOPIC, "catalog-search-it", 500);
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();

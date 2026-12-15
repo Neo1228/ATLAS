@@ -12,31 +12,52 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@RequiredArgsConstructor
 public class ProductChangeEventServiceImpl implements ProductChangeEventService {
     private final ProductChangeEventRepository events;
     private final Clock clock;
+    private final TransactionTemplate transactions;
+
+    public ProductChangeEventServiceImpl(ProductChangeEventRepository events, Clock clock,
+            PlatformTransactionManager transactionManager) {
+        this.events = events;
+        this.clock = clock;
+        this.transactions = new TransactionTemplate(transactionManager);
+    }
 
     @Override
-    @Transactional
-    public int relay(int batchSize, ProductChangePublisher publisher) {
-        List<ProductChangeRow> claimed = events.claim(batchSize);
-        if (claimed.isEmpty()) return 0;
-        // 같은 상품의 밀린 행은 모두 같은(최신) 상태를 싣는다. 가장 이른 변경 시각 하나만 남겨 보내고 전부 나간 것으로 표시한다.
+    public int relay(int batchSize, Duration leaseDuration, ProductChangePublisher publisher) {
+        if (batchSize < 1 || batchSize > 5000) throw new IllegalArgumentException("Invalid catalog change batch size");
+        if (leaseDuration == null || leaseDuration.isZero() || leaseDuration.isNegative()) {
+            throw new IllegalArgumentException("Invalid catalog change lease duration");
+        }
+        UUID leaseToken = UUID.randomUUID();
+        List<ProductChangeRow> claimed = transactions.execute(status -> events.claim(batchSize, leaseToken, leaseDuration));
+        if (claimed == null || claimed.isEmpty()) return 0;
         Map<UUID, ProductChangeResponse> byProduct = new LinkedHashMap<>();
         List<Long> eventIds = new ArrayList<>(claimed.size());
         for (ProductChangeRow row : claimed) {
             byProduct.putIfAbsent(row.productId(), toResponse(row));
             eventIds.add(row.eventId());
         }
-        publisher.publish(List.copyOf(byProduct.values()));
-        events.markPublished(eventIds);
-        return claimed.size();
+        try {
+            publisher.publish(List.copyOf(byProduct.values()));
+        } catch (RuntimeException failure) {
+            try {
+                transactions.executeWithoutResult(status -> events.releaseLease(eventIds, leaseToken));
+            } catch (RuntimeException releaseFailure) {
+                failure.addSuppressed(releaseFailure);
+            }
+            throw failure;
+        }
+        Integer marked = transactions.execute(status -> events.markPublished(eventIds, leaseToken));
+        return marked == null ? 0 : marked;
     }
 
     private static ProductChangeResponse toResponse(ProductChangeRow row) {

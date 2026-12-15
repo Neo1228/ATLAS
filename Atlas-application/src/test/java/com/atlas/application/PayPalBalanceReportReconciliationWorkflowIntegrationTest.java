@@ -25,6 +25,7 @@ import com.atlas.settlement.service.impl.PayPalBalanceReportOperatorServiceImpl;
 import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -91,7 +92,7 @@ class PayPalBalanceReportReconciliationWorkflowIntegrationTest {
         PayPalBalanceReportRepository store = new PayPalBalanceReportRepository(jdbc);
         reconciliation = new PayPalBalanceReportReconciliationService(matchQuery, new PayPalBalanceReportParserImpl());
         ingestion = new PayPalBalanceReportRunIngestionService(reconciliation, store);
-        operator = new PayPalBalanceReportOperatorServiceImpl(store);
+        operator = new PayPalBalanceReportOperatorServiceImpl(store, Clock.systemUTC());
     }
 
     @Test

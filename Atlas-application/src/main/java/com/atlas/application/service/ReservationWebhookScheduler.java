@@ -3,6 +3,7 @@ package com.atlas.application.service;
 import com.atlas.order.dto.response.ReservationWebhookResponse;
 import com.atlas.order.service.ReservationWebhookOutboxService;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -32,6 +33,7 @@ public class ReservationWebhookScheduler {
     private final Duration retryBase;
     private final Duration retryCap;
     private final Duration claimLease;
+    private final Clock clock;
 
     public ReservationWebhookScheduler(ReservationWebhookOutboxService outbox,
             @Value("${atlas.order-inventory-reservation.webhook.connect-timeout:PT1S}") Duration connectTimeout,
@@ -39,7 +41,8 @@ public class ReservationWebhookScheduler {
             @Value("${atlas.order-inventory-reservation.webhook.claim-size:200}") int claimSize,
             @Value("${atlas.order-inventory-reservation.webhook.retry-budget-ratio:0.1}") double retryBudgetRatio,
             @Value("${atlas.order-inventory-reservation.webhook.retry-base:PT1S}") Duration retryBase,
-            @Value("${atlas.order-inventory-reservation.webhook.retry-cap:PT1M}") Duration retryCap) {
+            @Value("${atlas.order-inventory-reservation.webhook.retry-cap:PT1M}") Duration retryCap,
+            Clock clock) {
         if (connectTimeout == null || connectTimeout.isZero() || connectTimeout.isNegative()
                 || readTimeout == null || readTimeout.isZero() || readTimeout.isNegative()
                 || claimSize < 1 || retryBudgetRatio < 0 || retryBudgetRatio > 1
@@ -51,8 +54,9 @@ public class ReservationWebhookScheduler {
         this.retryBudgetRatio = retryBudgetRatio;
         this.retryBase = retryBase;
         this.retryCap = retryCap;
-        // claim한 200건을 순차 HTTP로 처리하는 최악 시간보다 lease가 짧으면 다른 worker가 중복 claim한다.
-        this.claimLease = readTimeout.multipliedBy(claimSize).plusSeconds(10);
+        // claim한 200건을 순차 HTTP로 처리하는 최악 시간(connect + read + 여유)보다 lease가 짧으면 다른 worker가 중복 claim한다.
+        this.claimLease = connectTimeout.plus(readTimeout).plusSeconds(2).multipliedBy(claimSize);
+        this.clock = clock;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(connectTimeout);
         factory.setReadTimeout(readTimeout);
@@ -63,9 +67,9 @@ public class ReservationWebhookScheduler {
             fixedDelayString = "${atlas.order-inventory-reservation.webhook.poll-interval:PT1S}",
             scheduler = "reservationWebhookTaskScheduler")
     public void deliverDue() {
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         UUID leaseToken = UUID.randomUUID();
-        List<ReservationWebhookResponse.Delivery> deliveries = outbox.claim(claimSize, now, now.plus(claimLease), leaseToken);
+        List<ReservationWebhookResponse.Delivery> deliveries = outbox.claim(claimSize, claimLease, leaseToken);
         int retryBudget = retryBudget(deliveries.size());
         int retries = 0;
         for (ReservationWebhookResponse.Delivery delivery : deliveries) {
@@ -75,25 +79,33 @@ public class ReservationWebhookScheduler {
                         .body(new Payload(delivery.workflowId(), delivery.workflowState(), delivery.lastErrorCode(),
                                 now.toString()))
                         .retrieve().toBodilessEntity();
-                outbox.delivered(delivery.outboxId(), Instant.now(), leaseToken);
+                if (!outbox.delivered(delivery.outboxId(), leaseToken)) {
+                    LOGGER.warn("Reservation webhook lease lost outboxId={} stage=delivered", delivery.outboxId());
+                }
             } catch (RuntimeException failure) {
                 int attempts = delivery.attempts() + 1;
                 if (attempts >= MAX_ATTEMPTS) {
-                    outbox.retry(delivery.outboxId(), attempts, failure.getClass().getSimpleName(),
-                            Instant.now(), true, leaseToken);
+                    if (!outbox.retry(delivery.outboxId(), attempts, failure.getClass().getSimpleName(),
+                            Duration.ZERO, true, leaseToken)) {
+                        LOGGER.warn("Reservation webhook lease lost outboxId={} stage=dead", delivery.outboxId());
+                    }
                     LOGGER.warn("Reservation webhook dead outboxId={} attempts={}", delivery.outboxId(), attempts);
                     continue;
                 }
                 if (retries >= retryBudget) {
-                    outbox.defer(delivery.outboxId(), Instant.now().plus(RETRY_WINDOW), leaseToken);
+                    if (!outbox.defer(delivery.outboxId(), RETRY_WINDOW, leaseToken)) {
+                        LOGGER.warn("Reservation webhook lease lost outboxId={} stage=defer", delivery.outboxId());
+                    }
                     LOGGER.warn("Reservation webhook deferred by retry budget outboxId={} budget={}",
                             delivery.outboxId(), retryBudget);
                     continue;
                 }
                 retries++;
                 Duration delay = fullJitter(attempts);
-                outbox.retry(delivery.outboxId(), attempts, failure.getClass().getSimpleName(),
-                        Instant.now().plus(delay), false, leaseToken);
+                if (!outbox.retry(delivery.outboxId(), attempts, failure.getClass().getSimpleName(), delay, false,
+                        leaseToken)) {
+                    LOGGER.warn("Reservation webhook lease lost outboxId={} stage=retry", delivery.outboxId());
+                }
                 LOGGER.warn("Reservation webhook retry outboxId={} attempts={} delayMs={}",
                         delivery.outboxId(), attempts, delay.toMillis());
             }

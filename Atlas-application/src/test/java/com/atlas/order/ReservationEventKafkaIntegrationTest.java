@@ -12,6 +12,7 @@ import com.atlas.order.service.impl.ReservationEventServiceImpl;
 import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -76,6 +77,7 @@ class ReservationEventKafkaIntegrationTest {
             context.registerBean("transactionManager", PlatformTransactionManager.class,
                     () -> new DataSourceTransactionManager(dataSource));
             context.registerBean(ReservationEventRepository.class);
+            context.registerBean(Clock.class, Clock::systemUTC);
             context.registerBean(ReservationEventServiceImpl.class);
             context.refresh();
             ReservationEventService eventLog = context.getBean(ReservationEventService.class);

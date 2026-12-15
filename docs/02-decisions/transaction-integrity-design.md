@@ -88,16 +88,9 @@ Monzo는 payment lifecycle에서 잘못된 상태를 잡는 coherence check를 �
 
 ATLAS는 클릭 attribution token을 장바구니·주문 항목에 전파하고, `PAID` 주문 항목과 클릭 기록을 서버에서 멱등 대조해 전환을 기록한다.[ADR-0173](adr/ADR-0173-ad-retail-media-order-attribution.md), [ADR-0175](adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [EXP-198](../03-experiments/EXP-198-ad-click-token-reconciliation.md)
 
-아직 해결하지 않은 경계는 **결제 후 환불·분쟁·부분 취소**가 전환 가치를 바꾸는 경우다. 현재 전환은 `PAID` 시점 기준으로 잠기므로, 환불이 발생해도 원 전환을 소급 수정하지 않는다.
+결제 후 환불은 원 전환을 수정하지 않고 별도 `RETRACT` 보정 원장에 멱등 기록한다. 완료된 환불 사실을 `OrderService` 계약으로 읽는 비동기 대조 경계이며, 주문 환불 transaction은 광고 모듈 실패에 의존하지 않는다.[ADR-0183](adr/ADR-0183-ad-conversion-refund-adjustment.md), [EXP-205](../03-experiments/EXP-205-ad-conversion-adjustment.md)
 
-설계 후보는 다음과 같다.
-
-1. 원 전환을 불변으로 두고, 환불·분쟁 금액만큼 `RETRACT` 또는 `RESTATE` adjustment 전표를 새로 추가한다.
-2. adjustment 키는 `(원 전환 id, 사유, provider 이벤트 id)`로 멱등 처리한다.
-3. 전환 집계는 원 전환과 adjustment의 합으로 파생하고, 광고비 정산·ROAS 보고서는 별도 시점 값을 보존한다.
-4. 환불과 광고 전환 보정 사이의 순서는 outbox 이벤트로 연결하되, 광고 쪽 실패가 결제·환불 트랜잭션을 막지 않도록 분리한다.
-
-이 항목은 구현 전 설계이며, 후속 이슈 [#1308](https://github.com/Neo1228/ATLAS/issues/1308)에서 시나리오와 처리량 한도를 먼저 정한다.
+남은 경계는 분쟁·역전 보정의 주문 항목별 금액 배분 자동화와 일별 정산 스냅샷 고정이다. 현재 보정 원장은 `source_type` 계약만 열어 두었고, `/stats`는 조회 시점에 원 전환과 보정 합계를 계산한다. 부하 기반 보정 지연 SLO는 EXP-205 가정 시나리오를 실제 clean 측정으로 확정해야 한다.
 
 ## 5. 외부 사례와 ATLAS 구현의 차이
 

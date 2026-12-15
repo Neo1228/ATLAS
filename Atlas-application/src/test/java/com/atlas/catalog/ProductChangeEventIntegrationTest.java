@@ -7,10 +7,12 @@ import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.dto.response.ProductChangeResponse;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.model.ProductStatus;
+import com.atlas.catalog.repository.ProductChangeEventRepository;
 import com.atlas.catalog.service.ProductChangeEventService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.support.SharedPostgresContainer;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -46,6 +49,7 @@ class ProductChangeEventIntegrationTest {
     @Autowired ProductService productService;
     @Autowired SellerService sellerService;
     @Autowired ProductChangeEventService events;
+    @Autowired ProductChangeEventRepository eventRows;
     @Autowired JdbcTemplate jdbc;
 
     @Test
@@ -94,6 +98,28 @@ class ProductChangeEventIntegrationTest {
         drain(published);
         assertThat(published).extracting(ProductChangeResponse::productId).contains(productId);
         assertThat(unpublished(productId)).isZero();
+    }
+
+    @Test
+    void publishRunsOutsideTransactionAndLeaseFencingRejectsStaleWorker() {
+        UUID productId = newProduct("outbox-lease-probe");
+        UUID lease = UUID.randomUUID();
+        var claimed = eventRows.claim(1000, lease, Duration.ofSeconds(30));
+        assertThat(claimed).isNotEmpty();
+        List<Long> ids = claimed.stream().map(row -> row.eventId()).toList();
+        assertThat(eventRows.claim(1000, UUID.randomUUID(), Duration.ofSeconds(30))).isEmpty();
+        assertThat(eventRows.markPublished(ids, UUID.randomUUID())).isZero();
+        assertThat(eventRows.releaseLease(ids, UUID.randomUUID())).isZero();
+        assertThat(eventRows.markPublished(ids, lease)).isEqualTo(ids.size());
+        assertThat(unpublished(productId)).isZero();
+        newProduct("outbox-tx-probe");
+
+        List<ProductChangeResponse> published = new ArrayList<>();
+        events.relay(1000, batch -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            published.addAll(batch);
+        });
+        assertThat(published).isNotEmpty();
     }
 
     private int drain(List<ProductChangeResponse> sink) {
