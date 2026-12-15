@@ -29,6 +29,46 @@
 | PAID 주문 10,000원 전환 | `value_micros` 10,000,000,000, stats ROAS 10000 |
 | 같은 eventId replay / 다른 orderId 충돌 | duplicate true / 예외 |
 
-## 부하 측정과 GUI
+## 부하 측정
 
-부하 측정 및 Grafana 캡처 결과를 이어서 기록한다.
+- 조건: measure-lock 단독, evidence stack commit 83a63e2b + Redis overlay(`ATLAS_AD_FREQUENCY_CAP_ENABLED=true`), 단일 앱 JVM, PostgreSQL, Redis 1대, 500/s 20초, 사용자 pool 2,000, 캠페인 빈도 상한 2/3600초, ASAP pacing
+- 실행: `load-tests/evidence/stack.sh k6 ad1289 ad-bid-load.js -e BASE_URL=http://application:8080 -e AD_SITE_ID=<seller> -e AD_USER_POOL=2000 -e RATE=500 -e DURATION=20s`
+- k6 결과: 요청 9,997, p95 6.24ms, 평균 2.21ms, threshold 실패(503 72건, 0.72%)
+- 결과 지표: `FREQUENCY_CAPPED` no-bid 8,899건, 빈도 슬롯 예약 1,026건, 입찰 1,026건, load shedding normal 503 72건
+- 해석: 두 번째부터 같은 사용자 빈도 슬롯은 Redis sliding window 거절, 슬롯 예약 건수와 입찰 성공 건수 일치. 72건 503은 measure-lock 단독 조건 normal priority load shedding 503 꼬리이며 빈도 제한과 별도 지표. 다중 JVM 확장성과 Redis failover 측정 0건
+
+## 전환 E2E
+
+- PAID 주문 10,000원(`order_item` 1건)에 대해 서로 다른 20개 bid의 `IMPRESSION` → `CLICK` → `CONVERSION(orderId)`를 실제 HTTP로 호출
+- DB: `ad_event` IMPRESSION 20, CLICK 20, CONVERSION 20, order_id 20, `value_micros` 합계 200,000,000,000(= 20건 × 10,000원)
+- Prometheus: `atlas_ad_conversion_value_micros_total` 200,000,000,000
+
+## GUI
+
+### Redis 빈도 제한 결과
+
+![빈도 제한 결과](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1290/ad1289-freqcap-tight.png)
+
+- 파일: `evidence/pr-1290/ad1289-freqcap-tight.png`, 공식 grafana-image-renderer panel 6
+- 시간 창: 2026-12-15 12:29:29–12:29:46 KST (epoch 1797305369–1797305386)
+- 생성 명령: `load-tests/evidence/render-panel.sh atlas-ad 6 1797305369 1797305386 <out.png>`
+- 보는 법: capped(초록) 약 188 ops/s에서 0으로 감소, reserved(노랑) 약 19 ops/s. 두 계열 모두 빈도 제한 원자 연산 결과
+- sha256: `33ecdd42934a5ee60912370d4ea0a0961ec31ebcd5f8d062dfd1490888b7a438`
+
+### no-bid 사유
+
+![no-bid 사유](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1290/ad1289-nobid-tight.png)
+
+- 파일: `evidence/pr-1290/ad1289-nobid-tight.png`, panel 3, 같은 시간 창
+- 보는 법: `FREQUENCY_CAPPED` 계열만 188 ops/s에서 감소. 부하 구간의 no-bid가 빈도 제한 때문임을 확인
+- sha256: `95e7da392f22e8e0a5494f633c46d9d76ee2bff05a0d498ac436d584c7f3af46`
+
+### 전환 귀속 금액
+
+![전환 귀속 금액](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1290/ad1289-value-tight.png)
+
+- 파일: `evidence/pr-1290/ad1289-value-tight.png`, panel 7
+- 시간 창: 2026-12-15 12:36:42–12:37:00 KST (epoch 1797305802–1797305820)
+- 생성 명령: `load-tests/evidence/render-panel.sh atlas-ad 7 1797305802 1797305820 <out.png>`
+- 보는 법: 3초 간격 전환 8회로 증가한 `value_micros` counter 변화율(원/초)이 1.5K에서 3.4K로 상승
+- sha256: `fbcd5f7920363c84f33b44a1d5bafc1ee55059a83f6bdfd53ade0e356f0fcd5d`
