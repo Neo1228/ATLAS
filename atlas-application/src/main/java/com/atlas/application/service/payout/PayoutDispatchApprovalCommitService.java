@@ -75,9 +75,9 @@ public class PayoutDispatchApprovalCommitService {
                 currentRecipient.verifiedEmail().getBytes(StandardCharsets.UTF_8))) {
             throw conflict("Existing provider dispatch recipient differs from the verified Seller identity");
         }
-        recordAction(payoutId, idempotencyKey, firstApproval
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, firstApproval
                 ? PayoutOperatorActionType.PAYOUT_APPROVED : PayoutOperatorActionType.PAYOUT_APPROVAL_REPLAYED,
-                actor, reason);
+                actor, reason, clock.instant());
         return approved;
     }
 
@@ -86,7 +86,7 @@ public class PayoutDispatchApprovalCommitService {
         PayoutResponse.SellerPayout payout = payouts.find(payoutId);
         if (actions.matches(payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_APPROVED, actor, reason)) return payout;
         payout = payouts.requireApprovedForReplay(payoutId);
-        recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_APPROVAL_REPLAYED, actor, reason);
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_APPROVAL_REPLAYED, actor, reason, clock.instant());
         return payout;
     }
 
@@ -94,7 +94,7 @@ public class PayoutDispatchApprovalCommitService {
     public PayoutResponse.SellerPayout cancel(UUID payoutId, String idempotencyKey, String actor, String reason) {
         PayoutResponse.SellerPayout cancelled = payouts.cancelBeforeDispatch(payoutId, "OPERATOR_CANCELLED");
         dispatches.cancelPending(payoutId);
-        recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_CANCELLED, actor, reason);
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_CANCELLED, actor, reason, clock.instant());
         return cancelled;
     }
 
@@ -124,7 +124,7 @@ public class PayoutDispatchApprovalCommitService {
                         + "resolve-provider-review");
             }
             if (dispatches.requeueNeedsReview(payoutId)) {
-                recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_REQUEUED, actor, reason);
+                PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, PayoutOperatorActionType.PAYOUT_REQUEUED, actor, reason, clock.instant());
                 return payout;
             }
             PayoutDispatchRecord latest = dispatches.find(payoutId).orElseThrow(
@@ -156,13 +156,6 @@ public class PayoutDispatchApprovalCommitService {
                 && plan.paypalRequestId().equals(record.paypalRequestId())
                 && plan.requestPayloadSha256().equals(record.requestPayloadSha256());
     }
-    private void recordAction(UUID payoutId, String idempotencyKey, PayoutOperatorActionType action,
-            String actor, String reason) {
-        if (!actions.record(payoutId, idempotencyKey, action, actor, reason, clock.instant())) {
-            throw conflict("Payout operator idempotency key was reused for different facts");
-        }
-    }
-
     private static boolean sameRecipient(SellerPayoutProfileService.ActiveRecipient left,
             SellerPayoutProfileService.ActiveRecipient right) {
         return left.sellerId().equals(right.sellerId()) && left.accountId().equals(right.accountId())

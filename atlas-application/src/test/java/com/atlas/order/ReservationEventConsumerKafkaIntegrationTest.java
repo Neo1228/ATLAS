@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.application.config.ReservationEventConfiguration;
 import com.atlas.application.service.ReservationEventScheduler;
-import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
+import com.atlas.application.provider.event.EventBrokerPublishers;
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.service.ReservationEventService;
 import com.atlas.order.service.impl.ReservationEventServiceImpl;
@@ -340,9 +340,9 @@ class ReservationEventConsumerKafkaIntegrationTest {
 
         private void send(KafkaProducer<String, String> producer, UUID workflowId, int version) {
             ProducerRecord<String, String> record = new ProducerRecord<>(topic, workflowId.toString(),
-                    "{\"schemaVersion\":" + ReservationEventBrokerPublisher.SCHEMA_VERSION + ",\"workflowId\":\""
+                    "{\"schemaVersion\":" + EventBrokerPublishers.SCHEMA_VERSION + ",\"workflowId\":\""
                             + workflowId + "\",\"aggregateVersion\":" + version + "}");
-            record.headers().add(ReservationEventBrokerPublisher.EVENT_ID_HEADER,
+            record.headers().add(EventBrokerPublishers.EVENT_ID_HEADER,
                     (workflowId + ":" + version).getBytes(StandardCharsets.UTF_8));
             producer.send(record);
         }
@@ -430,7 +430,7 @@ class ReservationEventConsumerKafkaIntegrationTest {
             context.registerBean(ReservationEventRepository.class);
             context.registerBean(ReservationEventServiceImpl.class);
             context.refresh();
-            ReservationEventBrokerPublisher kafkaPublisher = new ReservationEventBrokerPublisher(
+            EventBrokerPublishers.Reservation kafkaPublisher = new EventBrokerPublishers.Reservation(
                     configuration.reservationEventKafkaTemplate(producers), topic, Duration.ofSeconds(10));
             worker = new ReservationEventScheduler(context.getBean(ReservationEventService.class),
                     new FailingAfterSendPublisher(kafkaPublisher, failuresAfterSend), new SimpleMeterRegistry(), 4,

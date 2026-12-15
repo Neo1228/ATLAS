@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.atlas.application.provider.event.SettlementEntryEventBrokerPublisher;
+import com.atlas.application.provider.event.EventBrokerPublishers;
 import com.atlas.settlement.dto.response.SettlementEntryEventResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -22,7 +22,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
+import com.atlas.application.provider.event.EventBrokerPublishers;
 import com.atlas.order.dto.response.ReservationWorkflowResponse.ReservationEvent;
 import org.junit.jupiter.api.Nested;
 
@@ -105,7 +105,7 @@ class SettlementEntryEventPayloadContractTest {
             sent.add(invocation.getArgument(0));
             return CompletableFuture.<SendResult<String, String>>completedFuture(null);
         });
-        new SettlementEntryEventBrokerPublisher(kafka, "entries", Duration.ofSeconds(10)).publish(entries, checksums);
+        new EventBrokerPublishers.Settlement(kafka, "entries", Duration.ofSeconds(10)).publish(entries, checksums);
     }
 
     @Nested
@@ -167,7 +167,7 @@ class SettlementEntryEventPayloadContractTest {
                 sent.add(invocation.getArgument(0));
                 return CompletableFuture.<SendResult<String, String>>completedFuture(null);
             });
-            new ReservationEventBrokerPublisher(kafka, "events", Duration.ofSeconds(10)).publish(List.of(event));
+            new EventBrokerPublishers.Reservation(kafka, "events", Duration.ofSeconds(10)).publish(List.of(event));
         }
 
     }

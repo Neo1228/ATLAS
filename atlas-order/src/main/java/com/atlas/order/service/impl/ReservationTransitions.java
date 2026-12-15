@@ -1,6 +1,6 @@
 package com.atlas.order.service.impl;
 
-import com.atlas.order.dto.request.LocationReservationItemRequest;
+import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.dto.request.StockClaimRequest;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.order.exception.LocationClientException;
@@ -193,7 +193,7 @@ final class ReservationTransitions {
             try {
                 ReservationWorkflowResponse.RemoteReservation reserved = inventory.reserve(
                         location.fulfillmentLocationId(), workflow.orderId(), location.idempotencyKey(),
-                        location.items().stream().map(item -> new LocationReservationItemRequest(
+                        location.items().stream().map(item -> new Item(
                                 item.sellerId(), item.skuId(), item.quantity())).toList());
                 requireReserved(reserved);
                 if (!Rules.reservationUsable(reserved.expiresAt(), clock.instant(), minimumReservationRemaining)) {
@@ -261,7 +261,7 @@ final class ReservationTransitions {
             try {
                 ReservationWorkflowResponse.RemoteReservation reserved = inventory.reserve(
                         location.fulfillmentLocationId(), workflow.orderId(), location.idempotencyKey(),
-                        location.items().stream().map(item -> new LocationReservationItemRequest(
+                        location.items().stream().map(item -> new Item(
                                 item.sellerId(), item.skuId(), item.quantity())).toList());
                 requireReserved(reserved);
                 if (!Rules.reservationUsable(reserved.expiresAt(), clock.instant(), minimumReservationRemaining)) {

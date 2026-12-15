@@ -24,20 +24,28 @@ public class EventInboxRepository {
     }
 
     public EventInboxClaim claim(String consumer, String eventId, UUID claimedBy, Duration lease) {
-        int changed = jdbc.update("""
-                INSERT INTO event_inbox (consumer, event_id, claimed_by)
-                VALUES (?, ?, ?)
-                ON CONFLICT (consumer, event_id) DO UPDATE
-                SET claimed_by = EXCLUDED.claimed_by, claimed_at = clock_timestamp(),
-                    attempts = event_inbox.attempts + 1
-                WHERE event_inbox.status = 'CLAIMED'
-                  AND event_inbox.claimed_at < clock_timestamp() - make_interval(secs => ?)
-                """, consumer, eventId, claimedBy, lease.toMillis() / 1000.0);
-        if (changed == 1) return EventInboxClaim.CLAIMED;
-        List<String> status = jdbc.queryForList(
-                "SELECT status FROM event_inbox WHERE consumer = ? AND event_id = ?", String.class, consumer, eventId);
-        return status.isEmpty() || EventInboxStatus.DONE.name().equals(status.getFirst()) ? EventInboxClaim.DUPLICATE
-                : EventInboxClaim.IN_FLIGHT;
+        // INSERT ON CONFLICT DO UPDATE가 0행이고 곧바로 SELECT가 빈 결과인 경합(다른 소비자의 release DELETE)은
+        // 완료로 오인하지 않는다. 짧게 재시도하고, 끝내 상태가 없으면 재시도 가능한 IN_FLIGHT로 돌려준다.
+        for (int attempt = 0; attempt < 3; attempt++) {
+            int changed = jdbc.update("""
+                    INSERT INTO event_inbox (consumer, event_id, claimed_by)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT (consumer, event_id) DO UPDATE
+                    SET claimed_by = EXCLUDED.claimed_by, claimed_at = clock_timestamp(),
+                        attempts = event_inbox.attempts + 1
+                    WHERE event_inbox.status = 'CLAIMED'
+                      AND event_inbox.claimed_at < clock_timestamp() - make_interval(secs => ?)
+                    """, consumer, eventId, claimedBy, lease.toMillis() / 1000.0);
+            if (changed == 1) return EventInboxClaim.CLAIMED;
+            List<String> status = jdbc.queryForList(
+                    "SELECT status FROM event_inbox WHERE consumer = ? AND event_id = ?",
+                    String.class, consumer, eventId);
+            if (!status.isEmpty()) {
+                return EventInboxStatus.DONE.name().equals(status.getFirst())
+                        ? EventInboxClaim.DUPLICATE : EventInboxClaim.IN_FLIGHT;
+            }
+        }
+        return EventInboxClaim.IN_FLIGHT;
     }
 
     /** 외부 효과가 없는 소비자용. 청구와 완료를 한 문장으로 한다. 이미 있으면 false(중복)다. */

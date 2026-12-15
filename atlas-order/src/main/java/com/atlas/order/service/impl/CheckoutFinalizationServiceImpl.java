@@ -201,7 +201,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
             checkout.update(BuyerCheckoutState.RESERVED, checkout.totalWon(), now);
             // 이 checkout에 staging된 snapshot과 정확히 일치할 때만 비우고, 이후의 장바구니 변경은 보존한다.
             CartResponse cart = carts.lockForCheckout(checkout.buyerRef());
-            if (!cart.items().isEmpty() && cartMatchesOrderItemSnapshot(cart.items(), current)) {
+            if (!cart.items().isEmpty() && CartCheckoutServiceImpl.cartMatchesOrderItemSnapshot(cart.items(), current, orderItems)) {
                 carts.clearForCheckout(checkout.buyerRef());
             }
             return null;
@@ -323,23 +323,4 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
                 stage, checkoutId, failure.getClass().getSimpleName());
     }
 
-    private boolean cartMatchesOrderItemSnapshot(List<CartItemResponse> cartItems,
-                                                 List<PurchaseOrder> childOrders) {
-        List<Fact> cartFacts = cartItems.stream()
-                .map(item -> new Fact(item.sellerId(), item.skuId(), item.quantity(), item.priceWon()))
-                .sorted(FACT_ORDER).toList();
-        List<Fact> existingFacts = childOrders.isEmpty() ? new ArrayList<>()
-                : orderItems.findAllByOrderIds(childOrders.stream().map(PurchaseOrder::orderId).toList())
-                        .stream()
-                        .map(item -> new Fact(item.sellerId(), item.skuId(), item.quantity(), item.unitPriceWon()))
-                        .collect(Collectors.toCollection(ArrayList::new));
-        existingFacts.sort(FACT_ORDER);
-        return cartFacts.equals(existingFacts);
-    }
-
-    private static final Comparator<Fact> FACT_ORDER = Comparator
-            .comparing(Fact::sellerId).thenComparing(Fact::skuId)
-            .thenComparingInt(Fact::quantity).thenComparingLong(Fact::priceWon);
-
-    private record Fact(UUID sellerId, String skuId, int quantity, long priceWon) { }
 }

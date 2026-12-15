@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 감사 로그({@code domain_audit_event})를 Kafka relay가 읽는 cursor와 lease(V42, ADR-0102 후속, ADR-0169).
@@ -22,8 +23,16 @@ public class DomainAuditEventRepository {
         this.jdbc = jdbc;
     }
 
+    private static void validate(String group) {
+        if (group == null || group.isBlank() || group.length() > 128) {
+            throw new IllegalArgumentException("Invalid audit relay consumer group");
+        }
+    }
+
     /** lease가 비었거나 만료됐을 때만 얻는다. cursor 행이 없으면 처음부터 읽는 행을 만든다. */
+    @Transactional
     public boolean claimLease(String group, UUID leaseToken, Duration leaseDuration) {
+        validate(group);
         return jdbc.update("""
                 INSERT INTO domain_audit_event_relay_cursor (consumer_group, lease_token, lease_until)
                 VALUES (?, ?, clock_timestamp() + make_interval(secs => ?))
@@ -34,7 +43,9 @@ public class DomainAuditEventRepository {
                 """, group, leaseToken, leaseDuration.toMillis() / 1000.0) == 1;
     }
 
+    @Transactional(readOnly = true)
     public List<DomainAuditEventRow> readNext(String group, int limit) {
+        validate(group);
         return jdbc.query("""
                 SELECT e.event_id::text AS event_id, CAST(e.tx_id AS text) AS tx_id, e.occurred_at::text AS occurred_at,
                        e.source_table, e.source_id, e.event_type, e.aggregate_type, e.aggregate_id, e.actor,
@@ -53,7 +64,9 @@ public class DomainAuditEventRepository {
     }
 
     /** lease를 쥔 쪽만 last까지 cursor를 옮기고 lease를 반납한다. lease를 빼앗겼으면 false다. */
+    @Transactional
     public boolean advanceFenced(String group, DomainAuditEventRow last, UUID leaseToken) {
+        validate(group);
         return jdbc.update("""
                 UPDATE domain_audit_event_relay_cursor
                 SET last_tx_id = CAST(? AS xid8), last_event_id = CAST(? AS uuid), lease_token = NULL, lease_until = NULL,
@@ -62,7 +75,9 @@ public class DomainAuditEventRepository {
                 """, last.txId(), last.eventId(), group, leaseToken) == 1;
     }
 
+    @Transactional
     public void releaseLease(String group, UUID leaseToken) {
+        validate(group);
         jdbc.update("""
                 UPDATE domain_audit_event_relay_cursor SET lease_token = NULL, lease_until = NULL
                 WHERE consumer_group = ? AND lease_token = ?

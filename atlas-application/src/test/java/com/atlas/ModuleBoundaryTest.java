@@ -165,7 +165,7 @@ class ModuleBoundaryTest {
             "AuthAttemptLimiterImpl", "FxConversionService",
             "PayPalBalanceReportParserImpl", "PaymentRefunds",
             "PaymentWebhooks", "ProviderAdjustmentRecorder",
-            "ReservationEventBrokerPublisher",
+            "EventBrokerPublishers.Reservation",
             "ReservationTransitions",
             "ReturnRecommendationReviewLlmImpl", "ReturnRecommendationReviewer", "ReturnRecommendationRules", "SellerAccountStandingImpl",
             "SettlementPolicy", "SettlementReconciliationQueryImpl", "ShoppingTools", "StockAdmissionGate");

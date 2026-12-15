@@ -21,7 +21,7 @@
 |---|---|---|
 | HTTP location adapter | application.provider.location | RemoteLocationClient |
 | location bulkhead | application.provider.location | RemoteLocationClient.CellGuard |
-| Kafka event adapter | application.provider.event | ReservationEventBrokerPublisher |
+| Kafka event adapter | application.provider.event | EventBrokerPublishers.Reservation |
 | Redis admission adapter | application.provider.admission | StockAdmissionGate |
 | payout FX service | settlement.service | PayoutFxService |
 | payout age service | settlement.service | PayoutDispatchAgePolicyService |
@@ -57,7 +57,7 @@
 | PayoutDispatchOutcomeService | PayoutDispatchOutcomeServiceImpl | 허용 |
 | PayoutManualOperatorService | PayoutManualOperatorServiceImpl | 허용 |
 | RemoteLocationClient | 0건 | provider adapter |
-| ReservationEventBrokerPublisher | 0건 | provider adapter |
+| EventBrokerPublishers.Reservation | 0건 | provider adapter |
 | StockAdmissionGate | 0건 | provider adapter |
 | RemoteLocationClient.CellGuard | 내부 | provider 내부 협력 class |
 
@@ -67,7 +67,7 @@
 |---|---|
 | application.service.impl.RemoteLocationClient | application.provider.location.RemoteLocationClient |
 | application.service.impl.RemoteLocationClient.CellGuard | application.provider.location.RemoteLocationClient.CellGuard |
-| application.service.impl.ReservationEventBrokerPublisher | application.provider.event.ReservationEventBrokerPublisher |
+| application.service.impl.EventBrokerPublishers.Reservation | application.provider.event.EventBrokerPublishers.Reservation |
 | application.service.impl.StockAdmissionGate | application.provider.admission.StockAdmissionGate |
 | application.service.payout.PayoutManualOperatorService | 제거, controller가 settlement service 호출 |
 
@@ -87,7 +87,7 @@
 |---|---|---|
 | RemoteLocationClient | inventory location HTTP | LocationClient |
 | RemoteLocationClient.CellGuard | 내부 | 내부 bulkhead |
-| ReservationEventBrokerPublisher | Kafka | ReservationEventPublisher |
+| EventBrokerPublishers.Reservation | Kafka | ReservationEventPublisher |
 | StockAdmissionGate | Redis | StockAdmissionControl |
 
 ## Test matrix
@@ -102,7 +102,7 @@
 | layout-audit | R6·R7 0건 |
 | RemoteLocationClientTest | HTTP adapter |
 | StockAdmissionGateTest | Redis adapter |
-| ReservationEventBrokerPublisherTest | Kafka adapter |
+| EventBrokerPublishersReservationTest | Kafka adapter |
 | PayoutManualOperatorServiceImplTest | manual command |
 | PayoutFxServiceImplTest | FX 계산 |
 | PayoutDispatchOutcomeServiceImplTest | outcome 전이 |
@@ -158,7 +158,7 @@
 | `./gradlew :atlas-application:test --tests '*ProviderLayerContractTest'` | provider 경계 |
 | `./gradlew :atlas-application:test --tests '*RemoteLocationClientTest'` | HTTP adapter |
 | `./gradlew :atlas-application:test --tests '*StockAdmissionGateTest'` | Redis adapter |
-| `./gradlew :atlas-application:test --tests '*ReservationEventBrokerPublisherTest'` | Kafka adapter |
+| `./gradlew :atlas-application:test --tests '*EventBrokerPublishersReservationTest'` | Kafka adapter |
 | `./gradlew :atlas-settlement:test --tests '*PayoutFxServiceImplTest'` | FX 계산 |
 | `./gradlew :atlas-settlement:test --tests '*PayoutDispatchOutcomeServiceImplTest'` | outcome 전이 |
 | `./gradlew :atlas-settlement:test --tests '*PayoutManualOperatorServiceImplTest'` | manual 명령 |

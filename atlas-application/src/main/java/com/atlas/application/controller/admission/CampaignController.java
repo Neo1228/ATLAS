@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/campaigns")
+@RequestMapping("/api")
 public class CampaignController {
     private final CampaignService campaigns;
     private final AccountService accounts;
@@ -30,7 +30,7 @@ public class CampaignController {
         this.accounts = accounts;
     }
 
-    @PostMapping
+    @PostMapping("/campaigns")
     @ResponseStatus(HttpStatus.CREATED)
     public AdmissionResponse.Campaign create(@AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody AdmissionHttpRequest.CreateCampaign request) {
@@ -40,12 +40,17 @@ public class CampaignController {
                 request.queueTicketTtlSeconds() == null ? null : Duration.ofSeconds(request.queueTicketTtlSeconds())));
     }
 
-    @PostMapping("/{campaignId}/open")
+    @PostMapping("/sellers/{sellerId}/campaigns/{campaignId}/close")
+    public AdmissionResponse.Campaign close(@PathVariable UUID sellerId, @PathVariable UUID campaignId) {
+        return campaigns.close(sellerId, campaignId);
+    }
+
+    @PostMapping("/campaigns/{campaignId}/open")
     public AdmissionResponse.Campaign open(@PathVariable UUID campaignId) {
         return campaigns.open(campaignId);
     }
 
-    @GetMapping("/{campaignId}")
+    @GetMapping("/campaigns/{campaignId}")
     public AdmissionResponse.Campaign find(@PathVariable UUID campaignId) {
         return campaigns.find(campaignId);
     }

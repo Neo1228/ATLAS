@@ -75,28 +75,67 @@ public class SettlementEntryEventConsumer {
     }
 
     SettlementEntryEventResponse parse(String json) {
-        JsonNode node = mapper.readTree(json);
-        int version = node.path("schemaVersion").asInt(-1);
+        JsonNode node;
+        try {
+            node = mapper.readTree(json);
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("Settlement entry event is not valid JSON", exception);
+        }
+        if (node == null || !node.isObject()) {
+            throw new IllegalArgumentException("Settlement entry event must be a JSON object");
+        }
+        JsonNode versionNode = node.get("schemaVersion");
+        int version = versionNode != null && versionNode.isIntegralNumber() ? versionNode.intValue() : -1;
         if (version != SUPPORTED_SCHEMA_VERSION) {
             throw new IllegalStateException("Unsupported settlement entry event schemaVersion " + version);
         }
-        String kind = node.path("kind").asString("");
+        JsonNode kindNode = node.get("kind");
+        String kind = kindNode != null && kindNode.isString() ? kindNode.asString() : "";
         return switch (kind) {
-            case "ENTRY" -> new SettlementEntryEventResponse.Entry(node.path("eventSeq").asLong(),
-                    node.path("txId").asLong(), uuid(node, "ledgerEntryId"), uuid(node, "sellerId"),
-                    uuid(node, "journalId"), node.path("accountCode").asString(), node.path("entrySide").asString(),
-                    node.path("amountWon").asLong(), Instant.parse(node.path("recordedAt").asString()),
-                    Instant.parse(node.path("occurredAt").asString()));
-            case "CHECKSUM" -> new SettlementEntryEventResponse.Checksum(uuid(node, "sellerId"),
-                    node.path("fromTxId").asLong(), node.path("fromEventSeq").asLong(),
-                    node.path("toTxId").asLong(), node.path("toEventSeq").asLong(),
-                    node.path("entryCount").asLong(), node.path("signedAmountWon").asLong(),
-                    node.path("entryHash").asLong());
+            case "ENTRY" -> new SettlementEntryEventResponse.Entry(requiredLong(node, "eventSeq"),
+                    requiredLong(node, "txId"), requiredUuid(node, "ledgerEntryId"),
+                    requiredUuid(node, "sellerId"), requiredUuid(node, "journalId"),
+                    requiredText(node, "accountCode"), requiredText(node, "entrySide"),
+                    requiredLong(node, "amountWon"), requiredInstant(node, "recordedAt"),
+                    requiredInstant(node, "occurredAt"));
+            case "CHECKSUM" -> new SettlementEntryEventResponse.Checksum(requiredUuid(node, "sellerId"),
+                    requiredLong(node, "fromTxId"), requiredLong(node, "fromEventSeq"),
+                    requiredLong(node, "toTxId"), requiredLong(node, "toEventSeq"),
+                    requiredLong(node, "entryCount"), requiredLong(node, "signedAmountWon"),
+                    requiredLong(node, "entryHash"));
             default -> throw new IllegalStateException("Unsupported settlement entry event kind " + kind);
         };
     }
 
-    private static UUID uuid(JsonNode node, String field) {
-        return UUID.fromString(node.path(field).asString());
+    private static String requiredText(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null || !value.isString() || value.asString().isBlank()) {
+            throw new IllegalArgumentException("Settlement entry event field is missing: " + field);
+        }
+        return value.asString();
+    }
+
+    private static long requiredLong(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null || !value.isIntegralNumber() || !value.canConvertToLong()) {
+            throw new IllegalArgumentException("Settlement entry event number is invalid: " + field);
+        }
+        return value.asLong();
+    }
+
+    private static UUID requiredUuid(JsonNode node, String field) {
+        try {
+            return UUID.fromString(requiredText(node, field));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("Settlement entry event uuid is invalid: " + field, exception);
+        }
+    }
+
+    private static Instant requiredInstant(JsonNode node, String field) {
+        try {
+            return Instant.parse(requiredText(node, field));
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("Settlement entry event timestamp is invalid: " + field, exception);
+        }
     }
 }

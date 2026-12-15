@@ -47,7 +47,7 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorServ
         }
         PayoutResponse.SellerPayout approved = payouts.approve(payoutId);
         requireNoProviderOutbox(payoutId);
-        recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_PAYOUT_APPROVED, actor, reason.trim());
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_PAYOUT_APPROVED, actor, reason.trim(), clock.instant());
         return approved;
     }
 
@@ -62,7 +62,7 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorServ
         }
         PayoutResponse.SellerPayout sent = payouts.markSent(payoutId);
         requireNoProviderOutbox(payoutId);
-        recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_PAYOUT_SENT, actor, evidenceReference.trim());
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_PAYOUT_SENT, actor, evidenceReference.trim(), clock.instant());
         return sent;
     }
 
@@ -77,7 +77,7 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorServ
         }
         PayoutResponse.SellerPayout confirmed = payouts.confirm(payoutId);
         requireNoProviderOutbox(payoutId);
-        recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_PAYOUT_CONFIRMED, actor, evidenceReference.trim());
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_PAYOUT_CONFIRMED, actor, evidenceReference.trim(), clock.instant());
         return confirmed;
     }
 
@@ -92,7 +92,7 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorServ
         }
         PayoutResponse.SellerPayout failed = payouts.fail(payoutId, "MANUAL_NO_TRANSFER");
         requireNoProviderOutbox(payoutId);
-        recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_PAYOUT_FAILED, actor, reason.trim());
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_PAYOUT_FAILED, actor, reason.trim(), clock.instant());
         return failed;
     }
 
@@ -114,8 +114,8 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorServ
         }
         PayoutResponse.SellerPayout failed = payouts.failWithProviderEvidence(payoutId, "MANUAL_NO_TRANSFER_CONFIRMED");
         requireNoProviderOutbox(payoutId);
-        recordAction(payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_NO_TRANSFER_CONFIRMED, actor,
-                evidenceReference.trim());
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, PayoutOperatorActionType.MANUAL_NO_TRANSFER_CONFIRMED, actor,
+                evidenceReference.trim(), clock.instant());
         return failed;
     }
 
@@ -182,7 +182,7 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorServ
                     request.providerItemId(), request.providerFeeMinor(), feeWon, "OPERATOR_PROVIDER_PAID")) {
                 throw conflict("Provider outbox changed while manual evidence was applied");
             }
-            recordAction(payoutId, idempotencyKey, action, actor, request.evidenceReference().trim());
+            PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, action, actor, request.evidenceReference().trim(), clock.instant());
             return confirmed;
         }
         if (record.providerBatchId() != null && request.providerBatchId() != null
@@ -202,7 +202,7 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorServ
                 request.providerItemId(), 0L, 0L, "OPERATOR_NO_TRANSFER")) {
             throw conflict("Provider outbox changed while manual evidence was applied");
         }
-        recordAction(payoutId, idempotencyKey, action, actor, request.evidenceReference().trim());
+        PayoutOperatorActionStore.recordOrConflict(actions, payoutId, idempotencyKey, action, actor, request.evidenceReference().trim(), clock.instant());
         return failed;
     }
 
@@ -234,12 +234,6 @@ public class PayoutManualOperatorServiceImpl implements PayoutManualOperatorServ
         }
     }
 
-    private void recordAction(UUID payoutId, String idempotencyKey, PayoutOperatorActionType action,
-            String actor, String reason) {
-        if (!actions.record(payoutId, idempotencyKey, action, actor, reason, clock.instant())) {
-            throw conflict("Payout operator idempotency key was reused for different facts");
-        }
-    }
     private void requireNoProviderOutbox(UUID payoutId) {
         if (dispatches.find(payoutId).isPresent()) {
             throw conflict("Provider-managed payout cannot use the manual payout path");

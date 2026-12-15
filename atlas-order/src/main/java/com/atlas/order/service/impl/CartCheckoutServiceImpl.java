@@ -257,7 +257,7 @@ public class CartCheckoutServiceImpl implements CartCheckoutService {
                 throw new OrderException(OrderException.Code.CONFLICT,
                         "Checkout key was already used with different coupon selections");
             }
-            if (!cart.items().isEmpty() && !cartMatchesOrderItemSnapshot(cart.items(), childOrders)) {
+            if (!cart.items().isEmpty() && !cartMatchesOrderItemSnapshot(cart.items(), childOrders, orderItems)) {
                 throw new OrderException(OrderException.Code.CONFLICT,
                         "Checkout key was already used for different cart contents");
             }
@@ -502,7 +502,8 @@ public class CartCheckoutServiceImpl implements CartCheckoutService {
                 checkout.totalWon(), childResponses);
     }
 
-    private boolean cartMatchesOrderItemSnapshot(List<CartItemResponse> cartItems, List<PurchaseOrder> childOrders) {
+    static boolean cartMatchesOrderItemSnapshot(List<CartItemResponse> cartItems, List<PurchaseOrder> childOrders,
+            OrderItemRepository orderItems) {
         List<Fact> cartFacts = cartItems.stream()
                 .map(item -> new Fact(item.sellerId(), item.skuId(), item.quantity(), item.priceWon()))
                 .sorted(FACT_ORDER).toList();

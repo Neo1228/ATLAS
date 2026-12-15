@@ -1,6 +1,6 @@
 package com.atlas.order.service.impl;
 
-import com.atlas.order.dto.request.LocationReservationItemRequest;
+import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.exception.LocationClientException;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.LocationReservationWorkflowState;
@@ -176,7 +176,7 @@ public class LocationRestockServiceImpl implements LocationRestockService {
     private void process(LocationRestock restock) {
         try {
             inventory.restock(restock.fulfillmentLocationId(), restock.reservationId(), restock.restockKey(),
-                    restock.items().stream().map(item -> new LocationReservationItemRequest(
+                    restock.items().stream().map(item -> new Item(
                             item.sellerId(), item.skuId(), item.quantity())).toList());
             restocks.finish(restock.restockKey(), restock.fulfillmentLocationId(), restock.attemptCount(),
                     LocationRestockState.COMPLETED, null, clock.instant(), clock.instant());

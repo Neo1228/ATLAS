@@ -62,7 +62,8 @@ public class ReservationWebhookScheduler {
             scheduler = "reservationWebhookTaskScheduler")
     public void deliverDue() {
         Instant now = Instant.now();
-        List<ReservationWebhookDelivery> deliveries = outbox.claim(claimSize, now, now.plus(claimLease));
+        UUID leaseToken = UUID.randomUUID();
+        List<ReservationWebhookDelivery> deliveries = outbox.claim(claimSize, now, now.plus(claimLease), leaseToken);
         int retryBudget = retryBudget(deliveries.size());
         int retries = 0;
         for (ReservationWebhookDelivery delivery : deliveries) {
@@ -72,17 +73,17 @@ public class ReservationWebhookScheduler {
                         .body(new Payload(delivery.workflowId(), delivery.workflowState(), delivery.lastErrorCode(),
                                 now.toString()))
                         .retrieve().toBodilessEntity();
-                outbox.delivered(delivery.outboxId(), Instant.now());
+                outbox.delivered(delivery.outboxId(), Instant.now(), leaseToken);
             } catch (RuntimeException failure) {
                 int attempts = delivery.attempts() + 1;
                 if (attempts >= MAX_ATTEMPTS) {
                     outbox.retry(delivery.outboxId(), attempts, failure.getClass().getSimpleName(),
-                            Instant.now(), true);
+                            Instant.now(), true, leaseToken);
                     LOGGER.warn("Reservation webhook dead outboxId={} attempts={}", delivery.outboxId(), attempts);
                     continue;
                 }
                 if (retries >= retryBudget) {
-                    outbox.defer(delivery.outboxId(), Instant.now().plus(RETRY_WINDOW));
+                    outbox.defer(delivery.outboxId(), Instant.now().plus(RETRY_WINDOW), leaseToken);
                     LOGGER.warn("Reservation webhook deferred by retry budget outboxId={} budget={}",
                             delivery.outboxId(), retryBudget);
                     continue;
@@ -90,7 +91,7 @@ public class ReservationWebhookScheduler {
                 retries++;
                 Duration delay = fullJitter(attempts);
                 outbox.retry(delivery.outboxId(), attempts, failure.getClass().getSimpleName(),
-                        Instant.now().plus(delay), false);
+                        Instant.now().plus(delay), false, leaseToken);
                 LOGGER.warn("Reservation webhook retry outboxId={} attempts={} delayMs={}",
                         delivery.outboxId(), attempts, delay.toMillis());
             }

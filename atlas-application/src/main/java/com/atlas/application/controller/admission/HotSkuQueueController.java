@@ -38,6 +38,13 @@ public class HotSkuQueueController {
         this.accounts = accounts;
     }
 
+    @PutMapping("/sellers/{sellerId}/skus/{skuId}/admission-policy")
+    public void configurePolicy(@PathVariable UUID sellerId, @PathVariable String skuId,
+            @Valid @RequestBody AdmissionHttpRequest.ConfigureSellerSkuPolicy request) {
+        admission.configureSellerSkuPolicy(
+                new AdmissionRequest.ConfigureSellerSkuPolicy(sellerId, skuId, request.maxActiveCheckouts()));
+    }
+
     @PutMapping("/sellers/{sellerId}/skus/{skuId}/admission-policy/hot")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void markHot(@PathVariable UUID sellerId, @PathVariable String skuId,

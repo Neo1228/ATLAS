@@ -61,8 +61,8 @@ public class PayPalPullReconciliationServiceImpl implements PayPalPullReconcilia
             var current = operation.get();
             if (current.providerRefundId() == null || !current.providerRefundId().equals(snapshot.refundId())
                     || current.providerAmountMinor() == null || current.providerCurrency() == null
-                    || minorUnits(snapshot.amount()) == null
-                    || !current.providerAmountMinor().equals(minorUnits(snapshot.amount()))
+                    || ProviderAdjustmentRecorder.minorUnits(snapshot.amount()) == null
+                    || !current.providerAmountMinor().equals(ProviderAdjustmentRecorder.minorUnits(snapshot.amount()))
                     || !current.providerCurrency().equalsIgnoreCase(snapshot.currency())) {
                 return PullResult.ignored();
             }
@@ -107,15 +107,6 @@ public class PayPalPullReconciliationServiceImpl implements PayPalPullReconcilia
             case PENDING, CREATED -> PaymentRefundState.PENDING;
             case CANCELLED, DENIED, UNKNOWN -> null;
         };
-    }
-
-    private static Long minorUnits(BigDecimal amount) {
-        if (amount == null) return null;
-        try {
-            return amount.movePointRight(2).longValueExact();
-        } catch (ArithmeticException invalidMinorUnitAmount) {
-            return null;
-        }
     }
 
     private static boolean validHash(String factsHash) {

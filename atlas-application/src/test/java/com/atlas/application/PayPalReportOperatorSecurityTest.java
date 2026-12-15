@@ -10,7 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.atlas.application.dto.response.SettlementHttpResponse;
 import com.atlas.account.config.AccountSecurityConfiguration;
 import com.atlas.application.config.PayPalReportOperatorSecurityConfiguration;
-import com.atlas.application.controller.settlement.PayPalBalanceReportController;
+import com.atlas.application.controller.settlement.PayPalBalanceReportOperatorController;
+import com.atlas.settlement.service.PayPalBalanceReportOperatorService;
 import com.atlas.application.security.AccountOwnershipInterceptor;
 import com.atlas.application.service.PayPalBalanceReportRunIngestionService;
 import java.util.List;
@@ -27,7 +28,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.MockMvc;
 
-@WebMvcTest(controllers = PayPalBalanceReportController.class)
+@WebMvcTest(controllers = PayPalBalanceReportOperatorController.class)
 @Import({PayPalReportOperatorSecurityConfiguration.class, AccountSecurityConfiguration.class})
 @EnableWebSecurity
 @TestPropertySource(properties = {
@@ -44,6 +45,9 @@ class PayPalReportOperatorSecurityTest {
 
     @MockitoBean
     private PayPalBalanceReportRunIngestionService reconciliation;
+
+    @MockitoBean
+    private PayPalBalanceReportOperatorService operator;
 
     @MockitoBean
     private AccountOwnershipInterceptor ownership;

@@ -61,6 +61,14 @@ public class InventoryLocationController {
                 idempotencyKey, request.delta(), request.reason());
     }
 
+    @PostMapping("/inventory/{skuId}/capacity-adjustments")
+    public InventoryResponse.Adjustment adjustSkuCapacity(@PathVariable UUID sellerId, @PathVariable String skuId,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody InventoryHttpRequest.AdjustInventoryCapacity request) {
+        return adjustments.adjust(new InventoryRequest.AdjustInventoryCapacity(sellerId, skuId, idempotencyKey,
+                request.delta(), request.reason()));
+    }
+
     @PostMapping("/inventory/transfers")
     public InventoryResponse.Transfer transfer(@PathVariable UUID sellerId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,

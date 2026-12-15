@@ -1,6 +1,6 @@
 package com.atlas.order.service.impl;
 
-import com.atlas.order.dto.request.LocationReservationItemRequest;
+import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.dto.request.LocationReservationRequest;
 import com.atlas.order.dto.request.StockClaimRequest;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
@@ -43,7 +43,6 @@ import java.util.Comparator;
 import java.util.regex.Pattern;
 import com.atlas.order.dto.request.LocationReservationRequest.LocationAllocation;
 import java.util.TreeMap;
-import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.persistence.projection.ReservationWorkflowItemRecord;
 
 public class LocationReservationServiceImpl implements LocationReservationService {

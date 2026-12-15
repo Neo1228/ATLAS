@@ -1,6 +1,6 @@
 package com.atlas.application.config;
 
-import com.atlas.application.provider.event.SettlementEntryEventBrokerPublisher;
+import com.atlas.application.provider.event.EventBrokerPublishers;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -42,7 +42,7 @@ public class SettlementEntryEventConfiguration {
         config.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, timeoutMillis);
         config.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, timeoutMillis / 2);
         config.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, timeoutMillis);
-        config.put(ProducerConfig.BATCH_SIZE_CONFIG, SettlementEntryEventBrokerPublisher.CHUNK_BYTES * 2);
+        config.put(ProducerConfig.BATCH_SIZE_CONFIG, EventBrokerPublishers.CHUNK_BYTES * 2);
         config.put(ProducerConfig.LINGER_MS_CONFIG, 1000);
         return new DefaultKafkaProducerFactory<>(config);
     }

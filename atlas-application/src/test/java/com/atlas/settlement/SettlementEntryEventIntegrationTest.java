@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.application.config.SettlementEntryEventConfiguration;
-import com.atlas.application.provider.event.SettlementEntryEventBrokerPublisher;
+import com.atlas.application.provider.event.EventBrokerPublishers;
 import com.atlas.settlement.dto.response.SettlementEntryEventResponse;
 import com.atlas.settlement.repository.SettlementEntryEventRepository;
 import com.atlas.settlement.service.SettlementEntryEventPublisher;
@@ -213,7 +213,7 @@ class SettlementEntryEventIntegrationTest {
     /** relay 한 벌: producer, publisher, service. */
     private static final class Relay implements AutoCloseable {
         final SettlementEntryEventServiceImpl service;
-        final SettlementEntryEventBrokerPublisher publisher;
+        final EventBrokerPublishers.Settlement publisher;
         final DefaultKafkaProducerFactory<String, String> producers;
         final Duration checksumInterval;
 
@@ -221,7 +221,7 @@ class SettlementEntryEventIntegrationTest {
             SettlementEntryEventConfiguration configuration = new SettlementEntryEventConfiguration();
             this.producers = configuration.settlementEntryEventProducerFactory(
                     KAFKA.getBootstrapServers(), Duration.ofSeconds(10));
-            this.publisher = new SettlementEntryEventBrokerPublisher(
+            this.publisher = new EventBrokerPublishers.Settlement(
                     configuration.settlementEntryEventKafkaTemplate(producers), topic, Duration.ofSeconds(10));
             this.service = new SettlementEntryEventServiceImpl(new SettlementEntryEventRepository(ledger.jdbc));
             this.checksumInterval = checksumInterval;

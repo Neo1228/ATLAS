@@ -410,7 +410,7 @@ final class ProviderAdjustmentRecorder {
     }
 
     /** 소수 둘째 자리까지인 통화만 받는다(PayPal 결제 시도는 USD). 그 밖은 null. */
-    private static Long minorUnits(BigDecimal amount) {
+    static Long minorUnits(BigDecimal amount) {
         if (amount == null) return null;
         try {
             return amount.movePointRight(2).longValueExact();

@@ -10,6 +10,7 @@ import com.atlas.account.config.AccountSecurityConfiguration;
 import com.atlas.application.config.PayPalReportOperatorSecurityConfiguration;
 import com.atlas.application.controller.settlement.PayPalBalanceReportOperatorController;
 import com.atlas.settlement.service.PayPalBalanceReportOperatorService;
+import com.atlas.application.service.PayPalBalanceReportRunIngestionService;
 import com.atlas.application.security.AccountOwnershipInterceptor;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,9 @@ class PayPalBalanceReportOperatorSecurityTest {
 
     @MockitoBean
     private PayPalBalanceReportOperatorService operator;
+
+    @MockitoBean
+    private PayPalBalanceReportRunIngestionService reconciliation;
 
     @MockitoBean
     private AccountOwnershipInterceptor ownership;

@@ -199,6 +199,7 @@ public class SettlementEntryEventRepository {
                 INSERT INTO settlement_entry_event_cursor (consumer_group, last_tx_id, last_event_seq, audit_entry_id)
                 VALUES (?, CAST('0' AS xid8), 0, ?)
                 ON CONFLICT (consumer_group) DO UPDATE SET audit_entry_id = EXCLUDED.audit_entry_id
+                WHERE settlement_entry_event_cursor.audit_entry_id < EXCLUDED.audit_entry_id
                 """, consumerGroup, to);
     }
 

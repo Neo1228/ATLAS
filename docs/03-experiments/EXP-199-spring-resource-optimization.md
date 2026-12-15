@@ -63,6 +63,22 @@
 - PNG 2장 SHA-256: `d3817a04c14d74b67c146ac9bb9d92e0e8176908aa53dcdd4e68666e39fbafcf`(`res1297-ad-outcome.png`), `8ae30b26446f7b073e92bd5464f5358265f47a58bf2bfa15ac7dea9193911aaa`(`res1297-ad-nobid.png`)
 - `evidence/pr-1298/`에 게시·HTTP 200·sha256 일치 확인
 
+### 이벤트·과분리 후속 패치 (ADR-0177, D-270)
+
+- Kafka publisher 4개를 `EventBrokerPublishers` nested adapter 4개와 공통 `BatchSender`로 합침: chunk, flush, ack timeout, `event-id` header 규칙 공통화. 기존 conditional property·topic·JSON 계약 유지
+- 이벤트 정확성:
+  - `EventInboxRepository.claim` INSERT/SELECT 경합 재시도, 빈 상태를 완료가 아닌 retryable `IN_FLIGHT`로 반환
+  - `SettlementEntryEventConsumer` 필수 문자열·정수·UUID·Instant 엄격 검증, 누락·문자열 숫자 거부
+  - `SettlementEntryEventRepository.advanceAudit` cursor 단조 조건 추가
+  - `DomainAuditEventRepository` transaction annotation·group 검증 추가
+  - `ReservationWebhookOutboxRepository` V61 `lease_token` claim/update fencing, 이전 worker 덮어쓰기 차단
+  - `NotificationEventConsumer` meter 캐시·lease 상실 `completion_lost` 기록, `ProductChangeEventConsumer` schemaVersion 검증·meter 캐시
+- 과분리 병합·중복 제거:
+  - controller 5개 병합: webhook retry history→`PayPalWebhookOperatorController`, inventory adjustment→`InventoryLocationController`, seller-sku admission policy→`HotSkuQueueController`, balance report ingestion→`PayPalBalanceReportOperatorController`, seller campaign close→`CampaignController`
+  - 중복 DTO `LocationReservationItemRequest`→`LocationReservationRequest.Item`
+  - 중복 helper 3곳 병합: checkout cart snapshot, payment minorUnits, payout operator action 기록
+  - 모듈 경계 결론: `atlas-ad`, `atlas-ai`, `atlas-inventory-location`은 별도 테이블/런타임/LLM 경계로 분리 유지
+
 ## 한계
 
 - 처리량·지연·CPU 절감량은 부하 profile 측정 전까지 수치로 주장하지 않는다.

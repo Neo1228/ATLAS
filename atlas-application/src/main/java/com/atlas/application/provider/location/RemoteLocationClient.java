@@ -1,6 +1,6 @@
 package com.atlas.application.provider.location;
 
-import com.atlas.order.dto.request.LocationReservationItemRequest;
+import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.order.exception.LocationClientException;
 import com.atlas.order.model.RemoteReservationStatus;
@@ -77,7 +77,7 @@ public class RemoteLocationClient implements LocationClient {
 
     @Override
     public ReservationWorkflowResponse.RemoteReservation reserve(UUID fulfillmentLocationId, UUID orderId, String idempotencyKey,
-            List<LocationReservationItemRequest> items) {
+            List<Item> items) {
         ReserveRequest request = new ReserveRequest(orderId,
                 items.stream().map(item -> new RequestItem(item.sellerId(), item.skuId(), item.quantity())).toList());
         try {
@@ -143,7 +143,7 @@ public class RemoteLocationClient implements LocationClient {
 
     @Override
     public ReservationWorkflowResponse.RemoteReservation restock(UUID fulfillmentLocationId, UUID reservationId, String restockKey,
-            List<LocationReservationItemRequest> items) {
+            List<Item> items) {
         RestockRequest request = new RestockRequest(
                 items.stream().map(item -> new RequestItem(item.sellerId(), item.skuId(), item.quantity())).toList());
         try {

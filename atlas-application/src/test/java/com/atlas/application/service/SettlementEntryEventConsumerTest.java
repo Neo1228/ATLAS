@@ -52,4 +52,12 @@ class SettlementEntryEventConsumerTest {
         assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"kind\":\"ENTRY\"", "\"kind\":\"VOID\"")))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("kind VOID");
     }
+    @Test
+    void rejectsMissingOrNonIntegralNumericFieldsInsteadOfDefaultingToZero() {
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"amountWon\":9700", "\"amountWon\":\"9700\"")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("amountWon");
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"txId\":77,", "")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("txId");
+    }
+
 }

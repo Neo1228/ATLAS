@@ -2,11 +2,13 @@ package com.atlas.application;
 
 import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.atlas.application.controller.payment.PayPalWebhookRetryHistoryController;
+import com.atlas.application.controller.payment.PayPalWebhookOperatorController;
+import com.atlas.payment.service.PayPalWebhookOperatorService;
 import com.atlas.application.exception.GlobalExceptionHandler;
 import com.atlas.payment.repository.PayPalWebhookRetryHistoryRepository;
 import com.atlas.payment.service.impl.PayPalWebhookRetryHistoryServiceImpl;
@@ -50,7 +52,7 @@ class PayPalWebhookRetryReadModelIntegrationTest {
                 .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
                 .load()
                 .migrate();
-        mvc = MockMvcBuilders.standaloneSetup(new PayPalWebhookRetryHistoryController(
+        mvc = MockMvcBuilders.standaloneSetup(new PayPalWebhookOperatorController(mock(PayPalWebhookOperatorService.class),
                 new PayPalWebhookRetryHistoryServiceImpl(new PayPalWebhookRetryHistoryRepository(jdbc))))
                 .setControllerAdvice(new GlobalExceptionHandler(new StaticListableBeanFactory().getBeanProvider(MeterRegistry.class))).build();
     }

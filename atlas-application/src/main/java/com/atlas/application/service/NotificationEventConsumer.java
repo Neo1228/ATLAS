@@ -10,13 +10,17 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,6 +41,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class NotificationEventConsumer {
     static final String NOTIFICATION_CONSUMER = "account-notification";
     static final String AUDIT_CONSUMER = "domain-audit";
+    private static final Logger LOGGER = LoggerFactory.getLogger(NotificationEventConsumer.class);
     private static final int SUPPORTED_SCHEMA_VERSION = 1;
     private static final String OUTCOMES_METRIC = "atlas.notification.consumer.outcomes";
 
@@ -45,6 +50,10 @@ public class NotificationEventConsumer {
     private final MeterRegistry meters;
     private final Duration inboxLease;
     private final JsonMapper mapper = JsonMapper.builder().build();
+    private final Map<String, Counter> outcomes = new ConcurrentHashMap<>();
+    private final Timer notificationProcess;
+    private final Timer auditProcess;
+    private final Timer endToEnd;
 
     public NotificationEventConsumer(AccountNotificationService notifications, EventInboxRepository inbox,
             MeterRegistry meters,
@@ -53,6 +62,11 @@ public class NotificationEventConsumer {
         this.inbox = inbox;
         this.meters = meters;
         this.inboxLease = inboxLease;
+        this.notificationProcess = processTimer(NOTIFICATION_CONSUMER);
+        this.auditProcess = processTimer(AUDIT_CONSUMER);
+        this.endToEnd = Timer.builder("atlas.notification.consumer.end_to_end").publishPercentileHistogram()
+                .minimumExpectedValue(Duration.ofMillis(10)).maximumExpectedValue(Duration.ofMinutes(10))
+                .register(meters);
     }
 
     @KafkaListener(id = "atlas-notification-listener", topics = "${atlas.notification.topic:atlas.notification.events}",
@@ -81,20 +95,21 @@ public class NotificationEventConsumer {
         try {
             delivery = notifications.deliver(accountId, purpose, requestedAt);
         } catch (RuntimeException failure) {
-            inbox.release(NOTIFICATION_CONSUMER, eventId, claimant);
+            try {
+                inbox.release(NOTIFICATION_CONSUMER, eventId, claimant);
+            } catch (RuntimeException releaseFailure) {
+                failure.addSuppressed(releaseFailure);
+            }
             outcome(NOTIFICATION_CONSUMER, "failed");
             throw failure;
         }
-        inbox.complete(NOTIFICATION_CONSUMER, eventId, claimant, delivery.outcome());
-        outcome(NOTIFICATION_CONSUMER, delivery.outcome());
-        if (delivery.sent()) {
-            Timer.builder("atlas.notification.consumer.end_to_end").publishPercentileHistogram()
-                    .minimumExpectedValue(Duration.ofMillis(10)).maximumExpectedValue(Duration.ofMinutes(10))
-                    .register(meters).record(delivery.sinceRequested());
+        boolean completed = inbox.complete(NOTIFICATION_CONSUMER, eventId, claimant, delivery.outcome());
+        outcome(NOTIFICATION_CONSUMER, completed ? delivery.outcome() : "completion_lost");
+        if (!completed) {
+            LOGGER.warn("Notification inbox lease lost before completion eventId={}", eventId);
         }
-        sample.stop(Timer.builder("atlas.notification.consumer.process").tag("consumer", NOTIFICATION_CONSUMER)
-                .publishPercentileHistogram().minimumExpectedValue(Duration.ofMillis(1))
-                .maximumExpectedValue(Duration.ofSeconds(30)).register(meters));
+        if (delivery.sent()) endToEnd.record(delivery.sinceRequested());
+        sample.stop(notificationProcess);
         acknowledgment.acknowledge();
     }
 
@@ -109,15 +124,19 @@ public class NotificationEventConsumer {
         required(event, "aggregateId");
         boolean recorded = inbox.recordDone(AUDIT_CONSUMER, eventId, "recorded");
         outcome(AUDIT_CONSUMER, recorded ? "recorded" : "duplicate");
-        sample.stop(Timer.builder("atlas.notification.consumer.process").tag("consumer", AUDIT_CONSUMER)
-                .publishPercentileHistogram().minimumExpectedValue(Duration.ofMillis(1))
-                .maximumExpectedValue(Duration.ofSeconds(30)).register(meters));
+        sample.stop(auditProcess);
         acknowledgment.acknowledge();
     }
 
     private void outcome(String consumer, String outcome) {
-        Counter.builder(OUTCOMES_METRIC).tag("consumer", consumer).tag("outcome", outcome).register(meters)
-                .increment();
+        outcomes.computeIfAbsent(consumer + "|" + outcome, ignored -> Counter.builder(OUTCOMES_METRIC)
+                .tag("consumer", consumer).tag("outcome", outcome).register(meters)).increment();
+    }
+
+    private Timer processTimer(String consumer) {
+        return Timer.builder("atlas.notification.consumer.process").tag("consumer", consumer)
+                .publishPercentileHistogram().minimumExpectedValue(Duration.ofMillis(1))
+                .maximumExpectedValue(Duration.ofSeconds(30)).register(meters);
     }
 
     private JsonNode parse(String value) {

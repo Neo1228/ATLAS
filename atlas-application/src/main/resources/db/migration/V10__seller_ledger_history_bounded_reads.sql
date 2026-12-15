@@ -50,7 +50,7 @@ CREATE INDEX settlement_seller_allocation_seller_recorded_idx
 DROP INDEX settlement_seller_allocation_seller_journal_idx;
 
 -- 2. 판매자 잔액 마감(checkpoint). 커서(entry_id) 아래 항목의 판매자·계정별 합이다. 항목 기록 경로는 이 표를 건드리지
---    않고(잠금 불변), SettlementBalanceCheckpointScheduler 가 쓰기 경로 밖에서 커서를 옮긴다. 잔액 읽기 =
+--    않고(잠금 불변), SettlementBalanceCheckpointWorker 가 쓰기 경로 밖에서 커서를 옮긴다. 잔액 읽기 =
 --    마감 행 + 커서 이후 항목. 커서는 0에서 시작하므로 배포 직후에는 지금과 같은 양을 읽고, worker 가 따라잡으면
 --    판매자 이력과 무관해진다(EXP-115 Ae). 마감이 멈춰도 잔액은 정확하다.
 CREATE TABLE settlement_seller_balance_checkpoint (

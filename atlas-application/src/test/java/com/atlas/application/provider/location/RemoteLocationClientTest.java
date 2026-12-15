@@ -3,7 +3,7 @@ package com.atlas.application.provider.location;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.atlas.order.dto.request.LocationReservationItemRequest;
+import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.exception.LocationClientException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -60,7 +60,7 @@ class RemoteLocationClientTest {
                 Duration.ofSeconds(1), Clock.systemUTC(), new SimpleMeterRegistry());
 
         assertThatThrownBy(() -> client.reserve(LOCATION, UUID.randomUUID(), "order-1:" + LOCATION,
-                List.of(new LocationReservationItemRequest(UUID.randomUUID(), "sku-a", 1))))
+                List.of(new Item(UUID.randomUUID(), "sku-a", 1))))
                 .isInstanceOfSatisfying(LocationClientException.class, exception -> {
                     assertThat(exception.failure()).isEqualTo(LocationClientException.Failure.RETRYABLE_UNKNOWN);
                     assertThat(exception.providerCode()).isEqualTo("UNKNOWN_RESERVATION_STATUS");

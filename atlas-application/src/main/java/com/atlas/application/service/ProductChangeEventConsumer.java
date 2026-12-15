@@ -48,6 +48,11 @@ public class ProductChangeEventConsumer {
     private final String topic;
     private final Timer lag;
     private final Timer upsert;
+    private final Counter received;
+    private final Counter applied;
+    private final Counter ignored;
+    private final Counter unreadable;
+    private final Counter failed;
     private volatile boolean running;
     private Thread thread;
 
@@ -70,6 +75,11 @@ public class ProductChangeEventConsumer {
                 .publishPercentileHistogram().register(meters);
         this.upsert = Timer.builder("catalog.search.index.upsert").description("저장소 upsert 한 번")
                 .publishPercentileHistogram().register(meters);
+        this.received = meters.counter("catalog.search.index.received");
+        this.applied = meters.counter("catalog.search.index.applied");
+        this.ignored = meters.counter("catalog.search.index.ignored");
+        this.unreadable = meters.counter("catalog.search.index.unreadable");
+        this.failed = meters.counter("catalog.search.index.failed");
     }
 
     @PostConstruct
@@ -97,7 +107,7 @@ public class ProductChangeEventConsumer {
                     consumer.commitSync();
                 } catch (RuntimeException exception) {
                     // 저장소 장애: commit하지 않고 받은 위치로 되돌려 같은 묶음을 다시 받는다.
-                    meters.counter("catalog.search.index.failed").increment();
+                    failed.increment();
                     LOGGER.warn("Catalog search index batch failed failureType={}", exception.getClass().getSimpleName());
                     rewind(consumer, records);
                     sleep(1000);
@@ -108,23 +118,29 @@ public class ProductChangeEventConsumer {
 
     private void apply(ConsumerRecords<String, String> records) {
         List<ProductChangeResponse> changes = new ArrayList<>(records.count());
-        int unreadable = 0;
+        int unreadableCount = 0;
         for (ConsumerRecord<String, String> record : records) {
+            ProductChangeResponse change;
             try {
-                changes.add(mapper.readValue(record.value(), ProductChangeResponse.class));
+                change = mapper.readValue(record.value(), ProductChangeResponse.class);
             } catch (RuntimeException exception) {
-                unreadable++;
+                unreadableCount++;
+                continue;
             }
+            if (change.schemaVersion() != ProductChangeResponse.SCHEMA_VERSION) {
+                throw new IllegalStateException("Unsupported product change schemaVersion: " + change.schemaVersion());
+            }
+            changes.add(change);
         }
-        int applied = upsert.record(() -> search.index(changes));
+        int appliedCount = upsert.record(() -> search.index(changes));
         Instant now = Instant.now();
         for (ProductChangeResponse change : changes) {
             if (change.occurredAt() != null) lag.record(Duration.between(change.occurredAt(), now));
         }
-        Counter.builder("catalog.search.index.received").register(meters).increment(records.count());
-        Counter.builder("catalog.search.index.applied").register(meters).increment(applied);
-        Counter.builder("catalog.search.index.ignored").register(meters).increment(records.count() - applied - unreadable);
-        if (unreadable > 0) Counter.builder("catalog.search.index.unreadable").register(meters).increment(unreadable);
+        received.increment(records.count());
+        applied.increment(appliedCount);
+        ignored.increment(records.count() - appliedCount - unreadableCount);
+        if (unreadableCount > 0) unreadable.increment(unreadableCount);
     }
 
     private static void rewind(KafkaConsumer<String, String> consumer, ConsumerRecords<String, String> records) {

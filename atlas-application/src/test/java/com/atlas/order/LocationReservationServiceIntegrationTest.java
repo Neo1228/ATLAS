@@ -562,7 +562,7 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
                 """, Timestamp.from(clock.instant().minusSeconds(1)), outboxId);
 
         List<ReservationWebhookDelivery> claimed = webhookOutbox.claim(10, clock.instant(),
-                clock.instant().plusSeconds(30));
+                clock.instant().plusSeconds(30), UUID.randomUUID());
 
         assertThat(claimed).extracting(ReservationWebhookDelivery::outboxId).contains(outboxId);
     }

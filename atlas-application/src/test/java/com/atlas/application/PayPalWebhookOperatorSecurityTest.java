@@ -20,6 +20,7 @@ import com.atlas.payment.dto.response.WebhookRetryResponse.ExhaustedRetryPage.It
 import com.atlas.application.security.AccountOwnershipInterceptor;
 import com.atlas.payment.model.WebhookRequeueOutcome;
 import com.atlas.payment.service.PayPalWebhookOperatorService;
+import com.atlas.payment.service.PayPalWebhookRetryHistoryService;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +58,9 @@ class PayPalWebhookOperatorSecurityTest {
 
     @MockitoBean
     PayPalWebhookOperatorService service;
+
+    @MockitoBean
+    PayPalWebhookRetryHistoryService history;
 
     @MockitoBean
     AccountOwnershipInterceptor ownership;

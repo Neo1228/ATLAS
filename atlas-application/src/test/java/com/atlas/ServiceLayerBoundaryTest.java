@@ -8,7 +8,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import org.junit.jupiter.api.Test;
 import com.atlas.application.provider.admission.StockAdmissionGate;
-import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
+import com.atlas.application.provider.event.EventBrokerPublishers;
 import com.atlas.application.provider.location.RemoteLocationClient;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.ReservationEventPublisher;
@@ -139,7 +139,7 @@ class ServiceLayerBoundaryTest {
         void externalAdaptersLiveInProviderPackages() {
             assertThat(RemoteLocationClient.class.getPackageName())
                     .isEqualTo("com.atlas.application.provider.location");
-            assertThat(ReservationEventBrokerPublisher.class.getPackageName())
+            assertThat(EventBrokerPublishers.Reservation.class.getPackageName())
                     .isEqualTo("com.atlas.application.provider.event");
             assertThat(StockAdmissionGate.class.getPackageName())
                     .isEqualTo("com.atlas.application.provider.admission");
@@ -148,7 +148,7 @@ class ServiceLayerBoundaryTest {
         @Test
         void providerAdaptersImplementDomainPorts() {
             assertThat(LocationClient.class).isAssignableFrom(RemoteLocationClient.class);
-            assertThat(ReservationEventPublisher.class).isAssignableFrom(ReservationEventBrokerPublisher.class);
+            assertThat(ReservationEventPublisher.class).isAssignableFrom(EventBrokerPublishers.Reservation.class);
             assertThat(StockAdmissionControl.class).isAssignableFrom(StockAdmissionGate.class);
         }
 
