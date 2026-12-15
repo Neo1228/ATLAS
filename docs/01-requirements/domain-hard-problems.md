@@ -7,8 +7,8 @@
 
 ### 외부 사례: 불변 원장과 coherence
 
-- **Stripe Ledger**: 실제 자금 이동을 append-only ledger entry로 기록하고, 잔액은 전표에서 파생한다. 회계·보고·조정(reconciliation)을 별도 조회로 제공한다.[^stripe-ledger]
-- **Monzo**: 결제 처리 중 외부 상태와 내부 상태를 각 단계 앞뒤에서 검사하고, 지연·실패·중복·재시작 상황을 forward/backward recovery와 reconciliation으로 수습한다. 결제 흐름의 각 silo마다 불변식을 두는 구조다.[^monzo-payments]
+- **Stripe Ledger**: 실제 자금 이동을 불변 event와 double-entry ledger로 기록하고, 차변·대변 균형으로 누락·중복을 검증하며, 외부 보고와 대조한다.[^stripe-ledger]
+- **Monzo**: 결제 lifecycle에서 잘못된 상태를 잡는 coherence check를 SQL과 event-driven service로 구현하고, reconciliation으로 외부 사실과 내부 상태를 대조한다. coherence check만으로는 부족해 monitoring·alerting과 함께 쓴다고 설명한다.[^monzo-payments]
 
 이 문제가 일반 CRUD와 다른 지점은 세 가지다.
 
@@ -36,10 +36,10 @@
 
 Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 판매자 잔액을 음수로 만들 수 있다.
 
-- **Stripe Connect negative balances**: 환불·분쟁·조정으로 잔액이 음수가 될 수 있으며, Stripe는 최소 잔액과 계정 상태에 따라 지급을 보류하고 이후 수입으로 상계한다. 플랫폼은 계정 상태·지급 중단·자금 출처 확인을 별도로 다룬다.[^stripe-negative]
+- **Stripe Connect risk management**: 환불·분쟁 같은 negative transaction이 connected account 잔액을 음수로 만들 수 있고, negative balance 책임은 플랫폼 또는 Stripe 통합에 따라 달라진다. Stripe는 외부 계좌 자동 출금 또는 platform reserve로 음수 금액을 상계한다.[^stripe-negative]
 - **Stripe Connect balances**: available과 pending을 구분하고, 지급과 환불이 잔액에 반영되는 시점을 분리한다.[^stripe-balances]
 - **Stripe refunds**: 환불은 원래 결제의 수수료·전송금액과 부분 환불 비율에 따라 달라지며, 플랫폼과 판매자 부담을 별도로 다룬다.[^stripe-refunds]
-- **Stripe fund segregation**: 규제 대상 지역에서는 고객 자금과 플랫폼 자금을 분리·보관해야 한다.[^stripe-segregation]
+- **Stripe funds segregation**: separate charges and transfers에서 지정된 자금을 추적·할당하는 기능을 제공한다.[^stripe-segregation]
 
 ### ATLAS 해법: 지급 가능 금액과 보류
 
@@ -59,7 +59,7 @@ Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 �
 
 ### 외부 사례: 결제 단계 coherence
 
-Monzo 결제 처리 글은 외부 은행·카드망 호출이 성공·실패·미확정으로 끝날 수 있고, 프로세스가 어느 지점에서 죽어도 각 단계 진입 전 forward recovery와 진입 후 backward recovery가 필요하다고 설명한다. 재시도는 멱등해야 하며, silo마다 coherence 점검을 둔다.[^monzo-payments]
+Monzo는 payment lifecycle에서 잘못된 상태를 잡는 coherence check를 두고, SQL 기반 점검과 event-driven backend service로 구현한다. reconciliation으로 외부 사실과 내부 상태를 대조한다.[^monzo-payments]
 
 ### ATLAS 해법: 미확정 상태와 복구
 
@@ -106,10 +106,10 @@ ATLAS는 클릭 attribution token을 장바구니·주문 항목에 전파하고
 
 ## 참고
 
-[^stripe-ledger]: Stripe, Ledger. https://docs.stripe.com/ledger (REF-154)
-[^monzo-payments]: Monzo, How we built Monzo's payments system to be safe and reliable. https://monzo.com/blog/2017/09/29/processing-payments-safely (REF-155)
-[^stripe-negative]: Stripe, Negative balances. https://docs.stripe.com/connect/account-balances/negative-balances (REF-157)
+[^stripe-ledger]: Stripe, Ledger: Stripe’s system for tracking and validating money movement. https://stripe.com/blog/ledger-stripe-system-for-tracking-and-validating-money-movement (REF-154)
+[^monzo-payments]: Monzo, Processing payments safely at scale. https://monzo.com/blog/2022/02/08/processing-payments-safely-at-scale (REF-155)
+[^stripe-negative]: Stripe, Risk and liability management with Connect. https://docs.stripe.com/connect/risk-management (REF-157)
 [^stripe-balances]: Stripe, Balances. https://docs.stripe.com/connect/account-balances (REF-158)
 [^stripe-refunds]: Stripe, Refunds. https://docs.stripe.com/refunds (REF-159)
-[^stripe-segregation]: Stripe, Fund segregation. https://docs.stripe.com/connect/regulatory-requirements/fund-segregation (REF-160)
+[^stripe-segregation]: Stripe, Funds segregation for separate charges and transfers. https://docs.stripe.com/connect/funds-segregation (REF-160)
 [^google-adjustments]: Google Ads API, Conversion adjustments. https://developers.google.com/google-ads/api/docs/conversions/upload-adjustments (REF-161)
