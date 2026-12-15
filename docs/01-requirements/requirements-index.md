@@ -308,6 +308,14 @@ Buyer 한 명의 미결 checkout은 1건, 예약 수량 합은 50개로 제한
 
 연결: [D-193](../00-governance/decision-log.md), [D-196](../00-governance/decision-log.md), [ADR-0113](../02-decisions/adr/ADR-0113-buyer-checkout-hold-limits.md), [ADR-0115](../02-decisions/adr/ADR-0115-dispute-payout-hold-expired-refund-operator-and-cancel-cooldown.md)
 
+FR-027: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
+
+Seller는 광고 캠페인, 소재, 일일 예산과 입찰 CPM을 관리하고 OpenRTB 2.x 부분집합 입찰로 노출 광고를 집행
+입찰 성공 시 같은 transaction에서 예산 예약, 경매 결과(승리, 패배)와 노출, 클릭, 전환 이벤트를 상태 전이로 반영
+노출 과금은 예약 원장에서 한 번만 차감하고, 원장, 예산 버킷, 예약 합계를 대조 조회
+
+연결: [ADR-0171](../02-decisions/adr/ADR-0171-ad-openrtb-bidding-and-budget-ledger.md), [D-264](../00-governance/decision-log.md), [#1283](https://github.com/Neo1228/ATLAS/issues/1283)
+
 NFR-001: 비기능 / ✓ 구현 / P1
 
 Authenticated Buyer, Seller 간 데이터, 권한 격리

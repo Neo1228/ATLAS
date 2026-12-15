@@ -71,6 +71,9 @@ class AccountOwnershipIntegrationTest {
             "GET /api/products", "GET /api/products/search", "GET /api/products/{productId}",
             "GET /api/products/{productId}/reviews",
             "GET /api/campaigns/{campaignId}");
+    /** 광고 매체가 인증 없이 호출하는 OpenRTB 입찰·결과·이벤트 경로. */
+    private static final Set<String> PUBLIC_AD_SERVING = Set.of(
+            "POST /api/ad/openrtb2/bid", "POST /api/ad/auction-results", "POST /api/ad/events");
     /** 인증은 서명 검증(webhook)이나 저장된 provider 상태·token(결제 복귀)으로 한다. */
     private static final Set<String> PUBLIC_PROVIDER = Set.of(
             "POST /api/webhooks/paypal",
@@ -123,13 +126,13 @@ class AccountOwnershipIntegrationTest {
             if (kind(route) == Kind.UNCLASSIFIED) unclassified.add(route.key());
         }
         assertThat(unclassified).as("소유 검증 규칙도 공개·principal 지정 목록도 아닌 라우트").isEmpty();
-        assertThat(seen).hasSize(118);
-        // 88개 ownership, 12개 principal-scoped, 18개 명시 공개 route로 모두 분류한다.
-        assertThat(routes().stream().filter(r -> kind(r) == Kind.OWNERSHIP)).hasSize(88);
+        assertThat(seen).hasSize(132);
+        // 99개 ownership, 12개 principal-scoped, 21개 명시 공개 route로 모두 분류한다.
+        assertThat(routes().stream().filter(r -> kind(r) == Kind.OWNERSHIP)).hasSize(99);
         assertThat(routes().stream().filter(r -> kind(r) == Kind.PRINCIPAL_SCOPED)).hasSize(12);
-        assertThat(routes().stream().filter(r -> kind(r) == Kind.PUBLIC)).hasSize(18);
+        assertThat(routes().stream().filter(r -> kind(r) == Kind.PUBLIC)).hasSize(21);
         // 목록이 썩지 않게: 허용 목록의 모든 항목은 실제 라우트여야 한다.
-        for (Set<String> declared : List.of(PUBLIC_AUTH, PUBLIC_CATALOG, PUBLIC_PROVIDER, PRINCIPAL_SCOPED)) {
+        for (Set<String> declared : List.of(PUBLIC_AUTH, PUBLIC_CATALOG, PUBLIC_PROVIDER, PUBLIC_AD_SERVING, PRINCIPAL_SCOPED)) {
             assertThat(seen).containsAll(declared);
         }
     }
@@ -148,8 +151,9 @@ class AccountOwnershipIntegrationTest {
                 rejected++;
             }
         }
-        assertThat(rejected).isEqualTo(100);
-        assertThat(open).isEqualTo(PUBLIC_AUTH.size() + PUBLIC_CATALOG.size() + PUBLIC_PROVIDER.size());
+        assertThat(rejected).isEqualTo(111);
+        assertThat(open).isEqualTo(PUBLIC_AUTH.size() + PUBLIC_CATALOG.size() + PUBLIC_PROVIDER.size()
+                + PUBLIC_AD_SERVING.size());
     }
 
     @Test
@@ -320,7 +324,8 @@ class AccountOwnershipIntegrationTest {
 
     private static boolean isPublic(Route route) {
         String key = route.key();
-        return PUBLIC_AUTH.contains(key) || PUBLIC_CATALOG.contains(key) || PUBLIC_PROVIDER.contains(key);
+        return PUBLIC_AUTH.contains(key) || PUBLIC_CATALOG.contains(key) || PUBLIC_PROVIDER.contains(key)
+                || PUBLIC_AD_SERVING.contains(key);
     }
 
     /** {@code AccountOwnershipInterceptor}가 소유를 검사하는 경로 모양. 같은 규칙을 시험 쪽에 다시 적어 둘이 어긋나면 실패하게 한다. */

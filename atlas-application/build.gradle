@@ -12,6 +12,7 @@ dependencies {
 
     implementation project(':atlas-account')
     implementation project(':atlas-ai')
+    implementation project(':atlas-ad')
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'

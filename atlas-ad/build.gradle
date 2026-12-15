@@ -1,0 +1,8 @@
+// 광고 입찰·집행(OpenRTB DSP) 모듈. ATLAS의 다른 도메인 모듈에 의존하지 않는다.
+// 광고주 캠페인·소재·예산과 입찰·노출 원장은 이 모듈의 table로만 관리한다.
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-json'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+}

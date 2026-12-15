@@ -47,3 +47,9 @@ location inventory-location inventory_reservation
 location inventory-location inventory_reservation_*
 search catalog product_search
 projection settlement settlement_projection_*
+app ad ad_campaign
+app ad ad_creative
+app ad ad_budget_bucket
+app ad ad_bid_reservation
+app ad ad_event
+app ad ad_billing_ledger

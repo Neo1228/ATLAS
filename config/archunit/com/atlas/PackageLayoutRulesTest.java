@@ -244,7 +244,8 @@ class PackageLayoutRulesTest {
                 .that().resideInAPackage("com.atlas.application.controller..")
                 .and().haveSimpleNameEndingWith("Controller")
                 .should().resideInAnyPackage(
-                        "com.atlas.application.controller.account", "com.atlas.application.controller.admission",
+                        "com.atlas.application.controller.account", "com.atlas.application.controller.ad",
+                        "com.atlas.application.controller.admission",
                         "com.atlas.application.controller.assistant",
                         "com.atlas.application.controller.catalog", "com.atlas.application.controller.inventory",
                         "com.atlas.application.controller.order", "com.atlas.application.controller.payment",

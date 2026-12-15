@@ -29,6 +29,7 @@ ATLAS는 **PayPal AI Hackathon** 참가용 이커머스 플랫폼. 상품 탐색
 |`atlas-payment/`|PayPal Sandbox authorization/capture/refund, webhook|
 |`atlas-settlement/`|내부 capture/refund ledger와 Seller statement, payout, 선택 정산 조회 투영|
 |`atlas-ai/`|OpenAI LLM 클라이언트, 대화형 쇼핑 비서, 반품 검토 LLM 구현. 도메인 의존 0건, 기본 꺼짐|
+|`atlas-ad/`|광고주 캠페인, 소재, 일일 예산과 OpenRTB 입찰, 예약, 과금 원장, 광고 이벤트|
 
 이 표는 에이전트 지침에 자동으로 실리는 요약, 설명의 정본은 README [현재 기능과 모듈](README.md#현재-기능과-모듈). 모듈 추가·변경 시 두 표 함께 수정, 아래 계층 규칙과 [패키지 구조와 명명](#패키지-구조와-명명)은 모든 `atlas-*` 모듈 적용 대상
 

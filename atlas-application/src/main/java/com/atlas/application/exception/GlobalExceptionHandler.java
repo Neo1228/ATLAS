@@ -4,6 +4,7 @@ import com.atlas.account.exception.AccountException;
 import com.atlas.admission.exception.AdmissionException;
 import com.atlas.admission.exception.CampaignException;
 import com.atlas.ai.exception.AssistantException;
+import com.atlas.ad.exception.AdException;
 import com.atlas.catalog.exception.CatalogException;
 import com.atlas.inventory.exception.InventoryException;
 import com.atlas.order.exception.CartException;
@@ -71,6 +72,7 @@ public class GlobalExceptionHandler {
             ApplicationException.class,
             AccountException.class,
             AssistantException.class,
+            AdException.class,
             CampaignException.class,
             AdmissionException.class,
             CartException.class,
@@ -111,6 +113,16 @@ public class GlobalExceptionHandler {
                         response(HttpStatus.CONFLICT, "ASSISTANT_BUDGET_EXHAUSTED", assistant.getMessage());
                 case UNAVAILABLE ->
                         response(HttpStatus.SERVICE_UNAVAILABLE, "ASSISTANT_UNAVAILABLE", assistant.getMessage());
+            };
+        }
+        if (exception instanceof AdException ad) {
+            return switch (ad.code()) {
+                case CAMPAIGN_NOT_FOUND, CREATIVE_NOT_FOUND ->
+                        response(HttpStatus.NOT_FOUND, "AD_CAMPAIGN_NOT_FOUND", ad.getMessage());
+                case CAMPAIGN_NOT_ACTIVE, BUDGET_TOO_LOW, CAMPAIGN_ALREADY_STARTED, EVENT_CONFLICT ->
+                        response(HttpStatus.CONFLICT, "AD_CONFLICT", ad.getMessage());
+                case INVALID_REQUEST ->
+                        response(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", ad.getMessage());
             };
         }
         if (exception instanceof CampaignException campaign) {

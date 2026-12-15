@@ -30,6 +30,7 @@
 | `atlas-payment/` | PayPal authorization/capture/refund, webhook, 결과 불명 복구 |
 | `atlas-settlement/` | 결제·환불 내역을 기록하는 내부 원장(ledger), Seller별 정산 배분, 정산서, 지급 |
 | `atlas-ai/` | 쇼핑 비서와 반품 권고 LLM 구현. 도메인 모듈은 이 모듈에 의존하지 않고 설정으로만 사용 |
+| `atlas-ad/` | 광고 캠페인, 소재, 예산과 OpenRTB 입찰, 노출, 클릭, 전환 이벤트, 예산 원장 |
 
 각 기능의 API 동작과 운영 절차는 [기능 상세와 운영 가이드](docs/operations-guide.md), 모듈 경계는 [ADR-0003](docs/02-decisions/adr/ADR-0003-gradle-module-boundaries.md) 참조
 

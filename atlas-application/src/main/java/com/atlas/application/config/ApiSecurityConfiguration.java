@@ -59,6 +59,10 @@ public class ApiSecurityConfiguration implements WebMvcConfigurer {
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/webhooks/paypal")
                         .permitAll()
+                        // 광고 입찰·이벤트 수집은 광고 매체(퍼블리셔)가 인증 없이 호출하는 공개 경로다.
+                        .requestMatchers(HttpMethod.POST, "/api/ad/openrtb2/bid", "/api/ad/auction-results",
+                                "/api/ad/events")
+                        .permitAll()
                         // PayPal 승인 후 브라우저 리다이렉트가 돌아오는 경로.
                         //
                         // checkout 형제 경로와 레거시/campaign 주문 경로가 모두 열려 있어야 한다.
