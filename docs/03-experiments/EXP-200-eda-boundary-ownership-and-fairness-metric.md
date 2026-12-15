@@ -54,14 +54,20 @@
 ### GUI 캡처
 
 - 대시보드: `atlas-incident-local`, panel 12 `Admission fairness gauges`
-- 조건: 실제 app, PostgreSQL, Prometheus, Grafana image renderer, `ATLAS_ADMISSION_FAIRNESS_METRICS_ENABLED=true`, `ATLAS_ADMISSION_FAIRNESS_METRICS_POLL_INTERVAL=PT5S`, seed `admission_ticket` 5행
-- 파일과 sha256은 PR 본문과 게시 후 이 절에 기록
+- 조건: 실제 app image `atlas-application:ev-db0cd98d4a44`, PostgreSQL, Prometheus, Grafana 12.1.1 image renderer, `ATLAS_ADMISSION_FAIRNESS_METRICS_ENABLED=true`, `ATLAS_ADMISSION_FAIRNESS_METRICS_INITIAL_DELAY=PT5S`, `ATLAS_ADMISSION_FAIRNESS_METRICS_POLL_INTERVAL=PT5S`
+- seed: `admission_ticket` 5행, buyer-a 2행, buyer-b 1행, buyer-c 1행, buyer-d 만료 1행, seller `11111111-1111-1111-1111-111111111111`, sku `eda1299-fairness-sku`
+- 측정 값: jain `0.8888888888888888`, repeat_share `0.3333333333333333`, waiter_expired_ratio `0.2`
+- 캡처 시각: from `1797336148`(2026-12-15 21:02:28 KST) to `1797336197`(21:03:17 KST), seed 21:02:33 KST
+- 명령: `RENDER_WIDTH=1600 RENDER_HEIGHT=520 RENDER_THEME=light load-tests/evidence/render-panel.sh atlas-incident-local 12 1797336148 1797336197 /Users/mz01-juwannam/Documents/ATLAS/.local/out/eda1299/admission-fairness-panel.png`
+- 파일: `evidence/pr-1300/admission-fairness-panel.png`, sha256 `175318b1850c9d3ed2b43d8269fc3ecbb354d5398be5d99337aea5f3c994db36`
+- 이미지: `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1300/admission-fairness-panel.png`
 
 ## 실행 명령
 
 - targeted: `./gradlew :Atlas-admission:test --tests 'com.atlas.admission.service.impl.AdmissionServiceTest' :Atlas-application:test --tests 'com.atlas.ModuleBoundaryTest' --tests 'com.atlas.ModularDataOwnershipTest' --tests 'com.atlas.application.service.ReservationWebhookSchedulerTest' --tests 'com.atlas.application.service.PayPalReconciliationSchedulerTest' --tests 'com.atlas.application.service.AdmissionFairnessMetricsSchedulerTest' --tests 'com.atlas.application.provider.event.EventBrokerPublishersReservationTest' --tests 'com.atlas.application.service.SettlementEntryEventConsumerTest' --console=plain`
 - integration: `./gradlew :Atlas-application:test --tests 'com.atlas.admission.AdmissionFairnessMetricsIntegrationTest' --tests 'com.atlas.order.LocationReservationServiceIntegrationTest' --tests 'com.atlas.application.repository.PayPalReconciliationCheckpointRepositoryIntegrationTest' --console=plain`
-- migration lint: `python3 scripts/db/migration_lint_test.py`
+- migration lint: `python3 scripts/db/migration_lint_test.py` → 40 tests OK
+- full: `JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew clean check --console=plain` → BUILD SUCCESSFUL in 13m 34s (86 tasks)
 
 ## 한계
 
