@@ -386,6 +386,24 @@ def git(repo: str, *args: str) -> str:
     return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True).stdout
 
 
+def is_module_case_rename(repo: str, base: str, head: str, old: str, new: str) -> bool:
+    """모듈 디렉터리 대소문자만 바뀐 pure rename은 checksum 변경이 아니다.
+
+    Flyway는 classpath의 db/migration 아래 논리 경로와 파일 내용(checksum)을 본다.
+    `atlas-application/.../db/migration/V1__x.sql` -> `Atlas-application/.../db/migration/V1__x.sql`
+    처럼 모듈 디렉터리만 case 변경되고 상대 경로·blob이 같으면 기존 마이그레이션 수정이 아니다.
+    """
+    if not (MIGRATION_RE.match(old) and MIGRATION_RE.match(new)):
+        return False
+    old_tail = old.split("/db/migration/", 1)
+    new_tail = new.split("/db/migration/", 1)
+    if len(old_tail) != 2 or len(new_tail) != 2 or old_tail[1] != new_tail[1]:
+        return False
+    if old_tail[0].lower() != new_tail[0].lower():
+        return False
+    return git(repo, "rev-parse", f"{base}:{old}") == git(repo, "rev-parse", f"{head}:{new}")
+
+
 def all_migrations(repo: str, ref: str | None = None) -> list[str]:
     if ref:
         names = git(repo, "ls-tree", "-r", "--name-only", ref).splitlines()
@@ -467,6 +485,9 @@ def main(argv: list[str] | None = None) -> int:
         for line in diff:
             parts = line.split("\t")
             status, paths = parts[0], parts[1:]
+            if status.startswith("R") and len(paths) == 2 and is_module_case_rename(
+                    repo, a.base, a.head, paths[0], paths[1]):
+                continue
             for p in paths:
                 if not MIGRATION_RE.match(p) or "/src/test/" in p:
                     continue

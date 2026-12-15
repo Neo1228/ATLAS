@@ -119,8 +119,8 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
 
     @BeforeEach
     void resetState() {
-        MODEL_A.ackLostRequests = false;
-        MODEL_B.ackLostRequests = false;
+        MODEL_A.ackLostCancelRequests = false;
+        MODEL_B.ackLostCancelRequests = false;
         clearData();
     }
 
@@ -154,8 +154,8 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
      */
     @Test
     void auditDetectsCancelAcknowledgedButNeverApplied() throws Exception {
-        MODEL_A.ackLostRequests = true;
-        MODEL_B.ackLostRequests = true;
+        MODEL_A.ackLostCancelRequests = true;
+        MODEL_B.ackLostCancelRequests = true;
         int detected = 0;
         for (long seed : new long[] {11, 23, 47, 71, 97}) {
             detected += runStorm(seed).before().orphanHolds();
@@ -425,7 +425,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
                                 beforeOperator.orphanHolds(), thrown.get(),
                                 afterOperator.dangling(), afterOperator.orphanHolds());
         System.out.println("FAULT_CONVERGENCE " + summary);
-        if (!MODEL_A.ackLostRequests) {
+        if (!MODEL_A.ackLostCancelRequests) {
             Path out = Path.of("build", "fault-convergence");
             Files.createDirectories(out);
             Files.writeString(out.resolve("seed-" + seed + ".txt"), summary + System.lineSeparator());
@@ -668,7 +668,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
         private final Map<UUID, Reservation> byId = new HashMap<>();
         private final Map<UUID, String> statusById = new HashMap<>();
         private final Map<UUID, String> tombstonedOrders = new HashMap<>();
-        private volatile boolean ackLostRequests;
+        private volatile boolean ackLostCancelRequests;
         private final List<String> history = new ArrayList<>();
         private int sequence;
         private int available;
@@ -749,12 +749,14 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
                 record(operation, "DOWN_503");
                 return new MockResponse().setResponseCode(503);
             }
+            if (ackLostCancelRequests && operation.startsWith("cancel ")) {
+                faults.requestLost.incrementAndGet();
+                record(operation, "ACK_LOST_CANCEL");
+                return new MockResponse();
+            }
             if (roll < 8) {
                 faults.requestLost.incrementAndGet();
                 record(operation, "REQUEST_LOST");
-                if (ackLostRequests) {
-                    return new MockResponse();
-                }
                 // DISCONNECT_AT_START는 연결 수락 시점에 dispatcher.peek()로만 평가되어 dispatch()가 돌려줘도
                 // 무시되고 빈 200 응답이 나간다. 요청을 읽되 적용하지 않고 응답 없이 끊는 정책으로 유실을 만든다.
                 return new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST);

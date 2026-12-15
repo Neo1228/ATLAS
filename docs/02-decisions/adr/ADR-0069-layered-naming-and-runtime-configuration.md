@@ -2,7 +2,6 @@
 
 > 2026-12-15 갱신: 모듈 디렉터리·Gradle project 이름은 [ADR-0178](ADR-0178-module-casing-and-config-cleanup.md)로 `Atlas-*` 통일. Java package `com.atlas.*`와 runtime image/group/thread 이름은 소문자 규칙 유지.
 
-
 - 상태: Accepted(구현, 검증 완료)
 - 날짜: 2026-11-23
 - 관련 결정: [ADR-0058](ADR-0058-distributed-fulfillment-stage-one-baseline.md), [ADR-0059](ADR-0059-independent-inventory-location-service.md), [ADR-0060](ADR-0060-order-inventory-reservation-workflow.md)
