@@ -1,0 +1,296 @@
+package com.atlas.application.provider.event;
+
+import com.atlas.account.dto.response.AccountResponse;
+import com.atlas.account.service.AccountNotificationPublisher;
+import com.atlas.application.service.AuditEventPublisher;
+import com.atlas.catalog.dto.response.ProductChangeResponse;
+import com.atlas.catalog.service.ProductChangePublisher;
+import com.atlas.order.dto.response.ReservationWorkflowResponse;
+import com.atlas.order.service.ReservationEventPublisher;
+import com.atlas.settlement.dto.response.SettlementEntryEventResponse;
+import com.atlas.settlement.service.SettlementEntryEventPublisher;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.apache.kafka.clients.producer.Producer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Kafka 이벤트 publisher 모음. 네 stream 이 공유하는 chunk/ack/시간 제한 규칙을 한 곳에 두고
+ * 각 publisher 는 payload 계약과 전달 순서만 맡는다(ADR-0103, ADR-0167, ADR-0168, ADR-0169).
+ */
+public final class EventBrokerPublishers {
+    public static final String EVENT_ID_HEADER = "event-id";
+    public static final int SCHEMA_VERSION = 1;
+    public static final int CHUNK_BYTES = 64 * 1024;
+    private static final int RECORD_OVERHEAD_BYTES = 128;
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
+
+    private EventBrokerPublishers() {
+    }
+
+    /**
+     * 한 묶음을 producer batch 반 크기 이하의 덩어리로 나눠 flush하고 모든 ack를 기다린다.
+     * 실패나 시간 초과면 예외를 던져 relay가 cursor를 옮기지 못하게 한다(EXP-091).
+     */
+    static final class BatchSender {
+        private final Duration awaitTimeout;
+
+        BatchSender(Duration sendTimeout) {
+            this.awaitTimeout = sendTimeout.plusSeconds(1);
+        }
+
+        void send(KafkaTemplate<String, String> kafka, String topic, List<Outgoing> records, String failure) {
+            long startedAt = System.nanoTime();
+            List<CompletableFuture<?>> sends = new ArrayList<>();
+            int chunkBytes = 0;
+            for (Outgoing outgoing : records) {
+                int size = outgoing.payload().length() + RECORD_OVERHEAD_BYTES;
+                if (!sends.isEmpty() && chunkBytes + size > CHUNK_BYTES) {
+                    awaitKafka(kafka, sends, failure);
+                    sends.clear();
+                    chunkBytes = 0;
+                    if (System.nanoTime() - startedAt > awaitTimeout.toNanos()) {
+                        throw new IllegalStateException(failure + " exceeded the send timeout");
+                    }
+                }
+                ProducerRecord<String, String> record = new ProducerRecord<>(topic, outgoing.key(), outgoing.payload());
+                if (outgoing.eventId() != null) {
+                    record.headers().add(EVENT_ID_HEADER, outgoing.eventId().getBytes(StandardCharsets.UTF_8));
+                }
+                sends.add(kafka.send(record));
+                chunkBytes += size;
+            }
+            awaitKafka(kafka, sends, failure);
+        }
+
+        void send(Producer<String, String> producer, String topic, List<Outgoing> records, String failure) {
+            long startedAt = System.nanoTime();
+            List<Future<?>> sends = new ArrayList<>();
+            int chunkBytes = 0;
+            for (Outgoing outgoing : records) {
+                int size = outgoing.payload().length() + RECORD_OVERHEAD_BYTES;
+                if (!sends.isEmpty() && chunkBytes + size > CHUNK_BYTES) {
+                    awaitProducer(producer, sends, failure);
+                    sends.clear();
+                    chunkBytes = 0;
+                    if (System.nanoTime() - startedAt > awaitTimeout.toNanos()) {
+                        throw new IllegalStateException(failure + " exceeded the send timeout");
+                    }
+                }
+                ProducerRecord<String, String> record = new ProducerRecord<>(topic, outgoing.key(), outgoing.payload());
+                if (outgoing.eventId() != null) {
+                    record.headers().add(EVENT_ID_HEADER, outgoing.eventId().getBytes(StandardCharsets.UTF_8));
+                }
+                sends.add(producer.send(record));
+                chunkBytes += size;
+            }
+            awaitProducer(producer, sends, failure);
+        }
+
+        private void awaitKafka(KafkaTemplate<String, String> kafka, List<CompletableFuture<?>> sends, String failure) {
+            kafka.flush();
+            try {
+                CompletableFuture.allOf(sends.toArray(new CompletableFuture<?>[0]))
+                        .get(awaitTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(failure + " interrupted", exception);
+            } catch (ExecutionException | TimeoutException exception) {
+                throw new IllegalStateException(failure + " failed", exception);
+            }
+        }
+
+        private void awaitProducer(Producer<String, String> producer, List<Future<?>> sends, String failure) {
+            producer.flush();
+            long deadline = System.nanoTime() + awaitTimeout.toNanos();
+            try {
+                for (Future<?> send : sends) send.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(failure + " interrupted", exception);
+            } catch (ExecutionException | TimeoutException exception) {
+                throw new IllegalStateException(failure + " failed", exception);
+            }
+        }
+    }
+
+    record Outgoing(String key, String payload, String eventId) {
+    }
+
+    @Component
+    @ConditionalOnProperty(name = "atlas.order-inventory-reservation.event-relay.enabled", havingValue = "true")
+    public static final class Reservation implements ReservationEventPublisher {
+        private final KafkaTemplate<String, String> kafka;
+        private final String topic;
+        private final BatchSender sender;
+
+        public Reservation(
+                @Qualifier("reservationEventKafkaTemplate") KafkaTemplate<String, String> kafka,
+                @Value("${atlas.order-inventory-reservation.event-relay.topic:atlas.order-inventory.events}") String topic,
+                @Value("${atlas.order-inventory-reservation.event-relay.send-timeout:PT10S}") Duration sendTimeout) {
+            if (topic.isBlank()) throw new IllegalArgumentException("Invalid event relay topic");
+            this.kafka = kafka;
+            this.topic = topic;
+            this.sender = new BatchSender(sendTimeout);
+        }
+
+        @Override
+        public void publish(List<ReservationWorkflowResponse.ReservationEvent> batch) {
+            List<Outgoing> records = new ArrayList<>(batch.size());
+            for (ReservationWorkflowResponse.ReservationEvent event : batch) {
+                records.add(new Outgoing(event.workflowId().toString(), payload(event), event.eventId()));
+            }
+            sender.send(kafka, topic, records, "Order inventory event publish");
+        }
+
+        private String payload(ReservationWorkflowResponse.ReservationEvent event) {
+            return MAPPER.writeValueAsString(new Payload(SCHEMA_VERSION, event.eventId(), event.eventSeq(),
+                    event.workflowId().toString(), event.orderId().toString(), event.aggregateVersion(), event.eventType(),
+                    event.lastErrorCode(), event.occurredAt().toString()));
+        }
+
+        record Payload(int schemaVersion, String eventId, long eventSeq, String workflowId, String orderId,
+                long aggregateVersion, String eventType, String lastErrorCode, String occurredAt) {
+        }
+    }
+
+    @Component
+    @ConditionalOnProperty(name = "atlas.settlement.entry-event-relay.enabled", havingValue = "true")
+    public static final class Settlement implements SettlementEntryEventPublisher {
+        public static final String KIND_ENTRY = "ENTRY";
+        public static final String KIND_CHECKSUM = "CHECKSUM";
+        private final KafkaTemplate<String, String> kafka;
+        private final String topic;
+        private final BatchSender sender;
+
+        public Settlement(KafkaTemplate<String, String> kafka,
+                @Value("${atlas.settlement.entry-event-relay.topic:atlas.settlement.ledger-entries}") String topic,
+                @Value("${atlas.settlement.entry-event-relay.send-timeout:PT10S}") Duration sendTimeout) {
+            if (topic.isBlank()) throw new IllegalArgumentException("Invalid entry event relay topic");
+            this.kafka = kafka;
+            this.topic = topic;
+            this.sender = new BatchSender(sendTimeout);
+        }
+
+        @Override
+        public void publish(List<SettlementEntryEventResponse.Entry> entries,
+                List<SettlementEntryEventResponse.Checksum> checksums) {
+            List<Outgoing> records = new ArrayList<>(entries.size() + checksums.size());
+            for (SettlementEntryEventResponse.Entry entry : entries) {
+                records.add(new Outgoing(entry.sellerId().toString(), entryPayload(entry), entry.ledgerEntryId().toString()));
+            }
+            for (SettlementEntryEventResponse.Checksum checksum : checksums) {
+                records.add(new Outgoing(checksum.sellerId().toString(), checksumPayload(checksum), null));
+            }
+            sender.send(kafka, topic, records, "Settlement entry event publish");
+        }
+
+        String entryPayload(SettlementEntryEventResponse.Entry entry) {
+            return MAPPER.writeValueAsString(new EntryPayload(SCHEMA_VERSION, KIND_ENTRY,
+                    entry.ledgerEntryId().toString(), entry.sellerId().toString(), entry.journalId().toString(),
+                    entry.accountCode(), entry.entrySide(), entry.amountWon(), entry.recordedAt().toString(),
+                    entry.txId(), entry.eventSeq(), entry.occurredAt().toString()));
+        }
+
+        String checksumPayload(SettlementEntryEventResponse.Checksum checksum) {
+            return MAPPER.writeValueAsString(new ChecksumPayload(SCHEMA_VERSION, KIND_CHECKSUM,
+                    checksum.sellerId().toString(), checksum.fromTxId(), checksum.fromEventSeq(), checksum.toTxId(),
+                    checksum.toEventSeq(), checksum.entryCount(), checksum.signedAmountWon(), checksum.entryHash()));
+        }
+
+        record EntryPayload(int schemaVersion, String kind, String ledgerEntryId, String sellerId, String journalId,
+                String accountCode, String entrySide, long amountWon, String recordedAt, long txId, long eventSeq,
+                String occurredAt) {
+        }
+
+        record ChecksumPayload(int schemaVersion, String kind, String sellerId, long fromTxId, long fromEventSeq,
+                long toTxId, long toEventSeq, long entryCount, long signedAmountWon, long entryHash) {
+        }
+    }
+
+    @Component
+    @ConditionalOnProperty(name = "atlas.catalog.change-event-relay.enabled", havingValue = "true")
+    public static final class ProductChange implements ProductChangePublisher {
+        private final Producer<String, String> producer;
+        private final String topic;
+        private final BatchSender sender;
+
+        public ProductChange(@Qualifier("catalogChangeProducer") Producer<String, String> producer,
+                @Value("${atlas.catalog.change-event-relay.topic:atlas.catalog.product-changes}") String topic,
+                @Value("${atlas.catalog.change-event-relay.send-timeout:PT10S}") Duration sendTimeout) {
+            if (topic.isBlank()) throw new IllegalArgumentException("Invalid catalog change topic");
+            this.producer = producer;
+            this.topic = topic;
+            this.sender = new BatchSender(sendTimeout);
+        }
+
+        @Override
+        public void publish(List<ProductChangeResponse> batch) {
+            List<Outgoing> records = new ArrayList<>(batch.size());
+            for (ProductChangeResponse change : batch) {
+                records.add(new Outgoing(change.productId().toString(), MAPPER.writeValueAsString(change), null));
+            }
+            sender.send(producer, topic, records, "Catalog change publish");
+        }
+    }
+
+    @Component
+    @ConditionalOnProperty(name = "atlas.notification.relay.enabled", havingValue = "true")
+    public static final class Notification implements AccountNotificationPublisher, AuditEventPublisher {
+        private final KafkaTemplate<String, String> kafka;
+        private final String notificationTopic;
+        private final String auditTopic;
+        private final BatchSender sender;
+
+        public Notification(
+                @Qualifier("notificationEventKafkaTemplate") KafkaTemplate<String, String> kafka,
+                @Value("${atlas.notification.topic:atlas.notification.events}") String notificationTopic,
+                @Value("${atlas.audit.topic:atlas.audit.events}") String auditTopic,
+                @Value("${atlas.notification.relay.send-timeout:PT10S}") Duration sendTimeout) {
+            if (notificationTopic.isBlank() || auditTopic.isBlank()) throw new IllegalArgumentException("Invalid topic");
+            this.kafka = kafka;
+            this.notificationTopic = notificationTopic;
+            this.auditTopic = auditTopic;
+            this.sender = new BatchSender(sendTimeout);
+        }
+
+        @Override
+        public void publish(List<AccountResponse.NotificationRequest> batch) {
+            List<Outgoing> records = new ArrayList<>(batch.size());
+            for (AccountResponse.NotificationRequest request : batch) {
+                String payload = MAPPER.writeValueAsString(new NotificationPayload(SCHEMA_VERSION, request.eventId(),
+                        request.accountId().toString(), request.purpose(), request.requestedAt().toString()));
+                records.add(new Outgoing(request.accountId().toString(), payload, null));
+            }
+            sender.send(kafka, notificationTopic, records, "Notification event publish");
+        }
+
+        @Override
+        public void publishAudit(List<Map.Entry<String, String>> keyedPayloads) {
+            List<Outgoing> records = new ArrayList<>(keyedPayloads.size());
+            for (Map.Entry<String, String> keyed : keyedPayloads) {
+                records.add(new Outgoing(keyed.getKey(), keyed.getValue(), null));
+            }
+            sender.send(kafka, auditTopic, records, "Notification event publish");
+        }
+
+        /** 알림 topic의 JSON 계약. 토큰·수신 주소는 싣지 않는다(ADR-0102 결정 3). */
+        public record NotificationPayload(int schemaVersion, String eventId, String accountId, String purpose,
+                String requestedAt) {
+        }
+    }
+}

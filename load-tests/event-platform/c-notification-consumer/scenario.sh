@@ -143,7 +143,7 @@ sleep 6
 failed_json="$($H failed "$t0")"
 cpu_json="[]"
 if [[ "$name" == "peak" || "$name" == "baseline" ]]; then
-  cpu_json="$($H prom "$t0" "$t1" 'avg(process_cpu_usage{job="atlas-application"})')"
+  cpu_json="$($H prom "$t0" "$t1" 'avg(process_cpu_usage{job="Atlas-application"})')"
 fi
 
 db_outcomes="[]"

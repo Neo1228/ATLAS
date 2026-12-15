@@ -14,7 +14,7 @@ x-labels: &labels
 x-app: &app
   image: eclipse-temurin:25-jre
   labels: *labels
-  command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/atlas-application.jar"]
+  command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/Atlas-application.jar"]
   depends_on:
     order-postgres:
       condition: service_healthy
@@ -41,7 +41,7 @@ x-app: &app
     - ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_SEND_TIMEOUT
     - ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_LEASE_DURATION
   volumes:
-    - ${APP_JAR:-../../atlas-application/build/libs/atlas-application.jar}:/app/atlas-application.jar:ro
+    - ${APP_JAR:-../../Atlas-application/build/libs/Atlas-application.jar}:/app/Atlas-application.jar:ro
   healthcheck:
     test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
     interval: 2s

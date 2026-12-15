@@ -63,7 +63,7 @@ wait_ready() {
 }
 
 apply_migrations() {
-  local dir="$REPO/ATLAS-application/src/main/resources/db/migration" f n
+  local dir="$REPO/Atlas-application/src/main/resources/db/migration" f n
   for n in 1 2 3 4 5 6 7 8 9 10; do
     f=$(ls "$dir"/V${n}__*.sql | head -1)
     say "migration $(basename "$f")"

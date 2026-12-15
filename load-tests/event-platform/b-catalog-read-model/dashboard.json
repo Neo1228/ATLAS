@@ -381,7 +381,7 @@
       "type": "prometheus",
       "uid": "atlas-prometheus"
      },
-     "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"atlas-application\",method=\"PUT\",uri=~\".*/products/.*\"}[30s]))) * 1000",
+     "expr": "histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{job=\"Atlas-application\",method=\"PUT\",uri=~\".*/products/.*\"}[30s]))) * 1000",
      "legendFormat": "{{uri}}",
      "range": true
     }

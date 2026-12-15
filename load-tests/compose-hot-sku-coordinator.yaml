@@ -44,7 +44,7 @@ services:
 
   location:
     image: eclipse-temurin:25-jre
-    command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/atlas-inventory-location.jar"]
+    command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/Atlas-inventory-location.jar"]
     depends_on:
       location-postgres:
         condition: service_healthy
@@ -56,7 +56,7 @@ services:
       INVENTORY_LOCATION_SERVICE_TOKEN: ${INVENTORY_LOCATION_SERVICE_TOKEN:?Set INVENTORY_LOCATION_SERVICE_TOKEN}
       FULFILLMENT_LOCATION_ID: 00000000-0000-0000-0000-000000000001
     volumes:
-      - ../atlas-inventory-location/build/libs/atlas-inventory-location.jar:/app/atlas-inventory-location.jar:ro
+      - ../Atlas-inventory-location/build/libs/Atlas-inventory-location.jar:/app/Atlas-inventory-location.jar:ro
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8090 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
       interval: 2s
@@ -195,7 +195,7 @@ services:
     mem_limit: 256m
   app:
     image: eclipse-temurin:25-jre
-    command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/atlas-application.jar"]
+    command: ["java", "-XX:MaxRAMPercentage=60", "-jar", "/app/Atlas-application.jar"]
     depends_on:
       order-postgres:
         condition: service_healthy
@@ -253,7 +253,7 @@ services:
       ATLAS_VIRTUAL_THREADS: ${ATLAS_VIRTUAL_THREADS:-false}
       ATLAS_INTERNAL_RESERVATION_MAX_CONCURRENT: ${ATLAS_INTERNAL_RESERVATION_MAX_CONCURRENT:-0}
     volumes:
-      - ../atlas-application/build/libs/atlas-application.jar:/app/atlas-application.jar:ro
+      - ../Atlas-application/build/libs/Atlas-application.jar:/app/Atlas-application.jar:ro
       # JFR=1 실행에서 녹화 파일을 호스트로 바로 받기 위한 경로. k6 와 같은 산출물 디렉터리다.
       - ${RESULTS_DIR:?Set RESULTS_DIR}:/results
     ports:

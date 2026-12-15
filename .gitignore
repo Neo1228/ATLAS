@@ -18,9 +18,11 @@ docs/03-experiments/results/
 load-tests/paypal-stub.py
 load-tests/nginx-lb.conf
 load-tests/seed-catalog-*.sql
+!load-tests/seed-catalog-read.sql
 load-tests/*single-to-distributed*.sh
 load-tests/run-exp03[5-9]-*.sh
 load-tests/*-capacity.js
+!load-tests/catalog-read-capacity.js
 scripts/capture-grafana-panels.mjs
 
 # Local agent/tooling working directory
@@ -28,3 +30,11 @@ scripts/capture-grafana-panels.mjs
 load-tests/paypal-real-fault/node_modules/
 load-tests/paypal-real-fault/results/
 __pycache__/
+
+# 실험 원자료 덤프는 로컬에만 둔다(마크다운 집계 표가 정본).
+load-tests/evidence/exp*/artifacts/*.json
+load-tests/evidence/exp*/artifacts/*.txt
+load-tests/evidence/exp158/*.json
+load-tests/evidence/kafka-1056/*.json
+docs/03-experiments/*.jsonl
+!docs/03-experiments/traffic-audit-2026-12.jsonl

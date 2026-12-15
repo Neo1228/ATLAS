@@ -96,7 +96,7 @@ OpenAI를 첫 공급자로 두고 local OpenAI 호환 endpoint를 fallback으로
 ```sh
 export OPENAI_API_KEY=...   # shell only
 ATLAS_LLM_ENABLED=true ATLAS_LLM_MULTI_PROVIDER=true ATLAS_LLM_OPENAI_MODEL=gpt-4o-mini \
-  ATLAS_LLM_OPENAI_BASE_URL=https://api.openai.com/v1 ./gradlew :atlas-application:bootRun
+  ATLAS_LLM_OPENAI_BASE_URL=https://api.openai.com/v1 ./gradlew :Atlas-application:bootRun
 ```
 
 - failover 조건, 계측 이름, circuit 값: 위 "다중 공급자" 항목
@@ -108,7 +108,7 @@ ATLAS_LLM_ENABLED=true ATLAS_LLM_MULTI_PROVIDER=true ATLAS_LLM_OPENAI_MODEL=gpt-
 OLLAMA_HOST=127.0.0.1:11434 ollama serve &   # 이 기기에서만 듣는다
 ollama pull qwen2.5:3b
 ATLAS_LLM_ENABLED=true ATLAS_LLM_BASE_URL=http://127.0.0.1:11434/v1 ATLAS_LLM_MODEL=qwen2.5:3b \
-  ATLAS_LLM_READ_TIMEOUT=PT120S ./gradlew :atlas-application:bootRun
+  ATLAS_LLM_READ_TIMEOUT=PT120S ./gradlew :Atlas-application:bootRun
 curl -X PUT "localhost:8080/api/buyers/$BUYER_REF/assistant/spending-cap" -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' -d '{"capWon": 100000}'
 curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authorization: Bearer $TOKEN" \
@@ -389,7 +389,7 @@ CSV 한 파일을 업로드해 report와 capture/refund를 exact ID로 대조하
 
 ## DB 스키마 baseline과 마이그레이션
 
-DB 스키마는 `atlas-application/src/main/resources/db/migration/V1__baseline.sql` 하나로 시작
+DB 스키마는 `Atlas-application/src/main/resources/db/migration/V1__baseline.sql` 하나로 시작
 
 - 이전 증분 마이그레이션(V1~V75): 배포 전이라 같은 최종 스키마를 만드는 기준 마이그레이션으로 대체
 - 이전 버전 로컬 DB: Flyway 이력 불일치 → `docker compose down -v`로 볼륨 삭제 후 재기동
@@ -485,7 +485,7 @@ UPDATE payout_operator_account SET revoked_at = now() WHERE account_id = '<opera
 
 ### 독립 inventory-location 실행
 
-분리된 inventory runtime: 기존 `atlas-application`과 독립 실행
+분리된 inventory runtime: 기존 `Atlas-application`과 독립 실행
 
 - 도구: JDK 25, Docker Compose. Compose가 `build/libs`의 JAR을 bind mount하므로 아래 `bootJar` 단계를 먼저 실행
 - PostgreSQL: location A/B가 각각 사용
@@ -522,10 +522,10 @@ location_b=00000000-0000-0000-0000-000000000002
     "$ATLAS_SERVER_PORT" "$ATLAS_JWT_SIGNING_SECRET"
 } > "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env"
 chmod 600 "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env"
-./gradlew --no-daemon :atlas-inventory-location:bootJar :atlas-application:bootJar
+./gradlew --no-daemon :Atlas-inventory-location:bootJar :Atlas-application:bootJar
 # JAR는 bind mount이므로 다시 빌드한 JAR을 적용하려면 container를 재생성한다(`--force-recreate`). DB volume은 유지된다.
 docker compose --env-file "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env" \
-  -p atlas-inventory -f load-tests/compose-inventory-location.yaml -f load-tests/compose-order-coordinator.yaml up -d --wait --force-recreate
+  -p Atlas-inventory -f load-tests/compose-inventory-location.yaml -f load-tests/compose-order-coordinator.yaml up -d --wait --force-recreate
 ```
 
 분리된 inventory runtime의 order-side coordinator API: 선택형
@@ -540,7 +540,7 @@ docker compose --env-file "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.en
 set -a
 . "$ATLAS_LOCAL/out/distributed-fulfillment/inventory.env"
 set +a
-java -jar atlas-application/build/libs/atlas-application.jar
+java -jar Atlas-application/build/libs/Atlas-application.jar
 ```
 
 - 예약 생성: `POST /api/internal/order-inventory/reservations`는 `Idempotency-Key`, order UUID, location별 Seller, SKU allocation 수신
@@ -622,7 +622,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 - 감지기 활성, 비활성 상태는 startup INFO 로그로 기록
 - 세부 조건, 한계: [EXP-025](03-experiments/EXP-025-slow-query-detection.md)
 
-기본 API 주소: `http://127.0.0.1:8080`. `.env.local`은 Spring 자동 로드 대상이 아니므로 위 예시처럼 shell 환경 변수로 전달. Gradle project path는 [`settings.gradle`](../settings.gradle)에 지정되며 `:atlas-application`의 대상은 `atlas-application/`. 운영 규칙은 [저장소 작업 지침](../AGENTS.md) 참고
+기본 API 주소: `http://127.0.0.1:8080`. `.env.local`은 Spring 자동 로드 대상이 아니므로 위 예시처럼 shell 환경 변수로 전달. Gradle project path는 [`settings.gradle`](../settings.gradle)에 지정되며 `:Atlas-application`의 대상은 `Atlas-application/`. 운영 규칙은 [저장소 작업 지침](../AGENTS.md) 참고
 
 ### 부하 측정의 PayPal·ECOS stub
 
@@ -646,7 +646,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 - 기본 동작: 실제 API로 checkout 예약, 도메인 상태 검증, 외부 payment provider 호출 0건
 - PayPal Sandbox: [buyer-checkout](../load-tests/buyer-checkout.js)의 `paypal-sandbox-order-smoke`는 order 1회 생성, `paypal-sandbox-verify`는 수동 Buyer approval 뒤 `CAPTURED`, `PAID` 확인. Gate4 smoke도 1회만 허용; 기본 부하의 PSP 호출 0건
 - Coupon redemption: coupon cap 경합 검증만 수행. 결제 부하와 분리
-- 요약은 기본 stdout 출력. 파일 저장 시 `SUMMARY_FILE`을 지정하고 `atlas-application/build/k6-results/` 사용
+- 요약은 기본 stdout 출력. 파일 저장 시 `SUMMARY_FILE`을 지정하고 `Atlas-application/build/k6-results/` 사용
 - 테스트 계정 비밀번호, PayPal credential은 무시 파일 `.env.local`에 보관. 코드, 명령 인자, 결과 파일에 기록 금지
 - Buyer checkout 진단: `K6_DEBUG_ERRORS=true`는 stage, HTTP status, error code만 출력. Response body, token 미출력
 - Buyer 미결 checkout 상한: `buyer-checkout.js`, `coupon-redemption.js`는 VU마다 Buyer 하나로 결제하지 않은 checkout을 반복 생성
@@ -663,7 +663,7 @@ DB_CONTAINER=atlas-inventory-order-coordinator-postgres-1 RATE=1000 DURATION=30s
 K6 Compose app 준비 (처음 실행, Java 변경 후):
 
 ```sh
-./gradlew --no-daemon :atlas-application:bootJar
+./gradlew --no-daemon :Atlas-application:bootJar
 docker compose --env-file .env.local --profile loadtest up -d --build application
 ```
 
@@ -888,7 +888,7 @@ V7 가드는 세 원장 테이블의 변경을 DB에서 차단
 적용은 백업, 마이그레이션, 검증 순서
 
 1. 백업: `pg_dump -Fc`(아래 백업 절)로 덤프를 만들고 복원이 되는 것까지 확인
-2. 사전 점검: `psql -At -f atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`을 돌려 모든 `violations`가 0인지 확인(읽기 전용). 0이 아니면 가드를 켜기 전에 위반을 정정(아래 정정 절차). 위반이 있는 채로 V7을 적용해도 마이그레이션은 성공하지만(기존 행은 검사하지 않음) 그 행은 추가 전용에 막혀 앱 수정 불가
+2. 사전 점검: `psql -At -f Atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`을 돌려 모든 `violations`가 0인지 확인(읽기 전용). 0이 아니면 가드를 켜기 전에 위반을 정정(아래 정정 절차). 위반이 있는 채로 V7을 적용해도 마이그레이션은 성공하지만(기존 행은 검사하지 않음) 그 행은 추가 전용에 막혀 앱 수정 불가
 3. 적용: 새 이미지를 기동하면 Flyway가 V7을 적용. `CREATE TRIGGER`는 세 테이블에 `SHARE ROW EXCLUSIVE` 잠금을 잠깐 잡아 그동안 쓰기 대기(조회는 미차단). 행을 읽지 않으므로 시간은 원장 크기와 무관
 4. 확인: `SELECT tgname, tgenabled FROM pg_trigger WHERE tgrelid IN ('settlement_journal'::regclass, 'settlement_entry'::regclass, 'settlement_seller_allocation'::regclass) AND NOT tgisinternal;`가 8개를 `O`(켜짐)로 보여 제공
 5. 롤백: `psql -v ON_ERROR_STOP=1 -1 -f scripts/db/rollback/V7__undo_settlement_ledger_guards.sql`.
@@ -921,7 +921,7 @@ COMMIT;
 
 18개 invariant를 읽기 전용 SQL로 점검
 
-- 점검 파일: `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`이 읽기 전용 점검 18개를 한 곳에 집약
+- 점검 파일: `Atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`이 읽기 전용 점검 18개를 한 곳에 집약
   - 항목: 분개 균형, 판매자별 균형, 항목 없는 분개, 분개 없는 항목
   - 항목(계속)
     - capture 수수료, 보류 스냅샷, 환불 청산액
@@ -985,7 +985,7 @@ SPRING_FLYWAY_URL=jdbc:postgresql://<host>:5432/atlas SPRING_FLYWAY_USER=atlas S
 # 논리 백업과 복원 (복원 후 반드시 불변식 점검)
 pg_dump -Fc -h <host> -U atlas -d atlas -f atlas.dump
 createdb -U atlas atlas_restored && pg_restore -U atlas -d atlas_restored -j 4 --no-owner atlas.dump
-psql -At -U atlas -d atlas_restored -f atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql
+psql -At -U atlas -d atlas_restored -f Atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql
 
 # WAL 아카이브 + 시점 복구 (서버 설정)
 #   archive_mode=on, archive_command='test ! -f /archive/%f && cp %p /archive/%f', archive_timeout=60
@@ -1134,7 +1134,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
 - 산출물: git-ignore된 로컬 디렉터리에만 기록 → 저장소에서 원본 결과 내려받기 불가
 
 ```sh
-./gradlew --no-daemon :atlas-inventory-location:bootJar :atlas-application:bootJar
+./gradlew --no-daemon :Atlas-inventory-location:bootJar :Atlas-application:bootJar
 # gate를 끈 기준선. 도착률마다 새 compose 프로젝트를 만든다.
 load-tests/run-hot-sku-coordinator.sh
 # 도착률과 재고를 지정한다.
@@ -1268,7 +1268,7 @@ payload는 `schemaVersion`으로 버전을 관리
 | `checksum-interval` | `PT30S` | 판매자별 대사 값 발행 간격 |
 | `audit-interval`, `audit-margin`, `audit-overlap` | `PT1M`, `PT60S`, `PT5M` | 원장 대 이벤트 로그 coverage audit |
 
-- 투영 JVM: 원본 앱과 같은 `atlas-application` 이미지를 역할 설정으로 띄움(별도 모듈 없음)
+- 투영 JVM: 원본 앱과 같은 `Atlas-application` 이미지를 역할 설정으로 띄움(별도 모듈 없음)
   - `atlas.settlement.projection.enabled=true`: 조회 API `/api/internal/settlement-projection/sellers/{id}/balance`, `period`와 Kafka consumer만 켬(기본 `false`)
   - `atlas.scheduling.enabled=false`: `@Scheduled` worker 전체를 끔
   - 투영 DB: `atlas.settlement.projection.datasource.url`, `username`, `password`(별도 PostgreSQL), schema는 `db/settlement-projection` Flyway 이력
@@ -1310,7 +1310,7 @@ payload는 `schemaVersion`으로 버전을 관리
 
 ## 상품 검색 read model (선택, ADR-0168)
 
-상품 변경 이벤트로 채우는 별도 저장소의 검색 경로. 별도 Gradle 모듈 없이 `atlas-catalog` 안에 두고, 별도 JVM과 DB는 같은 `atlas-application` 이미지를 역할 설정으로 띄움. 기본은 모두 꺼짐이며 운영 전환은 기각([ADR-0168](02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md), [EXP-190](03-experiments/EXP-190-catalog-search-read-model.md))
+상품 변경 이벤트로 채우는 별도 저장소의 검색 경로. 별도 Gradle 모듈 없이 `Atlas-catalog` 안에 두고, 별도 JVM과 DB는 같은 `Atlas-application` 이미지를 역할 설정으로 띄움. 기본은 모두 꺼짐이며 운영 전환은 기각([ADR-0168](02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md), [EXP-190](03-experiments/EXP-190-catalog-search-read-model.md))
 
 | 역할 | 켜는 속성 | 동작 |
 |---|---|---|
@@ -1419,7 +1419,7 @@ WHERE w.wait_event_type = 'Lock';
   - 쓰기 영향: 항목 기록(capture, checkout, 환불, 지급)은 이 표를 건드리지 않아 잠금이 V10 전과 동일
   - 변경: 항목 id 기본값만 `settlement_entry_next_id()`(xid를 먼저 받고 UUIDv7 시계를 읽음)
 - **마감 worker.**
-  - 주기: `SettlementBalanceCheckpointWorker`가 10초마다(기본) 커서 이동
+  - 주기: `SettlementBalanceCheckpointScheduler`가 10초마다(기본) 커서 이동
   - 기록: 마감 한 번은 (그 트랜잭션 시작 시각 − 안전 지연, 자기 xid)를 `pending_entry_id`, `pending_xid` 기록
   - 이동 조건: 다음 마감에서 `pg_snapshot_xmin(pg_current_snapshot())`이 `pending_xid`를 넘었을 때(그보다 먼저 시작한 쓰기 트랜잭션이 어느 DB 역할이든 모두 끝났을 때)만 커서를 `pending_entry_id`까지 이동
   - 효과: 커서 아래로 늦게 커밋되는 항목 부재. 마감이 멈춰도 잔액은 정확하고 꼬리를 더 읽을 뿐
@@ -1541,7 +1541,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
   - 한계: 단일 PostgreSQL 안의 동작 확인이며 분산 장애 제외
 - 2단계 재고 잠금 전략 선택
   - 근거: [EXP-055](03-experiments/EXP-055-stock-lock-strategy-comparison.md)
-    - `atlas-inventory-location/src/test/java/com/atlas/inventorylocation/InventoryReservationIntegrationTest.java`(13건)
+    - `Atlas-inventory-location/src/test/java/com/atlas/inventorylocation/InventoryReservationIntegrationTest.java`(13건)
   - 측정값과 조건: 재고 2,000에 32 스레드가 100회씩(3,200회) 경쟁, 방식별 n=3
     - 조건부 UPDATE 690~1,838 ms
     - 비관적 잠금 7,166~12,447 ms
@@ -1550,7 +1550,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 측정 harness를 저장소에 두지 않아 재현 불가, 운영 처리량 보장 대상 제외
 - 3단계 독립 재고 위치 서비스
   - 근거: [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md)
-    - `InventoryLocationLayerBoundaryTest` 6, `InventoryReservationExpiryWorkerTest` 1
+    - `InventoryLocationLayerBoundaryTest` 6, `InventoryReservationExpirySchedulerTest` 1
   - 측정값과 조건: 1,000/s × 30초, 구성당 1회
     - location 1개는 24,649건 완료(약 776/s), dropped 5,352
     - location 2개와 DB 2개는 30,001건 완료(약 1,000/s), dropped 0
@@ -1591,8 +1591,8 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 - 5단계 독립 결제 서비스
   - 상태: 미구현(ADR-0075). 같은 프로세스·같은 PostgreSQL 유지
   - 근거
-    - `atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java` 22건(provider 결과 유실 후 같은 request ID로 복구)
-    - `atlas-application/src/test/java/com/atlas/payment/PaymentRecoveryIntegrationTest.java` 6건(동시 worker claim과 lease fence)
+    - `Atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java` 22건(provider 결과 유실 후 같은 request ID로 복구)
+    - `Atlas-application/src/test/java/com/atlas/payment/PaymentRecoveryIntegrationTest.java` 6건(동시 worker claim과 lease fence)
     - `PaymentWorkflowCrashWindowIntegrationTest` 3건
     - [ADR-0038](02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0075](02-decisions/adr/ADR-0075-keep-payment-in-process.md), [EXP-073](03-experiments/EXP-073-paypal-sandbox-payouts-response-shapes.md)
     - [EXP-077](03-experiments/EXP-077-payout-dispatch-provider-integration.md), [EXP-081](03-experiments/EXP-081-paypal-double-vs-sandbox.md)
@@ -1620,7 +1620,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 - 7단계 부분 이행, 부분 환불
   - 상태: 검증 완료(출고 전 위치별 취소와 출고 이후 분할 출고 반품의 출처 location restock을 실제 location 2개와 PayPal Sandbox에서 각 1회 검증, 한계는 금액 한 조합, 다중 order item 제외, 장애 주입 제외)
   - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [ADR-0158](02-decisions/adr/ADR-0158-location-scoped-seller-cancellation.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md), [EXP-177](03-experiments/EXP-177-split-location-remote-e2e.md), [EXP-182](03-experiments/EXP-182-post-shipment-split-location-return-e2e.md)
-    - `SplitAllocationCheckoutIntegrationTest` 3, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
+    - `SplitAllocationCheckoutIntegrationTest` 3, `CartCheckoutAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
     - `LocationReservationServiceIntegrationTest` 분할 주문 반품 3건
     - 실제 스택: `load-tests/split-location-e2e/run-local.sh`(location runtime 2개, 호스트 ATLAS, 실제 PayPal Sandbox)
   - 측정값과 조건: location 3곳, SKU A 70, B 65, 주문 70건(결정적 입력 1회)
@@ -1778,7 +1778,7 @@ Admission ticket 만료는 keyset cursor bounded sweep
    - RTO: primary fault timestamp부터 새 primary에서 첫 성공한 read/write까지
    - RPO: primary가 성공을 응답한 marker 중 승격 후 누락 marker 수
    - 목표: RTO ≤30s, RPO=0
-4. 승격된 노드와 복제 peer 역할을 확인하고, 새 primary의 ledger를 ID set 및 [ledger audit SQL](../atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql) 9개 invariant로 검사. audit 위반 0건일 때만 run 통과 판정
+4. 승격된 노드와 복제 peer 역할을 확인하고, 새 primary의 ledger를 ID set 및 [ledger audit SQL](../Atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql) 9개 invariant로 검사. audit 위반 0건일 때만 run 통과 판정
 5. replication state가 2로 복귀하는지, 경보가 firing→resolved로 전환하는지 확인. 장애 상태를 reset한 뒤에만 다음 run을 시작. 측정 없는 run을 pass로 미사용
 
 ## Off-host backup/PITR drill

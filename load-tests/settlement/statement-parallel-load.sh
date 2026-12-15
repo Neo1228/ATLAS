@@ -68,7 +68,7 @@ wait_ready() {
 }
 
 apply_migrations() {
-  local dir="$REPO/ATLAS-application/src/main/resources/db/migration" f n
+  local dir="$REPO/Atlas-application/src/main/resources/db/migration" f n
   for n in $(seq 1 19); do
     f=$(ls "$dir"/V${n}__*.sql 2>/dev/null | head -1) || true
     [ -n "${f:-}" ] || continue

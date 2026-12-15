@@ -6,9 +6,9 @@ ATLAS는 **PayPal AI Hackathon** 참가용 이커머스 플랫폼. 상품 탐색
 
 ## 아키텍처와 데이터 흐름
 
-- Spring Boot 기반 **modular monolith**. `atlas-*` 디렉터리별로 도메인 책임을 나누며 애플리케이션은 하나로 실행
-- 디렉터리 이름과 Gradle project 이름은 `atlas-*`로 동일([`settings.gradle`](settings.gradle))
-- task 이름은 `:atlas-application:...` 형식
+- Spring Boot 기반 **modular monolith**. `Atlas-*` 디렉터리별로 도메인 책임을 나누며 애플리케이션은 하나로 실행
+- 디렉터리 이름과 Gradle project 이름은 `Atlas-*`로 동일([`settings.gradle`](settings.gradle))
+- task 이름은 `:Atlas-application:...` 형식
 - 주요 흐름
   - Buyer cart/checkout → admission
   - inventory 예약 → PayPal authorization/capture
@@ -19,19 +19,19 @@ ATLAS는 **PayPal AI Hackathon** 참가용 이커머스 플랫폼. 상품 탐색
 
 |모듈 디렉터리|주 책임|
 |---|---|
-|`atlas-application/`|Spring Boot 진입점, HTTP API, 보안, 공통 오류, scheduler/migration, load shedding, 선택 Kafka relay/consumer 조립|
-|`atlas-account/`|계정, 인증 세션, 인증 메일 notification outbox|
-|`atlas-catalog/`|Seller, Product, category, SKU, 가격, 판매 가능성, 상품 관련도 검색, 선택 Redis read cache, 선택 검색 read model(별도 JVM·DB는 역할 설정), coupon 자동 promotion|
-|`atlas-admission/`|FIFO queue, ticket, checkout slot, Campaign과 구매 자격|
-|`atlas-inventory/`|재고 pool, reservation, location, transfer|
-|`atlas-inventory-location/`|location별 독립 runtime과 별도 PostgreSQL의 예약, claim, release|
-|`atlas-order/`|Buyer checkout, Seller order, shipment/return/refund, cart, subscription plan, invoice, dunning|
-|`atlas-payment/`|PayPal Sandbox authorization/capture/refund, webhook|
-|`atlas-settlement/`|내부 capture/refund ledger와 Seller statement, payout, 선택 정산 조회 투영|
-|`atlas-ai/`|OpenAI LLM 클라이언트, 대화형 쇼핑 비서, 반품 검토 LLM 구현. 도메인 의존 0건, 기본 꺼짐|
-|`atlas-ad/`|광고주 캠페인, 소재, 일일 예산과 OpenRTB 입찰, 예약, 과금 원장, 광고 이벤트|
+|`Atlas-application/`|Spring Boot 진입점, HTTP API, 보안, 공통 오류, scheduler/migration, load shedding, 선택 Kafka relay/consumer 조립|
+|`Atlas-account/`|계정, 인증 세션, 인증 메일 notification outbox|
+|`Atlas-catalog/`|Seller, Product, category, SKU, 가격, 판매 가능성, 상품 관련도 검색, 선택 Redis read cache, 선택 검색 read model(별도 JVM·DB는 역할 설정), coupon 자동 promotion|
+|`Atlas-admission/`|FIFO queue, ticket, checkout slot, Campaign과 구매 자격|
+|`Atlas-inventory/`|재고 pool, reservation, location, transfer|
+|`Atlas-inventory-location/`|location별 독립 runtime과 별도 PostgreSQL의 예약, claim, release|
+|`Atlas-order/`|Buyer checkout, Seller order, shipment/return/refund, cart, subscription plan, invoice, dunning|
+|`Atlas-payment/`|PayPal Sandbox authorization/capture/refund, webhook|
+|`Atlas-settlement/`|내부 capture/refund ledger와 Seller statement, payout, 선택 정산 조회 투영|
+|`Atlas-ai/`|OpenAI LLM 클라이언트, 대화형 쇼핑 비서, 반품 검토 LLM 구현. 도메인 의존 0건, 기본 꺼짐|
+|`Atlas-ad/`|광고주 캠페인, 소재, 일일 예산과 OpenRTB 입찰, 예약, 과금 원장, 광고 이벤트|
 
-이 표는 에이전트 지침에 자동으로 실리는 요약, 설명의 정본은 README [현재 기능과 모듈](README.md#현재-기능과-모듈). 모듈 추가·변경 시 두 표 함께 수정, 아래 계층 규칙과 [패키지 구조와 명명](#패키지-구조와-명명)은 모든 `atlas-*` 모듈 적용 대상
+이 표는 에이전트 지침에 자동으로 실리는 요약, 설명의 정본은 README [현재 기능과 모듈](README.md#현재-기능과-모듈). 모듈 추가·변경 시 두 표 함께 수정, 아래 계층 규칙과 [패키지 구조와 명명](#패키지-구조와-명명)은 모든 `Atlas-*` 모듈 적용 대상
 
 | 계층 | 책임 | 두지 않을 책임 |
 |---|---|---|
@@ -45,10 +45,10 @@ ATLAS는 **PayPal AI Hackathon** 참가용 이커머스 플랫폼. 상품 탐색
 
 | 경로 | 용도 |
 |---|---|
-| `atlas-*/src/main/java/` | 각 모듈의 Java 구현 |
-| `atlas-application/src/main/java/com/atlas/AtlasApplication.java` | Spring Boot 진입점 |
-| `atlas-*/src/test/java/` | JUnit 단위, 통합 테스트 |
-| `atlas-application/src/main/resources/` | `application.yml`, 관측 설정, Flyway migration |
+| `Atlas-*/src/main/java/` | 각 모듈의 Java 구현 |
+| `Atlas-application/src/main/java/com/atlas/AtlasApplication.java` | Spring Boot 진입점 |
+| `Atlas-*/src/test/java/` | JUnit 단위, 통합 테스트 |
+| `Atlas-application/src/main/resources/` | `application.yml`, 관측 설정, Flyway migration |
 | `config/checkstyle/checkstyle.xml` | Java Checkstyle 규칙 |
 | `compose.yaml`, `observability/` | PostgreSQL, 개발용 메일 서버(Mailpit), application, 선택 edge cache, 실험 관측 환경 |
 | `load-tests/` | 시나리오별 k6 스크립트 |
@@ -62,8 +62,8 @@ ATLAS는 **PayPal AI Hackathon** 참가용 이커머스 플랫폼. 상품 탐색
 
 ```sh
 ./gradlew clean check
-./gradlew :atlas-application:bootRun
-./gradlew :atlas-application:bootJar
+./gradlew :Atlas-application:bootRun
+./gradlew :Atlas-application:bootJar
 git ls-files -z -- '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.0
 ```
 
@@ -134,7 +134,7 @@ PostgreSQL 통합 테스트는 Docker 사용. 로컬 실행 환경, Sandbox 환�
 - 40줄 안팎의 package-private 보조 클래스는 모듈별 허용
 - DB table 소유권은 `config/module-table-ownership.txt`의 `scope owner table`로 기록하고, 새 table은 migration과 같은 변경에서 manifest를 갱신. `ModularDataOwnershipTest`가 교차 모듈 read/write를 검사
 - 공유 시 모듈 간 신규 의존 발생, 두 번째 사본 등장 시 비용 비교
-- `atlas-application`은 진입점, HTTP, 보안, 스케줄러 조립이 책임. 도메인 규칙과 SQL은 도메인 모듈이 소유
+- `Atlas-application`은 진입점, HTTP, 보안, 스케줄러 조립이 책임. 도메인 규칙과 SQL은 도메인 모듈이 소유
 
 ## 테스트와 품질 확인
 

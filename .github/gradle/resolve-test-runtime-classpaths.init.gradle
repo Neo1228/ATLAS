@@ -1,6 +1,6 @@
 // CI 전용 init script: 모든 프로젝트의 testRuntimeClasspath 를 해석해 jar 까지 Gradle 캐시에 내려받는다.
 //
-// 왜 필요한가: verify job 은 `check -x :atlas-application:test` 라서 application 테스트의
+// 왜 필요한가: verify job 은 `check -x :Atlas-application:test` 라서 application 테스트의
 // "런타임에만 필요한" 의존성(kafka-clients 의 snappy·lz4·zstd, micrometer-prometheus 의 exposition formats 등)을
 // 받지 않는다. 앱 테스트 shard 는 캐시를 읽기만 하므로 그 jar 를 매 실행, shard 마다 Maven Central 에서 받는다.
 // 이 task 를 verify 의 Gradle 호출에 함께 실행하면, main 에서 verify 가 저장하는 캐시에 그 jar 가 들어가

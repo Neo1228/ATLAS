@@ -18,17 +18,17 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "ATLAS HTTP availability is below the 99.9% SLO"
           description: "5-minute availability is {{ $value | humanizePercentage }}; objective is 99.9% over 30 days."
       - alert: AtlasApplicationTargetDown
-        expr: up{job="atlas-application"} == 0
+        expr: up{job="Atlas-application"} == 0
         for: 2m
         keep_firing_for: 5m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "ATLAS application metrics target is unavailable"
           description: "Prometheus has failed to scrape the application for at least 2 minutes."
@@ -78,7 +78,7 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "Seller balance checkpoint cursor is more than 10 minutes behind"
           description: "Cursor lag is {{ $value }} seconds and has stayed above 600 seconds for 15 minutes. A transaction holding an old xid (possibly idle in transaction) stops the checkpoint; balances stay correct but the unaggregated tail grows. Find it with pg_stat_activity backend_xid/xact_start (operations guide, seller balance checkpoint)."
@@ -93,7 +93,7 @@ groups:
         keep_firing_for: 10m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "Refund cap DB guard rejected a request"
           description: "The V40 trigger refused a refund that the application check had accepted. Money did not move, but an application lock or the refund total definition is broken. Find the attempt id in the ERROR log (payment_refund_exceeds_capture) and run the PAYMENT_REFUND_EXCEEDS_CAPTURE ledger audit (ADR-0162)."
@@ -145,7 +145,7 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: info
-          service: atlas-application
+          service: Atlas-application
           gate: adr-0128
         annotations:
           summary: "ADR-0128 gate met: notification outbox dead/live > 0.2 in three consecutive 10m windows"
@@ -158,7 +158,7 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: info
-          service: atlas-application
+          service: Atlas-application
           gate: adr-0128
         annotations:
           summary: "ADR-0128 gate cannot evaluate: notification outbox metrics are stale or disabled"
@@ -178,7 +178,7 @@ groups:
         for: 5m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "LLM provider failure rate is above 20% for 5 minutes"
           description: "Unavailable, timeout, or invalid_response outcomes are at least 20% of attempts for this provider. Check the provider path, circuit state, and credentials."
@@ -188,7 +188,7 @@ groups:
         for: 1m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "LLM provider circuit is skipping calls"
           description: "The circuit skipped at least one call in the last 5 minutes after consecutive unavailable or timeout failures. Check the provider and cooldown."
@@ -201,7 +201,7 @@ groups:
         for: 5m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "LLM provider mean latency is above 10 seconds for 5 minutes"
           description: "The provider is reachable but too slow. Check provider status and the request timeout."
@@ -211,7 +211,7 @@ groups:
         for: 5m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "LLM failover route is above 0.2 calls per second for 5 minutes"
           description: "The primary provider is failing often enough to keep the fallback busy. Check the provider failure rate and circuit state."
@@ -225,7 +225,7 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "CRITICAL request was shed in the last 5 minutes"
           description: "A webhook, checkout payment, campaign checkout, reservation, or payout approve request hit the CRITICAL limit. Check Tomcat, Hikari, and the critical limit before raising it."
@@ -236,7 +236,7 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: warning
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "Low/background shedding is sustained above 1 request/s"
           description: "The server is protecting higher priorities. Confirm that admitted CRITICAL/HIGH latency is stable and that low traffic is not retrying in a tight loop."
@@ -247,7 +247,7 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: warning
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "CRITICAL or HIGH adaptive limit is at its floor"
           description: "The adaptive limiter reduced a high-priority limit to 2 or less for 10 minutes. Find the slow dependency instead of increasing the cap."
@@ -257,7 +257,7 @@ groups:
         for: 5m
         labels:
           severity: warning
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "Load shedding metrics are absent"
           description: "The filter may be disabled or the application metrics scrape is failing. Check ATLAS_LOAD_SHEDDING_ENABLED and /actuator/prometheus."
@@ -271,7 +271,7 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: warning
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "Global load shedding rejects more than 0.5 requests/s"
           description: "Replica-wide budget is full. Check local/global limits and shared Hikari before raising the global limit."
@@ -282,7 +282,7 @@ groups:
         keep_firing_for: 5m
         labels:
           severity: page
-          service: atlas-application
+          service: Atlas-application
         annotations:
           summary: "Global load shedding Redis path is failing"
           description: "fail_open or fail_closed occurred. Check Redis DNS, timeout, ACL, and breaker; fail_open weakens shared DB protection."

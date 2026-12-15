@@ -43,5 +43,5 @@ jobs:
           name: pitest-reports
           path: |
             build/pitest-run/*.report
-            atlas-*/build/reports/pitest-ci-*/mutations.xml
+            Atlas-*/build/reports/pitest-ci-*/mutations.xml
           retention-days: 14

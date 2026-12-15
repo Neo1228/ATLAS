@@ -79,7 +79,7 @@ for _ in $(seq 1 60); do
     sleep 1
 done
 
-MIG_DIR="$REPO_ROOT/ATLAS-application/src/main/resources/db/migration"
+MIG_DIR="$REPO_ROOT/Atlas-application/src/main/resources/db/migration"
 docker exec "$CONTAINER" mkdir -p /bench/scripts /bench-migrations
 docker cp "$SCRIPT_DIR/bench.sql" "$CONTAINER:/bench/bench.sql" >/dev/null
 docker cp "$SCRIPT_DIR/metrics.sql" "$CONTAINER:/bench/metrics.sql" >/dev/null

@@ -80,10 +80,10 @@ def wait_ready():
 
 
 def cmd_up(args):
-    jar = os.path.join(ROOT, 'atlas-application/build/libs/atlas-application.jar')
+    jar = os.path.join(ROOT, 'Atlas-application/build/libs/Atlas-application.jar')
     if not os.path.exists(jar):
-        sys.exit('bootJar 없음: ./gradlew :atlas-application:bootJar')
-    sh(['docker', 'build', '-q', '-t', 'atlas-application:exp183', os.path.join(ROOT, 'atlas-application')])
+        sys.exit('bootJar 없음: ./gradlew :Atlas-application:bootJar')
+    sh(['docker', 'build', '-q', '-t', 'atlas-application:exp183', os.path.join(ROOT, 'Atlas-application')])
     dc('up', '-d', '--no-build', '--wait', 'postgres', 'redis', 'mailpit')
     dc('up', '-d', '--no-build', 'app-a', extra=CONFIGS['default'][0])
     wait_ready()

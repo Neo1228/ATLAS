@@ -252,6 +252,14 @@ class RepoRules(unittest.TestCase):
         found = [(f["rule"], os.path.basename(f["file"])) for f in json.loads(proc.stdout)]
         self.assertEqual(sorted(found), [("version-duplicate", "V3__mine.sql"), ("version-order", "V3__mine.sql")])
 
+    def test_module_directory_case_rename_is_not_an_immutable_migration_violation(self):
+        root = MIG.split("/src/main/resources/db/migration")[0]
+        # case-insensitive 파일시스템에서도 Git이 rename을 기록하도록 중간 이름을 거친다.
+        git(self.repo, "mv", root, "mod-tmp")
+        git(self.repo, "mv", "mod-tmp", "Mod")
+        code, found = self.run_lint()
+        self.assertEqual((code, found), (0, []))
+
     def test_modifying_or_deleting_a_merged_migration(self):
         self.write("V2__b.sql", "ALTER TABLE o ADD COLUMN changed int;")
         os.remove(os.path.join(self.repo, MIG, "V1__a.sql"))

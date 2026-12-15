@@ -49,7 +49,7 @@ def in_candidate(table, tokens):
 
 
 def java_sources(module):
-    base = os.path.join(ROOT, f'atlas-{module}', 'src', 'main', 'java')
+    base = os.path.join(ROOT, f'Atlas-{module}', 'src', 'main', 'java')
     for dirpath, _, files in os.walk(base):
         for name in sorted(files):
             if name.endswith('.java'):
@@ -242,8 +242,8 @@ def sql_literals(text):
 
 
 def migration_files(scope):
-    d = os.path.join(ROOT, 'atlas-application', 'src', 'main', 'resources', 'db', 'migration') if scope == 'app' \
-        else os.path.join(ROOT, 'atlas-inventory-location', 'src', 'main', 'resources', 'db', 'migration')
+    d = os.path.join(ROOT, 'Atlas-application', 'src', 'main', 'resources', 'db', 'migration') if scope == 'app' \
+        else os.path.join(ROOT, 'Atlas-inventory-location', 'src', 'main', 'resources', 'db', 'migration')
     def key(name):
         m = re.match(r'V(\d+)__', name)
         return int(m.group(1)) if m else 0

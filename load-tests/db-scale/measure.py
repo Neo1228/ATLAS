@@ -34,9 +34,9 @@ DB = os.environ.get("DB_NAME", "atlas")
 OUT = os.environ.get("OUT") or atlas_local.path("out", "scale-run")
 REPO = os.environ.get("REPO", os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
-ORDER_REPO = "atlas-order/src/main/java/com/atlas/order/repository/OrderRefundRepository.java"
-PAYMENT_REPO = "atlas-payment/src/main/java/com/atlas/payment/repository/PaymentRefundRepository.java"
-DRIFT_REPO = "atlas-application/src/main/java/com/atlas/application/repository/ReconciliationFindingRepository.java"
+ORDER_REPO = "Atlas-order/src/main/java/com/atlas/order/repository/OrderRefundRepository.java"
+PAYMENT_REPO = "Atlas-payment/src/main/java/com/atlas/payment/repository/PaymentRefundRepository.java"
+DRIFT_REPO = "Atlas-application/src/main/java/com/atlas/application/repository/ReconciliationFindingRepository.java"
 
 
 def java_block(path, anchor):

@@ -14,7 +14,7 @@ x-label: &label
     atlasexp: ${EV_TAG:?run through stack.sh}
 
 # CFS quota 해제(#1259 재이행 3차 2창): EV_A_CPUS_PROJECTION=0 EV_A_CPUS_PG=0 EV_A_CPUS_APP=0 이면 `cpus: 0`(quota 없음, cpuset 0-7만).
-# 투영 JVM은 원본 앱과 같은 이미지(atlas-application)이고 역할만 환경 변수로 나눈다(ADR-0167): HTTP(조회 API)와 Kafka consumer만 켜고
+# 투영 JVM은 원본 앱과 같은 이미지(Atlas-application)이고 역할만 환경 변수로 나눈다(ADR-0167): HTTP(조회 API)와 Kafka consumer만 켜고
 # @Scheduled worker 전체는 끈다. 앱 DB(ATLAS_DB_URL)는 기동에 필요한 원본 PostgreSQL을 가리키고 연결은 2개로 줄이며, 투영 데이터는 전부
 # projection-postgres(별도 PostgreSQL)에만 쓴다. 메트릭은 관측 profile의 관리 포트(8081)에서 읽는다.
 x-projection: &projection

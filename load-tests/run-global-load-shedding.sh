@@ -17,7 +17,7 @@ mkdir -p "$OUT"
 trap '${COMPOSE[@]} --profile loadtest down --remove-orphans >/dev/null 2>&1 || true; .omp/scripts/measure-lock.sh release "$TAG" >/dev/null 2>&1 || true' EXIT
 .omp/scripts/measure-lock.sh acquire "$TAG" 30
 
-JAVA_HOME="${JDK25_HOME:-/opt/homebrew/opt/openjdk@25}" ./gradlew --no-daemon :atlas-application:bootJar >/dev/null
+JAVA_HOME="${JDK25_HOME:-/opt/homebrew/opt/openjdk@25}" ./gradlew --no-daemon :Atlas-application:bootJar >/dev/null
 
 wait_http() {
   local url="$1"

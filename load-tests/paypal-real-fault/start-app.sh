@@ -66,7 +66,7 @@ exec env -i PATH="$PATH" HOME="$private" \
   HOSTS_FILE="$hosts_file" \
   APP_EXTRA_ARGS="${APP_EXTRA_ARGS:-}" \
   APP_EXTRA_JAVA_OPTS="${APP_EXTRA_JAVA_OPTS:-}" \
-  APP_JAR="$root/atlas-application/build/libs/atlas-application.jar" \
+  APP_JAR="$root/Atlas-application/build/libs/Atlas-application.jar" \
   /bin/bash -c '
     IFS= read -r PAYPAL_CLIENT_ID || exit 1
     IFS= read -r PAYPAL_CLIENT_SECRET || exit 1

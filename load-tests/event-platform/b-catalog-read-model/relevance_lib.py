@@ -11,7 +11,7 @@ import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURE_SQL = os.path.normpath(os.path.join(
-    HERE, "../../../atlas-application/src/test/resources/search/product-search-relevance.sql"))
+    HERE, "../../../Atlas-application/src/test/resources/search/product-search-relevance.sql"))
 KOREAN_KINDS = {"ko", "ko-particle", "ko-attr", "ko-typo"}
 
 

@@ -6,7 +6,7 @@
 # duplicate effect?
 #
 # The repository has no product consumer. The only consumer is the test-only reference
-# implementation at ATLAS-application/src/test/java/com/atlas/order/ReservationEventReferenceConsumer.java.
+# implementation at Atlas-application/src/test/java/com/atlas/order/ReservationEventReferenceConsumer.java.
 # This script therefore runs KafkaCrashProbe.java, a faithful port of that consumer's apply
 # transaction, as an external process so SIGKILL is possible. The observable orchestration
 # (publish N, apply K and stop, kill -9, restart, count) is what this script does; the probe is

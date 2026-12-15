@@ -1,6 +1,6 @@
 -- EXP-123 상품 검색 규모 측정 하네스(재사용). 사용 순서:
 --   1. V1~ 마이그레이션을 적용한 데이터베이스에 검색 고정 입력
---      (atlas-application/src/test/resources/search/product-search-relevance.sql)과 같은 세션에서 이 파일을 실행한다.
+--      (Atlas-application/src/test/resources/search/product-search-relevance.sql)과 같은 세션에서 이 파일을 실행한다.
 --      psql -v n=300000 -f <고정 입력 파일> -f load-tests/catalog-search/product-search-scale.sql
 --      (n = 합성 상품 수. 고정 입력의 임시 테이블을 쓰므로 한 psql 세션에서 두 파일을 잇달아 실행한다)
 --   2. VACUUM ANALYZE product; VACUUM ANALYZE product_channel_availability;

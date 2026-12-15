@@ -98,7 +98,7 @@ async function killAndRestart(label) {
   // start-app.sh 가 exec 으로 JVM 이 되므로 보통 같은 PID다. PID가 사라졌으면 jar로 다시 찾는다.
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   if (!alive(appPid)) {
-    try { appPid = Number(execFileSync('pgrep', ['-f', 'atlas-application.jar'], { encoding: 'utf8' }).trim().split('\n')[0]); } catch { /* 아래 kill이 실패하면 그대로 알린다 */ }
+    try { appPid = Number(execFileSync('pgrep', ['-f', 'Atlas-application.jar'], { encoding: 'utf8' }).trim().split('\n')[0]); } catch { /* 아래 kill이 실패하면 그대로 알린다 */ }
   }
   process.kill(appPid, 'SIGKILL');
   for (let i = 0; i < 40; i += 1) { try { process.kill(appPid, 0); await sleep(250); } catch { break; } }

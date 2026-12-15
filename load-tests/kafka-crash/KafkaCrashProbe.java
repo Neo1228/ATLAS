@@ -39,7 +39,7 @@ import org.apache.kafka.common.serialization.StringSerializer;
 
 /**
  * "소비자가 부수 효과를 DB에 커밋한 뒤 Kafka offset 커밋 전에 죽는" 실험을 위한 단일 파일 프로브다.
- * ATLAS-application/src/test/java/com/atlas/order/ReservationEventReferenceConsumer.java의
+ * Atlas-application/src/test/java/com/atlas/order/ReservationEventReferenceConsumer.java의
  * apply 트랜잭션을 그대로 옮겼다. 중복 제거 표시(workflowId, aggregateVersion), 단조 상태 행,
  * 부수 효과 행을 한 PostgreSQL 트랜잭션에 쓰고, offset은 그 뒤에 따로 커밋한다(at-least-once).
  *
