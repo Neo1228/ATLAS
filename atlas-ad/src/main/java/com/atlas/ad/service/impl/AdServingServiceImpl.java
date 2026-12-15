@@ -18,6 +18,10 @@ import com.atlas.ad.repository.AdCampaignRepository;
 import com.atlas.ad.repository.AdEventRepository;
 import com.atlas.ad.repository.AdLedgerRepository;
 import com.atlas.ad.service.AdServingService;
+import com.atlas.order.dto.response.OrderViewResponse;
+import com.atlas.order.exception.OrderException;
+import com.atlas.order.model.OrderState;
+import com.atlas.order.service.OrderService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -47,18 +51,20 @@ public class AdServingServiceImpl implements AdServingService {
     private final AdEventRepository events;
     private final AdLedgerRepository ledger;
     private final AdProperties properties;
+    private final OrderService orders;
     private final Clock clock;
     private final MeterRegistry metrics;
 
     public AdServingServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
             AdBidRepository bids, AdEventRepository events, AdLedgerRepository ledger,
-            AdProperties properties, Clock clock, MeterRegistry metrics) {
+            AdProperties properties, OrderService orders, Clock clock, MeterRegistry metrics) {
         this.campaigns = campaigns;
         this.budgets = budgets;
         this.bids = bids;
         this.events = events;
         this.ledger = ledger;
         this.properties = properties;
+        this.orders = orders;
         this.clock = clock;
         this.metrics = metrics;
     }
@@ -167,8 +173,13 @@ public class AdServingServiceImpl implements AdServingService {
             UUID bidId = UUID.randomUUID();
             Instant expiresAt = now.plusMillis(properties.reservationTtlMillis());
             try {
-                bids.insertReservation(bidId, requestId, imp.id(), campaignId, budgetDate, chosenShard,
-                        impressionCost, expiresAt, now);
+                if (!bids.insertReservation(bidId, requestId, imp.id(), campaignId,
+                        UUID.fromString(creative.creativeId()), budgetDate, chosenShard,
+                        impressionCost, expiresAt, now)) {
+                    budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
+                    noBid(AdNoBidReason.DUPLICATE_REQUEST);
+                    return null;
+                }
             } catch (RuntimeException exception) {
                 budgets.release(campaignId, budgetDate, chosenShard, impressionCost);
                 throw exception;
@@ -252,13 +263,16 @@ public class AdServingServiceImpl implements AdServingService {
         }
         Instant receivedAt = Instant.now(clock);
         Instant occurredAt = request.occurredAt() == null ? receivedAt : request.occurredAt();
-        String hash = eventHash(request.eventId(), type, bidId, occurredAt);
+        String orderIdText = type == AdEventType.CONVERSION ? request.orderId() : null;
+        String hash = eventHash(request.eventId(), type, bidId, occurredAt, orderIdText);
         AdResponse.EventResult duplicate = duplicateOrConflict(request.eventId(), hash, type);
         if (duplicate != null) {
             return duplicate;
         }
         if (type != AdEventType.IMPRESSION) {
-            if (!events.insertEvent(request.eventId(), type, bidId, occurredAt, receivedAt, hash)) {
+            UUID orderId = type == AdEventType.CONVERSION
+                    ? validateConversion(request, bidId, occurredAt) : null;
+            if (!events.insertEvent(request.eventId(), type, bidId, occurredAt, receivedAt, hash, orderId)) {
                 AdResponse.EventResult raced = duplicateOrConflict(request.eventId(), hash, type);
                 if (raced != null) {
                     return raced;
@@ -269,6 +283,66 @@ public class AdServingServiceImpl implements AdServingService {
             return new AdResponse.EventResult(request.eventId(), type.name(), false, false, 0);
         }
         return chargeImpression(request, bidId, occurredAt, receivedAt, hash);
+    }
+
+    /**
+     * 전환을 실제 광고주 주문에 연결한다. 예약 행 잠금으로 같은 bid의 전환을 직렬화하고, PAID 주문의
+     * 항목이 캠페인 판매자와 소재 상품에 일치하며 최근 클릭(귀속 창)이 있을 때만 수용한다.
+     */
+    private UUID validateConversion(AdRequest.Event request, UUID bidId, Instant occurredAt) {
+        if (request.orderId() == null || request.orderId().isBlank()) {
+            throw new AdException(AdException.Code.INVALID_REQUEST, "orderId is required for CONVERSION");
+        }
+        UUID orderId = parseUuid(request.orderId());
+        AdBidReservation reservation = bids.findReservationForUpdate(bidId)
+                .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST, "Bid not found: " + bidId));
+        if (events.hasEvent(bidId, AdEventType.CONVERSION)) {
+            throw new AdException(AdException.Code.EVENT_CONFLICT, "Conversion already recorded for bid");
+        }
+        if (reservation.status() != AdReservationStatus.CHARGED) {
+            throw new AdException(AdException.Code.EVENT_CONFLICT,
+                    "Conversion requires a charged impression, bid status=" + reservation.status());
+        }
+        if (reservation.creativeId() == null) {
+            throw new AdException(AdException.Code.EVENT_CONFLICT, "Bid has no creative attribution");
+        }
+        UUID campaignId = UUID.fromString(reservation.campaignId());
+        AdCampaign campaign = campaigns.findCampaign(campaignId)
+                .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST, "Campaign not found"));
+        AdCreative creative = campaigns.findCreative(campaignId, UUID.fromString(reservation.creativeId()))
+                .orElseThrow(() -> new AdException(AdException.Code.EVENT_CONFLICT, "Creative not found"));
+        OrderViewResponse.Order order;
+        try {
+            order = orders.find(orderId);
+        } catch (OrderException exception) {
+            throw new AdException(AdException.Code.INVALID_REQUEST, "Order not found: " + orderId);
+        }
+        if (order == null) {
+            throw new AdException(AdException.Code.INVALID_REQUEST, "Order not found: " + orderId);
+        }
+        if (order.state() != OrderState.PAID) {
+            throw new AdException(AdException.Code.EVENT_CONFLICT,
+                    "Conversion requires PAID order, state=" + order.state());
+        }
+        boolean matches = order.items().stream().anyMatch(item ->
+                item.sellerId() != null && item.sellerId().toString().equals(campaign.sellerId())
+                        && ((creative.productId() != null && item.productId() != null
+                        && item.productId().toString().equals(creative.productId()))
+                        || (creative.landingSkuId() != null && creative.landingSkuId().equals(item.skuId()))));
+        if (!matches) {
+            throw new AdException(AdException.Code.EVENT_CONFLICT,
+                    "Order item does not match advertised product or seller");
+        }
+        Optional<Instant> latestClick = events.findLatestClickAt(bidId);
+        if (latestClick.isEmpty()) {
+            throw new AdException(AdException.Code.EVENT_CONFLICT, "Conversion requires a prior click");
+        }
+        if (occurredAt.isBefore(latestClick.get())
+                || occurredAt.isAfter(latestClick.get().plusMillis(properties.attributionWindowMillis()))) {
+            throw new AdException(AdException.Code.EVENT_CONFLICT,
+                    "Conversion is outside the last-click attribution window");
+        }
+        return orderId;
     }
 
     private AdResponse.EventResult chargeImpression(AdRequest.Event request, UUID bidId, Instant occurredAt,
@@ -298,7 +372,8 @@ public class AdServingServiceImpl implements AdServingService {
             eventMetric(AdEventType.IMPRESSION, "expired");
             return new AdResponse.EventResult(request.eventId(), AdEventType.IMPRESSION.name(), false, false, 0);
         }
-        if (!events.insertEvent(request.eventId(), AdEventType.IMPRESSION, bidId, occurredAt, receivedAt, hash)) {
+        if (!events.insertEvent(request.eventId(), AdEventType.IMPRESSION, bidId, occurredAt, receivedAt,
+                hash, null)) {
             AdResponse.EventResult conflict = duplicateOrConflict(request.eventId(), hash, AdEventType.IMPRESSION);
             if (conflict != null) {
                 return conflict;
@@ -391,10 +466,12 @@ public class AdServingServiceImpl implements AdServingService {
         return (System.nanoTime() - startedNanos) / 1_000_000;
     }
 
-    private static String eventHash(String eventId, AdEventType type, UUID bidId, Instant occurredAt) {
+    private static String eventHash(String eventId, AdEventType type, UUID bidId, Instant occurredAt,
+            String orderId) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            String payload = eventId + "|" + type.name() + "|" + bidId + "|" + occurredAt;
+            String payload = eventId + "|" + type.name() + "|" + bidId + "|" + occurredAt + "|"
+                    + (orderId == null ? "" : orderId);
             return HexFormat.of().formatHex(digest.digest(payload.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
@@ -404,11 +481,18 @@ public class AdServingServiceImpl implements AdServingService {
     private static String advertisementMarkup(AdCreative creative, UUID campaignId, UUID bidId) {
         return "<div data-ad-campaign=\"" + escape(campaignId.toString()) + "\" data-ad-bid=\""
                 + escape(bidId.toString()) + "\" data-ad-creative=\"" + escape(creative.creativeId()) + "\">"
-                + "<a href=\"/products/sku/" + escape(creative.landingSkuId())
+                + "<a href=\"" + landingPath(creative)
                 + "?ad_bid=" + escape(bidId.toString()) + "\">"
                 + "<img src=\"" + escape(creative.imageUrl()) + "\" width=\"" + creative.width()
                 + "\" height=\"" + creative.height() + "\" alt=\"" + escape(creative.headline()) + "\">"
                 + "<span>" + escape(creative.headline()) + "</span></a></div>";
+    }
+
+    private static String landingPath(AdCreative creative) {
+        if (creative.productId() != null) {
+            return "/api/products/" + escape(creative.productId());
+        }
+        return "/api/products?query=" + escape(creative.landingSkuId());
     }
 
     private static String escape(String value) {

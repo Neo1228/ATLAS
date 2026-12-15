@@ -124,7 +124,11 @@ class ModuleBoundaryTest {
         enforceAllowedDependencies(source, "com.atlas.settlement..",
                 append(javaAndPersistence, "com.atlas.settlement..", "org.apache.commons.csv..", "org.flywaydb.."));
         enforceAllowedDependencies(source, "com.atlas.ad..",
-                append(javaAndPersistence, "com.atlas.ad..", "io.micrometer.."));
+                append(javaAndPersistence, "com.atlas.ad..", "io.micrometer..",
+                        "com.atlas.catalog.service", "com.atlas.catalog.dto.response",
+                        "com.atlas.catalog.model", "com.atlas.catalog.exception",
+                        "com.atlas.order.service", "com.atlas.order.dto.response",
+                        "com.atlas.order.model", "com.atlas.order.exception"));
         enforceAllowedDependencies(source, "com.atlas.account..",
                 append(javaAndPersistence, "com.atlas.account..", "com.bastiaanjansen.otp.."));
         // LLM 클라이언트는 어떤 도메인 모듈에도, 같은 모듈의 쇼핑 비서에도 의존하지 않는다(ADR-0109).
