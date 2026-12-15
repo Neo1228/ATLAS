@@ -5,6 +5,7 @@ import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
 import com.atlas.ad.exception.AdException;
 import com.atlas.ad.model.AdEventType;
+import com.atlas.ad.model.AdLedgerEntryType;
 import com.atlas.ad.model.AdNoBidReason;
 import com.atlas.ad.model.AdReservationStatus;
 import com.atlas.ad.model.Money;
@@ -258,7 +259,7 @@ public class AdServingServiceImpl implements AdServingService {
             return raced;
         }
         if (reservation.status() == AdReservationStatus.CHARGED
-                || events.findLedgerByBidAndType(bidId, "CHARGE").isPresent()) {
+                || events.findLedgerByBidAndType(bidId, AdLedgerEntryType.CHARGE).isPresent()) {
             eventMetric(AdEventType.IMPRESSION, "duplicate_impression");
             return new AdResponse.EventResult(request.eventId(), AdEventType.IMPRESSION.name(), false, false, 0);
         }
@@ -285,7 +286,7 @@ public class AdServingServiceImpl implements AdServingService {
                 || !budgets.charge(campaignId, budgetDate, reservation.amountMicros())) {
             throw new IllegalStateException("Impression charge transition failed for bid " + bidId);
         }
-        events.insertLedgerEntry(UUID.randomUUID(), bidId, request.eventId(), "CHARGE",
+        events.insertLedgerEntry(UUID.randomUUID(), bidId, request.eventId(), AdLedgerEntryType.CHARGE,
                 reservation.amountMicros(), receivedAt);
         eventMetric(AdEventType.IMPRESSION, "charged");
         return new AdResponse.EventResult(request.eventId(), AdEventType.IMPRESSION.name(), false, true,

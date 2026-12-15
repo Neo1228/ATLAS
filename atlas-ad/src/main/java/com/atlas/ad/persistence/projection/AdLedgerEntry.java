@@ -1,8 +1,8 @@
 package com.atlas.ad.persistence.projection;
 
-import com.atlas.ad.model.AdCampaignStatus;
-import com.atlas.ad.model.AdReservationStatus;
+import com.atlas.ad.model.AdLedgerEntryType;
 import java.time.Instant;
 
-public record AdLedgerEntry(String entryId,String bidId,String eventId,String type,long amountMicros,Instant createdAt) {
+public record AdLedgerEntry(String entryId, String bidId, String eventId, AdLedgerEntryType type,
+        long amountMicros, Instant createdAt) {
 }

@@ -1,6 +1,7 @@
 package com.atlas.ad.repository;
 
 import com.atlas.ad.model.AdCampaignStatus;
+import com.atlas.ad.model.AdCreativeStatus;
 import com.atlas.ad.persistence.projection.AdCampaign;
 import com.atlas.ad.persistence.projection.AdCreative;
 import java.sql.ResultSet;
@@ -123,6 +124,6 @@ public class AdCampaignRepository {
         return new AdCreative(row.getObject("creative_id", UUID.class).toString(),
                 row.getObject("campaign_id", UUID.class).toString(), row.getString("name"),
                 row.getString("headline"), row.getString("image_url"), row.getString("landing_sku_id"),
-                row.getInt("width"), row.getInt("height"), row.getString("status"));
+                row.getInt("width"), row.getInt("height"), AdCreativeStatus.valueOf(row.getString("status")));
     }
 }

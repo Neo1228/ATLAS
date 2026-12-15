@@ -155,7 +155,7 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         int bounded = Math.max(1, Math.min(limit, 200));
         return events.listLedger(campaignId, bounded).stream()
                 .map(entry -> new AdResponse.LedgerEntry(entry.entryId(), entry.bidId(), entry.eventId(),
-                        entry.type(), entry.amountMicros(), entry.createdAt()))
+                        entry.type().name(), entry.amountMicros(), entry.createdAt()))
                 .toList();
     }
 
@@ -248,7 +248,7 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     private static AdResponse.Creative creativeResponse(AdCreative creative) {
         return new AdResponse.Creative(creative.creativeId(), creative.campaignId(), creative.name(),
                 creative.headline(), creative.imageUrl(), creative.landingSkuId(), creative.width(),
-                creative.height(), creative.status());
+                creative.height(), creative.status().name());
     }
 
     private static AdResponse.Stats statsResponse(AdStats stats) {

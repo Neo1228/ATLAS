@@ -1,6 +1,7 @@
 package com.atlas.ad.repository;
 
 import com.atlas.ad.model.AdEventType;
+import com.atlas.ad.model.AdLedgerEntryType;
 import com.atlas.ad.persistence.projection.AdLedgerEntry;
 import com.atlas.ad.persistence.projection.AdStats;
 import java.sql.ResultSet;
@@ -38,19 +39,19 @@ public class AdEventRepository {
                 (row, number) -> row.getString("payload_hash"), eventId).stream().findFirst();
     }
 
-    public void insertLedgerEntry(UUID entryId, UUID bidId, String eventId, String type, long amountMicros,
-            Instant now) {
+    public void insertLedgerEntry(UUID entryId, UUID bidId, String eventId, AdLedgerEntryType type,
+            long amountMicros, Instant now) {
         jdbc.update("""
                 INSERT INTO ad_billing_ledger(entry_id, bid_id, event_id, entry_type, amount_micros, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
-                """, entryId, bidId, eventId, type, amountMicros, Timestamp.from(now));
+                """, entryId, bidId, eventId, type.name(), amountMicros, Timestamp.from(now));
     }
 
-    public Optional<AdLedgerEntry> findLedgerByBidAndType(UUID bidId, String type) {
+    public Optional<AdLedgerEntry> findLedgerByBidAndType(UUID bidId, AdLedgerEntryType type) {
         return jdbc.query("""
                 SELECT entry_id, bid_id, event_id, entry_type, amount_micros, created_at
                 FROM ad_billing_ledger WHERE bid_id = ? AND entry_type = ?
-                """, AdEventRepository::mapLedger, bidId, type).stream().findFirst();
+                """, AdEventRepository::mapLedger, bidId, type.name()).stream().findFirst();
     }
 
     public List<AdLedgerEntry> listLedger(UUID campaignId, int limit) {
@@ -97,7 +98,7 @@ public class AdEventRepository {
     private static AdLedgerEntry mapLedger(ResultSet row, int number) throws SQLException {
         return new AdLedgerEntry(row.getObject("entry_id", UUID.class).toString(),
                 row.getObject("bid_id", UUID.class).toString(), row.getString("event_id"),
-                row.getString("entry_type"), row.getLong("amount_micros"),
+                AdLedgerEntryType.valueOf(row.getString("entry_type")), row.getLong("amount_micros"),
                 row.getTimestamp("created_at").toInstant());
     }
 }
