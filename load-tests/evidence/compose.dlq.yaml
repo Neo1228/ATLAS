@@ -1,0 +1,55 @@
+# DLQ 증거용 overlay: 별도 projection PostgreSQL 2개와 Kafka 1대로 앱의 정산·검색 consumer를 연다.
+services:
+  postgres-projection:
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas_projection
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas-local-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas_projection"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  postgres-search:
+    image: postgres:18.6
+    environment:
+      POSTGRES_DB: atlas_search
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas-local-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas_search"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+  application:
+    depends_on:
+      postgres-projection:
+        condition: service_healthy
+      postgres-search:
+        condition: service_healthy
+    environment:
+      ATLAS_SETTLEMENT_PROJECTION_ENABLED: "true"
+      ATLAS_SETTLEMENT_PROJECTION_DB_URL: jdbc:postgresql://postgres-projection:5432/atlas_projection
+      ATLAS_SETTLEMENT_PROJECTION_DB_USER: atlas
+      ATLAS_SETTLEMENT_PROJECTION_DB_PASSWORD: atlas-local-only
+      ATLAS_SETTLEMENT_PROJECTION_KAFKA_BOOTSTRAP: kafka:9092
+      ATLAS_CATALOG_SEARCH_READ_MODEL_ENABLED: "true"
+      ATLAS_CATALOG_SEARCH_READ_MODEL_DB_URL: jdbc:postgresql://postgres-search:5432/atlas_search
+      ATLAS_CATALOG_SEARCH_READ_MODEL_DB_USER: atlas
+      ATLAS_CATALOG_SEARCH_READ_MODEL_DB_PASSWORD: atlas-local-only
+      ATLAS_CATALOG_SEARCH_READ_MODEL_KAFKA_BOOTSTRAP: kafka:9092

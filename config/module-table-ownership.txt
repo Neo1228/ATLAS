@@ -29,6 +29,7 @@ app order shopping_cart_item
 app order subscription
 app order subscription_*
 app payment payment_*
+app payment payment_fx_quote
 app payment paypal_webhook_retry*
 app settlement settlement_*
 app settlement seller_payout_profile

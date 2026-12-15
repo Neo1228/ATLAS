@@ -2,11 +2,15 @@ package com.atlas.payment.provider.exchange;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.atlas.payment.dto.response.FxResponse;
 import com.atlas.payment.exception.PaymentException;
+import com.atlas.payment.persistence.projection.SharedExchangeRateQuote;
+import com.atlas.payment.repository.ExchangeRateQuoteRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -16,6 +20,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -183,6 +188,41 @@ class CachingExchangeRateProviderTest {
 
         assertThat(provider.latestUsdKrwRate()).isEqualTo(recovered);
         assertThat(calls).hasValue(3);
+    }
+
+    @Test
+    void freshSharedQuoteIsUsedWithoutCallingDelegateAcrossReplicas() {
+        AtomicInteger calls = new AtomicInteger();
+        Instant dbNow = Instant.parse("2026-11-20T00:00:30Z");
+        ExchangeRateQuoteRepository quotes = mock(ExchangeRateQuoteRepository.class);
+        when(quotes.find()).thenReturn(Optional.of(new SharedExchangeRateQuote(QUOTE, dbNow.minusSeconds(30), null, dbNow)));
+        CachingExchangeRateProvider provider = new CachingExchangeRateProvider(
+                delegate(calls, () -> QUOTE), Clock.fixed(dbNow, ZoneOffset.UTC),
+                Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(15), quotes);
+
+        assertThat(provider.latestUsdKrwRate()).isEqualTo(QUOTE);
+        assertThat(calls).hasValue(0);
+    }
+
+    @Test
+    void refreshedQuoteAndFailureBackoffArePersistedToSharedCache() {
+        AtomicInteger calls = new AtomicInteger();
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-20T00:00:00Z"));
+        boolean[] healthy = {true};
+        ExchangeRateQuoteRepository quotes = mock(ExchangeRateQuoteRepository.class);
+        when(quotes.find()).thenReturn(Optional.empty());
+        CachingExchangeRateProvider provider = new CachingExchangeRateProvider(
+                delegate(calls, () -> {
+                    if (!healthy[0]) throw new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE,
+                            "provider down");
+                    return QUOTE;
+                }), clock, Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(15), quotes);
+        provider.latestUsdKrwRate();
+        verify(quotes).saveSuccess(QUOTE);
+        healthy[0] = false;
+        clock.advance(Duration.ofSeconds(90));
+        provider.latestUsdKrwRate();
+        verify(quotes).saveFailure(any(Duration.class));
     }
 
     @Test

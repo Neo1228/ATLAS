@@ -56,7 +56,6 @@ public class AdmissionServiceImpl implements AdmissionService {
     private final PlatformTransactionManager transactionManager;
     private final AdmissionExpirySweepPolicy expirySweepPolicy;
     private final AdmissionLimits limits;
-    private DueTicketCursor expiryCursor;
 
     public AdmissionServiceImpl(TicketRepository tickets, QueueRepository queueRepository,
             CampaignService campaigns, AdmissionPolicyRepository policies,
@@ -461,13 +460,11 @@ public class AdmissionServiceImpl implements AdmissionService {
     public synchronized int expireDueTickets() {
         Instant now = clock.instant();
         long deadline = System.nanoTime() + expirySweepPolicy.timeBudget().toNanos();
-        List<DueTicketCandidate> candidates;
-        candidates = queueRepository.findDueTicketCandidates(
-                now, expiryCursor, expirySweepPolicy.candidateWindowSize(), expirySweepPolicy.timeBudget());
-        if (candidates.isEmpty()) {
-            expiryCursor = null;
-            return 0;
-        }
+        // 다중 인스턴스에서 공유하지 않는 JVM cursor를 두면 다른 replica가 전진시킨 위치를 건너뛸 수 있다.
+        // 만료 후보 조회를 매번 처음부터 시작해 correctness를 우선하고, batch·time budget으로 비용을 제한한다.
+        List<DueTicketCandidate> candidates = queueRepository.findDueTicketCandidates(
+                now, null, expirySweepPolicy.candidateWindowSize(), expirySweepPolicy.timeBudget());
+        if (candidates.isEmpty()) return 0;
 
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
         transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -475,8 +472,6 @@ public class AdmissionServiceImpl implements AdmissionService {
         int attemptedPairs = 0;
         int consumedRows = 0;
         int expired = 0;
-        boolean skippedBusy = false;
-        DueTicketCursor lastConsumed = expiryCursor;
         for (DueTicketCandidate candidate : candidates) {
             if (System.nanoTime() >= deadline && consumedRows > 0) break;
             SellerSkuKey pair = new SellerSkuKey(candidate.sellerId(), candidate.skuId());
@@ -501,11 +496,7 @@ public class AdmissionServiceImpl implements AdmissionService {
                                         .toList(),
                                 now);
                     });
-                    if (changed != null && changed == -1) {
-                        skippedBusy = true;
-                    } else {
-                        expired += changed == null || changed < 0 ? 0 : changed;
-                    }
+                    if (changed == null || changed >= 0) expired += changed == null ? 0 : changed;
                 } catch (MissingAdmissionCounterException exception) {
                     LOGGER.error("Admission expiry candidate has no counter; sellerId={} skuId={}",
                             pair.sellerId(), pair.skuId());
@@ -514,13 +505,7 @@ public class AdmissionServiceImpl implements AdmissionService {
                             exception.getClass().getSimpleName());
                 }
             }
-            lastConsumed = candidate.cursor();
             consumedRows++;
-        }
-        expiryCursor = skippedBusy ? null : lastConsumed;
-        if (!skippedBusy && consumedRows == candidates.size()
-                && candidates.size() < expirySweepPolicy.candidateWindowSize()) {
-            expiryCursor = null;
         }
         return expired;
     }

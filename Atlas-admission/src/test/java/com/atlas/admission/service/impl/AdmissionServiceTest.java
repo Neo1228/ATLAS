@@ -312,37 +312,20 @@ class AdmissionServiceTest {
 
 
     @Test
-    void preservesNonNullExpiryCursorWhenCandidateQueryFails() {
-        Instant expiresAt = Instant.now().minusSeconds(10);
-        List<DueTicketCandidate> candidates =
-                IntStream.range(0, 200)
-                        .mapToObj(index -> new DueTicketCandidate(
-                                UUID.randomUUID(), sellerId, skuId, expiresAt.plusMillis(index)))
-                        .toList();
-        DueTicketCursor lastCursor = candidates.get(candidates.size() - 1).cursor();
-        DataAccessResourceFailureException failure =
-                new DataAccessResourceFailureException("candidate query failed after cursor");
+    void expirySweepQueriesFromStartOnEveryTickAfterCandidateQueryFailure() {
         when(queueRepository.findDueTicketCandidates(any(Instant.class), isNull(), anyInt(), any(Duration.class)))
-                .thenReturn(candidates);
-        when(queueRepository.findDueTicketCandidates(
-                any(Instant.class), eq(lastCursor), anyInt(), any(Duration.class)))
-                .thenThrow(failure)
+                .thenThrow(new DataAccessResourceFailureException("candidate query failed"))
                 .thenReturn(List.of());
-        when(queueRepository.tryLockCounter(sellerId, skuId))
-                .thenReturn(QueueRepository.CounterLockResult.ACQUIRED);
-        when(queueRepository.expireDueTicketCandidates(eq(sellerId), eq(skuId), any(), any(Instant.class)))
-                .thenReturn(0);
 
-        assertEquals(0, admission.expireDueTickets());
         assertThrows(DataAccessResourceFailureException.class, () -> admission.expireDueTickets());
         assertEquals(0, admission.expireDueTickets());
 
         verify(queueRepository, times(2)).findDueTicketCandidates(
-                any(Instant.class), eq(lastCursor), anyInt(), any(Duration.class));
+                any(Instant.class), isNull(), anyInt(), any(Duration.class));
     }
 
     @Test
-    void busyCandidateResetsCursorSoNextTickRetriesInsteadOfStarving() {
+    void busyCandidateIsRetriedFromStartOnNextTick() {
         DueTicketCandidate candidate = new DueTicketCandidate(UUID.randomUUID(), sellerId, skuId,
                 Instant.now().minusSeconds(1));
         when(queueRepository.findDueTicketCandidates(any(Instant.class), isNull(), anyInt(), any(Duration.class)))
