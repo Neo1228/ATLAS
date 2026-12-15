@@ -4,8 +4,8 @@
 - 날짜: 2026-12-15
 - 관련: [#1283](https://github.com/Neo1228/ATLAS/issues/1283), 외부 계획 문서(저장소 밖)
 - 관련 결정: [D-264](../00-governance/decision-log.md)
-- 관련 실험: [EXP-194](../../03-experiments/EXP-194-ad-bid-serving-baseline.md), [EXP-195](../../03-experiments/EXP-195-ad-budget-hot-row-sharding.md)
-- 후속 결정: [ADR-0172](ADR-0172-ad-budget-bucket-sharding.md)
+- 관련 실험: [EXP-194](../../03-experiments/EXP-194-ad-bid-serving-baseline.md), [EXP-195](../../03-experiments/EXP-195-ad-budget-hot-row-sharding.md), [EXP-196](../../03-experiments/EXP-196-ad-retail-media-attribution.md)
+- 후속 결정: [ADR-0172](ADR-0172-ad-budget-bucket-sharding.md), [ADR-0173](ADR-0173-ad-retail-media-order-attribution.md)
 
 ## 문제
 
@@ -46,7 +46,7 @@
 ## 결정
 
 1. **새 Gradle 모듈 `atlas-ad`(`com.atlas.ad`)로 분리**
-   - 광고주 캠페인, 소재, 예산 버킷, 입찰 예약, 이벤트, 원장을 이 모듈 table과 서비스가 소유하고 다른 도메인 모듈 의존 0
+   - 광고주 캠페인, 소재, 예산 버킷, 입찰 예약, 이벤트, 원장을 이 모듈 table과 서비스가 소유(후속 ADR-0173에서 catalog, order 공개 계약 의존 추가)
    - HTTP 경계는 `atlas-application`의 `controller.ad`가 노출하고, 서비스는 `AdCampaignService`(광고주 관리, 조회)와 `AdServingService`(입찰, 이벤트, 만료 회수) 두 계약으로 나눔
    - 이유: 계획의 DSP 역할은 기존 주문, 결제 원장과 다른 불변식(예산, 입찰, 노출)을 가지므로 모듈 경계 근거를 가짐
 2. **OpenRTB 2.x 부분집합과 내부 단일 입찰자**
@@ -89,4 +89,4 @@
 - 새 모듈 jar 의존과 application controller, scheduler, migration 1개(V44) 추가
 - `ad_*` table은 `atlas-ad` 소유. 다른 모듈의 직접 읽기, 쓰기 0건
 - 관리 API 경로 `/api/sellers/{sellerId}/ad-campaigns/**`, 입찰 경로 `/api/ad/openrtb2/bid`, 결과 통지 `/api/ad/auction-results`, 이벤트 `/api/ad/events`
-- 후속 후보: Prebid Server 연동, 전환 attribution, 비동기 통계 집계, 다중 bidder 경매, 외부 광고주 계정 모델
+- 후속 후보: Prebid Server 연동, 비동기 통계 집계, 다중 bidder 경매, 외부 광고주 계정 모델(전환 attribution은 ADR-0173에서 일부 구현)

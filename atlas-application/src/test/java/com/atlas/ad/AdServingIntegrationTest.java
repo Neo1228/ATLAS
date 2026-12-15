@@ -1,13 +1,18 @@
 package com.atlas.ad;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
+import com.atlas.ad.exception.AdException;
 import com.atlas.ad.service.AdCampaignService;
 import com.atlas.ad.service.AdServingService;
+import com.atlas.catalog.dto.request.ProductRequest;
+import com.atlas.catalog.service.ProductService;
+import com.atlas.catalog.service.SellerService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -55,22 +60,33 @@ class AdServingIntegrationTest {
 
     @Autowired private AdCampaignService campaigns;
     @Autowired private AdServingService serving;
+    @Autowired private SellerService sellers;
+    @Autowired private ProductService products;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private MockMvc mockMvc;
 
-    private UUID createCampaign(UUID sellerId, long dailyBudgetWon) {
+    private record Fixture(UUID sellerId, UUID campaignId, UUID productId, String skuId) {
+    }
+
+    private Fixture createCampaign(long dailyBudgetWon) {
+        UUID sellerId = sellers.createSeller().sellerId();
+        UUID productId = products.createProduct(sellerId,
+                new ProductRequest.CreateProduct("ad-product-" + UUID.randomUUID(), null)).productId();
+        String skuId = "ad-sku-" + UUID.randomUUID();
+        products.registerSku(sellerId, productId, new ProductRequest.RegisterSellerSku(skuId, 10_000, 10));
         Instant startsAt = Instant.now().minus(Duration.ofMinutes(1));
         AdResponse.Campaign campaign = campaigns.createCampaign(sellerId, new AdRequest.CreateCampaign(
                 "sponsored", dailyBudgetWon, "1000", startsAt, startsAt.plus(Duration.ofDays(30)),
                 List.of(sellerId.toString()), List.of(300), List.of(250)));
-        campaigns.createCreative(sellerId, UUID.fromString(campaign.campaignId()), new AdRequest.CreateCreative(
-                "hero", "Best product", "https://img.example/ad.png", "SKU-1", 300, 250));
-        campaigns.activateCampaign(sellerId, UUID.fromString(campaign.campaignId()));
-        return UUID.fromString(campaign.campaignId());
+        UUID campaignId = UUID.fromString(campaign.campaignId());
+        campaigns.createCreative(sellerId, campaignId, new AdRequest.CreateCreative(
+                "hero", "Best product", "https://img.example/ad.png", skuId, 300, 250));
+        campaigns.activateCampaign(sellerId, campaignId);
+        return new Fixture(sellerId, campaignId, productId, skuId);
     }
 
     private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId) {
-        return new AdRequest.OpenRtbBid(requestId,
+        return new AdRequest.OpenRtbBid(sellerId + ":" + requestId,
                 List.of(new AdRequest.OpenRtbBid.Imp("imp-1",
                         new AdRequest.OpenRtbBid.Banner(300, 250), new BigDecimal("1"), "KRW")),
                 new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), 50, List.of("KRW"));
@@ -87,13 +103,17 @@ class AdServingIntegrationTest {
 
     @Test
     void chargeIsIdempotentAndBudgetInvariantHolds() {
-        UUID sellerId = UUID.randomUUID();
-        UUID campaignId = createCampaign(sellerId, 2);
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        UUID campaignId = fixture.campaignId();
         AdResponse.OpenRtbBid first = serving.bid(bidRequest(sellerId, "req-1"));
         AdResponse.OpenRtbBid second = serving.bid(bidRequest(sellerId, "req-2"));
         assertThat(first).isNotNull();
         assertThat(second).isNotNull();
+        assertThat(serving.bid(bidRequest(sellerId, "req-1"))).isNull();
         assertThat(serving.bid(bidRequest(sellerId, "req-3"))).isNull();
+        assertThat(first.seatbid().getFirst().bid().getFirst().adm())
+                .contains("/api/products/" + fixture.productId());
 
         String bid1 = first.seatbid().getFirst().bid().getFirst().id();
         String bid2 = second.seatbid().getFirst().bid().getFirst().id();
@@ -131,19 +151,77 @@ class AdServingIntegrationTest {
     }
 
     @Test
+    void creativeRequiresOrderableCatalogSku() {
+        UUID sellerId = sellers.createSeller().sellerId();
+        Instant startsAt = Instant.now().minus(Duration.ofMinutes(1));
+        AdResponse.Campaign campaign = campaigns.createCampaign(sellerId, new AdRequest.CreateCampaign(
+                "invalid-sku", 10, "1000", startsAt, startsAt.plus(Duration.ofDays(1)),
+                List.of(sellerId.toString()), List.of(300), List.of(250)));
+        assertThatThrownBy(() -> campaigns.createCreative(sellerId, UUID.fromString(campaign.campaignId()),
+                new AdRequest.CreateCreative("hero", "Missing", "https://img.example/ad.png",
+                        "missing-" + UUID.randomUUID(), 300, 250)))
+                .isInstanceOf(AdException.class);
+    }
+
+    @Test
+    void conversionRequiresClickPaidMatchingOrderAndIsOncePerBid() {
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-conversion"));
+        String bidId = response.seatbid().getFirst().bid().getFirst().id();
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
+        serving.collectEvent(new AdRequest.Event("conv-imp", "IMPRESSION", bidId, Instant.now()));
+
+        UUID orderId = paidOrder(fixture);
+        Instant clickAt = Instant.now();
+        assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
+                "conv-before-click", "CONVERSION", bidId, clickAt.plusMillis(1), orderId.toString())))
+                .isInstanceOf(AdException.class);
+
+        serving.collectEvent(new AdRequest.Event("conv-click", "CLICK", bidId, clickAt));
+        AdResponse.EventResult conversion = serving.collectEvent(new AdRequest.Event(
+                "conv-1", "CONVERSION", bidId, clickAt.plusMillis(2), orderId.toString()));
+        assertThat(conversion.type()).isEqualTo("CONVERSION");
+        assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
+                "conv-2", "CONVERSION", bidId, clickAt.plusMillis(3), orderId.toString())))
+                .isInstanceOf(AdException.class);
+    }
+
+    private UUID paidOrder(Fixture fixture) {
+        UUID orderId = UUID.randomUUID();
+        UUID checkoutId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO buyer_checkout(checkout_id, buyer_ref, idempotency_key, state, total_won,
+                                           created_at, updated_at)
+                VALUES (?, 'ad-buyer', ?, 'PAID', 10000, now(), now())
+                """, checkoutId, "ad-checkout-" + checkoutId);
+        jdbc.update("""
+                INSERT INTO purchase_order(order_id, seller_id, buyer_ref, state, checkout_expires_at,
+                                           created_at, updated_at, order_source, checkout_id)
+                VALUES (?, ?, 'ad-buyer', 'PAID', now(), now(), now(), 'CART', ?)
+                """, orderId, fixture.sellerId(), checkoutId);
+        jdbc.update("""
+                INSERT INTO order_item(order_item_id, order_id, product_id, seller_id, sku_id, product_name,
+                                       quantity, unit_price_won)
+                VALUES (?, ?, ?, ?, ?, 'Ad product', 1, 10000)
+                """, UUID.randomUUID(), orderId, fixture.productId(), fixture.sellerId(), fixture.skuId());
+        return orderId;
+    }
+
+    @Test
     void expiringWonReservationReleasesReservedBudget() throws Exception {
-        UUID sellerId = UUID.randomUUID();
-        UUID campaignId = createCampaign(sellerId, 1);
+        Fixture fixture = createCampaign(1);
+        UUID sellerId = fixture.sellerId();
         AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-expire"));
         String bidId = response.seatbid().getFirst().bid().getFirst().id();
         serving.applyAuctionResults(new AdRequest.AuctionResults(
                 List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
         Thread.sleep(200);
         assertThat(serving.expireDue()).isEqualTo(1);
-        AdResponse.Reconciliation reconciliation = campaigns.reconcile(sellerId, campaignId);
+        AdResponse.Reconciliation reconciliation = campaigns.reconcile(sellerId, fixture.campaignId());
         assertThat(reconciliation.reservedMicros()).isZero();
         assertThat(reconciliation.matched()).isTrue();
-        // 만료 뒤 늦은 노출은 과금하지 않는다.
         AdResponse.EventResult late = serving.collectEvent(
                 new AdRequest.Event("late-imp", "IMPRESSION", bidId, Instant.now()));
         assertThat(late.charged()).isFalse();
@@ -151,8 +229,9 @@ class AdServingIntegrationTest {
 
     @Test
     void concurrentBidsNeverExceedDailyBudget() throws Exception {
-        UUID sellerId = UUID.randomUUID();
-        UUID campaignId = createCampaign(sellerId, 10);
+        Fixture fixture = createCampaign(10);
+        UUID sellerId = fixture.sellerId();
+        UUID campaignId = fixture.campaignId();
         int attempts = 32;
         ExecutorService pool = Executors.newFixedThreadPool(8);
         CountDownLatch start = new CountDownLatch(1);
@@ -170,7 +249,6 @@ class AdServingIntegrationTest {
             if (future.get(10, TimeUnit.SECONDS) != null) wonBids++;
         }
         pool.shutdownNow();
-        // 예약 단위가 1원이고 예산이 10원이므로 성공한 입찰은 정확히 10건이다.
         assertThat(wonBids).isEqualTo(10);
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM ad_budget_bucket WHERE campaign_id = ?", Integer.class, campaignId))

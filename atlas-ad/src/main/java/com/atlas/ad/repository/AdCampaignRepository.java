@@ -60,31 +60,34 @@ public class AdCampaignRepository {
     }
 
     public void insertCreative(UUID creativeId, UUID campaignId, String name, String headline,
-            String imageUrl, String landingSkuId, int width, int height) {
+            String imageUrl, String landingSkuId, UUID productId, int width, int height) {
         jdbc.update("""
                 INSERT INTO ad_creative(creative_id, campaign_id, name, headline, image_url, landing_sku_id,
-                                        width, height, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
-                """, creativeId, campaignId, name, headline, imageUrl, landingSkuId, width, height);
+                                        product_id, width, height, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
+                """, creativeId, campaignId, name, headline, imageUrl, landingSkuId, productId, width, height);
     }
 
     public List<AdCreative> listCreatives(UUID campaignId) {
         return jdbc.query("""
-                SELECT creative_id, campaign_id, name, headline, image_url, landing_sku_id, width, height, status
+                SELECT creative_id, campaign_id, name, headline, image_url, landing_sku_id, product_id,
+                       width, height, status
                 FROM ad_creative WHERE campaign_id = ? ORDER BY created_at, creative_id
                 """, AdCampaignRepository::mapCreative, campaignId);
     }
 
     public Optional<AdCreative> findCreative(UUID campaignId, UUID creativeId) {
         return jdbc.query("""
-                SELECT creative_id, campaign_id, name, headline, image_url, landing_sku_id, width, height, status
+                SELECT creative_id, campaign_id, name, headline, image_url, landing_sku_id, product_id,
+                       width, height, status
                 FROM ad_creative WHERE campaign_id = ? AND creative_id = ?
                 """, AdCampaignRepository::mapCreative, campaignId, creativeId).stream().findFirst();
     }
 
     public List<AdCreative> findActiveCreatives(UUID campaignId) {
         return jdbc.query("""
-                SELECT creative_id, campaign_id, name, headline, image_url, landing_sku_id, width, height, status
+                SELECT creative_id, campaign_id, name, headline, image_url, landing_sku_id, product_id,
+                       width, height, status
                 FROM ad_creative WHERE campaign_id = ? AND status = 'ACTIVE'
                 ORDER BY width, height, creative_id
                 """, AdCampaignRepository::mapCreative, campaignId);
@@ -120,10 +123,16 @@ public class AdCampaignRepository {
                 row.getTimestamp("created_at").toInstant());
     }
 
+    private static String uuidString(ResultSet row, String column) throws SQLException {
+        UUID value = row.getObject(column, UUID.class);
+        return value == null ? null : value.toString();
+    }
+
     private static AdCreative mapCreative(ResultSet row, int number) throws SQLException {
         return new AdCreative(row.getObject("creative_id", UUID.class).toString(),
                 row.getObject("campaign_id", UUID.class).toString(), row.getString("name"),
                 row.getString("headline"), row.getString("image_url"), row.getString("landing_sku_id"),
-                row.getInt("width"), row.getInt("height"), AdCreativeStatus.valueOf(row.getString("status")));
+                uuidString(row, "product_id"), row.getInt("width"), row.getInt("height"),
+                AdCreativeStatus.valueOf(row.getString("status")));
     }
 }

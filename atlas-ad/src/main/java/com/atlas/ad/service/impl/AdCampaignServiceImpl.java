@@ -15,6 +15,9 @@ import com.atlas.ad.repository.AdCampaignRepository;
 import com.atlas.ad.repository.AdLedgerRepository;
 import com.atlas.ad.repository.AdStatsRepository;
 import com.atlas.ad.service.AdCampaignService;
+import com.atlas.catalog.dto.response.CatalogResponse;
+import com.atlas.catalog.model.ProductSalesChannel;
+import com.atlas.catalog.service.SellerSkuService;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -34,17 +37,19 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     private final AdLedgerRepository ledger;
     private final AdStatsRepository stats;
     private final AdProperties properties;
+    private final SellerSkuService sellerSkus;
     private final Clock clock;
 
     public AdCampaignServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
             AdBidRepository bids, AdLedgerRepository ledger, AdStatsRepository stats,
-            AdProperties properties, Clock clock) {
+            AdProperties properties, SellerSkuService sellerSkus, Clock clock) {
         this.campaigns = campaigns;
         this.budgets = budgets;
         this.bids = bids;
         this.ledger = ledger;
         this.stats = stats;
         this.properties = properties;
+        this.sellerSkus = sellerSkus;
         this.clock = clock;
     }
 
@@ -66,6 +71,9 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         AdCampaign campaign = requireOwned(sellerId, campaignId);
         if (campaign.status() == AdCampaignStatus.ENDED) {
             throw new AdException(AdException.Code.CAMPAIGN_NOT_ACTIVE, "Ended campaign cannot be activated");
+        }
+        for (AdCreative creative : campaigns.findActiveCreatives(campaignId)) {
+            requireOrderableSku(sellerId, creative.landingSkuId());
         }
         if (campaign.status() != AdCampaignStatus.ACTIVE) {
             campaigns.updateStatus(campaignId, campaign.status(), AdCampaignStatus.ACTIVE);
@@ -130,9 +138,11 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         if (request.landingSkuId() == null || request.landingSkuId().isBlank()) {
             throw new AdException(AdException.Code.INVALID_REQUEST, "landingSkuId is required");
         }
+        String landingSkuId = request.landingSkuId().trim();
+        UUID productId = requireOrderableSku(sellerId, landingSkuId).productId();
         UUID creativeId = UUID.randomUUID();
         campaigns.insertCreative(creativeId, campaignId, request.name() == null ? "" : request.name().trim(),
-                request.headline().trim(), request.imageUrl(), request.landingSkuId().trim(),
+                request.headline().trim(), request.imageUrl(), landingSkuId, productId,
                 request.width(), request.height());
         return campaigns.findCreative(campaignId, creativeId)
                 .map(AdCampaignServiceImpl::creativeResponse)
@@ -176,6 +186,16 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         boolean matched = spent == chargeLedger && reserved == activeReservations;
         return new AdResponse.Reconciliation(campaignId.toString(), today().toString(), spent, chargeLedger,
                 reserved, activeReservations, matched);
+    }
+
+    private CatalogResponse.SellerSku requireOrderableSku(UUID sellerId, String skuId) {
+        CatalogResponse.SellerSku sku = sellerSkus.findOrderableSellerSku(
+                sellerId, skuId, ProductSalesChannel.ONLINE_STORE);
+        if (sku == null) {
+            throw new AdException(AdException.Code.INVALID_REQUEST,
+                    "landing SKU not found or not sellable: " + skuId);
+        }
+        return sku;
     }
 
     private void validateCampaign(AdRequest.CreateCampaign request) {
@@ -254,8 +274,8 @@ public class AdCampaignServiceImpl implements AdCampaignService {
 
     private static AdResponse.Creative creativeResponse(AdCreative creative) {
         return new AdResponse.Creative(creative.creativeId(), creative.campaignId(), creative.name(),
-                creative.headline(), creative.imageUrl(), creative.landingSkuId(), creative.width(),
-                creative.height(), creative.status().name());
+                creative.headline(), creative.imageUrl(), creative.landingSkuId(), creative.productId(),
+                creative.width(), creative.height(), creative.status().name());
     }
 
     private static AdResponse.Stats statsResponse(AdStats stats) {

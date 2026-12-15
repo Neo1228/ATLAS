@@ -22,28 +22,29 @@ public class AdBidRepository {
         this.jdbc = jdbc;
     }
 
-    public void insertReservation(UUID bidId, String requestId, String impId, UUID campaignId,
-            LocalDate budgetDate, int shardNo, long amountMicros, Instant expiresAt, Instant now) {
-        jdbc.update("""
-                INSERT INTO ad_bid_reservation(bid_id, request_id, imp_id, campaign_id, budget_date, shard_no,
-                                               amount_micros, status, expires_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'RESERVED', ?, ?)
-                """, bidId, requestId, impId, campaignId, Date.valueOf(budgetDate), shardNo,
-                amountMicros, Timestamp.from(expiresAt), Timestamp.from(now));
+    public boolean insertReservation(UUID bidId, String requestId, String impId, UUID campaignId,
+            UUID creativeId, LocalDate budgetDate, int shardNo, long amountMicros, Instant expiresAt, Instant now) {
+        return jdbc.update("""
+                INSERT INTO ad_bid_reservation(bid_id, request_id, imp_id, campaign_id, creative_id, budget_date,
+                                               shard_no, amount_micros, status, expires_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RESERVED', ?, ?)
+                ON CONFLICT (request_id, imp_id) DO NOTHING
+                """, bidId, requestId, impId, campaignId, creativeId, Date.valueOf(budgetDate), shardNo,
+                amountMicros, Timestamp.from(expiresAt), Timestamp.from(now)) == 1;
     }
 
     public Optional<AdBidReservation> findReservation(UUID bidId) {
         return jdbc.query("""
-                SELECT bid_id, request_id, imp_id, campaign_id, budget_date, shard_no, amount_micros, status,
-                       expires_at, created_at
+                SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
+                       amount_micros, status, expires_at, created_at
                 FROM ad_bid_reservation WHERE bid_id = ?
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
 
     public Optional<AdBidReservation> findReservationForUpdate(UUID bidId) {
         return jdbc.query("""
-                SELECT bid_id, request_id, imp_id, campaign_id, budget_date, shard_no, amount_micros, status,
-                       expires_at, created_at
+                SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
+                       amount_micros, status, expires_at, created_at
                 FROM ad_bid_reservation WHERE bid_id = ? FOR UPDATE
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
@@ -56,8 +57,8 @@ public class AdBidRepository {
 
     public List<AdBidReservation> findExpiredActive(Instant now, int limit) {
         return jdbc.query("""
-                SELECT bid_id, request_id, imp_id, campaign_id, budget_date, shard_no, amount_micros, status,
-                       expires_at, created_at
+                SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
+                       amount_micros, status, expires_at, created_at
                 FROM ad_bid_reservation
                 WHERE status IN ('RESERVED', 'WON') AND expires_at <= ?
                 ORDER BY expires_at
@@ -71,8 +72,8 @@ public class AdBidRepository {
                 UPDATE ad_bid_reservation
                 SET status = 'EXPIRED'
                 WHERE bid_id = ? AND status IN ('RESERVED', 'WON') AND expires_at <= ?
-                RETURNING bid_id, request_id, imp_id, campaign_id, budget_date, shard_no, amount_micros, status,
-                          expires_at, created_at
+                RETURNING bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
+                          amount_micros, status, expires_at, created_at
                 """, AdBidRepository::mapReservation, bidId, Timestamp.from(now));
         return rows.stream().findFirst();
     }
@@ -85,10 +86,15 @@ public class AdBidRepository {
         return value == null ? 0 : value;
     }
 
+    private static String uuidString(ResultSet row, String column) throws SQLException {
+        UUID value = row.getObject(column, UUID.class);
+        return value == null ? null : value.toString();
+    }
+
     private static AdBidReservation mapReservation(ResultSet row, int number) throws SQLException {
         return new AdBidReservation(row.getObject("bid_id", UUID.class).toString(),
                 row.getString("request_id"), row.getString("imp_id"),
-                row.getObject("campaign_id", UUID.class).toString(),
+                row.getObject("campaign_id", UUID.class).toString(), uuidString(row, "creative_id"),
                 row.getDate("budget_date").toLocalDate().toString(), row.getInt("shard_no"),
                 row.getLong("amount_micros"), AdReservationStatus.valueOf(row.getString("status")),
                 row.getTimestamp("expires_at").toInstant(), row.getTimestamp("created_at").toInstant());

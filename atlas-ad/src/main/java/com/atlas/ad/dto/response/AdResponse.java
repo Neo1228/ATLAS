@@ -16,7 +16,7 @@ public final class AdResponse {
     }
 
     public record Creative(String creativeId, String campaignId, String name, String headline, String imageUrl,
-            String landingSkuId, int width, int height, String status) {
+            String landingSkuId, String productId, int width, int height, String status) {
     }
 
     public record OpenRtbBid(String id, List<SeatBid> seatbid, String cur, String bidid) {

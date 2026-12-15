@@ -33,6 +33,9 @@ public final class AdRequest {
         }
     }
 
-    public record Event(String eventId, String type, String bidId, Instant occurredAt) {
+    public record Event(String eventId, String type, String bidId, Instant occurredAt, String orderId) {
+        public Event(String eventId, String type, String bidId, Instant occurredAt) {
+            this(eventId, type, bidId, occurredAt, null);
+        }
     }
 }
