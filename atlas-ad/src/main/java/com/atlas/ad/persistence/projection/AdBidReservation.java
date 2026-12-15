@@ -5,5 +5,5 @@ import java.time.Instant;
 
 public record AdBidReservation(String bidId, String requestId, String impId, String campaignId, String creativeId,
         String budgetDate, int shardNo, long amountMicros, AdReservationStatus status, Instant expiresAt,
-        Instant createdAt, String frequencyKey) {
+        Instant createdAt, String frequencyKey, String attributionToken) {
 }

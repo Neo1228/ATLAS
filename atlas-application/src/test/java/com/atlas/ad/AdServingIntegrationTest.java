@@ -15,6 +15,10 @@ import com.atlas.ad.service.AdServingService;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
+import com.atlas.order.dto.response.CartResponse;
+import com.atlas.order.dto.response.CheckoutResponse;
+import com.atlas.order.service.CartCheckoutService;
+import com.atlas.order.service.CartService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -76,6 +80,8 @@ class AdServingIntegrationTest {
     @Autowired private ProductService products;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AdBudgetRepository budgets;
+    @Autowired private CartService carts;
+    @Autowired private CartCheckoutService checkout;
     @Autowired private MockMvc mockMvc;
 
     private record Fixture(UUID sellerId, UUID campaignId, UUID productId, String skuId) {
@@ -102,6 +108,11 @@ class AdServingIntegrationTest {
                 "hero", "Best product", "https://img.example/ad.png", skuId, 300, 250));
         campaigns.activateCampaign(sellerId, campaignId);
         return new Fixture(sellerId, campaignId, productId, skuId);
+    }
+
+    private String attributionToken(String bidId) {
+        return jdbc.queryForObject("SELECT attribution_token FROM ad_bid_reservation WHERE bid_id = ?",
+                String.class, UUID.fromString(bidId));
     }
 
     private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId) {
@@ -229,13 +240,20 @@ class AdServingIntegrationTest {
                 List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
         serving.collectEvent(new AdRequest.Event("conv-imp", "IMPRESSION", bidId, Instant.now()));
 
-        UUID orderId = paidOrder(fixture);
+        String token = attributionToken(bidId);
+        assertThat(token).startsWith("ad_");
+        assertThat(response.seatbid().getFirst().bid().getFirst().adm()).contains("ad_click=" + token);
+        UUID orderId = paidOrder(fixture, token);
         Instant clickAt = Instant.now();
         assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
                 "conv-before-click", "CONVERSION", bidId, clickAt.plusMillis(1), orderId.toString())))
                 .isInstanceOf(AdException.class);
 
         serving.collectEvent(new AdRequest.Event("conv-click", "CLICK", bidId, clickAt));
+        UUID wrongOrder = paidOrder(fixture, "ad_wrong");
+        assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
+                "conv-wrong-order", "CONVERSION", bidId, clickAt.plusMillis(1), wrongOrder.toString())))
+                .isInstanceOf(AdException.class);
         AdResponse.EventResult conversion = serving.collectEvent(new AdRequest.Event(
                 "conv-1", "CONVERSION", bidId, clickAt.plusMillis(2), orderId.toString()));
         assertThat(conversion.type()).isEqualTo("CONVERSION");
@@ -246,7 +264,7 @@ class AdServingIntegrationTest {
                 "conv-2", "CONVERSION", bidId, clickAt.plusMillis(3), orderId.toString())))
                 .isInstanceOf(AdException.class);
         assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
-                "conv-1", "CONVERSION", bidId, clickAt.plusMillis(2), paidOrder(fixture).toString())))
+                "conv-1", "CONVERSION", bidId, clickAt.plusMillis(2), paidOrder(fixture, token).toString())))
                 .isInstanceOf(AdException.class);
         AdResponse.Stats stats = campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst();
         assertThat(stats.conversions()).isEqualTo(1);
@@ -254,7 +272,52 @@ class AdServingIntegrationTest {
         assertThat(stats.roas()).isEqualByComparingTo(new BigDecimal("10000"));
     }
 
-    private UUID paidOrder(Fixture fixture) {
+    @Test
+    void cartAttributionTokenSurvivesQuantityUpdateAndCheckoutSnapshot() {
+        Fixture fixture = createCampaign(2);
+        String buyerRef = "token-buyer-" + UUID.randomUUID();
+        String token = "ad_" + UUID.randomUUID();
+
+        CartResponse added = carts.setItemQuantity(fixture.sellerId(), buyerRef, fixture.skuId(), 1, token);
+        assertThat(added.items()).singleElement().extracting(item -> item.attributionToken()).isEqualTo(token);
+        CartResponse updated = carts.setItemQuantity(fixture.sellerId(), buyerRef, fixture.skuId(), 2);
+        assertThat(updated.items()).singleElement().extracting(item -> item.attributionToken()).isEqualTo(token);
+
+        CheckoutResponse response = checkout.checkout(buyerRef, "checkout-" + buyerRef);
+        UUID orderId = response.orders().getFirst().orderId();
+        assertThat(jdbc.queryForObject("""
+                SELECT attribution_token FROM order_item WHERE order_id = ?
+                """, String.class, orderId)).isEqualTo(token);
+    }
+
+    @Test
+    void serverReconcilesPaidOrderFromAttributionTokenOnce() {
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-reconcile"));
+        String bidId = response.seatbid().getFirst().bid().getFirst().id();
+        String token = attributionToken(bidId);
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
+        Instant now = Instant.now();
+        serving.collectEvent(new AdRequest.Event("rec-imp", "IMPRESSION", bidId, now));
+        serving.collectEvent(new AdRequest.Event("rec-click", "CLICK", bidId, now.plusMillis(1)));
+        UUID orderId = paidOrder(fixture, token);
+
+        assertThat(serving.reconcileConversions()).isEqualTo(1);
+        assertThat(serving.reconcileConversions()).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM ad_event WHERE bid_id = ? AND event_type = 'CONVERSION'
+                """, Integer.class, UUID.fromString(bidId))).isEqualTo(1);
+        AdResponse.Stats stats = campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst();
+        assertThat(stats.conversions()).isEqualTo(1);
+        assertThat(stats.conversionValueMicros()).isEqualTo(10_000_000_000L);
+        assertThat(jdbc.queryForObject("""
+                SELECT order_id FROM ad_event WHERE bid_id = ? AND event_type = 'CONVERSION'
+                """, UUID.class, UUID.fromString(bidId))).isEqualTo(orderId);
+    }
+
+    private UUID paidOrder(Fixture fixture, String attributionToken) {
         UUID orderId = UUID.randomUUID();
         UUID checkoutId = UUID.randomUUID();
         jdbc.update("""
@@ -269,9 +332,10 @@ class AdServingIntegrationTest {
                 """, orderId, fixture.sellerId(), checkoutId);
         jdbc.update("""
                 INSERT INTO order_item(order_item_id, order_id, product_id, seller_id, sku_id, product_name,
-                                       quantity, unit_price_won)
-                VALUES (?, ?, ?, ?, ?, 'Ad product', 1, 10000)
-                """, UUID.randomUUID(), orderId, fixture.productId(), fixture.sellerId(), fixture.skuId());
+                                       quantity, unit_price_won, attribution_token)
+                VALUES (?, ?, ?, ?, ?, 'Ad product', 1, 10000, ?)
+                """, UUID.randomUUID(), orderId, fixture.productId(), fixture.sellerId(), fixture.skuId(),
+                attributionToken);
         return orderId;
     }
 

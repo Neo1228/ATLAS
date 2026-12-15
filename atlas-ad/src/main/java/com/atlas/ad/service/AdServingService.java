@@ -12,4 +12,7 @@ public interface AdServingService {
     AdResponse.EventResult collectEvent(AdRequest.Event request);
     /** 만료된 입찰 예약을 회수하고 해제한 건수를 돌려준다. */
     int expireDue();
+
+    /** 클릭·PAID 주문 항목 attribution token이 일치하는 전환을 서버에서 멱등 기록한다. */
+    int reconcileConversions();
 }

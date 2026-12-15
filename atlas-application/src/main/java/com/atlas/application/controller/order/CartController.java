@@ -39,7 +39,7 @@ public class CartController {
                                         @PathVariable UUID sellerId,
                                         @PathVariable String skuId,
                                         @Valid @RequestBody OrderHttpRequest.SetCartItemQuantity request) {
-        return carts.setItemQuantity(sellerId, buyerRef, skuId, request.quantity());
+        return carts.setItemQuantity(sellerId, buyerRef, skuId, request.quantity(), request.attributionToken());
     }
 
     @DeleteMapping("/items/{sellerId}/{skuId}")

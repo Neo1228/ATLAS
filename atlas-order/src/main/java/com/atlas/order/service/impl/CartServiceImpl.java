@@ -111,13 +111,21 @@ public class CartServiceImpl implements CartService {
     @Override
     @Transactional
     public CartResponse setItemQuantity(UUID sellerId, String buyerRef, String skuId, int quantity) {
+        return setItemQuantity(sellerId, buyerRef, skuId, quantity, null);
+    }
+
+    @Override
+    @Transactional
+    public CartResponse setItemQuantity(UUID sellerId, String buyerRef, String skuId, int quantity,
+            String attributionToken) {
         validateLine(sellerId, buyerRef, skuId);
         if (quantity <= 0) {
             throw invalid("quantity must be positive");
         }
         requireSellerSku(sellerId, skuId);
+        String normalizedToken = normalizeAttributionToken(attributionToken);
         Cart cart = lockOrCreateCart(buyerRef);
-        cart.setItemQuantity(sellerId, skuId, quantity);
+        cart.setItemQuantity(sellerId, skuId, quantity, normalizedToken);
         return toResponse(cart);
     }
 
@@ -198,7 +206,7 @@ public class CartServiceImpl implements CartService {
                 throw new CartException(CartException.Code.SKU_NOT_FOUND, "seller SKU not found");
             }
             return new CartItemResponse(item.sellerId(), sku.productId(), sku.skuId(), item.quantity(),
-                    sku.productName(), sku.effectivePriceWon());
+                    sku.productName(), sku.effectivePriceWon(), item.attributionToken());
         }).toList();
         return new CartResponse(cart.cartId(), cart.buyerRef(), items);
     }
@@ -215,6 +223,15 @@ public class CartServiceImpl implements CartService {
         if (buyerRef == null || buyerRef.isBlank() || buyerRef.length() > 256) {
             throw invalid("buyerRef is required");
         }
+    }
+
+    private static String normalizeAttributionToken(String value) {
+        if (value == null || value.isBlank()) return null;
+        String trimmed = value.trim();
+        if (trimmed.length() > 128) {
+            throw invalid("attributionToken must be 128 characters or fewer");
+        }
+        return trimmed;
     }
 
     private static void validateSku(String skuId) {

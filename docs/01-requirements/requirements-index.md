@@ -333,6 +333,13 @@ FR-029: 기능 / ✓ 구현(PostgreSQL·Redis 통합 검증) / 미정
 
 연결: [ADR-0174](../02-decisions/adr/ADR-0174-ad-pacing-frequency-cap-value.md), [D-267](../00-governance/decision-log.md), [#1289](https://github.com/Neo1228/ATLAS/issues/1289)
 
+FR-030: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
+
+광고 클릭 token이 장바구니 항목, checkout, 주문 항목까지 보존되고 commerce는 ad 모듈에 의존하지 않음
+전환 API는 주문 항목 token이 예약 token과 일치할 때만 수용하고, 서버 reconciliation 작업자가 PAID 주문 전환을 멱등 기록
+
+연결: [ADR-0175](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [D-268](../00-governance/decision-log.md), [#1291](https://github.com/Neo1228/ATLAS/issues/1291)
+
 NFR-001: 비기능 / ✓ 구현 / P1
 
 Authenticated Buyer, Seller 간 데이터, 권한 격리
