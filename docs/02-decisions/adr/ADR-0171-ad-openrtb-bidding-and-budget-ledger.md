@@ -4,6 +4,7 @@
 - 날짜: 2026-12-15
 - 관련: [#1283](https://github.com/Neo1228/ATLAS/issues/1283), 외부 계획 문서(`/Users/mz01-juwannam/Downloads/adtech-implementation-plan.md`, 저장소 밖)
 - 관련 결정: [D-264](../00-governance/decision-log.md)
+- 관련 실험: [EXP-194](../../03-experiments/EXP-194-ad-bid-serving-baseline.md)
 
 ## 문제
 
