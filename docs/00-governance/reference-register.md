@@ -115,6 +115,14 @@
 | REF-151 | PostgreSQL, CREATE DATABASE / doc | https://www.postgresql.org/docs/current/sql-createdatabase.html | 2026-12-15 | `TEMPLATE`로 database 복제, 복제 중 template DB 다른 세션 연결 불가 | ✓ 공식 문서; ATLAS template 복제 실험은 EXP-203 |
 | REF-152 | Spring Framework, Context Caching / doc | https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/caching.html | 2026-12-15 | 컨텍스트 캐시 키에 dynamic property source 포함, fork 시 static cache 초기화 | ✓ 공식 문서; ATLAS context 재사용은 실험 결과 한정 |
 | REF-153 | Testcontainers, Manual container lifecycle control / doc | https://java.testcontainers.org/test_framework_integration/manual_lifecycle_control/ | 2026-12-15 | 여러 클래스 공유 singleton container는 extension 미지원, static 초기화 패턴 사용 | ✓ 공식 문서; ATLAS SharedPostgresContainer 구현 근거 |
+| REF-154 | Stripe, Ledger / docs | https://docs.stripe.com/ledger | 2026-12-16 | append-only ledger entry, 잔액 파생, 보고·reconciliation 조회 | ✓ 공식 문서; Stripe 인프라·규모의 ATLAS 이식 0 |
+| REF-155 | Monzo, How we built Monzo's payments system to be safe and reliable / blog | https://monzo.com/blog/2017/09/29/processing-payments-safely | 2026-12-16 | 결제 단계 coherence 점검, forward/backward recovery, 멱등 재시도 | ✓ 공식 블로그; Monzo silo·infra의 ATLAS 이식 0 |
+| REF-156 | Monzo, Balance definitions / blog | https://monzo.com/blog/2018/09/25/balance-definitions | 2026-12-16 | 잔액 정의와 입출금·보류 표현 | ✓ 공식 블로그; ATLAS 계정과목·부호 있는 잔액 설계의 직접 근거 아님 |
+| REF-157 | Stripe, Negative balances / docs | https://docs.stripe.com/connect/account-balances/negative-balances | 2026-12-16 | 환불·분쟁·조정 뒤 음수 잔액, 지급 보류와 상계 | ✓ 공식 문서; Stripe Connect 정책의 ATLAS 이식 0 |
+| REF-158 | Stripe, Balances / docs | https://docs.stripe.com/connect/account-balances | 2026-12-16 | available·pending 잔액 구분과 지급·환불 반영 시점 | ✓ 공식 문서; ATLAS payout 계산은 자체 구현 |
+| REF-159 | Stripe, Refunds / docs | https://docs.stripe.com/refunds | 2026-12-16 | 환불 수수료·부분 환불·플랫폼/판매자 부담 | ✓ 공식 문서; Stripe 수수료 정책의 ATLAS 이식 0 |
+| REF-160 | Stripe, Fund segregation / docs | https://docs.stripe.com/connect/regulatory-requirements/fund-segregation | 2026-12-16 | 고객 자금과 플랫폼 자금 분리·보관 요건 | ✓ 공식 문서; ATLAS는 규제 지역 서비스 범위 밖 |
+| REF-161 | Google Ads API, Conversion adjustments / docs | https://developers.google.com/google-ads/api/docs/conversions/upload-adjustments | 2026-12-16 | 기존 전환을 수정하지 않는 restatement·retraction adjustment | ✓ 공식 문서; ATLAS 광고 전환 보정은 설계 후보 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록
@@ -174,3 +182,4 @@
 - [ADR-0180](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md): REF-147/148 transaction 경계와 Hikari pool 대기
 - [ADR-0181](../02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md): REF-149/150 alerting rule과 gauge 동작
 - [ADR-0182](../02-decisions/adr/ADR-0182-shared-test-postgres-container.md): REF-151~153 template database, test context cache, singleton container
+- [도메인 난제와 ATLAS 해법](../01-requirements/domain-hard-problems.md): REF-154~161 결제·정산·광고 전환 외부 사례 대조
