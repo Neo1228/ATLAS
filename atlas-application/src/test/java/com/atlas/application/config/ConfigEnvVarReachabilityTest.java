@@ -14,6 +14,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import com.atlas.admission.config.AdmissionLimits;
+import com.atlas.order.config.ReturnPolicy;
+import com.atlas.order.service.impl.ReturnRecommendationRules;
+import java.time.Duration;
+import org.junit.jupiter.api.Nested;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.io.FileSystemResource;
 
 /**
  * 환경 변수 이름이 실제 설정 키에 닿는지 고정합니다(ADR-0127, D-217).
@@ -251,6 +260,24 @@ class ConfigEnvVarReachabilityTest {
         assertThat(violations)
                 .as(".env.example 이 문서화한 환경 변수가 설정에 닿지 않는다: %s", violations)
                 .isEmpty();
+    }
+
+
+    @Nested
+    static class AccountNotificationDefaultsTest {
+
+        @Test
+        void productionApplicationYmlEnablesTheNotificationOutboxByDefault() throws Exception {
+            StandardEnvironment environment = new StandardEnvironment();
+            environment.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+            for (PropertySource<?> source : new YamlPropertySourceLoader()
+                    .load("production", new FileSystemResource("src/main/resources/application.yml"))) {
+                environment.getPropertySources().addLast(source);
+            }
+
+            assertThat(environment.getProperty("atlas.account.notification.outbox.enabled", Boolean.class)).isTrue();
+        }
+
     }
 
 }

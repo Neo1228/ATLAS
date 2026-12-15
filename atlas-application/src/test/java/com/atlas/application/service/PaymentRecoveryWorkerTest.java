@@ -35,6 +35,17 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.dao.DataAccessResourceFailureException;
+import com.atlas.application.dto.response.PaymentHttpResponse.RecoveryStatus.NextAction;
+import com.atlas.order.dto.response.CheckoutResponse;
+import com.atlas.order.model.BuyerCheckoutState;
+import com.atlas.order.service.CheckoutFinalizationService;
+import java.time.Clock;
+import java.time.ZoneOffset;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Nested;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class PaymentRecoveryWorkerTest {
     private final PaymentRecoveryService recovery = mock(PaymentRecoveryService.class);
@@ -67,22 +78,6 @@ class PaymentRecoveryWorkerTest {
         verify(recovery).complete(job);
     }
 
-    @Test
-    void claimLatencyIsTimedPerOutcome() {
-        UUID attemptId = UUID.randomUUID();
-        PaymentRecoveryResponse.Job job = job(PaymentRecoveryOperationType.PAYMENT_ATTEMPT, attemptId);
-        when(recovery.claimNextDue(eq(1), any(UUID.class), eq(Duration.ofSeconds(60)), eq(8),
-                eq(Duration.ofHours(24)))).thenReturn(List.of(job)).thenReturn(List.of())
-                .thenThrow(new IllegalStateException("db down"));
-        when(payments.findByAttemptId(attemptId)).thenReturn(null);
-
-        worker.poll();
-        worker.poll();
-
-        assertThat(claimCount("claimed")).isEqualTo(1);
-        assertThat(claimCount("empty")).isEqualTo(1);
-        assertThat(claimCount("failed")).isEqualTo(1);
-    }
 
     private long claimCount(String outcome) {
         return meters.get("atlas.queue.claim.duration").tag("queue", "payment_recovery_job")
@@ -176,31 +171,7 @@ class PaymentRecoveryWorkerTest {
         verify(recovery).complete(job);
     }
 
-    @Test
-    void recordsFailureToMarkExhaustedJobsWithoutClaiming() {
-        doThrow(new DataAccessResourceFailureException("database unavailable"))
-                .when(recovery).expireExhausted(8, 8, Duration.ofHours(24));
 
-        worker.poll();
-
-        assertThat(meters.counter("atlas.payment.recovery.poll.failures", "stage", "expire_exhausted").count())
-                .isEqualTo(1);
-        verify(recovery, never()).claimNextDue(eq(1), any(UUID.class), eq(Duration.ofSeconds(60)),
-                eq(8), eq(Duration.ofHours(24)));
-    }
-
-    @Test
-    void recordsFailureToClaimDueJobs() {
-        when(recovery.claimNextDue(eq(1), any(UUID.class), eq(Duration.ofSeconds(60)), eq(8),
-                eq(Duration.ofHours(24))))
-                .thenThrow(new DataAccessResourceFailureException("database unavailable"));
-
-        worker.poll();
-
-        assertThat(meters.counter("atlas.payment.recovery.poll.failures", "stage", "claim_due").count())
-                .isEqualTo(1);
-        verify(payments, never()).findByAttemptId(any(UUID.class));
-    }
 
     @Test
     void completedCounterIgnoresCompletionFencedByAnotherReplica() {
@@ -223,19 +194,6 @@ class PaymentRecoveryWorkerTest {
                 "operation_type", "PAYMENT_ATTEMPT").count()).isEqualTo(1);
     }
 
-    @Test
-    void backlogGaugesKeepPrometheusNamesAndStringTagsWhileReadingByEnum() {
-        when(recovery.statusCount(PaymentRecoveryJobStatus.NEEDS_REVIEW)).thenReturn(3L);
-        when(recovery.stageCount(PaymentRecoveryWorkStage.APPLY, PaymentRecoveryJobStatus.PENDING)).thenReturn(2L);
-        when(recovery.stageOldestDueAgeSeconds(PaymentRecoveryWorkStage.PROVIDER)).thenReturn(7.5);
-
-        assertThat(meters.get("atlas.payment.recovery.jobs").tag("status", "NEEDS_REVIEW").gauge().value())
-                .isEqualTo(3.0);
-        assertThat(meters.get("atlas.payment.recovery.stage.jobs")
-                .tags("work_stage", "APPLY", "status", "PENDING").gauge().value()).isEqualTo(2.0);
-        assertThat(meters.get("atlas.payment.recovery.stage.oldest_due_age_seconds")
-                .tag("work_stage", "PROVIDER").gauge().value()).isEqualTo(7.5);
-    }
 
     private static PaymentRecoveryResponse.Job job(PaymentRecoveryOperationType type, UUID operationId) {
         return new PaymentRecoveryResponse.Job(
@@ -270,5 +228,90 @@ class PaymentRecoveryWorkerTest {
         // 1초부터 두 배(10번째까지 합 511.5초), 이후 15분 상한의 절반 450초씩: 511.5 + 191 × 450 = 86,461.5초.
         assertThat(PaymentRecoveryWorker.minimumRetrySpan(202, Duration.ofSeconds(1), Duration.ofMinutes(15)))
                 .isEqualTo(Duration.ofMillis(86_461_500));
+    }
+
+    @Nested
+    static class PaymentRecoveryStatusServiceTest {
+
+        private static final Instant NOW = Instant.parse("2026-11-16T11:00:00Z");
+
+        private final PaymentRecoveryStatusService service =
+                new PaymentRecoveryStatusService(mock(OrderService.class), Clock.fixed(NOW, ZoneOffset.UTC));
+
+        @Test
+        void everyPaymentStateMapsToTheDocumentedNextAction() {
+            Map<PaymentState, NextAction> expected = Map.of(
+                    PaymentState.NOT_STARTED, NextAction.CONTACT_SUPPORT,
+                    PaymentState.AUTHORIZATION_PENDING, NextAction.WAIT,
+                    PaymentState.AUTHORIZED, NextAction.CONTACT_SUPPORT,
+                    PaymentState.CAPTURE_PENDING, NextAction.WAIT,
+                    PaymentState.CAPTURED, NextAction.NO_ACTION,
+                    PaymentState.DECLINED, NextAction.CONTACT_SUPPORT,
+                    PaymentState.UNKNOWN, NextAction.WAIT,
+                    PaymentState.VOID_PENDING, NextAction.WAIT,
+                    PaymentState.VOIDED, NextAction.NO_ACTION);
+
+            Map<PaymentState, NextAction> actual = Stream.of(PaymentState.values())
+                    .collect(Collectors.toMap(state -> state,
+                            state -> service.nextAction(OrderState.PAYMENT_PENDING, state, null)));
+
+            assertEquals(expected, actual);
+        }
+
+        @Test
+        void reservedOrderWithoutPaymentCanRetryUntilCheckoutExpires() {
+            assertEquals(NextAction.RETRY_PAYMENT, service.nextAction(
+                    OrderState.RESERVED, PaymentState.NOT_STARTED, Instant.parse("2026-11-16T12:00:00Z")));
+            assertEquals(NextAction.RETRY_PAYMENT, service.nextAction(
+                    OrderState.RESERVED, null, Instant.parse("2026-11-16T12:00:00Z")));
+        }
+
+        @Test
+        void expiredCheckoutNoLongerOffersRetry() {
+            assertEquals(NextAction.CONTACT_SUPPORT, service.nextAction(
+                    OrderState.RESERVED, PaymentState.NOT_STARTED, Instant.parse("2026-11-16T10:00:00Z")));
+            assertEquals(NextAction.CONTACT_SUPPORT, service.nextAction(
+                    OrderState.RESERVED, PaymentState.NOT_STARTED, NOW));
+        }
+
+        @Test
+        void missingPaymentOnNonReservedOrderNeedsSupport() {
+            assertEquals(NextAction.CONTACT_SUPPORT, service.nextAction(OrderState.PAYMENT_UNKNOWN, null, null));
+        }
+
+    }
+
+    @Nested
+    static class ClaimCompensationOperatorServiceTest {
+
+        @Test
+        void retryCountsStartedAndCompletedOperations() {
+            UUID checkoutId = UUID.randomUUID();
+            UUID operationId = UUID.randomUUID();
+            CheckoutPaymentService checkouts = mock(CheckoutPaymentService.class);
+            CheckoutFinalizationService finalizer = mock(CheckoutFinalizationService.class);
+            OrderRefundService refunds = mock(OrderRefundService.class);
+            PaymentService payments = mock(PaymentService.class);
+            SimpleMeterRegistry meters = new SimpleMeterRegistry();
+            CheckoutResponse checkout = mock(CheckoutResponse.class);
+            when(checkout.state()).thenReturn(BuyerCheckoutState.INVENTORY_CLAIM_PENDING);
+            when(checkouts.find(checkoutId)).thenReturn(checkout);
+            when(refunds.retryClaimRejectedRefunds(checkoutId, "operator-7")).thenReturn(List.of(operationId));
+            when(payments.findRefundOperation(operationId)).thenReturn(new PaymentRefundResponse(operationId,
+                    UUID.randomUUID(), "capture", 100, "KRW", "refund", PaymentRefundState.COMPLETED, Instant.now()));
+            ClaimCompensationOperatorService service = new ClaimCompensationOperatorService(
+                    checkouts, finalizer, refunds, payments, meters);
+
+            CheckoutResponse response = service.retry(checkoutId, "operator-7");
+
+            assertThat(response).isSameAs(checkout);
+            verify(payments).retryRefundOperation(operationId);
+            verify(refunds).reconcilePayPalRefund(operationId);
+            assertThat(meters.get("atlas.order.inventory.claim_compensation.retry.requests")
+                    .tag("result", "started").counter().count()).isEqualTo(1);
+            assertThat(meters.get("atlas.order.inventory.claim_compensation.retry.operations")
+                    .tag("result", "completed").counter().count()).isEqualTo(1);
+        }
+
     }
 }

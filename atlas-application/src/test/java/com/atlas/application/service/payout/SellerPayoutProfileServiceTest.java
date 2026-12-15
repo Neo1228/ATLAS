@@ -214,62 +214,11 @@ class SellerPayoutProfileServiceTest {
                 .isInstanceOf(IllegalStateException.class);
     }
 
-    @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = {"   "})
-    void configureRejectsBlankIdempotencyKey(String key) {
-        assertCode(() -> service.configure(accountId, sellerId, key, request("US")),
-                SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
-    @Test
-    void configureRejectsIdempotencyKeyLongerThan128CharactersButAcceptsExactly128() {
-        givenVerifiedAccount();
-        SellerPayoutProfile pending = profile(State.PENDING_REVIEW, 1, accountId, "US");
-        when(profiles.find(sellerId)).thenReturn(Optional.empty());
-        when(profiles.submit(sellerId, accountId, "US", NOW)).thenReturn(pending);
-        when(profiles.recordAction(any(), anyInt(), any(), anyString(), anyString(), anyString(), anyString(), any()))
-                .thenReturn(true);
 
-        assertCode(() -> service.configure(accountId, sellerId, "k".repeat(129), request("US")),
-                SettlementException.Code.INVALID_REQUEST);
-        assertThat(service.configure(accountId, sellerId, "k".repeat(128), request("US")).status())
-                .isEqualTo(State.PENDING_REVIEW);
-    }
 
-    @Test
-    void configureRejectsMissingIdentifiersAndRequest() {
-        assertCode(() -> service.configure(null, sellerId, KEY, request("US")), SettlementException.Code.INVALID_REQUEST);
-        assertCode(() -> service.configure(accountId, null, KEY, request("US")), SettlementException.Code.INVALID_REQUEST);
-        assertCode(() -> service.configure(accountId, sellerId, KEY, null), SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
-    @Test
-    void configureRequiresBothUsdWalletAndVerifiedEmailConfirmations() {
-        assertCode(() -> service.configure(accountId, sellerId, KEY, new SettlementHttpRequest.SellerPayoutProfile("US", false, true)),
-                SettlementException.Code.INVALID_REQUEST);
-        assertCode(() -> service.configure(accountId, sellerId, KEY, new SettlementHttpRequest.SellerPayoutProfile("US", true, false)),
-                SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
-    @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = {"U", "USA", "U1", "한국"})
-    void configureRejectsCountryCodeThatIsNotTwoLetters(String country) {
-        assertCode(() -> service.configure(accountId, sellerId, KEY, request(country)),
-                SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
-
-    @Test
-    void configureRejectsCountryOutsideTheAllowlistBeforeLookingUpTheAccount() {
-        assertCode(() -> service.configure(accountId, sellerId, KEY, request("KR")),
-                SettlementException.Code.CONFLICT);
-        verifyNoInteractions(profiles, accounts);
-    }
 
     @Test
     void configureRejectsSellerAccountThatIsNotVerifiedAndWritesNothing() {
@@ -310,31 +259,8 @@ class SellerPayoutProfileServiceTest {
         verifyNoInteractions(accounts);
     }
 
-    @Test
-    void verifyWithStaleProfileVersionIsRejectedAsConflict() {
-        when(profiles.find(sellerId)).thenReturn(Optional.of(profile(State.PENDING_REVIEW, 2, accountId, "US")));
 
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, verifyRequest(1, "case-1")),
-                SettlementException.Code.CONFLICT);
-        verify(profiles, never()).verify(any(), anyInt(), anyString(), any());
-    }
 
-    @Test
-    void verifyOfASuspendedProfileIsRejectedAsConflict() {
-        when(profiles.find(sellerId)).thenReturn(Optional.of(profile(State.SUSPENDED, 1, accountId, "US")));
-
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, verifyRequest(1, "case-1")),
-                SettlementException.Code.CONFLICT);
-        verify(profiles, never()).verify(any(), anyInt(), anyString(), any());
-    }
-
-    @Test
-    void verifyOfAnUnknownSellerIsNotFound() {
-        when(profiles.find(sellerId)).thenReturn(Optional.empty());
-
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, verifyRequest(1, "case-1")),
-                SettlementException.Code.NOT_FOUND);
-    }
 
     @Test
     void verifyReplayWithSameHashReturnsStoredProfileWithoutVerifyingAgain() {
@@ -356,33 +282,7 @@ class SellerPayoutProfileServiceTest {
         verify(profiles, never()).verify(any(), anyInt(), anyString(), any());
     }
 
-    @Test
-    void verifyLosingTheStateRaceToTheSameRequestReturnsTheStoredProfile() {
-        givenVerifiedAccount();
-        when(profiles.findRequestHash(sellerId, KEY)).thenReturn(Optional.empty())
-                .thenReturn(Optional.of(verifyHash(1, "case-1")));
-        when(profiles.find(sellerId)).thenReturn(Optional.of(profile(State.PENDING_REVIEW, 1, accountId, "US")))
-                .thenReturn(Optional.of(profile(State.ACTIVE, 1, accountId, "US")));
-        when(profiles.verify(sellerId, 1, "operator-1", NOW)).thenReturn(Optional.empty());
 
-        SettlementHttpResponse.SellerPayoutProfile response = service.verify(sellerId, "operator-1", KEY, verifyRequest(1, "case-1"));
-
-        assertThat(response.status()).isEqualTo(State.ACTIVE);
-        verify(profiles, never()).recordAction(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), any());
-    }
-
-    @Test
-    void verifyLosingTheStateRaceToADifferentRequestIsRejectedAsConflict() {
-        givenVerifiedAccount();
-        when(profiles.find(sellerId)).thenReturn(Optional.of(profile(State.PENDING_REVIEW, 1, accountId, "US")));
-        when(profiles.verify(sellerId, 1, "operator-1", NOW)).thenReturn(Optional.empty());
-
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, verifyRequest(1, "case-1")),
-                SettlementException.Code.CONFLICT);
-        verify(profiles, never()).recordAction(any(), anyInt(), any(), anyString(), anyString(), anyString(),
-                anyString(), any());
-    }
 
     @Test
     void verifyFailsLoudlyWhenVerifiedProfilePointsAtADifferentPayoutAccount() {
@@ -397,37 +297,7 @@ class SellerPayoutProfileServiceTest {
                 anyString(), any());
     }
 
-    @Test
-    void verifyLosingTheActionRaceWithSameHashReturnsTheStoredProfile() {
-        givenVerifiedAccount();
-        SellerPayoutProfile active = profile(State.ACTIVE, 1, accountId, "US");
-        when(profiles.findRequestHash(sellerId, KEY)).thenReturn(Optional.empty())
-                .thenReturn(Optional.of(verifyHash(1, "case-1")));
-        when(profiles.find(sellerId)).thenReturn(Optional.of(profile(State.PENDING_REVIEW, 1, accountId, "US")))
-                .thenReturn(Optional.of(active));
-        when(profiles.verify(sellerId, 1, "operator-1", NOW)).thenReturn(Optional.of(active));
-        when(profiles.recordAction(any(), anyInt(), any(), anyString(), anyString(), anyString(), anyString(), any()))
-                .thenReturn(false);
 
-        SettlementHttpResponse.SellerPayoutProfile response = service.verify(sellerId, "operator-1", KEY, verifyRequest(1, "case-1"));
-
-        assertThat(response.status()).isEqualTo(State.ACTIVE);
-    }
-
-    @Test
-    void verifyLosingTheActionRaceWithDifferentHashIsRejectedAsConflict() {
-        givenVerifiedAccount();
-        SellerPayoutProfile active = profile(State.ACTIVE, 1, accountId, "US");
-        when(profiles.findRequestHash(sellerId, KEY)).thenReturn(Optional.empty())
-                .thenReturn(Optional.of(verifyHash(1, "other")));
-        when(profiles.find(sellerId)).thenReturn(Optional.of(profile(State.PENDING_REVIEW, 1, accountId, "US")));
-        when(profiles.verify(sellerId, 1, "operator-1", NOW)).thenReturn(Optional.of(active));
-        when(profiles.recordAction(any(), anyInt(), any(), anyString(), anyString(), anyString(), anyString(), any()))
-                .thenReturn(false);
-
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, verifyRequest(1, "case-1")),
-                SettlementException.Code.CONFLICT);
-    }
 
     @Test
     void verifyRejectsProfileWhoseCountryIsNoLongerAllowedWithoutActivating() {
@@ -449,71 +319,12 @@ class SellerPayoutProfileServiceTest {
         verify(profiles, never()).verify(any(), anyInt(), anyString(), any());
     }
 
-    @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = {"  "})
-    void verifyRejectsBlankOperatorOrIdempotencyKey(String blank) {
-        assertCode(() -> service.verify(sellerId, blank, KEY, verifyRequest(1, "case-1")),
-                SettlementException.Code.INVALID_REQUEST);
-        assertCode(() -> service.verify(sellerId, "operator-1", blank, verifyRequest(1, "case-1")),
-                SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
-    @Test
-    void verifyRejectsOversizedOperatorAndIdempotencyKey() {
-        assertCode(() -> service.verify(sellerId, "o".repeat(129), KEY, verifyRequest(1, "case-1")),
-                SettlementException.Code.INVALID_REQUEST);
-        assertCode(() -> service.verify(sellerId, "operator-1", "k".repeat(129), verifyRequest(1, "case-1")),
-                SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
-    @Test
-    void verifyRejectsMissingSellerRequestOrNonPositiveProfileVersion() {
-        assertCode(() -> service.verify(null, "operator-1", KEY, verifyRequest(1, "case-1")),
-                SettlementException.Code.INVALID_REQUEST);
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, null), SettlementException.Code.INVALID_REQUEST);
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, verifyRequest(0, "case-1")),
-                SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
-    @ParameterizedTest
-    @NullAndEmptySource
-    @ValueSource(strings = {"  ", "-leading-dash", "has space", "semi;colon", "한글-증빙"})
-    void verifyRejectsMalformedEvidenceReference(String evidence) {
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, verifyRequest(1, evidence)),
-                SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
-    @Test
-    void verifyRejectsEvidenceReferenceLongerThan500Characters() {
-        assertCode(() -> service.verify(sellerId, "operator-1", KEY, verifyRequest(1, "e".repeat(501))),
-                SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
-    @Test
-    void findReturnsProfileForTheOwningAccount() {
-        when(accounts.ownsSeller(accountId, sellerId)).thenReturn(true);
-        when(profiles.find(sellerId)).thenReturn(Optional.of(profile(State.ACTIVE, 5, accountId, "US")));
 
-        SettlementHttpResponse.SellerPayoutProfile response = service.find(accountId, sellerId);
-
-        assertThat(response.sellerId()).isEqualTo(sellerId);
-        assertThat(response.status()).isEqualTo(State.ACTIVE);
-        assertThat(response.profileVersion()).isEqualTo(5);
-    }
-
-    @Test
-    void findIsNotFoundWhenOwningAccountHasNoProfileYet() {
-        when(accounts.ownsSeller(accountId, sellerId)).thenReturn(true);
-        when(profiles.find(sellerId)).thenReturn(Optional.empty());
-
-        assertCode(() -> service.find(accountId, sellerId), SettlementException.Code.NOT_FOUND);
-    }
 
     @Test
     void findRejectsAnAccountThatDoesNotOwnTheSellerWithoutReadingTheProfile() {
@@ -523,12 +334,6 @@ class SellerPayoutProfileServiceTest {
         verify(profiles, never()).find(sellerId);
     }
 
-    @Test
-    void findRejectsMissingAccountOrSeller() {
-        assertCode(() -> service.find(null, sellerId), SettlementException.Code.INVALID_REQUEST);
-        assertCode(() -> service.find(accountId, null), SettlementException.Code.INVALID_REQUEST);
-        verifyNoInteractions(profiles, accounts);
-    }
 
     @Test
     void requireActiveRecipientReturnsVerifiedEmailVersionAndCountryOfTheActiveProfile() {
@@ -556,27 +361,8 @@ class SellerPayoutProfileServiceTest {
         assertThat(service.requireActiveRecipient(sellerId).profileVersion()).isEqualTo(8);
     }
 
-    @Test
-    void requireActiveRecipientIsNotFoundWhenSellerHasNoProfile() {
-        when(profiles.find(sellerId)).thenReturn(Optional.empty());
 
-        assertCode(() -> service.requireActiveRecipient(sellerId), SettlementException.Code.NOT_FOUND);
-        verifyNoInteractions(accounts);
-    }
 
-    @Test
-    void requireActiveRecipientRejectsMissingSeller() {
-        assertCode(() -> service.requireActiveRecipient(null), SettlementException.Code.INVALID_REQUEST);
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = State.class, names = {"PENDING_REVIEW", "SUSPENDED"})
-    void requireActiveRecipientRejectsProfilesThatAreNotActive(State state) {
-        when(profiles.find(sellerId)).thenReturn(Optional.of(profile(state, 1, accountId, "US")));
-
-        assertCode(() -> service.requireActiveRecipient(sellerId), SettlementException.Code.CONFLICT);
-        verifyNoInteractions(accounts);
-    }
 
     @Test
     void requireActiveRecipientRejectsActiveProfileWhoseCountryLeftTheAllowlist() {

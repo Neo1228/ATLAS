@@ -22,6 +22,17 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.atlas.payment.model.PaymentRefundState;
+import com.atlas.payment.persistence.entity.PaymentRefundOperation;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 
 /**
  * 실제 Sandbox가 보낸 {@code PAYMENT.AUTHORIZATION.VOIDED} 본문(EXP-094, ID 치환)을 처리해도 결제 시도·복구·환불
@@ -73,4 +84,5 @@ class PaymentWebhookProcessorAuthorizationEventTest {
             throw new IllegalStateException("recorded PayPal Sandbox responses are missing", exception);
         }
     }
+
 }

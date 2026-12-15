@@ -22,6 +22,9 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.junit.jupiter.api.Nested;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class PayPalReconciliationWorkerTest {
     private static final Instant NOW = Instant.parse("2026-11-30T12:00:00Z");
@@ -78,5 +81,41 @@ class PayPalReconciliationWorkerTest {
     private PayPalReconciliationWorker worker(PayPalTransactionReconciliationService transactions) {
         return new PayPalReconciliationWorker(checkpoints, transactions, paypal, pullPayments, orderRefunds,
                 transactionManager, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @Nested
+    static class PayPalReconciliationWorkerEnabledTest {
+
+        private final ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withBean(PayPalReconciliationCheckpointRepository.class,
+                        () -> mock(PayPalReconciliationCheckpointRepository.class))
+                .withBean(PayPalTransactionReconciliationService.class,
+                        () -> mock(PayPalTransactionReconciliationService.class))
+                .withBean(PayPalReconciliationProvider.class, () -> mock(PayPalReconciliationProvider.class))
+                .withBean(PayPalPullReconciliationService.class, () -> mock(PayPalPullReconciliationService.class))
+                .withBean(OrderRefundService.class, () -> mock(OrderRefundService.class))
+                .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
+                .withBean(Clock.class, Clock::systemUTC)
+                .withUserConfiguration(PayPalReconciliationWorker.class);
+
+        @Test
+        void runsByDefaultWhenTheProviderIsPayPal() {
+            runner.withPropertyValues("atlas.payment.provider=paypal")
+                    .run(context -> assertThat(context).hasSingleBean(PayPalReconciliationWorker.class));
+        }
+
+        @Test
+        void canBeSwitchedOffWithoutChangingTheProvider() {
+            runner.withPropertyValues("atlas.payment.provider=paypal",
+                            "atlas.payment.paypal.reconciliation.worker.enabled=false")
+                    .run(context -> assertThat(context).doesNotHaveBean(PayPalReconciliationWorker.class));
+        }
+
+        @Test
+        void staysOffWhenTheProviderIsNotPayPal() {
+            runner.withPropertyValues("atlas.payment.provider=disabled")
+                    .run(context -> assertThat(context).doesNotHaveBean(PayPalReconciliationWorker.class));
+        }
+
     }
 }

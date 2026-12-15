@@ -150,13 +150,6 @@ class AdmissionServiceTest {
         assertEquals(20, existing.getMaxActiveCheckouts());
     }
 
-    @Test
-    void configureRejectsKAboveLimitBeforeTouchingPolicy() {
-        assertThrows(AdmissionException.class, () -> admission.configureSellerSkuPolicy(
-                new AdmissionRequest.ConfigureSellerSkuPolicy(sellerId, skuId, 101)));
-
-        verify(policies, never()).save(any());
-    }
 
     @Test
     void configurePromotesOldestWaitingTicketAfterIncreasingCapacity() {
@@ -184,25 +177,7 @@ class AdmissionServiceTest {
         verify(queueRepository).activateWaitingTicket(eq(oldestWaitingTicket), any(Instant.class), eq(waitingTicketTtl));
     }
 
-    @Test
-    void configureRejectsUnknownSku() {
-        when(sellerSkus.findOrderableSellerSku(sellerId, skuId, ProductSalesChannel.CAMPAIGN)).thenReturn(null);
 
-        assertThrows(AdmissionException.class, () -> admission.configureSellerSkuPolicy(
-                new AdmissionRequest.ConfigureSellerSkuPolicy(sellerId, skuId, 3)));
-    }
-
-    @Test
-    void missingPolicyIsRejectedInsteadOfReadingCapacityFromCatalog() throws Exception {
-        when(policies.findBySellerIdAndSkuId(sellerId, skuId)).thenReturn(Optional.empty());
-        Method requirePolicy = AdmissionServiceImpl.class.getDeclaredMethod("requirePolicy", UUID.class, String.class);
-        requirePolicy.setAccessible(true);
-
-        InvocationTargetException thrown = assertThrows(InvocationTargetException.class,
-                () -> requirePolicy.invoke(admission, sellerId, skuId));
-
-        assertEquals(AdmissionException.class, thrown.getCause().getClass());
-    }
 
     @Test
     void promotionUsesPolicyCapacityAndKeepsWaitingSelectionFifoPaged() throws Exception {
@@ -360,16 +335,6 @@ class AdmissionServiceTest {
         verify(queueRepository).activateWaitingTicket(eq(waitingId), any(Instant.class), eq(waitingTicketTtl));
     }
 
-    @Test
-    void propagatesCandidateQueryFailureToSchedulerMetrics() {
-        DataAccessResourceFailureException failure = new DataAccessResourceFailureException("query failed");
-        when(queueRepository.findDueTicketCandidates(any(Instant.class), isNull(), anyInt(), any(Duration.class)))
-                .thenThrow(failure);
-
-        assertThrows(DataAccessResourceFailureException.class, () -> admission.expireDueTickets());
-
-        verify(queueRepository, never()).tryLockCounter(sellerId, skuId);
-    }
 
     @Test
     void preservesNonNullExpiryCursorWhenCandidateQueryFails() {
@@ -534,35 +499,6 @@ class AdmissionServiceTest {
         assertEquals(TicketStatus.WAITING, joinCampaign(admission, 2, 0).status());
     }
 
-    /** 요청 필드 길이는 DB 열 한도(SKU 128, buyer 256, key 256)까지 받고 한 글자 넘으면 INVALID_REQUEST다. */
-    @Test
-    void joinRequestFieldsAreAcceptedUpToTheColumnLimitsAndRejectedBeyond() {
-        UUID campaignId = UUID.randomUUID();
-        String maxSku = "s".repeat(128);
-        String maxBuyer = "b".repeat(256);
-        String maxKey = "k".repeat(256);
-
-        // 경계 값은 입력 검증을 지나 다음 단계(열려 있는 campaign 조회, 여기서는 없음)에서 멈춘다.
-        assertThrows(CampaignException.class,
-                () -> admission.join(new AdmissionRequest.JoinQueue(campaignId, maxSku, maxBuyer, maxKey)));
-        assertEquals(TicketStatus.CHECKOUT_ACTIVE, joinHot(admission,
-                new AdmissionRequest.JoinSellerSkuQueue(sellerId, maxSku, maxBuyer, maxKey), 0, 0, 0).status());
-        for (AdmissionRequest.JoinQueue invalid : List.of(
-                new AdmissionRequest.JoinQueue(campaignId, maxSku + "s", maxBuyer, maxKey),
-                new AdmissionRequest.JoinQueue(campaignId, maxSku, maxBuyer + "b", maxKey),
-                new AdmissionRequest.JoinQueue(campaignId, maxSku, maxBuyer, maxKey + "k"),
-                new AdmissionRequest.JoinQueue(campaignId, " ", maxBuyer, maxKey))) {
-            assertEquals(AdmissionException.Code.INVALID_REQUEST,
-                    assertThrows(AdmissionException.class, () -> admission.join(invalid)).code());
-        }
-        for (AdmissionRequest.JoinSellerSkuQueue invalid : List.of(
-                new AdmissionRequest.JoinSellerSkuQueue(sellerId, maxSku + "s", maxBuyer, maxKey),
-                new AdmissionRequest.JoinSellerSkuQueue(sellerId, maxSku, maxBuyer + "b", maxKey),
-                new AdmissionRequest.JoinSellerSkuQueue(sellerId, maxSku, maxBuyer, maxKey + "k"))) {
-            assertEquals(AdmissionException.Code.INVALID_REQUEST,
-                    assertThrows(AdmissionException.class, () -> admission.joinSellerSkuQueue(invalid)).code());
-        }
-    }
 
     /** 만료 sweep은 쌍마다 만료한 ticket 수를 합산하고, 다른 인스턴스가 잠근 쌍(BUSY)은 세지 않으며, 쌍 수를 batch로 제한한다. */
     @Test

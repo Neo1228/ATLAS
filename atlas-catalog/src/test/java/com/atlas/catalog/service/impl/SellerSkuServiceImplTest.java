@@ -17,6 +17,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import com.atlas.catalog.exception.CatalogException.Code;
+import com.atlas.catalog.exception.CatalogException;
+import com.atlas.catalog.persistence.entity.ProductCategory;
+import com.atlas.catalog.persistence.entity.Seller;
+import com.atlas.catalog.repository.ProductCategoryRepository;
+import com.atlas.catalog.repository.SellerRepository;
+import java.util.Optional;
+import org.junit.jupiter.api.Nested;
+import org.mockito.ArgumentCaptor;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 
 class SellerSkuServiceImplTest {
     private final SellerSkuRepository sellerSkus = mock(SellerSkuRepository.class);
@@ -120,5 +131,81 @@ class SellerSkuServiceImplTest {
         assertEquals(1200, campaignPrice.effectivePriceWon());
         assertEquals(1500, atStart.priceWon());
         assertEquals(1200, atStart.salePriceWon());
+    }
+
+    @Nested
+    static class SellerServiceImplTest {
+
+        private final SellerRepository sellers = mock(SellerRepository.class);
+        private final ProductCategoryRepository categories = mock(ProductCategoryRepository.class);
+        private final SellerServiceImpl service = new SellerServiceImpl(sellers, categories);
+
+        @Test
+        void createsUncategorizedCategoryWithNewSeller() {
+            UUID sellerId = UUID.randomUUID();
+            Seller seller = mock(Seller.class);
+            when(sellers.saveAndFlush(any(Seller.class))).thenReturn(seller);
+            when(seller.getSellerId()).thenReturn(sellerId);
+
+            service.createSeller();
+
+            ArgumentCaptor<ProductCategory> categoryCaptor = ArgumentCaptor.forClass(ProductCategory.class);
+            verify(categories).save(categoryCaptor.capture());
+            assertEquals(sellerId, categoryCaptor.getValue().getSellerId());
+            assertEquals(ProductCategory.UNCATEGORIZED_CODE, categoryCaptor.getValue().getCode());
+            assertEquals(ProductCategory.UNCATEGORIZED_NAME, categoryCaptor.getValue().getName());
+        }
+
+    }
+
+    @Nested
+    static class SellerSkuOrderabilityTest {
+
+        private final SellerSkuRepository skus = mock(SellerSkuRepository.class);
+        private final ProductRepository products = mock(ProductRepository.class);
+        private final Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+        private final SellerSkuServiceImpl service = new SellerSkuServiceImpl(skus, products, seller -> false, clock);
+        private final UUID sellerId = UUID.randomUUID();
+
+        @Test
+        void unknownSkuIsOmittedAndOrderableSkuIsReturnedWithOneBatchProductLookup() {
+            UUID productId = UUID.randomUUID();
+            SellerSku sku = new SellerSku(sellerId, productId, "SKU-1", 1200, Instant.EPOCH);
+            Product product = mock(Product.class);
+            when(product.getProductId()).thenReturn(productId);
+            when(product.getName()).thenReturn("Tea");
+            when(product.isOrderableOn(ProductSalesChannel.ONLINE_STORE)).thenReturn(true);
+            when(skus.findAllBySellerIdAndSkuIdIn(sellerId, List.of("SKU-1", "MISSING"))).thenReturn(List.of(sku));
+            when(products.findAllByProductIdIn(List.of(productId))).thenReturn(List.of(product));
+            when(products.findOrderableProductIds(List.of(productId), ProductSalesChannel.ONLINE_STORE.name()))
+                    .thenReturn(List.of(productId));
+
+            List<CatalogResponse.SellerSku> result = service.findOrderableSellerSkus(sellerId,
+                    List.of("SKU-1", "MISSING"), ProductSalesChannel.ONLINE_STORE);
+
+            assertEquals(List.of("SKU-1"), result.stream().map(CatalogResponse.SellerSku::skuId).toList());
+            verify(products).findAllByProductIdIn(List.of(productId));
+        }
+
+        @Test
+        void knownButUnavailableSkuThrowsTypedCatalogError() {
+            UUID productId = UUID.randomUUID();
+            SellerSku sku = mock(SellerSku.class);
+            Product product = mock(Product.class);
+            when(sku.getProductId()).thenReturn(productId);
+            when(product.getProductId()).thenReturn(productId);
+            when(product.isOrderableOn(ProductSalesChannel.CAMPAIGN)).thenReturn(false);
+            when(skus.findBySellerIdAndSkuId(sellerId, "SKU-1")).thenReturn(Optional.of(sku));
+            when(skus.findAllBySellerIdAndSkuIdIn(sellerId, List.of("SKU-1"))).thenReturn(List.of(sku));
+            when(products.findAllByProductIdIn(List.of(productId))).thenReturn(List.of(product));
+            when(products.findOrderableProductIds(List.of(productId), ProductSalesChannel.CAMPAIGN.name()))
+                    .thenReturn(List.of());
+
+            CatalogException error = assertThrows(CatalogException.class,
+                    () -> service.findOrderableSellerSku(sellerId, "SKU-1", ProductSalesChannel.CAMPAIGN));
+
+            assertEquals(Code.PRODUCT_NOT_ORDERABLE, error.code());
+        }
+
     }
 }

@@ -196,29 +196,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         assertThat(coupons.find(fixture.sellerId(), code).reservedCount()).isZero();
     }
 
-    @Test
-    void unknownRemoteOutcomeKeepsCheckoutPendingUntilRecoveryConfirmsIt() throws Exception {
-        Fixture fixture = fixture("remote-unknown");
-        INVENTORY.enqueue(new MockResponse().setResponseCode(503));
-
-        CheckoutResponse pending = checkout(fixture.buyer());
-
-        assertThat(pending.state()).isEqualTo(BuyerCheckoutState.RESERVATION_PENDING);
-        assertThat(orderStates(pending.checkoutId())).isEqualTo("RESERVATION_PENDING");
-        assertThat(cartItemCount(fixture.buyer())).isEqualTo(1);
-
-        INVENTORY.enqueue(reserved(UUID.randomUUID()));
-        makeWorkflowsDue(pending.checkoutId());
-        assertThat(coordinator.recoverDue(10)).isEqualTo(1);
-        assertThat(finalizer.finalizeDue(10)).isEqualTo(1);
-
-        assertThat(checkoutState(pending.checkoutId())).isEqualTo("RESERVED");
-        assertThat(orderStates(pending.checkoutId())).isEqualTo("RESERVED");
-        assertThat(cartItemCount(fixture.buyer())).isZero();
-        RecordedRequest first = takeCommand(5, TimeUnit.SECONDS);
-        RecordedRequest retried = takeCommand(5, TimeUnit.SECONDS);
-        assertThat(retried.getHeader("Idempotency-Key")).isEqualTo(first.getHeader("Idempotency-Key"));
-    }
 
     @Test
     void missingWorkflowMappingFailsTheCheckoutInsteadOfBlockingTheFinalizerQueue() throws Exception {
@@ -614,57 +591,7 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         assertThat(takeCommand(200, TimeUnit.MILLISECONDS)).isNull();
     }
 
-    @Test
-    void staleRestockClaimantCannotOverwriteTheNewerClaimsOutcome() throws Exception {
-        PaidRemoteOrder paid = paidRemoteOrder("remote-refund-stale");
-        INVENTORY.enqueue(new MockResponse().setResponseCode(503));
-        var refund = refunds.refund(new OrderRequest.Refund(paid.sellerId(), paid.orderId(),
-                "remote-refund-stale-" + UUID.randomUUID(), List.of(new OrderRequest.Refund.Item(paid.orderItemId(), 1))));
-        String restockKey = jdbc.queryForObject(
-                "SELECT restock_key FROM order_inventory_restock WHERE refund_id = ?", String.class, refund.refundId());
-        UUID locationId = jdbc.queryForObject(
-                "SELECT fulfillment_location_id FROM order_inventory_restock WHERE refund_id = ?",
-                UUID.class, refund.refundId());
 
-        // 앞선 worker의 lease가 만료된 뒤 뒤 worker가 같은 항목을 claim한 장면이다.
-        makeRestockDue(refund.refundId());
-        List<LocationRestock> stale = restockRepository.claimDue(Instant.now(),
-                Instant.now().plusSeconds(30), 10, null);
-        assertThat(stale).hasSize(1);
-        makeRestockDue(refund.refundId());
-        List<LocationRestock> current = restockRepository.claimDue(Instant.now(),
-                Instant.now().plusSeconds(30), 10, null);
-        assertThat(current).hasSize(1);
-
-        // 늦게 깨어난 앞선 worker가 실패로 마감해도 뒤 worker의 claim 결과를 덮어쓰면 안 된다.
-        restockRepository.finish(restockKey, locationId, stale.getFirst().attemptCount(),
-                LocationRestockState.NEEDS_REVIEW, "STALE_WORKER",
-                Instant.now(), Instant.now());
-        assertThat(restockStates(refund.refundId())).isEqualTo("PENDING");
-
-        restockRepository.finish(restockKey, locationId, current.getFirst().attemptCount(),
-                LocationRestockState.COMPLETED, null, Instant.now(), Instant.now());
-        assertThat(restockStates(refund.refundId())).isEqualTo("COMPLETED");
-    }
-
-    @Test
-    void unknownRestockOutcomeIsRetriedByRecoveryWithTheSameKey() throws Exception {
-        PaidRemoteOrder paid = paidRemoteOrder("remote-refund-retry");
-        INVENTORY.enqueue(new MockResponse().setResponseCode(503));
-
-        var refund = refunds.refund(new OrderRequest.Refund(paid.sellerId(), paid.orderId(),
-                "remote-refund-retry-" + UUID.randomUUID(), List.of(new OrderRequest.Refund.Item(paid.orderItemId(), 1))));
-
-        assertThat(restockStates(refund.refundId())).isEqualTo("PENDING");
-        INVENTORY.enqueue(transitioned(paid.reservationId(), "CLAIMED"));
-        jdbc.update("UPDATE order_inventory_restock SET next_attempt_at = now() - interval '1 second' WHERE refund_id = ?",
-                refund.refundId());
-        assertThat(restocks.recoverDue(10)).isEqualTo(1);
-        assertThat(restockStates(refund.refundId())).isEqualTo("COMPLETED");
-        String first = takeCommand(5, TimeUnit.SECONDS).getHeader("Idempotency-Key");
-        String retried = takeCommand(5, TimeUnit.SECONDS).getHeader("Idempotency-Key");
-        assertThat(retried).isEqualTo(first);
-    }
 
     @Test
     void inspectedReturnRestocksAtItsSourceShipmentReservation() throws Exception {

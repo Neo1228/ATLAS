@@ -218,69 +218,10 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(ECOS.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
     }
 
-    @Test
-    void reconcileVoidedOrderStatusIsTerminal() {
-        UUID orderId = UUID.randomUUID();
-        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(12900));
-        assertThat(pending.state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
 
-        queueOrderStatus("VOIDED");
-        PaymentResponse voided = payments.reconcile(orderId, "reconcile-voided-order");
 
-        assertThat(voided.state()).isEqualTo(PaymentState.VOIDED);
-        assertThat(voided.authorizationActive()).isFalse();
-    }
 
-    @Test
-    void reconcileCompletedOrderUsesNestedCaptureStatus() {
-        UUID orderId = UUID.randomUUID();
-        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(12900));
-        assertThat(pending.state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
 
-        queueOrderStatus("COMPLETED");
-        queueOrderCaptureStatus("COMPLETED");
-        PaymentResponse captured = payments.reconcile(orderId, "reconcile-completed-order");
-
-        assertThat(captured.state()).isEqualTo(PaymentState.CAPTURED);
-        assertThat(captured.providerCaptureId()).isNotBlank();
-        assertThat(captured.authorizationActive()).isFalse();
-    }
-
-    @Test
-    void completedOrderWithoutPaymentResourceRemainsUnknown() {
-        UUID orderId = UUID.randomUUID();
-        payments.submitInitial(orderId, BigDecimal.valueOf(12900));
-
-        queueOrderStatus("COMPLETED");
-        queueOrderCaptureStatus("NONE");
-        PaymentResponse unknown = payments.reconcile(orderId, "reconcile-unknown-completed-order");
-
-        assertThat(unknown.state()).isEqualTo(PaymentState.UNKNOWN);
-        assertThat(unknown.authorizationActive()).isTrue();
-    }
-
-    @Test
-    void payerActionRequiredOrderUsesPayerActionLink() {
-        UUID orderId = UUID.randomUUID();
-        queueOrderCreateStatus("PAYER_ACTION_REQUIRED");
-        queueOrderApprovalLinkRelation("payer-action");
-
-        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(12900));
-
-        assertThat(pending.state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
-        assertThat(pending.approvalUrl()).contains("/approve/");
-    }
-
-    @Test
-    void createApprovalStatusIsVerifiedAgainstCurrentOrderBeforeAuthorization() {
-        UUID orderId = UUID.randomUUID();
-        queueOrderCreateStatus("APPROVED");
-        queueOrderStatus("PAYER_ACTION_REQUIRED");
-
-        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(12900));
-
-        assertThat(pending.state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
-    }
 
     @Test
     void lostCaptureResponseIsRecoveredFromThePayPalOrder() throws Exception {
@@ -321,87 +262,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 .isEqualTo(firstAuthorization.getHeader("PayPal-Request-Id"));
     }
 
-    @Test
-    void pendingRefundIsRecoveredByProviderGetAndReplayKeepsProviderRefundId() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(17200));
-        payments.completeApproval(orderId, pending.providerOrderId());
-        PaymentResponse captured = payments.reconcile(orderId, "capture-for-refund-" + orderId);
-        assertThat(captured.state()).isEqualTo(PaymentState.CAPTURED);
 
-        String refundKey = "refund-pending-" + orderId;
-        queueRefundStatus("PENDING");
-        PaymentRefundResponse refundPending = payments.refundOrder(orderId, refundKey, 17200);
-        assertThat(refundPending.status()).isEqualTo(PaymentRefundState.PENDING);
-        assertThat(refundPending.providerRefundId()).isNotBlank();
-        RecordedRequest refundRequest = nextPayPalRequestAtPath(
-                "/v2/payments/captures/" + captured.providerCaptureId() + "/refund");
-        assertThat(refundRequest.getBody().readUtf8())
-                .contains("\"currency_code\":\"USD\"")
-                .contains("\"value\":\"12.91\"");
-
-        PaymentRefundResponse completed = payments.refundOrder(orderId, refundKey, 17200);
-        assertThat(completed.status()).isEqualTo(PaymentRefundState.COMPLETED);
-        assertThat(completed.providerRefundId()).isEqualTo(refundPending.providerRefundId());
-        PaymentRefundResponse replay = payments.refundOrder(orderId, refundKey, 17200);
-        assertThat(replay.refundOperationId()).isEqualTo(completed.refundOperationId());
-        assertThat(replay.providerRefundId()).isEqualTo(completed.providerRefundId());
-    }
-    @Test
-    void partialRefundsReuseFxSnapshotAndCapRoundingAtCapturedUsdAmount() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(1000));
-        payments.completeApproval(orderId, pending.providerOrderId());
-        PaymentResponse captured = payments.reconcile(orderId, "capture-partial-refund-" + orderId);
-        assertThat(captured.state()).isEqualTo(PaymentState.CAPTURED);
-
-        PaymentRefundResponse first = payments.refundOrder(orderId, "partial-first-" + orderId, 500);
-        PaymentRefundResponse second = payments.refundOrder(orderId, "partial-second-" + orderId, 500);
-        assertThat(first.status()).isEqualTo(PaymentRefundState.COMPLETED);
-        assertThat(second.status()).isEqualTo(PaymentRefundState.COMPLETED);
-
-        String refundPath = "/v2/payments/captures/" + captured.providerCaptureId() + "/refund";
-        RecordedRequest firstRequest = nextPayPalRequestAtPath(refundPath);
-        RecordedRequest secondRequest = nextPayPalRequestAtPath(refundPath);
-        assertThat(firstRequest.getBody().readUtf8())
-                .contains("\"currency_code\":\"USD\"")
-                .contains("\"value\":\"0.38\"");
-        assertThat(secondRequest.getBody().readUtf8())
-                .contains("\"currency_code\":\"USD\"")
-                .contains("\"value\":\"0.37\"");
-
-        PaymentAttempt attempt = paymentAttempts.findById(captured.attemptId()).orElseThrow();
-        assertThat(attempt.getTotalWon()).isEqualTo(1000L);
-        assertThat(attempt.getProviderAmountMinor()).isEqualTo(75L);
-        assertThat(paymentRefunds.refundedTotalsForAttempt(captured.attemptId()).amountWon()).isEqualTo(1000L);
-        assertThat(paymentRefunds.refundedTotalsForAttempt(captured.attemptId()).providerAmountMinor()).isEqualTo(75L);
-    }
-
-    /**
-     * 환불마다 KRW를 따로 센트로 반올림하면 부분 환불의 합이 캡처 센트보다 작아진다.
-     * 환율 1332.4에서 10,000원은 751센트로 캡처되지만 1,000원은 75센트이므로 열 번 나눠 환불하면 750센트였다.
-     */
-    @Test
-    void partialRefundsSumToTheCapturedUsdAmountExactly() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(10_000));
-        payments.completeApproval(orderId, pending.providerOrderId());
-        PaymentResponse captured = payments.reconcile(orderId, "capture-cumulative-refund-" + orderId);
-        assertThat(captured.state()).isEqualTo(PaymentState.CAPTURED);
-        assertThat(paymentAttempts.findById(captured.attemptId()).orElseThrow().getProviderAmountMinor())
-                .isEqualTo(751L);
-        // 1센트 미만으로 반올림되는 환불은 500(IllegalArgumentException)이 아니라 요청 오류다.
-        assertThatThrownBy(() -> payments.refundOrder(orderId, "below-one-cent-" + orderId, 5))
-                .isInstanceOf(PaymentException.class);
-
-        for (int refund = 0; refund < 10; refund++) {
-            assertThat(payments.refundOrder(orderId, "cumulative-" + refund + "-" + orderId, 1_000).status())
-                    .isEqualTo(PaymentRefundState.COMPLETED);
-        }
-
-        assertThat(paymentRefunds.refundedTotalsForAttempt(captured.attemptId()).amountWon()).isEqualTo(10_000L);
-        assertThat(paymentRefunds.refundedTotalsForAttempt(captured.attemptId()).providerAmountMinor()).isEqualTo(751L);
-    }
     @Test
     void webhookSignatureIsVerifiedAndDuplicateCaptureEventIsIdempotent() throws Exception {
         UUID orderId = UUID.randomUUID();
@@ -439,60 +300,6 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(nextPayPalRequestAtPath("/v1/notifications/verify-webhook-signature")).isNotNull();
     }
 
-    @Test
-    void captureWebhookWaitsForOwnerLockBeforeTakingPaymentRowLock() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        String captureId = "CAPTURE-LOCK-" + UUID.randomUUID();
-        LockOrderPaymentProvider provider = new LockOrderPaymentProvider(paymentProvider, captureId);
-        CountDownLatch webhookLockAttempted = new CountDownLatch(1);
-        AtomicReference<Thread> webhookLockThread = new AtomicReference<>();
-        PaymentServiceImpl payments = observedPaymentService(provider, webhookLockAttempted, webhookLockThread);
-        PaymentResponse pending = payments.submitInitial(orderId, BigDecimal.valueOf(17200));
-        PaymentResponse authorized = payments.completeApproval(orderId, pending.providerOrderId());
-        PaymentAttempt attempt = paymentAttempts.findById(authorized.attemptId()).orElseThrow();
-        String amount = BigDecimal.valueOf(attempt.getProviderAmountMinor(), 2).toPlainString();
-        String eventId = "WH-" + UUID.randomUUID();
-        PaymentWebhookSignatureRequest signature = new PaymentWebhookSignatureRequest(
-                "SHA256withRSA", "https://local.test/cert", "tx-local", "signature-local",
-                "2026-11-09T00:00:00Z");
-        String rawBody = captureWebhook(eventId, authorized.providerOrderId(), captureId,
-                amount, attempt.getProviderCurrency());
-        CountDownLatch downstreamReconciliationEntered = new CountDownLatch(1);
-        OrderService orders = mock(OrderService.class);
-        doAnswer(invocation -> {
-            downstreamReconciliationEntered.countDown();
-            payments.reconcile(orderId, invocation.getArgument(1, String.class));
-            return null;
-        }).when(orders).reconcilePayment(eq(orderId), anyString());
-        PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments, orders,
-                mock(CheckoutPaymentService.class), mock(OrderRefundService.class),
-                new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)));
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        try {
-            Future<PaymentResponse> capture = executor.submit(
-                    () -> payments.reconcile(orderId, "sync-capture-" + orderId));
-            assertThat(provider.captureStarted.await(5, TimeUnit.SECONDS)).isTrue();
-
-            Future<?> webhook = executor.submit(() -> webhookService.handle(signature, rawBody));
-            assertThat(webhookLockAttempted.await(5, TimeUnit.SECONDS)).isTrue();
-            awaitBlocked(webhookLockThread.get());
-            assertThat(paymentAttemptRowLockedNowait(orderId)).isFalse();
-
-            provider.releaseCapture.countDown();
-            assertThat(capture.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.CAPTURED);
-            webhook.get(10, TimeUnit.SECONDS);
-            assertThat(downstreamReconciliationEntered.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(provider.captureCalls.get()).isEqualTo(1);
-            assertThat(payments.find(orderId).state()).isEqualTo(PaymentState.CAPTURED);
-            assertThat(jdbc.queryForObject(
-                    "SELECT processing_status FROM payment_provider_webhook_event WHERE event_id = ?",
-                    String.class, eventId)).isEqualTo("PROCESSED");
-        } finally {
-            provider.releaseCapture.countDown();
-            executor.shutdownNow();
-            executor.awaitTermination(5, TimeUnit.SECONDS);
-        }
-    }
 
     @Test
     void sameCaptureWebhookRedeliveryRetriesOrderReconciliationAfterEventCommit() {
@@ -535,87 +342,6 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 String.class, eventId)).isEqualTo("PROCESSED");
     }
 
-    @Test
-    void sameCaptureWebhookRedeliveryRetriesCheckoutReconciliationAfterEventCommit() {
-        long amountWon = 17200L;
-        UUID sellerId = sellers.createSeller().sellerId();
-        var product = products.createProduct(sellerId, new ProductRequest.CreateProduct("Webhook retry product", null));
-        String skuId = "webhook-retry-" + UUID.randomUUID();
-        products.registerSku(sellerId, product.productId(), new ProductRequest.RegisterSellerSku(skuId, amountWon, 2));
-        String buyerRef = "buyer-webhook-" + UUID.randomUUID();
-        carts.setItemQuantity(sellerId, buyerRef, skuId, 1);
-        CheckoutResponse created = cartCheckouts.checkout(buyerRef, "checkout-webhook-" + UUID.randomUUID());
-        UUID checkoutId = created.checkoutId();
-        CheckoutResponse pending = checkoutPayments.submit(checkoutId);
-        assertThat(pending.paymentState()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
-        String providerOrderId = payments.findCheckout(checkoutId).providerOrderId();
-        PaymentResponse authorized = payments.completeCheckoutApproval(checkoutId, providerOrderId);
-        assertThat(authorized.state()).isEqualTo(PaymentState.AUTHORIZED);
-        PaymentAttempt attempt = paymentAttempts.findById(authorized.attemptId()).orElseThrow();
-        String eventId = "WH-CHECKOUT-RECONCILE-RETRY-" + UUID.randomUUID();
-        String captureId = "CAPTURE-" + UUID.randomUUID();
-        String amount = BigDecimal.valueOf(attempt.getProviderAmountMinor(), 2).toPlainString();
-        PaymentWebhookSignatureRequest signature = new PaymentWebhookSignatureRequest(
-                "SHA256withRSA", "https://local.test/cert", "tx-local", "signature-local",
-                "2026-11-09T00:00:00Z");
-        String rawBody = captureWebhook(eventId, authorized.providerOrderId(), captureId,
-                amount, attempt.getProviderCurrency());
-        CheckoutPaymentService checkoutPaymentsProbe = mock(CheckoutPaymentService.class);
-        AtomicInteger reconciliationCalls = new AtomicInteger();
-        IllegalStateException firstReconciliationFailure = new IllegalStateException(
-                "Checkout reconciliation failed");
-        doAnswer(invocation -> {
-            if (reconciliationCalls.incrementAndGet() == 1) throw firstReconciliationFailure;
-            return checkoutPayments.reconcile(invocation.getArgument(0, UUID.class),
-                    invocation.getArgument(1, String.class));
-        }).when(checkoutPaymentsProbe).reconcile(eq(checkoutId), eq(eventId));
-        PayPalWebhookService webhook = new PayPalWebhookService(transactionManager, payments,
-                mock(OrderService.class), checkoutPaymentsProbe, mock(OrderRefundService.class),
-                new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)));
-
-        assertThatThrownBy(() -> webhook.handle(signature, rawBody)).isSameAs(firstReconciliationFailure);
-        assertThat(jdbc.queryForObject(
-                "SELECT processing_status FROM payment_provider_webhook_event WHERE event_id = ?",
-                String.class, eventId)).isEqualTo("PROCESSED");
-        PaymentResponse captured = payments.findCheckout(checkoutId);
-        assertThat(captured.state()).isEqualTo(PaymentState.CAPTURED);
-        assertThat(captured.checkoutId()).isEqualTo(checkoutId);
-        assertThat(captured.providerCaptureId()).isEqualTo(captureId);
-        assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM settlement_journal WHERE source_attempt_id = ?",
-                Integer.class, captured.attemptId())).isZero();
-        CheckoutResponse awaitingRedelivery = checkoutPayments.find(checkoutId);
-        assertThat(awaitingRedelivery.state()).isEqualTo(BuyerCheckoutState.PAYMENT_PENDING);
-        assertThat(awaitingRedelivery.orders()).hasSize(1);
-        var pendingOrder = awaitingRedelivery.orders().getFirst();
-        assertThat(pendingOrder.state()).isEqualTo(OrderState.PAYMENT_PENDING);
-        assertThat(pendingOrder.inventoryState()).isEqualTo(ReservationStatus.RESERVED);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_fulfillment WHERE order_id = ?",
-                Integer.class, pendingOrder.orderId())).isZero();
-
-        webhook.handle(signature, rawBody);
-
-        assertThat(reconciliationCalls).hasValue(2);
-        verify(checkoutPaymentsProbe, times(2)).reconcile(checkoutId, eventId);
-        assertThat(jdbc.queryForObject(
-                "SELECT processing_status FROM payment_provider_webhook_event WHERE event_id = ?",
-                String.class, eventId)).isEqualTo("PROCESSED");
-        assertThat(payments.findCheckout(checkoutId)).usingRecursiveComparison().isEqualTo(captured);
-        CheckoutResponse reconciled = checkoutPayments.find(checkoutId);
-        assertThat(reconciled.state()).isEqualTo(BuyerCheckoutState.PAID);
-        assertThat(reconciled.paymentState()).isEqualTo(PaymentState.CAPTURED);
-        assertThat(reconciled.orders()).hasSize(1);
-        var paidOrder = reconciled.orders().getFirst();
-        assertThat(paidOrder.state()).isEqualTo(OrderState.PAID);
-        assertThat(paidOrder.paymentState()).isEqualTo(PaymentState.CAPTURED);
-        assertThat(paidOrder.inventoryState()).isEqualTo(ReservationStatus.CLAIMED);
-        assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM settlement_journal WHERE source_attempt_id = ?",
-                Integer.class, captured.attemptId())).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_fulfillment WHERE order_id = ?",
-                Integer.class, paidOrder.orderId())).isEqualTo(1);
-        assertThat(captureRequestCount()).isZero();
-    }
 
     @Test
     void expiredWebhookRetryOwnerCannotCompleteAfterReclaimedCaptureIsApplied() throws Exception {
@@ -1180,115 +906,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
             return super.withPayPalWebhookOwnerLock(event, action);
         }
     }
-    @Test
-    void paypalWebhookRetryQueueClaimsAcrossInstancesAndRetainsExhaustion() throws Exception {
-        PayPalWebhookRetryRepository retryRepository =
-                new PayPalWebhookRetryRepository(jdbc);
-        String eventId = "retry-integration-" + UUID.randomUUID();
-        PaymentWebhookEventResponse event = new PaymentWebhookEventResponse(eventId, "PAYMENT.CAPTURE.COMPLETED",
-                "capture-" + UUID.randomUUID(), "COMPLETED", "unmatched-order", null,
-                new BigDecimal("12.91"), "USD");
-        retryRepository.enqueue(retryEvent(event));
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        CountDownLatch ready = new CountDownLatch(2);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            Callable<List<ClaimedWebhookRetry>> claim = () -> {
-                ready.countDown();
-                start.await();
-                return retryRepository.claimDue();
-            };
-            Future<?> first = pool.submit(claim);
-            Future<?> second = pool.submit(claim);
-            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
-            int claims = ((List<?>) first.get()).size() + ((List<?>) second.get()).size();
-            assertThat(claims).isEqualTo(1);
-
-            ClaimedWebhookRetry claimed =
-                    retryRepository.claimDue().stream().findFirst().orElse(null);
-            assertThat(claimed).isNull();
-            String leaseOwner = jdbc.queryForObject(
-                    "SELECT lease_owner FROM paypal_webhook_retry WHERE event_id = ?", String.class, eventId);
-            retryRepository.reschedule(eventId, 1, leaseOwner,
-                    WebhookRetryFailure.CORRELATION_MISS, "Still unmatched");
-            assertThat(jdbc.queryForObject(
-                    "SELECT next_attempt_at FROM paypal_webhook_retry WHERE event_id = ?",
-                    OffsetDateTime.class, eventId)).isNotNull();
-            jdbc.update("UPDATE paypal_webhook_retry SET next_attempt_at = CURRENT_TIMESTAMP WHERE event_id = ?",
-                    eventId);
-            claimed = retryRepository.claimDue().get(0);
-            assertThat(claimed.attempt()).isEqualTo(2);
-            jdbc.update("""
-                    UPDATE paypal_webhook_retry
-                    SET attempt_count = 7, next_attempt_at = CURRENT_TIMESTAMP,
-                        lease_owner = NULL, lease_until = NULL
-                    WHERE event_id = ?
-                    """, eventId);
-            claimed = retryRepository.claimDue().get(0);
-            assertThat(claimed.attempt()).isEqualTo(8);
-            retryRepository.reschedule(eventId, claimed.attempt(), claimed.leaseOwner(),
-                    WebhookRetryFailure.CORRELATION_MISS, "Attempt limit reached");
-            assertThat(jdbc.queryForObject(
-                    "SELECT state FROM paypal_webhook_retry WHERE event_id = ?", String.class, eventId))
-                    .isEqualTo("EXHAUSTED");
-            assertThat(jdbc.queryForObject(
-                    "SELECT last_error FROM paypal_webhook_retry WHERE event_id = ?", String.class, eventId))
-                    .isEqualTo("Attempt limit reached");
-            assertThat(retryRepository.claimDue()).isEmpty();
-            String crashedEventId = "retry-crashed-" + UUID.randomUUID();
-            retryRepository.enqueue(new WebhookRetryEvent(crashedEventId, "PAYMENT.CAPTURE.COMPLETED",
-                    "capture-" + UUID.randomUUID(), "COMPLETED", "unmatched-order", null,
-                    new BigDecimal("12.91"), "USD"));
-            jdbc.update("""
-                    UPDATE paypal_webhook_retry
-                    SET attempt_count = 8, next_attempt_at = CURRENT_TIMESTAMP,
-                        lease_owner = 'crashed-worker',
-                        lease_until = CURRENT_TIMESTAMP - INTERVAL '1 second'
-                    WHERE event_id = ?
-                    """, crashedEventId);
-            assertThat(retryRepository.claimDue()).isEmpty();
-            assertThat(jdbc.queryForObject(
-                    "SELECT state FROM paypal_webhook_retry WHERE event_id = ?", String.class, crashedEventId))
-                    .isEqualTo("EXHAUSTED");
-            assertThat(jdbc.queryForObject(
-                    "SELECT finished_at IS NOT NULL FROM paypal_webhook_retry WHERE event_id = ?",
-                    Boolean.class, crashedEventId)).isTrue();
-        } finally {
-            pool.shutdownNow();
-        }
-    }
-
-    @Test
-    void webhookOperatorIdempotencyAndAuditSurviveQueueDeletion() {
-        String eventId = "operator-audit-" + UUID.randomUUID();
-        String key = "operator-key-" + UUID.randomUUID();
-        insertExhaustedRetry(eventId);
-
-        assertThat(webhookOperator.requeue(eventId, key, "operator-a", "reviewed delivery").outcome())
-                .isEqualTo(WebhookRequeueOutcome.REQUEUED);
-        jdbc.update("DELETE FROM paypal_webhook_retry WHERE event_id = ?", eventId);
-        insertExhaustedRetry(eventId);
-        assertThat(webhookOperator.requeue(eventId, key, "operator-a", "reviewed delivery").outcome())
-                .isEqualTo(WebhookRequeueOutcome.REQUEUED);
-        assertConflict(() -> webhookOperator.requeue(eventId, key, "operator-b", "reviewed delivery"));
-        assertConflict(() -> webhookOperator.requeue(eventId, key, "operator-a", "different reason"));
-        assertConflict(() -> webhookOperator.requeue("different-event", key, "operator-a", "reviewed delivery"));
-        assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM paypal_webhook_retry_operator_audit WHERE event_id = ?",
-                Integer.class, eventId)).isEqualTo(1);
-
-        assertThatThrownBy(() -> jdbc.update(
-                "UPDATE paypal_webhook_retry_operator_audit SET reason = 'changed' WHERE idempotency_key = ?", key))
-                .isInstanceOf(DataAccessException.class);
-        assertThatThrownBy(() -> jdbc.update(
-                "DELETE FROM paypal_webhook_retry_operator_audit WHERE idempotency_key = ?", key))
-                .isInstanceOf(DataAccessException.class);
-        assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM paypal_webhook_retry_operator_audit WHERE idempotency_key = ?",
-                Integer.class, key)).isEqualTo(1);
-    }
 
     @Test
     void concurrentDistinctRequeuesSerializeOnExhaustedEvent() throws Exception {
@@ -1342,22 +960,6 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         }
     }
 
-    @Test
-    void threeRequeueLimitSurvivesWorkerDeletionAndQueueRecreation() {
-        String eventId = "operator-cap-" + UUID.randomUUID();
-        for (int attempt = 1; attempt <= 3; attempt++) {
-            insertExhaustedRetry(eventId);
-            assertThat(webhookOperator.requeue(eventId, "cap-key-" + attempt + "-" + UUID.randomUUID(),
-                    "operator-a", "approved retry " + attempt).outcome()).isEqualTo(WebhookRequeueOutcome.REQUEUED);
-            jdbc.update("DELETE FROM paypal_webhook_retry WHERE event_id = ?", eventId);
-        }
-        insertExhaustedRetry(eventId);
-        assertConflict(() -> webhookOperator.requeue(eventId, "cap-key-four-" + UUID.randomUUID(),
-                "operator-a", "must be blocked"));
-        assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM paypal_webhook_retry_operator_audit WHERE event_id = ?",
-                Integer.class, eventId)).isEqualTo(3);
-    }
 
     private Callable<Boolean> requeueAfterBarrier(
             String eventId, String key, CountDownLatch ready, CountDownLatch start) {

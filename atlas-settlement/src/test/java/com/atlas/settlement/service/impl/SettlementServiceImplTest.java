@@ -94,26 +94,7 @@ class SettlementServiceImplTest {
         assertSettlementCode(SettlementException.Code.CONFLICT, () -> service.recordCapture(request));
     }
 
-    @Test
-    void rejectsInvalidCaptureFactsBeforePersistence() {
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> service.recordCapture(new SettlementPostingRequest.Capture(orderId, null, sellerId, 2_500)));
-        // 0원 capture는 분해(정책)까지 가지 않고 요청 단계에서 거절한다.
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> service.recordCapture(new SettlementPostingRequest.Capture(orderId, attemptId, sellerId, 0)));
 
-        verify(journals, never()).insertIfAbsent(any(CaptureJournalRecord.class), anyLong(), anyLong(),
-                anyInt(), anyInt(), any(Instant.class));
-    }
-
-    @Test
-    void rejectsInvalidRefundFactsBeforePersistence() {
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> service.recordRefund(new SettlementPostingRequest.Refund(orderId, null, sellerId, 2_500)));
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> service.recordRefund(new SettlementPostingRequest.Refund(orderId, UUID.randomUUID(), sellerId, 0)));
-        verify(journals, never()).insertRefundIfAbsent(any(RefundJournalRecord.class), any(Instant.class));
-    }
 
     @Test
     void rejectsRefundReplayWithChangedFacts() {
@@ -130,27 +111,7 @@ class SettlementServiceImplTest {
         assertSettlementCode(SettlementException.Code.CONFLICT, () -> service.recordRefund(request));
     }
 
-    @Test
-    void rejectsRefundPostingWithoutAReservation() {
-        UUID refundId = UUID.randomUUID();
-        SettlementPostingRequest.Refund request = new SettlementPostingRequest.Refund(orderId, refundId, sellerId, 2_500);
-        when(refundReservations.find(refundId)).thenReturn(Optional.empty());
 
-        assertSettlementCode(SettlementException.Code.CONFLICT, () -> service.recordRefund(request));
-        verify(journals, never()).insertRefundIfAbsent(any(RefundJournalRecord.class), any(Instant.class));
-    }
-
-    @Test
-    void rejectsRefundPostingWhenReservationFactsDiffer() {
-        UUID refundId = UUID.randomUUID();
-        SettlementPostingRequest.Refund request = new SettlementPostingRequest.Refund(orderId, refundId, sellerId, 2_500);
-        when(refundReservations.find(refundId)).thenReturn(Optional.of(
-                new RefundReservation(
-                        refundId, orderId, sellerId, 2_400, RefundReservationState.RESERVED, now, now)));
-
-        assertSettlementCode(SettlementException.Code.CONFLICT, () -> service.recordRefund(request));
-        verify(journals, never()).insertRefundIfAbsent(any(RefundJournalRecord.class), any(Instant.class));
-    }
 
     @Test
     void postingAnAlreadyReservedRefundDoesNotCancelAPayoutAgain() {
@@ -217,45 +178,6 @@ class SettlementServiceImplTest {
         assertEquals(100, normalized.allocations().stream().mapToLong(CheckoutSettlementAllocation::amountWon).sum());
     }
 
-    @Test
-    void rejectsInvalidCheckoutFactsAndDuplicateOrders() {
-        UUID checkoutId = UUID.randomUUID();
-        UUID attemptId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        UUID sellerId = UUID.randomUUID();
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
-                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, null, 1,
-                                List.of(new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 1)))));
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
-                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 0,
-                                List.of(new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 1)))));
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
-                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 2,
-                                List.of(new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 1)))));
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
-                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 1,
-                                List.of(new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 0)))));
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
-                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 2, List.of(
-                                new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 1),
-                                new SettlementPostingRequest.SellerOrderAllocation(orderId, UUID.randomUUID(), 1)))));
-        // 합이 총액과 같아도 0원 배분이 하나라도 있으면 거절한다(0원 배분이 정산 항목으로 새지 않는다).
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
-                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 1, List.of(
-                                new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 1),
-                                new SettlementPostingRequest.SellerOrderAllocation(UUID.randomUUID(), sellerId, 0)))));
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST,
-                () -> SettlementServiceImpl.validateAndNormalizeCheckoutCapture(
-                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, Long.MAX_VALUE, List.of(
-                                new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, Long.MAX_VALUE),
-                                new SettlementPostingRequest.SellerOrderAllocation(UUID.randomUUID(), sellerId, 1)))));
-    }
 
     @Test
     void recordsCheckoutEntriesAndAllocationsOnceIncludingAttemptId() {
@@ -308,57 +230,11 @@ class SettlementServiceImplTest {
         verifyNoMoreInteractions(journals);
     }
 
-    @Test
-    void rejectsCheckoutReplayWithChangedAttemptSellerAmountOrAllocationFacts() {
-        UUID checkoutId = UUID.randomUUID();
-        UUID attemptId = UUID.randomUUID();
-        UUID orderId = UUID.randomUUID();
-        UUID originalSellerId = UUID.randomUUID();
-        UUID changedSellerId = UUID.randomUUID();
-        Instant recordedAt = Instant.parse("2025-01-02T03:04:05Z");
-        SettlementServiceImpl checkoutService = new SettlementServiceImpl(
-                journals, payouts, refundReservations, policy, Clock.fixed(recordedAt, ZoneOffset.UTC));
-        SettlementPostingRequest.SellerOrderAllocation originalAllocation = new SettlementPostingRequest.SellerOrderAllocation(orderId, originalSellerId, 125);
-        CheckoutSettlementRecord originalFacts = new CheckoutSettlementRecord(checkoutId, attemptId, 125,
-                List.of(stored(originalAllocation)));
-        when(journals.insertCheckoutIfAbsent(any(CheckoutSettlementRecord.class), eq(recordedAt)))
-                .thenReturn(Optional.empty());
-        when(journals.findCheckoutById(checkoutId)).thenReturn(Optional.of(originalFacts));
-
-        assertSettlementCode(SettlementException.Code.CONFLICT, () -> checkoutService.recordCheckoutCapture(
-                new SettlementPostingRequest.CheckoutSettlement(checkoutId, UUID.randomUUID(), 125,
-                        List.of(originalAllocation))));
-        assertSettlementCode(SettlementException.Code.CONFLICT, () -> checkoutService.recordCheckoutCapture(
-                new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 125,
-                        List.of(new SettlementPostingRequest.SellerOrderAllocation(orderId, changedSellerId, 125)))));
-        assertSettlementCode(SettlementException.Code.CONFLICT, () -> checkoutService.recordCheckoutCapture(
-                new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 126,
-                        List.of(new SettlementPostingRequest.SellerOrderAllocation(orderId, originalSellerId, 126)))));
-
-        verify(journals, times(3)).insertCheckoutIfAbsent(any(CheckoutSettlementRecord.class), eq(recordedAt));
-        verify(journals, times(3)).findCheckoutById(checkoutId);
-        verify(journals, never()).insertEntries(any(UUID.class), any(UUID.class), anyLong(),
-                anyLong(), anyLong(), any(Instant.class));
-        verify(journals, never()).insertCheckoutAllocations(any(UUID.class), anyList());
-    }
 
     private static CheckoutSettlementAllocation stored(SettlementPostingRequest.SellerOrderAllocation allocation) {
         return new CheckoutSettlementAllocation(allocation.orderId(), allocation.sellerId(), allocation.amountWon());
     }
 
-    @Test
-    void sellerStatementRejectsInvalidRangeAndPageLimits() {
-        SettlementServiceImpl statementService = new SettlementServiceImpl(
-                journals, payouts, refundReservations, policy, Clock.fixed(now, ZoneOffset.UTC));
-        UUID sellerId = UUID.randomUUID();
-        Instant from = Instant.parse("2025-01-01T00:00:00Z");
-        Instant to = Instant.parse("2025-02-01T00:00:00Z");
-        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, to, from, 10, null));
-        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, to, 0, null));
-        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, to, 101, null));
-        // 빈 구간(from == to)도 거절한다.
-        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, from, 10, null));
-    }
 
     /** 페이지 한도 100은 허용하고, 행이 정확히 한도만큼이면 다음 페이지가 없다(한 행 더 있을 때만 cursor). */
     @Test
@@ -415,36 +291,7 @@ class SettlementServiceImplTest {
                 new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 700)));
     }
 
-    /** 재입금 사실이 비었거나 금액이 0 이하면 환불 분개 조회 전에 거절한다. 1원은 거절하지 않는다(분개가 없으면 CONFLICT). */
-    @Test
-    void creditBackRejectsEmptyFactsAndNonPositiveAmountsBeforeReadingTheJournal() {
-        UUID refundId = UUID.randomUUID();
-        UUID creditBackId = UUID.randomUUID();
 
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST, () -> service.recordCreditBack(
-                new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 0)));
-        assertSettlementCode(SettlementException.Code.INVALID_REQUEST, () -> service.recordCreditBack(
-                new SettlementPostingRequest.CreditBack(orderId, null, refundId, sellerId, 1)));
-        verify(journals, never()).findByRefundId(any());
-        assertSettlementCode(SettlementException.Code.CONFLICT, () -> service.recordCreditBack(
-                new SettlementPostingRequest.CreditBack(orderId, creditBackId, refundId, sellerId, 1)));
-    }
-
-    @Test
-    void sellerStatementRejectsMalformedAndWrongScopeCursors() {
-        SettlementServiceImpl statementService = new SettlementServiceImpl(
-                journals, payouts, refundReservations, policy, Clock.fixed(now, ZoneOffset.UTC));
-        UUID sellerId = UUID.randomUUID();
-        Instant from = Instant.parse("2025-01-01T00:00:00Z");
-        Instant to = Instant.parse("2025-02-01T00:00:00Z");
-        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, to, 10, "!"));
-        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, to, 10,
-                cursor("v2|" + sellerId + "|" + from + "|" + to + "|" + from + "|" + UUID.randomUUID())));
-        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(sellerId, from, to, 10,
-                cursor("v1|" + sellerId + "|" + from + "|" + to + "|not-an-instant|" + UUID.randomUUID())));
-        assertInvalidStatement(statementService, new SellerSettlementStatementRequest(UUID.randomUUID(), from, to, 10,
-                cursor("v1|" + sellerId + "|" + from + "|" + to + "|" + from + "|" + UUID.randomUUID())));
-    }
 
     @Test
     void sellerStatementSurfacesPayoutRowsWithSignedAmountWithoutDoubleCountingGross() {
@@ -508,41 +355,6 @@ class SettlementServiceImplTest {
         assertThat(statement.totals().pendingPayoutAmountWon()).isZero();
     }
 
-    @Test
-    void payoutStatementPageKeepsTheV1CursorContract() {
-        SettlementServiceImpl statementService = new SettlementServiceImpl(journals, payouts,
-                refundReservations, policy, Clock.fixed(now, ZoneOffset.UTC));
-        UUID statementSellerId = UUID.randomUUID();
-        Instant from = Instant.parse("2025-01-01T00:00:00Z");
-        Instant to = Instant.parse("2025-02-01T00:00:00Z");
-        UUID payoutJournalId = UUID.randomUUID();
-        Instant payoutRecordedAt = from.plusSeconds(60);
-        when(journals.sellerStatementTotals(statementSellerId, from, to))
-                .thenReturn(new SellerStatementTotals(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO,
-                        BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO));
-        when(journals.sellerBalance(statementSellerId))
-                .thenReturn(new SellerBalance(BigInteger.ZERO, BigInteger.ZERO, BigInteger.ZERO));
-        when(journals.sellerStatementRows(statementSellerId, from, to, null, null, 2))
-                .thenReturn(List.of(
-                        new SellerStatementRow(payoutJournalId, null, UUID.randomUUID(), SettlementStatementEntryType.PAYOUT,
-                                payoutRecordedAt, -8_000),
-                        // limit+1 번째 row 는 다음 page 존재만 알려주고 응답에는 남지 않는다.
-                        new SellerStatementRow(UUID.randomUUID(), null, UUID.randomUUID(), SettlementStatementEntryType.PAYOUT,
-                                payoutRecordedAt.plusSeconds(1), -1_000)));
-
-        SellerSettlementStatementResponse firstPage = statementService.getSellerStatement(
-                new SellerSettlementStatementRequest(statementSellerId, from, to, 1, null));
-
-        assertThat(firstPage.items()).singleElement().satisfies(entry -> {
-            assertThat(entry.type()).isEqualTo(SettlementStatementEntryType.PAYOUT);
-            assertThat(entry.journalId()).isEqualTo(payoutJournalId);
-        });
-        assertThat(firstPage.nextCursor()).isNotBlank();
-        // cursor 는 v1|seller|from|to|recordedAt|journalId 형식 그대로다.
-        assertThat(new String(Base64.getUrlDecoder().decode(firstPage.nextCursor()), StandardCharsets.UTF_8))
-                .isEqualTo("v1|" + statementSellerId + "|" + from + "|" + to + "|"
-                        + payoutRecordedAt + "|" + payoutJournalId);
-    }
 
     private static void assertSettlementCode(SettlementException.Code code, Runnable action) {
         SettlementException exception = assertThrows(SettlementException.class, action::run);

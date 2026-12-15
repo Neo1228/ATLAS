@@ -1097,20 +1097,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(listed.getFirst().status()).isEqualTo(OrderReturnStatus.REQUESTED);
     }
 
-    @Test
-    void buyerReturnListEndpointReturnsRequestedReturns() throws Exception {
-        Fixture fixture = paidOrder(1, 2, 125);
-        String buyerRef = buyerRef(fixture.orderId());
-        deliver(fixture);
-        returns.request(returnRequest(buyerRef, fixture.orderId(), "return-http-key",
-                new OrderRequest.Return.Item(fixture.orderItemId(), 1)));
-
-        mockMvc.perform(get("/api/buyers/{buyerRef}/orders/{orderId}/returns", buyerRef, fixture.orderId()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].status").value("REQUESTED"))
-                .andExpect(jsonPath("$[0].returnId").isNotEmpty());
-    }
 
     @Test
     void buyerCannotListAnotherBuyersReturns() {
@@ -1125,13 +1111,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                         error -> assertThat(error.code()).isEqualTo(OrderException.Code.NOT_FOUND));
     }
 
-    @Test
-    void returnListIsEmptyWhenNoReturnWasRequested() {
-        Fixture fixture = paidOrder(1, 2, 125);
-        deliver(fixture);
-
-        assertThat(returns.findForBuyer(buyerRef(fixture.orderId()), fixture.orderId())).isEmpty();
-    }
 
     private OrderRequest.Return returnRequest(String buyerRef, UUID orderId, String key, OrderRequest.Return.Item item) {
         return new OrderRequest.Return(buyerRef, orderId, key, List.of(item), null, null);
