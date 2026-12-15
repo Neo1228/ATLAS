@@ -251,7 +251,8 @@ class SettlementEntryEventIntegrationTest {
                     + "currentSchema=" + schema;
             dataSource = new DriverManagerDataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword());
             Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
-                    .locations("classpath:db/migration").load().migrate();
+                    .locations("classpath:db/migration").configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+                .load().migrate();
             jdbc = new JdbcTemplate(dataSource);
         }
 

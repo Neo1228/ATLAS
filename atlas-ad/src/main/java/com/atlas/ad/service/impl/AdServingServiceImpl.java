@@ -354,9 +354,6 @@ public class AdServingServiceImpl implements AdServingService {
                 : bids.findReservation(bidId)
                         .orElseThrow(() -> new AdException(AdException.Code.INVALID_REQUEST,
                                 "Bid not found: " + bidId));
-        if (reservation.attributionToken() == null || reservation.attributionToken().isBlank()) {
-            throw new AdException(AdException.Code.EVENT_CONFLICT, "Bid has no attribution token");
-        }
         if (finalCheck) {
             if (events.hasEvent(bidId, AdEventType.CONVERSION)) {
                 throw new AdException(AdException.Code.EVENT_CONFLICT, "Conversion already recorded for bid");
@@ -387,13 +384,16 @@ public class AdServingServiceImpl implements AdServingService {
             throw new AdException(AdException.Code.EVENT_CONFLICT,
                     "Conversion requires PAID order, state=" + order.state());
         }
+        List<OrderViewResponse.PaidAttribution> paidItems = orders.findPaidAttributionsForOrder(orderId);
         long valueMicros = 0L;
         boolean matched = false;
-        for (OrderViewResponse.Item item : order.items()) {
+        for (OrderViewResponse.PaidAttribution item : paidItems) {
+            boolean tokenMatches = reservation.attributionToken() == null
+                    ? item.attributionToken() == null
+                    : reservation.attributionToken().equals(item.attributionToken());
             boolean sameItem = item.sellerId() != null
                     && item.sellerId().toString().equals(campaign.sellerId())
-                    && reservation.attributionToken() != null
-                    && reservation.attributionToken().equals(item.attributionToken())
+                    && tokenMatches
                     && ((creative.productId() != null && item.productId() != null
                     && item.productId().toString().equals(creative.productId()))
                     || (creative.landingSkuId() != null && creative.landingSkuId().equals(item.skuId())));
@@ -508,57 +508,76 @@ public class AdServingServiceImpl implements AdServingService {
     @Transactional
     public int reconcileConversions() {
         Instant now = Instant.now(clock);
-        Instant minClickAt = now.minusMillis(properties.attributionWindowMillis());
-        List<AdConversionCandidate> candidates = bids.findConversionCandidates(minClickAt,
-                properties.conversionBatchSize());
-        if (candidates.isEmpty()) return 0;
-        List<String> tokens = candidates.stream().map(AdConversionCandidate::attributionToken)
-                .filter(token -> token != null && !token.isBlank()).distinct().toList();
-        if (tokens.isEmpty()) return 0;
-        Map<String, List<OrderViewResponse.PaidAttribution>> byToken = new HashMap<>();
-        for (OrderViewResponse.PaidAttribution attribution : orders.findPaidAttributions(tokens)) {
-            byToken.computeIfAbsent(attribution.attributionToken(), ignored -> new ArrayList<>()).add(attribution);
-        }
         int converted = 0;
-        for (AdConversionCandidate candidate : candidates) {
-            if (candidate.clickAt().isAfter(now)) continue;
-            if (candidate.clickAt().plusMillis(properties.attributionWindowMillis()).isBefore(now)) continue;
-            List<OrderViewResponse.PaidAttribution> attributions = byToken.get(candidate.attributionToken());
-            if (attributions == null) continue;
-            OrderViewResponse.PaidAttribution matched = attributions.stream()
-                    .filter(attribution -> candidate.sellerId().equals(attribution.sellerId().toString()))
-                    .filter(attribution -> (candidate.productId() != null && attribution.productId() != null
-                            && candidate.productId().equals(attribution.productId().toString()))
-                            || (candidate.landingSkuId() != null
-                            && candidate.landingSkuId().equals(attribution.skuId())))
-                    .findFirst().orElse(null);
-            if (matched == null) continue;
-            long valueMicros;
-            try {
-                valueMicros = Math.multiplyExact(matched.lineTotalWon(), 1_000_000L);
-            } catch (ArithmeticException overflow) {
-                continue;
+        Instant afterClickAt = null;
+        UUID afterBidId = null;
+        int batchSize = properties.conversionBatchSize();
+        while (true) {
+            List<AdConversionCandidate> candidates = bids.findConversionCandidates(now, afterClickAt,
+                    afterBidId, batchSize);
+            if (candidates.isEmpty()) break;
+            List<String> tokens = candidates.stream().map(AdConversionCandidate::attributionToken)
+                    .filter(token -> token != null && !token.isBlank()).distinct().toList();
+            Map<String, List<OrderViewResponse.PaidAttribution>> byToken = new HashMap<>();
+            if (!tokens.isEmpty()) {
+                for (OrderViewResponse.PaidAttribution attribution : orders.findPaidAttributions(tokens)) {
+                    if (attribution.attributionToken() != null) {
+                        byToken.computeIfAbsent(attribution.attributionToken(), ignored -> new ArrayList<>())
+                                .add(attribution);
+                    }
+                }
             }
-            UUID bidId = UUID.fromString(candidate.bidId());
-            AdBidReservation reservation = bids.findReservationForUpdate(bidId).orElse(null);
-            if (reservation == null || reservation.status() != AdReservationStatus.CHARGED
-                    || events.hasEvent(bidId, AdEventType.CONVERSION)) {
-                continue;
+            for (AdConversionCandidate candidate : candidates) {
+                afterClickAt = candidate.clickAt();
+                afterBidId = UUID.fromString(candidate.bidId());
+                if (candidate.clickAt().isAfter(now)) continue;
+                List<OrderViewResponse.PaidAttribution> attributions = byToken.get(candidate.attributionToken());
+                OrderViewResponse.PaidAttribution matched = attributions == null ? null : attributions.stream()
+                        .filter(attribution -> attribution.sellerId() != null
+                                && candidate.sellerId().equals(attribution.sellerId().toString()))
+                        .filter(attribution -> (candidate.productId() != null && attribution.productId() != null
+                                && candidate.productId().equals(attribution.productId().toString()))
+                                || (candidate.landingSkuId() != null
+                                && candidate.landingSkuId().equals(attribution.skuId())))
+                        .filter(attribution -> attribution.paidAt() != null
+                                && !attribution.paidAt().isBefore(candidate.clickAt())
+                                && !attribution.paidAt().isAfter(candidate.clickAt()
+                                .plusMillis(properties.attributionWindowMillis())))
+                        .findFirst().orElse(null);
+                if (matched == null) {
+                    if (now.isAfter(candidate.clickAt().plusMillis(properties.attributionWindowMillis()))) {
+                        bids.closeConversionCandidate(UUID.fromString(candidate.bidId()), now);
+                    }
+                    continue;
+                }
+                long valueMicros;
+                try {
+                    valueMicros = Math.multiplyExact(matched.lineTotalWon(), 1_000_000L);
+                } catch (ArithmeticException overflow) {
+                    continue;
+                }
+                UUID bidId = UUID.fromString(candidate.bidId());
+                AdBidReservation reservation = bids.findReservationForUpdate(bidId).orElse(null);
+                if (reservation == null || reservation.status() != AdReservationStatus.CHARGED
+                        || events.hasEvent(bidId, AdEventType.CONVERSION)) {
+                    continue;
+                }
+                if (reservation.attributionToken() == null
+                        || !reservation.attributionToken().equals(candidate.attributionToken())) {
+                    continue;
+                }
+                String eventId = "order-paid:" + bidId;
+                String hash = eventHash(eventId, AdEventType.CONVERSION, bidId, matched.paidAt(),
+                        matched.orderId().toString(), valueMicros);
+                if (!events.insertEvent(eventId, AdEventType.CONVERSION, bidId, matched.paidAt(), now, hash,
+                        matched.orderId(), valueMicros)) {
+                    continue;
+                }
+                eventMetric(AdEventType.CONVERSION, "reconciled");
+                Counter.builder("atlas.ad.conversion.value_micros").register(metrics).increment(valueMicros);
+                converted++;
             }
-            if (reservation.attributionToken() == null
-                    || !reservation.attributionToken().equals(candidate.attributionToken())) {
-                continue;
-            }
-            String eventId = "order-paid:" + bidId;
-            String hash = eventHash(eventId, AdEventType.CONVERSION, bidId, now,
-                    matched.orderId().toString(), valueMicros);
-            if (!events.insertEvent(eventId, AdEventType.CONVERSION, bidId, now, now, hash,
-                    matched.orderId(), valueMicros)) {
-                continue;
-            }
-            eventMetric(AdEventType.CONVERSION, "reconciled");
-            Counter.builder("atlas.ad.conversion.value_micros").register(metrics).increment(valueMicros);
-            converted++;
+            if (candidates.size() < batchSize) break;
         }
         return converted;
     }

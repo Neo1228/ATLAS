@@ -1,5 +1,6 @@
 package com.atlas.support;
 
+import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,7 +26,8 @@ public final class ReadModelTestDatabase {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
                 url, postgres.getUsername(), postgres.getPassword());
         Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
-                .locations(location).load().migrate();
+                .locations(location).configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+                .load().migrate();
         return dataSource;
     }
 }

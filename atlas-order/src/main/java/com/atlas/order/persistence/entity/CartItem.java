@@ -54,7 +54,7 @@ public class CartItem {
         this.sellerId = sellerId;
         this.skuId = skuId;
         this.quantity = quantity;
-        this.attributionToken = attributionToken;
+        this.attributionToken = normalizeAttributionToken(attributionToken);
     }
 
     public UUID cartItemId() {
@@ -82,6 +82,11 @@ public class CartItem {
     }
 
     void setAttributionToken(String attributionToken) {
-        this.attributionToken = attributionToken;
+        this.attributionToken = normalizeAttributionToken(attributionToken);
+    }
+
+    private static String normalizeAttributionToken(String value) {
+        if (value == null || value.isBlank()) return null;
+        return value.trim();
     }
 }

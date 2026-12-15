@@ -125,7 +125,8 @@ class ProductSearchRelevanceIntegrationTest {
 
     private static Run run(String jdbcUrl) throws Exception {
         Flyway.configure().dataSource(jdbcUrl, POSTGRES.getUsername(), POSTGRES.getPassword())
-                .locations("classpath:db/migration").load().migrate();
+                .locations("classpath:db/migration").configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+                .load().migrate();
         SingleConnectionDataSource dataSource = new SingleConnectionDataSource(connect(jdbcUrl), true);
         try {
             JdbcTemplate jdbc = new JdbcTemplate(dataSource);

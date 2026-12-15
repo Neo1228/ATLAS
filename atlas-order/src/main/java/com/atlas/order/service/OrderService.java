@@ -37,4 +37,7 @@ public interface OrderService {
 
     /** PAID 주문 항목 중 attribution token과 비딩 attribution을 조회한다. 광고 전환 reconciliation용이다. */
     List<OrderViewResponse.PaidAttribution> findPaidAttributions(Collection<String> attributionTokens);
+
+    /** 특정 PAID 주문의 항목 attribution을 조회한다. 공개 주문 응답에 token을 노출하지 않고 전환을 검증할 때 쓴다. */
+    List<OrderViewResponse.PaidAttribution> findPaidAttributionsForOrder(UUID orderId);
 }

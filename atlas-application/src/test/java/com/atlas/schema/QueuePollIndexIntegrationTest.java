@@ -1,5 +1,6 @@
 package com.atlas.schema;
 
+import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
@@ -42,6 +43,7 @@ class QueuePollIndexIntegrationTest {
                 .schemas(schema)
                 .defaultSchema(schema)
                 .locations("classpath:db/migration")
+                .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
                 .load()
                 .migrate();
         jdbc.execute("ALTER TABLE settlement_payout_dispatch_outbox "

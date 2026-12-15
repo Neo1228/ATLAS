@@ -30,7 +30,7 @@
 
 - evidence stack commit ab4c3232에서 catalog 상품, SKU, 광고 캠페인, 소재 seed
 - `POST /api/ad/openrtb2/bid` 응답 `adm`에서 `ad_click=ad_<UUID>` token 추출
-- 경매 WON 전이, `POST /api/ad/events`로 IMPRESSION·CLICK 호출, 같은 token을 가진 PAID 주문 항목 2건(10,000원, 20,000원) seed
+- 경매 WON 전이, `POST /api/ad/events`로 IMPRESSION·CLICK 호출, 각 입찰에서 추출한 서로 다른 `ad_click` token을 가진 PAID 주문 항목 2건(10,000원, 20,000원) seed
 - `AdConversionWorker`가 자동으로 `order-paid:<bidId>` 이벤트 2건을 기록
 - DB: `ad_event` IMPRESSION 2, CLICK 2, CONVERSION 2, order_id 2, `value_micros` 합계 30,000,000,000
 - Prometheus: `atlas_ad_event_total{type="CONVERSION",result="reconciled"}` 2, `atlas_ad_conversion_value_micros_total` 30,000,000,000
