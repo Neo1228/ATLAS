@@ -20,7 +20,7 @@
 2. **commerce의 범용 attribution 슬롯**
    - `shopping_cart_item.attribution_token`(V53), `order_item.attribution_token`(V54) 추가. 광고 전용 FK와 enum 0건
    - 장바구니 담기 API 선택 `attributionToken`을 최대 128자로 정규화해 저장. 수량 변경 요청 token 부재 시 기존 token 유지
-   - checkout이 cart item 스냅숏을 주문 항목으로 복사. cart와 order는 Atlas-ad 의존 0건
+   - checkout이 cart item 스냅숏을 주문 항목으로 복사. cart와 order는 atlas-ad 의존 0건
 3. **전환 API의 token 대조**
    - `/api/ad/events`의 `CONVERSION`은 주문 항목 `attributionToken`과 예약 token 일치, 판매자와 상품/sku 일치, PAID, CHARGED, 클릭, 귀속 창, 전환 가치 조건을 모두 통과해야 수용
    - token 불일치 또는 token 없는 주문은 `EVENT_CONFLICT` 거절
@@ -31,7 +31,7 @@
    - `AdServingService.reconcileConversions()`가 CHARGED, 클릭 존재, 전환 없음, token 보유, 종료되지 않은 예약 후보를 keyset cursor로 페이지 조회
    - 후보 token과 PAID 주문 항목 seller, product/sku, `clickAt <= paidAt <= clickAt + attributionWindow` 일치 확인, 예약 행 잠금 뒤 `order-paid:<bidId>` 이벤트 멱등 삽입, 전환, `value_micros`, `order_id` 기록
    - 무매칭 후보는 귀속 창이 지나면 `conversion_closed_at`으로 종료해 다음 배치 starvation 방지, 결제 시각은 `purchase_order.updated_at` 사용
-   - `AdConversionScheduler`가 `atlas.ad.conversion-reconcile-interval-millis`(기본 30초) 주기 실행, 실패 횟수 metric 기록
+   - `AdConversionWorker`가 `atlas.ad.conversion-reconcile-interval-millis`(기본 30초) 주기 실행, 실패 횟수 metric 기록
    - 재실행과 동시 실행은 전환 이벤트 존재 또는 `ON CONFLICT DO NOTHING`으로 추가 전환 0건
 5. **대안과 경계**
    - 외부 adtech cookie/clickId 콜백 무조건 모방 대신 API-first, 외부 광고 네트워크 부재 구조에 맞는 서버 token과 주문 계약 조회 선택

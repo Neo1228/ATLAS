@@ -21,7 +21,7 @@
 
 ## 발견
 
-- 위치: `PaymentRecoveryScheduler` 생성자의 Gauge 등록
+- 위치: `PaymentRecoveryWorker` 생성자의 Gauge 등록
 
 ```java
 for (PaymentRecoveryJobStatus status : values()) {

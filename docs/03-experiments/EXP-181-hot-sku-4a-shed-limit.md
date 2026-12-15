@@ -26,7 +26,7 @@
 ### 사전 등록 시점에 알고 있던 것
 
 - EXP-180의 팔별 503 건수(B 품절 조건 2,029~6,982, A 대조 조건 5,705~10,974, 둘 다 한도 8)와 k6 클래스별 지연 분위수
-- 코드 사실(`Atlas-application`, 이 PR 변경 전)
+- 코드 사실(`atlas-application`, 이 PR 변경 전)
   - `LoadSheddingFilter`는 Spring Security 이후 Tomcat 요청 스레드 안에서 `AdaptiveConcurrencyLimiter.tryAcquire`로 permit을 얻고, 실패하면 대기열 없이 즉시 503. `critical-wait` 기본 `PT0S`
   - `LoadSheddingConfiguration.LoadSheddingLimitCheck`: 5개 한도의 합계(기본 8+12+12+6+2=40)가 `server.tomcat.threads.max`(기본 40)를 넘으면 기동 실패([ADR-0157](../02-decisions/adr/ADR-0157-prioritized-load-shedding.md) "limit 합계 = Tomcat threads", "DB 동시성 Hikari pool 10 이하")
   - 지연 EWMA가 `latency-target`(500ms)을 넘으면 limit가 줄고 70% 아래에서 회복

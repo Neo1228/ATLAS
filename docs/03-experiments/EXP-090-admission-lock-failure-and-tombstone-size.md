@@ -165,8 +165,8 @@ docker rm -f g1-pg
 - 목적: 잠금 실패 예외 종류 + 한 Seller-SKU join 지연 측정(EXP-090 Part A)
 - 구성
   - PostgreSQL 18.6 컨테이너를 Testcontainers로 기동
-  - harness(`AdmissionLockProbeExperiment.java`): `check` 미포함 목적, `run.sh`가 `Atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사/실행/삭제
-- 실행: `./gradlew --no-daemon --no-build-cache :Atlas-application:cleanTest :Atlas-application:test --tests 'com.atlas.experiment.AdmissionLockProbeExperiment'`(JDK 25, `DOCKER_HOST` 필요)
+  - harness(`AdmissionLockProbeExperiment.java`): `check` 미포함 목적, `run.sh`가 `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사/실행/삭제
+- 실행: `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionLockProbeExperiment'`(JDK 25, `DOCKER_HOST` 필요)
   - 출력: 환경 변수 `PROBE_OUT`, 기본 `$TMPDIR/atlas-...`
 - 결과 수치·표본 수: 본문 표 정본
 

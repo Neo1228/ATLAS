@@ -89,14 +89,14 @@
 - 429 발생 이유: 미설명
 - 429 노출 이유: 확인
 - 진단 수단(draft PR #598, 저장소 미병합)
-  - 테스트 전 `:Atlas-application:testRuntimeClasspath` 해석
+  - 테스트 전 `:atlas-application:testRuntimeClasspath` 해석
   - `~/.gradle/caches/modules-2/files-2.1`의 jar 수 전후 계수
 - shard 복원 캐시(`verify` 저장분): jar 242개(150 MB)
   - 해석 뒤: 247개(162 MB)
   - 신규 5개: 429 5개와 일치
   - 구성: application 테스트 런타임 전용 전이 의존성(`kafka-clients`의 snappy, lz4, zstd)
   - 구성: `micrometer-registry-prometheus`의 exposition formats
-  - `verify`의 미해석 이유: `check -x :Atlas-application:test`라 `testRuntimeClasspath` 미해석
+  - `verify`의 미해석 이유: `check -x :atlas-application:test`라 `testRuntimeClasspath` 미해석
 - shard 4개의 캐시 읽기 전용 → 모든 실행, 모든 shard의 5개 재수신
   - 실행당 jar 요청: 20건(4 × 5)
   - 12 shard-job(3회 × 4): 전부 5개
@@ -129,7 +129,7 @@
 | Gradle 총 시간 | 100.6~156.2(평균 약 134) | 10.6, 16.9 |
 | JVM 시작 + 설정 | 3.5~5.9 | 6.3~8.8 |
 | `test` 외 task 합(컴파일, jar 포함) | 2.4~4.0(평균 3.4) | 4.7, 5.8 |
-| `:Atlas-application:test` | 95.2~147.5(평균 약 125) | (다른 모듈 test 8개, 합 0.5~0.6) |
+| `:atlas-application:test` | 95.2~147.5(평균 약 125) | (다른 모듈 test 8개, 합 0.5~0.6) |
 | 의존성 해석(configuration별 보고서 합) | 0.5~0.9 | 1.1~1.3 |
 
 - shard 컴파일 task: 전부 `FROM-CACHE`(Gradle 요약: task 19개 중 실행 10, 캐시 9)
@@ -184,7 +184,7 @@
 
 - 변경 1: `verify` Gradle 호출에 전 프로젝트 `testRuntimeClasspath` 해석 CI 전용 init script task 추가(`.github/gradle/resolve-test-runtime-classpaths.init.gradle`)
 - 변경 2: 앱 테스트 shard의 신규 jar 수 요약 기록
-- 초안 실패: root project task 하나의 전 프로젝트 configuration 해석 → 로컬 `Resolution of the configuration ':Atlas-account:testRuntimeClasspath' was attempted without an exclusive lock` 실패
+- 초안 실패: root project task 하나의 전 프로젝트 configuration 해석 → 로컬 `Resolution of the configuration ':atlas-account:testRuntimeClasspath' was attempted without an exclusive lock` 실패
   - 수정: 프로젝트별 자기 configuration 해석 task 생성
   - 호출: `./gradlew ... resolveTestRuntimeClasspath` 이름으로 전 프로젝트 실행
 

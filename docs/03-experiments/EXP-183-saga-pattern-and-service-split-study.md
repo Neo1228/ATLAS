@@ -75,13 +75,13 @@
 
 | 후보 | 소유 table(manifest owner) | 코드 위치 | 상위 흐름(보호 대상) |
 |---|---|---|---|
-| K0 inventory-location(대조군) | location scope `inventory_location_*`, `inventory_reservation*` | `Atlas-inventory-location` | checkout 예약 |
-| K1 settlement | `settlement_*`, `seller_payout_profile*`, `paypal_balance_report_*`(owner settlement) | `Atlas-settlement`와 application payout 조립 | capture 확정 |
-| K2 notification+audit outbox | `account_notification_*`(owner account), `domain_audit_event`(platform) | `Atlas-account` 알림, application audit 조립 | 모든 상태 전이 |
-| K3 catalog search read path | `product`, `product_*`, `seller_sku`(owner catalog) 읽기 | `Atlas-catalog` 검색, `GET /api/products/search` | checkout, 재고 예약 |
-| K4 admission queue | `admission_*`, `campaign`(owner admission), Redis gate | `Atlas-admission` | checkout 진입 |
-| K5 order refund/return saga | `order_refund*`, `order_return*`, `order_inventory_restock`(owner order) | `Atlas-order` 환불·반품 | 환불 합계 정합성 |
-| K6 payment | `payment_*`, `paypal_webhook_retry*`(owner payment) | `Atlas-payment` | checkout, 환불 |
+| K0 inventory-location(대조군) | location scope `inventory_location_*`, `inventory_reservation*` | `atlas-inventory-location` | checkout 예약 |
+| K1 settlement | `settlement_*`, `seller_payout_profile*`, `paypal_balance_report_*`(owner settlement) | `atlas-settlement`와 application payout 조립 | capture 확정 |
+| K2 notification+audit outbox | `account_notification_*`(owner account), `domain_audit_event`(platform) | `atlas-account` 알림, application audit 조립 | 모든 상태 전이 |
+| K3 catalog search read path | `product`, `product_*`, `seller_sku`(owner catalog) 읽기 | `atlas-catalog` 검색, `GET /api/products/search` | checkout, 재고 예약 |
+| K4 admission queue | `admission_*`, `campaign`(owner admission), Redis gate | `atlas-admission` | checkout 진입 |
+| K5 order refund/return saga | `order_refund*`, `order_return*`, `order_inventory_restock`(owner order) | `atlas-order` 환불·반품 | 환불 합계 정합성 |
+| K6 payment | `payment_*`, `paypal_webhook_retry*`(owner payment) | `atlas-payment` | checkout, 환불 |
 
 - K0은 이미 분리된 대조군. 같은 rubric이 K0에 둘 이상을 주지 못하면 rubric 자체를 무효로 보고 수정 내역을 이탈 기록에 남김
 - 후보 정의는 manifest glob의 table 집합이며 실제 table 목록은 결과 절에 스키마 쿼리 출력으로 기록
@@ -382,7 +382,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 | K5 refund/return | 0.0139/s | 10 s | 0.14 | EXP-128(20,000 captures/day)에 EXP-114 환불 비율 6% | 불성립 |
 | K4 admission | 2,000/s | 미측정 | 계산 불가 | EXP-060, EXP-138 | 불성립(gate 호출의 p95 service time 입력 0건) |
 
-- K0의 `λ_c`, `W_c`는 위치 서비스 호출이 동기일 때의 값. 분리해도 동기 호출의 스레드 점유가 남는다는 점이 EXP-108에서 측정된 사실이고 `RemoteLocationClient.CellGuard`(EXP-160)가 그 완화 장치
+- K0의 `λ_c`, `W_c`는 위치 서비스 호출이 동기일 때의 값. 분리해도 동기 호출의 스레드 점유가 남는다는 점이 EXP-108에서 측정된 사실이고 `LocationCellGuard`(EXP-160)가 그 완화 장치
 - K6은 기본 구성에서 성립하지만 같은 증상을 modular monolith 안의 기존 레버가 없애므로 ADR-0160 결정 5에 따라 분리 근거 아님
 
 ### C3 자원 프로필 m3.3과 간섭 측정 결과 (K3)
@@ -420,7 +420,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 | 후보 | 호출 지점 | (i) 멱등 키 | (ii) 소유자 | (iii) UNKNOWN | m4.1 |
 |---|---|---|---|---|---|
-| K0 | `LocationClient` 7개 연산 | `idempotencyKey`, `reservationId`, `restockKey` | `ReservationTransitions`(`:92` RETRYABLE_UNKNOWN, `:33` CLAIM_RESULT_UNKNOWN) | 재시도와 NEEDS_REVIEW(`LocationRestockServiceImpl:185`) | 7/7 |
+| K0 | `LocationClient` 7개 연산 | `idempotencyKey`, `reservationId`, `restockKey` | `ReservationWorkflowProcessor`(`:92` RETRYABLE_UNKNOWN, `:33` CLAIM_RESULT_UNKNOWN) | 재시도와 NEEDS_REVIEW(`LocationRestockServiceImpl:185`) | 7/7 |
 | K1 | order에서 10개(`OrderServiceImpl:497`, `CheckoutPaymentServiceImpl:569`, `OrderRefundServiceImpl:291,452,506,823,894,902,903,1033`) | `ON CONFLICT`(source_attempt_id, source_refund_id, source_credit_back_id, refund_id: `SettlementJournalRepository:45,72,100`, `SettlementRefundReservationRepository:35`) | order 환불 상태 기계, `releaseRefundReservation`(`:291,:506`) | 분리 시 신규(in-process라 미해당) | 10/10(iii 제외) |
 | K2 | `AccountServiceImpl:571` 1개 | `ON CONFLICT (account_id, purpose)`(`AccountNotificationRepository:35`) | account 알림 worker의 lease와 attempts | at-least-once 재전송 허용(EXP-113 A2) | 1/1 |
 | K3 | 쓰기 0개(읽기 전용) | 미해당 | 미해당 | 미해당 | 0/0(공허하게 성립) |

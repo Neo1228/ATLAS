@@ -54,7 +54,7 @@
 
 - `atlas.account.mail.public-base-url` 근거: `SmtpAccountEmailSender.java:18`
 - `atlas.account.mfa.encryption-key` 근거: `AccountMfaSecretProtector.java:21`
-- `atlas.order-inventory-reservation.recovery.poll-interval` 근거: `LocationRestockScheduler.java:42` 등 3곳
+- `atlas.order-inventory-reservation.recovery.poll-interval` 근거: `LocationRestockWorker.java:42` 등 3곳
 
 한편 어떤 문서와 launch 파일도 참조하지 않는 내부 스케줄과 배치 env 15개가 yml 에 잔존(예: `ATLAS_AUTH_THROTTLE_PURGE_INTERVAL`, `ATLAS_SETTLEMENT_BALANCE_CHECKPOINT_POLL_INTERVAL`). 이 값들은 환경마다 달라질 이유가 없고, 바꾸는 운영자도 부재
 

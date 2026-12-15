@@ -89,7 +89,7 @@
 | H2 원인 분리 | rebalance 1 run, 중복 메일 수와 알림 consumer `failed` 건수를 같은 run에서 수집, 대조군은 peak 2 run의 중복 메일과 `failed` 건수 | 중복 메일이 `failed` 건수 이하이면 원인은 SMTP 읽기 timeout 뒤 재시도 창, `failed` 건수 초과분이 있으면 rebalance 고유 원인. 중복 0건 초과이면 H2 ✗ 유지, 0건이면 H2는 n=1 ✓ 결정(가정) |
 | burst | 고친 계정으로 3배 60초 1 run | lag 0까지 120초 이하(기존 규칙)이면 ✓ 결정(가정), 초과하면 ✗ 유지. 중복 메일은 `failed` 건수와 비교해 원인 분리, 누락 0건 |
 | H4 | peak 2 run(Kafka 경로) | 전달 지연 p99 10초 이하, 누락 0건이 2 run 모두 성립하면 ✓ 결정(가정), 한 run이라도 초과하면 ✗ 유지 |
-| H9 | baseline 2 run(DB worker 경로)과 peak 2 run 대조, 앱 JVM `process_cpu_usage`(Prometheus `Atlas-application` job 평균)를 이번에 수집 | 기존 규칙(처리량, probe p99, CPU 평균 모두 Kafka 경로 ≥ 또는 ≤ DB worker 경로)을 두 경로의 2 run 평균으로 판정 |
+| H9 | baseline 2 run(DB worker 경로)과 peak 2 run 대조, 앱 JVM `process_cpu_usage`(Prometheus `atlas-application` job 평균)를 이번에 수집 | 기존 규칙(처리량, probe p99, CPU 평균 모두 Kafka 경로 ≥ 또는 ≤ DB worker 경로)을 두 경로의 2 run 평균으로 판정 |
 | H5 | saturate: consumer JVM 3대 × thread 1과 3대 × thread 4 각 1 run | 기존 규칙(3대 예측 처리량과 실측 ±20% 이내이면 산식 ✓, Tc 가정 30 ms와 ±50% 초과 차이이면 가정 행 교체) |
 
 - 규칙에 없는 분기는 결과 절에 "규칙 밖 판단"으로 기록
@@ -249,7 +249,7 @@
 
 교정된 하네스(자원 한도, 시작 게이트, 부하 워밍업, 도착률 ρ 규칙)로 C-1과 C-2 창을 실행한 결과. 위 "재측정 결과" 절의 값은 지우지 않고 이 절에서 이전 값과 비교
 
-- 구성: 앱 이미지 `atlas-application:ev-f755af03d970`(이전 재측정과 같은 이미지), 통합 브랜치 `b8e6fcf9`와 `f755af03`의 `Atlas-*/src` 변경 파일 0개(`git diff --name-only`)라 새 이미지를 빌드하지 않음, README는 HEAD 이미지 빌드를 안내하므로 규칙 밖 판단
+- 구성: 앱 이미지 `atlas-application:ev-f755af03d970`(이전 재측정과 같은 이미지), 통합 브랜치 `b8e6fcf9`와 `f755af03`의 `atlas-*/src` 변경 파일 0개(`git diff --name-only`)라 새 이미지를 빌드하지 않음, README는 HEAD 이미지 빌드를 안내하므로 규칙 밖 판단
 - 창: C-1 잠금 `c1` 05:45~06:27(42분), C-2 잠금 `c1` 06:27~07:01(34분), consumer concurrency 4, 앱 JVM 힙 512 MiB, 컨테이너 한도는 README 표 그대로
 - 게이트: 사용 run 13건 모두 `CLEAN`, 시작 호스트 load1 4.23~6.49, 스택 유휴 CPU 7.7~23.7%(기준 25% 미만), 게이트 폐기(DIRTY) 0건
 - THROTTLED: 13건 전부 표기(`nr_throttled / nr_periods` 0.182~0.261), 상위 3개가 모두 Kafka broker 컨테이너, `kafka-1`이 해당 run `nr_periods`의 82~93%(cpus 0.75 CFS quota), consumer JVM은 상위 3개에 포함 0건. 아래 모든 지연 값은 broker quota 효과를 포함한 값
@@ -260,7 +260,7 @@
 | 결함 | 증상 | 수정 |
 |---|---|---|
 | `warm-window.sh`의 계정 범위 | seed 50,000개에서 윈도 5의 시작 계정 50,401이 범위 밖이라 `report`가 지연 값을 내지 못해(`None`) 첫 워밍업이 중단 | 3 윈도마다 시작 계정을 되돌림(`48001 + ((n-1) % 3) * 600`, 48,001~49,800). 수정 뒤 8 윈도 모두 값 출력 |
-| `scenario.sh rebalance`의 consumer-4 기동 | `ATLAS_APP_IMAGE`가 없으면 `compose up`이 이미지를 새로 빌드하려다 `/build/libs/Atlas-application.jar not found`로 실패하고 출력이 `/dev/null`로 버려져 consumer-4 합류 0건 | 실행 중 consumer-1의 이미지를 읽어 `--no-build`로 기동. 수정 뒤 `assigned_lines_after_event` 16, JVM 3 → 2 → 3 |
+| `scenario.sh rebalance`의 consumer-4 기동 | `ATLAS_APP_IMAGE`가 없으면 `compose up`이 이미지를 새로 빌드하려다 `/build/libs/atlas-application.jar not found`로 실패하고 출력이 `/dev/null`로 버려져 consumer-4 합류 0건 | 실행 중 consumer-1의 이미지를 읽어 `--no-build`로 기동. 수정 뒤 `assigned_lines_after_event` 16, JVM 3 → 2 → 3 |
 | README C-1 복귀 명령 | `$S compose c1 stop consumer-4`는 `consumer-scale` profile 없이 대상을 찾지 못하고, `up -d consumer-3`는 같은 빌드 실패 | 복귀 명령에 `ATLAS_APP_IMAGE`, `--profile consumer-scale`, `--no-build` 반영 |
 
 - 영향 run: C-1의 첫 두 rebalance(`rebalance-061119`는 consumer-3 정지만 수행, `rebalance-061438`은 앞 run이 consumer-3를 복구하지 못해 멤버 변화 0건이라 무효)는 아래 rebalance 판정 n에서 제외하고 표에는 기록

@@ -37,3 +37,4 @@ load-tests/evidence/exp*/artifacts/*.txt
 load-tests/evidence/exp158/*.json
 load-tests/evidence/kafka-1056/*.json
 docs/03-experiments/*.jsonl
+!docs/03-experiments/traffic-audit-2026-12.jsonl

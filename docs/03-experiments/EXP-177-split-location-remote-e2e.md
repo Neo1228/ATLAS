@@ -101,7 +101,7 @@
 ## 해석
 
 - H1~H4 전부 통과, 코드 결함 0건, 코드 수정 0건
-- 반올림: 환불마다 따로 반올림하면 143 + 71 + 71 = 285 cents로 1 cent 잔여, 누적 KRW를 한 번 반올림하는 방식(`PaymentRefunds`)으로 합 286 cents(capture와 동일)
+- 반올림: 환불마다 따로 반올림하면 143 + 71 + 71 = 285 cents로 1 cent 잔여, 누적 KRW를 한 번 반올림하는 방식(`PaymentRefundWorkflow`)으로 합 286 cents(capture와 동일)
 - 이중 restock 0건: 같은 key 동시 3요청, 순차 재전송, 거절 요청 뒤 location DB `inventory_reservation_restock` 합 불변
 - 한 요청의 item당 location 1곳(`Duplicate cancellation item ids must be combined`): A와 B 동시 취소에는 요청 2회 필요, 설계 제약이며 결함 아님
 
@@ -165,7 +165,7 @@
 - FX는 `SYNTHETIC_FIXTURE` 고정 환율이며 BOK ECOS 실시간 환율 경로는 제외
 - PayPal Sandbox 1회라 Sandbox 쪽 간헐 오류는 관측 범위 밖
 - 한 order item에 location 2곳을 한 요청으로 담는 취소는 API가 허용하지 않아 시험 대상이 아님
-- 수량 4와 단가 1,000원 한 가지 조합만 실행. 반올림 경계 금액은 [`PaymentLifecycleIntegrationTest`](../../Atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java) 범위
+- 수량 4와 단가 1,000원 한 가지 조합만 실행. 반올림 경계 금액은 [`PaymentLifecycleIntegrationTest`](../../atlas-application/src/test/java/com/atlas/payment/PaymentLifecycleIntegrationTest.java) 범위
 
 ## 결론
 

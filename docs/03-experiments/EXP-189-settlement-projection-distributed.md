@@ -33,8 +33,8 @@
 | 구성 | 내용 |
 |---|---|
 | 원본 outbox | V41 `settlement_entry_event`: 판매자 귀속 항목 삽입과 같은 트랜잭션에서 (tx_id, 항목 id, 판매자 id) 기록. 트리거는 만들고 꺼 둠, 켜기 전 비용 0 |
-| relay | `SettlementEntryEventScheduler`: lease, xmin 안전 읽기, topic `atlas.settlement.ledger-entries`(12 partition, RF 3, min.insync 2), key = sellerId |
-| 투영 JVM | 측정 당시 별도 Boot 모듈 `atlas-settlement-projection`(이후 `Atlas-settlement` 안으로 합치고 같은 앱 이미지를 역할 설정으로 띄움, 아래 검증 상태): ledgerEntryId 유일 제약으로 중복 제거, `GREATEST`로 워터마크 전진, 일별 합과 판매자 잔액 |
+| relay | `SettlementEntryEventWorker`: lease, xmin 안전 읽기, topic `atlas.settlement.ledger-entries`(12 partition, RF 3, min.insync 2), key = sellerId |
+| 투영 JVM | 측정 당시 별도 Boot 모듈 `atlas-settlement-projection`(이후 `atlas-settlement` 안으로 합치고 같은 앱 이미지를 역할 설정으로 띄움, 아래 검증 상태): ledgerEntryId 유일 제약으로 중복 제거, `GREATEST`로 워터마크 전진, 일별 합과 판매자 잔액 |
 | 투영 DB | 별도 PostgreSQL 18.6, 원본 DB 직접 읽기 0건 |
 | 대사 | relay가 30초 간격으로 구간 (from, to]의 판매자별 (항목 수, 부호 있는 금액 합, 항목 hash xor)를 같은 key로 항목 뒤에 발행, 투영이 같은 구간을 자기 표에서 계산해 비교, 불일치 구간을 `settlement_projection_drift`에 기록 |
 | coverage audit | 원장 항목마다 이벤트 존재 여부를 1분 간격으로 대조(트리거 누락 탐지) |
@@ -305,7 +305,7 @@
 
 ## clean 창 재측정 사전 등록 (#1255, 첫 재측정 run 전)
 
-- 배경: 최종 판정의 재검토 조건(시작 load1 < 8인 steady run 3개 이상에서 H1, H2 재측정)과 모듈 병합 뒤 구조(`Atlas-application` 이미지의 역할 설정)에서 지연과 lag를 처음 재는 측정
+- 배경: 최종 판정의 재검토 조건(시작 load1 < 8인 steady run 3개 이상에서 H1, H2 재측정)과 모듈 병합 뒤 구조(`atlas-application` 이미지의 역할 설정)에서 지연과 lag를 처음 재는 측정
 - 대상: 같은 이미지 role 설정의 투영 JVM 2대(힙 512 MiB 유지), Kafka 3 broker, 항목 200만 행 backfill, 이 하네스의 `e2e.sh` 그대로
 - run 정의
   - 가동 직후 run 1개(60초): JIT 전 구간이라 별도 표기, 판정에서 제외
@@ -327,7 +327,7 @@
 
 ### 재측정 조건과 이탈 기록
 
-- 구성: 병합 뒤 `Atlas-application` 이미지(커밋 `f755af03`)를 역할 설정으로 띄운 투영 JVM 2대(`-Xmx512m`, `ATLAS_SETTLEMENT_PROJECTION_ENABLED=true`, `ATLAS_SCHEDULING_ENABLED=false`), Kafka 3 broker, 원본과 투영 PostgreSQL 18.6, 원본 항목 200만 행 backfill
+- 구성: 병합 뒤 `atlas-application` 이미지(커밋 `f755af03`)를 역할 설정으로 띄운 투영 JVM 2대(`-Xmx512m`, `ATLAS_SETTLEMENT_PROJECTION_ENABLED=true`, `ATLAS_SCHEDULING_ENABLED=false`), Kafka 3 broker, 원본과 투영 PostgreSQL 18.6, 원본 항목 200만 행 backfill
 - run마다 시작 load1을 호스트(`uptime`)와 Colima VM 두 곳에서 기록, 사전 등록 규칙대로 호스트 8 이상이면 시작 거부
 - 이탈 3건
   - `e2e.sh seed`의 마감 행 삽입이 `settlement_seller_balance_checkpoint_pkey` 중복으로 실패(앱 JVM의 마감 worker가 먼저 행을 만든 것으로 추정, 확정 불가)
@@ -465,7 +465,7 @@
 
 ### 재실행 조건과 이탈 기록
 
-- 구성: 커밋 `b8e6fcf9`의 `Atlas-application` 이미지(`ev-b8e6fcf9245a`) 투영 JVM 2대(`-Xmx512m`), Kafka 3 broker(힙 512 MiB, 한도 960m, cpus 0.75), 원본·투영 PostgreSQL 각 1536m, cpus 1.5, 원본 항목 200만 행 backfill
+- 구성: 커밋 `b8e6fcf9`의 `atlas-application` 이미지(`ev-b8e6fcf9245a`) 투영 JVM 2대(`-Xmx512m`), Kafka 3 broker(힙 512 MiB, 한도 960m, cpus 0.75), 원본·투영 PostgreSQL 각 1536m, cpus 1.5, 원본 항목 200만 행 backfill
 - 창: A-1(잠금 tag `eva`, 2026-12-13 04:06 취득, 약 22분 뒤 release), A-2(`eva-cmp`, 04:28 취득, 약 14분 뒤 release), 둘 다 보유자 확인 뒤 실행, 창마다 스택 down 확인(라벨 컨테이너 0개)
 - 하네스 수정(A-1 창 안, 규칙 밖 판단)
   - `e2e.sh seed`가 `after-seed.sql`의 마감 행 INSERT에서 `settlement_seller_balance_checkpoint_pkey` 중복으로 실패. 앞 clean 창과 같은 증상, 앱 JVM의 마감 worker가 스택 기동 직후 같은 판매자 1,000명 행을 먼저 넣은 것이 원인 후보이고 확정 불가
@@ -1063,6 +1063,6 @@
 - 보강: 쌍 10개 중 clean 5개, 쌍 7~10은 데이터를 본 뒤 추가, 같은 창 steady 2 run은 clean 기준(시작 load1 < 8) 밖
 - 비교 하네스: A0~A4 n = 3 중 clean은 A0, A3만 3/3, 나머지는 clean 1~2/3, 암 사이 순서 효과 포함
 - 하네스 결함: A4 refresh 3회차 이후 성공 여부 확인 불가, 첫 시도 1회 무효
-- 구조 변경: 측정은 별도 Boot 모듈(JVM 힙 512 MiB)로 했고, 이후 모듈을 `Atlas-settlement`로 합치고 앱 이미지 역할 설정으로 바꿈. 합친 구성의 시간 값은 이 문서에 없음, 같은 SQL과 같은 consumer 설정이라 정합성 불변식 시험은 같은 이름으로 이동
-- 합친 뒤 스모크(2026-12-12): `e2e.sh up`, `enable`, `load 1 3 smoke 1`, `drain` 통과, 투영 JVM 2대가 `Atlas-application` 이미지 role 설정으로 기동, 분개 4건(항목 16건) 투영 후 `GET /api/internal/settlement-projection/sellers/{id}/balance` 200. 첫 기동은 `JavaMailSender` bean 부재로 투영 JVM 기동 실패(`SPRING_MAIL_HOST` 추가로 해소), 대시보드 지표 9종은 Prometheus에서 조회 가능(`relay.failed`는 첫 실패 전 series 없음)
+- 구조 변경: 측정은 별도 Boot 모듈(JVM 힙 512 MiB)로 했고, 이후 모듈을 `atlas-settlement`로 합치고 앱 이미지 역할 설정으로 바꿈. 합친 구성의 시간 값은 이 문서에 없음, 같은 SQL과 같은 consumer 설정이라 정합성 불변식 시험은 같은 이름으로 이동
+- 합친 뒤 스모크(2026-12-12): `e2e.sh up`, `enable`, `load 1 3 smoke 1`, `drain` 통과, 투영 JVM 2대가 `atlas-application` 이미지 role 설정으로 기동, 분개 4건(항목 16건) 투영 후 `GET /api/internal/settlement-projection/sellers/{id}/balance` 200. 첫 기동은 `JavaMailSender` bean 부재로 투영 JVM 기동 실패(`SPRING_MAIL_HOST` 추가로 해소), 대시보드 지표 9종은 Prometheus에서 조회 가능(`relay.failed`는 첫 실패 전 series 없음)
 - 반입 제외: pgbench 원로그, k6 원자료는 저장소 밖(`~/atlas-eva-out`)

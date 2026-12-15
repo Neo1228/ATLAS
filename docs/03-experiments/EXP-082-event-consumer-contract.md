@@ -40,7 +40,7 @@
 - 적용: 레코드마다 `(workflowId, aggregateVersion)`로 PostgreSQL `INSERT ... ON CONFLICT DO NOTHING`, 1행 삽입 시에만 부수 효과 행을 한 트랜잭션으로 삽입
 - commit: 적용 뒤 별도
 - 관측: 부수 효과 테이블에 유일 제약 없음, 중복 적용이 행 수로 노출
-- 생산 쪽: 실제 `ReservationEventScheduler`, `ReservationEventRepository`, `KafkaReservationEventPublisher`(모의 아님)
+- 생산 쪽: 실제 `ReservationEventWorker`, `ReservationEventRepository`, `KafkaReservationEventPublisher`(모의 아님)
 - 중복 시나리오: `ReservationEventKafkaIntegrationTest`와 같은 방식으로 첫 묶음 전송 뒤 실패 유도, relay가 같은 묶음 재전송(`FailingAfterSendPublisher`, 이 PR에서 두 테스트가 공유하도록 파일 분리)
 - 환경: `postgres:18.6` 1개, `apache/kafka:3.9.1`(KRaft 단일 노드) 1개(Testcontainers, Colima), 클라이언트 `kafka-clients` 4.2.2
 - 기반: 테스트마다 새 스키마와 새 토픽, 기반 main `546d8002`
@@ -114,7 +114,7 @@
 
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_RYUK_DISABLED=true
-./gradlew --no-build-cache :Atlas-application:cleanTest :Atlas-application:test --tests 'com.atlas.order.ReservationEventConsumerKafkaIntegrationTest'
+./gradlew --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.order.ReservationEventConsumerKafkaIntegrationTest'
 ```
 
 ## 검증 상태

@@ -92,7 +92,7 @@
 - 같은 key 재시도 뒤 Cart 수량 5
 - `DELETE FROM order_reorder_request WHERE idempotency_key = ?`로 record 삭제, 같은 key·본문 재요청 → **HTTP 200**, 같은 SKU 수량 7(Reorder의 Cart 1회 추가 합산)
 - 실패 성격: 새 Order 생성 아닌 Cart 수량 중복 합산
-- 명령: `./gradlew :Atlas-application:test --tests 'com.atlas.BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge'` → BUILD SUCCESSFUL
+- 명령: `./gradlew :atlas-application:test --tests 'com.atlas.BuyerFlowIntegrationTest.terminalCartOrderCanBeReorderedWithCurrentCatalogAndIdempotentCartMerge'` → BUILD SUCCESSFUL
 
 ## 외삽과 후속 측정
 

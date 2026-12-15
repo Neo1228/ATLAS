@@ -141,7 +141,7 @@
 ### F1: 결제 복구 재시도 예산 (H1·H2·H3)
 
 - 방법: `PaymentRecoveryRetryBudgetIntegrationTest`
-- 스택: PostgreSQL 18.6(Testcontainers), 실제 `PaymentRecoveryScheduler`, PayPal stub(`create-order` 503)
+- 스택: PostgreSQL 18.6(Testcontainers), 실제 `PaymentRecoveryWorker`, PayPal stub(`create-order` 503)
 - 설정: main `application.yml`을 파일로 읽어 자리표시자 기본값으로 푼 운영 기본값
   - 시험 classpath의 `application.yml`이 main 파일을 가리기 때문
 - 시간: 대기 0
@@ -185,7 +185,7 @@
 - 202 유도: 시도 M회는 재예약 M−1번, 최솟값 합 511.5 + (M−11) × 450초
 - 202 유도: window 86,400초 이상 최소 M = 202, 최솟값 합 86,461.5초
 - 202 유도: 201회면 최솟값 합 86,011.5초
-- 202 유도: window과 backoff 상한이 정한 값, `PaymentRecoverySchedulerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow`가 main `application.yml` 기본값으로 확인
+- 202 유도: window과 backoff 상한이 정한 값, `PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow`가 main `application.yml` 기본값으로 확인
 - 두 방향 시험: 몇 분 장애가 더는 `NEEDS_REVIEW`로 미전환
   - 6시간 장애 시험, main 값 8 복원 시 8번째 claim에서 실패(변이 ①)
 - 두 방향 시험: 독이 든 job은 버려진 claim 8회에서 정지(한도만 올린 구성은 변이 ②로 검출)
@@ -223,7 +223,7 @@
 ### F1 뒤 PayPal 부하 (H10)
 
 - 방법: 사전 등록대로
-- 스택 worker: 실제 `PaymentRecoveryScheduler` 3개(같은 JVM, 각자 poll 스레드, batch 10)
+- 스택 worker: 실제 `PaymentRecoveryWorker` 3개(같은 JVM, 각자 poll 스레드, batch 10)
 - 스택 DB·stub: PostgreSQL 18.6, PayPal stub(장애 동안 `create-order` 503)
 - 대상: 1,000건이 같은 순간 결과 불명(최악의 동기 출발)
 - 시간 축: 12배 압축
@@ -260,7 +260,7 @@
 - 판정 이유 1: 최댓값 18이 상한 30 안
 - 판정 이유 2: 회복 몰림 0건(5분 최댓값 6)
 - 판정 이유 3: full jitter(지연 0~지수값 균등)는 무료 수정 아님
-  - 지연 최솟값 약 0으로 "202회 = 24시간 window" 유도와 시험(`PaymentRecoverySchedulerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow`) 불성립
+  - 지연 최솟값 약 0으로 "202회 = 24시간 window" 유도와 시험(`PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow`) 불성립
   - 변경 시 `max-attempts` 재유도 또는 하한 있는 decorrelated jitter 사용
 - 재검토 조건: 장애 중 복구 조회 PayPal 429
 - 재검토 조건: 동시 미확정 결제가 상한(30회/초 × 평균 backoff 675초 ≈ 2만 건) 근접 시 full jitter와 비교

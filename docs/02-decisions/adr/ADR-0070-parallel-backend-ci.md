@@ -92,7 +92,7 @@
 ## 재현
 
 ```sh
-ATLAS_TEST_SHARD=1/4 ./gradlew :Atlas-application:test
+ATLAS_TEST_SHARD=1/4 ./gradlew :atlas-application:test
 python3 scripts/ci/update-test-shard-weights.py --run <Backend CI run id>
 ```
 

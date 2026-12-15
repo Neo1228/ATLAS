@@ -107,7 +107,7 @@
 - **전환 조건 1**: 동시 만료 대상 distinct seller-SKU가 tick당 100을 반복 초과
 - **전환 조건 2**: 운영 지표의 만료 지연(가장 오래된 만료 대상 나이) 지속 증가, replica 증설에도 미감소
 - **전환 조건 3**: 요청 경로 밖 키 잠금 보유·만료 없는 롤백 보유자 확인
-- **관측 지표**: `ScheduledExpiryMetricsScheduler` admission sweep 실행 시간, 변경 건수, 가장 오래된 만료 대상 나이(현재 지표 부재, 필요 시 추가)
+- **관측 지표**: `ScheduledExpiryMetricsWorker` admission sweep 실행 시간, 변경 건수, 가장 오래된 만료 대상 나이(현재 지표 부재, 필요 시 추가)
 - **적용 시**: claim 방식(프로토타입) + 키별 만료 트랜잭션 크기 상한, MISSING 카운터, 쿼리 형태 검증
   - 새 테이블·Redis 불필요
 

@@ -40,7 +40,7 @@
 
 ## 방법: 재현 하네스(저장소 밖 `$TMPDIR/slow`)
 
-- 대상: `:Atlas-application:test`를 fork 1개로 실행
+- 대상: `:atlas-application:test`를 fork 1개로 실행
 - 기록: 같은 시각의 클래스 시작·종료와 스택
 - 하네스 위치: 저장소 미포함(실험 도구, CI 불필요)
 - Gradle init script 수집 항목
@@ -88,7 +88,7 @@
 - 누적(`base1`, 풀 수는 서로 다른 `HikariPool-N` 이름 수)
   - 클래스 순번 15: Hikari 풀 10개, 스레드 129개
   - 클래스 순번 120: 풀 31개, 스레드 355개
-  - 순번 120의 내역: `Atlas-*` 스케줄러 스레드 124개, `HttpClient-SelectorManager` 87개
+  - 순번 120의 내역: `atlas-*` 스케줄러 스레드 124개, `HttpClient-SelectorManager` 87개
   - 클래스 경과에 따른 단조 증가
   - 로그: `HikariPool-N - Failed to validate connection`이 풀 8개에서 5~10회씩
 - JVM 종료 시 같은 현상
@@ -174,7 +174,7 @@
   - 오염 속에서도 수정 쪽 우세, 조건은 불완전 동일
   - 값은 로컬 8 vCPU, CI 러너(ubuntu-latest)는 `운영 게이트`(GitHub 호스티드 러너 실행 필요)
   - CI 감소분: 추정(CI 종료 훅 31~63초와 shard 편차의 동일 원인은 정황까지만)
-- 수정 후 `:Atlas-application:test` 전 실행: 실패 0건
+- 수정 후 `:atlas-application:test` 전 실행: 실패 0건
 
 ## 수렴 테스트 간헐 실패
 

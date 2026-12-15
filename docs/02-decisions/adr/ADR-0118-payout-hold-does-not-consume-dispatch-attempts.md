@@ -12,18 +12,18 @@
   - [ADR-0030](ADR-0030-paypal-currency-boundary.md): 재시도는 저장된 같은 환율 스냅샷 사용
 - 근거
   - 이슈 [#785](https://github.com/Neo1228/ATLAS/issues/785), [PR #758](https://github.com/Neo1228/ATLAS/pull/758) `관측 근거 갱신 (2026-11-30)`
-  - 회귀 시험 `HeldPayoutReleaseIntegrationTest`(2건), `PayoutDispatchSchedulerTest`(보류 3개 메서드, 4건)
+  - 회귀 시험 `HeldPayoutReleaseIntegrationTest`(2건), `PayoutDispatchWorkerTest`(보류 3개 메서드, 4건)
   - D-205
 - 근거(결정 7)
   - 이슈 [#787](https://github.com/Neo1228/ATLAS/issues/787), D-206
   - `HeldPayoutReleaseIntegrationTest`(#787 3건), `PayoutStoreIntegrationTest`(3건)
-  - `PayoutDispatchApprovalCommitServiceTest`(4건), `PayoutDispatchSchedulerTest`
+  - `PayoutDispatchApprovalCommitServiceTest`(4건), `PayoutDispatchWorkerTest`
 
 ## 문제
 
 - 원 제목 전단: 보류된 지급은 송금 시도 한도를 쓰지 않고 보류 나이에 비례한 간격(1분~1시간)으로 재확인
 - 원 제목 후단: PayPal 인계 전 지급에 60일 보류 나이 한도 적용
-- 현재 동작: 송금 worker(`PayoutDispatchScheduler`)는 outbox 행 claim 때 `attempt_count`를 1 증가
+- 현재 동작: 송금 worker(`PayoutDispatchWorker`)는 outbox 행 claim 때 `attempt_count`를 1 증가
   - 보류 판정(`PayoutHoldCheck`)이 사유를 반환하면 PayPal 미호출, 행 지연
   - 그런데 그 claim도 시도 1회로 집계
   - 지연 간격: 실패 재시도와 같은 1, 2, 4, … 초
@@ -45,7 +45,7 @@
 | 분쟁 협의 20일 + 판정 10일 | [PayPal disputes overview](https://developer.paypal.com/disputes/overview)(`fetch-doc.py`로 읽음) |
 | 항소 가능, 항소 기간은 이 문서에 미기재 | 같은 문서 |
 | `sender_batch_id` 30일 중복 방지, 결과 모호 시 새 ID 대신 `NEEDS_REVIEW` | ADR-0057 |
-| `APPROVED` 이탈 송금 경로는 `beginDispatch` 하나, worker는 성공 뒤에만 `createBatch` 호출 | `SettlementPayoutServiceImpl.beginDispatch`, `PayoutDispatchScheduler.process` |
+| `APPROVED` 이탈 송금 경로는 `beginDispatch` 하나, worker는 성공 뒤에만 `createBatch` 호출 | `SettlementPayoutServiceImpl.beginDispatch`, `PayoutDispatchWorker.process` |
 | 분쟁 보류 판정 1회 7문장, 진행 분쟁 10건 22 ms·1,000건 41 ms | ADR-0116 3절 |
 | 기본 worker 5초마다 1행 claim, 1인스턴스 시간당 720행 | `application.yml`(`poll-interval` PT5S, `batch-size` 1) |
 
@@ -170,7 +170,7 @@
 
 ## 변이 시험
 
-- 방식: 결정마다 해당 부분만 되돌리고 `HeldPayoutReleaseIntegrationTest`, `PayoutDispatchSchedulerTest` 실행
+- 방식: 결정마다 해당 부분만 되돌리고 `HeldPayoutReleaseIntegrationTest`, `PayoutDispatchWorkerTest` 실행
 
 | 되돌린 것 | 결과 |
 |---|---|

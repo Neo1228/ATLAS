@@ -28,7 +28,7 @@
 | Q1 | 주문 이력 다음 쪽 `findSellerOrdersBefore`, `findBuyerOrdersBefore`, `findSellerReturnsBefore` | 판매자, 구매자 HTTP | 사용자 요청 |
 | Q2 | claim 보상 대기 목록 `findPendingClaimCompensations`, 게이지 `countClaimRejectedByPaymentStatus`·`oldestClaimRejectedPendingAt` | 판매자 콘솔, metrics scrape | 요청, scrape마다 4+1회 |
 | Q3 | 환불 대사 후보 `listPendingForProviderReconciliation` | PayPal pull 대사 | 주기, 500건씩 |
-| Q4 | reconciliation drift scan `findDrifts` | `ReconciliationFindingScheduler` | 5분(기본 비활성) |
+| Q4 | reconciliation drift scan `findDrifts` | `ReconciliationFindingScanner` | 5분(기본 비활성) |
 | Q5 | 리뷰 gate `findDeliveredOrderItemId` | 리뷰 작성 | 요청 |
 | Q6 | 구매자 hold 한도 `findOpenHold`·`findRecentlyExpiredHeldSku` | 장바구니 checkout | 요청 |
 | Q7 | 감사 존재 검사 `domain_audit_event` EXISTS | 운영자 환불 재시도 | 요청 |
@@ -260,7 +260,7 @@
 
 ## 검증
 
-- `./gradlew :Atlas-application:test --tests com.atlas.schema.HotTableReadPathIntegrationTest` 4건 통과, 변경 전 코드에서 2건, V39 없이 2건 실패
+- `./gradlew :atlas-application:test --tests com.atlas.schema.HotTableReadPathIntegrationTest` 4건 통과, 변경 전 코드에서 2건, V39 없이 2건 실패
 - `ModuleBoundaryTest` 통과
 - 측정 원자료(plan JSON, TSV)는 `experiment-artifacts.md`에 따라 저장소 밖 보관
 

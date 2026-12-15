@@ -83,7 +83,7 @@
 ## 검증
 
 - `LoadSheddingFilterTest` bounded wait test
-- `:Atlas-application:test --tests '*LoadShedding*'` 통과
+- `:atlas-application:test --tests '*LoadShedding*'` 통과
 - `checkstyleMain/Test` 통과
 - 기본 `critical-wait=PT0S` 유지
 - 4 arm summary/report 확인

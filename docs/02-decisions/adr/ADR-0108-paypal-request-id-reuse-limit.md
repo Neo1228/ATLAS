@@ -8,7 +8,7 @@
 ## 문제
 
 - 결제 시도: PayPal 요청 id 4개(주문 생성, authorize, capture, void)를 한 번 생성(`PaymentServiceImpl.java:753-756`)
-- 환불 작업: 요청 id 1개 생성(`PaymentRefunds.java:181-183`)
+- 환불 작업: 요청 id 1개 생성(`PaymentRefundWorkflow.java:181-183`)
 - 재시도: 모두 같은 id 재전송
 - PayPal: id를 정해진 기간만 기억
 - 문서 공백 1: 보관 기간 경과 뒤 같은 id 재전송의 이중 지급 엔드포인트 여부
@@ -57,25 +57,25 @@ refund: "The user can make the call again with the same ID in the `PayPal-Reques
 
 | 경로 | 재전송 POST | file:line | 같은 id 최대 나이 |
 |---|---|---|---|
-| 결제 복구 worker | 주문 생성, authorize, capture, void | `PaymentRecoveryScheduler.java:74-78`(202회, `PT24H`), `:232`, `:256`, `:258` | window 24시간, 재큐로 상한 소멸 |
+| 결제 복구 worker | 주문 생성, authorize, capture, void | `PaymentRecoveryWorker.java:74-78`(202회, `PT24H`), `:232`, `:256`, `:258` | window 24시간, 재큐로 상한 소멸 |
 | 구매자 복귀, reconcile, 취소 void | authorize, capture, void | `PaymentServiceImpl.java:164-199`, `:201-265`, `:329` | 상한 0건 |
-| 같은 멱등 키 환불 재요청 | refund | `OrderRefundServiceImpl.java:150-155`, `PaymentRefunds.java:140-150` | 수정 전 0건, 수정 뒤 30일 |
-| 환불 복구 worker | refund | `PaymentRecoveryScheduler.java:265-277`(`:273`) | 수정 전 0건(재큐), 수정 뒤 30일 |
-| PayPal 웹훅 | 상태 반영만 | `PaymentWebhooks.java:126-160` | 미해당 |
+| 같은 멱등 키 환불 재요청 | refund | `OrderRefundServiceImpl.java:150-155`, `PaymentRefundWorkflow.java:140-150` | 수정 전 0건, 수정 뒤 30일 |
+| 환불 복구 worker | refund | `PaymentRecoveryWorker.java:265-277`(`:273`) | 수정 전 0건(재큐), 수정 뒤 30일 |
+| PayPal 웹훅 | 상태 반영만 | `PaymentWebhookProcessor.java:126-160` | 미해당 |
 
 - 결제 복구 worker: 주문 생성, authorize, capture, void 재전송
-  - 호출: `PaymentRecoveryScheduler.java:74-78`(202회 `PT24H`), `:232`, `:256`, `:258`
+  - 호출: `PaymentRecoveryWorker.java:74-78`(202회 `PT24H`), `:232`, `:256`, `:258`
   - window 검사: `PaymentRecoveryRepository.java:263`
 - 구매자 복귀, 클라이언트 reconcile, 취소 void: authorize/capture/void
   - 호출: `PaymentServiceImpl.java:164-199`, `:201-265`, `:329`, 공통 `performPhase` `:622-650`
   - 복구 job 상태: 미참조
 - 같은 멱등 키 환불 재요청(판매자 환불, 반품 검수): refund
-  - 호출: `OrderRefundServiceImpl.java:150-155`, `PaymentRefunds.java:140-150` → `:206-217`
+  - 호출: `OrderRefundServiceImpl.java:150-155`, `PaymentRefundWorkflow.java:140-150` → `:206-217`
   - 상한: 수정 전 0건, 수정 뒤 30일
 - 환불 복구 worker: refund
-  - 호출: `PaymentRecoveryScheduler.java:265-277`(`:273`)
+  - 호출: `PaymentRecoveryWorker.java:265-277`(`:273`)
   - 상한: 수정 전 0건(재큐), 수정 뒤 30일
-- PayPal 웹훅: 상태 반영만(`PaymentWebhooks.java:126-160`), 상한 미해당
+- PayPal 웹훅: 상태 반영만(`PaymentWebhookProcessor.java:126-160`), 상한 미해당
 - window 구조: window 하나 24시간
   - 재시작: 운영자 재큐(`PaymentRecoveryRepository.java:410-441`, 최대 3회 `PaymentRecoveryOperatorService.java:22`), 구매자 복귀(`PaymentRecoveryRepository.java:73-90`)
   - 재큐 시점 상한 부재 → 절대 나이 상한 부재

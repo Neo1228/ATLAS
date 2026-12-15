@@ -16,7 +16,7 @@
   - `ReturnRecommendationReviewEvaluationTest.recordedDowngradeOfAnApprovalWithoutBuyerTextIsNotApplied`
   - `reviewSwitchOffNeverCallsTheSharedModel`
 - 모듈 병합(2026-11-30, D-207, [#793](https://github.com/Neo1228/ATLAS/issues/793))
-  - 내용: 쇼핑 비서의 `Atlas-ai` 모듈 통합(패키지 `com.atlas.ai`)
+  - 내용: 쇼핑 비서의 `atlas-ai` 모듈 통합(패키지 `com.atlas.ai`)
   - 반품 검토 스위치: `atlas.order.return.recommendation.llm-review-enabled`(`ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED`, 기본 꺼짐), order의 `ReturnRecommendationReviewer`에 유지
   - 모델 호출: order 소유 계약 `ReturnRecommendationReviewLlm` 경유
   - 이 문서 결정: 변경 0건

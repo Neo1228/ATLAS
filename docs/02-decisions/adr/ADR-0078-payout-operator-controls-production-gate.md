@@ -40,7 +40,7 @@
 | 운영자 간 maker-checker | 미적용 | `verified_by` 미조회, 동일인 차단 수단 0건 |
 | MFA | 미적용 | HTTP Basic 단일 비밀번호 |
 | 지급 일정 | 정의 0건 | 지급 생성 `@Scheduled` 0건 |
-| 건당 한도, 잔액 사전 확인 | 미적용 | `Atlas-payment` grep 0건, 미열람 경로 잔존 |
+| 건당 한도, 잔액 사전 확인 | 미적용 | `atlas-payment` grep 0건, 미열람 경로 잔존 |
 
 - 지급 경로 기본 비활성: 적용
   - `application.yml:171`(`ATLAS_PAYPAL_PAYOUTS_ENABLED:false`), `:177` worker `false`, `:188` operator `false`
@@ -87,9 +87,9 @@
 - 지급 일정: 정의 0건
   - 지급 생성 경로: Seller 요청만
   - 지급 생성 `@Scheduled`: 0건
-  - `@Scheduled` 용도: `PayoutDispatchScheduler` outbox 폴링, `PayoutRiskMetrics`
+  - `@Scheduled` 용도: `PayoutDispatchWorker` outbox 폴링, `PayoutRiskMetrics`
 - 건당 한도, provider 잔액 사전 확인: 미적용(코드 0건)
-  - 탐색 범위: `Atlas-payment/src/main`, `service/payout`
+  - 탐색 범위: `atlas-payment/src/main`, `service/payout`
   - `insufficient`, 건당 상한 관련 코드 0건(git grep)
   - 미배제: 미열람 경로의 코드 잔존
 
@@ -426,7 +426,7 @@
 
 - 실행 환경: 개발 머신 1대, 단일 실행
 - 새 테스트 `PayoutOperatorSecurityTest` 2건
-  - 명령: `:Atlas-application:test --tests com.atlas.application.PayoutOperatorSecurityTest`
+  - 명령: `:atlas-application:test --tests com.atlas.application.PayoutOperatorSecurityTest`
   - 결과: tests=2 failures=0
 - 변이 1: 운영자 chain의 `hasRole(...)`를 `permitAll()`로 변경
   - 결과: `anonymousAndInvalidCredentialsCannotApprovePayoutOrVerifyProfile` 실패
@@ -440,7 +440,7 @@
 
 - 측정: `PayoutOperatorSecurityTest` 2건 tests=2 failures=0, 변이 2건 각 해당 테스트 실패, 개발 머신 단일 실행
 - 계산: gate 11개를 종결 유형(1 검증, 2 결정, 3 외부 차단)으로 분류, gate 1, 2, 4, 5는 외부 입력 0건
-- 가정: 건당 한도 / 잔액 사전 확인은 `Atlas-payment` grep 0건 기준, 미열람 경로 잔존
+- 가정: 건당 한도 / 잔액 사전 확인은 `atlas-payment` grep 0건 기준, 미열람 경로 잔존
 - 설계상 제외: 실제 필터 chain 순서(`@Order(1)`)와 다른 chain 상호작용 — Mock MVC 수준 테스트, 형제 chain 테스트가 대체 근거
 - 운영 게이트: PayPal 상인 권한 / South Korea 발송 적격은 PayPal 회신 0건, gate 2 외부 차단 유지
 - 운영 게이트: 사람별 신원, 운영자 간 maker-checker, MFA는 [ADR-0092](ADR-0092-payout-operator-person-identity-and-maker-checker.md) / ADR-0094 구현 범위

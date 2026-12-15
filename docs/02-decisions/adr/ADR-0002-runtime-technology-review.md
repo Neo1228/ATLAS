@@ -69,9 +69,9 @@
 
 - **HTTP 오류:** Spring `ProblemDetail` / RFC 9457 사용
 - 표준 `type/title/status/detail`과 기계 판독용 `code` 반환
-- `Atlas-application`의 `GlobalExceptionHandler`가 module not-found/conflict, request validation/framework 오류, 예상하지 못한 500 담당
+- `atlas-application`의 `GlobalExceptionHandler`가 module not-found/conflict, request validation/framework 오류, 예상하지 못한 500 담당
 - 내부 500 상세는 client 미노출
-- **오류 소유권:** 각 도메인은 reason code 보유 typed exception 하나 제공, `Atlas-application`이 code를 HTTP 응답으로 변환
+- **오류 소유권:** 각 도메인은 reason code 보유 typed exception 하나 제공, `atlas-application`이 code를 HTTP 응답으로 변환
 - `IllegalArgumentException`은 client 계약 미사용
 - Controller별 `ResponseStatusException` mapping 금지
 - **검증:** HTTP request 형식은 Jakarta Bean Validation

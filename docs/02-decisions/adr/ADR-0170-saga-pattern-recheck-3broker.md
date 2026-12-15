@@ -68,4 +68,4 @@
 - #1259 재실행: 61 run 전부 게이트 CLEAN, (c2) 포화 처리율 재현성 32.1% 차이, 같은 ρ 비교는 λ가 패턴마다 다르고 같은 절대 도착률 비교(`abs`) 실행 0건, payment와 ledger를 합친 변형 (am)은 X3 실행 0건과 ledger 거절 경로 0건 가정, 호스트 load1이 8 이상으로 시작한 run이 29건
 - GUI 증거(Jaeger trace 3, Kafka UI 2, Grafana 4)는 EXP-192 "GUI 증거와 추가 run" 절
 - 교정 환경 재실행(#1255): 18 run, 코드 수정 0건. 환경 교정 항목을 한 번에 바꿨으므로 burst stuck 감소와 지연 단축의 원인 분리 0건, (a) burst n=1, 호스트 load1은 18 run 중 11 run이 시작 때 8 이상(README 시작 게이트는 호스트 load1을 기록만)
-- m1.2(공유 transaction 모양)는 재수집 0건이고 EXP-183 값을 인용(`Atlas-*/src/main` 변경 0건, `tx-static` 값 동일)
+- m1.2(공유 transaction 모양)는 재수집 0건이고 EXP-183 값을 인용(`atlas-*/src/main` 변경 0건, `tx-static` 값 동일)

@@ -173,7 +173,7 @@
 - 잠금 문장 출처: `log_statement=all` 서버 로그
 - 보유 행 확인: `pgrowlocks`
 
-- 운영자 1단계(`PaymentRefunds.resolveExpiredRefund`)
+- 운영자 1단계(`PaymentRefundWorkflow.resolveExpiredRefund`)
   - ① 환불 작업 `FOR UPDATE` → 커밋
   - ② 결제 시도 `FOR NO KEY UPDATE` → 환불 작업 `FOR UPDATE`
     - 이후: 환불 작업 갱신, 복구 job 갱신, 감사 행, 커밋

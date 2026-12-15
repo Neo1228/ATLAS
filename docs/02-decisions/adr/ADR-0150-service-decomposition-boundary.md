@@ -35,7 +35,7 @@
 - `ShoppingTools` -> `ShoppingTools`
 - ArchUnit: repository name, controller name, artificial helper suffix 검사
 - `#1128`의 줄 수 기준 분리 중단
-- migration 이름: `PayoutDispatchRepository` -> `PayoutDispatchRepository`, `PayoutOperatorActionRepository` -> `PayoutOperatorActionRepository`, `SellerPayoutProfileRepository` -> `SellerPayoutProfileRepository`, `PayPalBalanceReportRepository` -> `PayPalBalanceReportRepository`, `ShoppingTools` -> `ShoppingTools`, `InventoryAdvisoryLock` -> `InventoryAdvisoryLock`
+- migration 이름: `JdbcPayoutDispatchRepository` -> `JdbcPayoutDispatchRepository`, `JdbcPayoutOperatorActionRepository` -> `JdbcPayoutOperatorActionRepository`, `JdbcSellerPayoutProfileRepository` -> `JdbcSellerPayoutProfileRepository`, `JdbcPayPalBalanceReportRepository` -> `JdbcPayPalBalanceReportRepository`, `ShoppingTools` -> `ShoppingTools`, `InventoryAdvisoryLock` -> `InventoryAdvisoryLock`
 - 공개 API, transaction, provider 호출, lock 경계 변경 0건
 
 - 이전 이름 표기: `JdbcPayoutDispatchStore`, `JdbcPayoutDispatchStore.java:57-72`, `JdbcPayoutDispatchStore.java:63`, `JdbcPayoutOperatorActionStore`, `JdbcSellerPayoutProfileStore`, `JdbcPayPalBalanceReportStore`, `ShoppingToolExecutor`, `ShoppingToolExecutor[execute]`, `InventoryAdvisoryLockKey`, `InventoryAdvisoryLockKey.encode`, `InventoryAdvisoryLockKeyTest`, `JdbcPayoutDispatchStore.claim`, `JdbcPayPalBalanceReportStore.countPendingExceptions`, `JdbcPayoutDispatchStore.metricsSnapshot`
@@ -51,10 +51,10 @@
 
 ## 검증
 
-- `Atlas-admission:test`: 36 tests
-- `Atlas-order:test`: 92 tests
-- `Atlas-payment:test`: 100 tests
-- `:Atlas-application:compileJava`, `compileTestJava`, `checkstyleMain`
+- `atlas-admission:test`: 36 tests
+- `atlas-order:test`: 92 tests
+- `atlas-payment:test`: 100 tests
+- `:atlas-application:compileJava`, `compileTestJava`, `checkstyleMain`
 - 성능 측정 아님, 구조 판단
 
 ## 기준

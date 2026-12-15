@@ -112,7 +112,7 @@
 
 ## 후속 변경 (ADR-0142)
 
-- 구현 class: `LocationCallBulkhead` → `RemoteLocationClient.CellGuard`
+- 구현 class: `LocationCallBulkhead` → `LocationCellGuard`
 - 상한 단위: 전체 location 공유 → `locationId`별 분리
 - 같은 설정 `max-concurrent-calls`를 cell별 상한으로 해석
 - 계수기 이름 `atlas.inventory.location.bulkhead.rejected` 유지, `location` tag 추가

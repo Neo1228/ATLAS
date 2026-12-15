@@ -160,7 +160,7 @@
 ## 재실행 명령 (EXP-143)
 
 ```sh
-# 클래스패스 준비: :Atlas-application:bootJar 한 번(JDK 25 toolchain). before 조건은 #660 부모 커밋 소스를 앞에 놓는다.
+# 클래스패스 준비: :atlas-application:bootJar 한 번(JDK 25 toolchain). before 조건은 #660 부모 커밋 소스를 앞에 놓는다.
 ARM=before ROUND=p20a TRIALS=8 PHASES=3 \
   load-tests/kafka-outage/real-mode/run-real-mode.sh
 ARM=after  ROUND=p20a TRIALS=8 PHASES=3 \
@@ -193,7 +193,7 @@ ARM=before ROUND=cl412 TRIALS=8 PHASES=3 KAFKA_CLIENTS_JAR=<kafka-clients-4.1.2.
 
 - 배경: #843 완료 기준 "원래 20초 조건 결과는 재현/미재현 표기와 무관하게 실행 출력과 일치" 확인
 - 범위: 저장소에 커밋된 `load-tests/kafka-outage/real-mode/` 산출물만으로 클린 worktree에서 재실행
-- 환경: `origin/main` worktree `test/843-real-mode-repro-verify`, JDK 25 `:Atlas-application:bootJar` 1회, Docker 29.5.2(Colima 8 CPU), `apache/kafka:3.9.1` 단일 KRaft
+- 환경: `origin/main` worktree `test/843-real-mode-repro-verify`, JDK 25 `:atlas-application:bootJar` 1회, Docker 29.5.2(Colima 8 CPU), `apache/kafka:3.9.1` 단일 KRaft
 - 조건: 초당 20 workflow(v1, 1초 뒤 v2), 묶음 500, replica 2, 파티션 3, 복제 1, 부하 10초 뒤 `docker pause` 20초
 - 호스트 잠금: `measure-lock.sh acquire exp843-real 40`, 실행 중 다른 `atlasexp` 라벨 컨테이너 0개, 종료 뒤 `release`
 - 클래스 정체(시작 줄): before `CHUNK_BYTES=false producer={batch.size=null, linger.ms=5}`, after `CHUNK_BYTES=true producer={batch.size=131072, linger.ms=1000}`, `clients=4.2.2`
@@ -245,7 +245,7 @@ ARM=before ROUND=cl412 TRIALS=8 PHASES=3 KAFKA_CLIENTS_JAR=<kafka-clients-4.1.2.
 # JDK 25, 클린 worktree. jar는 한 번만 빌드한다.
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 export DOCKER_HOST=unix://$HOME/.colima/default/docker.sock
-./gradlew :Atlas-application:bootJar -x test --console=plain -q
+./gradlew :atlas-application:bootJar -x test --console=plain -q
 bash .omp/scripts/measure-lock.sh acquire exp843-real 40
 
 ARM=before ROUND=p20v2 TRIALS=8 PHASES=3 load-tests/kafka-outage/real-mode/run-real-mode.sh

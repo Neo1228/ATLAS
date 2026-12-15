@@ -29,7 +29,7 @@
 - top-level helper 0건
 - `ClaimRejectedRefund`/`ProviderAdjustment`/`RefundLedger`/`Errors` nested
 - 공개 API, 환불 상태, settlement 순서, claim 보상 계약 변경 0건
-- 기존 `Atlas-order` tests 92건 통과
+- 기존 `atlas-order` tests 92건 통과
 
 ## 대안
 
@@ -42,8 +42,8 @@
 
 ## 검증
 
-- `./gradlew :Atlas-order:test`
-- `./gradlew :Atlas-order:checkstyleMain :Atlas-order:checkstyleTest`
+- `./gradlew :atlas-order:test`
+- `./gradlew :atlas-order:checkstyleMain :atlas-order:checkstyleTest`
 - claim compensation, provider adjustment, refund ledger tests
 - 한계: 성능 측정 아님, 구조 분리
 
@@ -149,8 +149,8 @@
 ## 배포
 
 1. 코드 배포
-2. `Atlas-order` tests
-3. `Atlas-application` ModuleBoundary
+2. `atlas-order` tests
+3. `atlas-application` ModuleBoundary
 4. refund/claim/provider metric 확인
 5. 문제 시 이전 jar로 rollback
 
@@ -161,7 +161,7 @@
 ## 테스트 명령
 
 ```sh
-./gradlew :Atlas-order:test \
+./gradlew :atlas-order:test \
   --tests '*OrderRefundServiceImplTest' \
   --tests '*OrderRefundServiceImplLocationCancellationTest' \
   --tests '*OrderRefundProviderAdjustmentTest' \

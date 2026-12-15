@@ -47,7 +47,7 @@
 4. **원자성 근거: Buyer cart 행 잠금**
    - 확인(`BuyerCheckoutRepository.findOpenHold`)과 생성: `carts.lockForCheckout`의 `SELECT ... FOR UPDATE` 아래 같은 transaction
    - 효과: 같은 Buyer의 cart checkout 직렬화
-   - 전제 기재 위치: 기대는 코드(`CartCheckoutServiceImpl.HoldLimits.enforce`, ADR-0117에서 `CartCheckoutServiceImpl`에서 분리) 옆
+   - 전제 기재 위치: 기대는 코드(`BuyerHoldLimits.enforce`, ADR-0117에서 `CartCheckoutServiceImpl`에서 분리) 옆
    - 스키마 변경: 0건
 5. **기본값 위치: `CartCheckoutServiceImpl` 생성자의 `@Value` 한 곳**
    - 근거: 시험용 `application.yml`이 운영 파일을 가리킴
@@ -73,7 +73,7 @@
      - 실패하지 않은 우리 환불(`payment_refund_operation`)
      - 원장 차감 대상 provider 발 환불
      - 역전(`payment_provider_adjustment`, POSTING, POSTED)의 원화와 센트 합
-   - consumer: 우리 환불(`PaymentRefunds`), provider 사건 기록(`ProviderAdjustmentRecorder`)
+   - consumer: 우리 환불(`PaymentRefundWorkflow`), provider 사건 기록(`ProviderAdjustmentRecorder`)
    - 이전 결함: 우리 환불이 우리 operation만 계산
      - 결과: 대시보드 환불, 역전 뒤 우리 환불의 남은 capture 초과 요청
    - 회귀 시험: `ProviderOriginatedMoneyEventIntegrationTest.ourRefundDashboardRefundAndReversalShareOneRemainingCapture`
@@ -139,4 +139,4 @@
 
 ## 정정
 
-- 정정: 구 `CartCheckoutServiceImpl.enforceCartCheckoutServiceImpl.HoldLimits`는 현재 `CartCheckoutServiceImpl.HoldLimits.enforce`
+- 정정: 구 `CartCheckoutServiceImpl.enforceBuyerHoldLimits`는 현재 `BuyerHoldLimits.enforce`

@@ -10,7 +10,7 @@
 
 ## 맥락
 
-ATLAS는 `Atlas-inventory-location`을 location별 독립 runtime과 PostgreSQL로 배포한다. application은 `locationId`별 endpoint로 예약, claim, release를 호출한다.
+ATLAS는 `atlas-inventory-location`을 location별 독립 runtime과 PostgreSQL로 배포한다. application은 `locationId`별 endpoint로 예약, claim, release를 호출한다.
 
 기존 `atlas.inventory.location.bulkhead`는 모든 location 호출이 하나의 semaphore를 공유했다. 느린 cell 하나가 permit을 오래 점유하면 정상 cell 호출까지 `INVENTORY_BUSY`로 거절된다. 이는 location을 나눈 이유인 장애 격리를 무너뜨리는 noisy-neighbor다.
 
@@ -18,7 +18,7 @@ cell 간 transaction은 원래 없다. 재고 정본은 각 cell의 row lock과 
 
 ## 결정
 
-- `RemoteLocationClient.CellGuard`
+- `LocationCellGuard`
   - `locationId`별 semaphore, `max-concurrent-calls`를 cell 상한으로 해석
   - 요청 스레드와 복구 worker가 같은 cell permit 공유
   - 초과 호출: 전송 전 `RETRYABLE_UNKNOWN`(`INVENTORY_BUSY`)
@@ -59,13 +59,13 @@ cell 간 transaction은 원래 없다. 재고 정본은 각 cell의 row lock과 
 
 ## 검증
 
-- `RemoteLocationClientCellGuardTest`
+- `LocationCellGuardTest`
   - cell A permit 점유 중 cell B 호출 성공
   - 동시 실패 2회 뒤 circuit open, 전송 0건
   - cooldown 뒤 probe 성공, 이후 정상 호출
 - `HttpLocationClientTest`
   - 기존 unknown status·bulkhead 거절 계약 유지
-- `./gradlew :Atlas-application:test --tests 'com.atlas.application.service.impl.*Location*'`
+- `./gradlew :atlas-application:test --tests 'com.atlas.application.service.impl.*Location*'`
 - 한계: 실제 다중 cell 지연·장애 부하 측정은 별도 실험. circuit 기본 on 전 운영 지표 확인 선행
 
 ## 외부 기준

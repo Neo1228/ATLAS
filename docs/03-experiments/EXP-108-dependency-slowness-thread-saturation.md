@@ -41,8 +41,8 @@
 | `POST /api/checkouts/{id}/payment` | `CheckoutPaymentServiceImpl` → `PaymentServiceImpl.submitCheckout*` | `CheckoutPaymentServiceImpl.java:147-148` | 아니오. transaction은 139행 종료 |
 | `GET /api/checkouts/{id}/payment/return`, `/api/orders/{id}/payment/return` | `completeCheckoutApproval`/`completeApproval` → `PaymentServiceImpl.completeApprovalForOwner` | `PaymentServiceImpl.java:192` | 아니오. 조회 transaction(170-188)이 끝난 뒤 호출 |
 | `POST …/reconcile`, `POST …/cancel` | `reconcile*`, `voidAuthorization*`, `reconcileForCancellation` → `performPhase` | `PaymentServiceImpl.java:625,627,630` | 아니오. `reservePhase` 520-563과 `finalizePhase` 580-601 사이에서만 호출 |
-| `POST /api/webhooks/paypal`(인증 없음, `ApiSecurityConfiguration`의 `permitAll`) | `PayPalWebhookService.handle` → `PaymentWebhooks.verifyPayPalWebhook` → `PayPalRestClient.postWebhook` | `PayPalWebhookService.java:39`, `PaymentWebhooks.java:63` | 아니오. 검증은 transaction(`PayPalWebhookService.java:51`) 시작 전 |
-| 환불 | `OrderRefundServiceImpl.refund` → `PaymentRefunds` | `OrderRefundServiceImpl.java:154-155`, `PaymentRefunds.java:214-216` | 아니오 |
+| `POST /api/webhooks/paypal`(인증 없음, `ApiSecurityConfiguration`의 `permitAll`) | `PayPalWebhookService.handle` → `PaymentWebhookProcessor.verifyPayPalWebhook` → `PayPalRestClient.postWebhook` | `PayPalWebhookService.java:39`, `PaymentWebhookProcessor.java:63` | 아니오. 검증은 transaction(`PayPalWebhookService.java:51`) 시작 전 |
+| 환불 | `OrderRefundServiceImpl.refund` → `PaymentRefundWorkflow` | `OrderRefundServiceImpl.java:154-155`, `PaymentRefundWorkflow.java:214-216` | 아니오 |
 
 - 모든 provider 호출: `PayPalRestClient` 경유
 - 연결 2 s/읽기 10 s: `PayPalRestClient.java:54-55` 정의, `:305-312` JDK `HttpClient`·`setReadTimeout` 적용
@@ -53,7 +53,7 @@
 - 첫 provider 호출 앞 FX 스냅샷: `PaymentServiceImpl.ensureFxSnapshot`(`:433-464`)
 - 환율 API: 읽기 3 s, `FrankfurterExchangeRateProvider.java:41`, 같은 요청 스레드
 - 기존 완화: 실패 뒤 15 s 재호출 억제(`application.yml` `failure-backoff`)
-- 같은 owner(주문, checkout) provider 호출: `OwnerLocks.java:20` `synchronized` 직렬화(`PaymentServiceImpl.java:801`)
+- 같은 owner(주문, checkout) provider 호출: `OwnerLockRegistry.java:20` `synchronized` 직렬화(`PaymentServiceImpl.java:801`)
 - 같은 owner 중복 요청: 두 번째 스레드의 잠금 대기
 - 코드 관찰(측정 0건): `OrderServiceImpl.java:187`·`CheckoutPaymentServiceImpl.java:130`의 `payments.prepareInitial`/`prepareCheckout`
 - 호출 위치: 호출자 DB transaction 내부, `withOwnerLock` 사용(`PaymentServiceImpl.java:94,105`)
@@ -76,7 +76,7 @@
 
 ### worker provider 호출 경로
 
-- `PaymentRecoveryScheduler`: `resolveExpiredApproval`(`:217`)와 `orders.reconcilePayment`(`:241`), `retryRefundOperation`(`:258`)
+- `PaymentRecoveryWorker`: `resolveExpiredApproval`(`:217`)와 `orders.reconcilePayment`(`:241`), `retryRefundOperation`(`:258`)
 - 실행 컨텍스트: 스케줄러 스레드, 요청 경로와 같은 `PaymentServiceImpl`/`PayPalRestClient`
 - 호출 스택 구분: 요청 스레드·worker 구분 불가
 - 위치 worker: `LocationReservationServiceImpl.recoverDue`(`:280`)에서 `process`(`:302`), `inventory.reserve`(`:345,411`)
@@ -110,7 +110,7 @@
 
 ## 측정 방법 (사전 등록)
 
-- 대상: `9a14fe4c`의 `Atlas-application` bootJar, 별도 JVM(JDK 25, `-Xms1g -Xmx1g`)
+- 대상: `9a14fe4c`의 `atlas-application` bootJar, 별도 JVM(JDK 25, `-Xms1g -Xmx1g`)
 - PayPal: `ATLAS_PAYMENT_PROVIDER=paypal`·로컬 가짜 서버(`ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true`)
 - 위치 서비스 endpoint: 로컬 가짜 서버
 - PostgreSQL: 18.6 컨테이너(`max_connections=200`)
@@ -394,13 +394,13 @@
 | M2: 거절하면서도 호출을 먼저 보냄 | 2 실패(1, 2번) |
 
 - 변이 복원: `cmp` 동일 확인
-- 기존 `Atlas-payment` 시험: 통과(`:Atlas-payment:test`)
+- 기존 `atlas-payment` 시험: 통과(`:atlas-payment:test`)
 
 ## 후속
 
 - 위치 서비스 호출 동시 상한: 재검토 조건 ADR-0098 ③
 - 코드 관찰(측정 0건): `OrderServiceImpl.java:187`·`CheckoutPaymentServiceImpl.java:130`의 `prepareInitial`/`prepareCheckout`
-- 대기 지점: 호출자 DB transaction 내 `OwnerLocks` `synchronized`
+- 대기 지점: 호출자 DB transaction 내 `OwnerLockRegistry` `synchronized`
 - 조건: 같은 주문 중복 제출, PayPal 호출 스레드의 잠금 보유
 - 대기 상한: PayPal 읽기 상한
 - 판단: 측정 전 결함 단정 0건
@@ -531,7 +531,7 @@ docker exec -i <이름> psql -U atlas -d atlas -v sellers=20 -v products_per_sel
 # 앱(기준 jar: 이 PR의 기준 커밋 9a14fe4c의 bootJar)
 ATLAS_PAYMENT_PROVIDER=paypal PAYPAL_BASE_URL=http://127.0.0.1:<PayPal 포트> ATLAS_PAYPAL_LOCAL_PROXY_ENABLED=true \
 PAYPAL_CLIENT_ID=<가짜> PAYPAL_CLIENT_SECRET=<가짜> PAYPAL_WEBHOOK_ID=<가짜> ATLAS_EXCHANGE_RATE_PROVIDER=frankfurter \
-java -Xms1g -Xmx1g -jar Atlas-application.jar --server.port=<앱 포트> --management.server.port=<관리 포트> \
+java -Xms1g -Xmx1g -jar atlas-application.jar --server.port=<앱 포트> --management.server.port=<관리 포트> \
   --spring.profiles.active=observability --atlas.order-inventory-reservation.enabled=true \
   --atlas.order-inventory-reservation.api-token=<32자 이상> --atlas.order-inventory-reservation.service-token=<32자 이상> \
   "--atlas.order-inventory-reservation.location-endpoints=<위치 ID>=http://127.0.0.1:<위치 포트>"

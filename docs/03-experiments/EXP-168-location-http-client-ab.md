@@ -95,8 +95,8 @@
 
 - `RemoteLocationClientTest` parameterized simple/jdk: unknown status 분류 동일
 - `RemoteLocationClientTest` bulkhead test: simple 공유 상한 유지
-- `:Atlas-application:test --tests '*RemoteLocationClientTest'` 통과
-- `:Atlas-application:checkstyleMain` 통과
+- `:atlas-application:test --tests '*RemoteLocationClientTest'` 통과
+- `:atlas-application:checkstyleMain` 통과
 - config: `atlas.order-inventory-reservation.location.http-client=simple|jdk`
 - 기본값 simple, migration 0건
 

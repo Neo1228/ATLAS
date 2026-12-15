@@ -97,7 +97,7 @@ flowchart LR
   - 운영 용량, SLO
 - 이 변경은 부하 시험 대상 제외
 - 검증 환경: macOS 27.2 arm64, JDK 25.0.5, Colima, PostgreSQL 18.6 Testcontainers
-- `./gradlew --no-daemon --rerun-tasks check :Atlas-application:bootJar` 통과
+- `./gradlew --no-daemon --rerun-tasks check :atlas-application:bootJar` 통과
 - 결과: 38 suites, 196 tests
 - 실패, 오류, skip: 0
 
@@ -108,7 +108,7 @@ flowchart LR
 
 ## 검증 상태
 
-- `측정`: `check :Atlas-application:bootJar` 38 suites / 196 tests, 실패 0
+- `측정`: `check :atlas-application:bootJar` 38 suites / 196 tests, 실패 0
 - `계산`: 판정 읽기 50/s, 읽기 예산 5,000 RPS의 1%
 - `가정`: p95, 캠페인 재검사 빈도, index / cache 미도입
 - `설계상 제외`: DB 실행 계획과 latency, 처리용량, 규모와 SLO 주장

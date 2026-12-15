@@ -161,9 +161,9 @@
 
 | 명령 | 목적 |
 |---|---|
-| `./gradlew :Atlas-application:test --tests '*ServiceLayerBoundaryTest'` | 계층 계약 |
-| `./gradlew :Atlas-application:test --tests '*ModuleBoundaryTest'` | 모듈 경계 |
-| `./gradlew :Atlas-application:test --tests '*ProviderLayerContractTest'` | provider |
+| `./gradlew :atlas-application:test --tests '*ServiceLayerBoundaryTest'` | 계층 계약 |
+| `./gradlew :atlas-application:test --tests '*ModuleBoundaryTest'` | 모듈 경계 |
+| `./gradlew :atlas-application:test --tests '*ProviderLayerContractTest'` | provider |
 | `python3 .omp/scripts/layout-audit.py HEAD --repo .` | naming |
 | `./gradlew clean check` | 전체 |
 

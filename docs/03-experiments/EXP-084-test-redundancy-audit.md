@@ -32,7 +32,7 @@
 - 결과: `BUILD SUCCESSFUL`
 - JUnit XML 합계: 클래스 169개, 테스트 999건, 실패 0, 건너뜀 0
 - 소스 집계: `@Test`/`@ParameterizedTest` 926건, 파라미터 테스트의 실행 수 증가
-- 실행 범위: `Atlas-application` 테스트만 실제 실행, 클래스별 시간 합 281초
+- 실행 범위: `atlas-application` 테스트만 실제 실행, 클래스별 시간 합 281초
 - 나머지 모듈 `test`: Gradle 빌드 캐시 복원(`FROM-CACHE`), 시간은 이전 실행 값
 - 최장 클래스(합 281초): `LocationFaultConvergenceIntegrationTest` 21.6초, `BuyerFlowIntegrationTest` 19.5초
 - 다음 순위: `PayoutDispatchProviderIntegrationTest` 19.2초, `LocationReservationServiceIntegrationTest` 18.0초
@@ -75,7 +75,7 @@
 
 | 후보 | 기각 이유 |
 | --- | --- |
-| `order`/`payment`의 `OwnerLocksTest` 두 개(본문 diff 0줄) | SUT 두 개, 테스트 중복 아님(상세 아래) |
+| `order`/`payment`의 `OwnerLockRegistryTest` 두 개(본문 diff 0줄) | SUT 두 개, 테스트 중복 아님(상세 아래) |
 | `ExpirySweepPolicyTest`(order)와 `AdmissionExpirySweepPolicyTest` | 서로 다른 SUT 클래스(본문 diff 40줄) |
 | `InventoryLocationLayerBoundaryTest`와 `ModuleBoundaryTest` | `ModuleBoundaryTest`에 `inventorylocation` 참조 0건, 구조 테스트라 보존 대상 |
 | `FxRateCallCostIntegrationTest.identicalAmountConversionsReuseTheCachedQuote`와 `CachingExchangeRateProviderTest.repeatedLookupsWithinTtlHitTheDelegateOnce` | EXP-041 인용 테스트, 클래스 1.8초, context 공유로 삭제 이득 0 |
@@ -88,13 +88,13 @@
 
 ### 후보별 상세
 
-- `OwnerLocksTest` 두 개: 두 모듈의 같은 이름 클래스 각각 검증, SUT 두 개
-- `OwnerLocksTest` 실행(EXP-105): 두 클래스 `diff` 비교
+- `OwnerLockRegistryTest` 두 개: 두 모듈의 같은 이름 클래스 각각 검증, SUT 두 개
+- `OwnerLockRegistryTest` 실행(EXP-105): 두 클래스 `diff` 비교
 - 차이: `package` 줄, `@Component` import와 어노테이션, `public` 한정자까지 7줄
 - 락 로직 본문: 동일
-- `OwnerLocksTest` 결정: 클래스 통합은 모듈 경계(order와 payment의 상호 비의존) 설계 판단이라 감사 범위 밖
-- `OwnerLocksTest` 유지: SUT가 둘인 동안 삭제 보류
-- `OwnerLocksTest` 재검토: 한쪽만 수정되고 다른 쪽 미추종인 변경의 `git log` 1건, 또는 `ModuleBoundaryTest`의 공용 모듈 허용 전환
+- `OwnerLockRegistryTest` 결정: 클래스 통합은 모듈 경계(order와 payment의 상호 비의존) 설계 판단이라 감사 범위 밖
+- `OwnerLockRegistryTest` 유지: SUT가 둘인 동안 삭제 보류
+- `OwnerLockRegistryTest` 재검토: 한쪽만 수정되고 다른 쪽 미추종인 변경의 `git log` 1건, 또는 `ModuleBoundaryTest`의 공용 모듈 허용 전환
 - `ExpirySweepPolicyTest`: 서로 다른 SUT, 본문 diff 40줄
 - `InventoryLocationLayerBoundaryTest`: `ModuleBoundaryTest`에 `inventorylocation` 참조 0건(grep), 구조 테스트라 규칙상 보존
 - `FxRateCallCostIntegrationTest`: 불변식 중복이나 EXP-041의 측정 근거 인용, 클래스 전체 1.8초, 같은 Spring context 공유로 삭제 이득 0
@@ -152,7 +152,7 @@
 
 | 변이 | 변경 | 결과 |
 |---|---|---|
-| no-change | `./gradlew --no-daemon --console=plain :Atlas-application:test --tests 'com.atlas.application.service.PayPalWebhookServiceTest'` | 3/3 통과, `BUILD SUCCESSFUL` |
+| no-change | `./gradlew --no-daemon --console=plain :atlas-application:test --tests 'com.atlas.application.service.PayPalWebhookServiceTest'` | 3/3 통과, `BUILD SUCCESSFUL` |
 | negative 1 | 체크아웃, 주문 재조정 모두를 owner-lock lambda 안으로 이동 | 3/3 실패 |
 | negative 2 | 체크아웃 재조정과 그 안의 `findByAttemptId`를 lock 안으로 이동, 주문 재조정은 밖 | 2/3 실패, `findByAttemptId` 잠금 밖 단정 추가 발동 |
 | negative 3 | 원래 `findByAttemptId`는 밖, 체크아웃 `reconcile` 호출만 `withPayPalWebhookOwnerLock`으로 감쌈 | 대상 테스트 1/3 실패, 다른 2건 통과 |
@@ -162,7 +162,7 @@
 - 세 번째 변이: 의도한 checkout-only 단정의 격리
 - 환경: JDK 25, 단일 JVM, 세 테스트, Docker/PostgreSQL 의존 테스트 미포함
 - 의미: 기존 테스트가 더 정확한 통합 테스트와 비중복이라는 근거
-- 추가 확인: 두 모듈 `OwnerLocks` 본문 차이는 package, `@Component` import/annotation, visibility까지 7줄
+- 추가 확인: 두 모듈 `OwnerLockRegistry` 본문 차이는 package, `@Component` import/annotation, visibility까지 7줄
 - 추가 확인: `InventoryFlashSaleContentionIntegrationTest`의 oversell/conservation assertion은 `InventoryConcurrencyIntegrationTest`의 PostgreSQL 검증과 중복
 - 차이: 처리량 보고, 128-thread 범위
 - 결정: 테스트 유지, 옵트인 분리 후보

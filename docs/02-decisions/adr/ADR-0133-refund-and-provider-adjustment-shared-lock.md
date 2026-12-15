@@ -10,7 +10,7 @@
 
 ## 배경
 
-- 우리 환불(`PaymentRefunds`): attempt 단위 advisory lock, `refundedTotalsForAttempt` 기반 capture 잔액 검사
+- 우리 환불(`PaymentRefundWorkflow`): attempt 단위 advisory lock, `refundedTotalsForAttempt` 기반 capture 잔액 검사
 - Provider 발 환불·역전(`ProviderAdjustmentRecorder`): `payment_attempt` 행 잠금, 같은 누계 기반 잔액 검사
 - 서로 다른 잠금의 동시 실행: 양쪽의 잔액 0 판독과 capture 전액 환불·차감 중복
 - 결과: 판매자 payable 음수 가능성, 금전 정합성 결함
@@ -19,7 +19,7 @@
 
 **`payment_attempt` 행 잠금을 두 경로의 공통 직렬화 지점으로 사용한다.**
 
-1. `PaymentRefunds.reserveRefundOperation`: refund operation 판독 전 `findWithLockByAttemptId`로 attempt 행 잠금
+1. `PaymentRefundWorkflow.reserveRefundOperation`: refund operation 판독 전 `findWithLockByAttemptId`로 attempt 행 잠금
 2. Provider 발 환불·역전: 기존 `findWithLockByProviderCaptureId`로 같은 attempt 행 잠금
 3. 잠금 순서: `payment_attempt → seller payout`, provider 경로의 seller 미잠금으로 순환 대기 부재
 4. 환불 누계·capture 잔액 검사: 잠금 안에서 수행, 잠금 밖 attempt 값의 상한 판단 금지

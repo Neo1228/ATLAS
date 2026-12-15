@@ -162,7 +162,7 @@ OUT=/tmp/exp153 bash load-tests/run-hot-sku-coordinator.sh
 
 실험: [EXP-154](EXP-154-webhook-jitter-and-retry-budget.md)
 
-근거: 구현 `ReservationWebhookScheduler`(full jitter, `max(1, ceil(claimed×0.1))` budget, 초과 `defer`), `ReservationWebhookOutboxRepository.defer`, 단위 테스트 `ReservationWebhookSchedulerTest`. 하네스는 EXP-153과 같고 `WEBHOOK_RETRY_BUDGET_RATIO`(기본 0.1)와 `CALLBACK_URL`을 쓴다
+근거: 구현 `ReservationWebhookWorker`(full jitter, `max(1, ceil(claimed×0.1))` budget, 초과 `defer`), `ReservationWebhookOutboxRepository.defer`, 단위 테스트 `ReservationWebhookWorkerTest`. 하네스는 EXP-153과 같고 `WEBHOOK_RETRY_BUDGET_RATIO`(기본 0.1)와 `CALLBACK_URL`을 쓴다
 
 ```sh
 # clean sink-200, claim 200
@@ -180,12 +180,12 @@ OUT=/tmp/exp154-clean bash load-tests/run-hot-sku-coordinator.sh
 - 원자료 부재: jitter 표본, retry/defer/dead 로그, outbox delivery 행, sink 500 순서 fixture, `report.json` 미커밋. 절대 지연과 jitter 분포는 수치 재계산 불가
 - batch poller 의존 없음: EXP-154 명령은 3부하 batch 미사용
 - `run-hot-sku-coordinator.sh`의 `WARMUP_STOCK`·`WARMUP_SETTLE`과 `load-tests/batch-status-poller.py`는 이 경로에 불필요
-- full jitter, budget, DEAD 로직은 커밋된 `ReservationWebhookScheduler`에 있고 작업 트리의 lease, scheduler 변경은 이 실험 범위 밖
+- full jitter, budget, DEAD 로직은 커밋된 `ReservationWebhookWorker`에 있고 작업 트리의 lease, scheduler 변경은 이 실험 범위 밖
 - 등급 근거: 구동 스크립트, 환경 변수, 코드, 단위 테스트가 저장소에 있어 재측정 경로 문서화(B+). 원자료와 sink fixture 부재로 수치 재계산은 불가(등급 유지)
 
 ## 감사에서 고친 것(2026-12-01)
 
-- EXP-054의 `com.atlas.order.service.CartCheckoutAllocationPolicyTest` → `com.atlas.order.service.impl.CartCheckoutAllocationPolicyTest`(실제 선언 패키지)
+- EXP-054의 `com.atlas.order.service.LocationAllocationPolicyTest` → `com.atlas.order.service.impl.LocationAllocationPolicyTest`(실제 선언 패키지)
 - 2026-12-01: EXP-115의 판매자 락 안 환불 분개 구동기를 [`load-tests/settlement/ledger-driver/`](../../load-tests/settlement/ledger-driver/README.md)로 다시 써서 392k 판매자에서 before/after 방향, 버퍼 수 측정([EXP-144](EXP-144-exp-115-ledger-driver-rewrite-and-392k-direction.md)). 9.7M 값은 `추가 검증`(재측정 경로는 EXP-144에 기록)
 - EXP-117 C4 하네스의 저장소 이관과 경로의 환경 변수화
   - 실행 명령은 `load-tests/replication/README.md` 참조

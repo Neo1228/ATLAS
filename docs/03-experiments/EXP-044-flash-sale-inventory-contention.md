@@ -28,7 +28,7 @@
 
 ## 어떻게 측정했는가
 
-- 테스트: `Atlas-application/src/test/java/com/atlas/inventory/InventoryFlashSaleContentionIntegrationTest.java`
+- 테스트: `atlas-application/src/test/java/com/atlas/inventory/InventoryFlashSaleContentionIntegrationTest.java`
 - Testcontainers PostgreSQL 18.6, 실제 `InventoryService`, `SellerService`, `ProductService` 빈
 - HTTP 계층만 제거, **프로덕션 경로 그대로** 호출
 - 시나리오:

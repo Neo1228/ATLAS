@@ -66,7 +66,7 @@ captured_won=17200 refunded_won=17200
 
 ## 해석
 
-- `OwnerLocks`: **정합성 필수 아닌 경쟁 완화 장치**
+- `OwnerLockRegistry`: **정합성 필수 아닌 경쟁 완화 장치**
 - 근거: 경로별 DB 조건부 갱신, row lock, 누적 상한의 최종 방어선
 - "JVM 락을 `pg_advisory_xact_lock`으로 교체" 작업: **정합성 개선 아님**
 - 검토 시점: 경쟁 빈도 측정에서 지연이 문제일 때만

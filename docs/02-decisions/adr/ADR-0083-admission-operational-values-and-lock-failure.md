@@ -150,7 +150,7 @@
 - **사전 결정 값(구현 전)**
   - 보존: 30일(ticket 생성 시각 기준)
   - 삭제 대상: `EXPIRED`, `CHECKOUT_FAILED`이고 `purchase_order.ticket_id`에 없는 행
-  - 주기: 기존 scheduler 관례([EXP-079](../../03-experiments/EXP-079-expiry-sweep-bound.md), `AuthThrottleMaintenanceScheduler`)
+  - 주기: 기존 scheduler 관례([EXP-079](../../03-experiments/EXP-079-expiry-sweep-bound.md), `AuthThrottleMaintenanceWorker`)
     - 초기 지연 PT5M, 간격 PT10M
     - batch 500(상한 5,000)
   - 속성: `atlas.admission.tombstone.retention`(`P30D`), `purge-batch-size`(500), `purge-initial-delay`(PT5M), `purge-interval`(PT10M)

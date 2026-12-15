@@ -94,7 +94,7 @@
 
 - Hibernate `createLogicalConnection` 91.6MB: n=1 sample, per-workflow 일반화 금지
 - HTTP response close/header parse stack: n=100/90 반복
-- recovery 흐름: `LocationReservationScheduler.poll` → `recoverDue` → `processPendingWorkflow` → `RemoteLocationClient.reserve`
+- recovery 흐름: `LocationReservationWorker.poll` → `recoverDue` → `processPendingWorkflow` → `RemoteLocationClient.reserve`
 
 ### drain
 

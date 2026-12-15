@@ -297,7 +297,7 @@
 - 만료 전용 이벤트: 부재, 구독 가능 유형 205개 중 authorization 관련은 `CREATED`와 `VOIDED`뿐
 - 문서 주장: `VOIDED`는 30일 유효 도달 또는 수동 void, 만료로 오는지는 29일 미대기로 미관측
 - 표기 차이: 문서 "30일"과 이 저장소의 "29일 유효"가 다름
-- 현재 코드: 서명 검증 통과 `PAYMENT.AUTHORIZATION.VOIDED`는 `PaymentWebhooks`에서 `insertReceived`·`markProcessed`만, 결제 시도/복구/환불 상태 무변경
+- 현재 코드: 서명 검증 통과 `PAYMENT.AUTHORIZATION.VOIDED`는 `PaymentWebhookProcessor`에서 `insertReceived`·`markProcessed`만, 결제 시도/복구/환불 상태 무변경
 - 파서 대상: `PAYMENT.AUTHORIZATION.CREATED`와 `PAYMENT.AUTHORIZATION.VOIDED` 이벤트
 - 고정 테스트: `recordedAuthorizationVoidedEventIsOnlyRecorded`(H8)
 - 운영 파서 판독: `eventType`/`resourceId`/`resourceStatus`/`providerOrderId`, 본문 고정 테스트 `recordedAuthorizationVoidedWebhookIsParsedToTheAuthorizationAndItsOrder`
@@ -326,7 +326,7 @@
 
 ## 변이 검증 (규칙 위반 시 실패)
 
-- 절차: 운영 코드에 변이 1개 삽입, 신규 테스트(`PayPalRejectionReplayTest`, `PaymentWebhooksAuthorizationEventTest`) 실행, 원본 복원 후 `cmp` 일치 확인
+- 절차: 운영 코드에 변이 1개 삽입, 신규 테스트(`PayPalRejectionReplayTest`, `PaymentWebhookProcessorAuthorizationEventTest`) 실행, 원본 복원 후 `cmp` 일치 확인
 - 기준선: 변이 전 통과
 
 | 변이 | 실패한 테스트 | 복원(`cmp`) |
@@ -351,7 +351,7 @@
 - 변경 구성: 마이그레이션·플래그 부재, rollback은 `git revert <fix 커밋>`
 - 실행: 임시 브랜치에서 fix 커밋 revert(`hasExpired` 0건 확인)
 - 기존 테스트: `PayPalSandboxResponseReplayTest` 11건, `PayPalPaymentProviderTest` 1건, `PayPalPaymentProviderStatusTest` 2건, 14건 전부 통과
-- 컴파일: `Atlas-application` 테스트 컴파일 확인, 임시 브랜치 삭제
+- 컴파일: `atlas-application` 테스트 컴파일 확인, 임시 브랜치 삭제
 - 범위: 단위 테스트까지, PostgreSQL 통합 테스트로 되돌린 코드는 설계상 제외(단위 테스트 범위)
 
 ## 교란 요인

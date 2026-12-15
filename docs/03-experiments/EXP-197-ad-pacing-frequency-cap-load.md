@@ -13,7 +13,7 @@
 
 ## 조건과 결과
 
-- 실행: `./gradlew :Atlas-ad:check :Atlas-application:checkstyleMain :Atlas-application:checkstyleTest :Atlas-application:test --tests 'com.atlas.ad.AdServingIntegrationTest' --tests 'com.atlas.application.provider.ad.RedisAdFrequencyCapTest' --tests 'com.atlas.ModuleBoundaryTest' --tests 'com.atlas.PackageLayoutRulesTest' --tests 'com.atlas.ModularDataOwnershipTest' --console=plain` → BUILD SUCCESSFUL
+- 실행: `./gradlew :atlas-ad:check :atlas-application:checkstyleMain :atlas-application:checkstyleTest :atlas-application:test --tests 'com.atlas.ad.AdServingIntegrationTest' --tests 'com.atlas.application.provider.ad.RedisAdFrequencyCapTest' --tests 'com.atlas.ModuleBoundaryTest' --tests 'com.atlas.PackageLayoutRulesTest' --tests 'com.atlas.ModularDataOwnershipTest' --console=plain` → BUILD SUCCESSFUL
 - PostgreSQL 통합 test(Testcontainers)와 Redis 7.4 test(Testcontainers)로 실제 SQL·Lua 실행
 
 | 검증 | 결과 |
@@ -54,7 +54,7 @@
 
 - 파일: `evidence/pr-1290/ad1289-freqcap-tight.png`, 공식 grafana-image-renderer panel 6
 - 시간 창: 2026-12-15 12:29:29–12:29:46 KST (epoch 1797305369–1797305386)
-- 생성 명령: `load-tests/evidence/render-panel.sh Atlas-ad 6 1797305369 1797305386 <out.png>`
+- 생성 명령: `load-tests/evidence/render-panel.sh atlas-ad 6 1797305369 1797305386 <out.png>`
 - 보는 법: capped(초록) 약 188 ops/s에서 0으로 감소, reserved(노랑) 약 19 ops/s. 두 계열 모두 빈도 제한 원자 연산 결과
 - sha256: `33ecdd42934a5ee60912370d4ea0a0961ec31ebcd5f8d062dfd1490888b7a438`
 
@@ -72,6 +72,6 @@
 
 - 파일: `evidence/pr-1290/ad1289-value-tight.png`, panel 7
 - 시간 창: 2026-12-15 12:36:42–12:37:00 KST (epoch 1797305802–1797305820)
-- 생성 명령: `load-tests/evidence/render-panel.sh Atlas-ad 7 1797305802 1797305820 <out.png>`
+- 생성 명령: `load-tests/evidence/render-panel.sh atlas-ad 7 1797305802 1797305820 <out.png>`
 - 보는 법: 3초 간격 전환 8회로 증가한 `value_micros` counter 변화율(원/초)이 1.5K에서 3.4K로 상승
 - sha256: `fbcd5f7920363c84f33b44a1d5bafc1ee55059a83f6bdfd53ade0e356f0fcd5d`

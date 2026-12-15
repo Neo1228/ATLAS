@@ -72,8 +72,8 @@
 | # | endpoint | key 유일 범위(DB) | 길이 검증(서비스 / 컬럼) | 비교하는 fact | 저장하는 것 | 동시 같은 key 방어 | 구동 |
 |---|---|---|---|---|---|---|---|
 | 1 | `POST /api/buyers/{ref}/cart/checkout` | `buyer_checkout (buyer_ref, key)` | 221 / 256 | coupon 선택, cart 스냅샷, fingerprint(coupon, queue ticket, spending cap) | checkout + 자식 order row. 응답은 상태로 재구성 | cart row `FOR UPDATE` | 구동 |
-| 2 | `POST /api/checkouts/{id}/reconcile`, `/cancel` | 0건(key는 provider request id 파생 입력) | 221 / 미해당 | 0건, checkout 상태 기계 | 0건 | JVM 내 `OwnerLocks`(`synchronized`, 인스턴스 간 보호 아님) | 구동(cancel) |
-| 3 | `POST /api/orders/{id}/reconcile`, `/cancel` | 0건 | 221 / 미해당 | 0건, order 상태 기계 | 0건 | JVM 내 `OwnerLocks`(인스턴스 간 보호 아님) | 구동(cancel) |
+| 2 | `POST /api/checkouts/{id}/reconcile`, `/cancel` | 0건(key는 provider request id 파생 입력) | 221 / 미해당 | 0건, checkout 상태 기계 | 0건 | JVM 내 `OwnerLockRegistry`(`synchronized`, 인스턴스 간 보호 아님) | 구동(cancel) |
+| 3 | `POST /api/orders/{id}/reconcile`, `/cancel` | 0건 | 221 / 미해당 | 0건, order 상태 기계 | 0건 | JVM 내 `OwnerLockRegistry`(인스턴스 간 보호 아님) | 구동(cancel) |
 | 4 | `POST /api/orders/{id}/reorder` | `order_reorder_request (seller, buyer, key)` PK | 256 / 256 | source order id, `confirmMerge` | record만. replay 응답은 **현재 cart** | order 락 + `INSERT ON CONFLICT DO NOTHING` | 구동 |
 | 5 | `POST /api/sellers/{s}/orders/{o}/refund-records`, `/cancellations` | `order_refund_request (order_id, key)` | 128 / 128 | seller, line(item, qty), 취소 location | refund row(금액 포함). replay는 저장 row | `pg_advisory_xact_lock(order, key)` + order row 락 | 구동(refund) |
 | 6 | `POST /api/buyers/{ref}/orders/{o}/returns` | `order_return (order_id, key)` | 128 / 128 | buyer, seller, line, reason, note | return row | order 락 | 구동 |
@@ -186,7 +186,7 @@
 ## 사전 등록 정정(측정 0건 시점, 하네스 구동 전)
 
 - 정정 시각: 하네스 첫 실행 전. 코드를 다시 읽다 찾은 사실 오류이며 예측은 바꾸지 않고 오류만 기록
-- 정정 1: `admission_ticket` tombstone purge는 기본 활성(`AdmissionTombstoneScheduler`의 `matchIfMissing = true`, `application.yml`의 `purge-enabled: true`), 보존 기준 `P30D`, 하한 1일
+- 정정 1: `admission_ticket` tombstone purge는 기본 활성(`AdmissionTombstoneWorker`의 `matchIfMissing = true`, `application.yml`의 `purge-enabled: true`), 보존 기준 `P30D`, 하한 1일
   - 이 보존 기간은 코드 주석과 `application.yml`에 "같은 Idempotency-Key 재요청이 기존 ticket을 돌려받는 기간"으로 명시
   - H4의 "만료 정책 문서화 0건"은 admission 한정으로 틀린 서술. 문서화 0건 → admission 1건으로 정정하고 판정에서 이 정정을 반영
   - 영향: 9, 10번 campaign/hot SKU join의 key는 EXPIRED/CHECKOUT_FAILED 상태 30일 뒤 재사용 가능. 이 재사용의 이중 side effect 여부는 구동 대상 아님(Clock 조작 필요), 코드 근거만 기록

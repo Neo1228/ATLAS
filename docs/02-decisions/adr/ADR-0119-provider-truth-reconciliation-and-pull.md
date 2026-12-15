@@ -12,9 +12,9 @@
   - [ADR-0111](ADR-0111-provider-originated-refunds-and-disputes.md): provider 시작 환불, 분쟁의 금전 경계
 - 실험: [EXP-128](../../03-experiments/EXP-128-paypal-transaction-and-webhook-pull-reconciliation.md), 시나리오와 호출량 산정, host 측정 미실시
 - 근거 브랜치: `fix/797-paypal-reconciliation`
-  - worker와 service: `PayPalReconciliationScheduler`, `PayPalTransactionReconciliationService`, `PayPalPullReconciliationServiceImpl`
+  - worker와 service: `PayPalReconciliationWorker`, `PayPalTransactionReconciliationService`, `PayPalPullReconciliationServiceImpl`
   - repository와 client: `PayPalReconciliationCheckpointRepository`, `PaymentProviderPullObservationRepository`, `PayPalRestClient`
-  - 시험: `PayPalTransactionReconciliationServiceTest`, `PayPalReconciliationSchedulerTest`
+  - 시험: `PayPalTransactionReconciliationServiceTest`, `PayPalReconciliationWorkerTest`
   - 시험: `PayPalReconciliationCheckpointRepositoryIntegrationTest`, `PayPalRestClientReconciliationTest`(이 세션 실행 기록 없음)
 
 ## 문제
@@ -60,7 +60,7 @@
    - worker: UTC 하루를 Transaction Search로 전량 읽기
      - `start` = 마지막 성공 시각 또는 어제 00:00
      - `end = start + 1일`
-   - provider 행마다 `MATCHED`/`UNMATCHED`/`MISMATCH`와 사유 기록(`PayPalReconciliationScheduler.java:65-100`)
+   - provider 행마다 `MATCHED`/`UNMATCHED`/`MISMATCH`와 사유 기록(`PayPalReconciliationWorker.java:65-100`)
    - payment, refund, ledger 행 변경 0건
    - 차이: WARN 로그 최대 100건, 나머지는 건수 요약
    - 자동 posting과 상태 전이: 0건
@@ -106,7 +106,7 @@
    - refund: 잔여 후보 0건까지
    - 거래 대조: 일별 윈도우 종료마다 `advance`로 `last_successful_at` 전진(`PayPalTransactionReconciliationService.java:43-58`)
      - 실행당 최대 31개 윈도우
-   - 잔여 윈도우 0건: `complete`로 lease 종료(`PayPalReconciliationScheduler.java:125-198`)
+   - 잔여 윈도우 0건: `complete`로 lease 종료(`PayPalReconciliationWorker.java:125-198`)
    - fail closed: page 계약 위반, dispute ID 불일치, 50페이지 초과, 179일 초과 cursor gap
      - page 계약 위반: page 번호 불일치 또는 page size 500 불일치
 7. **job 키 2개**

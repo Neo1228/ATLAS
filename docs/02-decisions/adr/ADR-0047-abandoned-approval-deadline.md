@@ -9,7 +9,7 @@
 - 결제 승인 대기의 외부 신호(구매자 callback) 의존
 - 구매자의 PayPal 승인 화면 닫기만으로 신호 영구 부재
 - 코드 확인 사실:
-  - `PaymentRecoveryScheduler`의 `AUTHORIZATION_PENDING` + approval URL 시 `WAITING_FOR_BUYER` 전환, 반환
+  - `PaymentRecoveryWorker`의 `AUTHORIZATION_PENDING` + approval URL 시 `WAITING_FOR_BUYER` 전환, 반환
   - `claimDue`, `expireExhausted`의 `status = 'PENDING'`만 대상
     - `WAITING_FOR_BUYER`의 claim, `MAX_ATTEMPTS`/`RECOVERY_WINDOW_EXPIRED` 대상 배제
   - `WAITING_FOR_BUYER` 복귀 경로의 buyer callback(`activateAttemptFromBuyer`), provider phase 재개(`resumeAttempt`) 한정, 둘 다 외부 신호 요건

@@ -9,7 +9,7 @@
 
 ## 맥락
 
-ATLAS는 하나의 배포 단위 안에서 `Atlas-*` 모듈을 나눈 modular monolith다. Java 경계는 ArchUnit이 강제하지만, PostgreSQL `public` schema를 함께 쓰므로 다른 모듈 table을 SQL로 직접 읽고 쓰는 경로는 컴파일과 ArchUnit에 잡히지 않는다.
+ATLAS는 하나의 배포 단위 안에서 `atlas-*` 모듈을 나눈 modular monolith다. Java 경계는 ArchUnit이 강제하지만, PostgreSQL `public` schema를 함께 쓰므로 다른 모듈 table을 SQL로 직접 읽고 쓰는 경로는 컴파일과 ArchUnit에 잡히지 않는다.
 
 - application migration이 만드는 table 91개
 - `inventory-location` 전용 PostgreSQL migration이 만드는 table 4개
@@ -32,7 +32,7 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
   - cross-module read 예외: 0건
   - cross-module write: domain module 0건, `platform` append-only table은 shared 예외
   - application write: 조립·유지보수 예외 3건만 허용, 나머지는 CI 실패
-  - `Atlas-application`: 조립 계층으로 모든 app table read 허용
+  - `atlas-application`: 조립 계층으로 모든 app table read 허용
 - scope가 다르면 같은 table 이름을 허용
 - 새 table을 추가하면 migration과 manifest를 같은 변경에서 수정
 
@@ -82,6 +82,6 @@ schema-per-module로 바로 옮기면 migration·배포 위험이 크다. 먼저
 
 ## 검증
 
-- `./gradlew :Atlas-application:test --tests 'com.atlas.ModularDataOwnershipTest'`
+- `./gradlew :atlas-application:test --tests 'com.atlas.ModularDataOwnershipTest'`
 - migration table 95개(중복 `inventory_reservation` 2 scope 포함)와 manifest 일치
 - cross-module read 예외 0건, domain module write 0건, application maintenance write 3건

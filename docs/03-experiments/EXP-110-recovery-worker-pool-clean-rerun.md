@@ -125,7 +125,7 @@
 | H8d | 앱 설정(500 ms)의 폴링 worker/무휴 요청 스레드: 시간 초과 확률 비 [0.5, 2] | 5회 중앙값 비 이탈 | 군별 시도, 시간 초과, 폴링 중단 수 | worker의 연결 열위. 비의 크기, 앱 window R1/H7과 함께 판단, R1 미발동이면 기아 아님 |
 | H8c | 같은 루프의 worker 모사군/요청 모사군 대우 동일: 획득 수 비와 평균 대기 비 [0.8, 1.25] | 어느 하나라도 이탈 | 군별 스레드당 획득 수, 평균, p95 대기 | 앱의 worker/요청 대우 차이. 결과에 크기 기록 |
 
-- H5 세부: `hikaricp.connections.timeout` 증가 0, Atlas-* 스레드 막힘 덤프 0
+- H5 세부: `hikaricp.connections.timeout` 증가 0, atlas-* 스레드 막힘 덤프 0
 - 판정 표본: 칸마다 깨끗한 window n = 10(idle 10, 음성 대조군 3)
 - 0건: rule of three 상한(3/n)
 - 예산 내 n 미달: 도달 n으로 규칙 적용, R2e 미평가 "구별 못 함"(검정력 부족)
@@ -254,7 +254,7 @@
 
 ### worker 쪽: 켬, 깨끗한 window(일감 유형당 3000행)
 
-| 수준(req/s) | n | 폴링 worker 5개 성공 반복 | 폴링 실패 반복 | 결제 복구 시도(행/s) | 예약 RESERVED(행/s) | 재입고 COMPLETED(행/s) | webhook 처리(행/s) | 군별 최장 무진행(초, 7군 중 최대) | 기아 window | Tomcat 스레드 getConnection 대기(덤프 평균) | Atlas-* 대기(덤프 평균) |
+| 수준(req/s) | n | 폴링 worker 5개 성공 반복 | 폴링 실패 반복 | 결제 복구 시도(행/s) | 예약 RESERVED(행/s) | 재입고 COMPLETED(행/s) | webhook 처리(행/s) | 군별 최장 무진행(초, 7군 중 최대) | 기아 window | Tomcat 스레드 getConnection 대기(덤프 평균) | atlas-* 대기(덤프 평균) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 0(idle) | 10 | 118 [117-119] | 0 [0-0] | 9.7 [9.7-9.7] | 23.9 [22.0-24.1] | 25.3 [24.2-25.5] | 0.97 [0.97-1.00] | 1.9 [1.7-2.0] | 0/10 | 0.0 [0.0-0.0] | 0.00 [0.00-0.07] |
 | 60 | 11 | 120 [119-121] | 0 [0-0] | 9.7 [9.3-9.7] | 24.2 [23.3-25.0] | 25.5 [24.9-26.8] | 0.97 [0.97-1.00] | 2.0 [1.7-2.0] | 0/11 | 0.0 [0.0-0.1] | 0.00 [0.00-0.00] |
@@ -264,7 +264,7 @@
 
 ### 음성 대조군(켬, 22초 잠금, 20초, window 3개)
 
-| window | 2xx | 503 | Hikari 시간 초과 | Tomcat 대기 덤프(≥1)/전체 | Atlas-* 대기 덤프(≥1)/전체 | 폴링 실패 반복 | 군별 최장 무진행(초) |
+| window | 2xx | 503 | Hikari 시간 초과 | Tomcat 대기 덤프(≥1)/전체 | atlas-* 대기 덤프(≥1)/전체 | 폴링 실패 반복 | 군별 최장 무진행(초) |
 |---|---|---|---|---|---|---|---|
 | neg1 | 17 | 1143 | 1276.0 | 10/10 | 9/10 | 66 | 20.9, 20.9, 16.2, 10.8, 20.9, 19.8, 20.9 |
 | neg2 | 27 | 1133 | 1267.0 | 10/10 | 10/10 | 65 | 20.9, 20.9, 16.1, 20.9, 14.8, 19.8, 20.9 |
@@ -398,7 +398,7 @@
 - 로컬 경로·계정명: 치환 뒤 검색으로 부재 확인
 
 - 환경
-  - 앱 jar: `./gradlew :Atlas-application:bootJar -x test`(main `201f6361`), JDK 25 `-Xms1g -Xmx1g`
+  - 앱 jar: `./gradlew :atlas-application:bootJar -x test`(main `201f6361`), JDK 25 `-Xms1g -Xmx1g`
   - PostgreSQL: 18.6 컨테이너(`max_connections=200`, `pg_stat_statements`)
   - 카탈로그: `load-tests/seed-catalog-read.sql`(sellers=100, products_per_seller=400)
 - 구동 순서
@@ -418,7 +418,7 @@
   - `sq:<군>:longest`: `pg_stat_statements.calls` 무증가 최장 연속 초
   - `row:<유형>:per_s`: 행 상태 개수 증가율
   - `starved_n`: 일감 잔존 + 2xx 지속의 10초 이상 무진행 구간 수
-  - `http_blocked_mean`, `atlas_blocked_mean`: 덤프당 `HikariPool.getConnection` 막힘 Tomcat·`Atlas-*` 스레드 수 평균
+  - `http_blocked_mean`, `atlas_blocked_mean`: 덤프당 `HikariPool.getConnection` 막힘 Tomcat·`atlas-*` 스레드 수 평균
   - `clean`: 위 깨끗한 window 정의
 
 ### 스크립트 본문
@@ -480,7 +480,7 @@ echo pg not ready; exit 1
 # start-app.sh <on|off> : app jar against the experiment PG and the inventory-location stub. pid -> $W2/app.pid, log -> $W2/app-<arm>.log
 . $W2/env.sh
 arm=$1; shift
-pkill -f "Atlas-application.jar --server.port=$APPPORT" 2>/dev/null; sleep 1
+pkill -f "atlas-application.jar --server.port=$APPPORT" 2>/dev/null; sleep 1
 COMMON=(--server.port=$APPPORT --management.server.port=$MGMT --spring.profiles.active=observability
  --management.endpoints.web.exposure.include=health,prometheus
  --atlas.order-inventory-reservation.enabled=true --atlas.order-inventory-reservation.api-token=exp110-api-token-0123456789abcdef0123456789
@@ -497,7 +497,7 @@ export ATLAS_DB_URL="jdbc:postgresql://127.0.0.1:$PGPORT/atlas?options=-c%20stat
 export ATLAS_DB_USER=atlas ATLAS_DB_PASSWORD=atlas-local-only
 export ATLAS_JWT_SIGNING_SECRET=$(printf 'exp110-jwt-secret-0123456789abcdef0123456789' | base64)
 export ATLAS_PAYMENT_PROVIDER=disabled SPRING_MAIL_HOST=127.0.0.1 SPRING_MAIL_PORT=1025
-nohup java -Xms1g -Xmx1g -jar $REPO/Atlas-application/build/libs/Atlas-application.jar --server.port=$APPPORT "${COMMON[@]:1}" "${ARM[@]}" "$@" > $W2/app-$arm.log 2>&1 &
+nohup java -Xms1g -Xmx1g -jar $REPO/atlas-application/build/libs/atlas-application.jar --server.port=$APPPORT "${COMMON[@]:1}" "${ARM[@]}" "$@" > $W2/app-$arm.log 2>&1 &
 echo $! > $W2/app.pid
 for i in $(seq 1 90); do
   curl -s -o /dev/null http://127.0.0.1:$MGMT/actuator/health && { echo "ready pid=$(cat $W2/app.pid) after ${i}s"; exit 0; }
@@ -605,8 +605,8 @@ import sys, os, re, json, time, subprocess, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 pid, mgmt, app, out, stop = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 NS = 'com.atlas.application.service.'
-WORKERS = ['PaymentRecoveryScheduler', 'CheckoutFinalizationScheduler', 'LocationReservationScheduler', 'LocationRestockScheduler',
-           'PayPalWebhookRetryScheduler', 'ReservationEventScheduler', 'ScheduledExpiryMetricsScheduler']
+WORKERS = ['PaymentRecoveryWorker', 'CheckoutFinalizationWorker', 'LocationReservationWorker', 'LocationRestockWorker',
+           'PayPalWebhookRetryWorker', 'ReservationEventWorker', 'ScheduledExpiryMetricsWorker']
 NAMES = ('hikaricp_connections_active,hikaricp_connections_idle,hikaricp_connections_pending,hikaricp_connections_timeout,'
          'tasks_scheduled_execution_seconds,atlas_order_inventory_recovery_polls,atlas_paypal_webhook_retry_runs,'
          'atlas_expiry_sweep_runs,atlas_payment_recovery_poll_failures,atlas_order_inventory_event_relay_failed')
@@ -933,7 +933,7 @@ if __name__ == '__main__':
         if 'neg' in phases: run_neg()
         if 'matrix' in phases: run_matrix()
     finally:
-        subprocess.run('pkill -f "Atlas-application.jar --server.port=%d"' % APP, shell=True)
+        subprocess.run('pkill -f "atlas-application.jar --server.port=%d"' % APP, shell=True)
         if hold_since is not None or status()['holder'] == ME: release()
         log('runner finished')
 ```
@@ -1008,7 +1008,7 @@ try:
     if rc.time.time() < rc.DEADLINE - 150:
         rc.run_matrix()
 finally:
-    subprocess.run('pkill -f "Atlas-application.jar --server.port=%d"' % rc.APP, shell=True)
+    subprocess.run('pkill -f "atlas-application.jar --server.port=%d"' % rc.APP, shell=True)
     if rc.status()['holder'] == rc.ME: rc.release()
     rc.log('sat runner finished')
 ```
@@ -1210,12 +1210,12 @@ W = [w for w in W if w['kind'] in ('matrix', 'neg')]
 SEEDFAIL = set(os.environ.get('SEEDFAIL', '').split(','))
 STALL = 3.0
 BIG = 10.0
-POLL = {'payment-recovery': ('ex|PaymentRecoveryScheduler.poll', ['fl|atlas_payment_recovery_poll_failures_total|']),
-        'oi-finalizer': ('ex|CheckoutFinalizationScheduler.poll', ['fl|atlas_order_inventory_recovery_polls_total|checkout-finalization']),
-        'oi-reservation': ('ex|LocationReservationScheduler.poll', ['fl|atlas_order_inventory_recovery_polls_total|reservation']),
-        'oi-restock': ('ex|LocationRestockScheduler.poll', ['fl|atlas_order_inventory_recovery_polls_total|restock']),
-        'webhook-retry': ('ex|PayPalWebhookRetryScheduler.retryDueEvents', ['fl|atlas_paypal_webhook_retry_runs_total|'])}
-RELAY = ('ex|ReservationEventScheduler.poll', ['fl|atlas_order_inventory_event_relay_failed_total|'])
+POLL = {'payment-recovery': ('ex|PaymentRecoveryWorker.poll', ['fl|atlas_payment_recovery_poll_failures_total|']),
+        'oi-finalizer': ('ex|CheckoutFinalizationWorker.poll', ['fl|atlas_order_inventory_recovery_polls_total|checkout-finalization']),
+        'oi-reservation': ('ex|LocationReservationWorker.poll', ['fl|atlas_order_inventory_recovery_polls_total|reservation']),
+        'oi-restock': ('ex|LocationRestockWorker.poll', ['fl|atlas_order_inventory_recovery_polls_total|restock']),
+        'webhook-retry': ('ex|PayPalWebhookRetryWorker.retryDueEvents', ['fl|atlas_paypal_webhook_retry_runs_total|'])}
+RELAY = ('ex|ReservationEventWorker.poll', ['fl|atlas_order_inventory_event_relay_failed_total|'])
 SQ = ['payment-claim', 'payment-recovery', 'webhook-retry', 'event-relay', 'oi-reservation', 'oi-restock', 'checkout']
 
 def k6val(d, name, f='count'):

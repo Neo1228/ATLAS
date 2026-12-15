@@ -201,14 +201,14 @@ COMMIT;
 
 - 새 시험: `RefundCapConcurrencyIntegrationTest` 6, `ConcurrentRefundMoneyInvariantIntegrationTest` 4, `SettlementConcurrentLedgerInvariantIntegrationTest` 1, `ProviderOriginatedMoneyEventIntegrationTest` +1(12), `OrderItemTest` +1(8), `SettlementLedgerAuditIntegrationTest`(2) 모두 통과
 - 수정 전 코드에서 실패 확인: `lastSubCentWonOfACaptureStaysRefundableAfterTheRestIsRefunded`(750 기대, 751 실제), `smallItemRefundedAfterTheLargeOneStillReachesTheCaptureExactly`(PaymentException)
-- 회귀(수정·시험 추가 전 작업본 기준, 별도 실행): `Atlas-order` 108, `Atlas-payment` 100, `Atlas-settlement` 108, `Atlas-application` 935(skipped 2, 실패 0)
+- 회귀(수정·시험 추가 전 작업본 기준, 별도 실행): `atlas-order` 108, `atlas-payment` 100, `atlas-settlement` 108, `atlas-application` 935(skipped 2, 실패 0)
 - V40 번호 변경(rebase 후 39 → 40) 뒤 최종 확인은 `최종 확인` 절
 - Colima가 한 번 중단돼 첫 회귀 실행의 60개 실패 원인은 Docker 연결 오류, 재기동 후 재실행의 실패는 0개
 
 ## 최종 확인
 
-- V40 적용·rebase(origin/main `1d3c8bc1`) 뒤 `:Atlas-order:test`, `:Atlas-payment:test`, `:Atlas-settlement:test`, `:Atlas-application:test`(`payment`, `order`, `settlement`, `schema`, `application` 하위, `ProviderOriginatedMoneyEventIntegrationTest`, `ModuleBoundaryTest`) 실행
-- 결과: `Atlas-order` 108, `Atlas-payment` 100, `Atlas-settlement` 108, `Atlas-application` 912(skipped 2), 실패 0, BUILD SUCCESSFUL 10분 8초
+- V40 적용·rebase(origin/main `1d3c8bc1`) 뒤 `:atlas-order:test`, `:atlas-payment:test`, `:atlas-settlement:test`, `:atlas-application:test`(`payment`, `order`, `settlement`, `schema`, `application` 하위, `ProviderOriginatedMoneyEventIntegrationTest`, `ModuleBoundaryTest`) 실행
+- 결과: `atlas-order` 108, `atlas-payment` 100, `atlas-settlement` 108, `atlas-application` 912(skipped 2), 실패 0, BUILD SUCCESSFUL 10분 8초
 - 전체 `./gradlew clean check`는 CI 결과 사용
 
 ## 실패 경로

@@ -12,7 +12,7 @@
 
 | 하는 일 | 그대로 쓰는 것 |
 | --- | --- |
-| 이벤트 로그(cursor, 0.2초 poll, 묶음 500, lease 30초, replica 2대) | lease 규칙은 `ReservationEventScheduler`와 동일 |
+| 이벤트 로그(cursor, 0.2초 poll, 묶음 500, lease 30초, replica 2대) | lease 규칙은 `ReservationEventWorker`와 동일 |
 | 실제 publisher 호출(`publish(List<ReservationEvent>)`) | `KafkaReservationEventPublisher` 클래스 그대로 |
 | producer 설정 | `ReservationEventConfiguration.reservationEventProducerFactory(...)` 그대로 |
 | broker 장애 | `docker pause`/`unpause` 또는 `docker kill` + `start` |
@@ -25,7 +25,7 @@
 
 ## 팔(arm)별 클래스패스 구성
 
-- `after`: 현재 체크아웃의 `:Atlas-application:bootJar` 클래스, #660 수정(덩어리 전송) 적용
+- `after`: 현재 체크아웃의 `:atlas-application:bootJar` 클래스, #660 수정(덩어리 전송) 적용
 - `before`: `FIX_COMMIT`(#660)의 **부모** 커밋에서 `KafkaReservationEventPublisher`와 `ReservationEventConfiguration` 소스 추출
   - 배치: 같은 클래스 이름으로 클래스패스 선두
 - 실행 시작 줄: 실제 로드 클래스의 정체 출력(`CHUNK_BYTES=true|false`, `batch.size`, `linger.ms`)

@@ -241,7 +241,7 @@ flowchart LR
 - 등록 라운드 121~125 칸 안 마감 worker 정지(`correctness.log` Ae 30줄 모두 `loop=0`, 측정 조건)
 - 등록 하네스는 Ae 칸 뒤에만 `e_fold2()` 2회와 원장 전체 비교(`check_e.sql`, 항목 970만 행 집계) 실행, A0 칸 뒤는 정리만
 - 그래서 Ae 쓰기 칸은 그 작업 직후, A0 쓰기 칸은 정리 직후 시작
-- 운영 worker(`SettlementBalanceCheckpointScheduler`)는 10초 고정 지연, 한 주기 `foldOnce(50,000, 5분)` 최대 20회, batch마다 트랜잭션 1개
+- 운영 worker(`SettlementBalanceCheckpointWorker`)는 10초 고정 지연, 한 주기 `foldOnce(50,000, 5분)` 최대 20회, batch마다 트랜잭션 1개
 - 마감 코드 3파일의 `advisory` 호출 0건(`git grep -n -i advisory`)
 - 판매자 락은 `SettlementJournalRepository`에만 위치
 - capture와 checkout 쓰기는 마감 표 읽기·쓰기 전무
@@ -754,10 +754,10 @@ flowchart LR
 | 정산 | 음수 지급 가능 노출(`PayoutRiskMetrics`, 30초, 기본 켜짐) | 지표 | 0건 | 138,647 → 68 | ✓ 수정(Ae) |
 | H1 | `LocationReservationRepository.countNeedsReview` 외 2 | 게이지, 운영자 HTTP | 0건 | 8,554 → 3(부분 인덱스) | ✓ 결정(가정): 미반영. 재검토: workflow ≥ 200만 행 |
 | H2 | `PaymentRecoveryRepository.metricsSnapshot` | 게이지 | 0건 | 13,674 → 64(부분 인덱스) | ✓ 결정(가정): 미반영. 재검토: 표 ≥ 200만 행 |
-| H3 | `PayoutDispatchRepository.metricsSnapshot` | 지급 worker 5초 | 0건 | 1,933 → 12 | ✓ 결정(가정): 미반영(H2와 같은 이유). 재검토: 표 ≥ 50만 행 |
+| H3 | `JdbcPayoutDispatchRepository.metricsSnapshot` | 지급 worker 5초 | 0건 | 1,933 → 12 | ✓ 결정(가정): 미반영(H2와 같은 이유). 재검토: 표 ≥ 50만 행 |
 | H4 | `OrderReturnRepository.findSellerReturns` 상태 필터 | 판매자 HTTP | 0건 | 핫 판매자 415 → 7 | ✓ 결정(가정): 미반영(HOT 상실). 재검토: 판매자 반품 ≥ 10,000건 |
 | H5 | `findReceivedAtByStatusAndReceivedAtOnOrBefore` | 지표 1분 | 0건 | 385 → 2 | ✓ 결정(가정): 미반영. 재검토: `order_return` ≥ 50만 행 |
-| H6 | `PayPalBalanceReportRepository.countPendingExceptions` 외 | 운영자 HTTP | 0건 | 657 → 49 | ✓ 결정(가정): 미반영. 재검토: 보고서 run ≥ 1,000개 |
+| H6 | `JdbcPayPalBalanceReportRepository.countPendingExceptions` 외 | 운영자 HTTP | 0건 | 657 → 49 | ✓ 결정(가정): 미반영. 재검토: 보고서 run ≥ 1,000개 |
 | E1~E4 | 배송 주문 찾기, refresh family 폐기, 리뷰 요약, 세션 목록 | HTTP | E2만 계정 처리 트랜잭션 | 엔터티 이력 비례(7,162/25,313/543/9) | ✓ 유지. 재검토: 구매자 주문 ≥ 5,000 |
 
 - 재검토 상세: H1 게이지 1회 약 28,000 버퍼

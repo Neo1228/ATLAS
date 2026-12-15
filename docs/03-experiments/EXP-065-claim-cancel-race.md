@@ -71,7 +71,7 @@
 ## 재현
 
 ```sh
-./gradlew :Atlas-application:test --tests 'com.atlas.order.LocationFaultConvergenceIntegrationTest'
+./gradlew :atlas-application:test --tests 'com.atlas.order.LocationFaultConvergenceIntegrationTest'
 ```
 
 ## 검증 상태

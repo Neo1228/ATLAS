@@ -24,7 +24,7 @@
 - 구현: 결제 모듈 소유 `PayPalCallBulkhead`(`provider.paypal`, 약 50줄), `Semaphore.tryAcquire()`로 요청 스레드 호출만 계수
   - `PayPalRestClient`의 모든 HTTP 호출 경유
   - 대상: 주문 생성/조회/authorize/capture/void/refund 조회/실행/webhook 검증
-  - 거절 수: 생성자 `Runnable` 훅 통지, `Atlas-application`의 `PayPalCallBulkheadConfiguration`이 Micrometer 계수기 연결
+  - 거절 수: 생성자 `Runnable` 훅 통지, `atlas-application`의 `PayPalCallBulkheadConfiguration`이 Micrometer 계수기 연결
   - 결제 모듈의 Micrometer 의존 회피(`ModuleBoundaryTest` 결제 모듈 허용 의존성 미확장)
 - 요청 스레드 판별: `RequestContextHolder.getRequestAttributes() != null`(서블릿 요청 처리 중에만 값 존재)
   - 복구 worker 등 스케줄러 스레드: 미계수, 미거절(상한의 worker 차단 시 UNKNOWN 복구 중단)

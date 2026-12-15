@@ -820,7 +820,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 결과: 종료 코드 0, `BUILD SUCCESSFUL in 6m 1s`
 - 테스트 결과 XML: 190개
 - 테스트: 1,147개, 실패 0
-- 실제 실행 모듈: `Atlas-order:test`, `Atlas-application:test`
+- 실제 실행 모듈: `atlas-order:test`, `atlas-application:test`
 - 나머지 모듈: 입력 동일, 빌드 캐시
 
 ## 한계
@@ -1037,7 +1037,7 @@ NPCI UPI 통합 회람(읽기 전용 프록시 경유):
 - 반환: 컨텍스트 기동 시 `STARTED`, 예외 시 최내측 원인 클래스·메시지, 결과 2줄을 작업 폴더 텍스트 파일 기록
 - `db/r1probe/V99__r1_sleep.sql`: `SELECT pg_sleep(3);` 1줄
 - 컴파일러 `-Werror`: `try-with-resources` 미사용 변수 경고 회피 위해 `context.isRunning()` 읽기
-- 실행: `./gradlew :Atlas-application:test --tests '*FlywayConnectionOptionsProbe' -i`, Flyway 로그 `Migrating schema "public" to version "99 - r1 sleep"` 시작·실패 시각 차이 판독
+- 실행: `./gradlew :atlas-application:test --tests '*FlywayConnectionOptionsProbe' -i`, Flyway 로그 `Migrating schema "public" to version "99 - r1 sleep"` 시작·실패 시각 차이 판독
 
 ### 위치 상한 거절 계수기 수집 (칸 실행기 수정)
 

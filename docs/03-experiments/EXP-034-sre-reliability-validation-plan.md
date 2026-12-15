@@ -178,7 +178,7 @@
 **후속 검증:** [#339](https://github.com/Neo1228/ATLAS/issues/339)
 
 - `PayPalWebhookRetryRepository`: 최대 8회 시도, 60초 lease, claim 시 시도 횟수 증가
-- `PayPalWebhookRetryScheduler`: `processVerified` 동기 실행, 처리 중 lease 갱신 부재
+- `PayPalWebhookRetryWorker`: `processVerified` 동기 실행, 처리 중 lease 갱신 부재
 - 경계 위험: 처리 시간 > lease 시 다른 instance의 동일 이벤트 재claim 가능; 만료된 8번째 lease의 `EXHAUSTED` 전환(원 worker 종료 전)
 - 근거 수준: 코드 확인 가능성, 실측 장애 아님
 

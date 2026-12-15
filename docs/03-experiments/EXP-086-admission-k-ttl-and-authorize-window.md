@@ -488,7 +488,7 @@ PayPal authorization 생성 조건·repo 동작
 - 10분·30분 window: authorization 생성 전, 유효 기간 소모 0
 - 생성 뒤: `continueCapture` 같은 흐름, UNKNOWN만 복구 worker 동일 attempt 대조
 - repo 미구현: `expiration_time` 미독취, reauthorize 0, 만료·void webhook 미처리
-- `PaymentWebhooks` 처리: `PAYMENT.CAPTURE.COMPLETED`·환불 이벤트뿐(`git grep`)
+- `PaymentWebhookProcessor` 처리: `PAYMENT.CAPTURE.COMPLETED`·환불 이벤트뿐(`git grep`)
 
 ### 여유 계산 (문서 값 3일 honor와 29일 유효 대비)
 
@@ -911,8 +911,8 @@ REAL_SANDBOX_OPT_IN=YES REPEAT=3 node authorization-window.mjs
 
 - 구성: 실제 `AdmissionService`·`OrderService`(재고 예약/결제 제출), PostgreSQL 18.6(Testcontainers, 라벨 `atlasexp=c2`)
   - 시간만 가상 시계, 같은 시드 = 같은 (K, TTL) 난수열, 칸끼리 짝 비교
-- 실행: `run.sh`가 하네스를 `Atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사
-  - Gradle: `./gradlew --no-daemon --no-build-cache :Atlas-application:cleanTest :Atlas-application:test --tests 'com.atlas.experiment.AdmissionKTtlSweepExperiment'`
+- 실행: `run.sh`가 하네스를 `atlas-application/src/test/java/com/atlas/experiment/`에 임시 복사
+  - Gradle: `./gradlew --no-daemon --no-build-cache :atlas-application:cleanTest :atlas-application:test --tests 'com.atlas.experiment.AdmissionKTtlSweepExperiment'`
   - 종료: 복사본 삭제, 일반 `check` 제외, 출력 칸당 JSON 1줄(jsonl)
 - 환경 변수 기본: `SWEEP_KS`, `SWEEP_TTLS`, `SWEEP_SEEDS`
 - 환경 변수 기본: `SWEEP_BUYERS`, `SWEEP_STOCK`

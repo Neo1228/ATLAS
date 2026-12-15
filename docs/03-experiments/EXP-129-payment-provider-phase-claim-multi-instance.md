@@ -31,7 +31,7 @@
 
 ## 문제 한 문장
 
-JVM 내부 `OwnerLocks`는 다른 JVM을 막지 못하므로 같은 `CAPTURE_PENDING` payment attempt를 동시에 읽은 두 인스턴스의 같은 provider capture 요청 전송 가능성
+JVM 내부 `OwnerLockRegistry`는 다른 JVM을 막지 못하므로 같은 `CAPTURE_PENDING` payment attempt를 동시에 읽은 두 인스턴스의 같은 provider capture 요청 전송 가능성
 
 ## 사전 등록과 가설
 
@@ -46,7 +46,7 @@ Issue #795에 시나리오와 성공 기준을 첫 회귀 시험 전에 기록
 
 ## 방법
 
-- PostgreSQL 18.6 Testcontainers 하나와 같은 DB를 공유하는 `PaymentServiceImpl` 두 인스턴스 구성. 두 인스턴스에는 별개의 `OwnerLocks`를 주입해 cross-JVM 메모리 경계를 결정적으로 모사. 실제 OS process 두 개를 다시 띄우는 실험은 미실시이며, 그 배포 수준의 기존 수치는 EXP-118
+- PostgreSQL 18.6 Testcontainers 하나와 같은 DB를 공유하는 `PaymentServiceImpl` 두 인스턴스 구성. 두 인스턴스에는 별개의 `OwnerLockRegistry`를 주입해 cross-JVM 메모리 경계를 결정적으로 모사. 실제 OS process 두 개를 다시 띄우는 실험은 미실시이며, 그 배포 수준의 기존 수치는 EXP-118
 - 두 번의 동시 capture 요청 중 첫 provider stub을 latch로 멈춰 두 번째 요청 도착 시점에 claim이 살아 있도록 구성. `Thread.sleep`이나 지연값 추정 대신 latch 도착 사용
 - 별도 복구 시험은 DB claim expiry를 과거 시각으로 만들고 provider 호출, 완료 상태, claim 해제 확인
 - 이 시험은 호출 수와 상태를 단정하는 correctness 시험. latency, throughput 성능 수치는 `설계상 제외`(correctness 시험 범위)

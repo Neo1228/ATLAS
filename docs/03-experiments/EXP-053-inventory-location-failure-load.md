@@ -269,8 +269,8 @@
   - 도구 버전: V65 seller-scoped 계약 반영 이후 수정, 위 표 실행기와 불일치
   - 현재 stack 결과: [EXP-059](EXP-059-order-reservation-load-and-idempotent-replay.md)
 - 저장소 명령 재실행 가능 항목: 안전성 검증
-  - `./gradlew :Atlas-inventory-location:test --tests 'com.atlas.inventorylocation.InventoryReservationIntegrationTest'`
-  - `./gradlew :Atlas-application:test --tests 'com.atlas.order.LocationReservationServiceIntegrationTest'`
+  - `./gradlew :atlas-inventory-location:test --tests 'com.atlas.inventorylocation.InventoryReservationIntegrationTest'`
+  - `./gradlew :atlas-application:test --tests 'com.atlas.order.LocationReservationServiceIntegrationTest'`
   - JDK 25·Testcontainers 설정: [ADR-0058](../02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md) 명령
   - 2026-11-23 no-cache 실행 통과 수: 각각 13건, 15건
 

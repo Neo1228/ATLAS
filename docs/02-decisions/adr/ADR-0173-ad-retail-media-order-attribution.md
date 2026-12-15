@@ -7,7 +7,7 @@
 
 ## 문제
 
-- 기존 Atlas-ad는 광고주(판매자)와 소재 SKU를 catalog의 실제 상품과 대조하지 않고 임의 SKU 소재 생성 허용
+- 기존 atlas-ad는 광고주(판매자)와 소재 SKU를 catalog의 실제 상품과 대조하지 않고 임의 SKU 소재 생성 허용
 - 랜딩 링크가 실제 상품 API가 아닌 `/products/sku/{sku}`이며 정지 판매자와 판매 중단 상품 소재 활성화 허용
 - 전환 이벤트는 bidId만 받아 실제 주문과 무관하게 수용, 클릭 없는 전환과 같은 bid 반복 전환 차단 0건
 - 다중 인스턴스에서 같은 OpenRTB `request_id`와 `imp_id` 재시도 시 예약 2건 시도로 DB unique 위반 500 노출, 예약 예산 rollback 누락 경로

@@ -48,7 +48,7 @@
   - 운영 Java 클라이언트 잘못된 자격 증명 토큰 요청 n=1
 - 최초 비교: 조건별 n=1, 반복 관측은 아래 `EXP-105 종결 결과` 절에 별도 집계, 기존 수치는 최초 관측으로 보존
 - 기록: 응답 본문 로컬 보관, 저장소에는 식별자/구매자/판매자 정보/`debug_id`/링크 치환 18건만
-  - 경로: `Atlas-payment/src/test/resources/paypal-sandbox/responses.json`
+  - 경로: `atlas-payment/src/test/resources/paypal-sandbox/responses.json`
 - 치환 검사: 원본 ID/이메일 문자열 잔존 0건, 스크립트 검사
 - 하네스: Python 요청 스크립트/Node 승인 스크립트, 저장소 미포함(자격 증명/로컬 `.env.local` 의존), 재현 방식 EXP-073과 동일
 - 응답 지연: 지표 제외, 공유 호스트 부하와 Sandbox 처리 시간 분리 불가, 속도 결론 0건
@@ -187,7 +187,7 @@
   - `PayPalRestClient.api()`: `OAuth2AuthorizationException`도 `PayPalUnavailableException`으로 래핑
   - `PayPalRestClient.verifyWebhook`: 서명 필드 빈 값이면 PayPal 미호출, `verified=false`
 - 테스트/대역:
-  - `PayPalSandboxResponseReplayTest`(Atlas-payment, 10건): 실제 응답을 로컬 HTTP 서버로 재생
+  - `PayPalSandboxResponseReplayTest`(atlas-payment, 10건): 실제 응답을 로컬 HTTP 서버로 재생
   - 재생 대상 클라이언트: `PayPalRestClient`, 읽기 필드/상태 고정
     - 포함 1: 승인 전후, authorize 뒤, capture 뒤, 부분 환불 뒤 조회
     - 포함 2: 표현형/최소형 응답, 가짜 서명 `FAILURE`, 404/422/400 예외 처리 6건
@@ -196,7 +196,7 @@
   - `PayPalIntegrationTestSupport`: Request-Id 재생, 미지 ID 404, 중복 authorize/capture 422, 환불 누계 검사
     - 생성 재생/authorize 재생, 초과/전액 환불 뒤 검사 포함
     - 기본 생성 응답 `PAYER_ACTION_REQUIRED`/`payer-action`, capture 뒤 `authorizations[]` CAPTURED 추가
-  - `PayPalDoubleContractTest`(Atlas-application, n=3): Spring context 없이 대역 규칙 고정
+  - `PayPalDoubleContractTest`(atlas-application, n=3): Spring context 없이 대역 규칙 고정
   - `.github/workflows/paypal-sandbox-contract.yml`: 6번 단계 "미지 주문 ID 조회 → 404 `RESOURCE_NOT_FOUND`" 추가
     - 비용: GET 1회, 결정적, 대역 의존 가정 1건 실측 확인
     - 트리거: `workflow_dispatch`(수동)만, PR 이벤트 0건, 포크 PR secret 수신 0건
@@ -208,8 +208,8 @@
 | 확인 | 방법 | 결과 |
 | --- | --- | --- |
 | 운영 수정 2건, 변경 전 실패 | 수정만 되돌리고 `PayPalRestClientFailureTest` | n=5 중 새 n=2건 실패 |
-| 변경 후 통과 | `./gradlew :Atlas-payment:test --tests '*PayPalSandboxResponseReplayTest' --tests '*PayPalRestClientFailureTest'` | n=15 tests(10건+5건) 통과 |
-| 대역 변경, 기존 통합 테스트 무손상 | `./gradlew :Atlas-application:test --tests ...`(상속 35개 클래스) | n=238 tests, 실패 0, skip 0(1회) |
+| 변경 후 통과 | `./gradlew :atlas-payment:test --tests '*PayPalSandboxResponseReplayTest' --tests '*PayPalRestClientFailureTest'` | n=15 tests(10건+5건) 통과 |
+| 대역 변경, 기존 통합 테스트 무손상 | `./gradlew :atlas-application:test --tests ...`(상속 35개 클래스) | n=238 tests, 실패 0, skip 0(1회) |
 | 대역의 실제 규칙 준수 | 대역만 되돌리고 `PayPalDoubleContractTest` | 변경 전 3건 실패, 변경 후 3건 통과 |
 | Checkstyle, `-Xlint:all -Werror` | `compileJava compileTestJava checkstyleMain checkstyleTest` | 통과 |
 | 워크플로 6번 단계 | `.github/workflows/paypal-sandbox-contract.yml` `run` 스크립트 실제 Sandbox 1회 | 1~6번 통과 |

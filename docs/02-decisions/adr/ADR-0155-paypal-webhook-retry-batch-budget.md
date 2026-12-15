@@ -81,7 +81,7 @@
 | test | 확인 |
 |---|---|
 | PayPalWebhookRetryDelayTest | full jitter |
-| PayPalWebhookRetrySchedulerMetricsTest | budget defer |
+| PayPalWebhookRetryWorkerMetricsTest | budget defer |
 | PayPalWebhookRetrySchemaIntegrationTest | claim/defer SQL |
 | PaymentLifecycleIntegrationTest | retry lifecycle |
 | PayPalWebhookRetryHistoryService | history |

@@ -356,8 +356,8 @@
 
 ### 시험과 변이 확인
 
-- 변경 후 통과: `ModuleBoundaryTest` 7, `DatabaseSignalMetricsIntegrationTest` 2, `PayPalWebhookRetrySchedulerMetricsTest` 6, `PaymentRecoverySchedulerTest` 10
-- 변경 후 통과: `KafkaReservationEventPublisherTest` 2, `ReservationEventPayloadContractTest` 2, `PayoutDispatchSchedulerTest` 19
+- 변경 후 통과: `ModuleBoundaryTest` 7, `DatabaseSignalMetricsIntegrationTest` 2, `PayPalWebhookRetryWorkerMetricsTest` 6, `PaymentRecoveryWorkerTest` 10
+- 변경 후 통과: `KafkaReservationEventPublisherTest` 2, `ReservationEventPayloadContractTest` 2, `PayoutDispatchWorkerTest` 19
 - 변경 후 통과: `ReservationEventConsumerKafkaIntegrationTest` 5, `ReservationEventKafkaIntegrationTest` 1
 - 변경 전(`origin/main` + 새 계약 시험만): 계약 시험 2건 중 1건(필드 집합) 실패
 - 오류 코드 없을 때 null을 싣는 시험: 변경 전에도 통과(현재 동작 고정 시험)
@@ -367,7 +367,7 @@
 |---|---|
 | M3 락 대기 게이지의 대기 종료 뒤 0 미복귀 | `DatabaseSignalMetricsIntegrationTest` 2건 중 1건 |
 | M4 payload `schemaVersion`을 0으로 | `ReservationEventPayloadContractTest` 2건 중 1건 |
-| M5 실패한 청구 집계 누락 | `PaymentRecoverySchedulerTest` 10건 중 1건 |
+| M5 실패한 청구 집계 누락 | `PaymentRecoveryWorkerTest` 10건 중 1건 |
 
 - A1 후보 코드: 덮는 인덱스 마이그레이션, 기간 조건 교체, 원장 점검 `ENTRY_RECORDED_AT_MISMATCH`, 그 시험
 - A1 후보 검증: 변경 전 실패, 변경 후 통과

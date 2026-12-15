@@ -19,7 +19,7 @@
 - buyer checkout도 `async-submit=true`(기본)면 reservation intent만 commit하고 `RESERVATION_PENDING`으로 반환하고, 원격 fan-out은 recovery worker가 수행하며, `false`면 finalizer가 요청 안에서 동기 실행
 - checkout commit 뒤 admission gate를 한 번 적용하고, gate 거절 시 workflow를 `ADMISSION_REJECTED`/`FAILED`로 전환하고 원격 호출 미생성
 - finalizer는 `SKIP LOCKED` lease로 checkout을 하나씩 회수하고, terminal이 아닌 workflow는 다음 poll로 이월
-- workflow claim, 원격 처리, 보상 전이는 `ReservationTransitions`가 맡고, `LocationReservationServiceImpl`은 공개 API facade로 유지
+- workflow claim, 원격 처리, 보상 전이는 `ReservationWorkflowProcessor`가 맡고, `LocationReservationServiceImpl`은 공개 API facade로 유지
 - 호출자의 `X-Reservation-Callback-Url` 제공 시 terminal 상태를 outbox webhook으로 전달하고, callback 부재 시 기존 polling 유지
 - callback URL stage 시점 검증: `http`/`https` 한정, user info 금지, `localhost`, `*.localhost`, `*.local`, `*.internal` 이름과 loopback/사설/link-local/multicast/`fc00::/7` 주소의 400 거절
 - 공개 IP callback도 allowlist·outbound proxy 없이는 SSRF 잔여 위험. 운영 배포 제한이며 애플리케이션 코드 보장 범위 밖(명시적 잔여 위험)
@@ -70,7 +70,7 @@
 - lease 산정: claim lease = read timeout × claim size + 10초. 순차 HTTP 최악 시간보다 짧으면 다른 worker의 중복 claim
 - idempotency replay: `stage`/`submit`의 admission gate 전 `hasExistingWorkflow` 기존 workflow 조회. 재시도의 gate 판정 409/503 전환 없이 replay 응답
 - scheduler isolation: webhook 전송의 `reservationWebhookTaskScheduler`(pool 1) 분리로 느린 callback의 다른 스케줄 작업 지연 방지
-- 검증: `ReservationWebhookSchedulerTest.claimLeaseCoversSequentialReadTimeouts`, `LocationReservationServiceIntegrationTest.callbackStageReplayBypassesExhaustedGate`, `.expiredSendingWebhookIsReclaimed`, `.callbackUrlRejectsLoopbackAndMetadataAddresses`
+- 검증: `ReservationWebhookWorkerTest.claimLeaseCoversSequentialReadTimeouts`, `LocationReservationServiceIntegrationTest.callbackStageReplayBypassesExhaustedGate`, `.expiredSendingWebhookIsReclaimed`, `.callbackUrlRejectsLoopbackAndMetadataAddresses`
 
 ## 근거 보강
 

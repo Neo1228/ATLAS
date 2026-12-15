@@ -23,9 +23,9 @@ Internal ledger는 확인된 capture/refund 기록. Provider/bank statement reco
 - Campaign Order 또는 Cart의 모든 Seller Order를 `PAID`로 전환하고 inventory를 claim하는 transaction에 journal, entries, allocations 포함
 - PaymentAttempt의 `CAPTURED`는 PSP 호출 뒤 먼저 commit
 - 후속 실패 시 order, inventory, ledger rollback 후 같은 attempt로 reconciliation 재시도
-- `Atlas-settlement`은 원장 계약과 테이블 소유, `Atlas-order`는 확인된 capture facts 전달
+- `atlas-settlement`은 원장 계약과 테이블 소유, `atlas-order`는 확인된 capture facts 전달
 - 역방향 모듈 의존 미생성
-- Flyway migration은 `Atlas-application` 소유
+- Flyway migration은 `atlas-application` 소유
 
 ## 현재 경계와 미결 정책
 

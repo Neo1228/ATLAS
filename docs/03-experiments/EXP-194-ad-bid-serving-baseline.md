@@ -46,13 +46,13 @@
 ![광고 입찰 처리 시간 p95, p99](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1284/ad-bid-latency.png)
 
 - 보는 법: p95(초록), p99(주황) 서버 처리 시간. 정상 구간 15초, y축 ms
-- 조건: Grafana 패널 `Atlas-ad` panel 1, 시간 범위 1797296745467~1797296760467, 100/s load
+- 조건: Grafana 패널 `atlas-ad` panel 1, 시간 범위 1797296745467~1797296760467, 100/s load
 - sha256 `8eaf09c50926d9285dd901ac1ece709f0c7d05a4e90615ea447888a476945e19`
 
 ![광고 입찰 결과 처리율](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1284/ad-bid-outcome.png)
 
 - 보는 법: `bid`(초록) 100 ops/s, `no_bid`(노랑) 0. 30초 rate 윈도우 그래서 표시
-- 조건: 같은 시간 범위, Grafana 패널 `Atlas-ad` panel 2
+- 조건: 같은 시간 범위, Grafana 패널 `atlas-ad` panel 2
 - sha256 `bda6eaf389a4ae2042ae8d2779d95f52aa599962d3b8b8a14f21bdca544299e9`
 
 ## 해석
@@ -70,5 +70,5 @@
 ## 검증
 
 - 실행: `bash load-tests/evidence/stack.sh up adtech 4c478b1d`, SQL seed, `bash load-tests/evidence/stack.sh k6 adtech ad-bid-load.js -e BASE_URL=http://application:8080 -e AD_SITE_ID=adtech-load -e RATE=100 -e DURATION=60s`
-- 캡처: `load-tests/evidence/render-panel.sh Atlas-ad 1 1797296745467 1797296760467 ...`, panel 2 같은 범위
+- 캡처: `load-tests/evidence/render-panel.sh atlas-ad 1 1797296745467 1797296760467 ...`, panel 2 같은 범위
 - 결과 원본은 로컬 `$ATLAS_LOCAL` 아래에 있고 저장소 밖. PR 본문에 캡처와 sha256 기록

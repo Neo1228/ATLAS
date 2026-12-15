@@ -42,7 +42,7 @@
 | 질의 | 64건, 7종 구성, 상세 아래 |
 | 라벨 | 등급 2(의도 정확 일치)와 등급 1(같은 종류), 실행 전 작성, 작성자 1명 |
 | 지표 | recall@5와 nDCG@5, 상세 아래 |
-| 고정 입력 | `Atlas-application/src/test/resources/search/product-search-relevance.sql`(상품, 라벨), `ProductSearchRelevanceIntegrationTest`의 같은 파일 출시 SQL 재생 |
+| 고정 입력 | `atlas-application/src/test/resources/search/product-search-relevance.sql`(상품, 라벨), `ProductSearchRelevanceIntegrationTest`의 같은 파일 출시 SQL 재생 |
 
 - 데이터베이스: compose와 Testcontainers 동일 이미지, `CREATE DATABASE ... TEMPLATE template0 LC_CTYPE 'C' LC_COLLATE 'C'`
 - ctype: 확인 쿼리는 `datctype` 열 포함
@@ -222,7 +222,7 @@ S에서 recall@5 1 미만 7건:
   - tool_calls 해석과 `max_tokens`의 잔여 예산(250) 축소 전송
   - 503 뒤 재시도 1회 성공(요청 2건), 응답 시간 초과는 재시도 없이 `TIMEOUT`(요청 1건)
   - 예산 0이면 요청 0건
-- 응답 문장 대조(`ShoppingAssistantServiceImpl.ReplyAmountGuardTest`)
+- 응답 문장 대조(`ReplyAmountGuardTest`)
   - 통과: "39,000원", "78000 KRW"
   - 통과: "₩50,000"
   - 통과: "3만 9천원"과 발급 승인 링크

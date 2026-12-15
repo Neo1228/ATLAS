@@ -9,7 +9,7 @@
 - 근거: [EXP-121](../../03-experiments/EXP-121-seller-return-refund-recommendation.md), D-189
 - 모듈 병합: 2026-11-30, D-207, [#793](https://github.com/Neo1228/ATLAS/issues/793)
   - 검토 층: LLM 클라이언트 직접 사용 없이 order 소유 계약 `ReturnRecommendationReviewLlm` 사용(`order.service`)
-  - 구현: `Atlas-ai`의 `ReturnRecommendationReviewLlmImpl`, 구현 빈 부재 시 꺼진 모델
+  - 구현: `atlas-ai`의 `ReturnRecommendationReviewLlmImpl`, 구현 빈 부재 시 꺼진 모델
   - 스위치와 프롬프트, 출력 해석: order의 `ReturnRecommendationReviewer` 유지
   - 결정 5: 이 기준으로 수정
 
@@ -44,7 +44,7 @@
    - 사유 선택 이유: 사유 이전 클라이언트와 기존 행 호환
    - 텍스트 조건: 사유 존재 시에만 허용, 서비스와 DB 제약이 함께 차단
    - 멱등: 같은 멱등 키 재요청은 사유와 텍스트까지 일치 요구
-2. **권고 주체**: `Atlas-order`의 결정 규칙 `ReturnRecommendationRules`
+2. **권고 주체**: `atlas-order`의 결정 규칙 `ReturnRecommendationRules`
    - 입력 1(DB 사실): 요청 시각, 줄별 출고 `delivered_at`, 주문 수량, 이미 환불된 수량
    - 입력 2(DB 사실): 주문 스냅샷으로 서버가 계산한 줄 환불액
    - 입력 3(판매자): 줄마다 적은 상태 `ReturnItemCondition`
@@ -78,7 +78,7 @@
    - 근거: 권고는 저장된 사실과 판매자 상태의 순수 함수
    - 재현성: 같은 입력이면 재계산으로 같은 결과
 5. **2단계 LLM 검토 층 `ReturnRecommendationReviewer`: 승인 하향 또는 설명 추가만**
-   - 경로: order 소유 계약 `ReturnRecommendationReviewLlm`을 거쳐 공유 LLM 클라이언트 사용(`Atlas-ai`, ADR-0109)
+   - 경로: order 소유 계약 `ReturnRecommendationReviewLlm`을 거쳐 공유 LLM 클라이언트 사용(`atlas-ai`, ADR-0109)
      - 갱신: 2026-11-30 D-207
    - 모델 출력: 첫 줄에 `KEEP` 또는 `HUMAN_REVIEW`만
    - 해석 반영: 규칙이 `APPROVE_*`일 때의 `HUMAN_REVIEW`만

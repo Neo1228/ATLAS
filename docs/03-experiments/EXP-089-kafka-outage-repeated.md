@@ -2,7 +2,7 @@
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `20 workflows/s (~40 events/s)`, VU `VU 미해당: producer 1, consumer group 1`, S/P `-`
 
-- 질문: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)의 relay(`ReservationEventScheduler` → `KafkaReservationEventPublisher`)에서 broker 중단/사망/지연 조건의 이벤트 무손실, 키(workflowId)별 순서 보존, 중복 건수와 발생 조건, broker 복구 뒤 밀린 이벤트의 전달 완료 여부
+- 질문: [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md)의 relay(`ReservationEventWorker` → `KafkaReservationEventPublisher`)에서 broker 중단/사망/지연 조건의 이벤트 무손실, 키(workflowId)별 순서 보존, 중복 건수와 발생 조건, broker 복구 뒤 밀린 이벤트의 전달 완료 여부
 - 상태: 탐색 완료, #644 첫 전달 역행의 producer/broker mechanism은 [EXP-091](EXP-091-kafka-first-delivery-order.md)의 broker dump 규명, 실제 앱 경로는 [EXP-100](EXP-100-kafka-first-delivery-fix-real-stack.md)의 별도 측정
 - 날짜: 2026-11-25
 - 관련: [ADR-0082](../02-decisions/adr/ADR-0082-relay-batch-size-and-producer-log.md), [EXP-072](EXP-072-kafka-outage-relay.md)(n=1, 하네스 미공개), [EXP-078](EXP-078-relay-lease-length.md)(lease 길이), [EXP-082](EXP-082-event-consumer-contract.md)(소비자 참조 구현), [EXP-085](EXP-085-fault-injection-repeated.md)(같은 구조의 하네스), [EXP-068](EXP-068-stage-evidence-map.md)(6단계 표), [ADR-0067](../02-decisions/adr/ADR-0067-event-log-kafka-relay.md), 이슈 [#638](https://github.com/Neo1228/ATLAS/issues/638)
@@ -183,7 +183,7 @@
 ## 재현
 
 ```sh
-./gradlew :Atlas-application:bootJar   # Colima 등 Docker VM이 jar 경로를 읽을 수 있어야 한다
+./gradlew :atlas-application:bootJar   # Colima 등 Docker VM이 jar 경로를 읽을 수 있어야 한다
 CONDITIONS="pause20" RUNS=5 load-tests/kafka-outage/run-kafka-outage.sh
 ```
 

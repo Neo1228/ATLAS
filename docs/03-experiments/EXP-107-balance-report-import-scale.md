@@ -38,7 +38,7 @@
 
 ## 구성
 
-- 대상: `PayPalBalanceReportRunIngestionService.reconcile(byte[])`, 실제 `CsvPayPalBalanceReportParser`, 실제 `PayPalBalanceReportRepository`, PostgreSQL 18.6(Testcontainers). 일치 후보 조회(`PayPalReportMatchQuery`)만 mock
+- 대상: `PayPalBalanceReportRunIngestionService.reconcile(byte[])`, 실제 `CsvPayPalBalanceReportParser`, 실제 `JdbcPayPalBalanceReportRepository`, PostgreSQL 18.6(Testcontainers). 일치 후보 조회(`PayPalReportMatchQuery`)만 mock
 - 데이터: 합성 CSV, 모든 행 `Sale`, `Record ID` 상이
   - 크기: 10행과 1,000행
   - 크기: 5,000행과 9,999행(한도 10,000행)
@@ -48,7 +48,7 @@
 - 실패 주입: 행 번호 500 예외 `BEFORE INSERT` 트리거, 2,000행 보고서 업로드
 - 저장소: Spring 컨텍스트(`@EnableTransactionManagement`, `DataSourceTransactionManager`) 획득, 프록시 적용 상태
 - 호스트: Apple Silicon Mac, Colima VM. 다른 에이전트 실험 컨테이너와 같은 머신, load average 9~30 변동
-- 실행: `./gradlew :Atlas-application:test --tests <임시 클래스>`
+- 실행: `./gradlew :atlas-application:test --tests <임시 클래스>`
 - 9,999행 값 5개: 서로 다른 gradle 실행(컨테이너와 JVM 새로)에서 획득
 
 ## 결과
@@ -79,7 +79,7 @@
 - 정정: 처음 실패 주입은 저장소를 `new`로 생성, `@Transactional` 미적용, 실행 +1·행 +255 잔존
 - 원인: 시험 도구 문제, 운영 코드 결함 아님
 - 운영 빈은 프록시 경유로 원자적
-- 다만 `PayPalBalanceReportRepository`를 프록시 없이 만드는 기존 통합 테스트는 원자성 증명 불가(아래 후속)
+- 다만 `JdbcPayPalBalanceReportRepository`를 프록시 없이 만드는 기존 통합 테스트는 원자성 증명 불가(아래 후속)
 - 결론: Batch 청크 재시작 절감 시간은 최악 약 4초 이하, 실패 시 잔존 상태 0건, 도입 근거 부재
 
 ## 근거 보강
@@ -108,7 +108,7 @@
 
 ## 삭제한 파일의 내용
 
-- 임시 측정 클래스 `BalanceReportImportScaleExperiment`(약 130줄)를 `Atlas-application/src/test/java/com/atlas/experiment/`에 복사, 1회 실행 후 삭제(PR 미포함). 로컬 사본은 작성자의 `~/atlas-local-experiment-drivers/`
+- 임시 측정 클래스 `BalanceReportImportScaleExperiment`(약 130줄)를 `atlas-application/src/test/java/com/atlas/experiment/`에 복사, 1회 실행 후 삭제(PR 미포함). 로컬 사본은 작성자의 `~/atlas-local-experiment-drivers/`
 - 동작: Testcontainers PostgreSQL 18.6 위에 `BaselineSchema` 적용
 - 크기별 합성 CSV로 `reconcile`을 두 번 호출, 시간, 저장 행 수, 힙 차 기록
 - 실패 주입: `fail_row_500` 트리거 함수를 만들고 Spring 컨텍스트의 프록시 저장소로 2,000행 보고서 업로드, 실행 수와 행 수 변화 집계

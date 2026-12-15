@@ -74,7 +74,7 @@ PostgreSQL 폴링, 큐 경합 감소 또는 독립 consumer fan-out
 
 ### 이미 있는 것
 
-- 결제 복구: `payment_recovery_job`, bounded `FOR UPDATE SKIP LOCKED` claim, lease token/worker 폴링/메트릭(`PaymentRecoveryRepository.java:181-194`; `PaymentRecoveryScheduler.java:103-151`)
+- 결제 복구: `payment_recovery_job`, bounded `FOR UPDATE SKIP LOCKED` claim, lease token/worker 폴링/메트릭(`PaymentRecoveryRepository.java:181-194`; `PaymentRecoveryWorker.java:103-151`)
 - PayPal webhook 재시도: PostgreSQL lease 큐, 1행 `SKIP LOCKED`, 60초 lease, 최대 8회(`PayPalWebhookRetryRepository.java:16-18,88-123`)
 
 ADR-0038: broker의 multi-consumer routing 장점 인정, **DB/broker dual-write 문제 해결 부재**(`ADR-0038:61-73`)
@@ -105,7 +105,7 @@ Kafka(retained partitioned replay)와 RabbitMQ(routing) 선택은 **replay 의�
 
 ### 외부 락으로 해결하려 했던 것
 
-`OwnerLocks` JVM 로컬(`OwnerLocks.java:8-29`). replica 2대의 같은 주문 동시 결제 제출 시 두 스레드 병렬 진행(`OrderServiceImpl.java:63,595-596`, `PaymentServiceImpl.java:44,1032`)
+`OwnerLockRegistry` JVM 로컬(`OwnerLockRegistry.java:8-29`). replica 2대의 같은 주문 동시 결제 제출 시 두 스레드 병렬 진행(`OrderServiceImpl.java:63,595-596`, `PaymentServiceImpl.java:44,1032`)
 
 ### 왜 정확성 문제가 아닌가
 

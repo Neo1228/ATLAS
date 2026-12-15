@@ -31,7 +31,7 @@
    - 유도: 지연은 지수값의 절반 이상, 10번째 시도까지 최솟값 합 511.5초, 이후 15분 상한의 절반 450초씩
    - 식: 511.5 + (M−11) × 450 ≥ 86,400, 가장 작은 M = 202
    - 의미: 시도 한도는 window보다 먼저 닿지 않는 안전 상한
-   - 확인: `PaymentRecoverySchedulerTest`가 main 기본값으로 이 관계 검증
+   - 확인: `PaymentRecoveryWorkerTest`가 main 기본값으로 이 관계 검증
    - 시작 시 관계가 깨진 구성: 경고 기록
 2. **결과를 쓰지 못하고 lease가 만료된 claim은 V12 `abandoned_claim_count`로 별도 집계**
    - 한도: `max-abandoned-claims`(기본 8)에서 `ABANDONED_CLAIMS`로 중지
@@ -102,7 +102,7 @@
 - 규칙: 사전 등록 규칙은 반증 시 코드나 V12로 수정, 지터 변경 0건
 - 이유 1: 최댓값 18이 상한 30(인스턴스 × batch ÷ poll) 안, 회복 몰림 0건(회복 뒤 5분 최댓값 6)
 - 이유 2: full jitter(지연을 0부터 지수값까지 균등)는 공짜 수정 아님
-  - 지연 최솟값이 약 0이 되어 "202회 = 24시간 window" 유도와 시험 `PaymentRecoverySchedulerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow` 불성립
+  - 지연 최솟값이 약 0이 되어 "202회 = 24시간 window" 유도와 시험 `PaymentRecoveryWorkerTest.shippedMaxAttemptsIsTheSmallestCountWhoseMinimumBackoffReachesTheWindow` 불성립
   - 변경 시 `max-attempts` 재유도 또는 하한 있는 decorrelated jitter가 대안
 - 재검토: 장애 중 PayPal 429 수신
 - 재검토: 동시 미확정 결제가 상한(약 2만 건)에 근접

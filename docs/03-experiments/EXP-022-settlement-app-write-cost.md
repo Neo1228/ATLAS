@@ -20,7 +20,7 @@
 ## 검증된 경로와 범위
 
 - Existing API: seller/product/SKU 생성에서 Cart 등록, checkout, checkout payment 순
-- `CAPTURED` 응답 검증, [기존 k6 setup/checkout 패턴](../../load-tests/buyer-checkout.js), [Settlement ledger integration test](../../Atlas-application/src/test/java/com/atlas/settlement/SettlementLedgerIntegrationTest.java)
+- `CAPTURED` 응답 검증, [기존 k6 setup/checkout 패턴](../../load-tests/buyer-checkout.js), [Settlement ledger integration test](../../atlas-application/src/test/java/com/atlas/settlement/SettlementLedgerIntegrationTest.java)
 - 합성 fixture: 판매자 1곳, SKU 1개, 단가 100 KRW, 재고 100
 - 회차별 고유 buyer와 checkout `Idempotency-Key` 사용
 - Setup은 별도 k6 `PHASE=seed`
@@ -130,7 +130,7 @@ E --> F[baseline/candidate paired 비교]
 - 과거 K6 harness retired, 현재 smoke는 기존 100-capture workload 미재현
 - `요약 JSON`
 - Per-run SQL/K6 원자료: 요약 JSON의 `rawResultFile`, `rawK6SummaryFile` 경로
-- 스키마/entry-side 근거: [V10 settlement ledger migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/Atlas-application/src/main/resources/db/migration/V10__gross_capture_settlement_ledger.sql) (#529 기준 스키마 통합 전 커밋)
+- 스키마/entry-side 근거: [V10 settlement ledger migration](https://github.com/Neo1228/ATLAS/blob/8bfc366bb23647993518591b06c3b9c8f6034adf/ATLAS-application/src/main/resources/db/migration/V10__gross_capture_settlement_ledger.sql) (#529 기준 스키마 통합 전 커밋)
 - [EXP-020 정산 read/index 기준 실험](EXP-020-settlement-index-selectivity-cost.md)
 
 ## 참고 자료

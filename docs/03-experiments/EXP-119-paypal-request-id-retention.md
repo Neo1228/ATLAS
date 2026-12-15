@@ -62,7 +62,7 @@ sequenceDiagram
 
 - stub: 통합 시험의 PayPal stub(`PayPalIntegrationTestSupport`, MockWebServer). 환불은 `PayPal-Request-Id`마다 한 번만 처리, capture별 환불 누계 초과 시 `REFUND_AMOUNT_EXCEEDED`, `CAPTURE_FULLY_REFUNDED`로 거절. 보관 기간 끝은 `forgetRefundRequestIds()`(키 기억만 삭제, 누계 유지)로 흉내
 - 칸: 시험 `OrderRefundLifecycleIntegrationTest.unknownRefundOlderThanPayPalRequestIdRetentionIsNotResent`. 수량 2 주문(단가 125원)에서 1개 환불(stub 환불 금액 0.09 USD). 첫 POST는 stub 처리 뒤 연결 종료. 작업 행 `created_at`을 46일 앞으로 이동, 키 망각 뒤 같은 멱등 키로 환불 재요청. 센 값: stub 환불 누계, 환불 POST 수(`providerCalls`)
-- 실행: `./gradlew :Atlas-application:test --tests '<시험>' --rerun` 3번. 수가 결정적이라 호스트 잠금 없이 실행(시간 값 미사용)
+- 실행: `./gradlew :atlas-application:test --tests '<시험>' --rerun` 3번. 수가 결정적이라 호스트 잠금 없이 실행(시간 값 미사용)
 
 ## 결과
 
@@ -97,7 +97,7 @@ sequenceDiagram
 | PayPal이 키를 잊은 뒤 같은 키로 부분 환불 재전송 시 돈이 두 번 나가는 경로 | stub 재현 3/3. PayPal 문서의 만료 뒤 동작 미기재. 실제 PayPal에서는 45일 대기 필요로 미재현 | 중간(stub 모델과 보수적 가정) |
 | 수정 뒤 첫 요청에서 30일 지난 환불의 재전송 차단 | H2 3/3, 변이 3개 모두 실패 | 높음 수준 |
 | 결제 시도 쪽 재전송(authorize, capture, void)의 만료 뒤 돈 이중 이동 미발생 | PayPal 오류 목록 인용(ADR-0108 표)과 `final_capture: true` 코드 읽기. 측정 0건 | 중간(문서 근거) |
-| EXP-118의 중복 capture 호출 10~26%는 다른 JVM의 두 요청이 같은 `CAPTURE_PENDING`에서 capture를 예약한 결과 | 코드 읽기(`OwnerLocks`는 JVM 안, `canExecutePhase`가 `CAPTURE_PENDING` 허용)와 1대 100건 대 2대 110~126건 | 중간(이 실험에서 미재측정) |
+| EXP-118의 중복 capture 호출 10~26%는 다른 JVM의 두 요청이 같은 `CAPTURE_PENDING`에서 capture를 예약한 결과 | 코드 읽기(`OwnerLockRegistry`는 JVM 안, `canExecutePhase`가 `CAPTURE_PENDING` 허용)와 1대 100건 대 2대 110~126건 | 중간(이 실험에서 미재측정) |
 
 ## 한계
 

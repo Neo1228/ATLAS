@@ -23,7 +23,7 @@
 1. **판매자 잔액 = 마감 행 + 꼬리(EXP-115 Ae)**
    - 마감 표: `settlement_seller_balance_checkpoint`(판매자별 지급 가능, 보류, 수수료)
      - 정의: 커서(`entry_id`) 아래 항목의 합
-   - worker: `SettlementBalanceCheckpointScheduler`, 쓰기 경로 밖에서 10초마다 커서 이동
+   - worker: `SettlementBalanceCheckpointWorker`, 쓰기 경로 밖에서 10초마다 커서 이동
    - 잔액 읽기 1문장: 마감 행과 커서 조회
    - 잔액 읽기 2문장: 커서 이후 항목을 커서 리터럴로 합산
    - 불변: 항목 기록 문장, 인덱스, 잠금은 V10 전과 동일

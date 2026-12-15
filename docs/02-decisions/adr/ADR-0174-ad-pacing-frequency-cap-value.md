@@ -31,7 +31,7 @@
    - 이벤트 hash에 `orderId`와 전환 가치 포함. 일치 항목 0건 또는 금액 합산 long 범위 초과 시 전환 거절
    - `/stats` 응답에 `conversionValueMicros`와 `roas = conversionValueMicros / spendMicros` 추가. 지출 0이면 ROAS 0
 4. **인프라와 경계**
-   - Redis는 기존 `GlobalConcurrencyGate`와 같은 Lettuce + Lua + breaker 패턴을 사용하고 `Atlas-application/provider/ad`에 둠. `Atlas-ad`는 `AdFrequencyCap` 서비스 계약에만 의존
+   - Redis는 기존 `GlobalConcurrencyGate`와 같은 Lettuce + Lua + breaker 패턴을 사용하고 `atlas-application/provider/ad`에 둠. `atlas-ad`는 `AdFrequencyCap` 서비스 계약에만 의존
    - PostgreSQL 예산 샤드와 기존 이벤트/원장 정본은 유지. Kafka 이벤트 비동기화는 현재 동기 전환 검증 정합성이 우선이라 보류
    - Prebid Server 같은 오픈소스 bidder는 header bidding 다중 수요처 지향이라 단일 publisher retail media 범위에 부적합. 현재 OpenRTB 부분집합과 자체 auction을 유지
 

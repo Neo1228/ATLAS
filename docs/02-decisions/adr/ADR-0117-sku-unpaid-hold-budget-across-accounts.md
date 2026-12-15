@@ -43,8 +43,8 @@
    - SKU 질의 `findSkuHoldUsage`: V20 인덱스 `order_item (seller_id, sku_id, order_id)` 사용
      - order_id: 생성 시각을 앞 48비트에 담은 UUIDv7(`@UuidGenerator VERSION_7`)
      - 읽기 하한: `구간 시작 − window`에 해당하는 UUID → 오래 팔린 SKU 이력 미조회
-   - 전제 기록 위치: 기대는 코드 `CartCheckoutServiceImpl.HoldLimits.enforceSkuHoldBudget` 옆
-5. **상한 검사를 `CartCheckoutServiceImpl.HoldLimits`(service.impl, package-private)로 이동**
+   - 전제 기록 위치: 기대는 코드 `BuyerHoldLimits.enforceSkuHoldBudget` 옆
+5. **상한 검사를 `BuyerHoldLimits`(service.impl, package-private)로 이동**
    - 이유: `CartCheckoutServiceImpl` 631줄, 과집중 기준(600줄, 서로 다른 변경 이유) 초과
    - 변경 이유 차이: 상한 검사 대 가격 계산·원격 예약
    - 불변: cart 잠금, transaction 경계는 그대로 `checkoutLocked` 안

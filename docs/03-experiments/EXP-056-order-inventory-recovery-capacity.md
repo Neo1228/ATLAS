@@ -23,7 +23,7 @@
   - MockWebServer 2개 성공 응답, 전부 `RESERVED` 수렴 시간
 - **Timer 범위**: staging·worker 생성 후 시작, drain 과정만 포함
 - **matrix**: poller object 1/2/4/8/16/32개 × batch size 25/50/100/250 = 24개 조합
-- **poller**: 별도 `LocationReservationScheduler` 객체
+- **poller**: 별도 `LocationReservationWorker` 객체
   - 공유 자원 1: 같은 JVM, coordinator, MeterRegistry
   - 공유 자원 2: DB connection pool, MockWebServer 2개
 - **batch size**: poll 1회 처리 상한, workflow 1개씩 just-in-time claim 후 실행

@@ -1,6 +1,6 @@
 # ADR-0069: 계층형 이름과 런타임 설정 축소
 
-> 2026-12-15 갱신: 모듈 디렉터리·Gradle project 이름은 [ADR-0178](ADR-0178-module-casing-and-config-cleanup.md)로 `Atlas-*` 통일. Java package `com.atlas.*`와 runtime image/group/thread 이름은 소문자 규칙 유지.
+> 2026-12-15 갱신: 모듈 디렉터리·Gradle project 이름은 [ADR-0178](ADR-0178-module-casing-and-config-cleanup.md)로 `Atlas-*` 통일. Java package `com.atlas.*`와 runtime image/group/thread 이름은 소문자 규칙 유지
 
 - 상태: Accepted(구현, 검증 완료)
 - 날짜: 2026-11-23
@@ -45,7 +45,7 @@
 - `OrderInventory...`식 모듈·도메인 반복 접두어: 제거
 - 인터페이스 분리 대상: 예약, 재입고, checkout 확정, 이벤트 서비스(Controller·워커 사용)
 - 인터페이스 분리 대상: location client, stock admission, event publisher(구현 전략 복수)
-- 예외: I/O 없는 단일 allocation 계산은 `CartCheckoutServiceImpl.AllocationPolicy` 유지, 인터페이스 추가 0건
+- 예외: I/O 없는 단일 allocation 계산은 `LocationAllocationPolicy` 유지, 인터페이스 추가 0건
 - Spring 빈 조립·조건부 활성화: `order/config` 담당, 구현 클래스의 설정 책임 배제
 - 이벤트 projection: DB read `ReservationEvent`는 `order/persistence/projection` 유지
 - 서비스 경계: `ReservationWorkflowResponse` DTO만 노출, 구현체에서 projection-DTO 변환
@@ -90,7 +90,7 @@
   - Spring Modulith 모듈 정의: 모듈 = 기반 패키지의 직접 하위 패키지
   - Gradle 프로젝트·디렉터리: 동일 이름 `atlas-<모듈>`
   - 배제: 대문자 접두어, `-module` 접미어, `projectDir` 매핑
-  - 부팅 jar 이름: 프로젝트 이름 기반 `Atlas-application.jar`
+  - 부팅 jar 이름: 프로젝트 이름 기반 `atlas-application.jar`
   - 모듈 루트 패키지: `com.atlas.<모듈>` 한 단계, 상호 비중첩
   - `inventory-location` 루트: `com.atlas.inventorylocation`
   - `com.atlas.inventory` 하위 타 모듈 배치 금지: `inventory..` 허용 규칙의 해당 모듈 확장
@@ -101,7 +101,7 @@
   - 호출자(`seller`, `buyer`) 기준 분할 배제
   - 검사: `PackageLayoutRulesTest`
   - 위임 전용·로직 0건 클래스: 배제
-  - SQL 구현: 계약 직접 구현(`PayoutDispatchRepository`)
+  - SQL 구현: 계약 직접 구현(`JdbcPayoutDispatchRepository`)
   - 도메인 모듈 공개 `service`: 타 모듈 호출 계약(interface), 값 타입 한정
   - 구현·모듈 내부 구체 클래스(정책, 암호화, 메일 발송): `service.impl`
   - Spring Modulith 구분 동일: "공개 인터페이스와 내부 구현 컴포넌트"

@@ -60,7 +60,7 @@
 | 4 | batch | 500, 상한 5,000(범위 밖 기동 실패) | `purge-batch-size`, **가정** |
 | 5 | 끄기 | `atlas.admission.tombstone.purge-enabled=false` | 기본 켬, 삭제 복구 불가 |
 | 6 | 다중 인스턴스 | `FOR UPDATE SKIP LOCKED` 한 문장, 별도 lease 미사용 | H10 20/20(상한 15%, 약한 증거) |
-| 7 | 위치 | 서비스 `Atlas-admission`, 워커 `Atlas-application`, `purchase_order`는 SQL 참조만 | ModuleBoundaryTest 통과 |
+| 7 | 위치 | 서비스 `atlas-admission`, 워커 `atlas-application`, `purchase_order`는 SQL 참조만 | ModuleBoundaryTest 통과 |
 | 8 | live ticket 상한 | **1**(Seller-SKU와 구매자별 live), 초과 join 409 `LIVE_TICKET_LIMIT_REACHED`, 0은 끔 | `atlas.admission.max-live-tickets-per-buyer` |
 | 9 | live 검사 위치 | counter 잠금 안, 순번 증가 전 | `AdmissionServiceImpl.join`, 변이 검출 |
 | 10 | 스키마(V4) | `checkout_started_at` 열 + backfill, 부분 인덱스 2개, 제약 0건 | `V4__admission_ticket_tombstone_and_live_indexes.sql` |

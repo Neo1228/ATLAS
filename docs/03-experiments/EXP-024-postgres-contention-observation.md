@@ -13,7 +13,7 @@
 - Admission: 서로 다른 Seller-SKU counter를 처리하는 expiry sweep
 - Inventory: 2개 pool을 선택하는 `reserveAll` batch
 - Coupon: cap이 설정된 `seller_coupon` row 예약
-- 테스트 전용 blocker와 [`PostgresLockWaitProbe`](../../Atlas-application/src/test/java/com/atlas/PostgresLockWaitProbe.java) 사용
+- 테스트 전용 blocker와 [`PostgresLockWaitProbe`](../../atlas-application/src/test/java/com/atlas/PostgresLockWaitProbe.java) 사용
 
 ## 환경과 실행
 
@@ -28,7 +28,7 @@
 재현 명령:
 
 ```sh
-./gradlew --no-daemon --rerun-tasks :Atlas-application:test \
+./gradlew --no-daemon --rerun-tasks :atlas-application:test \
   --tests com.atlas.admission.AdmissionExpiryTransactionIntegrationTest \
   --tests com.atlas.SellerCouponRedemptionIntegrationTest \
   --tests com.atlas.inventory.InventoryLockWaitIntegrationTest
@@ -51,7 +51,7 @@
 - 세 경로 공통: 지정 blocker와 waiter PID 관계 확인, blocker 해제 후 invariant 통과
 - `transactionid`: PostgreSQL에서 관측된 wait event
 - 이 결과만으로 lock 경합의 실제 서비스 병목 결론: 불가
-- 전체 검증: `./gradlew --no-daemon clean check :Atlas-application:bootJar` 성공, 57 test suites, 273 tests, failure/error/skip 0
+- 전체 검증: `./gradlew --no-daemon clean check :atlas-application:bootJar` 성공, 57 test suites, 273 tests, failure/error/skip 0
 
 ## 해석과 다음 판단
 

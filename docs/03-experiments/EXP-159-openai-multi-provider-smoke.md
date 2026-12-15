@@ -57,7 +57,7 @@ MockWebServer 테스트는 HTTP 계약만 검증한다. 실제 OpenAI endpoint�
 ATLAS_LLM_LIVE_SMOKE=true \
 ATLAS_LLM_OPENAI_MODEL=gpt-4o-mini \
 OPENAI_API_KEY=<shell environment only> \
-  ./gradlew :Atlas-application:test --tests 'com.atlas.ai.config.OpenAiMultiProviderSmokeTest'
+  ./gradlew :atlas-application:test --tests 'com.atlas.ai.config.OpenAiMultiProviderSmokeTest'
 ```
 
 ## 판정

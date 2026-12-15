@@ -155,7 +155,7 @@ replica 수에 따른 외부 호출 배수 **실측**. 이전 시도는 환경 �
 PayPal stub, ECOS stub, Mailpit, k6를 모두 호스트에서 구동. 모든 프로세스가 같은 네임스페이스에서 `127.0.0.1` 공유
 
 ```text
-JDK 21 (host) + Atlas-application.jar  :18090 (replica1), :18092 (replica2)
+JDK 21 (host) + atlas-application.jar  :18090 (replica1), :18092 (replica2)
 PostgreSQL 18.6 (docker, port 15432)    : 공유 DB
 paypal-stub.py (host)                   :18100
 ECOS stub (host)                        :18099
