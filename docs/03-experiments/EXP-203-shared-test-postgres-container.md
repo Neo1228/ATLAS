@@ -49,19 +49,19 @@
 
 ### 수정 전: 클래스마다 PostgreSQL 컨테이너
 
-![PostgreSQL container starts before](evidence/pr-<PR>/postgres-starts-before.png)
+![PostgreSQL container starts before](evidence/pr-1305/postgres-starts-before.png)
 
 - panel 1, epoch 1797347238~1797347272
 - 관측값: 0 → 8 (8개 클래스가 각각 시작)
-- `evidence/pr-<PR>/postgres-starts-before.png`, sha256 `cef789ce7aec9b23f69ffe61c4a9b9fb1a331b16b22578f43862a1d1eee10f98`
+- `evidence/pr-1305/postgres-starts-before.png`, sha256 `cef789ce7aec9b23f69ffe61c4a9b9fb1a331b16b22578f43862a1d1eee10f98`
 
 ### 수정 후: 공유 PostgreSQL 컨테이너
 
-![PostgreSQL container starts after](evidence/pr-<PR>/postgres-starts-after.png)
+![PostgreSQL container starts after](evidence/pr-1305/postgres-starts-after.png)
 
 - panel 1, epoch 1797347282~1797347315
 - 관측값: 0 → 2 (2개 test worker JVM이 공유 컨테이너 하나씩 시작)
-- `evidence/pr-<PR>/postgres-starts-after.png`, sha256 `310c94551dfdc1f82cc81387047860a434eb6227fd19fbc409bb56c91589198f`
+- `evidence/pr-1305/postgres-starts-after.png`, sha256 `310c94551dfdc1f82cc81387047860a434eb6227fd19fbc409bb56c91589198f`
 
 - 캡처 명령: `RENDER_WIDTH=1600 RENDER_HEIGHT=520 RENDER_THEME=light load-tests/evidence/render-panel.sh atlas-test-resource-evidence 1 <from> <to> <out.png>`
 - Grafana dashboard는 `atlas-test-resource-evidence` uid의 panel 1이며 query는 `max(atlas_evidence_postgres_container_starts_total{image="postgres:18.6"})`, 최소 간격 1초, stepAfter 선
