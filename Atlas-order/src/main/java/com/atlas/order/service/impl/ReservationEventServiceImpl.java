@@ -5,6 +5,7 @@ import com.atlas.order.persistence.projection.ReservationEvent;
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.service.ReservationEventPublisher;
 import com.atlas.order.service.ReservationEventService;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -25,11 +26,13 @@ public class ReservationEventServiceImpl implements ReservationEventService {
 
     private final ReservationEventRepository repository;
     private final Optional<ReservationEventPublisher> publisher;
+    private final Clock clock;
 
     public ReservationEventServiceImpl(ReservationEventRepository repository,
-            Optional<ReservationEventPublisher> publisher) {
+            Optional<ReservationEventPublisher> publisher, Clock clock) {
         this.repository = repository;
         this.publisher = publisher;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -116,7 +119,7 @@ public class ReservationEventServiceImpl implements ReservationEventService {
             ReservationEventPublisher activePublisher = publisher.orElseThrow(
                     () -> new IllegalStateException("Event relay publisher is not enabled"));
             activePublisher.publish(List.of(toResponse(row.event())));
-            repository.markQuarantineReplayed(eventSeq, actor, Instant.now());
+            repository.markQuarantineReplayed(eventSeq, actor, clock.instant());
             row = repository.findQuarantine(eventSeq).orElse(row);
         }
         return new ReservationWorkflowResponse.QuarantinedEvent(

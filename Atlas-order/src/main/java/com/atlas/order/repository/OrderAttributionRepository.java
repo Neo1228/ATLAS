@@ -1,6 +1,7 @@
 package com.atlas.order.repository;
 
 import com.atlas.order.persistence.projection.OrderAttributionProjection;
+import com.atlas.order.persistence.projection.OrderAttributionRefundRow;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -59,6 +60,23 @@ public class OrderAttributionRepository {
                 WHERE o.state = 'PAID' AND o.order_id = ?
                 ORDER BY i.order_item_id
                 """, (row, number) -> map(row), orderId);
+    }
+
+    /** 환불 요청 항목을 생성 순서로 읽는다. 이전 환불 수량 계산을 위해 FAILED가 아닌 요청을 모두 포함한다. */
+    public List<OrderAttributionRefundRow> findRefundRows(UUID orderId) {
+        return jdbc.query("""
+                SELECT request.refund_id, request.created_at, request.payment_refund_status, item.order_item_id,
+                       item.quantity, oi.quantity AS ordered_quantity, oi.unit_price_won, oi.coupon_discount_won
+                FROM order_refund_request request
+                JOIN order_refund_request_item item ON item.refund_id = request.refund_id
+                JOIN order_item oi ON oi.order_item_id = item.order_item_id
+                WHERE request.order_id = ? AND request.payment_refund_status <> 'FAILED'
+                ORDER BY request.created_at, request.refund_id, item.order_item_id
+                """, (row, number) -> new OrderAttributionRefundRow(
+                row.getObject("refund_id", UUID.class), row.getObject("order_item_id", UUID.class),
+                row.getInt("quantity"), row.getInt("ordered_quantity"), row.getLong("unit_price_won"),
+                row.getLong("coupon_discount_won"), row.getString("payment_refund_status"),
+                row.getTimestamp("created_at").toInstant()), orderId);
     }
 
     private static OrderAttributionProjection map(ResultSet row) throws SQLException {

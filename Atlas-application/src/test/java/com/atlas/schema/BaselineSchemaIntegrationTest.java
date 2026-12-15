@@ -111,6 +111,8 @@ class BaselineSchemaIntegrationTest {
         assertThat(tableExists(jdbc, "ad_bid_reservation")).isTrue();
         assertThat(tableExists(jdbc, "ad_event")).isTrue();
         assertThat(tableExists(jdbc, "ad_billing_ledger")).isTrue();
+        assertThat(tableExists(jdbc, "ad_conversion_item")).isTrue();
+        assertThat(tableExists(jdbc, "ad_conversion_adjustment")).isTrue();
         assertThat(columnExists(jdbc, "product", "version")).isTrue();
         assertThat(jdbc.queryForObject("""
                 SELECT kcu.column_name
@@ -126,7 +128,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
-                Integer.class, schema)).isEqualTo(103); // 애플리케이션 테이블 102개(V5·V9·V10·V14·V16, V22 payment_attempt claim, V23 reconciliation checkpoint, V27 reservation webhook outbox, V31 event quarantine, V35 reconciliation finding, V36 subscription, V41 원장 항목 outbox·cursor, V42 event_inbox·감사 relay cursor, V43 product_change_event, V44 Atlas-ad table 6개 포함)와 Flyway 이력 테이블
+                Integer.class, schema)).isEqualTo(105); // 애플리케이션 테이블 104개(V5·V9·V10·V14·V16, V22 payment_attempt claim, V23 reconciliation checkpoint, V27 reservation webhook outbox, V31 event quarantine, V35 reconciliation finding, V36 subscription, V41 원장 항목 outbox·cursor, V42 event_inbox·감사 relay cursor, V43 product_change_event, V44 Atlas-ad table 6개, V62 전환 항목·보정 table 2개 포함)와 Flyway 이력 테이블
     }
 
     @Test

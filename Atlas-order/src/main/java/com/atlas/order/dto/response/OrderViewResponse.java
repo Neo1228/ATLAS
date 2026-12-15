@@ -64,6 +64,10 @@ public final class OrderViewResponse {
                                   String skuId, long lineTotalWon, String attributionToken, Instant paidAt) {
     }
 
+    /** 완료된 환불의 주문 항목별 금액. 광고 전환 보정 reconciliation의 영수증이다. */
+    public record AttributionRefund(UUID refundId, UUID orderItemId, long amountWon, Instant occurredAt) {
+    }
+
     public record Fulfillment(UUID orderId, FulfillmentStatus status, Instant createdAt,
                                            Instant updatedAt, Instant inProgressAt, Instant shippedAt,
                                            Instant deliveredAt) {

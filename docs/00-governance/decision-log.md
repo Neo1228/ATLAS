@@ -285,6 +285,8 @@
 | D-273 | ✓ 확정 | catalog search cache와 ad frequency cap Redis I/O를 DB transaction 밖으로 분리, release는 commit 뒤 실행 | [ADR-0180](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md), [EXP-201](../03-experiments/EXP-201-external-io-transaction-boundary.md), [#1301](https://github.com/Neo1228/ATLAS/issues/1301) |
 | D-274 | ✓ 확정 | 감사 relay lag, oldest, stalled와 event_inbox claimed, done, expired lease, oldest age gauge, event health alert 2개와 Grafana panel 13~16 추가 | [ADR-0181](../02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md), [EXP-202](../03-experiments/EXP-202-event-boundary-backlog-inbox-observability.md), [#1303](https://github.com/Neo1228/ATLAS/issues/1303) |
 | D-275 | ✓ 확정 | 테스트 PostgreSQL 컨테이너를 JVM 단위로 공유하고 클래스별 database를 migration 템플릿에서 복제; auditCoverage 시각 경계를 Clock으로 고정 | [ADR-0182](../02-decisions/adr/ADR-0182-shared-test-postgres-container.md), [EXP-203](../03-experiments/EXP-203-shared-test-postgres-container.md), [#1297](https://github.com/Neo1228/ATLAS/issues/1297) |
+| D-276 | ✓ 확정 | 광고 전환에 주문 항목별 불변 스냅숏과 별도 RETRACT/RESTATE 보정 원장을 추가하고 완료 환불 비동기 대조로 순액 집계 | [ADR-0183](../02-decisions/adr/ADR-0183-ad-conversion-refund-adjustment.md), [EXP-205](../03-experiments/EXP-205-ad-conversion-adjustment.md), [#1308](https://github.com/Neo1228/ATLAS/issues/1308) |
+| D-277 | ✓ 확정 | 상품 변경 relay lease fencing과 transaction 밖 publish, Redis 서버 시각 lease, DB 시각 checkout·webhook outbox, BUSY cursor 재시도, 남은 Clock 주입 | [ADR-0184](../02-decisions/adr/ADR-0184-lease-clock-and-relay-fencing.md), [EXP-206](../03-experiments/EXP-206-eda-distributed-hardening.md), [#1297](https://github.com/Neo1228/ATLAS/issues/1297) |
 
 <!-- markdownlint-disable MD033 -->
 

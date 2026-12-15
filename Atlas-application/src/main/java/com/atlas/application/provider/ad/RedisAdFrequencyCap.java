@@ -23,10 +23,11 @@ import org.slf4j.LoggerFactory;
 public class RedisAdFrequencyCap implements AdFrequencyCap {
     private static final Logger LOGGER = LoggerFactory.getLogger(RedisAdFrequencyCap.class);
     private static final String RESERVE_SCRIPT = """
-            local now = tonumber(ARGV[1])
-            local ttl = tonumber(ARGV[2])
-            local limit = tonumber(ARGV[3])
-            local bid = ARGV[4]
+            local time = redis.call('TIME')
+            local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+            local ttl = tonumber(ARGV[1])
+            local limit = tonumber(ARGV[2])
+            local bid = ARGV[3]
             redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
             if redis.call('ZCARD', KEYS[1]) >= limit then return 0 end
             redis.call('ZADD', KEYS[1], now + ttl, bid)
@@ -59,9 +60,8 @@ public class RedisAdFrequencyCap implements AdFrequencyCap {
         if (key == null || key.isBlank() || bidId == null || bidId.isBlank() || limit <= 0) return true;
         if (breakerOpen && System.nanoTime() - breakerOpenUntilNanos < 0) return failure();
         try {
-            long now = System.currentTimeMillis();
             Long result = commands().eval(RESERVE_SCRIPT, ScriptOutputType.INTEGER, new String[] {key},
-                    Long.toString(now), Long.toString(window.toMillis()), Integer.toString(limit), bidId);
+                    Long.toString(window.toMillis()), Integer.toString(limit), bidId);
             if (result != null && result == 1L) {
                 closeBreaker();
                 return true;

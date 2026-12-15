@@ -168,7 +168,9 @@ class EnumCheckConstraintContractTest {
             // 계정 코드와 차변·대변의 허용 조합 규칙이며 독립된 값 집합이 아니다.
             "settlement_entry.account_code",
             // BuyerCheckoutState 의 부분집합(EXPIRED 하나)이고 Java 는 이미 BuyerCheckoutState 로 읽는다.
-            "buyer_checkout.cancellation_target");
+            "buyer_checkout.cancellation_target",
+            "ad_conversion_adjustment.adjustment_type",
+            "ad_conversion_adjustment.reason");
 
     @BeforeAll
     static void migrate() {

@@ -3,6 +3,7 @@ package com.atlas.ad.repository;
 import com.atlas.ad.model.AdReservationStatus;
 import com.atlas.ad.persistence.projection.AdProjections.AdBidReservation;
 import com.atlas.ad.persistence.projection.AdProjections.AdConversionCandidate;
+import com.atlas.ad.persistence.projection.AdProjections.AdConvertedCandidate;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -121,6 +122,37 @@ public class AdBidRepository {
                 uuidString(row, "product_id"),
                 row.getString("landing_sku_id"),
                 row.getTimestamp("click_at").toInstant()), args.toArray());
+    }
+
+    /** 이미 전환된 예약을 keyset 순서로 읽는다. 환불·분쟁 보정 reconciliation의 대상 목록이다. */
+    public List<AdConvertedCandidate> findConvertedCandidates(Instant afterConvertedAt, UUID afterBidId, int limit) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT r.bid_id, conv.event_id AS conversion_event_id, conv.order_id,
+                       COALESCE(conv.value_micros, 0) AS value_micros, conv.occurred_at,
+                       r.campaign_id, r.creative_id, r.attribution_token,
+                       c.seller_id, cr.product_id, cr.landing_sku_id
+                FROM ad_event conv
+                JOIN ad_bid_reservation r ON r.bid_id = conv.bid_id
+                JOIN ad_campaign c ON c.campaign_id = r.campaign_id
+                JOIN ad_creative cr ON cr.creative_id = r.creative_id
+                WHERE conv.event_type = 'CONVERSION' AND conv.order_id IS NOT NULL
+                  AND r.status = 'CHARGED'
+                """);
+        List<Object> args = new ArrayList<>();
+        if (afterConvertedAt != null && afterBidId != null) {
+            sql.append(" AND (conv.occurred_at, r.bid_id) > (?, ?)");
+            args.add(Timestamp.from(afterConvertedAt));
+            args.add(afterBidId);
+        }
+        sql.append(" ORDER BY conv.occurred_at, r.bid_id LIMIT ?");
+        args.add(limit);
+        return jdbc.query(sql.toString(), (row, number) -> new AdConvertedCandidate(
+                row.getObject("bid_id", UUID.class).toString(), row.getString("conversion_event_id"),
+                row.getObject("campaign_id", UUID.class).toString(), row.getObject("creative_id", UUID.class).toString(),
+                row.getString("attribution_token"), row.getObject("seller_id", UUID.class).toString(),
+                uuidString(row, "product_id"), row.getString("landing_sku_id"),
+                row.getObject("order_id", UUID.class).toString(), row.getLong("value_micros"),
+                row.getTimestamp("occurred_at").toInstant()), args.toArray());
     }
 
     /** 귀속 창이 지난 미매칭 후보를 종료해 이후 reconciliation 배치에서 제외한다. */

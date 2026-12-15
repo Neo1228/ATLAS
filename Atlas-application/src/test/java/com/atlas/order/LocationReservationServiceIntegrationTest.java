@@ -558,12 +558,12 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
                 """, Long.class, staged.workflowId());
         jdbc.update("""
                 UPDATE order_inventory_webhook_outbox
-                SET delivery_state = 'SENDING', next_attempt_at = ?
+                SET delivery_state = 'SENDING', next_attempt_at = clock_timestamp() - interval '1 second'
                 WHERE outbox_id = ?
-                """, Timestamp.from(clock.instant().minusSeconds(1)), outboxId);
+                """, outboxId);
 
-        List<ReservationWebhookResponse.Delivery> claimed = webhookOutbox.claim(10, clock.instant(),
-                clock.instant().plusSeconds(30), UUID.randomUUID());
+        List<ReservationWebhookResponse.Delivery> claimed = webhookOutbox.claim(10, Duration.ofSeconds(30),
+                UUID.randomUUID());
 
         assertThat(claimed).extracting(ReservationWebhookResponse.Delivery::outboxId).contains(outboxId);
     }

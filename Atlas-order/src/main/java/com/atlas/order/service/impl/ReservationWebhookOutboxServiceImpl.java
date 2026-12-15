@@ -4,7 +4,7 @@ import com.atlas.order.dto.response.ReservationWebhookResponse;
 import com.atlas.order.persistence.projection.ReservationWebhookDelivery;
 import com.atlas.order.repository.ReservationWebhookOutboxRepository;
 import com.atlas.order.service.ReservationWebhookOutboxService;
-import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,25 +19,25 @@ public class ReservationWebhookOutboxServiceImpl implements ReservationWebhookOu
     }
 
     @Override
-    public List<ReservationWebhookResponse.Delivery> claim(int limit, Instant now, Instant leaseUntil, UUID leaseToken) {
-        return outbox.claim(limit, now, leaseUntil, leaseToken).stream()
+    public List<ReservationWebhookResponse.Delivery> claim(int limit, Duration leaseDuration, UUID leaseToken) {
+        return outbox.claim(limit, leaseDuration, leaseToken).stream()
                 .map(ReservationWebhookOutboxServiceImpl::toDelivery)
                 .toList();
     }
 
     @Override
-    public void delivered(long outboxId, Instant now, UUID leaseToken) {
-        outbox.delivered(outboxId, now, leaseToken);
+    public boolean delivered(long outboxId, UUID leaseToken) {
+        return outbox.delivered(outboxId, leaseToken);
     }
 
     @Override
-    public void retry(long outboxId, int attempts, String error, Instant nextAttemptAt, boolean dead, UUID leaseToken) {
-        outbox.retry(outboxId, attempts, error, nextAttemptAt, dead, leaseToken);
+    public boolean retry(long outboxId, int attempts, String error, Duration delay, boolean dead, UUID leaseToken) {
+        return outbox.retry(outboxId, attempts, error, delay, dead, leaseToken);
     }
 
     @Override
-    public void defer(long outboxId, Instant nextAttemptAt, UUID leaseToken) {
-        outbox.defer(outboxId, nextAttemptAt, leaseToken);
+    public boolean defer(long outboxId, Duration delay, UUID leaseToken) {
+        return outbox.defer(outboxId, delay, leaseToken);
     }
 
     private static ReservationWebhookResponse.Delivery toDelivery(ReservationWebhookDelivery delivery) {

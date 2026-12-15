@@ -17,7 +17,7 @@ import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 
-class JdbcCapacityAdjustmentRepositoryTest {
+class CapacityAdjustmentRepositoryTest {
     @Test
     void stabilizesDefaultLocationLockAndKeepsOtherLocationsSeparate() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);

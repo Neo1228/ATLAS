@@ -55,7 +55,7 @@ class PaymentRecoverySchedulerTest {
     private final OrderRefundService refunds = mock(OrderRefundService.class);
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final PaymentRecoveryScheduler worker = new PaymentRecoveryScheduler(
-            recovery, payments, orders, checkouts, refunds, meters, 10,
+            recovery, payments, orders, checkouts, refunds, meters, Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC), 10,
             Duration.ofSeconds(60), 8, 8, Duration.ofHours(24), Duration.ofSeconds(1), Duration.ofMinutes(15));
 
     @Test

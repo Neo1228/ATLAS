@@ -340,6 +340,14 @@ FR-030: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 
 연결: [ADR-0175](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [D-268](../00-governance/decision-log.md), [#1291](https://github.com/Neo1228/ATLAS/issues/1291)
 
+FR-031: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
+
+광고 전환은 일치 주문 항목별 금액 스냅숏과 함께 bid당 1건만 기록되고 원 전환 이벤트는 DB에서 불변
+완료된 주문 환불은 원 전환을 수정하지 않고 멱등 `RETRACT` 보정으로 기록되며 `/stats` 전환 가치·ROAS는 원 전환과 보정 합계의 순액
+PENDING·FAILED 환불은 보정 0건, 완료 전환 뒤 다음 reconciliation에서 한 번 반영되고 광고 장애는 환불 완료를 막지 않음
+
+연결: [ADR-0183](../02-decisions/adr/ADR-0183-ad-conversion-refund-adjustment.md), [D-276](../00-governance/decision-log.md), [#1308](https://github.com/Neo1228/ATLAS/issues/1308)
+
 NFR-001: 비기능 / ✓ 구현 / P1
 
 Authenticated Buyer, Seller 간 데이터, 권한 격리

@@ -15,4 +15,7 @@ public interface AdServingService {
 
     /** 클릭·PAID 주문 항목 attribution token이 일치하는 전환을 서버에서 멱등 기록한다. */
     int reconcileConversions();
+
+    /** 완료된 환불을 원 전환의 불변 가치에 대한 보정(RETRACT)으로 멱등 기록한다. */
+    int reconcileConversionAdjustments();
 }

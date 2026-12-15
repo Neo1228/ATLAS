@@ -26,7 +26,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  */
 @Testcontainers
 @SpringBootTest
-class JdbcExpirySweepLockRepositoryTest extends PayPalIntegrationTestSupport {
+class ExpirySweepLockRepositoryTest extends PayPalIntegrationTestSupport {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")

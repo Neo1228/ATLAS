@@ -32,19 +32,26 @@ public class ProductChangeEventScheduler {
     private final MeterRegistry meters;
     private final int batchSize;
     private final Duration publishedRetention;
+    private final Duration leaseDuration;
     private final AtomicLong nextFailureLogNanos = new AtomicLong();
     private final AtomicLong nextPurgeNanos = new AtomicLong();
 
     public ProductChangeEventScheduler(ProductChangeEventService events, ProductChangePublisher publisher,
             MeterRegistry meters,
             @Value("${atlas.catalog.change-event-relay.batch-size:200}") int batchSize,
-            @Value("${atlas.catalog.change-event-relay.published-retention:PT72H}") Duration publishedRetention) {
+            @Value("${atlas.catalog.change-event-relay.published-retention:PT72H}") Duration publishedRetention,
+            @Value("${atlas.catalog.change-event-relay.lease-duration:PT30S}") Duration leaseDuration,
+            @Value("${atlas.catalog.change-event-relay.send-timeout:PT10S}") Duration sendTimeout) {
         if (batchSize < 1 || batchSize > 5000) throw new IllegalArgumentException("Invalid catalog change batch size");
+        if (leaseDuration.compareTo(sendTimeout.multipliedBy(2).plusSeconds(5)) < 0) {
+            throw new IllegalArgumentException("Catalog change relay lease must exceed twice the send timeout by 5s");
+        }
         this.events = events;
         this.publisher = publisher;
         this.meters = meters;
         this.batchSize = batchSize;
         this.publishedRetention = publishedRetention;
+        this.leaseDuration = leaseDuration;
         Gauge.builder("atlas.catalog.change.relay.unpublished", events, ProductChangeEventService::unpublishedCount)
                 .description("Kafka로 아직 나가지 않은 상품 변경 outbox 행 수").register(meters);
     }
@@ -54,7 +61,7 @@ public class ProductChangeEventScheduler {
     public void poll() {
         try {
             for (int batches = 0; batches < MAX_BATCHES_PER_POLL; batches++) {
-                int relayed = events.relay(batchSize, publisher);
+                int relayed = events.relay(batchSize, leaseDuration, publisher);
                 if (relayed > 0) {
                     Counter.builder("atlas.catalog.change.relay.published").register(meters).increment(relayed);
                 }

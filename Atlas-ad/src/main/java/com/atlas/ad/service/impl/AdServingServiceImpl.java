@@ -14,7 +14,10 @@ import com.atlas.ad.persistence.projection.AdProjections.AdCampaign;
 import com.atlas.ad.persistence.projection.AdProjections.AdCreative;
 import com.atlas.ad.persistence.projection.AdProjections.AdBidReservation;
 import com.atlas.ad.persistence.projection.AdProjections.AdConversionCandidate;
+import com.atlas.ad.persistence.projection.AdProjections.AdConversionItem;
+import com.atlas.ad.persistence.projection.AdProjections.AdConvertedCandidate;
 import com.atlas.ad.repository.AdBidRepository;
+import com.atlas.ad.repository.AdConversionAdjustmentRepository;
 import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.repository.AdCampaignRepository;
 import com.atlas.ad.repository.AdEventRepository;
@@ -45,8 +48,12 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,6 +61,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class AdServingServiceImpl implements AdServingService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(AdServingServiceImpl.class);
     private static final List<String> EVENT_RESULTS = List.of("accepted", "duplicate", "duplicate_impression",
             "unmatched", "expired", "charged", "reconciled");
     private static final List<String> FREQUENCY_RESULTS = List.of("reserved", "capped", "unavailable",
@@ -72,6 +80,7 @@ public class AdServingServiceImpl implements AdServingService {
     private final AdBidRepository bids;
     private final AdEventRepository events;
     private final AdLedgerRepository ledger;
+    private final AdConversionAdjustmentRepository adjustments;
     private final AdProperties properties;
     private final OrderService orders;
     private final Optional<AdFrequencyCap> frequencyCap;
@@ -85,17 +94,21 @@ public class AdServingServiceImpl implements AdServingService {
     private final Map<String, Counter> frequencyCapCounters;
     private final Map<String, Counter> eventCounters;
     private final Counter conversionValueCounter;
+    private final Counter adjustmentRetractCounter;
+    private final Counter adjustmentFailedCounter;
     private final Counter expiredCounter;
 
     public AdServingServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
             AdBidRepository bids, AdEventRepository events, AdLedgerRepository ledger,
-            AdProperties properties, OrderService orders, Optional<AdFrequencyCap> frequencyCap, Clock clock,
-            MeterRegistry metrics, PlatformTransactionManager transactionManager) {
+            AdConversionAdjustmentRepository adjustments, AdProperties properties, OrderService orders,
+            Optional<AdFrequencyCap> frequencyCap, Clock clock, MeterRegistry metrics,
+            PlatformTransactionManager transactionManager) {
         this.campaigns = campaigns;
         this.budgets = budgets;
         this.bids = bids;
         this.events = events;
         this.ledger = ledger;
+        this.adjustments = adjustments;
         this.properties = properties;
         this.orders = orders;
         this.frequencyCap = frequencyCap;
@@ -132,6 +145,9 @@ public class AdServingServiceImpl implements AdServingService {
             }
         }
         this.conversionValueCounter = Counter.builder("atlas.ad.conversion.value_micros").register(metrics);
+        this.adjustmentRetractCounter = Counter.builder("atlas.ad.conversion.adjustment")
+                .tag("type", "RETRACT").register(metrics);
+        this.adjustmentFailedCounter = Counter.builder("atlas.ad.conversion.adjustment.failed").register(metrics);
         this.expiredCounter = Counter.builder("atlas.ad.expired").register(metrics);
     }
 
@@ -427,8 +443,9 @@ public class AdServingServiceImpl implements AdServingService {
         if (type != AdEventType.IMPRESSION) {
             UUID orderId = null;
             Long valueMicros = null;
+            ConversionAttribution attribution = null;
             if (type == AdEventType.CONVERSION) {
-                ConversionAttribution attribution = resolveConversion(request, bidId, occurredAt, true);
+                attribution = resolveConversion(request, bidId, occurredAt, true);
                 orderId = attribution.orderId();
                 valueMicros = attribution.valueMicros();
             }
@@ -440,6 +457,11 @@ public class AdServingServiceImpl implements AdServingService {
                 }
                 throw new AdException(AdException.Code.EVENT_CONFLICT, "Event id conflict");
             }
+            if (attribution != null) {
+                for (MatchedItem item : attribution.items()) {
+                    adjustments.insertItem(request.eventId(), item.orderItemId(), item.valueMicros());
+                }
+            }
             eventMetric(type, "accepted");
             if (valueMicros != null) {
                 conversionValueCounter.increment(valueMicros);
@@ -449,7 +471,10 @@ public class AdServingServiceImpl implements AdServingService {
         return chargeImpression(request, bidId, occurredAt, receivedAt, hash, releases);
     }
 
-    private record ConversionAttribution(UUID orderId, long valueMicros) {
+    private record ConversionAttribution(UUID orderId, long valueMicros, List<MatchedItem> items) {
+    }
+
+    private record MatchedItem(UUID orderItemId, long valueMicros) {
     }
 
     private record FrequencyRelease(String frequencyKey, UUID bidId) {
@@ -514,8 +539,8 @@ public class AdServingServiceImpl implements AdServingService {
                     "Conversion requires PAID order, state=" + order.state());
         }
         List<OrderViewResponse.PaidAttribution> paidItems = orders.findPaidAttributionsForOrder(orderId);
+        List<MatchedItem> matchedItems = new ArrayList<>();
         long valueMicros = 0L;
-        boolean matched = false;
         for (OrderViewResponse.PaidAttribution item : paidItems) {
             boolean tokenMatches = reservation.attributionToken() == null
                     ? item.attributionToken() == null
@@ -527,14 +552,16 @@ public class AdServingServiceImpl implements AdServingService {
                     && item.productId().toString().equals(creative.productId()))
                     || (creative.landingSkuId() != null && creative.landingSkuId().equals(item.skuId())));
             if (!sameItem) continue;
-            matched = true;
+            long itemValue;
             try {
-                valueMicros = Math.addExact(valueMicros, Math.multiplyExact(item.lineTotalWon(), 1_000_000L));
+                itemValue = Math.multiplyExact(item.lineTotalWon(), 1_000_000L);
+                valueMicros = Math.addExact(valueMicros, itemValue);
             } catch (ArithmeticException overflow) {
                 throw new AdException(AdException.Code.INVALID_REQUEST, "Conversion value overflow");
             }
+            matchedItems.add(new MatchedItem(item.orderItemId(), itemValue));
         }
-        if (!matched) {
+        if (matchedItems.isEmpty()) {
             throw new AdException(AdException.Code.EVENT_CONFLICT,
                     "Order item does not match advertised product or seller");
         }
@@ -549,7 +576,7 @@ public class AdServingServiceImpl implements AdServingService {
                         "Conversion is outside the last-click attribution window");
             }
         }
-        return new ConversionAttribution(orderId, valueMicros);
+        return new ConversionAttribution(orderId, valueMicros, List.copyOf(matchedItems));
     }
 
     private AdResponse.EventResult chargeImpression(AdRequest.Event request, UUID bidId, Instant occurredAt,
@@ -667,7 +694,8 @@ public class AdServingServiceImpl implements AdServingService {
                 afterBidId = UUID.fromString(candidate.bidId());
                 if (candidate.clickAt().isAfter(now)) continue;
                 List<OrderViewResponse.PaidAttribution> attributions = byToken.get(candidate.attributionToken());
-                OrderViewResponse.PaidAttribution matched = attributions == null ? null : attributions.stream()
+                List<OrderViewResponse.PaidAttribution> matched = attributions == null ? List.of()
+                        : attributions.stream()
                         .filter(attribution -> attribution.sellerId() != null
                                 && candidate.sellerId().equals(attribution.sellerId().toString()))
                         .filter(attribution -> (candidate.productId() != null && attribution.productId() != null
@@ -678,16 +706,19 @@ public class AdServingServiceImpl implements AdServingService {
                                 && !attribution.paidAt().isBefore(candidate.clickAt())
                                 && !attribution.paidAt().isAfter(candidate.clickAt()
                                 .plusMillis(properties.attributionWindowMillis())))
-                        .findFirst().orElse(null);
-                if (matched == null) {
+                        .toList();
+                if (matched.isEmpty()) {
                     if (now.isAfter(candidate.clickAt().plusMillis(properties.attributionWindowMillis()))) {
                         bids.closeConversionCandidate(UUID.fromString(candidate.bidId()), now);
                     }
                     continue;
                 }
-                long valueMicros;
+                long valueMicros = 0L;
                 try {
-                    valueMicros = Math.multiplyExact(matched.lineTotalWon(), 1_000_000L);
+                    for (OrderViewResponse.PaidAttribution item : matched) {
+                        valueMicros = Math.addExact(valueMicros,
+                                Math.multiplyExact(item.lineTotalWon(), 1_000_000L));
+                    }
                 } catch (ArithmeticException overflow) {
                     continue;
                 }
@@ -701,12 +732,17 @@ public class AdServingServiceImpl implements AdServingService {
                         || !reservation.attributionToken().equals(candidate.attributionToken())) {
                     continue;
                 }
+                OrderViewResponse.PaidAttribution first = matched.getFirst();
                 String eventId = "order-paid:" + bidId;
-                String hash = eventHash(eventId, AdEventType.CONVERSION, bidId, matched.paidAt(),
-                        matched.orderId().toString(), valueMicros);
-                if (!events.insertEvent(eventId, AdEventType.CONVERSION, bidId, matched.paidAt(), now, hash,
-                        matched.orderId(), valueMicros)) {
+                String hash = eventHash(eventId, AdEventType.CONVERSION, bidId, first.paidAt(),
+                        first.orderId().toString(), valueMicros);
+                if (!events.insertEvent(eventId, AdEventType.CONVERSION, bidId, first.paidAt(), now, hash,
+                        first.orderId(), valueMicros)) {
                     continue;
+                }
+                for (OrderViewResponse.PaidAttribution item : matched) {
+                    adjustments.insertItem(eventId, item.orderItemId(),
+                            Math.multiplyExact(item.lineTotalWon(), 1_000_000L));
                 }
                 eventMetric(AdEventType.CONVERSION, "reconciled");
                 conversionValueCounter.increment(valueMicros);
@@ -715,6 +751,99 @@ public class AdServingServiceImpl implements AdServingService {
             if (candidates.size() < batchSize) break;
         }
         return converted;
+    }
+
+    @Override
+    public int reconcileConversionAdjustments() {
+        Instant afterConvertedAt = null;
+        UUID afterBidId = null;
+        int adjusted = 0;
+        int batchSize = properties.conversionBatchSize();
+        while (true) {
+            List<AdConvertedCandidate> candidates = bids.findConvertedCandidates(afterConvertedAt, afterBidId,
+                    batchSize);
+            if (candidates.isEmpty()) break;
+            for (AdConvertedCandidate candidate : candidates) {
+                afterConvertedAt = candidate.convertedAt();
+                afterBidId = UUID.fromString(candidate.bidId());
+                try {
+                    Integer count = transactions.execute(status -> reconcileAdjustmentsFor(candidate));
+                    adjusted += count == null ? 0 : count;
+                } catch (RuntimeException exception) {
+                    adjustmentFailedCounter.increment();
+                    LOGGER.warn("Ad conversion adjustment failed bidId={} failureType={}",
+                            candidate.bidId(), exception.getClass().getSimpleName());
+                }
+            }
+            if (candidates.size() < batchSize) break;
+        }
+        return adjusted;
+    }
+
+    private int reconcileAdjustmentsFor(AdConvertedCandidate candidate) {
+        UUID bidId = UUID.fromString(candidate.bidId());
+        AdBidReservation reservation = bids.findReservationForUpdate(bidId).orElse(null);
+        if (reservation == null || reservation.status() != AdReservationStatus.CHARGED) return 0;
+        List<AdConversionItem> items = adjustments.findItems(candidate.conversionEventId());
+        if (items.isEmpty()) {
+            items = backfillConversionItems(candidate);
+            if (items.isEmpty()) return 0;
+        }
+        Set<UUID> matchedItemIds = items.stream().map(AdConversionItem::orderItemId)
+                .collect(Collectors.toSet());
+        long remaining = Math.addExact(candidate.valueMicros(),
+                adjustments.adjustedMicros(candidate.conversionEventId()));
+        if (remaining <= 0) return 0;
+        List<OrderViewResponse.AttributionRefund> refunds =
+                orders.findAttributionRefunds(UUID.fromString(candidate.orderId()));
+        int inserted = 0;
+        for (OrderViewResponse.AttributionRefund refund : refunds) {
+            if (!matchedItemIds.contains(refund.orderItemId()) || remaining <= 0) continue;
+            long refundMicros;
+            try {
+                refundMicros = Math.multiplyExact(refund.amountWon(), 1_000_000L);
+            } catch (ArithmeticException overflow) {
+                throw new AdException(AdException.Code.INVALID_REQUEST, "Conversion adjustment value overflow");
+            }
+            long delta = -Math.min(refundMicros, remaining);
+            if (delta == 0) continue;
+            String key = "ad-refund:" + candidate.bidId() + ":" + refund.refundId() + ":"
+                    + refund.orderItemId();
+            if (adjustments.insertAdjustment(candidate.conversionEventId(), bidId, "RETRACT", "REFUND", delta, key,
+                    "ORDER_REFUND", refund.refundId() + ":" + refund.orderItemId(), refund.occurredAt())) {
+                inserted++;
+                remaining += delta;
+                adjustmentRetractCounter.increment();
+            }
+        }
+        return inserted;
+    }
+
+    /** 이 기능 이전 전환 이벤트는 항목 스냅숏이 없으므로 같은 귀속 규칙으로 한 번 채운다. */
+    private List<AdConversionItem> backfillConversionItems(AdConvertedCandidate candidate) {
+        List<OrderViewResponse.PaidAttribution> paid = orders.findPaidAttributionsForOrder(
+                UUID.fromString(candidate.orderId()));
+        List<AdConversionItem> derived = new ArrayList<>();
+        for (OrderViewResponse.PaidAttribution item : paid) {
+            boolean tokenMatches = candidate.attributionToken() == null
+                    ? item.attributionToken() == null
+                    : candidate.attributionToken().equals(item.attributionToken());
+            boolean sameItem = item.sellerId() != null && item.sellerId().toString().equals(candidate.sellerId())
+                    && tokenMatches
+                    && ((candidate.productId() != null && item.productId() != null
+                    && candidate.productId().equals(item.productId().toString()))
+                    || (candidate.landingSkuId() != null && candidate.landingSkuId().equals(item.skuId())));
+            if (!sameItem) continue;
+            long value;
+            try {
+                value = Math.multiplyExact(item.lineTotalWon(), 1_000_000L);
+            } catch (ArithmeticException overflow) {
+                throw new AdException(AdException.Code.INVALID_REQUEST, "Conversion value overflow");
+            }
+            adjustments.insertItem(candidate.conversionEventId(), item.orderItemId(), value);
+            derived.add(new AdConversionItem(item.orderItemId(), value));
+        }
+        return derived;
     }
 
     private static void validateEvent(AdRequest.Event request) {

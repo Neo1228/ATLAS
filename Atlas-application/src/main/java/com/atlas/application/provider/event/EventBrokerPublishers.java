@@ -245,7 +245,8 @@ public final class EventBrokerPublishers {
         public void publish(List<ProductChangeResponse> batch) {
             List<Outgoing> records = new ArrayList<>(batch.size());
             for (ProductChangeResponse change : batch) {
-                records.add(new Outgoing(change.productId().toString(), MAPPER.writeValueAsString(change), null));
+                records.add(new Outgoing(change.productId().toString(), MAPPER.writeValueAsString(change),
+                        Long.toString(change.eventId())));
             }
             sender.send(producer, topic, records, "Catalog change publish");
         }

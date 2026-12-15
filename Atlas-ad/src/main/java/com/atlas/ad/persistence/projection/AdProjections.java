@@ -6,6 +6,7 @@ import com.atlas.ad.model.AdLedgerEntryType;
 import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.model.AdReservationStatus;
 import java.time.Instant;
+import java.util.UUID;
 
 public final class AdProjections {
     private AdProjections() {
@@ -23,6 +24,14 @@ public final class AdProjections {
 
     public record AdConversionCandidate(String bidId, String campaignId, String creativeId, String attributionToken,
             String sellerId, String productId, String landingSkuId, Instant clickAt) {
+    }
+
+    public record AdConvertedCandidate(String bidId, String conversionEventId, String campaignId, String creativeId,
+            String attributionToken, String sellerId, String productId, String landingSkuId, String orderId,
+            long valueMicros, Instant convertedAt) {
+    }
+
+    public record AdConversionItem(UUID orderItemId, long valueMicros) {
     }
 
     public record AdCreative(String creativeId, String campaignId, String name, String headline, String imageUrl,

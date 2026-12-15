@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.ArrayList;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
@@ -635,6 +636,27 @@ public final class OrderServiceImpl implements OrderService {
         return orderAttributions.findPaidByOrderId(orderId).stream()
                 .map(OrderServiceImpl::paidAttribution)
                 .toList();
+    }
+
+    @Override
+    public List<OrderViewResponse.AttributionRefund> findAttributionRefunds(UUID orderId) {
+        if (orderId == null) throw new IllegalArgumentException("Order id is required");
+        if (orderAttributions == null) {
+            throw new IllegalStateException("Order attribution repository is unavailable");
+        }
+        Map<UUID, Integer> previous = new HashMap<>();
+        List<OrderViewResponse.AttributionRefund> refunds = new ArrayList<>();
+        for (var row : orderAttributions.findRefundRows(orderId)) {
+            int previouslyRefunded = previous.getOrDefault(row.orderItemId(), 0);
+            long amount = OrderItem.refundAmountWon(row.orderedQuantity(),
+                    row.unitPriceWon(), row.couponDiscountWon(), row.quantity(), previouslyRefunded);
+            previous.put(row.orderItemId(), Math.addExact(previouslyRefunded, row.quantity()));
+            if ("COMPLETED".equals(row.paymentRefundStatus()) || "NOT_APPLICABLE".equals(row.paymentRefundStatus())) {
+                refunds.add(new OrderViewResponse.AttributionRefund(row.refundId(), row.orderItemId(), amount,
+                        row.occurredAt()));
+            }
+        }
+        return refunds;
     }
 
     private static OrderViewResponse.PaidAttribution paidAttribution(

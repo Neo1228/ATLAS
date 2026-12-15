@@ -53,3 +53,5 @@ app ad ad_budget_bucket
 app ad ad_bid_reservation
 app ad ad_event
 app ad ad_billing_ledger
+app ad ad_conversion_item
+app ad ad_conversion_adjustment

@@ -53,6 +53,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationService {
     private static final Logger LOGGER = LoggerFactory.getLogger(CheckoutFinalizationServiceImpl.class);
     private static final long FAILURE_LOG_INTERVAL_NANOS = Duration.ofMinutes(1).toNanos();
+    private static final Duration FINALIZER_LEASE = Duration.ofSeconds(30);
 
     private final LocationReservationService coordinator;
     private final BuyerCheckoutRepository checkouts;
@@ -245,9 +246,8 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         if (batchSize < 1) throw new IllegalArgumentException("Finalizer batch size must be positive");
         int finalized = 0;
         UUID owner = UUID.randomUUID();
-        Instant now = clock.instant();
-        Instant leaseUntil = now.plus(Duration.ofSeconds(30));
-        for (UUID checkoutId : leases.claim("RESERVATION_PENDING", batchSize, now, leaseUntil, owner)) {
+        for (UUID checkoutId : leases.claim("RESERVATION_PENDING", batchSize, FINALIZER_LEASE, owner)) {
+            if (!leases.renew(checkoutId, owner, FINALIZER_LEASE)) continue;
             try {
                 List<PurchaseOrder> children = transactions.execute(status ->
                         orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId));
@@ -265,7 +265,8 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
                 leases.release(checkoutId, owner);
             }
         }
-        for (UUID checkoutId : leases.claim("CANCEL_PENDING", batchSize, now, leaseUntil, owner)) {
+        for (UUID checkoutId : leases.claim("CANCEL_PENDING", batchSize, FINALIZER_LEASE, owner)) {
+            if (!leases.renew(checkoutId, owner, FINALIZER_LEASE)) continue;
             try {
                 checkoutPayments.cancelOwned(checkoutId, "reservation-recovery:" + checkoutId, owner);
                 finalized++;
@@ -278,7 +279,8 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         // 캡처는 성공했지만 원격 claim 기록이 늦은 checkout을 다시 진행한다. claim이 계속 PENDING이면
         // 다음 poll에서 재시도하고, CLAIMED가 되면 reconcile이 PAID/settlement로 전이한다. 원격 예약이
         // 영구 해제된 경우에만 compensateOwned가 seller별 환불과 정산 역분개를 시작한다.
-        for (UUID checkoutId : leases.claim("INVENTORY_CLAIM_PENDING", batchSize, now, leaseUntil, owner)) {
+        for (UUID checkoutId : leases.claim("INVENTORY_CLAIM_PENDING", batchSize, FINALIZER_LEASE, owner)) {
+            if (!leases.renew(checkoutId, owner, FINALIZER_LEASE)) continue;
             try {
                 checkoutPayments.reconcileOwned(checkoutId, "inventory-claim-recovery:" + checkoutId, owner);
                 checkoutPayments.compensateOwned(checkoutId, owner);

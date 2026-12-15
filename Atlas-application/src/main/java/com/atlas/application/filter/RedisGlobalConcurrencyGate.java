@@ -25,12 +25,14 @@ import org.slf4j.LoggerFactory;
 public class RedisGlobalConcurrencyGate implements GlobalConcurrencyGate {
     private static final Logger LOGGER = LoggerFactory.getLogger(RedisGlobalConcurrencyGate.class);
     private static final String ACQUIRE_SCRIPT = """
-            local now = tonumber(ARGV[1])
-            local lease = tonumber(ARGV[2])
-            local limit = tonumber(ARGV[3])
+            local time = redis.call('TIME')
+            local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+            local lease = tonumber(ARGV[1])
+            local limit = tonumber(ARGV[2])
+            local token = ARGV[3]
             redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
             if redis.call('ZCARD', KEYS[1]) >= limit then return 0 end
-            redis.call('ZADD', KEYS[1], now + lease, ARGV[4])
+            redis.call('ZADD', KEYS[1], now + lease, token)
             redis.call('PEXPIRE', KEYS[1], lease * 2)
             return 1
             """;
@@ -67,9 +69,8 @@ public class RedisGlobalConcurrencyGate implements GlobalConcurrencyGate {
         if (breakerOpen && System.nanoTime() - breakerOpenUntilNanos < 0) return failure(priority);
         String token = UUID.randomUUID().toString();
         try {
-            long now = System.currentTimeMillis();
             Long result = commands().eval(ACQUIRE_SCRIPT, ScriptOutputType.INTEGER,
-                    new String[] {key(priority)}, Long.toString(now),
+                    new String[] {key(priority)},
                     Long.toString(properties.leaseDuration().toMillis()),
                     Integer.toString(properties.limit(priority)), token);
             if (result != null && result == 1L) {

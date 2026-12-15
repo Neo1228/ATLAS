@@ -17,11 +17,14 @@ public class AdConversionScheduler {
 
     private final AdServingService serving;
     private final Counter failed;
+    private final Counter adjustmentFailed;
 
     public AdConversionScheduler(AdServingService serving, MeterRegistry registry) {
         this.serving = serving;
         this.failed = Counter.builder("atlas.ad.conversion.reconcile.failed")
                 .description("전환 reconciliation 스케줄러 실행 실패 횟수").register(registry);
+        this.adjustmentFailed = Counter.builder("atlas.ad.conversion.adjustment.failed")
+                .description("전환 보정 reconciliation 스케줄러 실행 실패 횟수").register(registry);
     }
 
     @Scheduled(fixedDelayString = "${atlas.ad.conversion-reconcile-interval-millis:30000}",
@@ -32,6 +35,12 @@ public class AdConversionScheduler {
         } catch (RuntimeException exception) {
             failed.increment();
             LOGGER.warn("광고 전환 reconciliation 실패", exception);
+        }
+        try {
+            serving.reconcileConversionAdjustments();
+        } catch (RuntimeException exception) {
+            adjustmentFailed.increment();
+            LOGGER.warn("광고 전환 보정 reconciliation 실패", exception);
         }
     }
 }

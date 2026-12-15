@@ -329,7 +329,9 @@ class AdmissionServiceTest {
                 .thenThrow(failure)
                 .thenReturn(List.of());
         when(queueRepository.tryLockCounter(sellerId, skuId))
-                .thenReturn(QueueRepository.CounterLockResult.BUSY);
+                .thenReturn(QueueRepository.CounterLockResult.ACQUIRED);
+        when(queueRepository.expireDueTicketCandidates(eq(sellerId), eq(skuId), any(), any(Instant.class)))
+                .thenReturn(0);
 
         assertEquals(0, admission.expireDueTickets());
         assertThrows(DataAccessResourceFailureException.class, () -> admission.expireDueTickets());
@@ -337,6 +339,22 @@ class AdmissionServiceTest {
 
         verify(queueRepository, times(2)).findDueTicketCandidates(
                 any(Instant.class), eq(lastCursor), anyInt(), any(Duration.class));
+    }
+
+    @Test
+    void busyCandidateResetsCursorSoNextTickRetriesInsteadOfStarving() {
+        DueTicketCandidate candidate = new DueTicketCandidate(UUID.randomUUID(), sellerId, skuId,
+                Instant.now().minusSeconds(1));
+        when(queueRepository.findDueTicketCandidates(any(Instant.class), isNull(), anyInt(), any(Duration.class)))
+                .thenReturn(List.of(candidate));
+        when(queueRepository.tryLockCounter(sellerId, skuId))
+                .thenReturn(QueueRepository.CounterLockResult.BUSY);
+
+        assertEquals(0, admission.expireDueTickets());
+        assertEquals(0, admission.expireDueTickets());
+
+        verify(queueRepository, times(2)).findDueTicketCandidates(
+                any(Instant.class), isNull(), anyInt(), any(Duration.class));
     }
 
     @Test
