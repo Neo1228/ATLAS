@@ -1,0 +1,11 @@
+# Evidence overlay for event boundary operational gauges and alert panels.
+# Relay and consumer beans are created to register the new gauges. Scheduling is off so the
+# seeded audit backlog is not drained; bootstrap points to a closed local port so no broker is needed.
+services:
+  application:
+    environment:
+      ATLAS_SCHEDULING_ENABLED: "false"
+      ATLAS_NOTIFICATION_RELAY_ENABLED: "true"
+      ATLAS_NOTIFICATION_CONSUMER_ENABLED: "true"
+      ATLAS_NOTIFICATION_BOOTSTRAP_SERVERS: "127.0.0.1:1"
+      ATLAS_OBSERVABILITY_DATABASE_SIGNALS_ENABLED: "false"

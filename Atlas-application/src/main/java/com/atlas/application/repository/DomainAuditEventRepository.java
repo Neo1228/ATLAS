@@ -83,4 +83,47 @@ public class DomainAuditEventRepository {
                 WHERE consumer_group = ? AND lease_token = ?
                 """, group, leaseToken);
     }
+
+    /** relay cursor 뒤에 남은 감사 이벤트 수. cursor 행이 없으면 전체 이벤트가 backlog다. */
+    @Transactional(readOnly = true)
+    public long lagEvents(String group) {
+        validate(group);
+        Long lag = jdbc.queryForObject("""
+                SELECT count(*)
+                FROM domain_audit_event e
+                WHERE (e.tx_id, e.event_id) > (
+                    COALESCE((SELECT last_tx_id FROM domain_audit_event_relay_cursor
+                              WHERE consumer_group = ?), '0'::xid8),
+                    COALESCE((SELECT last_event_id FROM domain_audit_event_relay_cursor
+                              WHERE consumer_group = ?), '00000000-0000-0000-0000-000000000000'::uuid))
+                """, Long.class, group, group);
+        return lag == null ? 0L : lag;
+    }
+
+    /** cursor 뒤 backlog 중 가장 오래된 이벤트의 나이(초). backlog가 없으면 0. */
+    @Transactional(readOnly = true)
+    public double oldestLagSeconds(String group) {
+        validate(group);
+        Double seconds = jdbc.queryForObject("""
+                SELECT COALESCE(GREATEST(0, EXTRACT(EPOCH FROM (clock_timestamp() - MIN(e.occurred_at)))), 0)::float8
+                FROM domain_audit_event e
+                WHERE (e.tx_id, e.event_id) > (
+                    COALESCE((SELECT last_tx_id FROM domain_audit_event_relay_cursor
+                              WHERE consumer_group = ?), '0'::xid8),
+                    COALESCE((SELECT last_event_id FROM domain_audit_event_relay_cursor
+                              WHERE consumer_group = ?), '00000000-0000-0000-0000-000000000000'::uuid))
+                """, Double.class, group, group);
+        return seconds == null ? 0.0 : seconds;
+    }
+
+    /** 이미 커밋됐지만 xmin horizon 위에 있어 relay가 아직 읽지 못하는 가장 오래된 감사 이벤트의 나이(초). */
+    @Transactional(readOnly = true)
+    public double stalledSeconds() {
+        Double seconds = jdbc.queryForObject("""
+                SELECT COALESCE(GREATEST(0, EXTRACT(EPOCH FROM (clock_timestamp() - MIN(e.occurred_at)))), 0)::float8
+                FROM domain_audit_event e
+                WHERE e.tx_id >= pg_snapshot_xmin(pg_current_snapshot())
+                """, Double.class);
+        return seconds == null ? 0.0 : seconds;
+    }
 }

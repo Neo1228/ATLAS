@@ -110,6 +110,8 @@
 | REF-146 | RudderStack, Lessons from scaling PostgreSQL queues to 100k events per second / blog | https://www.rudderstack.com/blog/scaling-postgres-queue | 2026-12-15 | dataset 상한 100,000행, 100,000 jobs×10 retries×2=2,000,000행 bloat, 물리 쓰기 약 3배 증폭, PostgreSQL 큐 유지 | 검토 한계: RudderStack 환경 수치, ATLAS 재현 0 |
 | REF-147 | Spring Framework, Programmatic Transaction Management / doc | https://docs.spring.io/spring-framework/reference/data-access/transaction/programmatic.html | 2026-12-15 | TransactionTemplate callback으로 transaction 자원 획득과 정리를 분리, imperative 흐름 권장 | ✓ 공식 문서; ATLAS 직접 측정 대체 0 |
 | REF-148 | HikariCP, README / doc | https://github.com/brettwooldridge/HikariCP | 2026-12-15 | pool maximum 도달과 유휴 연결 부재 시 getConnection이 connectionTimeout까지 대기 | ✓ 공식 문서; ATLAS pool 값은 실험 조건 |
+| REF-149 | Prometheus, Alerting rules / doc | https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/ | 2026-12-15 | for는 조건 active 뒤 firing까지 대기, keep_firing_for는 flapping과 false resolution 방지 | ✓ 공식 문서; ATLAS 임계값 실증 대체 0 |
+| REF-150 | Micrometer, Gauges / doc | https://docs.micrometer.io/micrometer/reference/concepts/gauges.html | 2026-12-15 | gauge는 publish 시점 instantaneous value 전송, 이름·tag 조합당 meter 하나 | ✓ 공식 문서; ATLAS query 비용 측정 별도 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록
@@ -167,3 +169,4 @@
 
 - [ADR-0179](../02-decisions/adr/ADR-0179-eda-transition-preconditions-and-evidence.md): REF-141~146 EDA 전환 5W1H 외부 근거
 - [ADR-0180](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md): REF-147/148 transaction 경계와 Hikari pool 대기
+- [ADR-0181](../02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md): REF-149/150 alerting rule과 gauge 동작

@@ -6,6 +6,7 @@ import com.atlas.application.exception.EventInFlightException;
 import com.atlas.application.model.EventInboxClaim;
 import com.atlas.application.repository.EventInboxRepository;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
@@ -70,6 +71,19 @@ public class NotificationEventConsumer {
         this.endToEnd = Timer.builder("atlas.notification.consumer.end_to_end").publishPercentileHistogram()
                 .minimumExpectedValue(Duration.ofMillis(10)).maximumExpectedValue(Duration.ofMinutes(10))
                 .register(meters);
+        Gauge.builder("atlas.event.inbox.claimed", inbox, EventInboxRepository::claimedCount)
+                .description("처리 중인 event_inbox CLAIMED 행 수").register(meters);
+        Gauge.builder("atlas.event.inbox.done", inbox, EventInboxRepository::doneCount)
+                .description("중복 제거 완료 event_inbox DONE 행 수").register(meters);
+        Gauge.builder("atlas.event.inbox.expired_leases", inbox,
+                        repository -> repository.expiredLeaseCount(inboxLease))
+                .description("임대가 끝났지만 CLAIMED로 남은 event_inbox 행 수").register(meters);
+        Gauge.builder("atlas.event.inbox.oldest_claimed_age_seconds", inbox,
+                        EventInboxRepository::oldestClaimedAgeSeconds)
+                .baseUnit("seconds").description("가장 오래된 CLAIMED inbox 청구의 나이").register(meters);
+        Gauge.builder("atlas.event.inbox.oldest_done_age_seconds", inbox,
+                        EventInboxRepository::oldestDoneAgeSeconds)
+                .baseUnit("seconds").description("가장 오래된 DONE inbox 행의 나이").register(meters);
     }
 
     @KafkaListener(id = "atlas-notification-listener", topics = "${atlas.notification.topic:atlas.notification.events}",

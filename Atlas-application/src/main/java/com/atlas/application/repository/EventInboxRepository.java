@@ -74,4 +74,48 @@ public class EventInboxRepository {
         jdbc.update("DELETE FROM event_inbox WHERE consumer = ? AND event_id = ? AND claimed_by = ? AND status = 'CLAIMED'",
                 consumer, eventId, claimedBy);
     }
+
+    public long claimedCount() {
+        return count("SELECT count(*) FROM event_inbox WHERE status = 'CLAIMED'");
+    }
+
+    public long doneCount() {
+        return count("SELECT count(*) FROM event_inbox WHERE status = 'DONE'");
+    }
+
+    /** 임대가 끝났는데 아직 CLAIMED로 남은 행 수. 소비자 중단이나 처리 지연의 신호다. */
+    public long expiredLeaseCount(Duration lease) {
+        if (lease == null || lease.isZero() || lease.isNegative()) {
+            throw new IllegalArgumentException("Invalid inbox lease");
+        }
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM event_inbox
+                WHERE status = 'CLAIMED'
+                  AND claimed_at < clock_timestamp() - make_interval(secs => ?)
+                """, Long.class, lease.toMillis() / 1000.0);
+        return count == null ? 0L : count;
+    }
+
+    /** 현재 CLAIMED 행 중 가장 오래 기다린 청구의 나이(초). 없으면 0. */
+    public double oldestClaimedAgeSeconds() {
+        return ageSeconds("status = 'CLAIMED'", "claimed_at");
+    }
+
+    /** DONE 행 중 가장 오래된 처리 완료의 나이(초). 없으면 0. */
+    public double oldestDoneAgeSeconds() {
+        return ageSeconds("status = 'DONE'", "done_at");
+    }
+
+    private long count(String sql) {
+        Long value = jdbc.queryForObject(sql, Long.class);
+        return value == null ? 0L : value;
+    }
+
+    private double ageSeconds(String statusCondition, String timestampColumn) {
+        Double seconds = jdbc.queryForObject("""
+                SELECT COALESCE(GREATEST(0, EXTRACT(EPOCH FROM (clock_timestamp() - MIN(%s)))), 0)::float8
+                FROM event_inbox WHERE %s
+                """.formatted(timestampColumn, statusCondition), Double.class);
+        return seconds == null ? 0.0 : seconds;
+    }
 }
