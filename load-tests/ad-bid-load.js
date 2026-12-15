@@ -10,6 +10,8 @@ if (!BASE_URL) throw new Error('BASE_URL is required');
 if (!Number.isInteger(RATE) || RATE < 1) throw new Error('RATE must be a positive integer');
 
 export const options = {
+  // 고부하에서 Tomcat keep-alive 경계와 겹치는 클라이언트 재사용 오류를 분리한다.
+  noConnectionReuse: (__ENV.NO_CONNECTION_REUSE || 'false') === 'true',
   scenarios: {
     ad_bid: {
       executor: 'constant-arrival-rate',

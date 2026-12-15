@@ -122,6 +122,8 @@ atlas:
     reservation-ttl-millis: ${ATLAS_AD_RESERVATION_TTL_MILLIS:300000}
     # 요청 tmax와 별개로 입찰 경로가 스스로 끊는 내부 deadline.
     internal-deadline-millis: ${ATLAS_AD_INTERNAL_DEADLINE_MILLIS:25}
+    # 일일 예산 버킷을 캠페인/날짜별로 나누는 샤드 수(ADR-0172). 합계 한도는 유지한다.
+    budget-shards: ${ATLAS_AD_BUDGET_SHARDS:8}
     expiry-batch-size: ${ATLAS_AD_EXPIRY_BATCH_SIZE:200}
     expiry-interval-millis: ${ATLAS_AD_EXPIRY_INTERVAL_MILLIS:30000}
   load-shedding:

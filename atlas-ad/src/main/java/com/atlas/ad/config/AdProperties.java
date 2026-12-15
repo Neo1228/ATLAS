@@ -4,12 +4,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("atlas.ad")
 public record AdProperties(long reservationTtlMillis, long internalDeadlineMillis,
-        int expiryBatchSize, long expiryIntervalMillis, int defaultStatsDays) {
+        int expiryBatchSize, long expiryIntervalMillis, int defaultStatsDays, int budgetShards) {
     public AdProperties {
         if (reservationTtlMillis <= 0) reservationTtlMillis = 300_000;
         if (internalDeadlineMillis <= 0) internalDeadlineMillis = 25;
         if (expiryBatchSize <= 0) expiryBatchSize = 200;
         if (expiryIntervalMillis <= 0) expiryIntervalMillis = 30_000;
         if (defaultStatsDays <= 0) defaultStatsDays = 7;
+        if (budgetShards <= 0) budgetShards = 8;
     }
 }

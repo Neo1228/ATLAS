@@ -1,5 +1,6 @@
 package com.atlas.ad.service.impl;
 
+import com.atlas.ad.config.AdProperties;
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
 import com.atlas.ad.exception.AdException;
@@ -32,15 +33,18 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     private final AdBidRepository bids;
     private final AdLedgerRepository ledger;
     private final AdStatsRepository stats;
+    private final AdProperties properties;
     private final Clock clock;
 
     public AdCampaignServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
-            AdBidRepository bids, AdLedgerRepository ledger, AdStatsRepository stats, Clock clock) {
+            AdBidRepository bids, AdLedgerRepository ledger, AdStatsRepository stats,
+            AdProperties properties, Clock clock) {
         this.campaigns = campaigns;
         this.budgets = budgets;
         this.bids = bids;
         this.ledger = ledger;
         this.stats = stats;
+        this.properties = properties;
         this.clock = clock;
     }
 
@@ -66,7 +70,7 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         if (campaign.status() != AdCampaignStatus.ACTIVE) {
             campaigns.updateStatus(campaignId, campaign.status(), AdCampaignStatus.ACTIVE);
         }
-        budgets.ensureBucket(campaignId, today(), campaign.dailyBudgetWon());
+        budgets.ensureBuckets(campaignId, today(), properties.budgetShards(), campaign.dailyBudgetWon());
         return campaignResponse(requireCampaign(campaignId));
     }
 
@@ -98,8 +102,8 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         }
         requireOwned(sellerId, campaignId);
         LocalDate date = today();
-        budgets.ensureBucket(campaignId, date, dailyBudgetWon);
-        if (!budgets.updateLimit(campaignId, date, dailyBudgetWon)) {
+        budgets.ensureBuckets(campaignId, date, properties.budgetShards(), dailyBudgetWon);
+        if (!budgets.updateLimits(campaignId, date, properties.budgetShards(), dailyBudgetWon)) {
             throw new AdException(AdException.Code.BUDGET_TOO_LOW,
                     "dailyBudgetWon is below spent and reserved amount");
         }
