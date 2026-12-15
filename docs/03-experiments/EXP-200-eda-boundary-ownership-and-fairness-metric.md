@@ -58,7 +58,7 @@
 - seed: `admission_ticket` 5행, buyer-a 2행, buyer-b 1행, buyer-c 1행, buyer-d 만료 1행, seller `11111111-1111-1111-1111-111111111111`, sku `eda1299-fairness-sku`
 - 측정 값: jain `0.8888888888888888`, repeat_share `0.3333333333333333`, waiter_expired_ratio `0.2`
 - 캡처 시각: from `1797336148`(2026-12-15 21:02:28 KST) to `1797336197`(21:03:17 KST), seed 21:02:33 KST
-- 명령: `RENDER_WIDTH=1600 RENDER_HEIGHT=520 RENDER_THEME=light load-tests/evidence/render-panel.sh atlas-incident-local 12 1797336148 1797336197 /Users/mz01-juwannam/Documents/ATLAS/.local/out/eda1299/admission-fairness-panel.png`
+- 명령: `RENDER_WIDTH=1600 RENDER_HEIGHT=520 RENDER_THEME=light load-tests/evidence/render-panel.sh atlas-incident-local 12 1797336148 1797336197 admission-fairness-panel.png`
 - 파일: `evidence/pr-1300/admission-fairness-panel.png`, sha256 `175318b1850c9d3ed2b43d8269fc3ecbb354d5398be5d99337aea5f3c994db36`
 - 이미지: `https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1300/admission-fairness-panel.png`
 
