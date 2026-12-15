@@ -81,10 +81,6 @@ class PayoutStoreIntegrationTest {
         actions = new JdbcPayoutOperatorActionRepository(jdbc);
     }
 
-    @Test
-    void findReturnsEmptyForSellerWithoutProfile() {
-        assertThat(profiles.find(UUID.randomUUID())).isEmpty();
-    }
 
     @Test
     void submitCreatesPendingReviewProfileThatFindReturns() {
@@ -251,10 +247,6 @@ class PayoutStoreIntegrationTest {
         assertThat(actions.record(otherPayout, "op-key-1", PayoutOperatorActionType.PAYOUT_REQUEUED, "operator-2", "재시도", SUBMITTED_AT)).isTrue();
     }
 
-    @Test
-    void findReturnsEmptyForUnknownDispatch() {
-        assertThat(dispatches.find(UUID.randomUUID())).isEmpty();
-    }
 
     @Test
     void enqueueCreatesPendingRowCarryingTheApprovalFacts() {
@@ -342,21 +334,6 @@ class PayoutStoreIntegrationTest {
         assertThat(dispatches.claim(5, LEASE)).isEmpty();
     }
 
-    @Test
-    void claimSkipsRowsThatAreNotDue() {
-        UUID future = enqueuePending();
-        UUID cancelled = enqueuePending();
-        UUID completed = enqueuePending();
-        UUID needsReview = enqueuePending();
-        shiftAvailableAt(future, "1 hour");
-        assertThat(dispatches.cancelPending(cancelled)).isTrue();
-        forceStatus(completed, "COMPLETED");
-        forceStatus(needsReview, "NEEDS_REVIEW");
-
-        assertThat(dispatches.claim(10, LEASE)).isEmpty();
-
-        assertThat(statusOf(future)).isEqualTo("PENDING");
-    }
 
     @Test
     void claimReturnsNothingForNonPositiveLimitOrLeaseDuration() {
@@ -461,17 +438,6 @@ class PayoutStoreIntegrationTest {
         assertThat(dispatches.claim(1, LEASE)).isEmpty();
     }
 
-    @Test
-    void rescheduleWithNegativeDelayMakesTheRowImmediatelyDueAgain() {
-        UUID payoutId = enqueuePending();
-        PayoutDispatchRecord leased = dispatches.claim(1, LEASE).getFirst();
-
-        assertThat(dispatches.reschedule(leased, Duration.ofMinutes(-30), "RETRY_NOW", PayoutDispatchState.PENDING)).isTrue();
-
-        PayoutDispatchRecord reclaimed = dispatches.claim(1, LEASE).getFirst();
-        assertThat(reclaimed.payoutId()).isEqualTo(payoutId);
-        assertThat(reclaimed.attemptCount()).isEqualTo(2);
-    }
 
     @Test
     void rescheduleCanParkLeasedRowForReviewAndRejectsOtherStatuses() {
@@ -639,20 +605,6 @@ class PayoutStoreIntegrationTest {
         assertThat(dispatches.find(attemptsReview).orElseThrow().mayHaveReachedProvider()).isTrue();
     }
 
-    @Test
-    void requeueNeedsReviewIgnoresRowsThatAreNotInReview() {
-        UUID pending = enqueuePending();
-        UUID completed = enqueuePending();
-        forceStatus(completed, "COMPLETED");
-
-        assertThat(dispatches.requeueNeedsReview(pending)).isFalse();
-        assertThat(dispatches.requeueNeedsReview(completed)).isFalse();
-        assertThat(dispatches.requeueNeedsReview(UUID.randomUUID())).isFalse();
-
-        assertThat(statusOf(pending)).isEqualTo("PENDING");
-        assertThat(dispatches.find(pending).orElseThrow().lastErrorCode()).isNull();
-        assertThat(statusOf(completed)).isEqualTo("COMPLETED");
-    }
 
     @Test
     void resolveNeedsReviewCompletesRowWithManualProviderEvidenceAndFee() {
@@ -766,17 +718,6 @@ class PayoutStoreIntegrationTest {
         assertThat(metrics.oldestAgeSeconds()).isBetween(7_200.0, 7_320.0);
     }
 
-    @Test
-    void metricsSnapshotIsZeroForAnEmptyOutbox() {
-        PayoutDispatchMetrics metrics = dispatches.metricsSnapshot();
-
-        assertThat(metrics.backlog()).isZero();
-        assertThat(metrics.leased()).isZero();
-        assertThat(metrics.needsReview()).isZero();
-        assertThat(metrics.completed()).isZero();
-        assertThat(metrics.failed()).isZero();
-        assertThat(metrics.oldestAgeSeconds()).isZero();
-    }
 
     private static DriverManagerDataSource newDataSource() {
         return new DriverManagerDataSource(

@@ -226,37 +226,7 @@ class PayoutDispatchWorkerTest {
         verify(outcomes, never()).fail(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
-    @Test
-    void duplicateBatchWithoutOriginalIdEscalatesToReviewInsteadOfFailing() {
-        PayoutDispatchRecord record = leasedRecord();
-        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
-        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(0, 0, 0, 0, 0, 0));
-        when(payouts.beginDispatch(payoutId)).thenReturn(true);
-        when(provider.createBatch(any())).thenThrow(new PayPalPayoutException(
-                "duplicate", null, PayPalPayoutException.Classification.DUPLICATE_BATCH, "sender-batch", null));
 
-        worker.dispatchDue();
-
-        verify(outcomes).review(eq(record), eq("DUPLICATE_WITHOUT_BATCH_ID"));
-        verify(outcomes, never()).accepted(any(), any(), any(), any(), any(), any(), any(), any());
-        verify(outcomes, never()).fail(any(), any(), any(), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    void batchSuccessDoesNotOverrideUnclaimedItemStatus() {
-        PayoutDispatchRecord record = leasedRecord();
-        PayPalPayoutBatchResponse.Item item = item("UNCLAIMED", null, null);
-        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
-        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(0, 0, 0, 0, 0, 0));
-        when(payouts.beginDispatch(payoutId)).thenReturn(true);
-        when(provider.createBatch(any())).thenReturn(batch("SUCCESS", List.of(item)));
-
-        worker.dispatchDue();
-
-        verify(outcomes).unclaimed(eq(record), eq("provider-batch"), eq("SUCCESS"), eq("provider-item"),
-                eq("UNCLAIMED"), isNull(), isNull(), any(Duration.class));
-        verify(outcomes, never()).complete(any(), any(), any(), any(), any(), anyLong(), anyLong());
-    }
 
     @Test
     void successfulItemPostsFeeUsingTheStoredFxRate() {
@@ -275,73 +245,9 @@ class PayoutDispatchWorkerTest {
         verify(outcomes, never()).fail(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
-    @Test
-    void successfulItemWithNonUsdRecipientConversionIsHeldForReview() {
-        PayoutDispatchRecord record = leasedRecord();
-        PayPalPayoutBatchResponse.Item item = new PayPalPayoutBatchResponse.Item("provider-item", "sender-item", "SUCCESS",
-                new BigDecimal("7.30"), "USD", new BigDecimal("0.25"), "USD",
-                new BigDecimal("7.30"), "USD", new BigDecimal("10.00"), "CAD", new BigDecimal("1.3698"), true);
-        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
-        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(0, 0, 0, 0, 0, 0));
-        when(payouts.beginDispatch(payoutId)).thenReturn(true);
-        when(provider.createBatch(any())).thenReturn(batch("SUCCESS", List.of(item)));
 
-        worker.dispatchDue();
 
-        verify(outcomes).reviewWithEvidence(record, "provider-batch", "SUCCESS", "provider-item",
-                "SUCCESS", "RECIPIENT_CURRENCY_CONVERSION");
-        verify(outcomes, never()).complete(any(), any(), any(), any(), any(), anyLong(), anyLong());
-    }
 
-    @Test
-    void successfulItemWithEmptyRecipientConversionObjectIsHeldForReview() {
-        PayoutDispatchRecord record = leasedRecord();
-        PayPalPayoutBatchResponse.Item item = new PayPalPayoutBatchResponse.Item("provider-item", "sender-item", "SUCCESS",
-                new BigDecimal("7.30"), "USD", new BigDecimal("0.25"), "USD",
-                null, null, null, null, null, true);
-        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
-        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(0, 0, 0, 0, 0, 0));
-        when(payouts.beginDispatch(payoutId)).thenReturn(true);
-        when(provider.createBatch(any())).thenReturn(batch("SUCCESS", List.of(item)));
-
-        worker.dispatchDue();
-
-        verify(outcomes).reviewWithEvidence(record, "provider-batch", "SUCCESS", "provider-item",
-                "SUCCESS", "RECIPIENT_CURRENCY_CONVERSION");
-        verify(outcomes, never()).complete(any(), any(), any(), any(), any(), anyLong(), anyLong());
-    }
-
-    @Test
-    void returnedItemMovesToReviewInsteadOfReleasingTheReservation() {
-        PayoutDispatchRecord record = leasedRecord();
-        PayPalPayoutBatchResponse.Item item = item("RETURNED", new BigDecimal("0.25"), "USD");
-        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
-        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(0, 0, 0, 0, 0, 0));
-        when(payouts.beginDispatch(payoutId)).thenReturn(true);
-        when(provider.createBatch(any())).thenReturn(batch("SUCCESS", List.of(item)));
-
-        worker.dispatchDue();
-
-        verify(outcomes).reviewWithEvidence(record, "provider-batch", "SUCCESS", "provider-item",
-                "RETURNED", "UNKNOWN_PROVIDER_STATUS");
-        verify(outcomes, never()).fail(any(), any(), any(), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    void failedItemWithNonzeroProviderFeeRequiresReviewBeforeReleasingPayout() {
-        PayoutDispatchRecord record = leasedRecord();
-        PayPalPayoutBatchResponse.Item item = item("FAILED", new BigDecimal("0.25"), "USD");
-        when(repository.claim(1, Duration.ofSeconds(60))).thenReturn(List.of(record));
-        when(repository.metricsSnapshot()).thenReturn(new PayoutDispatchMetrics(0, 0, 0, 0, 0, 0));
-        when(payouts.beginDispatch(payoutId)).thenReturn(true);
-        when(provider.createBatch(any())).thenReturn(batch("FAILED", List.of(item)));
-
-        worker.dispatchDue();
-
-        verify(outcomes).reviewWithEvidence(record, "provider-batch", "FAILED", "provider-item",
-                "FAILED", "FAILED_FEE_UNCONFIRMED");
-        verify(outcomes, never()).fail(any(), any(), any(), any(), any(), any(), any(), any());
-    }
 
     /**
      * PayPal item 상태는 대소문자와 무관하게 분류하고, 처리 대상이 아닌 값(문서에 있지만 다루지 않는

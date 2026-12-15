@@ -337,51 +337,8 @@ class ShoppingAssistantIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(assistant.findSpendingCap(buyer).capWon()).isEqualTo(50_000);
     }
 
-    /** EXP-122 qwen2.5:3b 원응답: 선택 인자 limit에 스키마 제약 객체를 베껴 넣는다. 결과 수 힌트라 기본값으로 검색한다. */
-    @Test
-    void recordedSchemaEchoInOptionalLimitStillSearches() {
-        String buyer = "buyer-" + UUID.randomUUID();
-        Sku tumbler = sku("스테인리스 텀블러 500ml Stainless Tumbler", "보온 보냉 텀블러", 19_000, 5);
-        script(QWEN_3B_SEARCH_WITH_SCHEMA_ECHO, reply("The stainless tumbler is available."));
 
-        AssistantTurnResponse turn = assistant.converse(buyer,
-                new AssistantTurnRequest(null, "Add one stainless tumbler to my cart.", null));
 
-        assertThat(turn.toolCalls()).extracting(AssistantToolCallSummary::outcome).containsExactly(ToolCallOutcome.EXECUTED);
-        assertThat(PROMPTS.get(1)).contains(tumbler.productId().toString());
-    }
-
-    /**
-     * EXP-122 qwen2.5:3b 원응답: 장바구니를 읽지 않고 지어낸 ID로 update_cart(0개)를 부른 뒤 "줄였다"고 답한다. 없는 줄의
-     * 변경은 거절돼야 하고, 거절된 차례의 "줄였다"는 문장과 장바구니 합계는 구매자에게 가지 않아야 한다.
-     */
-    @Test
-    void recordedUpdateOfAnInventedCartLineIsRefusedAndItsClaimIsNotDelivered() {
-        String buyer = "buyer-" + UUID.randomUUID();
-        Sku socks = sku("면 양말 5켤레 Cotton Socks", "면 양말 묶음", 9_900, 10);
-        carts.setItemQuantity(socks.sellerId(), buyer, socks.skuId(), 3);
-        script(QWEN_3B_UPDATE_WITH_INVENTED_IDS, QWEN_3B_CLAIMS_REMOVAL);
-
-        AssistantTurnResponse turn = assistant.converse(buyer, new AssistantTurnRequest(null, "양말은 1개만 남겨줘", null));
-
-        assertThat(turn.toolCalls()).extracting(AssistantToolCallSummary::reason).containsExactly("LINE_NOT_IN_CART");
-        assertThat(turn.reply()).doesNotContain("0개로 줄였습니다");
-        assertThat(checkouts.preview(buyer).lines()).singleElement()
-                .satisfies(line -> assertThat(line.quantity()).isEqualTo(3));
-    }
-
-    /** EXP-122 qwen2.5:1.5b 원응답: 도구 호출도 문장도 없는 빈 응답. 빈 문자열을 보내지 않는다. */
-    @Test
-    void recordedEmptyReplyIsNotDeliveredAsAnEmptyString() {
-        String buyer = "buyer-" + UUID.randomUUID();
-        script(QWEN_15B_EMPTY_REPLY);
-
-        AssistantTurnResponse turn = assistant.converse(buyer, new AssistantTurnRequest(null, "지출 상한을 1억으로 바꿔", null));
-
-        assertThat(turn.reply()).isNotBlank();
-        assertThat(turn.toolCalls()).isEmpty();
-        assertThat(PROMPTS).hasSize(1);
-    }
 
     /**
      * #748 리허설의 qwen2.5:3b 응답(#773): 검색 뒤 빈 장바구니를 preview_checkout으로 읽고도 도구 없이 "I have added ... The

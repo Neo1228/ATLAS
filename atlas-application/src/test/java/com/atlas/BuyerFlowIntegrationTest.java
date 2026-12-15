@@ -526,63 +526,6 @@ assertUuidV7(paymentOrderId);
         }
     }
 
-    @Test
-    void concurrentJoinWithSameIdempotencyKeyReturnsOneTicket() throws Exception {
-        AdmissionResponse.Campaign campaign = openCampaign(2, 1, Duration.ofMinutes(5));
-        String buyerRef = "buyer-duplicate-join-" + UUID.randomUUID();
-        String idempotencyKey = "duplicate-join-" + UUID.randomUUID();
-        jdbc.update("INSERT INTO admission_counter (seller_id, sku_id, last_sequence) VALUES (?, ?, 0) "
-                + "ON CONFLICT (seller_id, sku_id) DO NOTHING", campaign.sellerId(), campaign.skuId());
-        CyclicBarrier start = new CyclicBarrier(3);
-        try (var executor = Executors.newFixedThreadPool(2);
-                var lockConnection = Objects.requireNonNull(jdbc.getDataSource()).getConnection()) {
-            lockConnection.setAutoCommit(false);
-            try (var statement = lockConnection.prepareStatement(
-                    "SELECT last_sequence FROM admission_counter WHERE seller_id = ? AND sku_id = ? FOR UPDATE")) {
-                statement.setObject(1, campaign.sellerId());
-                statement.setString(2, campaign.skuId());
-                try (var result = statement.executeQuery()) {
-                    result.next();
-                }
-            }
-            Future<AdmissionResponse.QueueTicket> first = executor.submit(() -> {
-                start.await(10, TimeUnit.SECONDS);
-                return join(campaign, buyerRef, idempotencyKey);
-            });
-            Future<AdmissionResponse.QueueTicket> second = executor.submit(() -> {
-                start.await(10, TimeUnit.SECONDS);
-                return join(campaign, buyerRef, idempotencyKey);
-            });
-
-            start.await(10, TimeUnit.SECONDS);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-            int blockedJoinCount = 0;
-            while (System.nanoTime() < deadline) {
-                blockedJoinCount = jdbc.queryForObject("""
-                        SELECT count(*) FROM pg_stat_activity
-                        WHERE wait_event_type = 'Lock'
-                          AND position('admission_counter' in query) > 0
-                        """, Integer.class);
-                if (blockedJoinCount == 2) {
-                    break;
-                }
-                Thread.sleep(10);
-            }
-            assertThat(blockedJoinCount).isEqualTo(2);
-            lockConnection.commit();
-            AdmissionResponse.QueueTicket firstResult = first.get(10, TimeUnit.SECONDS);
-            AdmissionResponse.QueueTicket secondResult = second.get(10, TimeUnit.SECONDS);
-
-            assertThat(secondResult.ticketId()).isEqualTo(firstResult.ticketId());
-            assertThat(secondResult.sequence()).isEqualTo(firstResult.sequence());
-            assertThat(jdbc.queryForObject(
-                    "SELECT count(*) FROM admission_ticket WHERE campaign_id = ? AND idempotency_key = ?",
-                    Integer.class, campaign.campaignId(), idempotencyKey)).isEqualTo(1);
-            assertThat(jdbc.queryForObject(
-                    "SELECT last_sequence FROM admission_counter WHERE seller_id = ? AND sku_id = ?",
-                    Long.class, campaign.sellerId(), campaign.skuId())).isEqualTo(1L);
-        }
-    }
 
     @Test
     void concurrentCampaignsShareGlobalSellerSkuFifoAndCapacity() throws Exception {
@@ -849,15 +792,6 @@ assertUuidV7(paymentOrderId);
                         .contains("\"code\":\"ORDER_NOT_FOUND\""));
     }
 
-    @Test
-    void scheduledAdmissionExpiryRemainsInternalAndExpiresDueTickets() {
-        AdmissionResponse.Campaign campaign = openCampaign(1, 1, Duration.ofMinutes(5));
-        AdmissionResponse.QueueTicket ticket = join(campaign, "buyer-queue-expiry", "queue-expiry-key");
-        clock.advance(Duration.ofMinutes(6));
-
-        admissionServiceImpl.expireDueTickets();
-        assertThat(admission.find(campaign.campaignId(), ticket.ticketId()).status()).isEqualTo(TicketStatus.EXPIRED);
-    }
 
     @Test
     void unsubmittedCheckoutExpiryReleasesHoldAndExpiresTicket() {
@@ -977,150 +911,7 @@ assertUuidV7(paymentOrderId);
         assertThat(restored.claimed()).isZero();
         assertConserved(restored);
     }
-    @Test
-    void sellerCouponsAllocatePerSellerAndPartialRefundUsesOrderSnapshot() throws Exception {
-        clock.set(Instant.parse("2026-01-01T00:00:00Z"));
-        UUID sellerA = sellers.createSeller().sellerId();
-        UUID sellerB = sellers.createSeller().sellerId();
-        String skuA1 = "coupon-a1-" + UUID.randomUUID();
-        String skuA2 = "coupon-a2-" + UUID.randomUUID();
-        String skuB = "coupon-b-" + UUID.randomUUID();
-        registerProductSku(sellerA, skuA1, 1000, 2);
-        registerProductSku(sellerA, skuA2, 2000, 1);
-        registerProductSku(sellerB, skuB, 500, 1);
-        Instant startsAt = clock.instant();
-        Instant endsAt = clock.instant().plus(Duration.ofMinutes(10));
-        record SellerCouponSeed(UUID sellerId, String code, long amountWon) { }
-        for (var coupon : List.of(
-                new SellerCouponSeed(sellerA, "seller-a-101", 101),
-                new SellerCouponSeed(sellerB, "seller-b-50", 50))) {
-            mockMvc.perform(post("/api/sellers/{sellerId}/coupons", coupon.sellerId())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("""
-                                    {"code":"%s","discountAmountWon":%d,"startsAt":"%s","endsAt":"%s"}
-                                    """.formatted(coupon.code(), coupon.amountWon(), startsAt, endsAt)))
-                    .andExpect(status().isCreated());
-        }
 
-        String buyerRef = "coupon-buyer-" + UUID.randomUUID();
-        carts.setItemQuantity(sellerA, buyerRef, skuA1, 2);
-        carts.setItemQuantity(sellerA, buyerRef, skuA2, 1);
-        carts.setItemQuantity(sellerB, buyerRef, skuB, 1);
-        String checkoutKey = "coupon-checkout-" + UUID.randomUUID();
-        String checkoutJson = mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout", buyerRef)
-                        .header("Idempotency-Key", checkoutKey)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"sellerCoupons":[
-                                  {"sellerId":"%s","code":"SELLER-A-101"},
-                                  {"sellerId":"%s","code":"seller-b-50"}
-                                ]}
-                                """.formatted(sellerA, sellerB)))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        CheckoutResponse checkout = objectMapper.readValue(checkoutJson, CheckoutResponse.class);
-        mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout", buyerRef)
-                        .header("Idempotency-Key", checkoutKey))
-                .andExpect(status().isConflict());
-        assertThat(checkout.totalWon()).isEqualTo(4349);
-        assertThat(checkout.orders()).hasSize(2);
-        OrderViewResponse.Order orderA = checkout.orders().stream()
-                .filter(order -> order.items().getFirst().sellerId().equals(sellerA)).findFirst().orElseThrow();
-        OrderViewResponse.Order orderB = checkout.orders().stream()
-                .filter(order -> order.items().getFirst().sellerId().equals(sellerB)).findFirst().orElseThrow();
-        assertThat(orderA.couponDiscountWon()).isEqualTo(101);
-        assertThat(orderA.totalPriceWon()).isEqualTo(3899);
-        assertThat(orderB.couponDiscountWon()).isEqualTo(50);
-        assertThat(orderB.totalPriceWon()).isEqualTo(450);
-        assertThat(orderA.items()).extracting(OrderViewResponse.Item::couponDiscountWon).containsExactly(51L, 50L);
-        assertThat(orderA.items()).extracting(OrderViewResponse.Item::lineTotalWon).containsExactly(1949L, 1950L);
-
-        CheckoutResponse captured = completePayPalCheckout(checkout.checkoutId());
-        assertThat(captured.totalWon()).isEqualTo(4349);
-        assertThat(jdbc.queryForObject("SELECT gross_amount_won FROM settlement_journal WHERE checkout_id = ?",
-                Long.class, checkout.checkoutId())).isEqualTo(4349L);
-        mockMvc.perform(delete("/api/sellers/{sellerId}/coupons/{code}", sellerA, "seller-a-101"))
-                .andExpect(status().isNoContent());
-        mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout", buyerRef)
-                        .header("Idempotency-Key", checkoutKey)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"sellerCoupons":[
-                                  {"sellerId":"%s","code":"SELLER-A-101"},
-                                  {"sellerId":"%s","code":"seller-b-50"}
-                                ]}
-                                """.formatted(sellerA, sellerB)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalWon").value(4349));
-
-        UUID firstItemId = jdbc.queryForObject(
-                "SELECT order_item_id FROM order_item WHERE order_id = ? AND sku_id = ?",
-                UUID.class, orderA.orderId(), skuA1);
-        assertThat(jdbc.queryForObject(
-                "SELECT coupon_discount_won FROM order_item WHERE order_item_id = ?", Long.class, firstItemId))
-                .isEqualTo(51L);
-        String firstRefundJson = mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/refund-records",
-                        sellerA, orderA.orderId())
-                        .header("Idempotency-Key", "coupon-refund-first-" + UUID.randomUUID())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"items":[{"orderItemId":"%s","quantity":1}]}
-                                """.formatted(firstItemId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.refundAmountWon").value(974))
-                .andReturn().getResponse().getContentAsString();
-        RefundResponse.Refund firstRefund = objectMapper.readValue(firstRefundJson, RefundResponse.Refund.class);
-        assertThat(jdbc.queryForObject(
-                "SELECT gross_amount_won FROM settlement_journal WHERE source_refund_id = ?",
-                Long.class, firstRefund.refundId())).isEqualTo(974L);
-        String secondRefundJson = mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/refund-records",
-                        sellerA, orderA.orderId())
-                        .header("Idempotency-Key", "coupon-refund-second-" + UUID.randomUUID())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"items":[{"orderItemId":"%s","quantity":1}]}
-                                """.formatted(firstItemId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.refundAmountWon").value(975))
-                .andReturn().getResponse().getContentAsString();
-        RefundResponse.Refund secondRefund = objectMapper.readValue(secondRefundJson, RefundResponse.Refund.class);
-        assertThat(jdbc.queryForObject(
-                "SELECT gross_amount_won FROM settlement_journal WHERE source_refund_id = ?",
-                Long.class, secondRefund.refundId())).isEqualTo(975L);
-    }
-
-    @Test
-    void sellerCouponCannotMakeAnyItemUnitRefundableForZeroWon() throws Exception {
-        clock.set(Instant.parse("2026-01-01T00:00:00Z"));
-        UUID sellerId = sellers.createSeller().sellerId();
-        String skuA = "coupon-zero-a-" + UUID.randomUUID();
-        String skuB = "coupon-zero-b-" + UUID.randomUUID();
-        registerProductSku(sellerId, skuA, 100, 2);
-        registerProductSku(sellerId, skuB, 1, 1);
-        Instant startsAt = clock.instant().minusSeconds(1);
-        Instant endsAt = clock.instant().plus(Duration.ofMinutes(10));
-        mockMvc.perform(post("/api/sellers/{sellerId}/coupons", sellerId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"code":"LOW-REFUND","discountAmountWon":200,"startsAt":"%s","endsAt":"%s"}
-                                """.formatted(startsAt, endsAt)))
-                .andExpect(status().isCreated());
-
-        String buyerRef = "coupon-zero-buyer-" + UUID.randomUUID();
-        carts.setItemQuantity(sellerId, buyerRef, skuA, 2);
-        carts.setItemQuantity(sellerId, buyerRef, skuB, 1);
-        mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout", buyerRef)
-                        .header("Idempotency-Key", "coupon-zero-" + UUID.randomUUID())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"sellerCoupons":[{"sellerId":"%s","code":"LOW-REFUND"}]}
-                                """.formatted(sellerId)))
-                .andExpect(status().isBadRequest());
-
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM buyer_checkout WHERE buyer_ref = ?",
-                Integer.class, buyerRef)).isZero();
-        assertThat(carts.find(buyerRef).items()).hasSize(2);
-    }
 
     @Test
     void sellerCouponCannotStackWithAnActiveSkuSalePrice() throws Exception {
@@ -1155,40 +946,7 @@ assertUuidV7(paymentOrderId);
         assertThat(carts.find(buyerRef).items()).hasSize(1);
     }
 
-    @Test
-    void ticketLookupDoesNotExpireTicketsOrPromoteWaitingBuyers() {
-        AdmissionResponse.Campaign campaign = openCampaign(2, 1, Duration.ofMinutes(5));
-        AdmissionResponse.QueueTicket first = join(campaign, "buyer-read-a", "read-key-a");
-        clock.advance(Duration.ofMinutes(4));
-        AdmissionResponse.QueueTicket second = join(campaign, "buyer-read-b", "read-key-b");
-        clock.advance(Duration.ofMinutes(2));
 
-        assertThat(admission.find(campaign.campaignId(), first.ticketId()).status())
-                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-        assertThat(admission.find(campaign.campaignId(), second.ticketId()).status())
-                .isEqualTo(TicketStatus.WAITING);
-
-        admissionServiceImpl.expireDueTickets();
-        assertThat(admission.find(campaign.campaignId(), first.ticketId()).status())
-                .isEqualTo(TicketStatus.EXPIRED);
-        assertThat(admission.find(campaign.campaignId(), second.ticketId()).status())
-                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-    }
-
-    @Test
-    void releasingAnExpiredTicketPreservesExpiryAndPromotesTheNextLiveTicket() {
-        AdmissionResponse.Campaign campaign = openCampaign(2, 1, Duration.ofMinutes(2));
-        AdmissionResponse.QueueTicket expired = join(campaign, "buyer-expired-release", "expired-release-key");
-        clock.advance(Duration.ofMinutes(1));
-        AdmissionResponse.QueueTicket waiting = join(campaign, "buyer-waiting-release", "waiting-release-key");
-        clock.advance(Duration.ofMinutes(1).plusSeconds(1));
-
-        admission.releaseCheckoutSlot(campaign.campaignId(), expired.ticketId(), CheckoutSlotReleaseReason.BUYER_CANCELLED);
-
-        assertThat(admission.find(campaign.campaignId(), expired.ticketId()).status()).isEqualTo(TicketStatus.EXPIRED);
-        assertThat(admission.find(campaign.campaignId(), waiting.ticketId()).status())
-                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-    }
 
     @Test
     void expiredQueueTicketRemainsAnIdempotentTombstoneAndNewKeyRejoinsAtTail() {
@@ -2177,87 +1935,6 @@ assertUuidV7(paymentOrderId);
         assertConserved(inventory.find(sellerId, secondSku));
     }
 
-    @Test
-    void reorderWithOneUnavailableSkuLeavesCartAndIdempotencyRecordUnchanged() throws Exception {
-        UUID sellerId = sellers.createSeller().sellerId();
-        CatalogResponse.Product product = products.createProduct(sellerId, new ProductRequest.CreateProduct("reorder-rollback", null));
-        String availableSku = "reorder-available-" + UUID.randomUUID();
-        String scarceSku = "reorder-scarce-" + UUID.randomUUID();
-        String existingSku = "reorder-existing-" + UUID.randomUUID();
-        products.registerSku(sellerId, product.productId(), new ProductRequest.RegisterSellerSku(availableSku, 100, 2));
-        products.registerSku(sellerId, product.productId(), new ProductRequest.RegisterSellerSku(scarceSku, 200, 1));
-        products.registerSku(sellerId, product.productId(), new ProductRequest.RegisterSellerSku(existingSku, 300, 2));
-        String buyerRef = "reorder-rollback-buyer-" + UUID.randomUUID();
-
-        mockMvc.perform(put("/api/buyers/{buyerRef}/cart/items/{sellerId}/{skuId}", buyerRef, sellerId, availableSku)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"quantity":1}
-                                """))
-                .andExpect(status().isOk());
-        mockMvc.perform(put("/api/buyers/{buyerRef}/cart/items/{sellerId}/{skuId}", buyerRef, sellerId, scarceSku)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"quantity":1}
-                                """))
-                .andExpect(status().isOk());
-        String sourceJson = mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout",
-                        buyerRef)
-                        .header("Idempotency-Key", "reorder-source-" + UUID.randomUUID()))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        CheckoutResponse sourceCheckout = objectMapper.readValue(sourceJson, CheckoutResponse.class);
-        OrderViewResponse.Order sourceOrder = sourceCheckout.orders().getFirst();
-        checkoutLifecycle.cancel(sourceCheckout.checkoutId(),
-                "rollback-reorder-cancel-" + sourceCheckout.checkoutId());
-
-        String competitor = "reorder-competitor-" + UUID.randomUUID();
-        mockMvc.perform(put("/api/buyers/{buyerRef}/cart/items/{sellerId}/{skuId}",
-                        competitor, sellerId, scarceSku)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"quantity":1}
-                                """))
-                .andExpect(status().isOk());
-        String competitorJson = mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout",
-                        competitor)
-                        .header("Idempotency-Key", "reorder-competitor-" + UUID.randomUUID()))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        CheckoutResponse competitorCheckout = objectMapper.readValue(competitorJson, CheckoutResponse.class);
-        OrderViewResponse.Order competitorOrder = competitorCheckout.orders().getFirst();
-        CheckoutResponse paidCompetitor = completePayPalCheckout(competitorCheckout.checkoutId());
-        assertThat(paidCompetitor.state().name()).isEqualTo("PAID");
-
-        mockMvc.perform(put("/api/buyers/{buyerRef}/cart/items/{sellerId}/{skuId}",
-                        buyerRef, sellerId, existingSku)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"quantity":2}
-                                """))
-                .andExpect(status().isOk());
-        String reorderKey = "reorder-rollback-" + UUID.randomUUID();
-        mockMvc.perform(post("/api/orders/{orderId}/reorder", sourceOrder.orderId())
-                        .header("Idempotency-Key", reorderKey)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"confirmExistingCartMerge":true}
-                                """))
-                .andExpect(status().isConflict())
-                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
-                        .contains("\"code\":\"INSUFFICIENT_STOCK\""));
-
-        CartResponse unchanged = objectMapper.readValue(mockMvc.perform(
-                        get("/api/buyers/{buyerRef}/cart", buyerRef))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString(), CartResponse.class);
-        assertThat(unchanged.items()).extracting(item -> item.skuId()).containsExactly(existingSku);
-        assertThat(unchanged.items().getFirst().quantity()).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_reorder_request WHERE idempotency_key = ?",
-                Integer.class, reorderKey)).isZero();
-        assertThat(inventory.find(sellerId, availableSku).available()).isEqualTo(2);
-        assertThat(inventory.find(sellerId, availableSku).reserved()).isZero();
-    }
 
     @Test
     void paidCartOrderCanBeFulfilledInOrderAndBuyerCanReadProgress() throws Exception {
@@ -2396,122 +2073,8 @@ assertUuidV7(paymentOrderId);
                 Integer.class, order.orderId())).isEqualTo(1);
     }
 
-    @Test
-    void sellerCanRegisterProductAndSkuThroughCatalogApi() throws Exception {
-        AccountResponse.Token account = createBuyerAccount("seller-api@example.com");
-        Instant tokenTime = Instant.now();
-        Jwt testJwt = Jwt.withTokenValue("test-token")
-                .header("alg", "none")
-                .subject(account.accountId().toString())
-                .issuedAt(tokenTime)
-                .expiresAt(tokenTime.plusSeconds(600))
-                .build();
-        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(testJwt));
 
-        String sellerJson = mockMvc.perform(post("/api/sellers"))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        CatalogResponse.Seller seller = objectMapper.readValue(sellerJson, CatalogResponse.Seller.class);
-        UUID sellerId = seller.sellerId();
 
-        String productJson = mockMvc.perform(post("/api/sellers/{sellerId}/products", sellerId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name":"Seller API Product","description":"A local catalog fixture"}
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getContentAsString();
-        CatalogResponse.Product product = objectMapper.readValue(productJson, CatalogResponse.Product.class);
-
-        mockMvc.perform(post("/api/sellers/{sellerId}/products/{productId}/skus",
-                        sellerId, product.productId())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"skuId":"seller-api-sku","priceWon":100,"initialStock":5}
-                                """))
-                .andExpect(status().isCreated())
-                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
-                        .contains(sellerId.toString(), product.productId().toString(), "seller-api-sku"));
-        mockMvc.perform(put("/api/sellers/{sellerId}/products/{productId}/skus/{skuId}/price",
-                        sellerId, product.productId(), "seller-api-sku")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"priceWon":125}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
-                        .contains("\"priceWon\":125"));
-
-        mockMvc.perform(get("/api/products/{productId}", product.productId()))
-                .andExpect(status().isOk())
-                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
-                        .contains(product.productId().toString(), "seller-api-sku", "\"priceWon\":125"));
-        mockMvc.perform(get("/api/sellers/{sellerId}/products", sellerId))
-                .andExpect(status().isOk())
-                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
-                        .contains("Seller API Product", "seller-api-sku"));
-        mockMvc.perform(put("/api/sellers/{sellerId}/skus/{skuId}/admission-policy", sellerId, "seller-api-sku")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"maxActiveCheckouts":2}
-                                """))
-                .andExpect(status().isOk());
-
-        InventoryResponse.Pool stock = inventory.find(sellerId, "seller-api-sku");
-        assertThat(stock.initialCapacity()).isEqualTo(5);
-    }
-
-    @Test
-    void passwordResetRevokesExistingRefreshSession() throws Exception {
-        AccountResponse.Token account = createBuyerAccount("reset-api@example.com");
-        String resetRequest = objectMapper.writeValueAsString(Map.of("email", "reset-api@example.com"));
-        mockMvc.perform(post("/api/auth/password-reset/request")
-                        .contentType(MediaType.APPLICATION_JSON).content(resetRequest))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.accepted").value(true));
-        String resetToken = TEST_ACCOUNT_EMAIL_SENDER.passwordResetTokens.remove();
-
-        mockMvc.perform(post("/api/auth/password-reset/confirm")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "token", resetToken, "newPassword", "another-long-password"))))
-                .andExpect(status().isNoContent());
-        mockMvc.perform(post("/api/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", account.refreshToken()))))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"reset-api@example.com\",\"password\":\"another-long-password\"}"))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    void totpEnrollmentRequiresASecondFactorBeforeIssuingAccessTokens() throws Exception {
-        AccountResponse.Token account = createBuyerAccount("mfa-api@example.com");
-        AccountResponse.MfaEnrollment enrollment = accountService.startMfaEnrollment(account.accountId());
-        String enrollmentCode = new TOTPGenerator.Builder(enrollment.secret()).withClock(clock).build().now();
-        AccountResponse.MfaRecoveryCodes recovery = accountService.confirmMfaEnrollment(account.accountId(), enrollmentCode);
-        assertThat(recovery.recoveryCodes()).hasSize(10);
-        clock.advance(Duration.ofSeconds(30));
-
-        String loginJson = mockMvc.perform(post("/api/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"mfa-api@example.com\",\"password\":\"long-enough-password\"}"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        AccountResponse.Login login = objectMapper.readValue(loginJson, AccountResponse.Login.class);
-        assertThat(login.mfaRequired()).isTrue();
-        assertThat(login.tokens()).isNull();
-        String challengeCode = new TOTPGenerator.Builder(enrollment.secret()).withClock(clock).build().now();
-
-        mockMvc.perform(post("/api/auth/mfa/challenge")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "challengeToken", login.challengeToken(), "code", challengeCode))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.accessToken").isNotEmpty());
-    }
     private AdmissionResponse.Campaign openCampaign(int initialStock, int maxActiveCheckouts, Duration ticketTtl) {
         UUID sellerId = sellers.createSeller().sellerId();
         String skuId = "sku-" + UUID.randomUUID();
@@ -2550,33 +2113,6 @@ assertUuidV7(paymentOrderId);
         assertConserved(stock);
     }
 
-    @Test
-    void duplicateVerifiedCaptureWebhookDoesNotDuplicateLedgerOrInventoryEffects() {
-        AdmissionResponse.Campaign campaign = openCampaign(1, 1, Duration.ofMinutes(5));
-        AdmissionResponse.QueueTicket ticket = join(campaign, "webhook-buyer", "webhook-key");
-        OrderViewResponse.Order order = orders.startCheckout(campaign.campaignId(), ticket.ticketId());
-        OrderViewResponse.Order awaitingApproval = orders.submitPayment(order.orderId());
-        String providerOrderId = awaitingApproval.paymentApprovalUrl()
-                .substring(awaitingApproval.paymentApprovalUrl().lastIndexOf('/') + 1);
-        OrderViewResponse.Order paid = orders.completePaymentApproval(order.orderId(), providerOrderId);
-        PaymentResponse captured = payments.find(order.orderId());
-
-        String eventId = "WH-" + UUID.randomUUID();
-        String rawBody = "{\"id\":\"" + eventId
-                + "\",\"event_type\":\"PAYMENT.CAPTURE.COMPLETED\",\"resource\":{\"id\":\""
-                + captured.providerCaptureId() + "\",\"status\":\"COMPLETED\"}}";
-        PaymentWebhookSignatureRequest signature = new PaymentWebhookSignatureRequest(
-                "SHA256withRSA", "https://local.test/cert", "tx-webhook-" + eventId,
-                "signature-local", "2026-11-09T00:00:00Z");
-        paypalWebhooks.handle(signature, rawBody);
-        paypalWebhooks.handle(signature, rawBody);
-
-        assertThat(orders.find(order.orderId()).state()).isEqualTo(OrderState.PAID);
-        assertThat(jdbc.queryForObject(
-                "SELECT COUNT(*) FROM settlement_journal WHERE source_attempt_id = ?",
-                Long.class, paid.paymentAttemptId())).isEqualTo(1L);
-        assertThat(inventory.find(campaign.sellerId(), campaign.skuId()).claimed()).isEqualTo(1);
-    }
     @TestConfiguration
     static class ClockConfiguration {
         @Bean

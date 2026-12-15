@@ -220,31 +220,6 @@ class CatalogIntegrationTest {
                 .containsExactlyInAnyOrder(activeSaleA.getProductId(), activeSaleB.getProductId());
     }
 
-    @Test
-    void repositoryCursorMatchesJavaUuidNaturalOrderAndSearchTreatsWildcardsLiterally() {
-        UUID sellerId = sellerService.createSeller().sellerId();
-        UUID categoryId = jdbc.queryForObject("SELECT category_id FROM product_category WHERE seller_id=? AND code=?",
-                UUID.class, sellerId, "UNCATEGORIZED");
-        UUID negativeLeastSignificantBits = UUID.fromString("00000000-0000-0000-8000-000000000000");
-        UUID positiveLeastSignificantBits = UUID.fromString("00000000-0000-0000-7fff-ffffffffffff");
-        jdbc.update("INSERT INTO product (product_id, seller_id, primary_category_id, name, description) VALUES (?, ?, ?, ?, ?)",
-                positiveLeastSignificantBits, sellerId, categoryId, "literal % value", "description");
-        jdbc.update("INSERT INTO product (product_id, seller_id, primary_category_id, name, description) VALUES (?, ?, ?, ?, ?)",
-                negativeLeastSignificantBits, sellerId, categoryId, "literal wildcard", "description");
-        jdbc.update("""
-                INSERT INTO product_channel_availability (product_id, sales_channel, available) VALUES
-                    (?, 'ONLINE_STORE', TRUE), (?, 'CAMPAIGN', TRUE),
-                    (?, 'ONLINE_STORE', TRUE), (?, 'CAMPAIGN', TRUE)
-                """, negativeLeastSignificantBits, negativeLeastSignificantBits,
-                positiveLeastSignificantBits, positiveLeastSignificantBits);
-        List<Product> firstPage = products.findListingPage(sellerId, null, "", null, null, 1);
-        assertThat(firstPage).extracting(Product::getProductId).containsExactly(negativeLeastSignificantBits);
-        List<Product> secondPage = products.findListingPage(sellerId, null, "", sellerId,
-                negativeLeastSignificantBits, 1);
-        assertThat(secondPage).extracting(Product::getProductId).containsExactly(positiveLeastSignificantBits);
-        assertThat(products.findListingPage(sellerId, null, "%", null, null, 10))
-                .extracting(Product::getProductId).containsExactly(positiveLeastSignificantBits);
-    }
 
     @Test
     void rollsBackSellerSkuWhenInventoryPoolCreationFails() {

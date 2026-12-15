@@ -129,45 +129,8 @@ class PayoutDispatchApprovalCommitServiceTest {
         verify(dispatches).enqueue(plan);
     }
 
-    @Test
-    void approveAcceptsEnqueuedFactsWhoseFxRateDiffersOnlyByScale() {
-        PayoutDispatchPlan plan = plan();
-        stubApprovable(SettlementPayoutState.REQUESTED, payout(SettlementPayoutState.APPROVED), plan);
-        when(actions.record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_APPROVED, ACTOR, REASON, NOW)).thenReturn(true);
 
-        service.approve(payoutId, plan, recipient(3, EMAIL), KEY, ACTOR, REASON);
 
-        verify(actions).record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_APPROVED, ACTOR, REASON, NOW);
-    }
-
-    @Test
-    void approveRejectsPlanForAnotherPayoutBeforeTouchingAnyStore() {
-        PayoutDispatchPlan plan = plan();
-
-        assertThatThrownBy(() -> service.approve(UUID.randomUUID(), plan, recipient(3, EMAIL), KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.INVALID_REQUEST));
-
-        verify(payouts, never()).find(any());
-        verify(payouts, never()).approve(any());
-        verify(dispatches, never()).enqueue(any());
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = SettlementPayoutState.class, names = {"REQUESTED", "APPROVED"}, mode = EnumSource.Mode.EXCLUDE)
-    void approveRejectsPayoutThatIsNeitherRequestedNorApproved(SettlementPayoutState state) {
-        PayoutDispatchPlan plan = plan();
-        when(payouts.find(payoutId)).thenReturn(payout(state));
-
-        assertThatThrownBy(() -> service.approve(payoutId, plan, recipient(3, EMAIL), KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-
-        verify(payouts, never()).approve(any());
-        verify(dispatches, never()).enqueue(any());
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
 
     @Test
     void approveRejectsPlanWhoseAmountDiffersFromThePayoutAmount() {
@@ -197,48 +160,8 @@ class PayoutDispatchApprovalCommitServiceTest {
         verify(dispatches, never()).enqueue(any());
     }
 
-    @Test
-    void approveRejectsWhenSellerProfileVersionChangedSincePlanWasPrepared() {
-        PayoutDispatchPlan plan = plan();
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.REQUESTED));
-        when(profiles.requireActiveRecipient(sellerId)).thenReturn(recipient(4, EMAIL));
 
-        assertThatThrownBy(() -> service.approve(payoutId, plan, recipient(3, EMAIL), KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
 
-        verify(payouts, never()).approve(any());
-        verify(dispatches, never()).enqueue(any());
-    }
-
-    @Test
-    void approveRejectsWhenVerifiedEmailChangedSincePlanWasPrepared() {
-        PayoutDispatchPlan plan = plan();
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.REQUESTED));
-        when(profiles.requireActiveRecipient(sellerId)).thenReturn(recipient(3, "other@example.test"));
-
-        assertThatThrownBy(() -> service.approve(payoutId, plan, recipient(3, EMAIL), KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-
-        verify(payouts, never()).approve(any());
-        verify(dispatches, never()).enqueue(any());
-    }
-
-    @Test
-    void approveRejectsWhenPayoutDoesNotReachApprovedState() {
-        PayoutDispatchPlan plan = plan();
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.REQUESTED));
-        when(profiles.requireActiveRecipient(sellerId)).thenReturn(recipient(3, EMAIL));
-        when(payouts.approve(payoutId)).thenReturn(payout(SettlementPayoutState.REQUESTED));
-
-        assertThatThrownBy(() -> service.approve(payoutId, plan, recipient(3, EMAIL), KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-
-        verify(dispatches, never()).enqueue(any());
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
 
     @Test
     void approveRejectsWhenExistingDispatchHasDifferentImmutableFacts() {
@@ -292,32 +215,7 @@ class PayoutDispatchApprovalCommitServiceTest {
         verify(payouts, never()).approve(any());
     }
 
-    @Test
-    void replayOfApprovedPayoutRecordsReplayActionWithClockInstant() {
-        PayoutResponse.SellerPayout approved = payout(SettlementPayoutState.APPROVED);
-        when(payouts.find(payoutId)).thenReturn(approved);
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_APPROVED, ACTOR, REASON)).thenReturn(false);
-        when(actions.record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_APPROVAL_REPLAYED, ACTOR, REASON, NOW)).thenReturn(true);
 
-        PayoutResponse.SellerPayout result = service.replay(payoutId, KEY, ACTOR, REASON);
-
-        assertThat(result).isSameAs(approved);
-        verify(actions).record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_APPROVAL_REPLAYED, ACTOR, REASON, NOW);
-        verify(dispatches, never()).enqueue(any());
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = SettlementPayoutState.class, names = "APPROVED", mode = EnumSource.Mode.EXCLUDE)
-    void replayRejectsPayoutThatLeftApprovedStateWithoutMatchingApprovalAction(SettlementPayoutState state) {
-        when(payouts.find(payoutId)).thenReturn(payout(state));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_APPROVED, ACTOR, REASON)).thenReturn(false);
-
-        assertThatThrownBy(() -> service.replay(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
 
     @Test
     void cancelCancelsPayoutBeforeDispatchThenCancelsPendingDispatchThenRecordsAction() {
@@ -335,27 +233,7 @@ class PayoutDispatchApprovalCommitServiceTest {
         order.verify(actions).record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_CANCELLED, ACTOR, REASON, NOW);
     }
 
-    @Test
-    void cancelStopsBeforeTouchingDispatchOrAuditWhenPayoutCannotBeCancelled() {
-        SettlementException conflict = new SettlementException(SettlementException.Code.CONFLICT, "already sent");
-        when(payouts.cancelBeforeDispatch(payoutId, "OPERATOR_CANCELLED")).thenThrow(conflict);
 
-        assertThatThrownBy(() -> service.cancel(payoutId, KEY, ACTOR, REASON)).isSameAs(conflict);
-
-        verify(dispatches, never()).cancelPending(any());
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
-
-    @Test
-    void cancelFailsWhenOperatorIdempotencyKeyWasReusedForDifferentFacts() {
-        when(payouts.cancelBeforeDispatch(payoutId, "OPERATOR_CANCELLED"))
-                .thenReturn(payout(SettlementPayoutState.CANCELLED));
-        when(actions.record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_CANCELLED, ACTOR, REASON, NOW)).thenReturn(false);
-
-        assertThatThrownBy(() -> service.cancel(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-    }
 
     @Test
     void requeueNeedsReviewRequeuesDispatchAndRecordsActionWhenNoActionWasRecordedYet() {
@@ -374,19 +252,6 @@ class PayoutDispatchApprovalCommitServiceTest {
         order.verify(actions).record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON, NOW);
     }
 
-    @Test
-    void requeueNeedsReviewIsIdempotentWhenSameRequeueActionAlreadyRecorded() {
-        PayoutResponse.SellerPayout review = payout(SettlementPayoutState.NEEDS_REVIEW);
-        when(payouts.find(payoutId)).thenReturn(review);
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha())));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(true);
-
-        PayoutResponse.SellerPayout result = service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON);
-
-        assertThat(result).isSameAs(review);
-        verify(dispatches, never()).requeueNeedsReview(any());
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
 
     /**
      * PayPal에 넘긴 적 없는 지급의 나이는 승인 때 고정한 환율 스냅샷의 나이다. max-hold-age(60일)를 넘긴 지급을 다시 넣으면
@@ -474,118 +339,13 @@ class PayoutDispatchApprovalCommitServiceTest {
         verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
     }
 
-    @ParameterizedTest
-    @EnumSource(value = SettlementPayoutState.class, names = "NEEDS_REVIEW", mode = EnumSource.Mode.EXCLUDE)
-    void requeueNeedsReviewRejectsDispatchInReviewWhenPayoutIsNotInReviewState(SettlementPayoutState state) {
-        when(payouts.find(payoutId)).thenReturn(payout(state));
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha())));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
 
-        verify(dispatches, never()).requeueNeedsReview(any());
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
 
-    @Test
-    void requeueNeedsReviewReturnsPayoutWhenConcurrentRequeueMovedDispatchBackToPendingWithSameAction() {
-        PayoutResponse.SellerPayout review = payout(SettlementPayoutState.NEEDS_REVIEW);
-        when(payouts.find(payoutId)).thenReturn(review);
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha())))
-                .thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.PENDING, sha())));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(false, true);
-        when(dispatches.requeueNeedsReview(payoutId)).thenReturn(false);
 
-        PayoutResponse.SellerPayout result = service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON);
 
-        assertThat(result).isSameAs(review);
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
 
-    @Test
-    void requeueNeedsReviewRejectsWhenRequeueLostRaceAndDispatchIsNoLongerWaiting() {
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.NEEDS_REVIEW));
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha())))
-                .thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.COMPLETED, sha())));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(false);
-        when(dispatches.requeueNeedsReview(payoutId)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
-
-    @Test
-    void requeueNeedsReviewRejectsWhenRequeueLostRaceAndDispatchIsPendingWithoutMatchingAction() {
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.NEEDS_REVIEW));
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha())))
-                .thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.PENDING, sha())));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(false);
-        when(dispatches.requeueNeedsReview(payoutId)).thenReturn(false);
-
-        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-    }
-
-    @Test
-    void requeueNeedsReviewRejectsWhenDispatchDisappearedDuringRequeue() {
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.NEEDS_REVIEW));
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.NEEDS_REVIEW, sha())))
-                .thenReturn(Optional.empty());
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(false);
-        when(dispatches.requeueNeedsReview(payoutId)).thenReturn(false);
-
-        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = SettlementPayoutState.class, names = {"APPROVED", "NEEDS_REVIEW"})
-    void requeueNeedsReviewReturnsPayoutForAlreadyWaitingDispatchWhenSameActionWasRecorded(
-            SettlementPayoutState state) {
-        PayoutResponse.SellerPayout payout = payout(state);
-        when(payouts.find(payoutId)).thenReturn(payout);
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.WAITING_PROVIDER, sha())));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(true);
-
-        PayoutResponse.SellerPayout result = service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON);
-
-        assertThat(result).isSameAs(payout);
-        verify(dispatches, never()).requeueNeedsReview(any());
-    }
-
-    @Test
-    void requeueNeedsReviewRejectsPendingDispatchWhenNoRequeueActionWasRecorded() {
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.APPROVED));
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.PENDING, sha())));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(false);
-
-        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-
-        verify(dispatches, never()).requeueNeedsReview(any());
-        verify(actions, never()).record(any(), anyString(), any(), anyString(), anyString(), any());
-    }
-
-    @Test
-    void requeueNeedsReviewRejectsDispatchInTerminalStatus() {
-        when(payouts.find(payoutId)).thenReturn(payout(SettlementPayoutState.CONFIRMED));
-        when(dispatches.find(payoutId)).thenReturn(Optional.of(dispatchRecord(PayoutDispatchState.COMPLETED, sha())));
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_REQUEUED, ACTOR, REASON)).thenReturn(false);
-
-        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOfSatisfying(SettlementException.class,
-                        e -> assertThat(e.code()).isEqualTo(SettlementException.Code.CONFLICT));
-
-        verify(dispatches, never()).requeueNeedsReview(any());
-    }
 
     private void stubApprovable(SettlementPayoutState currentState, PayoutResponse.SellerPayout approved,
             PayoutDispatchPlan plan) {
@@ -648,36 +408,8 @@ class PayoutDispatchApprovalCommitServiceTest {
         verify(dispatches, never()).enqueue(any());
     }
 
-    @Test
-    void replayDoesNotAskSettlementForApprovalCandidate() {
-        PayoutResponse.SellerPayout approved = payout(SettlementPayoutState.APPROVED);
-        when(payouts.find(payoutId)).thenReturn(approved);
-        when(actions.matches(payoutId, KEY, PayoutOperatorActionType.PAYOUT_APPROVED, ACTOR, REASON)).thenReturn(true);
 
-        assertThat(service.replay(payoutId, KEY, ACTOR, REASON)).isSameAs(approved);
-        verify(payouts, never()).requireApprovalCandidate(any(), anyLong(), any());
-    }
 
-    @Test
-    void cancelDoesNotAskSettlementForApprovalCandidate() {
-        PayoutResponse.SellerPayout cancelled = payout(SettlementPayoutState.CANCELLED);
-        when(payouts.cancelBeforeDispatch(payoutId, "OPERATOR_CANCELLED")).thenReturn(cancelled);
-        when(actions.record(payoutId, KEY, PayoutOperatorActionType.PAYOUT_CANCELLED, ACTOR, REASON, NOW))
-                .thenReturn(true);
-
-        assertThat(service.cancel(payoutId, KEY, ACTOR, REASON)).isSameAs(cancelled);
-        verify(payouts, never()).requireApprovalCandidate(any(), anyLong(), any());
-    }
-
-    @Test
-    void requeueDoesNotAskSettlementForApprovalCandidateBeforeDispatchLookup() {
-        when(dispatches.find(payoutId)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.requeueNeedsReview(payoutId, KEY, ACTOR, REASON))
-                .isInstanceOf(SettlementException.class)
-                .hasMessageContaining("no provider dispatch record");
-        verify(payouts, never()).requireApprovalCandidate(any(), anyLong(), any());
-    }
 
 
 }

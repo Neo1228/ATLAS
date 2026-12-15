@@ -6,6 +6,20 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
+import com.atlas.inventorylocation.exception.InventoryLocationException;
+import com.atlas.inventorylocation.model.LocationReservationStatus;
+import com.atlas.inventorylocation.service.InventoryReservationExpiryWorker;
+import com.atlas.inventorylocation.service.InventoryReservationService;
+import com.atlas.order.exception.LocationClientException;
+import com.atlas.order.model.RemoteReservationStatus;
+import java.util.Arrays;
+import java.util.List;
+import org.junit.jupiter.api.Nested;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 class InventoryLocationLayerBoundaryTest {
     @Test
@@ -65,5 +79,47 @@ class InventoryLocationLayerBoundaryTest {
         return new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                 .importPackages("com.atlas.inventorylocation");
+    }
+
+    @Nested
+    static class OrderVocabularyTest {
+
+
+        @Test
+        void orderUnderstandsExactlyTheReservationStatusesThisServiceReturns() {
+            assertThat(names(RemoteReservationStatus.values()))
+                    .containsExactlyInAnyOrderElementsOf(names(LocationReservationStatus.values()));
+        }
+
+        @Test
+        void errorCodesOrderBranchesOnAreCodesThisServiceDefines() {
+            List<String> branchedOn = List.of(
+                    LocationClientException.INSUFFICIENT_STOCK, LocationClientException.INVALID_STATE,
+                    LocationClientException.RESERVATION_CANCELLED, LocationClientException.RESERVATION_EXPIRED);
+            assertThat(names(InventoryLocationException.Code.values())).containsAll(branchedOn);
+        }
+
+        private static List<String> names(Enum<?>[] constants) {
+            return Arrays.stream(constants).map(Enum::name).toList();
+        }
+
+    }
+
+    @Nested
+    static class InventoryReservationExpiryWorkerTest {
+
+        @Test
+        void repeatedServiceFailureIsContainedForTheNextFixedDelayPoll() {
+            InventoryReservationService reservations = mock(InventoryReservationService.class);
+            doThrow(new IllegalStateException("database unavailable"))
+                    .when(reservations).expireDue(10);
+            InventoryReservationExpiryWorker worker = new InventoryReservationExpiryWorker(reservations, 10);
+
+            worker.poll();
+            worker.poll();
+
+            verify(reservations, times(2)).expireDue(10);
+        }
+
     }
 }

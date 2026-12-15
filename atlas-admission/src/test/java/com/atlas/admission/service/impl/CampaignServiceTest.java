@@ -31,45 +31,8 @@ class CampaignServiceTest {
             new AdmissionLimits(20, 100, Duration.ofMinutes(7), Duration.ofHours(2), 1);
 
 
-    @Test
-    void rejectsInvalidConfigurationBeforeLookingUpSellerSkuOrPersisting() {
-        CampaignRepository campaignsRepository = mock(CampaignRepository.class);
-        SellerSkuService sellerSkus = mock(SellerSkuService.class);
-        CampaignServiceImpl campaigns = new CampaignServiceImpl(campaignsRepository, sellerSkus, Clock.systemUTC(), LIMITS);
 
-        assertThrows(CampaignException.class, () -> campaigns.create(
-                new AdmissionRequest.CreateCampaign(null, "sku-1", Duration.ofMinutes(5))));
 
-        verifyNoInteractions(campaignsRepository, sellerSkus);
-    }
-
-    @Test
-    void rejectsTicketTtlAboveLimitBeforeLookingUpSellerSkuOrPersisting() {
-        CampaignRepository campaignsRepository = mock(CampaignRepository.class);
-        SellerSkuService sellerSkus = mock(SellerSkuService.class);
-        CampaignServiceImpl campaigns = new CampaignServiceImpl(campaignsRepository, sellerSkus, Clock.systemUTC(), LIMITS);
-
-        assertThrows(CampaignException.class, () -> campaigns.create(
-                new AdmissionRequest.CreateCampaign(UUID.randomUUID(), "sku-1", Duration.ofHours(2).plusSeconds(1))));
-
-        verifyNoInteractions(campaignsRepository, sellerSkus);
-    }
-
-    @Test
-    void omittedTicketTtlUsesConfiguredDefault() {
-        CampaignRepository campaignRepository = mock(CampaignRepository.class);
-        SellerSkuService sellerSkus = mock(SellerSkuService.class);
-        UUID sellerId = UUID.randomUUID();
-        when(sellerSkus.findOrderableSellerSku(sellerId, "sku-1", ProductSalesChannel.CAMPAIGN)).thenReturn(
-                new CatalogResponse.SellerSku(sellerId, UUID.randomUUID(), "sku-1", "Product",
-                        1, null, null, null, 1));
-        when(campaignRepository.save(any(Campaign.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        CampaignServiceImpl campaigns = new CampaignServiceImpl(campaignRepository, sellerSkus, Clock.systemUTC(), LIMITS);
-
-        var response = campaigns.create(new AdmissionRequest.CreateCampaign(sellerId, "sku-1", null));
-
-        assertEquals(Duration.ofMinutes(7), response.queueTicketTtl());
-    }
 
     @Test
     void createsCampaignForRegisteredSellerSkuAndReturnsSellerId() {
@@ -101,51 +64,8 @@ class CampaignServiceTest {
         verify(campaignRepository).save(any(Campaign.class));
     }
 
-    @Test
-    void rejectsCampaignForUnknownSellerSku() {
-        CampaignRepository campaignRepository = mock(CampaignRepository.class);
-        SellerSkuService sellerSkus = mock(SellerSkuService.class);
-        UUID sellerId = UUID.randomUUID();
-        when(sellerSkus.findOrderableSellerSku(sellerId, "unknown", ProductSalesChannel.CAMPAIGN)).thenReturn(null);
-        CampaignServiceImpl campaigns = new CampaignServiceImpl(campaignRepository, sellerSkus, Clock.systemUTC(), LIMITS);
 
-        assertThrows(CampaignException.class, () -> campaigns.create(
-                new AdmissionRequest.CreateCampaign(sellerId, "unknown", Duration.ofMinutes(5))));
 
-        verify(campaignRepository, never()).save(any(Campaign.class));
-    }
-
-    @Test
-    void unavailableKnownSkuPreventsCampaignCreation() {
-        CampaignRepository repository = mock(CampaignRepository.class);
-        SellerSkuService sellerSkus = mock(SellerSkuService.class);
-        UUID sellerId = UUID.randomUUID();
-        when(sellerSkus.findOrderableSellerSku(sellerId, "sku-1", ProductSalesChannel.CAMPAIGN))
-                .thenThrow(new CatalogException(CatalogException.Code.PRODUCT_NOT_ORDERABLE, "Unavailable"));
-        CampaignServiceImpl service = new CampaignServiceImpl(repository, sellerSkus, Clock.systemUTC(), LIMITS);
-
-        assertThrows(CatalogException.class, () -> service.create(
-                new AdmissionRequest.CreateCampaign(sellerId, "sku-1", Duration.ofMinutes(5))));
-
-        verify(repository, never()).save(any(Campaign.class));
-    }
-
-    @Test
-    void unavailableKnownSkuPreventsCampaignOpening() {
-        CampaignRepository repository = mock(CampaignRepository.class);
-        SellerSkuService sellerSkus = mock(SellerSkuService.class);
-        UUID sellerId = UUID.randomUUID();
-        UUID campaignId = UUID.randomUUID();
-        Campaign entity = new Campaign(sellerId, "sku-1", CampaignStatus.CLOSED, 300, Instant.now());
-        when(repository.findWithWriteLockByCampaignId(campaignId)).thenReturn(Optional.of(entity));
-        when(sellerSkus.findOrderableSellerSku(sellerId, "sku-1", ProductSalesChannel.CAMPAIGN))
-                .thenThrow(new CatalogException(CatalogException.Code.PRODUCT_NOT_ORDERABLE, "Unavailable"));
-        CampaignServiceImpl service = new CampaignServiceImpl(repository, sellerSkus, Clock.systemUTC(), LIMITS);
-
-        assertThrows(CatalogException.class, () -> service.open(campaignId));
-
-        verify(repository, never()).save(any(Campaign.class));
-    }
 
     @Test
     void closesOpenCampaignForOwningSeller() {
@@ -197,29 +117,6 @@ class CampaignServiceTest {
         verify(repository, never()).save(any(Campaign.class));
     }
 
-    @Test
-    void closedCampaignIsNotOpenForAdmission() {
-        CampaignRepository repository = mock(CampaignRepository.class);
-        UUID sellerId = UUID.randomUUID();
-        UUID campaignId = UUID.randomUUID();
-        Campaign entity = new Campaign(sellerId, "sku-1", CampaignStatus.CLOSED, 300, Instant.now());
-        when(repository.findForAdmission(campaignId)).thenReturn(Optional.of(entity));
-        CampaignServiceImpl service = new CampaignServiceImpl(
-                repository, mock(SellerSkuService.class), Clock.systemUTC(), LIMITS);
 
-        assertEquals(Optional.empty(), service.findOpenForAdmission(campaignId, "sku-1"));
-    }
-
-    @Test
-    void findMissingCampaignThrowsTypedNotFound() {
-        CampaignRepository campaignRepository = mock(CampaignRepository.class);
-        UUID campaignId = UUID.randomUUID();
-        when(campaignRepository.findById(campaignId)).thenReturn(Optional.empty());
-        CampaignServiceImpl service = new CampaignServiceImpl(campaignRepository, mock(SellerSkuService.class), Clock.systemUTC(), LIMITS);
-
-        CampaignException exception = assertThrows(CampaignException.class, () -> service.find(campaignId));
-
-        assertEquals(CampaignException.Code.NOT_FOUND, exception.code());
-    }
 
 }

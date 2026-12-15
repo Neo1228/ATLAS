@@ -7,6 +7,9 @@ import com.atlas.order.model.OrderState;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import com.atlas.order.model.BuyerCheckoutState;
+import org.junit.jupiter.api.Nested;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class OrderItemTest {
     private static PurchaseOrder cartOrder() {
@@ -135,5 +138,25 @@ class OrderItemTest {
         assertThrows(IllegalArgumentException.class, () -> item.refundAmountWon(4, 0));
         assertThrows(IllegalArgumentException.class, () -> item.refundAmountWon(2, 2));
         assertEquals(2_000, item.refundAmountWon(2, 1));
+    }
+
+    @Nested
+    static class BuyerCheckoutTest {
+
+        @Test
+        void repeatedCancelPendingUpdatesDoNotResetCancellationRequestedAt() {
+            Instant createdAt = Instant.parse("2026-11-22T12:00:00Z");
+            Instant cancelRequestedAt = createdAt.plusSeconds(5);
+            Instant retryUpdatedAt = cancelRequestedAt.plusSeconds(30);
+            BuyerCheckout checkout = new BuyerCheckout("buyer", "checkout-key", BuyerCheckoutState.RESERVED,
+                    100, createdAt, createdAt);
+
+            checkout.update(BuyerCheckoutState.CANCEL_PENDING, 100, cancelRequestedAt);
+            checkout.update(BuyerCheckoutState.CANCEL_PENDING, 100, retryUpdatedAt);
+
+            assertThat(checkout.cancellationRequestedAt()).isEqualTo(cancelRequestedAt);
+            assertThat(checkout.updatedAt()).isEqualTo(retryUpdatedAt);
+        }
+
     }
 }

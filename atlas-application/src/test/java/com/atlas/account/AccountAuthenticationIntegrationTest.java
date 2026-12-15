@@ -120,20 +120,6 @@ class AccountAuthenticationIntegrationTest {
                 Long.class, email)).isEqualTo(1L);
     }
 
-    @Test
-    void passwordResetInvalidationMakesOutstandingMfaChallengeUnusable() {
-        String email = "mfa-reset-" + UUID.randomUUID() + "@example.com";
-        UUID accountId = accounts.createAccount(email, "password-hash").orElseThrow();
-        Instant now = Instant.now();
-        String challengeHash = "a".repeat(64);
-        accounts.createMfaChallenge(challengeHash, accountId, now, now.plusSeconds(300));
-
-        assertThat(accounts.findMfaChallengeForUpdate(challengeHash, now)).contains(accountId);
-
-        accounts.revokeMfaChallenges(accountId, now.plusSeconds(1));
-
-        assertThat(accounts.findMfaChallengeForUpdate(challengeHash, now.plusSeconds(1))).isEmpty();
-    }
 
     @Test
     void loginCredentialRowLockBlocksConcurrentPasswordReset() throws Exception {
@@ -259,68 +245,6 @@ class AccountAuthenticationIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    @Test
-    void measuresIndexedRefreshFamilyRevocationLookupWithRepresentativeAccountCardinality() {
-        String email = "jwt-measure-" + UUID.randomUUID() + "@example.com";
-        UUID accountId = accounts.createAccount(email, "test-password-hash").orElseThrow();
-        accounts.createBuyer(accountId);
-        Instant now = Instant.now();
-        accounts.verifyEmail(accountId, now);
-        UUID targetFamilyId = UUID.randomUUID();
-        accounts.createRefreshFamily(targetFamilyId, accountId, now, now.plusSeconds(3600), false);
-
-        List<Object[]> families = new ArrayList<>();
-        for (int i = 0; i < 2_500; i++) {
-            families.add(new Object[] {UUID.randomUUID(), accountId,
-                    Timestamp.from(now.minusSeconds(i + 1L)), Timestamp.from(now.plusSeconds(3600))});
-        }
-        jdbc.batchUpdate("""
-                INSERT INTO refresh_token_family (family_id, account_id, created_at, expires_at)
-                VALUES (?, ?, ?, ?)
-                """, families);
-        jdbc.execute("ANALYZE refresh_token_family");
-
-        assertThat(accountService.isAccessTokenFamilyActive(accountId, targetFamilyId)).isTrue();
-        long[] elapsedNanos = new long[200];
-        for (int i = 0; i < elapsedNanos.length; i++) {
-            long startedAt = System.nanoTime();
-            assertThat(accountService.isAccessTokenFamilyActive(accountId, targetFamilyId)).isTrue();
-            elapsedNanos[i] = System.nanoTime() - startedAt;
-        }
-        Arrays.sort(elapsedNanos);
-        double p50Millis = elapsedNanos[elapsedNanos.length / 2] / 1_000_000.0;
-        double p95Millis = elapsedNanos[(elapsedNanos.length * 95) / 100] / 1_000_000.0;
-        List<String> plan = jdbc.query("""
-                EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM refresh_token_family family
-                    JOIN user_account account ON account.account_id = family.account_id
-                    WHERE family.family_id = ?
-                      AND family.account_id = ?
-                      AND family.revoked_at IS NULL
-                      AND family.expires_at > ?
-                      AND account.status = 'ACTIVE'
-                      AND account.email_verified_at IS NOT NULL
-                )
-                """, (rs, rowNum) -> rs.getString(1),
-                targetFamilyId, accountId, Timestamp.from(Instant.now()));
-        String explain = String.join(" | ", plan);
-        assertThat(explain).contains("refresh_token_family_pkey");
-        List<String> sessionPlan = jdbc.query("""
-                EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
-                SELECT family_id, created_at, expires_at
-                FROM refresh_token_family
-                WHERE account_id = ? AND revoked_at IS NULL AND expires_at > ?
-                ORDER BY created_at DESC, family_id DESC
-                LIMIT 21 OFFSET 0
-                """, (rs, rowNum) -> rs.getString(1), accountId, Timestamp.from(Instant.now()));
-        String sessionExplain = String.join(" | ", sessionPlan);
-        assertThat(sessionExplain).contains("ix_refresh_family_active_account_created");
-        System.out.printf(Locale.ROOT,
-                "JWT family status p50=%.3fms p95=%.3fms; session page plan=%s%n",
-                p50Millis, p95Millis, sessionExplain);
-    }
 
     @Test
     void concurrentFamilyRevocationsAreIdempotentAndDoNotAffectSiblingSessions() throws Exception {

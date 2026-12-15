@@ -55,6 +55,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import com.atlas.payment.dto.response.WebhookRetryResponse;
+import com.atlas.payment.exception.PaymentException;
+import com.atlas.payment.model.WebhookRetryFailure;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.math.BigDecimal;
+import org.junit.jupiter.api.Nested;
+import org.springframework.dao.DataAccessResourceFailureException;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 
 class PayPalWebhookServiceTest {
     @Test
@@ -288,5 +298,124 @@ class PayPalWebhookServiceTest {
             Thread.currentThread().interrupt();
             throw new AssertionError(exception);
         }
+    }
+
+    @Nested
+    static class PayPalWebhookRetryPersistenceTest {
+
+        private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        private final PaymentService payments = mock(PaymentService.class);
+        private final PayPalWebhookRetryService retries = mock(PayPalWebhookRetryService.class);
+        private final PaymentWebhookEventResponse event = new PaymentWebhookEventResponse(
+                "event-retry", "PAYMENT.CAPTURE.COMPLETED", "capture-1", "COMPLETED",
+                "provider-order-1", null, null, "USD");
+
+        private PayPalWebhookService service() {
+            when(transactions.getTransaction(any(TransactionDefinition.class))).thenReturn(new SimpleTransactionStatus());
+            when(payments.verifyPayPalWebhook(any(), eq("body"))).thenReturn(event);
+            when(payments.withPayPalWebhookOwnerLock(eq(event), any())).thenAnswer(invocation ->
+                    invocation.<Supplier<PaymentWebhookResponse>>getArgument(1).get());
+            when(payments.processVerifiedPayPalWebhook(event))
+                    .thenReturn(new PaymentWebhookResponse(false, false, null, null, null, false, true));
+            return new PayPalWebhookService(transactions, payments, mock(OrderService.class),
+                    mock(CheckoutPaymentService.class), mock(OrderRefundService.class), retries);
+        }
+
+        @Test
+        void persistsRetryableVerifiedEventBeforeReturningSuccess() {
+            service().handle(signature(), "body");
+            verify(retries).enqueue(event);
+        }
+
+        @Test
+        void badSignatureIsNeverPersistedForRetry() {
+            PayPalWebhookService webhook = service();
+            when(payments.verifyPayPalWebhook(any(), eq("body")))
+                    .thenThrow(new PaymentException(PaymentException.Code.INVALID_REQUEST, "bad signature"));
+
+            assertThatThrownBy(() -> webhook.handle(signature(), "body"))
+                    .isInstanceOf(PaymentException.class);
+            verify(retries, never()).enqueue(any());
+        }
+
+        @Test
+        void persistenceFailurePropagatesSoWebhookIsNotAcknowledged() {
+            doThrow(new IllegalStateException("database unavailable"))
+                    .when(retries).enqueue(event);
+            assertThatThrownBy(() -> service().handle(signature(), "body"))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+
+        private static PaymentWebhookSignatureRequest signature() {
+            return new PaymentWebhookSignatureRequest("alg", "cert", "transmission", "signature", "time");
+        }
+
+
+    }
+
+    @Nested
+    static class PayPalWebhookRetryWorkerMetricsTest {
+
+        private static final String RUNS_METRIC = "atlas.paypal.webhook.retry.runs";
+        private static final String CLAIMED_METRIC = "atlas.paypal.webhook.retry.claimed";
+        private static final String REAPED_METRIC = "atlas.paypal.webhook.retry.reaped";
+        private static final String OUTCOMES_METRIC = "atlas.paypal.webhook.retry.outcomes";
+        private static final String DURATION_METRIC = "atlas.paypal.webhook.retry.duration";
+        private static final String ATTEMPT_DURATION_METRIC = "atlas.paypal.webhook.retry.attempt.duration";
+        private static final String OLDEST_PENDING_AGE_METRIC = "atlas.paypal.webhook.retry.oldest_pending_age";
+
+        private final PayPalWebhookRetryService retries = mock(PayPalWebhookRetryService.class);
+        private final PayPalWebhookService webhooks = mock(PayPalWebhookService.class);
+        private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        private final PayPalWebhookRetryWorker worker = new PayPalWebhookRetryWorker(retries, webhooks, meters, Duration.ofSeconds(15));
+
+
+
+
+
+
+
+        private double outcome(String outcome) {
+            return meters.counter(OUTCOMES_METRIC, "outcome", outcome).count();
+        }
+
+        private static WebhookRetryResponse.ClaimedWebhookRetry claim(PaymentWebhookEventResponse event, String leaseOwner) {
+            return new WebhookRetryResponse.ClaimedWebhookRetry(event, 1, leaseOwner);
+        }
+
+        private static PaymentWebhookEventResponse event(String id) {
+            return new PaymentWebhookEventResponse(id, "PAYMENT.CAPTURE.COMPLETED", "resource-id", "COMPLETED",
+                    "provider-order-id", null, BigDecimal.ONE, "USD");
+        }
+
+        private static PaymentWebhookResponse result(boolean duplicate, boolean accepted, boolean retryable) {
+            return new PaymentWebhookResponse(duplicate, accepted, null, null, null, false, retryable);
+        }
+
+
+        @Test
+        void defersRetryWhenClaimBudgetIsExhausted() {
+            PaymentWebhookEventResponse first = event("budget-first");
+            PaymentWebhookEventResponse second = event("budget-second");
+            PayPalWebhookRetryWorker budgeted = new PayPalWebhookRetryWorker(
+                    retries, webhooks, meters, Duration.ofSeconds(15), 2, 0.0);
+            when(retries.pollDue(2)).thenReturn(new WebhookRetryResponse.RetryPoll(
+                    List.of(claim(first, "lease-b1"), claim(second, "lease-b2")), 0));
+            when(webhooks.processVerified(first)).thenReturn(result(false, false, true));
+            when(webhooks.processVerified(second)).thenReturn(result(false, false, true));
+            when(retries.defer(any(), any(Integer.class), any(), any())).thenReturn(true);
+            when(retries.reschedule(first.eventId(), 1, "lease-b1",
+                    WebhookRetryFailure.CORRELATION_MISS,
+                    "Verified event is not correlated yet")).thenReturn(true);
+
+            budgeted.retryDueEvents();
+
+            verify(retries).reschedule(first.eventId(), 1, "lease-b1",
+                    WebhookRetryFailure.CORRELATION_MISS, "Verified event is not correlated yet");
+            verify(retries).defer(second.eventId(), 1, "lease-b2", "Retry budget exhausted");
+            assertThat(outcome("deferred")).isEqualTo(1);
+            assertThat(outcome("rescheduled")).isEqualTo(1);
+        }
+
     }
 }

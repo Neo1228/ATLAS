@@ -13,6 +13,12 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
+import com.atlas.application.service.ClaimCompensationOperatorService;
+import com.atlas.order.dto.response.CheckoutResponse;
+import com.atlas.order.service.ReservationEventService;
+import org.junit.jupiter.api.Nested;
+import org.springframework.web.server.ResponseStatusException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LocationReservationControllerTest {
 
@@ -63,5 +69,75 @@ class LocationReservationControllerTest {
         assertThat(response.getHeaders().getLocation()).hasToString(
                 "/api/internal/order-inventory/reservations/" + workflowId);
         assertThat(response.getBody()).isSameAs(pending);
+    }
+
+    @Nested
+    static class ClaimCompensationOperatorControllerTest {
+
+        @Test
+        void retryUsesAuthenticatedOperatorIdentity() {
+            ClaimCompensationOperatorService service = mock(ClaimCompensationOperatorService.class);
+            CheckoutResponse expected = mock(CheckoutResponse.class);
+            UUID checkoutId = UUID.randomUUID();
+            when(service.retry(checkoutId, "operator-7")).thenReturn(expected);
+            CheckoutResponse response = new ClaimCompensationOperatorController(service)
+                    .retry("operator-7", checkoutId);
+
+            assertThat(response).isSameAs(expected);
+        }
+
+        @Test
+        void retryRejectsMissingOperatorIdentity() {
+            ClaimCompensationOperatorController controller =
+                    new ClaimCompensationOperatorController(mock(ClaimCompensationOperatorService.class));
+
+            assertThatThrownBy(() -> controller.retry(null, UUID.randomUUID()))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .hasMessageContaining("operator identity");
+        }
+
+    }
+
+    @Nested
+    static class ReservationEventOperatorControllerTest {
+
+        @Test
+        void quarantineReturnsSkippedEvent() {
+            ReservationEventService events = mock(ReservationEventService.class);
+            ReservationWorkflowResponse.QuarantinedEvent expected = new ReservationWorkflowResponse.QuarantinedEvent(
+                    new ReservationWorkflowResponse.ReservationEvent(7, 1, UUID.randomUUID(), UUID.randomUUID(),
+                            1, "RESERVED", null, Instant.now()), "operator-7", "poison", Instant.now(), null);
+            when(events.quarantineNext("operator-7", "poison")).thenReturn(expected);
+
+            ReservationWorkflowResponse.QuarantinedEvent response =
+                    new ReservationEventOperatorController(events).quarantineNext("operator-7", "poison");
+
+            assertThat(response).isSameAs(expected);
+        }
+
+        @Test
+        void replayReturnsExistingReplayResult() {
+            ReservationEventService events = mock(ReservationEventService.class);
+            ReservationWorkflowResponse.QuarantinedEvent expected = new ReservationWorkflowResponse.QuarantinedEvent(
+                    new ReservationWorkflowResponse.ReservationEvent(8, 1, UUID.randomUUID(), UUID.randomUUID(),
+                            1, "RESERVED", null, Instant.now()), "operator-7", "poison", Instant.now(), Instant.now());
+            when(events.replayQuarantined(8, "operator-7")).thenReturn(expected);
+
+            ReservationWorkflowResponse.QuarantinedEvent response =
+                    new ReservationEventOperatorController(events).replay("operator-7", 8);
+
+            assertThat(response).isSameAs(expected);
+        }
+
+        @Test
+        void quarantineRejectsMissingReason() {
+            ReservationEventOperatorController controller =
+                    new ReservationEventOperatorController(mock(ReservationEventService.class));
+
+            assertThatThrownBy(() -> controller.quarantineNext("operator-7", " "))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .hasMessageContaining("operator and reason");
+        }
+
     }
 }
