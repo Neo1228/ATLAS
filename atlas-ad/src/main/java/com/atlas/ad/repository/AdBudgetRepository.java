@@ -34,9 +34,13 @@ public class AdBudgetRepository {
                 campaignId, Date.valueOf(date)).stream().findFirst();
     }
 
-    public void updateLimit(UUID campaignId, LocalDate date, long limitWon) {
-        jdbc.update("UPDATE ad_budget_bucket SET limit_won = ? WHERE campaign_id = ? AND budget_date = ?",
-                limitWon, campaignId, Date.valueOf(date));
+    /** 이미 지출·예약한 금액보다 낮은 한도로는 바꾸지 않는다. 동시 입찰 예약과 같은 행 잠금에서 직렬화된다. */
+    public boolean updateLimit(UUID campaignId, LocalDate date, long limitWon) {
+        return jdbc.update("""
+                UPDATE ad_budget_bucket SET limit_won = ?
+                WHERE campaign_id = ? AND budget_date = ?
+                  AND spent_micros + reserved_micros <= ? * 1000000
+                """, limitWon, campaignId, Date.valueOf(date), limitWon) == 1;
     }
 
     /** 예산 한도를 넘지 않을 때만 예약 금액을 늘린다. 영향 행 1개면 성공이다. */

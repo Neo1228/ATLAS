@@ -353,7 +353,7 @@ public class AdServingServiceImpl implements AdServingService {
 
     private void recordBid(long startedNanos, String outcome) {
         Counter.builder("atlas.ad.bid.outcome").tag("result", outcome).register(metrics).increment();
-        Timer.builder("atlas.ad.bid").tag("result", outcome).register(metrics)
+        Timer.builder("atlas.ad.bid").tag("result", outcome).publishPercentileHistogram().register(metrics)
                 .record(Duration.ofNanos(System.nanoTime() - startedNanos));
     }
 

@@ -36,6 +36,13 @@
    - 만료 회수는 `AdExpiryWorker`가 주기 실행하고, 설정은 `atlas.ad.*`(TTL 300초, 내부 deadline 25ms, 배치 200, 주기 30초)
    - table 6개는 application Flyway `V44`와 `config/module-table-ownership.txt`의 `app ad` 소유로 기록
 
+## 외부 사례 참고
+
+- [메신저·배달 도메인 광고 플랫폼의 플레이북(Meituan, 2022-03-03)](https://tech.meituan.com/2022/03/03/Exploration-and-Practice-of-Advertising-Engine.html): 예산 필터를 입찰 후보 평가 앞단에 두는 단계 분리와 공통 광고 객체 모델을 강조. 이 모듈은 캠페인 기간·사이트·크기·원장 상태를 후보 조회에서 먼저 걸러 입찰마다 불필요한 소재 탐색을 줄임
+- [배민 API Gateway의 업무 부하 분리와 load shedding(우아한형제들)](https://techblog.woowahan.com/2523/): 입찰 같은 실시간 경로는 업무 요청과 분리한 진입 보호가 필요. ATLAS는 기존 priority load shedding 아래에 입찰 경로를 두고, 내부 deadline(`atlas.ad.internal-deadline-millis`)을 넘으면 즉시 no-bid로 종료
+- [Prebid Server /openrtb2/auction 문서](http://docs.prebid.org/prebid-server/endpoints/openrtb2/pbs-endpoint-auction.html): OpenRTB 요청·응답의 `id`, `imp`, `seatbid`, `bid`, `impid` 계약을 참고. 외부 Prebid Server 도입은 이 모듈의 입찰 계약과 예산 원장이 안정된 뒤 Gecko·Go/Java 중 선택
+- [PubMatic bid throttling 사례](https://pubmatic.com/blog/bid-throttling-efficient-infrastructure/): 모든 요청에 입찰하지 않도록 bidder 쪽 처리 예산과 throttling 상태를 분리. 후속 후보: 입찰 RPM 상한과 pacing 상태
+
 ## 대안 비교
 
 | 대안 | 장점 | 채택하지 않은 이유 |

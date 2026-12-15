@@ -93,17 +93,14 @@ public class AdCampaignServiceImpl implements AdCampaignService {
         if (dailyBudgetWon <= 0) {
             throw new AdException(AdException.Code.INVALID_REQUEST, "dailyBudgetWon must be positive");
         }
-        AdCampaign campaign = requireOwned(sellerId, campaignId);
+        requireOwned(sellerId, campaignId);
         LocalDate date = today();
-        long committed = budgets.findBucket(campaignId, date)
-                .map(bucket -> bucket.spentMicros() + bucket.reservedMicros()).orElse(0L);
-        if (dailyBudgetWon * Money.MICROS_PER_WON < committed) {
+        budgets.ensureBucket(campaignId, date, dailyBudgetWon);
+        if (!budgets.updateLimit(campaignId, date, dailyBudgetWon)) {
             throw new AdException(AdException.Code.BUDGET_TOO_LOW,
                     "dailyBudgetWon is below spent and reserved amount");
         }
         campaigns.updateBudget(campaignId, dailyBudgetWon);
-        budgets.ensureBucket(campaignId, date, dailyBudgetWon);
-        budgets.updateLimit(campaignId, date, dailyBudgetWon);
         return campaignResponse(requireCampaign(campaignId));
     }
 
