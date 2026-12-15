@@ -13,6 +13,7 @@ import com.atlas.settlement.repository.SettlementProjectionRepository;
 import com.atlas.settlement.service.SettlementProjectionService;
 import com.atlas.settlement.service.impl.SettlementProjectionServiceImpl;
 import com.atlas.support.ReadModelTestDatabase;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -48,7 +49,7 @@ class SettlementProjectionKafkaIntegrationTest {
     static final String TOPIC = "atlas.settlement.ledger-entries.it";
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
     @Container
     static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.1");
 

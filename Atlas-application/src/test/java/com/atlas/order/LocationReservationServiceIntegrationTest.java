@@ -16,6 +16,7 @@ import com.atlas.order.service.LocationRestockService;
 import com.atlas.order.service.StockAdmissionControl;
 import com.atlas.order.service.impl.LocationReservationServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import java.io.IOException;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -71,7 +72,7 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     private static final MockWebServer INVENTORY_B = startServer();
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

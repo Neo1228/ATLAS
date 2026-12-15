@@ -2,6 +2,7 @@ package com.atlas.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.atlas.support.SharedPostgresContainer;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -18,7 +19,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class ReservationEventTriggerIntegrationTest {
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @Test
     void everyStateChangeProducesExactlyOneEventWithConsecutiveVersions() {

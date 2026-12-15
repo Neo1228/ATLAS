@@ -8,6 +8,7 @@ import com.atlas.application.provider.event.EventBrokerPublishers;
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.service.ReservationEventService;
 import com.atlas.order.service.impl.ReservationEventServiceImpl;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -55,7 +56,7 @@ class ReservationEventConsumerKafkaIntegrationTest {
     private static final Duration COMMIT_TIMEOUT = Duration.ofSeconds(2);
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @Container
     static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.1");

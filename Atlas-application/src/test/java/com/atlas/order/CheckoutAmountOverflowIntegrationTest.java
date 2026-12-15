@@ -8,6 +8,7 @@ import com.atlas.order.service.CartService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.order.service.CartCheckoutService;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,7 +34,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class CheckoutAmountOverflowIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

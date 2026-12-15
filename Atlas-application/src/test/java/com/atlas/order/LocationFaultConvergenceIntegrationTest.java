@@ -10,6 +10,7 @@ import com.atlas.order.model.LocationReservationWorkflowState;
 import com.atlas.order.service.LocationReservationService.ClaimOutcome;
 import com.atlas.order.service.impl.LocationReservationServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -80,7 +81,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
     private static final MockWebServer INVENTORY_B = startServer(MODEL_B);
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

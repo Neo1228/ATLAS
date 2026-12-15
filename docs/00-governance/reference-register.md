@@ -112,6 +112,9 @@
 | REF-148 | HikariCP, README / doc | https://github.com/brettwooldridge/HikariCP | 2026-12-15 | pool maximum 도달과 유휴 연결 부재 시 getConnection이 connectionTimeout까지 대기 | ✓ 공식 문서; ATLAS pool 값은 실험 조건 |
 | REF-149 | Prometheus, Alerting rules / doc | https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/ | 2026-12-15 | for는 조건 active 뒤 firing까지 대기, keep_firing_for는 flapping과 false resolution 방지 | ✓ 공식 문서; ATLAS 임계값 실증 대체 0 |
 | REF-150 | Micrometer, Gauges / doc | https://docs.micrometer.io/micrometer/reference/concepts/gauges.html | 2026-12-15 | gauge는 publish 시점 instantaneous value 전송, 이름·tag 조합당 meter 하나 | ✓ 공식 문서; ATLAS query 비용 측정 별도 |
+| REF-151 | PostgreSQL, CREATE DATABASE / doc | https://www.postgresql.org/docs/current/sql-createdatabase.html | 2026-12-15 | `TEMPLATE`로 database 복제, 복제 중 template DB 다른 세션 연결 불가 | ✓ 공식 문서; ATLAS template 복제 실험은 EXP-203 |
+| REF-152 | Spring Framework, Context Caching / doc | https://docs.spring.io/spring-framework/reference/testing/testcontext-framework/ctx-management/caching.html | 2026-12-15 | 컨텍스트 캐시 키에 dynamic property source 포함, fork 시 static cache 초기화 | ✓ 공식 문서; ATLAS context 재사용은 실험 결과 한정 |
+| REF-153 | Testcontainers, Manual container lifecycle control / doc | https://java.testcontainers.org/test_framework_integration/manual_lifecycle_control/ | 2026-12-15 | 여러 클래스 공유 singleton container는 extension 미지원, static 초기화 패턴 사용 | ✓ 공식 문서; ATLAS SharedPostgresContainer 구현 근거 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록
@@ -170,3 +173,4 @@
 - [ADR-0179](../02-decisions/adr/ADR-0179-eda-transition-preconditions-and-evidence.md): REF-141~146 EDA 전환 5W1H 외부 근거
 - [ADR-0180](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md): REF-147/148 transaction 경계와 Hikari pool 대기
 - [ADR-0181](../02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md): REF-149/150 alerting rule과 gauge 동작
+- [ADR-0182](../02-decisions/adr/ADR-0182-shared-test-postgres-container.md): REF-151~153 template database, test context cache, singleton container

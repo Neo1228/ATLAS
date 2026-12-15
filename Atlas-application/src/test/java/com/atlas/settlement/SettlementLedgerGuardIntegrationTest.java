@@ -8,6 +8,7 @@ import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.service.SettlementLedgerAuditService;
 import com.atlas.settlement.service.SettlementService;
+import com.atlas.support.SharedPostgresContainer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,7 +40,7 @@ class SettlementLedgerGuardIntegrationTest extends PayPalIntegrationTestSupport 
             Path.of("..", "scripts", "db", "rollback", "V7__undo_settlement_ledger_guards.sql").toAbsolutePath().normalize();
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

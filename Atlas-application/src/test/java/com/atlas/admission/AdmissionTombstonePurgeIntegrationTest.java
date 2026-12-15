@@ -11,6 +11,7 @@ import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
@@ -38,7 +39,7 @@ class AdmissionTombstonePurgeIntegrationTest extends PayPalIntegrationTestSuppor
     private static final Duration RETENTION = Duration.ofDays(30);
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

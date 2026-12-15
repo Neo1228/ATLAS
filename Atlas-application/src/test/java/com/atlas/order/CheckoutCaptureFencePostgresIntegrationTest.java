@@ -9,6 +9,7 @@ import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.provider.PaymentProvider;
 import com.atlas.payment.service.PaymentService;
+import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -32,7 +33,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 @SpringBootTest
 class CheckoutCaptureFencePostgresIntegrationTest extends PayPalIntegrationTestSupport {
-    @Container static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    @Container static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

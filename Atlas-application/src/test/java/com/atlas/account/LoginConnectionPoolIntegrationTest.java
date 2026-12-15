@@ -6,6 +6,7 @@ import com.atlas.account.dto.request.AccountRequest;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountService;
 import com.atlas.application.SingleConnectionPool;
+import com.atlas.support.SharedPostgresContainer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -35,7 +36,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class LoginConnectionPoolIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

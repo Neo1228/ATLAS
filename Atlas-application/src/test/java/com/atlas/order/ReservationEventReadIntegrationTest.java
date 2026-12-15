@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.persistence.projection.ReservationEvent;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -39,7 +40,7 @@ class ReservationEventReadIntegrationTest {
     private static final int EVENTS_PER_WRITER = 40;
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @Test
     void readSafeNeverSkipsACommittedEventAndNeverReturnsAnOpenTransactionsRows() throws Exception {

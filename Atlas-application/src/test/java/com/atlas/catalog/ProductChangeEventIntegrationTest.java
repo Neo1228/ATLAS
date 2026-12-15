@@ -10,6 +10,7 @@ import com.atlas.catalog.model.ProductStatus;
 import com.atlas.catalog.service.ProductChangeEventService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -31,7 +32,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class ProductChangeEventIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

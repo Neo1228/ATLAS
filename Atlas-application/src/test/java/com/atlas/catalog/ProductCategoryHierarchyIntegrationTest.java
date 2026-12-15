@@ -15,6 +15,7 @@ import com.atlas.catalog.service.ProductCategoryService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.model.ProductStatus;
 import com.atlas.catalog.service.SellerService;
+import com.atlas.support.SharedPostgresContainer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -42,7 +43,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class ProductCategoryHierarchyIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES =
-            new PostgreSQLContainer("postgres:18.6");
+            SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

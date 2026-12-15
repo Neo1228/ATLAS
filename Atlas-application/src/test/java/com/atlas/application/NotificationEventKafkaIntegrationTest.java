@@ -8,6 +8,7 @@ import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountEmailSender;
 import com.atlas.application.repository.DomainAuditEventRepository;
 import com.atlas.application.repository.EventInboxRepository;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -64,7 +65,7 @@ class NotificationEventKafkaIntegrationTest {
     private static final String PASSWORD = "long-enough-password-123";
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6").withLabel("atlasexp", "t1");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create().withLabel("atlasexp", "t1");
 
     @Container
     static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.1").withLabel("atlasexp", "t1");

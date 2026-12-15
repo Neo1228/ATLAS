@@ -3,6 +3,7 @@ package com.atlas.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.application.repository.DatabaseActivityRepository;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -27,7 +28,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class DatabaseSignalMetricsIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas").withUsername("atlas").withPassword("atlas");
 
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();

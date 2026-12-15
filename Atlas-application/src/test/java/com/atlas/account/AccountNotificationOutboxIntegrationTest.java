@@ -11,6 +11,7 @@ import com.atlas.account.service.AccountEmailSender;
 import com.atlas.account.service.AccountNotificationService;
 import com.atlas.account.service.AccountService;
 import com.atlas.application.service.AccountNotificationScheduler;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -58,7 +59,7 @@ class AccountNotificationOutboxIntegrationTest {
     private static final AtomicInteger ORIGIN_SEQUENCE = new AtomicInteger();
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withLabel("atlasexp", "t1");
 
     @DynamicPropertySource

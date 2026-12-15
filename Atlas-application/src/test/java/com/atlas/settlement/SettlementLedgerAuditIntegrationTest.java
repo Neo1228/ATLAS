@@ -8,6 +8,7 @@ import com.atlas.settlement.dto.response.LedgerAuditResponse;
 import com.atlas.settlement.service.SettlementLedgerAuditService;
 import com.atlas.settlement.service.SettlementPayoutService;
 import com.atlas.settlement.service.SettlementService;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -40,7 +41,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DirtiesContext
 class SettlementLedgerAuditIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

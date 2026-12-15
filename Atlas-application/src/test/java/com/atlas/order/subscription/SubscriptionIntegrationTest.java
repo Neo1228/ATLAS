@@ -9,6 +9,7 @@ import com.atlas.catalog.service.SellerService;
 import com.atlas.order.dto.request.SubscriptionRequest;
 import com.atlas.order.dto.response.SubscriptionResponse;
 import com.atlas.order.service.SubscriptionService;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class SubscriptionIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

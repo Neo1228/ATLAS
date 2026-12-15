@@ -3,6 +3,7 @@ package com.atlas.schema;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import com.atlas.support.SharedPostgresContainer;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,7 +28,7 @@ import org.yaml.snakeyaml.Yaml;
 @Testcontainers
 class FlywayConcurrentMigrationIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.createEmpty();
 
     @Test
     void applicationYamlConfigurationLetsAConcurrentIndexMigrationFinish() throws Exception {

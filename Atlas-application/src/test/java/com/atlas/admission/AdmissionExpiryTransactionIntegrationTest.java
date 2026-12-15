@@ -17,6 +17,7 @@ import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -48,7 +49,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class AdmissionExpiryTransactionIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

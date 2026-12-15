@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.admission.dto.response.AdmissionResponse;
 import com.atlas.admission.service.AdmissionService;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -23,7 +24,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class AdmissionFairnessMetricsIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

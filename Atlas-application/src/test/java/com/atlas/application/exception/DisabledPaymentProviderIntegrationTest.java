@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.service.PaymentService;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import java.math.BigDecimal;
@@ -24,7 +25,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class DisabledPaymentProviderIntegrationTest {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

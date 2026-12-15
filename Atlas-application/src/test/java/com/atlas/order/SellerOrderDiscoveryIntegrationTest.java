@@ -14,6 +14,7 @@ import com.atlas.catalog.service.SellerService;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.OrderService;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +41,7 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 class SellerOrderDiscoveryIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

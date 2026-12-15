@@ -35,6 +35,7 @@ import com.atlas.order.service.OrderShipmentService;
 import com.atlas.order.config.ReturnPolicy;
 import com.atlas.order.service.impl.OrderReturnServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Connection;
 import java.time.Clock;
@@ -83,7 +84,7 @@ class OrderReturnWindowIntegrationTest extends PayPalIntegrationTestSupport {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas")

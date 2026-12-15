@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.payment.dto.response.PayPalReportMatchResponse;
 import com.atlas.payment.service.PayPalReportMatchQueryService;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -21,7 +22,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class PayPalReportMatchQueryIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

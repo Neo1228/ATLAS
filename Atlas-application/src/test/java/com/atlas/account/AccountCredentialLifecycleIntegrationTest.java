@@ -13,6 +13,7 @@ import com.atlas.account.exception.AccountException.Code;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountEmailSender;
 import com.atlas.account.service.AccountService;
+import com.atlas.support.SharedPostgresContainer;
 import com.bastiaanjansen.otp.TOTPGenerator;
 import com.nimbusds.jwt.SignedJWT;
 import java.nio.charset.StandardCharsets;
@@ -77,7 +78,7 @@ class AccountCredentialLifecycleIntegrationTest {
     private static final AtomicInteger ORIGIN_SEQUENCE = new AtomicInteger();
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withLabel("atlasexp", "t1");
 
     @DynamicPropertySource

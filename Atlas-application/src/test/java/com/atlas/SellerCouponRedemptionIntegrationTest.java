@@ -24,6 +24,7 @@ import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.impl.CheckoutPaymentServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.payment.model.PaymentState;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -60,7 +61,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @AutoConfigureMockMvc(addFilters = false)
 class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

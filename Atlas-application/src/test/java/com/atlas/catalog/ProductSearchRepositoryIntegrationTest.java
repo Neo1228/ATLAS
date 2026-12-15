@@ -7,6 +7,7 @@ import com.atlas.catalog.persistence.projection.ProductSearchHit;
 import com.atlas.catalog.repository.PostgresProductSearchRepository;
 import com.atlas.catalog.repository.ProductSearchRepository;
 import com.atlas.support.ReadModelTestDatabase;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -23,7 +24,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class ProductSearchRepositoryIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private final DataSource dataSource = ReadModelTestDatabase.migrated(POSTGRES, "classpath:db/catalog-search");
     private final JdbcTemplate jdbc = new JdbcTemplate(dataSource);

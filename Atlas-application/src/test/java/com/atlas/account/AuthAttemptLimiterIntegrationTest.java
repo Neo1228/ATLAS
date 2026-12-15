@@ -12,6 +12,7 @@ import com.atlas.account.repository.AuthThrottleRepository;
 import com.atlas.account.service.AccountService;
 import com.atlas.account.service.AuthAttemptLimiter;
 import com.atlas.account.service.impl.AuthAttemptLimiterImpl;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -44,7 +45,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class AuthAttemptLimiterIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private static final String ORIGIN = "198.51.100.42";
     private static final String PASSWORD = "long-enough-password-123";

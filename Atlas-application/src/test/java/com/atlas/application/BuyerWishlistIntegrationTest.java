@@ -14,6 +14,7 @@ import com.atlas.catalog.repository.BuyerWishlistRepository;
 import com.atlas.catalog.service.BuyerWishlistService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.impl.BuyerWishlistServiceImpl;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -30,7 +31,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers(disabledWithoutDocker = true)
 class BuyerWishlistIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private JdbcTemplate jdbc;
     private BuyerWishlistRepository repository;

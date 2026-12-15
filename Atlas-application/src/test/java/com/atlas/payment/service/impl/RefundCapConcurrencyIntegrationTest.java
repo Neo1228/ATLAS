@@ -1,6 +1,7 @@
 package com.atlas.payment.service.impl;
 
 import com.atlas.payment.service.impl.PaymentServiceImpl.OwnerLocks;
+import com.atlas.support.SharedPostgresContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,7 +57,7 @@ class RefundCapConcurrencyIntegrationTest extends PayPalIntegrationTestSupport {
     private static final int RACERS = 64;
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

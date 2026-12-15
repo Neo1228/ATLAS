@@ -55,6 +55,7 @@ import com.atlas.settlement.model.RefundReservationState;
 import com.atlas.settlement.model.SellerPayoutProfile;
 import com.atlas.settlement.model.SellerPayoutProfileActionType;
 import com.atlas.settlement.model.SettlementPayoutState;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -85,7 +86,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class EnumCheckConstraintContractTest {
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private static JdbcTemplate jdbc;
 

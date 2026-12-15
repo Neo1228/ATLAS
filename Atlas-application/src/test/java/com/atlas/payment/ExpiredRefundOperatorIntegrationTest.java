@@ -27,6 +27,7 @@ import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentRefundState;
 import com.atlas.payment.service.PaymentService;
+import com.atlas.support.SharedPostgresContainer;
 import com.bastiaanjansen.otp.TOTPGenerator;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -83,7 +84,7 @@ class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport 
             "2026-11-29T00:00:00Z");
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

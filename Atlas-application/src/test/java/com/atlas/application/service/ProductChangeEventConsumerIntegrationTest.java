@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import com.atlas.catalog.repository.PostgresProductSearchRepository;
 import com.atlas.catalog.service.impl.ProductSearchServiceImpl;
 import com.atlas.support.ReadModelTestDatabase;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -32,7 +33,7 @@ class ProductChangeEventConsumerIntegrationTest {
     private static final String TOPIC = "atlas.catalog.product-changes";
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
     @Container
     static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.1");
 

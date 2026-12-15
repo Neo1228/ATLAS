@@ -9,6 +9,7 @@ import com.atlas.settlement.service.SettlementBalanceCheckpointService;
 import com.atlas.settlement.service.SettlementLedgerAuditService;
 import com.atlas.settlement.service.SettlementPayoutService;
 import com.atlas.settlement.service.SettlementService;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -56,7 +57,7 @@ class SettlementConcurrentLedgerInvariantIntegrationTest extends PayPalIntegrati
     private static final int FOLD_THREADS = 8;
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

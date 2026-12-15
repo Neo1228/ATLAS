@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.order.persistence.projection.ReservationEvent;
 import com.atlas.order.repository.ReservationEventRepository;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -24,7 +25,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class ReservationEventConsumerContractIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @Test
     void readsInCommitOrderRereadsTheSameBatchUntilAdvancedAndNeverMovesBackward() {
