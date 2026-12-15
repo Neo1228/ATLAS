@@ -34,6 +34,7 @@ CREATE INDEX ad_conversion_adjustment_bid_idx ON ad_conversion_adjustment (bid_i
 CREATE INDEX ad_conversion_adjustment_event_idx ON ad_conversion_adjustment (conversion_event_id);
 
 -- 원 전환은 입찰당 하나만 허용하고, 값·주문·시각을 UPDATE/DELETE로 바꾸지 못하게 DB에서 고정한다.
+-- migration-lint: allow create-index -- 기존 ad_event 표에 전환 불변 유일 인덱스를 새로 추가한다. 운영 배포에서는 CONCURRENTLY 선생성 가능.
 CREATE UNIQUE INDEX ad_event_one_conversion_per_bid_idx
     ON ad_event (bid_id)
     WHERE event_type = 'CONVERSION';

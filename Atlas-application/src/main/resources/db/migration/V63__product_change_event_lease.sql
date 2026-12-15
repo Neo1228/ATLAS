@@ -4,6 +4,7 @@ ALTER TABLE product_change_event
     ADD COLUMN lease_token uuid,
     ADD COLUMN lease_until timestamptz;
 
+-- migration-lint: allow create-index -- lease 추가와 함께 미발행 outbox 부분 인덱스를 보강한다. 운영 배포에서는 CONCURRENTLY 선생성 가능.
 CREATE INDEX product_change_event_unpublished_lease_idx
     ON product_change_event (event_id)
     WHERE published_at IS NULL;

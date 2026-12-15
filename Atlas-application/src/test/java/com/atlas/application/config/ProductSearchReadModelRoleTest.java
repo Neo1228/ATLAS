@@ -8,6 +8,7 @@ import com.atlas.application.service.ProductChangeEventConsumer;
 import com.atlas.catalog.service.ProductSearchService;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -17,6 +18,7 @@ class ProductSearchReadModelRoleTest {
 
     private final ApplicationContextRunner context = new ApplicationContextRunner()
             .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+            .withBean(Clock.class, Clock::systemUTC)
             .withBean(ProductSearchService.class, () -> mock(ProductSearchService.class))
             .withUserConfiguration(ProductChangeEventConsumer.class, ReadModelServiceTokenConfiguration.class)
             .withPropertyValues("atlas.catalog.search-read-model.service-token=" + TOKEN,
