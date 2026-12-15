@@ -73,7 +73,7 @@ class ProductSearchCacheTest {
         when(products.searchPublic("tx", null, null, NOW, 10)).thenAnswer(invocation -> {
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
             assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
-            assertEquals("com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts",
+            assertEquals(ProductServiceImpl.class.getName() + ".searchProducts",
                     TransactionSynchronizationManager.getCurrentTransactionName());
             return List.of();
         });

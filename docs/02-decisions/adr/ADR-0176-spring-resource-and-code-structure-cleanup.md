@@ -2,7 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-12-15
-- 관련: [#1297](https://github.com/Neo1228/ATLAS/issues/1297), [EXP-199](../../03-experiments/EXP-199-spring-resource-optimization.md)
+- 관련: [#1297](https://github.com/Neo1228/ATLAS/issues/1297), [EXP-199](../../03-experiments/EXP-199-spring-resource-optimization.md), 후속 [ADR-0180](ADR-0180-external-io-transaction-boundary.md)
 - 관련 결정: [D-269](../../00-governance/decision-log.md), [ADR-0069](ADR-0069-layered-naming-and-runtime-configuration.md), [ADR-0150](ADR-0150-service-decomposition-boundary.md)
 
 ## 문제
