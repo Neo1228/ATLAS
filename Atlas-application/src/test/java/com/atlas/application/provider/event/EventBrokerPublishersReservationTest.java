@@ -86,4 +86,12 @@ class EventBrokerPublishersReservationTest {
         }
         return events;
     }
+
+    @Test
+    void rejectsNonPositiveSendTimeout() {
+        assertThatThrownBy(() -> new EventBrokerPublishers.Reservation(kafka, "events", Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new EventBrokerPublishers.Reservation(kafka, "events", Duration.ofSeconds(-1)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

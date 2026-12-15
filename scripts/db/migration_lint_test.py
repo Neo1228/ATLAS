@@ -260,6 +260,12 @@ class RepoRules(unittest.TestCase):
         code, found = self.run_lint()
         self.assertEqual((code, found), (0, []))
 
+    def test_renaming_a_merged_migration_filename_is_still_immutable(self):
+        git(self.repo, "mv", f"{MIG}/V2__b.sql", f"{MIG}/V2__renamed.sql")
+        code, found = self.run_lint()
+        self.assertEqual(code, 1)
+        self.assertIn("immutable-migration", [r for r, _ in found])
+
     def test_modifying_or_deleting_a_merged_migration(self):
         self.write("V2__b.sql", "ALTER TABLE o ADD COLUMN changed int;")
         os.remove(os.path.join(self.repo, MIG, "V1__a.sql"))

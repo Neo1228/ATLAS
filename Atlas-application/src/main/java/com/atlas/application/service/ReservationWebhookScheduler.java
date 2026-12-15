@@ -1,7 +1,7 @@
 package com.atlas.application.service;
 
-import com.atlas.application.persistence.projection.ReservationWebhookDelivery;
-import com.atlas.application.repository.ReservationWebhookOutboxRepository;
+import com.atlas.order.dto.response.ReservationWebhookResponse;
+import com.atlas.order.service.ReservationWebhookOutboxService;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -25,7 +25,7 @@ public class ReservationWebhookScheduler {
     private static final Logger LOGGER = LoggerFactory.getLogger(ReservationWebhookScheduler.class);
     private static final int MAX_ATTEMPTS = 8;
     private static final Duration RETRY_WINDOW = Duration.ofSeconds(1);
-    private final ReservationWebhookOutboxRepository outbox;
+    private final ReservationWebhookOutboxService outbox;
     private final RestClient client;
     private final int claimSize;
     private final double retryBudgetRatio;
@@ -33,14 +33,16 @@ public class ReservationWebhookScheduler {
     private final Duration retryCap;
     private final Duration claimLease;
 
-    public ReservationWebhookScheduler(ReservationWebhookOutboxRepository outbox,
+    public ReservationWebhookScheduler(ReservationWebhookOutboxService outbox,
             @Value("${atlas.order-inventory-reservation.webhook.connect-timeout:PT1S}") Duration connectTimeout,
             @Value("${atlas.order-inventory-reservation.webhook.read-timeout:PT3S}") Duration readTimeout,
             @Value("${atlas.order-inventory-reservation.webhook.claim-size:200}") int claimSize,
             @Value("${atlas.order-inventory-reservation.webhook.retry-budget-ratio:0.1}") double retryBudgetRatio,
             @Value("${atlas.order-inventory-reservation.webhook.retry-base:PT1S}") Duration retryBase,
             @Value("${atlas.order-inventory-reservation.webhook.retry-cap:PT1M}") Duration retryCap) {
-        if (claimSize < 1 || retryBudgetRatio < 0 || retryBudgetRatio > 1
+        if (connectTimeout == null || connectTimeout.isZero() || connectTimeout.isNegative()
+                || readTimeout == null || readTimeout.isZero() || readTimeout.isNegative()
+                || claimSize < 1 || retryBudgetRatio < 0 || retryBudgetRatio > 1
                 || retryBase.isNegative() || retryBase.isZero() || retryCap.compareTo(retryBase) < 0) {
             throw new IllegalArgumentException("Invalid reservation webhook retry policy");
         }
@@ -63,10 +65,10 @@ public class ReservationWebhookScheduler {
     public void deliverDue() {
         Instant now = Instant.now();
         UUID leaseToken = UUID.randomUUID();
-        List<ReservationWebhookDelivery> deliveries = outbox.claim(claimSize, now, now.plus(claimLease), leaseToken);
+        List<ReservationWebhookResponse.Delivery> deliveries = outbox.claim(claimSize, now, now.plus(claimLease), leaseToken);
         int retryBudget = retryBudget(deliveries.size());
         int retries = 0;
-        for (ReservationWebhookDelivery delivery : deliveries) {
+        for (ReservationWebhookResponse.Delivery delivery : deliveries) {
             try {
                 client.post().uri(delivery.callbackUrl())
                         .header("Content-Type", "application/json")

@@ -2,7 +2,8 @@ package com.atlas.admission;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.application.repository.AdmissionFairnessMetricsRepository;
+import com.atlas.admission.dto.response.AdmissionResponse;
+import com.atlas.admission.service.AdmissionService;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -35,7 +36,7 @@ class AdmissionFairnessMetricsIntegrationTest {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactions;
-    @Autowired private AdmissionFairnessMetricsRepository repository;
+    @Autowired private AdmissionService admission;
 
     @Test
     void aggregatesWorstJainRepeatShareAndExpiredWaiterRatio() {
@@ -50,7 +51,7 @@ class AdmissionFairnessMetricsIntegrationTest {
             insertTicket(sellerId, skuId, "buyer-d", 5, "EXPIRED", false);
         });
 
-        var snapshot = repository.snapshot();
+        AdmissionResponse.FairnessSnapshot snapshot = admission.fairnessSnapshot();
 
         assertThat(snapshot.worstJainIndex()).isCloseTo(16.0 / 18.0, within(1e-9));
         assertThat(snapshot.maxRepeatShare()).isCloseTo(1.0 / 3.0, within(1e-9));

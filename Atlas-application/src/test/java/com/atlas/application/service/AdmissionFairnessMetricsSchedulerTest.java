@@ -4,8 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.atlas.application.persistence.projection.AdmissionFairnessSnapshot;
-import com.atlas.application.repository.AdmissionFairnessMetricsRepository;
+import com.atlas.admission.dto.response.AdmissionResponse;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -21,14 +20,14 @@ import org.junit.jupiter.api.Nested;
 import static org.mockito.Mockito.verify;
 
 class AdmissionFairnessMetricsSchedulerTest {
-    private final AdmissionFairnessMetricsRepository repository = mock(AdmissionFairnessMetricsRepository.class);
+    private final AdmissionService admission = mock(AdmissionService.class);
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final AdmissionFairnessMetricsScheduler worker =
-            new AdmissionFairnessMetricsScheduler(repository, meters);
+            new AdmissionFairnessMetricsScheduler(admission, meters);
 
     @Test
     void publishesWorstJainRepeatShareAndExpiredWaiterRatioWithoutIdentityTags() {
-        when(repository.snapshot()).thenReturn(new AdmissionFairnessSnapshot(0.82, 0.25, 0.05));
+        when(admission.fairnessSnapshot()).thenReturn(new AdmissionResponse.FairnessSnapshot(0.82, 0.25, 0.05));
 
         worker.refresh();
 
@@ -40,9 +39,9 @@ class AdmissionFairnessMetricsSchedulerTest {
 
     @Test
     void keepsTheLastSnapshotWhenTheScanFails() {
-        when(repository.snapshot()).thenReturn(new AdmissionFairnessSnapshot(0.82, 0.25, 0.05));
+        when(admission.fairnessSnapshot()).thenReturn(new AdmissionResponse.FairnessSnapshot(0.82, 0.25, 0.05));
         worker.refresh();
-        when(repository.snapshot()).thenThrow(new DataAccessResourceFailureException("database unavailable"));
+        when(admission.fairnessSnapshot()).thenThrow(new DataAccessResourceFailureException("database unavailable"));
 
         worker.refresh();
 

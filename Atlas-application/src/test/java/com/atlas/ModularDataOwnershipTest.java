@@ -43,9 +43,7 @@ class ModularDataOwnershipTest {
             "PostgresProductSearchRepository.java", "search", "SettlementProjectionRepository.java", "projection");
     /** application이 조립·유지보수 책임으로 직접 쓰는 domain table. 새 항목은 ADR-0141에 이유를 먼저 적는다. */
     private static final Map<String, String> APPLICATION_WRITE_EXCEPTIONS = Map.of(
-            "admission_ticket", "ADR-0088/ADR-0141 tombstone purge",
-            "payment_provider_reconciliation_checkpoint", "ADR-0141 reconciliation lease",
-            "order_inventory_webhook_outbox", "ADR-0141 webhook delivery dispatcher");
+            "admission_ticket", "ADR-0088/ADR-0141 tombstone purge");
 
     @Test
     void everyCreatedTableHasOneOwnerAndEachRuleMatchesATable() throws IOException {

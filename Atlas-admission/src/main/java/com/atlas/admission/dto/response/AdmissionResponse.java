@@ -47,4 +47,7 @@ public final class AdmissionResponse {
             long estimatedWaitSeconds,
             long retryAfterSeconds) {
     }
+
+    public record FairnessSnapshot(double worstJainIndex, double maxRepeatShare, double waiterExpiredRatio) {
+    }
 }

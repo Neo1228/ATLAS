@@ -281,6 +281,7 @@
 | D-269 | ✓ 확정 | 요청 경로 meter, hash, mapper 재할당 제거와 Hikari/JUnit/Hibernate 설정 정렬, shard 가중치 보완, 서비스 이름과 nested 구조 및 raw 실험 파일 정리 | [ADR-0176](../02-decisions/adr/ADR-0176-spring-resource-and-code-structure-cleanup.md), [EXP-199](../03-experiments/EXP-199-spring-resource-optimization.md), [#1297](https://github.com/Neo1228/ATLAS/issues/1297) |
 | D-270 | ✓ 확정 | Kafka publisher 공통 batch 경계 통합, inbox 경합과 정산 strict parse, audit cursor 단조, webhook outbox lease fencing, controller/DTO/중복 로직 병합 | [ADR-0177](../02-decisions/adr/ADR-0177-event-outbox-fencing-and-over-split-consolidation.md), [#1297](https://github.com/Neo1228/ATLAS/issues/1297) |
 | D-271 | ✓ 확정 | 모듈 디렉터리와 Gradle project 이름 `Atlas-*` 통일, 죽은 YAML과 중복 LLM/Ad 설정 제거, 실제 운영 제어 유지 | [ADR-0178](../02-decisions/adr/ADR-0178-module-casing-and-config-cleanup.md), [#1297](https://github.com/Neo1228/ATLAS/issues/1297) |
+| D-272 | ✓ 확정 | EDA 전환 근거 5W1H 재조사와 외부 수치 검증, 데이터 소유권 예외 3→1 축소, EDA 메시징 구현 0건 유지 | [ADR-0179](../02-decisions/adr/ADR-0179-eda-transition-preconditions-and-evidence.md), [EXP-200](../03-experiments/EXP-200-eda-boundary-ownership-and-fairness-metric.md), [#1299](https://github.com/Neo1228/ATLAS/issues/1299) |
 
 <!-- markdownlint-disable MD033 -->
 
@@ -473,6 +474,7 @@
 | [ADR-0176 — Spring 자원 효율과 프로덕션 코드 구조 정리](../02-decisions/adr/ADR-0176-spring-resource-and-code-structure-cleanup.md) | 요청 경로 meter, hash, mapper 재사용과 설정 정렬, shard 가중치와 nested 구조 정리 | D-269, [EXP-199](../03-experiments/EXP-199-spring-resource-optimization.md) |
 | [ADR-0177 — 이벤트 outbox fencing과 과분리 클래스 병합](../02-decisions/adr/ADR-0177-event-outbox-fencing-and-over-split-consolidation.md) | publisher 공통 batch, inbox와 webhook, audit fencing/검증, controller/DTO/중복 로직 병합 | D-270 |
 | [ADR-0178 — 모듈 디렉터리 대소문자 통일과 설정 정리](../02-decisions/adr/ADR-0178-module-casing-and-config-cleanup.md) | `Atlas-*` 모듈명 통일, 죽은 YAML·중복 설정 제거 | D-271 |
+| [ADR-0179 — EDA 전환 전제와 도입 근거 재조사](../02-decisions/adr/ADR-0179-eda-transition-preconditions-and-evidence.md) | EDA 5W1H, 외부 검증 수치, application write 예외 3→1 | D-272, [EXP-200](../03-experiments/EXP-200-eda-boundary-ownership-and-fairness-metric.md) |
 | [ADR-0044 — 실제 구매 여정 기반 부하 시나리오](../02-decisions/adr/ADR-0044-journey-based-load-scenarios.md) | 실제 구매 여정 기반 부하 시나리오: 장바구니 추가 세션의 6%, 체크아웃 시도 장바구니 추가의 25%, 쓰기 직후 read-after-write 검증 | D-225 |
 | [ADR-0070 — Backend CI 병렬 shard와 문서 검사 제외](../02-decisions/adr/ADR-0070-parallel-backend-ci.md) | Backend CI를 `changes`, `verify`, `app-tests`(4 shard), `backend` 판정 4단계로 분할, `docs/`와 Markdown 전용 PR은 Java 검사 생략 | D-226 |
 | [ADR-0072 — 인프라 목록, 문서 근거, 저장소 반입 기준](../02-decisions/adr/ADR-0072-infrastructure-inventory-and-assumptions.md) | 인프라 목록 조사 결과 기록과 저장소 반입 기준: 일회성 하네스는 로컬 보관, 재현 절차는 문서에 기록 | D-227 |

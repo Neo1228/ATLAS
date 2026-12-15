@@ -10,9 +10,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.atlas.application.persistence.projection.ReservationWebhookDelivery;
-import com.atlas.application.repository.ReservationWebhookOutboxRepository;
+import com.atlas.order.dto.response.ReservationWebhookResponse;
+import com.atlas.order.service.ReservationWebhookOutboxService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -32,9 +33,9 @@ class ReservationWebhookSchedulerTest {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(204));
             server.start();
-            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
+            ReservationWebhookOutboxService outbox = mock(ReservationWebhookOutboxService.class);
             UUID workflowId = UUID.randomUUID();
-            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, workflowId,
+            ReservationWebhookResponse.Delivery delivery = new ReservationWebhookResponse.Delivery(1L, workflowId,
                     server.url("/reservations").toString(), "RESERVED", null, 0);
             when(outbox.claim(anyInt(), any(), any(), any())).thenReturn(List.of(delivery));
             ReservationWebhookScheduler worker = worker(outbox);
@@ -55,7 +56,7 @@ class ReservationWebhookSchedulerTest {
 
     @Test
     void claimLeaseCoversSequentialReadTimeouts() {
-        ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
+        ReservationWebhookOutboxService outbox = mock(ReservationWebhookOutboxService.class);
         when(outbox.claim(anyInt(), any(), any(), any())).thenReturn(List.of());
         ReservationWebhookScheduler worker = worker(outbox);
 
@@ -73,8 +74,8 @@ class ReservationWebhookSchedulerTest {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(500));
             server.start();
-            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
-            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, UUID.randomUUID(),
+            ReservationWebhookOutboxService outbox = mock(ReservationWebhookOutboxService.class);
+            ReservationWebhookResponse.Delivery delivery = new ReservationWebhookResponse.Delivery(1L, UUID.randomUUID(),
                     server.url("/reservations").toString(), "RESERVED", null, 0);
             when(outbox.claim(anyInt(), any(), any(), any())).thenReturn(List.of(delivery));
             ReservationWebhookScheduler worker = worker(outbox);
@@ -93,8 +94,8 @@ class ReservationWebhookSchedulerTest {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(500));
             server.start();
-            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
-            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, UUID.randomUUID(),
+            ReservationWebhookOutboxService outbox = mock(ReservationWebhookOutboxService.class);
+            ReservationWebhookResponse.Delivery delivery = new ReservationWebhookResponse.Delivery(1L, UUID.randomUUID(),
                     server.url("/reservations").toString(), "RESERVED", null, 5);
             when(outbox.claim(anyInt(), any(), any(), any())).thenReturn(List.of(delivery));
             ReservationWebhookScheduler worker = worker(outbox);
@@ -113,8 +114,8 @@ class ReservationWebhookSchedulerTest {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setResponseCode(500));
             server.start();
-            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
-            ReservationWebhookDelivery delivery = new ReservationWebhookDelivery(1L, UUID.randomUUID(),
+            ReservationWebhookOutboxService outbox = mock(ReservationWebhookOutboxService.class);
+            ReservationWebhookResponse.Delivery delivery = new ReservationWebhookResponse.Delivery(1L, UUID.randomUUID(),
                     server.url("/reservations").toString(), "RESERVED", null, 7);
             when(outbox.claim(anyInt(), any(), any(), any())).thenReturn(List.of(delivery));
             ReservationWebhookScheduler worker = worker(outbox);
@@ -132,10 +133,10 @@ class ReservationWebhookSchedulerTest {
         try (MockWebServer server = new MockWebServer()) {
             for (int i = 0; i < 10; i++) server.enqueue(new MockResponse().setResponseCode(500));
             server.start();
-            ReservationWebhookOutboxRepository outbox = mock(ReservationWebhookOutboxRepository.class);
-            List<ReservationWebhookDelivery> deliveries = new ArrayList<>();
+            ReservationWebhookOutboxService outbox = mock(ReservationWebhookOutboxService.class);
+            List<ReservationWebhookResponse.Delivery> deliveries = new ArrayList<>();
             for (long i = 1; i <= 10; i++) {
-                deliveries.add(new ReservationWebhookDelivery(i, UUID.randomUUID(),
+                deliveries.add(new ReservationWebhookResponse.Delivery(i, UUID.randomUUID(),
                         server.url("/reservations").toString(), "RESERVED", null, 0));
             }
             when(outbox.claim(anyInt(), any(), any(), any())).thenReturn(deliveries);
@@ -149,8 +150,19 @@ class ReservationWebhookSchedulerTest {
         }
     }
 
-    private static ReservationWebhookScheduler worker(ReservationWebhookOutboxRepository outbox) {
+    private static ReservationWebhookScheduler worker(ReservationWebhookOutboxService outbox) {
         return new ReservationWebhookScheduler(outbox, Duration.ofSeconds(1), Duration.ofSeconds(1),
                 200, 0.1, Duration.ofSeconds(1), Duration.ofSeconds(60));
+    }
+
+    @Test
+    void rejectsNonPositiveTimeouts() {
+        ReservationWebhookOutboxService outbox = mock(ReservationWebhookOutboxService.class);
+        assertThatThrownBy(() -> new ReservationWebhookScheduler(outbox, Duration.ZERO, Duration.ofSeconds(1),
+                200, 0.1, Duration.ofSeconds(1), Duration.ofSeconds(60)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ReservationWebhookScheduler(outbox, Duration.ofSeconds(1), Duration.ZERO,
+                200, 0.1, Duration.ofSeconds(1), Duration.ofSeconds(60)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

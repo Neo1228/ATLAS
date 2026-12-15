@@ -1,6 +1,6 @@
-package com.atlas.application.repository;
+package com.atlas.admission.repository;
 
-import com.atlas.application.persistence.projection.AdmissionFairnessSnapshot;
+import com.atlas.admission.persistence.projection.AdmissionFairnessSnapshot;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
