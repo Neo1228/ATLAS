@@ -195,7 +195,7 @@ class CachingExchangeRateProviderTest {
         AtomicInteger calls = new AtomicInteger();
         Instant dbNow = Instant.parse("2026-11-20T00:00:30Z");
         ExchangeRateQuoteRepository quotes = mock(ExchangeRateQuoteRepository.class);
-        when(quotes.find()).thenReturn(Optional.of(new SharedExchangeRateQuote(QUOTE, dbNow.minusSeconds(30), null, dbNow)));
+        when(quotes.find()).thenReturn(Optional.of(new SharedExchangeRateQuote(QUOTE.wonPerUsd(), QUOTE.source(), QUOTE.asOfDate(), dbNow.minusSeconds(30), null, dbNow)));
         CachingExchangeRateProvider provider = new CachingExchangeRateProvider(
                 delegate(calls, () -> QUOTE), Clock.fixed(dbNow, ZoneOffset.UTC),
                 Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(15), quotes);
@@ -218,7 +218,7 @@ class CachingExchangeRateProviderTest {
                     return QUOTE;
                 }), clock, Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(15), quotes);
         provider.latestUsdKrwRate();
-        verify(quotes).saveSuccess(QUOTE);
+        verify(quotes).saveSuccess(QUOTE.wonPerUsd(), QUOTE.source(), QUOTE.asOfDate());
         healthy[0] = false;
         clock.advance(Duration.ofSeconds(90));
         provider.latestUsdKrwRate();

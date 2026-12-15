@@ -1,10 +1,11 @@
 package com.atlas.payment.repository;
 
-import com.atlas.payment.dto.response.FxResponse;
 import com.atlas.payment.persistence.projection.SharedExchangeRateQuote;
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -26,15 +27,15 @@ public class ExchangeRateQuoteRepository {
             if (!resultSet.next()) return Optional.empty();
             Timestamp retry = resultSet.getTimestamp("retry_not_before");
             return Optional.of(new SharedExchangeRateQuote(
-                    new FxResponse.ExchangeRateQuote(resultSet.getBigDecimal("won_per_usd"),
-                            resultSet.getString("source"), resultSet.getDate("as_of_date").toLocalDate()),
+                    resultSet.getBigDecimal("won_per_usd"), resultSet.getString("source"),
+                    resultSet.getDate("as_of_date").toLocalDate(),
                     resultSet.getTimestamp("fetched_at").toInstant(),
                     retry == null ? null : retry.toInstant(),
                     resultSet.getTimestamp("db_now").toInstant()));
         });
     }
 
-    public void saveSuccess(FxResponse.ExchangeRateQuote quote) {
+    public void saveSuccess(java.math.BigDecimal wonPerUsd, String source, java.time.LocalDate asOfDate) {
         jdbc.update("""
                 INSERT INTO payment_fx_quote(id, won_per_usd, source, as_of_date, fetched_at, retry_not_before, updated_at)
                 VALUES (1, ?, ?, ?, clock_timestamp(), NULL, clock_timestamp())
@@ -45,7 +46,12 @@ public class ExchangeRateQuoteRepository {
                     fetched_at = clock_timestamp(),
                     retry_not_before = NULL,
                     updated_at = clock_timestamp()
-                """, quote.wonPerUsd(), quote.source(), Date.valueOf(quote.asOfDate()));
+                """, wonPerUsd, source, Date.valueOf(asOfDate));
+    }
+
+    /** 테스트가 공유 캐시 상태를 비울 때만 쓴다. */
+    public void clear() {
+        jdbc.update("DELETE FROM payment_fx_quote WHERE id = 1");
     }
 
     /** cold cache 실패에는 row가 없을 수 있으므로 update 0행을 허용한다. */

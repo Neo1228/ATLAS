@@ -48,6 +48,7 @@ import com.atlas.payment.repository.PaymentProviderAdjustmentRepository;
 import com.atlas.payment.repository.PaymentRecoveryRepository;
 import com.atlas.payment.repository.PaymentRefundRepository;
 import com.atlas.payment.repository.PaymentWebhookEventRepository;
+import com.atlas.payment.provider.exchange.CachingExchangeRateProvider;
 import com.atlas.payment.service.impl.FxConversionService;
 import com.atlas.payment.service.PayPalWebhookOperatorService;
 import com.atlas.payment.service.PaymentService;
@@ -75,6 +76,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -145,6 +147,13 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     private PaymentProvider paymentProvider;
     @Autowired
     private FxConversionService fxConversionService;
+    @Autowired
+    private CachingExchangeRateProvider fxCache;
+
+    @BeforeEach
+    void clearSharedFxCache() {
+        fxCache.clear();
+    }
     @Autowired
     private PayPalWebhookOperatorService webhookOperator;
     @Value("${ATLAS_PUBLIC_BASE_URL:http://127.0.0.1:8080}")
