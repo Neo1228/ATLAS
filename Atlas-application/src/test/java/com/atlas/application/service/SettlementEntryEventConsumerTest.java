@@ -58,6 +58,8 @@ class SettlementEntryEventConsumerTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("amountWon");
         assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"txId\":77,", "")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("txId");
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"amountWon\":9700", "\"amountWon\":9700.5")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("amountWon");
     }
 
 }

@@ -7,7 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.atlas.application.repository.PayPalReconciliationCheckpointRepository;
+import com.atlas.payment.service.PayPalReconciliationCheckpointService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.payment.provider.PayPalReconciliationProvider;
 import com.atlas.payment.provider.paypal.PayPalTransactionPage;
@@ -30,8 +30,8 @@ class PayPalReconciliationSchedulerTest {
     private static final Instant NOW = Instant.parse("2026-11-30T12:00:00Z");
     private static final Instant WINDOW_END = Instant.parse("2026-11-30T00:00:00Z");
 
-    private final PayPalReconciliationCheckpointRepository checkpoints =
-            mock(PayPalReconciliationCheckpointRepository.class);
+    private final PayPalReconciliationCheckpointService checkpoints =
+            mock(PayPalReconciliationCheckpointService.class);
     private final PayPalReconciliationProvider paypal = mock(PayPalReconciliationProvider.class);
     private final PayPalPullReconciliationService pullPayments = mock(PayPalPullReconciliationService.class);
     private final OrderRefundService orderRefunds = mock(OrderRefundService.class);
@@ -87,8 +87,8 @@ class PayPalReconciliationSchedulerTest {
     static class PayPalReconciliationSchedulerEnabledTest {
 
         private final ApplicationContextRunner runner = new ApplicationContextRunner()
-                .withBean(PayPalReconciliationCheckpointRepository.class,
-                        () -> mock(PayPalReconciliationCheckpointRepository.class))
+                .withBean(PayPalReconciliationCheckpointService.class,
+                        () -> mock(PayPalReconciliationCheckpointService.class))
                 .withBean(PayPalTransactionReconciliationService.class,
                         () -> mock(PayPalTransactionReconciliationService.class))
                 .withBean(PayPalReconciliationProvider.class, () -> mock(PayPalReconciliationProvider.class))

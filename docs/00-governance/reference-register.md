@@ -102,6 +102,12 @@
 | REF-138 | PostgreSQL wiki, Number Of Database Connections / doc | https://wiki.postgresql.org/wiki/Number_Of_Database_Connections | 2026-12-05 | 연결 수보다 동시 작업·pool 크기 조정 | ✓ 원칙; ATLAS max_connections 실측은 환경별 |
 | REF-139 | Netflix, Service-Level Prioritized Load Shedding / engineering | https://netflixtechblog.com/enhancing-netflix-reliability-with-service-level-prioritized-load-shedding-e735e6ce8f7d | 2026-12-05 | 사용자 요청·백그라운드 우선순위별 shed | ✓ 적용(ADR-0157); priority별 shed |
 | REF-140 | Shopify, BFCM readiness / engineering | https://shopify.engineering/bfcm-readiness-2025 | 2026-12-05 | 피크 전 load test, game day, 병목 제거 | ✓ 사례; ATLAS 단일 회차 반복 부족 |
+| REF-141 | Microsoft Azure Architecture Center, Event-Driven Architecture Style / doc | https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/event-driven | 2026-12-15 | 단순 request-response와 강한 일관성 요구에서 EDA 부적합, 소비자 분리와 observability, testing 비용 | ✓ 공식 아키텍처 지침; ATLAS 처리량 수치 대체 0 |
+| REF-142 | AWS Prescriptive Guidance, Transactional outbox pattern / doc | https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html | 2026-12-15 | dual write 불일치, 중복 메시지 idempotency, rollback 시 이벤트 미발행, 서비스 간 saga | ✓ 패턴 설명; AWS 서비스 예시와 ATLAS 구현 별개 |
+| REF-143 | Zapier, Lessons from using the outbox pattern at scale / blog | https://zapier.com/blog/lessons-from-using-outbox-pattern-at-scale | 2026-12-15 | Kafka 장애 중 이벤트 수용, SQLite 50 shard, 피크 약 15,000 events/s, StatefulSet, EBS, VACUUM 비용, S3/SQS fallback | ✓ 엔지니어링 사례; Zapier 환경 수치의 ATLAS 이식 0 |
+| REF-144 | DoorDash, How DoorDash transitioned from a code monolith to microservices / blog | https://doordash.engineering/2020/12/02/how-doordash-transitioned-from-a-monolith-to-microservices | 2026-12-15 | 2018년 신뢰성 문제, 2019년 성장 뒤 모놀리스 결합, 테스트 대기, 배포 취약성, 2019년 말 기능 동결, 도메인 격리 | 검토 한계: 배달 도메인 정성 사례, ATLAS 처리량 수치 0 |
+| REF-145 | Modern Treasury, Behind the Scenes: How We Built Ledgers for High Throughput / blog | https://www.moderntreasury.com/journal/behind-the-scenes-how-we-built-ledgers-for-high-throughput | 2026-12-15 | 1,200 transactions(4,800 entries)/s 쓰기, 3,600 reads/s, p90 쓰기 297ms와 읽기 89ms, 동기 응답 요구 | 검토 한계: 벤더 부하 시험, ATLAS 단일 PostgreSQL·workload와 차이 |
+| REF-146 | RudderStack, Lessons from scaling PostgreSQL queues to 100k events per second / blog | https://www.rudderstack.com/blog/scaling-postgres-queue | 2026-12-15 | dataset 상한 100,000행, 100,000 jobs×10 retries×2=2,000,000행 bloat, 물리 쓰기 약 3배 증폭, PostgreSQL 큐 유지 | 검토 한계: RudderStack 환경 수치, ATLAS 재현 0 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록
@@ -156,3 +162,5 @@
 - `계산`: 공개 문서와 ATLAS 결정의 대응 관계 정리
 - `설계상 제외`: 외부 권고의 프로젝트 결정 / 측정 결과 대체(보증 0)
 - `운영 게이트`: ATLAS retry budget 수치 / 구현 검증(구현과 부하 시험이 수용 기준)
+
+- [ADR-0179](../02-decisions/adr/ADR-0179-eda-transition-preconditions-and-evidence.md): REF-141~146 EDA 전환 5W1H 외부 근거

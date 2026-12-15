@@ -58,6 +58,9 @@ public class NotificationEventConsumer {
     public NotificationEventConsumer(AccountNotificationService notifications, EventInboxRepository inbox,
             MeterRegistry meters,
             @Value("${atlas.notification.consumer.inbox-lease:PT30S}") Duration inboxLease) {
+        if (inboxLease == null || inboxLease.isZero() || inboxLease.isNegative()) {
+            throw new IllegalArgumentException("Invalid notification inbox lease");
+        }
         this.notifications = notifications;
         this.inbox = inbox;
         this.meters = meters;

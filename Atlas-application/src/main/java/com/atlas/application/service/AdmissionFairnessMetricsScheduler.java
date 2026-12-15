@@ -1,7 +1,7 @@
 package com.atlas.application.service;
 
-import com.atlas.application.persistence.projection.AdmissionFairnessSnapshot;
-import com.atlas.application.repository.AdmissionFairnessMetricsRepository;
+import com.atlas.admission.dto.response.AdmissionResponse;
+import com.atlas.admission.service.AdmissionService;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Objects;
@@ -17,12 +17,12 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "atlas.admission.fairness-metrics.enabled", havingValue = "true")
 public class AdmissionFairnessMetricsScheduler {
     private static final Logger LOGGER = LoggerFactory.getLogger(AdmissionFairnessMetricsScheduler.class);
-    private final AdmissionFairnessMetricsRepository repository;
-    private final AtomicReference<AdmissionFairnessSnapshot> latest =
-            new AtomicReference<>(new AdmissionFairnessSnapshot(1.0, 0.0, 0.0));
+    private final AdmissionService admission;
+    private final AtomicReference<AdmissionResponse.FairnessSnapshot> latest =
+            new AtomicReference<>(new AdmissionResponse.FairnessSnapshot(1.0, 0.0, 0.0));
 
-    public AdmissionFairnessMetricsScheduler(AdmissionFairnessMetricsRepository repository, MeterRegistry meters) {
-        this.repository = Objects.requireNonNull(repository);
+    public AdmissionFairnessMetricsScheduler(AdmissionService admission, MeterRegistry meters) {
+        this.admission = Objects.requireNonNull(admission);
         Gauge.builder("atlas.admission.fairness.jain", latest, ref -> ref.get().worstJainIndex())
                 .description("Worst per-SKU Jain index over the last 10 minutes; 1 is equal")
                 .register(meters);
@@ -39,7 +39,7 @@ public class AdmissionFairnessMetricsScheduler {
             fixedDelayString = "${atlas.admission.fairness-metrics.poll-interval:PT1M}")
     public void refresh() {
         try {
-            latest.set(repository.snapshot());
+            latest.set(admission.fairnessSnapshot());
         } catch (RuntimeException failure) {
             LOGGER.warn("Admission fairness metrics refresh failed; failureType={}",
                     failure.getClass().getSimpleName());

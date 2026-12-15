@@ -50,6 +50,9 @@ public final class EventBrokerPublishers {
         private final Duration awaitTimeout;
 
         BatchSender(Duration sendTimeout) {
+            if (sendTimeout == null || sendTimeout.isZero() || sendTimeout.isNegative()) {
+                throw new IllegalArgumentException("Invalid event relay send timeout");
+            }
             this.awaitTimeout = sendTimeout.plusSeconds(1);
         }
 

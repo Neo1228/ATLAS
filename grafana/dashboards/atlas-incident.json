@@ -945,6 +945,78 @@
           "legendFormat": "cores"
         }
       ]
+    },
+    {
+      "id": 12,
+      "title": "Admission fairness gauges",
+      "description": "What are the recent buyer-turn fairness gauges for hot SKU admission? atlas_admission_fairness_jain, repeat_share, waiter_expired_ratio. Seller/SKU/buyer tags are intentionally absent.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "atlas-prometheus"
+      },
+      "interval": "5s",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisLabel": ""
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          },
+          "expr": "atlas_admission_fairness_jain",
+          "legendFormat": "jain"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          },
+          "expr": "atlas_admission_fairness_repeat_share",
+          "legendFormat": "repeat_share"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "atlas-prometheus"
+          },
+          "expr": "atlas_admission_fairness_waiter_expired_ratio",
+          "legendFormat": "waiter_expired_ratio"
+        }
+      ]
     }
   ]
 }

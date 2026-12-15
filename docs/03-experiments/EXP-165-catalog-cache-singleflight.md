@@ -158,6 +158,8 @@ TTL 30초 arm의 누적 metric:
 
 경로: `load-tests/evidence/exp165/artifacts/`
 
+- 원자료 `cache-off.log`, `cache-on.log`, `cache-on-ttl2s.log`는 실험 산출물 기준으로 저장소에서 제거, sha256은 이력 보존용
+
 ## 재현
 
 ```sh

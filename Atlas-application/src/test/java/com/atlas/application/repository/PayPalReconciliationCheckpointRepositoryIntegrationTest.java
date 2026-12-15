@@ -1,5 +1,7 @@
 package com.atlas.application.repository;
 
+import com.atlas.payment.repository.PayPalReconciliationCheckpointRepository;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;

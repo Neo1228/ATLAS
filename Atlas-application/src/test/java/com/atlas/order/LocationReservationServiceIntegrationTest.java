@@ -4,8 +4,8 @@ import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.dto.request.LocationReservationRequest.LocationAllocation;
 import com.atlas.order.dto.request.LocationReservationRequest;
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
-import com.atlas.application.repository.ReservationWebhookOutboxRepository;
-import com.atlas.application.persistence.projection.ReservationWebhookDelivery;
+import com.atlas.order.dto.response.ReservationWebhookResponse;
+import com.atlas.order.service.ReservationWebhookOutboxService;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.LocationReservationState;
 import com.atlas.order.model.LocationReservationWorkflowState;
@@ -108,7 +108,7 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
-    private ReservationWebhookOutboxRepository webhookOutbox;
+    private ReservationWebhookOutboxService webhookOutbox;
     @Autowired
     private LocationRestockService restocks;
     @Autowired
@@ -561,10 +561,10 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
                 WHERE outbox_id = ?
                 """, Timestamp.from(clock.instant().minusSeconds(1)), outboxId);
 
-        List<ReservationWebhookDelivery> claimed = webhookOutbox.claim(10, clock.instant(),
+        List<ReservationWebhookResponse.Delivery> claimed = webhookOutbox.claim(10, clock.instant(),
                 clock.instant().plusSeconds(30), UUID.randomUUID());
 
-        assertThat(claimed).extracting(ReservationWebhookDelivery::outboxId).contains(outboxId);
+        assertThat(claimed).extracting(ReservationWebhookResponse.Delivery::outboxId).contains(outboxId);
     }
 
     @Test

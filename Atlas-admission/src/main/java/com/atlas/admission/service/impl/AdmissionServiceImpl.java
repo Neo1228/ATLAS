@@ -15,6 +15,8 @@ import com.atlas.admission.persistence.entity.QueueTicket;
 import com.atlas.admission.repository.TicketRepository;
 import com.atlas.admission.repository.QueueRepository;
 import com.atlas.admission.repository.AdmissionPolicyRepository;
+import com.atlas.admission.repository.AdmissionFairnessMetricsRepository;
+import com.atlas.admission.persistence.projection.AdmissionFairnessSnapshot;
 import com.atlas.admission.persistence.entity.AdmissionPolicy;
 import com.atlas.admission.exception.CampaignException;
 import com.atlas.admission.service.CampaignService;
@@ -48,6 +50,7 @@ public class AdmissionServiceImpl implements AdmissionService {
     private final QueueRepository queueRepository;
     private final CampaignService campaigns;
     private final AdmissionPolicyRepository policies;
+    private final AdmissionFairnessMetricsRepository fairnessMetrics;
     private final SellerSkuService sellerSkus;
     private final Clock clock;
     private final PlatformTransactionManager transactionManager;
@@ -56,7 +59,8 @@ public class AdmissionServiceImpl implements AdmissionService {
     private DueTicketCursor expiryCursor;
 
     public AdmissionServiceImpl(TicketRepository tickets, QueueRepository queueRepository,
-            CampaignService campaigns, AdmissionPolicyRepository policies, SellerSkuService sellerSkus,
+            CampaignService campaigns, AdmissionPolicyRepository policies,
+            AdmissionFairnessMetricsRepository fairnessMetrics, SellerSkuService sellerSkus,
             Clock clock, PlatformTransactionManager transactionManager, AdmissionLimits limits,
             @Value("${atlas.admission.expiry-sweep-batch-size:100}") int expiryBatchSize,
             @Value("${atlas.admission.expiry-sweep-time-budget:PT2S}") Duration expiryTimeBudget) {
@@ -64,11 +68,20 @@ public class AdmissionServiceImpl implements AdmissionService {
         this.queueRepository = Objects.requireNonNull(queueRepository);
         this.campaigns = Objects.requireNonNull(campaigns);
         this.policies = Objects.requireNonNull(policies);
+        this.fairnessMetrics = Objects.requireNonNull(fairnessMetrics);
         this.sellerSkus = Objects.requireNonNull(sellerSkus);
         this.clock = Objects.requireNonNull(clock);
         this.transactionManager = Objects.requireNonNull(transactionManager);
         this.limits = Objects.requireNonNull(limits);
         this.expirySweepPolicy = new AdmissionExpirySweepPolicy(expiryBatchSize, expiryTimeBudget);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AdmissionResponse.FairnessSnapshot fairnessSnapshot() {
+        AdmissionFairnessSnapshot snapshot = fairnessMetrics.snapshot();
+        return new AdmissionResponse.FairnessSnapshot(snapshot.worstJainIndex(), snapshot.maxRepeatShare(),
+                snapshot.waiterExpiredRatio());
     }
 
     @Override

@@ -110,6 +110,8 @@
 | `cache-miss-range.json` | `7fbea5acaee0bff716ce4bf878b09767dee00f2aacaf703e3da8adb0aa5b1d83` |
 | `seed.txt` | `52e3d465874bfc0ff394ac996987953599d9f87b291d1434f7f7d39aaaf7c0e1` |
 
+- 원자료 `cache-on.log`, `cache-off.log`는 실험 산출물 기준으로 저장소에서 제거, sha256은 이력 보존용
+
 ## 재현
 
 ```sh

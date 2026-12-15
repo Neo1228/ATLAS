@@ -41,4 +41,7 @@ public interface AdmissionService {
     AdmissionResponse.QueueTicket startCheckout(UUID campaignId, UUID ticketId);
     AdmissionResponse.QueueTicket releaseCheckoutSlot(UUID campaignId, UUID ticketId, CheckoutSlotReleaseReason reason);
 
+
+    /** 최근 10분 buyer-turn 공정성 요약을 반환한다. */
+    AdmissionResponse.FairnessSnapshot fairnessSnapshot();
 }

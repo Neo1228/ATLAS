@@ -31,6 +31,7 @@ import com.atlas.admission.persistence.projection.DueTicketCandidate.DueTicketCu
 import com.atlas.admission.model.CheckoutSlotReleaseReason;
 import com.atlas.admission.model.TicketStatus;
 import com.atlas.admission.repository.AdmissionPolicyRepository;
+import com.atlas.admission.repository.AdmissionFairnessMetricsRepository;
 import com.atlas.admission.repository.QueueRepository;
 import com.atlas.admission.repository.TicketRepository;
 import com.atlas.admission.exception.CampaignException;
@@ -67,8 +68,9 @@ class AdmissionServiceTest {
     private final CampaignService campaigns = mock(CampaignService.class);
     private final SellerSkuService sellerSkus = mock(SellerSkuService.class);
     private final AdmissionPolicyRepository policies = mock(AdmissionPolicyRepository.class);
+    private final AdmissionFairnessMetricsRepository fairnessMetrics = mock(AdmissionFairnessMetricsRepository.class);
     private final AdmissionServiceImpl admission = new AdmissionServiceImpl(
-            tickets, queueRepository, campaigns, policies, sellerSkus, Clock.systemUTC(),
+            tickets, queueRepository, campaigns, policies, fairnessMetrics, sellerSkus, Clock.systemUTC(),
             mock(PlatformTransactionManager.class), LIMITS, 100, Duration.ofSeconds(2));
     private final UUID sellerId = UUID.randomUUID();
     private final String skuId = "sku-1";
@@ -449,7 +451,7 @@ class AdmissionServiceTest {
      */
     @Test
     void joinRefusesABuyerAtTheLiveTicketLimitAcceptsOneBelowItAndZeroTurnsTheLimitOff() {
-        AdmissionServiceImpl unlimited = new AdmissionServiceImpl(tickets, queueRepository, campaigns, policies,
+        AdmissionServiceImpl unlimited = new AdmissionServiceImpl(tickets, queueRepository, campaigns, policies, fairnessMetrics,
                 sellerSkus, Clock.systemUTC(), mock(PlatformTransactionManager.class),
                 new AdmissionLimits(20, 100, Duration.ofMinutes(7), Duration.ofHours(2), 0), 100, Duration.ofSeconds(2));
 
@@ -476,7 +478,7 @@ class AdmissionServiceTest {
     /** 만료 sweep은 쌍마다 만료한 ticket 수를 합산하고, 다른 인스턴스가 잠근 쌍(BUSY)은 세지 않으며, 쌍 수를 batch로 제한한다. */
     @Test
     void expirySweepSumsExpiredTicketsPerPairSkipsBusyPairsAndCapsThePairsPerRun() {
-        AdmissionServiceImpl capped = new AdmissionServiceImpl(tickets, queueRepository, campaigns, policies, sellerSkus,
+        AdmissionServiceImpl capped = new AdmissionServiceImpl(tickets, queueRepository, campaigns, policies, fairnessMetrics, sellerSkus,
                 Clock.systemUTC(), mock(PlatformTransactionManager.class), LIMITS, 2, Duration.ofSeconds(2));
         Instant due = Instant.now().minusSeconds(1);
         String[] skus = {"s1", "s2", "s3", "s4"};

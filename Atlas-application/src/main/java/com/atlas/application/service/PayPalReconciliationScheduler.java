@@ -1,6 +1,6 @@
 package com.atlas.application.service;
 
-import com.atlas.application.repository.PayPalReconciliationCheckpointRepository;
+import com.atlas.payment.service.PayPalReconciliationCheckpointService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.payment.provider.PayPalReconciliationProvider;
 import com.atlas.payment.provider.PayPalReconciliationProvider.PayPalDisputePage;
@@ -50,7 +50,7 @@ public class PayPalReconciliationScheduler {
     /** 한 번의 실행에서 따라잡는 최대 일수. 오래 멈춘 뒤 폭주하지 않게 제한한다. */
     private static final int MAX_TRANSACTION_WINDOWS = 31;
 
-    private final PayPalReconciliationCheckpointRepository checkpoints;
+    private final PayPalReconciliationCheckpointService checkpoints;
     private final PayPalTransactionReconciliationService transactions;
     private final PayPalReconciliationProvider paypal;
     private final PayPalPullReconciliationService pullPayments;
@@ -59,7 +59,7 @@ public class PayPalReconciliationScheduler {
     private final Clock clock;
 
     @Autowired
-    public PayPalReconciliationScheduler(PayPalReconciliationCheckpointRepository checkpoints,
+    public PayPalReconciliationScheduler(PayPalReconciliationCheckpointService checkpoints,
             PayPalTransactionReconciliationService transactions, PayPalReconciliationProvider paypal,
             PayPalPullReconciliationService pullPayments, OrderRefundService orderRefunds,
             PlatformTransactionManager transactionManager, Clock clock) {

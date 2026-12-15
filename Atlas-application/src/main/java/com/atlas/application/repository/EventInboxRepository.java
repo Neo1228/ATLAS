@@ -24,6 +24,10 @@ public class EventInboxRepository {
     }
 
     public EventInboxClaim claim(String consumer, String eventId, UUID claimedBy, Duration lease) {
+        if (consumer == null || consumer.isBlank() || eventId == null || eventId.isBlank()
+                || claimedBy == null || lease == null || lease.isZero() || lease.isNegative()) {
+            throw new IllegalArgumentException("Invalid inbox claim arguments");
+        }
         // INSERT ON CONFLICT DO UPDATE가 0행이고 곧바로 SELECT가 빈 결과인 경합(다른 소비자의 release DELETE)은
         // 완료로 오인하지 않는다. 짧게 재시도하고, 끝내 상태가 없으면 재시도 가능한 IN_FLIGHT로 돌려준다.
         for (int attempt = 0; attempt < 3; attempt++) {
