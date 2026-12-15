@@ -22,7 +22,7 @@
 |---|---|---|
 | 전표 추가만 허용 | `settlement_journal`·`settlement_entry`에 append-only 트리거, 차변·대변 합계 deferred 제약, 소유자 XOR 제약 | [ADR-0011](../02-decisions/adr/ADR-0011-gross-capture-settlement-ledger.md), [ADR-0100](../02-decisions/adr/ADR-0100-settlement-ledger-guards.md) |
 | 장부와 업무 의미 일치 | 읽기 전용 `ledger-audit.sql`의 18개 점검(분개 불일치, capture/refund split, refund reservation, checkout allocation, payout 분개, checkpoint drift 등) | `atlas-settlement/src/main/resources/ledger-audit/ledger-audit.sql`, `SettlementLedgerAuditService` |
-| 판매자 잔액의 깊이 제한 | `settlement_seller_balance_checkpoint`와 cursor로 마감 행 뒤의 꼬리만 합산. 시도 사이 마감이 움직이면 다시 읽는다 | [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-reads.md), `SettlementPayoutRepository.negativePayableExposure` |
+| 판매자 잔액의 깊이 제한 | `settlement_seller_balance_checkpoint`와 cursor로 마감 행 뒤의 꼬리만 합산. 시도 사이 마감이 움직이면 다시 읽는다 | [ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md), `SettlementPayoutRepository.negativePayableExposure` |
 | 외부 provider와 대조 | PayPal report와 내부 원장을 대조하고, 차이는 `reconciliation_finding`으로 남겨 운영자가 원인·조치를 기록 | [ADR-0033](../02-decisions/adr/ADR-0033-paypal-balance-report-reconciliation-history.md), [ADR-0119](../02-decisions/adr/ADR-0119-provider-truth-reconciliation-and-pull.md), [ADR-0135](../02-decisions/adr/ADR-0135-reconciliation-finding-operator-review.md) |
 | 증거 보관 | 원장 지속성·잠금·환불 불변식 실험과 GUI 대시보드 | [EXP-111](../03-experiments/EXP-111-ledger-integrity-durability.md), [EXP-179](../03-experiments/EXP-179-refund-money-invariants.md), [EXP-204](../03-experiments/EXP-204-domain-integrity-dashboard.md) |
 
@@ -51,7 +51,7 @@ Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 �
 | 음수 잔액 관측 | 판매자·계정 라벨 없이 음수 잔액 판매자 수와 금액 합계를 gauge로 제공 | `PayoutRiskMetrics`, [EXP-204](../03-experiments/EXP-204-domain-integrity-dashboard.md) |
 | 운영자 통제 | payout 승인·보류·재시도·조사 결정에 사람 신원과 maker-checker 절차를 둔다 | [ADR-0078](../02-decisions/adr/ADR-0078-payout-operator-controls-production-gate.md), [ADR-0092](../02-decisions/adr/ADR-0092-payout-operator-person-identity-and-maker-checker.md) |
 
-**희소한 부분**은 음수 잔액을 단순 오류로 숨기지 않고, 지급 가능 금액 계산·보류 사유·운영자 결정·감사 기록으로 분리한 점이다. 판매자별 잔액을 전체 이력 없이 계산하기 위해 checkpoint와 꼬리 재읽기로 깊이를 제한한다.[ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-reads.md)
+**희소한 부분**은 음수 잔액을 단순 오류로 숨기지 않고, 지급 가능 금액 계산·보류 사유·운영자 결정·감사 기록으로 분리한 점이다. 판매자별 잔액을 전체 이력 없이 계산하기 위해 checkpoint와 꼬리 재읽기로 깊이를 제한한다.[ADR-0104](../02-decisions/adr/ADR-0104-seller-balance-checkpoint-and-bounded-statement-reads.md)
 
 **남은 한계**는 외부 은행 계좌 자동 출금이나 플랫폼 대출·충당금 제도가 없다는 점이다. 현재 음수 잔액은 이후 수입과 상계하고 필요한 동안 지급을 막는 방식이다. 규제 지역의 고객 자금 분리·신탁 계좌는 ATLAS 범위 밖이며, 실제 서비스 전에 별도 법무·정산 요건이 필요하다.
 
