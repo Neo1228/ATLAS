@@ -54,7 +54,7 @@
   - 중복 보안, 이벤트, metric, lock 시험 `AccountControllerSecurityTest`(67줄), `PaymentWebhooksAuthorizationEventTest`(88줄), `FxOutboundMetricContractTest`(69줄), order `OwnerLockRegistryTest`(96줄)
   - 내부 상수, annotation, 로그 문자열, private reflection, 기본값, 중복 cursor/리뷰 검증과 trivial method 축약
   - 보존: 돈, 재고, 권한, 동시성, lock/lease/fencing, transaction, 복구, 정산, state machine, 모듈 경계 시험
-- 로컬 찌꺼기 삭제: ignored raw 실험 덤프 31개(약 120K), main `.local/out` 구형 PNG, log, 임시 PR 초안(약 312K), 빈 evidence cache 디렉터리, `traffic-audit-2026-12.jsonl`은 정본으로 복원
+- 로컬 찌꺼기 삭제: ignored raw 실험 덤프 31개(약 120K), main 출력 폴더 구형 PNG, log, 임시 PR 초안(약 312K), 빈 evidence cache 디렉터리, `traffic-audit-2026-12.jsonl`은 정본으로 복원
 - 보존: EXP 문서가 embed하는 실제 GUI PNG, `load-tests/evidence` 재현 스크립트, compose, 대시보드, 각 실험의 해시 표와 요약 md
 
 ### GUI 캡처 (PR #1298)
