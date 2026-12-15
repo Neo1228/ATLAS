@@ -1,0 +1,15 @@
+package com.atlas.ad.service;
+
+import com.atlas.ad.dto.request.AdRequest;
+import com.atlas.ad.dto.response.AdResponse;
+import java.util.List;
+
+/** 매체의 OpenRTB 입찰 요청과 노출·클릭·전환 이벤트를 처리하는 계약. */
+public interface AdServingService {
+    /** 입찰하지 않으면 {@code null}. 호출자는 204 No Content로 응답한다. */
+    AdResponse.OpenRtbBid bid(AdRequest.OpenRtbBid request);
+    List<AdResponse.BidOutcome> applyAuctionResults(AdRequest.AuctionResults request);
+    AdResponse.EventResult collectEvent(AdRequest.Event request);
+    /** 만료된 입찰 예약을 회수하고 해제한 건수를 돌려준다. */
+    int expireDue();
+}

@@ -117,6 +117,13 @@ spring:
 
 
 atlas:
+  ad:
+    # 입찰 예약 TTL. 노출·패배 통지가 없으면 이 시간 뒤 예산을 해제한다.
+    reservation-ttl-millis: ${ATLAS_AD_RESERVATION_TTL_MILLIS:300000}
+    # 요청 tmax와 별개로 입찰 경로가 스스로 끊는 내부 deadline.
+    internal-deadline-millis: ${ATLAS_AD_INTERNAL_DEADLINE_MILLIS:25}
+    expiry-batch-size: ${ATLAS_AD_EXPIRY_BATCH_SIZE:200}
+    expiry-interval-millis: ${ATLAS_AD_EXPIRY_INTERVAL_MILLIS:30000}
   load-shedding:
     # 우선순위별 동시 처리 상한. 합계(기본 40)는 Tomcat max threads와 같게 두어
     # 낮은 priority가 critical 자리를 모두 빼앗지 않게 한다. ADR-0157.

@@ -71,6 +71,8 @@ class ModuleBoundaryTest {
                 "com.atlas.account.security",
                 "com.atlas.ai.service", "com.atlas.ai.dto.request",
                 "com.atlas.ai.dto.response", "com.atlas.ai.exception",
+                "com.atlas.ad.service", "com.atlas.ad.dto.request",
+                "com.atlas.ad.dto.response", "com.atlas.ad.exception",
                 "net.ttddyy.dsproxy..",
                 "com.nimbusds..",
                 "io.micrometer..",
@@ -121,6 +123,8 @@ class ModuleBoundaryTest {
         // flyway는 정산 조회 투영(ADR-0167)의 별도 PostgreSQL schema 이력용이다.
         enforceAllowedDependencies(source, "com.atlas.settlement..",
                 append(javaAndPersistence, "com.atlas.settlement..", "org.apache.commons.csv..", "org.flywaydb.."));
+        enforceAllowedDependencies(source, "com.atlas.ad..",
+                append(javaAndPersistence, "com.atlas.ad..", "io.micrometer.."));
         enforceAllowedDependencies(source, "com.atlas.account..",
                 append(javaAndPersistence, "com.atlas.account..", "com.bastiaanjansen.otp.."));
         // LLM 클라이언트는 어떤 도메인 모듈에도, 같은 모듈의 쇼핑 비서에도 의존하지 않는다(ADR-0109).

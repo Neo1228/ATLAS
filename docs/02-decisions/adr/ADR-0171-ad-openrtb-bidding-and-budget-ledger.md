@@ -1,0 +1,54 @@
+# ADR-0171: OpenRTB 광고 입찰과 예산 원장(atlas-ad)
+
+- 상태: 채택
+- 날짜: 2026-12-15
+- 관련: [#1283](https://github.com/Neo1228/ATLAS/issues/1283), 외부 계획 문서(`/Users/mz01-juwannam/Downloads/adtech-implementation-plan.md`, 저장소 밖)
+- 관련 결정: [D-264](../00-governance/decision-log.md)
+
+## 문제
+
+- 광고 입찰·집행을 ATLAS에 포함하려면 기존 결제·재고·정산과 섞지 않는 광고 예산 원장과 입찰 상태가 필요
+- 외부 계획의 Kotlin, MySQL, Prebid Server, Kafka, Valkey, Criteo/iPinYou를 그대로 들여오면 현재 Java 25·PostgreSQL 모듈러 모놀리스와 중복 인프라가 생김
+- 입찰 경로에서 예산 한도 확인과 예약이 분리되면 동시 입찰 때 한도 초과 집행이 생김
+- 노출 이벤트 재전송이나 같은 입찰의 노출 중복이 과금을 두 번 남기면 안 됨
+
+## 결정
+
+1. **새 Gradle 모듈 `atlas-ad`(`com.atlas.ad`)로 분리**
+   - 광고주 캠페인·소재·예산 버킷·입찰 예약·이벤트·원장을 이 모듈 table과 서비스가 소유하고 다른 도메인 모듈 의존 0
+   - HTTP 경계는 `atlas-application`의 `controller.ad`가 노출하고, 서비스는 `AdCampaignService`(광고주 관리·조회)와 `AdServingService`(입찰·이벤트·만료 회수) 두 계약으로 나눔
+   - 이유: 계획의 DSP 역할은 기존 주문·결제 원장과 다른 불변식(예산, 입찰, 노출)을 가지므로 모듈 경계 근거를 가짐
+2. **OpenRTB 2.x 부분집합과 내부 단일 입찰자**
+   - `POST /api/ad/openrtb2/bid`는 `id`, `imp`(banner w/h, bidfloor, bidfloorcur), `site.id`, `tmax`, `cur`를 받고 `seatbid.bid`를 돌려줌. 입찰 불가는 `204`
+   - 외부 Prebid Server와 다중 DSP는 초기 범위 밖. 가격은 first-price 고정 CPM이며 `imp`마다 최대 1건 입찰
+   - 광고 소재는 임의 HTML을 저장하지 않고 `headline`, `imageUrl`, `landingSkuId`, 크기만 받아 서버가 이스케이프한 `adm`을 생성
+3. **KRW micro-won 예산 원장과 조건부 UPDATE**
+   - 금액은 내부적으로 micro-won(1 KRW = 1,000,000) 정수를 사용. 일일 예산은 원 단위 `daily_budget_won`, 입찰가 `bidCpm`은 원 단위 CPM(소수 6자리 이하), 노출 비용은 `bidCpmMicros / 1000`(원 단위 CPM이 1,000 미만으로 0이 되는 입찰은 거절)
+   - `ad_budget_bucket(campaign_id, budget_date)`의 `spent_micros + reserved_micros + amount <= limit_won * 1000000` 조건부 UPDATE 한 번으로 예약하고, 같은 transaction에서 `ad_bid_reservation`을 `RESERVED`로 생성
+   - 상태 전이: `RESERVED -> WON -> CHARGED`, `RESERVED -> RELEASED`(패배), `RESERVED|WON -> EXPIRED`(만료 스케줄러). 노출 이벤트는 예약 행을 `FOR UPDATE`로 잠가 같은 입찰의 중복 노출을 먼저 차단
+   - `ad_billing_ledger`는 입찰별 `CHARGE` 1건만 허용. `AdCampaignService.reconcile`는 버킷 합계와 원장·활성 예약 합계를 맞춰 대조
+4. **처리 지연과 동기 이벤트**
+   - 입찰은 요청 `tmax`와 `atlas.ad.internal-deadline-millis` 중 작은 값을 내부 deadline으로 사용. deadline을 넘긴 입찰은 `NO_BID(DEADLINE)`
+   - 이벤트는 `event_id` PK와 payload 해시로 재전송을 멱등 처리하고, `event_id` 충돌 시 페이로드가 다르면 `409`로 거절
+   - 성과 집계는 초기에는 SQL 집계로 시작. Kafka/Valkey와 비동기 파이프라인은 입찰량·지연 측정에서 필요가 확인될 때 별도 ADR로 도입
+5. **보안·운영**
+   - `/api/ad/openrtb2/bid`, `/api/ad/auction-results`, `/api/ad/events`는 매체 호출용 공개 경로. 캠페인 관리 API는 인증된 `/api/sellers/{sellerId}/ad-campaigns/**`
+   - 만료 회수는 `AdExpiryWorker`가 주기 실행하고, 설정은 `atlas.ad.*`(TTL 300초, 내부 deadline 25ms, 배치 200, 주기 30초)
+   - table 6개는 application Flyway `V44`와 `config/module-table-ownership.txt`의 `app ad` 소유로 기록
+
+## 대안 비교
+
+| 대안 | 장점 | 채택하지 않은 이유 |
+|---|---|---|
+| Kotlin/MySQL 별도 서비스 | 계획 원문과 동일한 독립 서비스 | 현재 저장소 스택 중복, 운영 복잡도 증가. 모듈러 모놀리스 안에서 모듈 경계로 충분 |
+| Prebid Server Java 즉시 도입 | 실제 다중 bidder 경매 | 초기 수요 미검증. OpenRTB 요청·응답 계약과 입찰 상태를 먼저 검증 |
+| Kafka 이벤트 파이프라인 | 높은 이벤트 처리량 | 초기 트래픽 목표와 측정 근거 부재. 동기 DB + 멱등 이벤트로 시작 |
+| CPM 대신 CPC/전환 과금 | 광고주 친화적 | 전환 attribution과 검증된 노출·클릭 경로가 먼저 필요(CMP 노출 과금 먼저) |
+| 예산을 애플리케이션 락으로 동기화 | 단순해 보이지만 다중 인스턴스에서 깨지고 DB 조건부 UPDATE보다 검증 어려움 | 다중 인스턴스에서 깨지고, DB 조건부 UPDATE가 더 짧고 검증 가능 |
+
+## 영향
+
+- 새 모듈 jar 의존과 application controller·scheduler·migration 1개(V44) 추가
+- `ad_*` table은 `atlas-ad` 소유. 다른 모듈의 직접 읽기·쓰기 0건
+- 관리 API 경로 `/api/sellers/{sellerId}/ad-campaigns/**`, 입찰 경로 `/api/ad/openrtb2/bid`, 결과 통지 `/api/ad/auction-results`, 이벤트 `/api/ad/events`
+- 후속 후보: Prebid Server 연동, 전환 attribution, 비동기 통계 집계, 다중 bidder 경매, 외부 광고주 계정 모델
