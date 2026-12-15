@@ -32,7 +32,7 @@ export const options = {
 
 export default function () {
   const userId = USER_ID
-    || (USER_POOL > 0 ? `k6-user-${(__VU * 100000 + __ITER) % USER_POOL}` : '');
+    || (USER_POOL > 0 ? `k6-user-${(__VU * 1000003 + __ITER) % USER_POOL}` : '');
   const payload = {
     id: `k6-${__VU}-${__ITER}-${Date.now()}`,
     site: { id: SITE_ID, domain: 'shop.example' },
