@@ -3,7 +3,7 @@
 - 상태: 채택
 - 날짜: 2026-12-15
 - 관련: [#1289](https://github.com/Neo1228/ATLAS/issues/1289), [ADR-0171](ADR-0171-ad-openrtb-bidding-and-budget-ledger.md), [ADR-0172](ADR-0172-ad-budget-bucket-sharding.md), [ADR-0173](ADR-0173-ad-retail-media-order-attribution.md), [EXP-197](../../03-experiments/EXP-197-ad-pacing-frequency-cap-load.md)
-- 관련 결정: [D-267](../00-governance/decision-log.md), 후속 [ADR-0175](ADR-0175-ad-click-attribution-token-reconciliation.md)
+- 관련 결정: [D-267](../../00-governance/decision-log.md), 후속 [ADR-0175](ADR-0175-ad-click-attribution-token-reconciliation.md)
 
 ## 문제
 

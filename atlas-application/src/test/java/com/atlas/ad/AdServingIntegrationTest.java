@@ -247,13 +247,15 @@ class AdServingIntegrationTest {
         Instant clickAt = Instant.now();
         assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
                 "conv-before-click", "CONVERSION", bidId, clickAt.plusMillis(1), orderId.toString())))
-                .isInstanceOf(AdException.class);
+                .isInstanceOfSatisfying(AdException.class,
+                        exception -> assertThat(exception.code()).isEqualTo(AdException.Code.EVENT_CONFLICT));
 
         serving.collectEvent(new AdRequest.Event("conv-click", "CLICK", bidId, clickAt));
         UUID wrongOrder = paidOrder(fixture, "ad_wrong");
         assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
                 "conv-wrong-order", "CONVERSION", bidId, clickAt.plusMillis(1), wrongOrder.toString())))
-                .isInstanceOf(AdException.class);
+                .isInstanceOfSatisfying(AdException.class,
+                        exception -> assertThat(exception.code()).isEqualTo(AdException.Code.EVENT_CONFLICT));
         AdResponse.EventResult conversion = serving.collectEvent(new AdRequest.Event(
                 "conv-1", "CONVERSION", bidId, clickAt.plusMillis(2), orderId.toString()));
         assertThat(conversion.type()).isEqualTo("CONVERSION");
@@ -270,6 +272,26 @@ class AdServingIntegrationTest {
         assertThat(stats.conversions()).isEqualTo(1);
         assertThat(stats.conversionValueMicros()).isEqualTo(10_000_000_000L);
         assertThat(stats.roas()).isEqualByComparingTo(new BigDecimal("10000"));
+    }
+
+    @Test
+    void legacyNullTokenOrderStillConvertsThroughExplicitApi() {
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-legacy"));
+        String bidId = response.seatbid().getFirst().bid().getFirst().id();
+        jdbc.update("UPDATE ad_bid_reservation SET attribution_token = NULL WHERE bid_id = ?",
+                UUID.fromString(bidId));
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
+        Instant clickAt = Instant.now();
+        serving.collectEvent(new AdRequest.Event("legacy-imp", "IMPRESSION", bidId, clickAt.minusSeconds(1)));
+        serving.collectEvent(new AdRequest.Event("legacy-click", "CLICK", bidId, clickAt));
+        UUID orderId = paidOrder(fixture, null);
+
+        AdResponse.EventResult conversion = serving.collectEvent(new AdRequest.Event(
+                "legacy-conv", "CONVERSION", bidId, clickAt.plusMillis(1), orderId.toString()));
+        assertThat(conversion.type()).isEqualTo("CONVERSION");
     }
 
     @Test
@@ -299,9 +321,9 @@ class AdServingIntegrationTest {
         String token = attributionToken(bidId);
         serving.applyAuctionResults(new AdRequest.AuctionResults(
                 List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
-        Instant now = Instant.now();
-        serving.collectEvent(new AdRequest.Event("rec-imp", "IMPRESSION", bidId, now));
-        serving.collectEvent(new AdRequest.Event("rec-click", "CLICK", bidId, now.plusMillis(1)));
+        Instant clickAt = Instant.now().minusSeconds(5);
+        serving.collectEvent(new AdRequest.Event("rec-imp", "IMPRESSION", bidId, clickAt.minusSeconds(1)));
+        serving.collectEvent(new AdRequest.Event("rec-click", "CLICK", bidId, clickAt));
         UUID orderId = paidOrder(fixture, token);
 
         assertThat(serving.reconcileConversions()).isEqualTo(1);

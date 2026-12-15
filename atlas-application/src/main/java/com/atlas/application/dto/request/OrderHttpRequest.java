@@ -67,7 +67,7 @@ public final class OrderHttpRequest {
     public record Reorder(@NotNull Boolean confirmExistingCartMerge) {
     }
 
-    public record SetCartItemQuantity(@Positive int quantity, @Size(max = 128) String attributionToken) {
+    public record SetCartItemQuantity(@Positive int quantity, String attributionToken) {
         public SetCartItemQuantity(int quantity) {
             this(quantity, null);
         }

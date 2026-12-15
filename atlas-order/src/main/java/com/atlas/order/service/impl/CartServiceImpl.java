@@ -123,7 +123,7 @@ public class CartServiceImpl implements CartService {
             throw invalid("quantity must be positive");
         }
         requireSellerSku(sellerId, skuId);
-        String normalizedToken = normalizeAttributionToken(attributionToken);
+        String normalizedToken = attributionTokenInput(attributionToken);
         Cart cart = lockOrCreateCart(buyerRef);
         cart.setItemQuantity(sellerId, skuId, quantity, normalizedToken);
         return toResponse(cart);
@@ -225,9 +225,11 @@ public class CartServiceImpl implements CartService {
         }
     }
 
-    private static String normalizeAttributionToken(String value) {
-        if (value == null || value.isBlank()) return null;
+    /** null은 기존 token 유지, 빈 문자열은 명시적 해제, 그 외는 정규화 저장이다. */
+    private static String attributionTokenInput(String value) {
+        if (value == null) return null;
         String trimmed = value.trim();
+        if (trimmed.isEmpty()) return "";
         if (trimmed.length() > 128) {
             throw invalid("attributionToken must be 128 characters or fewer");
         }

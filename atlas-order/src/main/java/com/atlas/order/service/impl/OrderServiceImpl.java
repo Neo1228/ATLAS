@@ -16,6 +16,7 @@ import com.atlas.inventory.model.ReservationStatus;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.persistence.entity.OrderItem;
+import com.atlas.order.persistence.projection.OrderAttributionProjection;
 import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.model.OrderSource;
 import com.atlas.order.model.OrderState;
@@ -598,8 +599,7 @@ public final class OrderServiceImpl implements OrderService {
                 ? order.paymentAttemptId() : payment == null ? null : payment.attemptId();
         List<OrderViewResponse.Item> itemResponses = orderItems.stream().map(item -> new OrderViewResponse.Item(
                 item.orderItemId(), item.productId(), item.sellerId(), item.skuId(), item.productName(),
-                item.quantity(), item.unitPriceWon(), item.couponDiscountWon(), item.lineTotalWon(),
-                item.attributionToken())).toList();
+                item.quantity(), item.unitPriceWon(), item.couponDiscountWon(), item.lineTotalWon())).toList();
         long totalPriceWon = 0;
         for (OrderItem item : orderItems) totalPriceWon = Math.addExact(totalPriceWon, item.lineTotalWon());
         ReservationStatus inventoryState = reservations.isEmpty() ? null : reservations.get(0).status();
@@ -617,10 +617,25 @@ public final class OrderServiceImpl implements OrderService {
             throw new IllegalStateException("Order attribution repository is unavailable");
         }
         return orderAttributions.findPaidByTokens(attributionTokens).stream()
-                .map(row -> new OrderViewResponse.PaidAttribution(row.orderId(), row.orderItemId(),
-                        row.sellerId(), row.productId(), row.skuId(), row.lineTotalWon(),
-                        row.attributionToken()))
+                .map(OrderServiceImpl::paidAttribution)
                 .toList();
+    }
+
+    @Override
+    public List<OrderViewResponse.PaidAttribution> findPaidAttributionsForOrder(UUID orderId) {
+        if (orderId == null) throw invalidRequest();
+        if (orderAttributions == null) {
+            throw new IllegalStateException("Order attribution repository is unavailable");
+        }
+        return orderAttributions.findPaidByOrderId(orderId).stream()
+                .map(OrderServiceImpl::paidAttribution)
+                .toList();
+    }
+
+    private static OrderViewResponse.PaidAttribution paidAttribution(
+            OrderAttributionProjection row) {
+        return new OrderViewResponse.PaidAttribution(row.orderId(), row.orderItemId(), row.sellerId(),
+                row.productId(), row.skuId(), row.lineTotalWon(), row.attributionToken(), row.paidAt());
     }
 
     private static boolean invalidIdempotencyKey(String idempotencyKey) {
