@@ -152,15 +152,13 @@ public class AdServingServiceImpl implements AdServingService {
                 continue;
             }
             int shardCount = properties.budgetShards();
-            budgets.ensureBuckets(campaignId, budgetDate, shardCount, campaign.dailyBudgetWon());
             int startShard = Math.floorMod((requestId + ":" + imp.id()).hashCode(), shardCount);
-            int chosenShard = -1;
-            for (int offset = 0; offset < shardCount; offset++) {
-                int shard = (startShard + offset) % shardCount;
-                if (budgets.reserve(campaignId, budgetDate, shard, impressionCost)) {
-                    chosenShard = shard;
-                    break;
-                }
+            int chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost);
+            if (chosenShard < 0 && !budgets.hasDayBuckets(campaignId, budgetDate)) {
+                // 날짜가 바뀐 첫 입찰이나 활성화 뒤 버킷이 없을 때만 만든다. 매 입찰 INSERT ON CONFLICT는
+                // 예산 샤드 분산 효과를 덮는 추가 쓰기 경합이 된다.
+                budgets.ensureBuckets(campaignId, budgetDate, shardCount, campaign.dailyBudgetWon());
+                chosenShard = reserveAcrossShards(campaignId, budgetDate, startShard, shardCount, impressionCost);
             }
             if (chosenShard < 0) {
                 lastReason = AdNoBidReason.BUDGET_EXHAUSTED;
@@ -189,6 +187,17 @@ public class AdServingServiceImpl implements AdServingService {
         return campaigns.findActiveCreatives(campaignId).stream()
                 .filter(creative -> creative.width() == width && creative.height() == height)
                 .findFirst().orElse(null);
+    }
+
+    private int reserveAcrossShards(UUID campaignId, LocalDate budgetDate, int startShard, int shardCount,
+            long impressionCost) {
+        for (int offset = 0; offset < shardCount; offset++) {
+            int shard = (startShard + offset) % shardCount;
+            if (budgets.reserve(campaignId, budgetDate, shard, impressionCost)) {
+                return shard;
+            }
+        }
+        return -1;
     }
 
     @Override

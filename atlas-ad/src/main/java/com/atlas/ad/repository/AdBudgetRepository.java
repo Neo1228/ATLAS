@@ -30,6 +30,13 @@ public class AdBudgetRepository {
                 """, campaignId, Date.valueOf(date), limitWon, shards, shards, limitWon, shards, shards);
     }
 
+    public boolean hasDayBuckets(UUID campaignId, LocalDate date) {
+        Boolean exists = jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM ad_budget_bucket WHERE campaign_id = ? AND budget_date = ?)
+                """, Boolean.class, campaignId, Date.valueOf(date));
+        return Boolean.TRUE.equals(exists);
+    }
+
     /**
      * 모든 샤드의 한도를 새 일일 예산 비율로 바꾼다. 어느 샤드든 이미 지출·예약한 금액보다 낮으면 그 샤드는
      * 갱신하지 않고 false를 돌려준다. 호출자 트랜잭션에서 전체를 롤백해 부분 변경을 남기지 않는다.
