@@ -53,9 +53,9 @@
 ## 검증
 
 - `./gradlew clean check` 결과와 CI check는 EXP-201 및 PR 기록
-- catalog clean before·after: p95 1003.4ms→514.6ms, 오류율 62.4%→0%
-- ad clean before·after: 실패율 79.71%→0%, p95 839.75ms→89.33ms
-- 실제 Grafana image renderer 캡처 8장과 sha256은 EXP-201 기록
+- catalog clean before·after: p95 1002.9ms→516.5ms, 오류율 62.73%→0%
+- ad clean before·after: 실패율 79.76%→0%, p95 838.5ms→89.4ms
+- 실제 Grafana image renderer 캡처 6장과 sha256은 EXP-201 기록
 
 ## 한계
 

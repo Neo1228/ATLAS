@@ -128,7 +128,7 @@ git -C "$wt" add "pr-$pr"
 if git -C "$wt" diff --cached --quiet; then
   echo "nothing new to publish for pr-$pr" >&2
 else
-  git -C "$wt" commit -q -m "chore(evidence): PR $pr 증거 이미지 ${names[*]} 추가"
+  git -C "$wt" commit -q -m "chore(evidence): PR $pr 증거 이미지 ${#names[@]}장 추가"
   for attempt in 1 2 3 4 5; do
     if git -C "$wt" push -q "$remote" "HEAD:refs/heads/$branch" 2>/dev/null; then break; fi
     (( attempt < 5 )) || ev_die "push to $branch kept failing"
