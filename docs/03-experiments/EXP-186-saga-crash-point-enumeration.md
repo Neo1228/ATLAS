@@ -60,11 +60,11 @@
 ## crash 지점 정적 표 (코드 독해, 측정 전)
 
 - 열: 지점 ID, 경계, 앞에서 죽으면 / 뒤에서 죽으면 남는 durable 상태, 복구 주체, 기대 종료 상태
-- 복구 주체 약어: `PRW` = `PaymentRecoveryWorker.poll`(job lease → provider 재호출, owner 적용), `LRW` = `LocationReservationService.recoverDue`, `CFW` = `CheckoutFinalizationService.finalizeDue`, `LSW` = `LocationRestockService.recoverDue`, `EXP` = `expireDueCheckouts`, `RETRY` = 구매자가 같은 Idempotency-Key로 요청 재시도
+- 복구 주체 약어: `PRW` = `PaymentRecoveryScheduler.poll`(job lease → provider 재호출, owner 적용), `LRW` = `LocationReservationService.recoverDue`, `CFW` = `CheckoutFinalizationService.finalizeDue`, `LSW` = `LocationRestockService.recoverDue`, `EXP` = `expireDueCheckouts`, `RETRY` = 구매자가 같은 Idempotency-Key로 요청 재시도
 
 ### 예약 단계
 
-- 대상: `CartCheckoutServiceImpl`, `LocationReservationServiceImpl`, `ReservationWorkflowProcessor`
+- 대상: `CartCheckoutServiceImpl`, `LocationReservationServiceImpl`, `ReservationTransitions`
 
 | ID | 경계 | 앞에서 죽으면 | 뒤에서 죽으면 | 복구 주체 | 기대 종료 상태 |
 |---|---|---|---|---|---|
@@ -111,7 +111,7 @@
 
 ### 환불과 재입고 단계
 
-- 대상: `OrderRefundServiceImpl`, `PaymentRefundWorkflow`, `LocationRestockServiceImpl`
+- 대상: `OrderRefundServiceImpl`, `PaymentRefunds`, `LocationRestockServiceImpl`
 
 | ID | 경계 | 앞에서 죽으면 | 뒤에서 죽으면 | 복구 주체 | 기대 종료 상태 |
 |---|---|---|---|---|---|
@@ -272,7 +272,7 @@
 
 - 관측: PR #1244 CI 4/4 샤드, `CANCEL_REMOTE` V1 `1/AFTER`(첫 DB commit 뒤)에서 I8 위반 1건
   - 메시지: `provider call on replay: GET /v1/reporting/transactions x1`
-- 원인: 복구 코드가 아니라 같은 컨텍스트에 뜬 `PayPalReconciliationWorker`의 예약 호출
+- 원인: 복구 코드가 아니라 같은 컨텍스트에 뜬 `PayPalReconciliationScheduler`의 예약 호출
   - `@Scheduled(initialDelay = 60_000)`(거래 대조)와 `initialDelay = 90_000`(분쟁 대조와 환불 대조)
   - 컨텍스트 기동 60초와 90초 뒤 PayPal stub을 한 번씩 호출(`fixedDelay` 24시간, 클래스당 각 1회)
   - I8은 수렴 뒤 복구 재실행 구간의 provider 호출 수 전체를 비교
@@ -286,7 +286,7 @@
   - stub 호출 집계 증가: `GET /v1/reporting/transactions` 1, `GET /v1/customer/disputes` 1, `POST /v1/oauth2/token` 1
   - 회귀 시험 `noBackgroundReconciliationCanTouchTheProviderCallCounts`: 수정 전 실패, 수정 뒤 통과
 - 수정(운영 기본값 불변): `atlas.payment.paypal.reconciliation.worker.enabled`(기본 켜짐) 추가, crash 열거 컨텍스트에서 `false`
-  - `PayPalReconciliationWorkerEnabledTest` 3건: 기본 켜짐, `false`이면 꺼짐, provider가 PayPal이 아니면 꺼짐
+  - `PayPalReconciliationSchedulerEnabledTest` 3건: 기본 켜짐, `false`이면 꺼짐, provider가 PayPal이 아니면 꺼짐
   - 대안 기각: I8 비교에서 두 경로만 제외
   - 기각 이유: 환불 대조(`reconcileRefunds`)는 `getRefundSnapshot` 뒤 `applyRefund`로 DB 상태까지 바꿀 수 있어 호출 수만 가리면 부족
 - 최초 실행의 `REFUND_SPLIT` 1건: ✓ 결정(가정) 같은 원인
@@ -368,7 +368,7 @@
 
 - 이번 실행이 만든 6장은 아래 이유로 미게시(파일은 로컬 결과 폴더에만 존재)
   - `k2a-jobs`, `k2b-jobs`(복구 job 수): job이 kill 전에 끝나 선이 평평, 복구 진행 표시 0건
-  - `k2a-logs`, `k2b-logs`(Loki 로그 뷰): 실제 로그지만 `PayPalReconciliationWorker`의 Sandbox 거래 불일치 WARN이 화면을 채워 복구 흐름 표시 0건. LogQL에서 그 클래스를 제외하도록 질의 변경(변경 뒤 재실행 0회)
+  - `k2a-logs`, `k2b-logs`(Loki 로그 뷰): 실제 로그지만 `PayPalReconciliationScheduler`의 Sandbox 거래 불일치 WARN이 화면을 채워 복구 흐름 표시 0건. LogQL에서 그 클래스를 제외하도록 질의 변경(변경 뒤 재실행 0회)
   - `k1-jobs`, `k1-leases`: K1이 의도한 상태(PayPal capture 1건, 앱 `CAPTURE_PENDING`) 도달 0회, 위 "실행하지 못한 부분" 참조
 - Jaeger trace: ✗ 0건
   - 앱 span 조회 실패 메시지: `Unexpected non-whitespace character after JSON at position 4`
@@ -410,4 +410,4 @@
 ## 참고 자료
 
 - 열어 본 출처만 기재(작성 시점에 외부 문서 0건 열람, 결과 절에서 추가)
-- 저장소 내부: `PaymentWorkflowCrashWindowIntegrationTest`, `ReservationWorkflowProcessor`, `PaymentRecoveryRepository`(abandoned claim 계수), `PaymentServiceImpl.finalizePhase` Javadoc(인프라 전제 ADR-0106 C4)
+- 저장소 내부: `PaymentWorkflowCrashWindowIntegrationTest`, `ReservationTransitions`, `PaymentRecoveryRepository`(abandoned claim 계수), `PaymentServiceImpl.finalizePhase` Javadoc(인프라 전제 ADR-0106 C4)

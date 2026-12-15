@@ -2,10 +2,10 @@ package com.atlas.application.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.application.service.CheckoutFinalizationWorker;
-import com.atlas.application.service.LocationReservationWorker;
-import com.atlas.application.service.LocationRestockWorker;
-import com.atlas.application.service.PayPalWebhookRetryWorker;
+import com.atlas.application.service.CheckoutFinalizationScheduler;
+import com.atlas.application.service.LocationReservationScheduler;
+import com.atlas.application.service.LocationRestockScheduler;
+import com.atlas.application.service.PayPalWebhookRetryScheduler;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -34,13 +34,13 @@ class SchedulingConfigurationTest {
         assertThat(payment.getPoolSize()).isEqualTo(1);
         assertThat(orderInventory.getPoolSize()).isEqualTo(3);
         assertThat(webhook.getPoolSize()).isEqualTo(1);
-        assertThat(LocationReservationWorker.class.getMethod("poll")
+        assertThat(LocationReservationScheduler.class.getMethod("poll")
                 .getAnnotation(Scheduled.class).scheduler()).isEqualTo("orderInventoryRecoveryTaskScheduler");
-        assertThat(CheckoutFinalizationWorker.class.getMethod("poll")
+        assertThat(CheckoutFinalizationScheduler.class.getMethod("poll")
                 .getAnnotation(Scheduled.class).scheduler()).isEqualTo("orderInventoryRecoveryTaskScheduler");
-        assertThat(LocationRestockWorker.class.getMethod("poll")
+        assertThat(LocationRestockScheduler.class.getMethod("poll")
                 .getAnnotation(Scheduled.class).scheduler()).isEqualTo("orderInventoryRecoveryTaskScheduler");
-        assertThat(PayPalWebhookRetryWorker.class.getMethod("retryDueEvents")
+        assertThat(PayPalWebhookRetryScheduler.class.getMethod("retryDueEvents")
                 .getAnnotation(Scheduled.class).scheduler()).isEqualTo("paypalWebhookRetryTaskScheduler");
         expiry.shutdown();
         payment.shutdown();
@@ -52,7 +52,7 @@ class SchedulingConfigurationTest {
     @Test
     void scheduledWorkersAreOnByDefaultAndOffWithTheSchedulingSwitch() {
         ApplicationContextRunner runner = new ApplicationContextRunner()
-                .withUserConfiguration(SchedulingConfiguration.ScheduledWorkers.class);
+                .withUserConfiguration(SchedulingConfiguration.TaskSchedulers.class);
 
         runner.run(context -> assertThat(context).hasSingleBean(ScheduledAnnotationBeanPostProcessor.class));
         runner.withPropertyValues("atlas.scheduling.enabled=false")

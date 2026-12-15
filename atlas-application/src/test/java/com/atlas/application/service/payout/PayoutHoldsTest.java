@@ -17,7 +17,7 @@ import com.atlas.application.controller.settlement.SellerPayoutProfileController
 import com.atlas.application.security.PayoutRecipientCipher;
 import com.atlas.application.service.payout.PayoutDispatchApprovalCommitService;
 import com.atlas.application.service.payout.PayoutDispatchApprovalService;
-import com.atlas.application.service.payout.PayoutDispatchWorker;
+import com.atlas.application.service.payout.PayoutDispatchScheduler;
 import com.atlas.payment.provider.exchange.ExchangeRateProvider;
 import com.atlas.payment.provider.paypal.payouts.PayPalPayoutsRestClient;
 import com.atlas.settlement.exception.SettlementException;
@@ -80,7 +80,7 @@ class PayoutHoldsTest {
     static class PayoutsDisabledByDefaultTest {
 
 
-        private static final Class<?>[] PAYOUT_BEANS = {PayPalPayoutsRestClient.class, PayoutDispatchWorker.class, PayoutDispatchApprovalService.class, PayoutDispatchApprovalCommitService.class, PayoutRecipientCipher.class, SellerPayoutProfileController.class, PayPalPayoutOperatorController.class};
+        private static final Class<?>[] PAYOUT_BEANS = {PayPalPayoutsRestClient.class, PayoutDispatchScheduler.class, PayoutDispatchApprovalService.class, PayoutDispatchApprovalCommitService.class, PayoutRecipientCipher.class, SellerPayoutProfileController.class, PayPalPayoutOperatorController.class};
 
         @Test
         void noPayoutBeanIsRegisteredWhenTheFlagsAreOff() {

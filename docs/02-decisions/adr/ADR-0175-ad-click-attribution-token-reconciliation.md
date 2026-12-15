@@ -31,7 +31,7 @@
    - `AdServingService.reconcileConversions()`가 CHARGED, 클릭 존재, 전환 없음, token 보유, 종료되지 않은 예약 후보를 keyset cursor로 페이지 조회
    - 후보 token과 PAID 주문 항목 seller, product/sku, `clickAt <= paidAt <= clickAt + attributionWindow` 일치 확인, 예약 행 잠금 뒤 `order-paid:<bidId>` 이벤트 멱등 삽입, 전환, `value_micros`, `order_id` 기록
    - 무매칭 후보는 귀속 창이 지나면 `conversion_closed_at`으로 종료해 다음 배치 starvation 방지, 결제 시각은 `purchase_order.updated_at` 사용
-   - `AdConversionWorker`가 `atlas.ad.conversion-reconcile-interval-millis`(기본 30초) 주기 실행, 실패 횟수 metric 기록
+   - `AdConversionScheduler`가 `atlas.ad.conversion-reconcile-interval-millis`(기본 30초) 주기 실행, 실패 횟수 metric 기록
    - 재실행과 동시 실행은 전환 이벤트 존재 또는 `ON CONFLICT DO NOTHING`으로 추가 전환 0건
 5. **대안과 경계**
    - 외부 adtech cookie/clickId 콜백 무조건 모방 대신 API-first, 외부 광고 네트워크 부재 구조에 맞는 서버 token과 주문 계약 조회 선택

@@ -3,7 +3,7 @@ package com.atlas.order;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.application.config.ReservationEventConfiguration;
-import com.atlas.application.service.ReservationEventWorker;
+import com.atlas.application.service.ReservationEventScheduler;
 import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.service.ReservationEventService;
@@ -416,7 +416,7 @@ class ReservationEventConsumerKafkaIntegrationTest {
     private static final class Relay implements AutoCloseable {
         private final DefaultKafkaProducerFactory<String, String> producers;
         private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
-        private final ReservationEventWorker worker;
+        private final ReservationEventScheduler worker;
 
         Relay(DataSource dataSource, JdbcTemplate jdbc, String topic, int failuresAfterSend) {
             ReservationEventConfiguration configuration = new ReservationEventConfiguration();
@@ -432,7 +432,7 @@ class ReservationEventConsumerKafkaIntegrationTest {
             context.refresh();
             ReservationEventBrokerPublisher kafkaPublisher = new ReservationEventBrokerPublisher(
                     configuration.reservationEventKafkaTemplate(producers), topic, Duration.ofSeconds(10));
-            worker = new ReservationEventWorker(context.getBean(ReservationEventService.class),
+            worker = new ReservationEventScheduler(context.getBean(ReservationEventService.class),
                     new FailingAfterSendPublisher(kafkaPublisher, failuresAfterSend), new SimpleMeterRegistry(), 4,
                     Duration.ofSeconds(30), Duration.ofSeconds(10));
         }

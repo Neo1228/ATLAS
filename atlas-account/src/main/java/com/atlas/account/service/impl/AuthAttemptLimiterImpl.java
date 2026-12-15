@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
@@ -19,6 +20,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class AuthAttemptLimiterImpl implements AuthAttemptLimiter {
+    private static final ThreadLocal<MessageDigest> SHA_256 = ThreadLocal.withInitial(() -> {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is required", exception);
+        }
+    });
+    private static final HexFormat HEX = HexFormat.of();
+
     /** Windows and limits are settings so operators can tune them from measured failure rates. */
     private record Policy(Duration window, int subjectLimit, int originLimit) {
         private Policy {
@@ -91,15 +101,8 @@ public class AuthAttemptLimiterImpl implements AuthAttemptLimiter {
 
     /** 카운터 키. 원문 이메일 주소를 저장하지 않도록 SHA-256으로 단방향 축약한다. */
     public static String key(String value) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(Objects.requireNonNull(value).getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(digest.length * 2);
-            for (byte b : digest) hex.append(Character.forDigit((b >> 4) & 0xF, 16))
-                    .append(Character.forDigit(b & 0xF, 16));
-            return hex.toString();
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is required", exception);
-        }
+        MessageDigest digest = SHA_256.get();
+        digest.reset();
+        return HEX.formatHex(digest.digest(Objects.requireNonNull(value).getBytes(StandardCharsets.UTF_8)));
     }
 }

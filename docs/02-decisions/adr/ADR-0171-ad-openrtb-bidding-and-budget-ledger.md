@@ -64,7 +64,7 @@
    - 성과 집계는 초기에는 SQL 집계로 시작. Kafka/Valkey와 비동기 파이프라인은 입찰량, 지연 측정에서 필요가 확인될 때 별도 ADR로 도입
 5. **보안, 운영**
    - `/api/ad/openrtb2/bid`, `/api/ad/auction-results`, `/api/ad/events`는 매체 호출용 공개 경로. 캠페인 관리 API는 인증된 `/api/sellers/{sellerId}/ad-campaigns/**`
-   - 만료 회수는 `AdExpiryWorker`가 주기 실행하고, 설정은 `atlas.ad.*`(TTL 300초, 내부 deadline 25ms, 배치 200, 주기 30초)
+   - 만료 회수는 `AdExpiryScheduler`가 주기 실행하고, 설정은 `atlas.ad.*`(TTL 300초, 내부 deadline 25ms, 배치 200, 주기 30초)
    - table 6개는 application Flyway `V44`와 `config/module-table-ownership.txt`의 `app ad` 소유로 기록
 
 ## 외부 사례 참고

@@ -420,7 +420,7 @@ m3.1과 m3.2를 모두 만족(주기)하거나 m3.3을 만족(자원)하면 성�
 
 | 후보 | 호출 지점 | (i) 멱등 키 | (ii) 소유자 | (iii) UNKNOWN | m4.1 |
 |---|---|---|---|---|---|
-| K0 | `LocationClient` 7개 연산 | `idempotencyKey`, `reservationId`, `restockKey` | `ReservationWorkflowProcessor`(`:92` RETRYABLE_UNKNOWN, `:33` CLAIM_RESULT_UNKNOWN) | 재시도와 NEEDS_REVIEW(`LocationRestockServiceImpl:185`) | 7/7 |
+| K0 | `LocationClient` 7개 연산 | `idempotencyKey`, `reservationId`, `restockKey` | `ReservationTransitions`(`:92` RETRYABLE_UNKNOWN, `:33` CLAIM_RESULT_UNKNOWN) | 재시도와 NEEDS_REVIEW(`LocationRestockServiceImpl:185`) | 7/7 |
 | K1 | order에서 10개(`OrderServiceImpl:497`, `CheckoutPaymentServiceImpl:569`, `OrderRefundServiceImpl:291,452,506,823,894,902,903,1033`) | `ON CONFLICT`(source_attempt_id, source_refund_id, source_credit_back_id, refund_id: `SettlementJournalRepository:45,72,100`, `SettlementRefundReservationRepository:35`) | order 환불 상태 기계, `releaseRefundReservation`(`:291,:506`) | 분리 시 신규(in-process라 미해당) | 10/10(iii 제외) |
 | K2 | `AccountServiceImpl:571` 1개 | `ON CONFLICT (account_id, purpose)`(`AccountNotificationRepository:35`) | account 알림 worker의 lease와 attempts | at-least-once 재전송 허용(EXP-113 A2) | 1/1 |
 | K3 | 쓰기 0개(읽기 전용) | 미해당 | 미해당 | 미해당 | 0/0(공허하게 성립) |

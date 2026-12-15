@@ -2,11 +2,11 @@
 # 1차: 모듈 안 빠른 시험만. Testcontainers 시험은 제외 목록에 둔다.
 # 2차(-it): SQL·트랜잭션 경계 로직은 PostgreSQL 통합 시험을 골라 실행한다(Docker 필요, 측정 잠금 필수).
 fx|atlas-payment|com.atlas.payment.service.impl.FxConversionService||||
-payment-refund-workflow|atlas-payment|com.atlas.payment.service.impl.PaymentRefundWorkflow||||
+payment-refund-workflow|atlas-payment|com.atlas.payment.service.impl.PaymentRefunds||||
 order-item|atlas-order|com.atlas.order.persistence.entity.OrderItem||||
 coupon-allocation|atlas-order|com.atlas.order.service.impl.CartCheckoutServiceImpl*||||
 order-refund|atlas-order|com.atlas.order.service.impl.OrderRefundServiceImpl||||
-location-allocation|atlas-order|com.atlas.order.service.impl.LocationAllocationPolicy*||||
+location-allocation|atlas-order|com.atlas.order.service.impl.CartCheckoutServiceImpl$AllocationPolicy*||||
 location-restock|atlas-order|com.atlas.order.service.impl.LocationRestockServiceImpl||||
 settlement-policy|atlas-settlement|com.atlas.settlement.service.impl.SettlementPolicy*||||
 payout-fx|atlas-settlement|com.atlas.settlement.service.impl.PayoutFxServiceImpl||||

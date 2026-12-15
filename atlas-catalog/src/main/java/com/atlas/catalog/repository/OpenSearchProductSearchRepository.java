@@ -66,6 +66,7 @@ public class OpenSearchProductSearchRepository implements ProductSearchRepositor
             """.formatted(ANALYSIS_PROFILE);
     private static final String REQUIRED_MATCH = "-60%";
     private static final String NAME_TOKENS_SCRIPT = "doc['name.kon'].value + doc['name.enn'].value";
+    private static final JsonMapper SEARCH_MAPPER = JsonMapper.builder().build();
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final JsonMapper mapper = JsonMapper.builder().build();
@@ -156,7 +157,7 @@ public class OpenSearchProductSearchRepository implements ProductSearchRepositor
         Map<String, Object> nameEnMatch = Map.of("match", Map.of("name.en", Map.of("query", query, "boost", 2)));
         Map<String, Object> tokensSort = Map.of("_script", Map.of("type", "number", "order", "asc",
                 "script", Map.of("lang", "painless", "source", NAME_TOKENS_SCRIPT)));
-        return JsonMapper.builder().build().writeValueAsString(Map.of(
+        return SEARCH_MAPPER.writeValueAsString(Map.of(
                 "size", limit,
                 "track_scores", true,
                 "_source", List.of("name", "description", "seller_id", "primary_category_id"),

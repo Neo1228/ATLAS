@@ -159,7 +159,7 @@
    - 영향: 어긋나면 5단계 근거 중 대역 기반 단위·통합 테스트가 흔들림
    - 실 Sandbox 근거: EXP-050의 capture 응답 유실 3건과 worker 활성 조건 매트릭스
 3. 창고 선택 정책(계획 3.3): 출고 용량, 배송 기한, 배송 비용, 창고별 실패율
-   - 근거: `LocationAllocationPolicy`는 위 표의 재고 기반 테스트만 보유
+   - 근거: `CartCheckoutServiceImpl.AllocationPolicy`는 위 표의 재고 기반 테스트만 보유
    - 설계상 제외: 용량, 기한, 비용, 실패율 입력(정책 입력 정의는 이 조사 범위 밖, 재고 기반 테스트만 존재)
 4. 설계상 제외 조건: 컨테이너 수준 장애(Pumba), PostgreSQL 컨테이너 kill, 내부 프로세스 크래시, Kafka 중단
    - 근거: EXP-070, 071, 072(PR #548)에서 조건별 n=1

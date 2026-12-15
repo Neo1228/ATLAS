@@ -182,7 +182,7 @@ if [[ $obs_extra == 1 ]]; then
     otel_jar=${ATLAS_OTEL_AGENT:-$ATLAS_LOCAL/cache/evidence/agents/opentelemetry-javaagent-2.34.0.jar}
     [[ -f $otel_jar ]] || fail "OpenTelemetry agent 가 없다: $otel_jar (load-tests/evidence/stack.sh 가 내려받는다)"
     # 트레이스만 보낸다. 지표는 Micrometer/Prometheus 그대로. kill -9 로 죽는 앱이라 span 을 0.5초마다 내보낸다.
-    export APP_EXTRA_JAVA_OPTS="-javaagent:$otel_jar -Dotel.service.name=atlas-application -Dotel.exporter.otlp.endpoint=http://127.0.0.1:$JAEGER_OTLP_PORT -Dotel.exporter.otlp.protocol=http/protobuf -Dotel.metrics.exporter=none -Dotel.logs.exporter=none -Dotel.bsp.schedule.delay=500 -Dotel.instrumentation.methods.include=com.atlas.application.service.LocationRestockWorker[poll];com.atlas.application.service.PaymentRecoveryWorker[poll]"
+    export APP_EXTRA_JAVA_OPTS="-javaagent:$otel_jar -Dotel.service.name=atlas-application -Dotel.exporter.otlp.endpoint=http://127.0.0.1:$JAEGER_OTLP_PORT -Dotel.exporter.otlp.protocol=http/protobuf -Dotel.metrics.exporter=none -Dotel.logs.exporter=none -Dotel.bsp.schedule.delay=500 -Dotel.instrumentation.methods.include=com.atlas.application.service.LocationRestockScheduler[poll];com.atlas.application.service.PaymentRecoveryScheduler[poll]"
     export LOKI_URL="http://127.0.0.1:$LOKI_PORT" JAEGER_URL="http://127.0.0.1:$JAEGER_PORT"
 fi
 export ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true

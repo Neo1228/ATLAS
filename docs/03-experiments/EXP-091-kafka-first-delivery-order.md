@@ -185,7 +185,7 @@ sequenceDiagram
 
 ### 4. 수정 (F3, 이 PR)
 
-`KafkaReservationEventPublisher.publish`가 묶음을 64KB 이하의 덩어리로 나눠 덩어리마다 `flush`하고 모든 ack(또는 실패)를 받은 뒤 다음 덩어리 전송. producer `batch.size`는 덩어리의 두 배(128KB), linger는 1초(덩어리는 flush가 즉시 내보냄)로 해 덩어리 하나가 파티션마다 batch 하나에 담기는 구성. 한 파티션에 batch가 하나만 걸려 있으면 그 batch는 기록되거나 폐기되는 둘뿐이라 "뒤만 기록되는" 경우 부재. 전송 한도(`send-timeout`)는 묶음 전체의 한도에서 덩어리 한 개의 한도로 바뀌어 최악 소요가 2배가 되므로 `ReservationEventWorker`의 lease 검사를 `send-timeout`×2+5초로 상향(기본 PT30S ≥ 25초라 통과, 운영 설정 무변경)
+`KafkaReservationEventPublisher.publish`가 묶음을 64KB 이하의 덩어리로 나눠 덩어리마다 `flush`하고 모든 ack(또는 실패)를 받은 뒤 다음 덩어리 전송. producer `batch.size`는 덩어리의 두 배(128KB), linger는 1초(덩어리는 flush가 즉시 내보냄)로 해 덩어리 하나가 파티션마다 batch 하나에 담기는 구성. 한 파티션에 batch가 하나만 걸려 있으면 그 batch는 기록되거나 폐기되는 둘뿐이라 "뒤만 기록되는" 경우 부재. 전송 한도(`send-timeout`)는 묶음 전체의 한도에서 덩어리 한 개의 한도로 바뀌어 최악 소요가 2배가 되므로 `ReservationEventScheduler`의 lease 검사를 `send-timeout`×2+5초로 상향(기본 PT30S ≥ 25초라 통과, 운영 설정 무변경)
 
 ### 5. 조사한 층과 멈춘 이유
 
@@ -223,7 +223,7 @@ sequenceDiagram
 | --- | --- |
 | 덩어리 왕복이 늘어 relay 처리량이 부족해 lag 적체 | gauge와 정상부하(40 events/s)만으로 saturation 상한 평가 배제. 실제 포화 backlog-drain ratio는 EXP-100 EXP-105 closure에 기록. 결정: 64KB 외 다른 chunk size 비용은 범위 밖; 재검토 조건은 EXP-100의 ratio <0.8 또는 운영 20% throughput 저하 |
 | 큰 묶음(500)에서 한 덩어리가 파티션 3개에 나뉘어 batch가 여럿으로 분할되는 경우(덩어리 64KB, batch 128KB는 한 파티션 쏠림까지 담지만 레코드 크기 추정이 틀리면 깨짐) | 단위 시험(레코드가 64KB를 넘지 않음)과 `RelayOrderRepro`의 위반 감사. 추정 오차는 batch 크기를 덩어리의 두 배로 둔 이유 |
-| lease가 덩어리 소요보다 짧아 두 replica가 겹쳐 전송 | `ReservationEventWorker` 생성자가 `lease ≥ 2×send-timeout+5s`를 검사하고 기동 실패로 검출. 운영 기본값(PT30S, PT10S)은 통과 |
+| lease가 덩어리 소요보다 짧아 두 replica가 겹쳐 전송 | `ReservationEventScheduler` 생성자가 `lease ≥ 2×send-timeout+5s`를 검사하고 기동 실패로 검출. 운영 기본값(PT30S, PT10S)은 통과 |
 | 실패가 반복되어 시한 두 배(약 20초) 동안 scheduler thread 점유 | 전용 scheduler thread 하나(기존), `relay.failed` counter와 1분 throttle WARN(기존) |
 
 ### 9. 소비자 그룹 리밸런스 (두 번째 질문)

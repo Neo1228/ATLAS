@@ -48,28 +48,28 @@ class LocationCellGuard {
     <T> T call(UUID locationId, Supplier<T> action) {
         Cell cell = cells.computeIfAbsent(locationId, this::newCell);
         if (cell.permits != null && !cell.permits.tryAcquire()) {
-            rejection("bulkhead", locationId);
+            cell.bulkheadRejected.increment();
             throw new LocationClientException(LocationClientException.Failure.RETRYABLE_UNKNOWN,
                     "INVENTORY_BUSY", "Inventory in-flight call limit reached for this location");
         }
         try {
             if (!cell.allow(clock.instant())) {
-                rejection("circuit", locationId);
+                cell.circuitRejected.increment();
                 throw new LocationClientException(LocationClientException.Failure.RETRYABLE_UNKNOWN,
                         "INVENTORY_CIRCUIT_OPEN", "Inventory location circuit is open");
             }
             try {
                 T result = action.get();
                 cell.success();
-                calls(locationId, "success");
+                cell.successCalls.increment();
                 return result;
             } catch (LocationClientException exception) {
                 if (exception.failure() == LocationClientException.Failure.RETRYABLE_UNKNOWN) {
                     cell.failure(clock.instant());
-                    calls(locationId, "failure");
+                    cell.failureCalls.increment();
                 } else {
                     cell.success();
-                    calls(locationId, "rejected");
+                    cell.rejectedCalls.increment();
                 }
                 throw exception;
             } catch (RuntimeException exception) {
@@ -83,7 +83,22 @@ class LocationCellGuard {
     }
 
     private Cell newCell(UUID locationId) {
-        Cell cell = new Cell(maxConcurrentCalls > 0 ? new Semaphore(maxConcurrentCalls) : null);
+        Cell cell = new Cell(maxConcurrentCalls > 0 ? new Semaphore(maxConcurrentCalls) : null,
+                Counter.builder("atlas.inventory.location.calls")
+                        .description("Inventory location calls by outcome")
+                        .tag("location", locationId.toString()).tag("outcome", "success").register(meters),
+                Counter.builder("atlas.inventory.location.calls")
+                        .description("Inventory location calls by outcome")
+                        .tag("location", locationId.toString()).tag("outcome", "failure").register(meters),
+                Counter.builder("atlas.inventory.location.calls")
+                        .description("Inventory location calls by outcome")
+                        .tag("location", locationId.toString()).tag("outcome", "rejected").register(meters),
+                Counter.builder("atlas.inventory.location.bulkhead.rejected")
+                        .description("Inventory location calls rejected before sending")
+                        .tag("location", locationId.toString()).tag("reason", "bulkhead").register(meters),
+                Counter.builder("atlas.inventory.location.circuit.rejected")
+                        .description("Inventory location calls rejected before sending")
+                        .tag("location", locationId.toString()).tag("reason", "circuit").register(meters));
         Gauge.builder("atlas.inventory.location.circuit.open", cell,
                         value -> value.isOpen(clock.instant()) ? 1 : 0)
                 .description("1 when the inventory location circuit is open")
@@ -92,35 +107,25 @@ class LocationCellGuard {
         return cell;
     }
 
-    private void rejection(String reason, UUID locationId) {
-        String name = "bulkhead".equals(reason)
-                ? "atlas.inventory.location.bulkhead.rejected"
-                : "atlas.inventory.location.circuit.rejected";
-        Counter.builder(name)
-                .description("Inventory location calls rejected before sending")
-                .tag("location", locationId.toString())
-                .tag("reason", reason)
-                .register(meters)
-                .increment();
-    }
-
-    private void calls(UUID locationId, String outcome) {
-        Counter.builder("atlas.inventory.location.calls")
-                .description("Inventory location calls by outcome")
-                .tag("location", locationId.toString())
-                .tag("outcome", outcome)
-                .register(meters)
-                .increment();
-    }
-
     private final class Cell {
         private final Semaphore permits;
+        private final Counter successCalls;
+        private final Counter failureCalls;
+        private final Counter rejectedCalls;
+        private final Counter bulkheadRejected;
+        private final Counter circuitRejected;
         private int failures;
         private Instant openUntil;
         private boolean probeInFlight;
 
-        private Cell(Semaphore permits) {
+        private Cell(Semaphore permits, Counter successCalls, Counter failureCalls, Counter rejectedCalls,
+                Counter bulkheadRejected, Counter circuitRejected) {
             this.permits = permits;
+            this.successCalls = successCalls;
+            this.failureCalls = failureCalls;
+            this.rejectedCalls = rejectedCalls;
+            this.bulkheadRejected = bulkheadRejected;
+            this.circuitRejected = circuitRejected;
         }
 
         private synchronized boolean allow(Instant now) {

@@ -66,7 +66,7 @@
 - 앱 기본값: send-timeout PT10S, lease PT30S, poll PT0.2S
 - 운영 기본 묶음 100: 탐색 조건으로만 유지(아래)
 - BEFORE: `origin/main`(3f734147)에서 #660 커밋(d6b4d4ed)의 `atlas-application/src/main` 변경 4개 파일만 되돌려 별도 worktree `bootJar`
-- BEFORE 대상 파일: `KafkaReservationEventPublisher`, `ReservationEventConfiguration`, `ReservationEventWorker`, `application.yml` 주석
+- BEFORE 대상 파일: `KafkaReservationEventPublisher`, `ReservationEventConfiguration`, `ReservationEventScheduler`, `application.yml` 주석
 - AFTER: `origin/main` 그대로 `bootJar`
 - jar 구분: 해당 클래스 존재 여부(`CHUNK_BYTES`)
 - 짝짓기: 블록(= 새 스택 1개) 단위 BEFORE·AFTER 교차

@@ -10,7 +10,7 @@ import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountEmailSender;
 import com.atlas.account.service.AccountNotificationService;
 import com.atlas.account.service.AccountService;
-import com.atlas.application.service.AccountNotificationWorker;
+import com.atlas.application.service.AccountNotificationScheduler;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -84,7 +84,7 @@ class AccountNotificationOutboxIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AdjustableClock clock;
     @Autowired private RecordingEmailSender emails;
-    @Autowired private ObjectProvider<AccountNotificationWorker> worker;
+    @Autowired private ObjectProvider<AccountNotificationScheduler> worker;
 
     @Test
     void outboxAndItsWorkerAreOnWithoutAnyFlag() {

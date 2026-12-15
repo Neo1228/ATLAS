@@ -214,11 +214,11 @@ flowchart TD
 | 지점 | 무엇을 지키나 | 인스턴스가 여럿이면 | 분류 |
 |---|---|---|---|
 | `atlas-order/.../OrderServiceImpl.java:55`, `:591`, `OwnerLockRegistry.java:8-33` | 단일 판매자 주문의 결제 제출, 대조, 취소 직렬화 | 다른 JVM 차단 불가, `lockOrder`(`OrderRepository.java:25` PESSIMISTIC_WRITE) 행 잠금, `applyPayment`(`:417-456`)는 잠금 밖 스냅숏 결정 | 정합성 결함(H2) |
-| `atlas-payment/.../PaymentServiceImpl.java:169`, `:802`, `PaymentRefundWorkflow.java:266`, `PaymentWebhookProcessor.java:190` | 결제 단계 예약, PayPal 호출, 확정 직렬화 | 결제 행 안전: 예약 잠금(`:520-564`), 확정·요청 id 펜스(`:585-587`), 웹훅 `ON CONFLICT (event_id) DO NOTHING`(`PaymentWebhookEventRepository.java:21`). 남는 지점 동일 `PayPal-Request-Id` 중복 | 성능 저하(외부 호출 중복). 결과 반영은 위 행의 결함 |
+| `atlas-payment/.../PaymentServiceImpl.java:169`, `:802`, `PaymentRefunds.java:266`, `PaymentWebhooks.java:190` | 결제 단계 예약, PayPal 호출, 확정 직렬화 | 결제 행 안전: 예약 잠금(`:520-564`), 확정·요청 id 펜스(`:585-587`), 웹훅 `ON CONFLICT (event_id) DO NOTHING`(`PaymentWebhookEventRepository.java:21`). 남는 지점 동일 `PayPal-Request-Id` 중복 | 성능 저하(외부 호출 중복). 결과 반영은 위 행의 결함 |
 | `atlas-admission/.../AdmissionServiceImpl.java:56`, `:239-300` (`synchronized` + 메모리 cursor) | 만료 sweep 한 번에 하나, 다음 tick 위치 | 인스턴스마다 매 초 후보 조회. 판매자 SKU 카운터는 `FOR UPDATE SKIP LOCKED`(`QueueRepository.java:78`), 표 갱신은 상태 조건부 | 성능 저하(distributed-readiness 2절과 같음) |
 | `atlas-application/.../RedisStockAdmissionControl.java:215`, `:234` | Redis 시드, 연결 초기화 | 인스턴스 사이는 `SET NX`(`:225`) 담당 | 안전 |
 | `atlas-payment/.../CachingExchangeRateProvider.java:50-57` | 환율 단일 비행, 캐시 | 외부 호출 N배(실패 backoff로 상한). 금액은 결제 시도마다 행 잠금 아래 첫 값으로 고정(`PaymentServiceImpl.java:451-461`) | 성능 저하(ADR-0051, 0053이 이미 정함) |
-| `atlas-payment/.../PaymentRecoveryServiceImpl.java:36-37`, `:69`; `ScheduledExpiryMetricsWorker.java:73` | 지표 스냅숏, 로그 | 지표, 로그만 | 안전 |
+| `atlas-payment/.../PaymentRecoveryServiceImpl.java:36-37`, `:69`; `ScheduledExpiryMetricsScheduler.java:73` | 지표 스냅숏, 로그 | 지표, 로그만 | 안전 |
 
 ### 메모리 상태·캐시·한도
 
@@ -231,18 +231,18 @@ flowchart TD
 | `atlas-application/.../LocationCallBulkhead.java:23`, `atlas-payment/.../PayPalCallBulkhead.java:23`, `:28` | 요청 스레드의 외부 호출 동시 상한 | 클러스터 상한 N × 설정값. 스레드 보호 목적은 인스턴스별, 외부 quota는 설정값 = 전체 ÷ N | 성능 저하 |
 | `HttpLocationClient.java:33` | location별 RestClient | 설정 수로 한정 | 안전 |
 | `SampledFailureLog.java:21`, 각 worker의 `AtomicLong` 로그 간격 | 로그 표본 | 로그량 N배 | 성능 저하 |
-| `AccountNotificationWorker.java:38-41`, `DatabaseSignalMetrics.java:44-45`, `LedgerAuditMetrics.java:31-32`, `PayoutRiskMetrics.java:16`, `ReturnInspectionMetrics.java:18`, `PayoutDispatchWorker.java:44` | DB에서 읽은 전체 값 게이지 | 인스턴스마다 같은 전체 값 산출. 대시보드에서 `sum`이면 N배 | 성능 저하(관측) |
+| `AccountNotificationScheduler.java:38-41`, `DatabaseSignalMetrics.java:44-45`, `LedgerAuditMetrics.java:31-32`, `PayoutRiskMetrics.java:16`, `ReturnInspectionMetrics.java:18`, `PayoutDispatchScheduler.java:44` | DB에서 읽은 전체 값 게이지 | 인스턴스마다 같은 전체 값 산출. 대시보드에서 `sum`이면 N배 | 성능 저하(관측) |
 | ID 생성(`PaymentConfiguration.java:14`, `UUID.randomUUID`, `uuidv7()`) | 행 id | 프로세스 안 순번 부재 | 안전 |
 
 ### 스케줄 작업
 
 | 지점 | 인스턴스 사이 장치 | 분류 |
 |---|---|---|
-| 주문, checkout 만료 sweep (`ScheduledExpiryMetricsWorker.java:46`, `:51`, `ExpirySweepLockRepository.java:43-63`) | session advisory try-lock, 행마다 잠금 + 상태 재확인 | **조건부.** PgBouncer H5a 겹침 15~24·잔여 lock 1, transaction 락 교체 |
+| 주문, checkout 만료 sweep (`ScheduledExpiryMetricsScheduler.java:46`, `:51`, `ExpirySweepLockRepository.java:43-63`) | session advisory try-lock, 행마다 잠금 + 상태 재확인 | **조건부.** PgBouncer H5a 겹침 15~24·잔여 lock 1, transaction 락 교체 |
 | 결제 복구 claim (`PaymentRecoveryRepository.java:164-200`, `:191`) | `FOR UPDATE SKIP LOCKED`, lease 60초, 펜스(`:510`) | 안전(PayPal 요청 id 멱등 전제) |
 | 결제 복구 소진 표시 (`PaymentRecoveryRepository.java:493-508`) | 잠금 없는 조건부 UPDATE를 인스턴스마다 매 초 | 성능 저하 |
 | PayPal 웹훅 재시도 (`PayPalWebhookRetryRepository.java:51-100`) | `SKIP LOCKED` + lease 펜스 | 안전 |
-| 지급 dispatch (`JdbcPayoutDispatchRepository.java:57-72`, `:66`) | `SKIP LOCKED`, lease 60초, `sender_batch_id` 중복을 원 배치로 채택 | 안전(PayPal 멱등 전제) |
+| 지급 dispatch (`PayoutDispatchRepository.java:57-72`, `:66`) | `SKIP LOCKED`, lease 60초, `sender_batch_id` 중복을 원 배치로 채택 | 안전(PayPal 멱등 전제) |
 | 인증 메일 outbox (`AccountNotificationRepository.java:41-66`, `:48`) | `SKIP LOCKED`, lease 2분, 완료 펜스 | 안전. SMTP 수락 뒤 완료 전 종료면 lease 뒤 1회 추가 발송(ADR-0102 재검토 신호) |
 | 판매자 잔액 마감 (`SettlementBalanceCheckpointRepository.java:37`) | 커서 행 `SKIP LOCKED` | 안전 |
 | location 예약, 재입고, checkout 마무리 (`LocationReservationRepository.java:197-215`, `LocationRestockRepository.java:47-60`, `CheckoutFinalizationServiceImpl.java:189-210`) | `SKIP LOCKED` + lease, 마무리는 잠금 없는 조회 후 행 잠금 + 상태 재확인 | 안전(마무리 조회는 N배). location 쓰기 fencing은 EXP-117 G1 |
@@ -260,8 +260,8 @@ flowchart TD
 | JWT 서명 키 (`AccountJwtConfiguration.java:41-51`, `application.yml:111-113`, `compose.yaml:41`) | 비밀이 없고 임시 키를 허용하면 인스턴스마다 다른 키 | 성능 저하(401로 닫힘, H4) ,  배포 제약 |
 | refresh 세션, action token, MFA 챌린지 (`AccountRepository.java:106`, `:276-296`, `:372-385`) | DB 행 잠금 + 조건부 소비 | 안전 |
 | HTTP 세션 | `STATELESS` | 안전 |
-| 앱 시계 기한: admission `QueueRepository.java:173-175`/`AdmissionServiceImpl.java:240`, 주문 `OrderRepository.java:59`/`OrderServiceImpl.java:408`, location `InventoryReservationService.java:90`/`:183`, 계정 `AccountRepository.java:122`/`:279`, 결제 `PaymentServiceImpl.java:544`/`PaymentRecoveryWorker.java:239`/`PaymentRecoveryRepository.java:459-481` | 시계 차이만큼 이르거나 늦게 만료. 상태는 행 잠금 + 재확인 담당 | 성능 저하 ,  배포 제약(NTP) |
-| DB 시계 lease (`PaymentRecoveryRepository.java:186-195`, `PayPalWebhookRetryRepository.java:61`, `JdbcPayoutDispatchRepository.java:63`) | 앱 시계와 무관 | 안전 |
+| 앱 시계 기한: admission `QueueRepository.java:173-175`/`AdmissionServiceImpl.java:240`, 주문 `OrderRepository.java:59`/`OrderServiceImpl.java:408`, location `InventoryReservationService.java:90`/`:183`, 계정 `AccountRepository.java:122`/`:279`, 결제 `PaymentServiceImpl.java:544`/`PaymentRecoveryScheduler.java:239`/`PaymentRecoveryRepository.java:459-481` | 시계 차이만큼 이르거나 늦게 만료. 상태는 행 잠금 + 재확인 담당 | 성능 저하 ,  배포 제약(NTP) |
+| DB 시계 lease (`PaymentRecoveryRepository.java:186-195`, `PayPalWebhookRetryRepository.java:61`, `PayoutDispatchRepository.java:63`) | 앱 시계와 무관 | 안전 |
 | location workflow lease 앱 시계(`LocationReservationServiceImpl.java:110-112`) | 시계 차이만큼 이른 재claim, 펜스는 lease token. `CLAIMED` 오답(EXP-117 G1) 수정 | 정합성 결함(고침) |
 | 로컬 파일 | `Files.*`, `FileOutputStream`, 임시 파일 0곳, CSV는 메모리 판독 | 안전 |
 | 종료 (`SchedulingConfiguration.java:61-62`) | scheduler는 진행 작업을 10초 대기. `kill -9`면 lease 만료 뒤 다른 인스턴스의 인수 | 안전 |
@@ -475,7 +475,7 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 
 - 결제 재조회 시험 2개: 이 브랜치 `PaymentWorkflowCrashWindowIntegrationTest` 5/5(캠페인 주문 경로 첫 실행)
 - sweep 잠금 변경 뒤 통과: `BuyerFlowIntegrationTest` 50, `ScheduledExpiryMultiInstanceIntegrationTest` 3(컨텍스트 2개, 만료 1회 확인)
-- `SellerCouponRedemptionIntegrationTest` 7, `ScheduledExpiryMetricsWorkerTest` 4, `JdbcExpirySweepLockRepositoryTest` 2
+- `SellerCouponRedemptionIntegrationTest` 7, `ScheduledExpiryMetricsSchedulerTest` 4, `JdbcExpirySweepLockRepositoryTest` 2
 
 ### 오염된 첫 1부 실행 (잠금 없이, 판정에 쓰지 않음)
 

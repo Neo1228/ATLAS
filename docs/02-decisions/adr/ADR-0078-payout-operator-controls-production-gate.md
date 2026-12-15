@@ -87,7 +87,7 @@
 - 지급 일정: 정의 0건
   - 지급 생성 경로: Seller 요청만
   - 지급 생성 `@Scheduled`: 0건
-  - `@Scheduled` 용도: `PayoutDispatchWorker` outbox 폴링, `PayoutRiskMetrics`
+  - `@Scheduled` 용도: `PayoutDispatchScheduler` outbox 폴링, `PayoutRiskMetrics`
 - 건당 한도, provider 잔액 사전 확인: 미적용(코드 0건)
   - 탐색 범위: `atlas-payment/src/main`, `service/payout`
   - `insufficient`, 건당 상한 관련 코드 0건(git grep)

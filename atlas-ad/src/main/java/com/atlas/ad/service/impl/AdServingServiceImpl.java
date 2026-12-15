@@ -33,15 +33,16 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,6 +51,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdServingServiceImpl implements AdServingService {
+    private static final List<String> EVENT_RESULTS = List.of("accepted", "duplicate", "duplicate_impression",
+            "unmatched", "expired", "charged", "reconciled");
+    private static final List<String> FREQUENCY_RESULTS = List.of("reserved", "capped", "unavailable",
+            "missing_identity");
+    private static final ThreadLocal<MessageDigest> SHA_256 = ThreadLocal.withInitial(() -> {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    });
+    private static final HexFormat HEX = HexFormat.of();
+
     private final AdCampaignRepository campaigns;
     private final AdBudgetRepository budgets;
     private final AdBidRepository bids;
@@ -60,6 +74,13 @@ public class AdServingServiceImpl implements AdServingService {
     private final Optional<AdFrequencyCap> frequencyCap;
     private final Clock clock;
     private final MeterRegistry metrics;
+    private final Map<AdNoBidReason, Counter> noBidCounters;
+    private final Map<String, Counter> bidOutcomeCounters;
+    private final Map<String, Timer> bidTimers;
+    private final Map<String, Counter> frequencyCapCounters;
+    private final Map<String, Counter> eventCounters;
+    private final Counter conversionValueCounter;
+    private final Counter expiredCounter;
 
     public AdServingServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
             AdBidRepository bids, AdEventRepository events, AdLedgerRepository ledger,
@@ -75,6 +96,34 @@ public class AdServingServiceImpl implements AdServingService {
         this.frequencyCap = frequencyCap;
         this.clock = clock;
         this.metrics = metrics;
+        this.noBidCounters = new EnumMap<>(AdNoBidReason.class);
+        for (AdNoBidReason reason : AdNoBidReason.values()) {
+            noBidCounters.put(reason, Counter.builder("atlas.ad.no_bid").tag("reason", reason.name())
+                    .register(metrics));
+        }
+        this.bidOutcomeCounters = new HashMap<>();
+        this.bidTimers = new HashMap<>();
+        for (String outcome : List.of("bid", "no_bid")) {
+            bidOutcomeCounters.put(outcome, Counter.builder("atlas.ad.bid.outcome").tag("result", outcome)
+                    .register(metrics));
+            bidTimers.put(outcome, Timer.builder("atlas.ad.bid").tag("result", outcome)
+                    .publishPercentileHistogram().register(metrics));
+        }
+        this.frequencyCapCounters = new HashMap<>();
+        for (String result : FREQUENCY_RESULTS) {
+            frequencyCapCounters.put(result, Counter.builder("atlas.ad.frequency_cap").tag("result", result)
+                    .register(metrics));
+        }
+        this.eventCounters = new HashMap<>();
+        for (AdEventType type : AdEventType.values()) {
+            for (String result : EVENT_RESULTS) {
+                eventCounters.put(type.name() + "|" + result,
+                        Counter.builder("atlas.ad.event").tag("type", type.name()).tag("result", result)
+                                .register(metrics));
+            }
+        }
+        this.conversionValueCounter = Counter.builder("atlas.ad.conversion.value_micros").register(metrics);
+        this.expiredCounter = Counter.builder("atlas.ad.expired").register(metrics);
     }
 
     @Override
@@ -326,7 +375,7 @@ public class AdServingServiceImpl implements AdServingService {
             }
             eventMetric(type, "accepted");
             if (valueMicros != null) {
-                Counter.builder("atlas.ad.conversion.value_micros").register(metrics).increment(valueMicros);
+                conversionValueCounter.increment(valueMicros);
             }
             return new AdResponse.EventResult(request.eventId(), type.name(), false, false, 0);
         }
@@ -499,7 +548,7 @@ public class AdServingServiceImpl implements AdServingService {
             }
         }
         if (expired > 0) {
-            Counter.builder("atlas.ad.expired").register(metrics).increment(expired);
+            expiredCounter.increment(expired);
         }
         return expired;
     }
@@ -574,7 +623,7 @@ public class AdServingServiceImpl implements AdServingService {
                     continue;
                 }
                 eventMetric(AdEventType.CONVERSION, "reconciled");
-                Counter.builder("atlas.ad.conversion.value_micros").register(metrics).increment(valueMicros);
+                conversionValueCounter.increment(valueMicros);
                 converted++;
             }
             if (candidates.size() < batchSize) break;
@@ -611,22 +660,20 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     private void frequencyCapMetric(String result) {
-        Counter.builder("atlas.ad.frequency_cap").tag("result", result).register(metrics).increment();
+        frequencyCapCounters.get(result).increment();
     }
 
     private void noBid(AdNoBidReason reason) {
-        Counter.builder("atlas.ad.no_bid").tag("reason", reason.name()).register(metrics).increment();
+        noBidCounters.get(reason).increment();
     }
 
     private void recordBid(long startedNanos, String outcome) {
-        Counter.builder("atlas.ad.bid.outcome").tag("result", outcome).register(metrics).increment();
-        Timer.builder("atlas.ad.bid").tag("result", outcome).publishPercentileHistogram().register(metrics)
-                .record(Duration.ofNanos(System.nanoTime() - startedNanos));
+        bidOutcomeCounters.get(outcome).increment();
+        bidTimers.get(outcome).record(Duration.ofNanos(System.nanoTime() - startedNanos));
     }
 
     private void eventMetric(AdEventType type, String result) {
-        Counter.builder("atlas.ad.event").tag("type", type.name()).tag("result", result)
-                .register(metrics).increment();
+        eventCounters.get(type.name() + "|" + result).increment();
     }
 
     private static long elapsedMs(long startedNanos) {
@@ -646,12 +693,9 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     private static String sha256(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable", exception);
-        }
+        MessageDigest digest = SHA_256.get();
+        digest.reset();
+        return HEX.formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
     }
 
     private static String advertisementMarkup(AdCreative creative, UUID campaignId, UUID bidId,

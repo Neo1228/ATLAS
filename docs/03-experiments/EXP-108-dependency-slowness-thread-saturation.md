@@ -41,8 +41,8 @@
 | `POST /api/checkouts/{id}/payment` | `CheckoutPaymentServiceImpl` → `PaymentServiceImpl.submitCheckout*` | `CheckoutPaymentServiceImpl.java:147-148` | 아니오. transaction은 139행 종료 |
 | `GET /api/checkouts/{id}/payment/return`, `/api/orders/{id}/payment/return` | `completeCheckoutApproval`/`completeApproval` → `PaymentServiceImpl.completeApprovalForOwner` | `PaymentServiceImpl.java:192` | 아니오. 조회 transaction(170-188)이 끝난 뒤 호출 |
 | `POST …/reconcile`, `POST …/cancel` | `reconcile*`, `voidAuthorization*`, `reconcileForCancellation` → `performPhase` | `PaymentServiceImpl.java:625,627,630` | 아니오. `reservePhase` 520-563과 `finalizePhase` 580-601 사이에서만 호출 |
-| `POST /api/webhooks/paypal`(인증 없음, `ApiSecurityConfiguration`의 `permitAll`) | `PayPalWebhookService.handle` → `PaymentWebhookProcessor.verifyPayPalWebhook` → `PayPalRestClient.postWebhook` | `PayPalWebhookService.java:39`, `PaymentWebhookProcessor.java:63` | 아니오. 검증은 transaction(`PayPalWebhookService.java:51`) 시작 전 |
-| 환불 | `OrderRefundServiceImpl.refund` → `PaymentRefundWorkflow` | `OrderRefundServiceImpl.java:154-155`, `PaymentRefundWorkflow.java:214-216` | 아니오 |
+| `POST /api/webhooks/paypal`(인증 없음, `ApiSecurityConfiguration`의 `permitAll`) | `PayPalWebhookService.handle` → `PaymentWebhooks.verifyPayPalWebhook` → `PayPalRestClient.postWebhook` | `PayPalWebhookService.java:39`, `PaymentWebhooks.java:63` | 아니오. 검증은 transaction(`PayPalWebhookService.java:51`) 시작 전 |
+| 환불 | `OrderRefundServiceImpl.refund` → `PaymentRefunds` | `OrderRefundServiceImpl.java:154-155`, `PaymentRefunds.java:214-216` | 아니오 |
 
 - 모든 provider 호출: `PayPalRestClient` 경유
 - 연결 2 s/읽기 10 s: `PayPalRestClient.java:54-55` 정의, `:305-312` JDK `HttpClient`·`setReadTimeout` 적용
@@ -76,7 +76,7 @@
 
 ### worker provider 호출 경로
 
-- `PaymentRecoveryWorker`: `resolveExpiredApproval`(`:217`)와 `orders.reconcilePayment`(`:241`), `retryRefundOperation`(`:258`)
+- `PaymentRecoveryScheduler`: `resolveExpiredApproval`(`:217`)와 `orders.reconcilePayment`(`:241`), `retryRefundOperation`(`:258`)
 - 실행 컨텍스트: 스케줄러 스레드, 요청 경로와 같은 `PaymentServiceImpl`/`PayPalRestClient`
 - 호출 스택 구분: 요청 스레드·worker 구분 불가
 - 위치 worker: `LocationReservationServiceImpl.recoverDue`(`:280`)에서 `process`(`:302`), `inventory.reserve`(`:345,411`)

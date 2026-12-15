@@ -2,7 +2,7 @@ package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.application.service.PaymentRecoveryWorker;
+import com.atlas.application.service.PaymentRecoveryScheduler;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -88,7 +88,7 @@ class PaymentRecoveryRetryBudgetIntegrationTest extends PayPalIntegrationTestSup
     @Autowired
     private ProductService products;
 
-    private PaymentRecoveryWorker worker;
+    private PaymentRecoveryScheduler worker;
     private int maxAttempts;
     private int maxAbandonedClaims;
     private Duration maxAge;
@@ -123,7 +123,7 @@ class PaymentRecoveryRetryBudgetIntegrationTest extends PayPalIntegrationTestSup
         maxAge = environment.getRequiredProperty("atlas.payment.recovery.max-age", Duration.class);
         leaseDuration = environment.getRequiredProperty("atlas.payment.recovery.lease-duration", Duration.class);
         // 운영 기본값(application.yml) 그대로의 worker.
-        worker = new PaymentRecoveryWorker(recovery, payments, orders, checkouts, refunds,
+        worker = new PaymentRecoveryScheduler(recovery, payments, orders, checkouts, refunds,
                 new SimpleMeterRegistry(),
                 environment.getRequiredProperty("atlas.payment.recovery.batch-size", Integer.class),
                 leaseDuration, maxAttempts, maxAbandonedClaims, maxAge,

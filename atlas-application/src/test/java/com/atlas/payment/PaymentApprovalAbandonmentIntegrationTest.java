@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
-import com.atlas.application.service.PaymentRecoveryWorker;
+import com.atlas.application.service.PaymentRecoveryScheduler;
 import com.atlas.order.service.CartService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -79,13 +79,13 @@ class PaymentApprovalAbandonmentIntegrationTest extends PayPalIntegrationTestSup
     @Autowired private InventoryService inventory;
     @Autowired private JdbcTemplate jdbc;
 
-    private PaymentRecoveryWorker worker;
+    private PaymentRecoveryScheduler worker;
 
     @BeforeEach
     void setUp() {
         AppendOnlyTestReset.clear(jdbc, "payment_recovery_operator_action");
         jdbc.update("DELETE FROM payment_recovery_job");
-        worker = new PaymentRecoveryWorker(
+        worker = new PaymentRecoveryScheduler(
                 recovery, payments, orders, checkouts, refunds, new SimpleMeterRegistry(), 10,
                 Duration.ofSeconds(60), 8, 8, Duration.ofHours(24), Duration.ofSeconds(1),
                 Duration.ofMinutes(15));

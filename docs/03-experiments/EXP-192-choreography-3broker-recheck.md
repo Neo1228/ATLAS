@@ -615,7 +615,7 @@ sha256 `4b869129daf313ccb46b01472835fb8f584254f3d54ad79a382b622dbe42b602`
 | 서비스 process 실행 환경 | Python process 5개를 runner 컨테이너 1개에 모음 | Python 컨테이너 10개(orch 1, client 1, location, payment, ledger, notify 각 2 instance), JVM 0개 | JVM 1개(`atlas-application`), `atlas-inventory-location`을 켜면 JVM 2개(기본은 꺼짐) |
 | PostgreSQL 인스턴스 | 2(오케스트레이터 1, 단계 서비스 4 database 공유 1) | 5(`pg-orch`, `pg-loc`, `pg-pay`, `pg-led`, `pg-ntf`), 인스턴스마다 database 1개 | 1(`atlas` database에 order, payment, settlement, inventory 모두), location을 켜면 `atlas_inventory` 별도 database 추가 |
 | 같은 database를 쓰는 쌍 | 단계 서비스 4개는 같은 인스턴스의 다른 database라 연결과 transaction은 분리 | 0쌍(모든 서비스가 자기 인스턴스). 예외: (am) 변형에서 payment와 ledger가 `pg-pay` 하나를 씀(`pg-led`는 유휴) | order, payment, settlement, inventory가 같은 database. `applyPaymentResult`가 한 `transactions.execute`로 payment, 정산 기록, 재고 확정, 주문 PAID를 처리 |
-| 오케스트레이터 | runner 안 process | `svc-orch` 1개(패턴 a, d), 패턴 c는 order 서비스 역할로 같은 컨테이너 | `ReservationWorkflowProcessor`와 `payment_recovery_job`이 같은 application JVM 안 durable workflow |
+| 오케스트레이터 | runner 안 process | `svc-orch` 1개(패턴 a, d), 패턴 c는 order 서비스 역할로 같은 컨테이너 | `ReservationTransitions`와 `payment_recovery_job`이 같은 application JVM 안 durable workflow |
 | 부하 생성기 | 서비스와 같은 컨테이너 | `svc-client`(cpuset 8-9) | k6 등 외부 |
 | Kafka | broker 1대 | broker 3대 | 이벤트 로그 relay용 3 broker(ADR-0143) |
 

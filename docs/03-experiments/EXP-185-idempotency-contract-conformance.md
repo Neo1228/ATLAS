@@ -186,7 +186,7 @@
 ## 사전 등록 정정(측정 0건 시점, 하네스 구동 전)
 
 - 정정 시각: 하네스 첫 실행 전. 코드를 다시 읽다 찾은 사실 오류이며 예측은 바꾸지 않고 오류만 기록
-- 정정 1: `admission_ticket` tombstone purge는 기본 활성(`AdmissionTombstoneWorker`의 `matchIfMissing = true`, `application.yml`의 `purge-enabled: true`), 보존 기준 `P30D`, 하한 1일
+- 정정 1: `admission_ticket` tombstone purge는 기본 활성(`AdmissionTombstoneScheduler`의 `matchIfMissing = true`, `application.yml`의 `purge-enabled: true`), 보존 기준 `P30D`, 하한 1일
   - 이 보존 기간은 코드 주석과 `application.yml`에 "같은 Idempotency-Key 재요청이 기존 ticket을 돌려받는 기간"으로 명시
   - H4의 "만료 정책 문서화 0건"은 admission 한정으로 틀린 서술. 문서화 0건 → admission 1건으로 정정하고 판정에서 이 정정을 반영
   - 영향: 9, 10번 campaign/hot SKU join의 key는 EXPIRED/CHECKOUT_FAILED 상태 30일 뒤 재사용 가능. 이 재사용의 이중 side effect 여부는 구동 대상 아님(Clock 조작 필요), 코드 근거만 기록

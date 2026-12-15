@@ -26,9 +26,9 @@ import com.atlas.payment.repository.PaymentRecoveryRepository;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.payment.service.impl.FxConversionService;
 import com.atlas.payment.service.impl.OwnerLockRegistry;
-import com.atlas.payment.service.impl.PaymentRefundWorkflow;
+import com.atlas.payment.service.impl.PaymentRefunds;
 import com.atlas.payment.service.impl.PaymentServiceImpl;
-import com.atlas.payment.service.impl.PaymentWebhookProcessor;
+import com.atlas.payment.service.impl.PaymentWebhooks;
 import java.time.Duration;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -97,8 +97,8 @@ class CrossInstancePaymentRaceTest extends PayPalIntegrationTestSupport {
     @Autowired private PaymentRecoveryRepository recovery;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private FxConversionService fxConversionService;
-    @Autowired private PaymentRefundWorkflow refundWorkflow;
-    @Autowired private PaymentWebhookProcessor webhookProcessor;
+    @Autowired private PaymentRefunds refundWorkflow;
+    @Autowired private PaymentWebhooks webhookProcessor;
 
     @Test
     void concurrentPaymentSubmissionCreatesOneAttemptAndOneProviderOrder() throws Exception {

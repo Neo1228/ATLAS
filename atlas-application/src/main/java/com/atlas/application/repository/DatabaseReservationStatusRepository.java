@@ -37,6 +37,7 @@ public class DatabaseReservationStatusRepository implements ReservationStatusRea
         config.setMaximumPoolSize(maxPoolSize);
         config.setMinimumIdle(1);
         config.setConnectionTimeout(connectionTimeout.toMillis());
+        config.setValidationTimeout(Math.max(250, Math.min(500, connectionTimeout.toMillis() / 2)));
         config.setReadOnly(true);
         this.dataSource = new HikariDataSource(config);
         this.jdbc = new JdbcTemplate(dataSource);

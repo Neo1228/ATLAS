@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.application.config.ReservationEventConfiguration;
 import com.atlas.application.provider.event.ReservationEventBrokerPublisher;
-import com.atlas.application.service.ReservationEventWorker;
+import com.atlas.application.service.ReservationEventScheduler;
 import com.atlas.order.repository.ReservationEventRepository;
 import com.atlas.order.persistence.projection.ReservationEvent;
 import com.atlas.order.service.ReservationEventService;
@@ -84,7 +84,7 @@ class ReservationEventKafkaIntegrationTest {
             // 첫 묶음은 Kafka에 실제로 보낸 뒤 실패로 처리해, ack는 받았지만 cursor는 못 옮긴 상황을 만든다.
             FailingAfterSendPublisher publisher = new FailingAfterSendPublisher(kafkaPublisher, 1);
             SimpleMeterRegistry meters = new SimpleMeterRegistry();
-            ReservationEventWorker worker = new ReservationEventWorker(
+            ReservationEventScheduler worker = new ReservationEventScheduler(
                     eventLog, publisher, meters, 4, Duration.ofSeconds(30), Duration.ofSeconds(10));
 
             worker.poll();

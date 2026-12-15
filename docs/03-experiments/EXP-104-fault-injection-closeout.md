@@ -450,7 +450,7 @@ EXP-095가 확인하지 못한 칸 다섯 가지의 종결 필수
 - **원인은 복구 코드에서 읽었다(이슈 #702 (5))**
   - 인수 쿼리(`LocationReservationRepository.claimNextDue`): workflow 하나를 `workflow_state IN (PENDING, RETRY_PENDING, COMPENSATING, COMPENSATION_REQUIRED, CANCEL_PENDING) AND next_attempt_at <= now AND (lease_token IS NULL OR lease_until <= now)` 조건으로 `FOR UPDATE SKIP LOCKED` claim
   - 즉 인수 조건은 "남은 lease 시간이 정지보다 짧다"가 아니라 "그 workflow의 `lease_until`이 지났고 아직 비종결 상태이며 다른 application의 worker가 그 뒤에 polling한다"
-  - 그 worker(`LocationReservationWorker.poll`)는 `fixedDelay` PT1S로 돌고, 한 번에 batch 100(`recoverDue`)까지 **claim한 workflow를 그 자리에서 처리(원격 호출 포함)한 뒤 다음을 claim**하는 직렬 루프, 스케줄러 스레드는 3개(`orderInventoryRecoveryTaskScheduler`)를 coordinator, finalizer, 재입고가 나눠 사용
+  - 그 worker(`LocationReservationScheduler.poll`)는 `fixedDelay` PT1S로 돌고, 한 번에 batch 100(`recoverDue`)까지 **claim한 workflow를 그 자리에서 처리(원격 호출 포함)한 뒤 다음을 claim**하는 직렬 루프, 스케줄러 스레드는 3개(`orderInventoryRecoveryTaskScheduler`)를 coordinator, finalizer, 재입고가 나눠 사용
   - 그래서 lease 만료 뒤 인수까지 지연 존재(측정: 인수 claim − 이전 `lease_until`이 0.02 / 0.31 / 0.53 / 0.67 / 1.06초, 최소/25%/중앙/75%/최대, n=44)
   - 깨끗한 S=15에서 L=15인 lease는 정지 시작 직전의 갱신 시각에 따라 **모두 정지가 끝나기 0.29~1.22초 전에 만료**(60개 전부)
   - 만료 뒤 1초 안팎의 polling 지연을 넘기기 전에 정지가 끝나면(`unpause`) 정지된 application이 깨어나 자기 workflow를 이어서 완료
@@ -498,7 +498,7 @@ EXP-095가 확인하지 못한 칸 다섯 가지의 종결 필수
 
 ### (5) 15초에서 7/11만 인수된 이유
 
-- "후속 실행 2"의 C1 둘째 절에 복구 코드(`claimNextDue`, `recoverDue`, `LocationReservationWorker`)에서 읽은 실제 규칙과 시각표 검증(기대 인수 39 대 관측 44)을 넣고 모형 문장을 고침
+- "후속 실행 2"의 C1 둘째 절에 복구 코드(`claimNextDue`, `recoverDue`, `LocationReservationScheduler`)에서 읽은 실제 규칙과 시각표 검증(기대 인수 39 대 관측 44)을 넣고 모형 문장을 고침
 - worker 스레드가 막힌 시간을 jstack으로 직접 확인 불가
 
 ## 종결 표 (모든 항목의 끝 상태)

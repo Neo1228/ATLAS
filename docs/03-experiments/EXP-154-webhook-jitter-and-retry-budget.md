@@ -28,7 +28,7 @@
 
 ## 변경
 
-- `ReservationWebhookWorker`
+- `ReservationWebhookScheduler`
   - claim size 기본 200
   - retry budget = `max(1, ceil(claimed × 0.1))`
   - retry delay `random(0, min(60s, 1s × 2^(attempt-1)))`
@@ -126,7 +126,7 @@
 
 ## 테스트
 
-- `ReservationWebhookWorkerTest`
+- `ReservationWebhookSchedulerTest`
   - 성공 시 DELIVERED
   - attempt 1 full jitter가 0~1초 범위
   - 실패 10건, budget 1건에서 1 RETRY, 9 DEFER, attempts 미증가

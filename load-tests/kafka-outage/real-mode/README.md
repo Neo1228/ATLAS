@@ -12,7 +12,7 @@
 
 | 하는 일 | 그대로 쓰는 것 |
 | --- | --- |
-| 이벤트 로그(cursor, 0.2초 poll, 묶음 500, lease 30초, replica 2대) | lease 규칙은 `ReservationEventWorker`와 동일 |
+| 이벤트 로그(cursor, 0.2초 poll, 묶음 500, lease 30초, replica 2대) | lease 규칙은 `ReservationEventScheduler`와 동일 |
 | 실제 publisher 호출(`publish(List<ReservationEvent>)`) | `KafkaReservationEventPublisher` 클래스 그대로 |
 | producer 설정 | `ReservationEventConfiguration.reservationEventProducerFactory(...)` 그대로 |
 | broker 장애 | `docker pause`/`unpause` 또는 `docker kill` + `start` |

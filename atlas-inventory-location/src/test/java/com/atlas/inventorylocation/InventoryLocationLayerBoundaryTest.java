@@ -8,7 +8,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.Test;
 import com.atlas.inventorylocation.exception.InventoryLocationException;
 import com.atlas.inventorylocation.model.LocationReservationStatus;
-import com.atlas.inventorylocation.service.InventoryReservationExpiryWorker;
+import com.atlas.inventorylocation.service.InventoryReservationExpiryScheduler;
 import com.atlas.inventorylocation.service.InventoryReservationService;
 import com.atlas.order.exception.LocationClientException;
 import com.atlas.order.model.RemoteReservationStatus;
@@ -106,14 +106,14 @@ class InventoryLocationLayerBoundaryTest {
     }
 
     @Nested
-    static class InventoryReservationExpiryWorkerTest {
+    static class InventoryReservationExpirySchedulerTest {
 
         @Test
         void repeatedServiceFailureIsContainedForTheNextFixedDelayPoll() {
             InventoryReservationService reservations = mock(InventoryReservationService.class);
             doThrow(new IllegalStateException("database unavailable"))
                     .when(reservations).expireDue(10);
-            InventoryReservationExpiryWorker worker = new InventoryReservationExpiryWorker(reservations, 10);
+            InventoryReservationExpiryScheduler worker = new InventoryReservationExpiryScheduler(reservations, 10);
 
             worker.poll();
             worker.poll();

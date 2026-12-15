@@ -354,7 +354,7 @@ class PayPalWebhookServiceTest {
     }
 
     @Nested
-    static class PayPalWebhookRetryWorkerMetricsTest {
+    static class PayPalWebhookRetrySchedulerMetricsTest {
 
         private static final String RUNS_METRIC = "atlas.paypal.webhook.retry.runs";
         private static final String CLAIMED_METRIC = "atlas.paypal.webhook.retry.claimed";
@@ -367,7 +367,7 @@ class PayPalWebhookServiceTest {
         private final PayPalWebhookRetryService retries = mock(PayPalWebhookRetryService.class);
         private final PayPalWebhookService webhooks = mock(PayPalWebhookService.class);
         private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        private final PayPalWebhookRetryWorker worker = new PayPalWebhookRetryWorker(retries, webhooks, meters, Duration.ofSeconds(15));
+        private final PayPalWebhookRetryScheduler worker = new PayPalWebhookRetryScheduler(retries, webhooks, meters, Duration.ofSeconds(15));
 
 
 
@@ -397,7 +397,7 @@ class PayPalWebhookServiceTest {
         void defersRetryWhenClaimBudgetIsExhausted() {
             PaymentWebhookEventResponse first = event("budget-first");
             PaymentWebhookEventResponse second = event("budget-second");
-            PayPalWebhookRetryWorker budgeted = new PayPalWebhookRetryWorker(
+            PayPalWebhookRetryScheduler budgeted = new PayPalWebhookRetryScheduler(
                     retries, webhooks, meters, Duration.ofSeconds(15), 2, 0.0);
             when(retries.pollDue(2)).thenReturn(new WebhookRetryResponse.RetryPoll(
                     List.of(claim(first, "lease-b1"), claim(second, "lease-b2")), 0));

@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * 하나라도 실패하거나 시간이 지나면 예외를 던져 호출자가 행을 지우거나 cursor를 옮기지 못하게 한다.
  *
  * <p>알림의 key는 accountId라 같은 계정의 요청은 같은 파티션에서 순서가 유지되고, 감사의 key는 aggregateId다(감사 payload
- * 계약은 {@code NotificationEventRelayWorker}가 만든다). 이벤트 식별은
+ * 계약은 {@code NotificationEventRelayScheduler}가 만든다). 이벤트 식별은
  * header가 아니라 payload의 {@code eventId}로 한다. DLQ topic에서 console 도구로 되돌려 보내도 식별이 남기 위해서다.
  * 소비자는 모르는 {@code schemaVersion}을 건너뛰지 말고 멈춰야 한다.
  */

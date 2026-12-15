@@ -54,7 +54,7 @@ spring:
     # 이 시간 제한은 연결 시작 매개변수(options)로 건다. PgBouncer transaction mode 뒤에서는 options가 거절되고
     # track_extra_parameters로도 적용되지 않았으므로(EXP-118), pooler를 넣을 때는 options를 빼고 같은 값을 DB 역할
     # 설정(ALTER ROLE ... IN DATABASE ... SET)으로 옮긴다(sizing-envelope 3.4).
-    url: ${ATLAS_DB_URL:jdbc:postgresql://localhost:5432/atlas?options=-c%20statement_timeout%3D30000%20-c%20idle_in_transaction_session_timeout%3D60000%20-c%20lock_timeout%3D5000}
+    url: ${ATLAS_DB_URL:jdbc:postgresql://localhost:5432/atlas?options=-c%20statement_timeout%3D30000%20-c%20idle_in_transaction_session_timeout%3D60000%20-c%20lock_timeout%3D5000&reWriteBatchedInserts=true&tcpKeepAlive=true}
     username: ${ATLAS_DB_USER:atlas}
     password: ${ATLAS_DB_PASSWORD:atlas-local-only}
     hikari:
@@ -62,16 +62,17 @@ spring:
       # 커넥션 대기 상한.
       #
       # 왜 500ms 인가: 이 값이 곧 "실패를 배출하는 속도"다. Tomcat 스레드가 N개이고
-      # 대기 상한이 T초이면, 굶는 요청을 배출하는 최대 속도는 N/T 다. 200 스레드 × 5초면
-      # 40 rps 로, 그 이상 유입되면 Tomcat accept queue(기본 100)가 차서 503 대신
-      # TCP reset 이 나간다. 500ms 면 같은 200 스레드로 400 rps 까지 정상적으로
-      # 503 을 돌려줄 수 있다(Meituan·Hikari·AWS 가이드의 "짧게 끊고 빨리 실패" 원칙).
+      # 대기 상한이 T초이면, 굶는 요청을 배출하는 최대 속도는 N/T 다. 현재 N=40, T=0.5초면
+      # 80 rps 로, 그 이상 유입되면 Tomcat accept queue(100)가 차서 503 대신 TCP reset
+      # 이 나간다. 500ms 면 40 스레드로 80 rps 까지 정상적으로 503 을 돌려줄 수 있다
+      # (Meituan·Hikari·AWS 가이드의 "짧게 끊고 빨리 실패" 원칙).
       #
       # 정상 경로에는 영향이 없다: DB 작업은 수 ms 이고 풀은 10개다. 500ms 를 기다릴
       # 정도로 풀이 비었다는 것은 이미 과부하라는 뜻이다.
       connection-timeout: ${ATLAS_DB_CONNECTION_TIMEOUT_MS:500}
       # 커넥션이 살아있는지 확인하는 주기. 장애 후 죽은 커넥션을 빨리 교체한다.
-      validation-timeout: ${ATLAS_DB_VALIDATION_TIMEOUT_MS:3000}
+      # HikariCP requires validationTimeout < connectionTimeout. 400ms < 500ms.
+      validation-timeout: ${ATLAS_DB_VALIDATION_TIMEOUT_MS:400}
   # spring.jdbc.template.query-timeout 은 두지 않는다(ADR-0106 C4, EXP-117 H11). 그 값은 JdbcTemplate 문장마다
   # 드라이버 취소(setQueryTimeout)를 걸고, autocommit 쓰기가 동기 복제(SyncRep)를 기다리는 중에 취소되면 PgJDBC는
   # 성공 + 경고를 돌려주며 그 커밋은 failover에서 사라졌다(3/3). 느린 SQL 상한은 위 URL의 statement_timeout 30초가
@@ -88,11 +89,15 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate.jdbc.batch_size: 50
+      hibernate.order_inserts: true
+      hibernate.order_updates: true
   # Spring Boot 의 모든 자동 구성 HTTP 클라이언트(특히 OAuth2 토큰 요청)에 적용되는 상한.
   # 토큰 요청에 타임아웃이 없으면 PayPal OAuth 가 멈출 때 결제 스레드가 무한 대기한다.
   # PayPalRestClient 는 자체 요청 팩토리로 API 호출 상한을 별도로 둔다.
   http:
-    client:
+    clients:
       connect-timeout: ${ATLAS_HTTP_CONNECT_TIMEOUT:2s}
       read-timeout: ${ATLAS_HTTP_READ_TIMEOUT:10s}
   # JavaMail은 이 값이 없으면 SMTP 연결·읽기·쓰기를 무기한 기다린다. 인증 메일은 요청 스레드에서 보내므로 SMTP가
@@ -436,8 +441,9 @@ atlas:
         username: ${ATLAS_SETTLEMENT_PROJECTION_DB_USER:atlas_projection}
         password: ${ATLAS_SETTLEMENT_PROJECTION_DB_PASSWORD:atlas-projection-local-only}
         hikari:
-          maximum-pool-size: ${ATLAS_SETTLEMENT_PROJECTION_DB_POOL_MAX:20}
+          maximum-pool-size: ${ATLAS_SETTLEMENT_PROJECTION_DB_POOL_MAX:10}
           connection-timeout: 2000
+          validation-timeout: 1000
       consumer:
         bootstrap-servers: ${ATLAS_SETTLEMENT_PROJECTION_KAFKA_BOOTSTRAP:localhost:9092}
         topic: ${ATLAS_SETTLEMENT_PROJECTION_TOPIC:atlas.settlement.ledger-entries}
@@ -555,6 +561,7 @@ atlas:
         maximum-pool-size: ${ATLAS_CATALOG_SEARCH_READ_POOL_MAX:5}
         # 쓰기 풀과 같은 500 ms: 풀이 차면 오래 기다리지 않고 실패시켜 Tomcat 스레드를 붙잡지 않는다.
         connection-timeout: ${ATLAS_CATALOG_SEARCH_READ_POOL_TIMEOUT_MS:500}
+        validation-timeout: 400
     # 검색 SQL 변형 선택(EXP-190, #1259). 기본 꺼짐. true 면 단계 1의 겹침 수 재계산을 생략한 searchPublicKnownStageOneHits 를 쓴다(결과 동일).
     search:
       stage-one-hits-known: ${ATLAS_CATALOG_SEARCH_STAGE_ONE_HITS_KNOWN:false}
@@ -574,8 +581,9 @@ atlas:
         username: ${ATLAS_CATALOG_SEARCH_READ_MODEL_DB_USER:atlas_search}
         password: ${ATLAS_CATALOG_SEARCH_READ_MODEL_DB_PASSWORD:atlas-search-local-only}
         hikari:
-          maximum-pool-size: ${ATLAS_CATALOG_SEARCH_READ_MODEL_DB_POOL_MAX:20}
+          maximum-pool-size: ${ATLAS_CATALOG_SEARCH_READ_MODEL_DB_POOL_MAX:10}
           connection-timeout: 2000
+          validation-timeout: 1000
       consumer:
         bootstrap-servers: ${ATLAS_CATALOG_SEARCH_READ_MODEL_KAFKA_BOOTSTRAP:localhost:9092}
         topic: ${ATLAS_CATALOG_SEARCH_READ_MODEL_TOPIC:atlas.catalog.product-changes}

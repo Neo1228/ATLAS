@@ -49,7 +49,7 @@
 
 - 코드: 수정 전 `origin/main` a9c41a55에 새 테스트·대역 확장 추가 작업 트리, 수정 후 이 브랜치
 - 테스트: `PayPalDefinitiveRejectionIntegrationTest`(atlas-application, PostgreSQL 18.6 Testcontainers, PayPal MockWebServer 대역)
-- 복구: `PaymentRecoveryWorker` 운영 값(최대 시도 8회, 24시간 window), 재시도 간격만 1~5ms, 같은 스레드 `poll()` 20회
+- 복구: `PaymentRecoveryScheduler` 운영 값(최대 시도 8회, 24시간 window), 재시도 간격만 1~5ms, 같은 스레드 `poll()` 20회
 - 실행 대상: 주문, 재고, 체크아웃은 실제 서비스
 - 대역 확장: `queueRejection(operation, status, issue)`로 다음 요청 하나에 EXP-081 모양 오류 본문(`name`, `details[].issue`) 제공
 - 대역 확장: authorization 응답·주문 조회에 `expiration_time` 추가(Sandbox 값 `2026-12-24T01:19:22Z`)
@@ -79,7 +79,7 @@
 - 그 흐름의 성질: 대역 큐 소진으로 세 번째 복구에서 capture 성공, "수정 전 주문 종결" 근거로 부적합
 - 만료·void authorization 수정 전 동작 근거: 위 `IllegalStateException` 1건(payment 수준)
 - **H1 보정.** "끝나지 않는다"가 아니라 복구 최대 시도 8회에서 정지(제출 1회 + 8회 = 9회)
-- 이후: 운영자 검토(`PaymentRecoveryWorker.process`의 예외마다 `reschedule`, `maxAttempts` 초과 시 NEEDS_REVIEW)
+- 이후: 운영자 검토(`PaymentRecoveryScheduler.process`의 예외마다 `reschedule`, `maxAttempts` 초과 시 NEEDS_REVIEW)
 - 근거 구분: 코드 읽기, NEEDS_REVIEW 도달은 이 실험에서 직접 단정 배제
 
 ## 결과 2: 수정 후

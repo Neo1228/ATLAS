@@ -16,7 +16,7 @@
 
 1. **상품 변경 이벤트 구현을 옵트인 코드로 유지**
    - `product.version`(V43, JPA `@Version`)과 outbox `product_change_event`(V43)를 상품 생성, 상태 변경, 채널 변경 트랜잭션에서 기록
-   - relay(`ProductChangeEventWorker`)는 `atlas.catalog.change-event-relay.enabled=true`일 때만 동작(기본 꺼짐, ADR-0067과 같은 방식). key는 productId, acks=all, idempotence=true
+   - relay(`ProductChangeEventScheduler`)는 `atlas.catalog.change-event-relay.enabled=true`일 때만 동작(기본 꺼짐, ADR-0067과 같은 방식). key는 productId, acks=all, idempotence=true
    - 같은 상품의 밀린 outbox 행은 한 이벤트(최신 상태, 최신 version)로 합쳐 전송. 전송이 실패하면 표시를 롤백해 다시 전송(at-least-once)
    - 이유: EXP-190에서 중복 500건과 순서 역전 12,980건 주입 뒤 B와 C 모두 원본과 어긋남 0. 이벤트 계약과 version-gated upsert는 저장소 결정과 별개로 재사용
 2. **별도 Gradle 모듈 없이 `atlas-catalog` 안에 두고, 별도 JVM·DB는 역할 설정으로 유지**

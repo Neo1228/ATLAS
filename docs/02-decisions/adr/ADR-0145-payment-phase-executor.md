@@ -14,7 +14,7 @@
 |---|---|
 | 공개 결제 API와 owner lock | prepare, submit, reconcile, void, find |
 | phase 상태 전이와 provider 호출 | reservePhase, finalizePhase, performPhase |
-| 환불·webhook 위임 | PaymentRefundWorkflow, PaymentWebhookProcessor |
+| 환불·webhook 위임 | PaymentRefunds, PaymentWebhooks |
 
 공개 API는 유지하면서 provider 호출과 phase 전이만 분리하는 것으로 충분했다. refund·webhook은 이미 별도 협력자에 위임돼 있어 줄일 코드가 없었다.
 
@@ -58,7 +58,7 @@
 - `./gradlew :atlas-payment:checkstyleMain :atlas-payment:checkstyleTest`
 - `PaymentCaptureCancellationFenceTest`: capture 예약·취소 fence
 - `PaymentServiceImplWebhookLockTest`: owner lock 적용
-- `PaymentWebhookProcessorAuthorizationEventTest`: authorization webhook
+- `PaymentWebhooksAuthorizationEventTest`: authorization webhook
 - 한계: 성능 측정 아님, 구조 분리
 
 ## 외부 기준

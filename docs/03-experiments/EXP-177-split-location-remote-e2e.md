@@ -101,7 +101,7 @@
 ## 해석
 
 - H1~H4 전부 통과, 코드 결함 0건, 코드 수정 0건
-- 반올림: 환불마다 따로 반올림하면 143 + 71 + 71 = 285 cents로 1 cent 잔여, 누적 KRW를 한 번 반올림하는 방식(`PaymentRefundWorkflow`)으로 합 286 cents(capture와 동일)
+- 반올림: 환불마다 따로 반올림하면 143 + 71 + 71 = 285 cents로 1 cent 잔여, 누적 KRW를 한 번 반올림하는 방식(`PaymentRefunds`)으로 합 286 cents(capture와 동일)
 - 이중 restock 0건: 같은 key 동시 3요청, 순차 재전송, 거절 요청 뒤 location DB `inventory_reservation_restock` 합 불변
 - 한 요청의 item당 location 1곳(`Duplicate cancellation item ids must be combined`): A와 B 동시 취소에는 요청 2회 필요, 설계 제약이며 결함 아님
 

@@ -10,7 +10,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import com.atlas.catalog.dto.request.ProductRequest;
-import com.atlas.application.service.PayPalWebhookRetryWorker;
+import com.atlas.application.service.PayPalWebhookRetryScheduler;
 import com.atlas.application.service.PayPalWebhookService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -53,9 +53,9 @@ import com.atlas.payment.service.PayPalWebhookOperatorService;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.payment.service.impl.OwnerLockRegistry;
 import com.atlas.payment.service.impl.PayPalWebhookRetryServiceImpl;
-import com.atlas.payment.service.impl.PaymentRefundWorkflow;
+import com.atlas.payment.service.impl.PaymentRefunds;
 import com.atlas.payment.service.impl.PaymentServiceImpl;
-import com.atlas.payment.service.impl.PaymentWebhookProcessor;
+import com.atlas.payment.service.impl.PaymentWebhooks;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -393,10 +393,10 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         retryRepository.enqueue(retryEvent(event));
         PayPalWebhookService retryWebhookService = new PayPalWebhookService(transactionManager, payments,
                 mock(OrderService.class), checkoutPaymentsProbe, mock(OrderRefundService.class), new PayPalWebhookRetryServiceImpl(retryRepository));
-        PayPalWebhookRetryWorker workerA =
-                new PayPalWebhookRetryWorker(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
-        PayPalWebhookRetryWorker workerB =
-                new PayPalWebhookRetryWorker(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
+        PayPalWebhookRetryScheduler workerA =
+                new PayPalWebhookRetryScheduler(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
+        PayPalWebhookRetryScheduler workerB =
+                new PayPalWebhookRetryScheduler(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
         ExecutorService workers = Executors.newFixedThreadPool(2);
         try {
             Future<?> firstWorker = workers.submit(workerA::retryDueEvents);
@@ -546,7 +546,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         PayPalWebhookService retryWebhookService = new PayPalWebhookService(transactionManager, payments,
                 mock(OrderService.class), mock(CheckoutPaymentService.class), mock(OrderRefundService.class),
                 new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)));
-        new PayPalWebhookRetryWorker(
+        new PayPalWebhookRetryScheduler(
                 new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15)).retryDueEvents();
         assertThat(payments.find(orderId).state()).isEqualTo(PaymentState.CAPTURED);
         assertThat(jdbc.queryForObject(
@@ -889,7 +889,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         private ObservedPaymentService(PaymentAttemptRepository attempts, PaymentRecoveryRepository recovery,
                 PlatformTransactionManager transactionManager, PaymentProvider provider,
                 FxConversionService fxConversionService, OwnerLockRegistry locks,
-                PaymentRefundWorkflow refundWorkflow, PaymentWebhookProcessor webhookProcessor, JdkIdGenerator ids,
+                PaymentRefunds refundWorkflow, PaymentWebhooks webhookProcessor, JdkIdGenerator ids,
                 String publicBaseUrl, CountDownLatch webhookLockAttempted,
                 AtomicReference<Thread> webhookLockThread) {
             super(attempts, recovery, transactionManager, provider, fxConversionService, locks, refundWorkflow,
@@ -1002,9 +1002,9 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         JdkIdGenerator ids = new JdkIdGenerator();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         Duration recoveryDelay = Duration.ofSeconds(30);
-        PaymentRefundWorkflow refundWorkflow = new PaymentRefundWorkflow(locks, paymentAttempts, paymentRefunds,
+        PaymentRefunds refundWorkflow = new PaymentRefunds(locks, paymentAttempts, paymentRefunds,
                 paymentRecovery, transactions, provider, recoveryDelay, ids, Clock.systemUTC());
-        PaymentWebhookProcessor webhookProcessor = new PaymentWebhookProcessor(locks, paymentAttempts,
+        PaymentWebhooks webhookProcessor = new PaymentWebhooks(locks, paymentAttempts,
                 paymentRefunds, paymentWebhookEvents, paymentRecovery, providerAdjustments, transactions, provider, ids,
                 Clock.systemUTC());
         return new ObservedPaymentService(paymentAttempts, paymentRecovery, transactionManager, provider,
@@ -1017,9 +1017,9 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         JdkIdGenerator ids = new JdkIdGenerator();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         Duration recoveryDelay = Duration.ofSeconds(30);
-        PaymentRefundWorkflow refundWorkflow = new PaymentRefundWorkflow(locks, paymentAttempts, paymentRefunds,
+        PaymentRefunds refundWorkflow = new PaymentRefunds(locks, paymentAttempts, paymentRefunds,
                 paymentRecovery, transactions, provider, recoveryDelay, ids, Clock.systemUTC());
-        PaymentWebhookProcessor webhookProcessor = new PaymentWebhookProcessor(locks, paymentAttempts,
+        PaymentWebhooks webhookProcessor = new PaymentWebhooks(locks, paymentAttempts,
                 paymentRefunds, paymentWebhookEvents, paymentRecovery, providerAdjustments, transactions, provider, ids,
                 Clock.systemUTC());
         return new PaymentServiceImpl(paymentAttempts, paymentRecovery, transactionManager, provider,

@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.atlas.account.service.AccountService;
 import com.atlas.application.service.PayPalWebhookService;
 import com.atlas.application.service.payout.PayoutDispatchApprovalService;
-import com.atlas.application.service.payout.PayoutDispatchWorker;
+import com.atlas.application.service.payout.PayoutDispatchScheduler;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -106,7 +106,7 @@ class HeldPayoutReleaseIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired private SettlementPayoutService payouts;
     @Autowired private PayoutDispatchApprovalService approvals;
     @Autowired private PayoutDispatchStore dispatches;
-    @Autowired private PayoutDispatchWorker worker;
+    @Autowired private PayoutDispatchScheduler worker;
     @Autowired private JdbcTemplate jdbc;
 
     @BeforeEach

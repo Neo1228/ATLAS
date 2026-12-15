@@ -64,7 +64,7 @@
 
 - `PayPalPaymentProvider`에 `Clock` 주입, `resolveUnusableAuthorization` 만료 분기에 `hasExpired(expirationTime)` 추가(약 10줄)
 - 테스트 자원 `responses.json`에 실제 본문 추가(사용분만)
-- 재생 테스트 2종 추가: `PayPalRejectionReplayTest`, `PaymentWebhookProcessorAuthorizationEventTest`
+- 재생 테스트 2종 추가: `PayPalRejectionReplayTest`, `PaymentWebhooksAuthorizationEventTest`
 - 변이 9개 실패 확인([EXP-094](../../03-experiments/EXP-094-paypal-sandbox-rejection-rules-and-authorization-webhooks.md#변이-검증-규칙을-깨면-테스트가-실패하는가))
 
 ## 대안 비교

@@ -28,7 +28,7 @@ import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderService;
-import com.atlas.application.service.PaymentRecoveryWorker;
+import com.atlas.application.service.PaymentRecoveryScheduler;
 import com.atlas.payment.dto.response.PaymentResponse;
 import com.atlas.payment.model.PaymentRecoveryJobStatus;
 import com.atlas.payment.model.PaymentRecoveryWorkStage;
@@ -113,7 +113,7 @@ class PaymentWorkflowCrashWindowIntegrationTest extends PayPalIntegrationTestSup
     @MockitoSpyBean
     private PaymentService paymentsSpy;
 
-    private PaymentRecoveryWorker worker;
+    private PaymentRecoveryScheduler worker;
 
     @BeforeEach
     void isolateRecoveryState() {
@@ -121,7 +121,7 @@ class PaymentWorkflowCrashWindowIntegrationTest extends PayPalIntegrationTestSup
         jdbc.update("DELETE FROM payment_recovery_job");
         doCallRealMethod().when(paymentsSpy).submitCheckout(any(), any());
         doCallRealMethod().when(paymentsSpy).reconcileCheckout(any(), any());
-        worker = new PaymentRecoveryWorker(
+        worker = new PaymentRecoveryScheduler(
                 recovery, payments, orders, checkouts, refunds, new SimpleMeterRegistry(), 1,
                 Duration.ofSeconds(60), 8, 8, Duration.ofHours(24), Duration.ofSeconds(1),
                 Duration.ofMinutes(15));

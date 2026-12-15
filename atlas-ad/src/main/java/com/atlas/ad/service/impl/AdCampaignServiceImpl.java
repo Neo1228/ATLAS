@@ -96,11 +96,13 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public AdResponse.Campaign findCampaign(UUID sellerId, UUID campaignId) {
         return campaignResponse(requireOwned(sellerId, campaignId));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AdResponse.Campaign> listCampaigns(UUID sellerId) {
         return campaigns.listCampaigns(sellerId).stream().map(AdCampaignServiceImpl::campaignResponse).toList();
     }
@@ -153,12 +155,14 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AdResponse.Creative> listCreatives(UUID sellerId, UUID campaignId) {
         requireOwned(sellerId, campaignId);
         return campaigns.listCreatives(campaignId).stream().map(AdCampaignServiceImpl::creativeResponse).toList();
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AdResponse.Stats> listStats(UUID sellerId, UUID campaignId, LocalDate from, LocalDate to) {
         requireOwned(sellerId, campaignId);
         LocalDate end = to == null ? today() : to;
@@ -170,6 +174,7 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<AdResponse.LedgerEntry> listLedger(UUID sellerId, UUID campaignId, int limit) {
         requireOwned(sellerId, campaignId);
         int bounded = Math.max(1, Math.min(limit, 200));
@@ -180,6 +185,7 @@ public class AdCampaignServiceImpl implements AdCampaignService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public AdResponse.Reconciliation reconcile(UUID sellerId, UUID campaignId) {
         requireOwned(sellerId, campaignId);
         long spent = budgets.spentMicros(campaignId);

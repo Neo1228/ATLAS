@@ -25,7 +25,7 @@
    - 덩어리 1개 = 파티션마다 producer batch 1개
 3. 전송 한도(`send-timeout`): 덩어리 1개 적용
    - 마지막 덩어리 완료까지 최악 `send-timeout`의 2배
-   - `ReservationEventWorker`: `lease-duration ≥ 2 × send-timeout + 5초` 검사
+   - `ReservationEventScheduler`: `lease-duration ≥ 2 × send-timeout + 5초` 검사
    - 기본 PT30S, PT10S 통과, 환경 변수 기본값 불변
 
 ## 근거

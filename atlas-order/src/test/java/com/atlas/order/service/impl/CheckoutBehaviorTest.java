@@ -280,8 +280,8 @@ class CheckoutBehaviorTest {
     @Test
     void checkoutCreationAcceptsTheSharedMaximumKey() {
         // 221자는 path 전 구간(생성·reconcile·cancel)이 함께 받는 경계값이다.
-        assertFalse(CheckoutIdempotencyKeys.isTooLong("k".repeat(CheckoutIdempotencyKeys.MAX_LENGTH)));
-        assertTrue(CheckoutIdempotencyKeys.isTooLong("k".repeat(CheckoutIdempotencyKeys.MAX_LENGTH + 1)));
+        assertFalse(CartCheckoutServiceImpl.IdempotencyKeys.isTooLong("k".repeat(CartCheckoutServiceImpl.IdempotencyKeys.MAX_LENGTH)));
+        assertTrue(CartCheckoutServiceImpl.IdempotencyKeys.isTooLong("k".repeat(CartCheckoutServiceImpl.IdempotencyKeys.MAX_LENGTH + 1)));
     }
 
 

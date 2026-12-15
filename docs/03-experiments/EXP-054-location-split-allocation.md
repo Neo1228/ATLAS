@@ -6,7 +6,7 @@
 - 질문: 분할 출고 허용 시 수락 주문 수와 분할 주문 수의 변화
 - 상태: 결정적 입력의 정책 비교 실험(1회 실행으로 결과 고정), 처리량·지연 측정 아님
 - 날짜: 최초 실행일 미기록
-- 재실행: 2026-11-23의 no-cache `clean check` 통과(`SplitAllocationCheckoutIntegrationTest` 2건, `LocationAllocationPolicyTest` 2건)
+- 재실행: 2026-11-23의 no-cache `clean check` 통과(`SplitAllocationCheckoutIntegrationTest` 2건, `CartCheckoutAllocationPolicyTest` 2건)
 - 관련: [ADR-0060](../02-decisions/adr/ADR-0060-order-inventory-reservation-workflow.md), [ADR-0061](../02-decisions/adr/ADR-0061-return-restock-source-shipment.md)
 
 ## 트래픽 가정
@@ -40,7 +40,7 @@
 - 데이터: Seller 1명; location 3곳(우선순위 W1, W2, W3 순); SKU A와 B
 - 재고: W1은 A 40/B 0; W2는 A 0/B 35; W3는 A 30/B 30(합계 A 70/B 65)
 - 입력: 모든 주문은 A 1개와 B 1개, 70건을 순서대로 cart, checkout, 주문 소유 예약 workflow 경로로 생성(`SplitAllocationCheckoutIntegrationTest`)
-- 정책 순수 로직은 `LocationAllocationPolicyTest`에서 같은 데이터로 별도 검증
+- 정책 순수 로직은 `CartCheckoutAllocationPolicyTest`에서 같은 데이터로 별도 검증
 - 이론 상한: 단일 location만 허용하면 두 SKU를 모두 가진 W3로만 처리해 30건
 - 이론 상한: 분할 허용 시 B 총량 65가 상한, 출고 용량·배송 제약은 0 가정
 - 지표 수락: `RESERVED`로 승격된 checkout 수
@@ -95,6 +95,6 @@
 - 단일 정책 값: 수락 30 / 거절 40 / W3 잔여 0 / 초과 판매 0 / 분할 0
 - 분할 허용 정책 값: 수락 65 / 거절 5 / W3 잔여 0 / 초과 판매 0 / 분할 35
 - 명령: `./gradlew :atlas-application:test --tests 'com.atlas.order.SplitAllocationCheckoutIntegrationTest'`
-- 명령: `./gradlew :atlas-order:test --tests 'com.atlas.order.service.impl.LocationAllocationPolicyTest'`
+- 명령: `./gradlew :atlas-order:test --tests 'com.atlas.order.service.impl.CartCheckoutAllocationPolicyTest'`
 - JDK 25와 Testcontainers 설정은 [ADR-0058](../02-decisions/adr/ADR-0058-distributed-fulfillment-stage-one-baseline.md) 명령 준수
 - 별도 측정 결과 파일 0; 값은 테스트 assertion이므로 git-ignore 원본 불필요

@@ -43,7 +43,7 @@
 - `OrderInventory...`식 모듈·도메인 반복 접두어: 제거
 - 인터페이스 분리 대상: 예약, 재입고, checkout 확정, 이벤트 서비스(Controller·워커 사용)
 - 인터페이스 분리 대상: location client, stock admission, event publisher(구현 전략 복수)
-- 예외: I/O 없는 단일 allocation 계산은 `LocationAllocationPolicy` 유지, 인터페이스 추가 0건
+- 예외: I/O 없는 단일 allocation 계산은 `CartCheckoutServiceImpl.AllocationPolicy` 유지, 인터페이스 추가 0건
 - Spring 빈 조립·조건부 활성화: `order/config` 담당, 구현 클래스의 설정 책임 배제
 - 이벤트 projection: DB read `ReservationEvent`는 `order/persistence/projection` 유지
 - 서비스 경계: `ReservationWorkflowResponse` DTO만 노출, 구현체에서 projection-DTO 변환
@@ -99,7 +99,7 @@
   - 호출자(`seller`, `buyer`) 기준 분할 배제
   - 검사: `PackageLayoutRulesTest`
   - 위임 전용·로직 0건 클래스: 배제
-  - SQL 구현: 계약 직접 구현(`JdbcPayoutDispatchRepository`)
+  - SQL 구현: 계약 직접 구현(`PayoutDispatchRepository`)
   - 도메인 모듈 공개 `service`: 타 모듈 호출 계약(interface), 값 타입 한정
   - 구현·모듈 내부 구체 클래스(정책, 암호화, 메일 발송): `service.impl`
   - Spring Modulith 구분 동일: "공개 인터페이스와 내부 구현 컴포넌트"

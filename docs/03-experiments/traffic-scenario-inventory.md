@@ -1,6 +1,6 @@
 # 전체 실험 트래픽·시나리오 inventory
 
-- 원본 감사: `docs/03-experiments/traffic-audit-2026-12.jsonl`
+- 원본 감사 JSONL은 로컬에만 보관하며 저장소에서 제외한다. 이 표가 집계 정본이다.
 - 수치: rate, VU/thread, duration, dataset, S/P, 가정 절 유무
 - `-`: 원문에서 찾지 못한 값, 0이나 추정값 아님
 - 측정값과 가정값의 판정 기준: 각 EXP와 [capacity-claim-register](../02-decisions/capacity-claim-register.md)

@@ -162,13 +162,13 @@ class ModuleBoundaryTest {
     /** 기존 service.impl의 협력 class. 새 class는 ServiceImpl로만 추가한다. */
     private static final Set<String> EXISTING_SERVICE_COLLABORATORS = Set.of(
             "AccessTokenService", "AccountEmailSenderImpl", "AccountMfaSecretProtector", "ActionTokenIssuer",
-            "AuthAttemptLimiterImpl", "BuyerHoldLimits", "CheckoutIdempotencyKeys", "FxConversionService",
-            "GaugeSnapshot", "LocationAllocationPolicy", "OrderHistoryReader",
-            "OwnerLockRegistry", "PayPalBalanceReportParserImpl", "PaymentPreconditions", "PaymentRefundWorkflow",
-            "PaymentWebhookProcessor", "ProviderAdjustmentRecorder",
+            "AuthAttemptLimiterImpl", "BuyerHoldLimits", "FxConversionService",
+            "GaugeSnapshot", "OrderHistoryReader",
+            "OwnerLockRegistry", "PayPalBalanceReportParserImpl", "PaymentPreconditions", "PaymentRefunds",
+            "PaymentWebhooks", "ProviderAdjustmentRecorder",
             "ReplyAmountGuard", "ReplyLanguageGuard", "ReservationEventBrokerPublisher",
-            "ReservationRequestNormalizer", "ReservationWorkflowPolicy", "ReservationWorkflowProcessor",
-            "ReservationWorkflowResponses", "ReturnRecommendationReviewLlmImpl", "ReturnRecommendationReviewer", "ReturnRecommendationRules", "SellerAccountStandingImpl",
+            "ReservationRequestNormalizer", "ReservationTransitions",
+            "ReturnRecommendationReviewLlmImpl", "ReturnRecommendationReviewer", "ReturnRecommendationRules", "SellerAccountStandingImpl",
             "SettlementPolicy", "SettlementReconciliationQueryImpl", "ShoppingTools", "StockAdmissionGate");
 
     @Test
@@ -207,9 +207,9 @@ class ModuleBoundaryTest {
     }
 
     @Test
-    void serviceImplementationsAvoidArtificialHelperSuffixes() {
+    void serviceClassesAvoidArtificialRoleSuffixes() {
         JavaClasses source = productionClasses();
-        noClasses().that().resideInAPackage("com.atlas..service.impl")
+        noClasses().that().resideInAPackage("com.atlas..service..")
                 .and().areTopLevelClasses()
                 .should().haveSimpleNameEndingWith("Applier")
                 .orShould().haveSimpleNameEndingWith("Sweeper")
@@ -218,6 +218,9 @@ class ModuleBoundaryTest {
                 .orShould().haveSimpleNameEndingWith("Util")
                 .orShould().haveSimpleNameEndingWith("Manager")
                 .orShould().haveSimpleNameEndingWith("Support")
+                .orShould().haveSimpleNameEndingWith("Worker")
+                .orShould().haveSimpleNameEndingWith("Processor")
+                .orShould().haveSimpleNameEndingWith("Workflow")
                 .check(source);
     }
 

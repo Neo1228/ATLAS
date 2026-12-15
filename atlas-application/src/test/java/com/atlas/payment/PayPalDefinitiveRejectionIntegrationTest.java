@@ -2,7 +2,7 @@ package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.application.service.PaymentRecoveryWorker;
+import com.atlas.application.service.PaymentRecoveryScheduler;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -100,14 +100,14 @@ class PayPalDefinitiveRejectionIntegrationTest extends PayPalIntegrationTestSupp
     @Autowired
     private InventoryService inventory;
 
-    private PaymentRecoveryWorker worker;
+    private PaymentRecoveryScheduler worker;
 
     @BeforeEach
     void setUp() {
         AppendOnlyTestReset.clear(jdbc, "payment_recovery_operator_action");
         jdbc.update("DELETE FROM payment_recovery_job");
         // 재시도 간격만 줄인 실제 worker. 최대 시도 8회, 24시간 window 는 운영 값 그대로다.
-        worker = new PaymentRecoveryWorker(recovery, payments, orders, checkouts, refunds,
+        worker = new PaymentRecoveryScheduler(recovery, payments, orders, checkouts, refunds,
                 new SimpleMeterRegistry(), 10, Duration.ofSeconds(60), 8, 8, Duration.ofHours(24),
                 Duration.ofMillis(1), Duration.ofMillis(5));
     }

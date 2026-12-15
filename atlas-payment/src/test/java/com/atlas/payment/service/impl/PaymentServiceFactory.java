@@ -31,9 +31,9 @@ final class PaymentServiceFactory {
         OwnerLockRegistry locks = new OwnerLockRegistry();
         JdkIdGenerator ids = new JdkIdGenerator();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
-        PaymentRefundWorkflow refundWorkflow = new PaymentRefundWorkflow(locks, attempts, refunds, recovery,
+        PaymentRefunds refundWorkflow = new PaymentRefunds(locks, attempts, refunds, recovery,
                 transactions, psp, RECOVERY_INITIAL_DELAY, ids, Clock.systemUTC());
-        PaymentWebhookProcessor webhookProcessor = new PaymentWebhookProcessor(locks, attempts, refunds,
+        PaymentWebhooks webhookProcessor = new PaymentWebhooks(locks, attempts, refunds,
                 webhookEvents, recovery, mock(PaymentProviderAdjustmentRepository.class), transactions, psp, ids,
                 Clock.systemUTC());
         return new PaymentServiceImpl(attempts, recovery, transactionManager, psp, fxConversionService, locks,

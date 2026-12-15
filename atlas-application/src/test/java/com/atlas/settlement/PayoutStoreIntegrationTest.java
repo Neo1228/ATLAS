@@ -11,9 +11,9 @@ import com.atlas.settlement.model.PayoutDispatchState;
 import com.atlas.settlement.model.PayoutOperatorActionType;
 import com.atlas.settlement.model.SellerPayoutProfile;
 import com.atlas.settlement.model.SellerPayoutProfileActionType;
-import com.atlas.settlement.repository.JdbcPayoutDispatchRepository;
-import com.atlas.settlement.repository.JdbcPayoutOperatorActionRepository;
-import com.atlas.settlement.repository.JdbcSellerPayoutProfileRepository;
+import com.atlas.settlement.repository.PayoutDispatchRepository;
+import com.atlas.settlement.repository.PayoutOperatorActionRepository;
+import com.atlas.settlement.repository.SellerPayoutProfileRepository;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SellerPayoutProfileStore;
@@ -76,9 +76,9 @@ class PayoutStoreIntegrationTest {
     void clearRows() {
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("TRUNCATE seller, settlement_payout CASCADE");
-        profiles = new JdbcSellerPayoutProfileRepository(jdbc);
-        dispatches = new JdbcPayoutDispatchRepository(jdbc);
-        actions = new JdbcPayoutOperatorActionRepository(jdbc);
+        profiles = new SellerPayoutProfileRepository(jdbc);
+        dispatches = new PayoutDispatchRepository(jdbc);
+        actions = new PayoutOperatorActionRepository(jdbc);
     }
 
 
@@ -377,7 +377,7 @@ class PayoutStoreIntegrationTest {
         UUID second = enqueuePending();
         shiftAvailableAt(first, "-2 hours");
         shiftAvailableAt(second, "-1 hour");
-        PayoutDispatchStore otherWorker = new JdbcPayoutDispatchRepository(new JdbcTemplate(newDataSource()));
+        PayoutDispatchStore otherWorker = new PayoutDispatchRepository(new JdbcTemplate(newDataSource()));
         TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
 
         List<PayoutDispatchRecord> concurrentClaim = transaction.execute(status -> {

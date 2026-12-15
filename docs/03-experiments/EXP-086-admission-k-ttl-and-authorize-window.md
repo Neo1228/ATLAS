@@ -488,7 +488,7 @@ PayPal authorization 생성 조건·repo 동작
 - 10분·30분 window: authorization 생성 전, 유효 기간 소모 0
 - 생성 뒤: `continueCapture` 같은 흐름, UNKNOWN만 복구 worker 동일 attempt 대조
 - repo 미구현: `expiration_time` 미독취, reauthorize 0, 만료·void webhook 미처리
-- `PaymentWebhookProcessor` 처리: `PAYMENT.CAPTURE.COMPLETED`·환불 이벤트뿐(`git grep`)
+- `PaymentWebhooks` 처리: `PAYMENT.CAPTURE.COMPLETED`·환불 이벤트뿐(`git grep`)
 
 ### 여유 계산 (문서 값 3일 honor와 29일 유효 대비)
 

@@ -278,6 +278,7 @@
 | D-266 | ✓ 확정 | 광고 소재를 실제 판매 가능 SKU, 상품에 연결하고 전환을 PAID 주문, 최근 클릭, 상품 일치로 검증. `(request_id, imp_id)` 유일성으로 분산 중복 입찰 멱등 처리 | [ADR-0173](../02-decisions/adr/ADR-0173-ad-retail-media-order-attribution.md), [EXP-196](../03-experiments/EXP-196-ad-retail-media-attribution.md), [#1287](https://github.com/Neo1228/ATLAS/issues/1287) |
 | D-267 | ✓ 확정 | 광고 EVEN pacing, Redis sliding window 빈도 제한, 전환 가치와 ROAS 귀속을 추가 | [ADR-0174](../02-decisions/adr/ADR-0174-ad-pacing-frequency-cap-value.md), [EXP-197](../03-experiments/EXP-197-ad-pacing-frequency-cap-load.md), [#1289](https://github.com/Neo1228/ATLAS/issues/1289) |
 | D-268 | ✓ 확정 | 광고 클릭 attribution token을 cart·order 범용 슬롯으로 전파하고 서버 reconciliation으로 PAID 주문 전환을 멱등 기록 | [ADR-0175](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [EXP-198](../03-experiments/EXP-198-ad-click-token-reconciliation.md), [#1291](https://github.com/Neo1228/ATLAS/issues/1291) |
+| D-269 | ✓ 확정 | 요청 경로 meter/hash/mapper 재할당 제거, Hikari/JUnit/Hibernate 설정 정렬, shard 가중치 보완, 서비스 이름·nested 구조와 raw 실험 파일 정리 | [ADR-0176](../02-decisions/adr/ADR-0176-spring-resource-and-code-structure-cleanup.md), [EXP-199](../03-experiments/EXP-199-spring-resource-optimization.md), [#1297](https://github.com/Neo1228/ATLAS/issues/1297) |
 
 <!-- markdownlint-disable MD033 -->
 
@@ -467,6 +468,7 @@
 | [ADR-0173 — 광고 소재·전환을 실제 판매 상품과 PAID 주문에 연결](../02-decisions/adr/ADR-0173-ad-retail-media-order-attribution.md) | catalog SKU 검증, 실제 상품 랜딩, PAID 주문, 클릭, 상품 일치 전환 귀속, 다중 인스턴스 중복 입찰 멱등성 | D-266 |
 | [ADR-0174 — 광고 pacing, 분산 빈도 제한, 전환 가치 귀속](../02-decisions/adr/ADR-0174-ad-pacing-frequency-cap-value.md) | EVEN pacing, Redis sliding window frequency cap, PAID 항목 금액 기반 전환 가치·ROAS | D-267 |
 | [ADR-0175 — 광고 클릭 attribution token 전파와 서버 전환 reconciliation](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md) | 불투명 token 전파, 전환 API token 대조, PAID 주문 항목 reconciliation worker | D-268 |
+| [ADR-0176 — Spring 자원 효율과 프로덕션 코드 구조 정리](../02-decisions/adr/ADR-0176-spring-resource-and-code-structure-cleanup.md) | 요청 경로 meter·hash·mapper 재사용, 설정 정렬, shard 가중치·nested 구조 정리 | D-269, [EXP-199](../03-experiments/EXP-199-spring-resource-optimization.md) |
 | [ADR-0044 — 실제 구매 여정 기반 부하 시나리오](../02-decisions/adr/ADR-0044-journey-based-load-scenarios.md) | 실제 구매 여정 기반 부하 시나리오: 장바구니 추가 세션의 6%, 체크아웃 시도 장바구니 추가의 25%, 쓰기 직후 read-after-write 검증 | D-225 |
 | [ADR-0070 — Backend CI 병렬 shard와 문서 검사 제외](../02-decisions/adr/ADR-0070-parallel-backend-ci.md) | Backend CI를 `changes`, `verify`, `app-tests`(4 shard), `backend` 판정 4단계로 분할, `docs/`와 Markdown 전용 PR은 Java 검사 생략 | D-226 |
 | [ADR-0072 — 인프라 목록, 문서 근거, 저장소 반입 기준](../02-decisions/adr/ADR-0072-infrastructure-inventory-and-assumptions.md) | 인프라 목록 조사 결과 기록과 저장소 반입 기준: 일회성 하네스는 로컬 보관, 재현 절차는 문서에 기록 | D-227 |

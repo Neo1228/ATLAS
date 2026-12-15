@@ -41,7 +41,7 @@ public class CheckoutFinalizerLeaseRepository {
      * 같은 transaction 안에서 checkout 행을 잠근 뒤 호출한다. lease 만료 뒤 새 owner가 인계했는지
      * 확인해, 늦은 owner가 상태를 덮어쓰지 못하게 한다.
      */
-    @Transactional
+    @Transactional(readOnly = true)
     public boolean holds(UUID checkoutId, UUID owner) {
         if (checkoutId == null || owner == null) return false;
         Boolean held = jdbc.queryForObject("""

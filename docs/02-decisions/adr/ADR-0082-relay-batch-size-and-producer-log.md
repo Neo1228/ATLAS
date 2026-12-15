@@ -11,13 +11,13 @@
 - 중복 크기: 묶음 크기에 비례
 - 기본 묶음 500건, `pause` 20초·45초 중단 시 실행당 평균 중복 181건, 202건
 - Spring Kafka 기본 `LoggingProducerListener`: 전송 실패 레코드마다 payload 포함 ERROR 기록
-  - `ReservationEventWorker`의 실패 로그 1분 1회 제한 설계 우회
+  - `ReservationEventScheduler`의 실패 로그 1분 1회 제한 설계 우회
 - 45초 중단 시 앱 로그 중앙 1,801줄, 레코드별 ERROR 426줄
 - 질문: 두 소음원의 축소 방법
 
 ## 결정
 
-1. `event-relay.batch-size` 기본값 500 → 100(`application.yml`, `ReservationEventWorker`의 `@Value` 기본값, 운영 문서). 환경 변수 `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_BATCH_SIZE`로 즉시 되돌리기, 스키마와 API 변경 0건
+1. `event-relay.batch-size` 기본값 500 → 100(`application.yml`, `ReservationEventScheduler`의 `@Value` 기본값, 운영 문서). 환경 변수 `ATLAS_ORDER_INVENTORY_RESERVATION_EVENT_RELAY_BATCH_SIZE`로 즉시 되돌리기, 스키마와 API 변경 0건
 2. relay의 `KafkaTemplate`에 no-op `ProducerListener` 지정, 레코드별 실패 로그 제거. 실패 노출 수단: publisher 예외, `atlas.order.inventory.event.relay.failed` counter, throttle WARN
 3. `send-timeout`(PT10S)과 `lease-duration`(PT30S) 유지
 
@@ -53,7 +53,7 @@
 | batch를 더 작게(예: 20) | `가정`: batch 20 실행 없음, batch 100 측정값과 `delay6s` 중복 증가 경향으로 기각 |
 | `send-timeout` 축소로 `pause` 중복 감소 | 시한 초과 묶음이 이미 기록된 뒤 실패해 중복 발생, 해당 조합은 `가정`이며 lease 제약(`send-timeout + 5초`)으로 유지 |
 | producer `batch.size` 확대로 순서 역행(#644) 차단 | 시험했으나 위반 미소멸, rollback(EXP-089 결과 2) |
-| `ReservationEventWorker`에 실패 로그 억제 추가 | 기존 구현 존재, 문제는 producer 쪽 listener |
+| `ReservationEventScheduler`에 실패 로그 억제 추가 | 기존 구현 존재, 문제는 producer 쪽 listener |
 
 ## 한계
 

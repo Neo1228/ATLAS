@@ -16,7 +16,7 @@ public class SchedulingConfiguration {
     @Configuration(proxyBeanMethods = false)
     @EnableScheduling
     @ConditionalOnProperty(name = "atlas.scheduling.enabled", havingValue = "true", matchIfMissing = true)
-    static class ScheduledWorkers {
+    static class TaskSchedulers {
     }
 
     // Expiry/auth sweep용 기본 풀. 결제 recovery, 주문 재고 recovery, webhook retry는 별도 풀을 쓴다.

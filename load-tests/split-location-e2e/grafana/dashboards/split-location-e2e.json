@@ -881,7 +881,7 @@
             "type": "loki",
             "uid": "split-e2e-loki"
           },
-          "expr": "{job=\"atlas-app\"} |~ \"(?i)started atlas|recover|restock|claim|lease\" !~ \"PayPalReconciliationWorker\"",
+          "expr": "{job=\"atlas-app\"} |~ \"(?i)started atlas|recover|restock|claim|lease\" !~ \"PayPalReconciliationScheduler\"",
           "queryType": "range",
           "maxLines": 200
         }

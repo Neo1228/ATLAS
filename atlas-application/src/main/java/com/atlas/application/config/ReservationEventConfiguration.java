@@ -58,7 +58,7 @@ public class ReservationEventConfiguration {
             DefaultKafkaProducerFactory<String, String> reservationEventProducerFactory) {
         KafkaTemplate<String, String> template = new KafkaTemplate<>(reservationEventProducerFactory);
         // 기본 LoggingProducerListener는 전송에 실패한 레코드마다 payload를 ERROR로 남긴다. broker가 멈추면 한 묶음이
-        // 수백 줄이 되어 relay가 1분에 한 번만 남기는 실패 로그(ReservationEventWorker) 설계를 우회하므로 끈다.
+        // 수백 줄이 되어 relay가 1분에 한 번만 남기는 실패 로그(ReservationEventScheduler) 설계를 우회하므로 끈다.
         // 실패는 publisher가 던지는 예외와 relay의 실패 counter·throttle된 WARN으로 드러난다.
         template.setProducerListener(new ProducerListener<>() {
         });

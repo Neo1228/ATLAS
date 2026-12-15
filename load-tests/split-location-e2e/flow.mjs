@@ -130,7 +130,7 @@ try {
   check('INV', '5초 뒤에도 재고·restock ledger·refund 건수 불변', [afterB.A, afterB.B, EXPECT_A, CANCEL_B_QTY, 2, 2],
     [settled.A, settled.B, settled.ledgerA, settled.ledgerB, settled.refunds, settled.restockKeys]);
 
-  // 9) 남은 B 수량까지 취소해 주문 전량을 환불한다. 환불마다 따로 반올림하면 센트 합이 capture 와 어긋나므로(PaymentRefundWorkflow),
+  // 9) 남은 B 수량까지 취소해 주문 전량을 환불한다. 환불마다 따로 반올림하면 센트 합이 capture 와 어긋나므로(PaymentRefunds),
   //    누적 반올림 뒤 provider 환불 합계가 capture 금액과 정확히 같아야 한다.
   mark('cancel-rest');
   const restQty = EXPECT_B - CANCEL_B_QTY;

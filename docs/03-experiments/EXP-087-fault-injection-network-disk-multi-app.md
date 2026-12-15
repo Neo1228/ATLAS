@@ -50,7 +50,7 @@
 
 ## 읽고 확인한 코드 사실 (설계 근거, 실행 결과 아님)
 
-- 복구 worker(`LocationReservationWorker`): `poll-interval` PT1S(고정 지연)로 `recoverDue` 호출
+- 복구 worker(`LocationReservationScheduler`): `poll-interval` PT1S(고정 지연)로 `recoverDue` 호출
 - `claimNextDue`: `next_attempt_at <= now` **그리고** `(lease_token IS NULL OR lease_until <= now)`인 행만 획득(`LocationReservationRepository`)
 - 요청 처리(`submit`): workflow 저장 트랜잭션 안에서 `lease_until = now + lease-duration`(기본 PT30S)으로 lease 획득
 - 결과: 요청 스레드가 lease 해제 전 응답 실패(DB 종료, JVM 기아, 프로세스 종료) 시 그 행은 `lease_until` 경과 후 다른 worker 획득

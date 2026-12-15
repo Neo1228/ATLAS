@@ -80,7 +80,7 @@
 - application worker: provider 호출, raw 응답 변환, scheduler, metric만 유지
 - 전이 부수효과: `PayoutDispatchOutcome`과 `PayoutFx` 계약으로만 반영
 - 변경 이유: provider 결과 분기가 application에 남아 있으면 scheduler 변경이 settlement 규칙을 변경
-- 검증: `PayoutDispatchResultServiceImplTest`, `PayoutDispatchWorkerTest`
+- 검증: `PayoutDispatchResultServiceImplTest`, `PayoutDispatchSchedulerTest`
 
 ### 2. Durable dispatch와 idempotency
 

@@ -47,8 +47,8 @@ import org.springframework.util.IdGenerator;
 public class PaymentServiceImpl implements PaymentService {
 
     private final OwnerLockRegistry ownerLocks;
-    private final PaymentRefundWorkflow refundWorkflow;
-    private final PaymentWebhookProcessor webhookProcessor;
+    private final PaymentRefunds refunds;
+    private final PaymentWebhooks webhooks;
 
     private final PaymentAttemptRepository repository;
     private final PaymentRecoveryRepository recovery;
@@ -66,7 +66,7 @@ public class PaymentServiceImpl implements PaymentService {
     public PaymentServiceImpl(PaymentAttemptRepository repository, PaymentRecoveryRepository recovery,
             PlatformTransactionManager transactionManager, PaymentProvider psp,
             FxConversionService fxConversionService, OwnerLockRegistry ownerLocks,
-            PaymentRefundWorkflow refundWorkflow, PaymentWebhookProcessor webhookProcessor, IdGenerator ids, Clock clock,
+            PaymentRefunds refunds, PaymentWebhooks webhooks, IdGenerator ids, Clock clock,
             @Value("${ATLAS_PUBLIC_BASE_URL:http://127.0.0.1:8080}") String publicBaseUrl,
             @Value("${atlas.payment.recovery.initial-delay:PT30S}") Duration recoveryInitialDelay,
             @Value("${atlas.payment.approval-ttl:PT30M}") Duration approvalTtl,
@@ -78,8 +78,8 @@ public class PaymentServiceImpl implements PaymentService {
         this.psp = Objects.requireNonNull(psp);
         this.fxConversionService = Objects.requireNonNull(fxConversionService);
         this.ownerLocks = Objects.requireNonNull(ownerLocks);
-        this.refundWorkflow = Objects.requireNonNull(refundWorkflow);
-        this.webhookProcessor = Objects.requireNonNull(webhookProcessor);
+        this.refunds = Objects.requireNonNull(refunds);
+        this.webhooks = Objects.requireNonNull(webhooks);
         String baseUrl = Objects.requireNonNull(publicBaseUrl).trim();
         if (baseUrl.isBlank()) throw new IllegalStateException("ATLAS_PUBLIC_BASE_URL is required");
         this.publicBaseUrl = baseUrl.replaceAll("/+$", "");
@@ -503,83 +503,83 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public void markRefundApplied(UUID refundOperationId) {
-        refundWorkflow.markRefundApplied(refundOperationId);
+        refunds.markRefundApplied(refundOperationId);
     }
 
     @Override
     public PaymentRefundResponse refundOrder(UUID orderId, String idempotencyKey, long amountWon) {
-        return refundWorkflow.refundOrder(orderId, idempotencyKey, amountWon);
+        return refunds.refundOrder(orderId, idempotencyKey, amountWon);
     }
 
     @Override
     public PaymentRefundResponse refundCheckout(UUID checkoutId, String idempotencyKey, long amountWon) {
-        return refundWorkflow.refundCheckout(checkoutId, idempotencyKey, amountWon);
+        return refunds.refundCheckout(checkoutId, idempotencyKey, amountWon);
     }
 
     @Override
     public PaymentRefundResponse prepareRefundOrder(UUID orderId, String idempotencyKey, long amountWon) {
-        return refundWorkflow.prepareRefundOrder(orderId, idempotencyKey, amountWon);
+        return refunds.prepareRefundOrder(orderId, idempotencyKey, amountWon);
     }
 
     @Override
     public PaymentRefundResponse prepareRefundCheckout(UUID checkoutId, String idempotencyKey, long amountWon) {
-        return refundWorkflow.prepareRefundCheckout(checkoutId, idempotencyKey, amountWon);
+        return refunds.prepareRefundCheckout(checkoutId, idempotencyKey, amountWon);
     }
 
     @Override
     public PaymentRefundResponse retryRefundOperation(UUID refundOperationId) {
-        return refundWorkflow.retryRefundOperation(refundOperationId);
+        return refunds.retryRefundOperation(refundOperationId);
     }
 
     @Override
     public PaymentRefundResponse findRefundOperation(UUID refundOperationId) {
-        return refundWorkflow.findRefundOperation(refundOperationId);
+        return refunds.findRefundOperation(refundOperationId);
     }
 
     @Override
     public PaymentRefundResponse resolveExpiredRefund(UUID refundOperationId, PaymentRefundState outcome,
             String providerRefundId, String actor) {
-        return refundWorkflow.resolveExpiredRefund(refundOperationId, outcome, providerRefundId, actor);
+        return refunds.resolveExpiredRefund(refundOperationId, outcome, providerRefundId, actor);
     }
 
     @Override
     public PaymentWebhookEventResponse verifyPayPalWebhook(PaymentWebhookSignatureRequest signature, String rawBody) {
-        return webhookProcessor.verifyPayPalWebhook(signature, rawBody);
+        return webhooks.verifyPayPalWebhook(signature, rawBody);
     }
 
     @Override
     public <T> T withPayPalWebhookOwnerLock(PaymentWebhookEventResponse event, Supplier<T> action) {
-        return webhookProcessor.withPayPalWebhookOwnerLock(event, action);
+        return webhooks.withPayPalWebhookOwnerLock(event, action);
     }
 
     @Override
     public PaymentWebhookResponse processVerifiedPayPalWebhook(PaymentWebhookEventResponse event) {
-        return webhookProcessor.processVerifiedPayPalWebhook(event);
+        return webhooks.processVerifiedPayPalWebhook(event);
     }
 
     @Override
     public PaymentProviderAdjustmentResponse findProviderAdjustment(UUID adjustmentId) {
-        return webhookProcessor.findProviderAdjustment(adjustmentId);
+        return webhooks.findProviderAdjustment(adjustmentId);
     }
 
     @Override
     public List<PaymentDisputeHoldResponse> heldDisputes() {
-        return webhookProcessor.heldDisputes();
+        return webhooks.heldDisputes();
     }
 
     @Override
     public void markProviderAdjustmentPosted(UUID adjustmentId) {
-        webhookProcessor.markProviderAdjustmentPosted(adjustmentId);
+        webhooks.markProviderAdjustmentPosted(adjustmentId);
     }
 
     @Override
     public void markProviderAdjustmentForReview(UUID adjustmentId, String reason) {
-        webhookProcessor.markProviderAdjustmentForReview(adjustmentId, reason);
+        webhooks.markProviderAdjustmentForReview(adjustmentId, reason);
     }
 
     @Override
     public UUID recordReversalCreditBack(UUID reversalAdjustmentId, String providerTransactionId, String actor) {
-        return webhookProcessor.recordReversalCreditBack(reversalAdjustmentId, providerTransactionId, actor);
+        return webhooks.recordReversalCreditBack(reversalAdjustmentId, providerTransactionId, actor);
     }
 
     private record PhaseStart(PaymentAttempt attempt, PaymentRequest request,

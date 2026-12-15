@@ -126,9 +126,9 @@
 
 ### 대상 코드 경로
 
-- 폴링 worker(`@Scheduled(fixedDelay)`): `LocationReservationWorker`, `CheckoutFinalizationWorker`, `LocationRestockWorker`(1초)
-- 폴링 worker: `PaymentRecoveryWorker`(1초), `PayPalWebhookRetryWorker`(1초)
-- 폴링 worker: `ReservationEventWorker`(0.2초), `PayoutDispatchWorker`(5초)
+- 폴링 worker(`@Scheduled(fixedDelay)`): `LocationReservationScheduler`, `CheckoutFinalizationScheduler`, `LocationRestockScheduler`(1초)
+- 폴링 worker: `PaymentRecoveryScheduler`(1초), `PayPalWebhookRetryScheduler`(1초)
+- 폴링 worker: `ReservationEventScheduler`(0.2초), `PayoutDispatchScheduler`(5초)
 
 ### 방법
 
@@ -541,7 +541,7 @@
 | 호출 지점 | 키 템플릿 | 자원 종류 | 범위 | 보유 경로 |
 |---|---|---|---|---|
 | `StockRepository.lockOrder` | `<orderId>` (36자 UUID, Hibernate `VERSION_7`) | 주문 단위 재고 예약/확정/해제/복원 직렬화 | xact | `InventoryServiceImpl` 4곳 |
-| `PaymentRefundRepository.lockAttempt` | `<attemptId>` (36자 UUID, `JdkIdGenerator` = v4) | 결제 시도 단위 환불 예약 | xact | `PaymentRefundWorkflow.reserveRefundOperation` 1곳 |
+| `PaymentRefundRepository.lockAttempt` | `<attemptId>` (36자 UUID, `JdkIdGenerator` = v4) | 결제 시도 단위 환불 예약 | xact | `PaymentRefunds.reserveRefundOperation` 1곳 |
 | `OrderRefundRepository.lockIdempotencyKey` | `order-refund:<orderId>:<key>` (key는 자유 문자열 ≤128) | (주문, 환불 멱등 키) | xact | `OrderRefundServiceImpl.reserveRefund` 1곳 |
 | `SettlementJournalRepository.lockSellerPayouts` | `settlement-payout:<sellerId>` | 판매자 지급 가능액 읽고 쓰기 | xact | `SettlementServiceImpl` 3곳 + `SettlementPayoutServiceImpl` 11곳 |
 | `BuyerLockRepository.lockBuyer` | `<campaignId>:<buyerRef>` (`buyerRef`는 API 경계에서 `buyer_id::text`, UUID) | 캠페인 안 구매자 한도 | xact | `OrderServiceImpl` 2곳(주문 행 락 뒤) |
@@ -654,10 +654,10 @@
 
 | 경로 | 코드 | 트랜잭션별 획득 순서 |
 |---|---|---|
-| R 환불 | `OrderRefundServiceImpl.reserveRefund` → `PaymentRefundWorkflow.reserveRefundOperation` / `SettlementServiceImpl.reserveRefund` | tx1: `A_idem` / `O` / `A_att` / 환불 작업 행 / `A_sell` |
-|  | `PaymentRefundWorkflow.executeRefundOperation` | tx2a/2b/2c 각 별도 트랜잭션, 락 1개씩(작업 행·시도 행 `FOR UPDATE`) |
+| R 환불 | `OrderRefundServiceImpl.reserveRefund` → `PaymentRefunds.reserveRefundOperation` / `SettlementServiceImpl.reserveRefund` | tx1: `A_idem` / `O` / `A_att` / 환불 작업 행 / `A_sell` |
+|  | `PaymentRefunds.executeRefundOperation` | tx2a/2b/2c 각 별도 트랜잭션, 락 1개씩(작업 행·시도 행 `FOR UPDATE`) |
 | | `OrderRefundServiceImpl.applyConfirmedRefund` → `InventoryServiceImpl.restoreClaimed` / `SettlementServiceImpl.recordRefund` | tx3: `O` / `A_stock(o)` / `Rsv` / `Pool(k)` / `A_sell` |
-| P 지급 | `SettlementPayoutServiceImpl.request/approve/cancelBeforeDispatch/beginDispatch/…`, `JdbcPayoutDispatchRepository.claim` | claim tx: 큐 행 `FOR UPDATE SKIP LOCKED`(대기 0), 나머지 `A_sell` → 지급 행 |
+| P 지급 | `SettlementPayoutServiceImpl.request/approve/cancelBeforeDispatch/beginDispatch/…`, `PayoutDispatchRepository.claim` | claim tx: 큐 행 `FOR UPDATE SKIP LOCKED`(대기 0), 나머지 `A_sell` → 지급 행 |
 | S 정산 분개 | `SettlementServiceImpl.reserveRefund/releaseRefundReservation/recordRefund` | tx마다 `A_sell` 하나뿐, `recordCapture`는 락 미사용 |
 | I 재고 배치 | `InventoryServiceImpl.reserveAll/claimAll/releaseAll/restoreClaimed` | tx마다 `A_stock(o)` → `Rsv` / `Pool(k)`(reserveAll은 `(seller, sku)` 정렬순) |
 | (범위 밖) 주문 승인, 취소 | `OrderServiceImpl` 2곳 | `O` → `A_buyer`(구매자 키), 위 네 경로와 같은 자원 미충돌 |
@@ -732,7 +732,7 @@
 - 2차(`log_statement=all`/ 프로세스/ xid 접두) 700회 4줄(집계 {R:OK=1396/ R:SQL:40P01=4})/ 둘 다 `deadlock_timeout` 1 s 뒤 한쪽 `40P01` 종료
 - 서버 로그 판독: 교착 4건 모두 두 세션이 같은 문장 `SELECT * FROM payment_refund_operation WHERE refund_operation_id = $1 FOR UPDATE` 대기, 두 문장의 `refund_operation_id` 동일(같은 키 공유 쌍)
 - 한 세션(finalize 트랜잭션, `OrderRefundServiceImpl.finalizeRefund`) 문장 순서: `UPDATE order_refund_request SET payment_refund_operation_id = $1 …` → 재고 복원 / `A_sell` / 정산 분개 / `order_refund_summary` / `SELECT … payment_refund_operation … FOR UPDATE`(`markRefundApplied`)
-- 다른 세션(`PaymentRefundWorkflow.executeRefundOperation`) 순서: `UPDATE payment_refund_operation SET refund_state …`(`PaymentRefundRepository.updateResult`) → `SELECT … FOR UPDATE`(`findByOperationIdForUpdate`)
+- 다른 세션(`PaymentRefunds.executeRefundOperation`) 순서: `UPDATE payment_refund_operation SET refund_state …`(`PaymentRefundRepository.updateResult`) → `SELECT … FOR UPDATE`(`findByOperationIdForUpdate`)
 - 근본 원인: 같은 환불 작업 행의 **락 모드 올림**이 두 트랜잭션에서 겹침
 - UPDATE는 `FOR NO KEY UPDATE`만 잡고 뒤 `FOR UPDATE`로 올림
 - finalize는 `order_refund_request.payment_refund_operation_id`(FK) 갱신으로 그 행에 `FOR KEY SHARE` 보유 중 `FOR UPDATE`로 올림
@@ -811,7 +811,7 @@
 
 #### 3b 실코드 구동
 
-- Spring Boot 통합 시험 한 클래스/ `PayPalIntegrationTestSupport` 상속/ 실제 서비스 빈(`OrderRefundService`/ `SettlementService`/ `SettlementPayoutService`/ `PayoutDispatchApprovalService`/ `PayoutDispatchWorker`/ `InventoryService`) 호출
+- Spring Boot 통합 시험 한 클래스/ `PayPalIntegrationTestSupport` 상속/ 실제 서비스 빈(`OrderRefundService`/ `SettlementService`/ `SettlementPayoutService`/ `PayoutDispatchApprovalService`/ `PayoutDispatchScheduler`/ `InventoryService`) 호출
 - DB: Testcontainers `postgres:18.6`/ 연결 옵션은 앱 실제 값 `lock_timeout=5000`/ `statement_timeout=30000`/ `idle_in_transaction_session_timeout=60000`/ `deadlock_timeout` 기본 1 s/ `log_lock_waits=on`/ 컨테이너 2 CPU/ 2 GB
 - 프로세스 안 `OwnerLockRegistry`(결제 소유자 단위 JVM 락)는 `@MockitoSpyBean`으로 우회, 복제본 동시 실행 흉내, 직렬화는 DB 락만 담당
 - 준비: 판매자 1/SKU 2(`k1`/`k2`)/결제 완료 주문 2건(각 1500개)을 서비스 호출로 생성/지급 프로필 삽입
@@ -1446,7 +1446,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 
 | 항목 | 현행 | 2PC 시제품 |
 |---|---|---|
-| 추가 구성요소 | 미사용(기존 `LocationReservationWorker` 폴링 1 s) | 결정 로그(내구 저장소), 복구 sweep, 두 DB `max_prepared_transactions` |
+| 추가 구성요소 | 미사용(기존 `LocationReservationScheduler` 폴링 1 s) | 결정 로그(내구 저장소), 복구 sweep, 두 DB `max_prepared_transactions` |
 | 설정 | 임대 30 s/ 최대 시도 8/ 연결 250 ms/ 읽기 2 s/ 배치 100 | 위 + sweep 주기/ grace/ `max_prepared_transactions`/ 결정 로그 fsync 정책 |
 | 장애 시 수동 단계 | 자동 복구, `NEEDS_REVIEW` 상태 처리만 코드에 존재 | 고아 발견(`pg_prepared_xacts`) → 결정 로그 조회 / `COMMIT`/`ROLLBACK PREPARED` / vacuum 기준점 확인(4단계, 시제품 기준) |
 | 상태/ 보상 코드(실측 행 수) | `LocationReservationServiceImpl` 732행, 보상 70행, 예약 138행, enum 7+10, 토큰 148행, tombstone 6행 | 결정 로그 57행, `sweep_once` 22행, prepare 25행, sweep 49행, 결정 17행, 합 148행 |
@@ -1550,7 +1550,7 @@ UPDATE settlement_payout SET state = 'CANCELLED', failure_code = %s, cancelled_a
 - (4) webhook: 도착 5/s, worker 1초마다 reaper·`claimDue` 최대 10번, 30% 실패 재예약, 70% 완료(DELETE)
 - (5) 지급: 도착 2/s, worker 5초마다 `claim(10)`, 증거 기록 뒤 60% `WAITING_PROVIDER`, 40% `COMPLETED`
 - (6) 이벤트 릴레이 2개: 0.2초마다 `claimLease` → 이벤트 조회 / `advanceFenced` 또는 `releaseLease`
-- SQL: 저장소 문장(`PaymentRecoveryRepository`/ `LocationReservationRepository`/ `PayPalWebhookRetryRepository`/ `JdbcPayoutDispatchRepository`/ `ReservationEventRepository`) 그대로/ 클라이언트 시각 인자만 서버 시각으로 변경
+- SQL: 저장소 문장(`PaymentRecoveryRepository`/ `LocationReservationRepository`/ `PayPalWebhookRetryRepository`/ `PayoutDispatchRepository`/ `ReservationEventRepository`) 그대로/ 클라이언트 시각 인자만 서버 시각으로 변경
 - 호출 지연: 호출 하나를 `time.perf_counter()`로 측정
 - 스냅샷: 워밍업 끝·run 끝 `pg_stat_user_tables`(`n_tup_ins/upd/hot_upd/del`/ `n_live_tup`/ `n_dead_tup`/ `autovacuum_count`/ 크기)/ `pg_stat_wal`(`wal_bytes`/ `wal_fpi`)/ 15초마다 죽은 튜플 시계열/ 끝에 `pg_stat_statements` 상위 40개
 - A5: 준비 단계 인덱스 2개 추가

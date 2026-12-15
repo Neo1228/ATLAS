@@ -219,6 +219,10 @@ public class RemoteLocationClient implements LocationClient {
 
     /** 요청 스레드의 동시 호출 상한 안에서 호출한다(기본은 상한 없음). */
     private <T> T guarded(UUID fulfillmentLocationId, Supplier<T> call) {
+        if (!endpoints.containsKey(fulfillmentLocationId)) {
+            throw new LocationClientException(LocationClientException.Failure.PERMANENT,
+                    "LOCATION_ENDPOINT_MISSING", "No inventory service endpoint is configured for the location");
+        }
         return cellGuard.call(fulfillmentLocationId, call);
     }
 

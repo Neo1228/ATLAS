@@ -100,7 +100,7 @@ ATLAS에 흐름 대부분 기존재. 새 시스템 재구현 시 같은 업무 �
 | `LocationReservationServiceIntegrationTest` | 15 | ADR-0060, [ADR-0064](ADR-0064-order-inventory-just-in-time-lease-claims.md) |
 | `RemoteReservationCheckoutIntegrationTest` | 15 | ADR-0060, [ADR-0061](ADR-0061-return-restock-source-shipment.md) |
 | `SplitAllocationCheckoutIntegrationTest` | 2 | ADR-0060 ([EXP-054](../../03-experiments/EXP-054-location-split-allocation.md)) |
-| `LocationAllocationPolicyTest` | 2 | ADR-0060 (EXP-054) |
+| `CartCheckoutAllocationPolicyTest` | 2 | ADR-0060 (EXP-054) |
 | `LocationRestockServiceImplTest` | 2 | ADR-0061 |
 | `CheckoutCancelWithoutAttemptIntegrationTest` | 3 | ADR-0060 |
 | `CheckoutCaptureFencePostgresIntegrationTest` | 4 | ADR-0060 |

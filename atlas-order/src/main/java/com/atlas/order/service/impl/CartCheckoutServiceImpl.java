@@ -48,6 +48,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -61,10 +62,20 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-public final class CartCheckoutServiceImpl implements CartCheckoutService {
+public class CartCheckoutServiceImpl implements CartCheckoutService {
+    private static final ThreadLocal<MessageDigest> SHA_256 = ThreadLocal.withInitial(() -> {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    });
+    private static final HexFormat HEX = HexFormat.of();
+
     private final CartService carts;
     private final SellerSkuService sellerSkus;
     private final SellerCouponService sellerCoupons;
@@ -172,6 +183,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public CheckoutPreviewResponse preview(String buyerRef) {
         if (buyerRef == null || buyerRef.isBlank() || buyerRef.length() > 256) {
             throw new OrderException(OrderException.Code.INVALID_REQUEST, "buyer is required");
@@ -297,7 +309,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
                 for (InventoryRequest.ReserveInventoryBatch.Item item : reservations) {
                     required.merge(item.skuId(), item.quantity(), Math::addExact);
                 }
-                List<LocationAllocationPolicy.Plan> plan = LocationAllocationPolicy.plan(required,
+                List<AllocationPolicy.Plan> plan = AllocationPolicy.plan(required,
                         stock.candidates().getOrDefault(seller.sellerId(), List.of()), splitAllocationEnabled);
                 if (plan.isEmpty()) {
                     if (stock.unreachableSellers().contains(seller.sellerId())) {
@@ -470,7 +482,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     private long availableUnits(RemoteStock stock, UUID sellerId, String skuId) {
         if (locationReservationEnabled()) {
             long total = 0;
-            for (LocationAllocationPolicy.Candidate candidate : stock.candidates().getOrDefault(sellerId, List.of())) {
+            for (AllocationPolicy.Candidate candidate : stock.candidates().getOrDefault(sellerId, List.of())) {
                 total += candidate.available().getOrDefault(skuId, 0L);
             }
             return total;
@@ -614,18 +626,15 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
                         .append(entry.getValue()).append('\n'));
         canonical.append(queueTicketId == null ? "" : queueTicketId.trim()).append('\n')
                 .append(spendingCapWon == null ? "" : spendingCapWon);
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException unavailable) {
-            throw new IllegalStateException("SHA-256 is unavailable", unavailable);
-        }
+        MessageDigest digest = SHA_256.get();
+        digest.reset();
+        return HEX.formatHex(digest.digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
     }
 
     private static void validate(String buyerRef, String idempotencyKey) {
         if (buyerRef == null || buyerRef.isBlank() || buyerRef.length() > 256
                 || idempotencyKey == null || idempotencyKey.isBlank()
-                || CheckoutIdempotencyKeys.isTooLong(idempotencyKey)) {
+                || IdempotencyKeys.isTooLong(idempotencyKey)) {
             throw new OrderException(OrderException.Code.INVALID_REQUEST,
                     "buyer and valid idempotency key are required");
         }
@@ -664,10 +673,10 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         for (CartItemResponse item : carts.find(buyerRef).items()) {
             skusBySeller.computeIfAbsent(item.sellerId(), ignored -> new TreeSet<>()).add(item.skuId());
         }
-        Map<UUID, List<LocationAllocationPolicy.Candidate>> candidates = new HashMap<>();
+        Map<UUID, List<AllocationPolicy.Candidate>> candidates = new HashMap<>();
         Set<UUID> unreachable = new HashSet<>();
         skusBySeller.forEach((sellerId, skus) -> {
-            List<LocationAllocationPolicy.Candidate> sellerCandidates = new ArrayList<>();
+            List<AllocationPolicy.Candidate> sellerCandidates = new ArrayList<>();
             for (InventoryResponse.Location location : inventory.findLocations(sellerId)) {
                 if (!location.active()) continue;
                 Map<String, Long> available = new TreeMap<>();
@@ -682,7 +691,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
                     }
                 continue;
                 }
-                sellerCandidates.add(new LocationAllocationPolicy.Candidate(
+                sellerCandidates.add(new AllocationPolicy.Candidate(
                         location.locationId(), location.priority(), available));
             }
             candidates.put(sellerId, sellerCandidates);
@@ -719,7 +728,7 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
         return "buyer-checkout-location-v1:" + orderId;
     }
 
-    private record RemoteStock(Map<UUID, List<LocationAllocationPolicy.Candidate>> candidates,
+    private record RemoteStock(Map<UUID, List<AllocationPolicy.Candidate>> candidates,
             Set<UUID> unreachableSellers) {
         static final RemoteStock NONE = new RemoteStock(Map.of(), Set.of());
     }
@@ -731,4 +740,63 @@ public final class CartCheckoutServiceImpl implements CartCheckoutService {
     private boolean locationReservationEnabled() {
         return locationReservations.isPresent();
     }
+
+    /** SellerOrder 한 건을 처리할 location을 고른다. */
+    static final class AllocationPolicy {
+
+    private AllocationPolicy() {
+    }
+
+    public static List<Plan> plan(Map<String, Integer> required, List<Candidate> candidates, boolean allowSplit) {
+        if (required == null || required.isEmpty()) return List.of();
+        List<Candidate> ordered = candidates.stream()
+                .sorted(Comparator.comparingInt(Candidate::priority).thenComparing(Candidate::locationId))
+                .toList();
+        for (Candidate candidate : ordered) {
+            boolean coversAll = required.entrySet().stream().allMatch(line ->
+                    candidate.available().getOrDefault(line.getKey(), 0L) >= line.getValue());
+            if (coversAll) return List.of(new Plan(candidate.locationId(), new TreeMap<>(required)));
+        }
+        if (!allowSplit) return List.of();
+        Map<String, Integer> remaining = new TreeMap<>(required);
+        Map<UUID, Map<String, Integer>> split = new LinkedHashMap<>();
+        for (Candidate candidate : ordered) {
+            for (Map.Entry<String, Integer> line : remaining.entrySet()) {
+                long available = candidate.available().getOrDefault(line.getKey(), 0L);
+                int take = (int) Math.min(line.getValue(), available);
+                if (take < 1) continue;
+                split.computeIfAbsent(candidate.locationId(), ignored -> new TreeMap<>()).put(line.getKey(), take);
+                line.setValue(line.getValue() - take);
+            }
+        }
+        if (remaining.values().stream().anyMatch(quantity -> quantity > 0)) return List.of();
+        List<Plan> plans = new ArrayList<>(split.size());
+        split.forEach((locationId, lines) -> plans.add(new Plan(locationId, lines)));
+        return List.copyOf(plans);
+    }
+
+    /** 원격 location 한 곳의 우선순위와 SKU별 판매 가능 수량. */
+    public record Candidate(UUID locationId, int priority, Map<String, Long> available) {
+    }
+
+    /** location 한 곳에서 예약할 SKU별 수량. */
+    public record Plan(UUID locationId, Map<String, Integer> lines) {
+    }
+    }
+
+    /** checkout Idempotency-Key 상한(ADR-0015, 221자). */
+    static final class IdempotencyKeys {
+
+    /** checkout 생성·reconcile·cancel 이 공유하는 상한. */
+    public static final int MAX_LENGTH = 221;
+
+    private IdempotencyKeys() {
+    }
+
+    public static boolean isTooLong(String idempotencyKey) {
+        return idempotencyKey != null && idempotencyKey.length() > MAX_LENGTH;
+    }
+    }
+
+
 }

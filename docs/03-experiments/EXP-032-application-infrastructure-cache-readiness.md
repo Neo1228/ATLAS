@@ -39,7 +39,7 @@ Disposable PostgreSQL 18.6에서 due backlog 0 상태 구성: 200,000 non-reserv
 
 ## Durable resume workflow/cache 경계
 
-- Payment recovery job/lease 상태는 PostgreSQL 저장, worker의 durable due rows claim. `PaymentRecoveryWorker`의 `atlas.payment.recovery.duration` timer와 outcome counters 기등록
+- Payment recovery job/lease 상태는 PostgreSQL 저장, worker의 durable due rows claim. `PaymentRecoveryScheduler`의 `atlas.payment.recovery.duration` timer와 outcome counters 기등록
 - Admission expiry ticket state도 PostgreSQL source-of-truth. `(expires_at, ticket_id)` progress cursor는 process-local이라 restart 시 초기화, idempotent expiry의 DB due rows 재scan
 - Recovery state/lease/결제 상태의 local cache 미저장. Cache 후보는 최종 도메인 전이와 분리된 read-only catalogue projection 한정
 - Payment recovery duration/outcome metrics 기존 존재. 이 follow-up은 현재 Prometheus registry로 expiry `duration`, `runs{workflow,outcome}`, `changed{workflow}` metrics 추가. Backlog age와 per-pair failure/query-timeout detail은 설계상 제외(새 monitoring service 도입 배제), 해당 신호용 새 monitoring service 도입 배제

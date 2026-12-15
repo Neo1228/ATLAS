@@ -6,9 +6,9 @@
 
 ## 적용 범위
 
-- 대상: PayPal webhook 상관관계 재시도 큐 `paypal_webhook_retry`, worker 구현 `PayPalWebhookRetryWorker`
+- 대상: PayPal webhook 상관관계 재시도 큐 `paypal_webhook_retry`, worker 구현 `PayPalWebhookRetryScheduler`
 - 정책·수치: 이 문서는 PayPal 큐의 코드와 설정만 근거로 함
-- 제외: 예약 terminal 전환 outbox `order_inventory_webhook_outbox` / `ReservationWebhookWorker`([ADR-0129](ADR-0129-async-reservation-202-polling-contract.md))
+- 제외: 예약 terminal 전환 outbox `order_inventory_webhook_outbox` / `ReservationWebhookScheduler`([ADR-0129](ADR-0129-async-reservation-202-polling-contract.md))
 - EXP-153·EXP-154의 delivery 지연과 jitter, retry budget 측정: 예약 outbox 대상이며 PayPal 큐 측정 아님
 - 위 측정값: PayPal 재시도 성능 인용 대상 아님
 
@@ -203,7 +203,7 @@ last_error, finished_at을 확인할 수 있다. lease가 만료된 PENDING 행�
 ## 근거 보강
 
 - 주장: PayPal 큐는 claim 1건, 60초 lease, `min(300, 2^min(attempt-1,8))` 기본 지연에 half jitter를 적용하고, 전역 retry budget 없이 시도 8회에서 `EXHAUSTED`로 종결
-- 근거: `PayPalWebhookRetryRepository` claim SQL(`LIMIT 1`, `LEASE_SECONDS = 60`, `MAX_ATTEMPTS = 8`), `baseDelaySeconds`, `jitteredDelaySeconds`; `PayPalWebhookRetryDelayTest`; `PayPalWebhookRetryWorker` `@Scheduled` 설정
+- 근거: `PayPalWebhookRetryRepository` claim SQL(`LIMIT 1`, `LEASE_SECONDS = 60`, `MAX_ATTEMPTS = 8`), `baseDelaySeconds`, `jitteredDelaySeconds`; `PayPalWebhookRetryDelayTest`; `PayPalWebhookRetryScheduler` `@Scheduled` 설정
 - 공식/재계산: backoff 기본값 8개 합 `1+2+4+8+16+32+64+128 = 255초`(무 jitter), half jitter 하한 합 `128초`; attempt 8 대기 0초라 실제 누적 대기 상한 `1+2+4+8+16+32+64 = 127초`, 하한 `1+1+2+4+8+16+32 = 64초`; 지수 clamp로 함수 최대 256초, 시도 1~8 구간 최대 128초
 - 신뢰도/한계: 정적 코드와 단위 테스트 근거. PayPal 재시도 경로의 부하, fault end-to-end `측정 0건`
 - 정본: [capacity-claim-register](../capacity-claim-register.md) ADR-0032 행

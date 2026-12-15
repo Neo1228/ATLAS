@@ -605,8 +605,8 @@ import sys, os, re, json, time, subprocess, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 pid, mgmt, app, out, stop = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 NS = 'com.atlas.application.service.'
-WORKERS = ['PaymentRecoveryWorker', 'CheckoutFinalizationWorker', 'LocationReservationWorker', 'LocationRestockWorker',
-           'PayPalWebhookRetryWorker', 'ReservationEventWorker', 'ScheduledExpiryMetricsWorker']
+WORKERS = ['PaymentRecoveryScheduler', 'CheckoutFinalizationScheduler', 'LocationReservationScheduler', 'LocationRestockScheduler',
+           'PayPalWebhookRetryScheduler', 'ReservationEventScheduler', 'ScheduledExpiryMetricsScheduler']
 NAMES = ('hikaricp_connections_active,hikaricp_connections_idle,hikaricp_connections_pending,hikaricp_connections_timeout,'
          'tasks_scheduled_execution_seconds,atlas_order_inventory_recovery_polls,atlas_paypal_webhook_retry_runs,'
          'atlas_expiry_sweep_runs,atlas_payment_recovery_poll_failures,atlas_order_inventory_event_relay_failed')
@@ -1210,12 +1210,12 @@ W = [w for w in W if w['kind'] in ('matrix', 'neg')]
 SEEDFAIL = set(os.environ.get('SEEDFAIL', '').split(','))
 STALL = 3.0
 BIG = 10.0
-POLL = {'payment-recovery': ('ex|PaymentRecoveryWorker.poll', ['fl|atlas_payment_recovery_poll_failures_total|']),
-        'oi-finalizer': ('ex|CheckoutFinalizationWorker.poll', ['fl|atlas_order_inventory_recovery_polls_total|checkout-finalization']),
-        'oi-reservation': ('ex|LocationReservationWorker.poll', ['fl|atlas_order_inventory_recovery_polls_total|reservation']),
-        'oi-restock': ('ex|LocationRestockWorker.poll', ['fl|atlas_order_inventory_recovery_polls_total|restock']),
-        'webhook-retry': ('ex|PayPalWebhookRetryWorker.retryDueEvents', ['fl|atlas_paypal_webhook_retry_runs_total|'])}
-RELAY = ('ex|ReservationEventWorker.poll', ['fl|atlas_order_inventory_event_relay_failed_total|'])
+POLL = {'payment-recovery': ('ex|PaymentRecoveryScheduler.poll', ['fl|atlas_payment_recovery_poll_failures_total|']),
+        'oi-finalizer': ('ex|CheckoutFinalizationScheduler.poll', ['fl|atlas_order_inventory_recovery_polls_total|checkout-finalization']),
+        'oi-reservation': ('ex|LocationReservationScheduler.poll', ['fl|atlas_order_inventory_recovery_polls_total|reservation']),
+        'oi-restock': ('ex|LocationRestockScheduler.poll', ['fl|atlas_order_inventory_recovery_polls_total|restock']),
+        'webhook-retry': ('ex|PayPalWebhookRetryScheduler.retryDueEvents', ['fl|atlas_paypal_webhook_retry_runs_total|'])}
+RELAY = ('ex|ReservationEventScheduler.poll', ['fl|atlas_order_inventory_event_relay_failed_total|'])
 SQ = ['payment-claim', 'payment-recovery', 'webhook-retry', 'event-relay', 'oi-reservation', 'oi-restock', 'checkout']
 
 def k6val(d, name, f='count'):

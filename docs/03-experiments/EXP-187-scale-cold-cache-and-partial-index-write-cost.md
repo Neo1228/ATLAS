@@ -16,7 +16,7 @@
   - V39 부분 인덱스 2개의 쓰기 비용은 호스트 부하에 묻혀(3 run, run 사이 최대 2배) "관측 가능한 차이 없음"에 그침
 - 사용자 영향
   - 판매자 콘솔 목록, 환불 sweep, metrics scrape가 큰 표에서도 상수 비용인지 모름
-  - reconciliation drift scan(`ReconciliationFindingScanner`, 5분 주기, 기본 비활성)은 3M에서 6.1초로 행 수에 선형이었고, 이 규모에서 얼마까지 가는지 모름
+  - reconciliation drift scan(`ReconciliationFindingScheduler`, 5분 주기, 기본 비활성)은 3M에서 6.1초로 행 수에 선형이었고, 이 규모에서 얼마까지 가는지 모름
   - 환불 쓰기 경로(결제 확정 뒤 모든 환불)가 인덱스 2개 때문에 느려지는지 모름
 
 ### 사전 등록 시점에 알고 있던 것
@@ -67,7 +67,7 @@
 | Q4 | claim-rejected 게이지 `countClaimRejectedByPaymentStatus`(PENDING, UNKNOWN, FAILED)와 `oldestClaimRejectedPendingAt` | 3, 3, 3, 3 |
 | D | drift scan `findDrifts`(저장소 상수에서 추출해 그대로 실행) | 166,075 / 6,141.8 ms |
 
-- Q4 게이지는 `CheckoutFinalizationWorker`가 등록한 PENDING, UNKNOWN, FAILED 세 상태와 oldest만 계산. COMPLETED count는 앱이 쓰지 않으므로 참고값(3M 10)이며 판정 제외
+- Q4 게이지는 `CheckoutFinalizationScheduler`가 등록한 PENDING, UNKNOWN, FAILED 세 상태와 oldest만 계산. COMPLETED count는 앱이 쓰지 않으므로 참고값(3M 10)이며 판정 제외
 - 문장은 저장소 `*.java`의 텍스트 블록을 하네스가 추출해 `?`에 값을 채워 사용(복사본 0건). Q1은 JPQL이라 같은 의미의 SQL(`(created_at, order_id) < (…)`)
 
 ### warm 측정

@@ -2,7 +2,7 @@ package com.atlas.schema;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.application.service.PayPalWebhookRetryWorker;
+import com.atlas.application.service.PayPalWebhookRetryScheduler;
 import com.atlas.application.service.PayPalWebhookService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderRefundService;
@@ -274,7 +274,7 @@ class PayPalWebhookRetrySchemaIntegrationTest {
                 new DataSourceTransactionManager(dataSource), payments,
                 Mockito.mock(OrderService.class), Mockito.mock(CheckoutPaymentService.class),
                 Mockito.mock(OrderRefundService.class), new PayPalWebhookRetryServiceImpl(recreatedRepository));
-        PayPalWebhookRetryWorker recreatedWorker = new PayPalWebhookRetryWorker(
+        PayPalWebhookRetryScheduler recreatedWorker = new PayPalWebhookRetryScheduler(
                 new PayPalWebhookRetryServiceImpl(recreatedRepository), recreatedWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
 
         recreatedWorker.retryDueEvents();

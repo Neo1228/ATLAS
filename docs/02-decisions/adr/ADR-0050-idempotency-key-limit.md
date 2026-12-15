@@ -19,7 +19,7 @@
 
 ## 결정
 
-- checkout 생성 상한 **221자** 하향, 세 진입점 `CheckoutIdempotencyKeys.MAX_LENGTH` 단일 공유
+- checkout 생성 상한 **221자** 하향, 세 진입점 `CartCheckoutServiceImpl.IdempotencyKeys.MAX_LENGTH` 단일 공유
 
 ## 왜 256으로 올리지 않는가
 

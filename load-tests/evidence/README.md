@@ -97,7 +97,7 @@ trace profile:
   - 대시보드는 Micrometer 그대로
 - **2026-11-29 스모크**: Spring Boot 4.1.2, Tomcat 11, a9fb4183
   - `GET /api/products` trace: server span(`tomcat-10.0` 계측) + JDBC `SELECT` client span
-  - `HikariDataSource.getConnection` span: worker(`PaymentRecoveryWorker.poll` 등)·`/actuator/prometheus`만, 요청 trace엔 부재
+  - `HikariDataSource.getConnection` span: worker(`PaymentRecoveryScheduler.poll` 등)·`/actuator/prometheus`만, 요청 trace엔 부재
   - 원인 미확정
   - 연결 대기 노출 시나리오는 사전 확인
 

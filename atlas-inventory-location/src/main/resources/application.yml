@@ -1,16 +1,22 @@
 server:
   port: ${INVENTORY_LOCATION_PORT:8090}
+  tomcat:
+    threads:
+      max: ${INVENTORY_LOCATION_TOMCAT_MAX_THREADS:40}
+      min-spare: ${INVENTORY_LOCATION_TOMCAT_MIN_SPARE_THREADS:10}
+    accept-count: ${INVENTORY_LOCATION_TOMCAT_ACCEPT_COUNT:100}
 
 spring:
   application:
     name: atlas-inventory-location
   datasource:
-    url: ${INVENTORY_LOCATION_DB_URL:jdbc:postgresql://127.0.0.1:5433/atlas_inventory}
+    url: ${INVENTORY_LOCATION_DB_URL:jdbc:postgresql://127.0.0.1:5433/atlas_inventory?options=-c%20statement_timeout%3D30000%20-c%20idle_in_transaction_session_timeout%3D60000%20-c%20lock_timeout%3D5000&reWriteBatchedInserts=true&tcpKeepAlive=true}
     username: ${INVENTORY_LOCATION_DB_USER:atlas_inventory}
     password: ${INVENTORY_LOCATION_DB_PASSWORD:atlas-inventory-local-only}
     hikari:
-      maximum-pool-size: 20
-      connection-timeout: 2000
+      maximum-pool-size: ${INVENTORY_LOCATION_DB_POOL_MAX:10}
+      connection-timeout: 500
+      validation-timeout: 400
   flyway:
     enabled: true
 

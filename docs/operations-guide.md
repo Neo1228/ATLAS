@@ -1419,7 +1419,7 @@ WHERE w.wait_event_type = 'Lock';
   - 쓰기 영향: 항목 기록(capture, checkout, 환불, 지급)은 이 표를 건드리지 않아 잠금이 V10 전과 동일
   - 변경: 항목 id 기본값만 `settlement_entry_next_id()`(xid를 먼저 받고 UUIDv7 시계를 읽음)
 - **마감 worker.**
-  - 주기: `SettlementBalanceCheckpointWorker`가 10초마다(기본) 커서 이동
+  - 주기: `SettlementBalanceCheckpointScheduler`가 10초마다(기본) 커서 이동
   - 기록: 마감 한 번은 (그 트랜잭션 시작 시각 − 안전 지연, 자기 xid)를 `pending_entry_id`, `pending_xid` 기록
   - 이동 조건: 다음 마감에서 `pg_snapshot_xmin(pg_current_snapshot())`이 `pending_xid`를 넘었을 때(그보다 먼저 시작한 쓰기 트랜잭션이 어느 DB 역할이든 모두 끝났을 때)만 커서를 `pending_entry_id`까지 이동
   - 효과: 커서 아래로 늦게 커밋되는 항목 부재. 마감이 멈춰도 잔액은 정확하고 꼬리를 더 읽을 뿐
@@ -1550,7 +1550,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - 측정 harness를 저장소에 두지 않아 재현 불가, 운영 처리량 보장 대상 제외
 - 3단계 독립 재고 위치 서비스
   - 근거: [ADR-0059](02-decisions/adr/ADR-0059-independent-inventory-location-service.md), [EXP-053](03-experiments/EXP-053-inventory-location-failure-load.md)
-    - `InventoryLocationLayerBoundaryTest` 6, `InventoryReservationExpiryWorkerTest` 1
+    - `InventoryLocationLayerBoundaryTest` 6, `InventoryReservationExpirySchedulerTest` 1
   - 측정값과 조건: 1,000/s × 30초, 구성당 1회
     - location 1개는 24,649건 완료(약 776/s), dropped 5,352
     - location 2개와 DB 2개는 30,001건 완료(약 1,000/s), dropped 0
@@ -1620,7 +1620,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 - 7단계 부분 이행, 부분 환불
   - 상태: 검증 완료(출고 전 위치별 취소와 출고 이후 분할 출고 반품의 출처 location restock을 실제 location 2개와 PayPal Sandbox에서 각 1회 검증, 한계는 금액 한 조합, 다중 order item 제외, 장애 주입 제외)
   - 근거: [ADR-0061](02-decisions/adr/ADR-0061-return-restock-source-shipment.md), [ADR-0158](02-decisions/adr/ADR-0158-location-scoped-seller-cancellation.md), [EXP-054](03-experiments/EXP-054-location-split-allocation.md), [EXP-177](03-experiments/EXP-177-split-location-remote-e2e.md), [EXP-182](03-experiments/EXP-182-post-shipment-split-location-return-e2e.md)
-    - `SplitAllocationCheckoutIntegrationTest` 3, `LocationAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
+    - `SplitAllocationCheckoutIntegrationTest` 3, `CartCheckoutAllocationPolicyTest` 2, `LocationRestockServiceImplTest` 2
     - `LocationReservationServiceIntegrationTest` 분할 주문 반품 3건
     - 실제 스택: `load-tests/split-location-e2e/run-local.sh`(location runtime 2개, 호스트 ATLAS, 실제 PayPal Sandbox)
   - 측정값과 조건: location 3곳, SKU A 70, B 65, 주문 70건(결정적 입력 1회)

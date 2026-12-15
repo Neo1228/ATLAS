@@ -39,7 +39,7 @@
 | PayoutHoldCheck | settlement.service |
 | SellerPayoutProfileService | application.service.payout |
 | PayoutDispatchApprovalService | application.service.payout |
-| PayoutDispatchWorker | application.service.payout |
+| PayoutDispatchScheduler | application.service.payout |
 | PayoutHolds | application.service.payout |
 
 ## 의존 규칙

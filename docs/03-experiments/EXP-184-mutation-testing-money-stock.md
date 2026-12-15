@@ -35,7 +35,7 @@
 ### 사전 등록 시점에 알고 있던 것
 
 - 시험 수(`git ls-tree` 기준 `src/test` Java 파일): atlas-application 212, atlas-payment 22, atlas-order 20, atlas-settlement 9, atlas-admission 4, atlas-inventory-location 5, atlas-inventory 3
-- 모듈 안 빠른 시험이 이름으로 가리키는 클래스(`grep -w`, 모듈 시험 수 / application 시험 수): FxConversionService 7/6, OrderItem 7/1, OrderRefundServiceImpl 4/0, LocationAllocationPolicy 1/1, SettlementPolicy 2/1, PayoutFxServiceImpl 3/4, SettlementServiceImpl 1/0, InventoryServiceImpl 1/0, AdmissionServiceImpl 1/3, PaymentRefundWorkflow 1/3, InventoryReservationServiceImpl 0/0
+- 모듈 안 빠른 시험이 이름으로 가리키는 클래스(`grep -w`, 모듈 시험 수 / application 시험 수): FxConversionService 7/6, OrderItem 7/1, OrderRefundServiceImpl 4/0, CartCheckoutServiceImpl.AllocationPolicy 1/1, SettlementPolicy 2/1, PayoutFxServiceImpl 3/4, SettlementServiceImpl 1/0, InventoryServiceImpl 1/0, AdmissionServiceImpl 1/3, PaymentRefunds 1/3, InventoryReservationServiceImpl 0/0
 - `CartCheckoutServiceImpl.allocateCouponDiscount`(쿠폰 할인 배분, `private static`)는 이름으로 가리키는 시험 0건
 - PIT 실행 가능성은 범위 밖 클래스(`AdmissionLimits`)로만 확인했고 점수는 사전 등록 대상이 아님(방법 절)
 
@@ -68,10 +68,10 @@
 | M3 | order | `CartCheckoutServiceImpl.allocateCouponDiscount` | 쿠폰 할인 배분 합 = 할인 총액, 모든 단위가 양수 환불 가능 | 예 |
 | M4 | settlement | `SettlementPolicy` | fee + reserve + seller = gross, 버림 | 예 |
 | M5 | settlement | `PayoutFxServiceImpl` | payout 센트 올림, 반올림 비용 한도 1% | 예 |
-| S1 | order | `LocationAllocationPolicy` | 재고 배분 합 = 요구 수량, 분할은 필요할 때만 | 예 |
+| S1 | order | `CartCheckoutServiceImpl.AllocationPolicy` | 재고 배분 합 = 요구 수량, 분할은 필요할 때만 | 예 |
 | O1 | order | `OrderRefundServiceImpl` | 환불 기록 합, 환불 대상 라인 금액 | 오케스트레이션 |
 | O2 | order | `LocationRestockServiceImpl` | 환불 후 재고 복원량 | 오케스트레이션 |
-| O3 | payment | `PaymentRefundWorkflow` | 누적 환불 센트 계산 호출, 환불 합계 가드 | 오케스트레이션 |
+| O3 | payment | `PaymentRefunds` | 누적 환불 센트 계산 호출, 환불 합계 가드 | 오케스트레이션 |
 | O4 | settlement | `SettlementServiceImpl` | 원장 분개 금액 | 오케스트레이션 |
 | O5 | inventory | `InventoryServiceImpl` | 예약, 해제, 이동 재고 산술 | 오케스트레이션 |
 | O6 | admission | `AdmissionServiceImpl` | 구매 자격, 슬롯 수 | 오케스트레이션 |
@@ -185,10 +185,10 @@ mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 �
 | M3 | CartCheckoutServiceImpl.allocateCouponDiscount (메서드) | 20 | 0 | 0 | 20 | 0.0% |
 | M4 | SettlementPolicy | 37 | 23 | 12 | 2 | 62.2% |
 | M5 | PayoutFxServiceImpl | 38 | 17 | 21 | 0 | 44.7% |
-| S1 | LocationAllocationPolicy | 26 | 23 | 3 | 0 | 88.5% |
+| S1 | CartCheckoutServiceImpl.AllocationPolicy | 26 | 23 | 3 | 0 | 88.5% |
 | O1 | OrderRefundServiceImpl | 334 | 113 | 92 | 129 | 33.8% |
 | O2 | LocationRestockServiceImpl | 105 | 27 | 25 | 53 | 25.7% |
-| O3 | PaymentRefundWorkflow | 185 | 1 | 1 | 183 | 0.5% |
+| O3 | PaymentRefunds | 185 | 1 | 1 | 183 | 0.5% |
 | O4 | SettlementServiceImpl | 177 | 85 | 55 | 37 | 48.0% |
 | O5 | InventoryServiceImpl | 268 | 37 | 41 | 190 | 13.8% |
 | O6 | AdmissionServiceImpl | 330 | 73 | 95 | 162 | 22.1% |
@@ -221,7 +221,7 @@ mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 �
 | M3 | allocateCouponDiscount (메서드) | 20 | 0.0% | 20 | 90.0% | 2 | 2 | 100.0% |
 | M4 | SettlementPolicy | 37 | 62.2% | 37 | 89.2% | 4 | 4 | 100.0% |
 | M5 | PayoutFxServiceImpl | 38 | 44.7% | 38 | 86.8% | 5 | 5 | 100.0% |
-| S1 | LocationAllocationPolicy | 26 | 88.5% | 26 | 100.0% | 0 | 0 | 100.0% |
+| S1 | CartCheckoutServiceImpl.AllocationPolicy | 26 | 88.5% | 26 | 100.0% | 0 | 0 | 100.0% |
 
 - 전 점수는 표 1 값. 후 점수는 `config/pitest/run.sh`로 재측정한 `mutations.xml` 값
 - M2의 동치 제외 점수 98.0% = 50 / (50 + 1). 남은 1개는 getter(`productName`)로, getter는 시험 대상이 아니라는 AGENTS.md 기준에 따라 미추가
@@ -258,7 +258,7 @@ mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 �
 |---|---|---:|---:|---:|---:|---:|
 | O1 | OrderRefundServiceImpl | 334 | 33.8% | 40.7% | 74 | 124 |
 | O2 | LocationRestockServiceImpl | 105 | 25.7% | 63.8% | 29 | 9 |
-| O3 | PaymentRefundWorkflow | 185 | 0.5% | 16.2% | 32 | 123 |
+| O3 | PaymentRefunds | 185 | 0.5% | 16.2% | 32 | 123 |
 | O4 | SettlementServiceImpl | 177 | 48.0% | 62.1% | 52 | 15 |
 | O5 | InventoryServiceImpl | 268 | 13.8% | 42.9% | 51 | 102 |
 | O6 | AdmissionServiceImpl | 330 | 22.1% | 46.1% | 78 | 100 |
@@ -275,14 +275,14 @@ mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 �
 | OrderRefundServiceImpl:209 `retryAttempts + 1` | 미커버 | 미검증 분기(2차 이관) | 재시도 회차 키 산술. `inspectedReturnRequest`는 반품 검수 SQL 경로라 통합 시험 소관 |
 | OrderRefundServiceImpl:255 `item.quantity() - alreadyRefunded` | 미커버 | 미검증 분기(2차 이관) | 운영자 환불 대상 수량. 동일 |
 | OrderRefundServiceImpl:222, 420, 615 경계 | 생존 | 약한 단정 | 운영자 신원 길이(128), 닫힌 반품 점유 수량 경계(`previouslyClaimed > quantity`)는 경계 입력 시험 부재. 420행은 정확히 한도까지 요청하는 시험이 필요하며 SQL 소관의 점유 계산과 함께 이관 |
-| PaymentRefundWorkflow:182, 183 `provider 잔액 ≤ 0` | 생존 | 동치(메시지만 다름) | 잔액이 소진되면 192행 `providerRefundAmount <= 0` 가드가 같은 `INVALID_REQUEST`를 던짐 |
-| PaymentRefundWorkflow:124, 314 | 생존·미커버 | 입력 가드 | 0원 환불은 시험으로 거절 확인. 해당 경계 mutant는 `amountWon <= 0`을 `< 0`으로 바꾸어도 0원이 192행의 0센트 가드로 같은 예외를 받아 동치 |
+| PaymentRefunds:182, 183 `provider 잔액 ≤ 0` | 생존 | 동치(메시지만 다름) | 잔액이 소진되면 192행 `providerRefundAmount <= 0` 가드가 같은 `INVALID_REQUEST`를 던짐 |
+| PaymentRefunds:124, 314 | 생존·미커버 | 입력 가드 | 0원 환불은 시험으로 거절 확인. 해당 경계 mutant는 `amountWon <= 0`을 `< 0`으로 바꾸어도 0원이 192행의 0센트 가드로 같은 예외를 받아 동치 |
 | LocationRestockServiceImpl:199 backoff 상한 경계 | 생존 | 동치 | `delay > maxBackoff`일 때만 maxBackoff, 같으면 같은 값 |
 | InventoryServiceImpl:65, 77 `priority < 0` | 미커버 | 약한 단정(미추가) | 위치 CRUD는 재고 보존과 무관한 관리 입력 |
 | AdmissionServiceImpl:82, 490, 510 | 생존 | 약한 단정·시간 경계 | 정책 K 범위, 만료 sweep 시간 예산 산술. 시계 의존 단정은 test-hygiene 기준으로 미추가 |
 | SettlementServiceImpl:105 | 생존 | 동치 | 배분 합계 가드는 108~126행의 합계 비교와 겹침 |
 
-- 위 분류 중 동치 판정 근거를 코드로 재현해 확인한 것은 PaymentRefundWorkflow:182~183(0센트 가드)뿐이며 나머지는 코드 읽기 기반(확신도 중)
+- 위 분류 중 동치 판정 근거를 코드로 재현해 확인한 것은 PaymentRefunds:182~183(0센트 가드)뿐이며 나머지는 코드 읽기 기반(확신도 중)
 - **진짜 결함 0건**
   - 도달 불가 방어 가드 17개는 결함이 아님
   - 따라서 코드 수정과 회귀 시험 0건(T5 해당 없음)
@@ -351,4 +351,4 @@ mutant 상태 집계는 PIT `mutations.xml`에서 `config/pitest/report.py`로 �
 - 재현: `config/pitest/run.sh all <태그>`(범위 13개). 원자료(`mutations.xml`)는 저장소 밖(`/tmp`, 각 모듈 `build/`)에 두고 커밋 대상에서 제외(experiment-artifacts)
 - 삭제한 파일 0개
   - 증거 폴더 0개
-  - 시험 파일: 추가 2개(`CartCheckoutCouponAllocationTest`, `PaymentRefundWorkflowTest`), 수정 10개
+  - 시험 파일: 추가 2개(`CartCheckoutCouponAllocationTest`, `PaymentRefundsTest`), 수정 10개

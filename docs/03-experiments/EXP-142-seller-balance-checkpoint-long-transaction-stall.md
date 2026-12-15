@@ -179,13 +179,13 @@
 
 측정 전 판정 규칙대로 최소 가드를 추가
 
-- `SettlementBalanceCheckpointWorker`가 매 주기 `atlas.settlement.balance_checkpoint.cursor_lag_seconds` 발행. 정상값은 안전 지연 근처(측정 301.9초)이고, 정지 동안 증가
+- `SettlementBalanceCheckpointScheduler`가 매 주기 `atlas.settlement.balance_checkpoint.cursor_lag_seconds` 발행. 정상값은 안전 지연 근처(측정 301.9초)이고, 정지 동안 증가
 - `observability/alerts.yml`의 `AtlasSettlementBalanceCheckpointStalled`: `max by (job) (atlas_settlement_balance_checkpoint_cursor_lag_seconds) 600`이 15분 지속하면 발화, 5분 유지
 - ADR-0104 재검토 조건과 같은 임계
 - 600초는 정지 약 5분 도달, 15분 정지가 20분 이어졌다는 뜻
 - `SettlementBalanceCheckpointService.cursorLagSeconds()`가 커서 지연을 독취(단일 행, `uuid_extract_timestamp`)
 - 시험:
-  - `SettlementBalanceCheckpointWorkerMetricsTest`: 게이지가 정지 중에도 갱신, 조회 실패 시 마지막 값 유지
+  - `SettlementBalanceCheckpointSchedulerMetricsTest`: 게이지가 정지 중에도 갱신, 조회 실패 시 마지막 값 유지
   - `SellerLedgerBoundedReadIntegrationTest.reportedCursorLagGrowsWhileAnOldXidIsUnsettledAndReturnsAfterCommit`: 옛 xid가 열린 동안 pending 미정착 / 지연 ≥1초 / 커밋 / 마감 뒤 <2초 / 잔액 일치
 - 변이 3개(게이지 갱신 제거, 서비스가 0 반환, 경보 임계 9999)를 각각 시험이 포착
 

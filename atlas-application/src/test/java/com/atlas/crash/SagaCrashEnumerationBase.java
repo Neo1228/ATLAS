@@ -3,8 +3,8 @@ package com.atlas.crash;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
-import com.atlas.application.service.PayPalReconciliationWorker;
-import com.atlas.application.service.PaymentRecoveryWorker;
+import com.atlas.application.service.PayPalReconciliationScheduler;
+import com.atlas.application.service.PaymentRecoveryScheduler;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
@@ -124,9 +124,9 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     @Autowired private PaymentService payments;
     @Autowired private PaymentRecoveryService recovery;
     /** 복구 경로와 무관한 PayPal 대조 worker. 이 하네스의 provider 호출 집계에 섞이면 안 되므로 컨텍스트에 없어야 한다. */
-    @Autowired private ObjectProvider<PayPalReconciliationWorker> backgroundReconciliation;
+    @Autowired private ObjectProvider<PayPalReconciliationScheduler> backgroundReconciliation;
 
-    private PaymentRecoveryWorker worker;
+    private PaymentRecoveryScheduler worker;
 
     /** 이 구성(로컬 재고 또는 원격 location)에서 열거할 시나리오. */
     protected abstract List<Scenario> scenarios();
@@ -134,7 +134,7 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     @BeforeEach
     void freshRecoveryWorker() {
         requireBuyerApproval();
-        worker = new PaymentRecoveryWorker(recovery, payments, orders, checkouts, refunds,
+        worker = new PaymentRecoveryScheduler(recovery, payments, orders, checkouts, refunds,
                 new SimpleMeterRegistry(), 10, Duration.ofSeconds(60), 50, 8, Duration.ofHours(24),
                 Duration.ofSeconds(1), Duration.ofMinutes(15));
     }
