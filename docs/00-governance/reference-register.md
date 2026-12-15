@@ -181,4 +181,4 @@
 - [ADR-0180](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md): REF-147/148 transaction 경계와 Hikari pool 대기
 - [ADR-0181](../02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md): REF-149/150 alerting rule과 gauge 동작
 - [ADR-0182](../02-decisions/adr/ADR-0182-shared-test-postgres-container.md): REF-151~153 template database, test context cache, singleton container
-- [도메인 난제와 ATLAS 해법](../01-requirements/domain-hard-problems.md): REF-154, REF-155, REF-157~161 결제·정산·광고 전환 외부 사례 대조
+- [결제·정산·광고 정합성 설계 검토](../02-decisions/transaction-integrity-design.md): REF-154, REF-155, REF-157~161 결제·정산·광고 전환 외부 사례 대조
