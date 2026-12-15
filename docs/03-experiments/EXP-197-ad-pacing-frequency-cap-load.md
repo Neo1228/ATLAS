@@ -35,7 +35,10 @@
 - 실행: `load-tests/evidence/stack.sh k6 ad1289 ad-bid-load.js -e BASE_URL=http://application:8080 -e AD_SITE_ID=<seller> -e AD_USER_POOL=2000 -e RATE=500 -e DURATION=20s`
 - k6 결과: 요청 9,997, p95 6.24ms, 평균 2.21ms, threshold 실패(503 72건, 0.72%)
 - 결과 지표: `FREQUENCY_CAPPED` no-bid 8,899건, 빈도 슬롯 예약 1,026건, 입찰 1,026건, load shedding normal 503 72건
-- 해석: 두 번째부터 같은 사용자 빈도 슬롯은 Redis sliding window 거절, 슬롯 예약 건수와 입찰 성공 건수 일치. 72건 503은 measure-lock 단독 조건 normal priority load shedding 503 꼬리이며 빈도 제한과 별도 지표. 다중 JVM 확장성과 Redis failover 측정 0건
+- 해석:
+  - 두 번째부터 같은 사용자 빈도 슬롯은 Redis sliding window 거절, 슬롯 예약 건수와 입찰 성공 건수 일치
+  - 72건 503은 measure-lock 단독 조건 normal priority load shedding 503 꼬리이며 빈도 제한과 별도 지표
+  - 다중 JVM 확장성과 Redis failover 측정 0건
 
 ## 전환 E2E
 

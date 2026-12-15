@@ -22,7 +22,9 @@
    - `frequency_cap_limit`(0이면 끔)과 `frequency_cap_window_seconds`(기본 3600)를 캠페인에 둠(V50~V52)
    - OpenRTB 요청의 선택 `user.id`를 SHA-256 해시하고 캠페인 ID와 함께 키 생성. 원문 사용자 ID 저장 0건
    - Redis sorted set sliding window Lua 1회 처리로 두 인스턴스가 같은 상한 공유
-   - 입찰 시 bidId 슬롯을 예약하고, 경매 LOST, 예약 만료, 중복 요청 시 해제. 노출 과금 시 슬롯 유지. 캠페인 cap 설정 시 Redis provider가 없으면 `FREQUENCY_CAP_UNAVAILABLE` no-bid, Redis 장애는 `fail-open`/`fail-closed` 설정과 circuit breaker 적용
+   - 입찰 시 bidId 슬롯을 예약하고, 경매 LOST, 예약 만료, 중복 요청 시 해제
+   - 노출 과금 시 슬롯 유지
+   - 캠페인 cap 설정 시 Redis provider가 없으면 `FREQUENCY_CAP_UNAVAILABLE` no-bid, Redis 장애는 `fail-open`/`fail-closed` 설정과 circuit breaker 적용
    - 식별자 없는 요청은 캠페인 빈도 제한을 적용하지 않고 `missing_identity` 지표만 증가
 3. **전환 가치와 ROAS**
    - 전환 검증에서 PAID 주문의 캠페인 판매자, 소재 상품과 일치하는 항목의 `lineTotalWon` 합계를 micro-won으로 변환해 `ad_event.value_micros` 기록(V50~V52)
