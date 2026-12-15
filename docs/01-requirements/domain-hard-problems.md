@@ -5,7 +5,7 @@
 
 ## 1. 실제 돈의 불변식: append-only 원장과 coherence 점검
 
-### 외부 사례
+### 외부 사례: 불변 원장과 coherence
 
 - **Stripe Ledger**: 실제 자금 이동을 append-only ledger entry로 기록하고, 잔액은 전표에서 파생한다. 회계·보고·조정(reconciliation)을 별도 조회로 제공한다.[^stripe-ledger]
 - **Monzo**: 결제 처리 중 외부 상태와 내부 상태를 각 단계 앞뒤에서 검사하고, 지연·실패·중복·재시작 상황을 forward/backward recovery와 reconciliation으로 수습한다. 결제 흐름의 각 silo마다 불변식을 두는 구조다.[^monzo-payments]
@@ -16,7 +16,7 @@
 2. 한 테이블의 합이 맞아도 업무 의미가 맞지 않을 수 있다. 예를 들어 차변·대변 합은 같지만 clearing 금액이 capture 금액과 다를 수 있다.
 3. 장애 중에는 "돈이 나갔는지 모르는" 상태가 생긴다. 실패 확정과 결과 미확정을 구분해야 한다.
 
-### ATLAS 해법
+### ATLAS 해법: 전표 가드와 점검
 
 | 문제 | ATLAS 구현 | 확인 근거 |
 |---|---|---|
@@ -32,7 +32,7 @@
 
 ## 2. Marketplace 음수 잔액과 판매자 지급 보류
 
-### 외부 사례
+### 외부 사례: 음수 잔액과 자금 분리
 
 Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 판매자 잔액을 음수로 만들 수 있다.
 
@@ -41,7 +41,7 @@ Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 �
 - **Stripe refunds**: 환불은 원래 결제의 수수료·전송금액과 부분 환불 비율에 따라 달라지며, 플랫폼과 판매자 부담을 별도로 다룬다.[^stripe-refunds]
 - **Stripe fund segregation**: 규제 대상 지역에서는 고객 자금과 플랫폼 자금을 분리·보관해야 한다.[^stripe-segregation]
 
-### ATLAS 해법
+### ATLAS 해법: 지급 가능 금액과 보류
 
 | 문제 | ATLAS 구현 | 확인 근거 |
 |---|---|---|
@@ -57,11 +57,11 @@ Marketplace는 환불·분쟁·조정이 이미 지급한 돈을 뒤집을 때 �
 
 ## 3. 결과 미확정 결제와 crash convergence
 
-### 외부 사례
+### 외부 사례: 결제 단계 coherence
 
 Monzo 결제 처리 글은 외부 은행·카드망 호출이 성공·실패·미확정으로 끝날 수 있고, 프로세스가 어느 지점에서 죽어도 각 단계 진입 전 forward recovery와 진입 후 backward recovery가 필요하다고 설명한다. 재시도는 멱등해야 하며, silo마다 coherence 점검을 둔다.[^monzo-payments]
 
-### ATLAS 해법
+### ATLAS 해법: 미확정 상태와 복구
 
 | 문제 | ATLAS 구현 | 확인 근거 |
 |---|---|---|
@@ -77,7 +77,7 @@ Monzo 결제 처리 글은 외부 은행·카드망 호출이 성공·실패·�
 
 ## 4. 광고 전환의 사후 보정(restatement/retraction)
 
-### 외부 사례
+### 외부 사례: 전환 보정 API
 
 - **Google Ads conversion adjustments**: 전환 값이나 발생 시각을 바로잡는 restatement와 이미 기록한 전환을 제거하는 retraction을 별도 adjustment로 보낸다. 원래 전환을 수정하지 않고 보정 이력을 쌓는 API 모델이다.[^google-adjustments]
 
@@ -94,7 +94,7 @@ ATLAS는 클릭 attribution token을 장바구니·주문 항목에 전파하고
 3. 전환 집계는 원 전환과 adjustment의 합으로 파생하고, 광고비 정산·ROAS 보고서는 별도 시점 값을 보존한다.
 4. 환불과 광고 전환 보정 사이의 순서는 outbox 이벤트로 연결하되, 광고 쪽 실패가 결제·환불 트랜잭션을 막지 않도록 분리한다.
 
-이 항목은 구현 전 설계이며, 후속 이슈에서 시나리오와 처리량 한도를 먼저 정한다.
+이 항목은 구현 전 설계이며, 후속 이슈 [#1308](https://github.com/Neo1228/ATLAS/issues/1308)에서 시나리오와 처리량 한도를 먼저 정한다.
 
 ## 5. 외부 사례를 그대로 복사하지 않은 지점
 
