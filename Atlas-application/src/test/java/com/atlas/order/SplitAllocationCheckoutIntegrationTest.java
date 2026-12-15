@@ -22,6 +22,7 @@ import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.order.service.OrderShipmentService;
 import com.atlas.order.service.OrderReturnService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.HashMap;
@@ -67,7 +68,7 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
     private static final MockWebServer INVENTORY = startServer();
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void applicationProperties(DynamicPropertyRegistry properties) {

@@ -8,6 +8,7 @@ import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.settlement.service.SettlementPayoutService;
 import com.atlas.support.AppendOnlyTestReset;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -51,7 +52,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DirtiesContext
 class SettlementDbFailureAtomicityIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

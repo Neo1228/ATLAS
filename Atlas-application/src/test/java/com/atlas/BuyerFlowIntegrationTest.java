@@ -11,6 +11,7 @@ import com.atlas.catalog.exception.CatalogException;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.model.ProductStatus;
 import com.atlas.inventory.exception.InventoryException;
+import com.atlas.support.SharedPostgresContainer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -101,7 +102,7 @@ import com.bastiaanjansen.otp.TOTPGenerator;
 class BuyerFlowIntegrationTest extends PayPalIntegrationTestSupport {
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

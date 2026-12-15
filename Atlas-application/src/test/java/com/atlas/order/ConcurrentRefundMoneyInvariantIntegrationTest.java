@@ -25,6 +25,7 @@ import com.atlas.order.dto.response.ReturnResponse;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.settlement.service.SettlementLedgerAuditService;
+import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -59,7 +60,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class ConcurrentRefundMoneyInvariantIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

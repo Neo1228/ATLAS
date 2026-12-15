@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.account.model.AccountSuspensionActionType;
 import com.atlas.account.repository.AccountSuspensionRepository;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -35,7 +36,7 @@ class DomainAuditEventIntegrationTest {
             "seller_payout_profile_action", "settlement_payout_operator_action", "paypal_balance_report_disposition");
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6").withLabel("atlasexp", "t1");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create().withLabel("atlasexp", "t1");
 
     private JdbcTemplate jdbc;
     private TransactionTemplate transactions;

@@ -7,6 +7,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Connection;
@@ -34,7 +35,7 @@ class SlowQueryDataSourceConfigurationTest extends PayPalIntegrationTestSupport 
     private static final Logger LOGGER = (Logger) LoggerFactory.getLogger(SlowQueryDataSourceConfiguration.class);
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

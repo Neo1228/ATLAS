@@ -26,6 +26,7 @@ import com.atlas.order.service.OrderShipmentService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.service.SettlementService;
+import com.atlas.support.SharedPostgresContainer;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.time.Instant;
@@ -84,7 +85,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
     private static final AtomicInteger PERIODS = new AtomicInteger();
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas").withUsername("atlas").withPassword("atlas");
 
     @DynamicPropertySource

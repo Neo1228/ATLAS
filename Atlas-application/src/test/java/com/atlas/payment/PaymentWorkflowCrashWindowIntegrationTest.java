@@ -36,6 +36,7 @@ import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentRecoveryService;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.support.AppendOnlyTestReset;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -66,7 +67,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class PaymentWorkflowCrashWindowIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

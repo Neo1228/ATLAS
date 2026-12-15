@@ -1,5 +1,6 @@
 package com.atlas.schema;
 
+import com.atlas.support.SharedPostgresContainer;
 import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,7 +26,7 @@ class QueuePollIndexIntegrationTest {
     private static final int HISTORY_ROWS = 30_000;
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private JdbcTemplate jdbc;
 

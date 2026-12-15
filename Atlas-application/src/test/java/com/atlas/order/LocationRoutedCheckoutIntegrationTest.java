@@ -25,6 +25,7 @@ import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -47,7 +48,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 class LocationRoutedCheckoutIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

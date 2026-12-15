@@ -8,6 +8,7 @@ import com.atlas.settlement.repository.SettlementBalanceCheckpointRepository;
 import com.atlas.settlement.repository.SettlementJournalRepository;
 import com.atlas.settlement.service.SettlementBalanceCheckpointService;
 import com.atlas.settlement.service.SettlementService;
+import com.atlas.support.SharedPostgresContainer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -62,7 +63,7 @@ class SellerLedgerBoundedReadIntegrationTest extends PayPalIntegrationTestSuppor
     private static final String PROBE_PASSWORD = "probe";
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

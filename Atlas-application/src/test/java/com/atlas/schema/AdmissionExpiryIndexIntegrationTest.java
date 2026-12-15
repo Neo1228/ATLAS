@@ -2,6 +2,7 @@ package com.atlas.schema;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
@@ -16,7 +17,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers(disabledWithoutDocker = true)
 class AdmissionExpiryIndexIntegrationTest {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private JdbcTemplate jdbc;
 

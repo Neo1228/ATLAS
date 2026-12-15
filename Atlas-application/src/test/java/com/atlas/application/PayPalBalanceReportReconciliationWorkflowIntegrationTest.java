@@ -22,6 +22,7 @@ import com.atlas.settlement.service.PayPalBalanceReportParser;
 import com.atlas.settlement.service.PayPalBalanceReportStore;
 import com.atlas.settlement.service.impl.PayPalBalanceReportParserImpl;
 import com.atlas.settlement.service.impl.PayPalBalanceReportOperatorServiceImpl;
+import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -63,7 +64,7 @@ class PayPalBalanceReportReconciliationWorkflowIntegrationTest {
             """;
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private JdbcTemplate jdbc;
     private PayPalBalanceReportReconciliationService reconciliation;

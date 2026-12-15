@@ -10,6 +10,7 @@ PR·이슈 본문에 장애 구간과 수정 효과를 실제 도구 화면(Graf
 | `render-panel.sh` | grafana-image-renderer의 `/render/d-solo`로 패널 1개 고정 크기 PNG 캡처 (Grafana 공식 경로) |
 | `explain-visual.sh` | `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`의 로컬 독립 HTML(pev2) → PNG 변환 |
 | `capture-url.sh` | 로컬 도구 화면(Jaeger trace, WireMock, Mailpit) headless Chrome 캡처 |
+| `postgres-start-counter.py` | Docker container start event에서 `postgres:18.6` 시작 수를 node_exporter textfile로 기록 |
 | `publish.sh` | `evidence` 브랜치 이미지 커밋·push, 마크다운 이미지 줄 출력 |
 | `append-pr-section.sh` | 기존(닫힌 PR 포함) PR 본문 끝 절 1개 안전 부착 |
 | [`grafana/dashboards/atlas-incident.json`](../../grafana/dashboards/atlas-incident.json) | 패널당 질문 1개인 사고 대시보드(uid `atlas-incident-local`) |

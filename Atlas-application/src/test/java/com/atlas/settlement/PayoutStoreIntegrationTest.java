@@ -17,6 +17,7 @@ import com.atlas.settlement.repository.SellerPayoutProfileRepository;
 import com.atlas.settlement.service.PayoutDispatchStore;
 import com.atlas.settlement.service.PayoutOperatorActionStore;
 import com.atlas.settlement.service.SellerPayoutProfileStore;
+import com.atlas.support.SharedPostgresContainer;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
@@ -51,7 +52,7 @@ class PayoutStoreIntegrationTest {
     private static final Duration LEASE = Duration.ofMinutes(5);
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private static DriverManagerDataSource dataSource;
 

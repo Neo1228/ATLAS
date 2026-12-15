@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.atlas.account.dto.request.AccountRequest;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountService;
+import com.atlas.support.SharedPostgresContainer;
 import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jwt.SignedJWT;
 import java.time.Instant;
@@ -91,7 +92,7 @@ class AccountOwnershipIntegrationTest {
             "GET /api/assistant/tools");
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withLabel("atlasexp", "t1");
 
     @DynamicPropertySource

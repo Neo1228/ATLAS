@@ -1,6 +1,7 @@
 package com.atlas.payment.service.impl;
 
 import com.atlas.payment.service.impl.PaymentServiceImpl.OwnerLocks;
+import com.atlas.support.SharedPostgresContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,7 +54,7 @@ class RefundOperationRowLockIntegrationTest extends PayPalIntegrationTestSupport
     private static final int TRIALS = 250;
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

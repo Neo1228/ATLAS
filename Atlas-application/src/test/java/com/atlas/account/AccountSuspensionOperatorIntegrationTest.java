@@ -12,6 +12,7 @@ import com.atlas.account.dto.response.AccountResponse;
 import com.atlas.account.dto.request.AccountRequest;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountService;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,7 +51,7 @@ class AccountSuspensionOperatorIntegrationTest {
     private static final String OPERATOR_PASSWORD = "operator-password-at-least-32-chars-long";
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

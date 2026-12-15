@@ -23,6 +23,7 @@ import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentRecoveryService;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.support.AppendOnlyTestReset;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -50,7 +51,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class PaymentApprovalAbandonmentIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

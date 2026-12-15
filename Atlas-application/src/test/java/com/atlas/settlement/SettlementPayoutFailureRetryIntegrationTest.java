@@ -10,6 +10,7 @@ import com.atlas.settlement.model.SettlementPayoutState;
 import com.atlas.settlement.service.SettlementPayoutService;
 import com.atlas.settlement.service.SettlementService;
 import com.atlas.support.AppendOnlyTestReset;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -43,7 +44,7 @@ class SettlementPayoutFailureRetryIntegrationTest extends PayPalIntegrationTestS
     private static final Instant PERIOD_END = Instant.parse("2026-12-01T00:00:00Z");
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

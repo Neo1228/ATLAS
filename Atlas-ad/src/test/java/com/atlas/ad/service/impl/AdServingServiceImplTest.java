@@ -150,7 +150,7 @@ class AdServingServiceImplTest {
     private AdServingServiceImpl service(AdCampaignRepository campaigns, AdBudgetRepository budgets,
             AdBidRepository bids, AdFrequencyCap frequencyCap, PlatformTransactionManager transactions) {
         return new AdServingServiceImpl(campaigns, budgets, bids, mock(AdEventRepository.class),
-                mock(AdLedgerRepository.class), new AdProperties(300_000, 25, 200, 30_000, 8, 604_800_000, 200),
+                mock(AdLedgerRepository.class), new AdProperties(300_000, 1_000, 200, 30_000, 8, 604_800_000, 200),
                 mock(OrderService.class), Optional.of(frequencyCap), Clock.fixed(NOW, ZoneOffset.UTC),
                 new SimpleMeterRegistry(), transactions);
     }

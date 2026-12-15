@@ -23,6 +23,7 @@ import com.atlas.payment.repository.PaymentRecoveryRepository;
 import com.atlas.payment.service.PaymentRecoveryService;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.support.AppendOnlyTestReset;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -58,7 +59,7 @@ class PayPalDefinitiveRejectionIntegrationTest extends PayPalIntegrationTestSupp
     private static final String CREATE_ORDER_CALL = "POST /v2/checkout/orders";
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

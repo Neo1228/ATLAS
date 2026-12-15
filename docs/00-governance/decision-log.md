@@ -284,6 +284,7 @@
 | D-272 | ✓ 확정 | EDA 전환 근거 5W1H 재조사와 외부 수치 검증, 데이터 소유권 예외 3→1 축소, EDA 메시징 구현 0건 유지 | [ADR-0179](../02-decisions/adr/ADR-0179-eda-transition-preconditions-and-evidence.md), [EXP-200](../03-experiments/EXP-200-eda-boundary-ownership-and-fairness-metric.md), [#1299](https://github.com/Neo1228/ATLAS/issues/1299) |
 | D-273 | ✓ 확정 | catalog search cache와 ad frequency cap Redis I/O를 DB transaction 밖으로 분리, release는 commit 뒤 실행 | [ADR-0180](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md), [EXP-201](../03-experiments/EXP-201-external-io-transaction-boundary.md), [#1301](https://github.com/Neo1228/ATLAS/issues/1301) |
 | D-274 | ✓ 확정 | 감사 relay lag, oldest, stalled와 event_inbox claimed, done, expired lease, oldest age gauge, event health alert 2개와 Grafana panel 13~16 추가 | [ADR-0181](../02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md), [EXP-202](../03-experiments/EXP-202-event-boundary-backlog-inbox-observability.md), [#1303](https://github.com/Neo1228/ATLAS/issues/1303) |
+| D-275 | ✓ 확정 | 테스트 PostgreSQL 컨테이너를 JVM 단위로 공유하고 클래스별 database를 migration 템플릿에서 복제; auditCoverage 시각 경계를 Clock으로 고정 | [ADR-0182](../02-decisions/adr/ADR-0182-shared-test-postgres-container.md), [EXP-203](../03-experiments/EXP-203-shared-test-postgres-container.md), [#1297](https://github.com/Neo1228/ATLAS/issues/1297) |
 
 <!-- markdownlint-disable MD033 -->
 
@@ -479,6 +480,7 @@
 | [ADR-0179 — EDA 전환 전제와 도입 근거 재조사](../02-decisions/adr/ADR-0179-eda-transition-preconditions-and-evidence.md) | EDA 5W1H, 외부 검증 수치, application write 예외 3→1 | D-272, [EXP-200](../03-experiments/EXP-200-eda-boundary-ownership-and-fairness-metric.md) |
 | [ADR-0180 — Redis 외부 I/O의 DB transaction 경계 분리](../02-decisions/adr/ADR-0180-external-io-transaction-boundary.md) | catalog cache와 ad frequency Redis I/O transaction 밖 분리, release commit 뒤 실행 | D-273, [EXP-201](../03-experiments/EXP-201-external-io-transaction-boundary.md) |
 | [ADR-0181 — 이벤트 경계 backlog와 inbox 관측성](../02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md) | audit relay lag, oldest, stalled와 event_inbox backlog, lease gauge, alert 2개, panel 4개 | D-274, [EXP-202](../03-experiments/EXP-202-event-boundary-backlog-inbox-observability.md) |
+| [ADR-0182 — 테스트 PostgreSQL 컨테이너 공유와 템플릿 DB](../02-decisions/adr/ADR-0182-shared-test-postgres-container.md) | 테스트 클래스별 database를 템플릿 clone으로 격리하고 JVM 단위 컨테이너 공유 | D-275, [EXP-203](../03-experiments/EXP-203-shared-test-postgres-container.md) |
 | [ADR-0044 — 실제 구매 여정 기반 부하 시나리오](../02-decisions/adr/ADR-0044-journey-based-load-scenarios.md) | 실제 구매 여정 기반 부하 시나리오: 장바구니 추가 세션의 6%, 체크아웃 시도 장바구니 추가의 25%, 쓰기 직후 read-after-write 검증 | D-225 |
 | [ADR-0070 — Backend CI 병렬 shard와 문서 검사 제외](../02-decisions/adr/ADR-0070-parallel-backend-ci.md) | Backend CI를 `changes`, `verify`, `app-tests`(4 shard), `backend` 판정 4단계로 분할, `docs/`와 Markdown 전용 PR은 Java 검사 생략 | D-226 |
 | [ADR-0072 — 인프라 목록, 문서 근거, 저장소 반입 기준](../02-decisions/adr/ADR-0072-infrastructure-inventory-and-assumptions.md) | 인프라 목록 조사 결과 기록과 저장소 반입 기준: 일회성 하네스는 로컬 보관, 재현 절차는 문서에 기록 | D-227 |

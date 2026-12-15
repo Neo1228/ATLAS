@@ -21,6 +21,7 @@ import com.atlas.inventory.exception.InventoryException;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CartService;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -51,7 +52,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class HotSkuQueueIntegrationTest {
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

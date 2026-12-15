@@ -1,6 +1,7 @@
 package com.atlas.application.repository;
 
 import com.atlas.payment.repository.PayPalReconciliationCheckpointRepository;
+import com.atlas.support.SharedPostgresContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,7 +26,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class PayPalReconciliationCheckpointRepositoryIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

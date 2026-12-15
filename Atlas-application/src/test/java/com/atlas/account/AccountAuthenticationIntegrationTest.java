@@ -14,6 +14,7 @@ import com.atlas.account.exception.AccountException;
 import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountEmailSender;
 import com.atlas.account.service.AccountService;
+import com.atlas.support.SharedPostgresContainer;
 import com.nimbusds.jwt.SignedJWT;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -56,7 +57,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Import(AccountAuthenticationIntegrationTest.TestEmailConfiguration.class)
 class AccountAuthenticationIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

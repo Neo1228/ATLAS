@@ -14,6 +14,7 @@ import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +48,7 @@ class CheckoutBuyerHoldLimitIntegrationTest extends PayPalIntegrationTestSupport
     private static final int RESERVED_UNIT_LIMIT = 50;
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

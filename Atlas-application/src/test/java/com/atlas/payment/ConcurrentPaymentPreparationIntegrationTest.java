@@ -10,6 +10,7 @@ import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.payment.service.PaymentService;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.ArrayList;
 import java.util.List;
 import java.math.BigDecimal;
@@ -44,7 +45,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class ConcurrentPaymentPreparationIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

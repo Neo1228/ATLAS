@@ -2,6 +2,7 @@ package com.atlas.crash;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.atlas.support.SharedPostgresContainer;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,7 +19,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Import(CrashInjectionConfiguration.class)
 class SagaCrashLocalInventoryIntegrationTest extends SagaCrashEnumerationBase {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry properties) {

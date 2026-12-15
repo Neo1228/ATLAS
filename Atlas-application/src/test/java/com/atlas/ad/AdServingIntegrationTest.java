@@ -19,6 +19,7 @@ import com.atlas.order.dto.response.CartResponse;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CartService;
+import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -55,7 +56,7 @@ import org.testcontainers.utility.DockerImageName;
 @AutoConfigureMockMvc
 class AdServingIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

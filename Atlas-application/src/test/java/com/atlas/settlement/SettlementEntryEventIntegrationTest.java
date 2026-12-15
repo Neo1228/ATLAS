@@ -10,11 +10,15 @@ import com.atlas.settlement.repository.SettlementEntryEventRepository;
 import com.atlas.settlement.service.SettlementEntryEventPublisher;
 import com.atlas.settlement.service.SettlementEntryEventService;
 import com.atlas.settlement.service.impl.SettlementEntryEventServiceImpl;
+import com.atlas.support.SharedPostgresContainer;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -48,7 +52,7 @@ class SettlementEntryEventIntegrationTest {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
     @Container
     static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.9.1");
 
@@ -174,7 +178,8 @@ class SettlementEntryEventIntegrationTest {
         UUID seller = UUID.randomUUID();
         ledger.insertCapture(seller, 10_000, 300, 500);   // 트리거 꺼짐: 이벤트 없는 항목 3건
         SettlementEntryEventService service = new SettlementEntryEventServiceImpl(
-                new SettlementEntryEventRepository(ledger.jdbc));
+                new SettlementEntryEventRepository(ledger.jdbc),
+                Clock.fixed(Instant.now().plusSeconds(60), ZoneOffset.UTC));
 
         assertThat(service.auditCoverage(Duration.ZERO, Duration.ofMinutes(10))).isEqualTo(3);
         ledger.enableTrigger();

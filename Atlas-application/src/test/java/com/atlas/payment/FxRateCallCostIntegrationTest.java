@@ -14,6 +14,7 @@ import com.atlas.catalog.service.SellerService;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.provider.exchange.CachingExchangeRateProvider;
 import com.atlas.payment.service.impl.FxConversionService;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +41,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DirtiesContext
 class FxRateCallCostIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

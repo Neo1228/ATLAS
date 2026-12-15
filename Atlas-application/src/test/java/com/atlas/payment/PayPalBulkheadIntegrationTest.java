@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.atlas.payment.dto.response.PaymentResponse;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentService;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -41,7 +42,7 @@ class PayPalBulkheadIntegrationTest extends PayPalIntegrationTestSupport {
     private static final BigDecimal AMOUNT = BigDecimal.valueOf(17_200);
 
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry properties) {

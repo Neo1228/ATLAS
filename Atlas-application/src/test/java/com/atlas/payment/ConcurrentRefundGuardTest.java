@@ -6,6 +6,7 @@ import com.atlas.payment.dto.response.PaymentRefundResponse;
 import com.atlas.payment.repository.PaymentAttemptRepository;
 import com.atlas.payment.repository.PaymentRefundRepository;
 import com.atlas.payment.service.PaymentService;
+import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,7 +42,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DirtiesContext
 class ConcurrentRefundGuardTest extends PayPalIntegrationTestSupport {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

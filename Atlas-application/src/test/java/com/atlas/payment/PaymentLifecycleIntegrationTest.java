@@ -56,6 +56,7 @@ import com.atlas.payment.service.impl.PayPalWebhookRetryServiceImpl;
 import com.atlas.payment.service.impl.PaymentRefunds;
 import com.atlas.payment.service.impl.PaymentServiceImpl;
 import com.atlas.payment.service.impl.PaymentWebhooks;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -94,7 +95,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

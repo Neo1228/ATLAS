@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.model.ProductStatus;
+import com.atlas.support.SharedPostgresContainer;
 import java.sql.Array;
 import java.sql.SQLException;
 import java.util.List;
@@ -44,7 +45,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class CatalogIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {

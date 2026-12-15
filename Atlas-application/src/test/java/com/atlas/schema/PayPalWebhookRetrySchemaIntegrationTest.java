@@ -15,6 +15,7 @@ import com.atlas.payment.persistence.projection.WebhookRetryPollResult;
 import com.atlas.payment.repository.PayPalWebhookRetryRepository;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.payment.service.impl.PayPalWebhookRetryServiceImpl;
+import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.HashSet;
 import java.time.Duration;
@@ -40,7 +41,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class PayPalWebhookRetrySchemaIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private DriverManagerDataSource dataSource;
     private JdbcTemplate jdbc;

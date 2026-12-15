@@ -28,6 +28,7 @@ import com.atlas.settlement.dto.response.SellerSettlementStatementResponse;
 import com.atlas.settlement.exception.SettlementException;
 import com.atlas.settlement.model.SettlementStatementEntryType;
 import com.atlas.settlement.service.SettlementService;
+import com.atlas.support.SharedPostgresContainer;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.time.Instant;
@@ -54,7 +55,7 @@ class SettlementStatementIntegrationTest extends PayPalIntegrationTestSupport {
     private static final Instant PERIOD_TO = Instant.parse("2100-01-01T00:00:00Z");
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

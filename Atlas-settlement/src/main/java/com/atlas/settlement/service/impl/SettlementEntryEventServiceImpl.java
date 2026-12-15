@@ -8,18 +8,27 @@ import com.atlas.settlement.repository.SettlementBalanceCheckpointRepository;
 import com.atlas.settlement.repository.SettlementEntryEventRepository;
 import com.atlas.settlement.service.SettlementEntryEventPublisher;
 import com.atlas.settlement.service.SettlementEntryEventService;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
 public class SettlementEntryEventServiceImpl implements SettlementEntryEventService {
     private final SettlementEntryEventRepository repository;
+    private final Clock clock;
 
+    @Autowired
     public SettlementEntryEventServiceImpl(SettlementEntryEventRepository repository) {
+        this(repository, Clock.systemUTC());
+    }
+
+    public SettlementEntryEventServiceImpl(SettlementEntryEventRepository repository, Clock clock) {
         this.repository = repository;
+        this.clock = clock;
     }
 
     @Override
@@ -57,10 +66,11 @@ public class SettlementEntryEventServiceImpl implements SettlementEntryEventServ
     @Override
     public long auditCoverage(Duration margin, Duration overlap) {
         UUID previous = repository.auditCursor(RELAY_GROUP);
-        UUID to = SettlementBalanceCheckpointRepository.uuidV7Floor(Instant.now().minus(margin));
+        Instant now = clock.instant();
+        UUID to = SettlementBalanceCheckpointRepository.uuidV7Floor(now.minus(margin));
         long previousMillis = previous.getMostSignificantBits() >>> 16;
         // 첫 대조(기록 없음)는 이력 전체가 아니라 overlap 만큼만 되돌아간다. 이벤트 로그를 켜기 전 항목은 backfill 이 맡는다.
-        Instant start = previousMillis == 0 ? Instant.now().minus(margin) : Instant.ofEpochMilli(previousMillis);
+        Instant start = previousMillis == 0 ? now.minus(margin) : Instant.ofEpochMilli(previousMillis);
         UUID from = SettlementBalanceCheckpointRepository.uuidV7Floor(start.minus(overlap));
         if (Long.compareUnsigned(to.getMostSignificantBits(), from.getMostSignificantBits()) <= 0) return 0;
         long unevented = repository.uneventedEntries(from, to);

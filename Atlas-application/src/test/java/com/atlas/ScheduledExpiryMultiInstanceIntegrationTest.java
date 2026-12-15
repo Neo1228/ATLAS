@@ -16,6 +16,7 @@ import com.atlas.inventory.model.ReservationStatus;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.support.SharedPostgresContainer;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -57,7 +58,7 @@ class ScheduledExpiryMultiInstanceIntegrationTest extends PayPalIntegrationTestS
     private static final String PRIMARY_DATABASE_APPLICATION_NAME = "atlas-expiry-primary";
     private static final String SECONDARY_DATABASE_APPLICATION_NAME = "atlas-expiry-secondary";
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
             .withUsername("atlas")
             .withPassword("atlas");

@@ -29,6 +29,7 @@ import com.atlas.payment.service.impl.PaymentServiceImpl.OwnerLocks;
 import com.atlas.payment.service.impl.PaymentRefunds;
 import com.atlas.payment.service.impl.PaymentServiceImpl;
 import com.atlas.payment.service.impl.PaymentWebhooks;
+import com.atlas.support.SharedPostgresContainer;
 import java.time.Duration;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -71,7 +72,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @DirtiesContext
 class CrossInstancePaymentRaceTest extends PayPalIntegrationTestSupport {
     @Container
-    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6")
+    private static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas");
 
     @DynamicPropertySource

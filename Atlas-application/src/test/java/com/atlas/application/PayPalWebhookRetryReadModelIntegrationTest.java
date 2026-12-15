@@ -1,5 +1,6 @@
 package com.atlas.application;
 
+import com.atlas.support.SharedPostgresContainer;
 import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -32,7 +33,7 @@ class PayPalWebhookRetryReadModelIntegrationTest {
     private static final String BASE = "/api/internal/payment/paypal/webhook-retries";
 
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     private JdbcTemplate jdbc;
     private MockMvc mvc;

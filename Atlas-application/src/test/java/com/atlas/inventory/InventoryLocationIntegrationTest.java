@@ -17,6 +17,7 @@ import com.atlas.catalog.service.SellerService;
 import com.atlas.inventory.exception.InventoryException;
 import com.atlas.inventory.service.InventoryCapacityAdjustmentService;
 import com.atlas.inventory.service.InventoryService;
+import com.atlas.support.SharedPostgresContainer;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -41,7 +42,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 class InventoryLocationIntegrationTest {
     @Container
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18.6");
+    static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
