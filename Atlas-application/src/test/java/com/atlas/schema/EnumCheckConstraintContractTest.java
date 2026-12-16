@@ -7,6 +7,7 @@ import com.atlas.account.model.AccountNotificationStatus;
 import com.atlas.account.model.AccountSuspensionActionType;
 import com.atlas.account.model.AuthAttemptScope;
 import com.atlas.ad.model.AdCampaignStatus;
+import com.atlas.ad.model.AdCloseState;
 import com.atlas.ad.model.AdCreativeStatus;
 import com.atlas.ad.model.AdEventType;
 import com.atlas.ad.model.AdLedgerEntryType;
@@ -39,6 +40,7 @@ import com.atlas.payment.model.PaymentRecoveryWorkStage;
 import com.atlas.application.model.EventInboxStatus;
 import com.atlas.application.model.ReconciliationFindingStatus;
 import com.atlas.payment.model.ProviderAdjustmentKind;
+import com.atlas.order.model.SubscriptionInvoiceAction;
 import com.atlas.order.model.SubscriptionInvoiceStatus;
 import com.atlas.order.model.SubscriptionPlanStatus;
 import com.atlas.order.model.SubscriptionStatus;
@@ -93,6 +95,10 @@ class EnumCheckConstraintContractTest {
     /** "table.column" -> 그 컬럼의 값 집합을 소유하는 enum. */
     private static final Map<String, Class<? extends Enum<?>>> OWNERS = Map.ofEntries(
             Map.entry("ad_campaign.status", AdCampaignStatus.class),
+            Map.entry("ad_close_day.state", AdCloseState.class),
+            Map.entry("ad_close_fact.kind", AdCloseState.Kind.class),
+            Map.entry("ad_close_difference.kind", AdCloseState.Kind.class),
+            Map.entry("ad_close_difference.difference_kind", AdCloseState.Difference.class),
             Map.entry("ad_campaign.pacing", AdPacing.class),
             Map.entry("ad_creative.status", AdCreativeStatus.class),
             Map.entry("ad_bid_reservation.status", AdReservationStatus.class),
@@ -127,6 +133,8 @@ class EnumCheckConstraintContractTest {
             Map.entry("subscription_plan.status", SubscriptionPlanStatus.class),
             Map.entry("subscription.status", SubscriptionStatus.class),
             Map.entry("subscription_invoice.status", SubscriptionInvoiceStatus.class),
+            Map.entry("subscription_invoice_attempt.action", SubscriptionInvoiceAction.class),
+            Map.entry("subscription_invoice_attempt.status_after", SubscriptionInvoiceStatus.class),
             Map.entry("payment_provider_adjustment.kind", ProviderAdjustmentKind.class),
             Map.entry("payment_provider_adjustment.status", ProviderAdjustmentStatus.class),
             Map.entry("paypal_webhook_retry_attempt_history.outcome", WebhookRetryAttemptOutcome.class),
@@ -153,6 +161,7 @@ class EnumCheckConstraintContractTest {
     private static final Map<String, Set<String>> NOT_STORED = Map.of(
             // 시스템 프롬프트는 코드 상수라 저장하지 않는다(ADR-0109).
             "assistant_message.role", Set.of("SYSTEM"),
+            "subscription_invoice_attempt.status_after", Set.of("VOID"),
             "order_refund_request.refund_status", Set.of("NONE"),
             "order_refund_summary.refund_status", Set.of("NONE"));
 
