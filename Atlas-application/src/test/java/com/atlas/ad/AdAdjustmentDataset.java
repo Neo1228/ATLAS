@@ -3,7 +3,9 @@ package com.atlas.ad;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.AtlasApplication;
+import com.atlas.ad.config.AdCloseProperties;
 import com.atlas.ad.config.AdProperties;
+import com.atlas.ad.service.AdDailyCloseService;
 import com.atlas.ad.service.AdServingService;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
@@ -12,6 +14,7 @@ import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.order.repository.OrderRefundRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -38,6 +41,8 @@ final class AdAdjustmentDataset implements AutoCloseable {
     final JdbcTemplate jdbc;
     final TransactionTemplate transactions;
     final AdServingService serving;
+    final AdDailyCloseService dailyClose;
+    final Clock clock;
     final OrderRefundRepository refunds;
     final MeterRegistry meters;
 
@@ -55,7 +60,17 @@ final class AdAdjustmentDataset implements AutoCloseable {
         return postgres;
     }
 
+    static AdAdjustmentDataset recovering(PostgreSQLContainer postgres, int page, boolean migrate) {
+        return new AdAdjustmentDataset(postgres, page, migrate, true);
+    }
+
     AdAdjustmentDataset(PostgreSQLContainer postgres, int page, boolean migrate, BeanPostProcessor... listeners) {
+        this(postgres, page, migrate, false, listeners);
+    }
+
+    private AdAdjustmentDataset(PostgreSQLContainer postgres, int page, boolean migrate, boolean guardedClose,
+            BeanPostProcessor... listeners) {
+        LocalDate paidDay = PAID_AT.atZone(ZoneOffset.UTC).toLocalDate();
         context = new SpringApplicationBuilder(AtlasApplication.class)
                 .initializers(app -> {
                     for (BeanPostProcessor listener : listeners) app.getBeanFactory().addBeanPostProcessor(listener);
@@ -69,16 +84,24 @@ final class AdAdjustmentDataset implements AutoCloseable {
                         "--spring.flyway.enabled=" + migrate,
                         "--spring.flyway.postgresql.transactional-lock=false",
                         "--atlas.scheduling.enabled=false", "--atlas.payment.provider=disabled",
-                        "--atlas.ad.attribution-mode=legacy", "--atlas.ad.conversion-batch-size=" + page, "--spring.main.banner-mode=off",
+                        "--atlas.ad.attribution-mode=legacy",
+                        "--atlas.ad.close-mode=" + (guardedClose ? "guarded" : "paused"),
+                        "--atlas.ad.close-start-day=" + (guardedClose ? paidDay.toString() : ""),
+                        "--atlas.ad.conversion-batch-size=" + page, "--spring.main.banner-mode=off",
                         "--server.address=127.0.0.1", "--server.port=0");
         jdbc = context.getBean(JdbcTemplate.class);
         transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
         serving = context.getBean(AdServingService.class);
+        dailyClose = context.getBean(AdDailyCloseService.class);
+        clock = context.getBean(Clock.class);
         refunds = context.getBean(OrderRefundRepository.class);
         meters = context.getBean(MeterRegistry.class);
-        AdProperties properties = context.getBean(AdProperties.class);
-        assertThat(properties.attributionMode()).isEqualTo("legacy");
-        assertThat(properties.conversionBatchSize()).isEqualTo(page);
+        AdProperties ad = context.getBean(AdProperties.class);
+        assertThat(ad.conversionBatchSize()).isEqualTo(page);
+        assertThat(ad.attributionMode()).isEqualTo("legacy");
+        AdCloseProperties close = context.getBean(AdCloseProperties.class);
+        assertThat(close.closeMode()).isEqualTo(guardedClose ? "guarded" : "paused");
+        if (guardedClose) assertThat(close.closeStartDay()).isEqualTo(paidDay);
         assertThat(jdbc.queryForObject("SHOW track_commit_timestamp", String.class)).isEqualTo("on");
         assertThat(jdbc.queryForObject("SHOW fsync", String.class)).isEqualTo("on");
     }

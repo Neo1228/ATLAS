@@ -9,6 +9,7 @@ import io.lettuce.core.RedisURI;
 import io.lettuce.core.SocketOptions;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -33,8 +34,9 @@ public class CatalogCacheConfiguration {
 
     @Bean
     CatalogReadCache catalogReadCache(RedisClient catalogCacheRedisClient, ObjectMapper mapper,
-            MeterRegistry meters, CatalogCacheProperties properties) {
-        return new RedisCatalogReadCache(catalogCacheRedisClient, mapper, properties.ttl(), meters);
+            MeterRegistry meters, CatalogCacheProperties properties,
+            @Value("${atlas.catalog.search.sale-freshness:false}") boolean saleFreshness) {
+        return new RedisCatalogReadCache(catalogCacheRedisClient, mapper, properties.ttl(), meters, saleFreshness);
     }
 
     @ConfigurationProperties(prefix = "atlas.catalog.cache")

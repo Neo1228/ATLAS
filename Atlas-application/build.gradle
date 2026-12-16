@@ -94,6 +94,8 @@ tasks.named('test') {
     inputs.file(rootProject.file('Atlas-inventory-location/src/main/resources/application.yml'))
 }
 
+apply from: rootProject.file('load-tests/rolling-drain/drain-test.gradle')
+
 // EXP-228: 일반 회귀의 설정·빈과 시험용 application.yml을 자식 JVM에서 제외한다.
 def ledgerNodeDir = layout.buildDirectory.dir('ledger-audit-node')
 def ledgerNode = tasks.register('stageLedgerAuditNode', Sync) {

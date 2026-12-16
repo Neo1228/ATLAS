@@ -134,6 +134,8 @@ def summarize(path):
         raise ValueError("사전 등록한 변경 건수·항목 수와 입력 불일치")
     diffs = read_csv(path / "diff.csv")
     cycles = read_csv(path / "cycles.csv")
+    if any(None in cycle for cycle in cycles):
+        raise ValueError("회차 CSV 열 개수 불일치")
     waits = read_csv(path / "waits.csv")
     statements = json.loads((path / "statements.json").read_text(encoding="utf-8"))
     plans = json.loads((path / "plans.json").read_text(encoding="utf-8"))
@@ -158,23 +160,31 @@ def summarize(path):
             or config["heapLimit"] != 1 << 30 or not config["jdk"].startswith("25")
             or config["db"]["fsync"] != "on" or config["db"]["commit_clock"] != "on"):
         failures.append("실험 자원 또는 커밋 설정 불일치")
-    adjustments = [c for c in cycles if c["phase"] == "reconcileConversionAdjustments"]
-    if not adjustments or any(int(c["reservation_locks"]) != case["history"] + case["targets"]
-                              for c in adjustments):
+    direct = "reconcileConversionAdjustments"
+    scheduled = "reconcileForClose"
+    scans = [cycle for cycle in cycles if cycle["phase"] in {direct, scheduled}]
+    if not scans or any(int(c["reservation_locks"]) != case["history"] + case["targets"] for c in scans):
         failures.append("전체 순회 잠금 수 불일치")
+    if config.get("schedulerEntry") == scheduled:
+        uses_scheduler = case["phase"] not in {"adjustment", "observer-off"}
+        if uses_scheduler != any(cycle["phase"] == scheduled for cycle in scans):
+            failures.append("스케줄러 대조 자료 불일치")
+    first = scans[0] if scans else None
+    first_scan_s = seconds(first["end_ns"]) - seconds(first["start_ns"]) if first else None
     before, after = (db_cpu(config[point]) for point in ("before", "after"))
     summary = {
         "case": case, "path": path.name, "failures": failures,
         "db_cpu_s": (after - before) / 1e6 if after is not None and before is not None else None,
-        "replay_s": seconds(config["replayNanos"]), "polls": len(adjustments),
+        "replay_s": seconds(config["replayNanos"]), "polls": len(scans),
         "cycle_sql_calls": sum(int(c["queries"]) for c in cycles),
         "reservation_locks": sum(int(c["reservation_locks"]) for c in cycles),
         "page_reads": sum(int(c["pages"]) for c in cycles),
         "db_rows_including_observer": sum(row["rows"] for row in statements),
         "db_lock_peak": max((int(row["db_lock"]) for row in waits), default=None),
         "pool_wait_peak": max((int(row["waiting"]) for row in waits), default=None),
-        "first_adjustment_s": seconds(adjustments[0]["end_ns"]) - seconds(adjustments[0]["start_ns"])
-        if adjustments else None, **latency_data,
+        "first_adjustment_s": first_scan_s if first and first["phase"] == direct else None,
+        "first_scheduled_reconcile_s": first_scan_s if first and first["phase"] == scheduled else None,
+        **latency_data,
     }
     return config, summary
 

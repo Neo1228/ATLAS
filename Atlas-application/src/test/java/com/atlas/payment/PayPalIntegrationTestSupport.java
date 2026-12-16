@@ -1,6 +1,7 @@
 package com.atlas.payment;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -24,6 +25,7 @@ import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import com.atlas.payment.provider.exchange.CachingExchangeRateProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -83,6 +85,30 @@ public abstract class PayPalIntegrationTestSupport {
     protected record Hold(CountDownLatch arrived, CountDownLatch release) { }
 
     private static final AtomicReference<Hold> CREATE_ORDER_HOLD = new AtomicReference<>();
+
+    // 기존 응답 계약은 유지하고, 지정한 주문의 다음 유효한 GET 헤더만 늦춘다.
+    private static final Map<String, Duration> ORDER_LOOKUP_DELAYS = new ConcurrentHashMap<>();
+
+    protected static void delayNextOrderLookup(String orderId, Duration delay) {
+        if (!ORDERS.containsKey(orderId) || delay.isNegative()
+                || ORDER_LOOKUP_DELAYS.putIfAbsent(orderId, delay) != null) {
+            throw new IllegalArgumentException("Expected a known order and a single nonnegative lookup delay");
+        }
+    }
+
+    protected static boolean allLookupDelaysConsumed() {
+        return ORDER_LOOKUP_DELAYS.isEmpty();
+    }
+
+    @AfterEach
+    protected void clearLookupDelays() {
+        ORDER_LOOKUP_DELAYS.clear();
+    }
+
+    private static MockResponse delayedLookup(String orderId, MockResponse response) {
+        Duration delay = ORDER_LOOKUP_DELAYS.remove(orderId);
+        return delay == null ? response : response.setHeadersDelay(delay.toNanos(), TimeUnit.NANOSECONDS);
+    }
 
     protected static Hold holdNextCreateOrder() {
         Hold hold = new Hold(new CountDownLatch(1), new CountDownLatch(1));
@@ -168,6 +194,7 @@ public abstract class PayPalIntegrationTestSupport {
         // 결제 테스트는 Spring context 를 공유한다. 앞선 테스트가 데운 환율 캐시를 비우지 않으면
         // "결제 1건이 외부 호출 1회"라는 계약이 테스트 순서에 의존하게 된다.
         CREATE_ORDER_HOLD.set(null);
+        ORDER_LOOKUP_DELAYS.clear();
         if (fxCacheUnderTest != null) fxCacheUnderTest.clear();
         ORDERS.clear();
         ORDER_IDS_BY_REQUEST_ID.clear();
@@ -315,7 +342,8 @@ public abstract class PayPalIntegrationTestSupport {
                     if (amount == null) return resourceNotFound();
                     String capturedId = CAPTURE_IDS_BY_ORDER_ID.get(orderId);
                     if (capturedId != null) {
-                        return captured(orderId, capturedId, CAPTURES.getOrDefault(capturedId, amount), "COMPLETED");
+                        return delayedLookup(orderId, captured(orderId, capturedId,
+                                CAPTURES.getOrDefault(capturedId, amount), "COMPLETED"));
                     }
                     String orderStatus = nextStatus(ORDER_STATUSES,
                             STRICT_BUYER_APPROVAL.get() && !APPROVED_ORDERS.contains(orderId)
@@ -339,8 +367,8 @@ public abstract class PayPalIntegrationTestSupport {
                             : ",\"payments\":{" + resources + "}";
                     String unit = "{\"amount\":{\"currency_code\":\"" + amount.currency
                             + "\",\"value\":\"" + amount.value + "\"}" + payments + "}";
-                    return json("{\"id\":\"" + orderId + "\",\"status\":\"" + orderStatus
-                            + "\",\"purchase_units\":[" + unit + "]}");
+                    return delayedLookup(orderId, json("{\"id\":\"" + orderId + "\",\"status\":\"" + orderStatus
+                            + "\",\"purchase_units\":[" + unit + "]}"));
                 }
                 if (path.matches("/v2/payments/authorizations/[^/]+/capture") && "POST".equals(method)) {
                     String authId = lastSegment(path.substring(0, path.lastIndexOf('/')));

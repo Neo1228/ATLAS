@@ -6,9 +6,14 @@
 // The scenario records the outcome mix, the submit latency per outcome, and checks the stock invariants after
 // the run. It is deliberately a sibling of distributed-coordinator.js, which spreads each order over 3 SKUs.
 import http from 'k6/http';
+import exec from 'k6/execution';
 import { check, fail, sleep } from 'k6';
 import { Counter, Trend } from 'k6/metrics';
 
+const AUDIT = __ENV.TRANSPORT_AUDIT === '1';
+const STAGE = __ENV.TRANSPORT_STAGE;
+const MEASURE = AUDIT && (STAGE === 'measure' || STAGE === 'control');
+const TRACE = MEASURE && STAGE === 'measure';
 const COORDINATOR_URL = __ENV.COORDINATOR_URL;
 const COORDINATOR_URLS = __ENV.COORDINATOR_URLS;
 // 분산 generator마다 고유 주문·Idempotency-Key를 만들기 위한 식별자. 단일 실행은 0.
@@ -165,7 +170,23 @@ function readStock(skuId) {
   return response.json();
 }
 
+// A round trip bounds the k6/JVM offset without treating the host clock as the workload clock.
+function auditClocks(when) {
+  for (const role of ['app', 'location']) {
+    for (let i = 0; i < 8; i++) {
+      const before = Date.now();
+      const stamp = http.get(`http://${role}:18191/time`, { timeout: '2s', tags: { phase: 'audit-clock' } });
+      const after = Date.now();
+      if (stamp.status !== 200 || !/^\d+$/.test(stamp.body)) fail('clock probe unavailable');
+      console.log(`ATLAS_CLOCK,${when},${role},${before},${stamp.body},${after}`);
+    }
+  }
+}
+
 export function setup() {
+  if (AUDIT && (COORDINATOR_TARGETS.length !== 1 || GENERATOR_ID || SKUS !== 1 || POLL || CALLBACK_URL ||
+      !['measure', 'control', 'warm', 'reject'].includes(STAGE))) fail('invalid transport experiment');
+  if (MEASURE) auditClocks('before');
   const skus = skuIds();
   if (GENERATOR_ID === 0) {
     for (const skuId of skus) {
@@ -193,6 +214,7 @@ export function setup() {
 
 function orderIdForIteration() {
   const prefix = RUN_ID.replace(/[^0-9a-f]/gi, '').slice(0, 8).padStart(8, '0');
+  if (AUDIT) return `${prefix}-0000-4000-8000-${String(exec.scenario.iterationInTest).padStart(12, '0')}`;
   const suffix = `${String(GENERATOR_ID).padStart(2, '0')}${String(__VU).padStart(5, '0')}${String(__ITER).padStart(5, '0')}`.slice(-12);
   return `${prefix}-0000-4000-8000-${suffix}`;
 }
@@ -219,18 +241,37 @@ function recordClass(status, latency) {
 
 export default function (seed) {
   const skuIndex = (__VU + __ITER * 31 + GENERATOR_ID) % SKUS;
+  const orderId = orderIdForIteration();
   const body = JSON.stringify({
-    orderId: orderIdForIteration(),
+    orderId,
     allocations: [{
       fulfillmentLocationId: LOCATION_ID,
       items: [{ sellerId: SELLER_ID, skuId: seed.skus[skuIndex], quantity: 1 }],
     }],
   });
   const target = COORDINATOR_TARGETS[(__VU + __ITER) % COORDINATOR_TARGETS.length];
+  const attempt = AUDIT ? exec.scenario.iterationInTest : null;
+  const key = AUDIT ? `${RUN_ID}-i${attempt}` : `${RUN_ID}-g${GENERATOR_ID}-${__VU}-${__ITER}`;
+  if (MEASURE && attempt === 0) console.log(`ATLAS_START,${exec.scenario.startTime}`);
+  const started = TRACE ? Date.now() : 0;
+  if (TRACE) console.log(`ATLAS_BEGIN,${orderId},${key},1,${started}`);
   const response = http.post(target, body, {
-    headers: { ...coordinatorHeaders, ...callbackHeaders, 'Idempotency-Key': `${RUN_ID}-g${GENERATOR_ID}-${__VU}-${__ITER}` },
+    headers: { ...coordinatorHeaders, ...callbackHeaders, 'Idempotency-Key': key },
     tags: { phase: 'measure', operation: 'coordinator-submit' },
   });
+  if (TRACE) {
+    const ended = Date.now();
+    let workflow = '';
+    let outcome = !response.status ? 'transport' : response.status >= 400 ? 'http' : 'ok';
+    try {
+      const id = response.json('workflowId');
+      if (typeof id === 'string' && UUID_PATTERN.test(id)) workflow = id;
+    } catch (_) {
+      // Do not copy response text, error messages or credentials into traces.
+    }
+    if (!workflow && outcome === 'ok') outcome = 'missing-workflow';
+    console.log(`ATLAS_END,${orderId},1,${ended},${response.status || 0},${workflow},${outcome}`);
+  }
   (statusCounters.get(response.status) || otherStatus).add(1);
   const latency = response.timings.duration;
   allLatency.add(latency);
@@ -262,6 +303,7 @@ export default function (seed) {
 }
 
 export function teardown(seed) {
+  if (MEASURE) auditClocks('after');
   // 여러 generator가 동시에 끝나므로 invariant는 runner가 정착 뒤 DB에서 판정한다.
   if (GENERATOR_ID !== 0) return;
   const totals = { initialCapacity: 0, available: 0, reserved: 0, claimed: 0 };
