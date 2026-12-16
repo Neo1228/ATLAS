@@ -1,6 +1,6 @@
 # EXP-225 광고 전환 일별 마감의 완결성·중단 복구 검증
 
-- 상태: 단위·계약 검증 완료, PostgreSQL 실험 보류
+- 상태: 단위·계약·PostgreSQL 통합·로컬 재기동과 축소 정합성 재생 검증
 - 분류: S0/P0, 용량 주장 미해당
 - 전환 조건: [ADR-0204](../02-decisions/adr/ADR-0204-ad-daily-close-recovery.md#개선-후-확인과-한계), [운영 가이드](../operations-guide.md#광고-귀속과-마감의-통합-점검)
 - 날짜: 2026-12-16
@@ -60,8 +60,8 @@ unset ATLAS_TEST_SHARD
 - 설정 경로: [ADR-0127](../02-decisions/adr/ADR-0127-config-keys-must-reach-settings-and-internal-values-are-constants.md)에 따라 Compose 환경 변수와 `application.yml` 설정 키 대조
 - Compose 대조 조건: 기본값, shadow와 한도 15·7·3, guarded와 빈 시작일·배치 한도 0
 - 판정 경계: application 서비스 환경 변수의 전달값 검증으로 한정, 실제 기동 결과와 구분
-- 미실행: 컨테이너 기동이 필요한 V73 실제 적용, PostgreSQL 통합 시험, Docker 이미지·Compose 기동과 스모크, 복구 부하 및 전체 `clean check`
-- 다음 조치: 기존 작업 종료 후 잠금 소유권·컨테이너 격리 확인, 새 시험 DB에서 아래 순서로 재검증
+- 11시 실행 당시 보류: V73 실제 적용, PostgreSQL 통합 시험, Docker 이미지·Compose 기동, 복구 부하 및 전체 `clean check`
+- 이후 재검증: [PostgreSQL 재실행과 축소 정합성 재생](#postgresql-재실행과-축소-정합성-재생)의 별도 실행 기록
 - 제한: 다른 작업의 컨테이너 종료·재사용, 전역 볼륨 정리, 운영 DB 접속 금지
 
 ## 격리 환경 재현
@@ -93,6 +93,87 @@ ATLAS_1340_LOAD=1 ./gradlew --no-daemon --max-workers=2 :Atlas-application:test 
 | 복구 | 잠금 시간 초과 뒤 재개, 반복 실패 5회 뒤 세대 일치 조건으로 수동 재개, 기존 행과 후발 증거의 변경 거부 |
 | 출처 | 같은 합계의 다른 환불, 부분 항목, 적격 주문이 남은 닫힌 클릭은 검토 분리 |
 | 조회 | 0원 무거래일 제외, 전액 환불일 표시, UTC 하루 경계 ±1µs 판별 |
+
+## PostgreSQL 재실행과 축소 정합성 재생
+
+2026-12-16 UTC, `f654f0d3` 고정 작업트리에서 별도 실험 태그로 잠금을 확보했다. 이전에는 다른 작업 때문에 가드가 차단했고, 이번에는 실제 가드가 검사한 실행 중 실험 컨테이너가 0개였다. 새 PostgreSQL 18.6 컨테이너에서 클래스별 독립 DB를 만들었으며, 종료 뒤 컨테이너가 사라진 것을 가드로 확인했다.
+
+| 시작~종료 UTC | 실행 | 종료 코드와 증거 |
+|---|---|---|
+| 12:03:07~12:04:07 | 아래 ③ | 0, 7개 클래스의 40건 통과, 실패·오류·건너뜀 0건 |
+| 12:04:19~12:04:49 | 아래 ④ | 0, `AdDailyCloseLoadTest` 1건 통과, 내부 균등·편중 재생 10회 |
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@25 ATLAS_TEST_FORKS=1
+export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+unset ATLAS_TEST_SHARD ATLAS_1340_SIZE ATLAS_1340_REALTIME
+export ATLAS_OUT="$PWD/.local/out/issue-1340/$(date -u +%Y%m%dT%H%M%SZ)"
+# ③
+timeout -k 20s 8m ./gradlew --offline --no-daemon --max-workers=2 --console=plain \
+  :Atlas-application:test --tests com.atlas.ad.AdDailyCloseIntegrationTest \
+  --tests com.atlas.ad.AdDailyCloseRecoveryTest --tests com.atlas.ad.AdServingIntegrationTest \
+  --tests com.atlas.schema.BaselineSchemaIntegrationTest \
+  --tests com.atlas.schema.EnumCheckConstraintContractTest \
+  --tests com.atlas.schema.FlywayConcurrentMigrationIntegrationTest \
+  --tests com.atlas.application.config.ConfigEnvVarReachabilityTest
+# ④
+ATLAS_1340_LOAD=1 timeout -k 20s 5m ./gradlew --offline --no-daemon --max-workers=2 \
+  --console=plain :Atlas-application:test --tests com.atlas.ad.AdDailyCloseLoadTest
+```
+
+- 실제 Flyway 적용: 빈 스키마에 66개 migration 적용, 마지막 `v73`, 애플리케이션 표 109개와 Flyway 이력 표 1개
+- 마감·복구 시험 12건: 같은 연결·스냅숏, 두 작업자의 같은 쌍 경합, 전체·부분 롤백, 잠금 시간 초과, 보류·재개·후발 차이·자정 경계 확인
+- 광고 회귀 16건, 스키마 계약 8건, Compose 환경 변수 도달 4건
+- 최초 결과 보존: `ad_conversion_daily_snapshot` 변조 거부, V73에 최초 명세 보관, 늦은 환불은 원래 순액과 별도 차이 행
+
+| 분포 | 비교 쌍 | A 저장/누락 | B 저장/누락 |
+|---|---:|---:|---:|
+| 균등 | 4 | 12/36 | 48/0 |
+| 한 캠페인 80% 편중 | 4 | 8/40 | 48/0 |
+| 합계 | 8 | 20/76 | 96/0 |
+
+- 입력: 회당 합성 전환 36건과 대상 12쌍. 분포별 예열 1회씩 포함 총 전환 360건, 대상 120쌍
+- B의 비교 8회: 재생 호출 1회차에서 각각 12쌍 확정. 원천 전환·항목 ID와 금액 양방향 일치, 후발 차이 0건
+- 해석: 누락 수는 거래 없는 날도 포함한 마감 대상 쌍 수. 누락 매출이나 환불 건수와 구분
+- 원자료: `.local/out/issue-1340/20261216T120305Z/close-2529558904323728202/`와 같은 실행의 JUnit XML, 셸 로그 및 종료 코드
+- SHA-256: `timeline.csv` `c4d5ea90f5ce7b96ffc4e2d595e67d75e75dd9da8d92af8e312bc58c76e5893d`, `snapshots.csv` `b60a2d655dd295d7dcf4a1cc512358940b1c3f68c13575ba7b2411d9e9a9b4cc`
+- 판정 한계: 호스트 부하 1분 평균 8.92~10.90 관찰, 부하 실험의 시작 기준 `< 8` 미충족. 축소 시험은 정합성만 확인했으며 지연·처리량·용량 개선 근거에서 제외
+
+## 로컬 Compose 전환·재기동
+
+새 Compose 프로젝트 `atlas1340exp20261216120518`에서 합성 자료로 검증했다. 내부 네트워크, 루프백 관리 주소, 결제 제공자·LLM 비활성, 별도 PostgreSQL 볼륨을 사용했다. 기본 Docker 엔진 빌더로만 이미지를 만들었다. 작업트리 기준 `5d9d63ac`의 JAR에 V73이 있고 #1346의 정산 V2가 없음을 아카이브에서 직접 확인했다.
+
+| 시작~종료 UTC | 명령·입력 | 종료 코드와 결과 |
+|---|---|---|
+| 12:05:26~12:05:54 | `docker compose ... build --builder default application` | 0, 전용 이미지 생성 |
+| 12:05:54~12:06:15 | `up -d --no-build postgres mailpit application`; readiness·Flyway 이력 조회 | 0, `paused`, `UP`, V67, V73 표 미생성 |
+| 12:06:15~12:06:31 | 합성 전환·기존 마감 주입, `up -d --no-build --no-deps --force-recreate application` | 0, V73 적용, `shadow` 일치 지표 1건, 진행 표 0행, 기존 마감 1행 유지 |
+| 12:06:31~12:06:44 | `guarded`로 동일 서비스 재생성, 해당 날짜와 캠페인만 조회 | 0, `SEALED`·`LEGACY_REVIEW` 각 1행, 신규 순액 20,000원과 최초 명세 2행, 후발 차이 0행 |
+| 12:06:44 | `kill -s SIGKILL application`, 완료 환불 10,000원 입력·커밋, `start application` | 각 0, 이 시점의 재기동 완료 여부는 미확인 |
+| 12:06:44~12:08:33 | 초기 재기동 readiness와 전용 프로젝트 정리 | 각 1, Colima 중단으로 Docker 소켓 연결 실패 |
+| 12:08:37~12:08:55 | `timeout -k 10s 120s colima start -p default` | 0, 기존 VM 1회 재기동, 18초 |
+| 12:09:29~12:09:33 | 기존 프로젝트 ID·레이블 대조와 `start postgres mailpit`, 환불 존재 조회 | 0, 새 DB·재시드 없이 기존 WAL 복구, 최초 순액 20,000원과 완료 환불 1행 |
+| 12:09:33~12:10:22 | 동일 앱 `start application`, 루프백 포워딩으로 readiness 조회, 실제 DB 대조 | 0, `UP`, 최초 순액 20,000원·명세 2행 유지, 후발 차이 `ADDED` −10,000원 1행, 기존 90 micros `UNKNOWN_BASELINE` 유지 |
+
+- 실제 장애 증거: Colima 로그의 12:06:47 UTC 마지막 상태 기록 뒤 중단, `colima status`와 `docker info` 각 1. 중단 원인 미확인, 앱 종료와 VM 중단 사이 인과관계 주장 제외
+- PostgreSQL 원자료: 12:09:30 UTC 비정상 종료 탐지, WAL redo·복구 체크포인트 뒤 12:09:31.002 UTC 연결 수락. VM 재시작 전 DB에 커밋한 합성 환불 1행의 재시드 없이 조회
+- 복구 후 애플리케이션과 관리 연결: 동일 컨테이너에서 앱 기동 확인, 내부망의 호스트 게시 포트가 열리지 않아 확인용 `127.0.0.1` 포워딩을 임시로 연결·해제
+- 원자료 경로: `.local/out/issue-1340/20261216T120518Z/` 및 `.local/out/issue-1340/20261216T120927Z/`
+- 무결성: JAR SHA-256 `269deb5f1b399a9c8d47ad2b03e0fd0f07db7292311e33175df9cc637a3587e2`, 전용 앱 이미지 digest `sha256:2683f054a2d973a31d271b53d4ab2b33db343cac61c263e7444cbac8572c06c0`
+- 재현 명령과 SQL: 원자료 `steps.tsv`, `compose.override.yml`, `seed.sql`, `refund.sql`; 로컬 절차 `.local/out/issue-1340/verification/runtime-recipe-20261216T115900Z/`
+- 남은 검증: `./gradlew clean check` 전체, 100캠페인 × 30일·10만 건 본실험, 실시간 30초 주기 복구 목표, #1338·#1339 통합 SHA의 회귀 검증
+
+## 실제 화면 시도와 재현 기준
+
+- 최초 시도: 12:10:22~12:12:53 UTC, `timeout -k 10s 150s docker compose ... up -d --no-build grafana`, 종료 124
+- 차단 지점: 공식 renderer의 396.7 MB 레이어 다운로드 완료 뒤 압축 해제 중 상한 초과, renderer 이미지 조회 1, Prometheus 조회 가능 표본 0개·PNG 0장
+- 정리: 12:12:54 UTC `down --timeout 15 --volumes` 종료 0, 전용 프로젝트의 컨테이너·볼륨·내부 네트워크만 제거. 12:13:11 UTC 남은 자원 0개·잠금 해제 확인
+- 남은 작업: 다른 실험이 없는 창에서 공식 renderer digest를 분리해 내려받고 `docker image inspect`로 이미지 확인 후 다음 합성 전환 재현
+- 화면의 표본 문턱: 실제 Prometheus의 `up{job="Atlas-application"}` 및 `atlas_ad_close_difference_total{kind="ADDED"}`에서 각 4개 이상 원본 표본 확인, 목표값과 조회 데이터 일치 검사
+- 캡처 범위: 지표의 첫·마지막 원본 표본 epoch ms와 최대 한 번의 수집 간격 이내 여유. 실제 값과 시각을 저장하고, `render-panel.sh`의 해상도·범위를 고정한 뒤 빈 데이터 여부 직접 확인
+- 시간 비교 금지: 새 측정의 캡처는 12:10:22 UTC의 재기동과 별개인 후속 합성 재현. 원래 실행의 SQL·WAL 기록 유지
+- 검증 가능한 SHA-256: `late-difference.log` `ca2fcd87878e56d6467f49a46d7324849a53440d0e0967a3b8b5c6b12cfa9e94`, `pg-crash-recovery.log` `5ead16830e0a5c50aab29db5f0265906abf62b7f84c77e5b53ff61a9ee381fe6`
 
 ## 부하 조건과 한계
 
