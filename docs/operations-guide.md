@@ -990,6 +990,21 @@ COMMIT;
 - 지표: `settlement_ledger_audit_violations{check}`(점검별 건수), `settlement_ledger_audit_lastrunepochseconds`, 실패 계수기 `settlement_ledger_audit_refreshfailures_total`. 알림 예: `max(settlement_ledger_audit_violations) > 0`, `time() - settlement_ledger_audit_lastrunepochseconds > 7200`
 - 비용: 원장 전체를 읽는 질의라 데이터소스의 `statement_timeout`(기본 URL 30 s)이 적용되고, replica마다 개별 동작(읽기 전용). 켜기 전에 운영 크기에서 `psql -f`로 시간을 재고 주기를 정(EXP-111에 합성 원장 크기별 시간)
 
+#### 결과의 완전성과 장애 판독
+
+- [EXP-228](03-experiments/EXP-228-ledger-audit-contention.md) 기준: 점검 등록 도중 예외가 나면 부분 결과를 게시하지 않는 방식. `settlement_ledger_audit_generation`은 프로세스 안의 성공 회차로만 사용
+- 첫 성공 전: 마지막 성공 시각 또는 세대 0, 일부 게이지 누락·`NaN`은 미확정. 이상 0건과 구분
+
+**수집:** 여러 게이지를 직접 읽을 때는 읽기 전후 세대가 같은지 확인하고 18개 값을 대조하며, 세대가 다르면 다시 수집한다. Prometheus 스크레이프 전체가 한 시점의 결과를 읽었다는 보장은 없으므로 의심 건은 쓰기를 멈춘 사본에서 다시 확인한다.
+
+**경보 전제:** 앱과 별개로 관리하는 기대 대상 목록 `atlas_ledger_audit_expected{job,instance,ledger}=1`은 활성 대상별로 한 번만 등록한다. 비활성값은 0이며 목록 자체가 없으면 경보가 동작하지 않는다. `job`과 `instance`는 앱의 `up`과, `ledger`는 공동 원장과 일치하도록 설정한다.
+
+- [경보 규칙](../observability/alerts.yml): 수집 대상 소실과 첫 완전 결과 지연은 각 2분, 최근 5분 내 실패 증가, 성공 후 7,200초 초과 또는 30초 초과 미래 시각, 검사별 양수 값 구분. 단축 주기 사용 시 기한 재검토
+
+**양수 발생:** 같은 원장의 같은 검사에는 인스턴스 합계 대신 최댓값을 쓰며, 다른 서버의 정상값만으로 이전 위반을 해제하지 않는다. 실패 직전 결과와 최근 시도, 재기동 시점을 원장 원천과 대조한다.
+
+**복구:** 이전 활성값과 초기 지연, 점검 간격으로 복귀한 뒤 다음 회차의 새 세대에서 18개 값을 확인한다. 원장은 자동 수정하지 않으며, 비활성으로 돌아갈 때는 수동 점검 담당자를 지정한다.
+
 ### 환불 합계 상한 가드 (V40, ADR-0162)
 
 한 capture의 환불 합계(우리 환불 작업, provider 발 환불, 역전, 분쟁 차감을 더하고 재입금을 뺀 값)가 capture 원화와 PayPal 센트를 넘으면 DB가 commit에서 거절

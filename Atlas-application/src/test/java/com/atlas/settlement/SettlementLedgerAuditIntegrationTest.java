@@ -18,6 +18,7 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -141,7 +142,7 @@ class SettlementLedgerAuditIntegrationTest extends PayPalIntegrationTestSupport 
     @Test
     void flowDataSatisfiesEveryInvariant() {
         seedFlows();
-        LedgerAuditResponse report = audits.audit();
+        LedgerAuditResponse report = transactions.execute(status -> verify("clean"));
         System.out.println("LEDGER-AUDIT clean " + describe(report) + " journals="
                 + jdbc.queryForObject("SELECT count(*) FROM settlement_journal", Long.class)
                 + " entries=" + jdbc.queryForObject("SELECT count(*) FROM settlement_entry", Long.class));
@@ -248,24 +249,27 @@ class SettlementLedgerAuditIntegrationTest extends PayPalIntegrationTestSupport 
                 "INSERT INTO settlement_seller_balance_checkpoint (seller_id, payable_won, reserve_won, fee_won) "
                         + "VALUES (?, 1, 0, 0)", UUID.randomUUID()));
 
-        assertThat(audits.audit().totalViolations()).as("baseline before injection").isZero();
+        assertThat(injections.keySet()).containsExactlyInAnyOrderElementsOf(LedgerAuditOracle.names());
+        transactions.executeWithoutResult(status -> verify("clean"));
         for (var injection : injections.entrySet()) {
-            Map<String, Long> detected = transactions.execute(status -> {
+            transactions.executeWithoutResult(status -> {
+                status.setRollbackOnly();
                 jdbc.execute("SET LOCAL session_replication_role = replica");
                 injection.getValue().accept(jdbc);
-                Map<String, Long> result = new LinkedHashMap<>();
-                for (var finding : audits.audit().findings()) {
-                    if (finding.violations() > 0) {
-                        result.put(finding.check(), finding.violations());
-                    }
-                }
-                status.setRollbackOnly();
-                return result;
+                verify(injection.getKey());
             });
-            System.out.println("LEDGER-AUDIT injected " + injection.getKey() + " -> " + detected);
-            assertThat(detected).as("injection " + injection.getKey()).containsKey(injection.getKey());
+            transactions.executeWithoutResult(status -> verify("clean"));
         }
-        assertThat(audits.audit().totalViolations()).as("rolled back").isZero();
+    }
+
+    private LedgerAuditResponse verify(String scenario) {
+        var report = audits.audit();
+        LedgerAuditOracle.assertVector(scenario, report.findings());
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+            LedgerAuditOracle.assertVector(scenario, LedgerAuditOracle.readRaw(connection));
+            return null;
+        });
+        return report;
     }
 
     private static UUID insertCapturedAttempt(JdbcTemplate db, UUID attemptId, long totalWon) {

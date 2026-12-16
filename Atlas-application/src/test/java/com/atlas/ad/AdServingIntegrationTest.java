@@ -667,20 +667,30 @@ class AdServingIntegrationTest {
     }
 
     @Test
-    void expiringWonReservationReleasesReservedBudget() throws Exception {
+    void expiringWonReservationReleasesReservedBudget() {
+        // 만료 시험에서 실행기의 지연이 첫 입찰을 거절하지 않도록 이 요청에만 시간을 넉넉히 준다.
+        int tmax = 1_000;
+        doReturn((long) tmax).when(adProperties).internalDeadlineMillis();
         Fixture fixture = createCampaign(1);
         UUID sellerId = fixture.sellerId();
-        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-expire"));
+        Instant reservedAt = clock.instant();
+        clock.set(reservedAt);
+        var deadline = meters.get("atlas.ad.no_bid").tag("reason", AdNoBidReason.DEADLINE.name()).counter();
+        double before = deadline.count();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-expire", null, tmax));
+        assertThat(response).as("만료 시험의 첫 입찰, DEADLINE 증가 %.0f건", deadline.count() - before).isNotNull();
         String bidId = response.seatbid().getFirst().bid().getFirst().id();
-        serving.applyAuctionResults(new AdRequest.AuctionResults(
-                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
-        Thread.sleep(200);
+        assertThat(serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON")))))
+                .singleElement().extracting(AdResponse.BidOutcome::reservationStatus).isEqualTo("WON");
+        assertThat(campaigns.reconcile(sellerId, fixture.campaignId()).reservedMicros()).isEqualTo(1_000_000L);
+        clock.set(reservedAt.plusMillis(200));
         assertThat(serving.expireDue()).isEqualTo(1);
         AdResponse.Reconciliation reconciliation = campaigns.reconcile(sellerId, fixture.campaignId());
         assertThat(reconciliation.reservedMicros()).isZero();
         assertThat(reconciliation.matched()).isTrue();
         AdResponse.EventResult late = serving.collectEvent(
-                new AdRequest.Event("late-imp", "IMPRESSION", bidId, Instant.now()));
+                new AdRequest.Event("late-imp", "IMPRESSION", bidId, clock.instant()));
         assertThat(late.charged()).isFalse();
     }
 
