@@ -79,7 +79,8 @@ P0~P2는 별도 주문을 더 만들지 않고 기존 거래의 읽기 경로를
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
 export ATLAS_MEASURE_LOCK="$(git rev-parse --path-format=absolute --git-common-dir)/../.omp/scripts/measure-lock.sh"
-export DRAIN_OUT="$PWD/.local/out/issue-1337/$(date -u +%Y%m%dT%H%M%SZ)"
+export ATLAS_LOCAL="$PWD/.local"
+export DRAIN_OUT="$ATLAS_LOCAL/out/issue-1337/$(date -u +%Y%m%dT%H%M%SZ)"
 export DRAIN_SEED=1337 DRAIN_PAIRS=3 DRAIN_ARMS=A,B1
 bash load-tests/rolling-drain/run.sh --mode protocol --out "$DRAIN_OUT"
 bash load-tests/rolling-drain/run.sh --mode reservation-only --pairs 3 --seed 1337 --rate 2 --duration 180 --grace 45 --out "$DRAIN_OUT/L"
@@ -111,7 +112,7 @@ python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-secon
 - 최종 검증 코드: `c0f756ab3ce2f5e4a31cb834c7ebc045b3048bc9`
 - JUnit: 7개 suite, 테스트 39건, 실패와 오류 및 skip 0건
 - 빌드 산출물: bootJar, 자식 진입점과 중첩 클래스 3개. 자식 classpath의 다른 시험 클래스 및 리소스 0개
-- 실행 로그: `.local/out/issue-1337/runtime/`의 명령, 종료 코드, JUnit XML
+- 실행 로그: `$ATLAS_LOCAL/out/issue-1337/runtime/`의 명령, 종료 코드, JUnit XML
 - 외부 차단 해소: 다른 실행의 Testcontainers가 종료되고 같은 Docker 호스트에서 자체 태그의 guard가 0일 때 재실행
 - guard 6으로 미실행: 결제 통합과 정합성 대사
   - 인프라 검증 제외: Compose 기동과 스모크, Flyway 적용, k6 실부하
