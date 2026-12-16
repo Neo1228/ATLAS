@@ -4,7 +4,7 @@ public class AdException extends RuntimeException {
     private static final long serialVersionUID = 1L;
     public enum Code {
         CAMPAIGN_NOT_FOUND, CREATIVE_NOT_FOUND, INVALID_REQUEST, CAMPAIGN_NOT_ACTIVE,
-        BUDGET_TOO_LOW, CAMPAIGN_ALREADY_STARTED, EVENT_CONFLICT
+        BUDGET_TOO_LOW, CAMPAIGN_ALREADY_STARTED, EVENT_CONFLICT, ATTRIBUTION_PAUSED
     }
 
     private final Code code;

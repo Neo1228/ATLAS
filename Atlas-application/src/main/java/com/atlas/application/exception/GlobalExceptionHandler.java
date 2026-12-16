@@ -119,6 +119,7 @@ public class GlobalExceptionHandler {
         }
         if (exception instanceof AdException ad) {
             return switch (ad.code()) {
+                case ATTRIBUTION_PAUSED -> retryableUnavailable("AD_ATTRIBUTION_PAUSED", ad.getMessage());
                 case CAMPAIGN_NOT_FOUND, CREATIVE_NOT_FOUND ->
                         response(HttpStatus.NOT_FOUND, "AD_CAMPAIGN_NOT_FOUND", ad.getMessage());
                 case CAMPAIGN_NOT_ACTIVE, BUDGET_TOO_LOW, CAMPAIGN_ALREADY_STARTED, EVENT_CONFLICT ->
