@@ -96,8 +96,7 @@
 
 운영 JAR에 preflight 클래스가 들어 있지 않은 것도 확인했다. 새 운영 Flyway 파일은 없다. 격리 실행에서 기존 Flyway와 대사 fixture의 설치를 확인했지만, PgBouncer와 예약 트리거의 최초 커밋 동작은 검증하지 않았다.
 
-<details>
-<summary>실행 명령과 검증 범위</summary>
+### 실행 명령과 검증 범위
 
 ```sh
 ./gradlew --offline --no-daemon --max-workers=2 \
@@ -116,8 +115,6 @@
 docker --context colima compose --env-file /dev/null --project-name atlas1336-config-check \
   --file load-tests/pool-budget/compose.yaml config -q
 ```
-
-</details>
 
 ### 같은 DB를 쓰는 앱의 격리 교체
 
