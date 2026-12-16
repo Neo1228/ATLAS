@@ -542,7 +542,7 @@ atlas:
       poll-interval: PT0.1S
       # 한 묶음 전송의 한도. 넘기면 행을 지우지 않고(알림) cursor를 옮기지 않고(감사) 같은 묶음을 다시 보낸다.
       send-timeout: PT10S
-      # 감사 cursor를 쥐는 relay 하나만 전송한다. send-timeout보다 5초 이상 길어야 한다.
+      # 감사 cursor를 쥐는 relay 하나만 전송한다. 덩어리 두 개의 전송 한도와 여유를 합한 send-timeout의 두 배 + 5초 이상이어야 한다.
       lease-duration: PT30S
     consumer:
       enabled: ${ATLAS_NOTIFICATION_CONSUMER_ENABLED:false}

@@ -107,6 +107,7 @@ public class SettlementProjectionRepository {
                 INSERT INTO settlement_projection_drift (seller_id, from_tx_id, from_event_seq, to_tx_id, to_event_seq,
                     source_count, source_signed_won, source_hash, projected_count, projected_signed_won, projected_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (seller_id, from_tx_id, from_event_seq, to_tx_id, to_event_seq) DO NOTHING
                 """, source.sellerId(), fromTxId, fromEventSeq, toTxId, toEventSeq, source.entryCount(),
                 source.signedAmountWon(), source.entryHash(), projected.entryCount(), projected.signedAmountWon(),
                 projected.entryHash());

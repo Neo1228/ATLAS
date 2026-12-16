@@ -316,12 +316,14 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         validateRequest(sellerId, orderId, idempotencyKey);
         List<OrderRequest.Refund.Item> requestItems = normalize(request);
         return Objects.requireNonNull(transactions.execute(transaction -> {
+            // 모든 환불·반품 경로가 주문 행 → (주문, key) advisory lock 순서를 지킨다. 검수 첫 단계는
+            // 이미 주문 행을 쥔 채 prepareInspectedReturnRefund를 부르므로 key를 먼저 잡으면 40P01 교착이 난다.
+            PurchaseOrder order = lockOrder(orderId);
             if (returnId != null) {
-                PurchaseOrder returnOrder = lockOrder(orderId);
-                if (returnOrder.reservationWorkflowId() != null && restockService.isEmpty()) {
+                if (order.reservationWorkflowId() != null && restockService.isEmpty()) {
                     throw conflict("Remote inventory restock is unavailable for this order");
                 }
-                if (!returnOrder.sellerId().equals(sellerId) || returnOrder.state() != OrderState.PAID)
+                if (!order.sellerId().equals(sellerId) || order.state() != OrderState.PAID)
                     throw conflict("Seller does not own paid order");
                 FulfillmentStatus returnFulfillment = fulfillments.findById(orderId)
                         .orElseThrow(() -> conflict("Paid order has no fulfillment state")).status();
@@ -337,9 +339,9 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 if (!passedFacts.equals(requestItems))
                     throw conflict("Refund lines must exactly match persisted passed inspection lines");
             }
+            refunds.lockIdempotencyKey(orderId, idempotencyKey);
             // key 의 유일 범위는 (주문, key) 다. 다른 주문·다른 판매자가 같은 key 를 써도 서로
             // 막지 않고, 같은 주문 안에서 같은 key 로 다른 사실을 보내면 아래에서 CONFLICT 다.
-            refunds.lockIdempotencyKey(orderId, idempotencyKey);
             var existing = refunds.findByIdempotencyKey(orderId, idempotencyKey);
             if (existing.isPresent()) {
                 RefundRecord prior = existing.get();
@@ -355,7 +357,6 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 return prior;
             }
 
-            PurchaseOrder order = lockOrder(orderId);
             if (!order.sellerId().equals(sellerId)) {
                 throw conflict("Seller does not own order");
             }

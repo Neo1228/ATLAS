@@ -32,15 +32,24 @@ class PoolBudgetTopologyTest {
     private static final String SETTLEMENT = "atlas.settlement.projection.enabled";
 
     @Test
-    void legacyHealthIsNotPermissionToRollOutTheOtherPools() throws Exception {
+    void perReplicaHealthCountsSharedPoolsOnceAndLeavesSeparateSearchToPreflight() throws Exception {
         assertThat(sum(app(Map.of()))).isEqualTo(10);
         assertThat(sum(app(Map.of(ORDER, true)))).isEqualTo(15);
         assertThat(sum(app(Map.of(QUERY, true)))).isEqualTo(15);
         var both = app(Map.of(ORDER, true, QUERY, true));
-        assertThat(new ConnectionPoolBudgetHealthIndicator(both, 10).health().getStatus()).isEqualTo(Status.UP);
+        var over = new ConnectionPoolBudgetHealthIndicator(both, 10).health();
+        assertThat(over.getStatus()).isEqualTo(Status.OUT_OF_SERVICE);
+        assertThat(over.getDetails()).containsEntry("poolSize", 20)
+                .containsEntry("sharedPools", Map.of("reservation-status-read", 5, "search-read", 5));
+        assertThat(new ConnectionPoolBudgetHealthIndicator(both, 20).health().getStatus()).isEqualTo(Status.UP);
         assertThat(sum(both)).isEqualTo(20);
         assertThat(ConnectionPoolInventory.active(both)).extracting(Pool::routeRef).containsOnly("primary");
-        assertThat(ConnectionPoolInventory.active(app(Map.of(QUERY, true, "atlas.catalog.search-read-pool.url", "opaque"))))
+
+        var split = app(Map.of(QUERY, true, "atlas.catalog.search-read-pool.url", "opaque"));
+        var primaryOnly = new ConnectionPoolBudgetHealthIndicator(split, 10).health();
+        assertThat(primaryOnly.getStatus()).isEqualTo(Status.UP);
+        assertThat(primaryOnly.getDetails()).containsEntry("poolSize", 10).doesNotContainKey("sharedPools");
+        assertThat(ConnectionPoolInventory.active(split))
                 .containsExactly(new Pool("primary", 10, "primary"), new Pool("catalog-query", 5, "catalog-query"));
     }
 

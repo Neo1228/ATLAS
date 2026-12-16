@@ -124,7 +124,10 @@ public class NotificationEventConsumer {
         boolean completed = inbox.complete(NOTIFICATION_CONSUMER, eventId, claimant, delivery.outcome());
         outcome(NOTIFICATION_CONSUMER, completed ? delivery.outcome() : "completion_lost");
         if (!completed) {
+            // 완료를 기록하지 못했는데 offset까지 커밋하면 현재 청구자가 죽었을 때 이벤트가 유실된다.
+            // 다른 소비자가 임대를 이어받도록 acknowledgement 없이 재시도 대기로 돌린다.
             LOGGER.warn("Notification inbox lease lost before completion eventId={}", eventId);
+            throw new EventInFlightException("notification inbox lease was lost before completion");
         }
         if (delivery.sent()) endToEnd.record(delivery.sinceRequested());
         sample.stop(notificationProcess);

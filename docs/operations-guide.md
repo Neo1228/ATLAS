@@ -1707,7 +1707,14 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
 
 ### 교체 전 연결 예산 확인
 
-기존 `ConnectionPoolBudgetHealthIndicator`의 `UP`은 이 앱의 주 풀이 배정량 이하라는 뜻이다. 검색과 예약 상태 전용 풀, projection과 독립 위치 풀, 교체 도중 연결을 반납하지 않은 노드는 별도 계산 대상이다. 운영 차단 전환은 아직 하지 않는다. 기준과 한계는 [EXP-221](03-experiments/EXP-221-rollout-db-budget.md)에 기록한다.
+`ConnectionPoolBudgetHealthIndicator`의 `UP`은 앱 한 대에서 주 DB 경로를 쓰는 풀의 상한 합계가 배정량 이하라는 뜻이다.
+이 합계에는 주 풀, 활성 예약 상태 조회 풀, URL을 따로 지정하지 않은 검색 풀이 포함된다.
+
+별도 URL의 검색 풀과 projection, 독립 위치 풀은 교체 전 검사에 따로 반영한다.
+이전 앱이 연결을 반납할 때까지 단계별 생존 수에 포함한다.
+
+이 인스턴스의 `UP`은 교체 전체의 승인 조건이 아니다.
+자동 차단으로 전환하지 않았으며 기준과 한계는 [EXP-221](03-experiments/EXP-221-rollout-db-budget.md)에 기록한다.
 
 1. 실효 설정 확인: 구·신 revision의 프로필, 명령줄과 환경 변수 확인
    - 앱: `ATLAS_REPORT_POOL_INVENTORY=true`로 준비 완료 시 `pool_inventory digest=… roles=…` 확인

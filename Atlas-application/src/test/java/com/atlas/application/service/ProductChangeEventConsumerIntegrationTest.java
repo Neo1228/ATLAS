@@ -50,6 +50,7 @@ class ProductChangeEventConsumerIntegrationTest {
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();
         UUID c = UUID.randomUUID();
+        UUID initial = UUID.randomUUID();
         UUID missingSeller = UUID.randomUUID();
         consumer.start();
         try {
@@ -64,7 +65,8 @@ class ProductChangeEventConsumerIntegrationTest {
                         new String[] {c.toString(), jsonWithSchema(c, 1, 2, "ACTIVE", true)},
                         new String[] {missingSeller.toString(), jsonMissingSeller(missingSeller)},
                         new String[] {a.toString(), json(a, 3, "INACTIVE", true)},
-                        new String[] {b.toString(), json(b, 1, "ACTIVE", true)})) {
+                        new String[] {b.toString(), json(b, 1, "ACTIVE", true)},
+                        new String[] {initial.toString(), json(initial, 0, "ACTIVE", true)})) {
                     producer.send(new ProducerRecord<>(TOPIC, event[0], event[1]));
                 }
                 producer.flush();
@@ -73,6 +75,7 @@ class ProductChangeEventConsumerIntegrationTest {
             await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> {
                 assertThat(version(jdbc, a)).isEqualTo(3L);
                 assertThat(version(jdbc, b)).isEqualTo(1L);
+                assertThat(version(jdbc, initial)).as("생성 직후 @Version 0 이벤트도 반영").isEqualTo(0L);
                 assertThat(version(jdbc, c)).isNull();
                 assertThat(version(jdbc, missingSeller)).isNull();
             });
@@ -81,7 +84,7 @@ class ProductChangeEventConsumerIntegrationTest {
         }
         assertThat(jdbc.queryForObject("SELECT status FROM product_search WHERE product_id = ?", String.class, a))
                 .isEqualTo("INACTIVE");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM product_search", Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM product_search", Integer.class)).isEqualTo(3);
     }
 
     private static Long version(JdbcTemplate jdbc, UUID id) {

@@ -37,7 +37,9 @@
 | `settlement-projection` | `atlas.settlement.projection.enabled=true`, `datasource.hikari.maximum-pool-size` 10 | [SettlementProjectionConfiguration](../../Atlas-settlement/src/main/java/com/atlas/settlement/config/SettlementProjectionConfiguration.java) |
 | `location` | 독립 JVM, `INVENTORY_LOCATION_DB_POOL_MAX` 10 | [독립 위치 서비스 설정](../../Atlas-inventory-location/src/main/resources/application.yml) |
 
-기존 health는 JVM마다 하나인 주 풀만 `atlas.datasource.pool-budget-per-replica`와 비교한다. 몫이 0 이하면 UNKNOWN, 초과면 OUT_OF_SERVICE다.
+기준 SHA의 health는 JVM마다 하나인 주 풀만 `atlas.datasource.pool-budget-per-replica`와 비교했다.
+[#1346](https://github.com/Neo1228/ATLAS/pull/1346) 이후에는 같은 경로의 예약 상태 조회와 기본 URL 검색 풀을 각 한 번 더한다.
+몫이 0 이하면 `UNKNOWN`, 이를 넘으면 `OUT_OF_SERVICE`다.
 
 예약 상태 조회는 주 URL로 풀을 별도로 만들고 `find/findAll`이 공유한다. 최소 유휴 연결은 1개, 획득 상한은 1초다. 대상은 주 경로와 같다.
 
