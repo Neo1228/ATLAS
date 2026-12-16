@@ -2,7 +2,7 @@
 
 - 상태: 빌드·단위 계약 검증 완료, PostgreSQL 통합시험과 지연 측정 **미실행**
 - 관련: [#1334](https://github.com/Neo1228/ATLAS/issues/1334) · [실행 계획](../plans/issue-1334-billing-recovery-isolation.md) · [ADR-0196](../02-decisions/adr/ADR-0196-failure-propagation-isolation.md) · [EXP-217](EXP-217-failure-propagation-verification.md)
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md), 단일 프로세스 JUnit 계약 시험
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md), 단일 프로세스 JUnit 계약 시험, `S0/P0`, 용량 주장 미해당
 - 수치 범위: 실행 결과 표를 제외한 **추정 입력·판정선** 또는 산술 결과, 운영 설정 변경 0건
 
 ## 문제 정의

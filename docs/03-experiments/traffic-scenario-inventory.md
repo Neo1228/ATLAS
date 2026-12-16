@@ -191,17 +191,18 @@
 | [EXP-190-catalog-search-read-model.md](EXP-190-catalog-search-read-model.md) | 검색 50/100/500건/s + 쓰기 50건/s 60초; burst 3배(쓰기 150건/s, 검색 1,500건/s) 계획 | 검색 k6 constant-arrival-rate(64 라벨 질의, limit 5), 쓰기 20 | 기준 쓰기 2 run, 후보 3종 x 검색 p95 run 2회(교대 A,B,C,A,B,C), 장애 주입 run 각 1회, run당 60초 | 300,120 products(가정 1,000만 건의 축소, 근거는 EXP 본문) | S1/P1 | yes | 단일 호스트, 보강 창 run 시작 load1 12.30~26.60(스택 자체 부하, 사전 등록 8 미만 미달), 후보당 2회, 500건/s 포화, burst, replay, 관련도 일치율 실행 0건 |
 | [EXP-191-notification-consumer-group-inbox.md](EXP-191-notification-consumer-group-inbox.md) | 알림 200건/s + 감사 300건/s 60초, burst 3배 60초 | consumer thread 3~12, 생성기 SQL 1 | run당 1~8분(14개 run) | 계정 60,000, partition 12, RF 3 | S2/P2 | yes | 단일 호스트, 대부분 load1 12 초과 시작, 사전 등록 n 미달 4칸(H1 n=1, H3 n=2, H6 n=1, H7 n=1) |
 | [EXP-192-choreography-3broker-recheck.md](EXP-192-choreography-3broker-recheck.md) | saga 100/s 12s, burst 300/s 60s 계획 | role당 2 instance(예약, 결제, 원장 서비스 JVM) | run당 부하 12s + 수렴 대기 최대 120s(burst 180s); 유효 20/54 run | saga 약 1,200건/run, 서비스별 PostgreSQL | S2/P2 | yes | 유효 20 run 전부 시작 load 게이트 초과(오염 표기)와 증거 9 run, 셀당 n=1~3, burst, X6, base 대조군 실행 0건 |
+| [EXP-219-billing-recovery-isolation.md](EXP-219-billing-recovery-isolation.md) | - | - | 회차별 공통 마감 S+84초(계획) | 조건당 활성 구독 25건, 대조 3건, 승인 대기 8건(계획) | S0/P0 | yes | rate와 VU 미해당, 단위 계약 검증, 호스트 guard 종료 6으로 PostgreSQL 통합시험과 지연 비교 외부 차단, 용량 주장 미해당 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 183 |
-| rate 미기록 | 94 |
-| VU/thread 미기록 | 74 |
+| 실험 파일 | 184 |
+| rate 미기록 | 95 |
+| VU/thread 미기록 | 75 |
 | 가정/공식 절 미기재 | 0 |
 | rate는 있으나 VU 미기재 | 0 |
-| rate와 VU 모두 미기재 | 74 |
+| rate와 VU 모두 미기재 | 75 |
 
 ### rate는 있으나 VU가 없는 문서
 
