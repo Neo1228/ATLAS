@@ -578,3 +578,51 @@ tests:
       - eval_time: 3m
         alertname: AtlasLedgerAuditTargetMissing
         exp_alerts: []
+
+  - name: new FX decisions exclude existing snapshots and low volume
+    interval: 1m
+    input_series:
+      - series: 'atlas_payment_fx_snapshot_total{result="blocked"}'
+        values: '0+1x6 10+4x6 34x8'
+      - series: 'atlas_payment_fx_snapshot_total{result="fixed"}'
+        values: '0+3x6 48+30x14'
+      - series: 'atlas_payment_fx_snapshot_total{result="reused"}'
+        values: '0+500x21'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AtlasFxSnapshotBlocked
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AtlasFxSnapshotBlocked
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              service: Atlas-application
+            exp_annotations:
+              summary: "FX blocked over 5% of new payment snapshots"
+              description: "Check quote age, provider errors and payment row lock waits; retain booked amounts."
+      - eval_time: 20m
+        alertname: AtlasFxSnapshotBlocked
+        exp_alerts: []
+
+  - name: FX shared write error must persist for five minutes
+    interval: 15s
+    input_series:
+      - series: 'atlas_payment_fx_shared_write_total{result="error"}'
+        values: '0+1x28 28x12'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AtlasFxSharedWriteErrors
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AtlasFxSharedWriteErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: Atlas-application
+            exp_annotations:
+              summary: "FX shared writes have failed for five minutes"
+              description: "Check database time and write latency before switching to local-only mode."
+      - eval_time: 9m
+        alertname: AtlasFxSharedWriteErrors
+        exp_alerts: []

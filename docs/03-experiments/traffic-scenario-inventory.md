@@ -201,12 +201,13 @@
 | [EXP-226-subscription-state-race.md](EXP-226-subscription-state-race.md) | - | - | - | 합성 구독 1건, 청구서 2건(Compose 스모크) | S0/none | yes | 격리 계약 검증과 진단 시계열; 용량 주장 미해당 |
 | [EXP-227-approval-reentry.md](EXP-227-approval-reentry.md) | - | - | - | - | S0/P0 | yes | 기능·장애 검증, 부하 실측 0건과 용량 주장 미해당 |
 | [EXP-228-ledger-audit-contention.md](EXP-228-ledger-audit-contention.md) | 예비 40건/초, 매입과 환불 1:1(추정) | 앱 1, 2, 4대, 앱당 실행 스레드 40개(추정) | 예열 30초 + 도착 65초 + 추적 30초(추정) | 분개 2.2만, 22.2만, 100만 건, 판매자 100명(추정) | - | yes | 소형 거래 확정과 부분 게시 검증. 전용 자원 미달로 9셀 부하 미측정 |
+| [EXP-229-fx-freshness-handoff.md](EXP-229-fx-freshness-handoff.md) | N/A: 단위 계약 검증, 운영 요청률 미측정 | 가상 시계 독자 8개와 갱신자 1개 | 세대 교체 1,000회, 두 앱 비교 0회 | 17,200원, 1,332.4원/USD 및 1,340원/USD | S0/P0 | yes | 타 Testcontainer로 전용 실행 차단, 실제 DB 경합과 부하 6쌍 미실행 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 193 |
+| 실험 파일 | 194 |
 | rate 미기록 | 97 |
 | VU/thread 미기록 | 77 |
 | 가정/공식 절 미기재 | 0 |

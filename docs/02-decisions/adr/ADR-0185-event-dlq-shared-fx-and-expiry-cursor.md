@@ -24,3 +24,15 @@
 - Spring `DeadLetterPublishingRecoverer` 대신 consumer가 직접 KafkaProducer로 DLQ를 보낸다. 정산 batch listener에서 레코드 단위 실패를 분리하고 검색 consumer는 수동 KafkaConsumer라서 두 경로가 공유하는 작은 발행기를 둔 것이 더 단순했다.
 - 만료 sweep은 cursor 최적화를 포기해 매 tick 후보 조회 비용이 늘 수 있다. 후보가 운영 규모에서 문제가 되면 DB 공유 cursor나 작업 claim을 측정 근거와 함께 도입한다.
 - FX 공유 실패 backoff는 cold cache(row 없음)에서 기록할 수 없어 기존처럼 다음 요청이 재조회한다.
+
+## 정정: 공유 환율의 저장소와 갱신 순서
+
+- 이전 표기: Oracle(DB) 시각
+- 실제 저장소: [V64](../../../Atlas-application/src/main/resources/db/migration/V64__payment_fx_quote.sql)의 PostgreSQL 단일 행
+- 문제: 잠금 대기 뒤의 쓰기 시각을 새 성공으로 기록하거나 늦은 실패가 다른 노드의 성공을 덮을 위험
+- 후보: DB 시각에서 성공 응답 이후의 단조 경과 시간을 빼고 마이크로초 미만 절삭
+- 최초 삽입: 충돌 시 기존 값 유지, 재조회 1회
+- 기존 행: 읽은 `fetched_at`과 같을 때만 갱신, 성공은 더 늦은 시각만 허용
+- 장애 분리: 공유 저장 실패와 외부 조회 실패를 구분해 정상 조회 결과 보호
+- 전제: 운영 중 행 삭제나 시각 되감기 금지, 구버전 쓰기 종료 후 [운영 절차](../../operations-guide.md#환율-인계와-신규-결제-차단) 적용
+- 근거: [EXP-229](../../03-experiments/EXP-229-fx-freshness-handoff.md)의 단위 반례, 실제 동시 갱신 검증은 보류

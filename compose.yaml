@@ -75,6 +75,7 @@ services:
       PAYPAL_BASE_URL: ${PAYPAL_BASE_URL:-https://api-m.sandbox.paypal.com}
       PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
       BOK_ECOS_API_KEY: ${BOK_ECOS_API_KEY:-}
+      ATLAS_PAYMENT_FX_SHARED_MODE: ${ATLAS_PAYMENT_FX_SHARED_MODE:-verified}
       # LLM은 기본 꺼짐. OpenAI를 primary, local OpenAI 호환 endpoint를 fallback으로 두려면
       # ATLAS_LLM_MULTI_PROVIDER=true와 OPENAI_API_KEY, ATLAS_LLM_OPENAI_MODEL을 .env.local에 둔다.
       ATLAS_SUBSCRIPTION_STRICT_TRANSITIONS: ${ATLAS_SUBSCRIPTION_STRICT_TRANSITIONS:-false}

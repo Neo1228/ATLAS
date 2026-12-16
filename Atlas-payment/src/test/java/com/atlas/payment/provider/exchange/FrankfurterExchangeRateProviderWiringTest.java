@@ -2,6 +2,10 @@ package com.atlas.payment.provider.exchange;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import com.atlas.payment.repository.ExchangeRateQuoteRepository;
 import java.time.Clock;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
@@ -41,6 +45,24 @@ class FrankfurterExchangeRateProviderWiringTest {
             assertThat(context).doesNotHaveBean(FrankfurterExchangeRateProvider.class);
             assertThat(context.getBean(ExchangeRateProvider.class)).isInstanceOf(CachingExchangeRateProvider.class);
         });
+    }
+
+    @Test
+    void unknownSharedModeFailsAtStartup() {
+        contextRunner.withPropertyValues("atlas.payment.fx.shared-mode=off")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void localOnlyModeDoesNotReadOrWriteTheSharedRow() {
+        ExchangeRateQuoteRepository quotes = mock(ExchangeRateQuoteRepository.class);
+        contextRunner.withBean(ExchangeRateQuoteRepository.class, () -> quotes)
+                .withPropertyValues("atlas.payment.fx.shared-mode=local-only")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    context.getBean(CachingExchangeRateProvider.class).clear();
+                    verifyNoInteractions(quotes);
+                });
     }
 
     @Configuration(proxyBeanMethods = false)
