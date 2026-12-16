@@ -67,8 +67,11 @@ services:
       - |
         set -e
         for topic in atlas.notification.events atlas.audit.events atlas.notification.events.dlq atlas.audit.events.dlq; do
+          retention=259200000
+          case "$$topic" in *.dlq) retention=1209600000 ;; esac
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists \
-            --topic "$$topic" --partitions 12 --replication-factor 3
+            --topic "$$topic" --partitions 12 --replication-factor 3 \
+            --config min.insync.replicas=2 --config retention.ms="$$retention"
         done
     depends_on:
       kafka-1: {condition: service_healthy}

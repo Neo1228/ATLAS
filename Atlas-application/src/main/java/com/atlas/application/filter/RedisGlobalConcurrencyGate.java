@@ -90,12 +90,13 @@ public class RedisGlobalConcurrencyGate implements GlobalConcurrencyGate {
 
     @Override
     public void release(RequestPriority priority, String token) {
-        if (token == null || !isGlobalPriority(priority)) return;
+        if (token == null || !isGlobalPriority(priority) || breakerOpen) return;
         try {
             commands().eval(RELEASE_SCRIPT, ScriptOutputType.INTEGER, new String[] {key(priority)}, token);
         } catch (RedisException exception) {
-            // lease는 TTL score로 회수된다. 해제 실패를 요청 실패로 바꾸지 않는다.
-            LOGGER.debug("Global load shedding lease release failed: {}", exception.getClass().getSimpleName());
+            // lease는 TTL score로 회수된다. 연결을 버리고 breaker를 열어 다음 요청이 오래 기다리지 않게 한다.
+            resetConnection();
+            openBreaker(exception);
         }
     }
 
@@ -109,6 +110,7 @@ public class RedisGlobalConcurrencyGate implements GlobalConcurrencyGate {
     }
 
     private void openBreaker(RedisException exception) {
+        resetConnection();
         breakerOpen = true;
         breakerOpenUntilNanos = System.nanoTime() + properties.breakerCooldown().toNanos();
         LOGGER.warn("Global load shedding Redis unavailable; state={} type={}",
@@ -119,6 +121,18 @@ public class RedisGlobalConcurrencyGate implements GlobalConcurrencyGate {
     private void closeBreaker() {
         breakerOpen = false;
         breakerOpenUntilNanos = 0;
+    }
+
+    private synchronized void resetConnection() {
+        StatefulRedisConnection<String, String> current = connection;
+        connection = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (RuntimeException ignored) {
+                // 원래 Redis 오류를 덮지 않는다. 다음 요청이 새 연결을 만든다.
+            }
+        }
     }
 
     /** application 시작 시 cold connection 비용을 미리 지불한다. 실패는 startup 실패가 아니다. */

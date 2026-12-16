@@ -74,11 +74,16 @@ public class ReservationWebhookScheduler {
         int retries = 0;
         for (ReservationWebhookResponse.Delivery delivery : deliveries) {
             try {
-                client.post().uri(delivery.callbackUrl())
+                var response = client.post().uri(delivery.callbackUrl())
                         .header("Content-Type", "application/json")
                         .body(new Payload(delivery.workflowId(), delivery.workflowState(), delivery.lastErrorCode(),
                                 now.toString()))
                         .retrieve().toBodilessEntity();
+                // SimpleClientHttpRequestFactory는 POST에서 redirect를 따르지 않는다. 3xx도 전달 실패로 본다.
+                if (!response.getStatusCode().is2xxSuccessful()) {
+                    throw new IllegalStateException("Reservation webhook returned HTTP "
+                            + response.getStatusCode().value());
+                }
                 if (!outbox.delivered(delivery.outboxId(), leaseToken)) {
                     LOGGER.warn("Reservation webhook lease lost outboxId={} stage=delivered", delivery.outboxId());
                 }

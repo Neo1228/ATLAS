@@ -63,7 +63,7 @@ docker run --rm --entrypoint promtool -v "$PWD/observability:/etc/prometheus:ro"
 
 - 부하·장애 주입 재측정이 아니라 설정·복구 계약 테스트다.
 - 실제 Docker stop 중 in-flight 손실 0과 Redis 장애 복구 시간 분포는 별도 운영/부하 실측 대상이다.
-- PgBouncer exporter는 삭제하지 않고 base scrape config에서 제외했다. pooler overlay를 운영할 때 별도 exporter·scrape 설정이 필요하다.
+- PgBouncer exporter는 base scrape config에서 제외했다. 풀러 overlay는 이 저장소에 0건이며 운영에서 도입할 때 별도 exporter·scrape 설정이 필요하다.
 
 ### Compose 메일 환경 변수 경계 검증
 

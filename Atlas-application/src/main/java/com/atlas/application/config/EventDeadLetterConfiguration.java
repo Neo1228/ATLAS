@@ -27,7 +27,7 @@ public class EventDeadLetterConfiguration {
     @ConfigurationProperties(prefix = "atlas.event-dlq")
     public record EventDeadLetterProperties(
             @DefaultValue("localhost:9092") String bootstrapServers,
-            @DefaultValue("atlas.settlement.ledger-entries,atlas.catalog.product-changes") List<String> allowedTopics,
+            @DefaultValue("atlas.settlement.ledger-entries,atlas.catalog.product-changes,atlas.notification.events,atlas.audit.events") List<String> allowedTopics,
             @DefaultValue("P14D") Duration retention,
             @DefaultValue("20") int defaultBatchSize,
             @DefaultValue("100") int maxBatchSize) {

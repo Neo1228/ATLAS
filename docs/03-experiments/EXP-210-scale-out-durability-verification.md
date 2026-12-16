@@ -55,3 +55,8 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-application:test \
 | 검색 cache·read model | version/TTL 기반 eventual | 유지 | 주문 가능 판정과 분리 |
 
 정정 후 `ProductSearchReadPoolConfigurationTest`와 컴파일 검증을 다시 실행하고 PR CI에서 확인한다.
+
+## 후속 정정
+
+- 공개 상품 read pool 기본 routed transaction은 [ADR-0190](../02-decisions/adr/ADR-0190-domain-ordering-freshness-and-terminology.md)에서 `searchProducts` 1개로 제한, 목록·상세를 기본에 넣은 위 "변경 검증" 서술은 이전 상태 기록
+- graceful shutdown, health probe, readiness include와 기본 datasource URL 프로토콜 옵션은 `PlatformConfigurationTest`가 YAML로 확인, read pool 기본값 자체는 `application.yml` 문자열과 `ProductSearchReadPoolConfigurationTest`가 별도 검증

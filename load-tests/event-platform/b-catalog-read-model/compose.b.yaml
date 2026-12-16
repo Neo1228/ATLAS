@@ -106,8 +106,8 @@ services:
     <<: *label
     image: apache/kafka:3.9.1
     restart: "no"
-    command: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka-1:9092", "--create", "--if-not-exists",
-              "--topic", "atlas.catalog.product-changes", "--partitions", "12", "--replication-factor", "3"]
+    command: ["/bin/sh", "-c",
+              "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists --topic atlas.catalog.product-changes --partitions 12 --replication-factor 3 --config min.insync.replicas=2 --config retention.ms=259200000 && /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists --topic atlas.catalog.product-changes.dlq --partitions 12 --replication-factor 3 --config min.insync.replicas=2 --config retention.ms=1209600000"]
     depends_on:
       kafka-1: {condition: service_healthy}
       kafka-2: {condition: service_healthy}

@@ -27,6 +27,10 @@ public class CatalogChangeEventConfiguration {
     public Producer<String, String> catalogChangeProducer(
             @Value("${atlas.catalog.change-event-relay.bootstrap-servers:localhost:9092}") String bootstrapServers,
             @Value("${atlas.catalog.change-event-relay.send-timeout:PT10S}") Duration sendTimeout) {
+        return new KafkaProducer<>(producerConfig(bootstrapServers, sendTimeout));
+    }
+
+    static Map<String, Object> producerConfig(String bootstrapServers, Duration sendTimeout) {
         if (bootstrapServers.isBlank()) throw new IllegalArgumentException("Invalid catalog change bootstrap servers");
         if (sendTimeout.compareTo(Duration.ofSeconds(1)) < 0 || sendTimeout.compareTo(Duration.ofMinutes(5)) > 0) {
             throw new IllegalArgumentException("Invalid catalog change send timeout");
@@ -38,11 +42,12 @@ public class CatalogChangeEventConfiguration {
         config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         config.put(ProducerConfig.ACKS_CONFIG, "all");
         config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        config.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
         config.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, timeoutMillis);
         config.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, timeoutMillis / 2);
         config.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, timeoutMillis);
         config.put(ProducerConfig.LINGER_MS_CONFIG, 5);
-        return new KafkaProducer<>(config);
+        return config;
     }
 
     /** Kafka 전송 대기가 다른 scheduler 작업을 막지 않도록 전용 thread 하나를 둔다. */

@@ -115,10 +115,11 @@ public class PayPalPayoutsRestClient implements PayPalPayoutsProvider {
                                 PayPalPayoutException.Classification.DUPLICATE_BATCH, senderBatchId,
                                 extractOriginalBatchId(payload));
                     }
-                    PayPalPayoutException.Classification classification = status == 429
+                    PayPalPayoutException.Classification classification = status == 408 || status == 429
                             ? PayPalPayoutException.Classification.RETRYABLE
-                            : status >= 500 ? PayPalPayoutException.Classification.UNKNOWN
-                                    : method == HttpMethod.POST && status >= 400 && status < 500
+                            : status >= 500 || status == 401 || status == 403 || status == 404 || status == 409
+                                    ? PayPalPayoutException.Classification.UNKNOWN
+                                    : method == HttpMethod.POST && (status == 400 || status == 422)
                                             ? PayPalPayoutException.Classification.DEFINITIVE_NO_SEND
                                             : PayPalPayoutException.Classification.UNKNOWN;
                     throw payoutException("PayPal Payouts HTTP " + status + errorSummary(payload), null, classification, senderBatchId, null);

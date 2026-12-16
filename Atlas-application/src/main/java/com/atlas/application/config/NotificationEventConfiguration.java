@@ -1,16 +1,20 @@
 package com.atlas.application.config;
 
 import com.atlas.application.exception.EventInFlightException;
+import java.nio.charset.StandardCharsets;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import org.apache.kafka.clients.CommonClientConfigs;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.CooperativeStickyAssignor;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.Headers;
+import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.beans.factory.annotation.Value;
@@ -65,6 +69,7 @@ public class NotificationEventConfiguration {
         config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         config.put(ProducerConfig.ACKS_CONFIG, "all");
         config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        config.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
         int timeoutMillis = Math.toIntExact(sendTimeout.toMillis());
         config.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, timeoutMillis);
         config.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, timeoutMillis / 2);
@@ -109,12 +114,14 @@ public class NotificationEventConfiguration {
             @Value("${atlas.notification.consumer.max-attempts:3}") int maxAttempts,
             @Value("${atlas.notification.consumer.initial-backoff:PT1S}") Duration initialBackoff,
             @Value("${atlas.notification.consumer.max-backoff:PT10S}") Duration maxBackoff,
-            @Value("${atlas.notification.consumer.inbox-lease:PT30S}") Duration inboxLease,
+            @Value("${atlas.notification.consumer.inbox-lease:PT2M}") Duration inboxLease,
+            @Value("${atlas.notification.consumer.max-poll-interval:PT5M}") Duration maxPollInterval,
             MeterRegistry meters) {
         if (concurrency < 1 || concurrency > 12 || maxAttempts < 1 || maxPollRecords < 1
                 || heartbeatInterval.compareTo(sessionTimeout.dividedBy(3)) > 0
                 || maxBackoff.compareTo(initialBackoff) < 0
-                || inboxLease == null || inboxLease.isZero() || inboxLease.isNegative()) {
+                || inboxLease == null || inboxLease.compareTo(Duration.ofMinutes(1)) < 0
+                || maxPollInterval == null || maxPollInterval.compareTo(Duration.ofSeconds(1)) < 0) {
             throw new IllegalArgumentException("Invalid notification consumer settings");
         }
         Map<String, Object> config = new HashMap<>();
@@ -125,12 +132,14 @@ public class NotificationEventConfiguration {
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         config.put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, Math.toIntExact(sessionTimeout.toMillis()));
         config.put(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, Math.toIntExact(heartbeatInterval.toMillis()));
+        config.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, Math.toIntExact(maxPollInterval.toMillis()));
         config.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, maxPollRecords);
         config.put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, CooperativeStickyAssignor.class.getName());
 
         // 재시도해도 같은 결과인 실패는 바로 DLQ로 보낸다. DLQ partition은 producer가 key로 정한다.
         DeadLetterPublishingRecoverer deadLetter = new DeadLetterPublishingRecoverer(notificationEventKafkaTemplate,
-                (record, failure) -> new TopicPartition(record.topic() + ".dlq", -1));
+                NotificationEventConfiguration::deadLetterDestination);
+        deadLetter.setHeadersFunction(NotificationEventConfiguration::dlqHeaders);
         DefaultErrorHandler errorHandler = new DefaultErrorHandler(deadLetterRecoverer(deadLetter, meters),
                 new FixedBackOff(0, 0));
         errorHandler.setBackOffFunction((record, failure) ->
@@ -144,6 +153,25 @@ public class NotificationEventConfiguration {
         factory.setCommonErrorHandler(errorHandler);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
         return factory;
+    }
+
+    static TopicPartition deadLetterDestination(ConsumerRecord<?, ?> record, Exception failure) {
+        // operator replay가 원본 partition을 복원할 수 있게 partition을 보존한다.
+        return new TopicPartition(record.topic() + ".dlq", record.partition());
+    }
+
+    static Headers dlqHeaders(ConsumerRecord<?, ?> record, Exception failure) {
+        Headers headers = new RecordHeaders();
+        putHeader(headers, "dlq-original-topic", record.topic());
+        putHeader(headers, "dlq-original-partition", Integer.toString(record.partition()));
+        putHeader(headers, "dlq-original-offset", Long.toString(record.offset()));
+        putHeader(headers, "dlq-error-type", failure.getClass().getSimpleName());
+        putHeader(headers, "dlq-error-message", failure.getMessage() == null ? "" : failure.getMessage());
+        return headers;
+    }
+
+    private static void putHeader(Headers headers, String name, String value) {
+        headers.add(name, value.getBytes(StandardCharsets.UTF_8));
     }
 
     static BackOff backOffFor(Exception failure, int maxAttempts, Duration initialBackoff, Duration maxBackoff) {

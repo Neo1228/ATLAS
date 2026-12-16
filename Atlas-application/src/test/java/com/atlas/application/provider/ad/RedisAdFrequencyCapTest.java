@@ -1,8 +1,20 @@
 package com.atlas.application.provider.ad;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.atlas.application.config.AdFrequencyCapConfiguration.AdFrequencyCapProperties;
+import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisException;
+import io.lettuce.core.ScriptOutputType;
+import io.lettuce.core.api.StatefulRedisConnection;
+import io.lettuce.core.api.sync.RedisCommands;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -63,6 +75,28 @@ class RedisAdFrequencyCapTest {
 
         assertThat(failOpen.tryReserve("key", "bid", Duration.ofSeconds(1), 1)).isTrue();
         assertThat(failClosed.tryReserve("key", "bid", Duration.ofSeconds(1), 1)).isFalse();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void failureClosesConnectionAndBreakerSkipsRelease() {
+        RedisClient client = mock(RedisClient.class);
+        StatefulRedisConnection<String, String> connection = mock(StatefulRedisConnection.class);
+        RedisCommands<String, String> commands = mock(RedisCommands.class);
+        when(client.connect()).thenReturn(connection);
+        when(connection.sync()).thenReturn(commands);
+        when(commands.eval(anyString(), eq(ScriptOutputType.INTEGER), any(String[].class), any(String[].class)))
+                .thenThrow(new RedisException("down"));
+        RedisAdFrequencyCap cap = new RedisAdFrequencyCap(
+                new AdFrequencyCapProperties(true, "redis://127.0.0.1:1", Duration.ofMillis(50), true,
+                        Duration.ofSeconds(10)), new SimpleMeterRegistry(), client);
+
+        assertThat(cap.tryReserve("key", "bid", Duration.ofSeconds(1), 1)).isTrue();
+        verify(connection).close();
+
+        cap.release("key", "bid");
+        verify(commands, times(1)).eval(anyString(), eq(ScriptOutputType.INTEGER),
+                any(String[].class), any(String[].class));
     }
 
     private RedisAdFrequencyCap cap(AdFrequencyCapProperties properties) {

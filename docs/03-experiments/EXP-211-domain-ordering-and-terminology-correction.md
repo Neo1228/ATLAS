@@ -47,7 +47,7 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-catalog:test \
 
 | 검증 | 명령 | 결과 |
 |---|---|---|
-| 문서 용어 검색 | `rg`로 `README.md`와 `docs` 검색 | 9줄. 모두 문제 정의·결정·검증 기록이고 문서 산문 사용 0줄 |
+| 문서 용어 검색 | `rg`로 `README.md`와 `docs` 검색 | 8줄. 모두 문제 정의·결정·검증 기록이고 문서 산문 사용 0줄 |
 | 카테고리 outbox 회귀 | `./gradlew :Atlas-catalog:test --tests '...ProductCategoryProductServiceTest'` | 13 tests 통과 |
 | 알림 토큰 순서 단위 | `./gradlew :Atlas-account:test --tests '...ActionTokenIssuerTest'` | 2 tests 통과 |
 | 컴파일 + 테스트 컴파일 | `./gradlew :Atlas-account:compileJava :Atlas-application:compileJava :Atlas-catalog:compileJava :Atlas-application:compileTestJava` | 통과 |
@@ -78,6 +78,6 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-catalog:test \
 ## 한계
 
 - 이번 검증은 코드·설정·문서 계약 검증이며 새 부하·장애 실험이 아니다. 성능 개선 배수는 주장하지 않는다.
-- 로컬 Docker 데몬이 내려가 있어 Testcontainers/Kafka 통합 테스트 2건은 로컬에서 실행하지 못했다. 컴파일까지 확인하고 PR CI에서 실행 결과를 확인한다.
+- 알림 통합 테스트는 Colima 통과, 상품 변경 Kafka consumer 통합 테스트는 로컬 미실행이며 PR CI 통과
 - 코드 식별자·API 필드·파일명의 `hotSku`/`hot-sku`는 호환성을 위해 유지했다.
 - read replica lag, Kafka rebalance, queue age 운영 분포는 실제 운영 환경 측정이 남아 있다.

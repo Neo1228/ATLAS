@@ -41,6 +41,7 @@ public class ReservationEventConfiguration {
         config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         config.put(ProducerConfig.ACKS_CONFIG, "all");
         config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        config.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
         // send-timeout이 한 묶음의 전달 한도다. 한도 안에 못 보내면 future가 실패하고 relay는 cursor를 옮기지 않는다.
         int timeoutMillis = Math.toIntExact(sendTimeout.toMillis());
         config.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, timeoutMillis);
@@ -49,7 +50,9 @@ public class ReservationEventConfiguration {
         // 덩어리 하나가 파티션마다 batch 하나에 담기도록 batch는 덩어리의 두 배, linger는 덩어리를 다 쌓을 만큼 길게 둔다.
         // 덩어리는 publisher가 flush로 바로 내보내므로 linger만큼 기다리지 않는다.
         config.put(ProducerConfig.BATCH_SIZE_CONFIG, EventBrokerPublishers.CHUNK_BYTES * 2);
-        config.put(ProducerConfig.LINGER_MS_CONFIG, 1000);
+        // delivery.timeout.ms >= linger.ms + request.timeout.ms 제약을 지키기 위해 짧은 send-timeout에서는
+        // linger도 함께 줄인다. 기본 10초에서는 1000ms로 덩어리 하나를 batch에 담는다.
+        config.put(ProducerConfig.LINGER_MS_CONFIG, Math.min(1_000, timeoutMillis / 4));
         return new DefaultKafkaProducerFactory<>(config);
     }
 

@@ -38,12 +38,13 @@ public class SettlementEntryEventConfiguration {
         config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         config.put(ProducerConfig.ACKS_CONFIG, "all");
         config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        config.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
         int timeoutMillis = Math.toIntExact(sendTimeout.toMillis());
         config.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, timeoutMillis);
         config.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, timeoutMillis / 2);
         config.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, timeoutMillis);
         config.put(ProducerConfig.BATCH_SIZE_CONFIG, EventBrokerPublishers.CHUNK_BYTES * 2);
-        config.put(ProducerConfig.LINGER_MS_CONFIG, 1000);
+        config.put(ProducerConfig.LINGER_MS_CONFIG, Math.min(1_000, timeoutMillis / 4));
         return new DefaultKafkaProducerFactory<>(config);
     }
 

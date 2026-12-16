@@ -2,9 +2,11 @@ package com.atlas.application.provider.ad;
 
 import com.atlas.ad.service.AdFrequencyCap;
 import com.atlas.application.config.AdFrequencyCapConfiguration.AdFrequencyCapProperties;
+import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisException;
 import io.lettuce.core.RedisURI;
+import io.lettuce.core.SocketOptions;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.sync.RedisCommands;
@@ -46,13 +48,25 @@ public class RedisAdFrequencyCap implements AdFrequencyCap {
     private volatile long breakerOpenUntilNanos;
 
     public RedisAdFrequencyCap(AdFrequencyCapProperties properties, MeterRegistry meters) {
+        this(properties, meters, createClient(properties));
+    }
+
+    RedisAdFrequencyCap(AdFrequencyCapProperties properties, MeterRegistry meters, RedisClient client) {
         this.properties = Objects.requireNonNull(properties);
         this.meters = Objects.requireNonNull(meters);
-        RedisURI uri = RedisURI.create(properties.redisUri());
-        uri.setTimeout(properties.commandTimeout());
-        this.client = RedisClient.create(uri);
+        this.client = Objects.requireNonNull(client);
         this.failOpen = meters.counter("atlas.ad.frequency_cap.failure", "result", "fail_open");
         this.failClosed = meters.counter("atlas.ad.frequency_cap.failure", "result", "fail_closed");
+    }
+
+    private static RedisClient createClient(AdFrequencyCapProperties properties) {
+        RedisURI uri = RedisURI.create(properties.redisUri());
+        uri.setTimeout(properties.commandTimeout());
+        RedisClient client = RedisClient.create(uri);
+        client.setOptions(ClientOptions.builder()
+                .socketOptions(SocketOptions.builder().connectTimeout(properties.commandTimeout()).build())
+                .build());
+        return client;
     }
 
     @Override
@@ -75,11 +89,12 @@ public class RedisAdFrequencyCap implements AdFrequencyCap {
 
     @Override
     public void release(String key, String bidId) {
-        if (key == null || key.isBlank() || bidId == null || bidId.isBlank()) return;
+        if (key == null || key.isBlank() || bidId == null || bidId.isBlank() || breakerOpen) return;
         try {
             commands().eval(RELEASE_SCRIPT, ScriptOutputType.INTEGER, new String[] {key}, bidId);
         } catch (RedisException exception) {
-            LOGGER.debug("Ad frequency cap release failed: {}", exception.getClass().getSimpleName());
+            resetConnection();
+            openBreaker(exception);
         }
     }
 
@@ -93,10 +108,20 @@ public class RedisAdFrequencyCap implements AdFrequencyCap {
     }
 
     public void close() {
+        resetConnection();
+        client.shutdown();
+    }
+
+    private synchronized void resetConnection() {
         StatefulRedisConnection<String, String> current = connection;
         connection = null;
-        if (current != null) current.close();
-        client.shutdown();
+        if (current != null) {
+            try {
+                current.close();
+            } catch (RuntimeException ignored) {
+                // 원래 Redis 오류를 덮지 않는다. 다음 요청이 새 연결을 만든다.
+            }
+        }
     }
 
     private boolean failure() {
@@ -109,6 +134,7 @@ public class RedisAdFrequencyCap implements AdFrequencyCap {
     }
 
     private void openBreaker(RedisException exception) {
+        resetConnection();
         breakerOpen = true;
         breakerOpenUntilNanos = System.nanoTime() + properties.breakerCooldown().toNanos();
         LOGGER.warn("Ad frequency cap Redis unavailable; type={}", exception.getClass().getSimpleName());

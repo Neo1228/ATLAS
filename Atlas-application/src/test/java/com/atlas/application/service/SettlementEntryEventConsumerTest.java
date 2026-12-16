@@ -46,6 +46,18 @@ class SettlementEntryEventConsumerTest {
     }
 
     @Test
+    void missingOrInvalidSchemaVersionOrKindIsDeadLetterableRequestError() {
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"schemaVersion\":1,", "")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"schemaVersion\":1", "\"schemaVersion\":\"1\"")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"kind\":\"ENTRY\",", "")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"kind\":\"ENTRY\"", "\"kind\":123")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void stopsOnAnUnknownSchemaVersionOrKindInsteadOfSkipping() {
         assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"schemaVersion\":1", "\"schemaVersion\":2")))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("schemaVersion 2");

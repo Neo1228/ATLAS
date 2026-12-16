@@ -20,7 +20,7 @@
 
 | 대상 | 개선 전 | 개선 후 | 증거 |
 |---|---|---|---|
-| 문서 용어 | 34개 문서 68줄에 `hot SKU`/`핫 SKU` 표기 | 문서 산문 사용 0줄. 문제 정의·결정·검증 기록 9줄에 이전 표기를 설명으로만 남김 | EXP-211 검색 건수 |
+| 문서 용어 | 34개 문서 68줄에 `hot SKU`/`핫 SKU` 표기 | 문서 산문 사용 0줄. 문제 정의·결정·검증 기록 8줄에 이전 표기를 설명으로만 남김 | EXP-211 검색 건수 |
 | 상품 카테고리 변경 | `outbox 행 0`, 검색 read model의 category stale | 같은 transaction에서 outbox 1행 기록 | 실패 테스트 1 → 통과 |
 | 상품 변경 consumer schema | 모르는 schemaVersion에서 예외→batch 되감기→partition 정지 | DLQ 보존 뒤 뒤의 정상 이벤트 계속 반영 | 통합 테스트 추가 |
 | 공개 상품 read replica routing | 기본 routed transaction 3개(`searchProducts`, `listProductsPage`, `findProduct`) | 검색 1개만 기본 routing. 목록·상세는 primary | 설정 diff, ADR-0189 정정 |
@@ -63,6 +63,6 @@
 
 - 카테고리 outbox 회귀 테스트는 변경 전 실패(`WantedButNotInvoked`)에서 변경 후 통과를 확인했다.
 - 알림 토큰 순서 단위 테스트 2건과 기존 `ProductCategoryProductServiceTest`, `ActionTokenIssuerTest`가 통과했다.
-- 상품 consumer 통합 테스트와 알림 통합 테스트는 로컬 Docker 데몬이 내려가 있어 로컬 실행하지 못했다. 컴파일과 CI 실행으로 확인한다.
+- 로컬 실행: 알림 통합 테스트 `AccountNotificationOutboxIntegrationTest`는 Colima 통과, 상품 consumer 통합 테스트는 로컬 미실행이며 PR CI 통과
 - read replica lag 실측, Kafka rebalance 부하 실험, queue age 운영 분포는 이번 변경의 측정 대상이 아니다.
 - 문서 검색 건수는 산문 기준이며 코드 식별자·파일명·API 필드에는 기존 `hotSku` 표기가 남는다.

@@ -35,10 +35,15 @@ public class InternalReservationBulkheadFilter extends OncePerRequestFilter {
         this.waitMillis = Math.max(0, wait.toMillis());
     }
 
+    private static String applicationPath(HttpServletRequest request) {
+        String pathInfo = request.getPathInfo();
+        return pathInfo == null ? request.getServletPath() : request.getServletPath() + pathInfo;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (permits == null || !request.getRequestURI().startsWith(PATH_PREFIX)) {
+        if (permits == null || !applicationPath(request).startsWith(PATH_PREFIX)) {
             chain.doFilter(request, response);
             return;
         }

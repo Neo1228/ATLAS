@@ -170,6 +170,39 @@ class PayoutRecipientCipherTest {
         }
 
         @Test
+        void encodedInternalPathStillUsesNormalizedServletPath() throws Exception {
+            InternalReservationBulkheadFilter filter =
+                    new InternalReservationBulkheadFilter(1, Duration.ZERO);
+            CountDownLatch entered = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                Future<Integer> first = executor.submit(() -> {
+                    filter.doFilter(request(), new MockHttpServletResponse(), (ignoredRequest, ignoredResponse) -> {
+                        entered.countDown();
+                        try {
+                            release.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                            throw new IOException(exception);
+                        }
+                    });
+                    return 200;
+                });
+                assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+                MockHttpServletRequest encoded = new MockHttpServletRequest("POST",
+                        "/api/internal/order-inventory/reservations");
+                encoded.setServletPath("/api/internal/order-inventory/reservations");
+                MockHttpServletResponse response = new MockHttpServletResponse();
+                filter.doFilter(encoded, response, (ignoredRequest, ignoredResponse) -> { });
+
+                assertThat(response.getStatus()).isEqualTo(429);
+                release.countDown();
+                assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(200);
+            }
+        }
+
+        @Test
         void ignoresNonReservationPathsWhenPermitIsHeld() throws Exception {
             InternalReservationBulkheadFilter filter =
                     new InternalReservationBulkheadFilter(1, Duration.ZERO);
@@ -201,7 +234,10 @@ class PayoutRecipientCipherTest {
         }
 
         private static MockHttpServletRequest request() {
-            return new MockHttpServletRequest("POST", "/api/internal/order-inventory/reservations");
+            MockHttpServletRequest request = new MockHttpServletRequest("POST",
+                    "/api/internal/order-inventory/reservations");
+            request.setServletPath("/api/internal/order-inventory/reservations");
+            return request;
         }
 
     }

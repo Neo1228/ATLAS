@@ -1,7 +1,9 @@
 package com.atlas.application.config;
 
+import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
+import io.lettuce.core.SocketOptions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,12 +29,20 @@ public class StockAdmissionGateConfiguration {
 
     @Bean(destroyMethod = "shutdown")
     public RedisClient admissionGateRedisClient(RedisURI admissionGateRedisUri) {
-        return RedisClient.create(admissionGateRedisUri);
+        return createClient(admissionGateRedisUri);
     }
 
     /** 테스트 helper. Spring bean은 RedisURI를 받는 메서드를 쓴다. */
     public RedisClient admissionGateRedisClient(String redisUri, Duration commandTimeout) {
-        return RedisClient.create(admissionGateRedisUri(redisUri, commandTimeout));
+        return createClient(admissionGateRedisUri(redisUri, commandTimeout));
+    }
+
+    private static RedisClient createClient(RedisURI uri) {
+        RedisClient client = RedisClient.create(uri);
+        client.setOptions(ClientOptions.builder()
+                .socketOptions(SocketOptions.builder().connectTimeout(uri.getTimeout()).build())
+                .build());
+        return client;
     }
 
     /** 테스트와 단일 노드 구성에서 쓰는 helper. sentinel.enabled=false면 redis-uri만 사용한다. */

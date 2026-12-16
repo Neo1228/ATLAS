@@ -949,7 +949,7 @@
     {
       "id": 12,
       "title": "Admission fairness gauges",
-      "description": "What are the recent buyer-turn fairness gauges for hot SKU admission? atlas_admission_fairness_jain, repeat_share, waiter_expired_ratio. Seller/SKU/buyer tags are intentionally absent.",
+      "description": "What are the recent buyer-turn fairness gauges for 인기 상품 admission? atlas_admission_fairness_jain, repeat_share, waiter_expired_ratio. Seller/SKU/buyer tags are intentionally absent.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",

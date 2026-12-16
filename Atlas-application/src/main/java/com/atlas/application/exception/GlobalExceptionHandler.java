@@ -114,8 +114,7 @@ public class GlobalExceptionHandler {
                 case DISABLED -> response(HttpStatus.SERVICE_UNAVAILABLE, "ASSISTANT_DISABLED", assistant.getMessage());
                 case BUDGET_EXHAUSTED ->
                         response(HttpStatus.CONFLICT, "ASSISTANT_BUDGET_EXHAUSTED", assistant.getMessage());
-                case UNAVAILABLE ->
-                        response(HttpStatus.SERVICE_UNAVAILABLE, "ASSISTANT_UNAVAILABLE", assistant.getMessage());
+                case UNAVAILABLE -> retryableUnavailable("ASSISTANT_UNAVAILABLE", assistant.getMessage());
             };
         }
         if (exception instanceof AdException ad) {
@@ -201,7 +200,7 @@ public class GlobalExceptionHandler {
                 case PAYMENT_PROVIDER_DISABLED ->
                         response(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_PROVIDER_DISABLED", payment.getMessage());
                 case PAYMENT_PROVIDER_UNAVAILABLE ->
-                        response(HttpStatus.SERVICE_UNAVAILABLE, "PAYMENT_PROVIDER_UNAVAILABLE", payment.getMessage());
+                        retryableUnavailable("PAYMENT_PROVIDER_UNAVAILABLE", payment.getMessage());
                 case NOT_FOUND -> response(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", payment.getMessage());
                 case CONFLICT -> response(HttpStatus.CONFLICT, "CONFLICT", payment.getMessage());
             };
@@ -232,6 +231,14 @@ public class GlobalExceptionHandler {
      * 안 되는 것이므로 429로 알리고 {@code Retry-After}로 재시도 간격을 준다(ADR-0124). ticket이 필요한데 없는
      * 요청도 같은 계약이다. 폴링 클라이언트는 이 값보다 자주 조회하지 않는다.
      */
+    private static ResponseEntity<ProblemDetail> retryableUnavailable(String code, String message) {
+        int retryAfter = ThreadLocalRandom.current().nextInt(RETRY_AFTER_MIN_SECONDS, RETRY_AFTER_MAX_SECONDS + 1);
+        ResponseEntity<ProblemDetail> base = response(HttpStatus.SERVICE_UNAVAILABLE, code, message);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter))
+                .body(base.getBody());
+    }
+
     private static ResponseEntity<ProblemDetail> queueResponse(AdmissionException exception) {
         String code = switch (exception.code()) {
             case QUEUE_FULL -> "QUEUE_FULL";

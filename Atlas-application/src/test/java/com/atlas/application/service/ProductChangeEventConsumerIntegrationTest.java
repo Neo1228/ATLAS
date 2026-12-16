@@ -46,7 +46,7 @@ class ProductChangeEventConsumerIntegrationTest {
         ProductSearchServiceImpl search = new ProductSearchServiceImpl(
                 new PostgresProductSearchRepository(dataSource), null);
         ProductChangeEventConsumer consumer = new ProductChangeEventConsumer(search, new SimpleMeterRegistry(), Clock.systemUTC(),
-                KAFKA.getBootstrapServers(), TOPIC, "catalog-search-it", 500);
+                KAFKA.getBootstrapServers(), TOPIC, "catalog-search-it", 500, 300_000L);
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();
         UUID c = UUID.randomUUID();

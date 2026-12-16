@@ -37,7 +37,7 @@ public class LocationReservationController {
             @RequestHeader(value = "X-Reservation-Callback-Url", required = false) String callbackUrl,
             @Valid @RequestBody LocationReservationRequest request) {
         ReservationWorkflowResponse.LocationReservation response;
-        if (callbackUrl == null) {
+        if (callbackUrl == null || callbackUrl.isBlank()) {
             response = coordinator.submit(idempotencyKey, request);
         } else {
             response = coordinator.stage(idempotencyKey, request, callbackUrl);
