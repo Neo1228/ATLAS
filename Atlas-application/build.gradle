@@ -53,9 +53,35 @@ tasks.named('test') {
     })
     // CI가 테스트 클래스를 여러 runner에 나누어 실행할 때만 지정한다(예: 1/4). 비어 있으면 전부 실행한다.
     systemProperty 'atlas.test.shard', System.getenv('ATLAS_TEST_SHARD') ?: ''
-    // 로컬 coordinator 시나리오만 이 flag를 export한다. 일반 test suite는 실제 HTTP 연결 설정을 상속하지 않는다.
-    systemProperty 'atlas.order-inventory-reservation.enabled', 'false'
 }
 
 // 모든 모듈이 공유하는 패키지 구조 규칙(config/archunit)을 이 모듈의 테스트로도 실행한다.
 sourceSets.test.java.srcDir rootProject.file('config/archunit')
+
+// EXP-228: 일반 회귀의 설정·빈과 시험용 application.yml을 자식 JVM에서 제외한다.
+def ledgerNodeDir = layout.buildDirectory.dir('ledger-audit-node')
+def ledgerNode = tasks.register('stageLedgerAuditNode', Sync) {
+    dependsOn tasks.named('testClasses')
+    from(sourceSets.test.output.classesDirs) {
+        include 'com/atlas/settlement/LedgerAuditNode*.class'
+        include 'com/atlas/settlement/LedgerAuditProbe*.class'
+        include 'com/atlas/settlement/LedgerAuditOracle.class'
+        include 'com/atlas/settlement/LedgerAuditDataset.class'
+        include 'com/atlas/settlement/LedgerAuditDataset$*.class'
+    }
+    from('src/test/resources') {
+        include 'ledger-audit-contention/expected-vectors.csv'
+    }
+    into ledgerNodeDir
+}
+
+if (System.getenv('ATLAS_AUDIT_1343_OUT') != null) {
+    tasks.named('test') {
+        dependsOn ledgerNode
+        def assertions = configurations.testRuntimeClasspath.filter { it.name.startsWith('assertj-core-') }
+        systemProperty 'atlas.audit.test.classpath', files(ledgerNodeDir, sourceSets.main.runtimeClasspath, assertions).asPath
+        systemProperty 'atlas.audit.test.config', file('src/main/resources').absolutePath
+        systemProperty 'atlas.audit.test.root', rootProject.projectDir.absolutePath
+        outputs.upToDateWhen { false }
+    }
+}
