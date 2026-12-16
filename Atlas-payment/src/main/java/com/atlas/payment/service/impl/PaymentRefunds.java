@@ -113,7 +113,7 @@ public final class PaymentRefunds {
     private PaymentRefundResponse refund(UUID orderId, UUID checkoutId, String idempotencyKey, long amountWon) {
         validateRefundRequest(orderId, checkoutId, idempotencyKey, amountWon);
         return executeRefundOperation(reserveRefundOperation(orderId, checkoutId, idempotencyKey, amountWon)
-                .refundOperationId());
+                .refundOperationId(), true);
     }
 
     private UUID validateRefundRequest(UUID orderId, UUID checkoutId, String idempotencyKey, long amountWon) {
@@ -204,7 +204,7 @@ public final class PaymentRefunds {
 
     PaymentRefundResponse retryRefundOperation(UUID refundOperationId) {
         if (refundOperationId == null) throw invalidRequest("Refund operation id is required");
-        return executeRefundOperation(refundOperationId);
+        return executeRefundOperation(refundOperationId, false);
     }
 
     private ProviderClaim claimProviderCall(UUID refundOperationId) {
@@ -225,17 +225,35 @@ public final class PaymentRefunds {
         }));
     }
 
-    private PaymentRefundResponse executeRefundOperation(UUID refundOperationId) {
-        ProviderClaim claim = claimProviderCall(refundOperationId);
-        PaymentRefundOperation operation = claim.operation();
-        if (operation.state() == PaymentRefundState.COMPLETED || operation.state() == PaymentRefundState.FAILED) {
-            recovery.markRefundForApplication(operation.refundOperationId());
-            return refundResponse(operation, operation.state(), operation.providerRefundId(), operation.updatedAt());
+    private PaymentRefundResponse executeRefundOperation(UUID refundOperationId, boolean awaitConcurrent) {
+        long deadlineNanos = awaitConcurrent ? System.nanoTime() + providerCallClaimTtl.toNanos() : 0L;
+        ProviderClaim claim;
+        PaymentRefundOperation operation;
+        while (true) {
+            claim = claimProviderCall(refundOperationId);
+            operation = claim.operation();
+            if (operation.state() == PaymentRefundState.COMPLETED
+                    || operation.state() == PaymentRefundState.FAILED) {
+                recovery.markRefundForApplication(operation.refundOperationId());
+                return refundResponse(operation, operation.state(), operation.providerRefundId(),
+                        operation.updatedAt());
+            }
+            if (claim.token() != null) break;
+            // 같은 key의 동시 환불 요청은 진행 중인 요청의 결과를 기다린다. 다른 인스턴스가 죽어 claim이
+            // 만료되면 이 루프가 이어받고, 살아 있으면 provider 중복 호출 없이 완료 결과를 돌려준다.
+            if (!awaitConcurrent || System.nanoTime() >= deadlineNanos) {
+                return refundResponse(operation, operation.state(), operation.providerRefundId(),
+                        operation.updatedAt());
+            }
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return refundResponse(operation, operation.state(), operation.providerRefundId(),
+                        operation.updatedAt());
+            }
         }
-        if (claim.token() == null) {
-            // 다른 인스턴스가 provider 호출을 진행 중이거나 아직 claim이 살아 있다. 중복 호출하지 않는다.
-            return refundResponse(operation, operation.state(), operation.providerRefundId(), operation.updatedAt());
-        }
+        UUID claimToken = claim.token();
         PaymentRefundProviderResponse result;
         try {
             result = operation.providerRefundId() == null
@@ -266,12 +284,12 @@ public final class PaymentRefunds {
         PaymentRefundOperation persisted = Objects.requireNonNull(transactions.execute(status -> {
             PaymentRefundOperation current = refunds.findByOperationIdForUpdate(refundOperationId)
                     .orElseThrow(() -> notFound("Refund operation not found"));
-            if (!Objects.equals(claim.token(), current.providerCallClaimToken())) {
+            if (!Objects.equals(claimToken, current.providerCallClaimToken())) {
                 return current;
             }
             refunds.updateResult(refundOperationId, state, recordedResult.refundId(),
                     recordedResult.providerStatus(), updatedAt);
-            refunds.clearProviderCallClaim(refundOperationId, claim.token());
+            refunds.clearProviderCallClaim(refundOperationId, claimToken);
             PaymentRefundOperation latest = refunds.findByOperationIdForUpdate(refundOperationId)
                     .orElseThrow(() -> notFound("Refund operation not found"));
             if (latest.state() == PaymentRefundState.COMPLETED || latest.state() == PaymentRefundState.FAILED) {
