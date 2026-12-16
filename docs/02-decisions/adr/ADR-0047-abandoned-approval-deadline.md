@@ -38,6 +38,8 @@
    - 재고 미해제
 7. 조회 계속 `UNKNOWN` 시 새 side effect 미전송, 기존 규칙 `NEEDS_REVIEW` 보존
 
+> #1342 정정: 결정 4의 `AUTHORIZATION_PENDING`만으로 미승인 종결 금지, [ADR-0120](ADR-0120-provider-phase-claims-across-instances.md#1342-정정-조회와-승인-사이의-실행권-미승인-종결-근거)의 직접 조회 및 점유 기준 적용
+
 ## SSOT와 실패 처리
 
 - 승인 대기 여부 SSOT: `payment_attempt` 상태, `approval_expires_at`, provider 응답

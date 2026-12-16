@@ -314,6 +314,72 @@ groups:
           summary: "Global load shedding Redis path is failing"
           description: "fail_open or fail_closed occurred. Check Redis DNS, timeout, ACL, and breaker; fail_open weakens shared DB protection."
 
+  # Independent inventory: one atlas_ledger_audit_expected{job,instance,ledger}=1 per enabled target.
+  # No inventory means no opt-in. A scrape target cannot report its own disappearance.
+  - name: ledger-audit
+    interval: 1m
+    rules:
+      - alert: AtlasLedgerAuditTargetMissing
+        expr: |
+          (atlas_ledger_audit_expected == 1)
+          unless on (job, instance) (up == 1)
+        for: 2m
+        labels:
+          severity: warning
+          service: Atlas-application
+        annotations:
+          summary: "An expected ledger audit target is unavailable"
+
+      - alert: AtlasLedgerAuditNoCompleteResult
+        expr: |
+          ((atlas_ledger_audit_expected == 1) and on (job, instance) (up == 1))
+          unless on (job, instance) (
+            (settlement_ledger_audit_lastrunepochseconds > 0)
+            and on (job, instance) (count by (job, instance) (settlement_ledger_audit_violations) == 18)
+          )
+        for: 2m
+        labels:
+          severity: warning
+          service: Atlas-application
+        annotations:
+          summary: "An enabled ledger audit has no complete result"
+
+      - alert: AtlasLedgerAuditRefreshFailed
+        expr: |
+          (atlas_ledger_audit_expected == 1)
+          and on (job, instance) (increase(settlement_ledger_audit_refreshfailures_total[5m]) > 0)
+        labels:
+          severity: warning
+          service: Atlas-application
+        annotations:
+          summary: "Ledger audit refresh failed; previous values are not a new result"
+
+      - alert: AtlasLedgerAuditStale
+        expr: |
+          (atlas_ledger_audit_expected == 1)
+          and on (job, instance) (
+            (settlement_ledger_audit_lastrunepochseconds > 0)
+            and ((time() - settlement_ledger_audit_lastrunepochseconds > 7200)
+                 or (settlement_ledger_audit_lastrunepochseconds - time() > 30))
+          )
+        labels:
+          severity: warning
+          service: Atlas-application
+        annotations:
+          summary: "Ledger audit success timestamp is stale or ahead of the clock"
+
+      - alert: AtlasLedgerAuditViolation
+        expr: |
+          max by (ledger, check) (
+            (settlement_ledger_audit_violations > 0)
+            * on (job, instance) group_left (ledger) (atlas_ledger_audit_expected == 1)
+          ) > 0
+        labels:
+          severity: page
+          service: Atlas-application
+        annotations:
+          summary: "Ledger audit reported a violation; verify the source ledger before taking action"
+
   - name: atlas-payment-fx
     interval: 15s
     rules:

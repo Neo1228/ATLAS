@@ -11,9 +11,7 @@ import com.atlas.payment.model.PaymentRecoveryWorkStage;
 import com.atlas.payment.repository.PaymentRecoveryRepository;
 import com.atlas.payment.service.PaymentRecoveryService;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -150,6 +148,11 @@ public class PaymentRecoveryServiceImpl implements PaymentRecoveryService {
     @Override
     public boolean waitForBuyer(PaymentRecoveryResponse.Job job) {
         return recovery.waitForBuyer(toProjection(job));
+    }
+
+    @Override
+    public boolean canResumeInterruptedApproval(PaymentRecoveryResponse.Job job) {
+        return recovery.canResumeInterruptedApproval(toProjection(job));
     }
 
     @Override

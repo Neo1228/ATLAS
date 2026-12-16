@@ -1,6 +1,7 @@
 package com.atlas.ad.repository;
 
 import com.atlas.ad.model.AdReservationStatus;
+import com.atlas.ad.persistence.projection.AdCloseRows.Input;
 import com.atlas.ad.persistence.projection.AdProjections.AdBidReservation;
 import com.atlas.ad.persistence.projection.AdProjections.AdConversionCandidate;
 import com.atlas.ad.persistence.projection.AdProjections.AdConvertedCandidate;
@@ -122,6 +123,36 @@ public class AdBidRepository {
                 uuidString(row, "product_id"),
                 row.getString("landing_sku_id"),
                 row.getTimestamp("click_at").toInstant()), args.toArray());
+    }
+
+    /** 마감 검사는 종료된 클릭도 포함한다. 다른 날 이미 전환된 예약은 재선택하지 않는다. */
+    public List<Input> findCloseInputs(UUID campaignId, Instant from, Instant to, long windowMillis) {
+        return jdbc.query("""
+                SELECT r.bid_id, c.seller_id, cr.product_id, cr.landing_sku_id, r.attribution_token,
+                       clicked.click_at, r.conversion_closed_at IS NOT NULL AS closed, conv.event_id, conv.order_id,
+                       conv.value_micros, r.status = 'CHARGED' AS charged, conv.occurred_at
+                FROM ad_bid_reservation r JOIN ad_campaign c ON c.campaign_id = r.campaign_id
+                LEFT JOIN ad_creative cr ON cr.creative_id = r.creative_id AND cr.campaign_id = r.campaign_id
+                LEFT JOIN ad_event conv ON conv.bid_id = r.bid_id AND conv.event_type = 'CONVERSION'
+                LEFT JOIN LATERAL (
+                    SELECT e.occurred_at AS click_at FROM ad_event e
+                    WHERE e.bid_id = r.bid_id AND e.event_type = 'CLICK' AND conv.event_id IS NULL
+                    UNION ALL
+                    SELECT max(e.occurred_at) FROM ad_event e
+                    WHERE e.bid_id = r.bid_id AND e.event_type = 'CLICK' AND e.occurred_at <= conv.occurred_at
+                    HAVING conv.event_id IS NOT NULL
+                ) clicked ON true
+                WHERE r.campaign_id = ? AND ((conv.occurred_at >= ? AND conv.occurred_at < ?)
+                    OR (conv.event_id IS NULL AND r.status = 'CHARGED' AND btrim(r.attribution_token) <> ''
+                        AND clicked.click_at >= ? AND clicked.click_at < ?))
+                ORDER BY r.bid_id
+                """, (row, number) -> new Input(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                row.getObject(3, UUID.class), row.getString(4), row.getString(5),
+                row.getTimestamp(6) == null ? null : row.getTimestamp(6).toInstant(), row.getBoolean(7),
+                row.getString(8), row.getObject(9, UUID.class), row.getObject(10, Long.class), row.getBoolean(11),
+                row.getTimestamp(12) == null ? null : row.getTimestamp(12).toInstant()),
+                campaignId, Timestamp.from(from), Timestamp.from(to), Timestamp.from(from.minusMillis(windowMillis)),
+                Timestamp.from(to));
     }
 
     /** 이미 전환된 예약을 keyset 순서로 읽는다. 환불·분쟁 보정 reconciliation의 대상 목록이다. */

@@ -1,0 +1,60 @@
+# Only used by reservation-transport/run.py with a new, named, local project.
+# Compose resolves relative paths against compose-hot-sku-coordinator.yaml.
+services:
+  order-postgres:
+    command: ["postgres", "-c", "track_commit_timestamp=on"]
+  app:
+    environment:
+      JAVA_TOOL_OPTIONS: "-javaagent:/audit/probe.jar=app"
+      TRANSPORT_SAMPLES: ${TRANSPORT_SAMPLES:?set by run.py}
+      SPRING_APPLICATION_JSON: >-
+        {"spring.datasource.hikari.register-mbeans":true,
+         "spring.datasource.hikari.pool-name":"audit-order",
+         "atlas.order-inventory-reservation.enabled":true,
+         "atlas.order-inventory-reservation.async-submit":true,
+         "atlas.order-inventory-reservation.recovery.worker-enabled":true,
+         "atlas.order-inventory-reservation.admission-gate.enabled":false,
+         "atlas.order-inventory-reservation.admission-gate.precheck-enabled":false}
+    volumes:
+      - ${PROBE_JAR:?required}:/audit/probe.jar:ro
+    ports:
+      - "127.0.0.1::18191"
+  location:
+    environment:
+      JAVA_TOOL_OPTIONS: "-javaagent:/audit/probe.jar=location"
+      TRANSPORT_SAMPLES: ${TRANSPORT_SAMPLES:?set by run.py}
+      INVENTORY_LOCATION_HTTP2_ENABLED: ${TRANSPORT_H2C:?set by run.py}
+      SPRING_APPLICATION_JSON: >-
+        {"spring.datasource.hikari.register-mbeans":true,
+         "spring.datasource.hikari.pool-name":"audit-location",
+         "server.tomcat.accesslog.enabled":${TRANSPORT_SAMPLES:?required},
+         "server.tomcat.accesslog.buffered":false,
+         "server.tomcat.accesslog.directory":"/results",
+         "server.tomcat.accesslog.prefix":"reservation",
+         "server.tomcat.accesslog.suffix":".log",
+         "server.tomcat.accesslog.rotate":false,
+         "server.tomcat.accesslog.pattern":"%{begin:msec}t %{end:msec}t %m %U %s %H %{remote}p %{Idempotency-Key}i"}
+    volumes:
+      - ${PROBE_JAR:?required}:/audit/probe.jar:ro
+      - ${RESULTS_DIR:?required}:/results
+    ports:
+      - "127.0.0.1::18191"
+      - "127.0.0.1::8090"
+  k6:
+    user: "${AUDIT_UID:?required}:${AUDIT_GID:?required}"
+    environment:
+      TRANSPORT_AUDIT: "1"
+      PRE_VUS: "300"
+      MAX_VUS: "500"
+      GENERATOR_ID: "0"
+      POLL: "0"
+      SKUS: "1"
+      K6_NO_USAGE_REPORT: "true"
+      K6_NO_COLOR: "true"
+      K6_QUIET: "true"
+      K6_LOG_FORMAT: raw
+      K6_WEB_DASHBOARD: "false"
+networks:
+  default:
+    labels:
+      atlasexp: reservation-transport

@@ -30,6 +30,9 @@ public interface PaymentRecoveryService {
             int limit, UUID leaseToken, Duration leaseDuration, int maxAttempts, Duration maxAge);
     boolean complete(PaymentRecoveryResponse.Job job);
     boolean waitForBuyer(PaymentRecoveryResponse.Job job);
+
+    /** 대기를 거절한 작업이 여전히 본인 소유이고, 미완료 승인을 인수할 수 있는지 확인한다. */
+    boolean canResumeInterruptedApproval(PaymentRecoveryResponse.Job job);
     boolean reschedule(
             PaymentRecoveryResponse.Job job, Duration delay, int maxAttempts,
             Duration maxAge, String errorCode);

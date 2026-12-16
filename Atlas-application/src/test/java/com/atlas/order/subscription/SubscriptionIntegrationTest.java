@@ -23,7 +23,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(properties = "atlas.subscription.strict-transitions=true")
 class SubscriptionIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
@@ -44,6 +44,7 @@ class SubscriptionIntegrationTest {
 
     @BeforeEach
     void clearSubscriptions() {
+        jdbc.update("DELETE FROM subscription_invoice_attempt");
         jdbc.update("DELETE FROM subscription_invoice");
         jdbc.update("DELETE FROM subscription");
         jdbc.update("DELETE FROM subscription_plan");
@@ -54,8 +55,11 @@ class SubscriptionIntegrationTest {
         SubscriptionResponse.Plan plan = plan();
         SubscriptionResponse.SubscriptionView subscription = subscriptions.subscribe("buyer-" + UUID.randomUUID(),
                 new SubscriptionRequest.Subscribe(plan.planId(), 2));
-        jdbc.update("UPDATE subscription SET next_billing_at = now() - interval '1 second' WHERE subscription_id = ?",
-                subscription.subscriptionId());
+        jdbc.update("""
+                UPDATE subscription SET current_period_start = now() - interval '30 days 1 second',
+                    current_period_end = now() - interval '1 second', next_billing_at = now() - interval '1 second'
+                WHERE subscription_id = ?
+                """, subscription.subscriptionId());
 
         assertThat(subscriptions.generateDueInvoices(10)).isEqualTo(1);
         assertThat(subscriptions.generateDueInvoices(10)).isZero();
@@ -65,9 +69,9 @@ class SubscriptionIntegrationTest {
         assertThat(invoices.items().getFirst().amountWon()).isEqualTo(plan.amountWon() * 2);
 
         UUID invoiceId = invoices.items().getFirst().invoiceId();
-        subscriptions.recordInvoiceFailure(invoiceId, "DECLINED");
-        subscriptions.recordInvoiceFailure(invoiceId, "DECLINED");
-        subscriptions.recordInvoiceFailure(invoiceId, "DECLINED");
+        subscriptions.recordInvoiceFailure(invoiceId, "DECLINED", "attempt-1");
+        subscriptions.recordInvoiceFailure(invoiceId, "DECLINED", "attempt-2");
+        subscriptions.recordInvoiceFailure(invoiceId, "DECLINED", "attempt-3");
 
         assertThat(subscriptions.listInvoices(subscription.buyerRef(), subscription.subscriptionId())
                 .items().getFirst().status().name()).isEqualTo("FAILED");
@@ -83,10 +87,11 @@ class SubscriptionIntegrationTest {
 
         assertThat(subscriptions.pause(subscribed.buyerRef(), subscribed.subscriptionId()).status().name())
                 .isEqualTo("PAUSED");
-        assertThat(subscriptions.resume(subscribed.buyerRef(), subscribed.subscriptionId()).status().name())
-                .isEqualTo("ACTIVE");
+        var resumed = subscriptions.resume(subscribed.buyerRef(), subscribed.subscriptionId());
+        assertThat(resumed.status().name()).isEqualTo("ACTIVE");
         var beforeSkip = subscriptions.listBuyerSubscriptions(subscribed.buyerRef()).getFirst().nextBillingAt();
-        var afterSkip = subscriptions.skipNext(subscribed.buyerRef(), subscribed.subscriptionId()).nextBillingAt();
+        var afterSkip = subscriptions.skipNext(subscribed.buyerRef(), subscribed.subscriptionId(),
+                resumed.currentPeriodStart()).nextBillingAt();
         assertThat(afterSkip).isAfter(beforeSkip);
         assertThat(subscriptions.cancel(subscribed.buyerRef(), subscribed.subscriptionId()).status().name())
                 .isEqualTo("CANCELLED");

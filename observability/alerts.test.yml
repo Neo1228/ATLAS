@@ -366,6 +366,219 @@ tests:
         alertname: AtlasEventInboxExpiredLease
         exp_alerts: []
 
+  - name: expected targets distinguish zero success from missing targets and disabled audits
+    interval: 1m
+    input_series:
+      - series: 'atlas_ledger_audit_expected{job="Atlas-application",instance="fresh",ledger="primary"}'
+        values: '1+0x7'
+      - series: 'atlas_ledger_audit_expected{job="Atlas-application",instance="lost",ledger="primary"}'
+        values: '1+0x7'
+      - series: 'atlas_ledger_audit_expected{job="Atlas-application",instance="off",ledger="primary"}'
+        values: '0+0x7'
+      - series: 'up{job="Atlas-application",instance="fresh"}'
+        values: '1+0x7'
+      - series: 'settlement_ledger_audit_lastrunepochseconds{job="Atlas-application",instance="fresh"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="off",check="CAPTURE_SPLIT_MISMATCH"}'
+        values: '3+0x7'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: AtlasLedgerAuditNoCompleteResult
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: AtlasLedgerAuditNoCompleteResult
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLedgerAuditNoCompleteResult
+              ledger: primary
+              job: Atlas-application
+              instance: fresh
+              severity: warning
+              service: Atlas-application
+            exp_annotations:
+              summary: "An enabled ledger audit has no complete result"
+      - eval_time: 1m
+        alertname: AtlasLedgerAuditTargetMissing
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: AtlasLedgerAuditTargetMissing
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLedgerAuditTargetMissing
+              ledger: primary
+              job: Atlas-application
+              instance: lost
+              severity: warning
+              service: Atlas-application
+            exp_annotations:
+              summary: "An expected ledger audit target is unavailable"
+      - eval_time: 3m
+        alertname: AtlasLedgerAuditViolation
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AtlasLedgerAuditStale
+        exp_alerts: []
+
+  - name: refresh failure and stale replicas preserve a single per-ledger finding
+    interval: 1m
+    input_series:
+      - series: 'atlas_ledger_audit_expected{job="Atlas-application",instance="one",ledger="primary"}'
+        values: '1+0x125'
+      - series: 'atlas_ledger_audit_expected{job="Atlas-application",instance="two",ledger="primary"}'
+        values: '1+0x125'
+      - series: 'atlas_ledger_audit_expected{job="Atlas-application",instance="ok",ledger="primary"}'
+        values: '1+0x125'
+      - series: 'settlement_ledger_audit_lastrunepochseconds{job="Atlas-application",instance="one"}'
+        values: '60+0x125'
+      - series: 'settlement_ledger_audit_lastrunepochseconds{job="Atlas-application",instance="ok"}'
+        values: '0+60x125'
+      - series: 'settlement_ledger_audit_refreshfailures_total{job="Atlas-application",instance="one"}'
+        values: '0 0 1+0x6'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="one",check="CAPTURE_SPLIT_MISMATCH"}'
+        values: '1+0x125'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="two",check="CAPTURE_SPLIT_MISMATCH"}'
+        values: '1+0x125'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="ok",check="CAPTURE_SPLIT_MISMATCH"}'
+        values: '0+0x125'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: AtlasLedgerAuditRefreshFailed
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLedgerAuditRefreshFailed
+              ledger: primary
+              job: Atlas-application
+              instance: one
+              severity: warning
+              service: Atlas-application
+            exp_annotations:
+              summary: "Ledger audit refresh failed; previous values are not a new result"
+      - eval_time: 7m
+        alertname: AtlasLedgerAuditRefreshFailed
+        exp_alerts: []
+      - eval_time: 121m
+        alertname: AtlasLedgerAuditStale
+        exp_alerts: []
+      - eval_time: 122m
+        alertname: AtlasLedgerAuditStale
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLedgerAuditStale
+              ledger: primary
+              job: Atlas-application
+              instance: one
+              severity: warning
+              service: Atlas-application
+            exp_annotations:
+              summary: "Ledger audit success timestamp is stale or ahead of the clock"
+      - eval_time: 122m
+        alertname: AtlasLedgerAuditViolation
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLedgerAuditViolation
+              ledger: primary
+              check: CAPTURE_SPLIT_MISMATCH
+              severity: page
+              service: Atlas-application
+            exp_annotations:
+              summary: "Ledger audit reported a violation; verify the source ledger before taking action"
+
+  - name: clock skew and incomplete vectors are not proof of freshness
+    interval: 1m
+    input_series:
+      - series: 'atlas_ledger_audit_expected{job="Atlas-application",instance="future",ledger="primary"}'
+        values: '1+0x7'
+      - series: 'settlement_ledger_audit_lastrunepochseconds{job="Atlas-application",instance="future"}'
+        values: '300+0x7'
+      - series: 'up{job="Atlas-application",instance="future"}'
+        values: '1+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="future",check="CAPTURE_SPLIT_MISMATCH"}'
+        values: '0+0x7'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AtlasLedgerAuditStale
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLedgerAuditStale
+              ledger: primary
+              job: Atlas-application
+              instance: future
+              severity: warning
+              service: Atlas-application
+            exp_annotations:
+              summary: "Ledger audit success timestamp is stale or ahead of the clock"
+      - eval_time: 5m
+        alertname: AtlasLedgerAuditStale
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AtlasLedgerAuditNoCompleteResult
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasLedgerAuditNoCompleteResult
+              ledger: primary
+              job: Atlas-application
+              instance: future
+              severity: warning
+              service: Atlas-application
+            exp_annotations:
+              summary: "An enabled ledger audit has no complete result"
+
+  - name: complete all-zero vector after the initial grace period
+    interval: 1m
+    input_series:
+      - series: 'atlas_ledger_audit_expected{job="Atlas-application",instance="normal",ledger="primary"}'
+        values: '1+0x7'
+      - series: 'settlement_ledger_audit_lastrunepochseconds{job="Atlas-application",instance="normal"}'
+        values: '60+0x7'
+      - series: 'up{job="Atlas-application",instance="normal"}'
+        values: '1+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C0"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C1"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C2"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C3"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C4"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C5"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C6"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C7"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C8"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C9"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C10"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C11"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C12"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C13"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C14"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C15"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C16"}'
+        values: '0+0x7'
+      - series: 'settlement_ledger_audit_violations{job="Atlas-application",instance="normal",check="C17"}'
+        values: '0+0x7'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: AtlasLedgerAuditNoCompleteResult
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AtlasLedgerAuditViolation
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: AtlasLedgerAuditTargetMissing
+        exp_alerts: []
+
   - name: new FX decisions exclude existing snapshots and low volume
     interval: 1m
     input_series:

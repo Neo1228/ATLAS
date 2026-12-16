@@ -144,7 +144,7 @@ class PayPalDefinitiveRejectionIntegrationTest extends PayPalIntegrationTestSupp
                 + " WHERE attempt_id = ?", attemptId);
         queueOrderStatus("APPROVED");
         queueOrderStatus("COMPLETED");
-        queueOrderAuthorizationStatus("CREATED");
+        queueOrderAuthorizationStatus("NONE"); // 첫 승인 전 GET에 가짜 승인 ID를 넣지 않는다.
         queueOrderAuthorizationStatus("VOIDED");
         queueOrderCaptureStatus("NONE");
         queueOrderCaptureStatus("NONE");
@@ -217,6 +217,10 @@ class PayPalDefinitiveRejectionIntegrationTest extends PayPalIntegrationTestSupp
         queueRejection("capture", 422, "AUTHORIZATION_ALREADY_CAPTURED");
         PaymentResponse ambiguous = payments.reconcile(alreadyCaptured, "ambiguous-" + alreadyCaptured);
         assertThat(ambiguous.state()).isEqualTo(PaymentState.UNKNOWN);
+        // 저장된 승인과 일치하는 리소스를 다시 확인해야 매입을 재개한다.
+        queueOrderStatus("COMPLETED");
+        queueOrderAuthorizationStatus("CREATED");
+        queueOrderCaptureStatus("NONE");
         assertThat(payments.reconcile(alreadyCaptured, "ambiguous-again-" + alreadyCaptured).state())
                 .isEqualTo(PaymentState.CAPTURED);
 
@@ -228,6 +232,10 @@ class PayPalDefinitiveRejectionIntegrationTest extends PayPalIntegrationTestSupp
         queueOrderCaptureStatus("NONE");
         PaymentResponse unconfirmed = payments.reconcile(contradictory, "contradiction-" + contradictory);
         assertThat(unconfirmed.state()).isEqualTo(PaymentState.UNKNOWN);
+        // 저장된 승인과 일치하는 리소스를 다시 확인해야 매입을 재개한다.
+        queueOrderStatus("COMPLETED");
+        queueOrderAuthorizationStatus("CREATED");
+        queueOrderCaptureStatus("NONE");
         assertThat(payments.reconcile(contradictory, "contradiction-again-" + contradictory).state())
                 .isEqualTo(PaymentState.CAPTURED);
     }

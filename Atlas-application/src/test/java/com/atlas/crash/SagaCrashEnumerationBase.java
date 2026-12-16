@@ -507,6 +507,7 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
             int callsBefore = crash.externalCalls();
             int firesBefore = crash.fires();
             rewind(rewindBuyerDeadlines);
+            exposeRecoveryEvidence(run, rewindBuyerDeadlines);
             runWorkersOnce();
             String current = fingerprint(run);
             if (DEBUG) System.out.println("round " + round + " calls=" + (crash.externalCalls() - callsBefore) + " " + current);
@@ -518,6 +519,15 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
             previous = current;
         }
         return -1;
+    }
+
+    private void exposeRecoveryEvidence(Run run, boolean expireUnapproved) {
+        if (run.checkoutId == null) return;
+        jdbc.queryForList("""
+                SELECT provider_order_id FROM payment_attempt
+                WHERE checkout_id = ? AND provider_order_id IS NOT NULL
+                """, String.class, run.checkoutId)
+                .forEach(orderId -> exposeProviderRecoveryEvidence(orderId, expireUnapproved));
     }
 
     private void runWorkersOnce() {

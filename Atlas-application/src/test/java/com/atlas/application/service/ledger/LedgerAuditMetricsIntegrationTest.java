@@ -3,6 +3,7 @@ package com.atlas.application.service.ledger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.settlement.LedgerAuditOracle;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.service.SettlementService;
 import com.atlas.support.SharedPostgresContainer;
@@ -62,16 +63,23 @@ class LedgerAuditMetricsIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(gauge("JOURNAL_WITHOUT_ENTRIES")).isZero();
         assertThat(meters.get("settlement.ledger.audit.lastrunepochseconds").gauge().value()).isPositive();
 
-        // 소유 계정이 가드를 우회해 항목 없는 분개를 넣은 경우(복제 역할로 지연 제약 트리거를 건너뜀)
+        // 가드 우회는 롤백하는 시험 트랜잭션에서만 허용한다.
         transactions.executeWithoutResult(status -> {
+            status.setRollbackOnly();
             jdbc.execute("SET LOCAL session_replication_role = replica");
             jdbc.update("""
                     INSERT INTO settlement_journal (source_order_id, source_attempt_id, seller_id, currency,
                         gross_amount_won, recorded_at) VALUES (?, ?, ?, 'KRW', 100, now())
                     """, UUID.randomUUID(), UUID.randomUUID(), sellerId);
+            metrics.refresh();
+            assertThat(gauge("JOURNAL_WITHOUT_ENTRIES")).isEqualTo(1.0);
         });
         metrics.refresh();
-        assertThat(gauge("JOURNAL_WITHOUT_ENTRIES")).isEqualTo(1.0);
+        assertThat(gauge("JOURNAL_WITHOUT_ENTRIES")).isZero();
+        LedgerAuditOracle.commitMismatch(jdbc);
+        metrics.refresh();
+        LedgerAuditOracle.expected("committed").forEach(row ->
+                assertThat(gauge(row.check())).isEqualTo((double) row.violations()));
         assertThat(gauge("JOURNAL_UNBALANCED")).isZero();
         assertThat(meters.find("settlement.ledger.audit.refreshfailures").counter()).isNull();
     }

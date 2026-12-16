@@ -168,7 +168,7 @@ class PaymentRecoveryIntegrationTest {
 
     @Test
 
-    void buyerCallbackInvalidatesAStaleApprovalWaitLease() {
+    void buyerCallbackKeepsTheLeaseButPreventsStaleParkingOfAnActiveClaim() {
         UUID attemptId = createAttempt();
         jdbc.update("""
                 UPDATE payment_attempt
@@ -176,16 +176,35 @@ class PaymentRecoveryIntegrationTest {
                     payment_phase = 'AUTHORIZATION',
                     authorization_active = FALSE,
                     provider_order_id = 'paypal-order-callback-race',
+                    approval_expires_at = CURRENT_TIMESTAMP + INTERVAL '30 minutes',
+                    provider_call_claim_token = ?,
+                    provider_call_claim_until = CURRENT_TIMESTAMP + INTERVAL '41 seconds',
                     approval_url = 'https://provider.test/approve'
                 WHERE attempt_id = ?
-                """, attemptId);
+                """, UUID.randomUUID(), attemptId);
         recovery.enqueueAttempt(attemptId, Duration.ZERO);
         PaymentRecoveryResponse.Job claimed = recovery.claimDue(
                 1, UUID.randomUUID(), Duration.ofMinutes(1), 8, 8, Duration.ofHours(24)).getFirst();
 
+        var before = jdbc.queryForMap("""
+                SELECT lease_token, lease_until, attempt_count, retry_window_started_at, available_at
+                FROM payment_recovery_job WHERE recovery_job_id = ?
+                """, claimed.recoveryJobId());
         recovery.activateAttemptFromBuyer(attemptId, Duration.ZERO);
-
+        assertThat(jdbc.queryForMap("""
+                SELECT lease_token, lease_until, attempt_count, retry_window_started_at, available_at
+                FROM payment_recovery_job WHERE recovery_job_id = ?
+                """, claimed.recoveryJobId())).isEqualTo(before);
         assertThat(recovery.waitForBuyer(claimed)).isFalse();
+        assertThat(recovery.canResumeInterruptedApproval(claimed)).isFalse();
+        jdbc.update("""
+                UPDATE payment_attempt SET provider_call_claim_until = CURRENT_TIMESTAMP - INTERVAL '1 second'
+                WHERE attempt_id = ?
+                """, attemptId);
+        assertThat(recovery.canResumeInterruptedApproval(claimed)).isTrue();
+        jdbc.update("UPDATE payment_recovery_job SET lease_token = ? WHERE recovery_job_id = ?",
+                UUID.randomUUID(), claimed.recoveryJobId());
+        assertThat(recovery.canResumeInterruptedApproval(claimed)).isFalse();
         assertThat(jdbc.queryForObject("""
                 SELECT status FROM payment_recovery_job WHERE recovery_job_id = ?
                 """, String.class, claimed.recoveryJobId())).isEqualTo("PENDING");

@@ -31,11 +31,21 @@ import org.springframework.util.StringUtils;
 public class PublicReadCacheHeaderWriter implements HeaderWriter {
     /** 공유 캐시(CDN·프록시)용 초. 짧게 두어 상품 변경이 빨리 반영되게 한다. */
     static final int SHARED_MAX_AGE_SECONDS = 1;
-@Override
+    private final boolean saleFreshness;
+
+    public PublicReadCacheHeaderWriter() {
+        this(false);
+    }
+
+    public PublicReadCacheHeaderWriter(boolean saleFreshness) {
+        this.saleFreshness = saleFreshness;
+    }
+
+    @Override
     public void writeHeaders(HttpServletRequest request, HttpServletResponse response) {
         // 공개 경로라도 4xx/5xx 를 공유 캐시에 저장하지 않는다. 특히 404 는
         // 상품이 새로 생성되거나 공개 전환된 뒤에도 stale-negative 캐시가 남을 수 있다.
-        if (isPublicRead(request) && response.getStatus() == HttpServletResponse.SC_OK) {
+        if (isPublicRead(request, saleFreshness) && response.getStatus() == HttpServletResponse.SC_OK) {
             response.setHeader(HttpHeaders.CACHE_CONTROL,
                     "public, max-age=0, s-maxage=" + SHARED_MAX_AGE_SECONDS);
             // Cache key 에 Authorization 을 포함한다. 공유 캐시가 먼저 응답하면
@@ -61,6 +71,10 @@ public class PublicReadCacheHeaderWriter implements HeaderWriter {
      * 인증이 필요한 쓰기·사용자별 경로는 제외됩니다.
      */
     static boolean isPublicRead(HttpServletRequest request) {
+        return isPublicRead(request, false);
+    }
+
+    private static boolean isPublicRead(HttpServletRequest request, boolean saleFreshness) {
         if (!"GET".equals(request.getMethod())) return false;
         if (StringUtils.hasText(request.getHeader(HttpHeaders.AUTHORIZATION))
                 || StringUtils.hasText(request.getHeader(HttpHeaders.COOKIE))) return false;
@@ -79,6 +93,8 @@ public class PublicReadCacheHeaderWriter implements HeaderWriter {
         // 이 분기가 없으면 위의 상세 정규식(^/api/products/[^/]+$)에 걸려 q 파라미터
         // 때문에 no-store 가 되고, 가장 비싼 읽기 경로만 공유 캐시에서 빠진다(EXP-139).
         if (path.equals("/api/products/search")) {
+            // 할인 경계를 걸친 느린 응답은 생성 후 1초를 더 줄 수 없다. 상세 경로로도 넘기지 않는다.
+            if (saleFreshness) return false;
             return parameters.stream().allMatch(Set.of(
                     "q", "minPriceWon", "maxPriceWon", "limit")::contains);
         }

@@ -4,6 +4,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# #1335는 기존 스택, trap, 기본 포트에 진입하기 전에 별도 소유권 검사를 한다.
+if [[ "${SALE_MODE:-}" == boundary ]]; then
+  exec python3 load-tests/catalog-search/run-boundary.py
+fi
 RUN_ID="${LOAD_RUN_ID:-exp161-$(date +%Y%m%d-%H%M%S)}"
 OUT="${LOAD_OUT:-load-tests/evidence/exp161/artifacts}"
 COMPOSE=(docker compose --project-directory "$ROOT" -f load-tests/compose-global-load-shedding.yaml)
