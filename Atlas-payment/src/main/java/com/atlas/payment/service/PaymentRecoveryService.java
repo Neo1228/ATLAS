@@ -4,7 +4,6 @@ import com.atlas.payment.dto.response.PaymentRecoveryResponse;
 import com.atlas.payment.model.PaymentRecoveryJobStatus;
 import com.atlas.payment.model.PaymentRecoveryWorkStage;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,7 +22,7 @@ public interface PaymentRecoveryService {
      */
     void expireExhausted(int maxAttempts, int maxAbandonedClaims, Duration maxAge);
     /** 승인 deadline이 지난 {@code WAITING_FOR_BUYER} job을 다시 worker 대상으로 되돌린다. */
-    int resumeExpiredApprovalWaits(int limit, Instant now);
+    int resumeExpiredApprovalWaits(int limit);
     List<PaymentRecoveryResponse.Job> claimDue(
             int limit, UUID leaseToken, Duration leaseDuration, int maxAttempts, int maxAbandonedClaims,
             Duration maxAge);

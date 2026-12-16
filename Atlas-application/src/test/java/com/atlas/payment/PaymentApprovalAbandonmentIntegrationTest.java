@@ -26,7 +26,6 @@ import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Timestamp;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -193,13 +192,21 @@ class PaymentApprovalAbandonmentIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
-    void workerAheadOfPostgresDoesNotScheduleTheExpiredApprovalIntoTheFuture() {
+    void deadlineSelectionAndDueSchedulingUseTheSameDatabaseClock() {
         Fixture fixture = awaitingApproval();
-        expireDeadline(fixture.attemptId());
-        Instant futureAppNow = jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class)
-                .toInstant().plusSeconds(30);
+        jdbc.update("""
+                UPDATE payment_attempt SET approval_expires_at = clock_timestamp() + INTERVAL '30 seconds'
+                WHERE attempt_id = ?
+                """, fixture.attemptId());
+        assertThat(recovery.resumeExpiredApprovalWaits(1)).isZero();
+        assertThat(job(fixture.attemptId())).containsEntry("status", PaymentRecoveryJobStatus.WAITING_FOR_BUYER.name());
+        var callsBeforeExpiry = Map.copyOf(providerCalls());
+        assertThat(payments.resolveExpiredApproval(fixture.attemptId(), "future-approval-window").state())
+                .isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+        assertThat(providerCalls()).isEqualTo(callsBeforeExpiry);
 
-        assertThat(recovery.resumeExpiredApprovalWaits(1, futureAppNow)).isEqualTo(1);
+        expireDeadline(fixture.attemptId());
+        assertThat(recovery.resumeExpiredApprovalWaits(1)).isEqualTo(1);
         assertThat(jdbc.queryForObject("""
                 SELECT available_at <= clock_timestamp()
                    AND retry_window_started_at <= clock_timestamp()

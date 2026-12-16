@@ -172,7 +172,7 @@ public class PaymentRecoveryScheduler {
         try {
             // 승인 화면에서 이탈한 결제는 callback이 없어 WAITING_FOR_BUYER에 머문다. deadline이
             // 지난 job을 되돌려 provider 상태 확인과 owner 적용을 다시 태운다.
-            int resumed = recovery.resumeExpiredApprovalWaits(batchSize, clock.instant());
+            int resumed = recovery.resumeExpiredApprovalWaits(batchSize);
             if (resumed > 0) {
                 Counter.builder("atlas.payment.recovery.approval.resumed").register(meters)
                         .increment(resumed);

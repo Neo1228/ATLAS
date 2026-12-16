@@ -496,10 +496,10 @@ public class PaymentRecoveryRepository {
      *
      * <p>{@code WAITING_FOR_BUYER}는 외부 callback 없이는 빠져나오지 못하므로, deadline이 지난
      * job을 {@code PENDING}으로 재개해 provider 상태 조회와 owner 적용을 다시 태운다. 재개
-     * 사유를 {@code last_error_code}에 남겨 자동 재개와 buyer callback을 구분한다. 구매자 기한
-     * 판정은 애플리케이션 시각을 쓰지만 작업의 가용 시각과 재시도 창은 작업을 점유하는 DB 시계에 맞춘다.
+     * 사유를 {@code last_error_code}에 남겨 자동 재개와 buyer callback을 구분한다.
+     * 기한 판정과 작업의 가용 시각, 재시도 창은 모두 DB 시계를 사용한다.
      */
-    public int resumeExpiredApprovalWaits(int limit, Instant now) {
+    public int resumeExpiredApprovalWaits(int limit) {
         if (limit < 1 || limit > MAX_BATCH_SIZE) {
             throw new IllegalArgumentException("limit must be between 1 and 100");
         }
@@ -513,8 +513,10 @@ public class PaymentRecoveryRepository {
                       -- deadline이 NULL이면 "대기 시작 시각을 기록하지 못한 행"이다. 정상 경로는
                       -- 진입 시 항상 deadline을 남기므로, NULL은 즉시 확정 대상으로 본다. 그렇지
                       -- 않으면 이 행들은 재개 대상에서도 만료 대상에서도 빠져 영원히 남는다.
+                      -- 비교와 due 시각은 DB 시계로 맞춘다. 앱 시계와 DB 시계가 milliseconds만 어긋나도
+                      -- PENDING 전환이 미래로 찍혀 빠른 연속 poll에서 영구 지연될 수 있다.
                       AND (attempt.approval_expires_at IS NULL
-                           OR attempt.approval_expires_at <= ?)
+                           OR attempt.approval_expires_at <= CURRENT_TIMESTAMP)
                     ORDER BY attempt.approval_expires_at NULLS FIRST, work.recovery_job_id
                     LIMIT ?
                     FOR UPDATE OF work SKIP LOCKED
@@ -530,7 +532,7 @@ public class PaymentRecoveryRepository {
                     updated_at = CURRENT_TIMESTAMP
                 FROM expired
                 WHERE work.recovery_job_id = expired.recovery_job_id
-                """, Timestamp.from(now), limit);
+                """, limit);
     }
 
     /**

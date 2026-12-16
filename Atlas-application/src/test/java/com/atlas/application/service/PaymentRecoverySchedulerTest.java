@@ -97,7 +97,7 @@ class PaymentRecoverySchedulerTest {
         doThrow(new DataAccessResourceFailureException("database unavailable"))
                 .when(recovery).expireExhausted(8, 8, Duration.ofHours(24));
         doThrow(new DataAccessResourceFailureException("database unavailable"))
-                .when(recovery).resumeExpiredApprovalWaits(10, Instant.parse("2026-01-01T00:00:00Z"));
+                .when(recovery).resumeExpiredApprovalWaits(10);
         when(recovery.claimNextDue(eq(1), any(UUID.class), eq(Duration.ofSeconds(60)), eq(8),
                 eq(Duration.ofHours(24)))).thenReturn(List.of(job)).thenReturn(List.of());
         when(payments.findByAttemptId(attemptId)).thenReturn(unknown, captured);
