@@ -1,6 +1,6 @@
 # EXP-218 위치 예약의 완료 처리량과 전송 비용
 
-- 추적: Refs #1333, [이슈](https://github.com/Neo1228/ATLAS/issues/1333), [계획과 판정표](../plans/issue-1333-reservation-http-transport.md)
+- 추적: Refs #1333, [이슈](https://github.com/Neo1228/ATLAS/issues/1333), [계획과 판정표](../plans/issue-1333-reservation-http-transport.md), [트래픽 인벤토리](traffic-scenario-inventory.md)
 - 기준 커밋: `5d9d63ac27686c341274003c651ff2b2214ff9a0`
 - 상태: 합성 기능 검증과 GUI 캡처 완료, 정본 성능 미측정, 기본값 `simple` 유지
 

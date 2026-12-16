@@ -102,7 +102,7 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
                 throw new InventoryLocationException(InventoryLocationException.Code.RESERVATION_CANCELLED,
                         "Reservation key was cancelled before or after reserve");
             }
-            if (!prior.items().equals(items)) {
+            if (!sameItems(prior.items(), items)) {
                 throw new InventoryLocationException(InventoryLocationException.Code.IDEMPOTENCY_CONFLICT,
                         "Idempotency key was used for different reservation facts");
             }
@@ -238,6 +238,9 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
         validateLocation(fulfillmentLocationId);
         validateIdempotencyKey(restockKey);
         List<LocationReservationItemRecord> requested = normalize(requestedItems);
+        // 같은 restock key가 서로 다른 reservation id로 동시에 들어오면 각자 자기 reservation 행만 잠가
+        // 둘 다 restock 행 부재를 보고 재고를 두 번 복원할 수 있다. key 단위 advisory lock으로 직렬화한다.
+        repository.lockRestockKey(restockKey);
         LocationReservationRecord reservation = requireForUpdate(fulfillmentLocationId, reservationId);
         UUID existingReservation = repository.findRestockReservation(restockKey);
         if (existingReservation != null) {
@@ -262,7 +265,11 @@ public class InventoryReservationServiceImpl implements InventoryReservationServ
             if (repository.restoreClaimed(fulfillmentLocationId, item.sellerId(), item.skuId(), item.quantity()) != 1) {
                 throw new IllegalStateException("Claimed stock is inconsistent with its reservation");
             }
-            repository.insertRestock(restockKey, reservationId, item.sellerId(), item.skuId(), item.quantity(), now);
+            if (repository.insertRestock(restockKey, reservationId, item.sellerId(), item.skuId(),
+                    item.quantity(), now) != 1) {
+                throw new InventoryLocationException(InventoryLocationException.Code.IDEMPOTENCY_CONFLICT,
+                        "Restock key was concurrently used");
+            }
         }
         return response(reservation, false);
     }

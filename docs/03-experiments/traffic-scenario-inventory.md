@@ -192,12 +192,13 @@
 | [EXP-191-notification-consumer-group-inbox.md](EXP-191-notification-consumer-group-inbox.md) | 알림 200건/s + 감사 300건/s 60초, burst 3배 60초 | consumer thread 3~12, 생성기 SQL 1 | run당 1~8분(14개 run) | 계정 60,000, partition 12, RF 3 | S2/P2 | yes | 단일 호스트, 대부분 load1 12 초과 시작, 사전 등록 n 미달 4칸(H1 n=1, H3 n=2, H6 n=1, H7 n=1) |
 | [EXP-192-choreography-3broker-recheck.md](EXP-192-choreography-3broker-recheck.md) | saga 100/s 12s, burst 300/s 60s 계획 | role당 2 instance(예약, 결제, 원장 서비스 JVM) | run당 부하 12s + 수렴 대기 최대 120s(burst 180s); 유효 20/54 run | saga 약 1,200건/run, 서비스별 PostgreSQL | S2/P2 | yes | 유효 20 run 전부 시작 load 게이트 초과(오염 표기)와 증거 9 run, 셀당 n=1~3, burst, X6, base 대조군 실행 0건 |
 | [EXP-218-reservation-http-transport.md](EXP-218-reservation-http-transport.md) | 추정 300/150/75/50/25건/s 중 공통 안정 속도 | k6 300 VU, 최대 500 | 조건당 120초 입력 + 60초 마감, A/A 3쌍, A/B 10쌍 예정 | SKU 1개, 초기 1,000,000개, 주문당 1개 | S3/P2 | yes | 합성 A/B 전송과 재고 대사 및 실 GUI 확인, 정본 성능 미측정 |
+| [EXP-221-rollout-db-budget.md](EXP-221-rollout-db-budget.md) | 추정 40 starts/s 고정 도착; A/B 부하 측정 0회 | 추정 k6 48→80 VU | 추정 60s 예열 + 180s 부하 + 120s 정리; 각 토폴로지 AB/BA/AB | 추정 1,000 상품, 2,000 SKU, 1,440 합성 구매자; 독립 위치 1개 | - | yes | 동일 DB 조회 68건과 이전 세션 0 확인; 통합, 분리 DB, 부하 및 장애 미실행 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 184 |
+| 실험 파일 | 185 |
 | rate 미기록 | 94 |
 | VU/thread 미기록 | 74 |
 | 가정/공식 절 미기재 | 0 |

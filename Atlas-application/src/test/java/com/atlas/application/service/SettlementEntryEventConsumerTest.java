@@ -65,6 +65,18 @@ class SettlementEntryEventConsumerTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("kind VOID");
     }
     @Test
+    void rejectsEntryValuesThatViolateProjectionConstraintsBeforeTheyBlockTheBatch() {
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"amountWon\":9700", "\"amountWon\":0")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("amountWon");
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"entrySide\":\"CREDIT\"",
+                "\"entrySide\":\"BOTH\""))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("entrySide");
+        assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"accountCode\":\"SELLER_PAYABLE\"",
+                "\"accountCode\":\"" + "A".repeat(33) + "\""))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("accountCode");
+    }
+
+    @Test
     void rejectsMissingOrNonIntegralNumericFieldsInsteadOfDefaultingToZero() {
         assertThatThrownBy(() -> consumer.parse(ENTRY_JSON.replace("\"amountWon\":9700", "\"amountWon\":\"9700\"")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("amountWon");

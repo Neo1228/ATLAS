@@ -182,6 +182,9 @@ class SettlementEntryEventIntegrationTest {
                 Clock.fixed(Instant.now().plusSeconds(60), ZoneOffset.UTC));
 
         assertThat(service.auditCoverage(Duration.ZERO, Duration.ofMinutes(10))).isEqualTo(3);
+        assertThat(new SettlementEntryEventRepository(ledger.jdbc).auditCursor(SettlementEntryEventService.RELAY_GROUP))
+                .as("이벤트 없는 항목이 남아 있으면 대조 cursor를 전진하지 않는다")
+                .isEqualTo(new UUID(0L, 0L));
         ledger.enableTrigger();
         ledger.insertCapture(seller, 20_000, 600, 1_000);
         assertThat(service.auditCoverage(Duration.ZERO, Duration.ofMinutes(10)))

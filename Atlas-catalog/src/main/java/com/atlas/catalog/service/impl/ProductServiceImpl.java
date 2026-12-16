@@ -107,6 +107,8 @@ public class ProductServiceImpl implements ProductService {
         Product product = products.saveAndFlush(new Product(sellerId, categoryIds.getFirst(), request.name(), request.description()));
         List<UUID> additionalCategoryIds = categoryIds.subList(1, categoryIds.size());
         categoryAssignments.saveAll(toAssignments(sellerId, product.getProductId(), additionalCategoryIds));
+        // JdbcTemplate 투영 갱신이 방금 저장한 category_assignment를 보도록 JPA flush를 먼저 끝낸다.
+        categoryAssignments.flush();
         // 목록 읽기 모델을 같은 트랜잭션에서 갱신한다. 별도 배치로 미루면 목록이
         // 신규 상품을 놓치는 창이 생긴다.
         listingProjections.refresh(product.getProductId(), clock.instant());
@@ -132,6 +134,7 @@ public class ProductServiceImpl implements ProductService {
                 .filter(categoryId -> !categoryId.equals(primaryCategoryId)).toList();
         categoryAssignments.deleteAllBySellerIdAndProductId(sellerId, productId);
         categoryAssignments.saveAll(toAssignments(sellerId, productId, additionalCategoryIds));
+        categoryAssignments.flush();
         listingProjections.refresh(productId, clock.instant());
         // 검색 read model 문서의 primaryCategoryId도 바뀐다. 상태·채널 변경과 같은 outbox 계약을 쓴다.
         changeEvents.record(productId, clock.instant());
