@@ -42,6 +42,15 @@
 - `application.yml`: `location.http-client` 주석과 `read-timeout` 전체 deadline 의미 갱신
 - `ReservationWebhookScheduler` claim lease: connect + read + 2초 * claimSize 유지, read total deadline 전환으로 이전보다 보수적
 
+## GUI
+
+![deadline-evidence](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1330/deadline-evidence.png)
+
+- 일회성 `DeadlineEvidenceTest`로 기존 SimpleClientHttpRequestFactory와 수정 후 simple/jdk client를 실행한 terminal 캡처
+- 1600x200, sha256 `681a2d6792cb95f112f68beae5c8fce26d3cc33c0e7964c3214c30fc51d04745`, 2026-12-16 UTC
+- 생성 명령: `vhs` terminal 녹화, `ffmpeg -sseof -0.5` 최종 frame PNG 추출, `crop=1600:200:0:0`
+- Grafana 캡처 0건: 부하 실험 0건의 단위 timeout 검증이며 Grafana 패널 지표 0건, 실제 Gradle 테스트 출력 terminal 캡처로 대체
+
 ## 검증
 
 | 검증 | 명령 | 결과 |
