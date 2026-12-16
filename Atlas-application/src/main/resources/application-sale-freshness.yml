@@ -1,0 +1,5 @@
+# #1335 실험 B: Redis 사용 여부는 기존 cache.enabled로 별도 선택한다.
+atlas:
+  catalog:
+    search:
+      sale-freshness: true

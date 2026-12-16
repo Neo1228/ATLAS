@@ -70,7 +70,7 @@ final class AdAdjustmentTraffic {
         boolean direct = "adjustment".equals(phase) || "observer-off".equals(phase);
         boolean after = "after".equals(phase) && !arrivals.isEmpty();
         AdServingService serving = telemetry.timed(data.serving);
-        var job = new AdConversionScheduler(serving, data.meters);
+        var job = new AdConversionScheduler(serving, data.dailyClose, data.meters, data.clock);
         try (Connection observer = data.jdbc.getDataSource().getConnection();
                 var producers = Executors.newFixedThreadPool(8);
                 var runners = Executors.newFixedThreadPool(2)) {

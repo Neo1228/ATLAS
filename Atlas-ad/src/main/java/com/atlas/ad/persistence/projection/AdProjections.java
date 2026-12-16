@@ -36,9 +36,6 @@ public final class AdProjections {
             String payloadHash, Instant receivedAt) {
     }
 
-    public record AdPostedAdjustment(String sourceType, String sourceId, long deltaMicros) {
-    }
-
     public record AdConversionItem(UUID orderItemId, long valueMicros) {
     }
 

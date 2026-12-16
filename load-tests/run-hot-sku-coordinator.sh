@@ -14,6 +14,11 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Dedicated fixed-window branch: do not inherit the baseline's error masking,
+# early settle, wildcard cleanup, or temporary chmod policy.
+if [[ "${TRANSPORT_AUDIT:-0}" == 1 ]]; then
+  exec python3 -B "$repo_root/load-tests/reservation-transport/run.py" "$@"
+fi
 compose_file="$repo_root/load-tests/compose-hot-sku-coordinator.yaml"
 rates="${RATES:-100 300 500 1000 2000}"
 duration="${DURATION:-20s}"
