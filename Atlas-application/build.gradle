@@ -93,3 +93,5 @@ tasks.named('test') {
     inputs.file(file('src/main/resources/application.yml'))
     inputs.file(rootProject.file('Atlas-inventory-location/src/main/resources/application.yml'))
 }
+
+apply from: rootProject.file('load-tests/rolling-drain/drain-test.gradle')
