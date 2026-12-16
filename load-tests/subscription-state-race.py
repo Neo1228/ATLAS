@@ -113,7 +113,8 @@ def main():
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
         raise SystemExit("Commit changes before measurement")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    out = ROOT / ".local" / "out" / "issue-1341" / stamp
+    local_root = Path(os.environ.get("ATLAS_LOCAL") or (ROOT / ".local"))
+    out = local_root.resolve() / "out" / "issue-1341" / stamp
     out.mkdir(parents=True)
     print(out, flush=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ATLAS_", "SPRING_"))}
