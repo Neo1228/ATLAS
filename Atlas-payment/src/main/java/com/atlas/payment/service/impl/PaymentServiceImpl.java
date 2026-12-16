@@ -93,14 +93,14 @@ public class PaymentServiceImpl implements PaymentService {
         if (this.approvalTtl.isZero() || this.approvalTtl.isNegative()) {
             throw new IllegalArgumentException("approvalTtl must be positive");
         }
-        this.providerCallClaimTtl = phaseCallClaimTtl(providerConnectTimeout, providerReadTimeout);
+        this.providerCallClaimTtl = providerCallClaimTtl(providerConnectTimeout, providerReadTimeout);
     }
 
     /**
      * PayPal 요청 경로의 상한에 복구 여유 5초를 더한 lease.
      * 한 phase에서 token 요청 1회와 resource 요청 2회(예: 422 뒤 getOrder, 승인 조회 뒤 capture)까지 갈 수 있다.
      */
-    private static Duration phaseCallClaimTtl(Duration connectTimeout, Duration readTimeout) {
+    static Duration providerCallClaimTtl(Duration connectTimeout, Duration readTimeout) {
         if (connectTimeout == null || connectTimeout.isZero() || connectTimeout.isNegative()
                 || readTimeout == null || readTimeout.isZero() || readTimeout.isNegative()) {
             throw new IllegalArgumentException("PayPal connect and read timeouts must be positive");
@@ -112,46 +112,38 @@ public class PaymentServiceImpl implements PaymentService {
     public PaymentResponse prepareInitial(UUID orderId, BigDecimal amount) {
         if (orderId == null) throw Preconditions.invalidRequest("orderId required");
         long amountWon = amountWon(amount);
-        return withOwnerLock(orderId, () -> {
-            PaymentAttempt attempt = preparePaymentAttempt(orderId, null, amountWon);
-            verifyPreparedAmount(attempt, amountWon);
-            return toResponse(attempt);
-        });
+        PaymentAttempt attempt = preparePaymentAttempt(orderId, null, amountWon);
+        verifyPreparedAmount(attempt, amountWon);
+        return toResponse(attempt);
     }
 
     @Override
     public PaymentResponse prepareCheckout(UUID checkoutId, BigDecimal amount) {
         if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId required");
         long amountWon = amountWon(amount);
-        return withOwnerLock(checkoutId, () -> {
-            PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
-            verifyPreparedAmount(attempt, amountWon);
-            return toResponse(attempt);
-        });
+        PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
+        verifyPreparedAmount(attempt, amountWon);
+        return toResponse(attempt);
     }
 
     @Override
     public PaymentResponse submitInitial(UUID orderId, BigDecimal amount) {
         if (orderId == null) throw Preconditions.invalidRequest("orderId required");
         long amountWon = amountWon(amount);
-        return withOwnerLock(orderId, () -> {
-            PaymentAttempt attempt = preparePaymentAttempt(orderId, null, amountWon);
-            verifyPreparedAmount(attempt, amountWon);
-            if (attempt.getState() != PaymentState.NOT_STARTED) return toResponse(attempt);
-            return performPhase(attempt, "initial:" + attempt.getAttemptId());
-        });
+        PaymentAttempt attempt = preparePaymentAttempt(orderId, null, amountWon);
+        verifyPreparedAmount(attempt, amountWon);
+        if (attempt.getState() != PaymentState.NOT_STARTED) return toResponse(attempt);
+        return performPhase(attempt, "initial:" + attempt.getAttemptId());
     }
 
     @Override
     public PaymentResponse submitCheckout(UUID checkoutId, BigDecimal amount) {
         if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId required");
         long amountWon = amountWon(amount);
-        return withOwnerLock(checkoutId, () -> {
-            PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
-            verifyPreparedAmount(attempt, amountWon);
-            if (attempt.getState() != PaymentState.NOT_STARTED) return toResponse(attempt);
-            return performPhase(attempt, "initial:" + attempt.getAttemptId());
-        });
+        PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
+        verifyPreparedAmount(attempt, amountWon);
+        if (attempt.getState() != PaymentState.NOT_STARTED) return toResponse(attempt);
+        return performPhase(attempt, "initial:" + attempt.getAttemptId());
     }
 
     private PaymentAttempt preparePaymentAttempt(UUID orderId, UUID checkoutId, long amountWon) {
@@ -186,102 +178,99 @@ public class PaymentServiceImpl implements PaymentService {
             String providerOrderId) {
         if ((orderId == null) == (checkoutId == null) || providerOrderId == null
                 || providerOrderId.isBlank()) throw Preconditions.invalidRequest("A provider order ID is required");
-        UUID ownerId = orderId == null ? checkoutId : orderId;
-        return withOwnerLock(ownerId, () -> {
-            PhaseStart start = transactions.execute(status -> {
-                PaymentAttempt current = orderId == null
-                        ? repository.findWithLockByCheckoutId(checkoutId)
-                                .orElseThrow(() -> Preconditions.notFound("No payment attempt for checkout: " + checkoutId))
-                        : repository.findWithLockByOrderId(orderId)
-                                .orElseThrow(() -> Preconditions.notFound("No payment attempt for order: " + orderId));
-                if (!Objects.equals(current.getProviderOrderId(), providerOrderId)) {
-                    throw Preconditions.invalidRequest("PayPal approval does not match the payment attempt");
-                }
-                if (current.getPaymentPhase() != PaymentPhase.AUTHORIZATION
-                        || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
-                return new PhaseStart(current, null, PaymentPhase.AUTHORIZATION, null, null);
-                }
-                PaymentRequest request = providerRequest(current, PaymentPhase.AUTHORIZATION);
-                repository.save(current);
-                recovery.activateAttemptFromBuyer(current.getAttemptId(), recoveryInitialDelay);
-                return new PhaseStart(current, request, PaymentPhase.AUTHORIZATION,
-                    phaseRequestId(current, PaymentPhase.AUTHORIZATION), null);
-            });
-            if (start.request() == null) return toResponse(start.attempt());
-            PaymentProviderResponse result;
-            try {
-                result = psp.completeApproval(start.request(), providerOrderId);
-            } catch (PaymentException exception) {
-                if (exception.code() != PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE) throw exception;
-                return toResponse(finalizePhase(start, null, PaymentProviderResponse.Outcome.UNKNOWN));
+        PhaseStart start = transactions.execute(status -> {
+            PaymentAttempt current = orderId == null
+                    ? repository.findWithLockByCheckoutId(checkoutId)
+                            .orElseThrow(() -> Preconditions.notFound("No payment attempt for checkout: " + checkoutId))
+                    : repository.findWithLockByOrderId(orderId)
+                            .orElseThrow(() -> Preconditions.notFound("No payment attempt for order: " + orderId));
+            if (!Objects.equals(current.getProviderOrderId(), providerOrderId)) {
+                throw Preconditions.invalidRequest("PayPal approval does not match the payment attempt");
             }
-            return toResponse(finalizePhase(start, result, result.outcome()));
+            if (current.getPaymentPhase() != PaymentPhase.AUTHORIZATION
+                    || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
+                return new PhaseStart(current, null, PaymentPhase.AUTHORIZATION, null, null);
+            }
+            Instant databaseNow = repository.databaseNow();
+            if (current.getProviderCallClaimToken() != null
+                    && current.getProviderCallClaimUntil().isAfter(databaseNow)) {
+                return new PhaseStart(current, null, PaymentPhase.AUTHORIZATION, null, null);
+            }
+            UUID claimToken = UUID.randomUUID();
+            current.setProviderCallClaim(claimToken, databaseNow.plus(providerCallClaimTtl));
+            PaymentRequest request = providerRequest(current, PaymentPhase.AUTHORIZATION);
+            repository.save(current);
+            recovery.activateAttemptFromBuyer(current.getAttemptId(), recoveryInitialDelay);
+            return new PhaseStart(current, request, PaymentPhase.AUTHORIZATION,
+                    phaseRequestId(current, PaymentPhase.AUTHORIZATION), claimToken);
         });
+        if (start.request() == null) return toResponse(start.attempt());
+        PaymentProviderResponse result;
+        try {
+            result = psp.completeApproval(start.request(), providerOrderId);
+        } catch (PaymentException exception) {
+            if (exception.code() != PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE) throw exception;
+            return toResponse(finalizePhase(start, null, PaymentProviderResponse.Outcome.UNKNOWN));
+        }
+        return toResponse(finalizePhase(start, result, result.outcome()));
     }
     @Override
     public PaymentResponse reconcile(UUID orderId, String idempotencyKey) {
         Preconditions.validateOwnerAndKey(orderId, idempotencyKey, "orderId");
-        return withOwnerLock(orderId, () -> {
-            PaymentAttempt attempt = transactions.execute(status -> requireOrder(orderId));
-            if (attempt.getState().isTerminal()) return toResponse(attempt);
-            return performPhase(attempt, idempotencyKey);
-        });
+        // owner lock은 webhook과 겹치는 짧은 조회 transaction만 보호한다. PayPal HTTP는 이 lock 밖에서
+        // payment_attempt의 DB provider call claim으로 인스턴스 간 펜스한다.
+        PaymentAttempt attempt = withOwnerLock(orderId, () -> transactions.execute(status -> requireOrder(orderId)));
+        if (attempt.getState().isTerminal()) return toResponse(attempt);
+        return performPhase(attempt, idempotencyKey);
     }
 
     @Override
     public PaymentResponse reconcileCheckout(UUID checkoutId, String idempotencyKey) {
         Preconditions.validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
-        return withOwnerLock(checkoutId, () -> {
-            PaymentAttempt attempt = transactions.execute(status -> requireCheckout(checkoutId));
-            if (attempt.getState().isTerminal()) return toResponse(attempt);
-            return performPhase(attempt, idempotencyKey);
-        });
+        PaymentAttempt attempt = withOwnerLock(checkoutId,
+                () -> transactions.execute(status -> requireCheckout(checkoutId)));
+        if (attempt.getState().isTerminal()) return toResponse(attempt);
+        return performPhase(attempt, idempotencyKey);
     }
 
     @Override
     public PaymentResponse submitCheckoutAuthorization(UUID checkoutId, BigDecimal amount) {
         if (checkoutId == null) throw Preconditions.invalidRequest("checkoutId required");
         long amountWon = amountWon(amount);
-        return withOwnerLock(checkoutId, () -> {
-            PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
-            verifyPreparedAmount(attempt, amountWon);
-            if (attempt.getState() != PaymentState.NOT_STARTED) return toResponse(attempt);
-            return performPhase(attempt, "initial:" + attempt.getAttemptId(), false);
-        });
+        PaymentAttempt attempt = preparePaymentAttempt(null, checkoutId, amountWon);
+        verifyPreparedAmount(attempt, amountWon);
+        if (attempt.getState() != PaymentState.NOT_STARTED) return toResponse(attempt);
+        return performPhase(attempt, "initial:" + attempt.getAttemptId(), false);
     }
 
     @Override
     public PaymentResponse reconcileCheckoutAuthorization(UUID checkoutId, String idempotencyKey) {
         Preconditions.validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
-        return withOwnerLock(checkoutId, () -> {
-            PaymentAttempt attempt = transactions.execute(status -> requireCheckout(checkoutId));
-            if (attempt.getState().isTerminal()) return toResponse(attempt);
-            return performPhase(attempt, idempotencyKey, false);
-        });
+        PaymentAttempt attempt = withOwnerLock(checkoutId,
+                () -> transactions.execute(status -> requireCheckout(checkoutId)));
+        if (attempt.getState().isTerminal()) return toResponse(attempt);
+        return performPhase(attempt, idempotencyKey, false);
     }
 
     @Override
     public PaymentResponse reconcileForCancellation(UUID orderId, String idempotencyKey) {
         Preconditions.validateOwnerAndKey(orderId, idempotencyKey, "orderId");
-        return withOwnerLock(orderId, () -> {
-            PaymentAttempt attempt = transactions.execute(status -> requireOrder(orderId));
-            if (attempt.getState().isTerminal()) return toResponse(attempt);
-            String phaseKey = attempt.getPaymentPhase() == PaymentPhase.VOID
-                    ? idempotencyKey + ":void" : idempotencyKey + ":cancel-reconcile";
-            return performPhase(attempt, phaseKey, false);
-        });
+        PaymentAttempt attempt = withOwnerLock(orderId, () -> transactions.execute(status -> requireOrder(orderId)));
+        if (attempt.getState().isTerminal()) return toResponse(attempt);
+        String phaseKey = attempt.getPaymentPhase() == PaymentPhase.VOID
+                ? idempotencyKey + ":void" : idempotencyKey + ":cancel-reconcile";
+        return performPhase(attempt, phaseKey, false);
     }
 
     @Override
     public PaymentResponse reconcileCheckoutForCancellation(UUID checkoutId, String idempotencyKey) {
         Preconditions.validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
-        return withOwnerLock(checkoutId, () -> {
-            PaymentAttempt attempt = transactions.execute(status -> requireCheckout(checkoutId));
-            if (attempt.getState().isTerminal()) return toResponse(attempt);
-            String phaseKey = attempt.getPaymentPhase() == PaymentPhase.VOID
-                    ? idempotencyKey + ":void" : idempotencyKey + ":cancel-reconcile";
-            return performPhase(attempt, phaseKey, false);
-        });
+        PaymentAttempt attempt = withOwnerLock(checkoutId,
+                () -> transactions.execute(status -> requireCheckout(checkoutId)));
+        if (attempt.getState().isTerminal()) return toResponse(attempt);
+        String phaseKey = attempt.getPaymentPhase() == PaymentPhase.VOID
+                ? idempotencyKey + ":void" : idempotencyKey + ":cancel-reconcile";
+        return performPhase(attempt, phaseKey, false);
     }
 
     @Override
@@ -289,70 +278,64 @@ public class PaymentServiceImpl implements PaymentService {
         if (attemptId == null || idempotencyKey == null || idempotencyKey.isBlank()) {
             throw Preconditions.invalidRequest("attemptId and idempotencyKey required");
         }
-        PaymentAttempt loaded = Objects.requireNonNull(transactions.execute(status ->
+        PaymentAttempt current = Objects.requireNonNull(transactions.execute(status ->
                 repository.findWithLockByAttemptId(attemptId)
                         .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId))));
-        UUID ownerId = loaded.getCheckoutId() == null ? loaded.getOrderId() : loaded.getCheckoutId();
-        return withOwnerLock(ownerId, () -> {
-            PaymentAttempt current = Objects.requireNonNull(transactions.execute(status ->
-                    repository.findWithLockByAttemptId(attemptId)
-                            .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId))));
-            // 이미 확정된 결과(capture/void/decline)는 뒤집지 않는다. owner 적용만 남았다.
-            if (current.getState().isTerminal() || current.getProviderOrderId() == null
-                    || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
-                return toResponse(current);
-            }
-            // 승인 화면 이탈 여부를 추정하지 않고 provider에 실제 상태를 확인한다. 승인 화면에서
-            // 이탈했더라도 capture가 이미 확정됐을 수 있으므로, 조회 없이 void하면 자금 이동을
-            // 놓친다.
-            // checkout은 승인 확인까지만 한다. 같은 호출에서 capture하면 원격 재고 claim을 확인하기 전에 돈이 움직인다.
-            // authorize 이후의 claim → capture는 owner 적용(CheckoutPaymentService.reconcile)이 이어 받는다.
-            PaymentResponse reconciled = current.getCheckoutId() == null
-                    ? reconcile(current.getOrderId(), idempotencyKey + ":get")
-                    : reconcileCheckoutAuthorization(current.getCheckoutId(), idempotencyKey + ":get");
-            if (reconciled.state().isTerminal() || !reconciled.authorizationActive()
-                    || reconciled.state() != PaymentState.AUTHORIZATION_PENDING) {
-                return reconciled;
-            }
-            // 아직 승인 전임이 provider 조회로 확인됐다. 이 시점에는 PayPal authorization이
-            // 존재하지 않는다(승인 후 우리가 /authorize를 호출해야 생성된다). 따라서 취소할 자금이
-            // 없고, order를 로컬에서 VOIDED로 닫으면 owner 적용이 재고·슬롯을 정리한다.
-            // 승인 대기 flag를 함께 내려야 APPLY 단계로 넘어갈 수 있다.
-            PaymentAttempt closed = Objects.requireNonNull(transactions.execute(status -> {
-                PaymentAttempt latest = repository.findWithLockByAttemptId(attemptId)
-                        .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
-                // 다른 인스턴스가 지금 authorization을 호출 중이면 위 pending은 "승인 전"의 증거가 아니다.
-                // 이때 VOIDED로 닫으면 그 호출이 만든 authorization을 우리가 기록하지 못해 추적할 수 없게 된다.
-                if (latest.getProviderCallClaimUntil() != null
-                        && latest.getProviderCallClaimUntil().isAfter(repository.databaseNow())) {
-                    return latest;
-                }
-                if (latest.getState().isTerminal()
-                        || latest.getState() != PaymentState.AUTHORIZATION_PENDING) {
-                    return latest;
-                }
-                latest.setApprovalExpiresAt(null);
-                latest.setState(PaymentState.VOIDED);
-                latest.setPaymentPhase(PaymentPhase.AUTHORIZATION);
-                latest.setAuthorizationActive(false);
-                repository.save(latest);
-                recovery.markAttemptForApplication(attemptId);
+        // 이미 확정된 결과(capture/void/decline)는 뒤집지 않는다. owner 적용만 남았다.
+        if (current.getState().isTerminal() || current.getProviderOrderId() == null
+                || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
+            return toResponse(current);
+        }
+        // 승인 화면 이탈 여부를 추정하지 않고 provider에 실제 상태를 확인한다. 승인 화면에서
+        // 이탈했더라도 capture가 이미 확정됐을 수 있으므로, 조회 없이 void하면 자금 이동을
+        // 놓친다.
+        // checkout은 승인 확인까지만 한다. 같은 호출에서 capture하면 원격 재고 claim을 확인하기 전에 돈이 움직인다.
+        // authorize 이후의 claim → capture는 owner 적용(CheckoutPaymentService.reconcile)이 이어 받는다.
+        PaymentResponse reconciled = current.getCheckoutId() == null
+                ? reconcile(current.getOrderId(), idempotencyKey + ":get")
+                : reconcileCheckoutAuthorization(current.getCheckoutId(), idempotencyKey + ":get");
+        if (reconciled.state().isTerminal() || !reconciled.authorizationActive()
+                || reconciled.state() != PaymentState.AUTHORIZATION_PENDING) {
+            return reconciled;
+        }
+        // 아직 승인 전임이 provider 조회로 확인됐다. 이 시점에는 PayPal authorization이
+        // 존재하지 않는다(승인 후 우리가 /authorize를 호출해야 생성된다). 따라서 취소할 자금이
+        // 없고, order를 로컬에서 VOIDED로 닫으면 owner 적용이 재고·슬롯을 정리한다.
+        // 승인 대기 flag를 함께 내려야 APPLY 단계로 넘어갈 수 있다.
+        PaymentAttempt closed = Objects.requireNonNull(transactions.execute(status -> {
+            PaymentAttempt latest = repository.findWithLockByAttemptId(attemptId)
+                    .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
+            // 다른 인스턴스가 지금 authorization을 호출 중이면 위 pending은 "승인 전"의 증거가 아니다.
+            // 이때 VOIDED로 닫으면 그 호출이 만든 authorization을 우리가 기록하지 못해 추적할 수 없게 된다.
+            if (latest.getProviderCallClaimUntil() != null
+                    && latest.getProviderCallClaimUntil().isAfter(repository.databaseNow())) {
                 return latest;
-            }));
-            return toResponse(closed);
-        });
+            }
+            if (latest.getState().isTerminal()
+                    || latest.getState() != PaymentState.AUTHORIZATION_PENDING) {
+                return latest;
+            }
+            latest.setApprovalExpiresAt(null);
+            latest.setState(PaymentState.VOIDED);
+            latest.setPaymentPhase(PaymentPhase.AUTHORIZATION);
+            latest.setAuthorizationActive(false);
+            repository.save(latest);
+            recovery.markAttemptForApplication(attemptId);
+            return latest;
+        }));
+        return toResponse(closed);
     }
 
     @Override
     public PaymentResponse voidAuthorization(UUID orderId, String idempotencyKey) {
         Preconditions.validateOwnerAndKey(orderId, idempotencyKey, "orderId");
-        return withOwnerLock(orderId, () -> voidAuthorizationForOwner(orderId, null, idempotencyKey));
+        return voidAuthorizationForOwner(orderId, null, idempotencyKey);
     }
 
     @Override
     public PaymentResponse voidCheckoutAuthorization(UUID checkoutId, String idempotencyKey) {
         Preconditions.validateOwnerAndKey(checkoutId, idempotencyKey, "checkoutId");
-        return withOwnerLock(checkoutId, () -> voidAuthorizationForOwner(null, checkoutId, idempotencyKey));
+        return voidAuthorizationForOwner(null, checkoutId, idempotencyKey);
     }
 
     private PaymentResponse voidAuthorizationForOwner(UUID orderId, UUID checkoutId, String idempotencyKey) {

@@ -53,6 +53,12 @@ final class ActionTokenIssuer {
                 expiresAt) ? token : null;
     }
 
+    /** SMTP 전송이 실패해 메일이 나가지 않은 토큰을 폐기한다. 같은 요청 재시도가 새 토큰을 발급하게 한다. */
+    void discard(UUID accountId, AccountActionTokenPurpose purpose, String token) {
+        if (token == null) return;
+        accounts.discardActionToken(accountId, purpose, sha256Hex(token));
+    }
+
     private static Duration lifetime(AccountActionTokenPurpose purpose) {
         return switch (purpose) {
             case EMAIL_VERIFICATION -> EMAIL_VERIFICATION_LIFETIME;

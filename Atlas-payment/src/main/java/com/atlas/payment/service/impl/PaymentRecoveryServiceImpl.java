@@ -11,7 +11,6 @@ import com.atlas.payment.model.PaymentRecoveryWorkStage;
 import com.atlas.payment.repository.PaymentRecoveryRepository;
 import com.atlas.payment.service.PaymentRecoveryService;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,8 +120,8 @@ public class PaymentRecoveryServiceImpl implements PaymentRecoveryService {
     }
 
     @Override
-    public int resumeExpiredApprovalWaits(int limit, Instant now) {
-        return recovery.resumeExpiredApprovalWaits(limit, now);
+    public int resumeExpiredApprovalWaits(int limit) {
+        return recovery.resumeExpiredApprovalWaits(limit);
     }
 
     @Override

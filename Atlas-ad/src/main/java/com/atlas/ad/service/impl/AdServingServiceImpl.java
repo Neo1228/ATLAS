@@ -57,7 +57,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
@@ -670,7 +669,6 @@ public class AdServingServiceImpl implements AdServingService {
     }
 
     @Override
-    @Transactional
     public int reconcileConversions() {
         Instant now = Instant.now(clock);
         int converted = 0;
@@ -695,65 +693,81 @@ public class AdServingServiceImpl implements AdServingService {
             for (AdConversionCandidate candidate : candidates) {
                 afterClickAt = candidate.clickAt();
                 afterBidId = UUID.fromString(candidate.bidId());
-                if (candidate.clickAt().isAfter(now)) continue;
-                List<OrderViewResponse.PaidAttribution> attributions = byToken.get(candidate.attributionToken());
-                List<OrderViewResponse.PaidAttribution> matched = attributions == null ? List.of()
-                        : attributions.stream()
-                        .filter(attribution -> attribution.sellerId() != null
-                                && candidate.sellerId().equals(attribution.sellerId().toString()))
-                        .filter(attribution -> (candidate.productId() != null && attribution.productId() != null
-                                && candidate.productId().equals(attribution.productId().toString()))
-                                || (candidate.landingSkuId() != null
-                                && candidate.landingSkuId().equals(attribution.skuId())))
-                        .filter(attribution -> attribution.paidAt() != null
-                                && !attribution.paidAt().isBefore(candidate.clickAt())
-                                && !attribution.paidAt().isAfter(candidate.clickAt()
-                                .plusMillis(properties.attributionWindowMillis())))
-                        .toList();
-                if (matched.isEmpty()) {
-                    if (now.isAfter(candidate.clickAt().plusMillis(properties.attributionWindowMillis()))) {
-                        bids.closeConversionCandidate(UUID.fromString(candidate.bidId()), now);
-                    }
-                    continue;
-                }
-                long valueMicros = 0L;
                 try {
-                    for (OrderViewResponse.PaidAttribution item : matched) {
-                        valueMicros = Math.addExact(valueMicros,
-                                Math.multiplyExact(item.lineTotalWon(), 1_000_000L));
+                    Long reconciledValue = transactions.execute(
+                            status -> reconcileConversionCandidate(candidate, now, byToken));
+                    if (reconciledValue != null) {
+                        if (reconciledValue > 0) {
+                            conversionValueCounter.increment(reconciledValue);
+                        }
+                        converted++;
                     }
-                } catch (ArithmeticException overflow) {
-                    continue;
+                } catch (RuntimeException exception) {
+                    LOGGER.warn("Ad conversion reconciliation failed bidId={} failureType={}",
+                            candidate.bidId(), exception.getClass().getSimpleName());
                 }
-                UUID bidId = UUID.fromString(candidate.bidId());
-                AdBidReservation reservation = bids.findReservationForUpdate(bidId).orElse(null);
-                if (reservation == null || reservation.status() != AdReservationStatus.CHARGED
-                        || events.hasEvent(bidId, AdEventType.CONVERSION)) {
-                    continue;
-                }
-                if (reservation.attributionToken() == null
-                        || !reservation.attributionToken().equals(candidate.attributionToken())) {
-                    continue;
-                }
-                OrderViewResponse.PaidAttribution first = matched.getFirst();
-                String eventId = "order-paid:" + bidId;
-                String hash = eventHash(eventId, AdEventType.CONVERSION, bidId, first.paidAt(),
-                        first.orderId().toString(), valueMicros);
-                if (!events.insertEvent(eventId, AdEventType.CONVERSION, bidId, first.paidAt(), now, hash,
-                        first.orderId(), valueMicros)) {
-                    continue;
-                }
-                for (OrderViewResponse.PaidAttribution item : matched) {
-                    adjustments.insertItem(eventId, item.orderItemId(),
-                            Math.multiplyExact(item.lineTotalWon(), 1_000_000L));
-                }
-                eventMetric(AdEventType.CONVERSION, "reconciled");
-                conversionValueCounter.increment(valueMicros);
-                converted++;
             }
             if (candidates.size() < batchSize) break;
         }
         return converted;
+    }
+
+    private Long reconcileConversionCandidate(AdConversionCandidate candidate, Instant now,
+            Map<String, List<OrderViewResponse.PaidAttribution>> byToken) {
+        if (candidate.clickAt().isAfter(now)) return null;
+        List<OrderViewResponse.PaidAttribution> attributions = byToken.get(candidate.attributionToken());
+        List<OrderViewResponse.PaidAttribution> matched = attributions == null ? List.of()
+                : attributions.stream()
+                .filter(attribution -> attribution.sellerId() != null
+                        && candidate.sellerId().equals(attribution.sellerId().toString()))
+                .filter(attribution -> (candidate.productId() != null && attribution.productId() != null
+                        && candidate.productId().equals(attribution.productId().toString()))
+                        || (candidate.landingSkuId() != null
+                        && candidate.landingSkuId().equals(attribution.skuId())))
+                .filter(attribution -> attribution.paidAt() != null
+                        && !attribution.paidAt().isBefore(candidate.clickAt())
+                        && !attribution.paidAt().isAfter(candidate.clickAt()
+                        .plusMillis(properties.attributionWindowMillis())))
+                .toList();
+        if (matched.isEmpty()) {
+            if (now.isAfter(candidate.clickAt().plusMillis(properties.attributionWindowMillis()))) {
+                bids.closeConversionCandidate(UUID.fromString(candidate.bidId()), now);
+            }
+            return null;
+        }
+        long valueMicros = 0L;
+        try {
+            for (OrderViewResponse.PaidAttribution item : matched) {
+                valueMicros = Math.addExact(valueMicros,
+                        Math.multiplyExact(item.lineTotalWon(), 1_000_000L));
+            }
+        } catch (ArithmeticException overflow) {
+            return null;
+        }
+        UUID bidId = UUID.fromString(candidate.bidId());
+        AdBidReservation reservation = bids.findReservationForUpdate(bidId).orElse(null);
+        if (reservation == null || reservation.status() != AdReservationStatus.CHARGED
+                || events.hasEvent(bidId, AdEventType.CONVERSION)) {
+            return null;
+        }
+        if (reservation.attributionToken() == null
+                || !reservation.attributionToken().equals(candidate.attributionToken())) {
+            return null;
+        }
+        OrderViewResponse.PaidAttribution first = matched.getFirst();
+        String eventId = "order-paid:" + bidId;
+        String hash = eventHash(eventId, AdEventType.CONVERSION, bidId, first.paidAt(),
+                first.orderId().toString(), valueMicros);
+        if (!events.insertEvent(eventId, AdEventType.CONVERSION, bidId, first.paidAt(), now, hash,
+                first.orderId(), valueMicros)) {
+            return null;
+        }
+        for (OrderViewResponse.PaidAttribution item : matched) {
+            adjustments.insertItem(eventId, item.orderItemId(),
+                    Math.multiplyExact(item.lineTotalWon(), 1_000_000L));
+        }
+        eventMetric(AdEventType.CONVERSION, "reconciled");
+        return valueMicros;
     }
 
     @Override
