@@ -117,7 +117,8 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
             AccountNotificationRecipient recipient = notifications.findRecipient(accountId)
                     .orElseThrow(() -> new IllegalArgumentException("account notification target does not exist"));
             if (!stillWanted(recipient.active(), recipient.emailVerified(), purpose)) return null;
-            return new DeliveryClaim(recipient.email(), actionTokens.issue(accountId, purpose));
+            String token = actionTokens.issueForRequest(accountId, purpose, requestedAt);
+            return token == null ? null : new DeliveryClaim(recipient.email(), token);
         });
         AccountNotificationOutcome outcome = AccountNotificationOutcome.SKIPPED;
         if (claim != null) {
@@ -156,7 +157,7 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
                 .orElse(null);
         if (row == null) return null;
         if (!stillWanted(row)) return new Claim(row, null);
-        return new Claim(row, actionTokens.issue(row.accountId(), row.purpose()));
+        return new Claim(row, actionTokens.issueForRequest(row.accountId(), row.purpose(), row.requestedAt()));
     }
 
     /** 요청 뒤 계정이 비활성이 됐거나 확인 상태가 바뀌어 메일이 더는 의미 없으면 보내지 않는다. */

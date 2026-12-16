@@ -1,4 +1,4 @@
-# EXP-131: 핫 SKU 처리 한계 재측정
+# EXP-131: 인기 상품 처리 한계 재측정
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `500/1000/2000 req/s`, VU `max 3,000`, S/P `-`
 

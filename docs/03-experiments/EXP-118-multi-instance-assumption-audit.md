@@ -496,7 +496,7 @@ PgBouncer 1.24.1(`edoburu/pgbouncer:v1.24.1-p0`), `pool_mode=transaction`, `defa
 
 ## 2026-12-03 2 JVM pause 실험
 
-- 스택: hot SKU compose, app 2대, `GATE=off`, generator 2대, 200/s, 90초, stock 1,000
+- 스택: 인기 상품 compose, app 2대, `GATE=off`, generator 2대, 200/s, 90초, stock 1,000
 - 15초 뒤 app-1을 `docker pause`로 40초 정지(lease 30초 초과), 이후 unpause
 - 결과: 199.6/s, dropped 0, p95 780.7ms, p99 1,099.7ms, teardown invariant true
 - workflow 18,002건: RESERVED 1,000, FAILED 17,002, nonterminal 0, attempt_count 2 이상 5건

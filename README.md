@@ -58,7 +58,7 @@ PayPal API 호출은 DB transaction 밖에서 수행한다. 확인된 응답만 
 | 구성 | 켜는 설정 | 상세 |
 |---|---|---|
 | 독립 inventory-location | `atlas.order-inventory-reservation.enabled`, `location-endpoints` | [운영 가이드](docs/operations-guide.md#독립-inventory-location-실행) |
-| 특정 상품 주문 폭주 방어(hot SKU admission gate, Redis) | `atlas.order-inventory-reservation.admission-gate.enabled`, `redis-uri` | [운영 가이드](docs/operations-guide.md#핫-sku-admission-gate-선택) |
+| 특정 상품 주문 폭주 방어(인기 상품 admission gate, Redis) | `atlas.order-inventory-reservation.admission-gate.enabled`, `redis-uri` | [운영 가이드](docs/operations-guide.md#인기-상품-admission-gate-선택) |
 | 과부하 시 요청 거절(load shedding) | `atlas.load-shedding.global.enabled` | [운영 가이드](docs/operations-guide.md#과부하-load-shedding-adr-0157) |
 | 공개 상품 검색 Redis read cache | `atlas.catalog.cache.enabled` | [운영 가이드](docs/operations-guide.md#공개-상품-검색-redis-read-cache-선택) |
 | 예약 이벤트 Kafka 발행(outbox relay) | `atlas.order-inventory-reservation.event-relay.enabled` | [운영 가이드](docs/operations-guide.md#이벤트-로그와-kafka-relay-선택) |

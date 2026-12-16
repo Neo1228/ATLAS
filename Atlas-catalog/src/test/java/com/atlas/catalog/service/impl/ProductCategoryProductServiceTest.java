@@ -48,9 +48,10 @@ class ProductCategoryProductServiceTest {
     private final InventoryService inventory = mock(InventoryService.class);
     private final ProductListingProjectionRepository listingProjections =
             mock(ProductListingProjectionRepository.class);
+    private final ProductChangeEventRepository changeEvents = mock(ProductChangeEventRepository.class);
     private final ProductServiceImpl service = new ProductServiceImpl(sellers, products, categories,
             categoryAssignments, sellerSkus, inventory, Clock.systemUTC(), listingProjections,
-            mock(ProductChangeEventRepository.class), mock(PlatformTransactionManager.class));
+            changeEvents, mock(PlatformTransactionManager.class));
     private final UUID sellerId = UUID.randomUUID();
     private final UUID categoryId = UUID.randomUUID();
 
@@ -192,6 +193,21 @@ class ProductCategoryProductServiceTest {
 
         assertEquals(replacementCategoryId, product.getPrimaryCategoryId());
         assertEquals(List.of(replacementCategoryId), response.categoryIds());
+    }
+
+    @Test
+    void categoryReplacementRecordsSearchReadModelChange() {
+        UUID productId = UUID.randomUUID();
+        Product product = new Product(sellerId, categoryId, "Item", null);
+        ProductCategory category = mock(ProductCategory.class);
+        when(products.findByProductIdAndSellerIdForUpdate(productId, sellerId)).thenReturn(Optional.of(product));
+        when(categories.findAllBySellerIdAndCategoryIdInOrderByCategoryIdAsc(sellerId, List.of(categoryId)))
+                .thenReturn(List.of(category));
+        when(category.getCategoryId()).thenReturn(categoryId);
+
+        service.updateProductCategories(sellerId, productId, List.of(categoryId));
+
+        verify(changeEvents).record(eq(productId), any(Instant.class));
     }
 
     @Test

@@ -12,7 +12,7 @@ public final class AdmissionException extends RuntimeException {
         LIVE_TICKET_LIMIT_REACHED,
         /** TTL 안에 승격될 수 없어 ticket을 발급하지 않았다. */
         QUEUE_FULL,
-        /** hot SKU checkout에 필요한 ticket이 없다. */
+        /** 인기 상품 checkout에 필요한 ticket이 없다. */
         QUEUE_REQUIRED,
         /** ticket이 아직 slot을 얻지 못했다(대기 중). */
         QUEUE_WAITING,

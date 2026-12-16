@@ -12,7 +12,7 @@
 
 - 기존 Seller-SKU queue의 공정성 범위: ticket을 이미 받은 구매자 사이의 서버 `sequence` 오름차순
 - 한 구매자의 checkout 완료 후 같은 wave 재진입: 새 구매자보다 앞선 sequence로 slot 재획득
-- 재고가 한 wave에 소진되는 hot SKU: 반복 구매자의 slot 독점과 첫 구매자의 `QUEUE_FULL` 증가
+- 재고가 한 wave에 소진되는 인기 상품: 반복 구매자의 slot 독점과 첫 구매자의 `QUEUE_FULL` 증가
 - join의 빈 slot 선점: 대기자가 있어도 새 join이 slot을 먼저 차지하는 순서 역전
 
 ## 결정
@@ -27,7 +27,7 @@
    - `checkout_slot_acquired_at >= wave_started_at`인 ticket 보유 구매자를 이번 wave 승격 구매자로 판정
 4. join 순서: 기존 대기자 승격 후 빈 slot 재계산, 대기자 존재 시 새 join은 `WAITING`
 5. `position`·`waitingAhead`: 승격과 같은 `(buyer_priority, sequence)` tuple 사용, sweep 전 만료 `WAITING` 제외
-6. 적용 범위: Campaign과 hot SKU ticket 모두, Seller-SKU queue 공유(ADR-0124)
+6. 적용 범위: Campaign과 인기 상품 ticket 모두, Seller-SKU queue 공유(ADR-0124)
 
 ## 결과
 

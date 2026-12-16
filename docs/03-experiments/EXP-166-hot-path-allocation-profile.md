@@ -22,7 +22,7 @@
 
 ## 질문
 
-- 같은 hot-SKU 조건에서 allocation flamegraph와 JFR allocation sample을 실제 부하 중에 남길 수 있는가
+- 같은 인기 상품 조건에서 allocation flamegraph와 JFR allocation sample을 실제 부하 중에 남길 수 있는가
 - CPU profile에서 보이지 않던 allocation 집중이 어느 thread와 class에 있는가
 - recovery workflow가 정착하지 않은 60초 창의 allocation이 주문 요청 경로와 어떻게 다른가
 

@@ -122,7 +122,7 @@ threads.max ≥ 필요 동시 요청을 정상 경로와 overload 경로로 분�
 Hikari max × 앱 인스턴스 수 ≤ max_connections × 0.8
 ```
 
-현재 compose hot-SKU 측정 구성은 PostgreSQL `max_connections`를 별도로 올리지 않아 이미지 기본 **100**, 앱 Hikari `maximum-pool-size` **10**, 앱 최대 3대. 앱 3대 기준 필요 연결 30 ≤ 100 × 0.8 = 80으로 예산 안. pooler는 이 구성에서 불필요, 앱 4대 이상이나 pool 상향 시 재계산
+현재 compose 인기 상품 측정 구성은 PostgreSQL `max_connections`를 별도로 올리지 않아 이미지 기본 **100**, 앱 Hikari `maximum-pool-size` **10**, 앱 최대 3대. 앱 3대 기준 필요 연결 30 ≤ 100 × 0.8 = 80으로 예산 안. pooler는 이 구성에서 불필요, 앱 4대 이상이나 pool 상향 시 재계산
 
 thread 산정은 Little's law. EXP-148 clean 2×2(2,000/s)에서 40 threads는 완료 1,928.7/s, p95 259.6ms, p99 2,061.5ms, 앱 CPU 최대 296.6%, 200 threads는 완료 1,894.3/s, p95 202.1ms, p99 2,275.0ms, 앱 CPU 최대 254.3%. 두 조건 모두 Hikari pending 0, fail_open 0
 

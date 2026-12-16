@@ -566,8 +566,9 @@ atlas:
       url: ${ATLAS_CATALOG_SEARCH_READ_POOL_URL:}
       username: ${ATLAS_CATALOG_SEARCH_READ_POOL_USERNAME:}
       password: ${ATLAS_CATALOG_SEARCH_READ_POOL_PASSWORD:}
-      # 읽기 전용 공개 조회를 read pool/replica로 보낸다. read-after-write가 필요한 경로(주문 가능 판정, 쓰기 직후 판매자 조회)는 제외한다.
-      routed-transactions: ${ATLAS_CATALOG_SEARCH_READ_POOL_ROUTED:com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts,com.atlas.catalog.service.impl.ProductServiceImpl.listProductsPage,com.atlas.catalog.service.impl.ProductServiceImpl.findProduct}
+      # 검색 read cache/read model 경로만 기본 routing한다. 공개 목록·상세도 운영에서 replica lag를 명시적으로 허용할 때만
+      # routed-transactions에 추가한다. 기본값은 주문 가능 판정·상품 상세의 read-after-write를 primary에 둔다.
+      routed-transactions: ${ATLAS_CATALOG_SEARCH_READ_POOL_ROUTED:com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts}
       hikari:
         pool-name: search-read
         maximum-pool-size: ${ATLAS_CATALOG_SEARCH_READ_POOL_MAX:5}

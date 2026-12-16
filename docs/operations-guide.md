@@ -1058,7 +1058,7 @@ pg_basebackup -D /base/data -Fp -X stream -c fast -U atlas
   - 시도 횟수를 0으로 되돌리고, `NEEDS_REVIEW`가 아니면 현재 상태를 그대로 돌려줘 반복 호출에 안전
   - 원격 재고를 풀기 때문에 주문을 계속 진행하려는 경우에는 미사용
 
-## 핫 SKU admission gate (선택)
+## 인기 상품 admission gate (선택)
 
 한 SKU에 요청이 몰리면 품절 요청도 order DB에 reservation workflow 행 생성. 승인 불가 요청이 DB 쓰기와 CPU를 먼저 소모
 
@@ -1166,9 +1166,9 @@ GATE=redis REDIS_KILL_AFTER=<초> load-tests/run-hot-sku-coordinator.sh
 
 위 결과는 모두 **단일 호스트 탐색적 측정**이며 운영 처리량, SLO, 용량 보장이 미해당. Redis 지연, 장애 격리는 같은 호스트 안 container 사이의 조건에서만 관찰
 
-## 재고가 적은 핫 SKU admission queue (선택)
+## 재고가 적은 인기 상품 admission queue (선택)
 
-SKU를 hot으로 표시하면 일반 장바구니 checkout도 Campaign과 같은 Seller-SKU FIFO queue, checkout slot 사용. 새 인프라나 새 환경 변수는 없고, K(`max-active-checkouts`)와 ticket TTL은 기존 `atlas.admission.*` 값을 그대로 사용([ADR-0124](02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md), [EXP-138](03-experiments/EXP-138-hot-sku-admission-queue-and-waiting-ux.md))
+SKU를 인기 상품으로 표시하면 일반 장바구니 checkout도 Campaign과 같은 Seller-SKU FIFO queue, checkout slot 사용. 새 인프라나 새 환경 변수는 없고, K(`max-active-checkouts`)와 ticket TTL은 기존 `atlas.admission.*` 값을 그대로 사용([ADR-0124](02-decisions/adr/ADR-0124-hot-sku-admission-queue-and-waiting-ux.md), [EXP-138](03-experiments/EXP-138-hot-sku-admission-queue-and-waiting-ux.md))
 
 - buyer-turn 공정성 지표: `atlas.admission.fairness.jain`(최악 SKU Jain), `repeat_share`(2회 이상 승격 구매자 비율), `waiter_expired_ratio`(slot 없이 만료된 비율). `ATLAS_ADMISSION_FAIRNESS_METRICS_ENABLED=true`일 때 1분 주기, seller, SKU, buyer tag 0건
 
@@ -1204,8 +1204,8 @@ curl -X POST "$BASE/api/buyers/$BUYER_REF/cart/checkout" \
 ```
 
 - TTL 안에 승격 불가 join은 ticket을 만들지 않고 `429 QUEUE_FULL`과 `Retry-After: TTL`을 반환. 대기 ticket은 K개까지만 발급되므로 50,000명이 와도 50,000개 ticket, 폴러 미생성
-- 한 장바구니에 hot SKU가 둘 이상이면 400. checkout이 실패하면 ticket 상태 변경도 같은 트랜잭션에서 롤백돼 slot 보존
-- hot을 끄면 새 join만 막고, 이미 발급된 ticket은 TTL까지 checkout 사용
+- 한 장바구니에 인기 상품이 둘 이상이면 400. checkout이 실패하면 ticket 상태 변경도 같은 트랜잭션에서 롤백돼 slot 보존
+- 인기 상품 표시를 끄면 새 join만 막고, 이미 발급된 ticket은 TTL까지 checkout 사용
 
 ## 이벤트 로그와 Kafka relay (선택)
 
@@ -1380,7 +1380,7 @@ payload는 `schemaVersion`으로 버전을 관리
 - 락 대기(T6, T7)
   - 지표: `atlas.db.lock_wait.sessions`와 `oldest_seconds{wait_event}` 두 값
   - 임계: `wait_event=advisory`의 `oldest_seconds`가 2.5초(앱 `lock_timeout` 5초의 절반) 이상인 경우가 5분에 3번 이상이거나 55P03 응답 증가
-  - 전환: 판매자 락 안의 작업 축소, 예약 원장 분리, 핫 SKU면 Redis gate(ADR-0066)
+  - 전환: 판매자 락 안의 작업 축소, 예약 원장 분리, 인기 상품이면 Redis gate(ADR-0066)
 - 판매자 이력 조회(3.2)
   - 지표: 정산서와 지급 화면 라우트의 `http.server.requests` p95, 환불 라우트 p95, 마감 커서 지연(아래 "판매자 잔액 마감" 질의)
   - 임계: p95 50 ms 초과 또는 마감 커서 지연 10분(안전 지연 5분 + 주기의 여러 배) 초과
@@ -1491,7 +1491,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 
 ## 분산 이행 단계별 근거
 
-주문, 재고, 결제를 분산 구성으로 옮기는 8단계 각각의 근거와 남은 공백. 4단계의 hot SKU gate는 4a로 분리
+주문, 재고, 결제를 분산 구성으로 옮기는 8단계 각각의 근거와 남은 공백. 4단계의 인기 상품 gate는 4a로 분리
 
 - 상태: `검증 완료`(근거 문서와 테스트, 실험 존재) / `부분`(일부만 근거) / `미구현`
 - 해석: 실험은 모두 로컬 단일 호스트의 탐색적 측정이라 운영 보장 대상 제외. 수치는 각 문서의 조건(workload, n, 환경)과 함께 해석
@@ -1523,7 +1523,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
 | 2. 재고 잠금 전략 선택 | 검증 완료 |
 | 3. 독립 재고 위치 서비스 | 검증 완료 |
 | 4. 주문 재고 예약 workflow와 복구 | 검증 완료 |
-| 4a. 핫 SKU admission gate (선택) | 부분(2,000/s에서 dropped는 run 사이 변동 0.01~1.44%. 503 load shedding은 한도 8~36 모두 유효 15 run에서 0.48~9.8%(good-rate 중앙값 94.2~99.5%), `critical-limit` 상향으로 0.1% 이하 도달 0건, 기본값 8 유지) |
+| 4a. 인기 상품 admission gate (선택) | 부분(2,000/s에서 dropped는 run 사이 변동 0.01~1.44%. 503 load shedding은 한도 8~36 모두 유효 15 run에서 0.48~9.8%(good-rate 중앙값 94.2~99.5%), `critical-limit` 상향으로 0.1% 이하 도달 0건, 기본값 8 유지) |
 | 5. 독립 결제 서비스 | 미구현(ADR-0075에 따라 in-process 유지) |
 | 5a. 결제 결과 불명 복구 | 검증 완료 |
 | 6. 이벤트 로그와 broker | 검증 완료(옵트인 relay) |
@@ -1574,7 +1574,7 @@ V10 적용: 배분 표에 열을 더하고 기존 행을 1회 충전(V7 추가 �
     - EXP-058은 service 메서드를 직접 호출하는 probe라 HTTP, inventory DB가 빠져 EXP-059 값과 비교 불가
     - 합성 1,000 order/s 목표는 EXP-056에서 77.5%, EXP-058에서 52.9%
     - EXP-059의 1,000/s 실행은 dropped 14,806~16,637건
-- 4a단계 핫 SKU admission gate (선택)
+- 4a단계 인기 상품 admission gate (선택)
   - 근거: [ADR-0066](02-decisions/adr/ADR-0066-redis-admission-gate.md), [EXP-060](03-experiments/EXP-060-hot-sku-admission-gate.md), [EXP-062](03-experiments/EXP-062-admission-gate-paired-comparison.md), [EXP-063](03-experiments/EXP-063-redis-gate-failopen-and-paired-rerun.md), [EXP-156](03-experiments/EXP-156-hot-sku-multi-sku-gate.md), [EXP-157](03-experiments/EXP-157-hot-sku-multi-sku-jfr.md), [EXP-180](03-experiments/EXP-180-hot-sku-4a-hypotheses.md), [EXP-181](03-experiments/EXP-181-hot-sku-4a-shed-limit.md)
     - `RedisStockAdmissionControlTest` 10, `PrecheckStockAdmissionControlTest` 2
   - 측정값과 조건: 재고 100인 SKU 1개, 1,000/s

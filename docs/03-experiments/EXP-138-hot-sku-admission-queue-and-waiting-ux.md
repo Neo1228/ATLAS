@@ -1,4 +1,4 @@
-# EXP-138: 핫 SKU admission 대기열
+# EXP-138: 인기 상품 admission 대기열
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 checkout/s assumed; 200 concurrent`, VU `200`, S/P `-`
 
@@ -37,9 +37,9 @@
 
 ## 문제
 
-- 재고 100인 핫 SKU에 구매자 50,000명이 몰리고 2,000 checkout/s가 도착하는 조건
+- 재고 100인 인기 상품에 구매자 50,000명이 몰리고 2,000 checkout/s가 도착하는 조건
 - admission queue가 없는 일반 상점 경로 → 거절될 요청에도 재고, 예약 트랜잭션 생성, 구매자에게 기다릴 위치, 시간 미제공
-- 이 비용과 대기 조회 비용을 수치로 재고, Seller-SKU 범위 hot queue의 감소 효과 확인
+- 이 비용과 대기 조회 비용을 수치로 재고, Seller-SKU 범위 인기 상품 queue의 감소 효과 확인
 
 ## 측정 조건
 
@@ -59,7 +59,7 @@
 - H3 위치 조회 정의: `status='WAITING'`이고 내 sequence보다 작은 행 수
 - H4 상세: 발급된 대기 ticket의 `estimatedWaitSeconds`는 `ceil(position/K) × TTL` 이상
 
-채택 기준: H1, H2가 성립하고 H3가 이 호스트에서 성립하면 hot queue gate를 기본 동작으로 설정(판매자가 hot으로 표시한 SKU에만)
+채택 기준: H1, H2가 성립하고 H3가 이 호스트에서 성립하면 인기 상품 queue gate를 기본 동작으로 설정(판매자가 인기 상품으로 표시한 SKU에만)
 H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`만 유지. H2가 깨지면 cart gate를 되돌리고 Campaign 경로만 유지
 
 ### 시나리오와 방법
@@ -138,7 +138,7 @@ H3가 깨지면 위치 조회를 폴링 응답에서 제외하고 `Retry-After`�
 ### H4: 대기 계약
 
 - `HotSkuQueueIntegrationTest`에서 재고 100, K=2일 때 5번째 join이 `QUEUE_FULL`과 `Retry-After = TTL`을 받고 ticket 행이 증가 0건. K=1에서 두 번째 ticket의 `estimatedWaitSeconds` 값은 `ceil(1/1) × 120 = 120`
-- 같은 테스트에서 ticket 없는 hot SKU checkout은 429 `QUEUE_REQUIRED`, 대기 ticket은 429 `QUEUE_WAITING`, slot ticket은 200과 주문 1건. 재고 0 SKU에서 실패한 checkout 뒤 ticket은 `CHECKOUT_ACTIVE`, slot 보유 유지
+- 같은 테스트에서 ticket 없는 인기 상품 checkout은 429 `QUEUE_REQUIRED`, 대기 ticket은 429 `QUEUE_WAITING`, slot ticket은 200과 주문 1건. 재고 0 SKU에서 실패한 checkout 뒤 ticket은 `CHECKOUT_ACTIVE`, slot 보유 유지
 
 ## 판단
 

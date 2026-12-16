@@ -290,7 +290,7 @@ main 18커밋(#421~#443) 통합 뒤 읽기 전용 감사 3건, 통합 테스트�
 
 ## 참고 자료
 
-- Alibaba Cloud, [How to Process Hot Spot Data in E-commerce Scenarios](https://www.alibabacloud.com/blog/how-to-process-hot-spot-data-in-e-commerce-scenarios_596491) — hot-SKU contention을 평균 처리량과 분리해 검증하는 배경
+- Alibaba Cloud, [How to Process Hot Spot Data in E-commerce Scenarios](https://www.alibabacloud.com/blog/how-to-process-hot-spot-data-in-e-commerce-scenarios_596491) — 인기 상품 contention을 평균 처리량과 분리해 검증하는 배경
 - Apache Seata, [TCC Mode](https://seata.apache.org/docs/user/mode/tcc/) — Try/Confirm/Cancel 경계의 비교 자료; framework 미도입
 - Alibaba Cloud, [Seata TCC idempotence, empty rollback and suspension](https://www.alibabacloud.com/blog/599647) — cancel-before-reserve와 늦은 Try를 함께 다뤄야 하는 근거
 - Flipkart Tech Blog, [When Good Locks Go Bad: Diagnosing a System Meltdown Under Load](https://blog.flipkart.tech/when-good-locks-go-bad-diagnosing-a-system-meltdown-under-load-0b168c363143) — tail latency와 lock queue를 평균 처리량과 별도로 관찰하는 배경

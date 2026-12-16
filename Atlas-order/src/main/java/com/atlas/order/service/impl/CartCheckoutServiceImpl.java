@@ -361,8 +361,8 @@ public class CartCheckoutServiceImpl implements CartCheckoutService {
     }
 
     /**
-     * 장바구니의 hot Seller-SKU(ADR-0124)에 대해 admission ticket을 확인한다. hot SKU가 없으면 null이다.
-     * 한 장바구니에 hot SKU가 둘 이상이면 ticket 하나로 어느 SKU의 slot인지 모호하므로 거절한다(가장 작은 규칙).
+     * 장바구니의 hot Seller-SKU(ADR-0124)에 대해 admission ticket을 확인한다. 인기 상품가 없으면 null이다.
+     * 한 장바구니에 인기 상품가 둘 이상이면 ticket 하나로 어느 SKU의 slot인지 모호하므로 거절한다(가장 작은 규칙).
      * ticket이 없으면 QUEUE_REQUIRED, 아직 대기 중이면 QUEUE_WAITING(위치·재시도 힌트)을 던진다.
      * 이 메서드가 CHECKOUT_STARTED로 바꾼 ticket은 checkout transaction이 성공할 때만 CHECKOUT_SUBMITTED가 된다.
      */

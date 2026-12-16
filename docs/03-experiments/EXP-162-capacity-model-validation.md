@@ -7,7 +7,7 @@
 ## 질문
 
 - Little's law와 cache hit ratio 산식이 기존 실험의 drop과 p95를 설명하는가
-- hot SKU, global gate, Kafka 결과를 같은 기호로 비교 가능한가
+- 인기 상품, global gate, Kafka 결과를 같은 기호로 비교 가능한가
 - 서비스 분리 판단에 필요한 최소 측정 항목은 무엇인가
 
 ## 방법
@@ -64,9 +64,9 @@ DB QPS_on = 30 × (1 - 0.841) = 4.77/s
 - mixed `L` 52.9는 cache-on 30 rps에서도 cold miss가 동시에 오면 VU 상한을 초과 가능성을 뜻
 - cache off의 DB QPS 30/s와 cache on 4.77/s를 비교하면 DB read 감소는 약 6.3배
 
-## 검증 2: hot SKU
+## 검증 2: 인기 상품
 
-### 입력 (hot SKU)
+### 입력 (인기 상품)
 
 | 값 | 측정 | 조건 |
 |---|---:|---|
@@ -75,7 +75,7 @@ DB QPS_on = 30 × (1 - 0.841) = 4.77/s
 | 완료 | 772.7/s | drop 4,548 |
 | app instance | 1 | 로컬 |
 
-### 산식 (hot SKU)
+### 산식 (인기 상품)
 
 ```text
 L = 1,000 × 2.7 = 2,700
@@ -163,7 +163,7 @@ duplicate_ratio = 108 / 2,000 = 5.4%
 | cache off `L` | 330.4 | 24 VU, drop 587 | 설명 |
 | cache on `L` | 0.49 | drop 0 | 설명 |
 | DB QPS cache on | 4.77/s | miss 144 / 30s | 설명 |
-| hot SKU capacity | 772.7/s | 772.7/s | 기준값 |
+| 인기 상품 capacity | 772.7/s | 772.7/s | 기준값 |
 | global limit | 동시 4 | 2 replica 공유 | 설명 |
 | Kafka duplicate ratio | at-least-once | 5.4% | 설명 |
 

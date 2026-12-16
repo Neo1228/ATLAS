@@ -1,4 +1,4 @@
-# EXP-180: 4a 핫 SKU 격차 가설 검증
+# EXP-180: 4a 인기 상품 격차 가설 검증
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `pre 300 / max 3,000`, S/P `S3/P2`
 
@@ -15,7 +15,7 @@
 
 ## 문제
 
-- 4a 핫 SKU admission gate는 README와 운영 가이드에서 `부분`으로 남은 유일한 단계
+- 4a 인기 상품 admission gate는 README와 운영 가이드에서 `부분`으로 남은 유일한 단계
 - 조건: 2,000/s offered, 총 재고 1,000, 60초, 앱 1대(3 CPU), 단일 호스트
 - 기존 최선 clean run: 완료 약 1,950/s, dropped 2.4~2.6%, p95 약 21ms, p99 약 930ms
 

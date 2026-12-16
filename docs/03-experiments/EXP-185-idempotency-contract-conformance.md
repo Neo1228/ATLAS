@@ -189,7 +189,7 @@
 - 정정 1: `admission_ticket` tombstone purge는 기본 활성(`AdmissionTombstoneWorker`의 `matchIfMissing = true`, `application.yml`의 `purge-enabled: true`), 보존 기준 `P30D`, 하한 1일
   - 이 보존 기간은 코드 주석과 `application.yml`에 "같은 Idempotency-Key 재요청이 기존 ticket을 돌려받는 기간"으로 명시
   - H4의 "만료 정책 문서화 0건"은 admission 한정으로 틀린 서술. 문서화 0건 → admission 1건으로 정정하고 판정에서 이 정정을 반영
-  - 영향: 9, 10번 campaign/hot SKU join의 key는 EXPIRED/CHECKOUT_FAILED 상태 30일 뒤 재사용 가능. 이 재사용의 이중 side effect 여부는 구동 대상 아님(Clock 조작 필요), 코드 근거만 기록
+  - 영향: 9, 10번 campaign/인기 상품 join의 key는 EXPIRED/CHECKOUT_FAILED 상태 30일 뒤 재사용 가능. 이 재사용의 이중 side effect 여부는 구동 대상 아님(Clock 조작 필요), 코드 근거만 기록
 - 정정 2: key 컬럼 보유 테이블은 `V1__baseline.sql`만 센 20개가 아니라 모듈 마이그레이션 전체 23개(`inventory_reservation`, `inventory_reservation_restock`, `order_inventory_restock` 계열 포함). 구동 결과의 `IDEM-SCHEMA` 줄로 catalog 재집계
 - 정정 3: 엔드포인트는 method+path 기준 40개(controller 41행 중 중복 1). 인벤토리 20행은 같은 서비스 경로를 묶은 행
 
@@ -239,7 +239,7 @@
 ### tenant·범위·보존
 
 - H5a: 경로 소유 자원에 다른 tenant 토큰 + 같은 key → **403 FORBIDDEN, 유출 0건**(10 endpoint). 403 본문의 내부 식별자 0건
-- H5b: campaign join key에 buyer 미포함, 선점 시 원래 buyer **409**(`squatter=201`, `victim=409`), hot SKU join 동일, 응답 유출 0건
+- H5b: campaign join key에 buyer 미포함, 선점 시 원래 buyer **409**(`squatter=201`, `victim=409`), 인기 상품 join 동일, 응답 유출 0건
 - R7(같은 tenant, 같은 key, 다른 자원): 8 endpoint 재실행, webhook-requeue 1개 `409`(전역 key). 범위가 자원 범위인 나머지와 다름
 - H4: key table 23개 중 삭제 경로 1개(`admission_ticket`, 기본 활성 `P30D`), 나머지 22개 만료 0건. 사전 등록의 "문서화 0건"은 admission 한정 오류로 정정 절 기록
 - H6: **지지**. 상한 3종 + account-suspension 129자 `500`

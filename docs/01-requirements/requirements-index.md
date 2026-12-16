@@ -345,6 +345,7 @@ FR-032: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-033: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-034: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-035: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
+FR-036: 기능 / ✓ 구현(단위·계약 검증, 통합 CI 대기) / [도메인별 처리 순서와 조회 최신성](../02-decisions/domain-ordering-and-freshness.md), [ADR-0190](../02-decisions/adr/ADR-0190-domain-ordering-freshness-and-terminology.md)
 
 광고 전환은 일치 주문 항목별 금액 스냅숏과 함께 bid당 1건만 기록되고 원 전환 이벤트는 DB에서 불변
 완료된 주문 환불은 원 전환을 수정하지 않고 멱등 `RETRACT` 보정으로 기록되며 `/stats` 전환 가치·ROAS는 원 전환과 보정 합계의 순액
@@ -379,7 +380,7 @@ NFR-003: 비기능 / ✓ 구현(local filter 기본 켜짐, 2-replica global gat
 
 HTTP 진입에서 priority(`CRITICAL`, `HIGH`, `NORMAL`, `LOW`, `BACKGROUND`)별 in-flight 상한을 적용하고, 초과 요청은 queue 없이 503 `LOAD_SHED`와 `Retry-After`로 거절
 2 replica 이상에서는 Redis global budget으로 CRITICAL, HIGH를 제한
-핫 SKU critical-limit 8~36의 효과와 한계는 [EXP-181](../03-experiments/EXP-181-hot-sku-4a-shed-limit.md)
+인기 상품 critical-limit 8~36의 효과와 한계는 [EXP-181](../03-experiments/EXP-181-hot-sku-4a-shed-limit.md)
 
 연결: [ADR-0157](../02-decisions/adr/ADR-0157-prioritized-load-shedding.md), [ADR-0159](../02-decisions/adr/ADR-0159-global-load-shedding-concurrency.md), [EXP-158](../03-experiments/EXP-158-prioritized-load-shedding.md), [EXP-159](../03-experiments/EXP-159-two-replica-global-load-shedding.md), [운영 가이드](../operations-guide.md#과부하-load-shedding-adr-0157)
 
@@ -1230,7 +1231,7 @@ stateDiagram-v2
 |---|---:|---:|---|---|
 | catalog search cache off | 30/s | 9.9/s | p95 300ms 미달 | EXP-161 |
 | catalog search cache on | 30/s | 30.0/s | p95 16.3ms | EXP-161 |
-| hot SKU 단일 row | 1,000/s | 772.7/s | p95 2.7s, drop 4,548 | EXP-131 |
+| 인기 상품 단일 row | 1,000/s | 772.7/s | p95 2.7s, drop 4,548 | EXP-131 |
 | 2-replica global gate | 12 critical VU | limit 4 동시 | shed 3,203 | EXP-159 |
 | Kafka pause20 | 100 event/s | lost 0, duplicate 5.4% | first-delivery 위반 0 | EXP-155 |
 

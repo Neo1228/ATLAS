@@ -12,7 +12,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** 핫 SKU admission의 buyer-turn 공정성 요약 gauge. seller·sku·buyer tag는 쓰지 않는다(ADR-0132). */
+/** 인기 상품 admission의 buyer-turn 공정성 요약 gauge. seller·sku·buyer tag는 쓰지 않는다(ADR-0132). */
 @Component
 @ConditionalOnProperty(name = "atlas.admission.fairness-metrics.enabled", havingValue = "true")
 public class AdmissionFairnessMetricsScheduler {
@@ -31,7 +31,7 @@ public class AdmissionFairnessMetricsScheduler {
                 .register(meters);
         Gauge.builder("atlas.admission.fairness.waiter_expired_ratio", latest,
                         ref -> ref.get().waiterExpiredRatio())
-                .description("Share of hot SKU tickets created in the window that expired without a slot")
+                .description("Share of popular SKU tickets created in the window that expired without a slot")
                 .register(meters);
     }
 

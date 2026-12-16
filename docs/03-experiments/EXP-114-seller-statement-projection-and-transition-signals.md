@@ -68,7 +68,7 @@
 - 전환 신호: relay `lag_events`, `stalled_seconds`, 복구, 웹훅
 - 지급 큐 최고령 항목 나이 게이지 이미 구현
 - 지표 부재: 큐 표의 죽은 튜플, 크기, claim 질의 지연, 락 대기
-- 지표 부재: 원장 삽입 지연, 핫 SKU 경합
+- 지표 부재: 원장 삽입 지연, 인기 상품 경합
 - advisory 락 7곳: 판매자 지급/재고 SKU/위치/용량 조정/구매자/주문 환불/결제 환불
 - 같은 `pg_advisory_xact_lock(hashtextextended(?, 0))` 꼴, DB 쪽 종류 구분 불가
 
@@ -350,7 +350,7 @@
 | relay lag, stalled(T4) | 이미 있음(`relay.lag_events`, `stalled_seconds`), 임계만 문서화 | ADR-0067 |
 | 판매자 락 대기(T6) | 옵트인 게이지(락 종류별)로 구현, 용도별 분리 미실시 | advisory 락 7곳이 같은 함수라 DB에서 용도 구분 불가, 질의 비용 0.3 ms(계획 0.5 ms) |
 | 원장 삽입 지연(T5) | 지표 미도입 | settlement 모듈의 Micrometer 의존 부재, 주원인은 락 안 이력 합산(H2) |
-| 핫 SKU 경합(T7) | 락 대기 게이지의 `transactionid`, `tuple` 종류로 간접 관찰, SKU별 지표 미도입 | SKU 라벨은 고카디널리티, 핫 SKU 측정은 EXP-042, 055, 062 |
+| 인기 상품 경합(T7) | 락 대기 게이지의 `transactionid`, `tuple` 종류로 간접 관찰, SKU별 지표 미도입 | SKU 라벨은 고카디널리티, 인기 상품 측정은 EXP-042, 055, 062 |
 
 - 원장 삽입 지연 판단: 쓰기 라우트는 `http.server.requests`가 이미 존재, 이번 측정의 원장 삽입 비용 주원인은 삽입이 아니라 락 안 이력 합산(H2), A1이 그 비용 감소
 

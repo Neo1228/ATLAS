@@ -24,7 +24,7 @@
 
 ## 질문
 
-- hot-SKU 주문 경로 부하 중 JVM CPU 샘플을 JFR과 async-profiler로 같은 실행에서 남길 수 있는가
+- 인기 상품 주문 경로 부하 중 JVM CPU 샘플을 JFR과 async-profiler로 같은 실행에서 남길 수 있는가
 - 실제 상위 CPU method를 재현 가능한 캡처로 남길 수 있는가
 
 ## 조건

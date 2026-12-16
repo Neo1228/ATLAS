@@ -49,6 +49,7 @@ class ProductChangeEventConsumerIntegrationTest {
                 KAFKA.getBootstrapServers(), TOPIC, "catalog-search-it", 500);
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();
+        UUID c = UUID.randomUUID();
         consumer.start();
         try {
             try (KafkaProducer<String, String> producer = producer()) {
@@ -59,6 +60,7 @@ class ProductChangeEventConsumerIntegrationTest {
                         new String[] {a.toString(), json(a, 2, "ACTIVE", true)},
                         new String[] {a.toString(), "{not json"},
                         new String[] {b.toString(), json(b, 1, "ACTIVE", true)},
+                        new String[] {c.toString(), jsonWithSchema(c, 1, 2, "ACTIVE", true)},
                         new String[] {a.toString(), json(a, 3, "INACTIVE", true)},
                         new String[] {b.toString(), json(b, 1, "ACTIVE", true)})) {
                     producer.send(new ProducerRecord<>(TOPIC, event[0], event[1]));
@@ -69,6 +71,7 @@ class ProductChangeEventConsumerIntegrationTest {
             await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> {
                 assertThat(version(jdbc, a)).isEqualTo(3L);
                 assertThat(version(jdbc, b)).isEqualTo(1L);
+                assertThat(version(jdbc, c)).isNull();
             });
         } finally {
             consumer.stop();
@@ -84,10 +87,14 @@ class ProductChangeEventConsumerIntegrationTest {
     }
 
     private static String json(UUID id, long version, String status, boolean online) {
+        return jsonWithSchema(id, version, 1, status, online);
+    }
+
+    private static String jsonWithSchema(UUID id, long version, int schemaVersion, String status, boolean online) {
         return """
-                {"schemaVersion":1,"eventId":%d,"productId":"%s","version":%d,"sellerId":"%s","primaryCategoryId":"%s",\
+                {"schemaVersion":%d,"eventId":%d,"productId":"%s","version":%d,"sellerId":"%s","primaryCategoryId":"%s",\
                 "name":"러닝화 %d","description":"설명","status":"%s","onlineAvailable":%s,\
-                "occurredAt":"2026-12-11T00:00:00Z"}""".formatted(version, id, version, UUID.randomUUID(),
+                "occurredAt":"2026-12-11T00:00:00Z"}""".formatted(schemaVersion, version, id, version, UUID.randomUUID(),
                 UUID.randomUUID(), version, status, online);
     }
 

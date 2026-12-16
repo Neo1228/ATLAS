@@ -1,4 +1,4 @@
-# EXP-148: 핫 SKU 2,000/s 거절 경로 CPU 프로파일
+# EXP-148: 인기 상품 2,000/s 거절 경로 CPU 프로파일
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `40 threads`, S/P `-`
 
