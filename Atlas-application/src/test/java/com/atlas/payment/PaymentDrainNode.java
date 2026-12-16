@@ -134,6 +134,8 @@ public final class PaymentDrainNode {
                 "--spring.profiles.active=observability", "--server.port=0", "--management.server.port=0",
                 "--atlas.scheduling.enabled=" + !manual, "--atlas.account.notification.worker.enabled=false",
                 "--atlas.payment.paypal.webhook-retry.worker.enabled=false",
+                // 알림 작업은 껐지만 계정 서비스의 JavaMailSender 빈은 필요하다. 외부 송신 0건을 위해 loopback만 지정한다.
+                "--spring.mail.host=127.0.0.1", "--spring.mail.port=1",
                 "--spring.main.banner-mode=off", "--logging.level.root=WARN")) {
             var env = context.getEnvironment();
             var worker = context.getBean("paymentRecoveryTaskScheduler", ThreadPoolTaskScheduler.class);
