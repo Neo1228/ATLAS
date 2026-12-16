@@ -40,7 +40,7 @@
 3. **이벤트 처리 순서와 실패 경계**
    - 같은 aggregate의 이벤트는 Kafka key와 aggregate version 또는 xmin-safe cursor 중 하나로 순서를 보장한다.
    - 해석할 수 없는 schemaVersion·malformed 레코드는 partition 전체를 영원히 막지 않는다. payload 계약상 소비자가 정지해야 하는 경우(정산 원장 unknown version)는 ADR-0103에 따라 정지하고, 상품 검색 consumer처럼 계속 진행할 수 있는 경로는 DLQ로 보존한 뒤 다음 레코드를 처리한다.
-   - 알림처럼 이벤트 body에 토큰을 넣지 않는 경로는 `requestedAt`을 토큰 생성 시각으로 기록하고 같은 계정·목적의 더 새로운 토큰이 있으면 오래된 요청을 skip한다.
+   - 알림처럼 이벤트 body에 토큰을 넣지 않는 경로는 요청 순서 판별용 `requested_at`과 실제 토큰 발급 시각(`created_at`·`expires_at`)을 분리한다. 더 새로운 요청이 있으면 오래된 요청을 skip하되, 지연 전달된 요청의 링크 만료는 실제 발급 시각부터 계산한다.
 4. **read replica 기본 routing 제한**
    - 공개 목록·상세는 가격·판매 상태·노출 여부가 사용자 행동에 바로 영향을 주므로 기본 primary를 유지한다. replica를 쓰려면 `routed-transactions`에 명시적으로 추가하고 lag 허용 정책을 문서화한다.
    - 검색 read cache/read model은 version·TTL로 stale 범위를 계량하며 주문 가능 판정과 분리한다.
@@ -50,6 +50,14 @@
 ## 도메인별 계약
 
 상세 표와 각 경로의 실패 시 동작은 [도메인별 처리 순서와 조회 최신성](../domain-ordering-and-freshness.md)에 둔다.
+
+## 후속 정정: 지연 비밀번호 재설정 메일 링크
+
+- **문제**: 초기 구현은 요청 순서 판별을 위해 `requestedAt`을 토큰 `created_at`·`expires_at`에 그대로 사용했다. outbox backlog이 비밀번호 재설정 lifetime(30분)을 넘기면 첫 전달 시점에 이미 만료된 링크를 보내면서 `sent`로 기록했다.
+- **개선 전**: `expires_at = requestedAt + 30m`; 31분 지연 전달 시 `sent` 후 링크 검증 실패.
+- **개선 후**: `account_action_token.requested_at`을 요청 순서 판별에만 쓰고, `created_at`·`expires_at`은 실제 발급 시각(`clock.instant()`) 기준으로 기록한다. 기존 토큰은 `requested_at`이 null이므로 조회에서 `created_at`으로 fallback한다. 대량 UPDATE·SET NOT NULL migration을 피해 잠금 시간을 늘리지 않는다.
+- **검증**: `ActionTokenIssuerTest`에 31분 지연 요청의 `requested_at`·`issuedAt`·`expiresAt` 분리 검증 추가, `AccountNotificationOutboxIntegrationTest`에 31분 backlog 뒤 메일 링크로 `resetPassword` 성공 시나리오 추가. 로컬 Docker(Colima)에서 통합 테스트 포함 전부 통과(`delayedPasswordResetEmailLinkStillResetsPassword`, `staleNotificationEventDoesNotReplaceNewerActionToken`).
+- **한계**: 지연 전달 중 새 요청이 끼어들면 오래된 요청은 skip된다. 이는 최신 링크 보호를 위한 의도된 동작이다.
 
 ## 검증과 한계
 

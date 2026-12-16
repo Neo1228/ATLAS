@@ -47,9 +47,10 @@ final class ActionTokenIssuer {
     String issueForRequest(UUID accountId, AccountActionTokenPurpose purpose, Instant requestedAt) {
         if (requestedAt == null) throw new IllegalArgumentException("Notification requestedAt is required");
         String token = newSecret();
-        Instant expiresAt = requestedAt.plus(lifetime(purpose));
-        return accounts.replaceActionTokenForRequest(accountId, purpose, sha256Hex(token), requestedAt, expiresAt)
-                ? token : null;
+        Instant issuedAt = clock.instant();
+        Instant expiresAt = issuedAt.plus(lifetime(purpose));
+        return accounts.replaceActionTokenForRequest(accountId, purpose, sha256Hex(token), requestedAt, issuedAt,
+                expiresAt) ? token : null;
     }
 
     private static Duration lifetime(AccountActionTokenPurpose purpose) {

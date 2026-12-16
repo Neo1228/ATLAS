@@ -98,31 +98,34 @@ public class AccountRepository {
                 WHERE account_id = ? AND purpose = ? AND consumed_at IS NULL
                 """, Timestamp.from(issuedAt), accountId, purpose.name());
         jdbc.update("""
-                INSERT INTO account_action_token(account_id, purpose, token_hash, created_at, expires_at)
-                VALUES (?, ?, ?, ?, ?)
-                """, accountId, purpose.name(), tokenHash, Timestamp.from(issuedAt), Timestamp.from(expiresAt));
+                INSERT INTO account_action_token(account_id, purpose, token_hash, requested_at, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, accountId, purpose.name(), tokenHash, Timestamp.from(issuedAt), Timestamp.from(issuedAt),
+                Timestamp.from(expiresAt));
     }
 
     /**
-     * outbox/consumer가 전달한 요청 시각을 토큰 생성 시각으로 기록한다. 같은 계정·목적의 기존 토큰보다
-     * 오래된 요청(늦게 도착한 재전송·DLQ replay)이면 새 토큰을 만들지 않아 최신 링크를 무효화하지 않는다.
+     * outbox/consumer 요청의 순서 판별용 requested_at과 실제 토큰 발급 시각(created_at·expires_at)을 분리해 기록한다.
+     * 같은 계정·목적의 기존 요청보다 오래된 요청(늦게 도착한 재전송·DLQ replay)이면 새 토큰을 만들지 않아
+     * 최신 링크를 무효화하지 않는다. 지연 전달이어도 링크 유효기간은 실제 발급 시각부터 계산한다.
      */
     public boolean replaceActionTokenForRequest(UUID accountId, AccountActionTokenPurpose purpose, String tokenHash,
-            Instant requestedAt, Instant expiresAt) {
+            Instant requestedAt, Instant issuedAt, Instant expiresAt) {
         jdbc.queryForObject("SELECT account_id FROM user_account WHERE account_id = ? FOR UPDATE",
                 UUID.class, accountId);
         Timestamp latest = jdbc.queryForObject("""
-                SELECT MAX(created_at) FROM account_action_token WHERE account_id = ? AND purpose = ?
+                SELECT MAX(COALESCE(requested_at, created_at)) FROM account_action_token WHERE account_id = ? AND purpose = ?
                 """, Timestamp.class, accountId, purpose.name());
         if (latest != null && latest.toInstant().isAfter(requestedAt)) return false;
         jdbc.update("""
                 UPDATE account_action_token SET consumed_at = ?
                 WHERE account_id = ? AND purpose = ? AND consumed_at IS NULL
-                """, Timestamp.from(requestedAt), accountId, purpose.name());
+                """, Timestamp.from(issuedAt), accountId, purpose.name());
         jdbc.update("""
-                INSERT INTO account_action_token(account_id, purpose, token_hash, created_at, expires_at)
-                VALUES (?, ?, ?, ?, ?)
-                """, accountId, purpose.name(), tokenHash, Timestamp.from(requestedAt), Timestamp.from(expiresAt));
+                INSERT INTO account_action_token(account_id, purpose, token_hash, requested_at, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, accountId, purpose.name(), tokenHash, Timestamp.from(requestedAt), Timestamp.from(issuedAt),
+                Timestamp.from(expiresAt));
         return true;
     }
 
