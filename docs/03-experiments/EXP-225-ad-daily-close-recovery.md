@@ -1,6 +1,8 @@
 # EXP-225 광고 전환 일별 마감의 완결성·중단 복구 검증
 
 - 상태: 단위·계약 검증 완료, PostgreSQL 실험 보류
+- 분류: S0/P0, 용량 주장 미해당
+- 전환 조건: [ADR-0204](../02-decisions/adr/ADR-0204-ad-daily-close-recovery.md#개선-후-확인과-한계), [운영 가이드](../operations-guide.md#광고-귀속과-마감의-통합-점검)
 - 날짜: 2026-12-16
 - 관련: [#1340](https://github.com/Neo1228/ATLAS/issues/1340), [ADR-0204](../02-decisions/adr/ADR-0204-ad-daily-close-recovery.md), [실행 계획](../plans/issue-1340-ad-close-recovery.md)
 
@@ -31,7 +33,9 @@
 |---|---|---|
 | 11:09:46~11:10:07 | 아래 ① | 0, 애플리케이션과 전체 테스트 소스 컴파일, bootJar 생성 |
 | 11:10:26~11:11:08 | 아래 ② | 0, 체크스타일·패키지·소유권·모듈 경계 및 단위 시험 통과 |
-| 11:10:37 | `docker compose -f compose.yaml config --quiet` | 0, 설정 해석 확인 |
+| 11:10:37 | `docker compose -f compose.yaml config --quiet` | 0, 기본 프로필의 설정 해석 확인 |
+| 11:16:00 | 기본 프로필의 Compose JSON에서 application 조회 | 1, 해당 프로필에 postgres와 mailpit만 포함 |
+| 11:16:08 | `docker compose --env-file /dev/null -f compose.yaml --profile '*' config --format json` | 0, application 설정 3조건 × 5키 일치 |
 | 11:09:50~11:11:48 | 메인 저장소의 `.omp/scripts/measure-lock.sh guard` | 6, 다른 작업의 Testcontainers 실행 중 |
 
 ```bash
@@ -52,6 +56,10 @@ unset ATLAS_TEST_SHARD
   - 광고 모듈 9건: `AdDailyCloseTest` 4건, 기존 금액·서비스 시험 5건
   - 애플리케이션 36건: 스케줄러 4건, 표 소유권 4건, 모듈 경계 11건, 패키지 17건
 - 단위 검증: 시작일·한도, paused 무쓰기, shadow 대조, 실패 범위 분리, UTC 자정의 상한 유지, 재시도와 명세 해시
+- V73 정적 검사: 첫 구현 커밋 `b9785b5f`에서 `python3 scripts/db/migration-lint.py --base origin/main --head HEAD` 종료 0, 지적 0건
+- 설정 경로: [ADR-0127](../02-decisions/adr/ADR-0127-config-keys-must-reach-settings-and-internal-values-are-constants.md)에 따라 Compose 환경 변수와 `application.yml` 설정 키 대조
+- Compose 대조 조건: 기본값, shadow와 한도 15·7·3, guarded와 빈 시작일·배치 한도 0
+- 판정 경계: application 서비스 환경 변수의 전달값 검증으로 한정, 실제 기동 결과와 구분
 - 미실행: 컨테이너 기동이 필요한 V73 실제 적용, PostgreSQL 통합 시험, Docker 이미지·Compose 기동과 스모크, 복구 부하 및 전체 `clean check`
 - 다음 조치: 기존 작업 종료 후 잠금 소유권·컨테이너 격리 확인, 새 시험 DB에서 아래 순서로 재검증
 - 제한: 다른 작업의 컨테이너 종료·재사용, 전역 볼륨 정리, 운영 DB 접속 금지

@@ -2131,6 +2131,18 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 | `ATLAS_AD_CLOSE_BATCH_SIZE` | 20 | 회차별 기한 도래 마감 상한 |
 | `ATLAS_AD_CLOSE_AUDIT_LIMIT` | 10 | 회차별 확정일 재점검 상한 |
 
+### 광고 귀속과 마감의 통합 점검
+
+- #1338의 `AdServingService.auditConversionAttribution()`과 #1340의 `reconcileForClose()` 모두 유지
+- `AdServingServiceImpl` 충돌 지점: 생성자와 전환 대조, 보정 처리, 항목 복원, 기존 직접 마감 진입점
+  - 단일 주문 모드의 적격 결제 시각과 UUID 문자열 순서 유지
+  - 선택한 주문의 항목만 반영하고, 혼합 주문·불완전 복원의 자동 보정 금지
+  - 원천 미결을 단순 삽입 0건으로 바꾸지 말고 회차 보고의 영향 범위와 사유 유지
+  - `auditConversionAttribution()`의 분류 집계는 원천 대조 참고용이며 마감 허가 근거에서 제외
+- #1338의 `ATLAS_AD_ATTRIBUTION_MODE=pause`와 #1340의 `ATLAS_AD_CLOSE_MODE=paused` 구분
+- #1339의 후보 최적화는 마감 선행 조건에서 제외
+- 통합 커밋에서 단일 주문·후발 환불·미선택 주문의 환불·부분 실패 재검증 전 마감 중지
+
 ### 전환 순서
 
 1. 무조건 전날을 캡처하던 구버전의 실행 중지 확인
@@ -2139,7 +2151,9 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 4. 주문·결제와 광고가 같은 읽기 시점을 공유하는지 확인 후 `guarded`로 소량 재개
 5. 첫 확정일의 순액·명세와 후발 차이 확인 후 한도 조정
 
-기본값 변경의 영향은 신규 일별 스냅숏 생성 중지. 마감 전 날짜는 라이브 통계 유지. 전체 예약·만료까지 멈추는 `atlas.scheduling.enabled=false`를 광고 전용 중지 수단으로 사용 금지.
+- 기본값 변경의 영향: 신규 일별 스냅숏 생성 중지, 미마감 날짜의 라이브 통계 유지
+- 환경 변수: [예시](../.env.example)와 [Compose](../compose.yaml)의 application 서비스에 다섯 키 명시
+- 전체 예약·만료까지 멈추는 `atlas.scheduling.enabled=false`를 광고 전용 중지 수단으로 사용 금지
 
 ### 진단과 복구
 
