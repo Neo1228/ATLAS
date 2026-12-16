@@ -96,8 +96,15 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
         try {
             publisher.publish(claimed.stream().map(AccountNotificationServiceImpl::toRequest).toList());
         } catch (RuntimeException failure) {
-            // 전달 여부를 알 수 없는 행은 지우지 않고 backoff로 다시 예약한다. 이미 도착했다면 소비자 inbox가 거른다.
-            claimed.forEach(row -> recordFailure(row, failure));
+            // Kafka publish 실패는 SMTP 전달 실패가 아니다. claimNext가 올린 attempts를 되돌려 행을 재대기시킨다.
+            // 전달 여부를 알 수 없는 행을 지우지 않으므로 브로커 복구 뒤 다시 relay되고 inbox가 중복을 거른다.
+            claimed.forEach(row -> {
+                if (!notifications.requeueAfterPublishFailure(row.accountId(), row.purpose(), row.leaseOwner(),
+                        backoff(row.attempts()), failure.getClass().getSimpleName())) {
+                    LOGGER.warn("Account notification publish requeue lost lease; purpose={}, accountId={}",
+                            row.purpose(), row.accountId());
+                }
+            });
             throw failure;
         }
         // complete가 false이면 임대가 끝나 다른 relay가 같은 행을 다시 청구한 것이다. 같은 eventId라 중복은 inbox가 거른다.

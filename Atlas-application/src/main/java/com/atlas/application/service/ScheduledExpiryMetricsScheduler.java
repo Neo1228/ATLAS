@@ -38,17 +38,17 @@ public class ScheduledExpiryMetricsScheduler {
         this.meters = Objects.requireNonNull(meters, "meters");
     }
 
-    @Scheduled(fixedDelayString = "${atlas.admission.expiry-poll-interval:PT1S}")
+    @Scheduled(fixedDelayString = "${atlas.admission.expiry-poll-interval:PT1S}", scheduler = "expirySweepTaskScheduler")
     public void expireAdmissionTickets() {
         record("admission", admission::expireDueTickets);
     }
 
-    @Scheduled(fixedDelayString = "${atlas.orders.expiry-poll-interval:PT1S}")
+    @Scheduled(fixedDelayString = "${atlas.orders.expiry-poll-interval:PT1S}", scheduler = "expirySweepTaskScheduler")
     public void expireOrders() {
         record("orders", orders::expireDueOrders);
     }
 
-    @Scheduled(fixedDelayString = "${atlas.orders.expiry-poll-interval:PT1S}")
+    @Scheduled(fixedDelayString = "${atlas.orders.expiry-poll-interval:PT1S}", scheduler = "expirySweepTaskScheduler")
     public void expireCheckouts() {
         record("checkouts", checkouts::expireDueCheckouts);
     }

@@ -22,6 +22,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,7 @@ import org.springframework.stereotype.Service;
 @Service
 @ConditionalOnProperty(name = "atlas.order-inventory-reservation.enabled", havingValue = "true")
 public class LocationRestockServiceImpl implements LocationRestockService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(LocationRestockServiceImpl.class);
     private final LocationReservationRepository workflows;
     private final LocationRestockRepository restocks;
     private final LocationClient inventory;
@@ -169,7 +172,15 @@ public class LocationRestockServiceImpl implements LocationRestockService {
         if (batchSize < 1 || batchSize > 1000) throw new IllegalArgumentException("Invalid restock recovery batch size");
         Instant now = clock.instant();
         List<LocationRestock> due = restocks.claimDue(now, now.plus(leaseDuration), batchSize, null);
-        due.forEach(this::process);
+        for (LocationRestock restock : due) {
+            try {
+                process(restock);
+            } catch (RuntimeException failure) {
+                // lease 만료까지 이 항목은 다시 claim되지 않는다. 같은 batch의 다른 재입고는 계속 처리한다.
+                LOGGER.warn("Inventory restock recovery failed restockKey={} failureType={}",
+                        restock.restockKey(), failure.getClass().getSimpleName());
+            }
+        }
         return due.size();
     }
 

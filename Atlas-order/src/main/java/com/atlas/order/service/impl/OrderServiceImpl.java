@@ -50,6 +50,8 @@ import java.util.UUID;
 import java.util.ArrayList;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +66,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public final class OrderServiceImpl implements OrderService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(OrderServiceImpl.class);
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 221;
 
     private static final OwnerLocks ORDER_LOCKS = new OwnerLocks();
@@ -441,13 +444,21 @@ public final class OrderServiceImpl implements OrderService {
         int expired = 0;
         for (UUID orderId : dueOrders) {
             if (System.nanoTime() >= deadline) break;
-            Integer changed = transactions.execute(status -> {
-                PurchaseOrder order = lockOrder(orderId);
-                if (order.state() != OrderState.RESERVED || clock.instant().isBefore(order.checkoutExpiresAt())) return 0;
-                expire(order);
-                return 1;
-            });
-            expired += changed == null ? 0 : changed;
+            try {
+                Integer changed = transactions.execute(status -> {
+                    PurchaseOrder order = lockOrder(orderId);
+                    if (order.state() != OrderState.RESERVED || clock.instant().isBefore(order.checkoutExpiresAt())) {
+                        return 0;
+                    }
+                    expire(order);
+                    return 1;
+                });
+                expired += changed == null ? 0 : changed;
+            } catch (RuntimeException failure) {
+                // 한 주문의 잠금·상태 오류가 같은 sweep의 다른 만료 주문을 막지 않게 한다.
+                LOGGER.warn("Order expiry sweep failed orderId={} failureType={}",
+                        orderId, failure.getClass().getSimpleName());
+            }
         }
         return expired;
     }

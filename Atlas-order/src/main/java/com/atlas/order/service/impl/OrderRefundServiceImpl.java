@@ -62,6 +62,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 
@@ -513,7 +514,11 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             RefundRecord updated = refunds.findByRefundId(reserved.refundId()).orElse(current);
             return response(updated, currentStatus, payment.providerRefundId());
         }));
-        if (restockService.isPresent()) restockService.get().dispatch(applied.refundId());
+        if (restockService.isPresent() && !TransactionSynchronizationManager.isActualTransactionActive()) {
+            // 외부 transaction(웹훅·대조) 안에서 원격 restock을 호출하면 transaction이 commit되기 전에
+            // location HTTP가 나가고 실패 시 외부 transaction까지 롤백된다. staged 재입고는 전용 worker가 맡는다.
+            restockService.get().dispatch(applied.refundId());
+        }
         return applied;
     }
 

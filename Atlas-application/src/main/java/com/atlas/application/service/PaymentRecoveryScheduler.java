@@ -169,7 +169,6 @@ public class PaymentRecoveryScheduler {
             recovery.expireExhausted(maxAttempts, maxAbandonedClaims, maxAge);
         } catch (RuntimeException exception) {
             recordPollFailure(EXHAUSTED_POLL_STAGE, exception, lastExhaustedFailureLogNanos);
-            return;
         }
         try {
             // 승인 화면에서 이탈한 결제는 callback이 없어 WAITING_FOR_BUYER에 머문다. deadline이
@@ -181,7 +180,6 @@ public class PaymentRecoveryScheduler {
             }
         } catch (RuntimeException exception) {
             recordPollFailure(APPROVAL_RESUME_STAGE, exception, lastApprovalResumeFailureLogNanos);
-            return;
         }
         for (int index = 0; index < batchSize; index++) {
             List<PaymentRecoveryResponse.Job> claimed;

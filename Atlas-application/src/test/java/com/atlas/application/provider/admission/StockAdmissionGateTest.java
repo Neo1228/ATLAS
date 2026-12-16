@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.atlas.application.config.StockAdmissionGateConfiguration;
+import com.atlas.order.exception.LocationClientException;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.dto.request.StockClaimRequest;
@@ -330,6 +331,31 @@ class StockAdmissionGateTest {
         assertThat(failOpenCount(meters, "breaker_open")).isEqualTo(200);
         assertThat(meters.get("atlas.order.admission.gate").tag("result", "fail_open").counter().count())
                 .isEqualTo(201);
+        gate.destroy();
+    }
+
+    @Test
+    void inventoryLookupFailureDoesNotOpenTheRedisBreaker() {
+        LocationClient inventory = mock(LocationClient.class);
+        String sku = "location-fail-" + UUID.randomUUID();
+        when(inventory.availableStock(any(), any(), eq(sku)))
+                .thenThrow(new LocationClientException(LocationClientException.Failure.RETRYABLE_UNKNOWN,
+                        "INVENTORY_UNAVAILABLE", "location down"))
+                .thenReturn(5L);
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        StockAdmissionGate gate = gate("redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort(), inventory,
+                meters);
+        String key = "order-location-fail-" + UUID.randomUUID();
+        List<StockClaimRequest> claim = List.of(new StockClaimRequest(LOCATION, SELLER, sku, 1));
+
+        assertThat(gate.admit(key, claim)).isTrue();
+        assertThat(failOpenCount(meters, "location_unavailable")).isEqualTo(1);
+        assertThat(failOpenCount(meters, "breaker_open")).isZero();
+
+        // Redis breaker가 열리지 않았으므로 다음 요청은 정상적으로 시드되고 승인된다.
+        assertThat(gate.admit("order-recovered-" + UUID.randomUUID(), claim)).isTrue();
+        assertThat(failOpenCount(meters, "location_unavailable")).isEqualTo(1);
+        verify(inventory, times(2)).availableStock(any(), any(), eq(sku));
         gate.destroy();
     }
 

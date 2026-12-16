@@ -97,7 +97,8 @@ public class PayoutDispatchScheduler {
     }
 
     @Scheduled(fixedDelayString = "${atlas.payment.paypal.payouts.worker.poll-interval:PT5S}",
-               initialDelayString = "${atlas.payment.paypal.payouts.worker.initial-delay:PT5S}")
+               initialDelayString = "${atlas.payment.paypal.payouts.worker.initial-delay:PT5S}",
+               scheduler = "payoutDispatchTaskScheduler")
     public void dispatchDue() {
         // 청구 질의 지연(EDA 전환 신호 T1·T2, ADR-0103).
         Timer.Sample claimSample = Timer.start(metrics);

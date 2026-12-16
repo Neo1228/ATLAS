@@ -1,6 +1,6 @@
 # 프로토콜·통신 경계 점검표
 
-ATLAS의 외부 서비스와 분리 JVM, 내부 프로세스 사이 통신을 프로토콜별로 정리한 표이며 근거는 [ADR-0192](adr/ADR-0192-infra-data-structures-and-protocol-boundaries.md), [ADR-0193](adr/ADR-0193-low-level-communication-protocols.md), [ADR-0194](adr/ADR-0194-http-request-total-deadline.md), [EXP-213](../03-experiments/EXP-213-infra-data-structures-and-protocol-verification.md), [EXP-214](../03-experiments/EXP-214-low-level-communication-protocol-evaluation.md), ADR-0195와 [EXP-216](../03-experiments/EXP-216-upstream-retry-after.md) 추가, 후속 후보는 [#1327](https://github.com/Neo1228/ATLAS/issues/1327)
+ATLAS의 외부 서비스와 분리 JVM, 내부 프로세스 사이 통신을 프로토콜별로 정리한 표이며 근거는 [ADR-0192](adr/ADR-0192-infra-data-structures-and-protocol-boundaries.md), [ADR-0193](adr/ADR-0193-low-level-communication-protocols.md), [ADR-0194](adr/ADR-0194-http-request-total-deadline.md), [EXP-213](../03-experiments/EXP-213-infra-data-structures-and-protocol-verification.md), [EXP-214](../03-experiments/EXP-214-low-level-communication-protocol-evaluation.md), ADR-0195와 [EXP-216](../03-experiments/EXP-216-upstream-retry-after.md) 추가, 장애 격리 결정은 [ADR-0196](adr/ADR-0196-failure-propagation-isolation.md), 후속 후보는 [#1327](https://github.com/Neo1228/ATLAS/issues/1327)
 
 ## 적용 현황
 
