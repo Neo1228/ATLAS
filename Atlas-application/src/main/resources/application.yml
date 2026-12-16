@@ -477,7 +477,7 @@ atlas:
       connection-timeout: PT1S
     service-token: ${INVENTORY_LOCATION_SERVICE_TOKEN:}
     location-endpoints: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS:}
-    # simple: HttpURLConnection, jdk: java.net.http.HttpClient. 계약과 timeout은 같다.
+    # simple: HttpURLConnection(HTTP/1.1), jdk: java.net.http.HttpClient(h2c HTTP/2 협상, 서버 미지원 시 HTTP/1.1). 계약과 timeout은 같다.
     location.http-client: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_HTTP_CLIENT:simple}
     connect-timeout: 250ms
     read-timeout: PT2S
