@@ -775,8 +775,8 @@ docker compose --env-file .env.local --profile loadtest run --rm \
   - 기록: 승인 대기 진입 시 `payment_attempt.approval_expires_at` 기록(`ATLAS_PAYMENT_APPROVAL_TTL`, 기본 `PT30M`)
   - 재개: deadline이 지난 `WAITING_FOR_BUYER` job은 worker가 bounded sweep으로 재개. **provider에 실제 상태를 먼저 조회**
   - 판정: 유효한 외부 호출 점유 동안 대기, 최신 조회로 미승인 확인 시에만 종결, 매입 확정 시 원장·주문 대조
-  - 관측: `atlas.payment.approval.claim{result}`의 `BUSY`·`TAKEN_OVER`·`FENCED` 빈도, `atlas.payment.approval.dispatch{path,outcome}`의 `UNKNOWN` 비율과 `atlas.payment.approval.settle{path}` 시간
-  - 대응: `NEEDS_REVIEW`에서 `work_stage`와 `last_error_code` 확인, 주문·재고·원장과 조회 결과 대조
+  - 관측: `atlas.payment.approval.claim{result}`의 `BUSY`, `TAKEN_OVER`, `FENCED` 빈도, `atlas.payment.approval.dispatch{path,outcome}`의 `UNKNOWN` 비율과 `atlas.payment.approval.settle{path}` 시간
+  - 대응: `NEEDS_REVIEW`에서 `work_stage`와 `last_error_code` 확인, 주문, 재고, 원장과 조회 결과 대조
   - 금지: 기한 경과만을 근거로 한 재고 해제, 수동 결제·환불, 점유 일괄 삭제
   - 근거: [ADR-0047](02-decisions/adr/ADR-0047-abandoned-approval-deadline.md), [ADR-0120 정정](02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md), [EXP-227](03-experiments/EXP-227-approval-reentry.md)
 - `NEEDS_REVIEW`는 `/api/internal/payment/recovery/needs-review?limit=20&offset=0`에서 조회. `/api/internal/payment/recovery/{recoveryJobId}/requeue`는 Idempotency-Key와 검토 사유가 필요하며 task당 최대 3회
