@@ -19,6 +19,10 @@ management:
       # 롤링 배포·스케일 아웃 때 readiness로 새 인스턴스 트래픽 유입을 제어한다.
       probes:
         enabled: true
+      group:
+        readiness:
+          # DB에 연결할 수 없는 인스턴스는 트래픽을 받지 않는다. Redis·broker는 선택 기능이므로 readiness에 넣지 않는다.
+          include: readinessState,db
   prometheus:
     metrics:
       export:

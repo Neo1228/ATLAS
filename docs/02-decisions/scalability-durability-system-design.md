@@ -15,7 +15,7 @@
 | queue가 밀리면 무엇을 보는가? | 건수만 보지 않고 가장 오래된 작업의 나이, relay lag/stalled, inbox lease, DLQ count/timestamp를 본다. | ADR-0181, ADR-0187, ADR-0189 |
 | rolling 배포 중 요청과 작업이 끊기는가? | graceful shutdown + readiness probe + scheduler in-flight 대기 + durable effect 뒤 offset commit. | application.yml, SchedulingConfiguration, ADR-0087 |
 | 같은 작업이 두 replica에서 실행되면? | 업무 key unique, inbox, lease owner fencing, provider idempotency key, DLQ replay header가 중복을 흡수한다. | ADR-0107, ADR-0169, ADR-0187 |
-| 데이터가 커지고 읽기가 병목이면? | 공개 검색은 별도 read model/read cache, 공개 목록·상세는 read pool/replica로 분리할 수 있다. 주문·재고·금전 read-after-write는 primary다. | ADR-0168, ADR-0189 |
+| 데이터가 커지고 읽기가 병목이면? | 공개 검색은 별도 read model/read cache로 분리한다. 공개 목록·상세의 read replica routing은 replica lag를 명시적으로 허용할 때만 추가하고, 주문·재고·금전 read-after-write는 primary다. | ADR-0168, ADR-0189, ADR-0190 |
 | 장애가 났을 때 복구 가능한가? | outbox·inbox·원장 append-only·journal guard·audit·DLQ·reconciler가 있고, xmin horizon·lease fencing·DB 시각 계약으로 복구 순서를 지킨다. | ADR-0046, ADR-0067, ADR-0176, ADR-0184, ADR-0188 |
 
 ## 설계 원칙
@@ -37,7 +37,7 @@
 | DB 시계와 앱 시계 차이 | lease claim·만료·retry는 DB `clock_timestamp()` | AccountNotificationRepository, ADR-0184 |
 | 같은 이벤트 중복 전달 | inbox/unique key/version gated, DLQ replay header | ADR-0087, ADR-0169, ADR-0187 |
 | queue 폭주 | 이전 backlog age 경보, backpressure/load shedding, DLQ isolation | ADR-0181, ADR-0189 |
-| read replica lag | 공개 목록·상세만 stale 허용, 주문·재고는 primary | ADR-0189 |
+| read replica lag | 검색만 기본 분리, 목록·상세는 운영자 명시 허용 시에만 stale, 주문·재고는 primary | ADR-0189, ADR-0190 |
 | hot tenant 과부하 | 기존 priority/load shedding과 bucket shard, 필요 시 shuffle-sharding 후속 | REF-169, ADR-0172 |
 
 ## 이번 ADR에서 하지 않은 것

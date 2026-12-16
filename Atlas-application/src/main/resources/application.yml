@@ -234,8 +234,10 @@ atlas:
         poll-interval: PT1S
         batch-size: ${ATLAS_ACCOUNT_NOTIFICATION_WORKER_BATCH_SIZE:20}
     mail:
+      from: ${ATLAS_ACCOUNT_MAIL_FROM:no-reply@localhost}
       # 가입 확인·비밀번호 재설정 링크의 기준 URL. 외부 주소는 HTTPS여야 한다(docs/operations-guide.md).
-      public-base-url: ${ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL:http://localhost:8080}
+      # Compose는 ATLAS_PUBLIC_BASE_URL(host 18080)을 주므로 전용 변수가 없으면 그 값을 따른다.
+      public-base-url: ${ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL:${ATLAS_PUBLIC_BASE_URL:http://localhost:8080}}
     mfa:
       # TOTP secret 암호화 키(base64 32 byte). 비어 있으면 MFA 등록이 실패한다.
       encryption-key: ${ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY:}
@@ -558,6 +560,8 @@ atlas:
       enabled: ${ATLAS_CATALOG_CACHE_ENABLED:false}
       redis-uri: ${ATLAS_CATALOG_CACHE_REDIS_URI:redis://127.0.0.1:6379}
       ttl: ${ATLAS_CATALOG_CACHE_TTL:PT30S}
+      # Redis 장애 시 검색 요청 스레드가 기본 Lettuce timeout까지 묶이지 않게 한다.
+      command-timeout: ${ATLAS_CATALOG_CACHE_COMMAND_TIMEOUT:PT0.2S}
     # 상품 검색 질의 전용 읽기 풀(EXP-190, #1259). 기본 꺼짐. 켜면 검색 transaction(읽기 전용, routed-transactions)만 이 풀로 보내고
     # 쓰기와 나머지 읽기는 spring.datasource 풀을 쓴다. url 이 비면 앱 DB 와 같은 서버(풀만 분리), 값이 있으면 그 서버(streaming replica).
     # username, password 가 비면 spring.datasource 값을 쓴다. 풀이 작은 것이 이득이다(HikariCP pool sizing: 코어 x 2 + 유효 디스크 수).

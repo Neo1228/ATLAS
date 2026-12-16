@@ -90,5 +90,18 @@ class RedisCatalogReadCacheTest {
 
         assertThat(loads).hasValue(2);
         verify(commands, times(1)).get(anyString());
+        verify(connection, times(1)).close();
+    }
+
+    @Test
+    void redisFailureReconnectsAfterShortCircuitWindow() throws InterruptedException {
+        when(commands.get(anyString())).thenThrow(new RedisException("down"));
+
+        cache.version();
+        verify(connection, times(1)).close();
+        Thread.sleep(1_100);
+        cache.version();
+
+        verify(client, times(2)).connect();
     }
 }

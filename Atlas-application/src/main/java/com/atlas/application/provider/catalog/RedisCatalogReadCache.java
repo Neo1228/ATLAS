@@ -74,8 +74,7 @@ public class RedisCatalogReadCache implements CatalogReadCache {
             commands().set(VERSION_KEY, "1");
             return 1L;
         } catch (RuntimeException exception) {
-            markUnavailable();
-            errors.increment();
+            failConnection(exception);
             return 0L;
         }
     }
@@ -93,8 +92,7 @@ public class RedisCatalogReadCache implements CatalogReadCache {
             hits.increment();
             return Optional.of(page);
         } catch (RuntimeException exception) {
-            markUnavailable();
-            errors.increment();
+            failConnection(exception);
             LOGGER.debug("Catalog cache read failed: {}", exception.getClass().getSimpleName());
             return Optional.empty();
         }
@@ -138,8 +136,7 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         try {
             commands().setex(key, ttl.toSeconds(), mapper.writeValueAsString(page));
         } catch (RuntimeException exception) {
-            markUnavailable();
-            errors.increment();
+            failConnection(exception);
             LOGGER.debug("Catalog cache write failed: {}", exception.getClass().getSimpleName());
         }
     }
@@ -161,8 +158,7 @@ public class RedisCatalogReadCache implements CatalogReadCache {
             commands().incr(VERSION_KEY);
             invalidations.increment();
         } catch (RuntimeException exception) {
-            markUnavailable();
-            errors.increment();
+            failConnection(exception);
             LOGGER.debug("Catalog cache invalidation failed: {}", exception.getClass().getSimpleName());
         }
     }
@@ -172,8 +168,7 @@ public class RedisCatalogReadCache implements CatalogReadCache {
             return "OK".equalsIgnoreCase(commands().set(key, token,
                     SetArgs.Builder.nx().px(LOCK_TTL.toMillis())));
         } catch (RuntimeException exception) {
-            markUnavailable();
-            errors.increment();
+            failConnection(exception);
             return false;
         }
     }
@@ -182,8 +177,7 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         try {
             commands().eval(UNLOCK_SCRIPT, ScriptOutputType.INTEGER, new String[] {key}, token);
         } catch (RuntimeException exception) {
-            markUnavailable();
-            errors.increment();
+            failConnection(exception);
         }
     }
 
@@ -197,8 +191,27 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         return System.nanoTime() >= unavailableUntilNanos;
     }
 
+    private void failConnection(RuntimeException exception) {
+        markUnavailable();
+        errors.increment();
+        closeConnection();
+        LOGGER.debug("Catalog cache Redis failure type={}", exception.getClass().getSimpleName());
+    }
+
     private void markUnavailable() {
         unavailableUntilNanos = System.nanoTime() + UNAVAILABLE_WINDOW.toNanos();
+    }
+
+    private synchronized void closeConnection() {
+        StatefulRedisConnection<String, String> current = connection;
+        connection = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (RuntimeException ignored) {
+                // 연결 정리 실패가 원래 Redis 오류 응답을 덮지 않게 한다. 다음 요청이 새 연결을 만든다.
+            }
+        }
     }
 
     private static void sleep() {

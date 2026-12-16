@@ -136,6 +136,7 @@ curl -X POST "localhost:8080/api/buyers/$BUYER_REF/assistant/turns" -H "Authoriz
 - 선택형 MFA endpoint: 인증된 account에서 `POST /api/auth/mfa/enroll`로 enrollment 시작, `/api/auth/mfa/enable`로 활성화, recovery code 10개 발급, `/api/auth/mfa/disable`로 해제
 - SMTP host, 자격 증명과 발신 주소는 [.env.example](../.env.example)의 환경 변수 참조
   - External `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL`은 HTTPS 필수; HTTP는 loopback 개발 주소만 허용
+  - Compose처럼 `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL`을 따로 주지 않으면 `ATLAS_PUBLIC_BASE_URL`을 메일 링크 기준 URL로 사용한다.
   - MFA 설정 전 `ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY`에 `openssl rand -base64 32`로 생성한 32-byte key 설정; 평문 key, 메일 token은 로그나 저장소에 기록 금지
 - 사용자용 메일 화면 미구현. Client는 메일의 one-time token을 API 요청 body로 전달; token의 URL, access log 기록 금지
 

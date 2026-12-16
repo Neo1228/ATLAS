@@ -199,6 +199,23 @@ class AccountNotificationOutboxIntegrationTest {
     }
 
     @Test
+    void pendingNewerRequestSkipsOlderNotificationEvent() {
+        Instant start = startAt();
+        String email = newVerifiedAccount();
+        UUID accountId = accountIdOf(email);
+        accountService.requestPasswordReset(email, newOrigin());
+
+        // 더 새로운 요청이 outbox에 대기 중이면, 아직 토큰 행이 없어도 오래된 이벤트를 먼저 보내지 않는다.
+        assertThat(notifications.deliver(accountId, AccountActionTokenPurpose.PASSWORD_RESET.name(),
+                start.minusSeconds(60)).outcome()).isEqualTo("skipped");
+        assertThat(emails.sent(email)).isEmpty();
+
+        notifications.deliverDue(50);
+        assertThat(emails.sent(email)).hasSize(1);
+        assertThat(outboxRows(accountId)).isZero();
+    }
+
+    @Test
     void staleNotificationEventDoesNotReplaceNewerActionToken() {
         Instant start = startAt();
         String email = newVerifiedAccount();

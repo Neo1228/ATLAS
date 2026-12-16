@@ -4,6 +4,7 @@ import com.atlas.application.provider.catalog.RedisCatalogReadCache;
 import com.atlas.catalog.service.CatalogReadCache;
 import tools.jackson.databind.ObjectMapper;
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisURI;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -19,7 +20,9 @@ import org.springframework.context.annotation.Configuration;
 public class CatalogCacheConfiguration {
     @Bean(destroyMethod = "shutdown")
     RedisClient catalogCacheRedisClient(CatalogCacheProperties properties) {
-        return RedisClient.create(properties.redisUri());
+        RedisURI uri = RedisURI.create(properties.redisUri());
+        uri.setTimeout(properties.commandTimeout());
+        return RedisClient.create(uri);
     }
 
     @Bean
@@ -32,13 +35,17 @@ public class CatalogCacheConfiguration {
     public record CatalogCacheProperties(
             @DefaultValue("false") boolean enabled,
             @DefaultValue("redis://127.0.0.1:6379") String redisUri,
-            @DefaultValue("PT30S") Duration ttl) {
+            @DefaultValue("PT30S") Duration ttl,
+            @DefaultValue("PT0.2S") Duration commandTimeout) {
         public CatalogCacheProperties {
             if (enabled && (redisUri == null || redisUri.isBlank())) {
                 throw new IllegalArgumentException("Catalog cache Redis URI is required");
             }
             if (ttl == null || ttl.isZero() || ttl.isNegative()) {
                 throw new IllegalArgumentException("Catalog cache TTL must be positive");
+            }
+            if (commandTimeout == null || commandTimeout.isZero() || commandTimeout.isNegative()) {
+                throw new IllegalArgumentException("Catalog cache Redis command timeout must be positive");
             }
         }
     }
