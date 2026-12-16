@@ -180,7 +180,7 @@ class BillingRecoveryIsolationIntegrationTest extends BillingRecoveryFixtures {
 
     private void warmUp(UUID plan) {
         Approval warm = parked();
-        stageExpired(warm, Instant.now().minusSeconds(1));
+        stageExpired(warm);
         recoveryWorker.poll();
         assertThat(jobStatus(warm.attempt())).isEqualTo("COMPLETED");
         assertThat(inventory.find(warm.seller(), warm.sku()).available()).isOne();

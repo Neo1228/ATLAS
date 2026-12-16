@@ -44,13 +44,13 @@ class BillingRecoveryRestartIntegrationTest extends BillingRecoveryFixtures {
     @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     void stopAfterTheProviderOutcomeBeforeApplyingItToTheCheckout() {
         UUID id = subscribe(plan(), "ACTIVE");
-        Instant d = Instant.now().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
+        Instant d = jdbc.queryForObject("SELECT clock_timestamp() - INTERVAL '1 second'", Timestamp.class)
+                .toInstant().truncatedTo(ChronoUnit.MILLIS);
         due(id, d);
         billing.billDue();
         assertThat(count("SELECT count(*) FROM subscription_invoice WHERE subscription_id=?", id)).isOne();
         Approval a = parked();
-        expire(a, d);
-        assertThat(recovery.resumeExpiredApprovalWaits(10, d.plusMillis(1))).isOne();
+        stageExpired(a);
         PaymentRecoveryResponse.Job old = claim();
         assertThat(old.operationId()).isEqualTo(a.attempt());
         assertThat(payments.resolveExpiredApproval(a.attempt(), "expired-before-restart").state())

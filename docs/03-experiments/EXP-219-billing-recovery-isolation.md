@@ -165,7 +165,7 @@ docker compose --project-name dot-exp219-1334-smoke-20261216-1152 --project-dire
 - 실행 ID `validation-20261216T115234Z`: 네 배치와 오류 대조의 종료 코드, XML 결과 요약, Gradle 및 Docker 로그 보존. 원자료 커밋 제외
 - 시각 자료: 지연 비교 표본 미수집으로 Grafana 캡처 제외, 실제 검증 증거로 JUnit 결과와 이미지 빌드 로그 사용
 
-### B1 기능 재현과 시각 자료
+### B1 기능 재현과 시각 자료: API 변경 전 기록
 
 2026-12-16 12:47:45–12:49:38 UTC에 `554ccdc6785568d78b8388d09f2a2c067adf4280`의 B1 조건을 한 번 실행했다. Colima 4vCPU와 6.2GB, Temurin JDK 25.0.5, PostgreSQL 18.6을 사용했다. 잠금 확보 시 호스트 load1은 4.87이었지만 기존 BuildKit이 실행 중이라 유휴 환경 기준을 충족하지 못했다. 별도 PostgreSQL과 JUnit의 loopback 대역만 사용했고, 이 회차는 정식 pilot과 비교 표본에서 제외했다.
 
@@ -215,6 +215,16 @@ ATLAS_MEASURE_NO_DOCKER=1 bash "$LOCK" release dot-exp219-1334
 - Grafana 12.1.1 digest: `sha256:a1701c2180249361737a99a01bc770db39381640e4d631825d38ff4535efa47d`
 - 공식 renderer digest: `sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e`
 - 판정 범위: 같은 트랜잭션의 청구서 25건을 독립 표본으로 계산하지 않으며, A0, A1, B0와 반복 B1이 없는 단일 관찰로 격리 효과 판정 불가
+
+## 현재 main과의 호환
+
+- 호환 기준: `de9e9c25a01fb6f04a804f692661793ecb39ae72`
+- 승인 재개 API: `resumeExpiredApprovalWaits(int)`에서 DB 시계 사용
+- 시험 데이터 준비: 같은 트랜잭션에서 승인 만료를 `CURRENT_TIMESTAMP`보다 1µs 앞에 두고 실제 재개 메서드 호출
+- 재개 대조: PENDING, `APPROVAL_WINDOW_EXPIRED`, 재시도 창 시작과 가용 시각의 DB 시계 일치
+- 중복 제거: 웜업, 시간 초과 대조, 재시작 준비에서 같은 재개 fixture 사용
+- 재시작 보존: 만료된 lease의 늦은 완료 거절, 주문과 재고 대조, 청구서 중복 및 매입 효과 0건 검사
+- 기존 그림: API 변경 전 B1 단건의 기록으로 보존, 현재 호환 수정의 실행 근거나 성능 비교로 사용 금지
 
 ## 저장소 규약과 대조
 

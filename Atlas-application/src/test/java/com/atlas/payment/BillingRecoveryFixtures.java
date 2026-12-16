@@ -37,6 +37,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** #1334 전용 서버와 정상 서비스 경로. 측정 구간 전의 약정·시한만 시험 DB에서 조절한다. */
@@ -169,14 +170,21 @@ abstract class BillingRecoveryFixtures extends PayPalIntegrationTestSupport {
                 Timestamp.from(deadline), approval.attempt())).isOne();
     }
 
-    void stageExpired(Approval approval, Instant due) {
-        // 시간 초과 대조와 웜업은 한 번의 실제 조회로 시작한다. 승인 재개와 DB 시계 경합은 본 비교에만 남긴다.
-        expire(approval, due.minusMillis(1));
-        assertThat(recovery.resumeExpiredApprovalWaits(1, due)).isOne();
-        assertThat(count("""
-                SELECT count(*) FROM payment_recovery_job
-                WHERE payment_attempt_id=? AND status='PENDING' AND available_at<=clock_timestamp()
-                """, approval.attempt())).isOne();
+    void stageExpired(Approval approval) {
+        // 기준선 준비만 앞당긴다. 만료 판단과 재개 기록에는 같은 트랜잭션의 DB 시계를 사용한다.
+        new TransactionTemplate(transactions).executeWithoutResult(transaction -> {
+            assertThat(jdbc.update("""
+                    UPDATE payment_attempt SET approval_expires_at = CURRENT_TIMESTAMP - INTERVAL '1 microsecond'
+                    WHERE attempt_id = ?
+                    """, approval.attempt())).isOne();
+            assertThat(recovery.resumeExpiredApprovalWaits(1)).isOne();
+            assertThat(count("""
+                    SELECT count(*) FROM payment_recovery_job
+                    WHERE payment_attempt_id = ? AND status = 'PENDING'
+                      AND available_at = CURRENT_TIMESTAMP AND retry_window_started_at = CURRENT_TIMESTAMP
+                      AND last_error_code = 'APPROVAL_WINDOW_EXPIRED'
+                    """, approval.attempt())).isOne();
+        });
     }
 
     UUID plan() {

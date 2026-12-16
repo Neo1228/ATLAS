@@ -173,7 +173,7 @@ class BillingRecoveryControlsIntegrationTest extends BillingRecoveryFixtures {
     @Test
     void timeoutDoesNotReleaseOrCaptureBeforeARealLookupResolvesTheSameAttempt(TestReporter reporter) throws Exception {
         Approval a = parked();
-        stageExpired(a, dueNow());
+        stageExpired(a);
         delayNextOrderLookup(a.providerId(), Duration.ofSeconds(12));
         AtomicBoolean sawUnknown = new AtomicBoolean();
         doAnswer(invocation -> {
