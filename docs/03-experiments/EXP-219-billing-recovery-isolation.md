@@ -1,6 +1,6 @@
 # EXP-219 결제 승인 복구 지연과 구독 청구서 발행 격리
 
-- 상태: 빌드와 PostgreSQL 기능 계약 검증 완료, pilot과 지연 비교 **미실행**
+- 상태: 빌드와 PostgreSQL 기능 계약 검증 완료, B1 기능 재현과 시각 증거 확인, 정식 pilot과 반복 지연 비교 **미실행**
 - 관련 이슈와 계획: [#1334](https://github.com/Neo1228/ATLAS/issues/1334), [실행 계획](../plans/issue-1334-billing-recovery-isolation.md)
 - 기존 결정과 검증: [ADR-0196](../02-decisions/adr/ADR-0196-failure-propagation-isolation.md), [EXP-217](EXP-217-failure-propagation-verification.md)
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md), 단일 프로세스 JUnit 계약 시험, `S0/P0`, 용량 주장 미해당
@@ -164,6 +164,57 @@ docker compose --project-name dot-exp219-1334-smoke-20261216-1152 --project-dire
 - Dockerfile의 JRE digest: `sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0`
 - 실행 ID `validation-20261216T115234Z`: 네 배치와 오류 대조의 종료 코드, XML 결과 요약, Gradle 및 Docker 로그 보존. 원자료 커밋 제외
 - 시각 자료: 지연 비교 표본 미수집으로 Grafana 캡처 제외, 실제 검증 증거로 JUnit 결과와 이미지 빌드 로그 사용
+
+### B1 기능 재현과 시각 자료
+
+2026-12-16 12:47:45–12:49:38 UTC에 `554ccdc6785568d78b8388d09f2a2c067adf4280`의 B1 조건을 한 번 실행했다. Colima 4vCPU와 6.2GB, Temurin JDK 25.0.5, PostgreSQL 18.6을 사용했다. 잠금 확보 시 호스트 load1은 4.87이었지만 기존 BuildKit이 실행 중이라 유휴 환경 기준을 충족하지 못했다. 별도 PostgreSQL과 JUnit의 loopback 대역만 사용했고, 이 회차는 정식 pilot과 비교 표본에서 제외했다.
+
+| 확인 | 실제 결과 |
+|---|---|
+| JUnit과 대사 | Gradle exit 0, JUnit 1/1·건너뜀 0건, 분석기 무효와 실패 각 0건 |
+| 청구서 발행 | 같은 배치의 25건 모두 마감 전 PostgreSQL 커밋, 첫 커밋 12:48:16.578621 UTC, 예정 시각 대비 1,100.740ms 후 |
+| 결제 복구 | 3초 헤더 지연을 넣은 GET 8건, 첫 복구 poll 24.785초, 첫 청구서 발행과 복구 poll 겹침, 마감 전 복구 종결 8건 |
+| 음성 대조 | 오발행, 추가 POST, 매입, 정산, 재고 이탈 각 0건 |
+| 관찰 표본 | 전체 430개, 최장 공백 257.531ms, DB와 JVM 시계 오차 상한 2.799ms |
+| Prometheus import | `promtool` exit 0, 4개 series·608개 실제 표본, Prometheus API에서 렌더링 대상 각 152개와 양 끝 시각 대조 |
+| Grafana renderer | 내부 네트워크에서 호스트 loopback 포트 미할당으로 첫 회차 exit 1, 같은 원자료와 TSDB로 loopback 포트에 다시 연결한 회차 exit 0, PNG 2장·1600×720, 육안 및 `evidence-check.py --offline` 통과 |
+| 관측 스택 종료 | 자체 관측 컨테이너와 네트워크 종료, 측정 잠금 해제, 전역 prune과 외부 결제사 호출 각 0건 |
+
+위 [전용 DB 실행 환경](#격리-db-후속-검증)에서 JUnit만 실행한 뒤 정제 XML과 분석기 대사를 먼저 확인했다. 아래 `GUI_DIR`에는 유효한 B1 원자료에서 변환한 OpenMetrics와 빈 TSDB 디렉터리를 둔다. Prometheus는 수집 대상 없이 TSDB만 열고, Grafana는 공식 renderer를 사용했다.
+
+```sh
+ATLAS_MEASURE_NO_DOCKER=1 bash "$LOCK" acquire dot-exp219-1334 15
+bash "$LOCK" guard dot-exp219-1334
+BILLING_ISOLATION=1 BILLING_CONDITION=B1 BILLING_OUT="$RUN/b1" ./gradlew --offline --no-daemon --max-workers=2 -Dorg.gradle.java.installations.auto-download=false :Atlas-application:test --rerun --tests '*BillingRecoveryIsolationIntegrationTest'
+docker run --pull=never --rm --network none --label atlasexp=dot-exp219-1334 --user "$(id -u):$(id -g)" -v "$GUI_DIR/tsdb:/prometheus" -v "$GUI_DIR/samples.openmetrics:/samples.openmetrics:ro" --entrypoint /bin/promtool prom/prometheus:v3.5.0 tsdb create-blocks-from openmetrics /samples.openmetrics /prometheus
+ATLAS_MEASURE_NO_DOCKER=1 bash "$LOCK" release dot-exp219-1334
+```
+
+첫 렌더링에서 호스트 loopback 포트를 열지 못해 자체 관측 스택만 종료했다. 원자료 해시를 대조한 뒤 잠금을 다시 확보하고 같은 TSDB로 두 패널을 렌더링했다.
+
+```sh
+ATLAS_MEASURE_NO_DOCKER=1 bash "$LOCK" acquire dot-exp219-1334 8
+bash "$LOCK" guard dot-exp219-1334
+RENDER_WIDTH=1600 RENDER_HEIGHT=720 RENDER_TZ=UTC bash load-tests/evidence/render-panel.sh exp219-contract 1 1797425290500 1797425322260 "$GUI_DIR/exp219-b1-visible-invoices.png"
+RENDER_WIDTH=1600 RENDER_HEIGHT=720 RENDER_TZ=UTC bash load-tests/evidence/render-panel.sh exp219-contract 2 1797425290500 1797425322260 "$GUI_DIR/exp219-b1-recovery-timer.png"
+python3 "$RULES/evidence-check.py" --offline --files "$GUI_DIR/exp219-b1-visible-invoices.png" "$GUI_DIR/exp219-b1-recovery-timer.png"
+ATLAS_MEASURE_NO_DOCKER=1 bash "$LOCK" release dot-exp219-1334
+```
+
+**실제 실행 원자료의 사후 import, 실시간 scrape 아님, 기능 증거, 성능 효과 아님.** 캡처는 12:48:10.500178–12:48:42.260301 UTC의 실제 관찰 표본을 썼다. 시각은 UTC 밀리초로 저장했다. TSDB에서 표본을 보간하거나 빈 구간을 채우지 않았다. 화면의 계단은 표본 사이를 잇는 표시이며 새로운 관찰값이 아니다. 테스트 데이터 식별자와 자격 증명은 두 화면에서 제외했다.
+
+| 패널과 보는 법 | 값의 생성 기준 | SHA-256 |
+|---|---|---|
+| 커밋 뒤 처음 보인 청구서, 0 → 25건 | 관찰 시각까지 첫 관찰을 마친 `billing.csv.seen` 행의 구독별 건수 | `4d11ba555c7561f60f0cfeb78f32f30e1f4da656a0fdbee183e828778f66025e` |
+| 결제 복구 시간 누적, 160.407584 → 24,925.717043ms | `pools.csv.recovery_ms`의 실제 `atlas.payment.recovery.duration` 합계, 웜업 포함, 개별 요청 지연 지표 아님 | `837738e645d5a82132a0580c07fe34a496a1c51328eaf7a885ebbb2d8e99e7f1` |
+
+- 실행 ID: `gui-20261216T124743Z`
+- 관찰 원자료 SHA-256: `pools.csv` `22a13b6a19dfc95e10395f7750937c05ca91fa3eddf12688533b14fb939ee84f`, `billing.csv` `f4d3d962531dbde761e7f0451bd0f80d2646451382e981c066fc35901d22ffb0`
+- OpenMetrics SHA-256: `23ac45fa310674db8c76fde23526cbd40975955d5b4f20e94d6700b68d4d0e67`
+- Prometheus 3.5.0 digest: `sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996`
+- Grafana 12.1.1 digest: `sha256:a1701c2180249361737a99a01bc770db39381640e4d631825d38ff4535efa47d`
+- 공식 renderer digest: `sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e`
+- 판정 범위: 같은 트랜잭션의 청구서 25건을 독립 표본으로 계산하지 않으며, A0, A1, B0와 반복 B1이 없는 단일 관찰로 격리 효과 판정 불가
 
 ## 저장소 규약과 대조
 
