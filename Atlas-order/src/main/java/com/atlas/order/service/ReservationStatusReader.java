@@ -5,7 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** polling status read 계약. application 구현체가 전용 read pool을 소유한다. */
+/** polling status read 계약. order repository 구현체가 전용 read pool을 소유한다. */
 public interface ReservationStatusReader {
     Status find(UUID workflowId);
 

@@ -28,17 +28,20 @@ import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.config.ExpirySweepPolicy;
 import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderService;
+import com.atlas.payment.dto.response.PaymentProviderLossResponse;
 import com.atlas.payment.dto.response.PaymentResponse;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.settlement.service.SettlementService;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -657,6 +660,75 @@ public final class OrderServiceImpl implements OrderService {
             }
         }
         return refunds;
+    }
+
+    @Override
+    public List<OrderViewResponse.AttributionLoss> findAttributionLosses(UUID orderId) {
+        if (orderId == null) throw new IllegalArgumentException("Order id is required");
+        if (orderAttributions == null) {
+            throw new IllegalStateException("Order attribution repository is unavailable");
+        }
+        PurchaseOrder order = repository.findById(orderId).orElse(null);
+        if (order == null) return List.of();
+        List<OrderViewResponse.PaidAttribution> items = orderAttributions.findPaidByOrderId(orderId).stream()
+                .map(OrderServiceImpl::paidAttribution)
+                .toList();
+        if (items.isEmpty()) return List.of();
+        UUID checkoutId = order.checkoutId();
+        List<PaymentProviderLossResponse> losses = payments.findPostedLosses(
+                checkoutId == null ? orderId : null, checkoutId);
+        if (losses.isEmpty()) return List.of();
+        // 항목별 잔액은 원래 항목 금액에서 완료된 환불을 먼저 뺀다. 그래야 이미 환불한 금액에 분쟁 차감을 겹쳐 빼지 않는다.
+        Map<UUID, Long> remaining = new LinkedHashMap<>();
+        for (OrderViewResponse.PaidAttribution item : items) {
+            remaining.put(item.orderItemId(), item.lineTotalWon());
+        }
+        for (OrderViewResponse.AttributionRefund refund : findAttributionRefunds(orderId)) {
+            Long balance = remaining.get(refund.orderItemId());
+            if (balance != null) {
+                remaining.put(refund.orderItemId(), Math.max(0L, balance - refund.amountWon()));
+            }
+        }
+        List<OrderViewResponse.AttributionLoss> allocated = new ArrayList<>();
+        for (PaymentProviderLossResponse loss : losses) {
+            Map<UUID, Long> shares = allocateLoss(remaining, loss.amountWon());
+            for (Map.Entry<UUID, Long> share : shares.entrySet()) {
+                if (share.getValue() <= 0) continue;
+                remaining.put(share.getKey(), remaining.get(share.getKey()) - share.getValue());
+                allocated.add(new OrderViewResponse.AttributionLoss(loss.adjustmentId(), orderId, share.getKey(),
+                        loss.kind().name(), share.getValue(), loss.occurredAt()));
+            }
+        }
+        return List.copyOf(allocated);
+    }
+
+    /** 분쟁·역전 차감을 남은 항목 잔액에 비례해 배분한다. 내림 몫의 나머지는 항목 순서대로 잔액 한도까지 1원씩 나눈다. */
+    private static Map<UUID, Long> allocateLoss(Map<UUID, Long> remaining, long lossWon) {
+        long total = 0L;
+        for (long balance : remaining.values()) total = Math.addExact(total, Math.max(0L, balance));
+        long capped = Math.min(lossWon, total);
+        if (capped <= 0 || total <= 0) return Map.of();
+        Map<UUID, Long> shares = new LinkedHashMap<>();
+        long assigned = 0L;
+        for (Map.Entry<UUID, Long> entry : remaining.entrySet()) {
+            long balance = Math.max(0L, entry.getValue());
+            long share = balance == 0 ? 0L : BigInteger.valueOf(capped)
+                    .multiply(BigInteger.valueOf(balance))
+                    .divide(BigInteger.valueOf(total)).longValueExact();
+            shares.put(entry.getKey(), share);
+            assigned = Math.addExact(assigned, share);
+        }
+        long remainder = capped - assigned;
+        for (Map.Entry<UUID, Long> entry : remaining.entrySet()) {
+            if (remainder <= 0) break;
+            long balance = Math.max(0L, entry.getValue());
+            long share = shares.get(entry.getKey());
+            long added = Math.min(Math.min(balance - share, remainder), balance);
+            if (added <= 0) continue;
+            shares.put(entry.getKey(), share + added);
+            remainder -= added;
+        }
+        return shares;
     }
 
     private static OrderViewResponse.PaidAttribution paidAttribution(

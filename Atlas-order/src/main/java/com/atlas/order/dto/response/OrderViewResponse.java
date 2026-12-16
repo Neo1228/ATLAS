@@ -68,6 +68,14 @@ public final class OrderViewResponse {
     public record AttributionRefund(UUID refundId, UUID orderItemId, long amountWon, Instant occurredAt) {
     }
 
+    /**
+     * 완료된 provider 분쟁·역전 차감의 주문 항목별 배분. 광고 전환 보정 reconciliation의 영수증이다.
+     * {@code kind}는 payment provider adjustment 종류({@code DISPUTE}/{@code REVERSAL})다.
+     */
+    public record AttributionLoss(UUID adjustmentId, UUID orderId, UUID orderItemId, String kind, long amountWon,
+                                  Instant occurredAt) {
+    }
+
     public record Fulfillment(UUID orderId, FulfillmentStatus status, Instant createdAt,
                                            Instant updatedAt, Instant inProgressAt, Instant shippedAt,
                                            Instant deliveredAt) {

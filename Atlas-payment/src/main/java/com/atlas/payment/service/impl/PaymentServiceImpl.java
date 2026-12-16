@@ -17,6 +17,7 @@ import com.atlas.payment.repository.PaymentAttemptRepository;
 import com.atlas.payment.dto.response.PaymentRefundResponse;
 import com.atlas.payment.dto.response.PaymentDisputeHoldResponse;
 import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
+import com.atlas.payment.dto.response.PaymentProviderLossResponse;
 import com.atlas.payment.dto.response.PaymentWebhookResponse;
 import com.atlas.payment.dto.response.PaymentWebhookEventResponse;
 import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
@@ -559,6 +560,11 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     public PaymentProviderAdjustmentResponse findProviderAdjustment(UUID adjustmentId) {
         return webhooks.findProviderAdjustment(adjustmentId);
+    }
+
+    @Override
+    public List<PaymentProviderLossResponse> findPostedLosses(UUID orderId, UUID checkoutId) {
+        return webhooks.findPostedLosses(orderId, checkoutId);
     }
 
     @Override

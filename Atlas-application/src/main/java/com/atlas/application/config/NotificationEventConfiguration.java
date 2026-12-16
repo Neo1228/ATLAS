@@ -1,6 +1,8 @@
 package com.atlas.application.config;
 
 import com.atlas.application.exception.EventInFlightException;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -21,6 +23,7 @@ import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConsumerAwareRecordRecoverer;
 import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
@@ -39,13 +42,15 @@ import org.springframework.util.backoff.FixedBackOff;
  *
  * <p>consumer는 수동 commit(처리를 끝낸 뒤 {@code ack})이고 자동 commit은 끈다. 처리 실패는 같은 record를 backoff로
  * 다시 시도하고, 횟수를 넘기거나 재시도해도 소용없는 실패({@link IllegalArgumentException})는 {@code <topic>.dlq}로 보낸 뒤
- * 다음 record로 넘어가 poison message가 partition을 막지 않는다. 다른 소비자가 처리 중인 이벤트(inbox 임대)는 임대가
- * 끝날 때까지 고정 간격으로 기다리고, DLQ로 보내지 않는다.
+ * 다음 record로 넘어가 poison message가 partition을 막지 않는다. 다른 소비자가 처리 중인 이벤트(inbox 임대,
+ * {@link EventInFlightException})는 2초 간격으로 기다리기만 하고 횟수 제한 없이 DLQ로 보내지 않는다.
  */
 @EnableKafka
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnExpression("${atlas.notification.relay.enabled:false} or ${atlas.notification.consumer.enabled:false}")
 public class NotificationEventConfiguration {
+    private static final long IN_FLIGHT_RETRY_INTERVAL_MILLIS = 2_000L;
+
     @Bean
     public DefaultKafkaProducerFactory<String, String> notificationEventProducerFactory(
             @Value("${atlas.notification.bootstrap-servers:localhost:9092}") String bootstrapServers,
@@ -104,10 +109,12 @@ public class NotificationEventConfiguration {
             @Value("${atlas.notification.consumer.max-attempts:3}") int maxAttempts,
             @Value("${atlas.notification.consumer.initial-backoff:PT1S}") Duration initialBackoff,
             @Value("${atlas.notification.consumer.max-backoff:PT10S}") Duration maxBackoff,
-            @Value("${atlas.notification.consumer.inbox-lease:PT30S}") Duration inboxLease) {
+            @Value("${atlas.notification.consumer.inbox-lease:PT30S}") Duration inboxLease,
+            MeterRegistry meters) {
         if (concurrency < 1 || concurrency > 12 || maxAttempts < 1 || maxPollRecords < 1
                 || heartbeatInterval.compareTo(sessionTimeout.dividedBy(3)) > 0
-                || maxBackoff.compareTo(initialBackoff) < 0) {
+                || maxBackoff.compareTo(initialBackoff) < 0
+                || inboxLease == null || inboxLease.isZero() || inboxLease.isNegative()) {
             throw new IllegalArgumentException("Invalid notification consumer settings");
         }
         Map<String, Object> config = new HashMap<>();
@@ -122,13 +129,12 @@ public class NotificationEventConfiguration {
         config.put(ConsumerConfig.PARTITION_ASSIGNMENT_STRATEGY_CONFIG, CooperativeStickyAssignor.class.getName());
 
         // 재시도해도 같은 결과인 실패는 바로 DLQ로 보낸다. DLQ partition은 producer가 key로 정한다.
-        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(notificationEventKafkaTemplate,
+        DeadLetterPublishingRecoverer deadLetter = new DeadLetterPublishingRecoverer(notificationEventKafkaTemplate,
                 (record, failure) -> new TopicPartition(record.topic() + ".dlq", -1));
-        DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, new FixedBackOff(0, 0));
-        errorHandler.setBackOffFunction((record, failure) -> failure instanceof EventInFlightException
-                // 다른 소비자의 임대가 끝나기를 기다린다. 임대보다 조금 오래 기다린 뒤에도 같으면 DLQ로 보낸다.
-                ? new FixedBackOff(2_000, inboxLease.toSeconds() / 2 + 3)
-                : retryBackOff(maxAttempts, initialBackoff, maxBackoff));
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(deadLetterRecoverer(deadLetter, meters),
+                new FixedBackOff(0, 0));
+        errorHandler.setBackOffFunction((record, failure) ->
+                backOffFor(failure, maxAttempts, initialBackoff, maxBackoff));
         errorHandler.addNotRetryableExceptions(IllegalArgumentException.class);
         errorHandler.setCommitRecovered(true);
 
@@ -138,6 +144,33 @@ public class NotificationEventConfiguration {
         factory.setCommonErrorHandler(errorHandler);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
         return factory;
+    }
+
+    static BackOff backOffFor(Exception failure, int maxAttempts, Duration initialBackoff, Duration maxBackoff) {
+        if (inFlight(failure)) {
+            // 다른 소비자의 inbox 임대가 끝나기를 2초 간격으로 기다린다. 임대는 결국 만료되므로 DLQ로 보내지 않는다.
+            return new FixedBackOff(IN_FLIGHT_RETRY_INTERVAL_MILLIS, FixedBackOff.UNLIMITED_ATTEMPTS);
+        }
+        return retryBackOff(maxAttempts, initialBackoff, maxBackoff);
+    }
+
+    private static boolean inFlight(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof EventInFlightException) return true;
+            if (cause.getCause() == cause) break;
+        }
+        return false;
+    }
+
+    static ConsumerAwareRecordRecoverer deadLetterRecoverer(DeadLetterPublishingRecoverer delegate,
+            MeterRegistry meters) {
+        Counter deadLettered = Counter.builder("atlas.notification.consumer.dead_lettered")
+                .description("읽을 수 없거나 재시도 한도를 넘어 DLQ로 보낸 알림·감사 이벤트")
+                .register(meters);
+        return (record, consumer, failure) -> {
+            delegate.accept(record, consumer, failure);
+            deadLettered.increment();
+        };
     }
 
     private static BackOff retryBackOff(int maxAttempts, Duration initialBackoff, Duration maxBackoff) {

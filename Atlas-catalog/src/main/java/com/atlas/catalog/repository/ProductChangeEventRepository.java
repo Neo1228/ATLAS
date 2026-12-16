@@ -28,18 +28,21 @@ public class ProductChangeEventRepository {
     /**
      * 나가지 않은 변경을 event_id 순으로 lease하고 읽는다. lease 시각은 DB 시각을 쓰고, 본문은 지금 시점의 product
      * 상태다(version은 변경 시점이 아니라 읽은 시점의 값이라 합쳐진 이벤트는 항상 최신 상태를 싣는다).
-     * 상품이 사라진 orphan 행은 본문을 만들 수 없으므로 claim 결과에서 제외한다.
+     * 상품이 사라진 orphan 행은 본문을 만들 수 없으므로 claim 전에 지우고, claim 선택에서도 제외해 오래된 orphan이
+     * batch 자리를 차지하거나 영원한 unpublished backlog로 남지 않게 한다.
      */
     public List<ProductChangeRow> claim(int limit, UUID leaseToken, Duration leaseDuration) {
+        deleteOrphaned();
         return jdbc.query("""
                 WITH claimed AS (
                     UPDATE product_change_event e
                     SET lease_token = ?, lease_until = clock_timestamp() + make_interval(secs => ?)
                     WHERE e.event_id IN (
-                        SELECT event_id FROM product_change_event
-                        WHERE published_at IS NULL
-                          AND (lease_until IS NULL OR lease_until <= clock_timestamp())
-                        ORDER BY event_id LIMIT ? FOR UPDATE SKIP LOCKED)
+                        SELECT e2.event_id FROM product_change_event e2
+                        WHERE e2.published_at IS NULL
+                          AND (e2.lease_until IS NULL OR e2.lease_until <= clock_timestamp())
+                          AND EXISTS (SELECT 1 FROM product p WHERE p.product_id = e2.product_id)
+                        ORDER BY e2.event_id LIMIT ? FOR UPDATE SKIP LOCKED)
                     RETURNING e.event_id, e.product_id, e.occurred_at
                 )
                 SELECT claimed.event_id, claimed.occurred_at, p.product_id, p.version, p.seller_id,
@@ -56,6 +59,15 @@ public class ProductChangeEventRepository {
                 rs.getObject("primary_category_id", UUID.class), rs.getString("name"), rs.getString("description"),
                 rs.getString("status"), rs.getBoolean("online_available")),
                 leaseToken, leaseDuration.toMillis() / 1000.0, limit);
+    }
+
+    /** 상품이 사라진 미발행 outbox 행을 지운다. 본문을 만들 수 없어 영구 backlog로 남을 행이다. */
+    public int deleteOrphaned() {
+        return jdbc.update("""
+                DELETE FROM product_change_event e
+                WHERE e.published_at IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM product p WHERE p.product_id = e.product_id)
+                """);
     }
 
     public int markPublished(List<Long> eventIds, UUID leaseToken) {

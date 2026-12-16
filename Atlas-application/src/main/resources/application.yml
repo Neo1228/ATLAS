@@ -525,6 +525,25 @@ atlas:
       max-backoff: PT10S
       # 다른 소비자가 처리 중이라고 보는 기한. SMTP timeout 합(5초 × 3)보다 길어야 처리 중인 행을 가로채지 않는다.
       inbox-lease: PT30S
+  # 이벤트 DLQ(ADR-0185). 정산 원장·상품 변경 consumer가 읽을 수 없는 record를 <topic>.dlq로 보존한다.
+  # 운영자 API는 기본 꺼짐이고 켠 JVM에서만 운영자 Basic 자격 증명으로 열린다. 조회·replay는 DLQ record를 삭제하거나
+  # 소비 offset을 커밋하지 않는다(자동 삭제 없음). replay record는 원본 위치 기반 dlq-replay header를 가진다.
+  event-dlq:
+    bootstrap-servers: ${ATLAS_EVENT_DLQ_BOOTSTRAP_SERVERS:localhost:9092}
+    # 운영자 API가 조회·replay할 수 있는 원본 topic 허용 목록. DLQ topic은 <topic>.dlq로 파생한다.
+    allowed-topics: ${ATLAS_EVENT_DLQ_ALLOWED_TOPICS:atlas.settlement.ledger-entries,atlas.catalog.product-changes}
+    # 브로커 topic 보관 정책 계약(기본 14일). 애플리케이션은 DLQ record를 자동 삭제하지 않는다.
+    # 근거: 깨진 payload 조사·수정·replay에 영업일 기준 1주 이상이 필요하고, 기본 broker 보관(7일)과 업무 topic 보관(3일)보다
+    # 길게 잡아 조사 중 원문이 먼저 사라지지 않게 하면서 무한 보관은 피한다. 운영 배포는 <topic>.dlq topic 생성 시
+    # retention.ms=1209600000으로 맞춘다. 더 짧게 줄이면 replay 전에 원문이 사라질 수 있다. 하한은 1일이다.
+    retention: ${ATLAS_EVENT_DLQ_RETENTION:P14D}
+    default-batch-size: ${ATLAS_EVENT_DLQ_DEFAULT_BATCH_SIZE:20}
+    max-batch-size: ${ATLAS_EVENT_DLQ_MAX_BATCH_SIZE:100}
+    operator:
+      enabled: ${ATLAS_EVENT_DLQ_OPERATOR_ENABLED:false}
+      username: ${ATLAS_EVENT_DLQ_OPERATOR_USERNAME:}
+      password: ${ATLAS_EVENT_DLQ_OPERATOR_PASSWORD:}
+
   # 상품 검색 read model(ADR-0168, EXP-190). 기본 꺼짐이고 별도 JVM에서 켠다: 켜면 이 JVM이 상품 변경 topic의 consumer와
   # 검색 API(/api/read-model/products/search), 재색인 트리거를 연다. 이 JVM의 나머지 scheduler worker는
   # atlas.scheduling.enabled=false 로 끈다. 재색인은 앱 DB(spring.datasource)의 product를 읽는다.

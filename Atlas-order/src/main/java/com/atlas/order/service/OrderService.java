@@ -43,4 +43,10 @@ public interface OrderService {
 
     /** 완료된 환불을 주문 항목별 금액으로 조회한다. 광고 전환 보정 대조용 읽기 계약이다. */
     List<OrderViewResponse.AttributionRefund> findAttributionRefunds(UUID orderId);
+
+    /**
+     * 완료된(POSTED) provider 분쟁·역전 차감을 주문 항목별 금액으로 배분해 조회한다.
+     * 완료 환불과 앞선 provider 차감을 뺀 항목 잔액에 비례해 배분한다. 광고 전환 보정 대조용 읽기 계약이다.
+     */
+    List<OrderViewResponse.AttributionLoss> findAttributionLosses(UUID orderId);
 }

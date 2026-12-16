@@ -22,6 +22,7 @@ import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.repository.AdCampaignRepository;
 import com.atlas.ad.repository.AdEventRepository;
 import com.atlas.ad.repository.AdLedgerRepository;
+import com.atlas.ad.repository.AdStatsRepository;
 import com.atlas.ad.service.AdFrequencyCap;
 import com.atlas.ad.service.AdServingService;
 import com.atlas.order.dto.response.OrderViewResponse;
@@ -81,6 +82,7 @@ public class AdServingServiceImpl implements AdServingService {
     private final AdEventRepository events;
     private final AdLedgerRepository ledger;
     private final AdConversionAdjustmentRepository adjustments;
+    private final AdStatsRepository stats;
     private final AdProperties properties;
     private final OrderService orders;
     private final Optional<AdFrequencyCap> frequencyCap;
@@ -100,8 +102,8 @@ public class AdServingServiceImpl implements AdServingService {
 
     public AdServingServiceImpl(AdCampaignRepository campaigns, AdBudgetRepository budgets,
             AdBidRepository bids, AdEventRepository events, AdLedgerRepository ledger,
-            AdConversionAdjustmentRepository adjustments, AdProperties properties, OrderService orders,
-            Optional<AdFrequencyCap> frequencyCap, Clock clock, MeterRegistry metrics,
+            AdConversionAdjustmentRepository adjustments, AdStatsRepository stats, AdProperties properties,
+            OrderService orders, Optional<AdFrequencyCap> frequencyCap, Clock clock, MeterRegistry metrics,
             PlatformTransactionManager transactionManager) {
         this.campaigns = campaigns;
         this.budgets = budgets;
@@ -109,6 +111,7 @@ public class AdServingServiceImpl implements AdServingService {
         this.events = events;
         this.ledger = ledger;
         this.adjustments = adjustments;
+        this.stats = stats;
         this.properties = properties;
         this.orders = orders;
         this.frequencyCap = frequencyCap;
@@ -780,6 +783,16 @@ public class AdServingServiceImpl implements AdServingService {
         return adjusted;
     }
 
+    @Override
+    public int captureConversionDailySnapshot(LocalDate day) {
+        if (day == null) {
+            throw new AdException(AdException.Code.INVALID_REQUEST, "day is required");
+        }
+        Instant capturedAt = Instant.now(clock);
+        Integer captured = transactions.execute(status -> stats.captureDailySnapshot(day, capturedAt));
+        return captured == null ? 0 : captured;
+    }
+
     private int reconcileAdjustmentsFor(AdConvertedCandidate candidate) {
         UUID bidId = UUID.fromString(candidate.bidId());
         AdBidReservation reservation = bids.findReservationForUpdate(bidId).orElse(null);
@@ -811,6 +824,29 @@ public class AdServingServiceImpl implements AdServingService {
                     + refund.orderItemId();
             if (adjustments.insertAdjustment(candidate.conversionEventId(), bidId, "RETRACT", "REFUND", delta, key,
                     "ORDER_REFUND", refund.refundId() + ":" + refund.orderItemId(), refund.occurredAt())) {
+                inserted++;
+                remaining += delta;
+                adjustmentRetractCounter.increment();
+            }
+        }
+        List<OrderViewResponse.AttributionLoss> losses =
+                orders.findAttributionLosses(UUID.fromString(candidate.orderId()));
+        for (OrderViewResponse.AttributionLoss loss : losses) {
+            if (!matchedItemIds.contains(loss.orderItemId()) || remaining <= 0) continue;
+            long lossMicros;
+            try {
+                lossMicros = Math.multiplyExact(loss.amountWon(), 1_000_000L);
+            } catch (ArithmeticException overflow) {
+                throw new AdException(AdException.Code.INVALID_REQUEST, "Conversion adjustment value overflow");
+            }
+            long delta = -Math.min(lossMicros, remaining);
+            if (delta == 0) continue;
+            String key = "ad-provider-loss:" + candidate.bidId() + ":" + loss.adjustmentId() + ":"
+                    + loss.orderItemId();
+            // V62 reason 집합에는 REVERSAL이 없으므로 분쟁·역전 모두 DISPUTE 사유로 기록하고 source_type으로 구분한다.
+            String sourceType = "PAYMENT_" + loss.kind();
+            if (adjustments.insertAdjustment(candidate.conversionEventId(), bidId, "RETRACT", "DISPUTE", delta, key,
+                    sourceType, loss.adjustmentId() + ":" + loss.orderItemId(), loss.occurredAt())) {
                 inserted++;
                 remaining += delta;
                 adjustmentRetractCounter.increment();

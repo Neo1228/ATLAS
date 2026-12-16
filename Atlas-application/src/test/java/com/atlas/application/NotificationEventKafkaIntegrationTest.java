@@ -122,6 +122,7 @@ class NotificationEventKafkaIntegrationTest {
     @Test
     void poisonMessageGoesToTheDeadLetterTopicWithoutBlockingLaterRecordsOnTheSamePartition() throws Exception {
         Account account = newAccount();
+        double deadLetteredBefore = deadLettered();
         // 같은 key는 같은 partition이다. 깨진 record가 앞에 있어도 뒤의 정상 record가 처리돼야 한다.
         kafka.send(NOTIFICATION_TOPIC, account.id().toString(), "{not json").get();
         outbox.enqueue(account.id(), AccountActionTokenPurpose.EMAIL_VERIFICATION, Instant.now());
@@ -129,6 +130,7 @@ class NotificationEventKafkaIntegrationTest {
         await(() -> emails.sent(account.email()).size() == 1, "깨진 record 뒤의 정상 record가 처리된다");
         assertThat(recordsOf(NOTIFICATION_TOPIC + ".dlq", account.id().toString()))
                 .as("깨진 record는 재시도 없이 DLQ에 한 건").containsExactly("{not json");
+        await(() -> deadLettered() >= deadLetteredBefore + 1, "DLQ로 보낸 이벤트를 dead_lettered metric이 센다");
     }
 
     @Test
@@ -241,6 +243,11 @@ class NotificationEventKafkaIntegrationTest {
     private double outcomes(String consumer, String outcome) {
         var counter = meters.find("atlas.notification.consumer.outcomes").tag("consumer", consumer)
                 .tag("outcome", outcome).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    private double deadLettered() {
+        var counter = meters.find("atlas.notification.consumer.dead_lettered").counter();
         return counter == null ? 0 : counter.count();
     }
 
