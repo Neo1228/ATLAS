@@ -50,7 +50,8 @@ unset SPRING_DATASOURCE_URL SPRING_DATASOURCE_HIKARI_JDBC_URL SPRING_DATASOURCE_
 unset SPRING_FLYWAY_URL SPRING_APPLICATION_JSON ATLAS_DB_SLOW_QUERY_THRESHOLD_MS
 unset BILLING_ISOLATION BILLING_CONDITION BILLING_OUT BILLING_BATCH BILLING_CONTROLS
 export ATLAS_TEST_FORKS=1
-RUN="$PWD/.local/out/issue-1334/$(date -u +%Y%m%dT%H%M%SZ)"
+ATLAS_LOCAL="$(git rev-parse --show-toplevel)/.local"
+RUN="$ATLAS_LOCAL/out/issue-1334/$(date -u +%Y%m%dT%H%M%SZ)"
 ./gradlew --no-daemon :Atlas-application:test --tests '*BillingRecoveryWiringTest'
 python3 -B -m unittest discover -s Atlas-application/src/test/experiments -p 'test_billing_isolation.py'
 for n in 49 50 51 250; do
@@ -97,10 +98,10 @@ python3 -B Atlas-application/src/test/experiments/billing_isolation.py report --
 
 ## 실행 결과
 
-2026-12-16 검증에는 구현 `927e2986e2193bbaac0cf9e003e8ea75e3107905`을 사용했으며 범위는 빌드와 단위 계약으로 한정했다. Apple arm64 호스트는 11 CPU와 18GiB, 로컬 Colima는 4vCPU와 6GiB였으며 Temurin JDK 25.0.5+8을 사용했다.
+2026-12-16 검증에는 구현 `927e2986e2193bbaac0cf9e003e8ea75e3107905`을 사용했으며 범위는 빌드와 단위 계약으로 한정했다. Apple arm64 호스트는 11 CPU와 18GiB, 로컬 Colima는 4vCPU와 6GiB였으며 Temurin JDK 25.0.5+8을 사용했다. 아래 명령의 `JDK25_HOME`에는 해당 JDK 설치 경로를 지정한다.
 
 ```sh
-export JAVA_HOME="$HOME/.local/share/mise/installs/java/temurin-25.0.5+8.0.LTS"
+export JAVA_HOME="${JDK25_HOME:?Set JDK25_HOME to the Temurin 25.0.5+8.0.LTS installation}"
 export PATH="$JAVA_HOME/bin:$PATH" ATLAS_TEST_FORKS=1
 unset ATLAS_TEST_SHARD JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS GRADLE_OPTS
 python3 -B -m unittest discover -s Atlas-application/src/test/experiments -p 'test_billing_isolation.py'
@@ -140,7 +141,7 @@ python3 -B -m unittest discover -s Atlas-application/src/test/experiments -p 'te
 후속 실행의 Gradle 셸은 `env -i`로 만들었다. JDK 25, PATH, 로컬 Docker 연결과 테스트에 필요한 변수만 넘겼으며 기존 프로젝트나 Compose 환경 파일은 읽지 않았다. 아래는 여러 실행에 사용한 명령이다. 실제로는 시험 묶음마다 잠금을 다시 확보했다. 잠금 스크립트와 Docker build context, Compose 파일의 위치는 워크트리마다 달라 변수로 표시했다.
 
 ```sh
-export JAVA_HOME="$HOME/.local/share/mise/installs/java/temurin-25.0.5+8.0.LTS"
+export JAVA_HOME="${JDK25_HOME:?Set JDK25_HOME to the Temurin 25.0.5+8.0.LTS installation}"
 export PATH="$JAVA_HOME/bin:$PATH" ATLAS_TEST_FORKS=1
 export DOCKER_HOST="$(docker context inspect colima --format '{{.Endpoints.docker.Host}}')"
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
@@ -161,7 +162,7 @@ docker compose --project-name dot-exp219-1334-smoke-20261216-1152 --project-dire
 - 실제 PostgreSQL 이미지 digest: `sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42`
 - 최초 배치에서 사용한 Ryuk 0.14.0 digest: `sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0`
 - Dockerfile의 JRE digest: `sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0`
-- 로컬 근거: `.local/out/issue-1334/validation-20261216T115234Z` 아래 종료코드와 XML 결과 요약, Gradle 및 Docker 로그, 원자료 커밋 제외
+- 실행 ID `validation-20261216T115234Z`: 네 배치와 오류 대조의 종료 코드, XML 결과 요약, Gradle 및 Docker 로그 보존. 원자료 커밋 제외
 - 시각 자료: 지연 비교 표본 미수집으로 Grafana 캡처 제외, 실제 검증 증거로 JUnit 결과와 이미지 빌드 로그 사용
 
 ## 저장소 규약과 대조

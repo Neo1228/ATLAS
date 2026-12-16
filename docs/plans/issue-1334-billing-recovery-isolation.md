@@ -221,7 +221,8 @@ ATLAS_TEST_FORKS=1 ./gradlew --no-daemon :Atlas-application:test --tests '*Subsc
 장시간 검증에는 아래 신규 통합시험과 분석기만 쓰며 실 PSP에 부하를 보내지 않는다.
 
 ```sh
-RUN="$PWD/.local/out/issue-1334/$(date -u +%Y%m%dT%H%M%SZ)"
+ATLAS_LOCAL="$(git rev-parse --show-toplevel)/.local"
+RUN="$ATLAS_LOCAL/out/issue-1334/$(date -u +%Y%m%dT%H%M%SZ)"
 ATLAS_TEST_FORKS=1 ./gradlew --no-daemon :Atlas-application:test --tests '*BillingRecoveryWiringTest'
 python3 -B -m unittest discover -s Atlas-application/src/test/experiments -p 'test_billing_isolation.py'
 for n in 49 50 51 250; do
