@@ -2,12 +2,16 @@ package com.atlas.ad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.atlas.ad.config.AdProperties;
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
 import com.atlas.ad.exception.AdException;
+import com.atlas.ad.model.AdAttributionCheck;
+import com.atlas.ad.model.AdNoBidReason;
 import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.service.AdCampaignService;
@@ -21,7 +25,9 @@ import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.OrderService;
 import com.atlas.order.service.CartService;
 import com.atlas.support.SharedPostgresContainer;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -44,6 +50,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.containers.GenericContainer;
@@ -53,6 +60,7 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 @SpringBootTest(properties = {
         "atlas.ad.reservation-ttl-millis=150",
+        "atlas.ad.attribution-mode=legacy",
         "atlas.scheduling.enabled=false"
 })
 @AutoConfigureMockMvc
@@ -87,6 +95,8 @@ class AdServingIntegrationTest {
     @Autowired private CartCheckoutService checkout;
     @Autowired private OrderService orders;
     @Autowired private MockMvc mockMvc;
+    @Autowired private MeterRegistry meters;
+    @MockitoSpyBean private AdProperties adProperties;
 
     private record Fixture(UUID sellerId, UUID campaignId, UUID productId, String skuId) {
     }
@@ -120,14 +130,14 @@ class AdServingIntegrationTest {
     }
 
     private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId) {
-        return bidRequest(sellerId, requestId, null);
+        return bidRequest(sellerId, requestId, null, 50);
     }
 
-    private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId, String userId) {
+    private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId, String userId, int tmax) {
         return new AdRequest.OpenRtbBid(sellerId + ":" + requestId,
                 List.of(new AdRequest.OpenRtbBid.Imp("imp-1",
                         new AdRequest.OpenRtbBid.Banner(300, 250), new BigDecimal("1"), "KRW")),
-                new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), 50, List.of("KRW"),
+                new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), tmax, List.of("KRW"),
                 userId == null ? null : new AdRequest.OpenRtbBid.User(userId));
     }
 
@@ -207,18 +217,26 @@ class AdServingIntegrationTest {
     }
 
     @Test
-    void distributedFrequencyCapSharedByInstancesAndReleasedOnLost() {
+    void frequencyCapRejectsRepeatBuyerAndReleasesOnLost() {
+        // 이 테스트는 Redis 슬롯의 예약·해제 검증이다. 실행기의 지연이 빈도 상한 판정과 섞이지 않게 한다.
+        int tmax = 1_000;
+        doReturn((long) tmax).when(adProperties).internalDeadlineMillis();
         Fixture fixture = createCampaign(10, "ASAP", 1, 3600);
         UUID sellerId = fixture.sellerId();
-        AdResponse.OpenRtbBid first = serving.bid(bidRequest(sellerId, "cap-1", "buyer-a"));
-        assertThat(first).isNotNull();
-        assertThat(serving.bid(bidRequest(sellerId, "cap-2", "buyer-a"))).isNull();
-        AdResponse.OpenRtbBid otherBuyer = serving.bid(bidRequest(sellerId, "cap-3", "buyer-b"));
+        var deadline = meters.get("atlas.ad.no_bid").tag("reason", AdNoBidReason.DEADLINE.name()).counter();
+        double exceeded = deadline.count();
+        AdResponse.OpenRtbBid first = serving.bid(bidRequest(sellerId, "cap-1", "buyer-a", tmax));
+        assertThat(first).as("첫 입찰, DEADLINE 증가 %.0f건", deadline.count() - exceeded).isNotNull();
+        var capped = meters.get("atlas.ad.no_bid").tag("reason", AdNoBidReason.FREQUENCY_CAPPED.name()).counter();
+        double before = capped.count();
+        assertThat(serving.bid(bidRequest(sellerId, "cap-2", "buyer-a", tmax))).isNull();
+        assertThat(capped.count()).isEqualTo(before + 1);
+        AdResponse.OpenRtbBid otherBuyer = serving.bid(bidRequest(sellerId, "cap-3", "buyer-b", tmax));
         assertThat(otherBuyer).isNotNull();
         String bidId = first.seatbid().getFirst().bid().getFirst().id();
         serving.applyAuctionResults(new AdRequest.AuctionResults(
                 List.of(new AdRequest.AuctionResults.Result(bidId, "LOST"))));
-        assertThat(serving.bid(bidRequest(sellerId, "cap-4", "buyer-a"))).isNotNull();
+        assertThat(serving.bid(bidRequest(sellerId, "cap-4", "buyer-a", tmax))).isNotNull();
     }
 
     @Test
@@ -247,8 +265,8 @@ class AdServingIntegrationTest {
         String token = attributionToken(bidId);
         assertThat(token).startsWith("ad_");
         assertThat(response.seatbid().getFirst().bid().getFirst().adm()).contains("ad_click=" + token);
+        Instant clickAt = Instant.now().minusSeconds(1);
         UUID orderId = paidOrder(fixture, token);
-        Instant clickAt = Instant.now();
         assertThatThrownBy(() -> serving.collectEvent(new AdRequest.Event(
                 "conv-before-click", "CONVERSION", bidId, clickAt.plusMillis(1), orderId.toString())))
                 .isInstanceOfSatisfying(AdException.class,
@@ -276,6 +294,37 @@ class AdServingIntegrationTest {
         assertThat(stats.conversions()).isEqualTo(1);
         assertThat(stats.conversionValueMicros()).isEqualTo(10_000_000_000L);
         assertThat(stats.roas()).isEqualByComparingTo(new BigDecimal("10000"));
+    }
+
+    @Test
+    void legacyAutomaticCounterexampleMixesTwoOrdersAndAuditDoesNotChangeHistory() {
+        Fixture fixture = createCampaign(3);
+        String bidId = serving.bid(bidRequest(fixture.sellerId(), "legacy-mixed"))
+                .seatbid().getFirst().bid().getFirst().id();
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
+        Instant click = Instant.now().minusSeconds(10);
+        serving.collectEvent(new AdRequest.Event("mixed-imp", "IMPRESSION", bidId, click.minusSeconds(1)));
+        serving.collectEvent(new AdRequest.Event("mixed-click", "CLICK", bidId, click));
+        String token = attributionToken(bidId);
+        UUID orderA = paidOrder(fixture, token, 2);
+        UUID orderB = paidOrder(fixture, token);
+        jdbc.update("UPDATE purchase_order SET updated_at = ? WHERE order_id = ?",
+                Timestamp.from(click.plusSeconds(1)), orderA);
+        jdbc.update("UPDATE purchase_order SET updated_at = ? WHERE order_id = ?",
+                Timestamp.from(click.plusSeconds(2)), orderB);
+        serving.reconcileConversions();
+        UUID id = UUID.fromString(bidId);
+        var before = jdbc.queryForMap("""
+                SELECT e.order_id, e.value_micros, count(*) AS lines
+                FROM ad_event e JOIN ad_conversion_item i ON i.conversion_event_id = e.event_id
+                WHERE e.bid_id = ? GROUP BY e.order_id, e.value_micros
+                """, id);
+        assertThat(before).containsEntry("order_id", orderA)
+                .containsEntry("value_micros", 30_000_000_000L).containsEntry("lines", 2L);
+        assertThat(serving.auditConversionAttribution().get(AdAttributionCheck.MIXED)).isPositive();
+        assertThat(jdbc.queryForObject("SELECT value_micros FROM ad_event WHERE event_id = ?",
+                Long.class, "order-paid:" + bidId)).isEqualTo(30_000_000_000L);
     }
 
     @Test
@@ -394,7 +443,7 @@ class AdServingIntegrationTest {
         assertThat(initial.conversionValueMicros()).isEqualTo(20_000_000_000L);
 
         UUID pendingRefund = UUID.randomUUID();
-        insertRefund(orderId, fixture.sellerId(), orderItemId, pendingRefund, 10_000L, "PENDING");
+        AdAttributionFixture.insertRefund(jdbc, orderId, fixture.sellerId(), orderItemId, pendingRefund, 10_000L, "PENDING");
         assertThat(serving.reconcileConversionAdjustments()).isZero();
         assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst().conversionValueMicros())
                 .isEqualTo(20_000_000_000L);
@@ -407,7 +456,7 @@ class AdServingIntegrationTest {
         assertThat(afterFirst.conversionValueMicros()).isEqualTo(10_000_000_000L);
 
         UUID completedRefund = UUID.randomUUID();
-        insertRefund(orderId, fixture.sellerId(), orderItemId, completedRefund, 10_000L, "COMPLETED");
+        AdAttributionFixture.insertRefund(jdbc, orderId, fixture.sellerId(), orderItemId, completedRefund, 10_000L, "COMPLETED");
         assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
         assertThat(serving.reconcileConversionAdjustments()).isZero();
         AdResponse.Stats afterFull = campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst();
@@ -441,7 +490,7 @@ class AdServingIntegrationTest {
                 "SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
         assertThat(serving.reconcileConversions()).isEqualTo(1);
         UUID firstRefund = UUID.randomUUID();
-        insertRefund(orderId, sellerId, orderItemId, firstRefund, 10_000L, "COMPLETED");
+        AdAttributionFixture.insertRefund(jdbc, orderId, sellerId, orderItemId, firstRefund, 10_000L, "COMPLETED");
         assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
 
         LocalDate day = jdbc.queryForObject("""
@@ -467,7 +516,7 @@ class AdServingIntegrationTest {
         assertThat(snapshot.get("captured_at")).isNotNull();
 
         UUID secondRefund = UUID.randomUUID();
-        insertRefund(orderId, sellerId, orderItemId, secondRefund, 10_000L, "COMPLETED");
+        AdAttributionFixture.insertRefund(jdbc, orderId, sellerId, orderItemId, secondRefund, 10_000L, "COMPLETED");
         assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
         assertThat(serving.captureConversionDailySnapshot(day)).isZero();
         AdResponse.Stats fixed = campaigns.listStats(sellerId, fixture.campaignId(), day, day).getFirst();
@@ -510,12 +559,12 @@ class AdServingIntegrationTest {
                 String.class, UUID.fromString(bidId));
 
         UUID completedRefund = UUID.randomUUID();
-        insertRefund(orderId, sellerId, orderItemId, completedRefund, 10_000L, "COMPLETED");
+        AdAttributionFixture.insertRefund(jdbc, orderId, sellerId, orderItemId, completedRefund, 10_000L, "COMPLETED");
         assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
         assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst()
                 .conversionValueMicros()).isEqualTo(10_000_000_000L);
 
-        UUID adjustmentId = insertProviderLoss(orderId, "REVERSAL", 10_000L, "POSTED");
+        UUID adjustmentId = AdAttributionFixture.insertProviderLoss(jdbc, orderId, "REVERSAL", 10_000L, "POSTED");
         assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
         assertThat(serving.reconcileConversionAdjustments()).isZero();
         assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst()
@@ -553,7 +602,7 @@ class AdServingIntegrationTest {
         UUID orderItemId = jdbc.queryForObject(
                 "SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
         assertThat(serving.reconcileConversions()).isEqualTo(1);
-        UUID adjustmentId = insertProviderLoss(orderId, "DISPUTE", 10_000L, "HOLD");
+        UUID adjustmentId = AdAttributionFixture.insertProviderLoss(jdbc, orderId, "DISPUTE", 10_000L, "HOLD");
         assertThat(serving.reconcileConversionAdjustments()).isZero();
         assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst()
                 .conversionValueMicros()).isEqualTo(10_000_000_000L);
@@ -587,8 +636,12 @@ class AdServingIntegrationTest {
                                        quantity, unit_price_won, coupon_discount_won)
                 VALUES (?, ?, ?, ?, ?, 'Second ad product', 1, 10000, 0)
                 """, otherItemId, orderId, fixture.productId(), sellerId, otherSku);
-        insertRefund(orderId, sellerId, refundedItemId, UUID.randomUUID(), 10_000L, "COMPLETED");
-        UUID adjustmentId = insertProviderLoss(orderId, "REVERSAL", 10_000L, "POSTED");
+        jdbc.update("""
+                UPDATE buyer_checkout SET total_won = 20000
+                WHERE checkout_id = (SELECT checkout_id FROM purchase_order WHERE order_id = ?)
+                """, orderId);
+        AdAttributionFixture.insertRefund(jdbc, orderId, sellerId, refundedItemId, UUID.randomUUID(), 10_000L, "COMPLETED");
+        UUID adjustmentId = AdAttributionFixture.insertProviderLoss(jdbc, orderId, "REVERSAL", 10_000L, "POSTED");
 
         assertThat(orders.findAttributionLosses(orderId))
                 .singleElement()
@@ -599,43 +652,6 @@ class AdServingIntegrationTest {
                     assertThat(loss.kind()).isEqualTo("REVERSAL");
                     assertThat(loss.amountWon()).isEqualTo(10_000L);
                 });
-    }
-
-    private UUID insertProviderLoss(UUID orderId, String kind, long amountWon, String status) {
-        UUID checkoutId = jdbc.queryForObject(
-                "SELECT checkout_id FROM purchase_order WHERE order_id = ?", UUID.class, orderId);
-        UUID attemptId = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO payment_attempt(checkout_id, attempt_id, state, payment_phase, authorization_active,
-                                           total_won, provider_amount_minor, provider_currency, fx_rate_won_per_usd,
-                                           fx_rate_source, fx_rate_as_of)
-                VALUES (?, ?, 'CAPTURED', 'CAPTURE', false, ?, ?, 'USD', 1, 'TEST', current_date)
-                """, checkoutId, attemptId, amountWon, amountWon);
-        UUID adjustmentId = UUID.randomUUID();
-        String resourceId = kind + "-" + adjustmentId;
-        jdbc.update("""
-                INSERT INTO payment_provider_adjustment(adjustment_id, kind, provider_resource_id, attempt_id,
-                                                        provider_amount_minor, provider_currency, amount_won,
-                                                        provider_status, status, first_event_id, last_event_id,
-                                                        created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, 'USD', ?, 'TEST', ?, ?, ?, now(), now())
-                """, adjustmentId, kind, resourceId, attemptId, amountWon, amountWon, status,
-                "event-" + adjustmentId, "event-" + adjustmentId);
-        return adjustmentId;
-    }
-
-
-    private void insertRefund(UUID orderId, UUID sellerId, UUID orderItemId, UUID refundId, long amountWon,
-            String paymentStatus) {
-        jdbc.update("""
-                INSERT INTO order_refund_request(refund_id, order_id, seller_id, idempotency_key, amount_won,
-                                                 refund_status, created_at, payment_refund_status)
-                VALUES (?, ?, ?, ?, ?, 'PARTIALLY_RECORDED', now(), ?)
-                """, refundId, orderId, sellerId, "refund-" + refundId, amountWon, paymentStatus);
-        jdbc.update("""
-                INSERT INTO order_refund_request_item(refund_id, order_item_id, quantity)
-                VALUES (?, ?, 1)
-                """, refundId, orderItemId);
     }
 
     @Test
