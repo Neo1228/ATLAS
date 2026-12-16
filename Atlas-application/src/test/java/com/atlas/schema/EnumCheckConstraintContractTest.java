@@ -40,6 +40,7 @@ import com.atlas.payment.model.PaymentRecoveryWorkStage;
 import com.atlas.application.model.EventInboxStatus;
 import com.atlas.application.model.ReconciliationFindingStatus;
 import com.atlas.payment.model.ProviderAdjustmentKind;
+import com.atlas.order.model.SubscriptionInvoiceAction;
 import com.atlas.order.model.SubscriptionInvoiceStatus;
 import com.atlas.order.model.SubscriptionPlanStatus;
 import com.atlas.order.model.SubscriptionStatus;
@@ -132,6 +133,8 @@ class EnumCheckConstraintContractTest {
             Map.entry("subscription_plan.status", SubscriptionPlanStatus.class),
             Map.entry("subscription.status", SubscriptionStatus.class),
             Map.entry("subscription_invoice.status", SubscriptionInvoiceStatus.class),
+            Map.entry("subscription_invoice_attempt.action", SubscriptionInvoiceAction.class),
+            Map.entry("subscription_invoice_attempt.status_after", SubscriptionInvoiceStatus.class),
             Map.entry("payment_provider_adjustment.kind", ProviderAdjustmentKind.class),
             Map.entry("payment_provider_adjustment.status", ProviderAdjustmentStatus.class),
             Map.entry("paypal_webhook_retry_attempt_history.outcome", WebhookRetryAttemptOutcome.class),
@@ -158,6 +161,7 @@ class EnumCheckConstraintContractTest {
     private static final Map<String, Set<String>> NOT_STORED = Map.of(
             // 시스템 프롬프트는 코드 상수라 저장하지 않는다(ADR-0109).
             "assistant_message.role", Set.of("SYSTEM"),
+            "subscription_invoice_attempt.status_after", Set.of("VOID"),
             "order_refund_request.refund_status", Set.of("NONE"),
             "order_refund_summary.refund_status", Set.of("NONE"));
 
