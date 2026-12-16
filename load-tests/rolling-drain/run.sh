@@ -35,12 +35,12 @@ if [[ "$mode" == reservation-only ]]; then
     exit 2
   fi
 
-  # 앱 build.gradle은 같은 시험 계측 task를 양쪽에 덧붙인 점만 달라도 된다.
+  # 앱 build.gradle은 같은 시험 계측 파일의 apply 한 줄만 달라도 된다.
   app_build=Atlas-application/build.gradle
-  app_at_base="$(git show "$base:$app_build")"
-  app_current="$(cat "$app_build")"
-  app_without_drain="$(sed '/^\/\/ EXP-222: 다른 통합 시험의 @Configuration/,$d' "$app_build")"
-  if [[ "$app_at_base" != "$app_current" && "$app_at_base" != "$app_without_drain" ]]; then
+  overlay_statement="apply from: rootProject.file('load-tests/rolling-drain/drain-test.gradle')"
+  app_at_base="$(git show "$base:$app_build" | grep -Fvx -- "$overlay_statement")"
+  app_current="$(grep -Fvx -- "$overlay_statement" "$app_build")"
+  if [[ "$app_at_base" != "$app_current" ]]; then
     echo "baseline application build differs beyond drain test wiring: $base" >&2
     exit 2
   fi
@@ -94,7 +94,8 @@ if [[ "$mode" == reservation-only ]]; then
     gradle gradlew gradle.properties build.gradle settings.gradle config lombok.config | tar -xf - -C "$build"
   # 예약 전용 A는 일반 테스트 소스를 복사하지 않고 자식 계측 진입점만 사용한다.
   cp Atlas-application/build.gradle "$build/Atlas-application/"
-  mkdir -p "$build/Atlas-application/src/test/java/com/atlas/payment"
+  mkdir -p "$build/load-tests/rolling-drain" "$build/Atlas-application/src/test/java/com/atlas/payment"
+  cp "$here/drain-test.gradle" "$build/load-tests/rolling-drain/"
   cp Atlas-application/src/test/java/com/atlas/payment/PaymentDrainNode.java \
      "$build/Atlas-application/src/test/java/com/atlas/payment/"
   (cd "$build" && ./gradlew :Atlas-application:drainTestClasspath --max-workers=1)

@@ -119,7 +119,7 @@ load-tests/evidence/render-panel.sh atlas-drain1337-p5a 1 "$FROM" "$TO" "$DRAIN_
 - API 변경: `resumeExpiredApprovalWaits(int)`에서 DB의 `CURRENT_TIMESTAMP` 사용
 - P7 보존: 같은 트랜잭션에서 `approval_expires_at`을 DB 시각의 전후 ±1µs 및 정각으로 설정
 - P7 대조: 만료 직전 WAITING_FOR_BUYER 유지, 정각과 직후 PENDING 전환 및 두 DB 시각 열 일치
-- L 기준선: 전체 SHA 명시, 운영 소스 하위 파일 및 빌드 대조, 예약 A에 자식 계측만 복사
+- L 기준선: 전체 SHA 명시, 운영 소스 및 빌드 대조, 예약 A에 자식 계측과 전용 Gradle 파일만 복사
 - 기준선 사전 검사: 기존 SHA의 변경 파일 39개 확인, 기존 경로 패턴 검출 0개, 잘못된 기준선은 Docker 호출 전 종료 코드 2
 - 현재 기준선 사전 검사: 운영 소스 및 빌드 일치 확인 후 별도 호스트 잠금 필수
 - 시험 DB 범위: 주 DB의 `classpath:db/migration`만 적용, 별도 정산 projection과 해당 Flyway 실행 0건
