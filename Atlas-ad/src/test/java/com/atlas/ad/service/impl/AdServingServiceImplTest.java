@@ -163,7 +163,7 @@ class AdServingServiceImplTest {
         return new AdRequest.OpenRtbBid("req-1",
                 List.of(new AdRequest.OpenRtbBid.Imp("imp-1", new AdRequest.OpenRtbBid.Banner(300, 250),
                         BigDecimal.ONE, "KRW")),
-                new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), 50, List.of("KRW"),
+                new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), 500, List.of("KRW"),
                 new AdRequest.OpenRtbBid.User(userId));
     }
 
