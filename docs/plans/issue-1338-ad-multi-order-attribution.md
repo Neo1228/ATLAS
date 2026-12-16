@@ -141,10 +141,11 @@ sequenceDiagram
 ### 확인한 검증과 남은 검증
 
 - 통과: JDK 25.0.5.1에서 광고 단위 테스트 9건과 Docker 없는 모듈·설정 테스트 37건, bootJar, 테스트 코드 컴파일, Checkstyle과 Compose 설정 대조
-- 차단: 로컬 실험 guard 종료코드 6, 다른 PostgreSQL Testcontainers 스택과 겹쳐 DB 통합 테스트 미실행
-- 성능: 부하, 재기동, 장애 주입 및 운영 대조 미실행
+- 통합: 저장소 잠금 확보 뒤 PostgreSQL 18.6·Redis 7.4 통합 시험 41건 통과. 경합, 잠금 초과, 두 번째 항목 쓰기 실패, 앱 컨텍스트 재생성 포함
+- 관측: 실제 Grafana와 PostgreSQL 대조 1회. 주문 A의 원 전환 25,000원, 차감 전표 3개, 순액 12,000원, 주문 B 차감 전표 0개
+- 미실행: 사전 등록 부하 비교, 운영 스택 재기동과 장애 주입, 운영 자료 대조
 
-실행한 명령과 종료코드는 [EXP-223 로컬 검증 결과](../03-experiments/EXP-223-ad-multi-order-attribution.md#로컬-검증-결과) 참조. ADR과 기본값은 DB 검증과 정책 승인 뒤 정한다.
+[EXP-223 로컬 검증 결과](../03-experiments/EXP-223-ad-multi-order-attribution.md#로컬-검증-결과)에 실행 명령과 종료코드를 기록했다. ADR과 기본값은 운영 결제 시각과 정책, 부하 비용을 확인한 뒤 결정한다.
 
 ### 후속 브랜치 통합 기준
 
@@ -204,7 +205,7 @@ A는 C+1초에 같은 상품의 두 SKU(수량 2 × 10,000원, 수량 1 × 5,000
 
 ### 실행 명령과 산출물
 
-해당 worktree 루트에서 실행한다. 아래 기준선 명령은 현재 존재하는 클래스만 대상으로 한다. Docker는 로컬 전용이다. Colima는 [README](../../README.md)의 현재 context 소켓을 따른다.
+해당 worktree 루트에서 실행한다. 아래 기준선 명령은 현재 존재하는 클래스만 대상으로 한다. Docker는 로컬 전용이다. Colima는 [README](../../README.md)의 현재 context 소켓을 따른다. Testcontainers 기동 직전에 저장소 실험 잠금과 `measure-lock.sh guard <tag>` 종료코드 0을 확인한다.
 
 ```bash
 set -euo pipefail

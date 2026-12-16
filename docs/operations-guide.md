@@ -2119,7 +2119,7 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 
 ## 다주문 광고 전환 귀속과 복구 (#1338)
 
-[EXP-223](03-experiments/EXP-223-ad-multi-order-attribution.md)의 로컬 빌드와 단위·구조 검사는 통과했으나 DB 통합과 부하는 **실행하지 않음**. 이 검증은 배포 승인이나 성능 증거가 아니다.
+[EXP-223](03-experiments/EXP-223-ad-multi-order-attribution.md)의 빌드, 단위 및 구조 검사, PostgreSQL·Redis 통합 시험 41건을 통과했다. Grafana와 DB를 대조한 결과 전환은 주문 A만 기록했고, 늦은 환불과 확정 분쟁도 A의 전표에만 반영했다. 사전 등록 부하 비교는 **실행하지 않음**. 이 결과는 배포 승인이나 성능 증거가 아니다.
 
 [계획](plans/issue-1338-ad-multi-order-attribution.md)의 주문 단위 정책, 결제 시각 안정성, 비용을 확인하기 전에는 후보를 켜지 않는다.
 

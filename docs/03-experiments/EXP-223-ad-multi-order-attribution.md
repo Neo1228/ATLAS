@@ -1,6 +1,6 @@
 # EXP-223 다주문 광고 전환의 귀속·보정 대조와 잠금 비용
 
-- 상태: 빌드와 Docker 없는 로컬 테스트 통과, DB 통합과 부하 미실행
+- 상태: 빌드, 단위 및 구조 검사, PostgreSQL·Redis 통합, Grafana 정확성 검증 통과. 사전 등록 부하 미실행
 - 작성: 2026-12-16, [#1338](https://github.com/Neo1228/ATLAS/issues/1338), [구현 계획과 판정표](../plans/issue-1338-ad-multi-order-attribution.md), [운영 절차](../operations-guide.md)
 - 변경 근거: [FR-028~030](../01-requirements/requirements-index.md), [ADR-0175](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [ADR-0183](../02-decisions/adr/ADR-0183-ad-conversion-refund-adjustment.md), [ADR-0186](../02-decisions/adr/ADR-0186-ad-dispute-allocation-and-daily-snapshot.md)
 
@@ -36,7 +36,7 @@
 
 [계획의 실행 명령](../plans/issue-1338-ad-multi-order-attribution.md#실행-명령과-산출물) 순서로 진행한다. 합성 부하는 기본 비활성이다. JDK 25, PostgreSQL 18.6 Testcontainers, Hikari 상한 32, 스케줄러, 빈도 제한, 외부 결제 중지, 고정 Clock, 예약 TTL 300,000ms, 입찰 기한 10,000ms를 양쪽에 똑같이 적용한다. Redis 7.4는 기존 통합 시험에만 필요하다.
 
-부하는 Docker가 있는 로컬에서만 빈 출력 디렉터리로 실행한다. 기존 CSV 덮어쓰기나 원격 서버·운영 DB 연결은 금지한다.
+부하는 Docker가 있는 로컬에서만 빈 출력 디렉터리로 실행한다. 기존 CSV 덮어쓰기나 원격 서버·운영 DB 연결은 금지한다. Testcontainers 기동 직전 저장소의 실험 잠금과 `measure-lock.sh guard <tag>` 종료코드 0 확인이 필요하다.
 
 ```bash
 set -euo pipefail
@@ -94,7 +94,7 @@ ATLAS_1338_LOAD=1 ./gradlew :Atlas-application:test --rerun-tasks \
 
 | 화면 | 실제 시계열과 범위 |
 |---|---|
-| 전환 금액 | `atlas_ad_conversion_value_micros_total`을 원 단위로 환산한 값. 초기 0에서 단일 전환 25,000원 증가, `atlas_ad_attribution_decision_total{path="automatic",outcome="accepted"}`의 1건과 대조 |
+| 전환 금액 | `atlas_ad_conversion_value_micros_total`의 원자료. 초기 0에서 25,000,000,000 micro-won(25,000원) 증가, `atlas_ad_attribution_decision_total{path="automatic",outcome="accepted"}`의 1건과 대조 |
 | 차감 전표 | `atlas_ad_conversion_adjustment_total{type="RETRACT"}`의 0, 1, 3 변화. 이미 반영된 전표를 다시 세지 않도록 같은 실행의 DB 합계 대조 |
 
 시계열은 실제 표본의 첫 시각과 마지막 시각을 epoch 밀리초로 고정한다. 확정 단계 사이에 scrape가 들어왔는지 확인한 뒤 공식 [Grafana 렌더러](../../load-tests/evidence/render-panel.sh)로 캡처한다. 짧은 검증에서는 `rate` 대신 누적값을 본다. 0 계열만 남거나 구간이 비면 게시 근거로 쓰지 않는다.
@@ -126,8 +126,73 @@ docker compose --profile observability --profile loadtest --profile edge-cache c
 | Compose 설정 | 0 | 설정 구문 확인, `ATLAS_AD_ATTRIBUTION_MODE`의 `legacy`, `single-order`, `pause`와 빈 값 전달 대조 |
 | 저장소의 `measure-lock.sh guard issue-1338` | 6 | 실험 잠금 소유자가 아닌 기존 PostgreSQL Testcontainers 컨테이너 감지. 새 컨테이너 미기동 |
 
+### PostgreSQL·Redis 통합 검증
+
+대상 커밋 `07683d36c4ece4cd7fbd992d8222a110b8713cca`, 2026-12-16 13:09:53~13:10:26 UTC. JDK 25.0.5.1, PostgreSQL 18.6, Redis 7.4, 작업자 최대 2개, 테스트 fork 1개. 앞선 guard 차단과 다른 회차다. 다른 실험이 없는 상태에서 저장소 잠금을 잡은 뒤 실제 Docker guard 종료코드 0을 확인했다.
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@25 ATLAS_TEST_FORKS=1
+unset ATLAS_TEST_SHARD ATLAS_1338_LOAD
+timeout 270 ./gradlew --offline --no-daemon --max-workers=2 :Atlas-application:test --console=plain \
+  --tests com.atlas.ad.AdServingIntegrationTest \
+  --tests com.atlas.ad.AdAttributionRaceIntegrationTest \
+  --tests com.atlas.application.provider.ad.RedisAdFrequencyCapTest
+```
+
+종료코드는 0이다. Gradle의 JUnit XML에 기록된 실행은 41건이고, 실패, 오류, 건너뛴 사례는 각각 0건이다.
+
+| 검증 | 실행 | 확인 내용 |
+|---|---:|---|
+| `AdServingIntegrationTest` | 17건 | 기존 귀속·차감 동작과 Redis 빈도 제한 |
+| `AdAttributionRaceIntegrationTest` | 20건 | 명시·자동 귀속, 실제 예약 잠금과 대기, 잠금 초과 뒤 재시도, 항목 삽입 실패 뒤 롤백, 앱 컨텍스트 재생성 뒤 재전송 |
+| `RedisAdFrequencyCapTest` | 4건 | Redis 빈도 제한과 연결 실패 정책 |
+
+### 실제 Grafana 화면과 원자료 대조
+
+대상 커밋 `07683d36c4ece4cd7fbd992d8222a110b8713cca`의 앱과 PostgreSQL을 격리하고 `single-order`를 한 차례 검증했다. 기존 예약과 자료가 없는 DB에서 시작했다.
+
+실제 광고 API로 입찰, 낙찰, 노출, 클릭을 만들었다. A와 B의 결제 완료 행, 환불과 분쟁 상태는 합성 입력으로 넣었다. PayPal을 호출하지 않았다. 전환과 차감 전표는 앱의 자동 대조가 기록했다.
+
+| Prometheus 표본 시각(UTC) | 관찰 지점 | 누적 전환 금액 | 누적 차감 전표 |
+|---|---|---:|---:|
+| 13:12:02.185 | 입력 전 | 0원 | 0건 |
+| 13:12:17.185 | A·B 연결 뒤 A만 선택 | 25,000원 | 0건 |
+| 13:12:32.187 | B 환불 완료, A 환불 보류, 분쟁 미확정 | 25,000원 | 0건 |
+| 13:12:47.182 | A 환불 완료 | 25,000원 | 1건 |
+| 13:13:02.187 | A 분쟁 확정 | 25,000원 | 3건 |
+| 13:13:17.182 | 재대조 | 25,000원 | 3건 |
+
+DB 조회에서 A의 원 전환 1건, 결제 기준 시각과 구매 항목 2개 일치, 과금 1건, B 차감 전표 0건 확인. A 환불 전표 1개는 10,000원, 확정 분쟁 전표 2개는 각각 2,000원, 1,000원 차감. 원 전환은 25,000원에 머물고 순액은 12,000원. 앱의 최종 자동 귀속 판정은 1건. 화면의 누적값만으로 커밋이나 출처를 판단하지 않았다.
+
+절대 범위는 2026-12-16 13:12:02.185~13:13:17.182 UTC(`1797426722185`~`1797426797182`). Grafana 12.1.1 및 Prometheus 3.5.0. Grafana의 Instant 쿼리에서 다음 범위 벡터를 읽어 실제 scrape 6개를 대조했다. 그래프의 점은 관측값이다. 계단선은 다음 표본까지의 구간을 잇는다. 1원은 1,000,000 micro-won이다.
+
+```promql
+atlas_ad_conversion_value_micros_total{job="Atlas-application"}[90s]
+atlas_ad_conversion_adjustment_total{job="Atlas-application",type="RETRACT"}[90s]
+```
+
+아래 명령은 두 시계열을 담은 Grafana 대시보드 등록과 전용 스택 기동 뒤 실행한다. `OUT`은 산출물을 보관할 디렉터리다.
+
+```bash
+RENDER_WIDTH=1600 RENDER_HEIGHT=720 RENDER_TZ=UTC \
+  load-tests/evidence/render-panel.sh issue-1338-attribution 1 1797426722185 1797426797182 "$OUT/atlas-1338-conversion-value.png"
+RENDER_WIDTH=1600 RENDER_HEIGHT=720 RENDER_TZ=UTC \
+  load-tests/evidence/render-panel.sh issue-1338-attribution 2 1797426722185 1797426797182 "$OUT/atlas-1338-retract-receipts.png"
+```
+
+bootJar, 로컬 이미지 빌드, Compose 설정 검사와 시작 및 종료의 종료코드는 모두 0이다. 광고 HTTP와 저장 결과 대조, Prometheus 원자료 대조, Grafana 캡처도 각각 0으로 끝났다.
+
+두 PNG를 열어 제목, 축, 시계열을 확인했다. 사용자 정보, 주문 ID, 토큰, 내부 주소는 표시되지 않는다. 로컬 `evidence-check.py --offline --files` 검사는 종료코드 0으로 통과했다.
+
+| PNG | SHA-256 |
+|---|---|
+| `atlas-1338-conversion-value.png` | `206fe2eece655b03b31b7066c4285475e4413053c22c5103b0ba26eaeceb12bd` |
+| `atlas-1338-retract-receipts.png` | `2d23287f1b9cf2b4a6d6ddda8398a732e3c8eb9d722c0b2114fde3f066a0c41b` |
+
+명령, 출력, 검증 XML과 시계열 표본은 `ATLAS_LOCAL`의 `out/issue-1338`에 있는 회차 `runtime-issue-1338-20261216130937`에 보관. 이 표본은 한 합성 시나리오의 정확성만 보여 준다.
+
 ## 한계와 후속 검증
 
-`AdServingIntegrationTest`, `AdAttributionRaceIntegrationTest`, `AdAttributionLoadTest`의 DB 통합과 부하 시험은 **실행하지 않음**. 통합 테스트 코드 컴파일은 롤백이나 실제 락 대기의 증거가 아니다. 전용 검증 환경에서 기존 스택과 겹치지 않고 저장소 잠금과 guard를 확인한 뒤, 기존 모드와 후보의 통합 테스트부터 실행한다. 성능 비교는 별도 측정 회차로 분리한다.
+`AdAttributionLoadTest`의 사전 등록 부하 비교는 **실행하지 않음**. 비교 회차별 실패, 미완료, 금액과 출처 불일치, 잠금 대기와 p95는 미측정. 로컬에서 확인한 정확성 결과는 운영 발생률이나 성능 개선의 근거가 아니다.
 
-회차별 실패와 미완료, 원금과 출처의 불일치, 대기와 p95는 미측정이다. 운영 혼합 건수, 과거 자료 보정 승인, 결제 기준 시각의 불변성, 멀티 인스턴스 쓰기 정지 또한 확인하지 않았다. 이 조건을 확인한 뒤 도입 여부를 판단한다.
+운영 혼합 건수, 과거 자료 보정 승인, 결제 기준 시각의 불변성, 다중 노드의 쓰기 정지 또한 확인하지 않았다. 후보 도입은 이 검증과 정책 승인 이후 결정한다.
