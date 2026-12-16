@@ -43,7 +43,8 @@ set -euo pipefail
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25
 export ATLAS_TEST_FORKS=1
 unset ATLAS_TEST_SHARD ATLAS_DB_SLOW_QUERY_THRESHOLD_MS
-export ATLAS_OUT="$PWD/.local/out/issue-1338/$(date -u +%Y%m%dT%H%M%SZ)"
+source load-tests/lib/atlas-local.sh
+export ATLAS_OUT="$ATLAS_LOCAL/out/issue-1338/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$ATLAS_OUT"
 git rev-parse HEAD > "$ATLAS_OUT/revision.txt"
 "$JAVA_HOME/bin/java" -version > "$ATLAS_OUT/jdk.txt" 2>&1
@@ -79,9 +80,30 @@ ATLAS_1338_LOAD=1 ./gradlew :Atlas-application:test --rerun-tasks \
 
 한 쌍이라도 입력이 다르거나 후보의 금액, 소속, 전표 오류, 미완료, 예상 밖 거절, 5xx가 있으면 채택을 보류한다. 실행이 중단된 CSV는 증거로 채택하지 않는다. 비용 경보 시 대표 SQL의 `EXPLAIN (ANALYZE, BUFFERS)`와 락 보유 구간을 비교한 뒤 재설계한다. 4쌍은 탐색용이며 개선률, 운영 용량의 근거가 아니다. [실험 점검표](experiment-checklist.md)의 독립 반복, 생성기 분리, 표본 조건을 충족하기 전에는 절대 성능을 주장하지 않는다.
 
+## 다주문 귀속의 GUI 검증 절차
+
+이 절은 부하 시험과 분리한 정확성 검증이다. 그래프는 처리 건수·금액의 변화를 확인하는 용도다. 다른 주문 항목이 섞이지 않았는지와 차감 전표의 출처는 같은 실행의 PostgreSQL 조회로 확인해야 한다.
+
+1. 격리 조건: 저장소 잠금과 guard 확인, 실행 전용 PostgreSQL 및 앱, `ATLAS_AD_ATTRIBUTION_MODE=single-order`, 외부 결제 비활성
+2. 기준 표본: Prometheus의 신규 앱 표본과 Grafana datasource 연결 확인, 새 전환·보정이 없는 시점의 첫 표본 보관
+3. 실제 전환: 광고 HTTP로 입찰, 낙찰, 노출, 클릭 순서 실행. 같은 토큰에서 서로 다른 checkout의 결제 완료 A와 B를 주입한 뒤 앱의 자동 전환 대조 결과 검증
+4. 실제 보정: B 전액 환불, A의 `PENDING` 환불과 `HOLD` 분쟁에서 보정 0건 확인. A의 `COMPLETED` 전환 뒤 환불 1개, `POSTED` 분쟁 뒤 항목별 차감 2개 추가 검증
+5. 독립 판정: 선택 주문 A의 항목 2개와 과금 1건, 원 전환 25,000원 및 순액 12,000원, B 출처 0건, 출처별 합계와 재대조 멱등성 확인
+
+결제와 환불 입력은 테스트 데이터다. 실제 PayPal 호출은 하지 않으며 광고 이벤트와 보정 전표는 앱만 기록한다. `AdServingIntegrationTest`와 `AdAttributionRaceIntegrationTest`의 Redis·PostgreSQL 회귀 시험은 별개이며 그래프로 대체하지 않는다.
+
+| 화면 | 실제 시계열과 범위 |
+|---|---|
+| 전환 금액 | `atlas_ad_conversion_value_micros_total`을 원 단위로 환산한 값. 초기 0에서 단일 전환 25,000원 증가, `atlas_ad_attribution_decision_total{path="automatic",outcome="accepted"}`의 1건과 대조 |
+| 차감 전표 | `atlas_ad_conversion_adjustment_total{type="RETRACT"}`의 0, 1, 3 변화. 이미 반영된 전표를 다시 세지 않도록 같은 실행의 DB 합계 대조 |
+
+시계열은 실제 표본의 첫 시각과 마지막 시각을 epoch 밀리초로 고정한다. 확정 단계 사이에 scrape가 들어왔는지 확인한 뒤 공식 [Grafana 렌더러](../../load-tests/evidence/render-panel.sh)로 캡처한다. 짧은 검증에서는 `rate` 대신 누적값을 본다. 0 계열만 남거나 구간이 비면 게시 근거로 쓰지 않는다.
+
+이미지는 실제 수치와 축 단위를 확인한 뒤 보관한다. 주문 ID, 사용자 정보, 토큰, 내부 주소가 보이면 원본을 게시하지 않는다. 게시용 캡션에는 실행 조건, 절대 시각 범위, 읽는 법, 산출물의 SHA-256을 남긴다. 성능 개선, 장기 부하, 운영 발생률은 이 화면으로 주장하지 않는다.
+
 ## 로컬 검증 결과
 
-대상 커밋 `8428c95dbedb51709d0b1f364b695dfb5d3e32ea`, 실행일 2026-12-16, JDK 25.0.5.1. Gradle offline에 최대 작업자 2개와 테스트 fork 1개를 사용했다. 결과에는 실제 테스트 컨테이너나 외부 결제 호출이 없다. 명령별 종료코드, Gradle 로그, XML 집계는 로컬 `.local/out/issue-1338/verification-20261216T112317Z`에 보관했다.
+대상 커밋 `8428c95dbedb51709d0b1f364b695dfb5d3e32ea`, 실행일 2026-12-16, JDK 25.0.5.1. Gradle offline에 최대 작업자 2개와 테스트 fork 1개를 사용했다. 결과에는 실제 테스트 컨테이너나 외부 결제 호출이 없다. 로컬 검증 회차 `verification-20261216T112317Z`에는 명령별 종료코드, Gradle 로그, 테스트 XML 집계를 보관했다. 재실행 산출물은 `ATLAS_LOCAL`의 `out/issue-1338` 아래에 둔다.
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25 ATLAS_TEST_FORKS=1

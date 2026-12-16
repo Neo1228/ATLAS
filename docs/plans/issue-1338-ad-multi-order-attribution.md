@@ -216,7 +216,8 @@ if [[ $(docker context show) == colima* ]]; then
   export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 fi
 docker info --format '{{.ServerVersion}}'
-export ATLAS_OUT="$PWD/.local/out/issue-1338/$(date -u +%Y%m%dT%H%M%SZ)"
+source load-tests/lib/atlas-local.sh
+export ATLAS_OUT="$ATLAS_LOCAL/out/issue-1338/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$ATLAS_OUT"
 git rev-parse HEAD > "$ATLAS_OUT/revision.txt"
 ./gradlew :Atlas-application:bootJar :Atlas-ad:check --console=plain
