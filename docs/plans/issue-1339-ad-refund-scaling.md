@@ -1,7 +1,15 @@
 # 누적 이력 증가에 따른 광고 환불 보정 지연 검증
 
 - Refs #1339 · [Issue #1339](https://github.com/Neo1228/ATLAS/issues/1339) · △ Proposed · 난이도 상 · 2026-12-16
-- 출발점: `main` `5d9d63ac27686c341274003c651ff2b2214ff9a0`. 이 문서는 계획만 담는다. **신규 성능 측정, 장애 주입, 구현 모두 미실행**이다. 아래 과거 EXP 인용·코드 기본값 외 새 수치와 목표는 **추정**이다.
+- 출발점: `main` `5d9d63ac27686c341274003c651ff2b2214ff9a0`. 최초 계획 시점 기준으로 신규 측정·장애 주입·구현 모두 미실행. 아래 과거 EXP 인용·코드 기본값 외 새 수치와 목표는 **추정**이다.
+
+## 진행 상태
+
+[EXP-224](../03-experiments/EXP-224-ad-adjustment-scaling.md)에 A/B 실행기, 독립 대조, 복구 시험과 판정 명령을 기록했다. 2026-12-16 빌드와 단위·경계 검사는 통과했다. 다른 실험의 PostgreSQL이 실행 중이라 로컬 자원 검사에서 두 번 모두 종료 코드 6을 반환했다. 신규 DB 통합·복구·부하 시험은 실행하지 않았다.
+
+- 구현 범위: A 전체 순회 200건과 B 전체 순회 600건의 비교, 모듈 소유권 검사, 환불 경로 독립성·실패 복구 시험
+- 변경 보류: A/B 한계 미확인과 상태 시각 열 미승인으로 C·진행 위치·신규 마이그레이션·운영 설정 변경 제외
+- 근거 구분: 아래 제안값은 추정, 실제 실행 명령·검증 건수·후속 절차는 EXP-224 기준
 
 ## 목적
 
@@ -159,7 +167,7 @@ git rev-parse HEAD > "$ATLAS_OUT/revision.txt"
   | tee "$ATLAS_OUT/baseline.log"
 ```
 
-**후속 하네스 작성 뒤:** `AdAdjustmentScaleIntegrationTest`가 `System.getenv`로 `ATLAS_1339_MATRIX`를 읽게 한다. 값이 없으면 부하만 건너뛴다. `ab`는 현행·배치 확대, `abc`는 후보 포함 교차 순서다. `IT/ad/AdAdjustmentRecoveryIntegrationTest.java`는 오류·재시작 시험, `Atlas-ad/src/test/java/com/atlas/ad/service/impl/AdAdjustmentProgressTest.java`는 시간·동률·진행 위치 시험이다. 결과 파일은 조건별 고유 하위 디렉터리의 `config.json`, `input.csv`, `commits.csv`, `cycles.csv`, `diff.csv`, `plans.json`으로 고정한다.
+**A/B 실행기:** `AdAdjustmentScaleIntegrationTest`는 `ATLAS_1339_MATRIX` 값이 없으면 부하를 건너뛴다. `pilot`은 소량 계측 확인, `ab`는 현행·배치 확대 비교다. 아래 명령은 기본 일괄군만 실행한다. 전체 정상군·원인 분해군 명령은 [EXP-224](../03-experiments/EXP-224-ad-adjustment-scaling.md)에 있다. `IT/ad/AdAdjustmentRecoveryIntegrationTest.java`는 A/B 오류·재시작 시험이다. `abc`와 `Atlas-ad/src/test/java/com/atlas/ad/service/impl/AdAdjustmentProgressTest.java`는 C 채택 시에만 추가한다. 결과 파일은 조건별 고유 하위 디렉터리의 `config.json`, `input.csv`, `commits.csv`, `cycles.csv`, `diff.csv`, `plans.json`으로 고정한다.
 
 ```bash
 ATLAS_1339_MATRIX=ab ./gradlew :Atlas-application:test --rerun-tasks \

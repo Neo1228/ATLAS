@@ -1,0 +1,153 @@
+# EXP-224 누적 전환 이력에 따른 광고 환불 반영 지연
+
+- 날짜: 2026-12-16
+- 상태: 빌드·단위·경계 검사 완료, PostgreSQL 통합·부하 미실행
+- 추적: [#1339](https://github.com/Neo1228/ATLAS/issues/1339), [실험 계획](../plans/issue-1339-ad-refund-scaling.md), [ADR-0183](../02-decisions/adr/ADR-0183-ad-conversion-refund-adjustment.md), [ADR-0186](../02-decisions/adr/ADR-0186-ad-dispute-allocation-and-daily-snapshot.md)
+
+## 문제 정의
+
+오늘 끝난 환불 건수가 같아도 과거 주문이 많으면 광고주가 환불 전 매출을 더 오래 볼 수 있다. 지연의 원인이 과거 전환을 다시 읽는 비용인지, 앞선 작업의 점유 시간인지 분리해야 한다. 광고 장애가 고객의 환불까지 지연시켜서는 안 된다.
+
+## 개선 전과 가설
+
+[기존 보정](../../Atlas-ad/src/main/java/com/atlas/ad/service/impl/AdServingServiceImpl.java)은 매번 처음부터 페이지를 넘긴다. 한 전환을 대조할 때마다 별도 트랜잭션에서 예약을 잠근다. [스케줄러](../../Atlas-application/src/main/java/com/atlas/application/service/AdConversionScheduler.java)는 전환·보정·일별 캡처가 끝난 시점부터 30초를 기다린다.
+
+[EXP-205](EXP-205-ad-conversion-adjustment.md)의 600건에 세 번의 poll이 필요하다는 가정은 현재 코드와 다르다. 페이지가 200건이어도 한 번에 끝까지 읽는다. [EXP-208](EXP-208-remaining-limits-measurement.md)에서 600건 전체의 첫 처리 4,450.4ms와 재실행 1,591.1ms는 각 1회 측정값이다. 개별 환불의 p95도, 최악 지연의 상한도 아니다.
+
+| 가정 | 비교 대상 | 반증 조건 |
+|---|---|---|
+| H1. 과거 이력 때문에 신규 환불 지연 증가 | 변경 600건 고정, 이력 0·1만·10만 건의 무변경 순회 및 정상 유입 | 차이를 설명하는 주된 원인이 선행 작업 대기·GC·수집 비용인 경우 |
+| H2. 페이지 확대로는 건별 잠금 비용 절감 곤란 | A 200건과 B 600건의 페이지 조회·예약 잠금·SQL 횟수 | B만으로 정상군의 지연·정합성·원천 보호 기준 충족 |
+| H3. 변경 우선 대조의 추가 상태를 정당화할 비용 차이 | A/B 한계 확인 후에만 C와 같은 조건 비교 | 한계 미확인, 시각 열 추가 미승인 또는 복구 실패 |
+
+## 변경 범위
+
+실험과 테스트만 바꿨다. 광고의 주문 조회 방향, 원장 키, 환불 금액 계산, 스케줄러 기본값과 Flyway 파일은 그대로다. 광고 모듈의 운영 SQL도 [소유권 검사](../../Atlas-application/src/test/java/com/atlas/ModularDataOwnershipTest.java)에 포함했다. 테스트의 독립 판정기는 운영 모듈을 거치지 않고 합성 입력과 주문 원천을 읽는다.
+
+| 구성 | 역할 |
+|---|---|
+| [데이터 준비](../../Atlas-application/src/test/java/com/atlas/ad/AdAdjustmentDataset.java)·[시드 SQL](../../Atlas-application/src/test/resources/ad-adjustment/seed.sql) | 매 실행 전용 PostgreSQL 18.6과 Flyway, 제약·트리거 유지, 서비스로 만든 전환과 일괄 시드의 소량 대조 후 웜업 롤백 |
+| [유입·관측](../../Atlas-application/src/test/java/com/atlas/ad/AdAdjustmentTraffic.java) | 고정 도착 시각, 독립 트랜잭션의 실제 환불 상태 변경, 별도 연결의 미완료 키 재조회 |
+| [계측](../../Atlas-application/src/test/java/com/atlas/ad/AdAdjustmentTelemetry.java) | 실행 단계별 JDBC 호출·예약 잠금, DB 행·블록·WAL·대기, Hikari 대기, JVM CPU·GC·힙과 컨테이너 CPU |
+| [실행기](../../Atlas-application/src/test/java/com/atlas/ad/AdAdjustmentScaleIntegrationTest.java)·[판정기](../../Atlas-application/src/test/experiments/ad_adjustment_report.py) | 교차 실행, 양방향 차집합·순액·원본 해시 검사, 회차별 지연과 불완전한 증거 분리 |
+| [복구 시험](../../Atlas-application/src/test/java/com/atlas/ad/AdAdjustmentRecoveryIntegrationTest.java) | 같은 시각의 페이지 경계, 늦은 완료와 전환, 확정 손실 상한, 보정 롤백·잠금 제한, 앱 교체·경합과 일별 스냅숏 불변성 |
+| [환불 수명주기 시험](../../Atlas-application/src/test/java/com/atlas/order/OrderRefundLifecycleIntegrationTest.java) | 테스트 DB의 광고 원장과 예약을 잠근 채 로컬 결제 대역으로 고객 환불·재시도·재고·분개 확인 |
+
+### 조건과 입력
+
+모든 규모와 기준은 운영 관측값이 아닌 **추정**이다. A/B는 AB·BA·BA·AB 순서로 네 쌍을 비교한다. 매 실행마다 DB를 다시 만들며, 같은 이미지 ID·JDK·메모리·원본 해시·시드·커밋의 자료만 합친다. `track_commit_timestamp`와 `pg_stat_statements`를 쓰므로 공유 PostgreSQL에 설정을 덮어쓰지 않는다.
+
+- 자원: DB 2 vCPU·4GiB, JDK 25, 시험 JVM 힙 1GiB, Hikari 최대 32개, Gradle 시험 fork 1개
+- 이력: 0·10,000·100,000건, 미차감 70%·부분 차감 20%·전액 차감 10%, UTC 기준 31일 전 전환과 다음 날 환불 요청
+- 동률: 동일 전환 시각, 고정 UUID 순서, 변경 대상 600건의 앞·중간·끝 각 200건
+- 유휴군 `idle`: 상태 변경 없는 이력 + 600건, 환불 지연 N/A
+- 일괄군 `burst`: 환불 600건, 1건당 수량 2개 중 1개 환불, 보정 합계 −6,000,000,000,000 micro-won
+- 연속군 `steady-one`: 50ms마다 1항목 환불 1건, 180초 동안 3,600건
+- 연속군 `steady-two`: 100ms마다 2항목 환불 1건, 180초 동안 1,800건과 무변경 전환 1,800건
+- 원천 지연: 고정 도착 시각과 실제 실행 사이의 제출 지연, `OrderRefundRepository.updatePaymentStatus` 트랜잭션의 처리 시간 구분
+
+### 실행 단계와 관찰 범위
+
+| `ATLAS_1339_PHASE` | 가설 검증 범위 |
+|---|---|
+| `before` | 일괄 입력 종료 또는 연속군의 첫 응답 직후 스케줄러 시작 |
+| `after` | 첫 보정 페이지를 읽은 직후 유입 시작, 회차를 놓친 입력의 30초 대기 포함 |
+| `adjustment` | 유휴·일괄군에서 보정만 한 번 실행한 뒤 별도 전체 재검사 |
+| `observer-off` | 보정 단독 실행 중 관측 중단, 종료 뒤 한 번만 읽어 수집 비용 비교 |
+| `busy` | 같은 작업자의 만료 처리와 2초 선행 작업 점유를 더한 합성 대조군 |
+| `cold` | 웜업 없이 새 앱과 DB에서 실행한 별도 대조군, OS 페이지 캐시 초기화 보장 제외 |
+
+정상군은 `before`와 `after`다. 이미 가동 중인 작업자의 회차를 비교하므로 최초 기동 지연 15초는 더하지 않는다. 수동으로 실제 스케줄러를 호출하고 완료 뒤 30초를 기다린다. 회차 간 대기는 반영하지만 운영 스케줄러의 다른 작업이 만드는 대기 분포를 재현하지는 않는다.
+
+`xmin`으로 환불 상태 변경과 마지막 필수 보정 행의 커밋 시각을 읽는다. 별도 연결에서 100ms마다 아직 관측하지 못한 출처를 묶어 조회한다. 한 환불에 두 항목이 있으면 둘 다 보여야 완료다. 환불 커밋부터 보정 커밋까지와 최초 관측까지의 분포를 구분한다. 관측 쿼리 자체가 100ms를 넘을 수도 있어 그 간격을 오차 상한으로 단정하지 않는다.
+
+마지막 입력 응답 후 300초까지 관측한다. 전부 보이면 일찍 끝내고, 기한에 실행 중인 회차는 끝까지 기다리되 관측 마감 후 반영분을 성공 표본으로 되돌리지 않는다. 커밋 시각이 비면 단조 시계의 마지막 미관측·관측 구간만 보조 자료로 남긴다. 응답 실패나 미완료를 뺀 분포와 +∞로 포함한 분포를 함께 기록한다. p95는 오름차순 `ceil(0.95 × N)`번째다.
+
+### 판정과 중단 기준
+
+1. 각 정상 반복에서 최초 관측 p95 60초 이하, 미완료·원천 오류·시각 누락 0건 목표(추정)
+2. 변경 전후 양방향 차집합·중복·순액 오차·원본 변경·재검사 추가분 0건 필수
+3. B의 원천 처리 p95가 A보다 10% 초과 악화되면 보류(추정)
+4. A가 목표를 지키고 B의 효과가 작으면 기본값 200 유지, 선행 작업 점유가 원인이면 [#1334](https://github.com/Neo1228/ATLAS/issues/1334)와 분리
+5. A/B 한계와 주문 소유 시각 열 합의 전 C 보류, 진행 위치·재시도 표·증분 모드·마이그레이션 미도입
+
+## 측정·검증 결과
+
+| 실행 | 종료 코드 | 관찰 결과 |
+|---|---:|---|
+| 아래 첫 Gradle 명령 | 0 | 시험 코드 컴파일, `bootJar`, 시험 Checkstyle 성공, 28초 |
+| 아래 두 번째 Gradle 명령 | 0 | 광고 5건·주문 90건·결제 106건·애플리케이션 33건, 합계 234건, 실패·오류·건너뜀 0건, 53초 |
+| Python 판정기 단위 시험 | 0 | 누락·중복·시각 역전·분위수·누락 쌍·원천 지연·실행 순서 등 7건 통과 |
+| 로컬 `measure-lock.sh guard` 2회 | 6 | 다른 실험의 PostgreSQL 18.6 컨테이너 실행 중, 신규 컨테이너·부하 시작 보류 |
+| 통합·복구·부하 실행 | 미실행 | 신규 성능 측정값 0건, p95·운영 한계·최적화 효과 미확인 |
+
+### 실행한 명령
+
+```bash
+export JAVA_HOME="$HOME/.local/share/mise/installs/java/temurin-25.0.5+8.0.LTS" ATLAS_TEST_FORKS=1
+export PATH="$JAVA_HOME/bin:$PATH"
+unset ATLAS_TEST_SHARD ATLAS_1339_MATRIX
+gradle=(./gradlew --offline --no-daemon --max-workers=1 --console=plain
+  '-Dorg.gradle.jvmargs=-Xmx1g -XX:ActiveProcessorCount=2 -Dfile.encoding=UTF-8')
+"${gradle[@]}" :Atlas-application:testClasses :Atlas-application:bootJar :Atlas-application:checkstyleTest --continue
+"${gradle[@]}" --no-build-cache :Atlas-ad:check :Atlas-order:check :Atlas-payment:check \
+  :Atlas-application:checkstyleMain :Atlas-application:test \
+  --tests 'com.atlas.application.service.AdConversionSchedulerTest' --tests 'com.atlas.ModuleBoundaryTest' \
+  --tests 'com.atlas.ModularDataOwnershipTest' --tests 'com.atlas.PackageLayoutRulesTest' --continue
+python3 -B -m unittest discover -v -s Atlas-application/src/test/experiments -p 'test_ad_adjustment_report.py'
+```
+
+### 독점 실행 환경 확보 후 재현 명령
+
+다른 작업자의 컨테이너는 건드리지 않는다. 로컬 실험 잠금과 자원 여유를 먼저 확인한다. 전용 환경에서만 아래 명령을 실행하고, 환경 설정은 [README](../../README.md)의 Colima 원칙을 따른다. 결제는 로컬 대역만 사용한다.
+
+```bash
+set -euo pipefail
+if [[ $(docker context show) == colima* ]]; then
+  export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+  export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+fi
+docker info --format '{{.ServerVersion}}'
+export ATLAS_OUT="$PWD/.local/out/issue-1339/$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$ATLAS_OUT"
+git rev-parse HEAD > "$ATLAS_OUT/revision.txt"
+"${gradle[@]}" --no-build-cache :Atlas-application:test \
+  --tests 'com.atlas.ad.AdAdjustmentRecoveryIntegrationTest' \
+  --tests 'com.atlas.ad.AdServingIntegrationTest' \
+  --tests 'com.atlas.order.OrderRefundLifecycleIntegrationTest' \
+  --tests 'com.atlas.application.service.AdConversionSchedulerTest' \
+  | tee "$ATLAS_OUT/recovery.log"
+trial() {
+  ATLAS_1339_MATRIX="$1" ATLAS_1339_LOAD="$2" ATLAS_1339_PHASE="$3" \
+    "${gradle[@]}" :Atlas-application:test --tests 'com.atlas.ad.AdAdjustmentScaleIntegrationTest' \
+    | tee "$ATLAS_OUT/$1-$2-$3.log"
+}
+report=Atlas-application/src/test/experiments/ad_adjustment_report.py
+trial pilot burst before
+python3 -B "$report" "$ATLAS_OUT" > "$ATLAS_OUT/pilot.json"
+```
+
+파일럿은 H=10, 추가 전환 12건, A/B 한 쌍의 계측 점검이다. 정상군과 원인 분해군은 오래 걸리므로 별도 실행한다. 한 구간만 재현할 때는 `ATLAS_1339_HISTORY=0`과 `ATLAS_1339_PAIR=1`처럼 제한한다. 기존 디렉터리를 덮어쓰지 않는다.
+
+```bash
+unset ATLAS_1339_HISTORY ATLAS_1339_PAIR
+trial ab idle before
+for load in burst steady-one steady-two; do
+  for phase in before after; do trial ab "$load" "$phase"; done
+done
+for load in idle burst; do
+  for phase in adjustment observer-off busy cold; do trial ab "$load" "$phase"; done
+done
+python3 -B "$report" "$ATLAS_OUT" --require-grid > "$ATLAS_OUT/summary.json"
+```
+
+### 원자료와 한계
+
+- `config.json`: 실행 순서·리비전·이미지·JDK·제한·입력 해시·DB/JVM 전후 상태·재검사 소요 시간
+- `input.csv`·`commits.csv`: 합성 번호별 도착·처리·커밋·관측 시각, 미완료와 오류
+- `cycles.csv`·`waits.csv`: 각 단계의 실제 시작·종료, JDBC 호출·예약 잠금·대기 표본
+- `statements.json`·`plans.json`: 관측 SQL을 포함한 DB 처리 행·블록·임시 파일, 측정 뒤 별도 진단한 첫·중간·끝 페이지 실행 계획
+- `diff.csv`: 회차 종료와 전체 재검사 뒤의 누락·초과·중복·순액 차이, 원본 변경 여부
+- 판정기 종료 코드: 0은 요청한 범위의 검사 통과, 1은 판정 기준 미달, 2는 근거 부족 또는 비교 조건 불일치
+
+한 Gradle 명령으로 여러 조건을 실행할 때 같은 테스트 JVM을 공유한다. 모든 경우에 JIT·호스트 캐시 효과를 제거할 수 없어 실행 순서를 바꿔 비교한다. 신규 입찰·결제 처리량이나 실제 주문량을 재현한 실험은 아니다. 원천 처리 시간은 상태 변경 트랜잭션 기준이며 결제망을 포함한 고객 응답 p95와 다르다. 광고 원장 잠금 중 환불 시험은 독립성만 검증한다. [#1338](https://github.com/Neo1228/ATLAS/issues/1338) 통합 후 같은 조건을 다시 확인하며 [#1340](https://github.com/Neo1228/ATLAS/issues/1340)의 마감 허가를 보정 삽입 0건으로 대신하지 않는다.
