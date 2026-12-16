@@ -120,6 +120,10 @@ public final class LedgerAuditNode {
         properties.put("spring.datasource.hikari.connection-timeout", "500");
         properties.put("server.address", "127.0.0.1");
         properties.put("server.port", "0");
+        // 계정 서비스의 전송 빈은 필요하지만 이 시험은 메일을 보내지 않는다.
+        properties.put("spring.mail.host", "127.0.0.1");
+        properties.put("spring.mail.port", "1");
+        properties.put("spring.mail.test-connection", "false");
         properties.put("atlas.security.jwt.signing-secret", secret);
         properties.put("atlas.payment.provider", "disabled");
         properties.put("atlas.settlement.fee-rate-bps", "1000");
