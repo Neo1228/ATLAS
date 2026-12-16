@@ -202,6 +202,8 @@ def protocols(lines, expected, workflows, s, cutoff):
     known = {w["row"]["remote_key"] for w in workflows.values()}
     counts, connections = Counter(), defaultdict(list)
     observed = set()
+    upgrade_ends = {}
+    first_http2_starts = {}
     zero_width = 0
     for line in lines:
         if " POST " + POST + " " not in line:
@@ -211,6 +213,16 @@ def protocols(lines, expected, workflows, s, cutoff):
         if b < s or a > cutoff:
             continue
         require(a <= b and int(port) > 0 and key in known, "ambiguous location access log")
+        transport_key = port, key
+        if status == "101":
+            # Tomcat records the HTTP/1.1 switch and the actual HTTP/2.0
+            # request separately. A switch alone is not a completed request.
+            require(expected == "HTTP/2.0" and proto == "HTTP/1.1" and transport_key not in upgrade_ends,
+                    "unexpected or duplicate HTTP upgrade")
+            upgrade_ends[transport_key] = b
+            continue
+        if proto == "HTTP/2.0":
+            first_http2_starts[transport_key] = min(a, first_http2_starts.get(transport_key, a))
         counts[proto] += 1
         if status in ("200", "201"):
             observed.add(key)
@@ -219,6 +231,11 @@ def protocols(lines, expected, workflows, s, cutoff):
         else:
             connections[port].extend([(a, 1), (b, -1)])
     require(counts and set(counts) == {expected}, f"negotiation mismatch: {dict(counts)} instead of {expected}")
+    # The location client's total read deadline is 2 s. Require evidence of
+    # the same upgraded request within that window, not an unrelated retry.
+    for transport_key, ended in upgrade_ends.items():
+        started = first_http2_starts.get(transport_key)
+        require(started is not None and 0 <= started - ended <= 2000, "unpaired HTTP/2 upgrade")
     require(required <= observed, "completed workflows missing successful location POSTs")
     peak = 0
     for changes in connections.values():
@@ -227,7 +244,7 @@ def protocols(lines, expected, workflows, s, cutoff):
             active += delta
             peak = max(peak, active)
     return {"protocols": dict(counts), "peakOverlapPerPort": peak, "uncertainSubMillisecond": zero_width,
-                "portsWithPositiveDuration": len(connections)}
+                "portsWithPositiveDuration": len(connections), "upgradeTransitions": len(upgrade_ends)}
 
 
 def cpu(samples, s, cutoff, pool):

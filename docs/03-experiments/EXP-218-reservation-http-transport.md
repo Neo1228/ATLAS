@@ -73,6 +73,10 @@
 
 마감 뒤 효과는 원자료에 남기고 완료 수에 더하지 않는다. 먼저 완료됐지만 나중에 만료 또는 해제된 예약은 완료 수에 남겨 현재 재고와 구분한다. 선호 설정값과 health GET은 실제 전송 증거가 아니다. 두 JVM에서 시각 왕복 상한을 구하고 호스트 기준 주문 PG의 왕복 상한을 반영한다.
 
+최초 h2c 요청의 Tomcat 로그에는 실제 응답과 별도로 HTTP/1.1 101 전환이 남는다.
+같은 포트와 합성 위치 키의 HTTP/2.0 요청이 2초 안에 이어지면 전환만 따로 센다.
+전환은 완료나 동시 요청에 더하지 않는다. 짝 없는 101, 중복 전환이나 실제 HTTP/1.1 응답은 B의 협상 실패로 처리한다.
+
 - 세션 산출물: `session.json`, `pilot.json`, `assignment.json`
 - 조건별 산출물: `<pair>/attempt-N/<순서>-<조건>/`의 manifest, 요청, 이벤트와 재고 CSV, 접근 로그와 자원 표본
 - 장애 산출물: `faults/`의 JUnit XML과 합성 스택 결과
@@ -86,7 +90,8 @@
 |---|---|
 | Boot JAR 2개 생성, 두 모듈 테스트 소스 컴파일 | exit 0, 18초 |
 | 클라이언트, 컨트롤러와 모듈 경계 JUnit | 5개 suite의 26건 모두 통과, 실패/오류/건너뜀 0, exit 0, 25초 |
-| 분석기 고정 데이터 | 13건 통과, exit 0 |
+| 분석기 고정 데이터 | 최초 13건 및 전환 로그 보정 후 14건 통과, exit 0 |
+| PostgreSQL 통합 JUnit | 4개 suite의 52건 통과, 실패/오류/건너뜀 0, exit 0, 47초 |
 | JVM 계측 `javac --release 25`와 JAR 생성 | exit 0, `ProcessProbe.class` 포함 |
 | 진입점 `--help`, Compose 설정 검사 | exit 0, A/B 및 계측 끔과 h2c 끔 4조건 |
 | 격리·용량 확인 | 읽기 전용 확인에서 외부 PostgreSQL과 buildkit 발견, 공유 엔진 가드 차단 |
@@ -112,29 +117,55 @@ docker --context colima info --format 'cpus={{.NCPU}} mem={{.MemTotal}} cgroup={
 docker --context colima ps --format '{{.Image}}'
 ```
 
+### PostgreSQL 통합 검증
+
+예약 서비스 34건과 이벤트 트리거 1건, 위치의 HTTP/2 4건과 재고 13건을 실행했다. 새 시험 5건은 잔여 9,999/10,000/10,001ms 경계와 두 클라이언트의 지연 응답 재시도다. 테스트 직후 첫 가드의 exit 6은 해당 시험의 Ryuk 정리 구간이었다. 직접 정리하지 않고 Ryuk 종료와 실제 가드 exit 0을 확인한 뒤 기능 스택을 시작했다.
+
+```sh
+./gradlew --offline --no-daemon --max-workers=2 --console=plain \
+  :Atlas-application:test --rerun --tests '*LocationReservationServiceIntegrationTest' \
+  --tests '*ReservationEventTriggerIntegrationTest' \
+  :Atlas-inventory-location:test --rerun --tests '*InventoryLocationHttp2Test' \
+  --tests '*InventoryReservationIntegrationTest'
+```
+
 ## 코드 경계 검토
 
 - 모듈과 이름: `Atlas-application`의 기존 예약 통합 시험에 사례 추가, 새 Java 패키지와 DTO 0개
 - 거래 경계: 기존 서비스와 저장소 재사용, 요청 키와 lease 획득 및 트랜잭션 경계 유지
 - API와 오류: 기존 URL, 상태, 재시도와 오류 코드 유지
 - 설정과 스키마: 실험용 Compose와 합성 PostgreSQL만 변경, 프로덕션 설정과 Flyway 변경 0건
+- 접근 로그 보정: 임시 스택에서 날짜 파일명 관찰, Spring Boot 4.1.2 설정 메타데이터의 `server.tomcat.accesslog.rotate` 사용
 - 회귀 확인: 기준 커밋 대비 프로덕션 소스와 빌드 파일 차이 0개, `ModuleBoundaryTest`와 `ModularDataOwnershipTest` 통과
 
-## 기능 재현과 GUI 증거 계획
+## 기능 재현과 GUI 증거
 
-본 실험의 11 vCPU 및 10GiB 조건을 낮추지 않는다. 독점 실행이 승인된 환경에서는 먼저 작은 기능 검증으로 실제 전송과 재고 일치를 확인한다. 이 결과는 성능 비교나 기본값 전환에 사용하지 않는다.
+정본 부하 실험의 11 vCPU 및 10GiB 조건은 그대로 두었다.
+A/B 각 1건/s 및 30초의 합성 기능 재현은 주문 접수, 실제 위치 전송과 재고만 확인하는 별도 절차다.
+주문당 1개, 시작 재고 100개, 시작 뒤 50초 마감이다. admission gate는 꺼 두어 Redis가 없는 구성이며, 위치 재고는 PostgreSQL에서 대사했다.
 
-- 입력(계획): A와 B에서 각각 1건/s로 30초, 주문당 1개, 시작 재고 100개
-- 확인: 마감까지 각 요청의 최초 RESERVED 커밋, 위치 재고, Tomcat `%H`의 실제 전송 확인
-- GUI: `atlas_inventory_location_calls_total{outcome="success"}`의 실제 증가를 동일 합성 세션의 Grafana 패널로 캡처
-- 화면과 SQL의 구분: 위치 호출 성공 카운터는 주문 완료 건수가 아니므로 완료 수와 재고는 독립 DB 증거로 표시
-- 캡처 범위: 실제 증가가 든 첫 표본부터 마지막 표본까지 절대 epoch ms, 공식 Grafana Image Renderer 사용
-- 게시 기준: PNG 열기와 정보 노출 확인, SHA-256 대조, 승인된 증거 브랜치의 실제 URL만 PR 본문에 사용
-- 현재 상태: GUI 미캡처, 합성 이미지와 자리표시자 미사용
+| 조건 | 실제 접수와 위치 전송 | 마감과 재고 |
+|---|---|---|
+| A / `simple` | 202 응답 30건, 드롭 0, HTTP/1.1 예약 성공 30건 | 최초 RESERVED 30건, 가용 70 및 예약 30, 확정 0 |
+| B / `jdk` 탐색 | 202 응답 31건, 드롭 0, HTTP/2.0 성공 30건과 HTTP/1.1 101 전환 1건 | 고정 30건 검사에서 중단, 마감 대사와 GUI 미완료 |
+
+A의 마감은 `1797425817131` epoch ms, 네 시계 비교의 최대 상한은 3.211ms 이하다.
+A에서는 날짜가 붙은 원본 로그를 읽기용 별칭으로 분석했다. 설정 속성을 `server.tomcat.accesslog.rotate`로 고친 새 B 스택에서 `reservation.log` 생성을 확인했다.
+첫 B는 Prometheus가 준비되기 전에 API 응답을 읽어 중단했다. 준비를 기다린 뒤 다시 실행하자 k6의 스케줄 끝점 때문에 31건이 접수됐다.
+이를 고정된 30건 가정에서 제외했고, 예정 건수 ±1과 실제 시작, 응답, 마감, 재고 일치를 확인하는 후속 조건으로 바꿨다.
+
+- 위치 호출 표본: `atlas_inventory_location_calls_total{outcome="success"}`의 실제 증가
+- 캡처 기준: 첫 양수 원자료 표본부터 마지막 표본까지 절대 epoch ms, 공식 Grafana Image Renderer 사용
+- 상태 대사: 위치 호출 성공과 주문 최초 RESERVED 완료의 별도 집계
+- 게시 기준: PNG 직접 확인과 오프라인 검사, SHA-256 대조, 승인된 실제 URL만 사용
+- 현재 상태: GUI 미캡처, 성능 미측정, 기본값 `simple` 유지
 
 ## 미실행 검증과 한계
 
-Colima는 4 vCPU와 6,198,632,448B로 사전 등록한 11 vCPU 및 10GiB보다 작다. 다른 컨테이너가 가동 중이어서 가드를 우회하거나 자원을 정리하지 않았다. PostgreSQL을 띄우는 JUnit 4개 suite와 신규 예약 통합 시험 5개 사례, 서버 기동, Docker smoke, k6, 장애 주입은 **실행하지 않았다**. 실제 5ms 시계 상한, Hikari MBean과 Tomcat 접근 로그, 포화 속도, 비용 변화와 장애 수렴도 미확인이다.
+Colima는 4 vCPU와 6,198,632,448B로 사전 등록한 11 vCPU 및 10GiB보다 작다.
+재시도 직전 호스트 load 11.24는 가드 상한 8을 넘었다. 기능 B의 후속 스택을 켜지 않고 독점 순번을 반납했다.
+전체 `check`와 정본의 `pilot/pairs/faults/report`는 실행하지 않았다.
+포화 속도와 CPU 비용, A/B 우위, 장애 수렴의 실험 결과는 미확인이다.
 
 새 환경에서 앱과 JVM을 띄우기 전에 아래의 별도 RUN을 준비한다. 세션 중 소스, JAR과 환경은 그대로 둔다. 비정상 종료 뒤에는 증거를 보존하고 프로젝트 이름과 컨테이너 라벨을 대조한다. #1334, #1336, #1337과 같은 호스트에서 부하를 동시에 실행하지 않는다.
 

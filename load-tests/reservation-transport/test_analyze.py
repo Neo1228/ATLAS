@@ -125,6 +125,21 @@ class EvidenceTest(unittest.TestCase):
             with self.assertRaises(Invalid):
                 protocols(negative, "HTTP/2.0", workflows, 1000, 181000)
 
+    def test_http2_upgrade_is_counted_separately_and_requires_same_follow_up(self):
+        workflows = events(history(), 181000)
+        upgrade = f"1005 1005 POST {POST} 101 HTTP/1.1 4088 {REMOTE}"
+        success = f"1025 1100 POST {POST} 201 HTTP/2.0 4088 {REMOTE}"
+        result = protocols([upgrade, success], "HTTP/2.0", workflows, 1000, 181000)
+        self.assertEqual(result["protocols"], {"HTTP/2.0": 1})
+        self.assertEqual(result["upgradeTransitions"], 1)
+        for wrong in ([upgrade], [upgrade, upgrade, success],
+                      [upgrade, success.replace("4088", "4089")],
+                      [upgrade, success.replace("1025 1100", "3006 3100")],
+                      [upgrade, success.replace("1025 1100", "1003 1004")],
+                      [upgrade, success.replace("HTTP/2.0", "HTTP/1.1")]):
+            with self.assertRaises(Invalid):
+                protocols(wrong, "HTTP/2.0", workflows, 1000, 181000)
+
     def test_clock_is_bracketed_on_both_sides_and_both_jvms(self):
         host, k6 = {}, {}
         for phase in ("before", "after"):

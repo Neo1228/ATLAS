@@ -32,7 +32,7 @@ services:
          "server.tomcat.accesslog.directory":"/results",
          "server.tomcat.accesslog.prefix":"reservation",
          "server.tomcat.accesslog.suffix":".log",
-         "server.tomcat.accesslog.rotatable":false,
+         "server.tomcat.accesslog.rotate":false,
          "server.tomcat.accesslog.pattern":"%{begin:msec}t %{end:msec}t %m %U %s %H %{remote}p %{Idempotency-Key}i"}
     volumes:
       - ${PROBE_JAR:?required}:/audit/probe.jar:ro
