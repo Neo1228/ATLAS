@@ -33,7 +33,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -252,11 +254,41 @@ class AdServingIntegrationTest {
                 .isInstanceOf(AdException.class);
     }
 
+    private Map<AdNoBidReason, Double> noBidCounts() {
+        var counts = new EnumMap<AdNoBidReason, Double>(AdNoBidReason.class);
+        for (AdNoBidReason reason : AdNoBidReason.values()) {
+            counts.put(reason, meters.get("atlas.ad.no_bid").tag("reason", reason.name()).counter().count());
+        }
+        return counts;
+    }
+
+    @Test
+    void exhaustedBidDeadlineDoesNotReserveBudget() {
+        Fixture fixture = createCampaign(2);
+        Map<AdNoBidReason, Double> expected = noBidCounts();
+        expected.merge(AdNoBidReason.DEADLINE, 1.0, Double::sum);
+        // 유효한 요청도 내부 시간이 이미 소진됐다면 예산 예약 전에 거절한다.
+        doReturn(0L).when(adProperties).internalDeadlineMillis();
+
+        assertThat(serving.bid(bidRequest(fixture.sellerId(), "deadline-exhausted"))).isNull();
+        assertThat(noBidCounts()).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ad_bid_reservation WHERE campaign_id = ?",
+                Long.class, fixture.campaignId())).isZero();
+    }
+
     @Test
     void conversionRequiresClickPaidMatchingOrderAndIsOncePerBid() {
+        // 전환 귀속과 중복 차단을 검증하므로 테스트 실행기의 시간 제한과 분리한다.
+        int tmax = 1_000;
+        doReturn((long) tmax).when(adProperties).internalDeadlineMillis();
         Fixture fixture = createCampaign(2);
         UUID sellerId = fixture.sellerId();
-        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-conversion"));
+        Map<AdNoBidReason, Double> beforeBid = noBidCounts();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-conversion", null, tmax));
+        Map<AdNoBidReason, Double> increments = noBidCounts();
+        increments.replaceAll((reason, count) -> count - beforeBid.get(reason));
+        increments.values().removeIf(count -> count == 0);
+        assertThat(response).as("전환 검증용 첫 입찰, 미입찰 사유별 증가 %s", increments).isNotNull();
         String bidId = response.seatbid().getFirst().bid().getFirst().id();
         serving.applyAuctionResults(new AdRequest.AuctionResults(
                 List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
