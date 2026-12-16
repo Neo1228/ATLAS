@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
+import java.util.Set;
+import org.apache.kafka.clients.consumer.CommitFailedException;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -122,6 +124,25 @@ public class ProductChangeEventConsumer {
     }
 
     private void run() {
+        while (running) {
+            try {
+                consume();
+            } catch (WakeupException wakeup) {
+                if (!running) break;
+                LOGGER.warn("Catalog search consumer wakeup without shutdown", wakeup);
+                sleep(1000);
+            } catch (RuntimeException exception) {
+                // poll/constructor/rebalance 오류로 daemon thread가 죽으면 색인이 영구히 멈춘다. 소비자를 다시 만들어
+                // 재개하고 실패 counter와 로그를 남긴다.
+                failed.increment();
+                LOGGER.warn("Catalog search consumer stopped; recreating failureType={}",
+                        exception.getClass().getSimpleName());
+                sleep(1000);
+            }
+        }
+    }
+
+    private void consume() {
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(consumerConfig)) {
             activeConsumer = consumer;
             consumer.subscribe(List.of(topic), new ConsumerRebalanceListener() {
@@ -150,14 +171,23 @@ public class ProductChangeEventConsumer {
                 try {
                     apply(records);
                     consumer.commitSync();
+                } catch (CommitFailedException exception) {
+                    // rebalance로 partition을 잃었다. 새 소유자가 마지막 커밋 offset부터 다시 읽으므로 seek하지 않는다.
+                    failed.increment();
+                    LOGGER.warn("Catalog search commit lost after rebalance failureType={}",
+                            exception.getClass().getSimpleName());
                 } catch (RuntimeException exception) {
                     // 저장소 장애: commit하지 않고 받은 위치로 되돌려 같은 묶음을 다시 받는다.
                     failed.increment();
                     LOGGER.warn("Catalog search index batch failed failureType={}", exception.getClass().getSimpleName());
-                    rewind(consumer, records);
-                    sleep(1000);
+                    if (running) {
+                        rewind(consumer, records);
+                        sleep(1000);
+                    }
                 }
             }
+        } finally {
+            activeConsumer = null;
         }
     }
 
@@ -198,15 +228,20 @@ public class ProductChangeEventConsumer {
     }
 
     private static boolean valid(ProductChangeResponse change) {
-        return change.productId() != null && change.version() > 0
+        // 상품 생성 직후의 JPA @Version은 0이다. 0을 읽을 수 없는 값으로 보내면 신규 상품이 검색 모델에
+        // 들어오지 못하고 DLQ로만 쌓인다. 음수만 계약 위반으로 거절한다.
+        return change.productId() != null && change.version() >= 0
                 && change.sellerId() != null && change.primaryCategoryId() != null
                 && change.name() != null && !change.name().isBlank()
                 && change.status() != null && !change.status().isBlank() && change.status().length() <= 16;
     }
 
     private static void rewind(KafkaConsumer<String, String> consumer, ConsumerRecords<String, String> records) {
+        Set<TopicPartition> assigned = consumer.assignment();
         for (TopicPartition partition : records.partitions()) {
-            consumer.seek(partition, records.records(partition).getFirst().offset());
+            if (assigned.contains(partition)) {
+                consumer.seek(partition, records.records(partition).getFirst().offset());
+            }
         }
     }
 

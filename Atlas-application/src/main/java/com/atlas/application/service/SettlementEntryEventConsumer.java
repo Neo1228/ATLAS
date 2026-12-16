@@ -136,12 +136,7 @@ public class SettlementEntryEventConsumer {
         }
         String kind = kindNode.asString();
         SettlementEntryEventResponse message = switch (kind) {
-            case "ENTRY" -> new SettlementEntryEventResponse.Entry(requiredLong(node, "eventSeq"),
-                    requiredLong(node, "txId"), requiredUuid(node, "ledgerEntryId"),
-                    requiredUuid(node, "sellerId"), requiredUuid(node, "journalId"),
-                    requiredText(node, "accountCode"), requiredText(node, "entrySide"),
-                    requiredLong(node, "amountWon"), requiredInstant(node, "recordedAt"),
-                    requiredInstant(node, "occurredAt"));
+            case "ENTRY" -> entry(node);
             case "CHECKSUM" -> new SettlementEntryEventResponse.Checksum(requiredUuid(node, "sellerId"),
                     requiredLong(node, "fromTxId"), requiredLong(node, "fromEventSeq"),
                     requiredLong(node, "toTxId"), requiredLong(node, "toEventSeq"),
@@ -153,6 +148,25 @@ public class SettlementEntryEventConsumer {
     }
 
     private record Parsed(SettlementEntryEventResponse message, String eventId) {
+    }
+
+    private static SettlementEntryEventResponse.Entry entry(JsonNode node) {
+        String accountCode = requiredText(node, "accountCode");
+        if (accountCode.length() > 32) {
+            throw new IllegalArgumentException("Settlement entry event accountCode exceeds 32 characters");
+        }
+        String entrySide = requiredText(node, "entrySide");
+        if (!entrySide.equals("DEBIT") && !entrySide.equals("CREDIT")) {
+            throw new IllegalArgumentException("Settlement entry event entrySide must be DEBIT or CREDIT");
+        }
+        long amountWon = requiredLong(node, "amountWon");
+        if (amountWon <= 0) {
+            throw new IllegalArgumentException("Settlement entry event amountWon must be positive");
+        }
+        return new SettlementEntryEventResponse.Entry(requiredLong(node, "eventSeq"), requiredLong(node, "txId"),
+                requiredUuid(node, "ledgerEntryId"), requiredUuid(node, "sellerId"),
+                requiredUuid(node, "journalId"), accountCode, entrySide, amountWon,
+                requiredInstant(node, "recordedAt"), requiredInstant(node, "occurredAt"));
     }
 
     private static String requiredText(JsonNode node, String field) {

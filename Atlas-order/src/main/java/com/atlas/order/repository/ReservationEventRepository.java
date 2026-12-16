@@ -77,7 +77,8 @@ public class ReservationEventRepository {
                               NULL::timestamp with time zone AS replayed_at
                 ), moved AS (
                     UPDATE order_inventory_event_cursor c
-                    SET last_tx_id = n.tx_id, last_event_seq = n.event_seq, updated_at = clock_timestamp()
+                    SET last_tx_id = n.tx_id, last_event_seq = n.event_seq,
+                        lease_token = NULL, lease_until = NULL, updated_at = clock_timestamp()
                     FROM next n
                     WHERE c.consumer_group = ?
                     RETURNING c.last_event_seq
@@ -214,6 +215,7 @@ public class ReservationEventRepository {
                 FROM order_inventory_event e
                 WHERE c.consumer_group = ?
                   AND c.lease_token = ?
+                  AND c.lease_until > clock_timestamp()
                   AND e.event_seq = ?
                 """, consumerGroup, leaseToken, last.eventSeq()) == 1;
     }
