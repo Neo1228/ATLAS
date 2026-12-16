@@ -59,10 +59,10 @@
 
 ## GUI
 
-![retry-after-evidence](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-133x/retry-evidence.png)
+![retry-after-evidence](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1331/retry-evidence.png)
 
-- 실제 Gradle 테스트 출력 terminal 캡처, 1600x150, sha256 `6b68e64015c72c76868e1329a7322c2cb13a08ccb23ab2d12c8de28ae35bb4f9`, 2026-12-16 UTC
-- 생성 명령: `vhs` terminal 녹화, `ffmpeg -sseof -0.5` 최종 frame PNG 추출, `crop=1600:150:0:0`
+- 실제 Gradle 테스트 출력 terminal 캡처, 1600x200, sha256 `ff6e88bea74ecd100658cd22e4d60e68fe270413f4617af4a9b94c355079101c`, 2026-12-16 UTC
+- 생성 명령: `vhs` terminal 녹화, `ffmpeg -sseof -0.5` 최종 frame PNG 추출, `crop=1600:200:0:0`
 - 두 번째 시나리오의 `requests=3`은 같은 MockWebServer 누적 요청 수, 추가 요청 0건
 - Grafana 캡처 0건: 부하 실험 0건의 단위 검증, Grafana 패널 지표 0건
 
