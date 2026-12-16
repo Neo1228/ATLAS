@@ -155,6 +155,14 @@ public final class SharedPostgresContainer extends PostgreSQLContainer {
                             .withReuse(false)
                             .withCreateContainerCmdModifier(command -> command.getHostConfig().withPortBindings(
                                     new PortBinding(Binding.bindIpAndPort("127.0.0.1", 0), ExposedPort.tcp(5432))));
+                } else {
+                    String owner = System.getenv("ATLAS_TEST_POSTGRES_OWNER");
+                    if (owner != null && !owner.isBlank()) {
+                        if (!owner.matches("atlasexp-[a-z0-9-]{1,60}")) {
+                            throw new IllegalStateException("잘못된 PostgreSQL 테스트 소유 라벨");
+                        }
+                        container.withLabel("atlasexp", owner);
+                    }
                 }
                 container.start();
                 migrateTemplate(container);

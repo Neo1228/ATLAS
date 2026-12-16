@@ -94,6 +94,41 @@ tasks.named('test') {
     inputs.file(rootProject.file('Atlas-inventory-location/src/main/resources/application.yml'))
 }
 
+apply from: rootProject.file('load-tests/rolling-drain/drain-test.gradle')
+
+// EXP-228: 일반 회귀의 설정·빈과 시험용 application.yml을 자식 JVM에서 제외한다.
+def ledgerNodeDir = layout.buildDirectory.dir('ledger-audit-node')
+def ledgerNode = tasks.register('stageLedgerAuditNode', Sync) {
+    dependsOn tasks.named('testClasses')
+    from(sourceSets.test.output.classesDirs) {
+        include 'com/atlas/settlement/LedgerAuditNode*.class'
+        include 'com/atlas/settlement/LedgerAuditProbe*.class'
+        include 'com/atlas/settlement/LedgerAuditOracle.class'
+        include 'com/atlas/settlement/LedgerAuditDataset.class'
+        include 'com/atlas/settlement/LedgerAuditDataset$*.class'
+    }
+    from('src/test/resources') {
+        include 'ledger-audit-contention/expected-vectors.json'
+    }
+    into ledgerNodeDir
+}
+
+if (System.getenv('ATLAS_AUDIT_1343_OUT') != null) {
+    tasks.named('test') {
+        dependsOn ledgerNode
+        def assertions = configurations.testRuntimeClasspath.filter { it.name.startsWith('assertj-core-') }
+        systemProperty 'atlas.audit.test.classpath', files(ledgerNodeDir, sourceSets.main.runtimeClasspath, assertions).asPath
+        systemProperty 'atlas.audit.test.config', file('src/main/resources').absolutePath
+        systemProperty 'atlas.audit.test.root', rootProject.projectDir.absolutePath
+        if (System.getenv('ATLAS_AUDIT_1343_MODE') == 'recovery') {
+            // 프로세스 재기동과 문장 취소를 묶는 시험의 바깥 기한만 늘린다. 회복 목표는 그대로 둔다.
+            systemProperty 'junit.jupiter.execution.timeout.test.method.default',
+                    System.getenv('ATLAS_AUDIT_1343_LONG') == '1' ? '3 h' : '8 m'
+        }
+        outputs.upToDateWhen { false }
+    }
+}
+
 // #1342: 자식 JVM에 테스트 전체를 싣지 않는다. 다른 @TestConfiguration과 테스트 application.yml이
 // 운영 빈 및 설정을 가리지 않도록 전용 진입점만 main runtimeClasspath 앞에 붙인다.
 if (System.getenv('ATLAS_AUTH_1342_OUT')?.trim()) {

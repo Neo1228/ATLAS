@@ -40,10 +40,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -60,10 +62,13 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 @SpringBootTest(properties = {
         "atlas.ad.reservation-ttl-millis=150",
+        "atlas.ad.close-mode=guarded", "atlas.ad.close-start-day=2020-01-01",
+        "atlas.ad.close-batch-size=100",
         "atlas.ad.attribution-mode=legacy",
         "atlas.scheduling.enabled=false"
 })
 @AutoConfigureMockMvc
+@Import(AdCloseFixture.ClockConfiguration.class)
 class AdServingIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
@@ -97,6 +102,12 @@ class AdServingIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private MeterRegistry meters;
     @MockitoSpyBean private AdProperties adProperties;
+    @Autowired private AdCloseFixture.AdjustableClock clock;
+
+    @AfterEach
+    void resetClock() {
+        clock.set(null);
+    }
 
     private record Fixture(UUID sellerId, UUID campaignId, UUID productId, String skuId) {
     }
@@ -497,6 +508,7 @@ class AdServingIntegrationTest {
                 SELECT CAST(occurred_at AT TIME ZONE 'UTC' AS date)
                 FROM ad_event WHERE bid_id = ? AND event_type = 'CONVERSION'
                 """, LocalDate.class, UUID.fromString(bidId));
+        clock.set(day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant());
         assertThat(serving.captureConversionDailySnapshot(day)).isPositive();
         assertThat(serving.captureConversionDailySnapshot(day)).isZero();
 
@@ -655,20 +667,30 @@ class AdServingIntegrationTest {
     }
 
     @Test
-    void expiringWonReservationReleasesReservedBudget() throws Exception {
+    void expiringWonReservationReleasesReservedBudget() {
+        // 만료 시험에서 실행기의 지연이 첫 입찰을 거절하지 않도록 이 요청에만 시간을 넉넉히 준다.
+        int tmax = 1_000;
+        doReturn((long) tmax).when(adProperties).internalDeadlineMillis();
         Fixture fixture = createCampaign(1);
         UUID sellerId = fixture.sellerId();
-        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-expire"));
+        Instant reservedAt = clock.instant();
+        clock.set(reservedAt);
+        var deadline = meters.get("atlas.ad.no_bid").tag("reason", AdNoBidReason.DEADLINE.name()).counter();
+        double before = deadline.count();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-expire", null, tmax));
+        assertThat(response).as("만료 시험의 첫 입찰, DEADLINE 증가 %.0f건", deadline.count() - before).isNotNull();
         String bidId = response.seatbid().getFirst().bid().getFirst().id();
-        serving.applyAuctionResults(new AdRequest.AuctionResults(
-                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
-        Thread.sleep(200);
+        assertThat(serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON")))))
+                .singleElement().extracting(AdResponse.BidOutcome::reservationStatus).isEqualTo("WON");
+        assertThat(campaigns.reconcile(sellerId, fixture.campaignId()).reservedMicros()).isEqualTo(1_000_000L);
+        clock.set(reservedAt.plusMillis(200));
         assertThat(serving.expireDue()).isEqualTo(1);
         AdResponse.Reconciliation reconciliation = campaigns.reconcile(sellerId, fixture.campaignId());
         assertThat(reconciliation.reservedMicros()).isZero();
         assertThat(reconciliation.matched()).isTrue();
         AdResponse.EventResult late = serving.collectEvent(
-                new AdRequest.Event("late-imp", "IMPRESSION", bidId, Instant.now()));
+                new AdRequest.Event("late-imp", "IMPRESSION", bidId, clock.instant()));
         assertThat(late.charged()).isFalse();
     }
 

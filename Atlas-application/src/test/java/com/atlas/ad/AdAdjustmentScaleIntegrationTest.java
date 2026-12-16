@@ -147,6 +147,7 @@ class AdAdjustmentScaleIntegrationTest {
                                               String original, Path out) throws IOException {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("run", run);
+        config.put("schedulerEntry", "reconcileForClose");
         config.put("seed", 1339);
         config.put("paidAt", AdAdjustmentDataset.PAID_AT.toString());
         config.put("original", original);

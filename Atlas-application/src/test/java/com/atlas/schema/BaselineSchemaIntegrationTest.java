@@ -115,6 +115,10 @@ class BaselineSchemaIntegrationTest {
         assertThat(tableExists(jdbc, "ad_conversion_adjustment")).isTrue();
         assertThat(tableExists(jdbc, "payment_fx_quote")).isTrue();
         assertThat(tableExists(jdbc, "ad_conversion_daily_snapshot")).isTrue();
+        assertThat(tableExists(jdbc, "ad_close_day")).isTrue();
+        assertThat(tableExists(jdbc, "ad_close_fact")).isTrue();
+        assertThat(tableExists(jdbc, "ad_close_difference")).isTrue();
+        assertThat(tableExists(jdbc, "subscription_invoice_attempt")).isTrue();
         assertThat(columnExists(jdbc, "product", "version")).isTrue();
         assertThat(jdbc.queryForObject("""
                 SELECT kcu.column_name
@@ -130,7 +134,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
-                Integer.class, schema)).isEqualTo(107); // 애플리케이션 테이블 105개(V5·V9·V10·V14·V16, V22 payment_attempt claim, V23 reconciliation checkpoint, V27 reservation webhook outbox, V31 event quarantine, V35 reconciliation finding, V36 subscription, V41 원장 항목 outbox·cursor, V42 event_inbox·감사 relay cursor, V43 product_change_event, V44 Atlas-ad table 6개, V62 전환 항목·보정 table 2개, V64 payment_fx_quote, V65 ad_conversion_daily_snapshot 포함)와 Flyway 이력 테이블
+                Integer.class, schema)).isEqualTo(111); // 기준 107개, V73에서 3개와 V75에서 1개 추가
     }
 
     @Test
