@@ -686,15 +686,19 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         });
         PaymentServiceImpl first = paymentService(provider);
         PaymentServiceImpl second = paymentService(provider);
-        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Future<PaymentRefundResponse> firstCall = executor.submit(
                     () -> first.refundOrder(orderId, "refund-db-claim", 10_000));
             assertThat(providerStarted.await(10, TimeUnit.SECONDS)).isTrue();
-            PaymentRefundResponse secondCall = second.refundOrder(orderId, "refund-db-claim", 10_000);
-            assertThat(secondCall.status()).isEqualTo(PaymentRefundState.PENDING);
+            Future<PaymentRefundResponse> secondCall = executor.submit(
+                    () -> second.refundOrder(orderId, "refund-db-claim", 10_000));
+            Thread.sleep(200);
+            assertThat(secondCall.isDone()).as("second direct refund waits for the active DB claim").isFalse();
             assertThat(calls).hasValue(1);
             releaseProvider.countDown();
             assertThat(firstCall.get(10, TimeUnit.SECONDS).status()).isEqualTo(PaymentRefundState.COMPLETED);
+            assertThat(secondCall.get(10, TimeUnit.SECONDS).status()).isEqualTo(PaymentRefundState.COMPLETED);
+            assertThat(calls).hasValue(1);
         } finally {
             releaseProvider.countDown();
         }
