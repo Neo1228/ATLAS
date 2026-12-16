@@ -3,6 +3,7 @@ package com.atlas.payment.repository;
 import com.atlas.payment.model.ProviderAdjustmentKind;
 import com.atlas.payment.model.ProviderAdjustmentStatus;
 import com.atlas.payment.persistence.projection.ProviderAdjustment;
+import com.atlas.payment.persistence.projection.ProviderAdjustmentLoss;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -39,6 +40,33 @@ public class PaymentProviderAdjustmentRepository {
                 WHERE provider_resource_id = ? AND kind IN ('REFUND', 'REVERSAL')
                 FOR UPDATE
                 """, ROW_MAPPER, providerResourceId).stream().findFirst();
+    }
+
+    /**
+     * 주문 또는 checkout 이 소유한 결제 시도의 완료된(POSTED) provider 분쟁·역전 차감을 시간순으로 읽는다.
+     * 분쟁·역전은 payment_attempt 하나를 주인으로 가지므로, 주문 id 는 직접 소유 시도에서, checkout id 는 checkout 소유 시도에서 찾는다.
+     */
+    public List<ProviderAdjustmentLoss> findPostedLosses(UUID orderId, UUID checkoutId) {
+        if ((orderId == null) == (checkoutId == null)) {
+            throw new IllegalArgumentException("Exactly one payment owner is required");
+        }
+        String ownerColumn = orderId != null ? "attempt.order_id" : "attempt.checkout_id";
+        UUID ownerId = orderId != null ? orderId : checkoutId;
+        return jdbc.query("""
+                SELECT adjustment.adjustment_id, adjustment.kind, attempt.order_id, attempt.checkout_id,
+                       adjustment.amount_won, adjustment.updated_at
+                FROM payment_provider_adjustment adjustment
+                JOIN payment_attempt attempt ON attempt.attempt_id = adjustment.attempt_id
+                WHERE adjustment.status = 'POSTED' AND adjustment.kind IN ('DISPUTE', 'REVERSAL')
+                  AND %s = ?
+                ORDER BY adjustment.updated_at, adjustment.adjustment_id
+                """.formatted(ownerColumn), (resultSet, rowNumber) -> new ProviderAdjustmentLoss(
+                        resultSet.getObject("adjustment_id", UUID.class),
+                        ProviderAdjustmentKind.valueOf(resultSet.getString("kind")),
+                        resultSet.getObject("order_id", UUID.class),
+                        resultSet.getObject("checkout_id", UUID.class),
+                        resultSet.getLong("amount_won"),
+                        resultSet.getTimestamp("updated_at").toInstant()), ownerId);
     }
 
     public Optional<ProviderAdjustment> findById(UUID adjustmentId) {

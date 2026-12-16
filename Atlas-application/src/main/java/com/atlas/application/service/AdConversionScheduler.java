@@ -3,6 +3,8 @@ package com.atlas.application.service;
 import com.atlas.ad.service.AdServingService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -18,6 +20,7 @@ public class AdConversionScheduler {
     private final AdServingService serving;
     private final Counter failed;
     private final Counter adjustmentFailed;
+    private final Counter snapshotFailed;
 
     public AdConversionScheduler(AdServingService serving, MeterRegistry registry) {
         this.serving = serving;
@@ -25,6 +28,8 @@ public class AdConversionScheduler {
                 .description("전환 reconciliation 스케줄러 실행 실패 횟수").register(registry);
         this.adjustmentFailed = Counter.builder("atlas.ad.conversion.adjustment.failed")
                 .description("전환 보정 reconciliation 스케줄러 실행 실패 횟수").register(registry);
+        this.snapshotFailed = Counter.builder("atlas.ad.conversion.snapshot.failed")
+                .description("전환 일별 스냅숏 캡처 스케줄러 실행 실패 횟수").register(registry);
     }
 
     @Scheduled(fixedDelayString = "${atlas.ad.conversion-reconcile-interval-millis:30000}",
@@ -41,6 +46,12 @@ public class AdConversionScheduler {
         } catch (RuntimeException exception) {
             adjustmentFailed.increment();
             LOGGER.warn("광고 전환 보정 reconciliation 실패", exception);
+        }
+        try {
+            serving.captureConversionDailySnapshot(LocalDate.now(ZoneOffset.UTC).minusDays(1));
+        } catch (RuntimeException exception) {
+            snapshotFailed.increment();
+            LOGGER.warn("광고 전환 일별 스냅숏 캡처 실패", exception);
         }
     }
 }

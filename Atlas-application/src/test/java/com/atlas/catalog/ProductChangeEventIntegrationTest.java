@@ -86,6 +86,22 @@ class ProductChangeEventIntegrationTest {
     }
 
     @Test
+    void orphanOutboxRowsAreRemovedInsteadOfBecomingPermanentBacklog() {
+        UUID orphanProduct = UUID.randomUUID();
+        jdbc.update("INSERT INTO product_change_event (product_id) VALUES (?)", orphanProduct);
+        UUID productId = newProduct("outbox-orphan-probe");
+        List<ProductChangeResponse> published = new ArrayList<>();
+
+        int relayed = drain(published);
+
+        assertThat(relayed).isGreaterThanOrEqualTo(1);
+        assertThat(published).extracting(ProductChangeResponse::productId).contains(productId);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM product_change_event WHERE product_id = ?",
+                Integer.class, orphanProduct)).as("본문을 만들 수 없는 orphan 행은 남지 않는다").isZero();
+        assertThat(events.unpublishedCount()).isZero();
+    }
+
+    @Test
     void failedPublishLeavesRowsUnpublishedSoTheNextRelayRetriesThem() {
         UUID productId = newProduct("outbox-retry-probe");
 

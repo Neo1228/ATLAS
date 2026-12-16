@@ -1,6 +1,7 @@
 package com.atlas.order.repository;
 
 import com.atlas.order.persistence.projection.ClaimCompensationRow;
+import com.atlas.order.persistence.projection.CompletedPaymentRefund;
 import com.atlas.order.persistence.projection.RefundHeader;
 import com.atlas.order.persistence.projection.RefundRecord;
 import com.atlas.order.model.OrderRefundStatus;
@@ -10,6 +11,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -90,6 +93,35 @@ public class OrderRefundRepository {
 
     public Optional<RefundRecord> findByRefundId(UUID refundId) {
         return findRecord("refund_id = ?", refundId);
+    }
+
+    /** payment 환불 작업 id에 연결된 주문 환불 id를 한 번에 찾는다. 연결이 없으면 결과에서 빠진다. */
+    public Map<UUID, UUID> refundIdsByPaymentOperationIds(Collection<UUID> paymentOperationIds) {
+        if (paymentOperationIds == null || paymentOperationIds.isEmpty()) return Map.of();
+        String placeholders = String.join(",", Collections.nCopies(paymentOperationIds.size(), "?"));
+        Map<UUID, UUID> refundIds = new HashMap<>();
+        jdbc.query("""
+                SELECT payment_refund_operation_id, refund_id
+                FROM order_refund_request
+                WHERE payment_refund_operation_id IN (%s)
+                """.formatted(placeholders), resultSet -> {
+            refundIds.put(resultSet.getObject("payment_refund_operation_id", UUID.class),
+                    resultSet.getObject("refund_id", UUID.class));
+        }, paymentOperationIds.toArray());
+        return refundIds;
+    }
+
+    /** payment 환불이 완료된 주문 환불 행을 원장 대사용으로 읽는다. */
+    public List<CompletedPaymentRefund> findCompletedPaymentRefunds() {
+        return jdbc.query("""
+                SELECT refund_id, seller_id, amount_won, payment_refund_operation_id
+                FROM order_refund_request
+                WHERE payment_refund_status = 'COMPLETED'
+                """, (resultSet, rowNumber) -> new CompletedPaymentRefund(
+                resultSet.getObject("refund_id", UUID.class),
+                resultSet.getObject("seller_id", UUID.class),
+                resultSet.getLong("amount_won"),
+                resultSet.getObject("payment_refund_operation_id", UUID.class)));
     }
 
     public Optional<UUID> paymentOperationId(UUID refundId) {

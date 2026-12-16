@@ -2,6 +2,7 @@ package com.atlas.ad.service;
 
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
+import java.time.LocalDate;
 import java.util.List;
 
 /** 매체의 OpenRTB 입찰 요청과 노출·클릭·전환 이벤트를 처리하는 계약. */
@@ -18,4 +19,7 @@ public interface AdServingService {
 
     /** 완료된 환불을 원 전환의 불변 가치에 대한 보정(RETRACT)으로 멱등 기록한다. */
     int reconcileConversionAdjustments();
+
+    /** UTC 날짜 하루의 캠페인별 전환 가치·건수를 고정 스냅숏으로 멱등 캡처한다. */
+    int captureConversionDailySnapshot(LocalDate day);
 }

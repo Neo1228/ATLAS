@@ -1,4 +1,4 @@
-package com.atlas.application.repository;
+package com.atlas.order.repository;
 
 import com.atlas.order.model.LocationReservationWorkflowState;
 import com.atlas.order.service.ReservationStatusReader;

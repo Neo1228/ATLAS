@@ -56,3 +56,4 @@ app ad ad_event
 app ad ad_billing_ledger
 app ad ad_conversion_item
 app ad ad_conversion_adjustment
+app ad ad_conversion_daily_snapshot

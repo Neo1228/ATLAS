@@ -23,7 +23,8 @@ import org.junit.jupiter.api.Test;
  * <p>scope는 datasource다. inventory-location, 상품 검색 read model(catalog), 정산 조회 투영(settlement)은 별도 PostgreSQL을 쓰므로
  * 같은 이름의 table이 app scope와 각자의 scope(location, search, projection)에 존재할 수 있다. 앞의 하나는 모듈 전체가 별도
  * 서비스이고, 뒤의 둘은 도메인 모듈 안의 read model이라 migration 위치와 저장소 파일 이름으로 scope를 가른다.
- * application은 조립 계층이라 모든 app table을 읽을 수 있다.
+ * application은 조립 계층이지만 domain 소유 table read는 ADR-0141에 기록한 예외만 허용하고,
+ * platform·legacy table만 공유한다.
  */
 class ModularDataOwnershipTest {
 
@@ -44,6 +45,10 @@ class ModularDataOwnershipTest {
     /** application이 조립·유지보수 책임으로 직접 쓰는 domain table. 새 항목은 ADR-0141에 이유를 먼저 적는다. */
     private static final Map<String, String> APPLICATION_WRITE_EXCEPTIONS = Map.of(
             "admission_ticket", "ADR-0088/ADR-0141 tombstone purge");
+    /** application이 직접 읽는 domain table 예외. 빈 문자열은 허용하지 않는다. */
+    private static final Map<String, String> APPLICATION_READ_EXCEPTIONS = Map.of(
+            "admission_ticket", "ADR-0141 tombstone purge: 만료 ticket 후보 선택",
+            "purchase_order", "ADR-0141 tombstone purge: 주문 참조 확인");
 
     @Test
     void everyCreatedTableHasOneOwnerAndEachRuleMatchesATable() throws IOException {
@@ -134,6 +139,48 @@ class ModularDataOwnershipTest {
         assertThat(failures).as("application domain-table writes").isEmpty();
     }
 
+    @Test
+    void applicationReadsOnlyDeclaredDomainTables() throws IOException {
+        Path root = repositoryRoot();
+        List<OwnerRule> rules = loadRules(root);
+        Set<TableKey> tables = migrationTables(root);
+        List<String> failures = new ArrayList<>();
+        Set<String> referencedExceptions = new HashSet<>();
+
+        for (Path source : javaSources(root, "application")) {
+            for (String sql : sqlLiterals(Files.readString(source))) {
+                if (!SQL_STATEMENT.matcher(sql).find()) continue;
+                for (TableReference reference : references(sql)) {
+                    if (reference.write()) continue;
+                    TableKey key = new TableKey("app", reference.table());
+                    if (!tables.contains(key)) continue;
+                    List<String> owners = ownerCandidates(key, rules);
+                    if (owners.size() != 1) {
+                        failures.add(source.getFileName() + " application -> " + reference.table()
+                                + " owners=" + owners);
+                        continue;
+                    }
+                    String owner = owners.getFirst();
+                    if (owner.equals("platform") || owner.equals("legacy")) continue;
+                    String reason = APPLICATION_READ_EXCEPTIONS.get(reference.table());
+                    if (reason != null && !reason.isBlank()) {
+                        referencedExceptions.add(reference.table());
+                        continue;
+                    }
+                    failures.add(source.getFileName() + " application read -> " + reference.table()
+                            + " owner=" + owner);
+                }
+            }
+        }
+        for (String table : APPLICATION_READ_EXCEPTIONS.keySet()) {
+            if (!referencedExceptions.contains(table)) {
+                failures.add("stale application read exception " + table);
+            }
+        }
+
+        assertThat(failures).as("application domain-table reads").isEmpty();
+    }
+
     private static Path repositoryRoot() {
         Path current = Path.of("").toAbsolutePath();
         while (current != null && !Files.exists(current.resolve("settings.gradle"))) {
@@ -160,7 +207,8 @@ class ModularDataOwnershipTest {
         Set<TableKey> tables = new HashSet<>();
         try (Stream<Path> modules = Files.list(root)) {
             for (Path module : modules.filter(Files::isDirectory)
-                    .filter(path -> path.getFileName().toString().startsWith("Atlas-")).toList()) {
+                    .filter(path -> path.getFileName().toString().regionMatches(true, 0, "Atlas-", 0, 6))
+                    .toList()) {
                 String name = module.getFileName().toString().substring("Atlas-".length());
                 String scope = scopeOf(name);
                 Path resources = module.resolve("src/main/resources/db");

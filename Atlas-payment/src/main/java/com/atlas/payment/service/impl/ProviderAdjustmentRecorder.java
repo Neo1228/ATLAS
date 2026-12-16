@@ -2,6 +2,7 @@ package com.atlas.payment.service.impl;
 
 import com.atlas.payment.dto.response.PaymentDisputeHoldResponse;
 import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
+import com.atlas.payment.dto.response.PaymentProviderLossResponse;
 import com.atlas.payment.dto.response.PaymentWebhookEventResponse;
 import com.atlas.payment.dto.response.PaymentWebhookResponse;
 import com.atlas.payment.exception.PaymentException;
@@ -285,6 +286,16 @@ final class ProviderAdjustmentRecorder {
     private static boolean isPriced(PaymentAttempt attempt) {
         return attempt.getState() == PaymentState.CAPTURED && attempt.hasFxSnapshot() && attempt.getTotalWon() != null
                 && attempt.getProviderAmountMinor() != null && attempt.getProviderAmountMinor() > 0;
+    }
+
+    List<PaymentProviderLossResponse> findPostedLosses(UUID orderId, UUID checkoutId) {
+        if ((orderId == null) == (checkoutId == null)) {
+            throw invalid("Exactly one payment owner is required");
+        }
+        return adjustments.findPostedLosses(orderId, checkoutId).stream()
+                .map(loss -> new PaymentProviderLossResponse(loss.adjustmentId(), loss.kind(), loss.orderId(),
+                        loss.checkoutId(), loss.amountWon(), loss.occurredAt()))
+                .toList();
     }
 
     PaymentProviderAdjustmentResponse find(UUID adjustmentId) {

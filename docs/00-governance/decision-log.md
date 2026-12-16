@@ -288,6 +288,8 @@
 | D-276 | ✓ 확정 | 광고 전환에 주문 항목별 불변 스냅숏과 별도 RETRACT/RESTATE 보정 원장을 추가하고 완료 환불 비동기 대조로 순액 집계 | [ADR-0183](../02-decisions/adr/ADR-0183-ad-conversion-refund-adjustment.md), [EXP-205](../03-experiments/EXP-205-ad-conversion-adjustment.md), [#1308](https://github.com/Neo1228/ATLAS/issues/1308) |
 | D-277 | ✓ 확정 | 상품 변경 relay lease fencing과 transaction 밖 publish, Redis 서버 시각 lease, DB 시각 checkout·webhook outbox, BUSY cursor 재시도, 남은 Clock 주입 | [ADR-0184](../02-decisions/adr/ADR-0184-lease-clock-and-relay-fencing.md), [EXP-206](../03-experiments/EXP-206-eda-distributed-hardening.md), [#1297](https://github.com/Neo1228/ATLAS/issues/1297) |
 | D-278 | ✓ 확정 | 정산·상품 변경 읽기 불가 이벤트를 DLQ로 보존, Redis/DB 공유 FX quote·backoff, admission JVM cursor 제거 | [ADR-0185](../02-decisions/adr/ADR-0185-event-dlq-shared-fx-and-expiry-cursor.md), [EXP-207](../03-experiments/EXP-207-event-dlq-shared-fx-admission.md), [#1308](https://github.com/Neo1228/ATLAS/issues/1308) |
+| D-279 | ✓ 확정 | 광고 전환 분쟁·역전 손실을 주문 항목 잔액 비례 배분으로 멱등 보정하고 일별 스냅숏 table에 순액 고정 | [ADR-0186](../02-decisions/adr/ADR-0186-ad-dispute-allocation-and-daily-snapshot.md), [EXP-208](../03-experiments/EXP-208-remaining-limits-measurement.md), [#1308](https://github.com/Neo1228/ATLAS/issues/1308) |
+| D-280 | ✓ 확정 | 모든 이벤트 envelop header, 알림 in-flight DLQ 계약 정합, DLQ inspect·재처리 operator API·14일 보존 계약, application 교차 소유 read 2건 허용 외 제거 | [ADR-0187](../02-decisions/adr/ADR-0187-eda-event-contract-dlq-replay-and-owner-reads.md), [EXP-208](../03-experiments/EXP-208-remaining-limits-measurement.md), [#1312](https://github.com/Neo1228/ATLAS/issues/1312) |
 
 <!-- markdownlint-disable MD033 -->
 

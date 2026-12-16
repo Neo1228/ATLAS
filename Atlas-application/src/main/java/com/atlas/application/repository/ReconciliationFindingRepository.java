@@ -12,40 +12,10 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class ReconciliationFindingRepository {
-    private static final String DRIFT_QUERY = """
-            SELECT 'ORDER_REFUND_PAYMENT_JOURNAL_MISMATCH' AS check_name,
-                   'ORDER_REFUND' AS source_type,
-                   r.refund_id::text AS source_id
-            FROM order_refund_request r
-            JOIN payment_refund_operation p ON p.refund_operation_id = r.payment_refund_operation_id
-            LEFT JOIN settlement_journal j ON j.source_refund_id = r.refund_id
-            WHERE r.payment_refund_status = 'COMPLETED'
-              AND (j.journal_id IS NULL OR j.gross_amount_won <> r.amount_won OR j.seller_id <> r.seller_id)
-            UNION ALL
-            SELECT 'CAPTURE_WITHOUT_SETTLEMENT_JOURNAL' AS check_name,
-                   'PAYMENT_ATTEMPT' AS source_type,
-                   a.attempt_id::text AS source_id
-            FROM payment_attempt a
-            WHERE a.state = 'CAPTURED' AND a.order_id IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM settlement_journal j WHERE j.source_attempt_id = a.attempt_id)
-            UNION ALL
-            SELECT 'SETTLEMENT_JOURNAL_WITHOUT_PAYMENT_ATTEMPT' AS check_name,
-                   'SETTLEMENT_JOURNAL' AS source_type,
-                   j.journal_id::text AS source_id
-            FROM settlement_journal j
-            WHERE j.source_attempt_id IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM payment_attempt a WHERE a.attempt_id = j.source_attempt_id)
-            """;
-
     private final JdbcTemplate jdbc;
 
     public ReconciliationFindingRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
-    }
-
-    public List<ReconciliationDrift> findDrifts() {
-        return jdbc.query(DRIFT_QUERY, (result, rowNumber) -> new ReconciliationDrift(
-                result.getString("check_name"), result.getString("source_type"), result.getString("source_id")));
     }
 
     public void upsert(ReconciliationDrift drift, Instant seenAt) {

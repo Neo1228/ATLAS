@@ -26,6 +26,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -34,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public final class EventBrokerPublishers {
     public static final String EVENT_ID_HEADER = "event-id";
+    public static final String SCHEMA_VERSION_HEADER = "schema-version";
     public static final int SCHEMA_VERSION = 1;
     public static final int CHUNK_BYTES = 64 * 1024;
     private static final int RECORD_OVERHEAD_BYTES = 128;
@@ -70,11 +72,7 @@ public final class EventBrokerPublishers {
                         throw new IllegalStateException(failure + " exceeded the send timeout");
                     }
                 }
-                ProducerRecord<String, String> record = new ProducerRecord<>(topic, outgoing.key(), outgoing.payload());
-                if (outgoing.eventId() != null) {
-                    record.headers().add(EVENT_ID_HEADER, outgoing.eventId().getBytes(StandardCharsets.UTF_8));
-                }
-                sends.add(kafka.send(record));
+                sends.add(kafka.send(record(topic, outgoing)));
                 chunkBytes += size;
             }
             awaitKafka(kafka, sends, failure);
@@ -94,14 +92,19 @@ public final class EventBrokerPublishers {
                         throw new IllegalStateException(failure + " exceeded the send timeout");
                     }
                 }
-                ProducerRecord<String, String> record = new ProducerRecord<>(topic, outgoing.key(), outgoing.payload());
-                if (outgoing.eventId() != null) {
-                    record.headers().add(EVENT_ID_HEADER, outgoing.eventId().getBytes(StandardCharsets.UTF_8));
-                }
-                sends.add(producer.send(record));
+                sends.add(producer.send(record(topic, outgoing)));
                 chunkBytes += size;
             }
             awaitProducer(producer, sends, failure);
+        }
+
+        /** 모든 이벤트 레코드가 중복 제거용 event-id와 계약 schemaVersion 헤더를 갖는다. */
+        private static ProducerRecord<String, String> record(String topic, Outgoing outgoing) {
+            ProducerRecord<String, String> record = new ProducerRecord<>(topic, outgoing.key(), outgoing.payload());
+            record.headers().add(EVENT_ID_HEADER, outgoing.eventId().getBytes(StandardCharsets.UTF_8));
+            record.headers().add(SCHEMA_VERSION_HEADER,
+                    Integer.toString(outgoing.schemaVersion()).getBytes(StandardCharsets.UTF_8));
+            return record;
         }
 
         private void awaitKafka(KafkaTemplate<String, String> kafka, List<CompletableFuture<?>> sends, String failure) {
@@ -131,7 +134,15 @@ public final class EventBrokerPublishers {
         }
     }
 
-    record Outgoing(String key, String payload, String eventId) {
+    record Outgoing(String key, String payload, String eventId, int schemaVersion) {
+        Outgoing {
+            if (eventId == null || eventId.isBlank()) {
+                throw new IllegalArgumentException("Event id is required");
+            }
+            if (schemaVersion < 1) {
+                throw new IllegalArgumentException("Invalid event schema version");
+            }
+        }
     }
 
     @Component
@@ -155,7 +166,7 @@ public final class EventBrokerPublishers {
         public void publish(List<ReservationWorkflowResponse.ReservationEvent> batch) {
             List<Outgoing> records = new ArrayList<>(batch.size());
             for (ReservationWorkflowResponse.ReservationEvent event : batch) {
-                records.add(new Outgoing(event.workflowId().toString(), payload(event), event.eventId()));
+                records.add(new Outgoing(event.workflowId().toString(), payload(event), event.eventId(), SCHEMA_VERSION));
             }
             sender.send(kafka, topic, records, "Order inventory event publish");
         }
@@ -194,34 +205,49 @@ public final class EventBrokerPublishers {
                 List<SettlementEntryEventResponse.Checksum> checksums) {
             List<Outgoing> records = new ArrayList<>(entries.size() + checksums.size());
             for (SettlementEntryEventResponse.Entry entry : entries) {
-                records.add(new Outgoing(entry.sellerId().toString(), entryPayload(entry), entry.ledgerEntryId().toString()));
+                String eventId = entryEventId(entry);
+                records.add(new Outgoing(entry.sellerId().toString(), entryPayload(entry, eventId), eventId,
+                        SCHEMA_VERSION));
             }
             for (SettlementEntryEventResponse.Checksum checksum : checksums) {
-                records.add(new Outgoing(checksum.sellerId().toString(), checksumPayload(checksum), null));
+                String eventId = checksumEventId(checksum);
+                records.add(new Outgoing(checksum.sellerId().toString(), checksumPayload(checksum, eventId), eventId,
+                        SCHEMA_VERSION));
             }
             sender.send(kafka, topic, records, "Settlement entry event publish");
         }
 
-        String entryPayload(SettlementEntryEventResponse.Entry entry) {
-            return MAPPER.writeValueAsString(new EntryPayload(SCHEMA_VERSION, KIND_ENTRY,
+        static String entryEventId(SettlementEntryEventResponse.Entry entry) {
+            return entry.ledgerEntryId().toString();
+        }
+
+        /** 같은 판매자·구간의 대사 값은 다시 계산해도 같은 eventId를 갖는다. */
+        static String checksumEventId(SettlementEntryEventResponse.Checksum checksum) {
+            return checksum.sellerId() + ":checksum:" + checksum.fromTxId() + ":" + checksum.fromEventSeq() + ":"
+                    + checksum.toTxId() + ":" + checksum.toEventSeq();
+        }
+
+        String entryPayload(SettlementEntryEventResponse.Entry entry, String eventId) {
+            return MAPPER.writeValueAsString(new EntryPayload(SCHEMA_VERSION, eventId, KIND_ENTRY,
                     entry.ledgerEntryId().toString(), entry.sellerId().toString(), entry.journalId().toString(),
                     entry.accountCode(), entry.entrySide(), entry.amountWon(), entry.recordedAt().toString(),
                     entry.txId(), entry.eventSeq(), entry.occurredAt().toString()));
         }
 
-        String checksumPayload(SettlementEntryEventResponse.Checksum checksum) {
-            return MAPPER.writeValueAsString(new ChecksumPayload(SCHEMA_VERSION, KIND_CHECKSUM,
+        String checksumPayload(SettlementEntryEventResponse.Checksum checksum, String eventId) {
+            return MAPPER.writeValueAsString(new ChecksumPayload(SCHEMA_VERSION, eventId, KIND_CHECKSUM,
                     checksum.sellerId().toString(), checksum.fromTxId(), checksum.fromEventSeq(), checksum.toTxId(),
                     checksum.toEventSeq(), checksum.entryCount(), checksum.signedAmountWon(), checksum.entryHash()));
         }
 
-        record EntryPayload(int schemaVersion, String kind, String ledgerEntryId, String sellerId, String journalId,
-                String accountCode, String entrySide, long amountWon, String recordedAt, long txId, long eventSeq,
-                String occurredAt) {
+        record EntryPayload(int schemaVersion, String eventId, String kind, String ledgerEntryId, String sellerId,
+                String journalId, String accountCode, String entrySide, long amountWon, String recordedAt, long txId,
+                long eventSeq, String occurredAt) {
         }
 
-        record ChecksumPayload(int schemaVersion, String kind, String sellerId, long fromTxId, long fromEventSeq,
-                long toTxId, long toEventSeq, long entryCount, long signedAmountWon, long entryHash) {
+        record ChecksumPayload(int schemaVersion, String eventId, String kind, String sellerId, long fromTxId,
+                long fromEventSeq, long toTxId, long toEventSeq, long entryCount, long signedAmountWon,
+                long entryHash) {
         }
     }
 
@@ -246,7 +272,7 @@ public final class EventBrokerPublishers {
             List<Outgoing> records = new ArrayList<>(batch.size());
             for (ProductChangeResponse change : batch) {
                 records.add(new Outgoing(change.productId().toString(), MAPPER.writeValueAsString(change),
-                        Long.toString(change.eventId())));
+                        Long.toString(change.eventId()), change.schemaVersion()));
             }
             sender.send(producer, topic, records, "Catalog change publish");
         }
@@ -278,7 +304,7 @@ public final class EventBrokerPublishers {
             for (AccountResponse.NotificationRequest request : batch) {
                 String payload = MAPPER.writeValueAsString(new NotificationPayload(SCHEMA_VERSION, request.eventId(),
                         request.accountId().toString(), request.purpose(), request.requestedAt().toString()));
-                records.add(new Outgoing(request.accountId().toString(), payload, null));
+                records.add(new Outgoing(request.accountId().toString(), payload, request.eventId(), SCHEMA_VERSION));
             }
             sender.send(kafka, notificationTopic, records, "Notification event publish");
         }
@@ -287,9 +313,31 @@ public final class EventBrokerPublishers {
         public void publishAudit(List<Map.Entry<String, String>> keyedPayloads) {
             List<Outgoing> records = new ArrayList<>(keyedPayloads.size());
             for (Map.Entry<String, String> keyed : keyedPayloads) {
-                records.add(new Outgoing(keyed.getKey(), keyed.getValue(), null));
+                records.add(auditOutgoing(keyed));
             }
             sender.send(kafka, auditTopic, records, "Notification event publish");
+        }
+
+        /** 감사 payload의 봉투 필드(eventId, schemaVersion)를 헤더에 같은 값으로 싣는다. */
+        private static Outgoing auditOutgoing(Map.Entry<String, String> keyed) {
+            JsonNode payload;
+            try {
+                payload = MAPPER.readTree(keyed.getValue());
+            } catch (RuntimeException invalid) {
+                throw new IllegalArgumentException("Audit event payload is not valid JSON", invalid);
+            }
+            if (payload == null || !payload.isObject()) {
+                throw new IllegalArgumentException("Audit event payload must be a JSON object");
+            }
+            JsonNode eventId = payload.get("eventId");
+            if (eventId == null || !eventId.isString() || eventId.asString().isBlank()) {
+                throw new IllegalArgumentException("Audit event eventId is missing");
+            }
+            JsonNode schemaVersion = payload.get("schemaVersion");
+            if (schemaVersion == null || !schemaVersion.isInt()) {
+                throw new IllegalArgumentException("Audit event schemaVersion is missing");
+            }
+            return new Outgoing(keyed.getKey(), keyed.getValue(), eventId.asString(), schemaVersion.asInt());
         }
 
         /** 알림 topic의 JSON 계약. 토큰·수신 주소는 싣지 않는다(ADR-0102 결정 3). */

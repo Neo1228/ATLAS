@@ -5,6 +5,7 @@ import static com.atlas.payment.service.impl.PaymentServiceImpl.Preconditions.in
 import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
 import com.atlas.payment.dto.response.PaymentDisputeHoldResponse;
 import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
+import com.atlas.payment.dto.response.PaymentProviderLossResponse;
 import com.atlas.payment.dto.response.PaymentWebhookEventResponse;
 import com.atlas.payment.dto.response.PaymentWebhookResponse;
 import com.atlas.payment.model.PaymentPhase;
@@ -196,6 +197,10 @@ public final class PaymentWebhooks {
             webhookEvents.markProcessed(event.eventId(), now);
             return new PaymentWebhookResponse(false, true, null, null, null, false);
         }));
+    }
+
+    List<PaymentProviderLossResponse> findPostedLosses(UUID orderId, UUID checkoutId) {
+        return adjustments.findPostedLosses(orderId, checkoutId);
     }
 
     PaymentProviderAdjustmentResponse findProviderAdjustment(UUID adjustmentId) {

@@ -17,6 +17,8 @@
 - FX 캐시가 JVM마다 따로 있으면 외부 장애 중 replica별로 다른 환율·backoff가 선택돼 새 결제 시도의 금액이 갈릴 수 있었다.
 - admission cursor가 replica마다 달라 BUSY 후보를 재시도하지 못하거나 중복 스캔이 생길 수 있었다.
 
+- DLQ 운영 재처리 API와 보존 정책은 ADR-0187에서 보강했다.
+
 ## 대안과 한계
 
 - Spring `DeadLetterPublishingRecoverer` 대신 consumer가 직접 KafkaProducer로 DLQ를 보낸다. 정산 batch listener에서 레코드 단위 실패를 분리하고 검색 consumer는 수동 KafkaConsumer라서 두 경로가 공유하는 작은 발행기를 둔 것이 더 단순했다.

@@ -78,8 +78,6 @@ class ModuleBoundaryTest {
                 "io.micrometer..",
             // Redis admission gate의 client. 이 모듈 밖으로 퍼지지 않도록 application 패키지에서만 허용한다.
             "io.lettuce..",
-            // status polling 전용 read pool. application repository 구현체만 Hikari를 직접 소유한다.
-            "com.zaxxer.hikari..",
             // 예약 이벤트 relay의 Kafka producer와 payload JSON. 이 모듈 밖으로 퍼지지 않도록 application 패키지에서만 허용한다.
             "org.apache.kafka..", "tools.jackson..",
                 "java..", "javax..", "jakarta..", "org.springframework..", "org.slf4j.."
@@ -104,8 +102,9 @@ class ModuleBoundaryTest {
         enforceAllowedDependencies(source, "com.atlas.catalog..",
                 append(javaAndPersistence, "com.atlas.catalog..", "org.flywaydb..", "tools.jackson..",
                         "com.atlas.inventory.service", "com.atlas.inventory.dto.request"));
+        // status polling 전용 read pool. order repository 구현체만 Hikari를 직접 소유한다.
         enforceAllowedDependencies(source, "com.atlas.order..",
-                append(javaAndPersistence, "com.atlas.order..",
+                append(javaAndPersistence, "com.atlas.order..", "com.zaxxer.hikari..",
                         "com.atlas.admission.service", "com.atlas.admission.dto.request",
                         "com.atlas.admission.dto.response", "com.atlas.admission.model", "com.atlas.admission.exception",
                         "com.atlas.inventory.service", "com.atlas.inventory.dto.request",

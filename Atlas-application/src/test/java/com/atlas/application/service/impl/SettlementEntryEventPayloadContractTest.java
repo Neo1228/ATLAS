@@ -50,13 +50,14 @@ class SettlementEntryEventPayloadContractTest {
         payload.properties().forEach(field -> fieldTypes.put(field.getKey(), field.getValue().getNodeType().name()));
 
         assertThat(fieldTypes).as("필드 집합과 JSON 형식").containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
-                Map.entry("schemaVersion", "NUMBER"), Map.entry("kind", "STRING"),
+                Map.entry("schemaVersion", "NUMBER"), Map.entry("eventId", "STRING"), Map.entry("kind", "STRING"),
                 Map.entry("ledgerEntryId", "STRING"), Map.entry("sellerId", "STRING"),
                 Map.entry("journalId", "STRING"), Map.entry("accountCode", "STRING"),
                 Map.entry("entrySide", "STRING"), Map.entry("amountWon", "NUMBER"),
                 Map.entry("recordedAt", "STRING"), Map.entry("txId", "NUMBER"), Map.entry("eventSeq", "NUMBER"),
                 Map.entry("occurredAt", "STRING")));
         assertThat(payload.path("schemaVersion").asInt()).isEqualTo(1);
+        assertThat(payload.path("eventId").asString()).isEqualTo(ENTRY.toString());
         assertThat(payload.path("kind").asString()).isEqualTo("ENTRY");
         assertThat(payload.path("ledgerEntryId").asString()).isEqualTo(ENTRY.toString());
         assertThat(payload.path("amountWon").asLong()).isEqualTo(9_700);
@@ -67,6 +68,8 @@ class SettlementEntryEventPayloadContractTest {
         assertThat(record.key()).as("파티션 key = sellerId").isEqualTo(SELLER.toString());
         assertThat(new String(record.headers().lastHeader("event-id").value(), StandardCharsets.UTF_8))
                 .as("중복 제거 헤더 = 항목 id").isEqualTo(ENTRY.toString());
+        assertThat(new String(record.headers().lastHeader("schema-version").value(), StandardCharsets.UTF_8))
+                .as("계약 버전 헤더").isEqualTo("1");
     }
 
     @Test
@@ -83,13 +86,20 @@ class SettlementEntryEventPayloadContractTest {
         payload.properties().forEach(field -> fieldTypes.put(field.getKey(), field.getValue().getNodeType().name()));
 
         assertThat(fieldTypes).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
-                Map.entry("schemaVersion", "NUMBER"), Map.entry("kind", "STRING"), Map.entry("sellerId", "STRING"),
+                Map.entry("schemaVersion", "NUMBER"), Map.entry("eventId", "STRING"), Map.entry("kind", "STRING"),
+                Map.entry("sellerId", "STRING"),
                 Map.entry("fromTxId", "NUMBER"), Map.entry("fromEventSeq", "NUMBER"), Map.entry("toTxId", "NUMBER"),
                 Map.entry("toEventSeq", "NUMBER"), Map.entry("entryCount", "NUMBER"),
                 Map.entry("signedAmountWon", "NUMBER"), Map.entry("entryHash", "NUMBER")));
         assertThat(payload.path("kind").asString()).isEqualTo("CHECKSUM");
+        assertThat(payload.path("eventId").asString())
+                .as("판매자와 구간으로 정해지는 안정 eventId").isEqualTo(SELLER + ":checksum:0:0:77:42");
         assertThat(payload.path("entryHash").asLong()).isEqualTo(-123_456_789L);
         assertThat(record.key()).isEqualTo(SELLER.toString());
+        assertThat(new String(record.headers().lastHeader("event-id").value(), StandardCharsets.UTF_8))
+                .isEqualTo(payload.path("eventId").asString());
+        assertThat(new String(record.headers().lastHeader("schema-version").value(), StandardCharsets.UTF_8))
+                .isEqualTo("1");
     }
 
     private static SettlementEntryEventResponse.Entry entry() {
@@ -149,6 +159,8 @@ class SettlementEntryEventPayloadContractTest {
             assertThat(record.key()).as("파티션 key = workflowId(같은 workflow 순서 유지)").isEqualTo(WORKFLOW.toString());
             assertThat(new String(record.headers().lastHeader("event-id").value(), StandardCharsets.UTF_8))
                     .as("중복 제거 헤더").isEqualTo(WORKFLOW + ":3");
+            assertThat(new String(record.headers().lastHeader("schema-version").value(), StandardCharsets.UTF_8))
+                    .as("계약 버전 헤더").isEqualTo("1");
         }
 
         @Test

@@ -18,6 +18,7 @@ import com.atlas.catalog.service.SellerService;
 import com.atlas.order.dto.response.CartResponse;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.service.CartCheckoutService;
+import com.atlas.order.service.OrderService;
 import com.atlas.order.service.CartService;
 import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
@@ -84,6 +85,7 @@ class AdServingIntegrationTest {
     @Autowired private AdBudgetRepository budgets;
     @Autowired private CartService carts;
     @Autowired private CartCheckoutService checkout;
+    @Autowired private OrderService orders;
     @Autowired private MockMvc mockMvc;
 
     private record Fixture(UUID sellerId, UUID campaignId, UUID productId, String skuId) {
@@ -421,6 +423,207 @@ class AdServingIntegrationTest {
                 "UPDATE ad_event SET value_micros = 0 WHERE event_id = ?", conversionEventId))
                 .isInstanceOf(DataAccessException.class);
     }
+
+    @Test
+    void dailyConversionSnapshotIsFixedIdempotentAndNetMatchesOriginalPlusAdjustment() {
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-snapshot"));
+        String bidId = response.seatbid().getFirst().bid().getFirst().id();
+        String token = attributionToken(bidId);
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
+        Instant clickAt = Instant.now().minusSeconds(5);
+        serving.collectEvent(new AdRequest.Event("snap-imp", "IMPRESSION", bidId, clickAt.minusSeconds(1)));
+        serving.collectEvent(new AdRequest.Event("snap-click", "CLICK", bidId, clickAt));
+        UUID orderId = paidOrder(fixture, token, 2);
+        UUID orderItemId = jdbc.queryForObject(
+                "SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
+        assertThat(serving.reconcileConversions()).isEqualTo(1);
+        UUID firstRefund = UUID.randomUUID();
+        insertRefund(orderId, sellerId, orderItemId, firstRefund, 10_000L, "COMPLETED");
+        assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
+
+        LocalDate day = jdbc.queryForObject("""
+                SELECT CAST(occurred_at AT TIME ZONE 'UTC' AS date)
+                FROM ad_event WHERE bid_id = ? AND event_type = 'CONVERSION'
+                """, LocalDate.class, UUID.fromString(bidId));
+        assertThat(serving.captureConversionDailySnapshot(day)).isPositive();
+        assertThat(serving.captureConversionDailySnapshot(day)).isZero();
+
+        var snapshot = jdbc.queryForMap("""
+                SELECT original_value_micros, adjustment_value_micros, net_value_micros,
+                       conversion_count, captured_at
+                FROM ad_conversion_daily_snapshot
+                WHERE campaign_id = ? AND snapshot_date = ?
+                """, fixture.campaignId(), day);
+        long original = ((Number) snapshot.get("original_value_micros")).longValue();
+        long adjustment = ((Number) snapshot.get("adjustment_value_micros")).longValue();
+        long net = ((Number) snapshot.get("net_value_micros")).longValue();
+        assertThat(original).isEqualTo(20_000_000_000L);
+        assertThat(adjustment).isEqualTo(-10_000_000_000L);
+        assertThat(net).isEqualTo(original + adjustment);
+        assertThat(((Number) snapshot.get("conversion_count")).longValue()).isEqualTo(1L);
+        assertThat(snapshot.get("captured_at")).isNotNull();
+
+        UUID secondRefund = UUID.randomUUID();
+        insertRefund(orderId, sellerId, orderItemId, secondRefund, 10_000L, "COMPLETED");
+        assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
+        assertThat(serving.captureConversionDailySnapshot(day)).isZero();
+        AdResponse.Stats fixed = campaigns.listStats(sellerId, fixture.campaignId(), day, day).getFirst();
+        assertThat(fixed.conversions()).isEqualTo(1);
+        assertThat(fixed.conversionValueMicros()).isEqualTo(net);
+        assertThat(jdbc.queryForMap("""
+                SELECT original_value_micros, adjustment_value_micros, net_value_micros,
+                       conversion_count, captured_at
+                FROM ad_conversion_daily_snapshot
+                WHERE campaign_id = ? AND snapshot_date = ?
+                """, fixture.campaignId(), day)).isEqualTo(snapshot);
+        assertThatThrownBy(() -> jdbc.update("""
+                UPDATE ad_conversion_daily_snapshot SET net_value_micros = 0
+                WHERE campaign_id = ? AND snapshot_date = ?
+                """, fixture.campaignId(), day)).isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> jdbc.update("""
+                DELETE FROM ad_conversion_daily_snapshot
+                WHERE campaign_id = ? AND snapshot_date = ?
+                """, fixture.campaignId(), day)).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void providerReversalAllocatesAfterCompletedRefundWithoutDoubleSubtraction() {
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-reversal-adjust"));
+        String bidId = response.seatbid().getFirst().bid().getFirst().id();
+        String token = attributionToken(bidId);
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
+        Instant clickAt = Instant.now().minusSeconds(5);
+        serving.collectEvent(new AdRequest.Event("rev-imp", "IMPRESSION", bidId, clickAt.minusSeconds(1)));
+        serving.collectEvent(new AdRequest.Event("rev-click", "CLICK", bidId, clickAt));
+        UUID orderId = paidOrder(fixture, token, 2);
+        UUID orderItemId = jdbc.queryForObject(
+                "SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
+        assertThat(serving.reconcileConversions()).isEqualTo(1);
+        String conversionEventId = jdbc.queryForObject(
+                "SELECT event_id FROM ad_event WHERE bid_id = ? AND event_type = 'CONVERSION'",
+                String.class, UUID.fromString(bidId));
+
+        UUID completedRefund = UUID.randomUUID();
+        insertRefund(orderId, sellerId, orderItemId, completedRefund, 10_000L, "COMPLETED");
+        assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
+        assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst()
+                .conversionValueMicros()).isEqualTo(10_000_000_000L);
+
+        UUID adjustmentId = insertProviderLoss(orderId, "REVERSAL", 10_000L, "POSTED");
+        assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
+        assertThat(serving.reconcileConversionAdjustments()).isZero();
+        assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst()
+                .conversionValueMicros()).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM ad_conversion_adjustment
+                WHERE conversion_event_id = ? AND source_type = 'PAYMENT_REVERSAL'
+                """, Integer.class, conversionEventId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT delta_value_micros FROM ad_conversion_adjustment
+                WHERE conversion_event_id = ? AND source_type = 'PAYMENT_REVERSAL'
+                """, Long.class, conversionEventId)).isEqualTo(-10_000_000_000L);
+        assertThat(jdbc.queryForObject("""
+                SELECT source_id FROM ad_conversion_adjustment
+                WHERE conversion_event_id = ? AND source_type = 'PAYMENT_REVERSAL'
+                """, String.class, conversionEventId)).isEqualTo(adjustmentId + ":" + orderItemId);
+        assertThat(jdbc.queryForObject(
+                "SELECT value_micros FROM ad_event WHERE event_id = ?", Long.class, conversionEventId))
+                .isEqualTo(20_000_000_000L);
+    }
+
+    @Test
+    void providerDisputeAppliesOnlyAfterPostedAndRetriesIdempotently() {
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        AdResponse.OpenRtbBid response = serving.bid(bidRequest(sellerId, "req-dispute-adjust"));
+        String bidId = response.seatbid().getFirst().bid().getFirst().id();
+        String token = attributionToken(bidId);
+        serving.applyAuctionResults(new AdRequest.AuctionResults(
+                List.of(new AdRequest.AuctionResults.Result(bidId, "WON"))));
+        Instant clickAt = Instant.now().minusSeconds(5);
+        serving.collectEvent(new AdRequest.Event("disp-imp", "IMPRESSION", bidId, clickAt.minusSeconds(1)));
+        serving.collectEvent(new AdRequest.Event("disp-click", "CLICK", bidId, clickAt));
+        UUID orderId = paidOrder(fixture, token, 1);
+        UUID orderItemId = jdbc.queryForObject(
+                "SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
+        assertThat(serving.reconcileConversions()).isEqualTo(1);
+        UUID adjustmentId = insertProviderLoss(orderId, "DISPUTE", 10_000L, "HOLD");
+        assertThat(serving.reconcileConversionAdjustments()).isZero();
+        assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst()
+                .conversionValueMicros()).isEqualTo(10_000_000_000L);
+
+        jdbc.update("""
+                UPDATE payment_provider_adjustment SET status = 'POSTED', updated_at = now()
+                WHERE adjustment_id = ?
+                """, adjustmentId);
+        assertThat(serving.reconcileConversionAdjustments()).isEqualTo(1);
+        assertThat(serving.reconcileConversionAdjustments()).isZero();
+        assertThat(campaigns.listStats(sellerId, fixture.campaignId(), null, null).getFirst()
+                .conversionValueMicros()).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM ad_conversion_adjustment
+                WHERE reason = 'DISPUTE' AND source_type = 'PAYMENT_DISPUTE' AND source_id = ?
+                """, Integer.class, adjustmentId + ":" + orderItemId)).isEqualTo(1);
+    }
+
+    @Test
+    void providerLossAllocationSkipsAlreadyRefundedItemAndMapsCheckoutOwner() {
+        Fixture fixture = createCampaign(2);
+        UUID sellerId = fixture.sellerId();
+        UUID orderId = paidOrder(fixture, "contract-token-" + UUID.randomUUID(), 1);
+        UUID refundedItemId = jdbc.queryForObject(
+                "SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
+        UUID otherItemId = UUID.randomUUID();
+        String otherSku = "ad-sku-" + UUID.randomUUID();
+        products.registerSku(sellerId, fixture.productId(), new ProductRequest.RegisterSellerSku(otherSku, 10_000, 10));
+        jdbc.update("""
+                INSERT INTO order_item(order_item_id, order_id, product_id, seller_id, sku_id, product_name,
+                                       quantity, unit_price_won, coupon_discount_won)
+                VALUES (?, ?, ?, ?, ?, 'Second ad product', 1, 10000, 0)
+                """, otherItemId, orderId, fixture.productId(), sellerId, otherSku);
+        insertRefund(orderId, sellerId, refundedItemId, UUID.randomUUID(), 10_000L, "COMPLETED");
+        UUID adjustmentId = insertProviderLoss(orderId, "REVERSAL", 10_000L, "POSTED");
+
+        assertThat(orders.findAttributionLosses(orderId))
+                .singleElement()
+                .satisfies(loss -> {
+                    assertThat(loss.adjustmentId()).isEqualTo(adjustmentId);
+                    assertThat(loss.orderId()).isEqualTo(orderId);
+                    assertThat(loss.orderItemId()).isEqualTo(otherItemId);
+                    assertThat(loss.kind()).isEqualTo("REVERSAL");
+                    assertThat(loss.amountWon()).isEqualTo(10_000L);
+                });
+    }
+
+    private UUID insertProviderLoss(UUID orderId, String kind, long amountWon, String status) {
+        UUID checkoutId = jdbc.queryForObject(
+                "SELECT checkout_id FROM purchase_order WHERE order_id = ?", UUID.class, orderId);
+        UUID attemptId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO payment_attempt(checkout_id, attempt_id, state, payment_phase, authorization_active,
+                                           total_won, provider_amount_minor, provider_currency, fx_rate_won_per_usd,
+                                           fx_rate_source, fx_rate_as_of)
+                VALUES (?, ?, 'CAPTURED', 'CAPTURE', false, ?, ?, 'USD', 1, 'TEST', current_date)
+                """, checkoutId, attemptId, amountWon, amountWon);
+        UUID adjustmentId = UUID.randomUUID();
+        String resourceId = kind + "-" + adjustmentId;
+        jdbc.update("""
+                INSERT INTO payment_provider_adjustment(adjustment_id, kind, provider_resource_id, attempt_id,
+                                                        provider_amount_minor, provider_currency, amount_won,
+                                                        provider_status, status, first_event_id, last_event_id,
+                                                        created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'USD', ?, 'TEST', ?, ?, ?, now(), now())
+                """, adjustmentId, kind, resourceId, attemptId, amountWon, amountWon, status,
+                "event-" + adjustmentId, "event-" + adjustmentId);
+        return adjustmentId;
+    }
+
 
     private void insertRefund(UUID orderId, UUID sellerId, UUID orderItemId, UUID refundId, long amountWon,
             String paymentStatus) {
