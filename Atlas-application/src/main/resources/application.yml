@@ -120,6 +120,8 @@ atlas:
     internal-deadline-millis: ${ATLAS_AD_INTERNAL_DEADLINE_MILLIS:25}
     # 일일 예산 버킷을 캠페인/날짜별로 나누는 샤드 수(ADR-0172). 합계 한도는 유지한다.
     budget-shards: ${ATLAS_AD_BUDGET_SHARDS:8}
+    # legacy(기존 집계), single-order(같은 주문만), pause(신규 전환·후보 종료 보류).
+    attribution-mode: ${ATLAS_AD_ATTRIBUTION_MODE:legacy}
     # 클릭에서 전환까지 last-click 귀속 창(기본 7일).
     attribution-window-millis: ${ATLAS_AD_ATTRIBUTION_WINDOW_MILLIS:604800000}
     expiry-batch-size: ${ATLAS_AD_EXPIRY_BATCH_SIZE:200}

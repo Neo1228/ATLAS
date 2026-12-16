@@ -69,14 +69,16 @@ final class AdAdjustmentDataset implements AutoCloseable {
                         "--spring.flyway.enabled=" + migrate,
                         "--spring.flyway.postgresql.transactional-lock=false",
                         "--atlas.scheduling.enabled=false", "--atlas.payment.provider=disabled",
-                        "--atlas.ad.conversion-batch-size=" + page, "--spring.main.banner-mode=off",
+                        "--atlas.ad.attribution-mode=legacy", "--atlas.ad.conversion-batch-size=" + page, "--spring.main.banner-mode=off",
                         "--server.address=127.0.0.1", "--server.port=0");
         jdbc = context.getBean(JdbcTemplate.class);
         transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
         serving = context.getBean(AdServingService.class);
         refunds = context.getBean(OrderRefundRepository.class);
         meters = context.getBean(MeterRegistry.class);
-        assertThat(context.getBean(AdProperties.class).conversionBatchSize()).isEqualTo(page);
+        AdProperties properties = context.getBean(AdProperties.class);
+        assertThat(properties.attributionMode()).isEqualTo("legacy");
+        assertThat(properties.conversionBatchSize()).isEqualTo(page);
         assertThat(jdbc.queryForObject("SHOW track_commit_timestamp", String.class)).isEqualTo("on");
         assertThat(jdbc.queryForObject("SHOW fsync", String.class)).isEqualTo("on");
     }
