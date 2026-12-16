@@ -1315,13 +1315,13 @@ payload는 `schemaVersion`으로 버전을 관리
 
 ### 할인 경계 후보 B (로컬 검증 전용, #1335)
 
-[검증 결과와 후속 명령](plans/issue-1335-sale-search-freshness.md#72-실행-결과와-외부-차단). JDK 25 빌드·단위 테스트와 Compose 설정 확인 완료. 호스트 실험 가드 차단으로 PostgreSQL/Redis 통합 검증·앞단 smoke·부하는 **실행하지 않음**.
+JDK 25 빌드와 단위 테스트, Compose 설정을 확인했다. 호스트 실험 가드 차단으로 PostgreSQL/Redis 통합 검증, 앞단 smoke와 부하는 실행하지 않았다. 자세한 내역은 [검증 결과와 후속 명령](plans/issue-1335-sale-search-freshness.md#72-실행-결과와-외부-차단)에 있다.
 
 - 활성화: 격리 앱의 `sale-freshness` 프로필(`atlas.catalog.search.sale-freshness=true`)
 - Redis 사용: 별도 `ATLAS_CATALOG_CACHE_ENABLED=true` 설정
 - 가격 필터: 0을 포함한 상·하한 사용 시 캐시 우회와 같은 읽기 스냅샷
 - 무필터 검색: `catalog:search:v2:`의 순위·상품 메타데이터만 저장, 모든 SKU 가격 일괄 재조회
-- 응답 정책: 검색 `no-store`, 목록·상세·장바구니·주문 계약 유지, 기본 v1과 공개 검색 1초 공유 정책 유지
+- 응답 정책: 검색 `no-store`, 목록, 상세, 장바구니와 주문 계약 유지, 기본 v1과 공개 검색 1초 공유 정책 유지
 - `atlas.catalog.read_cache.bypass`: `filter`는 가격 조건 우회, `unavailable`은 세대 조회 불가
 - `atlas.catalog.read_cache.store_rejected`: `expired`는 lease(일정 시간 점유권) 만료, `lock_lost`는 교체, `generation`은 세대 불일치
 

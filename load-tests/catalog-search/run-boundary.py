@@ -21,6 +21,9 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE.parent / 'lib'))
+import atlas_local  # noqa: E402
+
 QUERIES = ['atlas broad catalog item', 'atlas broad catalog', 'atlas needle',
            'running shoes', '운동화', 'backpack', 'coffee maker', 'dog food']
 BASE = '5d9d63ac27686c341274003c651ff2b2214ff9a0'
@@ -408,6 +411,12 @@ def exclusive():
         lock('release')
 
 
+def valid_output(output):
+    root = Path(atlas_local.path('out', 'issue-1335')).resolve()
+    path = output.resolve()
+    return path != root and path.is_relative_to(root) and not path.exists()
+
+
 def run():
     global DAEMON
     if not LOCK.is_absolute() or not os.access(LOCK, os.X_OK):
@@ -415,8 +424,8 @@ def run():
     helper = LOCK.read_text()
     if 'ATLAS_MEASURE_NO_DOCKER' not in helper or 'ATLAS_MEASURE_OWNER_PID' not in helper:
         raise SystemExit('measurement lock must support no-prune acquire/release and owner PID')
-    if not OUT.is_relative_to(ROOT / '.local/out/issue-1335') or OUT.exists():
-        raise SystemExit('use a NEW load directory under this worktree .local/out/issue-1335/')
+    if not valid_output(OUT):
+        raise SystemExit('use a NEW load directory under ATLAS_LOCAL/out/issue-1335/')
     if os.getenv('SALE_ARMS', 'O,A,B') != 'O,A,B' or os.getenv('SALE_SEED', '1335') != '1335':
         raise SystemExit('fixed seed and arms required')
     if not 30 <= WARM_SECONDS <= 600:
