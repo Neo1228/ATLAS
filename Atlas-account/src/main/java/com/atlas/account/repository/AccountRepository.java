@@ -114,7 +114,7 @@ public class AccountRepository {
         jdbc.queryForObject("SELECT account_id FROM user_account WHERE account_id = ? FOR UPDATE",
                 UUID.class, accountId);
         Timestamp latest = jdbc.queryForObject("""
-                SELECT MAX(requested_at) FROM account_action_token WHERE account_id = ? AND purpose = ?
+                SELECT MAX(COALESCE(requested_at, created_at)) FROM account_action_token WHERE account_id = ? AND purpose = ?
                 """, Timestamp.class, accountId, purpose.name());
         if (latest != null && latest.toInstant().isAfter(requestedAt)) return false;
         jdbc.update("""

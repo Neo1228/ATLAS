@@ -55,7 +55,7 @@
 
 - **문제**: 초기 구현은 요청 순서 판별을 위해 `requestedAt`을 토큰 `created_at`·`expires_at`에 그대로 사용했다. outbox backlog이 비밀번호 재설정 lifetime(30분)을 넘기면 첫 전달 시점에 이미 만료된 링크를 보내면서 `sent`로 기록했다.
 - **개선 전**: `expires_at = requestedAt + 30m`; 31분 지연 전달 시 `sent` 후 링크 검증 실패.
-- **개선 후**: `account_action_token.requested_at`을 요청 순서 판별에만 쓰고, `created_at`·`expires_at`은 실제 발급 시각(`clock.instant()`) 기준으로 기록한다. 기존 토큰은 `requested_at = created_at`으로 backfill한다.
+- **개선 후**: `account_action_token.requested_at`을 요청 순서 판별에만 쓰고, `created_at`·`expires_at`은 실제 발급 시각(`clock.instant()`) 기준으로 기록한다. 기존 토큰은 `requested_at`이 null이므로 조회에서 `created_at`으로 fallback한다. 대량 UPDATE·SET NOT NULL migration을 피해 잠금 시간을 늘리지 않는다.
 - **검증**: `ActionTokenIssuerTest`에 31분 지연 요청의 `requested_at`·`issuedAt`·`expiresAt` 분리 검증 추가, `AccountNotificationOutboxIntegrationTest`에 31분 backlog 뒤 메일 링크로 `resetPassword` 성공 시나리오 추가. 로컬 Docker(Colima)에서 통합 테스트 포함 전부 통과(`delayedPasswordResetEmailLinkStillResetsPassword`, `staleNotificationEventDoesNotReplaceNewerActionToken`).
 - **한계**: 지연 전달 중 새 요청이 끼어들면 오래된 요청은 skip된다. 이는 최신 링크 보호를 위한 의도된 동작이다.
 

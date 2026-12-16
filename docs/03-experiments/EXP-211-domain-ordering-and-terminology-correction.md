@@ -62,8 +62,8 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-catalog:test \
 
 | 대상 | 개선 전 | 개선 후 | 검증 |
 |---|---|---|---|
-| 지연 비밀번호 재설정 메일 | `expires_at = requestedAt + 30m`; 31분 backlog 뒤 전달하면 첫 메일부터 만료된 링크 | `requested_at`은 순서 판별, `created_at`·`expires_at`은 실제 발급 시각 기준 | 단위 테스트 2건·통합 시나리오 추가 |
-| 기존 토큰 migration | 요청 시각 컬럼 없음 | `V66`이 `requested_at`을 추가하고 `created_at`으로 backfill | migration lint·CI |
+| 지연 비밀번호 재설정 메일 | `expires_at = requestedAt + 30m`; 31분 backlog 뒤 전달하면 첫 메일부터 만료된 링크 | `requested_at`은 순서 판별, `created_at`·`expires_at`은 실제 발급 시각 기준 | 단위 테스트 2건·통합 테스트 1건 통과 |
+| 기존 토큰 migration | 요청 시각 컬럼 없음 | `V66`이 nullable `requested_at`을 추가하고 조회에서 `created_at`으로 fallback | migration lint·CI |
 
 - 통합 시나리오: 요청 후 clock을 31분 진행해 outbox worker가 메일을 보내고, 그 링크로 `resetPassword`가 끝까지 성공하는지 확인한다.
 - before 재현: 31분 뒤 `expires_at`이 이미 지나 `resetPassword`가 `invalidActionToken`으로 실패했다. after는 발급 시각 기준 만료로 성공한다.
