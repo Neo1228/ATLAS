@@ -1298,16 +1298,20 @@ payload는 `schemaVersion`으로 버전을 관리
 |---|---|---|---|
 | `enabled` | `ATLAS_CATALOG_CACHE_ENABLED` | `false` | cache 활성화 |
 | `redis-uri` | `ATLAS_CATALOG_CACHE_REDIS_URI` | `redis://127.0.0.1:6379` | Redis 주소(활성 시 필수) |
-| `ttl` | `ATLAS_CATALOG_CACHE_TTL` | `PT30S` | 항목 TTL(양수). 실제 TTL은 기본값에 0~20% jitter 추가 |
+| `ttl` | `ATLAS_CATALOG_CACHE_TTL` | `PT30S` | 항목 TTL(1ms 이상). 실제 TTL은 기본값에 0~20% jitter 추가, 저장은 `PSETEX` ms |
+| `command-timeout` | `ATLAS_CATALOG_CACHE_COMMAND_TIMEOUT` | `PT0.2S` | Redis 명령 timeout. 실패한 연결은 close 뒤 재연결 |
 
 - 무효화: 상품 쓰기 transaction commit 뒤 version key(`catalog:search:version`) 1개를 증가. cache 키에 version 포함, 이전 항목 조회 0건
 - cache miss: Redis `SET NX PX` lease를 잡은 요청 하나(leader)만 DB 조회, 나머지는 짧게 대기 후 cache 읽기. 대기 시간 초과 시 직접 조회(fallback)
-- Redis 장애: 검색 실패가 아닌 miss로 처리하고, 오류 뒤 1초 동안 Redis 호출을 건너뛰며 DB로 조회
+- Redis 장애: 검색 실패가 아닌 miss로 처리하고 오류 뒤 1초 동안 Redis 호출을 건너뛰며 DB로 조회, TCP connect timeout도 command timeout과 동일
+- 깨진 cache payload: 연결 장애로 보지 않고 해당 key만 삭제 후 miss 처리, version key 소실 시 ms epoch로 새 값 확보해 이전 v1 항목 미복원
 - 신호: `atlas.catalog.read_cache.hit`, `miss`, `error`, `invalidate`, `singleflight.leader`, `singleflight.wait`, `singleflight.fallback`. dashboard는 `grafana/dashboards/atlas-catalog-cache.json`
 - 기본 TTL 30초의 근거: 2초는 broad search 11초보다 짧아 cache가 효과 없었고 30초에서 회복(EXP-165)
 - 한계: write가 많은 Seller catalog에서는 version 증가 빈도 상승으로 hit ratio 하락 가능. write 부하와 무효화 동시 측정 0건(EXP-161)
 - 끄는 순서: `ATLAS_CATALOG_CACHE_ENABLED=false`로 재시작
 - 앞단 nginx cache(공개 GET): `docker compose --profile edge-cache up`으로만 기동하는 `catalog-edge-cache`(host `127.0.0.1:18082`). `Authorization` 요청은 우회, 동시 miss는 합침
+  - origin 통신 경계: `proxy_connect_timeout 2s`, `proxy_read_timeout 15s`, `proxy_send_timeout 15s`로 기본 60초 대기를 제한
+- SMTP 프로토콜 설정: `ATLAS_SMTP_AUTH`, `ATLAS_SMTP_STARTTLS`, `ATLAS_SMTP_SSL`, `ATLAS_SMTP_QUITWAIT` 환경 변수로 relay 인증, TLS, QUIT 대기 제어(기본 false), 타임아웃 connect/read/write 각 5초
 
 ## 상품 검색 read model (선택, ADR-0168)
 
@@ -1339,14 +1343,19 @@ payload는 `schemaVersion`으로 버전을 관리
 | `consumer.enabled` | `false` | 알림 consumer(`atlas-notification-consumer`)와 감사 consumer(`atlas-audit-consumer`) 활성(`ATLAS_NOTIFICATION_CONSUMER_ENABLED`) |
 | `topic`, `bootstrap-servers` | `atlas.notification.events`, `localhost:9092` | 알림 topic, Kafka 주소. 감사 topic은 `atlas.audit.topic`(`atlas.audit.events`) |
 | `relay.batch-size`, `relay.send-timeout`, `relay.lease-duration` | `200`, `PT10S`, `PT30S` | 한 묶음 크기, 전송 한도, 감사 cursor를 쥐는 relay 하나의 lease(`send-timeout`보다 5초 이상 길게) |
-| `consumer.concurrency` | `1` | JVM당 consumer thread 수. 용량 산식의 consumer 수는 thread 합 |
+| `consumer.concurrency` | `1` | notification listener의 consumer thread 수. 용량 산식의 consumer 수는 thread 합 |
+| `consumer.audit-concurrency` | `1` | 감사 listener의 별도 consumer thread 수, 같은 factory concurrency 미사용 |
 | `consumer.max-attempts`, `initial-backoff`, `max-backoff` | `3`, `PT1S`, `PT10S` | 처음 시도를 포함한 횟수. 넘기면 `<topic>.dlq`로 이동 |
+| `consumer.max-poll-interval` | `PT5M` | Kafka poll 간격 상한, 느린 SMTP·DB 처리 중 rebalance 중복 방지 |
+| `consumer.inbox-lease` | `PT2M` | 처리 중 이벤트 lease, DB statement timeout과 SMTP 대화 최악 시간을 덮는 기한 |
 | `consumer.session-timeout`, `heartbeat-interval`, `max-poll-records` | `PT10S`, `PT3S`, `20` | rebalance 상한과 poll 크기 |
-| `consumer.inbox-lease` | `PT30S` | 다른 consumer가 처리 중인 이벤트를 가로채지 않는 기한. SMTP timeout 합보다 길게 |
 
 - 처리 순서: `event_inbox` claim, 토큰 발급과 SMTP 전송, inbox 완료, offset commit. `(consumer, event_id)` 유일 제약으로 중복 제거
 - JVM 역할 분리: relay를 켠 JVM은 `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=false`로 DB 알림 worker를 꺼 같은 행을 둘이 가져가지 않게 함. consumer는 별도 JVM
 - 신호: `atlas.notification.relay.published`, `atlas.notification.relay.failures`, `atlas.notification.consumer.outcomes`, `atlas.notification.consumer.process`, `atlas.notification.consumer.end_to_end`, `atlas.domain.audit.relay.lag_events`, `atlas.domain.audit.relay.oldest_lag_seconds`, `atlas.domain.audit.relay.stalled_seconds`, `atlas.event.inbox.claimed`, `atlas.event.inbox.done`, `atlas.event.inbox.expired_leases`, `atlas.event.inbox.oldest_claimed_age_seconds`, `atlas.event.inbox.oldest_done_age_seconds`
+- DLQ `allowed-topics` 기본값: `atlas.settlement.ledger-entries,atlas.catalog.product-changes,atlas.notification.events,atlas.audit.events`
+- DLQ topic 생성 계약: 원본과 같은 partition, `min.insync.replicas=2`, `retention.ms=1209600000`(14일), `infra/kafka-ha`와 event-platform topic-init 명시 생성, 알림 DLQ는 `dlq-original-*` header와 원본 partition 보존으로 operator replay 복원
+- Producer 통신 경계: relay·DLQ producer `compression.type=lz4`; DLQ publisher/operator delivery timeout은 호출자 대기 5초 안
 - 경보·화면: `AtlasAuditRelayBacklogOld`(oldest lag 300초 초과 10분), `AtlasEventInboxExpiredLease`(만료 lease 1건 이상 5분), `atlas-incident-local` panel 13~16 ([ADR-0181](02-decisions/adr/ADR-0181-event-boundary-backlog-inbox-observability.md))
 - 롤백: `ATLAS_NOTIFICATION_RELAY_ENABLED=false`, `ATLAS_NOTIFICATION_CONSUMER_ENABLED=false`, `ATLAS_ACCOUNT_NOTIFICATION_WORKER_ENABLED=true`로 재시작. 남은 outbox 행은 DB worker가 다시 가져가고 V42 표 2개는 유지
 - 한계: 중복 메일 방지는 inbox만으로 SMTP 읽기 timeout 뒤 재시도 창 차단 불가(DB outbox 경로와 같은 창, ADR-0169)
@@ -1892,7 +1901,8 @@ HTTP 진입에서 priority별 in-flight 상한을 적용한다. 상한을 넘으
 
 - Redis key: `atlas:load-shedding:global:<priority>`
 - lease score: request 시작 시각 + lease duration
-- release: token ZREM
+- release: token ZREM. breaker open 중에는 Redis를 호출하지 않고 TTL score 회수에 맡김
+- Redis 오류 시 connection을 버리고 다음 half-open probe/cooldown 뒤 새 연결을 사용
 - crash lease: TTL score 회수
 - fail-open=true: Redis 장애 시 local filter만 적용
 - fail-open=false: Redis 장애 시 CRITICAL/HIGH 503

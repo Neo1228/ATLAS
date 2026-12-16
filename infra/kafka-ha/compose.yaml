@@ -66,6 +66,9 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists \
           --topic atlas.order-inventory.events --partitions 6 --replication-factor 3 \
           --config min.insync.replicas=2 --config retention.ms=259200000
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists \
+          --topic atlas.order-inventory.events.dlq --partitions 6 --replication-factor 3 \
+          --config min.insync.replicas=2 --config retention.ms=1209600000
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --describe --topic atlas.order-inventory.events
 
   kafka-ui:

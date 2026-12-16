@@ -1,9 +1,20 @@
 package com.atlas.application.filter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.atlas.application.config.GlobalLoadSheddingConfiguration.GlobalLoadSheddingProperties;
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisException;
+import io.lettuce.core.ScriptOutputType;
+import io.lettuce.core.api.StatefulRedisConnection;
+import io.lettuce.core.api.sync.RedisCommands;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -98,6 +109,30 @@ class RedisGlobalConcurrencyGateTest {
 
         assertThat(gate.tryAcquire(RequestPriority.CRITICAL).status())
                 .isEqualTo(GlobalConcurrencyGate.Status.UNAVAILABLE);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void failureClosesConnectionAndBreakerSkipsRelease() {
+        RedisClient client = mock(RedisClient.class);
+        StatefulRedisConnection<String, String> connection = mock(StatefulRedisConnection.class);
+        RedisCommands<String, String> commands = mock(RedisCommands.class);
+        when(client.connect()).thenReturn(connection);
+        when(connection.sync()).thenReturn(commands);
+        when(commands.eval(anyString(), eq(ScriptOutputType.INTEGER), any(String[].class), any(String[].class)))
+                .thenThrow(new RedisException("down"));
+        GlobalLoadSheddingProperties properties = new GlobalLoadSheddingProperties(true,
+                "redis://127.0.0.1:1", Duration.ofMillis(50), Duration.ofSeconds(1), 1, 1, true,
+                Duration.ofSeconds(10));
+        RedisGlobalConcurrencyGate gate = new RedisGlobalConcurrencyGate(properties, client, new SimpleMeterRegistry());
+
+        assertThat(gate.tryAcquire(RequestPriority.CRITICAL).status())
+                .isEqualTo(GlobalConcurrencyGate.Status.ADMITTED);
+        verify(connection).close();
+
+        gate.release(RequestPriority.CRITICAL, "token");
+        verify(commands, times(1)).eval(anyString(), eq(ScriptOutputType.INTEGER),
+                any(String[].class), any(String[].class));
     }
 
     private RedisGlobalConcurrencyGate gate(GlobalLoadSheddingProperties properties) {

@@ -3,8 +3,10 @@ package com.atlas.application.config;
 import com.atlas.application.filter.GlobalConcurrencyGate;
 import com.atlas.application.filter.RedisGlobalConcurrencyGate;
 import com.atlas.application.filter.RequestPriority;
+import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
+import io.lettuce.core.SocketOptions;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,7 +24,11 @@ public class GlobalLoadSheddingConfiguration {
     RedisClient globalLoadSheddingRedisClient(GlobalLoadSheddingProperties properties) {
         RedisURI uri = RedisURI.create(properties.redisUri());
         uri.setTimeout(properties.commandTimeout());
-        return RedisClient.create(uri);
+        RedisClient client = RedisClient.create(uri);
+        client.setOptions(ClientOptions.builder()
+                .socketOptions(SocketOptions.builder().connectTimeout(properties.commandTimeout()).build())
+                .build());
+        return client;
     }
 
     @Bean

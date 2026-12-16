@@ -122,13 +122,19 @@ public class SettlementEntryEventConsumer {
             throw new IllegalArgumentException("Settlement entry event must be a JSON object");
         }
         JsonNode versionNode = node.get("schemaVersion");
-        int version = versionNode != null && versionNode.isIntegralNumber() ? versionNode.intValue() : -1;
+        if (versionNode == null || !versionNode.isIntegralNumber()) {
+            throw new IllegalArgumentException("Settlement entry event schemaVersion is missing or invalid");
+        }
+        int version = versionNode.intValue();
         if (version != SUPPORTED_SCHEMA_VERSION) {
             throw new IllegalStateException("Unsupported settlement entry event schemaVersion " + version);
         }
         String eventId = requiredText(node, "eventId");
         JsonNode kindNode = node.get("kind");
-        String kind = kindNode != null && kindNode.isString() ? kindNode.asString() : "";
+        if (kindNode == null || !kindNode.isString() || kindNode.asString().isBlank()) {
+            throw new IllegalArgumentException("Settlement entry event kind is missing or invalid");
+        }
+        String kind = kindNode.asString();
         SettlementEntryEventResponse message = switch (kind) {
             case "ENTRY" -> new SettlementEntryEventResponse.Entry(requiredLong(node, "eventSeq"),
                     requiredLong(node, "txId"), requiredUuid(node, "ledgerEntryId"),

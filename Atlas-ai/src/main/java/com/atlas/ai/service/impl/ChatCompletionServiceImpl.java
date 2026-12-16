@@ -10,7 +10,7 @@ import com.atlas.ai.service.LlmProviderObserver;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,7 +34,7 @@ public class ChatCompletionServiceImpl implements ChatCompletionService {
     private final LlmProviderObserver observer;
     private final LlmProperties.CircuitBreaker circuitSettings;
     private final Clock clock;
-    private final Map<String, ProviderCircuit> circuits = new HashMap<>();
+    private final Map<String, ProviderCircuit> circuits = new ConcurrentHashMap<>();
 
     /** 꺼진 서비스. */
     public ChatCompletionServiceImpl() {
@@ -154,7 +154,7 @@ public class ChatCompletionServiceImpl implements ChatCompletionService {
         private Instant openUntil;
         private boolean probeInFlight;
 
-        boolean allow(Instant now) {
+        synchronized boolean allow(Instant now) {
             if (!circuitSettings.enabled()) return true;
             if (openUntil == null) return true;
             if (now.isBefore(openUntil)) return false;
@@ -163,13 +163,13 @@ public class ChatCompletionServiceImpl implements ChatCompletionService {
             return true;
         }
 
-        void success() {
+        synchronized void success() {
             failures = 0;
             openUntil = null;
             probeInFlight = false;
         }
 
-        void failure(Instant now) {
+        synchronized void failure(Instant now) {
             if (!circuitSettings.enabled()) return;
             if (probeInFlight) {
                 openUntil = now.plus(circuitSettings.cooldown());

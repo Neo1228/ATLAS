@@ -58,7 +58,7 @@ public class NotificationEventConsumer {
 
     public NotificationEventConsumer(AccountNotificationService notifications, EventInboxRepository inbox,
             MeterRegistry meters,
-            @Value("${atlas.notification.consumer.inbox-lease:PT30S}") Duration inboxLease) {
+            @Value("${atlas.notification.consumer.inbox-lease:PT2M}") Duration inboxLease) {
         if (inboxLease == null || inboxLease.isZero() || inboxLease.isNegative()) {
             throw new IllegalArgumentException("Invalid notification inbox lease");
         }
@@ -133,6 +133,7 @@ public class NotificationEventConsumer {
 
     @KafkaListener(id = "atlas-audit-listener", topics = "${atlas.audit.topic:atlas.audit.events}",
             groupId = "${atlas.notification.consumer.audit-group:atlas-audit-consumer}",
+            concurrency = "${atlas.notification.consumer.audit-concurrency:1}",
             containerFactory = "notificationEventListenerFactory")
     public void onAudit(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) {
         Timer.Sample sample = Timer.start(meters);

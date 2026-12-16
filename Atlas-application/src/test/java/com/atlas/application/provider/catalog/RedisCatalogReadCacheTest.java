@@ -3,9 +3,11 @@ package com.atlas.application.provider.catalog;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.longThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -53,7 +55,7 @@ class RedisCatalogReadCacheTest {
 
         assertThat(page.items()).isEmpty();
         assertThat(loads).hasValue(1);
-        verify(commands).setex(eq(key), anyLong(), anyString());
+        verify(commands).psetex(eq(key), anyLong(), anyString());
     }
 
     @Test
@@ -91,6 +93,39 @@ class RedisCatalogReadCacheTest {
         assertThat(loads).hasValue(2);
         verify(commands, times(1)).get(anyString());
         verify(connection, times(1)).close();
+    }
+
+    @Test
+    void versionInitializationDoesNotReviveLegacyVersionOne() {
+        when(commands.get("catalog:search:version")).thenReturn(null);
+        when(commands.set(eq("catalog:search:version"), anyString(), any(SetArgs.class))).thenReturn("OK");
+
+        assertThat(cache.version()).isGreaterThan(1L);
+    }
+
+    @Test
+    void invalidCachedPayloadIsDeletedWithoutClosingConnection() {
+        String key = "catalog:search:v1:1:bad:null:null:5";
+        when(commands.get(key)).thenReturn("{not-json");
+
+        assertThat(cache.find(key)).isEmpty();
+        verify(commands).del(key);
+        verify(connection, never()).close();
+    }
+
+    @Test
+    void subSecondTtlUsesMillisecondExpiry() {
+        String key = "catalog:search:v1:1:subsecond:null:null:5";
+        when(commands.get(anyString())).thenReturn(null);
+        when(commands.set(anyString(), anyString(), any(SetArgs.class))).thenReturn("OK");
+        when(commands.eval(anyString(), eq(ScriptOutputType.INTEGER), any(String[].class), anyString()))
+                .thenReturn(0L);
+        RedisCatalogReadCache millis = new RedisCatalogReadCache(client, JsonMapper.builder().build(),
+                Duration.ofMillis(500), new SimpleMeterRegistry());
+
+        millis.getOrLoad(key, () -> new CatalogResponse.ProductListingPage(List.of(), null));
+
+        verify(commands).psetex(eq(key), longThat(value -> value > 0 && value <= 600), anyString());
     }
 
     @Test

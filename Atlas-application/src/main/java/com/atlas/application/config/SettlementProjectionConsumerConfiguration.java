@@ -35,7 +35,11 @@ public class SettlementProjectionConsumerConfiguration {
     @Bean
     public ConcurrentKafkaListenerContainerFactory<String, String> settlementProjectionListenerFactory(
             @Value("${atlas.settlement.projection.consumer.bootstrap-servers:localhost:9092}") String bootstrapServers,
-            @Value("${atlas.settlement.projection.consumer.max-poll-records:500}") int maxPollRecords) {
+            @Value("${atlas.settlement.projection.consumer.max-poll-records:500}") int maxPollRecords,
+            @Value("${atlas.settlement.projection.consumer.max-poll-interval-ms:300000}") long maxPollIntervalMs) {
+        if (maxPollRecords < 1 || maxPollIntervalMs < 1000) {
+            throw new IllegalArgumentException("Invalid settlement projection consumer settings");
+        }
         Map<String, Object> config = new HashMap<>();
         config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         config.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
@@ -43,6 +47,7 @@ public class SettlementProjectionConsumerConfiguration {
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         config.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, maxPollRecords);
+        config.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, Math.toIntExact(maxPollIntervalMs));
         ConcurrentKafkaListenerContainerFactory<String, String> factory = new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(new DefaultKafkaConsumerFactory<>(config));
         factory.setBatchListener(true);

@@ -53,7 +53,7 @@ spring:
     # 이 시간 제한은 연결 시작 매개변수(options)로 건다. PgBouncer transaction mode 뒤에서는 options가 거절되고
     # track_extra_parameters로도 적용되지 않았으므로(EXP-118), pooler를 넣을 때는 options를 빼고 같은 값을 DB 역할
     # 설정(ALTER ROLE ... IN DATABASE ... SET)으로 옮긴다(sizing-envelope 3.4).
-    url: ${ATLAS_DB_URL:jdbc:postgresql://localhost:5432/atlas?options=-c%20statement_timeout%3D30000%20-c%20idle_in_transaction_session_timeout%3D60000%20-c%20lock_timeout%3D5000&reWriteBatchedInserts=true&tcpKeepAlive=true}
+    url: ${ATLAS_DB_URL:jdbc:postgresql://localhost:5432/atlas?options=-c%20statement_timeout%3D30000%20-c%20idle_in_transaction_session_timeout%3D60000%20-c%20lock_timeout%3D5000&reWriteBatchedInserts=true&tcpKeepAlive=true&connectTimeout=2}
     username: ${ATLAS_DB_USER:atlas}
     password: ${ATLAS_DB_PASSWORD:atlas-local-only}
     hikari:
@@ -106,6 +106,10 @@ spring:
       mail.smtp.connectiontimeout: ${ATLAS_SMTP_CONNECT_TIMEOUT_MS:5000}
       mail.smtp.timeout: ${ATLAS_SMTP_READ_TIMEOUT_MS:5000}
       mail.smtp.writetimeout: ${ATLAS_SMTP_WRITE_TIMEOUT_MS:5000}
+      mail.smtp.auth: ${ATLAS_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${ATLAS_SMTP_STARTTLS:false}
+      mail.smtp.ssl.enable: ${ATLAS_SMTP_SSL:false}
+      mail.smtp.quitwait: ${ATLAS_SMTP_QUITWAIT:false}
 
 
 atlas:
@@ -439,6 +443,7 @@ atlas:
         group-id: ${ATLAS_SETTLEMENT_PROJECTION_GROUP:Atlas-settlement-projection}
         concurrency: ${ATLAS_SETTLEMENT_PROJECTION_CONCURRENCY:4}
         max-poll-records: ${ATLAS_SETTLEMENT_PROJECTION_MAX_POLL_RECORDS:500}
+        max-poll-interval-ms: ${ATLAS_SETTLEMENT_PROJECTION_MAX_POLL_INTERVAL_MS:300000}
   order-inventory-reservation:
     enabled: false
     # 단일 location으로 처리할 수 없는 SellerOrder를 여러 location에 나눠 예약한다(분할 출고).
@@ -522,6 +527,8 @@ atlas:
       audit-group: atlas-audit-consumer
       # JVM 하나가 group에 넣는 consumer thread 수. 산식의 "consumer 수"는 JVM 수가 아니라 이 thread 합이다.
       concurrency: ${ATLAS_NOTIFICATION_CONSUMER_CONCURRENCY:1}
+      # 감사 listener는 별도 group이라 같은 factory concurrency를 그대로 쓰면 JVM thread가 2×가 된다.
+      audit-concurrency: ${ATLAS_NOTIFICATION_CONSUMER_AUDIT_CONCURRENCY:1}
       # JVM이 죽었을 때 group이 partition을 다시 나누기까지의 상한(EXP-191 재분배 목표 30초 안).
       session-timeout: PT10S
       heartbeat-interval: PT3S
@@ -530,15 +537,18 @@ atlas:
       max-attempts: 3
       initial-backoff: PT1S
       max-backoff: PT10S
-      # 다른 소비자가 처리 중이라고 보는 기한. SMTP timeout 합(5초 × 3)보다 길어야 처리 중인 행을 가로채지 않는다.
-      inbox-lease: PT30S
+      # 다른 소비자가 처리 중이라고 보는 기한. DB statement_timeout(30초)과 SMTP 최악 대화 시간을 합친 것보다
+      # 길어야 처리 중인 행을 다른 consumer가 가로채 중복 메일을 보내지 않는다.
+      inbox-lease: ${ATLAS_NOTIFICATION_CONSUMER_INBOX_LEASE:PT2M}
+      # 최대 poll 간격. 느린 SMTP·DB 작업 중 rebalance로 중복 전달되지 않게 명시한다.
+      max-poll-interval: ${ATLAS_NOTIFICATION_CONSUMER_MAX_POLL_INTERVAL:PT5M}
   # 이벤트 DLQ(ADR-0185). 정산 원장·상품 변경 consumer가 읽을 수 없는 record를 <topic>.dlq로 보존한다.
   # 운영자 API는 기본 꺼짐이고 켠 JVM에서만 운영자 Basic 자격 증명으로 열린다. 조회·replay는 DLQ record를 삭제하거나
   # 소비 offset을 커밋하지 않는다(자동 삭제 없음). replay record는 원본 위치 기반 dlq-replay header를 가진다.
   event-dlq:
     bootstrap-servers: ${ATLAS_EVENT_DLQ_BOOTSTRAP_SERVERS:localhost:9092}
     # 운영자 API가 조회·replay할 수 있는 원본 topic 허용 목록. DLQ topic은 <topic>.dlq로 파생한다.
-    allowed-topics: ${ATLAS_EVENT_DLQ_ALLOWED_TOPICS:atlas.settlement.ledger-entries,atlas.catalog.product-changes}
+    allowed-topics: ${ATLAS_EVENT_DLQ_ALLOWED_TOPICS:atlas.settlement.ledger-entries,atlas.catalog.product-changes,atlas.notification.events,atlas.audit.events}
     # 브로커 topic 보관 정책 계약(기본 14일). 애플리케이션은 DLQ record를 자동 삭제하지 않는다.
     # 근거: 깨진 payload 조사·수정·replay에 영업일 기준 1주 이상이 필요하고, 기본 broker 보관(7일)과 업무 topic 보관(3일)보다
     # 길게 잡아 조사 중 원문이 먼저 사라지지 않게 하면서 무한 보관은 피한다. 운영 배포는 <topic>.dlq topic 생성 시
@@ -606,6 +616,7 @@ atlas:
         topic: ${ATLAS_CATALOG_SEARCH_READ_MODEL_TOPIC:atlas.catalog.product-changes}
         group-id: ${ATLAS_CATALOG_SEARCH_READ_MODEL_GROUP:catalog-search}
         max-poll-records: ${ATLAS_CATALOG_SEARCH_READ_MODEL_MAX_POLL:500}
+        max-poll-interval-ms: ${ATLAS_CATALOG_SEARCH_READ_MODEL_MAX_POLL_INTERVAL_MS:300000}
   # 읽기 모델 JVM처럼 HTTP와 consumer만 쓰는 JVM은 false 로 @Scheduled worker 전체를 끈다. 기본은 켜짐이다.
   scheduling:
     enabled: ${ATLAS_SCHEDULING_ENABLED:true}

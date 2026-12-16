@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -364,6 +365,38 @@ class StockAdmissionGateTest {
 
         assertThat(admitted.get()).isEqualTo(skuCount);
         verify(inventory, times(skuCount)).availableStock(any(), any(), anyString());
+        gate.destroy();
+    }
+
+    @Test
+    void pendingQuantityUsesStockTtlAndIsDeletedWhenReleased() {
+        String uri = "redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort();
+        LocationClient inventory = mock(LocationClient.class);
+        String sku = "pending-" + UUID.randomUUID();
+        when(inventory.availableStock(any(), any(), eq(sku))).thenReturn(5L);
+        RedisClient client = new StockAdmissionGateConfiguration()
+                .admissionGateRedisClient(uri, Duration.ofSeconds(30));
+        clients.add(client);
+        StockAdmissionGate gate = new StockAdmissionGate(inventory, new SimpleMeterRegistry(), client,
+                Duration.ofSeconds(2), Duration.ofMinutes(5), Duration.ofSeconds(2), true);
+        List<StockClaimRequest> claim = List.of(new StockClaimRequest(LOCATION, SELLER, sku, 1));
+        String key = "pending-order-" + UUID.randomUUID();
+        String stockKey = "atlas:adm:stock:" + LOCATION + ":" + SELLER + ":" + sku;
+        String pendingKey = "atlas:adm:pend:" + stockKey;
+
+        assertThat(gate.admit(key, claim)).isTrue();
+
+        try (StatefulRedisConnection<String, String> admin = client.connect()) {
+            long pendingTtl = admin.sync().pttl(pendingKey);
+            long decisionTtl = admin.sync().pttl("atlas:adm:decision:" + key);
+            assertThat(pendingTtl).isGreaterThan(0).isLessThanOrEqualTo(2_000);
+            assertThat(decisionTtl).isGreaterThan(250_000);
+            assertThat(admin.sync().exists(pendingKey)).isEqualTo(1L);
+
+            gate.release(key);
+
+            assertThat(admin.sync().exists(pendingKey)).isZero();
+        }
         gate.destroy();
     }
 

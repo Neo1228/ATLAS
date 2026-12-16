@@ -209,6 +209,20 @@ class PayPalPayoutsRestClientTest {
     }
 
     @Test
+    void authAndPermissionFailuresAreNotDefinitiveNoSend() {
+        for (int status : new int[] {401, 403, 404, 409}) {
+            responseStatus.set(status);
+            responseBody.set("{\"name\":\"AUTHENTICATION_FAILURE\"}");
+            assertThatThrownBy(() -> client.createBatch(new PayPalPayoutRequest(
+                    "batch-stable", "item-stable", "request-stable", "payee@example.com", 100, "USD")))
+                    .isInstanceOfSatisfying(PayPalPayoutException.class, exception ->
+                            assertThat(exception.getClassification())
+                                    .isNotEqualTo(PayPalPayoutException.Classification.DEFINITIVE_NO_SEND)
+                                    .isEqualTo(PayPalPayoutException.Classification.UNKNOWN));
+        }
+    }
+
+    @Test
     void missingProviderBatchIdIsNotConfusedWithSenderBatchId() {
         responseBody.set("{\"batch_header\":{\"sender_batch_id\":\"batch-stable\",\"batch_status\":\"PENDING\"}}");
         PayPalPayoutBatchResponse result = client.createBatch(new PayPalPayoutRequest(

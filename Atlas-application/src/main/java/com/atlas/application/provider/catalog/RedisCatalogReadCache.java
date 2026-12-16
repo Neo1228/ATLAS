@@ -3,6 +3,7 @@ package com.atlas.application.provider.catalog;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.service.CatalogReadCache;
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisException;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.SetArgs;
@@ -48,6 +49,9 @@ public class RedisCatalogReadCache implements CatalogReadCache {
     private volatile long unavailableUntilNanos;
 
     public RedisCatalogReadCache(RedisClient client, ObjectMapper mapper, Duration ttl, MeterRegistry meters) {
+        if (ttl == null || ttl.toMillis() < 1) {
+            throw new IllegalArgumentException("Catalog cache TTL must be at least 1 millisecond");
+        }
         this.client = client;
         this.mapper = mapper;
         this.ttl = ttl;
@@ -71,8 +75,14 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         try {
             String value = commands().get(VERSION_KEY);
             if (value != null) return Long.parseLong(value);
-            commands().set(VERSION_KEY, "1");
-            return 1L;
+            // key가 evict된 뒤 1로 되돌아가면 이전 v1 항목을 다시 서빙한다. 밀리초 epoch를 NX로 확보해
+            // 이전 버전과 겹치지 않게 한다.
+            String candidate = Long.toString(System.currentTimeMillis());
+            if ("OK".equalsIgnoreCase(commands().set(VERSION_KEY, candidate, SetArgs.Builder.nx()))) {
+                return Long.parseLong(candidate);
+            }
+            String initialized = commands().get(VERSION_KEY);
+            return initialized == null ? Long.parseLong(candidate) : Long.parseLong(initialized);
         } catch (RuntimeException exception) {
             failConnection(exception);
             return 0L;
@@ -82,18 +92,33 @@ public class RedisCatalogReadCache implements CatalogReadCache {
     @Override
     public Optional<CatalogResponse.ProductListingPage> find(String key) {
         if (!available()) return Optional.empty();
+        String value;
         try {
-            String value = commands().get(key);
-            if (value == null) {
-                misses.increment();
-                return Optional.empty();
-            }
-            CatalogResponse.ProductListingPage page = mapper.readValue(value, CatalogResponse.ProductListingPage.class);
-            hits.increment();
-            return Optional.of(page);
+            value = commands().get(key);
         } catch (RuntimeException exception) {
             failConnection(exception);
             LOGGER.debug("Catalog cache read failed: {}", exception.getClass().getSimpleName());
+            return Optional.empty();
+        }
+        if (value == null) {
+            misses.increment();
+            return Optional.empty();
+        }
+        try {
+            CatalogResponse.ProductListingPage page = mapper.readValue(value,
+                    CatalogResponse.ProductListingPage.class);
+            hits.increment();
+            return Optional.of(page);
+        } catch (RuntimeException invalidPayload) {
+            // 깨진 캐시 값은 Redis 연결 장애가 아니다. 연결을 닫지 않고 해당 key만 지운다.
+            errors.increment();
+            misses.increment();
+            try {
+                commands().del(key);
+            } catch (RedisException redisFailure) {
+                failConnection(redisFailure);
+            }
+            LOGGER.debug("Catalog cache payload invalid key={}", key);
             return Optional.empty();
         }
     }
@@ -133,8 +158,16 @@ public class RedisCatalogReadCache implements CatalogReadCache {
     @Override
     public void put(String key, CatalogResponse.ProductListingPage page, Duration ttl) {
         if (!available()) return;
+        String json;
         try {
-            commands().setex(key, ttl.toSeconds(), mapper.writeValueAsString(page));
+            json = mapper.writeValueAsString(page);
+        } catch (RuntimeException serializationFailure) {
+            errors.increment();
+            LOGGER.debug("Catalog cache serialization failed: {}", serializationFailure.getClass().getSimpleName());
+            return;
+        }
+        try {
+            commands().psetex(key, ttl.toMillis(), json);
         } catch (RuntimeException exception) {
             failConnection(exception);
             LOGGER.debug("Catalog cache write failed: {}", exception.getClass().getSimpleName());

@@ -18,6 +18,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.clients.consumer.ConsumerRebalanceListener;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -62,6 +63,7 @@ public class ProductChangeEventConsumer {
     private final Counter revokedPartitions;
     private final String bootstrapServers;
     private EventDeadLetterPublisher deadLetterPublisher;
+    private volatile KafkaConsumer<String, String> activeConsumer;
     private volatile boolean running;
     private Thread thread;
 
@@ -69,7 +71,11 @@ public class ProductChangeEventConsumer {
             @Value("${atlas.catalog.search-read-model.consumer.bootstrap-servers:localhost:9092}") String bootstrapServers,
             @Value("${atlas.catalog.search-read-model.consumer.topic:atlas.catalog.product-changes}") String topic,
             @Value("${atlas.catalog.search-read-model.consumer.group-id:catalog-search}") String groupId,
-            @Value("${atlas.catalog.search-read-model.consumer.max-poll-records:500}") int maxPollRecords) {
+            @Value("${atlas.catalog.search-read-model.consumer.max-poll-records:500}") int maxPollRecords,
+            @Value("${atlas.catalog.search-read-model.consumer.max-poll-interval-ms:300000}") long maxPollIntervalMs) {
+        if (maxPollRecords < 1 || maxPollIntervalMs < 1000) {
+            throw new IllegalArgumentException("Invalid catalog search consumer settings");
+        }
         this.search = search;
         this.meters = meters;
         this.clock = clock;
@@ -82,6 +88,7 @@ public class ProductChangeEventConsumer {
         consumerConfig.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         consumerConfig.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         consumerConfig.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, maxPollRecords);
+        consumerConfig.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, Math.toIntExact(maxPollIntervalMs));
         this.lag = Timer.builder("catalog.search.index.lag").description("변경 시각부터 저장소 반영까지")
                 .publishPercentileHistogram().register(meters);
         this.upsert = Timer.builder("catalog.search.index.upsert").description("저장소 upsert 한 번")
@@ -108,12 +115,15 @@ public class ProductChangeEventConsumer {
     @PreDestroy
     void stop() throws InterruptedException {
         running = false;
+        KafkaConsumer<String, String> consumer = activeConsumer;
+        if (consumer != null) consumer.wakeup();
         if (thread != null) thread.join(10_000);
         if (deadLetterPublisher != null) deadLetterPublisher.close();
     }
 
     private void run() {
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(consumerConfig)) {
+            activeConsumer = consumer;
             consumer.subscribe(List.of(topic), new ConsumerRebalanceListener() {
                 @Override
                 public void onPartitionsRevoked(Collection<TopicPartition> partitions) {
@@ -129,7 +139,13 @@ public class ProductChangeEventConsumer {
                 }
             });
             while (running) {
-                ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
+                ConsumerRecords<String, String> records;
+                try {
+                    records = consumer.poll(Duration.ofMillis(500));
+                } catch (WakeupException wakeup) {
+                    if (!running) break;
+                    throw wakeup;
+                }
                 if (records.isEmpty()) continue;
                 try {
                     apply(records);

@@ -66,7 +66,9 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             for i = 2, #KEYS do
               redis.call('DECRBY', KEYS[i], ARGV[i])
               redis.call('INCRBY', 'atlas:adm:pend:' .. KEYS[i], ARGV[i])
-              redis.call('PEXPIRE', 'atlas:adm:pend:' .. KEYS[i], ARGV[1])
+              -- pending은 stock TTL창 안에서만 미예약 수량을 반영한다. decision TTL(10분)을 쓰면
+              -- 스톡 재시드(5초) 뒤에도 pending이 남아 다음 요청을 오거절한다.
+              redis.call('PEXPIRE', 'atlas:adm:pend:' .. KEYS[i], ARGV[#ARGV])
               redis.call('HSET', held, KEYS[i], ARGV[i])
             end
             redis.call('PEXPIRE', held, ARGV[1])
@@ -79,7 +81,8 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             local flat = redis.call('HGETALL', held)
             for i = 1, #flat, 2 do
               local pend = 'atlas:adm:pend:' .. flat[i]
-              if redis.call('DECRBY', pend, flat[i + 1]) < 0 then redis.call('SET', pend, '0') end
+              -- 0 이하가 되면 TTL 없는 0 키를 남기지 않고 삭제한다.
+              if redis.call('DECRBY', pend, flat[i + 1]) <= 0 then redis.call('DEL', pend) end
             end
             redis.call('DEL', held)
             redis.call('SET', KEYS[1], '3', 'PX', ARGV[1])
@@ -92,7 +95,8 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             for i = 1, #flat, 2 do
               if redis.call('EXISTS', flat[i]) == 1 then redis.call('INCRBY', flat[i], flat[i + 1]) end
               local pend = 'atlas:adm:pend:' .. flat[i]
-              if redis.call('DECRBY', pend, flat[i + 1]) < 0 then redis.call('SET', pend, '0') end
+              -- 0 이하가 되면 TTL 없는 0 키를 남기지 않고 삭제한다.
+              if redis.call('DECRBY', pend, flat[i + 1]) <= 0 then redis.call('DEL', pend) end
             end
             redis.call('DEL', held)
             redis.call('SET', KEYS[1], '2', 'PX', ARGV[1])
@@ -203,7 +207,8 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             rejected.increment();
             return false;
         } catch (RuntimeException exception) {
-            if (exception instanceof RedisException && isSentinel()) {
+            if (exception instanceof RedisException
+                    && (isSentinel() || !(exception instanceof RedisCommandTimeoutException))) {
                 resetConnection();
             }
             breakerOpen = true;
@@ -222,12 +227,12 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
         breakerOpenUntilNanos = 0;
     }
 
+    /** 실패한 연결을 버린다. standalone은 새 연결을, Sentinel은 새 primary를 찾는다. */
     private boolean isSentinel() {
         return redisUri != null && redisUri.getSentinelMasterId() != null;
     }
 
-    /** Sentinel 전환 뒤 닫힌 연결을 버린다. 다음 half-open 시도가 새 primary를 찾는다. */
-    private void resetConnection() {
+    private synchronized void resetConnection() {
         synchronized (this) {
             StatefulRedisConnection<String, String> current = connection;
             connection = null;
@@ -258,7 +263,8 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             commands().eval(script, ScriptOutputType.INTEGER, new String[] {"atlas:adm:decision:" + admissionKey},
                     Long.toString(decisionTtlMillis));
         } catch (RuntimeException exception) {
-            if (exception instanceof RedisException && isSentinel()) {
+            if (exception instanceof RedisException
+                    && (isSentinel() || !(exception instanceof RedisCommandTimeoutException))) {
                 resetConnection();
             }
             breakerOpen = true;
@@ -276,6 +282,7 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             keys.add(key);
             args.add(Integer.toString(claim.quantity()));
         });
+        args.add(Long.toString(stockTtlMillis));
         RedisCommands<String, String> commands = commands();
         Long result = commands.eval(ADMIT_SCRIPT, ScriptOutputType.INTEGER,
                 keys.toArray(String[]::new), args.toArray(String[]::new));

@@ -210,6 +210,20 @@ public class EventDeadLetterOperatorService {
     private record ReplayTarget(DlqRecord record, String originalTopic, String replayId) {
     }
 
+    static Properties replayProducerConfig(String bootstrapServers) {
+        Properties config = new Properties();
+        config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        config.put(ProducerConfig.ACKS_CONFIG, "all");
+        config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        config.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
+        config.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, SEND_TIMEOUT.toMillis());
+        config.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, SEND_TIMEOUT.toMillis() / 2);
+        config.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, SEND_TIMEOUT.toMillis());
+        return config;
+    }
+
     /** 운영자 호출 한 번 동안만 Kafka 소비자·생산자를 만든다. 소비 offset은 커밋하지 않는다. */
     private static final class KafkaDlqStore extends DlqStore {
         private final String bootstrapServers;
@@ -265,13 +279,7 @@ public class EventDeadLetterOperatorService {
         }
 
         private Properties producerConfig() {
-            Properties config = new Properties();
-            config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-            config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-            config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-            config.put(ProducerConfig.ACKS_CONFIG, "all");
-            config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
-            return config;
+            return replayProducerConfig(bootstrapServers);
         }
 
         private static DlqRecord toDlqRecord(ConsumerRecord<String, String> record) {

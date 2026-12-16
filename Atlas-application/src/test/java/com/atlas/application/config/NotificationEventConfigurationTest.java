@@ -8,10 +8,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import com.atlas.application.exception.EventInFlightException;
+import com.atlas.application.service.NotificationEventConsumer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.Test;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.kafka.listener.ConsumerAwareRecordRecoverer;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.util.backoff.BackOff;
@@ -53,6 +58,30 @@ class NotificationEventConfigurationTest {
         assertThat(execution.nextBackOff()).isEqualTo(1_000L);
         assertThat(execution.nextBackOff()).isEqualTo(2_000L);
         assertThat(execution.nextBackOff()).isEqualTo(BackOffExecution.STOP);
+    }
+
+    @Test
+    void auditListenerHasItsOwnConcurrency() throws NoSuchMethodException {
+        KafkaListener listener = NotificationEventConsumer.class
+                .getMethod("onAudit", ConsumerRecord.class, Acknowledgment.class)
+                .getAnnotation(KafkaListener.class);
+        assertThat(listener.concurrency()).isEqualTo("${atlas.notification.consumer.audit-concurrency:1}");
+    }
+
+    @Test
+    void notificationDlqPreservesPartitionAndOperatorHeaders() {
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("atlas.notification.events", 4, 19L, "acct", "{}");
+        IllegalArgumentException failure = new IllegalArgumentException("bad payload");
+
+        assertThat(NotificationEventConfiguration.deadLetterDestination(record, failure))
+                .isEqualTo(new TopicPartition("atlas.notification.events.dlq", 4));
+        var headers = NotificationEventConfiguration.dlqHeaders(record, failure);
+        assertThat(new String(headers.lastHeader("dlq-original-topic").value(), StandardCharsets.UTF_8))
+                .isEqualTo("atlas.notification.events");
+        assertThat(new String(headers.lastHeader("dlq-original-partition").value(), StandardCharsets.UTF_8))
+                .isEqualTo("4");
+        assertThat(new String(headers.lastHeader("dlq-original-offset").value(), StandardCharsets.UTF_8))
+                .isEqualTo("19");
     }
 
     @Test

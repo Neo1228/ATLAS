@@ -22,13 +22,22 @@ final class EventDeadLetterPublisher implements AutoCloseable {
     private final KafkaProducer<String, String> producer;
 
     EventDeadLetterPublisher(String bootstrapServers) {
+        this.producer = new KafkaProducer<>(producerConfig(bootstrapServers));
+    }
+
+    static Properties producerConfig(String bootstrapServers) {
         Properties config = new Properties();
         config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
         config.put(ProducerConfig.ACKS_CONFIG, "all");
         config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
-        this.producer = new KafkaProducer<>(config);
+        config.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "lz4");
+        // 호출자는 5초만 기다린다. producer 기본 120초 재시도가 남아 중복 DLQ와 스레드 점유를 만들지 않게 맞춘다.
+        config.put(ProducerConfig.DELIVERY_TIMEOUT_MS_CONFIG, 5_000);
+        config.put(ProducerConfig.REQUEST_TIMEOUT_MS_CONFIG, 2_500);
+        config.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, 5_000);
+        return config;
     }
 
     void publish(String deadLetterTopic, ConsumerRecord<String, String> original, RuntimeException failure) {
