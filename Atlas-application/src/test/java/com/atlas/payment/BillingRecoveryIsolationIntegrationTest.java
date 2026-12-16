@@ -140,6 +140,10 @@ class BillingRecoveryIsolationIntegrationTest extends BillingRecoveryFixtures {
             try (var timeline = new BillingRecoveryTimeline(pool(), meters, reader, due,
                     audit.seen(), audit.ordinals(), recoveryPool, billingPool)) {
                 try {
+                    if (clockBefore > 10_000) {
+                        audit.invalid().add("clock-bound-before");
+                        throw new IllegalStateException("DB/JVM clock bound exceeds 10ms before scheduling");
+                    }
                     armLookups(timeline, approvals, condition.endsWith("1") ? Duration.ofSeconds(3) : Duration.ZERO);
                     assertThat(databaseNow(reader)).isBefore(start);
                     assertThat(Instant.now()).isBefore(start);
@@ -176,7 +180,7 @@ class BillingRecoveryIsolationIntegrationTest extends BillingRecoveryFixtures {
 
     private void warmUp(UUID plan) {
         Approval warm = parked();
-        expire(warm, Instant.now().minusSeconds(1));
+        stageExpired(warm, Instant.now().minusSeconds(1));
         recoveryWorker.poll();
         assertThat(jobStatus(warm.attempt())).isEqualTo("COMPLETED");
         assertThat(inventory.find(warm.seller(), warm.sku()).available()).isOne();

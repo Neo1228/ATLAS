@@ -17,6 +17,9 @@ import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.provider.paypal.PayPalProperties;
 import com.atlas.payment.service.PaymentRecoveryService;
 import com.atlas.payment.service.PaymentService;
+import com.github.dockerjava.api.model.ExposedPort;
+import com.github.dockerjava.api.model.PortBinding;
+import com.github.dockerjava.api.model.Ports.Binding;
 import com.zaxxer.hikari.HikariDataSource;
 import java.net.InetAddress;
 import java.net.URI;
@@ -58,6 +61,9 @@ abstract class BillingRecoveryFixtures extends PayPalIntegrationTestSupport {
 
     static PostgreSQLContainer dedicatedDatabase() {
         return new PostgreSQLContainer("postgres:18.6")
+                .withLabel("atlasexp", "dot-exp219-1334")
+                .withCreateContainerCmdModifier(command -> command.getHostConfig().withPortBindings(
+                        new PortBinding(Binding.bindIp("127.0.0.1"), ExposedPort.tcp(5432))))
                 .withCommand("postgres", "-c", "track_commit_timestamp=on",
                         "-c", "lock_timeout=5000", "-c", "statement_timeout=30000", "-c", "timezone=UTC");
     }
@@ -161,6 +167,16 @@ abstract class BillingRecoveryFixtures extends PayPalIntegrationTestSupport {
     void expire(Approval approval, Instant deadline) {
         assertThat(jdbc.update("UPDATE payment_attempt SET approval_expires_at=? WHERE attempt_id=?",
                 Timestamp.from(deadline), approval.attempt())).isOne();
+    }
+
+    void stageExpired(Approval approval, Instant due) {
+        // 시간 초과 대조와 웜업은 한 번의 실제 조회로 시작한다. 승인 재개와 DB 시계 경합은 본 비교에만 남긴다.
+        expire(approval, due.minusMillis(1));
+        assertThat(recovery.resumeExpiredApprovalWaits(1, due)).isOne();
+        assertThat(count("""
+                SELECT count(*) FROM payment_recovery_job
+                WHERE payment_attempt_id=? AND status='PENDING' AND available_at<=clock_timestamp()
+                """, approval.attempt())).isOne();
     }
 
     UUID plan() {

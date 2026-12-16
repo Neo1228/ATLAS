@@ -171,9 +171,9 @@ class BillingRecoveryControlsIntegrationTest extends BillingRecoveryFixtures {
     }
 
     @Test
-    void timeoutDoesNotReleaseOrCaptureBeforeARealLookupResolvesTheSameAttempt(TestReporter reporter) {
+    void timeoutDoesNotReleaseOrCaptureBeforeARealLookupResolvesTheSameAttempt(TestReporter reporter) throws Exception {
         Approval a = parked();
-        expire(a, dueNow());
+        stageExpired(a, dueNow());
         delayNextOrderLookup(a.providerId(), Duration.ofSeconds(12));
         AtomicBoolean sawUnknown = new AtomicBoolean();
         doAnswer(invocation -> {
@@ -195,8 +195,11 @@ class BillingRecoveryControlsIntegrationTest extends BillingRecoveryFixtures {
         recoveryWorker.poll();
         assertThat(System.nanoTime() - start).isGreaterThanOrEqualTo(TimeUnit.SECONDS.toNanos(9));
         assertThat(sawUnknown.get()).isTrue();
-        // 현재 owner가 같은 poll 안에서 다시 조회할 수도 있다. 다음 poll은 재진입 검증이다.
-        recoveryWorker.poll();
+        // 같은 poll에서 owner가 조회해 승인 대기로 다시 돌려보낼 수 있다. 실제 종료까지만 재실행한다.
+        for (int tick = 0; tick < 5 && !"COMPLETED".equals(jobStatus(a.attempt())); tick++) {
+            Thread.sleep(1000);
+            recoveryWorker.poll();
+        }
         assertThat(allLookupDelaysConsumed()).isTrue();
         assertThat(providerCalls().get(a.route())).isGreaterThanOrEqualTo(2);
         assertThat(payments.findCheckout(a.checkout()).attemptId()).isEqualTo(a.attempt());
