@@ -24,6 +24,11 @@ from observe import Observer, RECONCILE, read_metrics, read_pooler
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+
+# 셸과 Python 하네스가 같은 ATLAS_LOCAL 기본값과 override를 사용한다.
+sys.path.insert(0, str(HERE.parent / "lib"))
+from atlas_local import path as local_path
+
 BASE = "5d9d63ac27686c341274003c651ff2b2214ff9a0"
 NODES = ("old1", "old2", "next")
 MAXIMA = {"primary": 10, "reservation-status": 5, "catalog-query": 5}
@@ -47,7 +52,6 @@ max_client_conn = 64
 max_db_connections = 24
 default_pool_size = 24
 max_prepared_statements = 200
-pidfile = /tmp/atlas-pb.pid
 """
 EFFECTIVE = """ALTER ROLE atlas IN DATABASE atlas SET statement_timeout='30s';
 ALTER ROLE atlas IN DATABASE atlas SET lock_timeout='5s';
@@ -479,6 +483,23 @@ class Stack:
         self.dc("down", "--volumes", timeout=180)
 
 
+def artifact_paths(out, local_root=None, home=None):
+    """외부 링크나 기존 실행 결과를 덮어쓰지 않고, 실행별 전용 폴더만 선택한다."""
+    local = Path(local_root if local_root is not None else local_path())
+    allowed_home = Path(home).resolve() if home is not None else Path.home().resolve()
+    require(local.is_absolute() and local.resolve() == local and allowed_home in local.parents,
+            "ATLAS_LOCAL must be a canonical path inside home for Colima bind mounts")
+    require(not local.exists() or local.is_dir(), "ATLAS_LOCAL must be a directory")
+    output = Path(out).absolute()
+    scratch = local / "tmp" / "issue-1336"
+    require(output.parent == local / "out" / "issue-1336"
+            and re.fullmatch(r"[A-Za-z0-9_-]+", output.name)
+            and output.resolve() == output and not output.exists(),
+            "fresh local output directory required")
+    require(scratch.resolve() == scratch, "scratch cannot be symlinked")
+    return output, scratch
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True, choices=[BASE])
@@ -491,16 +512,12 @@ def main():
     args = parser.parse_args()
     args.topologies = args.topologies.split(",")
     require(sorted(args.topologies) == ["pooled", "same", "split"], "all three arms are required")
-    args.out = args.out.resolve()
-    require(args.out.parent == ROOT / ".local/out/issue-1336" and re.fullmatch(r"[A-Za-z0-9_-]+", args.out.name),
-            "fresh local output directory required")
+    args.out, scratch = artifact_paths(args.out)
     require(not cmd("git", "status", "--porcelain"), "commit all inputs first")
     sha = cmd("git", "rev-parse", "HEAD")
     cmd("git", "merge-base", "--is-ancestor", args.base, sha)
     lease = Lease()
     args.out.mkdir(parents=True)
-    scratch = ROOT / ".local/tmp"
-    require(scratch.resolve() == scratch, "scratch cannot be symlinked")
     scratch.mkdir(parents=True, exist_ok=True)
     runs = schedule(args.topologies, args.pairs)
     write(args.out / "manifest.json", {"base": args.base, "candidate": sha, "runs": runs, "tag": lease.tag,

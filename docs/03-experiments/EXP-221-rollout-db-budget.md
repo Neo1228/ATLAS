@@ -126,13 +126,16 @@ A/B에는 동일한 프로브를 적용한다. 표본 누락, 노드 시계 차�
 
 잠금 소유 상태에서 guard 종료 0을 확인한 뒤 진행한다. 통합 테스트와 부하 실험은 이번에 실행하지 않았다.
 
+`ATLAS_LOCAL`은 공용 산출물 규칙을 따른다. Colima의 마운트 범위인 홈 안에서 절대 경로를 쓰고 기존 실행 폴더나 심볼릭 링크는 거부한다.
+
 ```sh
 ./gradlew :Atlas-application:test --tests '*PoolBudgetTopologyTest' --tests '*PoolBudgetTopologyIntegrationTest'
 ./gradlew :Atlas-catalog:test --tests '*ProductSearchReadPoolConfigurationTest'
 python3 -B load-tests/pool-budget/judge_test.py
 export ATLAS_MEASURE_LOCK="$(git rev-parse --path-format=absolute --git-common-dir)/../.omp/scripts/measure-lock.sh"
 test -x "$ATLAS_MEASURE_LOCK" || exit 1
-export OUT="$PWD/.local/out/issue-1336/$(date -u +%Y%m%dT%H%M%SZ)"
+source load-tests/lib/atlas-local.sh
+export OUT="$ATLAS_LOCAL/out/issue-1336/$(date -u +%Y%m%dT%H%M%SZ)"
 env -u DOCKER_HOST DOCKER_CONTEXT=colima bash load-tests/pool-budget/run.sh \
   --base 5d9d63ac27686c341274003c651ff2b2214ff9a0 \
   --topologies same,split,pooled --seed 1336 --rate 40 --seconds 180 --pairs 3 --out "$OUT"

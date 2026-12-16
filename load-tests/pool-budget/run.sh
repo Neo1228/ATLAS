@@ -3,6 +3,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
+source load-tests/lib/atlas-local.sh
 : "${ATLAS_MEASURE_LOCK:?Set an absolute path to the measurement lock with guard support}"
 [[ "$ATLAS_MEASURE_LOCK" == /* && -x "$ATLAS_MEASURE_LOCK" ]] || exit 2
 for tool in git java docker tar python3; do command -v "$tool" >/dev/null; done
