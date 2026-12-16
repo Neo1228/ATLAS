@@ -122,6 +122,7 @@ load-tests/evidence/render-panel.sh atlas-drain1337-p5a 1 "$FROM" "$TO" "$DRAIN_
 - L 기준선: 전체 SHA 명시, 운영 소스 하위 파일 및 빌드 대조, 예약 A에 자식 계측만 복사
 - 기준선 사전 검사: 기존 SHA의 변경 파일 39개 확인, 기존 경로 패턴 검출 0개, 잘못된 기준선은 Docker 호출 전 종료 코드 2
 - 현재 기준선 사전 검사: 운영 소스 및 빌드 일치 확인 후 별도 호스트 잠금 필수
+- 시험 DB 범위: 주 DB의 `classpath:db/migration`만 적용, 별도 정산 projection과 해당 Flyway 실행 0건
 - 실측 구분: 기존 P5a PNG는 `371755c408e3e3e5775bfa247c7ecba1279c4bbb`의 기록, 현재 기준선의 성능 증거 제외
 
 ## 재현 명령
