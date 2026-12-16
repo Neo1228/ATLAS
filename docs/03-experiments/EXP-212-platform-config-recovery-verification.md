@@ -64,3 +64,17 @@ docker run --rm --entrypoint promtool -v "$PWD/observability:/etc/prometheus:ro"
 - 부하·장애 주입 재측정이 아니라 설정·복구 계약 테스트다.
 - 실제 Docker stop 중 in-flight 손실 0과 Redis 장애 복구 시간 분포는 별도 운영/부하 실측 대상이다.
 - PgBouncer exporter는 삭제하지 않고 base scrape config에서 제외했다. pooler overlay를 운영할 때 별도 exporter·scrape 설정이 필요하다.
+
+### Compose 메일 환경 변수 경계 검증
+
+이전 YAML 단위 테스트는 환경 변수를 Spring에 직접 주입해 Compose가 컨테이너 환경을 전달하는지 검증하지 못했다.
+
+```sh
+docker compose --profile observability config --format json | jq -r '.services.application.environment | [.ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL,.ATLAS_ACCOUNT_MAIL_FROM] | @tsv'
+# default: http://127.0.0.1:18080  no-reply@localhost
+# 공개 URL만: http://127.0.0.1:19090  no-reply@localhost
+# 전용 override: https://mail.example.test  no-reply@example.test
+# 빈 문자열 + 공개 URL: http://127.0.0.1:19090  no-reply@localhost
+```
+
+`ConfigEnvVarReachabilityTest.composeApplicationForwardsAccountMailOverridesWithNonblankFallback`이 Compose environment 전달과 fallback 문법을 고정한다.

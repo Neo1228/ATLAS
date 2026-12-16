@@ -193,6 +193,19 @@ class ConfigEnvVarReachabilityTest {
     }
 
     @Test
+    void composeApplicationForwardsAccountMailOverridesWithNonblankFallback() throws IOException {
+        List<String> block = composeService(repoRoot(), "application");
+
+        assertThat(block)
+                .as("전용 메일 URL override와 public URL fallback이 컨테이너에 전달돼야 한다")
+                .anyMatch(line -> line.matches("^ {6}ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL: "
+                        + "\\$\\{ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL:-\\$\\{ATLAS_PUBLIC_BASE_URL:-http://127\\.0\\.0\\.1:18080}}.*$"));
+        assertThat(block)
+                .as("빈 발신 주소도 기본값으로 fallback돼야 한다")
+                .anyMatch(line -> line.matches("^ {6}ATLAS_ACCOUNT_MAIL_FROM: \\$\\{ATLAS_ACCOUNT_MAIL_FROM:-no-reply@localhost}.*$"));
+    }
+
+    @Test
     void composeApplicationEnvironmentReachesConfiguration() throws IOException {
         Path root = repoRoot();
         Set<String> keys = codeKeys(root);
