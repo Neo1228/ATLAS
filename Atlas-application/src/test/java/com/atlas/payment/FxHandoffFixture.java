@@ -36,6 +36,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -84,9 +85,15 @@ final class FxHandoffFixture implements AutoCloseable {
     private volatile Reply reply = Reply.DOWN;
     private volatile String scenario = "boot";
     private final Node[] nodes = new Node[2];
+    private final boolean scrapeMetrics;
     JdbcTemplate admin;
 
     FxHandoffFixture() throws IOException {
+        this(false);
+    }
+
+    FxHandoffFixture(boolean scrapeMetrics) throws IOException {
+        this.scrapeMetrics = scrapeMetrics;
         String tag = System.getenv("FX_LOCK_TAG");
         assertThat(tag).as("전용 측정 잠금").matches("issue-1344[a-zA-Z0-9-]*");
         assertThat(Files.readString(Path.of("/tmp/atlas-measure.lockdir/owner")).strip()).isEqualTo(tag);
@@ -234,6 +241,10 @@ final class FxHandoffFixture implements AutoCloseable {
         props.put("server.port", 0);
         props.put("management.server.address", "127.0.0.1");
         props.put("management.server.port", 0);
+        if (scrapeMetrics) {
+            props.put("management.endpoints.web.exposure.include", "health,prometheus");
+            props.put("management.prometheus.metrics.export.enabled", true);
+        }
         props.put("logging.level.root", "WARN");
         node.context = new SpringApplicationBuilder(AtlasApplication.class).web(WebApplicationType.SERVLET)
                 .registerShutdownHook(false)
@@ -258,6 +269,18 @@ final class FxHandoffFixture implements AutoCloseable {
 
     Node node(int id) {
         return nodes[id - 1];
+    }
+
+    void exposeScrapeTargets() throws IOException {
+        assertThat(scrapeMetrics).isTrue();
+        var targets = new ArrayList<Map<String, Object>>();
+        for (Node node : nodes) {
+            Integer port = node.context.getEnvironment().getProperty("local.management.port", Integer.class);
+            assertThat(port).isPositive();
+            targets.add(Map.of("targets", List.of("127.0.0.1:" + port),
+                    "labels", Map.of("node", "node-" + node.id)));
+        }
+        create("prometheus-targets.json", JSON.writeValueAsString(targets));
     }
 
     void stop(int id) {
