@@ -10,7 +10,7 @@ ATLAS의 외부 서비스와 분리 JVM, 내부 프로세스 사이 통신을 �
 | HTTP edge cache (nginx) | origin connect 2초, read/write 15초, upstream keepalive, cache bypass header | `nginx -t` | 실트래픽 timeout 분포 |
 | PayPal OAuth/REST | HTTPS와 host 검증, connect 2초/read 10초, `PayPal-Request-Id`, bulkhead, 3xx 실패 | PayPal 테스트 | 업스트림 `Retry-After` 해석 |
 | PayPal webhook | 헤더 shape, HTTPS PayPal host, 15분 시간창, 1MiB 본문검증, DLQ header와 partition 통일 | `PayPalWebhookControllerTest`, `NotificationEventConfigurationTest` | 서명 replay 캐시, cert 체인 로컬 검증 |
-| 내부 location HTTP | idempotency key, connect/read timeout, bulkhead, circuit 옵션, token 정규화 path, Tomcat h2c와 JDK client HTTP/2 협상 | `StockAdmissionGateTest`, `InternalApiTokenPathBypassTest`, `InventoryLocationHttp2Test`, `RemoteLocationClientTest` | callback 전송 직전 DNS 재검증과 IP pinning, gRPC trigger 측정 |
+| 내부 location HTTP | idempotency key, connect/read timeout, bulkhead, circuit 옵션, token 정규화 path, Tomcat h2c와 JDK client HTTP/2 협상, h2c POST 2MiB 버퍼와 stream 실행 40, 공유 request factory | `StockAdmissionGateTest`, `InternalApiTokenPathBypassTest`, `InventoryLocationHttp2Test`, `RemoteLocationClientTest` | callback 전송 직전 DNS 재검증과 IP pinning, gRPC trigger 측정 |
 | LLM HTTP | connect/read timeout, failover 금지 규칙, circuit 동시성 보호 | `Atlas-ai` 컴파일·checkstyle | 업스트림 `Retry-After` |
 | Kafka event protocol | acks=all, idempotence, `lz4`, linger/timeout, `max.poll.interval.ms`, DLQ 원본 partition, `dlq-original-*`, 14일 retention | `KafkaProducerConfigurationTest`, `NotificationEventConfigurationTest`, `SettlementEntryEventConsumerTest` | DLQ operator cursor 페이지, HA init 전체 topic |
 | Redis RESP | command/connect timeout, TTL·삭제, version NX, bad payload 격리, 실패 연결 폐기 | Redis 4종 테스트 | Redis Cluster hash tag |
@@ -25,6 +25,9 @@ ATLAS의 외부 서비스와 분리 JVM, 내부 프로세스 사이 통신을 �
 - 내부 location 예약 1건: JSON 요청 본문 141B, 응답 본문 465B, 요청 전체 545B(헤더 포함)
 - 제안 proto3 필드 계산: 요청 47~87B, 응답 220~300B
 - `HttpLocationClient` JFR 스택 비중: 5.2~5.9%
+- Tomcat h2c 첫 POST 6KB: 수정 전 413, maxSavePostSize 2MiB 수정 후 200
+- Tomcat HTTP/2 stream 실행 한도: 기본 20, thread 40에 맞춰 40
+- endpoint 20개 JDK client thread: 70 → 4
 - 300/s p95 차이: 2.62ms, host load 변동과 겹침
 - 503 전부 load shedding
 

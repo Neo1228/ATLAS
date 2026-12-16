@@ -88,19 +88,6 @@ abstract class InventoryLocationTokenPathBypassTest {
         assertThat(response.statusCode()).as(path).isGreaterThanOrEqualTo(400);
     }
 
-    @Test
-    void http2CleartextIsNegotiatedWhenEnabled() throws Exception {
-        HttpClient http2 = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).build();
-        HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://127.0.0.1:" + port + contextPath() + "/internal/v1/probe"))
-                .header("X-Atlas-Service-Token", TOKEN)
-                .GET()
-                .build();
-        HttpResponse<String> response = http2.send(request, HttpResponse.BodyHandlers.ofString());
-        assertThat(response.version()).isEqualTo(HttpClient.Version.HTTP_2);
-        assertThat(response.body()).isEqualTo(REACHED);
-    }
-
     private HttpResponse<String> send(String path, String token) throws Exception {
         // URI.create 는 이미 인코딩된 문자열을 다시 인코딩하지 않는다.
         HttpRequest.Builder request = HttpRequest.newBuilder(
@@ -113,7 +100,7 @@ abstract class InventoryLocationTokenPathBypassTest {
 
     @SpringBootTest(classes = ProbeApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
     @TestPropertySource(properties = {
-            "inventory.service-token=" + TOKEN, "server.http2.enabled=true"
+            "inventory.service-token=" + TOKEN
     })
     static class RootContextPathTest extends InventoryLocationTokenPathBypassTest {
         @Override
@@ -125,7 +112,6 @@ abstract class InventoryLocationTokenPathBypassTest {
     @SpringBootTest(classes = ProbeApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
     @TestPropertySource(properties = {
             "inventory.service-token=" + TOKEN,
-            "server.http2.enabled=true",
             "server.servlet.context-path=/atlas"
     })
     static class NonRootContextPathTest extends InventoryLocationTokenPathBypassTest {

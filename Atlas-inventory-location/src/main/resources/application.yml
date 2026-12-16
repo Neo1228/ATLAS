@@ -27,6 +27,10 @@ inventory:
   service-token: ${INVENTORY_LOCATION_SERVICE_TOKEN:}
   fulfillment-location-id: ${FULFILLMENT_LOCATION_ID:00000000-0000-0000-0000-000000000001}
   reservation-ttl: PT2M
+  # h2c 업그레이드 첫 POST 본문 버퍼 상한. Tomcat 기본 4KiB는 다품목 예약에서 413이 된다.
+  http2:
+    max-save-post-size: ${INVENTORY_LOCATION_HTTP2_MAX_SAVE_POST_SIZE:2097152}
+    max-concurrent-stream-execution: ${INVENTORY_LOCATION_HTTP2_MAX_CONCURRENT_STREAM_EXECUTION:${INVENTORY_LOCATION_TOMCAT_MAX_THREADS:40}}
   expiry:
     batch-size: 100
     poll-interval: PT1S

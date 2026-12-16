@@ -44,6 +44,7 @@ public class RemoteLocationClient implements LocationClient {
     private final Duration connectTimeout;
     private final Duration readTimeout;
     private final String httpClient;
+    private final ClientHttpRequestFactory requestFactory;
     private final CellGuard cellGuard;
 
     public RemoteLocationClient(RestClient.Builder builder,
@@ -69,6 +70,7 @@ public class RemoteLocationClient implements LocationClient {
         if (!this.httpClient.equals("simple") && !this.httpClient.equals("jdk")) {
             throw new IllegalArgumentException("Inventory location HTTP client must be simple or jdk");
         }
+        this.requestFactory = requestFactory(this.httpClient, connectTimeout, readTimeout);
         if (serviceToken == null || serviceToken.length() < 32) {
             throw new IllegalStateException("Inventory service token must contain at least 32 characters");
         }
@@ -237,11 +239,16 @@ public class RemoteLocationClient implements LocationClient {
                     "LOCATION_ENDPOINT_MISSING", "No inventory service endpoint is configured for the location");
         }
         return clients.computeIfAbsent(fulfillmentLocationId, ignored -> builder.clone()
-                .baseUrl(endpoint.toString()).requestFactory(requestFactory())
+                .baseUrl(endpoint.toString()).requestFactory(requestFactory)
                 .defaultHeader("X-Atlas-Service-Token", serviceToken).build());
     }
 
-    private ClientHttpRequestFactory requestFactory() {
+    /**
+     * location endpoint가 늘어도 selector와 connection pool을 endpoint마다 새로 만들지 않도록 factory를 공유한다.
+     * HTTP/2 연결은 HttpClient 내부에서 origin별로 유지하고, 같은 endpoint 동시 호출은 stream으로 다중화된다.
+     */
+    private static ClientHttpRequestFactory requestFactory(String httpClient, Duration connectTimeout,
+            Duration readTimeout) {
         if (httpClient.equals("jdk")) {
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(connectTimeout)
