@@ -2117,28 +2117,45 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 - provider call latency는 DB hold time에서 제외
 - saga 단계는 로컬 transaction, provider call, 보상, 복구 worker를 모두 기록
 
-## 광고 클릭 하나에 여러 결제가 연결될 때 (#1338)
+## 다주문 광고 전환 귀속과 복구 (#1338)
 
 **실행하지 않음**. [EXP-223](03-experiments/EXP-223-ad-multi-order-attribution.md)은 재현 절차이며 배포 승인이나 성능 증거가 아니다. [계획](plans/issue-1338-ad-multi-order-attribution.md)의 주문 단위 정책, 결제 시각 안정성, 비용을 확인하기 전에는 후보를 켜지 않는다.
 
 | `ATLAS_AD_ATTRIBUTION_MODE` | 신규 명시 전환 | 자동 대조와 보정 |
 |---|---|---|
-| `legacy`(기본) | 지정 주문의 일치 항목, 요청 시각 기준 | 기존 다주문 합산 위험과 과거 무항목 복원 동작을 유지한다. 안전한 복구용 쓰기 모드가 아니다. |
-| `single-order` | 예약 잠금 뒤 고른 한 주문과 다르면 409 `AD_CONFLICT` | 같은 선택기로 주문 한 건의 적격 항목만 기록한다. 미일치 후보는 창 만료 뒤 잠금 안에서 다시 확인한 다음 닫는다. 출처·배분이 불명확한 보정은 보류한다. |
-| `pause` | 검증 가능한 기존 재전송은 200, 새 전환은 503 `AD_ATTRIBUTION_PAUSED`와 `Retry-After` | 새 전환과 후보 마감만 멈춘다. 과금·클릭·고객 환불은 멈추지 않는다. 기존 전환 보정의 출처 검사와 별도 일별 스냅숏 작업은 계속된다. |
+| `legacy`(기본) | 요청 시각 기준, 지정 주문의 일치 항목 | 기존 다주문 합산과 과거 무항목 전환 복원 유지 |
+| `single-order` | 공통 선택 결과와 다른 요청 주문은 409 `AD_CONFLICT` | 한 주문의 적격 항목만 기록, 창 만료 뒤 잠금 안에서 종료 재검사, 출처·배분 불일치 보정 보류 |
+| `pause` | 기존 재전송 200, 새 전환 503 `AD_ATTRIBUTION_PAUSED`와 `Retry-After` | 새 귀속, 후보 종료 중지, 기존 보정 대조, 일별 스냅숏 스케줄 유지 |
+
+`legacy`에는 다주문 합산 문제가 남아 있어 안전한 복구용 쓰기 모드가 아니다. `pause`에서도 과금, 클릭, 고객 환불은 계속된다.
 
 설정은 시작할 때 읽고 다른 값은 거부한다. 직접 실행은 환경 변수를 내보내고 Compose는 `--env-file` 또는 셸 변수로 전달한다. 요청 시각과 결제 기준 시각은 각각 마지막 유효 클릭부터 귀속 창 끝까지 양끝을 포함해야 한다. 후보는 결정 시각 이후의 결제를 제외하고 가장 이른 `PAID` 주문을 고른다. 동률이면 소문자 UUID 문자열 순이다. 명시 요청의 해시에는 요청 시각 또는 생략 표식을 쓰되 실적은 선택 주문의 UTC 날짜로 집계한다. 양쪽 토큰이 없는 과거 자료는 명시한 주문과 이전 요청 시각 기준만 허용한다.
 
-### 전환·중단·복구 순서
+### 전환, 중단, 복구 순서
 
-1. 명시 전환 유입과 자동 대조를 막고 진행 중인 트랜잭션을 비운다. 구버전은 `pause`를 모를 수 있으므로 환경 변수만으로 혼합 배포를 막을 수 없다. 미확정 실적을 마감하지 않으려면 별도 마감 작업도 정지한다.
-2. 전 노드를 `pause` 호환 버전으로 맞춘다. 별도 읽기 트랜잭션에서 `AdServingService.auditConversionAttribution()`을 호출해 원 전환별 분류 수를 확인한다. 전체 이력을 순회하므로 요청 경로·매 주기에서 실행하지 않는다. 신규 공개 감사 API는 없다.
-3. `MIXED`는 실제로 다른 주문에서 찾은 항목, `NO_SOURCE`는 소속 불명, `NO_ITEMS`는 항목 부재, `VALUE_MISMATCH`는 상품·내용·합계 불일치, `ALLOCATION_DRIFT`는 이전 출처별 차감과 현재 재구성의 불일치다. 원본·마감 재작성과 임의 재배분은 금지한다. `CONSISTENT`는 기존 행의 근거가 일치한다는 뜻이며 미처리 손실이 0이라는 뜻이 아니다.
-4. 정책 승인과 합성 검증 이후에만 전 노드를 같은 후보 모드로 맞추고 자동 대조·입력 유입을 복원한다. 503은 대기 힌트 후 같은 ID와 같은 요청으로 재전송한다. 충돌에는 새 ID를 자동 발급하지 않는다. 입찰당 한 전환과 한 과금, 항목 합계, 차감 출처, 후발 차이, 일별 마감값을 대조한 뒤 마감을 재개한다.
-5. 이상이 나오면 다시 유입과 작업자를 차단하고 `pause`로 돌아간다. 구버전 읽기를 복원해도 다주문 쓰기는 재개하지 않는다. 결제·환불 업무 자체를 되돌리지 않는다. `purchase_order.updated_at`이 결제 후 달라질 수 있는 사례는 불변 시각을 정하기 전까지 채택을 보류한다.
+1. 명시 전환 요청·자동 대조 차단, 진행 중인 트랜잭션 배출, 미확정 실적의 별도 마감 작업 정지
+2. 전체 노드의 `pause` 호환 버전 적용, 별도 읽기 트랜잭션에서 `AdServingService.auditConversionAttribution()`으로 분류 건수 확인
+3. 보류 행의 원본, 마감 재작성과 임의 재배분 금지, 정책 승인, 합성 검증 뒤 전체 노드의 후보 모드 통일 및 유입 재개
+4. 503은 대기 힌트 뒤 같은 ID, 본문으로 재전송, 409는 새 ID 자동 발급 금지. 입찰당 전환, 과금 1건과 항목 합계, 차감 출처, 후발 차이, 일별 마감값 대조 후 마감 재개
+5. 이상 발생 시 유입, 작업자 재차 차단 및 `pause` 복귀, 구버전 읽기 복원 시에도 다주문 쓰기 재개 금지, 실제 결제, 환불 유지
+
+`pause`를 지원하지 않는 구버전은 설정을 무시한다. 환경 변수만으로는 혼합 쓰기를 차단하지 못한다. 감사는 전체 이력을 순회하므로 요청 경로나 매 대조 주기에 붙이지 않는다. 신규 공개 감사 API는 없다.
+
+| 감사 분류 | 근거 |
+|---|---|
+| `MIXED` | 저장 주문 외 다른 주문에서 확인한 항목 |
+| `NO_SOURCE` | 주문 또는 항목 소속 불명 |
+| `NO_ITEMS` | 저장 항목 부재 |
+| `VALUE_MISMATCH` | 상품, 항목 내용, 합계 불일치 |
+| `ALLOCATION_DRIFT` | 기기록 출처별 차감과 현재 재구성 불일치 |
+| `CONSISTENT` | 기존 행의 근거 일치, 미처리 손실 0건 보장과 별개 |
+
+`purchase_order.updated_at`이 결제 뒤 달라진다면 불변 시각을 정하기 전까지 후보 채택을 보류한다.
 
 ### 광고 귀속 관측
 
-- `atlas.ad.attribution.decision{path,outcome}`: 경로는 `click`, `explicit`, `automatic`, `audit`이다. `accepted`는 커밋 뒤의 수락, `aborted`는 취소된 기록이다. `late`는 닫힌 예약으로 들어온 입력이다. 늦은 결제만 있고 새 입력이 없으면 이 계수에 나타나지 않는다.
-- `atlas.ad.attribution.lock{path,phase,outcome}`: `wait`는 예약 조회 왕복 포함, `held`는 획득 후 완료 콜백까지의 추정치다. 락 획득 실패는 대기만 기록한다. 한 자동 주기가 여러 잠금을 동시에 보유할 수 있다. 합계를 처리 시간으로 해석하지 않는다.
-- `mixed`, `no_items`, `no_source`, `value_mismatch`, `allocation_drift`, `overflow`, `drift`, `lock_failed`, `id_conflict`는 1건부터 검토한다(추정 경보 기준). 대조 반복 횟수와 고유 영향 건수는 다르다. 기존 `atlas.ad.event`와 `atlas.ad.conversion.value_micros`는 시도 지표다. 로그와 지표에 토큰·주문·구매자 원문을 추가하지 않는다.
+- `atlas.ad.attribution.decision{path,outcome}`: `click`, `explicit`, `automatic`, `audit` 경로의 `accepted`(커밋 수락), `aborted`(롤백), `late`(닫힌 예약에 도착한 입력) 등 판정 기록
+- `atlas.ad.attribution.lock{path,phase,outcome}`: `wait`는 예약 조회 왕복 포함, `held`는 획득 후 완료 콜백까지의 보유 추정치, 잠금 획득 실패는 대기만 기록
+- `mixed`, `no_items`, `no_source`, `value_mismatch`, `allocation_drift`, `overflow`, `drift`, `lock_failed`, `id_conflict`: 1건부터 검토(추정 경보 기준)
+
+늦은 결제만 있고 새 입력이 없으면 `late`에 잡히지 않는다. 대조 횟수와 고유 영향 건수는 다르며 자동 대조의 보유 시간 합계도 실제 경과 시간과 다르다. 기존 `atlas.ad.event`와 `atlas.ad.conversion.value_micros`는 시도 지표다. 로그와 지표에는 토큰, 주문, 구매자 원문을 넣지 않는다.

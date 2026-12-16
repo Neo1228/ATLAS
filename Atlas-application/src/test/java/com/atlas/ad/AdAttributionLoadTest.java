@@ -138,8 +138,8 @@ class AdAttributionLoadTest {
                 for (int slot = 0; slot < modes.length; slot++) {
                     String mode = modes[slot];
                     String label = pair + "," + (slot + 1) + "," + mode + ",";
-                    try (var db = SharedPostgresContainer.create().withDatabaseName("ad_exp223");
-                         var app = AdAttributionFixture.application(db, mode, QueryCounts.class)) {
+                    SharedPostgresContainer db = SharedPostgresContainer.create().withDatabaseName("ad_exp223");
+                    try (var app = AdAttributionFixture.application(db, mode, QueryCounts.class)) {
                         Trial trial = new Trial(app, report, label, mode, manifests);
                         for (int workers : List.of(1, 8)) {
                             try (var pool = Executors.newFixedThreadPool(workers)) {

@@ -467,6 +467,9 @@ public class AdServingServiceImpl implements AdServingService {
 
     private AdResponse.EventResult collectConversion(AdRequest.Event request, UUID bidId, Instant occurredAt,
             Instant receivedAt) {
+        if (request.orderId() == null || request.orderId().isBlank()) {
+            throw new AdException(AdException.Code.INVALID_REQUEST, "orderId is required for CONVERSION");
+        }
         UUID requestedOrder = parseUuid(request.orderId());
         AdResponse.EventResult duplicate = replayConversion(request, bidId, requestedOrder);
         if (duplicate != null) return duplicate;
@@ -503,8 +506,12 @@ public class AdServingServiceImpl implements AdServingService {
         ConversionAttribution selected;
         try {
             selected = selectAttribution(target, paid, single ? clickAt : null, end, decisionAt).orElse(null);
-        } catch (ArithmeticException | IllegalArgumentException invalid) {
-            attributionMetric("explicit", invalid instanceof ArithmeticException ? "overflow" : "drift", false);
+        } catch (ArithmeticException overflow) {
+            attributionMetric("explicit", "overflow", false);
+            throw new AdException(single ? AdException.Code.EVENT_CONFLICT : AdException.Code.INVALID_REQUEST,
+                    "Conversion value overflow");
+        } catch (IllegalArgumentException invalid) {
+            attributionMetric("explicit", "drift", false);
             throw new AdException(AdException.Code.EVENT_CONFLICT, "Invalid attribution value");
         }
         if (selected == null || !selected.orderId().equals(requestedOrder)) {
@@ -939,8 +946,9 @@ public class AdServingServiceImpl implements AdServingService {
                     adjusted += count == null ? 0 : count;
                 } catch (RuntimeException exception) {
                     adjustmentFailedCounter.increment();
-                    LOGGER.warn("Ad conversion adjustment failed bidId={} failureType={}",
-                            candidate.bidId(), exception.getClass().getSimpleName());
+                    LOGGER.warn("광고 전환 보정 실패 day={} failureType={}",
+                            LocalDate.ofInstant(candidate.convertedAt(), ZoneOffset.UTC),
+                            exception.getClass().getSimpleName());
                 }
             }
             if (candidates.size() < batchSize) break;
