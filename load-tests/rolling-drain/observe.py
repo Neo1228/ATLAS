@@ -58,7 +58,7 @@ def database(events):
 
     require(not rows(), "project exists")
     try:
-        compose("up", "--wait", "--wait-timeout", "90", "-d", "db")
+        compose("up", "--pull", "never", "--wait", "--wait-timeout", "90", "-d", "db")
         guard()
         matching = rows()
         require(len(matching) == 1 and matching[0].endswith(" " + tag), "owner label")

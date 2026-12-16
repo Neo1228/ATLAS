@@ -1,11 +1,11 @@
 # EXP-222 순차 재배포 중 결제 응답과 복구 작업의 인계
 
-- 상태: 시험 도구 구현, 오프라인 판정식 검증, 실제 교체 결과 미확정
+- 상태: ✓ 시험 도구 구현과 단위 검증, 결제 교체 시험과 부하 측정 외부 차단
 - 날짜: 2026-12-16
 - 관련: [#1337](https://github.com/Neo1228/ATLAS/issues/1337), [계획과 실패 경로](../plans/issue-1337-payment-drain-handoff.md), [운영 절차](../operations-guide.md#서버-교체-중-결제-인계), [트래픽 인벤토리](traffic-scenario-inventory.md)
 - 근거: FR-017, BR-017, INV-014, FR-037
 - 결정: [ADR-0038](../02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md), [ADR-0106](../02-decisions/adr/ADR-0106-payment-recovery-retry-budget-and-distributed-candidates.md)
-- 기준선: `5d9d63ac27686c341274003c651ff2b2214ff9a0`, JDK 25, PostgreSQL 18.6, seed 1337
+- 기준선: `5d9d63ac27686c341274003c651ff2b2214ff9a0`, JDK 25, PostgreSQL 18.6, 시험 데이터의 `seed=1337`
 
 ## 문제 정의
 
@@ -31,16 +31,18 @@
 ### P: 결제 경계
 
 - [부모 시험](../../Atlas-application/src/test/java/com/atlas/payment/PaymentDrainProcessIntegrationTest.java): 군별 셀마다 독립 DB, 구매자별 재고 1개와 정가 10,000원, 기존 결제·환율 대역 하나와 자식 JVM 2개
+- PostgreSQL: 실행 태그를 붙인 전용 컨테이너 1개, 마이그레이션을 적용한 템플릿에서 셀별 DB 복제
+- 소유권: 컨테이너 기동 전과 셀 실행 전마다 실제 guard 통과. 로컬에 있는 이미지 사용, 다른 실행의 공용 컨테이너 재사용 0건
 - [자식 프로세스](../../Atlas-application/src/test/java/com/atlas/payment/PaymentDrainNode.java): 실제 업무 경로와 별도 관리 포트, 제어용 표준 입출력, 공통 서명 키, 새 시험 세션
 - P0~P2: 승인 50ms, 2초, 12초 지연. 매입 80ms 지연 또는 효과 기록 후 응답 단절
   - 대역의 효과 확인 뒤 종료 신호 전송, 생존 서버의 기존 거래 조회
 - P3a: 구 서버의 같은 배치에서 두 번째 선점과 생존 서버의 선점 경합. 종료 이벤트로 장벽 해제, 실제 소유자 기록
 - P3b: 5초 장벽, 생존 서버의 첫 선점 보류, 두 번째 작업의 가용 시각·미점유 상태 확인, 변이와 건별 차단 대조. 운영 종료 시간 집계 제외
-- P4: 같은 DB 트랜잭션의 시각 기준 임대 만료 정각과 전후(±1µs), 토큰 변경 뒤 늦은 완료·재예약 거부
+- P4: 같은 DB 트랜잭션의 시각 기준 lease 만료 정각과 전후(±1µs), 토큰 변경 뒤 늦은 완료·재예약 거부
 - P5a·P5b: 매입 확정 후 주문 적용 직전 중단 또는 적용 후 롤백, 생존 서버의 단일 적용
 - P6: 두 서버의 승인 복귀 경합과 늦은 재전송. 승인 요청 수와 금전 효과의 별도 대조
 - P7a·P7b: 승인 마감 ±1µs와 정각, 미승인 해제와 늦은 승인 구분
-- P8a·P8b: 결과 기록 롤백, 임대 만료 1회와 누적 8회의 재시도와 운영 검토 구분
+- P8a·P8b: 결과 기록 롤백, lease 만료 1회와 누적 8회의 재시도와 운영 검토 구분
 - P9: 관리 경로 정상·업무 경로 실패 시 기존 서버 유지
 - HTTP 관찰: 입력 순번과 `X-Request-ID`, 라우팅 세대, 응답 본문 수신, 종료 코드·시간
 - 복구 관찰: 작업과 시도·임대 지문, DB 시각, 복구 상태, 외부 효과 수
@@ -55,7 +57,7 @@ P0~P2는 별도 주문을 더 만들지 않고 기존 거래의 읽기 경로를
 
 - [실행기](../../load-tests/rolling-drain/run.sh): 기준 SHA의 모듈·빌드 설정을 별도 디렉터리에 추출한 뒤 양 군에 같은 시험 진입점 적용. 운영 소스 차이 발견 시 중단
 - [관측](../../load-tests/rolling-drain/observe.py): 셀마다 새 프로젝트 이름과 소유 라벨, 임시 PostgreSQL, 임의 루프백 포트, 결제 공급자 비활성
-- [입력](../../load-tests/rolling-drain/traffic.js): 예열 30초 제외, 2세션/초 × 180초 = 360건, 8 VU 고정
+- [입력](../../load-tests/rolling-drain/traffic.js): 웜업 30초 제외, 2세션/초 × 180초 = 360건, 8 VU 고정
 - 데이터: 새 구매자별 1개, 본 측정 재고 1,000개. 3쌍(AB/BA/AB) 모두 **추정 입력**
 - VU 가정: 최대 4초를 기다리는 경우 `2 × 4 = 8`. L0의 실제 p95·p99와 drop 대조 전까지 용량 주장 보류
 - [라우팅](../../load-tests/rolling-drain/router.py): 장바구니 준비와 checkout 제출 후 같은 구매자의 RESERVED 조회. 기존 연결 후보와 새 연결 대상 절반씩 배정, 실제 재사용 여부 별도 기록
@@ -68,7 +70,11 @@ P0~P2는 별도 주문을 더 만들지 않고 기존 거래의 읽기 경로를
 
 ## 재현 명령
 
-메인 체크아웃의 공유 잠금 스크립트는 경로와 정리 방지 분기를 확인한 후에만 사용한다. 소유권 검사 때에는 정리 방지 변수를 제거한다. 다른 실험이 진행 중이거나 잠금 소유권 검사 또는 실행이 실패하면 측정을 중단한다. 외부 결제 자격 증명과 운영 DB 주입은 금지한다.
+메인 체크아웃의 공유 잠금 스크립트는 경로와 정리 방지 분기를 확인한 후에만 사용한다. 소유권 검사 때에는 정리 방지 변수를 제거한다.
+
+다른 실험이 진행 중이거나 소유권 검사가 실패하면 측정을 중단한다. 외부 결제 자격 증명과 운영 DB 주입은 금지한다.
+
+로컬 Colima에 `postgres:18.6` 이미지가 없으면 자동으로 가져오지 않고 중단한다.
 
 ```sh
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
@@ -88,7 +94,27 @@ python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-secon
 | 실행기 | `bash -n load-tests/rolling-drain/run.sh`, `shellcheck -x load-tests/rolling-drain/run.sh` | 각각 0. 최초 ShellCheck 1 이후 소유 태그 생성 실패 전파와 원문 비교 표기 수정 |
 | 부하 설정 | `K6_NO_USAGE_REPORT=true k6 inspect -e DRAIN_ROUTER=http://127.0.0.1:1 -e DRAIN_SECONDS=180 -e DRAIN_RATE=2 load-tests/rolling-drain/traffic.js` | 0, 2세션/초, 180초, 8 VU 확인. 최초 환경변수 미전달 시 107, 외부 호출 0건 |
 | 정적 구문 | Python AST, Ruby YAML 파서 | 각각 0. Compose 기동 결과와 별도 |
-| 실제 교체 | 전용 실행 슬롯 필요 | 미실행, 위 명령의 원자료 확보 전 효과 판단 보류 |
+| 빌드, 정적 검사, JUnit | 아래 JDK 25 명령 | 0, `fc4b302d` 기준 테스트 39건, 실패와 오류 및 skip 0건 |
+| 신규 중단 경계 | `PaymentDrainFenceTest` 2회 추가 실행 | 각각 0, 테스트 2건씩 통과. 총 3회 |
+| Compose 설정 | `docker compose --env-file /dev/null -p drain1337configonly -f load-tests/rolling-drain/compose.yaml config -q` | 0, 임시 시험 입력으로 설정 검사. 기동 0건 |
+| 실제 교체와 부하 | `.omp/scripts/measure-lock.sh guard` | 6, 다른 실행의 Testcontainers 1개. load1 10.64, 기동 0건 |
+
+```sh
+./gradlew --offline --no-daemon --max-workers=1 \
+  :Atlas-application:bootJar :Atlas-application:drainTestClasspath :Atlas-application:checkstyleTest \
+  :Atlas-application:test --tests '*PaymentDrainFenceTest' --tests '*PaymentRecoverySchedulerTest' \
+  --tests '*PlatformConfigurationTest' --tests '*SchedulingConfigurationTest' \
+  --tests '*PackageLayoutRulesTest' --tests '*ConfigEnvVarReachabilityTest' --tests '*PayPalDoubleContractTest'
+```
+
+- 환경: 로컬 Mac arm64, OpenJDK 25.0.5.1, Gradle 9.8.2, Colima Docker
+- 빌드 산출물: bootJar, 자식 진입점과 중첩 클래스 3개. 자식 classpath의 다른 시험 클래스 및 리소스 0개
+- 실행 로그: `.local/out/issue-1337/runtime/`의 명령, 종료 코드, JUnit XML
+- 외부 차단 해소: 다른 실행의 Testcontainers가 종료되고 같은 Docker 호스트에서 자체 태그의 guard가 0일 때 재실행
+- guard 6으로 미실행: 결제 통합과 정합성 대사
+  - 인프라 검증 제외: Compose 기동과 스모크, Flyway 적용, k6 실부하
+- 재실행 순서: 기존 결제 회귀 검증, P0와 P3b 1쌍, P 전체, L0와 L 전체
+- 운영 기본값 변경 조건: B1의 교체 후 추가 점유 재현과 실제 사전 중단 신호 경로 확인
 
 합성 자료의 판정 통과는 앱의 무중단 교체 증거가 아니다. 실제 결제사와 원격 재고, 운영 분산기의 제외 전파, 결제 포함 부하, 장기 재시도 창은 검증 대상이 아니다.
 

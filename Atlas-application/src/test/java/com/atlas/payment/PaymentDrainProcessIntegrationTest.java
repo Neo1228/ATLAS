@@ -3,7 +3,6 @@ package com.atlas.payment;
 import static com.atlas.payment.PaymentDrainNode.check;
 import static com.atlas.payment.PaymentDrainNode.fingerprint;
 
-import com.atlas.support.SharedPostgresContainer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,7 +21,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.ObjectMapper;
 
 /** EXP-222: 승인 대역은 부모 한 곳, 앱과 복구 작업은 공유 DB에 연결한 독립 프로세스에서 실행한다. */
@@ -60,19 +58,18 @@ class PaymentDrainProcessIntegrationTest extends PayPalIntegrationTestSupport {
         check(out.toRealPath().startsWith(root.toRealPath()), "escaped output");
         String tag = env.getOrDefault("DRAIN_GUARD_TAG", "");
         check(tag.matches("drain1337[a-f0-9]{12}"), "use load-tests/rolling-drain/run.sh --mode protocol");
-        var guard = new ProcessBuilder(env.get("ATLAS_MEASURE_LOCK"), "guard", tag).inheritIO();
-        guard.environment().remove("ATLAS_MEASURE_NO_DOCKER");
-        check(guard.start().waitFor() == 0, "guard");
+        guard(tag);
         var original = PAYPAL.getDispatcher();
         dispatcher = new DrainScenarioDispatcher(original);
         PAYPAL.setDispatcher(dispatcher);
-        try {
+        try (var database = new DrainDatabase(tag)) {
             for (String cell : cells) {
                 for (int pair = 1; pair <= pairs; pair++) {
                     List<String> arms = cell.equals("P3b") ? List.of("mutation", "guarded")
                             : pair % 2 == 1 ? List.of("A", "B1") : List.of("B1", "A");
                     for (String arm : arms) {
-                        runCell(out, cell, pair, arm);
+                        guard(tag);
+                        runCell(out, cell, pair, arm, database.next());
                     }
                 }
             }
@@ -81,7 +78,17 @@ class PaymentDrainProcessIntegrationTest extends PayPalIntegrationTestSupport {
         }
     }
 
-    private void runCell(Path out, String cell, int pair, String arm) throws Exception {
+    private static void guard(String tag) throws Exception {
+        var guard = new ProcessBuilder(System.getenv("ATLAS_MEASURE_LOCK"), "guard", tag).inheritIO();
+        for (String override : List.of("ATLAS_MEASURE_NO_DOCKER", "ATLAS_MEASURE_PREFIX",
+                "ATLAS_GUARD_PATTERN", "ATLAS_GUARD_FAKE_CONTAINERS", "DOCKER_CONTEXT")) {
+            guard.environment().remove(override);
+        }
+        check(guard.start().waitFor() == 0, "guard");
+    }
+
+    private void runCell(Path out, String cell, int pair, String arm, DrainDatabase.Endpoint database)
+            throws Exception {
         resetPayPalStubState();
         trace.clear();
         offered.clear();
@@ -98,10 +105,8 @@ class PaymentDrainProcessIntegrationTest extends PayPalIntegrationTestSupport {
         System.out.println("EXP-222 " + name);
         event("START " + name + " " + Instant.now());
         dispatcher.arm(cell.equals("P1b") ? 12000 : cell.equals("P1a") ? 2000 : 50);
-        try (var database = SharedPostgresContainer.create().withDatabaseName("drain")) {
-            database.start();
-            db = new JdbcTemplate(new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(),
-                    database.getPassword()));
+        db = database.jdbc();
+        try {
             try (var router = new DrainTestRouter(this::event);
                  var a = new DrainChild("A", database, key, paypal, fx, manual, this::event);
                  var b = new DrainChild("B", database, key, paypal, fx, manual, this::event)) {

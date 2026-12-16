@@ -46,10 +46,15 @@ export DOCKER_HOST="$host"
 DRAIN_GUARD_TAG="drain1337$(openssl rand -hex 6)"
 export DRAIN_GUARD_TAG
 tag="$DRAIN_GUARD_TAG"
-docker ps -q >/dev/null
-"$lock" guard
-# 먼저 차단 사유를 확인하고, 잠금이 필요한 구간에서만 소유권을 유지한다.
 mkdir -p "$out"
+# 실패한 사전 검사의 결과도 남긴다. 잠금은 실행 구간에서만 보유한다.
+docker ps -q >/dev/null
+guard_rc=0
+"$lock" guard > "$out/guard.log" 2>&1 || guard_rc=$?
+echo "$guard_rc" > "$out/guard.rc"
+cat "$out/guard.log"
+[[ "$guard_rc" -eq 0 ]] || exit "$guard_rc"
+docker image inspect postgres:18.6 >/dev/null
 git rev-parse HEAD > "$out/head.txt"
 [[ -x "${JAVA_HOME:?JDK 25 required}/bin/java" ]] || exit 2
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -95,9 +100,19 @@ beat=$!
 if [[ "$mode" == protocol ]]; then
   [[ ${#args[@]} == 0 ]] || exit 2
   export DRAIN_OUT="$out" DRAIN_PROTOCOL_IT=true
-  ./gradlew :Atlas-application:test --tests '*PaymentDrainProcessIntegrationTest' --max-workers=1
+  # 소유 라벨 없는 Testcontainers 보조 컨테이너를 금지하고 기존 이미지만 사용한다.
+  unset TESTCONTAINERS_HOST_OVERRIDE TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE TESTCONTAINERS_DOCKER_CLIENT_STRATEGY
+  export TESTCONTAINERS_RYUK_DISABLED=true TESTCONTAINERS_CHECKS_DISABLE=true
   xml="Atlas-application/build/test-results/test/TEST-com.atlas.payment.PaymentDrainProcessIntegrationTest.xml"
-  cp "$xml" "$out/"
+  touch "$out/test-start"
+  test_rc=0
+  ./gradlew :Atlas-application:test --tests '*PaymentDrainProcessIntegrationTest' --max-workers=1 > "$out/gradle.log" 2>&1 || test_rc=$?
+  echo "$test_rc" > "$out/gradle.rc"
+  if [[ -f "$xml" && "$xml" -nt "$out/test-start" ]]; then
+    cp "$xml" "$out/"
+  fi
+  [[ "$test_rc" -eq 0 ]] || exit "$test_rc"
+  [[ -f "$out/${xml##*/}" ]] || exit 1
   python3 -B - "$xml" <<'PY'
 import sys, xml.etree.ElementTree as et
 suite = et.parse(sys.argv[1]).getroot()

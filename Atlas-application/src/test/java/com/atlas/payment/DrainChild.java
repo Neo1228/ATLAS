@@ -15,7 +15,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** 부모가 직접 띄운 프로세스만 종료한다. 제어 파이프의 JWT와 임시 자격 증명은 기록하지 않는다. */
 final class DrainChild implements AutoCloseable {
@@ -29,7 +28,7 @@ final class DrainChild implements AutoCloseable {
     final int http;
     final int management;
 
-    DrainChild(String name, PostgreSQLContainer database, String key, String provider, String fx,
+    DrainChild(String name, DrainDatabase.Endpoint database, String key, String provider, String fx,
             boolean manual, Consumer<String> report) throws Exception {
         this.name = name;
         this.report = report;
@@ -41,9 +40,9 @@ final class DrainChild implements AutoCloseable {
         env.put("DRAIN_CONFIG", System.getProperty("atlas.drain.config"));
         env.put("DRAIN_MODE", manual ? "manual" : "normal");
         env.put("DRAIN_FX", fx);
-        env.put("ATLAS_DB_URL", database.getJdbcUrl());
-        env.put("ATLAS_DB_USER", database.getUsername());
-        env.put("ATLAS_DB_PASSWORD", database.getPassword());
+        env.put("ATLAS_DB_URL", database.url());
+        env.put("ATLAS_DB_USER", database.user());
+        env.put("ATLAS_DB_PASSWORD", database.password());
         env.put("ATLAS_JWT_SIGNING_SECRET", key);
         env.put("ATLAS_PUBLIC_BASE_URL", "http://127.0.0.1:18080");
         env.put("ATLAS_PAYMENT_PROVIDER", "paypal");
