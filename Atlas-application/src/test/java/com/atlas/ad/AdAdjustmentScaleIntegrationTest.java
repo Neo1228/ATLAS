@@ -99,15 +99,17 @@ class AdAdjustmentScaleIntegrationTest {
                     config.put("after", AdAdjustmentTelemetry.resources(pg, data.jdbc));
                     write(out, "config.json", config);
                 }
+                Difference beforeReplay = data.difference();
+                String after = data.originalHash();
+                long start = System.nanoTime();
+                telemetry.nextCycle(start);
+                int replay = telemetry.timed(data.serving).reconcileConversionAdjustments();
+                long replayNanos = System.nanoTime() - start;
+                // 건별 예외는 반환값 0으로 숨을 수 있어 재검사를 끝낸 뒤 마지막 실패 수도 읽는다.
                 long failures = data.meters.getMeters().stream()
                         .filter(m -> m.getId().getName().startsWith("atlas.ad.conversion."))
                         .filter(m -> m.getId().getName().endsWith(".failed"))
                         .mapToLong(m -> (long) data.meters.get(m.getId().getName()).counter().count()).sum();
-                Difference beforeReplay = data.difference();
-                String after = data.originalHash();
-                long start = System.nanoTime();
-                int replay = data.serving.reconcileConversionAdjustments();
-                long replayNanos = System.nanoTime() - start;
                 Difference afterReplay = data.difference();
                 Files.write(out.resolve("diff.csv"), List.of(
                         "stage,missing,extra,wrong_net,duplicates,new_rows,new_micros,original_changed",
@@ -115,6 +117,7 @@ class AdAdjustmentScaleIntegrationTest {
                         row("replay", afterReplay, !original.equals(data.originalHash()))));
                 config.put("replayInserted", replay);
                 config.put("replayNanos", replayNanos);
+                config.put("replayCycle", telemetry.cycles().getLast());
                 config.put("failures", failures);
                 write(out, "plans.json", AdAdjustmentTelemetry.plans(data.jdbc, run.history() + run.targets(), run.page()));
                 config.put("finished", true);

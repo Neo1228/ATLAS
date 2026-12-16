@@ -166,6 +166,9 @@ final class AdAdjustmentTraffic {
         long end = Long.MAX_VALUE;
         while (true) {
             long start = System.nanoTime();
+            if (start - origin > TimeUnit.HOURS.toNanos(1)) {
+                throw new IllegalStateException("관측 작업 1시간 초과: 판정 대상에서 제외");
+            }
             if (writer.isDone()) {
                 writer.get();
                 end = arrivals.stream().mapToLong(a -> a.returned).max().orElse(start) + FOLLOW_UP;
