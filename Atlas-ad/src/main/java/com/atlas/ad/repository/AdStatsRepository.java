@@ -1,5 +1,7 @@
 package com.atlas.ad.repository;
 
+import com.atlas.ad.persistence.projection.AdCloseRows.Day;
+import com.atlas.ad.persistence.projection.AdCloseRows.Totals;
 import com.atlas.ad.persistence.projection.AdProjections.AdStats;
 import java.sql.Date;
 import java.sql.Timestamp;
@@ -19,38 +21,31 @@ public class AdStatsRepository {
         this.jdbc = jdbc;
     }
 
-    /**
-     * UTC 날짜 하루의 캠페인별 전환 스냅숏을 멱등 저장한다.
-     * 이미 캡처한 (campaign_id, snapshot_date)는 ON CONFLICT DO NOTHING으로 건드리지 않는다.
-     */
-    public int captureDailySnapshot(LocalDate day, Instant capturedAt) {
+    /** 명세와 독립적으로 재집계한다. 보정이 여러 건이어도 입찰별 원금은 한 번만 센다. */
+    public Totals dailyTotals(Day day) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(sum(e.value_micros), 0)::bigint AS gross,
+                       COALESCE(sum(a.delta), 0)::bigint AS adjustment,
+                       count(*) FILTER (WHERE e.value_micros + COALESCE(a.delta, 0) > 0) AS conversion_count
+                FROM ad_event e JOIN ad_bid_reservation r ON r.bid_id = e.bid_id
+                LEFT JOIN LATERAL (
+                    SELECT sum(delta_value_micros) AS delta FROM ad_conversion_adjustment WHERE bid_id = r.bid_id
+                ) a ON true
+                WHERE r.campaign_id = ? AND e.event_type = 'CONVERSION' AND e.occurred_at >= ? AND e.occurred_at < ?
+                """, (row, number) -> new Totals(row.getLong(1), row.getLong(2),
+                Math.addExact(row.getLong(1), row.getLong(2)), row.getLong(3)), day.campaignId(),
+                Timestamp.from(day.date().atStartOfDay(ZoneOffset.UTC).toInstant()),
+                Timestamp.from(day.date().plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()));
+    }
+
+    public boolean captureDailySnapshot(Day day, Instant observedAt, Totals verified) {
         return jdbc.update("""
                 INSERT INTO ad_conversion_daily_snapshot(campaign_id, snapshot_date, original_value_micros,
                     adjustment_value_micros, net_value_micros, conversion_count, captured_at)
-                SELECT daily.campaign_id, ?, daily.original_value_micros, daily.adjustment_value_micros,
-                       daily.original_value_micros + daily.adjustment_value_micros,
-                       daily.conversion_count, ?
-                FROM (
-                    SELECT reservation.campaign_id,
-                           COALESCE(sum(COALESCE(event.value_micros, 0)), 0)::bigint AS original_value_micros,
-                           COALESCE(sum(COALESCE(adjustment.delta_value_micros, 0)), 0)::bigint
-                               AS adjustment_value_micros,
-                           count(*) FILTER (WHERE COALESCE(event.value_micros, 0)
-                               + COALESCE(adjustment.delta_value_micros, 0) > 0) AS conversion_count
-                    FROM ad_event event
-                    JOIN ad_bid_reservation reservation ON reservation.bid_id = event.bid_id
-                    LEFT JOIN (
-                        SELECT bid_id, sum(delta_value_micros) AS delta_value_micros
-                        FROM ad_conversion_adjustment GROUP BY bid_id
-                    ) adjustment ON adjustment.bid_id = event.bid_id
-                    WHERE event.event_type = 'CONVERSION'
-                      AND event.occurred_at >= ? AND event.occurred_at < ?
-                    GROUP BY reservation.campaign_id
-                ) daily
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (campaign_id, snapshot_date) DO NOTHING
-                """, Date.valueOf(day), Timestamp.from(capturedAt),
-                Timestamp.from(day.atStartOfDay(ZoneOffset.UTC).toInstant()),
-                Timestamp.from(day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant()));
+                """, day.campaignId(), day.date(), verified.gross(), verified.adjustment(), verified.net(),
+                verified.count(), Timestamp.from(observedAt)) == 1;
     }
 
     public List<AdStats> stats(UUID campaignId, LocalDate from, LocalDate to) {
@@ -82,7 +77,7 @@ public class AdStatsRepository {
                     GROUP BY day
                 ),
                 snapshot AS (
-                    SELECT snapshot_date AS day, conversion_count, net_value_micros
+                    SELECT snapshot_date AS day, conversion_count, net_value_micros, original_value_micros
                     FROM ad_conversion_daily_snapshot
                     WHERE campaign_id = ? AND snapshot_date >= ? AND snapshot_date <= ?
                 )
@@ -95,6 +90,7 @@ public class AdStatsRepository {
                            AS conversion_value_micros
                 FROM live
                 FULL OUTER JOIN snapshot ON snapshot.day = live.day
+                WHERE live.day IS NOT NULL OR snapshot.original_value_micros > 0 OR snapshot.conversion_count > 0
                 ORDER BY day
                 """, (row, number) -> new AdStats(campaignId.toString(),
                 row.getDate("day").toLocalDate().toString(), row.getLong("impressions"),

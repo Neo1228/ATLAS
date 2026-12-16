@@ -1,5 +1,7 @@
 package com.atlas.ad;
 
+import com.atlas.ad.dto.response.AdResponse.CloseReport;
+import com.atlas.ad.dto.response.AdResponse.CloseStage;
 import com.atlas.ad.repository.AdBidRepository;
 import com.atlas.ad.service.AdServingService;
 import com.zaxxer.hikari.HikariDataSource;
@@ -81,10 +83,11 @@ final class AdAdjustmentTelemetry implements BeanPostProcessor {
                     long start = System.nanoTime();
                     var calls = new Calls();
                     current.set(calls);
-                    Object result = "error";
+                    String result = "error";
                     try {
-                        result = method.invoke(target, args);
-                        return result;
+                        Object measured = method.invoke(target, args);
+                        result = cycleResult(measured);
+                        return measured;
                     } catch (InvocationTargetException failure) {
                         throw failure.getCause();
                     } finally {
@@ -94,6 +97,14 @@ final class AdAdjustmentTelemetry implements BeanPostProcessor {
                                 + "," + calls.pages + "," + calls.reservations + "," + calls.errors);
                     }
                 });
+    }
+
+    private static String cycleResult(Object value) {
+        if (value instanceof CloseReport report) {
+            // 회차 사유와 캠페인 ID가 CSV 열로 흘러들지 않도록 고정 코드만 기록한다.
+            return report.stages().stream().anyMatch(CloseStage::blocks) ? "error" : "ok";
+        }
+        return value instanceof Integer count ? count.toString() : "error";
     }
 
     List<String> cycles() {

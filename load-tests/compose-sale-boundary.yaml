@@ -1,0 +1,52 @@
+# Overlay only: use with compose-global-load-shedding.yaml and a fresh project per arm/route.
+# Required image refs are built from instrumented git archives, never the main checkout.
+x-owner: &owner
+  atlasexp: "${SALE_TAG:?missing experiment tag}"
+x-app-env: &app-env
+  SPRING_PROFILES_ACTIVE: "${SALE_PROFILES:?missing arm}"
+  SALE_TRACE_SALT: "${SALE_TRACE_SALT:?missing salt}"
+  ATLAS_CATALOG_SEARCH_READ_POOL_ENABLED: "false"
+  ATLAS_CATALOG_SEARCH_STAGE_ONE_HITS_KNOWN: "false"
+  ATLAS_ORDER_INVENTORY_RESERVATION_ENABLED: "false"
+  ATLAS_PAYMENT_PROVIDER: disabled
+  JAVA_TOOL_OPTIONS: "-Xms512m -Xmx512m -XX:ActiveProcessorCount=2"
+services:
+  postgres:
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    labels: *owner
+    cpus: 2
+    mem_limit: 2g
+  redis:
+    labels: *owner
+  mailpit:
+    labels: *owner
+  app-a:
+    image: "${SALE_IMAGE:?missing image}"
+    environment: *app-env
+    labels: *owner
+    cpus: 2
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:${SALE_METRICS_A:?missing port}:8081"
+  app-b:
+    image: "${SALE_IMAGE:?missing image}"
+    environment: *app-env
+    labels: *owner
+    cpus: 2
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:${SALE_METRICS_B:?missing port}:8081"
+  nginx:
+    labels: *owner
+  edge:
+    image: nginx:1.29-alpine
+    labels: *owner
+    environment:
+      ATLAS_CACHE_UPSTREAM: nginx:8080
+      NGINX_ENVSUBST_FILTER: "^ATLAS_CACHE_UPSTREAM$$"
+    volumes:
+      - ./config/nginx/catalog-cache.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "127.0.0.1:${SALE_EDGE_PORT:?missing port}:8080"
+    depends_on:
+      - nginx

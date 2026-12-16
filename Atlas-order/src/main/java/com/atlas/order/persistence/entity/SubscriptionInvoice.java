@@ -1,6 +1,8 @@
 package com.atlas.order.persistence.entity;
 
+import com.atlas.order.model.SubscriptionInvoiceAction;
 import com.atlas.order.model.SubscriptionInvoiceStatus;
+import com.atlas.order.persistence.projection.SubscriptionInvoiceAttemptRow;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -76,21 +78,33 @@ public class SubscriptionInvoice {
     public Instant nextAttemptAt() { return nextAttemptAt; }
     public String failureCode() { return failureCode; }
 
-    public void markPaid(Instant now) {
-        this.status = SubscriptionInvoiceStatus.PAID;
-        this.nextAttemptAt = null;
+    /** 결과 키를 점유하기 전에는 관리 중인 엔티티를 바꾸지 않는다. */
+    public SubscriptionInvoiceAttemptRow paidResult() {
+        return new SubscriptionInvoiceAttemptRow(SubscriptionInvoiceAction.PAID, null, SubscriptionInvoiceStatus.PAID,
+                attemptCount, null, failureCode);
+    }
+
+    public SubscriptionInvoiceAttemptRow failureResult(String code, Instant retryAt, int maxAttempts) {
+        int count = attemptCount + 1;
+        boolean exhausted = count >= maxAttempts;
+        return new SubscriptionInvoiceAttemptRow(SubscriptionInvoiceAction.FAILED, code,
+                exhausted ? SubscriptionInvoiceStatus.FAILED : SubscriptionInvoiceStatus.OPEN,
+                count, exhausted ? null : retryAt, code);
+    }
+
+    public void applyResult(SubscriptionInvoiceAttemptRow result, Instant now) {
+        this.status = result.statusAfter();
+        this.attemptCount = result.countAfter();
+        this.nextAttemptAt = result.nextAttemptAfter();
+        this.failureCode = result.failureCodeAfter();
         this.updatedAt = now;
     }
 
+    public void markPaid(Instant now) {
+        applyResult(paidResult(), now);
+    }
+
     public void recordFailure(String code, Instant nextAttemptAt, int maxAttempts, Instant now) {
-        this.attemptCount++;
-        this.failureCode = code;
-        this.updatedAt = now;
-        if (this.attemptCount >= maxAttempts) {
-            this.status = SubscriptionInvoiceStatus.FAILED;
-            this.nextAttemptAt = null;
-        } else {
-            this.nextAttemptAt = nextAttemptAt;
-        }
+        applyResult(failureResult(code, nextAttemptAt, maxAttempts), now);
     }
 }

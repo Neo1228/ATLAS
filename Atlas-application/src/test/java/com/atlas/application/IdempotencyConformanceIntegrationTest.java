@@ -23,6 +23,7 @@ import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderShipmentService;
+import com.atlas.order.subscription.SubscriptionRows;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.service.SettlementService;
@@ -79,6 +80,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
     private static final String OPERATOR = "operator";
     private static final String OPERATOR_PASSWORD = "operator-password-at-least-32-chars-long";
     private static final String WEBHOOK_OPERATOR = "webhook-operator";
+    private static final String RECOVERY_OPERATOR = "recovery-operator";
     private static final int CONCURRENCY = 16;
     private static final List<Integer> KEY_LENGTHS = List.of(128, 129, 221, 222, 256, 257, 1000);
     private static final AtomicInteger ORIGIN = new AtomicInteger();
@@ -105,6 +107,11 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         registry.add("atlas.checkout-buyer-limit.expired-hold-cooldown", () -> "PT0S");
         registry.add("atlas.checkout-buyer-limit.cancelled-hold-budget", () -> "PT0S");
         registry.add("atlas.checkout-buyer-limit.sku-hold-budget", () -> "PT0S");
+        registry.add("atlas.subscription.strict-transitions", () -> "true");
+        registry.add("atlas.subscription.billing.enabled", () -> "false");
+        registry.add("atlas.payment.recovery.operator.enabled", () -> "true");
+        registry.add("atlas.payment.recovery.operator.username", () -> RECOVERY_OPERATOR);
+        registry.add("atlas.payment.recovery.operator.password", () -> OPERATOR_PASSWORD);
         registry.add("atlas.account.suspension.operator.enabled", () -> "true");
         registry.add("atlas.account.suspension.operator.username", () -> OPERATOR);
         registry.add("atlas.account.suspension.operator.password", () -> OPERATOR_PASSWORD);
@@ -134,7 +141,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
     private record Tenant(UUID accountId, String token, String buyerRef, UUID sellerId) { }
 
     /** 요청을 보내는 쪽. 사용자 JWT 또는 운영자 basic 인증. */
-    private enum Auth { USER, OPERATOR, WEBHOOK_OPERATOR }
+    private enum Auth { USER, OPERATOR, WEBHOOK_OPERATOR, RECOVERY_OPERATOR }
 
     /**
      * endpoint 하나를 한 자원에 묶은 것. {@code request}는 기준 요청, {@code changed}는 같은 key에 fact 하나만 바꾼 요청이다.
@@ -216,7 +223,8 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                             AND i.indexname NOT IN (SELECT conname FROM pg_constraint)) AS unique_indexes
                 FROM information_schema.columns c
                 WHERE c.table_schema = 'public' AND (c.column_name LIKE '%idempotency_key%' OR c.column_name LIKE '%restock_key%'
-                      OR c.column_name = 'checkout_key')
+                      OR c.column_name = 'checkout_key'
+                      OR (c.table_name = 'subscription_invoice_attempt' AND c.column_name = 'request_key'))
                 ORDER BY c.table_name, c.column_name
                 """);
         for (var row : rows) {
@@ -401,6 +409,10 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         list.add(new Endpoint("seller-payout-request", Auth.USER, true, this::payoutRequest));
         list.add(new Endpoint("account-suspension", Auth.OPERATOR, false, this::accountSuspension));
         list.add(new Endpoint("webhook-requeue", Auth.WEBHOOK_OPERATOR, false, this::webhookRequeue));
+        list.add(new Endpoint("subscription-paid", Auth.RECOVERY_OPERATOR, false,
+                (tenant, broken) -> invoiceResult(tenant, true)));
+        list.add(new Endpoint("subscription-failed", Auth.RECOVERY_OPERATOR, false,
+                (tenant, broken) -> invoiceResult(tenant, false)));
         return list;
     }
 
@@ -597,6 +609,17 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                 () -> jdbc.queryForObject("SELECT status FROM user_account WHERE account_id = ?", String.class, target));
     }
 
+    private Spec invoiceResult(Tenant tenant, boolean paid) {
+        UUID invoice = SubscriptionRows.openInvoice(jdbc, tenant.buyerRef());
+        String path = "/api/internal/payment/recovery/subscription-invoices/" + invoice;
+        Function<String, MockHttpServletRequestBuilder> success = key -> withKey(post(path + "/paid"), key);
+        Function<String, MockHttpServletRequestBuilder> failure = key -> withKey(post(path + "/failed"), key)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"failureCode\":\"DECLINED\"}");
+        return new Spec(paid ? success : failure, paid ? failure : success, null,
+                () -> count("SELECT count(*) FROM subscription_invoice_attempt WHERE invoice_id = ?", invoice),
+                1, 409, () -> { }, null);
+    }
+
     private Spec webhookRequeue(Tenant tenant, boolean broken) {
         String eventId = "evt-" + UUID.randomUUID();
         jdbc.update("""
@@ -687,6 +710,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
                 case USER -> builder.header("Authorization", "Bearer " + actor.token());
                 case OPERATOR -> builder.with(httpBasic(OPERATOR, OPERATOR_PASSWORD));
                 case WEBHOOK_OPERATOR -> builder.with(httpBasic(WEBHOOK_OPERATOR, OPERATOR_PASSWORD));
+                case RECOVERY_OPERATOR -> builder.with(httpBasic(RECOVERY_OPERATOR, OPERATOR_PASSWORD));
             }
             MvcResult result = mockMvc.perform(builder).andReturn();
             return new Reply(result.getResponse().getStatus(), result.getResponse().getContentAsString(),

@@ -27,7 +27,7 @@ class AdAdjustmentRecoveryIntegrationTest {
             postgres.start();
             String original;
             long captured;
-            try (var first = new AdAdjustmentDataset(postgres, 3, true)) {
+            try (var first = AdAdjustmentDataset.recovering(postgres, 3, true)) {
                 first.warmUp();
                 for (int targets : List.of(2, 3, 4)) checkPageBoundary(first, targets);
                 checkProviderLossOwners(first);
@@ -51,8 +51,8 @@ class AdAdjustmentRecoveryIntegrationTest {
                 original = first.originalHash();
                 injectFailures(first, rows);
             }
-            try (var left = new AdAdjustmentDataset(postgres, 3, false);
-                    var right = new AdAdjustmentDataset(postgres, 6, false)) {
+            try (var left = AdAdjustmentDataset.recovering(postgres, 3, false);
+                    var right = AdAdjustmentDataset.recovering(postgres, 6, false)) {
                 // 완료 응답 유실을 가정해 이미 반영한 정상 건도 재조회한다.
                 assertThat(race(left, right)).isEqualTo(2);
                 assertThat(left.difference().clean()).isTrue();
