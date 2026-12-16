@@ -37,11 +37,26 @@
    - 같은 PayPal request ID와 기존 reconciliation: 네트워크 응답 불명 또는 프로세스 종료 뒤 금전 효과 중복 방지 보조 안전장치
    - 승인 만료 sweep(`resolveExpiredApproval`): claim 생존 동안 해당 attempt를 `VOIDED`로 미종료
      - 이유: 진행 중 `/authorize`의 authorization id 유실 시 나중 void 대상 상실
-6. `OwnerLockRegistry` 역할
+6. 당시 결정: `OwnerLockRegistry` 역할. 구매자 복귀의 현재 경로는 아래 정정 적용
    - 같은 JVM 경합 감소 효율 장치, correctness는 PostgreSQL claim 의존
    - `completeApproval`: PayPal order GET 조회로 claim 미획득
    - 다른 인스턴스의 claim 보유: `finalizePhase`가 상태 미기록, 현재 상태 반환
    - 조회 호출 중복 가능, 이 ADR은 조회 횟수 단일화 주장 0건
+
+## #1342 정정: 조회와 승인 사이의 실행권, 미승인 종결 근거
+
+결정 6에서는 `completeApproval`을 조회만 하는 경로로 봤다. 실제로는 조회가 `APPROVED`이면 승인 POST를 보낸다. 이전 구현은 최종 쓰기에서만 경합을 확인했다. 만료 sweep도 대기 상태를 읽고 별도 트랜잭션에서 종결할 수 있었다.
+
+- **실행권:** 복귀·만료 확인·일반 대사에서 같은 행 락과 DB 시계로 점유 저장, 커밋 후 사업자 조회
+- **결과 반영:** 단계·요청 ID·저장한 주문·토큰 일치 조건, 낡은 응답의 상태 변경과 다른 토큰 삭제 금지
+- **미승인 종결:** 기한 경과 및 현재 점유자의 최신 조회 필요. 주문·금액·통화 일치, 승인·매입 ID 부재, 구매자 대기 상태 확인
+- **불명 보존:** 이전 호출 점유 인수, 승인 POST의 `PENDING`, 모호한 하위 리소스의 `UNKNOWN` 유지
+- **재시도:** 기존 승인 리소스부터 대조, 안정된 키만을 근거로 한 재승인 금지
+- **재고:** `VOIDED`와 `APPLY`는 같은 트랜잭션, 해제는 이후 주문 적용 단계. 원격 재고 점유 뒤 매입 순서 유지
+
+구매자 복귀는 `WAITING_FOR_BUYER`만 재개한다. 이미 실행 중인 `PENDING`의 복구 예산과 유효한 작업 lease(일정 시간 점유권)는 유지한다. 구매자 기한을 넘기기 전에 중단된 외부 호출은 현재 작업 lease를 가진 worker가 다시 대조할 수 있다.
+
+[EXP-227](../../03-experiments/EXP-227-approval-reentry.md)의 두 프로세스 비교와 성능 측정은 **실행하지 않음**. 혼합 버전에서는 이전 노드가 이 점유를 따르지 않는다. 새 열과 운영 기본값 변경은 없다. 롤백할 때는 기존 점유를 지우기 전에 승인·매입·원장을 대조한다.
 
 ## 대안과 절충
 

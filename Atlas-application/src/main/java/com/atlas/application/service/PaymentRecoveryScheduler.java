@@ -24,7 +24,6 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -242,17 +241,26 @@ public class PaymentRecoveryScheduler {
             settle(job, result.state().isTerminal() && !result.authorizationActive(), awaitingBuyer(result));
             return;
         }
-        if (awaitingBuyer(current) && !approvalWindowExpired(current)) {
-            if (current.approvalExpiresAt() != null && recovery.waitForBuyer(job)) {
+        boolean expired = approvalWindowExpired(current);
+        if (!expired && awaitingBuyer(current)) {
+            // 조회 직후 callback이 시작됐다면 WAITING 전환은 거절된다. 예산을 되감지 않는다.
+            if (recovery.waitForBuyer(job)) return;
+            if (!recovery.canResumeInterruptedApproval(job)) {
+                settle(job, false, false);
                 return;
             }
-            // deadline 없는 대기 행은 재개 sweep이 확정할 수 없어 영구 미확정으로 남는다.
-            // 그렇게 남기느니 재시도/운영자 검토로 보낸다.
-            throw new IllegalStateException("Approval wait has no deadline");
+            // 호출 중 종료된 replica의 작업: 구매자 기한까지 방치하지 않고 owner로 재대조한다.
         }
-        PaymentResponse resolved = approvalWindowExpired(current)
+        PaymentResponse resolved = expired
                 ? payments.resolveExpiredApproval(job.operationId(), "payment-recovery-" + job.operationId())
                 : current;
+        if (expired && current.providerOrderId() != null
+                && (resolved.state() == PaymentState.UNKNOWN
+                || resolved.state() == PaymentState.AUTHORIZATION_PENDING)) {
+            // 살아 있는 점유 또는 모호한 조회다. 같은 poll에서 owner를 통해 다시 승인하지 않는다.
+            settle(job, false, false);
+            return;
+        }
         reconcilePaymentOwner(job, resolved);
         PaymentResponse result = payments.findByAttemptId(job.operationId());
         settle(job, result.state().isTerminal() && !result.authorizationActive(), awaitingBuyer(result));
@@ -302,8 +310,8 @@ public class PaymentRecoveryScheduler {
     private void settle(PaymentRecoveryResponse.Job job, boolean terminal, boolean awaitingBuyer) {
         if (terminal) {
             recordCompletion(job);
-        } else if (awaitingBuyer) {
-            recovery.waitForBuyer(job);
+        } else if (awaitingBuyer && recovery.waitForBuyer(job)) {
+            return;
         } else if (recovery.reschedule(job, backoff(job.attemptCount()), maxAttempts, maxAge,
                 "PROVIDER_RESULT_UNRESOLVED")) {
             counter("rescheduled", job.operationType()).increment();

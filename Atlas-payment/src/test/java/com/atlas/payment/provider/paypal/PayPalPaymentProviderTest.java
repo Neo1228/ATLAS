@@ -97,6 +97,7 @@ class PayPalPaymentProviderTest {
         private static final String ORDER_AMOUNT =
                 "\"purchase_units\":[{\"amount\":{\"currency_code\":\"USD\",\"value\":\"10.00\"}}]";
         private final Map<String, String> responses = new ConcurrentHashMap<>();
+        private final Map<String, Integer> calls = new ConcurrentHashMap<>();
         private HttpServer server;
         private PayPalPaymentProvider provider;
 
@@ -105,6 +106,7 @@ class PayPalPaymentProviderTest {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/", exchange -> {
                 String key = exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath();
+                calls.merge(key, 1, Integer::sum);
                 byte[] body = responses.getOrDefault(key, "{}").getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
@@ -177,6 +179,117 @@ class PayPalPaymentProviderTest {
             PaymentProviderResponse result = provider.perform(request(PaymentOperation.AUTHORIZATION, null));
 
             assertThat(result.outcome()).isEqualTo(PaymentProviderResponse.Outcome.UNKNOWN);
+        }
+
+        @Test
+        void onlyFreshPayerWaitWithoutResourcesIsEvidenceOfAbandonment() {
+            for (String status : new String[] {"CREATED", "SAVED", "PAYER_ACTION_REQUIRED"}) {
+                PaymentProviderResponse fresh = readOrder(status, "{}");
+                assertThat(fresh.outcome()).isEqualTo(PaymentProviderResponse.Outcome.PENDING);
+                assertThat(fresh.awaitingBuyerConfirmed()).isTrue();
+
+                PaymentProviderResponse known = readOrder(status,
+                        "{\"authorizations\":[{\"id\":\"AUTH-1\",\"status\":\"PENDING\"}]}");
+                assertThat(known.outcome()).isEqualTo(PaymentProviderResponse.Outcome.UNKNOWN);
+                assertThat(known.awaitingBuyerConfirmed()).isFalse();
+            }
+            assertThat(calls).doesNotContainKey("POST /v2/checkout/orders/ORDER-1/authorize");
+        }
+
+        @Test
+        void observedFundsTakePrecedenceOverAnOldOrderStatusAndNeverAuthorizeAgain() {
+            PaymentProviderResponse approved = readOrder("APPROVED",
+                    "{\"authorizations\":[{\"id\":\"AUTH-1\",\"status\":\"CREATED\"}]}");
+            assertThat(approved.outcome()).isEqualTo(PaymentProviderResponse.Outcome.AUTHORIZED);
+            assertThat(approved.authorizationId()).isEqualTo("AUTH-1");
+            PaymentProviderResponse captured = readOrder("PAYER_ACTION_REQUIRED",
+                    "{\"captures\":[{\"id\":\"CAPTURE-1\",\"status\":\"COMPLETED\","
+                            + "\"amount\":{\"currency_code\":\"USD\",\"value\":\"10.00\"}}]}");
+            assertThat(captured.outcome()).isEqualTo(PaymentProviderResponse.Outcome.CAPTURED);
+            assertThat(captured.awaitingBuyerConfirmed()).isFalse();
+            assertThat(calls).doesNotContainKey("POST /v2/checkout/orders/ORDER-1/authorize");
+        }
+
+        @Test
+        void pendingMutationIsNotProofOfPayerInaction() {
+            responses.put("POST /v2/checkout/orders/ORDER-1/authorize",
+                    "{\"id\":\"AUTH-1\",\"status\":\"PENDING\"}");
+            PaymentProviderResponse post = readOrder("APPROVED", "{}");
+            assertThat(post.outcome()).isEqualTo(PaymentProviderResponse.Outcome.PENDING);
+            assertThat(post.awaitingBuyerConfirmed()).isFalse();
+            assertThat(calls).containsEntry("POST /v2/checkout/orders/ORDER-1/authorize", 1);
+            PaymentProviderResponse lookup = readOrder("COMPLETED",
+                    "{\"authorizations\":[{\"id\":\"AUTH-1\",\"status\":\"PENDING\"}]}");
+            assertThat(lookup.awaitingBuyerConfirmed()).isFalse();
+        }
+
+        @Test
+        void malformedOrMismatchedEvidenceCannotBecomeAPayerWait() {
+            for (String payments : new String[] {"null", "{\"captures\":{}}", "{\"authorizations\":[{}]}",
+                    "{\"authorizations\":[{\"id\":\"A\"},{\"id\":\"B\"}]}"}) {
+                assertThatThrownBy(() -> readOrder("PAYER_ACTION_REQUIRED", payments))
+                        .isInstanceOf(PaymentException.class);
+            }
+            for (String amount : new String[] {ORDER_AMOUNT.replace("10.00", "10.01"),
+                    ORDER_AMOUNT.replace("USD", "EUR")}) {
+                responses.put("GET /v2/checkout/orders/ORDER-1",
+                        "{\"id\":\"ORDER-1\",\"status\":\"APPROVED\"," + amount + "}");
+                assertThatThrownBy(() -> provider.completeApproval(request(PaymentOperation.AUTHORIZATION, null),
+                        "ORDER-1")).isInstanceOfSatisfying(PaymentException.class,
+                                error -> assertThat(error.code()).isEqualTo(PaymentException.Code.INVALID_REQUEST));
+            }
+            responses.put("GET /v2/checkout/orders/ORDER-1",
+                    "{\"id\":\"OTHER\",\"status\":\"CREATED\"," + ORDER_AMOUNT + "}");
+            assertThat(provider.completeApproval(request(PaymentOperation.AUTHORIZATION, null), "ORDER-1")
+                    .awaitingBuyerConfirmed()).isFalse();
+            assertThat(calls).doesNotContainKey("POST /v2/checkout/orders/ORDER-1/authorize");
+        }
+
+        @Test
+        void noMutationWhenAnOlderOrderSnapshotOmitsKnownFunds() {
+            PaymentRequest auth = withExistingFunds(PaymentOperation.AUTHORIZATION, null, "CAPTURE-1");
+            returnOrder("APPROVED", "{}");
+            assertThat(provider.completeApproval(auth, "ORDER-1").outcome())
+                    .isEqualTo(PaymentProviderResponse.Outcome.UNKNOWN);
+
+            PaymentRequest capture = withExistingFunds(PaymentOperation.CAPTURE, null, null);
+            assertThat(provider.completeApproval(capture, "ORDER-1").outcome())
+                    .isEqualTo(PaymentProviderResponse.Outcome.UNKNOWN);
+            assertThat(calls).doesNotContainKey("POST /v2/checkout/orders/ORDER-1/authorize");
+        }
+
+        @Test
+        void aVoidedOrderOrFailedCaptureAloneDoesNotProveAnExistingApprovalIsGone() {
+            PaymentRequest auth = withExistingFunds(PaymentOperation.AUTHORIZATION, "AUTH-1", null);
+            returnOrder("VOIDED", "{}");
+            assertThat(provider.completeApproval(auth, "ORDER-1").outcome())
+                    .isEqualTo(PaymentProviderResponse.Outcome.UNKNOWN);
+
+            returnOrder("VOIDED", "{\"authorizations\":[{\"id\":\"AUTH-1\",\"status\":\"CREATED\"}]}");
+            assertThat(provider.completeApproval(auth, "ORDER-1").outcome())
+                    .isEqualTo(PaymentProviderResponse.Outcome.UNKNOWN);
+
+            PaymentProviderResponse failedCapture = readOrder("COMPLETED",
+                    "{\"captures\":[{\"id\":\"CAPTURE-1\",\"status\":\"FAILED\"}]}");
+            assertThat(failedCapture.outcome()).isEqualTo(PaymentProviderResponse.Outcome.UNKNOWN);
+            assertThat(failedCapture.captureId()).isEqualTo("CAPTURE-1");
+        }
+
+        private static PaymentRequest withExistingFunds(PaymentOperation operation, String auth, String capture) {
+            return new PaymentRequest(operation, UUID.randomUUID(), UUID.randomUUID(), 1000L, "USD", "ORDER-1",
+                    auth, "create-1", "auth-1", "capture-1", "void-1", "return", "cancel", capture);
+        }
+
+        private PaymentProviderResponse readOrder(String status, String payments) {
+            returnOrder(status, payments);
+            return provider.completeApproval(request(PaymentOperation.AUTHORIZATION, null), "ORDER-1");
+        }
+
+        private void returnOrder(String status, String payments) {
+            responses.put("GET /v2/checkout/orders/ORDER-1", """
+                    {"id":"ORDER-1","status":"%s","purchase_units":[{"amount":{"currency_code":"USD","value":"10.00"},
+                    "payments":%s}]}
+                    """.formatted(status, payments));
         }
 
         private static PaymentRequest request(PaymentOperation operation, String authorizationId) {

@@ -20,8 +20,6 @@ import com.atlas.order.dto.request.SellerCouponRequest;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.model.BuyerCheckoutState;
 import com.atlas.order.model.LocationReservationWorkflowState;
-import com.atlas.order.model.LocationRestockState;
-import com.atlas.order.persistence.projection.LocationRestock;
 import com.atlas.order.repository.LocationRestockRepository;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CheckoutFinalizationService;
@@ -39,6 +37,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import okhttp3.mockwebserver.Dispatcher;
@@ -342,6 +341,57 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         assertThat(localReservations(fixture)).isZero();
         assertThat(takeCommand(5, TimeUnit.SECONDS).getPath())
                 .endsWith("/reservations/" + reservationId + "/claim");
+    }
+
+    @Test
+    void repeatedReturnWhileRemoteClaimIsOpenNeverCapturesAheadOfStock() throws Exception {
+        for (String outcome : List.of("CLAIMED", "EXPIRED", "UNKNOWN")) {
+            Fixture fixture = fixture("overlap-" + outcome);
+            UUID remote = UUID.randomUUID();
+            INVENTORY.enqueue(reserved(remote));
+            UUID checkoutId = checkout(fixture.buyer()).checkoutId();
+            takeCommand(5, TimeUnit.SECONDS);
+            int before = captureRequestCount();
+            String token = approvalToken(checkoutPayments.submit(checkoutId).paymentApprovalUrl());
+            CheckoutResponse first;
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                var inFlight = executor.submit(() -> checkoutPayments.completeApproval(checkoutId, token));
+                try {
+                    assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/claim");
+                    // 첫 명령은 아직 응답이 없다. 같은 대상을 재전달해도 예약 점유를 넘어서면 안 된다.
+                    CheckoutResponse repeated = checkoutPayments.completeApproval(checkoutId, token);
+                    assertThat(repeated.state()).isEqualTo(BuyerCheckoutState.PAYMENT_PENDING);
+                    assertThat(captureRequestCount()).isEqualTo(before);
+                    assertThat(takeCommand(100, TimeUnit.MILLISECONDS)).isNull();
+                } finally {
+                    switch (outcome) {
+                        case "CLAIMED" -> INVENTORY.enqueue(transitioned(remote, "CLAIMED"));
+                        case "EXPIRED" -> {
+                            INVENTORY.enqueue(conflict("RESERVATION_EXPIRED"));
+                            INVENTORY.enqueue(cancelled(remote));
+                        }
+                        default -> INVENTORY.enqueue(new MockResponse().setResponseCode(503));
+                    }
+                }
+                first = inFlight.get(8, TimeUnit.SECONDS);
+            }
+            if ("UNKNOWN".equals(outcome)) {
+                assertThat(first.state()).isEqualTo(BuyerCheckoutState.PAYMENT_PENDING);
+                assertThat(captureRequestCount()).isEqualTo(before);
+                INVENTORY.enqueue(transitioned(remote, "CLAIMED"));
+                first = checkoutPayments.reconcile(checkoutId, "resume-" + checkoutId);
+                assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/claim");
+            }
+            boolean expired = "EXPIRED".equals(outcome);
+            if (expired) assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations/cancel");
+            assertThat(first.state()).isEqualTo(expired ? BuyerCheckoutState.FAILED : BuyerCheckoutState.PAID);
+            assertThat(captureRequestCount() - before).isEqualTo(expired ? 0 : 1);
+            assertThat(providerCalls()).containsEntry("POST /v2/checkout/orders/" + token + "/authorize", 1);
+            assertThat(workflowStates(checkoutId)).isEqualTo(expired ? "CANCELLED" : "CLAIMED");
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_journal WHERE checkout_id = ?",
+                    Integer.class, checkoutId)).isEqualTo(expired ? 0 : 1);
+            assertThat(localReservations(fixture)).isZero();
+        }
     }
 
     @Test

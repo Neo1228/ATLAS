@@ -84,7 +84,9 @@ public class PaymentRecoveryRepository {
                     lease_until = NULL,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE payment_attempt_id = ?
-                  AND status IN ('PENDING', 'WAITING_FOR_BUYER')
+                  AND status = 'WAITING_FOR_BUYER'
+                  AND work_stage = 'PROVIDER'
+                  AND (lease_until IS NULL OR lease_until <= CURRENT_TIMESTAMP)
                 """, delayMillis, attemptId);
         if (updated == 0) enqueueAttempt(attemptId, initialDelay);
     }
@@ -225,15 +227,23 @@ public class PaymentRecoveryRepository {
 
     public boolean waitForBuyer(ClaimedPaymentRecoveryJob job) {
         Objects.requireNonNull(job);
+        // callback과 같은 순서(attempt → job)로 잠근다. 잠금 대기 뒤에는 최신 상태로
+        // 재검사해 오래된 대기 판정이 이미 시작한 승인/만료 인수를 숨기지 않게 한다.
         return jdbc.update("""
+                WITH locked_attempt AS MATERIALIZED (
+                    SELECT attempt_id, state, payment_phase, provider_order_id, approval_url,
+                           approval_expires_at, provider_call_claim_token, provider_authorization_id, provider_capture_id
+                    FROM payment_attempt WHERE attempt_id = ? FOR UPDATE
+                )
                 UPDATE payment_recovery_job AS work
                 SET status = 'WAITING_FOR_BUYER',
                     lease_token = NULL,
                     lease_until = NULL,
                     updated_at = CURRENT_TIMESTAMP
-                FROM payment_attempt AS attempt
+                FROM locked_attempt AS attempt
                 WHERE work.recovery_job_id = ?
                   AND work.lease_token = ?
+                  AND work.lease_until > clock_timestamp()
                   AND work.status = 'PENDING'
                   AND work.work_stage = 'PROVIDER'
                   AND work.payment_attempt_id = attempt.attempt_id
@@ -243,8 +253,32 @@ public class PaymentRecoveryRepository {
                   AND attempt.approval_url IS NOT NULL
                   AND length(trim(attempt.approval_url)) > 0
                   -- deadline 없는 대기 행을 만들지 않는다. 있으면 재개 sweep이 확정할 수 있다.
-                  AND attempt.approval_expires_at IS NOT NULL
-                """, job.recoveryJobId(), job.leaseToken()) > 0;
+                  AND attempt.approval_expires_at > clock_timestamp()
+                  AND attempt.provider_call_claim_token IS NULL
+                  AND attempt.provider_authorization_id IS NULL
+                  AND attempt.provider_capture_id IS NULL
+                """, job.operationId(), job.recoveryJobId(), job.leaseToken()) > 0;
+    }
+
+    // 미승인 대기 기한(30분)과 외부 호출 점유(기본 41초)는 별개다. 인수 자체는
+    // PaymentService가 같은 행을 다시 잠가 결정한다. 이 조회는 재대조 진입 조건일 뿐이다.
+    public boolean canResumeInterruptedApproval(ClaimedPaymentRecoveryJob job) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM payment_recovery_job work
+                    JOIN payment_attempt attempt ON attempt.attempt_id = work.payment_attempt_id
+                    WHERE work.recovery_job_id = ? AND work.lease_token = ?
+                      AND work.lease_until > clock_timestamp()
+                      AND work.status = 'PENDING' AND work.work_stage = 'PROVIDER'
+                      AND attempt.attempt_id = ?
+                      AND attempt.payment_phase = 'AUTHORIZATION'
+                      AND attempt.state = 'AUTHORIZATION_PENDING'
+                      AND attempt.provider_order_id IS NOT NULL
+                      AND (attempt.provider_call_claim_until <= clock_timestamp()
+                        OR (attempt.provider_call_claim_token IS NULL
+                          AND (attempt.provider_authorization_id IS NOT NULL OR attempt.provider_capture_id IS NOT NULL)))
+                )
+                """, Boolean.class, job.recoveryJobId(), job.leaseToken(), job.operationId()));
     }
 
     public boolean reschedule(

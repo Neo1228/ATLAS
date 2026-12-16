@@ -1,6 +1,6 @@
 # 결제 승인 복귀 시 중복 승인 요청 억제와 만료 후 복구 검증
 
-- Refs #1342 · [제안 원문](https://github.com/Neo1228/ATLAS/issues/1342) · 2026-12-16 · △ Proposed · 계획만 작성. 신규 구현·실험·실결제 없음.
+- Refs #1342 · [제안 원문](https://github.com/Neo1228/ATLAS/issues/1342) · 2026-12-16 · 로컬 구현 · 두 프로세스 비교·실험·실결제 **실행하지 않음** · [검증 기록 EXP-227](../03-experiments/EXP-227-approval-reentry.md)
 - 기준선: `main`의 `5d9d63ac27686c341274003c651ff2b2214ff9a0`. 경로는 이 worktree의 루트 기준이다. 아래의 신규 표본·지연·예산·예시 금액·목표는 **추정**이며, 과거 측정과 현재 코드 상수만 사실로 표시한다.
 - 시작점: `CrossInstancePaymentRaceTest`에서 같은 결제에 대해 별도 소유자 락을 가진 두 서비스가 복귀했을 때 **주문 조회, 승인 변경 호출, 중복 제거된 승인 효과**를 각각 센다. 회귀 시험을 통과시키기 위해 대역의 중복 제거를 끄거나 두 번째 요청을 누락시키지 않는다.
 
@@ -73,7 +73,7 @@ sequenceDiagram
     A->>D: a 불일치 시 이전 상태·점유 복원 금지
 ```
 
-`P` = `Atlas-payment/src/main/java/com/atlas/payment`, `O` = `Atlas-order/src/main/java/com/atlas/order/service/impl`, `A` = `Atlas-application/src/main/java/com/atlas/application`, `T` = `Atlas-application/src/test/java/com/atlas`. 아래 변경은 모두 **후속 제안**이다.
+`P` = `Atlas-payment/src/main/java/com/atlas/payment`, `O` = `Atlas-order/src/main/java/com/atlas/order/service/impl`, `A` = `Atlas-application/src/main/java/com/atlas/application`, `T` = `Atlas-application/src/test/java/com/atlas`. 아래 1–9는 사전 계획이다. 실제 파일과 편차는 아래 구현 대조를 참조한다.
 
 1. **재현 먼저:** `T/payment/CrossInstancePaymentRaceTest.java`의 `newPaymentService`와 `separateInstanceLocksAllowOnlyOneCaptureCall` 패턴을 이용해 복귀 경쟁을 추가한다. 신규 프로토콜 분기 단위 시험은 `Atlas-payment/src/test/java/com/atlas/payment/provider/paypal/PayPalPaymentProviderTest.java`에 추가한다. `T/payment/PaymentLifecycleIntegrationTest.java`의 `lostAuthorizationResponseIsUnknownAndRecoversWithTheSameProviderRequestId` 및 `expiredApprovalSweepDoesNotVoidWhileAnotherInstanceOwnsTheClaim`을 보존한다. 기존 인위적 유효 토큰 삽입 외에 실제 A 복귀로 점유를 만들고 B가 만료 처리를 시도하게 한다.
 2. **시작 트랜잭션:** `P/service/impl/PaymentServiceImpl.java`의 `completeApprovalForOwner`와 `reservePhase`가 공통으로 쓸 **이미 잠근 현재 행**의 점유 함수만 추출한다. 순서는 owner 조회·반환값 일치 검사 → 현재 단계·상태 검사 → DB 시각 판정이다. `until > now`면 패자는 `request=null`인 현재 상태를 반환하고 복구 작업·시각·요청 ID를 건드리지 않는다. 승자는 새 UUID와 기한, 기존 고정 요청 ID를 저장하고 시작 트랜잭션을 커밋한다. 기본 승인 기한은 재전달로 연장하지 않는다.
@@ -153,7 +153,7 @@ docker version
 ./gradlew :Atlas-application:test --rerun-tasks --tests 'com.atlas.payment.CrossInstancePaymentRaceTest' --tests 'com.atlas.payment.PaymentLifecycleIntegrationTest' --tests 'com.atlas.payment.PaymentWorkflowCrashWindowIntegrationTest' --tests 'com.atlas.payment.PayPalDefinitiveRejectionIntegrationTest' --tests 'com.atlas.order.RemoteReservationCheckoutIntegrationTest'
 ```
 
-**위 신규 시험 장치를 구현한 뒤** A·B 빌드별로 같은 명령을 수행한다. 장치는 `ATLAS_AUTH_1342_OUT`이 없을 때 장시간 시험을 건너뛰되 기본 단위·통합 회귀는 항상 실행한다. Gradle 보고서의 skipped를 통과로 계산하지 않는다.
+[EXP-227의 격리 절차](../03-experiments/EXP-227-approval-reentry.md#검증-장치와-실행-계획)로 A·B 빌드별 같은 명령을 수행한다. 장치는 `ATLAS_AUTH_1342_OUT`이 없을 때 장시간 시험을 건너뛰되 기본 단위·통합 회귀는 항상 실행한다. Gradle 보고서의 skipped를 통과로 계산하지 않는다.
 
 ```sh
 out="$PWD/.local/out/issue-1342/$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -183,7 +183,38 @@ ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tes
 - [ ] T0–T11에서 승인·매입·조회·대역 효과·분개를 분리해 검증했고 외부 요청 0건을 확인했다.
 - [ ] 기존 시험과 신규 두 프로세스 시험의 PID·호스트·회차·시드·표본 및 중첩 증거를 남겼다.
 - [ ] 유효 점유, 만료된 점유, 기한 전후, 늦은 응답, 조회 불명, 취소·원격 예약과 복구·롤백을 대조했다.
-- [ ] [변경 증거 기준](../00-governance/change-evidence-standard.md)에 맞춰 `docs/03-experiments/EXP-<미배정>-approval-reentry.md`에 전후 분포·반례와 한계를, ADR-0120 후속 결정에는 채택·기각 이유를 적었다. 통합 시 번호를 배정하고 [운영 가이드](../operations-guide.md)와 [PR 서식](../../.github/PULL_REQUEST_TEMPLATE.md)에 검증·남은 위험을 연결했다.
+- [ ] [변경 증거 기준](../00-governance/change-evidence-standard.md)에 따른 [EXP-227](../03-experiments/EXP-227-approval-reentry.md) 전후 분포·반례·한계 기록 및 [운영 가이드](../operations-guide.md)와 [PR 서식](../../.github/PULL_REQUEST_TEMPLATE.md)의 추적 연결
+
+## 구현 대조와 검증 상태
+
+| 항목 | 구현 파일·경계 | 미확인 |
+|---|---|---|
+| T0·T1·T9·T11 | `ApprovalReentryProcessIntegrationTest`: 두 PID의 복귀와 정착 대조, 캠페인 주문 `CrossInstancePaymentRaceTest`, 동일 빌드 재기동·재전달 | 혼합 버전 제외 |
+| T2·T5 | `CrossInstancePaymentRaceTest`: 두 독립 락으로 승자/패자, `FOR UPDATE NOWAIT`, 동일 작업 lease와 예산, 만료 인수 뒤 늦은 성공·오류, 미인수 늦은 확정. `PaymentRecoveryIntegrationTest`: 오래된 대기 판정과 새 작업 lease | 실제 두 프로세스 겹침 분포와 DB 경계 확인 필요 |
+| T3·T4·T8 | `ApprovalWindowTest`의 ±1µs/정각/NULL, 사업자 응답과 저장 실패 테스트 | PostgreSQL과 단위 테스트 실행 필요 |
+| T6 | `ApprovalReentryNode`·`ApprovalNodeProcess`·`ApprovalScenarioDispatcher`. 시작 커밋 뒤 첫 GET 응답 전(승인 POST 전), 승인 효과 뒤 응답 전, 매입 커밋 뒤 owner 적용 전을 구분. B에서만 worker를 수동 poll. 합성 행만 시간을 이동하는 50건과 실제 시간 1건 계획 | 실제 프로세스 종료 및 복구 시간 미측정 |
+| T7·T10 | `CrossInstancePaymentRaceTest`의 동시 취소/매입 펜스, `PayPalDefinitiveRejectionIntegrationTest`의 취소·만료 근거, `RemoteReservationCheckoutIntegrationTest`의 원격 claim 중 중첩 복귀(정상/만료/불명) | 실사업자 및 쿠폰 사용 중첩 미검증 |
+
+### 계획과 구현의 차이
+
+- **매입 근거:** `PaymentRequest`의 내부 매입 ID 추가, 저장한 매입을 옛 주문 상태로 덮지 않도록 제한
+- **조회 근거:** `PayPalRestClient`에서 빈 자원과 비정상 배열 구분, 기존 승인이 생긴 뒤 빈 주문을 반환하던 시험 입력 보정
+- **중단 인수:** `canResumeInterruptedApproval`의 작업 lease와 외부 호출 점유를 별도 검사, 30분 구매자 기한과 무관한 복구
+- **격리:** 자식 classpath에 전용 시작 클래스와 main runtime만 포함, 시험 전체 구성의 설정 덮어쓰기 방지
+- **공통 점유:** 안전 가드에 새 기능 플래그와 스키마 변경 0건, 배포·성능 채택은 [EXP-227](../03-experiments/EXP-227-approval-reentry.md) 판정 전까지 보류
+- **장애 증거:** T6의 첫 경계를 시작 커밋 뒤 최초 조회 수신으로 관찰, 승인 변경 송신 전 중단 확인
+- **관측:** 상태 태그와 시험의 익명 순번 사용, 분산 추적과 민감 거래 로그 추가 0건
+
+응답 유실 당시 받아둔 승인 ID가 없고 다시 조회한 주문이 APPROVED이면 같은 키로 후속 요청할 수 있다. 승인 ID가 이미 확인됐다면 해당 리소스부터 대조한다. 상태를 변경하는 인수는 결제 시도 행의 락을 잡고 다시 판단한다.
+
+### 충돌 가능 경계와 검증 현황
+
+- **#1334:** `PayPalRestClient` 변경 가능 파일 중첩, 조회 응답 파싱과 시간 제한의 계약 대조 필요
+- **#1337:** `Atlas-application/build.gradle` 및 결제 복구 경계 중첩, 별도 시험 설정 키와 타입 유지
+- **#1343:** 매입 분개 대조 기준 공유, 실험의 동시 실행 금지
+- **#1344:** 새 결제의 FX 조회·캐시 범위와 분리, 기존 저장 금액과 통화 유지
+
+Gradle 빌드·단위/통합·두 프로세스·부하·서버 실행·실제 사업자 호출은 **실행하지 않음**. 실제 120초 수렴과 정상 중복 호출 감소뿐 아니라 p99도 아직 평가 대상이다. 후속 실행 결과에는 명령·종료 코드·한계를 남긴다.
 
 ## RDD 기록
 

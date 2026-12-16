@@ -1,6 +1,7 @@
 package com.atlas.payment.provider.paypal;
 
 import com.atlas.payment.exception.PaymentException;
+import com.atlas.payment.provider.PaymentOperation;
 import com.atlas.payment.provider.PaymentProvider;
 import com.atlas.payment.dto.response.PaymentProviderResponse;
 import com.atlas.payment.dto.request.PaymentRequest;
@@ -182,15 +183,49 @@ public class PayPalPaymentProvider implements PaymentProvider {
     }
 
     private PaymentProviderResponse orderStatusResult(PaymentRequest request, PayPalRestClient.OrderStatus order) {
-        if (order.id() == null || !order.id().equals(request.providerOrderId())) return unknown(request);
+        if (!matchesOrderEvidence(request, order)) return unknown(request);
+        // 조회된 하위 리소스가 주문 상태보다 강한 증거다. 기존 매입을 무시하고 다시 승인하지 않는다.
+        if (order.captureId() != null) return completedOrderResult(request, order);
         return switch (order.status()) {
-            case APPROVED -> authorizeApproved(request);
-            case CREATED, SAVED, PAYER_ACTION_REQUIRED -> pending(request);
-            case VOIDED -> result(PaymentProviderResponse.Outcome.VOIDED, order.id(),
-                    order.authorizationId(), order.captureId(), null);
+            case APPROVED -> {
+                if (order.authorizationId() != null) yield completedOrderResult(request, order);
+                if (request.operation() != PaymentOperation.AUTHORIZATION || request.providerAuthorizationId() != null) {
+                    yield unknown(request);
+                }
+                yield authorizeApproved(request);
+            }
+            case CREATED, SAVED, PAYER_ACTION_REQUIRED -> {
+                if (request.providerAuthorizationId() != null || order.authorizationId() != null) {
+                    yield new PaymentProviderResponse(PaymentProviderResponse.Outcome.UNKNOWN, order.id(),
+                            order.authorizationId(), null, null);
+                }
+                // 구매자 미승인은 저장된 주문·금액·통화 검증을 거친 GET으로만 증명한다.
+                yield new PaymentProviderResponse(PaymentProviderResponse.Outcome.PENDING, order.id(),
+                        null, null, null, null, true);
+            }
+            case VOIDED -> {
+                if ((order.authorizationId() != null || request.providerAuthorizationId() != null)
+                        && order.authorizationStatus() != PayPalAuthorizationStatus.VOIDED) {
+                    yield uncertainResource(order);
+                }
+                yield result(PaymentProviderResponse.Outcome.VOIDED, order.id(), order.authorizationId(), null, null);
+            }
             case COMPLETED -> completedOrderResult(request, order);
-            case UNKNOWN -> unknown(request);
+            case UNKNOWN -> uncertainResource(order);
         };
+    }
+
+    private static boolean matchesOrderEvidence(PaymentRequest request, PayPalRestClient.OrderStatus order) {
+        return order.id() != null && order.id().equals(request.providerOrderId())
+                && (request.providerAuthorizationId() == null || order.authorizationId() == null
+                        || request.providerAuthorizationId().equals(order.authorizationId()))
+                && (request.providerCaptureId() == null || request.providerCaptureId().equals(order.captureId()));
+    }
+
+    // 상태가 불명이어도 확인된 리소스의 존재는 보전한다. 이후 오래된 주문 조회 하나로 재승인할 수 없다.
+    private static PaymentProviderResponse uncertainResource(PayPalRestClient.OrderStatus order) {
+        return result(PaymentProviderResponse.Outcome.UNKNOWN, order.id(), order.authorizationId(),
+                order.captureId(), null);
     }
 
     private static PaymentProviderResponse completedOrderResult(
@@ -201,9 +236,11 @@ public class PayPalPaymentProvider implements PaymentProvider {
                         ? result(PaymentProviderResponse.Outcome.CAPTURED, order.id(),
                                 order.authorizationId(), order.captureId(), null)
                         : unknown(request);
-                case DECLINED, FAILED, DENIED -> result(PaymentProviderResponse.Outcome.DECLINED,
-                        order.id(), order.authorizationId(), order.captureId(), null);
-                case PENDING, PARTIALLY_REFUNDED, REFUNDED, UNKNOWN -> unknown(request);
+                // 거절된 매입도 승인 자금의 부재를 확인해 주지는 않는다. 승인 단계에서는 보수적으로 대조한다.
+                case DECLINED, FAILED, DENIED -> request.operation() == PaymentOperation.AUTHORIZATION
+                        ? uncertainResource(order) : result(PaymentProviderResponse.Outcome.DECLINED,
+                                order.id(), order.authorizationId(), order.captureId(), null);
+                case PENDING, PARTIALLY_REFUNDED, REFUNDED, UNKNOWN -> uncertainResource(order);
             };
         }
         if (order.authorizationId() == null) return unknown(request);
@@ -216,7 +253,7 @@ public class PayPalPaymentProvider implements PaymentProvider {
                     order.authorizationId(), null, null);
             case VOIDED -> result(PaymentProviderResponse.Outcome.VOIDED, order.id(),
                     order.authorizationId(), null, null);
-            case CAPTURED, PARTIALLY_CAPTURED, UNKNOWN -> unknown(request);
+            case CAPTURED, PARTIALLY_CAPTURED, UNKNOWN -> uncertainResource(order);
         };
     }
 
@@ -308,7 +345,8 @@ public class PayPalPaymentProvider implements PaymentProvider {
         }
         PayPalRestClient.OrderStatus current = client.getOrder(request.providerOrderId());
         validateOrderAmount(request, current);
-        if (current.id() == null || !current.id().equals(request.providerOrderId())) throw rejection;
+        // 늦은 조회에 기존 매입 ID가 보이지 않더라도 결제 완료/실패를 단정하지 않는다.
+        if (!matchesOrderEvidence(request, current)) throw rejection;
         if (current.captureId() != null) return completedOrderResult(request, current);
         // 만료는 PayPal 이 상태를 VOIDED 로 바꾸는지 아직 관측하지 못했다(EXP-086). 만료 거절인데 조회가
         // CREATED 면 조회가 알려 준 만료 시각이 이미 지났을 때만 종결한다. Sandbox 모의 헤더는 거절만 만들고
@@ -332,12 +370,7 @@ public class PayPalPaymentProvider implements PaymentProvider {
                 request.providerAmountMinor(), request.providerCurrency(), orderId,
                 request.providerAuthorizationId(), request.createOrderRequestId(),
                 request.authorizationRequestId(), request.captureRequestId(), request.voidRequestId(),
-                request.returnUrl(), request.cancelUrl());
-    }
-
-    private static PaymentProviderResponse pending(PaymentRequest request) {
-        return result(PaymentProviderResponse.Outcome.PENDING, request.providerOrderId(),
-                request.providerAuthorizationId(), null, null);
+                request.returnUrl(), request.cancelUrl(), request.providerCaptureId());
     }
 
     private static PaymentProviderResponse unknown(PaymentRequest request) {

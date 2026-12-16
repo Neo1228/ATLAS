@@ -2,7 +2,6 @@ package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.application.service.PaymentRecoveryScheduler;
@@ -128,7 +127,7 @@ class PaymentApprovalAbandonmentIntegrationTest extends PayPalIntegrationTestSup
         // deadline 경과 후 구매자가 승인하고 PayPal이 실제로 capture까지 완료한 경우.
         // provider 조회가 승인 상태를 돌려주므로, 결제를 닫아버리면 자금 이동을 놓친다.
         queueOrderStatus("APPROVED");
-        queueOrderAuthorizationStatus("CREATED");
+        queueOrderAuthorizationStatus("NONE"); // 첫 승인 전 GET에 가짜 승인 ID를 넣지 않는다.
         pollUntilDone();
 
         assertThat(captureRequestCount()).isEqualTo(1);
@@ -190,6 +189,109 @@ class PaymentApprovalAbandonmentIntegrationTest extends PayPalIntegrationTestSup
                 Timestamp.class, fixture.attemptId())).isNotNull();
         assertThat(job(fixture.attemptId()))
                 .containsEntry("status", PaymentRecoveryJobStatus.WAITING_FOR_BUYER.name());
+    }
+
+    @Test
+    void authorizationPendingAfterARealMutationCannotBeClosedAsBuyerInaction() {
+        Fixture fixture = awaitingApproval();
+        expireDeadline(fixture.attemptId());
+        queueOrderStatus("APPROVED");
+        queueAuthorizationStatus("PENDING");
+
+        worker.poll();
+
+        PaymentResponse current = payments.findCheckout(fixture.checkoutId());
+        assertThat(current.state()).isEqualTo(PaymentState.UNKNOWN);
+        assertThat(current.authorizationActive()).isTrue();
+        assertThat(providerCalls()).containsEntry("GET /v2/checkout/orders/" + current.providerOrderId(), 1)
+                .containsEntry("POST /v2/checkout/orders/" + current.providerOrderId() + "/authorize", 1);
+        assertThat(jdbc.queryForObject("SELECT provider_authorization_id FROM payment_attempt WHERE attempt_id = ?",
+                String.class, fixture.attemptId())).isNotBlank();
+        assertUnsettled(fixture);
+
+        // 같은 승인 ID가 남아 있는 동안 오래된 미승인 응답을 반복해도 작업 예산은 유한하다.
+        for (int remaining = 0; remaining < 7; remaining++) {
+            makeDue(fixture);
+            providerStillAwaitsPayer();
+            worker.poll();
+        }
+        assertThat(job(fixture.attemptId())).containsEntry("status", "NEEDS_REVIEW");
+        assertThat(jdbc.queryForObject("SELECT last_error_code FROM payment_recovery_job WHERE payment_attempt_id = ?",
+                String.class, fixture.attemptId())).isNotBlank();
+        assertUnsettled(fixture);
+    }
+
+    @Test
+    void staleClaimAndPendingAuthorizationBothBlockAbandonmentEvenWithNullDeadline() {
+        Fixture interrupted = awaitingApproval();
+        jdbc.update("""
+                UPDATE payment_attempt SET provider_call_claim_token = ?,
+                       provider_call_claim_until = clock_timestamp() - INTERVAL '1 second',
+                       approval_expires_at = NULL WHERE attempt_id = ?
+                """, UUID.randomUUID(), interrupted.attemptId());
+        providerStillAwaitsPayer();
+        worker.poll();
+        assertUnsettled(interrupted);
+
+        Fixture pending = awaitingApproval();
+        expireDeadline(pending.attemptId());
+        queueOrderStatus("COMPLETED");
+        queueOrderAuthorizationStatus("PENDING");
+        queueOrderCaptureStatus("NONE");
+        worker.poll();
+        assertUnsettled(pending);
+    }
+
+    @Test
+    void validCallbackCanResumeParkedWorkButAPartialFailureDoesNotResetItsBudget() {
+        Fixture fixture = awaitingApproval();
+        PaymentResponse pending = payments.findCheckout(fixture.checkoutId());
+        providerStillAwaitsPayer();
+        payments.completeCheckoutApproval(fixture.checkoutId(), pending.providerOrderId());
+        assertThat(job(fixture.attemptId())).containsEntry("status", "PENDING");
+        jdbc.update("""
+                UPDATE payment_recovery_job SET attempt_count = 4, available_at = clock_timestamp() + INTERVAL '1 minute'
+                WHERE payment_attempt_id = ?
+                """, fixture.attemptId());
+        String query = """
+                SELECT available_at, retry_window_started_at, attempt_count FROM payment_recovery_job
+                WHERE payment_attempt_id = ?
+                """;
+        var budget = jdbc.queryForMap(query, fixture.attemptId());
+        queueOrderStatus("UNRECOGNIZED");
+        payments.completeCheckoutApproval(fixture.checkoutId(), pending.providerOrderId());
+        assertThat(jdbc.queryForMap(query, fixture.attemptId())).isEqualTo(budget);
+        assertUnsettled(fixture);
+    }
+
+    @Test
+    void recoveryTakesAnInterruptedCallbackBeforeTheBuyerWindowEnds() {
+        Fixture fixture = awaitingApproval();
+        jdbc.update("""
+                UPDATE payment_attempt SET provider_call_claim_token = ?,
+                       provider_call_claim_until = clock_timestamp() - INTERVAL '1 second'
+                WHERE attempt_id = ?
+                """, UUID.randomUUID(), fixture.attemptId());
+        recovery.activateAttemptFromBuyer(fixture.attemptId(), Duration.ZERO);
+        queueOrderStatus("APPROVED");
+        worker.poll();
+        assertThat(payments.findCheckout(fixture.checkoutId()).state()).isEqualTo(PaymentState.CAPTURED);
+        assertThat(captureRequestCount()).isEqualTo(1);
+        assertThat(settlementJournalCount(fixture.checkoutId())).isEqualTo(1);
+    }
+
+    private void assertUnsettled(Fixture fixture) {
+        assertThat(payments.findCheckout(fixture.checkoutId()).state()).isEqualTo(PaymentState.UNKNOWN);
+        assertThat(inventory.find(fixture.sellerId(), fixture.skuId()).reserved()).isEqualTo(1);
+        assertThat(settlementJournalCount(fixture.checkoutId())).isZero();
+        assertThat(captureRequestCount()).isZero();
+    }
+
+    private void makeDue(Fixture fixture) {
+        jdbc.update("""
+                UPDATE payment_recovery_job SET available_at = clock_timestamp() - INTERVAL '1 second'
+                WHERE payment_attempt_id = ?
+                """, fixture.attemptId());
     }
 
     private record Fixture(UUID sellerId, String skuId, UUID checkoutId, UUID orderId, UUID attemptId) { }
