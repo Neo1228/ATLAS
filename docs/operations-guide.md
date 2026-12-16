@@ -739,6 +739,39 @@ docker compose --env-file .env.local --profile loadtest run --rm \
 - Sandbox Buyer 승인, capture 완료. Unknown capture는 PayPal order GET으로 복구; K6 결과 `CAPTURED` ,  `PAID` ,  `CLAIMED`
 - Settlement journal: `PSP_CLEARING` debit / `SELLER_PAYABLE` credit, 각각 KRW 2,000. [Issue #254](https://github.com/Neo1228/ATLAS/issues/254)
 
+## 환율 인계와 신규 결제 차단
+
+- 적용 범위: [#1344](https://github.com/Neo1228/ATLAS/issues/1344) 후보의 신규 금액 고정, 기존 승인과 환불 금액은 변경 금지
+- 기한: 정상 적중 60초 미만, 외부 장애 시 마지막 성공 후 600초 이하
+- 오류 계약: 유효한 값이 없으면 503과 `PAYMENT_PROVIDER_UNAVAILABLE`, `Retry-After` 1~3초
+- 주의: 캐시의 외부 재조회 대기 15초±20%와 구매자의 재시도 안내는 서로 다른 기준
+
+### 최초 전환
+
+1. 구버전의 신규 요청 차단 후 진행 중인 요청과 마지막 공유 쓰기 종료 확인
+2. 전 노드 `ATLAS_PAYMENT_FX_SHARED_MODE=local-only` 기동, 노드별 외부 조회 증가 확인
+3. 마지막 구버전 쓰기 뒤 600초 초과 및 기존 행 만료 확인, 미래 시각이면 원인 조사
+4. 한 노드만 `verified`로 전환 후 정상 조회 1회와 다른 검증 노드의 동일 세대 인계 확인
+5. 기존 고정 금액 유지와 신규 차단율 확인 후 나머지 노드 전환
+
+```sql
+SELECT fetched_at, clock_timestamp() AS observed_at,
+       clock_timestamp() - fetched_at AS age, retry_not_before
+FROM payment_fx_quote WHERE id = 1;
+```
+
+### 장애 진단과 복구
+
+- 신규 차단 경보: 최근 5분 고정과 차단 합계 100건 이상, 차단 비율 5% 초과 시 확인
+- 쓰기 경보: 5분 연속 공유 쓰기 오류 발생 시 DB 시계와 잠금 대기부터 확인
+- 지표: `atlas.payment.fx.decisions`, `atlas.payment.fx.age`, `atlas.payment.fx.shared.write`
+- 대기 분리: `atlas.payment.fx.wait`의 `refresh_lock`, `db`, `delegate`, `attempt_lock`
+- 분모: `atlas.payment.fx.snapshot`의 `fixed`와 `blocked`만 합산, 기존 고정 재사용 `reused` 제외
+- 긴급 복구: 신규 시도 차단 후 전 노드 `local-only`로 재기동, 근거 없는 환율은 계속 거절
+- 커밋 응답 유실: 주문의 결제 시도 재조회 후 같은 요청 재개, 저장 금액과 외부 주문 ID 유지
+- 금지: 공유 행 삭제, 복구 작업 초기화, 구버전 공유 쓰기 재활성화, 기존 금액 재환산
+- 재개 조건: [EXP-229](03-experiments/EXP-229-fx-freshness-handoff.md)의 F02, F06, F10 및 최초 고정 시각 대조
+
 ## 결제·환불 복구 운영
 
 복구 job은 PROVIDER → APPLY 2단계이며 lease worker가 claim

@@ -1,8 +1,22 @@
 # #1344 서버 간 환율 인계 후에도 마지막 정상 조회의 사용 기한 보장
 
-- 상태: △ Proposed · 계획만 작성. 아래 반례는 코드에서 도출한 가설이며 실험·운영 장애·금전 손실을 관측한 결과가 아니다.
+- 상태: 로컬 구현과 단위 검증 완료, 실제 DB 인계 및 적용 판단 보류
+- 검증 결과: [EXP-229](../03-experiments/EXP-229-fx-freshness-handoff.md), 기준선 H1과 H2 실패 및 후보 통과
 - 추적: Refs #1344 · [이슈 원문](https://github.com/Neo1228/ATLAS/issues/1344) · `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`
-- 기준 경로: `issue/1344-fx-freshness-handoff` 워크트리 루트. 설정·계약과 계산을 제외한 모든 목표·표본·실험 지연은 **추정·미측정**이다.
+- 기준 경로: `issue/1344-fx-freshness-handoff` 워크트리 루트
+- 구분: 아래 설계는 기준선 분석과 사전 계획, 실제 실행 결과를 제외한 표본과 지연은 **추정**
+
+## 구현 결과와 계획 대비 차이
+
+- 반례 커밋: `9b034b72feedad77a0362964170ef1843ec64270`, H1과 H2 모두 만료값 반환으로 실패
+- 구현 커밋: `36553780862682008b839e6bbfed200d4e4a643a`, 결제 모듈 126건과 앱 계약 49건 통과
+- 시간원: 후보의 벽시계 의존성 제거, 기준선만 시계 편차 주입, 후보는 단조 시계 사용
+- 공유 대기: 절대 tick 대신 기준 tick과 경과 허용량으로 같은 만료 경계 표현
+- 시험 경계: 합성 주문과 전용 ECOS 대역으로 F01~F12 구성, 공통 시험 파일 2개 양쪽 컴파일 확인
+- 판정기: 합성 입력 4건 통과, 실제 성능이나 주문 처리 수치와 별개
+- 미실행: 타 작업의 Testcontainer로 측정 잠금 확인 2회 모두 종료 코드 6
+- 보류 범위: 실제 DB 경합과 최초 커밋 시각, 두 앱의 재기동, 6쌍의 정상 적중 지연 측정
+- 재개 조건: 타 작업 종료 후 전용 측정 잠금 소유 및 아래 확인 명령의 종료 코드 0
 
 ## 목적
 
@@ -175,7 +189,9 @@ ORDER BY observed_at;
 
 ### 정확한 명령과 산출물
 
-현재 트리의 **기존 명령**이다. 워크트리 루트에서 JDK 25와 로컬 Docker를 사용한다. 공유 운영 DB·실제 자격·다른 실험이 있으면 중단한다. 이 계획 커밋에서는 빌드·시험을 실행하지 않았다.
+- 기존 명령의 실행 조건: JDK 25, 전용 로컬 Docker, 격리된 테스트 데이터
+- 중단 조건: 공유 운영 DB, 실제 자격, 다른 실험의 자원 사용
+- 주의: 아래는 재현 순서, 실제 실행 명령과 종료 코드는 [EXP-229](../03-experiments/EXP-229-fx-freshness-handoff.md) 참고
 
 ```sh
 unset ATLAS_TEST_SHARD FX_STUB_LATENCY_MS
@@ -186,6 +202,9 @@ docker context show
 docker ps
 ./gradlew --no-daemon :Atlas-application:bootJar
 ./gradlew --no-daemon :Atlas-payment:test --tests '*CachingExchangeRateProviderTest' --tests '*FxConversionServiceTest' --tests '*PaymentRefundsTest' --tests '*FrankfurterExchangeRateProviderWiringTest'
+export FX_LOCK_TAG=issue-1344
+LOCK="$(git rev-parse --git-common-dir)/../.omp/scripts/measure-lock.sh"
+bash "$LOCK" guard "$FX_LOCK_TAG" || exit $?
 ATLAS_TEST_FORKS=1 ./gradlew --no-daemon :Atlas-application:test --tests '*FxRateCallCostIntegrationTest' --tests '*PaymentLifecycleIntegrationTest' --tests '*GlobalExceptionHandlerTest' --tests '*RefundCapConcurrencyIntegrationTest' --tests '*ModuleBoundaryTest' --tests '*ModularDataOwnershipTest'
 ATLAS_TEST_FORKS=1 ./gradlew --no-daemon :Atlas-application:test --tests '*ConcurrentPaymentPreparationIntegrationTest' --tests '*CrossInstancePaymentRaceTest' --tests '*PaymentWorkflowCrashWindowIntegrationTest' --tests '*PayoutDispatchApprovalServiceTest'
 ```
@@ -194,6 +213,9 @@ ATLAS_TEST_FORKS=1 ./gradlew --no-daemon :Atlas-application:test --tests '*Concu
 
 ```sh
 unset ATLAS_TEST_SHARD FX_STUB_LATENCY_MS
+export FX_LOCK_TAG=issue-1344
+LOCK="$(git rev-parse --git-common-dir)/../.omp/scripts/measure-lock.sh"
+bash "$LOCK" guard "$FX_LOCK_TAG" || exit $?
 RUN="$PWD/.local/out/issue-1344/$(date -u +%Y%m%dT%H%M%SZ)"
 BASE=5d9d63ac27686c341274003c651ff2b2214ff9a0
 CANDIDATE="$(git rev-parse HEAD)"
@@ -201,6 +223,7 @@ mkdir -p "$RUN"
 ATLAS_TEST_FORKS=1 FX_HANDOFF=1 FX_SEED=20261216 FX_OUT="$RUN/pilot" ./gradlew --no-daemon :Atlas-application:test --rerun-tasks --tests '*FxQuoteHandoffIntegrationTest'
 python3 -B Atlas-application/src/test/experiments/fx_handoff.py matrix --baseline "$BASE" --candidate "$CANDIDATE" --pairs 6 --seed 20261216 --out "$RUN"
 python3 -B Atlas-application/src/test/experiments/fx_handoff.py report --out "$RUN"
+bash "$LOCK" guard "$FX_LOCK_TAG" || exit $?
 bash observability/test-alert-rules.sh
 git diff --check
 ```
@@ -225,13 +248,22 @@ git diff --check
 - **기술 미결:** DB 시각 역행·장시간 호스트 정지나 VM 복원 시 단조 시계가 실제 경과를 얼마나 놓칠지, 공용 행의 6자리 정밀도와 환산의 10자리 정밀도가 센트 경계에 주는 영향은 별도 검증 대상이다. 보장이 깨지면 인계를 중지한다. 이 이슈에서 시간 검증과 반올림 정책 수정을 함께 하지 않는다.
 - **기록:** [실험 점검표](../03-experiments/experiment-checklist.md)에 맞춰 후속 `docs/03-experiments/EXP-<확정번호>-fx-freshness-handoff.md`에 문제·기존 반례·변경·후보·오차·한계를 정리한다. ADR-0051·ADR-0185에는 정정 절과 선택 근거를, 운영 가이드에는 차단·복구·기존 금액 대조를 추가한다. ID는 통합 직전 중복을 검사해 배정한다. [PR 서식](../../.github/PULL_REQUEST_TEMPLATE.md)에 실제 통과·실패·미실행과 원자료 식별값을 적는다.
 
+## 정합성 재검토
+
+- 모듈 경계: 관측 계약은 Atlas-payment, Micrometer 연결은 Atlas-application, 신규 의존성 0건
+- 기존 계약: DTO와 조회 인터페이스, 오류 코드, 환불 계산식 및 V64 스키마 유지
+- 실패 경로: 공유 저장 실패와 외부 장애 분리, 잠금 재조회 뒤 다른 요청의 고정값 우선
+- 통합 주의: #1342의 승인 이후 처리, #1334의 결제 대역, 설정과 경보 파일을 합친 뒤 회귀 검증
+- 문서 정정: 기존 계획의 미배정 실험 번호는 EXP-229로 확정, 운영 전환은 기한 대조 후 판단
+
 ## 검토 체크리스트
 
-- [ ] H1·H2를 각각 독립적으로 실행하고 H3~H5의 시각과 세대 증거를 확보했다. 재현하지 못한 조건은 해결 실적으로 쓰지 않았다.
-- [ ] 시계 ±30초, 599/600/601초, 재인계·재시작, 공유 저장 실패·순서 역전, 잠금·flush·커밋 지연 사례를 양쪽에서 대조했다.
-- [ ] 기존 고정 재사용, 정상 복구, 누적 환불, 같은 주문 동시 제출, 503 계약과 금지된 주문 생성 0건을 확인했다.
-- [ ] 6개 유효 비교 쌍과 모든 무효 회차, 대기·DB·외부 호출 비용을 분리했다. 운영 처리량·피해·금전 성과로 확대하지 않았다.
-- [ ] 보수적 차단 비용, 배포·긴급 모드, 회귀 시험, 모듈 경계 및 알림 규칙 결과를 남기고 미결 정책을 결정하기 전 적용을 보류했다.
+- [x] H1과 H2 기준선 반례 재현 및 후보의 단위 계약 검증
+- [ ] H3~H5 실제 DB 시각과 세대 증거 확보
+- [ ] 시계 ±30초와 599/600/601초 경계, 지연 저장, 잠금 및 커밋 시각 대조
+- [ ] 같은 주문의 동시 제출, 기존 금액과 누적 환불 유지, 금지 주문 0건 확인
+- [ ] 6개 유효 비교 쌍과 무효 회차 구분, 대기 비용과 외부 호출 횟수 대조
+- [x] 모듈 경계와 경보 규칙 확인, 긴급 모드 절차 기록 및 실제 전환 보류
 
 ## RDD 기록
 
