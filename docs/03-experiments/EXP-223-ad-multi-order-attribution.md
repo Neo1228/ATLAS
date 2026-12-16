@@ -1,6 +1,6 @@
 # EXP-223 다주문 광고 전환의 귀속·보정 대조와 잠금 비용
 
-- 상태: 빌드와 통합 검증, 서버 기동, 부하, 장애 주입, 재기동, 성능 **미검증**
+- 상태: 빌드와 Docker 없는 로컬 테스트 통과, DB 통합과 부하 미실행
 - 작성: 2026-12-16, [#1338](https://github.com/Neo1228/ATLAS/issues/1338), [구현 계획과 판정표](../plans/issue-1338-ad-multi-order-attribution.md), [운영 절차](../operations-guide.md)
 - 변경 근거: [FR-028~030](../01-requirements/requirements-index.md), [ADR-0175](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [ADR-0183](../02-decisions/adr/ADR-0183-ad-conversion-refund-adjustment.md), [ADR-0186](../02-decisions/adr/ADR-0186-ad-dispute-allocation-and-daily-snapshot.md)
 
@@ -79,6 +79,33 @@ ATLAS_1338_LOAD=1 ./gradlew :Atlas-application:test --rerun-tasks \
 
 한 쌍이라도 입력이 다르거나 후보의 금액, 소속, 전표 오류, 미완료, 예상 밖 거절, 5xx가 있으면 채택을 보류한다. 실행이 중단된 CSV는 증거로 채택하지 않는다. 비용 경보 시 대표 SQL의 `EXPLAIN (ANALYZE, BUFFERS)`와 락 보유 구간을 비교한 뒤 재설계한다. 4쌍은 탐색용이며 개선률, 운영 용량의 근거가 아니다. [실험 점검표](experiment-checklist.md)의 독립 반복, 생성기 분리, 표본 조건을 충족하기 전에는 절대 성능을 주장하지 않는다.
 
-## 결과와 한계
+## 로컬 검증 결과
 
-**실행하지 않음**. 회차별 실패, 미완료, 원금 오차, 출처 불일치, 대기와 p95는 모두 미측정이다. 운영 혼합 건수, 기존 자료 보정 승인, 결제 기준 시각의 불변성, 멀티 인스턴스 혼재 시 쓰기 정지 절차도 미확인이다. 다음 회차에 실제 SHA, 조건, 원자료 경로, 반례와 채택, 기각 이유를 이 절에 추가한다.
+대상 커밋 `8428c95dbedb51709d0b1f364b695dfb5d3e32ea`, 실행일 2026-12-16, JDK 25.0.5.1. Gradle offline에 최대 작업자 2개와 테스트 fork 1개를 사용했다. 결과에는 실제 테스트 컨테이너나 외부 결제 호출이 없다. 명령별 종료코드, Gradle 로그, XML 집계는 로컬 `.local/out/issue-1338/verification-20261216T112317Z`에 보관했다.
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@25 ATLAS_TEST_FORKS=1
+unset ATLAS_TEST_SHARD ATLAS_1338_LOAD
+./gradlew --offline --no-daemon --max-workers=2 \
+  :Atlas-ad:check :Atlas-application:bootJar :Atlas-application:testClasses \
+  :Atlas-application:checkstyleMain :Atlas-application:checkstyleTest --console=plain
+./gradlew --offline --no-daemon --max-workers=2 :Atlas-application:test --console=plain \
+  --tests 'com.atlas.ModuleBoundaryTest' --tests 'com.atlas.ModularDataOwnershipTest' \
+  --tests 'com.atlas.PackageLayoutRulesTest' \
+  --tests 'com.atlas.application.config.ConfigEnvVarReachabilityTest' \
+  --tests 'com.atlas.application.service.AdConversionSchedulerTest'
+docker compose --profile observability --profile loadtest --profile edge-cache config --quiet
+```
+
+| 검증 | 종료코드 | 결과 |
+|---|---:|---|
+| Gradle 빌드와 Checkstyle | 0 | 광고 단위 테스트 9건, 실패, 오류, 건너뛴 사례 각각 0건, bootJar 생성과 통합 테스트 코드 컴파일 |
+| Gradle 선택 테스트 | 0 | 모듈·테이블 소유권, 패키지 배치, 설정 키와 스케줄러 37건. 실패, 오류, 건너뛴 사례 각각 0건 |
+| Compose 설정 | 0 | 설정 구문 확인, `ATLAS_AD_ATTRIBUTION_MODE`의 `legacy`, `single-order`, `pause`와 빈 값 전달 대조 |
+| 저장소의 `measure-lock.sh guard issue-1338` | 6 | 실험 잠금 소유자가 아닌 기존 PostgreSQL Testcontainers 컨테이너 감지. 새 컨테이너 미기동 |
+
+## 한계와 후속 검증
+
+`AdServingIntegrationTest`, `AdAttributionRaceIntegrationTest`, `AdAttributionLoadTest`의 DB 통합과 부하 시험은 **실행하지 않음**. 통합 테스트 코드 컴파일은 롤백이나 실제 락 대기의 증거가 아니다. 전용 검증 환경에서 기존 스택과 겹치지 않고 저장소 잠금과 guard를 확인한 뒤, 기존 모드와 후보의 통합 테스트부터 실행한다. 성능 비교는 별도 측정 회차로 분리한다.
+
+회차별 실패와 미완료, 원금과 출처의 불일치, 대기와 p95는 미측정이다. 운영 혼합 건수, 과거 자료 보정 승인, 결제 기준 시각의 불변성, 멀티 인스턴스 쓰기 정지 또한 확인하지 않았다. 이 조건을 확인한 뒤 도입 여부를 판단한다.

@@ -340,7 +340,7 @@ FR-030: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 
 연결: [ADR-0175](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [D-268](../00-governance/decision-log.md), [#1291](https://github.com/Neo1228/ATLAS/issues/1291)
 
-> 다주문 귀속 후보 [#1338](https://github.com/Neo1228/ATLAS/issues/1338): 기본값 `legacy`, [EXP-223](../03-experiments/EXP-223-ad-multi-order-attribution.md) **실행하지 않음**. FR-030의 기존 검증 범위에는 같은 토큰에 연결된 다주문 미포함
+> 다주문 귀속 후보 [#1338](https://github.com/Neo1228/ATLAS/issues/1338): 기본값 `legacy`, [EXP-223](../03-experiments/EXP-223-ad-multi-order-attribution.md)의 DB 통합과 부하 **실행하지 않음**. FR-030의 기존 검증 범위에는 같은 토큰에 연결된 다주문 미포함
 
 FR-031: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-032: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정

@@ -2119,7 +2119,9 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 
 ## 다주문 광고 전환 귀속과 복구 (#1338)
 
-**실행하지 않음**. [EXP-223](03-experiments/EXP-223-ad-multi-order-attribution.md)은 재현 절차이며 배포 승인이나 성능 증거가 아니다. [계획](plans/issue-1338-ad-multi-order-attribution.md)의 주문 단위 정책, 결제 시각 안정성, 비용을 확인하기 전에는 후보를 켜지 않는다.
+[EXP-223](03-experiments/EXP-223-ad-multi-order-attribution.md)의 로컬 빌드와 단위·구조 검사는 통과했으나 DB 통합과 부하는 **실행하지 않음**. 이 검증은 배포 승인이나 성능 증거가 아니다.
+
+[계획](plans/issue-1338-ad-multi-order-attribution.md)의 주문 단위 정책, 결제 시각 안정성, 비용을 확인하기 전에는 후보를 켜지 않는다.
 
 | `ATLAS_AD_ATTRIBUTION_MODE` | 신규 명시 전환 | 자동 대조와 보정 |
 |---|---|---|
