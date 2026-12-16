@@ -1,7 +1,18 @@
 # 전환 대조 실패 시 광고 일별 마감 보류와 누락일 복구
 
 - Refs #1340 · [Issue #1340](https://github.com/Neo1228/ATLAS/issues/1340) · △ Proposed · 난이도 상 · 2026-12-16
-- 기준: `main` `5d9d63ac27686c341274003c651ff2b2214ff9a0`. **계획만 작성했다.** 아래 신규 테스트·실험은 미실행이며, 코드 기본값·기존 근거 외 숫자는 **추정** 실험 조건 또는 목표다.
+- 기준: `main` `5d9d63ac27686c341274003c651ff2b2214ff9a0`. 계획 시점의 코드 기본값과 기존 근거 외 숫자는 **추정** 실험 조건 또는 목표
+
+## 구현 후 정정
+
+- 2026-12-16 로컬 구현: [ADR-0204](../02-decisions/adr/ADR-0204-ad-daily-close-recovery.md), [EXP-225](../03-experiments/EXP-225-ad-daily-close-recovery.md)
+- 아래 본문은 최초 설계 당시의 사실·가정과 시험 목표 기록
+- `ModuleBoundaryTest`를 우선하여 `AdDailyClose` 대신 스케줄러의 `AdDailyCloseService` 계약과 `AdDailyCloseServiceImpl` 채택
+- `AdServingService`는 회차 보고와 기존 직접 호출 유지, 마감·수동 재개는 별도 계약으로 분리
+- 날짜 탐색과 진행 표 대조는 `AdCloseRepository`가 담당, 별도 `AdCloseProperties`에 운영 설정 분리
+- V73 신규 표와 기본 `paused` 적용, 기존 V65 원본과 과거 결정을 소급 변경하지 않는 방식
+- 단위·계약 45건과 컴파일·패키징 통과, 다른 시험 컨테이너 실행으로 실DB·부하 검증 보류
+- 대량 실험은 `ATLAS_1340_LOAD=1 ATLAS_1340_SIZE=full` 두 값 모두 필요, 단독 활성화 시 축소 시험만 실행
 
 ## 목적
 

@@ -79,7 +79,7 @@ class ModularDataOwnershipTest {
         List<String> failures = new ArrayList<>();
 
         for (String module : List.of("account", "admission", "catalog", "inventory", "inventory-location",
-                "order", "payment", "settlement", "ai")) {
+                "order", "payment", "settlement", "ai", "ad")) {
             for (Path source : javaSources(root, module)) {
                 String scope = READ_MODEL_SOURCES.getOrDefault(source.getFileName().toString(), scopeOf(module));
                 for (String sql : sqlLiterals(Files.readString(source))) {

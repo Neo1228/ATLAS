@@ -2116,3 +2116,56 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 - instance 증설로 풀리지 않는 병목: 단일 row lock, 단일 Redis key, 단일 pool
 - provider call latency는 DB hold time에서 제외
 - saga 단계는 로컬 transaction, provider call, 보상, 복구 worker를 모두 기록
+
+## 광고 전환 일별 마감과 누락일 복구
+
+- 근거: [ADR-0204](02-decisions/adr/ADR-0204-ad-daily-close-recovery.md), [EXP-225](03-experiments/EXP-225-ad-daily-close-recovery.md)
+- 대상: 캠페인별 UTC 날짜의 전환 순액과 건수
+- 경계: 지출·노출·클릭은 라이브 조회, ROAS 전체의 불변 보장은 제외
+
+| 설정 | 기본값 | 적용 기준 |
+|---|---|---|
+| `ATLAS_AD_CLOSE_MODE` | `paused` | 마감 쓰기 중지. `shadow`는 대조만, `guarded`는 검증한 쌍만 최초 저장 |
+| `ATLAS_AD_CLOSE_START_DAY` | 미지정 | 승인한 UTC 시작일 `YYYY-MM-DD` 없이는 신규 마감 중지 |
+| `ATLAS_AD_CLOSE_DISCOVERY_LIMIT` | 100 | 회차별 미등록 쌍 추가 상한 |
+| `ATLAS_AD_CLOSE_BATCH_SIZE` | 20 | 회차별 기한 도래 마감 상한 |
+| `ATLAS_AD_CLOSE_AUDIT_LIMIT` | 10 | 회차별 확정일 재점검 상한 |
+
+### 전환 순서
+
+1. 무조건 전날을 캡처하던 구버전의 실행 중지 확인
+2. V73 신규 표와 호환 버전의 기본 `paused` 확인, 기존 V65와 전환 대조·보정 경로 유지
+3. 격리 환경에서 승인한 시작일과 양수 한도를 지정한 후 `shadow`로 원천 차이 확인
+4. 주문·결제와 광고가 같은 읽기 시점을 공유하는지 확인 후 `guarded`로 소량 재개
+5. 첫 확정일의 순액·명세와 후발 차이 확인 후 한도 조정
+
+기본값 변경의 영향은 신규 일별 스냅숏 생성 중지. 마감 전 날짜는 라이브 통계 유지. 전체 예약·만료까지 멈추는 `atlas.scheduling.enabled=false`를 광고 전용 중지 수단으로 사용 금지.
+
+### 진단과 복구
+
+```sql
+SELECT state, last_reason, count(*) AS pairs, min(first_due_at) AS oldest_due
+FROM ad_close_day WHERE state <> 'SEALED'
+GROUP BY state, last_reason ORDER BY oldest_due;
+
+SELECT d.campaign_id, d.snapshot_date, d.state, d.generation, d.attempts, d.last_reason,
+       d.observed_at, d.input_count, d.input_digest, s.net_value_micros, s.conversion_count
+FROM ad_close_day d LEFT JOIN ad_conversion_daily_snapshot s USING (campaign_id, snapshot_date)
+WHERE d.campaign_id = :campaign_id AND d.snapshot_date = :snapshot_date;
+
+SELECT difference_kind, kind, count(*) AS sources,
+       sum(coalesce(current_micros, 0) - coalesce(previous_micros, 0)) AS delta_micros
+FROM ad_close_difference WHERE campaign_id = :campaign_id AND snapshot_date = :snapshot_date
+GROUP BY difference_kind, kind;
+```
+
+- `WAITING`: 30·60·120·240초 후 재시도, 5번째 실패 시 `REVIEW` 전환
+- `REVIEW`: 누락 주문·항목과 확정 손실을 소유 모듈에서 대조하고 원인 해소 후 승인한 한 쌍만 `AdDailyCloseService.resumeClose(campaignId, day, expectedGeneration)`으로 재개
+- `LEGACY_REVIEW`: 당시 입력 부재로 후발 여부 미상, 자동 재확정 금지
+- `SEALED`: 최초 마감과 명세 보존, 기존 확정액에 차이를 다시 더하거나 원본 수정 금지
+- 미반영 경보: `UNRESOLVED` 발생 시 완료 환불과 광고 보정의 시차 확인, 후속 재점검에서 출처별 차이 검토
+- 차이표 판독: 동일 출처의 여러 관측 버전과 항목 근거 포함, 단순 합계를 현재 순액으로 해석 금지
+- 관측: [광고 대시보드](../grafana/dashboards/atlas-ad.json)의 등록 대기 수, 가장 오래된 대기, 사유별 판정, 새 차이와 단계별 시간 확인
+- 경보 후보(추정): 근거 없는 신규 확정 1건, 정상 대상 2회 연속 미진행, 검토 필요 상태 발생, 최초 기한에서 2시간 초과
+- 관측 한계: 등록 전 누락일은 대기 지표에서 제외, 전체 조회 실패 시 마지막 집계의 시각과 스케줄러 실패 지표 별도 확인
+- 롤백: 전 노드의 마감 모드만 `paused`로 전환하고 진행 중인 트랜잭션 종료 확인 후 기존 V65·V73 보존

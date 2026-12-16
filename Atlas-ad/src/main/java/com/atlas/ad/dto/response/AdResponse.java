@@ -1,11 +1,14 @@
 package com.atlas.ad.dto.response;
 
 import com.atlas.ad.model.AdCampaignStatus;
+import com.atlas.ad.model.AdCloseState.Reason;
 import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.model.AdReservationStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 public final class AdResponse {
     private AdResponse() {
@@ -34,6 +37,25 @@ public final class AdResponse {
     }
 
     public record EventResult(String eventId, String type, boolean duplicate, boolean charged, long chargedMicros) {
+    }
+
+    /** 캠페인과 날짜를 특정할 수 없는 실패는 회차 전체에 적용한다. 날짜 양 끝은 포함한다. */
+    public record CloseStage(String stage, UUID campaignId, LocalDate from, LocalDate through,
+            int attempted, int succeeded, int failed, int unresolved, Reason reason) {
+        public boolean blocks() {
+            return failed > 0 || unresolved > 0;
+        }
+    }
+
+    public record CloseReport(List<CloseStage> stages) {
+        public CloseReport {
+            stages = List.copyOf(stages);
+        }
+
+        public boolean globalFailure() {
+            return stages.stream().anyMatch(stage -> stage.blocks() && (stage.campaignId() == null
+                    || stage.from() == null || stage.through() == null));
+        }
     }
 
     public record Stats(String campaignId, String date, long impressions, long clicks, long conversions,

@@ -34,10 +34,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -53,9 +55,12 @@ import org.testcontainers.utility.DockerImageName;
 @Testcontainers
 @SpringBootTest(properties = {
         "atlas.ad.reservation-ttl-millis=150",
+        "atlas.ad.close-mode=guarded", "atlas.ad.close-start-day=2020-01-01",
+        "atlas.ad.close-batch-size=100",
         "atlas.scheduling.enabled=false"
 })
 @AutoConfigureMockMvc
+@Import(AdCloseFixture.ClockConfiguration.class)
 class AdServingIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
@@ -87,6 +92,12 @@ class AdServingIntegrationTest {
     @Autowired private CartCheckoutService checkout;
     @Autowired private OrderService orders;
     @Autowired private MockMvc mockMvc;
+    @Autowired private AdCloseFixture.AdjustableClock clock;
+
+    @AfterEach
+    void resetClock() {
+        clock.set(null);
+    }
 
     private record Fixture(UUID sellerId, UUID campaignId, UUID productId, String skuId) {
     }
@@ -448,6 +459,7 @@ class AdServingIntegrationTest {
                 SELECT CAST(occurred_at AT TIME ZONE 'UTC' AS date)
                 FROM ad_event WHERE bid_id = ? AND event_type = 'CONVERSION'
                 """, LocalDate.class, UUID.fromString(bidId));
+        clock.set(day.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant());
         assertThat(serving.captureConversionDailySnapshot(day)).isPositive();
         assertThat(serving.captureConversionDailySnapshot(day)).isZero();
 

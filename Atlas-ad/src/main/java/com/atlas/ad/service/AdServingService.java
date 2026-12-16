@@ -20,6 +20,9 @@ public interface AdServingService {
     /** 완료된 환불을 원 전환의 불변 가치에 대한 보정(RETRACT)으로 멱등 기록한다. */
     int reconcileConversionAdjustments();
 
+    /** 전환과 보정의 성공·미결·실패 범위를 각각 기록한다. */
+    AdResponse.CloseReport reconcileForClose();
+
     /** UTC 날짜 하루의 캠페인별 전환 가치·건수를 고정 스냅숏으로 멱등 캡처한다. */
     int captureConversionDailySnapshot(LocalDate day);
 }
