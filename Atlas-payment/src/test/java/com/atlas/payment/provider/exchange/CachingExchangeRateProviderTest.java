@@ -225,6 +225,54 @@ class CachingExchangeRateProviderTest {
         verify(quotes).saveFailure(any(Duration.class));
     }
 
+    private static final Instant SUCCESS = Instant.parse("2026-12-15T00:00:00Z");
+
+    @Test
+    void handingOffDuringBackoffDoesNotRenewTheLastGoodQuote() {
+        MutableClock clock = new MutableClock(SUCCESS.plusSeconds(599));
+        ExchangeRateQuoteRepository quotes = sharedAt(clock, SUCCESS.plusMillis(600_500));
+        AtomicInteger calls = new AtomicInteger();
+        CachingExchangeRateProvider provider = new CachingExchangeRateProvider(
+                delegate(calls, () -> null), clock, Duration.ofSeconds(60), Duration.ofMinutes(10),
+                Duration.ofSeconds(15), quotes);
+
+        assertThat(provider.latestUsdKrwRate()).isEqualTo(QUOTE);
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(provider.latestUsdKrwRate()).isEqualTo(QUOTE);
+        assertThat(calls).hasValue(0);
+        clock.advance(Duration.ofNanos(1));
+
+        assertUnavailable(provider);
+        clock.advance(Duration.ofSeconds(1).minusNanos(1));
+        assertUnavailable(provider);
+        assertThat(calls).hasValue(2);
+    }
+
+    @Test
+    void expiredWhileWaitingForTheDelegateIsNotAValidFallback() {
+        MutableClock clock = new MutableClock(SUCCESS.plusSeconds(599));
+        ExchangeRateQuoteRepository quotes = sharedAt(clock, null);
+        CachingExchangeRateProvider provider = new CachingExchangeRateProvider(() -> {
+            clock.advance(Duration.ofSeconds(2));
+            throw new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE, "ECOS unavailable");
+        }, clock, Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(15), quotes);
+
+        assertUnavailable(provider);
+    }
+
+    private static ExchangeRateQuoteRepository sharedAt(Clock clock, Instant retry) {
+        ExchangeRateQuoteRepository quotes = mock(ExchangeRateQuoteRepository.class);
+        when(quotes.find()).thenAnswer(ignored -> Optional.of(new SharedExchangeRateQuote(QUOTE.wonPerUsd(),
+                QUOTE.source(), QUOTE.asOfDate(), SUCCESS, retry, clock.instant())));
+        return quotes;
+    }
+
+    private static void assertUnavailable(CachingExchangeRateProvider provider) {
+        assertThatThrownBy(provider::latestUsdKrwRate)
+                .isInstanceOfSatisfying(PaymentException.class, failure ->
+                        assertThat(failure.code()).isEqualTo(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE));
+    }
+
     @Test
     void rejectsMisconfiguredStalenessWindow() {
         AtomicInteger calls = new AtomicInteger();
