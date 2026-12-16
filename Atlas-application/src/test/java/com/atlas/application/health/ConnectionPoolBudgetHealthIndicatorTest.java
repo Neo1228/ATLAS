@@ -2,6 +2,7 @@ package com.atlas.application.health;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.Status;
@@ -33,6 +34,18 @@ class ConnectionPoolBudgetHealthIndicatorTest {
         assertThat(health.getDetails()).containsEntry("poolSize", 25)
                 .containsEntry("budgetPerReplica", 10)
                 .containsEntry("impact", "requests may queue on the pooler server connection limit");
+    }
+
+    @Test
+    void sharedDatabasePoolsCountTowardThePerReplicaBudget() {
+        Health health = new ConnectionPoolBudgetHealthIndicator(10, 10,
+                Map.of("reservation-status-read", 5)).health();
+
+        assertThat(health.getStatus()).as("실제 연결 상한은 15개인데 주 풀만 세면 놓친다")
+                .isEqualTo(Status.OUT_OF_SERVICE);
+        assertThat(health.getDetails()).containsEntry("poolSize", 15)
+                .containsEntry("budgetPerReplica", 10)
+                .containsEntry("sharedPools", Map.of("reservation-status-read", 5));
     }
 
     @Test

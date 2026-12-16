@@ -1,6 +1,7 @@
 package com.atlas.settlement.config;
 
 import com.atlas.settlement.repository.SettlementProjectionRepository;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.DisposableBean;
@@ -35,8 +36,9 @@ public class SettlementProjectionConfiguration implements DisposableBean {
         projectionDataSource = DataSourceBuilder.create().url(url).username(username).password(password).build();
         // 풀 크기와 연결 대기 같은 풀 설정은 datasource.hikari.* 로 받는다(Boot의 spring.datasource.hikari 와 같은 이름).
         Binder.get(environment).bind(PROPERTY_PREFIX + ".hikari", Bindable.ofInstance(projectionDataSource));
-        Flyway.configure().dataSource(projectionDataSource).locations("classpath:db/settlement-projection").load()
-                .migrate();
+        Flyway.configure().dataSource(projectionDataSource).locations("classpath:db/settlement-projection")
+                .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+                .load().migrate();
         return new SettlementProjectionRepository(projectionDataSource);
     }
 

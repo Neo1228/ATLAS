@@ -3,7 +3,7 @@
   "title": "ATLAS capacity and saturation (local probe)",
   "tags": ["atlas", "capacity", "sre"],
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "refresh": "5s",
   "time": { "from": "now-15m", "to": "now" },
   "timezone": "utc",
@@ -228,6 +228,56 @@
           "expr": "max by (stage, state) (atlas_order_inventory_recovery_oldest_pending_age_seconds)",
           "legendFormat": "pending: {{stage}} {{state}}"
         }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Rollout budget: planned demand and net limits",
+      "description": "EXP-221 planning ceilings, not current occupancy. Report only with an attached local textfile collector.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 0, "y": 48, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "atlas_budget_plan_demand", "legendFormat": "{{phase}} {{limitKind}} {{role}} demand {{decision}}" },
+        { "refId": "B", "expr": "atlas_budget_plan_limit", "legendFormat": "{{phase}} {{limitKind}} {{role}} limit" }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "Rollout budget: observed backend sessions",
+      "description": "Measured PostgreSQL client backends per independent database, excluding the observer.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 12, "y": 48, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "atlas_budget_sessions", "legendFormat": "{{role}} sessions" }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Rollout budget: pool acquisition queues",
+      "description": "Observed Hikari pending requests and pooler client wait count. Missing series are not zero.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 0, "y": 56, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "atlas_budget_observed_pending", "legendFormat": "pool {{role}} pending" },
+        { "refId": "B", "expr": "atlas_budget_pooler_waiting", "legendFormat": "{{role}} waiting clients" }
+      ]
+    },
+    {
+      "id": 17,
+      "title": "Rollout budget: first committed checkout reservations",
+      "description": "Cumulative first completions committed in the local evidence ledger. Does not count 202, direct submits or payment. Compare at the common cutoff in judge.py.",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "atlas-prometheus" },
+      "gridPos": { "x": 12, "y": 56, "w": 12, "h": 8 },
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "atlas_budget_first_reserved", "legendFormat": "first checkout RESERVED" }
       ]
     }
   ]

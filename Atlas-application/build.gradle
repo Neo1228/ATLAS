@@ -53,10 +53,39 @@ tasks.named('test') {
     })
     // CI가 테스트 클래스를 여러 runner에 나누어 실행할 때만 지정한다(예: 1/4). 비어 있으면 전부 실행한다.
     systemProperty 'atlas.test.shard', System.getenv('ATLAS_TEST_SHARD') ?: ''
+    // 로컬 coordinator 시나리오만 이 flag를 export한다. 일반 test suite는 실제 HTTP 연결 설정을 상속하지 않는다.
+    systemProperty 'atlas.order-inventory-reservation.enabled', 'false'
 }
 
 // 모든 모듈이 공유하는 패키지 구조 규칙(config/archunit)을 이 모듈의 테스트로도 실행한다.
 sourceSets.test.java.srcDir rootProject.file('config/archunit')
+
+// 서버·Flyway를 시작하지 않는 독립 진입점. bootJar의 main 탐색과 운영 classpath에는 넣지 않는다.
+sourceSets {
+    preflight {
+        compileClasspath += sourceSets.main.output + configurations.compileClasspath
+        runtimeClasspath += sourceSets.main.output + configurations.runtimeClasspath
+    }
+    test {
+        compileClasspath += sourceSets.preflight.output
+        runtimeClasspath += sourceSets.preflight.output
+    }
+}
+
+tasks.register('poolBudgetPreflight', JavaExec) {
+    group = 'verification'
+    description = '교체 단계마다 직결·풀러 연결 예산을 별도 검증한다.'
+    classpath = sourceSets.preflight.runtimeClasspath
+    mainClass = 'com.atlas.application.config.ConnectionPoolPreflight'
+    workingDir = rootProject.projectDir
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}
+
+tasks.named('test') {
+    inputs.files(rootProject.fileTree('load-tests/pool-budget/cases'))
+    inputs.file(file('src/main/resources/application.yml'))
+    inputs.file(rootProject.file('Atlas-inventory-location/src/main/resources/application.yml'))
+}
 
 // EXP-228: 일반 회귀의 설정·빈과 시험용 application.yml을 자식 JVM에서 제외한다.
 def ledgerNodeDir = layout.buildDirectory.dir('ledger-audit-node')
