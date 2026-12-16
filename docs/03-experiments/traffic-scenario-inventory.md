@@ -193,12 +193,14 @@
 | [EXP-192-choreography-3broker-recheck.md](EXP-192-choreography-3broker-recheck.md) | saga 100/s 12s, burst 300/s 60s 계획 | role당 2 instance(예약, 결제, 원장 서비스 JVM) | run당 부하 12s + 수렴 대기 최대 120s(burst 180s); 유효 20/54 run | saga 약 1,200건/run, 서비스별 PostgreSQL | S2/P2 | yes | 유효 20 run 전부 시작 load 게이트 초과(오염 표기)와 증거 9 run, 셀당 n=1~3, burst, X6, base 대조군 실행 0건 |
 | [EXP-219-billing-recovery-isolation.md](EXP-219-billing-recovery-isolation.md) | - | - | B1 공통 마감 S+84초(실행), 비교 조건은 계획 | B1 활성 구독 25건, 대조 3건, 승인 대기 8건(실행) | S0/P0 | yes | rate와 VU 미해당, B1 기능 재현과 Grafana 시각 증거 확인, 유휴 Docker 조건으로 반복 지연 비교 미실행, 용량 주장 미해당 |
 | [EXP-221-rollout-db-budget.md](EXP-221-rollout-db-budget.md) | 추정 40 starts/s 고정 도착; A/B 부하 측정 0회 | 추정 k6 48→80 VU | 추정 60s 예열 + 180s 부하 + 120s 정리; 각 토폴로지 AB/BA/AB | 추정 1,000 상품, 2,000 SKU, 1,440 합성 구매자; 독립 위치 1개 | - | yes | 동일 DB 조회 68건과 이전 세션 0 확인; 통합, 분리 DB, 부하 및 장애 미실행 |
+| [EXP-223-ad-multi-order-attribution.md](EXP-223-ad-multi-order-attribution.md) | 고정 도착률 없음(완료 후 다음 호출) | 명시 스레드 1개 또는 8개, 자동 1개, 경합 연결 2개(계획) | AB/BA 교대 4쌍, 조건당 100입찰 웜업 제외(계획) | 조건당 1,000입찰, 토큰별 1, 2, 20건 주문과 무매칭, 경합 순서별 100회(추정) | S0/P0 | yes | 부하 실행하지 않음. 귀속 일치와 잠금 비용 검증용 합성 시나리오, 운영 용량 주장 미해당 |
+| [EXP-224-ad-adjustment-scaling.md](EXP-224-ad-adjustment-scaling.md) | N/A: 정합성 진단, 용량 부하 0회 | N/A: 용량 동시성 미계측 | 복구 시험 1회, 소량 파일럿 1쌍 | 합성 이력 10건과 변경 12건; 200/600 페이지 | S0/none | yes | A/B 첫 페이지와 복구만 확인; 전체 용량 행렬 미실행, 용량 주장 미해당 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 185 |
+| 실험 파일 | 187 |
 | rate 미기록 | 95 |
 | VU/thread 미기록 | 75 |
 | 가정/공식 절 미기재 | 0 |

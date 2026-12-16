@@ -42,7 +42,7 @@ public class AdBidRepository {
     public Optional<AdBidReservation> findReservation(UUID bidId) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token, conversion_closed_at
                 FROM ad_bid_reservation WHERE bid_id = ?
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
@@ -50,7 +50,7 @@ public class AdBidRepository {
     public Optional<AdBidReservation> findReservationForUpdate(UUID bidId) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token, conversion_closed_at
                 FROM ad_bid_reservation WHERE bid_id = ? FOR UPDATE
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
@@ -64,7 +64,7 @@ public class AdBidRepository {
     public List<AdBidReservation> findExpiredActive(Instant now, int limit) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token, conversion_closed_at
                 FROM ad_bid_reservation
                 WHERE status IN ('RESERVED', 'WON') AND expires_at <= ?
                 ORDER BY expires_at
@@ -79,7 +79,7 @@ public class AdBidRepository {
                 SET status = 'EXPIRED'
                 WHERE bid_id = ? AND status IN ('RESERVED', 'WON') AND expires_at <= ?
                 RETURNING bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                          amount_micros, status, expires_at, created_at, frequency_key, attribution_token
+                          amount_micros, status, expires_at, created_at, frequency_key, attribution_token, conversion_closed_at
                 """, AdBidRepository::mapReservation, bidId, Timestamp.from(now));
         return rows.stream().findFirst();
     }
@@ -155,6 +155,20 @@ public class AdBidRepository {
                 row.getTimestamp("occurred_at").toInstant()), args.toArray());
     }
 
+    /** keyset 대상에서 빠진 과거 전환을 증거 없이 정상 또는 혼합 주문으로 분류하지 않는다. */
+    public long countUnresolvedConversions() {
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM ad_event e
+                LEFT JOIN ad_bid_reservation r ON r.bid_id = e.bid_id
+                LEFT JOIN ad_campaign c ON c.campaign_id = r.campaign_id
+                LEFT JOIN ad_creative cr ON cr.creative_id = r.creative_id
+                WHERE e.event_type = 'CONVERSION'
+                  AND (e.order_id IS NULL OR r.status IS DISTINCT FROM 'CHARGED'
+                    OR c.campaign_id IS NULL OR cr.creative_id IS NULL)
+                """, Long.class);
+        return count == null ? 0L : count;
+    }
+
     /** 귀속 창이 지난 미매칭 후보를 종료해 이후 reconciliation 배치에서 제외한다. */
     public boolean closeConversionCandidate(UUID bidId, Instant now) {
         return jdbc.update("""
@@ -181,12 +195,14 @@ public class AdBidRepository {
     }
 
     private static AdBidReservation mapReservation(ResultSet row, int number) throws SQLException {
+        Timestamp closed = row.getTimestamp("conversion_closed_at");
         return new AdBidReservation(row.getObject("bid_id", UUID.class).toString(),
                 row.getString("request_id"), row.getString("imp_id"),
                 row.getObject("campaign_id", UUID.class).toString(), uuidString(row, "creative_id"),
                 row.getDate("budget_date").toLocalDate().toString(), row.getInt("shard_no"),
                 row.getLong("amount_micros"), AdReservationStatus.valueOf(row.getString("status")),
                 row.getTimestamp("expires_at").toInstant(), row.getTimestamp("created_at").toInstant(),
-                row.getString("frequency_key"), row.getString("attribution_token"));
+                row.getString("frequency_key"), row.getString("attribution_token"),
+                closed == null ? null : closed.toInstant());
     }
 }
