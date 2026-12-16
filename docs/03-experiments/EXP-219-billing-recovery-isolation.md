@@ -224,6 +224,7 @@ ATLAS_MEASURE_NO_DOCKER=1 bash "$LOCK" release dot-exp219-1334
 - 재개 대조: PENDING, `APPROVAL_WINDOW_EXPIRED`, 재시도 창 시작과 가용 시각의 DB 시계 일치
 - 중복 제거: 웜업, 시간 초과 대조, 재시작 준비에서 같은 재개 fixture 사용
 - 재시작 보존: 만료된 lease의 늦은 완료 거절, 주문과 재고 대조, 청구서 중복 및 매입 효과 0건 검사
+- 시험 DB 범위: 주 DB의 `classpath:db/migration`만 적용, 별도 정산 projection과 해당 Flyway 실행 0건
 - 기존 그림: API 변경 전 B1 단건의 기록으로 보존, 현재 호환 수정의 실행 근거나 성능 비교로 사용 금지
 
 ## 저장소 규약과 대조

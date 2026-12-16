@@ -83,6 +83,8 @@ abstract class BillingRecoveryFixtures extends PayPalIntegrationTestSupport {
         properties.add("spring.datasource.url", postgres::getJdbcUrl);
         properties.add("spring.datasource.hikari.jdbc-url", postgres::getJdbcUrl);
         properties.add("spring.flyway.url", postgres::getJdbcUrl);
+        properties.add("spring.flyway.locations", () -> "classpath:db/migration");
+        properties.add("atlas.settlement.projection.enabled", () -> false);
         properties.add("spring.flyway.user", postgres::getUsername);
         properties.add("spring.flyway.password", postgres::getPassword);
         properties.add("spring.datasource.username", postgres::getUsername);
