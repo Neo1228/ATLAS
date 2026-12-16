@@ -35,7 +35,7 @@ public class ExchangeRateQuoteRepository {
         });
     }
 
-    public void saveSuccess(java.math.BigDecimal wonPerUsd, String source, java.time.LocalDate asOfDate) {
+    public void saveSuccess(BigDecimal wonPerUsd, String source, LocalDate asOfDate) {
         jdbc.update("""
                 INSERT INTO payment_fx_quote(id, won_per_usd, source, as_of_date, fetched_at, retry_not_before, updated_at)
                 VALUES (1, ?, ?, ?, clock_timestamp(), NULL, clock_timestamp())
