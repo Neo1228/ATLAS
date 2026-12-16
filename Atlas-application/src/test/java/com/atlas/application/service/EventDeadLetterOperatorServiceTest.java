@@ -62,6 +62,7 @@ class EventDeadLetterOperatorServiceTest {
         ProducerRecord<String, String> wire = EventDeadLetterOperatorService.replayRecord(
                 TOPIC, store.records.getFirst(), published.replayId());
         assertThat(wire.topic()).isEqualTo(TOPIC);
+        assertThat(wire.partition()).isEqualTo(2);
         assertThat(wire.key()).isEqualTo("key-1");
         assertThat(wire.value()).isEqualTo("value-1");
         assertThat(header(wire, "dlq-replay")).isEqualTo(TOPIC + ":2:42");
@@ -129,7 +130,7 @@ class EventDeadLetterOperatorServiceTest {
             int partition, long offset, String key, String value,
             List<EventDeadLetterOperatorService.DlqHeader> headers) {
         return new EventDeadLetterOperatorService.DlqRecord(
-                TOPIC + ".dlq", partition, offset, key, value, headers);
+                TOPIC + ".dlq", partition, offset, 1_700_000_000_000L, key, value, headers);
     }
 
     private static List<EventDeadLetterOperatorService.DlqHeader> originalHeaders(

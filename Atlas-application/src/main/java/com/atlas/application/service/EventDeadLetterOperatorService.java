@@ -140,7 +140,10 @@ public class EventDeadLetterOperatorService {
     }
 
     static ProducerRecord<String, String> replayRecord(String originalTopic, DlqRecord record, String replayId) {
-        ProducerRecord<String, String> replay = new ProducerRecord<>(originalTopic, record.key(), record.value());
+        Integer partition = originalPartition(record);
+        ProducerRecord<String, String> replay = partition == null
+                ? new ProducerRecord<>(originalTopic, record.key(), record.value())
+                : new ProducerRecord<>(originalTopic, partition, record.key(), record.value());
         Headers headers = replay.headers();
         for (DlqHeader header : record.headers()) {
             if (!REPLAY_HEADER.equals(header.key())) {
@@ -151,9 +154,20 @@ public class EventDeadLetterOperatorService {
         return replay;
     }
 
+    private static Integer originalPartition(DlqRecord record) {
+        String value = record.header(ORIGINAL_PARTITION_HEADER);
+        if (value == null || value.isBlank()) return null;
+        try {
+            int partition = Integer.parseInt(value);
+            return partition >= 0 ? partition : null;
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
+    }
+
     private static EventDeadLetterHttpResponse.DlqEntry toResponse(DlqRecord record) {
         return new EventDeadLetterHttpResponse.DlqEntry(record.dlqTopic(), record.partition(), record.offset(),
-                record.key(), record.value(),
+                record.timestamp(), record.key(), record.value(),
                 record.headers().stream()
                         .map(header -> new EventDeadLetterHttpResponse.Header(header.key(), header.value()))
                         .toList());
@@ -177,6 +191,7 @@ public class EventDeadLetterOperatorService {
             String dlqTopic,
             int partition,
             long offset,
+            long timestamp,
             String key,
             String value,
             List<DlqHeader> headers) {
@@ -265,8 +280,8 @@ public class EventDeadLetterOperatorService {
                 String value = header.value() == null ? "" : new String(header.value(), StandardCharsets.UTF_8);
                 headers.add(new DlqHeader(header.key(), value));
             }
-            return new DlqRecord(record.topic(), record.partition(), record.offset(), record.key(), record.value(),
-                    headers);
+            return new DlqRecord(record.topic(), record.partition(), record.offset(), record.timestamp(),
+                    record.key(), record.value(), headers);
         }
 
         @Override

@@ -2,7 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-12-16
-- 관련: [#1312](https://github.com/Neo1228/ATLAS/issues/1312), [ADR-0177](ADR-0177-event-outbox-fencing-and-over-split-consolidation.md), [ADR-0179](ADR-0179-eda-transition-preconditions-and-evidence.md), [ADR-0181](ADR-0181-event-boundary-backlog-inbox-observability.md), [ADR-0185](ADR-0185-event-dlq-shared-fx-and-expiry-cursor.md), [EXP-208](../../03-experiments/EXP-208-remaining-limits-measurement.md)
+- 관련: [#1312](https://github.com/Neo1228/ATLAS/issues/1312), [ADR-0177](ADR-0177-event-outbox-fencing-and-over-split-consolidation.md), [ADR-0179](ADR-0179-eda-transition-preconditions-and-evidence.md), [ADR-0181](ADR-0181-event-boundary-backlog-inbox-observability.md), [ADR-0185](ADR-0185-event-dlq-shared-fx-and-expiry-cursor.md), 후속 [ADR-0188](ADR-0188-eda-polling-ordering-dlq-retry-and-schema-contracts.md), [EXP-208](../../03-experiments/EXP-208-remaining-limits-measurement.md)
 - 관련 결정: [D-280](../00-governance/decision-log.md)
 
 ## 결정

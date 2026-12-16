@@ -112,9 +112,9 @@ class SettlementProjectionKafkaIntegrationTest {
 
     private static String json(SettlementEntryEventResponse.Entry e) {
         return """
-                {"schemaVersion":1,"kind":"ENTRY","ledgerEntryId":"%s","sellerId":"%s","journalId":"%s",
+                {"schemaVersion":1,"kind":"ENTRY","eventId":"%s","ledgerEntryId":"%s","sellerId":"%s","journalId":"%s",
                  "accountCode":"%s","entrySide":"%s","amountWon":%d,"recordedAt":"%s","txId":%d,"eventSeq":%d,
-                 "occurredAt":"%s"}""".formatted(e.ledgerEntryId(), e.sellerId(), e.journalId(), e.accountCode(),
+                 "occurredAt":"%s"}""".formatted(e.ledgerEntryId(), e.ledgerEntryId(), e.sellerId(), e.journalId(), e.accountCode(),
                 e.entrySide(), e.amountWon(), e.recordedAt(), e.txId(), e.eventSeq(), e.occurredAt());
     }
 }
