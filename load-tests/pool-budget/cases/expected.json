@@ -1,0 +1,72 @@
+{
+  "same": {
+    "decision": "OVER",
+    "series": {
+      "SERVER:app": [
+        40,
+        60,
+        40
+      ]
+    },
+    "limits": {
+      "SERVER:app": 59
+    }
+  },
+  "split": {
+    "decision": "WITHIN",
+    "series": {
+      "SERVER:app": [
+        30,
+        45,
+        30
+      ],
+      "SERVER:read": [
+        10,
+        15,
+        10
+      ]
+    },
+    "limits": {
+      "SERVER:app": 45,
+      "SERVER:read": 15
+    }
+  },
+  "pooled": {
+    "decision": "WITHIN",
+    "series": {
+      "CLIENT:txn": [
+        40,
+        60,
+        40
+      ],
+      "SERVER:app": [
+        32,
+        32,
+        32
+      ]
+    },
+    "limits": {
+      "CLIENT:txn": 64,
+      "SERVER:app": 32
+    }
+  },
+  "unknown": {
+    "decision": "UNKNOWN",
+    "series": {
+      "SERVER:app": [
+        30,
+        45,
+        30
+      ],
+      "SERVER:read": [
+        10,
+        15,
+        10
+      ]
+    },
+    "limits": {
+      "SERVER:app": 44,
+      "SERVER:read": null
+    }
+  }
+}
