@@ -128,3 +128,23 @@ if (System.getenv('ATLAS_AUDIT_1343_OUT') != null) {
         outputs.upToDateWhen { false }
     }
 }
+
+// #1342: 자식 JVM에 테스트 전체를 싣지 않는다. 다른 @TestConfiguration과 테스트 application.yml이
+// 운영 빈 및 설정을 가리지 않도록 전용 진입점만 main runtimeClasspath 앞에 붙인다.
+if (System.getenv('ATLAS_AUTH_1342_OUT')?.trim()) {
+    def approvalNode = tasks.register('stageApprovalReentryNode', Sync) {
+        dependsOn tasks.named('testClasses')
+        from(sourceSets.test.output.classesDirs) {
+            include 'com/atlas/payment/ApprovalReentryNode*.class'
+        }
+        into layout.buildDirectory.dir('approval-reentry-node')
+    }
+    tasks.named('test') {
+        dependsOn approvalNode
+        systemProperty 'atlas.auth1342.classpath',
+                files(layout.buildDirectory.dir('approval-reentry-node'), sourceSets.main.runtimeClasspath).asPath
+        systemProperty 'atlas.auth1342.config', project.file('src/main/resources').toURI().toString()
+        systemProperty 'atlas.auth1342.root', rootProject.projectDir.absolutePath
+        outputs.upToDateWhen { false }
+    }
+}

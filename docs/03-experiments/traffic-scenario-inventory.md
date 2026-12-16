@@ -199,18 +199,19 @@
 | [EXP-224-ad-adjustment-scaling.md](EXP-224-ad-adjustment-scaling.md) | N/A: 정합성 진단, 용량 부하 0회 | N/A: 용량 동시성 미계측 | 복구 시험 1회, 소량 파일럿 1쌍 | 합성 이력 10건과 변경 12건; 200/600 페이지 | S0/none | yes | A/B 첫 페이지와 복구만 확인; 전체 용량 행렬 미실행, 용량 주장 미해당 |
 | [EXP-225-ad-daily-close-recovery.md](EXP-225-ad-daily-close-recovery.md) | N/A: UTC 날짜별 복구 작업 | 계획: JVM 1개, 마감 작업 1개 또는 경합 2개 | 축소 수동 호출 1회차, 실제 30초 주기 미측정 | 축소: 4캠페인 × 3일과 전환 36건, 균등과 편중 각 4쌍(예열 제외) | S0/P0 | yes | 단위와 계약 45건, PostgreSQL 40건, 축소 재생 1건, Compose 재기동과 Grafana 2장 검증, 본부하 미측정 |
 | [EXP-226-subscription-state-race.md](EXP-226-subscription-state-race.md) | - | - | - | 합성 구독 1건, 청구서 2건(Compose 스모크) | S0/none | yes | 격리 계약 검증과 진단 시계열; 용량 주장 미해당 |
+| [EXP-227-approval-reentry.md](EXP-227-approval-reentry.md) | - | - | - | - | S0/P0 | yes | 기능·장애 검증, 부하 실측 0건과 용량 주장 미해당 |
 | [EXP-228-ledger-audit-contention.md](EXP-228-ledger-audit-contention.md) | 예비 40건/초, 매입과 환불 1:1(추정) | 앱 1, 2, 4대, 앱당 실행 스레드 40개(추정) | 예열 30초 + 도착 65초 + 추적 30초(추정) | 분개 2.2만, 22.2만, 100만 건, 판매자 100명(추정) | - | yes | 소형 거래 확정과 부분 게시 검증. 전용 자원 미달로 9셀 부하 미측정 |
 
 ## 집계
 
 | 항목 | 값 |
 |---|---:|
-| 실험 파일 | 192 |
-| rate 미기록 | 96 |
-| VU/thread 미기록 | 76 |
+| 실험 파일 | 193 |
+| rate 미기록 | 97 |
+| VU/thread 미기록 | 77 |
 | 가정/공식 절 미기재 | 0 |
 | rate는 있으나 VU 미기재 | 0 |
-| rate와 VU 모두 미기재 | 76 |
+| rate와 VU 모두 미기재 | 77 |
 
 ### rate는 있으나 VU가 없는 문서
 

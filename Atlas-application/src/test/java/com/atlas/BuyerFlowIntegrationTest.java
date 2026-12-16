@@ -50,7 +50,6 @@ import com.atlas.order.service.impl.CheckoutPaymentServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.application.service.PayPalWebhookService;
 import com.atlas.payment.dto.response.PaymentResponse;
-import com.atlas.payment.dto.request.PaymentWebhookSignatureRequest;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.payment.model.PaymentState;
 import tools.jackson.databind.ObjectMapper;
@@ -63,7 +62,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Stream;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
@@ -94,7 +92,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import com.bastiaanjansen.otp.TOTPGenerator;
 
 @Testcontainers
 @AutoConfigureMockMvc(addFilters = false)
@@ -624,7 +621,12 @@ assertUuidV7(paymentOrderId);
         assertThat(unknown.inventoryState()).isEqualTo(ReservationStatus.RESERVED);
         assertThat(unknown.ticketState()).isEqualTo(TicketStatus.CHECKOUT_SUBMITTED);
 
+        // 첫 응답에 ID가 있었다. 새 승인 요청이 아니라 기존 승인의 확인으로 수렴한다.
+        queueOrderStatus("COMPLETED");
+        queueOrderAuthorizationStatus("CREATED");
+        queueOrderCaptureStatus("NONE");
         OrderViewResponse.Order recovered = orders.reconcilePayment(order.orderId(), "authorization-recovery-" + order.orderId());
+        assertThat(providerCalls()).containsEntry("POST /v2/checkout/orders/" + providerOrderId + "/authorize", 1);
         assertThat(recovered.state()).isEqualTo(OrderState.PAID);
         assertThat(recovered.paymentState()).isEqualTo(PaymentState.CAPTURED);
         assertThat(recovered.paymentAttemptId()).isEqualTo(unknown.paymentAttemptId());
@@ -739,6 +741,9 @@ assertUuidV7(paymentOrderId);
         queueAuthorizationStatus("UNKNOWN");
         OrderViewResponse.Order unknown = orders.completePaymentApproval(order.orderId(), providerOrderId);
         assertThat(unknown.paymentState()).isEqualTo(PaymentState.UNKNOWN);
+        queueOrderStatus("COMPLETED");
+        queueOrderAuthorizationStatus("CREATED");
+        queueOrderCaptureStatus("NONE");
         mockMvc.perform(post("/api/orders/{orderId}/reconcile", order.orderId())
                         .header("Idempotency-Key", "reconcile-" + order.orderId()))
                 .andExpect(status().isOk())

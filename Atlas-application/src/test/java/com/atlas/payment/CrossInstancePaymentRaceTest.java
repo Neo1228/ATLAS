@@ -2,7 +2,10 @@ package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +20,7 @@ import com.atlas.catalog.service.SellerService;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.dto.response.PaymentProviderResponse;
 import com.atlas.payment.dto.response.PaymentResponse;
+import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentPhase;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.persistence.entity.PaymentAttempt;
@@ -51,6 +55,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.JdkIdGenerator;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -93,6 +99,7 @@ class CrossInstancePaymentRaceTest extends PayPalIntegrationTestSupport {
     @Autowired private SellerService sellers;
     @Autowired private ProductService products;
 
+    @Autowired private PaymentProvider realProvider;
     @Autowired private PaymentService payments;
     @Autowired private PaymentAttemptRepository paymentAttempts;
     @Autowired private PaymentRecoveryRepository recovery;
@@ -201,6 +208,224 @@ class CrossInstancePaymentRaceTest extends PayPalIntegrationTestSupport {
         assertThat(paymentAttempts.findByOrderId(orderId).orElseThrow().getProviderCallClaimToken()).isNull();
     }
 
+    @Test
+    void activeClaimCoversLookupAuthorizeAndExpiryWithoutKeepingARowLock() throws Exception {
+        PaymentResponse pending = pendingApproval();
+        UUID attempt = pending.attemptId();
+        jdbc.update("""
+                UPDATE payment_attempt SET approval_expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second'
+                WHERE attempt_id = ?
+                """, attempt);
+        jdbc.update("""
+                UPDATE payment_recovery_job SET lease_token = ?, lease_until = CURRENT_TIMESTAMP + INTERVAL '1 minute',
+                      attempt_count = 3 WHERE payment_attempt_id = ?
+                """, UUID.randomUUID(), attempt);
+        var initial = recoveryBudget(attempt);
+        ApprovalGate gate = gate(null);
+        PaymentServiceImpl other = newPaymentService(realProvider);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<PaymentResponse> first = executor.submit(() -> complete(gate.service(), pending));
+            try {
+                gate.await();
+                UUID token = token(attempt);
+                assertThat(token).isNotNull();
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                    assertThat(jdbc.queryForObject("""
+                            SELECT attempt_id FROM payment_attempt WHERE attempt_id = ? FOR UPDATE NOWAIT
+                            """, UUID.class, attempt)).isEqualTo(attempt);
+                    status.setRollbackOnly();
+                });
+                assertThat(complete(other, pending).state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+                assertThat(other.resolveExpiredApproval(attempt, "expiry-racing-return").state())
+                        .isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+                assertThat(token(attempt)).isEqualTo(token);
+                assertThat(recoveryBudget(attempt)).isEqualTo(initial);
+                assertThat(providerCalls()).containsEntry("GET " + providerPath(pending), 1)
+                        .containsEntry("POST " + providerPath(pending) + "/authorize", 1);
+                assertThat(authorizationOrderIds().values()).containsExactly(pending.providerOrderId());
+            } finally {
+                gate.release();
+            }
+            assertThat(first.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.AUTHORIZED);
+        }
+        assertThat(token(attempt)).isNull();
+        orders.reconcilePayment(pending.orderId(), "capture-after-return");
+        assertThat(payments.find(pending.orderId()).state()).isEqualTo(PaymentState.CAPTURED);
+        Map<String, Integer> terminal = providerCalls();
+        orders.completePaymentApproval(pending.orderId(), pending.providerOrderId());
+        assertThat(providerCalls()).isEqualTo(terminal);
+        assertThat(captureRequestCount()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM settlement_journal WHERE source_attempt_id = ?",
+                Integer.class, attempt)).isEqualTo(1);
+    }
+
+    @Test
+    void staleSuccessAndLateFailureCannotClearATakeoverOrRestartAnAuthorization() throws Exception {
+        for (boolean failure : new boolean[] {false, true}) {
+            PaymentResponse pending = pendingApproval();
+            ApprovalGate first = gate(failure ? PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE : null);
+            ApprovalGate takeover = gate(null);
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                Future<PaymentResponse> stale = executor.submit(() -> complete(first.service(), pending));
+                Future<PaymentResponse> current;
+                try {
+                    first.await();
+                    UUID oldToken = token(pending.attemptId());
+                    expireClaim(pending.attemptId());
+                    queueOrderStatus("COMPLETED");
+                    queueOrderAuthorizationStatus("CREATED");
+                    queueOrderCaptureStatus("NONE");
+                    current = executor.submit(() -> complete(takeover.service(), pending));
+                    takeover.await();
+                    UUID newToken = token(pending.attemptId());
+                    assertThat(newToken).isNotNull().isNotEqualTo(oldToken);
+                    first.release();
+                    assertThat(stale.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.UNKNOWN);
+                    assertThat(token(pending.attemptId())).isEqualTo(newToken);
+                } finally {
+                    first.release();
+                    takeover.release();
+                }
+                assertThat(current.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.AUTHORIZED);
+            }
+            assertThat(token(pending.attemptId())).isNull();
+            assertThat(providerCalls()).containsEntry("GET " + providerPath(pending), 2)
+                    .containsEntry("POST " + providerPath(pending) + "/authorize", 1);
+        }
+    }
+
+    @Test
+    void lateUnreplacedProofSurvivesButConcurrentCancellationPreventsCapture() throws Exception {
+        PaymentResponse pending = pendingApproval();
+        ApprovalGate first = gate(null);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<PaymentResponse> response = executor.submit(() -> complete(first.service(), pending));
+            try {
+                first.await();
+                new TransactionTemplate(transactionManager).executeWithoutResult(
+                        status -> payments.prohibitNewOrderCapture(pending.orderId()));
+                expireClaim(pending.attemptId());
+            } finally {
+                first.release();
+            }
+            assertThat(response.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.AUTHORIZED);
+        }
+        assertThat(payments.reconcile(pending.orderId(), "capture-blocked").state())
+                .isEqualTo(PaymentState.AUTHORIZED);
+        assertThat(payments.voidAuthorization(pending.orderId(), "cancel-after-authorization").state())
+                .isEqualTo(PaymentState.VOIDED);
+        assertThat(captureRequestCount()).isZero();
+    }
+
+    @Test
+    void invalidTokenFailsBeforeDispatchAndInvalidEvidenceReleasesOnlyItsOwnClaim() {
+        PaymentResponse pending = pendingApproval();
+        assertThatThrownBy(() -> payments.completeApproval(pending.orderId(), "other-order"))
+                .isInstanceOfSatisfying(PaymentException.class,
+                        error -> assertThat(error.code()).isEqualTo(PaymentException.Code.INVALID_REQUEST));
+        assertThat(providerCalls()).doesNotContainKey("GET " + providerPath(pending));
+        assertThat(token(pending.attemptId())).isNull();
+        PaymentProvider invalid = mock(PaymentProvider.class, delegatesTo(realProvider));
+        doAnswer(invocation -> {
+            throw new PaymentException(PaymentException.Code.INVALID_REQUEST, "invalid order evidence");
+        }).when(invalid).completeApproval(any(), any());
+        var amounts = jdbc.queryForMap("SELECT provider_amount_minor, provider_currency FROM payment_attempt "
+                + "WHERE attempt_id = ?", pending.attemptId());
+        assertThatThrownBy(() -> complete(newPaymentService(invalid), pending))
+                .isInstanceOf(PaymentException.class);
+        assertThat(token(pending.attemptId())).isNull();
+        assertThat(payments.find(pending.orderId()).state()).isEqualTo(PaymentState.UNKNOWN);
+        assertThat(jdbc.queryForMap("SELECT provider_amount_minor, provider_currency FROM payment_attempt "
+                + "WHERE attempt_id = ?", pending.attemptId())).isEqualTo(amounts);
+    }
+
+    @Test
+    void failedResultTransactionRetainsTheOriginalClaimUntilALaterLookup() {
+        PaymentResponse pending = pendingApproval();
+        PaymentAttemptRepository broken = mock(PaymentAttemptRepository.class, delegatesTo(paymentAttempts));
+        doAnswer(invocation -> {
+            PaymentAttempt row = invocation.getArgument(0);
+            if (row.getState() == PaymentState.AUTHORIZED) {
+                throw new IllegalStateException("synthetic result rollback");
+            }
+            return paymentAttempts.save(row);
+        }).when(broken).save(any(PaymentAttempt.class));
+
+        assertThatThrownBy(() -> complete(newPaymentService(realProvider, broken), pending))
+                .isInstanceOf(IllegalStateException.class).hasMessage("synthetic result rollback");
+        assertThat(token(pending.attemptId())).isNotNull();
+        assertThat(payments.find(pending.orderId()).state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+        expireClaim(pending.attemptId());
+        queueOrderStatus("COMPLETED");
+        queueOrderAuthorizationStatus("CREATED");
+        queueOrderCaptureStatus("NONE");
+        assertThat(complete(payments, pending).state()).isEqualTo(PaymentState.AUTHORIZED);
+        assertThat(providerCalls()).containsEntry("POST " + providerPath(pending) + "/authorize", 1);
+    }
+
+    private PaymentResponse pendingApproval() {
+        UUID orderId = createReservedOrder();
+        orders.submitPayment(orderId);
+        PaymentResponse pending = payments.find(orderId);
+        assertThat(pending.state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+        return pending;
+    }
+
+    private static PaymentResponse complete(PaymentService service, PaymentResponse pending) {
+        return service.completeApproval(pending.orderId(), pending.providerOrderId());
+    }
+
+    private static String providerPath(PaymentResponse pending) {
+        return "/v2/checkout/orders/" + pending.providerOrderId();
+    }
+
+    private ApprovalGate gate(PaymentException.Code lateFailure) {
+        CountDownLatch dispatched = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        PaymentProvider held = mock(PaymentProvider.class, delegatesTo(realProvider));
+        doAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            PaymentProviderResponse result = realProvider.completeApproval(
+                    invocation.getArgument(0), invocation.getArgument(1));
+            dispatched.countDown();
+            assertThat(resume.await(20, TimeUnit.SECONDS)).isTrue();
+            if (lateFailure != null) throw new PaymentException(lateFailure, "late provider failure");
+            return result;
+        }).when(held).completeApproval(any(), any());
+        return new ApprovalGate(newPaymentService(held), dispatched, resume);
+    }
+
+    private record ApprovalGate(PaymentService service, CountDownLatch dispatched, CountDownLatch resume) {
+        void await() throws InterruptedException {
+            assertThat(dispatched.await(10, TimeUnit.SECONDS)).isTrue();
+        }
+
+        void release() {
+            resume.countDown();
+        }
+    }
+
+    private void expireClaim(UUID attemptId) {
+        jdbc.update("""
+                UPDATE payment_attempt SET provider_call_claim_until = clock_timestamp() - INTERVAL '1 second'
+                WHERE attempt_id = ?
+                """, attemptId);
+    }
+
+    private UUID token(UUID attemptId) {
+        return jdbc.queryForObject("SELECT provider_call_claim_token FROM payment_attempt WHERE attempt_id = ?",
+                UUID.class, attemptId);
+    }
+
+    private Map<String, Object> recoveryBudget(UUID attemptId) {
+        return jdbc.queryForMap("""
+                SELECT lease_token, lease_until, attempt_count, retry_window_started_at, available_at,
+                       approval_expires_at, authorization_request_id
+                FROM payment_recovery_job j JOIN payment_attempt a ON a.attempt_id = j.payment_attempt_id
+                WHERE a.attempt_id = ?
+                """, attemptId);
+    }
+
     private UUID createAuthorizedAttempt() {
         UUID orderId = createReservedOrder();
         payments.prepareInitial(orderId, new BigDecimal("17200"));
@@ -216,8 +441,12 @@ class CrossInstancePaymentRaceTest extends PayPalIntegrationTestSupport {
     }
 
     private PaymentServiceImpl newPaymentService(PaymentProvider provider) {
+        return newPaymentService(provider, paymentAttempts);
+    }
+
+    private PaymentServiceImpl newPaymentService(PaymentProvider provider, PaymentAttemptRepository attempts) {
         OwnerLocks instanceLocks = new OwnerLocks();
-        return new PaymentServiceImpl(paymentAttempts, recovery, transactionManager, provider, fxConversionService,
+        return new PaymentServiceImpl(attempts, recovery, transactionManager, provider, fxConversionService,
                 instanceLocks, refundWorkflow, webhookProcessor, new JdkIdGenerator(), Clock.systemUTC(),
                 "http://127.0.0.1:8080", Duration.ofSeconds(30), Duration.ofMinutes(30),
                 Duration.ofSeconds(2), Duration.ofSeconds(10));

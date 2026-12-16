@@ -174,6 +174,11 @@ class BillingRecoveryControlsIntegrationTest extends BillingRecoveryFixtures {
     void timeoutDoesNotReleaseOrCaptureBeforeARealLookupResolvesTheSameAttempt(TestReporter reporter) throws Exception {
         Approval a = parked();
         stageExpired(a);
+        // DB에서 재개한 기한이 JVM 시계에서도 지났도록 시험용 경계만 앞당긴다.
+        Instant jvmPast = Instant.now().minusSeconds(1);
+        if (payments.findCheckout(a.checkout()).approvalExpiresAt().isAfter(jvmPast)) {
+            expire(a, jvmPast);
+        }
         delayNextOrderLookup(a.providerId(), Duration.ofSeconds(12));
         AtomicBoolean sawUnknown = new AtomicBoolean();
         doAnswer(invocation -> {
@@ -195,7 +200,13 @@ class BillingRecoveryControlsIntegrationTest extends BillingRecoveryFixtures {
         recoveryWorker.poll();
         assertThat(System.nanoTime() - start).isGreaterThanOrEqualTo(TimeUnit.SECONDS.toNanos(9));
         assertThat(sawUnknown.get()).isTrue();
-        // 같은 poll에서 owner가 조회해 승인 대기로 다시 돌려보낼 수 있다. 실제 종료까지만 재실행한다.
+        assertThat(providerCalls().get(a.route())).isEqualTo(1);
+        assertThat(payments.findCheckout(a.checkout()).state()).isEqualTo(PaymentState.UNKNOWN);
+        assertThat(inventory.find(a.seller(), a.sku()).reserved()).isOne();
+        assertThat(authorizationOrderIds()).doesNotContainValue(a.providerId());
+
+        // 시간 초과 뒤에는 구매자 대기만으로 종료하지 않고, 사업자의 확정 만료를 다음 조회에서 확인한다.
+        exposeProviderRecoveryEvidence(a.providerId(), true);
         for (int tick = 0; tick < 5 && !"COMPLETED".equals(jobStatus(a.attempt())); tick++) {
             Thread.sleep(1000);
             recoveryWorker.poll();

@@ -51,6 +51,9 @@ public abstract class PayPalIntegrationTestSupport {
     private static final Map<String, String> CAPTURE_IDS_BY_REQUEST_ID = new ConcurrentHashMap<>();
     private static final Map<String, String> CAPTURE_IDS_BY_ORDER_ID = new ConcurrentHashMap<>();
     private static final Map<String, String> AUTHORIZATION_ORDER_IDS = new ConcurrentHashMap<>();
+    private static final Map<String, String> RECORDED_AUTHORIZATION_STATUSES = new ConcurrentHashMap<>();
+    private static final Set<String> OBSERVABLE_RECOVERY_ORDERS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> VOIDED_UNAPPROVED_ORDERS = ConcurrentHashMap.newKeySet();
     private static final Queue<String> AUTHORIZATION_STATUSES = new ConcurrentLinkedQueue<>();
     private static final Queue<String> ORDER_STATUSES = new ConcurrentLinkedQueue<>();
     private static final Queue<String> ORDER_CREATE_STATUSES = new ConcurrentLinkedQueue<>();
@@ -151,7 +154,26 @@ public abstract class PayPalIntegrationTestSupport {
     /** 구매자 승인 전 order를 승인 대기로 보이게 한다. 기본은 꺼져 있어 모든 order가 승인된 것으로 응답한다. */
     protected static void requireBuyerApproval() { STRICT_BUYER_APPROVAL.set(true); }
     /** 구매자가 PayPal 화면에서 이 order를 승인했다(ATLAS 호출 없음). */
-    protected static void approveAtPayPal(String providerOrderId) { APPROVED_ORDERS.add(providerOrderId); }
+    protected static void approveAtPayPal(String providerOrderId) {
+        synchronized (STUB_LOCK) {
+            if (!VOIDED_UNAPPROVED_ORDERS.contains(providerOrderId)) APPROVED_ORDERS.add(providerOrderId);
+        }
+    }
+
+    /**
+     * 복구 시점에 사업자의 결과가 조회에도 나타나는 조건. 구매자가 승인하지 않았고 승인·매입이
+     * 기록되지 않은 주문에만 독립 사업자의 만료를 주입한다. 앱의 기한이 이를 보장한다는 뜻은 아니다.
+     */
+    protected static void exposeProviderRecoveryEvidence(String orderId, boolean expireUnapproved) {
+        synchronized (STUB_LOCK) {
+            if (orderId == null || !ORDERS.containsKey(orderId)) return;
+            OBSERVABLE_RECOVERY_ORDERS.add(orderId);
+            if (expireUnapproved && !APPROVED_ORDERS.contains(orderId)
+                    && !AUTHORIZATION_ORDER_IDS.containsValue(orderId) && !CAPTURE_IDS_BY_ORDER_ID.containsKey(orderId)) {
+                VOIDED_UNAPPROVED_ORDERS.add(orderId);
+            }
+        }
+    }
     protected static int exchangeRateRequestCount() { return EXCHANGE_RATE_REQUESTS.get(); }
 
     /** 경로별 provider 호출 수 스냅샷. */
@@ -208,6 +230,9 @@ public abstract class PayPalIntegrationTestSupport {
         CAPTURE_IDS_BY_REQUEST_ID.clear();
         CAPTURE_IDS_BY_ORDER_ID.clear();
         AUTHORIZATION_ORDER_IDS.clear();
+        RECORDED_AUTHORIZATION_STATUSES.clear();
+        OBSERVABLE_RECOVERY_ORDERS.clear();
+        VOIDED_UNAPPROVED_ORDERS.clear();
         AUTHORIZATION_STATUSES.clear();
         ORDER_STATUSES.clear();
         ORDER_CREATE_STATUSES.clear();
@@ -301,12 +326,16 @@ public abstract class PayPalIntegrationTestSupport {
                     if (amount == null) return resourceNotFound();
                     MockResponse rejected = pollRejection("authorize");
                     if (rejected != null) return rejected;
-                    if (STRICT_BUYER_APPROVAL.get() && !APPROVED_ORDERS.contains(orderId)) {
-                        return unprocessable("ORDER_NOT_APPROVED", "Payer has not yet approved the Order for payment.");
-                    }
                     String requestId = request.getHeader("PayPal-Request-Id");
                     String authId;
+                    String status;
+                    boolean disconnect;
                     synchronized (STUB_LOCK) {
+                        if (VOIDED_UNAPPROVED_ORDERS.contains(orderId)
+                                || (STRICT_BUYER_APPROVAL.get() && !APPROVED_ORDERS.contains(orderId))) {
+                            return unprocessable("ORDER_NOT_APPROVED",
+                                    "Payer has not yet approved the Order for payment.");
+                        }
                         authId = requestId == null ? null : AUTHORIZATION_IDS_BY_REQUEST_ID.get(requestId);
                         if (authId == null) {
                             // 실제 Sandbox: 이미 승인한 주문을 다른 Request-Id 로 다시 승인하면 422 다(EXP-081).
@@ -317,12 +346,13 @@ public abstract class PayPalIntegrationTestSupport {
                             if (requestId != null) AUTHORIZATION_IDS_BY_REQUEST_ID.put(requestId, authId);
                             AUTHORIZATION_ORDER_IDS.put(authId, orderId);
                         }
+                        AUTHORIZATIONS.put(authId, amount);
+                        disconnect = DISCONNECT_NEXT_AUTHORIZATION.compareAndSet(true, false);
+                        status = disconnect ? "CREATED" : nextStatus(AUTHORIZATION_STATUSES, "CREATED");
+                        RECORDED_AUTHORIZATION_STATUSES.put(authId, status);
                     }
-                    AUTHORIZATIONS.put(authId, amount);
-                    if (DISCONNECT_NEXT_AUTHORIZATION.compareAndSet(true, false)) {
-                        return new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST);
-                    }
-                    return authorized(orderId, authId, amount, nextStatus(AUTHORIZATION_STATUSES, "CREATED"));
+                    if (disconnect) return new MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST);
+                    return authorized(orderId, authId, amount, status);
                 }
                 if (path.matches("/v2/checkout/orders/[^/]+/capture") && "POST".equals(method)) {
                     String orderId = lastSegment(path.substring(0, path.lastIndexOf('/')));
@@ -345,12 +375,21 @@ public abstract class PayPalIntegrationTestSupport {
                         return delayedLookup(orderId, captured(orderId, capturedId,
                                 CAPTURES.getOrDefault(capturedId, amount), "COMPLETED"));
                     }
-                    String orderStatus = nextStatus(ORDER_STATUSES,
-                            STRICT_BUYER_APPROVAL.get() && !APPROVED_ORDERS.contains(orderId)
-                                    ? "PAYER_ACTION_REQUIRED" : "APPROVED");
-                    String authorizationStatus = nextStatus(ORDER_AUTHORIZATION_STATUSES, null);
-                    String captureStatus = nextStatus(ORDER_CAPTURE_STATUSES,
-                            "COMPLETED".equals(orderStatus) ? "COMPLETED" : null);
+                    String explicitOrderStatus = ORDER_STATUSES.poll();
+                    String observedAuthorization = OBSERVABLE_RECOVERY_ORDERS.contains(orderId)
+                            ? recordedAuthorizationIdOf(orderId) : null;
+                    String recordedStatus = observedAuthorization == null ? null
+                            : RECORDED_AUTHORIZATION_STATUSES.get(observedAuthorization);
+                    String orderStatus;
+                    if (explicitOrderStatus != null) orderStatus = explicitOrderStatus;
+                    else if (VOIDED_UNAPPROVED_ORDERS.contains(orderId)) orderStatus = "VOIDED";
+                    else if (recordedStatus != null) orderStatus = "COMPLETED";
+                    else orderStatus = STRICT_BUYER_APPROVAL.get() && !APPROVED_ORDERS.contains(orderId)
+                            ? "PAYER_ACTION_REQUIRED" : "APPROVED";
+                    String authorizationStatus = nextStatus(ORDER_AUTHORIZATION_STATUSES,
+                            explicitOrderStatus == null ? recordedStatus : null);
+                    String captureStatus = nextStatus(ORDER_CAPTURE_STATUSES, "COMPLETED".equals(orderStatus)
+                            && (explicitOrderStatus != null || recordedStatus == null) ? "COMPLETED" : null);
                     String resources = "";
                     if (authorizationStatus != null && !"NONE".equals(authorizationStatus)) {
                         resources = "\"authorizations\":[{\"id\":\"" + authorizationIdOf(orderId)
@@ -401,7 +440,9 @@ public abstract class PayPalIntegrationTestSupport {
                     if (!AUTHORIZATIONS.containsKey(authId)) return resourceNotFound();
                     MockResponse rejected = pollRejection("void");
                     if (rejected != null) return rejected;
-                    return json("{\"id\":\"" + authId + "\",\"status\":\"" + nextStatus(VOID_STATUSES, "VOIDED") + "\"}");
+                    String status = nextStatus(VOID_STATUSES, "VOIDED");
+                    if ("VOIDED".equals(status)) RECORDED_AUTHORIZATION_STATUSES.put(authId, status);
+                    return json("{\"id\":\"" + authId + "\",\"status\":\"" + status + "\"}");
                 }
                 if (path.matches("/v2/payments/captures/[^/]+/refund") && "POST".equals(method)) {
                     String captureId = lastSegment(path.substring(0, path.lastIndexOf('/')));
@@ -508,11 +549,16 @@ public abstract class PayPalIntegrationTestSupport {
 
     /** 이 주문에 대해 stub 이 발급한 승인 ID. 없으면(승인 전 조회) 주문 ID 로 만든 임의 값. */
     private static String authorizationIdOf(String orderId) {
+        String recorded = recordedAuthorizationIdOf(orderId);
+        return recorded == null ? "AUTH-" + orderId : recorded;
+    }
+
+    private static String recordedAuthorizationIdOf(String orderId) {
         return AUTHORIZATION_ORDER_IDS.entrySet().stream()
                 .filter(entry -> entry.getValue().equals(orderId))
                 .map(Map.Entry::getKey)
                 .findFirst()
-                .orElse("AUTH-" + orderId);
+                .orElse(null);
     }
 
     /**

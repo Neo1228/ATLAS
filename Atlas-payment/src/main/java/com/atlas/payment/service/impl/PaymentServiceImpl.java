@@ -7,6 +7,9 @@ import com.atlas.payment.provider.PaymentOperation;
 import com.atlas.payment.dto.request.PaymentRequest;
 import com.atlas.payment.model.PaymentPhase;
 import com.atlas.payment.service.PaymentService;
+import com.atlas.payment.service.ApprovalObserver;
+import com.atlas.payment.service.ApprovalObserver.Claim;
+import com.atlas.payment.service.ApprovalObserver.Path;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.model.PaymentRefundState;
 import com.atlas.payment.exception.PaymentException;
@@ -61,6 +64,19 @@ public class PaymentServiceImpl implements PaymentService {
     private final Duration providerCallClaimTtl;
     private final IdGenerator ids;
     private final Clock clock;
+    private final ApprovalObserver approvals;
+
+    // 기존 직접 조립 경로(순수 단위 시험과 별도 JVM 락을 흉내 내는 서비스).
+    public PaymentServiceImpl(PaymentAttemptRepository repository, PaymentRecoveryRepository recovery,
+            PlatformTransactionManager transactionManager, PaymentProvider psp,
+            FxConversionService fxConversionService, OwnerLocks ownerLocks,
+            PaymentRefunds refunds, PaymentWebhooks webhooks, IdGenerator ids, Clock clock,
+            String publicBaseUrl, Duration recoveryInitialDelay, Duration approvalTtl,
+            Duration providerConnectTimeout, Duration providerReadTimeout) {
+        this(repository, recovery, transactionManager, psp, fxConversionService, ownerLocks,
+                refunds, webhooks, ids, clock, publicBaseUrl, recoveryInitialDelay, approvalTtl,
+                providerConnectTimeout, providerReadTimeout, new ApprovalObserver() { });
+    }
 
     @Autowired
     public PaymentServiceImpl(PaymentAttemptRepository repository, PaymentRecoveryRepository recovery,
@@ -71,7 +87,9 @@ public class PaymentServiceImpl implements PaymentService {
             @Value("${atlas.payment.recovery.initial-delay:PT30S}") Duration recoveryInitialDelay,
             @Value("${atlas.payment.approval-ttl:PT30M}") Duration approvalTtl,
             @Value("${atlas.payment.paypal.connect-timeout:PT2S}") Duration providerConnectTimeout,
-            @Value("${atlas.payment.paypal.read-timeout:PT10S}") Duration providerReadTimeout) {
+            @Value("${atlas.payment.paypal.read-timeout:PT10S}") Duration providerReadTimeout,
+            ApprovalObserver approvals) {
+        this.approvals = Objects.requireNonNull(approvals);
         this.repository = Objects.requireNonNull(repository);
         this.recovery = Objects.requireNonNull(recovery);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
@@ -189,31 +207,37 @@ public class PaymentServiceImpl implements PaymentService {
             }
             if (current.getPaymentPhase() != PaymentPhase.AUTHORIZATION
                     || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
-                return new PhaseStart(current, null, PaymentPhase.AUTHORIZATION, null, null);
+                return PhaseStart.skipped(current, PaymentPhase.AUTHORIZATION);
             }
-            Instant databaseNow = repository.databaseNow();
-            if (current.getProviderCallClaimToken() != null
-                    && current.getProviderCallClaimUntil().isAfter(databaseNow)) {
-                return new PhaseStart(current, null, PaymentPhase.AUTHORIZATION, null, null);
-            }
-            UUID claimToken = UUID.randomUUID();
-            current.setProviderCallClaim(claimToken, databaseNow.plus(providerCallClaimTtl));
-            PaymentRequest request = providerRequest(current, PaymentPhase.AUTHORIZATION);
-            repository.save(current);
-            recovery.activateAttemptFromBuyer(current.getAttemptId(), recoveryInitialDelay);
-            return new PhaseStart(current, request, PaymentPhase.AUTHORIZATION,
-                    phaseRequestId(current, PaymentPhase.AUTHORIZATION), claimToken);
+            return claimLocked(current, PaymentPhase.AUTHORIZATION, Path.BUYER);
         });
+        return dispatchApproval(Objects.requireNonNull(start));
+    }
+
+    private PaymentResponse dispatchApproval(PhaseStart start) {
         if (start.request() == null) return toResponse(start.attempt());
         PaymentProviderResponse result;
         try {
-            result = psp.completeApproval(start.request(), providerOrderId);
+            result = psp.completeApproval(start.request(), start.request().providerOrderId());
         } catch (PaymentException exception) {
-            if (exception.code() != PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE) throw exception;
-            return toResponse(finalizePhase(start, null, PaymentProviderResponse.Outcome.UNKNOWN));
+            return toResponse(providerFailure(start, exception));
         }
+        // 별도 결과 트랜잭션이 실패하면 기존 점유를 그대로 둔다. provider 오류로 오인하지 않는다.
         return toResponse(finalizePhase(start, result, result.outcome()));
     }
+
+    private PaymentAttempt providerFailure(PhaseStart start, PaymentException exception) {
+        if (exception.code() == PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE) {
+            return finalizePhase(start, null, PaymentProviderResponse.Outcome.UNKNOWN);
+        }
+        // 반환 token 불일치는 점유 전에 거절한다. 점유 후 응답 검증 실패는 결제 확정이 아니다.
+        // 현재 실행자의 점유만 내려 재대조를 허용하고 기존 금액·환율·확정 상태를 보존한다.
+        if (exception.code() == PaymentException.Code.INVALID_REQUEST && start.approval()) {
+            finalizePhase(start, null, PaymentProviderResponse.Outcome.UNKNOWN);
+        }
+        throw exception;
+    }
+
     @Override
     public PaymentResponse reconcile(UUID orderId, String idempotencyKey) {
         Preconditions.validateOwnerAndKey(orderId, idempotencyKey, "orderId");
@@ -278,52 +302,25 @@ public class PaymentServiceImpl implements PaymentService {
         if (attemptId == null || idempotencyKey == null || idempotencyKey.isBlank()) {
             throw Preconditions.invalidRequest("attemptId and idempotencyKey required");
         }
-        PaymentAttempt current = Objects.requireNonNull(transactions.execute(status ->
-                repository.findWithLockByAttemptId(attemptId)
-                        .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId))));
-        // 이미 확정된 결과(capture/void/decline)는 뒤집지 않는다. owner 적용만 남았다.
-        if (current.getState().isTerminal() || current.getProviderOrderId() == null
-                || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
-            return toResponse(current);
-        }
-        // 승인 화면 이탈 여부를 추정하지 않고 provider에 실제 상태를 확인한다. 승인 화면에서
-        // 이탈했더라도 capture가 이미 확정됐을 수 있으므로, 조회 없이 void하면 자금 이동을
-        // 놓친다.
-        // checkout은 승인 확인까지만 한다. 같은 호출에서 capture하면 원격 재고 claim을 확인하기 전에 돈이 움직인다.
-        // authorize 이후의 claim → capture는 owner 적용(CheckoutPaymentService.reconcile)이 이어 받는다.
-        PaymentResponse reconciled = current.getCheckoutId() == null
-                ? reconcile(current.getOrderId(), idempotencyKey + ":get")
-                : reconcileCheckoutAuthorization(current.getCheckoutId(), idempotencyKey + ":get");
-        if (reconciled.state().isTerminal() || !reconciled.authorizationActive()
-                || reconciled.state() != PaymentState.AUTHORIZATION_PENDING) {
-            return reconciled;
-        }
-        // 아직 승인 전임이 provider 조회로 확인됐다. 이 시점에는 PayPal authorization이
-        // 존재하지 않는다(승인 후 우리가 /authorize를 호출해야 생성된다). 따라서 취소할 자금이
-        // 없고, order를 로컬에서 VOIDED로 닫으면 owner 적용이 재고·슬롯을 정리한다.
-        // 승인 대기 flag를 함께 내려야 APPLY 단계로 넘어갈 수 있다.
-        PaymentAttempt closed = Objects.requireNonNull(transactions.execute(status -> {
-            PaymentAttempt latest = repository.findWithLockByAttemptId(attemptId)
+        PhaseStart start = transactions.execute(status -> {
+            PaymentAttempt current = repository.findWithLockByAttemptId(attemptId)
                     .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
-            // 다른 인스턴스가 지금 authorization을 호출 중이면 위 pending은 "승인 전"의 증거가 아니다.
-            // 이때 VOIDED로 닫으면 그 호출이 만든 authorization을 우리가 기록하지 못해 추적할 수 없게 된다.
-            if (latest.getProviderCallClaimUntil() != null
-                    && latest.getProviderCallClaimUntil().isAfter(repository.databaseNow())) {
-                return latest;
+            if (current.getPaymentPhase() != PaymentPhase.AUTHORIZATION || current.getProviderOrderId() == null
+                    || current.getState() != PaymentState.AUTHORIZATION_PENDING) {
+                return PhaseStart.skipped(current, PaymentPhase.AUTHORIZATION);
             }
-            if (latest.getState().isTerminal()
-                    || latest.getState() != PaymentState.AUTHORIZATION_PENDING) {
-                return latest;
-            }
-            latest.setApprovalExpiresAt(null);
-            latest.setState(PaymentState.VOIDED);
-            latest.setPaymentPhase(PaymentPhase.AUTHORIZATION);
-            latest.setAuthorizationActive(false);
-            repository.save(latest);
-            recovery.markAttemptForApplication(attemptId);
-            return latest;
-        }));
-        return toResponse(closed);
+            return claimLocked(current, PaymentPhase.AUTHORIZATION, Path.EXPIRY);
+        });
+        // 승인까지만 진행한다. 취소 의사와 원격 재고 claim을 확인한 owner만 매입할 수 있다.
+        return dispatchApproval(Objects.requireNonNull(start));
+    }
+
+    static boolean approvalDue(Instant deadline, Instant now) {
+        return deadline == null || !now.isBefore(deadline);
+    }
+
+    static boolean claimLive(Instant until, Instant now) {
+        return until != null && until.isAfter(now);
     }
 
     @Override
@@ -571,60 +568,73 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     private record PhaseStart(PaymentAttempt attempt, PaymentRequest request,
-            PaymentPhase phase, String requestId, UUID claimToken) {}
+            PaymentPhase phase, String requestId, UUID claimToken, Path path, long startedNanos) {
+        static PhaseStart skipped(PaymentAttempt current, PaymentPhase phase) {
+            return new PhaseStart(current, null, phase, null, null, null, 0);
+        }
+
+        boolean approval() {
+            return phase == PaymentPhase.AUTHORIZATION && request != null && request.providerOrderId() != null;
+        }
+    }
 
     private PhaseStart reservePhase(UUID attemptId, PaymentPhase phase, boolean continueCapture) {
         return transactions.execute(status -> {
             PaymentAttempt current = repository.findWithLockByAttemptId(attemptId)
                     .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
-            // AUTHORIZED만 아직 캡처를 예약하지 않은 상태다. PENDING과 UNKNOWN은
-            // provider에 전달됐을 수 있으므로 계속 복구해야 한다.
+            // AUTHORIZED만 아직 매입을 예약하지 않은 상태다. PENDING과 UNKNOWN은 계속 복구한다.
             if (phase == PaymentPhase.CAPTURE && current.getState() == PaymentState.AUTHORIZED
-                    && current.isCaptureProhibited()) {
-                return new PhaseStart(current, null, phase, null, null);
+                    && (!continueCapture || current.isCaptureProhibited())) {
+                return PhaseStart.skipped(current, phase);
             }
-            if (current.getPaymentPhase() != phase || current.getState().isTerminal()
-                    || (!continueCapture && phase == PaymentPhase.CAPTURE
-                    && current.getState() == PaymentState.AUTHORIZED)
-                    || !canExecutePhase(current, phase)) {
-                return new PhaseStart(current, null, phase, null, null);
+            if (current.getState().isTerminal() || !canExecutePhase(current, phase)) {
+                return PhaseStart.skipped(current, phase);
             }
-            // DB 시각과 attempt 행 잠금으로 인스턴스 간 호출을 선점한다. provider HTTP는 이 transaction이 끝난 뒤 실행한다.
-            Instant databaseNow = repository.databaseNow();
-            if (current.getProviderCallClaimToken() != null
-                    && current.getProviderCallClaimUntil().isAfter(databaseNow)) {
-                return new PhaseStart(current, null, phase, null, null);
-            }
-            UUID claimToken = UUID.randomUUID();
-            current.setProviderCallClaim(claimToken, databaseNow.plus(providerCallClaimTtl));
-            switch (phase) {
-                case AUTHORIZATION -> {
-                    if (current.getState() == PaymentState.NOT_STARTED
-                            || current.getState() == PaymentState.AUTHORIZATION_PENDING) {
-                        current.setState(PaymentState.AUTHORIZATION_PENDING);
-                        // 승인 화면 이탈 시에도 deadline이 남도록 대기 시작 시점에 기록한다.
-                        // 구매자가 callback을 보내지 않아도 이 시각 이후 worker가 확정한다.
-                        if (current.getApprovalExpiresAt() == null) {
-                            current.setApprovalExpiresAt(clock.instant().plus(approvalTtl));
-                        }
-                    }
-                    current.setAuthorizationActive(true);
-                }
-                case CAPTURE -> {
-                    current.setState(PaymentState.CAPTURE_PENDING);
-                    current.setAuthorizationActive(true);
-                }
-                case VOID -> {
-                    current.setState(PaymentState.VOID_PENDING);
-                    current.setAuthorizationActive(true);
-                }
-            }
-            PaymentRequest request = providerRequest(current, phase);
-            String requestId = phaseRequestId(current, phase);
-            repository.save(current);
-            recovery.resumeAttempt(current.getAttemptId(), recoveryInitialDelay);
-            return new PhaseStart(current, request, phase, requestId, claimToken);
+            return claimLocked(current, phase, Path.RECONCILE);
         });
+    }
+
+    /** 호출자는 최신 attempt를 쓰기 잠금 상태로 넘긴다. 네트워크 작업은 이 커밋 뒤에만 한다. */
+    private PhaseStart claimLocked(PaymentAttempt current, PaymentPhase phase, Path path) {
+        Instant databaseNow = repository.databaseNow();
+        if (path == Path.EXPIRY && !approvalDue(current.getApprovalExpiresAt(), databaseNow)) {
+            return PhaseStart.skipped(current, phase);
+        }
+        boolean approval = phase == PaymentPhase.AUTHORIZATION && current.getProviderOrderId() != null;
+        if (claimLive(current.getProviderCallClaimUntil(), databaseNow)) {
+            if (approval) approvals.claim(Claim.BUSY);
+            return PhaseStart.skipped(current, phase);
+        }
+        boolean takeover = current.getProviderCallClaimToken() != null;
+        UUID claimToken = UUID.randomUUID();
+        current.setProviderCallClaim(claimToken, databaseNow.plus(providerCallClaimTtl));
+        switch (phase) {
+            case AUTHORIZATION -> {
+                if (approval && takeover) {
+                    // 사라진 실행자가 이미 송신했을 수 있다. GET 대기 응답으로 이 사실을 지우지 않는다.
+                    current.setState(PaymentState.UNKNOWN);
+                } else if (current.getState() == PaymentState.NOT_STARTED) {
+                    current.setState(PaymentState.AUTHORIZATION_PENDING);
+                }
+                // 과거에 기한을 잃은 기존 주문은 sweep 대상이다. 재전달로 기한을 연장하지 않는다.
+                if (!approval && current.getApprovalExpiresAt() == null) {
+                    current.setApprovalExpiresAt(clock.instant().plus(approvalTtl));
+                }
+            }
+            case CAPTURE -> current.setState(PaymentState.CAPTURE_PENDING);
+            case VOID -> current.setState(PaymentState.VOID_PENDING);
+        }
+        current.setAuthorizationActive(true);
+        PaymentRequest request = providerRequest(current, phase);
+        repository.save(current);
+        if (path == Path.BUYER) {
+            recovery.activateAttemptFromBuyer(current.getAttemptId(), recoveryInitialDelay);
+        } else {
+            recovery.resumeAttempt(current.getAttemptId(), recoveryInitialDelay);
+        }
+        if (approval) approvals.claim(takeover ? Claim.TAKEN_OVER : Claim.ACQUIRED);
+        return new PhaseStart(current, request, phase, phaseRequestId(current, phase), claimToken,
+                path, System.nanoTime());
     }
 
     private static boolean canExecutePhase(PaymentAttempt attempt, PaymentPhase phase) {
@@ -651,42 +661,84 @@ public class PaymentServiceImpl implements PaymentService {
      */
     private PaymentAttempt finalizePhase(PhaseStart start, PaymentProviderResponse result,
             PaymentProviderResponse.Outcome outcome) {
-        return transactions.execute(status -> {
+        PaymentAttempt settled = Objects.requireNonNull(transactions.execute(status -> {
             PaymentAttempt current = repository.findWithLockByAttemptId(start.attempt().getAttemptId())
                     .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + start.attempt().getAttemptId()));
-            if (start.claimToken() != null
-                    && !Objects.equals(start.claimToken(), current.getProviderCallClaimToken())) {
-                return current;
-            }
-            // claim을 잡지 않은 경로(승인 callback의 order 조회)는 다른 인스턴스가 provider phase를
-            // 실행 중일 때만 쓰지 않는다. 만료된 claim은 reservePhase와 같은 기준으로 자유다.
-            if (start.claimToken() == null && current.getProviderCallClaimUntil() != null
-                    && current.getProviderCallClaimUntil().isAfter(repository.databaseNow())) {
+            if (start.claimToken() == null || !start.claimToken().equals(current.getProviderCallClaimToken())) {
+                if (start.approval()) approvals.claim(Claim.FENCED);
                 return current;
             }
             if (current.getState().isTerminal() || current.getPaymentPhase() != start.phase()
-                    || !Objects.equals(start.requestId(), phaseRequestId(current, start.phase()))) {
-                if (start.claimToken() != null) {
-                    current.setProviderCallClaim(null, null);
-                    repository.save(current);
-                }
+                    || !Objects.equals(start.requestId(), phaseRequestId(current, start.phase()))
+                    || !Objects.equals(start.request().providerOrderId(), current.getProviderOrderId())) {
+                current.setProviderCallClaim(null, null);
+                repository.save(current);
+                if (start.approval()) approvals.claim(Claim.FENCED);
                 return current;
             }
-            if (result != null) applyProviderResult(current, result);
-            switch (start.phase()) {
-                case AUTHORIZATION -> authorizationResult(current, outcome);
-                case CAPTURE -> captureResult(current, outcome);
-                case VOID -> voidResult(current, outcome);
+            if (result != null && conflictingEvidence(current, result)) {
+                // 다른 주문/승인/매입의 리소스로 현 결제를 덮지 않는다.
+                if (start.phase() == PaymentPhase.AUTHORIZATION) {
+                    authorizationResult(current, PaymentProviderResponse.Outcome.UNKNOWN);
+                } else {
+                    current.setState(PaymentState.UNKNOWN);
+                }
+            } else {
+                if (result != null) applyProviderResult(current, result);
+                switch (start.phase()) {
+                    case AUTHORIZATION -> settleApproval(start, current, result, outcome);
+                    case CAPTURE -> captureResult(current, outcome);
+                    case VOID -> voidResult(current, outcome);
+                }
             }
-            if (start.claimToken() != null) {
-                current.setProviderCallClaim(null, null);
-            }
+            current.setProviderCallClaim(null, null);
             repository.save(current);
             if (current.getState().isTerminal() && !current.isAuthorizationActive()) {
                 recovery.markAttemptForApplication(current.getAttemptId());
             }
             return current;
-        });
+        }));
+        if (start.approval()) {
+            approvals.dispatch(start.path(), settled.getState(), Duration.ofNanos(System.nanoTime() - start.startedNanos()));
+        }
+        return settled;
+    }
+
+    private static boolean conflictingEvidence(PaymentAttempt attempt, PaymentProviderResponse response) {
+        return differentKnownId(attempt.getProviderOrderId(), response.orderId())
+                || differentKnownId(attempt.getProviderAuthorizationId(), response.authorizationId())
+                || differentKnownId(attempt.getProviderCaptureId(), response.captureId());
+    }
+
+    private static boolean differentKnownId(String stored, String received) {
+        return stored != null && received != null && !stored.equals(received);
+    }
+
+    private void settleApproval(PhaseStart start, PaymentAttempt current, PaymentProviderResponse result,
+            PaymentProviderResponse.Outcome outcome) {
+        if (outcome == PaymentProviderResponse.Outcome.PENDING
+                && (start.approval() || current.getProviderAuthorizationId() != null
+                || current.getProviderCaptureId() != null)) {
+            Instant databaseNow = repository.databaseNow();
+            boolean confirmed = result != null && result.awaitingBuyerConfirmed()
+                    && Objects.equals(current.getProviderOrderId(), result.orderId())
+                    && current.getState() == PaymentState.AUTHORIZATION_PENDING
+                    && current.getProviderAuthorizationId() == null && current.getProviderCaptureId() == null
+                    && claimLive(current.getProviderCallClaimUntil(), databaseNow);
+            if (!confirmed) {
+                // 승인 POST의 PENDING, 인수 직전의 불명, 늦은 GET은 구매자 대기가 아니다.
+                authorizationResult(current, PaymentProviderResponse.Outcome.UNKNOWN);
+                return;
+            }
+            if (start.path() == Path.EXPIRY && approvalDue(current.getApprovalExpiresAt(), databaseNow)) {
+                // 이번 조회로 미승인을 확인했고 아직 동일 실행자다. APPLY 전환도 같은 트랜잭션에 둔다.
+                current.setApprovalExpiresAt(null);
+                current.setState(PaymentState.VOIDED);
+                current.setAuthorizationActive(false);
+                return;
+            }
+        }
+        authorizationResult(current, outcome);
     }
 
     private static String phaseRequestId(PaymentAttempt attempt, PaymentPhase phase) {
@@ -719,8 +771,7 @@ public class PaymentServiceImpl implements PaymentService {
                 result = psp.perform(start.request());
             }
         } catch (PaymentException exception) {
-            if (exception.code() != PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE) throw exception;
-            return toResponse(finalizePhase(start, null, PaymentProviderResponse.Outcome.UNKNOWN));
+            return toResponse(providerFailure(start, exception));
         }
         PaymentAttempt current = finalizePhase(start, result, result.outcome());
         if (continueCapture && current.getPaymentPhase() == PaymentPhase.CAPTURE
@@ -856,7 +907,8 @@ public class PaymentServiceImpl implements PaymentService {
                 + (cancelPath.contains("?") ? "&" : "?") + "state=" + createId;
         return new PaymentRequest(operation, owner, attempt.getAttemptId(), amount, providerCurrency,
                 attempt.getProviderOrderId(), attempt.getProviderAuthorizationId(),
-                operationId, authorizeId, captureId, voidId, base + returnPath, cancelUrl);
+                operationId, authorizeId, captureId, voidId, base + returnPath, cancelUrl,
+                attempt.getProviderCaptureId());
     }
 
     private static String stableRequestId(PaymentAttempt attempt, String operation) {

@@ -18,7 +18,6 @@ import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.dto.response.PaymentRefundResponse;
 import com.atlas.payment.dto.response.PaymentResponse;
-import com.atlas.payment.model.PaymentRecoveryJobStatus;
 import com.atlas.payment.model.PaymentRecoveryOperationType;
 import com.atlas.payment.model.PaymentRecoveryWorkStage;
 import com.atlas.payment.model.PaymentState;
@@ -157,6 +156,57 @@ class PaymentRecoverySchedulerTest {
         verify(checkouts, never()).reconcile(any(), any());
     }
 
+
+    @Test
+    void unresolvedSweepNeverSendsAnotherAuthorizationInTheSamePoll() {
+        UUID attempt = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        PaymentRecoveryResponse.Job job = job(PaymentRecoveryOperationType.PAYMENT_ATTEMPT, attempt);
+        PaymentResponse waiting = new PaymentResponse(owner, null, attempt, PaymentState.AUTHORIZATION_PENDING,
+                true, "order", null, "https://provider.test/approve", Instant.parse("2026-01-01T00:00:00Z"));
+        PaymentResponse uncertain = new PaymentResponse(owner, null, attempt, PaymentState.UNKNOWN,
+                true, "order", null, null);
+        when(recovery.claimNextDue(eq(1), any(UUID.class), eq(Duration.ofSeconds(60)), eq(8),
+                eq(Duration.ofHours(24)))).thenReturn(List.of(job)).thenReturn(List.of())
+                .thenReturn(List.of(job)).thenReturn(List.of());
+        when(payments.findByAttemptId(attempt)).thenReturn(waiting);
+        when(payments.resolveExpiredApproval(eq(attempt), any())).thenReturn(waiting, uncertain);
+
+        worker.poll();
+        worker.poll();
+
+        verify(recovery, times(2)).reschedule(eq(job), any(), eq(8), eq(Duration.ofHours(24)),
+                eq("PROVIDER_RESULT_UNRESOLVED"));
+        verify(recovery, never()).waitForBuyer(any());
+        verify(orders, never()).reconcilePayment(any(), any());
+        verify(checkouts, never()).reconcile(any(), any());
+    }
+
+    @Test
+    void interruptedClaimReconcilesBeforeBuyerDeadlineButOnlyWithTheCurrentWorkLease() {
+        UUID attempt = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        PaymentRecoveryResponse.Job job = job(PaymentRecoveryOperationType.PAYMENT_ATTEMPT, attempt);
+        PaymentResponse waiting = new PaymentResponse(owner, null, attempt, PaymentState.AUTHORIZATION_PENDING,
+                true, "order", null, "https://provider.test/approve", Instant.parse("2026-01-01T00:30:00Z"));
+        PaymentResponse paid = new PaymentResponse(owner, attempt, PaymentState.CAPTURED, false);
+        OrderViewResponse.Order order = mock(OrderViewResponse.Order.class);
+        when(order.state()).thenReturn(OrderState.PAYMENT_PENDING);
+        when(orders.find(owner)).thenReturn(order);
+        when(recovery.claimNextDue(eq(1), any(UUID.class), eq(Duration.ofSeconds(60)), eq(8),
+                eq(Duration.ofHours(24)))).thenReturn(List.of(job)).thenReturn(List.of())
+                .thenReturn(List.of(job)).thenReturn(List.of());
+        when(payments.findByAttemptId(attempt)).thenReturn(waiting, waiting, paid);
+        when(recovery.canResumeInterruptedApproval(job)).thenReturn(false, true);
+
+        worker.poll();
+        verify(orders, never()).reconcilePayment(any(), any());
+        worker.poll();
+
+        verify(orders).reconcilePayment(owner, "payment-recovery-" + attempt);
+        verify(recovery).complete(job);
+        verify(payments, never()).resolveExpiredApproval(any(), any());
+    }
 
     @Test
     void cancellationReconciliationTakesPrecedenceOverBuyerApprovalWait() {

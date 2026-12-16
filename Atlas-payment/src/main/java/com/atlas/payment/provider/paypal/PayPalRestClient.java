@@ -104,6 +104,7 @@ public class PayPalRestClient implements PayPalReconciliationProvider {
             // 500 으로 새어 나가고 결제 시도는 UNKNOWN 으로 기록되지 않아 복구 worker 가 재시도하지 못한다.
             throw new PayPalUnavailableException("PayPal order lookup failed", exception);
         }
+        requireUnambiguousOrder(response);
         Map<String, Object> authorization = firstResource(response, "authorization");
         Map<String, Object> capture = firstResource(response, "capture");
         return new OrderStatus(text(response, "id"), PayPalOrderStatus.from(text(response, "status")),
@@ -484,6 +485,27 @@ public class PayPalRestClient implements PayPalReconciliationProvider {
             }
         }
         return null;
+    }
+
+    // ATLAS는 purchase unit 하나에 전액 매입한다. 잘못된 배열을 '결제 내역 없음'으로 해석하지 않는다.
+    private static void requireUnambiguousOrder(Map<String, Object> response) {
+        Object units = response == null ? null : response.get("purchase_units");
+        if (!(units instanceof List<?> values) || values.size() != 1
+                || !(values.getFirst() instanceof Map<?, ?> unit)) {
+            throw new PayPalUnavailableException("PayPal order unit is ambiguous");
+        }
+        if (!unit.containsKey("payments")) return;
+        if (!(unit.get("payments") instanceof Map<?, ?> payments)) {
+            throw new PayPalUnavailableException("PayPal payment details are invalid");
+        }
+        for (String key : List.of("authorizations", "captures")) {
+            if (!payments.containsKey(key)) continue;
+            if (!(payments.get(key) instanceof List<?> records) || records.size() > 1
+                    || (!records.isEmpty() && (!(records.getFirst() instanceof Map<?, ?> record)
+                    || !(record.get("id") instanceof String id) || id.isBlank()))) {
+                throw new PayPalUnavailableException("PayPal payment resource is ambiguous");
+            }
+        }
     }
 
     private static BigDecimal orderAmount(Map<String, Object> response) {

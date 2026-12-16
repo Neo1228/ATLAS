@@ -1,6 +1,8 @@
 package com.atlas.support;
 
-import com.atlas.support.SharedPostgresContainer;
+import com.github.dockerjava.api.model.ExposedPort;
+import com.github.dockerjava.api.model.PortBinding;
+import com.github.dockerjava.api.model.Ports.Binding;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -144,12 +146,23 @@ public final class SharedPostgresContainer extends PostgreSQLContainer {
                         .withDatabaseName("postgres")
                         .withUsername("test")
                         .withPassword("test");
-                String owner = System.getenv("ATLAS_TEST_POSTGRES_OWNER");
-                if (owner != null && !owner.isBlank()) {
-                    if (!owner.matches("atlasexp-[a-z0-9-]{1,60}")) {
-                        throw new IllegalStateException("잘못된 PostgreSQL 테스트 소유 라벨");
+                String verificationScope = System.getenv("ATLAS_TEST_LOOPBACK_SCOPE");
+                if (verificationScope != null) {
+                    if (!verificationScope.matches("atlasexp-[a-zA-Z0-9-]{8,63}")) {
+                        throw new IllegalArgumentException("유효하지 않은 로컬 검증 실행 이름");
                     }
-                    container.withLabel("atlasexp", owner);
+                    container.withLabel("atlasexp", verificationScope)
+                            .withReuse(false)
+                            .withCreateContainerCmdModifier(command -> command.getHostConfig().withPortBindings(
+                                    new PortBinding(Binding.bindIpAndPort("127.0.0.1", 0), ExposedPort.tcp(5432))));
+                } else {
+                    String owner = System.getenv("ATLAS_TEST_POSTGRES_OWNER");
+                    if (owner != null && !owner.isBlank()) {
+                        if (!owner.matches("atlasexp-[a-z0-9-]{1,60}")) {
+                            throw new IllegalStateException("잘못된 PostgreSQL 테스트 소유 라벨");
+                        }
+                        container.withLabel("atlasexp", owner);
+                    }
                 }
                 container.start();
                 migrateTemplate(container);
