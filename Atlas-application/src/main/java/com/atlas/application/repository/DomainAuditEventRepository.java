@@ -71,7 +71,7 @@ public class DomainAuditEventRepository {
                 UPDATE domain_audit_event_relay_cursor
                 SET last_tx_id = CAST(? AS xid8), last_event_id = CAST(? AS uuid), lease_token = NULL, lease_until = NULL,
                     updated_at = clock_timestamp()
-                WHERE consumer_group = ? AND lease_token = ?
+                WHERE consumer_group = ? AND lease_token = ? AND lease_until > clock_timestamp()
                 """, last.txId(), last.eventId(), group, leaseToken) == 1;
     }
 

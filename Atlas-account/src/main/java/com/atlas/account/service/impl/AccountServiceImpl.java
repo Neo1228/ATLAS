@@ -159,7 +159,9 @@ public class AccountServiceImpl implements AccountService {
         if (newPassword == null || newPassword.length() < 12 || newPassword.length() > 128) {
             throw invalidRequest();
         }
-        String email = transactions.execute(status -> applyPasswordReset(presentedToken, newPassword));
+        // PBKDF2는 수십 ms의 CPU를 쓰므로 token row lock과 DB connection을 쥔 채 계산하지 않는다.
+        String passwordHash = passwords.encode(newPassword);
+        String email = transactions.execute(status -> applyPasswordReset(presentedToken, passwordHash));
         if (email == null) return;
         try {
             limiter.resetSubject(SubjectBucket.LOGIN, normalizeEmail(email));
@@ -169,13 +171,13 @@ public class AccountServiceImpl implements AccountService {
         }
     }
 
-    private String applyPasswordReset(String presentedToken, String newPassword) {
+    private String applyPasswordReset(String presentedToken, String passwordHash) {
         AccountActionToken token = requireActionToken(presentedToken, AccountActionTokenPurpose.PASSWORD_RESET);
         Instant now = clock.instant();
         if (!now.isBefore(token.expiresAt()) || !accounts.consumeActionToken(token.tokenId(), now)) {
             throw invalidActionToken();
         }
-        accounts.updatePassword(token.accountId(), passwords.encode(newPassword), now);
+        accounts.updatePassword(token.accountId(), passwordHash, now);
         accounts.revokeAllRefreshFamilies(token.accountId(), now);
         accounts.revokeMfaChallenges(token.accountId(), now);
         accounts.disableMfa(token.accountId());
@@ -243,7 +245,6 @@ public class AccountServiceImpl implements AccountService {
         return startMfaEnrollmentInternal(accountId);
     }
 
-    @Transactional
     @Override
     public AccountResponse.MfaEnrollment startMfaEnrollment(UUID accountId, String password) {
         String passwordHash = accounts.findPasswordHashForClosure(accountId)
@@ -251,7 +252,7 @@ public class AccountServiceImpl implements AccountService {
         if (password == null || !passwords.matches(password, passwordHash)) {
             throw invalidCredentials();
         }
-        return startMfaEnrollmentInternal(accountId);
+        return Objects.requireNonNull(transactions.execute(status -> startMfaEnrollmentInternal(accountId)));
     }
 
     private AccountResponse.MfaEnrollment startMfaEnrollmentInternal(UUID accountId) {
@@ -401,16 +402,17 @@ public class AccountServiceImpl implements AccountService {
         accounts.revokeRefreshFamily(session.familyId(), clock.instant());
     }
 
-    @Transactional
     @Override
     public void closeAccount(UUID accountId, String password) {
         if (accountId == null || !StringUtils.hasText(password)) throw invalidRequest();
         String passwordHash = accounts.findPasswordHashForClosure(accountId).orElseThrow(AccountServiceImpl::invalidCredentials);
         if (!passwords.matches(password, passwordHash)) throw invalidCredentials();
-        Instant now = clock.instant();
-        if (!accounts.closeAccount(accountId, now)) return; // 이미 폐쇄됨: 멱등 종료
-        accounts.revokeAllRefreshFamilies(accountId, now);
-        accounts.revokeMfaChallenges(accountId, now);
+        transactions.executeWithoutResult(status -> {
+            Instant now = clock.instant();
+            if (!accounts.closeAccount(accountId, now)) return; // 이미 폐쇄됨: 멱등 종료
+            accounts.revokeAllRefreshFamilies(accountId, now);
+            accounts.revokeMfaChallenges(accountId, now);
+        });
     }
 
     @Transactional

@@ -112,6 +112,9 @@ class SettlementProjectionIntegrationTest {
                 "SELECT source_count, projected_count FROM settlement_projection_drift");
         assertThat(drift.get("source_count")).isEqualTo(8L);
         assertThat(drift.get("projected_count")).isEqualTo(7L);
+
+        fixture.service.process(new ArrayList<>(List.of(fixture.sourceChecksum(entries, SELLER_A))));
+        assertThat(fixture.drifts()).as("같은 대사 이벤트 재전달은 같은 구간 drift 한 행만 남긴다").isEqualTo(1);
     }
 
     @Test

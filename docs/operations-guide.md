@@ -1704,6 +1704,73 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
     - 동시 로그인 시도가 주체 한도를 넘을 가능성
     - 인스턴스가 둘 이상이면 오래된 결제 스냅숏이 `PAID`로 되돌아갈 가능성(순서를 고정한 시험에서 재현, 현행 jar 2대 200회에서는 0회)
     - transaction mode pooler 뒤에서는 만료 sweep의 겹침, 정지
+
+### 교체 전 연결 예산 확인
+
+`ConnectionPoolBudgetHealthIndicator`의 `UP`은 앱 한 대에서 주 DB 경로를 쓰는 풀의 상한 합계가 배정량 이하라는 뜻이다.
+이 합계에는 주 풀, 활성 예약 상태 조회 풀, URL을 따로 지정하지 않은 검색 풀이 포함된다.
+
+별도 URL의 검색 풀과 projection, 독립 위치 풀은 교체 전 검사에 따로 반영한다.
+이전 앱이 연결을 반납할 때까지 단계별 생존 수에 포함한다.
+
+이 인스턴스의 `UP`은 교체 전체의 승인 조건이 아니다.
+자동 차단으로 전환하지 않았으며 기준과 한계는 [EXP-221](03-experiments/EXP-221-rollout-db-budget.md)에 기록한다.
+
+1. 실효 설정 확인: 구·신 revision의 프로필, 명령줄과 환경 변수 확인
+   - 앱: `ATLAS_REPORT_POOL_INVENTORY=true`로 준비 완료 시 `pool_inventory digest=… roles=…` 확인
+   - 독립 location: 배포 revision 및 `INVENTORY_LOCATION_DB_POOL_MAX` 확인
+2. 입력 작성: [예시 입력](../load-tests/pool-budget/cases/split.json)의 revision별 `roleOverrides`와 단계별 `live` 기입
+3. 물리 경로 확인: DB와 pooler의 매핑, 순허용량, 별칭 검토
+4. 결과 확인: 기본 `warn` 종료 0이어도 JSON의 `decision`과 `rows` 확인
+
+앱 로그에는 역할, 물리 풀 ID, 상한과 경로 구분만 기록한다. 같은 그룹의 노드는 지문이 같아야 한다. `--snapshot`은 기본 YAML과 현재 프로세스 환경만 읽으므로 실제 배포와 대조가 필요하다.
+
+마지막 연결을 돌려주기 전이라면 노드를 수신에서 뺐더라도 `live`에 남긴다. 재기동으로 한 대가 더 늘면 늘어난 단계도 적는다.
+
+| 실행 대상 | 입력 역할 |
+|---|---|
+| 앱 기본 | `primary` |
+| 예약 상태 조회와 상품 검색 | `reservation-status`, `catalog-query` |
+| 검색 read model과 정산 projection | `catalog-model`, `settlement-projection` |
+| 독립 위치 JVM | `location` |
+
+모델이 opensearch면 `catalog-model`만 빼고 주 풀은 유지한다. 예약 상태와 검색 URL이 공백인 검색은 주 경로와 같은 대상이다. 명시 URL은 `separateSearch:true`로 설정하고 별도 논리 경로를 지정하되, 같은 서버를 가리킬 가능성은 따로 확인한다.
+
+| 확인 항목 | 입력 기준 |
+|---|---|
+| 같은 호스트 한도 공유 | 직결 route나 pooler에 `"shared":["host-a"]` 추가 |
+| `netLimits` | 비앱 작업과 운영 예비분을 뺀 순허용량 |
+| `pooled:true` | 물리 pooler ID와 `clientLimit`, `serverLimit` |
+| 여러 pooler | 물리 pooler별 독립 ID |
+| 미확정 한도·매핑 | 수신 보류와 배포 주체 확인 |
+
+주소나 인증 정보는 입력하지 않는다. 한 pooler 안에서 여러 DB나 사용자 한도가 겹쳐 실제 상한을 모를 때도 보류 대상이다.
+
+`OVER`면 새 수신을 보류한다. `UNKNOWN`이면 누락된 경로와 한도 또는 지문부터 확인한다. 확정된 초과는 전체 결과가 `UNKNOWN`이어도 `rows`에 표시된다. 파싱 오류, 보고서 누락과 이전 지문은 정상 결과로 대신 쓰지 않는다.
+
+```sh
+./gradlew -q :Atlas-application:poolBudgetPreflight --args="--snapshot app"
+./gradlew -q :Atlas-application:poolBudgetPreflight --args="--snapshot location"
+./gradlew -q :Atlas-application:poolBudgetPreflight --args="--plan load-tests/pool-budget/cases/same.json --mode warn"
+# 차단 후보: 별도 검토한 계획 SHA-256과 각 그룹의 실제 지문을 사용
+./gradlew -q :Atlas-application:poolBudgetPreflight \
+  --args="--plan $PLAN --mode enforce --expected $APPROVED_PLAN_SHA256 --observed old=$OLD_DIGEST --observed new=$NEW_DIGEST"
+```
+
+#### 차단 후보와 롤백
+
+`enforce`는 해당 CLI 호출에만 적용한다. 계산 결과의 예상 지문을 다시 붙여 넣는 대신 배포 주체가 각 그룹의 최근 실효 지문을 독립적으로 확인한다. 주소는 지문에 들어가지 않으므로 실행 직전 실제 배치가 바뀌었는지도 확인한다.
+
+- JVM 종료 코드: `WITHIN` 0, 보류 3, 형식·입출력 오류 2
+- Gradle 실행: JVM 실패 시 Gradle 종료 상태와 해당 호출의 최신 JSON 모두 확인
+- 읽기 장애: URL 즉시 변경 금지, 신규 수신 보류 및 기존 정상 노드 유지
+- 이미 기동한 후보: 수신 제외, 진행 중 거래 처리 및 client/backend 반납 확인
+- 원복: 기존 설정을 다시 배치하는 단계의 신규 계산
+
+분리 45/15로 통과하던 최대 수요도 검색 URL을 비우면 주 서버 60으로 달라진다. 오경보라면 `warn`이나 기존 절차로 돌아가며, `ATLAS_REPORT_POOL_INVENTORY=false`는 로그만 끈다. 여기서 풀을 자동 증설하거나 업무 요청을 일괄 재시도하지 않으며 readiness도 그대로 둔다.
+
+### 다중 인스턴스에서 인증 주체 한도
+
 - **인증 주체 한도의 동작.**
   - 예약: 시도는 비밀번호 검증 전에 주체 칸 하나를 예약하고 성공하면 카운터 초기화
   - 거절: 한 주체에 동시 시도가 `ATLAS_AUTH_THROTTLE_SUBJECT_LIMIT`(기본 10)을 넘으면 넘는 몫은 비밀번호가 맞아도 401

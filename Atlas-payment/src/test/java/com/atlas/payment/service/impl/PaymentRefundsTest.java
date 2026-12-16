@@ -90,9 +90,10 @@ class PaymentRefundsTest {
                 });
         PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        workflow = new PaymentRefunds(new PaymentServiceImpl.OwnerLocks(), attempts, refunds,
+        workflow = new PaymentRefunds(attempts, refunds,
                 mock(PaymentRecoveryRepository.class), new TransactionTemplate(transactionManager), psp,
-                Duration.ofSeconds(30), new JdkIdGenerator(), Clock.systemUTC());
+                Duration.ofSeconds(30), Duration.ofSeconds(2), Duration.ofSeconds(10),
+                new JdkIdGenerator(), Clock.systemUTC());
     }
 
     private PaymentException rejected(long amountWon, String key) {
