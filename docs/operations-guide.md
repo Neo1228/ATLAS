@@ -1315,7 +1315,7 @@ payload는 `schemaVersion`으로 버전을 관리
 
 ### 할인 경계 후보 B (로컬 검증 전용, #1335)
 
-JDK 25 빌드와 단위 테스트, Compose 설정을 확인했다. 호스트 실험 가드 차단으로 PostgreSQL/Redis 통합 검증, 앞단 smoke와 부하는 실행하지 않았다. 자세한 내역은 [검증 결과와 후속 명령](plans/issue-1335-sale-search-freshness.md#72-실행-결과와-외부-차단)에 있다.
+JDK 25 빌드와 단위 테스트에 이어 PostgreSQL/Redis 통합 10건과 실제 앞단의 기능 smoke 72건을 확인했다. 대표 부하와 운영 채택은 별도 판단 대상이며, 실행 조건과 화면 범위는 [기능 smoke와 실제 Grafana](plans/issue-1335-sale-search-freshness.md#75-기능-smoke와-실제-grafana)에 있다.
 
 - 활성화: 격리 앱의 `sale-freshness` 프로필(`atlas.catalog.search.sale-freshness=true`)
 - Redis 사용: 별도 `ATLAS_CATALOG_CACHE_ENABLED=true` 설정

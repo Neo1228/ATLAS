@@ -257,7 +257,7 @@ guard="$(git rev-parse --path-format=absolute --git-common-dir)/../.omp/scripts/
 env -u ATLAS_MEASURE_NO_DOCKER "$guard" guard
 ```
 
-**실행하지 않음:** PostgreSQL/Redis 통합 테스트, 전체 `clean check`, 실제 앱, 앞단 요청, 장애, 재시작과 k6 O/A/B. 다른 컨테이너를 내리거나 잠금 검사를 우회하지 않았다. 호스트가 비고 독점 사용이 가능해지면 §6의 통합 테스트와 readiness, HTTP smoke부터 실행한다. 실제 Redis 재연결, v1/v2 동시 배포, 동일 응답 ID를 쓰는 A의 늦은 HIT, 15초 원본 한도와 주문 단가 불변은 따로 확인한다. 단축 smoke와 사전 등록한 30건/s × 180초 × 3쌍의 판정은 별개다. 현재 수치로 운영 정책이나 성능 개선을 주장하지 않는다.
+**초기 회차에서 실행하지 않음:** PostgreSQL/Redis 통합 테스트, 전체 `clean check`, 실제 앱, 앞단 요청, 장애, 재시작과 k6 O/A/B. 다른 컨테이너를 내리거나 잠금 검사를 우회하지 않았다. 호스트가 비고 독점 사용이 가능해지면 §6의 통합 테스트와 readiness, HTTP smoke부터 실행한다. 실제 Redis 재연결, v1/v2 동시 배포, 동일 응답 ID를 쓰는 A의 늦은 HIT, 15초 원본 한도와 주문 단가 불변은 따로 확인한다. 단축 smoke와 사전 등록한 30건/s × 180초 × 3쌍의 판정은 별개다. 현재 수치로 운영 정책이나 성능 개선을 주장하지 않는다.
 
 ### 7.3 기능 smoke와 GUI 계획
 
@@ -271,6 +271,61 @@ env -u ATLAS_MEASURE_NO_DOCKER "$guard" guard
 - 공개 범위: 합성 데이터를 표시한 검토 완료 PNG만 허용, 원자료와 호스트 정보 제외, `sha256`와 검증 범위를 캡션에 명시
 
 `ATLAS_LOCAL`의 `out/issue-1335/` 아래에 실행별 요청 시각, 가격, 상태 및 캐시 분기를 남긴다. 차단된 호스트에서 시험을 시작하지 않으며, 이미지가 비어 있거나 실제 표본과 다른 숫자는 게시하지 않는다.
+
+### 7.4 독점 검증 재실행
+
+- 통합 테스트: 2026-12-16 12:35:45–12:36:26 UTC, JDK 25.0.5.1, 종료 0
+- PostgreSQL/Redis 검색: `ProductSearchFreshnessIntegrationTest` 9건, 실패, 오류, 건너뜀 각 0건
+- 주문 단가: `BuyerFlowIntegrationTest`의 checkout/capture/refund 1건, 실패, 오류, 건너뜀 각 0건
+- 테스트 인프라: Testcontainers PostgreSQL 18.6과 Redis 7.4, 결제 통합은 MockWebServer
+- 호스트 보호: 새 점유 ID와 종료 후 소유권 확인, 전역 볼륨 정리 0건
+- 의존 이미지: `docker pull nginx:1.29-alpine`과 고정 Temurin JRE pull 각각 종료 0, 인증 정보가 없는 로컬 Docker 설정 사용
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
+export PATH="$JAVA_HOME/bin:$PATH"
+export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+./gradlew --offline --no-daemon --no-parallel --console=plain :Atlas-application:test --tests '*ProductSearchFreshnessIntegrationTest' --tests '*BuyerFlowIntegrationTest.salePriceSnapshotFlowsThroughCheckoutCaptureAndRefundAfterWindowCloses'
+docker pull nginx:1.29-alpine
+docker pull eclipse-temurin:25-jre@sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0
+```
+
+Nginx 조회 digest는 `sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de`다. 나머지 이미지와 타 작업 컨테이너에는 손대지 않았다.
+
+### 7.5 기능 smoke와 실제 Grafana
+
+- 실행 창: 2026-12-16 12:38:00–12:40:58 UTC, 종료 0
+- 공통 입력: 합성 상품 1개와 SKU 2개, 할인 창 12초, 가격 상한 10,000원, 앱 2대
+- 요청: 동일 빌드의 프로필로 O/A/B 분리, 조건당 24건, 전체 HTTP 200 응답 72건
+- 실행 기준: `1151d1895241a70de7ffd47144427537153211f5`와 §7.2의 bootJar; 애플리케이션 소스 변경 0건
+- 오염 방지: 진짜 호스트 가드 종료 0, 다른 실험 컨테이너 0건, 비실험 BuildKit 유휴 상태 확인
+- 앞선 기동 실패: 인증 정보 없는 Docker 설정의 Compose 플러그인 경로 누락, Compose 종료 125와 smoke 종료 1
+- 재실행 조치: 플러그인 경로만 로컬 설정에 명시, 타 작업 컨테이너 조작 0건
+
+| 조건 | 가격 필터: 할인 전 / 할인 중 / 종료 후 | 실제 nginx 앞단 | 무필터 SKU a 가격 |
+|---|---|---|---|
+| O, Redis와 앞단 캐시 우회 | 빈 결과 / 9,000원과 15,000원 변형 / 빈 결과 | `BYPASS` 12건 | 12,000 → 9,000 → 12,000원 |
+| A, 기존 결과 캐시 | 빈 결과 / 빈 결과 / 빈 결과 | `HIT` 6건, `MISS` 2건, `EXPIRED` 4건 | 12,000원 유지 |
+| B, 후보 프로필 | O와 동일 | `MISS`와 `no-store` 각 12건, `HIT` 0건 | 12,000 → 9,000 → 12,000원 |
+
+B의 실제 할인 구간은 12:40:28.721–12:40:40.721 UTC였다. B에서 가격 조건을 넣은 요청 12건이 캐시를 우회했고, 두 앱이 각각 수집한 원본 표본 7개의 전체 증가량 합계도 12였다. Grafana에는 공통 5초 간격의 6개 표본만 표시했다. 각 앱의 수집 시각이 달라 마지막 화면 값은 10이며 전체 증가량 12와 구분한다.
+
+- 캡처 창: 2026-12-16 12:40:20–12:40:45 UTC, epoch ms `1797424820000`–`1797424845000`
+- 표시 값: `0 → 4 → 4 → 8 → 8 → 10`, 실제 Prometheus 조회의 누적 우회 건수
+- 이미지: 공식 Grafana Image Renderer 1600×720, `sha256 b308d016a1e834a2aa8f6ff7f21f4c7fd3be3bb3f01b38e7514de3174b32dea6`
+- 로컬 이미지 검사: `evidence-check.py --offline --files` 종료 0, 밝은 배경 경고 1건, 축과 범례 및 시계열 직접 확인
+- 원자료: `ATLAS_LOCAL`의 `out/issue-1335/` 아래 요청, 응답, 개별 scrape와 그래프 조회 표본
+
+아래 실행기는 이 회차의 로컬 절차를 기록한 것이다. 정식 부하 하네스 §6과 별개이며, 원자료와 실행기는 공개하지 않는다.
+
+```bash
+SALE_SMOKE_GO=1 python3 -u "$ATLAS_LOCAL/tmp/issue-1335/sale-functional-gui.py"
+RENDER_WIDTH=1600 RENDER_HEIGHT=720 RENDER_TZ=UTC bash load-tests/evidence/render-panel.sh sale-freshness-smoke 1 1797424820000 1797424845000 "$LOAD_OUT/00-B-edge-smoke/sale-filter-cache-bypass.png"
+python3 "$EVIDENCE_CHECK" --offline --repo "$PWD" --files "$LOAD_OUT/00-B-edge-smoke/sale-filter-cache-bypass.png"
+```
+
+이 절차는 경계의 정답과 캐시 분기만 확인했다. 사전 등록한 30건/s × 180초 × 3쌍, 실시간 Redis 연결 단절, 느린 응답과 혼용 배포는 실행하지 않았다. BuildKit이 실행 중인 호스트의 결과를 성능 근거로 쓰지 않는다. 기본 v1, 운영 ADR과 부하 통과 기준은 그대로다.
 
 ## 8. RDD 기록
 
