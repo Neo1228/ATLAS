@@ -418,7 +418,7 @@ python3 scripts/db/migration-lint.py --base origin/main --head HEAD
 - 축소 정합성: 비교 대상 96쌍 중 기준선 20쌍 저장과 후보 96쌍 저장, 처리량과 지연 개선 주장 제외
 - 로컬 장애, 복구: V67→V73, `shadow` 무쓰기와 `guarded` 첫 마감, 앱, VM 재기동 뒤 최초 순액 20,000원 유지, 후발 환불 −10,000원 1건 분리
 - 운영 적용 보류: 전체 `clean check`, 본부하와 실제 재시도 30초 간격, #1338·#1339 통합 회귀 및 승인 시작일 미충족
-- 화면 증거 보류: 공식 renderer 이미지 추출 중 시간 초과, [다음 합성 재현의 표본·캡처 기준](../03-experiments/EXP-225-ad-daily-close-recovery.md#실제-화면-시도와-재현-기준)
+- 화면 증거: [후속 합성 재현](../03-experiments/EXP-225-ad-daily-close-recovery.md#후속-합성-재현의-실제-grafana-화면)에서 원본 `up` 11점과 후발 `ADDED` 4점, 실제 Grafana PNG 두 장 검증
 
 ## RDD 기록
 

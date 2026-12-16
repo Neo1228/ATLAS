@@ -1,6 +1,6 @@
 # EXP-225 광고 전환 일별 마감의 완결성·중단 복구 검증
 
-- 상태: 단위, 계약, PostgreSQL 통합, 로컬 재기동과 축소 정합성 재생 검증
+- 상태: 단위, 계약, PostgreSQL 통합, 로컬 재기동과 축소 정합성 재생 검증, 실제 화면 확보
 - 분류: S0/P0, 용량 주장 미해당
 - 전환 조건: [ADR-0204](../02-decisions/adr/ADR-0204-ad-daily-close-recovery.md#개선-후-확인과-한계), [운영 가이드](../operations-guide.md#광고-귀속과-마감의-통합-점검)
 - 날짜: 2026-12-16
@@ -177,11 +177,49 @@ ATLAS_1340_LOAD=1 timeout -k 20s 5m ./gradlew --offline --no-daemon --max-worker
 - 최초 시도: 12:10:22~12:12:53 UTC, `timeout -k 10s 150s docker compose ... up -d --no-build grafana`, 종료 124
 - 차단 지점: 공식 renderer의 396.7 MB 레이어 다운로드 완료 뒤 압축 해제 중 상한 초과, renderer 이미지 조회 1, Prometheus 조회 가능 표본 0개·PNG 0장
 - 정리: 12:12:54 UTC `down --timeout 15 --volumes` 종료 0, 전용 프로젝트의 컨테이너, 볼륨, 내부 네트워크만 제거. 12:13:11 UTC 남은 자원 0개, 잠금 해제 확인
-- 남은 작업: 다른 실험이 없는 창에서 공식 renderer digest를 분리해 내려받고 `docker image inspect`로 이미지 확인 후 다음 합성 전환 재현
-- 화면의 표본 문턱: 실제 Prometheus의 `up{job="Atlas-application"}` 및 `atlas_ad_close_difference_total{kind="ADDED"}`에서 각 4개 이상 원본 표본 확인, 목표값과 조회 데이터 일치 검사
+- 재현 조건: 다른 실험이 없는 창에서 공식 renderer digest를 분리해 내려받고 `docker image inspect`로 이미지 확인 후 다음 합성 전환 재현
+- 화면의 표본 기준: 실제 Prometheus의 `up{job="Atlas-application"}` 및 `atlas_ad_close_difference_total{kind="ADDED"}`에서 각 4개 이상 원본 표본 확인, 목표값과 조회 데이터 일치 검사
 - 캡처 범위: 지표의 첫, 마지막 원본 표본 epoch ms와 최대 한 번의 수집 간격 이내 여유. 실제 값과 시각을 저장하고, `render-panel.sh`의 해상도, 범위를 고정한 뒤 빈 데이터 여부 직접 확인
 - 시간 비교 금지: 새 측정의 캡처는 12:10:22 UTC의 재기동과 별개인 후속 합성 재현. 원래 실행의 SQL·WAL 기록 유지
 - 검증 가능한 SHA-256: `late-difference.log` `ca2fcd87878e56d6467f49a46d7324849a53440d0e0967a3b8b5c6b12cfa9e94`, `pg-crash-recovery.log` `5ead16830e0a5c50aab29db5f0265906abf62b7f84c77e5b53ff61a9ee381fe6`
+
+### 후속 합성 재현의 실제 Grafana 화면
+
+별도 실행 `20261216T123052Z`에서 같은 구현의 이미지를 새 V73 시험 DB에 기동했다. 원천 자료를 새로 적재하고 소유 앱을 강제 종료한 뒤 완료 환불을 커밋하고 다시 기동했다. 이 화면은 앞서 기록한 Colima 중단의 화면이 아니라, 같은 마감 계약을 재확인한 후속 합성 시험이다.
+
+| 단계 | UTC | 종료 코드와 결과 |
+|---|---|---|
+| 실제 가드와 구성 | 12:30:55~12:30:56 | 각 0, 다른 실험 컨테이너 0, 공식 renderer digest 확인 |
+| `docker compose ... up -d --no-build grafana` | 12:30:56~12:30:59 | 0, 새 애플리케이션과 관측 스택 기동 |
+| 최초 마감과 앱 중단·재기동 | 12:31:09~12:31:47 | 각 0, 순액 20,000원과 명세 2행 보존, 10,000원 환불의 `ADDED` 차이 1행 |
+| Prometheus 원본 표본 조회 | 12:31:47~12:32:03 | 0, `up` 11점 및 `ADDED` 4점 검증 |
+| 공식 renderer의 5초 정렬 재렌더 | 완료 12:33:56 | 0, 실제 패널 PNG 두 장과 오프라인 증거 검사 통과 |
+| `docker compose ... down --timeout 15 --volumes` | 12:33:57~12:33:59 | 0, 전용 컨테이너와 볼륨 및 네트워크 정리, 잠금 해제 |
+
+| 화면 | 원본 Prometheus 범위 UTC | 최종 화면 범위 UTC(절대 epoch ms) | 보는 법 |
+|---|---|---|---|
+| `exp225-app-reachability.png` | 12:31:12.177~12:32:02.176, 11점 | 12:31:15~12:32:05 (`1797424275000`~`1797424325000`) | `up`의 1→0→1. 원본 첫 0은 12:31:32.176, 재기동 뒤 첫 1은 12:31:47.179 |
+| `exp225-late-refund-count.png` | 12:31:47.179~12:32:02.176, 4점 | 12:31:50~12:32:05 (`1797424310000`~`1797424325000`) | 후발 `ADDED` 누적 횟수 1의 연속 관측, 환불 네 건이 아닌 한 건의 누적 횟수 |
+
+원본 scrape 시각과 Grafana 쿼리의 표시 시각은 다르다. 5초 표시 간격에 맞춰 각 원본의 첫 값과 마지막 값을 그래프에 담고 양쪽 빈 구간을 제거했다. 그래프에서 보이는 구간을 정확한 장애 시간이나 실제 서비스 복구 시간으로 해석하지 않는다.
+
+- 데이터 교차 확인: `up{job="Atlas-application"}`과 `atlas_ad_close_difference_total{kind="ADDED"}`의 원본 Prometheus 결과, 같은 실행의 실제 SQL `20000000000 | ADDED | -10000000000 | 2`
+- 패널 `exp225-ad-close-actual`: Prometheus 데이터 소스 `atlas-prometheus`, 5초 표시 간격
+- 공식 renderer `sha256:cfa6c8f63e6d626f90208f2880f15bd5facc279daec1b9bb642af07aa850d95e`, 두 화면 `image/png` 1600×720, 실제 범례와 시리즈 확인 및 텍스트·EXIF 메타데이터 0
+- 증거 SHA-256: `exp225-app-reachability.png` `6f5710e20e2be257b8b2a76e50e6ff4b8014602eb85b9cf7d12b22df6c6729a9`, `exp225-late-refund-count.png` `81f58b8f15010bed5abdd86f2cc94ed427f45c286b736f0b5455c89ea59d4af3`
+- 원본 SHA-256: `prometheus-up.json` `4e2c2e1ba867c10e501254cabe323428c650a4cf4e03152a1ed94e1b3dbcc7e7`, `prometheus-adjustment.json` `2345680f7d30d75237339d31ab171a5df589bc87c701a0372e09d3e0036a6f36`
+- 제외본: 기본 15초 표시 간격의 한 점짜리 Grafana 화면과 빈 Prometheus 대안. 초기 자동 검토는 종료 3이며 최종 독립 재렌더와 검사에만 종료 0 적용
+
+```bash
+source load-tests/lib/atlas-local.sh
+CAPTURE_DIR="$ATLAS_LOCAL/out/issue-1340/20261216T123052Z"
+: "${GRAFANA_URL:?격리 Grafana의 루프백 주소 지정}"
+export RENDER_WIDTH=1600 RENDER_HEIGHT=720 RENDER_TZ=UTC RENDER_THEME=light
+bash load-tests/evidence/render-panel.sh exp225-ad-close-actual 1 \
+  1797424275000 1797424325000 "$CAPTURE_DIR/exp225-app-reachability.png"
+bash load-tests/evidence/render-panel.sh exp225-ad-close-actual 2 \
+  1797424310000 1797424325000 "$CAPTURE_DIR/exp225-late-refund-count.png"
+```
 
 ## 부하 조건과 한계
 
