@@ -114,6 +114,11 @@ spring:
 
 atlas:
   ad:
+    close-mode: ${ATLAS_AD_CLOSE_MODE:paused}
+    close-start-day: ${ATLAS_AD_CLOSE_START_DAY:}
+    close-discovery-limit: ${ATLAS_AD_CLOSE_DISCOVERY_LIMIT:100}
+    close-batch-size: ${ATLAS_AD_CLOSE_BATCH_SIZE:20}
+    close-audit-limit: ${ATLAS_AD_CLOSE_AUDIT_LIMIT:10}
     # 입찰 예약 TTL. 노출·패배 통지가 없으면 이 시간 뒤 예산을 해제한다.
     reservation-ttl-millis: ${ATLAS_AD_RESERVATION_TTL_MILLIS:300000}
     # 요청 tmax와 별개로 입찰 경로가 스스로 끊는 내부 deadline.

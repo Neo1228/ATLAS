@@ -67,7 +67,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "atlas.ad.attribution-mode=single-order", "atlas.ad.conversion-batch-size=200",
         "atlas.ad.internal-deadline-millis=10000", "atlas.ad.reservation-ttl-millis=300000",
         "atlas.ad.attribution-window-millis=604800000", "atlas.ad.frequency-cap.enabled=false",
-        "atlas.scheduling.enabled=false", "atlas.payment.provider=disabled"
+        "atlas.scheduling.enabled=false", "atlas.payment.provider=disabled", "atlas.ad.close-mode=guarded",
+        "atlas.ad.close-start-day=2026-11-30"
 })
 @AutoConfigureMockMvc
 @Import(AdAttributionFixture.FixedTime.class)
@@ -559,11 +560,13 @@ class AdAttributionRaceIntegrationTest {
 
     @Test
     void closeDoesNotChangeWhenAnotherOrderArrivesOrSelectedOrderIsRefunded() {
-        Bid bid = fixture.charged(listing, CLICK);
-        Purchase a = fixture.first(listing, bid);
+        Instant oldClick = CLICK.minusSeconds(60);
+        Instant selectedPaidAt = oldClick.plusSeconds(1);
+        Bid bid = fixture.charged(listing, oldClick);
+        Purchase a = fixture.purchase(listing, bid.token(), UUID.randomUUID(), selectedPaidAt, true, 0);
         serving.reconcileConversions();
-        LocalDate day = LocalDate.ofInstant(CLICK, ZoneOffset.UTC);
-        serving.captureConversionDailySnapshot(day);
+        LocalDate day = LocalDate.ofInstant(oldClick, ZoneOffset.UTC);
+        assertThat(serving.captureConversionDailySnapshot(day)).isPositive();
         Map<String, Object> before = snapshotFor(day);
         fixture.other(listing, bid);
         insertRefund(jdbc, a.id(), listing.seller(), a.first(), UUID.randomUUID(), 10_000, "COMPLETED");
@@ -571,7 +574,9 @@ class AdAttributionRaceIntegrationTest {
         serving.reconcileConversionAdjustments();
         serving.captureConversionDailySnapshot(day);
         assertThat(snapshotFor(day)).isEqualTo(before);
-        assertThat(stats(CLICK).conversionValueMicros()).isEqualTo(25_000_000_000L);
+        assertThat(stats(selectedPaidAt).conversionValueMicros()).isEqualTo(25_000_000_000L);
+        LocalDate nextDay = day.plusDays(1);
+        assertThat(campaigns.listStats(listing.seller(), listing.campaign(), nextDay, nextDay)).isEmpty();
         assertThat(jdbc.queryForObject("SELECT sum(delta_value_micros) FROM ad_conversion_adjustment WHERE bid_id = ?",
                 Long.class, bid.id())).isEqualTo(-10_000_000_000L);
     }

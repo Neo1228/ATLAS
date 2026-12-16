@@ -22,6 +22,9 @@ public interface AdServingService {
     /** 완료된 환불을 원 전환의 불변 가치에 대한 보정(RETRACT)으로 멱등 기록한다. */
     int reconcileConversionAdjustments();
 
+    /** 전환과 보정의 성공·미결·실패 범위를 각각 기록한다. */
+    AdResponse.CloseReport reconcileForClose();
+
     /** 저장 주문·항목·보정 출처를 읽기 전용으로 대조한다. 원문 ID와 token은 반환하지 않는다. */
     Map<AdAttributionCheck, Long> auditConversionAttribution();
 
