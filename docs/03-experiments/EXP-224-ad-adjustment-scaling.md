@@ -1,6 +1,7 @@
 # EXP-224 누적 전환 이력에 따른 광고 환불 반영 지연
 
 - 날짜: 2026-12-16
+- 트래픽 인벤토리: [S0/none](traffic-scenario-inventory.md), 신규 부하 0회와 용량 주장 미해당
 - 상태: 빌드·단위·경계 검사 완료, PostgreSQL 통합·부하 미실행
 - 추적: [#1339](https://github.com/Neo1228/ATLAS/issues/1339), [실험 계획](../plans/issue-1339-ad-refund-scaling.md), [ADR-0183](../02-decisions/adr/ADR-0183-ad-conversion-refund-adjustment.md), [ADR-0186](../02-decisions/adr/ADR-0186-ad-dispute-allocation-and-daily-snapshot.md)
 
@@ -150,6 +151,8 @@ python3 -B "$report" "$ATLAS_OUT" --require-grid > "$ATLAS_OUT/summary.json"
 ```
 
 ### 원자료와 한계
+
+이번 변경의 인벤토리 추가 범위는 EXP-224 한 건이다. 기준 브랜치에서 빠져 있던 EXP-193~217의 감사 행 25건은 이번 실험 범위가 아니므로 변경하지 않았다.
 
 - `config.json`: 실행 순서·리비전·이미지·JDK·제한·입력 해시·DB/JVM 전후 상태·재검사 소요 시간
 - `input.csv`·`commits.csv`: 합성 번호별 도착·처리·커밋·관측 시각, 미완료와 오류
