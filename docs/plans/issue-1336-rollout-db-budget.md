@@ -310,9 +310,12 @@ python3 -B load-tests/pool-budget/judge.py --input "$OUT" --expected load-tests/
 | 재시도, 마감, 분모, 누락 | `python3 -B load-tests/pool-budget/judge_test.py` 5건 통과 |
 | JDK 25 빌드와 지정 시험 | JAR 2개, JUnit 39건 통과 |
 | preflight와 증거 검사 | 정답표 4종 일치, 증거 누락 시 종료 3 |
-| PostgreSQL 통합 및 실험 | 타 Testcontainers로 guard 종료 6, 기동 0건 |
+| PostgreSQL 동일 DB 교체 | 초기 guard 종료 6, 이후 격리 교체 1회 성공 및 이전 앱 세션 0 |
+| 미실행 항목 | Testcontainers 통합 클래스, 분리 DB·pooler, 장애 주입 및 A/B 부하 |
 
-실행 명령과 결과는 [EXP-221](../03-experiments/EXP-221-rollout-db-budget.md)에 있다. 병합 시 인벤토리의 양쪽 원본 JSONL을 합친 후 다시 생성한다.
+실행 명령과 결과는 [EXP-221](../03-experiments/EXP-221-rollout-db-budget.md)에 있다. 상한 합계는 교체 전후 20이고 두 앱이 겹치는 동안 40이었다.
+
+같은 후보의 두 조회 경로에서 총 68건이 모두 HTTP 200이었다. 이는 단일 DB의 동작 확인이며 운영 용량을 뜻하지 않는다. 병합 시 인벤토리의 양쪽 원본 JSONL을 합친 후 다시 생성한다.
 
 ## 8. RDD
 

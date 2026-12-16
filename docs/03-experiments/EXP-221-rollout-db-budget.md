@@ -1,6 +1,6 @@
 # EXP-221 교체 단계별 전용 풀과 서버 연결 예산
 
-- 상태: 구현과 단위 검증 완료, 신규 부하 측정 0회
+- 상태: 구현·단위 검증 및 격리 교체 확인 완료, A/B 부하 측정 0회
 - 작업: [#1336](https://github.com/Neo1228/ATLAS/issues/1336), [구현 계획](../plans/issue-1336-rollout-db-budget.md)
 - 근거: [FR-037](../01-requirements/requirements-index.md), [ADR-0196](../02-decisions/adr/ADR-0196-failure-propagation-isolation.md), [트래픽 인벤토리](traffic-scenario-inventory.md)
 
@@ -78,7 +78,7 @@
 
 2026-12-16 KST, 연결된 Mac에서 JDK 25.0.5.1과 Gradle 9.8.2로 검증했다. 로컬 Docker 설정 검사는 데몬에 컨테이너를 만들지 않는 `config -q`만 사용했다.
 
-실제 측정 잠금의 guard가 다른 작업의 Testcontainers를 발견해 종료 코드 6을 반환했다. PostgreSQL 통합 테스트와 앱 및 Compose 스택은 실행하지 않았다. 장애와 부하 실험도 하지 않았다.
+첫 검증에서는 guard가 다른 작업의 Testcontainers를 발견해 종료 코드 6을 반환했다. 앱과 Compose 스택을 띄우지 않았고, 이 절의 결과에는 PostgreSQL 검증이 없다. 아래 격리 실행에서 서버를 띄워 교체를 별도로 확인했다.
 
 | 실행 | 결과 |
 |---|---|
@@ -93,7 +93,7 @@
 | `python3 -B load-tests/pool-budget/judge_test.py` | 5건 통과, 마감 0.001 ms 초과 제외 포함 |
 | 구문 및 Git 검사 | 셸, JS, Python, JSON, Compose YAML, `git diff --check` 통과 |
 
-운영 JAR에 preflight 클래스가 들어 있지 않은 것도 확인했다. 실DB 검증은 하지 않았으므로 Flyway 실행, PgBouncer 설정과 예약 대사 트리거의 실제 호환은 아직 확인 전이다. 새 운영 Flyway 파일은 없다.
+운영 JAR에 preflight 클래스가 들어 있지 않은 것도 확인했다. 새 운영 Flyway 파일은 없다. 격리 실행에서 기존 Flyway와 대사 fixture의 설치를 확인했지만, PgBouncer와 예약 트리거의 최초 커밋 동작은 검증하지 않았다.
 
 <details>
 <summary>실행 명령과 검증 범위</summary>
@@ -118,13 +118,51 @@ docker --context colima compose --env-file /dev/null --project-name atlas1336-co
 
 </details>
 
-관측 간격이 1초여서 그보다 짧은 연결 스파이크는 누락 가능성이 있다. 단일 Mac/VM의 자원 제약과 Hikari 및 pooler 버전에 따른 지표 차이는 실험 후 확인한다. 지연 트리거의 비용도 미측정이다. 대시보드 캡처도 실제 실험 뒤 수집한다.
+### 같은 DB를 쓰는 앱의 격리 교체
+
+같은 후보 `4c9fdb8f10b8377b817e8bfb6b42d8345e40be01`로 앱을 1대에서 2대로 늘렸다가 1대로 줄였다. Colima 4 vCPU 환경에서 PostgreSQL 18.6과 앱에 각각 1 vCPU, 768 MiB를 할당했다.
+
+Flyway 65건을 적용해 v67까지 올린 뒤 상품 100개, SKU 200개, 예약 조회 상태 256건의 합성 fixture를 넣었다. 결제와 스케줄러는 끄고 검색과 예약 상태의 GET만 호출했다.
+
+| 단계 | 검색 HTTP 200 | 예약 상태 HTTP 200 | 활성 풀 상한 합계 |
+|---|---:|---:|---:|
+| 교체 전, 이전 앱 | 7 | 7 | 20 |
+| 교체 중, 앱 두 대 | 18 | 18 | 40 |
+| 교체 뒤, 신규 앱 | 9 | 9 | 20 |
+
+- 사전 검사 `--mode warn`, 순허용량 39: 겹침 단계 `OVER` 및 여유 −1
+- 사전 검사 `--mode warn`, 순허용량 40: 전 단계 `WITHIN` 및 겹침 여유 0
+- 실행 양쪽의 실제 설정 지문: 입력의 기대 지문과 일치
+- 실제 PostgreSQL 세션: 최소 18, 최대 34, 이전 앱의 종료 뒤 해당 앱 세션 0
+- 검증 종료: 격리 실행 종료 0, 전용 컨테이너, 네트워크, 볼륨 잔류 0
+
+39와 40은 같은 구성에 준 계산 입력이다. 실제 PostgreSQL 한도를 낮추거나 진입을 차단하지 않았다. 전체 세션 수에는 관측 연결도 포함되므로 Hikari 상한이나 자동 차단 결과로 해석하지 않는다.
+
+기존 앱을 내릴 때 진행 중인 요청의 유예나 실제 배포의 부하 분산도 측정하지 않았다.
+
+첫 기동은 `JavaMailSender` 빈이 없어 실패했다. 실험 Compose에서만 SMTP를 컨테이너의 닫힌 루프백 포트로 지정하고 시작 시 접속 검사와 메일 health를 끈 뒤 기동에 성공했다.
+
+내부망의 호스트 포트로 수집하려던 다음 실행은 실패했다. 최종 실행에서는 로컬 리스너로 같은 격리망의 지표를 수집했다.
+
+Grafana의 API 상태가 정상화되지 않아 같은 원자료를 Prometheus의 Graph 화면에서 캡처했다.
+
+- 관측 구간: 2026-12-16 13:06:38.060–13:07:40.060 UTC, scrape 간격 2초와 화면 초 단위 표시
+- Hikari 화면: 주 풀의 전후 상한 10과 겹침 상한 20, 검색·예약 상태 각 전후 상한 5와 겹침 상한 10
+- PostgreSQL 화면: `pg_stat_database_numbackends`에 관측 연결 포함, 교체 전후 18과 겹침 최대 34
+- `issue-1336-pool-max-prometheus.png` SHA-256: `e25c80609b23740d8f634af4bdeade61f201e9834cf4d214add876e5142b25c0`
+- `issue-1336-pg-sessions-prometheus.png` SHA-256: `0a5ad5d9ed61a0fb3c23bcaa4cbb8de62b49fa2b45862da26ef09502c958440c`
+- `topology-proof.json` SHA-256: `58d60aa2dd5ad6464db6036e5b93980098b5a503af004d2460240f1fc990b2cf`
+- 화면 검증: `evidence-check.py --offline --files` 통과, 축·범례와 눈금, 양끝 실데이터 및 민감정보 부재 확인
+
+이 실행은 같은 DB에서 교체할 때 조회가 되고 이전 연결이 정리되는지 확인한 것이다. 분리 DB와 pooler, Testcontainers 통합 클래스, 장애 주입, 신규 checkout의 최초 완료 및 A/B 부하는 실행하지 않았다.
+
+정식 하네스의 1초 표본은 더 짧은 스파이크를 놓칠 가능성이 있다. 지연 트리거의 실행 비용과 운영 용량은 미측정이다.
 
 A/B에는 동일한 프로브를 적용한다. 표본 누락, 노드 시계 차이, 이미지나 자원량의 변경, 토큰 만료 또는 준비 실패가 있는 실행은 승인 근거에서 제외한다. 측정 전에 운영 용량이나 자동 차단 효과를 주장하지 않는다.
 
 ### 후속 실DB와 부하 명령
 
-잠금 소유 상태에서 guard 종료 0을 확인한 뒤 진행한다. 통합 테스트와 부하 실험은 이번에 실행하지 않았다.
+잠금 소유 상태에서 guard 종료 0을 확인한 뒤 진행한다. 아래 Testcontainers 통합 테스트와 A/B 부하 명령은 실행하지 않았다.
 
 `ATLAS_LOCAL`은 공용 산출물 규칙을 따른다. Colima의 마운트 범위인 홈 안에서 절대 경로를 쓰고 기존 실행 폴더나 심볼릭 링크는 거부한다.
 
