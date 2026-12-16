@@ -1,5 +1,6 @@
 package com.atlas.order;
 
+import com.atlas.application.provider.location.RemoteLocationClient;
 import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.dto.request.LocationReservationRequest.LocationAllocation;
 import com.atlas.order.dto.request.LocationReservationRequest;
@@ -17,6 +18,7 @@ import com.atlas.order.service.StockAdmissionControl;
 import com.atlas.order.service.impl.LocationReservationServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -37,6 +39,8 @@ import okhttp3.mockwebserver.SocketPolicy;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -45,6 +49,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.client.RestClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -351,6 +356,68 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations");
         assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations/cancel");
         assertThat(INVENTORY_A.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {9999, 10000, 10001})
+    void exactRemainingTimeBoundaryControlsCompletionAndCompensation(int remainingMillis) throws Exception {
+        Instant now = Instant.ofEpochMilli(clock.millis());
+        LocationReservationService fixed = new LocationReservationServiceImpl(repository, inventoryClient,
+                Clock.fixed(now, clock.getZone()), transactionManager, Duration.ofSeconds(30), Duration.ofSeconds(1),
+                Duration.ofMinutes(1), Duration.ofSeconds(10), 8, Optional.empty(), true);
+        UUID remote = UUID.randomUUID();
+        INVENTORY_A.enqueue(reserved(remote, now.plusMillis(remainingMillis)));
+        if (remainingMillis <= 10000) INVENTORY_A.enqueue(cancelled(remote));
+
+        var accepted = fixed.submit("boundary-" + UUID.randomUUID(),
+                request(UUID.randomUUID(), allocation(LOCATION_A, "boundary")));
+        assertThat(accepted.status()).isEqualTo(LocationReservationWorkflowState.PENDING);
+        assertThat(fixed.recoverDue(1)).isOne();
+        var outcome = fixed.find(accepted.workflowId());
+        assertThat(outcome.status()).isEqualTo(remainingMillis > 10000
+                ? LocationReservationWorkflowState.RESERVED : LocationReservationWorkflowState.FAILED);
+        assertThat(outcome.locations().getFirst().status()).isEqualTo(remainingMillis > 10000
+                ? LocationReservationState.RESERVED : LocationReservationState.RELEASED);
+        var initial = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
+        assertThat(initial.getPath()).endsWith("/reservations");
+        if (remainingMillis <= 10000) {
+            var release = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
+            assertThat(release.getPath()).endsWith("/reservations/cancel");
+            assertThat(release.getHeader("Idempotency-Key")).isEqualTo(initial.getHeader("Idempotency-Key"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"simple", "jdk"})
+    void lateAcknowledgmentRetriesOneDurableReservationAfterTwoSecondDeadline(String client) throws Exception {
+        // 실제 HTTP 버전 판정은 별도 Tomcat 접근 로그에서 한다. 이 대역은 응답 유실 계약만 검증한다.
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        try {
+            LocationClient adapter = new RemoteLocationClient(RestClient.builder(), endpointConfiguration(),
+                    SERVICE_TOKEN, Duration.ofMillis(250), Duration.ofSeconds(2), client, 0, false, 1,
+                    Duration.ofSeconds(1), clock, meters);
+            LocationReservationService service = new LocationReservationServiceImpl(repository, adapter, clock,
+                    transactionManager, Duration.ofSeconds(30), Duration.ofSeconds(1), Duration.ofMinutes(1),
+                    Duration.ofSeconds(10), 8, Optional.empty(), true);
+            UUID remote = UUID.randomUUID();
+            INVENTORY_A.enqueue(reserved(remote).setHeadersDelay(3, TimeUnit.SECONDS));
+            INVENTORY_A.enqueue(reserved(remote));
+            var accepted = service.submit("delayed-" + UUID.randomUUID(),
+                    request(UUID.randomUUID(), allocation(LOCATION_A, "delayed")));
+            assertThat(service.recoverDue(1)).isOne();
+            assertThat(service.find(accepted.workflowId()).status()).isEqualTo(LocationReservationWorkflowState.RETRY_PENDING);
+            var recovered = service.retry(accepted.workflowId());
+            assertThat(recovered.status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
+            assertThat(recovered.locations().getFirst().reservationId()).isEqualTo(remote);
+            var first = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
+            var second = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
+            assertThat(first.getHeader("Idempotency-Key")).isNotBlank().isEqualTo(second.getHeader("Idempotency-Key"));
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM order_inventory_event "
+                    + "WHERE workflow_id = ? AND event_type = 'RESERVATION_RESERVED'",
+                    Integer.class, accepted.workflowId())).isOne();
+        } finally {
+            meters.close();
+        }
     }
 
     @Test
