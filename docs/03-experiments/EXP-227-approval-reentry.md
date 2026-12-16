@@ -1,6 +1,7 @@
 # EXP-227: 두 프로세스 승인 복귀와 만료 인수 비교
 
-- 상태: 시험 장치 및 판정 기준 작성, 신규 실측 0건
+- 상태: ✓ 시험 장치와 판정 기준 등록, 신규 실측 0건
+- 트래픽 인벤토리: [S0/P0](traffic-scenario-inventory.md) 기능·장애 검증, 요청률·VU·실행 시간 미기록, 용량 주장 미해당
 - 추적: [#1342와 계획 T0–T11](../plans/issue-1342-payment-auth-reentry.md), [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md)
 - 이전 근거: [EXP-132](EXP-132-two-jvm-payment-capture-remeasurement.md) 대표 회차의 매입 호출 100건·승인 대상 100개당 승인 요청 199건. 현재 기준선과 조건이 달라 참고만 적용
 
@@ -11,7 +12,7 @@
 | 항목 | 사전 등록 |
 |---|---|
 | A | `0902d3f0dfc515927e4bbdf72394757dbe0a41de`: `5d9d63ac`의 동작 + 계획·시험 장치만 |
-| B | 이 문서와 수정 코드가 함께 들어 있는 commit. A와 B의 자식 진입점·설정·대역·판정 파일 동일 조건 |
+| B | `b2e32af7d0f5067f3fb8fa2164b38a3ddbec162e`의 후보 구현, A와 동일한 시험 장치 |
 | 격리 | JDK 25, 전용 PostgreSQL 18.6 DB, 조건별 동일 SHA의 두 PID |
 | 자원 | JVM당 논리 프로세서 설정 2, 최대 힙 768 MiB, DB 풀 10 |
 | 입력 | 초기값 1342, SKU 재고 120, 주문당 17,200원, 쿠폰 미사용 |
