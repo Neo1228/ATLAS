@@ -99,6 +99,7 @@ public final class ApprovalReentryNode {
                 || !"paypal".equals(env.getRequiredProperty("atlas.payment.provider"))
                 || !"bok-ecos".equals(env.getRequiredProperty("atlas.payment.exchange-rate.provider"))
                 || !"false".equals(env.getRequiredProperty("atlas.scheduling.enabled"))
+                || !"true".equals(env.getRequiredProperty("atlas.load-shedding.dry-run"))
                 || !"true".equals(env.getRequiredProperty("atlas.payment.paypal.local-proxy-enabled"))
                 || !"false".equals(env.getRequiredProperty("atlas.payment.paypal.webhook-retry.worker.enabled"))
                 || !"false".equals(env.getRequiredProperty("atlas.order-inventory-reservation.enabled"))

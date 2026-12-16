@@ -7,7 +7,9 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.Deque;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
@@ -15,9 +17,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
-/** 부모가 직접 만든 프로세스 핸들만 사용한다. 자식 stdout의 프로토콜 외 로그는 저장하지 않는다. */
+/** 부모가 시작한 자식만 다루며, 시작·응답 실패에는 제한된 진단을 붙인다. */
 final class ApprovalNodeProcess implements AutoCloseable {
     private final BlockingQueue<String> responses = new LinkedBlockingQueue<>();
+    private final Deque<String> diagnostics = new ArrayDeque<>();
     private final Map<String, Long> entries = new ConcurrentHashMap<>();
     private final String role;
     private final ApprovalScenarioDispatcher trace;
@@ -37,6 +40,8 @@ final class ApprovalNodeProcess implements AutoCloseable {
                 "-Dspring.config.location=" + property("config"), "-Dlogging.level.root=ERROR",
                 "-Dspring.main.banner-mode=off", "-Datlas.payment.bok-ecos.base-url=" + fixture,
                 "-Datlas.order-inventory-reservation.enabled=false",
+                "-Dmanagement.endpoints.web.exposure.include=health,prometheus",
+                "-Dspring.mail.host=127.0.0.1", "-Dspring.mail.port=1", "-Dspring.mail.test-connection=false",
                 "-cp", property("classpath"), ApprovalReentryNode.class.getName()).redirectErrorStream(true);
         var env = builder.environment();
         env.clear();
@@ -47,6 +52,8 @@ final class ApprovalNodeProcess implements AutoCloseable {
         env.put("ATLAS_DB_USER", db.getUsername());
         env.put("ATLAS_DB_PASSWORD", db.getPassword());
         env.put("ATLAS_DB_POOL_MAX", "10");
+        // 이 계약 시험은 입장 제한이 아닌 승인 점유를 검사한다. 20건도 컨트롤러에 진입시킨다.
+        env.put("ATLAS_LOAD_SHEDDING_DRY_RUN", "true");
         env.put("ATLAS_JWT_SIGNING_SECRET", Base64.getEncoder().encodeToString(
                 "approval-1342-synthetic-local-signing-material".getBytes(StandardCharsets.UTF_8)));
         env.put("ATLAS_PAYMENT_PROVIDER", "paypal");
@@ -90,6 +97,11 @@ final class ApprovalNodeProcess implements AutoCloseable {
 
     String role() { return role; }
 
+    String scrapeTarget() {
+        if (!verified || !child.isAlive()) throw new IllegalStateException("No active trial process");
+        return "127.0.0.1:" + port;
+    }
+
     URI endpoint(ApprovalScenarioDispatcher.Trial trial) {
         return URI.create("http://127.0.0.1:" + port + "/api/checkouts/" + trial.owner
                 + "/payment/return?token=" + trial.order());
@@ -118,7 +130,14 @@ final class ApprovalNodeProcess implements AutoCloseable {
         try (var output = child.inputReader(StandardCharsets.UTF_8)) {
             String line;
             while ((line = output.readLine()) != null) {
-                if (!line.startsWith(ApprovalReentryNode.PREFIX)) continue;
+                if (!line.startsWith(ApprovalReentryNode.PREFIX)) {
+                    // 부모가 명시한 시험값만 쓰며, 부팅 설명 일부는 여러 줄이라 연속된 끝부분을 보존한다.
+                    synchronized (diagnostics) {
+                        if (diagnostics.size() == 28) diagnostics.removeFirst();
+                        diagnostics.addLast(line.substring(0, Math.min(line.length(), 500)));
+                    }
+                    continue;
+                }
                 String message = line.substring(ApprovalReentryNode.PREFIX.length());
                 if (message.startsWith("ENTER ")) {
                     String marker = message.substring(6);
@@ -144,7 +163,11 @@ final class ApprovalNodeProcess implements AutoCloseable {
 
     private String receive(int seconds) throws InterruptedException {
         String message = responses.poll(seconds, TimeUnit.SECONDS);
-        if (message == null || message.equals("EXIT")) throw new IllegalStateException("No response from " + role);
+        if (message == null || message.equals("EXIT")) {
+            synchronized (diagnostics) {
+                throw new IllegalStateException("No response from " + role + ": " + String.join(" | ", diagnostics));
+            }
+        }
         return message;
     }
 

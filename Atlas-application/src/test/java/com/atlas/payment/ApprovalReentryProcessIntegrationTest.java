@@ -70,6 +70,7 @@ class ApprovalReentryProcessIntegrationTest {
     private final List<Integer> expected = new ArrayList<>();
     private final String variant = System.getenv().getOrDefault("ATLAS_AUTH_1342_VARIANT", "B");
     private final String mode = System.getenv().getOrDefault("ATLAS_AUTH_1342_MODE", "normal");
+    private final boolean observe = "1".equals(System.getenv("ATLAS_AUTH_1342_OBSERVE"));
     private JdbcTemplate jdbc;
     private HttpClient http;
 
@@ -95,8 +96,10 @@ class ApprovalReentryProcessIntegrationTest {
     void independentNodesObserveExactlyOneBusinessEffectPerExpectedAttempt() throws Exception {
         assertThat(Runtime.version().feature()).isEqualTo(25);
         assertThat(variant).isIn("A", "B");
-        assertThat(mode).isIn("normal", "supplement", "fault");
-        if (mode.equals("fault")) assertThat(variant).isEqualTo("B");
+        assertThat(mode).isIn("normal", "supplement", "fault", "contract", "fault-smoke");
+        boolean fault = mode.startsWith("fault");
+        if (fault || mode.equals("contract")) assertThat(variant).isEqualTo("B");
+        if (observe) assertThat(mode).isEqualTo("contract");
         Path root = Path.of(ApprovalNodeProcess.property("root")).toRealPath();
         Path output = Path.of(System.getenv("ATLAS_AUTH_1342_OUT")).toRealPath();
         if (!output.startsWith(root.resolve(".local/out/issue-1342"))) throw new IOException("Unsafe trial output");
@@ -114,10 +117,16 @@ class ApprovalReentryProcessIntegrationTest {
             try (var connection = DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword())) {
                 jdbc = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
                 jdbc.setQueryTimeout(5);
-                if (mode.equals("fault")) disruptions(db, server.getPort());
-                else comparison(db, server.getPort());
+                if (fault) disruptions(db, server.getPort());
+                else comparison(db, server.getPort(), output);
                 assertThat(fixture.violations()).isZero();
-                assertThat(expected).doesNotHaveDuplicates().hasSize(mode.equals("fault") ? 51 : 117);
+                int expectedSize = switch (mode) {
+                    case "contract" -> 22;
+                    case "fault-smoke" -> 5;
+                    case "fault" -> 51;
+                    default -> 117;
+                };
+                assertThat(expected).doesNotHaveDuplicates().hasSize(expectedSize);
                 assertThat(effects).hasSize(expected.size() + 1);
                 assertThat(states).hasSize(expected.size() + 1);
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_attempt", Integer.class))
@@ -141,12 +150,19 @@ class ApprovalReentryProcessIntegrationTest {
         }
     }
 
-    private void comparison(SharedPostgresContainer db, int port) throws Exception {
+    private void comparison(SharedPostgresContainer db, int port, Path output) throws Exception {
         int offset = mode.equals("supplement") ? 100 : 0;
+        boolean contract = mode.equals("contract");
         try (var a = node("left", db, port, false); var b = node("right", db, port, false)) {
             assertThat(a.pid()).isNotEqualTo(b.pid());
-            for (int i = 0; i < 10; i++) race(500 + i, "warmup", a, b, 2);
-            for (int i = 1; i <= 100; i++) {
+            if (observe) {
+                save(output, "targets.json", List.of(JSON.writeValueAsString(List.of(
+                        Map.of("targets", List.of(a.scrapeTarget()), "labels", Map.of("node", "left")),
+                        Map.of("targets", List.of(b.scrapeTarget()), "labels", Map.of("node", "right"))))));
+            }
+            for (int i = 0; i < (contract ? 3 : 10); i++) race(500 + i, "warmup", a, b, 2);
+            if (observe) awaitScrape(output.resolve("first-scrape.ok"));
+            for (int i = 1; i <= (contract ? 12 : 100); i++) {
                 boolean reverse = ((1342 + i) & 1) == 1;
                 race(offset + i, "pair", reverse ? b : a, reverse ? a : b, 2);
             }
@@ -156,6 +172,20 @@ class ApprovalReentryProcessIntegrationTest {
                 race(sequence++, "same", a, a, requests);
                 race(sequence++, "split", a, b, requests);
             }
+            if (observe) {
+                save(output, "last-count.txt", List.of(Integer.toString(expected.size())));
+                awaitScrape(output.resolve("last-scrape.ok"));
+            }
+        }
+    }
+
+    private static void awaitScrape(Path signal) throws IOException, InterruptedException {
+        long began = System.nanoTime();
+        while (!Files.isRegularFile(signal)) {
+            if (System.nanoTime() - began >= TimeUnit.SECONDS.toNanos(30)) {
+                throw new IOException("Local observer did not confirm samples");
+            }
+            Thread.sleep(200);
         }
     }
 
@@ -215,11 +245,11 @@ class ApprovalReentryProcessIntegrationTest {
         try (var b = node("recovery", db, port, true)) {
             for (Fault fault : List.of(Fault.BEFORE_AUTHORIZE, Fault.AFTER_AUTHORIZE, Fault.AFTER_CAPTURE,
                     Fault.DISCONNECT, Fault.HIDE_ONCE)) {
-                for (int repeat = 0; repeat < 10; repeat++) {
+                for (int repeat = 0; repeat < (mode.equals("fault-smoke") ? 1 : 10); repeat++) {
                     disruption(db, port, b, sequence++, fault, false);
                 }
             }
-            disruption(db, port, b, sequence, Fault.AFTER_AUTHORIZE, true);
+            if (mode.equals("fault")) disruption(db, port, b, sequence, Fault.AFTER_AUTHORIZE, true);
         }
     }
 
@@ -352,13 +382,13 @@ class ApprovalReentryProcessIntegrationTest {
                     .header("X-Atlas-Trial", trial.sequence + ":" + index).GET().build();
             var response = http.send(request, BodyHandlers.ofString());
             code = response.statusCode();
-            if (code == 200) payment = JSON.readTree(response.body()).path("paymentState").asString();
+            payment = code == 200 ? JSON.readTree(response.body()).path("paymentState").asString() : "HTTP_REJECTED";
         } catch (IOException unavailable) {
             code = 0;
         }
         long end = System.nanoTime();
         String safeState = Set.of("AUTHORIZATION_PENDING", "AUTHORIZED", "CAPTURE_PENDING", "CAPTURED",
-                "UNKNOWN", "DISCONNECTED").contains(payment) ? payment : "OTHER";
+                "UNKNOWN", "DISCONNECTED", "HTTP_REJECTED").contains(payment) ? payment : "OTHER";
         fixture.trace(trial.sequence, node.role(), "return:" + safeState, start, end, code);
         return new Reply(code, end, safeState);
     }
@@ -428,7 +458,8 @@ class ApprovalReentryProcessIntegrationTest {
         manifest.put("host", System.getProperty("os.name") + "/" + System.getProperty("os.arch"));
         manifest.put("limits", Map.of("cpus", 2, "heapMiB", 768, "pool", 10, "authorizeMs",
                 ApprovalScenarioDispatcher.AUTHORIZE_MS, "captureMs", ApprovalScenarioDispatcher.CAPTURE_MS,
-                "warmup", 10, "pollMs", 100, "manualRecovery", mode.equals("fault")));
+                "warmup", mode.equals("contract") ? 3 : 10, "pollMs", 100,
+                "manualRecovery", mode.startsWith("fault"), "loadShedding", "dry-run"));
         var process = new ProcessBuilder("git", "-C", root.toString(), "rev-parse", "HEAD").start();
         String head = process.inputReader(StandardCharsets.UTF_8).readLine();
         if (!process.waitFor(10, TimeUnit.SECONDS) || process.exitValue() != 0 || head == null
