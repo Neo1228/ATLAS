@@ -42,9 +42,11 @@
 6. 본 비교: A 계측 끔/켬 1쌍, A/A 3쌍, 고정 시드로 섞은 AB 및 BA 각 5쌍
 7. 재시도: 증거 누락 등 장비 문제만 같은 순서로 1회, 정합성 위반은 중단
 
-한 조건에 SKU 1개와 초기 수량 1,000,000개를 준비하고 주문당 1개를 예약한다. 앱·위치·부하 발생기는 각각 1개이며 조회, callback, admission gate(주문 진입 전 대기열·수용량 제한)는 사용하지 않는다. 공통 안정 속도가 없으면 실패를 보존한 뒤 더 낮은 속도를 별도 사전 등록한다.
+한 조건에 SKU 1개와 초기 수량 1,000,000개를 준비하고 주문당 1개를 예약한다. 앱, 위치 서비스와 부하 발생기는 각각 1개이며 조회, callback, admission gate(주문 진입 전 대기열과 수용량 제한)는 사용하지 않는다. 공통 안정 속도가 없으면 실패를 보존한 뒤 더 낮은 속도를 별도 사전 등록한다.
 
-계측을 끈 조건은 시계와 집계만 남긴다. 완전히 무계측인 상태는 아니다. 접수 p99의 절대 변화율이 10%를 넘거나 완료율 차이가 0.5%p를 넘으면 결과를 보류한다. 드롭과 포화도 남긴다. 응답 오류나 포화가 생긴 회차를 유리한 결과만 고를 목적으로 버리지 않는다.
+계측을 꺼도 시계와 집계는 남긴다.
+접수 p99의 절대 변화율이 10%를 넘거나 완료율 차이가 0.5%p를 넘으면 결과를 보류한다.
+드롭과 포화도 남긴다. 응답 오류나 포화가 생긴 회차를 유리한 결과만 고를 목적으로 버리지 않는다.
 
 ### 장애 대조
 
@@ -72,13 +74,13 @@
 마감 뒤 효과는 원자료에 남기고 완료 수에 더하지 않는다. 먼저 완료됐지만 나중에 만료 또는 해제된 예약은 완료 수에 남겨 현재 재고와 구분한다. 선호 설정값과 health GET은 실제 전송 증거가 아니다. 두 JVM에서 시각 왕복 상한을 구하고 호스트 기준 주문 PG의 왕복 상한을 반영한다.
 
 - 세션 산출물: `session.json`, `pilot.json`, `assignment.json`
-- 조건별 산출물: `<pair>/attempt-N/<순서>-<조건>/`의 manifest, 요청·이벤트·재고 CSV, 접근 로그와 자원 표본
+- 조건별 산출물: `<pair>/attempt-N/<순서>-<조건>/`의 manifest, 요청, 이벤트와 재고 CSV, 접근 로그와 자원 표본
 - 장애 산출물: `faults/`의 JUnit XML과 합성 스택 결과
 - 기록 제외: 자격증명, 응답 본문, 실사용자 데이터
 
 ## 로컬 검증 결과
 
-2026-12-16 구현 커밋 `fa540e74d787e38c89c8e98c28f59fd474e3a2c9`에서 Temurin 25.0.5+8과 Gradle 9.8.2를 사용했다. 결과는 계약과 구성 검증이다. 성능 측정값은 없다.
+2026-12-16 구현 커밋 `fa540e74d787e38c89c8e98c28f59fd474e3a2c9`에서 Temurin 25.0.5+8과 Gradle 9.8.2를 사용해 계약과 구성을 검증했다. 성능은 측정하지 않았다.
 
 | 검증 | 결과 |
 |---|---|
@@ -89,7 +91,7 @@
 | 진입점 `--help`, Compose 설정 검사 | exit 0, A/B 및 계측 끔과 h2c 끔 4조건 |
 | 격리·용량 확인 | 읽기 전용 확인에서 외부 PostgreSQL과 buildkit 발견, 공유 엔진 가드 차단 |
 
-실행 명령은 아래와 같다. Compose 설정 검사는 실행기가 만드는 격리 프로젝트의 인자에 `config --quiet`만 붙여 수행했다. Gradle과 Python 원자료는 이 작업트리의 `.local/out/issue-1333/verification-20261216T1059Z/`에 보존했다.
+실행 명령은 아래와 같다. Compose 설정 검사는 실행기가 만드는 격리 프로젝트의 인자에 `config --quiet`만 붙여 수행했다. Gradle과 Python 원자료는 이 작업트리의 `ATLAS_LOCAL` 아래 `out/issue-1333/verification-20261216T1059Z/`에 보존했다.
 
 ```sh
 ./gradlew --offline --no-daemon --max-workers=2 --console=plain \
@@ -100,7 +102,8 @@
   --tests '*LocationReservationControllerTest' --tests '*ModuleBoundaryTest' \
   --tests '*ModularDataOwnershipTest'
 python3 -B -m unittest discover -s load-tests/reservation-transport -p 'test_*.py'
-OUT="$PWD/.local/out/issue-1333/verification-20261216T1059Z"
+export ATLAS_LOCAL="$PWD/.local"
+OUT="$ATLAS_LOCAL/out/issue-1333/verification-20261216T1059Z"
 javac --release 25 -d "$OUT/probe-classes" load-tests/reservation-transport/ProcessProbe.java
 jar --create --file "$OUT/probe.jar" --manifest "$OUT/probe.mf" -C "$OUT/probe-classes" .
 jar --list --file "$OUT/probe.jar"
@@ -117,14 +120,27 @@ docker --context colima ps --format '{{.Image}}'
 - 설정과 스키마: 실험용 Compose와 합성 PostgreSQL만 변경, 프로덕션 설정과 Flyway 변경 0건
 - 회귀 확인: 기준 커밋 대비 프로덕션 소스와 빌드 파일 차이 0개, `ModuleBoundaryTest`와 `ModularDataOwnershipTest` 통과
 
+## 기능 재현과 GUI 증거 계획
+
+본 실험의 11 vCPU 및 10GiB 조건을 낮추지 않는다. 독점 실행이 승인된 환경에서는 먼저 작은 기능 검증으로 실제 전송과 재고 일치를 확인한다. 이 결과는 성능 비교나 기본값 전환에 사용하지 않는다.
+
+- 입력(계획): A와 B에서 각각 1건/s로 30초, 주문당 1개, 시작 재고 100개
+- 확인: 마감까지 각 요청의 최초 RESERVED 커밋, 위치 재고, Tomcat `%H`의 실제 전송 확인
+- GUI: `atlas_inventory_location_calls_total{outcome="success"}`의 실제 증가를 동일 합성 세션의 Grafana 패널로 캡처
+- 화면과 SQL의 구분: 위치 호출 성공 카운터는 주문 완료 건수가 아니므로 완료 수와 재고는 독립 DB 증거로 표시
+- 캡처 범위: 실제 증가가 든 첫 표본부터 마지막 표본까지 절대 epoch ms, 공식 Grafana Image Renderer 사용
+- 게시 기준: PNG 열기와 정보 노출 확인, SHA-256 대조, 승인된 증거 브랜치의 실제 URL만 PR 본문에 사용
+- 현재 상태: GUI 미캡처, 합성 이미지와 자리표시자 미사용
+
 ## 미실행 검증과 한계
 
-Colima는 4 vCPU와 6,198,632,448B로 사전 등록한 11 vCPU·10GiB보다 작다. 다른 컨테이너가 가동 중이어서 가드를 우회하거나 자원을 정리하지 않았다. PostgreSQL을 띄우는 JUnit 4개 suite와 신규 예약 통합 시험 5개 사례, 서버 기동, Docker smoke, k6, 장애 주입은 **실행하지 않았다**. 실제 5ms 시계 상한, Hikari MBean·Tomcat 접근 로그, 포화 속도, 비용 변화와 장애 수렴도 미확인이다.
+Colima는 4 vCPU와 6,198,632,448B로 사전 등록한 11 vCPU 및 10GiB보다 작다. 다른 컨테이너가 가동 중이어서 가드를 우회하거나 자원을 정리하지 않았다. PostgreSQL을 띄우는 JUnit 4개 suite와 신규 예약 통합 시험 5개 사례, 서버 기동, Docker smoke, k6, 장애 주입은 **실행하지 않았다**. 실제 5ms 시계 상한, Hikari MBean과 Tomcat 접근 로그, 포화 속도, 비용 변화와 장애 수렴도 미확인이다.
 
-새 환경에서 앱과 JVM을 띄우기 전에 아래의 별도 RUN을 준비한다. 세션 중 소스·JAR·환경은 그대로 둔다. 비정상 종료 뒤에는 증거를 보존하고 프로젝트 이름과 컨테이너 라벨을 대조한다. #1334, #1336, #1337과 같은 호스트에서 부하를 동시에 실행하지 않는다.
+새 환경에서 앱과 JVM을 띄우기 전에 아래의 별도 RUN을 준비한다. 세션 중 소스, JAR과 환경은 그대로 둔다. 비정상 종료 뒤에는 증거를 보존하고 프로젝트 이름과 컨테이너 라벨을 대조한다. #1334, #1336, #1337과 같은 호스트에서 부하를 동시에 실행하지 않는다.
 
 ```sh
-RUN="$PWD/.local/out/issue-1333/$(date -u +%Y%m%dT%H%M%SZ)"
+export ATLAS_LOCAL="$PWD/.local"
+RUN="$ATLAS_LOCAL/out/issue-1333/$(date -u +%Y%m%dT%H%M%SZ)"
 export TRANSPORT_AUDIT=1
 bash load-tests/run-hot-sku-coordinator.sh --phase pilot --rates 300,150,75,50,25 --seed 20261216 --out "$RUN"
 bash load-tests/run-hot-sku-coordinator.sh --phase pairs --pairs 10 --seed 20261216 --out "$RUN"
