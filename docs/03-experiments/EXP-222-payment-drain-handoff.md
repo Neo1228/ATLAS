@@ -94,8 +94,8 @@ python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-secon
 | 실행기 | `bash -n load-tests/rolling-drain/run.sh`, `shellcheck -x load-tests/rolling-drain/run.sh` | 각각 0. 최초 ShellCheck 1 이후 소유 태그 생성 실패 전파와 원문 비교 표기 수정 |
 | 부하 설정 | `K6_NO_USAGE_REPORT=true k6 inspect -e DRAIN_ROUTER=http://127.0.0.1:1 -e DRAIN_SECONDS=180 -e DRAIN_RATE=2 load-tests/rolling-drain/traffic.js` | 0, 2세션/초, 180초, 8 VU 확인. 최초 환경변수 미전달 시 107, 외부 호출 0건 |
 | 정적 구문 | Python AST, Ruby YAML 파서 | 각각 0. Compose 기동 결과와 별도 |
-| 빌드, 정적 검사, JUnit | 아래 JDK 25 명령 | 0, `fc4b302d` 기준 테스트 39건, 실패와 오류 및 skip 0건 |
-| 신규 중단 경계 | `PaymentDrainFenceTest` 2회 추가 실행 | 각각 0, 테스트 2건씩 통과. 총 3회 |
+| 빌드, 정적 검사, JUnit | 아래 JDK 25 명령 | `fc4b302d`와 `c0f756ab`에서 각각 0, 테스트 39건씩 통과 |
+| 신규 중단 경계 | `PaymentDrainFenceTest` 2회 추가 실행 | 각각 0, `fc4b302d`에서 2건씩 총 3회 통과 |
 | Compose 설정 | `docker compose --env-file /dev/null -p drain1337configonly -f load-tests/rolling-drain/compose.yaml config -q` | 0, 임시 시험 입력으로 설정 검사. 기동 0건 |
 | 실제 교체와 부하 | `.omp/scripts/measure-lock.sh guard` | 6, 다른 실행의 Testcontainers 1개. load1 10.64, 기동 0건 |
 
@@ -108,6 +108,8 @@ python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-secon
 ```
 
 - 환경: 로컬 Mac arm64, OpenJDK 25.0.5.1, Gradle 9.8.2, Colima Docker
+- 최종 검증 코드: `c0f756ab3ce2f5e4a31cb834c7ebc045b3048bc9`
+- JUnit: 7개 suite, 테스트 39건, 실패와 오류 및 skip 0건
 - 빌드 산출물: bootJar, 자식 진입점과 중첩 클래스 3개. 자식 classpath의 다른 시험 클래스 및 리소스 0개
 - 실행 로그: `.local/out/issue-1337/runtime/`의 명령, 종료 코드, JUnit XML
 - 외부 차단 해소: 다른 실행의 Testcontainers가 종료되고 같은 Docker 호스트에서 자체 태그의 guard가 0일 때 재실행
