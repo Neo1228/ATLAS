@@ -29,7 +29,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -285,13 +284,24 @@ public final class PaymentDrainNode {
     }
 
     private void approvalChecks(UUID attempt) {
-        Instant boundary = Instant.parse("2026-12-16T00:00:00Z");
-        for (int micros : new int[]{-1, 0, 1}) {
+        // 같은 트랜잭션의 DB 시계에서 만료 직전(+1µs), 정각, 직후(-1µs)를 고정한다.
+        for (int offset : new int[]{1, 0, -1}) {
             tx.executeWithoutResult(status -> {
-                check(jdbc.update("UPDATE payment_attempt SET approval_expires_at = ? WHERE attempt_id = ?",
-                        Timestamp.from(boundary), attempt) == 1, "unknown approval");
-                int count = recovery.resumeExpiredApprovalWaits(10, boundary.plusNanos(micros * 1000L));
-                check(count == (micros < 0 ? 0 : 1), "approval mismatch");
+                check(jdbc.update("""
+                        UPDATE payment_attempt SET approval_expires_at = CURRENT_TIMESTAMP + ? * INTERVAL '1 microsecond'
+                        WHERE attempt_id = ?
+                        """, offset, attempt) == 1, "unknown approval");
+                int count = recovery.resumeExpiredApprovalWaits(10);
+                check(count == (offset > 0 ? 0 : 1), "approval mismatch");
+                check(Boolean.TRUE.equals(jdbc.queryForObject("""
+                        SELECT CASE WHEN ? > 0 THEN status = 'WAITING_FOR_BUYER'
+                                    ELSE status = 'PENDING'
+                                        AND available_at = CURRENT_TIMESTAMP
+                                        AND retry_window_started_at = CURRENT_TIMESTAMP
+                                        AND last_error_code = 'APPROVAL_WINDOW_EXPIRED'
+                               END
+                        FROM payment_recovery_job WHERE payment_attempt_id = ?
+                        """, Boolean.class, offset, attempt)), "approval persisted state");
                 status.setRollbackOnly();
             });
         }

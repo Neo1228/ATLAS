@@ -86,7 +86,7 @@ JDK 25 자식 JVM 2개가 같은 시험용 PostgreSQL을 사용했다. 구 서�
 
 첫 두 시도는 JUnit 종료 코드 1이었다. 계정 서비스가 `JavaMailSender`를 찾지 못해 자식 JVM이 기동하지 않았다. 시험 자식만 `127.0.0.1:1` SMTP로 고정하고 알림 작업 비활성을 유지했다. 운영 설정 변경이나 실제 외부 결제 및 메일 송신은 없다. 세 번째 실행의 코드 기준은 `371755c408e3e3e5775bfa247c7ecba1279c4bbb`다.
 
-### 시각화
+### 시각화: API 변경 전 기록
 
 B의 실제 `/actuator/prometheus`에서 APPLY/PENDING과 APPLY/COMPLETED를 각각 27회 관찰했다. 관측한 값과 epoch를 그대로 Prometheus에 적재하고 `query_range`의 각 시계열 27점을 대조했다. 수치 보간이나 생성 차트 없이 Grafana 공식 renderer로 캡처했다.
 
@@ -113,6 +113,17 @@ load-tests/evidence/render-panel.sh atlas-drain1337-p5a 1 "$FROM" "$TO" "$DRAIN_
 
 위 시험, 적재, 기동, 렌더와 오프라인 증거 검사는 최종 실행에서 모두 종료 코드 0이다. 행렬에서 같은 결제 경계를 다시 보려면 아래의 `--mode protocol` 명령에 `DRAIN_CELLS=P5a DRAIN_PAIRS=1`을 지정한다. 행렬 실행과 보조 캡처를 같은 표본으로 합치지 않는다.
 
+## 현재 main과의 호환
+
+- 호환 기준: `de9e9c25a01fb6f04a804f692661793ecb39ae72`
+- API 변경: `resumeExpiredApprovalWaits(int)`에서 DB의 `CURRENT_TIMESTAMP` 사용
+- P7 보존: 같은 트랜잭션에서 `approval_expires_at`을 DB 시각의 전후 ±1µs 및 정각으로 설정
+- P7 대조: 만료 직전 WAITING_FOR_BUYER 유지, 정각과 직후 PENDING 전환 및 두 DB 시각 열 일치
+- L 기준선: 전체 SHA 명시, 운영 소스 하위 파일 및 빌드 대조, 예약 A에 자식 계측만 복사
+- 기준선 사전 검사: 기존 SHA의 변경 파일 39개 확인, 기존 경로 패턴 검출 0개, 잘못된 기준선은 Docker 호출 전 종료 코드 2
+- 현재 기준선 사전 검사: 운영 소스 및 빌드 일치 확인 후 별도 호스트 잠금 필수
+- 실측 구분: 기존 P5a PNG는 `371755c408e3e3e5775bfa247c7ecba1279c4bbb`의 기록, 현재 기준선의 성능 증거 제외
+
 ## 재현 명령
 
 메인 체크아웃의 공유 잠금 스크립트는 경로와 정리 방지 분기를 확인한 후에만 사용한다. 소유권 검사 때에는 정리 방지 변수를 제거한다.
@@ -128,7 +139,9 @@ export ATLAS_LOCAL="$PWD/.local"
 export DRAIN_OUT="$ATLAS_LOCAL/out/issue-1337/$(date -u +%Y%m%dT%H%M%SZ)"
 export DRAIN_SEED=1337 DRAIN_PAIRS=3 DRAIN_ARMS=A,B1
 bash load-tests/rolling-drain/run.sh --mode protocol --out "$DRAIN_OUT"
-bash load-tests/rolling-drain/run.sh --mode reservation-only --pairs 3 --seed 1337 --rate 2 --duration 180 --grace 45 --out "$DRAIN_OUT/L"
+# 작업 트리와 운영 소스 및 빌드 설정이 같은 커밋의 전체 SHA 지정
+: "${MATCHING_BASELINE_SHA:?예약 부하 기준 커밋의 전체 SHA 지정}"
+bash load-tests/rolling-drain/run.sh --mode reservation-only --base "$MATCHING_BASELINE_SHA" --pairs 3 --seed 1337 --rate 2 --duration 180 --grace 45 --out "$DRAIN_OUT/L"
 python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-seconds 60 --grace-seconds 45
 ```
 

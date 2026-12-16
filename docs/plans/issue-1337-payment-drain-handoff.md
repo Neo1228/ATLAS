@@ -260,7 +260,9 @@ docker version
 
 ### 신규 통합 시험과 비결제 부하 구현 후
 
-신규 JUnit 실행기는 환경 변수 `DRAIN_*`를 읽어 P를 실행한다. 긴 프로세스 셀을 기본 CI에서 분리한다. 선택 실행에서 0건 또는 전부 skip은 실패다. L 하네스는 기준 SHA를 `git archive`로 격리 빌드하고 공통 시험 계측만 적용한다. 앱의 Git 브랜치는 바꾸지 않는다.
+신규 JUnit 실행기는 환경 변수 `DRAIN_*`를 읽어 P를 실행한다. 긴 프로세스 셀을 기본 CI에서 분리한다. 선택 실행에서 0건 또는 전부 skip은 실패다.
+
+L 하네스는 기준 SHA를 `git archive`로 격리 빌드하고 공통 시험 계측만 적용한다. 현재 작업 트리와 운영 소스 및 빌드 설정이 일치하는 전체 SHA를 `MATCHING_BASELINE_SHA`에 지정한다. 최초 계획 SHA는 API 변경 뒤 L 기준선으로 재사용하지 않는다. 앱의 Git 브랜치는 바꾸지 않는다.
 
 ```sh
 export ATLAS_MEASURE_LOCK="$(git rev-parse --path-format=absolute --git-common-dir)/../.omp/scripts/measure-lock.sh"
@@ -270,7 +272,8 @@ export DRAIN_OUT="$ATLAS_LOCAL/out/issue-1337/$(date -u +%Y%m%dT%H%M%SZ)"
 export DRAIN_SEED=1337 DRAIN_PAIRS=3 DRAIN_ARMS=A,B1
 bash load-tests/rolling-drain/run.sh --mode protocol --out "$DRAIN_OUT"
 ./gradlew clean check
-bash load-tests/rolling-drain/run.sh --base 5d9d63ac27686c341274003c651ff2b2214ff9a0 --mode reservation-only --pairs 3 --seed 1337 --rate 2 --duration 180 --grace 45 --out "$DRAIN_OUT/L"
+: "${MATCHING_BASELINE_SHA:?예약 부하 기준 커밋의 전체 SHA 지정}"
+bash load-tests/rolling-drain/run.sh --base "$MATCHING_BASELINE_SHA" --mode reservation-only --pairs 3 --seed 1337 --rate 2 --duration 180 --grace 45 --out "$DRAIN_OUT/L"
 python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-seconds 60 --grace-seconds 45
 ```
 

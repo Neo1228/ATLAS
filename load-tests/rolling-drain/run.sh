@@ -7,10 +7,11 @@ export ATLAS_LOCAL="$PWD/.local"
 source load-tests/lib/atlas-local.sh
 here="$PWD/load-tests/rolling-drain"
 mode=reservation-only
-base=5d9d63ac27686c341274003c651ff2b2214ff9a0
+base=
 out=
 args=()
 while (($#)); do
+  [[ $# -ge 2 ]] || { echo "missing value for $1" >&2; exit 2; }
   case "$1" in
     --mode) mode="$2" ;;
     --base) base="$2" ;;
@@ -21,7 +22,31 @@ while (($#)); do
   shift 2
 done
 [[ "$mode" == protocol || "$mode" == reservation-only ]] || exit 2
-[[ "$base" == 5d9d63ac27686c341274003c651ff2b2214ff9a0 ]] || exit 2
+if [[ "$mode" == reservation-only ]]; then
+  [[ "$base" =~ ^[0-9a-f]{40}$ && "$(git rev-parse --verify "$base^{commit}")" == "$base" ]] ||
+    { echo "reservation-only requires --base <full commit SHA>" >&2; exit 2; }
+
+  # Git 기본 pathspec은 모듈 경계 뒤의 하위 파일 전체를 비교하지 않는다.
+  production_paths=(':(glob)Atlas-*/src/main/**' ':(glob)Atlas-*/build.gradle' ':(exclude)Atlas-application/build.gradle'
+                    build.gradle settings.gradle gradle gradle.properties gradlew config lombok.config)
+  if ! git diff --quiet "$base" -- "${production_paths[@]}" ||
+     [[ -n "$(git ls-files --others --exclude-standard -- "${production_paths[@]}")" ]]; then
+    echo "baseline production source or build configuration differs: $base" >&2
+    exit 2
+  fi
+
+  # 앱 build.gradle은 같은 시험 계측 task를 양쪽에 덧붙인 점만 달라도 된다.
+  app_build=Atlas-application/build.gradle
+  app_at_base="$(git show "$base:$app_build")"
+  app_current="$(cat "$app_build")"
+  app_without_drain="$(sed '/^\/\/ EXP-222: 다른 통합 시험의 @Configuration/,$d' "$app_build")"
+  if [[ "$app_at_base" != "$app_current" && "$app_at_base" != "$app_without_drain" ]]; then
+    echo "baseline application build differs beyond drain test wiring: $base" >&2
+    exit 2
+  fi
+else
+  [[ -z "$base" && ${#args[@]} == 0 ]] || { echo "protocol does not use --base or load options" >&2; exit 2; }
+fi
 [[ "$out" == "$ATLAS_LOCAL/out/issue-1337/"* && "$out" != *..* && ! -e "$out" ]] || exit 2
 python3 -B - "$out" <<'PY'
 import pathlib, sys
@@ -62,13 +87,14 @@ java -version > "$out/java.txt" 2>&1
 grep -q 'version "25' "$out/java.txt" || exit 2
 if [[ "$mode" == reservation-only ]]; then
   command -v k6 >/dev/null
-  git diff --exit-code "$base" -- 'Atlas-*/src/main' build.gradle settings.gradle gradle gradle.properties
+  printf '%s\n' "$base" > "$out/base.txt"
   build="$out/baseline"
   mkdir "$build"
-  git archive "$base" 'Atlas-*' gradle gradlew gradle.properties build.gradle settings.gradle config lombok.config |
-    tar -xf - -C "$build"
-  # 양 군에 동일한 시험 계측을 적용한다. 운영 소스는 위에서 일치 여부를 확인했다.
+  git archive "$base" ':(glob)Atlas-*/src/main/**' ':(glob)Atlas-*/build.gradle' \
+    gradle gradlew gradle.properties build.gradle settings.gradle config lombok.config | tar -xf - -C "$build"
+  # 예약 전용 A는 일반 테스트 소스를 복사하지 않고 자식 계측 진입점만 사용한다.
   cp Atlas-application/build.gradle "$build/Atlas-application/"
+  mkdir -p "$build/Atlas-application/src/test/java/com/atlas/payment"
   cp Atlas-application/src/test/java/com/atlas/payment/PaymentDrainNode.java \
      "$build/Atlas-application/src/test/java/com/atlas/payment/"
   (cd "$build" && ./gradlew :Atlas-application:drainTestClasspath --max-workers=1)
@@ -98,7 +124,6 @@ parent=$$
 done) &
 beat=$!
 if [[ "$mode" == protocol ]]; then
-  [[ ${#args[@]} == 0 ]] || exit 2
   export DRAIN_OUT="$out" DRAIN_PROTOCOL_IT=true
   # 소유 라벨 없는 Testcontainers 보조 컨테이너를 금지하고 기존 이미지만 사용한다.
   unset TESTCONTAINERS_HOST_OVERRIDE TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE TESTCONTAINERS_DOCKER_CLIENT_STRATEGY
