@@ -245,7 +245,7 @@ public class RemoteLocationClient implements LocationClient {
         if (httpClient.equals("jdk")) {
             HttpClient client = HttpClient.newBuilder()
                     .connectTimeout(connectTimeout)
-                    .version(HttpClient.Version.HTTP_1_1)
+                    .version(HttpClient.Version.HTTP_2)
                     .build();
             JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
             factory.setReadTimeout(readTimeout);

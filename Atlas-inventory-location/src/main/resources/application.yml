@@ -1,5 +1,8 @@
 server:
   port: ${INVENTORY_LOCATION_PORT:8090}
+  # 내부 서비스는 TLS 종단 없이 h2c(HTTP/2 cleartext)를 지원한다. 클라이언트가 HTTP/1.1이면 그대로 협상한다.
+  http2:
+    enabled: ${INVENTORY_LOCATION_HTTP2_ENABLED:true}
   tomcat:
     threads:
       max: ${INVENTORY_LOCATION_TOMCAT_MAX_THREADS:40}
