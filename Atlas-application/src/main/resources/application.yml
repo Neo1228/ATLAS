@@ -253,6 +253,8 @@ atlas:
       # TOTP secret 암호화 키(base64 32 byte). 비어 있으면 MFA 등록이 실패한다.
       encryption-key: ${ATLAS_ACCOUNT_MFA_ENCRYPTION_KEY:}
   subscription:
+    # ADR-0205: 구매자·운영자·발행 노드를 함께 전환하기 전까지 기존 계약 유지
+    strict-transitions: ${ATLAS_SUBSCRIPTION_STRICT_TRANSITIONS:false}
     billing:
       # due subscription invoice만 생성한다. PayPal merchant-initiated auto-charge는 아직 연결하지 않는다.
       enabled: ${ATLAS_SUBSCRIPTION_BILLING_ENABLED:false}

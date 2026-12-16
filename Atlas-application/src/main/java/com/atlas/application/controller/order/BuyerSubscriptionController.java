@@ -4,6 +4,7 @@ import com.atlas.order.dto.request.SubscriptionRequest;
 import com.atlas.order.dto.response.SubscriptionResponse;
 import com.atlas.order.service.SubscriptionService;
 import jakarta.validation.Valid;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -47,8 +49,9 @@ public class BuyerSubscriptionController {
 
     @PostMapping("/{subscriptionId}/skip")
     public SubscriptionResponse.SubscriptionView skip(@PathVariable String buyerRef,
-            @PathVariable UUID subscriptionId) {
-        return subscriptions.skipNext(buyerRef, subscriptionId);
+            @PathVariable UUID subscriptionId,
+            @RequestParam(name = "expectedPeriodStart", required = false) Instant expectedPeriodStart) {
+        return subscriptions.skipNext(buyerRef, subscriptionId, expectedPeriodStart);
     }
 
     @PostMapping("/{subscriptionId}/cancel")

@@ -3,6 +3,7 @@
 - 상태: Accepted(1단계)
 - 날짜: 2026-12-07
 - 관련:
+  - 후속 제안: [ADR-0205 구독 변경과 청구 결과의 처리 순서](ADR-0205-subscription-state-race.md)
   - [ADR-0083](ADR-0083-admission-operational-values-and-lock-failure.md)
   - [ADR-0130](ADR-0130-checkout-claim-rejection-compensation-and-finalizer-fencing.md)
   - [Issue #1074](https://github.com/Neo1228/ATLAS/issues/1074)

@@ -1,5 +1,7 @@
 package com.atlas.order.subscription;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -7,7 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** 구독 전용 시험 DB에서만 사용하는 합성 이력. 상품·계정 경로는 기존 생명주기 시험에서 검증한다. */
-final class SubscriptionRows {
+public final class SubscriptionRows {
     static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
     static final Duration PERIOD = Duration.ofDays(30);
     static final Instant DUE = START.plus(PERIOD);
@@ -15,6 +17,11 @@ final class SubscriptionRows {
 
     SubscriptionRows(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    public static UUID openInvoice(JdbcTemplate jdbc, String buyer) {
+        SubscriptionRows rows = new SubscriptionRows(jdbc);
+        return rows.open(rows.create(buyer, DUE), 1);
     }
 
     UUID create(String buyer, Instant start) {
@@ -58,5 +65,22 @@ final class SubscriptionRows {
 
     int issued(UUID id) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM subscription_invoice WHERE subscription_id = ?", Integer.class, id);
+    }
+
+    int attempts(UUID invoiceId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM subscription_invoice_attempt WHERE invoice_id = ?",
+                Integer.class, invoiceId);
+    }
+
+    void lockParent(Connection blocker, UUID subscriptionId) throws SQLException {
+        blocker.setAutoCommit(false);
+        try (var lock = blocker.prepareStatement("SELECT 1 FROM subscription WHERE subscription_id = ? FOR UPDATE")) {
+            lock.setObject(1, subscriptionId);
+            try (var row = lock.executeQuery()) {
+                if (!row.next()) {
+                    throw new IllegalStateException("No subscription to lock");
+                }
+            }
+        }
     }
 }
