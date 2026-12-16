@@ -34,7 +34,6 @@
    - Kafka 알림 consumer 기본값 `max-poll-records=5`, `max-attempts=5`, `initial-backoff=PT5S`, `max-backoff=PT1M` 확대
 6. **의존성 오류 분류**
    - `StockAdmissionGate`는 `LocationClientException`을 Redis breaker로 전파하지 않고 `location_unavailable` 사유로 기록
-   - FX cold cache backoff 동안 delegate 호출을 반복하지 않고 빠른 `PAYMENT_PROVIDER_UNAVAILABLE` 실패
    - 상품 변경 consumer는 필수 필드 누락·version/status 오류를 read model upsert 전에 DLQ로 분류
 7. **설정 도달성**
    - ad frequency cap, 주문, 상품, 정산 event relay의 하이픈 키를 `application.yml`의 `${ENV:기본값}`로 연결
@@ -61,6 +60,6 @@
 
 ## 검증과 한계
 
-- 검증: `CheckoutBehaviorTest`, `OrderRefundServiceImplTest`, `PaymentRecoverySchedulerTest`, `CachingExchangeRateProviderTest`, `StockAdmissionGateTest`, `AccountNotificationOutboxIntegrationTest`, `ProductChangeEventConsumerIntegrationTest`, `RemoteReservationCheckoutIntegrationTest`
+- 검증: `CheckoutBehaviorTest`, `OrderRefundServiceImplTest`, `PaymentRecoverySchedulerTest`, `StockAdmissionGateTest`, `AccountNotificationOutboxIntegrationTest`, `ProductChangeEventConsumerIntegrationTest`, `RemoteReservationCheckoutIntegrationTest`
 - 결과와 전후 수치는 [EXP-217](../../03-experiments/EXP-217-failure-propagation-verification.md)에 기록
-- 한계: PayPal bulkhead·circuit breaker 기본값, callback DNS/IP pinning, 정산 projection poison 정책, 전용 DB pool 예산 합산은 후속 후보
+- 한계: PayPal bulkhead·circuit breaker 기본값, callback DNS/IP pinning, 정산 projection poison 정책, 전용 DB pool 예산 합산, FX cold-cache lock convoy는 후속 후보
