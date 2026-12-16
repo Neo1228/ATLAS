@@ -107,6 +107,15 @@
 | QUIC/HTTP3/WebTransport | 보류 | 공개 edge 지표 0건, UDP, TLS, 프록시 운영 비용 |
 | raw TCP/사설 binary | 미도입 | 보안, 프록시, 관측, 버전 호환 비용 우위 |
 
+## GUI
+
+![h2c-evidence](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1329/h2c-evidence.png)
+
+- 실제 location jar(18090)에 `curl --http2-prior-knowledge`와 `curl --http1.1`을 실행한 terminal 캡처
+- 1400x300, sha256 `9b78c5046f2b63ee3dcded3050ed4dc84ecdf1a09e0a2baf86fb6d28f08a32ab`, 2026-12-16 04:42:25~04:42:31 UTC
+- 생성 명령: `vhs` terminal 녹화, `ffmpeg -sseof -0.5` 최종 frame PNG 추출, `crop=1400:300:0:0`
+- Grafana 캡처 0건: 이번 변경은 부하 실험 0건의 프로토콜 협상 검증이며 Grafana 패널에 protocol version tag 0건, 실제 Tomcat 응답 헤더 terminal 캡처로 대체
+
 ## 검증
 
 | 검증 | 명령 | 결과 |
