@@ -62,7 +62,9 @@
 ### 1. 탐지 기준을 먼저 고정한다
 
 - 기존 [SettlementLedgerAuditIntegrationTest.java](../../Atlas-application/src/test/java/com/atlas/settlement/SettlementLedgerAuditIntegrationTest.java) `seedFlows` 82행, `flowDataSatisfiesEveryInvariant` 142행, `injectedViolationsAreCaughtByTheIntendedCheck` 170행 이후를 확장한다. 정상 매입, 일부·해제 환불 예약, 지급 확정과 대기, 두 판매자 배분을 유지한다. 기존 활성 시험값인 수수료·보류 각각 1,000bp를 별도 기록한다. 앱 기본 요율과 같다고 가정하지 않는다.
-- 신규 `T/settlement/LedgerAuditOracle.java`에 `assertVector(expected, observed)`와 `readRaw(Connection)`를 둔다. 신규 `R/expected-vectors.csv`에 `case,check,expected_count,reason`을 기록한다. 정상·각 주입별로 **0을 포함한 18행**과 고유 이름 18개, 음수 없음, 순서와 개별 건수를 검사한다. 누락·중복 이름을 Map으로 덮어쓰기 전에 거부한다. `containsKey`나 합계만 비교하면 다른 두 검사가 서로 상쇄되거나 오탐해도 놓친다.
+- 정답 대조: `T/settlement/LedgerAuditOracle.java`의 `assertVector(expected, observed)`와 `readRaw(Connection)`
+- 정답 형식: `R/expected-vectors.json`의 사례별 `check`, `violations`, `reason`. 정상과 각 주입 사례마다 0건을 포함한 18항목
+- 검증 기준: 이름 18개 및 순서 일치, 음수·누락·중복 거부, Map 변환 전 개별 건수 비교. `containsKey` 또는 합계만 비교할 때 교차 검출과 오탐 누락 가능성
 - **백색 상자 시험:** 기존 테스트의 주입은 세션 한정 설정과 `setRollbackOnly`를 쓴다. 같은 트랜잭션의 연결에서 서비스와 독립 JDBC 해석기가 원본 파일을 읽어 비교하고 반드시 롤백한다. 외부 JVM은 그 변경을 볼 수 없다. 주입 및 교차 검출의 기대값은 행 변경 전후 금액과 연결 관계로 계산하고, 서비스 출력을 그대로 정답 파일로 복사하지 않는다. 실행 후 깨끗한 벡터를 다시 확인한다. 가드를 우회한 주입을 영구 저장하거나 거래 시험에서 사용하지 않는다.
 - **다중 JVM 시험:** 일반 가드가 켜진 별도 일회용 DB에 [예시](../../load-tests/evidence/seed.domain-integrity.sql)의 시나리오 2만 재현한다. 총 2원, 청산 차변 1원, 수수료 대변 1원, 분개 수수료 0원, 새 고유 원천 ID로 정상적으로 커밋한다. `CAPTURE_SPLIT_MISMATCH=1`, 나머지 17개 0이 정답이다. 시나리오 1의 별도 환불 자료는 섞지 않는다. 쓰기를 멈춘 뒤 각 노드의 `refresh`와 다른 연결의 읽기 전용 단일 스냅샷을 대조한다. 기본 동작을 시험하려고 앱 쪽 격리를 임의로 바꾸지 않는다.
 - **독립성의 한계:** 같은 SQL을 두 방식으로 실행하면 누락·매핑·표시 오류만 구분할 수 있다. 별도 기대 벡터가 의미 오류를 잡는다. 쓰기 중 경계 시험에서는 신규 `LedgerAuditOracle`이 동일 스냅샷에서 읽는 진단군만 `REPEATABLE READ READ ONLY`로 열고 첫 조회 전 `pg_export_snapshot()`과 `SET TRANSACTION SNAPSHOT`으로 다른 진단 연결과 공유한다. 두 연결을 같은 DB에 두고 발급 트랜잭션은 가져오기가 끝날 때까지 유지한다. 이 비용은 주 성능군에서 뺀다. 동시 변경 중 기본 결과와 나중에 실행한 독립 질의가 다르다는 이유만으로 검출 실패를 선언하지 않는다.
@@ -213,7 +215,8 @@ docker version
 
 ```sh
 set -e
-out="$PWD/.local/out/issue-1343/$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
+: "${ATLAS_LOCAL:?저장소의 로컬 산출물 루트 지정}"
+out="$ATLAS_LOCAL/out/issue-1343/$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$out"
 ./gradlew :Atlas-application:test --rerun-tasks --tests 'com.atlas.application.service.ledger.LedgerAuditFailureIntegrationTest'
 for mode in smoke matrix recovery; do

@@ -20,6 +20,7 @@ KINDS = ("capture", "refund")
 WINDOWS = ("during", "after", "fixed", "whole")
 MINIMUM = 1000
 ROUNDS = 10_000
+ORACLE = Path(__file__).with_name("expected-vectors.json")
 
 
 def require(value, reason):
@@ -50,14 +51,18 @@ def csv_file(path, header, rows):
         writer.writerows(rows)
 
 
-def vector_oracle():
+def vector_oracle(path=ORACLE):
     vectors = defaultdict(dict)
-    path = Path(__file__).with_name("expected-vectors.csv")
-    with path.open(encoding="utf-8") as handle:
-        for row in csv.DictReader(handle):
-            name, check = row["case"], row["check"]
-            count = int(row["expected_count"])
-            require(check not in vectors[name] and count >= 0 and row["reason"], name)
+    fixture = load(path)
+    require(isinstance(fixture, dict), "정답 형식 오류")
+    require("clean" in fixture and "committed" in fixture, "대조군 정답 누락")
+    for name, rows in fixture.items():
+        require(isinstance(rows, list), name)
+        for row in rows:
+            require(isinstance(row, dict) and set(row) == {"check", "violations", "reason"}, name)
+            check, count, reason = row["check"], row["violations"], row["reason"]
+            require(isinstance(check, str) and check.strip() and check not in vectors[name], name)
+            require(type(count) is int and 0 <= count < 2**63 and isinstance(reason, str) and reason.strip(), name)
             vectors[name][check] = count
     names = list(vectors["clean"])
     require(len(names) == 18 and sum(vectors["clean"].values()) == 0, "정상 정답 오류")
@@ -133,7 +138,7 @@ def validate(directory, seed, oracle):
     info = load(directory / "manifest.json")
     require(info["mode"] == directory.name and info["complete"] and info["seed"] == seed, "미완료 또는 seed 불일치")
     require(info["runs"], "시행 없음")
-    expected_hash = hashlib.sha256(Path(__file__).with_name("expected-vectors.csv").read_bytes()).hexdigest()
+    expected_hash = hashlib.sha256(ORACLE.read_bytes()).hexdigest()
     require(info["oracle"] == expected_hash, "정답 파일 변경")
     records = unique((r["name"], r) for r in info["runs"])
     digests = unique((name, sha) for sha, name in

@@ -17,11 +17,14 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 /** 같은 SQL의 조회 결과와 정답 파일을 따로 비교한다. 합계가 같아도 항목이 다르면 실패다. */
 public final class LedgerAuditOracle {
     static final String RESOURCE = "ledger-audit/ledger-audit.sql";
     static final String ROOT = "ledger-audit-contention/";
+    static final String EXPECTED_RESOURCE = ROOT + "expected-vectors.json";
     private static final Map<String, List<Finding>> EXPECTED = loadExpected();
     static final List<String> QUERIES = Arrays.stream(resource(RESOURCE).lines()
             .filter(line -> !line.stripLeading().startsWith("--"))
@@ -52,13 +55,25 @@ public final class LedgerAuditOracle {
 
     private static Map<String, List<Finding>> loadExpected() {
         Map<String, List<Finding>> rows = new LinkedHashMap<>();
-        var lines = resource(ROOT + "expected-vectors.csv").lines().toList();
-        assertThat(lines.getFirst()).isEqualTo("case,check,expected_count,reason");
-        for (String line : lines.subList(1, lines.size())) {
-            String[] fields = line.split(",", 4);
-            assertThat(fields).hasSize(4).doesNotContain("");
-            rows.computeIfAbsent(fields[0], key -> new ArrayList<>())
-                    .add(new Finding(fields[1], Long.parseLong(fields[2])));
+        var vectors = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                .build().readTree(resource(EXPECTED_RESOURCE));
+        assertThat(vectors.isObject()).isTrue();
+        for (var scenario : vectors.properties()) {
+            var expected = scenario.getValue();
+            assertThat(expected.isArray()).isTrue();
+            List<Finding> findings = new ArrayList<>();
+            for (var row : expected) {
+                assertThat(row.isObject()).isTrue();
+                assertThat(row.propertyNames()).containsExactlyInAnyOrder("check", "violations", "reason");
+                var check = row.path("check");
+                var count = row.path("violations");
+                var reason = row.path("reason");
+                assertThat(check.isString() && !check.asString().isBlank()).isTrue();
+                assertThat(count.isIntegralNumber() && count.canConvertToLong()).isTrue();
+                assertThat(reason.isString() && !reason.asString().isBlank()).isTrue();
+                findings.add(new Finding(check.asString(), count.asLong()));
+            }
+            rows.put(scenario.getKey(), List.copyOf(findings));
         }
         var names = rows.get("clean").stream().map(Finding::check).toList();
         assertThat(names).hasSize(18).doesNotHaveDuplicates();

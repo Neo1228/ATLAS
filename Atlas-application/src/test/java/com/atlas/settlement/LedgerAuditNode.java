@@ -72,7 +72,8 @@ public final class LedgerAuditNode {
     public static void main(String[] args) throws Exception {
         var loader = LedgerAuditNode.class.getClassLoader();
         assertThat(loader.getResource("com/atlas/settlement/LedgerAuditContentionIntegrationTest.class")).isNull();
-        assertThat(loader.getResource("ledger-audit-contention/expected-vectors.csv")).isNotNull();
+        assertThat(loader.getResource(LedgerAuditOracle.EXPECTED_RESOURCE)).isNotNull();
+        assertThat(loader.getResource("ledger-audit-contention/expected-vectors.csv")).isNull();
         assertThat(loader.getResource("ledger-audit-contention/seed.sql")).isNull();
         var node = new LedgerAuditNode();
         System.setOut(System.err);

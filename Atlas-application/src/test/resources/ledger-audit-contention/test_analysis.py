@@ -18,6 +18,18 @@ class LedgerAuditAnalysisTest(unittest.TestCase):
         self.assertEqual(1, vectors["ORDER_ITEM_REFUND_QUANTITY_EXCEEDS"]["ORDER_REFUND_AMOUNT_RESIDUE"])
         self.assertEqual(0, vectors["committed"]["JOURNAL_UNBALANCED"])
 
+    def test_malformed_fixture_is_not_a_vector(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "vectors.json"
+            for field, value in (("check", " "), ("violations", True), ("violations", -1),
+                                 ("violations", 2**63), ("reason", "")):
+                with self.subTest(field=field, value=value):
+                    fixture = audit.load(audit.ORACLE)
+                    fixture["clean"][0][field] = value
+                    path.write_text(json.dumps(fixture))
+                    with self.assertRaises(ValueError):
+                        audit.vector_oracle(path)
+
     def test_duplicate_json_keys_cannot_replace_first_observation(self):
         with self.assertRaises(ValueError):
             audit.decode('{"round":1,"round":2}')
@@ -60,7 +72,7 @@ class LedgerAuditAnalysisTest(unittest.TestCase):
             record = dict(name="smoke", warm=0, jobs=2, verified=True, count=1,
                           dataset={"inputDigest": "input"}, cutoff=100, zero=0)
             info = dict(seed=13430001, sha="test", complete=True, runs=[record], mode="smoke",
-                        oracle=hashlib.sha256(Path(__file__).with_name("expected-vectors.csv").read_bytes()).hexdigest())
+                        oracle=hashlib.sha256(audit.ORACLE.read_bytes()).hexdigest())
             (smoke / "manifest.json").write_text(json.dumps(info))
             (smoke / "inputs.sha256").write_text("input  smoke\n")
             rows = []

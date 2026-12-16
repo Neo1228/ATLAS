@@ -62,7 +62,7 @@ class LedgerAuditContentionIntegrationTest {
         manifest.put("zone", System.getProperty("user.timezone"));
         manifest.put("host", System.getProperty("os.name") + " " + System.getProperty("os.arch"));
         manifest.put("sql", LedgerAuditDataset.hash(LedgerAuditOracle.resource(LedgerAuditOracle.RESOURCE)));
-        manifest.put("oracle", LedgerAuditDataset.hash(LedgerAuditOracle.resource(LedgerAuditOracle.ROOT + "expected-vectors.csv")));
+        manifest.put("oracle", LedgerAuditDataset.hash(LedgerAuditOracle.resource(LedgerAuditOracle.EXPECTED_RESOURCE)));
         manifest.put("currency", "KRW");
         manifest.put("feeBps", 1000);
         manifest.put("reserveBps", 1000);

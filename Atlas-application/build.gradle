@@ -70,7 +70,7 @@ def ledgerNode = tasks.register('stageLedgerAuditNode', Sync) {
         include 'com/atlas/settlement/LedgerAuditDataset$*.class'
     }
     from('src/test/resources') {
-        include 'ledger-audit-contention/expected-vectors.csv'
+        include 'ledger-audit-contention/expected-vectors.json'
     }
     into ledgerNodeDir
 }
