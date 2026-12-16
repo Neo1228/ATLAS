@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Properties;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -18,6 +19,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.clients.consumer.ConsumerRebalanceListener;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,6 +58,8 @@ public class ProductChangeEventConsumer {
     private final Counter unreadable;
     private final Counter deadLettered;
     private final Counter failed;
+    private final Counter assignedPartitions;
+    private final Counter revokedPartitions;
     private final String bootstrapServers;
     private EventDeadLetterPublisher deadLetterPublisher;
     private volatile boolean running;
@@ -88,6 +92,8 @@ public class ProductChangeEventConsumer {
         this.unreadable = meters.counter("catalog.search.index.unreadable");
         this.deadLettered = meters.counter("catalog.search.index.dead_lettered");
         this.failed = meters.counter("catalog.search.index.failed");
+        this.assignedPartitions = meters.counter("catalog.search.index.rebalance.assigned");
+        this.revokedPartitions = meters.counter("catalog.search.index.rebalance.revoked");
     }
 
     @PostConstruct
@@ -108,7 +114,20 @@ public class ProductChangeEventConsumer {
 
     private void run() {
         try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(consumerConfig)) {
-            consumer.subscribe(List.of(topic));
+            consumer.subscribe(List.of(topic), new ConsumerRebalanceListener() {
+                @Override
+                public void onPartitionsRevoked(Collection<TopicPartition> partitions) {
+                    if (partitions.isEmpty()) return;
+                    revokedPartitions.increment(partitions.size());
+                    LOGGER.warn("Catalog search consumer partitions revoked count={}; in-flight batch is idempotent",
+                            partitions.size());
+                }
+
+                @Override
+                public void onPartitionsAssigned(Collection<TopicPartition> partitions) {
+                    if (!partitions.isEmpty()) assignedPartitions.increment(partitions.size());
+                }
+            });
             while (running) {
                 ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
                 if (records.isEmpty()) continue;
@@ -133,6 +152,7 @@ public class ProductChangeEventConsumer {
             ProductChangeResponse change;
             try {
                 change = mapper.readValue(record.value(), ProductChangeResponse.class);
+                EventEnvelopeHeaders.verify(record, Long.toString(change.eventId()), change.schemaVersion());
             } catch (RuntimeException exception) {
                 unreadableRecords.add(record);
                 continue;

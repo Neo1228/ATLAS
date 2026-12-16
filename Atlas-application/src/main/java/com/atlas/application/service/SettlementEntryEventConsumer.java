@@ -81,7 +81,9 @@ public class SettlementEntryEventConsumer {
         List<SettlementEntryEventResponse> messages = new ArrayList<>(records.size());
         for (ConsumerRecord<String, String> record : records) {
             try {
-                messages.add(parse(record.value()));
+                Parsed parsed = parseEnvelope(record.value());
+                EventEnvelopeHeaders.verify(record, parsed.eventId(), SUPPORTED_SCHEMA_VERSION);
+                messages.add(parsed.message());
             } catch (IllegalArgumentException invalid) {
                 if (deadLetterPublisher == null) throw invalid;
                 deadLetterPublisher.publish(record.topic() + ".dlq", record, invalid);
@@ -106,6 +108,10 @@ public class SettlementEntryEventConsumer {
     }
 
     SettlementEntryEventResponse parse(String json) {
+        return parseEnvelope(json).message();
+    }
+
+    private Parsed parseEnvelope(String json) {
         JsonNode node;
         try {
             node = mapper.readTree(json);
@@ -120,9 +126,10 @@ public class SettlementEntryEventConsumer {
         if (version != SUPPORTED_SCHEMA_VERSION) {
             throw new IllegalStateException("Unsupported settlement entry event schemaVersion " + version);
         }
+        String eventId = requiredText(node, "eventId");
         JsonNode kindNode = node.get("kind");
         String kind = kindNode != null && kindNode.isString() ? kindNode.asString() : "";
-        return switch (kind) {
+        SettlementEntryEventResponse message = switch (kind) {
             case "ENTRY" -> new SettlementEntryEventResponse.Entry(requiredLong(node, "eventSeq"),
                     requiredLong(node, "txId"), requiredUuid(node, "ledgerEntryId"),
                     requiredUuid(node, "sellerId"), requiredUuid(node, "journalId"),
@@ -136,6 +143,10 @@ public class SettlementEntryEventConsumer {
                     requiredLong(node, "entryHash"));
             default -> throw new IllegalStateException("Unsupported settlement entry event kind " + kind);
         };
+        return new Parsed(message, eventId);
+    }
+
+    private record Parsed(SettlementEntryEventResponse message, String eventId) {
     }
 
     private static String requiredText(JsonNode node, String field) {

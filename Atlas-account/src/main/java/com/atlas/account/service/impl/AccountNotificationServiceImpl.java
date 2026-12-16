@@ -87,10 +87,8 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
     public int relayDue(int limit, AccountNotificationPublisher publisher) {
         List<ClaimedAccountNotification> claimed = new ArrayList<>();
         for (int count = 0; count < limit; count++) {
-            ClaimedAccountNotification row = transactions.execute(status -> {
-                Instant now = clock.instant();
-                return notifications.claimNext(UUID.randomUUID(), now, now.plus(leaseDuration)).orElse(null);
-            });
+            ClaimedAccountNotification row = transactions.execute(status ->
+                    notifications.claimNext(UUID.randomUUID(), leaseDuration).orElse(null));
             if (row == null) break;
             claimed.add(row);
         }
@@ -154,8 +152,7 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
     }
 
     private Claim claimAndIssue() {
-        Instant now = clock.instant();
-        ClaimedAccountNotification row = notifications.claimNext(UUID.randomUUID(), now, now.plus(leaseDuration))
+        ClaimedAccountNotification row = notifications.claimNext(UUID.randomUUID(), leaseDuration)
                 .orElse(null);
         if (row == null) return null;
         if (!stillWanted(row)) return new Claim(row, null);
@@ -196,8 +193,8 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
             return notifications.markFailed(row.accountId(), row.purpose(), row.leaseOwner(), failureType)
                     ? AccountNotificationOutcome.FAILED : AccountNotificationOutcome.STALE_CLAIM;
         }
-        Instant retryAt = clock.instant().plus(backoff(row.attempts()));
-        return notifications.reschedule(row.accountId(), row.purpose(), row.leaseOwner(), retryAt, failureType)
+        return notifications.reschedule(row.accountId(), row.purpose(), row.leaseOwner(),
+                backoff(row.attempts()), failureType)
                 ? AccountNotificationOutcome.RETRY_SCHEDULED : AccountNotificationOutcome.STALE_CLAIM;
     }
 

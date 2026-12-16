@@ -6,6 +6,7 @@ import com.atlas.account.persistence.projection.AccountProjections.AccountNotifi
 import com.atlas.account.persistence.projection.AccountProjections.ClaimedAccountNotification;
 import com.atlas.account.persistence.projection.AccountProjections.AccountNotificationOutboxStats;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -32,25 +33,26 @@ public class AccountNotificationRepository {
     public void enqueue(UUID accountId, AccountActionTokenPurpose purpose, Instant requestedAt) {
         jdbc.update("""
                 INSERT INTO account_notification_outbox(account_id, purpose, requested_at, available_at)
-                VALUES (?, ?, ?, ?)
+                VALUES (?, ?, ?, clock_timestamp())
                 ON CONFLICT (account_id, purpose) DO UPDATE
                 SET status = 'PENDING', attempts = 0, requested_at = EXCLUDED.requested_at,
-                    available_at = EXCLUDED.available_at, lease_owner = NULL, last_failure = NULL
-                """, accountId, purpose.name(), Timestamp.from(requestedAt), Timestamp.from(requestedAt));
+                    available_at = clock_timestamp(), lease_owner = NULL, last_failure = NULL
+                """, accountId, purpose.name(), Timestamp.from(requestedAt));
     }
 
-    /** 기한이 된 대기 행 하나에 임대를 건다. 다른 worker가 잡은 행은 건너뛴다. */
-    public Optional<ClaimedAccountNotification> claimNext(UUID leaseOwner, Instant now, Instant leaseExpiresAt) {
+    /** 기한이 된 대기 행 하나에 DB 시각 기준 임대를 건다. 다른 worker가 잡은 행은 건너뛴다. */
+    public Optional<ClaimedAccountNotification> claimNext(UUID leaseOwner, Duration leaseDuration) {
         List<ClaimedAccountNotification> claimed = jdbc.query("""
                 WITH next AS (
                     SELECT account_id, purpose FROM account_notification_outbox
-                    WHERE status = 'PENDING' AND available_at <= ?
+                    WHERE status = 'PENDING' AND available_at <= clock_timestamp()
                     ORDER BY available_at
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
                 )
                 UPDATE account_notification_outbox outbox
-                SET lease_owner = ?, available_at = ?, attempts = outbox.attempts + 1
+                SET lease_owner = ?, available_at = clock_timestamp() + make_interval(secs => ?),
+                    attempts = outbox.attempts + 1
                 FROM next, user_account account
                 WHERE outbox.account_id = next.account_id AND outbox.purpose = next.purpose
                   AND account.account_id = outbox.account_id
@@ -63,7 +65,7 @@ public class AccountNotificationRepository {
                 row.getObject("lease_owner", UUID.class), row.getInt("attempts"),
                 row.getTimestamp("requested_at").toInstant(), row.getString("email"),
                 "ACTIVE".equals(row.getString("status")), row.getBoolean("email_verified")),
-                Timestamp.from(now), leaseOwner, Timestamp.from(leaseExpiresAt));
+                leaseOwner, leaseDuration.toMillis() / 1000.0);
         return claimed.stream().findFirst();
     }
 
@@ -76,12 +78,13 @@ public class AccountNotificationRepository {
     }
 
     public boolean reschedule(UUID accountId, AccountActionTokenPurpose purpose, UUID leaseOwner,
-            Instant availableAt, String failure) {
+            Duration delay, String failure) {
         return jdbc.update("""
                 UPDATE account_notification_outbox
-                SET available_at = ?, last_failure = ?, lease_owner = NULL
+                SET available_at = clock_timestamp() + make_interval(secs => ?),
+                    last_failure = ?, lease_owner = NULL
                 WHERE account_id = ? AND purpose = ? AND lease_owner = ?
-                """, Timestamp.from(availableAt), failure, accountId, purpose.name(), leaseOwner) == 1;
+                """, delay.toMillis() / 1000.0, failure, accountId, purpose.name(), leaseOwner) == 1;
     }
 
     /** Kafka 경로의 소비 쪽이 읽는 현재 계정 상태. 수신 주소는 로그에 남지 않게 toString에서 가린다. */

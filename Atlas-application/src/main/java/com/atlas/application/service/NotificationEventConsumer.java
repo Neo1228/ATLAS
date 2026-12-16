@@ -93,6 +93,7 @@ public class NotificationEventConsumer {
         Timer.Sample sample = Timer.start(meters);
         JsonNode event = parse(record.value());
         String eventId = required(event, "eventId");
+        EventEnvelopeHeaders.verify(record, eventId, SUPPORTED_SCHEMA_VERSION);
         UUID accountId = uuid(required(event, "accountId"));
         String purpose = required(event, "purpose");
         Instant requestedAt = instant(required(event, "requestedAt"));
@@ -137,6 +138,7 @@ public class NotificationEventConsumer {
         Timer.Sample sample = Timer.start(meters);
         JsonNode event = parse(record.value());
         String eventId = required(event, "eventId");
+        EventEnvelopeHeaders.verify(record, eventId, SUPPORTED_SCHEMA_VERSION);
         required(event, "eventType");
         required(event, "aggregateId");
         boolean recorded = inbox.recordDone(AUDIT_CONSUMER, eventId, "recorded");

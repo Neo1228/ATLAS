@@ -14,6 +14,7 @@ public final class EventDeadLetterHttpResponse {
             String dlqTopic,
             int partition,
             long offset,
+            long timestamp,
             String key,
             String value,
             List<Header> headers) {

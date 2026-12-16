@@ -71,7 +71,7 @@ class EventDeadLetterOperatorSecurityTest {
         when(service.inspect("atlas.settlement.ledger-entries", 20)).thenReturn(
                 new EventDeadLetterHttpResponse.Page("atlas.settlement.ledger-entries.dlq", 20,
                         List.of(new EventDeadLetterHttpResponse.DlqEntry(
-                                "atlas.settlement.ledger-entries.dlq", 0, 4, "key-1", "{not json",
+                                "atlas.settlement.ledger-entries.dlq", 0, 4, 1_700_000_000_000L, "key-1", "{not json",
                                 List.of(new EventDeadLetterHttpResponse.Header("dlq-original-topic",
                                         "atlas.settlement.ledger-entries"))))));
 

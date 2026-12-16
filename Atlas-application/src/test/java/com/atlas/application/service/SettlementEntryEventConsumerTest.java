@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
  */
 class SettlementEntryEventConsumerTest {
     private static final String ENTRY_JSON = """
-            {"schemaVersion":1,"kind":"ENTRY","ledgerEntryId":"018f0000-0000-7000-8000-000000000011",
+            {"schemaVersion":1,"kind":"ENTRY","eventId":"018f0000-0000-7000-8000-000000000011","ledgerEntryId":"018f0000-0000-7000-8000-000000000011",
              "sellerId":"018f0000-0000-7000-8000-000000000012","journalId":"018f0000-0000-7000-8000-000000000013",
              "accountCode":"SELLER_PAYABLE","entrySide":"CREDIT","amountWon":9700,
              "recordedAt":"2026-12-01T01:02:03.456789Z","txId":77,"eventSeq":42,
@@ -37,7 +37,7 @@ class SettlementEntryEventConsumerTest {
     @Test
     void parsesTheChecksumContract() {
         SettlementEntryEventResponse message = consumer.parse("""
-                {"schemaVersion":1,"kind":"CHECKSUM","sellerId":"018f0000-0000-7000-8000-000000000012",
+                {"schemaVersion":1,"kind":"CHECKSUM","eventId":"018f0000-0000-7000-8000-000000000012:checksum:0:0:77:42","sellerId":"018f0000-0000-7000-8000-000000000012",
                  "fromTxId":0,"fromEventSeq":0,"toTxId":77,"toEventSeq":42,"entryCount":3,
                  "signedAmountWon":9700,"entryHash":-123456789}""");
 

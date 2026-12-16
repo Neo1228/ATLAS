@@ -106,11 +106,11 @@ class AccountNotificationOutboxIntegrationTest {
         assertThat(issuedTokens(accountId)).as("토큰은 outbox에도 요청 시점에도 만들지 않는다").isZero();
 
         // 재기동한 worker가 임대를 잡은 채 다시 죽는다. 임대가 끝나기 전에는 다른 worker가 잡지 않는다.
-        assertThat(outbox.claimNext(UUID.randomUUID(), start, start.plus(LEASE))).isPresent();
+        assertThat(outbox.claimNext(UUID.randomUUID(), LEASE)).isPresent();
         notifications.deliverDue(50);
         assertThat(emails.sent(email)).isEmpty();
 
-        clock.set(start.plus(LEASE).plusSeconds(1));
+        jdbc.update("UPDATE account_notification_outbox SET available_at = clock_timestamp() - interval '1 second'");
         notifications.deliverDue(50);
 
         assertThat(emails.sent(email)).as("커밋된 가입 메일은 정확히 한 통 전달된다").hasSize(1);
@@ -132,16 +132,14 @@ class AccountNotificationOutboxIntegrationTest {
         assertThat(attempts(accountId)).isEqualTo(1);
         assertThat(status(accountId)).isEqualTo("PENDING");
 
-        clock.set(start.plusSeconds(4));
         notifications.deliverDue(50);
         assertThat(attempts(accountId)).as("backoff 5초 전에는 다시 시도하지 않는다").isEqualTo(1);
 
-        clock.set(start.plusSeconds(5));
+        jdbc.update("UPDATE account_notification_outbox SET available_at = clock_timestamp() - interval '1 second'");
         notifications.deliverDue(50);
         assertThat(status(accountId)).as("최대 2회 실패 뒤 FAILED로 남는다").isEqualTo("FAILED");
         assertThat(notifications.backlog().failed()).isPositive();
 
-        clock.set(start.plus(Duration.ofHours(1)));
         notifications.deliverDue(50);
         assertThat(emails.sent(email)).isEmpty();
 
@@ -173,7 +171,7 @@ class AccountNotificationOutboxIntegrationTest {
         assertThat(notifications.relayDue(10, batch -> batch.forEach(request -> eventIds.add(request.eventId()))))
                 .as("backoff 5초 전에는 다시 내보내지 않는다").isZero();
 
-        clock.set(start.plusSeconds(5));
+        jdbc.update("UPDATE account_notification_outbox SET available_at = clock_timestamp() - interval '1 second'");
         assertThat(notifications.relayDue(10, batch -> batch.forEach(request -> eventIds.add(request.eventId()))))
                 .isEqualTo(1);
         assertThat(outboxRows(accountId)).as("전달이 확인되면 행을 지운다").isZero();

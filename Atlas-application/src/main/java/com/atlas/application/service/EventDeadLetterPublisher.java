@@ -32,7 +32,8 @@ final class EventDeadLetterPublisher implements AutoCloseable {
     }
 
     void publish(String deadLetterTopic, ConsumerRecord<String, String> original, RuntimeException failure) {
-        ProducerRecord<String, String> record = new ProducerRecord<>(deadLetterTopic, original.key(), original.value());
+        ProducerRecord<String, String> record = new ProducerRecord<>(deadLetterTopic, original.partition(),
+                original.key(), original.value());
         Headers headers = record.headers();
         put(headers, "dlq-original-topic", original.topic());
         put(headers, "dlq-original-partition", Integer.toString(original.partition()));
