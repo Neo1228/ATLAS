@@ -23,7 +23,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -31,7 +30,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.IdGenerator;
 
 /**
- * 환불 예약·실행·재시도. 환불 요청은 결제 owner 단위로 직렬화하고, provider 호출은 transaction 밖에서 하며,
+ * 환불 예약·실행·재시도. 환불 예약은 payment_attempt 행과 attempt/멱등 키 잠금으로 직렬화하고,
+ * provider 호출은 payment_refund_operation의 DB claim lease로 인스턴스 간 펜스하며 transaction 밖에서 실행한다.
  * 결과가 모호하면 {@code UNKNOWN}으로 남겨 복구 worker가 같은 provider request ID로 이어 받는다.
  */
 @Component
@@ -41,22 +41,23 @@ public final class PaymentRefunds {
     /** {@code payment_refund_operation.provider_refund_id}(varchar 64)에 들어가는 PayPal 자원 id 모양. */
     private static final Pattern PROVIDER_REFUND_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final int MAX_ACTOR_LENGTH = 128;
-    private final PaymentServiceImpl.OwnerLocks ownerLocks;
     private final PaymentAttemptRepository repository;
     private final PaymentRefundRepository refunds;
     private final PaymentRecoveryRepository recovery;
     private final TransactionTemplate transactions;
     private final PaymentProvider psp;
     private final Duration recoveryInitialDelay;
+    private final Duration providerCallClaimTtl;
     private final IdGenerator ids;
     private final Clock clock;
 
-    public PaymentRefunds(PaymentServiceImpl.OwnerLocks ownerLocks, PaymentAttemptRepository repository,
+    public PaymentRefunds(PaymentAttemptRepository repository,
             PaymentRefundRepository refunds, PaymentRecoveryRepository recovery, TransactionTemplate transactions,
             PaymentProvider psp,
             @Value("${atlas.payment.recovery.initial-delay:PT30S}") Duration recoveryInitialDelay,
+            @Value("${atlas.payment.paypal.connect-timeout:PT2S}") Duration providerConnectTimeout,
+            @Value("${atlas.payment.paypal.read-timeout:PT10S}") Duration providerReadTimeout,
             IdGenerator ids, Clock clock) {
-        this.ownerLocks = Objects.requireNonNull(ownerLocks);
         this.repository = Objects.requireNonNull(repository);
         this.refunds = Objects.requireNonNull(refunds);
         this.recovery = Objects.requireNonNull(recovery);
@@ -66,6 +67,8 @@ public final class PaymentRefunds {
         if (recoveryInitialDelay.isNegative()) {
             throw new IllegalArgumentException("recoveryInitialDelay must not be negative");
         }
+        this.providerCallClaimTtl = PaymentServiceImpl.providerCallClaimTtl(
+                providerConnectTimeout, providerReadTimeout);
         this.ids = Objects.requireNonNull(ids);
         this.clock = Objects.requireNonNull(clock);
     }
@@ -101,18 +104,16 @@ public final class PaymentRefunds {
 
     private PaymentRefundResponse prepareRefund(
             UUID orderId, UUID checkoutId, String idempotencyKey, long amountWon) {
-        UUID ownerId = validateRefundRequest(orderId, checkoutId, idempotencyKey, amountWon);
-        return withOwnerLock(ownerId, () -> {
-            PaymentRefundOperation operation = reserveRefundOperation(
-                    orderId, checkoutId, idempotencyKey, amountWon);
-            return refundResponse(operation, operation.state(), operation.providerRefundId(), operation.updatedAt());
-        });
+        validateRefundRequest(orderId, checkoutId, idempotencyKey, amountWon);
+        PaymentRefundOperation operation = reserveRefundOperation(
+                orderId, checkoutId, idempotencyKey, amountWon);
+        return refundResponse(operation, operation.state(), operation.providerRefundId(), operation.updatedAt());
     }
 
     private PaymentRefundResponse refund(UUID orderId, UUID checkoutId, String idempotencyKey, long amountWon) {
-        UUID ownerId = validateRefundRequest(orderId, checkoutId, idempotencyKey, amountWon);
-        return withOwnerLock(ownerId, () -> executeRefundOperation(
-                reserveRefundOperation(orderId, checkoutId, idempotencyKey, amountWon)));
+        validateRefundRequest(orderId, checkoutId, idempotencyKey, amountWon);
+        return executeRefundOperation(reserveRefundOperation(orderId, checkoutId, idempotencyKey, amountWon)
+                .refundOperationId(), true);
     }
 
     private UUID validateRefundRequest(UUID orderId, UUID checkoutId, String idempotencyKey, long amountWon) {
@@ -203,26 +204,56 @@ public final class PaymentRefunds {
 
     PaymentRefundResponse retryRefundOperation(UUID refundOperationId) {
         if (refundOperationId == null) throw invalidRequest("Refund operation id is required");
-        PaymentRefundOperation loaded = Objects.requireNonNull(transactions.execute(status ->
-                refunds.findByOperationIdForUpdate(refundOperationId)
-                        .orElseThrow(() -> notFound("Refund operation not found"))));
-        PaymentAttempt attempt = Objects.requireNonNull(transactions.execute(status ->
-                repository.findWithLockByAttemptId(loaded.attemptId())
-                        .orElseThrow(() -> notFound("Payment attempt for refund was not found"))));
-        UUID ownerId = attempt.getCheckoutId() == null ? attempt.getOrderId() : attempt.getCheckoutId();
-        return withOwnerLock(ownerId, () -> {
-            PaymentRefundOperation current = Objects.requireNonNull(transactions.execute(status ->
-                    refunds.findByOperationIdForUpdate(refundOperationId)
-                            .orElseThrow(() -> notFound("Refund operation not found"))));
-            return executeRefundOperation(current);
-        });
+        return executeRefundOperation(refundOperationId, false);
     }
 
-    private PaymentRefundResponse executeRefundOperation(PaymentRefundOperation operation) {
-        if (operation.state() == PaymentRefundState.COMPLETED || operation.state() == PaymentRefundState.FAILED) {
-            recovery.markRefundForApplication(operation.refundOperationId());
-            return refundResponse(operation, operation.state(), operation.providerRefundId(), operation.updatedAt());
+    private ProviderClaim claimProviderCall(UUID refundOperationId) {
+        return Objects.requireNonNull(transactions.execute(status -> {
+            PaymentRefundOperation current = refunds.findByOperationIdForUpdate(refundOperationId)
+                    .orElseThrow(() -> notFound("Refund operation not found"));
+            if (current.state() == PaymentRefundState.COMPLETED || current.state() == PaymentRefundState.FAILED) {
+                return new ProviderClaim(current, null);
+            }
+            Instant databaseNow = refunds.databaseNow();
+            if (current.providerCallClaimUntil() != null
+                    && current.providerCallClaimUntil().isAfter(databaseNow)) {
+                return new ProviderClaim(current, null);
+            }
+            UUID claimToken = UUID.randomUUID();
+            refunds.setProviderCallClaim(refundOperationId, claimToken, databaseNow.plus(providerCallClaimTtl));
+            return new ProviderClaim(current, claimToken);
+        }));
+    }
+
+    private PaymentRefundResponse executeRefundOperation(UUID refundOperationId, boolean awaitConcurrent) {
+        long deadlineNanos = awaitConcurrent ? System.nanoTime() + providerCallClaimTtl.toNanos() : 0L;
+        ProviderClaim claim;
+        PaymentRefundOperation operation;
+        while (true) {
+            claim = claimProviderCall(refundOperationId);
+            operation = claim.operation();
+            if (operation.state() == PaymentRefundState.COMPLETED
+                    || operation.state() == PaymentRefundState.FAILED) {
+                recovery.markRefundForApplication(operation.refundOperationId());
+                return refundResponse(operation, operation.state(), operation.providerRefundId(),
+                        operation.updatedAt());
+            }
+            if (claim.token() != null) break;
+            // 같은 key의 동시 환불 요청은 진행 중인 요청의 결과를 기다린다. 다른 인스턴스가 죽어 claim이
+            // 만료되면 이 루프가 이어받고, 살아 있으면 provider 중복 호출 없이 완료 결과를 돌려준다.
+            if (!awaitConcurrent || System.nanoTime() >= deadlineNanos) {
+                return refundResponse(operation, operation.state(), operation.providerRefundId(),
+                        operation.updatedAt());
+            }
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return refundResponse(operation, operation.state(), operation.providerRefundId(),
+                        operation.updatedAt());
+            }
         }
+        UUID claimToken = claim.token();
         PaymentRefundProviderResponse result;
         try {
             result = operation.providerRefundId() == null
@@ -251,12 +282,18 @@ public final class PaymentRefunds {
         };
         Instant updatedAt = clock.instant();
         PaymentRefundOperation persisted = Objects.requireNonNull(transactions.execute(status -> {
-            refunds.updateResult(operation.refundOperationId(), state, recordedResult.refundId(),
+            PaymentRefundOperation current = refunds.findByOperationIdForUpdate(refundOperationId)
+                    .orElseThrow(() -> notFound("Refund operation not found"));
+            if (!Objects.equals(claimToken, current.providerCallClaimToken())) {
+                return current;
+            }
+            refunds.updateResult(refundOperationId, state, recordedResult.refundId(),
                     recordedResult.providerStatus(), updatedAt);
-            PaymentRefundOperation latest = refunds.findByOperationIdForUpdate(operation.refundOperationId())
+            refunds.clearProviderCallClaim(refundOperationId, claimToken);
+            PaymentRefundOperation latest = refunds.findByOperationIdForUpdate(refundOperationId)
                     .orElseThrow(() -> notFound("Refund operation not found"));
             if (latest.state() == PaymentRefundState.COMPLETED || latest.state() == PaymentRefundState.FAILED) {
-                recovery.markRefundForApplication(operation.refundOperationId());
+                recovery.markRefundForApplication(refundOperationId);
             }
             return latest;
         }));
@@ -346,15 +383,14 @@ public final class PaymentRefunds {
                 operation.amountWon(), operation.currency(), providerRefundId, state, updatedAt);
     }
 
-    private <T> T withOwnerLock(UUID ownerId, Supplier<T> action) {
-        return ownerLocks.withLock(ownerId, action);
-    }
-
     private PaymentAttempt requireOrder(UUID orderId) {
         return PaymentServiceImpl.Preconditions.requireOrder(repository, orderId);
     }
 
     private PaymentAttempt requireCheckout(UUID checkoutId) {
         return PaymentServiceImpl.Preconditions.requireCheckout(repository, checkoutId);
+    }
+
+    private record ProviderClaim(PaymentRefundOperation operation, UUID token) {
     }
 }

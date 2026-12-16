@@ -58,8 +58,10 @@ public class NotificationEventRelayScheduler {
             @Value("${atlas.notification.relay.send-timeout:PT10S}") Duration sendTimeout) {
         if (batchSize < 1 || batchSize > 2000) throw new IllegalArgumentException("Invalid notification relay batch size");
         // 전송이 lease보다 오래 걸리면 다른 replica가 같은 묶음을 겹쳐 보낸다. 중복은 소비자가 거르지만 의도한 경로가 아니다.
-        if (auditLease.compareTo(sendTimeout.plusSeconds(5)) < 0) {
-            throw new IllegalArgumentException("Notification relay lease must exceed the send timeout by 5 seconds");
+        // BatchSender는 덩어리마다 awaitTimeout을 기다린 뒤 경과를 확인하므로 마지막 덩어리까지 최악 두 배가 걸린다.
+        if (auditLease.compareTo(sendTimeout.multipliedBy(2).plusSeconds(5)) < 0) {
+            throw new IllegalArgumentException(
+                    "Notification relay lease must exceed twice the send timeout by 5 seconds");
         }
         this.notifications = notifications;
         this.auditEvents = auditEvents;
