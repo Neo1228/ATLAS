@@ -2121,7 +2121,7 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 
 - 근거: [ADR-0204](02-decisions/adr/ADR-0204-ad-daily-close-recovery.md), [EXP-225](03-experiments/EXP-225-ad-daily-close-recovery.md)
 - 대상: 캠페인별 UTC 날짜의 전환 순액과 건수
-- 경계: 지출·노출·클릭은 라이브 조회, ROAS 전체의 불변 보장은 제외
+- 경계: 지출, 노출, 클릭은 라이브 조회, ROAS 전체의 불변 보장은 제외
 
 | 설정 | 기본값 | 적용 기준 |
 |---|---|---|
@@ -2141,7 +2141,7 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
   - `auditConversionAttribution()`의 분류 집계는 원천 대조 참고용이며 마감 허가 근거에서 제외
 - #1338의 `ATLAS_AD_ATTRIBUTION_MODE=pause`와 #1340의 `ATLAS_AD_CLOSE_MODE=paused` 구분
 - #1339의 후보 최적화는 마감 선행 조건에서 제외
-- 통합 커밋에서 단일 주문·후발 환불·미선택 주문의 환불·부분 실패 재검증 전 마감 중지
+- 통합 커밋에서 단일 주문, 후발 환불, 미선택 주문의 환불, 부분 실패 재검증 전 마감 중지
 
 ### 전환 순서
 
@@ -2173,7 +2173,7 @@ FROM ad_close_difference WHERE campaign_id = :campaign_id AND snapshot_date = :s
 GROUP BY difference_kind, kind;
 ```
 
-- `WAITING`: 30·60·120·240초 후 재시도, 5번째 실패 시 `REVIEW` 전환
+- `WAITING`: 30, 60, 120, 240초 후 재시도, 5번째 실패 시 `REVIEW` 전환
 - `REVIEW`: 누락 주문·항목과 확정 손실을 소유 모듈에서 대조하고 원인 해소 후 승인한 한 쌍만 `AdDailyCloseService.resumeClose(campaignId, day, expectedGeneration)`으로 재개
 - `LEGACY_REVIEW`: 당시 입력 부재로 후발 여부 미상, 자동 재확정 금지
 - `SEALED`: 최초 마감과 명세 보존, 기존 확정액에 차이를 다시 더하거나 원본 수정 금지
