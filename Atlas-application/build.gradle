@@ -59,3 +59,31 @@ tasks.named('test') {
 
 // 모든 모듈이 공유하는 패키지 구조 규칙(config/archunit)을 이 모듈의 테스트로도 실행한다.
 sourceSets.test.java.srcDir rootProject.file('config/archunit')
+
+// EXP-222: 다른 통합 시험의 @Configuration이 자식 JVM에 들어가지 않도록 계측 진입점만 분리한다.
+def drainClasses = layout.buildDirectory.dir('drain/classes')
+def drainClasspath = files(drainClasses, sourceSets.main.runtimeClasspath)
+tasks.register('drainNodeClasses', Sync) {
+    from(sourceSets.test.output.classesDirs) {
+        include 'com/atlas/payment/PaymentDrainNode*.class'
+    }
+    into drainClasses
+}
+
+tasks.named('test') {
+    if (System.getenv('DRAIN_PROTOCOL_IT') == 'true') {
+        dependsOn tasks.named('drainNodeClasses')
+        systemProperty 'atlas.drain.classpath', drainClasspath.asPath
+        systemProperty 'atlas.drain.config', file('src/main/resources').toURI().toString()
+        outputs.upToDateWhen { false }
+    }
+}
+
+tasks.register('drainTestClasspath') {
+    dependsOn tasks.named('drainNodeClasses'), drainClasspath
+    doLast {
+        def output = layout.buildDirectory.file('drain/runtime.txt').get().asFile
+        output.parentFile.mkdirs()
+        output.text = drainClasspath.asPath
+    }
+}

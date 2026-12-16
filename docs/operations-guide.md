@@ -752,7 +752,8 @@ docker compose --env-file .env.local --profile loadtest run --rm \
 - 상세: [ADR-0038](02-decisions/adr/ADR-0038-durable-payment-recovery-workflow.md) 참고
 
 - Worker 기본 활성화: `ATLAS_PAYMENT_RECOVERY_WORKER_ENABLED=true`
-  - 주기: initial delay 30초, poll 1초, batch 최대 10건(각 작업은 개별 claim), lease 60초
+  - 기동 후 첫 poll: 2초(`ATLAS_PAYMENT_RECOVERY_INITIAL_POLL_DELAY`), 이후 직전 poll 종료부터 1초 간격
+  - 신규 작업의 초기 가용 지연: 30초(`ATLAS_PAYMENT_RECOVERY_INITIAL_DELAY`). 배치당 최대 10건, 건별 선점, lease 60초
   - backoff: 1초부터 두 배씩, 15분 상한
   - 복구 window: 24시간(`ATLAS_PAYMENT_RECOVERY_MAX_AGE`)
   - 조정: `ATLAS_PAYMENT_RECOVERY_*` 환경 변수
@@ -850,6 +851,17 @@ docker compose --env-file .env.local --profile loadtest run --rm \
   - 측정: 진행 중 분쟁 10,000건에서 판정 전체 7문장, 분쟁 읽기 한 문장 14~29 ms(합성 데이터, 부하 오염)
   - 보고: 진행 중 분쟁 수는 위 `HOLD` 질의로 확인. 10,000건 초과 시 ADR-0116 재검토 조건 준수
 - 자세한 단계, crash window, 검증은 [ADR-0046](02-decisions/adr/ADR-0046-order-payment-transactional-outbox.md)에 정리
+
+### 서버 교체 중 결제 인계
+
+1. 생존 서버의 `/actuator/health/readiness`와 실제 구매자 업무 조회 확인. 두 경로 중 하나라도 실패하면 다음 교체 보류
+2. 대상 서버로 향하는 신규 요청 제외. 기존 연결의 다음 요청까지 생존 서버로 전환했는지 요청 순번·`X-Request-ID` 대조
+3. 종료 신호 이후 진행 요청의 응답 본문 수신과 복구 작업의 선점·종료 확인. 수신 제외는 선점 중단의 증거가 아니므로 별도 확인
+4. 응답 유실·추가 선점·강제 종료·업무 불일치 발견 시 다음 교체 중단. 생존 서버 유지, 기존 결제 시도와 외부 결과·임대 만료·주문·재고·분개 대조
+5. 금액 불명 시 기존 운영 검토 절차로 이관. 새 결제 생성, 수동 원장 보정, 임대 강제 해제 금지
+6. 직전 검증 빌드로 새 서버 기동. 준비 상태와 업무 경로를 함께 확인한 뒤 단계별 재합류
+
+[EXP-222](03-experiments/EXP-222-payment-drain-handoff.md)의 3초 간격 연속 2회 확인, 종료 45초·회복 60초는 **추정 시험 조건**이다. 운영 보장 시간이 아니다. 공유 DB의 복구 건수는 노드별 합이 아니라 최댓값으로 읽고, 재기동 전후의 실패 증가량은 구간별로 구분한다.
 
 ## 결제 DB 복제 (C4, ADR-0106)
 

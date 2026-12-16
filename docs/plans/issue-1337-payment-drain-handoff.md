@@ -1,7 +1,7 @@
 # #1337 순차 재배포 중 결제 요청과 복구 작업의 인계 검증
 
-- 상태: △ Proposed · 문서만 작성 · [이슈 #1337](https://github.com/Neo1228/ATLAS/issues/1337) · Refs #1337
-- 기준: `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`. 이번 단계에서는 앱·결제·부하 시험을 실행하지 않았다. 아래의 기본 설정·과거 근거·산식 외 신규 표본·시점·자원·목표 수치는 모두 **추정**이다.
+- 상태: 시험 도구 구현 · [EXP-222 검증 기록](../03-experiments/EXP-222-payment-drain-handoff.md) · [이슈 #1337](https://github.com/Neo1228/ATLAS/issues/1337) · Refs #1337
+- 기준: `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`. 최초 계획 시점의 수치이며 실행 결과는 EXP-222에 별도 기록한다. 아래의 기본 설정·과거 근거·산식 외 신규 표본·시점·자원·목표 수치는 모두 **추정**이다.
 - 첫 착수점: 두 JVM이 같은 복구 일감을 볼 때 A가 첫 건을 선점한 직후 멈춘다. 수신과 신규 선점 중단을 확인한 후 첫 건을 풀어 주고, A가 같은 `poll()` 반복문에서 둘째 건을 새로 가져가는지 기록한다. 요청 차단만으로는 검증되지 않는 경계다.
 
 ## 1. 해결할 문제와 판정
@@ -184,7 +184,7 @@ export ATLAS_MEASURE_LOCK="$(git rev-parse --path-format=absolute --git-common-d
 test -x "$ATLAS_MEASURE_LOCK" || exit 1
 export DRAIN_OUT="$PWD/.local/out/issue-1337/$(date -u +%Y%m%dT%H%M%SZ)"
 export DRAIN_SEED=1337 DRAIN_PAIRS=3 DRAIN_ARMS=A,B1
-DRAIN_PROTOCOL_IT=true ./gradlew :Atlas-application:test --tests '*PaymentDrainProcessIntegrationTest' --rerun-tasks --max-workers=1
+bash load-tests/rolling-drain/run.sh --mode protocol --out "$DRAIN_OUT"
 ./gradlew clean check
 bash load-tests/rolling-drain/run.sh --base 5d9d63ac27686c341274003c651ff2b2214ff9a0 --mode reservation-only --pairs 3 --seed 1337 --rate 2 --duration 180 --grace 45 --out "$DRAIN_OUT/L"
 python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-seconds 60 --grace-seconds 45
@@ -208,6 +208,15 @@ P·L 실행기는 같은 호스트의 공유 잠금을 서로 다른 실행별 �
 - [ ] 단일 노드 대조, 반복 실패와 무효 사유, 비결제 부하 결과 및 **미검증인 결제 포함 실부하**를 구분. 의도한 끊김과 의도치 않은 유실을 섞지 않음
 - [ ] `.local/out/issue-1337/`에 JUnit XML, 판정 JSON, 원자료·그래프·설정 해시 보관. [증거 기준](../00-governance/change-evidence-standard.md)에 따라 신규 EXP 및 선택 근거 ADR의 번호는 통합 직전 확인
 - [ ] `docs/operations-guide.md`에 중단·재합류 절차와 2초/30초 구분 기록. 새 EXP는 `docs/03-experiments/traffic-audit-2026-12.jsonl` 행 및 `python3 load-tests/generate-traffic-inventory.py` 결과와 함께 관리. [PR 양식](../../.github/PULL_REQUEST_TEMPLATE.md)의 검증·한계·복구 근거 연결
+
+### 구현 후 변경 근거
+
+- 제어 명령: 직접 Gradle 실행 대신 공유 잠금·Docker 소유권 검사와 JUnit 실행 수 확인을 포함한 `run.sh --mode protocol`
+- 자식 JVM: 다른 통합 시험의 `@Configuration` 혼입을 막기 위해 `main` 클래스 경로와 `PaymentDrainNode`만 사용
+- P3b: private `process` 변경 없이 첫 처리 반환 직후, 다음 `claimNextDue` 진입 직전에 장벽 설정. 두 번째 선점과 첫 처리 사이의 DB 트랜잭션 종료 확인
+- B2: 변이와 건별 진입 차단은 시험 전용. B1의 실제 문제와 운영 신호 경로 확인 전 기본 동작 변경 보류
+- L: 호스트 자식 JVM의 활성 프로세서 2개·힙 512MiB 지정. 전용 CPU·메모리 격리나 운영 용량을 입증하지 않는 기능 시험
+- 통합: #1334의 첫 poll·최초 가용 시각 설명, #1336의 풀 설정, #1342의 결제 대역, #1344의 환율 시각과 재대조 필요
 
 ## 8. RDD 기록
 
