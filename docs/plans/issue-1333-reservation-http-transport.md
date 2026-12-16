@@ -1,9 +1,11 @@
 # #1333 위치 예약의 HTTP/1.1·HTTP/2 완료 처리량과 자원 비용 비교
 
-- 상태: △ 하네스·검증 코드 구현. [EXP-218](../03-experiments/EXP-218-reservation-http-transport.md)에 재현 절차 기록. 빌드·시험·기동·부하·측정은 **실행하지 않음**. 기본값 유지.
-- 추적: Refs #1333 · [이슈 원문](https://github.com/Neo1228/ATLAS/issues/1333) · 기준 `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`
-- 기준 디렉터리: `issue/1333-reservation-http-transport` 워크트리 루트. 아래 상대 파일명과 명령은 모두 이 루트 기준이다.
-- 표기: **사실**은 기준 커밋의 계약 또는 출처가 있는 과거 기록, **추정**은 이 실험의 미실측 입력·목표·중단선이다. 계산은 입력과 식을 함께 기록한다.
+- 상태: 하네스 구현, 일부 검증 완료, 운영 설정 유지
+- 추적: Refs #1333, [이슈 원문](https://github.com/Neo1228/ATLAS/issues/1333), [EXP-218 검증 결과](../03-experiments/EXP-218-reservation-http-transport.md)
+- 기준 커밋: `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`
+- 기준 디렉터리: `issue/1333-reservation-http-transport` 작업트리 루트
+
+사실은 기준 커밋의 계약과 검증 자료가 있는 과거 기록이다. 추정은 미측정 입력, 목표, 중단 기준을 뜻한다. 명령과 상대 경로는 이 작업트리 루트 기준이다.
 
 ## 목적
 
@@ -76,10 +78,15 @@ sequenceDiagram
 
 아래 구현 계약은 이 브랜치의 하네스에 반영했다. 대조 결과를 채우는 작업은 다음 단계다. 원안과 달라진 부분은 다음과 같다.
 
-- 비교용 JAR의 동작을 고정했다. 마이그레이션이나 프로덕션 코드는 바꾸지 않았다. [예약 통합 시험](../../Atlas-application/src/test/java/com/atlas/order/LocationReservationServiceIntegrationTest.java)에 잔여 시간 경계 3건과 두 클라이언트의 응답 지연·재시도 대조를 추가했다. 기준 소스 비교는 프로덕션·빌드 파일만 대상으로 한다.
-- opt-in은 기존 실행기의 오류 무시·조기 종료·공유 정리 동작을 상속하지 않도록 별도 [스택 관리자](../../load-tests/reservation-transport/stack.py)로 분리했다. 조건마다 125초(추정) 만료 대기 후 수량 복원을 검사한다. 복원 후 12초(추정)를 더 두고 마지막 10초의 유휴 CPU를 별도 기록한다.
-- 합성 위치 요청 키만 접근 기록에 더해 원격 재시도와 실제 완료 건을 연결한다. 인증 헤더·본문은 수집하지 않는다. [장애 대조](../../load-tests/reservation-transport/faults.py)는 실험 DB의 최초 완료 기록만 실패시켜 JVM 재기동 후 원래 키로 복구하는 경계를 검증한다.
-- [SQL](../../load-tests/reservation-transport/audit.sql)은 늦은 커밋까지 포함해 두 DB의 원자료를 내보낸다. [분석기](../../load-tests/reservation-transport/analyze.py)는 버전 공백·시계·마감 시각을 대조한 뒤 분모를 확정한다. 계측을 껐을 때와 비교해 접수 p99의 절대 변화율 >10% 또는 완료율 차이 >0.5%p(추정 보호선)면 판정을 보류한다.
+- 기존 JAR의 동작과 마이그레이션 유지, 프로덕션·빌드 파일로 기준 소스 비교
+- [예약 통합 시험](../../Atlas-application/src/test/java/com/atlas/order/LocationReservationServiceIntegrationTest.java): 잔여 시간 경계 3건과 두 클라이언트의 응답 지연 및 재시도 대조
+- [전용 스택 관리](../../load-tests/reservation-transport/stack.py): 기존 실행기의 오류 무시와 조기 종료를 피하는 별도 분기
+- 웜업 분리: 만료 대기 125초(추정) 후 수량 복원 확인, 추가 12초(추정) 중 마지막 10초의 유휴 CPU 기록
+- [장애 대조](../../load-tests/reservation-transport/faults.py): 최초 완료 기록 실패, 주문 JVM 재기동 뒤 같은 키로 복구 확인
+- [SQL](../../load-tests/reservation-transport/audit.sql)과 [분석기](../../load-tests/reservation-transport/analyze.py): 늦은 커밋 보관, 이벤트 버전과 마감 시각 검증
+- 계측 보호선(추정): 접수 p99 절대 변화율 >10% 또는 완료율 차이 >0.5%p 시 판정 보류
+
+접근 로그에는 합성 위치 키만 추가했다. 인증 헤더와 본문은 수집하지 않는다.
 
 | 순서 | 파일 | 변경 계약·검증 |
 |---|---|---|
@@ -143,7 +150,7 @@ ORDER BY workflow_id, aggregate_version;
 
 ### 실행할 명령
 
-현 기준에서 가능한 선행 검증이다. JDK 25와 가동 중인 로컬 Docker 환경에서만 실행한다. `git diff`가 애플리케이션 차이를 보이면 비교를 중단하고 같은 기준을 다시 준비한다.
+아래는 선행 검증 명령이다. 이번에 실행한 명령과 결과는 [EXP-218](../03-experiments/EXP-218-reservation-http-transport.md#로컬-검증-결과)에 구분해 기록했다. PostgreSQL 통합 시험은 외부 Docker 작업과 자원 한도 때문에 미실행이다. `git diff`가 애플리케이션 차이를 보이면 비교를 중단하고 같은 기준을 다시 준비한다.
 
 ```sh
 BASE=5d9d63ac27686c341274003c651ff2b2214ff9a0
@@ -158,7 +165,7 @@ shasum -a 256 Atlas-application/build/libs/Atlas-application.jar Atlas-inventory
 bash -n load-tests/run-hot-sku-coordinator.sh
 ```
 
-아래는 구현된 실험의 후속 검증 명령이다. 이번 단계에서는 실행하지 않음. `run.py`가 probe 컴파일·manifest 고정·고유 출력 경로·대조 실행·분석을 호출한다. `pilot`이 고정한 공통 속도가 없으면 `pairs`는 거부한다. `faults`는 위 표의 별도 합성 실행과 기존 통합시험 결과를 모아 판정한다.
+아래 명령 중 분석기 고정 데이터 시험은 통과했다. Docker에서 실행하는 실험과 전체 `check`는 미실행이다. `run.py`가 probe 컴파일·manifest 고정·고유 출력 경로·대조 실행·분석을 호출한다. `pilot`이 고정한 공통 속도가 없으면 `pairs`는 거부한다. `faults`는 위 표의 별도 합성 실행과 기존 통합시험 결과를 모아 판정한다.
 
 ```sh
 RUN="$PWD/.local/out/issue-1333/$(date -u +%Y%m%dT%H%M%SZ)"
