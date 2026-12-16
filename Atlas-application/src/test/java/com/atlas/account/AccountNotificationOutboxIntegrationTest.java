@@ -181,6 +181,24 @@ class AccountNotificationOutboxIntegrationTest {
     }
 
     @Test
+    void delayedPasswordResetEmailLinkStillResetsPassword() {
+        Instant start = startAt();
+        String email = newVerifiedAccount();
+        UUID accountId = accountIdOf(email);
+        accountService.requestPasswordReset(email, newOrigin());
+
+        // outbox backlog이 30분 lifetime을 넘겨 메일이 늦게 나가도, 링크 만료는 실제 발급 시각부터 계산한다.
+        clock.set(start.plus(Duration.ofMinutes(31)));
+        notifications.deliverDue(50);
+
+        assertThat(emails.sent(email)).hasSize(1);
+        accountService.resetPassword(emails.latest(email), NEW_PASSWORD);
+        assertThat(passwordEncoder.matches(NEW_PASSWORD, jdbc.queryForObject(
+                "SELECT password_hash FROM user_account WHERE account_id = ?", String.class, accountId))).isTrue();
+        assertThat(outboxRows(accountId)).isZero();
+    }
+
+    @Test
     void staleNotificationEventDoesNotReplaceNewerActionToken() {
         Instant start = startAt();
         String email = newVerifiedAccount();
