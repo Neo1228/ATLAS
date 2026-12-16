@@ -340,6 +340,8 @@ FR-030: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 
 연결: [ADR-0175](../02-decisions/adr/ADR-0175-ad-click-attribution-token-reconciliation.md), [D-268](../00-governance/decision-log.md), [#1291](https://github.com/Neo1228/ATLAS/issues/1291)
 
+> 다주문 귀속 후보 [#1338](https://github.com/Neo1228/ATLAS/issues/1338): [EXP-223](../03-experiments/EXP-223-ad-multi-order-attribution.md)은 **실행하지 않음**. FR-030의 기존 검증은 같은 토큰에 여러 주문이 연결된 경우까지 입증하지 않는다. 기본값은 `legacy`다.
+
 FR-031: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-032: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-033: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
