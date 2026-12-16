@@ -173,6 +173,8 @@ atlas:
     # 요청이 풀러에서 대기하며 모든 API 가 균일하게 느려진다.
     # /actuator/health 에서 OUT_OF_SERVICE 로 노출된다.
     pool-budget-per-replica: ${ATLAS_POOL_BUDGET_PER_REPLICA:0}
+    # 선택 검증: 주소·계정 없이 역할/상한의 지문만 보고한다. readiness와 legacy health의 승인은 바꾸지 않는다.
+    report-pool-inventory: ${ATLAS_REPORT_POOL_INVENTORY:false}
   security:
     jwt:
       signing-secret: ${ATLAS_JWT_SIGNING_SECRET:}
