@@ -50,11 +50,18 @@ class AdDailyCloseTest {
         PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
         when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
         Clock clock = Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.UTC);
+        AdDailyCloseServiceImpl attributionPaused = new AdDailyCloseServiceImpl(repository, stats, bids,
+                mock(AdConversionAdjustmentRepository.class), mock(OrderService.class),
+                new AdCloseProperties("guarded", day, 100, 20, 10), clock,
+                new AdProperties(0, 0, 0, 0, 0, 0, 0, "pause"), new SimpleMeterRegistry(), transactions);
+        assertThat(attributionPaused.captureConversionDailySnapshot(day)).isZero();
+        assertThat(attributionPaused.closeDueThrough(day, new CloseReport(List.of()))).isZero();
+        verifyNoInteractions(repository);
         for (String mode : List.of("paused", "guarded", "shadow")) {
             AdDailyCloseServiceImpl service = new AdDailyCloseServiceImpl(repository, stats, bids,
                     mock(AdConversionAdjustmentRepository.class), mock(OrderService.class),
                     new AdCloseProperties(mode, day, 100, 20, 10), clock,
-                    new AdProperties(0, 0, 0, 0, 0, 0, 0), new SimpleMeterRegistry(), transactions);
+                    new AdProperties(0, 0, 0, 0, 0, 0, 0, "legacy"), new SimpleMeterRegistry(), transactions);
             if ("guarded".equals(mode)) {
                 CloseStage failed = new CloseStage("adjustment", null, null, null, 1, 0, 1, 0, Reason.ADJUSTMENT_FAILED);
                 assertThat(service.closeDueThrough(day, new CloseReport(List.of(failed)))).isZero();

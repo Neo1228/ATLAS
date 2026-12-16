@@ -33,6 +33,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -153,41 +154,64 @@ class AdDailyCloseIntegrationTest extends AdCloseFixture {
         Sale sale = sale(a, midnight(day).plusSeconds(10), 10_000, 2, true);
         sale(b, midnight(day).plusSeconds(60), 7_000, 1, true);
         refund(sale, "COMPLETED");
+        List<String> hints = committedAuditHints();
         doThrow(new IllegalStateException("one loss failed")).doCallRealMethod().when(adjustments)
                 .insertAdjustment(eq(sale.event()), any(), any(), any(), anyLong(), any(), any(), any(), any());
         CloseReport report = serving.reconcileForClose();
         assertThat(report.globalFailure()).isFalse();
         assertThat(report.stages()).anyMatch(entry -> a.campaign().equals(entry.campaignId())
                 && day.equals(entry.from()) && entry.failed() == 1 && entry.reason() == Reason.ADJUSTMENT_FAILED);
+        assertThat(hints).doesNotContain(sale.event());
         // 직접 진입점에서도 방금 실패한 출처를 재확인한다.
         assertThat(serving.captureConversionDailySnapshot(day)).isOne();
         assertThat(state(a, day)).isEqualTo("WAITING");
         assertThat(net(b, day)).isEqualTo(7_000_000_000L);
         serving.reconcileConversionAdjustments();
+        assertThat(hints).contains(sale.event());
         clock.set(clock.instant().plusSeconds(30));
         assertThat(serving.captureConversionDailySnapshot(day)).isOne();
         assertThat(net(a, day)).isEqualTo(10_000_000_000L);
     }
 
     @Test
-    void rollbackOfTheConversionBatchBlocksEvenTheFirstInsertedBid() {
+    void rolledBackConversionBlocksOnlyItsCampaignAndOnlyCommittedIdsReachAudit() {
         LocalDate day = START.plusDays(30);
         Campaign a = campaign(day, 1);
         Campaign b = campaign(day, 1);
         Sale first = sale(a, midnight(day).plusSeconds(1), 10_000, 2, false);
         Sale second = sale(b, midnight(day).plusSeconds(2), 7_000, 1, false);
+        List<String> hints = committedAuditHints();
         doThrow(new IllegalStateException("second conversion")).doCallRealMethod().when(events)
                 .insertEvent(any(), any(), eq(second.bid()), any(), any(), any(), any(), any());
         CloseReport failed = serving.reconcileForClose();
-        assertThat(failed.globalFailure()).isTrue();
-        assertThat(failed.stages()).anyMatch(row -> "adjustment".equals(row.stage()));
-        assertThat(dailyClose.closeDueThrough(day, failed)).isZero();
-        assertThat(count("ad_close_day", a, day)).isZero();
-        assertThat(jdbc.queryForObject("""
-                SELECT count(*) FROM ad_event WHERE event_type = 'CONVERSION' AND bid_id IN (?, ?)
-                """, Integer.class, first.bid(), second.bid())).isZero();
+        assertThat(failed.globalFailure()).isFalse();
+        assertThat(failed.stages()).anyMatch(row -> "conversion".equals(row.stage())
+                && b.campaign().equals(row.campaignId()) && day.equals(row.from()) && row.failed() == 1
+                && row.reason() == Reason.CONVERSION_FAILED);
+        assertThat(hints).contains("order-paid:" + first.bid()).doesNotContain("order-paid:" + second.bid());
+        dailyClose.closeDueThrough(day, failed);
+        assertThat(state(a, day)).isEqualTo("SEALED");
+        assertThat(net(a, day)).isEqualTo(20_000_000_000L);
+        assertThat(state(b, day)).isEqualTo("WAITING");
+        assertThat(count("ad_conversion_daily_snapshot", b, day)).isZero();
+
         assertThat(serving.reconcileForClose().globalFailure()).isFalse();
-        assertThat(serving.captureConversionDailySnapshot(day)).isEqualTo(2);
+        assertThat(hints).contains("order-paid:" + second.bid());
+        clock.set(clock.instant().plusSeconds(30));
+        assertThat(serving.captureConversionDailySnapshot(day)).isOne();
+        assertThat(net(b, day)).isEqualTo(7_000_000_000L);
+    }
+
+    @Test
+    void enclosingTransactionCannotProduceAReportOfCommittedInputs() {
+        LocalDate day = START.plusDays(31);
+        Sale sale = sale(campaign(day, 1), midnight(day).plusSeconds(2), 7_000, 1, false);
+        CloseReport blocked = new TransactionTemplate(transactions).execute(status -> serving.reconcileForClose());
+        assertThat(blocked.globalFailure()).isTrue();
+        assertThat(blocked.stages()).anyMatch(row -> row.reason() == Reason.TRANSACTION_FAILED);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM ad_event WHERE event_type = 'CONVERSION' AND bid_id = ?
+                """, Integer.class, sale.bid())).isZero();
     }
 
     @Test
@@ -212,5 +236,15 @@ class AdDailyCloseIntegrationTest extends AdCloseFixture {
         assertThat(campaigns.listStats(empty.seller(), empty.campaign(), day, day)).isEmpty();
         assertThat(count("ad_close_fact", owner, day)).isEqualTo(4);
         assertThat(count("ad_close_fact", empty, day)).isZero();
+    }
+
+    private List<String> committedAuditHints() {
+        List<String> hints = new CopyOnWriteArrayList<>();
+        doAnswer(call -> {
+            List<String> eventIds = call.getArgument(0);
+            hints.addAll(eventIds);
+            return call.callRealMethod();
+        }).when(close).requestAudit(any(), any());
+        return hints;
     }
 }

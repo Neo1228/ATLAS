@@ -2,6 +2,7 @@ package com.atlas.ad.persistence.projection;
 
 import com.atlas.ad.model.AdCampaignStatus;
 import com.atlas.ad.model.AdCreativeStatus;
+import com.atlas.ad.model.AdEventType;
 import com.atlas.ad.model.AdLedgerEntryType;
 import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.model.AdReservationStatus;
@@ -14,7 +15,7 @@ public final class AdProjections {
 
     public record AdBidReservation(String bidId, String requestId, String impId, String campaignId, String creativeId,
             String budgetDate, int shardNo, long amountMicros, AdReservationStatus status, Instant expiresAt,
-            Instant createdAt, String frequencyKey, String attributionToken) {
+            Instant createdAt, String frequencyKey, String attributionToken, Instant conversionClosedAt) {
     }
 
     public record AdCampaign(String campaignId, String sellerId, String name, AdCampaignStatus status,
@@ -29,6 +30,10 @@ public final class AdProjections {
     public record AdConvertedCandidate(String bidId, String conversionEventId, String campaignId, String creativeId,
             String attributionToken, String sellerId, String productId, String landingSkuId, String orderId,
             long valueMicros, Instant convertedAt) {
+    }
+
+    public record AdStoredEvent(AdEventType type, UUID bidId, UUID orderId, Long valueMicros,
+            String payloadHash, Instant receivedAt) {
     }
 
     public record AdConversionItem(UUID orderItemId, long valueMicros) {

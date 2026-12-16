@@ -17,11 +17,11 @@ public class AdConversionAdjustmentRepository {
         this.jdbc = jdbc;
     }
 
-    public void insertItem(String conversionEventId, UUID orderItemId, long valueMicros) {
-        jdbc.update("""
+    public boolean insertItem(String conversionEventId, UUID orderItemId, long valueMicros) {
+        return jdbc.update("""
                 INSERT INTO ad_conversion_item(conversion_event_id, order_item_id, value_micros)
                 VALUES (?, ?, ?) ON CONFLICT (conversion_event_id, order_item_id) DO NOTHING
-                """, conversionEventId, orderItemId, valueMicros);
+                """, conversionEventId, orderItemId, valueMicros) == 1;
     }
 
     public List<AdConversionItem> findItems(String conversionEventId) {

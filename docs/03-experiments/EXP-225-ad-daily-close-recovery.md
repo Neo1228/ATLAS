@@ -221,6 +221,19 @@ bash load-tests/evidence/render-panel.sh exp225-ad-close-actual 2 \
   1797424310000 1797424325000 "$CAPTURE_DIR/exp225-late-refund-count.png"
 ```
 
+## 후보별 트랜잭션 통합 뒤 검증 범위
+
+위 전체 롤백 기록과 Grafana 화면은 #1340의 독립 커밋에서 얻었다. [PR #1346](https://github.com/Neo1228/ATLAS/pull/1346)과 [PR #1354](https://github.com/Neo1228/ATLAS/pull/1354)의 후보별 커밋을 받아들인 뒤에는 같은 이름의 마감 작업이라도 전환 쓰기 경계가 다르다.
+
+| 통합 후 확인 대상 | 판정 |
+|---|---|
+| 두 후보 중 뒤 후보 롤백 | 먼저 성공한 전환과 해당 캠페인의 마감 유지, 실패 후보만 다음 실행에서 재시도 |
+| 점검 앞당기기 | 커밋한 전환과 새 전표가 가리키는 원 전환의 이벤트 ID만 전달, 롤백한 후보의 전달 0건 |
+| 영향 범위 | 전환은 결제 귀속일이나 확인 가능한 클릭 창, 보정은 원 전환 UTC 날짜, 전역 조회 실패는 전체 차단 |
+| 중단 | 귀속 `pause`나 외부 트랜잭션에서 신규 마감 불가, 기존 고객 환불 유지 |
+
+위 조건은 [통합 시험](../../Atlas-application/src/test/java/com/atlas/ad/AdDailyCloseIntegrationTest.java)의 독립 판정이다. 이 통합본의 DB 검증 결과와 결과 화면은 앞선 실행 결과에서 가져오지 않는다.
+
 ## 부하 조건과 한계
 
 - 축소 시험: 회당 4캠페인 × 3일, 전환 36건

@@ -70,6 +70,7 @@ public class AdDailyCloseServiceImpl implements AdDailyCloseService {
     private final AdStatsRepository stats;
     private final AdCloseEvidence evidence;
     private final AdCloseProperties properties;
+    private final AdProperties attribution;
     private final Clock clock;
     private final long windowMillis;
     private final MeterRegistry metrics;
@@ -84,6 +85,7 @@ public class AdDailyCloseServiceImpl implements AdDailyCloseService {
         this.stats = stats;
         this.evidence = new AdCloseEvidence(bids, adjustments, orders, ad.attributionWindowMillis());
         this.properties = properties;
+        this.attribution = ad;
         this.clock = clock;
         this.windowMillis = ad.attributionWindowMillis();
         this.metrics = metrics;
@@ -116,6 +118,10 @@ public class AdDailyCloseServiceImpl implements AdDailyCloseService {
             throw new AdException(AdException.Code.INVALID_REQUEST, "Only completed UTC days can be closed");
         }
         if ((!properties.guarded() && !properties.shadow()) || through.isBefore(properties.closeStartDay())) return 0;
+        if (attribution.attributionPaused()) {
+            result("BLOCKED", Reason.ATTRIBUTION_PAUSED);
+            return 0;
+        }
         if (report.globalFailure()) {
             result("BLOCKED", report.stages().stream().filter(CloseStage::blocks)
                     .map(CloseStage::reason).findFirst().orElseThrow());

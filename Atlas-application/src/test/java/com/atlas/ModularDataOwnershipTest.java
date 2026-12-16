@@ -78,8 +78,8 @@ class ModularDataOwnershipTest {
         Set<TableKey> tables = migrationTables(root);
         List<String> failures = new ArrayList<>();
 
-        for (String module : List.of("account", "admission", "catalog", "inventory", "inventory-location",
-                "order", "payment", "settlement", "ai", "ad")) {
+        for (String module : List.of("account", "ad", "admission", "catalog", "inventory", "inventory-location",
+                "order", "payment", "settlement", "ai")) {
             for (Path source : javaSources(root, module)) {
                 String scope = READ_MODEL_SOURCES.getOrDefault(source.getFileName().toString(), scopeOf(module));
                 for (String sql : sqlLiterals(Files.readString(source))) {
