@@ -1,34 +1,44 @@
-# EXP-219 결제 승인 복구가 구독 청구를 지연시키는지 비교
+# EXP-219 결제 승인 복구 지연과 구독 청구서 발행 격리
 
-- 상태: **실행하지 않음**. 2026-12-16에 비교 도구와 판정 기준만 작성했다. 빌드·테스트·장애 주입·시간 측정 결과가 없다.
+- 상태: 빌드·단위 계약 검증 완료, PostgreSQL 통합시험과 지연 측정 **미실행**
 - 관련: [#1334](https://github.com/Neo1228/ATLAS/issues/1334) · [실행 계획](../plans/issue-1334-billing-recovery-isolation.md) · [ADR-0196](../02-decisions/adr/ADR-0196-failure-propagation-isolation.md) · [EXP-217](EXP-217-failure-propagation-verification.md)
-- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md). 단일 프로세스 JUnit 계약 시험이다. 신규 부하 시나리오, 실제 결제, 외부 장애, 처리량·비용·SLA 주장 없음.
-- 아래 수치는 측정치가 아니라 **추정 입력·판정선** 또는 해당 값의 산술 결과다. 운영 설정은 변경하지 않는다.
+- 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md), 단일 프로세스 JUnit 계약 시험
+- 수치 범위: 실행 결과 표를 제외한 **추정 입력·판정선** 또는 산술 결과, 운영 설정 변경 0건
 
-## 검증할 문제
+## 문제 정의
 
-결제 상태를 확인하느라 시간이 걸리면 관련 없는 구독자의 청구서까지 늦게 보일 수 있다. 현재 청구와 복구는 이미 다른 실행기를 쓴다. [기존 검증](EXP-217-failure-propagation-verification.md)은 빈 분리 근거이고 구매자가 볼 수 있는 시점의 비교값은 아니다. 실행기를 두 개 쓰는 비용을 지불해도 공용 연결 풀이나 행 잠금이 병목이면 발행은 계속 늦을 수 있다.
+결제 상태를 확인하는 동안 관련 없는 구독자의 청구서도 늦어지는지 확인한다. 현재 두 작업은 다른 실행기를 쓴다. [기존 검증](EXP-217-failure-propagation-verification.md)은 빈 분리를 확인했지만 고객이 처음 청구서를 보는 시점은 재지 않았다. 두 스레드로 나눠도 공용 connection pool이나 행 잠금에서 발행이 막히는지 따로 봐야 한다.
 
-[청구](../../Atlas-application/src/main/java/com/atlas/application/service/SubscriptionBillingScheduler.java)와 [복구](../../Atlas-application/src/main/java/com/atlas/application/service/PaymentRecoveryScheduler.java)는 실제 빈과 서비스를 유지한다. 자동 등록을 끄고 같은 시각에 수동으로 예약한다. A만 청구 대상을 복구용 스레드로 바꾼다. 과거 커밋 두 개를 비교하면 그 사이의 재시도·오류 처리 변경이 섞인다. 풀을 늘리거나 청구 전에 대기를 넣어 원하는 결과를 만들지 않는다.
+## 비교 조건
 
-| 조건 | 청구가 쓰는 실행기 | 결제 상태 조회 8건 |
+[청구서 발행](../../Atlas-application/src/main/java/com/atlas/application/service/SubscriptionBillingScheduler.java)과 [복구](../../Atlas-application/src/main/java/com/atlas/application/service/PaymentRecoveryScheduler.java)는 실제 빈과 서비스를 실행한다. 자동 등록을 끈 다음 같은 예정 시각에 두 작업을 예약한다. A에서만 청구서 발행도 복구 작업의 실행기에 넣는다. 과거 커밋끼리 비교하면 재시도와 오류 처리 변경까지 섞인다. 이번 비교에서는 스레드 수를 늘리거나 청구서 발행 전에 대기를 넣지 않는다.
+
+| 조건 | 청구서 발행 실행기 | 결제 상태 조회 8건 |
 |---|---|---|
-| A0 | 복구와 공유, 1스레드 | 지연 없음 |
+| A0 | 복구와 공유, 1스레드 | 추가 지연 0초 |
 | A1 | 복구와 공유, 1스레드 | 주문당 최초 GET 헤더 3초 지연 |
-| B0 | 현행 분리, 각 1스레드 | 지연 없음 |
+| B0 | 현행 분리, 각 1스레드 | 추가 지연 0초 |
 | B1 | 현행 분리, 각 1스레드 | 주문당 최초 GET 헤더 3초 지연 |
 
 ## 환경과 시간축
 
-- JDK 25, Python 3.9 이상(표준 라이브러리), 로컬 Unix 소켓 Docker. 다른 작업이 없는 전용 환경에서만 수행한다. 새 JVM과 PostgreSQL 18.6 컨테이너를 조건마다 만든다. 결제·환율은 [JUnit용 loopback HTTP 대역](../../Atlas-application/src/test/java/com/atlas/payment/PayPalIntegrationTestSupport.java)만 쓴다. [대역 금지 범위](../../load-tests/REAL_PROVIDER.md)에 따라 k6·애플리케이션 서버·실제 계정·Sandbox를 쓰지 않는다.
-- [실험용 설정](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryFixtures.java): 자동 등록 off, 청구 on·10초·50개, 복구 on·1초·10개·등록 지연 0초·점유 60초. 운영 기본 청구 off·주기 1분과 다르다. 연결 10개, 획득 500ms, 잠금 5초, SQL 30초, 결제 연결/읽기 2초/10초다. 별도 읽기 전용 세션 하나가 약 200ms 간격으로 관찰한다.
-- [조건별 통합시험](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryIsolationIntegrationTest.java)은 1건씩 예열한 뒤 승인 대기 8건, 활성 구독 25건과 음성 대조 3건을 만든다. D는 첫 복구 예정 시각 S에서 3초 뒤다. 승인 만료를 S−1초로, 청구 기간을 D−30일부터 D까지로 맞추고 S 전에 커밋한다. 정지·취소 구독은 D, 미래 구독은 D+30일이다.
-- 복구 시작 S, 청구 첫 예약 S+4초, 독립 표식 S+4초와 S+14초. 다음 예약은 **직전 종료+간격**이다. 밀린 호출이 두 개 쌓인다고 해석하지 않는다. 주입은 처음 한 번의 복구가 두 표식을 덮고, 그 안에서 각 주문 GET이 정확히 한 번이고, 응답 경과가 각각 2,990ms 이상이어야 한다(10ms 여유 추정).
-- 공통 마감 C=S+84초와 첫 복구 종료 F+60초를 모두 기록하고 더 늦은 쪽까지 본다. 예상 지연 24초는 8×3초의 합이지 복구 실측치가 아니다. C 이후 발행이 성공해도 C 누락이다.
+- 전용 환경: JDK 25, Python 3.9 이상과 표준 라이브러리, 로컬 Unix 소켓 Docker, 동시 작업 0건
+- 격리: 조건마다 새 JVM과 PostgreSQL 18.6, 결제·환율은 [JUnit용 loopback HTTP 대역](../../Atlas-application/src/test/java/com/atlas/payment/PayPalIntegrationTestSupport.java) 한정
+- 제외: [대역 금지 범위](../../load-tests/REAL_PROVIDER.md)에 따른 k6·애플리케이션 서버·실제 계정·Sandbox 미사용, 용량·비용·SLA 산정 제외
+- [실험용 설정](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryFixtures.java): 자동 등록 off, 청구서 발행 on·10초·50개, 복구 on·1초·10개·등록 지연 0초·점유 60초
+- 운영 기본값: 청구서 발행 off·주기 1분
+- 제한: 연결 10개, 획득 500ms, 잠금 5초, SQL 30초, 결제 연결/읽기 2초/10초, 별도 읽기 전용 세션의 관찰 주기 약 200ms
+- [조건별 통합시험](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryIsolationIntegrationTest.java): 각 업무 1건 웜업, 승인 대기 8건, 활성 구독 25건과 음성 대조 3건
+- 실제 입력: D=S+3초, 승인 만료 S−1초, 관찰 구독의 기간 D−30일부터 D까지, 정지·취소 구독은 D, 미래 구독은 D+30일, S 전에 준비 트랜잭션 커밋
+- 실행 시각: 복구 시작 S, 청구서 발행 첫 예약 S+4초, 독립 표식 S+4초와 S+14초, 반복 예약은 **직전 종료+간격**
+- 지연 주입 조건: 첫 복구 1회가 두 표식을 모두 포함, 주문별 GET 1회와 응답 경과 각각 2,990ms 이상(10ms 여유 추정)
+- 관찰 마감: 공통 C=S+84초와 첫 복구 종료 F+60초 중 늦은 시각까지 관찰, C 이후 발행은 C의 누락으로 분류
+
+8×3초인 24초는 응답 지연만 합한 값이다. 첫 복구 작업이 실제로 24초 만에 끝난다는 뜻이 아니다. 예약 간격은 직전 종료 기준이라 밀린 호출이 두 개 쌓이지 않는다.
 
 ## 실행 순서
 
-이 브랜치의 깨끗한 워크트리 루트에서 실행한다. 기존 서버나 다른 컨테이너를 종료하지 않는다. 실제 연결 설정을 담은 파일을 로드하지 않는다. 먼저 [계획의 기존 회귀 시험](../plans/issue-1334-billing-recovery-isolation.md#실행-명령과-증거)과 아래 대조군을 확인한다. 실패하거나 XML이 skipped이면 그 단계에서 중단한다.
+깨끗한 워크트리 루트와 사용 중인 자원이 없는 환경을 준비한다. 기존 서버나 컨테이너를 종료해서 환경을 맞추지 않는다. 실제 연결 설정을 담은 파일도 읽지 않는다. Colima에서는 [README](../../README.md#로컬-개발)의 Docker 환경 변수를 현재 셸에만 지정한다. [계획의 기존 회귀 시험](../plans/issue-1334-billing-recovery-isolation.md#실행-명령과-증거)과 아래 대조를 먼저 실행한다. 단계가 실패하거나 XML에 skipped가 있으면 다음 단계로 가지 않는다.
 
 ```sh
 unset ATLAS_TEST_SHARD FX_STUB_LATENCY_MS PAYPAL_BASE_URL ATLAS_PAYPAL_CAPTURE_BASE_URL
@@ -49,14 +59,14 @@ BILLING_ISOLATION=1 BILLING_CONDITION=B1 BILLING_OUT="$RUN/pilot" ./gradlew --no
 
 | 관문 | 필수 관찰 |
 |---|---|
-| [연결 계약](../../Atlas-application/src/test/java/com/atlas/application/config/BillingRecoveryWiringTest.java) | 실제 annotation의 풀 이름과 주기, 자동 등록 0, 별도 풀의 실제 스레드 접두사·각 크기 1 |
-| [배치](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryBatchIntegrationTest.java) | 매번 새 DB. D−1ms 0건, D부터 최대 50개, D+1ms 잔여 처리. 51·250건에서 순서와 무관하게 2·5회 처리 후 각각 기간 1회 전진 |
-| [오류 대조](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryControlsIntegrationTest.java) | 합성 한 행의 임시 제약이 전체 배치를 되돌리고, 다음 호출은 단 한 번 발행. 기존 기간 재처리와 트랜잭션 진입 순서를 바꾼 경합에서 중복 0건. 풀 고갈 시 대기만, 행 차단 시 DB 잠금만 관찰 |
-| 결제 시간 초과 | 단일 GET 12초 지연. 만료 확인 응답이 UNKNOWN인 시점에 동일 시도·재고 예약 유지·매입 0, 작업 상태·횟수·다음 시각 기록. 이후 같은 주문의 정상 조회를 거쳐 VOIDED와 예약 반환 확인 |
-| [재기동](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryRestartIntegrationTest.java) | 클래스 전체로 실행. APPLY 전 컨텍스트를 닫고 같은 DB에서 점유를 만료시킨다. 새 점유가 살아 있을 때만 이전 토큰의 완료 거절을 확인한다. 완료 후의 멱등 true와 구분한다. 재청구·결제 재호출 0건 |
-| pilot | B1의 두 풀, GET 8건, 실제 점유와 첫 청구 겹침, 시계·대사·경고·관측 파일 확인. pilot은 비교에서 제외 |
+| [연결 계약](../../Atlas-application/src/test/java/com/atlas/application/config/BillingRecoveryWiringTest.java) | 실제 annotation의 pool 이름과 주기, 자동 등록 0건, 스레드 접두사 분리, 각 pool 크기 1 |
+| [배치](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryBatchIntegrationTest.java) | 회차별 새 DB, D−1ms 0건, D부터 최대 50개, D+1ms 잔여 처리, 51·250건의 2·5회 처리와 기간 1회 전진 |
+| [오류 대조](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryControlsIntegrationTest.java) | 합성 한 행의 임시 제약에 따른 전체 배치 rollback과 1회 발행, 기존 기간과 진입 순서 반전에도 중복 0건, 연결 고갈 시 pool 대기와 행 차단 시 DB 잠금 구별 |
+| 결제 시간 초과 | 단일 GET 12초 지연, UNKNOWN 시 동일 시도와 재고 점유 유지, 매입 0건, 작업 상태·횟수·다음 시각 기록, 정상 조회 뒤 VOIDED와 예약 반환 |
+| [재기동](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryRestartIntegrationTest.java) | 클래스 전체 실행, APPLY 전 컨텍스트 종료, 같은 DB에서 점유 만료, 새 점유 아래 오래된 토큰 완료 거절, 완료 뒤 멱등 true와 구별, 재발행·결제 재호출 0건 |
+| pilot | B1의 실행기 2개, GET 8건, 복구 점유와 첫 발행 겹침, 시계·대사·경고·파일 검증, 비교 표본 제외 |
 
-대조와 pilot이 끝난 후 같은 셸에서 [비교 도구](../../Atlas-application/src/test/experiments/billing_isolation.py)를 사용한다. `matrix`도 종료 시 보고서를 작성한다. `report`는 원자료로 다시 계산하며 Gradle과 Docker를 호출하지 않는다.
+대조와 pilot을 마치면 [비교 도구](../../Atlas-application/src/test/experiments/billing_isolation.py)를 같은 셸에서 실행한다. `matrix`는 실행을 마친 뒤 보고서를 쓰고 `report`는 원자료만 읽는다. `report`에서 Gradle과 Docker를 새로 호출하지 않는다.
 
 ```sh
 python3 -B Atlas-application/src/test/experiments/billing_isolation.py matrix --seed 20261216 --blocks 8 --out "$RUN"
@@ -66,16 +76,57 @@ python3 -B Atlas-application/src/test/experiments/billing_isolation.py report --
 
 ## 판정과 보존
 
-1. 네 조건 한 묶음이 한 표본이다. 1=A0, 2=A1, 3=B0, 4=B1. 1243·2314·3421·4132를 두 번씩 두고 묶음 순서만 섞는다. 최소 5묶음, 기본 8묶음이다. 조건마다 깨끗한 커밋과 실행 환경이 같아야 한다. 비교 중 다른 작업은 금지한다.
-2. [행 대사](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryAudit.java)와 [SQL](../../Atlas-application/src/test/resources/billing-isolation/audit.sql)은 시험 전 저장한 약정값으로 검증한다. 청구서마다 OPEN 1건·시도 0·78,000원·기간 1회 전진·실패 횟수 유지, 음성 대조 발행 0이다. 25개의 합성 명목 금액은 1,950,000원이며 매출이 아니다. 복구 8건은 APPLY 완료, 결제 VOIDED, 주문과 checkout FAILED, 각 재고 1/0/0(가용/예약/확정), 매입·정산 0건이어야 한다.
-3. [시간축](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryTimeline.java)은 실행 예정→진입, 연결 획득, 모델 생성→커밋, 커밋→최초 관찰을 구분한다. 지표는 최초 약정 D 대비 `pg_xact_commit_timestamp(xmin)` 지연이다. 모델 시각을 커밋으로 대체하지 않는다. 25건을 전체 표본으로 nearest rank p50·p95·p99·최대를 기록한다. 한 트랜잭션이면 25건이 독립 관찰값은 아니다.
-4. ΔA=p95(A1)−p95(A0), ΔB=p95(B1)−p95(B0), 차분=ΔA−ΔB. A0·B0 각각 p95 20초 이내를 사전 대조로 둔다. **모든** 유효 묶음에서 ΔA≥10초, B1 p95≤20초, ΔB≤5초, B1의 실제 청구와 복구 겹침 및 위 대사를 모두 만족해야 `supported`이다. 하나라도 보호선 밖이면 `not-protected`, 공유 경합이 재현되지 않으면 `inconclusive`다.
-5. XML skip, 파일 누락, 주입 실패, 자동 등록, 시간 역전·시계 오차 상한 10ms 초과 또는 초당 평균 관찰 1회 미만은 묶음 전체가 무효다. 목표 관찰 주기는 약 200ms이며 최장 관찰 공백도 남긴다. 원본을 남긴 채 같은 순서로 최대 한 번 재시도한다. 반면 청구·복구 누락, 금전·재고 이상, 연결 실패, 경고는 결과다. `unsafe`면 그 즉시 다음 조건을 멈추며 다시 뽑지 않는다. 느린 무장애 조건도 중단한다. 중단·혼합 표본을 성공으로 승격하지 않는다.
-6. `$RUN/matrix.json`에 SHA·환경·시드·순서, `report.json`에 묶음별 수치·판정·배제 이유와 차분의 n·중앙값·범위를 남긴다. `block-NN-회차/순번-조건/`에는 `launch.json`, `manifest.json`, `timeline.csv`, `pools.csv`, `billing.csv`, `recovery.csv`, `scheduler.log`, 허용 행만 남긴 `gradle.log`와 실행 상태만 남긴 XML이 있다. 합성 UUID는 대사 파일에만 둔다. 원시 결제 본문·비밀·매개변수는 보고서로 복사하지 않는다.
+| 항목 | 기준 |
+|---|---|
+| 독립 표본 | A0·A1·B0·B1 한 블록, 최소 5회, 기본 8회. 1=A0·2=A1·3=B0·4=B1, 1243·2314·3421·4132를 두 번씩 배치 후 묶음 순서만 무작위화 |
+| 대사 | 시험 전에 저장한 약정값과 [행 대사](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryAudit.java)·[SQL](../../Atlas-application/src/test/resources/billing-isolation/audit.sql)의 결과 비교 |
+| 발행 | OPEN 1건·시도 0·78,000원·기간 1회 전진·실패 횟수 유지, 음성 대조 발행 0건, 합성 금액 1,950,000원(매출 제외) |
+| 복구 | 8건 APPLY 완료, 결제 VOIDED, 주문·checkout FAILED, 각 재고 1/0/0(가용/예약/확정), 매입·정산 0건 |
+| [시간축](../../Atlas-application/src/test/java/com/atlas/payment/BillingRecoveryTimeline.java) | 예약→진입, 연결 획득, 모델 생성→커밋, 커밋→최초 관찰 구분, 주 지표는 D 대비 `pg_xact_commit_timestamp(xmin)` 지연, nearest rank p50·p95·p99·최대, 한 트랜잭션의 25건을 독립 표본으로 집계 금지 |
+| 효과 판정 | ΔA=p95(A1)−p95(A0), ΔB=p95(B1)−p95(B0), 차분=ΔA−ΔB, A0·B0 각각 p95≤20초. 모든 유효 묶음에서 ΔA≥10초, B1 p95≤20초, ΔB≤5초, B1의 발행과 복구 겹침 및 업무 대사 성립 시 `supported` |
+| 반증 | B가 보호선 밖이면 `not-protected`, A에서 공유 경합이 재현되지 않으면 `inconclusive`, 무장애 대조 초과 시 중단 |
+| 무효 | XML skip·파일 누락·주입 실패·자동 등록·시간 역전·시계 오차 상한 10ms 초과·초당 평균 관찰 1회 미만, 같은 순서 최대 1회 재시도 및 원본 보존, 관찰 목표 간격 약 200ms와 최장 공백 기록 |
+| 실패 | 발행·복구 누락, 금전·재고 이상, 연결 실패, 경고는 무효와 별도 기록, `unsafe`면 다음 조건 중단 및 재시도 금지 |
+| 산출물 | `$RUN/matrix.json`의 SHA·환경·시드·순서, `report.json`의 묶음별 판정·배제 이유·차분의 n·중앙값·범위, `block-NN-회차/순번-조건/`의 `launch.json`·`manifest.json`·`timeline.csv`·`pools.csv`·`billing.csv`·`recovery.csv`·`scheduler.log`·필터링한 `gradle.log`와 XML |
+
+합성 UUID를 대사 파일에만 둔다. 원시 결제 본문, 비밀, 요청 매개변수는 보고서로 복사하지 않는다.
+
+## 실행 결과
+
+2026-12-16, 구현 `927e2986e2193bbaac0cf9e003e8ea75e3107905` 기준. Apple arm64, 호스트 11 CPU·18GiB, Temurin JDK 25.0.5+8, 로컬 Colima 4vCPU·6GiB. 아래 결과는 빌드·계약 검증에 한정한다.
+
+```sh
+export JAVA_HOME="$HOME/.local/share/mise/installs/java/temurin-25.0.5+8.0.LTS"
+export PATH="$JAVA_HOME/bin:$PATH" ATLAS_TEST_FORKS=1
+unset ATLAS_TEST_SHARD JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS GRADLE_OPTS
+python3 -B -m unittest discover -s Atlas-application/src/test/experiments -p 'test_billing_isolation.py'
+./gradlew --offline --no-daemon --max-workers=2 -Dorg.gradle.java.installations.auto-download=false :Atlas-application:compileTestJava :Atlas-application:bootJar :Atlas-application:checkstyleTest
+./gradlew --offline --no-daemon --max-workers=2 -Dorg.gradle.java.installations.auto-download=false :Atlas-application:test --tests '*BillingRecoveryWiringTest' --tests '*SchedulingConfigurationTest' --tests '*PaymentRecoverySchedulerTest'
+```
+
+| 검증 | 결과 |
+|---|---|
+| Python 분석기 | exit 0, 6/6 통과 |
+| Java 빌드 | exit 0, 테스트 소스 컴파일·bootJar·테스트 Checkstyle 성공 |
+| 스케줄러 계약 | exit 0, 신규 wiring 1건·기존 scheduling 1건·기존 결제 복구 scheduler 8건, 실패·건너뜀 0건 |
+| PostgreSQL·pilot·비교 | **실행하지 않음**: repo 측정 guard exit 6, 소유자가 다른 Testcontainers PostgreSQL 실행 중, host load1 8 초과, 기존 BuildKit도 실행 중 |
+| 배포·부하 | 애플리케이션 이미지·Compose 기동·k6·외부 결제 호출 미실시, 운영 코드 변경 0건 |
+
+측정 종료 후 남는 컨테이너를 임의로 정리하지 않았다. 저장소의 lock 스크립트 기본 acquire/release는 전역 anonymous volume prune을 시도하므로 호출하지 않았다. 비교를 재개하려면 기존 소유자의 작업이 끝나고, 다른 컨테이너와 부하가 없는 시간에 repo guard와 lock의 prune 비활성 옵션을 먼저 확인해야 한다. 그때 PostgreSQL 계약 시험과 B1 pilot부터 실행한 뒤 8묶음 결과를 남긴다.
+
+## 저장소 규약과 대조
+
+- 모듈 경계: `Atlas-application/src/test`와 문서만 변경, 기존 Spring 빈과 도메인 서비스 재사용, 운영 의존 방향·패키지·API 식별자·오류 코드 변경 0건
+- 트랜잭션: 기존 청구서 발행 단위 유지, 외부 HTTP 순서 변경 0건, 대사와 테스트 행 준비는 전용 DB 세션으로 분리
+- 로그·설정: loopback 대역과 스케줄 설정은 테스트 한정, 원시 응답 없이 경고 분류·시각·상태만 보존, 기존 운영 설정과 Flyway 변경 0건
+- 검증 근거: 기존 승인 이탈·구독·복구 통합시험의 서비스 흐름과 대조, 운영 정책은 [ADR-0136](../02-decisions/adr/ADR-0136-subscription-lifecycle-and-invoice-dunning.md)과 [ADR-0196](../02-decisions/adr/ADR-0196-failure-propagation-isolation.md) 유지, [변경 증거 기준](../00-governance/change-evidence-standard.md)의 계약 검증과 실측 구분
 
 ## 실패 시 조치와 한계
 
-- 미발행 최고 연령이 20초를 넘으면 시간축에 표시한다. 매입·정산·재고 이상은 즉시 예약 중단 후 진행 중 트랜잭션 반환을 기다리고 두 소유 업무를 대사한다. 직접 INSERT·완료 처리로 숫자를 맞추지 않는다. 컨테이너와 예약은 해당 JUnit 실행만 정리한다. 운영 변경이 없어 운영 롤백은 없다.
-- B1도 늦으면 첫 진입 지연부터 본다. 진입 뒤라면 연결 획득 시간·대기 수와 DB 잠금, 모델→커밋과 GC 누적 변화 순으로 대조한다. 시간상 동시 발생만으로 원인을 확정하지 않는다. A/B 모두 같은 관찰 비용이 있으며 표본 사이의 짧은 대기는 놓칠 수 있다. 공용 풀 확대의 근거로 쓰지 않는다.
-- 실제 다중 인스턴스 재배포·네트워크·운영 주기·실거래 분포는 검증하지 않는다. [#1341](https://github.com/Neo1228/ATLAS/issues/1341) 구독 상태 전이 변경 전에 기준선을 남기고 [#1337](https://github.com/Neo1228/ATLAS/issues/1337)의 재배포와 [#1336](https://github.com/Neo1228/ATLAS/issues/1336) 풀 변경은 같은 시간창에 섞지 않는다. [#1342](https://github.com/Neo1228/ATLAS/issues/1342) 승인 대역과 [#1344](https://github.com/Neo1228/ATLAS/issues/1344) 환율 대역을 합칠 때 GET 지연의 단회 소비와 초기화를 다시 확인한다.
-- **결과: 미확정.** 다음 기록에는 실제 구현 SHA, VM·JVM·DB·관찰 비용, 통과한 대조 항목과 실패 원인, 묶음별 네 p95·ΔA·ΔB·차분·C와 F+60초의 청구/종결 건수·최대 대기·경고·배제 근거를 붙인다. 유의성이나 운영 환경의 개선율을 주장하지 않는다.
+- 금전·재고 이상: 다음 예약 중단, 진행 중 트랜잭션만 반환 대기, 발행·복구 대사, 속이기 위한 직접 INSERT·완료 처리 금지
+- 발행 지연: 미발행 최고 연령 20초 초과 표시, 첫 진입 → 연결 획득·대기 및 DB 잠금 → 모델 시각과 커밋 → GC 누적 변화 순의 대조
+- 해석 한계: 동시 발생만으로 원인 단정 금지, 200ms보다 짧은 대기 누락 가능, 공용 자원 증설·다중 인스턴스 재배포·실거래·운영 SLA 검증 범위 제외
+- 의존성: [#1341](https://github.com/Neo1228/ATLAS/issues/1341)의 구독 상태 전이 변경 전 기준선, [#1337](https://github.com/Neo1228/ATLAS/issues/1337)의 재배포와 [#1336](https://github.com/Neo1228/ATLAS/issues/1336)의 pool 시험은 별도 시간대, [#1342](https://github.com/Neo1228/ATLAS/issues/1342) 승인과 [#1344](https://github.com/Neo1228/ATLAS/issues/1344) 환율 대역 병합 시 GET 지연의 단회 소비·초기화 재확인
+- 다음 기록: 실제 SHA, VM·JVM·DB·관찰 비용, 대조 결과, 묶음별 네 p95·ΔA·ΔB·차분, C와 F+60초의 발행·종결 건수, 최대 대기, 경고·배제 근거
+
+**격리 효과는 아직 확인하지 못했다.** 이 기록의 테스트 통과를 운영 환경의 개선율이나 SLA 근거로 쓰지 않는다.
