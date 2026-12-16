@@ -61,6 +61,9 @@ g :Atlas-application:stageLedgerAuditNode :Atlas-application:bootJar :Atlas-appl
   :Atlas-application:checkstyleMain :Atlas-application:checkstyleTest
 python3 -B Atlas-application/src/test/resources/ledger-audit-contention/test_analysis.py -v
 ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f) }' observability/alerts.yml observability/alerts.test.yml
+: "${PROMTOOL:?promtool 3.5.0의 로컬 경로 지정}"
+"$PROMTOOL" check rules observability/alerts.yml
+"$PROMTOOL" test rules observability/alerts.test.yml
 ```
 
 | 명령·관찰 | 종료 코드 | 결과 |
@@ -74,12 +77,13 @@ ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f) }' observability/alerts.yml ob
 | Ruby YAML | 0 | 경보 파일 2개의 구문 확인. PromQL과 경보 발생 여부는 판정 범위 밖 |
 | `docker --context colima info` · `ps` | 0 | 4 CPU, 메모리 6,198,632,448바이트. DB 단독 배정 목표 6 GiB 미달 |
 | `measure-lock.sh guard issue1343` | 6 | 다른 작업의 PostgreSQL Testcontainers 감지. 기존 컨테이너 유지, 신규 스택 기동 중단 |
-| `command -v promtool` | 1 | 로컬 실행 파일 부재. Docker 경보 시험도 같은 실행 제한 적용 |
+| `command -v promtool` | 1 | 기본 경로에 설치된 실행 파일 부재. 아래 별도 바이너리로 검증 |
+| 별도 `promtool` 3.5.0, darwin/arm64 | 0 / 0 | 공식 해시를 확인한 바이너리 사용. 규칙 38개 구문 검사와 경보 단위 시험 전체 통과. Docker·Prometheus 기동 없이 실행 |
 
 ## 재개 조건
 
 - [실행 순서](../plans/issue-1343-ledger-audit-contention.md#실행-순서와-증거)의 명령을 사용하기 전에 Docker 연결, 호스트 잠금과 `guard issue1343` 종료 코드 0 확인. 다른 작업의 컨테이너 종료·볼륨 일괄 삭제 금지
-- 미실행: Flyway·실제 주문 확정·롤백 주입·프로세스 중단·재기동·부하 실험·Docker 이미지와 Compose·`promtool test rules`. 차단 해소 후 소형 회귀와 경보 단위 시험부터 재개
+- 미실행: Flyway·실제 주문 확정·롤백 주입·프로세스 중단·재기동·부하 실험·Docker 이미지와 Compose. 차단 해소 후 소형 회귀와 실제 수집 환경 스모크부터 재개
 - 소형: 동일 커밋의 깨끗한 워크트리에서 새 출력 디렉터리의 `smoke` → `recovery` 순서. 30초 실제 취소 시험에도 `ATLAS_AUDIT_1343_MODE=recovery` 지정
 - 장시간: 전용 자원 확인 뒤에만 `ATLAS_AUDIT_1343_DEDICATED=1` 지정. 실제 기본 주기 시험은 `ATLAS_AUDIT_1343_LONG=1` 추가. `analysis.py`가 만든 간섭 목록이 있는 경우에만 `alternatives` 실행
 - 결과: `manifest.json`, `inputs.sha256`, `audit.jsonl`, `transactions.jsonl`, `vectors.csv`, `db-before-after.json`, `queries.csv`, `timeline.svg`, `decision.md` 대조. 다음 실행 전 Gradle의 JUnit XML 별도 보관
