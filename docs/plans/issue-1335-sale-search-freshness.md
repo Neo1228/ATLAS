@@ -1,7 +1,7 @@
 # #1335 할인 시작·종료 시 검색 가격과 가격대 결과의 오차 제한
 
-- 상태: △ Proposed · 구현·실험 전 · [이슈 #1335](https://github.com/Neo1228/ATLAS/issues/1335) · Refs #1335
-- 기준: `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`. 이 문서의 신규 코드·명령·목표는 제안이며 실제 변경은 계획서뿐이다. 고정된 설정·과거 실측·산식 이외의 수치(입력, 자원, 반복, 임계 포함)는 **추정**이다.
+- 상태: △ B 후보 구현 · 채택 보류 · 빌드·시험·부하·측정 실행하지 않음 · [이슈 #1335](https://github.com/Neo1228/ATLAS/issues/1335) · Refs #1335
+- 기준: `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`. 아래 사실 표와 행 번호는 기준 SHA를 가리킨다. 실제 변경·편차는 §7.1, 실측 전 실행 명령은 §6에 둔다. 고정된 설정·과거 실측·산식 이외의 수치(입력, 자원, 반복, 임계 포함)는 **추정**이다.
 - 시작점: `Atlas-catalog/src/test/java/com/atlas/catalog/service/impl/ProductSearchCacheTest.java`에서 **할인 시작 직전 빈 결과를 채운 뒤 같은 가격대의 시작 정각에 SKU가 진입하는 실패**부터 고정한다. 느린 조회와 앞단은 그다음에 분리한다.
 
 ## 1. 해결할 문제와 성공 기준
@@ -68,7 +68,7 @@ flowchart TD
 
 ## 4. 구현 순서와 수정 위치
 
-경로 기준은 저장소 루트. `C` = `Atlas-catalog/src/main/java/com/atlas/catalog`, `A` = `Atlas-application/src/main/java/com/atlas/application`. 아래는 **후속 작업**이며 신규 경로는 별도 표기한다.
+경로 기준은 저장소 루트. `C` = `Atlas-catalog/src/main/java/com/atlas/catalog`, `A` = `Atlas-application/src/main/java/com/atlas/application`. 아래는 당초 구현 순서다. B의 구현 범위와 조건부 C의 진입 기준을 구분한다.
 
 1. **재현 전용 변경부터 분리.** 기존 `ProductSearchCacheTest`의 `FakeCache.version`은 기본 0이므로 정상 hit 시험은 1부터 시작하고 0은 no-op/단절 전용으로 분리한다. 고정 `Clock`을 테스트 내 가변 시계로 대체한 fixture를 추가한다. 같은 객체에서 시간을 전진시키고 `FakeCache`에 넣은 값과 DB 정답을 비교한다. `Atlas-application/src/test/java/com/atlas/catalog/ProductSearchFreshnessIntegrationTest.java`(신규)는 `CatalogIntegrationTest`의 PostgreSQL fixture 및 실제 Redis 7.4 컨테이너, 테스트 전용 시계·장벽을 사용한다. 무캐시 O와 각 군은 별도 컨텍스트/프로세스로 띄워 싱글턴 시계가 섞이지 않게 한다.
 2. **가격 조건 우회.** `C/service/impl/ProductServiceImpl.java`의 기존 검증 뒤, `minPriceWon != null || maxPriceWon != null`이면 버전 조회 전 `searchInTransaction`으로 직행한다. 0도 조건이다. 가시성, 점수·정렬, `limit`, 원본 SQL 2종은 유지한다. 쓰기 취소와 rollback에는 현재 `invalidateAfterCommit` 의미를 보존한다.
@@ -109,7 +109,7 @@ flowchart TD
 
 ### 현재 실행 가능한 회귀 명령
 
-워크트리 루트, JDK 25·Docker 준비 후 실행한다. 아래 **모든** 빌드·검증·부하는 이번 계획 작성 단계에서는 미실행이다.
+워크트리 루트, JDK 25·Docker 준비 후 실행한다. 아래 **모든** 빌드·검증·부하는 이번 구현 단계에서 **실행하지 않음**. 실행 결과가 아니라 후속 검증 절차다.
 
 ```sh
 git rev-parse HEAD
@@ -120,9 +120,10 @@ docker version
 ./gradlew :Atlas-application:test --tests '*RedisCatalogReadCacheTest' --tests '*PublicReadCacheHeaderWriterTest'
 ./gradlew :Atlas-application:test --tests '*CatalogIntegrationTest' --tests '*ProductSearchRelevanceIntegrationTest'
 ./gradlew :Atlas-order:test --tests '*CartServiceImplTest' --tests '*OrderItemTest'
+./gradlew :Atlas-application:test --tests '*BuyerFlowIntegrationTest.salePriceSnapshotFlowsThroughCheckoutCaptureAndRefundAfterWindowCloses'
 ```
 
-### 신규 시험과 하네스 구현 후 실행할 명령
+### 신규 시험과 하네스 후속 검증
 
 아래 환경변수는 경계 모드 전용 신규 인터페이스다. 기존 `run-catalog-cache.sh`만으로는 경계 검증이 되지 않는다. 먼저 기준 코드와 같은 빌드와 후보를 별도 태그로 고정한다. `SALE_BASE_REF`는 하네스가 `git archive`로 격리 빌드하고 작업 중인 브랜치를 전환하지 않는다. 기준·후보 모두 같은 외부 관측기를 쓴다. 로컬 전용 측정 잠금 경로는 메인에서 읽기 전용으로 찾아 호출하며 없으면 측정을 중단한다.
 
@@ -137,7 +138,7 @@ SALE_MODE=boundary SALE_ARMS=O,A,B SALE_SEED=1335 SALE_PAIRS=3 SALE_FILTER_PCT=3
 python3 load-tests/catalog-search/compare-boundary.py --input "$LOAD_OUT" --edge-grace-ms 1000
 ```
 
-`SALE_MODE=boundary` 진입점은 기존 `trap`과 스택 기동 **전**에 분기한다. `ATLAS_MEASURE_LOCK`의 acquire·guard·heartbeat·release를 적용하고 run별 독립 compose 프로젝트·포트·이미지명을 사용한다. 실패 시 해당 run 소유 자원만 종료한다. 측정 잠금은 acquire·release 호출에만 `ATLAS_MEASURE_NO_DOCKER=1`을 붙여 호스트 전체 볼륨 정리를 막는다. `docker ps` 성공과 동일한 Docker 컨텍스트를 먼저 확인하고 `env -u ATLAS_MEASURE_NO_DOCKER "$ATLAS_MEASURE_LOCK" guard "$TAG"`로 실제 소유 라벨을 검사한다. 타 작업·소유권 불명·잠금 부재 시 중단한다. 주기적 heartbeat와 종료 시 소유 태그 확인을 유지하며 전역 prune은 금지한다. `SALE_FILTER_PCT=0` 및 `100`으로 별도 출력 경로에서 민감도를 측정한다.
+`SALE_MODE=boundary` 진입점은 기존 `trap`과 스택 기동 **전**에 분기한다. `ATLAS_MEASURE_LOCK`의 acquire·guard·heartbeat·release를 적용하고 run별 독립 compose 프로젝트·포트·이미지명을 사용한다. 실패 시 해당 run 소유 자원만 종료한다. 측정 잠금은 acquire·heartbeat·release 호출에 `ATLAS_MEASURE_NO_DOCKER=1`을 붙여 호스트 전체 볼륨 정리를 막는다. `docker ps` 성공과 동일한 Docker 컨텍스트를 먼저 확인하고 `env -u ATLAS_MEASURE_NO_DOCKER "$ATLAS_MEASURE_LOCK" guard "$TAG"`로 실제 소유 라벨을 검사한다. 타 작업·소유권 불명·잠금 부재 시 중단한다. 주기적 heartbeat와 종료 시 소유 태그 확인을 유지하며 전역 prune은 금지한다. `SALE_FILTER_PCT=0` 및 `100`으로 별도 출력 경로에서 민감도를 측정한다.
 
 ## 7. 실패 시 조치·관측·완료 조건
 
@@ -148,6 +149,18 @@ python3 load-tests/catalog-search/compare-boundary.py --input "$LOAD_OUT" --edge
 - [ ] 정답 비교 실패 행, 주문 단가 대조, 시간축과 무효 실행, p95·p99 및 완료 분모를 `.local/out/issue-1335/`에 보관
 - [ ] 변경 전후·한계·기각 근거를 [증거 기준](../00-governance/change-evidence-standard.md)대로 새 EXP, 결정한 경우 후속 ADR 및 `docs/operations-guide.md`에 기록. 번호는 통합 직전 중복 확인 후 배정. 새 EXP의 `docs/03-experiments/traffic-audit-2026-12.jsonl` 행과 `python3 load-tests/generate-traffic-inventory.py` 결과를 동기화
 - [ ] [PR 양식](../../.github/PULL_REQUEST_TEMPLATE.md)에 실제 확인한 항목과 미측정을 구분. 정상 전환, 캐시 단절, 롤백 및 성능 판정이 모두 남기 전 완료 처리 금지
+
+### 7.1 구현 인계와 편차
+
+- **적용 범위:** `application-sale-freshness.yml`의 `sale-freshness` 프로필에서 후보 B를 켠다. 공개 검색에만 `no-store`를 적용한다. 기본값은 [ADR-0125](../02-decisions/adr/ADR-0125-public-search-shared-cache.md)의 공개 검색 정책과 v1을 그대로 쓴다. 성능 게이트 전에는 운영 기본값·ADR을 바꾸지 않는다. API, 테이블, 마이그레이션 변경 없음.
+- **판정 시점:** `ProductServiceImpl.searchInTransaction`은 B에서 가격 조건이 있으면 같은 이름의 읽기 전용 `REPEATABLE_READ` 트랜잭션을 쓴다. 시각 하나만 넘기면 후보 조회와 SKU 조회 사이에 할인 취소가 커밋돼 응답과 범위가 달라질 수 있기 때문이다. 기존 외부 트랜잭션에 참여하면 바깥 격리가 적용되고, 공유 결과는 읽거나 쓰지 않는다. HTTP 검색은 자체 트랜잭션을 연다.
+- **무필터:** 순위 miss의 읽기와 최신 변형 조회는 분리한다. Redis 대기 중 연결을 점유하지 않으며 가격은 마지막 일괄 조회에 쓰는 시각으로 정한다. 누락·판매자 불일치 때만 원본 경로 한 번으로 확인한다. SKU가 없는 정상 상품은 빈 변형을 유지하되 반복 조회 비용이 남는다. 무효화 실패에 따른 비공개·상품명 변경의 즉시성은 보장하지 않는다.
+- **펜싱:** 기존 v1 계약을 깨지 않고 `CatalogReadCache.getOrLoadRank`에 세대를 명시했다. B에서 세대와 순위를 한 번에 조회하고, 단일 Redis에서 세대·토큰 일치와 저장을 원자적으로 처리한다. B의 세대 유실은 임의 양수로 재초기화해 1로 돌아가는 경우를 피한다. 이는 엄밀한 단조 ID가 아니다. 세대 선점 경합 후 값 자체가 사라지면 A/B 모두 확인할 수 없는 조회를 DB로 돌린다. 클러스터 다중 슬롯 및 영속 복구 시나리오는 범위 밖이다.
+- **회귀 코드:** `ProductSearchCacheTest`는 같은 버전의 A/O 양성 대조, B의 빈 결과 진입/이탈과 0원 조건, 일괄 횟수와 잘못된 판매자 복구를 다룬다. `ProductSearchFreshnessIntegrationTest`는 실제 PostgreSQL·Redis fixture로 두 SQL 및 K=1/5/20, 장바구니·범위·1µs, 롤백·미커밋 노출, 세대 유실, 2초 lease 만료와 소유권 교체·대기 만료, 32개 동시 요청 재시도를 다룬다. 32개 요청은 한 서비스 인스턴스에서 경쟁시키고, 두 어댑터의 리더 교체는 장벽으로 별도 제어한다. 서로 다른 두 JVM의 실부하는 아래 하네스로만 확인한다.
+- **비교:** [실행기](../../load-tests/catalog-search/run-boundary.py)가 고정 기준 SHA와 커밋된 후보를 각각 격리하고 [요청별 관측기](../../load-tests/catalog-search/trace-fixture.py)를 사본에만 적용한다. `X-Atlas-Probe` 지연이나 로그가 실제 앱에 들어가지 않는다. O의 시간 구간별 48개 정답·대상 ID 교체를 먼저 확인한다. 가격 창은 예열 전에 한 번만 설치한다. 동일한 `SALE_WARM_SECONDS`(기본 120초, 추정) 내 4회 예열 및 사전 수집을 마치지 못하면 모든 군을 더 긴 공통 예산으로 다시 시작한다. 탐침은 경계 정각 시계 오차와 섞이지 않도록 100ms 격자를 25ms 늦춘다(추정). 정각 자체는 고정 시계 시험에 둔다.
+- **판독:** `design.json`, `oracle.json`, 각 셀의 `meta.json`, `requests.jsonl`, `trace.jsonl`, 부하의 `k6.json`, `*.prom`, `statements-*.txt`, `cpu-*.txt`가 원자료다. CPU 전후 값은 지속 구간의 CPU 총량이 아니다. [판정기](../../load-tests/catalog-search/compare-boundary.py)는 `joined.jsonl`, `exceptions.jsonl`, `comparison.json`을 만든다. `INVALID`는 재측정, `FAIL`은 오차·오류·부하 한계 조사, `KEEP_BASELINE`은 A 반증 실패, `CANDIDATE_ONLY`는 B 검토 가능일 뿐 채택이 아니다. 0/100%와 30%를 합산하지 않는다. 기한을 걸친 응답, 알 수 없는 생산자, 잘못된 공유, 미완료를 정상 응답으로 바꾸지 않는다.
+- **실행하지 않음:** 빌드·JUnit·통합·Docker 기동·k6·분석기 실행 및 성능 측정 전부. 커밋 후 §6 순서로 실행하고 두 앱의 readiness, 지연된 A의 동일 응답 ID HIT, 재배포 중 v1/v2 혼용, 실제 Redis 단절·재연결, 느린 DB·15초 앞단 한도와 주문 단가 불변을 별도 확인한다. 현재 단절은 mock, 세대 소실과 선점 만료는 컨테이너 시험 코드이며 장애 회복을 관측한 것이 아니다.
+- **보류 사유:** C는 B의 정확성이 입증되고 대표 부하에서 성능만 반복 실패해야 시작한다. 이 근거가 없으므로 전역 경계 SQL, 새 인덱스, C 저장 형식을 추가하지 않았다. EXP·traffic inventory·채택 ADR도 실측 후 작성한다. §7의 증거 체크리스트는 미완료로 유지한다.
 
 ## 8. RDD 기록
 

@@ -1313,6 +1313,15 @@ payload는 `schemaVersion`으로 버전을 관리
   - origin 통신 경계: `proxy_connect_timeout 2s`, `proxy_read_timeout 15s`, `proxy_send_timeout 15s`로 기본 60초 대기를 제한
 - SMTP 프로토콜 설정: `ATLAS_SMTP_AUTH`, `ATLAS_SMTP_STARTTLS`, `ATLAS_SMTP_SSL`, `ATLAS_SMTP_QUITWAIT` 환경 변수로 relay 인증, TLS, QUIT 대기 제어(기본 false), 타임아웃 connect/read/write 각 5초
 
+### 할인 경계 후보 B (로컬 검증 전용, #1335)
+
+[계획과 검증 명령](plans/issue-1335-sale-search-freshness.md). **빌드·테스트·측정 실행하지 않음**. 운영 승인 또는 성능 개선 근거가 아니다.
+
+- 격리된 앱에만 `sale-freshness` 프로필을 추가한다(`atlas.catalog.search.sale-freshness=true`). Redis 사용은 별도 `ATLAS_CATALOG_CACHE_ENABLED=true`가 필요하다. 기본 프로필은 v1과 공개 검색 1초 정책을 유지한다.
+- B에서는 검색 응답을 공유하지 않는다. 가격 상·하한이 하나라도 있으면(0 포함) 캐시를 건너뛰고 동일한 시각과 읽기 스냅샷으로 검색한다. 그 외 검색은 `catalog:search:v2:` 순위·상품 메타만 재사용하고 모든 SKU 가격을 한 번에 다시 읽는다. 목록·상세·장바구니·주문은 변경하지 않는다.
+- B는 세대 키 유실 시 임의 양수로 초기화한다. v2 저장 시 단일 Redis가 세대와 선점권을 함께 확인한다. `atlas.catalog.read_cache.bypass`의 `filter`는 의도한 우회, `unavailable`은 세대 조회 불가다. `store_rejected`의 `expired`는 선점 만료, `lock_lost`는 소유자 교체, `generation`은 세대 불일치다. 상승하면 원본 풀 대기·오류와 2초 초과 순위 SQL을 함께 본다. 가격 조건 비중이 높으면 원본 부하가 늘 수 있다.
+- 오차나 과부하가 있으면 앞단에서 검색 경로만 조회·저장을 우회하고 원본 유입량을 제한한다. Redis 캐시를 끄고 앱을 순차로 재시작한다. 필요하면 프로필도 제거하되 마지막 구 응답과 저장된 응답의 만료를 확인하고 무캐시 결과와 대조한 후에만 공유를 복원한다. 전체 키 삭제·주문 재가격 산정 금지.
+
 ## 상품 검색 read model (선택, ADR-0168)
 
 상품 변경 이벤트로 채우는 별도 저장소의 검색 경로. 별도 Gradle 모듈 없이 `Atlas-catalog` 안에 두고, 별도 JVM과 DB는 같은 `Atlas-application` 이미지를 역할 설정으로 띄움. 기본은 모두 꺼짐이며 운영 전환은 기각([ADR-0168](02-decisions/adr/ADR-0168-catalog-search-read-model-event-sync.md), [EXP-190](03-experiments/EXP-190-catalog-search-read-model.md))
