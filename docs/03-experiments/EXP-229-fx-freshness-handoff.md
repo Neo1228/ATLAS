@@ -125,6 +125,20 @@ sed "s|/etc/prometheus/alerts.yml|$PWD/alerts.yml|" prometheus.yml > "$P/prometh
 - 미실행: DB 역할과 행 잠금 경합, Flyway 적용, 앱 기동과 Docker 이미지 빌드
 - 미측정: 주문 승인 및 환불 통합 경로, 두 앱의 동시 적중 비용
 
+## 정합성 및 문체 검토
+
+- 기준선 생산 코드 대조: `git diff --exit-code 5d9d63ac 9b034b72 -- Atlas-payment/src/main Atlas-application/src/main` 종료 코드 0
+- 결제 모듈의 관측 계약과 앱의 계측 구현 분리, 기존 모듈 경계 및 오류 계약 시험 통과
+- `python3 -B load-tests/generate-traffic-inventory.py` 종료 코드 0, EXP-229 포함 184행 생성
+- `python3 -B load-tests/traffic-inventory_check.py` 종료 코드 1, 기존 EXP-193~217의 감사 행 25개 누락
+- 기준선과 후보의 누락 목록을 `cmp`로 대조한 결과 종료 코드 0, 이 작업에서 새로 누락한 행 0개
+- `markdownlint-cli2` 종료 코드 0, 직접 편집한 문서 5개 위반 0건
+- `doc-style.py --base 6257c234 --head HEAD` 종료 코드 0, 생성 문서 포함 변경분 6개 경고 0건
+- `korean-noun-style`의 신규 실험 문서 및 추가 문구 검사 종료 코드 0
+- 전체 계획의 명사형 검사 종료 코드 1, 기존 서술형 문장 지적 347건에서 338건으로 감소
+- `humanize-korean`의 수정 전후 수치 대조 종료 코드 1, 새 숫자 표기 13개 경고
+- 수치 출처 확인: 커밋 SHA 2개, EXP-229 번호, JUnit 합계 126건과 49건으로 13개 모두 대조
+
 ## 한계와 적용 판단
 
 - 마지막 트랜잭션 내 검사와 물리적 COMMIT 사이의 지연 보장 부재
