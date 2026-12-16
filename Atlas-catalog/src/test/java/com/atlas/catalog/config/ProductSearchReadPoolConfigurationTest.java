@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeanWrapperImpl;
 import org.springframework.beans.factory.config.DestructionAwareBeanPostProcessor;
 import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 import org.springframework.mock.env.MockEnvironment;
@@ -89,6 +90,26 @@ class ProductSearchReadPoolConfigurationTest {
         routed.getConnection().createStatement();
 
         verify(app).getConnection();
+    }
+
+    @Test
+    void emptyUrlSharesOnlyTheRouteAndExplicitUrlOwnsItsRoute() {
+        String primaryUrl = "jdbc:postgresql://127.0.0.1:1/source";
+        String replicaUrl = "jdbc:postgresql://127.0.0.1:1/replica";
+        for (String url : new String[] {"", "  ", replicaUrl}) {
+            var processor = processor(enabled().withProperty("spring.datasource.url", primaryUrl)
+                    .withProperty("atlas.catalog.search-read-pool.url", url));
+            var proxy = (LazyConnectionDataSourceProxy) processor.postProcessAfterInitialization(app, "dataSource");
+            var router = (ProductSearchReadPoolConfiguration.SearchRoutingDataSource) proxy.getTargetDataSource();
+            DataSource search = router.getResolvedDataSources().get("search");
+            assertThat(router.getResolvedDataSources()).hasSize(2).containsEntry("app", app);
+            assertThat(search).isNotSameAs(app);
+            var properties = new BeanWrapperImpl(search);
+            assertThat(properties.getPropertyValue("jdbcUrl")).isEqualTo(url.isBlank() ? primaryUrl : replicaUrl);
+            assertThat(properties.getPropertyValue("maximumPoolSize")).isEqualTo(2);
+            processor.postProcessBeforeDestruction(proxy, "dataSource");
+            assertThat(properties.getPropertyValue("closed")).isEqualTo(true);
+        }
     }
 
     private static DestructionAwareBeanPostProcessor processor(MockEnvironment environment) {
