@@ -70,6 +70,7 @@ class SettlementServiceImplTest {
 
         service.recordCapture(request);
 
+        verify(journals).lockSellerPayouts(sellerId);
         verify(journals).insertEntries(journalId, sellerId, 2_500, 0, 0, now);
         verify(journals, never()).findByAttemptId(attemptId);
     }
@@ -197,6 +198,7 @@ class SettlementServiceImplTest {
         checkoutService.recordCheckoutCapture(new SettlementPostingRequest.CheckoutSettlement(
                 checkoutId, attemptId, 125, List.of(allocation)));
 
+        verify(journals).lockSellerPayouts(sellerId);
         verify(journals).insertCheckoutIfAbsent(facts, recordedAt);
         // checkout 은 seller 별로 분개한다(요율 0 이면 fee/reserve 0).
         verify(journals).insertEntries(journalId, sellerId, 125, 0, 0, recordedAt);
@@ -222,6 +224,7 @@ class SettlementServiceImplTest {
         assertDoesNotThrow(() -> checkoutService.recordCheckoutCapture(
                 new SettlementPostingRequest.CheckoutSettlement(checkoutId, attemptId, 125, List.of(allocation))));
 
+        verify(journals).lockSellerPayouts(sellerId);
         verify(journals).insertCheckoutIfAbsent(facts, recordedAt);
         verify(journals).findCheckoutById(checkoutId);
         verify(journals, never()).insertEntries(any(UUID.class), any(UUID.class), anyLong(),

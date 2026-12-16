@@ -3,6 +3,7 @@ package com.atlas.catalog.config;
 import com.atlas.catalog.repository.OpenSearchProductSearchRepository;
 import com.atlas.catalog.repository.PostgresProductSearchRepository;
 import com.atlas.catalog.repository.ProductSearchRepository;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.DisposableBean;
@@ -44,7 +45,9 @@ public class ProductSearchReadModelConfiguration implements DisposableBean {
                 readModelDataSource = DataSourceBuilder.create().url(url).username(username).password(password).build();
                 // 풀 크기와 연결 대기 같은 풀 설정은 datasource.hikari.* 로 받는다(Boot의 spring.datasource.hikari 와 같은 이름).
                 Binder.get(environment).bind(PROPERTY_PREFIX + ".datasource.hikari", Bindable.ofInstance(readModelDataSource));
-                Flyway.configure().dataSource(readModelDataSource).locations(MIGRATION_LOCATION).load().migrate();
+                Flyway.configure().dataSource(readModelDataSource).locations(MIGRATION_LOCATION)
+                        .configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+                        .load().migrate();
                 yield new PostgresProductSearchRepository(readModelDataSource);
             }
             case "opensearch" -> new OpenSearchProductSearchRepository(openSearchUrl);
