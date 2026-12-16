@@ -1,6 +1,8 @@
 server:
   address: ${ATLAS_SERVER_ADDRESS:127.0.0.1}
   port: ${ATLAS_SERVER_PORT:8080}
+  # 스케일 아웃·롤링 교체 시 in-flight 요청을 끊지 않고 새 인스턴스로 트래픽을 넘긴다.
+  shutdown: graceful
   tomcat:
     # 기본 200 스레드는 Hikari 10 커넥션에 20:1 로 몰려, 대부분의 스레드가 커넥션을
     # 기다리며 메모리와 문맥 전환만 소모한다. 처리량은 풀이 결정하므로 스레드는
@@ -27,6 +29,9 @@ server:
       - text/xml
 
 spring:
+  lifecycle:
+    # graceful shutdown이 in-flight 요청과 scheduler task를 마칠 시간. 이 시간을 넘긴 작업은 종료한다.
+    timeout-per-shutdown-phase: ${ATLAS_GRACEFUL_SHUTDOWN_TIMEOUT:30s}
   threads:
     virtual:
       enabled: ${ATLAS_VIRTUAL_THREADS:false}
@@ -561,7 +566,8 @@ atlas:
       url: ${ATLAS_CATALOG_SEARCH_READ_POOL_URL:}
       username: ${ATLAS_CATALOG_SEARCH_READ_POOL_USERNAME:}
       password: ${ATLAS_CATALOG_SEARCH_READ_POOL_PASSWORD:}
-      routed-transactions: ${ATLAS_CATALOG_SEARCH_READ_POOL_ROUTED:com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts}
+      # 읽기 전용 공개 조회를 read pool/replica로 보낸다. read-after-write가 필요한 경로(주문 가능 판정, 쓰기 직후 판매자 조회)는 제외한다.
+      routed-transactions: ${ATLAS_CATALOG_SEARCH_READ_POOL_ROUTED:com.atlas.catalog.service.impl.ProductServiceImpl.searchProducts,com.atlas.catalog.service.impl.ProductServiceImpl.listProductsPage,com.atlas.catalog.service.impl.ProductServiceImpl.findProduct}
       hikari:
         pool-name: search-read
         maximum-pool-size: ${ATLAS_CATALOG_SEARCH_READ_POOL_MAX:5}

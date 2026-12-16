@@ -291,6 +291,7 @@
 | D-279 | ✓ 확정 | 광고 전환 분쟁·역전 손실을 주문 항목 잔액 비례 배분으로 멱등 보정하고 일별 스냅숏 table에 순액 고정 | [ADR-0186](../02-decisions/adr/ADR-0186-ad-dispute-allocation-and-daily-snapshot.md), [EXP-208](../03-experiments/EXP-208-remaining-limits-measurement.md), [#1308](https://github.com/Neo1228/ATLAS/issues/1308) |
 | D-280 | ✓ 확정 | 모든 이벤트 envelop header, 알림 in-flight DLQ 계약 정합, DLQ inspect·재처리 operator API·14일 보존 계약, application 교차 소유 read 2건 허용 외 제거 | [ADR-0187](../02-decisions/adr/ADR-0187-eda-event-contract-dlq-replay-and-owner-reads.md), [EXP-208](../03-experiments/EXP-208-remaining-limits-measurement.md), [#1312](https://github.com/Neo1228/ATLAS/issues/1312) |
 | D-281 | ✓ 확정 | EDA polling xmin-safe 계약, DLQ partition·timestamp 보존, header-payload 계약 검증, rebalance counter와 retry·DLQ 한계 명시 | [ADR-0188](../02-decisions/adr/ADR-0188-eda-polling-ordering-dlq-retry-and-schema-contracts.md), [EXP-209](../03-experiments/EXP-209-eda-research-gap-correction.md), [#1312](https://github.com/Neo1228/ATLAS/issues/1312) |
+| D-282 | ✓ 확정 | graceful shutdown·readiness, 알림 outbox lease DB 시각화, 공개 상품 읽기 read pool 기본 routing, scale-out·durability 설계 기준과 외부 shuffle-sharding/queue age/cron ownership 근거 정리 | [ADR-0189](../02-decisions/adr/ADR-0189-scale-out-lifecycle-and-lease-durability.md), [EXP-210](../03-experiments/EXP-210-scale-out-durability-verification.md), [#1316](https://github.com/Neo1228/ATLAS/issues/1316) |
 
 <!-- markdownlint-disable MD033 -->
 

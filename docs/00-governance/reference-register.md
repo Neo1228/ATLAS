@@ -129,6 +129,10 @@
 | REF-166 | Uber Engineering, Reliable Reprocessing and DLQ / blog | https://www.uber.com/blog/reliable-reprocessing/ | 2026-12-16 | retry queue 계층, blocking retry가 batch를 막는 문제, conclusive outcome 뒤 offset commit, retry delay | 검토 한계: Uber Insurance 사례; ATLAS retry-topic 미구현 |
 | REF-167 | Grab Engineering, Kafka stream contracts / blog | https://engineering.grab.com/real-time-data-quality-monitoring | 2026-12-16 | syntactic·semantic contract, rogue producer, poison data 가시성·alert | 검토 한계: Grab Coban/Flink 환경; ATLAS 계약 시험에만 적용 |
 | REF-168 | HiZidan, Kafka rebalance safety for stateful workers / blog | https://hizidan.com/blog/kafka-consumer-rebalance-safety-for-stateful-workers | 2026-12-16 | rebalance 중 중복·순서·side effect, durable commit·checkpoint·ownership epoch | 검토 한계: 플랫폼 독립 지침; ATLAS epoch fencing 미도입 |
+| REF-169 | AWS Builders' Library, Workload isolation using shuffle-sharding / article | https://aws.amazon.com/builders-library/workload-isolation-using-shuffle-sharding | 2026-12-16 | 전용 virtual shard 조합으로 장애·과부하 blast radius 축소, 순수 sharding보다 격리 효과 | 검토 한계: Route 53/DNS 사례; ATLAS hot tenant 격리 미적용, 후속 후보 |
+| REF-170 | AWS Builders' Library, Avoiding insurmountable queue backlogs / article | https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs | 2026-12-16 | backlog는 지연을 누적해 복구 불가능해지며 age·first-attempt·backpressure·우선순위·DLQ 관측 필요 | 검토 한계: AWS 서비스 사례; ATLAS queue age 운영 실측 0 |
+| REF-171 | Google SRE, Distributed Periodic Scheduling with Cron / book | https://sre.google/sre-book/distributed-periodic-scheduling/ | 2026-12-16 | 분산 periodic job의 ownership·failover·partial launch·idempotency·Paxos 상태 | 검토 한계: Google Cron/Paxos 구현; ATLAS는 DB lease/fencing으로 단순화 |
+| REF-172 | Meta Engineering, Scaling services with Shard Manager / blog | https://engineering.fb.com/2020/08/24/production-engineering/scaling-services-with-shard-manager | 2026-12-16 | stateless web과 stateful shard의 소유권·failover·load balancing·shard scaling | 검토 한계: Meta Shard Manager 규모; ATLAS 전용 shard manager 미도입 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록
