@@ -370,7 +370,7 @@ class AdmissionServiceTest {
         assertEquals(AdmissionException.Code.INVALID_REQUEST, exception.code());
     }
 
-    /** hot SKU 대기열 join의 준비: K=2인 hot 정책, 현재 slot 점유 {@code active}, 앞선 대기자 {@code ahead}, 구매자 live ticket {@code live}. */
+    /** 인기 상품 대기열 join의 준비: K=2인 hot 정책, 현재 slot 점유 {@code active}, 앞선 대기자 {@code ahead}, 구매자 live ticket {@code live}. */
     private AdmissionResponse.SellerSkuQueueTicket joinHot(long active, long ahead, long live) {
         return joinHot(admission, new AdmissionRequest.JoinSellerSkuQueue(sellerId, skuId, "buyer", "key"), active, ahead,
                 live);
@@ -448,7 +448,7 @@ class AdmissionServiceTest {
 
     /**
      * 구매자 live ticket이 한도(1)에 닿으면 거절하고 한도 미만이면 받는다. 한도가 0이면 검사를 끈다(live ticket이 몇 개여도 받는다).
-     * hot SKU join과 campaign join 모두 같은 규칙이다.
+     * 인기 상품 join과 campaign join 모두 같은 규칙이다.
      */
     @Test
     void joinRefusesABuyerAtTheLiveTicketLimitAcceptsOneBelowItAndZeroTurnsTheLimitOff() {

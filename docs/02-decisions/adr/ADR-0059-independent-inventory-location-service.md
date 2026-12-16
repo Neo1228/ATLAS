@@ -136,7 +136,7 @@
 
 - location 분산 입력의 p95/p99와 dropped iteration 개선 실패 시
   - 분리 측정 대상: stock update, pool sizing, client VU ceiling
-  - 대안 검토: hot-SKU admission/bucketing
+  - 대안 검토: 인기 상품 admission/bucketing
 - 2,000 due reservation/s 목표의 bounded sweep 미충족 시
   - 조정 대상: expiry batch, worker replica 수, row-lock duration
   - 조정 후 PostgreSQL 통합 테스트 확인

@@ -86,7 +86,7 @@ class AccountOwnershipIntegrationTest {
             "DELETE /api/auth/sessions/{familyId}", "POST /api/auth/mfa/enroll", "POST /api/auth/mfa/enable",
             "POST /api/auth/mfa/disable",
             "POST /api/sellers", "POST /api/campaigns", "POST /api/campaigns/{campaignId}/tickets",
-            // hot SKU 대기열 join은 경로에 buyerRef가 없고 컨트롤러가 JWT 계정의 buyerRef 소유를 확인한다(ADR-0124).
+            // 인기 상품 대기열 join은 경로에 buyerRef가 없고 컨트롤러가 JWT 계정의 buyerRef 소유를 확인한다(ADR-0124).
             "POST /api/skus/{sellerId}/{skuId}/queue-tickets",
             // 쇼핑 비서 도구 목록(ADR-0109). 정적 목록이라 소유할 자원이 없다.
             "GET /api/assistant/tools");

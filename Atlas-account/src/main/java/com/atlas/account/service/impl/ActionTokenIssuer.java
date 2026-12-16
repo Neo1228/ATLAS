@@ -35,12 +35,28 @@ final class ActionTokenIssuer {
     String issue(UUID accountId, AccountActionTokenPurpose purpose) {
         String token = newSecret();
         Instant now = clock.instant();
-        Duration lifetime = switch (purpose) {
+        accounts.replaceActionToken(accountId, purpose, sha256Hex(token), now, now.plus(lifetime(purpose)));
+        return token;
+    }
+
+    /**
+     * outbox·consumer가 받은 요청 시각을 기준으로 토큰을 발급한다. 더 최신 요청이 이미 토큰을
+     * 만들었으면 null을 돌려준다. 메일 body·eventId에는 토큰을 넣지 않으므로 중복·역전 이벤트가
+     * 새 토큰을 재발급해 최신 메일의 링크를 끊는 것을 막는다.
+     */
+    String issueForRequest(UUID accountId, AccountActionTokenPurpose purpose, Instant requestedAt) {
+        if (requestedAt == null) throw new IllegalArgumentException("Notification requestedAt is required");
+        String token = newSecret();
+        Instant expiresAt = requestedAt.plus(lifetime(purpose));
+        return accounts.replaceActionTokenForRequest(accountId, purpose, sha256Hex(token), requestedAt, expiresAt)
+                ? token : null;
+    }
+
+    private static Duration lifetime(AccountActionTokenPurpose purpose) {
+        return switch (purpose) {
             case EMAIL_VERIFICATION -> EMAIL_VERIFICATION_LIFETIME;
             case PASSWORD_RESET -> PASSWORD_RESET_LIFETIME;
         };
-        accounts.replaceActionToken(accountId, purpose, sha256Hex(token), now, now.plus(lifetime));
-        return token;
     }
 
     static void send(AccountEmailSender sender, AccountActionTokenPurpose purpose, String email, String token) {

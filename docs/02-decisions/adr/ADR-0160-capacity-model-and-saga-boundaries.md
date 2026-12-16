@@ -122,7 +122,7 @@ B = ceil(peak_λ / measured_λ_per_instance × S)
 - Redis QPS는 `30 × 2 + miss × 2` 수준 이 workload에서 Redis hop은 p95 16.3ms 안에 진입
 - 결론: cache는 `W_miss`를 줄이는 장치가 미해당; `λ` 중 miss 비율을 줄이는 장치; cold miss와 TTL 만료 burst는 single-flight/negative cache로 별도로 분리
 
-## 적용 예: hot SKU
+## 적용 예: 인기 상품
 
 - offered 1,000/s, 단일 row capacity 772.7/s
 - `L = 1,000 × 2.7 = 2,700`이지만 실제 완료는 772.7/s; drop이 queue를 대신

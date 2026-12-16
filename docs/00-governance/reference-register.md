@@ -133,6 +133,8 @@
 | REF-170 | AWS Builders' Library, Avoiding insurmountable queue backlogs / article | https://aws.amazon.com/builders-library/avoiding-insurmountable-queue-backlogs | 2026-12-16 | backlog는 지연을 누적해 복구 불가능해지며 age·first-attempt·backpressure·우선순위·DLQ 관측 필요 | 검토 한계: AWS 서비스 사례; ATLAS queue age 운영 실측 0 |
 | REF-171 | Google SRE, Distributed Periodic Scheduling with Cron / book | https://sre.google/sre-book/distributed-periodic-scheduling/ | 2026-12-16 | 분산 periodic job의 ownership·failover·partial launch·idempotency·Paxos 상태 | 검토 한계: Google Cron/Paxos 구현; ATLAS는 DB lease/fencing으로 단순화 |
 | REF-172 | Meta Engineering, Scaling services with Shard Manager / blog | https://engineering.fb.com/2020/08/24/production-engineering/scaling-services-with-shard-manager | 2026-12-16 | stateless web과 stateful shard의 소유권·failover·load balancing·shard scaling | 검토 한계: Meta Shard Manager 규모; ATLAS 전용 shard manager 미도입 |
+| REF-173 | G마켓 기술블로그, 지마켓 대기열 시스템 파헤치기 / blog | https://dev.gmarket.com/46 | 2026-12-16 | 이벤트·인기 있는 상품에 순간 트래픽 집중, 대기열로 유입 제어, 대기 순번·모니터링 | 검토 한계: G마켓 Redcarpet 사례; ATLAS `인기 상품` 용어와 대기열 UX 설명 근거 |
+| REF-174 | Johny Cho (Kurly), 트래픽이 100배 급증하는 0.1%만 따로 처리하기 / blog | https://johnycho.dev/blog/hotspot-traffic-isolation | 2026-12-16 | 특정 대상(핫스팟)의 급증 트래픽을 감지·스로틀링·격리하고 전체 확장과 구분 | 검토 한계: LINE 오픈챗 사례 재정리; ATLAS 기준 수치로 이식하지 않고 용어·개념 대조에만 사용 |
 
 - REF-030~086과 REF-087/089/092/094~100/101~103 등록
 - REF-104~126 등록

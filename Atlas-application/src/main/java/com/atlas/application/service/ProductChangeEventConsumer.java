@@ -158,7 +158,10 @@ public class ProductChangeEventConsumer {
                 continue;
             }
             if (change.schemaVersion() != ProductChangeResponse.SCHEMA_VERSION) {
-                throw new IllegalStateException("Unsupported product change schemaVersion: " + change.schemaVersion());
+                // 모르는 버전은 이 consumer가 해석할 수 없다. partition을 영원히 되감지 않고 DLQ로 보존해
+                // 뒤의 정상 상품 변경이 계속 검색 read model에 반영되게 한다(ADR-0188).
+                unreadableRecords.add(record);
+                continue;
             }
             changes.add(change);
         }

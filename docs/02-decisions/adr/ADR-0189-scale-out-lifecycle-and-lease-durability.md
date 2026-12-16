@@ -1,6 +1,6 @@
 # ADR-0189: 스케일 아웃 지향 작업 분배, 읽기 경로와 lifecycle 내구성
 
-- 상태: 채택
+- 상태: 채택(3번 읽기 routing 기본 목록은 ADR-0190에서 정정)
 - 날짜: 2026-12-16
 - 관련: [ADR-0042](ADR-0042-fixed-node-capacity-methodology.md), [ADR-0107](ADR-0107-multi-instance-shared-state-guards.md), [ADR-0168](ADR-0168-catalog-search-read-model-event-sync.md), [ADR-0184](ADR-0184-lease-clock-and-relay-fencing.md), [scaling-bottleneck-map](../scaling-bottleneck-map.md), [scalability-durability-system-design](../scalability-durability-system-design.md), [EXP-210](../../03-experiments/EXP-210-scale-out-durability-verification.md)
 - 관련 결정: [D-282](../00-governance/decision-log.md)
@@ -23,8 +23,8 @@
    - `AccountNotificationRepository.claimNext(leaseOwner, leaseDuration)`가 `available_at <= clock_timestamp()`로 claim하고 `available_at = clock_timestamp() + lease`로 임대를 건다.
    - `reschedule(..., delay, ...)`도 DB 시계로 retry 시각을 계산한다. 완료·재예약은 `lease_owner` 조건부 update라 늦은 owner의 쓰기를 fence한다.
 3. **읽기 scale-out 기본 경로**
-   - 기존 `atlas.catalog.search-read-pool`을 read replica/bulkhead로 확장한다. 기본 routed transaction에 공개 `searchProducts`, `listProductsPage`, `findProduct`를 포함한다.
-   - read-after-write가 필요한 주문 가능 판정·쓰기 직후 판매자 관리 조회는 primary에 남긴다. replica lag 허용 범위는 공개 목록·상세에만 둔다.
+   - 기존 `atlas.catalog.search-read-pool`을 read replica/bulkhead로 확장한다. 기본 routed transaction은 검색 `searchProducts`만 둔다.
+   - 공개 상품 목록·상세는 replica lag 중 오래된 가격·상태·노출 여부를 사용자에게 보여 줄 수 있으므로 기본 primary를 유지한다. 운영에서 lag를 명시적으로 허용할 때만 `routed-transactions`에 추가한다(ADR-0190 정정).
    - 상품 검색 read model(별도 DB)과 Redis read cache는 기존처럼 유지하고, 상품 목록 projection으로 DB 재스캔을 줄이는 방향을 유지한다.
 4. **lifecycle·관측**
    - `server.shutdown: graceful`, `spring.lifecycle.timeout-per-shutdown-phase`, `management.endpoint.health.probes.enabled=true`를 추가해 readiness로 트래픽을 제거한 뒤 in-flight 요청·scheduler task를 제한 시간 안에 마친다.
@@ -54,6 +54,6 @@
 
 - `server.shutdown: graceful`, graceful timeout 30초 기본, readiness/liveness probe 활성화
 - 알림 outbox claim·retry lease DB 시각 통일
-- 공개 상품 검색·목록·상세 읽기의 read pool/read replica routing 기본 포함
+- 공개 상품 검색 읽기의 read pool/read replica routing 기본 포함(목록·상세는 ADR-0190에서 기본 제외로 정정)
 - 스케일 아웃·내구성 설계 점검표와 실패 시나리오를 [scalability-durability-system-design](../scalability-durability-system-design.md)에 정리
 - EXP-210에 검증 명령·결과·한계 기록

@@ -10,7 +10,7 @@ public interface CartCheckoutService {
     CheckoutResponse checkout(String buyerRef, String idempotencyKey, List<SellerCouponRequest> coupons);
 
     /**
-     * hot Seller-SKU(ADR-0124) checkout. 장바구니에 hot SKU가 있으면 admission ticket이 필요하고,
+     * hot Seller-SKU(ADR-0124) checkout. 장바구니에 인기 상품가 있으면 admission ticket이 필요하고,
      * ticket이 없거나 아직 대기 중이면 429 계약(AdmissionException)으로 거절한다.
      */
     CheckoutResponse checkout(String buyerRef, String idempotencyKey, List<SellerCouponRequest> coupons,

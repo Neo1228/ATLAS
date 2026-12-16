@@ -12,8 +12,8 @@
 | `P1` | 단일 기능 smoke | 10 rps | 1k product | error < 1% | 기준 |
 | `P2` | read path 탐색 | 30 rps | 100k product | p95 < 300ms, drop < 1% | EXP-161 |
 | `P3` | read path cache off | 30 rps | 100k product | p95 < 300ms, drop < 1% | EXP-161 |
-| `H1` | hot SKU 단일 row | 1,000/s | 1 SKU, 1k stock | p95 < 300ms, drop < 1% | EXP-131 |
-| `H2` | hot SKU 재고 분산 | 2,000/s | SKU 1개(재고 1,000)와 SKU 10개(각 100) | 완료 ≥ 1,900/s, dropped ≤ 1%, p95 ≤ 300ms, p99 ≤ 1s | EXP-156 |
+| `H1` | 인기 상품 단일 row | 1,000/s | 1 SKU, 1k stock | p95 < 300ms, drop < 1% | EXP-131 |
+| `H2` | 인기 상품 재고 분산 | 2,000/s | SKU 1개(재고 1,000)와 SKU 10개(각 100) | 완료 ≥ 1,900/s, dropped ≤ 1%, p95 ≤ 300ms, p99 ≤ 1s | EXP-156 |
 | `G1` | 2 replica global gate | 12 critical VU | 2 app, 1 Redis | critical shed 0 | EXP-159 |
 | `K1` | Kafka pause | 100 event/s | 20s pause | lost 0, first-delivery 위반 0 | EXP-155 |
 | `F1` | 장애 주입 | 10 rps | 1 app, dependency fault | 불변식 위반 0 | EXP-070 |
@@ -45,7 +45,7 @@ request_rate = offered × Σ(step_ratio)
 
 - 예: offered 30, step 합 2.65면 HTTP request rate는 79.5/s. k6 `http_reqs`와 비교해 검증
 
-### H1/H2 hot SKU
+### H1/H2 인기 상품
 
 | 단계 | 비율 | 요청 |
 |---|---:|---|
@@ -77,8 +77,8 @@ request_rate = offered × Σ(step_ratio)
 | `D1` | 1k product | `seed-catalog-read.sql` 10 seller x 100 | smoke |
 | `D2` | 100k product | 200 seller x 500 | EXP-161 |
 | `D3` | 200k SKU | 2 SKU per product | EXP-161 |
-| `D4` | 1 SKU, 1k stock | hot SKU seed | EXP-131 |
-| `D5` | 4 SKU, 1k stock each | hot SKU seed | EXP-156 |
+| `D4` | 1 SKU, 1k stock | 인기 상품 seed | EXP-131 |
+| `D5` | 4 SKU, 1k stock each | 인기 상품 seed | EXP-156 |
 
 - product row와 SKU row를 따로 집계. product 수만 적으면 검색 비용 재현 불가
 - index, `ANALYZE`, cache TTL을 dataset과 함께 기록

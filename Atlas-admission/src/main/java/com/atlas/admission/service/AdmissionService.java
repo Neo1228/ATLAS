@@ -24,11 +24,11 @@ public interface AdmissionService {
     /** Seller-SKU 범위 ticket의 현재 상태와 대기 위치·추정 대기 시간을 반환한다. */
     AdmissionResponse.SellerSkuQueueTicket findSellerSkuTicket(UUID sellerId, String skuId, UUID ticketId);
 
-    /** hot SKU 장바구니 checkout 진입. ticket이 slot을 쥐고 있어야 하고, 이 호출이 CHECKOUT_STARTED로 바꾼다. */
+    /** 인기 상품 장바구니 checkout 진입. ticket이 slot을 쥐고 있어야 하고, 이 호출이 CHECKOUT_STARTED로 바꾼다. */
     AdmissionResponse.SellerSkuQueueTicket requireSellerSkuCheckoutSlot(
             UUID sellerId, String skuId, UUID ticketId, String buyerRef);
 
-    /** hot SKU checkout 뒤 slot을 돌려주고 다음 대기 ticket을 승격한다. */
+    /** 인기 상품 checkout 뒤 slot을 돌려주고 다음 대기 ticket을 승격한다. */
     AdmissionResponse.SellerSkuQueueTicket releaseSellerSkuCheckoutSlot(UUID ticketId, CheckoutSlotReleaseReason reason);
 
     /** 이 Seller-SKU가 hot으로 표시돼 장바구니 checkout에 ticket이 필요한지. */

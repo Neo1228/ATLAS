@@ -217,7 +217,7 @@ public class AdmissionServiceImpl implements AdmissionService {
             if (estimate > ttl.toSeconds()) {
                 // TTL 안에 승격될 수 없는 대기 ticket은 조회·만료 비용만 만든다. ticket을 발급하지 않고 되돌린다.
                 throw new AdmissionException(AdmissionException.Code.QUEUE_FULL,
-                        "Hot SKU queue cannot serve another ticket within the ticket TTL; retry after "
+                        "Popular SKU queue cannot serve another ticket within the ticket TTL; retry after "
                                 + ttl.toSeconds() + "s", ttl.toSeconds());
             }
         }
@@ -342,7 +342,7 @@ public class AdmissionServiceImpl implements AdmissionService {
 
     private static AdmissionException hotTicketNotFound(UUID ticketId) {
         return new AdmissionException(AdmissionException.Code.TICKET_NOT_FOUND,
-                "Hot SKU queue ticket not found: " + ticketId);
+                "Popular SKU queue ticket not found: " + ticketId);
     }
 
     private AdmissionResponse.SellerSkuQueueTicket toSellerSkuResponse(QueueTicket ticket, AdmissionPolicy policy) {
@@ -574,7 +574,7 @@ public class AdmissionServiceImpl implements AdmissionService {
         if (slots <= 0) return;
         List<UUID> waiting = tickets.findWaitingForSellerSku(sellerId, skuId, TicketStatus.WAITING, now, PageRequest.of(0, slots));
         // 승격된 ticket의 checkout 창은 slot 획득 시점부터 시작합니다. join 즉시 slot을 얻은 ticket과 같이
-        // Campaign ticket은 Campaign TTL을, Campaign 없는 hot SKU ticket은 admission 기본 TTL을 씁니다.
+        // Campaign ticket은 Campaign TTL을, Campaign 없는 인기 상품 ticket은 admission 기본 TTL을 씁니다.
         Map<UUID, Duration> checkoutSlotWindows = new HashMap<>();
         for (UUID ticketId : waiting) {
             QueueTicket waitingTicket = requireWaitingTicket(ticketId);

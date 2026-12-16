@@ -63,7 +63,7 @@
 | 범위 | endpoint | 판정 |
 |---|---|---|
 | buyer + key | cart checkout | 재사용은 `409`, 다른 buyer의 같은 key는 독립 |
-| buyer + key | hot SKU queue join | 독립 |
+| buyer + key | 인기 상품 queue join | 독립 |
 | campaign + key | campaign queue join | **buyer 미포함**. 다른 buyer가 key를 선점하면 원래 buyer가 `409`(EXP-185 R5) |
 | order + key | 환불, 반납, 배송 | 다른 주문의 같은 key는 독립 |
 | seller + buyer + key | reorder | 독립 |

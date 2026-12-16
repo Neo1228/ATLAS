@@ -1,6 +1,6 @@
-# ADR-0124: 핫 SKU admission queue 편입
+# ADR-0124: 인기 상품 admission queue 편입
 
-- 상태: Accepted(판매자가 hot으로 표시한 SKU만; 축소 측정)
+- 상태: Accepted(판매자가 인기 상품으로 표시한 SKU만; 축소 측정)
 - 날짜: 2026-11-30
 - 관련:
   - [#819](https://github.com/Neo1228/ATLAS/issues/819)
@@ -15,7 +15,7 @@
 
 ## 결정
 
-**판매자가 hot으로 표시한 SKU만 기존 queue로 보호. 대기 ticket은 K개 상한, 위치, 재시도 계약 추가, 새 인프라 0건.**
+**판매자가 인기 상품으로 표시한 SKU만 기존 queue로 보호. 대기 ticket은 K개 상한, 위치, 재시도 계약 추가, 새 인프라 0건.**
 
 1. **판매자 표시가 유일한 진입점.**
    - 기존 `PUT /api/sellers/{sellerId}/skus/{skuId}/admission-policy`로 K를 설정한 뒤 `PUT .../admission-policy/hot`으로 `hot_sku=true` 설정
@@ -36,11 +36,11 @@
    - `estimatedWaitSeconds`는 확정 시간이 아니라 "slot이 TTL 안에 반드시 끝난다"는 보장만 쓴 상한
    - 클라이언트는 `Retry-After`보다 자주 조회하지 않는 계약이고, 조회 `GET`은 side effect 0건
 5. **장바구니 계약.**
-   - hot SKU가 든 장바구니 checkout은 `X-Atlas-Queue-Ticket` 헤더 필수. 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치, 재시도 힌트), slot을 쥐었으면 통과
-   - 한 장바구니에 hot SKU가 둘 이상이면 ticket 하나로 SKU 특정 불가 → 400으로 거절(가장 작은 규칙 적용)
+   - 인기 상품이 든 장바구니 checkout은 `X-Atlas-Queue-Ticket` 헤더 필수. 없으면 `429 QUEUE_REQUIRED`, 아직 대기 중이면 `429 QUEUE_WAITING`(위치, 재시도 힌트), slot을 쥐었으면 통과
+   - 한 장바구니에 인기 상품이 둘 이상이면 ticket 하나로 SKU 특정 불가 → 400으로 거절(가장 작은 규칙 적용)
    - checkout이 실패하면 같은 트랜잭션에서 ticket 상태 변경도 롤백 → slot 미소모. 성공하면 `CHECKOUT_SUBMITTED`로 전환하고 다음 대기 ticket을 승격
 6. **새 인프라, 설정 0건.**
-   - 새 환경 변수/config key 미추가. K와 TTL은 기존 `atlas.admission.*` 값 사용, hot 여부는 DB의 판매자 표시
+   - 새 환경 변수/config key 미추가. K와 TTL은 기존 `atlas.admission.*` 값 사용, 인기 상품 여부는 DB의 판매자 표시
    - Redis가 필요한 규모, 효과는 ADR-0066이 이미 측정했고 이 경로는 Redis 없이 동작
 
 ## 근거
@@ -60,7 +60,7 @@
 
 EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, 단일 호스트):
 
-| 항목 | gate 미적용 | hot queue | 판정 |
+| 항목 | gate 미적용 | 인기 상품 queue | 판정 |
 |---|---:|---:|---|
 | 성공 checkout | 100/100/100 | 17/19/16 | 재고 100에서 초과 판매 0 |
 | 재고 거절 | 100/100/100 | 0/0/0 | gate가 재고 경합 전에 거절 |
@@ -80,7 +80,7 @@ EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, �
 |---|---|
 | Redis 재고 gate(ADR-0066) 단독 | ✗ 대기 상태, 위치, 재시도 계약 부재 |
 | Campaign 자동 생성 후 기존 join API 사용 | ✗ 판매 기획, TTL, 오픈 상태의 별도 수명주기 |
-| hot SKU ticket 무제한 발급과 위치, ETA 노출 | ✗ O(N²) 조회, 승격 전 만료 |
+| 인기 상품 ticket 무제한 발급과 위치, ETA 노출 | ✗ O(N²) 조회, 승격 전 만료 |
 | 매 폴링마다 `count(*)`로 정확 위치 계산 | ✗ 미채택. join, 조회 시 한 번 세고 폴링 제한 |
 | 클라이언트(프런트)의 순서 결정 | ✗ 서버가 강제하지 않으면 새로고침, 다중 탭, 직접 API 호출로 우회 가능 |
 
@@ -92,7 +92,7 @@ EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, �
 ## 검증
 
 - `HotSkuQueueIntegrationTest` 시나리오:
-  - ticket 없는 hot SKU checkout → 429 `QUEUE_REQUIRED`, `buyer_checkout`, `purchase_order`, `inventory_reservation` 행 0건
+  - ticket 없는 인기 상품 checkout → 429 `QUEUE_REQUIRED`, `buyer_checkout`, `purchase_order`, `inventory_reservation` 행 0건
   - 대기 ticket → `QUEUE_WAITING`과 위치 수신
   - slot ticket → checkout 성공, 다음 대기 ticket 승격
   - TTL 안에 승격 불가한 join → ticket 미생성
@@ -104,8 +104,8 @@ EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, �
 ## 재검토 조건
 
 - 운영에서 대기 p95가 `estimatedWaitSeconds`의 50%를 넘으면 TTL/K를 다시 고르거나 실제 승격 간격 기반 추정으로 전환
-- 운영에서 hot 표시 누락이 반복되면 판매자 UI, 알림으로 보완
-- 여러 hot SKU를 한 번에 사는 흐름이 필요해지면 ticket 목록을 받는 계약으로 확장
+- 운영에서 인기 상품 표시 누락이 반복되면 판매자 UI, 알림으로 보완
+- 여러 인기 상품을 한 번에 사는 흐름이 필요해지면 ticket 목록을 받는 계약으로 확장
 - `QUEUE_FULL` 비율이 높으면 K/TTL 상향 또는 입장 전 대기 페이지로 대응
 - 50,000명, 2,000/s를 직접 재현하면 이 결정의 수치를 재측정
 
@@ -115,8 +115,8 @@ EXP-138의 표가 정본. 요약(구매자 200명 / 재고 100 / K=10 / 4회, �
 - 처리량 주장은 하지 않고 행, 트랜잭션, 버퍼 수로만 서술
 - `estimatedWaitSeconds`는 상한이지 정확한 예측이 아닌 값. 실제 slot 점유 시간 분포는 `가정`, EXP-138 K=10·구매자 200명 표본 기준
 - 판매자가 hot을 켜지 않으면 보호 0건. 자동 재고 기반 라우팅 미적용(결정 1의 이유)
-- 한 장바구니에 hot SKU 하나만 허용
-- `campaign_id` NULL 허용은 Campaign ticket의 기존 제약을 약화하지 않지만, 되돌리려면 hot ticket 선삭제 필요. 롤백 절차는 migration 주석에 기록
+- 한 장바구니에 인기 상품 하나만 허용
+- `campaign_id` NULL 허용은 Campaign ticket의 기존 제약을 약화하지 않지만, 되돌리려면 인기 상품 ticket 선삭제 필요. 롤백 절차는 migration 주석에 기록
 - 429로 shed된 구매자의 재시도 분포와 매출 영향: `설계상 제외`, EXP-138은 단일 창·구매자 200명 조건
 
 ## 검증 상태

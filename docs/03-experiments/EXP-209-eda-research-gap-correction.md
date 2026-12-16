@@ -4,6 +4,15 @@
 - 날짜: 2026-12-16
 - 관련: [ADR-0188](../02-decisions/adr/ADR-0188-eda-polling-ordering-dlq-retry-and-schema-contracts.md), [EDA 이벤트 계약 목록](../02-decisions/eda-event-contracts.md), [#1312](https://github.com/Neo1228/ATLAS/issues/1312)
 
+## 문제 정의와 개선 전후
+
+| 대상 | 개선 전 | 개선 후 | 검증 |
+|---|---|---|---|
+| DLQ replay | 원본 partition을 잃고 key partitioner로 재발행, 조회 timestamp 없음 | 원본 partition 보존, 조회 응답 timestamp 포함 | `EventDeadLetterOperatorServiceTest`, `EventDeadLetterOperatorSecurityTest` |
+| schema 계약 | header와 payload 불일치를 소비 경계에서 검사하지 않음 | `EventEnvelopeHeaders`가 eventId·schemaVersion 일치 검사 | `EventEnvelopeHeadersTest`, consumer 계약 시험 |
+| rebalance 관측 | 상품 consumer assigned/revoked 지표 없음 | rebalance counter·경고 로그 추가 | consumer 통합 시험 |
+| retry 경계 | blocking retry의 partition 정체·DLQ trade-off 문서 부재 | ADR-0188과 계약 표에 한계·후속 조건 기록 | 문서 대조 |
+
 ## 조사 대상
 
 | REF | 출처 | 이번 조사에서 확인한 내용 | ATLAS 반영 |

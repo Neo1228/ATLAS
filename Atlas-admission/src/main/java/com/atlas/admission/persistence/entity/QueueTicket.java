@@ -27,7 +27,7 @@ public class QueueTicket {
     @Getter
     private UUID ticketId;
 
-    /** Campaign ticket은 Campaign ID, Campaign 없이 발급한 hot SKU ticket은 null이다(ADR-0124). */
+    /** Campaign ticket은 Campaign ID, Campaign 없이 발급한 인기 상품 ticket은 null이다(ADR-0124). */
     @Column(name = "campaign_id")
     @Getter
     private UUID campaignId;

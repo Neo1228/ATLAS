@@ -1,4 +1,4 @@
-# EXP-141: 핫 SKU 재고 8버킷 분할 측정
+# EXP-141: 인기 상품 재고 8버킷 분할 측정
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — rate `2,000 req/s`, VU `max 3,000`, S/P `P2/S3`
 

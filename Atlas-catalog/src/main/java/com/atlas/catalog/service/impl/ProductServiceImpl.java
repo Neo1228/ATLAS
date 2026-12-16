@@ -133,6 +133,8 @@ public class ProductServiceImpl implements ProductService {
         categoryAssignments.deleteAllBySellerIdAndProductId(sellerId, productId);
         categoryAssignments.saveAll(toAssignments(sellerId, productId, additionalCategoryIds));
         listingProjections.refresh(productId, clock.instant());
+        // 검색 read model 문서의 primaryCategoryId도 바뀐다. 상태·채널 변경과 같은 outbox 계약을 쓴다.
+        changeEvents.record(productId, clock.instant());
         readCache.invalidateAfterCommit();
         return toResponse(product, additionalCategoryIds, product.getChannelAvailability().entrySet().stream()
                 .filter(Map.Entry::getValue).map(Map.Entry::getKey).sorted().toList());

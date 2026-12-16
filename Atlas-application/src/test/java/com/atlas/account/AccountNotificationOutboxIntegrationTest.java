@@ -181,6 +181,23 @@ class AccountNotificationOutboxIntegrationTest {
     }
 
     @Test
+    void staleNotificationEventDoesNotReplaceNewerActionToken() {
+        Instant start = startAt();
+        String email = newVerifiedAccount();
+        UUID accountId = accountIdOf(email);
+
+        assertThat(notifications.deliver(accountId, AccountActionTokenPurpose.PASSWORD_RESET.name(),
+                start).sent()).isTrue();
+        assertThat(emails.sent(email)).hasSize(1);
+
+        // DLQ replay·중복 전달로 같은 계정의 더 오래된 요청 시각 이벤트가 늦게 와도, 최신 링크를 무효화하는
+        // 새 토큰을 발급하지 않고 건너뛴다.
+        assertThat(notifications.deliver(accountId, AccountActionTokenPurpose.PASSWORD_RESET.name(),
+                start.minusSeconds(60)).outcome()).isEqualTo("skipped");
+        assertThat(emails.sent(email)).hasSize(1);
+    }
+
+    @Test
     void deliverSendsOneMailForAnActiveAccountAndNothingWhenTheMailIsNoLongerWanted() {
         String pending = "deliver-" + UUID.randomUUID() + "@example.com";
         UUID pendingId = accounts.createAccount(pending, passwordEncoder.encode(PASSWORD)).orElseThrow();

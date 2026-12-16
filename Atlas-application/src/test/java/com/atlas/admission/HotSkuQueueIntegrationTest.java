@@ -40,7 +40,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * 재고가 적은 핫 SKU를 Campaign 없이 admission queue로 보내는 경로(ADR-0124, EXP-138).
+ * 재고가 적은 인기 상품를 Campaign 없이 admission queue로 보내는 경로(ADR-0124, EXP-138).
  *
  * <p>gate가 없으면 장바구니 checkout이 바로 주문·예약 행을 만들고 재고 경합을 한다. hot으로 표시된 SKU는
  * ticket이 없거나 대기 중이면 429로 거절하고, slot을 쥔 ticket만 checkout을 진행한다. 실패한 checkout은

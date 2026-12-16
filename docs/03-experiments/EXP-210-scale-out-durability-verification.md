@@ -43,3 +43,15 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-application:test \
 - 위 targeted 테스트가 통과하는 것으로 코드·설정 계약을 확인한다. 전체 CI 결과는 PR 체크로 기록한다.
 - 이 실험은 부하·장애 재측정이 아니다. read replica lag, queue age, DLQ age의 운영 분포, graceful shutdown 중 in-flight 손실 0은 실제 replica·Kafka·부하 환경에서 별도 실측이 필요하다.
 - 기존 EXP-037/038/118의 multi-instance 측정과 scaling-bottleneck-map의 로컬 수치를 재사용하며 새 성능 배수를 주장하지 않는다.
+
+## 정정: 읽기 routing 기본값
+
+2026-12-16 [ADR-0190](../02-decisions/adr/ADR-0190-domain-ordering-freshness-and-terminology.md)에서 공개 상품 목록·상세를 기본 routed transaction에 넣은 결정을 정정했다.
+
+| 항목 | 정정 전 | 정정 후 | 근거 |
+|---|---|---|---|
+| 기본 routed transaction | `searchProducts`, `listProductsPage`, `findProduct` | `searchProducts`만 | replica lag 중 공개 목록·상세가 오래된 가격·상태를 보여 줄 수 있음 |
+| 목록·상세 조회 | read replica 후보 | primary DB | 사용자 행동에 직접 영향 |
+| 검색 cache·read model | version/TTL 기반 eventual | 유지 | 주문 가능 판정과 분리 |
+
+정정 후 `ProductSearchReadPoolConfigurationTest`와 컴파일 검증을 다시 실행하고 PR CI에서 확인한다.
