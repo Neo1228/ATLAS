@@ -1,6 +1,7 @@
 package com.atlas.ad.repository;
 
 import com.atlas.ad.persistence.projection.AdProjections.AdConversionItem;
+import com.atlas.ad.persistence.projection.AdProjections.AdPostedAdjustment;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -16,11 +17,11 @@ public class AdConversionAdjustmentRepository {
         this.jdbc = jdbc;
     }
 
-    public void insertItem(String conversionEventId, UUID orderItemId, long valueMicros) {
-        jdbc.update("""
+    public boolean insertItem(String conversionEventId, UUID orderItemId, long valueMicros) {
+        return jdbc.update("""
                 INSERT INTO ad_conversion_item(conversion_event_id, order_item_id, value_micros)
                 VALUES (?, ?, ?) ON CONFLICT (conversion_event_id, order_item_id) DO NOTHING
-                """, conversionEventId, orderItemId, valueMicros);
+                """, conversionEventId, orderItemId, valueMicros) == 1;
     }
 
     public List<AdConversionItem> findItems(String conversionEventId) {
@@ -42,6 +43,14 @@ public class AdConversionAdjustmentRepository {
                 ON CONFLICT (adjustment_key) DO NOTHING
                 """, conversionEventId, bidId, adjustmentType, reason, deltaValueMicros, adjustmentKey,
                 sourceType, sourceId, Timestamp.from(occurredAt)) == 1;
+    }
+
+    public List<AdPostedAdjustment> findPostedAdjustments(String eventId) {
+        return jdbc.query("""
+                SELECT source_type, source_id, delta_value_micros
+                FROM ad_conversion_adjustment WHERE conversion_event_id = ?
+                """, (row, number) -> new AdPostedAdjustment(row.getString("source_type"),
+                row.getString("source_id"), row.getLong("delta_value_micros")), eventId);
     }
 
     public long adjustedMicros(String conversionEventId) {
