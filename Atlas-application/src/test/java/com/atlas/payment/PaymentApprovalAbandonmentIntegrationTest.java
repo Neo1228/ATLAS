@@ -26,6 +26,7 @@ import com.atlas.support.SharedPostgresContainer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -189,6 +190,25 @@ class PaymentApprovalAbandonmentIntegrationTest extends PayPalIntegrationTestSup
                 Timestamp.class, fixture.attemptId())).isNotNull();
         assertThat(job(fixture.attemptId()))
                 .containsEntry("status", PaymentRecoveryJobStatus.WAITING_FOR_BUYER.name());
+    }
+
+    @Test
+    void workerAheadOfPostgresDoesNotScheduleTheExpiredApprovalIntoTheFuture() {
+        Fixture fixture = awaitingApproval();
+        expireDeadline(fixture.attemptId());
+        Instant futureAppNow = jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class)
+                .toInstant().plusSeconds(30);
+
+        assertThat(recovery.resumeExpiredApprovalWaits(1, futureAppNow)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT available_at <= clock_timestamp()
+                   AND retry_window_started_at <= clock_timestamp()
+                   AND updated_at <= clock_timestamp()
+                FROM payment_recovery_job WHERE payment_attempt_id = ?
+                """, Boolean.class, fixture.attemptId())).isTrue();
+        providerStillAwaitsPayer();
+        worker.poll();
+        assertThat(payments.findCheckout(fixture.checkoutId()).state()).isEqualTo(PaymentState.VOIDED);
     }
 
     @Test

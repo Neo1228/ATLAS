@@ -496,7 +496,8 @@ public class PaymentRecoveryRepository {
      *
      * <p>{@code WAITING_FOR_BUYER}는 외부 callback 없이는 빠져나오지 못하므로, deadline이 지난
      * job을 {@code PENDING}으로 재개해 provider 상태 조회와 owner 적용을 다시 태운다. 재개
-     * 사유를 {@code last_error_code}에 남겨 자동 재개와 buyer callback을 구분한다.
+     * 사유를 {@code last_error_code}에 남겨 자동 재개와 buyer callback을 구분한다. 구매자 기한
+     * 판정은 애플리케이션 시각을 쓰지만 작업의 가용 시각과 재시도 창은 작업을 점유하는 DB 시계에 맞춘다.
      */
     public int resumeExpiredApprovalWaits(int limit, Instant now) {
         if (limit < 1 || limit > MAX_BATCH_SIZE) {
@@ -521,15 +522,15 @@ public class PaymentRecoveryRepository {
                 UPDATE payment_recovery_job AS work
                 SET status = 'PENDING',
                     attempt_count = 0,
-                    retry_window_started_at = ?,
-                    available_at = ?,
+                    retry_window_started_at = CURRENT_TIMESTAMP,
+                    available_at = CURRENT_TIMESTAMP,
                     lease_token = NULL,
                     lease_until = NULL,
                     last_error_code = 'APPROVAL_WINDOW_EXPIRED',
-                    updated_at = ?
+                    updated_at = CURRENT_TIMESTAMP
                 FROM expired
                 WHERE work.recovery_job_id = expired.recovery_job_id
-                """, Timestamp.from(now), limit, Timestamp.from(now), Timestamp.from(now), Timestamp.from(now));
+                """, Timestamp.from(now), limit);
     }
 
     /**
