@@ -53,6 +53,8 @@ import com.atlas.order.service.OrderService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -406,6 +408,33 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(retried.items().get(0).refundId()).isEqualTo(unchanged.items().get(0).refundId());
         assertThat(retried.items().get(0).refundAmountWon()).isEqualTo(unchanged.items().get(0).refundAmountWon());
         assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
+    }
+
+    @Test
+    void blockedAdLedgerDoesNotDelayRefundCommitOrItsReplay() throws Exception {
+        Fixture fixture = paidOrder(2, 5, 125);
+        OrderRequest.Refund one = request(fixture.sellerId(), fixture.orderId(), "refund-ad-lock",
+                fixture.orderItemId(), 1);
+        // 이 클래스 전용 DB에서 광고 원장의 읽기·쓰기를 모두 막는다. 환불은 별도 연결과 로컬 대역을 쓴다.
+        try (var worker = Executors.newSingleThreadExecutor();
+                Connection blocker = jdbc.getDataSource().getConnection();
+                Statement lock = blocker.createStatement()) {
+            blocker.setAutoCommit(false);
+            try {
+                lock.execute("SET LOCAL lock_timeout = '1s'");
+                lock.execute("LOCK TABLE ad_conversion_adjustment, ad_bid_reservation IN ACCESS EXCLUSIVE MODE");
+                long start = System.nanoTime();
+                RefundResponse.Refund result = worker.submit(() -> refunds.refund(one)).get(10, TimeUnit.SECONDS);
+                long elapsed = System.nanoTime() - start;
+                assertThat(result.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.COMPLETED);
+                assertThat(worker.submit(() -> refunds.refund(one)).get(10, TimeUnit.SECONDS)).isEqualTo(result);
+                assertThat(journalCountForRefund(result.refundId())).isOne();
+                assertStock(fixture, 4, 1);
+                LoggerFactory.getLogger(getClass()).info("EXP-224 ad_lock refund_elapsed_ns={}", elapsed);
+            } finally {
+                blocker.rollback();
+            }
+        }
     }
 
     @Test
