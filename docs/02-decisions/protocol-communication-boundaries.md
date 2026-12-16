@@ -1,6 +1,6 @@
 # 프로토콜·통신 경계 점검표
 
-ATLAS의 외부 서비스와 분리 JVM, 내부 프로세스 사이 통신을 프로토콜별로 정리한 표이며 근거는 [ADR-0192](adr/ADR-0192-infra-data-structures-and-protocol-boundaries.md), [ADR-0193](adr/ADR-0193-low-level-communication-protocols.md), [ADR-0194](adr/ADR-0194-http-request-total-deadline.md), [EXP-213](../03-experiments/EXP-213-infra-data-structures-and-protocol-verification.md), [EXP-214](../03-experiments/EXP-214-low-level-communication-protocol-evaluation.md), 후속 후보는 [#1327](https://github.com/Neo1228/ATLAS/issues/1327)
+ATLAS의 외부 서비스와 분리 JVM, 내부 프로세스 사이 통신을 프로토콜별로 정리한 표이며 근거는 [ADR-0192](adr/ADR-0192-infra-data-structures-and-protocol-boundaries.md), [ADR-0193](adr/ADR-0193-low-level-communication-protocols.md), [ADR-0194](adr/ADR-0194-http-request-total-deadline.md), [EXP-213](../03-experiments/EXP-213-infra-data-structures-and-protocol-verification.md), [EXP-214](../03-experiments/EXP-214-low-level-communication-protocol-evaluation.md), ADR-0195와 [EXP-216](../03-experiments/EXP-216-upstream-retry-after.md) 추가, 후속 후보는 [#1327](https://github.com/Neo1228/ATLAS/issues/1327)
 
 ## 적용 현황
 
@@ -11,7 +11,7 @@ ATLAS의 외부 서비스와 분리 JVM, 내부 프로세스 사이 통신을 �
 | PayPal OAuth/REST | HTTPS와 host 검증, connect 2초/read 10초, `PayPal-Request-Id`, bulkhead, 3xx 실패 | PayPal 테스트 | 업스트림 `Retry-After` 해석 |
 | PayPal webhook | 헤더 shape, HTTPS PayPal host, 15분 시간창, 1MiB 본문검증, DLQ header와 partition 통일 | `PayPalWebhookControllerTest`, `NotificationEventConfigurationTest` | 서명 replay 캐시, cert 체인 로컬 검증 |
 | 내부 location HTTP | idempotency key, 요청 전체 deadline(connect/read), bulkhead, circuit 옵션, token 정규화 path, Tomcat h2c와 JDK client HTTP/2 협상, h2c POST 2MiB 버퍼와 stream 실행 40, 공유 request factory | `StockAdmissionGateTest`, `InternalApiTokenPathBypassTest`, `InventoryLocationHttp2Test`, `RemoteLocationClientTest` | callback 전송 직전 DNS 재검증과 IP pinning, gRPC trigger 측정 |
-| LLM HTTP | connect/read timeout, failover 금지 규칙, circuit 동시성 보호 | `Atlas-ai` 컴파일·checkstyle | 업스트림 `Retry-After` |
+| LLM HTTP | connect/read timeout, failover 금지 규칙, circuit 동시성 보호, 429 `Retry-After` 해석과 5초 상한 | `ChatCompletionServiceImplTest`, `OpenAiChatClientTest` | 429 외 상태 코드 `Retry-After` 연동 |
 | Kafka event protocol | acks=all, idempotence, `lz4`, linger/timeout, `max.poll.interval.ms`, DLQ 원본 partition, `dlq-original-*`, 14일 retention | `KafkaProducerConfigurationTest`, `NotificationEventConfigurationTest`, `SettlementEntryEventConsumerTest` | DLQ operator cursor 페이지, HA init 전체 topic |
 | Redis RESP | command/connect timeout, TTL·삭제, version NX, bad payload 격리, 실패 연결 폐기 | Redis 4종 테스트 | Redis Cluster hash tag |
 | PostgreSQL wire | statement/lock/idle timeout, `tcpKeepAlive`, `connectTimeout=2`, `reWriteBatchedInserts`, pool 예산 | `SyncReplicationCancelGuardTest`, `PlatformConfigurationTest` | 보조 datasource URL 옵션 통일 |

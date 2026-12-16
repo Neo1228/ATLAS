@@ -28,6 +28,8 @@ import java.util.Map;
  * 공급자 장애가 아니므로 circuit 실패로 세지 않는다.
  */
 public class ChatCompletionServiceImpl implements ChatCompletionService {
+    /** 동기 요청 스레드가 업스트림 Retry-After를 기다릴 수 있는 최대 시간. 초과하면 재시도하지 않는다. */
+    private static final Duration MAX_RETRY_AFTER = Duration.ofSeconds(5);
     private final List<OpenAiChatClient> clients;
     private final int maxAttempts;
     private final Duration retryBackoff;
@@ -84,6 +86,7 @@ public class ChatCompletionServiceImpl implements ChatCompletionService {
         int maxTokens = (int) Math.max(1, Math.min(request.maxCompletionTokens(), request.remainingTokenBudget()));
         LlmException last = null;
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            Duration retryAfter = null;
             for (int index = 0; index < clients.size(); index++) {
                 OpenAiChatClient client = clients.get(index);
                 ProviderCircuit circuit = circuits.get(client.name());
@@ -111,10 +114,17 @@ public class ChatCompletionServiceImpl implements ChatCompletionService {
                             Duration.ofNanos(System.nanoTime() - started));
                     if (failure.code() != LlmException.Code.UNAVAILABLE) throw failure;
                     last = failure;
+                    if (failure.retryAfter() != null
+                            && (retryAfter == null || failure.retryAfter().compareTo(retryAfter) > 0)) {
+                        retryAfter = failure.retryAfter();
+                    }
                     notifyFailover(index);
                 }
             }
-            if (attempt < maxAttempts) pause(attempt);
+            if (attempt < maxAttempts) {
+                if (retryAfter != null && retryAfter.compareTo(MAX_RETRY_AFTER) > 0) break;
+                pause(attempt, retryAfter);
+            }
         }
         if (last == null) {
             throw new LlmException(LlmException.Code.UNAVAILABLE, "all LLM providers are cooling down");
@@ -140,9 +150,12 @@ public class ChatCompletionServiceImpl implements ChatCompletionService {
         return new ChatCompletionResponse.Usage(chars, maxTokens);
     }
 
-    private void pause(int attempt) {
+    private void pause(int attempt, Duration retryAfter) {
+        Duration backoff = retryBackoff.multipliedBy(attempt);
+        Duration wait = retryAfter == null || backoff.compareTo(retryAfter) >= 0 ? backoff : retryAfter;
+        if (wait.isZero() || wait.isNegative()) return;
         try {
-            Thread.sleep(retryBackoff.multipliedBy(attempt));
+            Thread.sleep(wait.toMillis());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new LlmException(LlmException.Code.UNAVAILABLE, "Interrupted while retrying the LLM call");

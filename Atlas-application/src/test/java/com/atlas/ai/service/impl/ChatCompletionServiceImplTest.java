@@ -194,6 +194,65 @@ class ChatCompletionServiceImplTest {
     }
 
     @Test
+    void retries429AfterRetryAfterHeaderInsteadOfShortBackoff() {
+        server.enqueue(new MockResponse().setResponseCode(429).setHeader("Retry-After", "1"));
+        server.enqueue(new MockResponse().setHeader("Content-Type", "application/json").setBody("""
+                {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"after-wait"}}],
+                 "usage":{"prompt_tokens":1,"completion_tokens":1}}
+                """));
+        var service = new ChatCompletionServiceImpl(client(server, Duration.ofSeconds(2)), 2, Duration.ZERO);
+        long started = System.nanoTime();
+
+        assertThat(service.complete(request(1000)).message().content()).isEqualTo("after-wait");
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+
+        assertThat(server.getRequestCount()).isEqualTo(2);
+        assertThat(elapsedMs).as("Retry-After 1s를 짧은 backoff 대신 기다린다").isGreaterThanOrEqualTo(900);
+    }
+
+    @Test
+    void longRetryAfterStillFallsBackToAnotherProviderWithoutWaiting() throws Exception {
+        MockWebServer fallback = new MockWebServer();
+        fallback.start();
+        try {
+            server.enqueue(new MockResponse().setResponseCode(429).setHeader("Retry-After", "3600"));
+            fallback.enqueue(new MockResponse().setHeader("Content-Type", "application/json").setBody("""
+                    {"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"fallback"}}],
+                     "usage":{"prompt_tokens":1,"completion_tokens":1}}
+                    """));
+            var service = new ChatCompletionServiceImpl(
+                    List.of(client("primary", server, Duration.ofSeconds(2)),
+                            client("fallback", fallback, Duration.ofSeconds(2))),
+                    2, Duration.ZERO);
+            long started = System.nanoTime();
+
+            assertThat(service.complete(request(1000)).message().content()).isEqualTo("fallback");
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+
+            assertThat(server.getRequestCount()).isEqualTo(1);
+            assertThat(fallback.getRequestCount()).isEqualTo(1);
+            assertThat(elapsedMs).as("fallback 제공자가 있으면 Retry-After 대기를 시작하지 않는다").isLessThan(1000);
+        } finally {
+            fallback.shutdown();
+        }
+    }
+
+    @Test
+    void longRetryAfterStopsRetryInsteadOfBlockingTheRequestThread() {
+        server.enqueue(new MockResponse().setResponseCode(429).setHeader("Retry-After", "3600"));
+        var service = new ChatCompletionServiceImpl(client(server, Duration.ofSeconds(2)), 3, Duration.ZERO);
+        long started = System.nanoTime();
+
+        assertThatThrownBy(() -> service.complete(request(1000)))
+                .isInstanceOfSatisfying(LlmException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(LlmException.Code.UNAVAILABLE));
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+
+        assertThat(server.getRequestCount()).isEqualTo(1);
+        assertThat(elapsedMs).as("5초 상한을 넘는 Retry-After는 기다리지 않는다").isLessThan(1000);
+    }
+
+    @Test
     void authenticationFailureDoesNotFailOverToAnotherProvider() throws Exception {
         MockWebServer fallback = new MockWebServer();
         fallback.start();

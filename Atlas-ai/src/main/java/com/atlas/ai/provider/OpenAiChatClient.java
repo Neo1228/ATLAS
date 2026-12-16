@@ -8,6 +8,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -77,7 +81,13 @@ public class OpenAiChatClient {
                     .body(mapper.writeValueAsString(body)).retrieve().body(String.class);
         } catch (RestClientResponseException exception) {
             int status = exception.getStatusCode().value();
-            if (status == 429 || status == 502 || status == 503 || status == 504) {
+            if (status == 429) {
+                Duration retryAfter = parseRetryAfter(
+                        exception.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER), Instant.now());
+                throw new LlmException(LlmException.Code.UNAVAILABLE, "LLM provider returned HTTP " + status,
+                        retryAfter);
+            }
+            if (status == 502 || status == 503 || status == 504) {
                 throw new LlmException(LlmException.Code.UNAVAILABLE, "LLM provider returned HTTP " + status);
             }
             throw new LlmException(LlmException.Code.INVALID_RESPONSE, "LLM provider rejected the request: HTTP " + status);
@@ -90,6 +100,25 @@ public class OpenAiChatClient {
             throw new LlmException(LlmException.Code.INVALID_RESPONSE, "LLM provider call failed");
         }
         return parse(raw);
+    }
+
+    /** RFC 9110 Retry-After의 delay-seconds 또는 HTTP-date를 해석한다. 과거 날짜는 0, 해석 불가는 null. */
+    static Duration parseRetryAfter(String header, Instant now) {
+        if (header == null) return null;
+        String value = header.trim();
+        if (value.isEmpty()) return null;
+        try {
+            long seconds = Long.parseLong(value);
+            return seconds < 0 ? null : Duration.ofSeconds(seconds);
+        } catch (NumberFormatException ignored) {
+            // HTTP-date 형식으로 다시 시도한다.
+        }
+        try {
+            Instant retryAt = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+            return retryAt.isAfter(now) ? Duration.between(now, retryAt) : Duration.ZERO;
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
     }
 
     private ChatCompletionResponse parse(String raw) {
