@@ -3,6 +3,7 @@ package com.atlas.application.service;
 import com.atlas.order.dto.response.ReservationWebhookResponse;
 import com.atlas.order.service.ReservationWebhookOutboxService;
 
+import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,7 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -57,8 +58,11 @@ public class ReservationWebhookScheduler {
         // claim한 200건을 순차 HTTP로 처리하는 최악 시간(connect + read + 여유)보다 lease가 짧으면 다른 worker가 중복 claim한다.
         this.claimLease = connectTimeout.plus(readTimeout).plusSeconds(2).multipliedBy(claimSize);
         this.clock = clock;
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(connectTimeout);
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(connectTimeout)
+                .version(HttpClient.Version.HTTP_1_1)
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
         factory.setReadTimeout(readTimeout);
         this.client = RestClient.builder().requestFactory(factory).build();
     }
@@ -79,7 +83,7 @@ public class ReservationWebhookScheduler {
                         .body(new Payload(delivery.workflowId(), delivery.workflowState(), delivery.lastErrorCode(),
                                 now.toString()))
                         .retrieve().toBodilessEntity();
-                // SimpleClientHttpRequestFactory는 POST에서 redirect를 따르지 않는다. 3xx도 전달 실패로 본다.
+                // JdkClientHttpRequestFactory도 POST에서 redirect를 따르지 않는다. 3xx도 전달 실패로 본다.
                 if (!response.getStatusCode().is2xxSuccessful()) {
                     throw new IllegalStateException("Reservation webhook returned HTTP "
                             + response.getStatusCode().value());
