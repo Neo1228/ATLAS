@@ -1,6 +1,6 @@
 # EXP-227: 두 프로세스 승인 복귀와 만료 인수 비교
 
-- 상태: ✓ 시험 장치와 판정 기준 등록, 신규 실측 0건
+- 상태: 후보 B 기능·장애 검증, A/B 지연·처리량 실측 0건
 - 트래픽 인벤토리: [S0/P0](traffic-scenario-inventory.md) 기능·장애 검증, 요청률·VU·실행 시간 미기록, 용량 주장 미해당
 - 추적: [#1342와 계획 T0–T11](../plans/issue-1342-payment-auth-reentry.md), [ADR-0120](../02-decisions/adr/ADR-0120-provider-phase-claims-across-instances.md)
 - 이전 근거: [EXP-132](EXP-132-two-jvm-payment-capture-remeasurement.md) 대표 회차의 매입 호출 100건·승인 대상 100개당 승인 요청 199건. 현재 기준선과 조건이 달라 참고만 적용
@@ -12,9 +12,7 @@
 | 항목 | 사전 등록 |
 |---|---|
 | A | `0902d3f0dfc515927e4bbdf72394757dbe0a41de` + 시험 전용 import 보정 |
-| B | `b2e32af7d0f5067f3fb8fa2164b38a3ddbec162e`의 후보 구현 + 같은 import 보정 |
-
-기준선의 운영 코드는 `5d9d63ac`과 같다. A의 격리 작업트리를 준비할 때는 누락 import만 추가한 `65d69e6e9950cd693a54ff4acf6cc3ea15eedb8d`를 로컬 cherry-pick 대상으로 사용한다. B에도 같은 변경을 반영해 시험 장치의 해시를 맞춘다.
+| B | `b2e32af7d0f5067f3fb8fa2164b38a3ddbec162e`의 후보 구현 + 재개 작업 DB 시계 보정 `4d312fa9` |
 | 격리 | JDK 25, 전용 PostgreSQL 18.6 DB, 조건별 동일 SHA의 두 PID |
 | 자원 | JVM당 논리 프로세서 설정 2, 최대 힙 768 MiB, DB 풀 10 |
 | 입력 | 초기값 1342, SKU 재고 120, 주문당 17,200원, 쿠폰 미사용 |
@@ -26,6 +24,9 @@
 | 실시간 확인 | 실제 41초 호출 점유와 60초 작업 lease를 적용한 장애 1회 |
 | 관측치 | 첫/두 응답·최종 정착 p50/p95/p99, 키별 호출 및 효과 |
 | 교차 확인 | 원장·재고·주문·checkout·작업 일치, 스레드 수와 GC, 풀 대기 |
+| 입장 제어 | 양쪽 시험 JVM의 dry-run 설정 동일, 20건 모두 업무 컨트롤러 진입 |
+
+기준선 운영 코드는 `5d9d63ac`과 같다. A를 준비할 때는 시험 import 보정 `65d69e6e9950cd693a54ff4acf6cc3ea15eedb8d`와 시험 장치 보정 `42367be6`을 적용한다. 운영 시계 보정은 B에만 둔다.
 
 A/B 양쪽에서 모든 100개 입력을 기록한다. 같은 순번에 있는 두 컨트롤러가 최초 승인 응답보다 먼저 진입한 경우만 유효한 중첩으로 고른다. 같은 조건에서 최대 100쌍 보충이 가능하다. 입력 누락이나 상태 불일치가 나면 해당 실행을 불충분으로 판정한다. 독립 PID 미확인과 예상 밖 대역 호출도 실행 실패 조건이다.
 
@@ -46,7 +47,8 @@ A/B 양쪽에서 모든 100개 입력을 기록한다. 같은 순번에 있는 �
 # A checkout 예: variant=A; run=1; mode=normal. B 장애 예: variant=B; run=fault; mode=fault.
 # 중첩 부족 보충 예: variant=A; run=1-extra; mode=supplement (같은 쌍의 B도 같은 모드).
 unset ATLAS_TEST_SHARD REAL_SANDBOX_OPT_IN PAYPAL_BASE_URL PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET PAYPAL_WEBHOOK_ID
-out="$PWD/.local/out/issue-1342/$variant/$run"
+: "${ATLAS_LOCAL:?Set the ignored output directory inside this worktree}"
+out="$ATLAS_LOCAL/out/issue-1342/$variant/$run"
 mkdir -p "$out"
 ATLAS_TEST_FORKS=1 ATLAS_AUTH_1342_OUT="$out" ATLAS_AUTH_1342_VARIANT="$variant" ATLAS_AUTH_1342_MODE="$mode" \
   ./gradlew :Atlas-application:test --rerun-tasks --tests \
@@ -56,7 +58,7 @@ cp Atlas-application/build/test-results/test/TEST-com.atlas.payment.ApprovalReen
 python3 docs/03-experiments/evidence/exp-227/compare.py "$baseline_output" "$candidate_output"
 ```
 
-결과는 저장소에서 제외한 `.local/out`에 둔다. 비교기가 읽는 `manifest.json`, `requests.ndjson`, `effects.csv`, `states.csv`, `recovery.csv`, `resources.csv`와 Gradle 테스트 XML을 조건마다 보관한다. 결과 파일이 없거나 표본·중첩·복구 조건이 부족하면 성공으로 간주하지 않는다.
+결과는 저장소에서 제외한 `$ATLAS_LOCAL/out`에 둔다. 비교기가 읽는 `manifest.json`, `requests.ndjson`, `effects.csv`, `states.csv`, `recovery.csv`, `resources.csv`와 Gradle 테스트 XML을 조건마다 보관한다. 결과 파일이 없거나 표본·중첩·복구 조건이 부족하면 성공으로 간주하지 않는다.
 
 ## 로컬 검증 기록
 
@@ -70,9 +72,38 @@ python3 docs/03-experiments/evidence/exp-227/compare.py "$baseline_output" "$can
 
 37초는 Gradle 명령의 실행 시간이다. 결제 요청의 지연이나 처리량 측정값은 아니다. 결제 모듈 시험은 첫 실행에서 끝났으며 재실행 시 Gradle 증분 결과를 XML로 확인했다.
 
+### 후보 B PostgreSQL과 두 JVM 검증
+
+| 실행 | 결과 | 범위 |
+|---|---|---|
+| PostgreSQL 회귀 첫 실행 | exit 1, 46초, 52건 중 2건 실패 | 승인 재개 선택과 실제 점유에 서로 다른 시계 사용 |
+| PostgreSQL 회귀 재실행 | exit 0, 43초, 53건 통과 | PostgreSQL 18.6, Flyway 마이그레이션 65개 적용·V67, 결제 CheckstyleMain·애플리케이션 CheckstyleTest 포함 |
+| 후보 B 두 JVM | exit 0, 37초, 22건 정착 | 웜업 3건, 양쪽 JVM 중첩 12건, 단독 1건, 같은/다른 JVM 제어 6건 |
+| 후보 B 장애 | exit 0, 1분 33초, 5건 정착 | 독립 자식 중단 3건, 응답 단절 1건, 조회 불일치 1건, bootJar·CheckstyleTest 포함 |
+| 관측과 캡처 | 두 명령 exit 0, 오프라인 PNG 검사 exit 0 | Prometheus 3.5.0의 실제 로컬 지표 수집 |
+
+첫 회차에서 `AUTHORIZATION_PENDING`이 남았다. 애플리케이션 시각이 DB보다 앞선 경우, 재개한 작업의 가용 시각이 DB 기준으로 아직 미래였다. 구매자 기한 비교는 유지하고, 재개한 작업의 가용 시각과 재시도 창만 PostgreSQL의 `CURRENT_TIMESTAMP`로 맞췄다. 앱 시각을 DB보다 30초 앞당긴 회귀를 포함해 다시 확인했다.
+
+첫 세 차례 기동은 시험용 메일 설정 부족으로 실패했다. 메일 연결 검사를 끈 뒤에도 기본 입장 제한 때문에 같은 JVM의 20건 중 12건이 503을 받은 회차는 채택하지 않았다. 다음 회차에서는 운영 기본값을 바꾸지 않고 양쪽 시험 JVM만 dry-run으로 시작했다. 정착 표본 22건의 선언된 콜백 91건이 모두 컨트롤러에 들어갔다. 각 시도에서 대역의 조회·승인 요청·승인 효과·매입 요청·매입 효과와 원장 분개는 각 1건, 승인 취소와 대역 위반은 0건이었다. 결제 `CAPTURED`, checkout·주문 `PAID`, 재고 `CLAIMED`, 작업 `COMPLETED`도 22건에서 일치했다. 완료 후 별도로 재전송한 1건의 응답은 HTTP 200이었다.
+
+장애 시험 5건은 합성 작업 행의 시각만 이동해 인수 조건을 만들었다. 세 경계에서 부모가 직접 만든 자식을 종료하고 새 JVM에서 재전달했다. 승인 결과가 한 차례 조회에 나타나지 않은 경우는 승인 요청 2회와 효과 1건을 기록했다. 이외에는 승인 요청도 건당 1회였다. 5건 모두 매입 효과·원장 분개 각 1건, 재전달 결과의 상태 불일치와 대역 위반 0건이었다.
+
+- **시험 격리:** 같은 빌드의 서로 다른 PID, 루프백 임의 포트, 전용 PostgreSQL과 결제·환율 대역
+- **실행 범위:** B 조건의 업무 결과 확인, 운영 입장 제한의 부하 특성이나 A/B 지연 차이 미측정
+- **화면:** 탐색·기능 근거, `sum by (node) (atlas_payment_approval_claim_total{job="approval-contract",result="ACQUIRED"})`
+- **구간:** 2026-12-16 12:26:51.626–12:27:00.826 UTC, 첫·마지막 표본 12:26:51.726·12:27:00.726, 실제 수집 시각 19개
+- **보는 법:** 승인 실행권 누적 `left` 14건, `right` 8건, 합계 22건; 결제 효과는 대역 장부와 DB에서 대조
+- **PNG SHA-256:** `5ef0668c7616ccc5b68b3692a663389df10092bf395b37a09168af098619bdfb`
+- **수집 응답 SHA-256:** `80a6cbe18a4d393ad066c7ea3ece4de11f351bee058e5681f93f7e2a2541a1e3`
+- **두 JVM 시험 빌드 SHA-256:** `212d6d0a549cff01565c84f0d0173a55d2557fd9fd93171fb753af460f21aa4f`, 기능·장애 같은 빌드
+
+기능·장애 회차의 manifest는 로컬 커밋 전 실행한 작업본의 파일 해시를 각각 남겼다. `42367be6`과 `4d312fa9`의 해당 소스 10개를 대조한 결과, 자식 실행 관리 클래스의 진단 설명 주석 외 추가 변경은 없었다.
+
+루프백에만 열린 두 JVM을 관찰하려고 Docker 네트워크에 포트를 추가로 공개하지 않았다. 실제 수집을 맡은 네이티브 Prometheus 화면에서 축·범례와 표본을 확인했다. 스택이 다른 기준선과 비교하거나, 빌드 시간과 그래프 구간을 결제 지연으로 해석하지 않는다.
+
 ## 결과와 한계
 
-기준선·후보 전후 비교, 프로세스 종료, 실시간 기한 및 통계 비교기의 실측 자료 검증은 **실행하지 않음**. p95/p99와 효과 건수 차이는 측정 전까지 미확인이다.
+A/B 전후 비교, 실제 41초·60초 경과 시험, 전체 51건 장애 반복 및 통계 비교기의 실측 자료 검증은 **실행하지 않음**. p95/p99와 A/B 호출 차이는 미확인이다.
 
 - **로컬 한계:** 동일 호스트와 PostgreSQL 조건, 운영 트래픽·멀티 AZ·실제 자금 효과 대표성 미확인
 - **표본 한계:** 100건 p99의 최댓값 인접 특성, 회차별·합산 분포 병기

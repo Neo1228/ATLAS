@@ -156,7 +156,8 @@ docker version
 [EXP-227의 격리 절차](../03-experiments/EXP-227-approval-reentry.md#검증-장치와-실행-계획)로 A·B 빌드별 같은 명령을 수행한다. 장치는 `ATLAS_AUTH_1342_OUT`이 없을 때 장시간 시험을 건너뛰되 기본 단위·통합 회귀는 항상 실행한다. Gradle 보고서의 skipped를 통과로 계산하지 않는다.
 
 ```sh
-out="$PWD/.local/out/issue-1342/$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
+: "${ATLAS_LOCAL:?Set the ignored output directory inside this worktree}"
+out="$ATLAS_LOCAL/out/issue-1342/$(git rev-parse --short HEAD)-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$out"
 ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tests 'com.atlas.payment.ApprovalReentryProcessIntegrationTest'
 ./gradlew :Atlas-application:test --tests 'com.atlas.ModularDataOwnershipTest' --tests 'com.atlas.ModuleBoundaryTest'
@@ -190,9 +191,9 @@ ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tes
 | 항목 | 구현 파일·경계 | 미확인 |
 |---|---|---|
 | T0·T1·T9·T11 | `ApprovalReentryProcessIntegrationTest`: 두 PID의 복귀와 정착 대조, 캠페인 주문 `CrossInstancePaymentRaceTest`, 동일 빌드 재기동·재전달 | 혼합 버전 제외 |
-| T2·T5 | `CrossInstancePaymentRaceTest`: 두 독립 락으로 승자/패자, `FOR UPDATE NOWAIT`, 동일 작업 lease와 예산, 만료 인수 뒤 늦은 성공·오류, 미인수 늦은 확정. `PaymentRecoveryIntegrationTest`: 오래된 대기 판정과 새 작업 lease | 실제 두 프로세스 겹침 분포와 DB 경계 확인 필요 |
-| T3·T4·T8 | `ApprovalWindowTest`의 ±1µs/정각/NULL, 사업자 응답과 저장 실패 테스트 | PostgreSQL과 단위 테스트 실행 필요 |
-| T6 | `ApprovalReentryNode`·`ApprovalNodeProcess`·`ApprovalScenarioDispatcher`. 시작 커밋 뒤 첫 GET 응답 전(승인 POST 전), 승인 효과 뒤 응답 전, 매입 커밋 뒤 owner 적용 전을 구분. B에서만 worker를 수동 poll. 합성 행만 시간을 이동하는 50건과 실제 시간 1건 계획 | 실제 프로세스 종료 및 복구 시간 미측정 |
+| T2·T5 | `CrossInstancePaymentRaceTest`: 두 독립 락으로 승자/패자, `FOR UPDATE NOWAIT`, 동일 작업 lease와 예산, 만료 인수 뒤 늦은 성공·오류, 미인수 늦은 확정. `PaymentRecoveryIntegrationTest`: 오래된 대기 판정과 새 작업 lease | DB 회귀 및 B 중첩 12건 확인, A/B 분포 미측정 |
+| T3·T4·T8 | `ApprovalWindowTest`의 ±1µs/정각/NULL, 사업자 응답과 저장 실패 테스트 | PostgreSQL·단위 시험 실행, 혼합 버전 미검증 |
+| T6 | `ApprovalReentryNode`·`ApprovalNodeProcess`·`ApprovalScenarioDispatcher`. 시작 커밋 뒤 첫 GET 응답 전(승인 POST 전), 승인 효과 뒤 응답 전, 매입 커밋 뒤 owner 적용 전을 구분. B에서만 worker를 수동 poll. 합성 행만 시간을 이동하는 50건과 실제 시간 1건 계획 | 프로세스 종료 3건 포함 장애 5건 확인, 전체 반복·실시간 기한 미실행 |
 | T7·T10 | `CrossInstancePaymentRaceTest`의 동시 취소/매입 펜스, `PayPalDefinitiveRejectionIntegrationTest`의 취소·만료 근거, `RemoteReservationCheckoutIntegrationTest`의 원격 claim 중 중첩 복귀(정상/만료/불명) | 실사업자 및 쿠폰 사용 중첩 미검증 |
 
 ### 계획과 구현의 차이
@@ -200,7 +201,7 @@ ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tes
 - **매입 근거:** `PaymentRequest`의 내부 매입 ID 추가, 저장한 매입을 옛 주문 상태로 덮지 않도록 제한
 - **조회 근거:** `PayPalRestClient`에서 빈 자원과 비정상 배열 구분, 기존 승인이 생긴 뒤 빈 주문을 반환하던 시험 입력 보정
 - **중단 인수:** `canResumeInterruptedApproval`의 작업 lease와 외부 호출 점유를 별도 검사, 30분 구매자 기한과 무관한 복구
-- **격리:** 자식 classpath에 전용 시작 클래스와 main runtime만 포함, 시험 전체 구성의 설정 덮어쓰기 방지
+- **격리:** `stageApprovalReentryNode`로 복사한 전용 시작 클래스와 main 런타임만 사용, 시험 설정의 운영 빈 덮어쓰기 방지
 - **공통 점유:** 안전 가드에 새 기능 플래그와 스키마 변경 0건, 배포·성능 채택은 [EXP-227](../03-experiments/EXP-227-approval-reentry.md) 판정 전까지 보류
 - **장애 증거:** T6의 첫 경계를 시작 커밋 뒤 최초 조회 수신으로 관찰, 승인 변경 송신 전 중단 확인
 - **관측:** 상태 태그와 시험의 익명 순번 사용, 분산 추적과 민감 거래 로그 추가 0건
@@ -241,7 +242,7 @@ ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tes
 아래 명령을 2026-12-16에 두 번 실행했다. 첫 실행은 테스트 소스의 `Map` import 누락으로 exit 1이었다. import만 추가해 다시 실행한 결과 exit 0이었다. JUnit XML 기준 15 suite 94건에서 실패·오류·건너뜀은 0건이다.
 
 ```sh
-export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
+: "${JAVA_HOME:?Set JAVA_HOME to JDK 25}"
 export PATH="$JAVA_HOME/bin:$PATH" ATLAS_TEST_FORKS=1
 unset ATLAS_TEST_SHARD ATLAS_AUTH_1342_OUT ATLAS_AUTH_1342_VARIANT ATLAS_AUTH_1342_MODE
 unset REAL_SANDBOX_OPT_IN PAYPAL_BASE_URL PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET PAYPAL_WEBHOOK_ID
@@ -266,7 +267,44 @@ java -version
 
 `env -u ATLAS_MEASURE_NO_DOCKER -u ATLAS_GUARD_PATTERN -u ATLAS_MEASURE_PREFIX -u ATLAS_GUARD_FAKE_CONTAINERS bash ../../../.omp/scripts/measure-lock.sh guard issue-1342-verify`는 다른 소유자의 Testcontainers를 확인하고 exit 6을 반환했다. 잠금 재획득·정리·스택 시작은 하지 않았다.
 
-PostgreSQL 통합, 두 프로세스 비교, 부하, 애플리케이션 서버 기동, 실제 사업자 호출은 **실행하지 않음**. 120초 복구 기준과 중복 호출 차이, p99는 [EXP-227](../03-experiments/EXP-227-approval-reentry.md)의 후속 검증 대상이다.
+별도 격리 실행에서 [EXP-227](../03-experiments/EXP-227-approval-reentry.md)의 PostgreSQL 회귀와 후보 B 두 프로세스 검증을 보강했다. 전용 로컬 PostgreSQL 18.6은 Flyway V67까지 적용했으며, 결제·환율은 루프백 대역만 사용했다.
+
+```sh
+# 격리 측정 잠금·guard 통과 후, 이 작업에만 붙인 고유 레이블을 사용한다.
+: "${ATLAS_TEST_LOOPBACK_SCOPE:?Set the verified owner label}"
+export ATLAS_TEST_LOOPBACK_SCOPE ATLAS_TEST_FORKS=1 TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1
+./gradlew --offline --no-daemon --no-watch-fs --max-workers=2 \
+  :Atlas-payment:checkstyleMain :Atlas-application:checkstyleTest :Atlas-application:test \
+  --tests 'com.atlas.payment.CrossInstancePaymentRaceTest' \
+  --tests 'com.atlas.payment.PaymentApprovalAbandonmentIntegrationTest' \
+  --tests 'com.atlas.payment.PaymentRecoveryIntegrationTest' \
+  --tests 'com.atlas.payment.PaymentLifecycleIntegrationTest*' \
+  --tests 'com.atlas.payment.PaymentWorkflowCrashWindowIntegrationTest' \
+  --tests 'com.atlas.payment.PayPalDefinitiveRejectionIntegrationTest' \
+  --tests 'com.atlas.order.RemoteReservationCheckoutIntegrationTest.repeatedReturnWhileRemoteClaimIsOpenNeverCapturesAheadOfStock'
+
+# 두 명령에는 서로 다른 작업트리 내부의 빈 출력 디렉터리를 지정한다.
+: "${ATLAS_AUTH_1342_CONTRACT_OUT:?Set the existing contract output directory}"
+unset ATLAS_AUTH_1342_OBSERVE
+export ATLAS_AUTH_1342_OUT="$ATLAS_AUTH_1342_CONTRACT_OUT" ATLAS_AUTH_1342_VARIANT=B ATLAS_AUTH_1342_MODE=contract
+./gradlew --offline --no-daemon --no-watch-fs --max-workers=2 :Atlas-application:test \
+  --tests 'com.atlas.payment.ApprovalReentryProcessIntegrationTest.independentNodesObserveExactlyOneBusinessEffectPerExpectedAttempt'
+
+: "${ATLAS_AUTH_1342_FAULT_OUT:?Set the existing fault output directory}"
+export ATLAS_AUTH_1342_OUT="$ATLAS_AUTH_1342_FAULT_OUT" ATLAS_AUTH_1342_MODE=fault-smoke
+./gradlew --offline --no-daemon --no-watch-fs --max-workers=2 \
+  :Atlas-application:bootJar :Atlas-application:checkstyleTest :Atlas-application:test \
+  --tests 'com.atlas.payment.ApprovalReentryProcessIntegrationTest.independentNodesObserveExactlyOneBusinessEffectPerExpectedAttempt'
+```
+
+- **시계:** 구매자 기한 판정은 애플리케이션 시각 사용, 작업 가용 시각과 재시도 창은 DB 시계 사용
+- **첫 DB 회귀:** 52건 중 2건 실패, 애플리케이션 시각이 DB 시각보다 앞선 경우의 점유 지연
+- **보정 뒤 DB 회귀:** 53건 성공, 앱 시각 +30초 회귀 포함
+- **후보 B 두 JVM:** 22건 정착, 서로 다른 JVM 유효 중첩 12건, 승인·매입·분개 시도당 각 1건
+- **후보 B 장애:** 프로세스 종료·응답 단절·한 차례 조회 불일치 5건 복구, 중복 효과·분개 0건
+- **시험 환경 보정:** 메일 연결 검사 비활성화, 입장 제한 dry-run, 운영 설정 변경 0건
+
+`ATLAS_AUTH_1342_OBSERVE=1`은 두 루프백 JVM을 수집하는 Prometheus가 첫·마지막 표본을 확인할 때만 켠다. 수집 도구 없이 켜면 30초 후 검증이 실패한다. 실제 사업자 호출, A/B 분포, 혼합 버전, 장애 전체 반복과 자연 경과 기한 검증은 후속 범위다.
 
 ## RDD 기록
 
