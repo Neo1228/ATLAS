@@ -99,7 +99,8 @@ public class InventoryReservationRepository {
     private List<LocationReservationItemRecord> findItems(UUID reservationId) {
         return jdbc.query("""
                 SELECT seller_id, sku_id, quantity FROM inventory_reservation_item
-                WHERE reservation_id = ? ORDER BY seller_id, sku_id""",
+                WHERE reservation_id = ? ORDER BY seller_id, sku_id COLLATE "C"
+                """,
                 (rs, row) -> new LocationReservationItemRecord(rs.getObject("seller_id", UUID.class), rs.getString("sku_id"), rs.getInt("quantity")), reservationId);
     }
     public int reserveAvailable(UUID locationId, UUID sellerId, String skuId, int quantity) {
@@ -128,6 +129,10 @@ public class InventoryReservationRepository {
     }
     public int transitionClaimed(UUID reservationId, LocationReservationStatus status) {
         return jdbc.update("UPDATE inventory_reservation SET status = ? WHERE reservation_id = ? AND status = 'CLAIMED'", status.name(), reservationId);
+    }
+    public void lockRestockKey(String restockKey) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
+                resultSet -> { }, "inventory-restock:" + restockKey);
     }
     public int insertRestock(String restockKey, UUID reservationId, UUID sellerId, String skuId, int quantity,
                              Instant createdAt) {

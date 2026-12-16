@@ -1743,6 +1743,73 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
     - 동시 로그인 시도가 주체 한도를 넘을 가능성
     - 인스턴스가 둘 이상이면 오래된 결제 스냅숏이 `PAID`로 되돌아갈 가능성(순서를 고정한 시험에서 재현, 현행 jar 2대 200회에서는 0회)
     - transaction mode pooler 뒤에서는 만료 sweep의 겹침, 정지
+
+### 교체 전 연결 예산 확인
+
+`ConnectionPoolBudgetHealthIndicator`의 `UP`은 앱 한 대에서 주 DB 경로를 쓰는 풀의 상한 합계가 배정량 이하라는 뜻이다.
+이 합계에는 주 풀, 활성 예약 상태 조회 풀, URL을 따로 지정하지 않은 검색 풀이 포함된다.
+
+별도 URL의 검색 풀과 projection, 독립 위치 풀은 교체 전 검사에 따로 반영한다.
+이전 앱이 연결을 반납할 때까지 단계별 생존 수에 포함한다.
+
+이 인스턴스의 `UP`은 교체 전체의 승인 조건이 아니다.
+자동 차단으로 전환하지 않았으며 기준과 한계는 [EXP-221](03-experiments/EXP-221-rollout-db-budget.md)에 기록한다.
+
+1. 실효 설정 확인: 구·신 revision의 프로필, 명령줄과 환경 변수 확인
+   - 앱: `ATLAS_REPORT_POOL_INVENTORY=true`로 준비 완료 시 `pool_inventory digest=… roles=…` 확인
+   - 독립 location: 배포 revision 및 `INVENTORY_LOCATION_DB_POOL_MAX` 확인
+2. 입력 작성: [예시 입력](../load-tests/pool-budget/cases/split.json)의 revision별 `roleOverrides`와 단계별 `live` 기입
+3. 물리 경로 확인: DB와 pooler의 매핑, 순허용량, 별칭 검토
+4. 결과 확인: 기본 `warn` 종료 0이어도 JSON의 `decision`과 `rows` 확인
+
+앱 로그에는 역할, 물리 풀 ID, 상한과 경로 구분만 기록한다. 같은 그룹의 노드는 지문이 같아야 한다. `--snapshot`은 기본 YAML과 현재 프로세스 환경만 읽으므로 실제 배포와 대조가 필요하다.
+
+마지막 연결을 돌려주기 전이라면 노드를 수신에서 뺐더라도 `live`에 남긴다. 재기동으로 한 대가 더 늘면 늘어난 단계도 적는다.
+
+| 실행 대상 | 입력 역할 |
+|---|---|
+| 앱 기본 | `primary` |
+| 예약 상태 조회와 상품 검색 | `reservation-status`, `catalog-query` |
+| 검색 read model과 정산 projection | `catalog-model`, `settlement-projection` |
+| 독립 위치 JVM | `location` |
+
+모델이 opensearch면 `catalog-model`만 빼고 주 풀은 유지한다. 예약 상태와 검색 URL이 공백인 검색은 주 경로와 같은 대상이다. 명시 URL은 `separateSearch:true`로 설정하고 별도 논리 경로를 지정하되, 같은 서버를 가리킬 가능성은 따로 확인한다.
+
+| 확인 항목 | 입력 기준 |
+|---|---|
+| 같은 호스트 한도 공유 | 직결 route나 pooler에 `"shared":["host-a"]` 추가 |
+| `netLimits` | 비앱 작업과 운영 예비분을 뺀 순허용량 |
+| `pooled:true` | 물리 pooler ID와 `clientLimit`, `serverLimit` |
+| 여러 pooler | 물리 pooler별 독립 ID |
+| 미확정 한도·매핑 | 수신 보류와 배포 주체 확인 |
+
+주소나 인증 정보는 입력하지 않는다. 한 pooler 안에서 여러 DB나 사용자 한도가 겹쳐 실제 상한을 모를 때도 보류 대상이다.
+
+`OVER`면 새 수신을 보류한다. `UNKNOWN`이면 누락된 경로와 한도 또는 지문부터 확인한다. 확정된 초과는 전체 결과가 `UNKNOWN`이어도 `rows`에 표시된다. 파싱 오류, 보고서 누락과 이전 지문은 정상 결과로 대신 쓰지 않는다.
+
+```sh
+./gradlew -q :Atlas-application:poolBudgetPreflight --args="--snapshot app"
+./gradlew -q :Atlas-application:poolBudgetPreflight --args="--snapshot location"
+./gradlew -q :Atlas-application:poolBudgetPreflight --args="--plan load-tests/pool-budget/cases/same.json --mode warn"
+# 차단 후보: 별도 검토한 계획 SHA-256과 각 그룹의 실제 지문을 사용
+./gradlew -q :Atlas-application:poolBudgetPreflight \
+  --args="--plan $PLAN --mode enforce --expected $APPROVED_PLAN_SHA256 --observed old=$OLD_DIGEST --observed new=$NEW_DIGEST"
+```
+
+#### 차단 후보와 롤백
+
+`enforce`는 해당 CLI 호출에만 적용한다. 계산 결과의 예상 지문을 다시 붙여 넣는 대신 배포 주체가 각 그룹의 최근 실효 지문을 독립적으로 확인한다. 주소는 지문에 들어가지 않으므로 실행 직전 실제 배치가 바뀌었는지도 확인한다.
+
+- JVM 종료 코드: `WITHIN` 0, 보류 3, 형식·입출력 오류 2
+- Gradle 실행: JVM 실패 시 Gradle 종료 상태와 해당 호출의 최신 JSON 모두 확인
+- 읽기 장애: URL 즉시 변경 금지, 신규 수신 보류 및 기존 정상 노드 유지
+- 이미 기동한 후보: 수신 제외, 진행 중 거래 처리 및 client/backend 반납 확인
+- 원복: 기존 설정을 다시 배치하는 단계의 신규 계산
+
+분리 45/15로 통과하던 최대 수요도 검색 URL을 비우면 주 서버 60으로 달라진다. 오경보라면 `warn`이나 기존 절차로 돌아가며, `ATLAS_REPORT_POOL_INVENTORY=false`는 로그만 끈다. 여기서 풀을 자동 증설하거나 업무 요청을 일괄 재시도하지 않으며 readiness도 그대로 둔다.
+
+### 다중 인스턴스에서 인증 주체 한도
+
 - **인증 주체 한도의 동작.**
   - 예약: 시도는 비밀번호 검증 전에 주체 칸 하나를 예약하고 성공하면 카운터 초기화
   - 거절: 한 주체에 동시 시도가 `ATLAS_AUTH_THROTTLE_SUBJECT_LIMIT`(기본 10)을 넘으면 넘는 몫은 비밀번호가 맞아도 401
@@ -2155,3 +2222,138 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 - instance 증설로 풀리지 않는 병목: 단일 row lock, 단일 Redis key, 단일 pool
 - provider call latency는 DB hold time에서 제외
 - saga 단계는 로컬 transaction, provider call, 보상, 복구 worker를 모두 기록
+
+## 다주문 광고 전환 귀속과 복구 (#1338)
+
+[EXP-223](03-experiments/EXP-223-ad-multi-order-attribution.md)의 빌드, 단위 및 구조 검사, PostgreSQL·Redis 통합 시험 41건을 통과했다. Grafana와 DB를 대조한 결과 전환은 주문 A만 기록했고, 늦은 환불과 확정 분쟁도 A의 전표에만 반영했다. 사전 등록 부하 비교는 **실행하지 않음**. 이 결과는 배포 승인이나 성능 증거가 아니다.
+
+[계획](plans/issue-1338-ad-multi-order-attribution.md)의 주문 단위 정책, 결제 시각 안정성, 비용을 확인하기 전에는 후보를 켜지 않는다.
+
+| `ATLAS_AD_ATTRIBUTION_MODE` | 신규 명시 전환 | 자동 대조와 보정 |
+|---|---|---|
+| `legacy`(기본) | 요청 시각 기준, 지정 주문의 일치 항목 | 기존 다주문 합산과 과거 무항목 전환 복원 유지 |
+| `single-order` | 공통 선택 결과와 다른 요청 주문은 409 `AD_CONFLICT` | 한 주문의 적격 항목만 기록, 창 만료 뒤 잠금 안에서 종료 재검사, 출처·배분 불일치 보정 보류 |
+| `pause` | 기존 재전송 200, 새 전환 503 `AD_ATTRIBUTION_PAUSED`와 `Retry-After` | 새 귀속, 후보 종료 중지, 기존 보정 대조, 일별 스냅숏 스케줄 유지 |
+
+`legacy`에는 다주문 합산 문제가 남아 있어 안전한 복구용 쓰기 모드가 아니다. `pause`에서도 과금, 클릭, 고객 환불은 계속된다.
+
+설정은 시작할 때 읽고 다른 값은 거부한다. 직접 실행은 환경 변수를 내보내고 Compose는 `--env-file` 또는 셸 변수로 전달한다. 요청 시각과 결제 기준 시각은 각각 마지막 유효 클릭부터 귀속 창 끝까지 양끝을 포함해야 한다. 후보는 결정 시각 이후의 결제를 제외하고 가장 이른 `PAID` 주문을 고른다. 동률이면 소문자 UUID 문자열 순이다. 명시 요청의 해시에는 요청 시각 또는 생략 표식을 쓰되 실적은 선택 주문의 UTC 날짜로 집계한다. 양쪽 토큰이 없는 과거 자료는 명시한 주문과 이전 요청 시각 기준만 허용한다.
+
+### 전환, 중단, 복구 순서
+
+1. 명시 전환 요청·자동 대조 차단, 진행 중인 트랜잭션 배출, 미확정 실적의 별도 마감 작업 정지
+2. 전체 노드의 `pause` 호환 버전 적용, 별도 읽기 트랜잭션에서 `AdServingService.auditConversionAttribution()`으로 분류 건수 확인
+3. 보류 행의 원본, 마감 재작성과 임의 재배분 금지, 정책 승인, 합성 검증 뒤 전체 노드의 후보 모드 통일 및 유입 재개
+4. 503은 대기 힌트 뒤 같은 ID, 본문으로 재전송, 409는 새 ID 자동 발급 금지. 입찰당 전환, 과금 1건과 항목 합계, 차감 출처, 후발 차이, 일별 마감값 대조 후 마감 재개
+5. 이상 발생 시 유입, 작업자 재차 차단 및 `pause` 복귀, 구버전 읽기 복원 시에도 다주문 쓰기 재개 금지, 실제 결제, 환불 유지
+
+`pause`를 지원하지 않는 구버전은 설정을 무시한다. 환경 변수만으로는 혼합 쓰기를 차단하지 못한다. 감사는 전체 이력을 순회하므로 요청 경로나 매 대조 주기에 붙이지 않는다. 신규 공개 감사 API는 없다.
+
+| 감사 분류 | 근거 |
+|---|---|
+| `MIXED` | 저장 주문 외 다른 주문에서 확인한 항목 |
+| `NO_SOURCE` | 주문 또는 항목 소속 불명 |
+| `NO_ITEMS` | 저장 항목 부재 |
+| `VALUE_MISMATCH` | 상품, 항목 내용, 합계 불일치 |
+| `ALLOCATION_DRIFT` | 기기록 출처별 차감과 현재 재구성 불일치 |
+| `CONSISTENT` | 기존 행의 근거 일치, 미처리 손실 0건 보장과 별개 |
+
+`purchase_order.updated_at`이 결제 뒤 달라진다면 불변 시각을 정하기 전까지 후보 채택을 보류한다.
+
+### 광고 귀속 관측
+
+- `atlas.ad.attribution.decision{path,outcome}`: `click`, `explicit`, `automatic`, `audit` 경로의 `accepted`(커밋 수락), `aborted`(롤백), `late`(닫힌 예약에 도착한 입력) 등 판정 기록
+- `atlas.ad.attribution.lock{path,phase,outcome}`: `wait`는 예약 조회 왕복 포함, `held`는 획득 후 완료 콜백까지의 보유 추정치, 잠금 획득 실패는 대기만 기록
+- `mixed`, `no_items`, `no_source`, `value_mismatch`, `allocation_drift`, `overflow`, `drift`, `lock_failed`, `id_conflict`: 1건부터 검토(추정 경보 기준)
+
+늦은 결제만 있고 새 입력이 없으면 `late`에 잡히지 않는다. 대조 횟수와 고유 영향 건수는 다르며 자동 대조의 보유 시간 합계도 실제 경과 시간과 다르다. 로그와 지표에는 토큰, 주문, 구매자 원문을 넣지 않는다.
+
+자동 대조는 후보별 트랜잭션에서 실패한 입찰만 롤백한다. 자동 누적 전환 금액은 해당 후보의 커밋 뒤 늘어난다. 다만 `atlas.ad.event`와 `atlas.ad.conversion.value_micros`에는 명시 요청의 시도도 포함되므로 두 지표만으로 전체 커밋 수를 판단하지 않는다.
+
+## 광고 환불 반영 지연 점검
+
+환불이 끝났는데 광고의 순매출이 그대로라면 원장 반영 지연과 이미 마감된 날짜의 고정값부터 구분한다. [EXP-224](03-experiments/EXP-224-ad-adjustment-scaling.md)의 p95 60초는 합성 실험 목표(추정)이며 운영 경보 기준이 아니다.
+
+1. 환불 상태가 `COMPLETED` 또는 `NOT_APPLICABLE`인지, 손실은 `POSTED`인 분쟁·역전인지 확인
+2. 전환 원본과 항목 스냅숏을 출처별 보정과 대조, 누락·중복 여부 및 잔액 확인, UTC 마감 일자의 조회값과 원장 구분
+3. `atlas.ad.conversion.adjustment.failed` 증가, 예약 잠금 대기, 전환, 보정과 캡처의 실행 시간 및 다음 시작까지의 대기 확인
+4. 대조 차이나 원천 지연 악화 시 실험 중단, 고객 환불 우선 처리와 마감 보류, 원인 제거 후 기존 전체 대조로 재확인
+
+페이지 크기 200은 회차 상한이 아니다. 하나의 전환에서 예외가 나도 다음 건으로 넘어가므로 삽입 0건만으로 복구를 선언하지 않는다. 출처별 차이 0건과 원본 불변을 확인하기 전에는 마감을 재개하지 않는다. 환불을 다시 요청하거나 원 전환·마감 스냅숏을 직접 수정하지 않는다.
+
+## 광고 전환 일별 마감과 누락일 복구
+
+- 근거: [ADR-0204](02-decisions/adr/ADR-0204-ad-daily-close-recovery.md), [EXP-225](03-experiments/EXP-225-ad-daily-close-recovery.md)
+- 대상: 캠페인별 UTC 날짜의 전환 순액과 건수
+- 경계: 지출, 노출, 클릭은 라이브 조회, ROAS 전체의 불변 보장은 제외
+
+| 설정 | 기본값 | 적용 기준 |
+|---|---|---|
+| `ATLAS_AD_CLOSE_MODE` | `paused` | 마감 쓰기 중지. `shadow`는 대조만, `guarded`는 검증한 쌍만 최초 저장 |
+| `ATLAS_AD_CLOSE_START_DAY` | 미지정 | 승인한 UTC 시작일 `YYYY-MM-DD` 없이는 신규 마감 중지 |
+| `ATLAS_AD_CLOSE_DISCOVERY_LIMIT` | 100 | 회차별 미등록 쌍 추가 상한 |
+| `ATLAS_AD_CLOSE_BATCH_SIZE` | 20 | 회차별 기한 도래 마감 상한 |
+| `ATLAS_AD_CLOSE_AUDIT_LIMIT` | 10 | 회차별 확정일 재점검 상한 |
+
+### 광고 귀속과 마감의 통합 점검
+
+- #1338의 `AdServingService.auditConversionAttribution()`과 #1340의 `reconcileForClose()` 모두 유지
+- `AdServingServiceImpl` 충돌 지점: 생성자와 전환 대조, 보정 처리, 항목 복원, 기존 직접 마감 진입점
+  - 단일 주문 모드의 적격 결제 시각과 UUID 문자열 순서 유지
+  - 선택한 주문의 항목만 반영하고, 혼합 주문·불완전 복원의 자동 보정 금지
+  - 원천 미결을 단순 삽입 0건으로 바꾸지 말고 회차 보고의 영향 범위와 사유 유지
+  - `auditConversionAttribution()`의 분류 집계는 원천 대조 참고용이며 마감 허가 근거에서 제외
+- 귀속 `ATLAS_AD_ATTRIBUTION_MODE=pause`: 신규 전환과 신규 마감 보류, 기존 환불 및 확정 전표 대조 유지
+- 마감 `ATLAS_AD_CLOSE_MODE=paused`: 신규 마감 중지, 전환과 보정 대조 유지
+- 후보별 롤백: 원 전환 UTC 날짜 또는 클릭 창의 해당 캠페인만 보류, 범위 미상의 조회 장애는 회차 전체 보류
+- 점검 앞당기기: 커밋한 전환과 새 보정의 원 전환 ID만 전달, 스냅숏을 쓰기 전에 같은 읽기 시점에서 출처 재확인
+- #1339의 후보 최적화는 마감 선행 조건에서 제외
+- 통합 커밋에서 단일 주문, 후발 환불, 미선택 주문의 환불, 부분 실패 재검증 전 마감 중지
+
+### 전환 순서
+
+1. 무조건 전날을 캡처하던 구버전의 실행 중지 확인
+2. V73 신규 표와 호환 버전의 기본 `paused` 확인, 기존 V65와 전환 대조·보정 경로 유지
+3. 격리 환경에서 승인한 시작일과 양수 한도를 지정한 후 `shadow`로 원천 차이 확인
+4. 주문·결제와 광고가 같은 읽기 시점을 공유하는지 확인 후 `guarded`로 소량 재개
+5. 첫 확정일의 순액·명세와 후발 차이 확인 후 한도 조정
+
+- 기본값 변경의 영향: 신규 일별 스냅숏 생성 중지, 미마감 날짜의 라이브 통계 유지
+- 환경 변수: [예시](../.env.example)와 [Compose](../compose.yaml)의 application 서비스에 다섯 키 명시
+- 전체 예약·만료까지 멈추는 `atlas.scheduling.enabled=false`를 광고 전용 중지 수단으로 사용 금지
+
+### 진단과 복구
+
+```sql
+SELECT state, last_reason, count(*) AS pairs, min(first_due_at) AS oldest_due
+FROM ad_close_day WHERE state <> 'SEALED'
+GROUP BY state, last_reason ORDER BY oldest_due;
+
+SELECT d.campaign_id, d.snapshot_date, d.state, d.generation, d.attempts, d.last_reason,
+       d.observed_at, d.input_count, d.input_digest, s.net_value_micros, s.conversion_count
+FROM ad_close_day d LEFT JOIN ad_conversion_daily_snapshot s USING (campaign_id, snapshot_date)
+WHERE d.campaign_id = :campaign_id AND d.snapshot_date = :snapshot_date;
+
+SELECT difference_kind, kind, count(*) AS sources,
+       sum(coalesce(current_micros, 0) - coalesce(previous_micros, 0)) AS delta_micros
+FROM ad_close_difference WHERE campaign_id = :campaign_id AND snapshot_date = :snapshot_date
+GROUP BY difference_kind, kind;
+```
+
+- `WAITING`: 30, 60, 120, 240초 후 재시도, 5번째 실패 시 `REVIEW` 전환
+- `REVIEW`: 누락 주문·항목과 확정 손실을 소유 모듈에서 대조하고 원인 해소 후 승인한 한 쌍만 `AdDailyCloseService.resumeClose(campaignId, day, expectedGeneration)`으로 재개
+- `LEGACY_REVIEW`: 당시 입력 부재로 후발 여부 미상, 자동 재확정 금지
+- `SEALED`: 최초 마감과 명세 보존, 기존 확정액에 차이를 다시 더하거나 원본 수정 금지
+- 미반영 경보: `UNRESOLVED` 발생 시 완료 환불과 광고 보정의 시차 확인, 후속 재점검에서 출처별 차이 검토
+- 차이표 판독: 동일 출처의 여러 관측 버전과 항목 근거 포함, 단순 합계를 현재 순액으로 해석 금지
+- 관측: [광고 대시보드](../grafana/dashboards/atlas-ad.json)의 등록 대기 수, 가장 오래된 대기, 사유별 판정, 새 차이와 단계별 시간 확인
+- 경보 후보(추정): 근거 없는 신규 확정 1건, 정상 대상 2회 연속 미진행, 검토 필요 상태 발생, 최초 기한에서 2시간 초과
+- 관측 한계: 등록 전 누락일은 대기 지표에서 제외, 전체 조회 실패 시 마지막 집계의 시각과 스케줄러 실패 지표 별도 확인
+- 롤백: 전 노드의 마감 모드만 `paused`로 전환하고 진행 중인 트랜잭션 종료 확인 후 기존 V65·V73 보존
+
+### 재기동 직후 확인
+
+- 순서: DB 복구와 쓰기 수락 확인 → 최초 마감·명세 조회 → 완료 환불 존재 확인 → 앱 readiness → 후발 차이 확인
+- 판정: 최초 순액과 명세는 유지, 확정 후 완료된 환불은 별도 `ADDED` 차이로 기록. 기존 마감의 `UNKNOWN_BASELINE` 유지
+- 근거: [EXP-225의 로컬 재기동](03-experiments/EXP-225-ad-daily-close-recovery.md#로컬-compose-전환재기동). 이 결과는 합성 DB에서 확인한 계약이며 운영 복구 시간이나 처리량으로 사용 금지
+- 증거 수집: 같은 합성 실행의 원본 Prometheus 표본과 DB 행을 먼저 확인한 후 실제 화면 캡처. 수집 중단·빈 화면은 통과에서 제외

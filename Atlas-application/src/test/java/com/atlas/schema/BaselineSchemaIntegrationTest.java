@@ -115,6 +115,9 @@ class BaselineSchemaIntegrationTest {
         assertThat(tableExists(jdbc, "ad_conversion_adjustment")).isTrue();
         assertThat(tableExists(jdbc, "payment_fx_quote")).isTrue();
         assertThat(tableExists(jdbc, "ad_conversion_daily_snapshot")).isTrue();
+        assertThat(tableExists(jdbc, "ad_close_day")).isTrue();
+        assertThat(tableExists(jdbc, "ad_close_fact")).isTrue();
+        assertThat(tableExists(jdbc, "ad_close_difference")).isTrue();
         assertThat(tableExists(jdbc, "subscription_invoice_attempt")).isTrue();
         assertThat(columnExists(jdbc, "product", "version")).isTrue();
         assertThat(jdbc.queryForObject("""
@@ -131,7 +134,7 @@ class BaselineSchemaIntegrationTest {
         assertThat(columnExists(jdbc, "purchase_order", "fulfillment_location_id")).isTrue();
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'",
-                Integer.class, schema)).isEqualTo(108); // V75 subscription_invoice_attempt와 Flyway 이력 포함
+                Integer.class, schema)).isEqualTo(111); // 기준 107개, V73에서 3개와 V75에서 1개 추가
     }
 
     @Test

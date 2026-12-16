@@ -1,6 +1,7 @@
 package com.atlas.ad.repository;
 
 import com.atlas.ad.model.AdReservationStatus;
+import com.atlas.ad.persistence.projection.AdCloseRows.Input;
 import com.atlas.ad.persistence.projection.AdProjections.AdBidReservation;
 import com.atlas.ad.persistence.projection.AdProjections.AdConversionCandidate;
 import com.atlas.ad.persistence.projection.AdProjections.AdConvertedCandidate;
@@ -42,7 +43,7 @@ public class AdBidRepository {
     public Optional<AdBidReservation> findReservation(UUID bidId) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token, conversion_closed_at
                 FROM ad_bid_reservation WHERE bid_id = ?
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
@@ -50,7 +51,7 @@ public class AdBidRepository {
     public Optional<AdBidReservation> findReservationForUpdate(UUID bidId) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token, conversion_closed_at
                 FROM ad_bid_reservation WHERE bid_id = ? FOR UPDATE
                 """, AdBidRepository::mapReservation, bidId).stream().findFirst();
     }
@@ -64,7 +65,7 @@ public class AdBidRepository {
     public List<AdBidReservation> findExpiredActive(Instant now, int limit) {
         return jdbc.query("""
                 SELECT bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token
+                       amount_micros, status, expires_at, created_at, frequency_key, attribution_token, conversion_closed_at
                 FROM ad_bid_reservation
                 WHERE status IN ('RESERVED', 'WON') AND expires_at <= ?
                 ORDER BY expires_at
@@ -79,7 +80,7 @@ public class AdBidRepository {
                 SET status = 'EXPIRED'
                 WHERE bid_id = ? AND status IN ('RESERVED', 'WON') AND expires_at <= ?
                 RETURNING bid_id, request_id, imp_id, campaign_id, creative_id, budget_date, shard_no,
-                          amount_micros, status, expires_at, created_at, frequency_key, attribution_token
+                          amount_micros, status, expires_at, created_at, frequency_key, attribution_token, conversion_closed_at
                 """, AdBidRepository::mapReservation, bidId, Timestamp.from(now));
         return rows.stream().findFirst();
     }
@@ -124,6 +125,36 @@ public class AdBidRepository {
                 row.getTimestamp("click_at").toInstant()), args.toArray());
     }
 
+    /** 마감 검사는 종료된 클릭도 포함한다. 다른 날 이미 전환된 예약은 재선택하지 않는다. */
+    public List<Input> findCloseInputs(UUID campaignId, Instant from, Instant to, long windowMillis) {
+        return jdbc.query("""
+                SELECT r.bid_id, c.seller_id, cr.product_id, cr.landing_sku_id, r.attribution_token,
+                       clicked.click_at, r.conversion_closed_at IS NOT NULL AS closed, conv.event_id, conv.order_id,
+                       conv.value_micros, r.status = 'CHARGED' AS charged, conv.occurred_at
+                FROM ad_bid_reservation r JOIN ad_campaign c ON c.campaign_id = r.campaign_id
+                LEFT JOIN ad_creative cr ON cr.creative_id = r.creative_id AND cr.campaign_id = r.campaign_id
+                LEFT JOIN ad_event conv ON conv.bid_id = r.bid_id AND conv.event_type = 'CONVERSION'
+                LEFT JOIN LATERAL (
+                    SELECT e.occurred_at AS click_at FROM ad_event e
+                    WHERE e.bid_id = r.bid_id AND e.event_type = 'CLICK' AND conv.event_id IS NULL
+                    UNION ALL
+                    SELECT max(e.occurred_at) FROM ad_event e
+                    WHERE e.bid_id = r.bid_id AND e.event_type = 'CLICK' AND e.occurred_at <= conv.occurred_at
+                    HAVING conv.event_id IS NOT NULL
+                ) clicked ON true
+                WHERE r.campaign_id = ? AND ((conv.occurred_at >= ? AND conv.occurred_at < ?)
+                    OR (conv.event_id IS NULL AND r.status = 'CHARGED' AND btrim(r.attribution_token) <> ''
+                        AND clicked.click_at >= ? AND clicked.click_at < ?))
+                ORDER BY r.bid_id
+                """, (row, number) -> new Input(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                row.getObject(3, UUID.class), row.getString(4), row.getString(5),
+                row.getTimestamp(6) == null ? null : row.getTimestamp(6).toInstant(), row.getBoolean(7),
+                row.getString(8), row.getObject(9, UUID.class), row.getObject(10, Long.class), row.getBoolean(11),
+                row.getTimestamp(12) == null ? null : row.getTimestamp(12).toInstant()),
+                campaignId, Timestamp.from(from), Timestamp.from(to), Timestamp.from(from.minusMillis(windowMillis)),
+                Timestamp.from(to));
+    }
+
     /** 이미 전환된 예약을 keyset 순서로 읽는다. 환불·분쟁 보정 reconciliation의 대상 목록이다. */
     public List<AdConvertedCandidate> findConvertedCandidates(Instant afterConvertedAt, UUID afterBidId, int limit) {
         StringBuilder sql = new StringBuilder("""
@@ -155,6 +186,20 @@ public class AdBidRepository {
                 row.getTimestamp("occurred_at").toInstant()), args.toArray());
     }
 
+    /** keyset 대상에서 빠진 과거 전환을 증거 없이 정상 또는 혼합 주문으로 분류하지 않는다. */
+    public long countUnresolvedConversions() {
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM ad_event e
+                LEFT JOIN ad_bid_reservation r ON r.bid_id = e.bid_id
+                LEFT JOIN ad_campaign c ON c.campaign_id = r.campaign_id
+                LEFT JOIN ad_creative cr ON cr.creative_id = r.creative_id
+                WHERE e.event_type = 'CONVERSION'
+                  AND (e.order_id IS NULL OR r.status IS DISTINCT FROM 'CHARGED'
+                    OR c.campaign_id IS NULL OR cr.creative_id IS NULL)
+                """, Long.class);
+        return count == null ? 0L : count;
+    }
+
     /** 귀속 창이 지난 미매칭 후보를 종료해 이후 reconciliation 배치에서 제외한다. */
     public boolean closeConversionCandidate(UUID bidId, Instant now) {
         return jdbc.update("""
@@ -181,12 +226,14 @@ public class AdBidRepository {
     }
 
     private static AdBidReservation mapReservation(ResultSet row, int number) throws SQLException {
+        Timestamp closed = row.getTimestamp("conversion_closed_at");
         return new AdBidReservation(row.getObject("bid_id", UUID.class).toString(),
                 row.getString("request_id"), row.getString("imp_id"),
                 row.getObject("campaign_id", UUID.class).toString(), uuidString(row, "creative_id"),
                 row.getDate("budget_date").toLocalDate().toString(), row.getInt("shard_no"),
                 row.getLong("amount_micros"), AdReservationStatus.valueOf(row.getString("status")),
                 row.getTimestamp("expires_at").toInstant(), row.getTimestamp("created_at").toInstant(),
-                row.getString("frequency_key"), row.getString("attribution_token"));
+                row.getString("frequency_key"), row.getString("attribution_token"),
+                closed == null ? null : closed.toInstant());
     }
 }

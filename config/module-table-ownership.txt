@@ -57,3 +57,6 @@ app ad ad_billing_ledger
 app ad ad_conversion_item
 app ad ad_conversion_adjustment
 app ad ad_conversion_daily_snapshot
+app ad ad_close_day
+app ad ad_close_fact
+app ad ad_close_difference

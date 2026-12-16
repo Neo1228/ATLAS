@@ -7,6 +7,7 @@ import com.atlas.account.model.AccountNotificationStatus;
 import com.atlas.account.model.AccountSuspensionActionType;
 import com.atlas.account.model.AuthAttemptScope;
 import com.atlas.ad.model.AdCampaignStatus;
+import com.atlas.ad.model.AdCloseState;
 import com.atlas.ad.model.AdCreativeStatus;
 import com.atlas.ad.model.AdEventType;
 import com.atlas.ad.model.AdLedgerEntryType;
@@ -94,6 +95,10 @@ class EnumCheckConstraintContractTest {
     /** "table.column" -> 그 컬럼의 값 집합을 소유하는 enum. */
     private static final Map<String, Class<? extends Enum<?>>> OWNERS = Map.ofEntries(
             Map.entry("ad_campaign.status", AdCampaignStatus.class),
+            Map.entry("ad_close_day.state", AdCloseState.class),
+            Map.entry("ad_close_fact.kind", AdCloseState.Kind.class),
+            Map.entry("ad_close_difference.kind", AdCloseState.Kind.class),
+            Map.entry("ad_close_difference.difference_kind", AdCloseState.Difference.class),
             Map.entry("ad_campaign.pacing", AdPacing.class),
             Map.entry("ad_creative.status", AdCreativeStatus.class),
             Map.entry("ad_bid_reservation.status", AdReservationStatus.class),

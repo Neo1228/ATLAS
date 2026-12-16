@@ -1,6 +1,7 @@
 package com.atlas.ad.repository;
 
 import com.atlas.ad.model.AdEventType;
+import com.atlas.ad.persistence.projection.AdProjections.AdStoredEvent;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Objects;
@@ -43,6 +44,26 @@ public class AdEventRepository {
                     Timestamp clickAt = row.getTimestamp("click_at");
                     return clickAt == null ? null : clickAt.toInstant();
                 }, bidId).stream().filter(Objects::nonNull).findFirst();
+    }
+
+    public Optional<Instant> findLatestClickAt(UUID bidId, Instant decisionAt) {
+        return jdbc.query("""
+                SELECT occurred_at FROM ad_event
+                WHERE bid_id = ? AND event_type = 'CLICK' AND occurred_at <= ?
+                ORDER BY occurred_at DESC LIMIT 1
+                """, (row, number) -> row.getTimestamp("occurred_at").toInstant(),
+                bidId, Timestamp.from(decisionAt)).stream().findFirst();
+    }
+
+    public Optional<AdStoredEvent> findStoredEvent(String eventId) {
+        return jdbc.query("""
+                SELECT event_type, bid_id, order_id, value_micros, payload_hash, received_at
+                FROM ad_event WHERE event_id = ?
+                """, (row, number) -> new AdStoredEvent(
+                AdEventType.valueOf(row.getString("event_type")), row.getObject("bid_id", UUID.class),
+                row.getObject("order_id", UUID.class), row.getObject("value_micros", Long.class),
+                row.getString("payload_hash"), row.getTimestamp("received_at").toInstant()),
+                eventId).stream().findFirst();
     }
 
     public Optional<String> findEventPayloadHash(String eventId) {

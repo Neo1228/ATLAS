@@ -2,8 +2,10 @@ package com.atlas.ad.service;
 
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
+import com.atlas.ad.model.AdAttributionCheck;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /** 매체의 OpenRTB 입찰 요청과 노출·클릭·전환 이벤트를 처리하는 계약. */
 public interface AdServingService {
@@ -19,6 +21,12 @@ public interface AdServingService {
 
     /** 완료된 환불을 원 전환의 불변 가치에 대한 보정(RETRACT)으로 멱등 기록한다. */
     int reconcileConversionAdjustments();
+
+    /** 전환과 보정의 성공·미결·실패 범위를 각각 기록한다. */
+    AdResponse.CloseReport reconcileForClose();
+
+    /** 저장 주문·항목·보정 출처를 읽기 전용으로 대조한다. 원문 ID와 token은 반환하지 않는다. */
+    Map<AdAttributionCheck, Long> auditConversionAttribution();
 
     /** UTC 날짜 하루의 캠페인별 전환 가치·건수를 고정 스냅숏으로 멱등 캡처한다. */
     int captureConversionDailySnapshot(LocalDate day);

@@ -187,6 +187,27 @@ sum by (outcome) (
   - 재개 조건: 새 독점 슬롯, 호스트 load1 8 및 Colima load1 3 이하의 연속 표본
 - Grafana 렌더링: 공식 이미지 확보와 렌더 요청은 성공, 화면에 `No data`가 표시돼 증거에서 제외
 
+## V75 적용 수 검증의 정정
+
+- 재현: [#1347](https://github.com/Neo1228/ATLAS/pull/1347) CI의 `expected 1 but was 3`
+- 변경 원인: 이전 격리 환경의 V67 이후에 앱 V68과 V69가 합류
+- 검사 범위: 격리한 PostgreSQL의 `classpath:db/migration`, 정산 투영 Flyway 제외
+
+기존 시험은 V67 이후 실행한 마이그레이션을 모두 V75의 적용 수로 셌다. 잔여 버전 중 V75 미만의 마지막 버전까지 먼저 진행한 뒤, V75의 대기와 적용을 한 건으로 나눠 확인한다. V67에서 만든 부모와 청구서 스냅샷의 보존, 키 유일성 및 재실행 0건 기준은 그대로다.
+
+- 재검증 지점: `e8a4ab33`, JDK 25.0.5와 PostgreSQL 18.6
+- 실행 결과: 30초, 종료 코드 0, 마이그레이션 1건과 기준 스키마 5건 통과
+- Flyway 기록: V67에서 V68과 V69의 2건 적용, V69에서 V75의 1건 적용, V75 재실행 0건
+- 보존 확인: 부모와 청구서 스냅샷 동일, 시도 이력 0건, 동일 결과 키의 두 번째 삽입 거절
+
+```sh
+export ATLAS_SETTLEMENT_PROJECTION_ENABLED=false ATLAS_PAYMENT_PROVIDER=disabled ATLAS_TEST_FORKS=1
+ATLAS_TEST_POSTGRES_OWNER="$tag" ./gradlew --max-workers=2 --console=plain --no-daemon \
+  :Atlas-application:test --rerun \
+  --tests 'com.atlas.order.subscription.SubscriptionInvoiceMigrationIntegrationTest' \
+  --tests 'com.atlas.schema.BaselineSchemaIntegrationTest'
+```
+
 ## 한계와 복구
 
 A는 원본 바이너리가 아니다. 발행 정렬의 구독 ID 보조 키와 V75는 A와 B에 공통이다. 기존 호출 형태를 유지해 상태 판정과 키 보장 여부를 비교하며 원본 대비 성능 개선으로 해석하지 않는다.

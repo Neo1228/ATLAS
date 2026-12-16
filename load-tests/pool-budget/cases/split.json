@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "groups": [
+    {
+      "id": "old",
+      "revision": "A",
+      "roleOverrides": {
+        "primary": 10,
+        "reservation-status": 5,
+        "catalog-query": 5
+      },
+      "separateSearch": true
+    },
+    {
+      "id": "new",
+      "revision": "B",
+      "roleOverrides": {
+        "primary": 10,
+        "reservation-status": 5,
+        "catalog-query": 5
+      },
+      "separateSearch": true
+    }
+  ],
+  "phases": [
+    {
+      "id": "stable",
+      "live": {
+        "old": 2,
+        "new": 0
+      }
+    },
+    {
+      "id": "overlap",
+      "live": {
+        "old": 2,
+        "new": 1
+      }
+    },
+    {
+      "id": "replaced",
+      "live": {
+        "old": 1,
+        "new": 1
+      }
+    }
+  ],
+  "routes": [
+    {
+      "id": "main",
+      "groups": [
+        "old",
+        "new"
+      ],
+      "roles": [
+        "primary",
+        "reservation-status"
+      ],
+      "target": "app",
+      "pooled": false
+    },
+    {
+      "id": "read",
+      "groups": [
+        "old",
+        "new"
+      ],
+      "roles": [
+        "catalog-query"
+      ],
+      "target": "read",
+      "pooled": false
+    }
+  ],
+  "netLimits": {
+    "app": 45,
+    "read": 15
+  }
+}

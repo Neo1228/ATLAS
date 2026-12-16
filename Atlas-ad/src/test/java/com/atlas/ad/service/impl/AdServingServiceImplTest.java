@@ -27,7 +27,7 @@ import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.repository.AdCampaignRepository;
 import com.atlas.ad.repository.AdEventRepository;
 import com.atlas.ad.repository.AdLedgerRepository;
-import com.atlas.ad.repository.AdStatsRepository;
+import com.atlas.ad.service.AdDailyCloseService;
 import com.atlas.ad.service.AdFrequencyCap;
 import com.atlas.order.service.OrderService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -126,7 +126,7 @@ class AdServingServiceImplTest {
         UUID bidId = UUID.randomUUID();
         AdBidReservation reservation = new AdBidReservation(bidId.toString(), "req", "imp", campaignId.toString(),
                 creativeId.toString(), LocalDate.ofInstant(NOW, ZoneOffset.UTC).toString(), 0, 1_000_000,
-                AdReservationStatus.RESERVED, NOW.plusSeconds(300), NOW, "atlas:ad:freq:key", "token");
+                AdReservationStatus.RESERVED, NOW.plusSeconds(300), NOW, "atlas:ad:freq:key", "token", null);
         when(bids.findReservationForUpdate(bidId)).thenReturn(Optional.of(reservation));
         when(bids.transitionReservation(bidId, AdReservationStatus.RESERVED, AdReservationStatus.RELEASED))
                 .thenAnswer(invocation -> {
@@ -153,8 +153,8 @@ class AdServingServiceImplTest {
             AdBidRepository bids, AdFrequencyCap frequencyCap, PlatformTransactionManager transactions) {
         return new AdServingServiceImpl(campaigns, budgets, bids, mock(AdEventRepository.class),
                 mock(AdLedgerRepository.class), mock(AdConversionAdjustmentRepository.class),
-                mock(AdStatsRepository.class),
-                new AdProperties(300_000, 1_000, 200, 30_000, 8, 604_800_000, 200),
+                mock(AdDailyCloseService.class),
+                new AdProperties(300_000, 1_000, 200, 30_000, 8, 604_800_000, 200, "legacy"),
                 mock(OrderService.class), Optional.of(frequencyCap), Clock.fixed(NOW, ZoneOffset.UTC),
                 new SimpleMeterRegistry(), transactions);
     }

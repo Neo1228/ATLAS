@@ -44,6 +44,13 @@ dependencies {
 }
 
 tasks.named('test') {
+    // EXP-224는 독립 DB와 단일 JVM에서 측정한다. 새 결과가 필요한 요청에 캐시를 재사용하지 않는다.
+    if (System.getenv('ATLAS_1339_MATRIX')) {
+        maxHeapSize = '1g'
+        maxParallelForks = 1
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf('EXP-224 raw evidence') { true }
+    }
     // 모듈 table 소유권 검사는 application 밖의 migration과 Java SQL literal을 읽는다. Gradle 기본 입력에
     // 포함되지 않으므로, manifest나 다른 모듈 source가 바뀌면 테스트를 다시 실행하게 한다.
     inputs.files(rootProject.file('config/module-table-ownership.txt'))
@@ -59,3 +66,30 @@ tasks.named('test') {
 
 // 모든 모듈이 공유하는 패키지 구조 규칙(config/archunit)을 이 모듈의 테스트로도 실행한다.
 sourceSets.test.java.srcDir rootProject.file('config/archunit')
+
+// 서버·Flyway를 시작하지 않는 독립 진입점. bootJar의 main 탐색과 운영 classpath에는 넣지 않는다.
+sourceSets {
+    preflight {
+        compileClasspath += sourceSets.main.output + configurations.compileClasspath
+        runtimeClasspath += sourceSets.main.output + configurations.runtimeClasspath
+    }
+    test {
+        compileClasspath += sourceSets.preflight.output
+        runtimeClasspath += sourceSets.preflight.output
+    }
+}
+
+tasks.register('poolBudgetPreflight', JavaExec) {
+    group = 'verification'
+    description = '교체 단계마다 직결·풀러 연결 예산을 별도 검증한다.'
+    classpath = sourceSets.preflight.runtimeClasspath
+    mainClass = 'com.atlas.application.config.ConnectionPoolPreflight'
+    workingDir = rootProject.projectDir
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}
+
+tasks.named('test') {
+    inputs.files(rootProject.fileTree('load-tests/pool-budget/cases'))
+    inputs.file(file('src/main/resources/application.yml'))
+    inputs.file(rootProject.file('Atlas-inventory-location/src/main/resources/application.yml'))
+}
