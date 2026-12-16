@@ -1,6 +1,6 @@
 # 결제 승인 복귀 시 중복 승인 요청 억제와 만료 후 복구 검증
 
-- Refs #1342 · [제안 원문](https://github.com/Neo1228/ATLAS/issues/1342) · 2026-12-16 · 로컬 구현 · 두 프로세스 비교·실험·실결제 **실행하지 않음** · [검증 기록 EXP-227](../03-experiments/EXP-227-approval-reentry.md)
+- Refs #1342 · [제안 원문](https://github.com/Neo1228/ATLAS/issues/1342) · 2026-12-16 · 로컬 구현 · 선택 테스트 검증 · 두 프로세스 비교·실험·실결제 **실행하지 않음** · [검증 기록 EXP-227](../03-experiments/EXP-227-approval-reentry.md)
 - 기준선: `main`의 `5d9d63ac27686c341274003c651ff2b2214ff9a0`. 경로는 이 worktree의 루트 기준이다. 아래의 신규 표본·지연·예산·예시 금액·목표는 **추정**이며, 과거 측정과 현재 코드 상수만 사실로 표시한다.
 - 시작점: `CrossInstancePaymentRaceTest`에서 같은 결제에 대해 별도 소유자 락을 가진 두 서비스가 복귀했을 때 **주문 조회, 승인 변경 호출, 중복 제거된 승인 효과**를 각각 센다. 회귀 시험을 통과시키기 위해 대역의 중복 제거를 끄거나 두 번째 요청을 누락시키지 않는다.
 
@@ -224,6 +224,8 @@ ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tes
 - **승인 실행권:** 값 고정 다음 `reservePhase`·`claimLocked`, 커밋 다음 사업자 호출, `finalizePhase`의 토큰 검증 유지
 - **검증 조합:** #1344의 잠금 대기 중 기한 만료 + #1342의 중복 복귀·만료 인수·결과 저장 롤백 회귀
 
+#1344의 구현 `36553780`은 `requireInitialAttempt`로 새 시도만 제한하며, 행 락 안에서 `saveAndFlush` 전후에 `prepared.requireValid`를 호출한다. 이미 저장한 값은 그보다 먼저 `Snapshot.REUSED`로 반환한다. #1342와 합치면 이 경계 뒤에 승인 점유를 저장해야 하며, 결합한 빌드의 실행 결과는 없다.
+
 결합 리뷰에서 #1344의 테스트를 고칠 때 새 환율로 재계산한 값을 승인 결과의 정답으로 쓰지 않는다. 주문 생성 응답 유실로 외부 주문 ID가 비어 있어도 이미 고정한 값이 있으면 같은 금액과 요청 ID로 복구한다.
 
 #### 보호 브랜치 환불 변경의 별도 통합
@@ -234,7 +236,37 @@ ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tes
 - **재검증:** owner 락 범위가 달라진 최종 코드에서 복귀·취소·만료 인수와 환불 인수·콜백 중첩 회귀
 - **제외:** 보호 브랜치의 마이그레이션 편입, 환불 계약 변경, 결합 결과 주장
 
-Gradle 빌드·단위/통합·두 프로세스·부하·서버 실행·실제 사업자 호출은 **실행하지 않음**. 실제 120초 수렴과 정상 중복 호출 감소뿐 아니라 p99도 아직 평가 대상이다. 후속 실행 결과에는 명령·종료 코드·한계를 남긴다.
+### 로컬 검증 명령과 결과
+
+아래 명령을 2026-12-16에 두 번 실행했다. 첫 실행은 테스트 소스의 `Map` import 누락으로 exit 1이었다. import만 추가해 다시 실행한 결과 exit 0이었다. JUnit XML 기준 15 suite 94건에서 실패·오류·건너뜀은 0건이다.
+
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home
+export PATH="$JAVA_HOME/bin:$PATH" ATLAS_TEST_FORKS=1
+unset ATLAS_TEST_SHARD ATLAS_AUTH_1342_OUT ATLAS_AUTH_1342_VARIANT ATLAS_AUTH_1342_MODE
+unset REAL_SANDBOX_OPT_IN PAYPAL_BASE_URL PAYPAL_CLIENT_ID PAYPAL_CLIENT_SECRET PAYPAL_WEBHOOK_ID
+unset BOK_ECOS_API_KEY ATLAS_PAYPAL_CAPTURE_BASE_URL
+java -version
+./gradlew --offline --no-daemon --no-watch-fs --max-workers=2 \
+  :Atlas-application:bootJar :Atlas-payment:checkstyleMain :Atlas-payment:checkstyleTest \
+  :Atlas-application:checkstyleMain :Atlas-application:checkstyleTest \
+  :Atlas-payment:test --tests 'com.atlas.payment.provider.paypal.PayPalPaymentProviderTest*' \
+    --tests 'com.atlas.payment.provider.paypal.PayPalRestClientFailureTest*' \
+    --tests 'com.atlas.payment.provider.paypal.PayPalRejectionReplayTest*' \
+    --tests 'com.atlas.payment.service.impl.ApprovalWindowTest' \
+  :Atlas-application:test --tests 'com.atlas.application.service.PaymentRecoverySchedulerTest*' \
+    --tests 'com.atlas.payment.ApprovalReentryProcessIntegrationTest.fixtureKeepsUnaggregatedCallsAndRejectsMissingChangedAndDifferentKeys' \
+    --tests 'com.atlas.ModuleBoundaryTest' --tests 'com.atlas.ModularDataOwnershipTest' \
+    --tests 'com.atlas.ServiceLayerBoundaryTest'
+```
+
+- **결제:** PayPal 로컬 계약과 승인 기한 경계, 8 suite 54건
+- **애플리케이션:** 복구 scheduler와 대역 장부 제어, 모듈 경계 및 테이블 소유권, 7 suite 40건
+- **산출물:** `Atlas-application/build/libs/Atlas-application.jar`, 두 모듈의 `build/test-results/test` XML
+
+`env -u ATLAS_MEASURE_NO_DOCKER -u ATLAS_GUARD_PATTERN -u ATLAS_MEASURE_PREFIX -u ATLAS_GUARD_FAKE_CONTAINERS bash ../../../.omp/scripts/measure-lock.sh guard issue-1342-verify`는 다른 소유자의 Testcontainers를 확인하고 exit 6을 반환했다. 잠금 재획득·정리·스택 시작은 하지 않았다.
+
+PostgreSQL 통합, 두 프로세스 비교, 부하, 애플리케이션 서버 기동, 실제 사업자 호출은 **실행하지 않음**. 120초 복구 기준과 중복 호출 차이, p99는 [EXP-227](../03-experiments/EXP-227-approval-reentry.md)의 후속 검증 대상이다.
 
 ## RDD 기록
 

@@ -11,8 +11,10 @@
 
 | 항목 | 사전 등록 |
 |---|---|
-| A | `0902d3f0dfc515927e4bbdf72394757dbe0a41de`: `5d9d63ac`의 동작 + 계획·시험 장치만 |
-| B | `b2e32af7d0f5067f3fb8fa2164b38a3ddbec162e`의 후보 구현, A와 동일한 시험 장치 |
+| A | `0902d3f0dfc515927e4bbdf72394757dbe0a41de` + 시험 전용 import 보정 |
+| B | `b2e32af7d0f5067f3fb8fa2164b38a3ddbec162e`의 후보 구현 + 같은 import 보정 |
+
+기준선의 운영 코드는 `5d9d63ac`과 같다. A의 격리 작업트리를 준비할 때는 누락 import만 추가한 `65d69e6e9950cd693a54ff4acf6cc3ea15eedb8d`를 로컬 cherry-pick 대상으로 사용한다. B에도 같은 변경을 반영해 시험 장치의 해시를 맞춘다.
 | 격리 | JDK 25, 전용 PostgreSQL 18.6 DB, 조건별 동일 SHA의 두 PID |
 | 자원 | JVM당 논리 프로세서 설정 2, 최대 힙 768 MiB, DB 풀 10 |
 | 입력 | 초기값 1342, SKU 재고 120, 주문당 17,200원, 쿠폰 미사용 |
@@ -55,6 +57,18 @@ python3 docs/03-experiments/evidence/exp-227/compare.py "$baseline_output" "$can
 ```
 
 결과는 저장소에서 제외한 `.local/out`에 둔다. 비교기가 읽는 `manifest.json`, `requests.ndjson`, `effects.csv`, `states.csv`, `recovery.csv`, `resources.csv`와 Gradle 테스트 XML을 조건마다 보관한다. 결과 파일이 없거나 표본·중첩·복구 조건이 부족하면 성공으로 간주하지 않는다.
+
+## 로컬 검증 기록
+
+- **환경:** 2026-12-16 로컬 Mac, JDK 25.0.5.1, Gradle 9.8.2, offline 구성, 최대 worker 2·테스트 fork 1
+- **첫 실행:** exit 1, `:Atlas-application:compileTestJava`의 `ApprovalNodeProcess`에서 `Map` import 누락
+- **보정:** `65d69e6e`에 시험 소스의 import만 추가, 운영 코드와 스키마 변경 0건
+- **재실행:** exit 0, 37초, `bootJar` 및 양쪽 모듈의 compile·Checkstyle·선택 시험 성공
+- **JUnit XML:** 결제 모듈 8 suite 54건, 애플리케이션 7 suite 40건, 실패·오류·건너뜀 0건
+- **격리 검사:** `measure-lock.sh guard issue-1342-verify` exit 6, 다른 소유자의 Testcontainers 감지, Database·프로세스 계약 시험 제외
+- **명령 기록:** [로컬 검증 명령](../plans/issue-1342-payment-auth-reentry.md#로컬-검증-명령과-결과)
+
+37초는 Gradle 명령의 실행 시간이다. 결제 요청의 지연이나 처리량 측정값은 아니다. 결제 모듈 시험은 첫 실행에서 끝났으며 재실행 시 Gradle 증분 결과를 XML로 확인했다.
 
 ## 결과와 한계
 
