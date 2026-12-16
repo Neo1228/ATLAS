@@ -1,6 +1,7 @@
 # #1336 증설·교체 중 전용 풀을 포함한 DB별 연결 예산 검증
 
-- 상태: 코드·시험·실험 하네스 작성 · 빌드/시험/실험 실행하지 않음 · [이슈 #1336](https://github.com/Neo1228/ATLAS/issues/1336) · Refs #1336
+- 상태: 구현 및 지정 JUnit 39건 통과, 실DB와 부하 측정 미실행
+- 관련 이슈: [이슈 #1336](https://github.com/Neo1228/ATLAS/issues/1336), Refs #1336
 - 기준: `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`. 코드·설정 기본값과 과거 근거, 그로부터 계산한 상한은 사실과 산식으로 구별했다. 신규 조건·표본·허용선은 **추정**이며 실행 결과는 없다.
 - 첫 재현: 실제 `application.yml`을 읽는 시험에서 주 연결 최대 10, 인스턴스 예산 10, 예약 조회 5, URL 없는 검색 조회 5를 켠다. 기존 검사 `UP`과 같은 대상의 최대 20을 나란히 출력한다. 이는 **설정 상한의 차이**이지 연결 20개 사용이나 응답 지연이 관측됐다는 뜻이 아니다.
 
@@ -169,11 +170,17 @@ done
 export ATLAS_MEASURE_LOCK="$(git rev-parse --path-format=absolute --git-common-dir)/../.omp/scripts/measure-lock.sh"
 test -x "$ATLAS_MEASURE_LOCK" || exit 1
 export OUT="$PWD/.local/out/issue-1336/$(date -u +%Y%m%dT%H%M%SZ)"
-bash load-tests/pool-budget/run.sh --base 5d9d63ac27686c341274003c651ff2b2214ff9a0 --topologies same,split,pooled --seed 1336 --rate 40 --seconds 180 --pairs 3 --out "$OUT"
+env -u DOCKER_HOST DOCKER_CONTEXT=colima bash load-tests/pool-budget/run.sh --base 5d9d63ac27686c341274003c651ff2b2214ff9a0 --topologies same,split,pooled --seed 1336 --rate 40 --seconds 180 --pairs 3 --out "$OUT"
 python3 -B load-tests/pool-budget/judge.py --input "$OUT" --expected load-tests/pool-budget/cases/expected.json
 ```
 
-하네스는 기준 SHA를 `git archive`로 독립 빌드한다. 후보와 공통 계측만 동일하게 적용한다. 측정 잠금은 acquire·release 호출에만 `ATLAS_MEASURE_NO_DOCKER=1`을 붙여 호스트 전체 볼륨 정리를 막는다. `docker ps` 성공과 동일한 Docker 컨텍스트를 먼저 확인하고 `env -u ATLAS_MEASURE_NO_DOCKER "$ATLAS_MEASURE_LOCK" guard "$TAG"`로 실제 소유 라벨을 검사한다. 타 작업·소유권 불명·잠금 부재 시 중단한다. 주기적 heartbeat와 종료 시 소유 태그 확인을 유지한다. heartbeat로 만료를 연장할 수 없으므로 archive 준비와 각 A/B 쌍을 별도로 잠그고 매번 반환한다. Colima 컨텍스트가 잠금 스크립트의 소켓과 일치해야 하며 전역 prune은 금지한다.
+기준 SHA와 후보는 각각 `git archive`로 분리해 동일한 계측 코드를 넣어 빌드한다. 잠금의 heartbeat는 생존 신호이며 만료 시간을 연장하지 않는다. archive 준비와 A/B 한 쌍을 별도로 잠그고 각 작업 종료 뒤 잠금을 반환한다.
+
+- Docker 전제: `docker ps` 성공, Colima 컨텍스트와 측정 잠금의 소켓 일치
+- 잠금 확인: `env -u ATLAS_MEASURE_NO_DOCKER "$ATLAS_MEASURE_LOCK" guard "$TAG"`로 실제 소유 라벨 확인
+- 실행 중단 조건: 타 작업 실행, 소유권 불명 또는 잠금 부재
+- 볼륨 정책: acquire와 release에만 `ATLAS_MEASURE_NO_DOCKER=1` 적용, 전역 prune 금지
+- 종료 확인: heartbeat와 소유 태그 대조, 자기 Compose 프로젝트만 정리
 
 ### 측정·실패 판정과 복구
 
@@ -193,12 +200,27 @@ python3 -B load-tests/pool-budget/judge.py --input "$OUT" --expected load-tests/
 
 ### 구현 인계와 편차 (2026-12-16)
 
-- 위 파일 계획과 [EXP-221](../03-experiments/EXP-221-rollout-db-budget.md)의 부하·판정 절차를 작성했다. 기본값을 유지하며 `ATLAS_REPORT_POOL_INVENTORY=true`에서만 준비 완료 지문을 남긴다. 앱에 전체 연결 예산이나 수신 차단 권한을 주지 않는다.
-- 입력 형식 보완: 명시적 검색 URL이 있으면 해당 group에 `separateSearch:true`를 둔다. 경로를 분리할 수 있다는 의미이지 물리 서버가 다르다는 증거는 아니다. 같은 서버에 대한 이름은 같은 `target` 또는 검증된 `shared`로 묶는다. 배포 전 매핑은 보고서를 읽는 승인 주체가 책임진다. [운영 가이드](../operations-guide.md#교체-전-연결-예산-확인) 참조.
-- 하네스는 `orchestrate.py`에서 격리·기동·교체하며 `BudgetProbe.java`와 `LocationBudgetProbe.java`는 비교용 archive에만 동일하게 삽입한다. 정답표는 공유 DB의 직결 8, 실제 부하 비교는 독립 위치 DB 10으로 구분했다. 새 API·운영 마이그레이션은 없다. 장애 셀의 순서 역전·재기동·수동 경로 변경은 계산 시험으로 고정했다. 위치 지연·새 준비 실패와 실제 연결 잔류의 강제 주입은 별도 격리 검증에 남기며 수치에 섞지 않는다.
-- 빌드, 단위·통합·정답표·장애·부하 시험, 앱 기동, 측정은 **실행하지 않음**. 6절 명령 전에 `python3 -B load-tests/pool-budget/judge_test.py`로 재시도·마감·분모·누락 판정부터 확인한다. #1337·#1343과 같은 설정·교체 창을 확인하고, EXP 인벤토리 공통 파일 병합 시 원본 JSONL을 합친 뒤 재생성한다.
+- 작성 범위: [EXP-221](../03-experiments/EXP-221-rollout-db-budget.md)의 부하 및 판정 절차, 기본값 유지
+- 런타임 변경: `ATLAS_REPORT_POOL_INVENTORY=true`에서 준비 완료 뒤 지문 출력, 수신 차단 권한 부여 0건
+- 스키마와 API: 운영 마이그레이션과 API 변경 0건
 
-## 8. RDD 기록
+명시적 검색 URL은 해당 그룹에 `separateSearch:true`로 표시한다. 별도 경로라는 뜻이며 독립 DB라는 증거는 아니다. 배포 주체가 같은 서버의 별칭을 동일 `target`이나 검증된 `shared`로 묶는 절차는 [운영 가이드](../operations-guide.md#교체-전-연결-예산-확인)에 적었다.
+
+`orchestrate.py`는 격리 환경의 기동과 교체를 맡는다. `BudgetProbe.java`와 `LocationBudgetProbe.java`는 양쪽 비교용 archive에만 동일하게 넣는다. 정답표의 공유 DB 직결 상한 8과 실제 부하 비교의 독립 위치 DB 상한 10을 구분했다.
+
+| 검증 경계 | 확인 방식과 상태 |
+|---|---|
+| 순서 역전과 재기동 | 단계별 생존 수를 고정한 계산 시험 작성 |
+| 검색 경로 수동 전환 | 경로와 지문 검증 시험 작성 |
+| 위치 지연, 신규 준비 실패, 연결 잔류 | 별도 장애 주입 미실행 |
+| 재시도, 마감, 분모, 누락 | `python3 -B load-tests/pool-budget/judge_test.py` 5건 통과 |
+| JDK 25 빌드와 지정 단위·설정 시험 | JAR 2개, JUnit 39건 통과 |
+| preflight 계산과 증거 검사 | 정답표 4종 일치, 증거 누락 시 종료 3 |
+| PostgreSQL 통합 및 실험 | 타 Testcontainers로 guard 종료 6, 기동 0건 |
+
+실행 명령과 결과는 [EXP-221](../03-experiments/EXP-221-rollout-db-budget.md)에 기록했다. #1337 및 #1343과 같은 설정과 교체 구간인지 대조한 뒤 실험한다. EXP 인벤토리 공통 파일을 병합할 때는 원본 JSONL을 합쳐 다시 만든다.
+
+## 8. RDD
 
 **이력서 한 줄 초안(실측 전):** 교체 중 주문·복구 지연 위험 → 주 풀 10과 실제 활성 역할 최대 20의 차이 및 독립 대상 오경보 분석 → 구·신 동시 생존 단계별 직결·풀러 분리 판정 → 로컬 검증에서 알려진 초과 누락 0건·예약 완료율 하락 1%p 이내 목표(추정).
 

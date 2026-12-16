@@ -149,8 +149,9 @@ def archive(ref, directory):
     dest = directory / "Atlas-application/src/main/java/com/atlas/application/config/BudgetProbe.java"
     require(not dest.exists(), "probe collision")
     shutil.copyfile(HERE / "BudgetProbe.java", dest)
-    location = directory / "Atlas-inventory-location/src/main/java/com/atlas/inventorylocation/LocationBudgetProbe.java"
+    location = directory / "Atlas-inventory-location/src/main/java/com/atlas/inventorylocation/config/LocationBudgetProbe.java"
     require(not location.exists(), "location probe collision")
+    location.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(HERE / "LocationBudgetProbe.java", location)
     cmd("./gradlew", ":Atlas-application:bootJar", ":Atlas-inventory-location:bootJar", cwd=directory, timeout=1200)
     jars = []
@@ -442,6 +443,7 @@ class Stack:
             self.lease.until(deadline)
             result = json.loads(self.sql("db", RECONCILE.replace(":deadline_ms", str(deadline))))
             result.update(deadline=deadline, collected=now())
+            self.lease.guard()
             write(self.out / "ledger.json", result)
         finally:
             observer.finish()
@@ -449,6 +451,7 @@ class Stack:
         write(self.out / "resources.json", self.resources)
         write(self.out / "runtime.json", {"inputDigest": self.report["inputDigest"], "observed": self.digests})
         self.connection_events(main["start"])
+        self.lease.guard()
 
     def connection_events(self, start):
         for service in self.databases:

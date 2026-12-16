@@ -45,6 +45,13 @@ class PoolBudgetTopologyTest {
     }
 
     @Test
+    void startupInventoryReportingDefaultsOffAndHasExplicitEnvMapping() throws Exception {
+        assertThat(app(Map.of()).getProperty("atlas.datasource.report-pool-inventory", Boolean.class)).isFalse();
+        assertThat(app(Map.of("ATLAS_REPORT_POOL_INVENTORY", "true"))
+                .getProperty("atlas.datasource.report-pool-inventory", Boolean.class)).isTrue();
+    }
+
+    @Test
     void auxiliaryJvmsRetainPrimaryAndOwnIndependentDbs() throws Exception {
         assertThat(sum(app(Map.of(MODEL, true, SETTLEMENT, true)))).isEqualTo(30);
         assertThat(sum(app(Map.of(MODEL, true, SETTLEMENT, true,

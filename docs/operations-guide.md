@@ -1704,14 +1704,42 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
     - 동시 로그인 시도가 주체 한도를 넘을 가능성
     - 인스턴스가 둘 이상이면 오래된 결제 스냅숏이 `PAID`로 되돌아갈 가능성(순서를 고정한 시험에서 재현, 현행 jar 2대 200회에서는 0회)
     - transaction mode pooler 뒤에서는 만료 sweep의 겹침, 정지
+
 ### 교체 전 연결 예산 확인
 
-기존 `ConnectionPoolBudgetHealthIndicator`의 `UP`은 **이 앱 주 풀**이 설정 몫 이하라는 뜻이다. 전용 검색·예약 상태·투영·독립 위치 풀이나 교체 도중 남아 있는 다른 노드까지 허용됐다는 뜻이 아니다. 실험은 [EXP-221](03-experiments/EXP-221-rollout-db-budget.md) 참조. 운영 차단 전환은 아직 승인되지 않았다.
+기존 `ConnectionPoolBudgetHealthIndicator`의 `UP`은 이 앱의 주 풀이 배정량 이하라는 뜻이다. 검색과 예약 상태 전용 풀, projection과 독립 위치 풀, 교체 도중 연결을 반납하지 않은 노드는 별도 계산 대상이다. 운영 차단 전환은 아직 하지 않는다. 기준과 한계는 [EXP-221](03-experiments/EXP-221-rollout-db-budget.md)에 기록한다.
 
-1. 각 구·신 revision의 실제 프로필·명령줄·환경 변수를 확인한다. `ATLAS_REPORT_POOL_INVENTORY=true`일 때 준비 완료 후 남는 `pool_inventory digest=… roles=…`는 역할, 물리 풀 ID, 상한, 경로 구분만 담는다. 별도 location의 revision과 `INVENTORY_LOCATION_DB_POOL_MAX`도 확인한다. 같은 group의 모든 노드 지문은 같아야 한다. `--snapshot`은 기본 YAML과 현재 프로세스 환경만 읽으므로 운영 배치 확인을 대체하지 않는다.
-2. 배포 주체가 [예시 입력](../load-tests/pool-budget/cases/split.json)의 revision별 `roleOverrides`와 단계별 `live`를 채운다. 기동·재시도·종료 중인 노드는 마지막 물리 연결을 반납할 때까지 포함한다. 역할은 `primary`, `reservation-status`, `catalog-query`, `catalog-model`, `settlement-projection`, 독립 JVM은 `location`이다. 모델이 opensearch이면 `catalog-model`을 빼되 주 풀은 남는다.
-3. 주 경로, 예약 상태, URL이 공백인 검색은 같은 대상으로 보낸다. 명시 URL이면 `separateSearch:true`를 설정하고 매핑한다. 같은 호스트 한도를 나누면 각 직결 route나 pooler에 `"shared":["host-a"]`를 지정하고 해당 순허용량도 설정한다. `netLimits`는 비앱 작업과 운영 예비분을 **이미 차감한 순허용량**이다. `pooled:true`의 target은 물리 pooler ID이며 `clientLimit`·`serverLimit`이 모두 필요하다. 서로 다른 pooler는 독립 ID다. 한 pooler가 여러 DB·사용자 한도를 공유해 유효 제한을 확정할 수 없거나 매핑이 최근임을 입증할 수 없으면 보류한다. 주소·인증 정보는 입력하지 않는다.
-4. 기본 `warn`은 보고서 발행만으로 종료 0이다. 반드시 JSON의 `decision`과 `rows`를 읽는다. `OVER`는 신규 수신 보류, `UNKNOWN`은 미매핑·제한·지문 확인이다. 불명 결과 안에도 확정 초과가 있을 수 있다. 파싱 오류, 보고서 누락, 이전 지문은 정상으로 대체하지 않는다.
+1. 실효 설정 확인: 구·신 revision의 프로필, 명령줄과 환경 변수 확인
+   - 앱: `ATLAS_REPORT_POOL_INVENTORY=true`로 준비 완료 시 `pool_inventory digest=… roles=…` 확인
+   - 독립 location: 배포 revision 및 `INVENTORY_LOCATION_DB_POOL_MAX` 확인
+2. 입력 작성: [예시 입력](../load-tests/pool-budget/cases/split.json)의 revision별 `roleOverrides`와 단계별 `live` 기입
+3. 물리 경로 확인: DB와 pooler의 매핑, 순허용량, 별칭 검토
+4. 결과 확인: 기본 `warn` 종료 0이어도 JSON의 `decision`과 `rows` 확인
+
+앱 로그에는 역할, 물리 풀 ID, 상한과 경로 구분만 기록한다. 같은 그룹의 노드는 지문이 같아야 한다. `--snapshot`은 기본 YAML과 현재 프로세스 환경만 읽으므로 실제 배포와 대조가 필요하다.
+
+마지막 연결을 돌려주기 전이라면 노드를 수신에서 뺐더라도 `live`에 남긴다. 재기동으로 한 대가 더 늘면 늘어난 단계도 적는다.
+
+| 실행 대상 | 입력 역할 |
+|---|---|
+| 앱 기본 | `primary` |
+| 예약 상태 조회와 상품 검색 | `reservation-status`, `catalog-query` |
+| 검색 read model과 정산 projection | `catalog-model`, `settlement-projection` |
+| 독립 위치 JVM | `location` |
+
+모델이 opensearch면 `catalog-model`만 빼고 주 풀은 유지한다. 예약 상태와 검색 URL이 공백인 검색은 주 경로와 같은 대상이다. 명시 URL은 `separateSearch:true`로 설정하고 별도 논리 경로를 지정하되, 같은 서버를 가리킬 가능성은 따로 확인한다.
+
+| 확인 항목 | 입력 기준 |
+|---|---|
+| 같은 호스트 한도 공유 | 직결 route나 pooler에 `"shared":["host-a"]` 추가 |
+| `netLimits` | 비앱 작업과 운영 예비분을 뺀 순허용량 |
+| `pooled:true` | 물리 pooler ID와 `clientLimit`, `serverLimit` |
+| 여러 pooler | 물리 pooler별 독립 ID |
+| 미확정 한도·매핑 | 수신 보류와 배포 주체 확인 |
+
+주소나 인증 정보는 입력하지 않는다. 한 pooler 안에서 여러 DB나 사용자 한도가 겹쳐 실제 상한을 모를 때도 보류 대상이다.
+
+`OVER`면 새 수신을 보류한다. `UNKNOWN`이면 누락된 경로와 한도 또는 지문부터 확인한다. 확정된 초과는 전체 결과가 `UNKNOWN`이어도 `rows`에 표시된다. 파싱 오류, 보고서 누락과 이전 지문은 정상 결과로 대신 쓰지 않는다.
 
 ```sh
 ./gradlew -q :Atlas-application:poolBudgetPreflight --args="--snapshot app"
@@ -1722,8 +1750,17 @@ app을 여러 대 띄울 때(LB 뒤, rolling 배포, 인스턴스 종료) 지켜
   --args="--plan $PLAN --mode enforce --expected $APPROVED_PLAN_SHA256 --observed old=$OLD_DIGEST --observed new=$NEW_DIGEST"
 ```
 
-- `enforce`는 CLI에만 적용한다. 모든 그룹의 최근 실제 지문을 독립적으로 제공한다. 보고서의 예상 지문을 관측치로 복사하지 않는다. 지문엔 비밀값·주소가 없어 주소 변경을 탐지할 수 없으므로 배포 전 매핑 변경 여부는 따로 확인한다. WITHIN만 JVM 종료 0, 보류는 3, 형식·입출력 오류는 2다. Gradle은 JVM 실패를 비정상 종료로 감싸므로 해당 호출의 최신 JSON과 함께 확인한다.
-- 장애 전환·롤백: 검색 장애라고 URL을 즉시 비우지 않는다. 분리 45/15로 통과하던 최대 수요가 주 서버 60이 될 수 있다. 신규 수신만 보류하고 기존 정상 노드는 유지한다. 이미 기동한 후보는 수신에서 제외한 뒤 진행 중 거래와 해당 client/backend의 반납을 확인한다. 구 설정으로 돌아가는 단계도 새로 계산한다. 오경보면 `warn`이나 기존 절차로 복귀하고 `ATLAS_REPORT_POOL_INVENTORY=false`로 출력만 끈다. 자동 증설·일괄 재시도·readiness 편입은 하지 않는다.
+#### 차단 후보와 롤백
+
+`enforce`는 해당 CLI 호출에만 적용한다. 계산 결과의 예상 지문을 다시 붙여 넣는 대신 배포 주체가 각 그룹의 최근 실효 지문을 독립적으로 확인한다. 주소는 지문에 들어가지 않으므로 실행 직전 실제 배치가 바뀌었는지도 확인한다.
+
+- JVM 종료 코드: `WITHIN` 0, 보류 3, 형식·입출력 오류 2
+- Gradle 실행: JVM 실패 시 Gradle 종료 상태와 해당 호출의 최신 JSON 모두 확인
+- 읽기 장애: URL 즉시 변경 금지, 신규 수신 보류 및 기존 정상 노드 유지
+- 이미 기동한 후보: 수신 제외, 진행 중 거래 처리 및 client/backend 반납 확인
+- 원복: 기존 설정을 다시 배치하는 단계의 신규 계산
+
+분리 45/15로 통과하던 최대 수요도 검색 URL을 비우면 주 서버 60으로 달라진다. 오경보라면 `warn`이나 기존 절차로 돌아가며, `ATLAS_REPORT_POOL_INVENTORY=false`는 로그만 끈다. 여기서 풀을 자동 증설하거나 업무 요청을 일괄 재시도하지 않으며 readiness도 그대로 둔다.
 
 ### 다중 인스턴스에서 인증 주체 한도
 

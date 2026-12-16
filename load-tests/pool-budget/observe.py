@@ -34,7 +34,7 @@ WITH first AS (
     SELECT business_key, checkout_id, pg_xact_commit_timestamp(xmin) AS committed, observed_at
     FROM budget_probe.first_reserved
 ), co AS (
-    SELECT c.idempotency_key k, c.state, c.checkout_id, f.committed, f.observed_at,
+    SELECT c.idempotency_key k, c.state, c.checkout_id, f.committed, f.observed_at, f.business_key first_key,
            f.checkout_id IS NOT NULL AS seen,
            (SELECT count(*) FROM purchase_order o WHERE o.checkout_id=c.checkout_id) AS orders,
            (SELECT count(*) FROM purchase_order o JOIN order_inventory_reservation_workflow w
@@ -46,7 +46,7 @@ WITH first AS (
 SELECT json_build_object(
     'submitted', count(*),
     'duplicate', count(*) - count(DISTINCT k),
-    'unmatched', count(*) FILTER (WHERE seen AND (orders<>1 OR matched<>1)),
+    'unmatched', count(*) FILTER (WHERE seen AND (orders<>1 OR matched<>1 OR first_key<>k)),
     'missingTimestamp', count(*) FILTER (WHERE seen AND committed IS NULL),
     'first', count(*) FILTER (WHERE committed<=to_timestamp(:deadline_ms/1000.0)),
     'expiredAfter', count(*) FILTER (WHERE seen AND state IN ('EXPIRED','CANCELLED')),
@@ -58,7 +58,7 @@ SELECT json_build_object(
     'directDuplicates', (SELECT count(*)-count(DISTINCT order_id) FROM order_inventory_reservation_workflow
         WHERE idempotency_key LIKE 'pb-direct-%'),
     'evidence', coalesce(json_agg(json_build_object('key', k, 'state', state,
-        'commitMs', floor(extract(epoch FROM committed)*1000), 'observationMs', floor(extract(epoch FROM observed_at)*1000))
+        'commitMs', extract(epoch FROM committed)*1000, 'observationMs', floor(extract(epoch FROM observed_at)*1000))
         ORDER BY k), '[]'::json)
 ) FROM co
 """

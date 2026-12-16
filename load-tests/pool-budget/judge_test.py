@@ -32,7 +32,7 @@ class PoolBudgetJudgeTest(unittest.TestCase):
     def test_first_committed_reservation_before_deadline_survives_later_expiry(self):
         samples = [{"seq": i, "operation": "checkout", "retry": False} for i in (7, 8, 17)]
         ledger = {"evidence": [{"key": "pb-co-0", "commitMs": 100, "state": "EXPIRED"},
-                               {"key": "pb-co-1", "commitMs": 101, "state": "RESERVED"},
+                               {"key": "pb-co-1", "commitMs": 100.001, "state": "RESERVED"},
                                {"key": "pb-co-2", "commitMs": None, "state": "RESERVATION_PENDING"}],
                   "submitted": 3, "missingTimestamp": 0, "deadline": 100, "first": 1, "duplicate": 0,
                   "unmatched": 0, "directDuplicates": 0, "expiredAfter": 1, "pending": 1, "failed": 1,

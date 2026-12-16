@@ -1,4 +1,4 @@
-package com.atlas.inventorylocation;
+package com.atlas.inventorylocation.config;
 
 import java.sql.Connection;
 import javax.sql.DataSource;
