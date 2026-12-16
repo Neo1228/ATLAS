@@ -1,8 +1,8 @@
 # EXP-224 누적 전환 이력에 따른 광고 환불 반영 지연
 
 - 날짜: 2026-12-16
-- 트래픽 인벤토리: [S0/none](traffic-scenario-inventory.md), 신규 부하 0회와 용량 주장 미해당
-- 상태: 빌드, 단위 시험과 경계 검사 완료. PostgreSQL 통합 시험과 부하 미실행
+- 트래픽 인벤토리: [S0/none](traffic-scenario-inventory.md), 소량 진단 1쌍, 용량 행렬 0회, 용량 주장 미해당
+- 상태: 빌드와 단위 시험, PostgreSQL 복구 및 소량 A/B 진단 완료. 전체 용량 행렬 미실행
 - 추적: [#1339](https://github.com/Neo1228/ATLAS/issues/1339), [실험 계획](../plans/issue-1339-ad-refund-scaling.md), [ADR-0183](../02-decisions/adr/ADR-0183-ad-conversion-refund-adjustment.md), [ADR-0186](../02-decisions/adr/ADR-0186-ad-dispute-allocation-and-daily-snapshot.md)
 
 ## 문제 정의
@@ -88,8 +88,35 @@
 | 아래 두 번째 Gradle 명령 | 0 | 광고 5건 / 주문 90건 / 결제 106건 / 애플리케이션 33건. 총 234건, 실패나 오류와 건너뜀 각 0건. 53초 |
 | 아래 세 번째 Gradle 명령 | 0 | 후속 시험 코드 재컴파일과 Checkstyle 성공. 스케줄러 1건, 모듈 소유권 4건 통과. 17초 |
 | Python 판정기 단위 시험 | 0 | 누락과 중복, 시각 역전, 분위수, 비교군 누락, 원천 지연 및 실행 순서 7건 통과 |
-| 로컬 `measure-lock.sh guard` 2회 | 6 | 다른 실험의 PostgreSQL 18.6 컨테이너 실행 중, 신규 컨테이너·부하 시작 보류 |
-| 통합, 복구와 부하 실행 | 미실행 | 신규 성능 측정값 0건, p95와 운영 한계 및 최적화 효과 미확인 |
+| 초기 로컬 `measure-lock.sh guard` 2회 | 6 | 다른 실험의 PostgreSQL 18.6이 종료될 때까지 측정 보류 |
+| 독립 PostgreSQL 복구 시험 | 0 | JUnit 1건 통과, 실패나 건너뜀 0건, Gradle 27초 |
+| H=10 소량 A/B 직접 보정 시험 | 0 | JUnit 1건과 내부 A/B 한 쌍, 독립 판정기 종료 0, Gradle 24초 |
+| 전체 정상군과 원인 분해군 | 미실행 | p95 목표, 운영 한계와 최적화 효과 미확인 |
+
+### 독립 DB 복구와 소량 대조
+
+2026-12-16 UTC, 코드 `40c1b07fcc4a4fc35f996d711a084258149f66e5`에서 복구와 소량 진단을 실행했다. 최초 실제 Docker 가드 확인 뒤 복구를 실행했다. 복구 직후 가드는 일시적으로 남은 테스트 JVM의 Ryuk을 감지해 종료 코드 6을 반환했다. 잠금을 해제한 뒤 Ryuk의 자연 종료와 실제 가드 0을 확인하고 새 잠금으로 파일럿을 시작했다.
+
+| 실행 | 명령 실행 구간(UTC) | 결과 |
+|---|---|---|
+| PostgreSQL 복구 | 13:23:46 ~ 13:24:15 | 부분 실패, 경합, 재기동과 역순 커밋 시험 1건 통과 |
+| H=10, 변경 12건 파일럿 | 13:24:42 ~ 13:25:07 | A=200, B=600. 각 보정 12행, 합계 −120,000,000,000 micro-won |
+| 파일럿 독립 판정 | 동일 A/B 자료 | 양방향 차집합과 중복, 순액 차이, 원본 변경 및 재검사 추가분 모두 0건 |
+
+두 비교군 모두 전체 후보 22개가 첫 페이지에 들어갔다. 이 결과는 샘플 입출력과 정합성의 확인이며 페이지 확대의 효과가 아니다. 예약 잠금 중 주문 수명주기 통합 시험과 전체 A/B 용량 행렬은 아직 실행하지 않았다.
+
+### 실제 SQL 실행 계획
+
+동일 파일럿 A의 PostgreSQL 18.6에서 `AdBidRepository.findConvertedCandidates(null, null, 200)`가 사용하는 SELECT를 읽기 전용 트랜잭션 안에서 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`으로 실행했다. 진단 구간은 **2026-12-16 13:25:01.311346 ~ 13:25:01.332284 UTC**다. 같은 진단 트랜잭션의 첫 페이지 계획을 별도로 추출했다.
+
+- 도구: pev2 1.25.0 Plan 탭, 실제 SQL 실행 트리 10개 노드, 1600 × 720
+- 보는 법: `ad_event`와 `ad_bid_reservation`의 Hash Join, 시각과 예약 ID의 Sort, 최상위 Limit 순서 확인
+- 실행 원자료: 최상위 반환 22행과 공유 버퍼 적중 6블록, 실행 시간의 운영 성능으로의 외삽 금지
+- PNG SHA-256: `8133d67650038a20469bb1e2020256b9914b1702d9a064788553a8763b366309`
+- 원본 계획 SHA-256: `8b49a4ccd68362a9de0f838108972da0db6cc60e89868c3e5d10b379e3e049b2`
+- 검증: 실제 Plan 화면 직접 확인 및 오프라인 이미지 검사 종료 0, JSON 및 로컬 HTML 비게시
+
+SQL 실행 트리는 시계열이 아니며 슬라이딩 시간 범위가 없다. 위 구간은 계획을 얻은 데이터베이스 실행 시각이다. 캡처에는 합성 표본의 구조만 드러나며 주문 ID나 자격 증명은 포함하지 않는다.
 
 ### 실행한 명령
 
@@ -108,6 +135,25 @@ gradle=(./gradlew --offline --no-daemon --max-workers=1 --console=plain
   :Atlas-application:test --tests 'com.atlas.application.service.AdConversionSchedulerTest' \
   --tests 'com.atlas.ModularDataOwnershipTest'
 python3 -B -m unittest discover -v -s Atlas-application/src/test/experiments -p 'test_ad_adjustment_report.py'
+```
+
+### 복구와 파일럿의 실행 명령
+
+아래 명령에서 `gradle`은 위 명령의 배열이다. 전용 잠금 아래 실제 Docker 가드가 0인 때만 실행한다. `ATLAS_1339_MEASURE_TAG`에는 현재 잠금 태그를, `ATLAS_OUT`에는 실행 리비전을 저장한 분리 경로를 넣는다.
+
+```bash
+export JAVA_TOOL_OPTIONS='-XX:ActiveProcessorCount=2'
+"${gradle[@]}" --no-build-cache :Atlas-application:test \
+  --tests 'com.atlas.ad.AdAdjustmentRecoveryIntegrationTest'
+# 격리 컨테이너 종료를 확인한 뒤 실제 Docker 가드를 다시 확인
+ATLAS_1339_MATRIX=pilot ATLAS_1339_LOAD=burst ATLAS_1339_PHASE=adjustment \
+  "${gradle[@]}" --no-build-cache :Atlas-application:test \
+  --tests 'com.atlas.ad.AdAdjustmentScaleIntegrationTest'
+python3 -B Atlas-application/src/test/experiments/ad_adjustment_report.py "$ATLAS_OUT"
+arm="$ATLAS_OUT/pilot-burst-adjustment-h10-p1-A"
+jq -e '.position_0_after_0' "$arm/plans.json" > "$ATLAS_OUT/first-page-a.raw.json"
+EXPLAIN_WIDTH=1600 EXPLAIN_HEIGHT=720 bash load-tests/evidence/explain-visual.sh \
+  "$ATLAS_OUT/first-page-a.raw.json" "$ATLAS_OUT/exp-224-ad-adjustment-first-page.png" -
 ```
 
 ### 독점 실행 환경 확보 후 재현 명령
