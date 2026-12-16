@@ -34,8 +34,9 @@ final class LedgerAuditDatabase implements AutoCloseable {
                 .withLabel("atlasexp", "issue1343")
                 .withCommand("postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c",
                         "track_io_timing=on", "-c", "shared_buffers=" + (full ? "2GB" : "128MB"));
-        if (full) server.withCreateContainerCmdModifier(create -> create.getHostConfig()
-                .withNanoCPUs(4_000_000_000L).withMemory(6L << 30));
+        server.withCreateContainerCmdModifier(create -> create.getHostConfig()
+                .withNanoCPUs(full ? 4_000_000_000L : 2_000_000_000L)
+                .withMemory(full ? 6L << 30 : 1536L << 20));
         try {
             server.start();
             String id = server.getContainerId();
@@ -85,10 +86,15 @@ final class LedgerAuditDatabase implements AutoCloseable {
 
     Settings settings(JdbcTemplate jdbc, boolean enabled, boolean measured, boolean scheduled,
             boolean checkpoint, long delay, long interval) {
+        return settings(jdbc, enabled, measured, scheduled, checkpoint, delay, interval, false);
+    }
+
+    Settings settings(JdbcTemplate jdbc, boolean enabled, boolean measured, boolean scheduled,
+            boolean checkpoint, long delay, long interval, boolean evidence) {
         String name = jdbc.queryForObject("SELECT current_database()", String.class);
         assertThat(name).matches("audit_run_[0-9]+");
         return new Settings(source(name).getUrl() + OPTIONS, server.getUsername(), server.getPassword(), name,
-                System.getProperty("atlas.audit.test.config"), enabled, measured, scheduled, checkpoint, delay, interval);
+                System.getProperty("atlas.audit.test.config"), enabled, measured, scheduled, checkpoint, delay, interval, evidence);
     }
 
     void plans(Path output) throws Exception {

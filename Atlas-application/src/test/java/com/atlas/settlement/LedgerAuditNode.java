@@ -7,8 +7,11 @@ import com.atlas.application.service.ledger.LedgerAuditMetrics;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderService;
 import com.atlas.settlement.LedgerAuditDataset.Job;
+import com.atlas.settlement.dto.response.LedgerAuditResponse;
+import com.atlas.settlement.service.SettlementLedgerAuditService;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
@@ -22,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -46,6 +50,10 @@ public final class LedgerAuditNode {
     static final String GENERATION = "settlement.ledger.audit.generation";
     static final String FAILED = "settlement.ledger.audit.refreshfailures";
     static final String VIOLATIONS = "settlement.ledger.audit.violations";
+    private static final Set<String> EVIDENCE_METERS = Set.of(
+            "settlement_ledger_audit_generation", "settlement_ledger_audit_lastrunepochseconds",
+            "settlement_ledger_audit_refreshfailures", "settlement_ledger_audit_refreshfailures_total",
+            "settlement_ledger_audit_violations");
     private final Queue<Map<String, Object>> events = new ConcurrentLinkedQueue<>();
     private final AtomicInteger running = new AtomicInteger();
     private final AtomicInteger generation = new AtomicInteger();
@@ -55,6 +63,7 @@ public final class LedgerAuditNode {
     private HikariDataSource pool;
     private LedgerAuditProbe probe;
     private MeterRegistry registry;
+    private PrometheusMeterRegistry prometheus;
     private OrderService orders;
     private OrderRefundService refunds;
     private LedgerAuditMetrics metrics;
@@ -63,7 +72,7 @@ public final class LedgerAuditNode {
     private long lastSignal = Long.MIN_VALUE;
 
     record Settings(String url, String user, String password, String database, String config,
-            boolean enabled, boolean measured, boolean scheduled, boolean checkpoint, long delayMs, long periodMs) {
+            boolean enabled, boolean measured, boolean scheduled, boolean checkpoint, long delayMs, long periodMs, boolean evidence) {
     }
 
     record Command(String action, long when, List<Job> jobs, String fault) {
@@ -152,6 +161,19 @@ public final class LedgerAuditNode {
                 });
                 return settings.measured() ? probe : hikari;
             }
+            if (settings.evidence() && bean instanceof SettlementLedgerAuditService target) {
+                var factory = new ProxyFactory(target);
+                factory.setProxyTargetClass(true);
+                factory.addAdvice((MethodInterceptor) invocation -> {
+                    Object result = invocation.proceed();
+                    if ("reject-incomplete".equals(fault) && result instanceof LedgerAuditResponse report) {
+                        // 원본 질의 18개를 끝낸 뒤에만 마지막 결과 누락을 주입한다.
+                        return new LedgerAuditResponse(report.checkedAt(), report.findings().subList(0, 17));
+                    }
+                    return result;
+                });
+                return factory.getProxy();
+            }
             if (bean instanceof LedgerAuditMetrics target) {
                 var factory = new ProxyFactory(target);
                 factory.setProxyTargetClass(true);
@@ -192,6 +214,7 @@ public final class LedgerAuditNode {
         orders = context.getBean(OrderService.class);
         refunds = context.getBean(OrderRefundService.class);
         registry = context.getBean(MeterRegistry.class);
+        if (settings.evidence()) prometheus = context.getBean(PrometheusMeterRegistry.class);
         metrics = context.getBeanProvider(LedgerAuditMetrics.class).getIfAvailable();
         assertThat(metrics != null).isEqualTo(settings.enabled());
         assertThat(context.getBeansOfType(DataSource.class)).hasSize(1);
@@ -245,6 +268,7 @@ public final class LedgerAuditNode {
                 yield Map.of("fault", fault);
             }
             case "SCRAPE" -> scrape();
+            case "METRICS" -> scrapeEvidence();
             default -> throw new IllegalArgumentException("알 수 없는 실험 명령");
         };
     }
@@ -321,6 +345,14 @@ public final class LedgerAuditNode {
     private double failures() {
         var counter = registry.find(FAILED).counter();
         return counter == null ? 0 : counter.count();
+    }
+
+    private Map<String, Object> scrapeEvidence() {
+        if (prometheus == null) throw new IllegalStateException("증거 모드 미지정");
+        long before = System.currentTimeMillis();
+        String metricsText = prometheus.scrape("application/openmetrics-text", EVIDENCE_METERS);
+        long after = System.currentTimeMillis();
+        return Map.of("atMs", before + (after - before) / 2, "endMs", after, "metrics", metricsText);
     }
 
     private Map<String, Object> snapshot() {

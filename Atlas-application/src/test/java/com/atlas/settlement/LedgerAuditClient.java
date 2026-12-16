@@ -32,8 +32,10 @@ final class LedgerAuditClient implements AutoCloseable {
 
     LedgerAuditClient(int number, Settings settings, Path log) throws Exception {
         String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-        var builder = new ProcessBuilder(java, "-Xms512m", "-Xmx1g", "-cp",
-                System.getProperty("atlas.audit.test.classpath"), LedgerAuditNode.class.getName());
+        var command = new ArrayList<>(List.of(java, "-Xms512m", "-Xmx1g"));
+        if (settings.evidence()) command.add("-XX:ActiveProcessorCount=2");
+        command.addAll(List.of("-cp", System.getProperty("atlas.audit.test.classpath"), LedgerAuditNode.class.getName()));
+        var builder = new ProcessBuilder(command);
         builder.environment().clear();
         builder.environment().put("LANG", "en_US." + "UTF-8");
         builder.redirectError(log.toFile());
@@ -94,6 +96,10 @@ final class LedgerAuditClient implements AutoCloseable {
 
     JsonNode scrape() throws Exception {
         return send("SCRAPE", 0, List.of(), "");
+    }
+
+    JsonNode evidence() throws Exception {
+        return send("METRICS", 0, List.of(), "");
     }
 
     long adjusted(long local) {
