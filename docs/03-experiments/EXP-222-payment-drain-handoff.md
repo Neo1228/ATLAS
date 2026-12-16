@@ -1,6 +1,6 @@
 # EXP-222 순차 재배포 중 결제 응답과 복구 작업의 인계
 
-- 상태: ✓ 시험 도구 구현과 단위 검증, 결제 교체 시험과 부하 측정 외부 차단
+- 상태: ✓ 시험 도구 구현과 단위 검증, P5a 단건 정합성 확인, 전체 대조와 부하 미실행
 - 날짜: 2026-12-16
 - 관련: [#1337](https://github.com/Neo1228/ATLAS/issues/1337), [계획과 실패 경로](../plans/issue-1337-payment-drain-handoff.md), [운영 절차](../operations-guide.md#서버-교체-중-결제-인계), [트래픽 인벤토리](traffic-scenario-inventory.md)
 - 근거: FR-017, BR-017, INV-014, FR-037
@@ -68,6 +68,51 @@ P0~P2는 별도 주문을 더 만들지 않고 기존 거래의 읽기 경로를
 - [판정기](../../load-tests/rolling-drain/judge.py): 요청별 수락과 쓰기·본문 수신 대조, 고유 제출 대비 예약 완료율, 누락 셀과 중복 실행 검사
 - 시간: 지연 백분위(p50, p95, p99), 종료 시간과 회복 시각
 
+## P5a 실제 프로세스 인계
+
+JDK 25 자식 JVM 2개가 같은 시험용 PostgreSQL을 사용했다. 구 서버 A가 로컬 결제 대역에서 매입을 확정하고 `CAPTURED/APPLY/PENDING`을 저장한 뒤 주문 반영 전까지 작업을 멈춰 두었다.
+
+새 요청의 대상을 B로 바꾼 뒤 실행기가 직접 시작한 A만 강제 종료했다. 시험 DB의 작업 가용 시각을 현재로 맞추고 B에서 실제 복구 poll을 한 번 호출했다.
+
+| 검증 대상 | 실측 결과 |
+|---|---|
+| 장애 직전 | 체크아웃 PAYMENT_PENDING, 결제 CAPTURED, 작업 APPLY/PENDING |
+| 장애 이후 | B의 체크아웃 조회와 판매자 주문 PAID, 작업 APPLY/COMPLETED |
+| 금전 효과 | 대역 매입 요청 1건, 고유 매입 효과 1건, 재매입 0건 |
+| 원장 | 매입 분개 1건, 차변 합과 대변 합 각 10,000원 |
+| 재고 | 시작 1개, 가용 0개, 예약 0개, 확정 1개 |
+| DB와 시험 | Flyway 65개 적용 후 V67, JUnit 1건 통과, 실패와 오류 및 skip 0건 |
+| 리소스 | 소유 guard 0, 소유 PG와 앱 종료, GUI 컨테이너 3개와 격리 network 정리 |
+
+첫 두 시도는 JUnit 종료 코드 1이었다. 계정 서비스가 `JavaMailSender`를 찾지 못해 자식 JVM이 기동하지 않았다. 시험 자식만 `127.0.0.1:1` SMTP로 고정하고 알림 작업 비활성을 유지했다. 운영 설정 변경이나 실제 외부 결제 및 메일 송신은 없다. 세 번째 실행의 코드 기준은 `371755c408e3e3e5775bfa247c7ecba1279c4bbb`다.
+
+### 시각화
+
+B의 실제 `/actuator/prometheus`에서 APPLY/PENDING과 APPLY/COMPLETED를 각각 27회 관찰했다. 관측한 값과 epoch를 그대로 Prometheus에 적재하고 `query_range`의 각 시계열 27점을 대조했다. 수치 보간이나 생성 차트 없이 Grafana 공식 renderer로 캡처했다.
+
+- 보는 법: PENDING은 0에서 1로 증가했다가 0으로 복귀, 생존 B의 반영 뒤 COMPLETED는 0에서 1로 전환
+- 관측 창(UTC): `2026-12-16T13:28:19.292Z` ~ `2026-12-16T13:28:45.393Z`
+- 절대 epoch ms: `1797427699292` ~ `1797427725393`
+- 캡처: 공식 renderer 1600×720, 실제 두 시계열과 축 및 범례 확인, 빈 구간이나 개인정보 노출 0건
+- PNG sha256: `8440aa5d1964d62cb46dcdf5e3f98a40081ba36c63727e55b08e3c24e0ab8d83`
+- 원자료 sha256: `6922704691a5a8491ce4c001f5b49deb5040cf2f8375b54d73dc3954df0e3376`
+- 판정 범위: 부하가 아닌 로컬 정합성 탐색 1건, 기본 스케줄링의 인계 시간이나 정상 종료 보장 미해당
+
+이 그래프는 DB를 공유하는 복구 카운트의 상태 전이다. 일정 간격의 scrape와 5초 캐시가 있으므로 전환 시각을 실제 커밋 또는 종료 시각으로 읽지 않는다. 호스트의 시작 load1은 5.91이며 성능 비교 증거로 사용하지 않는다.
+
+보조 시험과 로그, 검증 코드는 로컬 산출물로 분리했다. 실행 결과는 `$ATLAS_LOCAL/out/issue-1337/` 아래에 보관한다.
+
+```sh
+./gradlew --offline --no-daemon --max-workers=1 -I "$PREP/overlay.init.gradle" \
+  :Atlas-application:test --tests '*PaymentDrainGuiWitnessTest'
+docker compose run --rm --no-deps --entrypoint /bin/promtool prom \
+  tsdb create-blocks-from openmetrics /evidence/drain.openmetrics /evidence/tsdb
+docker compose up -d prom grafana renderer
+load-tests/evidence/render-panel.sh atlas-drain1337-p5a 1 "$FROM" "$TO" "$DRAIN_OUT/payment-drain-apply-jobs.png"
+```
+
+위 시험, 적재, 기동, 렌더와 오프라인 증거 검사는 최종 실행에서 모두 종료 코드 0이다. 행렬에서 같은 결제 경계를 다시 보려면 아래의 `--mode protocol` 명령에 `DRAIN_CELLS=P5a DRAIN_PAIRS=1`을 지정한다. 행렬 실행과 보조 캡처를 같은 표본으로 합치지 않는다.
+
 ## 재현 명령
 
 메인 체크아웃의 공유 잠금 스크립트는 경로와 정리 방지 분기를 확인한 후에만 사용한다. 소유권 검사 때에는 정리 방지 변수를 제거한다.
@@ -98,7 +143,8 @@ python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-secon
 | 빌드, 정적 검사, JUnit | 아래 JDK 25 명령 | `fc4b302d`와 `c0f756ab`에서 각각 0, 테스트 39건씩 통과 |
 | 신규 중단 경계 | `PaymentDrainFenceTest` 2회 추가 실행 | 각각 0, `fc4b302d`에서 2건씩 총 3회 통과 |
 | Compose 설정 | `docker compose --env-file /dev/null -p drain1337configonly -f load-tests/rolling-drain/compose.yaml config -q` | 0, 임시 시험 입력으로 설정 검사. 기동 0건 |
-| 실제 교체와 부하 | `.omp/scripts/measure-lock.sh guard` | 6, 다른 실행의 Testcontainers 1개. load1 10.64, 기동 0건 |
+| 최초 실행 차단 | `.omp/scripts/measure-lock.sh guard` | 6, 다른 실행의 Testcontainers 1개. load1 10.64, 기동 0건 |
+| P5a 재시도 | 실제 guard 및 단건 통합 검증 | 0, 격리 PostgreSQL과 JVM 2개 기동, 금전 및 주문 대사 통과 |
 
 ```sh
 ./gradlew --offline --no-daemon --max-workers=1 \
@@ -109,13 +155,13 @@ python3 -B load-tests/rolling-drain/judge.py --input "$DRAIN_OUT" --canary-secon
 ```
 
 - 환경: 로컬 Mac arm64, OpenJDK 25.0.5.1, Gradle 9.8.2, Colima Docker
-- 최종 검증 코드: `c0f756ab3ce2f5e4a31cb834c7ebc045b3048bc9`
+- 39건 검증 코드: `c0f756ab3ce2f5e4a31cb834c7ebc045b3048bc9`
 - JUnit: 7개 suite, 테스트 39건, 실패와 오류 및 skip 0건
 - 빌드 산출물: bootJar, 자식 진입점과 중첩 클래스 3개. 자식 classpath의 다른 시험 클래스 및 리소스 0개
 - 실행 로그: `$ATLAS_LOCAL/out/issue-1337/runtime/`의 명령, 종료 코드, JUnit XML
-- 외부 차단 해소: 다른 실행의 Testcontainers가 종료되고 같은 Docker 호스트에서 자체 태그의 guard가 0일 때 재실행
-- guard 6으로 미실행: 결제 통합과 정합성 대사
-  - 인프라 검증 제외: Compose 기동과 스모크, Flyway 적용, k6 실부하
+- 최초 차단 해소: 다른 실행 종료 후 같은 Docker 호스트에서 자체 태그의 guard 0 확인
+- 잔여 검증: 전체 P 행렬과 결제 회귀 통합, 예약 전용 L의 Compose 스모크 및 k6 실부하
+- 적용 구분: P5a의 Flyway 적용과 GUI Compose 기동 완료, L의 실제 기동 0건
 - 재실행 순서: 기존 결제 회귀 검증, P0와 P3b 1쌍, P 전체, L0와 L 전체
 - 운영 기본값 변경 조건: B1의 교체 후 추가 점유 재현과 실제 사전 중단 신호 경로 확인
 
