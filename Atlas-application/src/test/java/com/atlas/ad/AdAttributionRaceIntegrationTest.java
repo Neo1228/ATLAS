@@ -465,10 +465,16 @@ class AdAttributionRaceIntegrationTest {
                     FOR EACH ROW WHEN (NEW.conversion_event_id = '%s')
                     EXECUTE FUNCTION ad_fail_second_item()
                     """.formatted(eventId));
-            assertThatThrownBy(() -> {
-                if (explicit) serving.collectEvent(request);
-                else serving.reconcileConversions();
-            }).isInstanceOf(DataAccessException.class).hasStackTraceContaining("synthetic second line");
+            if (explicit) {
+                assertThatThrownBy(() -> serving.collectEvent(request))
+                        .isInstanceOf(DataAccessException.class).hasStackTraceContaining("synthetic second line");
+            } else {
+                Instant laterClick = CLICK.plusMillis(500);
+                Bid later = fixture.charged(listing, laterClick);
+                Purchase eligible = fixture.other(listing, later);
+                serving.reconcileConversions();
+                assertSelected(later, eligible, 7_000_000_000L, CLICK.plusSeconds(2));
+            }
             assertThat(countConversions(bid)).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM ad_conversion_item WHERE conversion_event_id = ?",
                     Long.class, eventId)).isZero();

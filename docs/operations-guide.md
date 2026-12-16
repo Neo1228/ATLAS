@@ -2160,4 +2160,6 @@ drill 자원은 전용 label로 띄우고 종료 후 정리
 - `atlas.ad.attribution.lock{path,phase,outcome}`: `wait`는 예약 조회 왕복 포함, `held`는 획득 후 완료 콜백까지의 보유 추정치, 잠금 획득 실패는 대기만 기록
 - `mixed`, `no_items`, `no_source`, `value_mismatch`, `allocation_drift`, `overflow`, `drift`, `lock_failed`, `id_conflict`: 1건부터 검토(추정 경보 기준)
 
-늦은 결제만 있고 새 입력이 없으면 `late`에 잡히지 않는다. 대조 횟수와 고유 영향 건수는 다르며 자동 대조의 보유 시간 합계도 실제 경과 시간과 다르다. 기존 `atlas.ad.event`와 `atlas.ad.conversion.value_micros`는 시도 지표다. 로그와 지표에는 토큰, 주문, 구매자 원문을 넣지 않는다.
+늦은 결제만 있고 새 입력이 없으면 `late`에 잡히지 않는다. 대조 횟수와 고유 영향 건수는 다르며 자동 대조의 보유 시간 합계도 실제 경과 시간과 다르다. 로그와 지표에는 토큰, 주문, 구매자 원문을 넣지 않는다.
+
+자동 대조는 후보별 트랜잭션에서 실패한 입찰만 롤백한다. 자동 누적 전환 금액은 해당 후보의 커밋 뒤 늘어난다. 다만 `atlas.ad.event`와 `atlas.ad.conversion.value_micros`에는 명시 요청의 시도도 포함되므로 두 지표만으로 전체 커밋 수를 판단하지 않는다.

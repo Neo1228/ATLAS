@@ -544,6 +544,8 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
                 + "', lease_until = lease_until - interval '" + REWIND + "'");
         jdbc.update("UPDATE payment_attempt SET provider_call_claim_until = provider_call_claim_until"
                 + " - interval '" + REWIND + "'");
+        jdbc.update("UPDATE payment_refund_operation SET provider_call_claim_until = provider_call_claim_until"
+                + " - interval '" + REWIND + "'");
         jdbc.update("UPDATE order_inventory_reservation_workflow SET lease_until = lease_until - interval '"
                 + REWIND + "', next_attempt_at = next_attempt_at - interval '" + REWIND + "'");
         jdbc.update("UPDATE order_inventory_restock SET next_attempt_at = next_attempt_at - interval '"
@@ -780,13 +782,16 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
         // I7 풀리지 않은 lease
         int leases = jdbc.queryForObject("""
                 SELECT (SELECT COUNT(*) FROM payment_attempt WHERE checkout_id = ? AND provider_call_claim_until > now())
+                     + (SELECT COUNT(*) FROM payment_refund_operation r
+                        JOIN payment_attempt a ON a.attempt_id = r.attempt_id
+                        WHERE a.checkout_id = ? AND r.provider_call_claim_until > now())
                      + (SELECT COUNT(*) FROM buyer_checkout WHERE checkout_id = ? AND finalizer_lease_until > now())
                      + (SELECT COUNT(*) FROM order_inventory_reservation_workflow w
                         JOIN purchase_order p ON p.reservation_workflow_id = w.workflow_id
                         WHERE p.checkout_id = ? AND w.lease_until > now())
                      + (SELECT COUNT(*) FROM payment_recovery_job j JOIN payment_attempt a ON a.attempt_id = j.payment_attempt_id
                         WHERE a.checkout_id = ? AND j.lease_until > now())""",
-                Integer.class, run.checkoutId, run.checkoutId, run.checkoutId, run.checkoutId);
+                Integer.class, run.checkoutId, run.checkoutId, run.checkoutId, run.checkoutId, run.checkoutId);
         if (leases != 0) violations.add("I7 leases still held=" + leases);
         return violations;
     }

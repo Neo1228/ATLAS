@@ -111,8 +111,10 @@ public class OpenSearchProductSearchRepository implements ProductSearchRepositor
         if (documents.isEmpty()) return 0;
         StringBuilder bulk = new StringBuilder();
         for (ProductSearchDocument d : documents) {
+            // OpenSearch external version은 양수만 허용한다. JPA @Version은 신규 행에서 0이므로 외부 version으로
+            // 저장할 때만 1을 더해 0→1, 1→2처럼 단조 순서를 보존한다.
             bulk.append(mapper.writeValueAsString(Map.of("index", Map.of("_index", INDEX, "_id", d.productId().toString(),
-                    "version", d.version(), "version_type", "external")))).append('\n');
+                    "version", d.version() + 1, "version_type", "external")))).append('\n');
             bulk.append(mapper.writeValueAsString(Map.of("name", d.name(), "description", d.description() == null ? "" : d.description(),
                     "status", d.status(), "online_available", d.onlineAvailable(), "seller_id", d.sellerId().toString(),
                     "primary_category_id", d.primaryCategoryId().toString()))).append('\n');

@@ -169,6 +169,10 @@ public class AdmissionServiceImpl implements AdmissionService {
         if (sellerId == null || blank(skuId)) {
             throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST, "Seller and SKU are required");
         }
+        queueRepository.createCounterIfAbsent(sellerId, skuId);
+        if (!lockCounter(sellerId, skuId)) {
+            throw new IllegalStateException("Admission counter initialization failed");
+        }
         AdmissionPolicy policy = policies.findBySellerIdAndSkuId(sellerId, skuId)
                 .orElseThrow(() -> new AdmissionException(AdmissionException.Code.INVALID_REQUEST,
                         "Seller-SKU admission policy is not configured: " + skuId));
