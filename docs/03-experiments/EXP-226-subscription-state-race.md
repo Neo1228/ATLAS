@@ -1,9 +1,9 @@
 # EXP-226 구독 해지와 청구 결과의 경합 검증
 
-- 상태: △ Proposed, 구현 후 검증 중
+- 상태: △ Proposed, 컴파일과 단위 검증 완료, PostgreSQL 검증 보류
 - 날짜: 2026-12-16
 - 관련: [#1341](https://github.com/Neo1228/ATLAS/issues/1341), [ADR-0205](../02-decisions/adr/ADR-0205-subscription-state-race.md), [입력과 순차 기준 모델](../plans/issue-1341-subscription-state-race.md)
-- 트래픽 분류: [시나리오 인벤토리](traffic-scenario-inventory.md)의 HTTP 용량 주장 대상 밖, 구독 서비스 경계의 합성 부하
+- 트래픽 분류: [시나리오 인벤토리](traffic-scenario-inventory.md) `S0/none`, 서비스 경계 시험, 용량 주장 미해당
 
 ## 문제 정의와 개선 전
 
@@ -29,7 +29,7 @@
 
 신규 계약은 승인 전까지 기본 비활성이다. 검증 경로는 청구서 변경을 반영한 뒤 회차별 실패 횟수의 최댓값을 한 번 조회하고, 같은 트랜잭션에서 결과 기록과 구독 상태를 확정한다. 새 테이블은 `V75` 한 개뿐이며 기존 `V36`과 스케줄러는 바꾸지 않았다. 소유권은 기존 `app order subscription_*`에 포함된다.
 
-## 환경과 재현
+## 환경과 격리 시험 재현
 
 - 조건: JDK 25와 Testcontainers PostgreSQL 18.6 / 클래스별 독립 DB와 Gradle fork 1개
 - 서비스 경합: 구매자와 운영자의 실제 서비스 호출, 독립 트랜잭션 2개와 관찰용 연결 별도
@@ -39,6 +39,8 @@
 - 대조군 A: 동일 빌드에서 제안 기능을 끈 기존 처리 경로
 - 제안안 B: 동일 빌드에서 제안 기능을 켠 경로
 - 고정값: 시드 1341, 구독 발행 스케줄러 중지, 외부 결제 비활성
+
+아래는 실행하지 못한 PostgreSQL 단계의 재현 명령이다. 별도 시험 잠금을 획득한 뒤 기동 직전 실제 Docker의 `measure-lock.sh guard <tag>`가 0을 반환해야 실행한다. 기존 스택이나 DB를 빌려 돌리지 않는다.
 
 ```sh
 unset ATLAS_TEST_SHARD
@@ -84,7 +86,52 @@ python3 -B load-tests/subscription-state-race.py --profile full
 | `python3 -B load-tests/subscription-state-race.py --dry-run`과 `--profile full --dry-run` | 0 | AB와 AB/BA/AB/BA/AB 순서 확인, 실제 부하 미포함 |
 | `markdownlint-cli2`, 상대 링크 검사와 한국어 문체 검사 | 0 | 변경 문서 5개 Markdown 위반 0건, 신규 ADR와 EXP 문체 및 구조 경고 0건 |
 | Ruby YAML 파싱과 측정 집계 함수 점검 | 0 | 애플리케이션과 Compose의 설정 연결, 결측값과 예산 경계 확인 |
-| 빌드, 통합 시험과 부하 | 미정 | 단독 실행 환경 배정 전, 검증 대기 |
+| 대상 빌드, 단위 시험과 아키텍처 검사 | 0 | 컴파일과 bootJar, Checkstyle 4개 대상, 단위와 구조 시험 17건 |
+| 설정 및 스케줄러 단위 시험 | 0 | 설정 4건, 스케줄러 1건, 아키텍처와 소유권 재검증 15건 |
+| Flyway 정적 검사 | 0 | lint 자체 시험 40건, V75 구문 분리와 번호 대조, 신규 테이블 한 개, 지적 0건 |
+| Compose 설정 해석 | 0 | `observability` 프로필에서 선택값 false와 true 도달, 결제 provider 비활성 |
+| PostgreSQL 시험과 Docker 기동 사전 검사 | 6 | 별도 소유의 Testcontainers PostgreSQL이 계속 실행 중, 신규 스택 미기동 |
+| 트래픽 인벤토리 재생성과 전역 대조 | 0 / 1 | 신규 S0/none 행 반영, 전역 실패는 기준선과 동일한 EXP-193~217 누락 25건 |
+
+### 실제 실행 명령
+
+코드 검증 지점은 `f3ddbb2e0c990555f39c01cf059eb32aaa95cb9d`다. 동일한 Mac에서 JDK 25.0.5, Gradle 9.8.2, 작업자 최대 2개와 fork 1개로 실행했다.
+
+- 실행 시간: 첫 Gradle 53초, 설정 재검증 21초
+- 첫 실행의 단위·구조 시험: 구독 2건, 아키텍처 11건, 소유권 4건
+- 원본 명령과 종료 코드: 워크트리의 `.local/out/issue-1341/runtime/`
+
+```sh
+./gradlew --max-workers=2 --console=plain --no-daemon \
+  :Atlas-order:test --tests 'com.atlas.order.persistence.entity.SubscriptionDunningTest' \
+  :Atlas-application:test --rerun --tests 'com.atlas.ModularDataOwnershipTest' --tests 'com.atlas.ModuleBoundaryTest' \
+  :Atlas-order:checkstyleMain :Atlas-order:checkstyleTest :Atlas-application:checkstyleMain :Atlas-application:checkstyleTest \
+  :Atlas-application:bootJar
+./gradlew --max-workers=2 --console=plain --no-daemon \
+  :Atlas-application:test --rerun --tests 'com.atlas.application.config.ConfigEnvVarReachabilityTest' \
+  --tests 'com.atlas.application.config.SchedulingConfigurationTest' \
+  --tests 'com.atlas.ModularDataOwnershipTest' --tests 'com.atlas.ModuleBoundaryTest'
+python3 -B scripts/db/migration_lint_test.py
+python3 -B scripts/db/migration-lint.py --base c8889198
+ATLAS_SUBSCRIPTION_STRICT_TRANSITIONS=false ATLAS_PAYMENT_PROVIDER=disabled \
+  docker --context colima compose --env-file /dev/null -p atlasexp-1341-subscription-config \
+  -f compose.yaml --profile observability config --quiet
+python3 -B load-tests/generate-traffic-inventory.py
+python3 -B load-tests/traffic-inventory_check.py
+```
+
+- 추가 파싱: V75의 `lint_sql`과 `lint_versions` 직접 호출 결과 0건, 원본 V36 수정 0건
+- 프로필 확인: `config --format json`에서 true와 false를 별도 확인, 프로필 없는 최초 출력 검사 실패 뒤 올바른 프로필로 재실행
+- 산출물 확인: `Atlas-application.jar`에 `Atlas-order.jar`와 V75 포함
+- 병합 시 테이블 수 확인
+  - 단독 브랜치: 기준 107개에 V75 한 개를 더한 108개
+  - #1340 통합 시: V73의 광고 마감 테이블 세 개를 더한 111개
+- 미실행: PostgreSQL 마이그레이션과 통합 시험, Docker 이미지 빌드와 Compose 스모크, 실제 부하
+  - 통합 시험에 재기동, 동시성, 실제 HTTP 계약 포함
+- 다음 조건: 다른 시험 종료, 실제 호스트 guard 통과와 외부 결제 비활성 확인
+  - 격리 자원: 새 DB와 이미지, 별도 Compose 프로젝트
+  - 확인 순서: PostgreSQL 통합과 마이그레이션, Compose 스모크, 부하 smoke, 독점 자원 확보 후 full
+  - 기존 PostgreSQL이나 이미지 태그 재사용, 기존 컨테이너 종료 또는 prune 금지
 
 ## 한계와 복구
 
