@@ -47,3 +47,10 @@
 - `docker compose config -q` 통과
 - `promtool check config` 통과(33 rules)
 - 상세 실행 결과와 한계: [EXP-212](../../03-experiments/EXP-212-platform-config-recovery-verification.md)
+
+### Compose 메일 override 전달 정정
+
+- **문제 정의**: `application.yml`의 메일 URL fallback과 발신 주소는 동작했지만 Compose `application` environment가 두 변수를 컨테이너에 넘기지 않아 `.env.local` override가 무시됐다.
+- **개선 전**: Compose environment에는 `ATLAS_PUBLIC_BASE_URL`만 있고 `ATLAS_ACCOUNT_MAIL_PUBLIC_BASE_URL`·`ATLAS_ACCOUNT_MAIL_FROM`은 없음.
+- **개선 후**: 두 키를 전달한다. 전용 URL이 비면 `ATLAS_PUBLIC_BASE_URL`, 그것도 비면 `http://127.0.0.1:18080`을 사용하고 발신 주소가 비면 `no-reply@localhost`를 사용한다.
+- **검증**: `docker compose --profile observability config --format json`으로 기본값, 공개 URL만 지정, 전용 override, 빈 문자열 4개 경우를 확인했다. 결과는 [EXP-212](../../03-experiments/EXP-212-platform-config-recovery-verification.md)에 기록.
