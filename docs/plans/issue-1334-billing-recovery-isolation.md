@@ -1,6 +1,6 @@
 # #1334 결제 복구 지연이 구독 청구서 생성으로 전파되는지 검증
 
-- 상태: △ Proposed · 계획만 작성. 이 문서의 신규 시험·지연 주입·측정은 미실행
+- 상태: 실험 코드와 판정 도구 작성. 빌드·테스트·지연 주입·실험 측정은 **실행하지 않음**. [EXP-219 실행 절차](../03-experiments/EXP-219-billing-recovery-isolation.md) 참고.
 - 추적: Refs #1334 · [이슈 원문](https://github.com/Neo1228/ATLAS/issues/1334) · `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`
 - 실행 위치: `issue/1334-billing-recovery-isolation` 워크트리 루트. 수치 중 기존 코드·문서에 근거한 사실과 산식 이외의 실행 입력, 판정선, 표본 수는 모두 **추정·미측정**이다.
 
@@ -74,9 +74,9 @@ sequenceDiagram
     Note over R,D: 양쪽 모두 고정 마감에 청구와 복구 결과를 대사
 ```
 
-## 변경 요약과 후속 구현 순서
+## 변경 요약과 구현 범위
 
-**신규 파일 제안**의 Java 경로 기준은 `Atlas-application/src/test/java/com/atlas/`다. 애플리케이션 구현·운영 설정은 바꾸지 않는다.
+**신규 파일**의 Java 경로 기준은 `Atlas-application/src/test/java/com/atlas/`다. 애플리케이션 구현·운영 설정은 바꾸지 않는다.
 
 | 순서 | 파일·범위 | 구체적 구현과 합격 조건 |
 |---|---|---|
@@ -86,7 +86,9 @@ sequenceDiagram
 | 4 | [PayPalIntegrationTestSupport](../../Atlas-application/src/test/java/com/atlas/payment/PayPalIntegrationTestSupport.java)의 테스트 전용 선택 지연 | 기존 `holdNextCreateOrder`와 `FX_STUB_LATENCY_MS`는 원하는 지점이 아니다. `GET /v2/checkout/orders/{id}`의 지정된 합성 주문에만 1회 적용되는 `delayNextOrderLookup(id, duration)`을 추가한다. 기존 응답에 `MockResponse.setHeadersDelay`를 적용하고 준비·해제 시 지연 집합을 초기화한다. 무관한 주문·POST·토큰·환율은 지연시키지 않는다. 대역 반환 시각이 아니라 클라이언트 완료도 기록한다. |
 | 5 | 신규 `Atlas-application/src/test/resources/billing-isolation/audit.sql` | 실험용 기대값 CTE와 아래 대사식을 사용한다. 실험 DB에서만 시작 시 `track_commit_timestamp=on`을 적용한다. [공유 컨테이너](../../Atlas-application/src/test/java/com/atlas/support/SharedPostgresContainer.java)는 클래스별 DB를 공유 서버에 만들므로 전역 설정을 바꾸지 않는다. |
 | 6 | 신규 `Atlas-application/src/test/experiments/billing_isolation.py`, `test_billing_isolation.py` | Python 표준 라이브러리로 `matrix/report` 실행·분석. 실행마다 별도 Gradle test JVM·고유 결과 경로, fixture 수·활성화·누락·시간 검증을 강제한다. XML에 skipped만 있거나 결과 파일이 없으면 실패한다. 자원·시작 순서·배제 사유를 저장한다. |
-| 7 | `docs/03-experiments/`에 후속 EXP | 실제 작성 시 빈 번호를 확인한다. 문제→공유 대조→분리→회차별 실제 관찰→대사→한계를 기록한다. 정책을 바꾸지 않으면 신규 ADR 대신 ADR-0196의 검증 근거로 연결한다. |
+| 7 | [EXP-219](../03-experiments/EXP-219-billing-recovery-isolation.md) | 판정법과 한계만 작성했다. 실측 후 회차별 실제 관찰과 대사를 남긴다. 정책 변경이 없어 신규 ADR은 없다. |
+
+구현 시 경계를 분리했다. 준비는 `BillingRecoveryFixtures`, DB 대사는 `BillingRecoveryAudit`, 고정 시각 배치·주입 대조·컨텍스트 재시작은 각각 `BillingRecoveryBatchIntegrationTest`, `BillingRecoveryControlsIntegrationTest`, `BillingRecoveryRestartIntegrationTest`다. 실제 APPLY 완료 후에는 기존 `complete`가 멱등 true를 반환하므로 이전 점유자 거절은 **새 소유자가 작업 중일 때** 검증한다. 무장애 p95가 20초를 넘으면 비교를 보류하며, 관측 오류만 같은 순서로 1회 다시 시도한다(추정 규칙). 자동 스케줄과 실제 배포 설정은 바꾸지 않았다.
 
 ### 고정 실험 설정(추정)
 
@@ -154,7 +156,7 @@ GROUP BY e.subscription_id, e.period_start, e.due_at;
 
 ### 실행 명령과 증거
 
-**현재 존재하는 빌드·시험**이다. JDK 25, 로컬 Docker를 사용한다. 아래 실행은 이 계획 작성 범위가 아닌 후속 검증 단계다.
+**현재 존재하는 빌드·시험**이다. JDK 25, 로컬 Docker를 사용한다. 아래 명령은 후속 검증용이다. [EXP-219 환경 정리](../03-experiments/EXP-219-billing-recovery-isolation.md#실행-순서)를 먼저 따른다.
 
 ```sh
 BASE=5d9d63ac27686c341274003c651ff2b2214ff9a0
@@ -167,12 +169,16 @@ docker version
 ATLAS_TEST_FORKS=1 ./gradlew --no-daemon :Atlas-application:test --tests '*SubscriptionIntegrationTest' --tests '*PaymentApprovalAbandonmentIntegrationTest' --tests '*PaymentRecoveryIntegrationTest' --tests '*PaymentRecoveryRetryBudgetIntegrationTest'
 ```
 
-**신규 시험·분석기 구현 후에만 실행할 명령 계약**이다. 장시간 검증은 아래 반복 통합시험으로 한정한다. 실 PSP 부하 명령은 대상이 아니다.
+**신규 시험·분석기 실행 명령**이다. 장시간 검증은 아래 반복 통합시험으로 한정한다. 실 PSP 부하 명령은 대상이 아니다.
 
 ```sh
 RUN="$PWD/.local/out/issue-1334/$(date -u +%Y%m%dT%H%M%SZ)"
 ATLAS_TEST_FORKS=1 ./gradlew --no-daemon :Atlas-application:test --tests '*BillingRecoveryWiringTest'
 python3 -B -m unittest discover -s Atlas-application/src/test/experiments -p 'test_billing_isolation.py'
+for n in 49 50 51 250; do
+  ATLAS_TEST_FORKS=1 BILLING_BATCH="$n" ./gradlew --no-daemon :Atlas-application:test --rerun-tasks --tests '*BillingRecoveryBatchIntegrationTest' || break
+done
+ATLAS_TEST_FORKS=1 BILLING_CONTROLS=1 ./gradlew --no-daemon :Atlas-application:test --rerun-tasks --tests '*BillingRecoveryControlsIntegrationTest' --tests '*BillingRecoveryRestartIntegrationTest'
 ATLAS_TEST_FORKS=1 BILLING_ISOLATION=1 BILLING_CONDITION=B1 BILLING_OUT="$RUN/pilot" ./gradlew --no-daemon :Atlas-application:test --rerun-tasks --tests '*BillingRecoveryIsolationIntegrationTest'
 python3 -B Atlas-application/src/test/experiments/billing_isolation.py matrix --seed 20261216 --blocks 8 --out "$RUN"
 python3 -B Atlas-application/src/test/experiments/billing_isolation.py report --out "$RUN"
