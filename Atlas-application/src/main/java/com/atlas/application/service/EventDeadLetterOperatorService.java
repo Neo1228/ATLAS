@@ -160,13 +160,13 @@ public class EventDeadLetterOperatorService {
     }
 
     /** 테스트가 Kafka 없이 조회·replay를 끼워 넣을 수 있게 분리한 작은 저장소 경계. */
-    interface DlqStore extends AutoCloseable {
-        List<DlqRecord> read(String dlqTopic, int limit);
+    abstract static class DlqStore implements AutoCloseable {
+        abstract List<DlqRecord> read(String dlqTopic, int limit);
 
-        void publish(String originalTopic, DlqRecord record, String replayId);
+        abstract void publish(String originalTopic, DlqRecord record, String replayId);
 
         @Override
-        default void close() {
+        public void close() {
         }
     }
 
@@ -196,7 +196,7 @@ public class EventDeadLetterOperatorService {
     }
 
     /** 운영자 호출 한 번 동안만 Kafka 소비자·생산자를 만든다. 소비 offset은 커밋하지 않는다. */
-    private static final class KafkaDlqStore implements DlqStore {
+    private static final class KafkaDlqStore extends DlqStore {
         private final String bootstrapServers;
         private KafkaProducer<String, String> producer;
 

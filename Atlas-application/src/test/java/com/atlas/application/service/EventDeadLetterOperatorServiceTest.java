@@ -148,7 +148,7 @@ class EventDeadLetterOperatorServiceTest {
     private record Published(String originalTopic, EventDeadLetterOperatorService.DlqRecord record, String replayId) {
     }
 
-    private static final class FakeStore implements EventDeadLetterOperatorService.DlqStore {
+    private static final class FakeStore extends EventDeadLetterOperatorService.DlqStore {
         private final List<EventDeadLetterOperatorService.DlqRecord> records;
         private final List<Published> published = new ArrayList<>();
         private int readLimit;
