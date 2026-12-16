@@ -120,7 +120,7 @@
 
 | 검증 | 명령 | 결과 |
 |---|---|---|
-| h2c 통합 | `DOCKER_HOST=unix:///Users/mz01-juwannam/.colima/default/docker.sock ./gradlew --no-daemon :Atlas-inventory-location:test --tests '*InventoryLocationHttp2Test'` | 통과, 실제 Tomcat 11 `HTTP_2` |
+| h2c 통합 | `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock ./gradlew --no-daemon :Atlas-inventory-location:test --tests '*InventoryLocationHttp2Test'` | 통과, 실제 Tomcat 11 `HTTP_2` |
 | h2c/Tomcat token 경로 | `./gradlew :Atlas-inventory-location:test --tests '*RootContextPathTest' --tests '*NonRootContextPathTest'` | 통과 |
 | location client 계약 | `./gradlew :Atlas-application:test --tests '*RemoteLocationClientTest' --tests '*RemoteLocationClientCellGuardTest'` | 통과 |
 | 문서 lint | markdownlint 변경 문서 | 별도 최종 확인 |
