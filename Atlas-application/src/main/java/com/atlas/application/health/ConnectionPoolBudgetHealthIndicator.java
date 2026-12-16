@@ -1,8 +1,11 @@
 package com.atlas.application.health;
 
+import com.atlas.application.config.ConnectionPoolInventory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
@@ -33,19 +36,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class ConnectionPoolBudgetHealthIndicator implements HealthIndicator {
     static final String BUDGET_PROPERTY = "atlas.datasource.pool-budget-per-replica";
-    static final String POOL_SIZE_PROPERTY = "spring.datasource.hikari.maximum-pool-size";
-
-    /** Hikari 의 기본 {@code maximumPoolSize}. */
-    static final int HIKARI_DEFAULT_POOL_SIZE = 10;
-
     private static final Logger LOGGER = LoggerFactory.getLogger(ConnectionPoolBudgetHealthIndicator.class);
 
     private final int poolSize;
     private final int budgetPerReplica;
 
-    public ConnectionPoolBudgetHealthIndicator(
-            @Value("${" + POOL_SIZE_PROPERTY + ":" + HIKARI_DEFAULT_POOL_SIZE + "}") int poolSize,
+    @Autowired
+    public ConnectionPoolBudgetHealthIndicator(Environment environment,
             @Value("${" + BUDGET_PROPERTY + ":0}") int budgetPerReplica) {
+        this(ConnectionPoolInventory.primaryMaximum(environment), budgetPerReplica);
+    }
+
+    public ConnectionPoolBudgetHealthIndicator(int poolSize, int budgetPerReplica) {
         this.poolSize = poolSize;
         this.budgetPerReplica = budgetPerReplica;
     }

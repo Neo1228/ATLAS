@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "groups": [
+    {
+      "id": "old",
+      "revision": "A",
+      "roleOverrides": {
+        "primary": 10,
+        "reservation-status": 5,
+        "catalog-query": 5
+      }
+    },
+    {
+      "id": "new",
+      "revision": "B",
+      "roleOverrides": {
+        "primary": 10,
+        "reservation-status": 5,
+        "catalog-query": 5
+      }
+    },
+    {
+      "id": "direct",
+      "revision": "L1",
+      "roleOverrides": {
+        "location": 8
+      }
+    }
+  ],
+  "phases": [
+    {
+      "id": "stable",
+      "live": {
+        "old": 2,
+        "new": 0,
+        "direct": 1
+      }
+    },
+    {
+      "id": "overlap",
+      "live": {
+        "old": 2,
+        "new": 1,
+        "direct": 1
+      }
+    },
+    {
+      "id": "replaced",
+      "live": {
+        "old": 1,
+        "new": 1,
+        "direct": 1
+      }
+    }
+  ],
+  "routes": [
+    {
+      "id": "main",
+      "groups": [
+        "old",
+        "new"
+      ],
+      "roles": [
+        "primary",
+        "reservation-status",
+        "catalog-query"
+      ],
+      "target": "txn",
+      "pooled": true
+    },
+    {
+      "id": "direct",
+      "groups": [
+        "direct"
+      ],
+      "roles": [
+        "location"
+      ],
+      "target": "app",
+      "pooled": false
+    }
+  ],
+  "netLimits": {
+    "app": 32
+  },
+  "poolers": [
+    {
+      "id": "txn",
+      "target": "app",
+      "clientLimit": 64,
+      "serverLimit": 24
+    }
+  ]
+}

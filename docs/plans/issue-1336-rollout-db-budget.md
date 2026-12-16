@@ -1,6 +1,6 @@
 # #1336 증설·교체 중 전용 풀을 포함한 DB별 연결 예산 검증
 
-- 상태: △ Proposed · 계획만 작성 · [이슈 #1336](https://github.com/Neo1228/ATLAS/issues/1336) · Refs #1336
+- 상태: 코드·시험·실험 하네스 작성 · 빌드/시험/실험 실행하지 않음 · [이슈 #1336](https://github.com/Neo1228/ATLAS/issues/1336) · Refs #1336
 - 기준: `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`. 코드·설정 기본값과 과거 근거, 그로부터 계산한 상한은 사실과 산식으로 구별했다. 신규 조건·표본·허용선은 **추정**이며 실행 결과는 없다.
 - 첫 재현: 실제 `application.yml`을 읽는 시험에서 주 연결 최대 10, 인스턴스 예산 10, 예약 조회 5, URL 없는 검색 조회 5를 켠다. 기존 검사 `UP`과 같은 대상의 최대 20을 나란히 출력한다. 이는 **설정 상한의 차이**이지 연결 20개 사용이나 응답 지연이 관측됐다는 뜻이 아니다.
 
@@ -173,7 +173,7 @@ bash load-tests/pool-budget/run.sh --base 5d9d63ac27686c341274003c651ff2b2214ff9
 python3 -B load-tests/pool-budget/judge.py --input "$OUT" --expected load-tests/pool-budget/cases/expected.json
 ```
 
-하네스는 기준 SHA를 `git archive`로 독립 빌드한다. 후보와 공통 계측만 동일하게 적용한다. 측정 잠금은 acquire·release 호출에만 `ATLAS_MEASURE_NO_DOCKER=1`을 붙여 호스트 전체 볼륨 정리를 막는다. `docker ps` 성공과 동일한 Docker 컨텍스트를 먼저 확인하고 `env -u ATLAS_MEASURE_NO_DOCKER "$ATLAS_MEASURE_LOCK" guard "$TAG"`로 실제 소유 라벨을 검사한다. 타 작업·소유권 불명·잠금 부재 시 중단한다. 주기적 heartbeat와 종료 시 소유 태그 확인을 유지하며 전역 prune은 금지한다.
+하네스는 기준 SHA를 `git archive`로 독립 빌드한다. 후보와 공통 계측만 동일하게 적용한다. 측정 잠금은 acquire·release 호출에만 `ATLAS_MEASURE_NO_DOCKER=1`을 붙여 호스트 전체 볼륨 정리를 막는다. `docker ps` 성공과 동일한 Docker 컨텍스트를 먼저 확인하고 `env -u ATLAS_MEASURE_NO_DOCKER "$ATLAS_MEASURE_LOCK" guard "$TAG"`로 실제 소유 라벨을 검사한다. 타 작업·소유권 불명·잠금 부재 시 중단한다. 주기적 heartbeat와 종료 시 소유 태그 확인을 유지한다. heartbeat로 만료를 연장할 수 없으므로 archive 준비와 각 A/B 쌍을 별도로 잠그고 매번 반환한다. Colima 컨텍스트가 잠금 스크립트의 소켓과 일치해야 하며 전역 prune은 금지한다.
 
 ### 측정·실패 판정과 복구
 
@@ -190,6 +190,13 @@ python3 -B load-tests/pool-budget/judge.py --input "$OUT" --expected load-tests/
 - [ ] 동시 생존 최고점·업무 완료율·재시도·복구 age·풀러 대기와 잘못된 경고 비용을 한 시간축에 기록
 - [ ] 결과·미실행·한계를 [근거 기준](../00-governance/change-evidence-standard.md)대로 정리. 신규 EXP와 채택 시 ADR은 통합 시점의 빈 번호를 사용하고 `docs/operations-guide.md`에 경고/차단 전환·롤백 기록
 - [ ] 원자료·JUnit XML·대시보드 캡처는 `.local/out/issue-1336/`, 신규 EXP의 `docs/03-experiments/traffic-audit-2026-12.jsonl` 행과 `python3 load-tests/generate-traffic-inventory.py` 결과 동기화. [PR 양식](../../.github/PULL_REQUEST_TEMPLATE.md)에 실제 실행 명령과 제한 명시
+
+### 구현 인계와 편차 (2026-12-16)
+
+- 위 파일 계획과 [EXP-221](../03-experiments/EXP-221-rollout-db-budget.md)의 부하·판정 절차를 작성했다. 기본값을 유지하며 `ATLAS_REPORT_POOL_INVENTORY=true`에서만 준비 완료 지문을 남긴다. 앱에 전체 연결 예산이나 수신 차단 권한을 주지 않는다.
+- 입력 형식 보완: 명시적 검색 URL이 있으면 해당 group에 `separateSearch:true`를 둔다. 경로를 분리할 수 있다는 의미이지 물리 서버가 다르다는 증거는 아니다. 같은 서버에 대한 이름은 같은 `target` 또는 검증된 `shared`로 묶는다. 배포 전 매핑은 보고서를 읽는 승인 주체가 책임진다. [운영 가이드](../operations-guide.md#교체-전-연결-예산-확인) 참조.
+- 하네스는 `orchestrate.py`에서 격리·기동·교체하며 `BudgetProbe.java`와 `LocationBudgetProbe.java`는 비교용 archive에만 동일하게 삽입한다. 정답표는 공유 DB의 직결 8, 실제 부하 비교는 독립 위치 DB 10으로 구분했다. 새 API·운영 마이그레이션은 없다. 장애 셀의 순서 역전·재기동·수동 경로 변경은 계산 시험으로 고정했다. 위치 지연·새 준비 실패와 실제 연결 잔류의 강제 주입은 별도 격리 검증에 남기며 수치에 섞지 않는다.
+- 빌드, 단위·통합·정답표·장애·부하 시험, 앱 기동, 측정은 **실행하지 않음**. 6절 명령 전에 `python3 -B load-tests/pool-budget/judge_test.py`로 재시도·마감·분모·누락 판정부터 확인한다. #1337·#1343과 같은 설정·교체 창을 확인하고, EXP 인벤토리 공통 파일 병합 시 원본 JSONL을 합친 뒤 재생성한다.
 
 ## 8. RDD 기록
 
