@@ -144,6 +144,13 @@ public final class SharedPostgresContainer extends PostgreSQLContainer {
                         .withDatabaseName("postgres")
                         .withUsername("test")
                         .withPassword("test");
+                String owner = System.getenv("ATLAS_TEST_POSTGRES_OWNER");
+                if (owner != null && !owner.isBlank()) {
+                    if (!owner.matches("atlasexp-[a-z0-9-]{1,60}")) {
+                        throw new IllegalStateException("잘못된 PostgreSQL 테스트 소유 라벨");
+                    }
+                    container.withLabel("atlasexp", owner);
+                }
                 container.start();
                 migrateTemplate(container);
                 Runtime.getRuntime().addShutdownHook(new Thread(container::stop, "shared-postgres-cleanup"));

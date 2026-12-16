@@ -118,6 +118,9 @@ def main():
     print(out, flush=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ATLAS_", "SPRING_"))}
     env.update(ATLAS_TEST_FORKS="1", ATLAS_PAYMENT_PROVIDER="disabled", ATLAS_RACE_1341_PROFILE=args.profile)
+    owner = os.getenv("ATLAS_TEST_POSTGRES_OWNER")
+    if owner:
+        env["ATLAS_TEST_POSTGRES_OWNER"] = owner
     pairs = []
     for n, variants in enumerate(order, 1):
         pair = {}
