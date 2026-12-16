@@ -58,7 +58,7 @@
 
 ## GUI
 
-![failure-propagation-evidence](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-133x/failure-propagation-evidence.png)
+![failure-propagation-evidence](https://raw.githubusercontent.com/Neo1228/ATLAS/evidence/pr-1332/failure-propagation-evidence.png)
 
 - 실제 JUnit XML 결과를 요약한 terminal 캡처, 1500x360, sha256 `b8b5d22fd74c9159c60e89b47e0456eddb82366d538796e628f1466618915cd6`, 2026-12-16 UTC
 - 생성 명령: `vhs` terminal 녹화, `ffmpeg -sseof -0.5` 최종 frame PNG 추출
