@@ -233,6 +233,24 @@ class AccountNotificationOutboxIntegrationTest {
     }
 
     @Test
+    void duplicateRequestKeepsPreviouslySentTokenValid() {
+        Instant start = startAt();
+        String email = newVerifiedAccount();
+        UUID accountId = accountIdOf(email);
+
+        assertThat(notifications.deliver(accountId, AccountActionTokenPurpose.PASSWORD_RESET.name(),
+                start).sent()).isTrue();
+        String firstToken = emails.latest(email);
+        assertThat(notifications.deliver(accountId, AccountActionTokenPurpose.PASSWORD_RESET.name(),
+                start).outcome()).as("같은 요청 중복은 새 토큰을 발급하지 않는다").isEqualTo("skipped");
+        assertThat(emails.sent(email)).hasSize(1);
+
+        accountService.resetPassword(firstToken, NEW_PASSWORD);
+        assertThat(passwordEncoder.matches(NEW_PASSWORD, jdbc.queryForObject(
+                "SELECT password_hash FROM user_account WHERE account_id = ?", String.class, accountId))).isTrue();
+    }
+
+    @Test
     void deliverSendsOneMailForAnActiveAccountAndNothingWhenTheMailIsNoLongerWanted() {
         String pending = "deliver-" + UUID.randomUUID() + "@example.com";
         UUID pendingId = accounts.createAccount(pending, passwordEncoder.encode(PASSWORD)).orElseThrow();

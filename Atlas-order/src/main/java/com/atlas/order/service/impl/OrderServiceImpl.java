@@ -131,6 +131,17 @@ public final class OrderServiceImpl implements OrderService {
                 return new CheckoutStartOutcome(toResponse(existing), null);
             }
             AdmissionResponse.QueueTicket ticket = admission.requireCheckoutSlot(campaignId, ticketId);
+            // 같은 ticket의 동시 요청은 admission counter 잠금을 기다린 뒤 여기서 직렬화된다. 잠금 뒤 한 번 더
+            // 확인해야 두 요청이 각자 주문을 insert해 unique(ticket_id) 500을 내지 않는다.
+            var afterAdmission = repository.findByTicketId(ticketId);
+            if (afterAdmission.isPresent()) {
+                PurchaseOrder existing = afterAdmission.get();
+                if (!Objects.equals(existing.campaignId(), campaignId)) {
+                    throw new OrderException(OrderException.Code.CONFLICT,
+                            "Ticket already belongs to another campaign order");
+                }
+                return new CheckoutStartOutcome(toResponse(existing), null);
+            }
             Instant now = clock.instant();
             CatalogResponse.SellerSku sku;
             try {

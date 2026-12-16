@@ -74,7 +74,11 @@ public class SettlementEntryEventServiceImpl implements SettlementEntryEventServ
         UUID from = SettlementBalanceCheckpointRepository.uuidV7Floor(start.minus(overlap));
         if (Long.compareUnsigned(to.getMostSignificantBits(), from.getMostSignificantBits()) <= 0) return 0;
         long unevented = repository.uneventedEntries(from, to);
-        repository.advanceAudit(RELAY_GROUP, to);
+        // 이벤트 없는 항목이 남아 있으면 cursor를 전진하지 않는다. 전진하면 그 구간이 다음 겹침 창 밖으로 밀려나
+        // 영구 손실을 놓친다. 0이 된 뒤에만 next window로 넘어가고, 그 전까지는 같은 구간을 다시 대조한다.
+        if (unevented == 0) {
+            repository.advanceAudit(RELAY_GROUP, to);
+        }
         return unevented;
     }
 

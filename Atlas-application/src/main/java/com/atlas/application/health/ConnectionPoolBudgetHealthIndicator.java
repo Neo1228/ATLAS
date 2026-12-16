@@ -1,10 +1,14 @@
 package com.atlas.application.health;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 /**
@@ -42,12 +46,39 @@ public class ConnectionPoolBudgetHealthIndicator implements HealthIndicator {
 
     private final int poolSize;
     private final int budgetPerReplica;
+    private final Map<String, Integer> sharedPools;
 
-    public ConnectionPoolBudgetHealthIndicator(
+    @Autowired
+    public ConnectionPoolBudgetHealthIndicator(Environment environment,
             @Value("${" + POOL_SIZE_PROPERTY + ":" + HIKARI_DEFAULT_POOL_SIZE + "}") int poolSize,
             @Value("${" + BUDGET_PROPERTY + ":0}") int budgetPerReplica) {
-        this.poolSize = poolSize;
+        this(poolSize, budgetPerReplica, sharedPools(environment));
+    }
+
+    ConnectionPoolBudgetHealthIndicator(int poolSize, int budgetPerReplica) {
+        this(poolSize, budgetPerReplica, Map.of());
+    }
+
+    ConnectionPoolBudgetHealthIndicator(int poolSize, int budgetPerReplica, Map<String, Integer> sharedPools) {
+        this.sharedPools = Map.copyOf(sharedPools);
+        this.poolSize = poolSize + this.sharedPools.values().stream().mapToInt(Integer::intValue).sum();
         this.budgetPerReplica = budgetPerReplica;
+    }
+
+    private static Map<String, Integer> sharedPools(Environment environment) {
+        Map<String, Integer> pools = new LinkedHashMap<>();
+        if (environment.getProperty("atlas.order-inventory-reservation.enabled", Boolean.class, false)) {
+            pools.put("reservation-status-read", environment.getProperty(
+                    "atlas.order-inventory-reservation.status-read.max-pool-size", Integer.class, 5));
+        }
+        boolean searchPoolEnabled = environment.getProperty(
+                "atlas.catalog.search-read-pool.enabled", Boolean.class, false);
+        String searchPoolUrl = environment.getProperty("atlas.catalog.search-read-pool.url", "");
+        if (searchPoolEnabled && (searchPoolUrl == null || searchPoolUrl.isBlank())) {
+            pools.put("search-read", environment.getProperty(
+                    "atlas.catalog.search-read-pool.hikari.maximum-pool-size", Integer.class, 5));
+        }
+        return pools;
     }
 
     @Override
@@ -57,6 +88,9 @@ public class ConnectionPoolBudgetHealthIndicator implements HealthIndicator {
         }
         Health.Builder builder = poolSize > budgetPerReplica ? Health.outOfService() : Health.up();
         builder.withDetail("poolSize", poolSize).withDetail("budgetPerReplica", budgetPerReplica);
+        if (!sharedPools.isEmpty()) {
+            builder.withDetail("sharedPools", sharedPools);
+        }
 
         if (poolSize > budgetPerReplica) {
             LOGGER.warn("커넥션 풀이 replica 당 허용 몫을 넘었습니다: pool={} > 허용={}. "

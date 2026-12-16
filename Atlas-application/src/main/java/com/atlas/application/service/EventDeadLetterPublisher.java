@@ -8,6 +8,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
@@ -41,14 +42,7 @@ final class EventDeadLetterPublisher implements AutoCloseable {
     }
 
     void publish(String deadLetterTopic, ConsumerRecord<String, String> original, RuntimeException failure) {
-        ProducerRecord<String, String> record = new ProducerRecord<>(deadLetterTopic, original.partition(),
-                original.key(), original.value());
-        Headers headers = record.headers();
-        put(headers, "dlq-original-topic", original.topic());
-        put(headers, "dlq-original-partition", Integer.toString(original.partition()));
-        put(headers, "dlq-original-offset", Long.toString(original.offset()));
-        put(headers, "dlq-error-type", failure.getClass().getSimpleName());
-        put(headers, "dlq-error-message", failure.getMessage() == null ? "" : failure.getMessage());
+        ProducerRecord<String, String> record = deadLetterRecord(deadLetterTopic, original, failure);
         try {
             producer.send(record).get(5, TimeUnit.SECONDS);
             LOGGER.warn("Event moved to dead-letter topic topic={} originalTopic={} partition={} offset={}",
@@ -57,6 +51,25 @@ final class EventDeadLetterPublisher implements AutoCloseable {
             if (sendFailure instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new IllegalStateException("Dead-letter publish failed: " + deadLetterTopic, sendFailure);
         }
+    }
+
+    static ProducerRecord<String, String> deadLetterRecord(String deadLetterTopic,
+            ConsumerRecord<String, String> original, RuntimeException failure) {
+        // DLQ topic의 partition 수는 원본과 다를 수 있다. 원본 partition은 header에 남기고 producer가 DLQ의 실제
+        // partition을 고르게 한다. 원본 header도 함께 보존해 replay가 envelope 검증과 중복 식별을 그대로 할 수 있다.
+        ProducerRecord<String, String> record = new ProducerRecord<>(deadLetterTopic, original.key(), original.value());
+        Headers headers = record.headers();
+        for (Header header : original.headers()) {
+            if (header.value() != null) {
+                headers.add(header.key(), header.value());
+            }
+        }
+        put(headers, "dlq-original-topic", original.topic());
+        put(headers, "dlq-original-partition", Integer.toString(original.partition()));
+        put(headers, "dlq-original-offset", Long.toString(original.offset()));
+        put(headers, "dlq-error-type", failure.getClass().getSimpleName());
+        put(headers, "dlq-error-message", failure.getMessage() == null ? "" : failure.getMessage());
+        return record;
     }
 
     private static void put(Headers headers, String key, String value) {

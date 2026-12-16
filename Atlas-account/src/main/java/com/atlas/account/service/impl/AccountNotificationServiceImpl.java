@@ -129,8 +129,13 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
         });
         AccountNotificationOutcome outcome = AccountNotificationOutcome.SKIPPED;
         if (claim != null) {
-            ActionTokenIssuer.send(emailSender, purpose, claim.email(), claim.token());
-            outcome = AccountNotificationOutcome.SENT;
+            try {
+                ActionTokenIssuer.send(emailSender, purpose, claim.email(), claim.token());
+                outcome = AccountNotificationOutcome.SENT;
+            } catch (RuntimeException failure) {
+                discardFailureToken(accountId, purpose, claim.token(), failure);
+                throw failure;
+            }
         }
         return new AccountResponse.NotificationDelivery(outcome.name().toLowerCase(Locale.ROOT),
                 outcome == AccountNotificationOutcome.SENT, Duration.between(requestedAt, clock.instant()));
@@ -186,10 +191,20 @@ public class AccountNotificationServiceImpl implements AccountNotificationServic
         try {
             ActionTokenIssuer.send(emailSender, row.purpose(), row.email(), claim.token());
         } catch (RuntimeException failure) {
+            discardFailureToken(row.accountId(), row.purpose(), claim.token(), failure);
             return recordFailure(row, failure);
         }
         return notifications.complete(row.accountId(), row.purpose(), row.leaseOwner())
                 ? AccountNotificationOutcome.SENT : AccountNotificationOutcome.STALE_CLAIM;
+    }
+
+    private void discardFailureToken(UUID accountId, AccountActionTokenPurpose purpose, String token,
+            RuntimeException failure) {
+        try {
+            actionTokens.discard(accountId, purpose, token);
+        } catch (RuntimeException discardFailure) {
+            failure.addSuppressed(discardFailure);
+        }
     }
 
     private AccountNotificationOutcome recordFailure(ClaimedAccountNotification row, RuntimeException failure) {
