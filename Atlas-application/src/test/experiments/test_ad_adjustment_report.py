@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ad_adjustment_report import evaluate, latency, quantiles
+from ad_adjustment_report import evaluate, latency, quantiles, summarize
 
 
 def sample(n):
@@ -123,6 +123,28 @@ class ReportTest(unittest.TestCase):
             failures = evaluate(root)["runs"][1]["failures"]
             self.assertEqual(len(failures), 2)
 
+
+    def test_combined_scheduler_timing_is_not_direct_adjustment_timing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = fixture(Path(tmp), 200)
+            config = json.loads((path / "config.json").read_text())
+            config["schedulerEntry"] = "reconcileForClose"
+            (path / "config.json").write_text(json.dumps(config))
+            with (path / "cycles.csv").open() as handle:
+                replay = next(csv.DictReader(handle))
+            self.assertIn("스케줄러 대조 자료 불일치", summarize(path)[1]["failures"])
+            tick = {**replay, "phase": "reconcileForClose", "result": "ok"}
+            write_csv(path / "cycles.csv", [tick, replay])
+            result = summarize(path)[1]
+            self.assertFalse(result["failures"])
+            self.assertEqual(result["polls"], 2)
+            self.assertIsNone(result["first_adjustment_s"])
+            self.assertIsNotNone(result["first_scheduled_reconcile_s"])
+            tick["reservation_locks"] = 21
+            tick["result"] = "error"
+            write_csv(path / "cycles.csv", [tick, replay])
+            self.assertCountEqual(summarize(path)[1]["failures"],
+                                  ["회차 오류 또는 재검사 추가분", "전체 순회 잠금 수 불일치"])
 
     def test_swapped_arm_order_invalidates_a_pair(self):
         with tempfile.TemporaryDirectory() as tmp:

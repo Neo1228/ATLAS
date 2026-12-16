@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -24,13 +25,15 @@ public class SubscriptionInvoiceOperatorController {
     }
 
     @PostMapping("/{invoiceId}/paid")
-    public SubscriptionResponse.Invoice markPaid(@PathVariable UUID invoiceId) {
-        return subscriptions.markInvoicePaid(invoiceId);
+    public SubscriptionResponse.Invoice markPaid(@PathVariable UUID invoiceId,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey) {
+        return subscriptions.markInvoicePaid(invoiceId, idempotencyKey);
     }
 
     @PostMapping("/{invoiceId}/failed")
     public SubscriptionResponse.Invoice markFailed(@PathVariable UUID invoiceId,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody PaymentHttpRequest.SubscriptionInvoiceFailure request) {
-        return subscriptions.recordInvoiceFailure(invoiceId, request.failureCode());
+        return subscriptions.recordInvoiceFailure(invoiceId, request.failureCode(), idempotencyKey);
     }
 }

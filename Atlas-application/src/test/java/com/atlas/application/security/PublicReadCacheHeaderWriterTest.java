@@ -64,6 +64,24 @@ class PublicReadCacheHeaderWriterTest {
     }
 
     @Test
+    void freshnessProfileDisablesOnlySearchIncludingParameterlessAndContextRelativePaths() {
+        PublicReadCacheHeaderWriter writer = new PublicReadCacheHeaderWriter(true);
+        for (String parameter : new String[] {null, "q", "minPriceWon", "maxPriceWon", "cacheProbe"}) {
+            MockHttpServletRequest request = get("/store/api/products/search");
+            request.setContextPath("/store");
+            if (parameter != null) request.setParameter(parameter, "0");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            writer.writeHeaders(request, response);
+            assertThat(response.getHeader("Cache-Control")).contains("no-store").doesNotContain("public");
+        }
+        for (String path : new String[] {"/api/products", "/api/products/a", "/api/products/a/reviews"}) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            writer.writeHeaders(get(path), response);
+            assertThat(response.getHeader("Cache-Control")).contains("s-maxage=1");
+        }
+    }
+
+    @Test
     void userScopedReadsAreNotCacheable() {
         // 구매자·판매자·주문·인증은 사용자별 데이터이므로 공유 캐시에 남으면 안 된다.
         assertThat(PublicReadCacheHeaderWriter.isPublicRead(

@@ -32,6 +32,15 @@ public interface CatalogReadCache {
         return page;
     }
 
+    /** v2는 현재 세대의 상품 메타데이터만 보관한다. 가격과 SKU는 매 요청 다시 읽는다. */
+    default CatalogResponse.ProductListingPage getOrLoadRank(String key, long generation,
+            Supplier<CatalogResponse.ProductListingPage> loader) {
+        return getOrLoad(key, loader);
+    }
+
+    /** 가격 조건은 순위를 바꿀 수 있어 빈 결과조차 저장하지 않는다. */
+    default void recordPriceFilterBypass() { }
+
     /** 현재 transaction이 commit된 뒤 version을 올린다. rollback이면 cache를 건드리지 않는다. */
     void invalidateAfterCommit();
 

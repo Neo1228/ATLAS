@@ -131,6 +131,15 @@ public class Subscription {
         this.updatedAt = now;
     }
 
+    /** 지난 청구서의 결과는 구매자가 선택한 해지·일시정지를 해제하지 않는다. */
+    public void applyDunningSummary(int maxFailures, boolean hasFailed, Instant now) {
+        this.failedPaymentCount = maxFailures;
+        if (status != SubscriptionStatus.CANCELLED && status != SubscriptionStatus.PAUSED) {
+            this.status = hasFailed ? SubscriptionStatus.PAST_DUE : SubscriptionStatus.ACTIVE;
+        }
+        this.updatedAt = now;
+    }
+
     public void markPaymentFailed(int failureThreshold, Instant now) {
         this.failedPaymentCount++;
         if (this.failedPaymentCount >= failureThreshold) {

@@ -23,7 +23,6 @@ import com.atlas.inventory.service.InventoryService;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.model.ProductStatus;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -35,13 +34,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
@@ -62,8 +63,10 @@ public class ProductServiceImpl implements ProductService {
     private final ProductListingProjectionRepository listingProjections;
     private final ProductChangeEventRepository changeEvents;
     private final TransactionTemplate searchTransactions;
+    private final TransactionTemplate priceFilteredTransactions;
     private CatalogReadCache readCache = CatalogReadCache.noop();
     private boolean stageOneHitsKnown;
+    private boolean saleFreshness;
 
     public ProductServiceImpl(SellerRepository sellers, ProductRepository products,
             ProductCategoryRepository categories, ProductCategoryAssignmentRepository categoryAssignments,
@@ -83,11 +86,19 @@ public class ProductServiceImpl implements ProductService {
         template.setReadOnly(true);
         template.setName(SEARCH_TRANSACTION_NAME);
         this.searchTransactions = template;
+        // 가격 필터 SQL과 SKU 응답 SQL 사이의 취소·변경도 한 스냅샷으로 읽는다.
+        this.priceFilteredTransactions = new TransactionTemplate(transactionManager, template);
+        this.priceFilteredTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     @Autowired(required = false)
     void setReadCache(CatalogReadCache readCache) {
         this.readCache = readCache == null ? CatalogReadCache.noop() : readCache;
+    }
+
+    @Autowired
+    void setSaleFreshness(@Value("${atlas.catalog.search.sale-freshness:false}") boolean enabled) {
+        this.saleFreshness = enabled;
     }
 
     /** 검색 SQL 변형 선택(EXP-190, #1259). 기본 꺼짐이면 {@code searchPublic}을 그대로 쓴다. */
@@ -363,34 +374,70 @@ public class ProductServiceImpl implements ProductService {
                 || minPriceWon != null && maxPriceWon != null && minPriceWon > maxPriceWon) {
             throw new CatalogException(Code.INVALID_REQUEST, "Invalid product price range");
         }
+        if (saleFreshness && (minPriceWon != null || maxPriceWon != null)) {
+            readCache.recordPriceFilterBypass();
+            return searchInTransaction(text, minPriceWon, maxPriceWon, limit);
+        }
+        if (saleFreshness && TransactionSynchronizationManager.isActualTransactionActive()) {
+            // 외부 쓰기 트랜잭션 안에서 보이는 미커밋 상품을 공유하지 않는다.
+            return searchInTransaction(text, null, null, limit);
+        }
         long version = readCache.version();
-        String cacheKey = searchCacheKey(version, text, minPriceWon, maxPriceWon, limit);
-        return readCache.getOrLoad(cacheKey,
-                () -> searchInTransaction(text, minPriceWon, maxPriceWon, limit));
+        if (version <= 0) return searchInTransaction(text, minPriceWon, maxPriceWon, limit);
+        String queryKey = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(text.getBytes(StandardCharsets.UTF_8));
+        if (!saleFreshness) {
+            String key = "catalog:search:v1:" + version + ":" + queryKey + ":" + minPriceWon
+                    + ":" + maxPriceWon + ":" + limit;
+            return readCache.getOrLoad(key, () -> searchInTransaction(text, minPriceWon, maxPriceWon, limit));
+        }
+        // 가격을 조건으로 쓰지 않는 검색만 순위가 가격과 독립적이다. Redis 대기 중 DB 연결을 보유하지 않는다.
+        String key = "catalog:search:v2:" + version + ":" + queryKey + ":" + limit;
+        CatalogResponse.ProductListingPage rank = readCache.getOrLoadRank(key, version,
+                () -> searchTransactions.execute(status -> {
+                    List<Product> ranked = searchRows(text, null, null, pricingInstant(), limit);
+                    return new CatalogResponse.ProductListingPage(listingMetadata(ranked), null);
+                }));
+        if (rank.items().isEmpty() && rank.nextCursor() == null) return rank;
+        if (rank.nextCursor() == null && rank.items().size() <= limit) {
+            Optional<List<CatalogResponse.ProductListing>> refreshed = searchTransactions.execute(
+                    status -> attachVariants(rank.items(), pricingInstant(), true));
+            if (refreshed.isPresent()) return new CatalogResponse.ProductListingPage(refreshed.get(), null);
+        }
+        // 식별자가 맞지 않거나 SKU가 없는 상품은 원문 조회 한 번으로 판정한다. 재귀·재적재하지 않는다.
+        return searchInTransaction(text, null, null, limit);
+    }
+
+    private Instant pricingInstant() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private List<Product> searchRows(String text, Long minPriceWon, Long maxPriceWon, Instant asOf, int limit) {
+        return stageOneHitsKnown
+                ? products.searchPublicKnownStageOneHits(text, minPriceWon, maxPriceWon, asOf, limit)
+                : products.searchPublic(text, minPriceWon, maxPriceWon, asOf, limit);
     }
 
     private CatalogResponse.ProductListingPage searchInTransaction(String text, Long minPriceWon,
             Long maxPriceWon, int limit) {
-        return searchTransactions.execute(status -> {
-            Instant asOf = clock.instant().truncatedTo(ChronoUnit.MICROS);
-            List<Product> ranked = stageOneHitsKnown
-                    ? products.searchPublicKnownStageOneHits(text, minPriceWon, maxPriceWon, asOf, limit)
-                    : products.searchPublic(text, minPriceWon, maxPriceWon, asOf, limit);
+        TransactionTemplate reads = saleFreshness && (minPriceWon != null || maxPriceWon != null)
+                ? priceFilteredTransactions : searchTransactions;
+        return reads.execute(status -> {
+            Instant asOf = pricingInstant();
+            List<Product> ranked = searchRows(text, minPriceWon, maxPriceWon, asOf, limit);
             return new CatalogResponse.ProductListingPage(
                     ranked.isEmpty() ? List.of() : toListings(ranked, asOf), null);
         });
     }
 
-    private static String searchCacheKey(long version, String text, Long minPriceWon, Long maxPriceWon, int limit) {
-        String query = Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(text.getBytes(StandardCharsets.UTF_8));
-        return "catalog:search:v1:" + version + ":" + query + ":" + minPriceWon + ":" + maxPriceWon + ":" + limit;
+    private List<CatalogResponse.ProductListing> toListings(List<Product> page, Instant asOf) {
+        return attachVariants(listingMetadata(page), asOf, false).orElseThrow(
+                () -> new IllegalStateException("Catalog SKU does not belong to the listed product"));
     }
 
-    /** 상품 한 묶음을 목록 응답으로 만든다. 순서는 입력 순서를 그대로 지킨다. */
-    private List<CatalogResponse.ProductListing> toListings(List<Product> page, Instant asOf) {
+    private List<CatalogResponse.ProductListing> listingMetadata(List<Product> page) {
+        if (page.isEmpty()) return List.of();
         List<UUID> productIds = page.stream().map(Product::getProductId).toList();
-        Map<UUID, Product> productsById = page.stream().collect(Collectors.toMap(Product::getProductId, product -> product));
         // 채널·카테고리는 읽기 모델에서 한 번에 읽는다. 원본 3개 테이블을 다시 읽으면
         // buffer 1,132, 이 투영을 쓰면 103 이다(로컬 2M 상품 실측, 이슈 #389).
         // 목록은 준실시간이면 충분하고, 상세·주문 가능 판정은 원본을 계속 본다.
@@ -404,15 +451,39 @@ public class ProductServiceImpl implements ProductService {
                             .sorted().toList());
             categoryIdsByProductId.put(row.productId(), row.categories());
         }
-        Instant pricingAt = asOf;
-        Map<UUID, List<CatalogResponse.SellerSku>> variantsByProductId = sellerSkus.findAllByProductIdIn(productIds).stream()
-                .map(sku -> toResponse(productsById.get(sku.getProductId()), sku, pricingAt))
-                .collect(Collectors.groupingBy(CatalogResponse.SellerSku::productId));
         return page.stream().map(product -> new CatalogResponse.ProductListing(
                 toResponse(product, categoryIdsByProductId.getOrDefault(product.getProductId(), List.of()),
                         availableChannelsByProductId.getOrDefault(product.getProductId(), List.of())),
-                variantsByProductId.getOrDefault(product.getProductId(), List.of()).stream()
-                        .sorted(Comparator.comparing(CatalogResponse.SellerSku::skuId)).toList())).toList();
+                List.of())).toList();
+    }
+
+    /** 한 번의 IN 조회로 모든 변형을 가격 판정한다. 입력 순위와 SKU ID 순서를 보존한다. */
+    private Optional<List<CatalogResponse.ProductListing>> attachVariants(
+            List<CatalogResponse.ProductListing> rank, Instant asOf, boolean cachedRank) {
+        Map<UUID, CatalogResponse.Product> byId = new HashMap<>();
+        List<UUID> ids = new ArrayList<>(rank.size());
+        for (CatalogResponse.ProductListing item : rank) {
+            CatalogResponse.Product product = item.product();
+            if (product == null || product.productId() == null || !item.variants().isEmpty()) {
+                return Optional.empty();
+            }
+            if (byId.put(product.productId(), product) != null
+                    || cachedRank && product.sellerId() == null) return Optional.empty();
+            ids.add(product.productId());
+        }
+        Map<UUID, List<CatalogResponse.SellerSku>> variants = new HashMap<>();
+        for (SellerSku sku : sellerSkus.findAllByProductIdIn(ids)) {
+            CatalogResponse.Product product = byId.get(sku.getProductId());
+            if (product == null || cachedRank && !product.sellerId().equals(sku.getSellerId())) {
+                return Optional.empty();
+            }
+            variants.computeIfAbsent(sku.getProductId(), ignored -> new ArrayList<>())
+                    .add(toResponse(product.name(), sku, asOf));
+        }
+        if (cachedRank && variants.size() != ids.size()) return Optional.empty();
+        return Optional.of(rank.stream().map(item -> new CatalogResponse.ProductListing(item.product(),
+                variants.getOrDefault(item.product().productId(), List.of()).stream()
+                        .sorted(Comparator.comparing(CatalogResponse.SellerSku::skuId)).toList())).toList());
     }
 
     @Override
@@ -504,8 +575,12 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private static CatalogResponse.SellerSku toResponse(Product product, SellerSku sku, Instant asOf) {
+        return toResponse(product.getName(), sku, asOf);
+    }
+
+    private static CatalogResponse.SellerSku toResponse(String name, SellerSku sku, Instant asOf) {
         return new CatalogResponse.SellerSku(sku.getSellerId(), sku.getProductId(), sku.getSkuId(),
-                product.getName(), sku.getPriceWon(), sku.getSalePriceWon(), sku.getSaleStartsAt(),
+                name, sku.getPriceWon(), sku.getSalePriceWon(), sku.getSaleStartsAt(),
                 sku.getSaleEndsAt(), sku.effectivePriceAt(asOf));
 
     }
