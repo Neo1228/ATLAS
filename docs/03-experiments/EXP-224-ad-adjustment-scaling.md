@@ -80,12 +80,13 @@
 
 아래 Gradle 결과의 기준은 `4372c53d885af3cc48826a8f567956a68293dc43`의 Java 코드다. 후속 검토에서 재검사 도중 발생한 예외가 실패 집계에서 빠지는 문제를 찾아 집계 시점을 재검사 뒤로 옮겼다.
 
-재검사 호출 수를 별도 기록하고 관측 작업이 1시간을 넘으면 불완전한 실험으로 중단한다. 두 시험 파일의 후속 변경은 정적 검토만 마쳤고, 컴파일과 Checkstyle 재실행이 남았다.
+재검사 호출 수를 별도 기록하고 관측 작업이 1시간을 넘으면 불완전한 실험으로 중단한다. 후속 변경까지 포함한 `9500cb485c5edb116d4448641b630704bb565b9a`의 Java 코드를 세 번째 Gradle 명령으로 재검증했다.
 
 | 실행 | 종료 코드 | 관찰 결과 |
 |---|---:|---|
 | 아래 첫 Gradle 명령 | 0 | 시험 코드 컴파일, `bootJar`, 시험 Checkstyle 성공, 28초 |
 | 아래 두 번째 Gradle 명령 | 0 | 광고 5건 / 주문 90건 / 결제 106건 / 애플리케이션 33건. 총 234건, 실패나 오류와 건너뜀 각 0건. 53초 |
+| 아래 세 번째 Gradle 명령 | 0 | 후속 시험 코드 재컴파일과 Checkstyle 성공. 스케줄러 1건, 모듈 소유권 4건 통과. 17초 |
 | Python 판정기 단위 시험 | 0 | 누락과 중복, 시각 역전, 분위수, 비교군 누락, 원천 지연 및 실행 순서 7건 통과 |
 | 로컬 `measure-lock.sh guard` 2회 | 6 | 다른 실험의 PostgreSQL 18.6 컨테이너 실행 중, 신규 컨테이너·부하 시작 보류 |
 | 통합, 복구와 부하 실행 | 미실행 | 신규 성능 측정값 0건, p95와 운영 한계 및 최적화 효과 미확인 |
@@ -103,6 +104,9 @@ gradle=(./gradlew --offline --no-daemon --max-workers=1 --console=plain
   :Atlas-application:checkstyleMain :Atlas-application:test \
   --tests 'com.atlas.application.service.AdConversionSchedulerTest' --tests 'com.atlas.ModuleBoundaryTest' \
   --tests 'com.atlas.ModularDataOwnershipTest' --tests 'com.atlas.PackageLayoutRulesTest' --continue
+"${gradle[@]}" --no-build-cache :Atlas-application:testClasses :Atlas-application:checkstyleTest \
+  :Atlas-application:test --tests 'com.atlas.application.service.AdConversionSchedulerTest' \
+  --tests 'com.atlas.ModularDataOwnershipTest'
 python3 -B -m unittest discover -v -s Atlas-application/src/test/experiments -p 'test_ad_adjustment_report.py'
 ```
 
