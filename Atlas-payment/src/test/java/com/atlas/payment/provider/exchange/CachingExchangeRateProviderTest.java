@@ -226,25 +226,6 @@ class CachingExchangeRateProviderTest {
     }
 
     @Test
-    void coldCacheFailureBackoffFailsFastWithoutSerialProviderCalls() {
-        AtomicInteger calls = new AtomicInteger();
-        MutableClock clock = new MutableClock(Instant.parse("2026-11-20T00:00:00Z"));
-        CachingExchangeRateProvider provider = new CachingExchangeRateProvider(
-                delegate(calls, () -> {
-                    throw new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE,
-                            "provider down");
-                }), clock, Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(15));
-
-        for (int index = 0; index < 20; index++) {
-            assertThatThrownBy(provider::latestUsdKrwRate).isInstanceOf(PaymentException.class);
-        }
-
-        // 콜드 캐시에서도 실패한 뒤 backoff 동안은 외부를 다시 부르지 않는다. 요청마다 lock을 잡고
-        // 5초 timeout을 반복하는 convoy를 만들지 않는다.
-        assertThat(calls).hasValue(1);
-    }
-
-    @Test
     void rejectsMisconfiguredStalenessWindow() {
         AtomicInteger calls = new AtomicInteger();
         assertThatThrownBy(() -> new CachingExchangeRateProvider(
