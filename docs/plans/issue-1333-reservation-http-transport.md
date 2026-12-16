@@ -1,6 +1,6 @@
 # #1333 위치 예약의 HTTP/1.1·HTTP/2 완료 처리량과 자원 비용 비교
 
-- 상태: △ Proposed · 실험 설계만 작성. 빌드·시험·부하·성과 미측정
+- 상태: △ 하네스·검증 코드 구현. [EXP-218](../03-experiments/EXP-218-reservation-http-transport.md)에 재현 절차 기록. 빌드·시험·기동·부하·측정은 **실행하지 않음**. 기본값 유지.
 - 추적: Refs #1333 · [이슈 원문](https://github.com/Neo1228/ATLAS/issues/1333) · 기준 `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`
 - 기준 디렉터리: `issue/1333-reservation-http-transport` 워크트리 루트. 아래 상대 파일명과 명령은 모두 이 루트 기준이다.
 - 표기: **사실**은 기준 커밋의 계약 또는 출처가 있는 과거 기록, **추정**은 이 실험의 미실측 입력·목표·중단선이다. 계산은 입력과 식을 함께 기록한다.
@@ -12,7 +12,7 @@
 첫 질문은 “요청을 동시에 보내는가?”다. 구매자 요청이 겹쳐도 예약 실행자가 한 번에 한 건만 처리하면 연결 다중화가 개입할 여지가 작다. 첫 관찰은 **실제 위치 요청의 중첩 수**, 주 평가는 **마감까지 완료한 예약 1,000건당 두 JVM의 CPU 사용 시간**이다. 실패·미종결을 빼서 비용이 좋아 보이는 경우는 탈락이다.
 
 - 완료: 사전 등록한 동일 조건의 유효 대조와 상태·재고 대사, 배제 회차 목록, 원자료와 판정 근거를 남긴다. 무효과도 유효한 결과다. 유효 표본 미달은 판정 보류다.
-- 범위 밖(Non-goals): 공개 API·프록시, 결제·배송, 운영 용량 외삽, gRPC·직렬화 교체, worker 병렬화, 기본 설정 전환, 운영 트래픽·시크릿 사용. 실험용 파일 외에 애플리케이션·마이그레이션은 바꾸지 않는다.
+- 범위 밖(Non-goals): 공개 API·프록시, 결제·배송, 운영 용량 외삽, gRPC·직렬화 교체, worker 병렬화, 기본 설정 전환, 운영 트래픽·시크릿 사용. 실험 도구와 통합 시험 외에 애플리케이션 프로덕션 코드·마이그레이션은 바꾸지 않는다.
 
 ## 변경 범위와 추적
 
@@ -74,17 +74,22 @@ sequenceDiagram
 
 ## 변경 요약과 구현 순서
 
-아래는 **후속 구현 제안**이다. 이 계획 브랜치에 아래 신규 파일·옵션·계측이 이미 있다는 뜻이 아니다.
+아래 구현 계약은 이 브랜치의 하네스에 반영했다. 대조 결과를 채우는 작업은 다음 단계다. 원안과 달라진 부분은 다음과 같다.
+
+- 비교용 JAR의 동작을 고정했다. 마이그레이션이나 프로덕션 코드는 바꾸지 않았다. [예약 통합 시험](../../Atlas-application/src/test/java/com/atlas/order/LocationReservationServiceIntegrationTest.java)에 잔여 시간 경계 3건과 두 클라이언트의 응답 지연·재시도 대조를 추가했다. 기준 소스 비교는 프로덕션·빌드 파일만 대상으로 한다.
+- opt-in은 기존 실행기의 오류 무시·조기 종료·공유 정리 동작을 상속하지 않도록 별도 [스택 관리자](../../load-tests/reservation-transport/stack.py)로 분리했다. 조건마다 125초(추정) 만료 대기 후 수량 복원을 검사한다. 복원 후 12초(추정)를 더 두고 마지막 10초의 유휴 CPU를 별도 기록한다.
+- 합성 위치 요청 키만 접근 기록에 더해 원격 재시도와 실제 완료 건을 연결한다. 인증 헤더·본문은 수집하지 않는다. [장애 대조](../../load-tests/reservation-transport/faults.py)는 실험 DB의 최초 완료 기록만 실패시켜 JVM 재기동 후 원래 키로 복구하는 경계를 검증한다.
+- [SQL](../../load-tests/reservation-transport/audit.sql)은 늦은 커밋까지 포함해 두 DB의 원자료를 내보낸다. [분석기](../../load-tests/reservation-transport/analyze.py)는 버전 공백·시계·마감 시각을 대조한 뒤 분모를 확정한다. 계측을 껐을 때와 비교해 접수 p99의 절대 변화율 >10% 또는 완료율 차이 >0.5%p(추정 보호선)면 판정을 보류한다.
 
 | 순서 | 파일 | 변경 계약·검증 |
 |---|---|---|
 | 1 | 신규 `load-tests/reservation-transport/analyze.py`, `test_analyze.py` | 표준 라이브러리로 입력 manifest·시계·요청·이벤트·재고·CPU를 검증한 뒤에만 통계를 낸다. 먼저 역순 이벤트, 중복 키, 누락 시각, 분모 0, 폴백, TTL 경과, 드롭 경계의 작은 고정 데이터로 실패 시험을 만든다. |
 | 2 | [hot-sku-coordinator.js](../../load-tests/hot-sku-coordinator.js) | `TRANSPORT_AUDIT=1`일 때만 측정 구간에서 `k6/execution`의 `scenario.iterationInTest`로 합성 주문·키를 만든다. 한 실행기만 사용한다. 본문은 기존 판매자·SKU·위치·수량 1. `http.post` 직전·직후 epoch ms, 합성 주문 ID, 시도 번호, status, 응답 workflow ID(있을 때), 오류 분류만 남긴다. 인증·원문 출력 금지. 기존 `coordinator_submit_latency_reserved`는 polling을 해도 POST 지연이므로 완료 지연에 쓰지 않는다. |
 | 3 | 신규 `load-tests/reservation-transport/compose.audit.yaml`, `ProcessProbe.java` | 격리된 주문 PG에만 `-c track_commit_timestamp=on`, 양쪽 JVM에 동일한 실험용 읽기 전용 `-javaagent`와 `spring.datasource.hikari.register-mbeans=true`를 전달한다. probe는 JDK 25만 사용해 `premain`에서 1초 간격으로 `OperatingSystemMXBean.getProcessCpuTime()`(ns), Hikari Pool MBean의 대기·활성·유휴 수, 시각과 JVM 시작 식별자를 CSV로 쓴다. 계측 시 클래스 변환·원격 JMX는 쓰지 않는다. 위치 [빌드](../../Atlas-inventory-location/build.gradle)는 Prometheus registry를 직접 선언하지 않으므로 endpoint 유무를 전제하지 않는다. |
-| 4 | 같은 override와 [compose-hot-sku-coordinator.yaml](../../load-tests/compose-hot-sku-coordinator.yaml) | [기존 access log 예](../../load-tests/fault-injection/compose.yaml)를 참조해 location에만 `%{begin:msec}t %{end:msec}t %m %U %s %H %{remote}p` 기록. 실제 예약 POST만 필터링하고 scheme·서버 설정·health GET을 증거로 쓰지 않는다. 내부 클라이언트 하나의 source port와 시각으로 동시 연결 추정, ms 해상도 내 겹침은 미확정이다. |
-| 5 | [run-hot-sku-coordinator.sh](../../load-tests/run-hot-sku-coordinator.sh) | opt-in일 때만 `dc`에 위 override 추가. 기존 `run_k6`의 오류 무시를 보완해 실제 종료 코드·OOM·summary 유무를 검증한다. `warm_pending=0` 필수. 기존 측정기는 k6 종료 때 멈추고 settle이 일찍 끝날 수 있다. 별도 측정기를 고정 마감까지 유지하고 프로젝트 종료 **전** 양쪽 DB를 읽어 내보낸다. opt-out 동작 보존. |
+| 4 | 같은 override와 [compose-hot-sku-coordinator.yaml](../../load-tests/compose-hot-sku-coordinator.yaml) | [기존 access log 예](../../load-tests/fault-injection/compose.yaml)를 참조해 location에만 `%{begin:msec}t %{end:msec}t %m %U %s %H %{remote}p %{Idempotency-Key}i` 기록. 실제 예약 POST만 필터링하고 scheme·서버 설정·health GET을 증거로 쓰지 않는다. 내부 클라이언트 하나의 source port와 시각으로 동시 연결 추정, ms 해상도 내 겹침은 미확정이다. |
+| 5 | [run-hot-sku-coordinator.sh](../../load-tests/run-hot-sku-coordinator.sh) | opt-in일 때만 전용 실행기에 위 override를 지정한다. 기존 `run_k6`의 오류 무시를 보완해 실제 종료 코드·OOM·summary 유무를 검증한다. `warm_pending=0` 필수. 기존 측정기는 k6 종료 때 멈추고 settle이 일찍 끝날 수 있다. 별도 측정기를 고정 마감까지 유지하고 프로젝트 종료 **전** 양쪽 DB를 읽어 내보낸다. opt-out 동작 보존. |
 | 6 | 신규 `load-tests/reservation-transport/run.py`, `audit.sql` | `--phase pilot/pairs/faults/report`, `--seed`, `--out`, `--pairs`, `--rates`를 받는다. 고유 프로젝트·배타 실행, 소스/JAR SHA 검증, probe 빌드·수집, 각 조건 실행·판정 순서를 맡긴다. 구동 전 `SHOW track_commit_timestamp`와 측정기의 양수 증가·MBean 존재를 확인한다. 실패 시 수치 대신 무효 사유를 반환한다. |
-| 7 | `docs/03-experiments/`의 새 EXP, [트래픽 인벤토리](../03-experiments/traffic-scenario-inventory.md) | 후속 기준 브랜치에서 사용 가능한 번호를 발급한다. 문제→기준선→변경→결과→검증→한계 순으로 기록한다. 기존 ADR은 기본값 전환을 별도로 결정할 때만 후속 결정과 연결한다. |
+| 7 | `docs/03-experiments/`의 새 EXP, [트래픽 인벤토리](../03-experiments/traffic-scenario-inventory.md) | EXP-218로 등록한다. 문제→기준선→변경→결과→검증→한계 순으로 기록한다. 기존 ADR은 기본값 전환을 별도로 결정할 때만 후속 결정과 연결한다. |
 
 배포 API·오류 코드·GET 부작용·테이블·Flyway·응답 계약 변경은 없다. 신규 probe는 합성 부하 전용으로만 컴파일·마운트하고 애플리케이션 JAR에는 넣지 않는다. 동일한 probe가 불가능하면 CPU 비용을 Docker 평균 %로 대체하지 않고 중단한다.
 
@@ -102,7 +107,7 @@ sequenceDiagram
 
 - `S`는 측정용 입력 시작 시각(k6 측정 시나리오 시작, 컨테이너 기동 전 shell 시각 아님), `C=S+120초+60초`. `[S,S+120초)`에 시작한 첫 POST를 주문 식별자로 고정한다. 시작 전후의 k6·JVM·주문 DB 시계를 왕복 표본으로 비교하고 시간차 상한 5ms(추정)를 넘거나 음수 지연이 나오면 지연 수치를 무효화한다. 마감 이후 안정화를 더 보더라도 C를 움직이지 않는다.
 - `offered = 시작한 고유 논리 요청 + dropped_iterations`. 재시도 건수는 별도다. `offered`를 계획값·시작 로그·종료 로그와 대조한다. 네트워크 단절·503에도 행이 남을 수 있으므로 입력을 왼쪽에 놓고 DB와 대조한다. HTTP 축(200/201/202/409/429/503/기타·전송 실패/드롭)과 업무 축(최초 완료/확정 실패/검토 필요/취소/미종결/행 없음/드롭)을 교차 집계한다. 각 축의 합이 offered와 같아야 한다.
-- 신규 `audit.sql` 주문 DB 쿼리 핵심(후속 실행, psql 변수 `run_id`·`cutoff`는 검증된 합성 UUID·UTC 시각). 먼저 해당 집단 이벤트의 commit timestamp 누락 건수가 0인지 검사한다. 누락·동일 키의 복수 workflow·상태 버전 공백은 모두 분석 중단이다. `order_inventory_event`의 `occurred_at`과 커밋 차이를 별도로 보존한다.
+- 아래는 주문 DB의 마감 기준을 설명하는 예시다. 실제 `audit.sql`의 psql 변수는 `run_id`와 `orders`이며 `cutoff`는 분석기가 내보낸 자료에 적용한다. 먼저 해당 집단 이벤트의 commit timestamp 누락 건수가 0인지 검사한다. 누락·동일 키의 복수 workflow·상태 버전 공백은 모두 분석 중단이다. `order_inventory_event`의 `occurred_at`과 커밋 차이를 별도로 보존한다.
 
 ```sql
 WITH e AS (
@@ -142,7 +147,7 @@ ORDER BY workflow_id, aggregate_version;
 
 ```sh
 BASE=5d9d63ac27686c341274003c651ff2b2214ff9a0
-git diff --exit-code "$BASE" -- 'Atlas-*' build.gradle settings.gradle
+git diff --exit-code "$BASE" -- ':(glob)Atlas-*/src/main/**' ':(glob)Atlas-*/build.gradle' build.gradle settings.gradle gradle
 java -version
 docker compose version
 ./gradlew --no-daemon :Atlas-application:bootJar :Atlas-inventory-location:bootJar
@@ -153,7 +158,7 @@ shasum -a 256 Atlas-application/build/libs/Atlas-application.jar Atlas-inventory
 bash -n load-tests/run-hot-sku-coordinator.sh
 ```
 
-아래는 **신규 파일 구현 뒤에만** 가능한 명령 계약이다. `run.py`가 probe 컴파일·manifest 고정·고유 출력 경로·대조 실행·분석을 호출한다. `pilot`이 고정한 공통 속도가 없으면 `pairs`는 거부한다. `faults`는 위 표의 별도 합성 실행과 기존 통합시험 결과를 모아 판정한다.
+아래는 구현된 실험의 후속 검증 명령이다. 이번 단계에서는 실행하지 않음. `run.py`가 probe 컴파일·manifest 고정·고유 출력 경로·대조 실행·분석을 호출한다. `pilot`이 고정한 공통 속도가 없으면 `pairs`는 거부한다. `faults`는 위 표의 별도 합성 실행과 기존 통합시험 결과를 모아 판정한다.
 
 ```sh
 RUN="$PWD/.local/out/issue-1333/$(date -u +%Y%m%dT%H%M%SZ)"
@@ -170,7 +175,7 @@ python3 -B load-tests/reservation-transport/run.py --phase report --seed 2026121
 - **추정 목표:** 각 쌍의 `1−비용B/비용A` 중앙값 ≥10%, 쌍 단위 복원 추출 10,000회(추정, seed 20261216)로 만든 95% 구간의 하한 >0. A/A 잡음이 이 효과와 겹치거나 부호가 순서별로 뒤집히면 미확정이다. p95·p99는 각 실행에서 계산한 뒤 쌍별 비율로 비교하고 평균의 평균은 쓰지 않는다.
 - **추정 보호선:** 쌍별 p95·p99 악화율 중앙값 각각 ≤5%·10%, 완료율 하락과 예상 밖 실패율 증가 각각 ≤0.5%p. 개별 회차 위반과 범위도 공개하고 반복되는 편차는 채택 보류다. 예상 밖 실패는 서로 다른 논리 요청의 전송 실패·예기치 않은 HTTP 오류·업무 실패·검토 필요의 합집합/제공량이며 드롭과 예상 거절은 별도 보고한다. 초과·이중 예약은 어느 조건에서든 0건이어야 한다.
 - CPU가 줄지 않거나 보호선을 넘으면 기본값 유지. 통계·관측 불충분은 미확정, 기준 충족조차 **기본값 변경 제안의 근거**일 뿐 자동 반영이 아니다.
-- `$RUN/<pair>/<condition>/`에 manifest, 요청·이벤트·재고 CSV, 프로토콜별 접근 통계, JVM·DB 표본, `summary.json`·`report.json`·`invariant.json`, JUnit XML, 실패 분류와 배제 사유를 남긴다. 합성 주문→workflow→위치 호출→완료의 구간 추적은 로컬 파일에서만 연결하고 ID를 지표 태그로 쓰지 않는다. 로그는 서비스 토큰·헤더·실사용자 데이터 없이 남긴다.
+- `$RUN/<pair>/attempt-N/<순서>-<조건>/`에 manifest, 요청·이벤트·재고 CSV, 프로토콜별 접근 통계, JVM·DB 표본, `summary.json`·`report.json`·`invariant.json`, 별도 `$RUN/faults/`의 JUnit XML, 실패 분류와 배제 사유를 남긴다. 합성 주문→workflow→위치 호출→완료의 구간 추적은 로컬 파일에서만 연결하고 ID를 지표 태그로 쓰지 않는다. 로그에는 합성 위치 키 외의 헤더·서비스 토큰·실사용자 데이터를 남기지 않는다.
 
 ## 위험·후속 작업
 
