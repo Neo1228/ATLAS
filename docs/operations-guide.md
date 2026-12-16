@@ -65,7 +65,7 @@ Buyer 주문 내역: `GET /api/buyers/{buyerRef}/orders`는 인증된 Buyer의 C
     - 실 호출 증거: `OPENAI_API_KEY`와 `PUSHGATEWAY_URL`을 export한 뒤 `LlmProviderMetricsLiveProbeTest` 실행. key 부재 시 skip, metric 합성 0건
   - key는 `.env.local`에만 두고 커밋, 로그 금지. 활성 상태에서 base URL, model 부재 시 기동 실패
   - 조정 값(기본)
-    - 연결: `atlas.llm.connect-timeout`(PT2S) / `atlas.llm.read-timeout`(PT30S) / `atlas.llm.max-attempts`(2, 재시도 대상은 연결 실패와 429/502/503/504)
+    - 연결: `atlas.llm.connect-timeout`(PT2S) / `atlas.llm.read-timeout`(PT30S) / `atlas.llm.max-attempts`(2, 재시도 대상은 연결 실패와 429/502/503/504). 429 응답 `Retry-After`는 재시도 전 해석과 대기 적용, 5초 초과 시 재시도 중단([ADR-0195](02-decisions/adr/ADR-0195-upstream-retry-after.md))
     - 대화: `atlas.assistant.conversation-token-budget`(30000, 대화별), `atlas.assistant.max-completion-tokens`(600)
     - 실행: `atlas.assistant.max-rounds`(5), `atlas.assistant.max-tool-calls`(8), `atlas.assistant.history-messages`(40)
   - 비용 상한: 토큰 상한 × 모델 단가로 환산(대화당 최대 = 예산 + 호출 1회 프롬프트)
