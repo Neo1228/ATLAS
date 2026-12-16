@@ -2,12 +2,15 @@ package com.atlas.ad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.atlas.ad.config.AdProperties;
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
 import com.atlas.ad.exception.AdException;
+import com.atlas.ad.model.AdNoBidReason;
 import com.atlas.ad.model.AdPacing;
 import com.atlas.ad.repository.AdBudgetRepository;
 import com.atlas.ad.service.AdCampaignService;
@@ -21,6 +24,7 @@ import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.OrderService;
 import com.atlas.order.service.CartService;
 import com.atlas.support.SharedPostgresContainer;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -44,6 +48,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.containers.GenericContainer;
@@ -87,6 +92,8 @@ class AdServingIntegrationTest {
     @Autowired private CartCheckoutService checkout;
     @Autowired private OrderService orders;
     @Autowired private MockMvc mockMvc;
+    @Autowired private MeterRegistry meters;
+    @MockitoSpyBean private AdProperties adProperties;
 
     private record Fixture(UUID sellerId, UUID campaignId, UUID productId, String skuId) {
     }
@@ -120,14 +127,14 @@ class AdServingIntegrationTest {
     }
 
     private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId) {
-        return bidRequest(sellerId, requestId, null);
+        return bidRequest(sellerId, requestId, null, 50);
     }
 
-    private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId, String userId) {
+    private AdRequest.OpenRtbBid bidRequest(UUID sellerId, String requestId, String userId, int tmax) {
         return new AdRequest.OpenRtbBid(sellerId + ":" + requestId,
                 List.of(new AdRequest.OpenRtbBid.Imp("imp-1",
                         new AdRequest.OpenRtbBid.Banner(300, 250), new BigDecimal("1"), "KRW")),
-                new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), 50, List.of("KRW"),
+                new AdRequest.OpenRtbBid.Site(sellerId.toString(), "shop.example"), tmax, List.of("KRW"),
                 userId == null ? null : new AdRequest.OpenRtbBid.User(userId));
     }
 
@@ -207,18 +214,26 @@ class AdServingIntegrationTest {
     }
 
     @Test
-    void distributedFrequencyCapSharedByInstancesAndReleasedOnLost() {
+    void frequencyCapRejectsRepeatBuyerAndReleasesOnLost() {
+        // 이 테스트는 Redis 슬롯의 예약·해제 검증이다. 실행기의 지연이 빈도 상한 판정과 섞이지 않게 한다.
+        int tmax = 1_000;
+        doReturn((long) tmax).when(adProperties).internalDeadlineMillis();
         Fixture fixture = createCampaign(10, "ASAP", 1, 3600);
         UUID sellerId = fixture.sellerId();
-        AdResponse.OpenRtbBid first = serving.bid(bidRequest(sellerId, "cap-1", "buyer-a"));
-        assertThat(first).isNotNull();
-        assertThat(serving.bid(bidRequest(sellerId, "cap-2", "buyer-a"))).isNull();
-        AdResponse.OpenRtbBid otherBuyer = serving.bid(bidRequest(sellerId, "cap-3", "buyer-b"));
+        var deadline = meters.get("atlas.ad.no_bid").tag("reason", AdNoBidReason.DEADLINE.name()).counter();
+        double exceeded = deadline.count();
+        AdResponse.OpenRtbBid first = serving.bid(bidRequest(sellerId, "cap-1", "buyer-a", tmax));
+        assertThat(first).as("첫 입찰, DEADLINE 증가 %.0f건", deadline.count() - exceeded).isNotNull();
+        var capped = meters.get("atlas.ad.no_bid").tag("reason", AdNoBidReason.FREQUENCY_CAPPED.name()).counter();
+        double before = capped.count();
+        assertThat(serving.bid(bidRequest(sellerId, "cap-2", "buyer-a", tmax))).isNull();
+        assertThat(capped.count()).isEqualTo(before + 1);
+        AdResponse.OpenRtbBid otherBuyer = serving.bid(bidRequest(sellerId, "cap-3", "buyer-b", tmax));
         assertThat(otherBuyer).isNotNull();
         String bidId = first.seatbid().getFirst().bid().getFirst().id();
         serving.applyAuctionResults(new AdRequest.AuctionResults(
                 List.of(new AdRequest.AuctionResults.Result(bidId, "LOST"))));
-        assertThat(serving.bid(bidRequest(sellerId, "cap-4", "buyer-a"))).isNotNull();
+        assertThat(serving.bid(bidRequest(sellerId, "cap-4", "buyer-a", tmax))).isNotNull();
     }
 
     @Test
