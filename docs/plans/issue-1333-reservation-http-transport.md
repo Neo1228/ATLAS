@@ -1,6 +1,6 @@
 # #1333 위치 예약의 HTTP 전송 비용 대조
 
-- 상태: 하네스 구현, 일부 검증 완료, 운영 설정 유지
+- 상태: 하네스 구현, 합성 기능과 GUI 검증 완료, 운영 설정 유지
 - 추적: Refs #1333, [이슈 원문](https://github.com/Neo1228/ATLAS/issues/1333), [EXP-218 검증 결과](../03-experiments/EXP-218-reservation-http-transport.md)
 - 기준 커밋: `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`
 - 기준 디렉터리: `issue/1333-reservation-http-transport` 작업트리 루트
@@ -342,7 +342,7 @@ bash -n load-tests/run-hot-sku-coordinator.sh
 ```
 
 아래 명령 중 분석기 고정 데이터 시험은 통과했다.
-11 vCPU 및 10GiB를 요구하는 정본 성능 단계와 전체 `check`는 미실행이다. `run.py`가 probe 컴파일, manifest 고정, 고유 출력 경로, 대조 실행, 분석을 호출한다. `pilot`이 고정한 공통 속도가 없으면 `pairs`는 거부한다. `faults`는 위 표의 별도 합성 실행과 기존 통합시험 결과를 모아 판정한다.
+11 vCPU 및 10GiB를 요구하는 정본 성능 단계와 전체 `check`는 미실행이다. 합성 A/B의 전송, 마감과 재고 대사는 [EXP-218의 기능 검증](../03-experiments/EXP-218-reservation-http-transport.md#기능-재현과-gui-증거)에 남겼다. `run.py`가 probe 컴파일, manifest 고정, 고유 출력 경로, 대조 실행, 분석을 호출한다. `pilot`이 고정한 공통 속도가 없으면 `pairs`는 거부한다. `faults`는 위 표의 별도 합성 실행과 기존 통합시험 결과를 모아 판정한다.
 
 ```sh
 export ATLAS_LOCAL="$PWD/.local"

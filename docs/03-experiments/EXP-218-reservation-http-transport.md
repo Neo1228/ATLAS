@@ -2,7 +2,7 @@
 
 - 추적: Refs #1333, [이슈](https://github.com/Neo1228/ATLAS/issues/1333), [계획과 판정표](../plans/issue-1333-reservation-http-transport.md)
 - 기준 커밋: `5d9d63ac27686c341274003c651ff2b2214ff9a0`
-- 상태: 하네스 구현, 빌드와 일부 검증 완료, 실측 보류, 기본값 `simple` 유지
+- 상태: 합성 기능 검증과 GUI 캡처 완료, 정본 성능 미측정, 기본값 `simple` 유지
 
 [EXP-214](EXP-214-low-level-communication-protocol-evaluation.md)의 S3/P2는 내부 위치 예약 경로다. 아래 실험 입력과 판정선은 추정치이며, 운영 용량이나 개선 폭을 뜻하지 않는다.
 
@@ -148,22 +148,40 @@ A/B 각 1건/s 및 30초의 합성 기능 재현은 주문 접수, 실제 위치
 |---|---|---|
 | A / `simple` | 202 응답 30건, 드롭 0, HTTP/1.1 예약 성공 30건 | 최초 RESERVED 30건, 가용 70 및 예약 30, 확정 0 |
 | B / `jdk` 탐색 | 202 응답 31건, 드롭 0, HTTP/2.0 성공 30건과 HTTP/1.1 101 전환 1건 | 고정 30건 검사에서 중단, 마감 대사와 GUI 미완료 |
+| B / `jdk` GUI 회차 | 202 응답 31건, 드롭 0, HTTP/2.0 성공 31건과 101 전환 1건 | 최초 RESERVED 31건, 가용 69 및 예약 31, 확정 0 |
 
 A의 마감은 `1797425817131` epoch ms, 네 시계 비교의 최대 상한은 3.211ms 이하다.
 A에서는 날짜가 붙은 원본 로그를 읽기용 별칭으로 분석했다. 설정 속성을 `server.tomcat.accesslog.rotate`로 고친 새 B 스택에서 `reservation.log` 생성을 확인했다.
 첫 B는 Prometheus가 준비되기 전에 API 응답을 읽어 중단했다. 준비를 기다린 뒤 다시 실행하자 k6의 스케줄 끝점 때문에 31건이 접수됐다.
 이를 고정된 30건 가정에서 제외했고, 예정 건수 ±1과 실제 시작, 응답, 마감, 재고 일치를 확인하는 후속 조건으로 바꿨다.
 
-- 위치 호출 표본: `atlas_inventory_location_calls_total{outcome="success"}`의 실제 증가
-- 캡처 기준: 첫 양수 원자료 표본부터 마지막 표본까지 절대 epoch ms, 공식 Grafana Image Renderer 사용
-- 상태 대사: 위치 호출 성공과 주문 최초 RESERVED 완료의 별도 집계
-- 게시 기준: PNG 직접 확인과 오프라인 검사, SHA-256 대조, 승인된 실제 URL만 사용
-- 현재 상태: GUI 미캡처, 성능 미측정, 기본값 `simple` 유지
+탐색 뒤 처음 마감 대사를 통과한 B 회차에서는 Grafana 기본 15초 간격 때문에 2초 원자료 중 3점만 그렸다.
+좌우 빈 구간이 24% 및 11%로 8% 한도를 초과해 첫 이미지를 제외했다. GUI 회차는 실제 스크랩과 Grafana 최소 간격을 2초로 맞췄다.
+새 PNG의 표본은 같은 세션의 앱에서 수집했다. A와 B는 기능 경로를 확인한 별도 회차이며, 제공 건수 차이를 성능 차이로 해석하지 않는다.
+
+- B 마감: `1797427324186` epoch ms, 최대 시계 상한 3.348ms
+- 표본: `atlas_inventory_location_calls_total{outcome="success"}`의 양수 원자료 24개, 1에서 31까지 증가
+- 대사: 2초 간격 range API 값과 원자료 일치, 주문 완료와 재고는 PostgreSQL에서 별도 확인
+- Prometheus 원자료 sha256 `2f97caab61fb420bdb376340c105efbebdede77bf2e2b4a809e3e4687a4edc67`
+- 캡처: Grafana 공식 Image Renderer, 1600×720 PNG, 13:21:16.449~13:22:02.450 UTC
+- 경계: `from=1797427276449`, `to=1797427322450`, 첫 표본과 마지막 표본의 범위 안
+- 파일: `issue-1333-http2-functional-location-calls.png`, sha256 `080788d865e3a09ccc4f15bdf504c186b0d7db1024a2718f9a1fc4311e68572a`
+- 공개 전 점검: 직접 열람, 오프라인 검사 exit 0, 계정과 토큰 및 로컬 경로 미노출
+
+y축은 위치 서버 호출의 누적 성공 응답 수다. 101 전환을 더하지 않은 예약 완료 수와 재고는 위 표의 독립 검증 값이다.
+이미지는 기능 검증의 증거이며 처리량, 지연 개선, CPU 비용의 측정 결과가 아니다. 실행 중단 없이 이 PNG를 생성하고 측정 순번을 반납했다.
+
+```sh
+RENDER_TZ=UTC RENDER_WIDTH=1600 RENDER_HEIGHT=720 \
+  bash load-tests/evidence/render-panel.sh issue-1333-transport 1 \
+  1797427276449 1797427322450 "$PNG"
+PYTHONDONTWRITEBYTECODE=1 python3 -B "$EVIDENCE_CHECK" --offline --repo "$PWD" --files "$PNG"
+```
 
 ## 미실행 검증과 한계
 
 Colima는 4 vCPU와 6,198,632,448B로 사전 등록한 11 vCPU 및 10GiB보다 작다.
-재시도 직전 호스트 load 11.24는 가드 상한 8을 넘었다. 기능 B의 후속 스택을 켜지 않고 독점 순번을 반납했다.
+앞선 재시도에서 호스트 load 11.24가 가드 상한 8을 넘어 기동 없이 순번을 반납했다. GUI 회차는 가드 통과와 load 3.60 확인 뒤에 시작했다.
 전체 `check`와 정본의 `pilot/pairs/faults/report`는 실행하지 않았다.
 포화 속도와 CPU 비용, A/B 우위, 장애 수렴의 실험 결과는 미확인이다.
 
