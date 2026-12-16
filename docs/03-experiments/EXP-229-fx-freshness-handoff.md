@@ -105,7 +105,9 @@ bash "$(git rev-parse --git-common-dir)/../.omp/scripts/measure-lock.sh" guard i
 - 결과: 설정 검사 종료 코드 0, 규칙 35개 확인, 경보 시험 종료 코드 0
 
 ```sh
-P="$PWD/.local/tmp/issue-1344/prometheus"
+export ATLAS_LOCAL="$PWD/.local"
+source load-tests/lib/atlas-local.sh
+P="$ATLAS_LOCAL/tmp/issue-1344/prometheus"
 PROMTOOL="$P/prometheus-3.5.0.darwin-arm64/promtool"
 cd observability
 sed "s|/etc/prometheus/alerts.yml|$PWD/alerts.yml|" prometheus.yml > "$P/prometheus.yml"
@@ -115,8 +117,8 @@ sed "s|/etc/prometheus/alerts.yml|$PWD/alerts.yml|" prometheus.yml > "$P/prometh
 
 ### 증거와 후속 실험
 
-- 기준선: `.local/out/issue-1344/baseline.log`
-- 후보: `.local/out/issue-1344/candidate3.log`, `Atlas-{payment,application}/build/test-results/test/`
+- 기준선: `$ATLAS_LOCAL/out/issue-1344/baseline.log`
+- 후보: `$ATLAS_LOCAL/out/issue-1344/candidate3.log`, `Atlas-{payment,application}/build/test-results/test/`
 - [공통 시험](../../Atlas-application/src/test/java/com/atlas/payment/FxQuoteHandoffIntegrationTest.java) SHA-256: `fbf942519fe957df460977c40e6dc586a980afe74765cca0a5135d20cbf1410d`
 - [관찰기](../../Atlas-application/src/test/java/com/atlas/payment/FxHandoffFixture.java) SHA-256: `6d2addd37ff9d75d69ef4d664bcbce2c6bf3c28d1388e5dcbd6ae4d49dbe7f73`
 - [비교 실행기](../../Atlas-application/src/test/experiments/fx_handoff.py): 기동 오류와 판정 위반 분리, 전용 잠금 확인 후 독립 디렉터리 사용
