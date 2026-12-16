@@ -89,6 +89,8 @@ services:
     expose:
       - "8080"
       - "8081"
+    # Spring graceful shutdown 상한(30초) + scheduler 마무리(10초)를 Docker가 SIGKILL하지 않게 한다.
+    stop_grace_period: 45s
     restart: unless-stopped
 
   # Optional shared cache for public catalog GETs. It is opt-in so local behavior

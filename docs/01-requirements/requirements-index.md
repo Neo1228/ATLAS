@@ -346,6 +346,7 @@ FR-033: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-034: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-035: 기능 / ✓ 구현(PostgreSQL 통합 검증) / 미정
 FR-036: 기능 / ✓ 구현(단위·계약 검증, 통합 CI 대기) / [도메인별 처리 순서와 조회 최신성](../02-decisions/domain-ordering-and-freshness.md), [ADR-0190](../02-decisions/adr/ADR-0190-domain-ordering-freshness-and-terminology.md)
+FR-037: 기능 / ✓ 구현(설정·회귀 테스트, 통합 검증) / [플랫폼 설정·관측·복구 경로](../02-decisions/adr/ADR-0191-platform-config-recovery-and-observability.md), [운영 가이드](../operations-guide.md)
 
 광고 전환은 일치 주문 항목별 금액 스냅숏과 함께 bid당 1건만 기록되고 원 전환 이벤트는 DB에서 불변
 완료된 주문 환불은 원 전환을 수정하지 않고 멱등 `RETRACT` 보정으로 기록되며 `/stats` 전환 가치·ROAS는 원 전환과 보정 합계의 순액

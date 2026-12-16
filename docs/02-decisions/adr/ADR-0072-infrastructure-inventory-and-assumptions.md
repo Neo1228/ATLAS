@@ -140,3 +140,4 @@
 ## 정정
 
 - 정정: 구 `InventoryReservationServiceImpl`은 현재 `InventoryReservationService`
+- ADR-0191 정정: base `observability/prometheus.yml`의 `pgbouncer-exporter:9127` target을 제거했다. pooler overlay에서 exporter를 띄울 때만 별도 scrape 설정을 추가한다. `node-exporter`는 부하 실험의 호스트 load·메모리 압박을 기록하는 이유로 observability profile에 유지한다.

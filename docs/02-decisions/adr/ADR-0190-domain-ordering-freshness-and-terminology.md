@@ -40,7 +40,7 @@
 3. **이벤트 처리 순서와 실패 경계**
    - 같은 aggregate의 이벤트는 Kafka key와 aggregate version 또는 xmin-safe cursor 중 하나로 순서를 보장한다.
    - 해석할 수 없는 schemaVersion·malformed 레코드는 partition 전체를 영원히 막지 않는다. payload 계약상 소비자가 정지해야 하는 경우(정산 원장 unknown version)는 ADR-0103에 따라 정지하고, 상품 검색 consumer처럼 계속 진행할 수 있는 경로는 DLQ로 보존한 뒤 다음 레코드를 처리한다.
-   - 알림처럼 이벤트 body에 토큰을 넣지 않는 경로는 요청 순서 판별용 `requested_at`과 실제 토큰 발급 시각(`created_at`·`expires_at`)을 분리한다. 더 새로운 요청이 있으면 오래된 요청을 skip하되, 지연 전달된 요청의 링크 만료는 실제 발급 시각부터 계산한다.
+   - 알림처럼 이벤트 body에 토큰을 넣지 않는 경로는 요청 순서 판별용 `requested_at`과 실제 토큰 발급 시각(`created_at`·`expires_at`)을 분리한다. 순서 비교는 발급된 토큰과 pending outbox 행의 `requested_at`을 합쳐 판단해 더 새로운 요청이 대기 중일 때도 오래된 요청을 skip하고, 지연 전달된 요청의 링크 만료는 실제 발급 시각부터 계산한다.
 4. **read replica 기본 routing 제한**
    - 공개 목록·상세는 가격·판매 상태·노출 여부가 사용자 행동에 바로 영향을 주므로 기본 primary를 유지한다. replica를 쓰려면 `routed-transactions`에 명시적으로 추가하고 lag 허용 정책을 문서화한다.
    - 검색 read cache/read model은 version·TTL로 stale 범위를 계량하며 주문 가능 판정과 분리한다.

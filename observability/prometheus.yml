@@ -14,10 +14,8 @@ scrape_configs:
     static_configs:
       - targets: ["postgres-exporter:9187"]
 
-  # PgBouncer 내부 대기 지표. 연결 대기가 병목인지 판정하는 데 쓴다.
-  - job_name: pgbouncer
-    static_configs:
-      - targets: ["pgbouncer-exporter:9127"]
+  # PgBouncer exporter는 pooler overlay를 명시적으로 띄울 때만 별도 설정으로 추가한다.
+  # base observability profile에는 서비스가 없어 죽은 target을 만들지 않는다.
 
   # 호스트 상태. 부하 실험이 유효했는지(예: load average 가 코어 수를 넘었는지)
   # 사후에 판정하기 위해 필요하다.

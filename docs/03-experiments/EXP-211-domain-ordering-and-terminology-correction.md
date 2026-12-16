@@ -41,7 +41,7 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :Atlas-catalog:test \
 - 상품 카테고리 변경: `ProductServiceImpl.updateProductCategories`가 같은 transaction에서 `ProductChangeEventRepository.record`를 호출한다.
 - 상품 변경 consumer: 모르는 schemaVersion은 DLQ로 보내고 parse 가능한 나머지 레코드를 계속 `search.index`에 넘긴다.
 - 공개 상품 routing: 기본 `routed-transactions`를 `searchProducts` 1개로 제한하고 목록·상세는 primary DB를 유지한다.
-- 알림 토큰: `ActionTokenIssuer.issueForRequest`가 `requestedAt`을 `account_action_token.requested_at`에 기록하고, 실제 토큰 발급 시각(`created_at`·`expires_at`)은 `clock.instant()` 기준으로 계산한다. 같은 계정·목적의 최신 요청 시각보다 오래된 요청이면 새 토큰을 만들지 않는다.
+- 알림 토큰: `ActionTokenIssuer.issueForRequest`가 `requestedAt`을 `account_action_token.requested_at`에 기록하고, 실제 토큰 발급 시각(`created_at`·`expires_at`)은 `clock.instant()` 기준으로 계산한다. 같은 계정·목적의 최신 요청 시각(token + pending outbox)보다 오래된 요청이면 새 토큰을 만들지 않는다. pending outbox 비교 보강과 검증은 [ADR-0191](../02-decisions/adr/ADR-0191-platform-config-recovery-and-observability.md), [EXP-212](EXP-212-platform-config-recovery-verification.md)에 기록.
 
 ## 검증과 결과
 
