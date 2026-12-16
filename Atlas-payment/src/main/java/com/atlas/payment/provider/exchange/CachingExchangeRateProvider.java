@@ -1,16 +1,23 @@
 package com.atlas.payment.provider.exchange;
 
+import static com.atlas.payment.service.FxQuoteObserver.observe;
+
 import com.atlas.payment.dto.response.FxResponse;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.persistence.projection.SharedExchangeRateQuote;
 import com.atlas.payment.repository.ExchangeRateQuoteRepository;
-import java.time.Clock;
+import com.atlas.payment.service.FxQuoteObserver;
+import com.atlas.payment.service.FxQuoteObserver.Decision;
+import com.atlas.payment.service.FxQuoteObserver.Route;
+import com.atlas.payment.service.FxQuoteObserver.Wait;
+import com.atlas.payment.service.FxQuoteObserver.Write;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -21,196 +28,256 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 /**
- * 외부 환율 조회를 짧은 TTL 로 캐시하고, 캐시 미스가 겹치면 한 번만 조회한다.
- *
- * <p>왜 안전한가: BOK ECOS와 Frankfurter(ECB)는 일 단위 고시 환율이라 초 단위로 바뀌지 않고, 결제 금액은
- * {@code PaymentAttempt} 에 불변 스냅샷으로 고정된다. 같은 영업일 고시값을 TTL 동안 재사용해도 확정된 금액은 바뀌지 않는다.
- *
- * <p>왜 캐시만으로 부족한가: 만료 직후 동시 요청이 몰리면 N개가 동시에 외부로 나간다
- * (thundering herd). 단일 비행으로 첫 요청만 나가고 나머지는 그 결과를 기다리게 한다.
- *
- * <p>장애 시 동작: 외부 조회가 실패하면 마지막 성공값을 {@code maxStale} 까지 사용한다.
- * 현재는 외부 장애가 결제 전면 중단이므로, 몇 분 된 고시값으로 결제를 계속하는 편이 낫다.
- * 허용 범위를 넘으면 예외를 그대로 올려 결제를 막는다(낡은 환율로 조용히 결제하지 않는다).
- *
- * <p>장애 중 재시도 폭주 방지: 실패하면 {@code failureBackoff} 동안은 외부를 다시 부르지 않는다. backoff가
- * 없으면 TTL이 지난 뒤 모든 요청이 실패할 외부 호출(최대 약 5초)을 하고 락 뒤에서 줄을 서, 호출 수가 요청률과
- * replica 수에 비례하고 429 같은 차단 응답에서는 차단을 연장한다. backoff 중에는 락 없이 낡은 값을 바로
- * 돌려준다. 돌려줄 값이 없으면(콜드 캐시 또는 허용 범위 밖) backoff를 적용하지 않고 계속 조회한다. 이때는
- * 외부를 부르지 않으면 결제를 막을 뿐 얻는 것이 없고, 제공자가 회복하는 즉시 결제가 이어져야 하기 때문이다.
+ * 같은 프로세스 안에서는 한 요청만 외부 환율을 갱신한다. 성공 시각은 재시도나 노드 인계로 바뀌지 않는다.
+ * 정상 적중은 메모리만 읽는다. 기한을 넘긴 값은 재시도 대기 중이라도 외부 조회 없이 돌려주지 않는다.
  */
 @Component
 @Primary
 public class CachingExchangeRateProvider implements ExchangeRateProvider {
     private static final Logger LOGGER = LoggerFactory.getLogger(CachingExchangeRateProvider.class);
-    private static final Duration DEFAULT_FAILURE_BACKOFF = Duration.ofSeconds(15);
-    /** 여러 replica가 같은 순간에 다시 부르지 않도록 backoff에 더하는 무작위 폭(±20%). */
     private static final double BACKOFF_JITTER = 0.2;
 
     private final ExchangeRateProvider delegate;
     private final ExchangeRateQuoteRepository sharedQuotes;
-    private final Clock clock;
+    private final LongSupplier ticks;
     private final Duration ttl;
     private final Duration maxStale;
+    private final Duration failureBackoff;
+    private final FxQuoteObserver observer;
     private final ReentrantLock refreshLock = new ReentrantLock();
 
-    private final Duration failureBackoff;
-
-    private volatile FxResponse.ExchangeRateQuote cached;
-    private volatile Instant cachedAt;
-    /** 이 시각 전에는 외부를 다시 부르지 않는다. 마지막 조회가 실패했을 때만 설정된다. */
-    private volatile Instant retryNotBefore;
-
-    public CachingExchangeRateProvider(
-            @Qualifier("exchangeRateProviderDelegate") ExchangeRateProvider delegate,
-            Clock clock,
-            Duration ttl,
-            Duration maxStale) {
-        this(delegate, clock, ttl, maxStale, DEFAULT_FAILURE_BACKOFF, (ExchangeRateQuoteRepository) null);
-    }
-
-    public CachingExchangeRateProvider(
-            @Qualifier("exchangeRateProviderDelegate") ExchangeRateProvider delegate,
-            Clock clock,
-            Duration ttl,
-            Duration maxStale,
-            Duration failureBackoff) {
-        this(delegate, clock, ttl, maxStale, failureBackoff, (ExchangeRateQuoteRepository) null);
-    }
+    // 나이·재시도와 환율을 따로 읽으면 갱신 중에 서로 다른 세대가 섞인다.
+    private volatile Entry cached;
+    private Instant lastDbTime; // refreshLock 안에서만 접근
 
     @Autowired
     public CachingExchangeRateProvider(
             @Qualifier("exchangeRateProviderDelegate") ExchangeRateProvider delegate,
-            Clock clock,
             @Value("${atlas.payment.fx.cache-ttl:PT60S}") Duration ttl,
             @Value("${atlas.payment.fx.max-stale:PT10M}") Duration maxStale,
             @Value("${atlas.payment.fx.failure-backoff:PT15S}") Duration failureBackoff,
-            ObjectProvider<ExchangeRateQuoteRepository> sharedQuotes) {
-        this(delegate, clock, ttl, maxStale, failureBackoff, sharedQuotes.getIfAvailable());
+            ObjectProvider<ExchangeRateQuoteRepository> sharedQuotes,
+            @Value("${atlas.payment.fx.shared-mode:verified}") String mode,
+            ObjectProvider<FxQuoteObserver> observer) {
+        this(delegate, System::nanoTime, ttl, maxStale, failureBackoff,
+                switch (mode) {
+                    case "verified" -> sharedQuotes.getIfAvailable();
+                    case "local-only" -> null;
+                    default -> throw new IllegalArgumentException("fx shared-mode must be verified or local-only");
+                }, observer.getIfAvailable(() -> FxQuoteObserver.NONE));
     }
 
-    public CachingExchangeRateProvider(ExchangeRateProvider delegate, Clock clock, Duration ttl, Duration maxStale,
-            Duration failureBackoff, ExchangeRateQuoteRepository sharedQuotes) {
+    public CachingExchangeRateProvider(ExchangeRateProvider delegate, LongSupplier ticks, Duration ttl,
+            Duration maxStale, Duration failureBackoff, ExchangeRateQuoteRepository sharedQuotes,
+            FxQuoteObserver observer) {
         this.delegate = Objects.requireNonNull(delegate);
         this.sharedQuotes = sharedQuotes;
-        this.clock = Objects.requireNonNull(clock);
+        this.ticks = Objects.requireNonNull(ticks);
         this.ttl = Objects.requireNonNull(ttl);
         this.maxStale = Objects.requireNonNull(maxStale);
         this.failureBackoff = Objects.requireNonNull(failureBackoff);
-        if (failureBackoff.isNegative()) {
-            throw new IllegalArgumentException("fx failure backoff must not be negative");
-        }
-        if (ttl.isNegative() || ttl.isZero()) {
-            throw new IllegalArgumentException("fx cache ttl must be positive");
-        }
-        if (maxStale.isNegative() || maxStale.compareTo(ttl) < 0) {
+        this.observer = Objects.requireNonNull(observer);
+        if (failureBackoff.isNegative()) throw new IllegalArgumentException("fx failure backoff must not be negative");
+        if (ttl.isNegative() || ttl.isZero()) throw new IllegalArgumentException("fx cache ttl must be positive");
+        if (maxStale.compareTo(ttl) < 0) {
             throw new IllegalArgumentException("fx max-stale must be at least the cache ttl");
         }
     }
 
     @Override
     public FxResponse.ExchangeRateQuote latestUsdKrwRate() {
-        FxResponse.ExchangeRateQuote snapshot = cached;
-        Instant fetchedAt = cachedAt;
-        if (snapshot != null && fetchedAt != null && isFresh(fetchedAt)) {
-            return snapshot;
-        }
-        // 직전 조회가 실패했다면 backoff가 끝나기 전에는 락도 외부 호출도 없이 바로 결정한다.
-        if (backingOff() && usable(snapshot, fetchedAt)) {
-            return snapshot;
-        }
-        // 만료 직후 동시 요청은 여기서 줄을 서고, 먼저 들어온 요청만 실제로 조회한다.
+        return latestWithValidity().quote();
+    }
+
+    public TimedQuote latestWithValidity() {
+        Entry local = cached;
+        if (reusable(local)) return issue(local, Route.LOCAL);
+        long start = ticks.getAsLong();
         refreshLock.lock();
         try {
-            snapshot = cached;
-            fetchedAt = cachedAt;
-            if (snapshot != null && fetchedAt != null && isFresh(fetchedAt)) {
-                return snapshot;
+            recordWait(Wait.REFRESH_LOCK, start);
+            local = cached;
+            if (reusable(local)) return issue(local, Route.LOCAL);
+            Observation observed = readShared(local);
+            Entry shared = observed.entry();
+            if (reusable(shared)) {
+                cached = shared;
+                return issue(shared, Route.SHARED);
             }
-            // 락을 기다리는 사이 앞선 요청이 실패해 backoff가 시작됐을 수 있다.
-            if (backingOff() && usable(snapshot, fetchedAt)) {
-                return snapshot;
-            }
-            Optional<SharedExchangeRateQuote> shared = sharedQuote();
-            if (shared.isPresent() && isSharedFresh(shared.get())) {
-                rememberShared(shared.get());
-                return quoteOf(shared.get());
-            }
-            if (shared.isPresent() && sharedBackingOff(shared.get()) && isSharedUsable(shared.get())) {
-                rememberShared(shared.get());
-                return quoteOf(shared.get());
-            }
-            try {
-                FxResponse.ExchangeRateQuote refreshed = delegate.latestUsdKrwRate();
-                // null 을 캐시하면 TTL 동안 모든 결제가 환율 없이 실패한다. 조회 실패로 취급해
-                // 허용 범위 안의 직전 값으로 버티거나, 없으면 결제 대행사 일시 장애로 알린다.
-                if (refreshed == null) {
-                    throw new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE,
-                            "Exchange-rate provider returned no quote");
-                }
-                cached = refreshed;
-                cachedAt = clock.instant();
-                retryNotBefore = null;
-                if (sharedQuotes != null) sharedQuotes.saveSuccess(refreshed.wonPerUsd(), refreshed.source(), refreshed.asOfDate());
-                return refreshed;
-            } catch (RuntimeException failure) {
-                Duration backoff = jittered(failureBackoff);
-                retryNotBefore = clock.instant().plus(backoff);
-                if (sharedQuotes != null) sharedQuotes.saveFailure(backoff);
-                if (snapshot != null && fetchedAt != null && withinMaxStale(fetchedAt)) {
-                    LOGGER.warn("Exchange-rate refresh failed; serving cached quote. age={}s failure={}",
-                            Duration.between(fetchedAt, clock.instant()).toSeconds(),
-                            failure.getClass().getSimpleName());
-                    return snapshot;
-                }
-                if (shared.isPresent() && isSharedUsable(shared.get())) {
-                    LOGGER.warn("Exchange-rate refresh failed; serving shared quote. age={}s failure={}",
-                            Duration.between(shared.get().fetchedAt(), shared.get().dbNow()).toSeconds(),
-                            failure.getClass().getSimpleName());
-                    return quoteOf(shared.get());
-                }
-                throw failure;
-            }
+            return refresh(local, observed);
         } finally {
             refreshLock.unlock();
         }
     }
 
-    private Optional<SharedExchangeRateQuote> sharedQuote() {
-        return sharedQuotes == null ? Optional.empty() : sharedQuotes.find();
+    private TimedQuote refresh(Entry local, Observation observed) {
+        long start = ticks.getAsLong();
+        FxResponse.ExchangeRateQuote quote;
+        try {
+            quote = delegate.latestUsdKrwRate();
+        } catch (RuntimeException failure) {
+            LOGGER.warn("Exchange-rate refresh failed: {}", failure.getClass().getSimpleName());
+            quote = null;
+        }
+        long received = ticks.getAsLong();
+        recordWait(Wait.DELEGATE, start);
+        if (received - start < 0) {
+            cached = null;
+            return issue(null, Route.REFRESH);
+        }
+        if (quote != null) {
+            Entry refreshed = new Entry(quote, Duration.ZERO, received, null, Duration.ZERO);
+            cached = observed.writable() ? saveSuccess(refreshed, observed) : refreshed;
+        } else {
+            Duration backoff = jittered(failureBackoff);
+            Entry fallback = younger(local, observed.entry(), received);
+            cached = saveFailure(observed, fallback, local, received, backoff);
+        }
+        return issue(cached, Route.REFRESH);
     }
 
-    private boolean isSharedFresh(SharedExchangeRateQuote shared) {
-        return Duration.between(shared.fetchedAt(), shared.dbNow()).compareTo(ttl) < 0;
+    private Observation readShared(Entry local) {
+        if (sharedQuotes == null) return Observation.DISABLED;
+        long start = ticks.getAsLong();
+        try {
+            SharedExchangeRateQuote row = sharedQuotes.find().orElse(null);
+            if (row == null) return new Observation(null, true);
+            Instant fetched = row.fetchedAt();
+            Instant now = row.dbNow();
+            if (!acceptDbTime(now) || fetched.isAfter(now)) return Observation.DISABLED;
+            Duration age = Duration.between(fetched, now);
+            if (local != null && local.generation() != null) {
+                if (fetched.isBefore(local.generation())) return Observation.DISABLED;
+                if (fetched.equals(local.generation())) {
+                    Duration previous = local.age(start);
+                    if (previous == null) return Observation.DISABLED;
+                    if (age.compareTo(previous) < 0) age = previous;
+                }
+            }
+            // SQL 직전부터 경과를 더한다. DB에서 값을 읽기 전의 대기를 중복 계산해도 기한을 늦추지는 않는다.
+            Duration retry = row.retryNotBefore() == null ? Duration.ZERO : Duration.between(now, row.retryNotBefore());
+            var quote = new FxResponse.ExchangeRateQuote(row.wonPerUsd(), row.source(), row.asOfDate());
+            return new Observation(new Entry(quote, age, start, fetched, retry), true);
+        } catch (RuntimeException failure) {
+            LOGGER.warn("Shared exchange-rate read failed: {}", failure.getClass().getSimpleName());
+            return Observation.DISABLED;
+        } finally {
+            recordWait(Wait.DB, start);
+        }
     }
 
-    private boolean sharedBackingOff(SharedExchangeRateQuote shared) {
-        return shared.retryNotBefore() != null && shared.dbNow().isBefore(shared.retryNotBefore());
+    private boolean acceptDbTime(Instant now) {
+        if (lastDbTime != null && now.isBefore(lastDbTime)) return false;
+        lastDbTime = now;
+        return true;
     }
 
-    private boolean isSharedUsable(SharedExchangeRateQuote shared) {
-        return Duration.between(shared.fetchedAt(), shared.dbNow()).compareTo(maxStale) <= 0;
+    private Entry saveSuccess(Entry refreshed, Observation observed) {
+        long start = ticks.getAsLong();
+        Instant fetched;
+        int changes;
+        try {
+            Instant dbNow = sharedQuotes.databaseNow();
+            Duration elapsed = refreshed.age(ticks.getAsLong());
+            if (elapsed == null || !acceptDbTime(dbNow)) {
+                observe(() -> observer.sharedWrite(Write.ERROR));
+                return refreshed;
+            }
+            // DB 응답까지의 경과를 빼고 마이크로초 미만은 버린다. UPDATE가 지연돼도 성공 시각은 그대로다.
+            fetched = dbNow.minus(elapsed).truncatedTo(ChronoUnit.MICROS);
+            var quote = refreshed.quote();
+            changes = sharedQuotes.saveSuccess(quote.wonPerUsd(), quote.source(), quote.asOfDate(), fetched,
+                    observed.entry() == null ? null : observed.entry().generation());
+        } catch (RuntimeException failure) {
+            writeError(failure);
+            return refreshed;
+        } finally {
+            recordWait(Wait.DB, start);
+        }
+        if (changes == 0) return winnerOr(refreshed);
+        observe(() -> observer.sharedWrite(Write.APPLIED));
+        return new Entry(refreshed.quote(), Duration.ZERO, refreshed.anchor(), fetched, Duration.ZERO);
     }
 
-    private void rememberShared(SharedExchangeRateQuote shared) {
-        long ageMillis = Math.max(0, Duration.between(shared.fetchedAt(), shared.dbNow()).toMillis());
-        cached = quoteOf(shared);
-        cachedAt = clock.instant().minusMillis(Math.min(ageMillis, ttl.toMillis()));
+    private Entry saveFailure(Observation observed, Entry fallback, Entry local, long received, Duration backoff) {
+        if (observed.entry() != null) {
+            int changes;
+            long start = ticks.getAsLong();
+            try {
+                changes = sharedQuotes.saveFailure(backoff, observed.entry().generation());
+            } catch (RuntimeException failure) {
+                writeError(failure);
+                return withRetry(fallback, received, backoff);
+            } finally {
+                recordWait(Wait.DB, start);
+            }
+            if (changes == 0) return winnerOr(local);
+            observe(() -> observer.sharedWrite(Write.APPLIED));
+        }
+        return withRetry(fallback, received, backoff);
     }
 
-    private static FxResponse.ExchangeRateQuote quoteOf(SharedExchangeRateQuote shared) {
-        return new FxResponse.ExchangeRateQuote(shared.wonPerUsd(), shared.source(), shared.asOfDate());
+    private void writeError(RuntimeException failure) {
+        observe(() -> observer.sharedWrite(Write.ERROR));
+        LOGGER.warn("Shared exchange-rate write failed: {}", failure.getClass().getSimpleName());
     }
 
-    /** 직전 조회가 실패해 아직 backoff 구간이면 true. */
-    private boolean backingOff() {
-        Instant notBefore = retryNotBefore;
-        return notBefore != null && clock.instant().isBefore(notBefore);
+    private Entry winnerOr(Entry local) {
+        observe(() -> observer.sharedWrite(Write.LOST));
+        Entry winner = readShared(local).entry();
+        if (winner == null) return local;
+        if (winner.generation().equals(local == null ? null : local.generation())) return winner;
+        return allowed(age(winner, ticks.getAsLong())) ? winner : local;
     }
 
-    /** 허용 범위 안의 마지막 성공값이 있어 외부를 부르지 않고도 응답할 수 있는지. */
-    private boolean usable(FxResponse.ExchangeRateQuote snapshot, Instant fetchedAt) {
-        return snapshot != null && fetchedAt != null && withinMaxStale(fetchedAt);
+    private static Entry withRetry(Entry entry, long received, Duration backoff) {
+        Duration age = age(entry, received);
+        return age == null ? null : new Entry(entry.quote(), age, received, entry.generation(), backoff);
+    }
+
+    private static Entry younger(Entry local, Entry shared, long now) {
+        Duration localAge = age(local, now);
+        Duration sharedAge = age(shared, now);
+        if (localAge == null) return shared;
+        if (shared != null && shared.generation().equals(local.generation())) return shared;
+        return sharedAge == null || localAge.compareTo(sharedAge) <= 0 ? local : shared;
+    }
+
+    private boolean reusable(Entry entry) {
+        if (entry == null) return false;
+        long now = ticks.getAsLong();
+        Duration age = entry.age(now);
+        return allowed(age) && (age.compareTo(ttl) < 0
+                || Duration.ofNanos(now - entry.anchor()).compareTo(entry.retry()) < 0);
+    }
+
+    private boolean allowed(Duration age) {
+        return age != null && age.compareTo(maxStale) <= 0;
+    }
+
+    private TimedQuote issue(Entry entry, Route route) {
+        Duration age = age(entry, ticks.getAsLong());
+        Decision result = age == null ? Decision.UNPROVEN : !allowed(age) ? Decision.EXPIRED
+                : age.compareTo(ttl) < 0 ? Decision.FRESH : Decision.STALE;
+        observe(() -> observer.decision(route, result, age));
+        if (!allowed(age)) throw unavailable();
+        TimedQuote timed = new TimedQuote(entry);
+        timed.requireValid();
+        return timed;
+    }
+
+    private static Duration age(Entry entry, long now) {
+        return entry == null ? null : entry.age(now);
+    }
+
+    private void recordWait(Wait stage, long start) {
+        long elapsed = ticks.getAsLong() - start;
+        if (elapsed >= 0) observe(() -> observer.waitTime(stage, Duration.ofNanos(elapsed)));
+    }
+
+    private static PaymentException unavailable() {
+        return new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE,
+                "Exchange-rate quote is unavailable or expired");
     }
 
     private static Duration jittered(Duration base) {
@@ -218,26 +285,46 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
         return Duration.ofMillis(Math.round(base.toMillis() * factor));
     }
 
-    private boolean isFresh(Instant fetchedAt) {
-        return Duration.between(fetchedAt, clock.instant()).compareTo(ttl) < 0;
+    private record Observation(Entry entry, boolean writable) {
+        private static final Observation DISABLED = new Observation(null, false);
     }
 
-    private boolean withinMaxStale(Instant fetchedAt) {
-        return Duration.between(fetchedAt, clock.instant()).compareTo(maxStale) <= 0;
+    private record Entry(FxResponse.ExchangeRateQuote quote, Duration initialAge, long anchor,
+            Instant generation, Duration retry) {
+        Duration age(long now) {
+            long elapsed = now - anchor;
+            if (elapsed < 0) return null;
+            try {
+                return initialAge.plusNanos(elapsed);
+            } catch (ArithmeticException overflow) {
+                return null;
+            }
+        }
     }
 
-    /**
-     * 캐시 상태를 비운다. 운영 경로에서는 호출하지 않는다.
-     *
-     * <p>테스트가 결제 경로를 관찰할 때 이전 테스트가 데운 캐시 때문에 "외부 호출 0회"가
-     * 나오는 것을 막는다. 통합 테스트는 Spring context 를 공유하므로 명시적 초기화가 필요하다.
-     */
+    /** 결제 고정까지 같은 세대를 붙든다. 이후 다른 요청의 성공으로 이 증명의 기한이 늘지 않는다. */
+    public final class TimedQuote {
+        private final Entry entry;
+
+        private TimedQuote(Entry entry) {
+            this.entry = entry;
+        }
+
+        public FxResponse.ExchangeRateQuote quote() {
+            return entry.quote();
+        }
+
+        public void requireValid() {
+            if (!allowed(entry.age(ticks.getAsLong()))) throw unavailable();
+        }
+    }
+
+    /** 테스트 초기화 전용. 운영에서는 공유 행을 지우지 않는다. */
     public void clear() {
         refreshLock.lock();
         try {
             cached = null;
-            cachedAt = null;
-            retryNotBefore = null;
+            lastDbTime = null;
             if (sharedQuotes != null) sharedQuotes.clear();
         } finally {
             refreshLock.unlock();

@@ -313,3 +313,29 @@ groups:
         annotations:
           summary: "Global load shedding Redis path is failing"
           description: "fail_open or fail_closed occurred. Check Redis DNS, timeout, ACL, and breaker; fail_open weakens shared DB protection."
+
+  - name: atlas-payment-fx
+    interval: 15s
+    rules:
+      - alert: AtlasFxSnapshotBlocked
+        expr: |
+          (
+            sum(increase(atlas_payment_fx_snapshot_total{result="blocked"}[5m]))
+            / sum(increase(atlas_payment_fx_snapshot_total{result=~"fixed|blocked"}[5m])) > 0.05
+          )
+          and sum(increase(atlas_payment_fx_snapshot_total{result=~"fixed|blocked"}[5m])) >= 100
+        labels:
+          severity: page
+          service: Atlas-application
+        annotations:
+          summary: "FX blocked over 5% of new payment snapshots"
+          description: "Check quote age, provider errors and payment row lock waits; retain booked amounts."
+      - alert: AtlasFxSharedWriteErrors
+        expr: sum(increase(atlas_payment_fx_shared_write_total{result="error"}[1m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: Atlas-application
+        annotations:
+          summary: "FX shared writes have failed for five minutes"
+          description: "Check database time and write latency before switching to local-only mode."

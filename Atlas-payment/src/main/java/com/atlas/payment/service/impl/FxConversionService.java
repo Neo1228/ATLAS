@@ -1,31 +1,57 @@
 package com.atlas.payment.service.impl;
 
 import com.atlas.payment.dto.response.FxResponse;
-import com.atlas.payment.exception.PaymentException;
-import com.atlas.payment.provider.exchange.ExchangeRateProvider;
+import com.atlas.payment.provider.exchange.CachingExchangeRateProvider;
+import com.atlas.payment.service.FxQuoteObserver;
+import com.atlas.payment.service.FxQuoteObserver.Snapshot;
+import com.atlas.payment.service.FxQuoteObserver.Wait;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.util.Objects;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 @Component
 public class FxConversionService {
-    private final ExchangeRateProvider exchangeRates;
+    private final CachingExchangeRateProvider exchangeRates;
+    private final FxQuoteObserver observer;
 
-    public FxConversionService(ExchangeRateProvider exchangeRates) {
+    @Autowired
+    public FxConversionService(CachingExchangeRateProvider exchangeRates, ObjectProvider<FxQuoteObserver> observer) {
+        this(exchangeRates, observer.getIfAvailable(() -> FxQuoteObserver.NONE));
+    }
+
+    FxConversionService(CachingExchangeRateProvider exchangeRates, FxQuoteObserver observer) {
         this.exchangeRates = Objects.requireNonNull(exchangeRates);
+        this.observer = Objects.requireNonNull(observer);
     }
 
     public FxResponse.FxConversion convertKrwToUsdCents(long amountKrw) {
+        return prepareKrwToUsdCents(amountKrw).conversion();
+    }
+
+    PreparedConversion prepareKrwToUsdCents(long amountKrw) {
         if (amountKrw <= 0) throw new IllegalArgumentException("A positive KRW amount is required");
-        FxResponse.ExchangeRateQuote quote = exchangeRates.latestUsdKrwRate();
-        // 환율 조회 실패는 결제 대행사 일시 장애와 같은 계약(503 + 재시도 안내)으로 드러낸다.
-        // provider 가 계약을 어기고 null 을 돌려줘도 NPE(500)로 새지 않게 이 경계에서 막는다.
-        if (quote == null) {
-            throw new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE,
-                    "Exchange-rate quote is unavailable");
+        var timed = exchangeRates.latestWithValidity();
+        long cents = krwToUsdCents(amountKrw, timed.quote().wonPerUsd());
+        return new PreparedConversion(new FxResponse.FxConversion(timed.quote(), cents), timed);
+    }
+
+    void recordSnapshot(Snapshot result) {
+        FxQuoteObserver.observe(() -> observer.snapshot(result));
+    }
+
+    void recordLockWait(long start) {
+        long elapsed = System.nanoTime() - start;
+        FxQuoteObserver.observe(() -> observer.waitTime(Wait.ATTEMPT_LOCK, Duration.ofNanos(elapsed)));
+    }
+
+    record PreparedConversion(FxResponse.FxConversion conversion, CachingExchangeRateProvider.TimedQuote proof) {
+        void requireValid() {
+            proof.requireValid();
         }
-        return new FxResponse.FxConversion(quote, krwToUsdCents(amountKrw, quote.wonPerUsd()));
     }
 
     public static long krwToUsdCents(long amountKrw, BigDecimal wonPerUsd) {

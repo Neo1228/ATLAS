@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.payment.dto.response.FxResponse;
+import com.atlas.payment.service.FxQuoteObserver;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -29,7 +30,7 @@ class FxConversionServiceTest {
     void convertsKrwToUsdCentsUsingHalfUpAndReturnsTheRateSnapshot() {
         FxResponse.ExchangeRateQuote quote = new FxResponse.ExchangeRateQuote(
                 new BigDecimal("1332.4"), "BOK_ECOS_731Y001_0000001", LocalDate.of(2026, 11, 13));
-        FxConversionService service = new FxConversionService(() -> quote);
+        FxConversionService service = service(() -> quote);
 
         FxResponse.FxConversion conversion = service.convertKrwToUsdCents(1_000);
 
@@ -128,7 +129,7 @@ class FxConversionServiceTest {
     @Test
     void refusesNonPositiveAmountsAndRatesAndNeverFetchesAQuoteForABadAmount() {
         AtomicInteger quoteRequests = new AtomicInteger();
-        FxConversionService service = new FxConversionService(() -> {
+        FxConversionService service = service(() -> {
             quoteRequests.incrementAndGet();
             return new FxResponse.ExchangeRateQuote(new BigDecimal("1332.4"), "BOK_ECOS_731Y001_0000001",
                     LocalDate.of(2026, 11, 13));
@@ -159,7 +160,7 @@ class FxConversionServiceTest {
     }
 
     @Nested
-    static class FxConversionServiceProviderUnavailableTest {
+    class FxConversionServiceProviderUnavailableTest {
 
         private static final FxResponse.ExchangeRateQuote QUOTE = new FxResponse.ExchangeRateQuote(
                 new BigDecimal("1332.4"), "BOK_ECOS_731Y001_0000001", LocalDate.of(2026, 11, 20));
@@ -168,7 +169,7 @@ class FxConversionServiceTest {
         @Test
         void providerReturningNoQuoteSurfacesAsProviderUnavailableInsteadOfNullPointer() {
             // provider 가 계약을 어기고 null 을 돌려줘도 NPE 로 새지 않아야 한다.
-            FxConversionService service = new FxConversionService(() -> null);
+            FxConversionService service = service(() -> null);
 
             assertProviderUnavailable(service);
         }
@@ -176,9 +177,9 @@ class FxConversionServiceTest {
         @Test
         void coldCacheWithFailingUpstreamSurfacesAsProviderUnavailable() {
             // 재시작 직후 캐시가 비어 있고 ECOS 도 응답하지 않는 상황이다.
-            FxConversionService service = new FxConversionService(caching(() -> {
+            FxConversionService service = service(() -> {
                 throw new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE, "ECOS down");
-            }, new MutableClock(NOW)));
+            }, new MutableClock(NOW));
 
             assertProviderUnavailable(service);
         }
@@ -186,7 +187,7 @@ class FxConversionServiceTest {
         @Test
         void coldCacheWithEmptyUpstreamAnswerSurfacesAsProviderUnavailableAndRecoversOnRetry() {
             FxResponse.ExchangeRateQuote[] upstream = {null};
-            FxConversionService service = new FxConversionService(caching(() -> upstream[0], new MutableClock(NOW)));
+            FxConversionService service = service(() -> upstream[0], new MutableClock(NOW));
 
             assertProviderUnavailable(service);
 
@@ -201,7 +202,7 @@ class FxConversionServiceTest {
         void emptyUpstreamAnswerAfterTtlServesLastGoodQuoteWithinMaxStale() {
             FxResponse.ExchangeRateQuote[] upstream = {QUOTE};
             MutableClock clock = new MutableClock(NOW);
-            FxConversionService service = new FxConversionService(caching(() -> upstream[0], clock));
+            FxConversionService service = service(() -> upstream[0], clock);
             service.convertKrwToUsdCents(1_000);
 
             upstream[0] = null;
@@ -219,7 +220,7 @@ class FxConversionServiceTest {
 
         @Test
         void freshQuoteStillConverts() {
-            FxConversionService service = new FxConversionService(caching(() -> QUOTE, new MutableClock(NOW)));
+            FxConversionService service = service(() -> QUOTE, new MutableClock(NOW));
 
             FxResponse.FxConversion conversion = service.convertKrwToUsdCents(1_000);
 
@@ -232,39 +233,71 @@ class FxConversionServiceTest {
                     .isInstanceOfSatisfying(PaymentException.class, exception -> assertThat(exception.code())
                             .isEqualTo(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE));
         }
+    }
 
-        private static CachingExchangeRateProvider caching(Supplier<FxResponse.ExchangeRateQuote> upstream, Clock clock) {
-            BokEcosExchangeRateProvider delegate = mock(BokEcosExchangeRateProvider.class);
-            when(delegate.latestUsdKrwRate()).thenAnswer(invocation -> upstream.get());
-            return new CachingExchangeRateProvider(delegate, clock, Duration.ofSeconds(60), Duration.ofMinutes(10));
+    @Test
+    void laterSuccessDoesNotRenewAnEarlierConversionProofOrRepriceAnExistingRefund() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-15T00:00:00Z"));
+        AtomicInteger serial = new AtomicInteger();
+        FxConversionService service = service(() -> new FxResponse.ExchangeRateQuote(
+                new BigDecimal(serial.incrementAndGet() == 1 ? "1332.4" : "1340"),
+                "BOK_ECOS_731Y001_0000001", LocalDate.of(2026, 12, 15)), clock);
+        var old = service.prepareKrwToUsdCents(17_200);
+        assertThat(old.conversion().usdCents()).isEqualTo(1_291);
+        clock.advance(Duration.ofSeconds(600));
+        var current = service.prepareKrwToUsdCents(17_200);
+        assertThat(current.conversion().usdCents()).isEqualTo(1_284);
+        old.requireValid();
+        clock.advance(Duration.ofNanos(1));
+        assertThatThrownBy(old::requireValid).isInstanceOf(PaymentException.class);
+        current.requireValid();
+        BigDecimal bookedRate = old.conversion().quote().wonPerUsd();
+        long partial = FxConversionService.refundCents(8_600, 17_200, 1_291, 0, bookedRate);
+        long rest = FxConversionService.refundCents(17_200, 17_200, 1_291, partial, bookedRate);
+        assertThat(partial + rest).isEqualTo(1_291);
+        assertThat(serial).hasValue(2);
+    }
+
+    private static FxConversionService service(Supplier<FxResponse.ExchangeRateQuote> supplier) {
+        return service(supplier, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+    }
+
+    private static FxConversionService service(Supplier<FxResponse.ExchangeRateQuote> supplier, Clock clock) {
+        return new FxConversionService(caching(supplier, clock), FxQuoteObserver.NONE);
+    }
+
+    private static CachingExchangeRateProvider caching(Supplier<FxResponse.ExchangeRateQuote> upstream, Clock clock) {
+        BokEcosExchangeRateProvider delegate = mock(BokEcosExchangeRateProvider.class);
+        when(delegate.latestUsdKrwRate()).thenAnswer(invocation -> upstream.get());
+        Instant start = clock.instant();
+        return new CachingExchangeRateProvider(delegate, () -> Duration.between(start, clock.instant()).toNanos(),
+                Duration.ofSeconds(60), Duration.ofMinutes(10), Duration.ofSeconds(15), null, FxQuoteObserver.NONE);
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant current;
+
+        MutableClock(Instant current) {
+            this.current = current;
         }
 
-        private static final class MutableClock extends Clock {
-            private Instant current;
-
-            MutableClock(Instant current) {
-                this.current = current;
-            }
-
-            void advance(Duration amount) {
-                current = current.plus(amount);
-            }
-
-            @Override
-            public ZoneId getZone() {
-                return ZoneOffset.UTC;
-            }
-
-            @Override
-            public Clock withZone(ZoneId zone) {
-                return this;
-            }
-
-            @Override
-            public Instant instant() {
-                return current;
-            }
+        void advance(Duration amount) {
+            current = current.plus(amount);
         }
 
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return current;
+        }
     }
 }

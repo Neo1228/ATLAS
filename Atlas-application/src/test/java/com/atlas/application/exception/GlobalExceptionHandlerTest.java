@@ -195,6 +195,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void expiredFxQuoteReturnsTheExistingRetryContractWithoutLeakingProviderDetails() {
+        var response = handler.moduleException(new PaymentException(
+                PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE, "Exchange-rate quote is unavailable or expired"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isIn("1", "2", "3");
+        assertThat(response.getBody().getProperties()).containsEntry("code", "PAYMENT_PROVIDER_UNAVAILABLE");
+        assertThat(response.getBody().getDetail()).doesNotContain("Exchange-rate");
+    }
+
+    @Test
     void providerUnavailableUsesKoreanRetryGuidanceAndStableCode() {
         var response = handler.moduleException(new PaymentException(
                 PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE, "PayPal API request failed"));

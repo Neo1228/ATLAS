@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,32 +36,41 @@ public class ExchangeRateQuoteRepository {
         });
     }
 
-    public void saveSuccess(BigDecimal wonPerUsd, String source, LocalDate asOfDate) {
-        jdbc.update("""
-                INSERT INTO payment_fx_quote(id, won_per_usd, source, as_of_date, fetched_at, retry_not_before, updated_at)
-                VALUES (1, ?, ?, ?, clock_timestamp(), NULL, clock_timestamp())
-                ON CONFLICT (id) DO UPDATE SET
-                    won_per_usd = EXCLUDED.won_per_usd,
-                    source = EXCLUDED.source,
-                    as_of_date = EXCLUDED.as_of_date,
-                    fetched_at = clock_timestamp(),
-                    retry_not_before = NULL,
+    public Instant databaseNow() {
+        return jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant();
+    }
+
+    /** 외부 조회가 끝난 시각을 미리 바인딩한다. 행 잠금 대기는 성공 시각에 포함하지 않는다. */
+    public int saveSuccess(BigDecimal wonPerUsd, String source, LocalDate asOfDate, Instant fetchedAt,
+            Instant observedFetchedAt) {
+        Timestamp received = Timestamp.from(fetchedAt);
+        if (observedFetchedAt == null) {
+            return jdbc.update("""
+                    INSERT INTO payment_fx_quote(id, won_per_usd, source, as_of_date, fetched_at, retry_not_before, updated_at)
+                    VALUES (1, ?, ?, ?, ?, NULL, clock_timestamp())
+                    ON CONFLICT (id) DO NOTHING
+                    """, wonPerUsd, source, Date.valueOf(asOfDate), received);
+        }
+        return jdbc.update("""
+                UPDATE payment_fx_quote
+                SET won_per_usd = ?, source = ?, as_of_date = ?, fetched_at = ?,
+                    retry_not_before = NULL, updated_at = clock_timestamp()
+                WHERE id = 1 AND fetched_at = ? AND fetched_at < ?
+                """, wonPerUsd, source, Date.valueOf(asOfDate), received, Timestamp.from(observedFetchedAt), received);
+    }
+
+    /** 조회 도중 다른 노드가 성공했다면 새 세대의 재시도를 늦추지 않는다. */
+    public int saveFailure(Duration backoff, Instant observedFetchedAt) {
+        return jdbc.update("""
+                UPDATE payment_fx_quote
+                SET retry_not_before = clock_timestamp() + (? * interval '1 millisecond'),
                     updated_at = clock_timestamp()
-                """, wonPerUsd, source, Date.valueOf(asOfDate));
+                WHERE id = 1 AND fetched_at = ?
+                """, backoff.toMillis(), Timestamp.from(observedFetchedAt));
     }
 
     /** 테스트가 공유 캐시 상태를 비울 때만 쓴다. */
     public void clear() {
         jdbc.update("DELETE FROM payment_fx_quote WHERE id = 1");
-    }
-
-    /** cold cache 실패에는 row가 없을 수 있으므로 update 0행을 허용한다. */
-    public void saveFailure(Duration backoff) {
-        jdbc.update("""
-                UPDATE payment_fx_quote
-                SET retry_not_before = clock_timestamp() + (? * interval '1 millisecond'),
-                    updated_at = clock_timestamp()
-                WHERE id = 1
-                """, Math.max(0, backoff.toMillis()));
     }
 }

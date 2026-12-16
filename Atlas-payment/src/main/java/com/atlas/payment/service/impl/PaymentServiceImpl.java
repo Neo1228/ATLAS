@@ -1,7 +1,7 @@
 package com.atlas.payment.service.impl;
 
 
-import com.atlas.payment.dto.response.FxResponse;
+import com.atlas.payment.service.FxQuoteObserver.Snapshot;
 import com.atlas.payment.dto.response.PaymentProviderResponse;
 import com.atlas.payment.provider.PaymentOperation;
 import com.atlas.payment.dto.request.PaymentRequest;
@@ -471,33 +471,56 @@ public class PaymentServiceImpl implements PaymentService {
         if (!psp.requiresFxSnapshot()) return;
         PaymentAttempt attempt = Objects.requireNonNull(transactions.execute(status ->
                 repository.findById(attemptId).orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId))));
-        if (attempt.hasFxSnapshot()) return;
-        if (attempt.getPaymentPhase() != PaymentPhase.AUTHORIZATION || attempt.getProviderOrderId() != null
-                || attempt.getTotalWon() == null || attempt.getTotalWon() <= 0) {
-            throw Preconditions.invalidRequest("A saved FX snapshot is required for this PayPal operation");
+        if (attempt.hasFxSnapshot()) {
+            fxConversionService.recordSnapshot(Snapshot.REUSED);
+            return;
         }
+        requireInitialAttempt(attempt);
 
-        FxResponse.FxConversion conversion;
         try {
-            conversion = fxConversionService.convertKrwToUsdCents(attempt.getTotalWon());
-        } catch (IllegalArgumentException | ArithmeticException invalidAmount) {
-            throw Preconditions.invalidRequest("PayPal 결제 금액이 허용 범위를 벗어났습니다");
-        }
-        long providerAmount = conversion.usdCents();
-        if (providerAmount <= 0) throw Preconditions.invalidRequest("Payment amount is below the PayPal minimum");
-        transactions.execute(status -> {
-            PaymentAttempt current = repository.findWithLockByAttemptId(attemptId)
-                    .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
-            if (!current.hasFxSnapshot()) {
+            // 외부 조회는 행 잠금 밖에서 끝낸다. 기다리는 동안 다른 요청이 고정한 금액이 우선이다.
+            var prepared = prepareFxConversion(attempt.getTotalWon());
+            var conversion = prepared.conversion();
+            Snapshot result = transactions.execute(status -> {
+                long start = System.nanoTime();
+                PaymentAttempt current = repository.findWithLockByAttemptId(attemptId)
+                        .orElseThrow(() -> Preconditions.notFound("No payment attempt: " + attemptId));
+                fxConversionService.recordLockWait(start);
+                if (current.hasFxSnapshot()) return Snapshot.REUSED;
+                requireInitialAttempt(current);
                 if (!Objects.equals(current.getTotalWon(), attempt.getTotalWon())) {
                     throw Preconditions.invalidRequest("Payment amount changed while preparing the FX snapshot");
                 }
+                prepared.requireValid();
                 current.setFxSnapshot(conversion.quote().wonPerUsd(), conversion.quote().source(),
-                        conversion.quote().asOfDate(), providerAmount, "USD");
-                repository.save(current);
+                        conversion.quote().asOfDate(), conversion.usdCents(), "USD");
+                repository.saveAndFlush(current);
+                // UPDATE 자체가 지연됐으면 같은 트랜잭션에서 예외를 던져 금액과 환율을 함께 되돌린다.
+                prepared.requireValid();
+                return Snapshot.FIXED;
+            });
+            fxConversionService.recordSnapshot(Objects.requireNonNull(result));
+        } catch (PaymentException failure) {
+            if (failure.code() == PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE) {
+                fxConversionService.recordSnapshot(Snapshot.BLOCKED);
             }
-            return null;
-        });
+            throw failure;
+        }
+    }
+
+    private static void requireInitialAttempt(PaymentAttempt attempt) {
+        if (attempt.getState() != PaymentState.NOT_STARTED || attempt.getPaymentPhase() != PaymentPhase.AUTHORIZATION
+                || attempt.getProviderOrderId() != null || attempt.getTotalWon() == null || attempt.getTotalWon() <= 0) {
+            throw Preconditions.invalidRequest("A saved FX snapshot is required for this PayPal operation");
+        }
+    }
+
+    private FxConversionService.PreparedConversion prepareFxConversion(long totalWon) {
+        try {
+            return fxConversionService.prepareKrwToUsdCents(totalWon);
+        } catch (IllegalArgumentException | ArithmeticException invalidAmount) {
+            throw Preconditions.invalidRequest("PayPal 결제 금액이 허용 범위를 벗어났습니다");
+        }
     }
 
 
