@@ -6,6 +6,7 @@ import com.atlas.settlement.service.SettlementProjectionService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -23,7 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 원장 항목 이벤트 topic 의 소비자(ADR-0167). poll 한 번의 레코드를 도착 순서대로 해석해 서비스에 넘긴다.
  *
  * <p>모르는 {@code schemaVersion}이나 {@code kind}는 건너뛰지 않고 예외를 던져 멈춘다(ADR-0103: 소비자는 모르는 버전에서
- * 정지). 예외가 나면 container 의 오류 처리기가 같은 묶음을 계속 다시 시도하고 offset 은 커밋되지 않는다.
+ * 정지). 깨진 JSON·필드 누락처럼 읽을 수 없는 레코드는 원문과 위치를 {@code <topic>.dlq}로 보존한 뒤 나머지 레코드를
+ * 계속 처리한다. DLQ 전송이 실패하면 예외를 올려 offset을 커밋하지 않는다.
  */
 @Component
 @ConditionalOnProperty(name = "atlas.settlement.projection.enabled", havingValue = "true")
@@ -35,16 +39,32 @@ public class SettlementEntryEventConsumer {
     private final Counter duplicates;
     private final Counter matched;
     private final Counter drifted;
+    private final Counter deadLettered;
     private final Timer lag;
+    private final EventDeadLetterPublisher deadLetterPublisher;
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     public SettlementEntryEventConsumer(SettlementProjectionService projection, Clock clock, MeterRegistry meters) {
+        this(projection, clock, meters, (EventDeadLetterPublisher) null);
+    }
+
+    @Autowired
+    public SettlementEntryEventConsumer(SettlementProjectionService projection, Clock clock, MeterRegistry meters,
+            @Value("${atlas.settlement.projection.consumer.bootstrap-servers:localhost:9092}") String bootstrapServers) {
+        this(projection, clock, meters, bootstrapServers == null ? null : new EventDeadLetterPublisher(bootstrapServers));
+    }
+
+    private SettlementEntryEventConsumer(SettlementProjectionService projection, Clock clock, MeterRegistry meters,
+            EventDeadLetterPublisher deadLetterPublisher) {
         this.projection = projection;
         this.clock = clock;
+        this.deadLetterPublisher = deadLetterPublisher;
         this.applied = Counter.builder("atlas.settlement.projection.entries.applied").register(meters);
         this.duplicates = Counter.builder("atlas.settlement.projection.entries.duplicate").register(meters);
         this.matched = Counter.builder("atlas.settlement.projection.checksum.match").register(meters);
         this.drifted = Counter.builder("atlas.settlement.projection.checksum.drift").register(meters);
+        this.deadLettered = Counter.builder("atlas.settlement.projection.events.dead_lettered")
+                .description("읽을 수 없어 DLQ로 보낸 원장 이벤트").register(meters);
         this.lag = Timer.builder("atlas.settlement.projection.lag")
                 .description("원장 항목 삽입부터 투영 적용까지")
                 .publishPercentileHistogram()
@@ -60,9 +80,20 @@ public class SettlementEntryEventConsumer {
     public void consume(List<ConsumerRecord<String, String>> records) {
         List<SettlementEntryEventResponse> messages = new ArrayList<>(records.size());
         for (ConsumerRecord<String, String> record : records) {
-            messages.add(parse(record.value()));
+            try {
+                messages.add(parse(record.value()));
+            } catch (IllegalArgumentException invalid) {
+                if (deadLetterPublisher == null) throw invalid;
+                deadLetterPublisher.publish(record.topic() + ".dlq", record, invalid);
+                deadLettered.increment();
+            }
         }
-        record(projection.process(messages));
+        if (!messages.isEmpty()) record(projection.process(messages));
+    }
+
+    @PreDestroy
+    void close() {
+        if (deadLetterPublisher != null) deadLetterPublisher.close();
     }
 
     private void record(SettlementProjectionResponse.Batch batch) {

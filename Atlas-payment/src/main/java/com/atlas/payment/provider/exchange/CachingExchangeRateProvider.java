@@ -2,14 +2,18 @@ package com.atlas.payment.provider.exchange;
 
 import com.atlas.payment.dto.response.FxResponse;
 import com.atlas.payment.exception.PaymentException;
+import com.atlas.payment.persistence.projection.SharedExchangeRateQuote;
+import com.atlas.payment.repository.ExchangeRateQuoteRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,6 +48,7 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
     private static final double BACKOFF_JITTER = 0.2;
 
     private final ExchangeRateProvider delegate;
+    private final ExchangeRateQuoteRepository sharedQuotes;
     private final Clock clock;
     private final Duration ttl;
     private final Duration maxStale;
@@ -61,7 +66,16 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
             Clock clock,
             Duration ttl,
             Duration maxStale) {
-        this(delegate, clock, ttl, maxStale, DEFAULT_FAILURE_BACKOFF);
+        this(delegate, clock, ttl, maxStale, DEFAULT_FAILURE_BACKOFF, (ExchangeRateQuoteRepository) null);
+    }
+
+    public CachingExchangeRateProvider(
+            @Qualifier("exchangeRateProviderDelegate") ExchangeRateProvider delegate,
+            Clock clock,
+            Duration ttl,
+            Duration maxStale,
+            Duration failureBackoff) {
+        this(delegate, clock, ttl, maxStale, failureBackoff, (ExchangeRateQuoteRepository) null);
     }
 
     @Autowired
@@ -70,8 +84,15 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
             Clock clock,
             @Value("${atlas.payment.fx.cache-ttl:PT60S}") Duration ttl,
             @Value("${atlas.payment.fx.max-stale:PT10M}") Duration maxStale,
-            @Value("${atlas.payment.fx.failure-backoff:PT15S}") Duration failureBackoff) {
+            @Value("${atlas.payment.fx.failure-backoff:PT15S}") Duration failureBackoff,
+            ObjectProvider<ExchangeRateQuoteRepository> sharedQuotes) {
+        this(delegate, clock, ttl, maxStale, failureBackoff, sharedQuotes.getIfAvailable());
+    }
+
+    public CachingExchangeRateProvider(ExchangeRateProvider delegate, Clock clock, Duration ttl, Duration maxStale,
+            Duration failureBackoff, ExchangeRateQuoteRepository sharedQuotes) {
         this.delegate = Objects.requireNonNull(delegate);
+        this.sharedQuotes = sharedQuotes;
         this.clock = Objects.requireNonNull(clock);
         this.ttl = Objects.requireNonNull(ttl);
         this.maxStale = Objects.requireNonNull(maxStale);
@@ -110,6 +131,15 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
             if (backingOff() && usable(snapshot, fetchedAt)) {
                 return snapshot;
             }
+            Optional<SharedExchangeRateQuote> shared = sharedQuote();
+            if (shared.isPresent() && isSharedFresh(shared.get())) {
+                rememberShared(shared.get());
+                return quoteOf(shared.get());
+            }
+            if (shared.isPresent() && sharedBackingOff(shared.get()) && isSharedUsable(shared.get())) {
+                rememberShared(shared.get());
+                return quoteOf(shared.get());
+            }
             try {
                 FxResponse.ExchangeRateQuote refreshed = delegate.latestUsdKrwRate();
                 // null 을 캐시하면 TTL 동안 모든 결제가 환율 없이 실패한다. 조회 실패로 취급해
@@ -121,20 +151,55 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
                 cached = refreshed;
                 cachedAt = clock.instant();
                 retryNotBefore = null;
+                if (sharedQuotes != null) sharedQuotes.saveSuccess(refreshed.wonPerUsd(), refreshed.source(), refreshed.asOfDate());
                 return refreshed;
             } catch (RuntimeException failure) {
-                retryNotBefore = clock.instant().plus(jittered(failureBackoff));
+                Duration backoff = jittered(failureBackoff);
+                retryNotBefore = clock.instant().plus(backoff);
+                if (sharedQuotes != null) sharedQuotes.saveFailure(backoff);
                 if (snapshot != null && fetchedAt != null && withinMaxStale(fetchedAt)) {
                     LOGGER.warn("Exchange-rate refresh failed; serving cached quote. age={}s failure={}",
                             Duration.between(fetchedAt, clock.instant()).toSeconds(),
                             failure.getClass().getSimpleName());
                     return snapshot;
                 }
+                if (shared.isPresent() && isSharedUsable(shared.get())) {
+                    LOGGER.warn("Exchange-rate refresh failed; serving shared quote. age={}s failure={}",
+                            Duration.between(shared.get().fetchedAt(), shared.get().dbNow()).toSeconds(),
+                            failure.getClass().getSimpleName());
+                    return quoteOf(shared.get());
+                }
                 throw failure;
             }
         } finally {
             refreshLock.unlock();
         }
+    }
+
+    private Optional<SharedExchangeRateQuote> sharedQuote() {
+        return sharedQuotes == null ? Optional.empty() : sharedQuotes.find();
+    }
+
+    private boolean isSharedFresh(SharedExchangeRateQuote shared) {
+        return Duration.between(shared.fetchedAt(), shared.dbNow()).compareTo(ttl) < 0;
+    }
+
+    private boolean sharedBackingOff(SharedExchangeRateQuote shared) {
+        return shared.retryNotBefore() != null && shared.dbNow().isBefore(shared.retryNotBefore());
+    }
+
+    private boolean isSharedUsable(SharedExchangeRateQuote shared) {
+        return Duration.between(shared.fetchedAt(), shared.dbNow()).compareTo(maxStale) <= 0;
+    }
+
+    private void rememberShared(SharedExchangeRateQuote shared) {
+        long ageMillis = Math.max(0, Duration.between(shared.fetchedAt(), shared.dbNow()).toMillis());
+        cached = quoteOf(shared);
+        cachedAt = clock.instant().minusMillis(Math.min(ageMillis, ttl.toMillis()));
+    }
+
+    private static FxResponse.ExchangeRateQuote quoteOf(SharedExchangeRateQuote shared) {
+        return new FxResponse.ExchangeRateQuote(shared.wonPerUsd(), shared.source(), shared.asOfDate());
     }
 
     /** 직전 조회가 실패해 아직 backoff 구간이면 true. */
@@ -173,6 +238,7 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
             cached = null;
             cachedAt = null;
             retryNotBefore = null;
+            if (sharedQuotes != null) sharedQuotes.clear();
         } finally {
             refreshLock.unlock();
         }

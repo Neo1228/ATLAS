@@ -140,6 +140,7 @@ public class CrashInjectionConfiguration {
                 return;
             }
             Set<String> tables = tables(sql);
+            if (tables.isEmpty()) return;
             if (autoCommit) {
                 pending.set(crash.get().enter("DB_AUTOCOMMIT", () -> label(tables)));
             } else {
@@ -192,8 +193,9 @@ public class CrashInjectionConfiguration {
             Set<String> tables = new TreeSet<>();
             Matcher matcher = TABLE.matcher(sql);
             while (matcher.find()) {
-                // "ON CONFLICT DO UPDATE SET"의 SET은 table이 아니다.
-                if (!matcher.group(1).equalsIgnoreCase("set")) tables.add(matcher.group(1).toLowerCase());
+                // "ON CONFLICT DO UPDATE SET"의 SET은 table이 아니다. FX quote는 파생 캐시라 saga 경계가 아니다.
+                String table = matcher.group(1).toLowerCase();
+                if (!table.equals("set") && !table.equals("payment_fx_quote")) tables.add(table);
             }
             return tables;
         }

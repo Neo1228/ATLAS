@@ -54,7 +54,10 @@ public class ProductChangeEventConsumer {
     private final Counter applied;
     private final Counter ignored;
     private final Counter unreadable;
+    private final Counter deadLettered;
     private final Counter failed;
+    private final String bootstrapServers;
+    private EventDeadLetterPublisher deadLetterPublisher;
     private volatile boolean running;
     private Thread thread;
 
@@ -67,6 +70,7 @@ public class ProductChangeEventConsumer {
         this.meters = meters;
         this.clock = clock;
         this.topic = topic;
+        this.bootstrapServers = bootstrapServers;
         consumerConfig.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         consumerConfig.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
         consumerConfig.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
@@ -82,12 +86,14 @@ public class ProductChangeEventConsumer {
         this.applied = meters.counter("catalog.search.index.applied");
         this.ignored = meters.counter("catalog.search.index.ignored");
         this.unreadable = meters.counter("catalog.search.index.unreadable");
+        this.deadLettered = meters.counter("catalog.search.index.dead_lettered");
         this.failed = meters.counter("catalog.search.index.failed");
     }
 
     @PostConstruct
     void start() {
         running = true;
+        deadLetterPublisher = new EventDeadLetterPublisher(bootstrapServers);
         thread = new Thread(this::run, "product-change-consumer");
         thread.setDaemon(true);
         thread.start();
@@ -97,6 +103,7 @@ public class ProductChangeEventConsumer {
     void stop() throws InterruptedException {
         running = false;
         if (thread != null) thread.join(10_000);
+        if (deadLetterPublisher != null) deadLetterPublisher.close();
     }
 
     private void run() {
@@ -121,13 +128,13 @@ public class ProductChangeEventConsumer {
 
     private void apply(ConsumerRecords<String, String> records) {
         List<ProductChangeResponse> changes = new ArrayList<>(records.count());
-        int unreadableCount = 0;
+        List<ConsumerRecord<String, String>> unreadableRecords = new ArrayList<>();
         for (ConsumerRecord<String, String> record : records) {
             ProductChangeResponse change;
             try {
                 change = mapper.readValue(record.value(), ProductChangeResponse.class);
             } catch (RuntimeException exception) {
-                unreadableCount++;
+                unreadableRecords.add(record);
                 continue;
             }
             if (change.schemaVersion() != ProductChangeResponse.SCHEMA_VERSION) {
@@ -136,6 +143,11 @@ public class ProductChangeEventConsumer {
             changes.add(change);
         }
         int appliedCount = upsert.record(() -> search.index(changes));
+        for (ConsumerRecord<String, String> record : unreadableRecords) {
+            deadLetterPublisher.publish(topic + ".dlq", record, new IllegalArgumentException("Unreadable product change"));
+        }
+        int unreadableCount = unreadableRecords.size();
+        if (unreadableCount > 0) deadLettered.increment(unreadableCount);
         Instant now = clock.instant();
         for (ProductChangeResponse change : changes) {
             if (change.occurredAt() != null) lag.record(Duration.between(change.occurredAt(), now));
