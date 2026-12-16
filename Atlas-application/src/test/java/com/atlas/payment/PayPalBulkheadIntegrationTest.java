@@ -126,9 +126,19 @@ class PayPalBulkheadIntegrationTest extends PayPalIntegrationTestSupport {
         hold.release().countDown();
         held.get(10, TimeUnit.SECONDS);
 
+        String authorizePath = "POST /v2/checkout/orders/" + pending.providerOrderId() + "/authorize";
+        queueOrderAuthorizationStatus("NONE");
+        PaymentResponse missing = asRequestThread(() -> payments.reconcile(authorizedOrder, "capture-incomplete-lookup"));
+        assertThat(missing.state()).isEqualTo(PaymentState.UNKNOWN);
+        assertThat(captureRequestCount()).isZero();
+        assertThat(providerCalls()).containsEntry(authorizePath, 1);
+
+        // 기존 승인에 연결된 하위 리소스가 조회에 나타난 뒤에만 같은 결제의 매입을 이어간다.
+        queueOrderAuthorizationStatus("CREATED");
         PaymentResponse retried = asRequestThread(() -> payments.reconcile(authorizedOrder, "capture-retry"));
         assertThat(retried.state()).isEqualTo(PaymentState.CAPTURED);
         assertThat(captureRequestCount()).isEqualTo(1);
+        assertThat(providerCalls()).containsEntry(authorizePath, 1);
     }
 
     @Test
