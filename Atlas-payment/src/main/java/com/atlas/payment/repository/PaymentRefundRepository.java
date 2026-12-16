@@ -30,7 +30,10 @@ public class PaymentRefundRepository {
                     resultSet.getString("provider_status"),
                     PaymentRefundState.valueOf(resultSet.getString("refund_state")),
                     resultSet.getTimestamp("created_at").toInstant(),
-                    resultSet.getTimestamp("updated_at").toInstant());
+                    resultSet.getTimestamp("updated_at").toInstant(),
+                    resultSet.getObject("provider_call_claim_token", UUID.class),
+                    resultSet.getTimestamp("provider_call_claim_until") == null ? null
+                            : resultSet.getTimestamp("provider_call_claim_until").toInstant());
 
     private final JdbcTemplate jdbc;
 
@@ -65,6 +68,29 @@ public class PaymentRefundRepository {
                 WHERE attempt_id = ? AND idempotency_key = ?
                 FOR UPDATE
                 """, attemptId, idempotencyKey);
+    }
+
+    public Instant databaseNow() {
+        Timestamp now = jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class);
+        if (now == null) throw new IllegalStateException("Database clock returned no value");
+        return now.toInstant();
+    }
+
+    public void setProviderCallClaim(UUID refundOperationId, UUID claimToken, Instant claimUntil) {
+        int updated = jdbc.update("""
+                UPDATE payment_refund_operation
+                SET provider_call_claim_token = ?, provider_call_claim_until = ?
+                WHERE refund_operation_id = ?
+                """, claimToken, Timestamp.from(claimUntil), refundOperationId);
+        if (updated != 1) throw new IllegalStateException("Refund operation disappeared while claiming provider call");
+    }
+
+    public void clearProviderCallClaim(UUID refundOperationId, UUID claimToken) {
+        jdbc.update("""
+                UPDATE payment_refund_operation
+                SET provider_call_claim_token = NULL, provider_call_claim_until = NULL
+                WHERE refund_operation_id = ? AND provider_call_claim_token = ?
+                """, refundOperationId, claimToken);
     }
 
     public Optional<PaymentRefundOperation> findByOperationIdForUpdate(UUID refundOperationId) {

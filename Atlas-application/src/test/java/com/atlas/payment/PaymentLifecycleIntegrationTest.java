@@ -2,12 +2,14 @@ package com.atlas.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.application.service.PayPalWebhookRetryScheduler;
@@ -36,6 +38,7 @@ import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.persistence.entity.PaymentAttempt;
 import com.atlas.payment.persistence.projection.ClaimedWebhookRetry;
 import com.atlas.payment.persistence.projection.WebhookRetryEvent;
+import com.atlas.payment.model.PaymentPhase;
 import com.atlas.payment.model.PaymentRefundState;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.model.WebhookRequeueOutcome;
@@ -615,6 +618,92 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     @Test
+    void completeApprovalDbClaimLetsOnlyOneInstanceReadProvider() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        payments.prepareInitial(orderId, BigDecimal.valueOf(17200));
+        PaymentAttempt attempt = paymentAttempts.findByOrderId(orderId).orElseThrow();
+        String providerOrderId = "provider-order-" + UUID.randomUUID();
+        attempt.setState(PaymentState.AUTHORIZATION_PENDING);
+        attempt.setPaymentPhase(PaymentPhase.AUTHORIZATION);
+        attempt.setAuthorizationActive(true);
+        attempt.setProviderOrderId(providerOrderId);
+        paymentAttempts.saveAndFlush(attempt);
+
+        CountDownLatch providerStarted = new CountDownLatch(1);
+        CountDownLatch releaseProvider = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        PaymentProvider provider = mock(PaymentProvider.class);
+        when(provider.providerCurrency()).thenReturn("KRW");
+        when(provider.requiresFxSnapshot()).thenReturn(false);
+        when(provider.completeApproval(any(PaymentRequest.class), eq(providerOrderId))).thenAnswer(invocation -> {
+            calls.incrementAndGet();
+            providerStarted.countDown();
+            assertThat(releaseProvider.await(10, TimeUnit.SECONDS)).isTrue();
+            return new PaymentProviderResponse(PaymentProviderResponse.Outcome.AUTHORIZED,
+                    providerOrderId, null, null, null);
+        });
+        PaymentServiceImpl first = paymentService(provider);
+        PaymentServiceImpl second = paymentService(provider);
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<PaymentResponse> firstCall = executor.submit(
+                    () -> first.completeApproval(orderId, providerOrderId));
+            assertThat(providerStarted.await(10, TimeUnit.SECONDS)).isTrue();
+            PaymentResponse secondCall = second.completeApproval(orderId, providerOrderId);
+            assertThat(secondCall.state()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
+            assertThat(calls).hasValue(1);
+            releaseProvider.countDown();
+            assertThat(firstCall.get(10, TimeUnit.SECONDS).state()).isEqualTo(PaymentState.AUTHORIZED);
+        } finally {
+            releaseProvider.countDown();
+        }
+        assertThat(paymentAttempts.findByOrderId(orderId).orElseThrow().getProviderCallClaimToken()).isNull();
+    }
+
+    @Test
+    void refundDbClaimLetsOnlyOneInstanceCallProvider() throws Exception {
+        UUID orderId = UUID.randomUUID();
+        payments.prepareInitial(orderId, BigDecimal.valueOf(17200));
+        PaymentAttempt attempt = paymentAttempts.findByOrderId(orderId).orElseThrow();
+        attempt.setState(PaymentState.CAPTURED);
+        attempt.setPaymentPhase(PaymentPhase.CAPTURE);
+        attempt.setAuthorizationActive(false);
+        attempt.setProviderCaptureId("CAPTURE-" + UUID.randomUUID());
+        attempt.setProviderOrderId("ORDER-" + UUID.randomUUID());
+        paymentAttempts.saveAndFlush(attempt);
+
+        CountDownLatch providerStarted = new CountDownLatch(1);
+        CountDownLatch releaseProvider = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        PaymentProvider provider = mock(PaymentProvider.class);
+        when(provider.providerCurrency()).thenReturn("KRW");
+        when(provider.requiresFxSnapshot()).thenReturn(false);
+        when(provider.refund(any(PaymentRefundRequest.class))).thenAnswer(invocation -> {
+            calls.incrementAndGet();
+            providerStarted.countDown();
+            assertThat(releaseProvider.await(10, TimeUnit.SECONDS)).isTrue();
+            return new PaymentRefundProviderResponse(PaymentRefundProviderResponse.Outcome.COMPLETED,
+                    "REFUND-" + UUID.randomUUID(), "COMPLETED", BigDecimal.valueOf(10_000, 2), "KRW");
+        });
+        PaymentServiceImpl first = paymentService(provider);
+        PaymentServiceImpl second = paymentService(provider);
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<PaymentRefundResponse> firstCall = executor.submit(
+                    () -> first.refundOrder(orderId, "refund-db-claim", 10_000));
+            assertThat(providerStarted.await(10, TimeUnit.SECONDS)).isTrue();
+            PaymentRefundResponse secondCall = second.refundOrder(orderId, "refund-db-claim", 10_000);
+            assertThat(secondCall.status()).isEqualTo(PaymentRefundState.PENDING);
+            assertThat(calls).hasValue(1);
+            releaseProvider.countDown();
+            assertThat(firstCall.get(10, TimeUnit.SECONDS).status()).isEqualTo(PaymentRefundState.COMPLETED);
+        } finally {
+            releaseProvider.countDown();
+        }
+        assertThat(jdbc.queryForObject(
+                "SELECT provider_call_claim_token IS NULL FROM payment_refund_operation WHERE attempt_id = ?",
+                Boolean.class, attempt.getAttemptId())).isTrue();
+    }
+
+    @Test
     void lateCaptureResultFromExpiredClaimIsRejectedByTokenFence() throws Exception {
         UUID orderId = UUID.randomUUID();
         StaleCaptureProvider provider = new StaleCaptureProvider(paymentProvider);
@@ -1012,8 +1101,9 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         JdkIdGenerator ids = new JdkIdGenerator();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         Duration recoveryDelay = Duration.ofSeconds(30);
-        PaymentRefunds refundWorkflow = new PaymentRefunds(locks, paymentAttempts, paymentRefunds,
-                paymentRecovery, transactions, provider, recoveryDelay, ids, Clock.systemUTC());
+        PaymentRefunds refundWorkflow = new PaymentRefunds(paymentAttempts, paymentRefunds,
+                paymentRecovery, transactions, provider, recoveryDelay, Duration.ofSeconds(2), Duration.ofSeconds(10),
+                ids, Clock.systemUTC());
         PaymentWebhooks webhookProcessor = new PaymentWebhooks(locks, paymentAttempts,
                 paymentRefunds, paymentWebhookEvents, paymentRecovery, providerAdjustments, transactions, provider, ids,
                 Clock.systemUTC());
@@ -1027,8 +1117,9 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         JdkIdGenerator ids = new JdkIdGenerator();
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         Duration recoveryDelay = Duration.ofSeconds(30);
-        PaymentRefunds refundWorkflow = new PaymentRefunds(locks, paymentAttempts, paymentRefunds,
-                paymentRecovery, transactions, provider, recoveryDelay, ids, Clock.systemUTC());
+        PaymentRefunds refundWorkflow = new PaymentRefunds(paymentAttempts, paymentRefunds,
+                paymentRecovery, transactions, provider, recoveryDelay, Duration.ofSeconds(2), Duration.ofSeconds(10),
+                ids, Clock.systemUTC());
         PaymentWebhooks webhookProcessor = new PaymentWebhooks(locks, paymentAttempts,
                 paymentRefunds, paymentWebhookEvents, paymentRecovery, providerAdjustments, transactions, provider, ids,
                 Clock.systemUTC());
