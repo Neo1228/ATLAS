@@ -2,15 +2,17 @@ package com.atlas.application.provider.catalog;
 
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.service.CatalogReadCache;
+import io.lettuce.core.KeyValue;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisException;
-import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.SetArgs;
+import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.sync.RedisCommands;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -35,9 +37,28 @@ public class RedisCatalogReadCache implements CatalogReadCache {
             end
             return 0
             """;
+    // 만료 직후 첫 쓰기가 INCR로 1을 복원하면 잔존한 이전 세대와 충돌한다.
+    private static final String INVALIDATE_SCRIPT = """
+            if redis.call('exists', KEYS[1]) == 0 then
+              redis.call('set', KEYS[1], ARGV[1])
+            else
+              redis.call('incr', KEYS[1])
+            end
+            return 1
+            """;
+    // 순위의 관찰 세대와 선점권을 저장과 같은 연산으로 확인한다. 단일 Redis에서만 사용한다.
+    private static final String STORE_RANK_SCRIPT = """
+            if redis.call('get', KEYS[1]) ~= ARGV[1] then return -1 end
+            local owner = redis.call('get', KEYS[2])
+            if not owner then return -2 end
+            if owner ~= ARGV[2] then return -3 end
+            redis.call('psetex', KEYS[3], ARGV[3], ARGV[4])
+            return 1
+            """;
     private final RedisClient client;
     private final ObjectMapper mapper;
     private final Duration ttl;
+    private final boolean saleFreshness;
     private final Counter hits;
     private final Counter misses;
     private final Counter errors;
@@ -45,16 +66,27 @@ public class RedisCatalogReadCache implements CatalogReadCache {
     private final Counter singleFlightLeader;
     private final Counter singleFlightWait;
     private final Counter singleFlightFallback;
+    private final Counter filterBypass;
+    private final Counter disconnectedBypass;
+    private final Counter generationRejected;
+    private final Counter expiredRejected;
+    private final Counter lockRejected;
     private volatile StatefulRedisConnection<String, String> connection;
     private volatile long unavailableUntilNanos;
 
     public RedisCatalogReadCache(RedisClient client, ObjectMapper mapper, Duration ttl, MeterRegistry meters) {
+        this(client, mapper, ttl, meters, false);
+    }
+
+    public RedisCatalogReadCache(RedisClient client, ObjectMapper mapper, Duration ttl, MeterRegistry meters,
+            boolean saleFreshness) {
         if (ttl == null || ttl.toMillis() < 1) {
             throw new IllegalArgumentException("Catalog cache TTL must be at least 1 millisecond");
         }
         this.client = client;
         this.mapper = mapper;
         this.ttl = ttl;
+        this.saleFreshness = saleFreshness;
         this.hits = Counter.builder("atlas.catalog.read_cache.hit").register(meters);
         this.misses = Counter.builder("atlas.catalog.read_cache.miss").register(meters);
         this.errors = Counter.builder("atlas.catalog.read_cache.error").register(meters);
@@ -62,6 +94,16 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         this.singleFlightLeader = Counter.builder("atlas.catalog.read_cache.singleflight.leader").register(meters);
         this.singleFlightWait = Counter.builder("atlas.catalog.read_cache.singleflight.wait").register(meters);
         this.singleFlightFallback = Counter.builder("atlas.catalog.read_cache.singleflight.fallback").register(meters);
+        this.filterBypass = meters.counter("atlas.catalog.read_cache.bypass", "reason", "filter");
+        this.disconnectedBypass = meters.counter("atlas.catalog.read_cache.bypass", "reason", "unavailable");
+        this.generationRejected = meters.counter("atlas.catalog.read_cache.store_rejected", "reason", "generation");
+        this.expiredRejected = meters.counter("atlas.catalog.read_cache.store_rejected", "reason", "expired");
+        this.lockRejected = meters.counter("atlas.catalog.read_cache.store_rejected", "reason", "lock_lost");
+    }
+
+    @Override
+    public void recordPriceFilterBypass() {
+        filterBypass.increment();
     }
 
     @Override
@@ -71,30 +113,46 @@ public class RedisCatalogReadCache implements CatalogReadCache {
 
     @Override
     public long version() {
-        if (!available()) return 0L;
+        if (!available()) {
+            disconnectedBypass.increment();
+            return 0L;
+        }
         try {
             String value = commands().get(VERSION_KEY);
             if (value != null) return Long.parseLong(value);
-            // key가 evict된 뒤 1로 되돌아가면 이전 v1 항목을 다시 서빙한다. 밀리초 epoch를 NX로 확보해
-            // 이전 버전과 겹치지 않게 한다.
-            String candidate = Long.toString(System.currentTimeMillis());
+            // 같은 밀리초에 삭제·복귀하는 경우에도 시각만으로 이전 세대를 복원하지 않는다.
+            String candidate = saleFreshness ? freshGeneration() : Long.toString(System.currentTimeMillis());
             if ("OK".equalsIgnoreCase(commands().set(VERSION_KEY, candidate, SetArgs.Builder.nx()))) {
                 return Long.parseLong(candidate);
             }
             String initialized = commands().get(VERSION_KEY);
-            return initialized == null ? Long.parseLong(candidate) : Long.parseLong(initialized);
+            if (initialized != null) return Long.parseLong(initialized);
+            // NX 경합 직후 세대 key까지 유실됐다면 확인 안 된 세대를 사용하지 않는다.
+            disconnectedBypass.increment();
+            return 0L;
         } catch (RuntimeException exception) {
             failConnection(exception);
+            disconnectedBypass.increment();
             return 0L;
         }
     }
 
     @Override
     public Optional<CatalogResponse.ProductListingPage> find(String key) {
+        return find(key, null);
+    }
+
+    private Optional<CatalogResponse.ProductListingPage> find(String key, Long generation) {
         if (!available()) return Optional.empty();
         String value;
         try {
-            value = commands().get(key);
+            if (generation == null) {
+                value = commands().get(key);
+            } else {
+                List<KeyValue<String, String>> pair = commands().mget(VERSION_KEY, key);
+                value = pair.getFirst().hasValue() && generation.toString().equals(pair.getFirst().getValue())
+                        && pair.getLast().hasValue() ? pair.getLast().getValue() : null;
+            }
         } catch (RuntimeException exception) {
             failConnection(exception);
             LOGGER.debug("Catalog cache read failed: {}", exception.getClass().getSimpleName());
@@ -107,6 +165,10 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         try {
             CatalogResponse.ProductListingPage page = mapper.readValue(value,
                     CatalogResponse.ProductListingPage.class);
+            if (page == null || generation != null && (page.nextCursor() != null
+                    || page.items().stream().anyMatch(item -> !item.variants().isEmpty()))) {
+                throw new IllegalArgumentException("Invalid search metadata");
+            }
             hits.increment();
             return Optional.of(page);
         } catch (RuntimeException invalidPayload) {
@@ -114,11 +176,12 @@ public class RedisCatalogReadCache implements CatalogReadCache {
             errors.increment();
             misses.increment();
             try {
-                commands().del(key);
+                if (generation == null) commands().del(key);
+                else commands().eval(UNLOCK_SCRIPT, ScriptOutputType.INTEGER, new String[] {key}, value);
             } catch (RedisException redisFailure) {
                 failConnection(redisFailure);
             }
-            LOGGER.debug("Catalog cache payload invalid key={}", key);
+            LOGGER.debug("Catalog cache payload invalid");
             return Optional.empty();
         }
     }
@@ -126,7 +189,18 @@ public class RedisCatalogReadCache implements CatalogReadCache {
     @Override
     public CatalogResponse.ProductListingPage getOrLoad(String key,
             Supplier<CatalogResponse.ProductListingPage> loader) {
-        Optional<CatalogResponse.ProductListingPage> cached = find(key);
+        return load(key, null, loader);
+    }
+
+    @Override
+    public CatalogResponse.ProductListingPage getOrLoadRank(String key, long generation,
+            Supplier<CatalogResponse.ProductListingPage> loader) {
+        return load(key, generation, loader);
+    }
+
+    private CatalogResponse.ProductListingPage load(String key, Long generation,
+            Supplier<CatalogResponse.ProductListingPage> loader) {
+        Optional<CatalogResponse.ProductListingPage> cached = find(key, generation);
         if (cached.isPresent()) return cached.get();
         if (!available()) {
             singleFlightFallback.increment();
@@ -136,10 +210,11 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         if (tryLock(key + ":load", token)) {
             singleFlightLeader.increment();
             try {
-                cached = find(key);
+                cached = find(key, generation);
                 if (cached.isPresent()) return cached.get();
                 CatalogResponse.ProductListingPage page = loader.get();
-                put(key, page, jittered(ttl));
+                if (generation == null) put(key, page, jittered(ttl));
+                else storeRank(key, generation, token, page);
                 return page;
             } finally {
                 unlock(key + ":load", token);
@@ -148,11 +223,36 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         for (int attempt = 0; attempt < WAIT_ATTEMPTS; attempt++) {
             singleFlightWait.increment();
             sleep();
-            cached = find(key);
+            cached = find(key, generation);
             if (cached.isPresent()) return cached.get();
         }
         singleFlightFallback.increment();
         return loader.get();
+    }
+
+    private void storeRank(String key, long generation, String token, CatalogResponse.ProductListingPage page) {
+        if (!available()) return;
+        if (page.nextCursor() != null || page.items().stream().anyMatch(item -> !item.variants().isEmpty())) {
+            errors.increment();
+            return;
+        }
+        String json;
+        try {
+            json = mapper.writeValueAsString(page);
+        } catch (RuntimeException serializationFailure) {
+            errors.increment();
+            return;
+        }
+        try {
+            Long result = commands().eval(STORE_RANK_SCRIPT, ScriptOutputType.INTEGER,
+                    new String[] {VERSION_KEY, key + ":load", key}, Long.toString(generation), token,
+                    Long.toString(jittered(ttl).toMillis()), json);
+            if (result == -1L) generationRejected.increment();
+            else if (result == -2L) expiredRejected.increment();
+            else if (result == -3L) lockRejected.increment();
+        } catch (RuntimeException exception) {
+            failConnection(exception);
+        }
     }
 
     @Override
@@ -185,10 +285,20 @@ public class RedisCatalogReadCache implements CatalogReadCache {
         bumpVersion();
     }
 
+    private static String freshGeneration() {
+        // 이후 INCR를 위한 상위 비트 여유를 남긴다. 추적용 식별자이지 보안 토큰이 아니다.
+        return Long.toString(ThreadLocalRandom.current().nextLong(1L << 40, 1L << 62));
+    }
+
     private void bumpVersion() {
         if (!available()) return;
         try {
-            commands().incr(VERSION_KEY);
+            if (saleFreshness) {
+                commands().eval(INVALIDATE_SCRIPT, ScriptOutputType.INTEGER,
+                        new String[] {VERSION_KEY}, freshGeneration());
+            } else {
+                commands().incr(VERSION_KEY);
+            }
             invalidations.increment();
         } catch (RuntimeException exception) {
             failConnection(exception);
