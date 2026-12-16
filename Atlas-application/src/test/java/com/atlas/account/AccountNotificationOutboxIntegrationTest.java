@@ -167,7 +167,7 @@ class AccountNotificationOutboxIntegrationTest {
             throw new IllegalStateException("broker unavailable");
         })).isInstanceOf(IllegalStateException.class);
         assertThat(outboxRows(accountId)).as("전달 확인 전에는 행이 남는다").isEqualTo(1);
-        assertThat(attempts(accountId)).isEqualTo(1);
+        assertThat(attempts(accountId)).as("Kafka publish 실패는 SMTP 전달 시도 예산을 소진하지 않는다").isZero();
         assertThat(notifications.relayDue(10, batch -> batch.forEach(request -> eventIds.add(request.eventId()))))
                 .as("backoff 5초 전에는 다시 내보내지 않는다").isZero();
 

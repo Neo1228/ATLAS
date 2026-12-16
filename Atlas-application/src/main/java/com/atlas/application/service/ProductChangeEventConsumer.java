@@ -173,9 +173,9 @@ public class ProductChangeEventConsumer {
                 unreadableRecords.add(record);
                 continue;
             }
-            if (change.schemaVersion() != ProductChangeResponse.SCHEMA_VERSION) {
-                // 모르는 버전은 이 consumer가 해석할 수 없다. partition을 영원히 되감지 않고 DLQ로 보존해
-                // 뒤의 정상 상품 변경이 계속 검색 read model에 반영되게 한다(ADR-0188).
+            if (change.schemaVersion() != ProductChangeResponse.SCHEMA_VERSION || !valid(change)) {
+                // 모르는 버전과 필수 필드 누락은 이 consumer가 해석할 수 없다. partition을 영원히 되감지 않고
+                // DLQ로 보존해 뒤의 정상 상품 변경이 계속 검색 read model에 반영되게 한다(ADR-0188).
                 unreadableRecords.add(record);
                 continue;
             }
@@ -195,6 +195,13 @@ public class ProductChangeEventConsumer {
         applied.increment(appliedCount);
         ignored.increment(records.count() - appliedCount - unreadableCount);
         if (unreadableCount > 0) unreadable.increment(unreadableCount);
+    }
+
+    private static boolean valid(ProductChangeResponse change) {
+        return change.productId() != null && change.version() > 0
+                && change.sellerId() != null && change.primaryCategoryId() != null
+                && change.name() != null && !change.name().isBlank()
+                && change.status() != null && !change.status().isBlank() && change.status().length() <= 16;
     }
 
     private static void rewind(KafkaConsumer<String, String> consumer, ConsumerRecords<String, String> records) {

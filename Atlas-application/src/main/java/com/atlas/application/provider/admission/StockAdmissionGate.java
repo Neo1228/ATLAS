@@ -1,6 +1,7 @@
 package com.atlas.application.provider.admission;
 
 import com.atlas.order.dto.request.StockClaimRequest;
+import com.atlas.order.exception.LocationClientException;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.service.StockAdmissionControl;
@@ -122,6 +123,7 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
     private final Counter failedOpenUnseeded;
     private final Counter failedOpenTimeout;
     private final Counter failedOpenError;
+    private final Counter failedOpenLocation;
     /** breaker 만료 직후 동시에 Redis로 몰리지 않도록, half-open probe를 하나만 허용한다. */
     private final Counter failedOpenHalfOpen;
     private final Counter settleSkipped;
@@ -167,6 +169,7 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
         this.failedOpenUnseeded = failOpenReason(meters, "unseeded");
         this.failedOpenTimeout = failOpenReason(meters, "timeout");
         this.failedOpenError = failOpenReason(meters, "error");
+        this.failedOpenLocation = failOpenReason(meters, "location_unavailable");
         this.failedOpenHalfOpen = failOpenReason(meters, "half_open");
         this.settleSkipped = Counter.builder("atlas.order.admission.gate.settle").tag("result", "skipped").register(meters);
         this.failedClosed = Counter.builder("atlas.order.admission.gate").tag("result", "fail_closed").register(meters);
@@ -206,17 +209,26 @@ public class StockAdmissionGate implements StockAdmissionControl, DisposableBean
             }
             rejected.increment();
             return false;
-        } catch (RuntimeException exception) {
-            if (exception instanceof RedisException
-                    && (isSentinel() || !(exception instanceof RedisCommandTimeoutException))) {
+        } catch (LocationClientException exception) {
+            // location 조회 실패는 Redis 장애가 아니다. Redis breaker를 열어 무관한 SKU까지 막지 않는다.
+            LOGGER.warn("Admission gate inventory lookup unavailable: {}", exception.providerCode());
+            return unavailable(failedOpenLocation);
+        } catch (OrderException exception) {
+            throw exception;
+        } catch (RedisException exception) {
+            if (isSentinel() || !(exception instanceof RedisCommandTimeoutException)) {
                 resetConnection();
             }
             breakerOpen = true;
             breakerOpenUntilNanos = System.nanoTime() + breakerCooldownNanos;
-            LOGGER.warn("Admission gate unavailable; rejecting for {} ms: {}",
+            LOGGER.warn("Admission gate Redis unavailable; rejecting for {} ms: {}",
                     breakerCooldownNanos / 1_000_000, exception.getClass().getSimpleName());
             return unavailable(
                     exception instanceof RedisCommandTimeoutException ? failedOpenTimeout : failedOpenError);
+        } catch (RuntimeException exception) {
+            // 잘못된 Redis 값·overflow 같은 데이터 오류다. Redis 연결 장애로 단정하지 않는다.
+            LOGGER.warn("Admission gate evaluation failed: {}", exception.getClass().getSimpleName());
+            return unavailable(failedOpenError);
         } finally {
             if (probe) halfOpenProbe.set(false);
         }

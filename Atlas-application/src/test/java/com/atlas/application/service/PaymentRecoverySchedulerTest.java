@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -84,6 +85,32 @@ class PaymentRecoverySchedulerTest {
                 .tag("outcome", outcome).timer().count();
     }
 
+
+    @Test
+    void maintenanceFailureDoesNotSkipDueJobClaim() {
+        UUID attemptId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        PaymentRecoveryResponse.Job job = job(PaymentRecoveryOperationType.PAYMENT_ATTEMPT, attemptId);
+        PaymentResponse unknown = new PaymentResponse(
+                orderId, null, attemptId, PaymentState.UNKNOWN, false, null, null, null);
+        PaymentResponse captured = new PaymentResponse(
+                orderId, null, attemptId, PaymentState.CAPTURED, false, null, "capture-1", null);
+        doThrow(new DataAccessResourceFailureException("database unavailable"))
+                .when(recovery).expireExhausted(8, 8, Duration.ofHours(24));
+        doThrow(new DataAccessResourceFailureException("database unavailable"))
+                .when(recovery).resumeExpiredApprovalWaits(10, Instant.parse("2026-01-01T00:00:00Z"));
+        when(recovery.claimNextDue(eq(1), any(UUID.class), eq(Duration.ofSeconds(60)), eq(8),
+                eq(Duration.ofHours(24)))).thenReturn(List.of(job)).thenReturn(List.of());
+        when(payments.findByAttemptId(attemptId)).thenReturn(unknown, captured);
+        when(recovery.complete(job)).thenReturn(true);
+
+        worker.poll();
+
+        verify(recovery, times(2)).claimNextDue(eq(1), any(UUID.class),
+                eq(Duration.ofSeconds(60)), eq(8), eq(Duration.ofHours(24)));
+        verify(orders).reconcilePayment(orderId, "payment-recovery-" + attemptId);
+        verify(recovery).complete(job);
+    }
 
     @Test
     void checkoutPaymentReconcilesThroughParentCheckoutService() {

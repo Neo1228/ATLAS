@@ -96,6 +96,21 @@ public class AccountNotificationRepository {
                 row.getBoolean("email_verified")), accountId).stream().findFirst();
     }
 
+    /**
+     * Kafka relay publish 실패로 행을 다시 대기 상태로 돌린다. claimNext가 올린 attempts를 되돌려
+     * SMTP 전달 예산을 소진하지 않게 한다. 행은 PENDING 그대로 남아 브로커 복구 뒤 다시 relay된다.
+     */
+    public boolean requeueAfterPublishFailure(UUID accountId, AccountActionTokenPurpose purpose,
+            UUID leaseOwner, Duration delay, String failure) {
+        return jdbc.update("""
+                UPDATE account_notification_outbox
+                SET attempts = GREATEST(attempts - 1, 0),
+                    available_at = clock_timestamp() + make_interval(secs => ?),
+                    last_failure = ?, lease_owner = NULL
+                WHERE account_id = ? AND purpose = ? AND lease_owner = ?
+                """, delay.toMillis() / 1000.0, failure, accountId, purpose.name(), leaseOwner) == 1;
+    }
+
     public boolean markFailed(UUID accountId, AccountActionTokenPurpose purpose, UUID leaseOwner, String failure) {
         return jdbc.update("""
                 UPDATE account_notification_outbox

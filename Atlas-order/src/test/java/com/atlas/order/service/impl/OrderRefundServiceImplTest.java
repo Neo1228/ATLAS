@@ -53,6 +53,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.atlas.catalog.service.SellerAccountStanding;
 import com.atlas.order.config.ReturnPolicy;
 import com.atlas.order.dto.response.ReturnResponse;
@@ -594,6 +595,32 @@ class OrderRefundServiceImplTest {
          * location 할당(5개)은 이미 예약된 수량과 합쳐 소진된다: 이미 2개가 예약된 location에서 3개는 정확히 맞아 허용하고,
          * 4개는 초과다. 비어 있는 location에서는 할당 전부(5개)까지 허용한다. 0 이하 수량은 요청 단계에서 거절한다.
          */
+        @Test
+        void paypalRefundReconciliationDefersRestockDispatchInsideOuterTransaction() {
+            UUID operationId = UUID.randomUUID();
+            RefundRecord record = new RefundRecord(refundId, orderId, sellerId, "refund-1", 1_000L,
+                    OrderRefundStatus.PARTIALLY_RECORDED, NOW, List.of(new Item(itemId, 3)));
+            when(refunds.findByPaymentOperationId(operationId)).thenReturn(Optional.of(record));
+            when(payments.findRefundOperation(operationId)).thenReturn(new PaymentRefundResponse(operationId,
+                    UUID.randomUUID(), "capture-1", 1_000, "KRW", "paypal-refund-1",
+                    PaymentRefundState.COMPLETED, NOW));
+            when(refunds.updatePaymentStatus(refundId, OrderRefundPaymentStatus.COMPLETED)).thenReturn(true);
+            when(refunds.paymentStatus(refundId)).thenReturn(OrderRefundPaymentStatus.COMPLETED);
+            when(refunds.findByRefundId(refundId)).thenReturn(Optional.of(record));
+            when(refunds.completedRefundedQuantitiesByOrder(orderId)).thenReturn(Map.of(itemId, 3));
+            when(refunds.findSummary(orderId)).thenReturn(Optional.empty());
+
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            try {
+                service.reconcilePayPalRefund(operationId);
+            } finally {
+                TransactionSynchronizationManager.setActualTransactionActive(false);
+            }
+
+            // staged 재입고는 별도 worker가 commit 뒤 처리한다. 외부 transaction 안에서 원격 HTTP를 호출하지 않는다.
+            verify(restock, never()).dispatch(any());
+        }
+
         @Test
         void locationAllocationIsConsumedAcrossReservationsAndAnExactFitIsAccepted() {
             when(refunds.reservedLocationQuantities(orderId)).thenReturn(Map.of(itemId, Map.of(locationA, 2)));

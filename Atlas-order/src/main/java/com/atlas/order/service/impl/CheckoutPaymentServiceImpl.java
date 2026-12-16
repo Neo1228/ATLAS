@@ -132,6 +132,14 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 }
                 if (children.stream().anyMatch(order -> order.checkoutExpiresAt() == null
                         || !now.isBefore(order.checkoutExpiresAt()))) {
+                    if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
+                        checkout.markExpiryCancellation();
+                        for (PurchaseOrder order : children) {
+                            order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), now);
+                        }
+                        checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), now);
+                        return checkout;
+                    }
                     for (PurchaseOrder order : children) {
                         inventory.releaseAll(order.orderId());
                         releaseCouponReservation(order, now);
@@ -161,6 +169,11 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             }
             return checkout;
         });
+        if (prepared != null && prepared.state() == BuyerCheckoutState.CANCEL_PENDING
+                && checkoutHasRemoteReservation(checkoutId)) {
+            // 만료된 원격 checkout은 로컬 재고가 없다. 원격 해제를 시도한 뒤 기존 만료 응답 계약을 유지한다.
+            finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
+        }
         if (prepared == null || (prepared.state() != BuyerCheckoutState.PAYMENT_PENDING
                 && prepared.state() != BuyerCheckoutState.PAYMENT_UNKNOWN)) {
             throw new OrderException(OrderException.Code.CONFLICT, "Checkout is expired or terminal");
@@ -398,6 +411,10 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             // CANCELLED 로 닫는다. 펜스가 실패하면 provider 단계가 이미 시작된 것이므로 예약을 유지하고
             // CANCEL_PENDING 으로 두어 provider 결과(void/캡처)로 수렴시킨다.
             if (payments.abandonUnstartedCheckout(checkoutId)) {
+                if (checkoutHasRemoteReservation(checkoutId)) {
+                    return finishRemoteCancellation(checkoutId, BuyerCheckoutState.CANCELLED,
+                            OrderState.CANCELLED, leaseOwner);
+                }
                 return toResponse(closeCancellationWithoutProviderWork(checkoutId, leaseOwner));
             }
             return toResponse(marked);
@@ -479,18 +496,17 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         }
     }
 
+    /**
+     * claim 보상은 원격 workflow가 이미 영구 종결되고 모든 location이 해제된 경우에만 시작한다(ADR-0130).
+     * 여기서 cancel을 호출하면 아직 RESERVED인 정상 예약을 해제한 뒤 환불까지 진행하므로 금지한다.
+     */
     private boolean remoteClaimsReleased(LocationReservationService coordinator, List<PurchaseOrder> children) {
         for (PurchaseOrder order : children) {
             var current = coordinator.find(order.reservationWorkflowId());
-            boolean claimed = current.status() == LocationReservationWorkflowState.CLAIMED
-                    || current.locations().stream().anyMatch(location ->
-                    location.status() == LocationReservationState.CLAIMED);
-            if (claimed) return false;
-            var response = coordinator.cancel(order.reservationWorkflowId());
-            boolean terminal = response.status() == LocationReservationWorkflowState.FAILED
-                    || response.status() == LocationReservationWorkflowState.CANCELLED;
-            boolean released = !response.locations().isEmpty()
-                    && response.locations().stream().allMatch(location ->
+            boolean terminal = current.status() == LocationReservationWorkflowState.FAILED
+                    || current.status() == LocationReservationWorkflowState.CANCELLED;
+            boolean released = !current.locations().isEmpty()
+                    && current.locations().stream().allMatch(location ->
                     location.status() == LocationReservationState.RELEASED
                             || location.status() == LocationReservationState.FAILED);
             if (!terminal || !released) return false;
@@ -673,38 +689,44 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         int expired = 0;
         for (UUID checkoutId : due) {
             if (System.nanoTime() >= deadline) break;
-            Integer changed = transactions.execute(status -> {
-                BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
-                        .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
-                if (checkout.state() != BuyerCheckoutState.RESERVED) {
-                    return 0;
-                }
-                Instant sweepNow = clock.instant();
-                List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
-                if (children.isEmpty() || children.stream().anyMatch(order -> order.state() != OrderState.RESERVED
-                        || order.checkoutExpiresAt() == null || sweepNow.isBefore(order.checkoutExpiresAt()))) {
-                    return 0;
-                }
-                if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
-                checkout.markExpiryCancellation();
-                    for (PurchaseOrder order : children) {
-                        order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), sweepNow);
+            try {
+                Integer changed = transactions.execute(status -> {
+                    BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
+                            .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
+                    if (checkout.state() != BuyerCheckoutState.RESERVED) {
+                        return 0;
                     }
-                    checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
-                    return 2;
+                    Instant sweepNow = clock.instant();
+                    List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
+                    if (children.isEmpty() || children.stream().anyMatch(order -> order.state() != OrderState.RESERVED
+                            || order.checkoutExpiresAt() == null || sweepNow.isBefore(order.checkoutExpiresAt()))) {
+                        return 0;
+                    }
+                    if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
+                        checkout.markExpiryCancellation();
+                        for (PurchaseOrder order : children) {
+                            order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), sweepNow);
+                        }
+                        checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
+                        return 2;
+                    }
+                    for (PurchaseOrder order : children) {
+                        inventory.releaseAll(order.orderId());
+                        releaseCouponReservation(order, clock.instant());
+                        order.updateState(OrderState.EXPIRED, order.paymentAttemptId(), clock.instant());
+                    }
+                    checkout.update(BuyerCheckoutState.EXPIRED, checkout.totalWon(), clock.instant());
+                    return 1;
+                });
+                if (changed != null && changed == 2) {
+                    finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
                 }
-                for (PurchaseOrder order : children) {
-                    inventory.releaseAll(order.orderId());
-                    releaseCouponReservation(order, clock.instant());
-                    order.updateState(OrderState.EXPIRED, order.paymentAttemptId(), clock.instant());
-                }
-                checkout.update(BuyerCheckoutState.EXPIRED, checkout.totalWon(), clock.instant());
-                return 1;
-            });
-            if (changed != null && changed == 2) {
-                finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
+                expired += changed == null ? 0 : (changed == 2 ? 1 : changed);
+            } catch (RuntimeException failure) {
+                // 한 checkout의 원격 해제·잠금 실패가 같은 sweep의 다른 만료 checkout을 막지 않게 한다.
+                LOGGER.warn("Checkout expiry sweep failed checkoutId={} failureType={}",
+                        checkoutId, failure.getClass().getSimpleName());
             }
-            expired += changed == null ? 0 : (changed == 2 ? 1 : changed);
         }
         return expired;
     }
@@ -778,7 +800,12 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return checkout;
             if (checkout.state() != BuyerCheckoutState.CANCEL_PENDING) return checkout;
             Instant now = clock.instant();
-            for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
+            List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
+            if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
+                // 원격 예약은 로컬 inventory.releaseAll 대상이 아니다. 호출자가 finishRemoteCancellation을 맡는다.
+                return checkout;
+            }
+            for (PurchaseOrder order : children) {
                 if (order.state() != OrderState.CANCELLED && !order.state().isTerminal()) {
                     inventory.releaseAll(order.orderId());
                     releaseCouponReservation(order, now);

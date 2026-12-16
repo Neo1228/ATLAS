@@ -72,7 +72,7 @@ public class PayPalReconciliationScheduler {
         this.clock = Objects.requireNonNull(clock);
     }
 
-    @Scheduled(initialDelay = 60_000, fixedDelay = 86_400_000)
+    @Scheduled(initialDelay = 60_000, fixedDelay = 86_400_000, scheduler = "paypalReconciliationTaskScheduler")
     public void reconcileDailyTransactions() {
         UUID token = UUID.randomUUID();
         if (!checkpoints.claim(TRANSACTIONS_JOB, token)) return;
@@ -119,7 +119,7 @@ public class PayPalReconciliationScheduler {
         }
     }
 
-    @Scheduled(initialDelay = 90_000, fixedDelay = 86_400_000)
+    @Scheduled(initialDelay = 90_000, fixedDelay = 86_400_000, scheduler = "paypalReconciliationTaskScheduler")
     public void reconcileMissedDisputesAndRefunds() {
         UUID token = UUID.randomUUID();
         if (!checkpoints.claim(DISPUTES_JOB, token)) return;

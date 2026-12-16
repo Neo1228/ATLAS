@@ -36,8 +36,8 @@ import org.springframework.stereotype.Component;
  * <p>장애 중 재시도 폭주 방지: 실패하면 {@code failureBackoff} 동안은 외부를 다시 부르지 않는다. backoff가
  * 없으면 TTL이 지난 뒤 모든 요청이 실패할 외부 호출(최대 약 5초)을 하고 락 뒤에서 줄을 서, 호출 수가 요청률과
  * replica 수에 비례하고 429 같은 차단 응답에서는 차단을 연장한다. backoff 중에는 락 없이 낡은 값을 바로
- * 돌려준다. 돌려줄 값이 없으면(콜드 캐시 또는 허용 범위 밖) backoff를 적용하지 않고 계속 조회한다. 이때는
- * 외부를 부르지 않으면 결제를 막을 뿐 얻는 것이 없고, 제공자가 회복하는 즉시 결제가 이어져야 하기 때문이다.
+ * 돌려준다. 돌려줄 값이 없으면(콜드 캐시 또는 허용 범위 밖)에도 제공자를 다시 부르지 않고 빠르게 실패한다.
+ * 대신 대기 중인 요청이 lock 뒤에서 직렬로 5초를 기다리는 convoy를 만들지 않는다.
  */
 @Component
 @Primary
@@ -116,8 +116,9 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
             return snapshot;
         }
         // 직전 조회가 실패했다면 backoff가 끝나기 전에는 락도 외부 호출도 없이 바로 결정한다.
-        if (backingOff() && usable(snapshot, fetchedAt)) {
-            return snapshot;
+        if (backingOff()) {
+            if (usable(snapshot, fetchedAt)) return snapshot;
+            throw unavailable("Exchange-rate provider is backing off");
         }
         // 만료 직후 동시 요청은 여기서 줄을 서고, 먼저 들어온 요청만 실제로 조회한다.
         refreshLock.lock();
@@ -128,8 +129,9 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
                 return snapshot;
             }
             // 락을 기다리는 사이 앞선 요청이 실패해 backoff가 시작됐을 수 있다.
-            if (backingOff() && usable(snapshot, fetchedAt)) {
-                return snapshot;
+            if (backingOff()) {
+                if (usable(snapshot, fetchedAt)) return snapshot;
+                throw unavailable("Exchange-rate provider is backing off");
             }
             Optional<SharedExchangeRateQuote> shared = sharedQuote();
             if (shared.isPresent() && isSharedFresh(shared.get())) {
@@ -174,6 +176,10 @@ public class CachingExchangeRateProvider implements ExchangeRateProvider {
         } finally {
             refreshLock.unlock();
         }
+    }
+
+    private static PaymentException unavailable(String message) {
+        return new PaymentException(PaymentException.Code.PAYMENT_PROVIDER_UNAVAILABLE, message);
     }
 
     private Optional<SharedExchangeRateQuote> sharedQuote() {

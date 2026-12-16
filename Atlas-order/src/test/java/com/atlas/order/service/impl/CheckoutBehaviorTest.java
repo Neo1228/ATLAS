@@ -130,6 +130,7 @@ class CheckoutBehaviorTest {
         assertEquals(BuyerCheckoutState.FAILED, checkout.state());
         assertEquals(OrderState.FAILED, order.state());
         verify(payments).markOwnerApplied(attemptId);
+        verify(coordinator, never()).cancel(workflowId);
     }
 
     @Test
@@ -219,6 +220,7 @@ class CheckoutBehaviorTest {
 
         service.compensateOwned(checkoutId, owner);
 
+        verify(coordinator, never()).cancel(workflowId);
         verifyNoInteractions(orderRefunds);
         assertEquals(OrderState.INVENTORY_CLAIM_PENDING, order.state());
     }

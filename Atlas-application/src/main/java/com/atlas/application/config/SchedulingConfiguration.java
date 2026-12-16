@@ -53,6 +53,56 @@ public class SchedulingConfiguration {
         return scheduler;
     }
 
+    /** 구독청구는 결제 복구와 다른 업무다. 같은 1-thread pool을 공유하면 한쪽 장애가 다른 쪽을 막는다. */
+    @Bean(name = "subscriptionBillingTaskScheduler")
+    ThreadPoolTaskScheduler subscriptionBillingTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("atlas-subscription-billing-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
+    /** 원장 드리프트 스캔은 SMTP 알림 전송과 별도 pool에서 실행한다. */
+    @Bean(name = "reconciliationScannerTaskScheduler")
+    ThreadPoolTaskScheduler reconciliationScannerTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("atlas-reconciliation-scanner-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
+    /** PayPal 일일 대조는 긴 provider 순회를 한다. 기본 pool의 만료 sweep을 막지 않게 둘을 분리한다. */
+    @Bean(name = "paypalReconciliationTaskScheduler")
+    ThreadPoolTaskScheduler paypalReconciliationTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(2);
+        scheduler.setThreadNamePrefix("atlas-paypal-reconciliation-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
+    /** Payout 전송 worker는 PayPal 호출 대기를 기본 scheduler와 분리한다. */
+    @Bean(name = "payoutDispatchTaskScheduler")
+    ThreadPoolTaskScheduler payoutDispatchTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("atlas-payout-dispatch-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
+    /** 1초 주기 만료 sweep은 느린 유지보수 작업과 다른 pool을 써야 한다. */
+    @Bean(name = "expirySweepTaskScheduler")
+    ThreadPoolTaskScheduler expirySweepTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(3);
+        scheduler.setThreadNamePrefix("atlas-expiry-sweep-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
     /** 예약 terminal webhook HTTP 전송을 expiry/auth scheduler와 분리한다. */
     @Bean(name = "reservationWebhookTaskScheduler")
     ThreadPoolTaskScheduler reservationWebhookTaskScheduler() {

@@ -25,11 +25,14 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** workflow claim, remote 예약 처리, 보상 상태 전이를 담당한다. 공개 API facade와 분리한다. */
 final class ReservationTransitions {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ReservationTransitions.class);
     private static final String ERROR_RESERVATION_EXPIRED = "RESERVATION_EXPIRED";
     private static final String ERROR_RESERVATION_EXPIRING = "RESERVATION_EXPIRING";
     private static final String ERROR_CLAIM_RESULT_UNKNOWN = "CLAIM_RESULT_UNKNOWN";
@@ -132,7 +135,13 @@ final class ReservationTransitions {
             Instant now = clock.instant();
             Lease lease = repository.claimNextDue(dueThrough, now, now.plus(leaseDuration));
             if (lease == null) break;
-            process(lease);
+            try {
+                process(lease);
+            } catch (RuntimeException failure) {
+                // lease 만료까지 이 workflow는 다시 claim되지 않는다. 같은 batch의 다른 workflow는 계속 처리한다.
+                LOGGER.warn("Inventory reservation recovery failed workflowId={} failureType={}",
+                        lease.workflowId(), failure.getClass().getSimpleName());
+            }
             processed++;
         }
         return processed;

@@ -19,7 +19,7 @@ public class ReconciliationFindingScheduler {
 
     @Scheduled(initialDelayString = "${atlas.reconciliation.scanner.initial-delay:PT1M}",
             fixedDelayString = "${atlas.reconciliation.scanner.poll-interval:PT5M}",
-            scheduler = "accountNotificationTaskScheduler")
+            scheduler = "reconciliationScannerTaskScheduler")
     public void scan() {
         try {
             int found = findings.scan();

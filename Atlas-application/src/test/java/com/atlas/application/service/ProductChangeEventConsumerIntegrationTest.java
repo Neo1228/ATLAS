@@ -50,6 +50,7 @@ class ProductChangeEventConsumerIntegrationTest {
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();
         UUID c = UUID.randomUUID();
+        UUID missingSeller = UUID.randomUUID();
         consumer.start();
         try {
             try (KafkaProducer<String, String> producer = producer()) {
@@ -61,6 +62,7 @@ class ProductChangeEventConsumerIntegrationTest {
                         new String[] {a.toString(), "{not json"},
                         new String[] {b.toString(), json(b, 1, "ACTIVE", true)},
                         new String[] {c.toString(), jsonWithSchema(c, 1, 2, "ACTIVE", true)},
+                        new String[] {missingSeller.toString(), jsonMissingSeller(missingSeller)},
                         new String[] {a.toString(), json(a, 3, "INACTIVE", true)},
                         new String[] {b.toString(), json(b, 1, "ACTIVE", true)})) {
                     producer.send(new ProducerRecord<>(TOPIC, event[0], event[1]));
@@ -72,6 +74,7 @@ class ProductChangeEventConsumerIntegrationTest {
                 assertThat(version(jdbc, a)).isEqualTo(3L);
                 assertThat(version(jdbc, b)).isEqualTo(1L);
                 assertThat(version(jdbc, c)).isNull();
+                assertThat(version(jdbc, missingSeller)).isNull();
             });
         } finally {
             consumer.stop();
@@ -88,6 +91,11 @@ class ProductChangeEventConsumerIntegrationTest {
 
     private static String json(UUID id, long version, String status, boolean online) {
         return jsonWithSchema(id, version, 1, status, online);
+    }
+
+    private static String jsonMissingSeller(UUID id) {
+        return """
+                {"schemaVersion":1,"eventId":99,"productId":"%s","version":1,                "primaryCategoryId":"%s","name":"러닝화","description":"설명","status":"ACTIVE",                "onlineAvailable":true,"occurredAt":"2026-12-11T00:00:00Z"}""".formatted(id, UUID.randomUUID());
     }
 
     private static String jsonWithSchema(UUID id, long version, int schemaVersion, String status, boolean online) {

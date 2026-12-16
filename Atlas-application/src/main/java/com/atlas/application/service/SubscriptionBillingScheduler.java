@@ -24,7 +24,7 @@ public class SubscriptionBillingScheduler {
 
     @Scheduled(initialDelayString = "${atlas.subscription.billing.initial-delay:PT1M}",
             fixedDelayString = "${atlas.subscription.billing.poll-interval:PT1M}",
-            scheduler = "paymentRecoveryTaskScheduler")
+            scheduler = "subscriptionBillingTaskScheduler")
     public void billDue() {
         try {
             int billed = subscriptions.generateDueInvoices(batchSize);
