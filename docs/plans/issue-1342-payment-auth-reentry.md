@@ -17,7 +17,7 @@
 
 ## 목적
 
-**문제:** 구매자가 같은 결제 화면에서 두 번 돌아오면 승인을 중복 요청하거나, 늦게 온 응답으로 이미 끝난 결제를 잘못 처리할 위험이 있다.
+**문제:** 구매자가 같은 결제 화면에서 두 번 돌아오면 승인을 중복 요청하거나 늦게 온 응답으로 이미 끝난 결제를 잘못 처리할 가능성이 있다.
 
 첫 응답이 빨라도 결제가 끝났다는 뜻은 아니다. 대기 중인 구매자에게 잘못된 실패를 보이거나, 승인 결과가 불명인데 재고를 풀거나, 확정 후 다시 승인하는 경로를 함께 막아야 한다. 중복 호출 수는 금전 피해의 증명이 아니다.
 
@@ -71,7 +71,7 @@
 
 경로는 `completeApproval → getOrder → validateOrderAmount → orderStatusResult`이며, APPROVED일 때 `authorizeApproved → authorizeOrder`로 POST한다.
 
-CREATED 등 구매자 대기와 실제 authorization PENDING은 둘 다 응답에서 PENDING으로 나타난다.
+CREATED 등 구매자 대기와 실제 authorization PENDING은 둘 다 응답의 PENDING으로 나타날 여지가 있다.
 
 대기 상태 하나만으로 자금이 없다고 판단하면 안 된다. 승인 ID, 조회 출처, 송신 여부를 구분한다.
 
@@ -85,9 +85,9 @@ CREATED 등 구매자 대기와 실제 authorization PENDING은 둘 다 응답�
 
 #### 만료 처리와 안정된 요청 ID
 
-**근거:** [PaymentServiceImpl.java](../../Atlas-payment/src/main/java/com/atlas/payment/service/impl/PaymentServiceImpl.java) 288–343, 720–747, 838–891행
+**근거:** [PaymentServiceImpl.java](../../Atlas-payment/src/main/java/com/atlas/payment/service/impl/PaymentServiceImpl.java) 288–343, 720–747, 838–891행. 만료 처리에서 재대조한 뒤 별도 트랜잭션에서 최신 행과 유효 점유, 상태를 확인해도 VOIDED로 닫힐 가능성이 있다.
 
-만료 처리에서 재대조한 뒤 별도 트랜잭션에서 최신 행과 유효 점유, 상태를 확인한 뒤 VOIDED로 닫는 경로가 있다. `stableRequestId`는 UTF-8의 `attemptId + ":" + operation`에서 이름 기반 UUID를 만든다.
+`stableRequestId`는 UTF-8의 `attemptId + ":" + operation`에서 이름 기반 UUID를 만든다.
 
 점유 경쟁에서 돌려받은 로컬 pending과 지금 직접 확인한 구매자 미승인은 근거 강도가 다르다.
 
@@ -137,7 +137,7 @@ CREATED 등 구매자 대기와 실제 authorization PENDING은 둘 다 응답�
 
 #### A2. 실행권 점유와 응답 지연
 
-기존 점유를 복귀까지 넓히면 큰 대기 비용 없이 실행자가 하나로 줄어든다는 가정이다.
+기존 점유를 복귀까지 넓히면 큰 대기 비용 없이 실행자가 하나로 줄어들 것으로 예상한다.
 
 **검증:** T2·T9의 대기 p95/p99, 재조회, 입력 누락, 완료 시간을 함께 비교한다.
 
@@ -153,7 +153,7 @@ CREATED 등 구매자 대기와 실제 authorization PENDING은 둘 다 응답�
 
 #### A4. 복구 작업 예산의 초기화
 
-패자가 복구 작업을 반복해서 초기화하면 지연이 끝나지 않는다는 가정이다.
+패자가 복구 작업을 반복해서 초기화하면 지연이 끝나지 않을 가능성이 있다.
 
 **검증:** T2·T8에서 같은 job의 `attempt_count`, `retry_window_started_at`, `lease_token`, `available_at` 전후를 비교한다.
 
@@ -274,7 +274,7 @@ APPROVED 뒤 POST의 PENDING, 승인 객체 PENDING, 다른 실행자의 진행 
 
 격리된 프로세스 중단은 부모가 직접 생성하고 PID와 식별자를 확인한 시험 자식만 대상으로 한다. 빠른 경계 시험에서는 전용 DB의 단일 합성 시도에만 기한을 이동한다. 실제 41초, 60초 기한을 기다리는 시험을 최소 한 번 별도 수행한다. 일반 프로세스, 기존 컨테이너, 볼륨 정리는 하지 않는다.
 
-### 정상, 경계, 실패 시나리오
+### 정상·경계·실패 시나리오
 
 | ID | 핵심 불변식 |
 |---|---|
@@ -391,7 +391,7 @@ APPROVED 뒤 POST의 PENDING, 승인 객체 PENDING, 다른 실행자의 진행 
 
 시간 판정은 `Clock` 주입 및 결정적 비교식 단위 시험과 실제 DB 계약 시험을 나눈다. DB 시각이 계속 움직이는 동안 기한과 정확히 1µs 차이를 통신으로 맞췄다고 주장하지 않는다. 행 잠금 대기 검사는 별도 연결로 같은 행의 `FOR UPDATE NOWAIT`를 시도해 즉시 롤백한다. 대역의 대기 해제는 finally에서 보장한다.
 
-### 기준선(Baseline), 측정, 합격 판정
+### 기준선(Baseline)·측정·합격 판정
 
 #### 추정 설계
 
@@ -480,7 +480,7 @@ ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tes
 
 #### 1. 진행 상태를 받은 호출자의 동작
 
-중복 반환을 받은 호출자는 현재 진행 상태를 어떻게 처리하는가? 처리하지 못한다면 1회 제한 재조회 비용만 별도 비교하며 무한 대기는 허용하지 않는다.
+중복 반환을 받은 호출자가 현재 진행 상태를 처리할 수 있는가? 처리하지 못한다면 1회 제한 재조회 비용만 별도 비교하며 무한 대기는 허용하지 않는다.
 
 #### 2. 외부 상태가 계속 불명일 때의 종결 근거
 
@@ -517,7 +517,7 @@ ATLAS_AUTH_1342_OUT="$out" ./gradlew :Atlas-application:test --rerun-tasks --tes
 - **장애 증거:** T6의 첫 경계를 시작 커밋 뒤 최초 조회 수신으로 관찰, 승인 변경 송신 전 중단 확인
 - **관측:** 상태 태그와 시험의 익명 순번 사용, 분산 추적과 민감 거래 로그 추가 0건
 
-응답 유실 당시 받아둔 승인 ID가 없고 다시 조회한 주문이 APPROVED이면 같은 키의 후속 요청만 허용한다. 승인 ID가 이미 확인됐다면 해당 리소스부터 대조한다. 상태를 변경하는 인수는 결제 시도 행의 락을 잡고 다시 판단한다.
+응답 유실 당시 받아둔 승인 ID가 없고 다시 조회한 주문이 APPROVED이면 같은 키로 후속 요청할 수 있다. 승인 ID가 이미 확인됐다면 해당 리소스부터 대조한다. 상태를 변경하는 인수는 결제 시도 행의 락을 잡고 다시 판단한다.
 
 ### 충돌 가능 경계와 검증 현황
 
