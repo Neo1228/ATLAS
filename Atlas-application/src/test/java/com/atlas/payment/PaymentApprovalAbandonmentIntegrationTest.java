@@ -270,6 +270,31 @@ class PaymentApprovalAbandonmentIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
+    void interruptedApprovalWithoutTerminalEvidenceExhaustsTheBudgetAndKeepsStock() {
+        Fixture fixture = awaitingApproval();
+        String providerOrderId = payments.findCheckout(fixture.checkoutId()).providerOrderId();
+        expireDeadline(fixture.attemptId());
+        jdbc.update("""
+                UPDATE payment_attempt SET provider_call_claim_token = ?,
+                       provider_call_claim_until = clock_timestamp() - INTERVAL '1 second'
+                WHERE attempt_id = ?
+                """, UUID.randomUUID(), fixture.attemptId());
+
+        for (int remaining = 0; remaining < 8; remaining++) {
+            makeDue(fixture);
+            providerStillAwaitsPayer();
+            worker.poll();
+            assertUnsettled(fixture);
+        }
+
+        assertThat(job(fixture.attemptId())).containsEntry("status", PaymentRecoveryJobStatus.NEEDS_REVIEW.name());
+        assertThat(payments.findCheckout(fixture.checkoutId()).authorizationActive()).isTrue();
+        assertThat(providerCalls())
+                .containsKey("GET /v2/checkout/orders/" + providerOrderId)
+                .doesNotContainKey("POST /v2/checkout/orders/" + providerOrderId + "/authorize");
+    }
+
+    @Test
     void validCallbackCanResumeParkedWorkButAPartialFailureDoesNotResetItsBudget() {
         Fixture fixture = awaitingApproval();
         PaymentResponse pending = payments.findCheckout(fixture.checkoutId());
