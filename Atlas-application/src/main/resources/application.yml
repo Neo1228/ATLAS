@@ -477,9 +477,10 @@ atlas:
       connection-timeout: PT1S
     service-token: ${INVENTORY_LOCATION_SERVICE_TOKEN:}
     location-endpoints: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_ENDPOINTS:}
-    # simple: HttpURLConnection(HTTP/1.1), jdk: java.net.http.HttpClient(h2c HTTP/2 협상, 서버 미지원 시 HTTP/1.1). 계약과 timeout은 같다.
+    # simple: JDK HttpClient HTTP/1.1, jdk: JDK HttpClient HTTP/2 h2c(서버 미지원 시 HTTP/1.1). 둘 다 read-timeout을 요청 전체 deadline으로 적용한다.
     location.http-client: ${ATLAS_ORDER_INVENTORY_RESERVATION_LOCATION_HTTP_CLIENT:simple}
     connect-timeout: 250ms
+    # 응답 헤더와 본문 전체를 포함한 요청 전체 deadline이다.
     read-timeout: PT2S
     recovery:
       # 하이픈이 들어간 상위 path(order-inventory-reservation)는 환경 변수 relaxed binding이 닿지 않는다.

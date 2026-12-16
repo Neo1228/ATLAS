@@ -67,6 +67,27 @@ class RemoteLocationClientTest {
                 });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"simple", "jdk"})
+    void slowTrickleResponseEndsAtTotalRequestDeadline(String httpClient) throws Exception {
+        // read-timeout 250ms보다 짧은 간격(100ms)으로 본문을 보내면 per-read timeout은 피하지만
+        // 요청 전체 deadline은 250ms에 끊어야 한다.
+        server.enqueue(new MockResponse().setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("{\"available\":1}")
+                .throttleBody(2, 100, TimeUnit.MILLISECONDS));
+        RemoteLocationClient client = new RemoteLocationClient(RestClient.builder(),
+                LOCATION + "=" + server.url("/").toString(), "x".repeat(32),
+                Duration.ofSeconds(1), Duration.ofMillis(250), httpClient, 0, false, 1,
+                Duration.ofSeconds(1), Clock.systemUTC(), new SimpleMeterRegistry());
+
+        assertThatThrownBy(() -> client.availableStock(LOCATION, UUID.randomUUID(), "sku-a"))
+                .isInstanceOfSatisfying(LocationClientException.class, exception -> {
+                    assertThat(exception.failure()).isEqualTo(LocationClientException.Failure.RETRYABLE_UNKNOWN);
+                    assertThat(exception.providerCode()).isEqualTo("INVENTORY_UNAVAILABLE");
+                });
+    }
+
     @Test
     void requestAndWorkerThreadsShareTheSameBulkheadLimit() throws Exception {
         // 상한 1: 첫 요청 스레드 호출이 응답을 기다리는 동안 요청 스레드와 복구 worker 모두 보내기 전에 거절된다.

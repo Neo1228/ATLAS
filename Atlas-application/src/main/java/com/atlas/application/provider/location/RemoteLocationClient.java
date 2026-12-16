@@ -23,7 +23,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -249,17 +248,13 @@ public class RemoteLocationClient implements LocationClient {
      */
     private static ClientHttpRequestFactory requestFactory(String httpClient, Duration connectTimeout,
             Duration readTimeout) {
-        if (httpClient.equals("jdk")) {
-            HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(connectTimeout)
-                    .version(HttpClient.Version.HTTP_2)
-                    .build();
-            JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
-            factory.setReadTimeout(readTimeout);
-            return factory;
-        }
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(connectTimeout);
+        HttpClient.Version version = httpClient.equals("jdk")
+                ? HttpClient.Version.HTTP_2 : HttpClient.Version.HTTP_1_1;
+        HttpClient client = HttpClient.newBuilder()
+                .connectTimeout(connectTimeout)
+                .version(version)
+                .build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(client);
         factory.setReadTimeout(readTimeout);
         return factory;
     }
