@@ -42,12 +42,17 @@ final class AdAdjustmentDataset implements AutoCloseable {
     final MeterRegistry meters;
 
     static PostgreSQLContainer postgres() {
-        return new PostgreSQLContainer(IMAGE)
+        PostgreSQLContainer postgres = new PostgreSQLContainer(IMAGE)
                 .withDatabaseName("atlas").withUsername("atlas").withPassword("atlas")
                 .withCommand("postgres", "-c", "track_commit_timestamp=on", "-c", "fsync=on",
                         "-c", "shared_preload_libraries=pg_stat_statements")
                 .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig()
                         .withNanoCPUs(2_000_000_000L).withMemory(4L << 30));
+        String tag = System.getenv("ATLAS_1339_MEASURE_TAG");
+        if (tag != null && !tag.isBlank()) {
+            postgres.withLabel("atlasexp", tag);
+        }
+        return postgres;
     }
 
     AdAdjustmentDataset(PostgreSQLContainer postgres, int page, boolean migrate, BeanPostProcessor... listeners) {

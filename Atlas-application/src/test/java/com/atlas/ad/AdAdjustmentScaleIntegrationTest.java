@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
@@ -119,7 +120,15 @@ class AdAdjustmentScaleIntegrationTest {
                 config.put("replayNanos", replayNanos);
                 config.put("replayCycle", telemetry.cycles().getLast());
                 config.put("failures", failures);
-                write(out, "plans.json", AdAdjustmentTelemetry.plans(data.jdbc, run.history() + run.targets(), run.page()));
+                // 실행 계획은 보정 측정과 분리한다. 운영 저장소의 SELECT만 읽기 전용 트랜잭션에서 진단한다.
+                var diagnostics = new TransactionTemplate(data.transactions.getTransactionManager());
+                diagnostics.setReadOnly(true);
+                config.put("planStartUtc", Instant.now().toString());
+                Map<String, Object> plans = diagnostics.execute(status ->
+                        AdAdjustmentTelemetry.plans(data.jdbc, run.history() + run.targets(), run.page()));
+                config.put("planFinishUtc", Instant.now().toString());
+                assertThat(plans).isNotNull();
+                write(out, "plans.json", plans);
                 config.put("finished", true);
                 write(out, "config.json", config);
                 int rows = "idle".equals(run.load()) ? 0 : run.targets();
