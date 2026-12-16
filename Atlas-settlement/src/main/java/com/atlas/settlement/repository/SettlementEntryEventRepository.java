@@ -132,7 +132,7 @@ public class SettlementEntryEventRepository {
                     lease_token = NULL,
                     lease_until = NULL,
                     updated_at = clock_timestamp()
-                WHERE consumer_group = ? AND lease_token = ?
+                WHERE consumer_group = ? AND lease_token = ? AND lease_until > clock_timestamp()
                 """, txId, eventSeq, checksumsSent, txId, checksumsSent, eventSeq, checksumsSent, consumerGroup,
                 leaseToken) == 1;
     }

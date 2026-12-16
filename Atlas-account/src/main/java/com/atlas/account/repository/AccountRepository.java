@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
@@ -122,7 +123,19 @@ public class AccountRepository {
                     FROM account_notification_outbox WHERE account_id = ? AND purpose = ?
                 ) latest_request
                 """, Timestamp.class, accountId, purpose.name(), accountId, purpose.name());
-        if (latest != null && latest.toInstant().isAfter(requestedAt)) return false;
+        if (latest != null) {
+            Instant latestRequestedAt = latest.toInstant();
+            if (latestRequestedAt.isAfter(requestedAt)) return false;
+            // 같은 요청으로 이미 토큰을 발급했으면 새 토큰을 만들지 않는다. 이미 나간 메일의 링크를 보존한다.
+            // 전송 실패로 토큰을 폐기한 경우에는 행이 없으므로 같은 요청도 다시 발급한다.
+            Boolean tokenExists = jdbc.queryForObject("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM account_action_token
+                        WHERE account_id = ? AND purpose = ?
+                          AND COALESCE(requested_at, created_at) = ?)
+                    """, Boolean.class, accountId, purpose.name(), Timestamp.from(requestedAt));
+            if (Boolean.TRUE.equals(tokenExists)) return false;
+        }
         jdbc.update("""
                 UPDATE account_action_token SET consumed_at = ?
                 WHERE account_id = ? AND purpose = ? AND consumed_at IS NULL
@@ -133,6 +146,13 @@ public class AccountRepository {
                 """, accountId, purpose.name(), tokenHash, Timestamp.from(requestedAt), Timestamp.from(issuedAt),
                 Timestamp.from(expiresAt));
         return true;
+    }
+
+    public boolean discardActionToken(UUID accountId, AccountActionTokenPurpose purpose, String tokenHash) {
+        return jdbc.update("""
+                DELETE FROM account_action_token
+                WHERE account_id = ? AND purpose = ? AND token_hash = ? AND consumed_at IS NULL
+                """, accountId, purpose.name(), tokenHash) == 1;
     }
 
     public Optional<AccountActionToken> findActionTokenForUpdate(String tokenHash, AccountActionTokenPurpose purpose) {
@@ -406,6 +426,13 @@ public class AccountRepository {
     }
 
     public Optional<RefreshTokenSession> findRefreshSessionForUpdate(String tokenHash) {
+        // revoke 경로는 refresh_token_family → account_refresh_token 순서로 잠근다. 여기서 join 한 문장으로
+        // 두 테이블을 함께 잠그면 PostgreSQL 실행 계획에 따라 역순으로 잡혀 40P01 교착이 난다.
+        List<UUID> families = jdbc.query("SELECT family_id FROM account_refresh_token WHERE token_hash = ?",
+                (row, number) -> row.getObject("family_id", UUID.class), tokenHash);
+        if (families.isEmpty()) return Optional.empty();
+        jdbc.query("SELECT family_id FROM refresh_token_family WHERE family_id = ? FOR UPDATE",
+                (RowCallbackHandler) resultSet -> { }, families.getFirst());
         List<RefreshTokenSession> sessions = jdbc.query("""
                         SELECT session.token_id, session.family_id, family.account_id,
                                family.expires_at AS family_expires_at, family.revoked_at AS family_revoked_at,
@@ -413,7 +440,7 @@ public class AccountRepository {
                         FROM account_refresh_token session
                         JOIN refresh_token_family family ON family.family_id = session.family_id
                         WHERE session.token_hash = ?
-                        FOR UPDATE OF session, family
+                        FOR UPDATE OF session
                         """, REFRESH_ROW, tokenHash);
         return sessions.stream().findFirst();
     }

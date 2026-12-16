@@ -56,6 +56,9 @@ public class SettlementServiceImpl implements SettlementService {
     @Transactional
     public void recordCapture(SettlementPostingRequest.Capture request) {
         validate(request);
+        // 환불은 보류 잔액을 읽어 reserve/payable 배분을 정한다. capture가 같은 판매자 락을 잡지 않으면
+        // refund가 0 보류를 읽고 전액을 payable에서 빼는 사이 capture가 reserve를 커밋해 계정이 뒤틀린다.
+        journals.lockSellerPayouts(request.sellerId());
         CaptureJournalRecord facts = new CaptureJournalRecord(
                 request.orderId(), request.attemptId(), request.sellerId(), request.grossAmountWon());
         Instant recordedAt = clock.instant();
@@ -79,6 +82,8 @@ public class SettlementServiceImpl implements SettlementService {
     @Transactional
     public void recordCheckoutCapture(SettlementPostingRequest.CheckoutSettlement request) {
         CheckoutSettlementRecord facts = validateAndNormalizeCheckoutCapture(request);
+        facts.allocations().stream().map(CheckoutSettlementAllocation::sellerId).distinct().sorted()
+                .forEach(journals::lockSellerPayouts);
         Instant recordedAt = clock.instant();
         Optional<UUID> journalId = journals.insertCheckoutIfAbsent(facts, recordedAt);
         if (journalId.isPresent()) {
