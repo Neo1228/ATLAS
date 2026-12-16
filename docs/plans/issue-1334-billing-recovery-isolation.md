@@ -1,6 +1,6 @@
 # #1334 결제 복구 지연이 구독 청구서 생성으로 전파되는지 검증
 
-- 상태: 실험 코드·판정 도구 작성, 빌드와 단위 계약 검증 완료, PostgreSQL 통합시험과 지연 측정 미실행, [EXP-219 실행 절차](../03-experiments/EXP-219-billing-recovery-isolation.md)
+- 상태: 실험 코드와 판정 도구 작성, 빌드와 PostgreSQL 기능 계약 검증 완료, pilot과 지연 비교 미실행, [EXP-219 실행 절차](../03-experiments/EXP-219-billing-recovery-isolation.md)
 - 추적: Refs #1334, [이슈 원문](https://github.com/Neo1228/ATLAS/issues/1334), `main@5d9d63ac27686c341274003c651ff2b2214ff9a0`
 - 실행 위치: `issue/1334-billing-recovery-isolation` 워크트리 루트
 - 수치 범위: 기존 코드의 값과 산식을 제외한 입력, 판정선, 표본 수는 **추정값**

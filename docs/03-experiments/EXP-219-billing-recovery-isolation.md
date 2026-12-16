@@ -1,6 +1,6 @@
 # EXP-219 결제 승인 복구 지연과 구독 청구서 발행 격리
 
-- 상태: 빌드·단위 계약 검증 완료, PostgreSQL 통합시험과 지연 측정 **미실행**
+- 상태: 빌드와 PostgreSQL 기능 계약 검증 완료, pilot과 지연 비교 **미실행**
 - 관련 이슈와 계획: [#1334](https://github.com/Neo1228/ATLAS/issues/1334), [실행 계획](../plans/issue-1334-billing-recovery-isolation.md)
 - 기존 결정과 검증: [ADR-0196](../02-decisions/adr/ADR-0196-failure-propagation-isolation.md), [EXP-217](EXP-217-failure-propagation-verification.md)
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md), 단일 프로세스 JUnit 계약 시험, `S0/P0`, 용량 주장 미해당
@@ -117,6 +117,52 @@ python3 -B -m unittest discover -s Atlas-application/src/test/experiments -p 'te
 | 배포와 부하 | 애플리케이션 이미지 제작과 Compose 기동 미실시, k6와 외부 결제 호출 0건, 운영 코드 변경 0건 |
 
 측정 종료 후 남는 컨테이너를 임의로 정리하지 않았다. 저장소의 lock 스크립트 기본 acquire/release는 전역 anonymous volume prune을 시도하므로 호출하지 않았다. 비교를 재개하려면 기존 소유자의 작업이 끝나고, 다른 컨테이너와 부하가 없는 시간에 repo guard와 lock의 prune 비활성 옵션을 먼저 확인해야 한다. 그때 PostgreSQL 계약 시험과 B1 pilot부터 실행한 뒤 8묶음 결과를 남긴다.
+
+### 격리 DB 후속 검증
+
+2026-12-16 11:52–12:02 UTC에 별도 PostgreSQL 18.6에서 기능 계약을 확인했다. 최초 배치 시험 51건과 49건은 기존 Testcontainers 포트 기본값을 사용했다. 이후 DB 포트를 127.0.0.1에 무작위로 배정하고 `atlasexp=dot-exp219-1334`로 소유자를 표시한 뒤 두 배치를 포함한 네 조건을 다시 검사했다. 이 구간에서는 Ryuk을 끄고 테스트가 자기 컨테이너만 종료했다.
+
+첫 시간 초과 대조에서는 worker가 4.65ms에 반환해 지연 GET에 진입하지 않았다. 이후 검증 코드를 보정해 준비 단계가 실제 서비스로 만료 승인을 `PENDING` 상태로 전환하고 DB 시계 기준 작업 가능 시각에 진입했는지 확인하도록 바꿨다. 시간 초과와 승인 재개 순서를 분리한 것이며 실제 HTTP 조회나 마감 검사는 대역으로 대체하지 않았다.
+
+수정 커밋 `84a4a7e11a0ccfb5ef39d17d4d92f3c4d6ebf24c`의 시간 초과 대조는 결과 불명 시 매입 0건과 재고 점유 유지를 확인한 뒤 같은 시도를 정상 응답으로 종결했다. 웜업만 같은 준비 방식을 쓰며 본 비교는 기존의 승인 대기 8건과 겹침 기준을 유지한다. 예약 전에 10ms 시계 오차 한도를 벗어나면 해당 회차를 즉시 무효 처리한다.
+
+| 검증 | 실제 결과 |
+|---|---|
+| 배치 경계 | 51, 49, 50, 250건의 독립 PostgreSQL 회차 4/4 통과, exit 0 |
+| 실패와 재기동 대조 | 첫 회차 5/6, exit 1. 테스트용 만료 준비 보정 후 새 JUnit XML 6/6, exit 0 |
+| 시험 DB 마이그레이션 | Testcontainers의 전용 DB에서 Flyway 적용 후 각 Spring 컨텍스트와 테스트 동작 확인 |
+| Gradle 캐시 복구 | offline exit 1(`org.springframework.boot` 4.1.2 플러그인 미발견), 공개 의존성 해석 후 소스 컴파일과 Checkstyle exit 0 |
+| 로컬 이미지 | 기존 검증 bootJar로 `atlas-application:dot-exp219-1334-smoke-20261216-1152` 빌드 성공, image ID `sha256:8b78fbaa13fd86777ac653c3bdc8155952fa65c6de76cb0cd519205bd3545bed` |
+| Compose smoke | 재시도 중 PostgreSQL 또는 새 앱 이미지 미발견으로 exit 1, 앱 기동 및 HTTP 상태 미검증 |
+| pilot과 반복 비교 | 호스트 load1 15.07 및 기존 BuildKit 1개 실행, 유휴 환경 조건 미충족으로 미실행 |
+| 외부 호출과 정리 | 테스트 결제와 환율은 loopback 대역만 사용, 실제 결제사 호출 0건, 자체 컨테이너와 잠금 정리, 전역 prune 0건 |
+
+후속 실행의 Gradle 셸은 `env -i`로 만들었다. JDK 25, PATH, 로컬 Docker 연결과 테스트에 필요한 변수만 넘겼으며 기존 프로젝트나 Compose 환경 파일은 읽지 않았다. 아래는 여러 실행에 사용한 명령이다. 실제로는 시험 묶음마다 잠금을 다시 확보했다. 잠금 스크립트와 Docker build context, Compose 파일의 위치는 워크트리마다 달라 변수로 표시했다.
+
+```sh
+export JAVA_HOME="$HOME/.local/share/mise/installs/java/temurin-25.0.5+8.0.LTS"
+export PATH="$JAVA_HOME/bin:$PATH" ATLAS_TEST_FORKS=1
+export DOCKER_HOST="$(docker context inspect colima --format '{{.Endpoints.docker.Host}}')"
+export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
+export TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1 TESTCONTAINERS_RYUK_DISABLED=true
+ATLAS_MEASURE_NO_DOCKER=1 bash "$LOCK" acquire dot-exp219-1334 15
+bash "$LOCK" guard dot-exp219-1334
+for n in 51 49 50 250; do
+  BILLING_BATCH="$n" ./gradlew --offline --no-daemon --max-workers=2 -Dorg.gradle.java.installations.auto-download=false :Atlas-application:test --rerun --tests '*BillingRecoveryBatchIntegrationTest'
+done
+./gradlew --no-daemon --max-workers=2 -Dorg.gradle.java.installations.auto-download=false :Atlas-application:compileTestJava :Atlas-application:checkstyleTest
+BILLING_CONTROLS=1 ./gradlew --no-daemon --max-workers=2 -Dorg.gradle.java.installations.auto-download=false :Atlas-application:test --rerun --tests '*BillingRecoveryControlsIntegrationTest' --tests '*BillingRecoveryRestartIntegrationTest'
+ATLAS_MEASURE_NO_DOCKER=1 bash "$LOCK" release dot-exp219-1334
+docker --context colima buildx build --builder colima --network none --load --progress plain --label atlasexp=dot-exp219-1334 -t atlas-application:dot-exp219-1334-smoke-20261216-1152 "$BUILD_CONTEXT"
+docker compose --project-name dot-exp219-1334-smoke-20261216-1152 --project-directory "$SMOKE_DIR" --env-file /dev/null -f "$SMOKE_DIR/compose.yaml" config --quiet
+docker compose --project-name dot-exp219-1334-smoke-20261216-1152 --project-directory "$SMOKE_DIR" --env-file /dev/null -f "$SMOKE_DIR/compose.yaml" up -d --wait --wait-timeout 45 --no-build --pull never
+```
+
+- 실제 PostgreSQL 이미지 digest: `sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42`
+- 최초 배치에서 사용한 Ryuk 0.14.0 digest: `sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0`
+- Dockerfile의 JRE digest: `sha256:ecdc0adb37bde1a281c4d245a3cd535004b1fc8322d560f5b09463b248c81df0`
+- 로컬 근거: `.local/out/issue-1334/validation-20261216T115234Z` 아래 종료코드와 XML 결과 요약, Gradle 및 Docker 로그, 원자료 커밋 제외
+- 시각 자료: 지연 비교 표본 미수집으로 Grafana 캡처 제외, 실제 검증 증거로 JUnit 결과와 이미지 빌드 로그 사용
 
 ## 저장소 규약과 대조
 
