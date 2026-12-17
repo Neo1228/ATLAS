@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.atlas.admission.dto.request.AdmissionRequest;
 import com.atlas.admission.dto.response.AdmissionResponse;
-import com.atlas.application.repository.AdmissionTombstonePurgeRepository;
+import com.atlas.application.service.AdmissionTombstoneScheduler;
 import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
@@ -54,7 +54,7 @@ class AdmissionTombstonePurgeIntegrationTest extends PayPalIntegrationTestSuppor
     @Autowired private SellerService sellers;
     @Autowired private ProductService products;
     @Autowired private CampaignService campaigns;
-    @Autowired private AdmissionTombstonePurgeRepository purge;
+    @Autowired private AdmissionTombstoneScheduler purge;
     @Autowired private JdbcTemplate jdbc;
 
     @BeforeEach

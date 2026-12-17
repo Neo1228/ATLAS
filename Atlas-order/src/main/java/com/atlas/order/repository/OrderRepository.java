@@ -4,6 +4,7 @@ import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.model.OrderState;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,10 @@ public interface OrderRepository extends JpaRepository<PurchaseOrder, UUID> {
             OrderState.PAYMENT_UNKNOWN, OrderState.PAYMENT_VOID_PENDING, OrderState.CANCEL_PENDING);
 
     Optional<PurchaseOrder> findByTicketId(UUID ticketId);
+
+    /** 주어진 ticket 중 주문이 참조하는 ticket id. admission tombstone 정리가 주문 참조를 확인할 때 쓴다. */
+    @Query("select o.ticketId from PurchaseOrder o where o.ticketId in :ticketIds")
+    List<UUID> findReferencedTicketIds(@Param("ticketIds") Collection<UUID> ticketIds);
     boolean existsByOrderIdAndBuyerRef(UUID orderId, String buyerRef);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

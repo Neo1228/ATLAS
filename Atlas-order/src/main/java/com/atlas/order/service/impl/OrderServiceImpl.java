@@ -121,6 +121,11 @@ public final class OrderServiceImpl implements OrderService {
     }
 
     @Override
+    public List<UUID> referencedTicketIds(Collection<UUID> ticketIds) {
+        return ticketIds.isEmpty() ? List.of() : repository.findReferencedTicketIds(ticketIds);
+    }
+
+    @Override
     public OrderViewResponse.Order startCheckout(UUID campaignId, UUID ticketId) {
         if (campaignId == null || ticketId == null) throw invalidRequest();
         CheckoutStartOutcome outcome = transactions.execute(status -> {
