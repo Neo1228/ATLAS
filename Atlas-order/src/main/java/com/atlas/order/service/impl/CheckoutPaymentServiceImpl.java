@@ -557,7 +557,8 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         if (previewChildren.isEmpty()) {
             throw new OrderException(OrderException.Code.CONFLICT, "Checkout has no orders");
         }
-        if (previewChildren.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
+        boolean remote = previewChildren.stream().anyMatch(order -> order.reservationWorkflowId() != null);
+        if (remote && !(payment.state() == PaymentState.CAPTURED && remoteInventoryClaimed(previewChildren))) {
             return applyPaymentResultLegacy(checkoutId, snapshot, leaseOwner);
         }
         boolean cancellationRequested = preview.state() == BuyerCheckoutState.CANCEL_PENDING

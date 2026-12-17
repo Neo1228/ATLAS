@@ -22,8 +22,8 @@
    - coupon은 child order의 제한 쿠폰 redemption을 redeem 또는 release
    - finalize는 주문 local transaction으로 checkout·child order 상태와 fulfillment 갱신
    - owner 적용은 payment attempt 상태 확인으로 반복 실행 흡수
-3. 적용 대상은 child order에 `reservation_workflow_id`가 없는 로컬 checkout
-   - 원격 예약 checkout은 기존 경로 유지
+3. 적용 대상은 child order에 `reservation_workflow_id`가 없는 로컬 checkout과 원격 claim이 확정된 capture
+   - 원격 예약 checkout의 claim 대기와 취소·거절은 기존 경로 유지
    - `atlas.checkout.payment-process.enabled` 기본 `true`, `false`는 기존 단일 transaction rollback 경로
    - terminal이 아닌 결제 상태는 checkout·child order local 상태만 갱신
 4. `CheckoutPaymentProcessScheduler`가 due PENDING process를 재개
@@ -34,13 +34,14 @@
 | 조건 | 동작 |
 |---|---|
 | 로컬 checkout 정상 결제 | settlement, inventory, coupon, finalize, owner 적용 후 DONE |
-| 원격 예약 checkout | 기존 동기 경로 유지 |
+| 원격 예약 checkout claim 확정 capture | process manager 적용 |
+| 원격 예약 checkout claim 대기, 취소, 거절 | 기존 경로 유지 |
 | 단계 예외 | PENDING과 lease 해제, backoff 재시도 |
 | lease 상실 | 기존 작업자 완료 표시 거부 |
 | 최대 시도 초과 | FAILED로 정지, 운영 확인 대상 |
 
 - checkout 다중 주문 로컬 capture 경로의 첫 전환
-- 원격 예약 checkout, 환불 경로, payment command outbox와 Kafka consumer 전환은 후속 P2 작업
+- 원격 예약 checkout의 claim 대기·취소와 환불 경로, payment command outbox와 Kafka consumer 전환은 후속 P2 작업
 - 물리 DB·JVM 분리나 이벤트 버스 기본 경로 승격 의미 아님
 
 ## 대안
@@ -54,5 +55,5 @@
 ## 검증
 
 - `CheckoutPaymentProcessIntegrationTest`: capture 완료와 멱등 재호출, 단계 실패 PENDING 복구, 취소 inventory 해제와 finalize 검증
-- 기존 checkout 회귀: BuyerFlow, SplitAllocation, SellerCoupon, RemoteReservation, CheckoutAmountOverflow, CheckoutBuyerHoldLimit, CheckoutCancelWithoutAttempt
+- 기존 checkout 회귀: BuyerFlow, SplitAllocation, SellerCoupon, RemoteReservation(claim 확정 process 포함), CheckoutAmountOverflow, CheckoutBuyerHoldLimit, CheckoutCancelWithoutAttempt
 - schema 계약: BaselineSchema, EnumCheckConstraintContract, ModuleBoundary, ModularDataOwnership
