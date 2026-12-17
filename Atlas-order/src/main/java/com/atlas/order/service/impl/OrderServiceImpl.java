@@ -20,6 +20,7 @@ import com.atlas.order.persistence.projection.OrderAttributionProjection;
 import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.model.OrderSource;
 import com.atlas.order.model.OrderState;
+import com.atlas.order.model.PaymentProcessOutcome;
 import com.atlas.order.repository.BuyerLockRepository;
 import com.atlas.order.repository.ExpirySweepLockRepository;
 import com.atlas.order.repository.OrderAttributionRepository;
@@ -27,6 +28,7 @@ import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.config.ExpirySweepPolicy;
 import com.atlas.order.service.OrderFulfillmentService;
+import com.atlas.order.service.OrderPaymentProcessService;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.dto.response.PaymentProviderLossResponse;
 import com.atlas.payment.dto.response.PaymentResponse;
@@ -88,6 +90,7 @@ public final class OrderServiceImpl implements OrderService {
     private final ExpirySweepLockRepository expirySweepLock;
     private SellerAccountStanding sellerStanding;
     private OrderAttributionRepository orderAttributions;
+    private OrderPaymentProcessService paymentProcess;
 
     public OrderServiceImpl(PlatformTransactionManager transactionManager, OrderRepository repository,
             OrderItemRepository items, BuyerLockRepository buyerLockRepository,
@@ -200,6 +203,11 @@ public final class OrderServiceImpl implements OrderService {
     @Autowired(required = false)
     void setOrderAttributions(OrderAttributionRepository orderAttributions) {
         this.orderAttributions = orderAttributions;
+    }
+
+    @Autowired(required = false)
+    void setPaymentProcessService(OrderPaymentProcessService paymentProcess) {
+        this.paymentProcess = paymentProcess;
     }
 
     private OrderViewResponse.Order submitPaymentLocked(UUID orderId) {
@@ -475,6 +483,71 @@ public final class OrderServiceImpl implements OrderService {
     }
 
     private OrderViewResponse.Order applyPayment(UUID orderId, PaymentResponse snapshot) {
+        if (paymentProcess == null || !paymentProcess.enabled()) {
+            return applyPaymentLegacy(orderId, snapshot);
+        }
+        PaymentResponse payment = Objects.requireNonNullElse(payments.find(orderId), snapshot);
+        PurchaseOrder preview = findOrder(orderId);
+        PaymentProcessOutcome outcome = paymentOutcome(payment, preview.state());
+        if (outcome == null) {
+            if (preview.source() == OrderSource.CAMPAIGN) {
+                admission.releaseCheckoutSlot(preview.campaignId(), preview.ticketId(),
+                        CheckoutSlotReleaseReason.INITIAL_AUTHORIZE_SUBMITTED);
+            }
+            return transactions.execute(status -> {
+                PurchaseOrder order = lockOrder(orderId);
+                if (order.source() == OrderSource.CAMPAIGN) {
+                    buyerLockRepository.lockBuyer(order.campaignId() + ":" + order.buyerRef());
+                }
+                OrderState next = nonTerminalState(payment, order.state());
+                updateOrderState(orderId, next, payment.attemptId(), clock.instant());
+                return toResponse(requireOrder(orderId));
+            });
+        }
+        transactions.executeWithoutResult(status -> {
+            PurchaseOrder order = lockOrder(orderId);
+            if (order.source() == OrderSource.CAMPAIGN) {
+                buyerLockRepository.lockBuyer(order.campaignId() + ":" + order.buyerRef());
+            }
+            if (order.state() != outcome.targetState() && !order.state().isTerminal()) {
+                updateOrderState(orderId, outcome == PaymentProcessOutcome.PAID
+                        ? OrderState.PAYMENT_PENDING : OrderState.PAYMENT_VOID_PENDING,
+                        payment.attemptId(), clock.instant());
+            }
+            paymentProcess.schedule(orderId, payment.attemptId(), outcome,
+                    order.source() == OrderSource.CAMPAIGN, clock.instant());
+        });
+        paymentProcess.process(orderId);
+        return find(orderId);
+    }
+
+    private static PaymentProcessOutcome paymentOutcome(PaymentResponse payment, OrderState state) {
+        return switch (payment.state()) {
+            case CAPTURED -> PaymentProcessOutcome.PAID;
+            case DECLINED -> payment.authorizationActive() ? null
+                    : state == OrderState.CANCEL_PENDING ? PaymentProcessOutcome.CANCELLED
+                    : PaymentProcessOutcome.FAILED;
+            case VOIDED -> state == OrderState.CANCEL_PENDING ? PaymentProcessOutcome.CANCELLED
+                    : PaymentProcessOutcome.FAILED;
+            default -> null;
+        };
+    }
+
+    private static OrderState nonTerminalState(PaymentResponse payment, OrderState state) {
+        return switch (payment.state()) {
+            case DECLINED, VOID_PENDING -> state == OrderState.CANCEL_PENDING
+                    ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_VOID_PENDING;
+            case UNKNOWN -> state == OrderState.CANCEL_PENDING
+                    ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_UNKNOWN;
+            case NOT_STARTED -> state == OrderState.CANCEL_PENDING
+                    ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_SUBMITTED;
+            case AUTHORIZATION_PENDING, AUTHORIZED, CAPTURE_PENDING -> state == OrderState.CANCEL_PENDING
+                    ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_PENDING;
+            case CAPTURED, VOIDED -> throw new IllegalStateException("Terminal payment state requires process");
+        };
+    }
+
+    private OrderViewResponse.Order applyPaymentLegacy(UUID orderId, PaymentResponse snapshot) {
         return transactions.execute(status -> {
             PurchaseOrder order = lockOrder(orderId);
             // 잠금 밖에서 받은 스냅숏 대신 주문 행 잠금 아래에서 결제 상태를 다시 읽는다. 다른 인스턴스가 그

@@ -313,6 +313,15 @@ atlas:
     expiry-sweep-batch-size: ${ATLAS_ORDERS_EXPIRY_SWEEP_BATCH_SIZE:100}
     expiry-sweep-time-budget: ${ATLAS_ORDERS_EXPIRY_SWEEP_TIME_BUDGET:PT2S}
   order:
+    payment-process:
+      # P2 rollout switch. true면 결제 결과 적용을 도메인별 local transaction 단계로 나눈다.
+      # false는 기존 단일 transaction 경로로 되돌리는 rollback 스위치다.
+      enabled: ${ATLAS_ORDER_PAYMENT_PROCESS_ENABLED:true}
+      lease-duration: ${ATLAS_ORDER_PAYMENT_PROCESS_LEASE_DURATION:PT30S}
+      max-attempts: ${ATLAS_ORDER_PAYMENT_PROCESS_MAX_ATTEMPTS:8}
+      retry-base: ${ATLAS_ORDER_PAYMENT_PROCESS_RETRY_BASE:PT1S}
+      poll-interval: ${ATLAS_ORDER_PAYMENT_PROCESS_POLL_INTERVAL:PT1S}
+      batch-size: ${ATLAS_ORDER_PAYMENT_PROCESS_BATCH_SIZE:50}
     return:
       # 반품 요청 기간과 검수 마감(ADR-0085, ADR-0089). 7일·5영업일은 근거 있는 정책이 아니라 가정이며,
       # 코드를 바꾸지 않고 이 값으로 조정한다. 기간은 반품 줄이 속한 출고의 delivered_at부터 센다(경계 포함).
