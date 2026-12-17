@@ -16,6 +16,8 @@
 
 1. `checkout_payment_process` table 추가
    - key `checkout_id`, `attempt_id`, 목표 `outcome`, `required_steps`, `completed_steps`, lease, attempts, next_attempt_at, last_error_code
+   - 이미 예약된 process의 `outcome`은 바꾸지 않고 `attempt_id`는 NULL에서만 채우며 `required_steps`는 합집합으로 늘리기만 함
+   - `claim`은 `next_attempt_at <= now`인 PENDING 행만 claim해 backoff와 defer 우회 차단
 2. 단계는 `SETTLEMENT`, `REMOTE_CLAIM`, `INVENTORY`, `COUPON`, `FINALIZE`, `OWNER_APPLIED`
    - settlement는 `(checkoutId, attemptId)` 멱등 계약으로 checkout 원장을 기록
    - remote claim은 원격 workflow가 CLAIMED인지 확인하고 대기 중이면 process를 defer
@@ -55,6 +57,6 @@
 
 ## 검증
 
-- `CheckoutPaymentProcessIntegrationTest`: capture 완료와 멱등 재호출, 단계 실패 PENDING 복구, 취소 inventory 해제와 finalize 검증
+- `CheckoutPaymentProcessIntegrationTest`: capture 완료와 멱등 재호출, backoff 중 재진입 차단, 완료 표시 상실 가정 재실행의 원장 중복 0, 단계 실패 PENDING 복구, 취소 inventory 해제와 finalize 검증
 - 기존 checkout 회귀: BuyerFlow, SplitAllocation, SellerCoupon, RemoteReservation(claim 확정과 defer 복구 포함), CheckoutAmountOverflow, CheckoutBuyerHoldLimit, CheckoutCancelWithoutAttempt
 - schema 계약: BaselineSchema, EnumCheckConstraintContract, ModuleBoundary, ModularDataOwnership

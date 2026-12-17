@@ -130,6 +130,7 @@ class OrderPaymentProcessIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(pending.completedSteps()).isZero();
         assertThat(pending.lastErrorCode()).isNotBlank();
         assertThat(orders.find(fixture.order().orderId()).state()).isEqualTo(OrderState.RESERVED);
+        assertThat(processes.process(fixture.order().orderId())).isFalse();
 
         PaymentResponse attempt = payments.prepareInitial(fixture.order().orderId(),
                 BigDecimal.valueOf(1000));
@@ -139,6 +140,43 @@ class OrderPaymentProcessIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(orders.find(fixture.order().orderId()).state()).isEqualTo(OrderState.PAID);
         assertThat(processRepository.find(fixture.order().orderId()).orElseThrow().status())
                 .isEqualTo(PaymentProcessStatus.DONE);
+    }
+
+    @Test
+    void replayingCompletedStepsAfterLostLeaseDoesNotRepeatFinancialEffects() {
+        TestOrder fixture = createOrder();
+        PaymentResponse attempt = payments.prepareInitial(fixture.order().orderId(),
+                BigDecimal.valueOf(1000));
+        processes.schedule(fixture.order().orderId(), attempt.attemptId(), PaymentProcessOutcome.PAID,
+                true, Instant.now());
+        assertThat(processes.process(fixture.order().orderId())).isTrue();
+
+        jdbc.update("""
+                UPDATE order_payment_process
+                SET status = 'PENDING', completed_steps = 0, lease_token = NULL, lease_until = NULL,
+                    next_attempt_at = now() - interval '1 minute'
+                WHERE order_id = ?
+                """, fixture.order().orderId());
+        assertThat(processes.process(fixture.order().orderId())).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM settlement_journal WHERE source_order_id = ? AND source_attempt_id = ?",
+                Integer.class, fixture.order().orderId(), attempt.attemptId())).isEqualTo(1);
+        assertThat(orders.find(fixture.order().orderId()).state()).isEqualTo(OrderState.PAID);
+    }
+
+    @Test
+    void conflictingOutcomeDoesNotRewriteExistingProcess() {
+        TestOrder fixture = createOrder();
+        Instant now = Instant.now();
+        processes.schedule(fixture.order().orderId(), null, PaymentProcessOutcome.PAID, true, now);
+        jdbc.update("UPDATE order_payment_process SET completed_steps = 1 WHERE order_id = ?",
+                fixture.order().orderId());
+
+        processes.schedule(fixture.order().orderId(), null, PaymentProcessOutcome.CANCELLED, true, now);
+
+        PaymentProcessRecord record = processRepository.find(fixture.order().orderId()).orElseThrow();
+        assertThat(record.outcome()).isEqualTo(PaymentProcessOutcome.PAID);
+        assertThat(record.completedSteps()).isEqualTo(1);
     }
 
     @Test

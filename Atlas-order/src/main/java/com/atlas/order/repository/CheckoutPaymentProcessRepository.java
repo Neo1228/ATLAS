@@ -22,24 +22,23 @@ public class CheckoutPaymentProcessRepository {
         this.jdbc = jdbc;
     }
 
-    public void schedule(UUID checkoutId, UUID attemptId, PaymentProcessOutcome outcome, int requiredSteps,
+    public boolean schedule(UUID checkoutId, UUID attemptId, PaymentProcessOutcome outcome, int requiredSteps,
             Instant now) {
-        jdbc.update("""
+        return jdbc.update("""
                 INSERT INTO checkout_payment_process(checkout_id, attempt_id, outcome, required_steps, completed_steps,
                     status, next_attempt_at, created_at, updated_at)
                 VALUES (?, ?, ?, ?, 0, 'PENDING', ?, ?, ?)
                 ON CONFLICT (checkout_id) DO UPDATE
-                SET attempt_id = EXCLUDED.attempt_id,
-                    outcome = EXCLUDED.outcome,
-                    required_steps = EXCLUDED.required_steps,
-                    completed_steps = checkout_payment_process.completed_steps & EXCLUDED.required_steps,
+                SET attempt_id = COALESCE(checkout_payment_process.attempt_id, EXCLUDED.attempt_id),
+                    required_steps = checkout_payment_process.required_steps | EXCLUDED.required_steps,
                     status = 'PENDING',
                     next_attempt_at = EXCLUDED.next_attempt_at,
                     updated_at = EXCLUDED.updated_at
-                WHERE checkout_payment_process.status = 'PENDING'
+                WHERE checkout_payment_process.status <> 'DONE'
                   AND checkout_payment_process.lease_token IS NULL
+                  AND checkout_payment_process.outcome = EXCLUDED.outcome
                 """, checkoutId, attemptId, outcome.name(), requiredSteps, Timestamp.from(now),
-                Timestamp.from(now), Timestamp.from(now));
+                Timestamp.from(now), Timestamp.from(now)) == 1;
     }
 
     public boolean claim(UUID checkoutId, UUID leaseToken, Instant now, Instant leaseUntil) {
@@ -47,9 +46,10 @@ public class CheckoutPaymentProcessRepository {
                 UPDATE checkout_payment_process
                 SET lease_token = ?, lease_until = ?, attempts = attempts + 1, updated_at = ?
                 WHERE checkout_id = ? AND status = 'PENDING'
+                  AND next_attempt_at <= ?
                   AND (lease_until IS NULL OR lease_until < ?)
                 """, leaseToken, Timestamp.from(leaseUntil), Timestamp.from(now), checkoutId,
-                Timestamp.from(now)) == 1;
+                Timestamp.from(now), Timestamp.from(now)) == 1;
     }
 
     public Optional<CheckoutPaymentProcessRecord> find(UUID checkoutId) {

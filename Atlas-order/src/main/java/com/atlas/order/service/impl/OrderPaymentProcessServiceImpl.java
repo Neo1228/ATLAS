@@ -109,7 +109,11 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
         if (outcome == PaymentProcessOutcome.PAID) required |= STEP_SETTLEMENT;
         if (campaign) required |= STEP_ADMISSION;
         if (attemptId != null) required |= STEP_OWNER_APPLIED;
-        processes.schedule(orderId, attemptId, outcome, required, now);
+        if (!processes.schedule(orderId, attemptId, outcome, required, now)) {
+            processes.find(orderId).filter(existing -> existing.outcome() != outcome).ifPresent(existing ->
+                    LOGGER.warn("Order payment process ignores conflicting outcome orderId={} existingOutcome={} newOutcome={}",
+                            orderId, existing.outcome(), outcome));
+        }
     }
 
     @Override
