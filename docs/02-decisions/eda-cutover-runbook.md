@@ -48,7 +48,8 @@
 | provider timeout과 UNKNOWN | 기존 통합 시험, [ADR-0030](adr/ADR-0030-paypal-currency-boundary.md) | 단위와 통합 시험 수준 |
 | 중복, 역전 이벤트 | `ProductChangeEventConsumerIntegrationTest` | 통합 시험 통과 |
 | read model 유실 복구 | `ProductSearchReindexIntegrationTest` | 통합 시험 통과 |
-| broker pause, DB 장애, 프로세스 crash, rebalance | 미실행 | 실제 stack 실행과 GUI 증거 필요 |
+| broker pause와 consumer 중지, 재시작 | `ProductChangeEventConsumerFaultIntegrationTest` | 통합 시험 통과, 복구 뒤 유실과 중복 반영 0건 |
+| DB 장애, 프로세스 crash, rebalance | 미실행 | 실제 stack 실행과 GUI 증거 필요 |
 | rollback 중 재시작 | 미실행 | 실제 stack 실행 필요 |
 
 ## 증거 상태
