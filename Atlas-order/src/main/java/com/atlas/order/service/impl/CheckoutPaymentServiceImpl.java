@@ -804,6 +804,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         for (UUID checkoutId : due) {
             if (System.nanoTime() >= deadline) break;
             try {
+                boolean[] localProcess = {false};
                 Integer changed = transactions.execute(status -> {
                     BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                             .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
@@ -824,6 +825,15 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                         checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
                         return 2;
                     }
+                    if (checkoutProcess != null && checkoutProcess.enabled()) {
+                        checkout.markExpiryCancellation();
+                        for (PurchaseOrder order : children) {
+                            order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), sweepNow);
+                        }
+                        checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
+                        localProcess[0] = true;
+                        return 1;
+                    }
                     for (PurchaseOrder order : children) {
                         inventory.releaseAll(order.orderId());
                         releaseCouponReservation(order, clock.instant());
@@ -832,6 +842,11 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                     checkout.update(BuyerCheckoutState.EXPIRED, checkout.totalWon(), clock.instant());
                     return 1;
                 });
+                if (localProcess[0]) {
+                    checkoutProcess.schedule(checkoutId, null, PaymentProcessOutcome.EXPIRED, clock.instant());
+                    if (checkoutProcess.process(checkoutId)) expired += 1;
+                    continue;
+                }
                 if (changed != null && changed == 2) {
                     finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
                 }

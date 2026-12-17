@@ -154,6 +154,24 @@ class CheckoutPaymentProcessIntegrationTest {
     }
 
     @Test
+    void localCheckoutExpiryCompletesThroughProcessManager() {
+        TestCheckout fixture = createCheckout();
+        jdbc.update("UPDATE purchase_order SET checkout_expires_at = now() - interval '1 second' WHERE order_id = ?",
+                fixture.orderId());
+
+        assertThat(checkoutPayments.expireDueCheckouts()).isPositive();
+
+        assertThat(checkoutState(fixture.checkoutId())).isEqualTo(BuyerCheckoutState.EXPIRED);
+        assertThat(jdbc.queryForObject("SELECT state FROM purchase_order WHERE order_id = ?",
+                String.class, fixture.orderId())).isEqualTo("EXPIRED");
+        assertThat(inventory.findReservations(fixture.orderId()))
+                .extracting(InventoryResponse.Reservation::status)
+                .containsOnly(ReservationStatus.RELEASED);
+        assertThat(processRepository.find(fixture.checkoutId()).orElseThrow().status())
+                .isEqualTo(PaymentProcessStatus.DONE);
+    }
+
+    @Test
     void cancelledProcessReleasesInventoryAndFinalizesCheckout() {
         TestCheckout fixture = createCheckout();
         processes.schedule(fixture.checkoutId(), null, PaymentProcessOutcome.CANCELLED, Instant.now());

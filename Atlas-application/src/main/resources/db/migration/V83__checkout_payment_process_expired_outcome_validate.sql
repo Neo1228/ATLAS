@@ -1,0 +1,1 @@
+ALTER TABLE checkout_payment_process VALIDATE CONSTRAINT checkout_payment_process_outcome_check;
