@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -44,7 +45,7 @@ public class EventDeadLetterMetrics {
     private final EventDeadLetterProperties properties;
     private final MeterRegistry meters;
     private final Clock clock;
-    private final DlqReader reader;
+    private final Function<String, DlqStatus> reader;
     private final Map<String, AtomicLong> records = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> oldestAgeSeconds = new ConcurrentHashMap<>();
     private final AtomicLong nextFailureLogNanos = new AtomicLong();
@@ -56,7 +57,7 @@ public class EventDeadLetterMetrics {
     }
 
     EventDeadLetterMetrics(EventDeadLetterProperties properties, MeterRegistry meters, Clock clock,
-            DlqReader reader) {
+            Function<String, DlqStatus> reader) {
         this.properties = properties;
         this.meters = meters;
         this.clock = clock;
@@ -81,7 +82,7 @@ public class EventDeadLetterMetrics {
     public void refresh() {
         for (String topic : properties.allowedTopics()) {
             try {
-                DlqStatus status = reader.read(topic + ".dlq");
+                DlqStatus status = reader.apply(topic + ".dlq");
                 records.get(topic).set(Math.max(0L, status.recordCount()));
                 oldestAgeSeconds.get(topic).set(status.oldest() == null
                         ? 0L
@@ -100,10 +101,6 @@ public class EventDeadLetterMetrics {
             LOGGER.warn("Event DLQ metrics refresh failed topic={} failureType={}", topic,
                     exception.getClass().getSimpleName());
         }
-    }
-
-    interface DlqReader {
-        DlqStatus read(String dlqTopic);
     }
 
     record DlqStatus(long recordCount, Instant oldest) {
