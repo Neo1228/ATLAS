@@ -16,4 +16,9 @@ public final class RefundResponse {
     public record RefundSummary(UUID orderId, OrderRefundStatus status, long totalRecordedAmountWon,
                                              Instant updatedAt) {
     }
+
+    /** 환불 provider 실행 outbox가 Kafka로 내보내는 event 계약. */
+    public record RefundEvent(UUID refundId, UUID paymentOperationId, UUID orderId, UUID checkoutId,
+                              long amountWon, String paymentIdempotencyKey, Instant createdAt) {
+    }
 }

@@ -30,6 +30,7 @@ import com.atlas.order.persistence.projection.RefundRecord.ItemLocation;
 import com.atlas.order.persistence.projection.RefundRecord.Summary;
 import com.atlas.order.service.LocationRestockService;
 import com.atlas.order.service.OrderRefundService;
+import com.atlas.order.service.RefundPaymentOutboxService;
 import com.atlas.order.service.RefundPaymentProcessService;
 import com.atlas.payment.dto.response.PaymentDisputeHoldResponse;
 import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
@@ -88,6 +89,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     private final ClaimRejectedRefund claimRefunds;
     private final ProviderAdjustment providerAdjustments;
     private RefundPaymentProcessService refundProcess;
+    private RefundPaymentOutboxService refundOutbox;
 
 
     public OrderRefundServiceImpl(PlatformTransactionManager transactionManager, OrderRepository orders,
@@ -127,6 +129,11 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     @Autowired(required = false)
     void setRefundPaymentProcessService(RefundPaymentProcessService refundProcess) {
         this.refundProcess = refundProcess;
+    }
+
+    @Autowired(required = false)
+    void setRefundPaymentOutboxService(RefundPaymentOutboxService refundOutbox) {
+        this.refundOutbox = refundOutbox;
     }
 
     @Override
@@ -274,6 +281,15 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         // 예약 시점에 고정한 payment key 를 그대로 쓴다. 다시 유도하면 다른 규칙으로
         // 만든 행이 새 송금 작업을 만들 수 있다.
         String paymentKey = refunds.paymentIdempotencyKey(reserved.refundId());
+        if (refundOutbox != null && refundOutbox.enabled()
+                && currentStatus != OrderRefundPaymentStatus.COMPLETED
+                && currentStatus != OrderRefundPaymentStatus.FAILED) {
+            UUID paymentOperationId = refunds.paymentOperationId(reserved.refundId())
+                    .orElseThrow(() -> conflict("Order refund has no prepared payment operation"));
+            refundOutbox.enqueue(reserved.refundId(), paymentOperationId, order.orderId(), order.checkoutId(),
+                    reserved.recordedAmountWon(), paymentKey, clock.instant());
+            return response(reserved, currentStatus, null);
+        }
         PaymentRefundResponse payment;
         try {
             payment = order.checkoutId() == null

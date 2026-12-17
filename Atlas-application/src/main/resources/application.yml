@@ -309,6 +309,25 @@ atlas:
       purge-initial-delay: PT5M
       purge-interval: PT10M
   refund:
+    outbox:
+      # P2 rollout switch. true면 환불 provider 실행을 outbox와 Kafka event로 분리한다.
+      enabled: ${ATLAS_REFUND_OUTBOX_ENABLED:false}
+      bootstrap-servers: ${ATLAS_REFUND_OUTBOX_BOOTSTRAP_SERVERS:localhost:9092}
+      topic: ${ATLAS_REFUND_OUTBOX_TOPIC:atlas.refund.events}
+      relay:
+        enabled: ${ATLAS_REFUND_OUTBOX_RELAY_ENABLED:false}
+        batch-size: ${ATLAS_REFUND_OUTBOX_RELAY_BATCH_SIZE:100}
+        lease-duration: ${ATLAS_REFUND_OUTBOX_RELAY_LEASE_DURATION:PT30S}
+        retry-base: ${ATLAS_REFUND_OUTBOX_RELAY_RETRY_BASE:PT1S}
+        send-timeout: ${ATLAS_REFUND_OUTBOX_RELAY_SEND_TIMEOUT:PT10S}
+        poll-interval: ${ATLAS_REFUND_OUTBOX_RELAY_POLL_INTERVAL:PT0.1S}
+      consumer:
+        enabled: ${ATLAS_REFUND_OUTBOX_CONSUMER_ENABLED:false}
+        group: ${ATLAS_REFUND_OUTBOX_CONSUMER_GROUP:atlas-refund-payment-event-consumer}
+        inbox-lease: ${ATLAS_REFUND_OUTBOX_CONSUMER_INBOX_LEASE:PT2M}
+        concurrency: ${ATLAS_REFUND_OUTBOX_CONSUMER_CONCURRENCY:1}
+        max-poll-records: ${ATLAS_REFUND_OUTBOX_CONSUMER_MAX_POLL_RECORDS:10}
+        max-attempts: ${ATLAS_REFUND_OUTBOX_CONSUMER_MAX_ATTEMPTS:3}
     payment-process:
       # P2 rollout switch. true면 환불 결과 적용을 도메인별 local transaction 단계로 나눈다.
       enabled: ${ATLAS_REFUND_PAYMENT_PROCESS_ENABLED:true}

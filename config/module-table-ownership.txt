@@ -28,6 +28,7 @@ app order order_*
 app order purchase_order
 app order product_review
 app order refund_payment_process
+app order refund_payment_outbox
 app order shopping_cart
 app order shopping_cart_item
 app order subscription
