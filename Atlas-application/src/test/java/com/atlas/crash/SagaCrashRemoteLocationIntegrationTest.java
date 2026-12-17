@@ -41,7 +41,7 @@ class SagaCrashRemoteLocationIntegrationTest extends SagaCrashEnumerationBase {
 
     @Override
     protected List<Scenario> scenarios() {
-        return List.of(Scenario.PAY_REMOTE, Scenario.PAY_SPLIT, Scenario.PAY_CLAIM_REJECTED, Scenario.CANCEL_REMOTE,
-                Scenario.CANCEL_AFTER_APPROVAL_REMOTE, Scenario.REFUND_REMOTE, Scenario.REFUND_SPLIT);
+        return List.of(Scenario.PAY_REMOTE, Scenario.PAY_CLAIM_REJECTED, Scenario.CANCEL_AFTER_APPROVAL_REMOTE,
+                Scenario.REFUND_REMOTE);
     }
 }

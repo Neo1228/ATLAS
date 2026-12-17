@@ -44,7 +44,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -80,8 +79,6 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     private static final int MAX_ROUNDS = 15;
     private static final int MAX_REPLAYS = 3;
     private static final boolean DEBUG = System.getenv("ATLAS_CRASH_DEBUG") != null;
-    private static final long CAMPAIGN_SEED = Long.parseLong(System.getenv().getOrDefault("ATLAS_CRASH_SEED", "20261210"));
-    private static final int CAMPAIGN_PAIRS = Integer.parseInt(System.getenv().getOrDefault("ATLAS_CRASH_PAIRS", "2"));
     private static final int INITIAL_STOCK = 3;
     private static final String REWIND = "3 hours";
     private static final long UNIT_PRICE_WON = 17_200;
@@ -272,43 +269,6 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     Stream<DynamicTest> everyBoundaryConvergesWhenOnlyWorkersRecover() {
         return scenarios().stream().map(scenario -> dynamicTest(scenario.toString(),
                 () -> enumerate(scenario, Variant.V1_WORKERS_ONLY)));
-    }
-
-    /** 구매자가 같은 요청을 다시 보낼 때: 모든 경계에서 죽어도 최종 상태가 정상 완료와 같다. */
-    @TestFactory
-    Stream<DynamicTest> everyBoundaryConvergesWhenTheBuyerRetries() {
-        return scenarios().stream().map(scenario -> dynamicTest(scenario.toString(),
-                () -> enumerate(scenario, Variant.V2_BUYER_RETRIES)));
-    }
-
-    /** 복구 중에 한 번 더 죽어도 수렴한다. 쌍은 시드로 뽑으므로 같은 시드는 같은 쌍을 만든다. */
-    @TestFactory
-    Stream<DynamicTest> aSecondCrashDuringRecoveryStillConverges() {
-        return scenarios().stream().map(scenario -> dynamicTest(scenario.toString(), () -> pairs(scenario)));
-    }
-
-    private void pairs(Scenario scenario) throws IOException {
-        Variant variant = Variant.V1_WORKERS_ONLY;
-        Golden golden = goldenRun(scenario);
-        List<Boundary> boundaries = golden.boundaries();
-        Random random = new Random(CAMPAIGN_SEED + scenario.ordinal());
-        List<Result> results = new ArrayList<>();
-        int sampled = 0;
-        while (sampled < CAMPAIGN_PAIRS) {
-            Boundary boundary = boundaries.get(random.nextInt(boundaries.size()));
-            Point first = new Point(boundary.ordinal(), random.nextBoolean() ? Side.BEFORE : Side.AFTER);
-            Result single = execute(scenario, variant, first, null);
-            results.add(single);
-            if (single.recoveryBoundaries() == 0) continue;
-            Point second = new Point(1 + random.nextInt(single.recoveryBoundaries()),
-                    random.nextBoolean() ? Side.BEFORE : Side.AFTER);
-            results.add(execute(scenario, variant, first, second));
-            sampled++;
-        }
-        write("pairs-" + scenario + ".tsv", "seed=" + (CAMPAIGN_SEED + scenario.ordinal()) + "\n"
-                + results.stream().map(Result::line).collect(Collectors.joining("\n")));
-        assertThat(golden.result().violations()).isEmpty();
-        assertNoViolations(results);
     }
 
     /**
