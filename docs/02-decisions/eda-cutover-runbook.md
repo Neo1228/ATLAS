@@ -18,7 +18,7 @@
 | 2 | 환불 결과 event | `ATLAS_REFUND_RESULT_EVENT_ASYNC_DELIVERY`(false) | flag false |
 | 3 | 환불 준비 분리 | 삭제된 `ATLAS_REFUND_PREPARATION_ENABLED`, `ATLAS_REFUND_PREPARATION_WORKER_ENABLED`, 기본 경로 | 이전 release로 되돌림, [ADR-0213](adr/ADR-0213-refund-preparation-transaction-split.md) |
 | 4 | checkout, order, refund process manager | 삭제된 `ATLAS_CHECKOUT_PAYMENT_PROCESS_ENABLED` 등 3종, 기본 경로 | 이전 release로 되돌림, [ADR-0218](adr/ADR-0218-process-manager-cutover-gate-result.md) |
-| 5 | SKU 재고 pool outbox | `ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED`(false), worker flag | flag false 뒤 미처리 outbox 행의 worker 처리 완료 확인 |
+| 5 | SKU 재고 pool outbox | 삭제된 `ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED`와 worker flag, 기본 경로 | 이전 release 배포, 미처리 outbox 행은 worker가 소진 |
 
 ## 경계마다 반복하는 절차
 
@@ -50,7 +50,8 @@
 | read model 유실 복구 | `ProductSearchReindexIntegrationTest` | 통합 시험 통과 |
 | broker pause와 consumer 중지, 재시작 | `ProductChangeEventConsumerFaultIntegrationTest` | 통합 시험 통과, 복구 뒤 유실과 중복 반영 0건 |
 | worker crash와 lease 만료 | `ProductInventoryPoolOutboxCrashIntegrationTest` | 통합 시험 통과, 후속 worker 인수와 중복 완료 0건 |
-| DB 장애, rebalance | 미실행 | 실제 stack 실행과 GUI 증거 필요 |
+| DB pause, consumer rebalance | `ProductChangeEventConsumerDbFaultIntegrationTest` | 통합 시험 통과, 복구 뒤 수렴과 중복 행 0건 |
+| 실제 stack의 DB 장애와 GUI 증거 | 미실행 | Grafana와 프로파일러 캡처 필요 |
 | rollback 중 재시작 | 미실행 | 실제 stack 실행 필요 |
 
 ## cutover gate 실행 결과

@@ -2,6 +2,7 @@ package com.atlas.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -25,6 +26,7 @@ import com.atlas.catalog.model.ProductStatus;
 import com.atlas.support.SharedPostgresContainer;
 import java.sql.Array;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -223,7 +225,7 @@ class CatalogIntegrationTest {
 
 
     @Test
-    void rollsBackSellerSkuWhenInventoryPoolCreationFails() {
+    void keepsSellerSkuAndRetriesInventoryPoolThroughOutboxWhenImmediateCreationFails() {
         UUID sellerId = sellerService.createSeller().sellerId();
         UUID productId = productService.createProduct(sellerId,
                 new ProductRequest.CreateProduct("atomic registration", null)).productId();
@@ -234,7 +236,10 @@ class CatalogIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM seller_sku WHERE seller_id = ? AND sku_id = ?",
                 Integer.class, sellerId, successfulSku)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_pool WHERE seller_id = ? AND sku_id = ?",
-                Integer.class, sellerId, successfulSku)).isEqualTo(1);
+                Integer.class, sellerId, successfulSku)).as("등록 직후 pool").isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT status FROM product_inventory_pool_outbox WHERE seller_id = ? AND sku_id = ?
+                """, String.class, sellerId, successfulSku)).isEqualTo("DONE");
 
         String failingSku = "atomicity-failure-" + UUID.randomUUID();
         jdbc.execute("""
@@ -253,19 +258,27 @@ class CatalogIntegrationTest {
                 FOR EACH ROW EXECUTE FUNCTION fail_catalog_inventory_pool_insert()
                 """);
         try {
-            assertThatThrownBy(() -> productService.registerSku(sellerId, productId,
-                    new ProductRequest.RegisterSellerSku(failingSku, 100, 2)))
-                    .isInstanceOf(RuntimeException.class)
-                    .hasStackTraceContaining("simulated inventory pool insert failure");
+            productService.registerSku(sellerId, productId, new ProductRequest.RegisterSellerSku(failingSku, 100, 2));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM seller_sku WHERE seller_id = ? AND sku_id = ?",
+                    Integer.class, sellerId, failingSku)).as("pool 생성이 실패해도 SKU 등록은 유지").isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_pool WHERE seller_id = ? AND sku_id = ?",
+                    Integer.class, sellerId, failingSku)).isZero();
+            assertThat(jdbc.queryForObject("""
+                    SELECT status FROM product_inventory_pool_outbox WHERE seller_id = ? AND sku_id = ?
+                    """, String.class, sellerId, failingSku)).as("실패한 행은 PENDING으로 남아 worker가 재시도")
+                    .isEqualTo("PENDING");
         } finally {
             jdbc.execute("DROP TRIGGER IF EXISTS fail_catalog_inventory_pool_insert_trigger ON inventory_pool");
             jdbc.execute("DROP FUNCTION IF EXISTS fail_catalog_inventory_pool_insert()");
         }
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM seller_sku WHERE seller_id = ? AND sku_id = ?",
-                Integer.class, sellerId, failingSku)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_pool WHERE seller_id = ? AND sku_id = ?",
-                Integer.class, sellerId, failingSku)).isZero();
+        await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM inventory_pool WHERE seller_id = ? AND sku_id = ?",
+                    Integer.class, sellerId, failingSku)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("""
+                    SELECT status FROM product_inventory_pool_outbox WHERE seller_id = ? AND sku_id = ?
+                    """, String.class, sellerId, failingSku)).isEqualTo("DONE");
+        });
     }
 
     @Test

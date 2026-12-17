@@ -684,9 +684,7 @@ atlas:
   # atlas.scheduling.enabled=false 로 끈다. 재색인은 앱 DB(spring.datasource)의 product를 읽는다.
   catalog:
     inventory-pool-outbox:
-      # P2 rollout switch. true면 SKU 등록 transaction에서 inventory pool 생성을 outbox와 worker로 분리한다.
-      enabled: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_ENABLED:false}
-      worker-enabled: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_WORKER_ENABLED:false}
+      # SKU 등록은 항상 outbox 행을 넣고 commit 뒤 곧바로 처리한다. 실패한 행은 worker가 재시도한다.
       batch-size: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_BATCH_SIZE:50}
       lease-duration: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_LEASE_DURATION:PT30S}
       retry-base: ${ATLAS_CATALOG_INVENTORY_POOL_OUTBOX_RETRY_BASE:PT1S}

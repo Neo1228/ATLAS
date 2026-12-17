@@ -11,7 +11,7 @@
 |---|---|---|
 | order | 14영역 | 4영역(응답 record 접근자 false positive) |
 | application | 13영역 | 4영역(`PayoutDispatchApprovalCommitService`, settlement 단일 모듈 조립) |
-| catalog | 1영역 | 1영역(`registerSku`, flag 기본 false의 옵트인 outbox 경로 존재) |
+| catalog | 1영역 | 0영역(`registerSku`가 outbox 행만 기록하고 commit 뒤 즉시 처리, flag 삭제) |
 
 ## 결정
 

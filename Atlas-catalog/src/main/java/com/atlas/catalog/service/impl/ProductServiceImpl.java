@@ -1,6 +1,5 @@
 package com.atlas.catalog.service.impl;
 
-import com.atlas.inventory.dto.request.InventoryRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.exception.CatalogException;
@@ -20,7 +19,6 @@ import com.atlas.catalog.repository.SellerSkuRepository;
 import com.atlas.catalog.service.CatalogReadCache;
 import com.atlas.catalog.service.ProductInventoryPoolOutboxService;
 import com.atlas.catalog.service.ProductService;
-import com.atlas.inventory.service.InventoryService;
 import com.atlas.catalog.model.ProductSalesChannel;
 import com.atlas.catalog.model.ProductStatus;
 import java.nio.charset.StandardCharsets;
@@ -59,7 +57,8 @@ public class ProductServiceImpl implements ProductService {
     private final ProductCategoryRepository categories;
     private final ProductCategoryAssignmentRepository categoryAssignments;
     private final SellerSkuRepository sellerSkus;
-    private final InventoryService inventory;
+    private final ProductInventoryPoolOutboxService inventoryPoolOutbox;
+    private final TransactionTemplate writeTransactions;
     private final Clock clock;
     private final ProductListingProjectionRepository listingProjections;
     private final ProductChangeEventRepository changeEvents;
@@ -68,11 +67,10 @@ public class ProductServiceImpl implements ProductService {
     private CatalogReadCache readCache = CatalogReadCache.noop();
     private boolean stageOneHitsKnown;
     private boolean saleFreshness;
-    private ProductInventoryPoolOutboxService inventoryPoolOutbox;
 
     public ProductServiceImpl(SellerRepository sellers, ProductRepository products,
             ProductCategoryRepository categories, ProductCategoryAssignmentRepository categoryAssignments,
-            SellerSkuRepository sellerSkus, InventoryService inventory, Clock clock,
+            SellerSkuRepository sellerSkus, ProductInventoryPoolOutboxService inventoryPoolOutbox, Clock clock,
             ProductListingProjectionRepository listingProjections, ProductChangeEventRepository changeEvents,
             PlatformTransactionManager transactionManager) {
         this.sellers = sellers;
@@ -80,22 +78,18 @@ public class ProductServiceImpl implements ProductService {
         this.categories = categories;
         this.categoryAssignments = categoryAssignments;
         this.sellerSkus = sellerSkus;
-        this.inventory = inventory;
+        this.inventoryPoolOutbox = Objects.requireNonNull(inventoryPoolOutbox);
         this.clock = clock;
         this.listingProjections = listingProjections;
         this.changeEvents = changeEvents;
-        TransactionTemplate template = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        this.writeTransactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.setReadOnly(true);
         template.setName(SEARCH_TRANSACTION_NAME);
         this.searchTransactions = template;
         // 가격 필터 SQL과 SKU 응답 SQL 사이의 취소·변경도 한 스냅샷으로 읽는다.
         this.priceFilteredTransactions = new TransactionTemplate(transactionManager, template);
         this.priceFilteredTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-    }
-
-    @Autowired(required = false)
-    void setInventoryPoolOutbox(ProductInventoryPoolOutboxService inventoryPoolOutbox) {
-        this.inventoryPoolOutbox = inventoryPoolOutbox;
     }
 
     @Autowired(required = false)
@@ -197,28 +191,32 @@ public class ProductServiceImpl implements ProductService {
     }
 
 
+    /**
+     * SKU 행과 pool 생성 outbox 행을 한 catalog transaction 에 넣는다. inventory 호출은 이 transaction 에 없다.
+     * commit 뒤 곧바로 outbox 행을 처리하므로 호출자는 반환 직후 pool 을 본다. 처리가 실패하면 행이 PENDING 으로
+     * 남아 worker 가 lease 와 backoff 로 재시도한다. afterCommit 훅은 이미 끝난 transaction 에 참여해 inventory
+     * 쓰기가 commit 되지 않으므로 쓰지 않고, transaction 이 끝난 뒤의 별도 단계로 실행한다.
+     */
     @Override
-    @Transactional
     public CatalogResponse.SellerSku registerSku(UUID sellerId, UUID productId, ProductRequest.RegisterSellerSku request) {
-        if (sellerId == null || productId == null || request == null || request.skuId() == null
-                || request.skuId().isBlank() || request.skuId().length() > 128
-                || request.priceWon() <= 0 || request.initialStock() < 0)
-            throw new CatalogException(Code.INVALID_REQUEST, "Invalid seller SKU configuration");
-        Product product = products.findById(productId).filter(candidate -> candidate.getSellerId().equals(sellerId))
-                .orElseThrow(() -> new CatalogException(Code.NOT_FOUND, "Unknown seller product: " + productId));
-        if (sellerSkus.findBySellerIdAndSkuId(sellerId, request.skuId()).isPresent()) {
-            throw new CatalogException(Code.CONFLICT, "Seller SKU is already registered");
-        }
-        SellerSku sku = sellerSkus.saveAndFlush(new SellerSku(sellerId, productId, request.skuId(),
-                request.priceWon(), clock.instant()));
-        if (inventoryPoolOutbox != null && inventoryPoolOutbox.enabled()) {
+        CatalogResponse.SellerSku registered = writeTransactions.execute(status -> {
+            if (sellerId == null || productId == null || request == null || request.skuId() == null
+                    || request.skuId().isBlank() || request.skuId().length() > 128
+                    || request.priceWon() <= 0 || request.initialStock() < 0)
+                throw new CatalogException(Code.INVALID_REQUEST, "Invalid seller SKU configuration");
+            Product product = products.findById(productId).filter(candidate -> candidate.getSellerId().equals(sellerId))
+                    .orElseThrow(() -> new CatalogException(Code.NOT_FOUND, "Unknown seller product: " + productId));
+            if (sellerSkus.findBySellerIdAndSkuId(sellerId, request.skuId()).isPresent()) {
+                throw new CatalogException(Code.CONFLICT, "Seller SKU is already registered");
+            }
+            SellerSku sku = sellerSkus.saveAndFlush(new SellerSku(sellerId, productId, request.skuId(),
+                    request.priceWon(), clock.instant()));
             inventoryPoolOutbox.enqueue(sellerId, request.skuId(), request.initialStock(), clock.instant());
-        } else {
-            inventory.createInventoryPool(new InventoryRequest.CreateInventoryPool(
-                    sellerId, request.skuId(), request.initialStock()));
-        }
-        readCache.invalidateAfterCommit();
-        return toResponse(product, sku, clock.instant());
+            readCache.invalidateAfterCommit();
+            return toResponse(product, sku, clock.instant());
+        });
+        inventoryPoolOutbox.processNow(sellerId, request.skuId());
+        return registered;
     }
 
     @Override

@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,7 +30,7 @@ class ProductInventoryPoolOutboxServiceImplTest {
     private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-17T00:00:00Z"), ZoneOffset.UTC);
     private final ProductInventoryPoolOutboxServiceImpl service = new ProductInventoryPoolOutboxServiceImpl(
-            outbox, inventory, transactions, clock, true, Duration.ofSeconds(1));
+            outbox, inventory, transactions, clock, Duration.ofSeconds(1), Duration.ofSeconds(30));
 
     @Test
     void processesClaimedInventoryPoolAndMarksDone() {
@@ -55,6 +56,43 @@ class ProductInventoryPoolOutboxServiceImplTest {
                 .when(inventory).createInventoryPool(any());
 
         assertThat(service.processDue(10, Duration.ofSeconds(30))).isZero();
+        verify(outbox).defer(eq(seller), eq("sku-1"), any(), eq("ILLEGALSTATEEXCEPTION"), any(), any());
+        verify(outbox, never()).markDone(any(), any(), any(), any());
+    }
+
+    @Test
+    void processNowCreatesPoolForJustEnqueuedRowAndMarksDone() {
+        UUID seller = UUID.randomUUID();
+        ProductInventoryPoolOutboxRow row = new ProductInventoryPoolOutboxRow(seller, "sku-1", 5, 1,
+                UUID.randomUUID(), null);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(outbox.claimOne(eq(seller), eq("sku-1"), any(), any(), any())).thenReturn(Optional.of(row));
+        when(outbox.markDone(eq(seller), eq("sku-1"), any(), any())).thenReturn(true);
+
+        assertThat(service.processNow(seller, "sku-1")).isTrue();
+        verify(inventory).createInventoryPool(new InventoryRequest.CreateInventoryPool(seller, "sku-1", 5));
+    }
+
+    @Test
+    void processNowLeavesRowForWorkerWhenAnotherWorkerHoldsLease() {
+        UUID seller = UUID.randomUUID();
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(outbox.claimOne(eq(seller), eq("sku-1"), any(), any(), any())).thenReturn(Optional.empty());
+
+        assertThat(service.processNow(seller, "sku-1")).isFalse();
+        verify(inventory, never()).createInventoryPool(any());
+    }
+
+    @Test
+    void processNowDefersAndDoesNotThrowWhenInventoryPoolCreationFails() {
+        UUID seller = UUID.randomUUID();
+        ProductInventoryPoolOutboxRow row = new ProductInventoryPoolOutboxRow(seller, "sku-1", 5, 1,
+                UUID.randomUUID(), null);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(outbox.claimOne(eq(seller), eq("sku-1"), any(), any(), any())).thenReturn(Optional.of(row));
+        doThrow(new IllegalStateException("down")).when(inventory).createInventoryPool(any());
+
+        assertThat(service.processNow(seller, "sku-1")).isFalse();
         verify(outbox).defer(eq(seller), eq("sku-1"), any(), eq("ILLEGALSTATEEXCEPTION"), any(), any());
         verify(outbox, never()).markDone(any(), any(), any(), any());
     }

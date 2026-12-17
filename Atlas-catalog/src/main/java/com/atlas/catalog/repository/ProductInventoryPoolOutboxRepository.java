@@ -49,6 +49,19 @@ public class ProductInventoryPoolOutboxRepository {
                 leaseToken, Timestamp.from(leaseUntil), Timestamp.from(now));
     }
 
+    /** 방금 enqueue한 행 하나를 즉시 처리하려고 lease를 건다. worker가 먼저 잡았으면 빈 값이다. */
+    public Optional<ProductInventoryPoolOutboxRow> claimOne(UUID sellerId, String skuId, UUID leaseToken,
+            Instant now, Instant leaseUntil) {
+        return jdbc.query("""
+                UPDATE product_inventory_pool_outbox
+                SET lease_token = ?, lease_until = ?, attempts = attempts + 1, updated_at = ?
+                WHERE seller_id = ? AND sku_id = ? AND status = 'PENDING' AND next_attempt_at <= ?
+                  AND (lease_until IS NULL OR lease_until < ?)
+                RETURNING seller_id, sku_id, initial_stock, attempts, lease_token, last_error_code
+                """, ProductInventoryPoolOutboxRepository::map, leaseToken, Timestamp.from(leaseUntil),
+                Timestamp.from(now), sellerId, skuId, Timestamp.from(now), Timestamp.from(now)).stream().findFirst();
+    }
+
     public boolean markDone(UUID sellerId, String skuId, UUID leaseToken, Instant now) {
         return jdbc.update("""
                 UPDATE product_inventory_pool_outbox
