@@ -16,6 +16,8 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +29,7 @@ public class CampaignServiceImpl implements CampaignService {
     private final SellerSkuService sellerSkus;
     private final Clock clock;
     private final AdmissionLimits limits;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
     public AdmissionResponse.Campaign create(AdmissionRequest.CreateCampaign request) {
@@ -49,17 +52,23 @@ public class CampaignServiceImpl implements CampaignService {
     }
 
     @Override
-    @Transactional
     public AdmissionResponse.Campaign open(UUID campaignId) {
-        Campaign entity = campaigns.findWithWriteLockByCampaignId(campaignId).orElseThrow(() ->
-                new CampaignException(CampaignException.Code.NOT_FOUND, "Unknown campaign: " + campaignId));
-        if (sellerSkus.findOrderableSellerSku(entity.getSellerId(), entity.getSkuId(),
+        AdmissionResponse.Campaign preview = campaigns.findById(campaignId)
+                .map(CampaignServiceImpl::toResponse)
+                .orElseThrow(() -> new CampaignException(CampaignException.Code.NOT_FOUND,
+                        "Unknown campaign: " + campaignId));
+        // catalog 소유 SKU read는 campaign write transaction 밖에서 수행한다.
+        if (sellerSkus.findOrderableSellerSku(preview.sellerId(), preview.skuId(),
                 ProductSalesChannel.CAMPAIGN) == null) {
             throw new CampaignException(CampaignException.Code.NOT_FOUND,
-                    "Unknown seller SKU: " + entity.getSellerId() + "/" + entity.getSkuId());
+                    "Unknown seller SKU: " + preview.sellerId() + "/" + preview.skuId());
         }
-        entity.setStatus(CampaignStatus.OPEN);
-        return toResponse(campaigns.save(entity));
+        return new TransactionTemplate(transactionManager).execute(status -> {
+            Campaign entity = campaigns.findWithWriteLockByCampaignId(campaignId).orElseThrow(() ->
+                    new CampaignException(CampaignException.Code.NOT_FOUND, "Unknown campaign: " + campaignId));
+            entity.setStatus(CampaignStatus.OPEN);
+            return toResponse(campaigns.save(entity));
+        });
     }
 
     @Override

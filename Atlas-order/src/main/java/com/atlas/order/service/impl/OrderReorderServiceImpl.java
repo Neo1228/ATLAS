@@ -25,7 +25,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class OrderReorderServiceImpl implements OrderReorderService {
@@ -35,23 +36,24 @@ public class OrderReorderServiceImpl implements OrderReorderService {
     private final CartService carts;
     private final SellerSkuService sellerSkus;
     private final OrderReorderRepository reorderRequests;
+    private final TransactionTemplate transactions;
     private final Clock clock;
 
     public OrderReorderServiceImpl(OrderRepository orders, OrderItemRepository items,
                                    InventoryService inventory, CartService carts,
                                    OrderReorderRepository reorderRequests, SellerSkuService sellerSkus,
-                                   Clock clock) {
+                                   PlatformTransactionManager transactionManager, Clock clock) {
         this.orders = Objects.requireNonNull(orders);
         this.items = Objects.requireNonNull(items);
         this.inventory = Objects.requireNonNull(inventory);
         this.carts = Objects.requireNonNull(carts);
         this.reorderRequests = Objects.requireNonNull(reorderRequests);
         this.sellerSkus = Objects.requireNonNull(sellerSkus);
+        this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.clock = Objects.requireNonNull(clock);
     }
 
     @Override
-    @Transactional
     public CartResponse reorder(OrderRequest.Reorder request) {
         if (request == null) throw new OrderException(OrderException.Code.INVALID_REQUEST, "Reorder request required");
         UUID orderId = request.orderId();
@@ -59,61 +61,69 @@ public class OrderReorderServiceImpl implements OrderReorderService {
         boolean confirmMerge = request.confirmMerge();
         validate(orderId, idempotencyKey);
 
-        PurchaseOrder sourceOrder = lockOrder(orderId);
-        if (sourceOrder.source() != OrderSource.CART || !sourceOrder.state().isTerminal())
-            throw conflict("Only terminal Cart orders can be reordered");
+        ReorderPlan plan = Objects.requireNonNull(transactions.execute(status -> {
+            PurchaseOrder sourceOrder = lockOrder(orderId);
+            if (sourceOrder.source() != OrderSource.CART || !sourceOrder.state().isTerminal())
+                throw conflict("Only terminal Cart orders can be reordered");
+            ExistingReorder previous = reorderRequests
+                    .find(sourceOrder.sellerId(), sourceOrder.buyerRef(), idempotencyKey).orElse(null);
+            if (previous != null) {
+                if (!previous.sourceOrderId().equals(orderId) || previous.confirmMerge() != confirmMerge)
+                    throw conflict("Idempotency-Key was used for different reorder request");
+                return new ReorderPlan(sourceOrder.sellerId(), sourceOrder.buyerRef(), List.of(),
+                        carts.find(sourceOrder.buyerRef()));
+            }
+            List<OrderItem> sourceItems = items.findByOrderOrderIdOrderBySkuIdAsc(orderId);
+            if (sourceItems.isEmpty()) throw conflict("Order has no items to reorder");
+            if (sourceItems.stream().anyMatch(item -> !sourceOrder.sellerId().equals(item.sellerId())))
+                throw conflict("Cart orders must contain items from one Seller");
+            return new ReorderPlan(sourceOrder.sellerId(), sourceOrder.buyerRef(), sourceItems, null);
+        }));
+        if (plan.prior() != null) return plan.prior();
 
-        ExistingReorder previous = reorderRequests
-                .find(sourceOrder.sellerId(), sourceOrder.buyerRef(), idempotencyKey).orElse(null);
-        if (previous != null) {
-            if (!previous.sourceOrderId().equals(orderId) || previous.confirmMerge() != confirmMerge)
-                throw conflict("Idempotency-Key was used for different reorder request");
-            return carts.find(sourceOrder.buyerRef());
-        }
-
-        List<OrderItem> sourceItems = items.findByOrderOrderIdOrderBySkuIdAsc(orderId);
-        if (sourceItems.isEmpty()) throw conflict("Order has no items to reorder");
-        if (sourceItems.stream().anyMatch(item -> !sourceOrder.sellerId().equals(item.sellerId())))
-            throw conflict("Cart orders must contain items from one Seller");
-        List<CatalogResponse.SellerSku> orderable = sellerSkus.findOrderableSellerSkus(sourceOrder.sellerId(),
-                sourceItems.stream().map(OrderItem::skuId).distinct().toList(), ProductSalesChannel.ONLINE_STORE);
+        List<CatalogResponse.SellerSku> orderable = sellerSkus.findOrderableSellerSkus(plan.sellerId(),
+                plan.sourceItems().stream().map(OrderItem::skuId).distinct().toList(),
+                ProductSalesChannel.ONLINE_STORE);
         Set<String> orderableSkuIds = orderable.stream().map(CatalogResponse.SellerSku::skuId)
                 .collect(Collectors.toSet());
-        if (sourceItems.stream().anyMatch(item -> !orderableSkuIds.contains(item.skuId()))) {
+        if (plan.sourceItems().stream().anyMatch(item -> !orderableSkuIds.contains(item.skuId()))) {
             throw new OrderException(OrderException.Code.CONFLICT, "An order SKU no longer exists");
         }
-
-        assertInventoryAvailable(sourceOrder, sourceItems);
-        boolean recorded = reorderRequests.insertIfAbsent(sourceOrder.sellerId(), sourceOrder.buyerRef(),
-                idempotencyKey, orderId, confirmMerge, clock.instant());
-        if (!recorded) return replayOrConflict(sourceOrder, orderId, idempotencyKey, confirmMerge);
-
-        List<OrderRequest.ReorderCart.Item> cartItems = sourceItems.stream()
-                .map(item -> new OrderRequest.ReorderCart.Item(sourceOrder.sellerId(),
-                        item.productId(), item.skuId(), item.quantity()))
-                .toList();
-        return carts.mergeItems(new OrderRequest.ReorderCart(sourceOrder.buyerRef(), confirmMerge, cartItems));
+        assertInventoryAvailable(plan.sellerId(), plan.sourceItems());
+        return Objects.requireNonNull(transactions.execute(status -> {
+            boolean recorded = reorderRequests.insertIfAbsent(plan.sellerId(), plan.buyerRef(),
+                    idempotencyKey, orderId, confirmMerge, clock.instant());
+            if (!recorded) return replayOrConflict(plan.sellerId(), plan.buyerRef(), orderId, idempotencyKey,
+                    confirmMerge);
+            List<OrderRequest.ReorderCart.Item> cartItems = plan.sourceItems().stream()
+                    .map(item -> new OrderRequest.ReorderCart.Item(plan.sellerId(),
+                            item.productId(), item.skuId(), item.quantity()))
+                    .toList();
+            return carts.mergeItems(new OrderRequest.ReorderCart(plan.buyerRef(), confirmMerge, cartItems));
+        }));
     }
 
-    private CartResponse replayOrConflict(PurchaseOrder sourceOrder, UUID orderId,
+    private record ReorderPlan(UUID sellerId, String buyerRef, List<OrderItem> sourceItems, CartResponse prior) {
+    }
+
+    private CartResponse replayOrConflict(UUID sellerId, String buyerRef, UUID orderId,
                                            String idempotencyKey, boolean confirmMerge) {
         ExistingReorder existing = reorderRequests
-                .find(sourceOrder.sellerId(), sourceOrder.buyerRef(), idempotencyKey).orElseThrow(() ->
+                .find(sellerId, buyerRef, idempotencyKey).orElseThrow(() ->
                         new IllegalStateException("Reorder idempotency row disappeared"));
         if (!existing.sourceOrderId().equals(orderId) || existing.confirmMerge() != confirmMerge)
             throw conflict("Idempotency-Key used different reorder request");
-        return carts.find(sourceOrder.buyerRef());
+        return carts.find(buyerRef);
     }
 
-    private void assertInventoryAvailable(PurchaseOrder sourceOrder, List<OrderItem> items) {
+    private void assertInventoryAvailable(UUID sellerId, List<OrderItem> items) {
         List<InventoryRequest.ReserveInventoryBatch.Item> lines = items.stream()
                 .map(item -> new InventoryRequest.ReserveInventoryBatch.Item(
-                        sourceOrder.sellerId(), item.skuId(), item.quantity()))
+                        sellerId, item.skuId(), item.quantity()))
                 .toList();
-        if (inventory.findFulfillmentLocation(sourceOrder.sellerId(), lines).isEmpty()) {
+        if (inventory.findFulfillmentLocation(sellerId, lines).isEmpty()) {
             throw new InventoryException(InventoryException.Code.INSUFFICIENT_STOCK,
-                    "no single active fulfillment location has sufficient stock for seller "
-                            + sourceOrder.sellerId());
+                    "no single active fulfillment location has sufficient stock for seller " + sellerId);
         }
     }
 
