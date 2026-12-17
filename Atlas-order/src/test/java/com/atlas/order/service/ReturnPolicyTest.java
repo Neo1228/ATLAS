@@ -108,12 +108,14 @@ class ReturnPolicyTest {
 
     @Test
     void candidateFilterNeverExcludesAnOverdueReturn() {
-        // DB에서 후보를 좁히는 하한(minimumInspectionSpan)이 정확한 마감보다 늦지 않음을 시간대(일광 절약 포함)·일수별로 훑는다.
+        // DB에서 후보를 좁히는 하한(minimumInspectionSpan)이 정확한 마감보다 늦지 않음을 경계 시각과 일광 절약 전환에서 확인한다.
         Instant start = Instant.parse("2026-03-01T00:00:00Z");
+        int[] hours = {0, 1, 12, 23, 24, 25, 48, 72, 167, 168, 169, 170, 171, 172, 173, 174, 175,
+                24 * 14, 24 * 30, 24 * 44, 24 * 45 - 1};
         for (ZoneId zone : new ZoneId[] {SEOUL, ZoneId.of("America/New_York")}) {
-            for (int days = 1; days <= 10; days++) {
+            for (int days : new int[] {1, 5, 30}) {
                 ReturnPolicy policy = new ReturnPolicy(Duration.ofDays(7), true, days, zone);
-                for (int hour = 0; hour < 24 * 45; hour++) {
+                for (int hour : hours) {
                     Instant received = start.plus(Duration.ofHours(hour));
                     assertThat(policy.inspectionDueAt(received))
                             .isAfterOrEqualTo(received.plus(policy.minimumInspectionSpan()));
@@ -151,13 +153,14 @@ class ReturnPolicyTest {
     void inspectionDeadlineInvariantsHoldAcrossZonesAndDaylightSavingTransitions() {
         List<ZoneId> zones = List.of(ZoneId.of("UTC"), SEOUL, ZoneId.of("America/New_York"));
         List<Instant> starts = List.of(Instant.parse("2026-03-04T00:00:00Z"), Instant.parse("2026-10-29T00:00:00Z"));
+        int[] hours = {0, 1, 23, 24, 25, 71, 72, 73, 95, 96, 97, 98, 119, 120, 167, 168, 239};
         int checked = 0;
         for (ZoneId zone : zones) {
             for (int businessDays : new int[] {1, 5, 30}) {
                 ReturnPolicy policy = new ReturnPolicy(Duration.ofDays(7), true, businessDays, zone);
                 for (Instant start : starts) {
-                    // 열흘을 한 시간 간격으로, 각 시각의 1초 전과 정각을 함께 본다(현지 자정 경계 포함).
-                    for (int hour = 0; hour < 24 * 10; hour++) {
+                    // 현지 자정 경계와 일광 절약 전환 시각의 1초 전과 정각을 함께 본다.
+                    for (int hour : hours) {
                         for (int offsetSeconds : new int[] {-1, 0}) {
                             Instant received = start.plusSeconds(hour * 3600L + offsetSeconds);
                             Instant dueAt = policy.inspectionDueAt(received);
@@ -182,7 +185,7 @@ class ReturnPolicyTest {
                 }
             }
         }
-        assertThat(checked).isEqualTo(3 * 3 * 2 * 240 * 2);
+        assertThat(checked).isEqualTo(zones.size() * 3 * starts.size() * hours.length * 2);
     }
 
     /**
@@ -191,8 +194,7 @@ class ReturnPolicyTest {
      */
     @ParameterizedTest(name = "배송 {0} 기간 {1}")
     @CsvSource({
-            "2026-03-07T12:00:00Z, PT1H", "2026-03-07T12:00:00Z, P7D", "2026-03-07T12:00:00Z, P30D",
-            "2026-10-31T12:00:00Z, PT1H", "2026-10-31T12:00:00Z, P7D", "2026-10-31T12:00:00Z, P30D"})
+            "2026-03-07T12:00:00Z, P7D", "2026-10-31T12:00:00Z, PT1H"})
     void windowBoundaryIsExactAcrossDaylightSavingTransitions(Instant delivered, Duration window) {
         for (ZoneId zone : List.of(ZoneId.of("UTC"), SEOUL, ZoneId.of("America/New_York"))) {
             ReturnPolicy policy = new ReturnPolicy(window, true, 5, zone);

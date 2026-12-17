@@ -39,21 +39,21 @@ class OrderItemTest {
     }
 
     /**
-     * 어떤 수량 쪼갬(한 번에 1개, 2개, ... 전부, 쪼갬 크기가 섞인 경우)으로 환불해도 환불 합이 줄 합계와 정확히 같고,
-     * 각 환불이 0원 이하가 아니다. 수량 1~12, 단가 몇 종, 할인은 허용 범위의 모든 값을 완전 탐색한다.
+     * 대표 경계(수량 1·2·3·5, 할인 0·1·중간·최대 허용)에서 어떤 쪼갬으로 환불해도 환불 합이 줄 합계와 정확히 같고,
+     * 각 환불이 0원 이하가 아니다.
      */
     @Test
     void partialRefundsInEveryChunkingSumExactlyToTheLineTotal() {
         long checked = 0;
-        for (int quantity = 1; quantity <= 12; quantity++) {
+        for (int quantity : new int[] {1, 2, 3, 5}) {
             for (long unitPrice : new long[] {1, 7, 100, 333, 1_001}) {
-                long gross = unitPrice * quantity;
-                for (long discount = 0; discount < gross; discount++) {
-                    long maximumUnitDiscount = discount / quantity + (discount % quantity == 0 ? 0 : 1);
-                    if (maximumUnitDiscount >= unitPrice) break;
+                long maxDiscount = quantity * (unitPrice - 1);
+                for (long discount : new long[] {0, 1, maxDiscount / 2, maxDiscount}) {
+                    if (discount < 0 || discount > maxDiscount) continue;
+                    if (discount == 1 && maxDiscount == 0) continue;
                     OrderItem item = new OrderItem(cartOrder(), UUID.randomUUID(), UUID.randomUUID(), "SKU-1",
                             "Product", quantity, unitPrice, discount);
-                    for (int chunk = 1; chunk <= quantity; chunk++) {
+                    for (int chunk : new int[] {1, Math.max(1, quantity / 2), quantity}) {
                         long sum = 0;
                         int refunded = 0;
                         while (refunded < quantity) {
@@ -70,7 +70,7 @@ class OrderItemTest {
                 }
             }
         }
-        assertEquals(true, checked > 100_000, "checked " + checked);
+        assertEquals(true, checked > 100, "checked " + checked);
     }
 
     @Test

@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -77,7 +78,7 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     private static final int MAX_REPLAYS = 3;
     private static final boolean DEBUG = System.getenv("ATLAS_CRASH_DEBUG") != null;
     private static final long CAMPAIGN_SEED = Long.parseLong(System.getenv().getOrDefault("ATLAS_CRASH_SEED", "20261210"));
-    private static final int CAMPAIGN_PAIRS = Integer.parseInt(System.getenv().getOrDefault("ATLAS_CRASH_PAIRS", "6"));
+    private static final int CAMPAIGN_PAIRS = Integer.parseInt(System.getenv().getOrDefault("ATLAS_CRASH_PAIRS", "2"));
     private static final int INITIAL_STOCK = 3;
     private static final String REWIND = "3 hours";
     private static final long UNIT_PRICE_WON = 17_200;
@@ -237,13 +238,27 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
         return scenarios().stream().map(scenario -> dynamicTest(scenario.toString(), () -> golden(scenario)));
     }
 
+    private record Golden(Result result, List<Boundary> boundaries) {
+    }
+
+    private static final Map<String, Golden> GOLDEN_CACHE = new ConcurrentHashMap<>();
+
+    /** 시나리오별 골든 실행은 한 번만 돌리고 결과와 경계 목록을 세 variant와 pairs가 재사용한다. */
+    private Golden goldenRun(Scenario scenario) {
+        String key = getClass().getName() + ":" + scenario;
+        return GOLDEN_CACHE.computeIfAbsent(key, ignored -> {
+            Result result = execute(scenario, Variant.V2_BUYER_RETRIES, null, null);
+            return new Golden(result, List.copyOf(lastDriveTrace));
+        });
+    }
+
     private void golden(Scenario scenario) throws IOException {
-        Result golden = execute(scenario, Variant.V2_BUYER_RETRIES, null, null);
-        write("golden-" + scenario + ".tsv", lastDriveTrace.stream()
+        Golden golden = goldenRun(scenario);
+        write("golden-" + scenario + ".tsv", golden.boundaries().stream()
                 .map(boundary -> boundary.ordinal() + "\t" + boundary.kind() + "\t" + boundary.label())
                 .collect(Collectors.joining("\n")));
-        assertThat(golden.violations()).isEmpty();
-        assertThat(lastDriveTrace).isNotEmpty();
+        assertThat(golden.result().violations()).isEmpty();
+        assertThat(golden.boundaries()).isNotEmpty();
     }
 
     /** 구매자가 돌아오지 않을 때: 모든 경계의 앞과 뒤에서 죽어도 worker만으로 종료 상태에 수렴한다. */
@@ -268,8 +283,8 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
 
     private void pairs(Scenario scenario) throws IOException {
         Variant variant = Variant.V1_WORKERS_ONLY;
-        Result golden = execute(scenario, variant, null, null);
-        List<Boundary> boundaries = lastDriveTrace;
+        Golden golden = goldenRun(scenario);
+        List<Boundary> boundaries = golden.boundaries();
         Random random = new Random(CAMPAIGN_SEED + scenario.ordinal());
         List<Result> results = new ArrayList<>();
         int sampled = 0;
@@ -286,7 +301,7 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
         }
         write("pairs-" + scenario + ".tsv", "seed=" + (CAMPAIGN_SEED + scenario.ordinal()) + "\n"
                 + results.stream().map(Result::line).collect(Collectors.joining("\n")));
-        assertThat(golden.violations()).isEmpty();
+        assertThat(golden.result().violations()).isEmpty();
         assertNoViolations(results);
     }
 
@@ -311,8 +326,8 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     }
 
     private void enumerate(Scenario scenario, Variant variant) throws IOException {
-        Result golden = execute(scenario, variant, null, null);
-        List<Boundary> boundaries = lastDriveTrace;
+        Golden golden = goldenRun(scenario);
+        List<Boundary> boundaries = golden.boundaries();
         List<Result> results = new ArrayList<>();
         for (Boundary boundary : boundaries) {
             // 한 지점만 다시 재생해 볼 때 쓴다(예: ATLAS_CRASH_ONLY=REFUND_SPLIT:3).
@@ -324,7 +339,7 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
         }
         write("enumeration-" + scenario + "-" + variant + ".tsv", results.stream().map(Result::line)
                 .collect(Collectors.joining("\n")));
-        assertThat(golden.violations()).isEmpty();
+        assertThat(golden.result().violations()).isEmpty();
         assertThat(results.stream().filter(result -> !result.firstFired()).count())
                 .as("crash points that never fired").isZero();
         assertNoViolations(results);

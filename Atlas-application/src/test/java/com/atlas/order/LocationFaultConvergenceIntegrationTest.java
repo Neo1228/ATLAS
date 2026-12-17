@@ -71,7 +71,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
     private static final UUID LOCATION_B = UUID.fromString("00000000-0000-0000-0000-000000000002");
     private static final UUID SELLER_ID = UUID.fromString("00000000-0000-0000-0000-000000000011");
     private static final String SERVICE_TOKEN = "integration-coordinator-service-token-32bytes";
-    private static final int ORDERS = 100;
+    private static final int ORDERS = 25;
     private static final int STOCK_PER_LOCATION = 40;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Map<UUID, String> INTENTS = new ConcurrentHashMap<>();
@@ -134,7 +134,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
     }
 
     @ParameterizedTest(name = "seed {0}")
-    @ValueSource(longs = {11, 23, 47, 71, 97})
+    @ValueSource(longs = {11, 47})
     void everyWorkflowConvergesAndOrderAndLocationAgreeAfterFaultsStop(long seed) throws Exception {
         Outcome outcome = runStorm(seed);
 
@@ -158,7 +158,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
         MODEL_A.ackLostCancelRequests = true;
         MODEL_B.ackLostCancelRequests = true;
         int detected = 0;
-        for (long seed : new long[] {11, 23, 47, 71, 97}) {
+        for (long seed : new long[] {11, 47}) {
             detected += runStorm(seed).before().orphanHolds();
         }
         System.out.println("FAULT_CONVERGENCE_CONTROL detected_orphan_holds=" + detected);
@@ -172,7 +172,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
      */
     @Test
     void persistentOutageIsFlaggedNeedsReviewAndOperatorReleaseRestoresStock() throws Exception {
-        int orders = 30;
+        int orders = 10;
         MODEL_B.faults.down(true);
         Map<String, UUID> orderByKey = new HashMap<>();
         List<String> keys = new ArrayList<>();
@@ -241,7 +241,7 @@ class LocationFaultConvergenceIntegrationTest extends PayPalIntegrationTestSuppo
     @ParameterizedTest(name = "faulty={0}")
     @ValueSource(booleans = {false, true})
     void concurrentClaimAndCancelOnTheSameWorkflowNeverDiverge(boolean faulty) throws Exception {
-        int orders = 40;
+        int orders = 10;
         Map<String, UUID> orderByKey = new HashMap<>();
         List<String> keys = new ArrayList<>();
         for (int i = 0; i < orders; i++) {

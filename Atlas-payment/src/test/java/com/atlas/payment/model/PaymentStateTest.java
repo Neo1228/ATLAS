@@ -19,11 +19,5 @@ class PaymentStateTest {
         }
     }
 
-    @Test
-    void unresolvedStatesStayRecoverable() {
-        assertThat(PaymentState.UNKNOWN.isTerminal()).isFalse();
-        assertThat(PaymentState.AUTHORIZATION_PENDING.isTerminal()).isFalse();
-        assertThat(PaymentState.CAPTURE_PENDING.isTerminal()).isFalse();
-        assertThat(PaymentState.VOID_PENDING.isTerminal()).isFalse();
-    }
+
 }

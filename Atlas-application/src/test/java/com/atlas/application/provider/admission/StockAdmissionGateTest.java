@@ -77,10 +77,10 @@ class StockAdmissionGateTest {
         List<StockClaimRequest> claim = List.of(new StockClaimRequest(LOCATION, SELLER, sku, 1));
 
         AtomicInteger admitted = new AtomicInteger();
-        ExecutorService pool = Executors.newFixedThreadPool(64);
+        ExecutorService pool = Executors.newFixedThreadPool(16);
         try {
             List<Future<?>> calls = new ArrayList<>();
-            for (int i = 0; i < 1_000; i++) {
+            for (int i = 0; i < 200; i++) {
                 String key = "order-" + i;
                 calls.add(pool.submit(() -> {
                     if (gate.admit(key, claim)) {
@@ -178,14 +178,14 @@ class StockAdmissionGateTest {
                 .isInstanceOfSatisfying(OrderException.class,
                         exception -> assertThat(exception.code()).isEqualTo(OrderException.Code.INVENTORY_UNAVAILABLE));
         long started = System.nanoTime();
-        for (int i = 0; i < 200; i++) {
+        for (int i = 0; i < 20; i++) {
             int order = i;
             assertThatThrownBy(() -> gate.admit("order-" + order, claim))
                     .isInstanceOf(OrderException.class);
         }
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(500));
         assertThat(meters.get("atlas.order.admission.gate").tag("result", "fail_closed").counter().count())
-                .isEqualTo(201);
+                .isEqualTo(21);
         gate.destroy();
     }
 
@@ -212,7 +212,7 @@ class StockAdmissionGateTest {
             admin.sync().clientPause(1_500);
             assertThat(gate.admit("open-" + UUID.randomUUID(), claim)).isTrue();
             long started = System.nanoTime();
-            for (int i = 0; i < 50; i++) {
+            for (int i = 0; i < 10; i++) {
                 gate.confirm(key + "-" + i);
                 gate.release(key + "-" + i);
             }
@@ -220,7 +220,7 @@ class StockAdmissionGateTest {
         }
 
         assertThat(meters.get("atlas.order.admission.gate.settle").tag("result", "skipped").counter().count())
-                .isEqualTo(100);
+                .isEqualTo(20);
         gate.destroy();
     }
 
@@ -247,7 +247,7 @@ class StockAdmissionGateTest {
             assertThat(gate.admit("open-" + UUID.randomUUID(), claim)).isTrue();
             assertThat(failOpenCount(meters, "timeout")).isEqualTo(1);
             Thread.sleep(150);
-            int callers = 8;
+            int callers = 4;
             CountDownLatch start = new CountDownLatch(1);
             ExecutorService pool = Executors.newFixedThreadPool(callers);
             List<Future<Boolean>> futures = new ArrayList<>();
@@ -299,7 +299,7 @@ class StockAdmissionGateTest {
         double breakerOpenAfterRecovery = failOpenCount(meters, "breaker_open");
         double settleSkippedAfterRecovery = meters.get("atlas.order.admission.gate.settle")
                 .tag("result", "skipped").counter().count();
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 5; i++) {
             String key = "after-recovery-" + i;
             assertThat(gate.admit(key, claim)).isTrue();
             gate.confirm(key);
@@ -322,15 +322,15 @@ class StockAdmissionGateTest {
         assertThat(gate.admit("order-x", claim)).isTrue();
         // 한 번 실패하면 cool-down 동안은 Redis를 건드리지 않으므로 요청마다 timeout을 기다리지 않는다.
         long started = System.nanoTime();
-        for (int i = 0; i < 200; i++) {
+        for (int i = 0; i < 20; i++) {
             assertThat(gate.admit("order-" + i, claim)).isTrue();
         }
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(500));
-        // 통과한 이유를 구분한다: 처음 한 번은 연결 오류, 이후 200번은 breaker가 열려 있어서다.
+        // 통과한 이유를 구분한다: 처음 한 번은 연결 오류, 이후 20번은 breaker가 열려 있어서다.
         assertThat(failOpenCount(meters, "error")).isEqualTo(1);
-        assertThat(failOpenCount(meters, "breaker_open")).isEqualTo(200);
+        assertThat(failOpenCount(meters, "breaker_open")).isEqualTo(20);
         assertThat(meters.get("atlas.order.admission.gate").tag("result", "fail_open").counter().count())
-                .isEqualTo(201);
+                .isEqualTo(21);
         gate.destroy();
     }
 

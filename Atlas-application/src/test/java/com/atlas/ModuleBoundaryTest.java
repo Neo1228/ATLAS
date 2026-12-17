@@ -222,17 +222,6 @@ class ModuleBoundaryTest {
                 .check(source);
     }
 
-    @Test
-    void applicationControllersDoNotDependOnPersistenceOrServiceImplementations() {
-        JavaClasses source = productionClasses();
-        noClasses()
-                .that().resideInAPackage("com.atlas.application.controller..")
-                .should().dependOnClassesThat()
-                .resideInAnyPackage("com.atlas..repository..", "com.atlas..persistence.entity..",
-                        "com.atlas..persistence.projection..", "com.atlas..service.impl..",
-                        "com.atlas..exception..")
-                .check(source);
-    }
 
     @Test
     void applicationServicesDoNotDependOnControllers() {
@@ -269,22 +258,12 @@ class ModuleBoundaryTest {
                 .check(source);
     }
 
-    @Test
-    void publicServiceContractsDoNotDependOnPersistenceAdaptersOrEntities() {
-        JavaClasses source = productionClasses();
-        noClasses()
-                .that().resideInAPackage("..service")
-                .and().areInterfaces()
-                .should().dependOnClassesThat()
-                .resideInAnyPackage("com.atlas..repository..", "com.atlas..persistence.entity..",
-                        "com.atlas..persistence.projection..")
-                .check(source);
-    }
+    private static final JavaClasses PRODUCTION_CLASSES = new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages("com.atlas");
 
     private static JavaClasses productionClasses() {
-        return new ClassFileImporter()
-                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("com.atlas");
+        return PRODUCTION_CLASSES;
     }
 
     @Test

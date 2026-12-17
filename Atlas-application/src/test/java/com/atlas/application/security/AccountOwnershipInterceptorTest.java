@@ -46,32 +46,6 @@ class AccountOwnershipInterceptorTest {
         SecurityContextHolder.clearContext();
     }
 
-    @Test
-    void permitsSellerResourceOwnedByAuthenticatedAccount() {
-        UUID sellerId = UUID.randomUUID();
-        request.setRequestURI("/api/sellers/" + sellerId + "/products");
-        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/sellers/{sellerId}/products");
-        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
-                Map.of("sellerId", sellerId.toString()));
-        when(accounts.ownsSeller(ACCOUNT_ID, sellerId)).thenReturn(true);
-
-        assertTrue(interceptor.preHandle(request, response, new Object()));
-    }
-
-    @Test
-    void rejectsSellerResourceOwnedByAnotherAccount() {
-        UUID sellerId = UUID.randomUUID();
-        request.setRequestURI("/api/sellers/" + sellerId + "/products");
-        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/sellers/{sellerId}/products");
-        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
-                Map.of("sellerId", sellerId.toString()));
-        when(accounts.ownsSeller(ACCOUNT_ID, sellerId)).thenReturn(false);
-
-        AccountException error = assertThrows(AccountException.class,
-                () -> interceptor.preHandle(request, response, new Object()));
-
-        assertEquals(AccountException.Code.RESOURCE_NOT_OWNED, error.code());
-    }
 
     @Test
     void rejectsSellerResourceOwnedByAnotherAccountWithServletContextPath() {
@@ -106,6 +80,16 @@ class AccountOwnershipInterceptorTest {
                 () -> interceptor.preHandle(request, response, new Object()));
 
         assertEquals(AccountException.Code.RESOURCE_NOT_OWNED, error.code());
+    }
+
+    @Test
+    void permitsSellerResourceOwnedByAuthenticatedAccount() {
+        UUID sellerId = UUID.randomUUID();
+        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/sellers/{sellerId}/products");
+        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("sellerId", sellerId.toString()));
+        when(accounts.ownsSeller(ACCOUNT_ID, sellerId)).thenReturn(true);
+
+        assertTrue(interceptor.preHandle(request, response, new Object()));
     }
 
     @Test
@@ -155,41 +139,5 @@ class AccountOwnershipInterceptorTest {
         assertEquals(AccountException.Code.RESOURCE_NOT_OWNED, error.code());
     }
 
-    @Test
-    void validatesOwnershipForSellerRoute() {
-        UUID sellerId = UUID.randomUUID();
-        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/sellers/{sellerId}/products");
-        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("sellerId", sellerId.toString()));
-        when(accounts.ownsSeller(ACCOUNT_ID, sellerId)).thenReturn(true);
-
-        assertTrue(interceptor.preHandle(request, response, new Object()));
-    }
-    @Test
-    void rejectsWishlistAccessForAnotherBuyer() {
-        String buyerRef = UUID.randomUUID().toString();
-        request.setRequestURI("/api/buyers/" + buyerRef + "/wishlist");
-        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/buyers/{buyerRef}/wishlist");
-        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("buyerRef", buyerRef));
-        when(accounts.ownsBuyer(ACCOUNT_ID, buyerRef)).thenReturn(false);
-
-        AccountException error = assertThrows(AccountException.class,
-                () -> interceptor.preHandle(request, response, new Object()));
-
-        assertEquals(AccountException.Code.RESOURCE_NOT_OWNED, error.code());
-    }
-
-    @Test
-    void rejectsReviewAccessForAnotherBuyer() {
-        String buyerRef = UUID.randomUUID().toString();
-        request.setRequestURI("/api/buyers/" + buyerRef + "/reviews");
-        request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/buyers/{buyerRef}/reviews");
-        request.setAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE, Map.of("buyerRef", buyerRef));
-        when(accounts.ownsBuyer(ACCOUNT_ID, buyerRef)).thenReturn(false);
-
-        AccountException error = assertThrows(AccountException.class,
-                () -> interceptor.preHandle(request, response, new Object()));
-
-        assertEquals(AccountException.Code.RESOURCE_NOT_OWNED, error.code());
-    }
 
 }

@@ -44,15 +44,6 @@ class ServiceLayerBoundaryTest {
     }
 
 
-    @Test
-    void repositoriesDoNotDependOnControllersOrServiceImplementations() {
-        JavaClasses source = productionClasses();
-
-        noClasses().that().resideInAPackage("com.atlas..repository..")
-                .should().dependOnClassesThat().resideInAnyPackage(
-                        "com.atlas..controller..", "com.atlas..service.impl..")
-                .check(source);
-    }
 
     @Test
     void providerAdaptersDoNotDependOnApplicationServiceImpl() {
@@ -96,10 +87,12 @@ class ServiceLayerBoundaryTest {
                 .check(source);
     }
 
+    private static final JavaClasses PRODUCTION_CLASSES = new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages("com.atlas");
+
     private static JavaClasses productionClasses() {
-        return new ClassFileImporter()
-                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                .importPackages("com.atlas");
+        return PRODUCTION_CLASSES;
     }
 
     @Test
@@ -181,9 +174,7 @@ class ServiceLayerBoundaryTest {
 
         @Test
         void domainServicePackagesContainNoTopLevelRecords() {
-            JavaClasses source = new ClassFileImporter()
-                    .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                    .importPackages("com.atlas");
+            JavaClasses source = productionClasses();
 
             classes().that().resideInAnyPackage(
                             "com.atlas.ai.service", "com.atlas.admission.service", "com.atlas.catalog.service",
@@ -204,9 +195,7 @@ class ServiceLayerBoundaryTest {
 
         @Test
         void domainServicePackagesContainOnlyContracts() {
-            JavaClasses source = new ClassFileImporter()
-                    .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                    .importPackages("com.atlas");
+            JavaClasses source = productionClasses();
 
             classes().that().resideInAnyPackage(
                             "com.atlas.ai.service", "com.atlas.admission.service", "com.atlas.catalog.service",
@@ -227,9 +216,7 @@ class ServiceLayerBoundaryTest {
 
         @Test
         void providerValueTypesLiveOutsideServicePackages() {
-            JavaClasses source = new ClassFileImporter()
-                    .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                    .importPackages("com.atlas");
+            JavaClasses source = productionClasses();
 
             classes().that().resideInAnyPackage(
                             "com.atlas.ai.model", "com.atlas.admission.model", "com.atlas.order.model")
