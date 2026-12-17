@@ -62,7 +62,6 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     }
 
     @Override
-    @Transactional
     public SubscriptionResponse.Plan createPlan(UUID sellerId, SubscriptionRequest.CreatePlan request) {
         validateSeller(sellerId);
         if (request == null || blank(request.skuId()) || request.skuId().length() > 128
@@ -71,6 +70,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 || request.billingIntervalDays() > 366) {
             throw invalid("Invalid subscription plan");
         }
+        // catalog 소유 SKU read는 subscription write transaction 밖에서 수행한다.
         sellerSkus.findOrderableSellerSku(sellerId, request.skuId(), ProductSalesChannel.ONLINE_STORE);
         SubscriptionPlan plan = plans.save(new SubscriptionPlan(sellerId, request.skuId(), request.name().trim(),
                 request.amountWon(), request.billingIntervalDays(), clock.instant()));
