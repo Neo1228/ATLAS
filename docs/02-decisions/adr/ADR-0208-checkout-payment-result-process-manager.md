@@ -48,6 +48,7 @@
 | 로컬 예약 checkout 구매자 취소 | checkout, child order CANCEL_PENDING 뒤 INVENTORY, COUPON, FINALIZE 단계로 취소 |
 | 로컬 만료 checkout | checkout, child order CANCEL_PENDING 뒤 EXPIRED outcome으로 취소, 만료 기록 |
 | 만료 checkout submit | CANCEL_PENDING 전환 뒤 EXPIRED outcome process 실행, 기존 CONFLICT 응답 유지 |
+| checkout submit 준비 | payment attempt 준비는 payment transaction, 주문·checkout 상태 갱신은 order transaction으로 분리 |
 | 예약 workflow 실패, NEEDS_REVIEW, mapping 부재 | FAILED outcome process로 coupon 해제와 terminal finalize 실행 |
 | 원격 만료·비결제 취소 | CANCEL_PENDING 뒤 REMOTE_RELEASE, INVENTORY, COUPON, FINALIZE 단계로 EXPIRED 또는 CANCELLED |
 | 결제 시도가 있는 취소 | checkout, child order CANCEL_PENDING 뒤 PROVIDER_VOID, 필요 시 REMOTE_RELEASE, INVENTORY, COUPON, FINALIZE 실행 |
@@ -74,6 +75,7 @@
 - `CheckoutPaymentProcessIntegrationTest`: capture 완료와 멱등 재호출, backoff 중 재진입 차단, 완료 표시 상실 가정 재실행의 원장 중복 0, 단계 실패 PENDING 복구, 취소 inventory 해제와 finalize 검증
 - `RemoteReservationCheckoutIntegrationTest`: 원격 capture defer 복구, 비캡처 취소·만료 process의 원격 해제와 terminal finalize 검증
 - `CheckoutCancelWithoutAttemptIntegrationTest`, `CheckoutPaymentProcessIntegrationTest`: 로컬 예약 취소, provider 작업 없는 취소 마감, 로컬 만료 EXPIRED process와 만료 checkout submit process 검증
+- `BuyerFlowIntegrationTest`, `CheckoutBehaviorTest`: checkout submit의 payment attempt 준비와 주문·checkout 상태 갱신 transaction 분리 뒤 회귀 검증
 - `RemoteReservationCheckoutIntegrationTest`, `LocationFaultConvergenceIntegrationTest`: 예약 workflow 실패, NEEDS_REVIEW, mapping 부재 checkout의 FAILED process 정리와 원격 해제 검증
 - `CheckoutCancelProviderVoidIntegrationTest`: provider void pending defer와 재개, 캡처 확정 경쟁에서 PAID 재계획 검증
 - 기존 checkout 회귀: BuyerFlow, SplitAllocation, SellerCoupon, RemoteReservation(claim 확정과 defer 복구 포함), CheckoutAmountOverflow, CheckoutBuyerHoldLimit, CheckoutCancelWithoutAttempt
