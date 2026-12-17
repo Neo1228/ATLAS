@@ -1,11 +1,15 @@
 package com.atlas.application.provider.event;
 
+import com.atlas.order.dto.response.RefundResponse;
+
 import com.atlas.account.dto.response.AccountResponse;
 import com.atlas.account.service.AccountNotificationPublisher;
 import com.atlas.application.service.AuditEventPublisher;
 import com.atlas.catalog.dto.response.ProductChangeResponse;
 import com.atlas.catalog.service.ProductChangePublisher;
+
 import com.atlas.order.dto.response.ReservationWorkflowResponse;
+import com.atlas.order.service.RefundPaymentEventPublisher;
 import com.atlas.order.service.ReservationEventPublisher;
 import com.atlas.settlement.dto.response.SettlementEntryEventResponse;
 import com.atlas.settlement.service.SettlementEntryEventPublisher;
@@ -343,6 +347,43 @@ public final class EventBrokerPublishers {
         /** 알림 topic의 JSON 계약. 토큰·수신 주소는 싣지 않는다(ADR-0102 결정 3). */
         public record NotificationPayload(int schemaVersion, String eventId, String accountId, String purpose,
                 String requestedAt) {
+        }
+    }
+
+    @Component
+    @ConditionalOnProperty(name = "atlas.refund.outbox.relay.enabled", havingValue = "true")
+    public static final class RefundPayment implements RefundPaymentEventPublisher {
+        private final KafkaTemplate<String, String> kafka;
+        private final String topic;
+        private final BatchSender sender;
+
+        public RefundPayment(
+                @Qualifier("refundPaymentEventKafkaTemplate") KafkaTemplate<String, String> kafka,
+                @Value("${atlas.refund.outbox.topic:atlas.refund.events}") String topic,
+                @Value("${atlas.refund.outbox.relay.send-timeout:PT10S}") Duration sendTimeout) {
+            if (topic.isBlank()) throw new IllegalArgumentException("Invalid refund event topic");
+            this.kafka = kafka;
+            this.topic = topic;
+            this.sender = new BatchSender(sendTimeout);
+        }
+
+        @Override
+        public void publish(List<RefundResponse.RefundEvent> batch) {
+            List<Outgoing> records = new ArrayList<>(batch.size());
+            for (RefundResponse.RefundEvent event : batch) {
+                String eventId = event.refundId() + ":" + event.paymentOperationId();
+                String payload = MAPPER.writeValueAsString(new RefundPaymentPayload(SCHEMA_VERSION, eventId,
+                        event.refundId().toString(), event.paymentOperationId().toString(),
+                        event.orderId().toString(), event.checkoutId() == null ? null : event.checkoutId().toString(),
+                        event.amountWon(), event.paymentIdempotencyKey(), event.createdAt().toString()));
+                records.add(new Outgoing(event.refundId().toString(), payload, eventId, SCHEMA_VERSION));
+            }
+            sender.send(kafka, topic, records, "Refund payment event publish");
+        }
+
+        public record RefundPaymentPayload(int schemaVersion, String eventId, String refundId,
+                String paymentOperationId, String orderId, String checkoutId, long amountWon,
+                String paymentIdempotencyKey, String occurredAt) {
         }
     }
 }
