@@ -33,7 +33,7 @@
    - 로컬 만료 checkout과 원격 예약 checkout 만료·비결제 취소는 EXPIRED 또는 CANCELLED outcome으로 REMOTE_RELEASE 포함 단계 실행
    - 만료 대상 checkout의 결제 결과는 checkout `cancellationTarget`이 EXPIRED이면 EXPIRED outcome으로 finalize
    - 원격 예약 checkout의 claim 대기는 REMOTE_CLAIM defer, 비캡처 취소·거절은 REMOTE_RELEASE 뒤 finalize
-   - `atlas.checkout.payment-process.enabled` 기본 `true`, `false`는 기존 단일 transaction rollback 경로
+   - flag는 [ADR-0218](ADR-0218-process-manager-cutover-gate-result.md)에서 삭제, 기본 경로
    - terminal이 아닌 결제 상태는 checkout, child order local 상태만 갱신
 4. `CheckoutPaymentProcessScheduler`가 due PENDING process를 재개
    - 최대 시도 초과 시 FAILED 정지와 pending, resumed, poll 지표 노출

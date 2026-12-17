@@ -11,8 +11,6 @@ import java.util.UUID;
  * 결제 owner 적용을 각자의 계약 호출로 실행한다.
  */
 public interface RefundPaymentProcessService {
-    boolean enabled();
-
     void schedule(UUID refundId, UUID paymentOperationId, OrderRefundPaymentStatus outcome, Instant now);
 
     boolean process(UUID refundId);

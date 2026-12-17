@@ -1,6 +1,5 @@
 package com.atlas.order.service.impl;
 
-import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.order.dto.response.OrderViewResponse;
 import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.inventory.dto.request.InventoryRequest;
@@ -27,7 +26,6 @@ import com.atlas.order.repository.OrderAttributionRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.config.ExpirySweepPolicy;
-import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderPaymentProcessService;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.dto.response.PaymentProviderLossResponse;
@@ -35,7 +33,6 @@ import com.atlas.payment.dto.response.PaymentResponse;
 import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentService;
-import com.atlas.settlement.service.SettlementService;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.Clock;
@@ -75,7 +72,6 @@ public final class OrderServiceImpl implements OrderService {
 
     private final OrderRepository repository;
     private final OrderItemRepository items;
-    private final OrderFulfillmentService fulfillmentService;
     private final BuyerLockRepository buyerLockRepository;
     private final TransactionTemplate transactions;
     private final HistoryReader history;
@@ -83,7 +79,6 @@ public final class OrderServiceImpl implements OrderService {
     private final InventoryService inventory;
     private final PaymentService payments;
     private final SellerSkuService sellerSkus;
-    private final SettlementService settlement;
     private final Clock clock;
     private final Duration checkoutWindow;
     private final ExpirySweepPolicy expirySweep;
@@ -94,8 +89,8 @@ public final class OrderServiceImpl implements OrderService {
 
     public OrderServiceImpl(PlatformTransactionManager transactionManager, OrderRepository repository,
             OrderItemRepository items, BuyerLockRepository buyerLockRepository,
-            OrderFulfillmentService fulfillmentService, AdmissionService admission, InventoryService inventory,
-            PaymentService payments, SellerSkuService sellerSkus, SettlementService settlement, Clock clock,
+            AdmissionService admission, InventoryService inventory,
+            PaymentService payments, SellerSkuService sellerSkus, Clock clock,
             @Value("${atlas.checkout-window:PT10M}") Duration checkoutWindow,
             @Value("${atlas.orders.expiry-sweep-batch-size:100}") int expirySweepBatchSize,
             @Value("${atlas.orders.expiry-sweep-time-budget:PT2S}") Duration expirySweepTimeBudget,
@@ -103,13 +98,11 @@ public final class OrderServiceImpl implements OrderService {
         this.repository = Objects.requireNonNull(repository);
         this.items = Objects.requireNonNull(items);
         this.buyerLockRepository = Objects.requireNonNull(buyerLockRepository);
-        this.fulfillmentService = Objects.requireNonNull(fulfillmentService);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.history = new HistoryReader(repository, this.transactions);
         this.admission = Objects.requireNonNull(admission);
         this.inventory = Objects.requireNonNull(inventory);
         this.payments = Objects.requireNonNull(payments);
-        this.settlement = Objects.requireNonNull(settlement);
         this.sellerSkus = Objects.requireNonNull(sellerSkus);
         this.clock = Objects.requireNonNull(clock);
         this.checkoutWindow = Objects.requireNonNull(checkoutWindow);
@@ -315,7 +308,7 @@ public final class OrderServiceImpl implements OrderService {
                 && order.state() != OrderState.CANCEL_PENDING && order.state() != OrderState.PAYMENT_VOID_PENDING) {
             return find(orderId);
         }
-        if (payment != null && paymentProcess != null && paymentProcess.enabled()
+        if (payment != null
                 && (order.state() == OrderState.CANCEL_PENDING || order.state() == OrderState.PAYMENT_VOID_PENDING)) {
             return completeOrderProcess(orderId, payment, order.state());
         }
@@ -389,15 +382,7 @@ public final class OrderServiceImpl implements OrderService {
         if (current.state().isTerminal()) return find(orderId);
         PaymentResponse payment = payments.find(orderId);
         if (payment == null) return cancelWithoutPayment(orderId);
-        if (paymentProcess != null && paymentProcess.enabled()) {
-            return completeOrderProcess(orderId, payment, OrderState.CANCEL_PENDING);
-        }
-        payment = payments.reconcileForCancellation(orderId, idempotencyKey);
-        if (payment.state() == PaymentState.AUTHORIZED
-                || (payment.state() == PaymentState.DECLINED && payment.authorizationActive())) {
-            payment = payments.voidAuthorization(orderId, idempotencyKey + ":void");
-        }
-        return applyPayment(orderId, payment);
+        return completeOrderProcess(orderId, payment, OrderState.CANCEL_PENDING);
     }
 
     private OrderViewResponse.Order completeOrderProcess(UUID orderId, PaymentResponse payment, OrderState state) {
@@ -519,9 +504,6 @@ public final class OrderServiceImpl implements OrderService {
     }
 
     private OrderViewResponse.Order applyPayment(UUID orderId, PaymentResponse snapshot) {
-        if (paymentProcess == null || !paymentProcess.enabled()) {
-            return applyPaymentLegacy(orderId, snapshot);
-        }
         PaymentResponse payment = Objects.requireNonNullElse(payments.find(orderId), snapshot);
         PurchaseOrder preview = findOrder(orderId);
         PaymentProcessOutcome outcome = paymentOutcome(payment, preview.state());
@@ -581,70 +563,6 @@ public final class OrderServiceImpl implements OrderService {
                     ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_PENDING;
             case CAPTURED, VOIDED -> throw new IllegalStateException("Terminal payment state requires process");
         };
-    }
-
-    private OrderViewResponse.Order applyPaymentLegacy(UUID orderId, PaymentResponse snapshot) {
-        return transactions.execute(status -> {
-            PurchaseOrder order = lockOrder(orderId);
-            // 잠금 밖에서 받은 스냅숏 대신 주문 행 잠금 아래에서 결제 상태를 다시 읽는다. 다른 인스턴스가 그
-            // 사이 PAID를 커밋했으면 스냅숏은 오래된 값이다(EXP-118 H2, CheckoutPaymentServiceImpl과 같은 이유).
-            PaymentResponse payment = Objects.requireNonNullElse(payments.find(orderId), snapshot);
-            if (order.source() == OrderSource.CAMPAIGN) {
-                buyerLockRepository.lockBuyer(order.campaignId() + ":" + order.buyerRef());
-                admission.releaseCheckoutSlot(order.campaignId(), order.ticketId(),
-                        CheckoutSlotReleaseReason.INITIAL_AUTHORIZE_SUBMITTED);
-            }
-            OrderState next = switch (payment.state()) {
-                case CAPTURED -> {
-                    recordCapture(order, payment);
-                    if (order.state() != OrderState.PAID) inventory.claimAll(orderId);
-                    yield OrderState.PAID;
-                }
-                case DECLINED -> {
-                    if (payment.authorizationActive()) yield OrderState.PAYMENT_VOID_PENDING;
-                    inventory.releaseAll(orderId);
-                    yield order.state() == OrderState.CANCEL_PENDING ? OrderState.CANCELLED : OrderState.FAILED;
-                }
-                case VOIDED -> {
-                    inventory.releaseAll(orderId);
-                    yield order.state() == OrderState.CANCEL_PENDING ? OrderState.CANCELLED : OrderState.FAILED;
-                }
-                case VOID_PENDING -> order.state() == OrderState.CANCEL_PENDING
-                        ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_VOID_PENDING;
-                case UNKNOWN -> order.state() == OrderState.CANCEL_PENDING
-                        ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_UNKNOWN;
-                case NOT_STARTED -> order.state() == OrderState.CANCEL_PENDING
-                        ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_SUBMITTED;
-                case AUTHORIZATION_PENDING, AUTHORIZED, CAPTURE_PENDING -> order.state() == OrderState.CANCEL_PENDING
-                        ? OrderState.CANCEL_PENDING : OrderState.PAYMENT_PENDING;
-            };
-            updateOrderState(orderId, next, payment.attemptId(), clock.instant());
-            if (next == OrderState.PAID) fulfillmentService.initialize(orderId);
-            if (next.isTerminal() && !payment.authorizationActive() && payment.attemptId() != null) {
-                payments.markOwnerApplied(payment.attemptId());
-            }
-            return toResponse(requireOrder(orderId));
-        });
-    }
-
-    private void recordCapture(PurchaseOrder order, PaymentResponse payment) {
-        if (payment.attemptId() == null) {
-            throw new OrderException(OrderException.Code.CONFLICT, "Captured payment has no attempt id");
-        }
-        List<OrderItem> orderItems = items.findByOrderOrderIdOrderBySkuIdAsc(order.orderId());
-        if (orderItems.isEmpty()) {
-            throw new OrderException(OrderException.Code.CONFLICT, "Captured order has no item snapshot");
-        }
-        UUID sellerId = orderItems.get(0).sellerId();
-        long grossAmountWon = 0;
-        for (OrderItem item : orderItems) {
-            if (!sellerId.equals(item.sellerId())) {
-                throw new OrderException(OrderException.Code.CONFLICT, "Captured order contains multiple sellers");
-            }
-            grossAmountWon = Math.addExact(grossAmountWon, item.lineTotalWon());
-        }
-        settlement.recordCapture(new SettlementPostingRequest.Capture(
-                order.orderId(), payment.attemptId(), sellerId, grossAmountWon));
     }
 
     private void expire(PurchaseOrder order) {

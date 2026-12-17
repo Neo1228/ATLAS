@@ -109,7 +109,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         this.expirySweepLock = expirySweepLock;
     }
 
-    @Autowired(required = false)
+    @Autowired
     void setCheckoutPaymentProcessService(CheckoutPaymentProcessService checkoutProcess) {
         this.checkoutProcess = checkoutProcess;
     }
@@ -151,21 +151,11 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 }
                 if (children.stream().anyMatch(order -> order.checkoutExpiresAt() == null
                         || !now.isBefore(order.checkoutExpiresAt()))) {
-                    if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)
-                            || (checkoutProcess != null && checkoutProcess.enabled())) {
-                        checkout.markExpiryCancellation();
-                        for (PurchaseOrder order : children) {
-                            order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), now);
-                        }
-                        checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), now);
-                        return checkout;
-                    }
+                    checkout.markExpiryCancellation();
                     for (PurchaseOrder order : children) {
-                        inventory.releaseAll(order.orderId());
-                        releaseCouponReservation(order, now);
-                        order.updateState(OrderState.EXPIRED, order.paymentAttemptId(), now);
+                        order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), now);
                     }
-                    checkout.update(BuyerCheckoutState.EXPIRED, checkout.totalWon(), now);
+                    checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), now);
                     return checkout;
                 }
                 for (PurchaseOrder order : children) {
@@ -196,12 +186,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             payments.abandonUnstartedCheckout(checkoutId);
         }
         if (prepared != null && prepared.state() == BuyerCheckoutState.CANCEL_PENDING) {
-            if (checkoutProcess != null && checkoutProcess.enabled()) {
-                completeCancellationProcess(prepared);
-            } else if (checkoutHasRemoteReservation(checkoutId)) {
-                // 만료된 원격 checkout은 로컬 재고가 없다. 원격 해제를 시도한 뒤 기존 만료 응답 계약을 유지한다.
-                finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
-            }
+            completeCancellationProcess(prepared);
         }
         if (prepared == null || (prepared.state() != BuyerCheckoutState.PAYMENT_PENDING
                 && prepared.state() != BuyerCheckoutState.PAYMENT_UNKNOWN)) {
@@ -288,7 +273,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             // 아래 일반 경로가 provider 결과로 수렴시킨다.
             return toResponse(closeCancellationWithoutProviderWork(checkoutId, leaseOwner));
         }
-        if (cancellationRequested && checkoutProcess != null && checkoutProcess.enabled()) {
+        if (cancellationRequested) {
             PaymentResponse currentPayment = payments.findCheckout(checkoutId);
             if (currentPayment != null && !noProviderWork(currentPayment)) {
                 return completeCheckoutProcess(checkoutId, currentPayment);
@@ -396,20 +381,11 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                     checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
                     return checkout;
                 }
-                if (checkoutProcess != null && checkoutProcess.enabled()) {
-                    for (PurchaseOrder order : children) {
-                        order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
-                    }
-                    checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
-                    localProcessCancel[0] = true;
-                    return checkout;
-                }
                 for (PurchaseOrder order : children) {
-                    inventory.releaseAll(order.orderId());
-                    releaseCouponReservation(order, clock.instant());
-                    order.updateState(OrderState.CANCELLED, order.paymentAttemptId(), clock.instant());
+                    order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
                 }
-                checkout.update(BuyerCheckoutState.CANCELLED, checkout.totalWon(), clock.instant());
+                checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
+                localProcessCancel[0] = true;
                 return checkout;
             }
             if (checkout.state() == BuyerCheckoutState.PAYMENT_PENDING
@@ -442,11 +418,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         if (checkoutHasRemoteReservation(checkoutId)) {
             PaymentResponse currentPayment = payments.findCheckout(checkoutId);
             if (currentPayment == null || currentPayment.state() == PaymentState.NOT_STARTED) {
-                if (checkoutProcess != null && checkoutProcess.enabled()) {
-                    return completeCancellationProcess(marked);
-                }
-                return finishRemoteCancellation(
-                        checkoutId, BuyerCheckoutState.CANCELLED, OrderState.CANCELLED, leaseOwner);
+                return completeCancellationProcess(marked);
             }
         }
         PaymentResponse currentPayment = payments.findCheckout(checkoutId);
@@ -464,25 +436,13 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             // CANCEL_PENDING 으로 두어 provider 결과(void/캡처)로 수렴시킨다.
             if (payments.abandonUnstartedCheckout(checkoutId)) {
                 if (checkoutHasRemoteReservation(checkoutId)) {
-                    if (checkoutProcess != null && checkoutProcess.enabled()) {
-                        return completeCancellationProcess(marked);
-                    }
-                    return finishRemoteCancellation(checkoutId, BuyerCheckoutState.CANCELLED,
-                            OrderState.CANCELLED, leaseOwner);
+                    return completeCancellationProcess(marked);
                 }
                 return toResponse(closeCancellationWithoutProviderWork(checkoutId, leaseOwner));
             }
             return toResponse(marked);
         }
-        if (checkoutProcess != null && checkoutProcess.enabled()) {
-            return completeCheckoutProcess(checkoutId, currentPayment);
-        }
-        PaymentResponse payment = payments.reconcileCheckoutForCancellation(checkoutId, idempotencyKey);
-        if (payment.state() == PaymentState.AUTHORIZED
-                || (payment.state() == PaymentState.DECLINED && payment.authorizationActive())) {
-            payment = payments.voidCheckoutAuthorization(checkoutId, idempotencyKey + ":void");
-        }
-        return applyPaymentResult(checkoutId, payment, leaseOwner);
+        return completeCheckoutProcess(checkoutId, currentPayment);
     }
 
     @Override
@@ -592,10 +552,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         if (snapshot == null || !checkoutId.equals(snapshot.checkoutId())) {
             throw new OrderException(OrderException.Code.CONFLICT, "Payment result does not match checkout");
         }
-        if (checkoutProcess != null && checkoutProcess.enabled()) {
-            return applyPaymentResultProcess(checkoutId, snapshot, leaseOwner);
-        }
-        return applyPaymentResultLegacy(checkoutId, snapshot, leaseOwner);
+        return applyPaymentResultProcess(checkoutId, snapshot, leaseOwner);
     }
 
     private CheckoutResponse applyPaymentResultProcess(UUID checkoutId, PaymentResponse snapshot, UUID leaseOwner) {
@@ -685,150 +642,6 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         };
     }
 
-    private CheckoutResponse applyPaymentResultLegacy(UUID checkoutId, PaymentResponse snapshot, UUID leaseOwner) {
-        if (snapshot == null || !checkoutId.equals(snapshot.checkoutId())) {
-            throw new OrderException(OrderException.Code.CONFLICT, "Payment result does not match checkout");
-        }
-        boolean[] fenced = {false};
-        boolean[] cancellationRequestedForRemoteCleanup = {false};
-        boolean[] remoteReservationForCleanup = {false};
-        PaymentResponse[] applied = {snapshot};
-        BuyerCheckout updated = transactions.execute(status -> {
-            BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
-                    .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
-            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) {
-                fenced[0] = true;
-                return checkout;
-            }
-            // 결제 결과는 checkout 행을 잠근 뒤 다시 읽는다. 호출자가 들고 온 스냅숏은 잠금 밖에서 읽은 값이라,
-            // 다른 인스턴스가 그 사이 캡처를 끝내고 PAID를 커밋했으면 오래된 값이다. 결제 소유자 잠금
-            // (OrderServiceImpl.OwnerLocks)은 JVM 안에서만 직렬화하므로 인스턴스가 둘 이상이면 이 재조회만이 PAID를
-            // PAYMENT_PENDING으로 되돌리는 쓰기를 막는다(EXP-118 H2). 결제 상태는 앞으로만 가므로 잠금 아래에서
-            // 읽은 값은 스냅숏보다 오래되지 않는다.
-            PaymentResponse payment = Objects.requireNonNullElse(payments.findCheckout(checkoutId), snapshot);
-            applied[0] = payment;
-            List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
-            if (children.isEmpty()) throw new OrderException(OrderException.Code.CONFLICT, "Checkout has no orders");
-            boolean cancellationRequested = checkout.state() == BuyerCheckoutState.CANCEL_PENDING
-                    || checkout.state() == BuyerCheckoutState.CANCELLED;
-            cancellationRequestedForRemoteCleanup[0] = cancellationRequested;
-            remoteReservationForCleanup[0] = children.stream().anyMatch(order -> order.reservationWorkflowId() != null);
-            var now = clock.instant();
-            boolean terminal = checkout.state() == BuyerCheckoutState.FAILED
-                    || checkout.state() == BuyerCheckoutState.CANCELLED
-                    || checkout.state() == BuyerCheckoutState.EXPIRED;
-            if (terminal && children.stream().allMatch(order -> order.state().isTerminal())
-                    && orderRefunds.hasClaimRejectedRefund(checkoutId)) {
-                // claim 거절 보상을 끝낸 checkout을 늦은 capture webhook이 다시 열지 않는다.
-                return checkout;
-            }
-            if (payment.state() == PaymentState.CAPTURED) {
-                List<SettlementPostingRequest.SellerOrderAllocation> allocations = new ArrayList<>();
-                long total = 0;
-                for (PurchaseOrder order : children) {
-                    List<OrderItem> orderItems = items.findByOrderOrderIdOrderBySkuIdAsc(order.orderId());
-                    if (orderItems.isEmpty()) throw new OrderException(OrderException.Code.CONFLICT, "Order has no immutable items");
-                    long amount = 0;
-                    for (OrderItem item : orderItems) {
-                        if (!order.sellerId().equals(item.sellerId())) throw new OrderException(OrderException.Code.CONFLICT, "Order item seller mismatch");
-                        amount = Math.addExact(amount, item.lineTotalWon());
-                    }
-                    total = Math.addExact(total, amount);
-                    allocations.add(new SettlementPostingRequest.SellerOrderAllocation(order.orderId(), order.sellerId(), amount));
-                }
-                if (total != checkout.totalWon()) throw new OrderException(OrderException.Code.CONFLICT, "Checkout item total mismatch");
-                settlement.recordCheckoutCapture(
-                        new SettlementPostingRequest.CheckoutSettlement(checkoutId, payment.attemptId(), total, allocations));
-                boolean remoteCheckout = children.stream().anyMatch(order -> order.reservationWorkflowId() != null);
-                if (remoteCheckout && !remoteInventoryClaimed(children)) {
-                    // 매입은 확정됐지만 원격 claim이 기록되지 않았다. 판매 확정 전까지 PAID로 올리지 않는다.
-                    for (PurchaseOrder order : children) {
-                        order.updateState(OrderState.INVENTORY_CLAIM_PENDING, payment.attemptId(), now);
-                    }
-                    checkout.update(BuyerCheckoutState.INVENTORY_CLAIM_PENDING, checkout.totalWon(), now);
-                } else {
-                    for (PurchaseOrder order : children) {
-                        if (order.state() != OrderState.PAID) {
-                            // 원격 재고는 매입 전에 claim했으므로 로컬 재고를 다시 claim하지 않는다.
-                            if (order.reservationWorkflowId() == null) inventory.claimAll(order.orderId());
-                            redeemCouponReservation(order, now);
-                            order.updateState(OrderState.PAID, payment.attemptId(), now);
-                            fulfillment.initialize(order.orderId());
-                        }
-                    }
-                    checkout.update(BuyerCheckoutState.PAID, checkout.totalWon(), now);
-                }
-            } else if (payment.state() == PaymentState.DECLINED || payment.state() == PaymentState.VOIDED) {
-                if (payment.authorizationActive()) {
-                    for (PurchaseOrder order : children) {
-                        order.updateState(OrderState.PAYMENT_VOID_PENDING, payment.attemptId(), now);
-                    }
-                    checkout.update(cancellationRequested ? BuyerCheckoutState.CANCEL_PENDING
-                            : BuyerCheckoutState.PAYMENT_PENDING, checkout.totalWon(), now);
-                } else {
-                    if (remoteReservationForCleanup[0]) {
-                        for (PurchaseOrder order : children) {
-                            order.updateState(OrderState.CANCEL_PENDING, payment.attemptId(), now);
-                        }
-                        checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), now);
-                    } else {
-                        OrderState terminalOrderState = cancellationRequested
-                                ? OrderState.CANCELLED : OrderState.FAILED;
-                        BuyerCheckoutState terminalCheckoutState = cancellationRequested
-                                ? BuyerCheckoutState.CANCELLED : BuyerCheckoutState.FAILED;
-                        for (PurchaseOrder order : children) {
-                            if (order.state() != OrderState.CANCELLED && order.state() != OrderState.FAILED) {
-                                inventory.releaseAll(order.orderId());
-                                releaseCouponReservation(order, now);
-                                order.updateState(terminalOrderState, payment.attemptId(), now);
-                            }
-                        }
-                        checkout.update(terminalCheckoutState, checkout.totalWon(), now);
-                    }
-                }
-            } else {
-                OrderState childState;
-                BuyerCheckoutState checkoutState;
-                if (cancellationRequested) {
-                    childState = payment.state() == PaymentState.VOID_PENDING
-                            ? OrderState.PAYMENT_VOID_PENDING : OrderState.CANCEL_PENDING;
-                    checkoutState = BuyerCheckoutState.CANCEL_PENDING;
-                } else {
-                    childState = switch (payment.state()) {
-                        case UNKNOWN -> OrderState.PAYMENT_UNKNOWN;
-                        case VOID_PENDING -> OrderState.PAYMENT_VOID_PENDING;
-                        default -> OrderState.PAYMENT_PENDING;
-                    };
-                    checkoutState = payment.state() == PaymentState.UNKNOWN
-                            ? BuyerCheckoutState.PAYMENT_UNKNOWN : BuyerCheckoutState.PAYMENT_PENDING;
-                }
-                for (PurchaseOrder order : children) order.updateState(childState, payment.attemptId(), now);
-                checkout.update(checkoutState, checkout.totalWon(), now);
-            }
-            if (payment.attemptId() != null
-                    && (checkout.state() == BuyerCheckoutState.PAID
-                    || checkout.state() == BuyerCheckoutState.FAILED
-                    || checkout.state() == BuyerCheckoutState.CANCELLED
-                    || checkout.state() == BuyerCheckoutState.EXPIRED)
-                    && !payment.authorizationActive()) {
-                payments.markOwnerApplied(payment.attemptId());
-            }
-            return checkout;
-        });
-        if (fenced[0]) return toResponse(updated);
-        PaymentResponse payment = applied[0];
-        if (remoteReservationForCleanup[0]
-                && (payment.state() == PaymentState.DECLINED || payment.state() == PaymentState.VOIDED)
-                && !payment.authorizationActive() && updated.state() == BuyerCheckoutState.CANCEL_PENDING) {
-            BuyerCheckoutState terminalCheckout = cancellationRequestedForRemoteCleanup[0]
-                    ? BuyerCheckoutState.CANCELLED : BuyerCheckoutState.FAILED;
-            OrderState terminalOrder = cancellationRequestedForRemoteCleanup[0]
-                    ? OrderState.CANCELLED : OrderState.FAILED;
-            return finishRemoteCancellation(checkoutId, terminalCheckout, terminalOrder, leaseOwner);
-        }
-        return toResponse(updated);
-    }
-
     @Override
     public int expireDueCheckouts() {
         // Same reasoning as expireDueOrders: one replica per tick, others skip.
@@ -858,33 +671,12 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                             || order.checkoutExpiresAt() == null || sweepNow.isBefore(order.checkoutExpiresAt()))) {
                         return 0;
                     }
-                    if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
-                        checkout.markExpiryCancellation();
-                        for (PurchaseOrder order : children) {
-                            order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), sweepNow);
-                        }
-                        checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
-                        if (checkoutProcess != null && checkoutProcess.enabled()) {
-                            processManaged[0] = true;
-                            return 1;
-                        }
-                        return 2;
-                    }
-                    if (checkoutProcess != null && checkoutProcess.enabled()) {
-                        checkout.markExpiryCancellation();
-                        for (PurchaseOrder order : children) {
-                            order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), sweepNow);
-                        }
-                        checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
-                        processManaged[0] = true;
-                        return 1;
-                    }
+                    checkout.markExpiryCancellation();
                     for (PurchaseOrder order : children) {
-                        inventory.releaseAll(order.orderId());
-                        releaseCouponReservation(order, clock.instant());
-                        order.updateState(OrderState.EXPIRED, order.paymentAttemptId(), clock.instant());
+                        order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), sweepNow);
                     }
-                    checkout.update(BuyerCheckoutState.EXPIRED, checkout.totalWon(), clock.instant());
+                    checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
+                    processManaged[0] = true;
                     return 1;
                 });
                 if (processManaged[0]) {
@@ -892,10 +684,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                     if (checkoutProcess.process(checkoutId)) expired += 1;
                     continue;
                 }
-                if (changed != null && changed == 2) {
-                    finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
-                }
-                expired += changed == null ? 0 : (changed == 2 ? 1 : changed);
+                expired += changed == null ? 0 : changed;
             } catch (RuntimeException failure) {
                 // 한 checkout의 원격 해제·잠금 실패가 같은 sweep의 다른 만료 checkout을 막지 않게 한다.
                 LOGGER.warn("Checkout expiry sweep failed checkoutId={} failureType={}",
@@ -999,18 +788,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 // 원격 예약은 로컬 inventory.releaseAll 대상이 아니다. 호출자가 finishRemoteCancellation을 맡는다.
                 return checkout;
             }
-            if (checkoutProcess != null && checkoutProcess.enabled()) {
-                processManaged[0] = true;
-                return checkout;
-            }
-            for (PurchaseOrder order : children) {
-                if (order.state() != OrderState.CANCELLED && !order.state().isTerminal()) {
-                    inventory.releaseAll(order.orderId());
-                    releaseCouponReservation(order, now);
-                    order.updateState(OrderState.CANCELLED, order.paymentAttemptId(), now);
-                }
-            }
-            checkout.update(BuyerCheckoutState.CANCELLED, checkout.totalWon(), now);
+            processManaged[0] = true;
             return checkout;
         }));
         if (!processManaged[0]) return closed;

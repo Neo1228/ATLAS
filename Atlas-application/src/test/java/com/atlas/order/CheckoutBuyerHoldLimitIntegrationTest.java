@@ -189,7 +189,8 @@ class CheckoutBuyerHoldLimitIntegrationTest extends PayPalIntegrationTestSupport
         checkoutPayments.cancel(nextHold.checkoutId(), "next-release-" + UUID.randomUUID());
         checkoutPayments.cancel(otherHold.checkoutId(), "other-release-" + UUID.randomUUID());
         jdbc.update("UPDATE buyer_checkout SET created_at = created_at - interval '31 minutes', "
-                + "updated_at = updated_at - interval '31 minutes' WHERE buyer_ref = ?", hoarder);
+                + "updated_at = updated_at - interval '31 minutes', "
+                + "cancellation_requested_at = cancellation_requested_at - interval '31 minutes' WHERE buyer_ref = ?", hoarder);
         carts.setItemQuantity(sku.sellerId(), hoarder, sku.skuId(), 1);
         assertThat(checkouts.checkout(hoarder, "after-cooldown-" + UUID.randomUUID()).state())
                 .isEqualTo(BuyerCheckoutState.RESERVED);

@@ -73,7 +73,6 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
     private final AdmissionService admission;
     private final TransactionTemplate transactions;
     private final Clock clock;
-    private final boolean enabled;
     private final Duration leaseDuration;
     private final int maxAttempts;
     private final Duration retryBase;
@@ -82,7 +81,6 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
             OrderItemRepository items, OrderFulfillmentService fulfillment, InventoryService inventory,
             PaymentService payments, SettlementService settlement, AdmissionService admission,
             PlatformTransactionManager transactionManager, Clock clock,
-            @Value("${atlas.order.payment-process.enabled:false}") boolean enabled,
             @Value("${atlas.order.payment-process.lease-duration:PT30S}") Duration leaseDuration,
             @Value("${atlas.order.payment-process.max-attempts:8}") int maxAttempts,
             @Value("${atlas.order.payment-process.retry-base:PT1S}") Duration retryBase) {
@@ -96,15 +94,9 @@ public class OrderPaymentProcessServiceImpl implements OrderPaymentProcessServic
         this.admission = Objects.requireNonNull(admission);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.clock = Objects.requireNonNull(clock);
-        this.enabled = enabled;
         this.leaseDuration = Objects.requireNonNull(leaseDuration);
         this.maxAttempts = maxAttempts;
         this.retryBase = Objects.requireNonNull(retryBase);
-    }
-
-    @Override
-    public boolean enabled() {
-        return enabled;
     }
 
     @Override

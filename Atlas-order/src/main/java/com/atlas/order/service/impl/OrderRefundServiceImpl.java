@@ -330,7 +330,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 transactions.execute(status -> {
                     refunds.updatePaymentStatus(reserved.refundId(), OrderRefundPaymentStatus.FAILED);
                     UUID operationId = refunds.paymentOperationId(reserved.refundId()).orElse(null);
-                    if (refundProcess != null && refundProcess.enabled() && operationId != null) {
+                    if (operationId != null) {
                         refundProcess.schedule(reserved.refundId(), operationId,
                                 OrderRefundPaymentStatus.FAILED, clock.instant());
                         processManaged[0] = true;
@@ -558,28 +558,17 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 throw conflict("PayPal refund facts do not match the order refund request");
             }
             refunds.linkPaymentOperation(reserved.refundId(), paymentOperationId);
-            boolean changed = refunds.updatePaymentStatus(reserved.refundId(), refundStatus(payment.status()));
+            refunds.updatePaymentStatus(reserved.refundId(), refundStatus(payment.status()));
             OrderRefundPaymentStatus currentStatus = refunds.paymentStatus(reserved.refundId());
             RefundRecord current = refunds.findByRefundId(reserved.refundId())
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND,
                             "Order refund request not found"));
             boolean terminal = currentStatus == OrderRefundPaymentStatus.COMPLETED
                     || currentStatus == OrderRefundPaymentStatus.FAILED;
-            boolean useProcess = terminal && refundProcess != null && refundProcess.enabled();
-            if (useProcess) {
+            if (terminal) {
                 refundProcess.schedule(current.refundId(), paymentOperationId, currentStatus, clock.instant());
-            } else {
-                if (changed && currentStatus == OrderRefundPaymentStatus.COMPLETED) {
-                    new RefundLedger(orders, items, refunds, inventory, settlement, returns, clock, restockService)
-                            .apply(current);
-                } else if (currentStatus == OrderRefundPaymentStatus.FAILED) {
-                    settlement.releaseRefundReservation(new SettlementPostingRequest.Refund(
-                            current.orderId(), current.refundId(), current.sellerId(),
-                            current.recordedAmountWon()));
-                }
-                if (terminal) payments.markRefundApplied(paymentOperationId);
             }
-            return new Finalized(current.refundId(), payment.providerRefundId(), useProcess);
+            return new Finalized(current.refundId(), payment.providerRefundId(), terminal);
         }));
         if (finalized.processScheduled()) refundProcess.process(finalized.refundId());
         RefundRecord updated = refunds.findByRefundId(finalized.refundId())

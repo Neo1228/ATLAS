@@ -2039,19 +2039,20 @@ assertUuidV7(paymentOrderId);
         try {
         mockMvc.perform(get("/api/checkouts/{checkoutId}/payment/return", checkout.checkoutId())
                         .param("token", token))
-                .andExpect(status().is5xxServerError());
+                .andExpect(status().is2xxSuccessful());
         assertThat(captureRequestCount()).isEqualTo(captureRequestsBeforeReturn + 1);
             OrderViewResponse.Order unchanged = orders.find(order.orderId());
             assertThat(unchanged.state()).isEqualTo(OrderState.PAYMENT_PENDING);
             assertThat(unchanged.paymentState()).isEqualTo(PaymentState.CAPTURED);
-            assertThat(unchanged.inventoryState()).isEqualTo(ReservationStatus.RESERVED);
+            // process manager는 단계별 local transaction이라 앞 단계(재고 claim, 매출 기록)는 남고 실패한 fulfillment 단계만 재시도 대기한다.
+            assertThat(unchanged.inventoryState()).isEqualTo(ReservationStatus.CLAIMED);
             InventoryResponse.Pool unchangedStock = inventory.find(sellerId, skuId);
             assertThat(unchangedStock.available()).isEqualTo(1);
-            assertThat(unchangedStock.reserved()).isEqualTo(1);
-            assertThat(unchangedStock.claimed()).isZero();
+            assertThat(unchangedStock.reserved()).isZero();
+            assertThat(unchangedStock.claimed()).isEqualTo(1);
             assertThat(jdbc.queryForObject(
                     "SELECT count(*) FROM settlement_journal WHERE source_attempt_id = ?",
-                    Integer.class, attemptId)).isZero();
+                    Integer.class, attemptId)).isEqualTo(1);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM order_fulfillment WHERE order_id = ?",
                     Integer.class, order.orderId())).isZero();
         } finally {

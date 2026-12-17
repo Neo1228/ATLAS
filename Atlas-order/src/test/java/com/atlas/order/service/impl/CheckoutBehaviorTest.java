@@ -301,9 +301,9 @@ class CheckoutBehaviorTest {
         when(orders.findReservedOrdersExpiredBy(any(Instant.class), any())).thenReturn(List.of());
 
         OrderServiceImpl service = new OrderServiceImpl(transactionManager(), orders, items,
-                mock(BuyerLockRepository.class), mock(OrderFulfillmentService.class),
+                mock(BuyerLockRepository.class),
                 mock(AdmissionService.class), inventory, mock(PaymentService.class),
-                mock(SellerSkuService.class), mock(SettlementService.class), fixedClock(),
+                mock(SellerSkuService.class), fixedClock(),
                 Duration.ofMinutes(10), 25, Duration.ofSeconds(2),
                 sweepLock());
 

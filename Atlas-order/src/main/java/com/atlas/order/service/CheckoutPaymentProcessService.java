@@ -11,8 +11,6 @@ import java.util.UUID;
  * payment 공개 계약을 각자의 transaction에서 호출한다.
  */
 public interface CheckoutPaymentProcessService {
-    boolean enabled();
-
     void schedule(UUID checkoutId, UUID attemptId, PaymentProcessOutcome outcome, Instant now);
 
     boolean process(UUID checkoutId);

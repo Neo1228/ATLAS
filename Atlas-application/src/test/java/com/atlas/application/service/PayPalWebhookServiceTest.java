@@ -23,7 +23,6 @@ import com.atlas.order.repository.ExpirySweepLockRepository;
 import com.atlas.order.repository.OrderItemRepository;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CheckoutPaymentService;
-import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderService;
 import com.atlas.order.service.impl.OrderServiceImpl;
@@ -34,7 +33,6 @@ import com.atlas.payment.dto.response.PaymentWebhookResponse;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PayPalWebhookRetryService;
 import com.atlas.payment.service.PaymentService;
-import com.atlas.settlement.service.SettlementService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -325,8 +323,8 @@ class PayPalWebhookServiceTest {
 
         OrderService orders = new OrderServiceImpl(transactionManager, orderRepository,
                 orderItems, mock(BuyerLockRepository.class),
-                mock(OrderFulfillmentService.class), mock(AdmissionService.class), inventory,
-                payments, mock(SellerSkuService.class), mock(SettlementService.class), Clock.systemUTC(),
+                mock(AdmissionService.class), inventory,
+                payments, mock(SellerSkuService.class), Clock.systemUTC(),
                 Duration.ofMinutes(10), 100, Duration.ofSeconds(2),
                 mock(ExpirySweepLockRepository.class));
         PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments, orders,

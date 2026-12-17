@@ -26,7 +26,7 @@
    - 각 단계는 owning 모듈의 공개 계약을 자기 transaction에서 호출
    - `FINALIZE`만 주문 local transaction으로 주문 상태와 fulfillment 갱신
    - settlement는 `(orderId, attemptId)` 멱등 계약, inventory는 reservation 상태 전이 멱등, admission은 slot release 멱등, owner 적용은 attempt 상태 확인으로 반복 실행 흡수
-3. `OrderServiceImpl`은 `atlas.order.payment-process.enabled=true`일 때 결제 결과를 process manager에 예약하고 즉시 한 번 실행
+3. `OrderServiceImpl`은 항상(과거 flag `atlas.order.payment-process.enabled=true`는 [ADR-0218](ADR-0218-process-manager-cutover-gate-result.md)에서 삭제) 결제 결과를 process manager에 예약하고 즉시 한 번 실행
    - 기본값 `true`, `false`로 되돌리면 기존 단일 transaction 경로 사용
    - terminal이 아닌 결제 상태는 기존처럼 주문 local 상태만 갱신
    - process 단계는 lease를 잡은 작업자만 완료 가능, lease 변경 시 완료 표시 거부
