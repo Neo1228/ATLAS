@@ -5,6 +5,7 @@ import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.BuyerCheckoutState;
+import com.atlas.order.model.LocationReservationState;
 import com.atlas.order.model.LocationReservationWorkflowState;
 import com.atlas.order.model.OrderState;
 import com.atlas.order.model.PaymentProcessOutcome;
@@ -49,10 +50,12 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     static final int STEP_FINALIZE = 8;
     static final int STEP_OWNER_APPLIED = 16;
     static final int STEP_REMOTE_CLAIM = 32;
+    static final int STEP_REMOTE_RELEASE = 64;
 
     private enum Step {
         SETTLEMENT(STEP_SETTLEMENT),
         REMOTE_CLAIM(STEP_REMOTE_CLAIM),
+        REMOTE_RELEASE(STEP_REMOTE_RELEASE),
         INVENTORY(STEP_INVENTORY),
         COUPON(STEP_COUPON),
         FINALIZE(STEP_FINALIZE),
@@ -118,11 +121,13 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     @Override
     public void schedule(UUID checkoutId, UUID attemptId, PaymentProcessOutcome outcome, Instant now) {
         int required = STEP_FINALIZE | STEP_INVENTORY | STEP_COUPON;
+        boolean remote = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId).stream()
+                .anyMatch(order -> order.reservationWorkflowId() != null);
         if (outcome == PaymentProcessOutcome.PAID) {
             required |= STEP_SETTLEMENT;
-            boolean remote = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId).stream()
-                    .anyMatch(order -> order.reservationWorkflowId() != null);
             if (remote) required |= STEP_REMOTE_CLAIM;
+        } else if (remote) {
+            required |= STEP_REMOTE_RELEASE;
         }
         if (attemptId != null) required |= STEP_OWNER_APPLIED;
         if (!processes.schedule(checkoutId, attemptId, outcome, required, now)) {
@@ -154,7 +159,12 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
             }
             return false;
         } catch (RemoteClaimPendingException deferred) {
-            processes.defer(checkoutId, leaseToken, clock.instant().plus(retryBase), clock.instant());
+            processes.defer(checkoutId, leaseToken, "REMOTE_CLAIM_PENDING",
+                    clock.instant().plus(retryBase), clock.instant());
+            return false;
+        } catch (RemoteReleasePendingException deferred) {
+            processes.defer(checkoutId, leaseToken, "REMOTE_RELEASE_PENDING",
+                    clock.instant().plus(retryBase), clock.instant());
             return false;
         } catch (RemoteClaimRejectedException rejected) {
             processes.abandon(checkoutId, leaseToken, "REMOTE_CLAIM_REJECTED", clock.instant());
@@ -189,6 +199,7 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
         switch (step) {
             case SETTLEMENT -> recordSettlement(record);
             case REMOTE_CLAIM -> verifyRemoteClaim(record);
+            case REMOTE_RELEASE -> releaseRemoteReservations(record);
             case INVENTORY -> changeInventory(record);
             case COUPON -> changeCoupons(record);
             case FINALIZE -> finalizeCheckout(record);
@@ -284,6 +295,24 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
         });
     }
 
+
+    private void releaseRemoteReservations(CheckoutPaymentProcessRecord record) {
+        LocationReservationService coordinator = locationReservations.orElseThrow(() -> new OrderException(
+                OrderException.Code.CONFLICT, "Remote inventory reservation service is unavailable"));
+        boolean pending = false;
+        for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(record.checkoutId())) {
+            if (order.reservationWorkflowId() == null) continue;
+            var response = coordinator.cancel(order.reservationWorkflowId());
+            boolean terminal = response.status() == LocationReservationWorkflowState.FAILED
+                    || response.status() == LocationReservationWorkflowState.CANCELLED;
+            boolean allReleased = !response.locations().isEmpty()
+                    && response.locations().stream().allMatch(location ->
+                    location.status() == LocationReservationState.RELEASED);
+            if (!terminal && !allReleased) pending = true;
+        }
+        if (pending) throw new RemoteReleasePendingException();
+    }
+
     private void verifyRemoteClaim(CheckoutPaymentProcessRecord record) {
         LocationReservationService coordinator = locationReservations.orElseThrow(() -> new OrderException(
                 OrderException.Code.CONFLICT, "Remote inventory reservation service is unavailable"));
@@ -326,6 +355,10 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     }
 
     private static final class RemoteClaimPendingException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    private static final class RemoteReleasePendingException extends RuntimeException {
         private static final long serialVersionUID = 1L;
     }
 

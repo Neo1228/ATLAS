@@ -393,6 +393,29 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
     }
 
     @Test
+    void remoteCancellationProcessReleasesReservationAndFinalizesCheckout() throws Exception {
+        Fixture fixture = fixture("remote-cancel-process");
+        UUID reservationId = UUID.randomUUID();
+        INVENTORY.enqueue(reserved(reservationId));
+        CheckoutResponse reserved = checkout(fixture.buyer());
+        takeCommand(5, TimeUnit.SECONDS);
+        checkoutProcesses.schedule(reserved.checkoutId(), null, PaymentProcessOutcome.CANCELLED,
+                Instant.now());
+        INVENTORY.enqueue(cancelled(reservationId));
+
+        assertThat(checkoutProcesses.process(reserved.checkoutId())).isTrue();
+
+        assertThat(checkoutState(reserved.checkoutId())).isEqualTo("CANCELLED");
+        assertThat(orderStates(reserved.checkoutId())).isEqualTo("CANCELLED");
+        assertThat(workflowStates(reserved.checkoutId())).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM checkout_payment_process WHERE checkout_id = ?",
+                String.class, reserved.checkoutId())).isEqualTo("DONE");
+        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath())
+                .endsWith("/reservations/cancel");
+    }
+
+    @Test
     void repeatedReturnWhileRemoteClaimIsOpenNeverCapturesAheadOfStock() throws Exception {
         for (String outcome : List.of("CLAIMED", "EXPIRED", "UNKNOWN")) {
             Fixture fixture = fixture("overlap-" + outcome);
