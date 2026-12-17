@@ -8,6 +8,7 @@ import com.atlas.order.model.BuyerCheckoutState;
 import com.atlas.order.model.LocationReservationState;
 import com.atlas.order.model.LocationReservationWorkflowState;
 import com.atlas.order.model.OrderState;
+import com.atlas.order.model.PaymentProcessOutcome;
 import com.atlas.order.persistence.entity.BuyerCheckout;
 import com.atlas.order.persistence.entity.PurchaseOrder;
 import com.atlas.order.repository.BuyerCheckoutRepository;
@@ -19,6 +20,7 @@ import com.atlas.order.dto.response.ClaimCompensationResponse;
 import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutFinalizationService;
+import com.atlas.order.service.CheckoutPaymentProcessService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.LocationReservationService;
 import java.time.Clock;
@@ -35,6 +37,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -64,6 +67,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
     private final CartService carts;
     private final SellerCouponService sellerCoupons;
     private final CheckoutPaymentService checkoutPayments;
+    private CheckoutPaymentProcessService checkoutProcess;
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final LocationReservationServiceImpl.MetricsSnapshot reservationPendingSnapshot = new LocationReservationServiceImpl.MetricsSnapshot(Duration.ofSeconds(5));
@@ -87,6 +91,11 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         this.checkoutPayments = Objects.requireNonNull(checkoutPayments);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.clock = Objects.requireNonNull(clock);
+    }
+
+    @Autowired(required = false)
+    void setCheckoutPaymentProcessService(CheckoutPaymentProcessService checkoutProcess) {
+        this.checkoutProcess = checkoutProcess;
     }
 
     @Override
@@ -221,6 +230,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
         // NEEDS_REVIEW는 운영자가 정리할 terminal workflow다. checkout을 계속 PENDING으로 두면
         // finalizer queue head를 영구 점유하므로 주문은 FAILED로 닫고 workflow만 운영자에게 남긴다.
         if (!terminal) return;
+        if (finishFailedCheckout(checkoutId, leaseOwner)) return;
         transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(
@@ -296,6 +306,7 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
 
     /** workflow mapping 없이 남은 checkout은 재시도로 복구할 수 없으므로 주문과 함께 terminal 실패로 정리한다. */
     private void failWithoutWorkflow(UUID checkoutId, UUID leaseOwner) {
+        if (finishFailedCheckout(checkoutId, leaseOwner)) return;
         transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(
@@ -314,6 +325,21 @@ public class CheckoutFinalizationServiceImpl implements CheckoutFinalizationServ
             checkout.update(BuyerCheckoutState.FAILED, checkout.totalWon(), now);
             return null;
         });
+    }
+
+    private boolean finishFailedCheckout(UUID checkoutId, UUID leaseOwner) {
+        if (checkoutProcess == null || !checkoutProcess.enabled()) return false;
+        Boolean active = transactions.execute(status -> {
+            BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
+                    .orElseThrow(() -> new OrderException(
+                            OrderException.Code.NOT_FOUND, "Buyer checkout not found"));
+            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) return false;
+            return checkout.state() == BuyerCheckoutState.RESERVATION_PENDING;
+        });
+        if (!Boolean.TRUE.equals(active)) return true;
+        checkoutProcess.schedule(checkoutId, null, PaymentProcessOutcome.FAILED, clock.instant());
+        checkoutProcess.process(checkoutId);
+        return true;
     }
 
     private void logFailure(String stage, UUID checkoutId, RuntimeException failure) {
