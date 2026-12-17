@@ -30,9 +30,14 @@ import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderReturnService;
 import com.atlas.order.service.OrderShipmentService;
+import com.atlas.order.model.PaymentProcessOutcome;
+import com.atlas.order.service.CheckoutPaymentProcessService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
+import com.atlas.payment.dto.response.PaymentResponse;
+import com.atlas.payment.service.PaymentService;
 import com.atlas.support.SharedPostgresContainer;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -107,6 +112,8 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
     @Autowired private InventoryCapacityAdjustmentService adjustments;
     @Autowired private CheckoutPaymentService checkoutPayments;
     @Autowired private LocationReservationService coordinator;
+    @Autowired private CheckoutPaymentProcessService checkoutProcesses;
+    @Autowired private PaymentService payments;
     @Autowired private CheckoutFinalizationService finalizer;
 
     @Autowired
@@ -345,6 +352,40 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         assertThat(localReservations(fixture)).isZero();
         assertThat(takeCommand(5, TimeUnit.SECONDS).getPath())
                 .endsWith("/reservations/" + reservationId + "/claim");
+    }
+
+    @Test
+    void capturedRemoteCheckoutWithPendingClaimDefersThenCompletesAfterClaim() throws Exception {
+        Fixture fixture = fixture("remote-defer");
+        UUID reservationId = UUID.randomUUID();
+        INVENTORY.enqueue(reserved(reservationId));
+        CheckoutResponse reserved = checkout(fixture.buyer());
+        takeCommand(5, TimeUnit.SECONDS);
+        PaymentResponse attempt = payments.prepareCheckout(reserved.checkoutId(),
+                BigDecimal.valueOf(reserved.totalWon()));
+        checkoutProcesses.schedule(reserved.checkoutId(), attempt.attemptId(),
+                PaymentProcessOutcome.PAID, Instant.now());
+
+        assertThat(checkoutProcesses.process(reserved.checkoutId())).isFalse();
+        assertThat(checkoutState(reserved.checkoutId())).isEqualTo("INVENTORY_CLAIM_PENDING");
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM checkout_payment_process WHERE checkout_id = ?",
+                String.class, reserved.checkoutId())).isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM settlement_journal WHERE checkout_id = ?",
+                Integer.class, reserved.checkoutId())).isEqualTo(1);
+
+        UUID workflowId = jdbc.queryForObject(
+                "SELECT reservation_workflow_id FROM purchase_order WHERE checkout_id = ?",
+                UUID.class, reserved.checkoutId());
+        INVENTORY.enqueue(transitioned(reservationId, "CLAIMED"));
+        assertThat(coordinator.claim(workflowId)).isEqualTo(
+                LocationReservationService.ClaimOutcome.CLAIMED);
+        assertThat(checkoutProcesses.process(reserved.checkoutId())).isTrue();
+        assertThat(checkoutState(reserved.checkoutId())).isEqualTo("PAID");
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM checkout_payment_process WHERE checkout_id = ?",
+                String.class, reserved.checkoutId())).isEqualTo("DONE");
     }
 
     @Test

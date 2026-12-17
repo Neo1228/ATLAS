@@ -16,8 +16,9 @@
 
 1. `checkout_payment_process` table 추가
    - key `checkout_id`, `attempt_id`, 목표 `outcome`, `required_steps`, `completed_steps`, lease, attempts, next_attempt_at, last_error_code
-2. 단계는 `SETTLEMENT`, `INVENTORY`, `COUPON`, `FINALIZE`, `OWNER_APPLIED`
+2. 단계는 `SETTLEMENT`, `REMOTE_CLAIM`, `INVENTORY`, `COUPON`, `FINALIZE`, `OWNER_APPLIED`
    - settlement는 `(checkoutId, attemptId)` 멱등 계약으로 checkout 원장을 기록
+   - remote claim은 원격 workflow가 CLAIMED인지 확인하고 대기 중이면 process를 defer
    - inventory는 로컬 child order reservation만 claim 또는 release
    - coupon은 child order의 제한 쿠폰 redemption을 redeem 또는 release
    - finalize는 주문 local transaction으로 checkout·child order 상태와 fulfillment 갱신
@@ -34,8 +35,8 @@
 | 조건 | 동작 |
 |---|---|
 | 로컬 checkout 정상 결제 | settlement, inventory, coupon, finalize, owner 적용 후 DONE |
-| 원격 예약 checkout claim 확정 capture | process manager 적용 |
-| 원격 예약 checkout claim 대기, 취소, 거절 | 기존 경로 유지 |
+| 원격 예약 checkout capture | process manager 적용, claim 대기는 REMOTE_CLAIM defer |
+| 원격 예약 checkout 비캡처 취소와 거절 | 기존 경로 유지 |
 | 단계 예외 | PENDING과 lease 해제, backoff 재시도 |
 | lease 상실 | 기존 작업자 완료 표시 거부 |
 | 최대 시도 초과 | FAILED로 정지, 운영 확인 대상 |
@@ -55,5 +56,5 @@
 ## 검증
 
 - `CheckoutPaymentProcessIntegrationTest`: capture 완료와 멱등 재호출, 단계 실패 PENDING 복구, 취소 inventory 해제와 finalize 검증
-- 기존 checkout 회귀: BuyerFlow, SplitAllocation, SellerCoupon, RemoteReservation(claim 확정 process 포함), CheckoutAmountOverflow, CheckoutBuyerHoldLimit, CheckoutCancelWithoutAttempt
+- 기존 checkout 회귀: BuyerFlow, SplitAllocation, SellerCoupon, RemoteReservation(claim 확정과 defer 복구 포함), CheckoutAmountOverflow, CheckoutBuyerHoldLimit, CheckoutCancelWithoutAttempt
 - schema 계약: BaselineSchema, EnumCheckConstraintContract, ModuleBoundary, ModularDataOwnership
