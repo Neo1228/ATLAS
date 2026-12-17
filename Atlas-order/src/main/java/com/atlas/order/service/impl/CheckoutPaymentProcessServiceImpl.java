@@ -21,6 +21,8 @@ import com.atlas.order.repository.OrderRepository;
 import com.atlas.order.service.CheckoutPaymentProcessService;
 import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.service.OrderFulfillmentService;
+import com.atlas.payment.dto.response.PaymentResponse;
+import com.atlas.payment.model.PaymentState;
 import com.atlas.payment.service.PaymentService;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
 import com.atlas.settlement.service.SettlementService;
@@ -51,8 +53,10 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
     static final int STEP_OWNER_APPLIED = 16;
     static final int STEP_REMOTE_CLAIM = 32;
     static final int STEP_REMOTE_RELEASE = 64;
+    static final int STEP_PROVIDER_VOID = 128;
 
     private enum Step {
+        PROVIDER_VOID(STEP_PROVIDER_VOID),
         SETTLEMENT(STEP_SETTLEMENT),
         REMOTE_CLAIM(STEP_REMOTE_CLAIM),
         REMOTE_RELEASE(STEP_REMOTE_RELEASE),
@@ -120,21 +124,35 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
 
     @Override
     public void schedule(UUID checkoutId, UUID attemptId, PaymentProcessOutcome outcome, Instant now) {
+        int required = requiredSteps(checkoutId, attemptId, outcome);
+        if (!processes.schedule(checkoutId, attemptId, outcome, required, now)) {
+            processes.find(checkoutId).filter(existing -> existing.outcome() != outcome).ifPresent(existing ->
+                    LOGGER.warn("Checkout payment process ignores conflicting outcome checkoutId={} existingOutcome={} newOutcome={}",
+                            checkoutId, existing.outcome(), outcome));
+        }
+    }
+
+    private int requiredSteps(UUID checkoutId, UUID attemptId, PaymentProcessOutcome outcome) {
         int required = STEP_FINALIZE | STEP_INVENTORY | STEP_COUPON;
         boolean remote = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId).stream()
                 .anyMatch(order -> order.reservationWorkflowId() != null);
         if (outcome == PaymentProcessOutcome.PAID) {
             required |= STEP_SETTLEMENT;
             if (remote) required |= STEP_REMOTE_CLAIM;
-        } else if (remote) {
-            required |= STEP_REMOTE_RELEASE;
+        } else {
+            if (remote) required |= STEP_REMOTE_RELEASE;
+            if (attemptId != null && providerVoidRequired(checkoutId)) required |= STEP_PROVIDER_VOID;
         }
         if (attemptId != null) required |= STEP_OWNER_APPLIED;
-        if (!processes.schedule(checkoutId, attemptId, outcome, required, now)) {
-            processes.find(checkoutId).filter(existing -> existing.outcome() != outcome).ifPresent(existing ->
-                    LOGGER.warn("Checkout payment process ignores conflicting outcome checkoutId={} existingOutcome={} newOutcome={}",
-                            checkoutId, existing.outcome(), outcome));
-        }
+        return required;
+    }
+
+    private boolean providerVoidRequired(UUID checkoutId) {
+        PaymentResponse payment = payments.findCheckout(checkoutId);
+        return payment != null && (payment.authorizationActive()
+                || payment.state() == PaymentState.VOID_PENDING || payment.state() == PaymentState.AUTHORIZATION_PENDING
+                || payment.state() == PaymentState.AUTHORIZED || payment.state() == PaymentState.CAPTURE_PENDING
+                || payment.state() == PaymentState.UNKNOWN);
     }
 
     @Override
@@ -162,6 +180,14 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
             processes.defer(checkoutId, leaseToken, "REMOTE_CLAIM_PENDING",
                     clock.instant().plus(retryBase), clock.instant());
             return false;
+        } catch (ProviderVoidPendingException deferred) {
+            processes.defer(checkoutId, leaseToken, "PROVIDER_VOID_PENDING",
+                    clock.instant().plus(retryBase), clock.instant());
+            return false;
+        } catch (ProviderOutcomeChangedException changed) {
+            processes.defer(checkoutId, leaseToken, "PROVIDER_OUTCOME_" + changed.outcome(), clock.instant(),
+                    clock.instant());
+            return process(checkoutId);
         } catch (RemoteReleasePendingException deferred) {
             processes.defer(checkoutId, leaseToken, "REMOTE_RELEASE_PENDING",
                     clock.instant().plus(retryBase), clock.instant());
@@ -197,6 +223,7 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
 
     private void execute(CheckoutPaymentProcessRecord record, Step step) {
         switch (step) {
+            case PROVIDER_VOID -> resolveProviderVoid(record);
             case SETTLEMENT -> recordSettlement(record);
             case REMOTE_CLAIM -> verifyRemoteClaim(record);
             case REMOTE_RELEASE -> releaseRemoteReservations(record);
@@ -207,6 +234,45 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
                 if (record.attemptId() != null) payments.markOwnerApplied(record.attemptId());
             }
         }
+    }
+
+    /**
+     * 취소 요청이 끝난 대상의 authorization을 provider에서 해제한다. 이 단계는 다른 금전·재고 단계보다 먼저
+     * 실행하므로 아직 적용한 효과가 없다. 승인이 캡처로 확정된 경쟁에서는 목표 outcome을 PAID로 바꿔
+     * 같은 process를 처음부터 다시 실행한다. 결과가 아직 불명확하면 lease를 반납하고 backoff 뒤 재시도한다.
+     */
+    private void resolveProviderVoid(CheckoutPaymentProcessRecord record) {
+        if (record.attemptId() == null) throw new ProviderVoidPendingException();
+        String key = "checkout-process-void:" + record.checkoutId() + ":" + record.attemptId();
+        PaymentResponse payment = payments.reconcileCheckoutForCancellation(record.checkoutId(), key + ":reconcile");
+        if (payment.state() == PaymentState.CAPTURED) {
+            replanPaid(record);
+        }
+        if (payment.state() == PaymentState.AUTHORIZED
+                || (payment.state() == PaymentState.DECLINED && payment.authorizationActive())) {
+            payment = payments.voidCheckoutAuthorization(record.checkoutId(), key + ":void");
+            if (payment.state() == PaymentState.CAPTURED) {
+                replanPaid(record);
+            }
+        }
+        if (payment.authorizationActive()
+                || payment.state() == PaymentState.VOID_PENDING
+                || payment.state() == PaymentState.AUTHORIZATION_PENDING
+                || payment.state() == PaymentState.AUTHORIZED
+                || payment.state() == PaymentState.CAPTURE_PENDING
+                || payment.state() == PaymentState.UNKNOWN) {
+            throw new ProviderVoidPendingException();
+        }
+    }
+
+    private void replanPaid(CheckoutPaymentProcessRecord record) {
+        UUID leaseToken = record.leaseToken();
+        int required = requiredSteps(record.checkoutId(), record.attemptId(), PaymentProcessOutcome.PAID);
+        if (leaseToken == null || !processes.replan(record.checkoutId(), leaseToken, record.attemptId(),
+                PaymentProcessOutcome.PAID, required, clock.instant())) {
+            throw new OrderException(OrderException.Code.CONFLICT, "Checkout process outcome cannot change after steps");
+        }
+        throw new ProviderOutcomeChangedException("PAID");
     }
 
     private void recordSettlement(CheckoutPaymentProcessRecord record) {
@@ -368,6 +434,22 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
 
     private static final class RemoteClaimRejectedException extends RuntimeException {
         private static final long serialVersionUID = 1L;
+    }
+
+    private static final class ProviderVoidPendingException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    private static final class ProviderOutcomeChangedException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        ProviderOutcomeChangedException(String outcome) {
+            super(outcome);
+        }
+
+        String outcome() {
+            return getMessage();
+        }
     }
 
     private void recordFailure(CheckoutPaymentProcessRecord record, UUID leaseToken, RuntimeException failure) {

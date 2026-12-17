@@ -268,6 +268,12 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             // 아래 일반 경로가 provider 결과로 수렴시킨다.
             return toResponse(closeCancellationWithoutProviderWork(checkoutId, leaseOwner));
         }
+        if (cancellationRequested && checkoutProcess != null && checkoutProcess.enabled()) {
+            PaymentResponse currentPayment = payments.findCheckout(checkoutId);
+            if (currentPayment != null && !noProviderWork(currentPayment)) {
+                return completeCheckoutProcess(checkoutId, currentPayment);
+            }
+        }
         PaymentResponse payment = cancellationRequested
                 ? payments.reconcileCheckoutForCancellation(checkoutId, idempotencyKey)
                 : remote
@@ -447,6 +453,9 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 return toResponse(closeCancellationWithoutProviderWork(checkoutId, leaseOwner));
             }
             return toResponse(marked);
+        }
+        if (checkoutProcess != null && checkoutProcess.enabled()) {
+            return completeCheckoutProcess(checkoutId, currentPayment);
         }
         PaymentResponse payment = payments.reconcileCheckoutForCancellation(checkoutId, idempotencyKey);
         if (payment.state() == PaymentState.AUTHORIZED
@@ -882,6 +891,17 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         checkoutProcess.schedule(checkout.checkoutId(), null, outcome, clock.instant());
         checkoutProcess.process(checkout.checkoutId());
         return find(checkout.checkoutId());
+    }
+
+    private CheckoutResponse completeCheckoutProcess(UUID checkoutId, PaymentResponse payment) {
+        BuyerCheckout checkout = transactions.execute(status -> requireCheckout(checkoutId));
+        PaymentProcessOutcome outcome = payment.state() == PaymentState.CAPTURED
+                ? PaymentProcessOutcome.PAID
+                : checkout.cancellationTarget() == BuyerCheckoutState.EXPIRED
+                        ? PaymentProcessOutcome.EXPIRED : PaymentProcessOutcome.CANCELLED;
+        checkoutProcess.schedule(checkoutId, payment.attemptId(), outcome, clock.instant());
+        checkoutProcess.process(checkoutId);
+        return find(checkoutId);
     }
 
     private boolean checkoutHasRemoteReservation(UUID checkoutId) {

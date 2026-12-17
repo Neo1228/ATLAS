@@ -87,6 +87,17 @@ public class CheckoutPaymentProcessRepository {
                 """, errorCode, Timestamp.from(now), checkoutId, leaseToken) == 1;
     }
 
+    /** provider 결과가 취소에서 결제 완료로 뒤집혔을 때 아직 단계를 적용하지 않은 process만 목표를 바꾼다. */
+    public boolean replan(UUID checkoutId, UUID leaseToken, UUID attemptId, PaymentProcessOutcome outcome,
+            int requiredSteps, Instant now) {
+        return jdbc.update("""
+                UPDATE checkout_payment_process
+                SET outcome = ?, required_steps = ?, attempt_id = COALESCE(attempt_id, ?),
+                    completed_steps = 0, updated_at = ?
+                WHERE checkout_id = ? AND status = 'PENDING' AND lease_token = ? AND completed_steps = 0
+                """, outcome.name(), requiredSteps, attemptId, Timestamp.from(now), checkoutId, leaseToken) == 1;
+    }
+
     public boolean markDone(UUID checkoutId, UUID leaseToken, Instant now) {
         return jdbc.update("""
                 UPDATE checkout_payment_process
