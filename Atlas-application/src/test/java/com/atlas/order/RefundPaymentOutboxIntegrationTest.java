@@ -22,11 +22,17 @@ import com.atlas.order.service.CartService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.RefundPaymentOutboxService;
+import com.atlas.application.service.PaymentRefundResultEventService;
 import com.atlas.application.service.RefundPaymentEventService;
 import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.payment.dto.response.PaymentRefundResponse;
+import com.atlas.payment.model.PaymentRefundResultStatus;
+import com.atlas.payment.dto.response.PaymentRefundResultResponse;
+import com.atlas.payment.persistence.projection.PaymentRefundResultOutboxRow;
+import com.atlas.payment.repository.PaymentRefundResultOutboxRepository;
+import com.atlas.payment.service.PaymentRefundResultOutboxService;
 import com.atlas.support.SharedPostgresContainer;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -45,6 +51,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 @SpringBootTest(properties = {
         "atlas.refund.outbox.enabled=true",
+        "atlas.payment.outbox.enabled=true",
         "atlas.refund.payment-process.enabled=true",
         "atlas.refund.outbox.relay.enabled=false",
         "atlas.refund.outbox.consumer.enabled=false",
@@ -76,6 +83,9 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired private RefundPaymentOutboxRepository outboxRepository;
     @Autowired private OrderRefundRepository refundRepository;
     @Autowired private RefundPaymentEventService eventService;
+    @Autowired private PaymentRefundResultOutboxService resultOutbox;
+    @Autowired private PaymentRefundResultOutboxRepository resultOutboxRepository;
+    @Autowired private PaymentRefundResultEventService resultEventService;
     @Autowired private InventoryService inventory;
     @Autowired private JdbcTemplate jdbc;
 
@@ -115,6 +125,39 @@ class RefundPaymentOutboxIntegrationTest extends PayPalIntegrationTestSupport {
         assertThat(journalCount(requested.refundId())).isEqualTo(1);
 
         eventService.apply(published.getFirst());
+        assertThat(journalCount(requested.refundId())).isEqualTo(1);
+        assertThat(inventory.find(fixture.sellerId(), fixture.skuId()).available()).isEqualTo(5);
+    }
+
+    @Test
+    void refundResultEnqueuesOutboxRelaysAndIsConsumedIdempotently() {
+        Fixture fixture = paidOrder();
+        RefundResponse.Refund requested = refunds.refund(request(fixture, "refund-result-outbox-key"));
+        RefundPaymentOutboxRow pending = outboxRepository.find(requested.refundId()).orElseThrow();
+        List<RefundResponse.RefundEvent> commands = new ArrayList<>();
+        assertThat(outbox.relay(10, Duration.ofSeconds(30), commands::addAll)).isEqualTo(1);
+        PaymentRefundResponse payment = eventService.apply(commands.getFirst());
+        UUID operationId = pending.paymentOperationId();
+
+        PaymentRefundResultOutboxRow result = resultOutboxRepository.find(operationId).orElseThrow();
+        assertThat(result.resultStatus()).isEqualTo("COMPLETED");
+        assertThat(result.amountWon()).isEqualTo(300);
+        assertThat(result.currency()).isEqualTo("KRW");
+
+        List<PaymentRefundResultResponse.Event> results = new ArrayList<>();
+        assertThat(resultOutbox.relay(10, Duration.ofSeconds(30), results::addAll)).isPositive();
+        PaymentRefundResultResponse.Event resultEvent = results.stream()
+                .filter(event -> operationId.equals(event.refundOperationId())).findFirst().orElseThrow();
+        assertThat(resultEvent.attemptId()).isEqualTo(payment.attemptId());
+        assertThat(resultEvent.status()).isEqualTo(PaymentRefundResultStatus.COMPLETED);
+        assertThat(resultEvent.amountWon()).isEqualTo(300);
+        assertThat(resultEvent.currency()).isEqualTo("KRW");
+        assertThat(resultEvent.aggregateVersion()).isEqualTo(1);
+        assertThat(resultOutboxRepository.find(operationId).orElseThrow().status()).isEqualTo("PUBLISHED");
+
+        resultEventService.apply(resultEvent);
+        assertThat(resultOutboxRepository.find(operationId).orElseThrow().status()).isEqualTo("DONE");
+        resultEventService.apply(resultEvent);
         assertThat(journalCount(requested.refundId())).isEqualTo(1);
         assertThat(inventory.find(fixture.sellerId(), fixture.skuId()).available()).isEqualTo(5);
     }

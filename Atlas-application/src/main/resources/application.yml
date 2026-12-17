@@ -375,6 +375,25 @@ atlas:
         # 글이 있는 승인을 모두 사람 검토로 내렸고 1.5b는 하나도 내리지 않았다. 라벨 60건 평가를 통과한 모델에만 켠다.
         llm-review-enabled: ${ATLAS_ORDER_RETURN_RECOMMENDATION_LLM_REVIEW_ENABLED:false}
   payment:
+    outbox:
+      # P2 rollout switch. true면 환불 결과를 payment outbox와 Kafka event로 주문에 전달한다.
+      enabled: ${ATLAS_PAYMENT_OUTBOX_ENABLED:false}
+      bootstrap-servers: ${ATLAS_PAYMENT_OUTBOX_BOOTSTRAP_SERVERS:localhost:9092}
+      topic: ${ATLAS_PAYMENT_OUTBOX_TOPIC:atlas.payment.events}
+      relay:
+        enabled: ${ATLAS_PAYMENT_OUTBOX_RELAY_ENABLED:false}
+        batch-size: ${ATLAS_PAYMENT_OUTBOX_RELAY_BATCH_SIZE:100}
+        lease-duration: ${ATLAS_PAYMENT_OUTBOX_RELAY_LEASE_DURATION:PT30S}
+        retry-base: ${ATLAS_PAYMENT_OUTBOX_RELAY_RETRY_BASE:PT1S}
+        send-timeout: ${ATLAS_PAYMENT_OUTBOX_RELAY_SEND_TIMEOUT:PT10S}
+        poll-interval: ${ATLAS_PAYMENT_OUTBOX_RELAY_POLL_INTERVAL:PT0.1S}
+      consumer:
+        enabled: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_ENABLED:false}
+        group: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_GROUP:atlas-order-refund-result-consumer}
+        inbox-lease: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_INBOX_LEASE:PT2M}
+        concurrency: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_CONCURRENCY:1}
+        max-poll-records: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_MAX_POLL_RECORDS:10}
+        max-attempts: ${ATLAS_PAYMENT_OUTBOX_CONSUMER_MAX_ATTEMPTS:3}
     provider: ${ATLAS_PAYMENT_PROVIDER:disabled}
     # 원화→USD 환율 공급자. bok-ecos(기본, BOK_ECOS_API_KEY 필요) 또는 frankfurter(가입·key 없는 ECB 기준환율).
     exchange-rate:
