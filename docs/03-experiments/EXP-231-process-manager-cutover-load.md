@@ -1,7 +1,7 @@
 # EXP-231 cutover 전후 checkout 부하 비교
 
 - 트래픽 인벤토리: [rate/VU/가정](traffic-scenario-inventory.md) — W1 checkout 100 세션/s, W2 결제 제출 50 세션/s, 24 VU, 각 60초
-- 상태: 사전 등록 완료(실행 전 작성)
+- 상태: 측정 완료, 합격 기준 W1, W2 모두 통과(회귀 기준 안), 개선 주장 0건
 - 날짜: 2026-12-18
 - 관련: [#1364](https://github.com/Neo1228/ATLAS/issues/1364), [#1359](https://github.com/Neo1228/ATLAS/issues/1359), [ADR-0218](../02-decisions/adr/ADR-0218-process-manager-cutover-gate-result.md), [ADR-0217](../02-decisions/adr/ADR-0217-eda-cutover-and-rollback-procedure.md), [EXP-016](EXP-016-buyer-checkout-comparison.md)
 
@@ -34,7 +34,7 @@
 | W1 checkout | `load-tests/buyer-checkout.js`, `PAYMENT_MODE=checkout-only`, `PROFILE=one-seller` | 장바구니 2회 PUT, checkout POST(재고 예약, 응답 검증) | `constant-arrival-rate` 100 세션/s(요청 300건/s), `FIXED_VUS=24`, 60초 |
 | W2 결제 제출 | W1 스크립트 사본에 `payment-submit-disabled` 모드만 추가한 일회용 스크립트 | W1 한 세션 뒤 `POST /api/checkouts/{id}/payment` 1회. provider가 `disabled`이므로 응답 503 `PAYMENT_PROVIDER_DISABLED`가 기대값 | 50 세션/s(요청 200건/s), `FIXED_VUS=24`, 60초 |
 
-- W2의 범위: 결제 시도 준비(payment 소유 transaction), checkout 상태 전이, provider 호출 직전까지의 경로, 거절 뒤 되돌림
+- W2의 범위: 결제 시도 준비(payment 소유 transaction), checkout 상태 전이, provider 호출 직전까지의 경로, 거절 뒤 rollback
   - 실제 결제 승인, 캡처, 결과 반영은 경로 밖
 - VU 24는 inventory 산식 `L = rate × p95_s`(100 × 0.02초 = 2) 대비 큰 여유값이며, 구매자 계정 수도 VU 수와 같아 VU당 구매자 1명
 - 응답이 기대 상태(503)와 다르면 W2 세션 오류로 계산
@@ -100,8 +100,178 @@ workload마다 따로 판정하며, 한 workload라도 실패하면 전체 실�
 - 두 arm 차이에 #1402~#1406 5건이 모두 포함
 - 앱 컨테이너 CPU 한도 4개, 부하 shedding 한도(critical 8, high 12 동시 요청) 안에서 만든 수준이며 최대 처리량 측정 아님
 
+## 실행 기록
+
+- 사전 등록 커밋 `4d9c1baf`(2026-12-17 16:17 UTC), 첫 run 시작 16:18 UTC(커밋이 먼저)
+- 호스트: macOS arm64, Colima VM 10 CPU/13 GiB(VM 기본 4 CPU/6 GiB를 이번 회차만 올림), Docker 29.10.0, 호스트 전체 잠금 `measure-lock.sh acquire` 보유(스택 기동 때마다 `guard` 통과)
+- 하네스: 로컬 compose override와 구동 스크립트(저장소에 올리지 않음, `experiment-artifacts.md` 기준), 원자료는 로컬 작업 폴더에만 보관
+- BEFORE jar sha256 `9ed80e7cdcf743e82aebc3d2bc9e1b7094b1de8e7e719b8a2dbfb143c81c293f`, AFTER jar sha256 `1e019db6557252982ad8e624318c05396e5f7513c94d84a819b8b5e2fc355ebd`(컨테이너 안에서 다시 계산해 일치 확인)
+- BEFORE 컨테이너 환경 변수에서 flag 3개 `false`, AFTER 컨테이너에는 flag 변수 부재(jar의 `application.yml`에 키 3개가 남아 있으나 코드가 읽지 않는 죽은 설정)
+
+### 사전 등록 정정
+
+- 하네스 때문에 바꾼 값은 "3군데뿐"이라고 적었으나 실제 변경은 환경 변수 5개
+  - `ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS=500`, `ATLAS_CHECKOUT_BUYER_LIMIT_RESERVED_UNITS=100000`, `ATLAS_CHECKOUT_BUYER_LIMIT_SKU_HOLD_BUDGET=PT24H`, `ATLAS_CHECKOUT_BUYER_LIMIT_CANCELLED_HOLD_BUDGET=PT1M`, `ATLAS_AUTH_THROTTLE_ORIGIN_LIMIT=100000`
+  - 두 arm 동일, 첫 run 전에 정해진 값이며 결과를 본 뒤의 변경이 아니라 기재 오류
+- 사전 등록 절의 문체 수정 1건: W2 범위 문장의 "되돌림"을 text-lint 규칙에 따라 "rollback"으로 교체(뜻 동일, 측정 전 합의한 기준 변경 0건)
+- 재실행 3회의 load1 대기 상한을 25분으로 늘렸으나(사전 등록은 10분) 세 번 모두 대기 0초에서 시작
+
+### 보정 run(집계 제외)
+
+- 작은 k6 보정 3회(AFTER jar, 새 JVM): 44.48 세션/s 6 VU p95 63.9 ms, 80 세션/s p95 24 ms 오류 0건, 120 세션/s에서 세션 오류 194건/3,601세션(출력해 본 오류 표본은 모두 `LOAD_SHED` 503)
+- 전체 절차 보정 2회(AFTER jar): 80/40 세션/s는 W1 p95 16 ms, 오류 0건, 150/60 세션/s는 W1 p95 20 ms, 오류 3건
+- 전체 절차 보정 2회의 원자료 디렉터리는 작업 중 실수로 삭제, 위 숫자는 당시 콘솔 출력 기준(집계에 쓰지 않음)
+
+## 결과
+
+arm별 중앙값의 기준은 유효 run 3회(BEFORE: `b1`, `b2`, `b3r`, AFTER: `a1`, `a2`, `a3rr`), 괄호는 최솟값~최댓값
+
+### W1 checkout(100 세션/s, 60초)
+
+| 지표 | BEFORE | AFTER |
+|---|---|---|
+| 처리량(세션/s) | 100.02 (98.88~100.02) | 100.02 (100.02~100.02) |
+| 세션 p50(ms) | 8 (8~8) | 7 (7~9) |
+| 세션 p95(ms) | 30 (28~33) | 16 (11~18) |
+| 세션 p99(ms) | 59 (44~194) | 28 (14~28) |
+| 세션 오류(3회 합산) | 67/18,002 | 0/18,003 |
+| 드롭 iteration, Hikari timeout | 0, 0 | 0, 0 |
+| Hikari active 최대, pending 최대 | 3 (2~10), 0 (0~8) | 2 (1~3), 0 (0~0) |
+| Hikari acquire 최대(ms) | 75 (61~162) | 75 (64~109) |
+| 앱 CPU 평균(`process_cpu_usage`) | 12.1% (11.2~12.3) | 10.2% (9.3~11.8) |
+| GC pause 합(초) | 0.160 (0.155~0.177) | 0.156 (0.129~0.190) |
+| `pg_stat_database` commit 증가 | 74,179 (74,062~74,258) | 74,962 (74,886~75,216) |
+| `pg_stat_database` active_time 증가(ms) | 17,994 (16,295~25,757) | 12,709 (11,964~14,154) |
+| `pg_stat_database` idle_in_transaction_time 증가(ms) | 26,513 (25,544~31,176) | 19,837 (17,985~23,414) |
+
+### W2 결제 제출(50 세션/s, 60초)
+
+| 지표 | BEFORE | AFTER |
+|---|---|---|
+| 처리량(세션/s) | 50.02 (50.00~50.02) | 50.02 (50.00~50.02) |
+| 세션 p50(ms) | 12 (11~12) | 12 (11~12) |
+| 세션 p95(ms) | 27 (18~44) | 16 (15~17) |
+| 세션 p99(ms) | 45 (29~80) | 24 (20~24) |
+| 결제 제출 요청 p95(ms) | 8.3 (5.4~13.5) | 4.8 (4.6~5.0) |
+| 세션 오류(3회 합산, 503 외 응답) | 0/9,002 | 0/9,002 |
+| 드롭 iteration, Hikari timeout | 0, 0 | 0, 0 |
+| Hikari active 최대, pending 최대 | 2 (1~2), 0 | 1 (1~1), 0 |
+| 앱 CPU 평균 | 6.8% (6.5~8.1) | 6.3% (5.8~6.6) |
+| `pg_stat_database` commit 증가 | 86,308 (86,166~86,662) | 87,031 (87,003~87,198) |
+| `pg_stat_database` active_time 증가(ms) | 10,872 (10,589~13,468) | 10,473 (9,680~10,508) |
+| `pg_stat_database` idle_in_transaction_time 증가(ms) | 14,070 (13,186~19,892) | 12,614 (11,812~13,467) |
+
+- W2의 기대 응답 503 `PAYMENT_PROVIDER_DISABLED`는 오류가 아니므로 Prometheus 5xx 증가량(run당 약 3,100건)은 오류율에 불산입
+- run `b2`, `a2` 종료 시점의 `buyer_checkout`: 두 run 모두 `PAYMENT_PENDING` 3,751건(W2 세션 수, warm-up 포함), 나머지는 `RESERVED`
+  - provider 거절 뒤 checkout 상태가 `RESERVED`로 돌아가지 않고 `PAYMENT_PENDING`에 머무는 현상은 두 arm 동일(원인 분석은 이 회차 범위 밖)
+  - 앱 WARN 로그는 run당 644~677건으로 두 arm 비슷, 보정 run 로그 표본의 경고는 `PaymentRecoveryScheduler` 재시도
+
+### run별 값
+
+load1 칸은 시작 시점과 run 중 최댓값(5초 표본), W1과 W2 칸은 처리량, 세션 p50/p95/p99(ms), 오류 순서
+
+| run | load1 시작, 최대 | W1 | W2 | 판정 |
+|---|---|---|---|---|
+| `b1` BEFORE-1 | 2.61, 4.4 | 98.9, 8/33/194, 67/6,000 | 50.0, 12/44/80, 0 | 유효 |
+| `a1` AFTER-1 | 4.42, 7.1 | 100.0, 9/18/28, 0/6,001 | 50.0, 12/17/24, 0 | 유효 |
+| `b2` BEFORE-2 | 3.68, 5.6 | 100.0, 8/28/44, 0/6,001 | 50.0, 12/18/29, 0 | 유효 |
+| `a2` AFTER-2 | 3.85, 3.8 | 100.0, 7/11/14, 0/6,001 | 50.0, 12/16/20, 0 | 유효 |
+| `b3` BEFORE-3 | 2.83, 61.9 | 100.0, 7/20/36, 0/6,001 | 50.0, 37/93/151, 0 | 오염(load1 > 12), 제외 |
+| `a3` AFTER-3 | 7.59, 62.6 | 92.1, 29/207/284, 470/5,995 | 50.0, 12/42/63, 0 | 오염, 제외 |
+| `b3r` BEFORE-3 재실행 | 7.85, 9.3 | 100.0, 8/30/59, 0/6,001 | 50.0, 11/27/45, 0 | 유효 |
+| `a3r` AFTER-3 재실행 | 3.79, 17.5 | 99.8, 21/43/104, 12/6,000 | 50.0, 13/52/97, 0 | 오염(load1 17.5), 제외 |
+| `a3rr` AFTER-3 재재실행 | 4.60, 6.7 | 100.0, 7/16/28, 0/6,001 | 50.0, 11/15/24, 0 | 유효 |
+
+- 오염 3건 모두 호스트의 다른 프로젝트 빌드(`ps`에서 `rustc`, `cargo test` 확인)가 CPU를 쓴 시각과 겹침
+- `b3`는 W2 구간, `a3`는 W1 직전부터, `a3r`는 W1 구간에서 load1이 12를 넘었고 사전 등록 규칙대로 같은 순번에 재실행
+- 제외한 run의 원자료는 삭제하지 않고 보관, 제외 결정은 결과 값을 보기 전에 정한 load1 기준만 사용
+- 집계가 끝난 뒤 시도한 첫 `a3rr` 실행은 도구 시간 제한으로 중단, 중단 산출물은 별도 이름으로 보관하고 같은 순번을 새로 재실행
+
+### 합격 기준 판정
+
+| 기준 | W1 | W2 |
+|---|---|---|
+| 1. AFTER p95 중앙값 ≤ 1.10 × BEFORE p95 중앙값 | 16 ≤ 33.0(BEFORE 30), 통과, 비율 0.53 | 16 ≤ 29.7(BEFORE 27), 통과, 비율 0.59 |
+| 2. AFTER 오류율 ≤ BEFORE 오류율 | 0/18,003 ≤ 67/18,002, 통과 | 0/9,002 ≤ 0/9,002, 통과 |
+| 3. 드롭 iteration 0건, Hikari timeout 0건 | 통과 | 통과 |
+
+- 결론: 사전 등록 기준 3개 모두 통과, 전체 판정 통과
+- 통과의 의미는 "이번 부하 수준과 경로에서 AFTER가 BEFORE 대비 회귀 기준 안"이며 AFTER가 빨라졌다는 주장 0건
+
+### 결과를 읽을 때 주의할 점
+
+- AFTER 중앙값이 BEFORE보다 낮게 나왔으나 개선 근거로 쓰지 않는 이유
+  - BEFORE 첫 run `b1`의 W1에서 오류 67건, Hikari active 최대 10(풀 최대치 근방), pending 최대 8, p99 194 ms
+  - `b1`은 시퀀스의 첫 run이고 BEFORE의 `b2`, `b3r`과 AFTER 유효 run 3회에서는 같은 현상 0건
+- 보조 run(역순 순서)이 같은 현상을 반대 arm에서 재현
+  - AFTER를 첫 번째, BEFORE를 두 번째로 실행한 쌍 `s4`: AFTER W1 p95 42.7 ms, 오류 95/6,001, p99 222 ms, BEFORE W1 p95 29 ms, 오류 0/6,001, W2 p95는 AFTER 25 ms, BEFORE 16 ms
+  - 두 run 모두 run 중 load1 최댓값이 12.31, 12.03으로 오염 기준(12)을 근소하게 넘어 집계에서 제외
+  - 쌍에서 먼저 실행한 arm이 불리했다는 관찰, arm 효과와 순서 효과의 분리 불가
+- BEFORE 3회 사이 W1 p95 범위(28~33 ms), W2 p95 범위(18~44 ms)와 AFTER 범위(11~18, 15~17 ms)가 W1에서는 겹치지 않고 W2에서는 겹침
+  - W2의 BEFORE 44 ms는 `b1`(위 첫 run 현상과 같은 run)
+- 두 arm 차이는 #1402~#1406 5건의 합이며 이 값에서 cutover 단독 효과 분리 불가
+
+## GUI 증거
+
+- Grafana 12.1.1 + 공식 image renderer, 단일 패널 대시보드(`checkout/payment request p95`), 2026-12-17 16:28:27~16:38:22 UTC, 1600×720
+  - 구간: 앞쪽이 `b2`(BEFORE-2, 16:28:27~16:33:24), 뒤쪽이 `a2`(AFTER-2, 16:33:24~16:38:22), 두 run 모두 load1 최대 6 미만인 유효 run
+  - 쿼리: `1000 * histogram_quantile(0.95, sum by (le, uri) (rate(http_server_requests_seconds_bucket{uri=~".*cart/checkout|.*checkouts/.*/payment|.*cart/items.*"}[30s])))`
+  - 보는 법: 초록 선이 `cart/checkout` 요청 p95(ms), 파랑이 결제 제출, 노랑이 장바구니 항목 PUT, 선이 끊긴 구간은 요청이 없는 시간(k6 setup, 단계 사이, 컨테이너 교체)
+  - 캡처 sha256 `4a8fe95f313f8873b753b4c3fe296901ceda6b4459b586d33fdcf7b194684538`, `evidence-check.py` 통과
+  - 이 PNG는 로컬에만 있고 이 커밋에 포함하지 않음, PR을 열 때 `load-tests/evidence/publish.sh`로 게시하고 URL을 본문에 추가
+- 같은 시간 범위의 기존 `atlas-capacity` 대시보드 panel 2(`Latency p95 / p99 by route`)도 캡처했으나 가입, 인증 등 route가 한 화면에 섞여 판독이 어려워 게시 대상에서 제외
+- Prometheus와 Grafana는 `compose.yaml` observability 프로필 재사용, 기동 비용 약 6초
+
+## 한계
+
+- provider 호출 0건이므로 process manager가 바꾼 order, checkout, refund 결과 반영 경로는 부하 경로 밖
+  - 그 경로의 성능과 정합성은 이 문서의 근거 범위 밖
+- 이번 비교가 측정한 것은 checkout 준비 경로와 AFTER 쪽 scheduler 5종의 polling 비용, 이 비용이 지연에 보이는 변화는 관찰되지 않았으나 p95 1.10배 기준은 run 간 분산(BEFORE W1 28~33 ms)에 비해 좁은 판별력
+- 앱 CPU 평균 10~12%(4 CPU 한도), W2 6~7%로 포화 부하 아님, 최대 처리량 주장 0건
+- arm 사이에 #1402~#1406 5건이 모두 들어 있어 cutover 단독 효과 분리 불가
+- 각 쌍에서 BEFORE를 먼저 실행하는 순서를 3회 반복했고 첫 run 현상(`b1` 오류 67건)이 순서 효과인지 arm 효과인지 이 설계로는 분리 불가
+  - 역순 보조 쌍은 load1이 오염 기준을 근소하게 넘어 집계 제외, 순서 효과를 설명하는 정황으로만 사용
+- 3회 반복, 단일 호스트, 외부 프로세스 부하가 run 3건을 오염시켜 재실행 3회 추가
+- DB, 풀, 앱 지표의 창에 k6 `setup()` 약 28초가 포함(두 arm 동일), `pg_stat_database` 값은 run 전체의 DB 시간이며 요청별 transaction 시간이 아님
+- `pg_stat_activity` 1초 표본의 최대 transaction 경과 시간은 run 사이 편차가 커서(유효 run 66~1,469 ms) 비교 지표에서 제외
+- 사전 등록 하네스 변경 환경 변수 개수 정정(위 정정 절)
+
+## 재현
+
+일회용 구동 스크립트는 저장소에 올리지 않았으므로 아래 내용이 재현 정보의 전부다.
+
+```sh
+# 두 jar: 각 커밋에서 JDK 25로 빌드
+git worktree add --detach <before-dir> b2525611
+./gradlew :Atlas-application:bootJar -x test        # b2525611, 39ef6f57 각각
+
+# 스택: compose.yaml observability, loadtest 프로필 + override(application 이미지는 Dockerfile 고정 digest의 eclipse-temurin:25-jre, jar 마운트)
+#   postgres cpus 3 / 3 GiB, application cpus 4 / 2 GiB, k6 cpus 2
+#   application 환경 변수: JAVA_TOOL_OPTIONS="-Xms1g -Xmx1g -XX:+UseG1GC", ATLAS_AUTH_THROTTLE_ORIGIN_LIMIT=100000,
+#   ATLAS_CHECKOUT_BUYER_LIMIT_OPEN_CHECKOUTS=500, _RESERVED_UNITS=100000, _SKU_HOLD_BUDGET=PT24H, _CANCELLED_HOLD_BUDGET=PT1M
+#   BEFORE만: ATLAS_{CHECKOUT,ORDER,REFUND}_PAYMENT_PROCESS_ENABLED=false
+# run마다 application, postgres, mailpit 컨테이너와 postgres 볼륨 새로 생성, Prometheus는 전 구간 유지
+
+# W1 (warm-up은 DURATION=20s)
+k6 run -e BASE_URL=http://application:8080 -e RUN_ID=<고유> -e DURATION=60s -e SESSION_RATE_NUMERATOR=100 \
+  -e SESSION_RATE_TIME_UNIT=1s -e FIXED_VUS=24 -e PROFILE=one-seller -e PAYMENT_MODE=checkout-only \
+  -e UNIT_PRICE_WON=100 -e SUMMARY_FILE=<요약.json> --summary-export <k6요약.json> load-tests/buyer-checkout.js
+# W2: 위 스크립트 사본에 아래 4곳을 바꾼 파일, -e PAYMENT_MODE=payment-submit-disabled -e EXPECTED_SUBMIT_STATUS=503
+#     -e SESSION_RATE_NUMERATOR=50 (warm-up은 DURATION=15s)
+```
+
+- W2 스크립트의 `buyer-checkout.js` 대비 변경(전체 diff)
+  - `lib/auth.js` import를 컨테이너 절대 경로로 변경
+  - 허용 `PAYMENT_MODE`에 `payment-submit-disabled` 추가
+  - 세션 안에서 checkout 응답 검증 뒤 `POST /api/checkouts/{id}/payment` 1회를 보내고 응답 상태가 `EXPECTED_SUBMIT_STATUS`와 다르면 `failed('payment_submit_status')`, 응답 시간을 `payment_submit_duration` Trend로 기록
+  - `handleSummary`에 `paymentSubmitLatencyMs`(p50, p95, p99) 추가
+- 측정 규칙: `measure-lock.sh acquire LoadEvidence 150`, 스택 기동 전 `guard`, 각 run 시작 전 호스트 load1 8 미만, run 순서와 run 로그는 로컬 `run-all.log`
+- 문서 검사: `python3 .omp/scripts/doc-style.py --base origin/main --head HEAD`
+
 ## 검증 상태
 
-- 이 절 작성 시점에 jar 2개 빌드와 AFTER 보정 2회만 끝났고 비교 run 0회
-- 보정 두 번은 부하 수준 선택에만 사용하며 집계 제외
-- 결과, 합격 판정, GUI 증거 절은 측정 뒤 추가
+- 실행한 비교: BEFORE, AFTER 각 유효 run 3회(오염 3건 제외, 재실행 3회), W1·W2 workload 2종, 합격 기준 3개 모두 통과
+- 측정 범위: provider 호출 0건, checkout 준비 경로와 scheduler polling 비용만, process manager 결과 반영 경로는 범위 밖
+- 해석 범위: 회귀 기준 통과만 주장, 개선 효과 0건 주장, 순서 효과와 5건 병합 혼재로 cutover 단독 효과 분리 불가
+- GUI 증거: Grafana 단일 패널 캡처 1장(로컬 파일), 게시는 PR 단계의 `publish.sh`
+- 원자료: 로컬에만 보관(k6 요약 JSON, `pg_stat_database` 스냅샷, Prometheus 질의 결과), 이 문서의 표가 숫자의 정본
