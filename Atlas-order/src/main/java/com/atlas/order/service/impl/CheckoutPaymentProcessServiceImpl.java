@@ -374,7 +374,8 @@ public class CheckoutPaymentProcessServiceImpl implements CheckoutPaymentProcess
             if (order.reservationWorkflowId() == null) continue;
             var response = coordinator.cancel(order.reservationWorkflowId());
             boolean terminal = response.status() == LocationReservationWorkflowState.FAILED
-                    || response.status() == LocationReservationWorkflowState.CANCELLED;
+                    || response.status() == LocationReservationWorkflowState.CANCELLED
+                    || response.status() == LocationReservationWorkflowState.NEEDS_REVIEW;
             boolean allReleased = !response.locations().isEmpty()
                     && response.locations().stream().allMatch(location ->
                     location.status() == LocationReservationState.RELEASED);
