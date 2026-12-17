@@ -77,6 +77,8 @@ public interface PaymentService {
      * @return 종결했거나 시도가 없으면 {@code true}; 이미 provider 단계로 넘어갔으면 {@code false}
      */
     boolean abandonUnstartedCheckout(UUID checkoutId);
+
+    boolean abandonUnstartedOrder(UUID orderId);
     /** PayPal checkout 취소 callback의 {@code state}가 저장된 create-order 요청 ID와 일치하는지 확인한다. */
     boolean matchesCheckoutCancelToken(UUID checkoutId, String cancelToken);
 

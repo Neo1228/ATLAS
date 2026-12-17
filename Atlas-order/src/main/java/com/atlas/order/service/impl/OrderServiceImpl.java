@@ -211,6 +211,14 @@ public final class OrderServiceImpl implements OrderService {
     }
 
     private OrderViewResponse.Order submitPaymentLocked(UUID orderId) {
+        PurchaseOrder currentOrder = findOrder(orderId);
+        PaymentResponse preparedAttempt = null;
+        if (currentOrder.state() == OrderState.RESERVED
+                || currentOrder.state() == OrderState.PAYMENT_SUBMITTED) {
+            // payment attempt 준비는 payment 소유 transaction으로 분리한다.
+            preparedAttempt = payments.prepareInitial(orderId, BigDecimal.valueOf(paymentAmountWon(orderId)));
+        }
+        PaymentResponse attempt = preparedAttempt;
         PurchaseOrder prepared = transactions.execute(status -> {
             PurchaseOrder order = lockOrder(orderId);
             if (order.state() == OrderState.RESERVED && !clock.instant().isBefore(order.checkoutExpiresAt())) {
@@ -235,23 +243,27 @@ public final class OrderServiceImpl implements OrderService {
             }
             PurchaseOrder submitted = requireOrder(orderId);
             if (submitted.state() == OrderState.PAYMENT_SUBMITTED) {
-                PaymentResponse attempt = payments.prepareInitial(
-                        orderId, BigDecimal.valueOf(paymentAmountWon(orderId)));
+                if (attempt == null) {
+                    throw new OrderException(OrderException.Code.CONFLICT, "Order payment attempt was not prepared");
+                }
                 if (!Objects.equals(submitted.paymentAttemptId(), attempt.attemptId())) {
                     updateOrderState(orderId, OrderState.PAYMENT_SUBMITTED, attempt.attemptId(), clock.instant());
                 }
             }
             return requireOrder(orderId);
         });
-        if (prepared.state() != OrderState.PAYMENT_SUBMITTED) return find(orderId);
+        if (prepared.state() != OrderState.PAYMENT_SUBMITTED) {
+            if (attempt != null) payments.abandonUnstartedOrder(orderId);
+            return find(orderId);
+        }
         // PayPal HTTP 호출은 업무 DB transaction 밖에서 수행.
         PaymentResponse payment;
         try {
             payment = payments.submitInitial(orderId, BigDecimal.valueOf(paymentAmountWon(orderId)));
         } catch (PaymentException exception) {
             if (exception.code() == PaymentException.Code.PAYMENT_PROVIDER_DISABLED) {
-                PaymentResponse attempt = payments.find(orderId);
-                if (attempt == null || attempt.state() == PaymentState.NOT_STARTED) {
+                PaymentResponse existingAttempt = payments.find(orderId);
+                if (existingAttempt == null || existingAttempt.state() == PaymentState.NOT_STARTED) {
                     transactions.execute(status -> {
                         PurchaseOrder current = lockOrder(orderId);
                         if (current.state() == OrderState.PAYMENT_SUBMITTED) {

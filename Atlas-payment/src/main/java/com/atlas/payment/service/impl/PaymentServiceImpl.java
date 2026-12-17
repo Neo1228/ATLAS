@@ -411,6 +411,21 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     @Override
+    public boolean abandonUnstartedOrder(UUID orderId) {
+        if (orderId == null) throw Preconditions.invalidRequest("orderId required");
+        return Boolean.TRUE.equals(transactions.execute(status -> {
+            PaymentAttempt attempt = repository.findWithLockByOrderId(orderId).orElse(null);
+            if (attempt == null) return true;
+            if (attempt.getState() != PaymentState.NOT_STARTED) return false;
+            // provider 에 아무것도 보내지 않았으므로 승인도 없다. 되돌릴 PSP 작업 없이 종결한다.
+            attempt.setState(PaymentState.VOIDED);
+            attempt.setAuthorizationActive(false);
+            repository.save(attempt);
+            return true;
+        }));
+    }
+
+    @Override
     public boolean matchesCheckoutCancelToken(UUID checkoutId, String cancelToken) {
         if (checkoutId == null || cancelToken == null || cancelToken.isBlank()) return false;
         return repository.findByCheckoutId(checkoutId)

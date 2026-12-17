@@ -17,6 +17,7 @@ import com.atlas.admission.model.CampaignStatus;
 import com.atlas.ai.model.ChatRole;
 import com.atlas.admission.model.TicketStatus;
 import com.atlas.catalog.model.ProductSalesChannel;
+import com.atlas.catalog.model.ProductInventoryPoolOutboxStatus;
 import com.atlas.catalog.model.ProductStatus;
 import com.atlas.catalog.model.SellerCouponRedemptionState;
 import com.atlas.inventory.model.ReservationStatus;
@@ -124,6 +125,7 @@ class EnumCheckConstraintContractTest {
             Map.entry("refund_payment_process.outcome", OrderRefundPaymentStatus.class),
             Map.entry("refund_payment_process.status", PaymentProcessStatus.class),
             Map.entry("refund_payment_outbox.status", RefundPaymentOutboxStatus.class),
+            Map.entry("product_inventory_pool_outbox.status", ProductInventoryPoolOutboxStatus.class),
             Map.entry("refund_payment_preparation.status", RefundPaymentPreparationStatus.class),
             Map.entry("payment_refund_result_outbox.result_status", PaymentRefundResultStatus.class),
             Map.entry("payment_refund_result_outbox.status", PaymentRefundResultOutboxStatus.class),
