@@ -27,6 +27,7 @@
 3. `OrderRefundServiceImpl.finalizeRefund`는 payment 결과와 terminal 상태만 local transaction에서 확정하고 process 예약 뒤 transaction 밖에서 실행
    - `atlas.refund.payment-process.enabled` 기본 `true`, `false`는 기존 단일 transaction 경로 rollback 스위치
    - scheduler가 due PENDING을 재개하고 pending, resumed, poll 지표 노출
+   - PayPal 환불 webhook의 `reconcilePayPalRefund`는 payment webhook transaction commit 뒤 별도 transaction에서 실행
    - 최대 시도 초과 시 FAILED 정지
 
 ## 조건과 한계
@@ -57,6 +58,7 @@
 ## 검증
 
 - `OrderRefundLifecycleIntegrationTest`: 환불 완료, 멱등 재호출, 정산 실패 뒤 PENDING과 재개 시 원장 중복 0·재고 복원 1회, 환불 요약 절대값 갱신
+- `PayPalWebhookServiceTest`: 환불 webhook 반영이 payment webhook transaction과 owner lock 밖에서 실행되는지 검증
 - 기존 환불 회귀: ConcurrentRefundMoneyInvariant, OrderReturnWindow, ReturnRecommendation, RemoteReservationCheckout
 - schema 계약: BaselineSchema, EnumCheckConstraintContract, ModuleBoundary, ModularDataOwnership
 - `./gradlew clean check`와 PR CI 결과는 PR 본문에 기록
