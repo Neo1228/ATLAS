@@ -37,6 +37,7 @@
 | 환불 완료 | INVENTORY, SETTLEMENT, FINALIZE, OWNER_APPLIED 후 DONE |
 | 정산 단계 예외 | 이전 완료 단계 유지, PENDING과 lease 해제, backoff 재시도 |
 | 환불 실패 결과 | RELEASE로 정산 예약 해제 후 OWNER_APPLIED, DONE |
+| 비재시도 provider 환불 실패 | FAILED 결과로 process 예약, RELEASE 단계에서 정산 예약 해제 |
 | lease 상실 | 기존 worker 완료 표시 거부 |
 | 최대 시도 초과 | FAILED 정지, 운영 확인 대상 |
 | flag false | 기존 단일 transaction 경로 사용 |
@@ -59,6 +60,7 @@
 
 - `OrderRefundLifecycleIntegrationTest`: 환불 완료, 멱등 재호출, 정산 실패 뒤 PENDING과 재개 시 원장 중복 0·재고 복원 1회, 환불 요약 절대값 갱신
 - `PayPalWebhookServiceTest`: 환불 webhook 반영이 payment webhook transaction과 owner lock 밖에서 실행되는지 검증
+- `OrderRefundServiceImplTest`: 비재시도 provider 환불 실패가 process FAILED 예약과 process 실행으로 위임되는지 검증
 - 기존 환불 회귀: ConcurrentRefundMoneyInvariant, OrderReturnWindow, ReturnRecommendation, RemoteReservationCheckout
 - schema 계약: BaselineSchema, EnumCheckConstraintContract, ModuleBoundary, ModularDataOwnership
 - `./gradlew clean check`와 PR CI 결과는 PR 본문에 기록

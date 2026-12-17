@@ -66,7 +66,9 @@ import com.atlas.order.repository.LocationReservationRepository;
 import com.atlas.order.repository.OrderShipmentRepository;
 import com.atlas.order.service.LocationRestockService;
 import com.atlas.order.service.OrderRefundService;
+import com.atlas.order.service.RefundPaymentProcessService;
 import com.atlas.payment.dto.response.PaymentProviderAdjustmentResponse;
+import com.atlas.payment.exception.PaymentException;
 import com.atlas.payment.model.ProviderAdjustmentKind;
 import com.atlas.payment.model.ProviderAdjustmentStatus;
 import com.atlas.settlement.dto.request.SettlementPostingRequest;
@@ -105,6 +107,59 @@ class OrderRefundServiceImplTest {
         service.reconcilePayPalRefundResult(UUID.randomUUID());
 
         verifyNoInteractions(payments, refunds);
+    }
+
+    @Test
+    void nonRetryableRefundFailureRoutesReleaseThroughRefundProcess() {
+        UUID sellerId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        UUID refundId = UUID.randomUUID();
+        UUID operationId = UUID.randomUUID();
+        PurchaseOrder order = mock(PurchaseOrder.class);
+        when(order.orderId()).thenReturn(orderId);
+        when(order.sellerId()).thenReturn(sellerId);
+        when(order.state()).thenReturn(OrderState.PAID);
+        OrderItem item = new OrderItem(order, UUID.randomUUID(), sellerId, "SKU-TEST", "Product", 3, 1_000, 43);
+        ReflectionTestUtils.setField(item, "orderItemId", itemId);
+        OrderRepository orders = mock(OrderRepository.class);
+        when(orders.findWithLockByOrderId(orderId)).thenReturn(Optional.of(order));
+        when(orders.findById(orderId)).thenReturn(Optional.of(order));
+        OrderItemRepository items = mock(OrderItemRepository.class);
+        when(items.findByOrderOrderIdOrderBySkuIdAsc(orderId)).thenReturn(List.of(item));
+        OrderFulfillmentRepository fulfillments = mock(OrderFulfillmentRepository.class);
+        OrderFulfillment fulfillment = mock(OrderFulfillment.class);
+        when(fulfillment.status()).thenReturn(FulfillmentStatus.UNFULFILLED);
+        when(fulfillments.findById(orderId)).thenReturn(Optional.of(fulfillment));
+        OrderRefundRepository refunds = mock(OrderRefundRepository.class);
+        when(refunds.insertRequest(any(), any(), any(), any(), anyLong(), any(), any())).thenReturn(refundId);
+        when(refunds.paymentStatus(refundId)).thenReturn(OrderRefundPaymentStatus.PENDING);
+        when(refunds.paymentIdempotencyKey(refundId)).thenReturn("payment-key");
+        when(refunds.paymentOperationId(refundId)).thenReturn(Optional.of(operationId));
+        when(refunds.findByRefundId(refundId)).thenReturn(Optional.of(new RefundRecord(refundId, orderId, sellerId,
+                "key", 2_957, OrderRefundStatus.FULLY_RECORDED, Instant.parse("2026-01-01T00:00:00Z"), List.of())));
+        PaymentService payments = mock(PaymentService.class);
+        when(payments.prepareRefundOrder(eq(orderId), any(), anyLong()))
+                .thenReturn(new PaymentRefundResponse(operationId, UUID.randomUUID(), "capture", 2_957,
+                        "KRW", null, PaymentRefundState.PENDING, Instant.parse("2026-01-02T00:00:00Z")));
+        when(payments.refundOrder(eq(orderId), eq("payment-key"), anyLong()))
+                .thenThrow(new PaymentException(PaymentException.Code.NOT_FOUND, "missing"));
+        SettlementService settlement = mock(SettlementService.class);
+        PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        RefundPaymentProcessService process = mock(RefundPaymentProcessService.class);
+        when(process.enabled()).thenReturn(true);
+        OrderRefundServiceImpl service = new OrderRefundServiceImpl(transactions, orders, items, fulfillments, refunds,
+                mock(OrderReturnRepository.class), mock(InventoryService.class), settlement, payments,
+                Clock.fixed(Instant.parse("2026-01-02T00:00:00Z"), ZoneOffset.UTC), Optional.empty(), seller -> false);
+        service.setRefundPaymentProcessService(process);
+
+        assertThrows(PaymentException.class, () -> service.refund(new OrderRequest.Refund(sellerId, orderId, "key",
+                List.of(new OrderRequest.Refund.Item(itemId, 1)))));
+
+        verify(process).schedule(eq(refundId), eq(operationId), eq(OrderRefundPaymentStatus.FAILED), any());
+        verify(process).process(refundId);
+        verify(settlement, never()).releaseRefundReservation(any());
     }
 
     @Test
