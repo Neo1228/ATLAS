@@ -13,7 +13,7 @@
 
 ## 조건
 
-- 실행 위치: `.local/wt/1361-eda-p1-shadow`, 기준 커밋 `f147617f`, 앱 이미지 `atlas-application:ev-f147617f7ad2`
+- 실행 위치: branch `issue/1361-eda-p1-shadow`, 기준 커밋 `f147617f`, 앱 이미지 `atlas-application:ev-f147617f7ad2`
 - 스택: `load-tests/event-platform/c-notification-consumer/scenario.sh` 기반 C 스택, 앱 JVM 2대, consumer JVM 3대(+rebalance용 1대), Kafka KRaft 3 broker, PostgreSQL, Mailpit, Prometheus, Grafana
 - P1 overlay: `load-tests/event-platform/p1-shadow/compose.p1.yaml`가 `ATLAS_EVENT_DLQ_METRICS_ENABLED=true`, `ATLAS_EVENT_DLQ_METRICS_INTERVAL=PT5S`, EDA health dashboard 마운트를 추가
 - 호스트: macOS arm64, Colima VM 10 CPU/13 GiB, 계정 `50,000`개 seed, `measure-lock.sh acquire p1ev 30` 보유, 실행 전 `run-gate.sh pre p1ev` 통과
@@ -67,7 +67,7 @@
 
 ```sh
 bash .omp/scripts/measure-lock.sh acquire p1ev 30
-cd .local/wt/1361-eda-p1-shadow
+cd <worktree-root>
 TAG=p1ev bash load-tests/event-platform/p1-shadow/run.sh up f147617f
 TAG=p1ev bash load-tests/event-platform/p1-shadow/run.sh round
 # Grafana panel 4, 5 capture
@@ -75,7 +75,7 @@ TAG=p1ev bash load-tests/event-platform/p1-shadow/run.sh down
 bash .omp/scripts/measure-lock.sh release p1ev
 ```
 
-- 원자료: `.local/out/p1ev/round/`의 `dup.json`, `p1-reverse.*`, `p1-stop-resume.*`, `rebalance.json`, `broker.json`, `poison.json`, `p1-metrics.txt`, `actuator-p1-metrics.txt`
+- 원자료: 실행 산출물의 `dup.json`, `p1-reverse.*`, `p1-stop-resume.*`, `rebalance.json`, `broker.json`, `poison.json`, `p1-metrics.txt`, `actuator-p1-metrics.txt`
 - 테스트: `./gradlew :Atlas-application:test --tests 'com.atlas.ModuleBoundaryTest' --tests 'com.atlas.ModularDataOwnershipTest'` 통과, `observability/test-alert-rules.sh` 통과
 - PR: [#1371](https://github.com/Neo1228/ATLAS/pull/1371)
 
