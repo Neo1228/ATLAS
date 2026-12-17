@@ -54,6 +54,10 @@ public class ProductChangeEventScheduler {
         this.leaseDuration = leaseDuration;
         Gauge.builder("atlas.catalog.change.relay.unpublished", events, ProductChangeEventService::unpublishedCount)
                 .description("Kafka로 아직 나가지 않은 상품 변경 outbox 행 수").register(meters);
+        Gauge.builder("atlas.catalog.change.relay.oldest_unpublished_age_seconds", events,
+                        ProductChangeEventService::oldestUnpublishedAgeSeconds)
+                .baseUnit("seconds")
+                .description("Kafka로 아직 나가지 않은 상품 변경 중 가장 오래된 행의 나이").register(meters);
     }
 
     @Scheduled(fixedDelayString = "${atlas.catalog.change-event-relay.poll-interval:PT0.2S}",

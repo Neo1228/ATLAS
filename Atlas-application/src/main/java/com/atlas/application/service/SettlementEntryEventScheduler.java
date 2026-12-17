@@ -72,6 +72,11 @@ public class SettlementEntryEventScheduler {
                 .description("직전 대조에서 이벤트 없이 원장에 들어간 항목 수(0이어야 한다)").register(meters);
         Gauge.builder("atlas.settlement.entry.event.relay.lag_events", eventLog, SettlementEntryEventService::lagEvents)
                 .description("relay cursor 뒤에 쌓인 원장 항목 이벤트 수").register(meters);
+        Gauge.builder("atlas.settlement.entry.event.relay.oldest_lag_seconds", eventLog,
+                        SettlementEntryEventService::oldestLagSeconds)
+                .baseUnit("seconds")
+                .description("relay cursor 뒤에 남은 가장 오래된 원장 항목 이벤트의 나이")
+                .register(meters);
         Gauge.builder("atlas.settlement.entry.event.relay.stalled_seconds", eventLog,
                         SettlementEntryEventService::stalledSeconds)
                 .baseUnit("seconds")

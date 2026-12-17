@@ -227,6 +227,7 @@ class NotificationEventKafkaIntegrationTest {
             assertThat(meters.find("atlas.event.inbox.oldest_claimed_age_seconds").gauge()).isNotNull();
             assertThat(meters.find("atlas.domain.audit.relay.lag_events").gauge()).isNotNull();
             assertThat(meters.find("atlas.domain.audit.relay.oldest_lag_seconds").gauge()).isNotNull();
+            assertThat(meters.find("atlas.notification.relay.oldest_pending_age_seconds").gauge()).isNotNull();
             assertThat(meters.find("atlas.domain.audit.relay.stalled_seconds").gauge()).isNotNull();
         } finally {
             jdbc.update("DELETE FROM event_inbox WHERE consumer = ?", consumer);

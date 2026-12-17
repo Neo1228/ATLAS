@@ -92,6 +92,15 @@ public class ProductChangeEventRepository {
         return count == null ? 0 : count;
     }
 
+    /** 아직 발행되지 않은 변경 중 가장 오래된 행의 나이(초). backlog가 없으면 0. */
+    public double oldestUnpublishedAgeSeconds() {
+        Double seconds = jdbc.queryForObject("""
+                SELECT COALESCE(EXTRACT(EPOCH FROM (clock_timestamp() - MIN(occurred_at))), 0)::float8
+                FROM product_change_event WHERE published_at IS NULL
+                """, Double.class);
+        return seconds == null ? 0.0 : Math.max(0.0, seconds);
+    }
+
     public int deletePublishedBefore(Instant cutoff, int limit) {
         return jdbc.update("""
                 DELETE FROM product_change_event WHERE event_id IN (

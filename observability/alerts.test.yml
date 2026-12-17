@@ -366,6 +366,42 @@ tests:
         alertname: AtlasEventInboxExpiredLease
         exp_alerts: []
 
+  - name: event relay backlog and DLQ oldest age alerts fire after ten minutes and resolve
+    interval: 1m
+    input_series:
+      - series: 'atlas_notification_relay_oldest_pending_age_seconds{instance="application:8081",job="Atlas-application"}'
+        values: '400x25 0x10'
+      - series: 'atlas_event_dlq_oldest_age_seconds{instance="application:8081",job="Atlas-application",topic="atlas.settlement.ledger-entries"}'
+        values: '400x25 0x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: AtlasEventRelayBacklogOld
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasEventRelayBacklogOld
+              severity: page
+              service: Atlas-application
+            exp_annotations:
+              summary: "EDA relay backlog is older than 5 minutes"
+              description: "At least one outbox or event-log relay has an unread event older than 5 minutes for 10 minutes. Check the relay failure counter, broker connectivity, lease contention, and the oldest-lag gauge for the affected path. Do not promote that path to default while this alert fires."
+      - eval_time: 36m
+        alertname: AtlasEventRelayBacklogOld
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: AtlasEventDlqBacklogOld
+        exp_alerts:
+          - exp_labels:
+              alertname: AtlasEventDlqBacklogOld
+              severity: page
+              service: Atlas-application
+              topic: atlas.settlement.ledger-entries
+            exp_annotations:
+              summary: "Dead-letter topic has a record older than 5 minutes"
+              description: "The oldest record in atlas.settlement.ledger-entries is older than 5 minutes for 10 minutes. Check whether a contract-valid event reached the DLQ, inspect the poison record, and keep the affected path disabled from promotion until replay is verified."
+      - eval_time: 36m
+        alertname: AtlasEventDlqBacklogOld
+        exp_alerts: []
+
   - name: expected targets distinguish zero success from missing targets and disabled audits
     interval: 1m
     input_series:

@@ -88,6 +88,11 @@ public class SettlementEntryEventServiceImpl implements SettlementEntryEventServ
     }
 
     @Override
+    public double oldestLagSeconds() {
+        return repository.oldestLagSeconds(RELAY_GROUP);
+    }
+
+    @Override
     public double stalledSeconds() {
         return repository.stalledSeconds();
     }

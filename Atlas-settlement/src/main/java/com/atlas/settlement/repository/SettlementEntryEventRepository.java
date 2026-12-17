@@ -160,6 +160,19 @@ public class SettlementEntryEventRepository {
         return lag == null ? 0L : lag;
     }
 
+    /** relay cursor 뒤에 남은 이벤트 중 가장 오래된 것의 나이(초). backlog가 없으면 0. */
+    @Transactional(readOnly = true)
+    public double oldestLagSeconds(String consumerGroup) {
+        validate(consumerGroup);
+        SettlementEntryEventCursor cursor = cursor(consumerGroup, Duration.ZERO);
+        Double seconds = jdbc.queryForObject("""
+                SELECT COALESCE(EXTRACT(EPOCH FROM (clock_timestamp() - MIN(e.occurred_at))), 0)::float8
+                FROM settlement_entry_event e
+                WHERE (e.tx_id, e.event_seq) > (CAST(CAST(? AS text) AS xid8), ?)
+                """, Double.class, cursor.txId(), cursor.eventSeq());
+        return seconds == null ? 0.0 : Math.max(0.0, seconds);
+    }
+
     @Transactional(readOnly = true)
     public double stalledSeconds() {
         Double seconds = jdbc.queryForObject("""

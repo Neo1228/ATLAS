@@ -72,8 +72,11 @@ class ProductChangeEventIntegrationTest {
         UUID sellerId = jdbc.queryForObject("SELECT seller_id FROM product WHERE product_id = ?", UUID.class, productId);
         productService.updateStatus(sellerId, productId, ProductStatus.INACTIVE);
         productService.updateChannelAvailability(sellerId, productId, ProductSalesChannel.ONLINE_STORE, false);
+        jdbc.update("UPDATE product_change_event SET occurred_at = clock_timestamp() - interval '5 minutes' "
+                + "WHERE product_id = ?", productId);
         List<ProductChangeResponse> published = new ArrayList<>();
 
+        assertThat(events.oldestUnpublishedAgeSeconds()).isGreaterThanOrEqualTo(299);
         int relayed = drain(published);
 
         assertThat(relayed).isGreaterThanOrEqualTo(3);

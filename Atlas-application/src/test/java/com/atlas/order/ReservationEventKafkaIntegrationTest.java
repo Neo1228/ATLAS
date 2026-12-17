@@ -89,6 +89,7 @@ class ReservationEventKafkaIntegrationTest {
             SimpleMeterRegistry meters = new SimpleMeterRegistry();
             ReservationEventScheduler worker = new ReservationEventScheduler(
                     eventLog, publisher, meters, 4, Duration.ofSeconds(30), Duration.ofSeconds(10));
+            assertThat(meters.find("atlas.order.inventory.event.relay.oldest_lag_seconds").gauge()).isNotNull();
 
             worker.poll();
             assertThat(meters.counter("atlas.order.inventory.event.relay.failed").count()).isEqualTo(1.0);

@@ -27,6 +27,9 @@ public interface ReservationEventService {
 
     long lagEvents(String consumerGroup);
 
+    /** relay cursor 뒤에 남은 가장 오래된 예약 이벤트의 나이(초). backlog가 없으면 0. */
+    double oldestLagSeconds(String consumerGroup);
+
     double stalledSeconds();
 
     /** relay가 멈춘 다음 이벤트 하나를 운영자 승인으로 격리하고 cursor를 전진한다. */

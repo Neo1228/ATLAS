@@ -55,6 +55,11 @@ public class ReservationEventScheduler {
         Gauge.builder("atlas.order.inventory.event.relay.lag_events", eventLog,
                         value -> value.lagEvents(ReservationEventService.RELAY_GROUP))
                 .description("relay cursor 뒤에 쌓인 예약 이벤트 수").register(meters);
+        Gauge.builder("atlas.order.inventory.event.relay.oldest_lag_seconds", eventLog,
+                        value -> value.oldestLagSeconds(ReservationEventService.RELAY_GROUP))
+                .baseUnit("seconds")
+                .description("relay cursor 뒤에 남은 가장 오래된 예약 이벤트의 나이")
+                .register(meters);
         Gauge.builder("atlas.order.inventory.event.relay.stalled_seconds", eventLog,
                         ReservationEventService::stalledSeconds)
                 .baseUnit("seconds")

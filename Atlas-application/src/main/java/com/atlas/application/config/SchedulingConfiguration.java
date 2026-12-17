@@ -123,6 +123,16 @@ public class SchedulingConfiguration {
         return scheduler;
     }
 
+    /** DLQ metric scrape은 Kafka broker 응답을 기다리므로 다른 worker와 분리한다. */
+    @Bean(name = "eventDeadLetterMetricsTaskScheduler")
+    ThreadPoolTaskScheduler eventDeadLetterMetricsTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("atlas-event-dlq-metrics-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
     /** 인증 메일 outbox 전송. SMTP 대기가 다른 worker와 HTTP 스레드를 붙잡지 않게 분리한다(ADR-0102). */
     @Bean(name = "accountNotificationTaskScheduler")
     ThreadPoolTaskScheduler accountNotificationTaskScheduler() {

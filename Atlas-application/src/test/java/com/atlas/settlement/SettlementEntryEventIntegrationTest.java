@@ -81,11 +81,17 @@ class SettlementEntryEventIntegrationTest {
         ledger.insertCapture(sellerA, 10_000, 300, 500);
         ledger.insertCapture(sellerA, 20_000, 600, 1_000);
         ledger.insertCapture(sellerB, 30_000, 900, 1_500);
+        // 이벤트 로그는 추가 전용이라 시험에서만 append-only 트리거를 잠시 꺼 오래된 backlog를 만든다.
+        ledger.jdbc.execute("ALTER TABLE settlement_entry_event DISABLE TRIGGER settlement_entry_event_append_only");
+        ledger.jdbc.update("UPDATE settlement_entry_event SET occurred_at = clock_timestamp() - interval '5 minutes'");
+        ledger.jdbc.execute("ALTER TABLE settlement_entry_event ENABLE TRIGGER settlement_entry_event_append_only");
         String topic = TOPIC + ".relay";
 
         try (Relay relay = new Relay(ledger, topic, Duration.ZERO)) {
+            assertThat(relay.service.oldestLagSeconds()).isGreaterThanOrEqualTo(299);
             assertThat(relay.relay(relay.publisher)).isEqualTo(9);
             assertThat(relay.service.lagEvents()).as("보낸 뒤 cursor 뒤에 남은 항목").isZero();
+            assertThat(relay.service.oldestLagSeconds()).isZero();
             List<ConsumerRecord<String, String>> records = consume(topic, 12);
 
             long entries = records.stream().filter(r -> kind(r).equals("ENTRY")).count();

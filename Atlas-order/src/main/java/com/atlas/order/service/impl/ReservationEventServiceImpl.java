@@ -132,6 +132,11 @@ public class ReservationEventServiceImpl implements ReservationEventService {
     }
 
     @Override
+    public double oldestLagSeconds(String consumerGroup) {
+        return repository.oldestLagSeconds(consumerGroup);
+    }
+
+    @Override
     public double stalledSeconds() {
         return repository.stalledSeconds();
     }

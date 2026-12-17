@@ -73,6 +73,12 @@ public class ProductChangeEventServiceImpl implements ProductChangeEventService 
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public double oldestUnpublishedAgeSeconds() {
+        return events.oldestUnpublishedAgeSeconds();
+    }
+
+    @Override
     @Transactional
     public int purgePublished(Duration retention, int limit) {
         return events.deletePublishedBefore(clock.instant().minus(retention), limit);
