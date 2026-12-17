@@ -271,6 +271,9 @@ atlas:
       poll-interval: ${ATLAS_SUBSCRIPTION_BILLING_POLL_INTERVAL:PT1M}
       batch-size: ${ATLAS_SUBSCRIPTION_BILLING_BATCH_SIZE:50}
   reconciliation:
+    refund-result:
+      # 결과 event가 이 시간을 넘겨 PENDING이나 PUBLISHED로 머물면 scanner가 drift로 기록한다.
+      stale-after: ${ATLAS_RECONCILIATION_REFUND_RESULT_STALE_AFTER:PT5M}
     scanner:
       # 주문·결제·정산 읽기 전용 대조. 자금 이동과 provider 호출은 하지 않는다.
       # 기본 false: 운영자가 명시적으로 켜고, ledger audit과 같은 주기로 점검한다.

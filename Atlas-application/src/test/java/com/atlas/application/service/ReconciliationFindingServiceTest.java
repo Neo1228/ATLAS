@@ -11,7 +11,11 @@ import com.atlas.application.persistence.projection.ReconciliationDrift;
 import com.atlas.application.repository.ReconciliationFindingRepository;
 import com.atlas.order.dto.response.OrderRefundReconciliationResponse;
 import com.atlas.order.service.OrderRefundReconciliationQueryService;
+import com.atlas.payment.dto.response.PaymentReconciliationResponse;
+import com.atlas.payment.model.PaymentRefundResultStatus;
 import com.atlas.payment.service.PaymentReconciliationQueryService;
+import com.atlas.order.model.OrderRefundPaymentStatus;
+import java.util.Map;
 import com.atlas.settlement.dto.response.SettlementReconciliationResponse;
 import com.atlas.settlement.service.SettlementReconciliationQuery;
 import java.time.Clock;
@@ -24,6 +28,53 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class ReconciliationFindingServiceTest {
+    @Test
+    void scanCollectsRefundResultNotDeliveredAndOrderMismatchDrifts() {
+        ReconciliationFindingRepository findings = mock(ReconciliationFindingRepository.class);
+        OrderRefundReconciliationQueryService orderRefunds = mock(OrderRefundReconciliationQueryService.class);
+        PaymentReconciliationQueryService payment = mock(PaymentReconciliationQueryService.class);
+        SettlementReconciliationQuery settlement = mock(SettlementReconciliationQuery.class);
+        Clock clock = Clock.fixed(Instant.parse("2026-12-16T00:00:00Z"), ZoneOffset.UTC);
+        UUID stale = UUID.randomUUID();
+        UUID matched = UUID.randomUUID();
+        UUID statusMismatch = UUID.randomUUID();
+        UUID amountMismatch = UUID.randomUUID();
+        UUID missingOrder = UUID.randomUUID();
+
+        when(payment.staleRefundResultOutboxIds(any())).thenReturn(List.of(stale));
+        when(payment.deliveredRefundResultDeliveries()).thenReturn(List.of(
+                new PaymentReconciliationResponse.RefundResultDelivery(matched, 1000, PaymentRefundResultStatus.COMPLETED),
+                new PaymentReconciliationResponse.RefundResultDelivery(statusMismatch, 1000,
+                        PaymentRefundResultStatus.FAILED),
+                new PaymentReconciliationResponse.RefundResultDelivery(amountMismatch, 900,
+                        PaymentRefundResultStatus.COMPLETED),
+                new PaymentReconciliationResponse.RefundResultDelivery(missingOrder, 1000,
+                        PaymentRefundResultStatus.COMPLETED)));
+        when(orderRefunds.paymentRefundFactsByOperationIds(any())).thenReturn(Map.of(
+                matched, new OrderRefundReconciliationResponse.PaymentRefundFact(UUID.randomUUID(), 1000,
+                        OrderRefundPaymentStatus.COMPLETED),
+                statusMismatch, new OrderRefundReconciliationResponse.PaymentRefundFact(UUID.randomUUID(), 1000,
+                        OrderRefundPaymentStatus.PENDING),
+                amountMismatch, new OrderRefundReconciliationResponse.PaymentRefundFact(UUID.randomUUID(), 1000,
+                        OrderRefundPaymentStatus.COMPLETED)));
+
+        ReconciliationFindingService service = new ReconciliationFindingService(
+                findings, orderRefunds, payment, settlement, clock);
+
+        assertThat(service.scan()).isEqualTo(4);
+        ArgumentCaptor<ReconciliationDrift> captor = ArgumentCaptor.forClass(ReconciliationDrift.class);
+        verify(findings, times(4)).upsert(captor.capture(), any());
+        assertThat(captor.getAllValues()).containsExactlyInAnyOrder(
+                new ReconciliationDrift("REFUND_RESULT_EVENT_NOT_DELIVERED", "PAYMENT_REFUND_OPERATION",
+                        stale.toString()),
+                new ReconciliationDrift("REFUND_RESULT_OUTBOX_ORDER_MISMATCH", "PAYMENT_REFUND_OPERATION",
+                        statusMismatch.toString()),
+                new ReconciliationDrift("REFUND_RESULT_OUTBOX_ORDER_MISMATCH", "PAYMENT_REFUND_OPERATION",
+                        amountMismatch.toString()),
+                new ReconciliationDrift("REFUND_RESULT_OUTBOX_ORDER_MISMATCH", "PAYMENT_REFUND_OPERATION",
+                        missingOrder.toString()));
+    }
+
     @Test
     void scanCollectsTheSameThreeDriftChecksFromOwnerContracts() {
         ReconciliationFindingRepository findings = mock(ReconciliationFindingRepository.class);

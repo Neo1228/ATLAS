@@ -7,10 +7,12 @@ import com.atlas.application.persistence.projection.ReconciliationFindingRow;
 import com.atlas.application.repository.ReconciliationFindingRepository;
 import com.atlas.order.dto.response.OrderRefundReconciliationResponse;
 import com.atlas.order.service.OrderRefundReconciliationQueryService;
+import com.atlas.payment.dto.response.PaymentReconciliationResponse;
 import com.atlas.payment.service.PaymentReconciliationQueryService;
 import com.atlas.settlement.dto.response.SettlementReconciliationResponse;
 import com.atlas.settlement.service.SettlementReconciliationQuery;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +21,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +37,7 @@ public class ReconciliationFindingService {
     private final PaymentReconciliationQueryService paymentReconciliation;
     private final SettlementReconciliationQuery settlementReconciliation;
     private final Clock clock;
+    private final Duration refundResultStaleAfter;
 
     public ReconciliationFindingService(
             ReconciliationFindingRepository findings,
@@ -40,11 +45,26 @@ public class ReconciliationFindingService {
             PaymentReconciliationQueryService paymentReconciliation,
             SettlementReconciliationQuery settlementReconciliation,
             Clock clock) {
+        this(findings, orderRefunds, paymentReconciliation, settlementReconciliation, clock, Duration.ofMinutes(5));
+    }
+
+    @Autowired
+    public ReconciliationFindingService(
+            ReconciliationFindingRepository findings,
+            OrderRefundReconciliationQueryService orderRefunds,
+            PaymentReconciliationQueryService paymentReconciliation,
+            SettlementReconciliationQuery settlementReconciliation,
+            Clock clock,
+            @Value("${atlas.reconciliation.refund-result.stale-after:PT5M}") Duration refundResultStaleAfter) {
         this.findings = Objects.requireNonNull(findings);
         this.orderRefunds = Objects.requireNonNull(orderRefunds);
         this.paymentReconciliation = Objects.requireNonNull(paymentReconciliation);
         this.settlementReconciliation = Objects.requireNonNull(settlementReconciliation);
         this.clock = Objects.requireNonNull(clock);
+        if (refundResultStaleAfter == null || refundResultStaleAfter.isNegative() || refundResultStaleAfter.isZero()) {
+            throw new IllegalArgumentException("Refund result stale threshold must be positive");
+        }
+        this.refundResultStaleAfter = refundResultStaleAfter;
     }
 
     /** 각 소유 module의 읽기 전용 계약으로 드리프트를 찾아 OPEN finding으로 upsert한다. 반복 실행해도 같은 unique key로 합쳐진다. */
@@ -63,6 +83,8 @@ public class ReconciliationFindingService {
         appendOrderRefundPaymentJournalMismatches(drifts);
         appendCapturesWithoutSettlementJournal(drifts);
         appendSettlementJournalsWithoutPaymentAttempt(drifts);
+        appendRefundResultNotDelivered(drifts);
+        appendRefundResultOrderMismatches(drifts);
         return drifts;
     }
 
@@ -123,6 +145,36 @@ public class ReconciliationFindingService {
             if (!existingAttempts.contains(journal.sourceAttemptId())) {
                 drifts.add(new ReconciliationDrift("SETTLEMENT_JOURNAL_WITHOUT_PAYMENT_ATTEMPT",
                         "SETTLEMENT_JOURNAL", journal.journalId().toString()));
+            }
+        }
+    }
+
+    private void appendRefundResultNotDelivered(List<ReconciliationDrift> drifts) {
+        List<UUID> stale = paymentReconciliation.staleRefundResultOutboxIds(
+                clock.instant().minus(refundResultStaleAfter));
+        for (UUID operationId : stale) {
+            drifts.add(new ReconciliationDrift("REFUND_RESULT_EVENT_NOT_DELIVERED",
+                    "PAYMENT_REFUND_OPERATION", operationId.toString()));
+        }
+    }
+
+    private void appendRefundResultOrderMismatches(List<ReconciliationDrift> drifts) {
+        List<PaymentReconciliationResponse.RefundResultDelivery> deliveries =
+                paymentReconciliation.deliveredRefundResultDeliveries();
+        if (deliveries.isEmpty()) return;
+        Set<UUID> operationIds = deliveries.stream()
+                .map(PaymentReconciliationResponse.RefundResultDelivery::refundOperationId)
+                .collect(Collectors.toSet());
+        Map<UUID, OrderRefundReconciliationResponse.PaymentRefundFact> facts =
+                orderRefunds.paymentRefundFactsByOperationIds(operationIds);
+        for (PaymentReconciliationResponse.RefundResultDelivery delivery : deliveries) {
+            OrderRefundReconciliationResponse.PaymentRefundFact fact = facts.get(delivery.refundOperationId());
+            boolean mismatch = fact == null
+                    || fact.amountWon() != delivery.amountWon()
+                    || !delivery.resultStatus().name().equals(fact.paymentStatus().name());
+            if (mismatch) {
+                drifts.add(new ReconciliationDrift("REFUND_RESULT_OUTBOX_ORDER_MISMATCH",
+                        "PAYMENT_REFUND_OPERATION", delivery.refundOperationId().toString()));
             }
         }
     }
