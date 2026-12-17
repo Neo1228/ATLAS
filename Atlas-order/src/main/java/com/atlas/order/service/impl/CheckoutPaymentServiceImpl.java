@@ -416,6 +416,9 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         if (checkoutHasRemoteReservation(checkoutId)) {
             PaymentResponse currentPayment = payments.findCheckout(checkoutId);
             if (currentPayment == null || currentPayment.state() == PaymentState.NOT_STARTED) {
+                if (checkoutProcess != null && checkoutProcess.enabled()) {
+                    return completeCancellationProcess(marked);
+                }
                 return finishRemoteCancellation(
                         checkoutId, BuyerCheckoutState.CANCELLED, OrderState.CANCELLED, leaseOwner);
             }
@@ -435,6 +438,9 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             // CANCEL_PENDING 으로 두어 provider 결과(void/캡처)로 수렴시킨다.
             if (payments.abandonUnstartedCheckout(checkoutId)) {
                 if (checkoutHasRemoteReservation(checkoutId)) {
+                    if (checkoutProcess != null && checkoutProcess.enabled()) {
+                        return completeCancellationProcess(marked);
+                    }
                     return finishRemoteCancellation(checkoutId, BuyerCheckoutState.CANCELLED,
                             OrderState.CANCELLED, leaseOwner);
                 }
@@ -580,7 +586,8 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 && orderRefunds.hasClaimRejectedRefund(checkoutId)) {
             return find(checkoutId);
         }
-        PaymentProcessOutcome outcome = checkoutOutcome(payment, cancellationRequested);
+        PaymentProcessOutcome outcome = checkoutOutcome(payment, cancellationRequested,
+                preview.cancellationTarget());
         if (outcome == null) {
             transactions.executeWithoutResult(status -> {
                 BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
@@ -635,11 +642,16 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         return find(checkoutId);
     }
 
-    private static PaymentProcessOutcome checkoutOutcome(PaymentResponse payment, boolean cancellationRequested) {
+    private static PaymentProcessOutcome checkoutOutcome(PaymentResponse payment, boolean cancellationRequested,
+            BuyerCheckoutState cancellationTarget) {
         return switch (payment.state()) {
             case CAPTURED -> PaymentProcessOutcome.PAID;
-            case DECLINED, VOIDED -> payment.authorizationActive() ? null
-                    : cancellationRequested ? PaymentProcessOutcome.CANCELLED : PaymentProcessOutcome.FAILED;
+            case DECLINED, VOIDED -> {
+                if (payment.authorizationActive()) yield null;
+                if (!cancellationRequested) yield PaymentProcessOutcome.FAILED;
+                yield cancellationTarget == BuyerCheckoutState.EXPIRED
+                        ? PaymentProcessOutcome.EXPIRED : PaymentProcessOutcome.CANCELLED;
+            }
             default -> null;
         };
     }
@@ -804,7 +816,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         for (UUID checkoutId : due) {
             if (System.nanoTime() >= deadline) break;
             try {
-                boolean[] localProcess = {false};
+                boolean[] processManaged = {false};
                 Integer changed = transactions.execute(status -> {
                     BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                             .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
@@ -823,6 +835,10 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                             order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), sweepNow);
                         }
                         checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
+                        if (checkoutProcess != null && checkoutProcess.enabled()) {
+                            processManaged[0] = true;
+                            return 1;
+                        }
                         return 2;
                     }
                     if (checkoutProcess != null && checkoutProcess.enabled()) {
@@ -831,7 +847,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                             order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), sweepNow);
                         }
                         checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), sweepNow);
-                        localProcess[0] = true;
+                        processManaged[0] = true;
                         return 1;
                     }
                     for (PurchaseOrder order : children) {
@@ -842,7 +858,7 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                     checkout.update(BuyerCheckoutState.EXPIRED, checkout.totalWon(), clock.instant());
                     return 1;
                 });
-                if (localProcess[0]) {
+                if (processManaged[0]) {
                     checkoutProcess.schedule(checkoutId, null, PaymentProcessOutcome.EXPIRED, clock.instant());
                     if (checkoutProcess.process(checkoutId)) expired += 1;
                     continue;
@@ -858,6 +874,14 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             }
         }
         return expired;
+    }
+
+    private CheckoutResponse completeCancellationProcess(BuyerCheckout checkout) {
+        PaymentProcessOutcome outcome = checkout.cancellationTarget() == BuyerCheckoutState.EXPIRED
+                ? PaymentProcessOutcome.EXPIRED : PaymentProcessOutcome.CANCELLED;
+        checkoutProcess.schedule(checkout.checkoutId(), null, outcome, clock.instant());
+        checkoutProcess.process(checkout.checkoutId());
+        return find(checkout.checkoutId());
     }
 
     private boolean checkoutHasRemoteReservation(UUID checkoutId) {
