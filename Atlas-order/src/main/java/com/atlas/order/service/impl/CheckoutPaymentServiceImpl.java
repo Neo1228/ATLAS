@@ -141,7 +141,8 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
                 }
                 if (children.stream().anyMatch(order -> order.checkoutExpiresAt() == null
                         || !now.isBefore(order.checkoutExpiresAt()))) {
-                    if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
+                    if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)
+                            || (checkoutProcess != null && checkoutProcess.enabled())) {
                         checkout.markExpiryCancellation();
                         for (PurchaseOrder order : children) {
                             order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), now);
@@ -178,10 +179,13 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             }
             return checkout;
         });
-        if (prepared != null && prepared.state() == BuyerCheckoutState.CANCEL_PENDING
-                && checkoutHasRemoteReservation(checkoutId)) {
-            // 만료된 원격 checkout은 로컬 재고가 없다. 원격 해제를 시도한 뒤 기존 만료 응답 계약을 유지한다.
-            finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
+        if (prepared != null && prepared.state() == BuyerCheckoutState.CANCEL_PENDING) {
+            if (checkoutProcess != null && checkoutProcess.enabled()) {
+                completeCancellationProcess(prepared);
+            } else if (checkoutHasRemoteReservation(checkoutId)) {
+                // 만료된 원격 checkout은 로컬 재고가 없다. 원격 해제를 시도한 뒤 기존 만료 응답 계약을 유지한다.
+                finishRemoteCancellation(checkoutId, BuyerCheckoutState.EXPIRED, OrderState.EXPIRED, null);
+            }
         }
         if (prepared == null || (prepared.state() != BuyerCheckoutState.PAYMENT_PENDING
                 && prepared.state() != BuyerCheckoutState.PAYMENT_UNKNOWN)) {

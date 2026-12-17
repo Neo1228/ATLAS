@@ -1,6 +1,7 @@
 package com.atlas.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
@@ -10,6 +11,7 @@ import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.inventory.model.ReservationStatus;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.dto.response.CheckoutResponse;
+import com.atlas.order.exception.OrderException;
 import com.atlas.order.model.BuyerCheckoutState;
 import com.atlas.order.model.OrderState;
 import com.atlas.order.model.PaymentProcessOutcome;
@@ -146,6 +148,25 @@ class CheckoutPaymentProcessIntegrationTest {
         assertThat(checkoutState(fixture.checkoutId())).isEqualTo(BuyerCheckoutState.CANCELLED);
         assertThat(jdbc.queryForObject("SELECT state FROM purchase_order WHERE order_id = ?",
                 String.class, fixture.orderId())).isEqualTo("CANCELLED");
+        assertThat(inventory.findReservations(fixture.orderId()))
+                .extracting(InventoryResponse.Reservation::status)
+                .containsOnly(ReservationStatus.RELEASED);
+        assertThat(processRepository.find(fixture.checkoutId()).orElseThrow().status())
+                .isEqualTo(PaymentProcessStatus.DONE);
+    }
+
+    @Test
+    void expiredCheckoutSubmissionCompletesExpiryThroughProcessManager() {
+        TestCheckout fixture = createCheckout();
+        jdbc.update("UPDATE purchase_order SET checkout_expires_at = now() - interval '1 second' WHERE order_id = ?",
+                fixture.orderId());
+
+        assertThatThrownBy(() -> checkoutPayments.submit(fixture.checkoutId()))
+                .isInstanceOf(OrderException.class);
+
+        assertThat(checkoutState(fixture.checkoutId())).isEqualTo(BuyerCheckoutState.EXPIRED);
+        assertThat(jdbc.queryForObject("SELECT state FROM purchase_order WHERE order_id = ?",
+                String.class, fixture.orderId())).isEqualTo("EXPIRED");
         assertThat(inventory.findReservations(fixture.orderId()))
                 .extracting(InventoryResponse.Reservation::status)
                 .containsOnly(ReservationStatus.RELEASED);
