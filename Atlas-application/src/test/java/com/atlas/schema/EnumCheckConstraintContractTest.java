@@ -33,6 +33,8 @@ import com.atlas.order.model.ReturnReason;
 import com.atlas.order.model.OrderShipmentStatus;
 import com.atlas.order.model.OrderSource;
 import com.atlas.order.model.OrderState;
+import com.atlas.order.model.PaymentProcessOutcome;
+import com.atlas.order.model.PaymentProcessStatus;
 import com.atlas.payment.model.PaymentPhase;
 import com.atlas.payment.model.PaymentRecoveryJobStatus;
 import com.atlas.payment.model.PaymentRecoveryOperationType;
@@ -111,6 +113,8 @@ class EnumCheckConstraintContractTest {
             Map.entry("buyer_checkout.state", BuyerCheckoutState.class),
             Map.entry("purchase_order.state", OrderState.class),
             Map.entry("purchase_order.order_source", OrderSource.class),
+            Map.entry("order_payment_process.outcome", PaymentProcessOutcome.class),
+            Map.entry("order_payment_process.status", PaymentProcessStatus.class),
             Map.entry("order_fulfillment.status", FulfillmentStatus.class),
             Map.entry("order_shipment.status", OrderShipmentStatus.class),
             Map.entry("order_return.return_status", OrderReturnStatus.class),

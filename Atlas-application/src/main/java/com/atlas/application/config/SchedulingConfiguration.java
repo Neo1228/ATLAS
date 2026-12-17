@@ -53,6 +53,16 @@ public class SchedulingConfiguration {
         return scheduler;
     }
 
+    /** 결제 결과 process manager 복구는 주문 만료·정산 sweep과 분리한다. */
+    @Bean(name = "orderPaymentProcessTaskScheduler")
+    ThreadPoolTaskScheduler orderPaymentProcessTaskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setPoolSize(1);
+        scheduler.setThreadNamePrefix("atlas-order-payment-process-");
+        waitForInFlightTasks(scheduler);
+        return scheduler;
+    }
+
     /** 구독청구는 결제 복구와 다른 업무다. 같은 1-thread pool을 공유하면 한쪽 장애가 다른 쪽을 막는다. */
     @Bean(name = "subscriptionBillingTaskScheduler")
     ThreadPoolTaskScheduler subscriptionBillingTaskScheduler() {
