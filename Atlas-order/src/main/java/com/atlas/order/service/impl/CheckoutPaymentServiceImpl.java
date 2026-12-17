@@ -360,52 +360,76 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         }
         boolean[] fenced = {false};
         boolean[] localProcessCancel = {false};
-        BuyerCheckout marked = transactions.execute(status -> {
-            BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
-                    .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
-            if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) {
-                fenced[0] = true;
-                return checkout;
-            }
-            if (checkout.state() == BuyerCheckoutState.PAID) {
-                throw new OrderException(OrderException.Code.CONFLICT,
-                        "Paid checkouts use the Seller order refund path");
-            }
-            if (checkout.state() == BuyerCheckoutState.RESERVED
-                    || checkout.state() == BuyerCheckoutState.RESERVATION_PENDING) {
-                List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
-                if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
-                    for (PurchaseOrder order : children) {
-                        order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
-                    }
-                    checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
-                    return checkout;
-                }
+        boolean[] fenceRequired = {false};
+        BuyerCheckout marked;
+        // 결제 캡처 펜스는 payment 모듈 transaction이므로 checkout transaction 안에서 호출하지 않는다.
+        // 펜스는 단조·멱등이라 먼저 저장해도 안전하다. 첫 pass는 펜스가 필요한 상태인지만 판정하고
+        // 아무것도 바꾸지 않으며, 필요하면 펜스를 저장한 뒤 같은 transaction을 다시 실행한다.
+        // 두 번째 pass도 checkout 잠금 아래에서 상태를 다시 확인하므로 그 사이 상태가 바뀌어도 안전하다.
+        boolean captureFenced = false;
+        while (true) {
+            boolean fenceStored = captureFenced;
+            fenceRequired[0] = false;
+            marked = transactions.execute(status -> markCancelRequested(checkoutId, leaseOwner, fenceStored,
+                    fenced, fenceRequired, localProcessCancel));
+            if (!fenceRequired[0]) break;
+            payments.prohibitNewCheckoutCapture(checkoutId);
+            captureFenced = true;
+        }
+        return finishCancel(checkoutId, leaseOwner, marked, fenced[0], localProcessCancel[0]);
+    }
+
+    private BuyerCheckout markCancelRequested(UUID checkoutId, UUID leaseOwner, boolean fenceStored,
+            boolean[] fenced, boolean[] fenceRequired, boolean[] localProcessCancel) {
+        BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
+                .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
+        if (leaseOwner != null && !leases.holds(checkoutId, leaseOwner)) {
+            fenced[0] = true;
+            return checkout;
+        }
+        if (checkout.state() == BuyerCheckoutState.PAID) {
+            throw new OrderException(OrderException.Code.CONFLICT,
+                    "Paid checkouts use the Seller order refund path");
+        }
+        if (checkout.state() == BuyerCheckoutState.RESERVED
+                || checkout.state() == BuyerCheckoutState.RESERVATION_PENDING) {
+            List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
+            if (children.stream().anyMatch(order -> order.reservationWorkflowId() != null)) {
                 for (PurchaseOrder order : children) {
                     order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
                 }
                 checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
-                localProcessCancel[0] = true;
                 return checkout;
             }
-            if (checkout.state() == BuyerCheckoutState.PAYMENT_PENDING
-                    || checkout.state() == BuyerCheckoutState.PAYMENT_UNKNOWN
-                    || checkout.state() == BuyerCheckoutState.CANCEL_PENDING) {
-                // 같은 트랜잭션에서 checkout과 결제 시도 행을 잠가 취소 요청이
-                // 확정된 뒤 새로운 캡처가 예약되지 않도록 한다.
-                payments.prohibitNewCheckoutCapture(checkoutId);
-                List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
-                for (PurchaseOrder order : children) {
-                    if (!order.state().isTerminal()) {
-                        order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
-                    }
-                }
-                checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
+            for (PurchaseOrder order : children) {
+                order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
             }
+            checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
+            localProcessCancel[0] = true;
             return checkout;
-        });
-        if (fenced[0]) return toResponse(marked);
-        if (localProcessCancel[0]) {
+        }
+        if (checkout.state() == BuyerCheckoutState.PAYMENT_PENDING
+                || checkout.state() == BuyerCheckoutState.PAYMENT_UNKNOWN
+                || checkout.state() == BuyerCheckoutState.CANCEL_PENDING) {
+            if (!fenceStored) {
+                fenceRequired[0] = true;
+                return checkout;
+            }
+            List<PurchaseOrder> children = orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId);
+            for (PurchaseOrder order : children) {
+                if (!order.state().isTerminal()) {
+                    order.updateState(OrderState.CANCEL_PENDING, order.paymentAttemptId(), clock.instant());
+                }
+            }
+            checkout.update(BuyerCheckoutState.CANCEL_PENDING, checkout.totalWon(), clock.instant());
+        }
+        return checkout;
+    }
+
+    private CheckoutResponse finishCancel(UUID checkoutId, UUID leaseOwner, BuyerCheckout marked,
+            boolean fenced, boolean localProcessCancel) {
+        if (fenced) return toResponse(marked);
+        if (localProcessCancel) {
             checkoutProcess.schedule(checkoutId, null, PaymentProcessOutcome.CANCELLED, clock.instant());
             checkoutProcess.process(checkoutId);
             return find(checkoutId);
@@ -482,11 +506,12 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
         if (refundStatuses.stream().anyMatch(status -> status != OrderRefundPaymentStatus.COMPLETED)) {
             return find(checkoutId);
         }
-        transactions.execute(status -> {
+        UUID attemptId = payment.attemptId();
+        Boolean compensated = transactions.execute(status -> {
             BuyerCheckout checkout = checkouts.findWithLockByCheckoutId(checkoutId)
                     .orElseThrow(() -> new OrderException(OrderException.Code.NOT_FOUND, "Checkout not found"));
             if (!leases.holds(checkoutId, leaseOwner)
-                    || checkout.state() != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) return null;
+                    || checkout.state() != BuyerCheckoutState.INVENTORY_CLAIM_PENDING) return false;
             Instant now = clock.instant();
             boolean expired = checkout.cancellationTarget() == BuyerCheckoutState.EXPIRED;
             BuyerCheckoutState terminalCheckout = expired
@@ -495,13 +520,15 @@ public class CheckoutPaymentServiceImpl implements CheckoutPaymentService {
             for (PurchaseOrder order : orders.findAllByCheckoutIdOrderBySellerIdAsc(checkoutId)) {
                 if (order.state() == OrderState.INVENTORY_CLAIM_PENDING) {
                     releaseCouponReservation(order, now);
-                    order.updateState(terminalOrder, payment.attemptId(), now);
+                    order.updateState(terminalOrder, attemptId, now);
                 }
             }
             checkout.update(terminalCheckout, checkout.totalWon(), now);
-            if (payment.attemptId() != null) payments.markOwnerApplied(payment.attemptId());
-            return null;
+            return true;
         });
+        // owner 적용 표시는 payment 소유 transaction이다. 주문 쪽 terminal 확정이 먼저 commit된 뒤 별도로
+        // 표시한다. 이 호출이 실패하면 복구 job은 APPLY 대기로 남고, markOwnerApplied는 멱등이다.
+        if (Boolean.TRUE.equals(compensated) && attemptId != null) payments.markOwnerApplied(attemptId);
         return find(checkoutId);
     }
 

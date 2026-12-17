@@ -66,8 +66,7 @@ import static org.mockito.Mockito.never;
 
 class PayPalWebhookServiceTest {
     @Test
-    void captureWebhookTransactionRunsInsideOwnerLockAndReconciliationRunsAfterRelease() {
-        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    void captureWebhookProcessingRunsInsideOwnerLockAndReconciliationRunsAfterRelease() {
         PaymentService payments = mock(PaymentService.class);
         OrderService orders = mock(OrderService.class);
         PaymentWebhookEventResponse event = captureEvent("event-1", "order-1", "capture-1");
@@ -83,10 +82,6 @@ class PayPalWebhookServiceTest {
                 ownerLockHeld.set(false);
             }
         }).when(payments).withPayPalWebhookOwnerLock(eq(event), any());
-        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenAnswer(invocation -> {
-            assertThat(ownerLockHeld).isTrue();
-            return new SimpleTransactionStatus();
-        });
         when(payments.processVerifiedPayPalWebhook(event)).thenAnswer(invocation -> {
             assertThat(ownerLockHeld).isTrue();
             return new PaymentWebhookResponse(false, true, null, null, attemptId, true);
@@ -100,7 +95,7 @@ class PayPalWebhookServiceTest {
             return null;
         }).when(orders).reconcilePayment(orderId, event.eventId());
 
-        PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments, orders,
+        PayPalWebhookService webhookService = new PayPalWebhookService(payments, orders,
                 mock(CheckoutPaymentService.class), mock(OrderRefundService.class),
                 mock(PayPalWebhookRetryService.class));
         webhookService.handle(signature(), "{}");
@@ -110,15 +105,13 @@ class PayPalWebhookServiceTest {
     }
 
     @Test
-    void refundWebhookReconciliationRunsAfterPaymentTransactionCommitAndOwnerLockRelease() {
-        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    void refundWebhookReconciliationRunsAfterPaymentProcessingAndOwnerLockRelease() {
         PaymentService payments = mock(PaymentService.class);
         OrderRefundService refunds = mock(OrderRefundService.class);
         PaymentWebhookEventResponse event = new PaymentWebhookEventResponse("event-refund", "PAYMENT.CAPTURE.REFUNDED",
                 "refund-1", "COMPLETED", null, "capture-1", null, null);
         UUID refundOperationId = UUID.randomUUID();
         AtomicBoolean ownerLockHeld = new AtomicBoolean();
-        AtomicBoolean transactionActive = new AtomicBoolean();
         when(payments.verifyPayPalWebhook(any(), eq("{}"))).thenReturn(event);
         doAnswer(invocation -> {
             ownerLockHeld.set(true);
@@ -128,44 +121,30 @@ class PayPalWebhookServiceTest {
                 ownerLockHeld.set(false);
             }
         }).when(payments).withPayPalWebhookOwnerLock(eq(event), any());
-        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenAnswer(invocation -> {
-            assertThat(ownerLockHeld).isTrue();
-            transactionActive.set(true);
-            return new SimpleTransactionStatus();
-        });
-        doAnswer(invocation -> {
-            transactionActive.set(false);
-            return null;
-        }).when(transactionManager).commit(any());
         when(payments.processVerifiedPayPalWebhook(event)).thenAnswer(invocation -> {
             assertThat(ownerLockHeld).isTrue();
-            assertThat(transactionActive).isTrue();
             return new PaymentWebhookResponse(false, true, refundOperationId, null, null, false);
         });
         doAnswer(invocation -> {
             assertThat(ownerLockHeld).isFalse();
-            assertThat(transactionActive).isFalse();
             return null;
         }).when(refunds).reconcilePayPalRefundResult(refundOperationId);
 
-        PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments, mock(OrderService.class),
+        PayPalWebhookService webhookService = new PayPalWebhookService(payments, mock(OrderService.class),
                 mock(CheckoutPaymentService.class), refunds, mock(PayPalWebhookRetryService.class));
         webhookService.handle(signature(), "{}");
 
         verify(refunds).reconcilePayPalRefundResult(refundOperationId);
-        verify(transactionManager).commit(any());
     }
 
     @Test
-    void providerAdjustmentWebhookApplicationRunsAfterPaymentTransactionAndOwnerLockRelease() {
-        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    void providerAdjustmentWebhookApplicationRunsAfterPaymentProcessingAndOwnerLockRelease() {
         PaymentService payments = mock(PaymentService.class);
         OrderRefundService refunds = mock(OrderRefundService.class);
         PaymentWebhookEventResponse event = new PaymentWebhookEventResponse("event-adjustment",
                 "PAYMENT.CAPTURE.REVERSED", "reversal-1", "COMPLETED", null, "capture-1", null, null);
         UUID adjustmentId = UUID.randomUUID();
         AtomicBoolean ownerLockHeld = new AtomicBoolean();
-        AtomicBoolean transactionActive = new AtomicBoolean();
         when(payments.verifyPayPalWebhook(any(), eq("{}"))).thenReturn(event);
         doAnswer(invocation -> {
             ownerLockHeld.set(true);
@@ -175,30 +154,20 @@ class PayPalWebhookServiceTest {
                 ownerLockHeld.set(false);
             }
         }).when(payments).withPayPalWebhookOwnerLock(eq(event), any());
-        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenAnswer(invocation -> {
-            transactionActive.set(true);
-            return new SimpleTransactionStatus();
-        });
-        doAnswer(invocation -> {
-            transactionActive.set(false);
-            return null;
-        }).when(transactionManager).commit(any());
         when(payments.processVerifiedPayPalWebhook(event)).thenAnswer(invocation -> {
-            assertThat(transactionActive).isTrue();
+            assertThat(ownerLockHeld).isTrue();
             return PaymentWebhookResponse.providerAdjustment(adjustmentId);
         });
         doAnswer(invocation -> {
             assertThat(ownerLockHeld).isFalse();
-            assertThat(transactionActive).isFalse();
             return null;
         }).when(refunds).applyProviderAdjustment(adjustmentId);
 
-        PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments, mock(OrderService.class),
+        PayPalWebhookService webhookService = new PayPalWebhookService(payments, mock(OrderService.class),
                 mock(CheckoutPaymentService.class), refunds, mock(PayPalWebhookRetryService.class));
         webhookService.handle(signature(), "{}");
 
         verify(refunds).applyProviderAdjustment(adjustmentId);
-        verify(transactionManager).commit(any());
     }
 
     @Test
@@ -206,9 +175,6 @@ class PayPalWebhookServiceTest {
         UUID checkoutId = UUID.randomUUID();
         UUID attemptId = UUID.randomUUID();
         PaymentWebhookEventResponse event = captureEvent("event-checkout-retry", "provider-order", "capture-checkout-retry");
-        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
-        when(transactionManager.getTransaction(any(TransactionDefinition.class)))
-                .thenAnswer(invocation -> new SimpleTransactionStatus());
 
         PaymentService payments = mock(PaymentService.class);
         CheckoutPaymentService checkoutPayments = mock(CheckoutPaymentService.class);
@@ -236,7 +202,7 @@ class PayPalWebhookServiceTest {
             return null;
         }).when(checkoutPayments).reconcile(checkoutId, event.eventId());
 
-        PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments,
+        PayPalWebhookService webhookService = new PayPalWebhookService(payments,
                 mock(OrderService.class), checkoutPayments, mock(OrderRefundService.class),
                 mock(PayPalWebhookRetryService.class));
 
@@ -327,7 +293,7 @@ class PayPalWebhookServiceTest {
                 payments, mock(SellerSkuService.class), Clock.systemUTC(),
                 Duration.ofMinutes(10), 100, Duration.ofSeconds(2),
                 mock(ExpirySweepLockRepository.class));
-        PayPalWebhookService webhookService = new PayPalWebhookService(transactionManager, payments, orders,
+        PayPalWebhookService webhookService = new PayPalWebhookService(payments, orders,
                 mock(CheckoutPaymentService.class), mock(OrderRefundService.class),
                 mock(PayPalWebhookRetryService.class));
         ExecutorService executor = Executors.newFixedThreadPool(2, task -> {
@@ -393,7 +359,6 @@ class PayPalWebhookServiceTest {
     @Nested
     static class PayPalWebhookRetryPersistenceTest {
 
-        private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
         private final PaymentService payments = mock(PaymentService.class);
         private final PayPalWebhookRetryService retries = mock(PayPalWebhookRetryService.class);
         private final PaymentWebhookEventResponse event = new PaymentWebhookEventResponse(
@@ -401,13 +366,12 @@ class PayPalWebhookServiceTest {
                 "provider-order-1", null, null, "USD");
 
         private PayPalWebhookService service() {
-            when(transactions.getTransaction(any(TransactionDefinition.class))).thenReturn(new SimpleTransactionStatus());
             when(payments.verifyPayPalWebhook(any(), eq("body"))).thenReturn(event);
             when(payments.withPayPalWebhookOwnerLock(eq(event), any())).thenAnswer(invocation ->
                     invocation.<Supplier<PaymentWebhookResponse>>getArgument(1).get());
             when(payments.processVerifiedPayPalWebhook(event))
                     .thenReturn(new PaymentWebhookResponse(false, false, null, null, null, false, true));
-            return new PayPalWebhookService(transactions, payments, mock(OrderService.class),
+            return new PayPalWebhookService(payments, mock(OrderService.class),
                     mock(CheckoutPaymentService.class), mock(OrderRefundService.class), retries);
         }
 

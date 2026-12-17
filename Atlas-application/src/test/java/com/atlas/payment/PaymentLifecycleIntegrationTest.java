@@ -335,7 +335,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
             if (reconciliationCalls.incrementAndGet() == 1) throw firstReconciliationFailure;
             return null;
         }).when(orders).reconcilePayment(eq(orderId), eq(eventId));
-        PayPalWebhookService webhook = new PayPalWebhookService(transactionManager, payments, orders,
+        PayPalWebhookService webhook = new PayPalWebhookService(payments, orders,
                 mock(CheckoutPaymentService.class), mock(OrderRefundService.class),
                 new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)));
 
@@ -404,7 +404,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
             }
         };
         retryRepository.enqueue(retryEvent(event));
-        PayPalWebhookService retryWebhookService = new PayPalWebhookService(transactionManager, payments,
+        PayPalWebhookService retryWebhookService = new PayPalWebhookService(payments,
                 mock(OrderService.class), checkoutPaymentsProbe, mock(OrderRefundService.class), new PayPalWebhookRetryServiceImpl(retryRepository));
         PayPalWebhookRetryScheduler workerA =
                 new PayPalWebhookRetryScheduler(new PayPalWebhookRetryServiceImpl(retryRepository), retryWebhookService, new SimpleMeterRegistry(), Duration.ofSeconds(15));
@@ -556,7 +556,7 @@ class PaymentLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
 
         jdbc.update("UPDATE payment_attempt SET provider_order_id = ? WHERE attempt_id = ?",
                 authorized.providerOrderId() + "-unknown", authorized.attemptId());
-        PayPalWebhookService retryWebhookService = new PayPalWebhookService(transactionManager, payments,
+        PayPalWebhookService retryWebhookService = new PayPalWebhookService(payments,
                 mock(OrderService.class), mock(CheckoutPaymentService.class), mock(OrderRefundService.class),
                 new PayPalWebhookRetryServiceImpl(new PayPalWebhookRetryRepository(jdbc)));
         new PayPalWebhookRetryScheduler(

@@ -8,13 +8,11 @@ import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /** 환불 요청 뒤 payment operation 준비와 settlement 예약을 재개하는 worker. */
 @Component
-@ConditionalOnProperty(name = "atlas.refund.preparation.worker-enabled", havingValue = "true")
 public class RefundPaymentPreparationScheduler {
     private static final Logger LOGGER = LoggerFactory.getLogger(RefundPaymentPreparationScheduler.class);
     private final RefundPaymentPreparationService preparations;

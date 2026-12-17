@@ -22,7 +22,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 @Service
@@ -31,17 +32,20 @@ public class SellerPayoutProfileService {
     private final SellerPayoutProfileStore profiles;
     private final AccountService accounts;
     private final PayoutRecipientCountryPolicy payoutCountries;
+    private final TransactionTemplate transactions;
     private final Clock clock;
 
     public SellerPayoutProfileService(SellerPayoutProfileStore profiles, AccountService accounts,
-            PayoutRecipientCountryPolicy payoutCountries, Clock clock) {
+            PayoutRecipientCountryPolicy payoutCountries, PlatformTransactionManager transactionManager,
+            Clock clock) {
         this.profiles = Objects.requireNonNull(profiles);
         this.accounts = Objects.requireNonNull(accounts);
         this.payoutCountries = Objects.requireNonNull(payoutCountries);
+        this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.clock = Objects.requireNonNull(clock);
     }
 
-    @Transactional
+    /** account 사실은 settlement transaction 밖에서 먼저 읽고, profile 쓰기만 자기 transaction에서 실행한다. */
     public SettlementHttpResponse.SellerPayoutProfile configure(UUID accountId, UUID sellerId, String idempotencyKey,
             SettlementHttpRequest.SellerPayoutProfile request) {
         if (accountId == null || sellerId == null || request == null || !StringUtils.hasText(idempotencyKey)
@@ -53,6 +57,11 @@ public class SellerPayoutProfileService {
         requireSupportedCountry(countryCode);
         AccountResponse.VerifiedSellerAccount account = accounts.findVerifiedSellerAccount(accountId, sellerId)
                 .orElseThrow(() -> conflict("An active Seller account with a verified email is required"));
+        return transactions.execute(status -> applyConfigure(account, sellerId, idempotencyKey, countryCode));
+    }
+
+    private SettlementHttpResponse.SellerPayoutProfile applyConfigure(AccountResponse.VerifiedSellerAccount account,
+            UUID sellerId, String idempotencyKey, String countryCode) {
         String requestHash = hash("profile|" + account.accountId() + "|" + sellerId + "|" + countryCode + "|USD");
         Optional<String> priorHash = profiles.findRequestHash(sellerId, idempotencyKey);
         if (priorHash.isPresent()) {
@@ -82,7 +91,7 @@ public class SellerPayoutProfileService {
         return toResponse(profile);
     }
 
-    @Transactional
+    /** 연결된 Seller 계정은 settlement transaction 밖에서 먼저 읽고, 검증 쓰기만 자기 transaction에서 실행한다. */
     public SettlementHttpResponse.SellerPayoutProfile verify(UUID sellerId, String actor, String idempotencyKey,
             SettlementHttpRequest.VerifySellerPayoutProfile request) {
         if (sellerId == null || !StringUtils.hasText(actor) || actor.length() > 128
@@ -92,6 +101,31 @@ public class SellerPayoutProfileService {
                 || !request.evidenceReference().matches("[A-Za-z0-9][A-Za-z0-9._:/-]{0,499}")) {
             throw invalid("Seller, operator, profile version, evidence reference, and idempotency key are required");
         }
+        Optional<AccountResponse.VerifiedSellerAccount> account = prefetchRecipientAccount(sellerId, idempotencyKey,
+                request);
+        return transactions.execute(status -> applyVerify(sellerId, actor, idempotencyKey, request, account));
+    }
+
+    /**
+     * 재생(replay)이나 이미 활성인 profile은 account를 보지 않으므로 그 경우에는 읽지 않는다.
+     * transaction 안에서 상태가 바뀌어 account가 필요해지면 applyVerify가 충돌로 거절한다.
+     */
+    private Optional<AccountResponse.VerifiedSellerAccount> prefetchRecipientAccount(UUID sellerId,
+            String idempotencyKey, SettlementHttpRequest.VerifySellerPayoutProfile request) {
+        if (profiles.findRequestHash(sellerId, idempotencyKey).isPresent()) return Optional.empty();
+        Optional<SellerPayoutProfile> profile = profiles.find(sellerId);
+        if (profile.isEmpty()
+                || profile.get().decideVerify(request.profileVersion())
+                == SellerPayoutProfile.VerifyDecision.ALREADY_ACTIVE
+                || !payoutCountries.supports(profile.get().countryCode())) {
+            return Optional.empty();
+        }
+        return accounts.findVerifiedSellerAccount(profile.get().recipientAccountId(), sellerId);
+    }
+
+    private SettlementHttpResponse.SellerPayoutProfile applyVerify(UUID sellerId, String actor,
+            String idempotencyKey, SettlementHttpRequest.VerifySellerPayoutProfile request,
+            Optional<AccountResponse.VerifiedSellerAccount> prefetchedAccount) {
         String requestHash = hash("verify|" + sellerId + "|" + request.profileVersion()
                 + "|" + request.evidenceReference());
         Optional<String> priorHash = profiles.findRequestHash(sellerId, idempotencyKey);
@@ -105,7 +139,8 @@ public class SellerPayoutProfileService {
             return toResponse(profile);
         }
         requireSupportedCountry(profile.countryCode());
-        AccountResponse.VerifiedSellerAccount account = accounts.findVerifiedSellerAccount(profile.recipientAccountId(), sellerId)
+        AccountResponse.VerifiedSellerAccount account = prefetchedAccount
+                .filter(found -> found.accountId().equals(profile.recipientAccountId()))
                 .orElseThrow(() -> conflict("The linked Seller account is not active or email-verified"));
         Instant now = clock.instant();
         Optional<SellerPayoutProfile> verifiedProfile =
@@ -132,7 +167,6 @@ public class SellerPayoutProfileService {
         return toResponse(verified);
     }
 
-    @Transactional(readOnly = true)
     public SettlementHttpResponse.SellerPayoutProfile find(UUID accountId, UUID sellerId) {
         if (accountId == null || sellerId == null) throw invalid("Account and Seller are required");
         if (!accounts.ownsSeller(accountId, sellerId)) {
@@ -141,7 +175,6 @@ public class SellerPayoutProfileService {
         return toResponse(requireProfile(sellerId));
     }
 
-    @Transactional(readOnly = true)
     public ActiveRecipient requireActiveRecipient(UUID sellerId) {
         SellerPayoutProfile profile = requireProfile(sellerId);
         profile.requireDispatchable();

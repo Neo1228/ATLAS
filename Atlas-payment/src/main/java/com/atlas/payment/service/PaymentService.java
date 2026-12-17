@@ -42,16 +42,16 @@ public interface PaymentService {
     PaymentResponse reconcileCheckoutForCancellation(UUID checkoutId, String idempotencyKey);
 
     /**
-     * 새 checkout 캡처 예약을 막는 펜스를 저장한다. 호출자는 checkout 행을 잠그고
-     * 취소 요청을 기록하는 동일한 트랜잭션에서 호출해야 한다.
-     * 잠금 순서는 checkout, 결제 시도 순이며 provider 호출은 하지 않는다.
+     * 새 checkout 캡처 예약을 막는 펜스를 저장한다. 펜스는 단조·멱등이며 호출자 transaction이 없으면
+     * 자체 transaction으로 저장한다. 호출자는 checkout transaction 밖에서 먼저 호출하고, 이후 checkout
+     * 잠금 아래에서 상태를 다시 확인해 취소 요청을 기록한다. provider 호출은 하지 않는다.
      * 이미 예약된 캡처는 계속 복구할 수 있다.
      */
     void prohibitNewCheckoutCapture(UUID checkoutId);
 
     /**
-     * 주문이 직접 소유한 결제 시도(캠페인 주문)에 같은 캡처 펜스를 저장한다. 호출자는 주문 행을
-     * 잠그고 취소 요청을 기록하는 동일한 트랜잭션에서 호출해야 하며, 잠금 순서는 주문, 결제 시도 순이다.
+     * 주문이 직접 소유한 결제 시도(캠페인 주문)에 같은 캡처 펜스를 저장한다. 호출자는 주문 transaction
+     * 밖에서 먼저 호출하고, 이후 주문 잠금 아래에서 상태를 다시 확인해 취소 요청을 기록한다.
      */
     void prohibitNewOrderCapture(UUID orderId);
     /** checkout 결제 시도의 유효한 승인을 취소한다. */

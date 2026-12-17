@@ -13,7 +13,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** payment·order 소유 계약을 조합하는 report 대사 query. payment module은 interface만 노출한다. */
 @Service
@@ -28,7 +27,6 @@ public class PayPalReportMatchQueryServiceImpl implements PayPalReportMatchQuery
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<PayPalReportMatchResponse.Candidate> findByRecordIds(Collection<String> recordIds) {
         List<PayPalReportMatchSourceResponse.Fact> facts = paymentSources.findByRecordIds(recordIds);
         if (facts.isEmpty()) return List.of();

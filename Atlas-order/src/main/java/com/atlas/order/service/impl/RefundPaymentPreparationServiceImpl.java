@@ -31,7 +31,6 @@ public class RefundPaymentPreparationServiceImpl implements RefundPaymentPrepara
     private final RefundPaymentOutboxService outbox;
     private final TransactionTemplate transactions;
     private final Clock clock;
-    private final boolean enabled;
     private final Duration leaseDuration;
     private final int maxAttempts;
     private final Duration retryBase;
@@ -39,13 +38,9 @@ public class RefundPaymentPreparationServiceImpl implements RefundPaymentPrepara
     public RefundPaymentPreparationServiceImpl(OrderRefundRepository refunds, PaymentService payments,
             SettlementService settlement, RefundPaymentOutboxService outbox,
             PlatformTransactionManager transactionManager, Clock clock,
-            @Value("${atlas.refund.preparation.enabled:false}") boolean enabled,
             @Value("${atlas.refund.preparation.lease-duration:PT30S}") Duration leaseDuration,
             @Value("${atlas.refund.preparation.max-attempts:8}") int maxAttempts,
             @Value("${atlas.refund.preparation.retry-base:PT1S}") Duration retryBase) {
-        if (enabled && (outbox == null || !outbox.enabled())) {
-            throw new IllegalArgumentException("refund preparation requires refund payment outbox");
-        }
         if (leaseDuration == null || leaseDuration.isNegative() || leaseDuration.isZero()
                 || maxAttempts < 1 || retryBase == null || retryBase.isNegative() || retryBase.isZero()) {
             throw new IllegalArgumentException("Invalid refund preparation settings");
@@ -56,15 +51,9 @@ public class RefundPaymentPreparationServiceImpl implements RefundPaymentPrepara
         this.outbox = Objects.requireNonNull(outbox);
         this.transactions = new TransactionTemplate(Objects.requireNonNull(transactionManager));
         this.clock = Objects.requireNonNull(clock);
-        this.enabled = enabled;
         this.leaseDuration = leaseDuration;
         this.maxAttempts = maxAttempts;
         this.retryBase = retryBase;
-    }
-
-    @Override
-    public boolean enabled() {
-        return enabled;
     }
 
     @Override
@@ -88,8 +77,10 @@ public class RefundPaymentPreparationServiceImpl implements RefundPaymentPrepara
             return Boolean.TRUE.equals(transactions.execute(status -> {
                 refunds.linkPaymentOperation(refundId, payment.refundOperationId());
                 refunds.updatePaymentStatus(refundId, OrderRefundServiceImpl.refundStatus(payment.status()));
-                outbox.enqueue(refundId, payment.refundOperationId(), command.orderId(), command.checkoutId(),
-                        command.amountWon(), command.paymentIdempotencyKey(), clock.instant());
+                if (outbox.enabled()) {
+                    outbox.enqueue(refundId, payment.refundOperationId(), command.orderId(), command.checkoutId(),
+                            command.amountWon(), command.paymentIdempotencyKey(), clock.instant());
+                }
                 return refunds.markPreparationDone(refundId, leaseToken, clock.instant());
             }));
         } catch (RuntimeException failure) {

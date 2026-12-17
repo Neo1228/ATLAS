@@ -1052,9 +1052,19 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 SELECT COALESCE(SUM(amount_won), 0) FROM payment_refund_operation WHERE attempt_id = ?
                 """, Long.class, fixture.paymentAttemptId())).as("only the seeded refund exists").isEqualTo(400L);
         assertThat(refundRequestIds()).as("no PayPal refund call left the application").isEmpty();
-        // 결제 환불 예약이 주문 환불 예약과 한 트랜잭션이라 가드 거절은 주문 환불 요청과 정산 예약까지 함께 롤백한다.
+        // payment 준비와 정산 예약은 주문 요청 transaction 밖이라 가드 거절이 주문 환불 요청을 되돌리지 않는다.
+        // 요청은 준비 행(재시도 대기)과 함께 남고 정산 예약과 payment operation은 만들어지지 않는다.
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_refund_request WHERE order_id = ?",
-                Integer.class, fixture.orderId())).as("the order refund request rolled back with it").isZero();
+                Integer.class, fixture.orderId())).as("the order refund request is retained").isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT status FROM refund_payment_preparation preparation
+                JOIN order_refund_request request ON request.refund_id = preparation.refund_id
+                WHERE request.order_id = ?
+                """, String.class, fixture.orderId())).as("preparation waits for retry").isEqualTo("PENDING");
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM order_refund_request
+                WHERE order_id = ? AND payment_refund_operation_id IS NOT NULL
+                """, Integer.class, fixture.orderId())).as("no payment operation linked").isZero();
         assertThat(meters.counter("atlas.payment.refund.cap.guard.violations").count() - violationsBefore)
                 .isEqualTo(1.0);
         assertThat(logs.list).filteredOn(event -> event.getLevel() == Level.ERROR)

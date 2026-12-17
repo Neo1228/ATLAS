@@ -265,12 +265,14 @@ class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport 
     }
 
     /**
-     * 주문 계층 반영(운영자 종료 2단계, 복구 worker)은 환불 작업 행을 쥔 뒤에 주문 환불 요청 행을 잠근다. 반대 순서면 같은
-     * 환불의 웹훅(환불 작업 행 → 주문 환불 요청 행)과 서로의 행을 기다려 교착(40P01)이 되고 운영자는 503 을 받는다(CI 재현,
-     * ADR-0116 2절). 시험이 주문 환불 요청 행을 먼저 잠가 반영을 그 앞에 세우고, 그동안 반영이 환불 작업 행을 쥐고 있는지 본다.
+     * 주문 계층 반영(운영자 종료 2단계, 복구 worker)은 payment 사실을 주문 transaction 밖에서 읽고(환불 작업 행 lock은
+     * 그 읽기 transaction 안에서 끝난다) 주문 환불 요청 행만 잠가 반영한다. 반영이 환불 작업 행을 쥔 채 주문 환불 요청 행을
+     * 기다리면 같은 환불의 웹훅(환불 작업 행 → 주문 환불 요청 행)과 서로의 행을 기다려 교착(40P01)이 되고 운영자는 503 을
+     * 받는다(CI 재현, ADR-0116 2절). 시험이 주문 환불 요청 행을 먼저 잠가 반영을 그 앞에 세우고, 그동안 반영이 환불 작업 행을
+     * 쥐고 있지 않아 웹훅이 환불 작업 행을 지나 같은 요청 행 앞에 서는지 본다.
      */
     @Test
-    void refundApplicationHoldsTheRefundOperationRowBeforeTheRefundRequestRow() throws Exception {
+    void refundApplicationDoesNotHoldTheRefundOperationRowWhileWaitingForTheRefundRequestRow() throws Exception {
         Paid paid = paidOrder(10_000);
         Stuck stuck = stuckRefund(paid, "apply-order");
         String paypalRefundId = stubRefundIdForRequest(stuck.providerRequestId());
@@ -288,7 +290,7 @@ class ExpiredRefundOperatorIntegrationTest extends PayPalIntegrationTestSupport 
                     refunds.reconcilePayPalRefund(stuck.operationId()));
             request.awaitQueued(1, "주문 계층 반영", application);
             assertThat(lockedElsewhere("payment_refund_operation", "refund_operation_id", stuck.operationId()))
-                    .as("주문 환불 요청 행을 기다리는 반영이 환불 작업 행을 쥐고 있다(환불 작업 → 주문 환불 요청)").isTrue();
+                    .as("주문 환불 요청 행을 기다리는 반영은 환불 작업 행을 쥐지 않는다(교착 사슬 없음)").isFalse();
             Future<Boolean> webhookCall = racers.submit(() -> sendRefundWebhook(stuck, paypalRefundId));
             request.awaitQueued(2, "환불 작업 행에서 반영 뒤에 서는 웹훅", application, webhookCall);
             request.release();

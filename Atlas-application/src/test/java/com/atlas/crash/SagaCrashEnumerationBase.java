@@ -26,6 +26,7 @@ import com.atlas.order.service.LocationReservationService;
 import com.atlas.order.service.LocationRestockService;
 import com.atlas.order.service.OrderPaymentProcessService;
 import com.atlas.order.service.OrderRefundService;
+import com.atlas.order.service.RefundPaymentPreparationService;
 import com.atlas.order.service.RefundPaymentProcessService;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
@@ -123,6 +124,7 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
     @Autowired private OrderRefundService refunds;
     @Autowired private CheckoutPaymentProcessService checkoutProcesses;
     @Autowired private OrderPaymentProcessService orderProcesses;
+    @Autowired private RefundPaymentPreparationService refundPreparations;
     @Autowired private RefundPaymentProcessService refundProcesses;
     @Autowired private OrderService orders;
     @Autowired private PaymentService payments;
@@ -516,6 +518,7 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
         // 결제 결과 process manager도 운영에서는 scheduler가 재개하는 worker다.
         guarded(() -> checkoutProcesses.resumePending(100));
         guarded(() -> orderProcesses.resumePending(100));
+        guarded(() -> refundPreparations.resumePending(100));
         guarded(() -> refundProcesses.resumePending(100));
         // 원격 location 예약을 켠 구성에서만 있는 worker다.
         if (coordinator != null) guarded(() -> coordinator.recoverDue(100));
@@ -541,6 +544,8 @@ abstract class SagaCrashEnumerationBase extends PayPalIntegrationTestSupport {
             jdbc.update("UPDATE " + table + " SET lease_until = lease_until - interval '" + REWIND
                     + "', next_attempt_at = next_attempt_at - interval '" + REWIND + "'");
         }
+        jdbc.update("UPDATE refund_payment_preparation SET lease_until = lease_until - interval '" + REWIND
+                + "', next_attempt_at = next_attempt_at - interval '" + REWIND + "'");
         jdbc.update("UPDATE payment_attempt SET provider_call_claim_until = provider_call_claim_until"
                 + " - interval '" + REWIND + "'");
         jdbc.update("UPDATE payment_refund_operation SET provider_call_claim_until = provider_call_claim_until"
