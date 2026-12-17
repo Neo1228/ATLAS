@@ -309,6 +309,16 @@ atlas:
       purge-initial-delay: PT5M
       purge-interval: PT10M
   refund:
+    preparation:
+      # P2 rollout switch. true면 환불 요청 transaction은 주문 경계에만 쓰고 payment 준비와 settlement 예약은 durable 단계로 실행한다.
+      # 환불 outbox가 함께 켜져 있어야 한다.
+      enabled: ${ATLAS_REFUND_PREPARATION_ENABLED:false}
+      worker-enabled: ${ATLAS_REFUND_PREPARATION_WORKER_ENABLED:false}
+      lease-duration: ${ATLAS_REFUND_PREPARATION_LEASE_DURATION:PT30S}
+      max-attempts: ${ATLAS_REFUND_PREPARATION_MAX_ATTEMPTS:8}
+      retry-base: ${ATLAS_REFUND_PREPARATION_RETRY_BASE:PT1S}
+      poll-interval: ${ATLAS_REFUND_PREPARATION_POLL_INTERVAL:PT1S}
+      batch-size: ${ATLAS_REFUND_PREPARATION_BATCH_SIZE:50}
     result-event:
       # P2 rollout switch. true면 자동 반영 경로가 동기 reconcile을 생략하고 payment outbox 결과 event consumer에 맡긴다.
       # payment outbox write, relay, consumer를 함께 켠 환경에서만 사용한다.

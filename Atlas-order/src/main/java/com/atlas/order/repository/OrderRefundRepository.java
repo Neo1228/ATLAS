@@ -3,6 +3,7 @@ package com.atlas.order.repository;
 import com.atlas.order.persistence.projection.ClaimCompensationRow;
 import com.atlas.order.persistence.projection.CompletedPaymentRefund;
 import com.atlas.order.persistence.projection.RefundHeader;
+import com.atlas.order.persistence.projection.RefundPreparationCommand;
 import com.atlas.order.persistence.projection.RefundRecord;
 import com.atlas.order.model.OrderRefundStatus;
 import com.atlas.order.model.OrderRefundPaymentStatus;
@@ -447,6 +448,102 @@ public class OrderRefundRepository {
             }
             return List.copyOf(items);
         }, refundId);
+    }
+
+    public void insertPreparation(UUID refundId, Instant now) {
+        jdbc.update("""
+                INSERT INTO refund_payment_preparation(
+                    refund_id, status, next_attempt_at, created_at, updated_at)
+                VALUES (?, 'PENDING', ?, ?, ?)
+                ON CONFLICT (refund_id) DO NOTHING
+                """, refundId, Timestamp.from(now), Timestamp.from(now), Timestamp.from(now));
+    }
+
+    public Optional<RefundPreparationCommand> findPreparationCommand(UUID refundId) {
+        return jdbc.query("""
+                SELECT request.refund_id, request.order_id, order_row.checkout_id, request.seller_id,
+                    request.amount_won, request.payment_idempotency_key
+                FROM order_refund_request request
+                JOIN purchase_order order_row ON order_row.order_id = request.order_id
+                WHERE request.refund_id = ?
+                """, (resultSet, rowNum) -> new RefundPreparationCommand(
+                resultSet.getObject("refund_id", UUID.class),
+                resultSet.getObject("order_id", UUID.class),
+                resultSet.getObject("checkout_id", UUID.class),
+                resultSet.getObject("seller_id", UUID.class),
+                resultSet.getLong("amount_won"),
+                resultSet.getString("payment_idempotency_key")), refundId).stream().findFirst();
+    }
+
+    public List<UUID> duePreparationIds(Instant now, int limit) {
+        return jdbc.query("""
+                SELECT refund_id FROM refund_payment_preparation
+                WHERE status = 'PENDING' AND next_attempt_at <= ?
+                  AND (lease_until IS NULL OR lease_until < ?)
+                ORDER BY next_attempt_at, refund_id
+                LIMIT ?
+                """, (resultSet, rowNum) -> resultSet.getObject("refund_id", UUID.class),
+                Timestamp.from(now), Timestamp.from(now), limit);
+    }
+
+    public boolean claimPreparation(UUID refundId, UUID leaseToken, Instant now, Instant leaseUntil) {
+        return jdbc.update("""
+                UPDATE refund_payment_preparation
+                SET lease_token = ?, lease_until = ?, attempts = attempts + 1, updated_at = ?
+                WHERE refund_id = ? AND status = 'PENDING' AND next_attempt_at <= ?
+                  AND (lease_until IS NULL OR lease_until < ?)
+                """, leaseToken, Timestamp.from(leaseUntil), Timestamp.from(now), refundId, Timestamp.from(now),
+                Timestamp.from(now)) == 1;
+    }
+
+    public boolean markPreparationDone(UUID refundId, UUID leaseToken, Instant now) {
+        return jdbc.update("""
+                UPDATE refund_payment_preparation
+                SET status = 'DONE', lease_token = NULL, lease_until = NULL,
+                    last_error_code = NULL, updated_at = ?
+                WHERE refund_id = ? AND status = 'PENDING' AND lease_token = ?
+                """, Timestamp.from(now), refundId, leaseToken) == 1;
+    }
+
+    public String failPreparation(UUID refundId, UUID leaseToken, String errorCode, Instant nextAttemptAt,
+            Instant now, int maxAttempts) {
+        return jdbc.queryForObject("""
+                UPDATE refund_payment_preparation
+                SET status = CASE WHEN attempts >= ? THEN 'FAILED' ELSE 'PENDING' END,
+                    lease_token = NULL, lease_until = NULL, next_attempt_at = ?,
+                    last_error_code = ?, updated_at = ?
+                WHERE refund_id = ? AND status = 'PENDING' AND lease_token = ?
+                RETURNING status
+                """, String.class, maxAttempts, Timestamp.from(nextAttemptAt), errorCode, Timestamp.from(now),
+                refundId, leaseToken);
+    }
+
+    public int preparationAttempts(UUID refundId) {
+        Integer attempts = jdbc.queryForObject("""
+                SELECT attempts FROM refund_payment_preparation WHERE refund_id = ?
+                """, Integer.class, refundId);
+        return attempts == null ? 1 : Math.max(1, attempts);
+    }
+
+    public Optional<String> preparationStatus(UUID refundId) {
+        return jdbc.query("""
+                SELECT status FROM refund_payment_preparation WHERE refund_id = ?
+                """, (resultSet, rowNum) -> resultSet.getString("status"), refundId).stream().findFirst();
+    }
+
+    public long pendingPreparationCount() {
+        Long count = jdbc.queryForObject("""
+                SELECT count(*) FROM refund_payment_preparation WHERE status = 'PENDING'
+                """, Long.class);
+        return count == null ? 0 : count;
+    }
+
+    public double oldestPreparationAgeSeconds() {
+        Double seconds = jdbc.queryForObject("""
+                SELECT COALESCE(EXTRACT(EPOCH FROM (clock_timestamp() - MIN(created_at))), 0)::float8
+                FROM refund_payment_preparation WHERE status = 'PENDING'
+                """, Double.class);
+        return seconds == null ? 0 : Math.max(0, seconds);
     }
 
     private List<RefundRecord.Item> findItems(UUID refundId) {
