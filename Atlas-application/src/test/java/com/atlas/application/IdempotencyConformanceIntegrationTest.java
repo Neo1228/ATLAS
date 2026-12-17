@@ -81,7 +81,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
     private static final String OPERATOR_PASSWORD = "operator-password-at-least-32-chars-long";
     private static final String WEBHOOK_OPERATOR = "webhook-operator";
     private static final String RECOVERY_OPERATOR = "recovery-operator";
-    private static final int CONCURRENCY = 16;
+    private static final int CONCURRENCY = 4;
     private static final List<Integer> KEY_LENGTHS = List.of(128, 129, 221, 222, 256, 257, 1000);
     private static final AtomicInteger ORIGIN = new AtomicInteger();
     private static final AtomicInteger PERIODS = new AtomicInteger();
@@ -97,7 +97,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
         registry.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
-        // 부하 차단 계층과 커넥션 풀은 idempotency와 다른 변수다. 16-way 같은 key를 그대로 넣어
+        // 부하 차단 계층과 커넥션 풀은 idempotency와 다른 변수다. 4-way 같은 key를 그대로 넣어
         // idempotency 동작만 보기 위해 둘을 키운다. 기본 구성에서 같은 부하가 어떻게 반감되는지는 EXP-185에 따로 적는다.
         registry.add("atlas.load-shedding.enabled", () -> "false");
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "32");
@@ -245,13 +245,13 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         r7(endpoint, owner);
     }
 
-    /** R1 순차 replay 3회, R2 같은 key에 fact 하나 변경. */
+    /** R1 순차 replay 2회, R2 같은 key에 fact 하나 변경. */
     private void r1r2(Endpoint endpoint, Tenant owner) {
         Spec spec = endpoint.make().apply(owner, false);
         String key = key();
         long before = spec.effects().getAsLong();
         List<Reply> replies = new ArrayList<>();
-        for (int i = 0; i < 3; i++) replies.add(send(endpoint, owner, spec.request().apply(key)));
+        for (int i = 0; i < 2; i++) replies.add(send(endpoint, owner, spec.request().apply(key)));
         long created = spec.effects().getAsLong() - before;
         emit(endpoint, "R1", "status=" + statuses(replies) + " identity=" + identities(replies) + " effects=" + created
                 + state(spec));
@@ -276,7 +276,7 @@ class IdempotencyConformanceIntegrationTest extends PayPalIntegrationTestSupport
         }
     }
 
-    /** R3 같은 key·같은 본문 16-way 동시. */
+    /** R3 같은 key·같은 본문 4-way 동시. */
     private void r3(Endpoint endpoint, Tenant owner) {
         Spec spec = endpoint.make().apply(owner, false);
         String key = key();

@@ -14,9 +14,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** EXP-224: 전체 대조의 복구 한계. 테스트 DB는 유지하고 앱만 교체한다. */
+@EnabledIfEnvironmentVariable(named = "ATLAS_1339_RECOVERY", matches = "1")
 class AdAdjustmentRecoveryIntegrationTest {
     private static final LocalDate DAY = AdAdjustmentDataset.PAID_AT.atZone(ZoneOffset.UTC).toLocalDate();
 

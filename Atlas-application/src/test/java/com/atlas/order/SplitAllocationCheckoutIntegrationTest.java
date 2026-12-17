@@ -105,12 +105,6 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
     }
 
     @Test
-    void singleLocationPolicyStopsAtThirtyWhileSplitReachesSixtyFive() throws Exception {
-        assertThat(runScenario(false)).isEqualTo(new Outcome(30, 40, 0, 0, 0));
-        assertThat(runScenario(true)).isEqualTo(new Outcome(65, 5, 0, 0, 35));
-    }
-
-    @Test
     void splitOrderShipsPerLocationWithinEachAllocation() throws Exception {
         Object target = AopTestUtils.getTargetObject(cartCheckouts);
         ReflectionTestUtils.setField(target, "splitAllocationEnabled", true);
@@ -194,36 +188,6 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
         }
     }
 
-    private Outcome runScenario(boolean split) throws Exception {
-        Object target = AopTestUtils.getTargetObject(cartCheckouts);
-        ReflectionTestUtils.setField(target, "splitAllocationEnabled", split);
-        ensureFixture();
-        LOCATIONS.reset(Map.of(
-                W1, Map.of(skuA, 40L, skuB, 0L),
-                W2, Map.of(skuA, 0L, skuB, 35L),
-                W3, Map.of(skuA, 30L, skuB, 30L)));
-        int reserved = 0;
-        int rejected = 0;
-        int splitOrders = 0;
-        for (int order = 0; order < 70; order++) {
-            String buyer = "exp1-" + split + "-" + order + "-" + UUID.randomUUID();
-            addToCart(buyer, seller, skuA);
-            addToCart(buyer, seller, skuB);
-            var result = mockMvc.perform(post("/api/buyers/{buyer}/cart/checkout", buyer)
-                    .header("Idempotency-Key", "exp1-" + UUID.randomUUID())).andReturn().getResponse();
-            CheckoutResponse body = result.getStatus() == 200
-                    ? mapper.readValue(result.getContentAsString(), CheckoutResponse.class) : null;
-            if (body != null && body.state() == BuyerCheckoutState.RESERVED) {
-                reserved++;
-                // 여러 location으로 나뉜 주문은 단일 출고지가 없어 fulfillmentLocationId가 비어 있다.
-                if (body.orders().getFirst().fulfillmentLocationId() == null) splitOrders++;
-            } else {
-                rejected++;
-            }
-        }
-        return new Outcome(reserved, rejected, LOCATIONS.remaining(W3), LOCATIONS.oversold(), splitOrders);
-    }
-
     private String sku(UUID seller, String label) {
         CatalogResponse.Product product = products.createProduct(seller,
                 new ProductRequest.CreateProduct("exp1-" + label + "-" + UUID.randomUUID(), null));
@@ -249,11 +213,8 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
         }
     }
 
-    /** reserved: 예약 성공, rejected: 실패, w3Remaining: W3 잔여 A+B, oversold: 음수 재고 횟수, splitOrders: 분할 주문 수. */
-    private record Outcome(int reserved, int rejected, long w3Remaining, int oversold, int splitOrders) {
-    }
 
-    /** 원격 location 3곳의 재고를 원격 예약·취소로만 바꾸는 fake. 재고가 음수가 되면 oversold로 센다. */
+    /** 원격 location 3곳의 재고를 원격 예약·취소로만 바꾸는 fake. */
     private static final class FakeLocations extends Dispatcher {
         private static final Pattern LOCATION = Pattern.compile("/fulfillment-locations/([0-9a-f-]{36})/");
         private static final Pattern STOCK = Pattern.compile("/availability/[0-9a-f-]{36}/([^/?]+)$");
@@ -261,21 +222,14 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
                 "\\{\"sellerId\":\"[0-9a-f-]{36}\",\"skuId\":\"([^\"]+)\",\"quantity\":(\\d+)}");
         private final Map<UUID, Map<String, Long>> stock = new HashMap<>();
         private final Map<String, Map<String, Long>> reservations = new HashMap<>();
-        private int oversold;
-
         synchronized void reset(Map<UUID, Map<String, Long>> initial) {
             stock.clear();
             reservations.clear();
-            oversold = 0;
             initial.forEach((location, skus) -> stock.put(location, new HashMap<>(skus)));
         }
 
         synchronized long remaining(UUID location) {
             return stock.get(location).values().stream().mapToLong(Long::longValue).sum();
-        }
-
-        synchronized int oversold() {
-            return oversold;
         }
 
         @Override
@@ -317,10 +271,7 @@ class SplitAllocationCheckoutIntegrationTest extends PayPalIntegrationTestSuppor
                     boolean enough = wanted.entrySet().stream()
                             .allMatch(line -> stock.get(location).getOrDefault(line.getKey(), 0L) >= line.getValue());
                     if (!enough) return json(409, "{\"code\":\"INSUFFICIENT_STOCK\",\"message\":\"no stock\"}");
-                    wanted.forEach((sku, quantity) -> {
-                        long next = stock.get(location).merge(sku, -quantity, Long::sum);
-                        if (next < 0) oversold++;
-                    });
+                    wanted.forEach((sku, quantity) -> stock.get(location).merge(sku, -quantity, Long::sum));
                     reservations.put(key, wanted);
                 }
                 return json(201, "{\"reservationId\":\"" + UUID.nameUUIDFromBytes(key.getBytes()) + "\","

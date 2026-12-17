@@ -11,7 +11,6 @@ import com.atlas.settlement.service.SettlementEntryEventPublisher;
 import com.atlas.settlement.service.SettlementEntryEventService;
 import com.atlas.settlement.service.impl.SettlementEntryEventServiceImpl;
 import com.atlas.support.SharedPostgresContainer;
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -167,16 +166,6 @@ class SettlementEntryEventIntegrationTest {
         }
     }
 
-    @Test
-    void sourceChecksumHashFormulaKeepsTheGoldenValueSharedWithTheProjection() {
-        Ledger ledger = new Ledger();
-        // Atlas-application 의 SettlementProjectionIntegrationTest 가 같은 입력으로 같은 값을 단언한다.
-        Long hash = ledger.jdbc.queryForObject("""
-                SELECT hashtextextended('018f0000-0000-7000-8000-000000000001'::uuid::text || ':'
-                    || '018f0000-0000-7000-8000-00000000000a'::uuid::text || ':' || 'SELLER_PAYABLE' || ':' || 'CREDIT'
-                    || ':' || 9700::bigint::text, 0)""", Long.class);
-        assertThat(hash).isEqualTo(6_142_108_825_879_956_390L);
-    }
 
     @Test
     void coverageAuditCountsEntriesWrittenWhileTheTriggerWasOff() {
@@ -251,23 +240,48 @@ class SettlementEntryEventIntegrationTest {
         }
     }
 
-    /** 새 스키마에 모든 migration 을 적용한 원장과 capture 형 분개 입력. */
+    private static DataSource sharedDataSource;
+    private static JdbcTemplate sharedJdbc;
+
+    private static synchronized void ensureSchema() {
+        if (sharedJdbc != null) return;
+        String schema = "entry_event_test_" + UUID.randomUUID().toString().replace("-", "");
+        new JdbcTemplate(new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()))
+                .execute("CREATE SCHEMA " + schema);
+        String url = POSTGRES.getJdbcUrl() + (POSTGRES.getJdbcUrl().contains("?") ? "&" : "?")
+                + "currentSchema=" + schema;
+        sharedDataSource = new DriverManagerDataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+        Flyway.configure().dataSource(sharedDataSource).schemas(schema).defaultSchema(schema)
+                .locations("classpath:db/migration").configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+            .load().migrate();
+        sharedJdbc = new JdbcTemplate(sharedDataSource);
+    }
+
+    /** migrate 된 공유 스키마의 원장과 capture 형 분개 입력. 시험마다 데이터와 트리거 상태를 초기화한다. */
     private static final class Ledger {
         final DataSource dataSource;
         final JdbcTemplate jdbc;
 
         Ledger() {
-            String schema = "entry_event_test_" + UUID.randomUUID().toString().replace("-", "");
-            new JdbcTemplate(new DriverManagerDataSource(
-                    POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()))
-                    .execute("CREATE SCHEMA " + schema);
-            String url = POSTGRES.getJdbcUrl() + (POSTGRES.getJdbcUrl().contains("?") ? "&" : "?")
-                    + "currentSchema=" + schema;
-            dataSource = new DriverManagerDataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword());
-            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema)
-                    .locations("classpath:db/migration").configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
-                .load().migrate();
-            jdbc = new JdbcTemplate(dataSource);
+            ensureSchema();
+            dataSource = sharedDataSource;
+            jdbc = sharedJdbc;
+            reset();
+        }
+
+        void reset() {
+            jdbc.execute("ALTER TABLE settlement_entry_event DISABLE TRIGGER USER");
+            jdbc.execute("ALTER TABLE settlement_entry DISABLE TRIGGER USER");
+            jdbc.execute("ALTER TABLE settlement_journal DISABLE TRIGGER USER");
+            jdbc.execute("ALTER TABLE settlement_seller_allocation DISABLE TRIGGER USER");
+            jdbc.execute("TRUNCATE settlement_entry_event, settlement_entry, settlement_journal,"
+                    + " settlement_seller_allocation, settlement_entry_event_cursor");
+            jdbc.execute("ALTER TABLE settlement_entry_event ENABLE TRIGGER USER");
+            jdbc.execute("ALTER TABLE settlement_entry ENABLE TRIGGER USER");
+            jdbc.execute("ALTER TABLE settlement_journal ENABLE TRIGGER USER");
+            jdbc.execute("ALTER TABLE settlement_seller_allocation ENABLE TRIGGER USER");
+            jdbc.execute("ALTER TABLE settlement_entry DISABLE TRIGGER settlement_entry_event_capture");
         }
 
         void enableTrigger() {

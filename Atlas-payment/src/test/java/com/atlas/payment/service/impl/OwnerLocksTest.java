@@ -8,7 +8,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class OwnerLocksTest {
@@ -24,7 +23,6 @@ class OwnerLocksTest {
         CountDownLatch sameOwnerStarted = new CountDownLatch(1);
         CountDownLatch sameOwnerEntered = new CountDownLatch(1);
         CountDownLatch collidingOwnerEntered = new CountDownLatch(1);
-        AtomicReference<Thread> sameOwnerThread = new AtomicReference<>();
 
         try (var executor = Executors.newFixedThreadPool(3)) {
             var ownerTask = executor.submit(() -> locks.withLock(ownerId, () -> {
@@ -37,7 +35,6 @@ class OwnerLocksTest {
             try {
                 assertThat(ownerEntered.await(5, TimeUnit.SECONDS)).isTrue();
                 sameOwnerTask = executor.submit(() -> {
-                    sameOwnerThread.set(Thread.currentThread());
                     sameOwnerStarted.countDown();
                     return locks.withLock(ownerId, () -> {
                         sameOwnerEntered.countDown();
@@ -45,7 +42,7 @@ class OwnerLocksTest {
                     });
                 });
                 assertThat(sameOwnerStarted.await(5, TimeUnit.SECONDS)).isTrue();
-                awaitBlocked(sameOwnerThread.get());
+                assertThat(sameOwnerEntered.await(200, TimeUnit.MILLISECONDS)).isFalse();
                 collidingOwnerTask = executor.submit(() -> locks.withLock(collidingOwnerId, () -> {
                     collidingOwnerEntered.countDown();
                     return null;
@@ -75,13 +72,6 @@ class OwnerLocksTest {
         assertThat(locks.registeredKeyCount()).isZero();
     }
 
-    private static void awaitBlocked(Thread thread) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (thread.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) {
-            Thread.sleep(1);
-        }
-        assertThat(thread.getState()).isEqualTo(Thread.State.BLOCKED);
-    }
 
     private static void await(CountDownLatch latch) {
         try {

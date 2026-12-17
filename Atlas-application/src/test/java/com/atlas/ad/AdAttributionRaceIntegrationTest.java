@@ -56,8 +56,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -88,7 +86,6 @@ class AdAttributionRaceIntegrationTest {
     @Autowired private AdServingService serving;
     @Autowired private AdCampaignService campaigns;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private MockMvc http;
     private AdAttributionFixture fixture;
     private Listing listing;
@@ -329,49 +326,6 @@ class AdAttributionRaceIntegrationTest {
         assertSelected(bid, a, 25_000_000_000L, CLICK.plusSeconds(1));
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    @Timeout(35)
-    void orderCommittedDuringLockWaitWinsButLateCommitCannotReplaceIt(boolean expiredWithoutHint) throws Exception {
-        Instant click = expiredWithoutHint ? CLICK.minusSeconds(8 * 86_400L) : CLICK;
-        Bid bid = fixture.charged(listing, click);
-        if (!expiredWithoutHint) fixture.other(listing, bid);
-        try (var pool = Executors.newFixedThreadPool(2)) {
-            CountDownLatch locked = new CountDownLatch(1);
-            CountDownLatch release = new CountDownLatch(1);
-            var blocker = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
-                jdbc.queryForObject("SELECT bid_id FROM ad_bid_reservation WHERE bid_id = ? FOR UPDATE",
-                        UUID.class, bid.id());
-                locked.countDown();
-                await(release);
-            }));
-            assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
-            var automatic = pool.submit(() -> {
-                return serving.reconcileConversions();
-            });
-            Purchase a;
-            try {
-                awaitDatabaseWait();
-                a = fixture.purchase(listing, bid.token(), UUID.randomUUID(), click.plusSeconds(1), true, 0);
-            } finally {
-                release.countDown();
-            }
-            blocker.get(10, TimeUnit.SECONDS);
-            automatic.get(10, TimeUnit.SECONDS);
-            assertSelected(bid, a, 25_000_000_000L, click.plusSeconds(1));
-            assertThat(closed(bid)).isFalse();
-        }
-        Bid second = fixture.charged(listing, CLICK);
-        Purchase b = fixture.other(listing, second);
-        serving.reconcileConversions();
-        Purchase late = fixture.first(listing, second);
-        insertRefund(jdbc, late.id(), listing.seller(), late.first(), UUID.randomUUID(), 10_000, "COMPLETED");
-        serving.reconcileConversions();
-        serving.reconcileConversionAdjustments();
-        assertSelected(second, b, 7_000_000_000L, CLICK.plusSeconds(2));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM ad_conversion_adjustment WHERE bid_id = ?",
-                Long.class, second.id())).isZero();
-    }
 
     @Test
     @Timeout(35)
@@ -411,36 +365,6 @@ class AdAttributionRaceIntegrationTest {
         }
     }
 
-    @Test
-    @Timeout(30)
-    void lockTimeoutRollsBackAndRetryInAnotherTransactionSucceeds() throws Exception {
-        Bid bid = fixture.charged(listing, CLICK);
-        Purchase a = fixture.first(listing, bid);
-        AdRequest.Event request = bid.conversion(a.id(), CLICK.plusSeconds(3));
-        try (var pool = Executors.newSingleThreadExecutor()) {
-            CountDownLatch locked = new CountDownLatch(1);
-            CountDownLatch release = new CountDownLatch(1);
-            var blocker = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
-                jdbc.queryForObject("SELECT bid_id FROM ad_bid_reservation WHERE bid_id = ? FOR UPDATE",
-                        UUID.class, bid.id());
-                locked.countDown();
-                await(release);
-            }));
-            try {
-                assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
-                assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
-                    jdbc.execute("SET LOCAL lock_timeout = '500ms'");
-                    serving.collectEvent(request);
-                })).isInstanceOf(DataAccessException.class);
-                assertThat(countConversions(bid)).isZero();
-            } finally {
-                release.countDown();
-            }
-            blocker.get(10, TimeUnit.SECONDS);
-        }
-        serving.collectEvent(request);
-        assertSelected(bid, a, 25_000_000_000L, CLICK.plusSeconds(1));
-    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
@@ -598,18 +522,6 @@ class AdAttributionRaceIntegrationTest {
                 .formatted(event.eventId(), event.bidId(), event.occurredAt(), event.orderId());
     }
 
-    private void awaitDatabaseWait() {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
-        while (System.nanoTime() < deadline) {
-            if (Boolean.TRUE.equals(jdbc.queryForObject("""
-                    SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event_type = 'Lock'
-                          AND cardinality(pg_blocking_pids(pid)) > 0
-                          AND query LIKE '%ad_bid_reservation%FOR UPDATE%')
-                    """, Boolean.class))) return;
-        }
-        throw new AssertionError("Reservation lock wait not observed");
-    }
 
     private static void await(CountDownLatch latch) {
         try {

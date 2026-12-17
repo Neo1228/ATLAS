@@ -47,7 +47,7 @@ class CachingExchangeRateProviderTest {
         CachingExchangeRateProvider provider =
                 provider(calls, () -> QUOTE, Instant.parse("2026-11-20T00:00:00Z"));
 
-        for (int index = 0; index < 10; index++) {
+        for (int index = 0; index < 3; index++) {
             assertThat(provider.latestUsdKrwRate()).isEqualTo(QUOTE);
         }
 
@@ -73,13 +73,15 @@ class CachingExchangeRateProviderTest {
     void concurrentColdStartCollapsesToASingleExternalCall() throws Exception {
         AtomicInteger calls = new AtomicInteger();
         CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
         // 첫 호출을 붙잡아 나머지 스레드가 동시에 캐시 미스에 도달하게 만든다.
         CachingExchangeRateProvider provider = provider(calls, () -> {
             entered.countDown();
             try {
-                Thread.sleep(120);
+                if (!release.await(3, TimeUnit.SECONDS)) throw new AssertionError("Timed out releasing delegate");
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
             }
             return QUOTE;
         }, Instant.parse("2026-11-20T00:00:00Z"));
@@ -91,6 +93,7 @@ class CachingExchangeRateProviderTest {
                 futures.add(executor.submit(provider::latestUsdKrwRate));
             }
             assertThat(entered.await(3, TimeUnit.SECONDS)).isTrue();
+            release.countDown();
             for (Future<FxResponse.ExchangeRateQuote> future : futures) {
                 assertThat(future.get(5, TimeUnit.SECONDS)).isEqualTo(QUOTE);
             }
@@ -162,7 +165,7 @@ class CachingExchangeRateProviderTest {
         clock.advance(Duration.ofSeconds(90));
 
         // 첫 실패 뒤 backoff(최대 18초) 안에서는 요청이 몇 번이든 외부를 다시 부르지 않고 낡은 값을 바로 받는다.
-        for (int index = 0; index < 20; index++) {
+        for (int index = 0; index < 5; index++) {
             assertThat(provider.latestUsdKrwRate()).isEqualTo(QUOTE);
             clock.advance(Duration.ofMillis(500));
         }

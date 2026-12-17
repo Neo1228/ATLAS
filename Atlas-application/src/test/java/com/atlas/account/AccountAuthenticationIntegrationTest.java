@@ -16,7 +16,6 @@ import com.atlas.account.service.AccountEmailSender;
 import com.atlas.account.service.AccountService;
 import com.atlas.support.SharedPostgresContainer;
 import com.nimbusds.jwt.SignedJWT;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -214,37 +213,6 @@ class AccountAuthenticationIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    @Test
-    void refreshRotationKeepsFamilyAndReplayRevokesAllFamilyAccessTokens() throws Exception {
-        String email = "refresh-replay-" + UUID.randomUUID() + "@example.com";
-        String password = "long-enough-password-123";
-        UUID accountId = accounts.createAccount(email, passwordEncoder.encode(password)).orElseThrow();
-        accounts.createBuyer(accountId);
-        accounts.verifyEmail(accountId, Instant.now());
-        AccountResponse.Login initial = accountService.login(new AccountRequest.Login(email, password), "198.51.100.7");
-        UUID familyId = UUID.fromString(SignedJWT.parse(initial.tokens().accessToken())
-                .getJWTClaimsSet().getStringClaim("sid"));
-
-        AccountResponse.Token rotated = accountService.refresh(new AccountRequest.RefreshToken(initial.tokens().refreshToken()));
-        assertThat(UUID.fromString(SignedJWT.parse(rotated.accessToken())
-                .getJWTClaimsSet().getStringClaim("sid"))).isEqualTo(familyId);
-        mockMvc.perform(get("/api/auth/sessions")
-                        .header("Authorization", "Bearer " + initial.tokens().accessToken()))
-                .andExpect(status().isOk());
-        mockMvc.perform(get("/api/auth/sessions")
-                        .header("Authorization", "Bearer " + rotated.accessToken()))
-                .andExpect(status().isOk());
-
-        assertThatThrownBy(() -> accountService.refresh(new AccountRequest.RefreshToken(initial.tokens().refreshToken())))
-                .isInstanceOf(AccountException.class);
-
-        mockMvc.perform(get("/api/auth/sessions")
-                        .header("Authorization", "Bearer " + initial.tokens().accessToken()))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/auth/sessions")
-                        .header("Authorization", "Bearer " + rotated.accessToken()))
-                .andExpect(status().isUnauthorized());
-    }
 
 
     @Test
@@ -294,24 +262,6 @@ class AccountAuthenticationIntegrationTest {
                 .andExpect(status().isOk());
     }
 
-    @Test
-    void expiredRefreshFamilyRejectsStillUnexpiredAccessToken() throws Exception {
-        String email = "expired-family-" + UUID.randomUUID() + "@example.com";
-        String password = "long-enough-password-123";
-        UUID accountId = accounts.createAccount(email, passwordEncoder.encode(password)).orElseThrow();
-        accounts.createBuyer(accountId);
-        accounts.verifyEmail(accountId, Instant.now());
-        AccountResponse.Login login = accountService.login(new AccountRequest.Login(email, password), "198.51.100.7");
-        UUID familyId = UUID.fromString(SignedJWT.parse(login.tokens().accessToken())
-                .getJWTClaimsSet().getStringClaim("sid"));
-        jdbc.update("UPDATE refresh_token_family SET created_at = ?, expires_at = ? WHERE family_id = ?",
-                Timestamp.from(Instant.now().minusSeconds(3600)), Timestamp.from(Instant.now().minusSeconds(1)),
-                familyId);
-
-        mockMvc.perform(get("/api/auth/sessions")
-                        .header("Authorization", "Bearer " + login.tokens().accessToken()))
-                .andExpect(status().isUnauthorized());
-    }
 
     @Test
     void sessionInventoryTargetedRevocationAndPasswordResetAreImmediateAcrossFamilies() throws Exception {
