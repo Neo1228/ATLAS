@@ -58,6 +58,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class AdmissionServiceTest {
     private static final AdmissionLimits LIMITS =
@@ -69,12 +70,18 @@ class AdmissionServiceTest {
     private final SellerSkuService sellerSkus = mock(SellerSkuService.class);
     private final AdmissionPolicyRepository policies = mock(AdmissionPolicyRepository.class);
     private final AdmissionFairnessMetricsRepository fairnessMetrics = mock(AdmissionFairnessMetricsRepository.class);
+    private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final AdmissionServiceImpl admission = new AdmissionServiceImpl(
             tickets, queueRepository, campaigns, policies, fairnessMetrics, sellerSkus, Clock.systemUTC(),
-            mock(PlatformTransactionManager.class), LIMITS, 100, Duration.ofSeconds(2));
+            transactionManager, LIMITS, 100, Duration.ofSeconds(2));
     private final UUID sellerId = UUID.randomUUID();
     private final String skuId = "sku-1";
 
+
+    @BeforeEach
+    void stubTransactions() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    }
 
     @Test
     void missingCounterDoesNotAbortRemainingExpiryCandidates() {

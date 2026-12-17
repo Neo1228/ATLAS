@@ -29,7 +29,6 @@ public class CampaignServiceImpl implements CampaignService {
     private final AdmissionLimits limits;
 
     @Override
-    @Transactional
     public AdmissionResponse.Campaign create(AdmissionRequest.CreateCampaign request) {
         if (request == null || request.sellerId() == null || request.skuId() == null
                 || request.skuId().isBlank() || request.skuId().length() > 128
@@ -37,6 +36,7 @@ public class CampaignServiceImpl implements CampaignService {
             throw new CampaignException(CampaignException.Code.INVALID_CONFIGURATION,
                     "Invalid campaign configuration");
         }
+        // catalog 소유 SKU read는 admission write transaction 밖에서 수행한다.
         if (sellerSkus.findOrderableSellerSku(request.sellerId(), request.skuId(),
                 ProductSalesChannel.CAMPAIGN) == null) {
             throw new CampaignException(CampaignException.Code.NOT_FOUND,

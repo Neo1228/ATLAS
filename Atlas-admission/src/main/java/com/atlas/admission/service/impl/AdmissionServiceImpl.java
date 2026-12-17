@@ -84,7 +84,6 @@ public class AdmissionServiceImpl implements AdmissionService {
     }
 
     @Override
-    @Transactional
     public void configureSellerSkuPolicy(AdmissionRequest.ConfigureSellerSkuPolicy request) {
         if (request == null) throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST,
                 "Seller-SKU admission policy request is required");
@@ -95,20 +94,23 @@ public class AdmissionServiceImpl implements AdmissionService {
                 || !limits.allowsMaxActiveCheckouts(maxActiveCheckouts)) {
             throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST, "Invalid seller-SKU admission policy");
         }
+        // catalog 소유 SKU read는 admission write transaction 밖에서 수행한다.
         if (sellerSkus.findOrderableSellerSku(sellerId, skuId, ProductSalesChannel.CAMPAIGN) == null) {
             throw new AdmissionException(AdmissionException.Code.INVALID_REQUEST, "Unknown Seller-SKU");
         }
-        queueRepository.createCounterIfAbsent(sellerId, skuId);
-        if (!lockCounter(sellerId, skuId)) {
-            throw new IllegalStateException("Admission counter initialization failed");
-        }
-        AdmissionPolicy policy = policies.findBySellerIdAndSkuId(sellerId, skuId)
-                .orElseGet(() -> new AdmissionPolicy(sellerId, skuId, maxActiveCheckouts));
-        policy.setMaxActiveCheckouts(maxActiveCheckouts);
-        policies.save(policy);
-        Instant now = clock.instant();
-        queueRepository.expireDueTicketsForSellerSku(sellerId, skuId, now);
-        promote(sellerId, skuId, now);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            queueRepository.createCounterIfAbsent(sellerId, skuId);
+            if (!lockCounter(sellerId, skuId)) {
+                throw new IllegalStateException("Admission counter initialization failed");
+            }
+            AdmissionPolicy policy = policies.findBySellerIdAndSkuId(sellerId, skuId)
+                    .orElseGet(() -> new AdmissionPolicy(sellerId, skuId, maxActiveCheckouts));
+            policy.setMaxActiveCheckouts(maxActiveCheckouts);
+            policies.save(policy);
+            Instant now = clock.instant();
+            queueRepository.expireDueTicketsForSellerSku(sellerId, skuId, now);
+            promote(sellerId, skuId, now);
+        });
     }
 
     @Transactional
