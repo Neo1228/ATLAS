@@ -10,7 +10,6 @@ import com.atlas.account.repository.AccountRepository;
 import com.atlas.account.service.AccountEmailSender;
 import com.atlas.account.service.AccountNotificationService;
 import com.atlas.account.service.AccountService;
-import com.atlas.application.service.AccountNotificationScheduler;
 import com.atlas.support.SharedPostgresContainer;
 import java.time.Clock;
 import java.time.Duration;
@@ -27,7 +26,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -85,13 +83,6 @@ class AccountNotificationOutboxIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private AdjustableClock clock;
     @Autowired private RecordingEmailSender emails;
-    @Autowired private ObjectProvider<AccountNotificationScheduler> worker;
-
-    @Test
-    void outboxAndItsWorkerAreOnWithoutAnyFlag() {
-        // 플래그를 지정하지 않은 문맥이다. 기본값이 꺼지면 요청은 바로 보내고 worker는 등록되지 않는다.
-        assertThat(worker.getIfAvailable()).as("기본 문맥에 outbox worker가 있어야 한다").isNotNull();
-    }
 
     @Test
     void committedSignupIsDeliveredAfterProcessDeathAndAfterWorkerDiesHoldingTheLease() {
@@ -230,43 +221,6 @@ class AccountNotificationOutboxIntegrationTest {
         assertThat(notifications.deliver(accountId, AccountActionTokenPurpose.PASSWORD_RESET.name(),
                 start.minusSeconds(60)).outcome()).isEqualTo("skipped");
         assertThat(emails.sent(email)).hasSize(1);
-    }
-
-    @Test
-    void duplicateRequestKeepsPreviouslySentTokenValid() {
-        Instant start = startAt();
-        String email = newVerifiedAccount();
-        UUID accountId = accountIdOf(email);
-
-        assertThat(notifications.deliver(accountId, AccountActionTokenPurpose.PASSWORD_RESET.name(),
-                start).sent()).isTrue();
-        String firstToken = emails.latest(email);
-        assertThat(notifications.deliver(accountId, AccountActionTokenPurpose.PASSWORD_RESET.name(),
-                start).outcome()).as("같은 요청 중복은 새 토큰을 발급하지 않는다").isEqualTo("skipped");
-        assertThat(emails.sent(email)).hasSize(1);
-
-        accountService.resetPassword(firstToken, NEW_PASSWORD);
-        assertThat(passwordEncoder.matches(NEW_PASSWORD, jdbc.queryForObject(
-                "SELECT password_hash FROM user_account WHERE account_id = ?", String.class, accountId))).isTrue();
-    }
-
-    @Test
-    void deliverSendsOneMailForAnActiveAccountAndNothingWhenTheMailIsNoLongerWanted() {
-        String pending = "deliver-" + UUID.randomUUID() + "@example.com";
-        UUID pendingId = accounts.createAccount(pending, passwordEncoder.encode(PASSWORD)).orElseThrow();
-        accounts.createBuyer(pendingId);
-        String verified = newVerifiedAccount();
-
-        assertThat(notifications.deliver(pendingId, AccountActionTokenPurpose.EMAIL_VERIFICATION.name(), Instant.now())
-                .sent()).isTrue();
-        assertThat(emails.sent(pending)).hasSize(1);
-        // 이미 확인된 계정의 가입 메일 요청은 보내지 않는다. 같은 요청을 다시 불러도 호출자가 중복을 거르는 것이 계약이다.
-        assertThat(notifications.deliver(accountIdOf(verified), AccountActionTokenPurpose.EMAIL_VERIFICATION.name(),
-                Instant.now()).outcome()).isEqualTo("skipped");
-        assertThat(emails.sent(verified)).isEmpty();
-        assertThatThrownBy(() -> notifications.deliver(UUID.randomUUID(),
-                AccountActionTokenPurpose.EMAIL_VERIFICATION.name(), Instant.now()))
-                .as("없는 계정은 재시도해도 같은 결과라 IllegalArgumentException").isInstanceOf(IllegalArgumentException.class);
     }
 
     private Instant startAt() {

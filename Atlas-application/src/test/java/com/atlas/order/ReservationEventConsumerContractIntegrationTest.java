@@ -1,15 +1,24 @@
 package com.atlas.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.atlas.order.dto.response.ReservationWorkflowResponse;
 import com.atlas.order.persistence.projection.ReservationEvent;
 import com.atlas.order.repository.ReservationEventRepository;
+import com.atlas.order.service.ReservationEventPublisher;
+import com.atlas.order.service.ReservationEventService;
+import com.atlas.order.service.impl.ReservationEventServiceImpl;
 import com.atlas.support.SharedPostgresContainer;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,8 +28,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * DB 안 소비자가 cursor로 이벤트를 읽을 때 지켜야 하는 계약을 확인한다. ADR-0067은 중복 제거와 적용 순서를 소비자
- * 책임으로 두었으므로, 소비자가 기댈 수 있는 성질(읽기 순서, 재읽기 동일성, cursor 단조 증가, 그룹별 독립)이
- * 실제로 성립해야 한다.
+ * 책임으로 두었으므로, 소비자가 기댈 수 있는 성질(읽기 순서, 재읽기 동일성, cursor 단조 증가)과 relay가 전송 실패에서
+ * cursor를 옮기지 않고 재시도가 같은 묶음을 다시 전달한다는 성질이 실제로 성립해야 한다.
  */
 @Testcontainers
 class ReservationEventConsumerContractIntegrationTest {
@@ -69,23 +78,30 @@ class ReservationEventConsumerContractIntegrationTest {
     }
 
     @Test
-    void consumerGroupsKeepIndependentCursors() {
+    void relayKeepsTheCursorWhenPublishFailsAndTheRetryRedeliversTheWholeBatch() {
         DataSource dataSource = ReservationEventTestSupport.migratedDataSource(POSTGRES);
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
-        ReservationEventRepository repository = new ReservationEventRepository(jdbc);
-        UUID workflowId = ReservationEventTestSupport.insertWorkflow(jdbc);
-        jdbc.update("UPDATE order_inventory_reservation_workflow SET workflow_state = 'RESERVED' "
-                + "WHERE workflow_id = ?", workflowId);
+        ReservationEventServiceImpl eventLog = new ReservationEventServiceImpl(
+                new ReservationEventRepository(jdbc), Optional.empty(), Clock.systemUTC());
+        for (int i = 0; i < 4; i++) {
+            ReservationEventTestSupport.insertWorkflow(jdbc);
+        }
+        List<List<ReservationWorkflowResponse.ReservationEvent>> sent = new ArrayList<>();
+        AtomicBoolean failNext = new AtomicBoolean(true);
+        ReservationEventPublisher publisher = batch -> {
+            sent.add(batch);
+            if (failNext.getAndSet(false)) throw new IllegalStateException("forced publish failure");
+        };
 
-        String fast = "fast-" + UUID.randomUUID();
-        String slow = "slow-" + UUID.randomUUID();
-        List<ReservationEvent> all = repository.readEvents(fast, 100);
-        assertThat(all).isNotEmpty();
-        repository.advance(fast, all.get(all.size() - 1));
+        assertThatThrownBy(() -> eventLog.relay(10, Duration.ofSeconds(30), publisher))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(eventLog.lagEvents(ReservationEventService.RELAY_GROUP))
+                .as("a failed send leaves the cursor where it was").isEqualTo(4L);
 
-        assertThat(repository.readEvents(fast, 100)).as("fast group is caught up").isEmpty();
-        assertThat(repository.readEvents(slow, 100)).as("slow group still sees every event").hasSameSizeAs(all);
-        assertThat(repository.lagEvents(slow)).isEqualTo(all.size());
+        assertThat(eventLog.relay(10, Duration.ofSeconds(30), publisher)).isEqualTo(4);
+        assertThat(eventLog.lagEvents(ReservationEventService.RELAY_GROUP)).isZero();
+        assertThat(sent).hasSize(2);
+        assertThat(sent.get(1)).as("the retry redelivers every event of the failed batch").isEqualTo(sent.get(0));
     }
 
     private static boolean isOrdered(List<ReservationEvent> events) {

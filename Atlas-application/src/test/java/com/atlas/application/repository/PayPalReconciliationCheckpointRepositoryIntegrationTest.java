@@ -13,40 +13,28 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
-@SpringBootTest
 class PayPalReconciliationCheckpointRepositoryIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
-    @DynamicPropertySource
-    static void databaseProperties(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        properties.add("spring.datasource.username", POSTGRES::getUsername);
-        properties.add("spring.datasource.password", POSTGRES::getPassword);
-    }
-
-    @Autowired
     private JdbcTemplate jdbc;
-
-    @Autowired
     private PayPalReconciliationCheckpointRepository firstInstance;
-
     private PayPalReconciliationCheckpointRepository secondInstance;
 
     @BeforeEach
     void createCheckpointSchemaAndCleanRows() {
         // 스키마는 Flyway V23이 만든다. 시험이 자체 DDL을 정의하면 migration 결함을 가린다.
+        jdbc = new JdbcTemplate(new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
         jdbc.update("DELETE FROM payment_provider_reconciliation_checkpoint WHERE job_key LIKE 'test-%'");
+        firstInstance = new PayPalReconciliationCheckpointRepository(jdbc);
         secondInstance = new PayPalReconciliationCheckpointRepository(jdbc);
     }
 

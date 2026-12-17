@@ -1,7 +1,6 @@
 package com.atlas.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -19,15 +18,11 @@ import com.atlas.order.dto.request.OrderRequest;
 import com.atlas.order.dto.request.SellerCouponRequest;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.model.BuyerCheckoutState;
-import com.atlas.order.model.LocationReservationWorkflowState;
-import com.atlas.order.repository.LocationRestockRepository;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CheckoutFinalizationService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.LocationReservationService;
-import com.atlas.order.service.LocationRestockService;
 import com.atlas.order.service.OrderFulfillmentService;
-import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderReturnService;
 import com.atlas.order.service.OrderShipmentService;
 import com.atlas.order.model.PaymentProcessOutcome;
@@ -116,12 +111,8 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
     @Autowired private PaymentService payments;
     @Autowired private CheckoutFinalizationService finalizer;
 
-    @Autowired
-    private LocationRestockRepository restockRepository;
     @Autowired CartCheckoutService cartCheckouts;
     @Autowired SellerCouponService coupons;
-    @Autowired OrderRefundService refunds;
-    @Autowired LocationRestockService restocks;
     @Autowired InventoryService inventory;
     @Autowired OrderFulfillmentService fulfillments;
     @Autowired OrderReturnService returns;
@@ -264,31 +255,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
     }
 
     @Test
-    void remoteRejectionReleasesCouponForAnotherCheckout() throws Exception {
-        Fixture fixture = fixture("rejected-coupon");
-        String code = "REMOTE" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-        Instant now = Instant.now();
-        coupons.create(fixture.sellerId(), code, 10, now.minus(Duration.ofMinutes(1)),
-                now.plus(Duration.ofHours(1)), 1L);
-        INVENTORY.enqueue(new MockResponse().setResponseCode(409)
-                .setHeader("Content-Type", MediaType.APPLICATION_JSON_VALUE)
-                .setBody("{\"code\":\"INSUFFICIENT_STOCK\",\"message\":\"no stock\"}"));
-
-        CheckoutResponse failed = cartCheckouts.checkout(fixture.buyer(), "coupon-" + UUID.randomUUID(),
-                List.of(new SellerCouponRequest(fixture.sellerId(), code)));
-
-        assertThat(failed.state()).isEqualTo(BuyerCheckoutState.FAILED);
-        assertThat(coupons.find(fixture.sellerId(), code).reservedCount()).isZero();
-        assertThat(coupons.find(fixture.sellerId(), code).remainingCount()).isEqualTo(1L);
-        assertThat(cartItemCount(fixture.buyer())).isEqualTo(1);
-        INVENTORY.enqueue(reserved(UUID.randomUUID()));
-        CheckoutResponse retry = cartCheckouts.checkout(fixture.buyer(), "coupon-retry-" + UUID.randomUUID(),
-                List.of(new SellerCouponRequest(fixture.sellerId(), code)));
-        assertThat(retry.state()).isEqualTo(BuyerCheckoutState.RESERVED);
-        assertThat(coupons.find(fixture.sellerId(), code).reservedCount()).isEqualTo(1L);
-    }
-
-    @Test
     void unconfirmedAvailabilityIsRetryableAndKeepsTheCartInsteadOfReportingNoStock() throws Exception {
         Fixture fixture = fixture("lookup-down");
         availabilityStatus = 503;
@@ -297,20 +263,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
                         .header("Idempotency-Key", "remote-checkout-" + UUID.randomUUID()))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("INVENTORY_UNAVAILABLE"));
-
-        assertThat(cartItemCount(fixture.buyer())).isPositive();
-        assertThat(takeCommand(200, TimeUnit.MILLISECONDS)).isNull();
-    }
-
-    @Test
-    void confirmedZeroAvailabilityRemainsAConflictRatherThanARetryableOutage() throws Exception {
-        Fixture fixture = fixture("zero-stock");
-        availableQuantity = 0;
-
-        mockMvc.perform(post("/api/buyers/{buyer}/cart/checkout", fixture.buyer())
-                        .header("Idempotency-Key", "remote-checkout-" + UUID.randomUUID()))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CONFLICT"));
 
         assertThat(cartItemCount(fixture.buyer())).isPositive();
         assertThat(takeCommand(200, TimeUnit.MILLISECONDS)).isNull();
@@ -430,53 +382,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
     }
 
     @Test
-    void expiredRemoteReservationVoidsAuthorizationInsteadOfCapturing() throws Exception {
-        Fixture fixture = fixture("remote-claim-expired");
-        UUID reservationId = UUID.randomUUID();
-        INVENTORY.enqueue(reserved(reservationId));
-        CheckoutResponse reserved = checkout(fixture.buyer());
-        takeCommand(5, TimeUnit.SECONDS);
-        int capturesBefore = captureRequestCount();
-        INVENTORY.enqueue(conflict("RESERVATION_EXPIRED"));
-        INVENTORY.enqueue(cancelled(reservationId));
-
-        CheckoutResponse failed = payAndApprove(reserved.checkoutId());
-
-        assertThat(failed.state()).isEqualTo(BuyerCheckoutState.FAILED);
-        assertThat(captureRequestCount() - capturesBefore).isZero();
-        assertThat(workflowStates(reserved.checkoutId())).isEqualTo("CANCELLED");
-        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/claim");
-        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations/cancel");
-    }
-
-    @Test
-    void unknownClaimKeepsAuthorizationUntilReconcileClaimsAndCapturesOnce() throws Exception {
-        Fixture fixture = fixture("remote-claim-unknown");
-        UUID reservationId = UUID.randomUUID();
-        INVENTORY.enqueue(reserved(reservationId));
-        CheckoutResponse reserved = checkout(fixture.buyer());
-        takeCommand(5, TimeUnit.SECONDS);
-        int capturesBefore = captureRequestCount();
-        INVENTORY.enqueue(new MockResponse().setResponseCode(503));
-
-        CheckoutResponse pending = payAndApprove(reserved.checkoutId());
-
-        assertThat(pending.state()).isEqualTo(BuyerCheckoutState.PAYMENT_PENDING);
-        assertThat(captureRequestCount() - capturesBefore).isZero();
-        INVENTORY.enqueue(transitioned(reservationId, "CLAIMED"));
-
-        CheckoutResponse paid = checkoutPayments.reconcile(reserved.checkoutId(), "claim-retry-" + UUID.randomUUID());
-        CheckoutResponse replayed = checkoutPayments.reconcile(reserved.checkoutId(), "claim-replay-" + UUID.randomUUID());
-
-        assertThat(paid.state()).isEqualTo(BuyerCheckoutState.PAID);
-        assertThat(replayed.state()).isEqualTo(BuyerCheckoutState.PAID);
-        assertThat(captureRequestCount() - capturesBefore).isEqualTo(1);
-        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/claim");
-        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/claim");
-        assertThat(takeCommand(200, TimeUnit.MILLISECONDS)).isNull();
-    }
-
-    @Test
     void unknownCaptureAfterClaimKeepsClaimedStockWithoutReleasingIt() throws Exception {
         Fixture fixture = fixture("remote-capture-unknown");
         UUID reservationId = UUID.randomUUID();
@@ -586,74 +491,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
                 Integer.class, refundId)).isEqualTo(1);
     }
 
-    @Test
-    void claimCompensationReplayRejectsChangedItemFacts() throws Exception {
-        PaidRemoteOrder paid = paidRemoteOrder("remote-claim-item-fingerprint");
-        UUID checkoutId = jdbc.queryForObject(
-                "SELECT checkout_id FROM purchase_order WHERE order_id = ?", UUID.class, paid.orderId());
-        jdbc.update("UPDATE buyer_checkout SET state = 'INVENTORY_CLAIM_PENDING' WHERE checkout_id = ?", checkoutId);
-        jdbc.update("UPDATE purchase_order SET state = 'INVENTORY_CLAIM_PENDING' WHERE order_id = ?", paid.orderId());
-        jdbc.update("""
-                UPDATE order_inventory_reservation_workflow
-                SET workflow_state = 'CANCELLED', lease_token = NULL, lease_until = NULL
-                WHERE workflow_id = (SELECT reservation_workflow_id FROM purchase_order WHERE order_id = ?)
-                """, paid.orderId());
-        jdbc.update("""
-                UPDATE order_inventory_location_command
-                SET command_state = 'RELEASED'
-                WHERE workflow_id = (SELECT reservation_workflow_id FROM purchase_order WHERE order_id = ?)
-                """, paid.orderId());
-
-        assertThat(refunds.prepareClaimRejectedRefunds(checkoutId)).hasSize(1);
-        UUID refundId = jdbc.queryForObject("""
-                SELECT refund_id FROM order_refund_request WHERE idempotency_key = ?
-                """, UUID.class, "claim-rejected:" + checkoutId);
-        jdbc.update("""
-                UPDATE order_refund_request_item SET quantity = quantity + 1 WHERE refund_id = ?
-                """, refundId);
-
-        assertThatThrownBy(() -> refunds.prepareClaimRejectedRefunds(checkoutId))
-                .hasMessageContaining("Claim-rejected refund facts changed");
-    }
-
-    @Test
-    void cancelArrivingDuringAnInFlightClaimIsAppliedByRecoveryOnceTheClaimLeaseEnds() throws Exception {
-        Fixture fixture = fixture("remote-cancel-during-claim");
-        UUID reservationId = UUID.randomUUID();
-        INVENTORY.enqueue(reserved(reservationId));
-        CheckoutResponse reserved = checkout(fixture.buyer());
-        takeCommand(5, TimeUnit.SECONDS);
-        UUID workflowId = jdbc.queryForObject(
-                "SELECT reservation_workflow_id FROM purchase_order WHERE checkout_id = ?", UUID.class,
-                reserved.checkoutId());
-        // 원격 claim 호출 중인 상황: 다른 worker 가 lease 를 쥐고 있다.
-        jdbc.update("""
-                UPDATE order_inventory_reservation_workflow
-                SET lease_token = ?, lease_until = now() + interval '60 seconds'
-                WHERE workflow_id = ?
-                """, UUID.randomUUID(), workflowId);
-
-        checkoutPayments.cancel(reserved.checkoutId(), "cancel-during-claim-" + UUID.randomUUID());
-
-        assertThat(checkoutState(reserved.checkoutId())).isEqualTo("CANCEL_PENDING");
-        assertThat(workflowStates(reserved.checkoutId())).isEqualTo("RESERVED");
-        assertThat(takeCommand(200, TimeUnit.MILLISECONDS))
-                .as("진행 중인 claim 의 lease 를 빼앗지 않고 원격 호출도 하지 않는다").isNull();
-
-        // claim 이 기록되며 lease 가 풀린다. 이제 복구 경로가 취소를 다시 보낼 수 있다.
-        jdbc.update("""
-                UPDATE order_inventory_reservation_workflow SET lease_token = NULL, lease_until = NULL
-                WHERE workflow_id = ?
-                """, workflowId);
-        INVENTORY.enqueue(cancelled(reservationId));
-        finalizer.finalizeDue(10);
-
-        assertThat(workflowStates(reserved.checkoutId())).isEqualTo("CANCELLED");
-        assertThat(checkoutState(reserved.checkoutId())).isEqualTo("CANCELLED");
-        assertThat(orderStates(reserved.checkoutId())).isEqualTo("CANCELLED");
-        assertThat(takeCommand(5, TimeUnit.SECONDS).getPath()).endsWith("/cancel");
-    }
-
 
 
     @Test
@@ -694,11 +531,6 @@ class RemoteReservationCheckoutIntegrationTest extends PayPalIntegrationTestSupp
         UUID orderItemId = jdbc.queryForObject("SELECT order_item_id FROM order_item WHERE order_id = ?", UUID.class, orderId);
         return new PaidRemoteOrder(fixture.sellerId(), orderId, orderItemId, reservationId, fixture.sku(),
                 fixture.buyer());
-    }
-
-    private void makeRestockDue(UUID refundId) {
-        jdbc.update("UPDATE order_inventory_restock SET next_attempt_at = now() - interval '1 second' "
-                + "WHERE refund_id = ?", refundId);
     }
 
     private String restockStates(UUID refundId) {

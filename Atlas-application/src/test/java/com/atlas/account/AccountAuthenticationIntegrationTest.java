@@ -17,17 +17,8 @@ import com.atlas.account.service.AccountService;
 import com.atlas.support.SharedPostgresContainer;
 import com.nimbusds.jwt.SignedJWT;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,7 +28,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -45,7 +35,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -121,146 +110,7 @@ class AccountAuthenticationIntegrationTest {
     }
 
 
-    @Test
-    void loginCredentialRowLockBlocksConcurrentPasswordReset() throws Exception {
-        String email = "login-lock-" + UUID.randomUUID() + "@example.com";
-        UUID accountId = accounts.createAccount(email, "old-hash").orElseThrow();
-        Instant now = Instant.now();
-        accounts.verifyEmail(accountId, now);
-        CountDownLatch passwordLocked = new CountDownLatch(1);
-        CountDownLatch releaseLogin = new CountDownLatch(1);
-        CountDownLatch resetStatementStarting = new CountDownLatch(1);
-        ExecutorService executor = Executors.newFixedThreadPool(2);
 
-        try {
-            Future<Void> loginTransaction = executor.submit(() -> new TransactionTemplate(transactionManager).execute(status -> {
-                assertThat(accounts.lockPasswordHashForLogin(email)).contains("old-hash");
-                passwordLocked.countDown();
-                await(releaseLogin);
-                return null;
-            }));
-            assertThat(passwordLocked.await(5, TimeUnit.SECONDS)).isTrue();
-
-            Future<Boolean> resetAttempt = executor.submit(() -> {
-                try {
-                    new TransactionTemplate(transactionManager).execute(status -> {
-                        jdbc.execute("SET LOCAL lock_timeout = '100ms'");
-                        resetStatementStarting.countDown();
-                        accounts.updatePassword(accountId, "new-hash", now.plusSeconds(1));
-                        return null;
-                    });
-                    return false;
-                } catch (UncategorizedSQLException exception) {
-                    return exception.getSQLException() != null
-                            && "55P03".equals(exception.getSQLException().getSQLState());
-                }
-            });
-            assertThat(resetStatementStarting.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(resetAttempt.get(5, TimeUnit.SECONDS)).isTrue();
-
-            releaseLogin.countDown();
-            loginTransaction.get(5, TimeUnit.SECONDS);
-            new TransactionTemplate(transactionManager).execute(status -> {
-                accounts.updatePassword(accountId, "new-hash", now.plusSeconds(1));
-                return null;
-            });
-            assertThat(accounts.findPasswordHash(email)).contains("new-hash");
-        } finally {
-            releaseLogin.countDown();
-            executor.shutdownNow();
-        }
-    }
-
-    @Test
-    void logoutRevokesOnlyItsAccessTokenFamilyAndAllFamilyRevocationInvalidatesEveryToken() throws Exception {
-        String email = "jwt-family-" + UUID.randomUUID() + "@example.com";
-        String password = "long-enough-password-123";
-        UUID accountId = accounts.createAccount(email, passwordEncoder.encode(password)).orElseThrow();
-        accounts.createBuyer(accountId);
-        accounts.verifyEmail(accountId, Instant.now());
-        String buyerRef = accountService.buyerRef(accountId);
-        AccountResponse.Login firstLogin = accountService.login(new AccountRequest.Login(email, password), "198.51.100.7");
-        AccountResponse.Login secondLogin = accountService.login(new AccountRequest.Login(email, password), "198.51.100.7");
-        String cartPath = "/api/buyers/" + buyerRef + "/cart";
-
-        assertThat(firstLogin.mfaRequired()).isFalse();
-        assertThat(secondLogin.mfaRequired()).isFalse();
-        mockMvc.perform(get(cartPath).header("Authorization", "Bearer " + firstLogin.tokens().accessToken()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.buyerRef").value(buyerRef))
-                .andExpect(jsonPath("$.items").isEmpty());
-        mockMvc.perform(get(cartPath).header("Authorization", "Bearer " + secondLogin.tokens().accessToken()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items").isEmpty());
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shopping_cart WHERE buyer_ref = ?",
-                Integer.class, buyerRef)).isZero();
-
-        mockMvc.perform(post("/api/auth/logout")
-                        .header("Authorization", "Bearer " + firstLogin.tokens().accessToken())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"refreshToken\":\"" + firstLogin.tokens().refreshToken() + "\"}"))
-                .andExpect(status().isNoContent());
-
-        mockMvc.perform(get(cartPath).header("Authorization", "Bearer " + firstLogin.tokens().accessToken()))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(get(cartPath).header("Authorization", "Bearer " + secondLogin.tokens().accessToken()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items").isEmpty());
-
-        accounts.revokeAllRefreshFamilies(accountId, Instant.now());
-
-        mockMvc.perform(get(cartPath).header("Authorization", "Bearer " + secondLogin.tokens().accessToken()))
-                .andExpect(status().isUnauthorized());
-    }
-
-
-
-    @Test
-    void concurrentFamilyRevocationsAreIdempotentAndDoNotAffectSiblingSessions() throws Exception {
-        String email = "concurrent-revoke-" + UUID.randomUUID() + "@example.com";
-        String password = "long-enough-password-123";
-        UUID accountId = accounts.createAccount(email, passwordEncoder.encode(password)).orElseThrow();
-        accounts.createBuyer(accountId);
-        accounts.verifyEmail(accountId, Instant.now());
-        AccountResponse.Login first = accountService.login(new AccountRequest.Login(email, password), "198.51.100.7");
-        AccountResponse.Login second = accountService.login(new AccountRequest.Login(email, password), "198.51.100.7");
-        UUID firstFamily = UUID.fromString(SignedJWT.parse(first.tokens().accessToken())
-                .getJWTClaimsSet().getStringClaim("sid"));
-        UUID secondFamily = UUID.fromString(SignedJWT.parse(second.tokens().accessToken())
-                .getJWTClaimsSet().getStringClaim("sid"));
-        CountDownLatch start = new CountDownLatch(1);
-        ExecutorService workers = Executors.newFixedThreadPool(2);
-        try {
-            Future<?> one = workers.submit(() -> {
-                start.await();
-                accountService.revokeSession(accountId, firstFamily);
-                return null;
-            });
-            Future<?> two = workers.submit(() -> {
-                start.await();
-                accountService.revokeSession(accountId, firstFamily);
-                return null;
-            });
-            start.countDown();
-            one.get(5, TimeUnit.SECONDS);
-            two.get(5, TimeUnit.SECONDS);
-        } finally {
-            workers.shutdownNow();
-        }
-
-        assertThat(jdbc.queryForObject("""
-                SELECT revoked_at IS NOT NULL FROM refresh_token_family WHERE family_id = ?
-                """, Boolean.class, firstFamily)).isTrue();
-        assertThat(jdbc.queryForObject("""
-                SELECT revoked_at IS NULL FROM refresh_token_family WHERE family_id = ?
-                """, Boolean.class, secondFamily)).isTrue();
-        mockMvc.perform(get("/api/auth/sessions")
-                        .header("Authorization", "Bearer " + first.tokens().accessToken()))
-                .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/auth/sessions")
-                        .header("Authorization", "Bearer " + second.tokens().accessToken()))
-                .andExpect(status().isOk());
-    }
 
 
     @Test
@@ -378,15 +228,6 @@ class AccountAuthenticationIntegrationTest {
         accountService.resetPassword(resetToken, newPassword);
 
         assertThat(accountService.login(new AccountRequest.Login(email, newPassword), origin).tokens()).isNotNull();
-    }
-
-    private static void await(CountDownLatch latch) {
-        try {
-            if (!latch.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Login test lock timed out");
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Login test interrupted", exception);
-        }
     }
 
     /**

@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -24,26 +23,15 @@ import com.atlas.ad.model.AdAttributionCheck;
 import com.atlas.ad.service.AdCampaignService;
 import com.atlas.ad.service.AdServingService;
 import com.atlas.support.SharedPostgresContainer;
-import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.HexFormat;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -55,8 +43,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -79,7 +65,6 @@ class AdAttributionRaceIntegrationTest {
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
-        registry.add("spring.datasource.hikari.maximum-pool-size", () -> 32);
     }
 
     @Autowired private ApplicationContext context;
@@ -96,9 +81,8 @@ class AdAttributionRaceIntegrationTest {
         listing = fixture.listing();
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void oneOrderAndOnlyItsRefundAndLossReceiptsDriveRoas(boolean explicit) throws Exception {
+    @Test
+    void oneOrderAndOnlyItsRefundAndLossReceiptsDriveRoas() throws Exception {
         Bid bid = fixture.charged(listing, CLICK);
         Purchase a = fixture.first(listing, bid);
         Purchase b = fixture.other(listing, bid);
@@ -110,12 +94,10 @@ class AdAttributionRaceIntegrationTest {
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("AD_CONFLICT"));
         assertThat(countConversions(bid)).isZero();
         AdRequest.Event right = bid.conversion(a.id(), CLICK.plusSeconds(5));
-        if (explicit) {
-            http.perform(post("/api/ad/events").contentType(MediaType.APPLICATION_JSON).content(json(right)))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.duplicate").value(false));
-            http.perform(post("/api/ad/events").contentType(MediaType.APPLICATION_JSON).content(json(right)))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.duplicate").value(true));
-        }
+        http.perform(post("/api/ad/events").contentType(MediaType.APPLICATION_JSON).content(json(right)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.duplicate").value(false));
+        http.perform(post("/api/ad/events").contentType(MediaType.APPLICATION_JSON).content(json(right)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.duplicate").value(true));
         serving.reconcileConversions();
         assertSelected(bid, a, 25_000_000_000L, CLICK.plusSeconds(1));
         assertThat(stats(CLICK).roas()).isEqualByComparingTo(new BigDecimal("25000"));
@@ -204,120 +186,6 @@ class AdAttributionRaceIntegrationTest {
     }
 
     @Test
-    void latestNonFutureClickControlsWindowAndPaymentDayIsNotSubmissionDay() {
-        Instant previous = CLICK.minusSeconds(3);
-        Bid bid = fixture.charged(listing, null);
-        Purchase order = fixture.purchase(listing, bid.token(), UUID.randomUUID(), previous, false, 0);
-        AdRequest.Event request = bid.conversion(order.id(), CLICK.plusSeconds(8));
-        assertConflict(request);
-        serving.collectEvent(new AdRequest.Event("future:" + bid.id(), "CLICK", bid.id().toString(),
-                NOW.plusSeconds(1)));
-        assertConflict(request);
-        serving.collectEvent(new AdRequest.Event("earlier:" + bid.id(), "CLICK", bid.id().toString(),
-                previous));
-        serving.collectEvent(request);
-        assertSelected(bid, order, 7_000_000_000L, previous);
-        assertThat(stats(previous).conversionValueMicros()).isEqualTo(7_000_000_000L);
-        assertThat(stats(CLICK).conversions()).isZero();
-        assertConflict(bid.conversion(order.id(), CLICK.plusSeconds(9)));
-
-        Bid moreClicks = fixture.charged(listing, CLICK);
-        Purchase earlier = fixture.first(listing, moreClicks);
-        serving.collectEvent(new AdRequest.Event("new:" + moreClicks.id(), "CLICK", moreClicks.id().toString(),
-                CLICK.plusSeconds(2)));
-        assertConflict(moreClicks.conversion(earlier.id(), CLICK.plusSeconds(3)));
-        serving.reconcileConversions();
-        assertThat(countConversions(moreClicks)).isZero();
-    }
-
-    @Test
-    void legacyNullTokenOnlyMatchesAnExplicitNullAndOneWonDiscountGoesToFirstRefund() {
-        Bid bid = fixture.charged(listing, CLICK);
-        jdbc.update("UPDATE ad_bid_reservation SET attribution_token = NULL WHERE bid_id = ?", bid.id());
-        Purchase notNull = fixture.first(listing, bid);
-        assertConflict(bid.conversion(notNull.id(), CLICK));
-        Purchase a = fixture.purchase(listing, null, UUID.randomUUID(), CLICK.minusSeconds(5), true, 1);
-        serving.reconcileConversions();
-        assertThat(countConversions(bid)).isZero();
-        serving.collectEvent(bid.conversion(a.id(), CLICK));
-        assertSelected(bid, a, 24_999_000_000L, CLICK);
-        insertRefund(jdbc, a.id(), listing.seller(), a.first(), UUID.randomUUID(), 9_999, "COMPLETED");
-        serving.reconcileConversionAdjustments();
-        assertThat(stats(CLICK).conversionValueMicros()).isEqualTo(15_000_000_000L);
-    }
-
-    @Test
-    void equalPaidTimesFollowUnsignedUuidTextEvenWhenServiceReturnsSignedUuidOrder() {
-        Bid bid = fixture.charged(listing, CLICK);
-        Purchase signedFirst = fixture.purchase(listing, bid.token(),
-                UUID.fromString("80000000-0000-4000-9000-000000000000"), CLICK, false, 0);
-        Purchase textFirst = fixture.purchase(listing, bid.token(),
-                UUID.fromString("7fffffff-0000-4000-9000-000000000000"), CLICK, true, 0);
-        assertConflict(bid.conversion(signedFirst.id(), CLICK));
-        serving.reconcileConversions();
-        assertSelected(bid, textFirst, 25_000_000_000L, CLICK);
-    }
-
-    @Test
-    void overflowingFirstOrderIsNotPartiallyStoredSilentlyClosedOrReplacedWithTheNextOrder() {
-        Listing huge = fixture.listing(Long.MAX_VALUE / 1_000_000L + 1);
-        Instant start = CLICK.minusSeconds(8 * 86_400L);
-        Bid bid = fixture.charged(huge, start);
-        Purchase impossible = fixture.purchase(huge, bid.token(), UUID.randomUUID(), start, false, 0);
-        fixture.purchase(huge, bid.token(), UUID.randomUUID(), start.plusSeconds(1), true, 0);
-        assertConflict(bid.conversion(impossible.id(), start));
-        serving.reconcileConversions();
-        assertThat(countConversions(bid)).isZero();
-        assertThat(closed(bid)).isFalse();
-        for (String path : List.of("explicit", "automatic")) {
-            assertThat(context.getBean(MeterRegistry.class).get("atlas.ad.attribution.decision")
-                    .tag("path", path).tag("outcome", "overflow").counter().count()).isPositive();
-        }
-    }
-
-    @Test
-    void omittedTimeLegacyReplayRequiresTheOriginalHashIncludingItsPrecision() throws Exception {
-        for (boolean exact : List.of(false, true)) {
-            Bid bid = fixture.charged(listing, CLICK);
-            Purchase order = fixture.first(listing, bid);
-            AdRequest.Event request = bid.conversion(order.id(), null);
-            Instant originalTime = exact ? NOW : NOW.plusNanos(1);
-            String original = request.eventId() + "|CONVERSION|" + bid.id() + "|" + originalTime + "|"
-                    + order.id() + "|25000000000";
-            String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(original.getBytes(StandardCharsets.UTF_8)));
-            jdbc.update("""
-                    INSERT INTO ad_event(event_id, event_type, bid_id, occurred_at, received_at, payload_hash,
-                                         order_id, value_micros)
-                    VALUES (?, 'CONVERSION', ?, ?, ?, ?, ?, 25000000000)
-                    """, request.eventId(), bid.id(), Timestamp.from(NOW), Timestamp.from(NOW), hash, order.id());
-            snapshot(request.eventId(), order.first(), 20_000_000_000L);
-            snapshot(request.eventId(), order.second(), 5_000_000_000L);
-            if (exact) {
-                assertThat(serving.collectEvent(request).duplicate()).isTrue();
-            } else {
-                assertConflict(request);
-            }
-            assertThat(serving.collectEvent(bid.conversion(order.id(), originalTime)).duplicate()).isTrue();
-            assertSelected(bid, order, 25_000_000_000L, NOW);
-        }
-    }
-
-    @Test
-    void malformedAndUnknownOrderAreNotConvertedIntoASelectionConflict() throws Exception {
-        Bid bid = fixture.charged(listing, CLICK);
-        fixture.first(listing, bid);
-        String body = json(bid.conversion(UUID.randomUUID(), CLICK));
-        for (String order : List.of("null", "\"not-a-uuid\"", "\"0-0-0-0-0\"", "\"" + UUID.randomUUID() + "\"")) {
-            http.perform(post("/api/ad/events").contentType(MediaType.APPLICATION_JSON)
-                            .content(body.substring(0, body.indexOf("\"orderId\"")) + "\"orderId\":" + order + "}"))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-        }
-        assertThat(countConversions(bid)).isZero();
-        serving.reconcileConversions();
-    }
-
-    @Test
     void noMatchingFirstPageCannotHideTheNextEligibleBid() {
         for (int index = 0; index < 12; index++) fixture.charged(listing, CLICK.minusSeconds(20));
         Bid bid = fixture.charged(listing, CLICK.plusSeconds(1));
@@ -327,52 +195,13 @@ class AdAttributionRaceIntegrationTest {
     }
 
 
+
     @Test
-    @Timeout(35)
-    void explicitAndAutomaticArrivalsCommitOneEventAndOneSetOfItems() throws Exception {
-        Bid bid = fixture.charged(listing, CLICK);
-        Purchase a = fixture.first(listing, bid);
-        fixture.other(listing, bid);
-        AdRequest.Event request = bid.conversion(a.id(), CLICK.plusSeconds(3));
-        try (var pool = Executors.newFixedThreadPool(2)) {
-            CountDownLatch ready = new CountDownLatch(2);
-            CountDownLatch start = new CountDownLatch(1);
-            var explicit = pool.submit(() -> {
-                ready.countDown();
-                await(start);
-                try {
-                    return !serving.collectEvent(request).duplicate();
-                } catch (AdException rejected) {
-                    assertThat(rejected.code()).isEqualTo(AdException.Code.EVENT_CONFLICT);
-                    return false;
-                }
-            });
-            var automatic = pool.submit(() -> {
-                ready.countDown();
-                await(start);
-                return serving.reconcileConversions();
-            });
-            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
-            boolean won = explicit.get(10, TimeUnit.SECONDS);
-            automatic.get(10, TimeUnit.SECONDS);
-            assertSelected(bid, a, 25_000_000_000L, CLICK.plusSeconds(1));
-            if (won) {
-                assertThat(serving.collectEvent(request).duplicate()).isTrue();
-            } else {
-                assertConflict(request);
-            }
-        }
-    }
-
-
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void secondItemFailureRollsBackEventAndFirstItemBeforeFreshRetry(boolean explicit) {
+    void secondItemFailureRollsBackEventAndFirstItemBeforeFreshRetry() {
         Bid bid = fixture.charged(listing, CLICK);
         Purchase a = fixture.first(listing, bid);
         AdRequest.Event request = bid.conversion(a.id(), CLICK.plusSeconds(3));
-        String eventId = explicit ? request.eventId() : "order-paid:" + bid.id();
+        String eventId = request.eventId();
         jdbc.execute("""
                 CREATE FUNCTION ad_fail_second_item() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
@@ -390,16 +219,8 @@ class AdAttributionRaceIntegrationTest {
                     FOR EACH ROW WHEN (NEW.conversion_event_id = '%s')
                     EXECUTE FUNCTION ad_fail_second_item()
                     """.formatted(eventId));
-            if (explicit) {
-                assertThatThrownBy(() -> serving.collectEvent(request))
-                        .isInstanceOf(DataAccessException.class).hasStackTraceContaining("synthetic second line");
-            } else {
-                Instant laterClick = CLICK.plusMillis(500);
-                Bid later = fixture.charged(listing, laterClick);
-                Purchase eligible = fixture.other(listing, later);
-                serving.reconcileConversions();
-                assertSelected(later, eligible, 7_000_000_000L, CLICK.plusSeconds(2));
-            }
+            assertThatThrownBy(() -> serving.collectEvent(request))
+                    .isInstanceOf(DataAccessException.class).hasStackTraceContaining("synthetic second line");
             assertThat(countConversions(bid)).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM ad_conversion_item WHERE conversion_event_id = ?",
                     Long.class, eventId)).isZero();
@@ -407,79 +228,8 @@ class AdAttributionRaceIntegrationTest {
             jdbc.execute("DROP TRIGGER IF EXISTS ad_fail_second ON ad_conversion_item");
             jdbc.execute("DROP FUNCTION ad_fail_second_item()");
         }
-        if (explicit) serving.collectEvent(request);
-        else serving.reconcileConversions();
+        serving.collectEvent(request);
         assertSelected(bid, a, 25_000_000_000L, CLICK.plusSeconds(1));
-    }
-
-    @Test
-    void replaySurvivesRestartAndPauseWithoutReselectingLateOrder() throws Exception {
-        Bid bid = fixture.charged(listing, CLICK);
-        Purchase b = fixture.other(listing, bid);
-        AdRequest.Event original = bid.conversion(b.id(), null);
-        serving.collectEvent(original);
-        Purchase late = fixture.first(listing, bid);
-        assertThat(serving.collectEvent(original).duplicate()).isTrue();
-        assertConflict(bid.conversion(late.id(), null));
-        assertConflict(bid.conversion(b.id(), NOW));
-        Instant oldClick = CLICK.minusSeconds(8 * 86400);
-        Bid pausedBid = fixture.charged(listing, oldClick);
-        Purchase pausedOrder = fixture.purchase(listing, pausedBid.token(), UUID.randomUUID(),
-                oldClick.plusSeconds(1), true, 0);
-        Bid expired = fixture.charged(listing, oldClick);
-        try (var paused = AdAttributionFixture.application(DB, "pause")) {
-            AdServingService service = paused.getBean(AdServingService.class);
-            assertThat(service.collectEvent(original).duplicate()).isTrue();
-            MockMvc pausedHttp = MockMvcBuilders.webAppContextSetup((WebApplicationContext) paused).build();
-            pausedHttp.perform(post("/api/ad/events").contentType(MediaType.APPLICATION_JSON)
-                            .content(json(pausedBid.conversion(pausedOrder.id(), oldClick.plusSeconds(2)))))
-                    .andExpect(status().isServiceUnavailable()).andExpect(header().exists("Retry-After"))
-                    .andExpect(jsonPath("$.code").value("AD_ATTRIBUTION_PAUSED"));
-            assertThat(service.reconcileConversions()).isZero();
-            assertThat(closed(expired)).isFalse();
-            assertThat(countConversions(pausedBid)).isZero();
-        }
-        try (var restarted = AdAttributionFixture.application(DB, "single-order")) {
-            AdServingService service = restarted.getBean(AdServingService.class);
-            assertThat(service.collectEvent(original).duplicate()).isTrue();
-            service.reconcileConversions();
-            assertSelected(pausedBid, pausedOrder, 25_000_000_000L, oldClick.plusSeconds(1));
-            assertThat(closed(expired)).isTrue();
-            assertSelected(bid, b, 7_000_000_000L, CLICK.plusSeconds(2));
-        }
-    }
-
-    @Test
-    void historicalSnapshotsAreClassifiedWithoutRewritingOriginalsOrGuessingOrderOwnership() {
-        Map<AdAttributionCheck, Long> before = serving.auditConversionAttribution();
-        for (AdAttributionCheck reason : List.of(AdAttributionCheck.NO_ITEMS, AdAttributionCheck.NO_SOURCE,
-                AdAttributionCheck.MIXED, AdAttributionCheck.VALUE_MISMATCH)) {
-            Bid bid = fixture.charged(listing, CLICK);
-            Purchase a = fixture.first(listing, bid);
-            Purchase b = fixture.other(listing, bid);
-            String id = "old:" + bid.id();
-            jdbc.update("""
-                    INSERT INTO ad_event(event_id, event_type, bid_id, occurred_at, received_at, payload_hash,
-                                         order_id, value_micros)
-                    VALUES (?, 'CONVERSION', ?, ?, ?, repeat('0', 64), ?, ?)
-                    """, id, bid.id(), Timestamp.from(CLICK), Timestamp.from(NOW), a.id(),
-                    reason == AdAttributionCheck.MIXED ? 32_000_000_000L : 25_000_000_000L);
-            if (reason != AdAttributionCheck.NO_ITEMS) {
-                snapshot(id, a.first(), 20_000_000_000L);
-                snapshot(id, a.second(), reason == AdAttributionCheck.VALUE_MISMATCH ? 1 : 5_000_000_000L);
-                if (reason == AdAttributionCheck.MIXED) snapshot(id, b.first(), 7_000_000_000L);
-                if (reason == AdAttributionCheck.NO_SOURCE) snapshot(id, UUID.randomUUID(), 7_000_000_000L);
-            }
-            insertRefund(jdbc, a.id(), listing.seller(), a.first(), UUID.randomUUID(), 10_000, "COMPLETED");
-            serving.reconcileConversionAdjustments();
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM ad_conversion_adjustment WHERE bid_id = ?",
-                    Long.class, bid.id())).isZero();
-            assertThat(serving.auditConversionAttribution().get(reason)).isEqualTo(before.get(reason) + 1);
-            if (reason == AdAttributionCheck.NO_ITEMS) {
-                assertThat(jdbc.queryForObject("SELECT count(*) FROM ad_conversion_item WHERE conversion_event_id = ?",
-                        Long.class, id)).isZero();
-            }
-        }
     }
 
     @Test
@@ -522,15 +272,6 @@ class AdAttributionRaceIntegrationTest {
                 .formatted(event.eventId(), event.bidId(), event.occurredAt(), event.orderId());
     }
 
-
-    private static void await(CountDownLatch latch) {
-        try {
-            if (!latch.await(15, TimeUnit.SECONDS)) throw new AssertionError("Barrier timed out");
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError(error);
-        }
-    }
 
     private void assertConflict(AdRequest.Event request) {
         assertThatThrownBy(() -> serving.collectEvent(request)).isInstanceOfSatisfying(

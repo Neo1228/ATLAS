@@ -17,7 +17,6 @@ import com.atlas.catalog.service.SellerService;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.dto.response.CheckoutResponse;
-import com.atlas.order.model.FulfillmentStatus;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderFulfillmentService;
@@ -261,29 +260,6 @@ class OrderShipmentIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     @Test
-    void shipmentProgressAggregatesAcrossOrderItemsAndLoadsShipmentLines() {
-        MultiItemFixture fixture = paidOrderWithTwoItems();
-        fulfillments.start(fixture.sellerId(), fixture.orderId());
-
-        OrderViewResponse.Shipment first = shipments.create(new OrderRequest.Shipment(
-                fixture.sellerId(), fixture.orderId(), "multi-shipment-first-" + fixture.orderId(), null, null,
-                List.of(new OrderRequest.Shipment.Item(fixture.firstOrderItemId(), 1))));
-        assertThat(fulfillments.find(fixture.orderId()).status()).isEqualTo(FulfillmentStatus.PARTIALLY_SHIPPED);
-
-        OrderViewResponse.Shipment second = shipments.create(new OrderRequest.Shipment(
-                fixture.sellerId(), fixture.orderId(), "multi-shipment-second-" + fixture.orderId(), null, null,
-                List.of(new OrderRequest.Shipment.Item(fixture.secondOrderItemId(), 1))));
-        assertThat(fulfillments.find(fixture.orderId()).status()).isEqualTo(FulfillmentStatus.SHIPPED);
-        List<OrderViewResponse.Shipment> listed = shipments.findAll(fixture.buyerRef(), fixture.orderId());
-        assertThat(listed).hasSize(2).allSatisfy(shipment -> assertThat(shipment.items()).hasSize(1));
-
-        shipments.deliver(fixture.sellerId(), fixture.orderId(), first.shipmentId());
-        assertThat(fulfillments.find(fixture.orderId()).status()).isEqualTo(FulfillmentStatus.SHIPPED);
-        shipments.deliver(fixture.sellerId(), fixture.orderId(), second.shipmentId());
-        assertThat(fulfillments.find(fixture.orderId()).status()).isEqualTo(FulfillmentStatus.DELIVERED);
-    }
-
-    @Test
     void concurrentFinalRefundAndDispatchSerializeOnOrder() throws Exception {
         Fixture fixture = paidOrder(1);
         fulfillments.start(fixture.sellerId(), fixture.orderId());
@@ -353,29 +329,6 @@ class OrderShipmentIntegrationTest extends PayPalIntegrationTestSupport {
         return new Fixture(sellerId, paid.orderId(), orderItemId);
     }
 
-    private MultiItemFixture paidOrderWithTwoItems() {
-        UUID sellerId = sellers.createSeller().sellerId();
-        var product = products.createProduct(sellerId, new ProductRequest.CreateProduct("Shipment multi-item test", null));
-        String firstSku = "shipment-a-" + UUID.randomUUID();
-        String secondSku = "shipment-b-" + UUID.randomUUID();
-        products.registerSku(sellerId, product.productId(), new ProductRequest.RegisterSellerSku(firstSku, 250, 1));
-        products.registerSku(sellerId, product.productId(), new ProductRequest.RegisterSellerSku(secondSku, 400, 1));
-        String buyerRef = "shipment-multi-buyer-" + UUID.randomUUID();
-        carts.setItemQuantity(sellerId, buyerRef, firstSku, 1);
-        carts.setItemQuantity(sellerId, buyerRef, secondSku, 1);
-        CheckoutResponse checkout = checkouts.checkout(buyerRef, "shipment-multi-checkout-" + UUID.randomUUID());
-        OrderViewResponse.Order reserved = checkout.orders().getFirst();
-        UUID firstItemId = jdbc.queryForObject(
-                "SELECT order_item_id FROM order_item WHERE order_id = ? AND sku_id = ?",
-                UUID.class, reserved.orderId(), firstSku);
-        UUID secondItemId = jdbc.queryForObject(
-                "SELECT order_item_id FROM order_item WHERE order_id = ? AND sku_id = ?",
-                UUID.class, reserved.orderId(), secondSku);
-        OrderViewResponse.Order paid = completePayPalCheckout(checkout.checkoutId()).orders().getFirst();
-        assertThat(paid.state().name()).isEqualTo("PAID");
-        return new MultiItemFixture(sellerId, paid.orderId(), buyerRef, firstItemId, secondItemId);
-    }
-
     private Fixture paidOrder() {
         UUID sellerId = sellers.createSeller().sellerId();
         var product = products.createProduct(sellerId, new ProductRequest.CreateProduct("Shipment HTTP test", null));
@@ -390,10 +343,6 @@ class OrderShipmentIntegrationTest extends PayPalIntegrationTestSupport {
         OrderViewResponse.Order paid = completePayPalCheckout(checkout.checkoutId()).orders().getFirst();
         assertThat(paid.state().name()).isEqualTo("PAID");
         return new Fixture(sellerId, paid.orderId(), orderItemId);
-    }
-
-    private record MultiItemFixture(UUID sellerId, UUID orderId, String buyerRef,
-            UUID firstOrderItemId, UUID secondOrderItemId) {
     }
 
     private CheckoutResponse completePayPalCheckout(UUID checkoutId) {

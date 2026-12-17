@@ -7,12 +7,10 @@ import com.atlas.payment.repository.PaymentProviderAdjustmentRepository;
 import com.atlas.support.SharedPostgresContainer;
 import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -22,23 +20,19 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * V24가 두 열을 nullable로 만들기 전에는 이 INSERT가 NOT NULL로 실패해, 웹훅을 잃은 분쟁을 복구할 수 없었다.
  */
 @Testcontainers
-@SpringBootTest
 class PaymentProviderAdjustmentPullOriginIntegrationTest {
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create();
 
-    @DynamicPropertySource
-    static void databaseProperties(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        properties.add("spring.datasource.username", POSTGRES::getUsername);
-        properties.add("spring.datasource.password", POSTGRES::getPassword);
-    }
-
-    @Autowired
+    private JdbcTemplate jdbc;
     private PaymentProviderAdjustmentRepository adjustments;
 
-    @Autowired
-    private JdbcTemplate jdbc;
+    @BeforeEach
+    void connect() {
+        jdbc = new JdbcTemplate(new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+        adjustments = new PaymentProviderAdjustmentRepository(jdbc);
+    }
 
     @Test
     void pullDisputeWithoutWebhookEventIdIsInserted() {

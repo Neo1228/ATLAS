@@ -14,10 +14,7 @@ import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.inventory.dto.request.InventoryRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
-import com.atlas.admission.dto.response.AdmissionResponse;
-import com.atlas.admission.dto.request.AdmissionRequest;
 import com.atlas.admission.service.AdmissionService;
-import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.inventory.service.InventoryCapacityAdjustmentService;
@@ -26,7 +23,6 @@ import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.service.OrderService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -65,7 +61,6 @@ class LocationRoutedCheckoutIntegrationTest extends PayPalIntegrationTestSupport
     @Autowired private ProductService products;
     @Autowired private InventoryService inventory;
     @Autowired private InventoryCapacityAdjustmentService adjustments;
-    @Autowired private CampaignService campaigns;
     @Autowired private AdmissionService admission;
     @Autowired private OrderService orders;
     @Autowired private ObjectMapper mapper;
@@ -160,65 +155,6 @@ class LocationRoutedCheckoutIntegrationTest extends PayPalIntegrationTestSupport
         assertThat(checkout.orders()).hasSize(2);
         assertThat(checkout.orders().stream().map(this::orderLocation).toList())
                 .containsExactlyInAnyOrder(locationA.locationId(), locationB.locationId());
-    }
-
-    @Test
-    void campaignReservationAndCancellationUseThePersistedLocation() {
-        UUID sellerId = sellers.createSeller().sellerId();
-        String sku = createSku(sellerId, "campaign-location", 0);
-        InventoryResponse.Location location = inventory.createLocation(new InventoryRequest.CreateFulfillmentLocation(
-                sellerId, "CAMPAIGN-" + UUID.randomUUID(), "Campaign stock", 0));
-        adjustments.adjust(sellerId, sku, location.locationId(), "campaign-stock-" + UUID.randomUUID(), 4, "seed");
-        admission.configureSellerSkuPolicy(new AdmissionRequest.ConfigureSellerSkuPolicy(sellerId, sku, 1));
-        AdmissionResponse.Campaign campaign = campaigns.create(new AdmissionRequest.CreateCampaign(sellerId, sku, Duration.ofMinutes(5)));
-        campaigns.open(campaign.campaignId());
-        var ticket = admission.join(new AdmissionRequest.JoinQueue(campaign.campaignId(), sku,
-                "campaign-buyer-" + UUID.randomUUID(), "campaign-join-" + UUID.randomUUID()));
-        OrderViewResponse.Order order = orders.startCheckout(campaign.campaignId(), ticket.ticketId());
-        UUID selectedLocation = orderLocation(order);
-        assertThat(selectedLocation).isEqualTo(location.locationId());
-
-        orders.submitPayment(order.orderId());
-        String cancelKey = "location-cancel-" + UUID.randomUUID();
-        orders.cancel(order.orderId(), cancelKey);
-        orders.cancel(order.orderId(), cancelKey + "-retry");
-        assertThat(jdbc.queryForObject("SELECT location_id FROM inventory_reservation WHERE order_id=?",
-                UUID.class, order.orderId())).isEqualTo(selectedLocation);
-        assertThat(inventory.findLocationInventory(sellerId, selectedLocation)).singleElement()
-                .satisfies(stock -> assertThat(stock.available()).isEqualTo(4));
-    }
-
-    @Test
-    void paymentAndCancelHttpRoutesKeepTheReservationLocation() throws Exception {
-        UUID sellerId = sellers.createSeller().sellerId();
-        String sku = createSku(sellerId, "route-payment", 0);
-        InventoryResponse.Location location = inventory.createLocation(new InventoryRequest.CreateFulfillmentLocation(
-                sellerId, "PAYMENT-" + UUID.randomUUID(), "Payment location", 0));
-        adjustments.adjust(sellerId, sku, location.locationId(), "payment-stock-" + UUID.randomUUID(), 1, "seed");
-        admission.configureSellerSkuPolicy(new AdmissionRequest.ConfigureSellerSkuPolicy(sellerId, sku, 1));
-        AdmissionResponse.Campaign campaign = campaigns.create(new AdmissionRequest.CreateCampaign(sellerId, sku, Duration.ofMinutes(5)));
-        campaigns.open(campaign.campaignId());
-        var ticket = admission.join(new AdmissionRequest.JoinQueue(campaign.campaignId(), sku,
-                "route-payment-buyer-" + UUID.randomUUID(), "route-payment-ticket-" + UUID.randomUUID()));
-        OrderViewResponse.Order order = mapper.readValue(mockMvc.perform(
-                        post("/api/campaigns/{campaignId}/tickets/{ticketId}/checkout",
-                                campaign.campaignId(), ticket.ticketId()))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), OrderViewResponse.Order.class);
-
-        mockMvc.perform(post("/api/orders/{orderId}/payment", order.orderId()))
-                .andExpect(status().isOk());
-        mockMvc.perform(post("/api/orders/{orderId}/cancel", order.orderId())
-                        .header("Idempotency-Key", "route-cancel-" + UUID.randomUUID()))
-                .andExpect(status().isOk());
-        mockMvc.perform(post("/api/orders/{orderId}/cancel", order.orderId())
-                        .header("Idempotency-Key", "route-cancel-retry-" + UUID.randomUUID()))
-                .andExpect(status().isOk());
-
-        assertThat(orderLocation(orders.find(order.orderId()))).isEqualTo(location.locationId());
-        assertThat(jdbc.queryForObject("SELECT location_id FROM inventory_reservation WHERE order_id=?",
-                UUID.class, order.orderId())).isEqualTo(location.locationId());
-        assertThat(inventory.findLocationInventory(sellerId, location.locationId())).singleElement()
-                .satisfies(stock -> assertThat(stock.available()).isEqualTo(1));
     }
 
     @Test

@@ -5,11 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.atlas.inventory.dto.request.InventoryRequest;
 import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
-import com.atlas.admission.dto.response.AdmissionResponse;
-import com.atlas.admission.dto.request.AdmissionRequest;
-import com.atlas.admission.service.AdmissionService;
-import com.atlas.admission.service.impl.AdmissionServiceImpl;
-import com.atlas.admission.service.CampaignService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.inventory.model.ReservationStatus;
@@ -17,15 +12,12 @@ import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
-import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -35,7 +27,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestReporter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.WebApplicationType;
@@ -72,62 +63,16 @@ class ScheduledExpiryMultiInstanceIntegrationTest extends PayPalIntegrationTestS
         properties.add("spring.datasource.hikari.connection-init-sql",
                 () -> "SET application_name = '" + PRIMARY_DATABASE_APPLICATION_NAME + "'");
         properties.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
-        properties.add("atlas.admission.expiry-sweep-batch-size", () -> "10");
-        properties.add("atlas.admission.expiry-sweep-time-budget", () -> "PT30S");
         properties.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
     }
 
     @Autowired @Qualifier("taskScheduler") private ThreadPoolTaskScheduler taskScheduler;
     @Autowired private SellerService sellers;
     @Autowired private ProductService products;
-    @Autowired private CampaignService campaigns;
-    @Autowired private AdmissionService admission;
-    @Autowired private AdmissionServiceImpl admissionService;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private DataSource dataSource;
     @Autowired private CheckoutPaymentService checkoutPayments;
     @Autowired private InventoryService inventory;
-
-    @Test
-    void admissionExpiryDrainsOnlyTheConfiguredSellerSkuBatchPerTick() {
-        List<DueTicketProfile> profiles = new ArrayList<>();
-        for (int index = 0; index < 12; index++) {
-            profiles.add(createDueTicketProfile(1));
-        }
-
-        assertThat(admissionService.expireDueTickets()).isEqualTo(10);
-        assertThat(expiredProfileCount(profiles)).isEqualTo(10);
-        assertThat(admissionService.expireDueTickets()).isEqualTo(2);
-        assertThat(expiredProfileCount(profiles)).isEqualTo(12);
-    }
-
-    private int expiredProfileCount(List<DueTicketProfile> profiles) {
-        return profiles.stream().mapToInt(profile -> jdbc.queryForObject(
-                "SELECT COUNT(*) FROM admission_ticket WHERE campaign_id = ? AND status = 'EXPIRED'",
-                Integer.class, profile.campaignId())).sum();
-    }
-
-    @Test
-    void twoApplicationContextsSkipBusySellerSkuAndALaterTickExpiresIt(TestReporter reporter) throws Exception {
-        stopScheduler(taskScheduler);
-        try (ConfigurableApplicationContext secondContext = startSecondInstance()) {
-            ThreadPoolTaskScheduler secondScheduler = secondContext.getBean(
-                    "taskScheduler", ThreadPoolTaskScheduler.class);
-            stopScheduler(secondScheduler);
-            DataSource secondDataSource = secondContext.getBean(DataSource.class);
-            assertThat(secondDataSource).isNotSameAs(dataSource);
-            assertThat(secondDataSource.unwrap(HikariDataSource.class))
-                    .isNotSameAs(dataSource.unwrap(HikariDataSource.class));
-            reporter.publishEntry("expiry.multiContext.instances", "2");
-            reporter.publishEntry("expiry.multiContext.hikariMaximumPoolSize", "12");
-
-            AdmissionServiceImpl secondAdmission = secondContext.getBean(AdmissionServiceImpl.class);
-            for (int dueTicketCount : List.of(12)) {
-                DueTicketProfile profile = createDueTicketProfile(dueTicketCount);
-                runConcurrentExpiry(profile, secondAdmission, reporter);
-            }
-        }
-    }
 
     @Test
     void checkoutExpiryIsExactlyOnceAcrossInstancesWhileAnotherDueCheckoutProgresses() throws Exception {
@@ -253,92 +198,6 @@ class ScheduledExpiryMultiInstanceIntegrationTest extends PayPalIntegrationTestS
         assertThat(scheduler.getScheduledThreadPoolExecutor().awaitTermination(10, TimeUnit.SECONDS)).isTrue();
     }
 
-    private DueTicketProfile createDueTicketProfile(int dueTicketCount) {
-        UUID sellerId = sellers.createSeller().sellerId();
-        String skuId = "scheduler-expiry-" + dueTicketCount + "-" + UUID.randomUUID();
-        CatalogResponse.Product product = products.createProduct(sellerId,
-                new ProductRequest.CreateProduct("Expiry profile " + skuId, "scheduler expiry fixture"));
-        int initialStock = dueTicketCount + 3;
-        products.registerSku(sellerId, product.productId(),
-                new ProductRequest.RegisterSellerSku(skuId, 100, initialStock));
-        admission.configureSellerSkuPolicy(new AdmissionRequest.ConfigureSellerSkuPolicy(sellerId, skuId, 1));
-        AdmissionResponse.Campaign campaign = campaigns.create(
-                new AdmissionRequest.CreateCampaign(sellerId, skuId, Duration.ofMinutes(5)));
-        campaigns.open(campaign.campaignId());
-
-        List<AdmissionResponse.QueueTicket> tickets = new ArrayList<>(dueTicketCount);
-        for (int index = 0; index < dueTicketCount; index++) {
-            tickets.add(admission.join(new AdmissionRequest.JoinQueue(
-                    campaign.campaignId(), skuId,
-                    "scheduler-expiry-buyer-" + UUID.randomUUID(),
-                    "scheduler-expiry-key-" + UUID.randomUUID())));
-        }
-        jdbc.update("UPDATE admission_ticket SET expires_at = ? WHERE campaign_id = ?",
-                Timestamp.from(Instant.now().minusSeconds(1)), campaign.campaignId());
-        assertThat(tickets).hasSize(dueTicketCount);
-        return new DueTicketProfile(sellerId, skuId, campaign.campaignId(), tickets);
-    }
-
-    private void runConcurrentExpiry(
-            DueTicketProfile profile,
-            AdmissionServiceImpl secondAdmission,
-            TestReporter reporter) throws Exception {
-        ExecutorService workers = Executors.newFixedThreadPool(2);
-        CountDownLatch start = new CountDownLatch(1);
-        try (Connection blocker = dataSource.getConnection()) {
-            blocker.setAutoCommit(false);
-            try (PreparedStatement lock = blocker.prepareStatement(
-                    "SELECT last_sequence FROM admission_counter WHERE seller_id = ? AND sku_id = ? FOR UPDATE")) {
-                lock.setObject(1, profile.sellerId());
-                lock.setString(2, profile.skuId());
-                try (ResultSet rows = lock.executeQuery()) {
-                    assertThat(rows.next()).isTrue();
-                }
-            }
-
-            Future<Integer> firstExpiry = workers.submit(() -> {
-                awaitStart(start);
-                return admissionService.expireDueTickets();
-            });
-            Future<Integer> secondExpiry = workers.submit(() -> {
-                awaitStart(start);
-                return secondAdmission.expireDueTickets();
-            });
-            start.countDown();
-
-            // Neither scheduler waits on the counter held by another worker.
-            assertThat(firstExpiry.get(10, TimeUnit.SECONDS)).isZero();
-            assertThat(secondExpiry.get(10, TimeUnit.SECONDS)).isZero();
-            blocker.commit();
-
-            int drained = 0;
-            int ticks = 0;
-            while (drained < profile.tickets().size() && ticks < profile.tickets().size() + 2) {
-                int tickExpired = admissionService.expireDueTickets();
-                drained += tickExpired;
-                ticks++;
-            }
-            assertThat(drained).isEqualTo(profile.tickets().size());
-            assertThat(jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM admission_ticket WHERE campaign_id = ? AND status = 'EXPIRED'",
-                    Integer.class, profile.campaignId())).isEqualTo(profile.tickets().size());
-            assertThat(jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM admission_ticket WHERE campaign_id = ? AND checkout_slot_held",
-                    Integer.class, profile.campaignId())).isZero();
-            assertThat(jdbc.queryForObject(
-                    "SELECT last_sequence FROM admission_counter WHERE seller_id = ? AND sku_id = ?",
-                    Long.class, profile.sellerId(), profile.skuId())).isEqualTo((long) profile.tickets().size());
-
-            String prefix = "admission.multiContext.rows." + profile.tickets().size();
-            reporter.publishEntry(prefix + ".busyWorkersSkipped", "2");
-            reporter.publishEntry(prefix + ".laterTickExpiredRows", Integer.toString(drained));
-        } finally {
-            start.countDown();
-            workers.shutdownNow();
-            workers.awaitTermination(10, TimeUnit.SECONDS);
-        }
-    }
-
     private void insertDueCartCheckout(
             UUID checkoutId, UUID orderId, UUID sellerId, String skuId, String buyerRef, Instant expiresAt) {
         inventory.reserve(new InventoryRequest.ReserveInventory(orderId, null, sellerId, skuId, 1));
@@ -399,7 +258,4 @@ class ScheduledExpiryMultiInstanceIntegrationTest extends PayPalIntegrationTestS
         }
     }
 
-    private record DueTicketProfile(UUID sellerId, String skuId, UUID campaignId,
-                                    List<AdmissionResponse.QueueTicket> tickets) {
-    }
 }

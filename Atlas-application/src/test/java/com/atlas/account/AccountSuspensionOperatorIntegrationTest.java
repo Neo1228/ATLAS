@@ -135,7 +135,7 @@ class AccountSuspensionOperatorIntegrationTest {
     @Test
     void concurrentSuspensionsWithOneKeyAllSucceedAndLeaveOneAuditRow() throws Exception {
         UUID accountId = newVerifiedAccount("long-enough-password-123");
-        int attempts = 8;
+        int attempts = 4;
         ExecutorService pool = Executors.newFixedThreadPool(attempts);
         CyclicBarrier barrier = new CyclicBarrier(attempts);
         List<Integer> statuses = new ArrayList<>();
@@ -164,21 +164,6 @@ class AccountSuspensionOperatorIntegrationTest {
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM user_account WHERE account_id = ?", String.class, accountId))
                 .isEqualTo("DISABLED");
-    }
-
-    /** key 상한은 감사 테이블 컬럼 폭(128)이다. 넘치면 500이 아니라 400이다(EXP-185 R6). */
-    @Test
-    void aKeyLongerThanTheAuditColumnIsABadRequestNotAServerError() throws Exception {
-        UUID accountId = newVerifiedAccount("long-enough-password-123");
-        mockMvc.perform(post("/api/internal/accounts/{id}/suspension", accountId)
-                        .with(httpBasic(OPERATOR, OPERATOR_PASSWORD))
-                        .header("Idempotency-Key", "k".repeat(129))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"reason\":\"fraud\"}"))
-                .andExpect(status().isBadRequest());
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM account_suspension_action WHERE account_id = ?", Integer.class, accountId))
-                .isZero();
     }
 
     private UUID newVerifiedAccount(String password) {

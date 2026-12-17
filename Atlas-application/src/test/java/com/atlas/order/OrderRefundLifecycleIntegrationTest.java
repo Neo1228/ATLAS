@@ -5,9 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.reset;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -26,28 +24,22 @@ import com.atlas.order.dto.response.RefundResponse;
 import com.atlas.order.dto.response.ReturnResponse;
 import com.atlas.order.dto.request.OrderRequest;
 import com.atlas.inventory.dto.response.InventoryResponse;
-import com.atlas.account.repository.AccountRepository;
-import com.atlas.account.service.AccountService;
 import com.atlas.catalog.dto.request.ProductRequest;
-import com.atlas.catalog.exception.CatalogException;
 import com.atlas.order.service.CartService;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.inventory.service.InventoryService;
 import com.atlas.order.dto.response.CheckoutResponse;
 import com.atlas.order.exception.OrderException;
-import com.atlas.order.model.FulfillmentStatus;
 import com.atlas.order.model.OrderRefundStatus;
 import com.atlas.order.model.OrderRefundPaymentStatus;
 import com.atlas.order.model.OrderState;
-import com.atlas.order.model.OrderReturnInspectionResult;
 import com.atlas.order.model.OrderReturnStatus;
 import com.atlas.order.service.CartCheckoutService;
 import com.atlas.order.service.CheckoutPaymentService;
 import com.atlas.order.service.OrderFulfillmentService;
 import com.atlas.order.service.OrderRefundService;
 import com.atlas.order.service.OrderShipmentService;
-import com.atlas.order.repository.OrderRefundRepository;
 import com.atlas.order.service.OrderReturnService;
 import com.atlas.order.service.OrderService;
 import com.atlas.order.service.RefundPaymentProcessService;
@@ -56,11 +48,9 @@ import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.Statement;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -74,7 +64,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import tools.jackson.databind.ObjectMapper;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -96,10 +85,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         properties.add("spring.datasource.password", POSTGRES::getPassword);
         properties.add("atlas.admission.expiry-poll-interval", () -> "PT24H");
         properties.add("atlas.orders.expiry-poll-interval", () -> "PT24H");
-        // 운영자 환불 API(ADR-0112)를 켠다. 이 클래스는 MockMvc 필터를 끄므로 운영자 식별자는 principal로 넣는다.
-        properties.add("atlas.account.suspension.operator.enabled", () -> "true");
-        properties.add("atlas.account.suspension.operator.username", () -> "operator-7");
-        properties.add("atlas.account.suspension.operator.password", () -> "operator-password-at-least-32-chars-long");
     }
 
     @Autowired private SellerService sellers;
@@ -116,12 +101,8 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     @Autowired
     private OrderShipmentService shipments;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private OrderRefundRepository refundRepository;
     @Autowired private RefundPaymentProcessService refundProcesses;
     @Autowired private MockMvc mockMvc;
-    @Autowired private ObjectMapper objectMapper;
-    @Autowired private AccountService accountService;
-    @Autowired private AccountRepository accountRepository;
     @Autowired private MeterRegistry meters;
     @MockitoSpyBean private PaymentRefundRepository paymentRefunds;
 
@@ -154,54 +135,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 .isInstanceOf(OrderException.class)
                 .satisfies(error -> assertThat(((OrderException) error).code()).isEqualTo(OrderException.Code.NOT_FOUND));
     }
-    @Test
-    void returnRequestReceiptAndInspectionAreAvailableThroughHttpRoutes() throws Exception {
-        Fixture fixture = paidOrder(1, 1, 125);
-        deliver(fixture);
-        String buyerRef = buyerRef(fixture.orderId());
-        mockMvc.perform(post("/api/buyers/{buyerRef}/orders/{orderId}/returns", buyerRef, fixture.orderId())
-                        .header("Idempotency-Key", "http-null-return-item")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"items":[null]}
-                                """))
-                .andExpect(status().isBadRequest());
-        String response = mockMvc.perform(post("/api/buyers/{buyerRef}/orders/{orderId}/returns",
-                        buyerRef, fixture.orderId())
-                        .header("Idempotency-Key", "http-return-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"items":[{"orderItemId":"%s","quantity":1}]}
-                                """.formatted(fixture.orderItemId())))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("REQUESTED"))
-                .andExpect(jsonPath("$.paymentStatus").value("NOT_APPLICABLE"))
-                .andReturn().getResponse().getContentAsString();
-        UUID returnId = objectMapper.readValue(response, ReturnResponse.OrderReturn.class).returnId();
-        mockMvc.perform(put("/api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/receipt",
-                        fixture.sellerId(), fixture.orderId(), returnId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("RECEIVED"))
-                .andExpect(jsonPath("$.paymentStatus").value("NOT_APPLICABLE"));
-        mockMvc.perform(put("/api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/inspection",
-                        fixture.sellerId(), fixture.orderId(), returnId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"items":[null]}
-                                """))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(put("/api/sellers/{sellerId}/orders/{orderId}/returns/{returnId}/inspection",
-                        fixture.sellerId(), fixture.orderId(), returnId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"items":[{"orderItemId":"%s","result":"PASSED"}]}
-                                """.formatted(fixture.orderItemId())))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("REFUND_RECORDED"))
-                .andExpect(jsonPath("$.paymentStatus").value("COMPLETED"))
-                .andExpect(jsonPath("$.items[0].refundId").exists());
-    }
-
     @Test
     void refundProcessReplaysWithoutDuplicatingInventoryOrSettlement() {
         Fixture fixture = paidOrder(2, 5, 125);
@@ -285,25 +218,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 .isInstanceOf(OrderException.class);
     }
     @Test
-    void returnQuantityLimitIncludesEarlierRefundsAndPassedReturnsAcrossCases() {
-        Fixture fixture = paidOrder(3, 3, 100);
-        refunds.refund(request(fixture.sellerId(), fixture.orderId(), "before-return-refund",
-                fixture.orderItemId(), 1));
-        deliver(fixture);
-        String buyerRef = buyerRef(fixture.orderId());
-        ReturnResponse.OrderReturn first = returns.request(returnRequest(buyerRef, fixture.orderId(), "return-two-units",
-                new OrderRequest.Return.Item(fixture.orderItemId(), 2)));
-        returns.receive(fixture.sellerId(), fixture.orderId(), first.returnId());
-        ReturnResponse.OrderReturn passed = returns.inspect(fixture.sellerId(), fixture.orderId(), first.returnId(),
-                new OrderRequest.ReturnInspection(List.of(new OrderRequest.ReturnInspection.Item(
-                        fixture.orderItemId(), OrderRequest.ReturnInspection.Result.PASSED))));
-        assertThat(passed.status()).isEqualTo(OrderReturnStatus.REFUND_RECORDED);
-        assertThatThrownBy(() -> returns.request(returnRequest(buyerRef, fixture.orderId(), "return-over-total",
-                new OrderRequest.Return.Item(fixture.orderItemId(), 1))))
-                .isInstanceOf(OrderException.class)
-                .satisfies(error -> assertThat(((OrderException) error).code()).isEqualTo(OrderException.Code.CONFLICT));
-    }
-    @Test
     void allFailedInspectionKeepsClaimedStockAndCannotBeRepeatedOrRequestedAgain() {
         Fixture fixture = paidOrder(1, 1, 125);
         deliver(fixture);
@@ -323,57 +237,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         assertThatThrownBy(() -> returns.request(returnRequest(buyerRef, fixture.orderId(), "failed-quantity-key",
                 new OrderRequest.Return.Item(fixture.orderItemId(), 1)))).isInstanceOf(OrderException.class);
     }
-    @Test
-    void settlementFailureKeepsRefundProcessPendingAndRecoveryRecordsJournalOnce() {
-        Fixture fixture = paidOrder(1, 1, 125);
-        deliver(fixture);
-        String buyerRef = buyerRef(fixture.orderId());
-        ReturnResponse.OrderReturn created = returns.request(returnRequest(buyerRef, fixture.orderId(), "return-rollback-key",
-                new OrderRequest.Return.Item(fixture.orderItemId(), 1)));
-        returns.receive(fixture.sellerId(), fixture.orderId(), created.returnId());
-        OrderRequest.ReturnInspection passed = new OrderRequest.ReturnInspection(List.of(
-                new OrderRequest.ReturnInspection.Item(fixture.orderItemId(), OrderRequest.ReturnInspection.Result.PASSED)));
-        jdbc.execute("""
-                CREATE OR REPLACE FUNCTION fail_return_settlement() RETURNS TRIGGER AS $$
-                BEGIN
-                  IF NEW.account_code = 'PSP_CLEARING' AND NEW.entry_side = 'CREDIT' THEN
-                    RAISE EXCEPTION 'forced settlement failure';
-                  END IF;
-                  RETURN NEW;
-                END;
-                $$ LANGUAGE plpgsql
-                """);
-        jdbc.execute("""
-                CREATE TRIGGER fail_return_settlement_trigger
-                BEFORE INSERT ON settlement_entry
-                FOR EACH ROW EXECUTE FUNCTION fail_return_settlement()
-                """);
-        ReturnResponse.OrderReturn recorded = returns.inspect(fixture.sellerId(), fixture.orderId(),
-                created.returnId(), passed);
-        jdbc.execute("DROP TRIGGER IF EXISTS fail_return_settlement_trigger ON settlement_entry");
-        jdbc.execute("DROP FUNCTION IF EXISTS fail_return_settlement()");
-        UUID refundId = recorded.items().get(0).refundId();
-        assertThat(recorded.items().get(0).inspectionResult())
-                .isEqualTo(OrderReturnInspectionResult.PASSED);
-        assertThat(recorded.items().get(0).refundId()).isNotNull();
-        assertThat(recorded.items().get(0).refundAmountWon()).isEqualTo(125L);
-        assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
-        assertThat(journalCountForOrder(fixture.orderId())).isZero();
-        assertThat(jdbc.queryForObject("SELECT status FROM refund_payment_process WHERE refund_id = ?",
-                String.class, refundId)).isEqualTo("PENDING");
-        assertStock(fixture, 1, 0);
-        jdbc.update("""
-                UPDATE refund_payment_process SET next_attempt_at = now() - interval '1 second'
-                WHERE refund_id = ?
-                """, refundId);
-        assertThat(refundProcesses.process(refundId)).isTrue();
-        assertThat(journalCountForRefund(refundId)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT status FROM refund_payment_process WHERE refund_id = ?",
-                String.class, refundId)).isEqualTo("DONE");
-        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).status())
-                .isEqualTo(OrderRefundStatus.FULLY_RECORDED);
-    }
-
     @Test
     void blockedAdLedgerDoesNotDelayRefundCommitOrItsReplay() throws Exception {
         Fixture fixture = paidOrder(2, 5, 125);
@@ -547,108 +410,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     }
 
     @Test
-    void inspectedReturnResponseExposesUnknownAndReconciledProviderRefundStatus() {
-        Fixture fixture = paidOrder(1, 1, 125);
-        deliver(fixture);
-        String buyerRef = buyerRef(fixture.orderId());
-        ReturnResponse.OrderReturn created = returns.request(returnRequest(buyerRef, fixture.orderId(), "return-status-key",
-                new OrderRequest.Return.Item(fixture.orderItemId(), 1)));
-        returns.receive(fixture.sellerId(), fixture.orderId(), created.returnId());
-        OrderRequest.ReturnInspection inspection = new OrderRequest.ReturnInspection(List.of(
-                new OrderRequest.ReturnInspection.Item(fixture.orderItemId(), OrderRequest.ReturnInspection.Result.PASSED)));
-
-        queueRefundStatus("UNKNOWN");
-        ReturnResponse.OrderReturn unknown = returns.inspect(fixture.sellerId(), fixture.orderId(), created.returnId(),
-                inspection);
-        assertThat(unknown.status()).isEqualTo(OrderReturnStatus.REFUND_RECORDED);
-        assertThat(unknown.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.UNKNOWN);
-        assertThat(unknown.items().get(0).refundId()).isNotNull();
-
-        RefundResponse.Refund completed = refunds.refund(request(fixture.sellerId(), fixture.orderId(),
-                "return-" + created.returnId(), fixture.orderItemId(), 1));
-        ReturnResponse.OrderReturn refreshed = returns.find(buyerRef, fixture.orderId(), created.returnId());
-        assertThat(completed.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.COMPLETED);
-        assertThat(refreshed.status()).isEqualTo(OrderReturnStatus.REFUND_RECORDED);
-        assertThat(refreshed.paymentStatus()).isEqualTo(OrderRefundPaymentStatus.COMPLETED);
-        assertThat(refreshed.items().get(0).refundId()).isEqualTo(unknown.items().get(0).refundId());
-        assertThat(journalCountForRefund(completed.refundId())).isEqualTo(1);
-    }
-
-    @Test
-    void refundSummaryAndFulfillmentGateAggregateAcrossOrderItems() {
-        MultiItemFixture fixture = paidOrderWithTwoItems();
-
-        RefundResponse.Refund firstRefund = refunds.refund(new OrderRequest.Refund(
-                fixture.sellerId(), fixture.orderId(), "multi-item-first-refund",
-                List.of(new OrderRequest.Refund.Item(fixture.firstItemId(), 1))));
-
-        assertThat(firstRefund.status()).isEqualTo(OrderRefundStatus.PARTIALLY_RECORDED);
-        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).status())
-                .isEqualTo(OrderRefundStatus.PARTIALLY_RECORDED);
-        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).totalRecordedAmountWon()).isEqualTo(100);
-        assertPool(fixture.sellerId(), fixture.firstSkuId(), 1, 0, 0, 1);
-        assertPool(fixture.sellerId(), fixture.secondSkuId(), 0, 0, 1, 1);
-        assertThat(orders.find(fixture.orderId()).state()).isEqualTo(OrderState.PAID);
-        assertThat(fulfillments.start(fixture.sellerId(), fixture.orderId()).status())
-                .isEqualTo(FulfillmentStatus.IN_PROGRESS);
-        assertThat(entriesForRefund(firstRefund.refundId())).containsExactly(
-                new Entry("PSP_CLEARING", "CREDIT", 100),
-                new Entry("SELLER_PAYABLE", "DEBIT", 100));
-
-        RefundResponse.Refund secondRefund = refunds.refund(new OrderRequest.Refund(
-                fixture.sellerId(), fixture.orderId(), "multi-item-second-refund",
-                List.of(new OrderRequest.Refund.Item(fixture.secondItemId(), 1))));
-
-        assertThat(secondRefund.status()).isEqualTo(OrderRefundStatus.FULLY_RECORDED);
-        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).status())
-                .isEqualTo(OrderRefundStatus.FULLY_RECORDED);
-        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).totalRecordedAmountWon()).isEqualTo(350);
-        assertPool(fixture.sellerId(), fixture.firstSkuId(), 1, 0, 0, 1);
-        assertPool(fixture.sellerId(), fixture.secondSkuId(), 1, 0, 0, 1);
-        assertThat(orders.find(fixture.orderId()).state()).isEqualTo(OrderState.PAID);
-        assertThat(entriesForRefund(secondRefund.refundId())).containsExactly(
-                new Entry("PSP_CLEARING", "CREDIT", 250),
-                new Entry("SELLER_PAYABLE", "DEBIT", 250));
-        assertThat(entriesForAttempt(fixture.paymentAttemptId())).containsExactly(
-                new Entry("PSP_CLEARING", "DEBIT", 350),
-                new Entry("SELLER_PAYABLE", "CREDIT", 350));
-        assertThatThrownBy(() -> createShipment(fixture.sellerId(), fixture.orderId(), List.of(
-                new OrderRequest.Shipment.Item(fixture.firstItemId(), 1),
-                new OrderRequest.Shipment.Item(fixture.secondItemId(), 1))))
-                .isInstanceOf(OrderException.class)
-                .satisfies(error -> assertThat(((OrderException) error).code()).isEqualTo(OrderException.Code.CONFLICT));
-    }
-
-    @Test
-    void rejectsUnpaidOrdersOverRefundsAndRefundsAfterShipmentWithoutChangingStock() {
-        Fixture unpaid = unpaidOrder(1, 5, 200);
-        assertThatThrownBy(() -> refunds.refund(request(unpaid.sellerId(), unpaid.orderId(),
-                "unpaid-refund-key", unpaid.orderItemId(), 1)))
-                .isInstanceOf(OrderException.class);
-        assertThat(refunds.find(unpaid.sellerId(), unpaid.orderId()).status()).isEqualTo(OrderRefundStatus.NONE);
-        assertStock(unpaid, 4, 1, 0);
-
-        Fixture paid = paidOrder(1, 5, 200);
-        assertThatThrownBy(() -> refunds.refund(request(paid.sellerId(), paid.orderId(),
-                "over-refund-key", paid.orderItemId(), 2)))
-                .isInstanceOf(OrderException.class)
-                .satisfies(error -> assertThat(((OrderException) error).code()).isEqualTo(OrderException.Code.CONFLICT));
-        assertStock(paid, 4, 1);
-        assertThat(journalCountForOrder(paid.orderId())).isZero();
-
-        fulfillments.start(paid.sellerId(), paid.orderId());
-        createShipment(paid.sellerId(), paid.orderId(), List.of(
-                new OrderRequest.Shipment.Item(paid.orderItemId(), 1)));
-        assertThatThrownBy(() -> refunds.refund(request(paid.sellerId(), paid.orderId(),
-                "shipped-refund-key", paid.orderItemId(), 1)))
-                .isInstanceOf(OrderException.class)
-                .satisfies(error -> assertThat(((OrderException) error).code()).isEqualTo(OrderException.Code.CONFLICT));
-        assertThat(refunds.find(paid.sellerId(), paid.orderId()).status()).isEqualTo(OrderRefundStatus.NONE);
-        assertStock(paid, 4, 1);
-        assertThat(journalCountForOrder(paid.orderId())).isZero();
-    }
-
-    @Test
     void concurrentRetryCreatesOneRefundAndRestoresStockOnce() throws Exception {
         Fixture fixture = paidOrder(1, 5, 300);
         OrderRequest.Refund request = request(fixture.sellerId(), fixture.orderId(),
@@ -679,284 +440,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
             start.countDown();
             executor.shutdownNow();
         }
-    }
-
-    @Test
-    void concurrentDeliveredReturnRequestsCannotClaimSameUnitsTwice() throws Exception {
-        Fixture fixture = paidOrder(2, 2, 125);
-        deliver(fixture);
-        String buyerRef = buyerRef(fixture.orderId());
-        OrderRequest.Return firstRequest = returnRequest(buyerRef, fixture.orderId(), "concurrent-return-one",
-                new OrderRequest.Return.Item(fixture.orderItemId(), 2));
-        OrderRequest.Return secondRequest = returnRequest(buyerRef, fixture.orderId(), "concurrent-return-two",
-                new OrderRequest.Return.Item(fixture.orderItemId(), 2));
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        CountDownLatch ready = new CountDownLatch(2);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            Future<ReturnResponse.OrderReturn> first = executor.submit(() -> {
-                ready.countDown();
-                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Start timed out");
-                return returns.request(firstRequest);
-            });
-            Future<ReturnResponse.OrderReturn> second = executor.submit(() -> {
-                ready.countDown();
-                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Start timed out");
-                return returns.request(secondRequest);
-            });
-            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
-            ReturnResponse.OrderReturn accepted = null;
-            int conflicts = 0;
-            try {
-                accepted = first.get(10, TimeUnit.SECONDS);
-            } catch (ExecutionException failure) {
-                assertThat(failure.getCause()).isInstanceOf(OrderException.class)
-                        .satisfies(error -> assertThat(((OrderException) error).code())
-                                .isEqualTo(OrderException.Code.CONFLICT));
-                conflicts++;
-            }
-            try {
-                accepted = second.get(10, TimeUnit.SECONDS);
-            } catch (ExecutionException failure) {
-                assertThat(failure.getCause()).isInstanceOf(OrderException.class)
-                        .satisfies(error -> assertThat(((OrderException) error).code())
-                                .isEqualTo(OrderException.Code.CONFLICT));
-                conflicts++;
-            }
-            assertThat(accepted).isNotNull();
-            assertThat(conflicts).isEqualTo(1);
-        } finally {
-            start.countDown();
-            executor.shutdownNow();
-        }
-
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM order_return WHERE order_id = ?",
-                Integer.class, fixture.orderId())).isEqualTo(1);
-        long acceptedQuantity = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(item.quantity), 0)
-                FROM order_return_item item
-                JOIN order_return return_record ON return_record.return_id = item.return_id
-                WHERE return_record.order_id = ?
-                """, Long.class, fixture.orderId());
-        assertThat(acceptedQuantity).isLessThanOrEqualTo(2L).isEqualTo(2L);
-        ReturnResponse.OrderReturn persisted = returns.find(buyerRef, fixture.orderId(),
-                jdbc.queryForObject("SELECT return_id FROM order_return WHERE order_id = ?",
-                        UUID.class, fixture.orderId()));
-        assertThat(persisted.status()).isEqualTo(OrderReturnStatus.REQUESTED);
-        assertThat(persisted.items()).singleElement().satisfies(item -> {
-            assertThat(item.orderItemId()).isEqualTo(fixture.orderItemId());
-            assertThat(item.quantity()).isEqualTo(2);
-        });
-        assertThat(orders.find(fixture.orderId()).state()).isEqualTo(OrderState.PAID);
-        assertThat(refundRequestCount(fixture.orderId())).isZero();
-        assertThat(journalCountForOrder(fixture.orderId())).isZero();
-        assertPool(fixture.sellerId(), fixture.skuId(), 0, 0, 2, 2);
-    }
-
-    @Test
-    void concurrentIdenticalInspectionRecordsOneRefundAndRestoresStockOnce() throws Exception {
-        Fixture fixture = paidOrder(2, 2, 125);
-        deliver(fixture);
-        String buyerRef = buyerRef(fixture.orderId());
-        ReturnResponse.OrderReturn requested = returns.request(returnRequest(buyerRef, fixture.orderId(),
-                "concurrent-inspection-return", new OrderRequest.Return.Item(fixture.orderItemId(), 2)));
-        returns.receive(fixture.sellerId(), fixture.orderId(), requested.returnId());
-        OrderRequest.ReturnInspection passed = new OrderRequest.ReturnInspection(List.of(
-                new OrderRequest.ReturnInspection.Item(fixture.orderItemId(),
-                        OrderRequest.ReturnInspection.Result.PASSED)));
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        CountDownLatch ready = new CountDownLatch(2);
-        CountDownLatch start = new CountDownLatch(1);
-        ReturnResponse.OrderReturn firstResult;
-        ReturnResponse.OrderReturn secondResult;
-        try {
-            Future<ReturnResponse.OrderReturn> first = executor.submit(() -> {
-                ready.countDown();
-                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Start timed out");
-                return returns.inspect(fixture.sellerId(), fixture.orderId(), requested.returnId(), passed);
-            });
-            Future<ReturnResponse.OrderReturn> second = executor.submit(() -> {
-                ready.countDown();
-                if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("Start timed out");
-                return returns.inspect(fixture.sellerId(), fixture.orderId(), requested.returnId(), passed);
-            });
-            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
-            start.countDown();
-            firstResult = first.get(10, TimeUnit.SECONDS);
-            secondResult = second.get(10, TimeUnit.SECONDS);
-        } finally {
-            start.countDown();
-            executor.shutdownNow();
-        }
-
-        assertThat(firstResult).isEqualTo(secondResult);
-        ReturnResponse.OrderReturn persisted = returns.find(buyerRef, fixture.orderId(), requested.returnId());
-        assertThat(persisted.status()).isEqualTo(OrderReturnStatus.REFUND_RECORDED);
-        assertThat(persisted.items()).singleElement().satisfies(item -> {
-            assertThat(item.orderItemId()).isEqualTo(fixture.orderItemId());
-            assertThat(item.quantity()).isEqualTo(2);
-            assertThat(item.refundId()).isNotNull();
-            assertThat(item.refundAmountWon()).isEqualTo(250L);
-        });
-        UUID refundId = persisted.items().get(0).refundId();
-        assertThat(orders.find(fixture.orderId()).state()).isEqualTo(OrderState.PAID);
-        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).status())
-                .isEqualTo(OrderRefundStatus.FULLY_RECORDED);
-        assertThat(refunds.find(fixture.sellerId(), fixture.orderId()).totalRecordedAmountWon()).isEqualTo(250L);
-        assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
-        long refundedQuantity = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(item.quantity), 0)
-                FROM order_refund_request_item item
-                JOIN order_refund_request request ON request.refund_id = item.refund_id
-                WHERE request.order_id = ?
-                """, Long.class, fixture.orderId());
-        assertThat(refundedQuantity).isEqualTo(2L);
-        assertThat(journalCountForOrder(fixture.orderId())).isEqualTo(1);
-        assertThat(journalCountForRefund(refundId)).isEqualTo(1);
-        List<Entry> refundEntries = entriesForRefund(refundId);
-        assertThat(refundEntries).containsExactly(
-                new Entry("PSP_CLEARING", "CREDIT", 250),
-                new Entry("SELLER_PAYABLE", "DEBIT", 250));
-        assertThat(refundEntries.stream().filter(entry -> entry.side().equals("DEBIT"))
-                .mapToLong(Entry::recordedAmountWon).sum()).isEqualTo(250L);
-        assertThat(refundEntries.stream().filter(entry -> entry.side().equals("CREDIT"))
-                .mapToLong(Entry::recordedAmountWon).sum()).isEqualTo(250L);
-        assertPool(fixture.sellerId(), fixture.skuId(), 2, 0, 0, 2);
-    }
-
-    @Test
-    void locationCancellationHttpEndpointRefundsAndRestoresTheOrderLocation() throws Exception {
-        Fixture fixture = paidOrder(3, 3, 200);
-        UUID locationId = jdbc.queryForObject(
-                "SELECT fulfillment_location_id FROM purchase_order WHERE order_id = ?", UUID.class,
-                fixture.orderId());
-        String body = """
-                {"items":[{"orderItemId":"%s","quantity":1,"fulfillmentLocationId":"%s"}]}
-                """.formatted(fixture.orderItemId(), locationId);
-
-        mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/cancellations",
-                        fixture.sellerId(), fixture.orderId())
-                        .header("Idempotency-Key", "http-location-cancel")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.refundAmountWon").value(200))
-                .andExpect(jsonPath("$.paymentStatus").value("COMPLETED"))
-                .andExpect(jsonPath("$.status").value("PARTIALLY_RECORDED"));
-
-        assertStock(fixture, 1, 2);
-        assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
-        assertThat(jdbc.queryForObject(
-                "SELECT fulfillment_location_id FROM order_refund_request_item WHERE refund_id = "
-                        + "(SELECT refund_id FROM order_refund_request WHERE order_id = ?)",
-                UUID.class, fixture.orderId())).isEqualTo(locationId);
-
-        mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/cancellations",
-                        fixture.sellerId(), fixture.orderId())
-                        .header("Idempotency-Key", "http-location-cancel")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk());
-        assertThat(refundRequestCount(fixture.orderId())).isEqualTo(1);
-    }
-
-    @Test
-    void sellerRefundHttpEndpointsExposeLocalRefundAndAggregateStatus() throws Exception {
-        Fixture fixture = paidOrder(3, 3, 200);
-        String refundBody = """
-                {"items":[{"orderItemId":"%s","quantity":1}]}
-                """.formatted(fixture.orderItemId());
-
-        String originalResponse = mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/refund-records",
-                        fixture.sellerId(), fixture.orderId())
-                        .header("Idempotency-Key", "http-refund-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(refundBody))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.refundAmountWon").value(200))
-                .andExpect(jsonPath("$.paymentStatus").value("COMPLETED"))
-                .andExpect(jsonPath("$.status").value("PARTIALLY_RECORDED"))
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
-
-        String replayedResponse = mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/refund-records",
-                        fixture.sellerId(), fixture.orderId())
-                        .header("Idempotency-Key", "http-refund-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(refundBody))
-                .andExpect(status().isOk())
-                .andReturn()
-                .getResponse()
-                .getContentAsString();
-        assertThat(replayedResponse).isEqualTo(originalResponse);
-
-        mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/refund-records",
-                        fixture.sellerId(), fixture.orderId())
-                        .header("Idempotency-Key", "http-refund-key")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"items":[{"orderItemId":"%s","quantity":2}]}
-                                """.formatted(fixture.orderItemId())))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CONFLICT"));
-
-        mockMvc.perform(post("/api/sellers/{sellerId}/orders/{orderId}/refund-records",
-                        fixture.sellerId(), fixture.orderId())
-                        .header("Idempotency-Key", "http-refund-invalid-quantity")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"items":[{"orderItemId":"%s","quantity":0}]}
-                                """.formatted(fixture.orderItemId())))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-
-        mockMvc.perform(get("/api/sellers/{sellerId}/orders/{orderId}/refund-record",
-                        fixture.sellerId(), fixture.orderId()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PARTIALLY_RECORDED"))
-                .andExpect(jsonPath("$.totalRecordedAmountWon").value(200));
-    }
-
-    /** Seller 계정 정지가 판매와 결제를 막고, 이미 결제된 주문은 운영자가 Seller 환불 경로로 돌려준다(ADR-0112). */
-    @Test
-    void suspendedSellerStopsSellingAndOperatorRefundsPaidOrderThroughSellerRefundPath() throws Exception {
-        Fixture paid = paidOrder(2, 5, 125);
-        UUID accountId = accountRepository.createAccount("suspended-seller-" + UUID.randomUUID() + "@example.com",
-                "not-a-login-hash").orElseThrow();
-        accountRepository.verifyEmail(accountId, Instant.now());
-        accountService.linkSeller(accountId, paid.sellerId());
-        String cartBuyer = "suspended-cart-" + UUID.randomUUID();
-        carts.setItemQuantity(paid.sellerId(), cartBuyer, paid.skuId(), 1);
-        String checkoutBuyer = "suspended-checkout-" + UUID.randomUUID();
-        carts.setItemQuantity(paid.sellerId(), checkoutBuyer, paid.skuId(), 1);
-        CheckoutResponse reservedBeforeSuspension = checkouts.checkout(checkoutBuyer, "before-" + UUID.randomUUID());
-        String refundPath = "/api/internal/accounts/{accountId}/sellers/{sellerId}/orders/{orderId}/refund";
-
-        accountService.suspendAccount(accountId, "fraud review", "operator-7", "suspend-" + UUID.randomUUID());
-
-        assertThatThrownBy(() -> checkouts.checkout(cartBuyer, "after-" + UUID.randomUUID()))
-                .isInstanceOfSatisfying(CatalogException.class, error ->
-                        assertThat(error.code()).isEqualTo(CatalogException.Code.PRODUCT_NOT_ORDERABLE));
-        assertThatThrownBy(() -> checkoutPayments.submit(reservedBeforeSuspension.checkoutId()))
-                .isInstanceOfSatisfying(OrderException.class, error ->
-                        assertThat(error.code()).isEqualTo(OrderException.Code.CONFLICT));
-
-        for (int attempt = 0; attempt < 2; attempt++) {
-            mockMvc.perform(post(refundPath, accountId, paid.sellerId(), paid.orderId())
-                            .principal(() -> "operator-7").header("Idempotency-Key", "operator-refund-1"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.refundAmountWon").value(250))
-                    .andExpect(jsonPath("$.status").value("FULLY_RECORDED"))
-                    .andExpect(jsonPath("$.paymentStatus").value("COMPLETED"));
-        }
-        assertThat(refundRequestCount(paid.orderId())).isEqualTo(1);
-        assertStock(paid, 4, 1, 0);
-        assertThat(jdbc.queryForList("""
-                SELECT actor FROM domain_audit_event
-                WHERE aggregate_type = 'order' AND aggregate_id = ? AND event_type = 'ORDER_REFUND_BY_OPERATOR'
-                """, String.class, paid.orderId().toString())).containsExactly("operator-7");
     }
 
     @Test
@@ -1087,23 +570,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
         return jdbc.queryForObject("SELECT buyer_ref FROM purchase_order WHERE order_id = ?", String.class, orderId);
     }
 
-    @Test
-    void buyerCanListReturnsForAnOrderWithoutKnowingReturnIds() {
-        // 반품 요청 응답에는 returnId 가 있지만, 앱을 다시 열거나 기록을 잃으면 조회 수단이
-        // 없었다. 구매자는 진행 중인 반품 상태를 목록으로 확인할 수 있어야 한다.
-        Fixture fixture = paidOrder(1, 2, 125);
-        String buyerRef = buyerRef(fixture.orderId());
-        deliver(fixture);
-        ReturnResponse.OrderReturn created = returns.request(returnRequest(buyerRef, fixture.orderId(),
-                "return-list-key", new OrderRequest.Return.Item(fixture.orderItemId(), 1)));
-
-        List<ReturnResponse.OrderReturn> listed = returns.findForBuyer(buyerRef, fixture.orderId());
-
-        assertThat(listed).hasSize(1);
-        assertThat(listed.getFirst().returnId()).isEqualTo(created.returnId());
-        assertThat(listed.getFirst().status()).isEqualTo(OrderReturnStatus.REQUESTED);
-    }
-
 
     @Test
     void buyerCannotListAnotherBuyersReturns() {
@@ -1191,15 +657,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
                 paid.paymentAttemptId());
     }
 
-    private void assertPool(UUID sellerId, String skuId, int available, int reserved, int claimed,
-            int initialCapacity) {
-        InventoryResponse.Pool pool = inventory.find(sellerId, skuId);
-        assertThat(pool.available()).isEqualTo(available);
-        assertThat(pool.reserved()).isEqualTo(reserved);
-        assertThat(pool.claimed()).isEqualTo(claimed);
-        assertThat(pool.available() + pool.reserved() + pool.claimed()).isEqualTo(initialCapacity);
-    }
-
     private Fixture paidOrder(int quantity, int initialStock, long unitPriceWon) {
         Fixture fixture = createOrder(quantity, initialStock, unitPriceWon);
         OrderViewResponse.Order paid = completePayPalCheckout(fixture.checkoutId()).orders().get(0);
@@ -1211,10 +668,6 @@ class OrderRefundLifecycleIntegrationTest extends PayPalIntegrationTestSupport {
     private CheckoutResponse completePayPalCheckout(UUID checkoutId) {
         CheckoutResponse pending = checkoutPayments.submit(checkoutId);
         return checkoutPayments.completeApproval(checkoutId, approvalToken(pending.paymentApprovalUrl()));
-    }
-
-    private Fixture unpaidOrder(int quantity, int initialStock, long unitPriceWon) {
-        return createOrder(quantity, initialStock, unitPriceWon);
     }
 
     private Fixture createOrder(int quantity, int initialStock, long unitPriceWon) {

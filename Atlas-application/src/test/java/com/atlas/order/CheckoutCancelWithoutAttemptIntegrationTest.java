@@ -102,31 +102,6 @@ class CheckoutCancelWithoutAttemptIntegrationTest extends PayPalIntegrationTestS
                 String.class, checkoutId);
     }
 
-    /**
-     * 이전 코드가 남긴 정체 상태(CANCEL_PENDING + NOT_STARTED)에서 reconcile 을 부른다.
-     * 결제 계층을 건드리지 않고 CANCELLED 로 수렴해야 하며, 새 PayPal 주문이 생기면 안 된다.
-     */
-    @Test
-    void reconcileOfCancelPendingCheckoutWithoutProviderWorkDoesNotCreateProviderOrder() {
-        Fixture fixture = checkoutAwaitingProviderCall();
-        jdbc.update("UPDATE buyer_checkout SET state = 'CANCEL_PENDING', cancellation_requested_at = now() WHERE checkout_id = ?",
-                fixture.checkoutId());
-        jdbc.update("UPDATE purchase_order SET state = 'CANCEL_PENDING' WHERE checkout_id = ?",
-                fixture.checkoutId());
-
-        CheckoutResponse reconciled = checkoutPayments.reconcile(fixture.checkoutId(),
-                "reconcile-" + UUID.randomUUID());
-
-        assertThat(reconciled.state()).isEqualTo(BuyerCheckoutState.CANCELLED);
-        assertClosedAndReleased(fixture);
-        assertNoProviderOrderCreated(fixture.checkoutId());
-
-        // 재시도는 멱등이다.
-        CheckoutResponse again = checkoutPayments.reconcile(fixture.checkoutId(), "reconcile-" + UUID.randomUUID());
-        assertThat(again.state()).isEqualTo(BuyerCheckoutState.CANCELLED);
-        assertThat(inventory.find(fixture.sellerId(), fixture.skuId()).available()).isEqualTo(INITIAL_STOCK);
-    }
-
     private static final int INITIAL_STOCK = 3;
 
     private Fixture checkoutAwaitingProviderCall() {

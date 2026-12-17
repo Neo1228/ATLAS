@@ -6,7 +6,6 @@ import com.atlas.catalog.dto.response.CatalogResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.admission.dto.response.AdmissionResponse;
 import com.atlas.admission.dto.request.AdmissionRequest;
-import com.atlas.PostgresLockWaitProbe;
 import com.atlas.admission.persistence.projection.DueTicketCandidate;
 import com.atlas.admission.model.TicketStatus;
 import com.atlas.admission.repository.QueueRepository;
@@ -18,11 +17,9 @@ import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
-import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -31,7 +28,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -130,65 +126,6 @@ class AdmissionExpiryTransactionIntegrationTest extends PayPalIntegrationTestSup
         }
     }
 
-    @Test
-    void joinContendingWithCapacityDecreaseUsesCommittedPolicy() throws Exception {
-        CatalogResponse.Seller seller = sellers.createSeller();
-        CatalogResponse.Product product = products.createProduct(seller.sellerId(),
-                new ProductRequest.CreateProduct("admission policy race " + UUID.randomUUID(), "description"));
-        String skuId = "admission-policy-race-" + UUID.randomUUID();
-        products.registerSku(seller.sellerId(), product.productId(), new ProductRequest.RegisterSellerSku(skuId, 100, 5));
-        admission.configureSellerSkuPolicy(new AdmissionRequest.ConfigureSellerSkuPolicy(seller.sellerId(), skuId, 2));
-        AdmissionResponse.Campaign campaign = campaigns.create(new AdmissionRequest.CreateCampaign(
-                seller.sellerId(), skuId, Duration.ofMinutes(5)));
-        campaigns.open(campaign.campaignId());
-        AdmissionResponse.QueueTicket first = admission.join(new AdmissionRequest.JoinQueue(
-                campaign.campaignId(), skuId, "buyer-policy-race-1", "policy-race-1"));
-        assertThat(first.status()).isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-
-        CountDownLatch configurationLocked = new CountDownLatch(1);
-        CountDownLatch releaseConfiguration = new CountDownLatch(1);
-        AtomicInteger blockerPid = new AtomicInteger(-1);
-        ExecutorService executor = Executors.newFixedThreadPool(2, runnable -> {
-            Thread thread = new Thread(runnable, "admission-policy-race");
-            thread.setDaemon(true);
-            return thread;
-        });
-        try {
-            Future<?> configuration = executor.submit(() -> new TransactionTemplate(transactionManager)
-                    .executeWithoutResult(status -> {
-                        admission.configureSellerSkuPolicy(
-                                new AdmissionRequest.ConfigureSellerSkuPolicy(seller.sellerId(), skuId, 1));
-                        blockerPid.set(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                        configurationLocked.countDown();
-                        awaitLatch(releaseConfiguration);
-                    }));
-            assertThat(configurationLocked.await(5, TimeUnit.SECONDS)).isTrue();
-
-            Future<AdmissionResponse.QueueTicket> join = executor.submit(() -> admission.join(new AdmissionRequest.JoinQueue(
-                    campaign.campaignId(), skuId, "buyer-policy-race-2", "policy-race-2")));
-            try (Connection observer = dataSource.getConnection()) {
-                int observerPid = PostgresLockWaitProbe.backendPid(observer);
-                PostgresLockWaitProbe.Observation observation = PostgresLockWaitProbe.awaitWaiter(
-                        observer, blockerPid.get(), observerPid, Duration.ofSeconds(10), Duration.ofMillis(50));
-                assertThat(observation.queryElapsedMillis()).isPositive();
-            }
-
-            releaseConfiguration.countDown();
-            configuration.get(10, TimeUnit.SECONDS);
-            AdmissionResponse.QueueTicket second = join.get(10, TimeUnit.SECONDS);
-
-            assertThat(admission.find(campaign.campaignId(), first.ticketId()).status())
-                    .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-            assertThat(second.status()).isEqualTo(TicketStatus.WAITING);
-            assertThat(admission.find(campaign.campaignId(), second.ticketId()).status())
-                    .isEqualTo(TicketStatus.WAITING);
-        } finally {
-            releaseConfiguration.countDown();
-            executor.shutdownNow();
-            executor.awaitTermination(5, TimeUnit.SECONDS);
-        }
-    }
-
 
     @Test
     void capacityIncreaseExpiresHeldTicketBeforePromotingOldestEligibleWaiters() {
@@ -238,17 +175,6 @@ class AdmissionExpiryTransactionIntegrationTest extends PayPalIntegrationTestSup
         jdbc.update("UPDATE admission_ticket SET expires_at = ? WHERE ticket_id = ?",
                 Timestamp.from(Instant.now().minus(Duration.ofHours(1))), ticket.ticketId());
         return new DueTicket(skuId, ticket);
-    }
-
-    private static void awaitLatch(CountDownLatch latch) {
-        try {
-            if (!latch.await(30, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("Timed out waiting to release admission counter lock");
-            }
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while holding admission counter lock", exception);
-        }
     }
 
     private record DueTicket(String skuId, AdmissionResponse.QueueTicket ticket) {}

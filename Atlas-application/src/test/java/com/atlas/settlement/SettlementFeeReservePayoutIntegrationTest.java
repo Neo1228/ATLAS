@@ -19,6 +19,7 @@ import com.atlas.settlement.service.SettlementService;
 import com.atlas.support.AppendOnlyTestReset;
 import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -36,10 +37,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -56,6 +59,11 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest
 @DirtiesContext
 class SettlementFeeReservePayoutIntegrationTest extends PayPalIntegrationTestSupport {
+    private static final String APPEND_ONLY = "settlement_ledger_is_append-only";
+    private static final String UNBALANCED = "settlement_journal_unbalanced";
+    private static final Instant FAILED_RETRY_START = Instant.parse("2026-11-01T00:00:00Z");
+    private static final Instant FAILED_RETRY_END = Instant.parse("2026-12-01T00:00:00Z");
+
     @Container
     static final PostgreSQLContainer POSTGRES = SharedPostgresContainer.create()
             .withDatabaseName("atlas")
@@ -79,6 +87,7 @@ class SettlementFeeReservePayoutIntegrationTest extends PayPalIntegrationTestSup
     @Autowired private SettlementPayoutService payouts;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PayoutDispatchStore dispatches;
+    @Autowired private TransactionTemplate transactions;
 
     @BeforeEach
     void clearLedgerAndPayouts() {
@@ -596,6 +605,147 @@ class SettlementFeeReservePayoutIntegrationTest extends PayPalIntegrationTestSup
         assertThat(summary.payableAmountWon().longValueExact()).isEqualTo(8_000L);
         assertThat(summary.pendingPayoutAmountWon().longValueExact()).isZero();
         assertThat(summary.confirmedPayoutAmountWon().longValueExact()).isZero();
+    }
+
+    /** FAILED 지급은 잔액을 예약하지 않고 같은 기간 재요청을 막지 않으며, 비-FAILED 지급은 둘이 공존할 수 없다. */
+    @Test
+    void failedPayoutReleasesItsPeriodAndTwoNonFailedPayoutsCannotCoexist() {
+        UUID sellerId = createSeller();
+        settlement.recordCapture(new SettlementPostingRequest.Capture(UUID.randomUUID(), UUID.randomUUID(), sellerId, 10_000));
+
+        PayoutResponse.SellerPayout first = payouts.request(sellerId, FAILED_RETRY_START, FAILED_RETRY_END, "retry-key-1");
+        assertThat(first.amountWon()).isEqualTo(8_000L);
+        assertThat(payouts.fail(first.payoutId(), "BANK_REJECTED").state()).isEqualTo(SettlementPayoutState.FAILED);
+        assertThat(payouts.summary(sellerId).pendingPayoutAmountWon()).isZero();
+        assertThat(payouts.summary(sellerId).payableAmountWon()).isEqualTo(8_000L);
+
+        // 같은 key 재전송은 FAILED 결과를 그대로 돌려주고, 새 key 는 새 지급을 만든다.
+        PayoutResponse.SellerPayout replay = payouts.request(sellerId, FAILED_RETRY_START, FAILED_RETRY_END, "retry-key-1");
+        assertThat(replay.payoutId()).isEqualTo(first.payoutId());
+        assertThat(replay.state()).isEqualTo(SettlementPayoutState.FAILED);
+        PayoutResponse.SellerPayout active = payouts.request(sellerId, FAILED_RETRY_START, FAILED_RETRY_END, "retry-key-2");
+        assertThat(active.payoutId()).isNotEqualTo(first.payoutId());
+        assertThat(active.state()).isEqualTo(SettlementPayoutState.REQUESTED);
+        assertThat(active.amountWon()).isEqualTo(8_000L);
+
+        // 서비스 경로: 진행 중 지급이 있으면 새 key 라도 그 지급을 돌려준다.
+        assertThat(payouts.request(sellerId, FAILED_RETRY_START, FAILED_RETRY_END, "retry-key-3").payoutId())
+                .isEqualTo(active.payoutId());
+        // DB 경로: 서비스를 우회해도 partial unique index 가 두 번째 비-FAILED 지급을 거부하고 FAILED 는 여러 개 허용한다.
+        assertThatThrownBy(() -> insertPayoutRow(sellerId, "APPROVED", "retry-key-direct"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        insertPayoutRow(sellerId, "FAILED", "retry-key-failed-direct");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM settlement_payout WHERE seller_id = ?",
+                Integer.class, sellerId)).isEqualTo(3);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM settlement_payout WHERE seller_id = ? AND state <> 'FAILED'",
+                Integer.class, sellerId)).isEqualTo(1);
+    }
+
+    @Test
+    void ledgerRowsCannotBeUpdatedDeletedOrTruncated() {
+        capture(10_000);
+        long journals = count("settlement_journal");
+        long entries = count("settlement_entry");
+
+        for (String statement : List.of(
+                "UPDATE settlement_entry SET amount_won = amount_won",
+                "DELETE FROM settlement_entry",
+                "UPDATE settlement_journal SET fee_amount_won = fee_amount_won",
+                "DELETE FROM settlement_journal",
+                "TRUNCATE settlement_entry",
+                "TRUNCATE settlement_seller_allocation",
+                // CASCADE 는 자식 테이블의 TRUNCATE 트리거도 발동시킨다.
+                "TRUNCATE settlement_journal CASCADE")) {
+            assertThatThrownBy(() -> jdbc.execute(statement)).as(statement).hasMessageContaining(APPEND_ONLY);
+        }
+        assertThat(count("settlement_journal")).isEqualTo(journals);
+        assertThat(count("settlement_entry")).isEqualTo(entries);
+    }
+
+    @Test
+    void sellerAllocationRowsAreAppendOnlyToo() {
+        UUID checkoutId = UUID.randomUUID();
+        UUID sellerId = createSeller();
+        jdbc.update("""
+                INSERT INTO buyer_checkout (checkout_id, buyer_ref, idempotency_key, state, total_won,
+                    created_at, updated_at)
+                VALUES (?, 'guard-buyer', ?, 'RESERVED', 9000, now(), now())
+                """, checkoutId, "guard-" + checkoutId);
+        UUID orderId = createCheckoutOrder(checkoutId, sellerId);
+        settlement.recordCheckoutCapture(new SettlementPostingRequest.CheckoutSettlement(checkoutId,
+                UUID.randomUUID(), 9_000, List.of(new SettlementPostingRequest.SellerOrderAllocation(orderId, sellerId, 9_000))));
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE settlement_seller_allocation SET amount_won = amount_won + 1"))
+                .hasMessageContaining(APPEND_ONLY);
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM settlement_seller_allocation"))
+                .hasMessageContaining(APPEND_ONLY);
+    }
+
+    @Test
+    void unbalancedOrEmptyJournalIsRejectedAtCommitAndLeavesNothing() {
+        UUID unbalanced = UUID.randomUUID();
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> {
+            UUID journalId = insertCaptureJournal(unbalanced, 500);
+            insertEntry(journalId, "PSP_CLEARING", "DEBIT", 500);
+            insertEntry(journalId, "SELLER_PAYABLE", "CREDIT", 499);
+        })).hasMessageContaining(UNBALANCED);
+        UUID empty = UUID.randomUUID();
+        assertThatThrownBy(() -> transactions.executeWithoutResult(status -> insertCaptureJournal(empty, 500)))
+                .hasMessageContaining(UNBALANCED);
+        for (UUID attemptId : List.of(unbalanced, empty)) {
+            assertThat(jdbc.queryForObject(
+                    "SELECT count(*) FROM settlement_journal WHERE source_attempt_id = ?", Long.class, attemptId)).isZero();
+        }
+    }
+
+    @Test
+    void entryAddedLaterThatUnbalancesACommittedJournalIsRejected() {
+        UUID attemptId = UUID.randomUUID();
+        transactions.executeWithoutResult(status -> {
+            UUID journalId = insertCaptureJournal(attemptId, 500);
+            insertEntry(journalId, "PSP_CLEARING", "DEBIT", 500);
+            insertEntry(journalId, "SELLER_PAYABLE", "CREDIT", 500);
+        });
+        UUID journalId = jdbc.queryForObject(
+                "SELECT journal_id FROM settlement_journal WHERE source_attempt_id = ?", UUID.class, attemptId);
+        assertThatThrownBy(() -> insertEntry(journalId, "SELLER_RESERVE", "CREDIT", 1)).hasMessageContaining(UNBALANCED);
+    }
+
+    private UUID capture(long grossWon) {
+        UUID sellerId = createSeller();
+        settlement.recordCapture(new SettlementPostingRequest.Capture(UUID.randomUUID(), UUID.randomUUID(), sellerId, grossWon));
+        return sellerId;
+    }
+
+    private UUID insertCaptureJournal(UUID attemptId, long grossWon) {
+        return jdbc.queryForObject("""
+                INSERT INTO settlement_journal (source_order_id, source_attempt_id, seller_id, currency,
+                    gross_amount_won, recorded_at)
+                VALUES (?, ?, ?, 'KRW', ?, now()) RETURNING journal_id
+                """, UUID.class, UUID.randomUUID(), attemptId, UUID.randomUUID(), grossWon);
+    }
+
+    private void insertEntry(UUID journalId, String account, String side, long amountWon) {
+        jdbc.update("""
+                INSERT INTO settlement_entry (journal_id, account_code, entry_side, amount_won, recorded_at)
+                VALUES (?, ?, ?, ?, now())
+                """, journalId, account, side, amountWon);
+    }
+
+    private void insertPayoutRow(UUID sellerId, String state, String idempotencyKey) {
+        Timestamp now = Timestamp.from(Instant.now());
+        jdbc.update("""
+                INSERT INTO settlement_payout
+                    (seller_id, period_start, period_end, amount_won, state, idempotency_key,
+                     requested_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, sellerId, Timestamp.from(FAILED_RETRY_START), Timestamp.from(FAILED_RETRY_END), 1_000L,
+                state, idempotencyKey, now, now);
+    }
+
+    private long count(String table) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class);
     }
 
     private Map<String, Long> journalEntryTotals(UUID checkoutId, String side) {

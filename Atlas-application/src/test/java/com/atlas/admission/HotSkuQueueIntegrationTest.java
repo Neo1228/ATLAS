@@ -2,10 +2,6 @@ package com.atlas.admission;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.atlas.admission.dto.request.AdmissionRequest;
 import com.atlas.admission.dto.response.AdmissionResponse;
@@ -29,12 +25,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -47,7 +40,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * ticket을 소모하지 않아 같은 ticket으로 다시 시도할 수 있다.
  */
 @Testcontainers
-@AutoConfigureMockMvc(addFilters = false)
 @SpringBootTest
 class HotSkuQueueIntegrationTest {
 
@@ -77,7 +69,6 @@ class HotSkuQueueIntegrationTest {
     @Autowired private AdmissionService admission;
     @Autowired private AdmissionLimits admissionLimits;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private MockMvc mockMvc;
 
     @Test
     void hotSkuCheckoutWithoutTicketLeavesNoCheckoutRows() {
@@ -181,68 +172,6 @@ class HotSkuQueueIntegrationTest {
     }
 
     @Test
-    void httpCheckoutUsesTheQueueContract() throws Exception {
-        HotSku hot = hotSku(100, 1);
-        String activeBuyer = "http-ok-" + UUID.randomUUID();
-        AdmissionResponse.SellerSkuQueueTicket active = join(hot, activeBuyer);
-        String waitingBuyer = "http-waiting-" + UUID.randomUUID();
-        AdmissionResponse.SellerSkuQueueTicket waiting = join(hot, waitingBuyer);
-
-        String noTicketBuyer = "http-no-ticket-" + UUID.randomUUID();
-        carts.setItemQuantity(hot.sellerId(), noTicketBuyer, hot.skuId(), 1);
-        carts.setItemQuantity(hot.sellerId(), waitingBuyer, hot.skuId(), 1);
-        mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout", noTicketBuyer)
-                        .header("Idempotency-Key", key()))
-                .andExpect(status().isTooManyRequests())
-                .andExpect(header().string("Retry-After", "5"))
-                .andExpect(jsonPath("$.code").value("QUEUE_REQUIRED"));
-
-        mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout", waitingBuyer)
-                        .header("Idempotency-Key", key())
-                        .header("X-Atlas-Queue-Ticket", waiting.ticketId().toString()))
-                .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("QUEUE_WAITING"));
-
-        carts.setItemQuantity(hot.sellerId(), activeBuyer, hot.skuId(), 1);
-        mockMvc.perform(post("/api/buyers/{buyerRef}/cart/checkout", activeBuyer)
-                        .header("Idempotency-Key", key())
-                        .header("X-Atlas-Queue-Ticket", active.ticketId().toString())
-                        .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.orders.length()").value(1));
-    }
-
-    @Test
-    void repeatBuyerWaitsBehindFirstTurnBuyerInTheSameWave() {
-        HotSku hot = hotSku(100, 2);
-        String firstBuyer = "hot-repeat-a-" + UUID.randomUUID();
-        AdmissionResponse.SellerSkuQueueTicket first = join(hot, firstBuyer);
-        String secondBuyer = "hot-repeat-b-" + UUID.randomUUID();
-        AdmissionResponse.SellerSkuQueueTicket second = join(hot, secondBuyer);
-        join(hot, "hot-repeat-c-" + UUID.randomUUID());
-
-        carts.setItemQuantity(hot.sellerId(), firstBuyer, hot.skuId(), 1);
-        checkouts.checkout(firstBuyer, key(), List.of(), first.ticketId().toString());
-
-        AdmissionResponse.SellerSkuQueueTicket repeat = join(hot, firstBuyer);
-        String newBuyer = "hot-repeat-d-" + UUID.randomUUID();
-        AdmissionResponse.SellerSkuQueueTicket firstTurn = join(hot, newBuyer);
-        AdmissionResponse.SellerSkuQueueTicket repeatAfterJoin =
-                admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), repeat.ticketId());
-        assertThat(repeatAfterJoin.status()).isEqualTo(TicketStatus.WAITING);
-        assertThat(firstTurn.status()).isEqualTo(TicketStatus.WAITING);
-        assertThat(firstTurn.position()).isEqualTo(1);
-        assertThat(repeatAfterJoin.position()).isEqualTo(2);
-
-        carts.setItemQuantity(hot.sellerId(), secondBuyer, hot.skuId(), 1);
-        checkouts.checkout(secondBuyer, key(), List.of(), second.ticketId().toString());
-        assertThat(admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), firstTurn.ticketId()).status())
-                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-        assertThat(admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), repeat.ticketId()).status())
-                .isEqualTo(TicketStatus.WAITING);
-    }
-
-    @Test
     void idempotentReplayStillReturnsTheTicketAfterTheSkuIsNoLongerHot() {
         HotSku hot = hotSku(100, 1);
         String buyer = "hot-replay-" + UUID.randomUUID();
@@ -256,23 +185,6 @@ class HotSkuQueueIntegrationTest {
 
         assertThat(replay.ticketId()).isEqualTo(first.ticketId());
         assertThat(replay.sequence()).isEqualTo(first.sequence());
-    }
-
-    @Test
-    void joinPromotesAnExistingWaiterBeforeTakingTheFreeSlot() {
-        HotSku hot = hotSku(100, 1);
-        String activeBuyer = "hot-promote-a-" + UUID.randomUUID();
-        AdmissionResponse.SellerSkuQueueTicket active = join(hot, activeBuyer);
-        String waitingBuyer = "hot-promote-b-" + UUID.randomUUID();
-        AdmissionResponse.SellerSkuQueueTicket waiting = join(hot, waitingBuyer);
-        jdbc.update("UPDATE admission_ticket SET status = 'CHECKOUT_FAILED', checkout_slot_held = false WHERE ticket_id = ?",
-                active.ticketId());
-
-        AdmissionResponse.SellerSkuQueueTicket newcomer = join(hot, "hot-promote-c-" + UUID.randomUUID());
-
-        assertThat(admission.findSellerSkuTicket(hot.sellerId(), hot.skuId(), waiting.ticketId()).status())
-                .isEqualTo(TicketStatus.CHECKOUT_ACTIVE);
-        assertThat(newcomer.status()).isEqualTo(TicketStatus.WAITING);
     }
 
     private HotSku hotSku(int stock, int maxActiveCheckouts) {

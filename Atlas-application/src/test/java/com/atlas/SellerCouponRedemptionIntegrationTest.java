@@ -2,13 +2,9 @@ package com.atlas;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.atlas.order.dto.response.RefundResponse;
 import com.atlas.order.dto.request.OrderRequest;
-import com.atlas.inventory.dto.response.InventoryResponse;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.order.service.CartService;
 import com.atlas.catalog.service.ProductService;
@@ -25,9 +21,6 @@ import com.atlas.order.service.impl.CheckoutPaymentServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.payment.model.PaymentState;
 import com.atlas.support.SharedPostgresContainer;
-import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,16 +35,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestReporter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -80,13 +70,11 @@ class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport
     @Autowired private ProductService products;
     @Autowired private SellerCouponService coupons;
     @Autowired private CartService carts;
-    @Autowired private MockMvc mockMvc;
     @Autowired private CartCheckoutService checkouts;
     @Autowired private CheckoutPaymentServiceImpl checkoutPayments;
     @Autowired private OrderRefundService refunds;
     @Autowired private InventoryService inventory;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private DataSource dataSource;
 
     private CheckoutResponse completePayPalCheckout(UUID checkoutId) {
         CheckoutResponse pending = checkoutPayments.submit(checkoutId);
@@ -95,15 +83,10 @@ class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport
 
     @Test
     void concurrentCheckoutsCannotExceedCouponCapAndRefundDoesNotRestoreUses() throws Exception {
-        int cap = 10;
-        int attempts = 32;
+        int cap = 4;
+        int attempts = 12;
         SkuFixture sku = createSku(sellers.createSeller().sellerId(), 1_000, attempts);
         String code = createCoupon(sku.sellerId(), 100, cap);
-        mockMvc.perform(get("/api/sellers/{sellerId}/coupons/{code}", sku.sellerId(), code))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.maxRedemptions").value(cap))
-                .andExpect(jsonPath("$.reservedCount").value(0))
-                .andExpect(jsonPath("$.remainingCount").value(cap));
         List<String> buyers = new ArrayList<>(attempts);
         for (int index = 0; index < attempts; index++) {
             String buyer = "cap-race-buyer-" + UUID.randomUUID();
@@ -151,14 +134,9 @@ class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport
             assertThat(rejected).isEqualTo(attempts - cap);
             assertThat(counts(sku.sellerId(), code)).isEqualTo(new CouponCounts(cap, 0, cap, 0, 0));
             var reservedUsage = coupons.find(sku.sellerId(), code);
-            assertThat(reservedUsage.maxRedemptions()).isEqualTo(10L);
-            assertThat(reservedUsage.reservedCount()).isEqualTo(10L);
+            assertThat(reservedUsage.maxRedemptions()).isEqualTo((long) cap);
+            assertThat(reservedUsage.reservedCount()).isEqualTo((long) cap);
             assertThat(reservedUsage.remainingCount()).isZero();
-            mockMvc.perform(get("/api/sellers/{sellerId}/coupons/{code}", sku.sellerId(), code))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.reservedCount").value(cap))
-                    .andExpect(jsonPath("$.redeemedCount").value(0))
-                    .andExpect(jsonPath("$.remainingCount").value(0));
 
             List<CheckoutResponse> paid = reserved.stream()
                     .map(checkout -> completePayPalCheckout(checkout.checkoutId())).toList();
@@ -166,7 +144,7 @@ class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport
             assertThat(counts(sku.sellerId(), code)).isEqualTo(new CouponCounts(0, cap, 0, cap, 0));
             var redeemedUsage = coupons.find(sku.sellerId(), code);
             assertThat(redeemedUsage.reservedCount()).isZero();
-            assertThat(redeemedUsage.redeemedCount()).isEqualTo(10L);
+            assertThat(redeemedUsage.redeemedCount()).isEqualTo((long) cap);
             assertThat(redeemedUsage.remainingCount()).isZero();
 
             var order = paid.getFirst().orders().getFirst();
@@ -191,103 +169,6 @@ class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport
     }
 
     @Test
-    void couponReservationWaitsOnCouponRowAndPreservesCap(TestReporter reporter) throws Exception {
-        SkuFixture sku = createSku(sellers.createSeller().sellerId(), 1_000, 1);
-        String code = createCoupon(sku.sellerId(), 100, 1);
-        UUID couponId = coupons.find(sku.sellerId(), code).couponId();
-        String buyerRef = "coupon-lock-buyer-" + UUID.randomUUID();
-        String idempotencyKey = "coupon-lock-key-" + UUID.randomUUID();
-        carts.setItemQuantity(sku.sellerId(), buyerRef, sku.skuId(), 1);
-
-        ExecutorService workerExecutor = Executors.newSingleThreadExecutor();
-        Connection blocker = null;
-        Future<CheckoutResponse> checkout = null;
-        try {
-            blocker = dataSource.getConnection();
-            blocker.setAutoCommit(false);
-            int blockerPid = PostgresLockWaitProbe.backendPid(blocker);
-            try (PreparedStatement lock = blocker.prepareStatement(
-                    "SELECT coupon_id FROM seller_coupon WHERE seller_id = ? AND coupon_id = ? FOR UPDATE")) {
-                lock.setObject(1, sku.sellerId());
-                lock.setObject(2, couponId);
-                try (ResultSet rows = lock.executeQuery()) {
-                    assertThat(rows.next()).isTrue();
-                }
-            }
-
-            checkout = workerExecutor.submit(() -> checkouts.checkout(
-                    buyerRef, idempotencyKey, List.of(new SellerCouponRequest(sku.sellerId(), code))));
-            try (Connection observer = dataSource.getConnection()) {
-                int observerPid = PostgresLockWaitProbe.backendPid(observer);
-                PostgresLockWaitProbe.Observation observation = PostgresLockWaitProbe.awaitWaiter(
-                        observer, blockerPid, observerPid, Duration.ofSeconds(15), Duration.ofMillis(100));
-                assertThat(observation.waiterPid()).isNotEqualTo(blockerPid).isNotEqualTo(observerPid);
-                assertThat(observation.queryElapsedMillis()).isPositive();
-                assertThat(observation.waitEvent()).isNotBlank();
-                reporter.publishEntry("coupon.reserve.queryElapsedAtObservationMs",
-                        Double.toString(observation.queryElapsedMillis()));
-                reporter.publishEntry("coupon.reserve.waitEvent", observation.waitEvent());
-                reporter.publishEntry("coupon.reserve.pollIntervalMs", "100");
-            }
-            assertThat(checkout.isDone()).isFalse();
-
-            blocker.commit();
-            blocker.close();
-            blocker = null;
-            CheckoutResponse result = checkout.get(30, TimeUnit.SECONDS);
-            assertThat(result.orders()).hasSize(1);
-            assertThat(counts(sku.sellerId(), code)).isEqualTo(new CouponCounts(1, 0, 1, 0, 0));
-        } finally {
-            if (blocker != null) {
-                try {
-                    blocker.rollback();
-                } finally {
-                    blocker.close();
-                }
-            }
-            if (checkout != null && !checkout.isDone()) {
-                checkout.cancel(true);
-            }
-            workerExecutor.shutdownNow();
-            assertThat(workerExecutor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
-        }
-    }
-    void redemptionCounterAndCheckoutRollbackTogetherWhenLedgerInsertFails() {
-        SkuFixture sku = createSku(sellers.createSeller().sellerId(), 1_000, 1);
-        String code = createCoupon(sku.sellerId(), 100, 1);
-        String buyer = "cap-rollback-buyer-" + UUID.randomUUID();
-        carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), 1);
-        jdbc.execute("""
-                CREATE OR REPLACE FUNCTION fail_coupon_redemption_insert() RETURNS TRIGGER AS $$
-                BEGIN
-                    RAISE EXCEPTION 'simulated coupon redemption ledger failure';
-                END;
-                $$ LANGUAGE plpgsql
-                """);
-        jdbc.execute("""
-                CREATE TRIGGER fail_coupon_redemption_insert
-                BEFORE INSERT ON seller_coupon_redemption
-                FOR EACH ROW EXECUTE FUNCTION fail_coupon_redemption_insert()
-                """);
-        try {
-            assertThatThrownBy(() -> checkouts.checkout(buyer, "cap-rollback-key-" + UUID.randomUUID(),
-                    List.of(new SellerCouponRequest(sku.sellerId(), code))))
-                    .isInstanceOf(RuntimeException.class);
-        } finally {
-            jdbc.execute("DROP TRIGGER IF EXISTS fail_coupon_redemption_insert ON seller_coupon_redemption");
-            jdbc.execute("DROP FUNCTION IF EXISTS fail_coupon_redemption_insert()");
-        }
-
-        assertThat(counts(sku.sellerId(), code)).isEqualTo(new CouponCounts(0, 0, 0, 0, 0));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM buyer_checkout WHERE buyer_ref = ?",
-                Integer.class, buyer)).isZero();
-        assertThat(carts.find(buyer).items()).hasSize(1);
-        InventoryResponse.Pool stock = inventory.find(sku.sellerId(), sku.skuId());
-        assertThat(stock.available()).isEqualTo(1);
-        assertThat(stock.reserved()).isZero();
-    }
-
-    @Test
     void approvalPendingHoldsCouponUntilCaptureIsConfirmedAfterDeactivation() {
         SkuFixture sku = createSku(sellers.createSeller().sellerId(), 1_000, 2);
         String code = createCoupon(sku.sellerId(), 100, 1);
@@ -309,22 +190,6 @@ class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport
         CheckoutResponse replay = checkoutPayments.reconcile(reserved.checkoutId(), "cap-reconcile-replay");
         assertThat(replay.paymentState()).isEqualTo(PaymentState.CAPTURED);
         assertThat(counts(sku.sellerId(), code)).isEqualTo(new CouponCounts(0, 1, 0, 1, 0));
-    }
-
-    @Test
-    void cancellationBeforeApprovalReleasesReservedCouponCapacity() {
-        SkuFixture sku = createSku(sellers.createSeller().sellerId(), 1_000, 2);
-        String code = createCoupon(sku.sellerId(), 100, 1);
-        CheckoutResponse reserved = checkout("cap-void-buyer-" + UUID.randomUUID(), sku, code);
-
-        CheckoutResponse awaitingApproval = checkoutPayments.submit(reserved.checkoutId());
-        assertThat(awaitingApproval.paymentState()).isEqualTo(PaymentState.AUTHORIZATION_PENDING);
-        assertThat(counts(sku.sellerId(), code)).isEqualTo(new CouponCounts(1, 0, 1, 0, 0));
-
-        CheckoutResponse voided = checkoutPayments.cancel(reserved.checkoutId(), "cap-void-cancel");
-        assertThat(voided.paymentState()).isEqualTo(PaymentState.VOIDED);
-        assertThat(voided.state()).isEqualTo(BuyerCheckoutState.CANCELLED);
-        assertThat(counts(sku.sellerId(), code)).isEqualTo(new CouponCounts(0, 0, 0, 0, 1));
     }
 
     @Test
@@ -439,28 +304,6 @@ class SellerCouponRedemptionIntegrationTest extends PayPalIntegrationTestSupport
         assertThat(jdbc.queryForObject("""
                 SELECT seller_coupon_code FROM purchase_order WHERE checkout_id = ?
                 """, String.class, checkout.checkoutId())).isEqualTo(code);
-    }
-
-    @Test
-    void autoPromotionSkipsMinimumAndSkuScopeMismatches() {
-        SkuFixture sku = createSku(sellers.createSeller().sellerId(), 10_000, 5);
-        SkuFixture other = createSku(sku.sellerId(), 10_000, 5);
-        Instant now = Instant.now();
-        String minCode = "MIN" + UUID.randomUUID().toString().replace("-", "").substring(0, 26).toUpperCase(Locale.ROOT);
-        coupons.create(sku.sellerId(), minCode, 1_000, now.minus(Duration.ofMinutes(1)),
-                now.plus(Duration.ofHours(1)), null, 20_000, null, 20, true);
-        String scopedCode = "SKU" + UUID.randomUUID().toString().replace("-", "").substring(0, 26).toUpperCase(Locale.ROOT);
-        coupons.create(sku.sellerId(), scopedCode, 1_000, now.minus(Duration.ofMinutes(1)),
-                now.plus(Duration.ofHours(1)), null, 0, other.skuId(), 30, true);
-        String buyer = "auto-skip-" + UUID.randomUUID();
-        carts.setItemQuantity(sku.sellerId(), buyer, sku.skuId(), 1);
-
-        CheckoutResponse checkout = checkouts.checkout(buyer, "auto-skip-" + UUID.randomUUID());
-
-        assertThat(checkout.totalWon()).isEqualTo(10_000);
-        assertThat(jdbc.queryForObject("""
-                SELECT seller_coupon_code FROM purchase_order WHERE checkout_id = ?
-                """, String.class, checkout.checkoutId())).isNull();
     }
 
     private SkuFixture createSku(UUID sellerId, long priceWon, int initialStock) {

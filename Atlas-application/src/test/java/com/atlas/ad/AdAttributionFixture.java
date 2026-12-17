@@ -2,7 +2,6 @@ package com.atlas.ad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.atlas.AtlasApplication;
 import com.atlas.ad.dto.request.AdRequest;
 import com.atlas.ad.dto.response.AdResponse;
 import com.atlas.ad.service.AdCampaignService;
@@ -10,7 +9,6 @@ import com.atlas.ad.service.AdServingService;
 import com.atlas.catalog.dto.request.ProductRequest;
 import com.atlas.catalog.service.ProductService;
 import com.atlas.catalog.service.SellerService;
-import com.atlas.support.SharedPostgresContainer;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -18,11 +16,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.boot.WebApplicationType;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -70,29 +65,6 @@ final class AdAttributionFixture {
         serving = context.getBean(AdServingService.class);
         jdbc = context.getBean(JdbcTemplate.class);
         transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
-    }
-
-    static ConfigurableApplicationContext application(SharedPostgresContainer database, String mode,
-            Class<?>... extraSources) {
-        return new SpringApplicationBuilder(AtlasApplication.class, FixedTime.class)
-                .sources(extraSources)
-                .web(WebApplicationType.SERVLET)
-                .run("--spring.datasource.url=" + database.getJdbcUrl(),
-                        "--spring.datasource.username=" + database.getUsername(),
-                        "--spring.datasource.password=" + database.getPassword(),
-                        "--spring.datasource.hikari.maximum-pool-size=32",
-                        "--spring.flyway.enabled=false",
-                        "--atlas.security.jwt.allow-ephemeral-key=true",
-                        "--atlas.ad.conversion-batch-size=200",
-                        "--atlas.ad.attribution-window-millis=604800000",
-                        "--atlas.ad.attribution-mode=" + mode,
-                        "--atlas.ad.internal-deadline-millis=10000",
-                        "--atlas.ad.reservation-ttl-millis=300000",
-                        "--atlas.ad.frequency-cap.enabled=false",
-                        "--atlas.scheduling.enabled=false",
-                        "--atlas.payment.provider=disabled",
-                        "--server.address=127.0.0.1", "--server.port=0",
-                        "--spring.main.banner-mode=off");
     }
 
     Listing listing() {

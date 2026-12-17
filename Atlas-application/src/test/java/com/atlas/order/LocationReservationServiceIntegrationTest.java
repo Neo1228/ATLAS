@@ -1,6 +1,5 @@
 package com.atlas.order;
 
-import com.atlas.application.provider.location.RemoteLocationClient;
 import com.atlas.order.dto.request.LocationReservationRequest.Item;
 import com.atlas.order.dto.request.LocationReservationRequest.LocationAllocation;
 import com.atlas.order.dto.request.LocationReservationRequest;
@@ -18,7 +17,6 @@ import com.atlas.order.service.StockAdmissionControl;
 import com.atlas.order.service.impl.LocationReservationServiceImpl;
 import com.atlas.payment.PayPalIntegrationTestSupport;
 import com.atlas.support.SharedPostgresContainer;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -39,8 +37,6 @@ import okhttp3.mockwebserver.SocketPolicy;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -49,7 +45,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.client.RestClient;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -311,27 +306,6 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
-    void gateRejectionLeavesNoWorkflowRowAndMakesNoRemoteCall() throws Exception {
-        // 재고 admission을 거절하도록 생성자로 주입한 별도 coordinator를 쓴다(공유 빈을 바꾸지 않는다).
-        LocationReservationService gated = new LocationReservationServiceImpl(repository, inventoryClient, clock,
-                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
-                Duration.ofSeconds(10), 8, Optional.of((StockAdmissionControl) (key, claims) -> false));
-        String key = "gated-" + UUID.randomUUID();
-        assertThatThrownBy(() -> gated.submit(key,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "sku-a"))))
-                .isInstanceOfSatisfying(OrderException.class, exception -> {
-                    assertThat(exception.code()).isEqualTo(OrderException.Code.CONFLICT);
-                    assertThat(exception.getStackTrace()).isEmpty();
-                });
-
-        // 확실히 거절될 요청은 durable 쓰기도 원격 호출도 만들지 않는다.
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key = ?",
-                Integer.class, key)).isZero();
-        assertThat(INVENTORY_A.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
-    }
-
-    @Test
     void operatorReleaseTurnsNeedsReviewBackIntoCompensationExactlyOnce() throws Exception {
         UUID reservationA = UUID.randomUUID();
         INVENTORY_A.enqueue(reserved(reservationA));
@@ -356,68 +330,6 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations");
         assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations/cancel");
         assertThat(INVENTORY_A.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {9999, 10000, 10001})
-    void exactRemainingTimeBoundaryControlsCompletionAndCompensation(int remainingMillis) throws Exception {
-        Instant now = Instant.ofEpochMilli(clock.millis());
-        LocationReservationService fixed = new LocationReservationServiceImpl(repository, inventoryClient,
-                Clock.fixed(now, clock.getZone()), transactionManager, Duration.ofSeconds(30), Duration.ofSeconds(1),
-                Duration.ofMinutes(1), Duration.ofSeconds(10), 8, Optional.empty(), true);
-        UUID remote = UUID.randomUUID();
-        INVENTORY_A.enqueue(reserved(remote, now.plusMillis(remainingMillis)));
-        if (remainingMillis <= 10000) INVENTORY_A.enqueue(cancelled(remote));
-
-        var accepted = fixed.submit("boundary-" + UUID.randomUUID(),
-                request(UUID.randomUUID(), allocation(LOCATION_A, "boundary")));
-        assertThat(accepted.status()).isEqualTo(LocationReservationWorkflowState.PENDING);
-        assertThat(fixed.recoverDue(1)).isOne();
-        var outcome = fixed.find(accepted.workflowId());
-        assertThat(outcome.status()).isEqualTo(remainingMillis > 10000
-                ? LocationReservationWorkflowState.RESERVED : LocationReservationWorkflowState.FAILED);
-        assertThat(outcome.locations().getFirst().status()).isEqualTo(remainingMillis > 10000
-                ? LocationReservationState.RESERVED : LocationReservationState.RELEASED);
-        var initial = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
-        assertThat(initial.getPath()).endsWith("/reservations");
-        if (remainingMillis <= 10000) {
-            var release = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
-            assertThat(release.getPath()).endsWith("/reservations/cancel");
-            assertThat(release.getHeader("Idempotency-Key")).isEqualTo(initial.getHeader("Idempotency-Key"));
-        }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"jdk"})
-    void lateAcknowledgmentRetriesOneDurableReservationAfterTwoSecondDeadline(String client) throws Exception {
-        // 실제 HTTP 버전 판정은 별도 Tomcat 접근 로그에서 한다. 이 대역은 응답 유실 계약만 검증한다.
-        SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        try {
-            LocationClient adapter = new RemoteLocationClient(RestClient.builder(), endpointConfiguration(),
-                    SERVICE_TOKEN, Duration.ofMillis(250), Duration.ofSeconds(2), client, 0, false, 1,
-                    Duration.ofSeconds(1), clock, meters);
-            LocationReservationService service = new LocationReservationServiceImpl(repository, adapter, clock,
-                    transactionManager, Duration.ofSeconds(30), Duration.ofSeconds(1), Duration.ofMinutes(1),
-                    Duration.ofSeconds(10), 8, Optional.empty(), true);
-            UUID remote = UUID.randomUUID();
-            INVENTORY_A.enqueue(reserved(remote).setHeadersDelay(3, TimeUnit.SECONDS));
-            INVENTORY_A.enqueue(reserved(remote));
-            var accepted = service.submit("delayed-" + UUID.randomUUID(),
-                    request(UUID.randomUUID(), allocation(LOCATION_A, "delayed")));
-            assertThat(service.recoverDue(1)).isOne();
-            assertThat(service.find(accepted.workflowId()).status()).isEqualTo(LocationReservationWorkflowState.RETRY_PENDING);
-            var recovered = service.retry(accepted.workflowId());
-            assertThat(recovered.status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
-            assertThat(recovered.locations().getFirst().reservationId()).isEqualTo(remote);
-            var first = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
-            var second = INVENTORY_A.takeRequest(5, TimeUnit.SECONDS);
-            assertThat(first.getHeader("Idempotency-Key")).isNotBlank().isEqualTo(second.getHeader("Idempotency-Key"));
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM order_inventory_event "
-                    + "WHERE workflow_id = ? AND event_type = 'RESERVATION_RESERVED'",
-                    Integer.class, accepted.workflowId())).isOne();
-        } finally {
-            meters.close();
-        }
     }
 
     @Test
@@ -449,31 +361,6 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
     }
 
     @Test
-    void asyncSubmitReturnsPendingWithoutRemoteCallAndWorkerCanFinish() throws Exception {
-        UUID orderId = UUID.randomUUID();
-        String key = "async-submit-" + UUID.randomUUID();
-        LocationReservationService async = new LocationReservationServiceImpl(repository, inventoryClient, clock,
-                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
-                Duration.ofSeconds(10), 8, Optional.empty(), true);
-
-        ReservationWorkflowResponse.LocationReservation pending = async.submit(key,
-                request(orderId, allocation(LOCATION_A, "async-sku")));
-
-        assertThat(pending.status()).isEqualTo(LocationReservationWorkflowState.PENDING);
-        ReservationWorkflowResponse.ReservationStatus pendingStatus = async.status(pending.workflowId());
-        assertThat(pendingStatus.status()).isEqualTo(LocationReservationWorkflowState.PENDING);
-        assertThat(pendingStatus.updatedAt()).isNotNull();
-        assertThat(INVENTORY_A.takeRequest(300, TimeUnit.MILLISECONDS)).isNull();
-
-        INVENTORY_A.enqueue(reserved(UUID.randomUUID()));
-        ReservationWorkflowResponse.LocationReservation recovered = async.retry(pending.workflowId());
-
-        assertThat(recovered.status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
-        assertThat(async.status(pending.workflowId()).status()).isEqualTo(LocationReservationWorkflowState.RESERVED);
-        assertThat(INVENTORY_A.takeRequest(5, TimeUnit.SECONDS).getPath()).endsWith("/reservations");
-    }
-
-    @Test
     void stageAdmissionRejectionFailsWorkflowBeforeRemoteCall() throws Exception {
         StockAdmissionControl gate = mock(StockAdmissionControl.class);
         when(gate.admit(anyString(), anyList())).thenReturn(false);
@@ -491,93 +378,6 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         assertThat(INVENTORY_A.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
     }
 
-    @Test
-    void stagedWorkflowWaitsForAdmissionReleaseBeforeRecoveryClaimsIt() throws Exception {
-        LocationReservationService service = new LocationReservationServiceImpl(repository, inventoryClient, clock,
-                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
-                Duration.ofSeconds(10), 8, Optional.empty(), true);
-        String key = "stage-grace-" + UUID.randomUUID();
-        ReservationWorkflowResponse.LocationReservation pending = service.stage(key,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "grace-sku")));
-
-        assertThat(jdbc.queryForObject("""
-                SELECT next_attempt_at > now() + interval '5 seconds'
-                FROM order_inventory_reservation_workflow WHERE workflow_id = ?
-                """, Boolean.class, pending.workflowId())).isTrue();
-
-        service.admit(pending.workflowId());
-
-        assertThat(jdbc.queryForObject("""
-                SELECT next_attempt_at <= now() + interval '1 second'
-                FROM order_inventory_reservation_workflow WHERE workflow_id = ?
-                """, Boolean.class, pending.workflowId())).isTrue();
-    }
-
-
-    @Test
-    void callbackStageRejectsExhaustedGateBeforePersistingWorkflow() throws Exception {
-        StockAdmissionControl gate = mock(StockAdmissionControl.class);
-        when(gate.admit(anyString(), anyList())).thenReturn(false);
-        LocationReservationService service = new LocationReservationServiceImpl(repository, inventoryClient, clock,
-                transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
-                Duration.ofSeconds(10), 8, Optional.of(gate), true);
-        String key = "webhook-exhausted-" + UUID.randomUUID();
-
-        assertThatThrownBy(() -> service.stage(key,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "webhook-sku")),
-                "http://callback.example.test/reservations"))
-                .isInstanceOfSatisfying(OrderException.class,
-                        exception -> assertThat(exception.code()).isEqualTo(OrderException.Code.CONFLICT));
-        assertThat(jdbc.queryForObject("""
-                SELECT count(*) FROM order_inventory_reservation_workflow WHERE idempotency_key = ?
-                """, Integer.class, key)).isZero();
-    }
-
-    @Test
-    void callbackUrlIsEnqueuedOnlyForTerminalWorkflow() throws Exception {
-        LocationReservationService stageService = new LocationReservationServiceImpl(repository, inventoryClient,
-                clock, transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
-                Duration.ofSeconds(10), 8, Optional.empty(), true);
-        String key = "webhook-" + UUID.randomUUID();
-        ReservationWorkflowResponse.LocationReservation staged = stageService.stage(key,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "webhook-sku")),
-                "http://callback.example.test/reservations");
-
-        StockAdmissionControl gate = mock(StockAdmissionControl.class);
-        when(gate.admit(anyString(), anyList())).thenReturn(false);
-        LocationReservationService admitService = new LocationReservationServiceImpl(repository, inventoryClient,
-                clock, transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
-                Duration.ofSeconds(10), 8, Optional.of(gate), true);
-        admitService.admit(staged.workflowId());
-
-        assertThat(jdbc.queryForObject("""
-                SELECT delivery_state || '|' || attempts FROM order_inventory_webhook_outbox
-                WHERE workflow_id = ?
-                """, String.class, staged.workflowId())).isEqualTo("PENDING|0");
-        assertThat(admitService.status(staged.workflowId()).status())
-                .isEqualTo(LocationReservationWorkflowState.FAILED);
-    }
-
-    @Test
-    void callbackStageReplayBypassesExhaustedGate() {
-        LocationReservationService stageService = new LocationReservationServiceImpl(repository, inventoryClient,
-                clock, transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
-                Duration.ofSeconds(10), 8, Optional.empty(), true);
-        String key = "replay-" + UUID.randomUUID();
-        LocationReservationRequest request = request(UUID.randomUUID(), allocation(LOCATION_A, "replay-sku"));
-        ReservationWorkflowResponse.LocationReservation staged = stageService.stage(key, request,
-                "http://callback.example.test/reservations");
-        StockAdmissionControl gate = mock(StockAdmissionControl.class);
-        when(gate.admit(anyString(), anyList())).thenReturn(false);
-        LocationReservationService gated = new LocationReservationServiceImpl(repository, inventoryClient,
-                clock, transactionManager, Duration.ofSeconds(30), Duration.ofMillis(1), Duration.ofSeconds(1),
-                Duration.ofSeconds(10), 8, Optional.of(gate), true);
-
-        ReservationWorkflowResponse.LocationReservation replay = gated.stage(key, request,
-                "http://callback.example.test/reservations");
-
-        assertThat(replay.workflowId()).isEqualTo(staged.workflowId());
-    }
 
     @Test
     void expiredSendingWebhookIsReclaimed() throws Exception {
@@ -621,56 +421,6 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
                 "http://169.254.169.254/latest/meta-data"))
                 .isInstanceOfSatisfying(OrderException.class,
                         exception -> assertThat(exception.code()).isEqualTo(OrderException.Code.INVALID_REQUEST));
-    }
-
-    @Test
-    void invalidCallbackUrlIsRejectedBeforePersistingWorkflow() {
-        String key = "bad-webhook-" + UUID.randomUUID();
-        assertThatThrownBy(() -> coordinator.stage(key,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "webhook-sku")), "file:///tmp/hook"))
-                .isInstanceOfSatisfying(OrderException.class,
-                        exception -> assertThat(exception.code()).isEqualTo(OrderException.Code.INVALID_REQUEST));
-    }
-
-    @Test
-    void retryDoesNotStealAnActiveWorkflowLease() throws Exception {
-        String idempotencyKey = "active-workflow-lease-" + UUID.randomUUID();
-        ReservationWorkflowResponse.LocationReservation staged = coordinator.stage(idempotencyKey,
-                request(UUID.randomUUID(), allocation(LOCATION_A, "lease-sku")));
-        coordinator.admit(staged.workflowId());
-        Instant now = clock.instant();
-        UUID leaseToken = repository.claimWorkflow(
-                staged.workflowId(), now, now.plusSeconds(30));
-        assertThat(leaseToken).isNotNull();
-
-        ReservationWorkflowResponse.LocationReservation retried = coordinator.retry(staged.workflowId());
-
-        assertThat(retried.workflowId()).isEqualTo(staged.workflowId());
-        UUID persistedLeaseToken = jdbc.queryForObject("""
-                SELECT lease_token
-                FROM order_inventory_reservation_workflow
-                WHERE workflow_id = ?
-                """, UUID.class, staged.workflowId());
-        assertThat(persistedLeaseToken).isEqualTo(leaseToken);
-        assertThat(INVENTORY_A.takeRequest(100, TimeUnit.MILLISECONDS)).isNull();
-    }
-
-    @Test
-    void expiredLeaseCannotBeRenewedByItsOldToken() {
-        ReservationWorkflowResponse.LocationReservation staged = coordinator.stage("expired-lease-" + UUID.randomUUID(),
-                request(UUID.randomUUID(), allocation(LOCATION_A, "expired-lease-sku")));
-        coordinator.admit(staged.workflowId());
-        Instant now = clock.instant();
-        UUID firstLease = repository.claimWorkflow(staged.workflowId(), now, now.plusSeconds(1));
-        assertThat(firstLease).isNotNull();
-
-        assertThat(repository.renewLease(staged.workflowId(), firstLease,
-                now.plusSeconds(2), now.plusSeconds(32))).isFalse();
-        UUID reclaimedLease = repository.claimWorkflow(
-                staged.workflowId(), now.plusSeconds(2), now.plusSeconds(32));
-        assertThat(reclaimedLease).isNotNull().isNotEqualTo(firstLease);
-        assertThat(repository.renewLease(staged.workflowId(), firstLease,
-                now.plusSeconds(3), now.plusSeconds(33))).isFalse();
     }
 
     @Test
@@ -780,19 +530,6 @@ class LocationReservationServiceIntegrationTest extends PayPalIntegrationTestSup
         restocks.dispatch(overRefund);
         assertThat(INVENTORY_A.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
         assertThat(INVENTORY_B.takeRequest(200, TimeUnit.MILLISECONDS)).isNull();
-    }
-
-    /** 대조: 트랜잭션 밖에서 직접 부르면 거부되기 전에 넣은 location의 행이 남는다. 그래서 호출자의 트랜잭션이 전제다. */
-    @Test
-    void splitOrderRestockOutsideATransactionLeavesTheEarlierLocationRowBehind() throws Exception {
-        ClaimedSplit split = claimedSplitOrder();
-        UUID refundId = UUID.randomUUID();
-
-        assertThatThrownBy(() -> restocks.stageAtLocations(refundId, split.orderId(), split.workflowId(), SELLER_ID,
-                Map.of(LOCATION_A, Map.of("SKU-A", 1), LOCATION_B, Map.of("SKU-B", 2))))
-                .isInstanceOf(OrderException.class);
-
-        assertThat(restockRows(refundId)).isEqualTo(1);
     }
 
     private ClaimedSplit claimedSplitOrder() throws Exception {

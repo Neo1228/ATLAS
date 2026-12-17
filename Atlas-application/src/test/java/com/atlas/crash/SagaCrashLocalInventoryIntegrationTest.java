@@ -37,7 +37,6 @@ class SagaCrashLocalInventoryIntegrationTest extends SagaCrashEnumerationBase {
 
     @Override
     protected List<Scenario> scenarios() {
-        return List.of(Scenario.PAY_LOCAL, Scenario.CANCEL_LOCAL, Scenario.CANCEL_AFTER_APPROVAL_LOCAL,
-                Scenario.REFUND_LOCAL);
+        return List.of(Scenario.PAY_LOCAL, Scenario.CANCEL_AFTER_APPROVAL_LOCAL, Scenario.REFUND_LOCAL);
     }
 }

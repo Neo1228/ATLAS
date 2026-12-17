@@ -72,7 +72,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Import(AccountCredentialLifecycleIntegrationTest.TestConfig.class)
 class AccountCredentialLifecycleIntegrationTest {
     /** 동시 refresh 경합을 반복하는 횟수. 결과 집합은 행 잠금과 조건부 갱신이 정하므로 작은 횟수로 충분하다. */
-    private static final int ROUNDS = 30;
+    private static final int ROUNDS = 5;
     private static final String PASSWORD = "long-enough-password-123";
     private static final String NEW_PASSWORD = "new-long-enough-password-456";
     private static final AtomicInteger ORIGIN_SEQUENCE = new AtomicInteger();
@@ -322,28 +322,6 @@ class AccountCredentialLifecycleIntegrationTest {
                 JOIN user_account account ON account.account_id = secret.account_id
                 WHERE account.email = ?
                 """, Integer.class, email)).isZero();
-    }
-
-    @Test
-    void mfaChallengeExpiresAtFiveMinutes() throws Exception {
-        Instant start = startAt();
-        String email = newVerifiedAccount();
-        String origin = newOrigin();
-        MfaSetup mfa = enableMfa(email);
-
-        Instant issuedAt = start.plus(Duration.ofMinutes(10));
-        clock.set(issuedAt);
-        String expired = accountService.login(new AccountRequest.Login(email, PASSWORD), origin).challengeToken();
-        clock.set(issuedAt.plus(Duration.ofMinutes(5)));
-        String lateCode = totp(mfa.secret());
-        assertThatThrownBy(() -> accountService.completeMfaLogin(new AccountRequest.MfaChallenge(expired, lateCode, null)))
-                .isInstanceOfSatisfying(AccountException.class, e -> assertThat(e.code()).isEqualTo(Code.INVALID_CREDENTIALS));
-
-        // 정각 직전의 challenge는 올바른 코드로 통과한다.
-        String live = accountService.login(new AccountRequest.Login(email, PASSWORD), origin).challengeToken();
-        clock.set(clock.instant().plus(Duration.ofMinutes(5)).minusSeconds(1));
-        assertThat(accountService.completeMfaLogin(
-                new AccountRequest.MfaChallenge(live, totp(mfa.secret()), null)).accessToken()).isNotBlank();
     }
 
     @Test

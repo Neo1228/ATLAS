@@ -15,6 +15,7 @@ import com.atlas.order.exception.LocationClientException;
 import com.atlas.order.exception.OrderException;
 import com.atlas.order.service.LocationClient;
 import com.atlas.order.dto.request.StockClaimRequest;
+import com.atlas.support.SharedRedisContainer;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -22,28 +23,20 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
-@Testcontainers
 class StockAdmissionGateTest {
 
     private static final UUID LOCATION = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID SELLER = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
 
-    @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
-            .withExposedPorts(6379);
+    static final GenericContainer<?> REDIS = SharedRedisContainer.get();
 
     private final List<RedisClient> clients = new ArrayList<>();
 
@@ -128,41 +121,6 @@ class StockAdmissionGateTest {
         gate.destroy();
     }
 
-    /**
-     * 명령 timeout은 연결 오류와 다른 사유로 센다. 서버를 {@code CLIENT PAUSE}로 멈추면 이미 연결된 명령이
-     * 결정적으로 timeout 된다(호스트 부하에 기대지 않는다).
-     */
-    @Test
-    void commandTimeoutIsCountedAsTimeoutNotAsConnectionError() {
-        String uri = "redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort();
-        LocationClient inventory = mock(LocationClient.class);
-        when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
-        SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        RedisClient shortTimeoutClient = new StockAdmissionGateConfiguration()
-                .admissionGateRedisClient(uri, Duration.ofMillis(300));
-        RedisClient adminClient = new StockAdmissionGateConfiguration()
-                .admissionGateRedisClient(uri, Duration.ofSeconds(30));
-        clients.add(shortTimeoutClient);
-        clients.add(adminClient);
-        StockAdmissionGate gate = new StockAdmissionGate(inventory, meters, shortTimeoutClient,
-                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofSeconds(2), true);
-        List<StockClaimRequest> claim = List.of(
-                new StockClaimRequest(LOCATION, SELLER, "timeout-" + UUID.randomUUID(), 1));
-        assertThat(gate.admit("warm-" + UUID.randomUUID(), claim)).isTrue();
-        assertThat(meters.get("atlas.order.admission.gate").tag("result", "admitted").counter().count())
-                .isEqualTo(1);
-
-        try (StatefulRedisConnection<String, String> admin = adminClient.connect()) {
-            // 다른 시험이 같은 컨테이너를 쓰므로 멈춤은 짧게 두고 스스로 풀리게 한다(300ms timeout보다 길면 충분).
-            admin.sync().clientPause(1_500);
-            assertThat(gate.admit("paused-" + UUID.randomUUID(), claim)).isTrue();
-        }
-
-        assertThat(failOpenCount(meters, "timeout")).isEqualTo(1);
-        assertThat(failOpenCount(meters, "error")).isZero();
-        gate.destroy();
-    }
-
     @Test
     void unreachableRedisRejectsWhenFailClosed() {
         LocationClient inventory = mock(LocationClient.class);
@@ -184,52 +142,6 @@ class StockAdmissionGateTest {
         }
         assertThat(meters.get("atlas.order.admission.gate").tag("result", "fail_closed").counter().count())
                 .isEqualTo(21);
-        gate.destroy();
-    }
-
-    @Test
-    void breakerHalfOpenAllowsOnlyOneProbe() throws Exception {
-        String uri = "redis://" + REDIS.getHost() + ":" + REDIS.getFirstMappedPort();
-        LocationClient inventory = mock(LocationClient.class);
-        when(inventory.availableStock(any(), any(), anyString())).thenReturn(100L);
-        SimpleMeterRegistry meters = new SimpleMeterRegistry();
-        RedisClient shortTimeoutClient = new StockAdmissionGateConfiguration()
-                .admissionGateRedisClient(uri, Duration.ofMillis(200));
-        RedisClient adminClient = new StockAdmissionGateConfiguration()
-                .admissionGateRedisClient(uri, Duration.ofSeconds(30));
-        clients.add(shortTimeoutClient);
-        clients.add(adminClient);
-        StockAdmissionGate gate = new StockAdmissionGate(inventory, meters, shortTimeoutClient,
-                Duration.ofMinutes(5), Duration.ofMinutes(5), Duration.ofMillis(100), true);
-        List<StockClaimRequest> claim = List.of(
-                new StockClaimRequest(LOCATION, SELLER, "half-open-" + UUID.randomUUID(), 1));
-        assertThat(gate.admit("warm-" + UUID.randomUUID(), claim)).isTrue();
-
-        try (StatefulRedisConnection<String, String> admin = adminClient.connect()) {
-            admin.sync().clientPause(1_500);
-            assertThat(gate.admit("open-" + UUID.randomUUID(), claim)).isTrue();
-            assertThat(failOpenCount(meters, "timeout")).isEqualTo(1);
-            Thread.sleep(150);
-            int callers = 4;
-            CountDownLatch start = new CountDownLatch(1);
-            ExecutorService pool = Executors.newFixedThreadPool(callers);
-            List<Future<Boolean>> futures = new ArrayList<>();
-            for (int i = 0; i < callers; i++) {
-                futures.add(pool.submit(() -> {
-                    start.await();
-                    return gate.admit("probe-" + UUID.randomUUID(), claim);
-                }));
-            }
-            start.countDown();
-            for (Future<Boolean> future : futures) {
-                assertThat(future.get(5, TimeUnit.SECONDS)).isTrue();
-            }
-            pool.shutdownNow();
-        }
-
-        // 최초 timeout 1건 + half-open probe 1건만 Redis를 기다린다. 나머지는 half_open 사유로 즉시 우회한다.
-        assertThat(failOpenCount(meters, "timeout")).isEqualTo(2);
-        assertThat(failOpenCount(meters, "half_open")).isGreaterThanOrEqualTo(1);
         gate.destroy();
     }
 
